@@ -1003,6 +1003,15 @@ def waiting_reviews(prs, now):
         if t >= ORCH_WAIT_MIN: out.append(p["number"])
     return sorted(out)
 
+def held_prs(prs, parked, passed):
+    """Pure (#1165): -> {PR numbers} held on a gate: the PR or its issue is labelled blocked, and the issue's current run has a review PASS.
+    Reviewed and tested, only the owner can move it: not 'waiting for review', no #225 nudge. The dashboard lists it as Blocked."""
+    out = set()
+    for p in prs:
+        n = _gap_issue(p)
+        if n is not None and n in passed and (n in parked or "blocked" in _labels(p)): out.add(p["number"])
+    return out
+
 def run_owned(prs, ts, parked=frozenset(), locked=frozenset()):
     """Pure (#471): -> {PR numbers} whose issue has a LIVE run-<n> window that is not parked (issue labelled blocked).
     Such a PR is the runner's (it reviews and merges it): the #225 nudge must not send the orchestrator to it (race #464/#245/#302).
@@ -1048,7 +1057,10 @@ def orch_idle_tick(now=None, ts=None):
     try: parked = {i["number"] for i in json.loads(out2)} if rc2 == 0 else set()
     except (ValueError, KeyError, TypeError): parked = set()
     owned = run_owned(prs, windows() if ts is None else ts, parked, locked_issues())   # #471: a live run reviews/merges its own PR
-    waiting = [n for n in waiting_reviews(prs, now) if n not in owned]
+    nums = {n for n in map(_gap_issue, prs) if n is not None}
+    try: held = held_prs(prs, parked, review_passed(nums))
+    except Exception: held = set()
+    waiting = [n for n in waiting_reviews(prs, now) if n not in owned and n not in held]
     act = orch_decision(state, waiting, _orch, now)
     if act == "reset":
         _orch.update(nudged=0.0, first=0.0); return

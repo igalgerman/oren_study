@@ -709,6 +709,13 @@ assert W.orch_decision("done", [213], _st, _n + 31 * 60) == "escalate"
 _st["escalated"] = _n + 31 * 60
 assert W.orch_decision("done", [213], _st, _n + 40 * 60) == "nudge"              # no second escalation within 2 h
 print("ok watch the checker")
+# #1165: a PR held on an owner gate (PR or issue labelled blocked) with a PASS on its run is not "waiting for review": no nudge
+_held = [{"number": 1055, "headRefName": "lane/1033", "body": "", "labels": [], "statusCheckRollup": _g, "updatedAt": "2026-11-26T09:00:00Z"},   # issue blocked + PASS
+         {"number": 1056, "headRefName": "lane/1034", "body": "", "labels": [{"name": "blocked"}], "statusCheckRollup": _g, "updatedAt": "2026-11-26T09:00:00Z"},  # PR labelled blocked + PASS
+         {"number": 1057, "headRefName": "lane/1035", "body": "", "labels": [], "statusCheckRollup": _g, "updatedAt": "2026-11-26T09:00:00Z"},   # blocked issue, no PASS yet
+         {"number": 1058, "headRefName": "lane/1036", "body": "", "labels": [], "statusCheckRollup": _g, "updatedAt": "2026-11-26T09:00:00Z"}]   # not blocked
+assert W.held_prs(_held, parked={1033, 1035}, passed={1033, 1034, 1036}) == {1055, 1056}, W.held_prs(_held, {1033, 1035}, {1033, 1034, 1036})
+assert [n for n in W.waiting_reviews(_held, _n) if n not in W.held_prs(_held, {1033, 1035}, {1033, 1034, 1036})] == [1057, 1058]
 # #471: a PR whose issue has a live run-<n> is the runner's (it reviews/merges it): the #225 nudge must not list it
 _ts = [{"name": "run-463", "state": "live"}, {"name": "run-500", "state": "finished"}, {"name": "run-470", "state": "live"},
        {"name": "issue-213", "state": "live"}]
