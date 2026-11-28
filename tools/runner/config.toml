@@ -105,6 +105,9 @@ control_error_patterns = ["limit reached", "usage limit", "rate.?limit", "overlo
 # keys + url: ~/.oren/console.json {"url", "push_key", "read_key"} (outside the repo). console_answers = false: mirror only (shadow); true: new D1 answers are pulled into qwin.answer.
 console_answers = false
 console_project = "oren"
+# #887 console messages (console.py): the owner's confirmed new tasks / notes to the inspector from the chat. false = shadow (queued rows wait,
+# nothing is sent to any session); true = delivered with hc send (a project without `inbox` below gets its issue created, label needs-triage).
+console_msgs = false
 
 # #1128 model + effort of each control session. EVERY restart path reads this when it starts one (recover.start_control: watchdog refresh,
 # closed or finished tab, recover.cmd, orchestrator.cmd). effort "" = no --effort flag (the session default). A change is logged in .runs/handoff.log.
@@ -116,7 +119,11 @@ executor = { model = "sonnet", effort = "medium" }     # Opus only for a task th
 
 # #895 owner to-do list: projects and their repos (owner_todo.py). A project's repo from projects.toml is added automatically (infra = that one);
 # list here the repos that are not in the registry yet. Adding a project = one block.
+# #887: `inbox` = the session that files this project's tasks from the console chat; none = the watchdog creates the issue itself.
+[projects.infra]
+inbox = "inbox"
 [projects.game]
+inbox = "inbox"
 repos = ["igalgerman/learn-quest"]
 [projects.data]
 repos = ["igalgerman/family-vault"]
