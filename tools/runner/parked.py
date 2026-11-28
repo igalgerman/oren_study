@@ -14,6 +14,7 @@ import runner as R
 PARKED_ALERT_MIN = 1440
 PARK_H, POLISH_MAX, POLISH_H, EVERY_S = 2, 5, 24, 3600
 AT_FILE = R.RUNS / "parked-at.json"   # #978: the once-per-hour limit is on disk: a watchdog reload must not run the promotion again
+MAX_BODY = 20000   # #1097: one polish list body/comment stays readable and far below the GitHub limit: longer note lists are split into more comments
 POLISH_PR = 8   # #978: a worker takes at most this many notes per PR; the rest stay listed
 OWNER_Q_TITLE = "Questions for the owner"
 DATE_RE = re.compile(r"(?i)\b(?:until|due)\b[:\s]+(\d{4}-\d{2}-\d{2})")
@@ -117,6 +118,16 @@ def split_list(i, comments):
     head = "Rolling list of BLUE review notes (polish only), first batch.\n\n## Notes for this PR\n" + "\n".join(ls[:POLISH_PR])
     return head, ls[POLISH_PR:]
 
+def chunks(lines, limit=MAX_BODY):
+    """Split note lines (oldest first) into texts of at most `limit` characters, never cutting a line (#1097)."""
+    out, cur, n = [], [], 0
+    for l in lines:
+        l = l[:limit]
+        if cur and n + len(l) + 1 > limit: out.append("\n".join(cur)); cur, n = [], 0
+        cur.append(l); n += len(l) + 1
+    if cur: out.append("\n".join(cur))
+    return out
+
 def _api(api):
     """The `gh api` runner: injected (tests) or R.run. Never R.gh: it adds --repo and `gh api` rejects that (#978)."""
     return api or (lambda *a: R.run(["gh", "api", *a]))
@@ -199,23 +210,41 @@ def _mark(st, now, disk=False):
     try: R.RUNS.mkdir(exist_ok=True); AT_FILE.write_text(json.dumps({"at": now}))
     except OSError: pass
 
+def _id(out, pat):
+    m = re.search(pat, out or "")
+    return m[1] if m else None
+
 def _carry(gh, i, rest, collecting, api=None):
-    """Put `rest` (note lines) into the ONE collecting list of the lane (a comment) or, when none, a new list.
-    -> undo() callable, or None when it failed (then the caller leaves the list as it was: no note lost, #978)."""
-    text = "\n".join(rest)
-    if collecting:
-        rc, out = gh("issue", "comment", str(collecting["number"]), "--body", text)
+    """Put `rest` (note lines) into the ONE collecting list of the lane (comments of at most MAX_BODY) or, when none, a new list
+    (first chunk = body, more = comments). Texts go by stdin (--body-file -), never on the command line (#1097: WinError 206).
+    -> undo() callable, or None when it failed (then everything made so far is taken back: no note lost, no half list, #978)."""
+    parts = chunks(rest)
+    made, new_no = [], None                                # comment ids made so far; number of the list created here
+    def undo():
+        for c in made:
+            try: _api(api)("-X", "DELETE", f"repos/{R.REPO}/issues/comments/{c}")
+            except Exception: pass
+        if new_no:
+            try: gh("issue", "close", new_no, "--comment", f"Promotion of #{i['number']} failed: the notes stay there.")
+            except Exception: pass
+    if collecting: target, todo = str(collecting["number"]), parts
+    else:
+        rc, out = gh("issue", "create", "--title", i["title"], "--label", _lane(i), "--label", "later", "--body-file", "-",
+                     input="Rolling list of BLUE review notes (polish only), carried over from #%d.\n\n" % i["number"] + parts[0])
+        new_no = _id(out, r"/issues/(\d+)")
         if rc: return None
-        m = re.search(r"issuecomment-(\d+)", out or "")
-        return lambda: m and _api(api)("-X", "DELETE", f"repos/{R.REPO}/issues/comments/{m[1]}")
-    rc, out = gh("issue", "create", "--title", i["title"], "--label", _lane(i), "--label", "later",
-                 "--body", "Rolling list of BLUE review notes (polish only), carried over from #%d.\n\n" % i["number"] + text)
-    m = re.search(r"/issues/(\d+)", out or "")
-    if rc: return None
-    if m:                                                  # same cache as post_polish: a note right after this finds the new list (search lags)
-        try: R.RUNS.mkdir(exist_ok=True); (R.RUNS / f"polish-{_lane(i)}.num").write_text(m[1])
-        except OSError: pass
-    return lambda: m and gh("issue", "close", m[1], "--comment", f"Promotion of #{i['number']} failed: the notes stay there.")
+        if new_no:                                         # same cache as post_polish: a note right after this finds the new list (search lags)
+            try: R.RUNS.mkdir(exist_ok=True); (R.RUNS / f"polish-{_lane(i)}.num").write_text(new_no)
+            except OSError: pass
+        target, todo = new_no, parts[1:]
+    try:
+        for t in todo:
+            rc, out = gh("issue", "comment", target, "--body-file", "-", input=t)
+            if rc: undo(); return None
+            c = _id(out, r"issuecomment-(\d+)")
+            if c: made.append(c)
+    except Exception: undo(); raise
+    return undo
 
 def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=None, api=None, alarm=None):
     """Watchdog, once an hour: orphaned batch members and ONE due polish list per lane get ready-for-agent; parked issues -> ONE note
@@ -242,22 +271,38 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
         if cs is None or not polish_due(i, cs, now): continue
         head, rest = split_list(i, cs)
         undo = None
-        with R._POLISH_LOCK:                               # same lock as post_polish: no new list while a note is being posted
-            if rest:                                       # the rest goes into the lane's ONE collecting list first, so no note is lost
-                others = [x for x in polish if x is not i and _lane(x) == lane and not _BUSY & set(x["labels"])]
-                undo = _carry(gh, i, rest, max(others, key=lambda x: x["number"], default=None), api)
-                if undo is None: continue
-            rc, _ = gh("issue", "edit", str(i["number"]), "--add-label", "ready-for-agent", "--add-label", "P3", "--remove-label", "later",
-                       "--body", with_acceptance(head or i.get("body"), POLISH_PR if head else None))
-            if rc:                                         # not promoted: take the carried copy back, the notes stay here
-                if undo: undo()
-                continue
-        busy.add(lane)
-        notes.append(f"#{i['number']} polish list is ready-for-agent (P3)" + (f", {len(rest)} notes carried on" if rest else ""))
+        try: ok = _promote(gh, polish, i, lane, head, rest, api)
+        except Exception as e:                             # #1097: gh itself crashed (WinError 206 ...): skip this list, the tick goes on
+            log(f"parked: promotion of #{i['number']} failed: {e!r}"); continue
+        if ok:
+            busy.add(lane)
+            notes.append(f"#{i['number']} polish list is ready-for-agent (P3)" + (f", {len(rest)} notes carried on" if rest else ""))
     for _, t in parked_alarms(issues, prs, qs, now):      # #1028: through alerts.py, the same notice at most once a day
         (alarm or (lambda *a, **k: None))("parked", re.search(r"#\d+", t)[0], t, every=PARKED_ALERT_MIN)
     if notes:
         tell("PARKED (watchdog, #282): " + " · ".join(notes)); log("parked: " + " · ".join(notes))
     return notes
+
+def _promote(gh, polish, i, lane, head, rest, api):
+    """One due polish list -> ready-for-agent (carrying the rest first). True when promoted; False = nothing changed.
+    A crash inside (exception) takes the carried copy back before it propagates (#1097)."""
+    undo = None
+    try:
+        with R._POLISH_LOCK:                               # same lock as post_polish: no new list while a note is being posted
+            if rest:                                       # the rest goes into the lane's ONE collecting list first, so no note is lost
+                others = [x for x in polish if x is not i and _lane(x) == lane and not _BUSY & set(x["labels"])]
+                undo = _carry(gh, i, rest, max(others, key=lambda x: x["number"], default=None), api)
+                if undo is None: return False
+            rc, _ = gh("issue", "edit", str(i["number"]), "--add-label", "ready-for-agent", "--add-label", "P3", "--remove-label", "later",
+                       "--body-file", "-", input=with_acceptance(head or i.get("body"), POLISH_PR if head else None))
+            if rc:                                         # not promoted: take the carried copy back, the notes stay here
+                if undo: undo()
+                return False
+        return True
+    except Exception:
+        if undo:
+            try: undo()
+            except Exception: pass
+        raise
 
 _st = {}
