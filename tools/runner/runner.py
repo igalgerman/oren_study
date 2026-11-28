@@ -941,21 +941,28 @@ def limit_requeue(res, limit_hit):
     """Pure (#703): a worker that died without a RESULT line while the limit was hit goes back to the queue, not BLOCKED."""
     return bool(limit_hit) and (not res or res.startswith("RESULT: STUCK cloud worker died"))
 
-def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, where=None):
+def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, where=None, refuse=None):
     """#279: what a runner pass starts now -> [(issue, 'local'|'remote')] (before the open-PR lookup). The ONE lane check, shared by
     run_pass and the watchdog (which spawns a pass only when this is not empty): Acceptance gate, select(), issue locks, governor stop, free slots."""
     where = where or where_of
     issues, _ = gate(issues)
     busy = [i["number"] for i in issues if "in-progress" in i["labels"]]
     rbusy = sum(where(b) == "remote" and not waiting_core(b) for b in busy)     # same as remote_busy()
-    chosen = stop_filter([c for c in select(issues, local_lanes + remote_lanes, MAX_CORE, EXPRESS, core_held_n) if not locked(c["number"])], gv)
+    out, dropped = [], set()
+    for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
+        pool = [i for i in issues if i["number"] not in dropped]
+        picks = select(pool, local_lanes + remote_lanes, MAX_CORE, EXPRESS, core_held_n)
+        bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"]))}
+        if not bad: out = picks; break
+        dropped |= bad
+    chosen = stop_filter(out, gv)
     return assign_where(chosen, sum(where(b) != "remote" for b in busy), rbusy, local_lanes, remote_lanes)
 
-def pass_now(issues, gv=None):
+def pass_now(issues, gv=None, refuse=None):
     """#279: pass_choice with this PC's live inputs (governor, cloud refusal pause, PC load, core slots, issue locks)."""
     gv = gv or governor_now()
     return pass_choice(issues, local_lanes_now(pcload.busy(RUNS)), lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
-                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other())
+                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other(), refuse=refuse)
 
 def stop_filter(chosen, gv):
     """Pure (#269): on a governor stop only owner-approved 'express' issues still start, and only below 100%.
@@ -1572,6 +1579,24 @@ def fresh_probe(n, now=None):
         if FileLock(f"issue-{n}").held_by_other() or remote.live_session(n, run, now): return "a cloud session works on it"
     except (OSError, ValueError): return ""
     return ""
+
+def stale_session_note(n, why, tell=None):
+    """#1167: a cloud session held but silent is told to the orchestrator ONCE per issue (marker file), not held silently."""
+    if "cloud session" not in why: return False
+    mark = _resume_file(n, "stale_noted")
+    if mark.exists(): return False
+    (RUNS / str(n)).mkdir(parents=True, exist_ok=True); mark.write_text(why, encoding="utf-8")
+    (tell or tell_orchestrator)(f"#{n}: a cloud session holds it and the start was refused (#843); check whether it is alive or dead (reported once).")
+    log_line(f"{now()} #{n}: stale cloud session reported once")
+    return True
+
+def refuse_logged(n):
+    """#1167: fresh_probe as a pass_choice refusal: logs and counts the refusal once per pass, True = do not start n."""
+    why = fresh_probe(n)
+    if why:
+        log_line(f"{now()} #{n}: not started: {why} (#843: one session per issue)"); doublework.log_double(RUNS, n, "skipped start")
+        stale_session_note(n, why)
+    return bool(why)
 
 def hold_fresh(chosen, probe=None, log=None, record=None):
     """#843: drop the chosen issues that already have fresh work (fresh_probe): no new worker; the branch/session continues, or the issue waits."""
@@ -3257,6 +3282,11 @@ def start_chosen(chosen, wmap, spawn_=None, terms_=None, lanes_=None):
         else: results.append((n, "not started (run already live)"))
     return results
 
+def dprint(*a):
+    """#1167: print that survives a cp1255 console (replaces characters it cannot show)."""
+    enc = getattr(sys.stdout, "encoding", None) or "utf-8"
+    print(*[x.encode(enc, "replace").decode(enc) if isinstance(x, str) else x for x in a])
+
 def run_pass():
     rc, out = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body,author")
     if rc: print("gh failed:", out); log_pass_exit(out); return 1
@@ -3280,7 +3310,7 @@ def run_pass():
             if i["number"] == r["issue"]: i["labels"] += [f"model:{r['model']}"] * bool(r.get("model")) + [f"effort:{r['effort']}"] * bool(r.get("effort"))
     dw = dead_why(dead_state(), time.time())      # #841: dead cloud sessions pause cloud starts
     if dw: gv["why"] = dw; log_line(f"{now()} {dw}: no new cloud starts")
-    pairs = pass_now(issues, gv)                  # #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
+    pairs = pass_now(issues, gv, None if DRY else refuse_logged)   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
     wmap = {c["number"]: w for c, w in pairs}
     chosen = [c for c, _ in pairs]
     if not DRY:
@@ -3291,13 +3321,13 @@ def run_pass():
     stuck = [i for i in issues if "in-progress" in i["labels"] and not FileLock(f"issue-{i['number']}").held_by_other()
              and (time.time() - datetime.fromisoformat(i["updatedAt"].replace("Z", "+00:00")).timestamp()) > cutoff]
     if DRY:
-        print(f"[dry-run] repo={REPO} branch={BRANCH} model={MODEL} local_lanes={LOCAL_LANES} remote_lanes={REMOTE_LANES} max_core={MAX_CORE}")
-        print(f"[dry-run] {governor_text(gv)}; {gv['why']}")
-        print(f"[dry-run] open issues: {len(issues)}; in-progress: {sum('in-progress' in i['labels'] for i in issues)}")
-        for i in refused: print(f"[dry-run] would refuse #{i['number']} (no ## Acceptance section; stays ready-for-agent, asked once per hour)")
-        for c in chosen: print(f"[dry-run] would start #{c['number']} ({lane_of(c['labels'])}): {c['title']}")
-        for s in stuck: print(f"[dry-run] would block stuck #{s['number']} (in-progress, idle > {CFG['stuck_hours']}h, no runner process)")
-        if not chosen and not stuck: print("[dry-run] nothing to do")
+        dprint(f"[dry-run] repo={REPO} branch={BRANCH} model={MODEL} local_lanes={LOCAL_LANES} remote_lanes={REMOTE_LANES} max_core={MAX_CORE}")
+        dprint(f"[dry-run] {governor_text(gv)}; {gv['why']}")
+        dprint(f"[dry-run] open issues: {len(issues)}; in-progress: {sum('in-progress' in i['labels'] for i in issues)}")
+        for i in refused: dprint(f"[dry-run] would refuse #{i['number']} (no ## Acceptance section; stays ready-for-agent, asked once per hour)")
+        for c in chosen: dprint(f"[dry-run] would start #{c['number']} ({lane_of(c['labels'])}): {c['title']}")
+        for s in stuck: dprint(f"[dry-run] would block stuck #{s['number']} (in-progress, idle > {CFG['stuck_hours']}h, no runner process)")
+        if not chosen and not stuck: dprint("[dry-run] nothing to do")
         return 0
     ensure_labels()
     for s in stuck:
