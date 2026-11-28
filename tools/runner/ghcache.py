@@ -223,6 +223,8 @@ def top_report(t0, t1):
     return "\n".join(rows)
 
 GQL_FREE = ("repos/", "rate_limit", "user", "orgs", "search", "app", "installation", "api")
+# endpoint labels (endpoint_of): "graphql" and `gh <cmd> <sub>` labels such as pr_view, pr_checks, issue_view, issue_list = GraphQL;
+# "repos/...", rate_limit, user, orgs, search, app, installation, api = REST. A new non-REST label counts as GraphQL: add REST ones to GQL_FREE.
 def _is_graphql(ep): return bool(ep) and (ep == "graphql" or not ep.startswith(GQL_FREE))
 
 def graphql_report(t0, t1):
