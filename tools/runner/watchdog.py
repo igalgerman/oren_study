@@ -423,6 +423,11 @@ def console_msgs_tick():
     import console; importlib.reload(console)   # no BO.due wait: a failed send is retried next tick (backoff only gives the one alert)
     (BO.failed if console.tick(alarm=alarm) else BO.ok)("console_msgs", alert=tell)
 
+def topics_tick():
+    """#949: the console topics table + the from-X-to-Y view, rebuilt from the gh cache by a plain script (no model); one REST search only after a new merge."""
+    import topics; importlib.reload(topics)
+    (BO.failed if topics.tick() else BO.ok)("topics", alert=tell)
+
 def todo_tick():
     """#895: owner to-do list: done checks per repo, 'עשיתי' taps, daily reminder, Sunday round. Bounded like every tick call."""
     if not BO.due("todo"): return
@@ -784,6 +789,7 @@ def tick():
         step("qwin_tick", qwin_tick, ts)
         step("console_tick", console_tick)
         step("console_msgs_tick", console_msgs_tick)  # #887
+        step("topics_tick", topics_tick)  # #949
         step("resume_tick", resume_tick)
         step("check_lanes", check_lanes, ts)
         step("check_intake", check_intake, ts)
