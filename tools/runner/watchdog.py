@@ -1230,7 +1230,7 @@ def budget_watch_tick():
                          "--label", "P1", "--label", "ready-for-agent"], timeout=120)
         log(f"gh budget issue filed rc={rc}: {out[-200:]}")
     now = time.time()
-    BW.tick(now, telegram.send, file_issue, [i.get("title", "") for i in c.get("closed") or []], log)
+    BW.tick(now, telegram.send, file_issue, [i.get("number") for i in c.get("closed") or []], log)
     st = BW._load(R.RUNS)
     if now - st.get("week_at", 0) >= 7 * 86400:
         if st.get("week_at"): telegram.send(BW.week_line(st, BW._rate_lines(R.RUNS), now), silent=True)

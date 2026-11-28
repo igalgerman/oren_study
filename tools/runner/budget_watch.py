@@ -3,7 +3,7 @@
 - Events, one message each, no flapping: a level ENTERED (slow / critical) = one owner push; going back to normal needs
   RECOVER_PCT (hysteresis), a bounce between slow and critical re-pushes only when it goes DOWN to critical. A STALL (critical for
   STALL_MIN minutes) = one push; its end is logged (minutes lost). Telegram only; never GitHub text with play data.
-- After fixes 1-6 of epic #1103 are all merged (a closed issue whose title has the fix's keyword), a new stall files ONE P1 issue
+- After fixes 1-6 of epic #1103 are all merged (their epic issue numbers are closed), a new stall files ONE P1 issue
   for the next unbuilt fix with the numbers (tools/file.py), once per stall.
 - week_line(): 'GitHub week: calls/day N, stalls N, minutes lost N' from gh_rate.log + the stall history (14 days kept).
 State: .runs/gh_budget_watch.json."""
@@ -17,11 +17,11 @@ STALL_MIN = 10
 RECOVER_PCT = 45                      # back to 'normal' only above this (the guard itself recovers at 40): no flapping around the edge
 KEEP_S = 14 * 86400
 RANK = {"normal": 0, "slow": 1, "critical": 2}
-# epic #1103, fixes 1-7 in order: (number, title keyword of the issue that builds it, one-line text for the P1 issue)
-FIXES = [(1, "merge-gate", "cheaper merge-gate reads + per-reader counts"), (2, "conditional request", "conditional requests (ETag / 304) in gh-cache"),
-         (3, "shared reader", "one shared reader process, roles read its status file"), (4, "git fetch", "git fetch for branch and commit data"),
-         (5, "graphql batch", "GraphQL batching: PR lists with checks in one query"), (6, "per-reader budget", "per-reader budget share"),
-         (7, "webhook", "webhooks through a small Cloudflare receiver")]
+# epic #1103, fixes 1-7 in order: (fix number, issue number that builds it, one-line text for the P1 issue)
+FIXES = [(1, 1086, "cheaper merge-gate reads + per-reader counts"), (2, 1102, "conditional requests (ETag / 304) in gh-cache"),
+         (3, 1106, "one shared reader process, roles read its status file"), (4, 1107, "git fetch for branch and commit data"),
+         (5, 1108, "GraphQL batching: PR lists with checks in one query"), (6, 1109, "per-reader budget share"),
+         (7, 1110, "webhooks through a small Cloudflare receiver")]
 
 # ---------- pure ----------
 def next_level(cur, pct_, raw):
@@ -50,11 +50,11 @@ def decide(now, st, raw, pct_):
         st.pop("stall_at", None)                                      # a short critical dip that never became a stall
     return ev, st
 
-def next_fix(closed_titles):
-    """The fix a repeated stall should open, or None: only when fixes 1-6 are all built (a closed issue whose title has the fix's keyword);
+def next_fix(closed_nums):
+    """The fix a repeated stall should open, or None: only when fixes 1-6 are all built (their epic issue numbers are closed);
     then the first unbuilt one (fix 7)."""
-    low = [t.lower() for t in closed_titles]
-    unbuilt = [f for f in FIXES if not any(f[1] in t for t in low)]
+    done = {int(n) for n in closed_nums if str(n).isdigit()}
+    unbuilt = [f for f in FIXES if f[1] not in done]
     return unbuilt[0] if unbuilt and unbuilt[0][0] > 6 else None
 
 def message(kind, arg, pct_):
@@ -99,7 +99,7 @@ def _rate_lines(runs):
     try: return (Path(runs) / "gh_rate.log").read_text(encoding="utf-8").splitlines()
     except OSError: return []
 
-def tick(now, push, file_issue, closed_titles, log=print, runs=None, raw=None, pct_=None):
+def tick(now, push, file_issue, closed_nums, log=print, runs=None, raw=None, pct_=None):
     """Watchdog hook. push(text) = the owner push (Telegram); file_issue(title, body) opens the P1 issue. -> list of events.
     raw/pct_ are read from budget.py unless given."""
     runs = Path(runs or RUNS)
@@ -111,7 +111,7 @@ def tick(now, push, file_issue, closed_titles, log=print, runs=None, raw=None, p
         msg = message(kind, arg, pct_); log(f"gh budget {kind} {arg}: {msg}")
         try: push(msg)
         except Exception as e: log(f"gh budget push failed: {e!r}")
-        fix = next_fix(closed_titles) if kind == "stall" else None
+        fix = next_fix(closed_nums) if kind == "stall" else None
         if fix:                                                       # one P1 issue per stall, numbers only (no play data)
             try:
                 file_issue(f"GitHub rate limit stalled again: build fix {fix[0]}, {fix[2]}", issue_body(fix, pct_, arg, week_stats(st, _rate_lines(runs), now)[0]))

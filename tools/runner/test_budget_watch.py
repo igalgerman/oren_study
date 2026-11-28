@@ -8,7 +8,7 @@ class F:
     def go(s, mins, pct, closed=(), raw=None):
         raw = raw or ("normal" if pct >= 40 else "slow" if pct >= 20 else "critical")
         return B.tick(T0 + mins * M, s.push.append, lambda t, b: s.issues.append((t, b)), list(closed), log=lambda m: None, runs=s.runs, raw=raw, pct_=pct)
-BUILT = [f[1] for f in B.FIXES[:6]]
+BUILT = [1086, 1102, 1106, 1107, 1108, 1109]                        # the epic #1103 issues of fixes 1-6, closed
 
 # entering slow = one push; staying slow = none; flapping around 40% = none (recovery needs 45%)
 f = F(); assert f.go(0, 80) == [] and not f.push
@@ -26,11 +26,16 @@ g = F(); g.go(0, 80); g.go(5, 15); g.go(8, 30); g.go(9, 70)
 assert len(g.push) == 1 and B._load(g.runs).get("stalls") is None
 # status line
 assert B.line({"level": "slow"}, 35) == "GitHub 35% slow" and B.line({}, 80) == "GitHub 80%" and B.line({}, None) == ""
-assert B._load(f.runs)["text"] == "GitHub 60% "[:0] + B.line(B._load(f.runs), 60)
+assert B._load(f.runs)["text"] == "GitHub 60%"
 # fixes 1-6 built: a stall opens ONE P1 issue for fix 7 with the numbers; none when unbuilt fix is < 7 or all built
-assert B.next_fix(["x"]) is None and B.next_fix(BUILT)[0] == 7 and B.next_fix(BUILT + ["Webhook receiver"]) is None
+assert [f[1] for f in B.FIXES] == [1086, 1102, 1106, 1107, 1108, 1109, 1110]
+assert B.next_fix([]) is None and B.next_fix([874]) is None and B.next_fix(BUILT[:5]) is None and B.next_fix(BUILT[1:]) is None
+assert B.next_fix(BUILT)[0] == 7 and B.next_fix(BUILT + [874, 5])[0] == 7       # an unrelated closed issue (#874 webhook) never counts as fix 7
+assert B.next_fix(BUILT + [1110]) is None                                       # all built
 h = F(); h.go(0, 80, BUILT); h.go(5, 15, BUILT); h.go(16, 10, BUILT); h.go(30, 10, BUILT)
 assert len(h.issues) == 1 and "fix 7" in h.issues[0][0] and "Part of epic #1103" in h.issues[0][1] and "10%" in h.issues[0][1], h.issues
+k = F(); k.go(0, 80, BUILT + [1110]); k.go(5, 15, BUILT + [1110]); k.go(16, 10, BUILT + [1110])
+assert k.issues == []                                                     # fix 7 already built: nothing to file
 # weekly line: calls per day, stalls, minutes lost (from the rate log + stall history)
 now = T0 + 7 * 86400
 lines = [f"{T0 + i * 300} normal 90% app=4000/5000 readers: a=3 b=2" for i in range(0, 2016)]
