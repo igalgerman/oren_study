@@ -36,7 +36,7 @@ def health(st, info, now, path=None):
              + f" for {int((now - st['since']) / 60)} min"]
     if st.get("skips"): parts.append(f"sync skipped {st['skips']} times in a row: {st.get('why') or '?'}")
     if st.get("dirty"): parts.append("dirty files: " + ", ".join(st["dirty"][:20]) + (" ..." if len(st["dirty"]) > 20 else ""))
-    parts.append("commit, stash or revert them in the main checkout; the watchdog then fast-forwards it by itself")
+    parts.append(f"commit, stash or revert them in the {'game' if path else 'main'} checkout; the watchdog then fast-forwards it by itself")
     return st, ". ".join(parts) + "."
 
 def reload_plan(files, old_inbox, new_inbox):

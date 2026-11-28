@@ -168,6 +168,6 @@ assert got[0]["head"] == git("rev-parse", "HEAD", cwd=wt_root / "x")
 
 # #793: the GAME checkout gets the same behind / dirty alarm (text names the game checkout)
 st, al = M.health({}, skip, NOW, path="/g/game"); st, al = M.health(st, skip, NOW + 180, path="/g/game")
-assert al and "game checkout /g/game" in al and "the main checkout" not in al, al
+assert al and "game checkout /g/game" in al and "in the main checkout" not in al and "in the game checkout" in al, al
 print("test_mainsync: game checkout alarm ok")
 print("test_mainsync: ok")
