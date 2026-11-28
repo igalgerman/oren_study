@@ -88,5 +88,5 @@ function fakeD1() {
   D1.db.exec("UPDATE questions SET answer='x',answered_at=1,via='t' WHERE answered_at IS NULL"); await p.reload(); await p.waitForSelector('.none');
   ok('nothing open: "הכול בסדר", no question, no button', /הכול בסדר/.test(await p.locator('#h').innerText()) && (await p.title()) === 'מחכה לך' && (await p.locator('.q').count()) === 0);
   await b.close(); srv.close();
-  L.finish('console ' + L.variant, res);
-})().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT console 0 1'); process.exitCode = 1; });
+  L.finish('console-' + L.variant, res);
+})().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT console-' + L.variant + ' 0 1'); process.exitCode = 1; });
