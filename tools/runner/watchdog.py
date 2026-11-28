@@ -23,8 +23,8 @@ Every minute it checks, deterministically:
       writes the session links + dashboard.py --text into ONE pinned issue (edited in place, nothing committed)
   5d. #330 canary.py: every 6 h (and after a merge into tools/runner or tools/mods; #538: at most once per canary_minutes) ONE rolling canary issue runs the whole flow;
       a step past its deadline -> alarm to the orchestrator + inspector, NEEDS-ATTENTION on panel/dashboard; side paths hourly
-  5f. #293 pcload.py, every 2 min: CPU / free RAM / heavy process counts; an overload -> alarm with the top 3 processes by RAM and who
-      started them, to the orchestrator + inspector (once per 60 min per cause, sooner only when worse, #567); .runs/pc.json for the panel/dashboard. Never kills.
+  5f. #293/#1144 pcload.py, every 2 min: CPU / free RAM / heavy process counts -> .runs/pc.json, one quiet line (panel, dashboard);
+      a log line + console notice only when RAM stays low > 30 min AND local work fails. Nothing is typed into a session. Never kills.
   5e. #187 once a week: tools/test_garden.py (test trim proposal: ONE issue 'Test trim proposal (week N)'; it never deletes a test)
   6. every sync_minutes: git pull --ff-only of the main checkout when clean (logs when it can't), so runner/watchdog/panel never run old code
   6b. #326 mainsync.py: behind 10+ min or skipped twice in a row -> alarm (orchestrator + inspector, names the dirty files);
@@ -481,7 +481,7 @@ def canary_tick():
     import canary; canary.tick(say=lambda t: alarm("CANARY", "", t), log=lambda m: log("canary: " + m))   # #330
 
 def pc_tick(ts):
-    import pcload; pcload.tick(ts, send=lambda w, m: R.hc("send", w, m, timeout=30), log=log)   # #293: reports only, never kills
+    import pcload, alerts; pcload.tick(ts, log=log, notify=alerts._console_notice)   # #293/#1144: console only, never a session, never kills
 
 def desks_tick():
     import desks; desks.run_if_due(log)   # #306: cloud inbox + ask sessions, pinned links + live status (thread; its never-two lock survives a reload)
@@ -764,6 +764,7 @@ def step(name, fn, *a, now=None, **k):
     """#445: run one tick step; an exception is logged once per error text per hour and the tick goes on. -> fn's value or None."""
     try: return fn(*a, **k)
     except Exception as e:
+        import pcload; pcload.local_failure(repr(e))   # #1144: a memory / timeout failure is local work failing
         now, key = now or time.time(), (name, repr(e))
         if now - _step_err.get(key, -STEP_ERR_EVERY_S) >= STEP_ERR_EVERY_S:
             _step_err[key] = now; log(f"step {name} failed: {e!r}")
