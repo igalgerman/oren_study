@@ -790,7 +790,7 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("usage_alarm_tick", usage_alarm_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("interaction_limit_tick", interaction_limit_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("usage_alarm_tick", usage_alarm_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick),
                          ("lock_tick", lock_tick), ("orch_idle_tick", orch_idle_tick)):
             step(name, fn)
 
@@ -1182,6 +1182,13 @@ def interaction_limit_tick():
     if time.time() - _ilimit["last"] < 3600: return
     _ilimit["last"] = time.time()
     import interaction_limit; importlib.reload(interaction_limit); interaction_limit.tick(tell, log)
+
+_racc = {"last": 0.0}
+def repo_access_tick():
+    """#795: hourly, every plan repo reachable by the App, the Claude app and the cloud environment? One alarm per repo and change."""
+    if time.time() - _racc["last"] < 3600: return
+    _racc["last"] = time.time()
+    import repo_access; importlib.reload(repo_access); repo_access.tick(tell, log)
 
 def trends_tick():
     """#155: hourly patterns over 24 h (repeated BLOCKED reasons, finish/fix rates); reloaded so merged fixes apply."""
