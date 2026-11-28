@@ -1,0 +1,87 @@
+"""#840: the mechanical main merge + rebuild (no model). Before a review and before a merge the runner brings the PR branch up to date:
+merge origin/main in, rebuild the two built files, keep one budget line per suite, push. Only a conflict in some OTHER file goes to the resolver (#262).
+  - a conflict only in oren2/index.html / oren2/cf/public/index.html is solved by rebuilding from the merged sources
+  - a conflict in oren2/tests/budget.txt is solved by keeping every line once (the higher budget wins); .gitattributes has `merge=union` for it
+  - behind main -> merge (the #991 rule: never merge on a CI run that did not see the current main)
+sync() takes the git runner as an argument so tests can fake it: run(cmd, cwd=, log=) -> (rc, out)."""
+import re, sys
+from pathlib import Path
+
+BUILT = ("oren2/index.html", "oren2/cf/public/index.html")
+BUDGET = "oren2/tests/budget.txt"
+MARK = re.compile(r"^(<{7}|={7}|>{7})")
+
+def dedupe_budget(text):
+    """Pure: one line per suite (the line with the higher number of seconds wins, at the first place); comments, blanks and conflict markers
+    of a union merge stay or go (markers go). 'default' counts as a suite."""
+    out, at, val = [], {}, {}
+    for line in text.splitlines():
+        if MARK.match(line): continue
+        s = line.strip()
+        if not s or s.startswith("#"): out.append(line); continue
+        f = s.split()
+        name, num = f[0], (int(f[1]) if len(f) > 1 and f[1].isdigit() else 0)
+        if name in at:
+            if num > val[name]: out[at[name]], val[name] = line, num
+            continue
+        at[name], val[name] = len(out), num
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+def duplicates(text):
+    """Pure: suite names that budget.txt lists more than once."""
+    seen, dup = set(), []
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"): continue
+        k = s.split()[0]
+        if k in seen and k not in dup: dup.append(k)
+        seen.add(k)
+    return dup
+
+def split_conflicts(files):
+    """Pure: conflicted files -> (rebuildable: built files and budget.txt, other)."""
+    mech = [f for f in files if f in BUILT or f == BUDGET]
+    return mech, [f for f in files if f not in mech]
+
+def _rev(run, wt, ref): return run(["git", "rev-parse", ref], cwd=wt)[1].strip()
+
+def sync(run, wt, remote, main, br, python=sys.executable, log=None):
+    """Merge remote/main into the branch checked out in wt, rebuild, dedupe budget.txt, commit what changed, push to br.
+    -> (rc, text, new_sha): 0 ok (new_sha '' = nothing pushed), 2 conflict in a non-mechanical file (files in text), 5 push failed (git's output in text),
+    7 build/commit failed."""
+    wt = str(wt)
+    run(["git", "fetch", "-q", remote], cwd=wt, log=log)
+    rc, out = run(["git", "merge", "--no-edit", "-X", "renormalize", f"{remote}/{main}"], cwd=wt, log=log)
+    if rc:
+        files = run(["git", "diff", "--name-only", "--diff-filter=U"], cwd=wt, log=log)[1].split()
+        mech, other = split_conflicts(files)
+        if other or not files:
+            run(["git", "merge", "--abort"], cwd=wt, log=log)
+            return 2, "CONFLICTS (fix by hand, or send back to the lane):\n" + "\n".join(other or files), ""
+        for f in mech:                                       # the merged text is rebuilt / deduped below; this only clears the conflict state
+            if f == BUDGET:
+                p = Path(wt) / f
+                p.write_text(dedupe_budget(p.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
+            else:
+                run(["git", "checkout", "--ours", "--", f], cwd=wt, log=log)
+            run(["git", "add", "--", f], cwd=wt, log=log)
+        if run(["git", "commit", "-q", "--no-edit"], cwd=wt, log=log)[0]:
+            run(["git", "merge", "--abort"], cwd=wt, log=log)
+            return 7, "could not commit the merge of main", ""
+    b = Path(wt) / BUDGET
+    if b.exists():
+        old = b.read_text(encoding="utf-8")
+        if duplicates(old): b.write_text(dedupe_budget(old), encoding="utf-8", newline="\n")
+    if (Path(wt) / "oren2" / "build_talents.py").exists():   # #594: a merge of main leaves index.html stale -> CI red (#503)
+        rc, out = run([python, "build_talents.py"], cwd=str(Path(wt) / "oren2"), log=log)
+        if rc: return 7, "build_talents.py failed after merging main: " + out[-300:], ""
+        run(["git", "add", "--", *BUILT], cwd=wt, log=log)
+    if b.exists(): run(["git", "add", "--", BUDGET], cwd=wt, log=log)
+    if run(["git", "diff", "--cached", "--quiet"], cwd=wt)[0]:
+        if run(["git", "commit", "-q", "-m", "Rebuild index.html after merging main (#594, #840)"], cwd=wt, log=log)[0]:
+            return 7, "could not commit the rebuilt index.html after merging main", ""
+    if _rev(run, wt, "HEAD") == _rev(run, wt, f"{remote}/{br}"): return 0, "", ""
+    rc, pout = run(["git", "push", "-q", remote, f"HEAD:{br}"], cwd=wt, log=log)
+    if rc: return 5, pout, ""
+    return 0, "", _rev(run, wt, "HEAD")
