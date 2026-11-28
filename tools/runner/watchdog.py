@@ -790,7 +790,7 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("usage_alarm_tick", usage_alarm_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("interaction_limit_tick", interaction_limit_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("usage_alarm_tick", usage_alarm_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("orch_idle_tick", orch_idle_tick)):
             step(name, fn)
 
@@ -975,15 +975,9 @@ ORCH_WAIT_MIN, ORCH_NUDGE_EVERY_MIN, ORCH_ESCALATE_MIN, ORCH_ESCALATE_EVERY_H = 
 OWNER_ISSUE = int(R.CFG.get("owner_questions_issue", 205))
 _orch = {"nudged": 0.0, "first": 0.0, "escalated": 0.0}
 OWNER_ONLY = ("owner-merge", "no-automerge")   # #542: only the owner merges these PRs -> never a review nudge
-OWNER_MERGE_NOTE_H = 12                         # #542: an owner-merge PR open this long -> ONE owner note (owner_q, Telegram too)
 
 def _labels(p):
     return {l.get("name") if isinstance(l, dict) else l for l in p.get("labels") or []}
-
-def owner_merge_due(prs, now):
-    """Pure (#542): open PRs labelled owner-merge, open >= OWNER_MERGE_NOTE_H -> [(number, title)]."""
-    return sorted((p["number"], p.get("title") or "") for p in prs
-                  if "owner-merge" in _labels(p) and _age_min(p.get("createdAt"), now) >= OWNER_MERGE_NOTE_H * 60)
 
 def waiting_reviews(prs, now):
     """Pure: open non-draft PRs, all checks green, no auto-merge yet, open >= ORCH_WAIT_MIN -> [numbers] (they wait for a review)."""
@@ -1035,8 +1029,7 @@ def orch_idle_tick(now=None, ts=None):
     rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,title,labels,isDraft,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,body")
     if rc: return
     prs = json.loads(out)
-    for n, title in owner_merge_due(prs, now):                       # #542: same window+question -> owner_q posts it only once
-        OQ.post(f"#{n}", f"PR #{n} waits for your merge: {title}")
+    # #904: no 12 h 'PR waits for your merge' note any more: the merge-ok card item + the daily to-do reminder replace it
     if not d or d.get("state") != "live": return                      # gone/finished: the #140 restart check handles it
     rc2, out2 = R.gh("issue", "list", "--state", "open", "--label", "blocked", "--limit", "200", "--json", "number")
     try: parked = {i["number"] for i in json.loads(out2)} if rc2 == 0 else set()
@@ -1213,6 +1206,13 @@ def interaction_limit_tick():
     if time.time() - _ilimit["last"] < 3600: return
     _ilimit["last"] = time.time()
     import interaction_limit; importlib.reload(interaction_limit); interaction_limit.tick(tell, log)
+
+_racc = {"last": 0.0}
+def repo_access_tick():
+    """#795: hourly, every plan repo reachable by the App, the Claude app and the cloud environment? One alarm per repo and change."""
+    if time.time() - _racc["last"] < 3600: return
+    _racc["last"] = time.time()
+    import repo_access; importlib.reload(repo_access); repo_access.tick(tell, log)
 
 def trends_tick():
     """#155: hourly patterns over 24 h (repeated BLOCKED reasons, finish/fix rates); reloaded so merged fixes apply."""

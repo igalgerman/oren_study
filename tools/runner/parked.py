@@ -13,6 +13,7 @@ import runner as R
 
 PARKED_ALERT_MIN = 1440
 PARK_H, POLISH_MAX, POLISH_H, EVERY_S = 2, 5, 24, 3600
+AT_FILE = R.RUNS / "parked-at.json"   # #978: the once-per-hour limit is on disk: a watchdog reload must not run the promotion again
 POLISH_PR = 8   # #978: a worker takes at most this many notes per PR; the rest stay listed
 OWNER_Q_TITLE = "Questions for the owner"
 DATE_RE = re.compile(r"(?i)\b(?:until|due)\b[:\s]+(\d{4}-\d{2}-\d{2})")
@@ -116,9 +117,13 @@ def split_list(i, comments):
     head = "Rolling list of BLUE review notes (polish only), first batch.\n\n## Notes for this PR\n" + "\n".join(ls[:POLISH_PR])
     return head, ls[POLISH_PR:]
 
+def _api(api):
+    """The `gh api` runner: injected (tests) or R.run. Never R.gh: it adds --repo and `gh api` rejects that (#978)."""
+    return api or (lambda *a: R.run(["gh", "api", *a]))
+
 def list_comments(n, api=None):
     """All comments of issue n (pages of 100, #978), or None when unreadable. `gh api` takes no --repo (R.gh would add it)."""
-    api = api or (lambda *a: R.run(["gh", "api", *a]))
+    api = _api(api)
     out, page = [], 1
     while True:
         rc, text = api(f"repos/{R.REPO}/issues/{n}/comments?per_page=100&page={page}")
@@ -178,12 +183,47 @@ def fetch(gh):
     if rc or rc2: return None
     return [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i["labels"]]} for i in json.loads(out)], json.loads(out2)
 
-def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=None, api=None, alarm=None):
-    """Watchdog, once an hour: orphaned batch members and due polish lists get ready-for-agent; parked issues -> ONE note
-    to the orchestrator. Any gh error: nothing is done."""
-    gh, now, st = gh or R.gh, now or time.time(), _st if st is None else st
-    if now - st.get("at", 0) < EVERY_S: return None
+def _lane(i): return re.search(r"\(([^)]*)\)", i["title"])[1]
+_BUSY = {"ready-for-agent", "in-progress"}
+
+def _last_at(st, disk=False):
+    """When the tick last ran: the in-memory state or (production: no injected state) the file, whichever is newer; a missing or broken file = never."""
+    if not disk: return st.get("at", 0)
+    try: saved = float(json.loads(AT_FILE.read_text()).get("at", 0))
+    except (OSError, ValueError, TypeError, AttributeError): saved = 0
+    return max(st.get("at", 0), saved)
+
+def _mark(st, now, disk=False):
     st["at"] = now
+    if not disk: return
+    try: R.RUNS.mkdir(exist_ok=True); AT_FILE.write_text(json.dumps({"at": now}))
+    except OSError: pass
+
+def _carry(gh, i, rest, collecting, api=None):
+    """Put `rest` (note lines) into the ONE collecting list of the lane (a comment) or, when none, a new list.
+    -> undo() callable, or None when it failed (then the caller leaves the list as it was: no note lost, #978)."""
+    text = "\n".join(rest)
+    if collecting:
+        rc, out = gh("issue", "comment", str(collecting["number"]), "--body", text)
+        if rc: return None
+        m = re.search(r"issuecomment-(\d+)", out or "")
+        return lambda: m and _api(api)("-X", "DELETE", f"repos/{R.REPO}/issues/comments/{m[1]}")
+    rc, out = gh("issue", "create", "--title", i["title"], "--label", _lane(i), "--label", "later",
+                 "--body", "Rolling list of BLUE review notes (polish only), carried over from #%d.\n\n" % i["number"] + text)
+    m = re.search(r"/issues/(\d+)", out or "")
+    if rc: return None
+    if m:                                                  # same cache as post_polish: a note right after this finds the new list (search lags)
+        try: R.RUNS.mkdir(exist_ok=True); (R.RUNS / f"polish-{_lane(i)}.num").write_text(m[1])
+        except OSError: pass
+    return lambda: m and gh("issue", "close", m[1], "--comment", f"Promotion of #{i['number']} failed: the notes stay there.")
+
+def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=None, api=None, alarm=None):
+    """Watchdog, once an hour: orphaned batch members and ONE due polish list per lane get ready-for-agent; parked issues -> ONE note
+    to the orchestrator. Any gh error: nothing is done."""
+    disk = st is None                                      # tests inject their own state and never touch the file
+    gh, now, st = gh or R.gh, now or time.time(), _st if st is None else st
+    if now - _last_at(st, disk) < EVERY_S: return None
+    _mark(st, now, disk)
     got, qs = fetch(gh), questions()
     if got is None or qs is None: log("parked: GitHub unreadable"); return None
     issues, prs = got
@@ -193,19 +233,27 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
         gh("issue", "edit", str(n), "--add-label", "ready-for-agent")
         gh("issue", "comment", str(n), "--body", f"Batch #{b} closed while this issue stayed open: ready-for-agent is back (#282).")
         notes.append(f"#{n} back to ready-for-agent (batch #{b} closed)")
-    for i in _open(issues):
-        if not is_polish(i) or "ready-for-agent" in i["labels"]: continue
+    polish = sorted((i for i in _open(issues) if is_polish(i)), key=lambda i: i["number"])
+    busy = {_lane(i) for i in polish if _BUSY & set(i["labels"])}          # #978: one promoted batch per lane at a time
+    for i in polish:
+        lane = _lane(i)
+        if _BUSY & set(i["labels"]) or lane in busy: continue
         cs = list_comments(i["number"], api)
         if cs is None or not polish_due(i, cs, now): continue
         head, rest = split_list(i, cs)
-        lane = re.search(r"\(([^)]*)\)", i["title"])[1]
-        if rest:                                          # the rest goes to a NEW list first, so no note is lost
-            rc, _ = gh("issue", "create", "--title", i["title"], "--label", lane, "--label", "later",
-                       "--body", "Rolling list of BLUE review notes (polish only), carried over from #%d.\n\n" % i["number"] + "\n".join(rest))
-            if rc: continue
-        gh("issue", "edit", str(i["number"]), "--add-label", "ready-for-agent", "--add-label", "P3", "--remove-label", "later",
-           "--body", with_acceptance(head or i.get("body"), POLISH_PR if head else None))
-        notes.append(f"#{i['number']} polish list is ready-for-agent (P3)" + (f", {len(rest)} notes carried to a new list" if rest else ""))
+        undo = None
+        with R._POLISH_LOCK:                               # same lock as post_polish: no new list while a note is being posted
+            if rest:                                       # the rest goes into the lane's ONE collecting list first, so no note is lost
+                others = [x for x in polish if x is not i and _lane(x) == lane and not _BUSY & set(x["labels"])]
+                undo = _carry(gh, i, rest, max(others, key=lambda x: x["number"], default=None), api)
+                if undo is None: continue
+            rc, _ = gh("issue", "edit", str(i["number"]), "--add-label", "ready-for-agent", "--add-label", "P3", "--remove-label", "later",
+                       "--body", with_acceptance(head or i.get("body"), POLISH_PR if head else None))
+            if rc:                                         # not promoted: take the carried copy back, the notes stay here
+                if undo: undo()
+                continue
+        busy.add(lane)
+        notes.append(f"#{i['number']} polish list is ready-for-agent (P3)" + (f", {len(rest)} notes carried on" if rest else ""))
     for _, t in parked_alarms(issues, prs, qs, now):      # #1028: through alerts.py, the same notice at most once a day
         (alarm or (lambda *a, **k: None))("parked", re.search(r"#\d+", t)[0], t, every=PARKED_ALERT_MIN)
     if notes:
