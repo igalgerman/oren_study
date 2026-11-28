@@ -954,7 +954,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
 def pass_now(issues, gv=None):
     """#279: pass_choice with this PC's live inputs (governor, cloud refusal pause, PC load, core slots, issue locks)."""
     gv = gv or governor_now()
-    return pass_choice(issues, local_lanes_now(pcload.alarmed(RUNS)), lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
+    return pass_choice(issues, local_lanes_now(pcload.busy(RUNS)), lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
                        core_held(), lambda n: FileLock(f"issue-{n}").held_by_other())
 
 def stop_filter(chosen, gv):
@@ -1393,13 +1393,14 @@ def record_refusal(n, error, now=None):
         tell_orchestrator(msg)
     return due
 
-def local_lanes_now(is_alarmed, local=None):
-    """#293: while the PC load watch is alarmed the runner starts no new LOCAL work."""
-    return 0 if is_alarmed else (LOCAL_LANES if local is None else local)
+def local_lanes_now(is_busy, local=None):
+    """#293: while the PC load watch says busy the runner starts no new LOCAL work."""
+    return 0 if is_busy else (LOCAL_LANES if local is None else local)
 
 def refusal_pauses(error, runs=None, now=None):
-    """#293 (14:52): a cloud start that failed with no output while the PC is alarmed was the PC: it sets no cloud pause."""
-    return not pcload.pc_not_cloud(error, pcload.alarmed(runs or RUNS, now))
+    """#293 (14:52): a cloud start that failed with no output while the PC is busy was the PC: it sets no cloud pause."""
+    pcload.local_failure(error, runs or RUNS, now)       # #1144
+    return not pcload.pc_not_cloud(error, pcload.busy(runs or RUNS, now))
 
 def local_lane_free(n):
     """#137: is a local lane free for #n (other in-progress issues running locally < local_lanes)? Any gh error -> False."""
@@ -2822,7 +2823,7 @@ def process_locked(issue, where="local"):
                 return f"WAITING: cloud session silent {e.minutes} min, back in the queue (auto-resume {k + 1}/{AUTO_RESUMES})"
             except Refused as e:                         # #137: local lane free -> run here; else give the issue back, it waits
                 if refusal_pauses(str(e)): record_refusal(n, str(e))   # #293: not when the PC was the cause
-                if pcload.alarmed(RUNS) or not local_lane_free(n):      # #293: no new local work while the PC is overloaded
+                if pcload.busy(RUNS) or not local_lane_free(n):      # #293: no new local work while the PC is overloaded
                     stat(n, lane, "waiting", why="cloud start refused")
                     set_labels(n, remove=["in-progress"])
                     return f"WAITING: cloud start refused ({str(e)[:200]}), no local lane free"
@@ -3008,6 +3009,7 @@ def process_locked(issue, where="local"):
         stat(n, lane, "blocked")
         block(n, str(e), log); return f"BLOCKED: {e}"
     except Exception as e:                      # any crash: never leave the issue in-progress
+        pcload.local_failure(repr(e), RUNS)     # #1144
         if is_transient(e):                     # #284: gh timed out under load: not blocked, the next pass starts it again
             stat(n, lane, "retry")
             set_labels(n, remove=["in-progress"])
