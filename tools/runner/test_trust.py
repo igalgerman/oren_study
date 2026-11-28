@@ -93,12 +93,17 @@ def gqlpage(nodes, nxt): return json.dumps({"data": {"repository": {"issue": {"c
 allc = [{"body": f"c{i}", "createdAt": EARLY, "url": f"u{i}", "author": {"login": OWN}, "reactionGroups": []} for i in range(250)]
 allc[7]["reactionGroups"] = [{"content": "THUMBS_UP", "users": {"totalCount": 1, "nodes": [{"login": OWN}]}}]
 calls = []
+OQ._save({"issue": 205, "posted": []})                  # #911: #205 is the pinned questions issue: the only one read with the reacting users
 def fgh(*a, **kw):
     calls.append(a); assert a[:2] == ("api", "graphql") and "--repo" not in a
     qy = next(x for x in a if x.startswith("query=")); assert "reactionGroups{content users(first:20){totalCount nodes{login}}}" in qy and "first:100" in qy and "author{login}" in qy and "createdAt" in qy and "url" in qy
     i = int(next((x[2:] for x in a if x.startswith("c=")), "0")); assert "n=205" in a
     return 0, gqlpage(allc[i:i + 100], str(i + 100) if i + 100 < len(allc) else None)
 got = OQ.comments(205, fgh)
+OQ._save({"issue": 999, "posted": []}); plain = []
+OQ.comments(300, lambda *a, **k: (plain.append(next(x for x in a if x.startswith("query="))), (0, gqlpage([], None)))[1])
+assert plain and "reactionGroups" not in plain[0], "#911: another issue is read without the reaction users"
+OQ._save({"issue": 205, "posted": []})
 assert got == allc and len(calls) == 3 and OQ.owner_reacted(got[7]) and not OQ.owner_reacted(got[8])
 assert OQ.comments(205, lambda *a, **k: (1, "boom")) is None and OQ.comments(205, lambda *a, **k: (0, "{}")) is None and OQ.comments(205, lambda *a, **k: (0, '{"errors": []}')) is None
 n_pages = []

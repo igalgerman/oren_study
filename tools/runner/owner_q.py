@@ -196,10 +196,11 @@ def _gate_read(n, secs):
 def gate_read(n, tries=None, backoff=None, sleep=time.sleep):
     """#908: (issue comments, question comments) of issue n; a failed read is retried with a longer timeout and backoff. (None, ...) = still unreadable."""
     tries, backoff = tries or GATE_TRIES, GATE_BACKOFF if backoff is None else backoff
+    if not ghcache.waiting_allowed(): tries = tries[:1]       # #911: a runner pass holds pass.lock: one try, no waits, no backoff; the next pass reads again
     for i, secs in enumerate(tries):
         ics, qcs = _gate_read(n, secs)
         if ics is not None and qcs is not None: break
-        for _ in range(RL_WAITS):                        # #911: rate limited -> wait for the reset, read again (never an error while a reset is near)
+        for _ in range(RL_WAITS if ghcache.waiting_allowed() else 0):    # #911: rate limited -> wait for the reset, read again (never an error while a reset is near)
             w = ghcache.reset_wait()
             if not w: break
             sleep(min(w, RL_CAP))
@@ -255,8 +256,10 @@ def find_issue(gh=None):
     s["issue"] = n; _save(s)
     return n
 
-_CQ = ("query($o:String!,$r:String!,$n:Int!,$c:String){repository(owner:$o,name:$r){issue(number:$n){comments(first:100,after:$c){"
-       "pageInfo{hasNextPage endCursor} nodes{body createdAt url author{login} reactionGroups{content users(first:20){totalCount nodes{login}}}}}}}}")
+_CQ_HEAD = "query($o:String!,$r:String!,$n:Int!,$c:String){repository(owner:$o,name:$r){issue(number:$n){comments(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{body createdAt url author{login}"
+_CQ_TAIL = "}}}} rateLimit{cost}}"
+_CQ = _CQ_HEAD + " reactionGroups{content users(first:20){totalCount nodes{login}}}" + _CQ_TAIL    # the pinned questions issue: the owner's thumbs-up is read from it (~9 points a page)
+_CQ_PLAIN = _CQ_HEAD + _CQ_TAIL                                                                    # #911: every other issue is read for its answer records only (~1 point a page)
 MAX_PAGES = 30
 
 def _api(*args):
@@ -290,7 +293,9 @@ def touch(n):
 def comments(n, gh=None):
     """All comments of issue n, oldest first, with author login, url and the reacting users (`gh issue view --json comments` has no
     reaction logins, so every owner thumbs-up was invisible). GraphQL, first:100 + after-cursor loop. None when unreadable.
-    A test fake gh is called as gh('api', 'graphql', ...); the real one runs plain `gh api`."""
+    A test fake gh is called as gh('api', 'graphql', ...); the real one runs plain `gh api`.
+    #911: reaction users are fetched only for the pinned questions issue (gate() and the archive read reactions of question comments only;
+    an archived question carries its reaction as a marker): a read of any other issue costs ~1 point instead of ~9 per page."""
     hit = _cached(n)
     if hit is not None: return hit                    # #912: 60 s cache (the App-token GraphQL query runs at most once a minute per issue)
     call = gh or GH
@@ -298,12 +303,14 @@ def comments(n, gh=None):
     owner, name = R.REPO.split("/", 1)
     out, cur = [], ""
     for _ in range(MAX_PAGES):
-        args = ["graphql", "-f", f"query={_CQ}", "-f", f"o={owner}", "-f", f"r={name}", "-F", f"n={int(n)}"] + (["-f", f"c={cur}"] if cur else [])
+        args = ["graphql", "-f", f"query={_CQ if n == _state().get('issue') else _CQ_PLAIN}", "-f", f"o={owner}", "-f", f"r={name}", "-F", f"n={int(n)}"] + (["-f", f"c={cur}"] if cur else [])
         with ghcache.gate_read():                      # #911: a gate read may use the owner login when the app is limited
             rc, txt = call("api", *args)
         if rc: return None
         try:
-            c = json.loads(txt)["data"]["repository"]["issue"]["comments"]
+            data = json.loads(txt)["data"]
+            ghcache.log_cost("gate", (data.get("rateLimit") or {}).get("cost"))          # #911: measured, `ghcache.py graphql` sums it
+            c = data["repository"]["issue"]["comments"]
             out += c["nodes"]; page = c["pageInfo"]
         except (ValueError, KeyError, TypeError): return None
         if not page.get("hasNextPage"): _store(n, out); return out
