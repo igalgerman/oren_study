@@ -1,6 +1,6 @@
 # Task pool: how solved items leave and wrong items come back (#360)
 
-Three mechanisms decide what Oren is asked next. They stay separate (merging them is out of scope).
+Three mechanisms decide what the kid is asked next. They stay separate (merging them is out of scope).
 
 | # | Mechanism | Where | Used by | Intervals |
 |---|---|---|---|---|

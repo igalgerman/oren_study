@@ -1,4 +1,4 @@
-// "Again" (#39): one big button on home opens one list of big tiles — what Oren did and what he closed by mistake —
+// "Again" (#39): one big button on home opens one list of big tiles — what the kid did and what he closed by mistake —
 // newest first, grouped by day (a picture per day), scroll down to go back in time. Tap a tile: it opens again. No voice, no typing.
 const L = require('./lib');
 const {chromium}=require('playwright');const sleep=ms=>new Promise(r=>setTimeout(r,ms));

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build and deploy "המסע של אורן" to Cloudflare Pages (project oren-game, D1 binding DB + old KV binding SAVES).
+# Build and deploy "המסע של {{KID_NAME}}" to Cloudflare Pages (project oren-game, D1 binding DB + old KV binding SAVES).
 # DEPLOY_BRANCH=pr-<n> (#618, .github/workflows/preview.yml): a preview at https://pr-<n>.oren-game.pages.dev instead of production (main).
 # Needs network access to api.cloudflare.com with a token (Pages:Edit, Workers KV Storage:Edit, D1:Edit, Account Settings:Read).
 set -euo pipefail

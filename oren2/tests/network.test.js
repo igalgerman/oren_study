@@ -38,7 +38,7 @@ const until = async (f, ms) => { const t = Date.now(); while (Date.now() - t < m
   const google = p => p.evaluate(() => { const n = window.__vs.n; return Object.values(n).reduce((a, d) => a + (d.google | 0), 0); });
   const browserVoice = p => p.evaluate(() => { const n = window.__vs.n; return Object.values(n).reduce((a, d) => a + (d.browser | 0), 0); });
   const speak = (p, t) => p.evaluate(t => { window.__fast = false; window.OREN.say(t); }, t);
-  const LINE = 'שָׁלוֹם אוֹרֵן, נְשַׂחֵק?';
+  const LINE = 'שָׁלוֹם נוֹעַם, נְשַׂחֵק?';
 
   // ---------- slow network ----------
   { const ctx = await b.newContext(L.VIEWPORT); await ctx.addInitScript(init, [START, T0]); const p = await ctx.newPage(); p.on('pageerror', e => errs.push('slow ' + e.message));
@@ -64,7 +64,7 @@ const until = async (f, ms) => { const t = Date.now(); while (Date.now() - t < m
     await speak(p, LINE); await until(async () => await google(p) > 0, 8000);
     const heard = await p.evaluate(async () => { await new Promise(r => setTimeout(r, 300)); return (await (await caches.open('oren-audio-v2')).keys()).length; });
     ok('online: a heard line is kept on the device', heard >= 1, String(heard));
-    // mid-session: the network drops, Oren keeps playing, the save waits and goes out when the network is back
+    // mid-session: the network drops, the kid keeps playing, the save waits and goes out when the network is back
     await ctx.setOffline(true); await sleep(200);
     const g0 = await google(p), t0 = tts;
     await speak(p, LINE); const playedOff = await until(async () => await google(p) > g0, 8000);

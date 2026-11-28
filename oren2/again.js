@@ -1,4 +1,4 @@
-/* ===== AGAIN (#39): one big button on home → one list of big tiles: what Oren did and what he closed by mistake.
+/* ===== AGAIN (#39): one big button on home → one list of big tiles: what the kid did and what he closed by mistake.
    Read from the day log (save.alog[day].e, kept 14 days, family-merged): newest first, one block per day with a picture,
    each thing once a day. Tap a tile: it opens again. No typing, no search, no voice. ===== */
 (()=>{'use strict';const O=window.OREN,T=window.TAL;if(!O||!T)return;

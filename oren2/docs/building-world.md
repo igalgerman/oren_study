@@ -5,12 +5,12 @@ gems (💎) are the building material; stars (⭐) are mastery and only **unlock
 one free 2D block world replaces the small kingdom shop; the parent panel shows only a picture; original art; kid text with nikud; one main action.
 
 ## 1. The idea in one line
-Oren opens **הַמַּמְלָכָה**, sees his own little world (a big grid of blocks), picks a block at the bottom and taps the world to build. Tapping a block takes it away. That is all.
+The kid opens **הַמַּמְלָכָה**, sees his own little world (a big grid of blocks), picks a block at the bottom and taps the world to build. Tapping a block takes it away. That is all.
 
 ## 2. Screen (the only new kid screen)
 Replaces the current `kingdom()` content (screen `sKing`, door "מַמְלָכָה" and home tool stay, same name, same entry points).
 
-- Top bar: as today on hub screens (back + 🔊, gems counter visible because gems are spent here). Title chip stays `הַמַּמְלָכָה שֶׁל אוֹרֶן`.
+- Top bar: as today on hub screens (back + 🔊, gems counter visible because gems are spent here). Title chip stays `הַמַּמְלָכָה שֶׁל הילד`.
 - Keep as they are: the small `kmine` row (my hero / my badges) and the hung pixel picture (`kpic`).
 - **World grid:** 8 columns × 8 rows, every area the same size. Cells are square and fill the width: ~44 px on a 390 px phone, up to ~72 px on desktop (G7: never under 44 px). Sky-coloured background per area; the hero (`AV()`) stands on the ground at the left as decoration (not a cell, not tappable).
 - **Block bar (bottom):** one row of big buttons, only the **unlocked** blocks, newest first, the selected one raised and outlined. Each button: the block picture + its gem price (`💎2`). No names under the buttons (spoken on tap instead). More than fit: the row scrolls sideways. No eraser button, no shop title.
@@ -78,7 +78,7 @@ All block pictures are new original 16×16 pixel SVGs in the same `px` style as 
 - Kingdom intro (`i-king`, replaces today's line about the palace and buying): `זֹאת הַמַּמְלָכָה שֶׁלְּךָ! בַּיַּהֲלוֹמִים בּוֹנִים, וְהַכּוֹכָבִים פּוֹתְחִים קֻבִּיּוֹת חֲדָשׁוֹת.`
 
 ## 8. Parent panel
-- One picture only: a small SVG drawing of the area with the most placed blocks (same pixel art, no grid lines), in the day tab under the day view, caption `מה אורן בנה` (parent text, no nikud).
+- One picture only: a small SVG drawing of the area with the most placed blocks (same pixel art, no grid lines), in the day tab under the day view, caption `מה הילד בנה` (parent text, no nikud).
 - Hidden while he has built nothing beyond the starter ground. No buttons, no settings, no counts.
 
 ## 9. Save data

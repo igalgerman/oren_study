@@ -456,7 +456,7 @@ T.thinkSkills=(box,sec,BAR)=>{const L=skillList().filter(x=>x.n||x.k==='nk'&&(TH
     <div class="pnote">אחוז = תשובות נכונות בניסיון ראשון ב-14 הימים האחרונים (בסוגריים: מספר שאלות). ▲▼ = השבוע לעומת שבוע שעבר. "קריאה בלי ניקוד" עולה לבד כשהבנת הנקרא בשלב 4 ומעלה מדויקת, ויורדת אם יש קושי.</div>`);};
 /* parent switch: the champions' challenge (closed by default) */
 T.thinkSettings=(body,sec,refresh)=>{const tl=testLv(),th=TH();
-  const box=sec(body,'🏆 אתגר אלופים (תרגול מבחן בזמן)',`<div class="pnote">פרקים קצרים בזמן, כמו במבחני המחוננים/מצטיינים, משאלות שאורן כבר מתרגל. כדאי לפתוח רק כשהדיוק גבוה (80% ומעלה) — קודם דיוק, אחר כך מהירות.</div>
+  const box=sec(body,'🏆 אתגר אלופים (תרגול מבחן בזמן)',`<div class="pnote">פרקים קצרים בזמן, כמו במבחני המחוננים/מצטיינים, משאלות {{KID_NAME|ש}} כבר מתרגל. כדאי לפתוח רק כשהדיוק גבוה (80% ומעלה) — קודם דיוק, אחר כך מהירות.</div>
     <div class="pnote">${tl?`פתוח ברמה ${tl}. `:'סגור. '}${Object.keys(th.best||{}).length?'הכי טוב: '+Object.entries(th.best).map(([k,v])=>`רמה ${k}: ${v}%`).join(' · '):''}</div>`);
   const row=h('div','popt','<span>רמה:</span>');
   [[0,'סגור'],[1,'1 · 4 שאלות / 3 דק׳'],[2,'2 · 5 / 4 דק׳'],[3,'3 · 6 / 5 דק׳'],[4,'4 · 8 / 7 דק׳'],[5,'5 · 10 / 10 דק׳'],[6,'6 · מבחן קטן: 3 פרקים']].forEach(([v,n])=>{const c=h('button','pchip'+(tl===v?' on':''),n);c.onclick=()=>{S().set.thTest=v;O.persist();refresh();};row.appendChild(c);});
@@ -479,7 +479,7 @@ let cmOnlyNew=false,cmLast=null;
 /* open one item in the parent sandbox; done/back returns to the map */
 T.cmTry=id=>{cmLast=id;T.cmFrom=true;const back=()=>{O.parentPlay(false);T.cmFrom=false;T.parentPanel('map');};O.parentPlay(true);
   if(id.startsWith('w:')){const w=O.WORLDS.find(x=>'w:'+x.id===id);if(w)O.showWorld(w);else back();return;}const a=T.ACT[id];if(a)a.run(back);else back();};
-/* everything in the order Oren meets it: the math journey, open buildings, then the ones that open later, then switched off */
+/* everything in the order the kid meets it: the math journey, open buildings, then the ones that open later, then switched off */
 function cmItems(){const s=S(),set=s.set||{},off=set.offA||{},offW=set.offW||{};const out=[];
   O.WORLDS.forEach(w=>{const got=w.levels.filter(l=>O.stars(l.id)).length;out.push({area:'🧮 מסע החשבון',id:'w:'+w.id,name:plain(w.name),st:offW[w.id]?'off':(O.unlocked&&!O.unlocked(w.levels[0]))?'lock':'on',lv:`${got}/${w.levels.length} שלבים`,got,max:w.levels.length,desc:w.units.filter(u=>!u.boss).slice(0,4).map(u=>plain(u.name)).join(', ')});});
   const gord=((set.grad||{}).order)||[];const rank=b=>{const bs=T.bState(b);return (bs==='on'?0:bs==='off'?2000:1000)+(gord.includes(b.id)?gord.indexOf(b.id):100+T.BUILD.indexOf(b));};
@@ -488,7 +488,7 @@ function cmItems(){const s=S(),set=s.set||{},off=set.offA||{},offW=set.offW||{};
       out.push({area:plain(b.name),id:a.id,name:plain(a.name),st,lv:lvOf(a)||(r.n?`${r.n} פעמים`:''),got:r.s|0,max:3,desc:descOf(a)});});});
   const o={on:0,lock:1,off:2};return out.map((x,k)=>Object.assign(x,{k})).sort((a,b)=>(o[a.st]-o[b.st])||(a.k-b.k));}
 T.contentMap=(box,sec,BAR)=>{const ST={on:'✓ פתוח',lock:'🔒 נפתח בהדרגה',off:'⏸ כבוי'};const rev=REV();const items=cmItems();const done=items.filter(x=>rev[x.id]).length;
-  const S0=sec(box,'🗺️ מפת התוכן',`<div class="pnote">כל מה שיש במשחק, לפי הסדר שאורן יפגוש. ▶ נסה פותח את הפעילות במצב הורה (לא משפיע על אורן). ✓ פתוח · 🔒 נפתח בהדרגה · ⏸ כבוי.</div>`);
+  const S0=sec(box,'🗺️ מפת התוכן',`<div class="pnote">כל מה שיש במשחק, לפי הסדר {{KID_NAME|ש}} יפגוש. ▶ נסה פותח את הפעילות במצב הורה (לא משפיע על {{KID_NAME}}). ✓ פתוח · 🔒 נפתח בהדרגה · ⏸ כבוי.</div>`);
   const top=h('div','cmtop',`<b>בדקת ${done} מתוך ${items.length}</b>`);const f=h('button','pchip'+(cmOnlyNew?' on':''),'לא נבדקו');f.onclick=()=>{cmOnlyNew=!cmOnlyNew;S0.remove();T.contentMap(box,sec,BAR);};top.appendChild(f);S0.appendChild(top);
   let area=null;items.forEach(x=>{if(cmOnlyNew&&rev[x.id])return;if(x.area!==area){area=x.area;S0.appendChild(h('div','cmarea',area));}
     const r=h('div','cmrow'+(rev[x.id]?' ok':''),`<span class="cmn">${x.name}${x.desc?`<small>${x.desc}</small>`:''}</span><span class="cmst ${x.st}">${ST[x.st]}${x.lv?`<small>${x.lv}</small>`:''}</span>${x.max?BAR(x.got,x.max):'<span></span>'}`);r.dataset.id=x.id;

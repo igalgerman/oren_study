@@ -1,4 +1,4 @@
-// Shared helpers for the Oren game test suites.
+// Shared helpers for the the kid game test suites.
 // The page under test is oren2/index.html wrapped in a doctype (tests/.tmp/t.html), built by run.sh.
 const path = require('path'), fs = require('fs');
 // #284: every suite loads this file; Playwright never runs on the owner's PC, only in CI, a cloud session, or with ALLOW_LOCAL_TESTS=1

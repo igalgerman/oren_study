@@ -1,4 +1,4 @@
-/* ===== KNOW (#57): what Oren already knows — skip what he knows, step back quietly, learn over time =====
+/* ===== KNOW (#57): what the kid already knows — skip what he knows, step back quietly, learn over time =====
    One small model for every area (math, English, music, and any area added later).
    An area lists its skills, easy → hard, in tracks (one track = one ladder, e.g. the rhythm activity):
      KNOW.area(id,{name (parent text), skills:[{id, track, lesson (lesson card id), ...pack data}],
@@ -72,7 +72,7 @@ api.begin=(a,alive)=>{api.end(a);held[a]={q:[],alive:alive||(()=>true)};};
 api.end=a=>{const x=held[a];delete held[a];if(x&&x.q.length&&AREAS[a]&&AREAS[a].on)AREAS[a].on(x.q);O.persist();};
 /* parent panel: a few yes/no questions per area (plain text, no nikud) */
 api.panel=(box,sec,rerender)=>{const st=ST();const as=Object.values(AREAS).filter(a=>a.asks.length);if(!as.length)return null;
-  const el=sec(box,'מה אורן כבר יודע','<div class="pnote">המשחק לא מלמד את מה שאורן כבר יודע. אפשר לשנות בכל זמן — המשחק ממשיך ללמוד מהתשובות שלו.</div>');
+  const el=sec(box,'מה {{KID_NAME}} כבר יודע','<div class="pnote">המשחק לא מלמד את מה {{KID_NAME|ש}} כבר יודע. אפשר לשנות בכל זמן — המשחק ממשיך ללמוד מהתשובות שלו.</div>');
   as.forEach(a=>{el.appendChild(h('div','knarea',`<b>${a.name}</b>`));
     a.asks.forEach(q=>{const v=st.pl[q.id];const r=h('div','prow knq',`<span class="pn">${q.q}</span>`);const bt=h('span','lnp-bt');
       [['כן',1],['לא',0]].forEach(([lbl,yes])=>{const b=h('button','pchip'+(v===yes?' on':''),lbl);b.dataset.ask=q.id;b.dataset.yes=yes;b.onclick=()=>{api.set(a.id,q.id,yes);rerender&&rerender();};bt.appendChild(b);});

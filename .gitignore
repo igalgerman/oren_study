@@ -4,6 +4,7 @@ oren2/package.json
 oren2/package-lock.json
 oren2/tests/.tmp/
 __pycache__/
+oren2/.build-stamp
 tools/runner/.runs-test*/
 playlog/
 playlog*.json

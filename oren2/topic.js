@@ -1,7 +1,7 @@
 /* ===== TOPIC PICKER: a hidden path for "I want to practice …" =====
    Tapping the friend on the home screen → two choices: what can I do here? (the tour again) / I want to practice…
    If a step of today's path is waiting, the friend first suggests finishing it. Then a grid of big topic icons
-   (the name is spoken on tap) → practice at Oren's level in that topic (the journey's next level in a math world,
+   (the name is spoken on tap) → practice at the kid's level in that topic (the journey's next level in a math world,
    or the adaptive engine's pick inside the topic). Topics resting till tomorrow (health) are not offered. */
 (()=>{'use strict';const O=window.OREN,T=window.TAL;if(!O||!T)return;const {h,$}=O;const sfx=O.sfx;
 const TP=window.TOPIC={};
@@ -15,7 +15,7 @@ const TOPICS=[
 TP.TOPICS=TOPICS;
 const resting=t=>!!(window.HEALTH&&window.HEALTH.resting&&window.HEALTH.resting(t.dm));
 const worldOff=w=>!!((T.S().set||{}).offW||{})[w];
-/* the activities of a topic that Oren can play now */
+/* the activities of a topic that the kid can play now */
 const actsOf=t=>(t.b||[]).flatMap(bid=>{const b=T.BUILD.find(x=>x.id===bid);return b&&T.bState(b)==='on'?b.acts.filter(a=>T.dailyPool().includes(a.id)).map(a=>a.id):[];});
 function available(t){if(resting(t))return false;if(t.w){const w=O.WORLDS.find(x=>x.id===t.w);return !!w&&!worldOff(t.w)&&!!O.unlocked&&O.unlocked(w.levels[0]);}return actsOf(t).length>0;}
 TP.available=()=>TOPICS.filter(available);

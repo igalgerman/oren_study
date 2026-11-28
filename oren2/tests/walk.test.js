@@ -25,7 +25,7 @@ const { chromium } = require('playwright');
     await p.evaluate(id => { const T = window.TAL; T.ACT[id].run(() => T.openHub()); }, id); await L.sleep(100);
     await p.evaluate(() => { const ov = document.querySelector('#ov'); if (!ov.hidden) ov.hidden = true; });
   }, async id => {
-    if (await atHub()) { skipped.push(id); return true; }   // not open for Oren yet: went straight back
+    if (await atHub()) { skipped.push(id); return true; }   // not open for the kid yet: went straight back
     const seen = await p.evaluate(() => ['btnBack', 'btnHome'].some(i => { const e = document.getElementById(i); if (!e || e.hidden || getComputedStyle(e).visibility === 'hidden') return false;
       const r = e.getBoundingClientRect(); if (!r.width) return false; const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!t && (t === e || e.contains(t)); }));
     return seen || 'no back control';

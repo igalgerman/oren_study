@@ -500,7 +500,7 @@ function askQ(wrap,q,i,n,title,onAns){T.hudT(title,T.progressBar(i,n));wrap.inne
   window.__learn={q,get ans(){return q.ans;},wrap,i};}
 
 /* ---------- math training: the engine picks 1–3 skills, interleaved ---------- */
-/* what Oren knows (#57): every strategy is a ladder of levels ('mm-ten@2'). 3 right in a row → the next level; 2 wrong in a row → one level down.
+/* what the kid knows (#57): every strategy is a ladder of levels ('mm-ten@2'). 3 right in a row → the next level; 2 wrong in a row → one level down.
    No placement test in the game: the parent answers 3 questions; the game learns from his answers anyway. */
 const KN=window.KNOW;
 const kid=(sk,lv)=>sk+'@'+lv;
@@ -578,7 +578,7 @@ C.parentPanel=(box,sec,rerender)=>{const v=C.parentView();const st=ST();
   const lines=v.doms.map(d=>{const [a,b]=d.next;if(!a)return '';return `<div class="lnp-row"><b>${d.name}:</b> ${a.name}${a.lv>1||a.skill[0]!=='a'?`, רמה ${a.lv}`:''} <small>(${WHY[a.why]||''})</small>${b?` → אחריו: ${b.name}`:''}</div>`;}).join('');
   const due=[...new Set(v.doms.flatMap(d=>d.due))];
   const rl=C.runwayLine();
-  const el=sec(box,'המסלול של אורן — הבא בתור',`${rl?`<div class="lnp-row lnp-run">${rl}</div>`:''}${lines}${due.length?`<div class="lnp-row"><b>לחזרה:</b> ${due.slice(0,5).join(', ')}</div>`:''}`);
+  const el=sec(box,'המסלול של {{KID_NAME}} — הבא בתור',`${rl?`<div class="lnp-row lnp-run">${rl}</div>`:''}${lines}${due.length?`<div class="lnp-row"><b>לחזרה:</b> ${due.slice(0,5).join(', ')}</div>`:''}`);
   const fr=h('div','lnp-ctl','<span class="lnp-l">מיקוד (עד 2):</span>');const opts=[...v.doms.map(d=>[d.dom,d.name]),...['wp','ch'].map(k=>[k,PAR[k]])];
   opts.forEach(([id,nm])=>{const on=st.pf.focus.includes(id);const b=h('button','pchip'+(on?' on':''),nm);b.onclick=()=>{let f=st.pf.focus.filter(x=>x!==id);if(!on)f=[...f,id].slice(-2);C.setPrefs({focus:f});rerender&&rerender();};fr.appendChild(b);});el.appendChild(fr);
   const pr=h('div','lnp-ctl','<span class="lnp-l">קצב:</span>');[['רגוע',0],['רגיל',1],['מהיר',2]].forEach(([nm,p])=>{const b=h('button','pchip'+((st.pf.pace|0)===p?' on':''),nm);b.onclick=()=>{C.setPrefs({pace:p});rerender&&rerender();};pr.appendChild(b);});el.appendChild(pr);

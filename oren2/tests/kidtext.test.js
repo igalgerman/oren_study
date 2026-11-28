@@ -3,7 +3,7 @@
 //   nonikud  a Hebrew word (2+ letters) without nikud inside kid text
 //   one      the number 1 before a plural noun ("1 תַּפּוּחִים")
 //   vav      the vav "and" with shva before a letter with shva ("וְשְׁ..." must be "וּשְׁ...")
-//   gender   a feminine verb/address to the kid (Oren is a boy): "אַתְּ", "לַחֲצִי", "אַתָּה רוֹצָה"
+//   gender   a feminine verb/address to the kid (the kid is a boy): "אַתְּ", "לַחֲצִי", "אַתָּה רוֹצָה"
 // A finding fails the suite unless it is in ALLOW (false positive, with the reason) or KNOWN (real, listed in the
 // findings issue, fixed there). A KNOWN entry that no longer shows up also fails, so the list stays short.
 // Usage: node tests/kidtext.test.js

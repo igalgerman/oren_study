@@ -99,7 +99,7 @@ const PHRASES=[
  ['Thank you!','תּוֹדָה!','🎁','קִבַּלְתָּ מַתָּנָה. מָה אוֹמְרִים?'],['Please.','בְּבַקָּשָׁה.','🤲','רוֹצִים לְבַקֵּשׁ יָפֶה. מָה אוֹמְרִים?'],
  ['Sorry!','סְלִיחָה!','😔','דָּרַכְתָּ בְּטָעוּת עַל הָרֶגֶל שֶׁל חָבֵר. מָה אוֹמְרִים?'],['Yes.','כֵּן.','👍','רוֹצֶה גְּלִידָה? אַתָּה מְאוֹד רוֹצֶה! מָה עוֹנִים?'],
  ['No.','לֹא.','👎','רוֹצֶה לָלֶכֶת לִישֹׁן עַכְשָׁו? אַתָּה לֹא רוֹצֶה! מָה עוֹנִים?'],
- ['My name is Oren.','קוֹרְאִים לִי אוֹרֶן.','📛','שׁוֹאֲלִים אוֹתְךָ אֵיךְ קוֹרְאִים לְךָ. מָה עוֹנִים?'],['What is your name?','אֵיךְ קוֹרְאִים לְךָ?','❓','בָּא יֶלֶד חָדָשׁ, וְאַתָּה רוֹצֶה לָדַעַת אֵיךְ קוֹרְאִים לוֹ. מָה שׁוֹאֲלִים?'],
+ ['My name is {{KID_NAME_EN}}.','קוֹרְאִים לִי {{KID_NAME_NIKUD}}.','📛','שׁוֹאֲלִים אוֹתְךָ אֵיךְ קוֹרְאִים לְךָ. מָה עוֹנִים?'],['What is your name?','אֵיךְ קוֹרְאִים לְךָ?','❓','בָּא יֶלֶד חָדָשׁ, וְאַתָּה רוֹצֶה לָדַעַת אֵיךְ קוֹרְאִים לוֹ. מָה שׁוֹאֲלִים?'],
  ['How are you?','מָה שְׁלוֹמְךָ?','🙂','רוֹצִים לָדַעַת מָה שְׁלוֹם חָבֵר. מָה שׁוֹאֲלִים?'],["I'm fine, thank you.",'אֲנִי בְּסֵדֶר, תּוֹדָה.','😊','שׁוֹאֲלִים אוֹתְךָ מָה שְׁלוֹמְךָ, וְהַכֹּל טוֹב. מָה עוֹנִים?'],
  ['I love you, Mom!','אֲנִי אוֹהֵב אוֹתָךְ, אִמָּא!','❤️','רוֹצִים לְהַגִּיד לְאִמָּא שֶׁאוֹהֲבִים אוֹתָהּ. מָה אוֹמְרִים?'],["Let's play!",'בּוֹא נְשַׂחֵק!','🎮','רוֹצִים לְהַזְמִין חָבֵר לְשַׂחֵק. מָה אוֹמְרִים?'],
  ['I like soccer.','אֲנִי אוֹהֵב כַּדּוּרֶגֶל.','⚽','רוֹצִים לְסַפֵּר שֶׁאוֹהֲבִים כַּדּוּרֶגֶל. מָה אוֹמְרִים?'],['Happy birthday!','יוֹם הֻלֶּדֶת שָׂמֵחַ!','🎂','לְחָבֵר יֵשׁ יוֹם הֻלֶּדֶת. מָה אוֹמְרִים?'],
@@ -109,7 +109,7 @@ const PCLASH=[['Hello!','Good morning!'],['Goodbye!','Good night!'],['Thank you!
 const pclash=(a,b)=>PCLASH.some(([x,y])=>(x===a&&y===b)||(x===b&&y===a));
 const PUNITS=[{id:'p-hi',he:'שָׁלוֹם וּלְהִתְרָאוֹת',p:'ברכות: שלום, להתראות, בוקר טוב, לילה טוב',w:['Hello!','Goodbye!','Good morning!','Good night!']},
  {id:'p-nice',he:'מִלִּים יָפוֹת',p:'נימוס: תודה, בבקשה, סליחה, כן, לא',w:['Thank you!','Please.','Sorry!','Yes.','No.']},
- {id:'p-me',he:'נָעִים לְהַכִּיר',p:'היכרות: איך קוראים לך, מה שלומך',w:['My name is Oren.','What is your name?','How are you?',"I'm fine, thank you."]},
+ {id:'p-me',he:'נָעִים לְהַכִּיר',p:'היכרות: איך קוראים לך, מה שלומך',w:['My name is {{KID_NAME_EN}}.','What is your name?','How are you?',"I'm fine, thank you."]},
  {id:'p-fun',he:'מִשְׁפָּטִים שְׂמֵחִים',p:'משפטים: אהבה, משחק, כדורגל, יום הולדת, רעב',w:['I love you, Mom!',"Let's play!",'I like soccer.','Happy birthday!',"I'm hungry."]}];
 
 /* ---------- level 5: one chant per theme (original lyrics) ---------- */
@@ -167,7 +167,7 @@ function unitDone(save,u){const E=st(save);if(E.u[u.id])return true;if(u.lv===4)
   if(!groupsOf(u).every(g=>u.items.some(k=>groupOf(k)===g&&seen(save,k))))return false;
   const n=u.items.filter(k=>known(save,k)).length;if(n>=Math.ceil(u.items.length*.8)){E.u[u.id]=1;return true;}return false;}
 const doneUnits=(save,lv)=>LEVELS[lv].units.filter(u=>unitDone(save,u)).length;
-/* a level also opens when Oren already knows the level before it (#57: 3 right in a row, or the parent said so) */
+/* a level also opens when the kid already knows the level before it (#57: 3 right in a row, or the parent said so) */
 const knowsLv=(save,lv)=>!!(save.kn&&save.kn.k&&(save.kn.k[LEVELS[lv].id]||{}).ok);
 function levelOpen(save,lv){if(lv===1||(save.set&&save.set.all))return true;if(lv<4&&knowsLv(save,PREV[lv]))return true;const [from,n]=OPEN[lv];return doneUnits(save,from)>=n;}
 const songOpen=(save,th)=>levelOpen(save,4)&&(unitDone(save,UNIT['v-'+th])||!!(save.set&&save.set.all));
@@ -489,7 +489,7 @@ if(LN)LN.add('eng-abc',{title:'אוֹתִיּוֹת בְּאַנְגְּלִית
   {art:()=>`<div class="lcrow"><div class="e2let e2one">B</div><div class="e2let e2one">b</div></div>`,t:'לְכָל אוֹת יֵשׁ צוּרָה גְּדוֹלָה וְצוּרָה קְטַנָּה. שְׁתֵּיהֶן אוֹתָהּ אוֹת.',after:()=>talk([['en','B']])},
   {art:()=>`<div class="lcrow"><div class="e2let e2one">B</div><div class="e2kw">${pic('ball')}<span class="e2word sm"><b>b</b>all</span></div></div>`,t:'לְכָל אוֹת יֵשׁ צְלִיל. הָאוֹת הַזֹּאת נִשְׁמַעַת כְּמוֹ בּ, כְּמוֹ בַּהַתְחָלָה שֶׁל בּוֹל.',after:()=>talk([['en',E2.sayIsFor('B','ball')]])}]});
 const ABC=back=>round(1,back);
-/* what Oren knows (#57): the English levels are one ladder. 2 wrong in a row → the level plays the easier one, quietly, until that is known again */
+/* what the kid knows (#57): the English levels are one ladder. 2 wrong in a row → the level plays the easier one, quietly, until that is known again */
 const KN=window.KNOW;
 if(KN)KN.area('english',{name:'אנגלית',skills:NAMES.slice(0,4).map(id=>({id,track:'eng',lesson:LN&&id==='eng-abc'?'eng-abc':undefined})),
   asks:[{id:'eng-voc',q:'מכיר מילים בסיסיות באנגלית',skills:['eng-voc']},{id:'eng-abc',q:'מכיר את האותיות באנגלית והצלילים שלהן',skills:['eng-abc']},{id:'eng-read',q:'קורא מילים קצרות באנגלית',skills:['eng-read']}]});

@@ -1,4 +1,4 @@
-/* ===== THE BAG (#664): 12 artifacts Oren wins and uses (injected into index.html by build) =====
+/* ===== THE BAG (#664): 12 artifacts the kid wins and uses (injected into index.html by build) =====
    Design: oren2/docs/bag-artifacts.md. Won at the end of the daily path (one per two ship pieces, in order); one tap in the bag
    uses it: a visible effect on home for the rest of the day + the friend says it. No currency.
    save.bag = {h:[ids won], fx:{id,d}}; old or broken saves = an empty bag.

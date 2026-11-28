@@ -1,0 +1,29 @@
+{
+ "_doc": "#791 the kid's name tokens. {{TOKEN}} or {{TOKEN|prefix}} (prefix in the list) = prefix + the form. Real forms: the KID_NAME secret, JSON {key: form}. Dummy: one fixed neutral name (tests, previews, local builds).",
+ "tokens": {
+  "KID_NAME": {
+   "key": "he",
+   "dummy": "נועם",
+   "prefixes": [
+    "ל",
+    "ו",
+    "ש",
+    "מ"
+   ]
+  },
+  "KID_NAME_NIKUD": {
+   "key": "he_nikud",
+   "dummy": "נוֹעַם",
+   "prefixes": [
+    "לְ",
+    "וְ",
+    "מֵ"
+   ]
+  },
+  "KID_NAME_EN": {
+   "key": "en",
+   "dummy": "Noam",
+   "prefixes": []
+  }
+ }
+}

@@ -1,6 +1,6 @@
 ---
 name: batch
-description: Group small open issues of the Oren game backlog into batch issues (5-8 per area) so one worker closes many in one PR. Use in the inbox when the owner or orchestrator asks to batch, or when many small P2/P3 issues are ready.
+description: Group small open issues of the game backlog into batch issues (5-8 per area) so one worker closes many in one PR. Use in the inbox when the owner or orchestrator asks to batch, or when many small P2/P3 issues are ready.
 ---
 # Batch small issues (inbox skill)
 

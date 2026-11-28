@@ -1,5 +1,5 @@
 // #352: parent panel "playing now · N min (from HH:MM)" with one stop button; the "today" card never says "hasn't played" after play.
-// Two devices through a fake /api/save: A = Oren's device (desktop), B = the parent's phone (390x844).
+// Two devices through a fake /api/save: A = the kid's device (desktop), B = the parent's phone (390x844).
 const L = require('./lib');
 const http = require('http'), fs = require('fs'), path = require('path'); const { chromium } = require('playwright'); const sleep = ms => new Promise(r => setTimeout(r, ms));
 const PUB = path.join(L.ROOT, 'cf', 'public'); const KV = new Map();
@@ -41,7 +41,7 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
   { const t = await B.evaluate(() => { const O = window.OREN; window.TAL.S().time[O.today()] = 0; window.__day().a = {}; O.save.now = { id: null, t: Date.now() - 30 * 60000, s: Date.now() - 40 * 60000 }; return window.__tt(); }); ok('today: a last-play time today -> no "עוד לא שיחק"', t && !/עוד לא שיחק/.test(t), t); }
   { const t = await B.evaluate(() => { const O = window.OREN; window.TAL.S().time[O.today()] = 0; window.__day().a = {}; O.save.now = null; return window.__tt(); }); ok('today: no minutes and no play -> "עוד לא שיחק"', t && /עוד לא שיחק/.test(t), t); }
 
-  // the stop button: Oren's device gets the gentle stop screen on its next sync
+  // the stop button: the kid's device gets the gentle stop screen on its next sync
   await A.evaluate(() => window.OREN.timeTick()); await sleep(2500);
   await B.evaluate(() => window.OREN.famPull()); await sleep(500); await B.evaluate(() => window.TAL.parentPanel('sum')); await sleep(300);
   { const t = await top(); ok('before stop: playing now', /משחק עכשיו/.test(t.txt) && t.btn, JSON.stringify(t)); }
@@ -51,8 +51,8 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
   { const t = await top(); ok('after stop: no second stop button', !t.btn, JSON.stringify(t)); }
   await A.evaluate(() => window.OREN.timeTick());
   const locked = await A.waitForFunction(() => { const e = document.querySelector('.tlock:not(.tyay)'); return !!e && /הַזְּמַן שֶׁל הַיּוֹם נִגְמַר/.test(e.textContent); }, null, { timeout: 10000 }).then(() => true).catch(() => false);
-  ok('Oren\'s device shows the gentle stop screen on the next sync', locked, await A.evaluate(() => JSON.stringify(window.TAL.S().set.lim)));
-  // the parent panel itself is not a heartbeat (only Oren's play is)
+  ok('the kid\'s device shows the gentle stop screen on the next sync', locked, await A.evaluate(() => JSON.stringify(window.TAL.S().set.lim)));
+  // the parent panel itself is not a heartbeat (only the kid's play is)
   { const t0 = await B.evaluate(() => (window.OREN.save.now || {}).t); await B.evaluate(() => window.OREN.timeTick()); ok('the parent panel does not send a heartbeat', await B.evaluate(() => (window.OREN.save.now || {}).t) === t0); }
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); srv.close(); L.finish('nowplay', res);

@@ -16,7 +16,7 @@ const { chromium } = require('playwright');
     ok('no page errors (kingdom)', !errs.length, errs.join(' | '));
     await ctx.close();
   }
-  // 2. avatar default look + one-time migration that keeps Oren's later choices
+  // 2. avatar default look + one-time migration that keeps the kid's later choices
   {
     const ctx = await b.newContext(L.VIEWPORT);
     await ctx.addInitScript(() => { window.__fast = true; });
@@ -29,7 +29,7 @@ const { chromium } = require('playwright');
     await p.evaluate(() => { const O = window.OREN; O.save.av.shirt = 'red'; O.persist(); });
     await p.reload(); await p.waitForFunction(() => window.OREN && window.OREN.save);
     const sh = await p.evaluate(() => window.OREN.save.av.shirt);
-    ok("Oren's later choice survives reload (migration runs once)", sh === 'red', sh);
+    ok("The kid's later choice survives reload (migration runs once)", sh === 'red', sh);
     const cap = await p.evaluate(() => { const O = window.OREN; O.save.av.hat = 'cap'; const svg = O.AV(); return typeof svg === 'string' && svg.includes('<svg'); });
     ok('avatar with cap renders', cap);
     ok('no page errors (avatar)', !errs.length, errs.join(' | '));
@@ -155,7 +155,7 @@ const { chromium } = require('playwright');
     await ctx.close();
   }
   // #356: one way back on every screen. Each activity (opened from the Talents City hub), the journey screens and the story dialogs
-  // show the back/home control in the top bar (not covered), a real tap lands on the screen Oren came from; the phone back gesture never leaves the game
+  // show the back/home control in the top bar (not covered), a real tap lands on the screen the kid came from; the phone back gesture never leaves the game
   {
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     // window.__lessons: lesson cards on here, as before #258 (a first lesson stands in front of an activity's round, like in the game)
@@ -175,7 +175,7 @@ const { chromium } = require('playwright');
       await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.openHub(); });
       await p.evaluate(id => { const T = window.TAL; T.ACT[id].run(() => T.openHub()); }, id); await L.sleep(120);
       await p.evaluate(() => { const ov = document.querySelector('#ov'); if (!ov.hidden) ov.hidden = true; });   // a first-time popup (placement, lesson pick) is not this test
-      if (await atHub()) continue;                // not open yet for Oren (e.g. the champions' test): the activity went straight back
+      if (await atHub()) continue;                // not open yet for the kid (e.g. the champions' test): the activity went straight back
       const lesson = await p.evaluate(() => !!document.querySelector('#sTal .lccard'));
       const nq = lesson ? 0 : await countQ(); if (nq > MAXQ && id !== 'mind-scan') long.push(id + ':' + nq); if (lesson) recount.push(id); else bldQ[id] = nq;   // mind-scan: 8 calm-down steps, no questions (~2 min)
       const at = await backAt(); if (!at) { noBack.push(id); continue; }
@@ -183,7 +183,7 @@ const { chromium } = require('playwright');
       if (!(await atHub())) wrong.push(id + '→' + (await screen()));
     }
     ok('every activity (' + ids.length + ') shows the back control in the top bar', noBack.length === 0, noBack.join(', '));
-    ok('a tap on it lands on the screen Oren came from (the hub)', wrong.length === 0, wrong.join(', '));
+    ok('a tap on it lands on the screen the kid came from (the hub)', wrong.length === 0, wrong.join(', '));
     // #555: a lesson card in front (its own progress bar of cards) hides the round from the count; those activities are counted again with lesson cards off (as in every other suite)
     await p.evaluate(() => { window.__lessons = false; });
     for (const id of recount) {

@@ -1,4 +1,4 @@
-// The day's path: "what do you feel like today?" choice, something else, together time (parent and Oren initiated),
+// The day's path: "what do you feel like today?" choice, something else, together time (parent and the kid initiated),
 // real-world missions, fewer rewards, the first-time tour, family merge of the new save keys.
 const L = require('./lib');
 const {chromium}=require('playwright');const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -19,7 +19,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.evaluate(()=>{const st=window.TAL.S().set;st.hide.lab=1;st.hide.art=1;st.offA=st.offA||{};st.offA['read-pw']=1;window.TAL.S().last={id:'write-trace',d:'2000-01-01'};});await home();await sleep(300);
  const c=await p.evaluate(()=>({cards:document.querySelectorAll('#sHome .dchoice .dcard').length,cont:document.querySelectorAll('#sHome .dcard.cont').length,more:!!document.querySelector('#sHome .dmore'),big:!!document.querySelector('#sHome .bigbtn.huge'),bub:document.querySelector('#sHome .hbub2').textContent,doors:document.querySelectorAll('#sHome .doors2 .door').length}));
  ok('home asks "what do you feel like today?" with 3 cards + something else; the doors live inside "something else"',c.cards===3&&c.more&&!c.big&&c.bub.includes('מָה בָּא לְךָ הַיּוֹם')&&c.doors===0,JSON.stringify(c));
- ok('one card continues where Oren stopped',c.cont===1);
+ ok('one card continues where the kid stopped',c.cont===1);
  await p.evaluate(()=>{const d=window.TAL.S().daily;d.o=['explore','math','readg','create','calm'];});await home();await sleep(200);
  await p.locator('#sHome .dcard:not(.cont)').first().click();await sleep(300);
  const d1=await p.evaluate(()=>{const T=window.TAL,d=T.S().daily;const off=new Set(['lab','art']);return {t:d.t,ch:d.ch,bad:d.t.filter(id=>T.ACT[id]&&(off.has(T.ACT[id].b.id)||id==='read-pw')).length,inDom:d.t.filter(id=>T.ACT[id]&&T.GROUPS.find(g=>g.id==='explore').ids.includes(T.ACT[id].b.id)).length,dom:T.S().dom,path:document.querySelectorAll('#sHome .tpath .tstep2').length,go:!!document.querySelector('#sHome .bigbtn.huge')};});
@@ -37,7 +37,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('something else: math, the doors with something in them + together (no building list)',o.names.length===exp&&o.names.length<=6&&!o.names.some(n=>/מַעְבָּדָה|אָמָּנוּת/.test(n))&&o.names.some(n=>n.includes('אַבָּא')),JSON.stringify(o.names));
  await p.locator('#sTal .dall .dcard',{hasText:'אַבָּא'}).click();await sleep(300);
  const d3=await p.evaluate(()=>{const d=window.TAL.S().daily;return {t:d.t,ch:d.ch,lead:window.TAL.TOG.find(a=>'tog:'+a.k===d.t[0]).lead};});
- ok('"together" from something else: an Oren-led together step + 2 surprises + the English scene (#424)',d3.ch==='tog'&&/^tog:/.test(d3.t[0])&&d3.lead===1&&d3.t.length===4&&d3.t[3]==='en-day',JSON.stringify(d3));
+ ok('"together" from something else: a kid-led together step + 2 surprises + the English scene (#424)',d3.ch==='tog'&&/^tog:/.test(d3.t[0])&&d3.lead===1&&d3.t.length===4&&d3.t[3]==='en-day',JSON.stringify(d3));
  // --- together screen (#657: the pick opens it at once) ---
  ok('#657 something else: a pick opens that topic at once (the together screen, no home stop)',await p.locator('#sTal .tspec').count()===1&&await p.locator('#sHome').isHidden());
  const ts=await p.evaluate(()=>({kid:document.querySelector('#sTal .tspec .lsent').textContent,par:document.querySelector('#sTal .tpar').textContent,btn:[...document.querySelectorAll('#sTal .tspec .bigbtn')].map(b=>b.textContent)}));
@@ -63,7 +63,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.locator('#ov .togp .pchip',{hasText:'דו-קרב'}).click();await sleep(300);
  const d4=await p.evaluate(()=>{const d=window.TAL.S().daily;const nx=d.done.findIndex(x=>!x);return {next:d.t[nx],nx,home:!document.querySelector('#sHome').hidden,cur:(document.querySelector('#sHome .tstep2.cur')||{}).className};});
  ok('"I have time now" inserts 🤝 as the NEXT step and returns home',d4.next==='tog:duel'&&d4.nx===nx0&&d4.home&&/tog/.test(d4.cur||''),JSON.stringify(d4));
- // --- Oren-initiated: after the path the friend suggests time together ---
+ // --- kid-initiated: after the path the friend suggests time together ---
  await p.evaluate(()=>{const d=window.TAL.S().daily;d.t=d.t.filter(x=>!/^tog:/.test(x));d.done=d.t.map(()=>1);d.claimed=0;d.sg=0;window.OREN.showMap();});await sleep(200);
  ok('end of path: the story ending, no prize',await p.locator('#sHome .bigbtn.huge',{hasText:'סוֹף הַסִּפּוּר'}).count()===1&&!/פְּרָס/.test(await p.textContent('#sHome')));
  const g0=await p.evaluate(()=>{window.OREN.save.gems=0;return 0;});/* #391: no gems, so no ship choice before the friend's suggestion */
@@ -73,7 +73,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('the friend suggests playing with a parent',(await p.textContent('#ov')).includes('רוֹצֶה לְשַׂחֵק עִם אַבָּא אוֹ אִמָּא'));
  await p.locator('#ov .bigbtn',{hasText:'זְמַן'}).click();await sleep(300);
  const d5=await p.evaluate(()=>{const T=window.TAL,d=T.S().daily;const nx=d.done.findIndex(x=>!x);const a=T.TOG.find(x=>'tog:'+x.k===d.t[nx]);return {id:d.t[nx],lead:a&&a.lead,go:!!document.querySelector('#sHome .bigbtn.huge')};});
- ok('yes adds an Oren-led 🤝 step',/^tog:/.test(d5.id||'')&&d5.lead===1&&d5.go,JSON.stringify(d5));
+ ok('yes adds a kid-led 🤝 step',/^tog:/.test(d5.id||'')&&d5.lead===1&&d5.go,JSON.stringify(d5));
  await p.evaluate(()=>{const d=window.TAL.S().daily;d.done=d.t.map(()=>1);window.OREN.showMap();});await sleep(200);
  await p.locator('#sHome .bigbtn.huge').click({force:true}).catch(()=>{});await sleep(200);ok('suggestion only once a day',!(await p.evaluate(()=>!!document.querySelector('#ov')&&!document.querySelector('#ov').hidden&&document.querySelector('#ov').textContent.includes('רוֹצֶה לְשַׂחֵק'))));
  await p.evaluate(()=>{document.querySelector('#ov').hidden=true;});
@@ -96,7 +96,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('#426 no badges earned, no toast',await p.evaluate(()=>window.__toasts===0&&!Object.keys(window.TAL.S().bdg||{}).length));
  await p.evaluate(()=>window.TAL_arcade(window.OREN.showMap));await sleep(200);
  ok('arcade has no tickets or prize shop',await p.locator('.prize,.tkbig').count()===0&&await p.evaluate(()=>window.__arc.state().tickets===undefined));
- // --- #424 one short English scene per daily path (5 cards, letters and sounds first), at most one a day unless Oren picks English himself ---
+ // --- #424 one short English scene per daily path (5 cards, letters and sounds first), at most one a day unless the kid picks English himself ---
  {const en=await p.evaluate(()=>{const T=window.TAL,O=window.OREN,isEn=x=>T.ACT[x]&&T.ACT[x].b.id==='eng',r={};document.querySelector('#ov').hidden=true;delete T.S().set.plan;
     const day=dm=>{delete T.S().daily;T.chooseDay(dm);return T.S().daily.t.slice();};
     for(const dm of ['math','explore','readg','create']){const t=day(dm);r[dm]={sc:t.filter(x=>x==='en-day').length,en:t.filter(isEn).length};}
@@ -109,7 +109,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   const dms=['math','explore','readg','create'];
   ok('#424 every daily path has exactly one English step: the short English scene',dms.every(k=>en[k].sc===1&&en[k].en===1),JSON.stringify(en));
   ok('#424 a second path the same day adds no second English',en.again.sc===1&&en.again.en===1&&en.kept,JSON.stringify(en.again));
-  ok('#424 when Oren picks English himself, his choice is the English (no extra scene)',en.own.sc===0&&en.own.en>=1,JSON.stringify(en.own));
+  ok('#424 when the kid picks English himself, his choice is the English (no extra scene)',en.own.sc===0&&en.own.en>=1,JSON.stringify(en.own));
   ok('#424 English off for the kid: no English scene',en.off===0,String(en.off));
   ok('#424 the scene is not a card in the English building, not a random pick; name with nikud, in pregen',!en.inBuilding&&!en.inPool&&/[ְ-ּ]/.test(en.name||'')&&en.pregen,JSON.stringify(en));
   // play the scene from the path: 5 cards, letters and sounds before words, then the step is done

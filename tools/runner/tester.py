@@ -66,7 +66,7 @@ def prompt(n, pr, level, url, repo=None):
             f"push nothing. Read CLAUDE.md, the issue (`python3 tools/runner/view.py issue {n}` (trusted authors only)) and the diff (`gh pr diff {pr} --repo {repo}`). "
             f"Test level {level}. The PR's preview site is {url} (wait up to 10 min for it to answer with this PR's build). "
             "With Playwright (require('playwright'), chromium.launch()) in a real browser, at desktop 1366x768 AND phone 390x844: "
-            "play the changed flows like Oren (6-7, taps, no reading) and like the parent. " + two +
+            "play the changed flows like the kid (6-7, taps, no reading) and like the parent. " + two +
             "Use a throwaway test family code, never a real family. Then the fixed regression tour of the core experience: first the scripted "
             f"part, `node oren2/ci/tour.js {url}` (the same tour runs on production after deploy), then play it yourself:" + tour +
             "\nFit check (on the changed screens and the tour): " + "; ".join(FIT) + " (list the open PRs with "

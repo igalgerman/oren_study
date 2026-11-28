@@ -1,4 +1,4 @@
-// #44 pause button + autosave of the place: a reload in the middle of a task brings Oren back to the same task and question
+// #44 pause button + autosave of the place: a reload in the middle of a task brings the kid back to the same task and question
 // (math level, quiz activity); the pause button stops the game and a reload brings it back paused; leaving / finishing = no resume.
 const L = require('./lib'); const { chromium } = require('playwright'); const sleep = L.sleep; const path = require('path');
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
@@ -9,7 +9,7 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
   await p.evaluate(() => { const O = window.OREN; O.save.story.intro = 1; window.TAL.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.persist(); });
   const vis = sel => p.evaluate(s => { const e = document.querySelector(s); if (!e || e.hidden) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).display !== 'none'; }, sel);
   const here = () => p.evaluate(() => JSON.parse(localStorage.getItem('oren4-here') || 'null'));
-  // close the game and open it again: Oren taps his card on the start screen
+  // close the game and open it again: the kid taps his card on the start screen
   const reopen = async () => { await p.reload(); await L.noCoach(p); await p.click('#btnStart'); await sleep(900); };
   const mathAt = () => p.evaluate(() => { const P = window.__oren4.play; return P ? { id: P.lv.id, i: P.i, k: window.__oren4.qkey(P.qs[P.i]), on: document.querySelectorAll('#hudMid .pb.on').length } : null; });
   const ansMath = async () => { await sleep(500); const a = await p.evaluate(() => { const P = window.__oren4.play; if (P.choice) { P.choice.row.children[P.choice.ans].click(); return null; } return (P.boxes || []).filter(x => !x.done).map(x => String(x.ans)); });
@@ -99,7 +99,7 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
   ok('speed round paused: the time left stays', Math.abs(sp0 - sp1) < 400, JSON.stringify([sp0, sp1]));
   await p.click('.pzov button'); await p.click('#btnBack'); await sleep(300);
 
-  // --- parent play (sandbox) never writes Oren's place ---
+  // --- parent play (sandbox) never writes the kid's place ---
   await p.evaluate(() => { window.OREN.parentPlay(true, true); window.TAL.ACT['read-first'].run(window.OREN.showMap); }); await sleep(400);
   ok('parent play: no place saved', await here() === null);
   await p.evaluate(() => window.OREN.parentPlay(false));

@@ -47,7 +47,8 @@ function textPlain(v, p, where) {
 }
 
 /* ---------- sprite keys from the real sources ---------- */
-const tal = fs.readFileSync(path.join(ROOT, 'talents.js'), 'utf8'), idx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+const KN = require('../cf/tools/kidname.js'), fillD = s => KN.fill(s, KN.dummy());   // #791: sources hold the kid-name tokens, the page the dummy
+const tal = fillD(fs.readFileSync(path.join(ROOT, 'talents.js'), 'utf8')), idx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const block = (s, start) => { const i = s.indexOf(start); let d = 0, j = i + start.length - 1; for (; j < s.length; j++) { if (s[j] === '{') d++; if (s[j] === '}') { d--; if (!d) break; } } return s.slice(i, j); };
 const keys = new Set([...block(tal, 'const X={').matchAll(/^\s*(\w+):/gm), ...block(idx, 'const SPR={').matchAll(/^\s*(\w+):/gm)].map(m => m[1]));
 R.SPRITES.forEach(k => chk(keys.has(k), 'sprite listed but missing in the game: ' + k)); flush('every sprite key in the bank exists in SPR / X');
@@ -200,7 +201,7 @@ async function browser() {
   try {
     await p.goto(L.URL); await L.noCoach(p);
     const built = await p.evaluate(() => !!window.READBANK2);
-    if (!built) await p.addScriptTag({ content: fs.readFileSync(path.join(ROOT, 'read-bank2.js'), 'utf8') });
+    if (!built) await p.addScriptTag({ content: fillD(fs.readFileSync(path.join(ROOT, 'read-bank2.js'), 'utf8')) });
     await p.evaluate(() => { const O = window.OREN; O.save.story.intro = 1; O.save.set = { brk: 0, hide: {} }; O.save.prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.showMap(); });
     const reg = await p.evaluate(() => { const T = window.TAL, R = window.READBANK2; return { reg: !!R._reg, acts: ['read-first', 'read-pw', 'read-wp', 'read-build', 'read-sent', 'story-new', 'write-mix', 'write-paper'].filter(id => T.ACT[id]),
       inStories: T.BUILD.find(x => x.id === 'stories').acts.some(a => a.id === 'story-new'), inWrite: T.BUILD.find(x => x.id === 'write').acts.filter(a => /^write-(mix|paper)$/.test(a.id)).length }; });

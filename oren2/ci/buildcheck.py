@@ -3,7 +3,7 @@
 # Usage: python3 oren2/ci/buildcheck.py [repo root]
 import pathlib, subprocess, sys
 
-BUILT = ["oren2/index.html", "oren2/cf/public/index.html"]
+BUILT = ["oren2/index.html", "oren2/cf/public/index.html", "oren2/cf/public/manifest.webmanifest"]   # #791: the dummy-name build
 
 def check(root):
     root = pathlib.Path(root)

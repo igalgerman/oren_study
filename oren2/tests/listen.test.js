@@ -71,7 +71,7 @@ const ACT = 'sci-animals';                                   /* a quiz with 4 op
   await sleep(1300); s = await st();
   ok('4 s cap: open after 4 s without the voice ending', !s.locked);
 
-  // --- #408 the friend reacts to how Oren plays: one short line, at most one reaction per question ---
+  // --- #408 the friend reacts to how the kid plays: one short line, at most one reaction per question ---
   // --- #53 the friend's first-time sentence (a new kind of task) comes first and does not open the answers; the question does ---
   await sleep(1500); await p.evaluate(() => { delete window.OREN.save.frk.know; }); await open();
   await p.waitForFunction(() => speechSynthesis.log.length > 0, null, { timeout: 5000 }).catch(() => {});

@@ -1,4 +1,4 @@
-# Working rules for this repo (Oren's games)
+# Working rules for this repo (the kid's games)
 
 ## Be proactive (every role; owner, 26 Nov 2026)
 - Never wait idle. Blocked on a question? Send it to the owner channel (question popup, #220/#224) and keep doing the other work you can do.
@@ -34,7 +34,7 @@
 - Keep everything simple. Do not complicate things that don't need it.
 - Do not add a feature, option, button or setting unless it was asked for or is clearly needed. No features "just to add".
 - Prefer removing over adding. Fewer buttons, fewer choices, uncluttered screens.
-- One clear main action per screen for Oren (age 6-7, new to computers, very smart).
+- One clear main action per screen for the kid (age 6-7, new to computers, very smart).
 - When unsure whether something is needed — ask, or leave it out.
 
 ## Rules that hold on every screen (#745)
@@ -48,12 +48,13 @@
 - Kid-facing text in Hebrew with correct nikud; parent-facing text can be without nikud.
 
 ## Content
-- Original characters and art only (no copyrighted characters/brands, even if Oren likes them).
+- Original characters and art only (no copyrighted characters/brands, even if the kid likes them).
 
 ## Project layout
-- `oren2/` — the main game. Edit `talents.js`, `talents.css`, `arcade.js`, `arcade.css` and the core in `index.html`, then run `python3 build_talents.py` (injects the parts into `index.html` and writes `cf/public/index.html`).
+- `oren2/` — the main game. Edit `talents.js`, `talents.css`, `arcade.js`, `arcade.css` and the core in `core.html` (#791: `index.html` is a build output now, never edit it), then run `python3 build_talents.py` (injects the parts into the core and writes `index.html` and `cf/public/index.html`).
+- The kid's name is never written in the game source (#791): write the token `{{KID_NAME}}` (Hebrew), `{{KID_NAME_NIKUD}}` (with nikud) or `{{KID_NAME_EN}}`, a prefix inside it (`{{KID_NAME|ל}}`, `{{KID_NAME_NIKUD|לְ}}`; the list: `oren2/kidname.json`); tests use the dummy name the build fills in. CI (`kidname` workflow) fails on the real name.
 - Tests: `oren2/tests/run.sh` (all suites, in parallel) runs in CI (GitHub Actions) and cloud sessions only, never on the owner's PC (#284: it refuses there).
-- Publish: the Claude artifact from `oren2/index.html`; the website via `oren2/cf/tools/deploy.sh` (Cloudflare Pages, project `oren-game`).
+- Publish: the committed built copies (`oren2/index.html`, `oren2/cf/public/`) hold the DUMMY build (a neutral placeholder name, #791); the deploy job builds the real one from the `KID_NAME` secret. The Claude artifact from `oren2/index.html` (dummy name); the website via `oren2/cf/tools/deploy.sh` (Cloudflare Pages, project `oren-game`).
 - Voice: after pregen, run `node oren2/cf/tools/voicecheck.js` so new sentences are pronunciation-checked (parent picks spellings at https://oren-game.pages.dev/api/tts/listen; results at /api/tts/review).
 - Game voice is fixed: Google he-IL-Chirp3-HD-Kore at 0.9. After adding/changing missions or kid text, run `node oren2/cf/tools/pregen.js` after deploy so all audio exists in advance (resumable, ~700 new sentences/day).
 

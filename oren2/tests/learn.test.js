@@ -145,7 +145,8 @@ ok(gk.length === 0, 'Hebrew: verbs/pronouns agree with each name (m/f), numbers 
 const withPerson = C.WT.filter(t => /x\.v\(/.test(t.g.toString())).map(t => t.id);
 ok(withPerson.every(id => both.has(id + 'm') && both.has(id + 'f')), 'templates with a person come out for boys and for girls', withPerson.filter(id => !(both.has(id + 'm') && both.has(id + 'f'))).join(','));
 // #416 story word problems: the thing of every story scene (story.js THING + CH_THING), every story template, every level
-const storySrc = fs.readFileSync(path.join(ROOT, 'story.js'), 'utf8');
+const KN = require('../cf/tools/kidname.js');   // #791: a part source holds the kid-name tokens; the page has the dummy name
+const storySrc = KN.fill(fs.readFileSync(path.join(ROOT, 'story.js'), 'utf8'), KN.dummy());
 const lit = name => { const m = new RegExp('const ' + name + '=([\\s\\S]*?);\\n').exec(storySrc); return Function('return ' + m[1])(); };
 const THINGS = [...Object.values(lit('THING')), ...lit('CH_THING')];
 // this test's own genders of the scene nouns (written separately from story.js)
@@ -392,7 +393,7 @@ async function ui(variant) {
   const pv = await p.evaluate(() => window.LEARN.parentView());
   ok(pv.doms.length >= 2 && pv.doms[0].dom === 'math' && pv.doms[0].next.length >= 2, V + 'parentView: next steps per domain', JSON.stringify(pv.doms.map(d => d.dom + ':' + d.next.map(x => x.name).slice(0, 2).join('/'))).slice(0, 200));
   const txt = await p.evaluate(() => document.querySelector('.ppanel').innerText);
-  ok(/המסלול של אורן/.test(txt) && /מיקוד/.test(txt) && /קצב/.test(txt) && /קדם רמה/.test(txt) && !/[ְ-ׇ]/.test(txt.replace(/\(.*?\)/g, '')), V + 'parent block: path, focus, pace, per-skill buttons (no nikud)');
+  ok(/המסלול של נועם/.test(txt) && /מיקוד/.test(txt) && /קצב/.test(txt) && /קדם רמה/.test(txt) && !/[ְ-ׇ]/.test(txt.replace(/\(.*?\)/g, '')), V + 'parent block: path, focus, pace, per-skill buttons (no nikud)');
   await p.locator('.ppanel .pchip', { hasText: 'מהיר' }).click(); await sleep(100);
   const l0 = await p.evaluate(() => (window.OREN.save.lrn.k['mm-ten'] || {}).l || 1);
   await p.locator('.ppanel .lnp-sk').first().locator('.pchip', { hasText: l0 >= 5 ? 'החזר רמה' : 'קדם רמה' }).click(); await sleep(100);

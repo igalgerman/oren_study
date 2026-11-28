@@ -102,7 +102,7 @@ async function tour(b, vp) {
 
   await check('parent-message', vp, K, `parent (${other}) taps "now" + a ready message; the kid's home (${vp}) shows it`, async () => {
     await K.evaluate(() => { window.__health = true; }); await home(K);   // health.js (reminders, messages) is off under automation unless __health
-    await P.evaluate(() => window.TAL.parentPanel('rem')); const s = P.locator('#sPar .psec', { hasText: 'תזכורת לאורן' });
+    await P.evaluate(() => window.TAL.parentPanel('rem')); const s = P.locator('#sPar .psec', { hasText: 'תזכורת והודעה ל' });
     await s.locator('.pchip', { hasText: /^עכשיו$/ }).click(); const txt = (await s.locator('.hready').first().textContent()).trim(); await s.locator('.hready').first().click();
     for (let i = 0; i < 6; i++) {   // the kid's device pulls the family save itself (~12-60 s); nudge the same pull to keep the tour short
       if (await until(K, t => { const e = document.querySelector('.hlock.hmsg'); return !!e && e.textContent.includes(t); }, txt, 3000)) return true;

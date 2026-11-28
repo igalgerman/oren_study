@@ -1,4 +1,4 @@
-// #36: Oren must hear the Google game voice (Chirp3 Kore), not the browser voice. Every browser-voice use is counted with its
+// #36: the kid must hear the Google game voice (Chirp3 Kore), not the browser voice. Every browser-voice use is counted with its
 // reason, sentences are counted per day by voice, the counts go to /api/tts/stats in ONE batch (never per sentence),
 // a failed status check is tried again later in the visit, and no screen calls the browser voice directly.
 // The page is served at a fake https origin (Playwright route) with a fake Audio element and a fake browser voice.
@@ -84,7 +84,7 @@ const INIT = () => {
   // 1. family site, status ok, audio served: only Google, 0 browser utterances (story screen: "read to me" + a line's 🔊)
   { const { ctx, p, posts, errs } = await open('https://oren.test');
     await p.waitForFunction(() => window.__gv && window.__gv.ok, null, { timeout: 8000 });
-    for (const t of ['שָׁלוֹם אוֹרֶן', 'כׇּל הַכָּבוֹד', 'בּוֹא נְשַׂחֵק']) { await speak(p, t); await sleep(150); }
+    for (const t of ['שָׁלוֹם נוֹעַם', 'כׇּל הַכָּבוֹד', 'בּוֹא נְשַׂחֵק']) { await speak(p, t); await sleep(150); }
     await p.evaluate(() => { window.__fast = false; window.TAL.readStory(0, () => window.OREN.showMap()); });
     await sleep(700); await p.click('#sTal .btnrow .bigbtn.blue'); await sleep(1500);
     await p.click('#sTal .sl[data-i="2"] .rdb').catch(() => p.click('#sTal .sl[data-i="2"]')); await sleep(800);
@@ -289,7 +289,7 @@ const INIT = () => {
     const p = await ctx.newPage(); await p.goto('https://oren.test/'); await L.noCoach(p);
     await p.evaluate(() => { window.OREN.save.story.intro = 1; window.TAL.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; window.OREN.showMap(); });
     await p.waitForFunction(() => window.__gv && window.__gv.ok, null, { timeout: 8000 });
-    const qs = ['כַּמָּה זֶה שָׁלוֹשׁ וְעוֹד אַרְבַּע?', 'אֵיזֶה מִסְפָּר בָּא אַחֲרֵי חָמֵשׁ?', 'בְּחַר אֶת הַתְּשׁוּבָה הַנְּכוֹנָה', 'כָּל הַכָּבוֹד אוֹרֶן'];
+    const qs = ['כַּמָּה זֶה שָׁלוֹשׁ וְעוֹד אַרְבַּע?', 'אֵיזֶה מִסְפָּר בָּא אַחֲרֵי חָמֵשׁ?', 'בְּחַר אֶת הַתְּשׁוּבָה הַנְּכוֹנָה', 'כָּל הַכָּבוֹד נוֹעַם'];
     const lag = [];
     for (const q of qs) { const t0 = Date.now(); const before = await p.evaluate(() => window.__played.length); await p.evaluate(q => { window.__fast = false; window.OREN.hush(); window.OREN.say(q); }, q);
       await p.waitForFunction(n => window.__played.length > n, before, { timeout: 5000 }).then(() => lag.push(Date.now() - t0), () => lag.push(99999)); await sleep(80); }
@@ -310,8 +310,8 @@ const INIT = () => {
       const r = cp.spawnSync(process.execPath, [tool], { encoding: 'utf8', env: { ...process.env, PREGEN_DIR: dir, GITHUB_STEP_SUMMARY: sum, GITHUB_OUTPUT: out, ...extra } });
       return { code: r.status, log: r.stdout + r.stderr, sum: fs.readFileSync(sum, 'utf8'), out: fs.readFileSync(out, 'utf8') }; };
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vmiss-'));
-    const list = Array.from({ length: 24 }, (_, i) => 'מִשְׁפָּט ' + (i + 1) + '.').concat([{ t: 'Hello Oren', v: 'en-US-Chirp3-HD-Despina', r: 0.85 }]);
-    const done = { 'מִשְׁפָּט 1.': 1, 'מִשְׁפָּט 2.': 1, 'en-US-Chirp3-HD-Despina|0.85|Hello Oren': 1 };
+    const list = Array.from({ length: 24 }, (_, i) => 'מִשְׁפָּט ' + (i + 1) + '.').concat([{ t: 'Hello Noam', v: 'en-US-Chirp3-HD-Despina', r: 0.85 }]);
+    const done = { 'מִשְׁפָּט 1.': 1, 'מִשְׁפָּט 2.': 1, 'en-US-Chirp3-HD-Despina|0.85|Hello Noam': 1 };
     fs.writeFileSync(path.join(dir, 'said.json'), JSON.stringify(list)); fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ day: '2026-11-26', newToday: 3, done }));
     const before = fs.readFileSync(path.join(dir, 'said.json'), 'utf8') + fs.readFileSync(path.join(dir, 'state.json'), 'utf8');
     const a = run(dir);
