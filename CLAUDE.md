@@ -14,6 +14,21 @@
   - Reviewers: GREEN/BLUE/PURPLE/RED (#149); every RED comes with the concrete fix.
   - Inspector: watch trends and the checkers themselves; fix the system end to end, verify it in real runs.
 
+## Owner load (owner, 28 Nov 2026; audit `reports/10-owner-load.md`, #906)
+- Only these reach the owner (KEEP): money or paid limits, secrets/keys/logins, the kid's privacy, irreversible deletes, clicks only his account can make, and the merge OK of a Tier R / `owner-merge` PR after its Opus review. Everything else the agents decide by a written rule and say what they decided.
+- A reversible kid-facing design choice with a recommended option: take the recommended one (Simplicity first), build and merge it, and list it in the weekly owner round as a notice he can override (an override is a new issue). This is the agents' decision, not his approval; it never covers a KEEP item.
+- Tuning (lanes, `max_core`, governor numbers) follows the config rules; the orchestrator decides inside the bounds; `config.toml` stays his override.
+- Every manual step for the owner is one item in the owner to-do list (#895: project, repo, at most three short Hebrew steps, a done check), never only free text in an issue. Before asking for a setting, secret or login, read its state by API first; already done = no ask.
+- Observer and watchdog findings never go to the owner questions; the orchestrator checks and handles them.
+- One decision = one question (Hebrew, English original folded). Never ask again because an answer seems lost: fix the record and alarm the inspector.
+- Tests of the question channel never ask the real owner (test chat, test key).
+
+## Estimates (ETA) (#951)
+- Never guess a time. Run `python3 tools/runner/eta.py <issue...>`: it prints the ETA with its basis and logs it (the nightly retro reports hit/miss).
+- ETA = now + (ready issues ahead / merges per hour, last 6 h) + (open "Blocked by" chain + itself) x median cycle of the last 20 merged issues of its kind.
+- Always say the basis in a few words ("3 ahead, ~4 merges/h, 1 cycle ~2 h -> today ~21:00"). No numbers = no estimate.
+- Owner OKs and preview days are named separately, never hidden inside a guess.
+
 ## Simplicity first
 - Keep everything simple. Do not complicate things that don't need it.
 - Do not add a feature, option, button or setting unless it was asked for or is clearly needed. No features "just to add".
@@ -25,7 +40,7 @@
 - An issue about something that must hold on every screen (voice, back/forward, help) gets this Acceptance point: "an automatic test walks every screen and fails with the list of screens that break the rule". Use the helper `oren2/tests/walk.js` (example: `tests/walk.test.js`). Not just the screens you looked at.
 
 ## Play data never goes to GitHub (#786)
-- Play data never goes to GitHub: the play log, play numbers, the kid's answers or words, session recordings and per-day summaries are written ONLY to the private data folder of `tools/playlog.py` (its `HOME`), never to an issue, PR, comment, label, commit or file in this repo. A finding posted to GitHub is a conclusion about the game, as a task or proposal ('make mission X easier'), with no raw numbers, answers, minutes per day or quoted words of the kid. Cloud sessions post only the conclusion line (the detail can be recomputed with the read key). CI: `tools/ci/test_no_playdata_to_github.py` (#786).
+- Play data never goes to GitHub: the play log, play numbers, the kid's answers or words, session recordings and per-day summaries are written ONLY to the private data folder of `tools/playlog.py` (its `HOME`), never to an issue, PR, comment, label, commit or file in this repo. A finding posted to GitHub is a conclusion about the game, as a task or proposal ('make mission X easier'), with no raw numbers, answers, minutes per day or quoted words of the kid. Cloud sessions post only the conclusion line (the detail can be recomputed with the read key). CI: `tools/test_no_playdata_to_github.py` (#786).
 
 ## Language
 - Talk to the user in English.
@@ -65,3 +80,8 @@ Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root (created lazily). S
 - Overlaps an open issue (same screen or same files)? Add `Blocked by: #n` so they run one after the other, never in parallel.
 - Everything that touches the core gets the `core` label (at most `max_core` core issues run at once, see tools/runner/config.toml; 5 since 27 Nov).
 - A worker does only its own issue. Something else found? Open a new issue (after the check above), don't fix it on the side.
+
+## Where things go (#956)
+- `projects.toml` is the registry: per project its repo, kind, paths, test, labels. It is the only place that names a repo; no hard-coded repo names in tools (CI: `tools/test_projects.py`).
+- File every issue, PR and owner question through `python3 tools/file.py issue|pr|question --title ... --body ... [--path <file> | --project <name>]`. The registry picks the repo (files under `oren2/` -> game, `tools/` -> infra, unknown -> infra + warning), runs the duplicate check and adds the standard labels. Sessions do not use raw `gh issue create -R ...`.
+- Adding a project = one `[project.<name>]` block in `projects.toml`; the dashboard lists it with no code change.

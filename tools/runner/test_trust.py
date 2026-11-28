@@ -3,6 +3,7 @@ import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-t
 os.environ["OREN_TEST"] = "1"
 import json
 import trust as T, remote as r, tester as TS, runner as R, owner_q as OQ, conflicts as C, canary as CA, qwin as W, view as V, ai_observer as AO
+OQ.CACHE_TTL = 0   # #912: this suite reads fresh every time
 
 OWN, BOT, EVIL = "igalgerman", "oren-study-bot", "mallory"
 def c(body, who=EVIL, at="2026-11-28T12:00:00Z", rest=False):
@@ -121,7 +122,7 @@ sent = []
 real_sh = r.sh
 r.sh = lambda cmd, env=None: (sent.append((cmd, dict(env or {}))), (1, "no App token: not posting under another login (#800)"))[1]
 OQ._save({"issue": 0, "posted": []})
-assert OQ.post_or_queue(64, rec) is False and sent[0][1].get(r.APP_ONLY) == "1" and OQ._state()["pending_answers"] == [{"n": 64, "text": rec}]
+assert OQ.post_or_queue(64, rec) is False and sent[0][1].get(r.APP_ONLY) == "1" and [(x["n"], x["text"]) for x in OQ._state()["pending_answers"]] == [(64, rec)]
 r.sh = lambda cmd, env=None: (sent.append(cmd), (0, ""))[1]
 OQ.flush_pending(); assert OQ._state()["pending_answers"] == [] and sent[-1][1] == "issue" and "--body" in sent[-1]
 # mark_answered: the App only (no gh fallback through R.gh) and queued when that fails; a test fake gh still works

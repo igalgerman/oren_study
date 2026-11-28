@@ -1,15 +1,16 @@
 # CI test (#783): every `gh` WRITE call under tools/**/*.py goes through R.run / R.gh (where the privacy scrub lives, tools/runner/scrub.py).
-# A new bypass fails with the file:line list. Run: python3 tools/ci/test_no_gh_bypass.py
+# A new bypass fails with the file:line list. Run: python3 tools/test_no_gh_bypass.py
 import ast, os, sys
 from pathlib import Path
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "runner"))
 import ghcache
 
 # callables that end in R.run / remote.sh (both scrub) or scrub it themselves
-OK_CALLEES = {"run", "gh", "GH", "_gh", "sh", "_sh", "scrub_cmd", "R.run", "R.gh", "remote.sh", "R.run_"}
+OK_CALLEES = {"run", "gh", "GH", "_gh", "sh", "_sh", "scrub_cmd", "R.run", "R.gh", "remote.sh", "R.run_", "RUN", "E.RUN"}   # RUN = tools/split gh_run, which scrubs
 # file -> reason; a write list in these files may bypass the wrapper
 ALLOW = {
+    "tools/split/game_settings.py": "owner-run repo settings (PATCH/PUT settings, no issue/PR text)",
     "tools/runner/ghauth.py": "mints the App installation token (POST access_tokens): no issue/PR text",
 }
 
