@@ -9,7 +9,7 @@ The WHOLE recovery after a restart (planned freeze #139, or a crash), in order:
   6. starts the watchdog when missing (it starts the runner passes), then reports in ONE issue comment (recover_issue) and to the orchestrator
 Also (#27, also with --open): herdr's sound setting from sounds.py (blocked and done sound different).
 Usage: python recover.py [--install | --open]   (--open = tools/orchestrator.cmd, #25: steps 1-4 + watchdog only)"""
-import json, os, re, shutil, sys, time
+import json, os, re, shutil, sys, time, uuid
 import repos
 from pathlib import Path
 
@@ -19,13 +19,13 @@ INBOX_PROMPT = ("You are the INBOX of the Oren game multi-agent system (repo " +
                 "The owner talks to you: a new idea -> /idea, a clear task -> /task, a bug -> /bug, a status question -> /status. "
                 "Write every new issue the way docs/agents/skills/writing-for-agents.md says. Set both the model: and the effort: label on every new issue from the table in docs/agents/models.md (you decide, the owner can override), and split a task estimated above ~600 lines or a batch of 8+ items first. "
                 "Run the mattpocock-skills:triage steps on every new issue (#29): duplicate check per CLAUDE.md, labels per docs/agents/triage-labels.md, "
-                "P-level, an Acceptance list, one lane label, Blocked by lines. If the title or body says 'every' or 'all screens', or the owner says 'still missing', add the Acceptance point 'an automatic test walks every screen and fails with the list of screens that break the rule' (helper oren2/tests/walk.js, #745). At a milestone update tools/runner/.runs/roles/inbox-state.md and run `python tools/runner/handoff.py save inbox`; on HANDOFF NOW do it at once, reply HANDOFF SAVED. Do nothing else; wait for the owner.")
+                "P-level, an Acceptance list, one lane label, Blocked by lines. If the title or body says 'every' or 'all screens', or the owner says 'still missing', add the Acceptance point 'an automatic test walks every screen and fails with the list of screens that break the rule' (helper oren2/tests/walk.js, #745). At a milestone update tools/runner/.runs/roles/inbox-state.md and run `python tools/runner/handoff.py save inbox`; on HANDOFF NOW do it at once, reply HANDOFF SAVED. Work requests for the executor or any session go to the orchestrator, never straight to the executor. Do nothing else; wait for the owner.")
 TRIAGE_STEPS = ("Run the mattpocock-skills:triage steps on every new ticket (#29): duplicate check per CLAUDE.md ('One backlog, no duplicates'), "
                 "labels per docs/agents/triage-labels.md, a P-level, an Acceptance list, one lane label (core/pack/review), 'Blocked by: #n' lines.")
 ORCH_PROMPT = "Read ORCHESTRATOR.md and continue as the orchestrator. Open the Oren lanes panel (/lanes)."
 EXECUTOR_PROMPT = "Read docs/roles/EXECUTOR.md and follow it."   # cwd = the main checkout
 INSPECTOR_PROMPT = ("You are the INSPECTOR of the Oren game multi-agent system. Run `python tools/runner/handoff.py show inspector` first, "
-                    "then read C:/work/Oren_study/INSPECTOR_HANDOFF.md and follow it.")
+                    "then read C:/work/Oren_study/INSPECTOR_HANDOFF.md and follow it. INSPECTOR RULE: you do only the talking, 1-2 command look-ups, filing issues, chat-answer and your handoff; everything else goes to the orchestrator, never straight to the executor.")
 HANDOFF_LINE = "Read your handoff (python tools/runner/handoff.py show {role}) and continue as the {role}."   # #923: first words of every fresh-start prompt
 
 # ---------- pure logic (test_recover.py) ----------
@@ -37,15 +37,16 @@ def ensure_handoff(path, template):
     p.write_bytes(Path(template).read_bytes())
     return True
 
-def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None):
+def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None):
     """-> (cwd, argv) of the program for orchestrator / inbox / inspector / executor / watchdog."""
     mc = str(main_checkout)
     hl = lambda r, p: HANDOFF_LINE.format(role=r) + " " + p
     pd = ["--plugin-dir", str(model_dir)] if model_dir else []   # #850: the model + usage status line (not the orchestrator: it has oren-lanes)
-    return {"orchestrator": (mc, [claude, "--model", "sonnet", "--remote-control", "oren-orchestrator", "--plugin-dir", str(plugin_dir), hl("orchestrator", ORCH_PROMPT)]),
-            "inbox": (mc, [claude, "--model", "sonnet", "--remote-control", "oren-inbox", *pd, hl("inbox", INBOX_PROMPT)]),
-            "inspector": (str(Path(mc).parent), [claude, "--model", "opus", "--remote-control", "oren-inspector", *pd, hl("inspector", INSPECTOR_PROMPT)]),
-            "executor": (mc, [claude, "--model", "opus", "--remote-control", "oren-executor", *pd, hl("executor", EXECUTOR_PROMPT)]),
+    sid = ["--session-id", session_id] if session_id else []   # #924: we know the transcript file of this session
+    return {"orchestrator": (mc, [claude, *sid, "--model", "sonnet", "--remote-control", "oren-orchestrator", "--plugin-dir", str(plugin_dir), hl("orchestrator", ORCH_PROMPT)]),
+            "inbox": (mc, [claude, *sid, "--model", "sonnet", "--remote-control", "oren-inbox", *pd, hl("inbox", INBOX_PROMPT)]),
+            "inspector": (str(Path(mc).parent), [claude, *sid, "--model", "opus", "--remote-control", "oren-inspector", *pd, hl("inspector", INSPECTOR_PROMPT)]),
+            "executor": (mc, [claude, *sid, "--model", "opus", "--remote-control", "oren-executor", *pd, hl("executor", EXECUTOR_PROMPT)]),
             "watchdog": (mc, [python, str(watchdog)])}[name]
 
 def hc_run_args(name, cwd, argv, space_id=""):
@@ -91,9 +92,24 @@ def control_role(t, roles=CONTROL):
     if len(tab) == 2 and tab[1].strip() in roles: return tab[1].strip()
     return None
 
+SHELLS = ("pwsh", "powershell", "cmd", "bash", "sh", "zsh", "fish", "nu")
+
+def shell_only(t):
+    """#935: a live terminal whose foreground program is a shell and not claude (claude exited inside its tab and left a prompt)."""
+    if t.get("state") != "live": return False
+    fg = t.get("foreground") if isinstance(t.get("foreground"), dict) else {}
+    name = str(t.get("agent") or fg.get("name") or fg.get("program") or (_argv(t) or [""])[0]).replace("\\", "/").rsplit("/", 1)[-1].lower()
+    name = name[:-4] if name.endswith(".exe") else name
+    return name in SHELLS and not any("claude" in w.lower() for w in _argv(t))
+
 def live_roles(ts):
-    """Control roles that have at least one live terminal."""
-    return {r for t in ts if t.get("state") == "live" and (r := control_role(t))}
+    """Control roles that have at least one live terminal running a program (a bare shell prompt is not running)."""
+    return {r for t in ts if t.get("state") == "live" and not shell_only(t) and (r := control_role(t))}
+
+def shell_control(ts):
+    """#935: -> [(role, address)] of control tabs that sit at a shell prompt with no live twin."""
+    live = live_roles(ts)
+    return [(r, t["address"]) for t in ts if shell_only(t) and t.get("address") and (r := control_role(t)) and r not in live]
 
 def finished(ts):
     """Addresses of terminals whose program ended (a restart leaves them as 'finished')."""
@@ -113,6 +129,7 @@ def present_roles(ts):
 def missing_control(ts):
     """#935: control roles with no terminal in `hc ls --all` (closed by hand). Found like finished_control: by name, label, argv or tab. -> [role]"""
     have = present_roles(ts)
+    have -= {r for r, _ in shell_control(ts)}   # a dead shell tab is as good as none
     return [r for r in CONTROL if r not in have]
 
 def control_plan(state, ts, now, grace=2, window=600):
@@ -121,6 +138,8 @@ def control_plan(state, ts, now, grace=2, window=600):
     after a start (it counts as present/starting). -> ([(role, address or None, why)], new state)"""
     st = {r: dict(v) for r, v in (state or {}).items() if r in CONTROL}
     miss, fin, out, seen = set(missing_control(ts)), {}, [], set()
+    sh = {}
+    for r, a in shell_control(ts): sh.setdefault(r, []).append(a)   # #935: claude gone, shell left: removed + restarted after the grace
     for r, a in finished_control(ts): fin.setdefault(r, []).append(a)   # two finished rows of one role = one start
     for r in CONTROL:
         e = st.setdefault(r, {})
@@ -128,7 +147,7 @@ def control_plan(state, ts, now, grace=2, window=600):
         starting = now - e.get("started", 0) < window
         if starting or r in seen: continue
         if r in fin: out.append((r, fin[r], "finished")); seen.add(r); e["started"] = now
-        elif e["miss"] >= grace: out.append((r, [], "closed")); seen.add(r); e["started"] = now; e["miss"] = 0
+        elif e["miss"] >= grace: out.append((r, sh.get(r, []), "closed")); seen.add(r); e["started"] = now; e["miss"] = 0
     return out, st
 
 def stale_locks(runs, alive, boot):
@@ -252,11 +271,22 @@ def start_control(R, name, space_id=None):
     if name == "inspector":
         try: ensure_handoff(R.CFG.get("inspector_handoff", "C:/work/Oren_study/INSPECTOR_HANDOFF.md"), Path(mc) / "docs" / "roles" / "INSPECTOR_HANDOFF.template.md")
         except OSError as e: print("handoff not created:", e)
+    sid = str(uuid.uuid4()) if name in CONTROL else None
     cwd, argv = control_argv(name, mc, Path(mc) / "tools" / "mods" / "oren-lanes", shutil.which("claude") or "claude",
-                             sys.executable, R.HERE / "watchdog.py", Path(mc) / "tools" / "mods" / "oren-model")
+                             sys.executable, R.HERE / "watchdog.py", Path(mc) / "tools" / "mods" / "oren-model", session_id=sid)
+    if sid: record_session(R.RUNS, name, sid, cwd)
     rc, out = R.hc(*hc_run_args(name, cwd, argv, space_id), timeout=60)
     print(name, out.strip()[:200])
     return rc
+
+def record_session(runs, role, session, cwd, now=None):
+    """#924: .runs/control_sessions.json {role: {session, cwd, started}} so the watchdog knows each role's transcript."""
+    p = Path(runs) / "control_sessions.json"
+    try: d = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError): d = {}
+    d[role] = {"session": session, "cwd": str(cwd), "started": now or time.time()}
+    try: p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(d), encoding="utf-8")
+    except OSError: pass
 
 BUSY_STATES = ("working", "blocked")
 DEFAULT_BUSY_PATTERNS = [r"running in the background", r"\d+ (?:background )?(?:tasks?|agents?) running"]
@@ -305,9 +335,8 @@ def refresh(role, d):
     d["tell"]("orchestrator" if role == "inspector" else "inspector", f"REFRESH: {role} restarted fresh from its handoff")
     return (0 if rc == 0 else 1), line
 
-def refresh_cmd(role):
-    R = _R()
-    if role not in CONTROL: print(f"usage: recover.py refresh <{'|'.join(CONTROL)}>"); return 2
+def refresh_role(R, role):
+    """The ONE real refresh (#923), used by `recover.py refresh <role>` and by the watchdog's handoff_tick (#924). -> (rc, line)"""
     import handoff
     def find(r):
         for t in R.hc_json("ls", "--all", "--json").get("terminals", []):
@@ -315,11 +344,16 @@ def refresh_cmd(role):
         return None
     def log(m):
         handoff._log(R.RUNS, m)
-    rc, line = refresh(role, dict(hc=lambda *a: R.hc(*a, timeout=60), find=find, start=lambda r: start_control(R, r),
+    return refresh(role, dict(hc=lambda *a: R.hc(*a, timeout=60), find=find, start=lambda r: start_control(R, r),
         live_file=handoff.live_path(role, R.RUNS), queue=R.CFG.get("executor_queue", ""),
         patterns=R.CFG.get("handoff_busy_patterns", DEFAULT_BUSY_PATTERNS), wait_min=float(R.CFG.get("handoff_wait_min", 5)),
         now=time.time, sleep=time.sleep, tell=lambda to, text: R.hc("send", to, text, timeout=30), log=log,
         state_file=R.RUNS / "handoff.json"))
+
+def refresh_cmd(role):
+    R = _R()
+    if role not in CONTROL: print(f"usage: recover.py refresh <{'|'.join(CONTROL)}>"); return 2
+    rc, line = refresh_role(R, role)
     print(line); return rc
 
 def main():

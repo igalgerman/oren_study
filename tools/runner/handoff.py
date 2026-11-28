@@ -1,7 +1,7 @@
 """Rolling role handoff (#923): `python tools/runner/handoff.py save|show <role>`.
 Live file: .runs/roles/<role>-state.md (never tracked). Public copy: docs/roles/<role>-state.md on branch state/roles (REST contents API,
 never main, no PR, no CI). Private notes: ~/.oren/roles/<role>-private.md (never pushed). Play data never goes to GitHub (#786)."""
-import base64, json, os, re, sys, time
+import base64, hashlib, json, os, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -78,6 +78,169 @@ def show(role, d):
     try: parts.append(private_path(role, d.get("home")).read_text(encoding="utf-8"))
     except OSError: pass
     return "\n".join(parts)
+
+# ---------- #924: the watchdog refreshes a control session by itself when its context is long ----------
+TAIL_BYTES, FIRST_BYTES = 256 * 1024, 64 * 1024
+BACKOFF_H = (1, 2, 4)      # retry after a handoff that was not written: 1 h, then 2 h, then 4 h
+MAX_FAILS = 2              # 2 failures in a row: one alarm, no more auto refresh until a manual refresh works
+
+def slug(cwd): return re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
+def transcript_path(root, cwd, session): return Path(root) / slug(cwd) / f"{session}.jsonl"
+
+def _tail(path):
+    """Parsed json lines of the last TAIL_BYTES of a file (broken or cut lines skipped), oldest first; [] when unreadable."""
+    try:
+        with open(path, "rb") as f:
+            size = f.seek(0, 2); f.seek(max(0, size - TAIL_BYTES)); raw = f.read()
+            cut = size > TAIL_BYTES
+    except OSError: return []
+    lines = raw.decode("utf-8", "replace").splitlines()
+    out = []
+    for i, l in enumerate(lines):
+        if cut and i == 0: continue
+        try: o = json.loads(l)
+        except ValueError: continue
+        if isinstance(o, dict): out.append(o)
+    return out
+
+def _n(x): return x if isinstance(x, (int, float)) and not isinstance(x, bool) else 0
+
+def context_tokens(path):
+    """Tokens the model just read = input + cache_creation + cache_read of the newest main-chain assistant line; None when there is none.
+    Numbers only: no message text is read or kept."""
+    if "subagents" in Path(path).parts: return None
+    for o in reversed(_tail(path)):
+        if o.get("type") != "assistant" or o.get("isSidechain"): continue
+        u = (o.get("message") or {}).get("usage")
+        if isinstance(u, dict):
+            return _n(u.get("input_tokens")) + _n(u.get("cache_creation_input_tokens")) + _n(u.get("cache_read_input_tokens"))
+    return None
+
+def _epoch(ts):
+    import calendar
+    try: return calendar.timegm(time.strptime(str(ts)[:19], "%Y-%m-%dT%H:%M:%S"))
+    except (ValueError, TypeError): return None
+
+def _owner_line(o):
+    """A user line typed by the owner: not a tool result, not meta, not a message from another session (<hc from=). Only the first 20 chars are looked at."""
+    if o.get("type") != "user" or o.get("isMeta") or o.get("isSidechain"): return False
+    c = (o.get("message") or {}).get("content")
+    if isinstance(c, list):
+        if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in c): return False
+        c = next((b.get("text") for b in c if isinstance(b, dict) and isinstance(b.get("text"), str)), "")
+    return isinstance(c, str) and not c.lstrip()[:20].startswith("<hc from=")
+
+def owner_last(path):
+    """Epoch of the newest owner message in the tail, else None (None = no owner message in the last 256 KB, counts as quiet)."""
+    for o in reversed(_tail(path)):
+        if _owner_line(o): return _epoch(o.get("timestamp"))
+    return None
+
+def recent_subagent(path, now, within_s=300):
+    """True when a <session>/subagents/*.jsonl changed in the last 5 min."""
+    d = Path(path).with_suffix("") / "subagents"
+    try: return any(now - f.stat().st_mtime < within_s for f in d.glob("*.jsonl"))
+    except OSError: return False
+
+def first_prompt(path):
+    try:
+        with open(path, "rb") as f: raw = f.read(FIRST_BYTES).decode("utf-8", "replace")
+    except OSError: return ""
+    for l in raw.splitlines():
+        try: o = json.loads(l)
+        except ValueError: continue
+        if isinstance(o, dict) and o.get("type") == "user" and not o.get("isMeta") and not o.get("isSidechain"):
+            c = (o.get("message") or {}).get("content")
+            if isinstance(c, list): c = next((b.get("text") for b in c if isinstance(b, dict) and isinstance(b.get("text"), str)), "")
+            if isinstance(c, str) and c.strip(): return c
+    return ""
+
+def find_transcript(role, sessions, root, cwd, now, known, classify, window_s=600):
+    """control_sessions.json entry first; a hand-started session: the newest .jsonl of the cwd folder changed in the last 10 min whose first prompt is the role's. -> Path|None"""
+    e = (sessions or {}).get(role) or {}
+    if e.get("session"): return transcript_path(root, e.get("cwd") or cwd, e["session"])
+    try: files = sorted((f for f in (Path(root) / slug(cwd)).glob("*.jsonl") if now - f.stat().st_mtime < window_s), key=lambda f: f.stat().st_mtime, reverse=True)
+    except OSError: return None
+    return next((f for f in files if classify(first_prompt(f), known) == role), None)
+
+def screen_hash(text): return hashlib.sha1((text or "").encode("utf-8", "replace")).hexdigest()
+
+def refresh_due(tokens, threshold, status, status_ms, idle_s, screen_still_s, owner_age_min, quiet_min, busy="",
+                frozen=False, locked=False, last_refresh_age_h=None, every_h=4, retry_in_s=0, disabled=False):
+    """Pure. -> '' when ALL conditions hold (refresh now), else the first reason why not."""
+    if tokens is None or tokens < threshold: return "context not long"
+    if disabled: return "auto refresh off after 2 failures"
+    if retry_in_s > 0: return "backoff after a failed handoff"
+    if status not in ("done", "idle"): return f"status {status}"
+    if status_ms is None or status_ms < idle_s * 1000: return "status changed lately"
+    if screen_still_s < idle_s: return "screen changed lately"
+    if owner_age_min is not None and owner_age_min < quiet_min: return "owner active"
+    if busy: return busy
+    if frozen or locked: return "frozen or recover running"
+    if last_refresh_age_h is not None and last_refresh_age_h < every_h: return "refreshed lately"
+    return ""
+
+def tick(d):
+    """One pass (#924). d: roles (list), live{role: addr}, cfg, now, sessions, root, cwd(role), known, classify, get(addr)->dict, read(addr)->str,
+    busy(role, status, addr, screen)->str, frozen, locked, refresh(role)->(rc, line), tell(to, text), log(msg), state_file, mem (dict kept by the caller).
+    At most ONE role is refreshed per tick. -> the line logged or ''."""
+    cfg, now = d["cfg"], d["now"]
+    if cfg.get("handoff_auto", True) is False: return ""
+    thr, idle_s = int(cfg.get("handoff_context_tokens", 300000)), float(cfg.get("handoff_idle_s", 180))
+    quiet, every = float(cfg.get("handoff_owner_quiet_min", 20)), float(cfg.get("handoff_every_h", 4))
+    sf = Path(d["state_file"])
+    try: st = json.loads(sf.read_text(encoding="utf-8"))
+    except (OSError, ValueError): st = {}
+    auto = st.setdefault("_auto", {})
+    mem = d["mem"]
+    cands = []
+    for role in d["roles"]:
+        addr = d["live"].get(role)
+        if not addr: mem.pop(role, None); continue
+        tp = find_transcript(role, d["sessions"], d["root"], d["cwd"](role), now, d["known"], d["classify"])
+        if not tp:
+            if not mem.setdefault("_nolog", {}).get(role): mem["_nolog"][role] = 1; d["log"](f"handoff: no transcript found for {role}, no auto refresh")
+            continue
+        tokens = context_tokens(tp)
+        if tokens is None or tokens < thr: mem.pop(role, None); continue
+        g = d["get"](addr) or {}
+        stt = g.get("status") if isinstance(g.get("status"), dict) else {"state": g.get("status"), "status_ms": g.get("status_ms")}
+        screen = d["read"](addr) or ""
+        h = screen_hash(screen); m = mem.get(role)
+        if not m or m["h"] != h: m = mem[role] = {"h": h, "since": now}
+        a = auto.get(role) or {}
+        last = st.get(role) if isinstance(st.get(role), (int, float)) else None
+        disabled = bool(a.get("disabled")) and not (last and last > a.get("disabled_at", 0))   # a manual refresh that worked clears it
+        oa = owner_last(tp)
+        busy = d["busy"](role, stt.get("state") or "", addr, screen) or ("a subagent transcript changed in the last 5 min" if recent_subagent(tp, now) else "")
+        why = refresh_due(tokens, thr, stt.get("state") or "", stt.get("status_ms"), idle_s, now - m["since"], None if oa is None else (now - oa) / 60, quiet,
+                          busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, every, max(0, a.get("retry_at", 0) - now), disabled)
+        if not why: cands.append((role, tokens))
+    if not cands: return ""
+    role, tokens = cands[0]
+    rc, line = d["refresh"](role)
+    a = auto.setdefault(role, {})
+    if rc == 3:           # the handoff was not written in time: nothing was killed
+        a["fails"] = a.get("fails", 0) + 1
+        a["retry_at"] = now + BACKOFF_H[min(a["fails"] - 1, len(BACKOFF_H) - 1)] * 3600
+        if a["fails"] >= MAX_FAILS and not a.get("disabled"):
+            a["disabled"], a["disabled_at"] = True, now
+            d["tell"]("orchestrator" if role == "inspector" else "inspector", f"HANDOFF ALARM: auto refresh of {role} failed {a['fails']} times in a row; off until `python tools/runner/recover.py refresh {role}` works")
+        msg = f"handoff: auto refresh of {role} failed ({line}); retry in {BACKOFF_H[min(a['fails'] - 1, len(BACKOFF_H) - 1)]} h"
+    elif rc == 4:         # busy at the last moment: just try again next tick
+        msg = f"handoff: {role} busy at refresh time, retry next tick"
+    else:
+        a.pop("fails", None); a.pop("retry_at", None); a.pop("disabled", None); a.pop("disabled_at", None)
+        mem.pop(role, None)
+        msg = f"handoff: refreshed {role} at {int(tokens / 1000)}k tokens"   # refresh() already told the inspector (the orchestrator for the inspector)
+    try:
+        cur = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
+    except (OSError, ValueError): cur = {}
+    cur["_auto"] = auto                                   # refresh() wrote the role's time itself; keep it
+    try: sf.write_text(json.dumps(cur), encoding="utf-8")
+    except OSError: pass
+    d["log"](msg)
+    return msg
 
 def _deps():
     import runner as R, scrub
