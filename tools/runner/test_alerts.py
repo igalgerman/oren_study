@@ -98,3 +98,17 @@ assert len(told) == 2, told
 tg = []; A._telegram = lambda t, silent=False: tg.append(t); A.state_of = lambda n: "gone"; told.clear()
 W.alarm("WAITING-REVIEW", "prs-8", "WATCHDOG (#225): idle while PRs wait: #8"); assert told == [] and len(tg) == 1 and "WAITING-REVIEW" in tg[0], (told, tg)
 print("test_alerts: ok (idle + #225 routing)")
+
+# #1067: IDLE and PASS-LOCK alarms go to the console as a notice (not Telegram); no console -> the phone push line to an idle inbox/orchestrator session
+for rule in ("USAGE-IDLE", "PASS-LOCK"):
+    notices, pushes, tg = [], [], []
+    A.state_of = lambda n: "gone"
+    A._telegram = lambda t, silent=False: tg.append(t)
+    A.raise_alarm(rule, "", "stuck", now=T0 + 9000, path=P, orch_state="gone", health={}, tell=lambda t: 0, inspector=lambda t: 0, inspector_state="gone",
+                  telegram=lambda t, silent=False: tg.append(t), console=lambda t: notices.append(t) or True, phone=lambda t: pushes.append(t))
+    assert len(notices) == 1 and tg == [] and pushes == [], (rule, notices, tg, pushes)
+    A.raise_alarm(rule, "x", "stuck", now=T0 + 9000, path=P, orch_state="live", health={}, tell=lambda t: 0, telegram=lambda t, silent=False: tg.append(t),
+                  console=lambda t: False, phone=lambda t: pushes.append(t))               # console not set up / failed -> phone push, still no Telegram
+    assert tg == [] and len(pushes) == 1 and "stuck" in pushes[0], (tg, pushes)
+f = Fake(); go(f, "STUCK", "run-77", T0 + 99999, orch="gone"); assert len(f.tg) == 1       # other rules keep the old route
+print("test_alerts: ok (#1067 console notice)")

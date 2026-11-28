@@ -63,7 +63,7 @@ def telegram_text(rule, subject, count, since):
 
 # ---------- side effects ----------
 def raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_state=None, health=None,
-                tell=None, inspector=None, telegram=None, inspector_state=None, every=None):
+                tell=None, inspector=None, telegram=None, inspector_state=None, every=None, console=None, phone=None):
     """-> 'told' | 'suppressed' | 'fallback'. tell(text)->rc, inspector(text)->rc, telegram(text, silent) are injectable (tests)."""
     now = time.time() if now is None else now
     key = f"{rule}|{subject}"
@@ -79,6 +79,15 @@ def raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_state
     telegram = telegram or _telegram
     if orch_state is None: orch_state = state_of("orchestrator")
     if health is None: health = load(R.RUNS / "control_health.json")
+    if rule in NOTICE_RULES:       # #1067: console notice (Telegram is deprecated); no console yet -> the existing phone push path
+        out = "notice"
+        try: ok = (console or _console_notice)(text + suffix)
+        except Exception: ok = False
+        if not ok:
+            try: (phone or _phone_push)(text + suffix)
+            except Exception: pass
+        if orch_reachable(orch_state, health): tell(text + suffix)
+        _save(st, path); return out
     out = "told"
     if orch_reachable(orch_state, health):
         if tell(text + suffix) not in (0, None): out = "fallback"          # hc send failed: not reachable after all
@@ -93,6 +102,24 @@ def raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_state
         except Exception: pass
     _save(st, path)
     return out
+
+NOTICE_RULES = ("USAGE-IDLE", "PASS-LOCK")   # #1067
+
+def _console_notice(text):
+    """POST one notice to the console (console_mirror.conf); False when the console is not set up or refuses."""
+    import console_mirror as CM
+    c = CM.conf()
+    if not c: return False
+    code, _ = CM.http("POST", c["url"].rstrip("/") + "/api/console/notice", c["push_key"],
+                      {"repo": R.REPO, "project": R.CFG.get("console_project", "oren"), "text_he": text})
+    return code == 200
+
+def _phone_push(text):
+    """The existing phone push path (qwin.py, #390): one hc line to an idle inbox/orchestrator session that sends the PushNotification."""
+    msg = R.one_line(f"PHONE PUSH (watchdog alarm, #1067): send ONE PushNotification with exactly this text: {R.one_line(text)} Then go on with your own work.")
+    for n in ("inbox", "orchestrator"):
+        if R.hc("send", n, msg, timeout=30)[0] == 0: return True
+    return False
 
 def _telegram(text, silent=False):
     import telegram
