@@ -49,9 +49,11 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None):
     if full < cfg["underuse"]:
         out.append(("UNDERUSE", f"Even at full speed the week ends at {full:.0f}% (< {cfg['underuse']:.0f}%): {cfg['underuse'] - full:.0f}% of the budget will be left over. "
                                 f"Fix: add ready issues (N_hi is {n_hi:.0f} now)", False))
-    proj = W + (b * busy + b0) * H
+    wp = gv.get("week_projected")                          # #1116: the governor's projection from the measured burn
+    if wp is not None: proj, used = wp, f"measured burn b {gv.get('burn_b') or 0:.2f} per lane + base {b0:.2f}%/h"
+    else: proj, used = W + (b * busy + b0) * H, f"prior burn b {b:.2f} per lane + base {b0:.2f}%/h (no fit yet)"
     if proj >= cfg["overuse"]:
-        out.append(("OVERUSE", f"The week is projected to reach {proj:.0f}% before the reset (now {W:.0f}%, {busy} busy lanes). "
+        out.append(("OVERUSE", f"The week is projected to reach {proj:.0f}% before the reset (now {W:.0f}%, {busy} busy lanes, {used}). "
                                "Fix: lower governor_ceiling or park low-priority issues", False))
     bn = burn_3h(hist, now, W, reset, cfg)
     if need > 0 and bn is not None and bn < cfg["behind_ratio"] * need:
