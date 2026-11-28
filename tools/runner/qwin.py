@@ -130,6 +130,7 @@ def plan(open_qs, ts, st, now):
     start = []
     for q in open_qs:
         if q["key"] in st: continue                     # one window per question, ever (no duplicates after a restart either)
+        if is_merge_ok(q): continue                     # #904: card only
         if is_note(q): start.append(q); continue        # #696: a notice has no page and takes no slot
         name = win_name(q)
         if name in busy or len(busy) >= MAX_WINDOWS: continue   # waits: same issue's earlier question, or 3 windows open
@@ -203,6 +204,10 @@ def tg_answer(q_text, reply):
     """#440: '2' -> the 2nd option's text; anything else is his own answer."""
     opts = split_options(q_text)[1]
     return opts[int(reply) - 1] if reply.isdigit() and 1 <= int(reply) <= len(opts) else reply
+
+def is_merge_ok(e):
+    """#904: a merge-ok question (Tier R PR): the owner card only - no page, no phone push, no Telegram, no reminder (the daily to-do reminder counts it)."""
+    import merge_ok; return merge_ok.is_merge_ok(e.get("text"))
 
 def is_note(e):
     """#632: not a question (nothing to answer): ai-observer notes, 'PR #n waits for your merge'."""

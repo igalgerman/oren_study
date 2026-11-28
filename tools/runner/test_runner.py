@@ -737,7 +737,7 @@ _om = [{"number": 531, "title": "CLAUDE.md rule", "labels": _lb("owner-merge"), 
        {"number": 533, "title": "young", "labels": _lb("owner-merge"), "createdAt": "2026-11-26T00:00:00Z"},           # 10 h: too new
        {"number": 534, "title": "normal", "labels": [], "createdAt": "2026-11-25T20:00:00Z"}]
 assert W.waiting_reviews([dict(p, statusCheckRollup=_g, updatedAt="2026-11-26T09:00:00Z") for p in _om], _n) == [534]
-assert W.owner_merge_due(_om, _n) == [(531, "CLAUDE.md rule")], W.owner_merge_due(_om, _n)
+assert not hasattr(W, "owner_merge_due")                                          # #904: the 12 h note is gone
 _calls, _notes = [], []
 _saved = W.R.hc_json, W.R.gh, W.tell, W.windows, W.OQ.post
 W.R.hc_json = lambda *a, **k: {"state": "live", "status": "done"}
@@ -751,8 +751,8 @@ try:
     W.orch_idle_tick(now=_n + 1800, ts=[])
 finally: W.R.hc_json, W.R.gh, W.tell, W.windows, W.OQ.post = _saved
 assert _calls and all("#534" in c and "#531" not in c and "#532" not in c for c in _calls), _calls
-assert _notes and set(_notes) == {("#531", "PR #531 waits for your merge: CLAUDE.md rule")}, _notes   # same key each time: owner_q posts it ONCE
-print("ok #542 owner-merge PRs: no nudge, one owner note after 12 h")
+assert not _notes, _notes                                                          # #904: no nag for owner-merge PRs
+print("ok #542/#904 owner-merge PRs: no nudge, no 12 h note")
 # #185: GitHub auto-merge after PASS. mark() = `gh pr merge --auto --squash` (or a direct merge when GitHub says 'clean status');
 # state() = merged|conflict|open from `gh pr view`. The runner only waits for MERGED, then deploys.
 assert r.auto_refused_clean("GraphQL: Pull request Pull request is in clean status (enablePullRequestAutoMerge)")
@@ -801,6 +801,7 @@ def _ci_int(pr_json, auto_rc=(0, "ok"), sha="abc123"):
     try: res = r.ci_integrate(185, "wt", None, None, sha)
     finally: r.gh, r.run, r.remote.pr_for, r.remote.pr_where, r.time.sleep = saved
     return res, calls
+r.MERGE_OK = lambda pr, head, issues: "closed"                                   # #904: Tier R PRs: no owner merge-OK here (test_merge_ok.py covers the open gate)
 _ok = '{"isDraft":false,"labels":[]}'
 _res, _c = _ci_int(_ok)
 assert _res[0] == 0 and ("pr", "merge", "251", "--auto", "--squash", "--match-head-commit", "abc123") in [tuple(x[:7]) for x in _c]
@@ -861,8 +862,10 @@ def _mg(js, gate="none"):
     return rc, [x for x in calls if x[:2] == ("pr", "merge")]
 assert _mg('{"isDraft":false,"labels":[{"name":"blocked"}],"body":"Refs #64"}') == (1, [])
 assert _mg('{"isDraft":false,"labels":[],"body":"Refs #64"}', "closed") == (1, [])
-_rc, _m = _mg('{"isDraft":false,"labels":[],"body":"Refs #64"}', "open")
-assert _rc == 0 and _m == [("pr", "merge", "557", "--auto", "--squash")], _m
+_H = "c" * 40                                                                                   # #904: the hand merge is tied to the head too
+_rc, _m = _mg('{"isDraft":false,"labels":[],"body":"Refs #64","headRefOid":"%s"}' % _H, "open")
+assert _rc == 0 and _m == [("pr", "merge", "557", "--auto", "--squash", "--match-head-commit", _H)], _m
+assert _mg('{"isDraft":false,"labels":[],"body":"Refs #64"}', "open") == (1, [])               # no readable head: refused
 print("ok #636 merge guard: labels, owner gate, no session merges")
 
 # #246: the runner finds a cloud worker's claude/* PR and uses its branch wherever lane/<n> was hard-coded
@@ -1199,6 +1202,21 @@ with r.FileLock("pass"):
 assert r.one_pass(lambda: _ran.append(1) or 0) == 0 and _ran == [1]
 assert not (r.RUNS / "pass.lock").exists()
 print("ok one pass at a time (#250)")
+# #1067: a pass holding pass.lock over pass_lock_max_min (10) is ended by the watchdog itself; younger or dead holders are left to the normal takeover
+import time as _t
+assert W.pass_lock_decision(None, True, 1000, 10) == "ok"
+assert W.pass_lock_decision((1, "", 1000 - 9 * 60), True, 1000, 10) == "ok"
+assert W.pass_lock_decision((1, "", 1000 - 11 * 60), True, 1000, 10) == "end"
+assert W.pass_lock_decision((1, "", 1000 - 11 * 60), False, 1000, 10) == "clear"
+_killed, _said = [], []
+(r.RUNS).mkdir(exist_ok=True)
+(r.RUNS / "pass.lock").write_text(f"{os.getpid()}\n\n{_t.time() - 15 * 60:.0f}", encoding="utf-8")
+_save_alive = r.pid_alive; r.pid_alive = lambda pid: True
+try: assert W.pass_lock_tick(now=_t.time(), kill=lambda pid: _killed.append(pid), say=lambda *a: _said.append(a)) == "ended"
+finally: r.pid_alive = _save_alive
+assert _killed == [os.getpid()] and not (r.RUNS / "pass.lock").exists() and _said and _said[0][0] == "PASS-LOCK", (_killed, _said)
+assert W.pass_lock_tick(now=_t.time(), kill=lambda pid: _killed.append(pid), say=lambda *a: None) == "ok"     # no lock: nothing to do
+print("ok #1067 stuck pass ended by the watchdog")
 
 # #186: no '## Acceptance' section -> the runner refuses the issue (stays ready, one batched inbox line per hour)
 assert r.has_acceptance("Goal\n\n## Acceptance\n- [ ] a\n")
@@ -1945,3 +1963,41 @@ _g, _c = _fake(0, "")
 _rc, _line = _M.merge_pr("893", gh=_g, block=lambda p: "draft")
 assert _rc == 1 and "REFUSED" in _line and not _c        # same guard first
 print("ok #1036 merge.py clean-status direct merge")
+
+# #1057: silent cloud worker: ONE nudge at nudge_minutes, restart NUDGE_GRACE min later, second silence -> owner push; an answer to the nudge resets it
+_nt = [0]; _nudges = []
+_ns = lambda s: _nt.__setitem__(0, _nt[0] + s)
+_ndead = (r.NUDGE_MINUTES + r.NUDGE_GRACE) * 60
+assert r.NUDGE_MINUTES == 30 and r.NUDGE_GRACE == 15 and "STATUS:" in r.NUDGE_TEXT and "QUESTION:" in r.NUDGE_TEXT
+_res = r.wait_remote(lambda: {"state": "working"}, _ns, lambda: _nt[0], 3 * 3600, 60, life=lambda: "same", dead_s=_ndead, nudge=lambda: _nudges.append(_nt[0]), nudge_s=r.NUDGE_MINUTES * 60)
+assert _nudges == [30 * 60], _nudges                                      # exactly one nudge, at 30 min
+assert _res["state"] == "dead" and _nt[0] == 45 * 60 and _res["minutes"] == 45, (_res, _nt)   # restart 15 min after the nudge
+_nt[0] = 0; _nudges.clear()                                               # the session answers the nudge (a comment at 35 min): no restart, a new silence starts the clock again
+_res = r.wait_remote(lambda: {"state": "working"}, _ns, lambda: _nt[0], 3 * 3600, 60, life=lambda: "c1" if _nt[0] < 35 * 60 else "c2", dead_s=_ndead, nudge=lambda: _nudges.append(_nt[0]), nudge_s=30 * 60)
+assert _nudges == [30 * 60, 65 * 60], _nudges                      # nudged again after the new 30 min silence
+assert _res["state"] == "dead" and _nt[0] == 80 * 60, _nt
+_nt[0] = 0; _nudges.clear()                                               # a session that shows life is never nudged
+assert r.wait_remote(lambda: {"state": "working"}, _ns, lambda: _nt[0], 3600, 60, life=lambda: _nt[0] // 600, dead_s=_ndead, nudge=lambda: _nudges.append(1), nudge_s=1800)["state"] == "timeout" and not _nudges
+_nt[0] = 0                                                                # a failing nudge never kills the wait
+def _nboom(): raise OSError("send failed")
+assert r.wait_remote(lambda: {"state": "working"}, _ns, lambda: _nt[0], 3000, 60, life=lambda: "s", dead_s=10 ** 6, nudge=_nboom, nudge_s=1800)["state"] == "timeout"
+# nudge text goes to the session through remote.send; the owner push names the issue and goes to Telegram; QUESTION lines are untouched
+_sent = []; _rs = _rm.send; _rm.send = lambda s, t, run=None: (_sent.append((s, t)), {"ok": True})[1]
+try: r.send_nudge("session_9"); assert _sent == [("session_9", r.NUDGE_TEXT)], _sent
+finally: _rm.send = _rs
+import telegram as _tg2; _t2 = _tg2.send; _pushed = []; _tg2.send = lambda t, reply_to=0: _pushed.append(t)
+try: r.push_silent(77, "https://x/s", 45); assert len(_pushed) == 1 and "#77" in _pushed[0]
+finally: _tg2.send = _t2
+# restart once, then the owner push: first silence (resumes 0) -> restart; second (resumes >= 1) -> push
+assert r.silent_action(0) == "restart" and r.silent_action(1) == "push" and r.silent_action(2) == "push"
+# worker prompt: never wait silently, owner needs go to a QUESTION: comment
+_wp = r.remote_worker_prompt(7, "pack"); assert "never wait silently" in _wp.lower() and "QUESTION:" in _wp
+# daily line: cloud minutes lost to silence, last 24 h
+_rd = tempfile.mkdtemp(prefix="silence-")
+_old = r.RUNS; r.RUNS = r.Path(_rd)
+try:
+    r.record_silence(7, 45, now=1000); r.record_silence(8, 20, now=2000); r.record_silence(9, 99, now=1000 - 25 * 3600)
+    assert r.silence_line(now=3000) == "SILENCE: 65 cloud minutes lost to silent workers in 24 h (2 runs)", r.silence_line(now=3000)
+    assert r.silence_line(now=3000 + 100 * 3600).startswith("SILENCE: 0 cloud minutes")
+finally: r.RUNS = _old
+print("ok #1057 silent worker")
