@@ -1009,7 +1009,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False):
                    f"(after `python3 build_talents.py` in oren2/, WITH the rebuilt oren2/index.html and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503)), `git push -u {REMOTE} lane/{n}`, and open a PR to {BRANCH} "
                    f"with `gh pr create --draft --repo {REPO} --base {BRANCH} --head lane/{n}` whose body contains `Fixes {fixes_ref(n)}` (#747: push the branch and open this DRAFT PR right after your first green commit, so a dead session does not lose the work; keep pushing to it; at the very end mark it ready with `gh pr ready <PR>`, or `gh api -X POST repos/{REPO}/pulls/<PR>/ccr/ready_for_review` if GraphQL is refused) (if you may only push claude/* branches, use your claude/* branch instead; the runner finds the PR by `Fixes #{n}`). Never deploy, never force-push, never push to {BRANCH}.\n"
                    f"You have no terminal the owner can see, so report ONLY through an issue comment (that line on its own line): "
-                   f"if blocked post `RESULT: STUCK <why>`; if you need the owner post `QUESTION: <short question, with options>` and stop.\n"
+                   f"if blocked post `RESULT: STUCK <why>`; if you need the owner post `QUESTION: <short question, with options>` and stop. Never wait silently (#1057): anything you need from the owner is a QUESTION: comment, and a runner nudge is answered with a `STATUS:` comment.\n"
                    f"LAST STEP (mandatory), after the PR is open: post `gh issue comment {n} --repo {REPO} --body \"RESULT: DONE <PR url>\"`. "
                    "Your work is not finished until that comment is on the issue.")
 
@@ -1093,12 +1093,13 @@ def fresh_self():
     """#364: this runner's own helpers (issue_over) as runner.py is on disk now."""
     return fresh(sys.modules[__name__], log_line)
 
-def wait_remote(get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=None, life=None, dead_s=None):
+def wait_remote(get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=None, life=None, dead_s=None, nudge=None, nudge_s=None):
     """Pure loop (#133): poll the GitHub-based status until it is done/stuck/question. Returns that status dict, or {'state': 'timeout'}.
     ended() True (#234: issue closed / lane PR merged elsewhere) -> {'state': 'ended'}.
     #841: life() = a signature of the session's signs of life (comments, branch heads); it and the status unchanged for dead_s -> {'state': 'dead', 'minutes': n}.
-    A life() that fails is no news either way (never counts as death)."""
-    start = clock(); sig = None; seen = start
+    A life() that fails is no news either way (never counts as death).
+    #1057: nudge() is called ONCE when the session has been silent nudge_s; any sign of life re-arms it. A failing nudge is ignored."""
+    start = clock(); sig = None; seen = start; nudged = False
     while True:
         try: st = get_status()
         except subprocess.TimeoutExpired: st = {}         # #284: a gh timeout under load: just poll again
@@ -1111,9 +1112,14 @@ def wait_remote(get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=N
         if life and dead_s:
             try: cur = (st.get("state"), (st.get("pr") or {}).get("number"), life())
             except Exception: cur = None
-            if cur is not None and cur != sig: sig, seen = cur, clock()
-            elif cur is not None and clock() - seen >= dead_s:
-                return {"state": "dead", "line": "", "pr": st.get("pr"), "minutes": int((clock() - seen) // 60)}
+            if cur is not None and cur != sig: sig, seen, nudged = cur, clock(), False
+            elif cur is not None:
+                if nudge and nudge_s and not nudged and clock() - seen >= nudge_s:
+                    nudged = True
+                    try: nudge()
+                    except Exception: pass
+                if clock() - seen >= dead_s:
+                    return {"state": "dead", "line": "", "pr": st.get("pr"), "minutes": int((clock() - seen) // 60)}
         sleep(poll_s)
 
 class Refused(Exception):
@@ -1123,7 +1129,7 @@ class Dead(Exception):
     """#841: the cloud session showed no sign of life for `minutes`: the caller puts the issue back in the queue."""
     def __init__(self, url, minutes): super().__init__(f"{url} silent {minutes} min"); self.url, self.minutes = url, minutes
 
-def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, comment=None, has_draft=None, life=None, dead_s=None, cwd=None, prefix=""):
+def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, comment=None, has_draft=None, life=None, dead_s=None, cwd=None, prefix="", nudge=None, nudge_s=None):
     """Start the cloud worker and wait for its comment. Returns the marker line (`RESULT: ...` / `QUESTION: ...`) like agent() does.
     on_start(start result) keeps the session id (#134: FIX points are sent back to this session).
     #747: has_draft() true (lane/<n> already has a draft PR but no RESULT) = resume at worker: the new session continues on that branch.
@@ -1135,7 +1141,7 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
             raise Refused(s.get("error", "?"))
         if on_start: on_start(s)
         urls.append(s.get("url", "") or "?")
-        st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s)
+        st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s, nudge, nudge_s)
         if st["state"] == "ended": raise Ended("cloud worker")
         if st["state"] == "dead":
             if comment: comment(f"Runner: the cloud session {urls[-1]} showed no sign of life for {st['minutes']} min (no comment, commit, branch or status change); back in the queue.")
@@ -1166,6 +1172,47 @@ def lanes_now(remote_lanes, state, now, dead=None):
 DEAD_MINUTES = int(CFG.get("dead_minutes", 20))
 DEAD_WINDOW_S = 1800
 DEAD_NOTE_S = 3 * 3600
+
+# #1057: silent cloud worker. ONE nudge after NUDGE_MINUTES of silence; still silent NUDGE_GRACE min later = the #841 dead path:
+# restart once (auto-resume), silent again = one owner push naming the issue. Zero Claude tokens: only the data life() already reads.
+NUDGE_MINUTES = int(CFG.get("nudge_minutes", 30))
+NUDGE_GRACE = int(CFG.get("nudge_grace_minutes", 15))
+NUDGE_TEXT = "Runner: you have been silent for a while. Post a `STATUS: <what you are doing>` comment on the issue now, or `QUESTION: <what you need>` if you need the owner."
+
+def silent_dead_s():
+    """Silence (s) after which a session counts as dead: nudge + grace when nudging is on, else dead_minutes (#841)."""
+    return (NUDGE_MINUTES + NUDGE_GRACE) * 60 if NUDGE_MINUTES > 0 else DEAD_MINUTES * 60
+
+def send_nudge(session):
+    return remote.send(session, NUDGE_TEXT) if session else None
+
+def silent_action(resumes):
+    """First silence of the issue -> restart; silent again after that restart -> owner push."""
+    return "restart" if resumes < 1 else "push"
+
+def push_silent(n, url, minutes):
+    try:
+        import telegram; telegram.send(f"cloud worker for #{n} silent {minutes} min after a nudge and a restart ({url}); needs a look")
+    except Exception: pass
+
+def record_silence(n, minutes, now=None):
+    now = time.time() if now is None else now
+    try:
+        RUNS.mkdir(parents=True, exist_ok=True)
+        with open(RUNS / "silence.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps({"t": now, "n": n, "min": minutes}) + chr(10))
+    except OSError: pass
+
+def silence_line(now=None):
+    """The daily line: cloud minutes lost to silent workers in the last 24 h."""
+    now = time.time() if now is None else now
+    rows = []
+    try:
+        for l in (RUNS / "silence.jsonl").read_text(encoding="utf-8").splitlines():
+            try: d = json.loads(l)
+            except ValueError: continue
+            if now - d.get("t", 0) < 24 * 3600: rows.append(d)
+    except OSError: pass
+    return f"SILENCE: {sum(d.get('min', 0) for d in rows)} cloud minutes lost to silent workers in 24 h ({len(rows)} runs)"
 
 def dead_state():
     try: return json.loads((RUNS / "dead_lanes.json").read_text(encoding="utf-8"))
@@ -2561,7 +2608,8 @@ def process_locked(issue, where="local"):
                 res = remote_worker(n, lane, "bug" in issue["labels"], rstart, lambda: fresh_remote().status(n, since=started),
                                     poll_sleep, time.time, 3 * 3600, 60, on_start=save_session, ended=over,
                                     comment=lambda b: gh("issue", "comment", str(n), "--body", b), has_draft=lambda: draft_pr(n),
-                                    life=lambda: remote.life(n), dead_s=DEAD_MINUTES * 60, cwd=rcwd,
+                                    life=lambda: remote.life(n), dead_s=silent_dead_s(), cwd=rcwd,
+                                    nudge=lambda: send_nudge(saved_session()), nudge_s=NUDGE_MINUTES * 60 if NUDGE_MINUTES > 0 else None,
                                     prefix=remote.sibling_line(rrepo, rsib, rcwd) if rrepo != repos.INFRA else "")
                 if remote.wrong_repo(res):                       # #793: no files to change here: flip the route ONCE and restart; twice -> orchestrator
                     fl = repos.flip_route(issue["labels"])
@@ -2573,7 +2621,10 @@ def process_locked(issue, where="local"):
                 out = res
             except Dead as e:                            # #841: silent cloud session: one auto-resume, back to the queue (a draft PR is kept: the next run continues on it)
                 k = _count(n, "resumes")
-                if k >= AUTO_RESUMES: raise Blocked(f"cloud worker silent {e.minutes} min ({e.url}); already auto-resumed {k} times")
+                record_silence(n, e.minutes)
+                if silent_action(k) == "push" or k >= AUTO_RESUMES:     # #1057: silent again after a restart: one owner push
+                    push_silent(n, e.url, e.minutes)
+                    raise Blocked(f"cloud worker silent {e.minutes} min ({e.url}); already auto-resumed {k} times")
                 _resume_file(n, "resumes").parent.mkdir(parents=True, exist_ok=True)
                 _resume_file(n, "resumes").write_text(str(k + 1))
                 record_dead(n)

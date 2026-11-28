@@ -1945,3 +1945,41 @@ _g, _c = _fake(0, "")
 _rc, _line = _M.merge_pr("893", gh=_g, block=lambda p: "draft")
 assert _rc == 1 and "REFUSED" in _line and not _c        # same guard first
 print("ok #1036 merge.py clean-status direct merge")
+
+# #1057: silent cloud worker: ONE nudge at nudge_minutes, restart NUDGE_GRACE min later, second silence -> owner push; an answer to the nudge resets it
+_nt = [0]; _nudges = []
+_ns = lambda s: _nt.__setitem__(0, _nt[0] + s)
+_ndead = (r.NUDGE_MINUTES + r.NUDGE_GRACE) * 60
+assert r.NUDGE_MINUTES == 30 and r.NUDGE_GRACE == 15 and "STATUS:" in r.NUDGE_TEXT and "QUESTION:" in r.NUDGE_TEXT
+_res = r.wait_remote(lambda: {"state": "working"}, _ns, lambda: _nt[0], 3 * 3600, 60, life=lambda: "same", dead_s=_ndead, nudge=lambda: _nudges.append(_nt[0]), nudge_s=r.NUDGE_MINUTES * 60)
+assert _nudges == [30 * 60], _nudges                                      # exactly one nudge, at 30 min
+assert _res["state"] == "dead" and _nt[0] == 45 * 60 and _res["minutes"] == 45, (_res, _nt)   # restart 15 min after the nudge
+_nt[0] = 0; _nudges.clear()                                               # the session answers the nudge (a comment at 35 min): no restart, a new silence starts the clock again
+_res = r.wait_remote(lambda: {"state": "working"}, _ns, lambda: _nt[0], 3 * 3600, 60, life=lambda: "c1" if _nt[0] < 35 * 60 else "c2", dead_s=_ndead, nudge=lambda: _nudges.append(_nt[0]), nudge_s=30 * 60)
+assert _nudges == [30 * 60, 65 * 60], _nudges                      # nudged again after the new 30 min silence
+assert _res["state"] == "dead" and _nt[0] == 80 * 60, _nt
+_nt[0] = 0; _nudges.clear()                                               # a session that shows life is never nudged
+assert r.wait_remote(lambda: {"state": "working"}, _ns, lambda: _nt[0], 3600, 60, life=lambda: _nt[0] // 600, dead_s=_ndead, nudge=lambda: _nudges.append(1), nudge_s=1800)["state"] == "timeout" and not _nudges
+_nt[0] = 0                                                                # a failing nudge never kills the wait
+def _nboom(): raise OSError("send failed")
+assert r.wait_remote(lambda: {"state": "working"}, _ns, lambda: _nt[0], 3000, 60, life=lambda: "s", dead_s=10 ** 6, nudge=_nboom, nudge_s=1800)["state"] == "timeout"
+# nudge text goes to the session through remote.send; the owner push names the issue and goes to Telegram; QUESTION lines are untouched
+_sent = []; _rs = _rm.send; _rm.send = lambda s, t, run=None: (_sent.append((s, t)), {"ok": True})[1]
+try: r.send_nudge("session_9"); assert _sent == [("session_9", r.NUDGE_TEXT)], _sent
+finally: _rm.send = _rs
+import telegram as _tg2; _t2 = _tg2.send; _pushed = []; _tg2.send = lambda t, reply_to=0: _pushed.append(t)
+try: r.push_silent(77, "https://x/s", 45); assert len(_pushed) == 1 and "#77" in _pushed[0]
+finally: _tg2.send = _t2
+# restart once, then the owner push: first silence (resumes 0) -> restart; second (resumes >= 1) -> push
+assert r.silent_action(0) == "restart" and r.silent_action(1) == "push" and r.silent_action(2) == "push"
+# worker prompt: never wait silently, owner needs go to a QUESTION: comment
+_wp = r.remote_worker_prompt(7, "pack"); assert "never wait silently" in _wp.lower() and "QUESTION:" in _wp
+# daily line: cloud minutes lost to silence, last 24 h
+_rd = tempfile.mkdtemp(prefix="silence-")
+_old = r.RUNS; r.RUNS = r.Path(_rd)
+try:
+    r.record_silence(7, 45, now=1000); r.record_silence(8, 20, now=2000); r.record_silence(9, 99, now=1000 - 25 * 3600)
+    assert r.silence_line(now=3000) == "SILENCE: 65 cloud minutes lost to silent workers in 24 h (2 runs)", r.silence_line(now=3000)
+    assert r.silence_line(now=3000 + 100 * 3600).startswith("SILENCE: 0 cloud minutes")
+finally: r.RUNS = _old
+print("ok #1057 silent worker")

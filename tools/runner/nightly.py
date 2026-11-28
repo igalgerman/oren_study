@@ -378,7 +378,7 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data):
     if d is None: log("night report: GitHub unreadable"); return None
     st["parked_day"] = time.strftime("%Y-%m-%d", time.localtime(now)); save_state(st)
     import alerts
-    text = parked.night_report(*d, now) + "\n" + models_line_now(now) + "\n" + alerts.night_line()      # #844: alarm count per rule
+    text = parked.night_report(*d, now) + "\n" + models_line_now(now) + "\n" + R.silence_line(now) + "\n" + alerts.night_line()      # #844: alarm count per rule
     vl = voice_line()
     if vl: text += "\n" + vl
     try:
