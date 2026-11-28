@@ -7,8 +7,10 @@ fork PR workflows need approval. `--check` prints OK/DIFF per line and exits 1 o
 import argparse, json, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import projects as _P   # #956: the repo name lives only in projects.toml
 
-GAME, INFRA = "igalgerman/learn-quest", "igalgerman/oren_study"
+GAME, INFRA = "igalgerman/learn-quest", _P.repo_for("infra")
 
 def gh_api(path):
     r = subprocess.run(["gh", "api", path], capture_output=True, text=True)
