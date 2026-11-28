@@ -257,7 +257,7 @@ import remote as _R
 def _old_run(cmd):
     if cmd[:3] == ["gh", "pr", "list"] and "--head" in cmd: return 0, "[]"
     if cmd[:3] == ["gh", "issue", "view"]:
-        return 0, json.dumps({"comments": [{"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/801", "user": {"login": "igalgerman"}, "author": {"login": "igalgerman"}}]})
+        return 0, json.dumps({"comments": [{"body": "RESULT: DONE https://github.com/" + _R.REPO + "/pull/801", "user": {"login": "igalgerman"}, "author": {"login": "igalgerman"}}]})
     if cmd[:3] == ["gh", "pr", "view"]: return 0, json.dumps({"number": 801, "state": "MERGED", "createdAt": "2026-11-28T12:02:21Z"})
     if cmd[:3] == ["gh", "pr", "list"]: return 0, "[]"
     raise AssertionError(cmd)
