@@ -215,6 +215,23 @@ def pending_nums(issues):
     (code merged, only a live/owner check left, #453) counts as done. Shared by select() and the dashboard."""
     return {i["number"] for i in issues if "later" not in i.get("labels", [])}
 
+def ready_issues(issues, open_nums=None):
+    """The issues select() may start (ready, not running, not blocked)."""
+    open_nums = pending_nums(issues) if open_nums is None else open_nums
+    return [i for i in issues if "ready-for-agent" in i["labels"]
+            and "in-progress" not in i["labels"] and "blocked" not in i["labels"] and "manual" not in i["labels"] and "later" not in i["labels"]
+            and not any(b in open_nums for b in blockers(i.get("body")))]
+
+def queue_order(issues):
+    """#1120: the numbers of the ready issues in the order select() takes them (pure; no GitHub call)."""
+    return [i["number"] for i in sorted(ready_issues(issues), key=queue_key)]
+
+def write_queue(issues, path=None, now=None):
+    """#1120: .runs/queue.json {at, order} for the board, from the issues this pass already read. Never raises."""
+    try:
+        (path or RUNS / "queue.json").write_text(json.dumps({"at": time.time() if now is None else now, "order": queue_order(issues)}), encoding="utf-8")
+    except Exception: pass
+
 def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0):
     """issues: [{number, labels:[names], createdAt, body}] -> issues to start now (express first, then oldest).
     An issue waits while any issue in its 'Blocked by:' line is still open (= in this list) and not 'later' (#465).
@@ -227,9 +244,7 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0):
     exp_active = sum("express" in i["labels"] for i in active)
     exp_free = max(0, express_lanes - exp_active)
     slots = max_parallel - (len(active) - min(exp_active, express_lanes))
-    ready = [i for i in issues if "ready-for-agent" in i["labels"]
-             and "in-progress" not in i["labels"] and "blocked" not in i["labels"] and "manual" not in i["labels"] and "later" not in i["labels"]
-             and not any(b in open_nums for b in blockers(i.get("body")))]
+    ready = ready_issues(issues, open_nums)
     chosen = []
     for i in sorted(ready, key=queue_key):   # #437: express, P0, tier, bug, P1..P3, oldest
         if "express" in i["labels"] and exp_free > 0:
@@ -3123,6 +3138,7 @@ def run_pass():
     if rc: print("gh failed:", out); log_pass_exit(out); return 1
     issues = untrusted_not_ready([{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)])   # #800
     issues, refused = gate(issues)                          # #186: no Acceptance section -> not started
+    write_queue(issues)                                     # #1120: queue order for the board
     if refused and not DRY: ask_acceptance(refused)
     if not DRY:                                             # #264: owner gets only real questions; blocked issues with an open PR resume
         moved = set(migrate_human())
