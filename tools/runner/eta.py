@@ -60,13 +60,18 @@ def chain(n, issues):
         out.append(b); todo += blockers(issues[b])
     return out
 
-def eta(n, issues, events, now=None):
+def speed(issues, events, now=None):
+    """#949: the measured speed once (merges per hour + cycle per kind), so a table of many ETAs does not recompute it per issue."""
+    now = time.time() if now is None else now
+    return {"per_hour": merges_per_hour(events, now), "cycle": {k: cycle_time(events, issues, k, now) for k in ("core", "pack")}}
+
+def eta(n, issues, events, now=None, pre=None):
     now = time.time() if now is None else now
     i = issues.get(n)
     if not i: return {"issue": n, "ts": None, "why": "unknown issue", "waits": []}
     if not _open(i): return {"issue": n, "ts": None, "why": "closed", "waits": []}
     k, ch = kind(i), chain(n, issues)
-    per_hour, cyc = merges_per_hour(events, now), cycle_time(events, issues, k, now)
+    per_hour, cyc = (pre["per_hour"], pre["cycle"][k]) if pre else (merges_per_hour(events, now), cycle_time(events, issues, k, now))
     ahead = [j["number"] for j in issues.values() if j["number"] != n and j["number"] not in ch and _open(j)
              and {"ready-for-agent", "in-progress"} & set(_labels(j)) and kind(j) == k and _rank(j) <= _rank(i) and not [b for b in blockers(j) if _open(issues.get(b))]]
     l = _labels(i)
