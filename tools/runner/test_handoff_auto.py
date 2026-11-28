@@ -114,4 +114,39 @@ with tempfile.TemporaryDirectory() as t:
     RC.record_session(runs, "inbox", "uuid-1", "/mc", now=5)
     assert json.loads((runs / "control_sessions.json").read_text())["inbox"] == {"session": "uuid-1", "cwd": "/mc", "started": 5}
     assert H.slug(r"C:\work\Oren_study\a") == "C--work-Oren-study-a"
+
+    # ---- #1087: a usage alarm on a control role requests the same refresh (no token threshold; owner quiet 2 min is enough)
+    import usage_entities as UE2
+    rows = [{"entity": "inspector", "day_pct": 12.0, "week_pct": 1.0, "issue": None}, {"entity": "orchestrator", "day_pct": 5.0, "week_pct": 1.0, "issue": None},
+            {"entity": "governor", "day_pct": 9.0, "week_pct": 1.0, "issue": None}]
+    assert UE2.control_over_limit(rows) == ["inspector"], "control role over its share (governor and roles under the limit are not refreshed)"
+    sfr = runs / "req.json"
+    H.request_refresh(sfr, "inspector", NOW - 300); H.request_refresh(sfr, "inspector", NOW - 200)
+    assert json.loads(sfr.read_text())["_req"]["inspector"] == NOW - 300, "a pending request is kept, not renewed"
+    def req_env(tokens=1000, owner_min_ago=3, request=True, **k):
+        sess = setup(tokens=tokens, owner_min_ago=owner_min_ago)
+        e = Env(sess, **k); e.sf = runs / f"h-{id(e)}.json"
+        if request: H.request_refresh(e.sf, "inspector", NOW - 500)
+        e.run(NOW - 400); return e
+    e = req_env(); e.run(NOW); assert e.refreshed == ["inspector"], "alarm -> request -> refresh although the context is short and the owner wrote 3 min ago"
+    assert "_req" not in json.loads(e.sf.read_text()) or "inspector" not in json.loads(e.sf.read_text()).get("_req", {}), "request cleared after the refresh"
+    e.run(NOW + 10); assert e.refreshed == ["inspector"], "no double refresh"
+    e = req_env(request=False); e.run(NOW); assert not e.refreshed, "no request, short context: nothing"
+    e = req_env(owner_min_ago=1); e.run(NOW); assert not e.refreshed, "owner wrote 1 min ago: wait for the gap"
+    e = req_env(state="working"); e.run(NOW); assert not e.refreshed, "not idle: wait"
+    e = req_env(rc=3); e.run(NOW); assert e.refreshed == ["inspector"] and json.loads(e.sf.read_text())["_req"]["inspector"], "no handoff saved: nothing killed, request stays for the retry"
+    e.run(NOW + 60); assert len(e.refreshed) == 1, "backoff after a failed handoff"
+    e = req_env(); e.sf.write_text(json.dumps({"inspector": NOW - 100, "_req": {"inspector": NOW - 500}})); e.run(NOW)
+    assert not e.refreshed, "a request older than the last refresh is stale"
+    # ---- #1087: the inspector's cwd is the parent folder: every command in the messages is an absolute path
+    cwd_i, argv_i = RC.control_argv("inspector", "/work/repo", "/pd", session_id="u")
+    assert cwd_i == "/work" and "/work/repo/tools/runner/handoff.py" in argv_i[-1] and "restarted" in argv_i[-1], "fresh prompt: absolute handoff path + say you restarted"
+    for r in RC.CONTROL:
+        assert "restarted" in RC.control_argv(r, "/work/repo", "/pd")[1][-1]
+    msgs = []
+    d = dict(hc=lambda *a: (msgs.append(a), (0, ""))[1], find=lambda r: {"address": "a", "status": "done"}, start=lambda r: 0, live_file=t / "nolive.md", queue="", patterns=None,
+             wait_min=0.01, now=time.time, sleep=lambda s: None, tell=lambda *a: None, log=lambda m: None, state_file=t / "x.json", handoff_py="/work/repo/tools/runner/handoff.py", state_dir="/work/repo/tools/runner/.runs/roles")
+    RC.refresh("inspector", d)
+    sent = [a[2] for a in msgs if a[0] == "send"][0]
+    assert "/work/repo/tools/runner/handoff.py save inspector" in sent and "/work/repo/tools/runner/.runs/roles/inspector-state.md" in sent, "HANDOFF NOW works from any folder"
 print("test_handoff_auto: ok")

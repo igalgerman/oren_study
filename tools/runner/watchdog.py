@@ -791,7 +791,7 @@ def tick():
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
                          ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("usage_alarm_tick", usage_alarm_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick),
-                         ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("orch_idle_tick", orch_idle_tick)):
+                         ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("orch_idle_tick", orch_idle_tick)):
             step(name, fn)
 
 # ---------- #262: a green/approved PR that conflicts with main gets a resolve run by itself ----------
@@ -1053,6 +1053,62 @@ def orch_idle_tick(now=None, ts=None):
              f"ESCALATION (watchdog #225): the orchestrator has been idle {int((now - _orch['first']) / 60)} min while PRs wait for review: "
              f"#{', #'.join(map(str, waiting))}. It was nudged and did not move. Open the orchestrator window (pinned in herdr).")
         log(f"orchestrator idle escalation: {waiting}")
+
+# ---------- #1093: a green PR gets its review at once; the merge lock is for the merge step only ----------
+REVIEW_GAP_MIN = 5
+REVIEW_GAP_SEEN = R.RUNS / "review_gap.json"   # {PR number: head sha reviewed}; on disk, so reload_self (module re-run) keeps it
+
+def _gap_issue(p):
+    """Issue number of PR p: lane/<n>, else the number its body names with remote.fixes (#792 ref rules); None when neither."""
+    import remote
+    m = re.match(r"^lane/(\d+)$", p.get("headRefName") or "")
+    if m: return int(m.group(1))
+    return next((int(n) for n in dict.fromkeys(re.findall(r"#(\d+)", p.get("body") or "")) if remote.fixes(p.get("body"), n)), None)
+
+def unreviewed_green(prs, now, owned=frozenset(), minutes=REVIEW_GAP_MIN):
+    """Pure (#1093): open non-draft PRs, all checks green, no auto-merge, no VERDICT comment newer than the head commit, quiet for
+    `minutes`+, not owned by a live run -> [(PR number, issue number or None, head sha)]."""
+    out = []
+    for p in prs:
+        if p.get("isDraft") or p.get("autoMergeRequest") is not None or _labels(p) & set(OWNER_ONLY) or p["number"] in owned: continue
+        checks = p.get("statusCheckRollup") or []
+        if not checks or not all((c.get("conclusion") or c.get("status")) in ("SUCCESS", "SKIPPED", "NEUTRAL") for c in checks): continue
+        commits = p.get("commits") or []
+        head = (commits[-1].get("committedDate") or "") if commits else ""
+        verdicts = [c.get("createdAt") or "" for c in p.get("comments") or [] if "VERDICT:" in (c.get("body") or "")]
+        if verdicts and max(verdicts) >= head: continue                       # reviewed (ISO times compare as text)
+        if _age_min(p.get("updatedAt") or p.get("createdAt"), now) < minutes: continue
+        out.append((p["number"], _gap_issue(p), p.get("headRefOid") or ""))
+    return out
+
+def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
+    """#1093: every green PR with no review within REVIEW_GAP_MIN min gets ONE alarm and ONE cloud review per head, taking no lock.
+    The review starts with remote.launch (returns at once, window review-<n>; never the 180 s wait of remote.start inside the tick)."""
+    import remote
+    now = now or time.time()
+    launch = launch or remote.launch
+    path = seen_path or REVIEW_GAP_SEEN
+    rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,isDraft,labels,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,comments,commits")
+    if rc: return
+    prs = json.loads(out)
+    rc2, out2 = R.gh("issue", "list", "--state", "open", "--label", "blocked", "--limit", "200", "--json", "number")
+    try: parked = {i["number"] for i in json.loads(out2)} if rc2 == 0 else set()
+    except (ValueError, KeyError, TypeError): parked = set()
+    owned = run_owned(prs, windows() if ts is None else ts, parked, locked_issues())
+    try: seen = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError): seen = {}
+    todo = [g for g in unreviewed_green(prs, now, owned) if seen.get(str(g[0])) != g[2]]
+    for pr, n, sha in todo:
+        seen[str(pr)] = sha
+        if n:
+            s = launch(n, R.remote_review_prompt(n, pr), R.CFG.get("main_checkout", "."), name=f"review-{n}")
+            res = f"started (window review-{n})" if s.get("ok") else f"cloud start failed: {s.get('error', '?')}"
+        else: res = "no issue number for the PR"
+        alarm("REVIEW-GAP", f"pr-{pr}", f"WATCHDOG (#1093): green PR #{pr} had no review after {REVIEW_GAP_MIN} min; cloud review: {res}")
+    open_nums = {str(p["number"]) for p in prs}
+    seen = {k: v for k, v in seen.items() if k in open_nums}                  # closed PRs drop out
+    try: path.parent.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(seen), encoding="utf-8")
+    except OSError: pass
 
 def lock_tick(now=None):
     now = now or time.time()
