@@ -12,6 +12,8 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 - #673 ideas: #407 reopened, #1007-#1024. No new issue for ideas 6 (#685), 11 (#410), 12 (#661), 17 (already built).
 
 ## Open threads
+- #978 reopened (P1): polish promotion cascades (#278, #1038, #1040, #1042, then #1050). The four batches are distinct, chained by Blocked by, not merged; told the orchestrator.
+- Filed #1043 (inbox prompt sent as source).
 - Waiting on blockers: #792 chain; #677 slices and its followers; #994 before #1016.
 - The meaning of the owner's "show more each time" remark on #673 is unclear: no issue covers it.
 - Inbox choices the owner may override: #1024 (sticker replaces only the day-end diamond reward), #1009 (one growing place with #391).
