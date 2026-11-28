@@ -272,5 +272,7 @@ T = 'unset CLAUDE_CODE_OAUTH_TOKEN; "$0" '; P = "--permission-mode bypassPermiss
 for model, eff, want in [(None, None, T + P + '--cloud "$1"'), ("sonnet", None, T + "--model sonnet " + P + '--cloud "$1"'),
                          ("opus", "high", T + "--model opus --effort high " + P + '--cloud "$1"'), (None, "medium", T + "--effort medium " + P + '--cloud "$1"')]:
     assert r.start_command(model, eff) == want, (model, eff, r.start_command(model, eff))
+import backfill_route as BF
+assert BF.plan([{"number": 1, "labels": ["core"]}, {"number": 2, "labels": ["pack"]}, {"number": 3, "labels": ["game"]}, {"number": 4, "labels": ["infra", "core"]}]) == [(1, "game"), (2, "infra")]
 print("ok #793 route table, flip, checkout per route, full command strings")
 print("ALL repos tests passed")
