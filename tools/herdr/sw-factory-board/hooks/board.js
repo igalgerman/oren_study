@@ -1,4 +1,4 @@
-// sw-factory board (#1119): read-only 'Calm rows'. render(board, now) is pure; the herdr hook below only reads board.json (local file) every 60 s.
+// sw-factory board (#1119): read-only 'Calm rows'. render(board, now) is pure; register.js (the herdr hook) only reads board.json (local file) every 60 s.
 // null / missing / older than STALE_S = 'unknown' (never red or green). No network, no buttons, nothing writes or answers.
 export const STALE_S = 600
 const unk = '? unknown'
@@ -28,19 +28,3 @@ export function render(board, now = Date.now() / 1000) {
 }
 
 export const text = (board, now) => render(board, now).map(r => `${r.label.padEnd(8)} ${r.text}`).join('\n')
-
-// herdr hook (same register shape as the other repo mods). BOARD is the file board.py writes; edit it only here.
-const BOARD = process.env.SW_FACTORY_BOARD || 'board.json'
-export const register = on => {
-  on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'board', description: 'Open the sw-factory board (read-only)' })
-    const refresh = async () => {
-      let d = null
-      try { d = JSON.parse(await $.fs.read(BOARD)) } catch {}
-      $.ui.status(text(d, await $.clock.now() / 1000))
-    }
-    void refresh()
-    $.clock.every(60000, () => { void refresh() })
-    return next(e)
-  })
-}

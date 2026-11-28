@@ -24,6 +24,19 @@ class T(unittest.TestCase):
         self.assertEqual(B.build(mk({"gh_cache.json": gh(1300)}), NOW)["moving"], "red")
         self.assertEqual(B.build(mk({"gh_cache.json": gh(600)}), NOW)["moving"], "ok")
         self.assertEqual(B.build(mk({"gh_cache.json": gh(1300, "MERGED")}), NOW)["moving"], "ok")   # nothing waiting
+    def test_moving_ok_when_only_owner_pr_waits(self):
+        old = {"number": 2, "state": "MERGED", "mergedAt": iso(5000), "labels": []}
+        gh = lambda *prs: {"ts": NOW, "prs": [*prs, old]}
+        owner = {"number": 1, "state": "OPEN", "labels": [{"name": "owner-merge"}]}
+        self.assertEqual(B.build(mk({"gh_cache.json": gh(owner)}), NOW)["moving"], "ok")
+        for extra in ({"isDraft": True}, {"labels": [{"name": "blocked"}]}, {"mergeable": "CONFLICTING"}, {"statusCheckRollup": [{"state": "FAILURE"}]}):
+            self.assertEqual(B.build(mk({"gh_cache.json": gh({"number": 1, "state": "OPEN", "labels": [], **extra})}), NOW)["moving"], "ok")
+        for extra in ({}, {"statusCheckRollup": [{"state": "PENDING"}]}, {"autoMergeRequest": {"enabledAt": "x"}}):
+            self.assertEqual(B.build(mk({"gh_cache.json": gh({"number": 1, "state": "OPEN", "labels": [], **extra})}), NOW)["moving"], "red")
+        self.assertEqual(B.build(mk({"gh_cache.json": gh(owner)}), NOW)["prs"], [{"n": 1, "why": "owner"}])   # still listed
+    def test_write_makes_board_json(self):
+        d = mk({}); B.write(d, d / "board.json", NOW)
+        self.assertEqual(json.loads((d / "board.json").read_text())["at"], NOW)
     def test_why_words(self):
         ci = lambda s: [{"state": s}]
         cases = [({"isDraft": True}, "draft"), ({"labels": [{"name": "blocked"}]}, "blocked"), ({"mergeable": "CONFLICTING"}, "conflict"),

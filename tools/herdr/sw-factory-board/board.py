@@ -1,20 +1,17 @@
-"""sw-factory board writer (#1119): reads the runner's LOCAL files in .runs/ and writes ONE small board.json for main.js.
+"""sw-factory board writer (#1119): reads the runner's LOCAL files in .runs/ and writes ONE small board.json for the herdr hook (hooks/register.js).
 No network, no gh, no writes anywhere but board.json. A missing or stale source becomes None (= 'unknown' on the board),
-never a green or red guess. Usage: python3 board.py [RUNS_DIR] [OUT_FILE] [--loop]   (--loop: rewrite every 60 s until stopped)   (default RUNS = ../../runner/.runs, OUT = RUNS/board.json)"""
+never a green or red guess. The watchdog calls write() every minute (board_tick); the CLI is only for a one-off run.
+Usage: python3 board.py [RUNS_DIR] [OUT_FILE]   (default RUNS = ../../runner/.runs, OUT = RUNS/board.json)"""
 import calendar, json, os, sys, time
 from pathlib import Path
 
 STALE_S = 600            # a source older than 10 min is unknown
 MOVING_RED_S = 1200      # last merge older than 20 min while PRs are ready -> red
-
-def _read(runs, name):
-    """-> (data, age_s) or (None, None) when missing/unreadable; age from the file's own mtime."""
-    p = Path(runs) / name
-    try: return json.loads(p.read_text(encoding="utf-8")), None
-    except Exception: return None, None
+RUNNER_CAN_MERGE = ("review", "ci", "merging")   # a PR in any other state (draft, blocked, ci-red, conflict, owner) is not ready for the runner
 
 def _src(runs, name, now, key="ts"):
-    """-> data when fresh, else None. Freshness = the file's own timestamp field `key` (epoch s), else its mtime."""
+    """-> data when fresh, else None. Freshness = the file's own timestamp field `key` (epoch s); most usage.json / governor.json
+    files carry no epoch field, so then the file's modified time is used (that is intended)."""
     p = Path(runs) / name
     try:
         d = json.loads(p.read_text(encoding="utf-8"))
@@ -62,7 +59,7 @@ def build(runs, now=None):
     ready = (gov or {}).get("ready")
     moving = None
     if merged is not None:
-        age, waiting = merged["last_age_s"], len(prs or [])
+        age, waiting = merged["last_age_s"], sum(p["why"] in RUNNER_CAN_MERGE for p in prs or [])
         moving = "red" if waiting and (age is None or age > MOVING_RED_S) else "ok"
     return {"at": int(now),
             "lanes": None if lanes is None else {"issues": [int(i) for i in lanes.get("issues") or []]},
@@ -73,14 +70,13 @@ def build(runs, now=None):
             "main_ci": None if ci is None else (ci.get("state") if ci.get("state") in ("pass", "fail") else None),
             "usage": None if usage is None else {"five_h": usage.get("five_h_pct"), "week": usage.get("week_pct")}}
 
+def write(runs, out, now=None):
+    out = Path(out); tmp = out.with_suffix(".tmp")
+    tmp.write_text(json.dumps(build(runs, now), ensure_ascii=False), encoding="utf-8"); os.replace(tmp, out)
+
 def main(argv):
-    loop = "--loop" in argv; argv = [a for a in argv if a != "--loop"]
     runs = Path(argv[1]) if len(argv) > 1 else Path(__file__).resolve().parents[2] / "runner" / ".runs"
     out = Path(argv[2]) if len(argv) > 2 else runs / "board.json"
-    while True:
-        tmp = out.with_suffix(".tmp")
-        tmp.write_text(json.dumps(build(runs), ensure_ascii=False), encoding="utf-8"); os.replace(tmp, out)
-        if not loop: return
-        time.sleep(60)
+    write(runs, out)
 
 if __name__ == "__main__": main(sys.argv)

@@ -1,5 +1,5 @@
 // node test_board.mjs : synthetic fixtures, no network (#1119)
-import { render, text } from './main.js'
+import { render, text } from './hooks/board.js'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -48,5 +48,13 @@ t('board.py end to end on fixtures (no network)', () => {
   const b = JSON.parse(readFileSync(out, 'utf8'))
   assert.equal(b.gh_pct, 80); assert.deepEqual(b.prs.map(p => p.why), ['draft', 'owner']); assert.deepEqual(b.lanes.issues, [5])
   assert.equal(b.queue, null); assert.equal(b.main_ci, null)
+})
+t('install.sh: hooks layout, absolute board path, no process.env', () => {
+  const mods = mkdtempSync(path.join(tmpdir(), 'mods-')), runs = mkdtempSync(path.join(tmpdir(), 'runs-'))
+  execFileSync('sh', [new URL('./install.sh', import.meta.url).pathname], { env: { ...process.env, HERDR_MODS: mods, RUNNER_RUNS: runs } })
+  const d = path.join(mods, 'sw-factory-board', 'hooks')
+  assert.deepEqual(JSON.parse(readFileSync(path.join(d, 'hooks.json'), 'utf8')), { modules: ['./register.js'] })
+  const reg = readFileSync(path.join(d, 'register.js'), 'utf8')
+  assert.ok(reg.includes(`'${runs}/board.json'`)); assert.ok(!reg.includes('__BOARD_JSON__')); assert.ok(!reg.includes('process.env'))
 })
 console.log(`${n} board tests passed`)
