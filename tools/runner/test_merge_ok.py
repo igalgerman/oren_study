@@ -1,0 +1,130 @@
+"""#904 merge-OK for Tier R PRs: no review/green -> no item; tap -> gate open -> merge with the head; head moved -> refused; no tap -> never merged.
+Fake gh / fake owner gate. Run: python3 tools/runner/test_merge_ok.py"""
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+import json, re, sys
+import trust
+_login = trust.login   # fixtures: answer records / ANSWERED come from the App bot, the rest from the owner (like test_owner_q.py)
+trust.login = lambda c: _login(c) or (("oren-study-bot" if "owner-answer:" in (c.get("body") or "") else "igalgerman") if isinstance(c, dict) else "")
+sys.argv.append("--dry-run")
+import runner as R, owner_q as OQ, merge_ok as M, merge as MG, qwin as QW
+
+H1, H2 = "a" * 40, "b" * 40
+REPO = "o/r"
+# ---- the question: Hebrew first line with the options, the head marker, no translation ----
+q = M.question(7, H1, "Tier R rule", "VERDICT: PASS", REPO)
+first = q.split("\n")[0]
+assert first.startswith(M.PREFIX) and "PASS" in first and M.OK in first and M.LATER in first and "VERDICT:" not in first, first
+assert f"merge-ok PR #7 head {H1}" in q and "https://github.com/o/r/pull/7" in q
+assert M.is_merge_ok(q) and not M.is_merge_ok("PR #7 waits for your merge")
+assert QW.headline({"text": q})[1] == [M.OK, M.LATER], QW.headline({"text": q})        # two buttons on the card
+assert QW.is_merge_ok({"text": q}) and OQ.hebrew_of(q) is None                           # no page / push / translation
+assert QW.plan([{"key": "k1", "text": q, "source": "#5", "window": "#5"}], [], {}, 0)[0] == []   # card only: no page, no push window
+
+# ---- the gate: answer records vs heads ----
+def qcomment(pr, head, issues=(5,)):
+    key = OQ.key_of("#5", M.question(pr, head, "t", "PASS", REPO))
+    return key, {"body": OQ.body(key, "#5", M.question(pr, head, "t", "PASS", REPO), gates=issues), "author": {"login": "igalgerman"}}
+def rec(key, text): return {"body": OQ.answer_body(key, text), "author": {"login": "oren-study-bot"}, "createdAt": "2030-01-01T00:00:00Z"}
+k1, q1 = qcomment(7, H1); k2, q2 = qcomment(7, H2)
+op = lambda ics, qcs, head=H1: M.gate_open(7, head, [5], {5: ics}, qcs, OQ.gate)
+assert not op([], [q1])                                      # no tap -> closed
+assert op([rec(k1, M.OK)], [q1])                             # tap -> open for that head
+assert not op([rec(k1, M.LATER)], [q1])                      # 'לא עכשיו' is no merge-OK
+assert not op([rec(k1, M.OK)], [q1, q2], H2)                 # head moved: the answer was for H1 -> closed for H2
+assert op([rec(k1, M.OK), rec(k2, M.OK)], [q1, q2], H2)      # a new tap for the new head opens it again
+assert not op([rec(k1, M.OK)], [])                           # no question for the head
+assert not op([{"body": OQ.answer_body(k1, M.OK), "author": {"login": "someone"}}], [q1])   # not from the App bot / owner: never
+assert not M.gate_open(7, "abc", [5], {5: [rec(k1, M.OK)]}, [q1], OQ.gate) and not M.gate_open(7, H1, [], {}, [q1], OQ.gate)
+
+# ---- the item: ONE per head, only with review PASS (ci_integrate) and green checks ----
+calls, labels_edited = [], []
+PR = {"labels": [{"name": "no-automerge"}], "body": "Fixes #5", "title": "Tier R rule", "headRefOid": H1, "isDraft": False, "files": [], "headRefName": "lane/5",
+      "comments": [{"body": "VERDICT: PASS", "author": {"login": "igalgerman"}, "createdAt": "2030-01-01T00:00:00Z"}]}
+CHECKS = [[{"name": "tests", "bucket": "pass"}]]
+def fake_gh(*a, **k):
+    calls.append(a)
+    if a[:2] == ("pr", "view"):
+        want = a[a.index("--json") + 1].split(",")
+        return 0, json.dumps({k_: PR[k_] for k_ in want})
+    if a[:2] == ("pr", "checks"): return 0, json.dumps(CHECKS[0])
+    if a[:2] == ("pr", "merge"): return 0, ""
+    if a[:2] == ("issue", "edit"): labels_edited.append(a)
+    return 0, ""
+R.gh = fake_gh
+posted = []
+orig_ensure = M.ensure_item
+M.ensure_item = lambda *a, **k: posted.append(a) or "url"
+state = ["closed"]
+R.MERGE_OK = lambda pr, head, issues: state[0]
+try:
+    R.merge_ok_wait(7, H1)
+    raise SystemExit("closed gate did not wait")
+except R.MergeOkWaiting: pass
+assert len(posted) == 1 and posted[0][:3] == (7, [5], H1) and posted[0][5] == R.REPO, posted
+assert posted[0][4] == "VERDICT: PASS"
+CHECKS[0] = [{"name": "tests", "bucket": "fail"}]            # red tests -> no item (still waits)
+posted.clear()
+try: R.merge_ok_wait(7, H1); raise SystemExit("red waited not")
+except R.MergeOkWaiting: pass
+assert posted == [], posted
+CHECKS[0] = [{"name": "tests", "bucket": "pending"}]; 
+try: R.merge_ok_wait(7, H1); raise SystemExit("pending")
+except R.MergeOkWaiting: pass
+assert posted == []
+assert R.checks_green([{"bucket": "pass"}, {"bucket": "skipping"}]) and not R.checks_green([]) and not R.checks_green([{"bucket": "pass"}, {"bucket": "pending"}])
+state[0] = "error"
+try: R.merge_ok_wait(7, H1); raise SystemExit("error")
+except R.MergeOkWaiting as e: assert R.unreadable_gate(str(e)) and R.is_transient(e)   # unreadable: wait, never BLOCKED
+state[0] = "open"; R.merge_ok_wait(7, H1)                    # open: the merge goes on
+PR["labels"] = []; state[0] = "closed"; R.merge_ok_wait(7, H1)  # a normal PR: untouched
+PR["labels"] = [{"name": "no-automerge"}]
+M.ensure_item = orig_ensure
+# ensure_item posts once per head through owner_q (post de-dups by window+question)
+seen = []
+def fake_post(w, qn, tail="", gh=None, gates=()):
+    seen.append((w, qn, gates)); return "u"
+M.ensure_item(7, [5, 6], H1, "t", "VERDICT: PASS", REPO, post=fake_post)
+assert seen[0][0] == "#5" and seen[0][2] == (5, 6) and f"head {H1}" in seen[0][1]
+
+# ---- merge_block / merge.py: the labels refuse unless the gate is open for the head ----
+R.GATE = lambda n: "open"
+def block(st, head=H1, sha=""):
+    state[0] = st; PR["headRefOid"] = head
+    return R.merge_block(7, sha=sha)
+assert "no-automerge" in block("closed")                     # no tap: never merged
+assert block("open") == ""                                   # tap: merge allowed
+PR["labels"] = [{"name": "owner-merge"}]; assert block("open") == "" and "owner-merge" in block("closed"); PR["labels"] = [{"name": "no-automerge"}]
+PR["labels"] = [{"name": "no-automerge"}, {"name": "blocked"}]; assert "blocked" in block("open"); PR["labels"] = [{"name": "no-automerge"}]   # blocked stays a refusal
+assert R.unreadable_gate(block("error"))
+# the gate is read for the reviewed head: the real gate_state with the real gate
+heads = []
+R.MERGE_OK = lambda pr, head, issues: heads.append(head) or "open"
+block("open", head=H2, sha=H1); assert heads == [H1], heads   # reviewed sha wins over the live head
+R.MERGE_OK = lambda pr, head, issues: "open" if head == H1 else "closed"
+assert "no-automerge" in block("x", head=H2) and block("x", head=H1) == ""    # head moved -> refused again
+# gate_state reads through owner_q and answers only for the tapped head
+ics = {5: [rec(k1, M.OK)]}
+assert M.gate_state(7, H1, [5], read=lambda n: (ics[n], [q1])) == "open"
+assert M.gate_state(7, H2, [5], read=lambda n: (ics[n], [q1, q2])) == "closed"
+assert M.gate_state(7, H1, [5], read=lambda n: (None, None)) == "error"
+
+# merge.py: merges only with --match-head-commit <the head the gate was checked for>; the labels are never edited
+R.MERGE_OK = lambda pr, head, issues: "open" if head == H1 else "closed"
+calls.clear(); PR["headRefOid"] = H1
+assert MG.main(["7"]) == 0
+mc = [a for a in calls if a[:2] == ("pr", "merge")]
+assert len(mc) == 1 and mc[0][mc[0].index("--match-head-commit") + 1] == H1, mc
+calls.clear(); PR["headRefOid"] = H2
+assert MG.main(["7"]) == 1 and not [a for a in calls if a[:2] == ("pr", "merge")]   # head moved: refused
+state[0] = "closed"; R.MERGE_OK = lambda *a: "closed"; PR["headRefOid"] = H1; calls.clear()
+assert MG.main(["7"]) == 1 and not [a for a in calls if a[:2] == ("pr", "merge")]   # no tap: never merged
+assert not labels_edited and not any("--remove-label" in a for a in calls)          # the labels never come off here
+
+# ---- no 12 h nag, daily reminder counts the item ----
+import watchdog as W, owner_todo as T
+assert not hasattr(W, "owner_merge_due")
+NOW = 1_800_000_000
+OQ.open_list = lambda: [{"key": "k", "text": q, "at": "2027-01-15T00:00:00Z", "gates": [5]}, {"key": "j", "text": "other", "at": "2027-01-15T00:00:00Z"}]
+mi = T.merge_ok_items("oren"); assert len(mi) == 1 and mi[0]["kind"] == "merge-ok" and mi[0]["project"] == "oren", mi
+assert "oren 1" in T.daily_text(mi, NOW + 5 * 86400)
+print("ok #904 merge-OK for Tier R PRs")

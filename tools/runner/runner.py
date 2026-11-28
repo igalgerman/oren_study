@@ -406,13 +406,17 @@ def pr_state(js):
     if (d.get("state") or "").upper() == "MERGED": return "merged"
     return "conflict" if (d.get("mergeable") or "").upper() == "CONFLICTING" else "open"
 
-def merge_refusal(js):
-    """Pure (#185): `gh pr view --json isDraft,labels` -> why the runner must not merge it ('' = fine)."""
+def merge_refusal(js, allow_owner=False):
+    """Pure (#185): `gh pr view --json isDraft,labels` -> why the runner must not merge it ('' = fine).
+    #904: allow_owner = the owner's merge-OK for this head is open: the Tier R labels (no-automerge / owner-merge) no longer refuse."""
     try: d = json.loads(js or "{}")
     except ValueError: return "cannot read PR draft/labels state"
     if d.get("isDraft"): return "PR is a draft"
-    bad = [l.get("name") for l in d.get("labels") or [] if l.get("name") in ("no-automerge", "blocked", "owner-merge")]   # #636: owner-merge too
+    bad = [l.get("name") for l in d.get("labels") or [] if l.get("name") in ("no-automerge", "blocked", "owner-merge") and not (allow_owner and l.get("name") in ("no-automerge", "owner-merge"))]   # #636: owner-merge too
     return "PR has label " + bad[0] if bad else ""
+
+def merge_ok_labels(labels):
+    import merge_ok; return merge_ok.owner_labels(labels)
 
 def pr_issues(body):
     """Pure (#636): the issues a PR body names with Fixes/Closes/Resolves/Refs #n (a batch PR names several), in order."""
@@ -439,7 +443,11 @@ def _split_guards():
     sys.path.insert(0, str(HERE.parent / "split"))
     import guards; return guards
 
-def merge_block(pr, log=None, repo=None):
+def _merge_ok_state(pr, head, issues):
+    import merge_ok; return merge_ok.gate_state(pr, head, issues)
+MERGE_OK = _merge_ok_state          # tests swap in a fake (#904)
+
+def merge_block(pr, log=None, repo=None, sha=""):
     """#636: the one guard before any merge (runner and tools/runner/merge.py): draft, blocked / no-automerge / owner-merge, owner gate.
     #814: a GAME PR (repo=) also needs neutral commit e-mails; an INFRA PR that changes the game tree is held during the flip and
     refused after it (tools/split/guards.py)."""
@@ -451,15 +459,48 @@ def merge_block(pr, log=None, repo=None):
         try: commits = json.loads(out) if rc == 0 else None
         except ValueError: commits = None
         return _split_guards().commit_refusal(commits) if commits is not None else "cannot read the PR commits"
-    js = gh("pr", "view", str(pr), "--json", "isDraft,labels,body,files,headRefName", log=log)[1]
-    why = merge_refusal(js)
-    if why: return why
+    js = gh("pr", "view", str(pr), "--json", "isDraft,labels,body,files,headRefName,headRefOid", log=log)[1]
     try: d = json.loads(js or "{}")
     except ValueError: return "cannot read PR body"
     body = d.get("body") or ""
+    allow = False
+    if merge_ok_labels(d.get("labels")):                        # #904: Tier R: only the owner's merge-OK for THIS head lets it through
+        head = sha or d.get("headRefOid") or ""
+        st = MERGE_OK(pr, head, pr_issues(body))
+        if st == "error": return "cannot read the owner gate of PR #%s (merge-OK)" % pr
+        allow = st == "open"
+    why = merge_refusal(js, allow_owner=allow)
+    if why: return why
     why = _split_guards().tree_refusal([f.get("path", "") for f in d.get("files") or []], body, d.get("headRefName") or "")
     if why: return why
     return gate_refusal(body, GATE)
+
+def checks_green(checks):
+    """Pure (#904): `gh pr checks --json name,bucket` -> True when there are checks and every one passed (or was skipped)."""
+    return bool(checks) and all((c.get("bucket") or "") in ("pass", "skipping") for c in checks)
+
+def merge_ok_wait(pr, sha, log=None):
+    """#904: Tier R PR (labels no-automerge / owner-merge) whose owner merge-OK for the reviewed head `sha` is not open yet: with green
+    checks, post ONE owner-card item (merge-ok; the review PASS is a precondition of calling ci_integrate at all), then raise MergeOkWaiting
+    so the run waits (no BLOCKED, no nag). Open gate / other PRs: returns."""
+    import merge_ok
+    d = {}
+    try: d = json.loads(gh("pr", "view", str(pr), "--json", "labels,body,title", log=log)[1] or "{}")
+    except ValueError: return
+    if not merge_ok.owner_labels(d.get("labels")): return
+    issues = pr_issues(d.get("body"))
+    st = MERGE_OK(pr, sha, issues)
+    if st == "open": return
+    if st == "error": raise MergeOkWaiting("cannot read the owner gate of PR #%s (merge-OK)" % pr)
+    try: checks = json.loads(gh("pr", "checks", str(pr), "--json", "name,bucket", log=log)[1] or "[]")
+    except ValueError: checks = []
+    if checks_green(checks):
+        try:
+            cs = json.loads(gh("pr", "view", str(pr), "--json", "comments", log=log)[1] or "{}").get("comments", [])
+        except ValueError: cs = []
+        verdict = remote.verdict_from([c.get("body", "") for c in trust.only(cs)])[0] or "VERDICT: PASS"
+        merge_ok.ensure_item(pr, issues, sha, d.get("title") or "", verdict, REPO)
+    raise MergeOkWaiting(f"PR #{pr} waits for the owner's merge-OK (head {sha[:7]})")
 
 def needs_branch_update(mergeable):
     """Pure (#166): update the lane with main only when GitHub says the PR really conflicts; otherwise merge straight on green (one CI run, not two)."""
@@ -1458,6 +1499,9 @@ def no_window(os_name=None):
 class GateUnreadable(Exception):
     """#908: the owner gate could not be read (GitHub slow under load): not the issue's fault, the merge step retries next pass."""
 
+class MergeOkWaiting(GateUnreadable):
+    """#904: a Tier R PR (no-automerge / owner-merge) waits for the owner's merge-OK tap: not the issue's fault, retried next pass, never BLOCKED."""
+
 def is_transient(e):
     """#284: a gh/git call that timed out under load is not the issue's fault: retry next pass, never BLOCK. #908: so is an unreadable owner gate."""
     return isinstance(e, (subprocess.TimeoutExpired, GateUnreadable))
@@ -2278,7 +2322,8 @@ def ci_integrate(n, wt, log, over=None, sha=""):
         if mpr: return 0, "PR #%s already merged" % mpr
         return 4, "no open PR for issue #%d" % n
     if not sha: return 7, f"PR #{pr}: no reviewed head sha, refusing to merge"
-    why = merge_block(pr, log)
+    merge_ok_wait(pr, sha, log)                                  # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
+    why = merge_block(pr, log, sha=sha)
     if unreadable_gate(why): raise GateUnreadable(why)           # #908: wait, retry on the next pass; never BLOCKED
     if why:                                                      # #185/#636: never a draft / no-automerge / blocked / owner-merge PR, nor a CLOSED owner gate
         disable_auto(pr, log); return 7, f"PR #{pr}: {why}"
@@ -2300,7 +2345,7 @@ def ci_integrate(n, wt, log, over=None, sha=""):
         rid = run(["gh", "run", "list", "--repo", REPO, "--branch", br, "--limit", "1", "--json", "databaseId", "-q", ".[0].databaseId"], log=log)[1].strip()
         if rid.isdigit(): run(["gh", "run", "rerun", rid, "--failed", "--repo", REPO], log=log)
     def refused():
-        w = merge_block(pr, log)
+        w = merge_block(pr, log, sha=sha)
         if unreadable_gate(w): raise GateUnreadable(w)           # #908: no merge now, no BLOCKED; the issue is retried next pass
         return w
     def merge():                                                 # #185: no lock: GitHub merges atomically; the deploy keeps its own lock

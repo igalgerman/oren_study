@@ -736,7 +736,7 @@ _om = [{"number": 531, "title": "CLAUDE.md rule", "labels": _lb("owner-merge"), 
        {"number": 533, "title": "young", "labels": _lb("owner-merge"), "createdAt": "2026-11-26T00:00:00Z"},           # 10 h: too new
        {"number": 534, "title": "normal", "labels": [], "createdAt": "2026-11-25T20:00:00Z"}]
 assert W.waiting_reviews([dict(p, statusCheckRollup=_g, updatedAt="2026-11-26T09:00:00Z") for p in _om], _n) == [534]
-assert W.owner_merge_due(_om, _n) == [(531, "CLAUDE.md rule")], W.owner_merge_due(_om, _n)
+assert not hasattr(W, "owner_merge_due")                                          # #904: the 12 h note is gone
 _calls, _notes = [], []
 _saved = W.R.hc_json, W.R.gh, W.tell, W.windows, W.OQ.post
 W.R.hc_json = lambda *a, **k: {"state": "live", "status": "done"}
@@ -750,8 +750,8 @@ try:
     W.orch_idle_tick(now=_n + 1800, ts=[])
 finally: W.R.hc_json, W.R.gh, W.tell, W.windows, W.OQ.post = _saved
 assert _calls and all("#534" in c and "#531" not in c and "#532" not in c for c in _calls), _calls
-assert _notes and set(_notes) == {("#531", "PR #531 waits for your merge: CLAUDE.md rule")}, _notes   # same key each time: owner_q posts it ONCE
-print("ok #542 owner-merge PRs: no nudge, one owner note after 12 h")
+assert not _notes, _notes                                                          # #904: no nag for owner-merge PRs
+print("ok #542/#904 owner-merge PRs: no nudge, no 12 h note")
 # #185: GitHub auto-merge after PASS. mark() = `gh pr merge --auto --squash` (or a direct merge when GitHub says 'clean status');
 # state() = merged|conflict|open from `gh pr view`. The runner only waits for MERGED, then deploys.
 assert r.auto_refused_clean("GraphQL: Pull request Pull request is in clean status (enablePullRequestAutoMerge)")
@@ -800,6 +800,7 @@ def _ci_int(pr_json, auto_rc=(0, "ok"), sha="abc123"):
     try: res = r.ci_integrate(185, "wt", None, None, sha)
     finally: r.gh, r.run, r.remote.pr_for, r.time.sleep = saved
     return res, calls
+r.MERGE_OK = lambda pr, head, issues: "closed"                                   # #904: Tier R PRs: no owner merge-OK here (test_merge_ok.py covers the open gate)
 _ok = '{"isDraft":false,"labels":[]}'
 _res, _c = _ci_int(_ok)
 assert _res[0] == 0 and ("pr", "merge", "251", "--auto", "--squash", "--match-head-commit", "abc123") in [tuple(x[:7]) for x in _c]
@@ -860,8 +861,10 @@ def _mg(js, gate="none"):
     return rc, [x for x in calls if x[:2] == ("pr", "merge")]
 assert _mg('{"isDraft":false,"labels":[{"name":"blocked"}],"body":"Refs #64"}') == (1, [])
 assert _mg('{"isDraft":false,"labels":[],"body":"Refs #64"}', "closed") == (1, [])
-_rc, _m = _mg('{"isDraft":false,"labels":[],"body":"Refs #64"}', "open")
-assert _rc == 0 and _m == [("pr", "merge", "557", "--auto", "--squash")], _m
+_H = "c" * 40                                                                                   # #904: the hand merge is tied to the head too
+_rc, _m = _mg('{"isDraft":false,"labels":[],"body":"Refs #64","headRefOid":"%s"}' % _H, "open")
+assert _rc == 0 and _m == [("pr", "merge", "557", "--auto", "--squash", "--match-head-commit", _H)], _m
+assert _mg('{"isDraft":false,"labels":[],"body":"Refs #64"}', "open") == (1, [])               # no readable head: refused
 print("ok #636 merge guard: labels, owner gate, no session merges")
 
 # #246: the runner finds a cloud worker's claude/* PR and uses its branch wherever lane/<n> was hard-coded

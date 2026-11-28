@@ -3,7 +3,7 @@ owner-merge, and a PR whose issue is owner-gated with its gate CLOSED (owner_q.p
 Otherwise it marks `gh pr merge <pr> --auto --squash` (GitHub merges when the checks are green).
 Usage: python tools/runner/merge.py <pr>
 """
-import sys
+import re, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -13,10 +13,13 @@ def main(argv):
     if len(argv) != 1 or not argv[0].lstrip("#").isdigit():
         print(__doc__); return 2
     pr = argv[0].lstrip("#")
-    why = R.merge_block(pr)
+    head = R.pr_field(R.gh("pr", "view", pr, "--json", "headRefOid")[1], "headRefOid")   # #904: merge exactly the head the gate was checked for
+    if not re.fullmatch(r"[0-9a-f]{40}", head or ""):
+        print(f"REFUSED: PR #{pr}: cannot read the head commit"); return 1
+    why = R.merge_block(pr, sha=head)
     if why:
         print(f"REFUSED: PR #{pr}: {why}"); return 1
-    rc, out = R.gh("pr", "merge", pr, "--auto", "--squash")
+    rc, out = R.gh("pr", "merge", pr, "--auto", "--squash", "--match-head-commit", head)
     print(out.strip() or (f"PR #{pr}: auto-merge set" if rc == 0 else f"gh pr merge failed (exit {rc})"))
     return 0 if rc == 0 else 1
 
