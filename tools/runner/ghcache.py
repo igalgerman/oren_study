@@ -27,7 +27,7 @@ OWNER_MIN_PCT = 50         # #911: a bot uses the owner login only above this % 
 STALE_LIMITED = 600        # #911: a read of a limited app is answered from a cache up to this old (s) instead of the owner login
 ROLLUP_FINAL = ("SUCCESS", "FAILURE", "ERROR")   # #911: a PR's cached check rollup is final (the real `gh pr checks` decides)
 
-import repos
+import repos, budget
 REPO, GAME = repos.INFRA, repos.GAME      # #792: INFRA (backlog) and GAME (game PRs; "" = one-repo mode), from config.toml only
 
 # ---------- rate limit -> retry ----------
@@ -391,7 +391,15 @@ def _rate(run):
         return {k: [res[k]["remaining"], res[k]["limit"]] for k in ("graphql", "core") if k in res}
     except (ValueError, KeyError, TypeError): return {}
 
+_refreshing = False     # #1104: refresh() is the only source of a fresh budget reading: the guard never refuses it
+
 def refresh(run, now=None, run_owner=None):
+    global _refreshing
+    _refreshing = True
+    try: return _refresh(run, now, run_owner)
+    finally: _refreshing = False
+
+def _refresh(run, now=None, run_owner=None):
     """The ONE reader (watchdog, once a minute). run(cmd) -> (rc, out). Writes and returns the cache; raises on a gh error (old cache stays).
     #363: run_owner (set when the GitHub App is on) reads the owner's own budget too -> c['rate_owner']."""
     now = time.time() if now is None else now
@@ -430,7 +438,9 @@ def refresh(run, now=None, run_owner=None):
                      "lanes": {n["name"]: (n.get("target") or {}).get("committedDate", "") for n in gr.get("nodes") or []},
                      "lanes_complete": not (gr.get("pageInfo") or {}).get("hasNextPage")}
     c["rate"] = _rate(run) or c["rate"]
+    budget.observe_rate(c["rate"], "app", now)                          # #1104: per-token budget for the guard
     if run_owner: c["rate_owner"] = _rate(run_owner) or dict(prev.get("rate_owner") or {})
+    if run_owner: budget.observe_rate(c["rate_owner"], "owner", now)
     _save(c)
     write_main_ci(repo, now)
     keep = [l for l in _lines(CALLS) if _ts_ok(l, now - KEEP_CALLS)]     # trim the logs (#726: garbage lines are dropped)
@@ -566,11 +576,18 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     if not waiting_allowed():                                    # #911: a pass: only a free identity, one try, no sleep
         ids = [x for x in ids if not is_limited(x[0], now)]
         if not ids: return 1, "API rate limit exceeded: limited until the reset, the pass does not wait (#911)"
-    caller, tries = caller_of(cmd), 1 if tick_cap() or not waiting_allowed() else TRIES
+    caller = caller_of(cmd)
+    if not is_write(cmd) and not _refreshing and cmd[1:3] != ["api", "rate_limit"]:   # #1104: budget guard (slow < 40%, only merger/canary < 20%); writes, the cache refresh and the free rate_limit read are never slowed
+        ok, why = budget.allow(caller.split(":")[0], who, now)
+        if not ok: return 1, why
+    budget.log_line(_calls(), now)                               # #1104: one rate-log line per 5 min
+    tries = 1 if tick_cap() or not waiting_allowed() else TRIES
     rc, out = 1, ""
     for k in range(tries):
         for j, (name, fn) in enumerate(ids):
             note_call(now, name, caller, endpoint_of(cmd)); rc, out = fn()
+            hd = budget.parse_headers(out) if out[:5] == "HTTP/" else None   # #1104: `gh api -i` answers carry the headers
+            if hd: budget.observe(name, *hd, now=now)
             if rc == 0 or not rate_limited(out): break
             mark_limited(name, out)
             if j + 1 < len(ids): _switch_log(name, ids[j + 1][0])
