@@ -200,7 +200,7 @@ def find_pr(n, run=sh, state="open", line=None, fields="number,headRefName", sin
     """#246: the PR of issue n (dict with `fields`, or None). Cloud sessions may only push claude/* branches, so:
     lane/<n> first, else the PR URL in this run's RESULT: DONE line (line=None: read from the issue), else a PR whose body says Fixes/Closes #n.
     state = open | merged | all. since (ISO UTC, #264): a PR found by lane/<n> or the Fixes line must be opened at/after it
-    (an earlier run's PR is not this run's); the RESULT line's PR always counts."""
+    (an earlier run's PR is not this run's), the RESULT line's PR too (#989)."""
     fl = fields + (",createdAt" if since and "createdAt" not in fields.split(",") else "")
     def fresh(p):
         if not since: return True
@@ -214,8 +214,8 @@ def find_pr(n, run=sh, state="open", line=None, fields="number,headRefName", sin
         line = state_from([c.get("body", "") for c in current_run(_json(rc, out, {}).get("comments", []))], None)["line"]
     m = PR_URL.search(line or "") if (line or "").startswith("RESULT: DONE") else None
     if m:
-        p = _json(*run(["gh", "pr", "view", m[1], "--repo", REPO, "--json", fields + ("" if "state" in fields.split(",") else ",state")]), {})
-        if p.get("number") and (state == "all" or p.get("state", "").lower() == state):
+        p = _json(*run(["gh", "pr", "view", m[1], "--repo", REPO, "--json", fl + ("" if "state" in fields.split(",") else ",state")]), {})
+        if p.get("number") and (state == "all" or p.get("state", "").lower() == state) and (p.get("createdAt") is None or fresh(p)):   # #989: an old RESULT line (no 'Runner: started' yet) is an earlier run's PR
             if "state" not in fields.split(","): p.pop("state", None)
             return p
     prs = _json(*run(["gh", "pr", "list", "--repo", REPO, "--state", state, "--limit", "100", "--json", fl + ",body"]), [])
