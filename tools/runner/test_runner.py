@@ -75,6 +75,7 @@ print("ok park")
 
 # watchdog cleanup: which windows are leftovers
 import watchdog as W
+import alerts; alerts.state_of = lambda n: "live"   # #844: alarms go through alerts.py; the orchestrator counts as live, the tests fake W.tell
 _ts = [
   {"name": "issue-2", "state": "live", "status": "done", "marker": True},    # superseded by review-2 -> close
   {"name": "review-2", "state": "live", "status": "working", "marker": False},
@@ -709,13 +710,13 @@ assert W.run_owned(_own, _ts) == {464, 465}, W.run_owned(_own, _ts)
 assert W.run_owned(_own, _ts, parked={463}) == {465}                                              # parked/blocked run: back to the orchestrator
 assert W.run_owned(_own, []) == set()
 _calls = []
-_saved = W.R.hc_json, W.R.gh, W.tell, W.windows
+_saved = W.R.hc_json, W.R.gh, W.alarm, W.windows
 W.R.hc_json = lambda *a, **k: {"state": "live", "status": "done"}
 W.R.gh = lambda *a, **k: (0, _json.dumps([dict(p, statusCheckRollup=_g, updatedAt="2026-11-26T09:00:00Z") for p in _own])) if a[:2] == ("pr", "list") else (0, "[]")
-W.tell = lambda t: _calls.append(t)
+W.alarm = lambda rule, subj, text, info=False: _calls.append(text)     # #844: the nudge goes through the alarm router
 W._orch.update(nudged=0.0, first=0.0, escalated=0.0)
 try: W.orch_idle_tick(now=_n, ts=_ts)
-finally: W.R.hc_json, W.R.gh, W.tell, W.windows = _saved
+finally: W.R.hc_json, W.R.gh, W.alarm, W.windows = _saved
 assert len(_calls) == 1 and "#466" in _calls[0] and "#213" in _calls[0] and "#464" not in _calls[0] and "#465" not in _calls[0], _calls
 # #765: cloud run = no run-<n> window, but issue-<n>.lock held by a live pid -> PR not listed
 assert W.run_owned(_own, _ts, locked={213}) == {464, 465, 213}, W.run_owned(_own, _ts, locked={213})
@@ -921,7 +922,7 @@ assert lo < 3 < hi, (lo, hi)
 g = r.governor(_ux(80, 80), [], _now, _G, busy=3, ready=9); assert "ahead of pace" in g["why"], g
 assert r.governor(_ux(94, 80), [], _now, _G, busy=3, ready=9)["lanes"] == 0                  # no budget left (need < 0) and N_lo 0
 # 1% used with 6 h left (and plenty of work): N_hi; only L + Q or the ceiling bounds it
-g = r.governor(_ux(1, 6), [], _now, _G, busy=2, ready=20); assert g["lanes"] == 16 == g["n_hi"], g
+g = r.governor(_ux(1, 6), [], _now, _G, busy=2, ready=30); assert g["lanes"] == 24 == g["n_hi"], g
 g = r.governor(_ux(1, 6), [], _now, _G, busy=2, ready=3); assert g["lanes"] == 5 == g["n_hi"], g                 # L + Q
 assert r.governor(_ux(1, 6), [], _now, _G, busy=2, ready=0)["lanes"] == 2                                         # no work: N_lo 0, N_hi = L
 assert r.governor(_ux(1, 6), [], _now, {"ceiling": 4}, busy=0, ready=20)["lanes"] == 4
@@ -936,7 +937,7 @@ g = r.governor(_u(90, 4, week=1, week_reset_h=6), [], _now, _G, busy=2, ready=20
 g = r.governor(_u(20, 4, week=1, week_reset_h=6), [], _now, _G, busy=2, ready=20); assert g["lanes"] == 12 and g["pct"] == 20, g
 assert " · 5h 20% (cap 97%)" in r.governor_text(g), r.governor_text(g)
 # week-only: no 5h cap and no 5h stop even with a 5h value in an old shape of 99
-g = r.governor(_ux(1, 6), [], _now, _G, busy=2, ready=20); assert g["pct"] is None and not g["stop"] and g["lanes"] == 16
+g = r.governor(_ux(1, 6), [], _now, _G, busy=2, ready=30); assert g["pct"] is None and not g["stop"] and g["lanes"] == 24
 # 5h stop (99) stays on the 5h+week plan
 g = r.governor(_u(99, 1, week=1, week_reset_h=6), [], _now, _G, busy=2, ready=20); assert g["stop"] and "STOP" in r.governor_text(g) and "governor: 0 lanes" in r.governor_text(g)
 assert not r.governor(_u(92.9, 0.1, week=1, week_reset_h=6), [], _now, _G, busy=2, ready=20)["stop"]
@@ -948,7 +949,7 @@ for _k, _w in enumerate([40, 40.6, 40.4, 41.0, 40.9, 41.6, 41.5, 42.0, 42.2, 42.
 assert _chg <= 2 and max(_ln) - min(_ln) <= 2, _ln
 assert r.governor(_ux(1, 6), [], _now, _G, busy=2, ready=20, prev=4)["lanes"] == 6                      # +2 per pass at most
 assert r.governor(_ux(93, 20), [], _now, _G, busy=8, ready=20, prev=8)["lanes"] == 6                    # -2 per pass at most (the limit is far)
-assert r.governor(_ux(1, 6), [], _now, _G, busy=2, ready=20, prev=16)["lanes"] == 16
+assert r.governor(_ux(1, 6), [], _now, _G, busy=2, ready=30, prev=24)["lanes"] == 24
 # a plan (bucket kinds) change is logged once, by the pass
 assert r.plan_mode(_u(5, 1, week=3)) == "5h+week" and r.plan_mode(_ux(3, 5)) == "week-only" and r.plan_mode(None) == "none"
 assert r.plan_mode({"buckets": [{"kind": "five_hour", "pct": 1}, {"kind": "seven_day", "pct": 2}]}) == "5h+week" and r.plan_mode({"buckets": [{"kind": "seven_day", "pct": 2}]}) == "week-only"
@@ -958,8 +959,8 @@ _gd = r.governor_pass(3, now=_now, ready=9)       # DRY: pure; the log line is w
 assert r.plan_change(r.governor(_u(5, 1, week=3), [], _now, _G)["mode"], r.governor(_ux(3, 5), [], _now, _G)["mode"]) == "plan changed: 5h+week -> week-only"
 _cfg = open(os.path.join(os.path.dirname(r.__file__), "config.toml"), encoding="utf-8").read()
 for _k in ("governor_min", "governor_max", "governor_week_cap", "governor_target", "governor_week_target", "governor_pace"): assert _k + " " not in _cfg and _k not in r.GOV, _k
-for _k in ("governor_reserve = 5", "governor_reserve_release_h = 12", "governor_5h_cap = 97", "governor_ceiling = 16"): assert _k in _cfg, _k
-assert (r.GOV["reserve"], r.GOV["release_h"], r.GOV["cap_5h"], r.GOV["ceiling"]) == (5, 12, 97, 16)
+for _k in ("governor_reserve = 5", "governor_reserve_release_h = 12", "governor_5h_cap = 97", "governor_ceiling = 24"): assert _k in _cfg, _k
+assert (r.GOV["reserve"], r.GOV["release_h"], r.GOV["cap_5h"], r.GOV["ceiling"]) == (5, 12, 97, 24)
 # replay of this week (simple model): week rises 0.40 %/h per lane + 0.15 %/h owner 08-23, from Thu 26 14:30 at 39%, reset Sat 17:00, one pass per 15 min,
 # 5h bucket absent (Ultra), 20 ready issues: ends 97-99.5%, never 100% before the reset
 _t0 = _dt(2026, 11, 26, 14, 30).timestamp(); _end = _dt(2026, 11, 28, 17, 0).timestamp(); _W, _L, _tt, _mx = 39.0, 3, _t0, 0
@@ -1815,3 +1816,58 @@ _s1 = _rm.life(7, _fake_gh); _cn[0] = 2; assert _rm.life(7, _fake_gh) != _s1
 try: _rm.life(7, lambda c: (1, "err")); assert False
 except OSError: pass
 print("ok #841 remote.life")
+# ---- #814: split guards in merge_block: GAME PR commit e-mails; the one source of truth (before / hold / after the flip)
+import json as _j, tempfile as _tf, subprocess as _sub
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "split"))
+import guards as _G
+_NE = _G.C.neutral_email(); _OT = "someone" + "@" + "example.org"
+_runs = _tf.mkdtemp(prefix="flip-test-"); _old_runs = os.environ.get("RUNNER_RUNS"); os.environ["RUNNER_RUNS"] = _runs
+def _pr(files, body="Fixes #50", head="lane/50", labels=()):
+    return _j.dumps({"isDraft": False, "labels": [{"name": l} for l in labels], "body": body, "headRefName": head, "files": [{"path": f} for f in files]})
+_saved = (r.gh, r.GATE); r.GATE = lambda n: "none"
+def _mb(js): r.gh = lambda *a, **k: (0, js); return r.merge_block(50)
+GAMEF, INFRAF = ["oren2/talents.js", "FLOW.md"], ["FLOW.md", "tools/runner/runner.py"]
+# 1 before the flip: INFRA is the source, game-tree PRs merge
+assert _mb(_pr(GAMEF)) == "" and _mb(_pr(INFRAF)) == ""
+# 2 during the flip: game-tree merges are held, infra-only PRs are not
+_G.set_hold(True, _runs); assert "flip is in progress" in _mb(_pr(GAMEF)) and _mb(_pr(INFRAF)) == ""
+_G.set_hold(False, _runs); assert _mb(_pr(GAMEF)) == ""                                  # the flip script cleared it
+# 3 after the flip: a NEW INFRA PR that changes the game tree is refused; infra-only still merges
+_G.set_flipped([50], _runs); assert _mb(_pr(GAMEF, body="Fixes #77", head="lane/77")).startswith("the game tree now lives in the game repo") and _mb(_pr(INFRAF, body="Fixes #77", head="lane/77")) == ""
+# 4 after the flip: an in-flight PR of an issue routed to INFRA before it, and the --back PR, are allowed
+assert _mb(_pr(GAMEF)) == "" and _mb(_pr(["oren2/x.js"], body="", head="back/abc123")) == ""
+assert _mb(_pr(["oren2/docs/STATUS.md", "tools/split/game_CLAUDE.md"], body="Fixes #77", head="lane/77")) == ""    # docs and the shared INFRA-owned files stay in INFRA
+# the label guards still come first
+assert "no-automerge" in _mb(_pr(INFRAF, labels=["no-automerge"]))
+# GAME PR (repo=): commits with another author/committer e-mail are refused with the count only
+def _game(commits):
+    def f(cmd, **k):
+        return (0, _j.dumps({"isDraft": False, "labels": []})) if cmd[:3] == ["gh", "pr", "view"] else (0, _j.dumps(commits))
+    _run0 = r.run; r.run = f
+    try: return r.merge_block(3, repo="o/learn-quest")
+    finally: r.run = _run0
+_c = lambda a, k: {"commit": {"author": {"email": a}, "committer": {"email": k}}}
+assert _game([_c(_NE, _NE), _c(_NE, _NE)]) == ""
+_w = _game([_c(_NE, _NE), _c(_OT, _NE), _c(_NE, _OT)]); assert _w.startswith("2 commit(s)") and _OT not in _w
+r.gh, r.GATE = _saved
+if _old_runs is None: os.environ.pop("RUNNER_RUNS", None)
+else: os.environ["RUNNER_RUNS"] = _old_runs
+print("ok #814 split guards in merge_block")
+
+# #901: reversible design choices are decided by rule (PASS-NOTES decided:), PURPLE only for the owner-only kinds
+for _p in (r.review_prompt(7, 9), r.remote_review_prompt(7, 9)):
+    assert "PASS-NOTES decided:" in _p and "NOT PURPLE" in _p and "never for a design choice" in _p, _p
+    for _k in ("money", "secrets/keys/logins", "privacy", "irreversible deletes", "click only his account"): assert _k in _p, _k
+    assert "a real product/design choice only the owner can make" not in _p
+_dn = "decided: voice B (rule), other options: A, C"
+assert r.parse_verdict(f"VERDICT: PASS-NOTES {_dn}; rename x") == ("notes", f"{_dn}; rename x", "")
+assert r.decided_notes(f"rename x; {_dn}") == [_dn] and r.decided_notes("rename x") == []
+assert r.polish_lines(f"{_dn}; rename x", 9) == ["- rename x (PR #9)"]                 # a decided note is no polish line
+_calls = []; _g0 = r.gh; r.gh = lambda *a, **k: (_calls.append(a), (0, ""))[1]
+import telegram as _tg; _t0 = _tg.send; _sent = []; _tg.send = lambda t, reply_to=0: _sent.append(t)
+try:
+    assert len(r.post_decided(7, 9, f"{_dn}; rename x")) == 1 and len(_calls) == 1 and len(_sent) == 1   # one decided: line -> one notice
+    assert "voice B" in _sent[0] and "other options: A, C" in _sent[0] and "#7" in _sent[0]
+    assert r.post_decided(7, 9, "rename x") == [] and len(_sent) == 1
+finally: r.gh = _g0; _tg.send = _t0
+print("ok #901 decided notices")
