@@ -984,6 +984,30 @@ assert r.burn_fit(_hs[-6:], _now) == {"b": r.GOV["b"], "b0": r.GOV["b0"], "k": r
 assert r.burn_fit([], _now)["fit"] is False and r.burn_fit(_hs, _now + 8 * 3600)["fit"] is False           # nothing in the last 6 h
 _gf = r.governor(_ux(40, 80), _hs, _now, {"stale_s": 900}, busy=3, ready=9); assert _gf["b"] == _ft["b"] and _gf["fit"], _gf       # governor() uses the fit
 assert f"b̂ {_ft['b']:.2f}%/h" in r.governor_text(_gf) and "(prior)" not in r.governor_text(_gf)
+# #988 burn_fit right after the weekly reset: priors until the week % moved >= burn_fit_min_points; a floor/ceiling fit -> priors, logged once
+_pri = {"b": r.GOV["b"], "b0": r.GOV["b0"], "k": r.GOV["k"], "fit": False}
+def _rs(wk_of, n=24):                                  # n passes of 15 min, varying lanes, week % = wk_of(i)
+    return [{"at": _now - (n - i) * 900, "week": wk_of(i), "pct": 0.0, "reset": "R2", "wlanes": 10 + i % 3} for i in range(n)]
+_hr = [{"at": _now - (24 - i) * 900, "week": 60 + i * 0.3, "pct": 0.0, "reset": "R1", "wlanes": 5} for i in range(3)]   # old week, then the reset
+_a = _rs(lambda i: float(i // 8), 21); assert _a[-1]["week"] - _a[0]["week"] < 3                      # just after the reset: 0 -> 2 (integer %)
+assert r.burn_fit(_hr + _a, _now) == _pri, r.burn_fit(_hr + _a, _now)
+_wc = [10.0]
+for _i in range(20): _wc.append(_wc[-1] + (0.40 * (10 + _i % 3) + 0.15) * 0.25)
+_b = _rs(lambda i: _wc[i], 21)                                                       # moved 5+ points: real fit allowed
+_fb = r.burn_fit(_hr + _b, _now); assert _fb["fit"] is True, _fb
+assert r.burn_fit(_rs(lambda i: i * 0.13), _now, {"burn_fit_min_points": 3}) == _pri               # 24 passes move ~3 points; below the minimum: priors
+_flr = _rs(lambda i: i * 0.25)                                                                    # +0.25 per pass whatever the lanes do: b = 0 -> the floor
+_lg = []; _old_log = r.log_line; r.log_line = _lg.append
+_ff = r.burn_fit(_flr, _now); _ff2 = r.burn_fit(_flr, _now); r.log_line = _old_log
+assert _ff == _pri and _ff2 == _pri and len(_lg) == 1 and "floor" in _lg[0], (_ff, _lg)               # priors, logged once
+# #988 fixture 28 Nov 17:00-17:40: week 1%, 10-12 busy lanes, 40 min after the reset -> priors; governor pace and OVERUSE alarm agree
+import usage_alarms as _UA
+_fx = [{"at": _now - (40 - i * 5) * 60, "week": float(i // 6), "pct": None, "reset": "R2", "wlanes": 10 + i % 3, "busy": 10 + i % 3} for i in range(9)]
+_gx = r.governor(_ux(1, 165), _fx, _now, {"stale_s": 900}, busy=11, ready=30)
+assert _gx["b"] == r.GOV["b"] and not _gx["fit"] and _gx["need"] > 0, _gx                    # priors, never the floor 0.02 / b0 2.52 -> need not negative
+_al = [n for n, _, _ in _UA.evaluate({**_gx, "week_reset": _now + 165 * 3600}, 11, _fx, _now, {})[0]]
+assert ("OVERUSE" in _al) == ("ahead of pace" in _gx["why"]), (_al, _gx["why"])              # the same verdict from both
+print("ok #988 burn fit priors after reset")
 print("ok #709 burn fit recovered", {k: round(v, 3) for k, v in _ft.items() if k != "fit"})
 print("ok #705 governor: even pacing, bounds, reserve release, week-only, kind change, replay ends", round(_W, 1))
 # #704 stale / missing reading: hold prev 30 min, then the floor (1); never remote_lanes (_G fallback 4 must not appear)
