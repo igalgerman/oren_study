@@ -365,6 +365,35 @@ const path = require('path');
       ok('todo api: a seeded-done row is created as done', (await td('todo', row('t3', { status: 'done', done_by: 'check' }))).status === 200 && sq.prepare("SELECT status s,done_by d FROM todos WHERE key='t3'").get().d === 'check');
       const fresh = new DatabaseSync(':memory:'); const mig = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0004_todos.sql'), 'utf8'); fresh.exec('CREATE TABLE questions(repo,key,project);CREATE TABLE notices(repo,project);INSERT INTO questions VALUES(\'r\',\'k\',NULL)'); fresh.exec(mig); fresh.exec(mig);
       ok('todo migration 0004: runs twice, creates todos, old rows get the infra project', fresh.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='todos'").get().n === 1 && fresh.prepare('SELECT project p FROM questions').get().p === 'infra'); }
+    // ----- #971 a chat answer that did not come from his own tap shows on the card with undo + אשר (the safeguard) -----
+    { const tenv = { ...cenv, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
+      const pd = (o, k, m) => w('/api/console/pending', { method: m || 'POST', headers: { 'x-console-key': k === undefined ? 'pk' : k }, ...(o ? { body: JSON.stringify(o) } : {}) }, tenv);
+      const prow = (k, o) => ({ repo: 'igalgerman/a', key: k, answer: 'כן', quote: 'הוא אמר כן', at: Date.now(), until: Date.now() + 6e5, state: 'pending', ...o });
+      const nq = () => sq.prepare('SELECT COUNT(*) n FROM questions WHERE answered_at IS NOT NULL').get().n, q0 = nq();
+      ok('pending api: no key, the read key or a bad body is refused', (await pd(prow('p1'), '')).status === 403 && (await pd(prow('p1'), 'rk')).status === 403 && (await pd(null, 'pk', 'GET')).status === 403
+        && (await pd(prow('p1', { quote: '' }))).status === 400 && (await pd(prow('p1', { state: 'weird' }))).status === 400 && (await pd(prow('p1', { repo: 'bad repo' }))).status === 400);
+      ok('pending api: a push creates the row, a second push of the same key is one row', (await pd(prow('p1'))).status === 200 && (await pd(prow('p1', { quote: 'שוב' }))).status === 200 && sq.prepare("SELECT COUNT(*) n FROM pending_answers WHERE key='p1'").get().n === 1);
+      const lst = await (await pd(null, 'rk', 'GET')).json();
+      ok('pending api: the read key lists the pending rows with their decision (none yet)', lst.pending.length === 1 && lst.pending[0].key === 'p1' && lst.pending[0].decision == null && lst.pending[0].repo === 'igalgerman/a');
+      const sp1 = (await call('show_questions', {})).structuredContent; const wr1 = await rr();
+      ok('pending card: the pending answer is in the card data (not counted as a question) and the card script shows "נרשמה תשובה", בטל and אשר',
+        sp1.pending.length === 1 && sp1.pending[0].quote === 'שוב' && /נרשמה תשובה/.test(wr1.text) && /בטל/.test(wr1.text) && /אשר/.test(wr1.text) && /decide_answer/.test(wr1.text) && /דק/.test(wr1.text));
+      const tl2 = (await (await mcp(T, 'tools/list')).json()).result.tools;
+      ok('pending tool: decide_answer is app-only, never offered to the model', tl2.find(t => t.name === 'decide_answer')._meta.ui.visibility.join() === 'app' && !tl2.filter(t => t._meta.ui.visibility.includes('model')).some(t => t.name === 'decide_answer'));
+      const code0 = async () => /__CODE__="([0-9a-f]{48})"/.exec((await rr()).text)[1];
+      const dec = (code, o) => call('decide_answer', { repo: 'igalgerman/a', key: 'p1', decision: 'undo', code, ...o });
+      const dcol = () => sq.prepare("SELECT decision d FROM pending_answers WHERE key='p1'").get().d;
+      { const r1 = await dec(); ok('pending decide: a missing, wrong or used code writes nothing', r1.isError && dcol() == null && (await dec('f'.repeat(48))).isError && dcol() == null); }
+      ok('pending decide: an unknown decision or row writes nothing', (await dec(await code0(), { decision: 'maybe' })).isError && dcol() == null && (await dec(await code0(), { key: 'nope' })).isError && dcol() == null);
+      const d1 = await dec(await code0()); ok('pending decide: a valid tap stores the decision, returns a fresh code to the card only, never touches the questions', !d1.isError && dcol() === 'undo' && /^[0-9a-f]{48}$/.test(d1._meta.code) && !JSON.stringify([d1.content, d1.structuredContent]).includes(d1._meta.code) && nq() === q0);
+      const d2 = await dec(d1._meta.code, { decision: 'approve' }); ok('pending decide: the first decision wins, a second is a plain error', d2.isError && dcol() === 'undo');
+      ok('pending api: the watchdog sees the decision', (await (await pd(null, 'rk', 'GET')).json()).pending[0].decision === 'undo');
+      ok('pending api: a state push (undone / final / closed) removes the row from the card and the list', (await pd({ repo: 'igalgerman/a', key: 'p1', state: 'undone' })).status === 200 && (await (await pd(null, 'rk', 'GET')).json()).pending.length === 0 && (await call('show_questions', {})).structuredContent.pending.length === 0);
+      ok('pending decide: a row that is no longer pending takes no decision', (await dec(await code0(), { decision: 'approve' })).isError && dcol() === 'undo');
+      ok('pending api: a closed row is never re-opened by a push', (await pd(prow('p1', { state: 'pending' }))).status === 200 && (await (await pd(null, 'rk', 'GET')).json()).pending.length === 0);
+      await pd(prow('p2', { until: Date.now() - 2 * 36e5 })); ok('pending card: a row long past its 10 minutes (a dead watchdog) drops off the card', (await call('show_questions', {})).structuredContent.pending.length === 0);
+      const fresh6 = new DatabaseSync(':memory:'), m6 = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0006_pending_answers.sql'), 'utf8'); fresh6.exec(m6); fresh6.exec(m6);
+      ok('pending migration 0006: runs twice, creates pending_answers', fresh6.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='pending_answers'").get().n === 1); }
     ok('console /mcp: unknown tool and method are plain errors', (await (await mcp(T, 'tools/call', { name: 'x' })).json()).error.code === -32602 && (await (await mcp(T, 'nope')).json()).error.code === -32601);
     ok('console /api/mcp (#674) is untouched: a console token is not its token', (await w('/api/mcp', { method: 'POST', headers: { authorization: 'Bearer ' + T }, body: '{}' })).status === 401);
     { const sq2 = sq.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'con_%'").get().n; await cenv.DB.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0003_console_auth.sql'), 'utf8')); await cenv.DB.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0002_console.sql'), 'utf8')); ok('console schema: the migrations are idempotent', sq.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'con_%'").get().n === sq2); }
