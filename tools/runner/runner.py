@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid   # pcload: #293 PC load watch; tester: #618
+import mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework   # pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
@@ -406,17 +406,21 @@ def pr_state(js):
     if (d.get("state") or "").upper() == "MERGED": return "merged"
     return "conflict" if (d.get("mergeable") or "").upper() == "CONFLICTING" else "open"
 
-def merge_refusal(js):
-    """Pure (#185): `gh pr view --json isDraft,labels` -> why the runner must not merge it ('' = fine)."""
+def merge_refusal(js, allow_owner=False):
+    """Pure (#185): `gh pr view --json isDraft,labels` -> why the runner must not merge it ('' = fine).
+    #904: allow_owner = the owner's merge-OK for this head is open: the Tier R labels (no-automerge / owner-merge) no longer refuse."""
     try: d = json.loads(js or "{}")
     except ValueError: return "cannot read PR draft/labels state"
     if d.get("isDraft"): return "PR is a draft"
-    bad = [l.get("name") for l in d.get("labels") or [] if l.get("name") in ("no-automerge", "blocked", "owner-merge")]   # #636: owner-merge too
+    bad = [l.get("name") for l in d.get("labels") or [] if l.get("name") in ("no-automerge", "blocked", "owner-merge") and not (allow_owner and l.get("name") in ("no-automerge", "owner-merge"))]   # #636: owner-merge too
     return "PR has label " + bad[0] if bad else ""
+
+def merge_ok_labels(labels):
+    import merge_ok; return merge_ok.owner_labels(labels)
 
 def pr_issues(body):
     """Pure (#636): the issues a PR body names with Fixes/Closes/Resolves/Refs #n (a batch PR names several), in order."""
-    return [int(x) for x in re.findall(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?)\s+#(\d+)", body or "")]
+    return [int(x) for x in re.findall(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?)\s*:?\s+(?:#|" + re.escape(REPO) + r"#)(\d+)", body or "")]   # #843: also `Fixes: #n` and the full ref
 
 def gate_refusal(body, check):
     """Pure (#636): check(n) -> none|open|closed|error (owner_q.merge_state). An owner-gated issue whose gate is CLOSED, or an
@@ -439,7 +443,11 @@ def _split_guards():
     sys.path.insert(0, str(HERE.parent / "split"))
     import guards; return guards
 
-def merge_block(pr, log=None, repo=None):
+def _merge_ok_state(pr, head, issues):
+    import merge_ok; return merge_ok.gate_state(pr, head, issues)
+MERGE_OK = _merge_ok_state          # tests swap in a fake (#904)
+
+def merge_block(pr, log=None, repo=None, sha=""):
     """#636: the one guard before any merge (runner and tools/runner/merge.py): draft, blocked / no-automerge / owner-merge, owner gate.
     #814: a GAME PR (repo=) also needs neutral commit e-mails; an INFRA PR that changes the game tree is held during the flip and
     refused after it (tools/split/guards.py)."""
@@ -451,15 +459,48 @@ def merge_block(pr, log=None, repo=None):
         try: commits = json.loads(out) if rc == 0 else None
         except ValueError: commits = None
         return _split_guards().commit_refusal(commits) if commits is not None else "cannot read the PR commits"
-    js = gh("pr", "view", str(pr), "--json", "isDraft,labels,body,files,headRefName", log=log)[1]
-    why = merge_refusal(js)
-    if why: return why
+    js = gh("pr", "view", str(pr), "--json", "isDraft,labels,body,files,headRefName,headRefOid", log=log)[1]
     try: d = json.loads(js or "{}")
     except ValueError: return "cannot read PR body"
     body = d.get("body") or ""
+    allow = False
+    if merge_ok_labels(d.get("labels")):                        # #904: Tier R: only the owner's merge-OK for THIS head lets it through
+        head = sha or d.get("headRefOid") or ""
+        st = MERGE_OK(pr, head, pr_issues(body))
+        if st == "error": return "cannot read the owner gate of PR #%s (merge-OK)" % pr
+        allow = st == "open"
+    why = merge_refusal(js, allow_owner=allow)
+    if why: return why
     why = _split_guards().tree_refusal([f.get("path", "") for f in d.get("files") or []], body, d.get("headRefName") or "")
     if why: return why
     return gate_refusal(body, GATE)
+
+def checks_green(checks):
+    """Pure (#904): `gh pr checks --json name,bucket` -> True when there are checks and every one passed (or was skipped)."""
+    return bool(checks) and all((c.get("bucket") or "") in ("pass", "skipping") for c in checks)
+
+def merge_ok_wait(pr, sha, log=None):
+    """#904: Tier R PR (labels no-automerge / owner-merge) whose owner merge-OK for the reviewed head `sha` is not open yet: with green
+    checks, post ONE owner-card item (merge-ok; the review PASS is a precondition of calling ci_integrate at all), then raise MergeOkWaiting
+    so the run waits (no BLOCKED, no nag). Open gate / other PRs: returns."""
+    import merge_ok
+    d = {}
+    try: d = json.loads(gh("pr", "view", str(pr), "--json", "labels,body,title", log=log)[1] or "{}")
+    except ValueError: return
+    if not merge_ok.owner_labels(d.get("labels")): return
+    issues = pr_issues(d.get("body"))
+    st = MERGE_OK(pr, sha, issues)
+    if st == "open": return
+    if st == "error": raise MergeOkWaiting("cannot read the owner gate of PR #%s (merge-OK)" % pr)
+    try: checks = json.loads(gh("pr", "checks", str(pr), "--json", "name,bucket", log=log)[1] or "[]")
+    except ValueError: checks = []
+    if checks_green(checks):
+        try:
+            cs = json.loads(gh("pr", "view", str(pr), "--json", "comments", log=log)[1] or "{}").get("comments", [])
+        except ValueError: cs = []
+        verdict = remote.verdict_from([c.get("body", "") for c in trust.only(cs)])[0] or "VERDICT: PASS"
+        merge_ok.ensure_item(pr, issues, sha, d.get("title") or "", verdict, REPO)
+    raise MergeOkWaiting(f"PR #{pr} waits for the owner's merge-OK (head {sha[:7]})")
 
 def needs_branch_update(mergeable):
     """Pure (#166): update the lane with main only when GitHub says the PR really conflicts; otherwise merge straight on green (one CI run, not two)."""
@@ -1431,6 +1472,57 @@ def open_pr_resumes(chosen, lookup):
         out.append(c)
     return out
 
+def fresh_probe(n, now=None):
+    """#843: why issue n must not get a new worker ('' = free): a lane/<n> or claude/github-issue-<n>-* branch with a commit in the last 2 h,
+    or a live cloud session (a lock held by a runner process, or a current run with no RESULT line and a comment in the last 2 h).
+    Issues that resume (stored step, pending owner answer, an open non-draft PR) are the #295 path: never held here. gh unreadable -> '' (no news)."""
+    if _resume_file(n, "resume").exists() or pending_answer(n): return ""
+    try:
+        if resume_lookup(n): return ""
+        now = time.time() if now is None else now
+        b = doublework.fresh_branch(remote.branch_dates(n, run), n, now, remote._epoch)
+        if b: return f"branch {b} has a commit in the last {doublework.FRESH_H} h"
+        if FileLock(f"issue-{n}").held_by_other() or remote.live_session(n, run, now): return "a cloud session works on it"
+    except (OSError, ValueError): return ""
+    return ""
+
+def hold_fresh(chosen, probe=None, log=None, record=None):
+    """#843: drop the chosen issues that already have fresh work (fresh_probe): no new worker; the branch/session continues, or the issue waits."""
+    keep, skipped = doublework.skip_fresh(chosen, probe or fresh_probe)
+    for n, why in skipped:
+        (log or log_line)(f"{now()} #{n}: not started: {why} (#843: one session per issue)")
+        (record or (lambda n, w: doublework.log_double(RUNS, n, w)))(n, "skipped start")
+    return keep
+
+def dedupe_prs(prs, mark_draft, comment, record=None):
+    """#843: prs = open PRs (gh JSON: number, isDraft, createdAt, body, comments, commits). Two or more PRs that close the same issue(s):
+    keep the one with a review PASS for its head, else the older; mark each other as draft with ONE comment. Nothing is closed.
+    Returns [(dropped, kept)]."""
+    groups = {}
+    for p in prs:
+        ns = frozenset(doublework.closed_issues(p.get("body"), REPO))
+        if ns: groups.setdefault(ns, []).append(p)
+    out = []
+    for ns, ps in groups.items():
+        if len(ps) < 2: continue
+        view = [{**p, "verdict": pr_resume_info(p)["verdict"]} for p in ps]
+        keep, drop = doublework.keep_one(view)
+        why = "it has a review PASS" if (keep.get("verdict") or "").startswith("VERDICT: PASS") else "it is the older one"
+        for d in drop:
+            if d.get("isDraft"): continue
+            mark_draft(d["number"]); comment(d["number"], doublework.draft_comment(min(ns), keep["number"], why))
+            (record or (lambda n, w: doublework.log_double(RUNS, n, w)))(d["number"], "drafted PR")
+            out.append((d["number"], keep["number"]))
+    return out
+
+def dedupe_open_prs():
+    rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", "number,isDraft,createdAt,body,comments,commits")
+    try: prs = json.loads(out) if rc == 0 and out.strip() else []
+    except ValueError: return []
+    done = dedupe_prs(prs, lambda k: gh("pr", "ready", str(k), "--undo"), lambda k, b: gh("pr", "comment", str(k), "--body", b))
+    for d, k in done: log_line(f"{now()} #843: PR #{d} drafted, PR #{k} kept (two PRs for one issue)")
+    return done
+
 def human_without_question(issues):
     """Pure (#264): blocked + ready-for-human issues (gh JSON with comments) with no QUESTION: line and no PURPLE owner question
     -> numbers. The owner only gets real questions; a hand task (not blocked) is his own and stays."""
@@ -1527,6 +1619,9 @@ def no_window(os_name=None):
 
 class GateUnreadable(Exception):
     """#908: the owner gate could not be read (GitHub slow under load): not the issue's fault, the merge step retries next pass."""
+
+class MergeOkWaiting(GateUnreadable):
+    """#904: a Tier R PR (no-automerge / owner-merge) waits for the owner's merge-OK tap: not the issue's fault, retried next pass, never BLOCKED."""
 
 def is_transient(e):
     """#284: a gh/git call that timed out under load is not the issue's fault: retry next pass, never BLOCK. #908: so is an unreadable owner gate."""
@@ -2373,7 +2468,8 @@ def ci_integrate(n, wt, log, over=None, sha=""):
 
 def _ci_integrate(n, wt, log, over, sha, pr, br):
     if not sha: return 7, f"PR #{pr}: no reviewed head sha, refusing to merge"
-    why = merge_block(pr, log)
+    merge_ok_wait(pr, sha, log)                                  # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
+    why = merge_block(pr, log, sha=sha)
     if unreadable_gate(why): raise GateUnreadable(why)           # #908: wait, retry on the next pass; never BLOCKED
     if why:                                                      # #185/#636: never a draft / no-automerge / blocked / owner-merge PR, nor a CLOSED owner gate
         disable_auto(pr, log); return 7, f"PR #{pr}: {why}"
@@ -2393,7 +2489,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         rid = run(["gh", "run", "list", "--repo", cur_repo(), "--branch", br, "--limit", "1", "--json", "databaseId", "-q", ".[0].databaseId"], log=log)[1].strip()
         if rid.isdigit(): run(["gh", "run", "rerun", rid, "--failed", "--repo", cur_repo()], log=log)
     def refused():
-        w = merge_block(pr, log)
+        w = merge_block(pr, log, sha=sha)
         if unreadable_gate(w): raise GateUnreadable(w)           # #908: no merge now, no BLOCKED; the issue is retried next pass
         return w
     def merge():                                                 # #185: no lock: GitHub merges atomically; the deploy keeps its own lock
@@ -2605,9 +2701,12 @@ def process_locked(issue, where="local"):
         elif where == "remote":                          # #133: the cloud worker needs no worktree here; it is made after the review (resolve uses it, #134)
             rrepo = repos.route(issue["labels"])                       # #793: GAME issue -> start in the game checkout
             rcwd, rsib, rerr = remote.checkout_for(rrepo)
+            import repo_access
+            blocked_access = not rerr and repo_access.blocked(rrepo)
+            if blocked_access: rerr = f"cloud start: no access to {rrepo} (repo_access alarm, #795)"   # this repo only
             if rerr:                                                   # #793: one-line alarm, no start, no popup (#795)
                 tell_orchestrator(f"ROUTE #{n}: {rerr}")
-                stat(n, lane, "waiting", why="no checkout for the route")
+                stat(n, lane, "waiting", why="no repo access (alarm, #795)" if blocked_access else "no checkout for the route")
                 return f"WAITING: {rerr}"
             try:
                 res = remote_worker(n, lane, "bug" in issue["labels"], rstart, lambda: fresh_remote().status(n, since=started),
@@ -3044,7 +3143,10 @@ def run_pass():
     pairs = pass_now(issues, gv)                  # #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
     wmap = {c["number"]: w for c, w in pairs}
     chosen = [c for c, _ in pairs]
-    if not DRY: chosen = open_pr_resumes(chosen, resume_lookup)     # #295: an issue with an open PR resumes; never a second worker
+    if not DRY:
+        chosen = open_pr_resumes(chosen, resume_lookup)     # #295: an issue with an open PR resumes; never a second worker
+        chosen = hold_fresh(chosen)                          # #843: nor on a fresh lane/<n> or claude/github-issue-<n>-* branch, nor on a live cloud session
+        dedupe_open_prs()                                    # #843: two PRs for one issue: keep one, draft the other
     cutoff = CFG["stuck_hours"] * 3600
     stuck = [i for i in issues if "in-progress" in i["labels"] and not FileLock(f"issue-{i['number']}").held_by_other()
              and (time.time() - datetime.fromisoformat(i["updatedAt"].replace("Z", "+00:00")).timestamp()) > cutoff]
