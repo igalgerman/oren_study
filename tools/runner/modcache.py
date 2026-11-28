@@ -1,0 +1,21 @@
+"""#948: the numbers the inspector's status line shows, written to .runs/inspector_mod.json by the watchdog from caches.
+The mod only reads this file (never gh/GraphQL, #911)."""
+import json, re
+OWNER_ONLY = ("owner-merge", "no-automerge")
+
+def _issue(p):
+    m = re.fullmatch(r"lane/(\d+)", p.get("headRefName") or "") or re.search(r"Fixes\s+(?:\S+)?#(\d+)", p.get("body") or "")
+    return int(m.group(1)) if m else None
+
+def waiting_for_owner(prs, passed):
+    """Open non-draft owner-merge / no-automerge PRs whose issue has a review PASS -> [PR numbers]. The cache holds MERGED/CLOSED PRs too."""
+    return sorted(p["number"] for p in prs if p.get("state") == "OPEN" and not p.get("isDraft")
+                  and {l.get("name") if isinstance(l, dict) else l for l in p.get("labels") or []} & set(OWNER_ONLY)
+                  and _issue(p) in passed)
+
+def write(path, now, owner_q, prs_waiting):
+    """owner_q None = unknown (shown as '?')."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"at": int(now), "owner_q": owner_q, "prs_waiting": len(prs_waiting)}), encoding="utf-8")
+    tmp.replace(path)
