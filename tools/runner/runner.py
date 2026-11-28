@@ -2553,6 +2553,8 @@ def process_locked(issue, where="local"):
         elif where == "remote":                          # #133: the cloud worker needs no worktree here; it is made after the review (resolve uses it, #134)
             rrepo = repos.route(issue["labels"])                       # #793: GAME issue -> start in the game checkout
             rcwd, rsib, rerr = remote.checkout_for(rrepo)
+            import repo_access
+            if not rerr and repo_access.blocked(rrepo): rerr = f"cloud start: no access to {rrepo} (repo_access alarm, #795)"   # this repo only
             if rerr:                                                   # #793: one-line alarm, no start, no popup (#795)
                 tell_orchestrator(f"ROUTE #{n}: {rerr}")
                 stat(n, lane, "waiting", why="no checkout for the route")
