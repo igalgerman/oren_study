@@ -98,6 +98,15 @@ run(no_perm); assert not A.blocked(G) and not A.blocked(I) and not A.blocked(D)
 # read-only permissions (present, push False) still block
 ro = lambda path: dict(fake([I, G, D])(path), permissions={"push": False}) if path == f"repos/{G}" else fake([I, G, D])(path)
 run(ro); assert A.blocked(G) and not A.blocked(I); run(fake([I, G, D]))
+# #1089: an App token answers every flag false (even pull) for a repo it just read -> unverified, never a block
+allf = lambda path: dict(fake([I, G, D])(path), permissions={"admin": False, "push": False, "pull": False}) if path in (f"repos/{I}", f"repos/{G}", f"repos/{D}") else fake([I, G, D])(path)
+res = A.run_check(allf, installation="all", probe="all")
+assert all(not v["missing"] and v["report"]["app_write"] == "unverified" for v in res.values()), A.report(res)
+# #1089: an unreadable interaction limit is not "expired"; an empty answer (limit gone) still is
+unread = lambda path: None if path.endswith("/interaction-limits") else fake([I, G, D])(path)
+assert not A.run_check(unread, installation="all", probe="all")[I]["missing"]
+gone = lambda path: {} if path == f"repos/{I}/interaction-limits" else fake([I, G, D])(path)
+assert A.run_check(gone, installation="all", probe="all")[I]["missing"] == ["interaction-limit: under 14 days left"]
 # the interaction-limit item has no day count (same key every day)
 soon = lambda path: {"expires_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 5 * 86400))} if path == f"repos/{I}/interaction-limits" else fake([I, G, D])(path)
 m1 = A.run_check(soon, installation="all", probe="all")[I]["missing"]; assert m1 == ["interaction-limit: under 14 days left"], m1

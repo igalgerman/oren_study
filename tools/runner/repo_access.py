@@ -62,7 +62,7 @@ def check_repo(kind, repo, gh, claude, cloud, mode):
         return [f"app-read: {repo} not readable (missing or renamed)"], dict(rep, ok=False)
     if d["full_name"].lower() != repo.lower(): miss.append(f"app-read: {repo} was renamed to {d['full_name']} (update config.toml)")
     perm = d.get("permissions")      # an App installation token may get no `permissions` in the answer: then unverified, never a block
-    if not isinstance(perm, dict): rep["app_write"] = "unverified"
+    if not isinstance(perm, dict) or (perm.get("pull") is False and not perm.get("push")): rep["app_write"] = "unverified"   # #1089: all-false although the repo was just read
     elif not perm.get("push"): miss.append("app-write: the App cannot write (branch/PR)" if kind != "data" else "app-write: the App cannot write contents")
     rep.update(visibility="private" if d.get("private") else "public", auto_merge=bool(d.get("allow_auto_merge")), mode=mode)
     if claude is None: rep["claude_app"] = "unverified"
@@ -80,7 +80,8 @@ def check_repo(kind, repo, gh, claude, cloud, mode):
         if not d.get("allow_auto_merge"): miss.append("auto-merge: not allowed")
     if d.get("private") is False:
         import interaction_limit as IL
-        e = IL.expiry(json.dumps(gh(f"repos/{repo}/interaction-limits") or {}))
+        v = gh(f"repos/{repo}/interaction-limits")
+        e = None if v is None else IL.expiry(json.dumps(v))   # #1089: unreadable is not expired
         if e is not None:
             rep["limit_days"] = max(0, int((e - time.time()) // 86400)) if e else 0
             if not e or e - time.time() < WARN_DAYS * 86400: miss.append(f"interaction-limit: under {WARN_DAYS} days left")   # no day count in the item: one alarm, not one a day
