@@ -1,5 +1,6 @@
 """#1092: Israel time from the system clock, without a tz database (Git Bash / Windows have none)."""
 import os, subprocess, sys, time
+os.environ["OREN_TEST"] = "1"
 from datetime import datetime, timezone, timedelta
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import israel_time as I
