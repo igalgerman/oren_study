@@ -1,0 +1,132 @@
+"""#895 owner to-do list: keys, projects from config, grouping, every check (present / missing / error), daily reminder, weekly round,
+seed idempotent, no repo name in the code. Run: python3 tools/runner/test_owner_todo.py"""
+import os, re, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+import json, time
+from pathlib import Path
+import owner_todo as T, console_mirror as CM
+
+DAY, NOW = 86400, 1_800_000_000
+# no repo name in the to-do code
+assert not re.search(r"igalgerman/\w", Path(T.__file__).read_text(encoding="utf-8")), "repo name hard-coded in owner_todo.py"
+
+# keys: the same slug in two repos = two keys; the charset passes the console key rule
+k1, k2 = T.make_key("p", "o/a", "s"), T.make_key("p", "o/b", "s")
+assert k1 != k2 and re.fullmatch(r"[\w.:#-]+", k1), (k1, k2)
+# projects: config entries + registry repo; adding a project = one entry
+cfg = {"projects": {"game": {"repos": ["o/game"]}, "newp": {"repos": ["o/n1", "o/n2"]}}}
+pr = T.projects(cfg, {"project": {"infra": {"repo": "o/infra"}, "game": {"repo": "o/old"}}})
+assert pr == {"infra": ["o/infra"], "game": ["o/game", "o/old"], "newp": ["o/n1", "o/n2"]}, pr
+assert T.repo_of("newp", cfg, {"project": {}}) == "o/n1"
+# at most 3 steps
+try: T.build("p", "o/a", 1, "t", "a|b|c|d"); raise SystemExit("4 steps accepted")
+except ValueError: pass
+
+# ---- checks with a fake gh / cloudflare ----
+def ctx(gh=None, cf=None):
+    return T.Ctx(gh=lambda p: (gh or {}).get(p, (1, None)), cf=lambda p: (cf or {}).get(p, (1, None)), now=NOW, cfg={"pages_project": "pg"})
+sec = lambda *names: {"repos/o/a/actions/secrets?per_page=100": (0, {"secrets": [{"name": n} for n in names]})}
+assert T.run_check("secret:X", "o/a", ctx(sec("X", "Y"))) is True
+assert T.run_check("secret:Z", "o/a", ctx(sec("X"))) is False
+assert T.run_check("secret:X", "o/a", ctx()) is None                      # error = stays open
+ia = lambda sel: {"installation/repositories?per_page=1": (0, {"repository_selection": sel})}
+assert T.run_check("app-all", "o/a", ctx(ia("all"))) is True and T.run_check("app-all", "o/a", ctx(ia("selected"))) is False
+assert T.run_check("app-all", "o/a", ctx()) is None
+br = lambda **kw: {"repos/o/a/branches/main/protection": (0, kw)}
+good = {"required_status_checks": {"contexts": ["tests"]}, "enforce_admins": {"enabled": True}}
+assert T.run_check("branch-rule", "o/a", ctx(br(**good))) is True
+assert T.run_check("branch-rule", "o/a", ctx(br(required_status_checks={"contexts": ["tests"]}, enforce_admins={"enabled": False}))) is False
+assert T.run_check("branch-rule", "o/a", ctx(br(required_status_checks={"contexts": ["x"]}, enforce_admins={"enabled": True}))) is False
+il = lambda d: {"repos/o/a/interaction-limits": (0, {"expires_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW + d * DAY))})}
+assert T.run_check("interaction-limit", "o/a", ctx(il(30))) is True and T.run_check("interaction-limit", "o/a", ctx(il(10))) is False
+assert T.run_check("interaction-limit", "o/a", ctx({"repos/o/a/interaction-limits": (0, {})})) is False   # gone
+cf = lambda *n: {"pages/projects/pg": (0, {"result": {"deployment_configs": {"production": {"env_vars": {x: {} for x in n}}}}})}
+assert T.run_check("pages-secret:K", "o/a", ctx(cf=cf("K"))) is True and T.run_check("pages-secret:K", "o/a", ctx(cf=cf("J"))) is False
+assert T.run_check("pages-secret:K", "o/a", ctx()) is None
+assert T.run_check("repo-exists", "o/a", ctx({"repos/o/a": (0, {"id": 1})})) is True
+assert T.run_check("nonsense:1", "o/a", ctx()) == "unknown"
+cm = lambda body, at: {"repos/o/a/issues/5/comments?per_page=100&sort=created&direction=desc": (0, [{"body": body, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))}])}
+item = {"check": "trigger-seen", "repo": "o/a", "issue": 5, "created_at": NOW * 1000}
+assert T.run_item(item, ctx(cm("hi <!-- trigger-run -->", NOW + 60))) is True
+assert T.run_item(item, ctx(cm("hi <!-- trigger-run -->", NOW - 60))) is False      # older than the item
+assert T.run_item(item, ctx(cm("no marker", NOW + 60))) is False
+
+# ---- fake console (D1 behind the API) ----
+class Fake:
+    def __init__(s): s.rows = {}; s.notices = []
+    def http(s, method, url, key, body=None):
+        p = url.split("/api/console")[1].split("?")[0]
+        if p == "/todo":
+            r = s.rows.get(body["key"])
+            if r: r.update({k: body[k] for k in ("title_he", "steps_he", "check", "missing") if k in body}) if r["status"] == "open" else None; return 200, {"ok": True}
+            s.rows[body["key"]] = dict(body, status=body.get("status", "open"), created_at=body.get("created_at", NOW * 1000)); return 200, {"ok": True}
+        if p == "/todo-done":
+            r = s.rows[body["key"]]; r.update(status=body["status"], done_by=body["done_by"]); return 200, {"ok": True}
+        if p == "/todos": return 200, {"todos": [r for r in s.rows.values() if "all" in url or r["status"] == "open"]}
+        if p == "/notices": return 200, {"notices": s.notices}
+        return 404, {}
+fk = Fake(); CM.http = fk.http
+C = {"url": "https://x.test", "push_key": "p", "read_key": "r"}
+sent = []
+
+# ---- add: runs the check once; already done -> not added; second add = exists ----
+it = T.build("game", "o/g", 791, "KID", "a|b", "secret:KID_NAME")
+assert T.add(C, it, ctx(sec("KID_NAME") and {"repos/o/g/actions/secrets?per_page=100": (0, {"secrets": [{"name": "KID_NAME"}]})})) == "done" and not fk.rows
+assert T.add(C, it, ctx({"repos/o/g/actions/secrets?per_page=100": (0, {"secrets": []})})) == "added" and len(fk.rows) == 1
+assert T.add(C, it, ctx()) == "exists" and len(fk.rows) == 1
+
+# ---- tick: passing check closes ONE '✓ title'; failing stays; error stays; new item pings once ----
+fk.rows.clear(); T._save({})
+a = T.build("game", "o/g", 1, "אחד", "x", "secret:A"); b = T.build("infra", "o/i", 2, "שניים", "y", "secret:B"); c3 = T.build("infra", "o/i", 3, "שלוש", "z", "")
+for x in (a, b, c3): T.push(C, x)
+G = {"repos/o/g/actions/secrets?per_page=100": (0, {"secrets": [{"name": "A"}]}), "repos/o/i/actions/secrets?per_page=100": (1, None)}
+assert T.tick(now=NOW, send=sent.append, ctx=ctx(G), c=C) is False
+assert sent == ["✓ אחד"], sent
+assert fk.rows[a["key"]]["status"] == "done" and fk.rows[a["key"]]["done_by"] == "check"
+assert fk.rows[b["key"]]["status"] == "open" and fk.rows[c3["key"]]["status"] == "open"          # error / owner-confirm items stay open
+assert T.tick(now=NOW + 60, send=sent.append, ctx=ctx(G), c=C) is False and sent == ["✓ אחד"]     # not again
+# a new item after the first pass raises ONE count ping
+T.push(C, T.build("data", "o/d", 4, "ארבע", "", "")); sent.clear()
+T.tick(now=NOW + 120, send=sent.append, ctx=ctx(G), c=C); assert sent == ["➕ מחכה לך (3)"], sent
+# a tapped item whose check still fails says what is missing
+fk.rows[b["key"]]["tap_at"] = NOW * 1000; sent.clear()
+T.tick(now=NOW + 180, send=sent.append, ctx=ctx({"repos/o/i/actions/secrets?per_page=100": (0, {"secrets": []})}), c=C)
+assert fk.rows[b["key"]].get("missing") and fk.rows[b["key"]]["status"] == "open"
+
+# ---- daily reminder: once per 24 h, count per project, no titles ----
+fk.rows.clear(); T._save({}); sent.clear()
+for x in (T.build("infra", "o/i", 1, "סוד פרטי א", "", ""), T.build("infra", "o/i", 2, "סוד פרטי ב", "", ""), T.build("game", "o/g", 3, "ג", "", "")): T.push(C, x)
+for r in fk.rows.values(): r["created_at"] = (NOW - 2 * DAY) * 1000
+T.tick(now=NOW, send=sent.append, ctx=ctx(), c=C)
+d = [s for s in sent if s.startswith("⏳")]; assert len(d) == 1 and "infra 2" in d[0] and "game 1" in d[0] and "סוד" not in d[0], sent
+T.tick(now=NOW + 3600, send=sent.append, ctx=ctx(), c=C); assert len([s for s in sent if s.startswith("⏳")]) == 1
+T.tick(now=NOW + DAY + 60, send=sent.append, ctx=ctx(), c=C); assert len([s for s in sent if s.startswith("⏳")]) == 2
+sent.clear(); fk.rows.clear(); T.tick(now=NOW + 5 * DAY, send=sent.append, ctx=ctx(), c=C); assert sent == []   # nothing open: quiet
+
+# ---- weekly: Sunday 20:00 Israel only, once per week ----
+from datetime import datetime
+from zoneinfo import ZoneInfo
+sun = datetime(2026, 11, 29, 20, 5, tzinfo=ZoneInfo("Asia/Jerusalem")).timestamp()    # a Sunday
+assert T.israel_now(sun).weekday() == 6
+fk.rows.clear(); T._save({"seen": [], "daily": sun}); sent.clear()
+T.push(C, T.build("infra", "o/i", 9, "אישור מיזוג", "", "", kind="merge-ok"))
+note = [{"text_he": "בחרתי באפשרות המומלצת", "at": sun * 1000 - 1000}]
+T.tick(now=sun - 4 * 3600, send=sent.append, ctx=ctx(), c=C, notices=note); assert not [s for s in sent if "סיכום" in s]   # 16:05 = too early
+T.tick(now=sun, send=sent.append, ctx=ctx(), c=C, notices=note)
+w = [s for s in sent if "סיכום" in s]; assert len(w) == 1 and "לשנות" in w[0] and "בחרתי" in w[0] and "אישור מיזוג" in w[0], sent
+T.tick(now=sun + 600, send=sent.append, ctx=ctx(), c=C, notices=note); assert len([s for s in sent if "סיכום" in s]) == 1
+
+# ---- seed: idempotent; already-done items are seeded as done ----
+fk.rows.clear(); T._save({})
+cfg2 = {"projects": {"game": {"repos": ["o/g"]}, "data": {"repos": ["o/d"]}, "infra": {"repos": ["o/i"]}}}
+allok = lambda p: (0, {"secrets": [{"name": n} for n in ("PRIVATE_NAMES",)], "repository_selection": "all", "id": 1, "expires_at": "2099-01-01T00:00:00Z",
+                       "required_status_checks": {"contexts": ["tests"]}, "enforce_admins": {"enabled": True}})
+x = T.Ctx(gh=lambda p: allok(p), cf=lambda p: (1, None), now=NOW, cfg={})
+T.projects = lambda cfg=None, reg=None: {"infra": ["o/i"], "game": ["o/g"], "data": ["o/d"]}
+n1 = T.seed(C, x); n2 = T.seed(C, x)
+total = len(json.loads(T.SEED.read_text(encoding="utf-8")))
+assert n1["added"] + n1["done"] == total and n2 == {"added": 0, "done": 0, "exists": total, "failed": 0}, (n1, n2)
+assert len(fk.rows) == total
+done = {r["title_he"] for r in fk.rows.values() if r["status"] == "done"}
+for need in ("PRIVATE_NAMES", "כלל ענף", "מאגר המשחק", "מאגר הנתונים", "All repositories"): assert any(need in t for t in done), (need, done)
+assert all(len(r["steps_he"]) <= 3 for r in fk.rows.values())
+print("ok")

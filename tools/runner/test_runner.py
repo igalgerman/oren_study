@@ -11,6 +11,7 @@ class _NoPregenPopen(_real_popen):                 # #325: fail if any test path
         super().__init__(args, *a, **k)
 _sp.Popen = _NoPregenPopen
 import sys; sys.argv.append("--dry-run")
+import repos; _GAME = repos.GAME; repos.GAME = ""   # #792: this suite is the one-repo mode (game_repo unset); two-repo cases: test_repos.py
 import runner as r
 def I(n, labels, t=None): return {"number": n, "labels": labels, "createdAt": t or f"2026-01-{n:02d}"}
 R = "ready-for-agent"
@@ -795,10 +796,10 @@ def _ci_int(pr_json, auto_rc=(0, "ok"), sha="abc123"):
         if a[:2] == ("pr", "checks"): return 0, '[{"name":"tests","bucket":"pass"}]'
         if a[:2] == ("pr", "merge") and "--auto" in a: return auto_rc
         return 0, ""
-    saved = r.gh, r.run, r.remote.pr_for, r.time.sleep
-    r.gh, r.run, r.remote.pr_for, r.time.sleep = g, (lambda *a, **k: (0, "")), (lambda n, run=None, state="open": (251, "claude/x")), (lambda s: None)
+    saved = r.gh, r.run, r.remote.pr_for, r.remote.pr_where, r.time.sleep
+    r.gh, r.run, r.remote.pr_for, r.remote.pr_where, r.time.sleep = g, (lambda *a, **k: (0, "")), (lambda n, run=None, state="open": (251, "claude/x")), (lambda n, run=None, state="open", repo=None: (251, "claude/x", r.REPO)), (lambda s: None)
     try: res = r.ci_integrate(185, "wt", None, None, sha)
-    finally: r.gh, r.run, r.remote.pr_for, r.time.sleep = saved
+    finally: r.gh, r.run, r.remote.pr_for, r.remote.pr_where, r.time.sleep = saved
     return res, calls
 _ok = '{"isDraft":false,"labels":[]}'
 _res, _c = _ci_int(_ok)
@@ -984,6 +985,30 @@ assert r.burn_fit(_hs[-6:], _now) == {"b": r.GOV["b"], "b0": r.GOV["b0"], "k": r
 assert r.burn_fit([], _now)["fit"] is False and r.burn_fit(_hs, _now + 8 * 3600)["fit"] is False           # nothing in the last 6 h
 _gf = r.governor(_ux(40, 80), _hs, _now, {"stale_s": 900}, busy=3, ready=9); assert _gf["b"] == _ft["b"] and _gf["fit"], _gf       # governor() uses the fit
 assert f"b̂ {_ft['b']:.2f}%/h" in r.governor_text(_gf) and "(prior)" not in r.governor_text(_gf)
+# #988 burn_fit right after the weekly reset: priors until the week % moved >= burn_fit_min_points; a floor/ceiling fit -> priors, logged once
+_pri = {"b": r.GOV["b"], "b0": r.GOV["b0"], "k": r.GOV["k"], "fit": False}
+def _rs(wk_of, n=24):                                  # n passes of 15 min, varying lanes, week % = wk_of(i)
+    return [{"at": _now - (n - i) * 900, "week": wk_of(i), "pct": 0.0, "reset": "R2", "wlanes": 10 + i % 3} for i in range(n)]
+_hr = [{"at": _now - (24 - i) * 900, "week": 60 + i * 0.3, "pct": 0.0, "reset": "R1", "wlanes": 5} for i in range(3)]   # old week, then the reset
+_a = _rs(lambda i: float(i // 8), 21); assert _a[-1]["week"] - _a[0]["week"] < 3                      # just after the reset: 0 -> 2 (integer %)
+assert r.burn_fit(_hr + _a, _now) == _pri, r.burn_fit(_hr + _a, _now)
+_wc = [10.0]
+for _i in range(20): _wc.append(_wc[-1] + (0.40 * (10 + _i % 3) + 0.15) * 0.25)
+_b = _rs(lambda i: _wc[i], 21)                                                       # moved 5+ points: real fit allowed
+_fb = r.burn_fit(_hr + _b, _now); assert _fb["fit"] is True, _fb
+assert r.burn_fit(_rs(lambda i: i * 0.13), _now, {"burn_fit_min_points": 3}) == _pri               # 24 passes move ~3 points; below the minimum: priors
+_flr = _rs(lambda i: i * 0.25)                                                                    # +0.25 per pass whatever the lanes do: b = 0 -> the floor
+_lg = []; _old_log = r.log_line; r.log_line = _lg.append
+_ff = r.burn_fit(_flr, _now); _ff2 = r.burn_fit(_flr, _now); r.log_line = _old_log
+assert _ff == _pri and _ff2 == _pri and len(_lg) == 1 and "floor" in _lg[0], (_ff, _lg)               # priors, logged once
+# #988 fixture 28 Nov 17:00-17:40: week 1%, 10-12 busy lanes, 40 min after the reset -> priors; governor pace and OVERUSE alarm agree
+import usage_alarms as _UA
+_fx = [{"at": _now - (40 - i * 5) * 60, "week": float(i // 6), "pct": None, "reset": "R2", "wlanes": 10 + i % 3, "busy": 10 + i % 3} for i in range(9)]
+_gx = r.governor(_ux(1, 165), _fx, _now, {"stale_s": 900}, busy=11, ready=30)
+assert _gx["b"] == r.GOV["b"] and not _gx["fit"] and _gx["need"] > 0, _gx                    # priors, never the floor 0.02 / b0 2.52 -> need not negative
+_al = [n for n, _, _ in _UA.evaluate({**_gx, "week_reset": _now + 165 * 3600}, 11, _fx, _now, {})[0]]
+assert ("OVERUSE" in _al) == ("ahead of pace" in _gx["why"]), (_al, _gx["why"])              # the same verdict from both
+print("ok #988 burn fit priors after reset")
 print("ok #709 burn fit recovered", {k: round(v, 3) for k, v in _ft.items() if k != "fit"})
 print("ok #705 governor: even pacing, bounds, reserve release, week-only, kind change, replay ends", round(_W, 1))
 # #704 stale / missing reading: hold prev 30 min, then the floor (1); never remote_lanes (_G fallback 4 must not appear)
@@ -1479,21 +1504,22 @@ def _ci_race(merge_out, final_state):
         if a[:2] == ("pr", "merge") and "--auto" in a: return 1, "auto-merge is not allowed"
         if a[:2] == ("pr", "merge") and "--squash" in a: st["merged"] = True; return 1, merge_out
         return 0, ""
-    saved = r.gh, r.run, r.remote.pr_for, r.time.sleep
-    r.gh, r.run, r.remote.pr_for, r.time.sleep = g, (lambda *a, **k: (0, "")), (lambda n, run=None, state="open": (104, "lane/104")), (lambda s: None)
+    saved = r.gh, r.run, r.remote.pr_for, r.remote.pr_where, r.time.sleep
+    r.gh, r.run, r.remote.pr_for, r.remote.pr_where, r.time.sleep = g, (lambda *a, **k: (0, "")), (lambda n, run=None, state="open": (104, "lane/104")), (lambda n, run=None, state="open", repo=None: (104, "lane/104", r.REPO)), (lambda s: None)
     try: return r.ci_integrate(104, "wt", None, None, "abc")
-    finally: r.gh, r.run, r.remote.pr_for, r.time.sleep = saved
+    finally: r.gh, r.run, r.remote.pr_for, r.remote.pr_where, r.time.sleep = saved
 assert _ci_race("Pull request #104 was already merged", "MERGED")[0] == 0
 _res = _ci_race("GraphQL: Head branch was modified. Review and try the merge again.", "OPEN")
 assert _res[0] == 7 and "Head branch was modified" in _res[1], _res                     # the real gh text is in the reason
 print("ok #302 merge failures")
 # #344: no open PR but a merged one -> rc 0; no PR at all -> still 4
 def _ci_nopr(merged):
-    saved = r.gh, r.run, r.remote.pr_for
+    saved = r.gh, r.run, r.remote.pr_for, r.remote.pr_where
     r.gh, r.run = (lambda *a, **k: (0, "")), (lambda *a, **k: (0, ""))
+    r.remote.pr_where = lambda n, run=None, state="open", repo=None: (None, None, None)
     r.remote.pr_for = lambda n, run=None, state="open": (345, "x") if (state == "merged" and merged) else (None, None)
     try: return r.ci_integrate(344, "wt", None, None, "abc")
-    finally: r.gh, r.run, r.remote.pr_for = saved
+    finally: r.gh, r.run, r.remote.pr_for, r.remote.pr_where = saved
 assert _ci_nopr(True)[0] == 0 and "already merged" in _ci_nopr(True)[1]
 assert _ci_nopr(False)[0] == 4
 print("ok #344 already merged PR is done")
@@ -1871,3 +1897,27 @@ try:
     assert r.post_decided(7, 9, "rename x") == [] and len(_sent) == 1
 finally: r.gh = _g0; _tg.send = _t0
 print("ok #901 decided notices")
+
+# --- #978: post_polish never creates on a failed search; concurrent runs end with ONE issue per lane ---
+import threading as _th
+_g0 = r.gh
+_issues, _made = [], []
+def _gh(*a, **k):
+    if a[:2] == ("issue", "list"):
+        if _fail[0]: return 1, "HTTP 502"
+        return 0, json.dumps(list(_issues))
+    if a[:2] == ("issue", "create"):
+        time.sleep(0.05); _made.append(a); n = 900 + len(_made)
+        _issues.append({"number": n, "title": a[a.index("--title") + 1], "labels": []}); return 0, f"https://github.com/x/y/issues/{n}"
+    return 0, ""
+_fail = [True]
+r.gh = _gh
+try:
+    r.post_polish(1, "pack", 5, "a; b")
+    assert _made == [], _made                                # search failed: no new issue
+    _fail[0] = False
+    ts = [_th.Thread(target=r.post_polish, args=(k, "pack", 10 + k, "note")) for k in range(4)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    assert len(_made) == 1, _made                            # four runs at once, one issue
+finally: r.gh = _g0
+print("ok #978 post_polish")
