@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { readFileSync } from 'node:fs'
 import { register } from './register'
 
 const setup = (over: any = {}) => {
@@ -35,7 +36,7 @@ test('turn.step returns next(e) unchanged, also for subagents and odd input', as
 test('status shows model + usage, ignores subagent steps, and never throws', async () => {
   const { hooks, $, status } = setup({
     limits: [{ kind: 'five_hour', percentUsed: 41 }, { kind: 'seven_day', percentUsed: 62 }],
-    usageExtra: { contextPercent: 42 },
+    usageExtra: { context: { window: 200_000, percent: 42 } },
     files: { [`${R}/usage_by_entity.json`]: JSON.stringify({ at: 1_800_000_000, sessions: { s1: { week_pct: 3 } } }) },
   })
   await hooks['session.start']($, { cwd: 'x' }, async (e: any) => e)
@@ -67,4 +68,12 @@ test('inspector window: 4 parts from the cache; stale cache -> ?; inbox keeps to
   expect(fresh).toMatch('owner Qs 2'); expect(fresh).toMatch('PRs wait OK 1'); expect(fresh).toMatch('5h 41%')
   expect(await last(mk('inspector', 1_800_000_000 - 1200))).toMatch('owner Qs ? (20m) \u00b7 PRs wait OK ? (20m)')
   expect(await last(mk('inbox', 1_800_000_000))).toBe('ctx n/a \u00b7 this session n/a (no usage_by_entity data) \u00b7 5h 41% \u00b7 week 62%')
+})
+
+test('plugin manifest name explains itself (the engine prints it as the line prefix)', () => {
+  const m = JSON.parse(readFileSync(new URL('../.claude-plugin/plugin.json', import.meta.url), 'utf8'))
+  expect(m.name).toBe('model-usage')
+  expect(m.description).toMatch('context')
+  expect(m.description).toMatch('inspector')
+  expect(/[\u0590-\u05FF]/.test(JSON.stringify(m))).toBe(false)
 })

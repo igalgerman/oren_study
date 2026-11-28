@@ -1,4 +1,4 @@
-// Pure formatting for the oren-model status line (#850): the "oren-model" mod = the model + usage status line
+// Pure formatting for the model-usage status line (#850): the "model-usage" mod (folder tools/mods/oren-model) = the model + usage status line
 // (model · context window · this session's share of the week · 5h · week), all English (#948).
 export type StatusIn = { model?: string; effort?: string; mine?: number | null; mineWhy?: string; ctx?: number | null; five?: number | null; week?: number | null }
 
@@ -36,14 +36,13 @@ export const shareWhy = (raw: string, id: string, nowMs: number): string => {
   } catch { return 'no usage_by_entity data' }
 }
 
-/** Context-window use in percent from session.usage() (several shapes), else from the hook event; null when unknown. */
+/** Context-window use in percent from session.usage() `context: { tokens?, window, percent? }` (else from the hook event); null when unknown. */
 export const ctxPercent = (usage: unknown, ev?: unknown): number | null => {
   const from = (u: any): number | null => {
-    if (!u || typeof u !== 'object') return null
-    for (const v of [u.contextPercent, u.contextPercentUsed, u.context?.percentUsed, u.context?.percent, u.contextWindow?.percentUsed]) if (num(v)) return v
-    const c = u.contextWindow ?? u.context
-    const used = c?.used ?? c?.tokens ?? u.contextTokens, size = c?.size ?? c?.max ?? c?.limit ?? u.contextWindowSize
-    return num(used) && num(size) && size > 0 ? (100 * used) / size : null
+    const c = u?.context
+    if (!c || typeof c !== 'object') return null
+    if (num(c.percent)) return c.percent
+    return num(c.tokens) && num(c.window) && c.window > 0 ? (100 * c.tokens) / c.window : null
   }
   return from(usage) ?? from(ev)
 }

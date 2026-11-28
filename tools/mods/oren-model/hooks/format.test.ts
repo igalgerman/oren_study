@@ -35,13 +35,13 @@ test('n/a reason: missing, stale, other session', () => {
 })
 
 test('context-window use: usage shapes, event fallback, unknown -> null', () => {
-  expect(ctxPercent({ contextPercent: 42 })).toBe(42)
-  expect(ctxPercent({ context: { percentUsed: 7 } })).toBe(7)
-  expect(ctxPercent({ contextWindow: { used: 50_000, size: 200_000 } })).toBe(25)
-  expect(ctxPercent({}, { contextWindow: { tokens: 100, max: 1000 } })).toBe(10)
+  expect(ctxPercent({ context: { window: 200_000, percent: 42 } })).toBe(42)
+  expect(ctxPercent({ context: { tokens: 1, window: 100, percent: 7 } })).toBe(7)
+  expect(ctxPercent({ context: { tokens: 50_000, window: 200_000 } })).toBe(25)
+  expect(ctxPercent({}, { context: { tokens: 100, window: 1000 } })).toBe(10)
   expect(ctxPercent({ rateLimits: [] })).toBe(null)
   expect(ctxPercent(undefined, null)).toBe(null)
-  expect(ctxPercent({ contextWindow: { used: 5, size: 0 } })).toBe(null)
+  expect(ctxPercent({ context: { tokens: 5, window: 0 } })).toBe(null)
 })
 
 test('session share: stale, bad, unknown', () => {

@@ -1,5 +1,5 @@
 {
-  "name": "oren-model",
+  "name": "model-usage",
   "version": "0.1.0",
-  "description": "Status line: this session's model and effort, its share of the week budget, and the account's 5h / week usage (#850)."
+  "description": "Status line: this session's model and effort, context window use, its share of the week budget, and the account's 5h / week usage; the inspector window shows four parts (#850, #948)."
 }
