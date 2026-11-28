@@ -1983,3 +1983,17 @@ try:
     assert r.silence_line(now=3000 + 100 * 3600).startswith("SILENCE: 0 cloud minutes")
 finally: r.RUNS = _old
 print("ok #1057 silent worker")
+
+# ---- #911 third round: a pass runs under no_wait (it holds pass.lock), head_oid reads without -q ----
+import ghcache as _gc
+_seen = []
+assert _gc.waiting_allowed()
+assert r.one_pass(lambda: _seen.append(_gc.waiting_allowed()) or 0) == 0 and _seen == [False], "one_pass: a rate limit never makes the pass wait inside the lock"
+assert _gc.waiting_allowed(), "outside a pass waiting is allowed again"
+_calls_h = []
+_gh = r.gh
+r.gh = lambda *a, **k: (_calls_h.append(a), (0, '{"headRefOid": "abc123\\n"}'))[1]
+try:
+    assert r.head_oid(7) == "abc123" and _calls_h == [("pr", "view", "7", "--json", "headRefOid")], _calls_h
+finally: r.gh = _gh
+print("ok #911 one_pass no_wait, head_oid without -q")
