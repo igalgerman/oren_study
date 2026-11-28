@@ -8,8 +8,8 @@ def _issue(p):
     return int(m.group(1)) if m else None
 
 def waiting_for_owner(prs, passed):
-    """Open non-draft owner-merge / no-automerge PRs whose issue has a review PASS -> [PR numbers]."""
-    return sorted(p["number"] for p in prs if not p.get("isDraft")
+    """Open non-draft owner-merge / no-automerge PRs whose issue has a review PASS -> [PR numbers]. The cache holds MERGED/CLOSED PRs too."""
+    return sorted(p["number"] for p in prs if p.get("state") == "OPEN" and not p.get("isDraft")
                   and {l.get("name") if isinstance(l, dict) else l for l in p.get("labels") or []} & set(OWNER_ONLY)
                   and _issue(p) in passed)
 

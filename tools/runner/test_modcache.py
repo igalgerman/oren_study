@@ -3,12 +3,13 @@ import os, tempfile, json; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="
 from pathlib import Path
 import modcache as M
 
-pr = lambda n, labels, head="lane/%d", draft=False, body="": {"number": n, "isDraft": draft, "headRefName": head % n if "%d" in head else head,
-                                                                 "body": body, "labels": [{"name": l} for l in labels]}
+pr = lambda n, labels, head="lane/%d", draft=False, body="", state="OPEN": {"number": n, "isDraft": draft, "headRefName": head % n if "%d" in head else head,
+                                                                 "body": body, "state": state, "labels": [{"name": l} for l in labels]}
 prs = [pr(1, ["owner-merge"]), pr(2, ["no-automerge"]), pr(3, ["owner-merge"]), pr(4, []), pr(5, ["owner-merge"], draft=True),
-       pr(6, ["owner-merge"], head="claude/x", body="Fixes igalgerman/oren_study#60")]
+       pr(6, ["owner-merge"], head="claude/x", body="Fixes igalgerman/oren_study#60"),
+       pr(7, ["owner-merge"], state="MERGED"), pr(8, ["no-automerge"], state="CLOSED")]
 # only PASS-reviewed, non-draft, owner-gated PRs count; the issue comes from the lane/<n> branch or the 'Fixes #n' line
-assert M.waiting_for_owner(prs, {1, 2, 5, 60}) == [1, 2, 6], M.waiting_for_owner(prs, {1, 2, 5, 60})
+assert M.waiting_for_owner(prs, {1, 2, 5, 7, 8, 60}) == [1, 2, 6], M.waiting_for_owner(prs, {1, 2, 5, 7, 8, 60})   # merged / closed PRs (7, 8) never count
 assert M.waiting_for_owner(prs, set()) == []
 
 d = Path(tempfile.mkdtemp()); f = d / "inspector_mod.json"

@@ -1,17 +1,19 @@
 import type { Register } from 'claude-code'
-import { accountUsage, fiveReset, inspectorText, readCache, roleOf, sessionShare, statusText } from './format'
+import { accountUsage, ctxPercent, fiveReset, inspectorText, readCache, roleOf, sessionShare, shareWhy, statusText } from './format'
 
 const RUNS = 'C:/work/Oren_study/a/tools/runner/.runs'
 
 export const register: Register = on => {
   let model: string | undefined
   let effort: string | undefined
+  let evCtx: unknown
   let refreshFn: (() => Promise<void>) | undefined
 
   on('turn.step', async function* ($, e: any, next) {
     if (e?.agentId === undefined) {
       if (typeof e?.model === 'string') model = e.model
       effort = typeof e?.effort === 'string' ? e.effort : undefined
+      evCtx = e
       if (refreshFn) void refreshFn()
     }
     return yield* next(e)
@@ -22,17 +24,21 @@ export const register: Register = on => {
     refreshFn = async () => {
       try {
         const now = await $.clock.now()
-        let mine: number | null = null
-        try { mine = sessionShare(await readText(`${RUNS}/usage_by_entity.json`), String(await $.session.id()), now) } catch {}
-        let limits: unknown = []
-        try { limits = (await $.session.usage()).rateLimits } catch {}
-        const { five, week } = accountUsage(limits, await readText(`${RUNS}/usage.json`))
         const id = String(await $.session.id())
+        const usageRaw = await readText(`${RUNS}/usage.json`)
+        const shareRaw = await readText(`${RUNS}/usage_by_entity.json`)
+        const mine = sessionShare(shareRaw, id, now)
+        const mineWhy = shareWhy(shareRaw, id, now)
+        let usage: any = {}
+        try { usage = await $.session.usage() } catch {}
+        const limits = usage?.rateLimits ?? []
+        const ctx = ctxPercent(usage, evCtx)
+        const { five, week } = accountUsage(limits, usageRaw)
         if (roleOf(await readText(`${RUNS}/control_sessions.json`), id) === 'inspector') {
           const c = readCache(await readText(`${RUNS}/inspector_mod.json`), now)
-          $.ui.status(inspectorText({ model, effort, mine, five, week, fiveResetAt: fiveReset(limits, await readText(`${RUNS}/usage.json`)),
+          $.ui.status(inspectorText({ model, effort, mine, mineWhy, ctx, five, week, fiveResetAt: fiveReset(limits, usageRaw),
             ownerQ: c.data?.owner_q, prsWaiting: c.data?.prs_waiting, cacheAge: c.age }))
-        } else $.ui.status(statusText({ model, effort, mine, five, week }))
+        } else $.ui.status(statusText({ model, effort, mine, mineWhy, ctx, five, week }))
       } catch {}
     }
     void refreshFn()
