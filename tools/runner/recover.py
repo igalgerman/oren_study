@@ -27,7 +27,7 @@ ORCH_PROMPT = ("Read ORCHESTRATOR.md and continue as the orchestrator. Open the 
 EXECUTOR_PROMPT = "Read docs/roles/EXECUTOR.md and follow it."   # cwd = the main checkout
 INSPECTOR_PROMPT = ("You are the INSPECTOR of the Oren game multi-agent system. Run `python tools/runner/handoff.py show inspector` first, "
                     "then read C:/work/Oren_study/INSPECTOR_HANDOFF.md and follow it. Your skills live in the repo (.claude/skills/batch, owner-round; diagnosing-bugs in docs/agents/skills): read the SKILL.md or doc directly when you need one. INSPECTOR RULE: you do only the talking, 1-2 command look-ups, filing issues, chat-answer and your handoff; everything else goes to the orchestrator, never straight to the executor.")
-HANDOFF_LINE = "Read your handoff (python tools/runner/handoff.py show {role}) and continue as the {role}."   # #923: first words of every fresh-start prompt
+HANDOFF_LINE = "Read your handoff (python {handoff} show {role}), say in one line that you restarted from it, and continue as the {role}."   # #923: first words of every fresh-start prompt
 
 # ---------- pure logic (test_recover.py) ----------
 def ensure_handoff(path, template):
@@ -41,7 +41,8 @@ def ensure_handoff(path, template):
 def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None):
     """-> (cwd, argv) of the program for orchestrator / inbox / inspector / executor / watchdog."""
     mc = str(main_checkout)
-    hl = lambda r, p: HANDOFF_LINE.format(role=r) + " " + p
+    hpy = str(Path(mc) / "tools" / "runner" / "handoff.py")     # #1087: absolute: the inspector's cwd is the parent folder, not the repo
+    hl = lambda r, p: HANDOFF_LINE.format(role=r, handoff=hpy) + " " + p + (f" The repo is {mc}: run its repo-relative paths from there." if r == "inspector" else "")
     pd = ["--plugin-dir", str(model_dir)] if model_dir else []   # #850: the model + usage status line (not the orchestrator: it has oren-lanes)
     sid = ["--session-id", session_id] if session_id else []   # #924: we know the transcript file of this session
     return {"orchestrator": (mc, [claude, *sid, "--model", "sonnet", "--remote-control", "oren-orchestrator", "--plugin-dir", str(plugin_dir), hl("orchestrator", ORCH_PROMPT)]),
@@ -314,7 +315,9 @@ def refresh(role, d):
     if why: return 4, f"refresh {role}: busy ({why})"
     live = Path(d["live_file"])
     before = live.stat().st_mtime if live.exists() else None
-    d["hc"]("send", addr, "HANDOFF NOW: update your state file, run `python tools/runner/handoff.py save " + role + "`, reply HANDOFF SAVED, start nothing new.")
+    hpy = d.get("handoff_py") or "tools/runner/handoff.py"; sd = d.get("state_dir")      # #1087: absolute paths (the inspector does not run in the repo)
+    where = f"`{Path(sd) / (role + '-state.md')}`" if sd else "your state file"
+    d["hc"]("send", addr, f"HANDOFF NOW: update {where}, run `python {hpy} save {role}`, reply HANDOFF SAVED, start nothing new.")
     d["hc"]("keys", addr, "enter")
     deadline = d["now"]() + d["wait_min"] * 60
     while True:
@@ -349,7 +352,7 @@ def refresh_role(R, role):
         live_file=handoff.live_path(role, R.RUNS), queue=R.CFG.get("executor_queue", ""),
         patterns=R.CFG.get("handoff_busy_patterns", DEFAULT_BUSY_PATTERNS), wait_min=float(R.CFG.get("handoff_wait_min", 5)),
         now=time.time, sleep=time.sleep, tell=lambda to, text: R.hc("send", to, text, timeout=30), log=log,
-        state_file=R.RUNS / "handoff.json"))
+        state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles")))
 
 def refresh_cmd(role):
     R = _R()
