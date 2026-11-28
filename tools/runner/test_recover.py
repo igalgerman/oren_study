@@ -228,6 +228,13 @@ assert slept == [60] and starts() == [], calls
 calls.clear(); W.check_control(lab, now=9000, sleep=slept.append, reread=lambda: lab); assert slept == [60] and starts() == []   # live role: no sleep
 W.R.RUNS = Path(tempfile.mkdtemp(prefix="ctl-"))
 assert rc.missing_control(lab) == [] and rc.missing_control(LIVE) == ["inspector"]
+# #935: claude exited inside its tab: row stays live, agent pwsh.exe, tab '/ inspector' -> dead after the grace; old tab removed, one start
+SHELL = {"name": "", "state": "live", "address": "t:5", "agent": "pwsh.exe", "where": "oren / inspector"}
+assert rc.shell_only(SHELL) and not rc.shell_only(INS) and not rc.shell_only(dict(SHELL, foreground={"argv": ["claude", "--remote-control", "oren-inspector"]}))
+assert rc.missing_control(LIVE + [SHELL]) == ["inspector"] and rc.missing_control(LIVE + [SHELL, INS]) == []
+W.R.RUNS = Path(tempfile.mkdtemp(prefix="ctl-")); calls.clear()
+W.check_control(LIVE + [SHELL], now=7000); assert starts() == [], calls            # first tick: grace
+W.check_control(LIVE + [SHELL], now=7030); assert starts() == [("start", "inspector")] and ("rm", "t:5") in calls, calls
 # #863: role files live in the repo; ensure_handoff creates the live file only when missing
 repo = Path(__file__).resolve().parents[2]
 assert "docs/roles/EXECUTOR.md" in rc.EXECUTOR_PROMPT and (repo / "docs/roles/EXECUTOR.md").is_file()
