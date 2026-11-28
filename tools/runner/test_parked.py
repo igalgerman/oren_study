@@ -34,6 +34,8 @@ prs = [{"number": 400, "headRefName": "lane/65", "title": "x", "body": ""}, {"nu
 qs = {60}
 al = P.parked_alarms(issues, prs, qs, now)
 assert [k for k, _ in al] == ["pk61", "pk74"], al                       # 60 asked, 62 too fresh, 63 dated, 64/65 PR, 66 running, 193/247 tools
+assert "pk64" not in [k for k, _ in P.parked_alarms([I(64, ["manual"], upd=5)], [], set(), now)]   # #1028: manual is parked on purpose, never alarmed
+assert "pk75" in [k for k, _ in P.parked_alarms([I(75, ["later"], upd=5)], [], set(), now)]
 assert al[0][1] == "parked without owner question: #61", al
 assert "date passed" in al[1][1], al
 
@@ -67,17 +69,26 @@ def fake_gh(*a):
     if a[0] == "api": return 0, "[]"
     return 0, ""
 st = {}
-P.tick(fake_gh, told.append, lambda s: None, now=now, questions=lambda: qs, st=st, api=lambda *a: (0, "[]"))
+alarms = []
+P.tick(fake_gh, told.append, lambda s: None, now=now, questions=lambda: qs, st=st, api=lambda *a: (0, "[]"), alarm=lambda *a, **k: alarms.append((*a, k.get('every'))))
 edits = [a for a in calls if a[:2] == ("issue", "edit")]
 assert ("issue", "edit", "50", "--add-label", "ready-for-agent") in edits, edits
 pe = next(a for a in edits if a[2] == "278")
 assert "ready-for-agent" in pe and "P3" in pe and "--body" in pe, pe
 assert any(a[:3] == ("issue", "comment", "50") for a in calls)
-assert len(told) == 1 and "#50" in told[0] and "#278" in told[0] and "parked without owner question: #61" in told[0], told
+assert len(told) == 1 and "#50" in told[0] and "#278" in told[0], told
+assert "parked without owner question" not in told[0], told                           # #1028: parked alarms go through alerts (alarm), not tell
+assert alarms == [("parked", "#61", "parked without owner question: #61", 1440), ("parked", "#74", "parked without owner question: #74 (date passed: 2026-11-20)", 1440)], alarms
 told.clear(); P.tick(fake_gh, told.append, lambda s: None, now=now + 600, questions=lambda: qs, st=st, api=lambda *a: (0, "[]"))
 assert told == [], told                                                               # at most once an hour
 calls.clear(); P.tick(lambda *a: (1, "boom"), told.append, lambda s: None, now=now + 7200, questions=lambda: qs, st=st)
 assert told == []                                                                     # gh error: nothing done
+# --- #1028: alerts.py sends the same parked notice at most once per day (every=1440) ---
+import alerts
+sent = []
+for dt in (0, 3600 * 5, 3600 * 25):
+    alerts.raise_alarm("parked", "#61", "x", now=now + dt, path=P.R.RUNS / "a1028.json", orch_state="live", health={}, every=1440, tell=lambda t: sent.append(t) or 0)
+assert len(sent) == 2, sent                                                           # day 0 sent, +5 h held back, +25 h sent
 print("parked tests OK")
 
 # --- #978: comments are read with the real `gh api` argument shape (no --repo), past the first 100, unreadable = skipped ---
