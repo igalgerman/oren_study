@@ -118,14 +118,16 @@ def token(cfg=None, now=None, post=None, sign=None, sleep=None):
     if d.get("token") and d.get("expires_at", 0) - now > REFRESH: return d["token"]
     if d.get("failed_at") and now - d["failed_at"] < BACKOFF: return ""
     app_id, inst, key = app
-    if not _lock(now, sleep):                          # #912: another process is minting: use its token when it lands
+    import ghcache
+    if not _lock(now, sleep, 0 if ghcache.tick_cap() else 10):                          # #912: another process is minting: use its token when it lands
         d = _read()
         return d["token"] if d.get("token") and d.get("expires_at", 0) - now > 0 else ""
     try:
         d = _read()                                    # a process that held the lock before us may have minted already
         if d.get("token") and d.get("expires_at", 0) - now > REFRESH: return d["token"]
         err = None
-        for k in range(MINT_TRIES):                    # #912: retried before the owner login / a queued record
+        tries = 1 if ghcache.tick_cap() else MINT_TRIES   # #1148: inside a watchdog tick one try, no waits (the tick is bounded; the next tick retries)
+        for k in range(tries):                         # #912: retried before the owner login / a queued record
             try:
                 r = (post or post_token)(f"{API}/app/installations/{inst}/access_tokens", make_jwt(app_id, key, now, sign))
                 tok, exp = r["token"], parse_time(r.get("expires_at"))
@@ -134,9 +136,9 @@ def token(cfg=None, now=None, post=None, sign=None, sleep=None):
                 return tok
             except Exception as e:
                 err = e
-                if k + 1 < MINT_TRIES: (sleep or time.sleep)(MINT_WAIT[min(k, len(MINT_WAIT) - 1)])
+                if k + 1 < tries: (sleep or time.sleep)(MINT_WAIT[min(k, len(MINT_WAIT) - 1)])
         _write({"failed_at": now})
-        _log(now, f"app token mint failed ({MINT_TRIES} tries), gh uses the owner login for {BACKOFF} s: {type(err).__name__}: {err}")
+        _log(now, f"app token mint failed ({tries} tries), gh uses the owner login for {BACKOFF} s: {type(err).__name__}: {err}")
         return ""
     finally: _unlock()
 
