@@ -283,3 +283,21 @@ assert r.dedupe_prs([P(1712, "2026-11-28T09:00:00Z", body="Fixes #6", draft=True
 _runs = r.RUNS; dw.log_double(_runs, 800, "skipped start"); dw.log_double(_runs, 801, "drafted PR", ts=_t.time() - 90000)
 assert dw.count_24h(_runs) == 1
 print("ok #843 one session per issue: fresh branch/live session hold, two PRs -> one kept, double work counted")
+# ---- #1167: a refused head-of-queue issue never takes a lane ----
+iss1167 = lambda n: I(n, ["ready-for-agent", "pack"])
+GV1167 = {"stop": False, "lanes": 1}
+got = r.pass_choice([iss1167(1072), iss1167(1073)], 0, 1, GV1167, 0, lambda n: False, lambda n: "remote", refuse=lambda n: n == 1072)
+assert [c["number"] for c, _ in got] == [1073], got
+got = r.pass_choice([iss1167(1072), iss1167(1073)], 0, 1, GV1167, 0, lambda n: n == 1072, lambda n: "remote")
+assert [c["number"] for c, _ in got] == [1073], got
+assert r.pass_choice([iss1167(1072)], 0, 1, GV1167, 0, lambda n: False, lambda n: "remote", refuse=lambda n: True) == []
+# silent cloud session: reported once
+told = []; r.RUNS = r.RUNS
+import tempfile, pathlib as _pl
+_old = r.RUNS; r.RUNS = _pl.Path(tempfile.mkdtemp())
+try:
+    assert r.stale_session_note(1072, "a cloud session works on it", told.append) is True
+    assert r.stale_session_note(1072, "a cloud session works on it", told.append) is False and len(told) == 1
+    assert r.stale_session_note(5, "branch lane/5 has a commit", told.append) is False
+finally: r.RUNS = _old
+print("ok #1167 refused head-of-queue issue dropped before lanes fill; stale cloud session reported once")
