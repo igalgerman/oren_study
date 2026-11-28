@@ -414,8 +414,7 @@ def console_tick():
 
 def console_msgs_tick():
     """#887: console messages the owner confirmed -> inbox / inspector (shadow unless console_msgs = true), issue numbers back, projects list."""
-    if not BO.due("console_msgs"): return
-    import console; importlib.reload(console)
+    import console; importlib.reload(console)   # no BO.due wait: a failed send is retried next tick (backoff only gives the one alert)
     (BO.failed if console.tick(alarm=alarm) else BO.ok)("console_msgs", alert=tell)
 
 def todo_tick():

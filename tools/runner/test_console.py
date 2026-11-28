@@ -186,4 +186,12 @@ cfg = tomllib.loads((Path(C.__file__).parent / "config.toml").read_text(encoding
 assert isinstance(cfg.get("console_msgs"), bool) and cfg["projects"]["infra"]["inbox"] and cfg["projects"]["game"]["inbox"]
 assert not cfg["projects"]["data"].get("inbox")
 assert 'step("console_msgs_tick", console_msgs_tick)' in (Path(C.__file__).parent / "watchdog.py").read_text(encoding="utf-8")
+# a failed send is retried on the very NEXT tick (no backoff wait), with one alert while it keeps failing
+import importlib, watchdog as W
+ran, told = [], []
+importlib.reload, real_reload = (lambda m: m), importlib.reload
+C.tick, W.tell, W.log = (lambda **k: ran.append(k) or True), told.append, (lambda m: None)
+for _ in range(3): W.console_msgs_tick()
+importlib.reload = real_reload
+assert len(ran) == 3 and ran[0]["alarm"] is W.alarm and len(told) == 1, (len(ran), told)
 print("console tests ok")
