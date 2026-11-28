@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid   # pcload: #293 PC load watch; tester: #618
+import mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework   # pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
@@ -420,7 +420,7 @@ def merge_ok_labels(labels):
 
 def pr_issues(body):
     """Pure (#636): the issues a PR body names with Fixes/Closes/Resolves/Refs #n (a batch PR names several), in order."""
-    return [int(x) for x in re.findall(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?)\s+#(\d+)", body or "")]
+    return [int(x) for x in re.findall(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?)\s*:?\s+(?:#|" + re.escape(REPO) + r"#)(\d+)", body or "")]   # #843: also `Fixes: #n` and the full ref
 
 def gate_refusal(body, check):
     """Pure (#636): check(n) -> none|open|closed|error (owner_q.merge_state). An owner-gated issue whose gate is CLOSED, or an
@@ -1466,6 +1466,57 @@ def open_pr_resumes(chosen, lookup):
             set_resume(n, step, red)
         out.append(c)
     return out
+
+def fresh_probe(n, now=None):
+    """#843: why issue n must not get a new worker ('' = free): a lane/<n> or claude/github-issue-<n>-* branch with a commit in the last 2 h,
+    or a live cloud session (a lock held by a runner process, or a current run with no RESULT line and a comment in the last 2 h).
+    Issues that resume (stored step, pending owner answer, an open non-draft PR) are the #295 path: never held here. gh unreadable -> '' (no news)."""
+    if _resume_file(n, "resume").exists() or pending_answer(n): return ""
+    try:
+        if resume_lookup(n): return ""
+        now = time.time() if now is None else now
+        b = doublework.fresh_branch(remote.branch_dates(n, run), n, now, remote._epoch)
+        if b: return f"branch {b} has a commit in the last {doublework.FRESH_H} h"
+        if FileLock(f"issue-{n}").held_by_other() or remote.live_session(n, run, now): return "a cloud session works on it"
+    except (OSError, ValueError): return ""
+    return ""
+
+def hold_fresh(chosen, probe=None, log=None, record=None):
+    """#843: drop the chosen issues that already have fresh work (fresh_probe): no new worker; the branch/session continues, or the issue waits."""
+    keep, skipped = doublework.skip_fresh(chosen, probe or fresh_probe)
+    for n, why in skipped:
+        (log or log_line)(f"{now()} #{n}: not started: {why} (#843: one session per issue)")
+        (record or (lambda n, w: doublework.log_double(RUNS, n, w)))(n, "skipped start")
+    return keep
+
+def dedupe_prs(prs, mark_draft, comment, record=None):
+    """#843: prs = open PRs (gh JSON: number, isDraft, createdAt, body, comments, commits). Two or more PRs that close the same issue(s):
+    keep the one with a review PASS for its head, else the older; mark each other as draft with ONE comment. Nothing is closed.
+    Returns [(dropped, kept)]."""
+    groups = {}
+    for p in prs:
+        ns = frozenset(doublework.closed_issues(p.get("body"), REPO))
+        if ns: groups.setdefault(ns, []).append(p)
+    out = []
+    for ns, ps in groups.items():
+        if len(ps) < 2: continue
+        view = [{**p, "verdict": pr_resume_info(p)["verdict"]} for p in ps]
+        keep, drop = doublework.keep_one(view)
+        why = "it has a review PASS" if (keep.get("verdict") or "").startswith("VERDICT: PASS") else "it is the older one"
+        for d in drop:
+            if d.get("isDraft"): continue
+            mark_draft(d["number"]); comment(d["number"], doublework.draft_comment(min(ns), keep["number"], why))
+            (record or (lambda n, w: doublework.log_double(RUNS, n, w)))(d["number"], "drafted PR")
+            out.append((d["number"], keep["number"]))
+    return out
+
+def dedupe_open_prs():
+    rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", "number,isDraft,createdAt,body,comments,commits")
+    try: prs = json.loads(out) if rc == 0 and out.strip() else []
+    except ValueError: return []
+    done = dedupe_prs(prs, lambda k: gh("pr", "ready", str(k), "--undo"), lambda k, b: gh("pr", "comment", str(k), "--body", b))
+    for d, k in done: log_line(f"{now()} #843: PR #{d} drafted, PR #{k} kept (two PRs for one issue)")
+    return done
 
 def human_without_question(issues):
     """Pure (#264): blocked + ready-for-human issues (gh JSON with comments) with no QUESTION: line and no PURPLE owner question
@@ -3082,7 +3133,10 @@ def run_pass():
     pairs = pass_now(issues, gv)                  # #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
     wmap = {c["number"]: w for c, w in pairs}
     chosen = [c for c, _ in pairs]
-    if not DRY: chosen = open_pr_resumes(chosen, resume_lookup)     # #295: an issue with an open PR resumes; never a second worker
+    if not DRY:
+        chosen = open_pr_resumes(chosen, resume_lookup)     # #295: an issue with an open PR resumes; never a second worker
+        chosen = hold_fresh(chosen)                          # #843: nor on a fresh lane/<n> or claude/github-issue-<n>-* branch, nor on a live cloud session
+        dedupe_open_prs()                                    # #843: two PRs for one issue: keep one, draft the other
     cutoff = CFG["stuck_hours"] * 3600
     stuck = [i for i in issues if "in-progress" in i["labels"] and not FileLock(f"issue-{i['number']}").held_by_other()
              and (time.time() - datetime.fromisoformat(i["updatedAt"].replace("Z", "+00:00")).timestamp()) > cutoff]

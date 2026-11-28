@@ -16,6 +16,7 @@ import parked as PK         # #282: batch members, manual, later
 import stuck as SK          # #280: leftovers = open issues with no live state
 import usage_entities as UE   # #708: usage per entity
 import tester as TS         # #618: bugs found by the tester vs by the owner
+import doublework as DW     # #843: double work count
 
 OUT = R.RUNS / "dashboard.html"
 STATES = [("running", "Running now"), ("needs_you", "Needs you"), ("blocked", "Blocked"),
@@ -146,6 +147,7 @@ def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset()):
                   "deploys_fail": sum(1 for d in deploys if d["ts"] > now - 86400 and d.get("ok") is False),
                   "stuck": sorted(stuck.items(), key=lambda x: -len(x[1]))[:6]},
         "bug_sources": TS.bug_sources(issues),
+        "double": DW.count_24h(R.RUNS, now),     # #843
         "recent": [{"n": i["number"], "title": i["title"], "at": c, "open_s": c - (created[i["number"]] or c)} for c, i in recent],
     }
 
@@ -256,6 +258,7 @@ def text(m):
              f"PRs not finished by the runner (by hand, or it crashed after merging) ≈ {max(0, m['merged_24h'] - tr['by_runner'])} (recorded: auto-merge {tr['merged_by'].get('auto', 0)}, by hand {tr['merged_by'].get('hand', 0)}); reviews sent back {tr['fixes']} of {tr['fixes'] + tr['passes']}; "
              f"to the orchestrator after 3 RED reviews: {tr.get('red_escalated', 0)}; canary PRs merged {tr.get('canary', 0)} (not counted above)",
              f"Average: build {S.fmt(m['avg_build'])}, review {S.fmt(m['avg_review'])}, start to merge {S.fmt(m['avg_merge'])}",
+             f"double work: {m.get('double', 0)} (24 h)",
              f"Bugs found by the tester: {m['bug_sources']['tester']} · reported by the owner from the live game: {m['bug_sources']['owner']}"]
     d = m["last_deploy"]
     if m.get("privacy"): lines.append(m["privacy"])                     # #783: privacy scrub: on (N names) | no names file · ALARM
@@ -445,7 +448,8 @@ def page(m):
              + tile(len(s["needs_you"]) + len(qs), "need you", "your answer or decision" if s["needs_you"] or qs else "nothing waits for you", "attn" if s["needs_you"] or qs else "")
              + tile(f'{tr["by_runner"]} of {tr["started"]}', "runner finished on its own (24 h)",            # #148: goal 80%
                     ("stuck: " + ", ".join(f"{e(k)} ({len(v)})" for k, v in tr["stuck"][:2])) if tr["stuck"] else "no stuck runs in 24 hours",
-                    "attn" if tr["started"] and tr["by_runner"] / tr["started"] < 0.5 else ""))
+                    "attn" if tr["started"] and tr["by_runner"] / tr["started"] < 0.5 else "")
+             + tile(m.get("double", 0), "double work (24 h)", "second workers or PRs the runner stopped", "attn" if m.get("double") else ""))   # #843
     # 2. needs you (only when something does)
     needs = (f'<section class="card attn"><h2>Needs you <span class="count">{len(s["needs_you"])}</span></h2>'
              f'<p class="sub">These issues wait for your answer or decision. They have no time estimate: they depend on you.</p>'

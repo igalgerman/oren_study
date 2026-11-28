@@ -234,3 +234,52 @@ assert [c["number"] for c in got] == [301, 302, 303] and 303 not in calls, (got,
 assert r.take_resume(301) == "fix" and r.take_resume_verdict(301) == "VERDICT: FIX add test"
 assert r.take_resume(302) == "resolve" and r.take_resume(303) == "merge" and r.take_resume(300) == ""
 print("ok #295 an open PR resumes, no second worker")
+
+# ---- #843: one session per issue ----
+import doublework as dw, time as _t
+NOW = remote._epoch("2026-11-28T12:00:00Z")
+ago = lambda h: _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime(NOW - h * 3600))
+assert dw.fresh_branch([("claude/github-issue-7-ab", ago(1))], 7, NOW, remote._epoch) == "claude/github-issue-7-ab"
+assert dw.fresh_branch([("lane/7", ago(1))], 7, NOW, remote._epoch) == "lane/7"
+assert dw.fresh_branch([("lane/7", ago(3))], 7, NOW, remote._epoch) == ""                 # older than 2 h: not fresh
+assert dw.fresh_branch([("lane/70", ago(1)), ("claude/github-issue-77-x", ago(1))], 7, NOW, remote._epoch) == ""   # other issues
+assert dw.closed_issues(f"FIXES #843 and closes {remote.REPO}#9; Refs #5; resolved: #6", remote.REPO) == [843, 9, 6]
+assert r.pr_issues(f"fixes {remote.REPO}#12") == [12] and remote.fixes("Closes: #5", 5, remote.REPO)
+C = lambda b, t: {"body": b, "createdAt": t}
+STARTED_C = C("Runner: started (pack lane)", ago(1.5))
+assert dw.live_session([STARTED_C], NOW, remote.current_run, remote.state_from, remote._epoch)
+assert not dw.live_session([STARTED_C, C("RESULT: DONE x", ago(1))], NOW, remote.current_run, remote.state_from, remote._epoch)
+assert not dw.live_session([C("Runner: started (x)", ago(5))], NOW, remote.current_run, remote.state_from, remote._epoch)   # dead long ago
+# fresh claude/* branch without a PR -> no start; a free issue starts; the skip is counted for the dashboard
+probe = lambda n: {800: "branch claude/github-issue-800-x has a commit in the last 2 h"}.get(n, "")
+recs = []; logs = []
+got = r.hold_fresh([I(800, ["ready-for-agent"]), I(801, ["ready-for-agent"])], probe, logs.append, lambda n, w: recs.append((n, w)))
+assert [c["number"] for c in got] == [801] and recs == [(800, "skipped start")] and "#800: not started" in logs[0], (got, recs, logs)
+# the real probe: fresh branch via fake gh, an open PR / stored resume is never held
+_bd, _ll, _rl = remote.branch_dates, remote.live_session, r.resume_lookup
+remote.branch_dates = lambda n, run=None: [(f"claude/github-issue-{n}-q", ago(0.5))] if n == 810 else []
+remote.live_session = lambda n, run=None, now=None: n == 811
+r.resume_lookup = lambda n: {"pr": 1} if n == 812 else None
+try:
+    assert "claude/github-issue-810-q" in r.fresh_probe(810, NOW) and "cloud session" in r.fresh_probe(811, NOW)
+    assert r.fresh_probe(812, NOW) == "" and r.fresh_probe(813, NOW) == ""
+finally: remote.branch_dates, remote.live_session, r.resume_lookup = _bd, _ll, _rl
+# two open PRs for one issue: the PASS (or else the older) is kept, the other drafted with one comment, nothing closed
+def P(n, created, verdict="", draft=False, body=None):
+    return {"number": n, "isDraft": draft, "createdAt": created, "body": body or f"Fixes #{n % 100 + 600}", "commits": [{"committedDate": "2026-11-28T09:00:00Z"}],
+            "comments": [{"body": verdict, "createdAt": "2026-11-28T10:00:00Z"}] if verdict else []}
+drafted, said = [], []
+prs = [P(1701, "2026-11-28T08:00:00Z", body="Fixes #843"), P(1702, "2026-11-28T09:00:00Z", "VERDICT: PASS", body=f"closes {remote.REPO}#843"),
+       P(1703, "2026-11-28T09:30:00Z", body="Fixes #900"), P(1704, "2026-11-28T09:40:00Z", body="Refs #843")]
+recs.clear()
+got = r.dedupe_prs(prs, drafted.append, lambda k, b: said.append((k, b)), lambda n, w: recs.append((n, w)))
+assert got == [(1701, 1702)] and drafted == [1701] and len(said) == 1 and "#1702" in said[0][1] and "Nothing is closed" in said[0][1], (got, drafted, said)
+assert recs == [(1701, "drafted PR")]
+drafted.clear(); said.clear()
+got = r.dedupe_prs([P(1710, "2026-11-28T09:00:00Z", body="Fixes #5"), P(1711, "2026-11-28T08:00:00Z", body="fixes #5")], drafted.append, lambda k, b: said.append(k), lambda n, w: None)
+assert got == [(1710, 1711)] and drafted == [1710], got                    # no PASS: the older one stays
+assert r.dedupe_prs([P(1712, "2026-11-28T09:00:00Z", body="Fixes #6", draft=True), P(1713, "2026-11-28T10:00:00Z", body="Fixes #6")], drafted.append, lambda *a: None, lambda *a: None) == [(1713, 1712)]
+# dashboard number
+_runs = r.RUNS; dw.log_double(_runs, 800, "skipped start"); dw.log_double(_runs, 801, "drafted PR", ts=_t.time() - 90000)
+assert dw.count_24h(_runs) == 1
+print("ok #843 one session per issue: fresh branch/live session hold, two PRs -> one kept, double work counted")
