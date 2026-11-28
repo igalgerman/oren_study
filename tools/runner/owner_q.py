@@ -184,6 +184,7 @@ def merge_state(n, issue_comments, question_comments):
     return "open" if gate(n, issue_comments, qs) else "closed"
 
 GATE_TRIES = (LONG_S, LONG_S, LONG_S)               # #908/#912: a read that times out (PC at 100% CPU) is retried, 3 tries, never quick()
+RL_WAITS, RL_CAP = 2, 300                          # #911: waits for a rate-limit reset per try, longest single wait (s)
 GATE_BACKOFF = (5, 15)                              # seconds to wait before retry 2 and 3
 
 def _gate_read(n, secs):
@@ -198,6 +199,12 @@ def gate_read(n, tries=None, backoff=None, sleep=time.sleep):
     for i, secs in enumerate(tries):
         ics, qcs = _gate_read(n, secs)
         if ics is not None and qcs is not None: break
+        for _ in range(RL_WAITS):                        # #911: rate limited -> wait for the reset, read again (never an error while a reset is near)
+            w = ghcache.reset_wait()
+            if not w: break
+            sleep(min(w, RL_CAP))
+            ics, qcs = _gate_read(n, secs)
+            if ics is not None and qcs is not None: return ics, qcs
         if i + 1 < len(tries): sleep(backoff[min(i, len(backoff) - 1)] if backoff else 0)
     return ics, qcs
 

@@ -441,4 +441,23 @@ assert c["open"][0]["comments"][0]["body"].startswith("Runner: started"), "other
 assert sum(x[:3] == ["gh", "api", "graphql"] for x in seen) == 2, "main query + ONE gated query"
 G.RUNS.joinpath("owner_q.json").unlink()
 print("ok #911 refresh query slim + cost logged")
+# ---------- #911 reopened: GraphQL consumers + reset wait ----------
+G.LIMITED.unlink(missing_ok=True)
+assert G.reset_wait(now=NOW) == 0
+G.mark_limited("app", "API rate limit exceeded, retry-after: 120", now=NOW)
+G._save({**G.load(), "rate_owner": {"graphql": [4000, 5000]}})
+assert G.reset_wait(now=NOW + 10) == 0, "owner login has budget: no wait"
+G._save({**G.load(), "rate_owner": {"graphql": [100, 5000]}})
+assert 105 <= G.reset_wait(now=NOW + 10) <= 111, "owner low: wait for the app reset"
+G.mark_limited("owner", "API rate limit exceeded, retry-after: 300", now=NOW)
+assert 105 <= G.reset_wait(now=NOW + 10) <= 111, "both limited: the earlier reset"
+assert G.reset_wait(now=NOW + 1000) == 0
+G.LIMITED.unlink(missing_ok=True)
+G.CALLS.write_text("\n".join([f"{int(NOW)} app watchdog:pr graphql", f"{int(NOW)} app watchdog:pr graphql", f"{int(NOW)} app runner:pr pr_view",
+                              f"{int(NOW)} app remote:api repos/{{o}}/{{r}}/branches/lane/{{n}}", f"{int(NOW)} owner runner:pr pr_view",
+                              f"{int(NOW)} cost refresh graphql_cost=30"]) + "\n")
+rep = G.graphql_report(NOW - 60, NOW + 60)
+assert "watchdog:pr graphql" in rep and "runner:pr pr_view" in rep and "branches" not in rep and "app watchdog:pr graphql" in rep, rep
+assert "refresh cost: 30 points" in rep, rep
+print("ok #911 reset wait + graphql report")
 print("ALL ghcache tests passed")
