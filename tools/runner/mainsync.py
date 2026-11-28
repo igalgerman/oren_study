@@ -8,6 +8,7 @@ Sends wait until the session is idle (done/idle, never into an open menu) and li
 reload after the same merge never loses them."""
 import ast, json, time
 import runner as R
+import repos
 
 STATE = R.RUNS / "mainsync.json"
 BEHIND_MIN, SKIPS, AGAIN_MIN = 10, 2, 60
@@ -17,7 +18,7 @@ RECOVER = "tools/runner/recover.py"
 READS = {"CLAUDE.md": ("orchestrator", "inbox"), "ORCHESTRATOR.md": ("orchestrator",)}   # file -> sessions that read it at start
 
 # ---------- pure ----------
-def health(st, info, now):
+def health(st, info, now, path=None):
     """Pure: -> (new state, alarm text or None). info from R.sync_main: act pull|none|skip|fail|net, behind (None = unknown), why, dirty."""
     st, act, behind = dict(st), info.get("act"), info.get("behind")
     if act in ("pull", "none") or behind == 0:
@@ -31,12 +32,12 @@ def health(st, info, now):
     if not (late or st.get("skips", 0) >= SKIPS) or now - st.get("alarmed", -1e18) < AGAIN_MIN * 60:
         return st, None
     st["alarmed"] = now
-    parts = [f"MAIN SYNC (#326): the main checkout {R.MAIN_CHECKOUT} is "
+    parts = [f"MAIN SYNC (#326): the {"game" if path else "main"} checkout {path or R.MAIN_CHECKOUT} is "
              + (f"{st['behind']} commits behind origin/main" if st.get("behind") else "not synced with origin/main")
              + f" for {int((now - st['since']) / 60)} min"]
     if st.get("skips"): parts.append(f"sync skipped {st['skips']} times in a row: {st.get('why') or '?'}")
     if st.get("dirty"): parts.append("dirty files: " + ", ".join(st["dirty"][:20]) + (" ..." if len(st["dirty"]) > 20 else ""))
-    parts.append("commit, stash or revert them in the main checkout; the watchdog then fast-forwards it by itself")
+    parts.append(f"commit, stash or revert them in the {'game' if path else 'main'} checkout; the watchdog then fast-forwards it by itself")
     return st, ". ".join(parts) + "."
 
 def reload_plan(files, old_inbox, new_inbox):
@@ -55,14 +56,26 @@ def reload_plan(files, old_inbox, new_inbox):
         else: plan["inbox"] = [text]
     return plan
 
+def _ev(node):
+    """Pure: evaluate a string expression made of literals, '+' and repos.<NAME> (the only forms INBOX_PROMPT uses); anything else raises ValueError."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str): return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add): return _ev(node.left) + _ev(node.right)
+    if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "repos"
+            and node.attr in ("INFRA", "GAME", "DATA")):
+        return str(getattr(repos, node.attr))
+    if isinstance(node, ast.JoinedStr):
+        return "".join(_ev(v.value) if isinstance(v, ast.FormattedValue) and v.format_spec is None and v.conversion == -1 else _ev(v) for v in node.values)
+    raise ValueError("not evaluable")
+
 def inbox_prompt(src):
-    """Pure: the INBOX_PROMPT string literal in a recover.py source ('' if none)."""
+    """Pure: the INBOX_PROMPT of a recover.py source, rendered as a fresh inbox gets it (repo name filled in).
+    '' = no INBOX_PROMPT in the source; None = cannot be evaluated (never fall back to the source text)."""
     try: tree = ast.parse(src)
-    except (SyntaxError, ValueError): return ""
+    except (SyntaxError, ValueError): return None
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "INBOX_PROMPT" for t in node.targets):
-            try: return str(ast.literal_eval(node.value))
-            except ValueError: return ast.get_source_segment(src, node.value) or ""
+            try: return _ev(node.value)
+            except ValueError: return None
     return ""
 
 def deliver(pending, status_of, send):
@@ -95,6 +108,13 @@ def status_of(name):
     s = d.get("status") or {}
     return s.get("state") if isinstance(s, dict) else s
 
+def after_game(info, now, say, log, path):
+    """#793: the GAME checkout (config `game_checkout`) gets the same behind / dirty alarm; no reloads (nothing reads its prompts)."""
+    st = load()
+    st["game_health"], alarm = health(st.get("game_health") or {}, info, now, path=path)
+    if alarm: say(alarm); log(alarm)
+    save(st)
+
 def after_sync(info, now, say, log):
     """After one sync: health alarm (say = orchestrator + inspector) and, after a pull, the reload sends to queue."""
     st = load()
@@ -103,7 +123,13 @@ def after_sync(info, now, say, log):
     if info.get("act") == "pull" and info.get("changed"):
         files = info["changed"]
         old = new = ""
-        if RECOVER in files: old, new = inbox_prompt(show(info["old"], RECOVER)), inbox_prompt(show(info["new"], RECOVER))
+        if RECOVER in files:
+            old, new = inbox_prompt(show(info["old"], RECOVER)), inbox_prompt(show(info["new"], RECOVER))
+            if new is None:      # cannot be evaluated: ONE alarm, never the source text
+                msg = "MAIN SYNC (#326): INBOX_PROMPT in tools/runner/recover.py cannot be evaluated; the inbox got no re-read message. Fix the prompt expression."
+                say(msg); log(msg)
+                new = old
+            elif old is None: old = ""
         pend = st.get("pending") or {}
         for name, msgs in reload_plan(files, old, new).items():
             pend[name] = pend.get(name, []) + [m for m in msgs if m not in pend.get(name, [])]
