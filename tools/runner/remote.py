@@ -188,6 +188,25 @@ def life(n, run=sh):
 
 PR_URL = re.compile(r"/pull/(\d+)")
 
+def branch_dates(n, run=sh):
+    """#843: [(branch, iso date of its head commit)] of lane/<n> and claude/github-issue-<n>-* (INFRA). Raises OSError when gh fails."""
+    out = []
+    for pre in (f"lane/{n}", f"claude/github-issue-{n}-"):
+        rc, o = run(["gh", "api", f"repos/{REPO}/git/matching-refs/heads/{pre}"])
+        if rc != 0: raise OSError(f"gh api refs: {o[:100]}")
+        for x in json.loads(o or "[]"):
+            sha = (x.get("object") or {}).get("sha", "")
+            rc, d = run(["gh", "api", f"repos/{REPO}/commits/{sha}", "--jq", ".commit.committer.date"])
+            if rc == 0 and d.strip(): out.append((x.get("ref", "").removeprefix("refs/heads/"), d.strip()))
+    return out
+
+def live_session(n, run=sh, now=None):
+    """#843: True when issue n's current run has no RESULT/QUESTION line and its newest comment is under 2 h old. Raises OSError when gh fails."""
+    import time, doublework
+    rc, out = run(["gh", "issue", "view", str(n), "--repo", REPO, "--json", "comments"])
+    if rc != 0: raise OSError(f"gh issue view: {out[:100]}")
+    return doublework.live_session(json.loads(out).get("comments", []), time.time() if now is None else now, current_run, state_from, _epoch)
+
 def fixes(body, n, repo=None):
     """#246: the PR body says Fixes/Closes/Resolves #n (not #n0); #453: or Refs #n (a PR that must not close its issue).
     #792: or the full ref `<infra>#n`. A bare #n counts only for a PR in INFRA (repo None or INFRA): in a GAME PR it names a GAME number."""
@@ -195,7 +214,7 @@ def fixes(body, n, repo=None):
     pre = (r"(?:" + full + r")" if full else "") + (r"|#" if repo in (None, REPO) else "")
     pre = pre.lstrip("|")
     if not pre: return False
-    return bool(re.search(rf"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?|refs?)\s+(?:{pre}){n}(?!\d)", body or "", re.I))
+    return bool(re.search(rf"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?|refs?)\s*:?\s+(?:{pre}){n}(?!\d)", body or "", re.I))
 
 def _json(rc, out, default):
     try: return json.loads(out) if rc == 0 and out.strip() else default
