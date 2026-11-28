@@ -1,5 +1,5 @@
 """#710 usage alarms: the owner hears early when the week budget is wasted or about to run out, one fix per alarm.
-Rules (pure, evaluate()): UNDERUSE, IDLE, BEHIND, OVERUSE, STALE, PLAN CHANGED (info only). Inputs: the governor dict
+Rules (pure, evaluate()): UNDERUSE, STOPPED, IDLE, BEHIND, OVERUSE, STALE, PLAN CHANGED (info only). Inputs: the governor dict
 (.runs/governor.json: week_pct, week_reset, need, n_hi, lanes, b, b0, mode, stale_since), the last busy-lane count and the
 usage_hist samples. Sent by the watchdog's usage_tick (watchdog tell + Telegram), each rule at most once per `every_h` hours;
 active alarms are kept in .runs/usage_alarms.json and appended to the governor line (panel + dashboard). Never fixes anything."""
@@ -11,7 +11,8 @@ RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 try: _C = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
 except Exception: _C = {}
 CFG = {"every_h": float(_C.get("usage_alarm_every_h", 3)), "underuse": float(_C.get("usage_underuse_pct", 94)),
-       "idle_min": float(_C.get("usage_idle_min", 20)), "behind_ratio": float(_C.get("usage_behind_ratio", 0.5)),
+       "idle_min": float(_C.get("usage_idle_min", 20)), "stopped_min": float(_C.get("usage_stopped_min", 15)),
+       "behind_ratio": float(_C.get("usage_behind_ratio", 0.5)),
        "behind_h": float(_C.get("usage_behind_h", 3)), "overuse": float(_C.get("usage_overuse_pct", 100))}
 STATE = "usage_alarms.json"
 
@@ -32,7 +33,13 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None):
     if mode and st.get("mode") and mode != st["mode"] and "none" not in (mode, st["mode"]):
         out.append(("PLAN CHANGED", f"The usage buckets changed: {st['mode']} -> {mode}. Fix: none needed, the governor re-plans by itself (info only)", True))
     if mode: st["mode"] = mode
-    if live and live[0] > 0 and live[1] < live[2]:
+    if live and live[0] > 0 and live[1] == 0:                    # #1137: nothing runs at all, whatever the lane count says (also 0 lanes)
+        st.setdefault("stopped_since", now)
+        if now - st["stopped_since"] >= cfg["stopped_min"] * 60:
+            out.append(("STOPPED", f"Nothing is running for {(now - st['stopped_since']) / 60:.0f} min while {live[0]} issue(s) are ready ({live[2]} lanes). "
+                                   "Fix: check the governor line and the pass; force lanes with runner.py --lanes-mode <N>", False))
+    elif live is not None: st.pop("stopped_since", None)         # GitHub unreadable (None): the clock stays
+    if live and live[0] > 0 and 0 < live[1] < live[2]:
         st.setdefault("idle_since", now)
         if now - st["idle_since"] > cfg["idle_min"] * 60:
             out.append(("IDLE", f"{live[1]} of {live[2]} lanes busy for {(now - st['idle_since']) / 60:.0f} min while {live[0]} issue(s) are ready. "

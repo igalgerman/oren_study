@@ -152,3 +152,53 @@ for p in (r.resolve_prompt(5, ["a"]), r.remote_resolve_prompt(5, ["a"]), r.remot
 assert "build_talents.py" in r.REBUILD and "oren2/index.html" in r.REBUILD and "oren2/cf/public/index.html" in r.REBUILD
 assert "merg" in r.REBUILD and "same push" in r.REBUILD
 print("ok #594 prompts say rebuild after merging main")
+
+# #1137: a P0/P1 fix of the runner: the one review starts while CI still runs (nothing reads CI before it), the merge needs both,
+# and start->merge minutes are logged
+import json, time
+def flow(verdict, ci_rc=0, labels=("P0", "pack"), path="tools/runner/runner.py", n=1137):
+    seen = []
+    class Tester:
+        def gate(self, *a, **k): return "merge", "T0", ""
+    def fake_gh(*a, **k):
+        if a[:2] == ("pr", "checks"): seen.append("ci-read")
+        return 0, "{}"
+    def fake_ci(*a, **k):
+        seen.append("ci+merge"); return ci_rc, "merged" if not ci_rc else "CI timed out"
+    merged_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 5))
+    fakes = {"gh": fake_gh, "run": lambda *a, **k: (0, ""), "set_labels": lambda *a, **k: None, "ensure_pr_ready": lambda n: 9,
+             "mech_update": lambda *a, **k: (0, "", ""), "head_oid": lambda pr: "a" * 40, "branch_of": lambda n: f"lane/{n}",
+             "remote_worker": lambda *a, **k: "RESULT: DONE", "remote_review": lambda *a, **k: (seen.append("review") or (verdict, verdict)),
+             "fresh_tester": Tester, "pr_diff": lambda pr: "", "find_pr": lambda n: 9, "live": lambda name: False, "ci_integrate": fake_ci,
+             "block": lambda *a: seen.append("blocked"), "find_pr_merged": lambda n: True, "deploy_main": lambda log: "deployed",
+             "sync_main": lambda log: "", "finish_issue": lambda *a, **k: True, "live_proof": lambda: (None, ""), "merged_proof": lambda n: "",
+             "start_pregen": lambda log: "", "remove_worktree": lambda *a: None, "close_windows": lambda n: None}
+    rfakes = {"checkout_for": lambda repo: (str(repo_dir), "", ""), "pr_where": lambda *a, **k: (9, f"lane/{n}", r.REPO),
+              "find_pr": lambda *a, **k: {"number": 9, "files": [{"path": path}], "mergedAt": merged_at}}
+    saved = {k: getattr(r, k) for k in fakes}; rsaved = {k: getattr(r.remote, k) for k in rfakes}
+    set_email = r.gitid.set_email
+    for k, v in fakes.items(): setattr(r, k, v)
+    for k, v in rfakes.items(): setattr(r.remote, k, v)
+    r.gitid.set_email = lambda *a, **k: None
+    (r.RUNS / "stats.jsonl").write_text(json.dumps({"ts": int(time.time()) - 23 * 60, "issue": n, "event": "start"}) + "\n")   # an earlier run of this issue
+    (r.RUNS / "runner.log").write_text("")
+    try: out = r.process_locked({"number": n, "labels": list(labels), "createdAt": "", "body": ""}, "remote")
+    finally:
+        for k, v in saved.items(): setattr(r, k, v)
+        for k, v in rsaved.items(): setattr(r.remote, k, v)
+        r.gitid.set_email = set_email
+    events = [json.loads(l) for l in (r.RUNS / "stats.jsonl").read_text().splitlines()]
+    return out, seen, [e for e in events if e["event"] == "runner_fix_merge"], (r.RUNS / "runner.log").read_text(encoding="utf-8")
+repo_dir = Path(tempfile.mkdtemp(prefix="flow-1137-"))
+for p in ("P0", "P1"):
+    out, seen, ev, log = flow("VERDICT: PASS", labels=(p, "pack"))
+    assert out.startswith("DONE") and seen == ["review", "ci+merge"], (out, seen)
+    assert len(ev) == 1 and ev[0]["minutes"] == 23, ev
+    assert f"runner fix #1137 ({p}): start->merge 23 min" in log, log
+out, seen, ev, log = flow("")                                    # no VERDICT: no merge, whatever CI says
+assert out.startswith("BLOCKED") and "ci+merge" not in seen and not ev, (out, seen)
+out, seen, ev, log = flow("VERDICT: PASS", ci_rc=7)              # PASS but CI not green: not merged
+assert out.startswith("BLOCKED") and seen[:2] == ["review", "ci+merge"] and not ev, (out, seen)
+assert not flow("VERDICT: PASS", labels=("P2", "pack"))[2]       # only P0/P1
+assert not flow("VERDICT: PASS", path="oren2/talents.js")[2]     # only fixes of the runner
+print("ok #1137 parallel review, merge needs both, start->merge logged")
