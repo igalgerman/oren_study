@@ -53,6 +53,14 @@ class quick:
         return self
     def __exit__(self, *a): _TICK.deadline = self.prev
 
+class no_wait:
+    """#911: inside, a rate limit is never waited for: a limited identity is not called again, a limit hit ends the call (rc 1, the rate-limit text) and the
+    caller gives up at once. A runner pass wraps itself in it, so it never holds pass.lock while it waits for a reset (the next pass retries)."""
+    def __enter__(self): self.prev = getattr(_TICK, "nowait", False); _TICK.nowait = True; return self
+    def __exit__(self, *a): _TICK.nowait = self.prev
+
+def waiting_allowed(): return not getattr(_TICK, "nowait", False)
+
 def quick_left():
     """Seconds left inside quick(), else None."""
     d = getattr(_TICK, "deadline", None)
@@ -176,6 +184,10 @@ def endpoint_of(cmd):
         return "_".join(str(x) for x in cmd[1:3] if not str(x).startswith("-"))[:40] + tag
     except Exception: return ""
 
+def log_cost(label, cost, now=None):
+    """#911: the GraphQL points one read of `label` (refresh, gate, ...) cost, from its own `rateLimit{cost}`; `ghcache.py graphql` sums them per label."""
+    if cost is not None: _append(CALLS, f"{now if now is not None else time.time():.0f} cost {label} graphql_cost={int(cost)}")
+
 def note_call(now=None, who="app", caller=None, endpoint=""):
     _append(CALLS, f"{now if now is not None else time.time():.0f} {who} {caller or caller_of(['gh'])}" + (f" {endpoint.replace(' ', '_')}" if endpoint else ""))
 
@@ -229,15 +241,15 @@ def _is_graphql(ep): return bool(ep) and (ep == "graphql" or not ep.startswith(G
 def graphql_report(t0, t1):
     """#911: who spends the GraphQL budget between t0 and t1: calls per identity + caller + endpoint (`gh api graphql` and the
     `gh pr/issue ...` commands; REST endpoints are left out), then the points of the cache refreshes."""
-    tot, cost = {}, 0
+    tot, cost = {}, {"refresh": 0}
     for t, who, caller, ep in _calls():
         if t0 <= t <= t1 and _is_graphql(ep):
             k = f"{who} {caller} {ep}"; tot[k] = tot.get(k, 0) + 1
     for l in _lines(CALLS):
-        m = re.match(r"(\d+(?:\.\d+)?) cost refresh graphql_cost=(\d+)", l)
-        if m and t0 <= float(m[1]) <= t1: cost += int(m[2])
+        m = re.match(r"(\d+(?:\.\d+)?) cost (\S+) graphql_cost=(\d+)", l)
+        if m and t0 <= float(m[1]) <= t1: cost[m[2]] = cost.get(m[2], 0) + int(m[3])
     rows = ["GraphQL calls by identity, caller, endpoint:"] + [f"{n:6d}  {k}" for k, n in sorted(tot.items(), key=lambda x: (-x[1], x[0]))[:15]]
-    return "\n".join(rows + [f"refresh cost: {cost} points"])
+    return "\n".join(rows + [f"{k} cost: {v} points" for k, v in sorted(cost.items(), key=lambda x: (-x[1], x[0]))])
 
 def _ts_ok(line, since):
     try: return float(line.split()[0]) >= since
@@ -311,7 +323,7 @@ def _query(run, full, open_cur=None, closed_cur=None, want_open=True, want_close
     try:
         data = json.loads(out)["data"]
         cost = (data.get("rateLimit") or {}).get("cost")
-        if cost is not None: _append(CALLS, f"{time.time():.0f} cost refresh graphql_cost={cost}")   # #911: measured, `ghcache.py top` shows it
+        log_cost("refresh", cost)                                       # #911: measured, `ghcache.py graphql` shows it
         return {**data["repository"], "game": data.get("game")} if data.get("game") else data["repository"]   # #792: GAME's PRs ride in the same call
     except (ValueError, KeyError, TypeError): raise RuntimeError(f"gh graphql: unexpected answer {out.strip()[:200]}")
 
@@ -322,7 +334,7 @@ def refresh_costs(minutes=60, now=None):
     for l in _lines(CALLS):
         f = l.split()
         try:
-            if len(f) >= 4 and f[1] == "cost" and f[3].startswith("graphql_cost=") and now - 60 * minutes <= float(f[0]): out.append(int(f[3].split("=", 1)[1]))
+            if len(f) >= 4 and f[1] == "cost" and f[2] == "refresh" and f[3].startswith("graphql_cost=") and now - 60 * minutes <= float(f[0]): out.append(int(f[3].split("=", 1)[1]))
         except ValueError: pass
     return out
 
@@ -536,7 +548,10 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
             if hit: return hit
     ids = [(who, raw)] + ([(OTHER.get(who, "owner"), alt)] if alt else [])
     if alt and is_limited(ids[0][0]) and not is_limited(ids[1][0]): ids.reverse()   # the free budget first (reads and writes)
-    caller, tries = caller_of(cmd), 1 if tick_cap() else TRIES
+    if not waiting_allowed():                                    # #911: a pass: only a free identity, one try, no sleep
+        ids = [x for x in ids if not is_limited(x[0], now)]
+        if not ids: return 1, "API rate limit exceeded: limited until the reset, the pass does not wait (#911)"
+    caller, tries = caller_of(cmd), 1 if tick_cap() or not waiting_allowed() else TRIES
     rc, out = 1, ""
     for k in range(tries):
         for j, (name, fn) in enumerate(ids):
