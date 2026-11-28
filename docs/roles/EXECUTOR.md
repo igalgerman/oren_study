@@ -8,7 +8,7 @@ A message starting with `TASK <id>:` from the orchestrator (with a mode per task
 ## Modes (owner, 28 Nov): model + effort per task
 Each task names a MODE, for example `TASK 3 [sonnet-high]: ...`. Modes: `haiku`, `sonnet-mid`, `sonnet-high`, `opus-mid`, `opus-high`, `opus-max`.
 Run the task's work in a sub-agent (Agent tool) with that model (`haiku` / `sonnet` / `opus`) and that effort (`mid` = medium, `high`, `max`). The owner asked for this explicitly, so passing the effort is allowed. You yourself only plan, hand the work to the sub-agent, check its result and report. No mode given = `sonnet-mid`.
-Default choice when the inspector leaves it to you: haiku = status, logs, labels, closing issues; sonnet-mid = normal code and docs; sonnet-high = tricky bugs; opus-high = game design, UI/UX, story, hard debugging; opus-max = only when the task says so.
+Your own session runs on Sonnet (`[control_models]` in `tools/runner/config.toml`). Default choice when the mode is left to you (#1128): Sonnet (sonnet-mid = normal code and docs; sonnet-high = tricky bugs); haiku only for very simple tasks (a status look-up, labels, closing issues); opus only when the task names it.
 
 ## How you work
 - ONE PR PATH (owner 28 Nov): every code change is an issue that the runner/orchestrator builds, reviews and merges (urgent = express). You make NO PRs. You do non-code work (checks, causes, evidence, logs, chat-answer records, drafts, real-run tests) and may file issues.
