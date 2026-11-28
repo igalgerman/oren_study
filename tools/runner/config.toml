@@ -104,6 +104,14 @@ control_error_patterns = ["limit reached", "usage limit", "rate.?limit", "overlo
 console_answers = false
 console_project = "oren"
 
+# #1128 model + effort of each control session. EVERY restart path reads this when it starts one (recover.start_control: watchdog refresh,
+# closed or finished tab, recover.cmd, orchestrator.cmd). effort "" = no --effort flag (the session default). A change is logged in .runs/handoff.log.
+[control_models]
+orchestrator = { model = "sonnet", effort = "" }       # the owner decides; unchanged until he is asked
+inbox = { model = "sonnet", effort = "" }
+inspector = { model = "sonnet", effort = "medium" }
+executor = { model = "sonnet", effort = "medium" }     # Opus only for a task that names it (docs/roles/EXECUTOR.md)
+
 # #895 owner to-do list: projects and their repos (owner_todo.py). A project's repo from projects.toml is added automatically (infra = that one);
 # list here the repos that are not in the registry yet. Adding a project = one block.
 [projects.game]

@@ -9,7 +9,7 @@ The WHOLE recovery after a restart (planned freeze #139, or a crash), in order:
   6. starts the watchdog when missing (it starts the runner passes), then reports in ONE issue comment (recover_issue) and to the orchestrator
 Also (#27, also with --open): herdr's sound setting from sounds.py (blocked and done sound different).
 Usage: python recover.py [--install | --open]   (--open = tools/orchestrator.cmd, #25: steps 1-4 + watchdog only)"""
-import json, os, re, shutil, sys, time, uuid
+import json, os, re, shutil, sys, time, tomllib, uuid
 import repos
 from pathlib import Path
 
@@ -38,17 +38,30 @@ def ensure_handoff(path, template):
     p.write_bytes(Path(template).read_bytes())
     return True
 
-def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None):
-    """-> (cwd, argv) of the program for orchestrator / inbox / inspector / executor / watchdog."""
+def role_model(role, models=None):
+    """#1128: (model, effort) of a control role from [control_models] (config.toml). No entry = sonnet; effort "" = no --effort flag."""
+    m = (models or {}).get(role) or {}
+    return m.get("model") or "sonnet", m.get("effort") or ""
+
+def control_models(R):
+    """#1128: [control_models] as config.toml says NOW (a long-running watchdog loaded R.CFG at its start); unreadable -> R.CFG."""
+    try: return tomllib.loads((Path(R.HERE) / "config.toml").read_text(encoding="utf-8"))["control_models"]
+    except (OSError, ValueError, KeyError): return R.CFG.get("control_models", {})
+
+def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None, models=None):
+    """-> (cwd, argv) of the program for orchestrator / inbox / inspector / executor / watchdog. models = [control_models]."""
     mc = str(main_checkout)
     hpy = str(Path(mc) / "tools" / "runner" / "handoff.py")     # #1087: absolute: the inspector's cwd is the parent folder, not the repo
     hl = lambda r, p: HANDOFF_LINE.format(role=r, handoff=hpy) + " " + p + (f" The repo is {mc}: run its repo-relative paths from there." if r == "inspector" else "")
     pd = ["--plugin-dir", str(model_dir)] if model_dir else []   # #850: the model + usage status line (not the orchestrator: it has oren-lanes)
     sid = ["--session-id", session_id] if session_id else []   # #924: we know the transcript file of this session
-    return {"orchestrator": (mc, [claude, *sid, "--model", "sonnet", "--remote-control", "oren-orchestrator", "--plugin-dir", str(plugin_dir), hl("orchestrator", ORCH_PROMPT)]),
-            "inbox": (mc, [claude, *sid, "--model", "sonnet", "--remote-control", "oren-inbox", *pd, hl("inbox", INBOX_PROMPT)]),
-            "inspector": (str(Path(mc).parent), [claude, *sid, "--model", "opus", "--remote-control", "oren-inspector", *pd, hl("inspector", INSPECTOR_PROMPT)]),
-            "executor": (mc, [claude, *sid, "--model", "opus", "--remote-control", "oren-executor", *pd, hl("executor", EXECUTOR_PROMPT)]),
+    def cl(role, *rest):
+        model, effort = role_model(role, models)
+        return [claude, *sid, "--model", model, *(["--effort", effort] if effort else []), "--remote-control", f"oren-{role}", *rest]
+    return {"orchestrator": (mc, cl("orchestrator", "--plugin-dir", str(plugin_dir), hl("orchestrator", ORCH_PROMPT))),
+            "inbox": (mc, cl("inbox", *pd, hl("inbox", INBOX_PROMPT))),
+            "inspector": (str(Path(mc).parent), cl("inspector", *pd, hl("inspector", INSPECTOR_PROMPT))),
+            "executor": (mc, cl("executor", *pd, hl("executor", EXECUTOR_PROMPT))),
             "watchdog": (mc, [python, str(watchdog)])}[name]
 
 def hc_run_args(name, cwd, argv, space_id=""):
@@ -274,21 +287,36 @@ def start_control(R, name, space_id=None):
         try: ensure_handoff(R.CFG.get("inspector_handoff", "C:/work/Oren_study/INSPECTOR_HANDOFF.md"), Path(mc) / "docs" / "roles" / "INSPECTOR_HANDOFF.template.md")
         except OSError as e: print("handoff not created:", e)
     sid = str(uuid.uuid4()) if name in CONTROL else None
+    models = control_models(R)
     cwd, argv = control_argv(name, mc, Path(mc) / "tools" / "mods" / "oren-lanes", shutil.which("claude") or "claude",
-                             sys.executable, R.HERE / "watchdog.py", Path(mc) / "tools" / "mods" / "oren-model", session_id=sid)
-    if sid: record_session(R.RUNS, name, sid, cwd)
+                             sys.executable, R.HERE / "watchdog.py", Path(mc) / "tools" / "mods" / "oren-model", session_id=sid, models=models)
+    if sid:
+        changed = record_session(R.RUNS, name, sid, cwd, model=role_model(name, models))
+        if changed:                                   # #1128: a role's model never changes silently
+            import handoff
+            handoff._log(R.RUNS, changed); print(changed)
     rc, out = R.hc(*hc_run_args(name, cwd, argv, space_id), timeout=60)
     print(name, out.strip()[:200])
     return rc
 
-def record_session(runs, role, session, cwd, now=None):
-    """#924: .runs/control_sessions.json {role: {session, cwd, started}} so the watchdog knows each role's transcript."""
+def record_session(runs, role, session, cwd, now=None, model=None):
+    """#924: .runs/control_sessions.json {role: {session, cwd, started}} so the watchdog knows each role's transcript.
+    #1128: model = (model, effort) is stored too; -> the line to log when it differs from the last start, else ""."""
     p = Path(runs) / "control_sessions.json"
     try: d = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError): d = {}
+    prev = d.get(role) or {}
     d[role] = {"session": session, "cwd": str(cwd), "started": now or time.time()}
+    changed = ""
+    if model:
+        d[role]["model"], d[role]["effort"] = model
+        say = lambda m, e: f"{m} {e or '(default effort)'}"
+        old = (prev.get("model"), prev.get("effort", ""))
+        if old != tuple(model):
+            changed = f"control {role}: model {say(*old) if old[0] else 'not recorded'} -> {say(*model)} (config.toml [control_models])"
     try: p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(d), encoding="utf-8")
     except OSError: pass
+    return changed
 
 BUSY_STATES = ("working", "blocked")
 DEFAULT_BUSY_PATTERNS = [r"running in the background", r"\d+ (?:background )?(?:tasks?|agents?) running"]
