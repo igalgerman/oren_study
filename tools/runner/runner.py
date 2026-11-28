@@ -1124,6 +1124,12 @@ def owner_gate(n):
 
 NO_MERGE = remote.NO_MERGE   # #636: in every session prompt
 
+# #784: report/analysis/retro/research issues end with a plain Hebrew owner report; privacy step 0 for all GitHub text
+REPORT = ("Report issues (#784): for a report, analysis, retro or research issue, finish with a short plain-HEBREW report for the owner "
+          "(findings, recommendation, proposals NOT filed). Save it as an issue comment and send the same text to the inspector with `hc send inspector \"<report>\"` "
+          "(by name; it reaches the owner's reports page). A cloud session that cannot run hc says so in its RESULT line ('RESULT: DONE <url> (hc not available)') and the runner relays it. "
+          "Privacy step 0: no play data and never the kid's name in GitHub text (issues, PRs, comments, committed docs); numbers go only in the inspector message.\n")
+
 SPEC = ("A 'Batch:' issue (title starts with Batch:) or an issue labelled 'spec': follow docs/agents/skills/implement-spec.md "
         "(one branch, sub-agents in parallel for independent parts, integrate, test once, one PR).\n")
 
@@ -1133,7 +1139,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False):
             f"its 'How to work' section: independent members (different files) may go to sub-agents (Agent tool); you integrate, test once "
             f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. Read CLAUDE.md and FLOW.md, then the issue "
             f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Implement ONLY what the issue asks. Use the mattpocock-skills:tdd skill (test first; if it cannot load, write the failing test first anyway). Write the PR body with the mattpocock-skills:pr shape (Summary, Evidence, Merge danger).\n"
-            f"{ACCEPT}\n" + owner_gate(n) + SPEC)
+            f"{ACCEPT}\n" + owner_gate(n) + SPEC + REPORT)
     if bug:
         base += "This is a BUG: follow docs/agents/skills/diagnosing-bugs.md, then tdd: reproduce it with a failing test, then fix it; say the root cause in the PR body.\n"
     if retry:                                    # #137: an earlier cloud session died without a RESULT comment
@@ -2192,7 +2198,7 @@ def worker_prompt(n, lane, review_text=None, bug=False):
             f"its 'How to work' section: independent members (different files) may go to sub-agents (Agent tool); you integrate, test once "
             f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. Read CLAUDE.md and FLOW.md, then the issue "
             f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Work only inside this worktree (your cwd). Implement ONLY what the issue asks. Use the mattpocock-skills:tdd skill (test first).\n"
-            f"{ACCEPT}\n" + owner_gate(n) + SPEC)
+            f"{ACCEPT}\n" + owner_gate(n) + SPEC + REPORT)
     if lane == "review":
         return base + (f"This is a read-only review issue: change NO files, make no commits, open no PR. Post your report as ONE issue comment "
                        f"(`gh issue comment {n} --repo {REPO} --body-file <file>`; write the file under oren2/tests/.tmp/). "
@@ -2240,7 +2246,7 @@ def review_prompt(n, pr, round1=""):
             f"C:/work/Oren_study/shots/{n}/ (look at them; none expected when no oren2/ file changed). Check: correctness vs the issue, simplicity (one main action per screen), Hebrew with correct "
             "nikud, facts correct, no unrelated changes. Use the mattpocock-skills:code-review skill (Standards = CLAUDE.md + FLOW.md, Spec = the issue), then post ONE comment with `gh pr comment " + f"{pr} --repo {cur_repo()} --body-file <file>` (write the file under "
             "oren2/tests/.tmp/; this is the only file you may write, via the Bash echo/redirect). Print the same comment as your output. "
-            + owner_gate(n) + NO_MERGE + " " + colours)
+            + owner_gate(n) + NO_MERGE + " " + REPORT + colours)
 
 def remote_review_prompt(n, pr, round1=""):
     """#134: task for a cloud reviewer session. No terminal: the verdict is read from its PR comment."""
@@ -2250,7 +2256,7 @@ def remote_review_prompt(n, pr, round1=""):
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mattpocock-skills:code-review skill; if it cannot load, review the same way yourself "
             f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Then post ONE comment on the PR (`gh pr comment {pr} --repo {cur_repo()} --body-file <file>`, "
             "file in your scratch dir). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
-            + owner_gate(n) + NO_MERGE + " " + review_colours(round1))
+            + owner_gate(n) + NO_MERGE + " " + REPORT + review_colours(round1))
 
 REVIEW_START_RETRY_S = (60, 300)                   # #322: waits before the 2nd and 3rd cloud reviewer start
 

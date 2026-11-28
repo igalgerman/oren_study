@@ -2168,3 +2168,8 @@ r.write_queue(_qs, _qp, now=123)
 assert _j.loads(_qp.read_text()) == {"at": 123, "order": [2, 5, 1]}
 r.write_queue(_qs, _qp.parent / "no" / "x.json")   # unwritable path: never raises
 print("ok #1120 queue.json written from the ready order")
+
+# #784: report-type issues: the Hebrew owner report + privacy step 0 are in every worker and reviewer prompt
+for p in (r.worker_prompt(7, "pack"), r.remote_worker_prompt(7, "pack"), r.review_prompt(7, 8), r.remote_review_prompt(7, 8)):
+    assert "plain-HEBREW report for the owner" in p and "hc send inspector" in p and "cannot run hc says so in its RESULT line" in p and "Privacy step 0" in p, p[-400:]
+assert r.remote_worker_prompt(7, "pack").rstrip().endswith("not finished until that comment is on the issue.")
