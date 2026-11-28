@@ -492,3 +492,31 @@ print("ok owner_q #912 archive: dry-run, move keeps state + gate, reaction kept,
 # the 'record queued' alarm waits for the configured minutes (default 10)
 assert OQ.ALARM_S == int(R.CFG.get("owner_q_alarm_min", 10)) * 60 == 600
 print("ok owner_q #912 alarm after owner_q_alarm_min")
+
+# ---- #911 third round: reaction users only where a reaction is read (the pinned questions issue), 1 point instead of ~9 per page ----
+OQ.CACHE_TTL = 0; OQ._save({"issue": 205, "posted": []})
+class Qs(FakeGH):
+    def __init__(self): super().__init__(); self.queries = {}
+    def __call__(self, *a, **kw):
+        if a[:2] == ("api", "graphql"):
+            n = int(next(x for x in a if x.startswith("n=")).split("=")[1]); self.queries[n] = next(x for x in a if x.startswith("query="))
+        return super().__call__(*a, **kw)
+gq = Qs(); gq.issues[205] = {"title": OQ.TITLE, "comments": []}; gq.issues[677] = {"title": "x", "comments": []}
+OQ.comments(677, gq); OQ.comments(205, gq)
+assert "reactionGroups" not in gq.queries[677], "an issue read for its answer records needs no reaction users"
+assert "reactionGroups" in gq.queries[205], "the pinned questions issue keeps them (the owner's thumbs-up)"
+assert "rateLimit{cost}" in gq.queries[677].replace(" ", "") and "rateLimit{cost}" in gq.queries[205].replace(" ", ""), "every read measures its cost"
+print("ok owner_q #911 reaction users only on the pinned questions issue; read cost measured")
+
+# a pass (no_wait) never sleeps for a reset inside the gate read
+slept = []
+class Lim(FakeGH):
+    def __call__(self, *a, **kw): return 1, "API rate limit exceeded retry-after: 120"
+_rw, _gh = ghcache.reset_wait, OQ.GH
+ghcache.reset_wait = lambda now=None: 100; OQ.GH = Lim()
+try:
+    with ghcache.no_wait(): ics, qcs = OQ.gate_read(5, backoff=(), sleep=slept.append)
+    assert slept == [] and ics is None, "gate_read waits for a reset only outside a pass"
+    OQ.gate_read(5, backoff=(), sleep=slept.append); assert slept, "outside a pass it still waits for the reset (#911)"
+finally: ghcache.reset_wait, OQ.GH = _rw, _gh
+print("ok owner_q #911 gate_read does not wait inside a pass")

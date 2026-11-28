@@ -460,4 +460,31 @@ rep = G.graphql_report(NOW - 60, NOW + 60)
 assert "watchdog:pr graphql" in rep and "runner:pr pr_view" in rep and "branches" not in rep and "app watchdog:pr graphql" in rep, rep
 assert "refresh cost: 30 points" in rep, rep
 print("ok #911 reset wait + graphql report")
+# ---------- #911 third round: a pass never waits for a rate limit; every GraphQL read logs its cost ----------
+G.LIMITED.unlink(missing_ok=True); G.CALLS.write_text("")
+slept = []
+class LimitedApp:
+    got = 0
+    def __call__(self): self.got += 1; return 1, "gh: API rate limit already exceeded for installation ID 1. retry-after: 120"
+la = LimitedApp()
+with G.no_wait():
+    rc, out = G.call(["gh", "issue", "comment", "7", "--body", "x"], la, sleep=slept.append)
+assert rc == 1 and G.rate_limited(out) and slept == [] and la.got == 1, ("no_wait: one try, no sleep", rc, slept, la.got)
+la2 = LimitedApp()
+with G.no_wait():
+    rc, out = G.call(["gh", "issue", "view", "7", "--json", "title"], la2, sleep=slept.append)   # the app is limited now (marked above) and nothing is cached
+assert rc == 1 and G.rate_limited(out) and la2.got == 0 and slept == [], "no_wait: a limited app is not called again, the pass just ends"
+la3 = LimitedApp()
+rc, out = G.call(["gh", "issue", "view", "7", "--json", "title"], la3, sleep=slept.append)       # outside no_wait the old retry loop still runs
+assert la3.got >= 1, "outside no_wait calls behave as before"
+G.LIMITED.unlink(missing_ok=True)
+print("ok #911 no_wait: a rate-limited pass returns at once")
+
+G.CALLS.write_text("\n".join([f"{int(NOW)} app owner_q:api graphql", f"{int(NOW)} cost gate graphql_cost=9", f"{int(NOW)} cost gate graphql_cost=9",
+                               f"{int(NOW)} cost refresh graphql_cost=11"]) + "\n")
+rep = G.graphql_report(NOW - 60, NOW + 60)
+assert "refresh cost: 11 points" in rep and "gate cost: 18 points" in rep, rep
+G.log_cost("gate", 4, now=NOW)
+assert "gate cost: 22 points" in G.graphql_report(NOW - 60, NOW + 60)
+print("ok #911 per-reader GraphQL cost logged and reported")
 print("ALL ghcache tests passed")
