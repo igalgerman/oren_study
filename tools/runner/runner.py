@@ -588,6 +588,7 @@ GOV = {"stop": float(CFG.get("governor_stop", 99)), "week_stop": float(CFG.get("
        "reserve": float(CFG.get("governor_reserve", 5)), "release_h": float(CFG.get("governor_reserve_release_h", 12)),
        "cap_5h": float(CFG.get("governor_5h_cap", 97)), "ceiling": int(CFG.get("governor_ceiling", 16)),
        "b": 0.20, "b0": 0.1, "k": 8.0,              # priors (709 fits them): week-% per busy lane-hour, base burn %/h, 5h-% per week-%
+       "floor": int(CFG.get("governor_floor", 2)),   # #1134: lanes never end below this while work is ready (floor_clamp)
        "tail_h": 0.5, "hyst": 0.6, "step": 2,       # in-flight tail; hysteresis; max lane change per pass
        "stale_s": 15 * 60, "frozen_s": 45 * 60, "hold_s": 30 * 60}    # #704: stale reading -> hold, then the floor (never remote_lanes)
 def _ts(iso):
@@ -955,6 +956,12 @@ def stop_filter(chosen, gv):
 
 AI_LABELS = {}      # #707: issue number -> labels, filled by run_pass for the AI governor floors
 
+def floor_clamp(gv, ready):
+    """Pure (#1134): the LAST step, after the override and the AI overlay: ready work and no stop -> at least GOV['floor'] lanes."""
+    n = GOV["floor"]
+    if gv.get("stop") or not ready or gv["lanes"] >= n: return gv
+    return {**gv, "lanes": n, "why": f"floor {n} (ready work): {gv['lanes']} -> {n} lanes; {gv['why']}"}
+
 def governor_pass(remote_busy, now=None, ready=None, models=None):
     """Read .runs/usage.json, keep a sample in .runs/usage_hist.jsonl, write .runs/governor.json. Returns the governor dict; never raises."""
     now = now or time.time()
@@ -979,7 +986,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None):
     except Exception: prev_mode = None
     gv = governor(usage, hist, now, prev=prev, wins=wins, stale_since=stale_since, busy=remote_busy, ready=ready)
     gv = override_step(gv, now)      # #712: the owner's mode, inside the core's bounds; the AI step reads gv['override']
-    if DRY: return gv
+    if DRY: return floor_clamp(gv, ready)
     try:                                             # #707: the AI step decides inside the core's bounds; any failure -> the core alone
         import ai_governor as AG
         if gv.get("n_hi") is not None and not gv.get("stop"):
@@ -987,6 +994,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None):
             gv = AG.overlay(gv, now, lambda n: AI_LABELS.get(n, []))
             AI_ORDER.clear(); AI_ORDER.update({n: k for k, n in enumerate((gv.get("ai") or {}).get("order", []))})
     except Exception: pass
+    gv = floor_clamp(gv, ready)                      # #1134: nothing after this changes the lane count
     try:
         RUNS.mkdir(exist_ok=True)
         sp = gv["pct"] if gv["pct"] is not None else (usage or {}).get("five_h_pct")     # #704: samples go on while stale (the frozen check needs them)
