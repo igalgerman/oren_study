@@ -1133,6 +1133,27 @@ r.governor_pass(2); r.governor_pass(2)
 assert (r.RUNS / "runner.log").read_text(encoding="utf-8").count("governor: plan changed: 5h+week -> week-only") == 1
 r.DRY = _dry
 for _f in ("usage.json", "governor.json", "stats.jsonl", "usage_hist.jsonl"): (r.RUNS / _f).unlink()
+# #1134: the last step of the governor: ready work -> never under the floor (2), also after the owner override and the AI overlay; a stop stays a stop
+assert r.GOV["floor"] == 2
+assert r.floor_clamp({"lanes": 0, "stop": False, "why": "w"}, 63) == {"lanes": 2, "stop": False, "why": "floor 2 (ready work): 0 -> 2 lanes; w"}
+for _lanes, _stop, _ready in ((5, False, 63), (0, True, 63), (0, False, 0), (0, False, None)):
+    _in = {"lanes": _lanes, "stop": _stop, "why": "w"}; assert r.floor_clamp(_in, _ready) == _in, (_lanes, _stop, _ready)
+def _pass(week, ready):
+    (r.RUNS / "usage.json").write_text(_json.dumps({"five_h_pct": None, "week_pct": week, "at": _iso(_time.time() - 30), "week_reset": _iso(_time.time() + 163 * 3600)}))
+    (r.RUNS / "governor.json").write_text(_json.dumps({"lanes": 0, "stop": False, "at": _time.time()}))
+    (r.RUNS / "override.json").write_text(_json.dumps(r.override_make("0", _time.time())))
+    return r.governor_pass(0, ready=ready)
+import ai_governor as _AG
+_ai = _AG.maybe_start, _AG.overlay, r.DRY
+_AG.maybe_start = lambda *a: None; _AG.overlay = lambda gv, now, labels: {**gv, "lanes": 0}     # an AI step that says 0
+for r.DRY in (False, True):
+    assert _pass(8, 63)["lanes"] == 2, r.DRY
+    _g = _pass(97.5, 63); assert _g["stop"] and r.governor_text(_g).startswith("governor: 0 lanes"), _g   # #698/#703 week hard stop unchanged
+    assert _pass(8, 0)["lanes"] == 0
+r.DRY = False; _pass(8, 63); assert _json.loads((r.RUNS / "governor.json").read_text())["lanes"] == 2
+_AG.maybe_start, _AG.overlay, r.DRY = _ai
+for _f in ("usage.json", "governor.json", "override.json", "usage_hist.jsonl"): (r.RUNS / _f).unlink(missing_ok=True)
+print("ok #1134 lane floor after override and AI")
 print("ok #245 efficiency governor")
 # #234: a run ends as DONE when its issue is closed or its lane PR is merged elsewhere (every wait loop checks, one gh call per poll)
 _S0 = "2026-11-26T12:00:00Z"                         # run start
