@@ -868,6 +868,13 @@ def governor_text(gv):
     if gv.get("p") is not None: s += f" · p {gv['p']:.2f} budget: " + ("behind, shift +1" if gv.get("shift") else "tight, fewer lanes")
     return s + (" · STOP" if gv["stop"] else "")
 
+def budget_text():
+    """#1105: ' · GitHub 35% slow' (budget_watch.py) on the governor line (panel + dashboard + console); '' when unknown or on any error."""
+    try:
+        import budget, budget_watch as BW
+        p = budget.pct(); return (" · " + BW.line(BW._load(RUNS), p)) if p is not None else ""
+    except Exception: return ""
+
 def alarm_text():
     """#710: ' · ALARM: UNDERUSE · IDLE' (usage_alarms.py) appended to the governor line (panel + dashboard); '' when none or on any error."""
     try:
@@ -959,7 +966,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None):
                     "models": models or {}, "wlanes": weighted_lanes(models) if models else remote_busy}]
             (RUNS / "usage_hist.jsonl").write_text("".join(json.dumps(h) + "\n" for h in hist), encoding="utf-8")
             wins = gov_windows([h for h in hist if now - h.get("at", 0) < 16 * 3600], events, now)
-        (RUNS / "governor.json").write_text(json.dumps({**gv, **eff_fields(wins), "text": governor_text(gv) + eff_text(wins) + alarm_text(), "at": now}), encoding="utf-8")
+        (RUNS / "governor.json").write_text(json.dumps({**gv, **eff_fields(wins), "text": governor_text(gv) + eff_text(wins) + alarm_text() + budget_text(), "at": now}), encoding="utf-8")
         pc = plan_change(prev_mode, gv.get("mode"))
         if pc: log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: {pc}")     # #705: once, at the change
         if prev is not None and gv["lanes"] != prev:
