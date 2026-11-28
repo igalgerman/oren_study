@@ -1125,10 +1125,39 @@ def owner_gate(n):
 NO_MERGE = remote.NO_MERGE   # #636: in every session prompt
 
 # #784: report/analysis/retro/research issues end with a plain Hebrew owner report; privacy step 0 for all GitHub text
+PRIVACY0 = "Privacy step 0: no play data and never the kid's name in GitHub text (issues, PRs, comments, committed docs); numbers go only in the inspector message.\n"
 REPORT = ("Report issues (#784): for a report, analysis, retro or research issue, finish with a short plain-HEBREW report for the owner "
           "(findings, recommendation, proposals NOT filed). Save it as an issue comment and send the same text to the inspector with `hc send inspector \"<report>\"` "
           "(by name; it reaches the owner's reports page). A cloud session that cannot run hc says so in its RESULT line ('RESULT: DONE <url> (hc not available)') and the runner relays it. "
-          "Privacy step 0: no play data and never the kid's name in GitHub text (issues, PRs, comments, committed docs); numbers go only in the inspector message.\n")
+          + PRIVACY0)
+# reviewers do not write a second report: they check the worker's
+REVIEW_REPORT = ("Report issues (#784): for a report, analysis, retro or research issue, check that the worker posted the plain-HEBREW owner report as an issue comment "
+                 "and that no play data or kid's name is in GitHub text. Do not post a report yourself. " + PRIVACY0)
+
+HC_MISSING = "(hc not available)"
+
+def report_to_relay(res, comments):
+    """Pure (#784): a worker's `RESULT: DONE ... (hc not available)` -> the text of its Hebrew owner report: the last TRUSTED issue comment
+    that is not a control line (RESULT:/Runner:/VERDICT:/TEST:). '' when the worker could run hc (nothing to relay), or there is no report."""
+    first = next((l.strip() for l in (res or "").splitlines() if l.strip().startswith("RESULT: DONE")), "")
+    if not first or HC_MISSING not in first: return ""
+    for c in reversed(trust.only(comments)):
+        b = (c.get("body") or "").strip()
+        if b and not b.startswith(("RESULT:", "Runner:", "VERDICT:", "TEST:", "QUESTION:")): return b
+    return ""
+
+def relay_report(n, res, comments=None, send=None):
+    """#784: send the worker's report to the inspector when its cloud session had no hc. Returns True when sent. Never raises."""
+    try:
+        if HC_MISSING not in (res or ""): return False          # a plain DONE sends nothing (no gh call either)
+        if comments is None:
+            comments = json.loads(gh("issue", "view", str(n), "--json", "comments")[1] or "{}").get("comments", [])
+        text = report_to_relay(res, comments)
+        if not text: return False
+        (send or (lambda t: hc("send", "inspector", t, timeout=30) if USE_HERDR else None))(f"REPORT #{n} (relayed, cloud session had no hc):\n{text}")
+        return True
+    except Exception:
+        return False
 
 SPEC = ("A 'Batch:' issue (title starts with Batch:) or an issue labelled 'spec': follow docs/agents/skills/implement-spec.md "
         "(one branch, sub-agents in parallel for independent parts, integrate, test once, one PR).\n")
@@ -2246,7 +2275,7 @@ def review_prompt(n, pr, round1=""):
             f"C:/work/Oren_study/shots/{n}/ (look at them; none expected when no oren2/ file changed). Check: correctness vs the issue, simplicity (one main action per screen), Hebrew with correct "
             "nikud, facts correct, no unrelated changes. Use the mattpocock-skills:code-review skill (Standards = CLAUDE.md + FLOW.md, Spec = the issue), then post ONE comment with `gh pr comment " + f"{pr} --repo {cur_repo()} --body-file <file>` (write the file under "
             "oren2/tests/.tmp/; this is the only file you may write, via the Bash echo/redirect). Print the same comment as your output. "
-            + owner_gate(n) + NO_MERGE + " " + REPORT + colours)
+            + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + colours)
 
 def remote_review_prompt(n, pr, round1=""):
     """#134: task for a cloud reviewer session. No terminal: the verdict is read from its PR comment."""
@@ -2256,7 +2285,7 @@ def remote_review_prompt(n, pr, round1=""):
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mattpocock-skills:code-review skill; if it cannot load, review the same way yourself "
             f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Then post ONE comment on the PR (`gh pr comment {pr} --repo {cur_repo()} --body-file <file>`, "
             "file in your scratch dir). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
-            + owner_gate(n) + NO_MERGE + " " + REPORT + review_colours(round1))
+            + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1))
 
 REVIEW_START_RETRY_S = (60, 300)                   # #322: waits before the 2nd and 3rd cloud reviewer start
 
@@ -2921,6 +2950,7 @@ def process_locked(issue, where="local"):
             return "WAITING: limit hit, back in the queue"
         if not res.startswith("RESULT: DONE"):
             raise Blocked(res or "worker gave no RESULT line")
+        relay_report(n, res)                             # #784: a cloud worker without hc: the runner sends its Hebrew report to the inspector
         stat(n, lane, "worker_done", where=where)
         if lane == "review":
             gh("issue", "close", str(n), "--comment", "Review report posted above (runner).")
@@ -3007,6 +3037,7 @@ def process_locked(issue, where="local"):
                 out, res = agent(f"issue-{n}-fix" + ("" if rnd == 1 else str(rnd)), worker_prompt(n, lane, rv, bug="bug" in issue["labels"]), wt, WORKER_TOOLS, d / f"worker{rnd + 1}.log", "RESULT:", n, "worker", fm, over=over, effort=fe)
             if not res.startswith("RESULT: DONE"):
                 raise Blocked(res or "fix worker gave no RESULT line")
+            relay_report(n, res)                         # #784
             stat(n, lane, "fix_done", **{**me, "model": rung_name(fm, fe).rsplit("-", 1)[0], "effort": fe}, upgraded=up)
         if where == "remote": prep_worktree()        # #134: after the cloud review/fix rounds, so the worktree has the final pushed branch
 
