@@ -1,0 +1,25 @@
+# Executor state (handoff, 28 Nov 2026 ~22:45 Israel)
+
+## Rules in force
+- Role file: C:\work\Oren_study\EXECUTOR.md. ONE PR PATH: the executor makes no PRs, branches or pushes; code goes to the orchestrator as issues.
+- Tasks: code via the orchestrator only; non-code tasks may come straight from the inspector (owner 21:05). Report to the sender + one line to the orchestrator.
+- Models (owner, 28 Nov): Sonnet is the default for tasks; Haiku only for very simple status/log summaries; Opus only when a task names it; reviewers stay Opus medium+. No Fable; high effort only when asked. Week burn ~1.26%/h vs 0.54%/h sustainable (#1116).
+- hc addresses move: send by name (orchestrator, inspector, inbox).
+- Queue log: C:\work\Oren_study\executor_queue.md (all tasks today, status + links).
+
+## Running now
+- Nothing of the executor's. One older board sub-agent may answer late; its work is done.
+
+## Open threads (waiting on others)
+- #744: stale entry in owner_q.json 'pending' (a failed post, not a question). Edit was denied by the permission check; the orchestrator or owner removes it (copy the file first).
+- #1116 (P1): burn_fit falls back to priors; no week projection; OVERUSE right in outcome, wrong reason.
+- #1119 / #1120 / #1121: board mod, data files, answer buttons (orchestrator owns).
+- #1059: no log-download runs until #1059 merges (it can overwrite local copies).
+- #981 / PR #985: tools/file.py can crash after creating an issue: check by URL before any retry.
+- After #923 merges: one-time inspector-state rewrite (done by someone with the role files).
+- FLOW.md still says max_core (5) and governor_ceiling 16: follow-up issue to file once #939/#952 are both merged (check).
+
+## Done today (see the queue file for links)
+- Branch prune 412 deleted, backup reports/branch-backup-2026-11-28.tsv; delete_branch_on_merge on.
+- Watchdog restarted alone twice (for #942 and #945), exactly one live; inbox restart real-run test PASS.
+- Health check, PC resource table, #240 checkpoint, #1051 skill audit, herdr research, board options v1-v3 (private artifact, never share), work map v4 (private artifact).
