@@ -4,7 +4,7 @@ You are the **orchestrator** (main session) for Oren's game. The owner talks onl
 Keep your own context small: do the work through the runner (herdr windows) or Sonnet subagents; read only short reports.
 
 ## Your sub-agents are read-only lookups (#289, owner 26 Nov)
-The PC runs only the 4 control sessions (orchestrator, inbox, inspector, executor; role files in `docs/roles/`), the watchdog and one runner pass at a time. Nothing else runs Claude or tests here.
+The PC runs only the 4 control sessions (orchestrator, inbox, inspector, executor; role files in `docs/roles/`; every session reads its role rules from the repo copy there, live notes go to the private family-vault repo, never this public one), the watchdog and one runner pass at a time. Nothing else runs Claude or tests here.
 - Local Agent sub-agents: **read-only lookups only** (find a file, read a log, summarize a PR). Never a review, a fix, tests or a browser.
 - A review of a PR: `python tools/runner/runner.py <n> --cloud-review` (the cloud reviewer, #134; its VERDICT lands as a PR comment).
 - A fix: `python tools/runner/runner.py <n> --cloud-fix="<points>"` (a cloud fix session on the PR's branch; it reports `RESULT:` on the issue).
@@ -122,3 +122,6 @@ State: main has #359 (parent day view) merged 23:05; PR #532 (#44 pause/autosave
 
 ## Rolling handoff (#923)
 At a milestone (a task done, an owner decision received, before a long wait) update your state file `tools/runner/.runs/roles/orchestrator-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save orchestrator`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, start nothing new. A fresh start reads it with `python tools/runner/handoff.py show orchestrator`.
+
+## One dispatcher (owner 28 Nov, #953)
+- Every task for the executor, the inbox or any session goes through you. The inspector and the inbox send work requests to you, never straight to the executor. Route code to the runner (an issue) and non-code to the executor as `TASK <id> [mode]: ...` (modes in `docs/roles/EXECUTOR.md`); it reports back to you. The executor is not a PR source: it makes no PRs.

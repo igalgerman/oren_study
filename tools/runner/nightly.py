@@ -280,7 +280,7 @@ def run_once(tell=print, log=print, now=None):
 RELAY_MIN, MISSING_H = 10, 2
 
 FALLBACK_MARK = "<!-- fallback #525 -->"   # #525: the first line of a retro issue made by the runner's fallback run (not the trigger)
-FALLBACK_PROMPT = ("Follow docs/agents/cloud-tasks.md, section Nightly retro, in igalgerman/oren_study, for the date {date} (use this "
+FALLBACK_PROMPT = ("Follow docs/agents/cloud-tasks.md, section Nightly retro, in {repo}, for the date {date} (use this "
                    "date, not today's, for the title and the day). This is the runner's fallback run (#525: the scheduled task does "
                    f"not run): make the first line of the issue body exactly {FALLBACK_MARK}")
 LAUNCH = None   # remote.launch; tests swap in a fake
@@ -297,7 +297,7 @@ def retro_fallback(date, log):
     if LAUNCH: launch = LAUNCH
     else:
         import remote; launch = remote.launch
-    r = launch(0, FALLBACK_PROMPT.format(date=date), R.CFG.get("main_checkout", str(R.ROOT)), name="cloud-retro", model=MODEL, desk=True)
+    r = launch(0, FALLBACK_PROMPT.format(date=date, repo=R.REPO), R.CFG.get("main_checkout", str(R.ROOT)), name="cloud-retro", model=MODEL, desk=True)
     ok = bool((r or {}).get("ok"))
     log(f"nightly retro (cloud): fallback cloud run for {date} " + ("started" if ok else "could not start: " + str((r or {}).get("error", ""))[:150]))
     return ok
@@ -357,6 +357,15 @@ def parked_data():
     got, qs = parked.fetch(R.gh), parked.owner_q_issues()
     return None if got is None or qs is None else (*got, qs)
 
+def voice_line(get=None):
+    """#994: the day's voice counts (made / missing / bad) from the 'voice-missing' status of the newest deploy; '' when unreadable."""
+    try:
+        if get is None:
+            import dashboard; get = dashboard.ci_voice
+        v = get()
+        return ("Voice recordings: " + v["text"]) if v and "made" in v["text"] else ""
+    except Exception: return ""
+
 def night_report_if_due(tell, log, hour=None, now=None, data=parked_data):
     """#282, every watchdog tick: once a day at retro_hour (0 = off) tell the orchestrator every open issue that is not
     ready-for-agent with its reason (batch #N / later until X / waiting for owner question / ...); no reason = ALARM."""
@@ -370,6 +379,8 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data):
     st["parked_day"] = time.strftime("%Y-%m-%d", time.localtime(now)); save_state(st)
     import alerts
     text = parked.night_report(*d, now) + "\n" + models_line_now(now) + "\n" + alerts.night_line()      # #844: alarm count per rule
+    vl = voice_line()
+    if vl: text += "\n" + vl
     try:
         import progress_alarm; k = progress_alarm.count(now=now)
         if k: text += f"\nNo-progress alarms in 24 h: {k} (#891)"

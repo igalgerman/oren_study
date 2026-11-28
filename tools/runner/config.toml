@@ -1,5 +1,7 @@
 # Issue runner config. Edit here when the repo moves.
-repo = "igalgerman/oren_study"   # gh --repo
+repo = "igalgerman/oren_study"   # INFRA: backlog + runner (gh --repo); #796 renames it sw-factory: change ONLY this line
+game_repo = "igalgerman/learn-quest"    # #792: GAME repo, game PRs open here; unset/empty = one-repo mode
+data_repo = "igalgerman/family-vault"   # #792: DATA repo (private)
 remote = "origin"
 branch = "main"
 model = "sonnet"
@@ -12,6 +14,7 @@ governor_reserve = 5            # owner reserve %: week ceiling C = 99 - reserve
 governor_reserve_release_h = 12
 governor_5h_cap = 97            # lanes never plan the 5h window past this % (a cap, not a goal)
 governor_ceiling = 24           # sanity ceiling against bugs only (owner 28 Nov, #937: 16 -> 24)
+burn_fit_min_points = 3         # #988: week-% the week must move after the reset before burn_fit fits (priors until then)
 governor_week_stop = 97         # #698 owner 28 Nov: week at/above this %: no new run (runs in flight finish) until the weekly reset
 express_lanes = 4               # #72: extra lanes for issues labelled express (owner-approved), on top of the local + remote lanes (26 Nov: 2; owner 28 Nov #918: 4, speed)
 max_core = 8                    # owner 28 Nov (#950): first keep 5 (#828), then "Yes, 8" in the chat
@@ -48,6 +51,11 @@ executor_queue = "C:/work/Oren_study/executor_queue.md"   # #863: private task t
 handoff_max_lines = 80          # #923: a role state file over this is refused by handoff.py save
 handoff_wait_min = 5            # #923: recover.py refresh waits this long for the role to write its state file
 handoff_busy_patterns = ["running in the background", "\\d+ (background )?(tasks?|agents?) running"]   # #923: screen text = a background task or agent is still running
+handoff_auto = true             # #924: the watchdog refreshes a control session by itself when its context is long (false = off)
+handoff_context_tokens = 300000 # #924: refresh at this many tokens in context (newest assistant line of the transcript)
+handoff_idle_s = 180            # #924: hc status done/idle and the screen unchanged this long
+handoff_owner_quiet_min = 20    # #924: the owner wrote nothing to the session for this long
+handoff_every_h = 4             # #924: at most one refresh per role per this many hours
 inspector_handoff = "C:/work/Oren_study/INSPECTOR_HANDOFF.md"   # #219: the nightly run refreshes its UPDATE section
 pregen = false   # #325: voice pregen runs in GitHub Actions after each deploy (deploy_in_ci); the PC never starts it
 deploy_in_ci = true             # #192: deploy + voice pregen run in GitHub Actions (.github/workflows/deploy.yml); false = the runner deploys from the PC with .env

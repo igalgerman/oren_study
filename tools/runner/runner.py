@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid   # pcload: #293 PC load watch; tester: #618
+import mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid   # pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
@@ -605,6 +605,10 @@ def _wk(h):
         if isinstance(b, dict) and b.get("kind") == "seven_day" and b.get("pct") is not None: return float(b["pct"])
     return None
 
+BURN_FIT_MIN_POINTS = float(CFG.get("burn_fit_min_points", 3))     # #988: week-% the week must have moved since the reset before fitting
+BURN_B_FLOOR, BURN_B_CEIL = 0.02, 2.0
+_BURN_LOGGED = set()                                                # #988: floor/ceiling logged once per kind (cleared when a fit is fine)
+
 def burn_fit(hist, now, g=None):
     """Pure (#709): samples [{at, week, pct, reset, wlanes, ...}] -> {b, b0, k, fit} from the last 6 h by least squares.
     Per pair of passes: dWeek = b*wlanes*dt + b0*dt (b = week-% per weighted busy lane-hour, b0 = base burn %/h of owner chats and control
@@ -613,7 +617,10 @@ def burn_fit(hist, now, g=None):
     g = {**GOV, **(g or {})}
     out = {"b": g["b"], "b0": g["b0"], "k": g["k"], "fit": False}
     s = sorted((h for h in hist or [] if now - FIT_WINDOW_S <= h.get("at", 0) <= now and _wk(h) is not None), key=lambda h: h["at"])
+    for i in range(len(s) - 1, 0, -1):                          # #988: only the samples since the last weekly reset
+        if _wk(s[i]) < _wk(s[i - 1]): s = s[i:]; break
     if len(s) < 3 or s[-1]["at"] - s[0]["at"] < FIT_MIN_S: return out
+    if _wk(s[-1]) - _wk(s[0]) < BURN_FIT_MIN_POINTS: return out  # #988: integer week % has not moved enough yet: the priors
     rows = []                                                   # (dt, wl*dt, dweek, d5h or None)
     for a, c in zip(s, s[1:]):
         dt = (c["at"] - a["at"]) / 3600; dw = _wk(c) - _wk(a)
@@ -626,7 +633,12 @@ def burn_fit(hist, now, g=None):
     det = sxx * szz - sxz ** 2
     if len(rows) < 3 or det <= 1e-9 * max(1.0, sxx * szz): return out        # no variation in the busy lanes: b and b0 cannot be told apart
     b, b0 = (sxy * szz - szy * sxz) / det, (sxx * szy - sxz * sxy) / det
-    out.update(b=max(0.02, b), b0=max(0.0, b0), fit=True)
+    if b <= BURN_B_FLOOR or b > BURN_B_CEIL:                    # #988: a fit on the floor/ceiling is noise: the priors, logged once
+        key = "floor" if b <= BURN_B_FLOOR else "ceiling"
+        if key not in _BURN_LOGGED:
+            _BURN_LOGGED.add(key); log_line(f"burn_fit hit the {key} (b {b:.3f}): using the priors b {out['b']} b0 {out['b0']}")
+        return out
+    out.update(b=b, b0=max(0.0, b0), fit=True)
     kk = [(r[2], r[3]) for r in rows if r[3] is not None and r[2] > 0 and r[3] >= 0]
     if kk and sum(w * w for w, _ in kk) > 0: out["k"] = max(1.0, sum(w * d for w, d in kk) / sum(w * w for w, _ in kk))
     return out
@@ -986,6 +998,12 @@ def live_proof(base="https://oren-game.pages.dev"):
     if "FAIL" in (out or ""): return False, f"LIVE check FAILED on {base} ({day}): " + (out or "").strip()[-300:]
     return None, f"LIVE: not checked ({day}): the automatic check could not run (rc {rc})"
 
+def merged_proof(n):
+    """#792: ' PR: <full URL>' when issue n's merged PR is in another repo (GAME). The INFRA issue is closed by the runner with this proof line;
+    a bare #5 on an INFRA issue would point at INFRA #5, so the reference is always the full URL."""
+    num, _, rp = remote.pr_where(n, run=run, state="merged")
+    return f" PR: {repos.pr_ref(rp, num)}" if num and rp != REPO else ""
+
 def finish_issue(n, text, live=None):
     """#652 + #744: the run's DONE step closes issue n after the merge + deploy, but only with a `LIVE: ...` line on the issue
     (written by the runner's automatic check, `live` = (ok, line) from live_proof, or already there from the deploy tour / a tester).
@@ -1020,7 +1038,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False):
     """Task for a cloud worker (#133): no herdr, no local paths. It reports through an issue comment (the runner polls GitHub)."""
     base = (f"You are an unattended worker for GitHub issue #{n} in repo {REPO} (lane: {lane}). If its title starts with 'Batch:', follow "
             f"its 'How to work' section: independent members (different files) may go to sub-agents (Agent tool); you integrate, test once "
-            f"and open ONE PR with a 'Fixes #m' line per member. Read CLAUDE.md and FLOW.md, then the issue "
+            f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. Read CLAUDE.md and FLOW.md, then the issue "
             f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Implement ONLY what the issue asks. Use the mattpocock-skills:tdd skill (test first).\n"
             f"{ACCEPT}\n" + owner_gate(n) + SPEC)
     if bug:
@@ -1030,7 +1048,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False):
                  f"continue from it (`git fetch {REMOTE} lane/{n}` and check it out; its draft PR may already exist, do not open a second one) instead of starting over.\n")
     return base + REBUILD + (f"Work on branch lane/{n} (create it from {BRANCH}). Follow the worker rules in FLOW.md: run the tests you touched, commit "
                    f"(after `python3 build_talents.py` in oren2/, WITH the rebuilt oren2/index.html and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503)), `git push -u {REMOTE} lane/{n}`, and open a PR to {BRANCH} "
-                   f"with `gh pr create --draft --repo {REPO} --base {BRANCH} --head lane/{n}` whose body contains `Fixes #{n}` (#747: push the branch and open this DRAFT PR right after your first green commit, so a dead session does not lose the work; keep pushing to it; at the very end mark it ready with `gh pr ready <PR>`, or `gh api -X POST repos/{REPO}/pulls/<PR>/ccr/ready_for_review` if GraphQL is refused) (if you may only push claude/* branches, use your claude/* branch instead; the runner finds the PR by `Fixes #{n}`). Never deploy, never force-push, never push to {BRANCH}.\n"
+                   f"with `gh pr create --draft --repo {REPO} --base {BRANCH} --head lane/{n}` whose body contains `Fixes {fixes_ref(n)}` (#747: push the branch and open this DRAFT PR right after your first green commit, so a dead session does not lose the work; keep pushing to it; at the very end mark it ready with `gh pr ready <PR>`, or `gh api -X POST repos/{REPO}/pulls/<PR>/ccr/ready_for_review` if GraphQL is refused) (if you may only push claude/* branches, use your claude/* branch instead; the runner finds the PR by `Fixes #{n}`). Never deploy, never force-push, never push to {BRANCH}.\n"
                    f"You have no terminal the owner can see, so report ONLY through an issue comment (that line on its own line): "
                    f"if blocked post `RESULT: STUCK <why>`; if you need the owner post `QUESTION: <short question, with options>` and stop.\n"
                    f"LAST STEP (mandatory), after the PR is open: post `gh issue comment {n} --repo {REPO} --body \"RESULT: DONE <PR url>\"`. "
@@ -1146,14 +1164,14 @@ class Dead(Exception):
     """#841: the cloud session showed no sign of life for `minutes`: the caller puts the issue back in the queue."""
     def __init__(self, url, minutes): super().__init__(f"{url} silent {minutes} min"); self.url, self.minutes = url, minutes
 
-def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, comment=None, has_draft=None, life=None, dead_s=None):
+def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, comment=None, has_draft=None, life=None, dead_s=None, cwd=None, prefix=""):
     """Start the cloud worker and wait for its comment. Returns the marker line (`RESULT: ...` / `QUESTION: ...`) like agent() does.
     on_start(start result) keeps the session id (#134: FIX points are sent back to this session).
     #747: has_draft() true (lane/<n> already has a draft PR but no RESULT) = resume at worker: the new session continues on that branch.
     #137: a refused start raises Refused; a session silent for timeout_s (died without RESULT) -> comment() + ONE new session, then STUCK."""
     urls = []
     for attempt in (1, 2):
-        s = start(n, remote_worker_prompt(n, lane, bug, retry=attempt > 1 or bool(has_draft and has_draft())), CFG.get("main_checkout", "."))
+        s = start(n, prefix + remote_worker_prompt(n, lane, bug, retry=attempt > 1 or bool(has_draft and has_draft())), cwd or CFG.get("main_checkout", "."))   # #793: cwd = the checkout of the issue's route
         if not s.get("ok"):
             raise Refused(s.get("error", "?"))
         if on_start: on_start(s)
@@ -1569,13 +1587,13 @@ def dirty_files(status):
     """Pure (#326): the tracked changed paths of `git status --porcelain` (untracked '??' left out)."""
     return [l[3:].strip() for l in status.splitlines() if l.strip() and not l.startswith("??")]
 
-def sync_main(log=None, info=None):
+def sync_main(log=None, info=None, checkout=None):
     """Fast-forward the main checkout to origin/main when that is harmless. Returns a message ('' = nothing to say); never raises.
     #326: `info` (a dict) gets act (pull|none|skip|fail|net), behind, why, dirty (files), and after a pull old/new head + changed files."""
     info = {} if info is None else info
     info.update(act="net", behind=None)
     try:
-        g = lambda *a: run(["git", "-C", str(MAIN_CHECKOUT), *a], timeout=120)
+        g = lambda *a: run(["git", "-C", str(checkout or MAIN_CHECKOUT), *a], timeout=120)   # #793: checkout = the GAME checkout
         rc, out = g("fetch", "-q", REMOTE)
         if rc: return f"sync failed: fetch rc {rc} {out.strip()[:200]}"
         branch = g("rev-parse", "--abbrev-ref", "HEAD")[1].strip()
@@ -1611,8 +1629,24 @@ def remove_worktree(wt, log=None):
     if wt.exists() and not (wt / ".git").exists():       # half-made worktree (no checkout): leftovers only, safe now the junction is gone
         shutil.rmtree(wt, ignore_errors=True)
 
+in_repo, cur_repo = repos.in_repo, repos.pr_repo   # #792: `with in_repo(r):` PR commands of this thread go to r (the PR's repo); issues stay in INFRA
+
 def gh(*args, **kw):
-    return run(["gh", *args, "--repo", REPO], **kw)
+    """gh in INFRA (issues, labels); `gh pr ...` / `gh run ...` go to the repo of this lane's PR (INFRA unless find_pr found it in GAME)."""
+    return run(["gh", *args, "--repo", cur_repo() if args and args[0] in ("pr", "run") else REPO], **kw)
+
+def fixes_ref(n):
+    """#792: what a worker writes after Fixes/Closes in its PR body: the bare #n in one-repo mode; with a GAME repo the full ref
+    (a bare #n in a GAME PR points at a GAME number). The runner closes the INFRA issue itself after merge + deploy; `Closes` is a bonus."""
+    return repos.closes_ref(n).split(" ", 1)[1] if repos.GAME else f"#{n}"
+
+FIXES_M = fixes_ref('m')
+GATE_CHECK = {"game": "tests"}   # #792: a GAME PR merges on its `tests` check; INFRA keeps its (tiny) `tools` check = all checks as today
+
+def gate_checks(checks, repo):
+    """Pure (#792): the checks that decide the merge. GAME: only the `tests` check (none yet -> 'none', never green by default); else all."""
+    if repos.GAME and repo == repos.GAME: return [c for c in checks or [] if c.get("name") == GATE_CHECK["game"]]
+    return list(checks or [])
 
 def now():
     return datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d %H:%M:%S")
@@ -1894,7 +1928,7 @@ def launch_self():
 def worker_prompt(n, lane, review_text=None, bug=False):
     base = (f"You are an unattended worker for GitHub issue #{n} in repo {REPO} (lane: {lane}). If its title starts with 'Batch:', follow "
             f"its 'How to work' section: independent members (different files) may go to sub-agents (Agent tool); you integrate, test once "
-            f"and open ONE PR with a 'Fixes #m' line per member. Read CLAUDE.md and FLOW.md, then the issue "
+            f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. Read CLAUDE.md and FLOW.md, then the issue "
             f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Work only inside this worktree (your cwd). Implement ONLY what the issue asks. Use the mattpocock-skills:tdd skill (test first).\n"
             f"{ACCEPT}\n" + owner_gate(n) + SPEC)
     if lane == "review":
@@ -1907,7 +1941,7 @@ def worker_prompt(n, lane, review_text=None, bug=False):
     steps = (REBUILD + "Steps: 1) implement; 2) python3 build_talents.py (in oren2/, PATH already has python3); " + PC_TESTS + "3) for each changed screen take screenshots (skip them when no oren2/ file changed) at phone 390x844 and desktop 1366x768 into "
              f"C:/work/Oren_study/shots/{n}/ and LOOK at them (simple, one main action, Hebrew with nikud); 4) commit, WITH the rebuilt oren2/index.html "
              f"and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503; not node_modules, package*.json, tests/.tmp); 5) `git push -u {REMOTE} lane/{n}`; 6) open a PR to {BRANCH} with "
-             f"`gh pr create --repo {REPO} --base {BRANCH} --head lane/{n}` whose body contains `Closes #{n}` (use the mattpocock-skills:pr skill to write the PR body; skip if a PR already exists). "
+             f"`gh pr create --repo {REPO} --base {BRANCH} --head lane/{n}` whose body contains `Closes {fixes_ref(n)}` (use the mattpocock-skills:pr skill to write the PR body; skip if a PR already exists). "
              "Never deploy, never force-push. If blocked or the issue is unclear, stop and say why. "
              "The very last line of your final message must be `RESULT: DONE` or `RESULT: STUCK <why>`.")
     if review_text:
@@ -1940,9 +1974,9 @@ def review_colours(round1=""):
 def review_prompt(n, pr, round1=""):
     colours = review_colours(round1)
     return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}) in {REPO}. You may not edit files. Read CLAUDE.md, the issue "
-            f"(`gh issue view {n} --repo {REPO}`), the diff (`gh pr diff {pr} --repo {REPO}`, ignore the built index.html files) and the screenshots in "
+            f"(`gh issue view {n} --repo {REPO}`), the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files) and the screenshots in "
             f"C:/work/Oren_study/shots/{n}/ (look at them; none expected when no oren2/ file changed). Check: correctness vs the issue, simplicity (one main action per screen), Hebrew with correct "
-            "nikud, facts correct, no unrelated changes. Use the mattpocock-skills:code-review skill (Standards = CLAUDE.md + FLOW.md, Spec = the issue), then post ONE comment with `gh pr comment " + f"{pr} --repo {REPO} --body-file <file>` (write the file under "
+            "nikud, facts correct, no unrelated changes. Use the mattpocock-skills:code-review skill (Standards = CLAUDE.md + FLOW.md, Spec = the issue), then post ONE comment with `gh pr comment " + f"{pr} --repo {cur_repo()} --body-file <file>` (write the file under "
             "oren2/tests/.tmp/; this is the only file you may write, via the Bash echo/redirect). Print the same comment as your output. "
             + owner_gate(n) + NO_MERGE + " " + colours)
 
@@ -1950,9 +1984,9 @@ def remote_review_prompt(n, pr, round1=""):
     """#134: task for a cloud reviewer session. No terminal: the verdict is read from its PR comment."""
     return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}) in {REPO}, running unattended in a cloud session. Change NO files, "
             f"make no commits, push nothing, open nothing. Read CLAUDE.md, FLOW.md, the issue with its comments (`python3 tools/runner/view.py issue {n}` (trusted authors only)) "
-            f"and the diff (`gh pr diff {pr} --repo {REPO}`, ignore the built index.html files). Check: correctness vs the issue, simplicity (one main action "
+            f"and the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files). Check: correctness vs the issue, simplicity (one main action "
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the code-review skill if you have it "
-            f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue). Then post ONE comment on the PR (`gh pr comment {pr} --repo {REPO} --body-file <file>`, "
+            f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue). Then post ONE comment on the PR (`gh pr comment {pr} --repo {cur_repo()} --body-file <file>`, "
             "file in your scratch dir). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
             + owner_gate(n) + NO_MERGE + " " + review_colours(round1))
 
@@ -1961,7 +1995,7 @@ REVIEW_START_RETRY_S = (60, 300)                   # #322: waits before the 2nd 
 def rereview_prompt(n, pr, old, new):
     """#344: one quick cloud re-review after the head moved past the PASS with more than merges of main."""
     return (remote_review_prompt(n, pr) + f"\nThis is a quick re-review: the PR passed review at {old}; its head is now {new}. Check only the commits after "
-            f"{old[:7]} (`gh api repos/{REPO}/compare/{old}...{new}`), not the whole PR again: a RED only if those commits broke something or miss the issue.")
+            f"{old[:7]} (`gh api repos/{cur_repo()}/compare/{old}...{new}`), not the whole PR again: a RED only if those commits broke something or miss the issue.")
 
 POLL_S = 60
 
@@ -2201,8 +2235,10 @@ def migrate_human():
     return moved
 
 def find_pr(n):
-    """Open PR number of issue n: lane/<n>, or a cloud worker's claude/* PR (#246, remote.pr_for)."""
-    return remote.pr_for(n, run=run)[0]
+    """Open PR number of issue n: lane/<n>, or a cloud worker's claude/* PR (#246, remote.pr_for). #792: remembers the PR's repo for this thread."""
+    num, _, rp = remote.pr_where(n, run=run)
+    if num: repos.set_pr_repo(rp)
+    return num
 
 def draft_pr(n):
     """#747: number of issue n's open DRAFT PR (lane/<n> or a claude/* branch, via find_pr; a worker that died early left it), else None."""
@@ -2292,58 +2328,63 @@ def log_to(log, text):
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")
 
 def update_lane(wt, br, log):
-    """#166 + #594: merge main into the PR branch, rebuild the built files right after (commit both when they changed), push.
+    """#166 + #594 + #840: merge main into the PR branch in wt, rebuild the built files, one budget line per suite, push (mechsync.sync, no model).
     -> (rc, text, new_sha): 0 ok (new_sha '' = nothing pushed), 2 conflict (files in text), 5 push failed, 7 build failed."""
-    run(["git", "fetch", "-q", REMOTE], cwd=wt, log=log)
-    rc, out = run(["git", "merge", "--no-edit", "-X", "renormalize", f"{REMOTE}/{BRANCH}"], cwd=wt, log=log)
-    if rc:
-        files = run(["git", "diff", "--name-only", "--diff-filter=U"], cwd=wt, log=log)[1].split()
-        run(["git", "merge", "--abort"], cwd=wt, log=log)
-        return 2, "CONFLICTS (fix by hand, or send back to the lane):\n" + "\n".join(files), ""
-    if (Path(wt) / "oren2" / "build_talents.py").exists():          # #594: a merge of main leaves index.html stale -> CI red (#503)
-        rc, out = run([sys.executable, "build_talents.py"], cwd=str(Path(wt) / "oren2"), log=log)
-        if rc: return 7, "build_talents.py failed after merging main: " + out[-300:], ""
-        run(["git", "add", "--", *BUILT], cwd=wt, log=log)
-        if run(["git", "diff", "--cached", "--quiet"], cwd=wt)[0]:
-            if run(["git", "commit", "-q", "-m", "Rebuild index.html after merging main (#594)"], cwd=wt, log=log)[0]:
-                return 7, "could not commit the rebuilt index.html after merging main", ""
-    if run(["git", "rev-parse", "HEAD"], cwd=wt)[1] == run(["git", "rev-parse", f"{REMOTE}/{br}"], cwd=wt)[1]: return 0, "", ""
-    rc, pout = run(["git", "push", "-q", REMOTE, f"HEAD:{br}"], cwd=wt, log=log)
-    if rc: return 5, gitid.alarm(pout, RUNS, tell_all) or "push failed", ""   # #889: GH007 -> its own reason + one alarm per hour
-    return 0, "", run(["git", "rev-parse", "HEAD"], cwd=wt)[1].strip()
+    rc, out, new = mechsync.sync(run, wt, REMOTE, BRANCH, br, sys.executable, log)
+    if rc == 5: out = gitid.alarm(out, RUNS, tell_all) or "push failed"   # #889: GH007 -> its own reason + one alarm per hour
+    return rc, out, new
+
+def mech_update(pr, br, log=None):
+    """#840: before a review and before a merge: a PR behind main or with a stale build gets main merged in + a rebuild, in a temp worktree (no model).
+    One runner.log line and one PR comment per push. -> (rc, text, new_sha) like update_lane; rc 2 (a conflict in another file) is left to the resolver."""
+    tmp = Path(tempfile.mkdtemp(prefix=f"mech-{pr}-"))
+    try:
+        run(["git", "fetch", "-q", REMOTE, br], cwd=ROOT, log=log)
+        if run(["git", "worktree", "add", "-q", "--detach", str(tmp / "wt"), f"{REMOTE}/{br}"], cwd=ROOT, log=log)[0]:
+            return 0, "no worktree", ""
+        rc, out, new = update_lane(str(tmp / "wt"), br, log)
+        line = f"#{pr}: " + ("merged main + rebuilt, pushed " + new[:7] if new else "conflict in another file, to the resolver" if rc == 2 else "up to date" if not rc else f"failed ({rc}): {out.splitlines()[0][:120] if out else ''}")
+        log_to(log, "[runner] #840 " + line)
+        if new: gh("pr", "comment", str(pr), "--body", "Runner: merged main + rebuilt (no model, #840).", log=log)
+        return rc, out, new
+    finally:
+        run(["git", "worktree", "remove", "--force", str(tmp / "wt")], cwd=ROOT)
+        shutil.rmtree(tmp, ignore_errors=True)
 
 def ci_integrate(n, wt, log, over=None, sha=""):
     """CI-based integrate (#74): update the lane with main, push, wait for the PR checks, `gh pr merge --squash`. -> (rc, out) like integrate.sh:
     0 merged (or already merged), 2 conflict, 4 no PR, 5 push failed, 6 CI red after one rerun, 7 CI timeout / merge failed (blocked, real reason in out),
     8 the head moved after the review with more than merges of main (#344: process() re-reviews the new head)."""
-    pr, br = remote.pr_for(n, run=run)                           # #246: the head may be a cloud worker's claude/* branch
+    pr, br, prrepo = remote.pr_where(n, run=run)                 # #246: the head may be a cloud worker's claude/* branch; #792: the PR may be in GAME
     if not pr:
         mpr, _ = remote.pr_for(n, run=run, state="merged")       # #344: already merged (by hand / auto-merge) = done, not blocked
         if mpr: return 0, "PR #%s already merged" % mpr
         return 4, "no open PR for issue #%d" % n
+    with in_repo(prrepo):                                        # #792: every PR call below (view, checks, merge, runs) goes to the PR's repo
+        return _ci_integrate(n, wt, log, over, sha, pr, br)
+
+def _ci_integrate(n, wt, log, over, sha, pr, br):
     if not sha: return 7, f"PR #{pr}: no reviewed head sha, refusing to merge"
     merge_ok_wait(pr, sha, log)                                  # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
     why = merge_block(pr, log, sha=sha)
     if unreadable_gate(why): raise GateUnreadable(why)           # #908: wait, retry on the next pass; never BLOCKED
     if why:                                                      # #185/#636: never a draft / no-automerge / blocked / owner-merge PR, nor a CLOSED owner gate
         disable_auto(pr, log); return 7, f"PR #{pr}: {why}"
-    mergeable = pr_field(gh("pr", "view", str(pr), "--json", "mergeable", log=log)[1], "mergeable")   # #911: no -q: the cache can answer
-    if needs_branch_update(mergeable):                           # #166: only a real conflict updates the branch
-        rc, out, new = update_lane(wt, br, log)
-        if rc: return rc, out
-        if new:
-            sha = new                                                # #185: the runner's own merge-main commit is the new head to match
-            time.sleep(20)                                           # let GitHub start the new run
+    rc, out, new = mech_update(pr, br, log)                      # #840 (+#991): behind main or a stale build -> main merged + rebuilt, no model; CI then runs on the combined code
+    if rc: return rc, out                                        # 2 = a conflict in another file: integrate_with_resolve sends it to the resolver (#262)
+    if new:
+        sha = new                                                # #185: the runner's own merge-main commit is the new head to match
+        time.sleep(20)                                           # let GitHub start the new run
     why = {"merge": ""}
     def real_checks():
-        try: return json.loads(gh("pr", "checks", str(pr), "--json", "name,bucket", log=log)[1] or "[]")
+        try: return gate_checks(json.loads(gh("pr", "checks", str(pr), "--json", "name,bucket", log=log)[1] or "[]"), cur_repo())   # #792: GAME gate = `tests`
         except ValueError: return []
-    get_checks = cached_checks(pr, real_checks, ghcache.pr_rollup)     # #911: the cache's rollup first, `gh pr checks` only at a final state / every 120 s
+    get_checks = cached_checks(pr, real_checks, lambda p: ghcache.pr_rollup(p, repo=cur_repo()))     # #911: the cache's rollup first, `gh pr checks` only at a final state / every 120 s
     def stamp():
-        return run(["gh", "run", "list", "--repo", REPO, "--branch", br, "--limit", "1", "--json", "databaseId,status,attempt", "-q", ".[0]|[.databaseId,.status,.attempt]|join(\":\")"], log=log)[1].strip()
+        return run(["gh", "run", "list", "--repo", cur_repo(), "--branch", br, "--limit", "1", "--json", "databaseId,status,attempt", "-q", ".[0]|[.databaseId,.status,.attempt]|join(\":\")"], log=log)[1].strip()
     def rerun():
-        rid = run(["gh", "run", "list", "--repo", REPO, "--branch", br, "--limit", "1", "--json", "databaseId", "-q", ".[0].databaseId"], log=log)[1].strip()
-        if rid.isdigit(): run(["gh", "run", "rerun", rid, "--failed", "--repo", REPO], log=log)
+        rid = run(["gh", "run", "list", "--repo", cur_repo(), "--branch", br, "--limit", "1", "--json", "databaseId", "-q", ".[0].databaseId"], log=log)[1].strip()
+        if rid.isdigit(): run(["gh", "run", "rerun", rid, "--failed", "--repo", cur_repo()], log=log)
     def refused():
         w = merge_block(pr, log, sha=sha)
         if unreadable_gate(w): raise GateUnreadable(w)           # #908: no merge now, no BLOCKED; the issue is retried next pass
@@ -2475,6 +2516,7 @@ def process(issue, where="local"):
         return "BLOCKED: already running"
 
 def process_locked(issue, where="local"):
+    repos.set_pr_repo(None)                                 # #792: a new run starts with no PR repo (the lane thread may have run another issue)
     n = issue["number"]; lane = lane_of(issue["labels"])
     d = RUNS / str(n); d.mkdir(parents=True, exist_ok=True)
     set_where(n, where)
@@ -2554,11 +2596,24 @@ def process_locked(issue, where="local"):
             remote_question(res)
             out = res
         elif where == "remote":                          # #133: the cloud worker needs no worktree here; it is made after the review (resolve uses it, #134)
+            rrepo = repos.route(issue["labels"])                       # #793: GAME issue -> start in the game checkout
+            rcwd, rsib, rerr = remote.checkout_for(rrepo)
+            if rerr:                                                   # #793: one-line alarm, no start, no popup (#795)
+                tell_orchestrator(f"ROUTE #{n}: {rerr}")
+                stat(n, lane, "waiting", why="no checkout for the route")
+                return f"WAITING: {rerr}"
             try:
                 res = remote_worker(n, lane, "bug" in issue["labels"], rstart, lambda: fresh_remote().status(n, since=started),
                                     poll_sleep, time.time, 3 * 3600, 60, on_start=save_session, ended=over,
                                     comment=lambda b: gh("issue", "comment", str(n), "--body", b), has_draft=lambda: draft_pr(n),
-                                    life=lambda: remote.life(n), dead_s=DEAD_MINUTES * 60)
+                                    life=lambda: remote.life(n), dead_s=DEAD_MINUTES * 60, cwd=rcwd,
+                                    prefix=remote.sibling_line(rrepo, rsib, rcwd) if rrepo != repos.INFRA else "")
+                if remote.wrong_repo(res):                       # #793: no files to change here: flip the route ONCE and restart; twice -> orchestrator
+                    fl = repos.flip_route(issue["labels"])
+                    if fl:
+                        set_labels(n, add=fl[0], remove=fl[1] + ["in-progress"] ); set_labels(n, add=["ready-for-agent"])
+                        gh("issue", "comment", str(n), "--body", f"Runner: the session found the wrong repo ({rrepo}); route flipped once ({', '.join(fl[0][1:])}), restarting.")
+                        return "WAITING: wrong repo, route flipped, back in the queue"
                 remote_question(res)
                 out = res
             except Dead as e:                            # #841: silent cloud session: one auto-resume, back to the queue (a draft PR is kept: the next run continues on it)
@@ -2616,6 +2671,11 @@ def process_locked(issue, where="local"):
             if step in ("resolve", "merge"): break
             pr = ensure_pr_ready(n)      # #747: DONE (also on resume) -> draft marked ready / PR opened by the runner
             if not pr: raise Blocked("worker said DONE but no open PR for #%d (lane/%d, the RESULT line's PR, or a PR body 'Fixes #%d')" % (n, n, n))
+            if rnd == 1 and step != "fix":                   # #840: the review sees the up-to-date head (a main merge counts as reviewed, #344); a conflict is for the resolver
+                try:
+                    _p, _br, _repo = remote.pr_where(n, run=run)
+                    with in_repo(_repo): mech_update(pr, _br or branch_of(n), log)
+                except Exception as e: log_to(log, f"[runner] #840 #{pr}: mechanical sync skipped: {e!r}")
             reviewed["sha"] = gh("pr", "view", str(pr), "--json", "headRefOid", "-q", ".headRefOid")[1].strip()   # #185: the head the reviewer sees; the merge must match it
             if rnd == 1 and step == "fix":         # #264: the head's red VERDICT is known: fix first, then review
                 rv = verdict = red0 or f"VERDICT: FIX see the last VERDICT comment on PR #{pr}"
@@ -2732,7 +2792,7 @@ def process_locked(issue, where="local"):
         pre = start_pregen(log) if dep.startswith("deployed") else ""    # #175: after the lock, in the background; #301: never blocks
         m = sync_main(log)                       # result logged (review of #47)
         if m: log_line(m)
-        if not finish_issue(n, f"Merged to {BRANCH}, tests green, {dep}.{pregen_note(pre)}", live=live_proof()):
+        if not finish_issue(n, f"Merged to {BRANCH}, tests green, {dep}.{pregen_note(pre)}{merged_proof(n)}", live=live_proof()):
             log_line(f"#{n}: not closed (no LIVE line or the live check failed)")
         set_labels(n, remove=["in-progress"])
         remove_worktree(wt, log)

@@ -14,13 +14,13 @@ it is removed so claude uses the stored claude.ai login.
 State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
 import json, os, re, shutil, subprocess, sys, tomllib
 from pathlib import Path
-import ghauth, ghcache, trust, gitid
+import ghauth, ghcache, repos, trust, gitid
 
 HERE = Path(__file__).resolve().parent
 CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
 HC = CFG.get("hc", "hc")
 BASH = CFG.get("bash", "bash")
-REPO = CFG.get("repo", "igalgerman/oren_study")
+REPO = repos.INFRA   # #792: INFRA (backlog); GAME PRs: repos.GAME. Names live only in config.toml
 CLAUDE = shutil.which("claude") or "claude"
 TOKEN_VAR = "CLAUDE_CODE_OAUTH_TOKEN"
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # same as runner.py: .runs/<n>/where says local|remote
@@ -71,6 +71,40 @@ def start_command(model=None, effort=None):
     The cloud VM is the sandbox; the repo hook .claude/hooks/guard.py (#800) and the prompt rules (NO_MERGE) still apply."""
     return (f'unset {TOKEN_VAR}; "$0" ' + (f"--model {model} " if model else "") + (f"--effort {effort} " if effort else "")
             + f"--permission-mode {PERMISSION_MODE} " + '--cloud "$1"')
+
+WRONG_REPO = "RESULT: STUCK wrong repo"
+
+def wrong_repo(line):
+    """#793: the worker's RESULT line says it found no files to change in its repo."""
+    return (line or "").strip().lower().startswith(WRONG_REPO.lower())
+
+def checkout_for(repo, cfg=None, exists=None):
+    """#793: -> (cwd, sibling, error). A cloud session starts in the repo of the checkout it is started from: GAME -> `game_checkout`,
+    INFRA -> `main_checkout`. sibling = the other checkout (read-only, for tasks that change both) or None. error = ONE line when the
+    needed checkout is not set or not there: the caller never starts the session (an alarm, never an approval popup)."""
+    cfg = CFG if cfg is None else cfg
+    exists = exists or os.path.isdir
+    infra_dir, game_dir = cfg.get("main_checkout", "."), cfg.get("game_checkout", "")
+    game = bool(repos.GAME) and repo == repos.GAME
+    cwd = game_dir if game else infra_dir
+    if not cwd or (game and not exists(cwd)):
+        return "", None, f"cloud start: no checkout for {repo} ({'game_checkout' if game else 'main_checkout'} in config.toml is {'missing' if cwd else 'not set'})"
+    other = infra_dir if game else game_dir
+    return cwd, (other or None) if repos.GAME else None, ""
+
+def sibling_line(repo, sibling, cwd):
+    """#793: the prompt line that names both paths; '' without a sibling. Rules (FLOW.md) stay readable from a game task."""
+    if not sibling: return ""
+    return (f"You start in the checkout of {repo} ({cwd}). The other repo is checked out read-only next to it ({sibling}): read its FLOW.md or "
+            f"tools there, change it only when the issue says so. Read the issue from {repos.INFRA} with its full repo name.\n")
+
+def routed_start(n, task, labels, start=None, both=False, **kw):
+    """#793: start a cloud session in the checkout of the issue's route (repos.route). -> the start result; a missing checkout
+    gives {ok: False, error: <one line>} without starting anything. both = the task changes both repos: the sibling is named in the prompt."""
+    repo = repos.route(labels)
+    cwd, sib, err = checkout_for(repo)
+    if err: return {"ok": False, "session": "", "url": "", "error": err, "alarm": True}
+    return (start or globals()["start"])(n, (sibling_line(repo, sib, cwd) if both else "") + task, cwd, **kw)
 
 def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None):
     """#289: start a cloud session in a short-lived herdr terminal and return at once (no 180 s wait for its URL), so a
@@ -188,46 +222,77 @@ def life(n, run=sh):
 
 PR_URL = re.compile(r"/pull/(\d+)")
 
-def fixes(body, n):
-    """#246: the PR body says Fixes/Closes/Resolves #n (not #n0); #453: or Refs #n (a PR that must not close its issue)."""
-    return bool(re.search(rf"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?|refs?)\s+#{n}(?!\d)", body or "", re.I))
+def fixes(body, n, repo=None):
+    """#246: the PR body says Fixes/Closes/Resolves #n (not #n0); #453: or Refs #n (a PR that must not close its issue).
+    #792: or the full ref `<infra>#n`. A bare #n counts only for a PR in INFRA (repo None or INFRA): in a GAME PR it names a GAME number."""
+    full = re.escape(REPO) + "#" if REPO else None
+    pre = (r"(?:" + full + r")" if full else "") + (r"|#" if repo in (None, REPO) else "")
+    pre = pre.lstrip("|")
+    if not pre: return False
+    return bool(re.search(rf"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?|refs?)\s+(?:{pre}){n}(?!\d)", body or "", re.I))
 
 def _json(rc, out, default):
     try: return json.loads(out) if rc == 0 and out.strip() else default
     except ValueError: return default
 
-def find_pr(n, run=sh, state="open", line=None, fields="number,headRefName", since=None):
-    """#246: the PR of issue n (dict with `fields`, or None). Cloud sessions may only push claude/* branches, so:
-    lane/<n> first, else the PR URL in this run's RESULT: DONE line (line=None: read from the issue), else a PR whose body says Fixes/Closes #n.
-    state = open | merged | all. since (ISO UTC, #264): a PR found by lane/<n> or the Fixes line must be opened at/after it
-    (an earlier run's PR is not this run's), the RESULT line's PR too (#989)."""
+def find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName", since=None, repo=None):
+    """#792: (PR dict or None, repo it lives in). Like find_pr (#246) but in BOTH repos (INFRA, then GAME when game_repo is set).
+    since (ISO UTC, #264): a PR found by lane/<n> or the Fixes line must be opened at/after it (an earlier run's PR is not this run's), the RESULT line's PR too (#989).
+    repo=<name>: look in that one repo only (the issue's route, #793: one lookup = one repo); None = both (crash recovery).
+    lane/<n> in both repos at once = ValueError (which one is the work?). The RESULT line's PR URL names its repo."""
+    where = [repo] if repo else repos.both(REPO)
     fl = fields + (",createdAt" if since and "createdAt" not in fields.split(",") else "")
     def fresh(p):
         if not since: return True
         ok = p.get("createdAt", "") >= since
         if "createdAt" not in fields.split(","): p.pop("createdAt", None)
         return ok
-    prs = [p for p in _json(*run(["gh", "pr", "list", "--repo", REPO, "--head", f"lane/{n}", "--state", state, "--json", fl]), []) if fresh(p)]
-    if prs: return prs[0]
+    hits = [(p, rp) for rp in where for p in [next((p for p in _json(*run(["gh", "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl]), []) if fresh(p)), None)] if p]
+    if len(hits) > 1: raise ValueError(f"lane/{n} has a PR in both repos: {', '.join(rp for _, rp in hits)}")
+    if hits: return hits[0]
     if line is None:
         rc, out = run(["gh", "issue", "view", str(n), "--repo", REPO, "--json", "comments"])
         line = state_from([c.get("body", "") for c in current_run(_json(rc, out, {}).get("comments", []))], None)["line"]
-    m = PR_URL.search(line or "") if (line or "").startswith("RESULT: DONE") else None
-    if m:
-        p = _json(*run(["gh", "pr", "view", m[1], "--repo", REPO, "--json", fl + ("" if "state" in fields.split(",") else ",state")]), {})
-        if p.get("number") and (state == "all" or p.get("state", "").lower() == state) and (p.get("createdAt") is None or fresh(p)):   # #989: an old RESULT line (no 'Runner: started' yet) is an earlier run's PR
+    rp = num = None
+    if (line or "").startswith("RESULT: DONE"):
+        m = re.search(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", line)
+        if m: rp, num = m[1], m[2]
+        elif PR_URL.search(line): rp, num = REPO, PR_URL.search(line)[1]     # no host in the line: INFRA, as before
+        if rp not in where: rp = num = None
+    if num:
+        p = _json(*run(["gh", "pr", "view", num, "--repo", rp, "--json", fl + ("" if "state" in fields.split(",") else ",state")]), {})
+        if p.get("number") and (state == "all" or p.get("state", "").lower() == state) and (p.get("createdAt") is None or fresh(p)):   # #989: an old RESULT line is an earlier run's PR
             if "state" not in fields.split(","): p.pop("state", None)
-            return p
-    prs = _json(*run(["gh", "pr", "list", "--repo", REPO, "--state", state, "--limit", "100", "--json", fl + ",body"]), [])
-    p = next((p for p in prs if fixes(p.get("body"), n) and fresh(p)), None)
-    if p and "body" not in fields.split(","): p.pop("body", None)
-    return p
+            return p, rp
+    for rp in where:
+        prs = _json(*run(["gh", "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", fl + ",body"]), [])
+        p = next((p for p in prs if fixes(p.get("body"), n, rp) and fresh(p)), None)
+        if p:
+            if "body" not in fields.split(","): p.pop("body", None)
+            return p, rp
+    return None, None
 
-def pr_for(n, run=sh, state="open"):
-    """#246: (number, headRefName) of issue n's PR, or (None, None). Use the returned branch wherever lane/<n> was assumed."""
-    p = find_pr(n, run, state) or {}
-    return (p.get("number"), p.get("headRefName")) if p.get("number") else (None, None)
+def find_pr(n, run=sh, state="open", line=None, fields="number,headRefName", since=None, repo=None):
+    """#246: the PR of issue n (dict with `fields`, or None); #792: searched in both repos (find_pr_repo). Cloud sessions may only push
+    claude/* branches, so: lane/<n> first, else the PR URL in this run's RESULT: DONE line, else a PR whose body says Fixes/Closes #n
+    (GAME: the full ref). state = open | merged | all. since (ISO UTC, #264): a PR found by lane/<n> or the Fixes line must be opened
+    at/after it; the RESULT line's PR always counts."""
+    try: return find_pr_repo(n, run, state, line, fields, since, repo)[0]
+    except ValueError as e:
+        log_line(f"#{n}: {e}"); return None
 
+def pr_where(n, run=sh, state="open", repo=None):
+    """#792: (number, headRefName, repo) of issue n's PR, or (None, None, None)."""
+    try: p, rp = find_pr_repo(n, run, state, repo=repo)
+    except ValueError as e:
+        log_line(f"#{n}: {e}"); return None, None, None
+    return (p["number"], p.get("headRefName"), rp) if p and p.get("number") else (None, None, None)
+
+def pr_for(n, run=sh, state="open", repo=None):
+    """#246: (number, headRefName) of issue n's PR, or (None, None). Use the returned branch wherever lane/<n> was assumed.
+    #792: the PR may be in GAME; pr_where also returns the repo."""
+    num, br, _ = pr_where(n, run, state, repo)
+    return (num, br) if num else (None, None)
 
 def answer_after_question(comments):
     """Pure (#135): the owner's answer to the last QUESTION: line in the issue comments ('' = none yet).
@@ -255,9 +320,9 @@ def verdict_from(comments):
             return hits[-1].strip(), body
     return "", ""
 
-def review_status(pr, run=sh, since=None):
+def review_status(pr, run=sh, since=None, repo=None):
     """#134: the cloud reviewer's verdict comment on the PR -> {state: done|working, line, body}. since = ISO UTC start of this review round."""
-    rc, out = run(["gh", "pr", "view", str(pr), "--repo", REPO, "--json", "comments"])
+    rc, out = run(["gh", "pr", "view", str(pr), "--repo", repo or repos.pr_repo(), "--json", "comments"])   # #792: the PR's repo
     try:
         comments = [c.get("body", "") for c in trust.only(json.loads(out).get("comments", [])) if not since or c.get("createdAt", "") >= since] if rc == 0 else []
     except ValueError:
