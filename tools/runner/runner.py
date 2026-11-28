@@ -969,7 +969,8 @@ def stop_filter(chosen, gv):
 AI_LABELS = {}      # #707: issue number -> labels, filled by run_pass for the AI governor floors
 
 def floor_clamp(gv, ready):
-    """Pure (#1134): the LAST step, after the override and the AI overlay: ready work and no stop -> at least GOV['floor'] lanes.
+    """Pure (#1134): the LAST step, after the AI overlay and the override: ready work and no stop -> at least GOV['floor'] lanes.
+    ready None (unknown) or 0 = no floor. lanes_now() can still cut starts after this on a safety pause (refused / silent cloud, #841).
     #1138: when the budget cannot pay the floor (need < 0, or N_week under the floor) usage is lowered by model/effort, not by stopping:
     no budget shift +1 and no AI model/effort raises (workers run at their floor model/effort); the lanes stay at the floor."""
     n = GOV["floor"]
@@ -1023,15 +1024,16 @@ def governor_pass(remote_busy, now=None, ready=None, models=None):
     try: prev_mode = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("mode")
     except Exception: prev_mode = None
     gv = governor(usage, hist, now, prev=prev, wins=wins, stale_since=stale_since, busy=remote_busy, ready=ready)
-    gv = override_step(gv, now)      # #712: the owner's mode, inside the core's bounds; the AI step reads gv['override']
-    if DRY: return floor_clamp(gv, ready)
+    if DRY: return floor_clamp(override_step(gv, now), ready)
     try:                                             # #707: the AI step decides inside the core's bounds; any failure -> the core alone
-        import ai_governor as AG
-        if gv.get("n_hi") is not None and not gv.get("stop"):
+        if not CFG.get("ai_governor", True): AI_ORDER.clear()          # #1137: switched off: the core plan alone (no step, no order)
+        elif gv.get("n_hi") is not None and not gv.get("stop"):
+            import ai_governor as AG
             AG.maybe_start(gv, now)
             gv = AG.overlay(gv, now, lambda n: AI_LABELS.get(n, []))
             AI_ORDER.clear(); AI_ORDER.update({n: k for k, n in enumerate((gv.get("ai") or {}).get("order", []))})
     except Exception: pass
+    gv = override_step(gv, now)                      # #712/#1137: the owner's mode, AFTER the AI (it cannot replace it), inside the core's bounds
     gv = floor_clamp(gv, ready)                      # #1134: nothing after this changes the lane count
     try:
         RUNS.mkdir(exist_ok=True)
@@ -1858,6 +1860,31 @@ def stat(n, lane, event, **extra):
         with open(RUNS / "stats.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps({"ts": int(time.time()), "issue": n, "lane": lane, "event": event, **extra}) + chr(10))
     except Exception: pass
+
+def log_runner_fix(n, lane, labels, since):
+    """#1137: a P0/P1 issue whose merged PR touches tools/runner/ -> one 'start->merge N min' log line + stats event. Start = the issue's
+    first 'start' since its last finished run, so blocked and resumed runs count; `since` = this run's start (an older merge never counts).
+    Never raises."""
+    try:
+        prio = next((p for p in ("P0", "P1") if p in labels), None)
+        if not prio: return
+        pr = remote.find_pr(n, run=run, state="merged", fields="number,files,mergedAt") or {}
+        if not any(f.get("path", "").startswith("tools/runner/") for f in pr.get("files") or []): return
+        end = _ts(pr.get("mergedAt")) or time.time()
+        if end < (_ts(since) or 0): return
+        start = None
+        for l in (RUNS / "stats.jsonl").read_text(encoding="utf-8").splitlines():
+            try: e = json.loads(l)
+            except ValueError: continue
+            if e.get("issue") != n: continue
+            if e.get("event") in ("deployed", "ended"): start = None
+            elif e.get("event") == "start" and start is None: start = e["ts"]
+        if start is None: return
+        minutes = max(0, round((end - start) / 60))
+        stat(n, lane, "runner_fix_merge", minutes=minutes, priority=prio, pr=pr.get("number"))
+        log_line(f"{datetime.now():%Y-%m-%d %H:%M:%S} runner fix #{n} ({prio}): start->merge {minutes} min")
+    except Exception as e:
+        log_line(f"#{n}: start->merge not logged: {e!r}")
 
 def stat_purple(n, lane, extra, me):
     """PURPLE verdict: merge-safe counts as a review pass, a hold as parked (#713: both carry model + effort)."""
@@ -2986,6 +3013,7 @@ def process_locked(issue, where="local"):
         with FileLock("integrate", wait=True, note=f"#{n} deploy"):
             stat(n, lane, "merged", **pr_size(json.dumps(remote.find_pr(n, run=run, state="all", fields="number,files") or {})))   # #717: PR size for the models audit
             dep = deploy_main(log) if CFG.get("ci_merge", True) and find_pr_merged(n) else deploy_text(log)
+        log_runner_fix(n, lane, issue["labels"], started)                # #1137
         pre = start_pregen(log) if dep.startswith("deployed") else ""    # #175: after the lock, in the background; #301: never blocks
         m = sync_main(log)                       # result logged (review of #47)
         if m: log_line(m)
@@ -2997,6 +3025,7 @@ def process_locked(issue, where="local"):
         stat(n, lane, "deployed")
         return f"DONE {dep}"
     except Ended as e:                          # #234: closed / merged elsewhere: DONE, lane freed (locks: the caller's `with`)
+        log_runner_fix(n, lane, issue["labels"], started)    # #1137: GitHub's auto-merge often ends the wait this way
         stat(n, lane, "ended")
         set_labels(n, remove=["in-progress"])
         remove_worktree(wt, log)

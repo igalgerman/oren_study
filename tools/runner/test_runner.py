@@ -1180,6 +1180,32 @@ assert r.decision_line(_rw, busy=3).startswith(f"{_rw['lanes']} lanes | rule: we
 _rs = r.governor(_ux(98, 80), [], _now, _G, busy=3, ready=9)
 assert r.decision_line(_rs, busy=3).startswith("0 lanes | rule: stop (week 98% >= "), r.decision_line(_rs, busy=3)
 print("ok #1138 replay of 28 Nov gives 2 lanes, one plain line per decision")
+# #1137: the manual override is applied AFTER the AI overlay (the AI cannot replace it); week hard stops still win
+def _pass1137(week, override=None):
+    (r.RUNS / "usage.json").write_text(_json.dumps({"five_h_pct": None, "week_pct": week, "at": _iso(_time.time() - 30), "week_reset": _iso(_time.time() + 163 * 3600)}))
+    (r.RUNS / "governor.json").write_text(_json.dumps({"lanes": 2, "stop": False, "at": _time.time()}))
+    (r.RUNS / "override.json").unlink(missing_ok=True)
+    if override: (r.RUNS / "override.json").write_text(_json.dumps(r.override_make(override, _time.time())))
+    return r.governor_pass(0, ready=63)
+_ai = _AG.maybe_start, _AG.overlay, r.DRY
+_calls1137 = []
+_AG.maybe_start = lambda *a: _calls1137.append("start")
+for _says in (0, 9):
+    _AG.overlay = lambda gv, now, labels, _s=_says: {**gv, "lanes": _s, "ai": {"order": [5]}}
+    for r.DRY in (False, True):
+        _g = _pass1137(8, "3"); assert _g["lanes"] == 3 and _g["override"]["n"] == 3, (_says, r.DRY, _g)
+        _g = _pass1137(97.5, "3"); assert _g["stop"] and r.governor_text(_g).startswith("governor: 0 lanes"), _g
+# #1137: config ai_governor = false turns the AI overlay off (core plan alone)
+r.DRY = False
+_core = _pass1137(8); assert _core["lanes"] == 9 and r.AI_ORDER == {5: 0}, _core
+r.CFG["ai_governor"] = False; _calls1137.clear()
+_AG.overlay = lambda gv, now, labels: _calls1137.append("overlay") or {**gv, "lanes": 9}
+_g = _pass1137(8); assert _calls1137 == [] and _g["lanes"] != 9 and "ai" not in _g and r.AI_ORDER == {}, (_g, _calls1137)
+del r.CFG["ai_governor"]
+assert "ai_governor = true" in open(os.path.join(os.path.dirname(r.__file__), "config.toml"), encoding="utf-8").read()
+_AG.maybe_start, _AG.overlay, r.DRY = _ai
+for _f in ("usage.json", "governor.json", "override.json", "usage_hist.jsonl"): (r.RUNS / _f).unlink(missing_ok=True)
+print("ok #1137 override after the AI overlay, AI switch")
 print("ok #245 efficiency governor")
 # #234: a run ends as DONE when its issue is closed or its lane PR is merged elsewhere (every wait loop checks, one gh call per poll)
 _S0 = "2026-11-26T12:00:00Z"                         # run start
