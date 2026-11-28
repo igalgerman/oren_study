@@ -933,7 +933,8 @@ t = r.governor_text(g); assert t == "governor: 3 lanes: week 40%, behind pace (n
 lo = r.governor(_ux(80, 80), [], _now, _G, busy=3, ready=9)["lanes"]; hi = r.governor(_ux(20, 80), [], _now, _G, busy=3, ready=9)["lanes"]
 assert lo < 3 < hi, (lo, hi)
 g = r.governor(_ux(80, 80), [], _now, _G, busy=3, ready=9); assert "ahead of pace" in g["why"], g
-assert r.governor(_ux(94, 80), [], _now, _G, busy=3, ready=9)["lanes"] == 0                  # no budget left (need < 0) and N_lo 0
+_g94 = r.governor(_ux(94, 80), [], _now, _G, busy=3, ready=9); assert _g94["stop"] and r.governor_text(_g94).startswith("governor: 0 lanes"), _g94   # W at C: a stop (only express)
+_g93 = r.governor(_ux(93, 80), [], _now, _G, busy=3, ready=9); assert _g93["need"] < 0 and _g93["lanes"] == 2 and not _g93["stop"], _g93   # #1138: need < 0, work ready: the floor 2, not 0
 # 1% used with 6 h left (and plenty of work): N_hi; only L + Q or the ceiling bounds it
 g = r.governor(_ux(1, 6), [], _now, _G, busy=2, ready=30); assert g["lanes"] == 24 == g["n_hi"], g
 g = r.governor(_ux(1, 6), [], _now, _G, busy=2, ready=3); assert g["lanes"] == 5 == g["n_hi"], g                 # L + Q
@@ -946,7 +947,7 @@ n12, p12 = r.lane_plan(70, 12, None, None, 0, 20, None, _gg); n6, p6 = r.lane_pl
 assert p12["c"] == 94 and abs(p6["c"] - (99 - 5 * 5 / 11)) < 1e-9 and p6["need"] > (94 - 70) / 6 - 0.1, (p12, p6)
 # 5h bucket (5h+week): N_5h is a cap, never a goal: 5h 50% with 2 h left: (97-50)/(8*0.2*2) = 14.7 -> not binding; 90% -> 4.4 h-> binding
 assert r.governor(_u(50, 2, week=1, week_reset_h=6), [], _now, _G, busy=2, ready=20)["lanes"] == 14
-g = r.governor(_u(90, 4, week=1, week_reset_h=6), [], _now, _G, busy=2, ready=20); assert g["mode"] == "5h+week" and g["lanes"] == 1 and g["n_hi"] < 2, g
+g = r.governor(_u(90, 4, week=1, week_reset_h=6), [], _now, _G, busy=2, ready=20); assert g["mode"] == "5h+week" and g["lanes"] == 2 == g["n_hi"], g   # #1138: the cap binds down to the floor 2 (work ready); the 5h stop (99%) stays
 g = r.governor(_u(20, 4, week=1, week_reset_h=6), [], _now, _G, busy=2, ready=20); assert g["lanes"] == 12 and g["pct"] == 20, g
 assert " · 5h 20% (cap 97%)" in r.governor_text(g), r.governor_text(g)
 # week-only: no 5h cap and no 5h stop even with a 5h value in an old shape of 99
@@ -1135,7 +1136,7 @@ r.DRY = _dry
 for _f in ("usage.json", "governor.json", "stats.jsonl", "usage_hist.jsonl"): (r.RUNS / _f).unlink()
 # #1134: the last step of the governor: ready work -> never under the floor (2), also after the owner override and the AI overlay; a stop stays a stop
 assert r.GOV["floor"] == 2
-assert r.floor_clamp({"lanes": 0, "stop": False, "why": "w"}, 63) == {"lanes": 2, "stop": False, "why": "floor 2 (ready work): 0 -> 2 lanes; w"}
+assert r.floor_clamp({"lanes": 0, "stop": False, "why": "w"}, 63) == {"lanes": 2, "stop": False, "rule": "floor 2 (ready work)", "why": "floor 2 (ready work): 0 -> 2 lanes; w"}
 for _lanes, _stop, _ready in ((5, False, 63), (0, True, 63), (0, False, 0), (0, False, None)):
     _in = {"lanes": _lanes, "stop": _stop, "why": "w"}; assert r.floor_clamp(_in, _ready) == _in, (_lanes, _stop, _ready)
 def _pass(week, ready):
@@ -1154,6 +1155,31 @@ r.DRY = False; _pass(8, 63); assert _json.loads((r.RUNS / "governor.json").read_
 _AG.maybe_start, _AG.overlay, r.DRY = _ai
 for _f in ("usage.json", "governor.json", "override.json", "usage_hist.jsonl"): (r.RUNS / _f).unlink(missing_ok=True)
 print("ok #1134 lane floor after override and AI")
+# #1138 replay of the night of 28 Nov 23:28 (the owner's 'why zero'): the real samples since the 17:00 weekly reset (testdata), week 9%,
+# 5h 11%, 1 busy cloud lane, 95 ready, and the AI step's real answer that night (0 lanes, hold). The new algorithm gives at least 2 lanes.
+_rp = [_json.loads(l) for l in (__import__("pathlib").Path(r.__file__).parent / "testdata" / "governor_replay_1128.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+_rnow = 1795901332.38
+_ru = {"five_h_pct": 11, "five_h_reset": "2026-11-29T00:30:00.000Z", "week_pct": 9, "week_reset": "2026-12-05T15:00:00.000Z",
+       "buckets": [{"kind": "five_hour", "pct": 11, "reset": "2026-11-29T00:30:00.000Z"}, {"kind": "seven_day", "pct": 9, "reset": "2026-12-05T15:00:00.000Z"}],
+       "at": "2026-11-28T21:28:00.000Z"}
+_rg = r.governor(_ru, _rp[:-1], _rnow, prev=0, busy=1, ready=95)
+assert _rg["fit"] and 0.5 < _rg["b0"] < 1.2 and _rg["need"] < 0, _rg            # the base burn is real (~0.8%/h) and above the week budget
+assert _rg["n_lo"] == 2 and _rg["lanes"] == 2 and not _rg["stop"], _rg           # the core itself: floor 2 while work is ready (was n_lo 0 -> 0 lanes)
+assert "need 0.0%/h" not in _rg["why"] and "base burn" in _rg["why"], _rg["why"]   # a negative need is said as what it is
+assert r.governor(_ru, _rp[:-1], _rnow, prev=0, busy=1, ready=95,
+                  wins=[{"done": True, "eff": 2.0, "lanes": 1}, {"done": True, "eff": 1.0, "lanes": 3}])["lanes"] == 2   # the efficiency hold never goes under the floor
+_ra, _ = _AG.apply_ai(_rg, {"lanes": 0, "mode": "hold", "at": _rnow - 60, "raise": [{"issue": 7, "model": "opus"}]}, _rnow)
+assert _ra["lanes"] == 2, _ra                                                      # the AI's 0 is refused: N_lo is 2
+_rf = r.floor_clamp({**_rg, "lanes": _ra["lanes"], "ai": _ra}, 95)
+assert _rf["lanes"] >= 2 and _rf["ai"]["raise"] == [] and _rf["shift"] == 0, _rf  # tight budget: lowered by model/effort (no raises), not by stopping
+_rl = r.decision_line(_rf, busy=1)
+assert _rl.startswith("2 lanes | rule: floor 2 (ready work") and "week 9%" in _rl and "base burn 0." in _rl and "95 ready" in _rl and "\n" not in _rl, _rl
+# the plain line for the other rules
+_rw = r.governor(_ux(40, 80), [], _now, _G, busy=3, ready=9)
+assert r.decision_line(_rw, busy=3).startswith(f"{_rw['lanes']} lanes | rule: week pace"), r.decision_line(_rw, busy=3)
+_rs = r.governor(_ux(98, 80), [], _now, _G, busy=3, ready=9)
+assert r.decision_line(_rs, busy=3).startswith("0 lanes | rule: stop (week 98% >= "), r.decision_line(_rs, busy=3)
+print("ok #1138 replay of 28 Nov gives 2 lanes, one plain line per decision")
 print("ok #245 efficiency governor")
 # #234: a run ends as DONE when its issue is closed or its lane PR is merged elsewhere (every wait loop checks, one gh call per poll)
 _S0 = "2026-11-26T12:00:00Z"                         # run start
