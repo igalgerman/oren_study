@@ -125,3 +125,82 @@ calls.clear()
 P.tick(gh978, told.append, lambda s: None, now=now, questions=lambda: set(), st={}, api=lambda *a: (1, "unknown flag: --repo"))
 assert not any(a[0] == "issue" and a[1] in ("edit", "create") and a[2:3] != ("list",) for a in calls[2:]), calls   # unreadable comments: nothing done
 print("ok #978 parked")
+
+# --- #978 (reopened): one promoted batch per lane, one collecting list per lane, hourly limit survives a reload, no note lost ---
+def world(lists, cmts):
+    """fake gh over `lists` (issue dicts) + comments by number; records every write."""
+    w = {"calls": [], "next": 2000}
+    def g(*a):
+        w["calls"].append(a)
+        if a[:2] == ("issue", "list"): return 0, json.dumps([{**x, "labels": [{"name": l} for l in x["labels"]]} for x in lists])
+        if a[:2] == ("pr", "list"): return 0, "[]"
+        if a[:2] == ("issue", "create"): w["next"] += 1; return 0, f"https://github.com/o/r/issues/{w['next']}"
+        return 0, ""
+    w["gh"] = g
+    w["api"] = lambda path: (0, json.dumps(cmts.get(int(path.split("/issues/")[1].split("/")[0]), [])))
+    return w
+def run_tick(w, **kw):
+    told = []
+    P.tick(w["gh"], told.append, lambda s: None, now=now, questions=lambda: set(), st=kw.pop("st", {}), api=lambda *a: w["api"](*a), **kw)
+    return told
+writes = lambda w, *k: [a for a in w["calls"] if a[:2] in k]
+due = lambda n, lane, labels=(), c=30: I(n, [lane, *labels], title=f"Polish backlog ({lane})", body="Rolling list...\n\n- a", c=c)
+
+# 1. a promoted batch of the lane is open -> nothing more is promoted, no list is created (the other lane is unaffected)
+busy = [due(300, "core", ["ready-for-agent", "P3"]), due(301, "core", ["later"]), due(302, "pack", ["later"])]
+w = world(busy, {301: [cm(1, f"- n{k}") for k in range(12)], 302: [cm(1, "- p1")]})
+run_tick(w)
+assert [a[2] for a in writes(w, ("issue", "edit")) if "ready-for-agent" in a] == ["302"], w["calls"]
+assert not writes(w, ("issue", "create")), w["calls"]
+busy[0]["labels"] = ["core", "in-progress"]                        # running counts as promoted too
+w = world(busy, {301: [cm(1, f"- n{k}") for k in range(12)]}); run_tick(w)
+assert not [a for a in writes(w, ("issue", "edit")) if a[2] == "301"], w["calls"]
+
+# 2. promotion with an existing collecting list creates none: the carried notes are a comment on it
+lists = [due(310, "core", ["later"], c=40), due(311, "core", ["later"], c=2)]
+w = world(lists, {310: [cm(1, f"- n{k}") for k in range(11)], 311: []})
+run_tick(w)
+assert not writes(w, ("issue", "create")), w["calls"]
+cc = [a for a in writes(w, ("issue", "comment")) if a[2] == "311"]
+assert len(cc) == 1 and cc[0][-1] == "- n7\n- n8\n- n9\n- n10", cc
+assert [a[2] for a in writes(w, ("issue", "edit")) if "ready-for-agent" in a] == ["310"]
+# only ONE list of a lane is promoted per tick, even when two are due
+lists = [due(320, "core", ["later"], c=40), due(321, "core", ["later"], c=39)]
+w = world(lists, {}); run_tick(w)
+assert [a[2] for a in writes(w, ("issue", "edit")) if "ready-for-agent" in a] == ["320"], w["calls"]
+
+# 3. the once-per-hour limit lives on disk: a fresh process state (watchdog reload) does not promote again
+P._st.clear(); P.AT_FILE = P.R.RUNS / "parked-at-test.json"
+if P.AT_FILE.exists(): P.AT_FILE.unlink()
+w = world([due(330, "pack", ["later"], c=40)], {})
+run_tick(w, st=None); assert writes(w, ("issue", "edit")), "first tick must run"
+P._st.clear()                                                      # = reload: the in-memory state is gone
+w2 = world([due(331, "pack", ["later"], c=40)], {}); run_tick(w2, st=None)
+assert not w2["calls"], w2["calls"]                                # nothing read, nothing written
+P.AT_FILE.write_text("not json"); P._st.clear()                    # a broken state file means 'run', never a crash
+w3 = world([due(332, "pack", ["later"], c=40)], {}); run_tick(w3, st=None); assert writes(w3, ("issue", "edit"))
+
+# 4. #247: a `later` pack list with more than 100 comments is promoted through the real pager (2 pages), 8 notes + carry
+pages = []
+def api247(path):
+    pg = int(path.rsplit("&page=", 1)[1]); pages.append(pg)
+    return 0, json.dumps([cm(1, "- q")] * (100 if pg == 1 else 20))
+w = world([I(247, ["pack", "later"], title="Polish backlog (pack)", body="Rolling list...\n\n- a", c=50)], {}); w["api"] = api247
+run_tick(w)
+assert pages == [1, 2], pages
+assert len(writes(w, ("issue", "create"))) == 1 and writes(w, ("issue", "create"))[0][-1].count("\n- ") == 113, w["calls"]   # 121 notes - 8 = 113
+assert any(a[2] == "247" and "ready-for-agent" in a for a in writes(w, ("issue", "edit")))
+
+# 5. no note lost: a failed create / carry-comment leaves the list untouched; a failed edit undoes the carry
+for fail in (("issue", "create"), ("issue", "comment")):
+    lists = [due(340, "core", ["later"], c=40)] + ([due(341, "core", ["later"], c=2)] if fail[1] == "comment" else [])
+    w = world(lists, {340: [cm(1, f"- n{k}") for k in range(11)]}); g0 = w["gh"]
+    w["gh"] = lambda *a, g0=g0, fail=fail: (1, "boom") if a[:2] == fail else g0(*a)
+    run_tick(w)
+    assert not [a for a in writes(w, ("issue", "edit")) if a[2] == "340"], (fail, w["calls"])
+lists = [due(350, "core", ["later"], c=40)]
+w = world(lists, {350: [cm(1, f"- n{k}") for k in range(11)]}); g0 = w["gh"]
+w["gh"] = lambda *a: (1, "boom") if a[:2] == ("issue", "edit") else g0(*a)
+run_tick(w)
+assert any(a[:3] == ("issue", "close", "2001") for a in w["calls"]), w["calls"]      # the carried list is closed again: the notes stay in #350
+print("ok #978 parked (reopened)")
