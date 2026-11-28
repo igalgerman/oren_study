@@ -1731,6 +1731,18 @@ def tick_timeout(timeout):
 def _tries():
     return 1 if ghcache.tick_cap() else ghcache.TRIES
 
+def real_gh_blocked(cmd, env):
+    """#1161: under OREN_TEST=1 a test must never reach the real gh (it wrote junk issues/comments to the live repo on Windows,
+    where a shebang fake `gh` is not run). Returns a message when cmd is gh, subprocess.run is not patched by the test, and gh resolves
+    outside the temp dir (a fake); else ''."""
+    if os.environ.get("OREN_TEST") != "1" or not cmd or str(cmd[0]) != "gh" or getattr(subprocess.run, "__module__", "") != "subprocess": return ""
+    found = shutil.which("gh", path=env.get("PATH", ""))
+    tmp = Path(tempfile.gettempdir()).resolve()
+    try:
+        if found and tmp in Path(found).resolve().parents: return ""
+    except OSError: pass
+    return f"BLOCKED (#1161): a test reached the real gh ({found or 'not found'}); put a fake gh in a temp dir on PATH (gh.cmd on Windows)"
+
 def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
     e = dict(os.environ); e.update(env or {})
     e["PATH"] = CFG["extra_path"].replace("/c/", "C:/", 1) + os.pathsep + e["PATH"]
@@ -1745,6 +1757,7 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
         left = ghcache.quick_left() if is_gh else None   # #469: owner questions: every gh wait ends within quick()'s budget
         if left is not None and left < 1: return 124, "skipped: no time left for GitHub (quick budget spent)"
         to = min(timeout or left, left) if left is not None else timeout
+        if (blocked := real_gh_blocked(cmd, env_)): raise RuntimeError(blocked)   # #1161: fails the test run loudly
         try:
             p = subprocess.run(cmd, cwd=cwd, env=env_, input=input, capture_output=True, text=True,
                                encoding="utf-8", errors="replace", timeout=to, creationflags=no_window())

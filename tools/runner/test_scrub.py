@@ -50,13 +50,9 @@ os.environ.pop("PRIVATE_NAMES_FILE"); os.environ.pop("PRIVATE_NAMES")
 print("ok names + status line")
 
 # ---------- 3: R.run with a fake gh ----------
-bin_ = T / "bin"; bin_.mkdir()
+import fakegh   # #1161: works on Windows too; the guard in runner.run refuses the real gh
 rec = T / "calls.jsonl"
-fake = bin_ / "gh"
-fake.write_text(f"#!{sys.executable}\nimport json, sys\nstdin = sys.stdin.read() if '-' in sys.argv[1:] else ''\n"
-                f"open({str(rec)!r}, 'a', encoding='utf-8').write(json.dumps({{'argv': sys.argv[1:], 'stdin': stdin}}, ensure_ascii=False) + '\\n')\nprint('ok')\n")
-fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
-os.environ["PATH"] = str(bin_) + os.pathsep + os.environ["PATH"]
+bin_ = fakegh.install(rec)
 R.CFG["extra_path"] = str(bin_)
 def last():
     return json.loads(rec.read_text(encoding="utf-8").splitlines()[-1])
@@ -144,3 +140,17 @@ r = subprocess.run([sys.executable, str(Path(S.__file__)), "require"], env={**en
 assert r.returncode == 0 and "Secretname" not in r.stdout + r.stderr and "שםסודי" not in r.stdout + r.stderr, r
 print("ok require")
 print("all scrub tests ok")
+# ---------- #1161: the shared guard refuses the real gh under tests ----------
+import subprocess as _sp
+assert not R.real_gh_blocked(["gh", "issue", "list"], {"PATH": str(bin_) + os.pathsep + os.environ["PATH"]}), "a fake gh in a temp dir is fine"
+assert "BLOCKED" in R.real_gh_blocked(["gh", "issue", "list"], {"PATH": ""}), "no gh in PATH / a real one: refused"
+assert not R.real_gh_blocked(["git", "status"], {"PATH": ""}), "only gh is guarded"
+_real_run = _sp.run
+try:
+    _sp.run = lambda *a, **k: None
+    assert not R.real_gh_blocked(["gh", "x"], {"PATH": ""}), "a test that patches subprocess.run cannot reach gh"
+finally: _sp.run = _real_run
+os.environ["PATH"] = os.environ["PATH"].replace(str(bin_) + os.pathsep, ""); R.CFG["extra_path"] = ""
+try: R.run(["gh", "issue", "list"]); raise SystemExit("the real gh must be refused")
+except RuntimeError as e: assert "#1161" in str(e)
+print("ok real gh guard")
