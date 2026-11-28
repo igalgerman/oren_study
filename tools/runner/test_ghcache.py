@@ -487,4 +487,14 @@ assert "refresh cost: 11 points" in rep and "gate cost: 18 points" in rep, rep
 G.log_cost("gate", 4, now=NOW)
 assert "gate cost: 22 points" in G.graphql_report(NOW - 60, NOW + 60)
 print("ok #911 per-reader GraphQL cost logged and reported")
+# #1120: main CI result from the same refresh query (no extra call)
+assert "defaultBranchRef" in G._Q
+_mc = G.main_ci_of({"main": {"name": "main", "target": {"oid": "abc", "committedDate": "2026-11-28T10:00:00Z", "statusCheckRollup": {"state": "SUCCESS"}}}}, now=5)
+assert _mc == {"state": "SUCCESS", "oid": "abc", "committedDate": "2026-11-28T10:00:00Z", "at": 5}, _mc
+assert G.main_ci_of({"main": {"target": {"oid": "x", "statusCheckRollup": None}}}, 1)["state"] == ""
+assert G.main_ci_of({}) is None
+_mp = Path(os.environ["RUNNER_RUNS"]) / "main_ci_t.json"
+G.write_main_ci({"main": {"target": {"oid": "abc", "statusCheckRollup": {"state": "FAILURE"}}}}, now=7, path=_mp)
+assert json.loads(_mp.read_text())["state"] == "FAILURE"
+print("ok #1120 main_ci.json from the refresh")
 print("ALL ghcache tests passed")
