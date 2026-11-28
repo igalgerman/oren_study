@@ -97,3 +97,5 @@ Control sessions (#923): each role keeps a short rolling state file and hands of
 
 ## One PR path (#953)
 Every code change is an issue the runner builds, reviews and merges. The executor is not a PR source (it does non-code work and files issues); all tasks for it come from the orchestrator.
+
+GitHub budget guard (#1104, `tools/runner/budget.py`, called by `ghcache.call`): the remaining budget of each token is read from the rate-limit headers (`gh api -i`) and the cache refresh's rate_limit reading. Under 40% a background reader makes at most one real read per 30 s; under 20% only the merger and canary read (a background read is refused with rc 1, no gh call); writes are never slowed; back to normal at the reset, no owner step. Rate log: `.runs/gh_rate.log`, one line per 5 min (level, % left, calls per reader), kept 14 days.
