@@ -120,7 +120,7 @@ async function evAuth(req,u,env){const c=/(?:^|;\s*)dk=([^;]+)/.exec(req.headers
 const hx=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const hm=(t,tz,sec)=>new Date(t-tz*6e4).toISOString().slice(11,sec?19:16);
 const KL={ss:'session start',se:'session end',scr:'screen',mis:'mission opened',q:'question',ans:'answer',help:'help used',pop:'popup',err:'error',cerr:'console error',cwarn:'warning',idle:'no answer for 30 s',sync:'sync failed',retry:'retry'};
-const KHIDE=new Set(['tap','vis','lf','perf','au','voice']);
+const KHIDE=new Set(['tap','vis','lf','perf','au','voice','clip']);
 function evSessions(rows,day,now){const S={},Q=shotQuota(rows,now),ses=sid=>S[sid]||(S[sid]={sid,ev:[],shot:new Map(),tz:0});
  for(const r of rows){let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}const tz=+r.tz||0;
   for(const e of L){const t=+e.t||r.at;if(evDay(t,tz)!==day)continue;const x=ses(String(e.osid||r.sid));x.tz=tz;x.ev.push(Object.assign({},e,{t}));}

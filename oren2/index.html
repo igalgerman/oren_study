@@ -1343,7 +1343,7 @@ addEventListener('keydown',e=>{if(!paused())return;e.stopImmediatePropagation();
    page hides. A failed send puts the batch back (the newest EV.max are kept on the device, oldest dropped) until the next send: no retry loop.
    At most EV.cap events per page session (the rest are counted). Parent play (sandbox) is not logged. Every event has an id (i): #462 links
    its screenshots (shots.js) to it; they ride in the same batch. */
-const EV={k:'oren4-ev',tap:null,sid:(Math.random().toString(36).slice(2)+'0000000000').slice(0,10),n:0,cap:2000,max:600,buf:[],last:0,busy:0,drop:0,t0:Date.now(),s:'',sT:Date.now(),m:'',q:'',lv:'',qT:0,lf:0};
+const EV={k:'oren4-ev',tap:null,sid:(Math.random().toString(36).slice(2)+'0000000000').slice(0,10),n:0,cap:2000,max:600,buf:[],last:0,busy:0,drop:0,t0:Date.now(),s:'',sT:Date.now(),m:'',q:'',lv:'',qT:0,lf:0};window.__EV=EV;
 try{const o=JSON.parse(localStorage.getItem(EV.k)||'null');if(o&&Array.isArray(o.ev))EV.buf=o.ev.slice(-EV.max).map(e=>(e.osid||(e.osid=o.sid),e));}catch(e){}
 function evSan(d){const o={};if(d&&typeof d==='object')for(const k in d){const v=d[k];if(typeof v==='number'&&isFinite(v))o[k]=Math.round(v*100)/100;else if(typeof v==='boolean')o[k]=v?1:0;else if(typeof v==='string'&&v)o[k]=v.slice(0,120);}return o;}
 function track(k,d,force){try{if(kidSave)return;if(EV.n>=EV.cap&&!force){EV.drop++;return;}EV.n++;
@@ -1674,6 +1674,8 @@ function ttsPrefetch(t,lang){if(!t||window.__fast)return;lang=lang||'he';if(GV.p
   for(const x of ttsParts(en?plain(t):fullSpell(t))){const u=ttsUrl(x,en,false);if(PF.has(u))continue;if(PF.size>200)PF.clear();PF.add(u);try{fetch(u).catch(()=>{});}catch(e){}}}
 /* #635 audio URLs still missing after their one retry (url -> when); a tap on a 🔊 (any speaker button) forgets them, so it always tries */
 const MISS=new Map();MISS.ms=60000;window.__miss=MISS;
+/* #1074 per clip: how it went (expected and real length, replays, wait before it started) and the last clip, for the parent's 'bad voice' button */
+const CLIP={rep:{},last:null};window.__clip=CLIP;
 addEventListener('pointerdown',e=>{const b=e.target&&e.target.closest&&e.target.closest('button');
   if(b&&(b.id==='btnSay'||b.getAttribute('aria-label')==='הקראה'||b.querySelector('path[d^="M4 9v6h4l5 4V5"]')))MISS.clear();},true);
 function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();done=done||(()=>{});const en=lang==='en';part=part|0;if(!part){try{if(GV.audio){GV.audio.pause();GV.audio=null;}}catch(e){}try{speechSynthesis.cancel();}catch(e){}}
@@ -1700,7 +1702,8 @@ function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();do
   const tm=setTimeout(()=>{if(!go)fall('timeout');},GV.ms);/* the browser voice only after a retry and a long wait (#36) */
   /* #399 a slow fetch that arrives after the screen changed (or after hush) is not played: the line belongs to an old screen */
   const stale=()=>GV.audio!==a||sqOld(done);const drop=()=>{clearTimeout(tm);try{a.pause();}catch(e){}if(GV.audio===a)GV.audio=null;done();};
-  a.onplaying=()=>{if(stale())return drop();auHint(false);if(!go){vmOff(rp);try{emit('vpart',rp,a);}catch(e){}if(!part)voiceLog('google','',t,lang);track('au',{ev:'play',src:'google',ms:Date.now()-t0});sayGuard(parts[part],done);}go=true;clearTimeout(tm);};a.onplay=()=>{if(stale())return drop();duck(true);vo(1,a);};a.onended=()=>{if(GV.audio===a&&!last){googleSay(t,lang,0,part+1,slow,done);return;}duck(false);track('au',{ev:'end',src:'google',ms:Date.now()-t0});if(GV.audio===a){GV.audio=null;vo(0,a);}done();};/* the next part; stopped (hush) or replaced: the rest is not spoken */
+  a.onplaying=()=>{if(stale())return drop();auHint(false);if(!go){vmOff(rp);try{emit('vpart',rp,a);}catch(e){}if(!part)voiceLog('google','',t,lang);track('au',{ev:'play',src:'google',ms:Date.now()-t0,sn});if(Object.keys(CLIP.rep).length>500)CLIP.rep={};const n=CLIP.rep[sn]=(CLIP.rep[sn]|0)+1;
+      CLIP.last={t:rp,sn,v:done.it&&done.it.voice||(en?GEN.v:GVOICE),r:en?GEN.r:GRATE};a.__c={sn,wait:Date.now()-t0,p0:Date.now(),rep:n-1,exp:isFinite(a.duration)?Math.round(a.duration*1000):-1};sayGuard(parts[part],done);}go=true;clearTimeout(tm);};a.onplay=()=>{if(stale())return drop();duck(true);vo(1,a);};a.onended=()=>{if(a.__c){const k=a.__c;a.__c=null;track('clip',{sn:k.sn,exp:k.exp,real:Date.now()-k.p0,wait:k.wait,rep:k.rep});}if(GV.audio===a&&!last){googleSay(t,lang,0,part+1,slow,done);return;}duck(false);track('au',{ev:'end',src:'google',ms:Date.now()-t0});if(GV.audio===a){GV.audio=null;vo(0,a);}done();};/* the next part; stopped (hush) or replaced: the rest is not spoken */
   a.onerror=()=>fall(a.error&&a.error.code===4?'no-audio':'audio-error');/* 4: not audio, e.g. the server answered 429/502 (not made yet) */
   a.play().catch(e=>{if(e&&e.name==='NotAllowedError')auHint(true);fall(e&&e.name==='NotAllowedError'?'blocked':e&&e.name==='NotSupportedError'?'no-audio':'audio-error');});}
 /* #435 emit('vpart',text,audio) when each clip (part) of a Google sentence starts, with its text as given to say() (the audio tells the clip's length, #421); emit('vpart','') on hush().
@@ -3148,6 +3151,7 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .chs .chb.rdlit{background:#ffd23f;outline:4px solid #e8a400;box-shadow:0 0 0 8px rgba(255,210,63,.55),0 6px 0 rgba(0,0,0,.28);transform:scale(1.08);transition:none}
 @media (prefers-reduced-motion:reduce){.chs .chb.rdlit{transform:none}}
 .pstep{display:flex;align-items:center;gap:10px}.pstep .pchip.big{min-width:56px;min-height:56px;font-size:28px}.pstep .pnum{min-width:84px;text-align:center;font-size:24px;font-weight:700}
+.vword.on{background:#f4b8a8}
 
 /* ===== 🕹️ arcade ===== */
 .arc{width:min(980px,100%);box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:16px;padding:18px 16px 22px;color:#fff;
@@ -5443,6 +5447,18 @@ function voiceTab(box){const st=SET();const g=(window.__gv||{}).ok;
   const r=h('div','btnrow');const pl=h('button','bigbtn','▶ <span>השמיעו דוגמה</span>');pl.onclick=()=>O.say(SAMPLE);
   const okb=h('button','bigbtn sm','👍 <span>אוקי, הקול טוב</span>');okb.onclick=()=>{st.voiceOk={t:Date.now()};O.persist();sfx.win();panel('voice');};
   r.append(pl,okb);vc.appendChild(r);/* auto-read moved to "📖 עזרה בקריאה" (#613) */const sw=navigator.serviceWorker;if(g&&sw&&sw.controller){const dl=h('button','bigbtn plain sm','⬇️ <span>הורדת כל הקולות למכשיר הזה (כ-15MB)</span>');dl.onclick=()=>{dl.disabled=true;sw.onmessage=e=>{const d=e.data||{};if(d.type==='prefetch')dl.lastChild.textContent=d.left?'מוריד… נשארו '+d.left:'✓ '+d.ok+' קולות שמורים במכשיר';};sw.controller.postMessage({type:'prefetch',k:(window.__gv&&window.__gv.ver)|0});};vc.appendChild(dl);}
+  /* #1074 "bad voice": the last clip that played is shown word by word; the parent taps the word or words that sound wrong and only those are marked
+     (the same marks the /api/tts/listen round sends; voicecheck then offers spellings and makes the clip again) */
+  {const bad=h('button','bigbtn plain sm','👎 <span>הקול האחרון לא נשמע טוב</span>');bad.onclick=()=>{const c=(window.__clip||{}).last;
+    const box2=vc.querySelector('.vbad')||vc.appendChild(h('div','vbad'));box2.innerHTML='';
+    if(!c){box2.appendChild(h('div','pnote','עוד לא הושמע קול במכשיר הזה. מקישים על ▶ ואז חוזרים לכאן.'));return;}
+    box2.appendChild(h('div','pnote','מה לא נשמע טוב? מקישים על המילה (או המילים):'));const picked=new Set(),line=h('div','vsample');
+    c.t.split(/([\u0590-\u05FFA-Za-z]+)/).forEach(x=>{if(/^[\u0590-\u05FFA-Za-z]+$/.test(x)){const w=h('button','pchip vword',x);w.onclick=()=>{picked.has(x)?picked.delete(x):picked.add(x);w.classList.toggle('on');};line.appendChild(w);}else if(x)line.appendChild(document.createTextNode(x));});
+    box2.appendChild(line);const send=h('button','bigbtn sm','✓ <span>שליחה</span>');
+    send.onclick=()=>{const m=[{t:c.t,v:c.v,r:c.r,ok:false,w:[...picked]}];send.disabled=true;
+      fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{box2.innerHTML='';box2.appendChild(h('div','pnote',r.ok?'נשלח, תודה. הקול יתוקן בבדיקה הבאה.':'לא הצלחנו לשלוח. אפשר לנסות שוב.'));}).catch(()=>{send.disabled=false;});};
+    box2.appendChild(send);};
+  vc.appendChild(h('div','btnrow')).appendChild(bad);}
   /* the explanations wait behind "עזרה" (G8) */
   const help=document.createElement('details');help.className='pdet';help.innerHTML='<summary>❓ עזרה</summary>';const hin=h('div','pdin');help.appendChild(hin);vc.appendChild(help);
   hin.appendChild(h('div','pnote','לחצו ▶ ושמעו דוגמה. אם הקול נשמע טוב — "אוקי, הקול טוב" וסיימתם.'));if(g)return;
