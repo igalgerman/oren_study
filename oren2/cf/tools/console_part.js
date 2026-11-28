@@ -112,7 +112,10 @@ function conTopicsClean(o){
   if(t.link!=null&&!(sx(t.link,300)&&/^https:\/\/github\.com\//.test(t.link)))return null;
   const items=[];for(const i of t.items||[]){if(!i||!Number.isInteger(i.n)||!sx(i.t,200)||!/^(open|done)$/.test(i.s))return null;items.push({n:i.n,t:i.t,s:i.s});}
   topics.push({key:t.key,title:t.title,project:t.project,state:t.state,status:t.status,open:t.open,done:t.done,eta:t.eta||null,link:t.link||null,items});}
- const v={projects:(o.projects||[]).filter(x=>sx(x,60)),topics,events:ev};
+ /* since (seconds) = the window start: events are kept only from there (days = its length); the card cuts an older range to it */
+ if(o.since!=null&&!(Number.isFinite(o.since)&&o.since>=0))return null;
+ if(o.days!=null&&!(Number.isInteger(o.days)&&o.days>0&&o.days<=366))return null;
+ const v={projects:(o.projects||[]).filter(x=>sx(x,60)),topics,events:ev,...(o.since!=null?{since:Math.floor(o.since)}:{}),...(o.days!=null?{days:o.days}:{})};
  return JSON.stringify(v).length<=600000?v:null;}
 
 /* #885 owner console in the Claude chat: a SECOND route `/mcp` (+ OAuth 2.1 under /oauth and /.well-known/oauth-*), separate from /api/mcp (#674).
@@ -270,6 +273,8 @@ function conMsgHtml(code){return '<!doctype html><html lang="he" dir="rtl"><head
 
 /* ---- #949 the topics card: ONE pure function (also tested alone) turns the pushed view + a range [a,b] (ms) into the counts at the top and the rows ---- */
 function conTopicsView(d,a,b,now){
+ /* events exist only from d.since (the window start): a range that starts earlier is cut to it and says so (cut), never counted short in silence */
+ const s=Number.isFinite(d.since)?d.since*1e3:-Infinity,cut=a<s;if(cut)a=s;
  const ev=d.events||{merged:[],closed:[],opened:[]},inr=r=>r[0]*1e3>=a&&r[0]*1e3<=b;
  const cnt=rows=>rows.filter(inr).length,per=(rows,k)=>rows.filter(r=>inr(r)&&r[1]===k).length;
  const counts={merged:cnt(ev.merged),closed:cnt(ev.closed),opened:cnt(ev.opened)},rows=[];
@@ -278,7 +283,7 @@ function conTopicsView(d,a,b,now){
   rows.push({...t,merged:m,closedN:c});}
  const order={need:0,run:1,wait:2,done:3};rows.sort((x,y)=>order[x.state]-order[y.state]);
  const n=s=>rows.filter(r=>r.state===s).length;
- return {counts,rows,need:n('need'),run:n('run'),wait:n('wait'),done:n('done'),open:n('need')+n('run')+n('wait')};}
+ return {counts,rows,need:n('need'),run:n('run'),wait:n('wait'),done:n('done'),open:n('need')+n('run')+n('wait'),from:a,cut};}
 /* end conTopicsView */
 const CON_TOPICS_URI='ui://console/topics.html';
 async function conTopics(env){await conaInit(env);
@@ -303,9 +308,10 @@ function row(t,multi){const e=t.eta;
 function draw(){if(!D)return;const [a,b]=range(),v=view(D,a,b,Date.now()),multi=(D.projects||[]).length>1;
  $('#t').textContent=!D.topics.length?'עוד אין נתונים':v.open?(v.open===1?'נושא אחד פתוח':v.open+' נושאים פתוחים'):'אין נושאים פתוחים';
  $('#sub').textContent=v.need?(v.need===1?'אחד מהם מחכה לך':v.need+' מהם מחכים לך'):'';
- const fv=from||dstr(a),tv=to||dstr(b);
- $('#rg').innerHTML='<label>מתאריך <input type="date" id="df" value="'+fv+'"></label><label>עד תאריך <input type="date" id="dt" value="'+tv+'"></label>'+
-  '<p class="ct">הוכנסו למשחק: <b>'+v.counts.merged+'</b> · נסגרו: <b>'+v.counts.closed+'</b> · נפתחו: <b>'+v.counts.opened+'</b></p>'+(from||to?'':'<p class="mut">מאז הביקור הקודם</p>');
+ const mn=Number.isFinite(D.since)?' min="'+dstr(D.since*1e3)+'"':'',fv=v.cut||!from?dstr(v.from):from,tv=to||dstr(b);
+ $('#rg').innerHTML='<label>מתאריך <input type="date" id="df"'+mn+' value="'+fv+'"></label><label>עד תאריך <input type="date" id="dt"'+mn+' value="'+tv+'"></label>'+
+  '<p class="ct">הוכנסו למשחק: <b>'+v.counts.merged+'</b> · נסגרו: <b>'+v.counts.closed+'</b> · נפתחו: <b>'+v.counts.opened+'</b></p>'+
+  (v.cut?'<p class="mut">רק '+(D.days||14)+' הימים האחרונים</p>':from||to?'':'<p class="mut">מאז הביקור הקודם</p>');
  $('#df').onchange=e=>{from=e.target.value;draw();};$('#dt').onchange=e=>{to=e.target.value;draw();};
  const rows=v.rows,shown=more?rows:rows.slice(0,5);
  $('#l').innerHTML=shown.map(t=>row(t,multi)).join('')+(rows.length>5&&!more?'<button class="more" id="mo">עוד '+(rows.length-5)+'</button>':'');

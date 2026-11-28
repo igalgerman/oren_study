@@ -5,6 +5,7 @@ the set of merged PRs in the cache changed (a merge); a refresh with nothing new
 Topic of an issue (every issue in exactly one): 1. an `epic:<name>` label, 'Part of (epic) #n' in the body (the epic itself too), 2. a title prefix
 ('PC setup 2/4: ...', 'Console: ...'), 3. its 'Blocked by' chain (the blocker's topic, else one topic per connected chain).
 ETA only from eta.py (queue position + measured merge rate); no basis -> none ('—'). Range counts come from the same rows the card sums.
+`range`: a date-only <to> counts that whole day (as gh search does); a <from> before the window start is cut to it, with a note.
 CLI: python tools/runner/topics.py [show | range <from> <to> | tick]    (dates ISO, e.g. 2026-11-20 or 2026-11-20T08:00:00Z)"""
 import hashlib, json, re, sys, time
 from datetime import datetime, timezone
@@ -202,15 +203,24 @@ def events_of(c, merged_rows, key_of, now, reg):
     cut = lambda rows: sorted(rows, reverse=True)[:MAX_EVENTS]
     return {"merged": cut(merged), "closed": cut(closed), "opened": cut(opened)}
 
-def range_counts(ev, a, b):
-    """the counts at the top for [a, b] (seconds, both ends included): merged PRs, closed issues, opened issues. Same rule as the card."""
+def range_counts(ev, a, b, since=None):
+    """the counts at the top for [a, b] (seconds, both ends included): merged PRs, closed issues, opened issues. Same rule as the card.
+    Only WINDOW_DAYS of events are kept: a range that starts before `since` (the window start) is cut to it and says so ("cut", "from")."""
+    cut = since is not None and a < since
+    if cut: a = since
     n = lambda rows: sum(1 for r in rows if a <= r[0] <= b)
-    return {"merged": n(ev["merged"]), "closed": n(ev["closed"]), "opened": n(ev["opened"])}
+    return {"merged": n(ev["merged"]), "closed": n(ev["closed"]), "opened": n(ev["opened"]), "from": int(a), "cut": cut}
 
 # ---------- the view + the watchdog tick ----------
 def view(c, merged_rows, events, now, reg):
     topics, key_of = build_topics(c, events, now, reg)
-    return {"projects": sorted({t["project"] for t in topics}), "topics": topics, "events": events_of(c, merged_rows, key_of, now, reg)}
+    return {"projects": sorted({t["project"] for t in topics}), "topics": topics, "events": events_of(c, merged_rows, key_of, now, reg),
+            "since": window_start(now), "days": WINDOW_DAYS}       # the card cuts a range that starts earlier to it
+
+def window_start(now):
+    """the first second whose events are all kept, rounded UP to the hour (still inside the window; the view, and so the push, does not
+    change every minute only because the clock moved)."""
+    return int(-(-(now - WINDOW_DAYS * 86400) // 3600) * 3600)
 
 def _load():
     try: return json.loads(STATE.read_text(encoding="utf-8"))
@@ -264,8 +274,9 @@ def summary_line():
     return f"TOPICS: {st.get('refreshes', 0)} refreshes, {st.get('searches', 0)} searches, 0 model tokens"
 
 # ---------- CLI ----------
-def _when(s):
-    t = _ts(s if "T" in s else s + "T00:00:00+00:00")
+def _when(s, end=False):
+    """ISO date or time -> seconds (UTC). A date-only END is that whole day (T23:59:59Z), like `gh search prs --merged-at A..B`."""
+    t = _ts(s if "T" in s else s + ("T23:59:59+00:00" if end else "T00:00:00+00:00"))
     if t is None: raise SystemExit(f"bad date {s!r}")
     return t
 
@@ -279,8 +290,11 @@ def main(argv):
     _save(st)
     v = view(cc, rows, stats.read_events(), now, reg)
     if argv[:1] == ["range"] and len(argv) == 3:
-        a, b = _when(argv[1]), _when(argv[2])
-        print(json.dumps(range_counts(v["events"], a, b)))
+        a, b = _when(argv[1]), _when(argv[2], end=True)
+        r = range_counts(v["events"], a, b, v["since"])
+        if r["cut"]: print(f"note: only the last {WINDOW_DAYS} days are kept: counted from {datetime.fromtimestamp(r['from'], timezone.utc):%Y-%m-%dT%H:%M:%SZ}, "
+                           "not from the date asked (gh search counts the older days too)", file=sys.stderr)
+        print(json.dumps(r))
         return 0
     if argv[:1] in ([], ["show"]):
         for t in v["topics"]:

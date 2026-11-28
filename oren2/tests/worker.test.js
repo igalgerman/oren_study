@@ -443,19 +443,20 @@ const path = require('path');
         { key: 'p:c', title: 'C', project: 'game', state: 'wait', status: 'ממתין לתור', open: 1, done: 0, eta: null, link: null, items: [] },
         { key: 'p:d', title: 'D done in range', project: 'infra', state: 'done', status: 'הסתיים', open: 0, done: 1, eta: null, link: null, items: [] },
         { key: 'p:e', title: 'E done long ago', project: 'infra', state: 'done', status: 'הסתיים', open: 0, done: 1, eta: null, link: null, items: [] }],
-        events: { merged: [[t0 - 100, 'p:d', 'infra'], [t0 - 2 * day, 'p:b', 'game'], [t0 - 5 * day, 'p:e', 'infra'], [t0 - 5 * day, '', 'game']], closed: [[t0 - 100, 'p:d', 'infra'], [t0 - 5 * day, 'p:e', 'infra']], opened: [[t0 - 50, 'p:a', 'infra']] } };
+        events: { merged: [[t0 - 100, 'p:d', 'infra'], [t0 - 2 * day, 'p:b', 'game'], [t0 - 5 * day, 'p:e', 'infra'], [t0 - 5 * day, '', 'game']], closed: [[t0 - 100, 'p:d', 'infra'], [t0 - 5 * day, 'p:e', 'infra']], opened: [[t0 - 50, 'p:a', 'infra']] }, since: t0 - 14 * day, days: 14 };
       ok('topics api: no key / the read key / a wrong key cannot push', (await api(view, 'nope')).status === 403 && (await api(view, 'rk')).status === 403 && (await api(view, '')).status === 403);
       ok('topics api: the push key cannot read, the read key can', (await api(null, 'pk')).status === 403 && (await api(null, 'rk')).status === 200);
       ok('topics api: before the first push the card gets an empty view (no error)', (await (await api(null, 'rk')).json()).topics.length === 0);
       ok('topics api: a good view is stored', (await (await api(view, 'pk')).json()).topics === 5);
       const got = await (await api(null, 'rk')).json();
-      ok('topics api: read gives back the same view with the push time', got.topics.length === 5 && got.events.merged.length === 4 && got.projects.join() === 'game,infra' && Math.abs(got.at - Date.now()) < 5000);
+      ok('topics api: read gives back the same view with the push time', got.topics.length === 5 && got.events.merged.length === 4 && got.projects.join() === 'game,infra' && Math.abs(got.at - Date.now()) < 5000 && got.since === view.since && got.days === 14);
       ok('topics api: a second push replaces the one row (not a second row)', (await api({ ...view, topics: view.topics.slice(0, 2) }, 'pk')).status === 200 && sq.prepare('SELECT COUNT(*) n FROM topics_view').get().n === 1 && (await (await api(null, 'rk')).json()).topics.length === 2);
       const bad = async v => (await api(v, 'pk')).status;
       const T0 = view.topics[0];
       ok('topics api: bad shapes are refused', (await bad({})) === 400 && (await bad({ ...view, topics: [{ ...T0, state: 'weird' }] })) === 400 && (await bad({ ...view, topics: [{ ...T0, eta: { label: 'x' } }] })) === 400
         && (await bad({ ...view, events: { merged: [['a', '', 'p']], closed: [], opened: [] } })) === 400 && (await bad({ ...view, topics: new Array(151).fill(T0) })) === 400);
       ok('topics api: a link that is not a github.com address is refused (no javascript: or other scheme in the card)', (await bad({ ...view, topics: [{ ...T0, link: 'javascript:alert(1)' }] })) === 400 && (await bad({ ...view, topics: [{ ...T0, link: 'https://evil.example/x' }] })) === 400 && (await bad({ ...view, topics: [{ ...T0, link: 'https://github.com.evil.example/x' }] })) === 400);
+      ok('topics api: a bad window start (since, days) is refused', (await bad({ ...view, since: 'x' })) === 400 && (await bad({ ...view, since: -1 })) === 400 && (await bad({ ...view, days: 0 })) === 400 && (await bad({ ...view, days: 1.5 })) === 400);
       ok('topics api: only POST pushes, only GET reads', (await api(view, 'pk', 'PUT')).status === 405);
       await api(view, 'pk');
       const tv = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conTopicsView[\s\S]*?(?=\n\/\* end conTopicsView)/.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'tools', 'console_part.js'), 'utf8'))[0]))).default;
@@ -465,6 +466,9 @@ const path = require('path');
       ok('topics view: a wider range counts more, an empty range counts zero', tv(D, nowMs - 6 * day * 1e3, nowMs, nowMs).counts.merged === 4 && tv(D, nowMs + 1e3, nowMs + 2e3, nowMs).counts.merged === 0);
       ok('topics view: open topics always, a done topic only when it happened in the range', v1.rows.map(r => r.key).join() === 'p:a,p:b,p:c,p:d' && tv(D, nowMs - 6 * day * 1e3, nowMs, nowMs).rows.some(r => r.key === 'p:e'));
       ok('topics view: order = needs you, in work, waiting, done; counts per state', v1.rows.map(r => r.state).join() === 'need,run,wait,done' && v1.need === 1 && v1.run === 1 && v1.wait === 1 && v1.open === 3);
+      const vo = tv(D, nowMs - 30 * day * 1e3, nowMs, nowMs);
+      ok('topics view: a range that starts before the 14-day window is cut to the window start and says so (review #1173: no silent short count)', vo.cut === true && vo.from === D.since * 1e3 && vo.counts.merged === tv(D, D.since * 1e3, nowMs, nowMs).counts.merged && v1.cut === false && v1.from === nowMs - 3 * 36e5, JSON.stringify({ cut: vo.cut, from: vo.from }));
+      ok('topics view: an old view without a window start is not cut', tv({ ...D, since: undefined }, nowMs - 30 * day * 1e3, nowMs, nowMs).cut === false);
       ok('topics view: per-topic merged count in the range', v1.rows.find(r => r.key === 'p:d').merged === 1 && tv(D, nowMs - 3 * day * 1e3, nowMs, nowMs).rows.find(r => r.key === 'p:b').merged === 1);
       const tl2 = (await (await mcp(T, 'tools/list')).json()).result.tools, vis2 = n => tl2.find(t => t.name === n)._meta.ui.visibility;
       ok('topics tools: show_topics for model + app, refresh_topics app-only; neither writes', vis2('show_topics').includes('model') && vis2('refresh_topics').join() === 'app');
@@ -476,6 +480,20 @@ const path = require('path');
       ok('topics card: colour always comes with a word (status text in every row), no colour-only state', /esc\(t\.status\|\|STW\[t\.state\]\)/.test(tr.text) && /מחכה לך/.test(tr.text) && /ממתין לתור/.test(tr.text));
       ok('topics card: links only from github.com, noopener; project column only with more than one project; layout uses no physical left/right', /rel="noopener"/.test(tr.text) && /github\\\.com/.test(tr.text) && /multi/.test(tr.text) && !/margin-left|margin-right|padding-left|padding-right|text-align:(left|right)/.test(tr.text));
       ok('topics card: the refresh path calls no model (only the app tool refresh_topics reads D1; no fetch, no ask)', !/fetch\(|window\.claude|sendPrompt|ui\/message/.test(tr.text));
+      { // the card script itself, in a small sandbox (fake DOM + fake host): the date inputs start at the window, an older 'from' is cut and said
+        const vm = require('vm'), els = {}, lis = {}, el = s => els[s] || (els[s] = { textContent: '', innerHTML: '', className: '' });
+        const host = m => { if (m.id != null) Promise.resolve().then(() => lis.message({ data: { jsonrpc: '2.0', id: m.id, result: m.method === 'tools/call' ? { structuredContent: D } : {} } })); };
+        vm.runInNewContext(/<script>([\s\S]*)<\/script>/.exec(tr.text)[1], { document: { hidden: false, querySelector: s => s === '#mo' ? null : el(s), addEventListener() {} },
+          addEventListener: (k, f) => { lis[k] = f; }, setInterval() {}, setTimeout() {}, localStorage: { getItem: () => null, setItem() {} }, parent: { postMessage: host } });
+        for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+        const dl = t => { const d = new Date(t), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+        const mn = ' min="' + dl(D.since * 1e3) + '"', rg0 = el('#rg').innerHTML;
+        ok('topics card: both date inputs start at the window start (min)', rg0.includes('id="df"' + mn) && rg0.includes('id="dt"' + mn) && !rg0.includes('הימים האחרונים'), rg0);
+        el('#df').onchange({ target: { value: dl(Date.now() - 30 * day * 1e3) } });
+        const rg1 = el('#rg').innerHTML;
+        ok('topics card: a "from" before the window is cut to the window start and the card says "רק 14 הימים האחרונים"', rg1.includes('id="df"' + mn + ' value="' + dl(D.since * 1e3) + '"') && rg1.includes('רק 14 הימים האחרונים') && rg1.includes('<b>4</b>'), rg1);
+        el('#df').onchange({ target: { value: dl(Date.now() - 3 * day * 1e3) } });
+        ok('topics card: a range inside the window has no such note', !el('#rg').innerHTML.includes('הימים האחרונים') && el('#rg').innerHTML.includes('value="' + dl(Date.now() - 3 * day * 1e3) + '"')); }
       const lr = (await (await mcp(T, 'resources/list')).json()).result.resources;
       ok('topics card: listed as a resource', lr.some(r => r.uri === 'ui://console/topics.html'));
       const m6 = new DatabaseSync(':memory:'), mig6 = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0006_topics_view.sql'), 'utf8'); m6.exec(mig6); m6.exec(mig6);

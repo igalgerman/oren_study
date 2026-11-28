@@ -114,6 +114,14 @@ r = T.range_counts(v["events"], NOW - 6 * H, NOW)
 assert r["closed"] == 2 and r["opened"] == len(OPEN) + len(CLOSED), r                  # 900 and 902 closed in the last 4 h
 assert v["events"]["merged"][0][1] in ("p:console", "p:pc setup")                               # a merged PR knows its topic (Fixes #n)
 
+# ---------- the window: a range that starts before it is cut to the window start and says so (review of #1173, RED 1) ----------
+start = NOW - T.WINDOW_DAYS * 86400
+assert start <= v["since"] < start + 3600 and v["since"] % 3600 == 0 and v["days"] == T.WINDOW_DAYS, (v["since"], v["days"])   # pushed: the card cuts to it
+assert T.window_start(NOW + 60) == v["since"], "the window start does not move every minute (no push only for the clock)"
+old = T.range_counts(v["events"], NOW - 30 * 86400, NOW, v["since"])
+assert old["cut"] is True and old["from"] == v["since"] and old["merged"] == T.range_counts(v["events"], v["since"], NOW)["merged"], old
+assert T.range_counts(v["events"], NOW - 3 * 86400, NOW, v["since"])["cut"] is False                # inside the window: nothing to say
+
 # ---------- one search only when a merge is new ----------
 gh = GH(PRS); st = {}
 T.merged_rows_of(CACHE, st, NOW, gh, ["o/r", "o/other"]); assert len(gh.calls) == 2 and st["searches"] == 2     # one per repo
@@ -152,4 +160,31 @@ wd = (Path(T.__file__).parent / "watchdog.py").read_text(encoding="utf-8")
 assert 'step("topics_tick", topics_tick)' in wd, "the watchdog runs the topics refresh"
 import nightly as N
 assert "TOPICS:" in N.topics_line() and "{topics}" in N.PROMPT, "the night report shows refresh count and 0 tokens"
+
+# ---------- the CLI `range` = `gh search prs --merged-at A..B` (review of #1173, RED 2: a date-only end is that whole day) ----------
+assert T._when("2026-11-25", end=True) == T._ts("2026-11-25T23:59:59Z") and T._when("2026-11-25") == T._ts("2026-11-25T00:00:00Z")
+assert T._when("2026-11-25T08:00:00Z", end=True) == T._ts("2026-11-25T08:00:00Z")                  # a given time is kept as it is
+import contextlib, io, time
+real = time.time()                                                                                  # main() works on the real clock
+day0 = (int(real) // 86400 - 3) * 86400                                                             # 00:00Z three days ago
+cli_prs = [pr(4000, merged=day0 - 60), pr(4001, merged=day0 + 60), pr(4002, merged=day0 + 18 * H), pr(4003, merged=day0 + 86400 - 30),
+           pr(4004, merged=day0 + 86400 + 30), pr(4005, merged=real - 20 * 86400)]
+def gh_search(a, b):
+    """what `gh search prs --merged-at A..B` counts for date-only A and B: from A 00:00Z to the end of day B."""
+    lo, hi = T._ts(a + "T00:00:00Z"), T._ts(b + "T00:00:00Z") + 86400
+    return len([p for p in cli_prs if lo <= T._ts(p["mergedAt"]) < hi])
+T.ghcache.load = lambda: dict(CACHE, ts=real, prs=cli_prs); T.P.load = lambda: REG; T.stats.read_events = lambda: []
+T.R.run = GH(cli_prs); T.STATE.unlink(missing_ok=True)
+def cli(*args):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err): rc = T.main(list(args))
+    return rc, json.loads(out.getvalue()), err.getvalue()
+dd = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d")
+for a, b, want_n in [(dd(day0 - 86400), dd(day0), 4), (dd(day0), dd(day0), 3), (dd(day0 + 86400), dd(day0 + 86400), 1)]:
+    rc, got, err = cli("range", a, b)
+    assert rc == 0 and got["merged"] == gh_search(a, b) == want_n and got["cut"] is False and not err, (a, b, got, err)
+a, b = dd(real - 30 * 86400), dd(real)                                                             # starts before the 14-day window
+rc, got, err = cli("range", a, b)
+assert rc == 0 and got["cut"] is True and got["merged"] == 5 and gh_search(a, b) == 6, (got, gh_search(a, b))
+assert f"only the last {T.WINDOW_DAYS} days are kept" in err, err                                  # the short count is said, not silent
 print("test_topics: OK")
