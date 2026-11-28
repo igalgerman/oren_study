@@ -56,7 +56,17 @@ assert M.reload_plan(["tools/runner/recover.py"], "same", "same") == {}, "recove
 # inbox prompt read from a recover.py source
 src = 'X = 1\nINBOX_PROMPT = ("You are the INBOX. "\n                "Wait.")\n'
 assert M.inbox_prompt(src) == "You are the INBOX. Wait."
-assert M.inbox_prompt("nothing here") == "" and M.inbox_prompt("def (") == ""
+assert M.inbox_prompt("x = 1") == "" and M.inbox_prompt("nothing here") is None and M.inbox_prompt("def (") is None
+# #1043: the real recover.py source renders exactly as a fresh inbox gets it (repo name filled in, no source text)
+import recover as RC, repos
+real = (Path(__file__).parent / "recover.py").read_text(encoding="utf-8")
+assert M.inbox_prompt(real) == RC.INBOX_PROMPT and repos.INFRA in RC.INBOX_PROMPT, "rendered prompt differs"
+assert "repos.INFRA" not in M.inbox_prompt(real) and '" +' not in M.inbox_prompt(real)
+# not evaluable -> None, never source
+assert M.inbox_prompt('INBOX_PROMPT = make()') is None and M.inbox_prompt('INBOX_PROMPT = "a" + os.name') is None
+# same rendered prompt, different source layout -> no send
+assert M.inbox_prompt('INBOX_PROMPT = ("a " + repos.INFRA)') == M.inbox_prompt('INBOX_PROMPT = "a " + repos.INFRA')
+assert M.reload_plan(["tools/runner/recover.py"], M.inbox_prompt('INBOX_PROMPT = ("a " + repos.INFRA)'), M.inbox_prompt('INBOX_PROMPT = "a " + repos.INFRA')) == {}
 
 # ---- 3. deliver: one message per session per tick, only when idle; a failed send is kept ----
 pending = {"orchestrator": ["/reload-plugins", "re-read"], "inbox": ["re-read inbox"]}
@@ -90,6 +100,14 @@ R.hc = lambda *a, timeout=300: (sends.append(a), (0, ""))[1]
 M.deliver_tick(log=logs.append)
 assert ("send", "orchestrator", "/reload-plugins") in sends and any(s[1] == "inbox" and "new one" in s[2] for s in sends), sends
 assert json.loads(M.STATE.read_text(encoding="utf-8"))["pending"] == {}
+# #1043: an unevaluable prompt -> one alarm, no source text queued
+shows["NEW:tools/runner/recover.py"] = 'INBOX_PROMPT = build()'
+said2, pend0 = [], None
+M.save({}); M.after_sync(info, NOW, say=said2.append, log=logs.append)
+st = json.loads(M.STATE.read_text(encoding="utf-8"))
+assert len(said2) == 1 and "cannot be evaluated" in said2[0] and "inbox" not in st["pending"], (said2, st)
+assert "build()" not in json.dumps(st)
+shows["NEW:tools/runner/recover.py"] = 'INBOX_PROMPT = ("new one")'
 # skips -> the alarm goes to say() (the watchdog: orchestrator + inspector)
 M.after_sync(skip, NOW, say=said.append, log=logs.append)
 M.after_sync(skip, NOW + 180, say=said.append, log=logs.append)
@@ -165,4 +183,9 @@ N.R.MAIN_CHECKOUT = main
 got = real_rows()
 assert len(got) == 1 and got[0]["branch"] == "worktree-x" and got[0]["dirty"] is False and got[0]["remote_has_head"] is False, got
 assert got[0]["head"] == git("rev-parse", "HEAD", cwd=wt_root / "x")
+
+# #793: the GAME checkout gets the same behind / dirty alarm (text names the game checkout)
+st, al = M.health({}, skip, NOW, path="/g/game"); st, al = M.health(st, skip, NOW + 180, path="/g/game")
+assert al and "game checkout /g/game" in al and "in the main checkout" not in al and "in the game checkout" in al, al
+print("test_mainsync: game checkout alarm ok")
 print("test_mainsync: ok")

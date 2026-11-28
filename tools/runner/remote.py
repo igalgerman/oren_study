@@ -72,6 +72,40 @@ def start_command(model=None, effort=None):
     return (f'unset {TOKEN_VAR}; "$0" ' + (f"--model {model} " if model else "") + (f"--effort {effort} " if effort else "")
             + f"--permission-mode {PERMISSION_MODE} " + '--cloud "$1"')
 
+WRONG_REPO = "RESULT: STUCK wrong repo"
+
+def wrong_repo(line):
+    """#793: the worker's RESULT line says it found no files to change in its repo."""
+    return (line or "").strip().lower().startswith(WRONG_REPO.lower())
+
+def checkout_for(repo, cfg=None, exists=None):
+    """#793: -> (cwd, sibling, error). A cloud session starts in the repo of the checkout it is started from: GAME -> `game_checkout`,
+    INFRA -> `main_checkout`. sibling = the other checkout (read-only, for tasks that change both) or None. error = ONE line when the
+    needed checkout is not set or not there: the caller never starts the session (an alarm, never an approval popup)."""
+    cfg = CFG if cfg is None else cfg
+    exists = exists or os.path.isdir
+    infra_dir, game_dir = cfg.get("main_checkout", "."), cfg.get("game_checkout", "")
+    game = bool(repos.GAME) and repo == repos.GAME
+    cwd = game_dir if game else infra_dir
+    if not cwd or (game and not exists(cwd)):
+        return "", None, f"cloud start: no checkout for {repo} ({'game_checkout' if game else 'main_checkout'} in config.toml is {'missing' if cwd else 'not set'})"
+    other = infra_dir if game else game_dir
+    return cwd, (other or None) if repos.GAME else None, ""
+
+def sibling_line(repo, sibling, cwd):
+    """#793: the prompt line that names both paths; '' without a sibling. Rules (FLOW.md) stay readable from a game task."""
+    if not sibling: return ""
+    return (f"You start in the checkout of {repo} ({cwd}). The other repo is checked out read-only next to it ({sibling}): read its FLOW.md or "
+            f"tools there, change it only when the issue says so. Read the issue from {repos.INFRA} with its full repo name.\n")
+
+def routed_start(n, task, labels, start=None, both=False, **kw):
+    """#793: start a cloud session in the checkout of the issue's route (repos.route). -> the start result; a missing checkout
+    gives {ok: False, error: <one line>} without starting anything. both = the task changes both repos: the sibling is named in the prompt."""
+    repo = repos.route(labels)
+    cwd, sib, err = checkout_for(repo)
+    if err: return {"ok": False, "session": "", "url": "", "error": err, "alarm": True}
+    return (start or globals()["start"])(n, (sibling_line(repo, sib, cwd) if both else "") + task, cwd, **kw)
+
 def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None):
     """#289: start a cloud session in a short-lived herdr terminal and return at once (no 180 s wait for its URL), so a
     watchdog tick can start one. -> {ok, error}. name: window name (default remote-<n>); desk (#306): label role=desk."""
