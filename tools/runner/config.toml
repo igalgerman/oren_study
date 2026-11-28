@@ -22,6 +22,7 @@ bash = "C:/Program Files/Git/bin/bash.exe"   # Git Bash (not WSL's bash)
 extra_path = "/c/work/Oren_study/bin"        # python3 shim
 main_checkout = "C:/work/Oren_study/a"   # fast-forwarded after each integrate and every sync_minutes by the watchdog
 sync_minutes = 3
+# game_checkout = "C:/work/Oren_study/game"   # #854: local GAME checkout; set it to start the mirror (tools/split/mirror.py); unset = mirror off
 stuck_hours = 2
 dead_minutes = 20               # #841: a cloud session with no sign of life (comment, commit, branch, status change) this long goes back to the queue
 park_minutes = 30               # a worker/reviewer waiting for the owner this long: issue parked (blocked + ready-for-human), lane freed, windows stay open
@@ -92,3 +93,10 @@ control_error_patterns = ["limit reached", "usage limit", "rate.?limit", "overlo
 # keys + url: ~/.oren/console.json {"url", "push_key", "read_key"} (outside the repo). console_answers = false: mirror only (shadow); true: new D1 answers are pulled into qwin.answer.
 console_answers = false
 console_project = "oren"
+
+# #895 owner to-do list: projects and their repos (owner_todo.py). A project's repo from projects.toml is added automatically (infra = that one);
+# list here the repos that are not in the registry yet. Adding a project = one block.
+[projects.game]
+repos = ["igalgerman/learn-quest"]
+[projects.data]
+repos = ["igalgerman/family-vault"]

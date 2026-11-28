@@ -203,6 +203,7 @@ def _json(rc, out, default):
 
 def find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName", since=None, repo=None):
     """#792: (PR dict or None, repo it lives in). Like find_pr (#246) but in BOTH repos (INFRA, then GAME when game_repo is set).
+    since (ISO UTC, #264): a PR found by lane/<n> or the Fixes line must be opened at/after it (an earlier run's PR is not this run's), the RESULT line's PR too (#989).
     repo=<name>: look in that one repo only (the issue's route, #793: one lookup = one repo); None = both (crash recovery).
     lane/<n> in both repos at once = ValueError (which one is the work?). The RESULT line's PR URL names its repo."""
     where = [repo] if repo else repos.both(REPO)
@@ -225,8 +226,8 @@ def find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName"
         elif PR_URL.search(line): rp, num = REPO, PR_URL.search(line)[1]     # no host in the line: INFRA, as before
         if rp not in where: rp = num = None
     if num:
-        p = _json(*run(["gh", "pr", "view", num, "--repo", rp, "--json", fields + ("" if "state" in fields.split(",") else ",state")]), {})
-        if p.get("number") and (state == "all" or p.get("state", "").lower() == state):
+        p = _json(*run(["gh", "pr", "view", num, "--repo", rp, "--json", fl + ("" if "state" in fields.split(",") else ",state")]), {})
+        if p.get("number") and (state == "all" or p.get("state", "").lower() == state) and (p.get("createdAt") is None or fresh(p)):   # #989: an old RESULT line is an earlier run's PR
             if "state" not in fields.split(","): p.pop("state", None)
             return p, rp
     for rp in where:
