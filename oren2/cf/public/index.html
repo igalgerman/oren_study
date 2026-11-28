@@ -5618,7 +5618,7 @@ function pickOther(dm){const d=T.dailyEnsure(),n0=d.t.length;choose(dm,null,1);i
   O.persist();sfx.ok(2);runStep(k);}
 /* "something else": a few big tiles (math, the doors, together time); a door drills down to its buildings */
 const SAYOTHER='בְּחַר מַשֶּׁהוּ, וּמַתְחִילִים אוֹתוֹ מִיָּד!';
-function other(gr){O.setScreen('sTal','meadow',gr?()=>other():O.showMap);O.hud('');const say=SAYOTHER;const s=$('#sTal');s.innerHTML='';
+function other(gr){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap());/* #356: a plain function, so the top bar shows the back arrow (not the home icon), like every screen */O.hud('');const say=SAYOTHER;const s=$('#sTal');s.innerHTML='';
   s.appendChild(h('div','whead',`<span class="gd">${gr?gr.e:'🔍'}</span><h1>${gr?gr.n:'מָה בָּא לְךָ?'}</h1>`));s.appendChild(h('div','sub',SAYOTHER));const g=h('div','dall');
   const add=(ic,n,c,fn)=>{const b=h('button','dcard',`<span class="dic">${ic}</span><b>${n}</b>`);b.style.setProperty('--dc',c);b.onclick=()=>{sfx.pop(3);fn();};g.appendChild(b);};
   const blds=x=>x.ids.map(bid=>T.BUILD.find(b=>b.id===bid)).filter(b=>b&&poolOf([b.id]).length);
@@ -6443,7 +6443,7 @@ function remPanel(box,sec,re){const m=(T.S().set||{}).rem;
   const ml=(T.S().set.mcpLog||[]).slice(-8).reverse();if(ml.length){const ai=h('div','pnote pmcplog','🤖 מה נשלח או שונה על ידי עוזר AI:');ml.forEach(x=>{const r=h('div','pstat');r.textContent=hm(x.t)+' · '+({send_message:'הודעה',send_reminder:'תזכורת',change_plan:'שינוי תוכנית',pause_today:'עצירה להיום',resume_today:'חזרה לרגיל'}[x.tool]||x.tool)+(x.x?' · '+x.x:'');ai.appendChild(r);});s.appendChild(ai);}}
 
 /* two big cards of other domains Oren did least today */
-const fresh=dm=>{if(dm==='math'||dm==='arcade')return true;const dt=((T.S().daily||{}).t)||[];return T.dailyPool().some(id=>H.domOf(id)===dm&&!dt.includes(id));};   /* #634 a domain with a mission he has not played today */
+const fresh=dm=>{if(dm==='math'||dm==='arcade')return true;const dd=T.S().daily||{},dt=(dd.t||[]).concat(dd.q||[]);return T.dailyPool().some(id=>H.domOf(id)===dm&&!dt.includes(id));};   /* #634 a domain with a mission he has not played today */
 function cards(ex){const r=day();return DOMS.filter(d=>d.id!==ex&&!H.resting(d.id)&&enabled(d.id)&&fresh(d.id)).map(d=>[d,(r.dom[d.id]|0)+Math.random()]).sort((a,b)=>a[1]-b[1]).slice(0,2).map(x=>x[0]);}
 function goDom(dm){close();sfx.pop&&sfx.pop(3);
   if(dm==='math'){const lv=T.nextLevel&&T.nextLevel();if(lv){if(!O.save.story[lv.w.id+'-in'])O.showWorld(lv.w);else O.startLevel(lv);}else O.showJourney();return;}

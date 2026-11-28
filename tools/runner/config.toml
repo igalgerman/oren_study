@@ -1,5 +1,7 @@
 # Issue runner config. Edit here when the repo moves.
-repo = "igalgerman/oren_study"   # gh --repo
+repo = "igalgerman/oren_study"   # INFRA: backlog + runner (gh --repo); #796 renames it sw-factory: change ONLY this line
+game_repo = "igalgerman/learn-quest"    # #792: GAME repo, game PRs open here; unset/empty = one-repo mode
+data_repo = "igalgerman/family-vault"   # #792: DATA repo (private)
 remote = "origin"
 branch = "main"
 model = "sonnet"
@@ -12,6 +14,7 @@ governor_reserve = 5            # owner reserve %: week ceiling C = 99 - reserve
 governor_reserve_release_h = 12
 governor_5h_cap = 97            # lanes never plan the 5h window past this % (a cap, not a goal)
 governor_ceiling = 24           # sanity ceiling against bugs only (owner 28 Nov, #937: 16 -> 24)
+burn_fit_min_points = 3         # #988: week-% the week must move after the reset before burn_fit fits (priors until then)
 governor_week_stop = 97         # #698 owner 28 Nov: week at/above this %: no new run (runs in flight finish) until the weekly reset
 express_lanes = 4               # #72: extra lanes for issues labelled express (owner-approved), on top of the local + remote lanes (26 Nov: 2; owner 28 Nov #918: 4, speed)
 max_core = 8                    # owner 28 Nov (#950): first keep 5 (#828), then "Yes, 8" in the chat
