@@ -79,6 +79,18 @@ def owner_allowed(cmd):
     p = owner_pct()
     return p is None or p > OWNER_MIN_PCT
 
+def reset_wait(now=None):
+    """#911: seconds until a bot may read again after a rate limit: 0 when the app is free or the owner login has budget (above
+    OWNER_MIN_PCT and not limited); else the earlier reset of the limited identities."""
+    now = time.time() if now is None else now
+    until = _limits().get("until") or {}
+    app = until.get("app", 0) - now
+    if app <= 0: return 0
+    own = until.get("owner", 0) - now
+    p = owner_pct()
+    if own <= 0 and (p is None or p > OWNER_MIN_PCT): return 0
+    return int(max(1, min(app, own) if own > 0 else app))
+
 def _limits():
     try: return json.loads(LIMITED.read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
@@ -209,6 +221,24 @@ def top_report(t0, t1):
         rows.append(f"{time.strftime('%H:%M', time.localtime(m))}  {sum(n for n, _, _ in per)}  " + " · ".join(f"{w} {n} {c}" for n, w, c in per))
     if tot: rows += ["", "total by caller + endpoint:"] + [f"{n:6d}  {c}" for c, n in sorted(tot.items(), key=lambda x: (-x[1], x[0]))[:15]]
     return "\n".join(rows)
+
+GQL_FREE = ("repos/", "rate_limit", "user", "orgs", "search", "app", "installation", "api")
+# endpoint labels (endpoint_of): "graphql" and `gh <cmd> <sub>` labels such as pr_view, pr_checks, issue_view, issue_list = GraphQL;
+# "repos/...", rate_limit, user, orgs, search, app, installation, api = REST. A new non-REST label counts as GraphQL: add REST ones to GQL_FREE.
+def _is_graphql(ep): return bool(ep) and (ep == "graphql" or not ep.startswith(GQL_FREE))
+
+def graphql_report(t0, t1):
+    """#911: who spends the GraphQL budget between t0 and t1: calls per identity + caller + endpoint (`gh api graphql` and the
+    `gh pr/issue ...` commands; REST endpoints are left out), then the points of the cache refreshes."""
+    tot, cost = {}, 0
+    for t, who, caller, ep in _calls():
+        if t0 <= t <= t1 and _is_graphql(ep):
+            k = f"{who} {caller} {ep}"; tot[k] = tot.get(k, 0) + 1
+    for l in _lines(CALLS):
+        m = re.match(r"(\d+(?:\.\d+)?) cost refresh graphql_cost=(\d+)", l)
+        if m and t0 <= float(m[1]) <= t1: cost += int(m[2])
+    rows = ["GraphQL calls by identity, caller, endpoint:"] + [f"{n:6d}  {k}" for k, n in sorted(tot.items(), key=lambda x: (-x[1], x[0]))[:15]]
+    return "\n".join(rows + [f"refresh cost: {cost} points"])
 
 def _ts_ok(line, since):
     try: return float(line.split()[0]) >= since
@@ -538,4 +568,6 @@ def dashboard_line(now=None):
 if __name__ == "__main__":     # python tools/runner/ghcache.py top [minutes]: gh calls per minute per identity and caller (#469)
     if sys.argv[1:2] == ["top"]:
         t = time.time(); print(top_report(t - 60 * int((sys.argv[2:3] or ["60"])[0]), t) or "no calls logged")
+    elif sys.argv[1:2] == ["graphql"]:      # #911: the GraphQL consumers of the last N minutes
+        t = time.time(); print(graphql_report(t - 60 * int((sys.argv[2:3] or ["60"])[0]), t))
     else: print(__doc__)

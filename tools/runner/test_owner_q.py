@@ -210,6 +210,19 @@ assert OQ.merge_gate(64, sleep=slept.append) == "closed", "#908: a failed first 
 assert secs == [OQ.GATE_TRIES[0], OQ.GATE_TRIES[1]] and min(secs) >= 60 and slept == [OQ.GATE_BACKOFF[0]], (secs, slept)   # #912: 60 s, not quick()
 OQ._gate_read = _gr; g4.fail = False
 print("ok owner_q #908 gate read retried with a longer timeout")
+# #911: a rate-limited gate read waits for the reset and retries (never 'error' while a reset is near)
+g4.fail = True; waits = []; _rw = OQ.ghcache.reset_wait; state_ = {"n": 0}
+def _fake_reset(now=None):
+    state_["n"] += 1
+    if state_["n"] == 2: g4.fail = False
+    return 90
+OQ.ghcache.reset_wait = _fake_reset
+assert OQ.merge_gate(64, sleep=waits.append) == "closed", "waited for the reset, then read"
+assert 90 in waits, waits
+OQ.ghcache.reset_wait = lambda now=None: 0; g4.fail = True
+assert OQ.merge_gate(64, sleep=lambda s: None) == "error", "no reset pending: still error (the runner treats it as transient)"
+OQ.ghcache.reset_wait = _rw; g4.fail = False
+print("ok owner_q #911 gate read waits for the rate-limit reset")
 print("ok owner_q #636 merge gate: gated + CLOSED never merges")
 
 # #630: a question names the issue(s) it gates (owner_q.py ask --gates 64): gate #64 opens on its answer, whatever its window
