@@ -3,15 +3,15 @@
 Status: DESIGN ONLY. The code is built after the independent Opus security review and the owner's merge OK (Tier R, `owner-merge`). This PR changes no code.
 
 ## 1. What is asked
-The sw-factory board (#1119, read-only herdr mod) may later show a button on an owner question (for example "yes" / "no" / a recommended option). A press records the owner's answer. This is a fourth answer channel next to the question page, Telegram and the inspector chat (#803). It is the first one a program on the owner's PC draws and clicks for him, so it must be at least as hard to forge as the others.
+The factory board (#1119, read-only herdr mod in `tools/herdr/factory-board/`; today it only renders `.runs/board.json`) may later show a button on an owner question (for example "yes" / "no" / a recommended option). A press records the owner's answer. This is a fourth answer channel next to the question page, Telegram and the inspector chat (#803). It is the first one a program on the owner's PC draws and clicks for him, so it must be at least as hard to forge as the others.
 
 ## 2. How the answer is proven to be the owner's
 Rule from #608/#800: only an App-bot record `<!-- owner-answer:KEY ... -->` (written by `qwin.py` through the App) opens a gate. A button must therefore never write a record itself. It only produces a signal that `qwin.py` verifies.
 
 1. Press in the herdr board pane (mouse or key). The mod writes ONE request file `~/.oren/board_answers/<KEY>.req` (private folder, outside the repo): key, chosen option index, a random nonce, the time. The mod has no GitHub access and no App key (#1119: zero GitHub calls stays true).
-2. A Telegram confirmation is the proof, not the click. The watchdog (same tick as #803) sees the request and sends the owner, in his own Telegram chat, the question text and the chosen option with two buttons (`אשר` / `בטל`). Only the owner can press those in his own chat, as for #803 (Telegram chat id + bot token are the existing secrets).
-3. Only the owner's `אשר` makes `qwin.py board-answer KEY <option> --nonce N` write the record through the App bot: `OWNER ANSWER (board button, owner-q:KEY): <option>` + `<!-- owner-answer:KEY via=board -->`. No `אשר` within 10 minutes: the request expires, nothing is written, the question stays open, one alarm to the inspector.
-4. `owner_q.gate` counts a `via=board` record only from the App bot (`trust.answer_ok`), with a bot `owner-answer-final:KEY` marker and no bot undo record: exactly the #803 state machine, a second `via` value. Reuse `chat_states` with `via in {inspector-chat, board}`; the plain `ANSWER_RE` still does not match it.
+2. A Telegram confirmation is the proof, not the click. The watchdog (same tick as #803) sees the request and sends the owner, in his own Telegram chat, the question text and the chosen option with two inline buttons (`אשר` / `בטל`). Each press is tied to its own confirmation message: the button's callback data carries the request's nonce and is checked against the owner's chat id (or the answer must be a reply to that exact message). #803's bare-`אשר` fallback ('the one pending') is NOT used: with it, a request planted by another session could take an `אשר` the owner meant for something else.
+3. Only the owner's `אשר` makes `qwin.py board-answer KEY <option> --nonce N` write, through the App bot and in one go, the record `OWNER ANSWER (board button, owner-q:KEY): <option>` + `<!-- owner-answer:KEY via=board -->` AND the `<!-- owner-answer-final:KEY -->` marker. No `אשר` within 10 minutes: the request expires, nothing is written, the question stays open, one alarm to the inspector.
+4. `owner_q.gate` counts a `via=board` record only from the App bot (`trust.bots`), with its bot `owner-answer-final:KEY` marker. Reuse `chat_states` with `via in {inspector-chat, board}`; the plain `ANSWER_RE` still does not match it. Unlike #803, a board answer never goes through `qwin.chat_tick`'s finalize-after-silence path (see §4).
 
 So a button press alone never opens a gate. The owner's Telegram confirmation does, and Telegram already is a trusted owner channel.
 
@@ -25,21 +25,28 @@ So a button press alone never opens a gate. The owner's Telegram confirmation do
 | Wrong option shown vs recorded | Telegram text shows the option text taken from the question comment, not from the `.req` file. `qwin.py` re-reads the question and refuses an index out of range. |
 | A pane that is not the real board (spoofed UI) | Same as the others: the real proof is the Telegram `אשר` of the owner. |
 | Telegram off | No confirmation = no answer. The question page and Telegram stay the channels. Never a fallback to "button alone". |
-| KEEP items (money, secrets, kid's privacy, irreversible deletes) | A board answer is never accepted for them: `qwin.py board-answer` refuses a key whose question is marked `--keep`. They need the page or Telegram. |
+| An `אשר` meant for another confirmation | Refused: the press carries the nonce of its own message (or is a reply to it); no 'the one pending' fallback. |
+| KEEP items (money, secrets, kid's privacy, irreversible deletes) | A board answer is never accepted for them. Fail closed: `owner_q.py ask` gets a NEW explicit marker for board-answerable questions (today it only knows `--gates`; there is no `--keep`); `qwin.py board-answer` refuses any question without that marker, and KEEP questions are never marked. |
+| Remaining risk (exists today, not added here) | Any process running as the same PC user can read the App key and the Telegram bot token, so it can write bot records directly. It cannot forge the owner's own Telegram messages. |
 
-## 4. Undo
-- Until the record is final: Telegram `בטל` on the confirmation message (bot undo record `<!-- owner-answer-undo:KEY -->`), as #803. The gate stays CLOSED during the undo window for a board answer that was confirmed with the normal 10-minute clock; `אשר` (the owner's own press) is the confirmation, so a board answer is in force right after `אשר` (no extra wait, the confirmation IS the owner act). `בטל` stays possible until the next merge or resume reads the gate, with the message `מאוחר מדי` after that, as #803.
-- After it is in force: an override is a new owner question, never an edit of the record.
+## 4. Undo (one state machine)
+- Request written, confirmation sent: `בטל`, or no reply within 10 minutes, drops the request. Nothing is written to GitHub; the question stays open.
+- `אשר`: the record and the `owner-answer-final:KEY` marker are written together, so the answer is in force at once.
+- After that there is no undo. An override is a new owner question, never an edit of the record.
+- Board answers do not use `qwin.chat_tick`'s finalize-after-silence path: silence never makes a board answer final.
 
 ## 5. Out of scope
 Any button that is not an owner answer (merge, deploy, start/stop lane); any write to GitHub from the mod; the Tier R merge OK itself (still only the owner's page/Telegram answer).
 
 ## 6. Build plan (after the review only)
-1. `tools/herdr/sw-factory-board/`: key handler writes the `.req` file (no network).
-2. `tools/runner/watchdog` tick: request to Telegram confirm; expiry + alarm; rate limit.
-3. `qwin.py board-answer` + `owner_q` `via=board` in `chat_states`/`gate` (tiny extension of #803).
-4. Tests (fake gh, fake Telegram): a request without `אשר` records nothing; a forged record, marker or `.req` from another login/session opens no gate; replay, expiry, out-of-range option, KEEP question refused; undo; the existing gate suites stay green.
+0. Check first: a herdr hooks mod can take a key or mouse event at all (`tools/herdr/factory-board/hooks/board.js`, `register.js`), and real owner questions exist that a board button could answer (see §7.2). Either missing = nothing is built.
+1. `tools/herdr/factory-board/`: key handler writes the `.req` file (no network).
+2. `tools/runner/watchdog` tick: request to Telegram confirm (nonce-bound inline buttons); expiry + alarm; rate limit.
+3. `qwin.py board-answer` (writes record + final marker together) + `owner_q` `via=board` in `chat_states`/`gate` + the new board-answerable marker on `owner_q.py ask`.
+4. Tests (fake gh, fake Telegram): a request without `אשר` records nothing; a forged record, marker or `.req` from another login/session opens no gate; an `אשר` on another confirmation message does not answer this request; replay, expiry, out-of-range option, a question without the board marker refused; `בטל` before `אשר` writes nothing; the existing gate suites stay green.
 
-## 7. Questions for the security reviewer
-1. Is the Telegram `אשר` enough, or should the request also require the `.req` file to be owned by the herdr process (no, same OS user)?
-2. Should board answers be limited to non-gate (info) questions, and gate questions need page/Telegram? Recommended: allow gates except KEEP items.
+The build is its own issue: #1146 (Tier R, `no-automerge` / `owner-merge`); its Acceptance list is this plan plus the review notes.
+
+## 7. Security review answers (PR #1143)
+1. The Telegram `אשר` is enough; a file-owner check adds nothing under the same OS user. Condition: each `אשר` is tied to its own confirmation message (nonce in the callback data checked against the owner's chat id, or a reply to that exact message), never the bare-`אשר` fallback.
+2. CLAUDE.md 'Owner load' sends the owner only KEEP items and the Tier R merge OK, and this design excludes both, so few questions may be left for a board button. Under Simplicity first, #1146 first checks that real questions exist (or allows only non-gate info questions) before building.
