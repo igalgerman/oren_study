@@ -1054,6 +1054,11 @@ def remote_worker_prompt(n, lane, bug=False, retry=False):
                    f"LAST STEP (mandatory), after the PR is open: post `gh issue comment {n} --repo {REPO} --body \"RESULT: DONE <PR url>\"`. "
                    "Your work is not finished until that comment is on the issue.")
 
+def head_oid(pr):
+    """#911: the head sha of PR `pr`; `--json` without `-q`, so the shared cache can answer it ('' on any error)."""
+    try: return (json.loads(gh("pr", "view", str(pr), "--json", "headRefOid")[1]) or {}).get("headRefOid", "").strip()
+    except (ValueError, TypeError, AttributeError): return ""
+
 def run_over(issue_state, merged_at, since):
     """Pure (#234): the run has nothing left to do when its issue is CLOSED or a lane PR was merged AFTER this run started
     (since, ISO UTC). A lane/<n> PR merged before (a reopened issue reuses lane/<n>) does not count."""
@@ -2759,7 +2764,7 @@ def process_locked(issue, where="local"):
         if step in ("resolve", "merge"):                 # #264: the head already has a PASS (or must be resolved first): straight to integrate
             pr = find_pr(n)
             if not pr: raise Blocked(f"auto-resume: no open PR for #{n}")
-            reviewed["sha"] = gh("pr", "view", str(pr), "--json", "headRefOid", "-q", ".headRefOid")[1].strip()
+            reviewed["sha"] = head_oid(pr)
             try: hi = pr_resume_info(json.loads(gh("pr", "view", str(pr), "--json", "number,mergeable,headRefOid,commits,comments")[1]))
             except (ValueError, TypeError, AttributeError): hi = {}
             if tester.parse_result(hi.get("test", ""))[0] != "pass":   # #618: never merge a T1+ head without a TEST: PASS (auto-resume, #295)
@@ -2781,7 +2786,7 @@ def process_locked(issue, where="local"):
                     _p, _br, _repo = remote.pr_where(n, run=run)
                     with in_repo(_repo): mech_update(pr, _br or branch_of(n), log)
                 except Exception as e: log_to(log, f"[runner] #840 #{pr}: mechanical sync skipped: {e!r}")
-            reviewed["sha"] = gh("pr", "view", str(pr), "--json", "headRefOid", "-q", ".headRefOid")[1].strip()   # #185: the head the reviewer sees; the merge must match it
+            reviewed["sha"] = head_oid(pr)   # #185: the head the reviewer sees; the merge must match it
             if rnd == 1 and step == "fix":         # #264: the head's red VERDICT is known: fix first, then review
                 rv = verdict = red0 or f"VERDICT: FIX see the last VERDICT comment on PR #{pr}"
             elif where == "remote":                  # #134: the reviewer is a cloud session too; its VERDICT is a PR comment
@@ -2865,7 +2870,7 @@ def process_locked(issue, where="local"):
         outcome = integrate_with_resolve(integrate, resolve, 2)
         if outcome[0] == "failed" and outcome[1] == 8:            # #344: new code after the PASS -> one quick cloud re-review of the new head, never STUCK for it
             pr = find_pr(n)
-            new = gh("pr", "view", str(pr), "--json", "headRefOid", "-q", ".headRefOid")[1].strip() if pr else ""
+            new = head_oid(pr) if pr else ""
             if not new: raise Blocked(integrate_failure(outcome[1], outcome[2]))
             stat(n, lane, "rereview")
             since = utc()
@@ -3058,7 +3063,9 @@ def one_pass(fn):
     try: lock = FileLock("pass").__enter__()
     except Blocked:
         print("another pass is running"); return 0
-    try: return fn()
+    try:
+        with ghcache.no_wait():                 # #911: a pass holds the lock: a rate limit ends its call at once, the next pass retries (never a wait inside the lock)
+            return fn()
     except Exception as e:                      # #357: a crashed pass leaves one FAILED line, then the traceback as before
         log_pass_exit(repr(e)); raise
     finally: lock.__exit__()
