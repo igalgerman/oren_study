@@ -1,6 +1,6 @@
 /* #869 owner console: questions + notices in D1, first answer wins. Three separate keys (Pages secrets, never in the repo):
    CONSOLE_PUSH_KEY creates/updates, CONSOLE_READ_KEY lists, CONSOLE_ANSWER_KEY answers. One key opens only its own door. */
-const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);";
+const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);";
 const conDbs=new WeakSet();/* tables created once per DB binding */
 async function conAuth(req,secret){const k=req.headers.get('x-console-key')||'';if(!k||!secret)return false;return (await sha(k))===(await sha(secret));}
 const conStr=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n;
@@ -64,6 +64,32 @@ async function consoleApi(req,env,u){
   const x=await env.DB.prepare('SELECT via,answered_at FROM questions WHERE repo=? AND key=?').bind(o.repo,o.key).first();
   if(!x)return J({error:'no such question'},404);
   return J({error:'already answered ('+x.via+', '+new Date(x.answered_at).toISOString()+')',via:x.via,answered_at:x.answered_at},409);}
+ /* #887 messages from the chat: the watchdog pushes the projects list, reads what the owner queued and writes back sent / issue / reply */
+ if(p==='/api/console/projects'){
+  if(!post)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
+  const ps=o.projects;if(!Array.isArray(ps)||ps.length>50||!ps.every(x=>x&&conStr(x.name,60)&&conRepo(x.repo)))return J({error:'bad request'},400);
+  await env.DB.prepare('DELETE FROM console_projects').run();
+  for(const x of ps)await env.DB.prepare('INSERT OR REPLACE INTO console_projects(name,repo,at) VALUES(?,?,?)').bind(x.name,x.repo,Date.now()).run();
+  return J({ok:true,n:ps.length});}
+ if(p==='/api/console/msgs'){
+  if(!get)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  /* to deliver, and delivered tasks that still wait for their issue number (a week) */
+  return J({msgs:((await env.DB.prepare("SELECT id,kind,text_he,status,created_at,sent_at,issue,project,repo FROM console_msgs WHERE status='queued' OR (status='sent' AND kind='task' AND issue IS NULL AND sent_at>?) ORDER BY status='queued' DESC,id LIMIT 50").bind(Date.now()-7*864e5).all()).results)||[]});}
+ if(p==='/api/console/msg-sent'||p==='/api/console/msg-issue'||p==='/api/console/msg-reply'){
+  if(!post)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
+  if(!Number.isInteger(o.id))return J({error:'bad request'},400);
+  const done=r=>!!(r&&r.meta&&r.meta.changes===1);
+  if(p==='/api/console/msg-sent')return J({ok:true,changed:done(await env.DB.prepare("UPDATE console_msgs SET status='sent',sent_at=? WHERE id=? AND status='queued'").bind(Date.now(),o.id).run())});
+  if(p==='/api/console/msg-issue'){
+   if(!Number.isInteger(o.issue)||(o.title!=null&&!conStr(o.title,300)))return J({error:'bad request'},400);
+   return J({ok:true,changed:done(await env.DB.prepare("UPDATE console_msgs SET issue=?,title=? WHERE id=? AND status='sent' AND issue IS NULL").bind(o.issue,o.title||null,o.id).run())});}
+  if(!conStr(o.reply,1500))return J({error:'bad request'},400);
+  if(done(await env.DB.prepare("UPDATE console_msgs SET reply=?,replied_at=? WHERE id=? AND status='sent' AND (reply IS NULL OR reply<>?)").bind(o.reply,Date.now(),o.id,o.reply).run()))return J({ok:true,changed:true});
+  const x=await env.DB.prepare("SELECT 1 AS x FROM console_msgs WHERE id=? AND status='sent'").bind(o.id).first();
+  return x?J({ok:true,changed:false}):J({error:'no such sent message'},404);}
  return J({error:'not found'},404);}
 
 /* #885 owner console in the Claude chat: a SECOND route `/mcp` (+ OAuth 2.1 under /oauth and /.well-known/oauth-*), separate from /api/mcp (#674).
@@ -98,12 +124,14 @@ async function conQuestions(env){await conaInit(env);
 async function conNewOtc(env){const c=conRand(24),now=Date.now();await env.DB.prepare('DELETE FROM con_otc WHERE exp<?').bind(now).run();await env.DB.prepare('INSERT INTO con_otc(hash,exp) VALUES(?,?)').bind(await conH(env,'otc',c),now+CON_OTC_MS).run();return c;}
 async function conUseOtc(env,c){if(typeof c!=='string'||c.length!==48)return false;const r=await env.DB.prepare('DELETE FROM con_otc WHERE hash=? AND exp>?').bind(await conH(env,'otc',c),Date.now()).run();return !!(r&&r.meta&&r.meta.changes===1);}
 /* ---- the card (a ui:// MCP App resource): the only place the one-time code lives ---- */
-const CON_CARD_JS=`
+const CON_RPC_JS=`
 const $=s=>document.querySelector(s),esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let id=0,pend={},code=window.__CODE__,D=null,filter='all',busy=false;try{filter=localStorage.getItem('conFilter')||'all';}catch(e){}
+let id=0,pend={};
 addEventListener('message',e=>{const m=e.data;if(m&&m.jsonrpc==='2.0'&&m.id!=null&&pend[m.id]){pend[m.id](m);delete pend[m.id];}});
 const rpc=(method,params)=>new Promise(r=>{const i=++id;pend[i]=r;parent.postMessage({jsonrpc:'2.0',id:i,method,params},'*');setTimeout(()=>{if(pend[i]){delete pend[i];r({error:{message:'timeout'}});}},15000);});
-const call=(name,args)=>rpc('tools/call',{name,arguments:args});
+const call=(name,args)=>rpc('tools/call',{name,arguments:args});`;
+const CON_CARD_JS=`
+let code=window.__CODE__,D=null,filter='all',busy=false;try{filter=localStorage.getItem('conFilter')||'all';}catch(e){}
 const sorted=${conSortCollapse.toString()};
 function ago(t){const m=Math.max(0,Math.round((Date.now()-t)/6e4));return m<60?m+' דק׳':m<1440?Math.round(m/60)+' שע׳':Math.round(m/1440)+' ימים';}
 function q1(q){const el=document.createElement('section');el.className='q';el.dataset.k=q.repo+'|'+q.key;
@@ -142,14 +170,92 @@ button{font:inherit;border:1px solid var(--ln);background:var(--card);color:var(
 textarea{width:100%;font:inherit;border:1px solid var(--ln);border-radius:10px;padding:8px;margin-bottom:8px;background:var(--bg);color:var(--tx)}
 #f{display:flex;flex-wrap:wrap;gap:6px}.chip{padding:6px 12px;min-height:36px;border-radius:99px}.chip.on{background:var(--ac);color:#fff}
 .done{color:var(--ok);padding:6px 4px;font-size:15px}.none{text-align:center;color:var(--mut);padding:20px}.err{color:#d33;margin:6px 0 0}details{margin-top:8px;color:var(--mut);font-size:14px}.st{margin:0 0 10px;padding-inline-start:22px}.mut{color:var(--mut);margin:0 0 8px}`;
-function conCardHtml(code){return '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>מחכה לך</title><style>'+CON_CARD_CSS+'</style></head><body><h1 id="t">מחכה לך</h1><div id="f"></div><div id="l"></div><script>window.__CODE__='+JSON.stringify(code)+';'+CON_CARD_JS.replace(/<\//g,'<\\/')+'</script></body></html>';}
+function conCardHtml(code){return '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>מחכה לך</title><style>'+CON_CARD_CSS+'</style></head><body><h1 id="t">מחכה לך</h1><div id="f"></div><div id="l"></div><script>window.__CODE__='+JSON.stringify(code)+';'+(CON_RPC_JS+CON_CARD_JS).replace(/<\//g,'<\\/')+'</script></body></html>';}
+/* ---- #887 messages from the chat: a new task (to the project's inbox) or a note to the inspector. The model writes a DRAFT only; the owner's tap on
+   the card (the one-time code of #885) queues it; the watchdog (tools/runner/console.py) delivers it. Never an answer: nothing here touches questions. ---- */
+const CON_MSGS_H=20,CON_LATE_MS=18e5,CON_MSG_URI='ui://console/message.html';
+/* ONE pure function: the state (colour) and the words of a message row on the card */
+function conMsgView(m,now){
+ if(m.status==='dropped')return {state:'',line:'בוטל. כתוב את התיקון בצ׳אט'};
+ if(m.status==='draft')return {state:'need',line:'מחכה לאישור שלך'};
+ if(m.status==='queued')return {state:'run',line:'בתור לשליחה'};
+ if(m.issue)return {state:'done',line:'נפתח '+String(m.repo||'').split('/').pop()+'#'+m.issue+(m.title?': '+m.title:'')};
+ if(m.kind==='inspector')return {state:m.reply?'done':'run',line:'נשלח למפקח'};
+ if(now-m.sent_at>=18e5)return {state:'stuck',line:'ממתין ל-inbox'};
+ return {state:'run',line:'נשלח, מחכה למספר'};}
+/* end conMsgView */
+const conProjects=async env=>((await env.DB.prepare('SELECT name,repo FROM console_projects ORDER BY name').all()).results)||[];
+async function conMsgTool(name,a,env){
+ await conaInit(env);a=a||{};
+ const fail=(m,meta)=>conMcpT(m,{error:m},meta,1);
+ const get=id=>env.DB.prepare('SELECT id,kind,text_he,status,created_at,sent_at,issue,title,reply,replied_at,project,repo FROM console_msgs WHERE id=?').bind(id).first();
+ if(name==='propose_task'||name==='message_inspector'){
+  const text=typeof a.text_he==='string'?a.text_he.trim():'';
+  if(!conStr(text,2000))return fail('טקסט ריק או ארוך מ-2000 תווים');
+  if(a.project!=null&&a.project!==''&&!conStr(a.project,60))return fail('בקשה לא תקינה');
+  const now=Date.now();
+  if((await env.DB.prepare('SELECT COUNT(*) AS n FROM console_msgs WHERE created_at>?').bind(now-36e5).first()).n>=CON_MSGS_H)return fail('יותר מ-20 הודעות בשעה, נסה מאוחר יותר');
+  const ps=await conProjects(env),names=ps.map(p=>p.name);
+  let project=a.project||'';
+  if(!project){const last=await env.DB.prepare("SELECT project FROM console_msgs WHERE status IN ('queued','sent') ORDER BY id DESC LIMIT 1").first();project=last&&names.indexOf(last.project)>=0?last.project:'';}
+  const hit=ps.find(p=>p.name===project),kind=name==='propose_task'?'task':'inspector';
+  const r=await env.DB.prepare("INSERT INTO console_msgs(kind,text_he,status,created_at,project,repo) VALUES(?,?,'draft',?,?,?)").bind(kind,text,now,project,hit?hit.repo:'').run();
+  const id=r.meta.last_row_id;
+  return conMcpT('ככה הבנתי: '+text+'\nטיוטה בלבד: נשלחת רק כשהבעלים לוחץ "פתח" בכרטיס.'+(hit?'\nפרויקט: '+project:'\n'+(project?'פרויקט לא מוכר: '+project+'. ':'לא נבחר פרויקט. ')+'פרויקטים: '+names.join(', ')+'. אם לא ברור, שאל את הבעלים.'),{id,kind,status:'draft',project,projects:names});}
+ if(!Number.isInteger(a.id))return fail('בקשה לא תקינה');
+ if(name==='message_status'){const m=await get(a.id);if(!m)return fail('אין הודעה כזו');
+  return conMcpT(conMsgView(m,Date.now()).line,{message:m,projects:(await conProjects(env)).map(p=>p.name)},{code:await conNewOtc(env)});}
+ /* submit_message / drop_message: app only, and only with the card's one-time code */
+ if(!(await conUseOtc(env,a.code)))return fail('הכרטיס פג תוקף, רענן');
+ const meta={code:await conNewOtc(env)},m=await get(a.id);
+ if(!m||m.status!=='draft')return fail('הטיוטה כבר לא פתוחה',meta);
+ let w;
+ if(name==='drop_message')w=await env.DB.prepare("UPDATE console_msgs SET status='dropped' WHERE id=? AND status='draft'").bind(a.id).run();
+ else{const hit=(await conProjects(env)).find(p=>p.name===(a.project!=null?a.project:m.project));
+  if(!hit)return fail('בחר פרויקט מהרשימה',meta);
+  w=await env.DB.prepare("UPDATE console_msgs SET status='queued',project=?,repo=? WHERE id=? AND status='draft'").bind(hit.name,hit.repo,a.id).run();}
+ if(!(w&&w.meta&&w.meta.changes===1))return fail('הטיוטה כבר לא פתוחה',meta);
+ return conMcpT('נשמר',{ok:true},meta);}
+/* the message card: ONE message, the id comes from the tool result, the text always from the server (what is shown = what is sent) */
+const CON_MSG_JS=`
+const view=${conMsgView.toString()};
+let MID=null,code=window.__CODE__,M=null,projects=[],pick=null,busy=false,at=0,err='';
+function draw(){const F=$('#fresh');
+ if(at){const old=Date.now()-at>6e5;F.textContent='נתונים מ-'+new Date(at).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})+(old?' · הנתונים ישנים':'');F.className=old?'mut old':'mut';}
+ if(!M)return;
+ const draft=M.status==='draft',insp=M.kind==='inspector',v=view(M,Date.now());
+ $('#t').textContent=draft?'ככה הבנתי:':insp?'הודעה למפקח':'משימה חדשה';
+ let h='<section class="q"><p class="tx">'+esc(M.text_he)+'</p>';
+ if(insp)h+='<p class="mut">זו הודעה למפקח, לא תשובה לשאלה.</p>';
+ if(draft)h+=(projects.length?'<p class="pj">פרויקט:</p><div id="f">'+projects.map(p=>'<button class="chip'+(p===pick?' on':'')+'" data-p="'+esc(p)+'" aria-pressed="'+(p===pick)+'">'+(p===pick?'✓ ':'')+'<bdi>'+esc(p)+'</bdi></button>').join('')+'</div>':'<p class="err">אין עדיין רשימת פרויקטים</p>')+
+  '<div class="bt"><button class="main" id="go">פתח</button><button class="link" id="fix">תקן</button></div>';
+ else h+='<p class="pj"><bdi>'+esc(M.project)+'</bdi></p><p class="state s-'+v.state+'">'+esc(v.line)+'</p>'+(M.reply?'<p class="reply">תשובה: '+esc(M.reply)+'</p>':'');
+ $('#l').innerHTML=h+(err?'<p class="err">'+esc(err)+'</p>':'')+'</section>';
+ document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{pick=b.dataset.p;err='';draw();});
+ if(draft){$('#go').onclick=()=>{if(!pick){err='בחר פרויקט';draw();return;}act('submit_message',{project:pick});};$('#fix').onclick=()=>act('drop_message',{});}}
+async function load(){if(MID==null)return;const r=await call('message_status',{id:MID}),s=r.result&&!r.result.isError&&r.result.structuredContent;
+ if(s){M=s.message;projects=s.projects;if(projects.indexOf(pick)<0)pick=projects.indexOf(M.project)>=0?M.project:null;const c=r.result._meta&&r.result._meta.code;if(c)code=c;at=Date.now();}draw();}
+async function act(name,args){if(busy)return;busy=true;err='';const r=await call(name,Object.assign({id:MID,code},args)),res=r.result;
+ if(!res||res.isError)err=(res&&res.structuredContent&&res.structuredContent.error)||'לא נשמר, נסה שוב';await load();busy=false;}
+addEventListener('message',e=>{const m=e.data;if(!m||m.jsonrpc!=='2.0'||m.method!=='ui/notifications/tool-result')return;const s=m.params&&m.params.structuredContent;if(s&&s.id){MID=s.id;load();}else if(s&&s.error)$('#l').innerHTML='<p class="err">'+esc(s.error)+'</p>';});
+(async()=>{await rpc('ui/initialize',{appInfo:{name:'console-message',version:'1'},appCapabilities:{},protocolVersion:'2025-11-21'});parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized'},'*');
+ setInterval(()=>{if(!document.hidden)load();else draw();},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});})();`;
+const CON_MSG_CSS=`.tx{white-space:pre-wrap}#f{margin-bottom:12px}.bt .link{border:0;background:none;color:var(--mut);text-align:center;text-decoration:underline}
+.state{font-size:19px;font-weight:600;margin:8px 0 0}.s-need{color:#9a6200}.s-run{color:var(--ac)}.s-done{color:var(--ok)}.s-stuck{color:#d33}
+.reply{white-space:pre-wrap;overflow-wrap:anywhere;border-top:1px solid var(--ln);padding-top:10px;margin:10px 0 0}#fresh{font-size:13px;margin:12px 0 0}#fresh.old{color:#9a6200}`;
+function conMsgHtml(code){return '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>קונסולה</title><style>'+CON_CARD_CSS+CON_MSG_CSS+'</style></head><body><h1 id="t">קונסולה</h1><div id="l"><p class="none">טוען…</p></div><p id="fresh" class="mut"></p><script>window.__CODE__='+JSON.stringify(code)+';'+(CON_RPC_JS+CON_MSG_JS).replace(/<\//g,'<\\/')+'</script></body></html>';}
 /* ---- MCP tools ---- */
 const CON_URI='ui://console/questions.html';
 const CON_TOOLS=[
  {name:'show_questions',description:'Show the owner the card of questions that wait for him. Takes no input. Never answer a question for him.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_URI,visibility:['model','app']}}},
  {name:'refresh_questions',description:'App only: the current questions for the card.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_URI,visibility:['app']}}},
  {name:'answer_question',description:'App only: the owner taps an option on the card.',inputSchema:{type:'object',properties:{repo:{type:'string'},key:{type:'string'},answer:{type:'string'},code:{type:'string'}},required:['repo','key','answer','code']},_meta:{ui:{resourceUri:CON_URI,visibility:['app']}}},
- {name:'tap_todo',description:'App only: the owner taps "עשיתי" on a to-do. A to-do with a done check is checked by the watchdog; one without is closed.',inputSchema:{type:'object',properties:{repo:{type:'string'},key:{type:'string'},code:{type:'string'}},required:['repo','key','code']},_meta:{ui:{resourceUri:CON_URI,visibility:['app']}}}];
+ {name:'tap_todo',description:'App only: the owner taps "עשיתי" on a to-do. A to-do with a done check is checked by the watchdog; one without is closed.',inputSchema:{type:'object',properties:{repo:{type:'string'},key:{type:'string'},code:{type:'string'}},required:['repo','key','code']},_meta:{ui:{resourceUri:CON_URI,visibility:['app']}}},
+ {name:'propose_task',description:'The owner asks for a new task. Pass his Hebrew text as he wrote it. project = the project name it belongs to, inferred from the text and the chat; when it is unclear ASK him first; omit it to use the last one. Writes a DRAFT only: nothing is sent until he taps "פתח" on the card.',inputSchema:{type:'object',properties:{text_he:{type:'string'},project:{type:'string'}},required:['text_he']},_meta:{ui:{resourceUri:CON_MSG_URI,visibility:['model','app']}}},
+ {name:'message_inspector',description:'The owner writes to the inspector. Pass his Hebrew text as he wrote it (project as in propose_task). It is a message, never an answer to a question. Writes a DRAFT only: nothing is sent until he taps "פתח" on the card.',inputSchema:{type:'object',properties:{text_he:{type:'string'},project:{type:'string'}},required:['text_he']},_meta:{ui:{resourceUri:CON_MSG_URI,visibility:['model','app']}}},
+ {name:'message_status',description:'App only: one message and its state, for the card.',inputSchema:{type:'object',properties:{id:{type:'integer'}},required:['id']},_meta:{ui:{resourceUri:CON_MSG_URI,visibility:['app']}}},
+ {name:'submit_message',description:'App only: the owner taps "פתח" on the card.',inputSchema:{type:'object',properties:{id:{type:'integer'},code:{type:'string'},project:{type:'string'}},required:['id','code']},_meta:{ui:{resourceUri:CON_MSG_URI,visibility:['app']}}},
+ {name:'drop_message',description:'App only: the owner taps "תקן" on the card.',inputSchema:{type:'object',properties:{id:{type:'integer'},code:{type:'string'}},required:['id','code']},_meta:{ui:{resourceUri:CON_MSG_URI,visibility:['app']}}}];
 const conMcpT=(text,sc,meta,err)=>({content:[{type:'text',text}],...(sc?{structuredContent:sc}:{}),...(meta?{_meta:meta}:{}),isError:!!err});
 async function conTool(name,a,env){
  if(!env.DB)return conMcpT('no database',null,null,1);
@@ -177,6 +283,7 @@ async function conTool(name,a,env){
   if(r&&r.meta&&r.meta.changes===1)return conMcpT('נשמר',{ok:true},meta);
   const x=await env.DB.prepare('SELECT via,answered_at FROM questions WHERE repo=? AND key=?').bind(a.repo,a.key).first();
   const m='כבר נענה ('+x.via+', '+new Date(x.answered_at).toISOString()+')';return conMcpT(m,{error:m},meta,1);}
+ if(/^(propose_task|message_inspector|message_status|submit_message|drop_message)$/.test(name))return conMsgTool(name,a,env);
  return conMcpT('unknown tool',null,null,1);}
 /* ---- OAuth 2.1 (authorization code + PKCE S256, dynamic client registration, refresh) ---- */
 const conHtml=(b,s)=>new Response('<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>קונסולה</title><style>body{font:18px system-ui,Arial;background:#fbf8f1;color:#222;margin:0;padding:24px;max-width:420px;margin-inline:auto}button,input{font:inherit;width:100%;padding:14px;border-radius:12px;border:1px solid #ccc;margin-top:12px}button{background:#2d7ff9;color:#fff;border:0}input{text-align:center;letter-spacing:6px}.e{color:#c22}</style></head><body>'+b+'</body></html>',{status:s||200,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','referrer-policy':'no-referrer'}});
@@ -267,9 +374,10 @@ async function conMcp(req,env,u){
  if(m==='initialize')return conRpcR(id,{protocolVersion:'2025-06-18',capabilities:{tools:{},resources:{}},serverInfo:{name:'oren-console',version:'1'}});
  if(m==='ping')return conRpcR(id,{});
  if(m==='tools/list')return conRpcR(id,{tools:CON_TOOLS});
- if(m==='resources/list')return conRpcR(id,{resources:[{uri:CON_URI,name:'questions',mimeType:'text/html;profile=mcp-app'}]});
- if(m==='resources/read'){if(!b.params||b.params.uri!==CON_URI)return conRpcE(id,-32002,'resource not found');
-  return conRpcR(id,{contents:[{uri:CON_URI,mimeType:'text/html;profile=mcp-app',text:conCardHtml(await conNewOtc(env)),_meta:{ui:{prefersBorder:false}}}]});}
+ if(m==='resources/list')return conRpcR(id,{resources:[{uri:CON_URI,name:'questions',mimeType:'text/html;profile=mcp-app'},{uri:CON_MSG_URI,name:'message',mimeType:'text/html;profile=mcp-app'}]});
+ if(m==='resources/read'){const uri=b.params&&b.params.uri;if(uri!==CON_URI&&uri!==CON_MSG_URI)return conRpcE(id,-32002,'resource not found');
+  const code=await conNewOtc(env);
+  return conRpcR(id,{contents:[{uri,mimeType:'text/html;profile=mcp-app',text:uri===CON_URI?conCardHtml(code):conMsgHtml(code),_meta:{ui:{prefersBorder:false}}}]});}
  if(m==='tools/call'){const n=b.params&&b.params.name;if(!CON_TOOLS.some(t=>t.name===n))return conRpcE(id,-32602,'unknown tool');
   return conRpcR(id,await conTool(n,b.params.arguments||{},env));}
  return conRpcE(id,-32601,'method not found');}

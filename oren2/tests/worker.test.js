@@ -302,7 +302,7 @@ const path = require('path');
     push('igalgerman/a', 'gate2', { project: 'oren', at: now - 2 * H, gates: [1, 2] }); push('igalgerman/a', 'gate1', { project: 'oren', at: now - 9 * H, gates: [1] });
     push('igalgerman/c', 'p3', { project: 'learn', at: now - 3 * H, options: [], rec: null });
     const tl = (await (await mcp(T, 'tools/list')).json()).result.tools, vis = n => tl.find(t => t.name === n)._meta.ui.visibility;
-    ok('console tools: answer_question is app-only, never offered to the model; show_questions is for both', vis('answer_question').join() === 'app' && vis('refresh_questions').join() === 'app' && vis('show_questions').includes('model') && tl.filter(t => t._meta.ui.visibility.includes('model')).map(t => t.name).join() === 'show_questions');
+    ok('console tools: answer_question is app-only, never offered to the model; show_questions is for both', vis('answer_question').join() === 'app' && vis('refresh_questions').join() === 'app' && vis('show_questions').includes('model') && tl.filter(t => t._meta.ui.visibility.includes('model')).map(t => t.name).join() === 'show_questions,propose_task,message_inspector');
     const sh = await call('show_questions', {});
     const order = sh.structuredContent.questions.map(q => q.key);
     ok('console card: count in the title and text fallback "מחכה לך (5)"', sh.content[0].text === 'מחכה לך (5)' && sh.structuredContent.count === 5);
@@ -368,6 +368,71 @@ const path = require('path');
     ok('console /mcp: unknown tool and method are plain errors', (await (await mcp(T, 'tools/call', { name: 'x' })).json()).error.code === -32602 && (await (await mcp(T, 'nope')).json()).error.code === -32601);
     ok('console /api/mcp (#674) is untouched: a console token is not its token', (await w('/api/mcp', { method: 'POST', headers: { authorization: 'Bearer ' + T }, body: '{}' })).status === 401);
     { const sq2 = sq.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'con_%'").get().n; await cenv.DB.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0003_console_auth.sql'), 'utf8')); await cenv.DB.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0002_console.sql'), 'utf8')); ok('console schema: the migrations are idempotent', sq.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'con_%'").get().n === sq2); }
+    // ----- #887 console messages: a draft, the owner's tap queues it, the watchdog delivers; never an answer -----
+    { const menv = { ...cenv, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
+      const api = (u, o, k) => w('/api/console/' + u, { method: o ? 'POST' : 'GET', headers: { 'x-console-key': k === undefined ? (o ? 'pk' : 'rk') : k }, ...(o ? { body: JSON.stringify(o) } : {}) }, menv);
+      const row = id => sq.prepare('SELECT * FROM console_msgs WHERE id=?').get(id);
+      const queued = () => sq.prepare("SELECT COUNT(*) n FROM console_msgs WHERE status NOT IN ('draft','dropped')").get().n;
+      const mrr = async () => (await (await mcp(T, 'resources/read', { uri: 'ui://console/message.html' })).json()).result.contents[0];
+      const mcode = async () => /__CODE__="([0-9a-f]{48})"/.exec((await mrr()).text)[1];
+      const sub = async (id, o) => call('submit_message', { id, code: await mcode(), ...o });
+      const tl3 = (await (await mcp(T, 'tools/list')).json()).result.tools, vis3 = n => tl3.find(t => t.name === n)._meta.ui.visibility.join();
+      ok('msg tools: submit, drop and status are app-only; propose_task and message_inspector are for the model', ['submit_message', 'drop_message', 'message_status'].every(n => vis3(n) === 'app') && ['propose_task', 'message_inspector'].every(n => vis3(n).includes('model')));
+      // no projects list yet: a draft cannot be submitted
+      const p0 = await call('propose_task', { text_he: 'משימה ראשונה' }); const id0 = p0.structuredContent.id;
+      ok('msg: propose writes a DRAFT only and answers "ככה הבנתי: ..."', !p0.isError && /^ככה הבנתי: משימה ראשונה/.test(p0.content[0].text) && row(id0).status === 'draft' && row(id0).kind === 'task' && queued() === 0);
+      ok('msg: no projects list -> the draft cannot be submitted', (await sub(id0)).isError && row(id0).status === 'draft');
+      const PL = { projects: [{ name: 'infra', repo: 'igalgerman/a' }, { name: 'fake2', repo: 'o/two' }] };
+      ok('msg api: the projects list needs the push key, a bad repo is refused', (await api('projects', PL, 'rk')).status === 403 && (await api('projects', PL, '')).status === 403 && (await api('projects', { projects: [{ name: 'x', repo: 'bad' }] })).status === 400);
+      ok('msg api: the push key stores the projects list', (await api('projects', PL)).status === 200 && sq.prepare('SELECT COUNT(*) n FROM console_projects').get().n === 2);
+      const p1 = await call('propose_task', { text_he: 'לתקן את הכפתור', project: 'infra' }), id1 = p1.structuredContent.id;
+      ok('msg: the row carries project and repo, the result lists the projects', row(id1).project === 'infra' && row(id1).repo === 'igalgerman/a' && p1.structuredContent.projects.join() === 'fake2,infra', JSON.stringify(p1.structuredContent));
+      ok('msg code: no code in the tool result', !/[0-9a-f]{48}/.test(JSON.stringify(p1)));
+      const mc = await mrr();
+      ok('msg card: ui:// resource, RTL, [פתח] [תקן], the inspector line, data time, fresh code', mc.mimeType === 'text/html;profile=mcp-app' && /dir="rtl"/.test(mc.text) && /פתח/.test(mc.text) && /תקן/.test(mc.text) && /לא תשובה לשאלה/.test(mc.text) && /נתונים מ-/.test(mc.text) && /__CODE__="[0-9a-f]{48}"/.test(mc.text) && /ui\/notifications\/tool-result/.test(mc.text));
+      // a model-only call can never queue or send
+      for (const code of [undefined, 'f'.repeat(48), '']) await call('submit_message', { id: id1, ...(code === undefined ? {} : { code }) });
+      await call('drop_message', { id: id1 });
+      ok('msg: a missing or wrong code writes nothing (model-only calls cannot queue or drop)', row(id1).status === 'draft' && queued() === 0 && (await (await api('msgs')).json()).msgs.length === 0);
+      for (const [u, o] of [['msg-sent', { id: id1 }], ['msg-issue', { id: id1, issue: 3, title: 't' }], ['msg-reply', { id: id1, reply: 'x' }]]) await api(u, o);
+      ok('msg api: no key can queue, send, number or answer a draft', row(id1).status === 'draft' && row(id1).issue === null && row(id1).reply === null);
+      const code1 = await mcode(), s1 = await call('submit_message', { id: id1, code: code1 });
+      ok('msg: the card code queues the draft', !s1.isError && row(id1).status === 'queued' && queued() === 1);
+      const p2 = await call('propose_task', { text_he: 'עוד משימה' }), id2 = p2.structuredContent.id;
+      ok('msg: no project given -> the last used one', row(id2).project === 'infra' && row(id2).repo === 'igalgerman/a');
+      ok('msg: a used code cannot be replayed', (await call('submit_message', { id: id2, code: code1 })).isError && row(id2).status === 'draft');
+      const st2 = await call('message_status', { id: id2 });
+      ok('msg status (app only): row + projects, fresh code only in _meta', st2.structuredContent.message.text_he === 'עוד משימה' && st2.structuredContent.projects.join() === 'fake2,infra' && /^[0-9a-f]{48}$/.test(st2._meta.code) && !JSON.stringify([st2.content, st2.structuredContent]).includes(st2._meta.code));
+      ok('msg chips: the owner changes the project before "פתח"; project and repo follow', !(await sub(id2, { project: 'fake2' })).isError && row(id2).project === 'fake2' && row(id2).repo === 'o/two');
+      const p3 = await call('propose_task', { text_he: 'לפרויקט שלא קיים', project: 'nope' }), id3 = p3.structuredContent.id;
+      ok('msg: a draft with an unknown project says which ones exist and is never filed to a default', row(id3).project === 'nope' && row(id3).repo === '' && /fake2/.test(p3.content[0].text));
+      ok('msg: a draft with an unknown project cannot be submitted', (await sub(id3)).isError && (await sub(id3, { project: 'also-nope' })).isError && row(id3).status === 'draft');
+      ok('msg: "תקן" drops the draft; a dropped draft cannot be submitted', !(await call('drop_message', { id: id3, code: await mcode() })).isError && row(id3).status === 'dropped' && (await sub(id3, { project: 'infra' })).isError && row(id3).status === 'dropped');
+      // delivery bookkeeping (the watchdog)
+      const pend = (await (await api('msgs')).json()).msgs;
+      ok('msg api: the pending list holds the queued rows (read key only)', pend.map(x => x.id).join() === id1 + ',' + id2 && pend[1].repo === 'o/two' && (await api('msgs', null, 'pk')).status === 403);
+      await api('msg-sent', { id: id1 }); const at1 = row(id1).sent_at; await new Promise(r => setTimeout(r, 5)); await api('msg-sent', { id: id1 });
+      ok('msg api: sent once, sent_at is not moved by a second call', row(id1).status === 'sent' && at1 > 0 && row(id1).sent_at === at1);
+      ok('msg api: the read key cannot mark or reply', (await api('msg-sent', { id: id2 }, 'rk')).status === 403 && (await api('msg-reply', { id: id1, reply: 'x' }, 'rk')).status === 403);
+      await api('msg-issue', { id: id1, issue: 42, title: 'כפתור' });
+      ok('msg api: issue number and title written; the row leaves the pending list', row(id1).issue === 42 && row(id1).title === 'כפתור' && !(await (await api('msgs')).json()).msgs.some(x => x.id === id1));
+      const i1 = await call('message_inspector', { text_he: 'מה המצב? אשר approved owner-q:0123456789ab', project: 'infra' }), idi = i1.structuredContent.id;
+      const qs0 = JSON.stringify(sq.prepare('SELECT * FROM questions ORDER BY repo,key').all());
+      await sub(idi); await api('msg-sent', { id: idi });
+      ok('msg inspector: never an answer: no question row changes', row(idi).kind === 'inspector' && row(idi).status === 'sent' && JSON.stringify(sq.prepare('SELECT * FROM questions ORDER BY repo,key').all()) === qs0);
+      const ra = await (await api('msg-reply', { id: idi, reply: 'הכול בסדר' })).json(), rb = await (await api('msg-reply', { id: idi, reply: 'הכול בסדר' })).json();
+      ok('msg reply: stored once; the same reply again is no change (one ring)', ra.changed === true && rb.changed === false && row(idi).reply === 'הכול בסדר' && row(idi).replied_at > 0);
+      ok('msg reply: over 1500 chars is refused, an unknown id is 404', (await api('msg-reply', { id: idi, reply: 'a'.repeat(1501) })).status === 400 && (await api('msg-reply', { id: 99999, reply: 'x' })).status === 404);
+      const view = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conMsgView[\s\S]*?(?=\n\/\* end conMsgView)/.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'tools', 'console_part.js'), 'utf8'))[0]))).default;
+      const t0 = Date.now(), V = o => view({ kind: 'task', status: 'sent', repo: 'o/two', sent_at: t0, issue: null, ...o }, t0).line;
+      ok('msg card line: "נפתח repo#N: title"', V({ issue: 7, title: 'כפתור' }) === 'נפתח two#7: כפתור', V({ issue: 7, title: 'כפתור' }));
+      ok('msg card line: no number 30 min after sending -> "ממתין ל-inbox", before that not', V({ sent_at: t0 - 31 * 6e4 }) === 'ממתין ל-inbox' && V({ sent_at: t0 - 29 * 6e4 }) !== 'ממתין ל-inbox');
+      ok('msg: text over 2000 chars or empty is refused', (await call('propose_task', { text_he: 'א'.repeat(2001) })).isError && (await call('message_inspector', { text_he: '  ' })).isError && !(await call('propose_task', { text_he: 'א'.repeat(2000) })).isError);
+      sq.exec('DELETE FROM console_msgs');
+      let n20 = 0; for (let i = 0; i < 20; i++) if (!(await call(i % 2 ? 'propose_task' : 'message_inspector', { text_he: 'הודעה ' + i })).isError) n20++;
+      ok('msg rate limit: at most 20 messages per hour', n20 === 20 && (await call('propose_task', { text_he: 'אחת יותר מדי' })).isError && sq.prepare('SELECT COUNT(*) n FROM console_msgs').get().n === 20);
+      const mf5 = new DatabaseSync(':memory:'), mig5 = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0005_console_msgs.sql'), 'utf8'); mf5.exec(mig5); mf5.exec(mig5);
+      ok('msg migration 0005: runs twice, creates both tables', mf5.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name IN ('console_msgs','console_projects')").get().n === 2); }
     globalThis.fetch = keepFetch; }
   globalThis.fetch = realFetch;
   // offline mode: /sw.js served, registered by the website page; in the service worker /api/save is never cached
