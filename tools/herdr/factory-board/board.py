@@ -1,4 +1,4 @@
-"""sw-factory board writer (#1119): reads the runner's LOCAL files in .runs/ and writes ONE small board.json for the herdr hook (hooks/register.js).
+"""factory board writer (#1119): reads the runner's LOCAL files in .runs/ and writes ONE small board.json for the herdr hook (hooks/register.js).
 No network, no gh, no writes anywhere but board.json. A missing or stale source becomes None (= 'unknown' on the board),
 never a green or red guess. The watchdog calls write() every minute (board_tick); the CLI is only for a one-off run.
 Usage: python3 board.py [RUNS_DIR] [OUT_FILE]   (default RUNS = ../../runner/.runs, OUT = RUNS/board.json)"""

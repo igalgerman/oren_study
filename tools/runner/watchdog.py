@@ -790,7 +790,7 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("usage_alarm_tick", usage_alarm_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("orch_idle_tick", orch_idle_tick)):
             step(name, fn)
 
@@ -1217,6 +1217,27 @@ def usage_alarm_tick():
     _ualarm["last"] = time.time()
     import usage_alarms; importlib.reload(usage_alarms); usage_alarms.tick(tell, log, alarm=alarm, live=live_idle_data())
 
+_bwatch = {"last": 0.0}
+def budget_watch_tick():
+    """#1105: every 5 min the GitHub budget level -> owner push once per event (level entered, stall over 10 min), a P1 issue for the next
+    unbuilt fix when a stall repeats after fixes 1-6, and the weekly health line (silent push, once per 7 days)."""
+    if time.time() - _bwatch["last"] < 300: return
+    _bwatch["last"] = time.time()
+    import ghcache, budget_watch as BW, telegram; importlib.reload(BW)
+    c = ghcache.load() or {}
+    def file_issue(title, body):
+        rc, out = R.run([sys.executable, str(Path(R.__file__).resolve().parents[1] / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body,
+                         "--label", "P1", "--label", "ready-for-agent"], timeout=120)
+        log(f"gh budget issue filed rc={rc}: {out[-200:]}")
+    now = time.time()
+    BW.tick(now, telegram.send, file_issue, [i.get("number") for i in c.get("closed") or []], log)
+    st = BW._load(R.RUNS)
+    if now - st.get("week_at", 0) >= 7 * 86400:
+        if st.get("week_at"): telegram.send(BW.week_line(st, BW._rate_lines(R.RUNS), now), silent=True)
+        st = BW._load(R.RUNS); st["week_at"] = now
+        try: (R.RUNS / BW.STATE).write_text(json.dumps(st), encoding="utf-8")
+        except OSError: pass
+
 _palarm = {"last": 0.0}
 def progress_signals(cache, busy, lanes):
     """#891: the facts cause() needs; read only when an alarm goes out (one gh call for main's checks, nothing else)."""
@@ -1262,10 +1283,10 @@ def inspector_mod_tick():
 
 _bd = {"last": 0.0}
 def board_tick():
-    """#1119: every minute write .runs/board.json (the sw-factory herdr board reads only this file) from the local .runs files; no network."""
+    """#1119: every minute write .runs/board.json (the factory herdr board reads only this file) from the local .runs files; no network."""
     if time.time() - _bd["last"] < 60: return
     _bd["last"] = time.time()
-    sys.path.insert(0, str(R.ROOT / "tools" / "herdr" / "sw-factory-board"))
+    sys.path.insert(0, str(R.ROOT / "tools" / "herdr" / "factory-board"))
     import board; board.write(R.RUNS, R.RUNS / "board.json")
 
 _merges = {"last": 0.0}

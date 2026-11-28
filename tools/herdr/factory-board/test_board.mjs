@@ -52,7 +52,7 @@ t('board.py end to end on fixtures (no network)', () => {
 t('install.sh: hooks layout, absolute board path, no process.env', () => {
   const mods = mkdtempSync(path.join(tmpdir(), 'mods-')), runs = mkdtempSync(path.join(tmpdir(), 'runs-'))
   execFileSync('sh', [new URL('./install.sh', import.meta.url).pathname], { env: { ...process.env, HERDR_MODS: mods, RUNNER_RUNS: runs } })
-  const d = path.join(mods, 'sw-factory-board', 'hooks')
+  const d = path.join(mods, 'factory-board', 'hooks')
   assert.deepEqual(JSON.parse(readFileSync(path.join(d, 'hooks.json'), 'utf8')), { modules: ['./register.js'] })
   const reg = readFileSync(path.join(d, 'register.js'), 'utf8')
   assert.ok(reg.includes(`'${runs}/board.json'`)); assert.ok(!reg.includes('__BOARD_JSON__')); assert.ok(!reg.includes('process.env'))

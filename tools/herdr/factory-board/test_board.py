@@ -1,4 +1,4 @@
-"""board.py unit tests: synthetic fixtures, no network (#1119). Run: python3 tools/herdr/sw-factory-board/test_board.py"""
+"""board.py unit tests: synthetic fixtures, no network (#1119). Run: python3 tools/herdr/factory-board/test_board.py"""
 import json, sys, tempfile, time, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
