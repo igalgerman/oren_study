@@ -1,5 +1,6 @@
 # Tests for #840: the runner's mechanical main merge + rebuild (no model). python3 tools/runner/test_mechsync.py
 import os, subprocess, sys, tempfile
+os.environ["OREN_TEST"] = "1"   # guard: set before importing runner modules
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mechsync as m
