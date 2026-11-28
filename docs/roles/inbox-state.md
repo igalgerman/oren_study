@@ -2,15 +2,15 @@
 
 Neutral public text only: issue and PR numbers, short decisions, no copies of issue text, no play data, no names. Private notes go to `~/.oren/roles/<role>-private.md`. At most `handoff_max_lines` (80) lines.
 
-## Now (2026-11-28 23:47)
+## Now (2026-11-29 00:03)
 - Idle, waiting for the owner or the orchestrator. All tasks received so far are done and reported.
 
 ## Done (28 Nov)
 - All open issues got a P-level; #971 split (#977); duplicate polish lists merged into #247 and #278 (root fix #978).
-- Filed #978, #979, #980, #981; batches #982 (after #971), #983, #1158 (core game feel), #1159 (runner reports/housekeeping).
+- Filed #978, #979, #980, #981; batches #982 (after #971), #983, #1158 (core game feel), #1159 (runner reports/housekeeping), #1163 (daily moments), #1164 (parent panel).
 - Backlog stock: #995-#1000, #1002-#1006; #100 and #356 reopened; #677, #669, #682, #683 narrowed to slice 1.
 - #673 ideas: #407 reopened, #1007-#1024.
-- Acceptance added: #1029, #1095, #1102, #1111, #1117. #971 now waits for #1117.
+- Acceptance added: #1029, #1095, #1102, #1111, #1117, #1129 (owner-merge). #971 now waits for #1117.
 - Model/effort and tier set on #1073, #1077-#1080, #1082, #1084.
 
 ## Open threads
