@@ -1,23 +1,22 @@
-"""PC load watch (#293): the watchdog checks the PC itself, so the owner never has to notice a slow PC first.
-Every EVERY_S (2 min), from the watchdog tick: CPU %, free RAM %, and how many chrome-headless-shell / node / claude / python / gh / conhost
-processes run (psutil when installed, else ONE powershell call with Get-CimInstance Win32_Process; no console window).
-Alarm causes: CPU > 85% for 4 min, free RAM < 15%, chrome-headless-shell > 5, claude > live control sessions + 1 (#688).
-An alarm names the top 3 processes by RAM and their owner (parent pids walked up to a herdr terminal or the Claude session that started
-them), goes to the orchestrator AND the inspector (hc send), once per 60 min per cause and sooner only when worse (#567: RAM down
-5+ points, claude count up; the sent times live in .runs/pc_alarm.json so a watchdog reload does not forget them), plus a watchdog.log line.
-The claude count is sessions: a claude process started (directly or not) by another claude process is that session's helper (#567).
-.runs/pc.json {text 'PC: CPU x% · RAM y% free', alarm, causes, at} feeds the panel and the dashboard (red when alarmed).
-While alarmed the runner starts no new LOCAL work and a cloud start that failed with no output sets no cloud pause (pc_not_cloud).
-It never kills anything (owner rule): it only reports."""
+"""PC load watch (#293, quiet since #1144): every EVERY_S (2 min), from the watchdog tick: CPU %, free RAM %, and how many
+chrome-headless-shell / node / claude / python / gh / conhost processes run (psutil when installed, else ONE powershell call with
+Get-CimInstance Win32_Process; no console window).
+.runs/pc.json {text 'PC: CPU x% · RAM y% free', busy, causes, alarm, ram_since, at, counts} is the ONE quiet line of the panel and the dashboard.
+busy (CPU > 85% for 4 min, free RAM < 15%, chrome-headless-shell > 5, claude > live control sessions + 1, #688): the runner starts no
+new LOCAL work and a cloud start that failed with no output sets no cloud pause (pc_not_cloud). Nothing is said about it.
+alarm (red): free RAM < 15% for more than 30 min AND local work failed in that time and in the last 30 min (local_failure,
+.runs/pc_fail.json). Then, at most once per 60 min: one watchdog.log line with the top 3 processes by RAM and their owner, and one
+console notice. No PC load message is ever typed into a session. It never kills anything (owner rule)."""
 import json, os, re, subprocess, time
 from pathlib import Path
 
 HERE = Path(__file__).parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # same as runner.RUNS (no runner import: the runner imports this file)
 EVERY_S, CPU_MAX, CPU_FOR_S, RAM_MIN, CHROME_MAX, CLAUDE_EXTRA = 120, 85, 240, 15, 5, 1
-ALARM_EVERY_S = 3600      # #567: once per 60 min per cause (sooner only when worse)
-WORSE = {"ram": -5, "claude": 1}   # #567: RAM free down 5+ points / claude count up -> sent again before the 60 min
-FRESH_S = 600             # pc.json older than this (watchdog not running) counts as not alarmed
+ALARM_EVERY_S = 3600      # the alarm at most once per 60 min
+RAM_LOW_S = 1800          # #1144: RAM low for more than this AND local work failing = the alarm
+FRESH_S = 600             # pc.json older than this (watchdog not running) counts as not busy
+PC_FAIL_RE = re.compile(r"MemoryError|not enough memory|paging file|WinError (?:8|1450|1455)\b|TimeoutExpired", re.I)
 WATCH = ("chrome-headless-shell", "node", "claude", "python", "gh", "conhost")
 CONTROL = ("orchestrator", "inbox", "inspector", "executor")   # #688: recover.CONTROL + the executor (EXECUTOR.md): expected Claude sessions
 
@@ -91,19 +90,6 @@ def causes(sample, st, now, control):
     if c["claude"] > control + CLAUDE_EXTRA: out.append(("claude", f"{c['claude']} claude processes ({control} control sessions + {CLAUDE_EXTRA} allowed)"))
     return out
 
-def due(vals, sent, now):
-    """#567: vals {cause: value}. Once per ALARM_EVERY_S per cause; sooner only when worse than the value last sent (WORSE).
-    sent {cause: {at, v}} (an old plain time also works). -> (keys to send now, new sent)."""
-    sent, out = dict(sent), []
-    for k, v in vals.items():
-        last = sent.get(k)
-        if not isinstance(last, dict): last = {"at": last, "v": None} if last is not None else None
-        worse = last is not None and k in WORSE and v is not None and last.get("v") is not None and \
-            ((v - last["v"] <= WORSE[k]) if WORSE[k] < 0 else (v - last["v"] >= WORSE[k]))
-        if last is None or now - float(last.get("at") or 0) >= ALARM_EVERY_S or worse:
-            sent[k] = {"at": now, "v": v}; out.append(k)
-    return out, sent
-
 def line(sample):
     return f"PC: CPU {float(sample.get('cpu') or 0):.0f}% · RAM {float(sample.get('ram_free') or 0):.0f}% free"
 
@@ -111,18 +97,32 @@ def load(runs=None):
     try: return json.loads((Path(runs or RUNS) / "pc.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
 
-def _sent_load(runs):
-    try: return json.loads((Path(runs) / "pc_alarm.json").read_text(encoding="utf-8"))
+def busy(runs=None, now=None):
+    """The runner's check: the watchdog's last sample (fresh) had an overload cause."""
+    d = load(runs)
+    return bool(d.get("busy")) and (now or time.time()) - float(d.get("at", 0)) < FRESH_S
+
+def pc_not_cloud(error, is_busy):
+    """#293 (14:52): a cloud start that failed with NO output while the PC is overloaded was the PC, not the cloud: no cloud pause."""
+    return bool(is_busy) and (error or "").strip().lower() in ("", "no output", "?")
+
+def is_pc_failure(error):
+    """#1144: True when an error means local work failed on this PC (memory, a local process timed out or gave no output)."""
+    e = (error or "").strip()
+    return e.lower() in ("", "no output", "?") or bool(PC_FAIL_RE.search(e))
+
+def _read(path):
+    try: return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
 
-def alarmed(runs=None, now=None):
-    """The runner's check: the watchdog's last sample (fresh) had an alarm cause."""
-    d = load(runs)
-    return bool(d.get("alarm")) and (now or time.time()) - float(d.get("at", 0)) < FRESH_S
-
-def pc_not_cloud(error, is_alarmed):
-    """#293 (14:52): a cloud start that failed with NO output while the PC is overloaded was the PC, not the cloud: no cloud pause."""
-    return bool(is_alarmed) and (error or "").strip().lower() in ("", "no output", "?")
+def local_failure(error, runs=None, now=None):
+    """#1144: remember the last local failure (the second half of the alarm). Other errors are ignored."""
+    if not is_pc_failure(error): return
+    runs = Path(runs or RUNS)
+    try:
+        runs.mkdir(parents=True, exist_ok=True)
+        (runs / "pc_fail.json").write_text(json.dumps({"at": now or time.time(), "what": (error or "no output")[:200]}), encoding="utf-8")
+    except OSError: pass
 
 PS = ("$o=Get-CimInstance Win32_OperatingSystem;$c=(Get-CimInstance Win32_Processor|Measure-Object LoadPercentage -Average).Average;"
       "$p=Get-CimInstance Win32_Process|Select-Object ProcessId,ParentProcessId,Name,WorkingSetSize,CommandLine;"
@@ -152,30 +152,32 @@ def collect():
         return {"cpu": float(d.get("cpu") or 0), "ram_free": 100 * float(d["free"]) / float(d["total"]), "procs": procs}
     except Exception: return None
 
-_st = {"at": None, "sent": {}}
+_st = {"at": None}
 
-def tick(ts, send, log, now=None, sample=None, runs=None, collect=collect, st=None):
-    """Every EVERY_S: sample, write pc.json, send new alarms (orchestrator + inspector). -> the causes sent now. Never kills anything."""
+def tick(ts, log, notify, now=None, sample=None, runs=None, collect=collect, st=None):
+    """Every EVERY_S: sample and write pc.json; alarm (log line + console notice) only for a real failure.
+    -> True when the alarm was raised now. Never kills anything, never talks to a session."""
     now, st, runs = now or time.time(), _st if st is None else st, Path(runs or RUNS)
-    if st.get("at") is not None and now - st["at"] < EVERY_S: return []
+    if st.get("at") is not None and now - st["at"] < EVERY_S: return False
     st["at"] = now
     s = sample if sample is not None else collect()
-    if not s: return []
-    control = control_count(ts)
-    found = causes(s, st, now, control)
+    if not s: return False
+    found = causes(s, st, now, control_count(ts))
+    keys = [k for k, _ in found]
+    old, since = load(runs), None
+    if "ram" in keys:          # on disk, so a module reload keeps it; a gap in the samples starts the 30 min again
+        since = (old.get("ram_since") if now - float(old.get("at", 0)) < FRESH_S else None) or now
+    fail = _read(runs / "pc_fail.json")
+    at = float(fail.get("at", 0))
+    alarm = since is not None and now - since > RAM_LOW_S and at >= since and now - at <= RAM_LOW_S
     runs.mkdir(parents=True, exist_ok=True)
-    (runs / "pc.json").write_text(json.dumps({"text": line(s), "alarm": bool(found), "causes": [k for k, _ in found], "at": now,
-                                              "counts": counts(s.get("procs") or [])}), encoding="utf-8")
-    c = counts(s.get("procs") or [])
-    vals = {k: {"ram": s.get("ram_free"), "claude": c["claude"], "chrome": c["chrome-headless-shell"]}.get(k) for k, _ in found}
-    keys, sent = due(vals, {**_sent_load(runs), **st.get("sent", {})}, now)   # #567: on disk, so a module reload keeps it
-    st["sent"] = sent
-    try: (runs / "pc_alarm.json").write_text(json.dumps(sent), encoding="utf-8")
+    (runs / "pc.json").write_text(json.dumps({"text": line(s), "busy": bool(found), "causes": keys, "alarm": alarm, "ram_since": since,
+                                              "at": now, "counts": counts(s.get("procs") or [])}), encoding="utf-8")
+    if not alarm or now - float(_read(runs / "pc_alarm.json").get("at", -ALARM_EVERY_S)) < ALARM_EVERY_S: return False
+    try: (runs / "pc_alarm.json").write_text(json.dumps({"at": now}), encoding="utf-8")
     except OSError: pass
-    if not keys: return []
-    msg = (f"PC LOAD ALARM (watchdog #293): {' · '.join(t for k, t in found if k in keys)}. {line(s)}. "
-           f"Top RAM: {'; '.join(top3(s.get('procs') or [], term_pids(ts)))}. "
-           "The runner starts no local work while this lasts. Nothing was killed: stop what is not needed.")
-    log(msg)
-    for w in ("orchestrator", "inspector"): send(w, msg)
-    return keys
+    minutes = int((now - since) / 60)
+    log(f"PC LOAD ALARM (watchdog #293): RAM low for {minutes} min and local work failed ({fail.get('what')}). {line(s)}. "
+        f"Top RAM: {'; '.join(top3(s.get('procs') or [], term_pids(ts)))}. Nothing was killed.")
+    notify(f"המחשב: הזיכרון (RAM) נמוך כבר {minutes} דקות ועבודה מקומית נכשלה (פנוי: {float(s.get('ram_free') or 0):.0f}%).")
+    return True

@@ -16,6 +16,7 @@ governor_reserve_release_h = 12
 governor_5h_cap = 97            # lanes never plan the 5h window past this % (a cap, not a goal)
 governor_ceiling = 24           # sanity ceiling against bugs only (owner 28 Nov, #937: 16 -> 24)
 burn_fit_min_points = 3         # #988: week-% the week must move after the reset before burn_fit fits (priors until then)
+governor_floor = 2              # #1134: while work is ready the lane count never ends below this (last step); the week hard stops still apply
 governor_week_stop = 97         # #698 owner 28 Nov: week at/above this %: no new run (runs in flight finish) until the weekly reset
 express_lanes = 4               # #72: extra lanes for issues labelled express (owner-approved), on top of the local + remote lanes (26 Nov: 2; owner 28 Nov #918: 4, speed)
 max_core = 8                    # owner 28 Nov (#950): first keep 5 (#828), then "Yes, 8" in the chat
@@ -77,6 +78,7 @@ github_app_installation_id = 186191764
 github_app_key = "C:/Users/97254/.oren/app.pem"
 
 alert_repeat_minutes = 180      # #844: the same watchdog alarm (rule + subject) at most once per this many minutes; the next one carries a count
+gh_cache_alert_minutes = 10        # #1098: gh-cache failing is told only after this many minutes of failure (or backoff 8 min); recovered only after that
 
 # #710 usage alarms (usage_alarms.py): each rule fires at most once per usage_alarm_every_h hours
 usage_alarm_every_h = 3
@@ -103,6 +105,9 @@ control_error_patterns = ["limit reached", "usage limit", "rate.?limit", "overlo
 # keys + url: ~/.oren/console.json {"url", "push_key", "read_key"} (outside the repo). console_answers = false: mirror only (shadow); true: new D1 answers are pulled into qwin.answer.
 console_answers = false
 console_project = "oren"
+# #887 console messages (console.py): the owner's confirmed new tasks / notes to the inspector from the chat. false = shadow (queued rows wait,
+# nothing is sent to any session); true = delivered with hc send (a project without `inbox` below gets its issue created, label needs-triage).
+console_msgs = false
 
 # #1128 model + effort of each control session. EVERY restart path reads this when it starts one (recover.start_control: watchdog refresh,
 # closed or finished tab, recover.cmd, orchestrator.cmd). effort "" = no --effort flag (the session default). A change is logged in .runs/handoff.log.
@@ -114,7 +119,11 @@ executor = { model = "sonnet", effort = "medium" }     # Opus only for a task th
 
 # #895 owner to-do list: projects and their repos (owner_todo.py). A project's repo from projects.toml is added automatically (infra = that one);
 # list here the repos that are not in the registry yet. Adding a project = one block.
+# #887: `inbox` = the session that files this project's tasks from the console chat; none = the watchdog creates the issue itself.
+[projects.infra]
+inbox = "inbox"
 [projects.game]
+inbox = "inbox"
 repos = ["igalgerman/learn-quest"]
 [projects.data]
 repos = ["igalgerman/family-vault"]

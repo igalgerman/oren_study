@@ -459,7 +459,7 @@ GATE = _gate          # tests swap in a fake
 
 def unreadable_gate(why):
     """Pure (#908): True when merge_block's refusal only means 'the gate could not be read' (never a reason to BLOCK)."""
-    return why.startswith("cannot read the owner gate")
+    return why.startswith(("cannot read the owner gate", "cannot read PR", "cannot read the PR"))   # #932: also the PR labels/body/commits reads (rate limit or timeout)
 
 def _split_guards():
     sys.path.insert(0, str(HERE.parent / "split"))
@@ -481,9 +481,11 @@ def merge_block(pr, log=None, repo=None, sha=""):
         try: commits = json.loads(out) if rc == 0 else None
         except ValueError: commits = None
         return _split_guards().commit_refusal(commits) if commits is not None else "cannot read the PR commits"
-    js = gh("pr", "view", str(pr), "--json", "isDraft,labels,body,files,headRefName,headRefOid", log=log)[1]
-    try: d = json.loads(js or "{}")
-    except ValueError: return "cannot read PR body"
+    rc_, js = gh("pr", "view", str(pr), "--json", "isDraft,labels,body,files,headRefName,headRefOid", log=log)
+    try: d = json.loads(js) if (js or "").strip() else None
+    except ValueError: d = None
+    if not isinstance(d, dict):                                 # #932: a rate-limited / timed-out read is not an empty PR (it would skip the label and gate checks) and never BLOCKED
+        return "cannot read PR body/labels (%s)" % ("GitHub rate limit" if ghcache.rate_limited(js) else "gh exit %s" % rc_)
     body = d.get("body") or ""
     allow = False
     if merge_ok_labels(d.get("labels")):                        # #904: Tier R: only the owner's merge-OK for THIS head lets it through
@@ -588,6 +590,7 @@ GOV = {"stop": float(CFG.get("governor_stop", 99)), "week_stop": float(CFG.get("
        "reserve": float(CFG.get("governor_reserve", 5)), "release_h": float(CFG.get("governor_reserve_release_h", 12)),
        "cap_5h": float(CFG.get("governor_5h_cap", 97)), "ceiling": int(CFG.get("governor_ceiling", 16)),
        "b": 0.20, "b0": 0.1, "k": 8.0,              # priors (709 fits them): week-% per busy lane-hour, base burn %/h, 5h-% per week-%
+       "floor": int(CFG.get("governor_floor", 2)),   # #1134: lanes never end below this while work is ready (floor_clamp)
        "tail_h": 0.5, "hyst": 0.6, "step": 2,       # in-flight tail; hysteresis; max lane change per pass
        "stale_s": 15 * 60, "frozen_s": 45 * 60, "hold_s": 30 * 60}    # #704: stale reading -> hold, then the floor (never remote_lanes)
 def _ts(iso):
@@ -941,7 +944,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
 def pass_now(issues, gv=None):
     """#279: pass_choice with this PC's live inputs (governor, cloud refusal pause, PC load, core slots, issue locks)."""
     gv = gv or governor_now()
-    return pass_choice(issues, local_lanes_now(pcload.alarmed(RUNS)), lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
+    return pass_choice(issues, local_lanes_now(pcload.busy(RUNS)), lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
                        core_held(), lambda n: FileLock(f"issue-{n}").held_by_other())
 
 def stop_filter(chosen, gv):
@@ -954,6 +957,12 @@ def stop_filter(chosen, gv):
     return [c for c in chosen if ok(c)] if (gv.get("pct") or 0) < 100 and (W is None or W < 98) else []
 
 AI_LABELS = {}      # #707: issue number -> labels, filled by run_pass for the AI governor floors
+
+def floor_clamp(gv, ready):
+    """Pure (#1134): the LAST step, after the override and the AI overlay: ready work and no stop -> at least GOV['floor'] lanes."""
+    n = GOV["floor"]
+    if gv.get("stop") or not ready or gv["lanes"] >= n: return gv
+    return {**gv, "lanes": n, "why": f"floor {n} (ready work): {gv['lanes']} -> {n} lanes; {gv['why']}"}
 
 def governor_pass(remote_busy, now=None, ready=None, models=None):
     """Read .runs/usage.json, keep a sample in .runs/usage_hist.jsonl, write .runs/governor.json. Returns the governor dict; never raises."""
@@ -979,7 +988,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None):
     except Exception: prev_mode = None
     gv = governor(usage, hist, now, prev=prev, wins=wins, stale_since=stale_since, busy=remote_busy, ready=ready)
     gv = override_step(gv, now)      # #712: the owner's mode, inside the core's bounds; the AI step reads gv['override']
-    if DRY: return gv
+    if DRY: return floor_clamp(gv, ready)
     try:                                             # #707: the AI step decides inside the core's bounds; any failure -> the core alone
         import ai_governor as AG
         if gv.get("n_hi") is not None and not gv.get("stop"):
@@ -987,6 +996,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None):
             gv = AG.overlay(gv, now, lambda n: AI_LABELS.get(n, []))
             AI_ORDER.clear(); AI_ORDER.update({n: k for k, n in enumerate((gv.get("ai") or {}).get("order", []))})
     except Exception: pass
+    gv = floor_clamp(gv, ready)                      # #1134: nothing after this changes the lane count
     try:
         RUNS.mkdir(exist_ok=True)
         sp = gv["pct"] if gv["pct"] is not None else (usage or {}).get("five_h_pct")     # #704: samples go on while stale (the frozen check needs them)
@@ -1347,13 +1357,14 @@ def record_refusal(n, error, now=None):
         tell_orchestrator(msg)
     return due
 
-def local_lanes_now(is_alarmed, local=None):
-    """#293: while the PC load watch is alarmed the runner starts no new LOCAL work."""
-    return 0 if is_alarmed else (LOCAL_LANES if local is None else local)
+def local_lanes_now(is_busy, local=None):
+    """#293: while the PC load watch says busy the runner starts no new LOCAL work."""
+    return 0 if is_busy else (LOCAL_LANES if local is None else local)
 
 def refusal_pauses(error, runs=None, now=None):
-    """#293 (14:52): a cloud start that failed with no output while the PC is alarmed was the PC: it sets no cloud pause."""
-    return not pcload.pc_not_cloud(error, pcload.alarmed(runs or RUNS, now))
+    """#293 (14:52): a cloud start that failed with no output while the PC is busy was the PC: it sets no cloud pause."""
+    pcload.local_failure(error, runs or RUNS, now)       # #1144
+    return not pcload.pc_not_cloud(error, pcload.busy(runs or RUNS, now))
 
 def local_lane_free(n):
     """#137: is a local lane free for #n (other in-progress issues running locally < local_lanes)? Any gh error -> False."""
@@ -2508,7 +2519,8 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     if not sha: return 7, f"PR #{pr}: no reviewed head sha, refusing to merge"
     merge_ok_wait(pr, sha, log)                                  # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
     why = merge_block(pr, log, sha=sha)
-    if unreadable_gate(why): raise GateUnreadable(why)           # #908: wait, retry on the next pass; never BLOCKED
+    if unreadable_gate(why):                                     # #908: wait, retry on the next pass; never BLOCKED
+        log_to(log, f"[runner] #932: merge guard unreadable for PR #{pr}: {why}; GitHub limit reset in {ghcache.reset_wait()} s"); raise GateUnreadable(why)
     if why:                                                      # #185/#636: never a draft / no-automerge / blocked / owner-merge PR, nor a CLOSED owner gate
         disable_auto(pr, log); return 7, f"PR #{pr}: {why}"
     rc, out, new = mech_update(pr, br, log)                      # #840 (+#991): behind main or a stale build -> main merged + rebuilt, no model; CI then runs on the combined code
@@ -2775,7 +2787,7 @@ def process_locked(issue, where="local"):
                 return f"WAITING: cloud session silent {e.minutes} min, back in the queue (auto-resume {k + 1}/{AUTO_RESUMES})"
             except Refused as e:                         # #137: local lane free -> run here; else give the issue back, it waits
                 if refusal_pauses(str(e)): record_refusal(n, str(e))   # #293: not when the PC was the cause
-                if pcload.alarmed(RUNS) or not local_lane_free(n):      # #293: no new local work while the PC is overloaded
+                if pcload.busy(RUNS) or not local_lane_free(n):      # #293: no new local work while the PC is overloaded
                     stat(n, lane, "waiting", why="cloud start refused")
                     set_labels(n, remove=["in-progress"])
                     return f"WAITING: cloud start refused ({str(e)[:200]}), no local lane free"
@@ -2961,6 +2973,7 @@ def process_locked(issue, where="local"):
         stat(n, lane, "blocked")
         block(n, str(e), log); return f"BLOCKED: {e}"
     except Exception as e:                      # any crash: never leave the issue in-progress
+        pcload.local_failure(repr(e), RUNS)     # #1144
         if is_transient(e):                     # #284: gh timed out under load: not blocked, the next pass starts it again
             stat(n, lane, "retry")
             set_labels(n, remove=["in-progress"])
