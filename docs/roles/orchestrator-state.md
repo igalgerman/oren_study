@@ -13,6 +13,7 @@
 - #784 parked on purpose (#1028 filed for the repeated notice).
 
 ## Decisions
+- #904 merged: no-automerge / owner-merge PRs merge via merge.py only with the owner merge-OK for the reviewed head; never remove the label by hand to get around it.
 - governor_ceiling 24, max_core 8.
 - Never hand-merge a head newer than its review unless later commits are only merges of main; T1+ needs TEST: PASS.
 - merge.py may only arm auto-merge: confirm merged=true.
