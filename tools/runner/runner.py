@@ -2554,10 +2554,11 @@ def process_locked(issue, where="local"):
             rrepo = repos.route(issue["labels"])                       # #793: GAME issue -> start in the game checkout
             rcwd, rsib, rerr = remote.checkout_for(rrepo)
             import repo_access
-            if not rerr and repo_access.blocked(rrepo): rerr = f"cloud start: no access to {rrepo} (repo_access alarm, #795)"   # this repo only
+            blocked_access = not rerr and repo_access.blocked(rrepo)
+            if blocked_access: rerr = f"cloud start: no access to {rrepo} (repo_access alarm, #795)"   # this repo only
             if rerr:                                                   # #793: one-line alarm, no start, no popup (#795)
                 tell_orchestrator(f"ROUTE #{n}: {rerr}")
-                stat(n, lane, "waiting", why="no checkout for the route")
+                stat(n, lane, "waiting", why="no repo access (alarm, #795)" if blocked_access else "no checkout for the route")
                 return f"WAITING: {rerr}"
             try:
                 res = remote_worker(n, lane, "bug" in issue["labels"], rstart, lambda: fresh_remote().status(n, since=started),

@@ -1,10 +1,12 @@
 """#795: the infra must reach ALL plan repos (INFRA, GAME, DATA) by every path, or say so with ONE alarm. Deterministic (no AI), read-only.
 Names come only from config.toml via repos.py (no literal: a rename #796 just works). Paths per repo (each can fail alone):
-  app    the bots' GitHub App token: read the repo, push access (= write a branch, open a PR; DATA: read/write contents)
-  claude the Claude GitHub app (gives cloud sessions their repos): installation mode 'all' or the repo listed
+  app    the bots' GitHub App token: read the repo, push access (= write a branch, open a PR; DATA: read/write contents); an answer
+         without `permissions` = `app-write: unverified`, never a block
+  claude the Claude GitHub app (gives cloud sessions their repos): installation mode 'all' or the repo listed, read as the OWNER
+         (`user/installations` needs a user token); GitHub refuses it = `claude-app: unverified` (reported, no alarm), the cloud probe covers it
   cloud  the GitHub token inside the cloud environment: .runs/cloud_probe.json {repos|'all', at} from `repo_access.py probe` run in a cloud
-         session (a clone dry check). No probe or older than PROBE_H = 'unverified' (reported, never an alarm); probe without the repo = MISSING.
-Also reported per repo (never a secret value): visibility, branch rule (required check `tests`, admins included), auto-merge, interaction
+         session (a WRITE dry check per repo, `git push --dry-run`). No probe or older than PROBE_H = 'unverified' (reported, never an alarm); probe without the repo = MISSING.
+Also reported per repo (never a secret value): visibility, branch rule (required check `tests`, admins included; 404 = rule removed = MISSING, other errors = unverified), auto-merge, interaction
 limit days left (alarm < 14), secret NAMES (GAME: CLOUDFLARE_API_TOKEN, KID_NAME), and once: DEPLOY_ENABLED on in exactly one repo.
 Alarm: one Hebrew line (tell + Telegram) per repo when its missing set is new or changed (not per tick); recovery clears it.
 A repo with a missing ACCESS item is `blocked(repo)`: the runner starts no cloud session for that repo only (never a popup, never an approval ask).
@@ -23,15 +25,19 @@ def plan():
     """-> [(kind, repo)] for the configured repos only."""
     return [(k, r) for k, r in (("infra", repos.INFRA), ("game", repos.GAME), ("data", repos.DATA)) if r]
 
-def _gh(path):
-    import runner as R
-    rc, out = R.run(["gh", "api", path], timeout=60)
-    if rc: return None
+NF = "404"     # what a gh reader returns for HTTP 404 (kept apart from other errors, which return None = unverified)
+
+def _gh(path, owner=False):
+    """gh api -> parsed JSON | NF (HTTP 404) | None (any other error). owner=True: the call runs as the owner, not as the App (#363)."""
+    import runner as R, ghauth
+    rc, out = R.run(["gh", "api", path], env={ghauth.OWNER: "1"} if owner else None, timeout=60)
+    if rc: return NF if "HTTP 404" in out else None
     try: return json.loads(out)
     except ValueError: return None
 
 def _installation_repos(gh):
-    """-> ('all' | set of full names | None unreadable): the Claude app's repository access."""
+    """-> ('all' | set of full names | None unreadable): the Claude app's repository access.
+    `user/installations` needs a USER token: `gh` here is the owner reader. Refused (403) = None = 'unverified' (path 2 then rests on the cloud probe)."""
     d = gh("user/installations")
     if not isinstance(d, dict): return None
     for i in d.get("installations", []):
@@ -49,30 +55,35 @@ def _probe(now):
 def check_repo(kind, repo, gh, claude, cloud, mode):
     """-> (missing [item text], report dict). Pure over the injected readers."""
     miss, rep = [], {"repo": repo}
+    raw = gh
+    gh = lambda path: (lambda v: v if isinstance(v, dict) else None)(raw(path))   # NF / errors count as 'no answer' except the branch rule below
     d = gh(f"repos/{repo}")
     if not isinstance(d, dict) or not d.get("full_name"):
         return [f"app-read: {repo} not readable (missing or renamed)"], dict(rep, ok=False)
     if d["full_name"].lower() != repo.lower(): miss.append(f"app-read: {repo} was renamed to {d['full_name']} (update config.toml)")
-    perm = d.get("permissions") or {}
-    if not perm.get("push"): miss.append("app-write: the App cannot write (branch/PR)" if kind != "data" else "app-write: the App cannot write contents")
+    perm = d.get("permissions")      # an App installation token may get no `permissions` in the answer: then unverified, never a block
+    if not isinstance(perm, dict): rep["app_write"] = "unverified"
+    elif not perm.get("push"): miss.append("app-write: the App cannot write (branch/PR)" if kind != "data" else "app-write: the App cannot write contents")
     rep.update(visibility="private" if d.get("private") else "public", auto_merge=bool(d.get("allow_auto_merge")), mode=mode)
     if claude is None: rep["claude_app"] = "unverified"
     elif claude != "all" and repo not in claude: miss.append("claude-app: the Claude app does not list the repo")
     if cloud is None: rep["cloud_env"] = "unverified"
     elif cloud != "all" and repo not in cloud: miss.append("cloud-env: the cloud environment token does not list the repo")
     if kind != "data":
-        p = gh(f"repos/{repo}/branches/{d.get('default_branch', 'main')}/protection")
-        ctx = ((p or {}).get("required_status_checks") or {}).get("contexts", []) if isinstance(p, dict) else []
-        admins = bool(((p or {}).get("enforce_admins") or {}).get("enabled")) if isinstance(p, dict) else False
-        rep["branch_rule"] = bool(p) and "tests" in ctx and admins
-        if isinstance(p, dict) and not rep["branch_rule"]: miss.append("branch-rule: required check `tests` with admins included is missing")
+        p = raw(f"repos/{repo}/branches/{d.get('default_branch', 'main')}/protection")
+        if p == NF: rep["branch_rule"] = False; miss.append("branch-rule: missing (the branch has no protection rule)")   # #797 proof: 404 = rule removed
+        elif not isinstance(p, dict): rep["branch_rule"] = "unverified"
+        else:
+            ctx = (p.get("required_status_checks") or {}).get("contexts", [])
+            rep["branch_rule"] = "tests" in ctx and bool((p.get("enforce_admins") or {}).get("enabled"))
+            if not rep["branch_rule"]: miss.append("branch-rule: required check `tests` with admins included is missing")
         if not d.get("allow_auto_merge"): miss.append("auto-merge: not allowed")
     if d.get("private") is False:
         import interaction_limit as IL
         e = IL.expiry(json.dumps(gh(f"repos/{repo}/interaction-limits") or {}))
         if e is not None:
             rep["limit_days"] = max(0, int((e - time.time()) // 86400)) if e else 0
-            if not e or e - time.time() < WARN_DAYS * 86400: miss.append(f"interaction-limit: {rep['limit_days']} days left")
+            if not e or e - time.time() < WARN_DAYS * 86400: miss.append(f"interaction-limit: under {WARN_DAYS} days left")   # no day count in the item: one alarm, not one a day
     need = SECRETS.get(kind, [])
     if need:
         s = gh(f"repos/{repo}/actions/secrets")
@@ -84,10 +95,11 @@ def check_repo(kind, repo, gh, claude, cloud, mode):
     rep["ok"] = not miss
     return miss, rep
 
-def run_check(gh=None, now=None, installation=None, probe=None):
-    """-> {repo: {missing: [...], report: {...}}, '_deploy': [..]}. Read-only."""
+def run_check(gh=None, now=None, installation=None, probe=None, gh_owner=None):
+    """-> {repo: {missing: [...], report: {...}}, '_deploy': [..]}. Read-only. gh_owner: reader for the owner-token call (default: gh as the owner)."""
+    owner_reader = gh_owner or gh or (lambda p: _gh(p, owner=True))
     gh, now = gh or _gh, now or time.time()
-    claude = installation if installation is not None else _installation_repos(gh)
+    claude = installation if installation is not None else _installation_repos(owner_reader)
     cloud = probe if probe is not None else _probe(now)
     mode = "all" if claude == "all" else ("selected" if isinstance(claude, set) else "unknown")
     out = {}
@@ -110,10 +122,10 @@ def blocked(repo):
 def alarm_text(repo, items):
     return f"⚠️ אין גישה מלאה למאגר {repo}: " + "; ".join(items)
 
-def tick(tell=print, log=print, now=None, send=None, gh=None, installation=None, probe=None):
+def tick(tell=print, log=print, now=None, send=None, gh=None, installation=None, probe=None, gh_owner=None):
     """One check -> alarms for repos whose missing set is new or changed (one per repo, not per tick). Recovery clears. -> [texts]."""
     now = now or time.time()
-    res = run_check(gh, now, installation, probe)
+    res = run_check(gh, now, installation, probe, gh_owner)
     prev, cur, texts = _state(), {}, []
     for repo, v in res.items():
         if not v["missing"]: continue
@@ -134,7 +146,8 @@ def tick(tell=print, log=print, now=None, send=None, gh=None, installation=None,
 def report(res):
     lines = []
     for repo, v in res.items():
-        lines.append(f"{repo}: " + ("OK" if not v["missing"] else "MISSING " + "; ".join(v["missing"])) + "  " + json.dumps(v["report"], ensure_ascii=False))
+        unv = [n for k, n in (("claude_app", "claude-app"), ("cloud_env", "cloud-env"), ("app_write", "app-write"), ("branch_rule", "branch-rule")) if v["report"].get(k) == "unverified"]
+        lines.append(f"{repo}: " + ("OK" if not v["missing"] else "MISSING " + "; ".join(v["missing"])) + ("  (" + ", ".join(f"{n}: unverified" for n in unv) + ")" if unv else "") + "  " + json.dumps(v["report"], ensure_ascii=False))
     return "\n".join(lines)
 
 def record(line):
@@ -143,11 +156,13 @@ def record(line):
     RUNS.mkdir(exist_ok=True)
     (RUNS / PROBE).write_text(json.dumps({"repos": d["repos"], "at": time.time()}), encoding="utf-8")
 
-def probe_cloud():
-    """Run INSIDE a cloud session: clone dry check per configured repo -> one line `CLOUD_PROBE {"repos": [...]}` (names only, no values).
+def probe_cloud(run=None):
+    """Run INSIDE a cloud session (in a checkout): WRITE check per configured repo with `git push --dry-run` of a throwaway ref (public repos
+    pass a read-only `ls-remote` with no token, so read proves nothing). One line `CLOUD_PROBE {"repos": [writable repos]}` (names only, no values).
     A session posts it as a comment; `repo_access.py record "<line>"` on the PC stores it."""
     import subprocess
-    ok = [r for _, r in plan() if subprocess.run(["git", "ls-remote", "--exit-code", f"https://github.com/{r}", "HEAD"], capture_output=True).returncode == 0]
+    run = run or (lambda cmd: subprocess.run(cmd, capture_output=True, timeout=120).returncode)
+    ok = [r for _, r in plan() if run(["git", "push", "--dry-run", f"https://github.com/{r}", "HEAD:refs/heads/repo-access-probe"]) == 0]
     return "CLOUD_PROBE " + json.dumps({"repos": ok})
 
 if __name__ == "__main__":
