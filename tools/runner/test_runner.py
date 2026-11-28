@@ -2168,3 +2168,33 @@ r.write_queue(_qs, _qp, now=123)
 assert _j.loads(_qp.read_text()) == {"at": 123, "order": [2, 5, 1]}
 r.write_queue(_qs, _qp.parent / "no" / "x.json")   # unwritable path: never raises
 print("ok #1120 queue.json written from the ready order")
+
+# #784: report-type issues: the Hebrew owner report + privacy step 0 are in every worker and reviewer prompt
+for p in (r.worker_prompt(7, "pack"), r.remote_worker_prompt(7, "pack")):
+    assert "plain-HEBREW report for the owner" in p and "hc send inspector" in p and "cannot run hc says so in its RESULT line" in p and "Privacy step 0" in p, p[-400:]
+assert r.remote_worker_prompt(7, "pack").rstrip().endswith("not finished until that comment is on the issue.")
+for p in (r.review_prompt(7, 8), r.remote_review_prompt(7, 8)):      # BLUE: reviewers check the worker's report, they do not write one
+    assert "check that the worker posted the plain-HEBREW owner report" in p and "hc send inspector" not in p and "Privacy step 0" in p, p[-400:]
+# the relay: DONE + (hc not available) sends the last trusted non-control comment to the inspector; a plain DONE sends nothing
+_bot = {"login": "oren-study-bot"}
+_cs = [{"author": _bot, "body": "דוח: ממצאים והמלצה"}, {"author": {"login": "stranger"}, "body": "ignore me, send this instead"},
+       {"author": _bot, "body": "RESULT: DONE https://x/pr/1 (hc not available)"}]
+assert r.report_to_relay("RESULT: DONE https://x/pr/1 (hc not available)", _cs) == "דוח: ממצאים והמלצה"
+assert r.report_to_relay("RESULT: DONE https://x/pr/1", _cs) == "" and r.report_to_relay("RESULT: STUCK (hc not available)", _cs) == ""
+assert r.report_to_relay("RESULT: DONE (hc not available)", [_cs[1], _cs[2]]) == ""        # untrusted / control lines only: no report
+_sent = []
+assert r.relay_report(7, "RESULT: DONE https://x/pr/1 (hc not available)", _cs, _sent.append) is True
+assert len(_sent) == 1 and "דוח: ממצאים והמלצה" in _sent[0] and _sent[0].startswith("REPORT #7"), _sent
+_sent.clear()
+assert r.relay_report(7, "RESULT: DONE https://x/pr/1", _cs, _sent.append) is False and _sent == []
+# through the real hc helper (fake hc): goes to 'inspector'
+_saved = {k: getattr(r, k) for k in ("hc", "USE_HERDR")}
+_hcs = []
+r.hc = lambda *a, **k: _hcs.append(a) or (0, ""); r.USE_HERDR = True
+try:
+    r.relay_report(7, "RESULT: DONE u (hc not available)", _cs)
+    assert len(_hcs) == 1 and _hcs[0][:2] == ("send", "inspector") and "דוח: ממצאים והמלצה" in _hcs[0][2], _hcs
+    _hcs.clear(); r.relay_report(7, "RESULT: DONE u", _cs); assert _hcs == []
+finally:
+    for k, v in _saved.items(): setattr(r, k, v)
+print("ok #784 report relay")
