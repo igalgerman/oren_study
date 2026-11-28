@@ -42,6 +42,7 @@ import argparse, calendar, hashlib, importlib, json, re, shutil, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).parent
+SRC_HASH = hashlib.md5(Path(__file__).read_bytes()).hexdigest()   # #127: the content this running copy was loaded from
 sys.path.insert(0, str(HERE))
 import ghauth     # #363: GitHub App token for the bots
 import runner as R   # config, gh(), select(), hc paths
@@ -483,6 +484,15 @@ def sync_tick():
     if msg and msg != _sync["msg"]: log(msg)
     _sync["msg"] = msg
 
+def mirror_tick():
+    """#854: GAME follows INFRA main (tools/split/mirror.py). Off while `game_checkout` is not set in config.toml; one alarm per problem."""
+    game = R.CFG.get("game_checkout")
+    if not game: return
+    sys.path.insert(0, str(R.ROOT / "tools" / "split"))
+    import mirror
+    out = mirror.tick(R.CFG.get("main_checkout", str(R.ROOT)), game, say=lambda t: alarm("MIRROR", "", t))
+    if out not in ("nothing to mirror", "stopped", "paused"): log("mirror: " + out)
+
 PR_QUIET_MIN, BLOCKED_HOURS, FREE_MIN, ALARM_EVERY_MIN = 60, 2, 15, 60   # #117 idle alarm
 _alarm = {"last": 0.0, "free_since": None, "sent": {}}
 
@@ -643,8 +653,10 @@ def stamps(here=None):
     return out
 
 def reload_self(W):
-    """Load the newest watchdog.py (main() runs as __main__ the first time)."""
-    return importlib.reload(W) if W.__name__ == "watchdog" else importlib.import_module("watchdog")
+    """Load the newest watchdog.py (main() runs as __main__ the first time). #127: import_module returns a CACHED
+    'watchdog' (stale) when anything imported it before, so an already-loaded copy is always reloaded."""
+    m = sys.modules.get("watchdog")
+    return importlib.reload(m) if m is not None else importlib.import_module("watchdog")
 
 def parse_args(argv):
     """#229: unknown flags (and --help) end here, before the loop."""
@@ -683,7 +695,9 @@ def loop(once):
             now = stamps()
             if now != st:                     # #300: a merged fix (any tools/runner file): reload ALL, in dependency order, then watchdog.py
                 reload_all(log)
-                W = reload_self(W); log("reloaded watchdog.py")
+                old = getattr(W, "SRC_HASH", None)
+                W = reload_self(W)
+                if getattr(W, "SRC_HASH", None) != old: log("reloaded watchdog.py")   # #127: only when its own functions really changed
                 st = now                      # only after a clean reload: a failed one is retried next tick
             W.tick()
             _net["tick"] = 0
@@ -739,7 +753,7 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("usage_alarm_tick", usage_alarm_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("interaction_limit_tick", interaction_limit_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("usage_alarm_tick", usage_alarm_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("interaction_limit_tick", interaction_limit_tick),
                          ("lock_tick", lock_tick), ("orch_idle_tick", orch_idle_tick)):
             step(name, fn)
 

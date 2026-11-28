@@ -51,7 +51,10 @@ W.log = lambda m: calls.append(m)
 def fake_reload_all(log, here=None, keep=None):
     reloads.append(1); log("reloaded x.py"); return ["x"]
 W.reload_all = fake_reload_all
-W.reload_self = lambda w: w
+def fake_reload_self(w):
+    w.SRC_HASH = "new"   # #127: a real change of watchdog.py itself -> logged
+    return w
+W.reload_self = fake_reload_self
 fake = {"a.py": 1.0, "b.py": 1.0}
 W.stamps = lambda here=None: dict(fake)
 n = [0]
