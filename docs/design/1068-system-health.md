@@ -64,7 +64,7 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 |---|---|---|---|---|---|---|---|
 | Q1 | review PASS share | stats | 1 - F6 | = 1 - F6 | | | shown only |
 | Q2 | CI fail rate | PR checks | failed `tests` runs / runs on PRs, 24 h | <= 15% | <= 30% | > 30% | A: rerun failed jobs once per PR (exists in the FIX loop); E |
-| Q3 | main red minutes | actions runs on `main` | minutes the newest `main` commit has been red | 0 | <= 30 | > 30 or red now > 15 | A: rerun-failed-jobs once; still red: E P0 "main is red" (canary P0 mechanism); regression path (S6) can propose a revert |
+| Q3 | main red minutes | actions runs on `main` | minutes the newest `main` commit has been red | 0 | <= 30 | > 30 or red now > 15 | A: rerun-failed-jobs once; still red: E P0 "main is red" (canary P0 mechanism); regression path (section 7) can propose a revert |
 | Q4 | reverts | git log of main | commits with `Revert` in the subject, 7 days | 0 | 1 | >= 2 | E |
 | Q5 | reopened issues | ghcache (closed then open again, own seen-closed set) | count, 7 days | <= 1 | <= 3 | > 3 | E |
 | Q6 | flaky tests | actions runs: same SHA, attempt 1 failed, attempt 2 passed | distinct tests, 7 days | 0 | <= 2 | >= 3 | A: add the test to `oren2/tests/quarantine.txt` (existing mechanism, `test_garden` reads it) in a PR with a showstopper issue; limit: 1 per day; never edits the test |
@@ -121,7 +121,7 @@ Overall = red if any non-grey metric is red; yellow if any yellow; else green. G
 
 **'System OK' card.** `health.json` (at most 10 KB) is pushed through the console state push of #888 part A (`console_state(project='health')`; whichever of #880/#888/this issue lands first creates the push, the others reuse it; no second table). Hebrew, RTL, one main view, no buttons: a big word `הכל תקין` (green) / `יש בעיות` (yellow/red), "52 מתוך 54 תקינים", the red list with the action state of each (`מתקן` / `נפתחה משימה` / `צריך אותך`), the number of self-fixes in 24 h, `עודכן לפני X` and the shared `ישן: אולי המחשב כבוי` after 30 min. If #888 is still held, the daily line (below) ships first and the card follows when the push exists.
 
-**One daily one-paragraph health line**, 08:00 Israel, to the console as an info notice and to `daily.txt`: overall colour; merges per hour and median issue-to-merge vs yesterday; what was FIXED BY ITSELF (N, each with metric and result); what is red now; the "better / worse since yesterday" part (S6); regressions found. No raw play data.
+**One daily one-paragraph health line**, 08:00 Israel, to the console as an info notice and to `daily.txt`: overall colour; merges per hour and median issue-to-merge vs yesterday; what was FIXED BY ITSELF (N, each with metric and result); what is red now; the "better / worse since yesterday" part (section 7.4); regressions found. No raw play data.
 
 **Dead-man (health silent for 15 min).** The health job cannot watch itself, so the watch sits outside it, in the existing external process: `beatcheck.py` (the Windows scheduled task that already watches `watchdog.beat`) also reads `health.beat`. `health.beat` older than 15 min while `watchdog.beat` is fresh -> ONE alarm per stale beat (orchestrator note + console notice "health job silent", same path as the watchdog alarm); `watchdog.beat` stale -> the existing restart path (#365) runs first, because a dead watchdog explains a silent health job. Second layer: the card shows `ישן` by itself after 30 min without a push (computed in the Worker, so it works with the PC off).
 
