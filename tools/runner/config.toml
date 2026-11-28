@@ -87,3 +87,10 @@ control_error_patterns = ["limit reached", "usage limit", "rate.?limit", "overlo
 # keys + url: ~/.oren/console.json {"url", "push_key", "read_key"} (outside the repo). console_answers = false: mirror only (shadow); true: new D1 answers are pulled into qwin.answer.
 console_answers = false
 console_project = "oren"
+
+# #895 owner to-do list: projects and their repos (owner_todo.py). A project's repo from projects.toml is added automatically (infra = that one);
+# list here the repos that are not in the registry yet. Adding a project = one block.
+[projects.game]
+repos = ["igalgerman/learn-quest"]
+[projects.data]
+repos = ["igalgerman/family-vault"]
