@@ -1,6 +1,6 @@
 /* #869 owner console: questions + notices in D1, first answer wins. Three separate keys (Pages secrets, never in the repo):
    CONSOLE_PUSH_KEY creates/updates, CONSOLE_READ_KEY lists, CONSOLE_ANSWER_KEY answers. One key opens only its own door. */
-const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);";
+const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);";
 const conDbs=new WeakSet();/* tables created once per DB binding */
 async function conAuth(req,secret){const k=req.headers.get('x-console-key')||'';if(!k||!secret)return false;return (await sha(k))===(await sha(secret));}
 const conStr=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n;
@@ -54,6 +54,20 @@ async function consoleApi(req,env,u){
   if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
   const st=u.searchParams.get('state')||'open';if(!/^(open|all)$/.test(st))return J({error:'bad request'},400);
   return J({todos:conTodoRows(((await env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing FROM todos'+(st==='open'?" WHERE status='open'":'')+' ORDER BY created_at DESC LIMIT 400').all()).results)||[])});}
+ /* #971 safeguard: an answer that did NOT come from the owner's own tap on the card (inspector chat #803) is shown on the card for 10 min with בטל / אשר.
+    The watchdog pushes it (state pending), reads the owner's tap (decision) and clears it (final|undone|closed). It never writes a question. */
+ if(p==='/api/console/pending'){
+  if(post){
+   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
+   if(!conRepo(o.repo)||!conKey(o.key)||!/^(pending|final|undone|closed)$/.test(o.state||''))return J({error:'bad request'},400);
+   if(o.state!=='pending'){const r=await env.DB.prepare("UPDATE pending_answers SET state=? WHERE repo=? AND key=? AND state='pending'").bind(o.state,o.repo,o.key).run();return J({ok:true,changed:!!(r&&r.meta&&r.meta.changes)});}
+   if(!conStr(o.answer,2000)||!conStr(o.quote,500)||!Number.isInteger(o.at)||!Number.isInteger(o.until))return J({error:'bad request'},400);
+   const had=await env.DB.prepare('SELECT 1 AS x FROM pending_answers WHERE repo=? AND key=?').bind(o.repo,o.key).first();
+   if(had){await env.DB.prepare("UPDATE pending_answers SET answer=?,quote=?,at=?,until=? WHERE repo=? AND key=? AND state='pending'").bind(o.answer,o.quote,o.at,o.until,o.repo,o.key).run();return J({ok:true,created:false});}
+   await env.DB.prepare("INSERT INTO pending_answers(repo,key,answer,quote,at,until,state) VALUES(?,?,?,?,?,?,'pending')").bind(o.repo,o.key,o.answer,o.quote,o.at,o.until).run();return J({ok:true,created:true});}
+  if(!get)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  return J({pending:((await env.DB.prepare("SELECT repo,key,answer,quote,at,until,decision,decided_at FROM pending_answers WHERE state='pending' ORDER BY at LIMIT 100").all()).results)||[]});}
  if(p==='/api/console/answer'){
   if(!post)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
@@ -146,7 +160,8 @@ async function conaInit(env){if(!conaReady){if(env.DB.exec)await env.DB.exec(CON
 async function conQuestions(env){await conaInit(env);
  const rows=((await env.DB.prepare('SELECT repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via FROM questions ORDER BY asked_at DESC LIMIT 400').all()).results)||[];
  const trs=((await env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing FROM todos ORDER BY created_at DESC LIMIT 400').all()).results)||[];
- const now=Date.now(),raw=conRows(rows).concat(conTodoRows(trs).map(conTodoQ)).filter(q=>q.answered_at==null||now-q.answered_at<=864e5);const v=conSortCollapse(raw,now);v.raw=raw;return v;}
+ const now=Date.now(),raw=conRows(rows).concat(conTodoRows(trs).map(conTodoQ)).filter(q=>q.answered_at==null||now-q.answered_at<=864e5);const v=conSortCollapse(raw,now);v.raw=raw;
+ v.pending=((await env.DB.prepare("SELECT repo,key,answer,quote,at,until,decision FROM pending_answers WHERE state='pending' AND until>? ORDER BY at LIMIT 20").bind(now-36e5).all()).results)||[];return v;}
 async function conNewOtc(env){const c=conRand(24),now=Date.now();await env.DB.prepare('DELETE FROM con_otc WHERE exp<?').bind(now).run();await env.DB.prepare('INSERT INTO con_otc(hash,exp) VALUES(?,?)').bind(await conH(env,'otc',c),now+CON_OTC_MS).run();return c;}
 async function conUseOtc(env,c){if(typeof c!=='string'||c.length!==48)return false;const r=await env.DB.prepare('DELETE FROM con_otc WHERE hash=? AND exp>?').bind(await conH(env,'otc',c),Date.now()).run();return !!(r&&r.meta&&r.meta.changes===1);}
 /* ---- the card (a ui:// MCP App resource): the only place the one-time code lives ---- */
@@ -157,7 +172,7 @@ addEventListener('message',e=>{const m=e.data;if(m&&m.jsonrpc==='2.0'&&m.id!=nul
 const rpc=(method,params)=>new Promise(r=>{const i=++id;pend[i]=r;parent.postMessage({jsonrpc:'2.0',id:i,method,params},'*');setTimeout(()=>{if(pend[i]){delete pend[i];r({error:{message:'timeout'}});}},15000);});
 const call=(name,args)=>rpc('tools/call',{name,arguments:args});`;
 const CON_CARD_JS=`
-let code=window.__CODE__,D=null,filter='all',busy=false;try{filter=localStorage.getItem('conFilter')||'all';}catch(e){}
+let code=window.__CODE__,D=null,P=[],filter='all',busy=false;try{filter=localStorage.getItem('conFilter')||'all';}catch(e){}
 const sorted=${conSortCollapse.toString()};
 function ago(t){const m=Math.max(0,Math.round((Date.now()-t)/6e4));return m<60?m+' דק׳':m<1440?Math.round(m/60)+' שע׳':Math.round(m/1440)+' ימים';}
 function q1(q){const el=document.createElement('section');el.className='q';el.dataset.k=q.repo+'|'+q.key;
@@ -172,15 +187,21 @@ function q1(q){const el=document.createElement('section');el.className='q';el.da
    :'<div class="free"><textarea rows="2" maxlength="2000" placeholder="התשובה שלך"></textarea><button class="main" data-free="1">שלח</button></div>')+
   ((q.gates||[]).length?'<details><summary>פרטים נוספים</summary><div class="dt">חוסם: '+q.gates.map(g=>esc(String(g).includes('#')?g:'#'+g)).join(', ')+'</div></details>':'');
  el.querySelectorAll('button').forEach(b=>b.onclick=()=>send(q,b.dataset.free?el.querySelector('textarea').value.trim():b.dataset.a,el));return el;}
+function left(t){return Math.max(0,Math.ceil((t-Date.now())/6e4));}
+function pend1(p){const el=document.createElement('section');el.className='q pend';
+ el.innerHTML='<p class="tx">נרשמה תשובה: '+esc(p.quote)+' - '+(p.decision?'ההחלטה נשלחה':'בטל ('+left(p.until)+' דק׳)')+'</p>'+(p.decision?'':'<div class="bt"><button data-d="undo">בטל</button><button class="main" data-d="approve">אשר</button></div>');
+ el.querySelectorAll('button').forEach(b=>b.onclick=async()=>{if(busy)return;busy=true;el.classList.add('wait');const r=await call('decide_answer',{repo:p.repo,key:p.key,decision:b.dataset.d,code}),res=r.result,c=res&&res._meta&&res._meta.code;if(c)code=c;busy=false;
+  if(!res||res.isError){el.classList.remove('wait');const m=res&&res.structuredContent&&res.structuredContent.error;let n=el.querySelector('.err');if(!n){n=document.createElement('p');n.className='err';el.appendChild(n);}n.textContent=m||'לא נשמר, נסה שוב';return;}
+  await load();});return el;}
 function draw(){const v=D.view,all=v.projects;if(filter!=='all'&&all.indexOf(filter)<0)filter='all';
  $('#t').textContent=v.title;
  $('#f').innerHTML=all.length>1?['all'].concat(all).map(p=>'<button class="chip'+(p===filter?' on':'')+'" data-p="'+esc(p)+'">'+(p==='all'?'הכל':esc(p))+'</button>').join(''):'';
  $('#f').querySelectorAll('button').forEach(b=>b.onclick=()=>{filter=b.dataset.p;try{localStorage.setItem('conFilter',filter);}catch(e){}draw();});
- const L=$('#l');L.innerHTML='';
+ const L=$('#l');L.innerHTML='';P.forEach(p=>L.appendChild(pend1(p)));
  v.groups.filter(g=>filter==='all'||g.project===filter).forEach(g=>{const h=document.createElement('h2');h.textContent=g.project+' ('+g.count+')';L.appendChild(h);g.items.forEach(q=>L.appendChild(q1(q)));});
  if(!v.count){const p=document.createElement('p');p.className='none';p.textContent='אין שאלות פתוחות';L.appendChild(p);}
  v.answered.filter(a=>filter==='all'||a.project===filter).forEach(a=>{const d=document.createElement('div');d.className='done';d.textContent=a.line;L.appendChild(d);});}
-async function load(){const r=await call('refresh_questions',{});if(r.result&&r.result.structuredContent){D={view:sorted(r.result.structuredContent.questions,Date.now())};const c=r.result._meta&&r.result._meta.code;if(c)code=c;draw();}else if(!D)$('#t').textContent='מחכה לך';}
+async function load(){const r=await call('refresh_questions',{});if(r.result&&r.result.structuredContent){D={view:sorted(r.result.structuredContent.questions,Date.now())};P=r.result.structuredContent.pending||[];const c=r.result._meta&&r.result._meta.code;if(c)code=c;draw();}else if(!D)$('#t').textContent='מחכה לך';}
 async function send(q,a,el){if(busy||!a)return;busy=true;el.classList.add('wait');
  const r=await call(q.todo?'tap_todo':'answer_question',q.todo?{repo:q.repo,key:q.key,code}:{repo:q.repo,key:q.key,answer:a,code});busy=false;
  const res=r.result,c=res&&res._meta&&res._meta.code;if(c)code=c;
@@ -195,7 +216,7 @@ h1{font-size:22px;margin:0 0 8px}h2{font-size:16px;color:var(--mut);margin:16px 
 button{font:inherit;border:1px solid var(--ln);background:var(--card);color:var(--tx);border-radius:12px;padding:12px;min-height:44px;cursor:pointer;text-align:start}button.main{background:var(--ac);color:#fff;border-color:var(--ac)}
 textarea{width:100%;font:inherit;border:1px solid var(--ln);border-radius:10px;padding:8px;margin-bottom:8px;background:var(--bg);color:var(--tx)}
 #f{display:flex;flex-wrap:wrap;gap:6px}.chip{padding:6px 12px;min-height:36px;border-radius:99px}.chip.on{background:var(--ac);color:#fff}
-.done{color:var(--ok);padding:6px 4px;font-size:15px}.none{text-align:center;color:var(--mut);padding:20px}.err{color:#d33;margin:6px 0 0}details{margin-top:8px;color:var(--mut);font-size:14px}.st{margin:0 0 10px;padding-inline-start:22px}.mut{color:var(--mut);margin:0 0 8px}`;
+.pend{border-color:#9a6200}.done{color:var(--ok);padding:6px 4px;font-size:15px}.none{text-align:center;color:var(--mut);padding:20px}.err{color:#d33;margin:6px 0 0}details{margin-top:8px;color:var(--mut);font-size:14px}.st{margin:0 0 10px;padding-inline-start:22px}.mut{color:var(--mut);margin:0 0 8px}`;
 function conCardHtml(code){return '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>מחכה לך</title><style>'+CON_CARD_CSS+'</style></head><body><h1 id="t">מחכה לך</h1><div id="f"></div><div id="l"></div><script>window.__CODE__='+JSON.stringify(code)+';'+(CON_RPC_JS+CON_CARD_JS).replace(/<\//g,'<\\/')+'</script></body></html>';}
 /* ---- #887 messages from the chat: a new task (to the project's inbox) or a note to the inspector. The model writes a DRAFT only; the owner's tap on
    the card (the one-time code of #885) queues it; the watchdog (tools/runner/console.py) delivers it. Never an answer: nothing here touches questions. ---- */
@@ -335,6 +356,7 @@ const CON_TOOLS=[
  {name:'show_topics',description:'Show the owner the table of topics (what is open, what is done, with status and ETA) and the from-to view of what got done. Takes no input. Read-only.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_TOPICS_URI,visibility:['model','app']}}},
  {name:'refresh_topics',description:'App only: the current topics view for the card.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_TOPICS_URI,visibility:['app']}}},
  {name:'answer_question',description:'App only: the owner taps an option on the card.',inputSchema:{type:'object',properties:{repo:{type:'string'},key:{type:'string'},answer:{type:'string'},code:{type:'string'}},required:['repo','key','answer','code']},_meta:{ui:{resourceUri:CON_URI,visibility:['app']}}},
+ {name:'decide_answer',description:'App only: the owner taps בטל or אשר on a recorded answer that waits on the card.',inputSchema:{type:'object',properties:{repo:{type:'string'},key:{type:'string'},decision:{type:'string',enum:['undo','approve']},code:{type:'string'}},required:['repo','key','decision','code']},_meta:{ui:{resourceUri:CON_URI,visibility:['app']}}},
  {name:'tap_todo',description:'App only: the owner taps "עשיתי" on a to-do. A to-do with a done check is checked by the watchdog; one without is closed.',inputSchema:{type:'object',properties:{repo:{type:'string'},key:{type:'string'},code:{type:'string'}},required:['repo','key','code']},_meta:{ui:{resourceUri:CON_URI,visibility:['app']}}},
  {name:'propose_task',description:'The owner asks for a new task. Pass his Hebrew text as he wrote it. project = the project name it belongs to, inferred from the text and the chat; when it is unclear ASK him first; omit it to use the last one. Writes a DRAFT only: nothing is sent until he taps "פתח" on the card.',inputSchema:{type:'object',properties:{text_he:{type:'string'},project:{type:'string'}},required:['text_he']},_meta:{ui:{resourceUri:CON_MSG_URI,visibility:['model','app']}}},
  {name:'message_inspector',description:'The owner writes to the inspector. Pass his Hebrew text as he wrote it (project as in propose_task). It is a message, never an answer to a question. Writes a DRAFT only: nothing is sent until he taps "פתח" on the card.',inputSchema:{type:'object',properties:{text_he:{type:'string'},project:{type:'string'}},required:['text_he']},_meta:{ui:{resourceUri:CON_MSG_URI,visibility:['model','app']}}},
@@ -344,9 +366,17 @@ const CON_TOOLS=[
 const conMcpT=(text,sc,meta,err)=>({content:[{type:'text',text}],...(sc?{structuredContent:sc}:{}),...(meta?{_meta:meta}:{}),isError:!!err});
 async function conTool(name,a,env){
  if(!env.DB)return conMcpT('no database',null,null,1);
- if(name==='show_questions'){const v=await conQuestions(env);return conMcpT(v.title,{count:v.count,questions:v.raw});}
- if(name==='refresh_questions'){const v=await conQuestions(env);return conMcpT(v.title,{count:v.count,questions:v.raw},{code:await conNewOtc(env)});}
+ if(name==='show_questions'){const v=await conQuestions(env);return conMcpT(v.title,{count:v.count,questions:v.raw,pending:v.pending});}
+ if(name==='refresh_questions'){const v=await conQuestions(env);return conMcpT(v.title,{count:v.count,questions:v.raw,pending:v.pending},{code:await conNewOtc(env)});}
  if(name==='show_topics'||name==='refresh_topics'){const v=await conTopics(env);return conMcpT(v.text,v.sc);}
+ if(name==='decide_answer'){
+  const fail=(m,meta)=>conMcpT(m,{error:m},meta||null,1);
+  if(!a||!conRepo(a.repo)||!conKey(a.key)||(a.decision!=='undo'&&a.decision!=='approve'))return fail('בקשה לא תקינה');
+  if(!(await conUseOtc(env,a.code)))return fail('הכרטיס פג תוקף, רענן');
+  const meta={code:await conNewOtc(env)};
+  const r=await env.DB.prepare("UPDATE pending_answers SET decision=?,decided_at=? WHERE repo=? AND key=? AND state='pending' AND decision IS NULL").bind(a.decision,Date.now(),a.repo,a.key).run();
+  if(r&&r.meta&&r.meta.changes===1)return conMcpT('נשמר',{ok:true},meta);
+  return fail('התשובה כבר לא ממתינה',meta);}
  if(name==='tap_todo'){
   const fail=m=>conMcpT(m,{error:m},null,1);
   if(!a||!conRepo(a.repo)||!conKey(a.key))return fail('בקשה לא תקינה');
