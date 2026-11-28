@@ -113,3 +113,21 @@ assert "GH_TOKEN" not in e and A.OWNER not in e, "OWNER marker: this call runs a
 e = {}; A.apply(["gh", "issue", "list"], e, tok=lambda: "")
 assert "GH_TOKEN" not in e, "no App token -> owner login"
 print("ok apply: gh only, owner marker")
+
+# ---------- #1148: inside a watchdog tick a failing mint tries ONCE and never sleeps (retry waits made a tick take 9+ s on a PC with an App config) ----------
+import ghcache
+for f in (A.TOKEN_FILE,): 
+    try: f.unlink()
+    except OSError: pass
+slept, tries = [], []
+def bad_post(url, jwt): tries.append(1); raise OSError("offline")
+ghcache._TICK.cap = 2
+try: assert A.token(CFG, now=NOW, post=bad_post, sign=fake_sign, sleep=slept.append) == ""
+finally: ghcache._TICK.cap = None
+assert len(tries) == 1 and slept == [], f"tick: {len(tries)} mint tries, sleeps {slept}"
+try: A.TOKEN_FILE.unlink()
+except OSError: pass
+tries.clear(); assert A.token(CFG, now=NOW, post=bad_post, sign=fake_sign, sleep=slept.append) == "" and len(tries) == A.MINT_TRIES, "outside a tick: unchanged (#912)"
+try: A.TOKEN_FILE.unlink()
+except OSError: pass
+print("ok #1148: tick mint is one try, no sleep")
