@@ -11,8 +11,10 @@ import argparse, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common as C
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import projects as _P   # #956: the repo name lives only in projects.toml
 
-GAME_REPO, INFRA_REPO = "igalgerman/learn-quest", "igalgerman/oren_study"
+GAME_REPO, INFRA_REPO = "igalgerman/learn-quest", _P.repo_for("infra")
 TRAILER = "Synced-From: "
 
 def gh_run(cmd, input=None):
