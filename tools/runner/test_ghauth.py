@@ -131,3 +131,7 @@ tries.clear(); assert A.token(CFG, now=NOW, post=bad_post, sign=fake_sign, sleep
 try: A.TOKEN_FILE.unlink()
 except OSError: pass
 print("ok #1148: tick mint is one try, no sleep")
+A.RUNS.mkdir(parents=True, exist_ok=True); A.LOCK_FILE.write_text("x"); slept.clear(); ghcache._TICK.cap = 2
+try: assert A.token(CFG, now=NOW, post=bad_post, sign=fake_sign, sleep=slept.append) == "" and slept == [], f"tick waited for the mint lock: {slept}"
+finally: ghcache._TICK.cap = None; A.LOCK_FILE.unlink()
+print("ok #1148: tick never waits for the mint lock")
