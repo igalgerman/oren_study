@@ -1919,3 +1919,27 @@ try:
     assert len(_made) == 1, _made                            # four runs at once, one issue
 finally: r.gh = _g0
 print("ok #978 post_polish")
+# #1036: merge.py merges a PR GitHub refuses to auto-merge ('clean status'); prints merged vs armed truthfully; head pinned
+import merge as _M
+_SHA = "a" * 40
+def _fake(auto_rc, auto_out):
+    calls = []
+    def g(*a, **k):
+        calls.append(a)
+        if a[:2] == ("pr", "view"): return 0, '{"headRefOid":"%s"}' % _SHA
+        if "--auto" in a: return auto_rc, auto_out
+        return 0, ""
+    return g, calls
+_g, _c = _fake(1, "GraphQL: Pull request Pull request is in clean status (enablePullRequestAutoMerge)")
+_rc, _line = _M.merge_pr("893", gh=_g, block=lambda p: "")
+assert _rc == 0 and "merged" in _line and "armed" not in _line, _line
+assert ("pr", "merge", "893", "--squash", "--match-head-commit", _SHA) in _c, _c
+_g, _c = _fake(0, "")
+_rc, _line = _M.merge_pr("893", gh=_g, block=lambda p: "")
+assert _rc == 0 and "armed" in _line and "not merged yet" in _line and not any(a[:3] == ("pr", "merge", "893") and "--auto" not in a for a in _c), (_line, _c)
+_g, _c = _fake(1, "some other error")
+assert _M.merge_pr("893", gh=_g, block=lambda p: "")[0] == 1 and len(_c) == 2
+_g, _c = _fake(0, "")
+_rc, _line = _M.merge_pr("893", gh=_g, block=lambda p: "draft")
+assert _rc == 1 and "REFUSED" in _line and not _c        # same guard first
+print("ok #1036 merge.py clean-status direct merge")
