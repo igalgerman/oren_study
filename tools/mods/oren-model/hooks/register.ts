@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { accountUsage, sessionShare, statusText } from './format'
+import { accountUsage, fiveReset, inspectorText, readCache, roleOf, sessionShare, statusText } from './format'
 
 const RUNS = 'C:/work/Oren_study/a/tools/runner/.runs'
 
@@ -27,7 +27,12 @@ export const register: Register = on => {
         let limits: unknown = []
         try { limits = (await $.session.usage()).rateLimits } catch {}
         const { five, week } = accountUsage(limits, await readText(`${RUNS}/usage.json`))
-        $.ui.status(statusText({ model, effort, mine, five, week }))
+        const id = String(await $.session.id())
+        if (roleOf(await readText(`${RUNS}/control_sessions.json`), id) === 'inspector') {
+          const c = readCache(await readText(`${RUNS}/inspector_mod.json`), now)
+          $.ui.status(inspectorText({ model, effort, mine, five, week, fiveResetAt: fiveReset(limits, await readText(`${RUNS}/usage.json`)),
+            ownerQ: c.data?.owner_q, prsWaiting: c.data?.prs_waiting, cacheAge: c.age }))
+        } else $.ui.status(statusText({ model, effort, mine, five, week }))
       } catch {}
     }
     void refreshFn()

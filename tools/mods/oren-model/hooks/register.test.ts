@@ -54,3 +54,16 @@ test('nothing readable: n/a everywhere, no throw', async () => {
   await wait()
   expect(status[status.length - 1]).toBe('אני n/a · 5h n/a · שבוע n/a')
 })
+
+test('inspector window: 4 parts from the cache; stale cache -> ?; inbox keeps today\'s line', async () => {
+  const mk = (role: string, at: number) => setup({
+    limits: [{ kind: 'five_hour', percentUsed: 41 }, { kind: 'seven_day', percentUsed: 62 }],
+    files: { [`${R}/control_sessions.json`]: JSON.stringify({ [role]: { session: 's1' } }),
+             [`${R}/inspector_mod.json`]: JSON.stringify({ at, owner_q: 2, prs_waiting: 1 }) },
+  })
+  const last = async (s: any) => { await s.hooks['session.start'](s.$, {}, async (e: any) => e); await wait(); return s.status[s.status.length - 1] }
+  const fresh = await last(mk('inspector', 1_800_000_000 - 30))
+  expect(fresh).toMatch('שאלות 2'); expect(fresh).toMatch('ממתינים ל-OK 1'); expect(fresh).toMatch('5h 41%')
+  expect(await last(mk('inspector', 1_800_000_000 - 1200))).toMatch('שאלות ? (20m) · ממתינים ל-OK ? (20m)')
+  expect(await last(mk('inbox', 1_800_000_000))).toBe('אני n/a · 5h 41% · שבוע 62%')
+})

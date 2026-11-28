@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { accountUsage, modelName, pct, sessionShare, statusText } from './format'
+import { inspectorParts, accountUsage, fiveReset, inspectorText, modelName, pct, readCache, roleOf, sessionShare, statusText } from './format'
 
 test('status text', () => {
   expect(statusText({ model: 'claude-opus-5-5', effort: 'high', mine: 3, five: 41, week: 62 })).toBe('Opus 5.5 high · אני 3% מהשבוע · 5h 41% · שבוע 62%')
@@ -33,4 +33,37 @@ test('account usage: rateLimits, fallback to usage.json, n/a', () => {
   expect(accountUsage([], '{"five_h_pct": 10, "week_pct": 20}')).toEqual({ five: 10, week: 20 })
   expect(accountUsage([], 'junk')).toEqual({ five: null, week: null })
   expect(accountUsage(undefined, '')).toEqual({ five: null, week: null })
+})
+
+test('inspector line: 4 parts, red questions, stale -> ?', () => {
+  const base = { model: 'claude-opus-5-5', effort: 'high', mine: 3, five: 41, week: 62 }
+  const t = inspectorText({ ...base, fiveResetAt: '18:30', ownerQ: 2, prsWaiting: 1, cacheAge: 30 })
+  expect(inspectorParts({ ...base, ownerQ: 2, prsWaiting: 1, cacheAge: 30 }).length).toBe(4)   // model+week, 5h, questions, PRs
+  expect(t).toMatch('5h 41% ↻18:30')
+  expect(t).toMatch('\x1b[31mשאלות 2\x1b[0m')
+  expect(t).toMatch('ממתינים ל-OK 1')
+  expect(inspectorText({ ...base, ownerQ: 0, prsWaiting: 0, cacheAge: 5 })).not.toMatch('\x1b[31m')
+  expect(inspectorText({ ...base, ownerQ: null, prsWaiting: null, cacheAge: 1200 })).toMatch('שאלות ? (20m) · ממתינים ל-OK ? (20m)')
+  expect(inspectorText({ ...base })).toMatch('שאלות ? · ממתינים ל-OK ?')
+})
+
+test('cache: fresh, stale (> 10 min), bad', () => {
+  const now = 1_800_000_000e3
+  const f = (at: number) => JSON.stringify({ at, owner_q: 1, prs_waiting: 2 })
+  expect(readCache(f(now / 1000 - 60), now).data).toEqual({ at: now / 1000 - 60, owner_q: 1, prs_waiting: 2 })
+  expect(readCache(f(now / 1000 - 700), now)).toEqual({ data: null, age: 700 })
+  expect(readCache('junk', now)).toEqual({ data: null, age: null })
+  expect(roleOf(JSON.stringify({ inspector: { session: 'a' }, inbox: { session: 'b' } }), 'a')).toBe('inspector')
+  expect(roleOf('', 'a')).toBe('')
+  expect(fiveReset([{ kind: 'five_hour', resetsAt: 1_800_003_600 }], '')).toMatch(/^\d\d:\d\d$/)
+  expect(fiveReset([], '{"buckets":[{"kind":"five_hour","reset":1800003600}]}')).toMatch(/^\d\d:\d\d$/)
+  expect(fiveReset([], '')).toBe('')
+})
+
+test('no gh / GraphQL call in the mod code', async () => {
+  const { readFileSync } = await import('node:fs')
+  for (const f of ['format.ts', 'register.ts']) {
+    const src = readFileSync(new URL(`./${f}`, import.meta.url), 'utf8')
+    expect(/\bgh\b|graphql|api\.github|child_process|\bfetch\(/i.test(src)).toBe(false)
+  }
 })
