@@ -31,6 +31,15 @@ const { chromium } = require('playwright');
     return seen || 'no back control';
   });
   res.push(W.walkLine('every activity shows a back/home control', w2));
+  // #356 (UX audit #656): 'something else', the world list, a story and an activity all show the SAME back arrow; back / pause carry an accessible label
+  const shape = () => p.evaluate(() => { const b = document.getElementById('btnBack'); const r = b.getBoundingClientRect(); return { html: b.innerHTML, vis: getComputedStyle(b).visibility, x: Math.round(r.x), y: Math.round(r.y) }; });
+  const ref = await (async () => { await p.evaluate(() => { window.TAL.openHub(); window.TAL.ACT[Object.keys(window.TAL.ACT)[0]].run(() => window.TAL.openHub()); }); await L.sleep(100); return shape(); })();
+  const SC = { other: () => window.TAL.otherDay(), 'other-door': () => { const g = window.TAL.GROUPS.find(x => x.ids.length > 1); window.TAL.otherDay(g); } };
+  const w3 = await W.walkScreens(Object.keys(SC), async id => { await p.evaluate(f => { document.querySelector('#ov').hidden = true; (new Function('return ' + f))()(); }, SC[id].toString()); await L.sleep(100); },
+    async id => { const s = await shape(); return s.vis === 'visible' && s.html === ref.html && s.x === ref.x && s.y === ref.y ? true : 'back differs: ' + (s.html === ref.html) + ' ' + (s.html.includes('M9 5') ? 'arrow' : 'other') + '/' + (ref.html.includes('M9 5') ? 'arrow' : 'other') + ' ' + s.vis + ' ' + s.x + ',' + s.y + ' vs ' + ref.x + ',' + ref.y; });
+  res.push(W.walkLine('#356 something else (and its doors) show the same back arrow as an activity', w3));
+  const lab = await p.evaluate(() => ['btnBack', 'btnPause', 'btnFwd', 'btnHome'].filter(i => { const e = document.getElementById(i); return e && !(e.getAttribute('aria-label') || '').trim(); }));
+  ok('#356 every back / pause / forward / home button has an accessible label', lab.length === 0, lab.join(', '));
   ok('no page errors', !errs.length, errs.slice(0, 3).join(' | '));
   await b.close();
   L.finish('walk', res);
