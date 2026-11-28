@@ -18,4 +18,4 @@
 - merge.py may only arm auto-merge: confirm merged=true.
 - no-automerge / owner-merge: merge.py checks the owner merge-OK; do not remove labels.
 - Do not edit .runs/owner_q.json or governor state, by hand or through module internals.
-- Start the runner with `python tools/runner/runner.py [<n>]` (cmd run.cmd from Git Bash hits a stray nvm script).
+- Start the runner with a plain pass `python tools/runner/runner.py` only (cmd run.cmd from Git Bash hits a stray nvm script). `runner.py <n>` starts a LOCAL worker on the PC despite local_lanes=0 (PC load 100% on 28 Nov ~23:40): do not use it for express.
