@@ -373,6 +373,32 @@ def control_tick(ts):
     def note(role, text): R.hc("send", role, text, timeout=30)
     CH.tick(ts, CH.IO(get=get, read=lambda a, n: R.hc("read", a, "--lines", str(n), timeout=30)[1], tell=note, tg=_tg, log=log), time.time(), R.CFG)
 
+_handoff_mem = {}
+def handoff_tick(ts):
+    """#924: refresh a control session whose context is long (transcript tokens), only when idle and the owner is quiet. One role per tick."""
+    import handoff, recover, usage_entities as UE, freeze
+    live = {}
+    for t in ts:
+        r = recover.control_role(t) if t.get("state") == "live" else None
+        if r and t.get("address") and r not in live: live[r] = t["address"]
+    try: sessions = json.loads((R.RUNS / "control_sessions.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): sessions = {}
+    mc = R.CFG.get("main_checkout", str(R.ROOT))
+    def busy(role, state, addr, screen):
+        q = ""
+        if role == "executor":
+            try: q = Path(R.CFG.get("executor_queue", "")).read_text(encoding="utf-8")
+            except OSError: pass
+        return recover.busy_reason(role, state, q, screen, R.CFG.get("handoff_busy_patterns", recover.DEFAULT_BUSY_PATTERNS))
+    def screen_of(addr): return R.hc("read", addr, "--lines", "40", timeout=30)[1]
+    def tell_role(to, text): R.hc("send", to, text, timeout=30)
+    def logboth(m): log(m); handoff._log(R.RUNS, m)
+    handoff.tick(dict(roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
+        cwd=lambda role: recover.control_argv(role, mc, "", model_dir=None)[0], known=UE.known_prompts(), classify=UE.classify,
+        get=lambda a: R.hc_json("get", a, "--json") or {}, read=screen_of, busy=busy, frozen=freeze.is_frozen(R.RUNS),
+        locked=R.FileLock("recover").held_by_other(), refresh=lambda role: recover.refresh_role(R, role), tell=tell_role,
+        log=logboth, state_file=R.RUNS / "handoff.json", mem=_handoff_mem))
+
 def qwin_tick(ts):
     if not BO.due("qwin"): return                        # #842: a failing job waits 2, 4, 8 ... 60 min
     import qwin; importlib.reload(qwin); before = qwin.OPEN_FAILS[0]
@@ -747,6 +773,7 @@ def tick():
         all_ts = (step("all_windows", R.hc_json, "ls", "--all", "--json") or {}).get("terminals", []) or ts
         step("check_control", check_control, all_ts, recheck=True)
         step("control_tick", control_tick, ts)  # #890
+        step("handoff_tick", handoff_tick, all_ts)  # #924
         step("cleanup", cleanup, all_ts)
         rts = step("run_rows", run_rows, ts) or ts   # #289: + the ONE poller's cloud lanes as virtual run-<n> rows
         step("sweep_tick", sweep_tick, all_ts)  # #492
