@@ -22,6 +22,8 @@ BLOCK = [
     "gh api -XPUT repos/a/b/pulls/5/merge", "gh api -X DELETE repos/a/b/pulls/5/ccr/auto_merge", "gh api repos/a/b/pulls/5/merge -f merge_method=squash",
     "gh api repos/a/b/pulls/5/ccr/auto_merge -F x=1", "gh api repos/a/b/pulls/5/merge --input body.json", "gh api graphql -f query='{x}' --jq .auto_merge",
     "gh api -X POST repos/a/b/pulls/5/ccr/auto_merge",
+    # clustered short flags (-i is a bool flag of gh api)
+    "gh api -iX PUT repos/a/b/pulls/5/merge", "gh api -iXPUT repos/a/b/pulls/5/merge", "gh api -if merge_method=squash repos/a/b/pulls/5/merge",
 ]
 ALLOW = [
     "git push -u origin lane/800", "git push origin lane/800", "git push origin HEAD:lane/800", "git push origin HEAD:refs/heads/lane/800",
@@ -33,6 +35,7 @@ ALLOW = [
     "gh api repos/a/b/pulls/5 --jq .auto_merge", "gh api repos/a/b/pulls/5 --jq '{auto_merge: .auto_merge, merged: .merged}'",
     "gh api -X GET repos/a/b/pulls/5 --jq .auto_merge", "gh api --method GET repos/a/b/pulls/5 --jq .auto_merge", "gh api repos/a/b/pulls/5/merge",
     "gh api repos/a/b/pulls/5 --jq .auto_merge | head", "gh --repo a/b api repos/a/b/pulls/5 -q .auto_merge",
+    "gh api -i repos/a/b/pulls/5 --jq .auto_merge", "gh api -iX GET repos/a/b/pulls/5 --jq .auto_merge",
 ]
 bad = [c for c in BLOCK if not G.check(c, branch=lane)]; assert not bad, ("should block", bad)
 bad = [c for c in ALLOW if G.check(c, branch=lane)]; assert not bad, ("should allow", [(c, G.check(c, branch=lane)) for c in bad])

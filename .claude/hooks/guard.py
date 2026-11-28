@@ -73,10 +73,12 @@ def check_gh(tok):
 def api_is_read(tok):
     """#1058: a `gh api` call is a read when it has no body flag and its method is GET (or unset): naming auto_merge in a jq filter is fine."""
     for i, t in enumerate(tok):
-        if t in ("-f", "-F", "--field", "--raw-field", "--input") or re.match(r"(-[fF]|--(field|raw-field|input))=?.", t): return False
-        m = re.fullmatch(r"(?:-X|--method)=?(\S+)", t)
-        if m and m.group(1).upper() != "GET": return False
-        if t in ("-X", "--method") and (i + 1 >= len(tok) or tok[i + 1].upper() != "GET"): return False
+        # any short cluster holding f/F (-f, -F, -if ...) or a long body flag is a write
+        if re.match(r"-[a-zA-Z]*[fF]", t) or re.match(r"--(field|raw-field|input)", t): return False
+        m = re.fullmatch(r"(?:-[a-zA-Z]*X|--method)=?(\S*)", t)  # -X, -iX, -XPUT, -iXPUT, --method[=]M
+        if m:
+            v = m.group(1) or (tok[i + 1] if i + 1 < len(tok) else "")
+            if v.upper() != "GET": return False
     return True
 
 def check(cmd, branch=current_branch):
