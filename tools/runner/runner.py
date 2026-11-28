@@ -742,14 +742,17 @@ def plan_change(prev_mode, mode):
 def lane_plan(W, H, F, h5, L, Q, prev, g):
     """Pure (#705): -> (n, parts). W week %, H hours to the week reset, F/h5 5h % and hours to its reset (None = no 5h bucket), L busy lanes,
     Q ready issues (None = unknown), prev = last lane count. need = week-% per hour still to burn; N_week = lanes that burn it;
-    N_5h = a cap from the 5h window (never a goal); N_hi = min(L + Q, N_5h, ceiling); N_lo = 1 while there is budget and work."""
+    N_5h = a cap from the 5h window (never a goal); N_hi = min(L + Q, N_5h, ceiling); N_lo = the floor (2) while work is ready, whatever
+    the need (#1138: a negative need means the base burn alone is over the budget; stopping lanes does not lower it), and N_hi >= N_lo;
+    ready unknown: 1 while there is budget."""
     b, H = g["b"], max(H, 0.05)
     R = reserve_at(H, g); C = 99 - R
     need = (C - W - b * L * g["tail_h"]) / H - g["b0"]
     n_week = need / b
     n_5h = float("inf") if F is None else max(0.0, (g["cap_5h"] - F) / (g["k"] * b * max(h5, 0.05)))
     n_hi = min(L + Q if Q is not None else g["ceiling"], n_5h, g["ceiling"])
-    n_lo = 1 if need > 0 and (Q is None or Q > 0) else 0
+    n_lo = g["floor"] if Q else (1 if need > 0 and Q is None else 0)           # #1138: the owner's floor while work is ready
+    n_hi = max(n_hi, n_lo)
     raw = max(float(n_lo), min(n_week, n_hi))
     n = prev if prev is not None and abs(raw - prev) < g["hyst"] else int(round(raw))
     if prev is not None: n = max(prev - g["step"], min(prev + g["step"], n))
@@ -795,8 +798,12 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
         h5 = max(0.0, (reset - now) / 3600)
     lanes, parts = lane_plan(wk, H, pct, h5, busy, ready, prev, g)
     lanes, held = lane_gate(lanes, prev, wins or [])     # #245: add lanes only while efficiency holds
+    if lanes < parts["n_lo"]: lanes, held = parts["n_lo"], None      # #1138: the efficiency hold never goes under the floor
     pace = "behind pace" if round(parts["n_week"]) >= busy else "ahead of pace"
-    why = (f"week {wk:.0f}%, {pace} (need {max(0.0, parts['need']):.1f}%/h), " + (f"{ready} ready, " if ready is not None else "") + f"reserve {parts['reserve']:.0f}%")
+    left = parts["need"] + g["b0"]                       # week-% per hour the budget allows in all (lanes + base burn)
+    need_s = (f"need {parts['need']:.1f}%/h" if parts["need"] > 0 else      # #1138: never 'need 0.0%/h' for a negative need
+              f"base burn {g['b0']:.2f}%/h alone is over the {max(0.0, left):.2f}%/h budget")
+    why = (f"week {wk:.0f}%, {pace} ({need_s}), " + (f"{ready} ready, " if ready is not None else "") + f"reserve {parts['reserve']:.0f}%")
     if held: why += "; " + held
     stop = pct is not None and pct >= g["stop"]
     if stop: why = f"5h {pct:.0f}% >= {g['stop']:.0f}%: no new run"
@@ -804,7 +811,10 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
     if wk >= g["week_stop"]:
         stop = True; why = f"week {wk:.0f}% >= {g['week_stop']:.0f}%: no new run until the weekly reset"   # #698 week hard stop
     p, shift = budget_shift(parts["need"], g["b"], parts["n_hi"])
-    gv = {"lanes": lanes, "stop": stop, "pct": pct, "reset": reset, "mode": mode, "p": p, "shift": shift, "need": parts["need"], "n_hi": parts["n_hi"], "n_lo": parts["n_lo"], "n_week": parts["n_week"],
+    rule = ("stop" if stop else "efficiency hold" if held else "floor 2 (ready work)" if lanes <= parts["n_lo"] and parts["n_week"] < parts["n_lo"]
+            else "ready/5h cap" if parts["n_week"] > parts["n_hi"] else "week pace")
+    rule = rule.replace("floor 2", f"floor {parts['n_lo']}")
+    gv = {"lanes": lanes, "stop": stop, "pct": pct, "reset": reset, "mode": mode, "rule": rule, "hours": H, "budget_h": left, "p": p, "shift": shift, "need": parts["need"], "n_hi": parts["n_hi"], "n_lo": parts["n_lo"], "n_week": parts["n_week"],
           "reserve": parts["reserve"], "c": parts["c"], "ready": ready, "b": g["b"], "b0": g["b0"], "k": g["k"], "fit": g["fit"] if "fit" in g else False, "target": g["cap_5h"], "week_pct": wk, "week_reset": wreset, "why": why, "now": now,
           "burn_b": g.get("b_meas"),
           "projected": None if pct is None else pct + g["k"] * g["b"] * max(lanes, busy) * h5,
@@ -960,10 +970,36 @@ AI_LABELS = {}      # #707: issue number -> labels, filled by run_pass for the A
 
 def floor_clamp(gv, ready):
     """Pure (#1134): the LAST step, after the AI overlay and the override: ready work and no stop -> at least GOV['floor'] lanes.
-    ready None (unknown) or 0 = no floor. lanes_now() can still cut starts after this on a safety pause (refused / silent cloud, #841)."""
+    ready None (unknown) or 0 = no floor. lanes_now() can still cut starts after this on a safety pause (refused / silent cloud, #841).
+    #1138: when the budget cannot pay the floor (need < 0, or N_week under the floor) usage is lowered by model/effort, not by stopping:
+    no budget shift +1 and no AI model/effort raises (workers run at their floor model/effort); the lanes stay at the floor."""
     n = GOV["floor"]
-    if gv.get("stop") or not ready or gv["lanes"] >= n: return gv
-    return {**gv, "lanes": n, "why": f"floor {n} (ready work): {gv['lanes']} -> {n} lanes; {gv['why']}"}
+    if gv.get("stop") or not ready: return gv
+    out = gv
+    tight = (gv.get("need") is not None and gv["need"] <= 0) or (gv.get("n_week") is not None and gv["n_week"] < n)
+    if tight and (gv.get("shift") or (gv.get("ai") or {}).get("raise")):
+        out = {**out, "shift": 0, "ai": {**gv["ai"], "raise": []} if gv.get("ai") else gv.get("ai"),
+               "why": f"{gv['why']}; budget tight: no model/effort raises"}
+    if out["lanes"] >= n: return out
+    return {**out, "lanes": n, "rule": f"floor {n} (ready work)", "why": f"floor {n} (ready work): {out['lanes']} -> {n} lanes; {out['why']}"}
+
+def decision_line(gv, busy=0):
+    """Pure (#1138): ONE plain line per governor decision: result | rule used | inputs. E.g.
+    '2 lanes | rule: floor 2 (ready work) | week 9%, 161 h to reset, budget 0.53%/h, base burn 0.89%/h (fit), lane 0.20%/h (prior), 1 busy, 95 ready, 5h 11%'."""
+    n = 0 if gv.get("stop") else gv.get("lanes")
+    rule = f"stop ({gv['why']})" if gv.get("stop") else gv.get("rule") or gv.get("why") or "?"
+    if not gv.get("stop") and gv.get("override") and "override" in str(gv.get("why")): rule = rule + " after override " + override_text(gv["override"])
+    ins = []
+    if gv.get("week_pct") is not None: ins.append(f"week {gv['week_pct']:.0f}%")
+    if gv.get("hours") is not None: ins.append(f"{gv['hours']:.0f} h to reset")
+    if gv.get("budget_h") is not None: ins.append(f"budget {max(0.0, gv['budget_h']):.2f}%/h")
+    if gv.get("b0") is not None: ins.append(f"base burn {gv['b0']:.2f}%/h" + (" (fit)" if gv.get("fit") else " (prior)"))
+    if gv.get("b") is not None: ins.append(f"lane {gv['b']:.2f}%/h" + (" (fit)" if gv.get("fit") and gv.get("burn_b") else " (prior)"))
+    ins.append(f"{busy} busy")
+    if gv.get("ready") is not None: ins.append(f"{gv['ready']} ready")
+    if gv.get("pct") is not None: ins.append(f"5h {gv['pct']:.0f}%")
+    if (gv.get("ai") or {}).get("lanes") is not None and gv["ai"]["lanes"] != n: ins.append(f"AI said {gv['ai']['lanes']}")
+    return f"{n} lanes | rule: {rule} | " + ", ".join(ins)
 
 def governor_pass(remote_busy, now=None, ready=None, models=None):
     """Read .runs/usage.json, keep a sample in .runs/usage_hist.jsonl, write .runs/governor.json. Returns the governor dict; never raises."""
@@ -1009,11 +1045,11 @@ def governor_pass(remote_busy, now=None, ready=None, models=None):
                     "models": models or {}, "wlanes": weighted_lanes(models) if models else remote_busy}]
             (RUNS / "usage_hist.jsonl").write_text("".join(json.dumps(h) + "\n" for h in hist), encoding="utf-8")
             wins = gov_windows([h for h in hist if now - h.get("at", 0) < 16 * 3600], events, now)
-        (RUNS / "governor.json").write_text(json.dumps({**gv, **eff_fields(wins), "text": governor_text(gv) + eff_text(wins) + alarm_text() + budget_text(), "at": now}), encoding="utf-8")
+        (RUNS / "governor.json").write_text(json.dumps({**gv, **eff_fields(wins), "line": decision_line(gv, remote_busy), "text": governor_text(gv) + eff_text(wins) + alarm_text() + budget_text(), "at": now}), encoding="utf-8")
         pc = plan_change(prev_mode, gv.get("mode"))
         if pc: log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: {pc}")     # #705: once, at the change
         if prev is not None and gv["lanes"] != prev:
-            log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: lanes {prev} -> {gv['lanes']} ({gv['why']})")     # #245: the reason of every lane change
+            log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: lanes {prev} -> {gv['lanes']} ({decision_line(gv, remote_busy)})")     # #245, #1138: one plain line per change
     except Exception: pass
     return gv
 
