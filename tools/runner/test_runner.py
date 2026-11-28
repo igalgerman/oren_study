@@ -1199,6 +1199,21 @@ with r.FileLock("pass"):
 assert r.one_pass(lambda: _ran.append(1) or 0) == 0 and _ran == [1]
 assert not (r.RUNS / "pass.lock").exists()
 print("ok one pass at a time (#250)")
+# #1067: a pass holding pass.lock over pass_lock_max_min (10) is ended by the watchdog itself; younger or dead holders are left to the normal takeover
+import time as _t
+assert W.pass_lock_decision(None, True, 1000, 10) == "ok"
+assert W.pass_lock_decision((1, "", 1000 - 9 * 60), True, 1000, 10) == "ok"
+assert W.pass_lock_decision((1, "", 1000 - 11 * 60), True, 1000, 10) == "end"
+assert W.pass_lock_decision((1, "", 1000 - 11 * 60), False, 1000, 10) == "clear"
+_killed, _said = [], []
+(r.RUNS).mkdir(exist_ok=True)
+(r.RUNS / "pass.lock").write_text(f"{os.getpid()}\n\n{_t.time() - 15 * 60:.0f}", encoding="utf-8")
+_save_alive = r.pid_alive; r.pid_alive = lambda pid: True
+try: assert W.pass_lock_tick(now=_t.time(), kill=lambda pid: _killed.append(pid), say=lambda *a: _said.append(a)) == "ended"
+finally: r.pid_alive = _save_alive
+assert _killed == [os.getpid()] and not (r.RUNS / "pass.lock").exists() and _said and _said[0][0] == "PASS-LOCK", (_killed, _said)
+assert W.pass_lock_tick(now=_t.time(), kill=lambda pid: _killed.append(pid), say=lambda *a: None) == "ok"     # no lock: nothing to do
+print("ok #1067 stuck pass ended by the watchdog")
 
 # #186: no '## Acceptance' section -> the runner refuses the issue (stays ready, one batched inbox line per hour)
 assert r.has_acceptance("Goal\n\n## Acceptance\n- [ ] a\n")

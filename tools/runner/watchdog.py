@@ -38,7 +38,7 @@ Every minute it checks, deterministically:
 It never answers questions or presses keys in other windows; it only tells the orchestrator and starts the runner.
 Usage: python watchdog.py [--once | --lock | --alarms-once]
 """
-import argparse, calendar, hashlib, importlib, json, re, shutil, subprocess, sys, time, threading
+import argparse, calendar, os, hashlib, importlib, json, re, shutil, subprocess, sys, time, threading
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -791,7 +791,7 @@ def tick():
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
                          ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("usage_alarm_tick", usage_alarm_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("interaction_limit_tick", interaction_limit_tick),
-                         ("lock_tick", lock_tick), ("orch_idle_tick", orch_idle_tick)):
+                         ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("orch_idle_tick", orch_idle_tick)):
             step(name, fn)
 
 # ---------- #262: a green/approved PR that conflicts with main gets a resolve run by itself ----------
@@ -1074,6 +1074,33 @@ def lock_tick(now=None):
     a = lock_alarm(info, True, now, green_waiting())
     _lock.update(sent=now, key=key); alarm("LOCK", "merge", a[1])
 
+def pass_lock_decision(info, alive, now, max_min):
+    """Pure (#1067): -> 'ok' | 'clear' (holder dead) | 'end' (alive, held more than max_min)."""
+    if not info: return "ok"
+    if not alive: return "clear"
+    return "end" if (now - info[2]) / 60 > max_min else "ok"
+
+def _kill_pid(pid):
+    if os.name == "nt": R.run(["taskkill", "/F", "/T", "/PID", str(pid)])
+    else:
+        import signal; os.kill(int(pid), signal.SIGTERM)
+
+def pass_lock_tick(now=None, kill=None, say=None):
+    """#1067: a pass holding pass.lock longer than `pass_lock_max_min` (config, 10; e.g. waiting on a GitHub rate limit, #911) is ended here:
+    the process is killed, the lock removed, one log line + one PASS-LOCK alarm. No Claude session needed. -> 'ok' | 'ended' | 'cleared'."""
+    now = now or time.time()
+    lk = R.FileLock("pass"); info = lk.info()
+    d = pass_lock_decision(info, bool(info) and R.pid_alive(info[0]), now, float(R.CFG.get("pass_lock_max_min", 10)))
+    if d == "ok": return "ok"
+    if d == "clear": lk.path.unlink(missing_ok=True); log("pass lock held by a dead process: removed"); return "cleared"
+    mins = int((now - info[2]) / 60)
+    try: (kill or _kill_pid)(info[0])
+    except Exception as e: log(f"pass (pid {info[0]}) not killed: {e!r}")
+    lk.path.unlink(missing_ok=True)
+    msg = f"PASS-LOCK: the runner pass (pid {info[0]}) held pass.lock {mins} min (limit {R.CFG.get('pass_lock_max_min', 10)}); the watchdog ended it and removed the lock"
+    log(msg); (say or alarm)("PASS-LOCK", "", msg)
+    return "ended"
+
 _ai = {"running": False}
 def ai_tick():
     """#171: hourly AI assessment for the dashboard, in a background thread (claude -p can take a minute)."""
@@ -1122,12 +1149,24 @@ def usage_tick():
     _usage["last"] = time.time()
     import usage_entities; importlib.reload(usage_entities); usage_entities.tick(tell, log, alarm=alarm, terminals=windows())
 
+def live_idle_data():
+    """#1067: (ready issues, busy lanes now, lanes) from the gh cache and the lane config; None when GitHub cannot be read. Never a pass output line."""
+    try:
+        import ghcache
+        c = ghcache.load()
+        if not c: return None
+        issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
+        busy = sum("in-progress" in i["labels"] and "manual" not in i["labels"] for i in issues)
+        return len(R.select(issues, 99, max_core=99)), busy, R.total_lanes()
+    except Exception as e:
+        log(f"live idle data unreadable: {e!r}"); return None
+
 _ualarm = {"last": 0.0}
 def usage_alarm_tick():
     """#710: every 5 min the usage alarms (UNDERUSE, IDLE, BEHIND, OVERUSE, STALE, PLAN CHANGED): watchdog tell + Telegram, once per rule per 3 h."""
     if time.time() - _ualarm["last"] < 300: return
     _ualarm["last"] = time.time()
-    import usage_alarms; importlib.reload(usage_alarms); usage_alarms.tick(tell, log, alarm=alarm)
+    import usage_alarms; importlib.reload(usage_alarms); usage_alarms.tick(tell, log, alarm=alarm, live=live_idle_data())
 
 _palarm = {"last": 0.0}
 def progress_signals(cache, busy, lanes):
