@@ -243,8 +243,8 @@ assert dw.fresh_branch([("claude/github-issue-7-ab", ago(1))], 7, NOW, remote._e
 assert dw.fresh_branch([("lane/7", ago(1))], 7, NOW, remote._epoch) == "lane/7"
 assert dw.fresh_branch([("lane/7", ago(3))], 7, NOW, remote._epoch) == ""                 # older than 2 h: not fresh
 assert dw.fresh_branch([("lane/70", ago(1)), ("claude/github-issue-77-x", ago(1))], 7, NOW, remote._epoch) == ""   # other issues
-assert dw.closed_issues("FIXES #843 and closes igalgerman/oren_study#9; Refs #5; resolved: #6", "igalgerman/oren_study") == [843, 9, 6]
-assert r.pr_issues("fixes igalgerman/oren_study#12") == [12] and remote.fixes("Closes: #5", 5, remote.REPO)
+assert dw.closed_issues(f"FIXES #843 and closes {remote.REPO}#9; Refs #5; resolved: #6", remote.REPO) == [843, 9, 6]
+assert r.pr_issues(f"fixes {remote.REPO}#12") == [12] and remote.fixes("Closes: #5", 5, remote.REPO)
 C = lambda b, t: {"body": b, "createdAt": t}
 STARTED_C = C("Runner: started (pack lane)", ago(1.5))
 assert dw.live_session([STARTED_C], NOW, remote.current_run, remote.state_from, remote._epoch)
@@ -269,7 +269,7 @@ def P(n, created, verdict="", draft=False, body=None):
     return {"number": n, "isDraft": draft, "createdAt": created, "body": body or f"Fixes #{n % 100 + 600}", "commits": [{"committedDate": "2026-11-28T09:00:00Z"}],
             "comments": [{"body": verdict, "createdAt": "2026-11-28T10:00:00Z"}] if verdict else []}
 drafted, said = [], []
-prs = [P(1701, "2026-11-28T08:00:00Z", body="Fixes #843"), P(1702, "2026-11-28T09:00:00Z", "VERDICT: PASS", body="closes igalgerman/oren_study#843"),
+prs = [P(1701, "2026-11-28T08:00:00Z", body="Fixes #843"), P(1702, "2026-11-28T09:00:00Z", "VERDICT: PASS", body=f"closes {remote.REPO}#843"),
        P(1703, "2026-11-28T09:30:00Z", body="Fixes #900"), P(1704, "2026-11-28T09:40:00Z", body="Refs #843")]
 recs.clear()
 got = r.dedupe_prs(prs, drafted.append, lambda k, b: said.append((k, b)), lambda n, w: recs.append((n, w)))
