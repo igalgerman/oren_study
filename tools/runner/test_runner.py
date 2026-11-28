@@ -2001,3 +2001,17 @@ try:
     assert r.silence_line(now=3000 + 100 * 3600).startswith("SILENCE: 0 cloud minutes")
 finally: r.RUNS = _old
 print("ok #1057 silent worker")
+
+# #1093: a green PR with no review in 5 min is found (alarm + cloud review without the merge lock)
+_n93 = _c2.timegm((2026, 11, 26, 10, 0, 0, 0, 0, 0))
+_gg = [{"conclusion": "SUCCESS"}]
+_c = [{"body": "VERDICT: PASS", "createdAt": "2026-11-26T09:50:00Z"}]
+_cm = [{"committedDate": "2026-11-26T09:40:00Z"}]
+_gp = [dict(number=1, statusCheckRollup=_gg, updatedAt="2026-11-26T09:50:00Z", headRefName="lane/7", headRefOid="a", commits=_cm, comments=[]),
+       dict(number=2, statusCheckRollup=_gg, updatedAt="2026-11-26T09:50:00Z", headRefName="lane/8", commits=_cm, comments=_c),      # reviewed
+       dict(number=3, statusCheckRollup=_gg, updatedAt="2026-11-26T09:58:00Z", headRefName="lane/9", commits=_cm, comments=[]),      # too new
+       dict(number=4, statusCheckRollup=_gg, updatedAt="2026-11-26T09:50:00Z", headRefName="x", body="Fixes igalgerman/oren_study#11", commits=[{"committedDate": "2026-11-26T09:55:00Z"}], comments=_c),  # new commit after the verdict
+       dict(number=5, statusCheckRollup=_gg, updatedAt="2026-11-26T09:50:00Z", headRefName="lane/5", commits=_cm, comments=[], isDraft=True)]
+assert W.unreviewed_green(_gp, _n93) == [(1, 7, "a"), (4, 11, "")], W.unreviewed_green(_gp, _n93)
+assert W.unreviewed_green(_gp, _n93, owned={1}) == [(4, 11, "")]
+print("ok #1093 review gap")
