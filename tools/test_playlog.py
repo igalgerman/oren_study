@@ -88,5 +88,27 @@ with contextlib.redirect_stdout(out): rc = P.main(["day", "2026-11-27"])
 ok("#715 main: no key at all in the cloud = ONE line 'LOG_READ_KEY missing in the cloud environment', rc 2, no request",
    rc == 2 and out.getvalue().startswith("LOG_READ_KEY missing in the cloud environment") and len(out.getvalue().strip().splitlines()) == 1 and not seen, out.getvalue())
 
+# #1059 a non-empty local day file is never replaced by an empty or smaller fetch (merge by sid+i)
+def run_day(day, evs):
+    o = io.StringIO()
+    with contextlib.redirect_stdout(o): rc = P.main(["day", day], get=lambda q: {"ev": [e for e in evs if q["from"] <= e["t"] < q["to"]], "next": None})
+    return rc, o.getvalue()
+f2 = Path(HOME) / "playlog" / "2026-11-27.json"
+def n_local(): return len(json.loads(f2.read_text()))
+before = n_local()
+rc, o = run_day("2026-11-27", [])
+ok("#1059 empty fetch keeps the local day file", rc == 0 and n_local() == before == 10, o)
+ok("#1059 empty fetch says the server returned less than the local copy", "server returned 0 events, local copy has 10" in o and "kept" in o, o)
+rc, o = run_day("2026-11-27", EV[:4])
+ok("#1059 smaller fetch keeps every local event", n_local() == 10 and "server returned 4 events, local copy has 10" in o, o)
+extra = [{"sid": "s1", "i": 11, "t": T + 100000, "k": "tap"}, {"sid": "s2", "i": 1, "t": T + 100500, "k": "tap"}]
+rc, o = run_day("2026-11-27", EV + extra)
+saved = json.loads(f2.read_text())
+ok("#1059 larger fetch adds the new events, sorted by time, no duplicates", len(saved) == 12 and [e["t"] for e in saved] == sorted(e["t"] for e in saved) and "less than" not in o, o)
+rc, o = run_day("2026-11-27", EV[:3] + extra)
+ok("#1059 partly overlapping fetch is a union of both", n_local() == 12 and "less than" not in o, o)
+rc, o = run_day("2026-11-26", [])
+ok("#1059 no local file and an empty fetch still works, no warning", rc == 0 and "less than" not in o and (Path(HOME) / "playlog" / "2026-11-26.json").is_file(), o)
+
 print("RESULT playlog " + (f"{len(fails)} FAILED" if fails else "ok"))
 sys.exit(1 if fails else 0)
