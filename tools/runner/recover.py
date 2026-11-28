@@ -27,7 +27,7 @@ ORCH_PROMPT = ("Read ORCHESTRATOR.md and continue as the orchestrator. Open the 
 EXECUTOR_PROMPT = "Read docs/roles/EXECUTOR.md and follow it."   # cwd = the main checkout
 INSPECTOR_PROMPT = ("You are the INSPECTOR of the Oren game multi-agent system. Run `python tools/runner/handoff.py show inspector` first, "
                     "then read C:/work/Oren_study/INSPECTOR_HANDOFF.md and follow it. Your skills live in the repo (.claude/skills/batch, owner-round; diagnosing-bugs in docs/agents/skills): read the SKILL.md or doc directly when you need one. INSPECTOR RULE: you do only the talking, 1-2 command look-ups, filing issues, chat-answer and your handoff; everything else goes to the orchestrator, never straight to the executor.")
-HANDOFF_LINE = "Read your handoff (python {handoff} show {role}) and continue as the {role}."   # #923: first words of every fresh-start prompt
+HANDOFF_LINE = "Read your handoff (python {handoff} show {role}), say in one line that you restarted from it, and continue as the {role}."   # #923: first words of every fresh-start prompt
 
 # ---------- pure logic (test_recover.py) ----------
 def ensure_handoff(path, template):

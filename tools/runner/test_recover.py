@@ -256,7 +256,7 @@ assert rc.busy_reason("inbox", "done", "", "2 background tasks running") and not
 for r in rc.CONTROL:
     cwd, argv = rc.control_argv(r, "C:/m", "C:/m/p", model_dir="C:/m/md")
     i = argv.index("--remote-control"); assert argv[i + 1] == f"oren-{r}"
-    assert argv[-1].startswith(f"Read your handoff (python {Path('C:/m') / 'tools' / 'runner' / 'handoff.py'} show {r}) and continue as the {r}."), argv[-1]
+    assert argv[-1].startswith(f"Read your handoff (python {Path('C:/m') / 'tools' / 'runner' / 'handoff.py'} show {r}), say in one line that you restarted from it, and continue as the {r}."), argv[-1]
     assert not ({"--continue", "--resume"} & set(argv))
     assert "--name" in rc.hc_run_args(r, cwd, argv) and rc.hc_run_args(r, cwd, argv)[rc.hc_run_args(r, cwd, argv).index("--name") + 1] == r
     assert rc.hc_run_args(r, cwd, argv)[-1] == argv[-1]
