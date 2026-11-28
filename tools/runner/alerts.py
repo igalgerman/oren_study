@@ -63,14 +63,14 @@ def telegram_text(rule, subject, count, since):
 
 # ---------- side effects ----------
 def raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_state=None, health=None,
-                tell=None, inspector=None, telegram=None, inspector_state=None):
+                tell=None, inspector=None, telegram=None, inspector_state=None, every=None):
     """-> 'told' | 'suppressed' | 'fallback'. tell(text)->rc, inspector(text)->rc, telegram(text, silent) are injectable (tests)."""
     now = time.time() if now is None else now
     key = f"{rule}|{subject}"
     st = load(path)
     counts = st.setdefault("counts", {}); counts[rule] = counts.get(rule, 0) + 1
     items = st.setdefault("items", {})
-    send, count, since, e = decide(items, key, now)
+    send, count, since, e = decide(items, key, now, every)
     items[key] = e
     if not send: _save(st, path); return "suppressed"
     suffix = f" x{count} since {hm(since)}" if count > 1 else ""
