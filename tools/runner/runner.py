@@ -1731,16 +1731,24 @@ def tick_timeout(timeout):
 def _tries():
     return 1 if ghcache.tick_cap() else ghcache.TRIES
 
-def real_gh_blocked(cmd, env):
-    """#1161: under OREN_TEST=1 a test must never reach the real gh (it wrote junk issues/comments to the live repo on Windows,
-    where a shebang fake `gh` is not run). Returns a message when cmd is gh, subprocess.run is not patched by the test, and gh resolves
-    outside the temp dir (a fake); else ''."""
-    if os.environ.get("OREN_TEST") != "1" or not cmd or str(cmd[0]) != "gh" or getattr(subprocess.run, "__module__", "") != "subprocess": return ""
+def _test_gh_guarded(cmd):
+    """#1161: True when the guard applies: OREN_TEST=1, cmd is gh, and the test did not patch subprocess.run itself."""
+    return os.environ.get("OREN_TEST") == "1" and bool(cmd) and str(cmd[0]) == "gh" and getattr(subprocess.run, "__module__", "") == "subprocess"
+
+def test_gh_path(cmd, env):
+    """#1161: the full path of the fake gh (a file inside the temp dir) that PATH resolves for cmd; '' when it is not a temp-dir fake.
+    shutil.which uses PATHEXT, so on Windows it finds the fake gh.cmd; CreateProcess does not (it only tries gh.exe): run this full path."""
     found = shutil.which("gh", path=env.get("PATH", ""))
-    tmp = Path(tempfile.gettempdir()).resolve()
     try:
-        if found and tmp in Path(found).resolve().parents: return ""
+        if found and Path(tempfile.gettempdir()).resolve() in Path(found).resolve().parents: return found
     except OSError: pass
+    return ""
+
+def real_gh_blocked(cmd, env):
+    """#1161: under OREN_TEST=1 a test must never reach the real gh (it wrote junk issues/comments to the live repo on Windows).
+    Returns a message when cmd is gh, subprocess.run is not patched by the test, and gh resolves outside the temp dir (a fake); else ''."""
+    if not _test_gh_guarded(cmd) or test_gh_path(cmd, env): return ""
+    found = shutil.which("gh", path=env.get("PATH", ""))
     return f"BLOCKED (#1161): a test reached the real gh ({found or 'not found'}); put a fake gh in a temp dir on PATH (gh.cmd on Windows)"
 
 def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
@@ -1758,8 +1766,9 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
         if left is not None and left < 1: return 124, "skipped: no time left for GitHub (quick budget spent)"
         to = min(timeout or left, left) if left is not None else timeout
         if (blocked := real_gh_blocked(cmd, env_)): raise RuntimeError(blocked)   # #1161: fails the test run loudly
+        argv = [test_gh_path(cmd, env_), *cmd[1:]] if _test_gh_guarded(cmd) else cmd   # #1161: run the fake by full path (Windows CreateProcess skips gh.cmd)
         try:
-            p = subprocess.run(cmd, cwd=cwd, env=env_, input=input, capture_output=True, text=True,
+            p = subprocess.run(argv, cwd=cwd, env=env_, input=input, capture_output=True, text=True,
                                encoding="utf-8", errors="replace", timeout=to, creationflags=no_window())
         except subprocess.TimeoutExpired:
             if not cap and left is None: raise

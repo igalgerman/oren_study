@@ -3,27 +3,31 @@ every subprocess call inside the tick carries a timeout. (2) beatcheck.py: a bea
 (and asked to push the owner) and the watchdog is restarted ONCE per stale beat; never recover --open.
 Run: python3 tools/runner/test_beat.py"""
 import os, tempfile; os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
-import json, stat, subprocess, sys, threading, time
+import json, subprocess, sys, threading, time
 from pathlib import Path
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # ---------- (1) a hanging gh never holds the tick ----------
-bin_dir = Path(tempfile.mkdtemp(prefix="fake-gh-"))
-(bin_dir / "gh").write_text("#!/usr/bin/env python3\nimport time\ntime.sleep(30)\n")    # hangs (no grandchild: env execs python)
-(bin_dir / "gh").chmod(0o755)
-os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ["PATH"]
+import fakegh
+fakegh.install(delay=30)                                          # #1161: a hanging fake gh that works on Windows too (gh.cmd)
+
+def fake_argv(cmd, k):                                            # #1161: the hanging FAKE gh by full path (Windows CreateProcess skips gh.cmd); never the real gh
+    path = R.test_gh_path(cmd, k.get("env") or os.environ)
+    assert path, "BLOCKED (#1161): the tick reached the real gh"
+    return [path, *map(str, cmd[1:])]
 
 real_run = subprocess.run
 calls = []
 def fake_run(cmd, *a, **k):
     if threading.current_thread().name == "tick": calls.append((list(map(str, cmd)), k.get("timeout")))   # the tick's own calls (not its threads)
-    if str(cmd[0]) == "gh": return real_run(cmd, *a, **k)        # the REAL hanging process
+    if str(cmd[0]) == "gh": return real_run(fake_argv(cmd, k), *a, **k)        # the hanging fake process
     s = " ".join(map(str, cmd))
     out = json.dumps({"terminals": []}) if " ls" in s and "--json" in s else "{}" if " view" in s else "[]" if "--json" in s else ""
     return subprocess.CompletedProcess(cmd, 0, out, "")
 real_popen = subprocess.Popen
 def NoPopen(cmd, *a, **k):
-    if str(cmd[0]) == "gh": return real_popen(cmd, *a, **k)
+    if str(cmd[0]) == "gh": return real_popen(fake_argv(cmd, k), *a, **k)
+    if Path(str(cmd[0])).stem == "gh" and Path(tempfile.gettempdir()).resolve() in Path(str(cmd[0])).resolve().parents: return real_popen(cmd, *a, **k)   # already the fake's full path (from fake_run)
     raise FileNotFoundError("no processes in tests")
 subprocess.run, subprocess.Popen = fake_run, NoPopen
 
