@@ -39,6 +39,13 @@ def send(text, reply_to=0, silent=False):
     r = call("sendMessage", p)
     return (r or {}).get("message_id", 0) if isinstance(r, dict) else 0
 
+def edit(message_id, text):
+    """#971: EDIT a message already sent (editMessageText), never a second one. -> True when Telegram took it; False when not set up,
+    no message id (the question never reached Telegram) or on any failure."""
+    c = config()
+    if not c or not message_id: return False
+    return call("editMessageText", {"chat_id": c[1], "message_id": message_id, "text": text}) is not None
+
 def messages(offset):
     """-> (new offset, [text messages from the owner's chat only]). Each: {id, text, date, reply_to}."""
     c = config()

@@ -446,7 +446,8 @@ def answer(key, text, from_page=False, from_tg=False, tg=0, records=True, via=""
         _kill(info["pid"]); done["stopped"] = True            # #368: the chat won: the page (ask.py) goes
     tg = tg or info.get("tg", 0)
     if tg and not from_tg and not info.get("answered"):
-        done["telegram"] = bool(TG.send(f"✓ נענתה במחשב: {text}", reply_to=tg))   # #440: the PC answer, a short note there
+        if via == "chat-card": done["telegram"] = TG.edit(tg, f"✓ נענה בצ'אט: {text}")   # #971: the question message is EDITED, no second message
+        else: done["telegram"] = bool(TG.send(f"✓ נענתה במחשב: {text}", reply_to=tg))   # #440: the PC answer, a short note there
     if key in st: st[key]["answered"] = True; save(st)
     return done
 
@@ -614,6 +615,39 @@ def finalize(key, e, c, now):
     elif c.get("mid"): TG.send("✓ נכנסה לתוקף", reply_to=c["mid"])
     log(f"{e['name']}: chat answer in force for {key}")
 
+def card_required():
+    """#971: with `console_answers = true` a non-page answer needs the console card (shown + 10 min); false = the Telegram-only rules of #803."""
+    return bool(R.CFG.get("console_answers", False))
+
+def chat_card_shown(key, now):
+    """#971: the mirror put the pending chat answer on the card: the 10 min window starts now. -> True when a pending chat answer exists."""
+    cs = load_chat(); c = cs.get(key)
+    if not c or c.get("final") or c.get("undo"): return False
+    c.setdefault("card", now); save_chat(cs); return True
+
+def _decide(st, cs, key, cmd, reply_to=0):
+    """Undo (`בטל`) or confirm (`אשר`) one pending chat answer, from Telegram or the card. -> True when it was a chat answer (handled)."""
+    c, e = cs[key], st.get(key) or {}
+    if c.get("final"): TG.send("מאוחר מדי: התשובה כבר בתוקף.", reply_to=reply_to) if reply_to else None; return True
+    if c.get("undo"): return True
+    if cmd == "בטל":
+        _post_all(e, f"<!-- owner-answer-undo:{key} -->"); c["undo"] = True
+        if reply_to: TG.send("בוטל. השאלה פתוחה שוב.", reply_to=reply_to)
+        log(f"chat answer for {key} undone by the owner")
+    elif card_required() and not c.get("card"):         # #971: no card, no force: אשר cannot bypass the card
+        if reply_to: TG.send("התשובה עוד לא הוצגה בכרטיס הקונסולה: לא נכנסה לתוקף.", reply_to=reply_to)
+        return False if not reply_to else True
+    else:
+        finalize(key, e, c, 0)
+    save_chat(cs)
+    return True
+
+def chat_decide(key, decision):
+    """#971: the owner's tap on the card ('undo' | 'approve'). -> True when handled, False for an unknown answer or an approve before the card showed it."""
+    cs = load_chat()
+    if key not in cs or decision not in ("undo", "approve"): return False
+    return _decide(load(), cs, key, "בטל" if decision == "undo" else "אשר")
+
 def chat_command(st, m):
     """#803: a Telegram `בטל` / `אשר` -> True when it was for a chat answer (reply to its confirmation, or the one pending)."""
     cmd = (m.get("text") or "").strip()
@@ -624,16 +658,7 @@ def chat_command(st, m):
         pend = [k for k, c in cs.items() if c.get("mid") and not c.get("final") and not c.get("undo")]
         key = pend[0] if len(pend) == 1 else None
     if key is None: return False
-    c, e = cs[key], st.get(key) or {}
-    if c.get("final"): TG.send("מאוחר מדי: התשובה כבר בתוקף.", reply_to=m["id"]); return True
-    if c.get("undo"): return True
-    if cmd == "בטל":
-        _post_all(e, f"<!-- owner-answer-undo:{key} -->"); c["undo"] = True
-        TG.send("בוטל. השאלה פתוחה שוב.", reply_to=m["id"]); log(f"chat answer for {key} undone by the owner")
-    else:
-        finalize(key, e, c, 0)
-    save_chat(cs)
-    return True
+    return _decide(st, cs, key, cmd, m["id"])
 
 def chat_tick(st, qs, now):
     """#803 watchdog pass: confirm each new chat record on Telegram once, bring it into force 10 min after the confirmation,
@@ -647,6 +672,18 @@ def chat_tick(st, qs, now):
         c = cs.setdefault(key, {"answer": found["answer"], "quote": found.get("quote", ""), "seen": now})
         if c.get("final") or c.get("undo"): continue
         if found["final"] and not c.get("final"): finalize(key, e, c, now); continue
+        if card_required():                              # #971: the card is the confirmation: shown + 10 min without undo; Telegram is only informative
+            if not c.get("mid"):
+                mid = TG.send(f"נרשמה תשובה מהצ'אט עם האינספקטור: {c.get('quote') or c['answer']} — מופיעה גם בכרטיס הקונסולה, שם אפשר לבטל תוך 10 דקות.", reply_to=e.get("tg", 0))
+                if mid: c["mid"] = mid
+            if c.get("card"):
+                if now - c["card"] >= CHAT_WINDOW_S: finalize(key, e, c, now)
+            elif now - c["seen"] >= CHAT_WINDOW_S and not c.get("alarm"):
+                c["alarm"] = True
+                for who in ("inspector", "orchestrator"):
+                    _hc("send", who, f"chat answer {key} not shown on the card: it stays out of force; check the console sync (console_mirror)", timeout=30)
+                log(f"chat answer {key} not shown on the console card (it never comes into force)")
+            continue
         if not c.get("mid"):
             mid = TG.send(f"נרשמה תשובה מהצ'אט עם האינספקטור: {c.get('quote') or c['answer']} — לביטול תוך 10 דקות: השב \"בטל\" להודעה הזו. \"אשר\" = בתוקף מיד.", reply_to=e.get("tg", 0))
             if mid: c["mid"], c["sent_at"] = mid, now
