@@ -20,6 +20,8 @@ never the paid API, never `claude -p` on the PC). Config: `ai_observer_where = "
 6 h). The PC fallback above now starts only after 2 h (`FALLBACK_SILENT_H`) without an observer comment on #528. About 750 Actions
 minutes a month (each run is billed 1 min).
 
+The scheduled cloud tasks (AI observer, retro) stay on INFRA (#793): they start in the INFRA checkout, never GAME.
+
 Two scheduled tasks (fresh session per run, created once; manage them at claude.ai/code -> Scheduled):
 - `Oren AI observer (hourly)`: every hour. Prompt: "Follow docs/agents/cloud-tasks.md, section AI observer, in igalgerman/oren_study."
 - `Oren nightly retro`: daily 22:41 Asia/Jerusalem (before `retro_hour` 23). Prompt: "... section Nightly retro ...".

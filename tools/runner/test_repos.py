@@ -238,4 +238,39 @@ g0 = repos.GAME; repos.GAME = ""; assert repos.deploy_repo() == I; repos.GAME = 
 src = (ROOT / "tools" / "test_garden.py").read_text(encoding="utf-8")
 assert "actions/workflows/tests.yml" in src and "repos/{RUNS_REPO}/actions" in src and "repos/{REPO}/actions" not in src   # suite times: GAME
 print("ok #792 same-number refs, trusted authors on GAME, deploy readers")
+
+# ---- #793: ONE route rule (table), wrong-repo flip, checkout per route, sibling line, full command strings
+TABLE = [([], I), (["pack"], I), (["infra"], I), (["game"], G), (["core"], G), (["core", "infra"], G), (["pack", "game"], G), (["infra", "game"], G)]
+for labels, want in TABLE: assert repos.route(labels) == want, (labels, want, repos.route(labels))
+assert repos.route(["core"], game="") == I and repos.route(["game"], game="") == I        # one-repo mode: always INFRA
+assert repos.flip_route(["pack", "infra"]) == ([repos.FLIPPED, "game"], ["infra"])
+assert repos.flip_route(["pack", "game"]) == ([repos.FLIPPED, "infra"], ["game"])
+assert repos.flip_route(["pack"]) == ([repos.FLIPPED, "game"], ["infra"])                   # no label = INFRA -> game
+assert repos.flip_route(["pack", "game", repos.FLIPPED]) is None, "flipped once: second time goes to the orchestrator"
+assert repos.flip_route(["core"]) is None and repos.flip_route(["game"], game="") is None
+assert r.wrong_repo("RESULT: STUCK wrong repo") and r.wrong_repo("RESULT: STUCK wrong repo (no files)") and not r.wrong_repo("RESULT: STUCK other")
+cfg = {"main_checkout": "/m/infra", "game_checkout": "/m/game"}
+assert r.checkout_for(G, cfg, exists=lambda p: True) == ("/m/game", "/m/infra", "")
+assert r.checkout_for(I, cfg, exists=lambda p: True) == ("/m/infra", "/m/game", "")
+assert "no checkout" in r.checkout_for(G, {"main_checkout": "/m/infra"})[2] and "game_checkout" in r.checkout_for(G, {"main_checkout": "/m/infra"})[2]
+c_, s_, e_ = r.checkout_for(G, cfg, exists=lambda p: False); assert not c_ and "missing" in e_ and "\n" not in e_, e_   # one line, no start
+line = r.sibling_line(G, "/m/infra", "/m/game")
+assert "/m/game" in line and "/m/infra" in line and "read-only" in line and I in line and r.sibling_line(G, None, "/m/game") == ""
+got = []
+r.CFG, cfg0 = {**r.CFG, **cfg}, r.CFG
+_ex = r.os.path.isdir; r.os.path.isdir = lambda p: True
+res = r.routed_start(7, "TASK", ["game"], start=lambda n, t, cwd, **k: got.append((n, t, cwd)) or {"ok": True}, both=True)
+assert res["ok"] and got[0][2] == "/m/game" and got[0][1].endswith("TASK") and "/m/infra" in got[0][1], got
+r.routed_start(7, "TASK", ["pack"], start=lambda n, t, cwd, **k: got.append((n, t, cwd)) or {"ok": True})
+assert got[1] == (7, "TASK", "/m/infra"), got
+r.CFG = {k: v for k, v in r.CFG.items() if k != "game_checkout"}
+res = r.routed_start(7, "TASK", ["core"], start=lambda *a, **k: got.append("started") or {"ok": True})
+assert not res["ok"] and res["alarm"] and "game_checkout" in res["error"] and "started" not in got, res
+r.CFG = cfg0; r.os.path.isdir = _ex
+# the permission / model / effort flags are unchanged for every role (full strings)
+T = 'unset CLAUDE_CODE_OAUTH_TOKEN; "$0" '; P = "--permission-mode bypassPermissions "
+for model, eff, want in [(None, None, T + P + '--cloud "$1"'), ("sonnet", None, T + "--model sonnet " + P + '--cloud "$1"'),
+                         ("opus", "high", T + "--model opus --effort high " + P + '--cloud "$1"'), (None, "medium", T + "--effort medium " + P + '--cloud "$1"')]:
+    assert r.start_command(model, eff) == want, (model, eff, r.start_command(model, eff))
+print("ok #793 route table, flip, checkout per route, full command strings")
 print("ALL repos tests passed")

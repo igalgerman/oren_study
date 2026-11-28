@@ -1123,14 +1123,14 @@ class Dead(Exception):
     """#841: the cloud session showed no sign of life for `minutes`: the caller puts the issue back in the queue."""
     def __init__(self, url, minutes): super().__init__(f"{url} silent {minutes} min"); self.url, self.minutes = url, minutes
 
-def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, comment=None, has_draft=None, life=None, dead_s=None):
+def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, comment=None, has_draft=None, life=None, dead_s=None, cwd=None, prefix=""):
     """Start the cloud worker and wait for its comment. Returns the marker line (`RESULT: ...` / `QUESTION: ...`) like agent() does.
     on_start(start result) keeps the session id (#134: FIX points are sent back to this session).
     #747: has_draft() true (lane/<n> already has a draft PR but no RESULT) = resume at worker: the new session continues on that branch.
     #137: a refused start raises Refused; a session silent for timeout_s (died without RESULT) -> comment() + ONE new session, then STUCK."""
     urls = []
     for attempt in (1, 2):
-        s = start(n, remote_worker_prompt(n, lane, bug, retry=attempt > 1 or bool(has_draft and has_draft())), CFG.get("main_checkout", "."))
+        s = start(n, prefix + remote_worker_prompt(n, lane, bug, retry=attempt > 1 or bool(has_draft and has_draft())), cwd or CFG.get("main_checkout", "."))   # #793: cwd = the checkout of the issue's route
         if not s.get("ok"):
             raise Refused(s.get("error", "?"))
         if on_start: on_start(s)
@@ -1543,13 +1543,13 @@ def dirty_files(status):
     """Pure (#326): the tracked changed paths of `git status --porcelain` (untracked '??' left out)."""
     return [l[3:].strip() for l in status.splitlines() if l.strip() and not l.startswith("??")]
 
-def sync_main(log=None, info=None):
+def sync_main(log=None, info=None, checkout=None):
     """Fast-forward the main checkout to origin/main when that is harmless. Returns a message ('' = nothing to say); never raises.
     #326: `info` (a dict) gets act (pull|none|skip|fail|net), behind, why, dirty (files), and after a pull old/new head + changed files."""
     info = {} if info is None else info
     info.update(act="net", behind=None)
     try:
-        g = lambda *a: run(["git", "-C", str(MAIN_CHECKOUT), *a], timeout=120)
+        g = lambda *a: run(["git", "-C", str(checkout or MAIN_CHECKOUT), *a], timeout=120)   # #793: checkout = the GAME checkout
         rc, out = g("fetch", "-q", REMOTE)
         if rc: return f"sync failed: fetch rc {rc} {out.strip()[:200]}"
         branch = g("rev-parse", "--abbrev-ref", "HEAD")[1].strip()
@@ -2550,11 +2550,24 @@ def process_locked(issue, where="local"):
             remote_question(res)
             out = res
         elif where == "remote":                          # #133: the cloud worker needs no worktree here; it is made after the review (resolve uses it, #134)
+            rrepo = repos.route(issue["labels"])                       # #793: GAME issue -> start in the game checkout
+            rcwd, rsib, rerr = remote.checkout_for(rrepo)
+            if rerr:                                                   # #793: one-line alarm, no start, no popup (#795)
+                tell_orchestrator(f"ROUTE #{n}: {rerr}")
+                stat(n, lane, "waiting", why="no checkout for the route")
+                return f"WAITING: {rerr}"
             try:
                 res = remote_worker(n, lane, "bug" in issue["labels"], rstart, lambda: fresh_remote().status(n, since=started),
                                     poll_sleep, time.time, 3 * 3600, 60, on_start=save_session, ended=over,
                                     comment=lambda b: gh("issue", "comment", str(n), "--body", b), has_draft=lambda: draft_pr(n),
-                                    life=lambda: remote.life(n), dead_s=DEAD_MINUTES * 60)
+                                    life=lambda: remote.life(n), dead_s=DEAD_MINUTES * 60, cwd=rcwd,
+                                    prefix=remote.sibling_line(rrepo, rsib, rcwd) if rrepo != repos.INFRA else "")
+                if remote.wrong_repo(res):                       # #793: no files to change here: flip the route ONCE and restart; twice -> orchestrator
+                    fl = repos.flip_route(issue["labels"])
+                    if fl:
+                        set_labels(n, add=fl[0], remove=fl[1] + ["in-progress"] ); set_labels(n, add=["ready-for-agent"])
+                        gh("issue", "comment", str(n), "--body", f"Runner: the session found the wrong repo ({rrepo}); route flipped once ({', '.join(fl[0][1:])}), restarting.")
+                        return "WAITING: wrong repo, route flipped, back in the queue"
                 remote_question(res)
                 out = res
             except Dead as e:                            # #841: silent cloud session: one auto-resume, back to the queue (a draft PR is kept: the next run continues on it)
