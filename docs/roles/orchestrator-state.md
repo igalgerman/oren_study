@@ -1,25 +1,24 @@
 # orchestrator state (rolling handoff, #923)
 
 ## Now
-- Dispatcher: inspector and inbox send work to the orchestrator; runner issue or executor TASK. Executor makes no PRs.
-- Reviews requested: PR #893 (#892), PR #837 (#830). Merge with tools/runner/merge.py after PASS; confirm merged=true (merge.py may only arm auto-merge).
+- One dispatcher (#953 merged): code -> runner issue; non-code -> executor `TASK <id> [mode]`. Executor makes no PRs.
+- Guard hook works on the PC (#1046 merged). False positive on read queries: #1058.
 
 ## Open threads
-- PR #926 (#792): conflicts; back with the runner. Biggest backlog chain waits on it.
-- PRs #858 merged; #837 #861 #893 branches were updated after #991.
-- #911 reopened: App GraphQL budget runs out (gate reads, gh-cache).
-- #127 stale code in long-running processes (PR #965). #935 restart must be within 2 min. #974 lane.sh worktrees.
-- Executor holds: branch prune after #858 (task sent); #988 filed (governor burn_fit).
-- Inbox: #673 ideas filed (#1007-#1024, #407); backlog target ~40 startable, was ~26.
-- #784 parked on purpose; its watchdog notice needs no action.
+- Executor has one private analysis task for the owner; relay its file path when done, then file the neutral bug and logging issues it sends.
+- #1059 (P1 express) local file overwrite in a tool; hold further fetches until merged.
+- #796 owner setup: do not ask until #791 is merged (a script it needs is missing).
+- #935 restart bugs (shell left in a control tab; >2 min). #127 stale code in long processes.
+- #1051 skills wiring, #1057 silent cloud worker, #948 status line, #895 owner to-do list: ready.
+- #784 parked on purpose (#1028 filed for the repeated notice).
 
 ## Decisions
-- governor_ceiling stays 24 (owner raised it 28 Nov); max_core 8 (owner, inspector chat).
-- Never hand-merge a head newer than its review unless the later commits are only merges of main.
-- Cloud start 'no output' from run.cmd usually still creates the session; wait for the window note.
-- run.cmd <n> by hand can open LOCAL workers; prefer removing blocked labels, or --cloud-review / --cloud-fix.
+- governor_ceiling 24, max_core 8.
+- Never hand-merge a head newer than its review unless later commits are only merges of main; T1+ needs TEST: PASS.
+- merge.py may only arm auto-merge: confirm merged=true.
+- Cloud start 'no output' from run.cmd usually still creates the session.
+- run.cmd <n> by hand can open local workers; prefer unblocking labels, --cloud-review, --cloud-fix.
 
 ## Next
-1. Verify #893 / #837 reviews and merge.
-2. Check #926 progress.
-3. Start a fresh orchestrator session (this one is very long and over its usage share).
+1. Relay the analysis path to the owner.
+2. Watch STUCK notes (transient gate reads: remove blocked + needs-orchestrator).
