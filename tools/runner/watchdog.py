@@ -83,6 +83,12 @@ def alarm(rule, subject, text, info=False, every=None):
     log(f"alarm {rule} {subject}: {out}: " + text[:160])
     return out
 
+def _gh_quiet(): return float(R.CFG.get("gh_cache_alert_minutes", 10))
+
+def gh_alert(text):
+    """#1098: gh-cache failing/recovered go through alerts.py (rule + subject, counted), not straight to the orchestrator."""
+    return alarm("GH-CACHE-RECOVERED" if text.endswith("recovered") else "GH-CACHE-FAILING", "gh-cache", text)
+
 def screen_text(name):
     return R.hc("read", name, "--lines", "80", timeout=30)[1]
 
@@ -1182,8 +1188,8 @@ def ghcache_tick(start=None):
     _GH_BUSY.set()
     def work():
         owner = (lambda cmd: R.run(cmd, env={ghauth.OWNER: "1"}, timeout=120)) if ghauth.app_cfg(R.CFG) else None   # #363: owner budget too
-        try: ghcache.refresh(lambda cmd: R.run(cmd, timeout=120), run_owner=owner); BO.ok("gh-cache", alert=tell)
-        except Exception as e: log(f"gh cache refresh failed: {e}"[:300]); BO.failed("gh-cache", alert=tell)      # old cache stays; readers fall back to gh when it is stale
+        try: ghcache.refresh(lambda cmd: R.run(cmd, timeout=120), run_owner=owner); BO.ok("gh-cache", alert=gh_alert, quiet_min=_gh_quiet())
+        except Exception as e: log(f"gh cache refresh failed: {e}"[:300]); BO.failed("gh-cache", alert=gh_alert, quiet_min=_gh_quiet())      # old cache stays; readers fall back to gh when it is stale
         finally: _GH_BUSY.clear()
     (start or (lambda f: threading.Thread(target=f, daemon=True).start()))(work)
     return True
