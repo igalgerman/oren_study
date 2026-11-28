@@ -251,4 +251,16 @@ assert len(said) == 1, "an unchanged problem is not told again"
 C.side_tick(st, T0 + 25 * 3600, say=said.append, log=lambda m: None, cache=lambda: {}, desks=lambda: "cloud desks: inbox ok · ask ok", popup=popup)
 assert calls["popup"] == 2 and st["side"] == ["question popup: page did not answer"] and len(said) == 2, (st, said)
 assert C.line(st) == "NEEDS-ATTENTION: question popup: page did not answer · flow ok 14:00"
+
+# #989: a reopened canary with no 'Runner: started' yet has the old run's RESULT line in its comments; that old merged PR is not this run's
+import remote as _R
+def _old_run(cmd):
+    if cmd[:3] == ["gh", "pr", "list"] and "--head" in cmd: return 0, "[]"
+    if cmd[:3] == ["gh", "issue", "view"]:
+        return 0, json.dumps({"comments": [{"body": "RESULT: DONE https://github.com/" + _R.REPO + "/pull/801", "user": {"login": "igalgerman"}, "author": {"login": "igalgerman"}}]})
+    if cmd[:3] == ["gh", "pr", "view"]: return 0, json.dumps({"number": 801, "state": "MERGED", "createdAt": "2026-11-28T12:02:21Z"})
+    if cmd[:3] == ["gh", "pr", "list"]: return 0, "[]"
+    raise AssertionError(cmd)
+assert _R.find_pr(653, _old_run, state="all", fields="number,state", since="2026-11-28T13:03:00Z") is None, "an earlier run's RESULT PR counted as this run's"
+assert _R.find_pr(653, _old_run, state="all", fields="number,state", since="2026-11-28T12:00:00Z")["number"] == 801
 print("canary ok")

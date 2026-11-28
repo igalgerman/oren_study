@@ -1,0 +1,250 @@
+"""#895 owner to-do list: the ONE list of everything that waits on the owner (manual steps, merge-OKs, notices; questions have their own
+rows, #869). Rows live in the console D1 table `todos` (API: /api/console/todo*, keys in ~/.oren/console.json), for every project and repo.
+Projects come from config.toml [projects.<name>] repos = [...] (plus the registry repo of the same name in projects.toml): no repo name here.
+Done checks run in the watchdog tick, with the App token on THAT repo, and say only present / missing (never a value):
+  secret:<NAME>  app-all  branch-rule  interaction-limit  pages-secret:<NAME>  repo-exists  trigger-seen
+(trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
+CLI: python tools/runner/owner_todo.py add --project P --repo R --issue N --title "..." --steps "a|b|c" [--check secret:NAME]
+     python tools/runner/owner_todo.py list | seed | tick"""
+import argparse, hashlib, json, os, re, sys, time
+from pathlib import Path
+from urllib.parse import quote
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
+import console_mirror as CM
+
+DAY = 86400
+SEED = HERE / "owner_todo_seed.json"
+STATE = CM.R.RUNS / "owner_todo.json"
+KINDS = ("question", "step", "merge-ok", "notice")
+KEEP_KINDS = ("question", "step", "merge-ok")
+
+def log(m): CM.log("todo: " + m)
+
+# ---------- projects ----------
+def projects(cfg=None, reg=None):
+    """-> {project: [repos]} from config [projects.*] + the registry repo of the same name (config repos first). Adding a project = one entry."""
+    cfg = CM.R.CFG if cfg is None else cfg
+    out = {}
+    try:
+        import projects as P
+        reg = P.load() if reg is None else reg
+        for n, p in reg.get("project", {}).items(): out[n] = [p["repo"]] if p.get("repo") else []
+    except Exception: pass
+    for n, p in (cfg.get("projects") or {}).items():
+        rs = list(p.get("repos") or [])
+        out[n] = rs + [r for r in out.get(n, []) if r not in rs]
+    return out
+
+def repo_of(project, cfg=None, reg=None):
+    rs = projects(cfg, reg).get(project)
+    if not rs: raise KeyError(f"unknown project {project!r}")
+    return rs[0]
+
+def slugify(s):
+    return (re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-") or hashlib.sha1(s.encode()).hexdigest()[:8])[:60]
+
+def make_key(project, repo, slug):
+    """Unique across repos: the same slug in two repos is two keys. Charset of the console's key rule ([\\w.:#-])."""
+    return f"{project}:{repo.replace('/', '.')}:{slug}"
+
+# ---------- done checks ----------
+class Ctx:
+    """gh(path) -> (rc, parsed json or None); cf(path) -> same for the Cloudflare API. Both replaced by fakes in tests."""
+    def __init__(self, gh=None, cf=None, now=None, cfg=None):
+        self.gh, self.cf, self.now, self.cfg = gh or _gh, cf or _cf, now or time.time(), CM.R.CFG if cfg is None else cfg
+
+def _gh(path):
+    rc, out = CM.R.run(["gh", "api", path], timeout=60)
+    try: return rc, json.loads(out)
+    except Exception: return rc, None
+
+def _cf(path):
+    tok, acct = os.environ.get("CLOUDFLARE_API_TOKEN", ""), os.environ.get("CLOUDFLARE_ACCOUNT_ID") or CM.R.CFG.get("cloudflare_account_id", "")
+    if not tok or not acct: return 1, None
+    import urllib.request
+    req = urllib.request.Request(f"https://api.cloudflare.com/client/v4/accounts/{acct}/{path}", headers={"Authorization": "Bearer " + tok})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r: return 0, json.loads(r.read().decode("utf-8"))
+    except Exception: return 1, None
+
+def run_check(check, repo, ctx):
+    """-> True (done) | False (missing) | None (could not tell: the item stays open) | 'unknown' (owner confirms)."""
+    name, _, arg = (check or "").partition(":")
+    try:
+        if name == "secret":
+            rc, d = ctx.gh(f"repos/{repo}/actions/secrets?per_page=100")
+            return None if rc or not isinstance(d, dict) else arg in [s.get("name") for s in d.get("secrets", [])]
+        if name == "app-all":
+            rc, d = ctx.gh("installation/repositories?per_page=1")
+            return None if rc or not isinstance(d, dict) or "repository_selection" not in d else d["repository_selection"] == "all"
+        if name == "branch-rule":
+            rc, d = ctx.gh(f"repos/{repo}/branches/main/protection")
+            if rc or not isinstance(d, dict): return False if d is None and rc else None
+            rs = d.get("required_status_checks") or {}
+            return "tests" in (rs.get("contexts") or []) + [c.get("context") for c in rs.get("checks") or []] and bool((d.get("enforce_admins") or {}).get("enabled"))
+        if name == "interaction-limit":
+            import interaction_limit as IL
+            rc, d = ctx.gh(f"repos/{repo}/interaction-limits")
+            e = IL.expiry(json.dumps(d)) if d is not None else None
+            return None if rc or e is None else e - ctx.now > IL.WARN_DAYS * DAY
+        if name == "pages-secret":
+            rc, d = ctx.cf(f"pages/projects/{ctx.cfg.get('pages_project', 'oren-game')}")
+            if rc or not isinstance(d, dict): return None
+            ev = (((d.get("result") or {}).get("deployment_configs") or {}).get("production") or {}).get("env_vars") or {}
+            return arg in ev
+        if name == "repo-exists":
+            rc, d = ctx.gh(f"repos/{repo}")
+            return True if not rc and isinstance(d, dict) else None if rc and d is not None else False
+        if name == "trigger-seen":
+            return None   # needs the item's issue + created_at: see run_item
+    except Exception as e:
+        log(f"check {check} on {repo} failed: {type(e).__name__}"); return None
+    return "unknown"
+
+def run_item(it, ctx):
+    if (it.get("check") or "").split(":")[0] == "trigger-seen":
+        rc, d = ctx.gh(f"repos/{it['repo']}/issues/{it['issue']}/comments?per_page=100&sort=created&direction=desc") if it.get("issue") else (1, None)
+        if rc or not isinstance(d, list): return None
+        since = (it.get("created_at") or 0) / 1000
+        return any("<!-- trigger-run -->" in (c.get("body") or "") and _iso(c.get("created_at")) > since for c in d)
+    return run_check(it.get("check"), it["repo"], ctx)
+
+def _iso(s):
+    try: return time.mktime(time.strptime((s or "")[:19], "%Y-%m-%dT%H:%M:%S")) - time.timezone
+    except ValueError: return 0
+
+# ---------- console API ----------
+def _u(c, p): return c["url"].rstrip("/") + p
+def fetch(c, state="open"):
+    code, d = CM.http("GET", _u(c, f"/api/console/todos?state={state}"), c.get("read_key") or "")
+    return d.get("todos", []) if code == 200 else None
+
+def push(c, it):
+    return CM.http("POST", _u(c, "/api/console/todo"), c["push_key"], it)[0] == 200
+
+def close(c, it, by, status="done"):
+    return CM.http("POST", _u(c, "/api/console/todo-done"), c["push_key"], {"key": it["key"], "status": status, "done_by": by})[0] == 200
+
+# ---------- add / seed ----------
+def build(project, repo, issue, title, steps, check="", kind="step", slug=None):
+    steps = [s.strip() for s in (steps if isinstance(steps, list) else str(steps or "").split("|")) if s.strip()]
+    if len(steps) > 3: raise ValueError("at most 3 short steps")
+    if kind not in KINDS: raise ValueError(f"kind must be one of {KINDS}")
+    return {"key": make_key(project, repo, slug or slugify(title)), "project": project, "repo": repo, "issue": issue, "kind": kind,
+            "title_he": title, "steps_he": steps, "check": check or ""}
+
+def add(c, it, ctx, record_done=False):
+    """Run the check once: already done -> not added (record_done: added as done, for the seed). -> 'added' | 'done' | 'exists' | 'failed'."""
+    have = {x["key"]: x for x in (fetch(c, "all") or [])}
+    if it["key"] in have: return "exists"
+    r = run_item(dict(it, created_at=0), ctx) if it["check"] else None
+    if r is True:
+        if not record_done: return "done"
+        return "done" if push(c, dict(it, status="done", done_by="check")) else "failed"
+    return "added" if push(c, it) else "failed"
+
+def seed(c, ctx, cfg=None):
+    """Idempotent: a second run adds nothing (the keys exist)."""
+    n = {"added": 0, "done": 0, "exists": 0, "failed": 0}
+    for s in json.loads(SEED.read_text(encoding="utf-8")):
+        try: repo = repo_of(s["project"], cfg)
+        except KeyError as e: log(f"seed skipped: {e}"); n["failed"] += 1; continue
+        it = build(s["project"], repo, s.get("issue"), s["title_he"], s.get("steps_he", []), s.get("check", ""), s.get("kind", "step"), s["slug"])
+        n[add(c, it, ctx, record_done=True)] += 1
+    return n
+
+# ---------- the watchdog tick ----------
+def _st():
+    try: return json.loads(STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+def _save(s):
+    try: STATE.parent.mkdir(parents=True, exist_ok=True); STATE.write_text(json.dumps(s), encoding="utf-8")
+    except OSError: pass
+
+def daily_text(items, now):
+    """ONE line with the count per project; no titles, no secret values. '' when nothing is open over 24 h."""
+    old = [i for i in items if i.get("status") == "open" and now * 1000 - (i.get("created_at") or 0) > DAY * 1000]
+    if not old: return ""
+    per = {}
+    for i in old: per[i["project"]] = per.get(i["project"], 0) + 1
+    return "⏳ מחכה לך: " + " · ".join(f"{p} {n}" for p, n in sorted(per.items())) + f" (סה״כ {len(old)})"
+
+def weekly_text(items, notices):
+    """Sunday round: decisions the agents made by rule (each with 'לשנות') + the open KEEP items."""
+    lines = ["📋 סיכום שבועי"]
+    if notices: lines += ["החלטות שהסוכנים קיבלו לפי כלל (לשנות: ענה 'לשנות <מספר>'):"] + [f"{n}. {x.get('text_he', '')}" for n, x in enumerate(notices, 1)]
+    keep = [i for i in items if i.get("status") == "open" and i.get("kind") in KEEP_KINDS]
+    if keep: lines += ["פתוח אצלך:"] + [f"• [{i['project']}] {i['title_he']}" for i in keep]
+    return "\n".join(lines) if len(lines) > 1 else ""
+
+def israel_now(now):
+    from zoneinfo import ZoneInfo
+    from datetime import datetime
+    return datetime.fromtimestamp(now, ZoneInfo("Asia/Jerusalem"))
+
+def tick(now=None, send=None, ctx=None, c=None, notices=None):
+    """One pass: run every open item's check (a passing one closes with ONE '✓ title' line), answer 'עשיתי' taps, ping on new items,
+    the daily reminder, the Sunday 20:00 (Israel) weekly round. -> True when something failed. Never raises."""
+    now = time.time() if now is None else now
+    c = c or CM.conf()
+    if not c: return False
+    try:
+        if send is None:
+            import telegram; send = telegram.send
+        ctx = ctx or Ctx(now=now)
+        items = fetch(c, "open")
+        if items is None: return True
+        st, failed = _st(), False
+        for it in items:
+            if not it.get("check"): continue
+            r = run_item(it, ctx)
+            if r is True:
+                if close(c, it, "check"): send("✓ " + it["title_he"]); it["status"] = "done"
+                else: failed = True
+            elif it.get("tap_at") and r is not None and not it.get("missing"):
+                why = "לא מוכר לבדיקה אוטומטית" if r == "unknown" else "עדיין חסר"
+                push(c, dict(it, missing=why))
+        items = [i for i in items if i.get("status") == "open"]
+        seen = set(st.get("seen", []))
+        new = [i for i in items if i["key"] not in seen]
+        if new and seen: send(f"➕ מחכה לך ({len(items)})")
+        st["seen"] = sorted({i["key"] for i in items})
+        if now - st.get("daily", 0) >= DAY:
+            t = daily_text(items, now)
+            if t: send(t); st["daily"] = now
+        w = israel_now(now)
+        week = w.strftime("%G-%V")
+        if w.weekday() == 6 and w.hour >= 20 and st.get("weekly") != week:
+            if notices is None:
+                code, d = CM.http("GET", _u(c, "/api/console/notices"), c.get("read_key") or "")
+                notices = [n for n in d.get("notices", []) if n.get("at", 0) / 1000 > now - 7 * DAY] if code == 200 else []
+            t = weekly_text(items, notices)
+            if t: send(t)
+            st["weekly"] = week
+        _save(st)
+        return failed
+    except Exception as e:
+        log(f"tick failed: {type(e).__name__}: {e}"); return True
+
+# ---------- CLI ----------
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("add")
+    for f in ("project", "repo", "title"): a.add_argument("--" + f, required=(f != "repo"))
+    a.add_argument("--issue", type=int); a.add_argument("--steps", default=""); a.add_argument("--check", default=""); a.add_argument("--kind", default="step")
+    sub.add_parser("list"); sub.add_parser("seed"); sub.add_parser("tick")
+    args = ap.parse_args(argv)
+    c = CM.conf()
+    if not c: print("no ~/.oren/console.json", file=sys.stderr); return 2
+    if args.cmd == "list":
+        for i in fetch(c, "open") or []: print(f"{i['key']}  [{i['kind']}] {i['title_he']}  check={i.get('check') or '-'}")
+        return 0
+    if args.cmd == "seed": print(seed(c, Ctx())); return 0
+    if args.cmd == "tick": return 1 if tick(c=c) else 0
+    it = build(args.project, args.repo or repo_of(args.project), args.issue, args.title, args.steps, args.check, args.kind)
+    r = add(c, it, Ctx()); print(r, it["key"]); return 0 if r != "failed" else 1
+
+if __name__ == "__main__":
+    sys.exit(main())
