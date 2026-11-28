@@ -24,6 +24,7 @@
 - Tests of the question channel never ask the real owner (test chat, test key).
 
 ## Estimates (ETA) (#951)
+- Any time you write (handoff, state file, reply, comment): run `python3 tools/runner/israel_time.py` and copy its `YYYY-MM-DD HH:MM`. Never `TZ=Asia/Jerusalem date` (Git Bash has no tz database and prints UTC) and never UTC-to-Israel math by hand (#1092).
 - Never guess a time. Run `python3 tools/runner/eta.py <issue...>`: it prints the ETA with its basis and logs it (the nightly retro reports hit/miss).
 - ETA = now + (ready issues ahead / merges per hour, last 6 h) + (open "Blocked by" chain + itself) x median cycle of the last 20 merged issues of its kind.
 - Always say the basis in a few words ("3 ahead, ~4 merges/h, 1 cycle ~2 h -> today ~21:00"). No numbers = no estimate.
