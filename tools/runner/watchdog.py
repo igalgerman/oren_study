@@ -418,6 +418,11 @@ def console_tick():
     import console_mirror; importlib.reload(console_mirror)
     (BO.failed if console_mirror.tick() else BO.ok)("console", alert=tell)
 
+def console_msgs_tick():
+    """#887: console messages the owner confirmed -> inbox / inspector (shadow unless console_msgs = true), issue numbers back, projects list."""
+    import console; importlib.reload(console)   # no BO.due wait: a failed send is retried next tick (backoff only gives the one alert)
+    (BO.failed if console.tick(alarm=alarm) else BO.ok)("console_msgs", alert=tell)
+
 def todo_tick():
     """#895: owner to-do list: done checks per repo, 'עשיתי' taps, daily reminder, Sunday round. Bounded like every tick call."""
     if not BO.due("todo"): return
@@ -777,6 +782,7 @@ def tick():
         step("answers_tick", OQ.answers_tick, tell)
         step("qwin_tick", qwin_tick, ts)
         step("console_tick", console_tick)
+        step("console_msgs_tick", console_msgs_tick)  # #887
         step("resume_tick", resume_tick)
         step("check_lanes", check_lanes, ts)
         step("check_intake", check_intake, ts)
