@@ -269,7 +269,7 @@ def conflict_files(out):
 def integrate_with_resolve(integrate, resolve, max_rounds=2):
     """integrate() -> (rc, out); resolve(files) -> True when the worker merged main in and pushed.
     rc 2 (merge conflict), 5 (push rejected / CI timeout) or 6 (CI red after one rerun, #74) -> up to max_rounds resolve rounds, each followed by a retry.
-    Returns ('merged', out) | ('giveup', files, out) | ('failed', rc, out)."""
+    Returns ('merged', out) | ('giveup', files, out, rc) | ('failed', rc, out)."""
     files = []
     for rnd in range(max_rounds + 1):
         rc, out = integrate()
@@ -279,9 +279,16 @@ def integrate_with_resolve(integrate, resolve, max_rounds=2):
             return ("failed", rc, out)
         files = conflict_files(out) or files
         if rnd == max_rounds:
-            return ("giveup", files, out)
+            return ("giveup", files, out, rc)
         if not resolve(files):
             return ("failed", rc, out)
+
+def giveup_text(rc, files):
+    """Pure (#931): -> (kind, issue comment) of a giveup after the resolve rounds. Only rc 2 is a merge conflict; rc 6 lists CI check names (not files), rc 5 is a push failure."""
+    fl = ", ".join(files) or "(see log)"
+    if rc == 6: return "CI red", f"Runner: CI red after 2 fix rounds (not a merge conflict). Failing checks: {fl}"
+    if rc == 5: return "push failed", "Runner: the push or the CI wait failed after 2 rounds (not a merge conflict); see the run log."
+    return "merge conflicts", f"Runner: merge conflicts not resolved after 2 rounds. Conflicting files: {fl}"
 
 def integrate_failure(rc, out):
     """Pure (#302): the BLOCKED reason of a failed merge step: its own first output line, never a bare 'integrate.sh exit N'."""
@@ -2914,8 +2921,9 @@ def process_locked(issue, where="local"):
             stat(n, lane, "blocked")
             files = outcome[1]
             set_labels(n, add=stuck_labels(), remove=["in-progress"])     # #262: the orchestrator resolves, never the owner
-            gh("issue", "comment", str(n), "--body", redact("Runner: merge conflicts not resolved after 2 rounds. Conflicting files: " + (", ".join(files) or "(see log)")))
-            return "BLOCKED: merge conflicts after 2 resolve rounds"
+            kind_g, text_g = giveup_text(outcome[3], files)
+            gh("issue", "comment", str(n), "--body", redact(text_g))
+            return f"BLOCKED: {kind_g} after 2 resolve rounds"
         if outcome[0] == "failed":
             raise Blocked(integrate_failure(outcome[1], outcome[2]))
         with FileLock("integrate", wait=True, note=f"#{n} deploy"):

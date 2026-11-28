@@ -208,6 +208,15 @@ def _drive(results):
 (o, c) = _drive([(5, "commit/push failed"), (2, "CONFLICTS\na.js\n"), (0, "ok")]); assert o[0] == "merged" and (c["i"], c["r"]) == (3, 2)
 (o, c) = _drive([(2, "CONFLICTS\na.js\n")] * 3);                              assert o[0] == "giveup" and o[1] == ["a.js"] and (c["i"], c["r"]) == (3, 2)
 (o, c) = _drive([(4, "TESTS FAILED")]);                                      assert o[0] == "failed" and (c["i"], c["r"]) == (1, 0)   # not a conflict: no resolve
+# #931: a giveup after CI red / push failure was reported as "merge conflicts" with check names as "files" (#847 'tests, ci', #935 'tools')
+(o, c) = _drive([(6, "CI RED\ntests\nci\n")] * 3);                          assert o[0] == "giveup" and o[1] == ["tests", "ci"] and o[3] == 6
+(o, c) = _drive([(2, "CONFLICTS\ntools/runner/watchdog.py\n")] * 3);       assert o[3] == 2
+kind, txt = r.giveup_text(6, ["tests", "ci"])
+assert "CI red" in txt and "tests, ci" in txt and "Conflicting files" not in txt and "CI red" in kind
+kind, txt = r.giveup_text(2, ["tools/runner/watchdog.py"])
+assert "merge conflicts" in txt and "tools/runner/watchdog.py" in txt and kind == "merge conflicts"
+kind, txt = r.giveup_text(5, [])
+assert "push" in txt.lower() and "Conflicting files" not in txt
 def _bad(files): return False
 assert r.integrate_with_resolve(lambda: (2, "CONFLICTS\nx\n"), _bad, 2)[0] == "failed"                                        # resolver did not finish
 assert r.conflict_files("CONFLICTS (fix by hand, or send back to the lane):\nx/a.js\ny/b.css\n") == ["x/a.js", "y/b.css"]
