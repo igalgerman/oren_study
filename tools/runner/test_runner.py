@@ -2015,3 +2015,34 @@ _gp = [dict(number=1, statusCheckRollup=_gg, updatedAt="2026-11-26T09:50:00Z", h
 assert W.unreviewed_green(_gp, _n93) == [(1, 7, "a"), (4, 11, "")], W.unreviewed_green(_gp, _n93)
 assert W.unreviewed_green(_gp, _n93, owned={1}) == [(4, 11, "")]
 print("ok #1093 review gap")
+
+# #1093: review_gap_tick starts ONE review per head (non-blocking launch), also across a reload (state on disk); a new head starts again
+import tempfile, pathlib, importlib
+_d93 = pathlib.Path(tempfile.mkdtemp()); _f93 = _d93 / "review_gap.json"
+_heads = {"a": "a"}
+def _prs93(): return [dict(_gp[0], headRefOid=_heads["a"]), dict(_gp[1])]     # PR 1 unreviewed, PR 2 reviewed
+_sv93 = W.R.gh, W.alarm, W.windows, W.locked_issues
+_starts, _alarms = [], []
+def _gh93(*a, **k): return (0, json.dumps(_prs93())) if a[0] == "pr" else (0, "[]")
+def _launch93(n, task, cwd, name=None, **k): _starts.append((n, name)); return {"ok": True, "error": ""}
+def _fake93():
+    W.R.gh, W.windows, W.locked_issues = _gh93, (lambda: []), (lambda: set())
+    W.alarm = lambda rule, subj, text, info=False, every=None: _alarms.append((rule, subj, text))
+try:
+    _fake93()
+    W.review_gap_tick(now=_n93, launch=_launch93, seen_path=_f93)
+    assert _starts == [(7, "review-7")] and len(_alarms) == 1 and "started" in _alarms[0][2], (_starts, _alarms)
+    W.review_gap_tick(now=_n93, launch=_launch93, seen_path=_f93)                    # second tick: nothing
+    assert len(_starts) == 1 and len(_alarms) == 1
+    assert json.loads(_f93.read_text()) == {"1": "a"}, _f93.read_text()
+    importlib.reload(W); _fake93()                                                     # reload_self: module memory is gone, the file is not
+    W.review_gap_tick(now=_n93, launch=_launch93, seen_path=_f93)
+    assert len(_starts) == 1 and len(_alarms) == 1, (_starts, _alarms)
+    _heads["a"] = "b"                                                                  # new head sha -> a new review
+    W.review_gap_tick(now=_n93, launch=_launch93, seen_path=_f93)
+    assert len(_starts) == 2 and len(_alarms) == 2 and json.loads(_f93.read_text()) == {"1": "b"}
+    _bad = lambda *a, **k: {"ok": False, "error": "hc run exit 1"}                     # failed start: the alarm says so
+    _heads["a"] = "c"; W.review_gap_tick(now=_n93, launch=_bad, seen_path=_f93)
+    assert "cloud start failed: hc run exit 1" in _alarms[-1][2], _alarms[-1]
+finally: W.R.gh, W.alarm, W.windows, W.locked_issues = _sv93
+print("ok #1093 review_gap_tick once per head")

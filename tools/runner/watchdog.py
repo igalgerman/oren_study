@@ -1056,7 +1056,14 @@ def orch_idle_tick(now=None, ts=None):
 
 # ---------- #1093: a green PR gets its review at once; the merge lock is for the merge step only ----------
 REVIEW_GAP_MIN = 5
-_gap = {"seen": {}}
+REVIEW_GAP_SEEN = R.RUNS / "review_gap.json"   # {PR number: head sha reviewed}; on disk, so reload_self (module re-run) keeps it
+
+def _gap_issue(p):
+    """Issue number of PR p: lane/<n>, else the number its body names with remote.fixes (#792 ref rules); None when neither."""
+    import remote
+    m = re.match(r"^lane/(\d+)$", p.get("headRefName") or "")
+    if m: return int(m.group(1))
+    return next((int(n) for n in dict.fromkeys(re.findall(r"#(\d+)", p.get("body") or "")) if remote.fixes(p.get("body"), n)), None)
 
 def unreviewed_green(prs, now, owned=frozenset(), minutes=REVIEW_GAP_MIN):
     """Pure (#1093): open non-draft PRs, all checks green, no auto-merge, no VERDICT comment newer than the head commit, quiet for
@@ -1071,13 +1078,16 @@ def unreviewed_green(prs, now, owned=frozenset(), minutes=REVIEW_GAP_MIN):
         verdicts = [c.get("createdAt") or "" for c in p.get("comments") or [] if "VERDICT:" in (c.get("body") or "")]
         if verdicts and max(verdicts) >= head: continue                       # reviewed (ISO times compare as text)
         if _age_min(p.get("updatedAt") or p.get("createdAt"), now) < minutes: continue
-        m = re.match(r"^lane/(\d+)$", p.get("headRefName") or "") or re.search(r"(?:Fixes|Closes)\s+(?:\S+)?#(\d+)", p.get("body") or "", re.I)
-        out.append((p["number"], int(m.group(1)) if m else None, p.get("headRefOid") or ""))
+        out.append((p["number"], _gap_issue(p), p.get("headRefOid") or ""))
     return out
 
-def review_gap_tick(now=None, ts=None):
-    """#1093: every green PR with no review within REVIEW_GAP_MIN min gets ONE alarm and ONE cloud review per head, taking no lock."""
+def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
+    """#1093: every green PR with no review within REVIEW_GAP_MIN min gets ONE alarm and ONE cloud review per head, taking no lock.
+    The review starts with remote.launch (returns at once, window review-<n>; never the 180 s wait of remote.start inside the tick)."""
+    import remote
     now = now or time.time()
+    launch = launch or remote.launch
+    path = seen_path or REVIEW_GAP_SEEN
     rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,isDraft,labels,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,comments,commits")
     if rc: return
     prs = json.loads(out)
@@ -1085,11 +1095,20 @@ def review_gap_tick(now=None, ts=None):
     try: parked = {i["number"] for i in json.loads(out2)} if rc2 == 0 else set()
     except (ValueError, KeyError, TypeError): parked = set()
     owned = run_owned(prs, windows() if ts is None else ts, parked, locked_issues())
-    for pr, n, sha in unreviewed_green(prs, now, owned):
-        if _gap["seen"].get(pr) == sha: continue
-        _gap["seen"][pr] = sha
-        res = R.cloud_job(n, "review") if n else "no issue number for the PR"
+    try: seen = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError): seen = {}
+    todo = [g for g in unreviewed_green(prs, now, owned) if seen.get(str(g[0])) != g[2]]
+    for pr, n, sha in todo:
+        seen[str(pr)] = sha
+        if n:
+            s = launch(n, R.remote_review_prompt(n, pr), R.CFG.get("main_checkout", "."), name=f"review-{n}")
+            res = f"started (window review-{n})" if s.get("ok") else f"cloud start failed: {s.get('error', '?')}"
+        else: res = "no issue number for the PR"
         alarm("REVIEW-GAP", f"pr-{pr}", f"WATCHDOG (#1093): green PR #{pr} had no review after {REVIEW_GAP_MIN} min; cloud review: {res}")
+    open_nums = {str(p["number"]) for p in prs}
+    seen = {k: v for k, v in seen.items() if k in open_nums}                  # closed PRs drop out
+    try: path.parent.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(seen), encoding="utf-8")
+    except OSError: pass
 
 def lock_tick(now=None):
     now = now or time.time()
