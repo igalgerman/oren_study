@@ -6,8 +6,10 @@ A failed trigger: the job ends red with ONE line and ONE comment on #528 (the ai
 import json, os, sys, time, urllib.request, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cloud_trigger as T
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import projects as _P   # #956: the repo name lives only in projects.toml
 
-REPO, ISSUE = "igalgerman/oren_study", 528
+REPO, ISSUE = _P.repo_for("infra"), 528
 FAIL_MARK = "<!-- cloud-clock-failed #857 -->"
 REPEAT_H = 6
 PROMPTS = {
