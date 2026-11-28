@@ -1,25 +1,18 @@
 # orchestrator state (rolling handoff, #923)
 
 ## Now
-- One dispatcher (#953 merged): code -> runner issue; non-code -> executor `TASK <id> [mode]`. Executor makes no PRs.
-- Guard hook works on the PC (#1046 merged). False positive on read queries: #1058.
+- 2026-11-28 ~22:40: weekly usage burns about twice the sustainable rate; control sessions and sub-agents drive it. Keep turns tiny, act only on what needs action, no polling.
+- One dispatcher for code; inspector may send non-code tasks straight to the executor.
 
 ## Open threads
-- Executor has one private analysis task for the owner; relay its file path when done, then file the neutral bug and logging issues it sends.
-- #1059 (P1 express) local file overwrite in a tool; hold further fetches until merged.
-- #796 owner setup: do not ask until #791 is merged (a script it needs is missing).
-- #935 restart bugs (shell left in a control tab; >2 min). #127 stale code in long processes.
-- #1051 skills wiring, #1057 silent cloud worker, #948 status line, #895 owner to-do list: ready.
-- #784 parked on purpose (#1028 filed for the repeated notice).
+- #1122 P0 running: core issues cannot start until it merges (then #1072, #791, #815).
+- #1055 (#873) held until the owner approves the #1033 design (question sent, --gates 1033).
+- #1093 / PR #1101 and PR #1091: awaiting review verdicts; merge with merge.py on PASS of the current head.
+- #1116 (usage projection, P1), #1103 split (#1104..#1110), board #1119/#1120/#1121.
+- Owner setup #796: not before #791 is merged.
 
 ## Decisions
-- #904 merged: no-automerge / owner-merge PRs merge via merge.py only with the owner merge-OK for the reviewed head; never remove the label by hand to get around it.
-- governor_ceiling 24, max_core 8.
-- Never hand-merge a head newer than its review unless later commits are only merges of main; T1+ needs TEST: PASS.
+- Never hand-merge a head newer than its review unless later commits only merge main; T1+ needs TEST: PASS.
 - merge.py may only arm auto-merge: confirm merged=true.
-- Cloud start 'no output' from run.cmd usually still creates the session.
-- run.cmd <n> by hand can open local workers; prefer unblocking labels, --cloud-review, --cloud-fix.
-
-## Next
-1. Relay the analysis path to the owner.
-2. Watch STUCK notes (transient gate reads: remove blocked + needs-orchestrator).
+- no-automerge / owner-merge: merge.py checks the owner merge-OK; do not remove labels.
+- Do not edit .runs/owner_q.json (denied by permissions).
