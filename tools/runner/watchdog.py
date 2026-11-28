@@ -482,6 +482,10 @@ def sync_tick():
     info = {}
     msg = R.sync_main(info=info)
     mainsync.after_sync(info, time.time(), say=lambda t: alarm("SYNC", "", t), log=log)
+    game = R.CFG.get("game_checkout")                      # #793: the GAME checkout cloud starts use as cwd is kept current the same way
+    if game:
+        ginfo = {}; R.sync_main(info=ginfo, checkout=game)
+        mainsync.after_game(ginfo, time.time(), say=lambda t: alarm("SYNC", "", t), log=log, path=game)
     k, net_now = net_streak(_net, "sync", msg)
     if k:
         _sync["last"] = 0.0

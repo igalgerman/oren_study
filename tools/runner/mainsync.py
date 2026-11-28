@@ -18,7 +18,7 @@ RECOVER = "tools/runner/recover.py"
 READS = {"CLAUDE.md": ("orchestrator", "inbox"), "ORCHESTRATOR.md": ("orchestrator",)}   # file -> sessions that read it at start
 
 # ---------- pure ----------
-def health(st, info, now):
+def health(st, info, now, path=None):
     """Pure: -> (new state, alarm text or None). info from R.sync_main: act pull|none|skip|fail|net, behind (None = unknown), why, dirty."""
     st, act, behind = dict(st), info.get("act"), info.get("behind")
     if act in ("pull", "none") or behind == 0:
@@ -32,12 +32,12 @@ def health(st, info, now):
     if not (late or st.get("skips", 0) >= SKIPS) or now - st.get("alarmed", -1e18) < AGAIN_MIN * 60:
         return st, None
     st["alarmed"] = now
-    parts = [f"MAIN SYNC (#326): the main checkout {R.MAIN_CHECKOUT} is "
+    parts = [f"MAIN SYNC (#326): the {"game" if path else "main"} checkout {path or R.MAIN_CHECKOUT} is "
              + (f"{st['behind']} commits behind origin/main" if st.get("behind") else "not synced with origin/main")
              + f" for {int((now - st['since']) / 60)} min"]
     if st.get("skips"): parts.append(f"sync skipped {st['skips']} times in a row: {st.get('why') or '?'}")
     if st.get("dirty"): parts.append("dirty files: " + ", ".join(st["dirty"][:20]) + (" ..." if len(st["dirty"]) > 20 else ""))
-    parts.append("commit, stash or revert them in the main checkout; the watchdog then fast-forwards it by itself")
+    parts.append(f"commit, stash or revert them in the {'game' if path else 'main'} checkout; the watchdog then fast-forwards it by itself")
     return st, ". ".join(parts) + "."
 
 def reload_plan(files, old_inbox, new_inbox):
@@ -107,6 +107,13 @@ def status_of(name):
     if d.get("state") != "live": return ""
     s = d.get("status") or {}
     return s.get("state") if isinstance(s, dict) else s
+
+def after_game(info, now, say, log, path):
+    """#793: the GAME checkout (config `game_checkout`) gets the same behind / dirty alarm; no reloads (nothing reads its prompts)."""
+    st = load()
+    st["game_health"], alarm = health(st.get("game_health") or {}, info, now, path=path)
+    if alarm: say(alarm); log(alarm)
+    save(st)
 
 def after_sync(info, now, say, log):
     """After one sync: health alarm (say = orchestrator + inspector) and, after a pull, the reload sends to queue."""

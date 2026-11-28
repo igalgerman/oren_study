@@ -33,6 +33,10 @@ Every ticket also gets exactly one lane label, so parallel sessions don't collid
 
 The owner's lane (panel "YOUR LANE") shows only `ready-for-human` and `needs-triage`. The observer (`tools/runner/observer.py`) checks this every `observer_minutes`.
 
+## Route labels (#793)
+
+One rule picks the repo a cloud session works in (`repos.route`): `core` is always GAME; otherwise one label decides: `game` -> GAME, `infra` (or none) -> INFRA. Triage sets it at intake. A session that finds no files to change ends with `RESULT: STUCK wrong repo`; the runner flips the label once (`route-flipped`) and restarts; a second time goes to the orchestrator. Game starts use `game_checkout` (config.toml) as cwd.
+
 ## Priority labels
 
 `P0` urgent, `P1` high, `P2` normal (default when missing), `P3` low. Tiers (#437): `tier-1` (default, no label), `tier-2`, `tier-3` — a later round of work; the owner's 26 Nov game picks are `tier-2`.

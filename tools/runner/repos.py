@@ -27,6 +27,25 @@ def both(infra=None, game=None):
     infra, game = INFRA if infra is None else infra, GAME if game is None else game
     return [infra] + ([game] if game and game != infra else [])
 
+FLIPPED = "route-flipped"   # #793: set once the runner has turned a wrong route around
+
+def route(labels, game=None, infra=None):
+    """#793: the ONE routing rule -> the repo (INFRA or GAME name) a session for an issue works in.
+    `core` is always GAME; otherwise one label decides: `game` -> GAME, `infra` (or none) -> INFRA. One-repo mode (no GAME): INFRA."""
+    game, infra = GAME if game is None else game, INFRA if infra is None else infra
+    labels = set(labels or ())
+    return game if game and ("core" in labels or "game" in labels) else infra
+
+def flip_route(labels, game=None, infra=None):
+    """#793: a session found no files to change (`RESULT: STUCK wrong repo`): -> (labels to add, labels to remove) that move the issue to the
+    other repo, or None when it was flipped once already (the orchestrator decides then) or there is no second repo. A `core` issue never flips."""
+    game = GAME if game is None else game
+    labels = set(labels or ())
+    if not game or FLIPPED in labels: return None
+    if "core" in labels: return None
+    to_game = route(labels, game, infra) != game
+    return ([FLIPPED, "game" if to_game else "infra"], ["infra" if to_game else "game"])
+
 def closes_ref(n, infra=None):
     """#792: the full cross-repo reference for a PR body written in GAME: 'Closes owner/infra#n' (a bare '#n' there is a GAME number)."""
     return f"Closes {INFRA if infra is None else infra}#{n}"
