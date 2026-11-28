@@ -2046,3 +2046,17 @@ try:
     assert "cloud start failed: hc run exit 1" in _alarms[-1][2], _alarms[-1]
 finally: W.R.gh, W.alarm, W.windows, W.locked_issues = _sv93
 print("ok #1093 review_gap_tick once per head")
+
+# ---- #911 third round: a pass runs under no_wait (it holds pass.lock), head_oid reads without -q ----
+import ghcache as _gc
+_seen = []
+assert _gc.waiting_allowed()
+assert r.one_pass(lambda: _seen.append(_gc.waiting_allowed()) or 0) == 0 and _seen == [False], "one_pass: a rate limit never makes the pass wait inside the lock"
+assert _gc.waiting_allowed(), "outside a pass waiting is allowed again"
+_calls_h = []
+_gh = r.gh
+r.gh = lambda *a, **k: (_calls_h.append(a), (0, '{"headRefOid": "abc123\\n"}'))[1]
+try:
+    assert r.head_oid(7) == "abc123" and _calls_h == [("pr", "view", "7", "--json", "headRefOid")], _calls_h
+finally: r.gh = _gh
+print("ok #911 one_pass no_wait, head_oid without -q")
