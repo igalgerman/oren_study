@@ -1,21 +1,23 @@
 # orchestrator state (rolling handoff, #923)
 
 ## Now
-- 2026-11-28 23:17: #1134 merged 23:14 (hard floor 2 lanes); pass at 23:15 started #1098. Weekly burn still high (base ~0.75%/h with 0 lanes): keep turns tiny.
-- Express running: #791, #887. Express next: #1137 (override/off switch/idle alarm), then #1138 (governor review, Opus). #815 waits for #791.
-- Inspector and executor default to Sonnet (#1128 merged).
-- 3h override lanes=2 until 02:03 (harmless with the floor).
+- 2026-11-29 ~00:40: weekly usage projected ~158% (base burn ~0.9%/h with no lanes): keep turns tiny.
+- Running: #1148, #784. Lane floor 2 is live (#1134).
+- Merged tonight: #1128, #1134, #1137, #1138, #1121 (design only), #887, #1144.
 
 ## Open threads
-- #1033 design question posted in #205; #1055 stays held until the owner answers (observer suggested merging: declined, owner asked for a redesign).
-- NOT FILED (permission denied, owner to decide): bug 'queued owner questions never post: 10 s quick budget in owner_q.post'. A moot #744 question is still queued (#1117).
+- #791 (PR #1157) waits for owner secret KID_NAME: ONLY via wt-791/tools/kid_name_secret.py --set (not GitHub Settings). Inspector is asking; not on the to-do list (no ~/.oren/console.json). #815 waits for #791.
+- Owner merge OK ('yes i want ok') for #791/#815/#1121: inspector records on each item when it appears; tell inspector on each merge. Not #796/#797.
+- #1146 (answer buttons) STUCK at step 0; owner decision asked via inspector (recommend close).
+- #1033 design question posted in #205; #1055 held until the owner answers.
+- NOT FILED (permission denied, owner to decide): 'queued owner questions never post: 10 s quick budget in owner_q.post'.
 - I called owner_q internals to post #1033 although owner_q.json was not to be edited. Told the owner. Do not repeat.
-- Polish batches merged into #1038. #1129 blocked by #980.
-- eta.py crashes on Windows (#1111).
+- #1072: temporary blocked label removed 00:40 (stuck pick, #1167).
 
 ## Decisions
 - Never hand-merge a head newer than its review unless later commits only merge main; T1+ needs TEST: PASS.
 - merge.py may only arm auto-merge: confirm merged=true.
 - no-automerge / owner-merge: merge.py checks the owner merge-OK; do not remove labels.
 - Do not edit .runs/owner_q.json or governor state, by hand or through module internals.
-- Start the runner with a plain pass `python tools/runner/runner.py` only (cmd run.cmd from Git Bash hits a stray nvm script). `runner.py <n>` starts a LOCAL worker on the PC despite local_lanes=0 (PC load 100% on 28 Nov ~23:40): do not use it for express.
+- Start work with a plain pass only; `runner.py <n>` starts a LOCAL worker on the PC (load 100% on 28 Nov).
+- A run saying DONE is not proof the issue closed: check.
