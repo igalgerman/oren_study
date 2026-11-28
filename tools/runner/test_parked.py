@@ -203,4 +203,22 @@ w = world(lists, {350: [cm(1, f"- n{k}") for k in range(11)]}); g0 = w["gh"]
 w["gh"] = lambda *a: (1, "boom") if a[:2] == ("issue", "edit") else g0(*a)
 run_tick(w)
 assert any(a[:3] == ("issue", "close", "2001") for a in w["calls"]), w["calls"]      # the carried list is closed again: the notes stay in #350
+assert (P.R.RUNS / "polish-core.num").read_text() == "2001"                            # the new list is cached, as post_polish does
+# a failed edit with a collecting list deletes the carried comment through the real `gh api` runner (R.run, no --repo)
+lists = [due(360, "core", ["later"], c=40), due(361, "core", ["later"], c=2)]
+w = world(lists, {360: [cm(1, f"- n{k}") for k in range(11)], 361: []}); g0 = w["gh"]
+w["gh"] = lambda *a: ((1, "boom") if a[:2] == ("issue", "edit") else
+                      (0, "https://github.com/o/r/issues/361#issuecomment-777") if a[:2] == ("issue", "comment") else g0(*a))
+runs, run0 = [], P.R.run
+def rec_run(cmd, **kw):
+    runs.append(cmd)
+    return (0, "") if "DELETE" in cmd else w["api"](cmd[2])
+P.R.run = rec_run
+try: P.tick(w["gh"], [].append, lambda s: None, now=now, questions=lambda: set(), st={})   # api=None: the production path
+finally: P.R.run = run0
+dels = [c for c in runs if "DELETE" in c]
+assert dels == [["gh", "api", "-X", "DELETE", f"repos/{P.R.REPO}/issues/comments/777"]], runs
+assert not any("--repo" in c for c in runs), runs
+assert not any(a[:2] == ("api",) or a[:1] == ("api",) for a in w["calls"]), w["calls"]   # never through R.gh
+P.AT_FILE.unlink(missing_ok=True)
 print("ok #978 parked (reopened)")

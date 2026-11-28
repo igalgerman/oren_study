@@ -117,9 +117,13 @@ def split_list(i, comments):
     head = "Rolling list of BLUE review notes (polish only), first batch.\n\n## Notes for this PR\n" + "\n".join(ls[:POLISH_PR])
     return head, ls[POLISH_PR:]
 
+def _api(api):
+    """The `gh api` runner: injected (tests) or R.run. Never R.gh: it adds --repo and `gh api` rejects that (#978)."""
+    return api or (lambda *a: R.run(["gh", "api", *a]))
+
 def list_comments(n, api=None):
     """All comments of issue n (pages of 100, #978), or None when unreadable. `gh api` takes no --repo (R.gh would add it)."""
-    api = api or (lambda *a: R.run(["gh", "api", *a]))
+    api = _api(api)
     out, page = [], 1
     while True:
         rc, text = api(f"repos/{R.REPO}/issues/{n}/comments?per_page=100&page={page}")
@@ -185,9 +189,9 @@ _BUSY = {"ready-for-agent", "in-progress"}
 def _last_at(st, disk=False):
     """When the tick last ran: the in-memory state or (production: no injected state) the file, whichever is newer; a missing or broken file = never."""
     if not disk: return st.get("at", 0)
-    try: disk = float(json.loads(AT_FILE.read_text()).get("at", 0))
-    except (OSError, ValueError, TypeError, AttributeError): disk = 0
-    return max(st.get("at", 0), disk)
+    try: saved = float(json.loads(AT_FILE.read_text()).get("at", 0))
+    except (OSError, ValueError, TypeError, AttributeError): saved = 0
+    return max(st.get("at", 0), saved)
 
 def _mark(st, now, disk=False):
     st["at"] = now
@@ -195,7 +199,7 @@ def _mark(st, now, disk=False):
     try: R.RUNS.mkdir(exist_ok=True); AT_FILE.write_text(json.dumps({"at": now}))
     except OSError: pass
 
-def _carry(gh, i, rest, collecting):
+def _carry(gh, i, rest, collecting, api=None):
     """Put `rest` (note lines) into the ONE collecting list of the lane (a comment) or, when none, a new list.
     -> undo() callable, or None when it failed (then the caller leaves the list as it was: no note lost, #978)."""
     text = "\n".join(rest)
@@ -203,11 +207,14 @@ def _carry(gh, i, rest, collecting):
         rc, out = gh("issue", "comment", str(collecting["number"]), "--body", text)
         if rc: return None
         m = re.search(r"issuecomment-(\d+)", out or "")
-        return lambda: m and gh("api", "-X", "DELETE", f"repos/{R.REPO}/issues/comments/{m[1]}")
+        return lambda: m and _api(api)("-X", "DELETE", f"repos/{R.REPO}/issues/comments/{m[1]}")
     rc, out = gh("issue", "create", "--title", i["title"], "--label", _lane(i), "--label", "later",
                  "--body", "Rolling list of BLUE review notes (polish only), carried over from #%d.\n\n" % i["number"] + text)
     m = re.search(r"/issues/(\d+)", out or "")
     if rc: return None
+    if m:                                                  # same cache as post_polish: a note right after this finds the new list (search lags)
+        try: R.RUNS.mkdir(exist_ok=True); (R.RUNS / f"polish-{_lane(i)}.num").write_text(m[1])
+        except OSError: pass
     return lambda: m and gh("issue", "close", m[1], "--comment", f"Promotion of #{i['number']} failed: the notes stay there.")
 
 def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=None, api=None, alarm=None):
@@ -238,7 +245,7 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
         with R._POLISH_LOCK:                               # same lock as post_polish: no new list while a note is being posted
             if rest:                                       # the rest goes into the lane's ONE collecting list first, so no note is lost
                 others = [x for x in polish if x is not i and _lane(x) == lane and not _BUSY & set(x["labels"])]
-                undo = _carry(gh, i, rest, max(others, key=lambda x: x["number"], default=None))
+                undo = _carry(gh, i, rest, max(others, key=lambda x: x["number"], default=None), api)
                 if undo is None: continue
             rc, _ = gh("issue", "edit", str(i["number"]), "--add-label", "ready-for-agent", "--add-label", "P3", "--remove-label", "later",
                        "--body", with_acceptance(head or i.get("body"), POLISH_PR if head else None))
