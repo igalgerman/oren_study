@@ -564,6 +564,10 @@ def _wk(h):
         if isinstance(b, dict) and b.get("kind") == "seven_day" and b.get("pct") is not None: return float(b["pct"])
     return None
 
+BURN_FIT_MIN_POINTS = float(CFG.get("burn_fit_min_points", 3))     # #988: week-% the week must have moved since the reset before fitting
+BURN_B_FLOOR, BURN_B_CEIL = 0.02, 2.0
+_BURN_LOGGED = set()                                                # #988: floor/ceiling logged once per kind (cleared when a fit is fine)
+
 def burn_fit(hist, now, g=None):
     """Pure (#709): samples [{at, week, pct, reset, wlanes, ...}] -> {b, b0, k, fit} from the last 6 h by least squares.
     Per pair of passes: dWeek = b*wlanes*dt + b0*dt (b = week-% per weighted busy lane-hour, b0 = base burn %/h of owner chats and control
@@ -572,7 +576,10 @@ def burn_fit(hist, now, g=None):
     g = {**GOV, **(g or {})}
     out = {"b": g["b"], "b0": g["b0"], "k": g["k"], "fit": False}
     s = sorted((h for h in hist or [] if now - FIT_WINDOW_S <= h.get("at", 0) <= now and _wk(h) is not None), key=lambda h: h["at"])
+    for i in range(len(s) - 1, 0, -1):                          # #988: only the samples since the last weekly reset
+        if _wk(s[i]) < _wk(s[i - 1]): s = s[i:]; break
     if len(s) < 3 or s[-1]["at"] - s[0]["at"] < FIT_MIN_S: return out
+    if _wk(s[-1]) - _wk(s[0]) < BURN_FIT_MIN_POINTS: return out  # #988: integer week % has not moved enough yet: the priors
     rows = []                                                   # (dt, wl*dt, dweek, d5h or None)
     for a, c in zip(s, s[1:]):
         dt = (c["at"] - a["at"]) / 3600; dw = _wk(c) - _wk(a)
@@ -585,7 +592,12 @@ def burn_fit(hist, now, g=None):
     det = sxx * szz - sxz ** 2
     if len(rows) < 3 or det <= 1e-9 * max(1.0, sxx * szz): return out        # no variation in the busy lanes: b and b0 cannot be told apart
     b, b0 = (sxy * szz - szy * sxz) / det, (sxx * szy - sxz * sxy) / det
-    out.update(b=max(0.02, b), b0=max(0.0, b0), fit=True)
+    if b <= BURN_B_FLOOR or b > BURN_B_CEIL:                    # #988: a fit on the floor/ceiling is noise: the priors, logged once
+        key = "floor" if b <= BURN_B_FLOOR else "ceiling"
+        if key not in _BURN_LOGGED:
+            _BURN_LOGGED.add(key); log_line(f"burn_fit hit the {key} (b {b:.3f}): using the priors b {out['b']} b0 {out['b0']}")
+        return out
+    out.update(b=b, b0=max(0.0, b0), fit=True)
     kk = [(r[2], r[3]) for r in rows if r[3] is not None and r[2] > 0 and r[3] >= 0]
     if kk and sum(w * w for w, _ in kk) > 0: out["k"] = max(1.0, sum(w * d for w, d in kk) / sum(w * w for w, _ in kk))
     return out
