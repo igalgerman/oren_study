@@ -23,21 +23,29 @@ def due(job, now=None, path=None):
     now = time.time() if now is None else now
     return now >= float(load(path).get(job, {}).get("next", 0))
 
-def failed(job, now=None, alert=None, path=None):
-    """A try failed: wait longer next time; alert only on the first failure."""
+def failed(job, now=None, alert=None, path=None, quiet_min=None):
+    """A try failed: wait longer next time. Default: alert only on the first failure. #1098 quiet_min: alert ONCE, only when the
+    job has been failing for quiet_min minutes or its wait reached 8 min; the text names the real next retry time."""
     now = time.time() if now is None else now
     st = load(path); e = st.get(job) or {"fails": 0}
     e["fails"] = int(e.get("fails", 0)) + 1
+    e.setdefault("since", now)
     e["next"] = now + delay_min(e["fails"]) * 60
+    if quiet_min is None: send = e["fails"] == 1
+    else: send = not e.get("alerted") and (now - e["since"] >= quiet_min * 60 or delay_min(e["fails"]) >= 8)
+    if send: e["alerted"] = True
     st[job] = e; _save(st, path)
-    if e["fails"] == 1 and alert: alert(f"WATCHDOG: {job} started failing; retrying with backoff (2, 4, 8 ... 60 min)")
+    if send and alert:
+        if quiet_min is None: alert(f"WATCHDOG: {job} started failing; retrying with backoff (2, 4, 8 ... 60 min)")
+        else: alert(f"WATCHDOG: {job} failing since {time.strftime('%H:%M', time.localtime(e['since']))}; next retry {time.strftime('%H:%M', time.localtime(e['next']))}")
 
-def ok(job, now=None, alert=None, path=None):
-    """A try worked: reset; one alert only if the job was failing."""
+def ok(job, now=None, alert=None, path=None, quiet_min=None):
+    """A try worked: reset; one alert only if the job was failing (#1098 quiet_min: only if the failing alert was sent)."""
     st = load(path)
     if job not in st: return
+    was = st[job].get("alerted")
     del st[job]; _save(st, path)
-    if alert: alert(f"WATCHDOG: {job} recovered")
+    if alert and (quiet_min is None or was): alert(f"WATCHDOG: {job} recovered")
 
 def lines(now=None, path=None):
     """Dashboard lines for jobs that are backing off."""
