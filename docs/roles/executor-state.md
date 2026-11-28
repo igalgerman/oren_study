@@ -23,3 +23,6 @@
 - Branch prune 412 deleted, backup reports/branch-backup-2026-11-28.tsv; delete_branch_on_merge on.
 - Watchdog restarted alone twice (for #942 and #945), exactly one live; inbox restart real-run test PASS.
 - Health check, PC resource table, #240 checkpoint, #1051 skill audit, herdr research, board options v1-v3 (private artifact, never share), work map v4 (private artifact).
+
+## Update 2026-11-28 22:43
+- Restarted from handoff. Filed #1129 (P3 docs: stale max_core number); closes the FLOW.md follow-up thread above.
