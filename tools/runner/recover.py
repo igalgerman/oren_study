@@ -9,7 +9,7 @@ The WHOLE recovery after a restart (planned freeze #139, or a crash), in order:
   6. starts the watchdog when missing (it starts the runner passes), then reports in ONE issue comment (recover_issue) and to the orchestrator
 Also (#27, also with --open): herdr's sound setting from sounds.py (blocked and done sound different).
 Usage: python recover.py [--install | --open]   (--open = tools/orchestrator.cmd, #25: steps 1-4 + watchdog only)"""
-import json, os, re, shutil, sys, time
+import json, os, re, shutil, sys, time, uuid
 import repos
 from pathlib import Path
 
@@ -37,15 +37,16 @@ def ensure_handoff(path, template):
     p.write_bytes(Path(template).read_bytes())
     return True
 
-def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None):
+def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None):
     """-> (cwd, argv) of the program for orchestrator / inbox / inspector / executor / watchdog."""
     mc = str(main_checkout)
     hl = lambda r, p: HANDOFF_LINE.format(role=r) + " " + p
     pd = ["--plugin-dir", str(model_dir)] if model_dir else []   # #850: the model + usage status line (not the orchestrator: it has oren-lanes)
-    return {"orchestrator": (mc, [claude, "--model", "sonnet", "--remote-control", "oren-orchestrator", "--plugin-dir", str(plugin_dir), hl("orchestrator", ORCH_PROMPT)]),
-            "inbox": (mc, [claude, "--model", "sonnet", "--remote-control", "oren-inbox", *pd, hl("inbox", INBOX_PROMPT)]),
-            "inspector": (str(Path(mc).parent), [claude, "--model", "opus", "--remote-control", "oren-inspector", *pd, hl("inspector", INSPECTOR_PROMPT)]),
-            "executor": (mc, [claude, "--model", "opus", "--remote-control", "oren-executor", *pd, hl("executor", EXECUTOR_PROMPT)]),
+    sid = ["--session-id", session_id] if session_id else []   # #924: we know the transcript file of this session
+    return {"orchestrator": (mc, [claude, *sid, "--model", "sonnet", "--remote-control", "oren-orchestrator", "--plugin-dir", str(plugin_dir), hl("orchestrator", ORCH_PROMPT)]),
+            "inbox": (mc, [claude, *sid, "--model", "sonnet", "--remote-control", "oren-inbox", *pd, hl("inbox", INBOX_PROMPT)]),
+            "inspector": (str(Path(mc).parent), [claude, *sid, "--model", "opus", "--remote-control", "oren-inspector", *pd, hl("inspector", INSPECTOR_PROMPT)]),
+            "executor": (mc, [claude, *sid, "--model", "opus", "--remote-control", "oren-executor", *pd, hl("executor", EXECUTOR_PROMPT)]),
             "watchdog": (mc, [python, str(watchdog)])}[name]
 
 def hc_run_args(name, cwd, argv, space_id=""):
@@ -270,11 +271,22 @@ def start_control(R, name, space_id=None):
     if name == "inspector":
         try: ensure_handoff(R.CFG.get("inspector_handoff", "C:/work/Oren_study/INSPECTOR_HANDOFF.md"), Path(mc) / "docs" / "roles" / "INSPECTOR_HANDOFF.template.md")
         except OSError as e: print("handoff not created:", e)
+    sid = str(uuid.uuid4()) if name in CONTROL else None
     cwd, argv = control_argv(name, mc, Path(mc) / "tools" / "mods" / "oren-lanes", shutil.which("claude") or "claude",
-                             sys.executable, R.HERE / "watchdog.py", Path(mc) / "tools" / "mods" / "oren-model")
+                             sys.executable, R.HERE / "watchdog.py", Path(mc) / "tools" / "mods" / "oren-model", session_id=sid)
+    if sid: record_session(R.RUNS, name, sid, cwd)
     rc, out = R.hc(*hc_run_args(name, cwd, argv, space_id), timeout=60)
     print(name, out.strip()[:200])
     return rc
+
+def record_session(runs, role, session, cwd, now=None):
+    """#924: .runs/control_sessions.json {role: {session, cwd, started}} so the watchdog knows each role's transcript."""
+    p = Path(runs) / "control_sessions.json"
+    try: d = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError): d = {}
+    d[role] = {"session": session, "cwd": str(cwd), "started": now or time.time()}
+    try: p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(d), encoding="utf-8")
+    except OSError: pass
 
 BUSY_STATES = ("working", "blocked")
 DEFAULT_BUSY_PATTERNS = [r"running in the background", r"\d+ (?:background )?(?:tasks?|agents?) running"]
@@ -323,9 +335,8 @@ def refresh(role, d):
     d["tell"]("orchestrator" if role == "inspector" else "inspector", f"REFRESH: {role} restarted fresh from its handoff")
     return (0 if rc == 0 else 1), line
 
-def refresh_cmd(role):
-    R = _R()
-    if role not in CONTROL: print(f"usage: recover.py refresh <{'|'.join(CONTROL)}>"); return 2
+def refresh_role(R, role):
+    """The ONE real refresh (#923), used by `recover.py refresh <role>` and by the watchdog's handoff_tick (#924). -> (rc, line)"""
     import handoff
     def find(r):
         for t in R.hc_json("ls", "--all", "--json").get("terminals", []):
@@ -333,11 +344,16 @@ def refresh_cmd(role):
         return None
     def log(m):
         handoff._log(R.RUNS, m)
-    rc, line = refresh(role, dict(hc=lambda *a: R.hc(*a, timeout=60), find=find, start=lambda r: start_control(R, r),
+    return refresh(role, dict(hc=lambda *a: R.hc(*a, timeout=60), find=find, start=lambda r: start_control(R, r),
         live_file=handoff.live_path(role, R.RUNS), queue=R.CFG.get("executor_queue", ""),
         patterns=R.CFG.get("handoff_busy_patterns", DEFAULT_BUSY_PATTERNS), wait_min=float(R.CFG.get("handoff_wait_min", 5)),
         now=time.time, sleep=time.sleep, tell=lambda to, text: R.hc("send", to, text, timeout=30), log=log,
         state_file=R.RUNS / "handoff.json"))
+
+def refresh_cmd(role):
+    R = _R()
+    if role not in CONTROL: print(f"usage: recover.py refresh <{'|'.join(CONTROL)}>"); return 2
+    rc, line = refresh_role(R, role)
     print(line); return rc
 
 def main():
