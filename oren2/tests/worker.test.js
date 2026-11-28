@@ -477,6 +477,9 @@ const path = require('path');
     ok('console: bad body -> 400', (await c('/question', 'push-k', { ...Q, key: 'a b' })).status === 400 && (await c('/question', 'push-k', { ...Q, gates: ['x'] })).status === 400);
     ok('console: notice create + list', (await c('/notice', 'push-k', { repo: Q.repo, project: 'oren', text_he: 'הודעה' })).status === 200 && (await (await c('/notices', 'read-k')).json()).notices[0].text_he === 'הודעה');
     ok('console: no key configured -> 403', (await m.default.fetch(new Request('https://oren.test/api/console/questions', { headers: { 'x-console-key': 'x' } }), { ...cenv, CONSOLE_READ_KEY: undefined })).status === 403); }
+  // #994: the daily 400 go to what Oren meets first (home + daily path, journey, city, static); each text once, earliest tier wins
+  { const PG = require('../cf/tools/pregen.js'); const o = PG.prioritise([['דַּף הַבַּיִת', 'מִשִׂימָה'], ['עוֹלָם', 'מִשִׂימָה'], [{ t: 'hello', v: 'en-US-Chirp3-HD-Despina', r: 0.85 }], ['סוֹף']]).map(PG.txt);
+    ok('pregen order: daily path first, then journey, city, static; no duplicates', o.join('|') === 'דַּף הַבַּיִת|מִשִׂימָה|עוֹלָם|hello|סוֹף', o.join('|')); }
   globalThis.fetch = realFetch;
   L.finish('worker', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT worker 0 1'); process.exitCode = 1; });

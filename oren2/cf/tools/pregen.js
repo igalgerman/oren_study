@@ -31,6 +31,9 @@ const norm = x => { if (!x) return null; const o = typeof x === 'string' ? { t: 
 const post = async (u, body) => { const r = await fetch(SITE + u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); return r.json(); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const arg = a => process.argv.includes(a);
+/* #994 the daily 400 go to what Oren meets first: tiers in play order (home + daily path, then the journey, then the city and arcade,
+   then the static lists), each text once, at its earliest tier. Order only, no play data. */
+const prioritise = tiers => { const seen = new Set(), out = []; for (const t of tiers) for (const x of t) { const c = norm(x); if (c && !seen.has(idOf(c))) { seen.add(idOf(c)); out.push(c); } } return out; };
 
 /* a pure-data array literal from a source file: const NAME=[ ... ]; */
 function literal(file, name) {
@@ -84,7 +87,7 @@ async function collect() {
   const page = path.join(os.tmpdir(), 'oren-pregen-page.html');
   fs.writeFileSync(page, '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>' + fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8') + '</body></html>');
   const DATA = { SENT: literal('talents.js', 'SENT'), STORIES: literal('talents.js', 'STORIES'), INTRO: literal('index.html', 'INTRO') };
-  const SAID = new Map(), MATHS = new Map(); const b = await chromium.launch();
+  const SAID = new Map(), MATHS = new Map(), TIER = [[], [], [], []]; const b = await chromium.launch();
   for (const vp of [{ viewport: { width: 1366, height: 768 } }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]) {
     const ctx = await b.newContext(vp);
     await ctx.addInitScript(() => { window.__noFamily = true; try { localStorage.clear(); } catch (e) {} window.__said = [];
@@ -111,12 +114,12 @@ async function collect() {
       await ev(`document.querySelector('#sHome .bigbtn.huge')&&document.querySelector('#sHome .bigbtn.huge').click()`, 300);
       await ev(`(()=>{const b=document.querySelector('#ov .bigbtn');b&&b.click();})()`, 300);
       await ev(`(()=>{document.querySelector('#ov').hidden=true;window.TAL.S().daily.claimed=1;window.OREN.showMap();})()`, 300); }
-    log('home done');
+    TIER[0].push(...await p.evaluate(() => window.__said.slice())); log('home done');
     // journey: worlds and every level start
     await ev(`(async()=>{const O=window.OREN;O.save.story={intro:1};for(const w of O.WORLDS){O.showWorld(w);await new Promise(r=>setTimeout(r,150));window.__sweep();document.querySelector('#dlg').hidden=true;}})()`, 500, 60000);
     await ev(`(async()=>{const O=window.OREN,G=window.__oren4;for(const lv of O.ALLLV){try{if(lv.type==='learn'){delete O.save.seen[lv.u.id];O.startLevel(lv);}else G.playLevel(lv);}catch(e){}await new Promise(r=>setTimeout(r,80));window.__sweep();}})()`, 25000);
     await ev(`window.OREN.showJourney()`, 1500); await ev(`window.OREN.kingdom()`, 1500); await ev(`window.OREN.studio(false)`);
-    log('journey done');
+    TIER[1].push(...await p.evaluate(() => window.__said.slice())); log('journey done');
     // city: hub, groups, buildings, every activity a few times (answers right; each new question is read)
     await ev(`window.TAL.openHub()`, 1500); for (let g = 0; g < 4; g++) await ev(`window.TAL.openGroup(window.TAL.GROUPS[${g}])`);
     const acts = await p.evaluate(() => window.TAL.BUILD.flatMap(b => [['B', b.id], ...b.acts.map(a => ['A', a.id])]));
@@ -134,13 +137,14 @@ async function collect() {
     for (const g of ['balloon', 'soccer', 'basket', 'swim', 'mole', 'frog']) { await ev(`(()=>{window.TAL_arcade(()=>{});window.__arc.start('${g}');})()`, 1200); await ev(`window.__arc.finish(9)`, 300); }
     await ev(`window.TAL.callParents('כְּדֵי לִקְרֹא בְּקוֹל צָרִיךְ אִשּׁוּר שֶׁל הוֹרֶה לַמִּיקְרוֹפוֹן.')`); await ev(`window.TAL.breakTime&&window.TAL.breakTime()`);
     await ev(`(()=>{window.TAL.parentPanel('voice');const b=[...document.querySelectorAll('#sPar button')].find(x=>/השמיעו|דוגמה/.test(x.textContent));b&&b.click();})()`, 300);
-    const stat = await p.evaluate(STATIC, DATA);
-    (await p.evaluate(() => window.__said)).concat(stat).forEach(x => { const c = norm(x); if (c) SAID.set(idOf(c), c); });
+    const stat = await p.evaluate(STATIC, DATA); const allSaid = await p.evaluate(() => window.__said); TIER[2].push(...allSaid); TIER[3].push(...stat);
+    allSaid.concat(stat).forEach(x => { const c = norm(x); if (c) SAID.set(idOf(c), c); });
     /* #402 the math sentence set: every question of the small math units, through the same text path (kept past the random filter) */
     (await p.evaluate(() => window.OREN.mathSpeechList().flatMap(s => window.__ttsParts(window.__fullSpell(s))))).forEach(x => { const c = norm(x); if (c) MATHS.set(idOf(c), c); });
     console.log('collected', SAID.size, 'so far (' + (vp.isMobile ? 'phone' : 'desktop') + ')'); await ctx.close(); }
   await b.close(); const MATH = [...MATHS.values()].filter(x => !SAID.has(idOf(x)) || RANDOM.test(txt(x)));
-  const L = [...SAID.values()].filter(x => !RANDOM.test(txt(x))).concat(MATH); fs.writeFileSync(LIST, JSON.stringify(L));
+  const keep = new Set([...SAID.keys(), ...MATH.map(idOf)]);
+  const L = prioritise([...TIER, [...SAID.values()], MATH]).filter(x => keep.has(idOf(x)) && (!RANDOM.test(txt(x)) || MATHS.has(idOf(x)))); fs.writeFileSync(LIST, JSON.stringify(L));
   console.log('sentences', L.length, 'chars', L.reduce((a, x) => a + txt(x).length, 0), '→', LIST); return L;
 }
 
@@ -169,7 +173,7 @@ async function upload(L) {
   console.log(`done: all ${L.length} sentences exist. new now ${made} (${chars} chars), new today ${st.newToday}.`);
 }
 
-module.exports = { STATIC, RANDOM, literal, norm, idOf, txt, GV, GR };
+module.exports = { prioritise, STATIC, RANDOM, literal, norm, idOf, txt, GV, GR };
 if (require.main === module) (async () => {
   const L = arg('--upload') ? JSON.parse(fs.readFileSync(LIST, 'utf8')) : await collect();
   if (!arg('--collect')) await upload(L);

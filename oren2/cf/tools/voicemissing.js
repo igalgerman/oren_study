@@ -16,7 +16,13 @@ try { L = JSON.parse(fs.readFileSync(LIST, 'utf8')); } catch (e) {
   add(process.env.GITHUB_STEP_SUMMARY, '### Voice recordings\nno sentence list yet (pregen did not collect)\n'); process.exit(0); }
 try { done = JSON.parse(fs.readFileSync(STATE, 'utf8')).done || {}; } catch (e) {}
 const miss = L.filter(x => !done[idOf(x)]);
-const line = `${miss.length} of ${L.length} kid sentences have no recording yet`;
+/* #994 per day: recordings made today, still missing, heard wrong (voicecheck state); kept in daily.json, the night report reads the line */
+let st = {}, bad = 0; try { st = JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch (e) {}
+try { const vs = JSON.parse(fs.readFileSync(path.join(DIR, '..', 'oren-voicecheck', 'state.json'), 'utf8')); bad = Object.values(vs.items || {}).filter(x => x.st === 'bad').length; } catch (e) {}
+const day = new Date().toISOString().slice(0, 10), made = st.day === day ? st.newToday || 0 : 0;
+const dline = `voice ${day}: made ${made} · missing ${miss.length} · bad ${bad}`;
+try { const f = path.join(DIR, 'daily.json'); let d = {}; try { d = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) {} d[day] = { made, missing: miss.length, bad }; fs.writeFileSync(f, JSON.stringify(d)); } catch (e) {}
+const line = `${miss.length} of ${L.length} kid sentences have no recording yet · ${dline}`;
 const top = miss.slice(0, SHOW).map((x, i) => `  ${i + 1}. ${txt(x)}`);
 console.log('voice missing: ' + line + (miss.length > SHOW ? ` (first ${SHOW}):` : miss.length ? ':' : ''));
 top.forEach(l => console.log(l));
