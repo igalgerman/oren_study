@@ -295,7 +295,7 @@ _Q = ("query($o:String!,$r:String!,$oc:String,$cc:String,$wo:Boolean!,$wc:Boolea
       " nodes{number title body url state createdAt updatedAt closedAt labels(first:30){nodes{name}} " + _COMMENTS + "}}"
       " closed:issues(states:CLOSED,first:100,after:$cc,orderBy:{field:UPDATED_AT,direction:DESC})@include(if:$wc){totalCount pageInfo{hasNextPage endCursor}"
       " nodes{number title url state createdAt updatedAt closedAt labels(first:30){nodes{name}}}}"
-      " " + _PRS + "}" + _GAME_Q + " rateLimit{cost remaining}}")   # #911: the cost of every refresh is logged
+      " " + _PRS + " main:defaultBranchRef{name target{... on Commit{oid committedDate statusCheckRollup{state}}}}}" + _GAME_Q + " rateLimit{cost remaining}}")   # #911: the cost of every refresh is logged
 
 def _flat(node):
     d = dict(node)
@@ -326,6 +326,20 @@ def _query(run, full, open_cur=None, closed_cur=None, want_open=True, want_close
         log_cost("refresh", cost)                                       # #911: measured, `ghcache.py graphql` shows it
         return {**data["repository"], "game": data.get("game")} if data.get("game") else data["repository"]   # #792: GAME's PRs ride in the same call
     except (ValueError, KeyError, TypeError): raise RuntimeError(f"gh graphql: unexpected answer {out.strip()[:200]}")
+
+def main_ci_of(repo, now=None):
+    """#1120: pure: the repository node -> {state, oid, committedDate, at} of the default branch head ('' state = no checks yet), or None."""
+    t = ((repo or {}).get("main") or {}).get("target") or {}
+    if not t.get("oid"): return None
+    return {"state": (t.get("statusCheckRollup") or {}).get("state") or "", "oid": t["oid"], "committedDate": t.get("committedDate", ""),
+            "at": time.time() if now is None else now}
+
+def write_main_ci(repo, now=None, path=None):
+    """#1120: .runs/main_ci.json from the refresh we already made. Never raises."""
+    try:
+        d = main_ci_of(repo, now)
+        if d: (path or RUNS / "main_ci.json").write_text(json.dumps(d), encoding="utf-8")
+    except Exception: pass
 
 def refresh_costs(minutes=60, now=None):
     """#911: the graphql cost (points) of each refresh in the last `minutes`, oldest first."""
@@ -428,6 +442,7 @@ def _refresh(run, now=None, run_owner=None):
     if run_owner: c["rate_owner"] = _rate(run_owner) or dict(prev.get("rate_owner") or {})
     if run_owner: budget.observe_rate(c["rate_owner"], "owner", now)
     _save(c)
+    write_main_ci(repo, now)
     keep = [l for l in _lines(CALLS) if _ts_ok(l, now - KEEP_CALLS)]     # trim the logs (#726: garbage lines are dropped)
     try:
         CALLS.write_text("".join(x + "\n" for x in keep), encoding="utf-8")

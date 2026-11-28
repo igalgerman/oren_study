@@ -44,8 +44,8 @@ print("ok #792 no hardcoded repo")
 tmp = Path(tempfile.mkdtemp()) / "config.toml"
 tmp.write_text('repo = "acme/factory"\ngame_repo = "game-x"\ndata_repo = "acme/vault"\n')
 c = repos.load(tmp)
-assert c == {"infra": "acme/factory", "game": "acme/game-x", "data": "acme/vault"}, c
-assert repos.load(tempfile.mkdtemp() + "/none.toml") == {"infra": "", "game": "", "data": ""}
+assert c == {"infra": "acme/factory", "game": "acme/game-x", "data": "acme/vault", "route_game": False}, c
+assert repos.load(tempfile.mkdtemp() + "/none.toml") == {"infra": "", "game": "", "data": "", "route_game": False}
 out = subprocess.run([sys.executable, "-c", textwrap.dedent(f"""
     import os; os.environ['RUNNER_RUNS'] = {tempfile.mkdtemp()!r}
     import remote, ghcache, repos
@@ -240,6 +240,7 @@ assert "actions/workflows/tests.yml" in src and "repos/{RUNS_REPO}/actions" in s
 print("ok #792 same-number refs, trusted authors on GAME, deploy readers")
 
 # ---- #793: ONE route rule (table), wrong-repo flip, checkout per route, sibling line, full command strings
+repos.ROUTE_GAME = True   # #1122: the switch is ON for the two-repo table below (default off: see the #1122 block)
 TABLE = [([], I), (["pack"], I), (["infra"], I), (["game"], G), (["core"], G), (["core", "infra"], G), (["pack", "game"], G), (["infra", "game"], G)]
 for labels, want in TABLE: assert repos.route(labels) == want, (labels, want, repos.route(labels))
 assert repos.route(["core"], game="") == I and repos.route(["game"], game="") == I        # one-repo mode: always INFRA
@@ -274,5 +275,21 @@ for model, eff, want in [(None, None, T + P + '--cloud "$1"'), ("sonnet", None, 
     assert r.start_command(model, eff) == want, (model, eff, r.start_command(model, eff))
 import backfill_route as BF
 assert BF.plan([{"number": 1, "labels": ["core"]}, {"number": 2, "labels": ["pack"]}, {"number": 3, "labels": ["game"]}, {"number": 4, "labels": ["infra", "core"]}]) == [(1, "game"), (2, "infra")]
+# ---- #1122: until the cutover switch (route_to_game, default off) every issue, core too, starts in INFRA
+repos.ROUTE_GAME = False
+for labels in ([], ["pack"], ["core"], ["game"], ["core", "infra"], ["pack", "game"]): assert repos.route(labels) == I, labels
+assert repos.flip_route(["pack"]) is None and repos.flip_route(["game"]) is None, "one effective repo: nothing to flip"
+repos.ROUTE_GAME = True
+assert repos.route(["core"]) == G and repos.route(["game"]) == G and repos.route(["pack"]) == I
+import tempfile as _t, pathlib as _p
+_c = _p.Path(_t.mkdtemp()) / "c.toml"
+_c.write_text('repo = "a/b"\ngame_repo = "g"\n'); assert repos.load(_c)["route_game"] is False, "default off"
+_c.write_text('repo = "a/b"\ngame_repo = "g"\nroute_to_game = true\n'); assert repos.load(_c)["route_game"] is True
+assert repos.INFRA and repos.GAME and repos.both() == [I, G], "access checks / mirror still see both repos with the switch off"
+repos.ROUTE_GAME = False
+res = r.routed_start(7, "TASK", ["core"], start=lambda n, t, cwd, **k: {"ok": True, "cwd": cwd})
+assert res["ok"] and res["cwd"] == r.CFG.get("main_checkout", "."), res   # core starts in INFRA, no game_checkout needed
+repos.ROUTE_GAME = True
+print("ok #1122 route switch off -> INFRA, on -> GAME")
 print("ok #793 route table, flip, checkout per route, full command strings")
 print("ALL repos tests passed")
