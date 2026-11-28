@@ -1,5 +1,7 @@
 """#1104: GitHub budget guard. The remaining budget of each token (app / owner) is read from the rate-limit response headers
-(parse_headers; a `gh api -i` answer) and from the free rate_limit reading the cache refresh stores; ghcache.call() asks level() before a real READ.
+the free `gh api rate_limit` reading the cache refresh stores once a minute (and parse_headers of a `gh api -i` answer, if one is read);
+ghcache.call() asks level() before a real READ. The refresh and `gh api rate_limit` are never refused (they are the only way to see the reset);
+a reading older than STALE_S counts as unknown = normal.
   >= 40% left: normal.  < 40%: 'slow' - a background reader makes at most one real read per SLOW_GAP s.
   < 20%: 'critical' - only the merger and the canary read (CRITICAL_OK); a background read is refused at once (rc 1, no gh call).
   Back to normal by itself when the reset raises the remaining budget. Writes are never slowed. No owner step.
@@ -14,6 +16,7 @@ SLOW_PCT, CRITICAL_PCT = 40, 20
 SLOW_GAP = 30                       # s between two real reads of one background reader while slow
 CRITICAL_OK = {"merge", "merge_ok", "canary"}   # caller names (script stems) that still read below 20%
 LOG_EVERY, KEEP_S = 300, 14 * 86400
+STALE_S = 3600                      # a reading older than this is unknown (the refresh stores a new one every minute)
 
 def parse_headers(text):
     """`gh api -i` output -> (remaining, limit) from x-ratelimit-remaining / x-ratelimit-limit, or None."""
@@ -40,25 +43,29 @@ def observe_rate(rate, who="app", now=None):
     pairs = [v for v in (rate or {}).values() if v and v[1]]
     if pairs: observe(who, *min(pairs, key=lambda v: v[0] / v[1]), now=now)
 
-def pct(who=None):
-    """Percent left of one token, or the lowest of all known; None = unknown."""
-    d = _load()
-    vals = [100 * v[0] / v[1] for k, v in d.items() if (who is None or k == who) and v[1]]
+def _readings(d):
+    return {k: v for k, v in d.items() if not k.startswith("_")}
+
+def pct(who=None, now=None):
+    """Percent left of one token, or the lowest of all known fresh readings; None = unknown."""
+    now = time.time() if now is None else now
+    vals = [100 * v[0] / v[1] for k, v in _readings(_load()).items() if (who is None or k == who) and v[1] and now - v[2] <= STALE_S]
     return round(min(vals)) if vals else None
 
-def level(who=None):
-    p = pct(who)
+def level(who=None, now=None):
+    p = pct(who, now)
     return "normal" if p is None or p >= SLOW_PCT else "slow" if p >= CRITICAL_PCT else "critical"
 
-_last = {}      # reader -> time of its last real read while slow (per process)
 def allow(reader, who=None, now=None):
-    """May this reader make a real GitHub READ now? (True, '') or (False, why). Records the read when allowed."""
+    """May this reader make a real GitHub READ now? (True, '') or (False, why). Records the read when allowed.
+    The time of a reader's last slow-mode read is kept in gh_budget.json (`_last`), so one-shot scripts share the gap."""
     now = time.time() if now is None else now
-    lv = level(who)
+    lv = level(who, now)
     if lv == "normal" or reader in CRITICAL_OK: return True, ""
     if lv == "critical": return False, f"GitHub budget guard: under {CRITICAL_PCT}% left, only the merger and canary read until the reset"
-    if now - _last.get(reader, 0) < SLOW_GAP: return False, f"GitHub budget guard: under {SLOW_PCT}% left, {reader} reads at most every {SLOW_GAP} s"
-    _last[reader] = now
+    d = _load(); last = d.get("_last") or {}
+    if now - last.get(reader, 0) < SLOW_GAP: return False, f"GitHub budget guard: under {SLOW_PCT}% left, {reader} reads at most every {SLOW_GAP} s"
+    d["_last"] = {**last, reader: now}; _save(d)
     return True, ""
 
 def log_line(calls, now=None, who=None):
@@ -71,9 +78,9 @@ def log_line(calls, now=None, who=None):
     per = {}
     for t, _w, caller, _e in calls:
         if now - LOG_EVERY <= t <= now + 1: per[caller] = per.get(caller, 0) + 1
-    d = _load()
-    p = pct(who)
-    line = (f"{now:.0f} {level(who)} {'?' if p is None else p}% " + ",".join(f"{k}={v[0]}/{v[1]}" for k, v in sorted(d.items()))
+    d = _readings(_load())
+    p = pct(who, now)
+    line = (f"{now:.0f} {level(who, now)} {'?' if p is None else p}% " + ",".join(f"{k}={v[0]}/{v[1]}" for k, v in sorted(d.items()))
             + " readers: " + (" ".join(f"{k}={n}" for k, n in sorted(per.items())) or "none"))
     try:
         RUNS.mkdir(parents=True, exist_ok=True)

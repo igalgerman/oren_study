@@ -193,7 +193,7 @@ c = G.refresh(fake_gh, now=NOW + 61, run_owner=owner_gh)
 assert owner_seen == [["gh", "api", "rate_limit"]] and c["rate_owner"] == {"graphql": [3000, 5000], "core": [4000, 5000]}, c.get("rate_owner")
 assert c["rate"] == {"graphql": [900, 5000], "core": [4900, 5000]}, "the bots' own budget"
 assert "rate_owner" not in G.refresh(fake_gh, now=NOW + 62), "no App: one identity, no owner line"
-import budget; real_level = budget.level; budget.level = lambda who=None: "normal"   # #1104: the fixtures read 18% left; the guard is off for the older tests, my section turns it on
+import budget; real_level = budget.level; budget.level = lambda who=None, now=None: "normal"   # #1104: the fixtures read 18% left; the guard is off for the older tests, my section turns it on
 print("ok #363 budget per identity (app / owner)")
 # ---------- runner.run: the real entry point, with a fake gh ----------
 import subprocess, runner as RN, ghauth
@@ -493,7 +493,7 @@ print("ok #911 per-reader GraphQL cost logged and reported")
 import budget as B
 B.level = real_level
 assert B.parse_headers("HTTP/2 200\nX-Ratelimit-Limit: 5000\nX-Ratelimit-Remaining: 1500\n\n{}") == (1500, 5000) and B.parse_headers("{}") is None
-B.STATE.unlink(missing_ok=True); B.LOG.unlink(missing_ok=True); B._last.clear()
+B.STATE.unlink(missing_ok=True); B.LOG.unlink(missing_ok=True)
 G.CACHE.unlink(missing_ok=True); G.CALLS.write_text(""); G.LIMITED.unlink(missing_ok=True)
 assert B.level() == "normal"
 class Fake:
@@ -506,7 +506,7 @@ def as_caller(name, cmd, now):
     try: return G.call(cmd, Fake(), now=now)
     finally: sys.argv[0] = old
 assert as_caller("watchdog", read, NOW)[0] == 0 and B.level() == "normal"      # 60% left (the answer's headers)
-REM[0] = 1800; B._last.clear(); as_caller("watchdog", read, NOW + 100)                           # headers say 36%: slow
+REM[0] = 1800; B.STATE.unlink(missing_ok=True); as_caller("watchdog", read, NOW + 100)                           # headers say 36%: slow
 assert B.level() == "slow", B.pct()
 assert as_caller("watchdog", read, NOW + 200)[0] == 0, "slow: the first read goes through"
 Fake.got = 0
@@ -527,10 +527,37 @@ calls = [(NOW + 1000, "app", "watchdog:api", ""), (NOW + 1001, "app", "watchdog:
 l1 = B.log_line(calls, now=NOW + 1010)
 assert l1 and "watchdog:api=2" in l1 and "merge:api=1" in l1 and " normal " in l1, l1
 assert B.log_line(calls, now=NOW + 1100) is None and B.log_line(calls, now=NOW + 1010 + 300)
-old = f"{NOW - 15 * 86400} normal 99% old"
-B.LOG.write_text(old + "\n" + B.LOG.read_text())
+B.LOG.write_text(f"{NOW - 15 * 86400} normal 99% old\n" + B.LOG.read_text())
 B.log_line(calls, now=NOW + 1010 + 700)
-assert "old" not in B.LOG.read_text().split("readers")[0].replace("readers", "") or old not in B.LOG.read_text(), "14-day prune"
-assert len(B.LOG.read_text().splitlines()) == 3
+assert len(B.LOG.read_text().splitlines()) == 3, "the 14-day-old line is dropped"
+# recovery through the REAL path (no `-i` answers): critical / slow, GitHub already back at 100%, the watchdog refresh must clear the level
+def real_refresh(pct_left, state_pct, who_level, now):
+    B.observe("app", state_pct * 50, 5000, now=now - 60)
+    assert B.level(now=now) == who_level, (B.level(now=now), state_pct)
+    def fake(cmd):
+        if cmd[:3] == ["gh", "api", "rate_limit"]:
+            r = {"limit": 5000, "remaining": pct_left * 50, "reset": now + 900}
+            return 0, json.dumps({"resources": {"core": r, "graphql": r}})
+        return fake_gh(cmd)
+    def run(cmd):
+        old = sys.argv[0]; sys.argv[0] = "watchdog.py"
+        try: return G.call(cmd, lambda: fake(cmd), now=now)
+        finally: sys.argv[0] = old
+    n0 = len(G._lines(G.CALLS))
+    G.CACHE.unlink(missing_ok=True)
+    rc, out = run(["gh", "api", "rate_limit"])
+    assert rc == 0, "the free rate_limit read is never refused: " + out
+    B.observe("app", state_pct * 50, 5000, now=now - 60)
+    G.refresh(run, now=now)
+    return B.level(now=now)
+assert real_refresh(100, 10, "critical", NOW + 5000) == "normal", "critical: the refresh runs and the level recovers"
+B.STATE.unlink(missing_ok=True)
+assert real_refresh(100, 30, "slow", NOW + 6000) == "normal", "slow: both reads of the refresh go through, the level recovers"
+B.observe("app", 500, 5000, now=NOW + 7000)
+assert B.level(now=NOW + 7000) == "critical" and B.level(now=NOW + 7000 + B.STALE_S + 1) == "normal", "a reading older than 1 h is unknown"
+B.STATE.unlink(missing_ok=True)
+# the slow gap is kept in gh_budget.json: a new process (fresh module state) still sees it
+B.observe("app", 1500, 5000, now=NOW + 8000)
+assert B.allow("x", now=NOW + 8001)[0] and not B.allow("x", now=NOW + 8002)[0] and B.pct(now=NOW + 8002) == 30, "gap persisted next to the readings"
 print("ok #1104 budget guard: levels, slow-down, merger priority, rate log")
 print("ALL ghcache tests passed")

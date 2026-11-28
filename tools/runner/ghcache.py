@@ -377,7 +377,15 @@ def _rate(run):
         return {k: [res[k]["remaining"], res[k]["limit"]] for k in ("graphql", "core") if k in res}
     except (ValueError, KeyError, TypeError): return {}
 
+_refreshing = False     # #1104: refresh() is the only source of a fresh budget reading: the guard never refuses it
+
 def refresh(run, now=None, run_owner=None):
+    global _refreshing
+    _refreshing = True
+    try: return _refresh(run, now, run_owner)
+    finally: _refreshing = False
+
+def _refresh(run, now=None, run_owner=None):
     """The ONE reader (watchdog, once a minute). run(cmd) -> (rc, out). Writes and returns the cache; raises on a gh error (old cache stays).
     #363: run_owner (set when the GitHub App is on) reads the owner's own budget too -> c['rate_owner']."""
     now = time.time() if now is None else now
@@ -554,7 +562,7 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
         ids = [x for x in ids if not is_limited(x[0], now)]
         if not ids: return 1, "API rate limit exceeded: limited until the reset, the pass does not wait (#911)"
     caller = caller_of(cmd)
-    if not is_write(cmd):                                        # #1104: budget guard (slow < 40%, only merger/canary < 20%); writes are never slowed
+    if not is_write(cmd) and not _refreshing and cmd[1:3] != ["api", "rate_limit"]:   # #1104: budget guard (slow < 40%, only merger/canary < 20%); writes, the cache refresh and the free rate_limit read are never slowed
         ok, why = budget.allow(caller.split(":")[0], who, now)
         if not ok: return 1, why
     budget.log_line(_calls(), now)                               # #1104: one rate-log line per 5 min
