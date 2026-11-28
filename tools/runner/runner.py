@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid   # pcload: #293 PC load watch; tester: #618
+import mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid   # pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
@@ -2284,25 +2284,28 @@ def log_to(log, text):
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")
 
 def update_lane(wt, br, log):
-    """#166 + #594: merge main into the PR branch, rebuild the built files right after (commit both when they changed), push.
+    """#166 + #594 + #840: merge main into the PR branch in wt, rebuild the built files, one budget line per suite, push (mechsync.sync, no model).
     -> (rc, text, new_sha): 0 ok (new_sha '' = nothing pushed), 2 conflict (files in text), 5 push failed, 7 build failed."""
-    run(["git", "fetch", "-q", REMOTE], cwd=wt, log=log)
-    rc, out = run(["git", "merge", "--no-edit", "-X", "renormalize", f"{REMOTE}/{BRANCH}"], cwd=wt, log=log)
-    if rc:
-        files = run(["git", "diff", "--name-only", "--diff-filter=U"], cwd=wt, log=log)[1].split()
-        run(["git", "merge", "--abort"], cwd=wt, log=log)
-        return 2, "CONFLICTS (fix by hand, or send back to the lane):\n" + "\n".join(files), ""
-    if (Path(wt) / "oren2" / "build_talents.py").exists():          # #594: a merge of main leaves index.html stale -> CI red (#503)
-        rc, out = run([sys.executable, "build_talents.py"], cwd=str(Path(wt) / "oren2"), log=log)
-        if rc: return 7, "build_talents.py failed after merging main: " + out[-300:], ""
-        run(["git", "add", "--", *BUILT], cwd=wt, log=log)
-        if run(["git", "diff", "--cached", "--quiet"], cwd=wt)[0]:
-            if run(["git", "commit", "-q", "-m", "Rebuild index.html after merging main (#594)"], cwd=wt, log=log)[0]:
-                return 7, "could not commit the rebuilt index.html after merging main", ""
-    if run(["git", "rev-parse", "HEAD"], cwd=wt)[1] == run(["git", "rev-parse", f"{REMOTE}/{br}"], cwd=wt)[1]: return 0, "", ""
-    rc, pout = run(["git", "push", "-q", REMOTE, f"HEAD:{br}"], cwd=wt, log=log)
-    if rc: return 5, gitid.alarm(pout, RUNS, tell_all) or "push failed", ""   # #889: GH007 -> its own reason + one alarm per hour
-    return 0, "", run(["git", "rev-parse", "HEAD"], cwd=wt)[1].strip()
+    rc, out, new = mechsync.sync(run, wt, REMOTE, BRANCH, br, sys.executable, log)
+    if rc == 5: out = gitid.alarm(out, RUNS, tell_all) or "push failed"   # #889: GH007 -> its own reason + one alarm per hour
+    return rc, out, new
+
+def mech_update(pr, br, log=None):
+    """#840: before a review and before a merge: a PR behind main or with a stale build gets main merged in + a rebuild, in a temp worktree (no model).
+    One runner.log line and one PR comment per push. -> (rc, text, new_sha) like update_lane; rc 2 (a conflict in another file) is left to the resolver."""
+    tmp = Path(tempfile.mkdtemp(prefix=f"mech-{pr}-"))
+    try:
+        run(["git", "fetch", "-q", REMOTE, br], cwd=ROOT, log=log)
+        if run(["git", "worktree", "add", "-q", "--detach", str(tmp / "wt"), f"{REMOTE}/{br}"], cwd=ROOT, log=log)[0]:
+            return 0, "no worktree", ""
+        rc, out, new = update_lane(str(tmp / "wt"), br, log)
+        line = f"#{pr}: " + ("merged main + rebuilt, pushed " + new[:7] if new else "conflict in another file, to the resolver" if rc == 2 else "up to date" if not rc else f"failed ({rc}): {out.splitlines()[0][:120] if out else ''}")
+        log_to(log, "[runner] #840 " + line)
+        if new: gh("pr", "comment", str(pr), "--body", "Runner: merged main + rebuilt (no model, #840).", log=log)
+        return rc, out, new
+    finally:
+        run(["git", "worktree", "remove", "--force", str(tmp / "wt")], cwd=ROOT)
+        shutil.rmtree(tmp, ignore_errors=True)
 
 def ci_integrate(n, wt, log, over=None, sha=""):
     """CI-based integrate (#74): update the lane with main, push, wait for the PR checks, `gh pr merge --squash`. -> (rc, out) like integrate.sh:
@@ -2322,13 +2325,11 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     if unreadable_gate(why): raise GateUnreadable(why)           # #908: wait, retry on the next pass; never BLOCKED
     if why:                                                      # #185/#636: never a draft / no-automerge / blocked / owner-merge PR, nor a CLOSED owner gate
         disable_auto(pr, log); return 7, f"PR #{pr}: {why}"
-    mergeable = pr_field(gh("pr", "view", str(pr), "--json", "mergeable", log=log)[1], "mergeable")   # #911: no -q: the cache can answer
-    if needs_branch_update(mergeable):                           # #166: only a real conflict updates the branch
-        rc, out, new = update_lane(wt, br, log)
-        if rc: return rc, out
-        if new:
-            sha = new                                                # #185: the runner's own merge-main commit is the new head to match
-            time.sleep(20)                                           # let GitHub start the new run
+    rc, out, new = mech_update(pr, br, log)                      # #840 (+#991): behind main or a stale build -> main merged + rebuilt, no model; CI then runs on the combined code
+    if rc: return rc, out                                        # 2 = a conflict in another file: integrate_with_resolve sends it to the resolver (#262)
+    if new:
+        sha = new                                                # #185: the runner's own merge-main commit is the new head to match
+        time.sleep(20)                                           # let GitHub start the new run
     why = {"merge": ""}
     def real_checks():
         try: return gate_checks(json.loads(gh("pr", "checks", str(pr), "--json", "name,bucket", log=log)[1] or "[]"), cur_repo())   # #792: GAME gate = `tests`
@@ -2625,6 +2626,11 @@ def process_locked(issue, where="local"):
             if step in ("resolve", "merge"): break
             pr = ensure_pr_ready(n)      # #747: DONE (also on resume) -> draft marked ready / PR opened by the runner
             if not pr: raise Blocked("worker said DONE but no open PR for #%d (lane/%d, the RESULT line's PR, or a PR body 'Fixes #%d')" % (n, n, n))
+            if rnd == 1 and step != "fix":                   # #840: the review sees the up-to-date head (a main merge counts as reviewed, #344); a conflict is for the resolver
+                try:
+                    _p, _br, _repo = remote.pr_where(n, run=run)
+                    with in_repo(_repo): mech_update(pr, _br or branch_of(n), log)
+                except Exception as e: log_to(log, f"[runner] #840 #{pr}: mechanical sync skipped: {e!r}")
             reviewed["sha"] = gh("pr", "view", str(pr), "--json", "headRefOid", "-q", ".headRefOid")[1].strip()   # #185: the head the reviewer sees; the merge must match it
             if rnd == 1 and step == "fix":         # #264: the head's red VERDICT is known: fix first, then review
                 rv = verdict = red0 or f"VERDICT: FIX see the last VERDICT comment on PR #{pr}"
