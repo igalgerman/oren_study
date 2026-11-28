@@ -459,7 +459,7 @@ GATE = _gate          # tests swap in a fake
 
 def unreadable_gate(why):
     """Pure (#908): True when merge_block's refusal only means 'the gate could not be read' (never a reason to BLOCK)."""
-    return why.startswith("cannot read the owner gate")
+    return why.startswith(("cannot read the owner gate", "cannot read PR", "cannot read the PR"))   # #932: also the PR labels/body/commits reads (rate limit or timeout)
 
 def _split_guards():
     sys.path.insert(0, str(HERE.parent / "split"))
@@ -481,9 +481,11 @@ def merge_block(pr, log=None, repo=None, sha=""):
         try: commits = json.loads(out) if rc == 0 else None
         except ValueError: commits = None
         return _split_guards().commit_refusal(commits) if commits is not None else "cannot read the PR commits"
-    js = gh("pr", "view", str(pr), "--json", "isDraft,labels,body,files,headRefName,headRefOid", log=log)[1]
-    try: d = json.loads(js or "{}")
-    except ValueError: return "cannot read PR body"
+    rc_, js = gh("pr", "view", str(pr), "--json", "isDraft,labels,body,files,headRefName,headRefOid", log=log)
+    try: d = json.loads(js) if (js or "").strip() else None
+    except ValueError: d = None
+    if not isinstance(d, dict):                                 # #932: a rate-limited / timed-out read is not an empty PR (it would skip the label and gate checks) and never BLOCKED
+        return "cannot read PR body/labels (%s)" % ("GitHub rate limit" if ghcache.rate_limited(js) else "gh exit %s" % rc_)
     body = d.get("body") or ""
     allow = False
     if merge_ok_labels(d.get("labels")):                        # #904: Tier R: only the owner's merge-OK for THIS head lets it through
@@ -2508,7 +2510,8 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     if not sha: return 7, f"PR #{pr}: no reviewed head sha, refusing to merge"
     merge_ok_wait(pr, sha, log)                                  # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
     why = merge_block(pr, log, sha=sha)
-    if unreadable_gate(why): raise GateUnreadable(why)           # #908: wait, retry on the next pass; never BLOCKED
+    if unreadable_gate(why):                                     # #908: wait, retry on the next pass; never BLOCKED
+        log_to(log, f"[runner] #932: merge guard unreadable for PR #{pr}: {why}; GitHub limit reset in {ghcache.reset_wait()} s"); raise GateUnreadable(why)
     if why:                                                      # #185/#636: never a draft / no-automerge / blocked / owner-merge PR, nor a CLOSED owner gate
         disable_auto(pr, log); return 7, f"PR #{pr}: {why}"
     rc, out, new = mech_update(pr, br, log)                      # #840 (+#991): behind main or a stale build -> main merged + rebuilt, no model; CI then runs on the combined code
