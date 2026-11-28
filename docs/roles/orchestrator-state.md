@@ -5,6 +5,9 @@
 - One dispatcher for code; inspector may send non-code tasks straight to the executor.
 
 ## Open threads
+- Executor saved its handoff and was closed for a fresh restart (check one executor is live). Inspector restarting itself.
+- #1128 (P1 express): control roles restart with a per-role model; inspector and executor on Sonnet; orchestrator model unchanged until the owner decides.
+- Asked of the owner: restart this session; merge nothing else is pending from them except the #1033 design answer.
 - #1122 P0 running: core issues cannot start until it merges (then #1072, #791, #815).
 - #1055 (#873) held until the owner approves the #1033 design (question sent, --gates 1033).
 - #1093 / PR #1101 and PR #1091: awaiting review verdicts; merge with merge.py on PASS of the current head.
