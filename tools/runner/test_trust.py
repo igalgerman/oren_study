@@ -1,6 +1,6 @@
 # Tests for #800 (trusted authors only for agent control lines): python3 tools/runner/test_trust.py
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
-os.environ["OREN_TEST"] = "1"
+os.environ["OREN_TEST"] = "1"; import fakegh; fakegh.install()   # #1161: never the real gh
 import json
 import trust as T, remote as r, tester as TS, runner as R, owner_q as OQ, conflicts as C, canary as CA, qwin as W, view as V, ai_observer as AO
 OQ.CACHE_TTL = 0   # #912: this suite reads fresh every time
