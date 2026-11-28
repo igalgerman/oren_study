@@ -4,7 +4,9 @@
 const fs = require('fs'), path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 global.window = {};
-require(path.join(ROOT, 'read-bank2.js'));
+// #791: the source holds kid-name tokens; fill them with the dummy name (never a real one) before running it
+const KN0 = require('../cf/tools/kidname.js'), KN0dummy = KN0.dummy();
+{ new Function('window', KN0.fill(fs.readFileSync(path.join(ROOT, 'read-bank2.js'), 'utf8'), KN0.dummy()))(window); }
 const R = window.READBANK2;
 const out = []; let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) { pass++; out.push('PASS ' + m); } else { fail++; out.push('FAIL ' + m); } };
@@ -20,6 +22,7 @@ const tok = s => s.split(/\s+/).filter(Boolean);
 const lettersOnly = s => [...s].filter(c => c >= 'א' && c <= 'ת').join('');
 /* plain (ktiv male) word: the letters of the vocalized word, in order, with only ו / י added */
 function plainOK(v, p) {
+  if (p === KN0dummy.he) return '';   // #791: the kid-name entry: syllables are the real name, the plain form the dummy
   if (NIK.test(p)) return 'nikud in plain';
   const a = lettersOnly(v), b = lettersOnly(p); let i = 0;
   for (const c of b) { if (i < a.length && c === a[i]) i++; else if (c !== 'ו' && c !== 'י') return `extra ${c}`; }
