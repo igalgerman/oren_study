@@ -637,7 +637,7 @@ def burn_fit(hist, now, g=None):
     sessions); k = 5h-% per week-% (through the origin, same 5h window only). Less than 2 h of data (or no variation in the lanes): the
     priors, fit False."""
     g = {**GOV, **(g or {})}
-    out = {"b": g["b"], "b0": g["b0"], "k": g["k"], "fit": False}
+    out = {"b": g["b"], "b0": g["b0"], "k": g["k"], "fit": False, "b_meas": None}
     s = sorted((h for h in hist or [] if now - FIT_WINDOW_S <= h.get("at", 0) <= now and _wk(h) is not None), key=lambda h: h["at"])
     for i in range(len(s) - 1, 0, -1):                          # #988: only the samples since the last weekly reset
         if _wk(s[i]) < _wk(s[i - 1]): s = s[i:]; break
@@ -655,12 +655,18 @@ def burn_fit(hist, now, g=None):
     det = sxx * szz - sxz ** 2
     if len(rows) < 3 or det <= 1e-9 * max(1.0, sxx * szz): return out        # no variation in the busy lanes: b and b0 cannot be told apart
     b, b0 = (sxy * szz - szy * sxz) / det, (sxx * szy - sxz * sxy) / det
-    if b <= BURN_B_FLOOR or b > BURN_B_CEIL:                    # #988: a fit on the floor/ceiling is noise: the priors, logged once
-        key = "floor" if b <= BURN_B_FLOOR else "ceiling"
+    if b <= BURN_B_FLOOR:                                       # #1116: lanes do not move the burn: b stays the prior (lane cost), b0 is refitted alone with b = 0
+        key = "floor"
+        b0f = szy / szz                                         # least squares of dWeek = b0*dt (b = 0)
         if key not in _BURN_LOGGED:
-            _BURN_LOGGED.add(key); log_line(f"burn_fit hit the {key} (b {b:.3f}): using the priors b {out['b']} b0 {out['b0']}")
+            _BURN_LOGGED.add(key); log_line(f"burn_fit hit the {key} (b {b:.3f}): b stays the prior {out['b']}, b0 fitted alone {b0f:.2f}")
+        if b0f > 0: out.update(b0=b0f, fit=True, b_meas=0.0)
         return out
-    out.update(b=b, b0=max(0.0, b0), fit=True)
+    if b > BURN_B_CEIL:                                         # #988: a fit on the ceiling is noise: the priors, logged once
+        if "ceiling" not in _BURN_LOGGED:
+            _BURN_LOGGED.add("ceiling"); log_line(f"burn_fit hit the ceiling (b {b:.3f}): using the priors b {out['b']} b0 {out['b0']}")
+        return out
+    out.update(b=b, b0=max(0.0, b0), fit=True, b_meas=b)
     kk = [(r[2], r[3]) for r in rows if r[3] is not None and r[2] > 0 and r[3] >= 0]
     if kk and sum(w * w for w, _ in kk) > 0: out["k"] = max(1.0, sum(w * d for w, d in kk) / sum(w * w for w, _ in kk))
     return out
@@ -797,7 +803,9 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
     p, shift = budget_shift(parts["need"], g["b"], parts["n_hi"])
     gv = {"lanes": lanes, "stop": stop, "pct": pct, "reset": reset, "mode": mode, "p": p, "shift": shift, "need": parts["need"], "n_hi": parts["n_hi"], "n_lo": parts["n_lo"], "n_week": parts["n_week"],
           "reserve": parts["reserve"], "c": parts["c"], "ready": ready, "b": g["b"], "b0": g["b0"], "k": g["k"], "fit": g["fit"] if "fit" in g else False, "target": g["cap_5h"], "week_pct": wk, "week_reset": wreset, "why": why, "now": now,
-          "projected": None if pct is None else pct + g["k"] * g["b"] * max(lanes, busy) * h5, "week_projected": None}
+          "burn_b": g.get("b_meas"),
+          "projected": None if pct is None else pct + g["k"] * g["b"] * max(lanes, busy) * h5,
+          "week_projected": (wk + (g["b_meas"] * max(lanes, busy) + g["b0"]) * H) if g.get("fit") and g.get("b_meas") is not None else None}
     return week_gate(gv, g, stalled_5h(usage, hist) if mode == "5h+week" else False)
 
 def parse_for(txt):
@@ -885,6 +893,7 @@ def governor_text(gv):
     if gv.get("need") is None: return f"governor: {n} lanes ({gv['why']})" + (" · STOP" if gv["stop"] else "")
     s = f"governor: {n} lanes: {gv['why']}"
     if gv.get("b") is not None: s += f" · b̂ {gv['b']:.2f}%/h" + ("" if gv.get("fit") else " (prior)")
+    if gv.get("week_projected") is not None: s += f" · week -> {gv['week_projected']:.0f}% (b0 {gv['b0']:.2f}%/h)"
     if gv.get("pct") is not None: s += f" · 5h {gv['pct']:.0f}% (cap {gv.get('target', GOV['cap_5h']):.0f}%)"
     if gv.get("override"): s += " · mode " + override_text(gv["override"])
     if gv.get("p") is not None: s += f" · p {gv['p']:.2f} budget: " + ("behind, shift +1" if gv.get("shift") else "tight, fewer lanes")

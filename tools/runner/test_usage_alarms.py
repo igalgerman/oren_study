@@ -72,3 +72,10 @@ assert len(tk(T0 + 3 * H + 5)) == 1
 (R / "governor.json").write_text(json.dumps(gv(week_pct=53.0)), encoding="utf-8")
 tk(T0 + 3 * H + 10); assert U.line() == "", U.line()
 print("usage_alarms ok")
+
+# #1116: OVERUSE uses the governor's week_projected (measured burn) and names it; prior only with a "prior" note
+f, _ = ev(gv(week_pct=7.0, b0=0.5, week_projected=40.0, burn_b=0.0), busy=4); assert "OVERUSE" not in names(f), f   # 4 busy lanes, measured burn: no false alarm
+f, _ = ev(gv(week_projected=212.0, b0=1.22, burn_b=0.0), busy=4); t = dict((r, t) for r, t, _ in f)["OVERUSE"]
+assert "212%" in t and "measured burn" in t, t
+f, _ = ev(gv(), busy=10, h=hist(0.5)); assert "prior burn" in dict((r, t) for r, t, _ in f)["OVERUSE"]
+print("ok #1116")
