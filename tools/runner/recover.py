@@ -91,9 +91,24 @@ def control_role(t, roles=CONTROL):
     if len(tab) == 2 and tab[1].strip() in roles: return tab[1].strip()
     return None
 
+SHELLS = ("pwsh", "powershell", "cmd", "bash", "sh", "zsh", "fish", "nu")
+
+def shell_only(t):
+    """#935: a live terminal whose foreground program is a shell and not claude (claude exited inside its tab and left a prompt)."""
+    if t.get("state") != "live": return False
+    fg = t.get("foreground") if isinstance(t.get("foreground"), dict) else {}
+    name = str(t.get("agent") or fg.get("name") or fg.get("program") or (_argv(t) or [""])[0]).replace("\\", "/").rsplit("/", 1)[-1].lower()
+    name = name[:-4] if name.endswith(".exe") else name
+    return name in SHELLS and not any("claude" in w.lower() for w in _argv(t))
+
 def live_roles(ts):
-    """Control roles that have at least one live terminal."""
-    return {r for t in ts if t.get("state") == "live" and (r := control_role(t))}
+    """Control roles that have at least one live terminal running a program (a bare shell prompt is not running)."""
+    return {r for t in ts if t.get("state") == "live" and not shell_only(t) and (r := control_role(t))}
+
+def shell_control(ts):
+    """#935: -> [(role, address)] of control tabs that sit at a shell prompt with no live twin."""
+    live = live_roles(ts)
+    return [(r, t["address"]) for t in ts if shell_only(t) and t.get("address") and (r := control_role(t)) and r not in live]
 
 def finished(ts):
     """Addresses of terminals whose program ended (a restart leaves them as 'finished')."""
@@ -113,6 +128,7 @@ def present_roles(ts):
 def missing_control(ts):
     """#935: control roles with no terminal in `hc ls --all` (closed by hand). Found like finished_control: by name, label, argv or tab. -> [role]"""
     have = present_roles(ts)
+    have -= {r for r, _ in shell_control(ts)}   # a dead shell tab is as good as none
     return [r for r in CONTROL if r not in have]
 
 def control_plan(state, ts, now, grace=2, window=600):
@@ -121,6 +137,8 @@ def control_plan(state, ts, now, grace=2, window=600):
     after a start (it counts as present/starting). -> ([(role, address or None, why)], new state)"""
     st = {r: dict(v) for r, v in (state or {}).items() if r in CONTROL}
     miss, fin, out, seen = set(missing_control(ts)), {}, [], set()
+    sh = {}
+    for r, a in shell_control(ts): sh.setdefault(r, []).append(a)   # #935: claude gone, shell left: removed + restarted after the grace
     for r, a in finished_control(ts): fin.setdefault(r, []).append(a)   # two finished rows of one role = one start
     for r in CONTROL:
         e = st.setdefault(r, {})
@@ -128,7 +146,7 @@ def control_plan(state, ts, now, grace=2, window=600):
         starting = now - e.get("started", 0) < window
         if starting or r in seen: continue
         if r in fin: out.append((r, fin[r], "finished")); seen.add(r); e["started"] = now
-        elif e["miss"] >= grace: out.append((r, [], "closed")); seen.add(r); e["started"] = now; e["miss"] = 0
+        elif e["miss"] >= grace: out.append((r, sh.get(r, []), "closed")); seen.add(r); e["started"] = now; e["miss"] = 0
     return out, st
 
 def stale_locks(runs, alive, boot):
