@@ -1,0 +1,92 @@
+// #873 the Hebrew console page (/console): the real page through the worker (fake D1), in a browser.
+// Lists open questions (most gates first, then oldest), answers by tap through the #869 API, a lost race says "כבר נענה", the answer shows under "נענו".
+// Run as `node tests/console.test.js desktop|phone`. Screenshots go to $SHOTDIR (default tests/.tmp/shots) when SHOTS=1.
+const L = require('./lib');
+const path = require('path'), http = require('http');
+const { chromium } = require('playwright');
+const { DatabaseSync } = require('node:sqlite');
+const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
+function fakeD1() {
+  const db = new DatabaseSync(':memory:');
+  const st = sql => { let a = []; return { bind(...x) { a = x; return this; },
+    async run() { const r = db.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; },
+    async all() { return { results: db.prepare(sql).all(...a) }; },
+    async first() { return db.prepare(sql).get(...a) || null; } }; };
+  return { db, prepare: st, exec: async sql => { db.exec(sql); } };
+}
+(async () => {
+  const m = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href);
+  const D1 = fakeD1(); const env = { DB: D1, CONSOLE_PUSH_KEY: 'push-k', CONSOLE_READ_KEY: 'read-k', CONSOLE_ANSWER_KEY: 'ans-k' };
+  const srv = http.createServer((q, r) => { const b = []; q.on('data', c => b.push(c)); q.on('end', async () => {
+    const x = await m.default.fetch(new Request('http://localhost' + q.url, { method: q.method, headers: q.headers, body: q.method === 'GET' || q.method === 'HEAD' ? undefined : Buffer.concat(b) }), env);
+    const hd = {}; x.headers.forEach((v, k) => { hd[k] = v; }); r.writeHead(x.status, hd); r.end(Buffer.from(await x.arrayBuffer())); }); }).listen(0);
+  const BASE = 'http://localhost:' + srv.address().port;
+  const push = (key, o) => fetch(BASE + '/api/console/question', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ repo: 'igalgerman/oren_study', project: 'oren', key, text_he: 'שאלה ' + key + '\nפרטים ארוכים כאן', options: ['כן', 'לא'], recommended: 'לא', issue: 7, ...o }) });
+  const apiAnswer = (key, a, via) => fetch(BASE + '/api/console/answer', { method: 'POST', headers: { 'x-console-key': 'ans-k' }, body: JSON.stringify({ repo: 'igalgerman/oren_study', key, answer: a, via }) });
+  const set = (key, ms) => D1.db.prepare('UPDATE questions SET asked_at=? WHERE key=?').run(Date.now() - skew - ms, key);
+  const H = 36e5;
+  const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT); const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+  const skew = Date.now() - await p.evaluate(() => Date.now());
+  await push('old', {}); await push('new', {}); await push('gated', { gates: ['873', 'igalgerman/oren_study#5'] }); await push('free', { options: [], recommended: null });
+  set('old', 5 * H); set('new', 1 * H); set('gated', 2 * H); set('free', 3 * H);
+  await fetch(BASE + '/api/console/notice', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ repo: 'igalgerman/oren_study', project: 'oren', text_he: 'הודעה שלא שאלה' }) });
+  const shotDir = process.env.SHOTDIR || path.join(L.TMP, 'shots');
+  const snap = async n => { if (process.env.SHOTS) { require('fs').mkdirSync(shotDir, { recursive: true }); await p.screenshot({ path: path.join(shotDir, 'console-' + n + '-' + L.variant + '.png') }); } };
+  await p.goto(BASE + '/console');
+  ok('first visit asks for the two keys once (no data shown)', await p.locator('#rk').isVisible() && await p.locator('#ak').isVisible() && (await p.locator('.q').count()) === 0);
+  await p.fill('#rk', 'wrong'); await p.fill('#ak', 'ans-k'); await p.click('#setup button'); await p.waitForSelector('.err');
+  ok('a wrong read key is refused and asked again', /המפתח לא נכון/.test(await p.locator('.err').innerText()) && await p.locator('#rk').isVisible());
+  await p.fill('#rk', 'read-k'); await p.fill('#ak', 'ans-k'); await p.click('#setup button'); await p.waitForSelector('.q');
+  const keys = async () => p.$$eval('.q', e => e.map(x => x.dataset.k).join());
+  ok('open questions: most gates first, then oldest', await keys() === 'gated,old,free,new', await keys());
+  ok('the page title carries the open count', (await p.title()) === '(4) מחכה לך' && /4/.test(await p.locator('#h').innerText()), await p.title());
+  const g = p.locator('.q[data-k=gated]');
+  ok('a gate question is marked שער מיזוג and shows "חוסם: #… · מחכה …"', /שער מיזוג/.test(await g.innerText()) && /חוסם: #873, igalgerman\/oren_study#5 · מחכה 2 שע/.test(await g.innerText()) && (await p.locator('.q[data-k=new] .gate').count()) === 0);
+  const o = p.locator('.q[data-k=old]');
+  const labels = await o.locator('.bt button.o').allInnerTexts();
+  ok('one button per option, recommended first and marked ⭐ מומלץ, then תשובה אחרת', labels.join('|') === '⭐ מומלץ: לא|כן|תשובה אחרת', labels.join('|'));
+  ok('פרטים נוספים is folded: full text + issue link only inside', (await o.locator('details').getAttribute('open')) === null && /פרטים ארוכים כאן/.test(await o.locator('details').innerHTML()) && (await o.locator('details a').getAttribute('href')) === 'https://github.com/igalgerman/oren_study/issues/7' && !/פרטים ארוכים/.test(await o.locator('.tx').innerText()));
+  ok('a question with no options has only תשובה אחרת', (await p.locator('.q[data-k=free] .bt button.o').allInnerTexts()).join('|') === 'תשובה אחרת');
+  await snap('open');
+  const overflow = await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+  ok('no horizontal scroll at ' + L.VIEWPORT.viewport.width + 'px', !overflow);
+  ok('touch targets are at least 44px high', (await p.$$eval('.q .bt button.o', e => e.every(x => x.getBoundingClientRect().height >= 43))));
+  // a lost race: the question is answered elsewhere while the page still shows it
+  await apiAnswer('new', 'כן', 'telegram');
+  await p.locator('.q[data-k=new] .bt button.o').first().click(); await p.waitForSelector('.q[data-k=new] .err');
+  ok('a lost race shows "כבר נענה (via, time)"', /^כבר נענה \(telegram, .+\)$/.test(await p.locator('.q[data-k=new] .err').innerText()), await p.locator('.q[data-k=new] .err').innerText());
+  // a real tap answers through the API
+  await p.locator('.q[data-k=old] .bt button.o').first().click();
+  await p.waitForFunction(() => !document.querySelector('.q[data-k=old]'));
+  const row = D1.db.prepare("SELECT answer,via FROM questions WHERE key='old'").get();
+  ok('a tap on the recommended option answers through the #869 API (answer, via console)', row.answer === 'לא' && row.via === 'console', JSON.stringify(row));
+  // free text
+  await p.locator('.q[data-k=free] [data-other]').click(); await p.locator('.q[data-k=free] textarea').fill('תשובה חופשית'); await p.locator('.q[data-k=free] [data-free]').click();
+  await p.waitForFunction(() => !document.querySelector('.q[data-k=free]'));
+  ok('"תשובה אחרת" sends the typed text', D1.db.prepare("SELECT answer FROM questions WHERE key='free'").get().answer === 'תשובה חופשית');
+  ok('the count in the title follows the answers', (await p.title()) === '(1) מחכה לך', await p.title());
+  // answered tab
+  await p.click('nav button[data-t=done]'); await p.waitForSelector('.row');
+  const t = await p.locator('#app').innerText();
+  ok('נענו: what was asked, the answer, where it came from, how long it waited', /שאלה old/.test(t) && /תשובה: לא/.test(t) && /דרך console/.test(t) && /חיכתה \d+ שע/.test(t) && /נענתה/.test(t) && /דרך telegram/.test(t), t.replace(/\n/g, ' | '));
+  ok('נענו: the fake question just answered is listed under נענו', (await p.locator('.row').count()) === 3);
+  await snap('answered');
+  await p.selectOption('select', '7');
+  ok('נענו: filter by issue keeps matching ones', (await p.locator('.row').count()) === 3);
+  await p.selectOption('select', '');
+  await p.click('nav button[data-t=notes]');
+  ok('עדכונים: the notice is listed and not counted as a question', /הודעה שלא שאלה/.test(await p.locator('#app').innerText()) && (await p.title()) === '(1) מחכה לך');
+  await snap('updates');
+  // more than 5 open questions: 5 first, the rest behind "עוד N"
+  for (let i = 0; i < 6; i++) await push('x' + i, {});
+  await p.click('nav button[data-t=open]'); await p.reload(); await p.waitForSelector('.q');
+  ok('at most 5 open questions on the first view, the rest behind "עוד N"', (await p.locator('.q').count()) === 5 && /עוד 2/.test(await p.locator('button.more').innerText()));
+  await p.click('button.more'); ok('"עוד N" shows the rest', (await p.locator('.q').count()) === 7);
+  ok('data time line "נתונים מ-…" is visible', /^נתונים מ-/.test(await p.locator('#st').innerText()));
+  ok('no page errors', errs.length === 0, errs.join(';'));
+  // empty state
+  D1.db.exec("UPDATE questions SET answer='x',answered_at=1,via='t' WHERE answered_at IS NULL"); await p.reload(); await p.waitForSelector('.none');
+  ok('nothing open: "הכול בסדר", no question, no button', /הכול בסדר/.test(await p.locator('#h').innerText()) && (await p.title()) === 'מחכה לך' && (await p.locator('.q').count()) === 0);
+  await b.close(); srv.close();
+  L.finish('console ' + L.variant, res);
+})().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT console 0 1'); process.exitCode = 1; });
