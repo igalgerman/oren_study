@@ -185,14 +185,15 @@ def find_transcript(role, sessions, root, cwd, now, known, classify, window_s=60
 def screen_hash(text): return hashlib.sha1((text or "").encode("utf-8", "replace")).hexdigest()
 
 def refresh_due(tokens, threshold, status, status_ms, idle_s, screen_still_s, owner_age_min, quiet_min, busy="",
-                frozen=False, locked=False, last_refresh_age_h=None, every_h=4, retry_in_s=0, disabled=False):
-    """Pure. -> '' when ALL conditions hold (refresh now), else the first reason why not."""
+                frozen=False, locked=False, last_refresh_age_h=None, every_h=4, retry_in_s=0, disabled=False, overdue=False):
+    """Pure. -> '' when ALL conditions hold (refresh now), else the first reason why not.
+    #1213 overdue (over the limit for 30+ min): refresh at the next turn end: a screen that keeps redrawing does not count (never busy, never idle-for-3-min sessions)."""
     if tokens is None or tokens < threshold: return "context not long"
     if disabled: return "auto refresh off after 2 failures"
     if retry_in_s > 0: return "backoff after a failed handoff"
     if status not in ("done", "idle"): return f"status {status}"
     if status_ms is None or status_ms < idle_s * 1000: return "status changed lately"
-    if screen_still_s < idle_s: return "screen changed lately"
+    if screen_still_s < idle_s and not overdue: return "screen changed lately"
     if owner_age_min is not None and owner_age_min < quiet_min: return "owner active"
     if busy: return busy
     if frozen or locked: return "frozen or recover running"
@@ -266,6 +267,9 @@ def _tick(d):
     except (OSError, ValueError): st = {}
     auto = st.setdefault("_auto", {})
     mem = d["mem"]
+    watch = st.get("_watch") or {}
+    over_after = float(cfg.get("handoff_alarm_min", ALARM_AFTER_MIN)) * 60
+    overdue_idle = float(cfg.get("handoff_overdue_idle_s", 20))
     cands = []
     for role in d["roles"]:
         addr = d["live"].get(role)
@@ -289,8 +293,14 @@ def _tick(d):
         disabled = bool(a.get("disabled")) and not (last and last > a.get("disabled_at", 0))   # a manual refresh that worked clears it
         oa = owner_last(tp)
         busy = d["busy"](role, stt.get("state") or "", addr, screen) or ("a subagent transcript changed in the last 5 min" if recent_subagent(tp, now) else "")
-        why = refresh_due(tokens if not pending else max(tokens or 0, thr), thr, stt.get("state") or "", stt.get("status_ms"), idle_s, now - m["since"], None if oa is None else (now - oa) / 60, req_quiet if pending else quiet,
-                          busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, every, max(0, a.get("retry_at", 0) - now), disabled)
+        w = watch.get(role) or {}
+        overdue = w.get("kind") == "over" and now - w.get("since", now) >= over_after
+        why = refresh_due(tokens if not pending else max(tokens or 0, thr), thr, stt.get("state") or "", stt.get("status_ms"), overdue_idle if overdue else idle_s, now - m["since"], None if oa is None else (now - oa) / 60, req_quiet if (pending or overdue) else quiet,
+                          busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, every, max(0, a.get("retry_at", 0) - now), disabled, overdue)
+        key = why or "due"                                  # #1213: the log names, per role, which condition holds the refresh back (once per change)
+        if mem.setdefault("_why", {}).get(role) != key:
+            mem["_why"][role] = key
+            if why: d["log"](f"handoff: {role} at {int((tokens or 0) / 1000)}k not refreshed: {why}" + (" (overdue)" if overdue else ""))
         if not why: cands.append((role, tokens))
     if not cands: return ""
     role, tokens = cands[0]

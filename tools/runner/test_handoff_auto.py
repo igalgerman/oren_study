@@ -81,6 +81,23 @@ with tempfile.TemporaryDirectory() as t:
     assert e.refreshed == ["orchestrator"], "two roles due -> one per tick"
     e.sf.write_text("{}", encoding="utf-8"); e.run(NOW + 1); assert e.refreshed == ["orchestrator", "inbox"] or e.refreshed == ["orchestrator", "orchestrator"]
     e = due_env(); e.run(NOW); e2 = Env(setup(tokens=1000)); e2.run(NOW); assert not e2.refreshed, "short context"
+    # ---- #1213: a busy session that never goes quiet: the log names the blocker; over the limit 30+ min = refresh at the next turn end
+    e = Env(setup(owner_min_ago=5)); e.run(NOW - 3000)
+    assert any("not refreshed: screen changed lately" in l and "inspector" in l for l in e.logs), "the blocking reason is logged per role"
+    n = len(e.logs); e.run(NOW - 2990); assert len(e.logs) == n, "the same reason is logged once"
+    for i in range(0, 2400, 60):          # screen redraws every tick, owner chatting 5 min ago, over the limit since NOW-3000
+        e.screen = f"redraw {i}"; e.run(NOW - 2900 + i)
+    e = Env(setup(owner_min_ago=25), ms=60000); e.run(NOW - 3000)
+    for i in range(0, 1700, 60): e.screen = f"redraw {i}"; e.run(NOW - 2900 + i)
+    assert not e.refreshed, "over the limit < 30 min: still waits for a still screen + owner quiet"
+    for i in range(0, 1500, 60): e.screen = f"redraw {i}"; e.run(NOW - 1200 + i)
+    assert e.refreshed and set(e.refreshed) == {"inspector"}, "over the limit 30+ min: refreshed although the screen keeps redrawing"
+    e = Env(setup(owner_min_ago=25), state="working"); e.run(NOW - 3000)
+    for i in range(0, 2600, 60): e.screen = f"r{i}"; e.run(NOW - 2900 + i)
+    assert not e.refreshed, "never mid-turn, however long over the limit"
+    e = Env(setup(owner_min_ago=25), busy="a background task is running"); e.run(NOW - 3000)
+    for i in range(0, 2600, 60): e.screen = f"r{i}"; e.run(NOW - 2900 + i)
+    assert not e.refreshed, "never a busy session"
     e = Env(setup()); e.cfg = None
     d = e.d(NOW); d["cfg"] = {"handoff_auto": False}; assert H.tick(d) == "" and not e.refreshed, "handoff_auto=false"
 
