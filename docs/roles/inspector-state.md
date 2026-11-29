@@ -33,6 +33,8 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 
 - 08:50 #1157 advance yes RECORDED (key 0236b9ed50b0, head 3f0a13f, review + test PASS); orchestrator merges once in force.
 
+- 09:05 Owner 'yes': zero-lane measurement dropped (watch stopped); #1259 then #1265 started by hand now. Step 1 is done/skipped; now step 2/9. Owner wants to know when to look and what to expect.
+
 ## Open threads
 - #1213 150k limit merged (PR #1217) but sessions over the limit were NOT refreshed (orchestrator, inspector, 06:53 alarm to the orchestrator only). Sent to the orchestrator.
 - Usage cuts: #1215 (PR #1234 conflict), #1216, #1218, #1219; governor #1220 (asked P1); monitoring #1227 (owner merge); #955 merged.
