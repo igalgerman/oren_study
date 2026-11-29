@@ -66,3 +66,4 @@
 - At the end: send the inspector %/h from reports/executor-57-frozen.txt; rule: >= 0.45 means do not resume. Mark row 57i done.
 - 11:03: TASK 57 watch STOPPED by Claude Code (PC low on memory). Do not restart unless asked. Samples 10:21-11:01 all week 18. usage_hist.jsonl still gets a sample every ~10 min (#1269), so the 3 h figure can be computed from it at/after 13:22 when asked.
 - 11:0x: inspector t40h shows finished; told orchestrator instead.
+- 11:25: TASK 58 (inspector t43v): watch restarted (background id bt6t83szo), new sample 11:25:21, ends ~13:25 IL. Then send inspector %/h from reports/executor-57-frozen.txt (>= 0.45 = do not resume); if killed again, compute from usage_hist.jsonl.
