@@ -4,6 +4,8 @@ and INFRA's switch is already off. In order: hold game-tree merges (guards.py; r
 by itself after 15 min) -> INFRA off -> read back -> GAME on -> read back -> release. `--back` is the reverse (GAME off, then INFRA on).
 Never both on: on both on it refuses and changes nothing; a failed second step turns the first repo back on (deploy keeps running there).
   python3 tools/split/deploy_flip.py --game DIR [--src DIR] [--back]
+  python3 tools/split/deploy_flip.py --init     the starting state, once, BEFORE the switch (#815) is merged: DEPLOY_ENABLED=1 in INFRA,
+                                                read back; the App cannot write it -> ONE owner to-do item (#895) with its done check
 Repo names come from config.toml (tools/runner/repos.py); gh runs through runner.run (App token, the #783 scrub)."""
 import argparse, json, sys, time
 from pathlib import Path
@@ -29,6 +31,29 @@ def set_switch(repo, value, run):
     if rc and "HTTP 404" in (out or ""):            # not created yet in this repo
         rc, out = run(["gh", "api", "-X", "POST", f"repos/{repo}/actions/variables", "-f", f"name={VAR}", "-f", f"value={value}"])
     return rc == 0
+
+def default_todo(repo):
+    """#895: ONE owner to-do item (done check variable:DEPLOY_ENABLED=1; already done = not added). -> add()'s result."""
+    import owner_todo as T
+    c = T.CM.conf()
+    if not c: return "not filed (no ~/.oren/console.json)"
+    it = T.build("infra", repo, 815, f"להגדיר {VAR}=1 במאגר התשתית (אחרת אין עלייה לאתר)",
+                 ["GitHub ← המאגר ← Settings ← Secrets and variables ← Actions", "Variables ← New repository variable", f"Name: {VAR}  Value: 1"],
+                 f"variable:{VAR}=1", slug="deploy-enabled-infra")
+    return T.add(c, it, T.Ctx())
+
+def init(infra, game, run=None, todo=None):
+    """#815: the starting state: DEPLOY_ENABLED=1 in INFRA (read back), so merging the switch keeps production deploys and PR previews on.
+    Refuses when GAME's switch is on or a switch is unreadable (never both on; nothing changed). The App cannot write it -> todo(infra)
+    files ONE owner to-do item. -> (exit code, one line)."""
+    run = run or default_run
+    a = read_switch(infra, run)
+    b = read_switch(game, run) if game and game != infra else False
+    if a is None or b is None: return 1, "refused: cannot read the deploy switch of both repos; nothing changed"
+    if b: return 1, f"refused: {VAR} is on in {game}; {infra} left as it is (move it with --back); nothing changed"
+    if a: return 0, f"nothing to do: {VAR}=1 in {infra} (read back)"
+    if set_switch(infra, "1", run) and read_switch(infra, run) is True: return 0, f"ok: {VAR}=1 in {infra} (read back)"
+    return 1, f"stopped: the App could not write {VAR} in {infra}; owner to-do item: {(todo or default_todo)(infra)}"
 
 def mirror_lag0(src, game):
     """The mirror is at lag 0: GAME main's tree equals INFRA main's game tree, no mirror PR open, not paused."""
@@ -61,9 +86,13 @@ def flip(infra, game, back=False, lag0=lambda: True, run=None, runs=None, now=No
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--src", default=str(C.ROOT)); ap.add_argument("--game", required=True); ap.add_argument("--back", action="store_true")
+    ap.add_argument("--src", default=str(C.ROOT)); ap.add_argument("--game"); ap.add_argument("--back", action="store_true")
+    ap.add_argument("--init", action="store_true", help="DEPLOY_ENABLED=1 in INFRA (the state before the flip), read back")
     a = ap.parse_args(argv)
     import repos
+    if a.init:
+        rc, line = init(repos.INFRA, repos.GAME); print(line); return rc
+    if not a.game: ap.error("--game DIR is needed for the flip")
     if not repos.GAME or repos.GAME == repos.INFRA: print("refused: no GAME repo in config.toml"); return 1
     t0 = time.time()
     rc, line = flip(repos.INFRA, repos.GAME, a.back, lambda: mirror_lag0(Path(a.src), Path(a.game)))

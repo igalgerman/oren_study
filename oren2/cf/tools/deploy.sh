@@ -26,7 +26,8 @@ for M in cf/migrations/*.sql; do   # every migration is CREATE ... IF NOT EXISTS
   curl -sS -X POST "${AUTH[@]}" -H 'content-type: application/json' -d "$(python3 -c "import json,sys;print(json.dumps({'sql':open(sys.argv[1]).read()}))" "$M")" "$API/d1/database/$DBID/query" >/dev/null || true
 done
 if [ "$ACTION" != ok ] || [ "${PREVIEW:-}" = 1 ]; then   # binding changes only on an explicit create/rebind (or the separate preview project)
-  curl -sS -X PATCH "${AUTH[@]}" -H 'content-type: application/json' -d "{\"deployment_configs\":{\"production\":{\"d1_databases\":{\"DB\":{\"id\":\"$DBID\"}}},\"preview\":{\"d1_databases\":{\"DB\":{\"id\":\"$DBID\"}}}}}" "$API/pages/projects/$PROJECT" >/dev/null
+  # #815: PREVIEW=1 also binds its own KV '<project>-saves' as SAVES (the worker's save DELETE needs it), never production's KV or DB
+  python3 ci/deploy_ci.py bind "$DBID" || { echo "STOPPED: binding failed, nothing deployed"; exit 1; }
 fi
 curl -sS -X POST "https://api.cloudflare.com/client/v4/accounts/$ACC/pages/projects/$PROJECT/deployments" \
   ${CLOUDFLARE_API_TOKEN:+-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"} \

@@ -144,3 +144,17 @@ assert G.load(R0, now=1000 + 60)["hold"] and G.tree_refusal(["oren2/a.js"], stat
 assert not G.load(R0, now=1000 + 16 * 60)["hold"] and G.tree_refusal(["oren2/a.js"], state=G.load(R0, now=1000 + 16 * 60)) == ""   # expired by itself after 15 min
 (R0 / G.STATE).write_text(json.dumps({"hold": True}), encoding="utf-8"); assert not G.load(R0)["hold"]                               # a hold without its time never sticks
 print("ok deploy flip (#815): refuse on lag, refuse when both on, order, hold released + expires")
+
+# #815 RED 1: --init = the starting state before the switch is merged: INFRA on (created when missing), read back; never with GAME on
+VARS.clear(); ORDER.clear(); FAIL.clear(); filed = []
+todo = lambda repo: filed.append(repo) or "added"
+rc, line = F.init("o/i", "o/g", run=vgh, todo=todo); assert rc == 0 and VARS == {"o/i": "1"} and "ok" in line and "read back" in line and not filed, line
+rc, line = F.init("o/i", "o/g", run=vgh, todo=todo); assert rc == 0 and "nothing to do" in line and ORDER == [("o/i", "1")], line   # idempotent
+VARS.clear(); VARS["o/g"] = "1"; ORDER.clear()
+rc, line = F.init("o/i", "o/g", run=vgh, todo=todo); assert rc == 1 and "refused" in line and not ORDER and not filed, line           # GAME on: never both
+VARS.clear(); FAIL.add("o/i")
+rc, line = F.init("o/i", "o/g", run=vgh, todo=todo); assert rc == 1 and filed == ["o/i"] and "owner to-do item: added" in line and VARS == {}, line   # App cannot write: ONE item
+FAIL.clear(); filed.clear()
+rc, line = F.init("o/i", "o/g", run=lambda cmd, input=None: (1, "HTTP 502"), todo=todo); assert rc == 1 and "cannot read" in line and not filed, line
+rc, line = F.init("o/i", "", run=vgh, todo=todo); assert rc == 0 and VARS == {"o/i": "1"}, line                                       # one-repo mode
+print("ok deploy flip --init (#815)")

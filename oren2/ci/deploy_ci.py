@@ -9,6 +9,8 @@
   python3 oren2/ci/deploy_ci.py compare <preview> <live>  #815: the preview of main vs the live site: sentence list, voice-missing, smoke -> one line
   python3 oren2/ci/deploy_ci.py switch                #1 #815: env DEPLOY_ENABLED; not '1' -> output on=false + one summary line 'deploy off in this repo'
   python3 oren2/ci/deploy_ci.py dbguard               #3 #815: deploy.sh's database check; prints '<ok|create|rebind> <id>' or one line (no id) and exit 1
+  python3 oren2/ci/deploy_ci.py bind <db id>          #815: deploy.sh's Pages binding PATCH: DB; PREVIEW=1 also its own KV '<project>-saves' as SAVES
+                                                      (found by exact title or created, never production's); one line (no id), exit 1 on a failure
   python3 oren2/ci/deploy_ci.py plan                  which sha to deploy (env EVENT, RUN_SHA, MAIN_SHA, GREEN_SHA) -> output sha ("" = skip)"""
 import json, os, secrets, subprocess, sys, time, urllib.error, urllib.request
 
@@ -110,11 +112,19 @@ def db_decision(found, bound, prod_id="", preview=False, allow_create=False):
     if found != bound: return ("rebind", "database id differs from the Pages binding: rebinding (ALLOW_DB_CREATE=1)") if allow_create else ("stop", "database id differs from the one bound to the Pages project: stopping, no deploy (set ALLOW_DB_CREATE=1 only on purpose)")
     return "ok", "database found, same id as the Pages binding"
 
-def _cf(path, token):
-    h = dict(UA, **({"authorization": "Bearer " + token} if token else {}))
-    base = os.environ.get("CF_API", "https://api.cloudflare.com/client/v4")
-    with urllib.request.urlopen(urllib.request.Request(f"{base}/accounts/{os.environ.get('CLOUDFLARE_ACCOUNT_ID', '4c3b50ff49c164a76d735099e5d0e932')}{path}", headers=h), timeout=30) as r:
+def _cf(path, token, method="GET", body=None, env=None):
+    """The Cloudflare API (env CF_API, CLOUDFLARE_ACCOUNT_ID of the env given, else os.environ)."""
+    env = os.environ if env is None else env
+    h = dict(UA, **({"authorization": "Bearer " + token} if token else {}), **({"content-type": "application/json"} if body is not None else {}))
+    base = env.get("CF_API", "https://api.cloudflare.com/client/v4")
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(f"{base}/accounts/{env.get('CLOUDFLARE_ACCOUNT_ID', '4c3b50ff49c164a76d735099e5d0e932')}{path}", data=data, headers=h, method=method)
+    with urllib.request.urlopen(req, timeout=30) as r:
         return json.loads(r.read().decode())
+
+def _prod_config(env, tok):
+    """The production Pages project's production deployment config (its bindings)."""
+    return ((_cf("/pages/projects/" + env.get("PROD_PROJECT", "oren-game"), tok, env=env).get("result") or {}).get("deployment_configs") or {}).get("production") or {}
 
 def dbguard(env):
     """Reads the Cloudflare API (env CLOUDFLARE_API_TOKEN, CF_API, PAGES_PROJECT, DB_NAME, PREVIEW=1, PROD_PROJECT, ALLOW_DB_CREATE) -> (action, id, line)."""
@@ -122,10 +132,10 @@ def dbguard(env):
     preview = env.get("PREVIEW") == "1"
     if preview and proj == env.get("PROD_PROJECT", "oren-game"): return "stop", "", "preview project is the production project: refused, no deploy"
     try:
-        r = _cf("/d1/database?name=" + name, tok).get("result") or []
-        found = r[0]["uuid"] if r else ""
+        r = _cf("/d1/database?name=" + name, tok, env=env).get("result") or []
+        found = next((x.get("uuid", "") for x in r if x.get("name") == name), "")   # the exact name: `?name=` may be a search (a `<name>-db` also matches)
         def bound_of(pr):
-            c = (_cf("/pages/projects/" + pr, tok).get("result") or {}).get("deployment_configs", {}).get("production", {})
+            c = (_cf("/pages/projects/" + pr, tok, env=env).get("result") or {}).get("deployment_configs", {}).get("production", {})
             return ((c.get("d1_databases") or {}).get("DB") or {}).get("id", "")
         bound = "" if preview else bound_of(proj)
         prod_id = bound_of(env.get("PROD_PROJECT", "oren-game")) if preview else ""
@@ -133,6 +143,44 @@ def dbguard(env):
         return "stop", "", "Cloudflare API unreadable (%s): stopping, no deploy" % type(e).__name__
     a, line = db_decision(found, bound, prod_id, preview, env.get("ALLOW_DB_CREATE") == "1")
     return a, found, line
+
+def bind_body(db_id, kv_id=""):
+    """Pure: the Pages PATCH body. DB on production + preview; kv_id (the preview project only) adds its own KV as SAVES (the worker's
+    save DELETE and a GET of a missing key use env.SAVES). The production project's SAVES binding is never touched (no kv_id there)."""
+    b = {"d1_databases": {"DB": {"id": db_id}}}
+    if kv_id: b["kv_namespaces"] = {"SAVES": {"namespace_id": kv_id}}
+    return {"deployment_configs": {"production": b, "preview": b}}
+
+def preview_kv(env, tok, prod_kv):
+    """PREVIEW=1: -> the id of the preview project's own KV namespace '<PAGES_PROJECT>-saves' (exact title, else created) or '' when it
+    would be the production KV (prod_kv)."""
+    title = env.get("PAGES_PROJECT", "") + "-saves"
+    kv = ""
+    for page in range(1, 21):
+        r = _cf(f"/storage/kv/namespaces?per_page=100&page={page}", tok, env=env).get("result") or []
+        kv = next((x.get("id", "") for x in r if x.get("title") == title), "")
+        if kv or len(r) < 100: break
+    if not kv: kv = ((_cf("/storage/kv/namespaces", tok, "POST", {"title": title}, env).get("result") or {}).get("id") or "")
+    return "" if not kv or kv == prod_kv else kv
+
+def bind(env, db_id):
+    """#815: deploy.sh's binding PATCH (only on create/rebind, or every run of the separate PREVIEW project). -> (ok, one line; never an id).
+    PREVIEW=1: DB + its own KV as SAVES, both refused when equal to production's ids; the production project itself is refused."""
+    tok, proj, preview = env.get("CLOUDFLARE_API_TOKEN", ""), env.get("PAGES_PROJECT", "oren-game"), env.get("PREVIEW") == "1"
+    if not db_id: return False, "no database id: binding refused, no deploy"
+    try:
+        kv = ""
+        if preview:
+            if proj == env.get("PROD_PROJECT", "oren-game"): return False, "preview project is the production project: refused, no deploy"
+            prod = _prod_config(env, tok)
+            if db_id == ((prod.get("d1_databases") or {}).get("DB") or {}).get("id"): return False, "preview database is the production database: refused"
+            kv = preview_kv(env, tok, ((prod.get("kv_namespaces") or {}).get("SAVES") or {}).get("namespace_id", ""))
+            if not kv: return False, "preview KV (SAVES) not found, not created or the production one: refused, no deploy"
+        d = _cf("/pages/projects/" + proj, tok, "PATCH", bind_body(db_id, kv), env)
+    except Exception as e:
+        return False, "Cloudflare API unreadable (%s): binding failed, no deploy" % type(e).__name__
+    if not d.get("success"): return False, "binding PATCH refused by Cloudflare: no deploy"
+    return True, "bound: DB" + (" + its own KV as SAVES (preview)" if kv else "")
 
 def attempted_cache(sha):
     """A deploy of `sha` was tried: the deploy job saves the Actions cache key deploy-attempt-<sha> before deploy.sh (needs actions: read)."""
@@ -161,15 +209,16 @@ def statuses(job_status, tour, repro, prev):
     return out
 
 def post_statuses(env, run=subprocess.run):
-    """Posts statuses() on env SHA of env GITHUB_REPOSITORY (gh, the workflow token with statuses: write). -> the contexts posted."""
+    """Posts statuses() on env SHA of env GITHUB_REPOSITORY (gh, the workflow token with statuses: write). -> (contexts posted, contexts failed).
+    A failed write is never silent: `status` prints the failed contexts and exits 1 (the run goes red)."""
     sha, repo, url = env.get("SHA", ""), env.get("GITHUB_REPOSITORY", ""), env.get("RUN_URL", "")
-    if not sha or not repo: return []
-    done = []
+    if not sha or not repo: return [], []                    # nothing to post on (the deploy job always has both)
+    done, bad = [], []
     for ctx, state, desc in statuses(env.get("JOB_STATUS", ""), env.get("TOUR", ""), env.get("REPRO", ""), env.get("PREV", "")):
-        run(["gh", "api", f"repos/{repo}/statuses/{sha}", "-f", f"state={state}", "-f", f"context={ctx}", "-f", f"description={desc}", "-f", f"target_url={url}"],
-            capture_output=True, text=True)
-        done.append(ctx)
-    return done
+        p = run(["gh", "api", f"repos/{repo}/statuses/{sha}", "-f", f"state={state}", "-f", f"context={ctx}", "-f", f"description={desc}", "-f", f"target_url={url}"],
+                capture_output=True, text=True)
+        (bad if p.returncode else done).append(ctx)
+    return done, bad
 
 def sentences(html):
     """#815: the sentence list of a served page = its Hebrew string literals (the #791 hash gate's literal reader), as a set."""
@@ -178,7 +227,8 @@ def sentences(html):
     return {x.strip() for x in literals(html or "") if x.strip() and re.search("[\u05d0-\u05ea]", x)}
 
 def compare_line(prev, live, smoke_ok):
-    """Pure: preview vs live -> (same?, one line). voice-missing is not higher when the preview says no sentence the live site lacks."""
+    """Pure: preview vs live -> (same?, one line). voice-missing is not higher when the preview says no sentence the live site lacks.
+    It is worked out from the sentence difference (redundant with 'same list'), not read from /api/tts/status: the preview has no voice key."""
     import hashlib
     h = lambda s: hashlib.sha256("\n".join(sorted(s)).encode()).hexdigest()[:12]
     new, gone = len(prev - live), len(live - prev)
@@ -227,7 +277,10 @@ def main(argv, attempted=attempted_cache):
         text = f"\n## Regression tour on production: {'ok' if res == 'pass' else 'FAILED'}\n\n{repro}\n"; _append("GITHUB_STEP_SUMMARY", text); print(text)
         return 0
     if argv == ["status"]:
-        print("statuses posted: " + (", ".join(post_statuses(os.environ)) or "none")); return 0
+        done, bad = post_statuses(os.environ)
+        print("statuses posted: " + (", ".join(done) or "none"))
+        if bad: print("FAILED to post statuses: " + ", ".join(bad)); return 1
+        return 0
     if len(argv) == 3 and argv[0] == "compare":
         sha = os.environ.get("SHA", "")
         def moved():
@@ -243,6 +296,8 @@ def main(argv, attempted=attempted_cache):
         a, i, line = dbguard(os.environ); print(line, file=sys.stderr)
         if a == "stop": return 1
         print(a, i); return 0
+    if len(argv) == 2 and argv[0] == "bind":
+        ok, line = bind(os.environ, argv[1]); print(line, file=sys.stderr); return 0 if ok else 1
     if argv == ["plan"]:
         e = os.environ.get
         sha, why = plan(e("EVENT", ""), e("RUN_SHA", ""), e("MAIN_SHA", ""), e("GREEN_SHA", ""), attempted)

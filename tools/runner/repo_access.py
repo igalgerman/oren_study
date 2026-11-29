@@ -98,7 +98,7 @@ def check_repo(kind, repo, gh, claude, cloud, mode):
         rep["secrets"] = {n: (n in have) for n in need} if have is not None else "unverified"
         if have is not None: miss += [f"secret: {n} missing" for n in need if n not in have]
     v = raw(f"repos/{repo}/actions/variables/DEPLOY_ENABLED")   # not set (404) = off; any other failed read = unknown (None)
-    rep["deploy"] = (str(v.get("value", "")).lower() in ("1", "true", "on", "yes")) if isinstance(v, dict) else (False if v == NF else None)
+    rep["deploy"] = (str(v.get("value", "")).strip() == "1") if isinstance(v, dict) else (False if v == NF else None)   # the workflow's rule (deploy_ci.switch): only '1' is on
     rep["ok"] = not miss
     return miss, rep
 

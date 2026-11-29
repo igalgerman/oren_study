@@ -129,10 +129,19 @@ assert d.statuses("failure", "", "", "") == [("deploy", "failure", "deploy or li
 assert len(d.statuses("success", "fail", "x" * 500, "")[1][2]) == 140                                   # GitHub's description limit
 os.environ["PRIVATE_NAMES"] = "Zorbo"; assert "Zorbo" not in d.statuses("success", "fail", "Zorbo said nothing", "")[1][2]; del os.environ["PRIVATE_NAMES"]
 calls = []
-done = d.post_statuses({"SHA": "abc", "GITHUB_REPOSITORY": "o/g", "JOB_STATUS": "success", "TOUR": "fail", "REPRO": "r", "PREV": "fail", "RUN_URL": "u"},
-                       run=lambda c, **k: calls.append(c))
-assert done == ["deploy", "deploy-tour"] and calls[0][:3] == ["gh", "api", "repos/o/g/statuses/abc"] and "context=deploy-tour" in calls[1] and "target_url=u" in calls[1]
+class P:
+    def __init__(self, rc): self.returncode = rc
+SENV = {"SHA": "abc", "GITHUB_REPOSITORY": "o/g", "JOB_STATUS": "success", "TOUR": "fail", "REPRO": "r", "PREV": "fail", "RUN_URL": "u"}
+done = d.post_statuses(SENV, run=lambda c, **k: calls.append(c) or P(0))
+assert done == (["deploy", "deploy-tour"], []) and calls[0][:3] == ["gh", "api", "repos/o/g/statuses/abc"] and "context=deploy-tour" in calls[1] and "target_url=u" in calls[1]
 assert not any("issue" in x for c in calls for x in c)
+# a failed status write is never silent: the failed context is named and `status` exits 1 (BLUE #815 review)
+assert d.post_statuses(SENV, run=lambda c, **k: P(1 if "context=deploy-tour" in c else 0)) == (["deploy"], ["deploy-tour"])
+assert d.post_statuses({}, run=lambda c, **k: P(1)) == ([], [])
+real_post = d.post_statuses
+d.post_statuses = lambda env: (["deploy"], ["deploy-tour"]); assert d.main(["status"]) == 1
+d.post_statuses = lambda env: (["deploy", "deploy-tour"], []); assert d.main(["status"]) == 0
+d.post_statuses = real_post
 print("ok tour (#618) + statuses (#815)")
 
 # #815: one switch + the save database is never created or rebound by itself
@@ -152,12 +161,24 @@ for f, b in (("", "id1"), ("id2", "id1"), ("id1", "")):                       # 
 assert d.db_decision("", "id1", allow_create=True)[0] == "create" and d.db_decision("id2", "id1", allow_create=True)[0] == "rebind"
 assert d.db_decision("prod", "", "prod", preview=True)[0] == "stop"            # preview refuses the production id
 assert d.db_decision("pv", "", "prod", preview=True)[0] == "ok" and d.db_decision("", "", "prod", preview=True)[0] == "stop"
-CF = {"dbs": [], "projects": {}}
+CF = {"dbs": [], "projects": {}, "kv": [], "patch": [], "kvpost": 0}
 class C(BaseHTTPRequestHandler):
+    """Fake Cloudflare API. `?name=` is a SEARCH here (a name that contains the query matches), like the docs leave open."""
     def log_message(self, *a): pass
+    def _send(self, d):
+        b = json.dumps(d).encode(); self.send_response(200); self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def _body(self): return json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"{}")
     def do_GET(self):
-        b = json.dumps({"success": True, "result": [x for x in CF["dbs"] if "name=" + x["name"] in self.path] if "/d1/database" in self.path else CF["projects"].get(self.path.rsplit("/", 1)[1])}).encode()
-        self.send_response(200); self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b)
+        if "/d1/database" in self.path:
+            q = self.path.split("name=", 1)[1]; return self._send({"success": True, "result": [x for x in CF["dbs"] if q in x["name"]]})
+        if "/storage/kv/namespaces" in self.path:
+            pg = int(self.path.split("&page=", 1)[1].split("&")[0]); return self._send({"success": True, "result": CF["kv"][(pg - 1) * 100:pg * 100]})
+        self._send({"success": True, "result": CF["projects"].get(self.path.rsplit("/", 1)[1])})
+    def do_POST(self):
+        b = self._body(); CF["kvpost"] += 1; x = {"id": "kv-new-%d" % CF["kvpost"], "title": b["title"]}; CF["kv"].append(x)
+        self._send({"success": True, "result": x})
+    def do_PATCH(self):
+        CF["patch"].append((self.path.rsplit("/", 1)[1], self._body())); self._send({"success": True, "result": {}})
 csrv = ThreadingHTTPServer(("127.0.0.1", 0), C); threading.Thread(target=csrv.serve_forever, daemon=True).start()
 def bound(i): return {"deployment_configs": {"production": {"d1_databases": {"DB": {"id": i}}}}}
 env = {"CF_API": f"http://127.0.0.1:{csrv.server_address[1]}/client", "CLOUDFLARE_ACCOUNT_ID": "x", "CLOUDFLARE_API_TOKEN": "t"}
@@ -168,13 +189,43 @@ CF["projects"]["oren-game"] = bound("other"); a, i, line = d.dbguard(env)
 assert a == "stop" and "id1" not in line and "other" not in line, line         # different id
 CF["dbs"] = []; assert d.dbguard(env)[0] == "stop"                             # not found
 assert d.dbguard(dict(env, ALLOW_DB_CREATE="1"))[0] == "create"
-assert d.dbguard(dict(env, CF_API="http://127.0.0.1:1/x"))[0] == "stop"        # unreadable API = stop, never create
+a, i, line = d.dbguard(dict(env, CF_API="http://127.0.0.1:1/x", ALLOW_DB_CREATE="1"))
+assert a == "stop" and "unreadable" in line, line                              # unreadable API = stop, never create (even with ALLOW_DB_CREATE)
 CF["dbs"] = [{"name": "oren-game", "uuid": "id1"}, {"name": "pv", "uuid": "id1"}]; CF["projects"] = {"oren-game": bound("id1")}
 assert d.dbguard(dict(env, PREVIEW="1", DB_NAME="pv", PAGES_PROJECT="pv-proj"))[0] == "stop"     # preview database = production id: refused
 CF["dbs"][1]["uuid"] = "id9"; assert d.dbguard(dict(env, PREVIEW="1", DB_NAME="pv", PAGES_PROJECT="pv-proj"))[:2] == ("ok", "id9")
+# BLUE #815 review: the EXACT name wins, a search hit like `oren-game-preview-db` (listed first) never decides the production lookup
+CF["dbs"] = [{"name": "oren-game-preview-db", "uuid": "idP"}, {"name": "oren-game", "uuid": "id1"}]; CF["projects"] = {"oren-game": bound("id1")}
+assert d.dbguard(env)[:2] == ("ok", "id1"), d.dbguard(env)
+CF["dbs"] = [{"name": "oren-game-preview-db", "uuid": "idP"}]; assert d.dbguard(env)[0] == "stop"          # only a partial hit = not found
 sh = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cf", "tools", "deploy.sh")).read()
 assert "ci/deploy_ci.py dbguard" in sh and 'ALLOW_DB_CREATE' in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "deploy_ci.py")).read() and '{"name":"oren-game"}' not in sh.replace("DB_NAME:-oren-game", "")
 print("ok db guard (#815)")
+
+# #815 RED 2: the preview project's PATCH binds DB AND its own KV as SAVES (the worker's save DELETE calls env.SAVES.delete), never
+# production's ids; the production PATCH binds DB only (its SAVES binding is never touched)
+def prodcfg(db, kv): return {"deployment_configs": {"production": {"d1_databases": {"DB": {"id": db}}, "kv_namespaces": {"SAVES": {"namespace_id": kv}}}}}
+CF.update(kv=[{"id": "kvprod", "title": "oren-game-saves"}] + [{"id": f"o{i}", "title": f"other-{i}"} for i in range(120)], patch=[], kvpost=0)
+CF["projects"] = {"oren-game": prodcfg("id1", "kvprod"), "pv-proj": {}}
+pv = dict(env, PREVIEW="1", PAGES_PROJECT="pv-proj")
+ok_, line = d.bind(pv, "id9"); assert ok_ and "SAVES" in line and "id9" not in line and "kv-new" not in line, line
+(proj, body), = CF["patch"]
+for side in ("production", "preview"):
+    c = body["deployment_configs"][side]
+    assert c["d1_databases"]["DB"]["id"] == "id9" and c["kv_namespaces"]["SAVES"]["namespace_id"] == "kv-new-1", body
+assert proj == "pv-proj" and "kvprod" not in json.dumps(body) and "id1" not in json.dumps(body) and CF["kvpost"] == 1
+assert d.bind(pv, "id9")[0] and CF["kvpost"] == 1 and CF["patch"][-1][1]["deployment_configs"]["production"]["kv_namespaces"]["SAVES"]["namespace_id"] == "kv-new-1"   # found again, by exact title (page 2), not a second one
+CF["kv"].insert(0, {"id": "x", "title": "pv-proj-saves-old"}); assert d.bind(pv, "id9")[0] and CF["kvpost"] == 1 and "kv-new-1" in json.dumps(CF["patch"][-1][1])
+n = len(CF["patch"])
+CF["kv"] = [{"id": "kvprod", "title": "pv-proj-saves"}]; assert d.bind(pv, "id9")[0] is False and len(CF["patch"]) == n   # it would be production's KV: refused
+CF["kv"] = []; assert d.bind(pv, "id1")[0] is False and len(CF["patch"]) == n                                          # production's database: refused
+assert d.bind(dict(pv, PAGES_PROJECT="oren-game"), "id9")[0] is False and len(CF["patch"]) == n                        # production project: refused
+assert d.bind(dict(pv, CF_API="http://127.0.0.1:1/x"), "id9")[0] is False                                              # unreadable API: stop
+ok_, line = d.bind(env, "id1"); assert ok_ and "SAVES" not in line                                                     # production create/rebind
+assert CF["patch"][-1] == ("oren-game", {"deployment_configs": {"production": {"d1_databases": {"DB": {"id": "id1"}}}, "preview": {"d1_databases": {"DB": {"id": "id1"}}}}})
+assert d.main(["bind", ""]) == 1
+assert 'ci/deploy_ci.py bind "$DBID"' in sh and "-X PATCH" not in sh, "deploy.sh binds only through deploy_ci.py bind"
+print("ok preview binding DB + own SAVES KV (#815)")
 
 # #815 preview project: never the production project; the compare of the preview with the live site
 assert d.dbguard(dict(env, PREVIEW="1", DB_NAME="pv", PAGES_PROJECT="oren-game"))[0] == "stop"            # preview project = production: refused
