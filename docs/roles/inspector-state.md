@@ -47,6 +47,8 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 
 - NEXT INSPECTOR: #1269 merged; left #1261 (fix) and #1264 (test fix). When both merge, make sure the 3 h frozen measurement starts (ask the executor, light task) and tell the owner; he looks about 10:15. Then restart orchestrator+executor once, owner says 'resume'. English, short, tables with Israel times.
 
+- 10:20 #1261 + #1264 merged: ALL pre-resume fixes in. Executor TASK 57 = 3 h frozen measurement (week 18), ends about 13:20; then restart orchestrator+executor once, owner says 'resume'.
+
 ## Open threads
 - #1213 150k limit merged (PR #1217) but sessions over the limit were NOT refreshed (orchestrator, inspector, 06:53 alarm to the orchestrator only). Sent to the orchestrator.
 - Usage cuts: #1215 (PR #1234 conflict), #1216, #1218, #1219; governor #1220 (asked P1); monitoring #1227 (owner merge); #955 merged.
