@@ -74,3 +74,6 @@
 - Nothing running, no background tasks. Last done: TASKs 57, 58, 59 (reports/executor-57-frozen.txt, executor-59.md; 59 answer sent to the inspector).
 - Open (not mine unless tasked): auto-refresh bug handoff.py:304 not filed; #1233 install + screenshot task comes from the orchestrator after the fix merges.
 - Sub-agents on Sonnet unless the owner names Opus. Wait for the next TASK; start nothing on own.
+
+## Update 2026-11-29 15:21
+- Restarted from handoff. Inspector TASK 60 done (haiku): reports/executor-60.md = NOT READY; sent to inspector, FYI orchestrator. Nothing running. Owner replies: include the plan table (memory plan-table-in-every-reply).
