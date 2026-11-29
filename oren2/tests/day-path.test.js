@@ -70,6 +70,35 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   ok('#995 the replays cover a mission, a math level and the fallback',res[0].rp&&res[0].rp.id&&res[3].rp&&res[3].rp.id&&res[4].rp&&res[4].rp.lv,JSON.stringify(res.map(x=>x.rp)));
   ok('#995 a FINISHED replay never moves or loses the progress: story chapter and scene, the day\'s path and what is done stay the same (only a real-world mission it earned may join), the map shows the same levels, no path step is started',res.every(x=>x.fin&&x.notStep&&x.same&&x.map),JSON.stringify(res));
   ok('#995 the level being played now (glowing) is not a replay button',await p.evaluate(()=>document.querySelector('#sHome .lmap .lvl.cur').getAttribute('role')==='img'));}
+ // --- #996 ahead of the glowing level: the next level is locked (grey, says why when tapped, never starts), the goal at the top shows where the story ends;
+ // the next level opens when the missions of the level are done (a new day alone does not open it) ---
+ {const ahead=()=>p.evaluate(()=>{const q=s=>[...document.querySelectorAll('#sHome '+s)],y=e=>e?e.getBoundingClientRect().top:-1,O=window.OREN,T=window.TAL;
+     const cur=q('.lmap .lvl.cur')[0],lk=q('.lmap .lvl.lock'),g=q('.lmap .lgoal')[0];
+     return {c:O.save.mix.c,cur:cur&&cur.dataset.ch,lock:lk.map(x=>x.dataset.ch).join(),lockRole:lk.map(x=>x.getAttribute('role')+':'+x.tabIndex).join(),lockName:lk.map(x=>x.getAttribute('aria-label')).join(),
+       goal:q('.lmap .lgoal').length,goalText:g?g.textContent:'',order:!!cur&&(!g||y(g)<y(cur))&&lk.every(x=>y(x)<y(cur)&&(!g||y(g)<y(x))),
+       bub:(q('.hbub2')[0]||{}).textContent||'',homeShown:!document.querySelector('#sHome').hidden,st:window.__st,mix:JSON.stringify(O.save.mix),daily:JSON.stringify(T.S().daily),
+       wrong:q('.lmap .lvl.lock').filter(x=>x.matches('button,.bad,.err')).length};});
+   await p.evaluate(()=>{const O=window.OREN,T=window.TAL;O.save.mix={c:4,s:2};delete T.S().daily;T.S().set.offW={};window.__st=undefined;});await home();await sleep(300);
+   const a0=await ahead();
+   ok('#996 at chapter 4 the next level (5) is locked and grey, above the glowing one, and the goal (the last level) is at the top; the locked level is a button for screen readers',a0.cur==='4'&&a0.lock==='5'&&a0.lockRole==='button:0'&&/^נעול/.test(a0.lockName)&&a0.goal===1&&a0.order,JSON.stringify(a0));
+   ok('#996 the goal shows the last level\'s name',await p.evaluate(()=>document.querySelector('#sHome .lmap .lgoal small').textContent===window.STORYMIX.SCRIPT[11].n));
+   await p.locator('#sHome .lmap .lvl.lock').click({timeout:5000});await sleep(500);const a1=await ahead();
+   const want=await p.evaluate(()=>window.STORYMIX.lockSay(5));
+   ok('#996 a tap on the locked level: the friend says why (the level name + it opens when the missions are done), nothing starts, nothing changes, still on home',a1.bub===want&&/\S/.test(want)&&a1.homeShown&&a1.st===undefined&&a1.mix===a0.mix&&a1.daily===a0.daily&&a1.lock==='5'&&a1.wrong===0,JSON.stringify(a1)+' want '+want);
+   await p.locator('#sHome .lmap .lgoal').click({timeout:5000});await sleep(400);const a2=await ahead();
+   ok('#996 a tap on the goal says where the story ends, nothing starts',a2.bub===await p.evaluate(()=>window.STORYMIX.goalSay())&&a2.homeShown&&a2.st===undefined&&a2.mix===a0.mix&&a2.daily===a0.daily,JSON.stringify(a2));
+   // fake date: yesterday's path is gone, a new day starts; the level of the story is still not finished, so the next level stays locked
+   await p.evaluate(()=>{const O=window.OREN,T=window.TAL;T.dailyEnsure();T.S().daily.d='2000-01-01';O.persist();});await home();await sleep(300);const a3=await ahead();
+   ok('#996 a new day alone does not open the next level (fake date: the story is where it was)',a3.cur==='4'&&a3.lock==='5'&&a3.mix===a0.mix&&await p.evaluate(()=>window.TAL.S().daily.d===window.OREN.today()),JSON.stringify(a3));
+   // the missions of the level done (the last scene ends: the story moves on): level 5 opens and glows, level 6 is the one locked, 4 turns green
+   const a4=await p.evaluate(async()=>{const O=window.OREN,M=window.STORYMIX;M.advance();M.advance();M.advance();const mid=JSON.stringify(O.save.mix);O.showMap();await new Promise(r=>setTimeout(r,300));const lockMid=document.querySelectorAll('#sHome .lmap .lvl.lock[data-ch="5"]').length;M.advance();O.showMap();await new Promise(r=>setTimeout(r,300));
+     const q=s=>[...document.querySelectorAll('#sHome '+s)];return {mid,lockMid,mix:JSON.stringify(O.save.mix),cur:q('.lmap .lvl.cur').map(x=>x.dataset.ch).join(),lock:q('.lmap .lvl.lock').map(x=>x.dataset.ch).join(),done:q('.lmap .lvl.done').map(x=>x.dataset.ch).reverse().join()};});
+   ok('#996 level 5 stays locked on the last scene of 4; when the level\'s missions are done the next level opens: 5 glows (no longer locked), 6 is locked, 3 and 4 are green',a4.mid==='{"c":4,"s":5}'&&a4.lockMid===1&&a4.cur==='5'&&a4.lock==='6'&&a4.done==='3,4',JSON.stringify(a4));
+   const edge=await p.evaluate(async()=>{const O=window.OREN,out={};for(const c of [1,10,11,12]){O.save.mix={c,s:1};O.showMap();await new Promise(r=>setTimeout(r,150));const q=s=>[...document.querySelectorAll('#sHome '+s)];
+       out[c]={cur:q('.lmap .lvl.cur').length,lock:q('.lmap .lvl.lock').map(x=>x.dataset.ch).join(),goal:q('.lmap .lgoal').length,done:q('.lmap .lvl.done').length};}return out;});
+   ok('#996 edges: chapter 1 (nothing played, 2 locked); 10 (11 locked); 11 (the next is the goal, no locked level); 12 (the end: no locked level, no goal)',
+     edge[1].lock==='2'&&edge[1].goal===1&&edge[1].done===0&&edge[1].cur===1&&edge[10].lock==='11'&&edge[11].lock===''&&edge[11].goal===1&&edge[12].lock===''&&edge[12].goal===0&&edge[12].cur===1,JSON.stringify(edge));
+   await p.evaluate(()=>{window.OREN.save.mix={c:4,s:1};delete window.TAL.S().daily;});await home();await sleep(200);}
  // no math when all worlds are off
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN;delete T.S().daily;O.WORLDS.forEach(w=>T.S().set.offW[w.id]=1);});await home();await sleep(200);
  await p.locator('#sHome .bigbtn.huge').click({force:true});await sleep(300);

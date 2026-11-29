@@ -1539,18 +1539,24 @@ function replayLevel(ch){const M=window.STORYMIX,lvl=M&&M.SCRIPT[ch-1];if(!lvl)r
   const topics=lvl.sc.map(x=>x[2]);let go=null;for(let i=0;i<topics.length&&!go;i++)go=run(topics[i],i);
   if(!go){const ids=T.dailyPool().filter(id=>!open(id));if(ids.length)go=()=>ACT[ids[ch%ids.length]].run(back);}
   if(!go)return;if(F){F.stepStart(-1);F.goal(lvl.n);}go();}
-function levelMap(d){const M=window.STORYMIX,m=h('div','lmap');if(!M)return m;const c=M.pos().c,lv=[];for(let i=Math.max(1,c-LMAP_N);i<=c;i++)lv.push(i);
-  const dk=!d.claimed&&window.SHIP&&window.SHIP.door?window.SHIP.door():null,n=lv.length+(dk?1:0);m.style.setProperty('--n',n);
-  /* row r from the top: the door, the current level, then the played ones going down; x zigzags around the current level */
-  const pos=r=>{const k=r-(dk?1:0);return {x:k%2?32:62,y:r*10+5};};const pts=[];
+/* #996 ahead of the glowing level: the next level (grey, locked: it opens when the missions of the level are done, so the story moves on) and, at the top,
+   the goal (the end of the story). A tap on the locked level or the goal: the friend says why, softly (no error sound, the level does not start). */
+function levelMap(d){const M=window.STORYMIX,m=h('div','lmap');if(!M)return m;const NC=M.SCRIPT.length,c=M.pos().c,lv=[];for(let i=Math.max(1,c-LMAP_N);i<=c;i++)lv.push(i);
+  const dk=!d.claimed&&window.SHIP&&window.SHIP.door?window.SHIP.door():null,lk=c+1<NC?c+1:0,gl=c<NC?NC:0,top=(gl?1:0)+(lk?1:0)+(dk?1:0),n=lv.length+top;m.style.setProperty('--n',n);
+  /* row r from the top: the goal, the locked level, the door, the current level, then the played ones going down; x zigzags around the current level */
+  const pos=r=>({x:(r-top)%2?32:62,y:r*10+5});const pts=[];let r0=0;
   const put=(el,r)=>{const p=pos(r);el.classList.add('lnode',p.x<50?'lx':'rx');el.style.left=p.x+'%';el.style.setProperty('--r',r);pts.push(p);m.appendChild(el);return el;};
-  if(dk){const g=put(h('span','tgoal sdoor',`<span>🚪</span><small>${dk.n}</small>`),0);g.setAttribute('role','button');g.onclick=()=>{sfx.pop(2);window.SHIP.talk(dk.say);};}
+  const talk=t=>{sfx.pop(1);if(window.SHIP&&window.SHIP.talk)window.SHIP.talk(t);else O.say(T.spk(t));};
+  const tap=(el,fn)=>{el.setAttribute('role','button');el.tabIndex=0;el.onclick=()=>{el.classList.remove('lwob');void el.offsetWidth;el.classList.add('lwob');fn();};el.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();el.click();}};};
+  if(gl){const g=put(h('span','tgoal lgoal',`<span>🏰</span><small>${M.SCRIPT[NC-1].n}</small>`),r0++);g.setAttribute('aria-label',T.plainHe(M.SCRIPT[NC-1].n));tap(g,()=>talk(M.goalSay()));}
+  if(lk){const el=put(h('div','lvl lock','🔒'),r0++);el.dataset.ch=lk;el.setAttribute('aria-label','נעול: '+T.plainHe(M.SCRIPT[lk-1].n));tap(el,()=>talk(M.lockSay(lk)));}
+  if(dk){const g=put(h('span','tgoal sdoor',`<span>🚪</span><small>${dk.n}</small>`),r0++);g.setAttribute('role','button');g.onclick=()=>{sfx.pop(2);window.SHIP.talk(dk.say);};}
   lv.slice().reverse().forEach((ch,j)=>{const cur=ch===c,el=h('div','lvl'+(cur?' cur':' done'),cur?ICON.play:SPR.star);el.setAttribute('role',cur?'img':'button');el.dataset.ch=ch;
     el.setAttribute('aria-label',T.plainHe(M.SCRIPT[ch-1].n));if(cur)el.setAttribute('aria-current','step');
     else{el.tabIndex=0;el.onclick=()=>{sfx.pop(3);replayLevel(ch);};el.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();el.click();}};}/* #995 a played level starts again with one tap */
-    put(el,j+(dk?1:0));});
+    put(el,j+top);});
   const seg=(a,b)=>`M${a.x} ${a.y}C${a.x} ${(a.y+b.y)/2} ${b.x} ${(a.y+b.y)/2} ${b.x} ${b.y}`,road=[];for(let i=1;i<pts.length;i++)road.push(seg(pts[i-1],pts[i]));
-  m.insertAdjacentHTML('afterbegin',`<svg class="lroad" viewBox="0 0 100 ${n*10}" preserveAspectRatio="none" aria-hidden="true">${road.map((p,i)=>`<path d="${p}"${dk&&!i?' class="next"':''} vector-effect="non-scaling-stroke"/>`).join('')}</svg>`);
+  m.insertAdjacentHTML('afterbegin',`<svg class="lroad" viewBox="0 0 100 ${n*10}" preserveAspectRatio="none" aria-hidden="true">${road.map((p,i)=>`<path d="${p}"${i<top?' class="next"':''} vector-effect="non-scaling-stroke"/>`).join('')}</svg>`);
   return m;}
 function home(){const S0=T.S();
   if(O.save.story.intro&&!S0.prof){T.profile(O.showMap);return;}
