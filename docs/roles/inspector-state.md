@@ -70,3 +70,7 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 - Before resume: check merges, sessions under 150k, git clean. At resume: runner.py --lanes-mode 1 --for 3h; set one-time check-ins +1h and +3h (owner agreed). Re-freeze if >2 week points in 3 h, start limit hit twice, main red, P0, or a session over 150k for 60 min.
 - After the watch: #1218 -> #1222 -> #1223 (owner wants a report on pace problems; phone push #879 needs a real test), then #1235 repo move, #896, #1208.
 - No timers or check-ins exist now. Talk to the owner in English, short, Israel time.
+
+## 29 Nov ~15:20
+- All 5 merged: #1279 #1227 #1220 #1263 #1278. Still FROZEN, week 19%; resume only on the owner word. Verify #1220 and #1278 at resume.
+- Filed #1286 (chat approval cannot open merge gate; needs-triage). Executor TASK 60 (pre-resume check, reports/executor-60.md) sent; relay its verdict to the owner.
