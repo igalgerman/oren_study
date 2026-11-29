@@ -670,6 +670,28 @@ const path = require('path');
   // #994: the daily 400 go to what Oren meets first (home + daily path, journey, city, static); each text once, earliest tier wins
   { const PG = require('../cf/tools/pregen.js'); const o = PG.prioritise([['דַּף הַבַּיִת', 'מִשִׂימָה'], ['עוֹלָם', 'מִשִׂימָה'], [{ t: 'hello', v: 'en-US-Chirp3-HD-Despina', r: 0.85 }], ['סוֹף']]).map(PG.txt);
     ok('pregen order: daily path first, then journey, city, static; no duplicates', o.join('|') === 'דַּף הַבַּיִת|מִשִׂימָה|עוֹלָם|hello|סוֹף', o.join('|')); }
+  // #1110 GitHub webhook receiver: HMAC checked, one small row per delivery (no payload), the PC reads rows with the read key
+  { const { DatabaseSync } = require('node:sqlite'); const sq = new DatabaseSync(':memory:'); const cr = require('crypto');
+    const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = sq.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: sq.prepare(sql).all(...a) }; }, async first() { return sq.prepare(sql).get(...a) || null; } }; };
+    const genv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, GH_WEBHOOK_SECRET: 'whsec', CONSOLE_READ_KEY: 'read-k' };
+    const hook = (body, o = {}, e = genv) => { const raw = typeof body === 'string' ? body : JSON.stringify(body);
+      const sig = o.sig === undefined ? 'sha256=' + cr.createHmac('sha256', 'whsec').update(raw).digest('hex') : o.sig;
+      return m.default.fetch(new Request('https://oren.test/api/gh-webhook', { method: 'POST', headers: { 'x-github-event': o.ev || 'issues', 'x-github-delivery': o.dl || 'd-1', ...(sig ? { 'x-hub-signature-256': sig } : {}) }, body: raw }), e); };
+    const evs = (since, k = 'read-k') => m.default.fetch(new Request('https://oren.test/api/gh-events?since=' + since, { headers: { 'x-console-key': k } }), genv);
+    const pay = { action: 'opened', issue: { number: 7, title: 'secret title', body: 'private words' }, repository: { full_name: 'o/r' } };
+    ok('webhook: no signature -> 401', (await hook(pay, { sig: '' })).status === 401);
+    ok('webhook: wrong signature -> 401', (await hook(pay, { sig: 'sha256=' + '0'.repeat(64) })).status === 401);
+    ok('webhook: no secret configured -> 503', (await hook(pay, {}, { ...genv, GH_WEBHOOK_SECRET: undefined })).status === 503);
+    ok('webhook: nothing stored by a refused call', (await (await evs(0)).json()).events.length === 0);
+    ok('webhook: good signature stored', (await hook(pay)).status === 200);
+    await hook(pay);   /* same delivery id again (GitHub redelivery) */
+    await hook({ action: 'closed', pull_request: { number: 9 }, repository: { full_name: 'o/r' } }, { ev: 'pull_request', dl: 'd-2' });
+    const got = (await (await evs(0)).json()).events;
+    ok('webhook: redelivery stored once; fields event/repo/action/number', got.length === 2 && got[0].event === 'issues' && got[0].repo === 'o/r' && got[0].action === 'opened' && got[0].num === 7 && got[1].num === 9, JSON.stringify(got));
+    ok('webhook: the payload text is never stored', !JSON.stringify(sq.prepare('SELECT * FROM gh_events').all()).includes('private words'));
+    ok('events: since=<id> returns only newer rows', (await (await evs(got[0].id)).json()).events.length === 1);
+    ok('events: wrong read key -> 403', (await evs(0, 'nope')).status === 403);
+    ok('webhook: GET on the receiver -> 405', (await m.default.fetch(new Request('https://oren.test/api/gh-webhook'), genv)).status === 405); }
   globalThis.fetch = realFetch;
   L.finish('worker', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT worker 0 1'); process.exitCode = 1; });
