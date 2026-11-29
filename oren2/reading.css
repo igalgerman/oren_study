@@ -1,16 +1,12 @@
 /* ===== reading: 🔊 + lit-up words ===== */
-.rdb{display:inline-grid;place-items:center;width:34px;height:34px;padding:0;margin-inline-end:8px;font-size:18px;line-height:1;background:#fff;border-radius:50%;box-shadow:0 0 0 2px rgba(0,0,0,.12),0 3px 0 rgba(0,0,0,.18);vertical-align:middle;cursor:pointer}
+.rdb{display:inline-grid;place-items:center;width:44px;height:44px;padding:0;margin-inline-end:8px;font-size:20px;line-height:1;background:#fff;border-radius:50%;box-shadow:0 0 0 2px rgba(0,0,0,.12),0 3px 0 rgba(0,0,0,.18);vertical-align:middle;cursor:pointer}
 @media (hover:hover){.rdb:hover{filter:brightness(1.06)}}
 .rdb:active{transform:translateY(2px)}
 .rdb.pulse{animation:pulse 1.6s ease-in-out infinite}
 .rw{border-radius:5px;transition:background .12s,box-shadow .12s}
 .rw.on{background:#ffe27a;box-shadow:0 0 0 3px #ffe27a}
 .rdcue{font-size:15px;font-weight:700;color:var(--ink-soft);margin-top:2px}
-.sl .rdb,.hbub2 .rdb{width:28px;height:28px;font-size:15px}
-@media (max-width:760px){.rdb{width:30px;height:30px;font-size:16px}.sl .rdb,.hbub2 .rdb{width:26px;height:26px;font-size:14px}}
 @media (prefers-reduced-motion:reduce){.rdb.pulse{animation:none}}
-/* 🔊 buttons stay small but get a finger-size touch area */
-.rdb{position:relative}.rdb::after{content:"";position:absolute;inset:-7px;border-radius:50%}
-.sl .rdb::after{inset:-5px}
+/* #100: the 🔊 is 44x44 px everywhere (finger size, one size on every screen) */
 /* #613 "reads alone": the text's 🔊 waits for a wrong answer */
 .rdhide>.rdb{display:none}

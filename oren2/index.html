@@ -3150,7 +3150,7 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 @media (max-width:760px){.tool{font-size:16px}.wcard2 .nm{font-size:16px}.wban{font-size:16px}.pnode .kl,.pnode.fut .kl{font-size:16px}
   .dcard b,.dcard.cont b{font-size:16px}.doors2 .door>b{font-size:16px}
   .pxpal{grid-template-columns:repeat(4,44px)}.pxpal .sw{width:44px;height:44px}.tbtn small{font-size:16px}
-  .dmore{min-height:44px}.hbub2 .rdb::after{inset:-9px}}
+  .dmore{min-height:44px}}
 /* #435 the answer being read aloud is lit (the reading helper's word light) */
 .chs .chb.rdlit{background:#ffd23f;outline:4px solid #e8a400;box-shadow:0 0 0 8px rgba(255,210,63,.55),0 6px 0 rgba(0,0,0,.28);transform:scale(1.08);transition:none}
 @media (prefers-reduced-motion:reduce){.chs .chb.rdlit{transform:none}}
@@ -3356,19 +3356,15 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 @media (max-width:760px){.road{height:110px}.run{transform:scale(.85);transform-origin:bottom}.rungo{font-size:30px;padding:14px 44px}}
 
 /* ===== reading: 🔊 + lit-up words ===== */
-.rdb{display:inline-grid;place-items:center;width:34px;height:34px;padding:0;margin-inline-end:8px;font-size:18px;line-height:1;background:#fff;border-radius:50%;box-shadow:0 0 0 2px rgba(0,0,0,.12),0 3px 0 rgba(0,0,0,.18);vertical-align:middle;cursor:pointer}
+.rdb{display:inline-grid;place-items:center;width:44px;height:44px;padding:0;margin-inline-end:8px;font-size:20px;line-height:1;background:#fff;border-radius:50%;box-shadow:0 0 0 2px rgba(0,0,0,.12),0 3px 0 rgba(0,0,0,.18);vertical-align:middle;cursor:pointer}
 @media (hover:hover){.rdb:hover{filter:brightness(1.06)}}
 .rdb:active{transform:translateY(2px)}
 .rdb.pulse{animation:pulse 1.6s ease-in-out infinite}
 .rw{border-radius:5px;transition:background .12s,box-shadow .12s}
 .rw.on{background:#ffe27a;box-shadow:0 0 0 3px #ffe27a}
 .rdcue{font-size:15px;font-weight:700;color:var(--ink-soft);margin-top:2px}
-.sl .rdb,.hbub2 .rdb{width:28px;height:28px;font-size:15px}
-@media (max-width:760px){.rdb{width:30px;height:30px;font-size:16px}.sl .rdb,.hbub2 .rdb{width:26px;height:26px;font-size:14px}}
 @media (prefers-reduced-motion:reduce){.rdb.pulse{animation:none}}
-/* 🔊 buttons stay small but get a finger-size touch area */
-.rdb{position:relative}.rdb::after{content:"";position:absolute;inset:-7px;border-radius:50%}
-.sl .rdb::after{inset:-5px}
+/* #100: the 🔊 is 44x44 px everywhere (finger size, one size on every screen) */
 /* #613 "reads alone": the text's 🔊 waits for a wrong answer */
 .rdhide>.rdb{display:none}
 
