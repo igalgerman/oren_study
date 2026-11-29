@@ -499,7 +499,7 @@ print("ok model labels")
 
 # #133: remote lanes (local_lanes / remote_lanes), remote worker start, results from GitHub
 assert r.CFG["local_lanes"] == 0 and r.CFG["remote_lanes"] >= 1 and "max_parallel" not in r.CFG
-assert r.total_lanes() == r.CFG["local_lanes"] + r.CFG["remote_lanes"]   # count set by the owner / usage governor (#239)
+assert r.total_lanes() == r.CFG["local_lanes"] + r.GOV["floor"]   # no governor.json: the floor, not remote_lanes (#1220); the count is set by the usage governor (#239)
 ch = [I(1, [R, "pack"]), I(2, [R, "pack"]), I(3, [R, "pack"])]
 assert [(i["number"], w) for i, w in r.assign_where(ch, 0, 0, 1, 4)] == [(1, "local"), (2, "remote"), (3, "remote")]
 assert [(i["number"], w) for i, w in r.assign_where(ch, 1, 0, 1, 4)] == [(1, "remote"), (2, "remote"), (3, "remote")]   # local busy -> remote
@@ -1111,7 +1111,7 @@ assert r.total_lanes() == r.LOCAL_LANES + 7
 (r.RUNS / "governor.json").write_text(_json.dumps({"lanes": 7, "stop": True, "at": _time.time()}))
 assert r.total_lanes() == r.LOCAL_LANES
 (r.RUNS / "governor.json").write_text(_json.dumps({"lanes": 7, "stop": False, "at": _time.time() - 3600}))
-assert r.total_lanes() == r.LOCAL_LANES + r.REMOTE_LANES
+assert r.total_lanes() == r.LOCAL_LANES + r.GOV["floor"]   # #1220: a gap = the floor
 # #269: a stop written before the 5h reset does not hold the lanes at 0 after it (the watchdog then starts a pass)
 (r.RUNS / "governor.json").write_text(_json.dumps({"lanes": 7, "stop": True, "reset": _time.time() - 30, "at": _time.time()}))
 assert r.total_lanes() == r.LOCAL_LANES + 7
@@ -1639,7 +1639,7 @@ finally: r.time.sleep = _real_sleep
 assert seen == [True] and got is False and not r.waiting_core(277), (seen, got)
 r.set_where(278, "remote"); r.set_where(279, "remote"); r.set_where(280, "local")
 (r.RUNS / "279" / "core_wait").write_text(str(os.getpid()))
-assert r.waiting_core(279) and r.remote_busy([278, 279, 280]) == 1
+assert r.waiting_core(279) and r.remote_busy([278, 279, 280]) == 2   # #1220: local 280 counts, waiting 279 does not
 (r.RUNS / "279" / "core_wait").write_text("999999999")         # dead pid: stale marker, not waiting
 assert not r.waiting_core(279)
 print("ok core wait (#277)")
@@ -2255,3 +2255,49 @@ try:
 finally:
     for k, v in _saved.items(): setattr(r, k, v)
 print("ok #784 report relay")
+
+# --- #1220 governor inputs: one lane unit, local lanes counted, a gap -> the floor, ai_ready.json, tester/resolve cloud rows ---
+import json as _j, time as _t
+_T = 1_800_000_000.0
+_nowt = _t.time()      # the fit's lane column is the PLAIN busy count (same unit as n_week = need / b), not the model-weighted one
+(r.RUNS / "usage.json").write_text(_j.dumps({"at": _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime(_nowt)), "week_pct": 20, "week_reset": _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime(_nowt + 50 * 3600)), "five_h_pct": None}))
+for _fx_on in (True, False):
+    r.GOV["fix_inputs"] = _fx_on
+    (r.RUNS / "usage_hist.jsonl").unlink(missing_ok=True)
+    r.DRY = False
+    try: r.governor_pass(3, now=_nowt, ready=5, models={"opus": 3})
+    finally: r.DRY = True
+    _row = [_j.loads(l) for l in (r.RUNS / "usage_hist.jsonl").read_text().splitlines()][-1]
+    assert _row["wlanes"] == (3 if _fx_on else 6.0), _row            # plain 3 lanes vs the old weighted 3 x Opus(2)
+r.GOV["fix_inputs"] = True
+# busy counts the local lanes too (and the models include them)
+_where = r.where_of; _wc = r.waiting_core
+r.where_of = lambda n: "local" if n == 1 else "remote"; r.waiting_core = lambda n: False
+try:
+    assert r.remote_busy([1, 2, 3]) == 3 and r.busy_models([I(1, ["in-progress"]), I(2, ["in-progress"])]) != {}
+    r.GOV["fix_inputs"] = False; assert r.remote_busy([1, 2, 3]) == 2
+finally:
+    r.GOV["fix_inputs"] = True; r.where_of = _where; r.waiting_core = _wc
+# a gap in governor samples (no / old governor.json) plans the floor, never remote_lanes (6)
+_gj = r.RUNS / "governor.json"; r.RUNS.mkdir(exist_ok=True)
+if _gj.exists(): _gj.unlink()
+assert r.governor_now()["lanes"] == r.GOV["floor"] and r.total_lanes() == r.LOCAL_LANES + r.GOV["floor"]
+_gj.write_text(_j.dumps({"lanes": 5, "stop": False, "at": _t.time() - 3600}))
+assert r.governor_now()["lanes"] == r.GOV["floor"] and r.total_lanes() == r.LOCAL_LANES + r.GOV["floor"]
+r.GOV["fix_inputs"] = False; assert r.governor_now()["lanes"] == r.REMOTE_LANES; r.GOV["fix_inputs"] = True
+_gj.unlink()
+# ai_ready.json content
+assert r.ai_ready_list([I(5, ["ready-for-agent", "P1"]), I(6, ["ready-for-agent", "blocked"]), I(7, ["in-progress"])]) == [{"number": 5, "labels": ["ready-for-agent", "P1"]}]
+# OVERUSE does not advise lowering the ceiling at the floor
+import usage_alarms as _UA
+_g = {"week_pct": 50.0, "week_reset": _T + 50 * 3600, "need": -0.5, "n_hi": 1, "n_lo": 1, "lanes": 1, "b": 0.2, "b0": 3.0, "mode": "week-only"}
+_f, _ = _UA.evaluate(_g, 1, [], _T, {}); _o = dict((a, b) for a, b, _ in _f)["OVERUSE"]; assert "already at the floor" in _o and "governor_ceiling" not in _o, _o
+_f, _ = _UA.evaluate({**_g, "n_lo": 0, "lanes": 5}, 5, [], _T, {}); assert "governor_ceiling" in dict((a, b) for a, b, _ in _f)["OVERUSE"]
+# cloud rows: tester (Sonnet; Opus at T3), resolve round, reviewer named Opus
+import usage_entities as _UE
+_ev = [{"ts": 1000, "issue": 7, "event": "start", "model": "sonnet"}, {"ts": 1600, "issue": 7, "event": "worker_done"}, {"ts": 1900, "issue": 7, "event": "review_pass"},
+       {"ts": 2200, "issue": 7, "event": "test_pass", "level": "T2"}, {"ts": 2300, "issue": 7, "event": "resolve"}, {"ts": 2600, "issue": 7, "event": "review_pass"},
+       {"ts": 2900, "issue": 7, "event": "test_fail", "level": "T3"}]
+_rows = [(x["entity"], x["model"], x["minutes"]) for x in _UE.cloud_rows(_ev, 0)]
+assert _rows == [("#7 worker", "sonnet", 10.0), ("#7 reviewer", "opus", 5.0), ("#7 tester", "sonnet", 5.0), ("#7 resolve", "sonnet", 5.0), ("#7 tester", "opus", 5.0)], _rows
+print("ok #1220 governor inputs")

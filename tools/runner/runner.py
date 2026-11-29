@@ -589,13 +589,18 @@ def total_lanes():
         stop = gv["stop"] and not (gv.get("reset") and gv["reset"] <= time.time())   # #269: a stop from before the 5h reset is over
         if time.time() - gv["at"] < 15 * 60: return LOCAL_LANES + (0 if stop else int(gv["lanes"]))
     except Exception: pass
-    return LOCAL_LANES + REMOTE_LANES
+    return LOCAL_LANES + (GOV_FIX_FLOOR() if GOV["fix_inputs"] else REMOTE_LANES)
+
+def GOV_FIX_FLOOR():
+    """#1220: a gap in governor samples (no or old governor.json) plans the floor (#704: never remote_lanes), not the config's 6."""
+    return int(CFG.get("governor_floor", 1))
 
 # #239 usage governor; #705: lanes follow the remaining WEEK budget evenly (re-planned every pass); the 5h window is only a cap
 GOV = {"stop": float(CFG.get("governor_stop", 99)), "week_stop": float(CFG.get("governor_week_stop", 97)),
        "reserve": float(CFG.get("governor_reserve", 5)), "release_h": float(CFG.get("governor_reserve_release_h", 12)),
        "cap_5h": float(CFG.get("governor_5h_cap", 97)), "ceiling": int(CFG.get("governor_ceiling", 16)),
        "b": 0.20, "b0": 0.1, "k": 8.0,              # priors (709 fits them): week-% per busy lane-hour, base burn %/h, 5h-% per week-%
+       "fix_inputs": bool(CFG.get("governor_inputs_fix", True)),   # #1220: one lane unit, local lanes counted, a stale file -> the floor, ai_ready.json written; false = the old inputs
        "floor": int(CFG.get("governor_floor", 1)),   # #1134/#1260: lanes never end below this while work is ready (floor_clamp); 1 by day
        "night_zero": bool(CFG.get("governor_night_zero", True)), "night_from": 23, "night_to": 7,   # #1260: 23:00-07:00 Israel, over the week budget: floor 0
        "tail_h": 0.5, "hyst": 0.6, "step": 2,       # in-flight tail; hysteresis; max lane change per pass
@@ -952,7 +957,7 @@ def governor_now(now=None):
             return {"lanes": int(gv["lanes"]), "stop": bool(gv["stop"] and (gv.get("hard") or not (gv.get("reset") and gv["reset"] <= now))), "pct": gv.get("pct"),
                     "week_pct": gv.get("week_pct"), "limit_hit": bool(gv.get("limit_hit")), "shift": 1 if gv.get("shift") == 1 else 0}
     except Exception: pass
-    return {"lanes": REMOTE_LANES, "stop": False, "pct": None, "week_pct": None, "limit_hit": False, "shift": 0}
+    return {"lanes": GOV_FIX_FLOOR() if GOV["fix_inputs"] else REMOTE_LANES, "stop": False, "pct": None, "week_pct": None, "limit_hit": False, "shift": 0}
 
 def limit_requeue(res, limit_hit):
     """Pure (#703): a worker that died without a RESULT line while the limit was hit goes back to the queue, not BLOCKED."""
@@ -1066,7 +1071,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None):
         if sp is not None or wsp is not None:        # #709: 8 days of samples, all buckets + busy lanes per model (#245: the 5h windows read the last 16 h)
             hist = [h for h in hist if now - h.get("at", 0) < HIST_KEEP_S] + [{"at": now, "pct": None if sp is None else float(sp), "reset": (usage or {}).get("five_h_reset"),
                     "week": wsp, "buckets": (usage or {}).get("buckets"), "busy": remote_busy, "lanes": gv["lanes"],
-                    "models": models or {}, "wlanes": weighted_lanes(models) if models else remote_busy}]
+                    "models": models or {}, "wlanes": weighted_lanes(models) if models and not GOV["fix_inputs"] else remote_busy}]     # #1220: n_week divides by b with PLAIN busy lanes: the fit's lane column is plain too (old: weighted)
             (RUNS / "usage_hist.jsonl").write_text("".join(json.dumps(h) + "\n" for h in hist), encoding="utf-8")
             wins = gov_windows([h for h in hist if now - h.get("at", 0) < 16 * 3600], events, now)
         (RUNS / "governor.json").write_text(json.dumps({**gv, **eff_fields(wins), "line": decision_line(gv, remote_busy), "text": governor_text(gv) + eff_text(wins) + alarm_text() + budget_text(), "at": now}), encoding="utf-8")
@@ -2842,17 +2847,23 @@ def ready_count(issues):
     """#705: Q for the governor: ready issues that are not running or blocked."""
     return sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) for i in issues)
 
+def ai_ready_list(issues):
+    """#1220: the ready issues for the AI governor's context (.runs/ai_ready.json): [{number, labels}]."""
+    return [{"number": i["number"], "labels": i["labels"]} for i in issues
+            if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"])]
+
 def busy_models(issues):
     """#709: {model: busy cloud lanes} of the in-progress issues (worker model from the label)."""
     out = {}
     for i in issues:
         n = i["number"]
-        if "in-progress" in i["labels"] and where_of(n) == "remote" and not waiting_core(n): out[model_name(i["labels"])] = out.get(model_name(i["labels"]), 0) + 1
+        if "in-progress" in i["labels"] and (where_of(n) == "remote" or GOV["fix_inputs"]) and not waiting_core(n): out[model_name(i["labels"])] = out.get(model_name(i["labels"]), 0) + 1
     return out
 
 def remote_busy(busy):
-    """#277: in-progress issues that really use a cloud lane (a run still waiting for a core slot does not)."""
-    return sum(where_of(b) == "remote" and not waiting_core(b) for b in busy)
+    """#277: in-progress issues that really use a cloud lane (a run still waiting for a core slot does not).
+    #1220: local lanes count too (they burn usage as well; the governor's busy is every lane really running)."""
+    return sum((where_of(b) == "remote" or GOV["fix_inputs"]) and not waiting_core(b) for b in busy)
 
 class core_slot:
     """One of MAX_CORE core slot locks (cross-process). While it waits, .runs/<n>/core_wait says so (#277)."""
@@ -3432,6 +3443,9 @@ def run_pass():
             log_line(f"{now()} #{m}: auto-resume at {step}")
     busy = [i["number"] for i in issues if "in-progress" in i["labels"]]
     AI_LABELS.clear(); AI_LABELS.update({i["number"]: i["labels"] for i in issues})
+    if GOV["fix_inputs"] and not DRY:
+        try: (RUNS / "ai_ready.json").write_text(json.dumps(ai_ready_list(issues)), encoding="utf-8")
+        except Exception: pass
     gv = governor_pass(remote_busy(busy), ready=ready_count(issues), models=busy_models(issues))         # #239: remote lane count from the 5h usage (#277: a run waiting for a core slot holds no cloud lane)
     for r in (gv.get("ai") or {}).get("raise", []):          # #707: raises only add model:/effort: labels above the inbox ones
         for i in issues:
