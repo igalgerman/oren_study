@@ -197,7 +197,7 @@ def refresh_due(tokens, threshold, status, status_ms, idle_s, screen_still_s, ow
     if owner_age_min is not None and owner_age_min < quiet_min: return "owner active"
     if busy: return busy
     if frozen or locked: return "frozen or recover running"
-    if last_refresh_age_h is not None and last_refresh_age_h < every_h: return "refreshed lately"
+    if last_refresh_age_h is not None and last_refresh_age_h < every_h: return "refreshed lately"   # #1213: intended also when overdue (no refresh loop); the blocker log shows if it ever bites
     return ""
 
 def request_refresh(state_file, role, now):
@@ -210,6 +210,21 @@ def request_refresh(state_file, role, now):
     if req.get(role, 0) > last: return
     req[role] = now
     sf.parent.mkdir(parents=True, exist_ok=True); sf.write_text(json.dumps(st), encoding="utf-8")
+
+OWNER_FACING = ("inspector", "inbox")     # #1213: the roles the owner talks to: told on Telegram before an overdue refresh (cfg handoff_owner_facing)
+TG_OVER = "\U0001F534 \u05d4\u05d4\u05e7\u05e9\u05e8 \u05e9\u05dc {role} \u05d2\u05d3\u05d5\u05dc \u05de\u05d3\u05d9 \u05d0\u05d5 \u05dc\u05d0 \u05e0\u05d9\u05ea\u05df \u05dc\u05e7\u05e8\u05d5\u05d0, \u05d5\u05d4\u05e8\u05d9\u05e2\u05e0\u05d5\u05df \u05d4\u05d0\u05d5\u05d8\u05d5\u05de\u05d8\u05d9 \u05dc\u05d0 \u05e2\u05d1\u05d3 \u05d1\u05d7\u05e6\u05d9 \u05d4\u05e9\u05e2\u05d4 \u05d4\u05d0\u05d7\u05e8\u05d5\u05e0\u05d4"
+TG_RESTART = "\U0001F7E1 {role}: \u05d4\u05d4\u05e7\u05e9\u05e8 \u05d2\u05d3\u05d5\u05dc \u05de\u05d3\u05d9. \u05d4\u05d5\u05d0 \u05d9\u05ea\u05d7\u05d9\u05dc \u05de\u05d7\u05d3\u05e9 \u05d1\u05e8\u05d2\u05e2 \u05d4\u05e9\u05e7\u05d8 \u05d4\u05d1\u05d0"   # "<role>: the context is too big. It restarts fresh at the next quiet moment"
+
+def over_alarm(role, text, tg, alarm, log):
+    """#1213: the red alarm AND the Hebrew Telegram to the owner, with the send RESULT logged (telegram.send returns the message id, 0 = not sent).
+    Not sent -> a second, loud alarm says so (the owner has not been told)."""
+    alarm("CONTEXT-OVER", role, "NEEDS-ATTENTION: " + text)
+    try: sent = tg(TG_OVER.format(role=role))
+    except Exception: sent = 0
+    if sent: log(f"handoff: CONTEXT-OVER {role} telegram sent id={sent}"); return sent
+    log(f"handoff: CONTEXT-OVER {role} telegram NOT sent")
+    alarm("CONTEXT-OVER-NOT-SENT", role, f"NEEDS-ATTENTION: CONTEXT-OVER {role}: the Telegram to the OWNER was NOT sent (telegram not set up or failing); the owner does not know. {text}", info=False)
+    return 0
 
 ALARM_AFTER_MIN, ALARM_EVERY_H = 30, 1     # #1213: over the limit (or unreadable) this long = a red alarm; repeated at most hourly
 
@@ -297,6 +312,15 @@ def _tick(d):
         overdue = w.get("kind") == "over" and now - w.get("since", now) >= over_after
         why = refresh_due(tokens if not pending else max(tokens or 0, thr), thr, stt.get("state") or "", stt.get("status_ms"), overdue_idle if overdue else idle_s, now - m["since"], None if oa is None else (now - oa) / 60, req_quiet if (pending or overdue) else quiet,
                           busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, every, max(0, a.get("retry_at", 0) - now), disabled, overdue)
+        told_now = False
+        if overdue and role in tuple(cfg.get("handoff_owner_facing", OWNER_FACING)) and d.get("tg") and not w.get("told_at"):
+            sent = d["tg"](TG_RESTART.format(role=role))      # #1213: ONE line to the owner before an owner-facing role restarts; the refresh follows at a later tick
+            told_now = True
+            (st.setdefault("_watch", {}).setdefault(role, dict(w)))["told_at"] = now
+            d["log"](f"handoff: told the owner {role} restarts fresh at the next quiet moment (telegram " + (f"sent id={sent})" if sent else "NOT sent)"))
+            try: sf.write_text(json.dumps(st), encoding="utf-8")
+            except OSError: pass
+        if told_now and not why: why = "owner told just now, refresh at the next tick"
         key = why or "due"                                  # #1213: the log names, per role, which condition holds the refresh back (once per change)
         if mem.setdefault("_why", {}).get(role) != key:
             mem["_why"][role] = key
