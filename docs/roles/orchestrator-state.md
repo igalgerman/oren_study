@@ -9,6 +9,7 @@
 - Lanes now: #1204, #1206, #791.
 
 ## Open threads
+- Usage chain after #1216: 1218 (cuts), 1219 (free lane at PASS), 1220 (governor). One at a time. 1221 = silent console sync. #1055: cloud fix running (t3z3), do not merge before #1033 gate is OPEN.
 - Usage cuts ship ONE at a time (owner): #955 (PR #1214) then #1213 (150k only) then 1215 then 1216 (issue numbers). After each merge: real-run check; revert on stall, lost handoff, failed restart.
 - #791: secret set. Owner said yes in inspector chat, NOT a gate record. When PR #1157 is clean, reviewed and green for its head: open a merge-ok question for that head (--gates 791; check how the runner asks first, no duplicate). #815 after it, same rule.
 - Owner merge OK ('yes i want ok') for #791/#815/#1121: inspector records on each item when it appears; tell inspector on each merge. Not #796/#797.
