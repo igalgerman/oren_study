@@ -138,4 +138,22 @@ for f in root3.rglob("*.jsonl"): os.utime(f, (T0, T0))
     {"ts": T0 - 600, "issue": 956, "event": "start"}, {"ts": T0 - 60, "issue": 956, "event": "worker_done"}]))
 c3 = U.compute(now=T0 + 10, root=root3, known=real)
 ents = [r["entity"] for r in c3["rows"]]; assert "#955 local" in ents and "#955 worker" not in ents and "#956 worker" in ents, ents
+# --- #955 reopen 2: real-run misses. control_sessions.json (with history) maps a transcript by its session id; a meta/wrapper line or a
+#     reminder block before the prompt does not hide it; the switch usage_attribution = false turns the new attribution off ---
+runs4 = Path(tempfile.mkdtemp(prefix="runs4-"))
+for sid, role in (("sid-old", "inspector"), ("sid-new", "inspector"), ("sid-ex", "executor")):
+    RC.record_session(runs4, role, sid, "/m", now=T0)
+assert U.control_session_map(runs4) == {"sid-old": "inspector", "sid-new": "inspector", "sid-ex": "executor"}, U.control_session_map(runs4)
+assert U.control_session_map(Path(tempfile.mkdtemp())) == {}
+assert U.classify_session("unknown text", real, sid="sid-ex", sessions={"sid-ex": "executor"}) == "executor"
+hl = RC.HANDOFF_LINE.format(role="orchestrator", handoff="/x/handoff.py")
+assert U.classify("<system-reminder>ctx</system-reminder>\n" + hl + " x", real) == "orchestrator"
+root4 = Path(tempfile.mkdtemp(prefix="proj4-"))
+write(root4 / "p" / "sid-old.jsonl", [{**user("<command-name>/x</command-name>"), "isMeta": True}, {**user("hand typed"), "cwd": "/z"}, asst(T0, "q1", "claude-opus-5-5", 1000, 0)])
+write(root4 / "p" / "o1.jsonl", [{**user("<system-reminder>ctx</system-reminder>"), "isMeta": True}, {**user(hl + " go"), "cwd": "/z"}, asst(T0, "q2", "claude-opus-5-5", 1000, 0)])
+write(root4 / "p" / "sid-old" / "subagents" / "agent-a.jsonl", [asst(T0 + 1, "q3", "claude-opus-5-5", 500, 0)])
+c4 = U.transcript_rows(root4, 0, real, sessions={"sid-old": "inspector"})
+assert sorted({r["entity"] for r in c4}) == ["inspector", "inspector/sub:agent", "orchestrator"], c4
+c4off = U.transcript_rows(root4, 0, real, sessions={"sid-old": "inspector"}, attribution=False)
+assert "inspector" not in {r["entity"] for r in c4off}, c4off
 print("test_usage_entities: ok")
