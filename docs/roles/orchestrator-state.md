@@ -70,3 +70,4 @@
 - 16:3x #1286: Q1=yes relayed to intake-1286; P1, before #1252. Waiting owner: Q2 fallback (recommend question page, no Telegram), Q3 console reconnect to-do item.
 - Q2+Q3 = yes, relayed to intake-1286 (it writes tickets + to-do item, closes #1286).
 - #1035 stuck alarm = false (later+manual on purpose); noted on #1290, no owner question, no push.
+- 17:02 BEHIND alarm ignored (freeze time + 1-lane override; no added lanes). #834 PR #1302 in fix round 1. Noted on #1290.
