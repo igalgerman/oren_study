@@ -1448,7 +1448,7 @@ function pickOther(dm){const d=T.dailyEnsure(),n0=d.t.length;choose(dm,null,1);i
   if(at>=0&&at<k){const id=d.t.splice(k,1)[0];d.done.splice(k,1);d.t.splice(at,0,id);d.done.splice(at,0,0);k=at;}
   O.persist();sfx.ok(2);runStep(k);}
 /* #834 a mission picked on the topic-switch screen: put first among the open steps of today's path and run it as a path step */
-function pathFirst(id){const d=T.dailyEnsure();if(id!=='math'&&!ACT[id])return;if(T.S().set.noDaily){if(id==='math')O.showMap();else ACT[id].run(O.showMap);return;}
+function pathFirst(id){const d=T.dailyEnsure();if(id!=='math'&&!ACT[id])return;
   let at=d.done.findIndex((x,i)=>!x&&i>=(d.bs|0));if(at<0)at=d.t.length;
   const k=d.t.findIndex((x,i)=>x===id&&!d.done[i]);if(k>=0){d.t.splice(k,1);d.done.splice(k,1);if(k<at)at--;}
   d.t.splice(at,0,id);d.done.splice(at,0,0);O.persist();runStep(at);}

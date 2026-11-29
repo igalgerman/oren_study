@@ -317,6 +317,28 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
     ok('#834 continue after the card mission goes on along the path (the next open step starts, not home)', !c2.home && !c2.lock && (c2.n === 3 || (/:/.test(nx) && c2.scr.length)), JSON.stringify({ c2, nx }));
     await home(); await sleep(200);
   }
+  // ---------- #834: with the daily path off (set.noDaily) the topic cards work as before: math starts its level, a mission goes to d.q (#634) ----------
+  {
+    const scr = () => p.evaluate(() => ({ home: !document.getElementById('sHome').hidden, lock: !!document.querySelector('.hlock'), scr: ['sWorld', 'sPlay', 'sTal'].filter(x => { const e = document.getElementById(x); return e && !e.hidden; }) }));
+    const setup = (lo) => p.evaluate(lo => { const T = window.TAL, O = window.OREN, H = window.HEALTH; document.querySelectorAll('.hlock').forEach(e => e.remove()); document.body.classList.remove('hlocked'); document.getElementById('ov').hidden = true;
+      T.S().set.noDaily = 1; window.__s834 = []; T.S().daily = { d: O.today(), t: [], done: [], claimed: 0, ch: 'plan', cr: [] };
+      const r = H.day(); r.rest = {}; r.ov = {}; r.one = {}; r.dom = {}; H.DOMS.forEach(d => { r.dom[d.id] = d.id === lo ? 0 : 99999; }); O.showMap(); return H.DOMS.find(d => d.id === lo).n; }, lo);
+    const mathN = await setup('math'); const lv = await p.evaluate(() => !!window.TAL.nextLevel());
+    await p.evaluate(() => window.HEALTH.showTopic('read')); await sleep(300);
+    await p.locator('.hlock .hcards .dcard', { hasText: mathN }).click(); await sleep(400);
+    const m = await scr();
+    ok('#834 daily path off: the math card on the topic screen starts the next math level, not home', lv && !m.home && !m.lock && m.scr.some(x => x === 'sWorld' || x === 'sPlay'), JSON.stringify({ lv, m }));
+    await home(); await sleep(200);
+    const dm = await p.evaluate(() => { const T = window.TAL, H = window.HEALTH; const id = T.dailyPool().find(id => { const d = H.domOf(id); return T.ACT[id].run && d && d !== 'math' && d !== 'arcade' && d !== 'read'; }); return H.domOf(id); });
+    const dmN = await setup(dm);
+    await p.evaluate(() => window.HEALTH.showTopic('read')); await sleep(300);
+    await p.locator('.hlock .hcards .dcard', { hasText: dmN }).click(); await sleep(400);
+    const c = await p.evaluate(dm => { const d = window.TAL.S().daily, id = window.__s834[0]; return { n: window.__s834.length, id, dm: id && window.HEALTH.domOf(id), want: dm, q: d.q || [], t: d.t }; }, dm);
+    const s = await scr();
+    ok('#834 daily path off: a mission card runs a mission of that domain and adds it to d.q (#634), the path stays empty', c.n === 1 && c.dm === dm && c.q.includes(c.id) && c.t.length === 0 && !s.home && !s.lock, JSON.stringify({ c, s }));
+    await p.evaluate(() => { const T = window.TAL, H = window.HEALTH; T.S().set.noDaily = 0; const r = H.day(); r.rest = {}; r.dom = {}; });
+    await home(); await sleep(200);
+  }
   // ---------- layout ----------
   await p.evaluate(() => window.HEALTH.showTopic('math')); await sleep(300);
   const fit = await p.evaluate(() => { const c = document.querySelector('.hlock .card').getBoundingClientRect(); return { w: c.width, r: c.right, l: c.left, b: c.bottom, iw: innerWidth, ih: innerHeight, sw: document.documentElement.scrollWidth }; });
