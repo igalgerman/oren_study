@@ -27,3 +27,4 @@
 - TASK 62 done 19:3x: reports/executor-62.md, sent to inspector + FYI orchestrator. Nothing running.
 - TASK 63: #1300 not passed (console 403 at 20:09), left open; sent to inspector. Re-run after the owner re-sets the Pages keys and redeploys. Nothing running.
 - TASK 64: denied by the permission check (writing Pages secrets); nothing changed; told inspector. Do not retry without the owner's direct permission.
+- TASK 65: still 403 at 20:16, #1300 open. TASK 66: board installed, not visible. Both told to inspector. Nothing running.
