@@ -23,6 +23,8 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 
 - Owner: stay paused until the review loop cause is found and can't recur. Filed #1259; executor TASK 54 (reports/executor-54.md). Do not unfreeze without the owner's word.
 
+- Owner waits for ONE ranked list of all usage causes: executor TASK 55 (reports/executor-55.md). Post it in the inspector chat when it arrives.
+
 ## Open threads
 - #1213 150k limit merged (PR #1217) but sessions over the limit were NOT refreshed (orchestrator, inspector, 06:53 alarm to the orchestrator only). Sent to the orchestrator.
 - Usage cuts: #1215 (PR #1234 conflict), #1216, #1218, #1219; governor #1220 (asked P1); monitoring #1227 (owner merge); #955 merged.
