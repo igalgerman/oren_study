@@ -1,5 +1,9 @@
 # orchestrator state (rolling handoff, #923)
 
+## FROZEN 29 Nov ~21:35 (read first)
+- Week 22% > 21% limit: runner.py --freeze done (marker .runs/frozen). Unfreeze only with the owner's yes. No automatic unfreeze or reminder set.
+- Open for owner: #815 DEPLOY_ENABLED=1 (PR #1235), #1300 console 403, merge OK PR #1283. #1219/PR #1295 held. #1233 and #1038 were started before the freeze.
+
 ## Lane limit (updated 18:12, 29 Nov)
 - Owner said yes (via inspector): 1 lane until Mon 30 Nov 08:00 Israel; set 18:12 (override.json). Freeze step cancelled. Re-freeze rules unchanged.
 - 18:25 check is set with CronCreate (this session only).
