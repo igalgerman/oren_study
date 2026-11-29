@@ -4,9 +4,9 @@
 - Owner said yes (via inspector): 1 lane until Mon 30 Nov 08:00 Israel; set 18:12 (override.json). Freeze step cancelled. Re-freeze rules unchanged.
 - 18:25 check is set with CronCreate (this session only).
 
-## 18:25 check (recreate with CronCreate)
-- Lanes mode/freeze, merges, week meter (19% at start), alarms, P0.
-- If running and healthy: decide #1219 (release = remove label blocked from PR #1295 and issue #1219, also manual; add ready-for-agent; review passed; keep held if week tight); unblock #815 (#791 merged; follow-up worker continues draft PR #1235); #1222/#1225: remove manual, add ready-for-agent (#1223 waits for #1222). If frozen: change none of these.
+## 18:25 check (done)
+- Healthy: 1 lane until Mon 08:00, week 20% (re-freeze over 21%), no P0. #815 unblocked (continue draft PR #1235); #1222/#1225 ready-for-agent. #1219 / PR #1295 HELD on purpose (label blocked): week tight; revisit when the week meter allows (Mon morning).
+- Contexts near limit: executor, inbox.
 
 ## State
 - Resumed 15:23 by the owner. #834 PR #1302 in review fix round at 17:02. #1299/#1301 (merge gate, P1) queued. #1300 = owner reconnects console (no deadline).
