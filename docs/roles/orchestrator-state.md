@@ -1,10 +1,8 @@
 # orchestrator state (rolling handoff, #923)
 
-## URGENT, READ FIRST (saved 18:09, 29 Nov; the 1-lane limit ends 18:23)
-- 18:07 check NOT CLEAN only on orchestrator context >150k >60 min (week 19%, no P0, no start-limit, tests green). Limit NOT extended.
-- The inspector is asking the owner. Extend ONLY with the owner's yes: runner.py --lanes-mode 1 --for <minutes to Mon 30 Nov 08:00 Israel>m.
-- No yes by 18:20: runner.py --freeze (after 18:23 it would go to normal lanes, which is not allowed). Tell inspector the result either way.
-- Refresh asked from executor (TASK 61).
+## Lane limit (updated 18:12, 29 Nov)
+- Owner said yes (via inspector): 1 lane until Mon 30 Nov 08:00 Israel; set 18:12 (override.json). Freeze step cancelled. Re-freeze rules unchanged.
+- 18:25 check is set with CronCreate (this session only).
 
 ## 18:25 check (recreate with CronCreate)
 - Lanes mode/freeze, merges, week meter (19% at start), alarms, P0.
