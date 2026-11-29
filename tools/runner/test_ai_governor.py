@@ -42,10 +42,10 @@ st = {"at": NOW - 600, "ready": 9, "mode": "week-only"}
 ctx = {"fix_1h": 0, "entity_alarm": False}
 assert A.trigger(core(), st, NOW, ctx) is None
 assert A.trigger(core(), {**st, "at": NOW - 3600}, NOW, ctx) == "hourly"
-assert "plan changed" in A.trigger(core(mode="5h+week"), st, NOW, ctx)
-assert A.trigger(core(week_pct=91.5), st, NOW, ctx) == "limit near" and A.trigger(core(pct=90.0), st, NOW, ctx) == "limit near"
-assert A.trigger(core(ready=14), st, NOW, ctx) == "ready queue jumped" and A.trigger(core(ready=13), st, NOW, ctx) is None
-assert A.trigger(core(), st, NOW, {**ctx, "fix_1h": 3}) and A.trigger(core(), st, NOW, {**ctx, "entity_alarm": True}) == "entity alarm"
+assert "plan changed" in A.trigger(core(mode="5h+week"), st, NOW, ctx, cuts=False)
+assert A.trigger(core(week_pct=91.5), st, NOW, ctx, cuts=False) == "limit near" and A.trigger(core(pct=90.0), st, NOW, ctx, cuts=False) == "limit near"
+assert A.trigger(core(ready=14), st, NOW, ctx, cuts=False) == "ready queue jumped" and A.trigger(core(ready=13), st, NOW, ctx, cuts=False) is None
+assert A.trigger(core(), st, NOW, {**ctx, "fix_1h": 3}, cuts=False) and A.trigger(core(), st, NOW, {**ctx, "entity_alarm": True}, cuts=False) == "entity alarm"
 
 # the step with a fake claude: ok -> stored + overlay applies + logged; failure/bad JSON/timeout -> core alone with the exact why
 logs = []; R.log_line = lambda l: logs.append(l)
@@ -87,3 +87,25 @@ mk = lambda n, *l: {"number": n, "labels": list(l), "createdAt": "2026-01-01"}
 q = sorted([mk(701), mk(702), mk(703, "P0"), mk(704, "express")], key=R.queue_key); assert [i["number"] for i in q] == [704, 703, 702, 701]
 R.AI_ORDER.clear()
 print("ok #707 AI governor")
+
+# #1218 usage cuts 3: canary 6 h, desk ping 24 h, governor at most hourly + records its own usage, cloud-clock gone, a switch turns it back
+import canary as CA, desks as DK
+assert R.CFG["canary_minutes"] == 360 and R.CFG["desk_probe_hours"] == 24 and R.CFG["usage_cuts_3"] is True
+assert CA.gap_minutes({"usage_cuts_3": True, "canary_minutes": 360}) == 360 and CA.gap_minutes({"usage_cuts_3": False, "canary_minutes": 360}) == 60
+assert DK.probe_hours({"usage_cuts_3": True, "desk_probe_hours": 24}) == 24 and DK.probe_hours({"usage_cuts_3": False, "desk_probe_hours": 24}) == 12
+assert not (Path(__file__).parents[2] / ".github" / "workflows" / "cloud-clock.yml").exists()
+# governor: even a trigger (limit near, queue jump) waits for the hour; the old behaviour comes back with the switch
+st = {"at": NOW - 600, "ready": 9, "mode": "week-only"}
+hot = core(week_pct=95.0, ready=20)
+assert A.trigger(hot, st, NOW, ctx) is None and A.trigger(hot, st, NOW, {**ctx, "entity_alarm": True}) is None
+assert A.trigger(hot, st, NOW, ctx, cuts=False) == "limit near"
+assert A.trigger(hot, {**st, "at": NOW - 3600}, NOW, ctx) == "hourly"
+# throttling is silent: no state change, so no "AI governor down" fallback because of the interval
+A.RUN = fake(json.dumps({"lanes": 3, "reason": "r", "valid_min": 60})); A._running["v"] = False
+A.step(c, {}, NOW + 50000, "hourly"); u = A._load("ai_governor_usage.json", [])
+assert u[-1]["at"] == NOW + 50000 and u[-1]["ok"] is True and "secs" in u[-1], u
+st2 = A._load("ai_governor_state.json", {}); assert not st2["down"]
+assert A.maybe_start(c, NOW + 50100, background=False) is None and A._load("ai_governor_state.json", {}) == st2
+assert "AI governor down" not in A.overlay(c, NOW + 50200)["why"]
+A.RUN = fake("", rc=1); A.step(c, {}, NOW + 60000, "hourly"); assert A._load("ai_governor_usage.json", [])[-1]["ok"] is False
+print("ok usage cuts 3")

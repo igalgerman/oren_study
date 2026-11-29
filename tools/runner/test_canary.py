@@ -12,13 +12,13 @@ T0 = time.mktime(time.strptime("2026-11-26 14:00", "%Y-%m-%d %H:%M"))
 assert C.due({}, T0, 0) == "first run"
 assert C.due({"started": T0 - 3600}, T0, 0) is None, "6 h not over, no tooling change"
 assert C.due({"started": T0 - 6 * 3600}, T0, 0) == "every 6 h"
-assert C.due({"started": T0 - 3600}, T0, T0 - 600) == "tools/runner or tools/mods changed", "a merge into the tooling after the last start"
+assert C.due({"started": T0 - 3600}, T0, T0 - 600, gap_min=60) == "tools/runner or tools/mods changed", "a merge into the tooling after the last start"
 assert C.due({"started": T0 - 3600}, T0, T0 - 7200) is None, "the change was before the last canary"
 assert C.due({"started": 0, "run": {"n": 5}}, T0, T0) is None, "never two canaries at once"
 # #538: at most one canary per canary_minutes (default 60), whatever the reason
-assert C.GAP_MIN == 60
-assert C.due({"started": T0 - 30 * M}, T0, T0 - 10 * M) is None, "a tooling change 30 min after the last canary waits"
-assert C.due({"started": T0 - 61 * M}, T0, T0 - 10 * M) == "tools/runner or tools/mods changed"
+assert C.GAP_MIN == 360
+assert C.due({"started": T0 - 300 * M}, T0, T0 - 10 * M) is None, "a tooling change 30 min after the last canary waits"
+assert C.due({"started": T0 - 361 * M}, T0, T0 - 10 * M) == "tools/runner or tools/mods changed"
 assert C.due({"started": T0 - 30 * M}, T0, T0 - 10 * M, gap_min=20) == "tools/runner or tools/mods changed", "canary_minutes from config"
 assert C.p0_waiting([{"number": 3, "labels": [{"name": "P0"}, {"name": "ready-for-agent"}]}]) == [3]
 assert C.p0_waiting([{"number": 3, "labels": ["P0", "ready-for-agent", "in-progress"]}, {"number": 4, "labels": ["P0", "needs-orchestrator"]}]) == [], \
@@ -155,9 +155,9 @@ gh.pr, gh.verdict, gh.issue["state"] = "MERGED", "VERDICT: PASS", "CLOSED"
 tick(gh, st, T0 + 5 * M)
 assert st.get("run") is None and st["last_ok"] == T0 + 5 * M, "green in 5 min"
 tick(gh, st, T0 + 15 * M, changed=T0 + 10 * M)
-assert len(gh.writes("gh", "issue", "create")) == 1 and not gh.writes("gh", "issue", "reopen"), "only one canary within the hour"
-tick(gh, st, T0 + 61 * M, changed=T0 + 10 * M)
-assert gh.writes("gh", "issue", "reopen"), "after the hour the tooling change starts the next one"
+assert len(gh.writes("gh", "issue", "create")) == 1 and not gh.writes("gh", "issue", "reopen"), "only one canary within the gap"
+tick(gh, st, T0 + 361 * M, changed=T0 + 10 * M)
+assert gh.writes("gh", "issue", "reopen"), "after the gap the tooling change starts the next one"
 # never on a governor STOP, never while a P0 waits for a lane; it starts once they are gone
 gh, st = GH(), {}
 tick(gh, st, T0, stopped=True)
