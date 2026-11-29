@@ -222,9 +222,37 @@ def ready_issues(issues, open_nums=None):
             and "in-progress" not in i["labels"] and "blocked" not in i["labels"] and "manual" not in i["labels"] and "later" not in i["labels"]
             and not any(b in open_nums for b in blockers(i.get("body")))]
 
+def side_of(labels):
+    """#1228: 'game' (label core or game) or 'infra' (label infra, or none: same rule as repos.route)."""
+    l = set(labels or ())
+    return "game" if "infra" not in l and ({"core", "game"} & l) else "infra"
+
+def split_order(ready, active=(), share=None):
+    """#1228: queue_key order, then express/P0 first (not counted), then the rest taken so normal lanes run about `share` % game, the rest infra.
+    Soft: each pick goes to the side below its share (counting the running lanes); an empty side gives its slot to the other.
+    Inside a side the queue_key order is unchanged. share None = config game_share; queue_split = false or share outside 1..99 = today's order."""
+    share = GAME_SHARE if share is None else share
+    out = sorted(ready, key=queue_key)
+    if not QUEUE_SPLIT or not 0 < share < 100:
+        return out
+    first = [i for i in out if "express" in i["labels"] or priority_of(i["labels"]) == 0]
+    rest = [i for i in out if i not in first]
+    sides = {"game": [i for i in rest if side_of(i["labels"]) == "game"], "infra": [i for i in rest if side_of(i["labels"]) == "infra"]}
+    n = {"game": 0, "infra": 0}
+    for a in active:
+        if "express" not in a["labels"] and priority_of(a["labels"]) != 0:
+            n[side_of(a["labels"])] += 1
+    merged = []
+    while sides["game"] or sides["infra"]:
+        if not sides["game"]: k = "infra"
+        elif not sides["infra"]: k = "game"
+        else: k = "game" if n["game"] * 100 <= share * (n["game"] + n["infra"]) else "infra"
+        merged.append(sides[k].pop(0)); n[k] += 1
+    return first + merged
+
 def queue_order(issues):
     """#1120: the numbers of the ready issues in the order select() takes them (pure; no GitHub call)."""
-    return [i["number"] for i in sorted(ready_issues(issues), key=queue_key)]
+    return [i["number"] for i in split_order(ready_issues(issues))]
 
 def write_queue(issues, path=None, now=None):
     """#1120: .runs/queue.json {at, order} for the board, from the issues this pass already read. Never raises."""
@@ -252,7 +280,7 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     slots = max_parallel - (len(active) - min(exp_active, express_lanes))
     ready = ready_issues(issues, open_nums)
     chosen = []
-    for i in sorted(ready, key=queue_key):   # #437: express, P0, tier, bug, P1..P3, oldest
+    for i in split_order(ready, active):   # #437: express, P0, tier, bug, P1..P3, oldest; #1228: then about half game, half infra
         if glass_ok(i["labels"], glass) and exp_free > 0:
             exp_free -= 1; chosen.append(i); continue
         if slots <= 0:
@@ -2828,6 +2856,8 @@ def deploy_main(log):
 
 MAX_CORE = int(CFG.get("max_core", 1))
 EXPRESS = int(CFG.get("express_lanes", 0))
+GAME_SHARE = float(CFG.get("game_share", 50))     # #1228: percent of normal lanes for game work (rest infra)
+QUEUE_SPLIT = bool(CFG.get("queue_split", True))   # #1228: false = the old order (tier, bugs, priority, age)
 BREAK_GLASS = list(CFG.get("express_break_glass", ["P0"]))     # #1261: only these express issues run beyond the budget (extra lane, start on a stop)
 
 def _wait_file(n): return RUNS / str(n) / "core_wait"

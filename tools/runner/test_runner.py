@@ -17,6 +17,24 @@ import runner as r
 def I(n, labels, t=None): return {"number": n, "labels": labels, "createdAt": t or f"2026-01-{n:02d}"}
 R = "ready-for-agent"
 def nums(x): return [i["number"] for i in x]
+# #1228: queue split about half game, half infra
+G, N = "core", "infra"   # lane_of: no pack label counts as core, so the core-limit case uses pack infra issues below
+def sp(issues, **k): return nums(r.split_order(issues, **k))
+q = [I(1,[R,N]), I(2,[R,N]), I(3,[R,N]), I(4,[R,G]), I(5,[R,G]), I(6,[R,G])]
+assert sp(q, share=50) == [4,1,5,2,6,3], "alternates game/infra, order kept inside each side"
+assert sp([I(1,[R,N]), I(2,[R,N]), I(3,[R,N])], share=50) == [1,2,3], "empty game side: infra takes the slots"
+assert sp([I(4,[R,G]), I(5,[R,G])], share=50) == [4,5], "empty infra side: game takes the slots"
+assert sp(q, share=50, active=[I(9,["in-progress",G])]) == [1,4,2,5,3,6], "running game lane counts"
+assert sp(q + [I(7,[R,N,"P0"]), I(8,[R,G,"express"])], share=50)[:2] == [8,7] or sp(q + [I(7,[R,N,"P0"]), I(8,[R,G,"express"])], share=50)[:2] == [7,8], "P0/express first"
+assert sp(q + [I(7,[R,N,"P0"])], share=50, active=[I(9,["in-progress",N,"P0"])])[0] == 7, "P0 not counted in the share"
+assert sp(q, share=0) == nums(sorted(q, key=r.queue_key)), "share 0 = old order"
+r.QUEUE_SPLIT = False
+assert sp(q, share=50) == nums(sorted(q, key=r.queue_key)), "switch off = today's order"
+r.QUEUE_SPLIT = True
+assert nums(r.select(q, 2, 5)) == [4,1], "select takes one of each"
+qp = [I(1,[R,N,"pack"]), I(2,[R,N,"pack"]), I(4,[R,G]), I(5,[R,G])]
+assert nums(r.select(qp, 3, 1)) == [4,1,2], "core limit: infra takes the free slot"
+r.QUEUE_SPLIT = False   # the older cases below test the plain order rules (tier, bugs, priority, age)
 # core one at a time, oldest first; pack/review parallel
 assert nums(r.select([I(1,[R,"core"]), I(2,[R,"core"]), I(3,[R,"pack"]), I(4,[R])], 3)) == [1,3]
 # untagged = core
