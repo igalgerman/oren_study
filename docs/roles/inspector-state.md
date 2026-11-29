@@ -18,6 +18,9 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 
 - 08:30 Owner: slow down until the cause is found, 0 lanes (temporary, floor 2 suspended). Sent to the orchestrator; confirm it took effect and restore when the owner says. Week was 17% at 08:23. Asked the owner to pause the hourly AI observer cloud task. Executor first usage finding due about 09:00 (a request, no timer).
 
+- 08:27:08 FROZEN (0 lanes) at week 17%; undo: python tools/runner/runner.py --unfreeze (via the orchestrator, when the owner says). While frozen: do NOT restart/close any control tab (no auto-restart), keep the executor alive (zero-lane measurement, reports/executor-53-zero-lanes.txt, earliest about 11:30).
+- Reports: executor-51, -52, -52a done; combined 53 answer pending. #791/#1157 parked (loop stopped); no T3 PASS on 3f0a13f yet; tester running; on PASS the orchestrator sends the key -> record 'i approve yes'.
+
 ## Open threads
 - #1213 150k limit merged (PR #1217) but sessions over the limit were NOT refreshed (orchestrator, inspector, 06:53 alarm to the orchestrator only). Sent to the orchestrator.
 - Usage cuts: #1215 (PR #1234 conflict), #1216, #1218, #1219; governor #1220 (asked P1); monitoring #1227 (owner merge); #955 merged.
