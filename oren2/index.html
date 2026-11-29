@@ -1402,7 +1402,7 @@ function skipLevel(){const p=play;if(!p||!p.lv)return false;const lv=p.lv;save.s
    event log at once, so the server can tell the parent's panel "no update from the game since HH:MM" (#612) */
 function cloudSave(){if(!cloud.ref)return;cloud.dirty=true;if(Date.now()<(cloud.next||0))return;clearTimeout(cloud.timer);cloud.timer=setTimeout(cloudFlush,1500);}
 async function cloudFlush(){if(!cloud.ref||cloud.busy||!cloud.dirty)return;if(Date.now()<(cloud.next||0))return;cloud.busy=true;cloud.dirty=false;
-  try{const body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;if(JSON.stringify(body).length>200000){save.rq=save.rq.slice(-15);body.rq=save.rq;}if(await cloud.ref.set(body)!=='later'){cloud.fail=0;cloud.next=0;clearTimeout(cloud.rt);}}catch(e){if(FAM.on){const f=cloud.fail|0;track('sync',Object.assign({why:String(e&&e.why||''),n:f,kid:kidHere()?1:0},evSnap()));evFlush('sync');if(!f)logIssue('sync',e&&e.why);if(e&&e.code!=='invalid_argument'){if(f>=4)diagSend();const d=(window.__famRetry!=null?window.__famRetry:5000)*Math.min(12,Math.pow(3,f));cloud.fail=f+1;track('retry',{what:'save',n:f+1,ms:d});cloud.next=Date.now()+d;clearTimeout(cloud.rt);cloud.rt=setTimeout(()=>{cloud.next=0;cloud.dirty=true;FAM.force=true;cloudFlush().finally(()=>{FAM.force=false;});},d);}}if(e&&e.code==='invalid_argument'){if(!cloud.retried&&save.rq.length>10){cloud.retried=1;save.rq=save.rq.slice(-10);cloud.dirty=true;}else cloud.ref=null;}}
+  try{const body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;if(JSON.stringify(body).length>200000){save.rq=save.rq.slice(-15);body.rq=save.rq;}if(await cloud.ref.set(body)!=='later'){cloud.fail=0;cloud.next=0;clearTimeout(cloud.rt);}}catch(e){if(FAM.on){const f=cloud.fail|0;track('sync',Object.assign({why:String(e&&e.why||''),n:f,kid:kidHere()?1:0},evSnap()));evFlush('sync');if(!f)logIssue('sync',e&&e.why);/* #1038: logIssue counts per day (d), so an outage that runs past midnight is not counted again on the new day: the parent log shows one problem, by design */if(e&&e.code!=='invalid_argument'){if(f>=4)diagSend();const d=(window.__famRetry!=null?window.__famRetry:5000)*Math.min(12,Math.pow(3,f));cloud.fail=f+1;track('retry',{what:'save',n:f+1,ms:d});cloud.next=Date.now()+d;clearTimeout(cloud.rt);cloud.rt=setTimeout(()=>{cloud.next=0;cloud.dirty=true;FAM.force=true;cloudFlush().finally(()=>{FAM.force=false;});},d);}}if(e&&e.code==='invalid_argument'){if(!cloud.retried&&save.rq.length>10){cloud.retried=1;save.rq=save.rq.slice(-10);cloud.dirty=true;}else cloud.ref=null;}}
   cloud.busy=false;if(cloud.dirty)cloudSave();updateSaveNote();}
 /* ---------- own-website mode: one private family save at /api/save (no codes or links: every device sees the same progress) ---------- */
 const FAM={id:null,on:false,last:0,sf:0,upT:0,hide:false};
@@ -1456,7 +1456,7 @@ async function cloudInit(){
       const old=oldFamId();let moved=!old;if(old)try{const os=await famRef(old).get();if(os.exists)mergeIn(os.data());moved=true;}catch(e){}
       cloud.ref=ref;FAM.on=true;try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}cloud.dirty=true;FAM.force=true;await cloudFlush();FAM.force=false;
       if(moved&&!cloud.dirty)try{localStorage.setItem('oren4-family',FAMILY);}catch(e){}
-      setInterval(famPull,60000);addEventListener('online',()=>{cloud.next=0;cloud.dirty=true;cloudSave();});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')famPull();else if(cloud.dirty){FAM.force=true;FAM.hide=true;cloud.next=0;cloudFlush().finally(()=>{FAM.force=false;FAM.hide=false;});}});
+      setInterval(famPull,60000);addEventListener('online',()=>{cloud.next=0;cloud.dirty=true;cloudSave();});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')famPull();else if(cloud.dirty){/* #1038: hiding the tab during a backoff skips the flush (cloud.next is reset, but a failed send waits for the next retry); the data is safe in localStorage and is sent later */FAM.force=true;FAM.hide=true;cloud.next=0;cloudFlush().finally(()=>{FAM.force=false;FAM.hide=false;});}});
       updateGems();emit('synced');return;}const db=await window.claude.use('db');const user=await window.claude.use('user');if(!db||!user)return;
     const id=await user.id();if(!id)return;const base='data/users/'+id+'/';const ref=db.doc(base+'progress4');
     const snap=await ref.get();if(snap.exists)mergeIn(snap.data());else{const old=await db.doc(base+'progress').get();if(old.exists)migrateOld(old.data());}
@@ -1969,6 +1969,8 @@ let walkFrom=null;
 /* the world: one big "continue" button; the path is a trail of round nodes, right to left, one short section per topic */
 const KIND={learn:'לוֹמְדִים',game:'מִשְׂחָק',chal:'אֶתְגָּר',boss:'בּוֹס'};
 function showWorld(Wd){
+  /* #1038: back during the end-of-world outro left it unseen (it is only marked seen when it ends): replay it on the next visit of the world */
+  {const bs=Wd.levels.find(l=>l.type==='boss');if(Wd.outro&&bs&&stars(bs.id)&&save.story[Wd.id+'-in']&&!save.story[Wd.id+'-out']){curWorld=Wd;setScreen('sWorld',Wd.bg,showJourney);$('#sWorld').innerHTML='';story(Wd.outro.map(t=>[Wd.gd,t]),()=>{save.story[Wd.id+'-out']=1;persist();showWorld(Wd);});return;}}
   if(!save.story[Wd.id+'-in']){curWorld=Wd;setScreen('sWorld',Wd.bg,showJourney);$('#sWorld').innerHTML='';story(Wd.intro.map(t=>[Wd.gd,t]),()=>{save.story[Wd.id+'-in']=1;persist();showWorld(Wd);});return;}
   curWorld=Wd;setScreen('sWorld',Wd.bg,showJourney);walkFrom=null;
   const got=Wd.levels.reduce((s,l)=>s+stars(l.id),0);
@@ -4563,7 +4565,7 @@ function storyScreen(o){/* o: {act (activity id for the day log), id (quiz id), 
       if(T.readStop)T.readStop();ws.forEach(x=>x.classList.toggle('on',x===w));setTimeout(()=>w.classList.remove('on'),D(1200));O.say(wd);
       const R=window.READBANK2;if(R&&R.ask)R.ask(wd);return true;};
     pg.querySelectorAll('.sl').forEach(p=>p.onclick=e=>{if(pg.classList.contains('noline'))return;heard();const w=e&&e.target&&e.target.closest&&e.target.closest('.rw');if(w&&p.contains(w)&&tapWord(p,w))return;mark(+p.dataset.i);if(T.readEl)T.readEl(p);else O.say(T.spk(p.textContent));});
-    rd.onclick=()=>{heard();const els=[...pg.querySelectorAll('.sl')];if(T.readSeq){T.readSeq(els,mark);return;}let i=0;const nx=()=>{if(i>=els.length||!pg.isConnected)return;mark(i);O.say(T.spk(els[i].textContent));i++;setTimeout(nx,3200);};nx();};/* the game voice, never the browser voice directly (#36) */
+    rd.onclick=()=>{heard();const els=[...pg.querySelectorAll('.sl')];T.readSeq(els,mark);};/* the game voice, never the browser voice directly (#36) */
     const upd=()=>{if(!pg.isConnected)return;pg.classList.toggle('noline',!shows('line'));rd.hidden=!shows('all');};
     upd();[help.line,help.all].forEach(sec=>{if(sec==null)return;const left=D(sec*1000)-(Date.now()-ss.t0);if(left>0)setTimeout(upd,left+30);});
     return pg;}

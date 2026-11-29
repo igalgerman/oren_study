@@ -526,7 +526,7 @@ const J=(o,s)=>new Response(JSON.stringify(o),{status:s||200,headers:JH});
 const VS_WHY=/^(status-failed|artifact-host|no-site|timeout|audio-error|no-audio|blocked|direct-call)$/,VS_DAY=/^\\d{4}-\\d\\d-\\d\\d$/,VS_HOW=['google','claude','browser'];
 const esc=x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
 async function vstats(req,env,u){const bad=()=>J({error:'bad request'},400);
- if(req.method==='POST'){const t=await req.text();if(t.length>30000)return J({error:'too big'},413);let o;
+ if(req.method==='POST'){const og=req.headers.get('origin')||'';if(og&&og!=='null'&&!/^https?:\\/\\/([^\\/]+\\.)?(claude\\.ai|claudeusercontent\\.com|pages\\.dev)(:\\d+)?$/.test(og)&&og!==u.origin&&!/^https?:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test(og))return J({error:'origin'},403);const t=await req.text();if(t.length>30000)return J({error:'too big'},413);let o;
   try{o=JSON.parse(t);if(!o||!o.days||typeof o.days!=='object'||Array.isArray(o.days)||Object.keys(o.days).length>3||(o.ev!=null&&(!Array.isArray(o.ev)||o.ev.length>100)))throw 0;}catch(e){return bad();}
   const add={},day=d=>add[d]=add[d]||{n:{google:0,claude:0,browser:0},r:{},ev:[]};
   for(const [d,c] of Object.entries(o.days)){if(!VS_DAY.test(d)||!c||typeof c!=='object')return bad();const x=day(d);

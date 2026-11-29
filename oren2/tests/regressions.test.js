@@ -327,6 +327,21 @@ const { chromium } = require('playwright');
     }
     await ctx.close();
   }
+  // #1038: back during the end-of-world outro skips it; the next visit of the world plays it again
+  {
+    const ctx = await b.newContext(L.VIEWPORT);
+    await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; });
+    const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+    await p.goto(L.URL); await L.noCoach(p);
+    const r = await p.evaluate(async () => { const O = window.OREN, W = O.WORLDS[0], dlg = () => !document.querySelector('#dlg').hidden;
+      W.levels.forEach(l => { O.save.s[l.id] = 3; }); O.save.story[W.id + '-in'] = 1; delete O.save.story[W.id + '-out'];
+      O.showWorld(W); const first = dlg(); document.querySelector('#dlg').hidden = true; O.showJourney(); O.showWorld(W); const again = dlg();
+      for (let i = 0; i < 12 && dlg(); i++) document.querySelector('#dNext').click();
+      const seen = !!O.save.story[W.id + '-out']; O.showWorld(W); return { first, again, seen, after: dlg() }; });
+    ok('#1038 outro replays on the next world visit until it was seen, then stays closed', r.first && r.again && r.seen && !r.after, JSON.stringify(r));
+    ok('no page errors (outro replay)', !errs.length, errs.join(' | '));
+    await ctx.close();
+  }
   await b.close();
   L.finish('regressions', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.message.split('\n')[0]); console.log('RESULT regressions 0 1'); process.exitCode = 1; });
