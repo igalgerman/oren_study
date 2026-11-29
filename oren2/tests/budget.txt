@@ -29,7 +29,7 @@ english2-desktop 60       # #425 second-tap slow replay (~3 s), #592 leave-round
 english2-phone 60         # same file on the phone viewport: ~43 s
 reading 60                # 42 checks: reading mode + #355 stories + #420 story words (card, tap, next-day practice, pregen) + #731 story chapters + the story-3 / story-11 path missions walked (~8 s): ~35 s under load
 readhelp 60               # #613 the reading-help setting: 29 checks, 3 modes x story + sentence, the 5 options, sync: ~15 s alone
-kidskip 60                # #616 Oren's skip button: 24 checks, quiz + math skips, the limit, the setting, the day view: ~10 s alone
+kidskip 60                # #616 the kid's skip button: 24 checks, quiz + math skips, the limit, the setting, the day view: ~10 s alone
 gaps-desktop 90           # #419 adds the rhymes checks (400 generated questions, voice timing ~5 s, a round of 5): ~38 s alone
 gaps-phone 90             # same file on the phone viewport
 lessoncard-desktop 60       # #258 adds 10 more lessons (each: first time, tap through, again, show me again): ~27 s alone
@@ -44,7 +44,7 @@ qa-fix-desktop 60          # #267 adds the hands-on checks (clock drag, pizza ta
 qa-fix-phone 60            # same file on the phone viewport: ~19 s
 listen-desktop 60         # #389 listen first: real voice timing (question end, 2 s rest, the 4 s cap) + #408 the four friend reactions: ~25 s + #435 answers read and lit (a second page, 5 activities, ~8 s): ~33 s
 listen-phone 60           # same file on the phone viewport (#435 included)
-day-path-desktop 120       # #664 bag: 3 finales + 12 artifact uses + reload (~12 s); #634 path missions are full length now (the walk plays them): ~71 s under full load; #424 English scene checks (~3 s) + #388 3-mission path walk + time-limit stop, #391 ship checks (finale piece, gem choice, reload) + #392 tap a piece / story door (~1 s): ~31 s together
+day-path-desktop 120       # #677 level map: one more page with an old save (~3 s); #664 bag: 3 finales + 12 artifact uses + reload (~12 s); #634 path missions are full length now (the walk plays them): ~71 s under full load; #424 English scene checks (~3 s) + #388 3-mission path walk + time-limit stop, #391 ship checks (finale piece, gem choice, reload) + #392 tap a piece / story door (~1 s): ~31 s together
 day-path-phone 120         # same file on the phone viewport
 worker 60                 # cf worker bundle + fake KV/D1, #949 topics view api + card (no new suite), #570 voicecheck rules, #885 console OAuth + card + one-time code (node:sqlite, no browser): ~4 s
 learn 160                 # #634 path rounds are full length now: 122 s under full load; skill model sims + the screens on desktop and phone + #395 plays 8 adaptive mission rounds per viewport + #416 story word problems over all scene things (~1 s): ~55 s alone
@@ -69,3 +69,5 @@ arcade-desktop 90          # #668 air hockey round added (~15 s: countdown + mou
 arcade-phone 90            # #668 same on the phone viewport
 walk 100                  # #100 speaker buttons >= 44 px measured inside the activity walk + home + story (~1 s) ; #745 example walker + #356 back arrow (~15 s) + #1083 canary self-test (clip rule, Edge + tablet walk of 2 screens, good and broken clips: ~25 s)
 mcp 60                    # #674 MCP server on the worker: auth/revoke, every tool, writes logged, rate limits (worker + fake KV/D1, no browser): ~2 s
+console-desktop 60        # #873 /console page in a browser through the worker + fake D1 (keys, sort, answer, lost race, tabs): ~6 s
+console-phone 60          # same file on the phone viewport

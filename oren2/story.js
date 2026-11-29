@@ -116,7 +116,7 @@ M.merge=(a,b)=>M.idx(b)>M.idx(a)?{c:b.c,s:b.s}:a;
 /* the day's quest (home, path strip, result card, end of the day) is the ship; a = the home line while the path is on, z = the end of the day */
 const HOME='בּוֹא נַמְשִׁיךְ בַּמַּרְדָּף אַחֲרֵי הַמְּבַלְבֵּל!';
 /* #407 the friend remembers, from the day log (daylog.js save.alog; only missions he finished, 'c'): at the start of the day
-   "Oren, yesterday we <a> and <b>." + what comes today; at the end of the day "Today we <a> and <b>." + the hint for tomorrow.
+   "<name>, yesterday we <a> and <b>." + what comes today; at the end of the day "Today we <a> and <b>." + the hint for tomorrow.
    Every line is made of fixed parts (one clip each, U+2063 between them), so the pregen list holds them all. No history -> ''. */
 const SEP='⁣';
 const DID={math:['פָּתַרְנוּ תַּרְגִּילִים בְּחֶשְׁבּוֹן','וּפָתַרְנוּ תַּרְגִּילִים בְּחֶשְׁבּוֹן'],read:['תִּרְגַּלְנוּ קְרִיאָה','וְתִרְגַּלְנוּ קְרִיאָה'],
@@ -137,10 +137,10 @@ M.did=day=>{const e=(((O.save.alog||{})[day]||{}).e)||[],n={},at={};
   e.forEach(x=>{if(!Array.isArray(x)||x[6]!=='c')return;const k=M.topicOf(x[1]);if(!k)return;n[k]=(n[k]|0)+1;if(at[k]==null)at[k]=+x[0]||0;});
   return Object.keys(n).sort((a,b)=>n[b]-n[a]||at[a]-at[b]).slice(0,2).sort((a,b)=>ORD.indexOf(a)-ORD.indexOf(b));};
 const two=ks=>ks.length>1?DID[ks[0]][0]+' '+DID[ks[1]][1]:DID[ks[0]][0];
-M.dayStart=()=>{const k=M.did(M.dayKey(-1));return k.length?'אוֹרֶן, אֶתְמוֹל '+two(k)+'. '+SEP+TODAY(M.pos().c):'';};
+M.dayStart=()=>{const k=M.did(M.dayKey(-1));return k.length?'{{KID_NAME_NIKUD}}, אֶתְמוֹל '+two(k)+'. '+SEP+TODAY(M.pos().c):'';};
 M.dayEnd=()=>{const k=M.did(O.today());return (k.length?'הַיּוֹם '+two(k)+'. '+SEP:'')+M.hint();};
 const memList=()=>{const s=[];ORD.forEach((a,i)=>{s.push([a]);ORD.slice(i+1).forEach(b=>s.push([a,b]));});
-  return [...s.flatMap(k=>['אוֹרֶן, אֶתְמוֹל '+two(k)+'.','הַיּוֹם '+two(k)+'.']),...SCRIPT.map((_,i)=>TODAY(i+1))];};
+  return [...s.flatMap(k=>['{{KID_NAME_NIKUD}}, אֶתְמוֹל '+two(k)+'.','הַיּוֹם '+two(k)+'.']),...SCRIPT.map((_,i)=>TODAY(i+1))];};
 /* #423 one English word per scene: the next word of the English program (english2.js, the word themes in their order) that he
    has not met yet. It stays the scene's word (save.mixs = {i: the scene's index, w}) until the scene ends. Teaching it puts it into the English skill model
    (save.en2, box 0, due tomorrow); save.mixw = {word: the day the story taught it}. When such a word is due again (en2), it comes

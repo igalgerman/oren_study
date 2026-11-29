@@ -3,7 +3,7 @@
    (colored keys light up a growing melody) and my song (free play, then hear it back). Each note keeps one color.
    After GOOD good play rounds (2+ stars) the theory opens (later levels): reading notes on the staff, ear, rhythm
    values, melodies; see a note on the staff -> name it -> play it on the on-screen piano, in the same colors.
-   Every activity has gradual levels; Oren always plays his current level and moves up with 2+ stars.
+   Every activity has gradual levels; the kid always plays his current level and moves up with 2+ stars.
    Pure helpers (pitch, staff positions, engraving) work without the game, so the tests can check them in node. */
 (()=>{'use strict';
 /* ---------- pure music helpers ---------- */
@@ -200,7 +200,7 @@ const KIND={
       later(()=>{phase='tap';taps=[];t0=performance.now();msg.textContent='עַכְשָׁו אַתָּה!';on.forEach((o,j)=>later(()=>lit(j),o*beat));},9*beat);
       later(()=>finishTry(judge()),9*beat+4.6*beat);};
     return {pat,solve:()=>{phase='idle';finishTry(true);}};},
-  /* #615 copy the rhythm: the friend claps (the drum lights up), then Oren taps the same rhythm on the big drum; no count-in, he starts when he wants */
+  /* #615 copy the rhythm: the friend claps (the drum lights up), then the kid taps the same rhythm on the big drum; no count-in, he starts when he wants */
   copy(q,wrap,done){const beat=600,on=q.on;let tries=0,taps=[],phase='demo',idle=null;
     const card=h('div','prq tqc',`<div class="m2ear">👏</div><div class="qq">הַקְשֵׁב לַקֶּצֶב, וְתוֹפֵף אוֹתוֹ בְּדִיּוּק כָּךְ.</div>`);
     const again=h('button','hintbtn',ICON.say+'<span>שׁוּב</span>');card.appendChild(again);
@@ -222,7 +222,7 @@ const KIND={
     dr.onclick=()=>hit();again.onclick=()=>{if(phase==='tap')demo();};T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();hit();}});
     later(demo,700);
     return {on,beat:D(beat),hit,get phase(){return phase;},solve:()=>{if(phase==='judge')return;phase='judge';clearTimeout(idle);msg.textContent='מְעֻלֶּה! בְּדִיּוּק בַּקֶּצֶב.';done(tries,!tries,dr);}};},
-  /* #615 color memory: the colored keys light up and play a melody, Oren presses them in the same order */
+  /* #615 color memory: the colored keys light up and play a melody, the kid presses them in the same order */
   mem(q,wrap,done){const seq=q.seq,gap=650;let taps=[],err=0,phase='show';
     const card=h('div','prq tqc',`<div class="qq">הִסְתַּכֵּל וְהַקְשֵׁב, וְאָז לְחַץ בְּאוֹתוֹ סֵדֶר.</div>`);wrap.appendChild(card);O.sayNow='הסתכל והקשב, ואז לחץ באותו סדר.';
     const pads=h('div','chs m2pads');MEMKEYS.forEach((st,k)=>{const b=h('button','m2pad','');b.style.background=NCOL[st];b.onclick=()=>press(k);pads.appendChild(b);});wrap.appendChild(pads);
@@ -309,7 +309,7 @@ if(LN){LN.add('mus-len',{title:'כַּמָּה זְמַן נִמְשָׁךְ ת�
     {art:()=>staffSVG([],{minW:240}),t:'אֵלֶּה חֲמִשָּׁה קַוִּים, וְקוֹרְאִים לָהֶם הַחֲמֻשָּׁה. כָּל תָּו יוֹשֵׁב עַל קַו אוֹ בֵּין שְׁנֵי קַוִּים.'},
     {art:()=>staffSVG([{i:0}],{minW:240}),t:'זֶה דּוֹ. הוּא יוֹשֵׁב מִתַּחַת לַחֲמֻשָּׁה, עַל קַו קָטָן מִשֶּׁלּוֹ.'},
     {art:()=>staffSVG([{i:0},{i:1},{i:2}],{minW:240}),t:'כָּל צַעַד לְמַעְלָה הוּא הַתָּו הַבָּא: דּוֹ, רֶה, מִי. מִי יוֹשֵׁב עַל הַקַּו הַתַּחְתּוֹן.'}]});}
-/* what Oren knows (#57): reading notes and rhythm, each a ladder of skills over the activity's levels (lv = [from, to]) */
+/* what the kid knows (#57): reading notes and rhythm, each a ladder of skills over the activity's levels (lv = [from, to]) */
 const KN=window.KNOW;
 const skAt=(key,lvl)=>KN?KN.track('music',key).find(x=>lvl>=x.lv[0]&&lvl<=x.lv[1])||null:null;
 const rev=key=>{const s=skAt(key,ST()[key]);return s?KN.review(s.id):null;};

@@ -12,13 +12,14 @@ on the other. Both limited -> a short BOTH_WAIT, then retry. quick(s): every wai
 #1102: a repeated plain REST read (`gh api repos/...`, also --jq and --paginate) is a CONDITIONAL request: the ETag and the answer of each page are kept per
 identity in .runs/gh_etag/, the next read sends If-None-Match, and a 304 (free: it does not count against the rate limit) returns the stored answer. Anything
 that is not a clean 200 or a valid 304 is read again without the condition. `python ghcache.py saved [minutes]` = counted and saved (304) calls per reader."""
-import hashlib, json, os, re, sys, threading, time
+import datetime, hashlib, json, os, re, sys, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 CACHE, DIRTY, CALLS = RUNS / "gh_cache.json", RUNS / "gh_dirty.log", RUNS / "gh_calls.log"
 STALE_LOG = RUNS / "gh_stale.log"   # #1106: one line per read that fell back to plain gh because the status file was stale or missing
+MISS_LOG = RUNS / "gh_miss.log"   # #1248: one line per PR read that went to GitHub: "<ts> <reason> <caller>"
 ETAGS = RUNS / "gh_etag"   # #1102: one small file per (identity, command line, page): {etag, out, ts}
 ETAG_MAX_AGE = 86400       # s: a stored answer older than this is never sent a condition for
 ETAG_MAX_BODY = 2_000_000  # chars: a bigger answer is not stored
@@ -42,6 +43,23 @@ REPO, GAME = repos.INFRA, repos.GAME      # #792: INFRA (backlog) and GAME (game
 # ---------- rate limit -> retry ----------
 _RL = re.compile(r"rate limit|abuse detection", re.I)
 def rate_limited(text): return bool(_RL.search(text or ""))
+
+def rl_error(text):
+    """#1240: True when `text` IS a rate-limit error answer (a short JSON {"message": ...} or a `gh:` / `API rate limit` line), not data that merely
+    mentions the words (an issue body). Such an answer is never stored or replayed from a cache."""
+    t = (text or "").strip()
+    if not t or len(t) > 2000 or not rate_limited(t): return False
+    try: v = json.loads(t)
+    except ValueError: return t.startswith(("gh:", "API rate limit", "You have exceeded", "HTTP "))
+    return isinstance(v, dict) and rate_limited(str(v.get("message", "")))
+
+def observe_gql(data, who="app", now=None):
+    """#1247: feed the guard with the `rateLimit{remaining limit resetAt}` of a real GraphQL answer."""
+    rl = (data or {}).get("rateLimit") or {}
+    try:
+        reset = datetime.datetime.fromisoformat(str(rl["resetAt"]).replace("Z", "+00:00")).timestamp() if rl.get("resetAt") else None
+        if rl.get("remaining") is not None and rl.get("limit"): budget.observe_gql(who, rl["remaining"], rl["limit"], reset, now)
+    except (ValueError, TypeError): pass
 
 def wait_s(text, default=60):
     m = re.search(r"retry[- ]after:?\s*(\d+)", text or "", re.I)
@@ -114,7 +132,11 @@ def is_limited(who, now=None):
 def mark_limited(who, text, now=None):
     now = time.time() if now is None else now
     d = _limits()
-    d.setdefault("until", {})[who] = now + wait_s(text)
+    w = wait_s(text)
+    if not re.search(r"retry[- ]after:?\s*\d+", text or "", re.I):                    # #1247: no Retry-After: the real reset time of the GraphQL answers
+        r = budget.reset_at(who, now)
+        if r: w = max(1, min(3600, int(r - now) + 1))
+    d.setdefault("until", {})[who] = now + w
     kind = "secondary" if re.search(r"secondary|abuse", text or "", re.I) else "primary"
     d["hits"] = (d.get("hits") or [])[-19:] + [[now, who, kind]]
     try:
@@ -162,6 +184,7 @@ def write_target(cmd):
             if skip: skip = False; continue
             if a.startswith("-"): skip = "=" not in a and a not in ("--squash", "--auto", "--merge", "--rebase", "--admin", "--delete-branch", "--web", "--disable-auto"); continue
             if a.lstrip("#").isdigit(): return pre + a.lstrip("#")
+    if any(re.search(r"/issues/comments/\d+$", str(a)) for a in cmd): return "?"   # #1248: a comment edit/delete: no number known; drops views, not the PR lists
     m = next((re.search(r"/(?:issues|pulls)/(\d+)", a) for a in cmd if re.search(r"/(?:issues|pulls)/(\d+)", a)), None)
     if m: return pre + m[1]
     if len(cmd) > 2 and cmd[1] == "api" and any(re.search(r"/(?:issues|pulls)$", str(a)) for a in cmd): return "new"   # POST .../issues
@@ -174,7 +197,21 @@ def _append(path, line):
         with open(path, "a", encoding="utf-8") as f: f.write(line + "\n")
     except OSError: pass
 
-def mark_dirty(target, now=None): _append(DIRTY, f"{now if now is not None else time.time():.3f} {target}")
+def write_kind(cmd):
+    """#1246: which kind of list a write can change: 'issue', 'pr', or None (unknown / both: REST /issues/n may be a PR)."""
+    if len(cmd) > 1 and cmd[1] in ("issue", "pr"): return cmd[1]
+    if any(re.search(r"/issues/comments/\d+$", str(a)) for a in cmd): return "issue"   # #1248: only the issue lists (the watchdog/owner_q/parked edit issue comments)
+    paths = [str(a) for a in cmd if re.search(r"/(?:issues|pulls)(?:/|$)", str(a))]
+    kinds = {"pr" if "/pulls" in a else "issue" for a in paths}
+    return kinds.pop() if len(kinds) == 1 and not any("/issues" in a for a in paths) else None
+
+def mark_dirty(target, now=None, kind=None, pre=""):
+    """A write marks its target plus a list marker '@issue'/'@pr' (g: prefix for the GAME repo, #792). Without a known kind
+    both list markers are written: an unknown write still drops every cached list (#1246)."""
+    t = f"{now if now is not None else time.time():.3f}"
+    _append(DIRTY, f"{t} {target}")
+    for k in ((kind,) if kind else ("issue", "pr")):
+        for p in ((pre,) if kind else ("", "g:")): _append(DIRTY, f"{t} {p}@{k}")
 def caller_of(cmd):
     return f"{Path(sys.argv[0] or 'py').stem}:{cmd[1] if len(cmd) > 1 else ''}"
 
@@ -352,7 +389,7 @@ _Q = ("query($o:String!,$r:String!,$oc:String,$cc:String,$wo:Boolean!,$wc:Boolea
       " nodes{number title body url state author{login} createdAt updatedAt closedAt labels(first:30){nodes{name}} " + _COMMENTS + "}}"
       " closed:issues(states:CLOSED,first:100,after:$cc,orderBy:{field:UPDATED_AT,direction:DESC})@include(if:$wc){totalCount pageInfo{hasNextPage endCursor}"
       " nodes{number title url state createdAt updatedAt closedAt labels(first:30){nodes{name}}}}"
-      " " + _PRS + " main:defaultBranchRef{name target{... on Commit{oid committedDate statusCheckRollup{state}}}}}" + _GAME_Q + " rateLimit{cost remaining}}")   # #911: the cost of every refresh is logged
+      " " + _PRS + " main:defaultBranchRef{name target{... on Commit{oid committedDate statusCheckRollup{state}}}}}" + _GAME_Q + " rateLimit{cost remaining limit resetAt}}")   # #911: the cost of every refresh is logged
 
 def _flat(node):
     d = dict(node)
@@ -380,6 +417,7 @@ def _query(run, full, open_cur=None, closed_cur=None, want_open=True, want_close
     try:
         data = json.loads(out)["data"]
         cost = (data.get("rateLimit") or {}).get("cost")
+        observe_gql(data)
         log_cost("refresh", cost)                                       # #911: measured, `ghcache.py graphql` shows it
         return {**data["repository"], "game": data.get("game")} if data.get("game") else data["repository"]   # #792: GAME's PRs ride in the same call
     except (ValueError, KeyError, TypeError): raise RuntimeError(f"gh graphql: unexpected answer {out.strip()[:200]}")
@@ -433,12 +471,13 @@ def gated_issues(opn):
 def _gated_comments(run, nums):
     """One query for the comments (with reaction users) of the gated issues -> {number: flat issue fragment}."""
     o, r = REPO.split("/", 1)
-    q = "query($o:String!,$r:String!){repository(owner:$o,name:$r){" + " ".join(f"i{n}:issue(number:{n}){{{_GATED_C}}}" for n in nums) + "} rateLimit{cost remaining}}"
+    q = "query($o:String!,$r:String!){repository(owner:$o,name:$r){" + " ".join(f"i{n}:issue(number:{n}){{{_GATED_C}}}" for n in nums) + "} rateLimit{cost remaining limit resetAt}}"
     rc, out = run(["gh", "api", "graphql", "-f", f"query={q}", "-f", f"o={o}", "-f", f"r={r}"])
     if rc: return {}
     try:
         data = json.loads(out)["data"]
         cost = (data.get("rateLimit") or {}).get("cost")
+        observe_gql(data)
         if cost is not None: _append(CALLS, f"{time.time():.0f} cost refresh graphql_cost={cost}")
         repo = data["repository"]
         return {n: _flat({"comments": repo[f"i{n}"]["comments"]}) for n in nums if repo.get(f"i{n}")}
@@ -594,15 +633,60 @@ def answer(cmd, now=None, max_age=None):
     if cmd[2] == "view":
         if len(o["pos"]) != 1 or not o["pos"][0].lstrip("#").isdigit(): return None
         n = int(o["pos"][0].lstrip("#"))
-        if {pre + str(n), "*"} & dirty: return None
+        if {pre + str(n), "*", "?"} & dirty: return None
         pool = c["prs"] if cmd[1] == "pr" else c["open"] + c["closed"]
         it = next((x for x in pool if x["number"] == n), None)
         got = _pick([it], fields) if it else None
         return (0, json.dumps(got[0], ensure_ascii=False)) if got else None
-    if o["pos"] or dirty: return None
+    if o["pos"] or {"*", pre + "@" + cmd[1]} & dirty: return None     # #1246: a write drops only the lists of its kind and repo
     items = _issue_list(c, o) if cmd[1] == "issue" else _pr_list(c, o)
     got = _pick(items, fields) if items is not None else None
     return (0, json.dumps(got, ensure_ascii=False)) if got is not None else None
+
+def pr_miss_reason(cmd, now=None):
+    """#1248: why the cache did not answer this `gh pr ...` read: '' (it can), 'stale' (status file too old/missing), 'dirty' (a write since the
+    refresh), 'flag', 'repo', 'checks' (no cached form), 'unknown-pr', 'incomplete' (more PRs than the query holds), 'field:<names>' (the query lacks them)."""
+    now = time.time() if now is None else now
+    if answer(cmd, now) is not None: return ""
+    c = _usable(now)
+    if not c: return "stale"
+    if cmd[2] not in ("list", "view"): return "checks" if cmd[2] == "checks" else "other"
+    o = _parse(cmd[3:])
+    if o is None or "json" not in o: return "flag"
+    repo = o.get("repo", REPO); sec = _section(c, repo)
+    if sec is None: return "repo"
+    pre = "" if repo == REPO else "g:"; dirty = _dirty_since(c["ts"])
+    fields = o["json"].split(",")
+    if cmd[2] == "view":
+        if len(o["pos"]) != 1 or not o["pos"][0].lstrip("#").isdigit(): return "flag"
+        n = o["pos"][0].lstrip("#")
+        if {pre + n, "*", "?"} & dirty: return "dirty"
+        it = next((x for x in sec["prs"] if str(x["number"]) == n), None)
+        if it is None: return "unknown-pr"
+    else:
+        if o["pos"]: return "flag"
+        if {"*", pre + "@pr"} & dirty: return "dirty"
+        if _pr_list(sec, o) is None: return "incomplete"
+        it = next(iter(sec["prs"]), None)
+    miss = [f for f in fields if it is not None and f not in it]
+    return "field:" + ",".join(miss) if miss else "other"
+
+def note_pr_miss(cmd, caller, now=None):
+    """#1248: one MISS_LOG line for a PR read that goes to GitHub, with the reason. Never raises."""
+    try:
+        why = pr_miss_reason(cmd, now)
+        if why: _append(MISS_LOG, f"{now if now is not None else time.time():.0f} {why} {caller}")
+    except Exception: pass
+
+def pr_miss_report(t0, t1):
+    """#1248: 'reason n, ...' for the PR reads that went to GitHub between t0 and t1 (the cause of reads that stay), '' when none."""
+    n = {}
+    for l in _lines(MISS_LOG):
+        p = l.split()
+        try:
+            if len(p) >= 2 and t0 <= float(p[0]) <= t1: n[p[1]] = n.get(p[1], 0) + 1
+        except ValueError: pass
+    return ", ".join(f"{k} {v}" for k, v in sorted(n.items(), key=lambda x: (-x[1], x[0])))
 
 def pr_rollup(n, now=None, repo=None):
     """#911: the cached check rollup of PR n: 'SUCCESS'|'FAILURE'|'ERROR'|'PENDING'|'EXPECTED'|'' (no checks yet), None when the cache cannot tell
@@ -665,6 +749,7 @@ def _etag_load(f, now=None):
     except (OSError, ValueError): return None
     now = time.time() if now is None else now
     if not (isinstance(d, dict) and isinstance(d.get("etag"), str) and d["etag"] and isinstance(d.get("out"), str) and isinstance(d.get("ts"), (int, float))): return None
+    if rl_error(d["out"]): _etag_drop(f); return None                   # #1240: a stored rate-limit error is purged, the read goes out plain
     return d if now - d["ts"] <= ETAG_MAX_AGE else None
 
 def _full_page(body):
@@ -673,8 +758,20 @@ def _full_page(body):
     except ValueError: return sum(1 for l in body.splitlines() if l.strip()) >= 100      # a --jq output: one line per item
     return isinstance(v, list) and len(v) >= 100
 
+def purge_rate_limited():
+    """#1240: delete every stored answer that is a rate-limit error (the watchdog runs it each cache tick); returns how many."""
+    n = 0
+    try: files = list(ETAGS.glob("*.json"))
+    except OSError: return 0
+    for f in files:
+        try: d = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError): continue
+        if isinstance(d, dict) and rl_error(d.get("out")): _etag_drop(f); n += 1
+    return n
+
 def _etag_store(f, etag, out, now=None, nxt=False):
     """nxt: this page had a Link rel=next (a 304 carries no Link: the stored flag tells whether to go on)."""
+    if rl_error(out): return                                            # #1240: an error answer is never a normal cached result
     try:
         ETAGS.mkdir(parents=True, exist_ok=True)
         tmp = f.with_suffix(f".{os.getpid()}.tmp")
@@ -726,6 +823,7 @@ def cond_run(cmd, plan, who, fn, now=None, caller=None):
                         got = (0, again["out"], {"link": 'rel="next"' if again.get("next") else ""}); break
                     note_call(now, who, caller, ep); continue                 # gone / broken: read again, plain
                 note_call(now, who, caller, ep)
+                if rc == 0 and rl_error(body): rc = 1                       # #1240: a rate-limit error body is an error (marks limited), never data
                 if rc == 0 and st == 200:
                     et = hs.get("etag")
                     nxt = 'rel="next"' in hs.get("link", "")
@@ -762,6 +860,7 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
         ids = [x for x in ids if not is_limited(x[0], now)]
         if not ids: return 1, "API rate limit exceeded: limited until the reset, the pass does not wait (#911)"
     caller = caller_of(cmd)
+    if len(cmd) > 2 and cmd[1] == "pr" and not is_write(cmd): note_pr_miss(cmd, caller, now)   # #1248
     if not is_write(cmd) and not _refreshing and cmd[1:3] != ["api", "rate_limit"]:   # #1104: budget guard (slow < 40%, only merger/canary < 20%); writes, the cache refresh and the free rate_limit read are never slowed
         ok, why = budget.allow(caller.split(":")[0], who, now)
         if not ok: return 1, why
@@ -788,7 +887,9 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
             (sleep or time.sleep)(w)
             continue
         break
-    if is_write(cmd) and write_target(cmd): mark_dirty(write_target(cmd), None if now is None else now + 0.5)
+    if is_write(cmd) and write_target(cmd):
+        wt = write_target(cmd)
+        mark_dirty(wt, None if now is None else now + 0.5, None if wt == "*" else write_kind(cmd), "g:" if wt.startswith("g:") or (GAME and any(GAME in str(a) for a in cmd)) else "")
     return rc, out
 
 # ---------- dashboard ----------

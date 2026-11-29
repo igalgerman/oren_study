@@ -1,5 +1,5 @@
 /* ===== READING: "קוֹדֶם אַתָּה, אַחַר כָּךְ אֲנִי" =====
-   Every text Oren should read gets a small 🔊 (not story lines: a tap on a line reads it, one 🔊 reads the story, G4). Pressing it reads the text and lights up each word as it is said.
+   Every text the kid should read gets a small 🔊 (not story lines: a tap on a line reads it, one 🔊 reads the story, G4). Pressing it reads the text and lights up each word as it is said.
    On quiz questions the game first lets him try; at level 1/2 it reads by itself after a pause.
    Levels go up by themselves when he answers correctly without hearing the question first ("solo"). */
 (()=>{'use strict';const O=window.OREN,T=window.TAL;if(!O||!T)return;const {h,$}=O;const D=O.D;
@@ -107,7 +107,7 @@ O.on('tq',(id,right)=>{if(!right&&Q&&Q.target)Q.target.classList.remove('rdhide'
 /* ---- parent: one setting "עזרה בקריאה" (#613): the main choice in one row, the rest folded under "עוד"; defaults = the game as it was ---- */
 let moreOpen=false;
 T.rdSettings=(body,sec,refresh)=>{const st=T.S().set,r=RD(),cur=RH();
-  const box=sec(body,'📖 עזרה בקריאה','<div class="pnote">כמה עזרה בהקראה אורן מקבל בסיפורים ובמשפטים לקריאה. הוראות ושאלות שאינן בודקות קריאה תמיד מוקראות.</div>');
+  const box=sec(body,'📖 עזרה בקריאה','<div class="pnote">כמה עזרה בהקראה {{KID_NAME}} מקבל בסיפורים ובמשפטים לקריאה. הוראות ושאלות שאינן בודקות קריאה תמיד מוקראות.</div>');
   const put=(k,v)=>{const rh=st.rh&&typeof st.rh==='object'?st.rh:(st.rh={});rh[k]=v;O.persist();refresh();};
   const row=(par,lbl,opts,val,set)=>{const w=h('div','popt'+(lbl?'':' rhmain'),lbl?`<span>${lbl}</span>`:'');opts.forEach(([v,n])=>{const c=h('button','pchip'+(val===v?' on':''),n);c.onclick=()=>set(v);w.appendChild(c);});par.appendChild(w);return w;};
   row(box,'',[['read','מקריאים לו'],['try','קודם מנסה לבד'],['alone','קורא לבד']],cur.m,v=>put('m',v)).classList.add('rhm');

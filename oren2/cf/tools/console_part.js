@@ -498,3 +498,9 @@ async function conMcp(req,env,u){
   return conRpcR(id,await conTool(n,b.params.arguments||{},env));}
  return conRpcE(id,-32601,'method not found');}
 async function consoleMcp(req,env,u){const p=u.pathname;if(p==='/mcp')return conMcp(req,env,u);return conOauth(req,env,u);}
+/* #873 the console page (cf/tools/console_page.html): ONE html file; it holds no data, the read key (kept in the browser) opens /api/console/questions.
+   It uses the same pure sort/collapse function as the Claude card (#885), pasted in at serve time. */
+/*CONSOLE_PAGE*/
+const CON_MAN=JSON.stringify({name:'מחכה לך',short_name:'מחכה לך',lang:'he',dir:'rtl',start_url:'/console',scope:'/console',display:'standalone',background_color:'#fbf8f1',theme_color:'#fbf8f1',icons:[{src:'/icon-192.png',sizes:'192x192',type:'image/png'},{src:'/icon-512.png',sizes:'512x512',type:'image/png',purpose:'any maskable'}]});
+function conPage(p){if(p==='/console.webmanifest')return new Response(CON_MAN,{headers:{'content-type':'application/manifest+json'}});
+ return new Response(CON_PAGE.replace('/*SORT*/',()=>'('+conSortCollapse.toString()+')'),{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-cache','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});}

@@ -8,7 +8,7 @@ const out = []; const ok = (c, m, extra) => out.push((c ? 'PASS ' : 'FAIL ') + m
 
 /* ======================= Part 1: pure (Node) ======================= */
 global.window = {};
-require(path.join(ROOT, 'english2.js'));
+{ const KN = require('../cf/tools/kidname.js'); new Function('window', KN.fill(fs.readFileSync(path.join(ROOT, 'english2.js'), 'utf8'), KN.dummy()))(window); }   // #791: tokens -> the dummy name
 const E = window.ENGLISH2;
 delete global.window;
 let seed = 7; E.setRng(() => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; });
@@ -92,7 +92,7 @@ const PHe = E.PHRASES.map(p => p[1]), PEm = E.PHRASES.map(p => p[2]);
 ok(new Set(PHe).size === PHe.length && new Set(PEm).size === PEm.length, 'phrases: distinct meanings and emoji');
 ok(E.PUNITS.flatMap(u => u.w).sort().join('|') === E.PHRASES.map(p => p[0]).sort().join('|'), 'phrase units cover every phrase once');
 ok(E.PHRASES.every(p => /^[A-Z][A-Za-z ,']*[.!?]$/.test(p[0])), 'phrases: English sentence form');
-ok(E.PHRASES.some(p => p[0] === 'My name is Oren.') && E.PHRASES.some(p => p[0] === 'How are you?') && E.PHRASES.some(p => p[0] === 'Good night!') && E.PHRASES.some(p => p[0] === 'Thank you!'), 'phrases include the asked ones');
+ok(E.PHRASES.some(p => p[0] === 'My name is Noam.') && E.PHRASES.some(p => p[0] === 'How are you?') && E.PHRASES.some(p => p[0] === 'Good night!') && E.PHRASES.some(p => p[0] === 'Thank you!'), 'phrases include the asked ones');
 
 /* songs */
 ok(E.THEMES.every(t => E.SONG[t.id]) && E.SONGS.length === E.THEMES.length, 'one song per theme');
@@ -227,7 +227,7 @@ ok([...SL].every(s => !HEB.test(s)), 'speakList is English only');
   let chromium; try { ({ chromium } = require('playwright')); } catch (e) { ok(false, 'playwright missing'); return L.finish('english2', out); }
   const idx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const has = idx.includes('window.ENGLISH2=');
-  const inj = has ? '' : '<style>' + fs.readFileSync(path.join(ROOT, 'english2.css'), 'utf8') + '</style><script>' + fs.readFileSync(path.join(ROOT, 'english2.js'), 'utf8') + '\nwindow.ENGLISH2.register();</script>';
+  const inj = has ? '' : '<style>' + fs.readFileSync(path.join(ROOT, 'english2.css'), 'utf8') + '</style><script>' + require('../cf/tools/kidname.js').fill(fs.readFileSync(path.join(ROOT, 'english2.js'), 'utf8'), require('../cf/tools/kidname.js').dummy()) + '\nwindow.ENGLISH2.register();</script>';
   fs.mkdirSync(L.TMP, { recursive: true }); const PAGE = path.join(L.TMP, 'e2-' + L.variant + '.html'); fs.writeFileSync(PAGE, L.wrap(idx + inj));
   const SHOT = process.env.E2SHOTS || (process.env.SHOTS ? L.SHOTDIR : ''); if (SHOT) fs.mkdirSync(SHOT, { recursive: true });
   const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT);

@@ -48,6 +48,7 @@ import ghauth     # #363: GitHub App token for the bots
 import runner as R   # config, gh(), select(), hc paths
 import owner_q as OQ # #193: the pinned 'Questions for the owner' issue
 import backoff as BO # #842: exponential backoff + one alert for a job that keeps failing
+import freeze   # #1268: the frozen flag gates tick steps and alarms
 
 EVERY = int(R.CFG.get("watchdog_seconds", 60))
 LOG = R.RUNS / "watchdog.log"
@@ -70,16 +71,21 @@ def windows():
     try: return json.loads(out.strip().splitlines()[-1]).get("terminals", [])
     except Exception: return []
 
+def _send_orch(text): return R.hc("send", "orchestrator", text, timeout=30)[0]
+
 def tell(text):
-    rc, out = R.hc("send", "orchestrator", text, timeout=30)
-    log(("told orchestrator: " if rc == 0 else "could not tell orchestrator: ") + text[:200])
+    """#1216: urgent notes go at once, the rest are batched into one message per orch_notes_minutes (notes.py)."""
+    import notes
+    rc = notes.note(text, _send_orch)
+    queued = rc == 0 and not notes.urgent(text) and bool(R.CFG.get("orch_notes_batch", True))
+    log(("queued for orchestrator: " if queued else "told orchestrator: " if rc == 0 else "could not tell orchestrator: ") + text[:200])
     return rc
 
 def alarm(rule, subject, text, info=False, every=None):
     """#844: the ONE way every watchdog alarm leaves (same rule+subject once per alert_repeat_minutes with a count; orchestrator
     live -> tell, else Hebrew Telegram + inspector, see alerts.py)."""
     import alerts
-    out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: tell(t), every=every)
+    out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: _send_orch(t), every=every)   # #1216: alarms never wait in the notes batch (alerts.py dedupes them and needs the send result for its inspector fallback)
     log(f"alarm {rule} {subject}: {out}: " + text[:160])
     return out
 
@@ -145,7 +151,7 @@ def check_windows(ts):
             if R.find_marker(screen, marker):
                 idle_since.pop(name, None); continue
             first = idle_since.setdefault(name, now)
-            if now - first > 600 and told.get(name) != "idle":
+            if now - first > 600 and told.get(name) != "idle" and not freeze.is_frozen(R.RUNS):   # #1268: no 'stopped' alarm while frozen
                 told[name] = "idle"
                 alarm("STUCK", name, f"WATCHDOG: {name} stopped 10+ minutes ago without its {marker} line. Read it (hc read {name}) and get it to finish "
                      f"(push, PR, last line {marker} ...), or ask the owner.")
@@ -411,13 +417,12 @@ def handoff_tick(ts):
     def screen_of(addr): return R.hc("read", addr, "--lines", "40", timeout=30)[1]
     def tell_role(to, text): R.hc("send", to, text, timeout=30)
     def logboth(m): log(m); handoff._log(R.RUNS, m)
-    def red(role, text):          # #1213: a control session stays over the limit / unreadable: alarm + a Hebrew Telegram to the owner (hourly at most, handoff.py)
-        alarm("CONTEXT-OVER", role, "NEEDS-ATTENTION: " + text)
-        _tg(f"\U0001F534 \u05d4\u05d4\u05e7\u05e9\u05e8 \u05e9\u05dc {role} \u05d2\u05d3\u05d5\u05dc \u05de\u05d3\u05d9 \u05d0\u05d5 \u05dc\u05d0 \u05e0\u05d9\u05ea\u05df \u05dc\u05e7\u05e8\u05d5\u05d0, \u05d5\u05d4\u05e8\u05d9\u05e2\u05e0\u05d5\u05df \u05d4\u05d0\u05d5\u05d8\u05d5\u05de\u05d8\u05d9 \u05dc\u05d0 \u05e2\u05d1\u05d3 \u05d1\u05d7\u05e6\u05d9 \u05d4\u05e9\u05e2\u05d4 \u05d4\u05d0\u05d7\u05e8\u05d5\u05e0\u05d4")
+    def red(role, text):          # #1213: a control session stays over the limit / unreadable: alarm + a Hebrew Telegram to the owner (hourly at most, handoff.py); the send result is logged, a failed send alarms loudly
+        handoff.over_alarm(role, text, _tg, alarm, logboth)
     handoff.tick(dict(alarm=red, roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
         cwd=lambda role: recover.control_argv(role, mc, "", model_dir=None)[0], known=UE.known_prompts(), classify=UE.classify,
         get=lambda a: R.hc_json("get", a, "--json") or {}, read=screen_of, busy=busy, frozen=freeze.is_frozen(R.RUNS),
-        locked=R.FileLock("recover").held_by_other(), refresh=lambda role: recover.refresh_role(R, role), tell=tell_role,
+        locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False: recover.refresh_role(R, role, force=force), tell=tell_role, tg=_tg,
         log=logboth, state_file=R.RUNS / "handoff.json", mem=_handoff_mem))
 
 def qwin_tick(ts):
@@ -780,8 +785,15 @@ def loop(once):
 STEP_ERR_EVERY_S = 3600
 _step_err = {}     # (step name, error text) -> last time logged (#445)
 
+# #1268: while .runs/frozen exists these steps start no model run (review, conflict fix, intake, desk keep-alive, canary, observers, resume)
+# and send no stopped / idle / underuse alarm (the freeze stopped the work on purpose). `runner.py --unfreeze` removes the flag = the switch back.
+FROZEN_SKIP = frozenset(("check_intake", "conflicts_tick", "desks_tick", "canary_tick", "review_gap_tick", "resume_tick", "observer_tick",
+                         "ai_observer_tick", "nightly_tick", "alarm_tick", "usage_alarm_tick", "stuck_tick", "net_due_tick", "orch_idle_tick"))
+
 def step(name, fn, *a, now=None, **k):
-    """#445: run one tick step; an exception is logged once per error text per hour and the tick goes on. -> fn's value or None."""
+    """#445: run one tick step; an exception is logged once per error text per hour and the tick goes on. -> fn's value or None.
+    #1268: a step in FROZEN_SKIP does nothing while the runner is frozen."""
+    if name in FROZEN_SKIP and freeze.is_frozen(R.RUNS): return None
     try: return fn(*a, **k)
     except Exception as e:
         import pcload; pcload.local_failure(repr(e))   # #1144: a memory / timeout failure is local work failing
@@ -800,6 +812,7 @@ def tick():
         step("ghcache_tick", ghcache_tick)   # #329: the ONE GitHub reader (every reader below uses its cache)
         ts = step("windows", windows) or []
         step("check_windows", check_windows, ts)
+        step("notes_flush", lambda: __import__("notes").flush(_send_orch))   # #1216
         step("answers_tick", OQ.answers_tick, tell)
         step("qwin_tick", qwin_tick, ts)
         step("console_tick", console_tick)
@@ -824,7 +837,7 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("orch_idle_tick", orch_idle_tick)):
             step(name, fn)
 
@@ -1217,6 +1230,8 @@ def ghcache_tick(start=None):
     """#329: refresh .runs/gh_cache.json (one batched GraphQL query) in a thread: a slow or rate-limited GitHub never holds the tick.
     Never two at once; skipped when the cache is younger than 50 s."""
     import ghcache
+    try: ghcache.purge_rate_limited()                                   # #1240: heals sessions that call gh directly
+    except Exception as e: log(f"gh cache purge: {e!r}"[:200])
     c = ghcache.load()
     if _GH_BUSY.is_set() or (c and time.time() - c.get("ts", 0) < 50) or not BO.due("gh-cache"): return False   # #842
     _GH_BUSY.set()
@@ -1243,12 +1258,17 @@ def garden_tick():
         if test_garden.run_if_due(R.RUNS / "garden.last"): log("test gardener started (weekly, #187)")
     except OSError as e: log(f"test gardener could not start: {e!r} (next try in a week; run python3 tools/test_garden.py by hand)")
 
+def frozen_sample_tick():
+    """#1269: while frozen, one usage sample every 10 min (freeze.sample_usage); `freeze_usage_sample = false` in config.toml turns it off."""
+    freeze.sample_usage(R.RUNS, time.time(), enabled=bool(R.CFG.get("freeze_usage_sample", True)))
+
 _usage = {"last": 0.0}
 def usage_tick():
     """#708: every 30 min the per-entity usage table (.runs/usage_by_entity.json) + ENTITY alarms (watchdog tell + Telegram, once per entity per 3 h)."""
     if time.time() - _usage["last"] < 1800: return
     _usage["last"] = time.time()
     import usage_entities; importlib.reload(usage_entities); usage_entities.tick(tell, log, alarm=alarm, terminals=windows())
+    import usage_monitor; importlib.reload(usage_monitor); usage_monitor.tick(tell, log, alarm=alarm)      # #1227: hook records, daily page, red alarm
 
 def live_idle_data():
     """#1067: (ready issues, busy lanes now, lanes) from the gh cache and the lane config; None when GitHub cannot be read. Never a pass output line."""
@@ -1316,7 +1336,7 @@ def progress_alarm_tick():
     issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
     ready, busy = len(R.select(issues, 99, max_core=99)), sum("in-progress" in i["labels"] and "manual" not in i["labels"] for i in issues)
     PA.tick(time.time(), c, stats.read_events(R.RUNS / "stats.jsonl"), ready, busy, lambda: progress_signals(c, busy, R.total_lanes()),
-            telegram.send, lambda m: [R.hc("send", w, m, timeout=30) for w in ("inspector", "orchestrator")], log)
+            telegram.send, lambda m: [R.hc("send", w, m, timeout=30) for w in ("inspector", "orchestrator")], log, frozen=freeze.is_frozen(R.RUNS))   # #1278
 
 _imod = {"last": 0.0}
 def inspector_mod_tick():

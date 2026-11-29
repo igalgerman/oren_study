@@ -12,8 +12,8 @@ def cache(prog=None, now=T0):
     return c
 class Fake:
     def __init__(s): s.tg, s.hc, s.runs = [], [], tempfile.mkdtemp(prefix="pa-")
-    def go(s, now, c, ready=3, busy=2, sig=None, ev=(), hour=12):
-        return P.tick(now, c, ev, ready, busy, lambda: sig or {"beat_age_s": 10}, s.tg.append, s.hc.append, log=lambda m: None, runs=s.runs, hour=hour)
+    def go(s, now, c, ready=3, busy=2, sig=None, ev=(), hour=12, frozen=False):
+        return P.tick(now, c, ev, ready, busy, lambda: sig or {"beat_age_s": 10}, s.tg.append, s.hc.append, log=lambda m: None, runs=s.runs, hour=hour, frozen=frozen)
 def at(f, mins, last_prog_min=0, **k):          # progress last happened at T0+last_prog_min
     now = T0 + mins * M
     return f.go(now, cache(T0 + last_prog_min * M, now), **k)
@@ -78,4 +78,15 @@ assert P.last_progress({**base, "lanes": {"891": ts(T0 + 3)}}) == T0 + 3
 assert P.last_progress({**base, "open": [{"comments": [{"body": "chat", "createdAt": ts(T0 + 50)}, {"body": "RESULT: DONE x", "createdAt": ts(T0 + 20)}]}]}) == T0 + 20
 assert P.last_progress({**base, "prs": [{"comments": [{"body": "VERDICT: GREEN", "createdAt": ts(T0 + 7)}]}]}) == T0 + 7
 assert P.last_progress(base, [{"event": "start", "ts": T0 + 11}, {"event": "merged", "ts": T0 + 99}]) == T0 + 11
+
+# #1278: frozen runner = no alarm, no reminder; the quiet timer restarts at unfreeze; unfreeze = the switch back
+f = Fake(); at(f, 0)
+assert at(f, 61) and len(f.tg) == 1                      # an alarm is on before the freeze
+n = len(f.tg)
+for m_ in (70, 61 + 6 * 60 + 5, 1000):                   # frozen: nothing sent, not even the 6 h reminder
+    assert f.go(T0 + m_ * M, cache(T0, T0 + m_ * M), frozen=True) is None
+assert len(f.tg) == n and len(f.hc) == n and P._load(f.runs)["text"] == "", (f.tg, P._load(f.runs))
+assert f.go(T0 + 1001 * M, cache(T0, T0 + 1001 * M)) is None and len(f.tg) == n   # right after unfreeze: no alarm
+assert f.go(T0 + 1059 * M, cache(T0, T0 + 1059 * M)) is None
+assert f.go(T0 + 1062 * M, cache(T0, T0 + 1062 * M)) and len(f.tg) == n + 1       # still quiet 60 min after unfreeze: alarms again
 print("ok")

@@ -91,7 +91,7 @@ function fakeD1() {
     const n1 = await raw('n=2'), n2 = await raw('n=2&before=' + encodeURIComponent(n1.next || ''));
     ok('#641 raw without from: newest first, before= gives the older page', n1.ev.map(e => e.i).join() === '90000,6' && n2.ev.map(e => e.i).join() === '5,4', JSON.stringify({ n1, n2 }));
     D1.db.exec('DELETE FROM evlog'); }
-  // #612: a save failure on Oren's device (sync, kid 1) comes back with the save (x-sync-fail), so the parent's panel can say "no update since"
+  // #612: a save failure on the kid's device (sync, kid 1) comes back with the save (x-sync-fail), so the parent's panel can say "no update since"
   { await f('/api/save/' + fam, { method: 'PUT', body: JSON.stringify({ v: 4, upT: t0 }) });
     const h0 = (await f('/api/save/' + fam)).headers.get('x-sync-fail');
     await post({ fam, sid: 'par00001', tz: -120, ev: [{ i: 1, t: t0 + 50000, k: 'sync', why: 'net', n: 0, kid: 0 }] });
@@ -102,7 +102,7 @@ function fakeD1() {
     await post({ fam, sid: 'kid00001', tz: -120, ev: [{ i: 3, t: t0 + 30000, k: 'sync', why: 'net', n: 1, kid: 1 }] });
     const h3 = (await f('/api/save/' + fam)).headers.get('x-sync-fail');
     ok('#612 save failure: none -> no header; the parent phone\'s own failure is not counted', h0 === null && h1 === null, String([h0, h1]));
-    ok('#612 save failure on Oren\'s device: GET /api/save has x-sync-fail = its time (one extra write), the save itself unchanged', h2 === String(t0 + 60000) && writes === 2 && (await r2.json()).upT === t0, String([h2, writes]));
+    ok('#612 save failure on the kid\'s device: GET /api/save has x-sync-fail = its time (one extra write), the save itself unchanged', h2 === String(t0 + 60000) && writes === 2 && (await r2.json()).upT === t0, String([h2, writes]));
     ok('#612 an older failure arriving later does not move it back', h3 === String(t0 + 60000), String(h3));
     D1.db.exec('DELETE FROM evlog'); }
   // ---------- part 2: the real page through the worker ----------
@@ -159,6 +159,17 @@ function fakeD1() {
       return { btn: !!btn, pe, tu: cnt('timeup').map(e => e.kind), lock: !!document.querySelector('.tlock') }; });
     ok('#838 finale shows -> one pathend with missions done and path length', r.btn && r.pe.length === 1 && r.pe[0][0] === r.pe[0][2] && r.pe[0][1] === r.pe[0][2], JSON.stringify(r));
     ok('#838 time-up screen shows -> one timeup with its kind (shown again while it is up: still one)', r.lock && r.tu.length === 1 && r.tu[0] === 'bed', JSON.stringify(r));
+    // #839 a built path -> one path event with the domain and each step with its source; a story from the list -> a mission with via
+    { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); const cnt = k => O.evBuf().filter(e => e.k === k);
+        T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; const d = T.dailyEnsure(); d.t = []; d.done = []; d.q = []; d.cr = ['tog:' + (T.TOG[0] || {}).k]; d.ch = null; d.bs = 0; d.rv = 1; d.en = 1;
+        const n0 = cnt('path').length; T.chooseDay('math', null, 1); await sl(100);
+        const pe = cnt('path').slice(n0), e = pe[0] || {}; const ps = Object.keys(e).filter(k => /^p\d+$/.test(k)).sort().map(k => e[k]);
+        const m0 = cnt('mis').length; T.openStories(() => {}); await sl(100); const card = document.querySelector('#sTal .actc'); if (card) card.click(); await sl(200);
+        const ms = cnt('mis').slice(m0);
+        return { n: pe.length, dm: e.dm, cnt: e.n, ps, len: d.t.length, mis: ms.map(x => [x.m, x.via]), card: !!card }; });
+      const SRCS = ['first', 'engine', 'random', 'surprise', 'review', 'vary', 'english', 'parent'];
+      ok('#839 a built path -> one path event: domain, steps in order, each with a known source', r.n === 1 && r.dm === 'math' && r.cnt === r.len && r.ps.length === r.len && r.ps.every(x => SRCS.includes(x.split(':').pop())) && r.ps.some(x => /:(engine|random)$/.test(x)), JSON.stringify(r));
+      ok('#839 a story opened from the list -> a mission begin with via stories-list', r.card && r.mis.length === 1 && /^story-/.test(r.mis[0][0]) && r.mis[0][1] === 'stories-list', JSON.stringify(r)); }
     await p.evaluate(() => { document.querySelectorAll('.tlock').forEach(e => e.remove()); document.body.classList.remove('tlocked'); window.TAL.S().set.lim.bedOff = window.OREN.today(); });   await p.evaluate(() => { const O = window.__oren4; O.playLevel(O.ALLLV[0]); }); await sleep(400); }
   ok('session end on page hide', K('se').length === 1 && K('se')[0].dur >= 0);
   ok('screen changes with time spent', K('scr').some(e => e.s === 'sPlay') && K('scr').every(e => typeof e.ms === 'number'), JSON.stringify(K('scr').slice(0, 3)));

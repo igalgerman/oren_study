@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>מחכה לך</title>
+<meta name="theme-color" content="#fbf8f1">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="/console.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+:root{color-scheme:light dark;--bg:#fbf8f1;--card:#fff;--tx:#222;--mut:#666;--ln:#e3ddd0;--need:#b86e00;--needbg:#fff4dc;--ac:#2d7ff9;--ok:#1f7a3a;--bad:#c62828}
+@media(prefers-color-scheme:dark){:root{--bg:#1d1d1f;--card:#2a2a2d;--tx:#eee;--mut:#aaa;--ln:#3c3c40;--need:#f0b45a;--needbg:#3a2f18;--ok:#6cc58a;--bad:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,Arial,sans-serif;padding:16px;padding-bottom:40px;overflow-x:hidden}
+main{max-width:560px;margin-inline:auto}
+h1{font-size:26px;margin:4px 0 12px}
+nav{display:flex;gap:8px;margin-bottom:12px}
+nav button{flex:1;font:inherit;min-height:44px;border:1px solid var(--ln);background:var(--card);color:var(--tx);border-radius:12px;cursor:pointer}
+nav button[aria-selected=true]{background:var(--ac);border-color:var(--ac);color:#fff}
+.q,.row{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:12px;margin:10px 0}
+.q.wait{opacity:.5}
+.gate{display:inline-block;background:var(--needbg);color:var(--need);border:1px solid var(--need);border-radius:99px;padding:0 10px;font-size:14px;margin-bottom:4px}
+.tx{margin:2px 0 8px;font-size:18px;overflow-wrap:anywhere}
+.sm{font-size:14px;color:var(--mut)}
+.bt{display:flex;flex-direction:column;gap:8px;margin:8px 0}
+button.o,button.more,button.send{font:inherit;min-height:44px;border:1px solid var(--ln);background:var(--card);color:var(--tx);border-radius:12px;padding:10px 12px;cursor:pointer;text-align:start}
+button.main{background:var(--ac);border-color:var(--ac);color:#fff}
+button.more{width:100%;text-align:center;color:var(--mut)}
+textarea{width:100%;font:inherit;border:1px solid var(--ln);border-radius:10px;padding:8px;margin:8px 0;background:var(--bg);color:var(--tx)}
+details{margin-top:6px;font-size:15px}
+summary{cursor:pointer;color:var(--mut);min-height:32px}
+.full{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
+a{color:var(--ac)}
+.err{color:var(--bad);margin:6px 0 0;font-weight:600}
+.none{text-align:center;color:var(--ok);padding:24px 0;font-size:20px}
+.ans{font-weight:600;color:var(--ok)}
+select{font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10px;background:var(--card);color:var(--tx);padding:0 8px;margin-bottom:6px;max-width:100%}
+#st{margin-top:18px;font-size:14px;color:var(--mut)}#st.old{color:var(--need);font-weight:600}
+form#setup label{display:block;margin:10px 0 4px}
+form#setup input{width:100%;font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10px;padding:8px;background:var(--card);color:var(--tx)}
+</style>
+</head>
+<body>
+<main>
+<h1 id="h">מחכה לך</h1>
+<div id="app"></div>
+<div id="st"></div>
+</main>
+<script>
+const sorted=/*SORT*/;
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS={get(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}},del(k){try{localStorage.removeItem(k);}catch(e){}}};
+let tab='open',rows=[],notices=[],at=0,showAll=false,issueFilter='',busy=false,loadErr='';
+const FIRST=5;
+function ago(ms){const m=Math.max(0,Math.round(ms/6e4));return m<1?'פחות מדקה':m<60?m+' דק׳':m<1440?Math.round(m/60)+' שע׳':Math.round(m/1440)+' ימים';}
+const hm=t=>new Date(t).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
+const dt=t=>new Date(t).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
+const short=t=>{const l=String(t||'').split('\n')[0];return l.length>90?l.slice(0,87)+'…':l;};
+const gh=q=>q.issue?'https://github.com/'+q.repo+'/issues/'+q.issue:'';
+async function api(path,key,o){const r=await fetch('/api/console/'+path,{...(o||{}),headers:{'x-console-key':key,'content-type':'application/json'}});let j={};try{j=await r.json();}catch(e){}return {s:r.status,j};}
+function setup(msg){
+ $('#h').textContent='מחכה לך';document.title='מחכה לך';
+ $('#app').innerHTML='<form id="setup"><p class="sm">פעם אחת: שני המפתחות של הקונסולה (נשמרים רק בדפדפן הזה)</p><label for="rk">מפתח קריאה</label><input id="rk" type="password" autocomplete="off" required><label for="ak">מפתח תשובות</label><input id="ak" type="password" autocomplete="off" required>'+(msg?'<p class="err">'+esc(msg)+'</p>':'')+'<div class="bt"><button class="o main" type="submit">שמירה</button></div></form>';
+ $('#setup').onsubmit=e=>{e.preventDefault();LS.set('conRead',$('#rk').value.trim());LS.set('conAns',$('#ak').value.trim());load();};
+}
+async function load(){
+ const rk=LS.get('conRead');if(!rk||!LS.get('conAns')){setup();return;}
+ const r=await api('questions?state=all',rk).catch(()=>null);
+ if(!r){loadErr='אין חיבור';draw();return;}
+ if(r.s===403){LS.del('conRead');setup('המפתח לא נכון');return;}
+ if(r.s!==200){loadErr='שגיאה';draw();return;}
+ loadErr='';rows=r.j.questions||[];
+ const n=await api('notices',rk).catch(()=>null);if(n&&n.s===200)notices=n.j.notices||[];
+ at=Date.now();draw();
+}
+function openCard(q){
+ const rec=q.recommended,opts=(q.options||[]).slice().sort((a,b)=>(a===rec?-1:0)-(b===rec?-1:0));
+ const gates=(q.gates||[]).map(g=>String(g).includes('#')?g:'#'+g);
+ const gate=gates.length>0;
+ const el=document.createElement('section');el.className='q';el.dataset.k=q.key;
+ el.innerHTML=(gate?'<span class="gate">שער מיזוג</span>':'')+'<p class="tx">'+esc(short(q.text_he))+'</p>'+
+  '<div class="bt">'+opts.map(o=>'<button class="o'+(o===rec?' main':'')+'" data-a="'+esc(o)+'">'+(o===rec?'⭐ מומלץ: ':'')+esc(o)+'</button>').join('')+'<button class="o" data-other="1">תשובה אחרת</button></div>'+
+  '<div class="free" hidden><textarea rows="2" maxlength="2000" aria-label="תשובה אחרת"></textarea><button class="o send main" data-free="1">שליחה</button></div>'+
+  '<details><summary>פרטים נוספים</summary><p class="full">'+esc(q.text_he)+'</p>'+(gh(q)?'<a href="'+esc(gh(q))+'" target="_blank" rel="noopener"><bdi>'+esc(q.repo)+'#'+q.issue+'</bdi></a>':'')+'</details>'+
+  '<div class="sm">'+(gate?'חוסם: <bdi>'+gates.map(esc).join(', ')+'</bdi> · ':'')+'מחכה '+ago(Date.now()-q.asked_at)+'</div>';
+ const free=el.querySelector('.free');
+ el.querySelector('[data-other]').onclick=()=>{free.hidden=false;free.querySelector('textarea').focus();};
+ el.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>answer(q,b.dataset.a,el));
+ el.querySelector('[data-free]').onclick=()=>{const v=free.querySelector('textarea').value.trim();if(v)answer(q,v,el);};
+ return el;
+}
+async function answer(q,a,el){
+ if(busy)return;busy=true;el.classList.add('wait');
+ const r=await api('answer',LS.get('conAns'),{method:'POST',body:JSON.stringify({repo:q.repo,key:q.key,answer:a,via:'console'})}).catch(()=>null);
+ busy=false;
+ let m=el.querySelector('.err');if(!m){m=document.createElement('p');m.className='err';el.appendChild(m);}
+ if(r&&r.s===200){await load();return;}
+ el.classList.remove('wait');
+ if(r&&r.s===409){m.textContent='כבר נענה ('+(r.j.via||'')+', '+(r.j.answered_at?hm(r.j.answered_at):'')+')';setTimeout(load,2500);}
+ else if(r&&r.s===403){LS.del('conAns');setup('מפתח התשובות לא נכון');}
+ else m.textContent='לא נשמר, נסו שוב';
+}
+function drawOpen(app,v){
+ if(!v.count){app.innerHTML='<p class="none">אין מה לעשות ✓</p>';return;}
+ const list=showAll?v.open:v.open.slice(0,FIRST);
+ list.forEach(q=>app.appendChild(openCard(q)));
+ if(v.open.length>FIRST&&!showAll){const b=document.createElement('button');b.className='more';b.textContent='עוד '+(v.open.length-FIRST);b.onclick=()=>{showAll=true;draw();};app.appendChild(b);}
+}
+function drawDone(app){
+ const done=rows.filter(q=>q.answered_at!=null).sort((a,b)=>b.answered_at-a.answered_at);
+ const issues=[...new Set(done.map(q=>q.issue).filter(x=>x!=null))].sort((a,b)=>a-b);
+ if(issues.length){const s=document.createElement('select');s.setAttribute('aria-label','סינון לפי נושא');s.innerHTML='<option value="">הכול</option>'+issues.map(i=>'<option value="'+i+'"'+(String(i)===issueFilter?' selected':'')+'>#'+i+'</option>').join('');s.onchange=()=>{issueFilter=s.value;draw();};app.appendChild(s);}
+ const list=done.filter(q=>!issueFilter||String(q.issue)===issueFilter);
+ if(!list.length){const p=document.createElement('p');p.className='sm';p.textContent='עוד לא נענו שאלות';app.appendChild(p);return;}
+ list.forEach(q=>{const d=document.createElement('section');d.className='row';
+  d.innerHTML='<p class="tx">'+esc(short(q.text_he))+'</p><div>תשובה: <span class="ans">'+esc(q.answer)+'</span></div><div class="sm">נשאלה '+dt(q.asked_at)+' · נענתה '+dt(q.answered_at)+' · דרך '+esc(q.via)+' · חיכתה '+ago(q.answered_at-q.asked_at)+(q.issue?' · <bdi>#'+q.issue+'</bdi>':'')+'</div>';app.appendChild(d);});
+}
+function drawNotices(app){
+ if(!notices.length){app.innerHTML='<p class="sm">אין עדכונים</p>';return;}
+ notices.forEach(n=>{const d=document.createElement('section');d.className='row';d.innerHTML='<p class="tx">'+esc(n.text_he)+'</p><div class="sm">'+dt(n.at)+(n.project?' · '+esc(n.project):'')+'</div>';app.appendChild(d);});
+}
+function draw(){
+ if(!LS.get('conRead'))return;
+ const v=sorted(rows,Date.now());
+ $('#h').textContent=v.count?v.count===1?'דבר אחד מחכה לך':v.count+' דברים מחכים לך':'הכול בסדר';
+ document.title=v.count?'('+v.count+') מחכה לך':'מחכה לך';
+ const app=$('#app');app.innerHTML='';
+ const nav=document.createElement('nav');nav.setAttribute('role','tablist');
+ [['open','מחכה לך'],['done','נענו'],['notes','עדכונים']].forEach(([k,t])=>{const b=document.createElement('button');b.textContent=t;b.dataset.t=k;b.setAttribute('role','tab');b.setAttribute('aria-selected',tab===k?'true':'false');b.onclick=()=>{tab=k;draw();};nav.appendChild(b);});
+ app.appendChild(nav);
+ if(loadErr){const p=document.createElement('p');p.className='err';p.textContent=loadErr;app.appendChild(p);}
+ if(tab==='open')drawOpen(app,v);else if(tab==='done')drawDone(app);else drawNotices(app);
+ drawStamp();
+}
+function drawStamp(){const s=$('#st');if(!at){s.textContent='';return;}const old=Date.now()-at>6e5;s.className=old?'old':'';s.textContent=old?'הנתונים ישנים':'נתונים מ-'+hm(at);}
+load();
+setInterval(()=>{if(!document.hidden&&!busy&&!document.activeElement.matches('textarea'))load();else drawStamp();},30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy)load();});
+</script>
+</body>
+</html>

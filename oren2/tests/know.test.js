@@ -1,10 +1,10 @@
-// KNOW (#57): know what Oren knows, skip easy lessons, learn over time.
+// KNOW (#57): know what the kid knows, skip easy lessons, learn over time.
 // Part 1: the rules on a made-up area (pure, in Node). Part 2: music, English, math and the parent panel in the built page.
 // Usage: node tests/know.test.js [desktop|phone]
 const path = require('path');
 const L = require('./lib');
 global.window = {};
-const KN = require(path.join(L.ROOT, 'know.js')), K = KN.core;
+const KN = L.loadSrc('know.js'), K = KN.core;
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (!c && i ? ' — ' + i : ''));
 
 /* ---------- part 1: a made-up area ---------- */
@@ -96,7 +96,7 @@ const { chromium } = require('playwright'); const sleep = ms => new Promise(r =>
 
   // ---- the parent panel ----
   await hide(); await p.evaluate(() => window.TAL.parentPanel('know')); await sleep(300);
-  const pan = await p.evaluate(() => { const s = [...document.querySelectorAll('#sPar .psec')].find(x => /מה אורן כבר יודע/.test(x.querySelector('h3').textContent));
+  const pan = await p.evaluate(() => { const s = [...document.querySelectorAll('#sPar .psec')].find(x => /מה נועם כבר יודע/.test(x.querySelector('h3').textContent));
     return s ? { rows: s.querySelectorAll('.knq').length, yes: s.querySelectorAll('.knq button').length, nik: /[ְ-ּ]/.test(s.textContent), inputs: s.querySelectorAll('input,select').length } : null; });
   ok('parent panel: short yes/no placement questions per area', pan && pan.rows >= 8 && pan.yes === pan.rows * 2 && pan.inputs === 0, JSON.stringify(pan));
   ok('parent panel text: no nikud', pan && !pan.nik);

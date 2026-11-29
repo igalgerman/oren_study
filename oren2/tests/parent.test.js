@@ -72,7 +72,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  const r7=await p.evaluate(()=>{const pw=window.TAL.S().set.pw;window.TAL.parentPanel('prog');const b=[...document.querySelectorAll('#sPar .pchip')].find(x=>x.textContent.includes('איפוס כל'));b.click();b.click();const s=window.OREN.save;return {pw:s.set&&s.set.pw===pw,prof:!!s.prof,gems:s.gems|0,tl:Object.keys(s.tl||{}).length};});
  ok('full reset keeps password+profile, wipes progress',r7.pw&&r7.prof&&r7.gems===0&&r7.tl===0,JSON.stringify(r7));
  const r8=await p.evaluate(async()=>{const T=window.TAL,O=window.OREN;T.S().set.plan=['math','read','mind'];delete T.S().daily;O.showMap();await new Promise(r=>setTimeout(r,300));
-   const steps=document.querySelectorAll('.today .tstep2').length;const d=T.S().daily;const ok2=d.t[0]==='math'&&T.ACT[d.t[1]].b.id==='read'&&T.ACT[d.t[2]].b.id==='mind';
+   const steps=document.querySelector('.today .lmap .lvl.cur')?T.S().daily.t.length:0;/* #677 the map instead of step circles */const d=T.S().daily;const ok2=d.t[0]==='math'&&T.ACT[d.t[1]].b.id==='read'&&T.ACT[d.t[2]].b.id==='mind';
    const doors=document.querySelectorAll('#sHome .door').length;T.otherDay();await new Promise(r=>setTimeout(r,100));document.querySelector('#sTal .door.city').click();await new Promise(r=>setTimeout(r,200));const groups=document.querySelectorAll('.gdoor').length;
    const homeBtn=!document.querySelector('#btnHome').hidden;T.openBuilding(T.BUILD[0]);await new Promise(r=>setTimeout(r,100));const homeBtn2=!document.querySelector('#btnHome').hidden;document.querySelector('#btnHome').click();await new Promise(r=>setTimeout(r,200));
    const back=!document.querySelector('#sHome').hidden;document.querySelector('.today .bigbtn').click();await new Promise(r=>setTimeout(r,300));const math=!document.querySelector('#sPlay').hidden||!document.querySelector('#sLearn').hidden||!document.querySelector('#sWorld').hidden;
@@ -109,7 +109,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('P2 perm: hidden on the website (nothing to approve), shown inside Claude',!s6.site&&s6.app,JSON.stringify(s6));
  const s7=await p.evaluate(()=>{const P=window.TAL.parentPanel;P('day');const day=document.querySelector('#sPar .pbody').textContent;P('more');const sm=[...document.querySelectorAll('#sPar summary')].map(x=>x.textContent).join('|');
    P('health');const hs=!!document.querySelector('#sPar details[open] .psec')&&/הפסקות, ארוחות/.test(document.querySelector('#sPar details[open]').textContent);P('read');const rd=/קורא לבד/.test((document.querySelector('#sPar details[open]')||{}).textContent||'');
-   return {dayHealth:/הפסקות, ארוחות/.test(day),dayRead:/קורא לבד/.test(day),dayRem:/תזכורת לאורן/.test(day),sm,hs,rd};});
+   return {dayHealth:/הפסקות, ארוחות/.test(day),dayRead:/קורא לבד/.test(day),dayRem:/תזכורת לנועם/.test(day),sm,hs,rd};});
  ok('#359 day: break/meal settings, reading level and reminders are under settings, not on the day view',!s7.dayHealth&&!s7.dayRead&&!s7.dayRem&&/תזכורת/.test(s7.sm)&&s7.hs&&s7.rd,JSON.stringify(s7));
  // #61: suggestions from what the system learned (1-3 plain lines, hidden when there is nothing; one button where the action is obvious)
  const s9=await p.evaluate(()=>{const P=window.PDAY,T=window.TAL,pool=T.dailyPool();const by=t=>pool.find(id=>P.topOf(id)===t&&!/^ln-/.test(id));const ids={r:by('readg'),e:by('explore'),c:by('create')};

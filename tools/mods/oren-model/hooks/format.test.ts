@@ -63,13 +63,14 @@ test('account usage: rateLimits, fallback to usage.json, n/a', () => {
   expect(accountUsage(undefined, '')).toEqual({ five: null, week: null })
 })
 
-test('inspector line: 4 parts, red questions, stale -> ?, English', () => {
+test('inspector line: 4 parts, plain questions, stale -> ?, English', () => {
   const base = { model: 'claude-opus-5-5', effort: 'high', ctx: 42, mine: 3, five: 41, week: 62 }
   const t = inspectorText({ ...base, fiveResetAt: '18:30', ownerQ: 2, prsWaiting: 1, cacheAge: 30 })
   expect(inspectorParts({ ...base, ownerQ: 2, prsWaiting: 1, cacheAge: 30 }).length).toBe(4)   // model+ctx+week, 5h, questions, PRs
   expect(inspectorParts({ ...base })[0]).toBe('Opus 5.5 high \u00b7 ctx 42% \u00b7 this session 3% of week \u00b7 week 62%')
   expect(t).toMatch('5h 41% \u21bb18:30')
-  expect(t).toMatch('\x1b[31mowner Qs 2\x1b[0m')
+  expect(t).toMatch('owner Qs 2')
+  expect(t).not.toMatch('\x1b')   // #1211: no raw ANSI codes in the status line
   expect(t).toMatch('PRs wait OK 1')
   expect(inspectorText({ ...base, ownerQ: 0, prsWaiting: 0, cacheAge: 5 })).not.toMatch('\x1b[31m')
   expect(inspectorText({ ...base, ownerQ: null, prsWaiting: null, cacheAge: 1200 })).toMatch('owner Qs ? (20m) \u00b7 PRs wait OK ? (20m)')

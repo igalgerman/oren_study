@@ -1,4 +1,4 @@
-// #634 no limits, no repeats: a simulated day of 60 minutes (each mission ~90 s of play) on home, the way Oren taps
+// #634 no limits, no repeats: a simulated day of 60 minutes (each mission ~90 s of play) on home, the way the kid taps
 // (the "continue where I stopped" card when there is one, else the first card; the story ending; the topic-rest cards).
 // It never shows an end screen (time-up lock, a "day done" screen, a home with nothing to press) and no mission repeats
 // while an unseen one exists. Also: the 3 missions the owner saw with 0 questions log their questions; the body scan
@@ -41,10 +41,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const v = await p.evaluate(() => { const q = s => document.querySelector(s); const home = q('#sHome') && !q('#sHome').hidden;
       const big = q('#sHome .bigbtn.huge'); const d = window.TAL.S().daily;
       return { home, ov: q('#ov') && !q('#ov').hidden, lock: !!q('.tlock'), hl: !!q('.hlock'), topic: !!q('.hlock .hcards .dcard'),
-        done: !!q('#sHome .frdone,#sHome .frbadge'), cards: document.querySelectorAll('#sHome .dchoice .dcard').length, cont: !!q('#sHome .dchoice .dcard.cont'),
+        done: !!q('#sHome .frdone,#sHome .frbadge'),
         big: big ? big.textContent : '', nx: d ? d.done.findIndex(x => !x) : -1, id: d && d.done.findIndex(x => !x) >= 0 ? d.t[d.done.findIndex(x => !x)] : null }; });
     if (v.lock) { st.ends.push('time-up lock @' + Math.round(st.t / 60) + ' min'); break; }
-    if (v.topic) { /* "we did a lot of X today": Oren taps the first other topic; that mission plays */
+    if (v.topic) { /* "we did a lot of X today": the kid taps the first other topic; that mission plays */
       const id = await p.evaluate(() => { let got = null; const T = window.TAL; Object.keys(T.ACT).forEach(k => { const a = T.ACT[k]; if (!a._sim) { const r = a.run; a.run = bk => { window.__ran = k; return r(bk); }; a._sim = 1; } });
         window.__ran = null; document.querySelector('.hlock .hcards .dcard').click(); return window.__ran || (window.HEALTH.current() === 'math' ? 'math' : null); });
       await sleep(150); if (id) { await note(id); await play(id); st.t += SEC; } else await p.evaluate(() => window.OREN.showMap());
@@ -54,7 +54,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     if (!v.home) { await p.evaluate(() => window.OREN.showMap()); continue; }
     st.homes++;
     if (v.done) { st.ends.push('"day done" screen @' + Math.round(st.t / 60) + ' min'); break; }
-    if (v.cards) { await p.evaluate(c => document.querySelector(c ? '#sHome .dchoice .dcard.cont' : '#sHome .dchoice .dcard').click(), v.cont); continue; }
+    if (v.nx < 0 && /הַמְשֵׁךְ/.test(v.big)) { /* #677 no path yet: play builds the next one (its first mission opens; the sim plays it from home) */
+      await p.evaluate(() => { document.querySelector('#sHome .bigbtn.huge').click(); window.OREN.showMap(); }); continue; }
     if (v.nx >= 0 && v.id) { await note(v.id); await play(v.id); st.t += SEC; continue; }
     if (/סוֹף הַסִּפּוּר/.test(v.big)) { await p.evaluate(() => document.querySelector('#sHome .bigbtn.huge').click()); continue; }
     st.ends.push('home with nothing to press @' + Math.round(st.t / 60) + ' min: ' + JSON.stringify(v)); break;

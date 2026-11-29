@@ -9,7 +9,7 @@ const res = []; const ok = (n, c, i = '') => { res.push((c ? 'PASS ' : 'FAIL ') 
 let html = fs.readFileSync(path.join(L.ROOT, 'index.html'), 'utf8');
 const BUILT = html.includes('window.HEALTH=H');   // integrated into the game (phase 2): also test the parent panel and sync
 if (!BUILT) {
-  const css = fs.readFileSync(path.join(L.ROOT, 'health.css'), 'utf8'), js = fs.readFileSync(path.join(L.ROOT, 'health.js'), 'utf8');
+  const css = fs.readFileSync(path.join(L.ROOT, 'health.css'), 'utf8'), js = require('../cf/tools/kidname.js').fill(fs.readFileSync(path.join(L.ROOT, 'health.js'), 'utf8'), require('../cf/tools/kidname.js').dummy());   // #791 tokens -> the dummy, as the build
   html = html.replace('<!--/TALENTS-->', '<style>' + css + '</style>\n<script>\n' + js + '\n</script>\n<!--/TALENTS-->');
 }
 const PAGE = path.join(L.TMP, 'health-' + L.variant + '.html'); fs.mkdirSync(L.TMP, { recursive: true }); fs.writeFileSync(PAGE, L.wrap(html));
@@ -147,14 +147,14 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   ok('three fixed reminder sentences, with nikud', await p.evaluate(() => { const t = window.HEALTH.remTexts(); return t.length === 3 && t.every(s => /[ְ-ּ]/.test(s)); }));
   if (BUILT) {
     await p.evaluate(() => window.TAL.parentPanel('rem')); await sleep(400);
-    const rs = p.locator('#sPar .psec', { hasText: 'תזכורת לאורן' });
+    const rs = p.locator('#sPar .psec', { hasText: 'תזכורת לנועם' });
     const rp = await rs.evaluate(s => ({ big: [...s.querySelectorAll('.bigbtn')].map(b => b.textContent.trim()), chips: [...s.querySelectorAll('.pchip')].map(b => b.textContent.trim()), inputs: s.querySelectorAll('input,textarea').length })).catch(() => null);
     ok('parent panel: 3 reminder buttons, "now" or in X minutes, one message field (#353)', rp && rp.big.length === 3 && rp.chips[0] === 'עכשיו' && rp.chips.length >= 3 && rp.inputs === 1, JSON.stringify(rp));
     await rs.locator('.pchip', { hasText: /^5 דק׳$/ }).click(); await sleep(200);
-    await p.locator('#sPar .psec', { hasText: 'תזכורת לאורן' }).locator('.bigbtn', { hasText: 'מים' }).click(); await sleep(300);
+    await p.locator('#sPar .psec', { hasText: 'תזכורת לנועם' }).locator('.bigbtn', { hasText: 'מים' }).click(); await sleep(300);
     const sr = await p.evaluate(() => ({ r: window.TAL.S().set.rem, now: window.HEALTH.clock() }));
     ok('parent sends "water in 5 minutes"', sr.r && sr.r.k === 'water' && sr.r.at === sr.now + 5 * 60000 && !sr.r.ok, JSON.stringify(sr));
-    ok('the panel says when it will show', /תופיע ב-/.test(await p.locator('#sPar .psec', { hasText: 'תזכורת לאורן' }).textContent()));
+    ok('the panel says when it will show', /תופיע ב-/.test(await p.locator('#sPar .psec', { hasText: 'תזכורת לנועם' }).textContent()));
     await shot('parent-reminder');
     await p.evaluate(() => window.OREN.showMap()); await sleep(200);
   } else await p.evaluate(() => { window.TAL.S().set.rem = { k: 'water', at: window.HEALTH.clock() + 5 * 60000, t: window.HEALTH.clock() }; });
@@ -188,10 +188,10 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   ok('a reminder from hours ago is skipped', !(await rem()));
   // ---------- #353: a typed message from the parent, the friend says it aloud ----------
   const msg = () => p.evaluate(() => { const e = document.querySelector('.hlock.hmsg'); if (!e) return null; return { h2: (e.querySelector('h2') || {}).textContent, again: !!e.querySelector('.hagain'), close: !!e.querySelector('.hback'), faces: [...e.querySelectorAll('.hface')].map(b => b.textContent), fr: !!e.querySelector('.hav') }; });
-  const TXT = 'אורן, יש לך 2 דקות ואז לאכול <b>';
+  const TXT = 'נועם, יש לך 2 דקות ואז לאכול <b>';
   if (BUILT) {
     await p.evaluate(() => window.TAL.parentPanel('rem')); await sleep(400);
-    const ms = () => p.locator('#sPar .psec', { hasText: 'תזכורת לאורן' });
+    const ms = () => p.locator('#sPar .psec', { hasText: 'תזכורת לנועם' });
     const fld = await ms().evaluate(s => { const i = s.querySelector('input.hmsgin'); return i ? { ph: i.placeholder, max: i.maxLength, lbl: s.textContent.includes('הודעה מהחבר') } : null; }).catch(() => null);
     ok('#353 one text field "a message from the friend", max ~120 chars', fld && fld.lbl && fld.max >= 100 && fld.max <= 140, JSON.stringify(fld));
     // #674 what an AI helper (MCP) sent or changed is listed in this tab, only when there is something
@@ -205,10 +205,10 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
     await ms().locator('.hmsgsend').evaluate(b => { b.disabled = false; b.click(); }); await sleep(200);
     ok('#353 an empty / only-spaces message cannot be sent', dis && await p.evaluate(() => !window.TAL.S().set.rem));
     await ms().locator('input.hmsgin').fill(TXT); await sleep(100);
-    await p.evaluate(() => { const s = [...document.querySelectorAll('#sPar .psec')].find(x => /תזכורת לאורן/.test(x.textContent)); s.scrollIntoView(); }); await shot('parent-message');
+    await p.evaluate(() => { const s = [...document.querySelectorAll('#sPar .psec')].find(x => /תזכורת לנועם/.test(x.textContent)); s.scrollIntoView(); }); await shot('parent-message');
     await ms().locator('.hmsgsend').click(); await sleep(300);
     const sm = await p.evaluate(() => ({ r: window.TAL.S().set.rem, now: window.HEALTH.clock() }));
-    ok('#353 parent sends the text "now", same delivery path as the reminders', sm.r && sm.r.k === 'msg' && sm.r.x === 'אורן, יש לך 2 דקות ואז לאכול <b>' && sm.r.at === sm.now && !sm.r.ok, JSON.stringify(sm));
+    ok('#353 parent sends the text "now", same delivery path as the reminders', sm.r && sm.r.k === 'msg' && sm.r.x === 'נועם, יש לך 2 דקות ואז לאכול <b>' && sm.r.at === sm.now && !sm.r.ok, JSON.stringify(sm));
     ok('#353 #617 the panel says it was sent ("נשלח…") until his device shows it', /נשלח…/.test(await ms().textContent()));
     await p.evaluate(() => { window.__msg = window.TAL.S().set.rem; window.TAL.S().set.rem = null; window.OREN.showMap(); }); await sleep(200);
   } else await p.evaluate(x => { window.__msg = { k: 'msg', x }; }, TXT);
@@ -218,8 +218,8 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   ok('#353 the message does not interrupt an activity', !(await msg()));
   await p.evaluate(id => window.TAL.finishAct(id, 0, 5, 0, () => window.OREN.showMap()), rid); await sleep(600);
   await p.locator('#ov .bigbtn:not(.plain)').click(); await sleep(700); l = await msg();
-  ok('#353 at the end of the activity: the friend big, the text big, hear-again; #413 Oren answers with one face (no other close)', l && l.fr && l.h2 === TXT && l.again && !l.close && l.faces.length >= 3 && l.faces.length <= 5, JSON.stringify(l));
-  ok('#353 the friend says the text in the game voice', await p.evaluate(x => window.__says.some(s => s.includes('אורן, יש לך 2 דקות ואז לאכול')), TXT), JSON.stringify(await p.evaluate(() => window.__says)));
+  ok('#353 at the end of the activity: the friend big, the text big, hear-again; #413 the kid answers with one face (no other close)', l && l.fr && l.h2 === TXT && l.again && !l.close && l.faces.length >= 3 && l.faces.length <= 5, JSON.stringify(l));
+  ok('#353 the friend says the text in the game voice', await p.evaluate(x => window.__says.some(s => s.includes('נועם, יש לך 2 דקות ואז לאכול')), TXT), JSON.stringify(await p.evaluate(() => window.__says)));
   ok('#353 digits are spoken as Hebrew words (#122 path)', await p.evaluate(() => !/\d/.test(window.__fullSpell('יש לך 2 דקות')) && /שתי/.test(window.__fullSpell('יש לך 2 דקות'))));
   await shot('message-kid');
   await p.evaluate(() => { window.__says = []; }); await p.locator('.hlock .hagain').click(); await sleep(300);
@@ -227,10 +227,10 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   ok('#353 shown = said', await p.evaluate(() => !!window.TAL.S().set.rem.s));
   const face = await p.locator('.hlock .hface').nth(1).textContent(); await p.locator('.hlock .hface').nth(1).click(); await sleep(300);
   ok('#353 a face closes it and it does not come back', !(await msg()) && await p.evaluate(() => { window.HEALTH.check(); return window.TAL.S().set.rem.ok === 1 && !document.querySelector('.hlock.hmsg'); }));
-  ok('#413 the face Oren tapped is stored as his answer', await p.evaluate(f => window.TAL.S().set.rem.f === f, face), face);
+  ok('#413 the face the kid tapped is stored as his answer', await p.evaluate(f => window.TAL.S().set.rem.f === f, face), face);
   if (BUILT) { await p.evaluate(() => window.TAL.parentPanel('rem')); await sleep(300);
-    const pt = await p.locator('#sPar .psec', { hasText: 'תזכורת לאורן' }).textContent();
-    ok('#353 #617 the parent sees "אורן שמע ✓"; #413 and Oren\'s face answer', /אורן שמע ✓/.test(pt) && pt.includes('אורן ענה') && pt.includes(face), pt.slice(0, 200));
+    const pt = await p.locator('#sPar .psec', { hasText: 'תזכורת לנועם' }).textContent();
+    ok('#353 #617 the parent sees "נועם שמע ✓"; #413 and the kid\'s face answer', /נועם שמע ✓/.test(pt) && pt.includes('נועם ענה') && pt.includes(face), pt.slice(0, 200));
     await p.evaluate(() => window.OREN.showMap()); await sleep(300); }
   // ---------- #413: 6 ready one-tap messages, pre-generated audio ----------
   const rd = await p.evaluate(() => { const R = window.HEALTH.readyMsgs(), L = new Set(window.TAL.choiceList()), sp = window.TAL.spk; return { R, nik: R.every(x => /[ְ-ּ]/.test(x)), pre: R.filter(x => !L.has(sp(x))) }; });
@@ -238,11 +238,11 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   ok('#413 every ready message is in the pregen list (audio made in advance)', !rd.pre.length, JSON.stringify(rd.pre));
   if (BUILT) {
     await p.evaluate(() => { window.TAL.S().set.rem = null; window.TAL.parentPanel('rem'); }); await sleep(300);
-    const ms = () => p.locator('#sPar .psec', { hasText: 'תזכורת לאורן' });
+    const ms = () => p.locator('#sPar .psec', { hasText: 'תזכורת לנועם' });
     const rb = await ms().evaluate(s => [...s.querySelectorAll('.hready')].map(b => b.textContent.trim()));
     ok('#413 the parent sees the 6 ready messages as one-tap buttons', rb.length === 6 && rb.includes('אַבָּא גֵּאֶה בְּךָ!'), JSON.stringify(rb));
     await ms().locator('.pchip', { hasText: /^עכשיו$/ }).click(); await sleep(200);
-    await p.evaluate(() => { const s = [...document.querySelectorAll('#sPar .psec')].find(x => /תזכורת לאורן/.test(x.textContent)); s.scrollIntoView(); }); await shot('parent-ready');
+    await p.evaluate(() => { const s = [...document.querySelectorAll('#sPar .psec')].find(x => /תזכורת לנועם/.test(x.textContent)); s.scrollIntoView(); }); await shot('parent-ready');
     await ms().locator('.hready', { hasText: 'אַבָּא גֵּאֶה בְּךָ!' }).click(); await sleep(300);
     const r1 = await p.evaluate(() => ({ r: window.TAL.S().set.rem, now: window.HEALTH.clock() }));
     ok('#413 one tap sends it "now" (no typing)', r1.r && r1.r.k === 'msg' && r1.r.x === 'אַבָּא גֵּאֶה בְּךָ!' && r1.r.at === r1.now && !r1.r.ok, JSON.stringify(r1));
@@ -251,7 +251,7 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
     ok('#413 the friend says the ready message at once (on home)', k1 && k1.h2 === 'אַבָּא גֵּאֶה בְּךָ!' && await p.evaluate(() => window.__says.some(s => s.includes(window.TAL.spk('אַבָּא גֵּאֶה בְּךָ!')))), JSON.stringify(k1));
     await shot('ready-kid');
     await p.locator('.hlock .hface').first().click(); await sleep(300);
-    ok('#413 Oren answers with one face', !(await msg()) && await p.evaluate(() => !!window.TAL.S().set.rem.f));
+    ok('#413 the kid answers with one face', !(await msg()) && await p.evaluate(() => !!window.TAL.S().set.rem.f));
     await p.evaluate(() => window.OREN.showMap()); await sleep(200);
   }
   await p.evaluate(() => { const t = window.HEALTH.clock(); window.TAL.S().set.rem = { k: 'msg', x: '   ', at: t, t }; window.HEALTH.check(); }); await sleep(300);
@@ -288,6 +288,55 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
     await clock(31000); await sleep(400); await pressBack(); await sleep(1500);
     const s2 = await p.evaluate(() => ({ st: window.__st.slice(), home: !document.getElementById('sHome').hidden, lock: !!document.querySelector('.hlock') }));
     ok('#388 path: after "I\'m back" the next mission starts (no home)', s2.st.length === 2 && s2.st[1] === acts[1] && !s2.home && !s2.lock, JSON.stringify(s2));
+    await home(); await sleep(200);
+  }
+  // ---------- #834: a topic switch due at the end of a mission shows BEFORE the next mission; its cards continue the path ----------
+  {
+    const pre = await p.evaluate(() => { const T = window.TAL, O = window.OREN, H = window.HEALTH; document.querySelectorAll('.hlock').forEach(e => e.remove()); document.body.classList.remove('hlocked'); document.getElementById('ov').hidden = true;
+      H.setCfg('off', { water: 1, toilet: 1, move: 1, eyes: 1, meal: 1 });   /* no break or meal in this block: only the topic switch */
+      const seen = new Set(), a = T.dailyPool().filter(id => { const dm = H.domOf(id); if (!T.ACT[id].run || !dm || dm === 'math' || dm === 'arcade' || seen.has(dm)) return false; seen.add(dm); return true; }).slice(0, 3); window.__s834 = [];
+      Object.keys(T.ACT).filter(id => T.ACT[id].run).forEach(id => { const r = T.ACT[id].run; T.ACT[id].run = bk => { window.__bk834 = bk; window.__s834.push(id); return r(bk); }; });
+      T.S().daily = { d: O.today(), t: a, done: [0, 0, 0], claimed: 0, ch: 'plan', cr: [] };
+      const r = H.day(); r.rest = {}; r.ov = {}; r.one = {}; r.dom = { math: 99999, arcade: 99999 }; r.dom[H.domOf(a[0])] = 15 * 60 + 60; r.ba = r.on; O.showMap(); return { a, dm: H.domOf(a[0]) }; });
+    await p.evaluate(() => window.TAL_step(0)); await sleep(200);
+    // the result window and the tap on "continue" in the same moment (no check ran in between)
+    await p.evaluate(id => { window.TAL.finishAct(id, 0, 5, 0, window.__bk834); document.querySelector('#ov .bigbtn:not(.plain)').click(); }, pre.a[0]); await sleep(150);
+    l = await lock(); let n = await p.evaluate(() => window.__s834.length);
+    ok('#834 topic switch due at the end of a mission: the topic screen shows, no mission started under it', l && /htopic/.test(l.cls) && n === 1, JSON.stringify({ l, n }));
+    await sleep(1800); l = await lock(); n = await p.evaluate(() => window.__s834.length);
+    ok('#834 still no mission under the topic screen later', l && /htopic/.test(l.cls) && n === 1, JSON.stringify({ l, n }));
+    await shot('topic-after-mission');
+    // a card puts a mission of that domain first among the open steps and runs it as a path step
+    await p.evaluate(() => { const names = [...document.querySelectorAll('.hlock .hcards .dcard b')]; window.__cardN = names.length; });
+    await p.locator('.hlock .hcards .dcard').first().click(); await sleep(400);
+    const c = await p.evaluate(pre => { const d = window.TAL.S().daily, i = d.done.findIndex(x => !x), id = window.__s834[window.__s834.length - 1]; return { n: window.__s834.length, id, i, first: d.t[i], inPath: d.t.includes(id), dm: window.HEALTH.domOf(id), lock: !!document.querySelector('.hlock'), len: d.t.length }; }, pre);
+    ok('#834 a card runs a mission of another domain, put first among the open steps (a path step)', !c.lock && c.n === 2 && c.inPath && c.first === c.id && c.dm !== pre.dm, JSON.stringify(c));
+    const nx = await p.evaluate(() => { window.TAL.finishAct(window.__s834[window.__s834.length - 1], 0, 5, 0, window.__bk834); const d = window.TAL.S().daily; return d.t[d.done.findIndex(x => !x)]; }); await sleep(150);   /* a finished mission can add a special step (rw:...), which is then the next one */
+    await p.locator('#ov .bigbtn:not(.plain)').click(); await sleep(1500);
+    const c2 = await p.evaluate(() => ({ n: window.__s834.length, home: !document.getElementById('sHome').hidden, lock: !!document.querySelector('.hlock'), scr: ['sTal', 'sPlay'].filter(x => { const e = document.getElementById(x); return e && !e.hidden; }) }));
+    ok('#834 continue after the card mission goes on along the path (the next open step starts, not home)', !c2.home && !c2.lock && (c2.n === 3 || (/:/.test(nx) && c2.scr.length)), JSON.stringify({ c2, nx }));
+    await home(); await sleep(200);
+  }
+  // ---------- #834: with the daily path off (set.noDaily) the topic cards work as before: math starts its level, a mission goes to d.q (#634) ----------
+  {
+    const scr = () => p.evaluate(() => ({ home: !document.getElementById('sHome').hidden, lock: !!document.querySelector('.hlock'), scr: ['sWorld', 'sPlay', 'sTal'].filter(x => { const e = document.getElementById(x); return e && !e.hidden; }) }));
+    const setup = (lo) => p.evaluate(lo => { const T = window.TAL, O = window.OREN, H = window.HEALTH; document.querySelectorAll('.hlock').forEach(e => e.remove()); document.body.classList.remove('hlocked'); document.getElementById('ov').hidden = true;
+      T.S().set.noDaily = 1; window.__s834 = []; T.S().daily = { d: O.today(), t: [], done: [], claimed: 0, ch: 'plan', cr: [] };
+      const r = H.day(); r.rest = {}; r.ov = {}; r.one = {}; r.dom = {}; H.DOMS.forEach(d => { r.dom[d.id] = d.id === lo ? 0 : 99999; }); O.showMap(); return H.DOMS.find(d => d.id === lo).n; }, lo);
+    const mathN = await setup('math'); const lv = await p.evaluate(() => !!window.TAL.nextLevel());
+    await p.evaluate(() => window.HEALTH.showTopic('read')); await sleep(300);
+    await p.locator('.hlock .hcards .dcard', { hasText: mathN }).click(); await sleep(400);
+    const m = await scr();
+    ok('#834 daily path off: the math card on the topic screen starts the next math level, not home', lv && !m.home && !m.lock && m.scr.some(x => x === 'sWorld' || x === 'sPlay'), JSON.stringify({ lv, m }));
+    await home(); await sleep(200);
+    const dm = await p.evaluate(() => { const T = window.TAL, H = window.HEALTH; const id = T.dailyPool().find(id => { const d = H.domOf(id); return T.ACT[id].run && d && d !== 'math' && d !== 'arcade' && d !== 'read'; }); return H.domOf(id); });
+    const dmN = await setup(dm);
+    await p.evaluate(() => window.HEALTH.showTopic('read')); await sleep(300);
+    await p.locator('.hlock .hcards .dcard', { hasText: dmN }).click(); await sleep(400);
+    const c = await p.evaluate(dm => { const d = window.TAL.S().daily, id = window.__s834[0]; return { n: window.__s834.length, id, dm: id && window.HEALTH.domOf(id), want: dm, q: d.q || [], t: d.t }; }, dm);
+    const s = await scr();
+    ok('#834 daily path off: a mission card runs a mission of that domain and adds it to d.q (#634), the path stays empty', c.n === 1 && c.dm === dm && c.q.includes(c.id) && c.t.length === 0 && !s.home && !s.lock, JSON.stringify({ c, s }));
+    await p.evaluate(() => { const T = window.TAL, H = window.HEALTH; T.S().set.noDaily = 0; const r = H.day(); r.rest = {}; r.dom = {}; });
     await home(); await sleep(200);
   }
   // ---------- layout ----------

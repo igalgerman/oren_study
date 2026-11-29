@@ -95,7 +95,7 @@ def PJ(created_min=30, commit_min=25, comments=(), state="OPEN", mergeable="MERG
     return {"number": 354, "state": state, "isDraft": draft, "mergeable": mergeable, "headRefOid": "abc", "createdAt": iso(NOW - created_min * 60),
             "commits": [{"committedDate": iso(NOW - commit_min * 60)}], "comments": list(comments)}
 assert r.net_due(PJ(), "start", NOW)                                                # the 7 stuck PRs: quiet, no VERDICT, worker phase
-assert r.net_due(PJ(), "review_fix", NOW)                                           # fix worker pushed, forgot RESULT
+assert not r.net_due(PJ(), "review_fix", NOW)                                       # #1259: a fix that pushed may still be working: its own wait ends it
 assert not r.net_due(PJ(created_min=15), "start", NOW)                              # PR younger than 20 min
 assert not r.net_due(PJ(commit_min=5), "start", NOW)                                # a new commit: still working
 assert not r.net_due(PJ(), "worker_done", NOW) and not r.net_due(PJ(), "fix_done", NOW)   # a review is running

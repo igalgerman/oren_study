@@ -30,9 +30,9 @@ const shot = async (page, name) => { if (!process.env.SHOTS) return; fs.mkdirSyn
   await page.evaluate(() => window.TAL.parentPanel('learn')); await page.waitForTimeout(400);
   if (await page.locator('#pw1').count()) { await page.fill('#pw1', 'sod1234'); await page.fill('#pw2', 'sod1234'); await page.keyboard.press('Enter'); await page.waitForTimeout(500); }
   const par = { day: await page.evaluate(() => document.querySelector('#sPar').textContent) };
-  await page.evaluate(() => { const b = [...document.querySelectorAll('#sPar *')].find(e => e.children.length === 0 && /המסלול של אורן/.test(e.textContent)); if (b) b.scrollIntoView({ block: 'start' }); }); await page.waitForTimeout(200);
+  await page.evaluate(() => { const b = [...document.querySelectorAll('#sPar *')].find(e => e.children.length === 0 && /המסלול של נועם/.test(e.textContent)); if (b) b.scrollIntoView({ block: 'start' }); }); await page.waitForTimeout(200);
   await shot(page, 'parent-day');
-  ok(/המסלול של אורן/.test(par.day), 'parent panel (day): "the path of Oren — next in line" block from LEARN');
+  ok(/המסלול של נועם/.test(par.day), 'parent panel (day): "the path of the kid — next in line" block from LEARN');
   const day = await page.evaluate(() => { const T = window.TAL; const s = T.S(); s.daily = null; s.set.plan = null; const steps = []; return { has: typeof window.LEARN.plan === 'function' && window.LEARN.plan('math', 3, new Set()).length > 0 }; });
   ok(day.has, 'LEARN.plan chooses steps for the day path');
   await page.evaluate(() => { window.OREN.showMap(); });

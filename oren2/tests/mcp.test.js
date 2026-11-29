@@ -38,7 +38,7 @@ function fakeD1() {
 
   // ---------- protocol ----------
   { const j = await (await rpc('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } })).json();
-    ok('initialize: protocol version, tools capability, server name', j.result && j.result.protocolVersion && j.result.capabilities.tools && /oren/i.test(j.result.serverInfo.name), JSON.stringify(j).slice(0, 200)); }
+    ok('initialize: protocol version, tools capability, server name', j.result && j.result.protocolVersion && j.result.capabilities.tools && j.result.serverInfo.name === 'oren-day', JSON.stringify(j).slice(0, 200)); }
   { const r = await f({ method: 'POST', headers: { authorization: 'Bearer ' + TOK }, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) }); ok('notification = 202', r.status === 202); }
   ok('unknown method = JSON-RPC error', (await (await rpc('nope', {})).json()).error.code === -32601);
   ok('bad json = parse error', (await (await f({ method: 'POST', headers: { authorization: 'Bearer ' + TOK }, body: '{x' })).json()).error.code === -32700);
@@ -63,8 +63,8 @@ function fakeD1() {
 
   // ---------- write tools ----------
   const save = () => { const r = D1.db.prepare('SELECT data FROM saves WHERE id=?').get(FAM); return JSON.parse(r ? r.data : kv.get(FAM)); };
-  { const r = await call('send_message', { text: 'שלום אורן, כל הכבוד!' }); const s = save();
-    ok('send_message: set.rem is a msg for the kid, setT bumped', !r.err && s.set.rem && s.set.rem.k === 'msg' && s.set.rem.x === 'שלום אורן, כל הכבוד!' && s.set.rem.to === 'kid' && s.set.setT === undefined && s.setT > 1, JSON.stringify(s.set.rem));
+  { const r = await call('send_message', { text: 'שלום נועם, כל הכבוד!' }); const s = save();
+    ok('send_message: set.rem is a msg for the kid, setT bumped', !r.err && s.set.rem && s.set.rem.k === 'msg' && s.set.rem.x === 'שלום נועם, כל הכבוד!' && s.set.rem.to === 'kid' && s.set.setT === undefined && s.setT > 1, JSON.stringify(s.set.rem));
     ok('send_message: the parent password and other settings are untouched', s.set.pw === 'SECRETPW' && s.set.hl.x === 1 && s.gems === 12); }
   ok('send_message: empty / long text is an error', (await call('send_message', { text: '  ' })).err && (await call('send_message', { text: 'א'.repeat(121) })).err);
   { await call('send_reminder', { kind: 'water', in_minutes: 5 }); const s = save(); ok('send_reminder: water in 5 minutes', s.set.rem.k === 'water' && s.set.rem.at - s.set.rem.t === 300000 && s.set.rem.to === 'kid'); }

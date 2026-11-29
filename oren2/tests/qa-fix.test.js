@@ -33,7 +33,7 @@ let b = null;
   const pv = await p.evaluate(() => { const t = document.querySelector('#sLearn .mblk .mbt'), o = document.querySelector('#sLearn .mblk .mbo'); if (!t || !o) return null;
     return { left: t.getBoundingClientRect().left < o.getBoundingClientRect().left, rods: t.children.length, ones: o.children.length, x: /×/.test(document.querySelector('#sLearn').textContent) }; });
   ok('place value lesson: sticks left of cubes, no ×', pv && pv.left && pv.rods >= 2 && pv.ones >= 1 && !pv.x, JSON.stringify(pv));
-  // --- #267 hands-on math: Oren does the bundle / break himself (no watch-only animation) ---
+  // --- #267 hands-on math: the kid does the bundle / break himself (no watch-only animation) ---
   const startLesson = id => p.evaluate(id => { const O = window.OREN; delete O.save.seen[id]; O.startLevel(O.ALLLV.find(l => l.id === id + '-0')); }, id);
   const board = () => p.evaluate(() => { const b = document.querySelector('#sLearn .mbh'); if (!b) return null; const row = document.querySelector('#sLearn .lch');
     return { carry: b.dataset.carry === '1', borrow: b.dataset.borrow === '1', rods: b.querySelectorAll('.mbt .rod:not(.take)').length, newRod: b.querySelectorAll('.mbt .rod.new').length,
@@ -45,7 +45,7 @@ let b = null;
   const pick = async (id, fits) => { let s = null; for (let k = 0; k < 30; k++) { await startLesson(id); await sleep(150); s = await board(); if (s && fits(s)) return s; } return null; };
   const cb = await pick('add-8', s => s.carry && s.ones + s.ghosts >= 10);
   await sleep(400); const cb0 = cb && await board();
-  ok('#20 carry lesson: the board waits for Oren (no stick appears by itself, answers hidden)', cb0 && cb0.carry && cb0.newRod === 0 && cb0.ghosts > 0 && cb0.rowHidden, JSON.stringify(cb0));
+  ok('#20 carry lesson: the board waits for the kid (no stick appears by itself, answers hidden)', cb0 && cb0.carry && cb0.newRod === 0 && cb0.ghosts > 0 && cb0.rowHidden, JSON.stringify(cb0));
   let glowAt = null, last = cb0; if (cb0) for (let k = 0; k <= 10 - cb0.ones; k++) { last = await board(); if (last && last.glow === 10) { glowAt = last; break; } if (!await tapNext()) break; await sleep(30); }
   ok('#20 carry: tapping adds the cubes one by one, 10 loose cubes light up', glowAt && glowAt.glow === 10 && glowAt.newRod === 0, JSON.stringify(glowAt || last));
   if (!glowAt) ok('#20 carry: bundle and answers skipped (no board with 10 glowing cubes)', false, JSON.stringify(last));
@@ -58,7 +58,7 @@ let b = null;
     ok('#20 carry: board done → the answers appear to count and answer', cb2.done && !cb2.rowHidden && cb2.ghosts === 0, JSON.stringify(cb2));
   }
   const sb = await pick('sub-10', s => s.borrow && s.ones > 0);
-  ok('#20 borrow lesson: waits for Oren, answers hidden', sb && sb.borrow && sb.took === 0 && sb.rowHidden, JSON.stringify(sb));
+  ok('#20 borrow lesson: waits for the kid, answers hidden', sb && sb.borrow && sb.took === 0 && sb.rowHidden, JSON.stringify(sb));
   if (!sb) ok('#20 borrow: break and take skipped (no borrow board with a loose cube)', false);
   else {
     const o0 = sb.ones; await p.evaluate(() => document.querySelector('#sLearn .mbh .mbo .one').dispatchEvent(new MouseEvent('click', { bubbles: true }))); await sleep(60);
@@ -70,7 +70,7 @@ let b = null;
     const r = await p.evaluate(() => +document.querySelector('#sLearn .mbh').dataset.r);
     for (let k = 0; k <= r % 10 + Math.floor(r / 10) && await tapNext(); k++) await sleep(30);
     const sb3 = await board();
-    ok('#20 borrow: Oren takes the cubes and sticks away himself, then the answers appear', sb3.done && sb3.took > 0 && !sb3.rowHidden, JSON.stringify(sb3));
+    ok('#20 borrow: the kid takes the cubes and sticks away himself, then the answers appear', sb3.done && sb3.took > 0 && !sb3.rowHidden, JSON.stringify(sb3));
   }
   const hb = await p.evaluate(() => { const O = window.__oren4; O.playLevel(O.ALLLV.find(l => l.id === 'add-8-1'), [{ k: 'bin', l: 27, op: '+', r: 15, res: 42, miss: 'res', ans: 42 }]);
     const h = O.hintHTML(O.play.qs[0], 1); const d = document.createElement('div'); d.id = 'hbtest'; d.innerHTML = h; document.querySelector('#sPlay').appendChild(d);
@@ -133,7 +133,7 @@ let b = null;
   const pl = await p.evaluate(() => { const O = window.__oren4, q = O.GT.pz('left', 3); O.playLevel(O.ALLLV.find(l => l.id === 'time-frac-1'), [q]);
     return { opts: q.opts, right: q.opts[q.ans], sl: document.querySelectorAll('#qa svg.pz .sl').length, pr: q.pr.replace(/<svg[\s\S]*<\/svg>/, '') }; });
   ok('#19 "slices left": a third eaten from 3 slices → 2 left', pl.sl === 3 && String(pl.right) === '2' && /נִשְׁאֲרוּ/.test(pl.pr), JSON.stringify(pl));
-  // --- #417 ten-frame: Oren taps to complete ten, then the rest (the lesson; the hint of a practice question; "fill the ten") ---
+  // --- #417 ten-frame: the kid taps to complete ten, then the rest (the lesson; the hint of a practice question; "fill the ten") ---
   const tfs = () => p.evaluate(() => { const b = document.querySelector('#sLearn .tfh'); if (!b) return null; const f = [...b.querySelectorAll('.frame')];
     return { op: b.dataset.op, l: +b.dataset.l, r: +b.dataset.r, f: f.map(x => x.querySelectorAll('i.a,i.b').length), on: f.findIndex(x => x.classList.contains('on')),
       lines: [...b.querySelectorAll('.tfs div')].map(x => x.textContent), done: b.classList.contains('done'), rowHidden: document.querySelector('#sLearn .lch').hidden }; });
@@ -141,7 +141,7 @@ let b = null;
   for (const id of ['add-2', 'sub-2']) {
     await p.evaluate(id => { const O = window.OREN; delete O.save.seen[id]; O.startLevel(O.ALLLV.find(l => l.id === id + '-0')); }, id); await sleep(150);
     const t0 = await tfs();
-    ok(`#417 ${id} lesson: a ten-frame board waits for Oren, answers hidden`, t0 && t0.on === (t0.op === '+' ? 0 : 1) && t0.rowHidden && !t0.done && !t0.lines.length, JSON.stringify(t0));
+    ok(`#417 ${id} lesson: a ten-frame board waits for the kid, answers hidden`, t0 && t0.on === (t0.op === '+' ? 0 : 1) && t0.rowHidden && !t0.done && !t0.lines.length, JSON.stringify(t0));
     if (!t0) continue;
     const add = t0.op === '+', n1 = add ? 10 - t0.l : t0.l - 10, n2 = t0.r - n1;
     await tapTf('.frame:not(.on) i'); const tw = await tfs();
@@ -207,8 +207,8 @@ let b = null;
   ok('world: a future node does not start', await p.evaluate(() => !document.querySelector('#sWorld').hidden));
   // --- home: one main action; doors inside "something else"; path icons not buttons ---
   await p.evaluate(() => { const T = window.TAL; T.S().coach = { tour: 1 }; T.chooseDay('math'); window.OREN.showMap(); }); await sleep(300);
-  const hm = await p.evaluate(() => ({ big: document.querySelectorAll('#sHome .bigbtn').length, doors: document.querySelectorAll('#sHome .door').length, stepBtns: document.querySelectorAll('#sHome button.tstep2').length, more: !!document.querySelector('#sHome .dmore') }));
-  ok('home: one big button, no doors, path display-only, "something else"', hm.big === 1 && hm.doors === 0 && hm.stepBtns === 0 && hm.more, JSON.stringify(hm));
+  const hm = await p.evaluate(() => ({ big: document.querySelectorAll('#sHome .bigbtn').length, doors: document.querySelectorAll('#sHome .door').length, stepBtns: document.querySelectorAll('#sHome .lmap button,#sHome .lmap .lvl[role=button]').length, more: !!document.querySelector('#sHome .dmore') }));
+  ok('home: one big button, no doors, level map display-only (#677), "something else"', hm.big === 1 && hm.doors === 0 && hm.stepBtns === 0 && hm.more, JSON.stringify(hm));
   await p.locator('#sHome .dmore').click(); await sleep(200);
   ok('"something else" has the doors', await p.evaluate(() => document.querySelectorAll('#sTal .door').length >= 3));
   // --- coach: remembered after a reload ---

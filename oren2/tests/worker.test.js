@@ -113,7 +113,7 @@ const path = require('path');
   now += 31000; c0 = calls.length; await fc('/'); ok('over budget: nothing more today', calls.length === c0);
   // daily KV write budget (#68): TTS writes stop at the budget, family saves never do
   const DK = 'ttsday:' + new Date().toISOString().slice(0, 10);
-  // #36: the background (queue, pregen) leaves the last 100 of the day to the game, so a sentence Oren meets is still made
+  // #36: the background (queue, pregen) leaves the last 100 of the day to the game, so a sentence the kid meets is still made
   kv.set(DK, '499'); { const st2 = JSON.parse(kv.get('ttsq')); st2.n = 0; kv.set('ttsq', JSON.stringify(st2)); }
   await f('/api/tts/queue', { method: 'POST', body: JSON.stringify(['תַּקְצִיב א', 'תַּקְצִיב ב', 'תַּקְצִיב ג']) });
   now += 31000; c0 = calls.length; await fc('/');
@@ -298,8 +298,8 @@ const path = require('path');
     const call = async (name, args, tok0) => (await (await mcp(tok0 || T, 'tools/call', { name, arguments: args })).json()).result;
     const now = Date.now(), H = 36e5;
     const push = (repo, key, o) => sq.prepare('INSERT INTO questions(repo,key,project,issue,gates,text_he,options,recommended,asked_at) VALUES(?,?,?,?,?,?,?,?,?)').run(repo, key, o.project, o.issue || null, JSON.stringify(o.gates || []), o.text || 'שאלה ' + key, JSON.stringify(o.options || ['כן', 'לא']), o.rec === undefined ? 'כן' : o.rec, o.at);
-    push('igalgerman/a', 'old', { project: 'oren', at: now - 5 * H }); push('igalgerman/a', 'new', { project: 'oren', at: now - 1 * H });
-    push('igalgerman/a', 'gate2', { project: 'oren', at: now - 2 * H, gates: [1, 2] }); push('igalgerman/a', 'gate1', { project: 'oren', at: now - 9 * H, gates: [1] });
+    push('igalgerman/a', 'old', { project: 'game', at: now - 5 * H }); push('igalgerman/a', 'new', { project: 'game', at: now - 1 * H });
+    push('igalgerman/a', 'gate2', { project: 'game', at: now - 2 * H, gates: [1, 2] }); push('igalgerman/a', 'gate1', { project: 'game', at: now - 9 * H, gates: [1] });
     push('igalgerman/c', 'p3', { project: 'learn', at: now - 3 * H, options: [], rec: null });
     const tl = (await (await mcp(T, 'tools/list')).json()).result.tools, vis = n => tl.find(t => t.name === n)._meta.ui.visibility;
     ok('console tools: answer_question is app-only, never offered to the model; show_questions is for both', vis('answer_question').join() === 'app' && vis('refresh_questions').join() === 'app' && vis('show_questions').includes('model') && tl.filter(t => t._meta.ui.visibility.includes('model')).map(t => t.name).join() === 'show_questions,show_topics,propose_task,message_inspector');
@@ -309,7 +309,7 @@ const path = require('path');
     const srt = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conSortCollapse[\s\S]*?(?=\nfunction conRows)/.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'tools', 'console_part.js'), 'utf8'))[0]))).default;
     const sv = srt(sh.structuredContent.questions, now); const keys = a => a.map(q => q.key).join();
     ok('console sort: most gated first, then oldest (one pure function)', keys(sv.open) === 'gate2,gate1,old,p3,new', keys(sv.open));
-    ok('console sort: grouped by project with a count per group, project list for the filter', sv.groups.length === 2 && sv.groups[0].project === 'oren' && sv.groups[0].count === 4 && sv.groups[1].project === 'learn' && sv.projects.join() === 'oren,learn');
+    ok('console sort: grouped by project with a count per group, project list for the filter', sv.groups.length === 2 && sv.groups[0].project === 'game' && sv.groups[0].count === 4 && sv.groups[1].project === 'learn' && sv.projects.join() === 'game,learn');
     push('igalgerman/d', 'z', { project: 'third', at: now }); ok('console projects: a third project appears with no code change', (await call('show_questions', {})).structuredContent.questions.some(q => q.project === 'third'));
     ok('console sort: answered collapses to one line and leaves the count', (() => { const a = sh.structuredContent.questions.map(q => q.key === 'old' ? { ...q, answer: 'כן', answered_at: now, via: 'x' } : q); const x = srt(a, now); return x.count === 4 && x.answered[0].line === '✓ נענה: כן' && !x.open.some(q => q.key === 'old'); })());
     ok('console card: a long-answered question drops off the card', srt([{ repo: 'r', key: 'k', answered_at: now - 3 * 864e5, answer: 'a', gates: [] }], now).answered.length === 0);
@@ -649,7 +649,7 @@ const path = require('path');
     const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = sq.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: sq.prepare(sql).all(...a) }; }, async first() { return sq.prepare(sql).get(...a) || null; } }; };
     const cenv = { SAVES: env.SAVES, DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_PUSH_KEY: 'push-k', CONSOLE_READ_KEY: 'read-k', CONSOLE_ANSWER_KEY: 'ans-k' };
     const c = (u, key, body, method) => m.default.fetch(new Request('https://oren.test/api/console' + u, { method: method || (body ? 'POST' : 'GET'), headers: key ? { 'x-console-key': key } : {}, body: body ? JSON.stringify(body) : undefined }), cenv);
-    const Q = { repo: 'igalgerman/a', key: 'q1', project: 'oren', issue: 869, gates: [869, 'igalgerman/b#5'], text_he: 'שאלה?', options: ['כן', 'לא'], recommended: 'כן' };
+    const Q = { repo: 'igalgerman/a', key: 'q1', project: 'game', issue: 869, gates: [869, 'igalgerman/b#5'], text_he: 'שאלה?', options: ['כן', 'לא'], recommended: 'כן' };
     const r1 = await c('/question', 'push-k', Q); ok('console: create a question', r1.status === 200 && (await r1.json()).created === true);
     ok('console: wrong or missing key -> 403', (await c('/question', 'bad', Q)).status === 403 && (await c('/question', null, Q)).status === 403 && (await c('/questions', 'push-k')).status === 403 && (await c('/answer', 'read-k', { repo: Q.repo, key: 'q1', answer: 'כן', via: 'web' })).status === 403);
     ok('console: the push key can create but never answer', (await c('/answer', 'push-k', { repo: Q.repo, key: 'q1', answer: 'כן', via: 'web' })).status === 403 && (await (await c('/questions?state=answered', 'read-k')).json()).questions.length === 0);
@@ -665,9 +665,18 @@ const path = require('path');
     ok('console: an answered question keeps its answer and text', done.length === 1 && done[0].answer === 'כן' && done[0].text_he === 'שאלה חדשה?' && done[0].via === 'web');
     ok('console: unknown question -> 404', (await c('/answer', 'ans-k', { repo: Q.repo, key: 'zz', answer: 'x', via: 'web' })).status === 404);
     ok('console: bad body -> 400', (await c('/question', 'push-k', { ...Q, key: 'a b' })).status === 400 && (await c('/question', 'push-k', { ...Q, gates: ['x'] })).status === 400);
-    ok('console: notice create + list', (await c('/notice', 'push-k', { repo: Q.repo, project: 'oren', text_he: 'הודעה' })).status === 200 && (await (await c('/notices', 'read-k')).json()).notices[0].text_he === 'הודעה');
-    ok('console: no key configured -> 403', (await m.default.fetch(new Request('https://oren.test/api/console/questions', { headers: { 'x-console-key': 'x' } }), { ...cenv, CONSOLE_READ_KEY: undefined })).status === 403); }
-  // #994: the daily 400 go to what Oren meets first (home + daily path, journey, city, static); each text once, earliest tier wins
+    ok('console: notice create + list', (await c('/notice', 'push-k', { repo: Q.repo, project: 'game', text_he: 'הודעה' })).status === 200 && (await (await c('/notices', 'read-k')).json()).notices[0].text_he === 'הודעה');
+    ok('console: no key configured -> 403', (await m.default.fetch(new Request('https://oren.test/api/console/questions', { headers: { 'x-console-key': 'x' } }), { ...cenv, CONSOLE_READ_KEY: undefined })).status === 403);
+    // #873 the console page: html + manifest from the worker, no data in the page, the same pure sort function as the card
+    { const pg = await m.default.fetch(new Request('https://oren.test/console'), cenv), h = await pg.text();
+      ok('console page: /console serves RTL Hebrew html, no-cache, phone viewport, manifest link', pg.status === 200 && /text\/html/.test(pg.headers.get('content-type')) && /dir="rtl"/.test(h) && /viewport/.test(h) && /rel="manifest" href="\/console.webmanifest"/.test(h) && pg.headers.get('cache-control') === 'no-cache');
+      ok('console page: holds no key and no data (keys come from the browser), and has no unreplaced marker', !/push-k|read-k|ans-k/.test(h) && !h.includes('/*SORT*/') && /function conSortCollapse/.test(h));
+      ok('console page: ⭐ מומלץ, תשובה אחרת, פרטים נוספים, שער מיזוג, חוסם, נענו, עדכונים, כבר נענה', ['⭐ מומלץ', 'תשובה אחרת', 'פרטים נוספים', 'שער מיזוג', 'חוסם:', 'נענו', 'עדכונים', 'כבר נענה'].every(t => h.includes(t)));
+      ok('console page: the answer goes through /api/console/answer and the list through /api/console/questions', h.includes("api('answer'") && h.includes('questions?state=all'));
+      ok('console page: /console/ also works, no extra panels (one page, no external scripts)', (await m.default.fetch(new Request('https://oren.test/console/'), cenv)).status === 200 && !/<script[^>]+src=/.test(h));
+      const mn = await m.default.fetch(new Request('https://oren.test/console.webmanifest'), cenv), mj = JSON.parse(await mn.text());
+      ok('console manifest: installs (name, start_url /console, standalone, icons, RTL)', mn.status === 200 && /manifest\+json/.test(mn.headers.get('content-type')) && mj.start_url === '/console' && mj.display === 'standalone' && mj.dir === 'rtl' && mj.icons.length === 2 && mj.name.length > 0); } }
+  // #994: the daily 400 go to what the kid meets first (home + daily path, journey, city, static); each text once, earliest tier wins
   { const PG = require('../cf/tools/pregen.js'); const o = PG.prioritise([['דַּף הַבַּיִת', 'מִשִׂימָה'], ['עוֹלָם', 'מִשִׂימָה'], [{ t: 'hello', v: 'en-US-Chirp3-HD-Despina', r: 0.85 }], ['סוֹף']]).map(PG.txt);
     ok('pregen order: daily path first, then journey, city, static; no duplicates', o.join('|') === 'דַּף הַבַּיִת|מִשִׂימָה|עוֹלָם|hello|סוֹף', o.join('|')); }
   // #1110 GitHub webhook receiver: HMAC checked, one small row per delivery (no payload), the PC reads rows with the read key

@@ -48,13 +48,13 @@ def known_prompts():
         if not _warned: _warned.append(1); print(f"usage_entities: cannot read the control prompts from recover.py ({e!r}); control sessions count as 'other'", file=sys.stderr)
         return {}
 
-HANDOFF_RE = re.compile(r"^\s*Read your handoff \(python .*? show (\w+)\), say in one line that you restarted from it, and continue as the \1\.\s*")
+HANDOFF_RE = re.compile(r"(?:^|\n)\s*Read your handoff \(python .*? show (\w+)\), say in one line that you restarted from it, and continue as the \1\.\s*")
 
 def classify(first_prompt, known):
     """Pure: the first user prompt -> a control session name or 'other' (equality or prefix only). #955: a restart prompt starts with
     the handoff line (recover.HANDOFF_LINE), which names the role itself; without it the rest is compared as before."""
     p = (first_prompt or "").strip()
-    m = HANDOFF_RE.match(p)
+    m = HANDOFF_RE.search(p[:2000])      # #955: a reminder/wrapper block may stand before the handoff line
     if m:
         if m.group(1) in CONTROL: return m.group(1)
         p = p[m.end():].strip()
@@ -79,10 +79,29 @@ def terminal_hints(terminals):
         if c and r: seen.setdefault(c, set()).add(r)
     return {c: next(iter(rs)) for c, rs in seen.items() if len(rs) == 1}
 
-def classify_session(first_prompt, known, title="", cwd="", hints=None):
+def control_session_map(runs=None):
+    """#955 pure-ish: .runs/control_sessions.json -> {session id: role}. Every start of a role is recorded (recover.record_session keeps a
+    history), so an old session of a role is still known; the transcript file name is the session id (--session-id)."""
+    try: d = json.loads((Path(runs or RUNS) / "control_sessions.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+    out = {}
+    for role, v in (d.items() if isinstance(d, dict) else ()):
+        if role not in CONTROL or not isinstance(v, dict): continue
+        for sid in [*(v.get("history") or []), v.get("session")]:
+            if isinstance(sid, str) and sid: out[sid] = role
+    return out
+
+def attribution_on():
+    """#955: config.toml `usage_attribution` (default true); false = the old attribution only (first prompt, --name, tab/cwd hints)."""
+    try:
+        import tomllib
+        return bool(tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8")).get("usage_attribution", True))
+    except Exception: return True
+
+def classify_session(first_prompt, known, title="", cwd="", hints=None, sid="", sessions=None):
     """#955 pure: a session's control name by its first prompt (classify), else by its --name / custom title ('oren-inspector'),
     else by its cwd matching a live control tab (hints). Anything else is 'other'."""
-    r = classify(first_prompt, known)
+    r = (sessions or {}).get(sid) or classify(first_prompt, known)
     if r != "other": return r
     for role in CONTROL:
         if re.sub(r"^oren-", "", (title or "").strip().lower()) == role: return role
@@ -108,9 +127,10 @@ def parse_transcript(path):
     first, rows, _ = parse_meta(path)
     return first, rows
 
-def parse_meta(path):
+def parse_meta(path, skip_meta=None):
     """-> (first prompt, rows, {title, cwd}); title = the session --name (custom-title / agent-name line), cwd = its first cwd."""
     first, seen, rows, meta = None, set(), [], {"title": "", "cwd": ""}
+    skip_meta = attribution_on() if skip_meta is None else skip_meta
     try: lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError: return "", [], meta
     for l in lines:
@@ -121,7 +141,9 @@ def parse_meta(path):
         if d.get("type") in ("custom-title", "agent-name"):
             t = d.get("customTitle") or d.get("agentName")
             if isinstance(t, str): meta["title"] = t
-        if d.get("type") == "user" and first is None: first = _first_text(d.get("message"))
+        if d.get("type") == "user" and first is None:
+            if skip_meta and d.get("isMeta"): continue      # #955: a hook/command meta line is not the prompt
+            first = _first_text(d.get("message"))
         if d.get("type") != "assistant": continue
         m = d.get("message") or {}
         mid = m.get("id")
@@ -138,16 +160,18 @@ def _ts(v):
         return float(calendar.timegm(time.strptime(str(v)[:19], "%Y-%m-%dT%H:%M:%S")))
     except Exception: return 0.0
 
-def transcript_rows(root, since, known=None, hints=None):
+def transcript_rows(root, since, known=None, hints=None, sessions=None, attribution=None):
     """All transcripts under root (a ~/.claude/projects folder or its parent) -> [ {entity, model, effort, tokens, ts} ] newer than since."""
     known, out = known if known is not None else known_prompts(), []
+    on = attribution_on() if attribution is None else attribution
+    sessions = (sessions if sessions is not None else control_session_map()) if on else {}
     for f in Path(root).rglob("*.jsonl"):
         if f.parent.name == "subagents": continue
         try:
             if f.stat().st_mtime < since: continue
         except OSError: continue
-        first, rows, meta = parse_meta(f)
-        ent = classify_session(first, known, meta["title"], meta["cwd"], hints)
+        first, rows, meta = parse_meta(f, on)
+        ent = classify_session(first, known, meta["title"], meta["cwd"], hints, f.stem, sessions)
         iss = {"issue": local_issue(meta["cwd"])} if ent.startswith("#") else {}
         out += [{**r, "entity": ent, "session": f.stem, **iss} for r in rows]
         for sf in (f.parent / f.stem / "subagents").glob("agent-*.jsonl") if (f.parent / f.stem / "subagents").is_dir() else ():
@@ -195,22 +219,27 @@ def headless_rows(since):
 
 def cloud_rows(events, since):
     """Pure: stats.jsonl events -> proxy rows by run-minutes. start->worker_done = worker, worker_done->review_* = reviewer,
-    review_fix->worker_done = fix. A row: {entity '#n worker|reviewer|fix', issue, model, minutes, tokens, proxy, merged}."""
+    review_fix->worker_done = fix, review_pass->test_* = tester (Sonnet, Opus at T3), resolve->next event = resolve. A row: {entity '#n worker|reviewer|fix', issue, model, minutes, tokens, proxy, merged}."""
     per, out = {}, []
     for e in sorted((e for e in events if isinstance(e, dict) and "ts" in e and "issue" in e), key=lambda e: e["ts"]):
         n, ev, ts = e["issue"], e.get("event"), e["ts"]
         st = per.setdefault(n, {"at": None, "role": None, "model": "sonnet"})
         mdl = e.get("model") or st["model"]
-        def close(role):
+        def close(role, model=None):
             if st["at"] is not None and ts >= since and ts > st["at"]:
-                mins = (ts - st["at"]) / 60
-                out.append({"entity": f"#{n} {role}", "issue": n, "model": mdl, "effort": "", "minutes": round(mins, 2),
-                            "tokens": mins * PROXY_TOK_PER_MIN * weight(mdl), "proxy": True, "ts": ts})
+                mins = (ts - st["at"]) / 60; m = model or mdl
+                out.append({"entity": f"#{n} {role}", "issue": n, "model": m, "effort": "", "minutes": round(mins, 2),
+                            "tokens": mins * PROXY_TOK_PER_MIN * weight(m), "proxy": True, "ts": ts})
             st["at"] = None
+        if st["role"] == "resolve" and st["at"] is not None and ev not in ("start", "resolve"): close("resolve")   # #1220: a resolve round ends at the next event
         if ev == "start": st.update(at=ts, role="worker", model=mdl)
+        elif ev == "resolve": st.update(at=ts, role="resolve")
         elif ev == "worker_done": close(st["role"] or "worker"); st.update(at=ts, role="reviewer")
-        elif ev in ("review_pass", "review_fix"): close("reviewer"); st.update(at=ts if ev == "review_fix" else None, role="fix")
-        elif ev in ("merged", "parked", "blocked"): st["at"] = None
+        elif ev in ("review_pass", "review_fix"):
+            close("reviewer", "opus")            # #1220: the reviewer is always Opus; named in the row
+            st.update(at=ts, role="fix" if ev == "review_fix" else "tester")     # a PASS is followed by the tester (T1+) until test_pass/test_fail
+        elif ev in ("test_pass", "test_fail"): close("tester", "opus" if e.get("level") == "T3" else "sonnet"); st.update(role=None)
+        elif ev in ("merged", "parked", "blocked", "test_skip"): st["at"] = None
         if ev == "merged" and ts >= since: out.append({"entity": f"#{n} merged", "issue": n, "model": mdl, "effort": "", "minutes": 0, "tokens": 0, "proxy": True, "ts": ts, "merged": 1})
     return out
 

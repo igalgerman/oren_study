@@ -33,7 +33,7 @@ def prompt(role, issue):
                 "For every new task, idea or bug: 1) search open AND closed issues first (one backlog, no duplicates): if it exists, comment on it "
                 "(or reopen it) instead of a new issue. 2) Otherwise create ONE issue in English, written the way docs/agents/skills/writing-for-agents.md says: "
                 "a short title, what and why, an ## Acceptance section (3-7 checkable points + the tests that prove them, and Out of scope); labels: one priority "
-                "(P0 urgent, P1, P2 normal, P3 low), one tier (tier-1 = fixes / anything that blocks or breaks current work, the system or Oren's play today, "
+                "(P0 urgent, P1, P2 normal, P3 low), one tier (tier-1 = fixes / anything that blocks or breaks current work, the system or the kid's play today, "
                 "no label needed; tier-2 = new features and improvements the owner adds; tier-3 = nice-to-have, polish, later ideas; unsure -> tier-2), a lane (pack for tooling and pack files; core only for the game core files in FLOW.md Lanes), "
                 "both the model: and the effort: label from the table in docs/agents/models.md (you decide, the owner can override; effort is medium, high or xhigh, never low; split a task estimated above ~600 lines or a batch of 8+ items before labelling), ready-for-agent, and bug for a bug; add a line Blocked by: #n when it overlaps an open issue. "
                 "Kid-facing text in Hebrew with correct nikud. 3) Reply to him in short Hebrew: the issue number, one line of what you wrote, and the tier with a one-line reason. "
@@ -66,6 +66,10 @@ def issue_body(state, now):
             + link("ask", ASK_TITLE, "ask what is running · שאל מה קורה") + "\n\n"
             + f"Updated {_iso(now)}.\n\n"
             + "(#306: written by the watchdog, edited in place. Label `manual`: the runner ignores this issue.)")
+
+def probe_hours(cfg):
+    """#1218: desk_probe_hours (24); usage_cuts_3 = false brings back the old 12."""
+    return float(cfg.get("desk_probe_hours", 12)) if cfg.get("usage_cuts_3", True) else 12.0
 
 def tick(d):
     """One pass. d: now, state (dict, changed in place), save(state), start(role, prompt) -> remote.start result,
@@ -139,7 +143,7 @@ def run_once(log=print):
               start=lambda role, p: RM.start(role, p, cwd=cwd, name=f"desk-{role}"),
               probe=lambda sess: RM.send(sess, PING)["ok"], find_issue=find_issue,
               edit=lambda n, body: R.gh("issue", "edit", str(n), "--body", body)[0],
-              status_minutes=int(R.CFG.get("status_minutes", 10)), probe_hours=float(R.CFG.get("desk_probe_hours", 12))))
+              status_minutes=int(R.CFG.get("status_minutes", 10)), probe_hours=probe_hours(R.CFG)))
 
 _busy = globals().get("_busy") or threading.Lock()   # #300: kept across a reload (a desks thread may hold it)
 

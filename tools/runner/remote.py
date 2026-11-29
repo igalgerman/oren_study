@@ -14,7 +14,7 @@ it is removed so claude uses the stored claude.ai login.
 State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
 import json, os, re, shutil, subprocess, sys, tomllib
 from pathlib import Path
-import ghauth, ghcache, repos, trust, gitid
+import ghauth, ghcache, repos, trust, gitid, starts
 
 HERE = Path(__file__).resolve().parent
 CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
@@ -114,6 +114,9 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None)
     task = re.sub(r"[ \t]*[\r\n]+[ \t]*", " ", task.replace('"', "'")).strip()   # #390: cmd.exe cuts argv at a newline                             # double quotes break the Windows argv to bash ('file not found')
     labels = ["--label", "role=desk"] if desk else ["--label", f"issue={n}", "--label", "role=remote"]
     name = name or f"remote-{n}"
+    if not desk:                                                 # #1259: every issue start counts; at the limit nothing starts (the issue is parked)
+        try: starts.take(n, name)
+        except starts.LimitHit as e: return {"ok": False, "session": "", "url": "", "error": f"LIMIT: {e}", "limit": True}
     run([HC, "rm", name])                                        # leftover finished terminal of an earlier start
     rc, out = run([HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(cwd), *labels,
                    BASH, "-c", start_command(model, effort), CLAUDE, task])   # model: #303
@@ -121,7 +124,21 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None)
         return {"ok": False, "session": "", "url": "", "error": out.strip()[:300] or f"hc run exit {rc}"}
     return {"ok": True, "session": "", "url": "", "error": "", "name": name}
 
-def start(n, task, cwd, run=sh, name=None, model=None, effort=None):
+START_WAIT_S = 180      # #1237: how long the window may stay empty after `hc wait` before a start counts as failed
+START_POLL_S = 5
+
+def read_start(name, run=sh, sleep=None, wait_s=None):
+    """#1237: read the start window until it shows the created session or a real error line. `hc wait` can return before the
+    CLI printed anything; an empty window is 'not yet', never a failure (a retry would start a duplicate session)."""
+    import time
+    sleep = sleep or time.sleep
+    waited = 0
+    while True:
+        res = parse_start(run([HC, "read", name, "--lines", "200"])[1])
+        if res["ok"] or re.search("rror|fail", res["error"]) or waited >= (START_WAIT_S if wait_s is None else wait_s): return res
+        sleep(START_POLL_S); waited += START_POLL_S         # progress text without error: keep waiting
+
+def start(n, task, cwd, run=sh, name=None, model=None, effort=None, sleep=None):
     """cwd must be a checkout whose current commit is on GitHub (e.g. the main checkout): the session starts there.
     name (#306): a session that is not an issue's worker (the cloud desks) -> window <name>, label role=desk.
     effort (#713): `--effort <level>`; a start refused with it is tried once more without it (logged)."""
@@ -129,13 +146,15 @@ def start(n, task, cwd, run=sh, name=None, model=None, effort=None):
     if not s["ok"]: return s
     name = s["name"]
     run([HC, "wait", name, "--timeout", "180", "--json"])
-    res = parse_start(run([HC, "read", name, "--lines", "200"])[1])
+    res = read_start(name, run, sleep)
     if not res["ok"] and effort:
         log_line(f"#{n}: cloud start refused with --effort {effort} ({res['error'][:120]}); retrying without it")
         return start(n, task, cwd, run, name if name != f"remote-{n}" else None, model)
     return res
 
-def send(session, text, run=sh):
+def send(session, text, run=sh, n=None):
+    """n = the issue the session works on (#1259: a message to a session starts the model again: it counts; LimitHit at the limit)."""
+    if n is not None: starts.take(n, "send")
     rc, out = run([CLAUDE, "-p", "--cloud", session, "--output-format", "json", text], env=clean_env())
     for line in out.splitlines():
         try:

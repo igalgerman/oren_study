@@ -1,5 +1,5 @@
 /* ===== LESSON CARDS (#56): teach a new idea before its first questions =====
-   The first time Oren meets a new idea, a few cards come before the questions: the friend, a big picture,
+   The first time the kid meets a new idea, a few cards come before the questions: the friend, a big picture,
    the voice reads the line, ONE button to continue, no typing. Shown once; a small "show me again" button
    on the activity screen brings them back.
      LESSONS.add(id,{title,bg,cards:[{art:()=>html, t:'kid text (nikud)', after:card=>{}}]})   packs add their lessons

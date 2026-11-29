@@ -1,6 +1,6 @@
-// #359: the parent panel's day view — one day with ‹ ›, what he did (live), the plan ahead (changes reach Oren's device by sync),
+// #359: the parent panel's day view — one day with ‹ ›, what he did (live), the plan ahead (changes reach the kid's device by sync),
 // skips from the parent's phone (now · a mission · a topic · a level he knows), undo, an offline queue, no level drop, no settings on the main view.
-// Two devices through a fake /api/save: A = Oren's device (desktop), B = the parent's phone (390x844).
+// Two devices through a fake /api/save: A = the kid's device (desktop), B = the parent's phone (390x844).
 const L = require('./lib');
 const http = require('http'), fs = require('fs'), path = require('path'); const { chromium } = require('playwright'); const sleep = ms => new Promise(r => setTimeout(r, ms));
 const PUB = path.join(L.ROOT, 'cf', 'public');
@@ -41,7 +41,7 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
   const A = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage(); A.on('pageerror', e => errs.push('A ' + e.message)); A.setDefaultTimeout(8000);
   await A.addInitScript(() => { window.__fast = true; window.__moments = false; window.__famGap = 0; window.__pcGap = 300; window.__skipWait = 6000; });
   await A.goto(BASE); await A.waitForFunction(() => window.OREN && window.OREN.family, null, { timeout: 20000 }); await L.noCoach(A);
-  // Oren's path for today: math + three missions from three different topics; he played on this device today
+  // The kid's path for today: math + three missions from three different topics; he played on this device today
   const ids = await A.evaluate(() => { const O = window.OREN, T = window.TAL, P = window.PDAY; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' };
     const pool = T.dailyPool(); const by = t => pool.find(id => P.topOf(id) === t && !/^ln-/.test(id));
     const ids = { r: by('readg'), e: by('explore'), c: by('create') }; T.S().daily = { d: O.today(), t: ['math', ids.r, ids.e, ids.c], done: [0, 0, 0, 0], ch: 'math', cr: [] };
@@ -62,7 +62,7 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
   { const v = await view(); ok('opens on today, with what he did: name, topic, ✓/✗, stars, level, help, read-aloud', v.day === 'היום' && v.did.length === 1 && /✓ 4 · ✗ 2/.test(v.did[0]) && /⭐⭐/.test(v.did[0]) && /רמה 2/.test(v.did[0]) && /עזרה ×1/.test(v.did[0]) && /הקראה אחת/.test(v.did[0]), JSON.stringify(v.did)); }
   { const v = await view(); ok('the plan ahead: the open missions in order', v.plan.length === 4 && /חשבון/.test(v.plan[0]), JSON.stringify(v.plan)); }
   { const m = await B.evaluate(() => { const s = document.querySelector('#sPar'); return { inputs: s.querySelectorAll('input,select,textarea').length, more: [...s.querySelectorAll('button')].filter(x => /הגדרות ועוד/.test(x.textContent)).length,
-      words: /הגבלה קבועה|סיסמה|בדיקת קול|תזכורת לאורן|תקלות/.test(s.textContent), tabs: s.querySelectorAll('.ptabs').length }; });
+      words: /הגבלה קבועה|סיסמה|בדיקת קול|תזכורת לנועם|תקלות/.test(s.textContent), tabs: s.querySelectorAll('.ptabs').length }; });
     ok('the main view has no settings controls, one "הגדרות ועוד" entry', m.inputs === 0 && m.more === 1 && !m.words && !m.tabs, JSON.stringify(m)); }
   { await B.locator('#sPar .pdmore').click(); await sleep(200); const t = await B.evaluate(() => [...document.querySelectorAll('#sPar summary')].map(x => x.textContent).join('|'));
     ok('"הגדרות ועוד" holds time, reminders + message, voice, the template', /זמן משחק/.test(t) && /תזכורת/.test(t) && /קול/.test(t) && /התבנית/.test(t), t);
@@ -84,7 +84,7 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
   await A.evaluate(id => { window.DAYLOG.add(window.OREN.today(), [window.__m0 + 30, id, 3, 6, 6, 0, 'c']); window.OREN.persist(); window.OREN.famNow(); }, ids.e);
   ok('live: a new activity on his device appears on the open day view by itself', await until(B, () => document.querySelectorAll('#sPar .pday .dllog .dlrow').length === 2));
 
-  // ---------- plan changes reach Oren's device ----------
+  // ---------- plan changes reach the kid's device ----------
   const kidPlan = () => A.evaluate(() => { const d = window.TAL.S().daily; return d.t.filter((x, n) => !d.done[n]); });
   const pull = () => A.evaluate(() => window.OREN.famPull()).then(() => sleep(300));
   /* the parent's view follows his device (his save goes up ~1.5 s after a change) */
@@ -93,7 +93,7 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
   { const v = await view(); ok('✕ on a mission: it leaves the plan at once, "דילג (הורה) · נשלח…" with בטל', v.plan.length === 3 && v.did.some(x => /דילג \(הורה\).*נשלח…/.test(x)), JSON.stringify(v)); }
   await pull();
   { const k = await kidPlan(); const row = await A.evaluate(id => (window.OREN.save.alog[window.OREN.today()].e || []).find(e => e[6] === 'p' && e[1] === id), ids.r);
-    ok('Oren\'s device takes it on the next sync: the mission is off today, a "p" line in the log', !k.includes(ids.r) && k.length === 3 && !!row, JSON.stringify(k)); }
+    ok('the kid\'s device takes it on the next sync: the mission is off today, a "p" line in the log', !k.includes(ids.r) && k.length === 3 && !!row, JSON.stringify(k)); }
   await until(B, () => [...document.querySelectorAll('#sPar .dllog .dl-p')].some(r => !/נשלח…/.test(r.textContent)), null, 6000);
   { const v = await view(); ok('the parent sees "דילג (הורה)" from his device, with בטל', v.did.some(x => /דילג \(הורה\)/.test(x) && !/נשלח…/.test(x)) && await B.locator('#sPar .dllog .dl-p button', { hasText: 'בטל' }).count() === 1, JSON.stringify(v.did)); }
   await B.locator('#sPar .dllog .dl-p button', { hasText: 'בטל' }).click(); await sleep(300); await pull();

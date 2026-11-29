@@ -20,7 +20,7 @@ Every ticket also gets exactly one lane label, so parallel sessions don't collid
 
 | Label | Meaning |
 |---|---|
-| `core` | Touches core files (`talents.js`, `index.html` core, `reading.js`, `build_talents.py`, `wire.js`, `tests/run.sh`). Only ONE `core` ticket in progress at a time. |
+| `core` | Touches core files (`talents.js`, `core.html` (the core, #791), `reading.js`, `build_talents.py`, `wire.js`, `tests/run.sh`). Only ONE `core` ticket in progress at a time. |
 | `pack` | Only inside one pack file + its own test. Many can run in parallel. |
 | `review` | Read-only check (content, clutter, screenshots). Produces a report, no code. |
 
@@ -40,5 +40,5 @@ One rule picks the repo a cloud session works in (`repos.route`): `core` is alwa
 ## Priority labels
 
 `P0` urgent, `P1` high, `P2` normal (default when missing), `P3` low. Tiers (#437): `tier-1` (default, no label), `tier-2`, `tier-3` — a later round of work; the owner's 26 Nov game picks are `tier-2`.
-The inbox picks the tier of every new issue (like the P-level): `tier-1` (no label) = fixes / anything that blocks or breaks current work, the system or Oren's play today; `tier-2` = new features and improvements the owner adds; `tier-3` = nice-to-have, polish, later ideas; unsure -> `tier-2`. Its reply to the owner states the tier and a one-line reason.
+The inbox picks the tier of every new issue (like the P-level): `tier-1` (no label) = fixes / anything that blocks or breaks current work, the system or the kid's play today; `tier-2` = new features and improvements the owner adds; `tier-3` = nice-to-have, polish, later ideas; unsure -> `tier-2`. Its reply to the owner states the tier and a one-line reason.
 The runner starts `express`, then P0 (any tier), then tier 1→3, then bugs, then P1→P3, then the oldest; the panel shows `Pn` (and `T2`/`T3`) in UP NEXT.

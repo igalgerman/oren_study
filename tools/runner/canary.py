@@ -24,7 +24,10 @@ import runner as R
 import trust
 
 EVERY_H = 6
-GAP_MIN = int(R.CFG.get("canary_minutes", 60))   # #538: never two canary runs closer than this
+def gap_minutes(cfg):
+    """#1218: canary_minutes (360); usage_cuts_3 = false brings back the old 60."""
+    return int(cfg.get("canary_minutes", 60)) if cfg.get("usage_cuts_3", True) else 60
+GAP_MIN = gap_minutes(R.CFG)   # #538: never two canary runs closer than this
 TITLE = "Canary: rolling end-to-end flow check (#330, #538)"
 STEPS = (("start", 10), ("pr", 30), ("review", 20), ("merge", 20), ("close", 20))   # minutes per step
 GIVE_UP_H = 3

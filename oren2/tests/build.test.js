@@ -98,7 +98,7 @@ const shots = !!process.env.SHOTS;
     // ---------- parent day tab: a picture of what he built ----------
     await parentDay(p);
     const pic = await p.evaluate(() => { const e = document.querySelector('#sPar .bwpic'); return e ? { svg: !!e.querySelector('svg'), btn: e.querySelectorAll('button,input,select').length, txt: e.textContent.trim() } : null; });
-    ok(tag + ': parent day tab shows one picture, no buttons, caption "מה אורן בנה"', pic && pic.svg && !pic.btn && pic.txt === 'מה אורן בנה', JSON.stringify(pic));
+    ok(tag + ': parent day tab shows one picture, no buttons, caption "מה נועם בנה"', pic && pic.svg && !pic.btn && pic.txt === 'מה נועם בנה', JSON.stringify(pic));
     if (shots) await L.shot(p, { path: L.SHOTDIR + '/build-' + tag + '-parent.png', fullPage: true });
     ok(tag + ': no horizontal overflow (parent)', await noOverflow(p));
     await p.context().close();

@@ -18,7 +18,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
  const B=await (await b.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true})).newPage();await B.addInitScript(init);B.on('pageerror',e=>errs.push('B '+e.message));
  await B.goto(BASE()+'/');await B.waitForFunction(()=>window.OREN&&window.OREN.family&&window.OREN.save.gems===33,null,{timeout:20000}).catch(()=>{});await sleep(300);
  const rb=await B.evaluate(()=>({f:window.OREN.family,g:window.OREN.save.gems,s:window.OREN.save.s['add-0-0'],p:window.TAL.S().prof&&window.TAL.S().prof.an,hash:location.hash}));
- ok('device B joined same family and sees Oren progress',rb.f===fid&&rb.g===33&&rb.s===3&&rb.p==='owl',JSON.stringify(rb));
+ ok('device B joined same family and sees the kid progress',rb.f===fid&&rb.g===33&&rb.s===3&&rb.p==='owl',JSON.stringify(rb));
  // parent on B: set password + time limit
  await L.noCoach(B);await B.evaluate(()=>window.OREN.showMap());await sleep(300);await B.click('#sHome .parbtn');await B.fill('#pw1','abcd');await B.fill('#pw2','abcd');await B.keyboard.press('Enter');await sleep(300);
  await B.evaluate(()=>window.TAL.parentPanel('set'));await sleep(200);{const t=await B.textContent('#sPar');ok('no family code or link in settings',!t.includes('#f=')&&!t.includes('מכשירים נוספים'));}
@@ -48,7 +48,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
  ok('failed save is retried until it works',JSON.parse(KV.get(fid)).gems===51&&FAILN===0,String(FAILN));
  ok('failed save is noted in the parent problem log',await A.evaluate(()=>(window.OREN.save.iss||[]).some(x=>x.k==='sync')));
  ok('a save that recovers sends no diagnostics report',DIAGS.length===0,String(DIAGS.length));
- // #349: an outage (the save fails 3 times while Oren keeps playing) is ONE problem for the parent; the backoff retries carry the newest data, no extra writes
+ // #349: an outage (the save fails 3 times while the kid keeps playing) is ONE problem for the parent; the backoff retries carry the newest data, no extra writes
  {const cnt=()=>A.evaluate(()=>((window.OREN.save.iss||[]).find(x=>x.k==='sync'&&x.d===window.OREN.today())||{n:0}).n);
   const n0=await cnt(),p0=puts,o0=oks;FAILN=3;
   for(let i=0;i<6;i++){await A.evaluate(g=>{const O=window.OREN;O.save.gems=g;O.persist();},60+i);await sleep(150);}
@@ -72,7 +72,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
   ok('diag has the visible screen text, whole body under 18000',typeof d.snap==='string'&&d.snap.length>20&&!/<script|<body/i.test(d.snap)&&JSON.stringify(d).length<=18000,String((d.snap||'').length));
   const is=await A.evaluate(()=>(window.OREN.save.iss||[]).find(x=>x.k==='sync'&&x.d===window.OREN.today()));
   ok('parent log shows the server reason, not "no internet", and that a report was sent',is&&is.m==='full'&&is.r===1,JSON.stringify(is));
-  // #349: still down after the fast retries: Oren keeps playing, but no save attempt per move (the next try waits for the backoff;
+  // #349: still down after the fast retries: the kid keeps playing, but no save attempt per move (the next try waits for the backoff;
   // #612: the wait is capped at 12 x the first one = 1 min, here 600 ms, so 10 moves in 2 s give at most ~4 tries, not 10)
   const p1=puts;await A.evaluate(async()=>{const O=window.OREN;for(let i=0;i<10;i++){O.save.gems=53+i;O.persist();await new Promise(r=>setTimeout(r,200));}});
   ok('server still down: new saves wait for the backoff, no write per move',puts-p1<=4,String(puts-p1));

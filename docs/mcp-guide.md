@@ -1,6 +1,6 @@
-# חיבור עוזר AI ליום של אורן (Claude / ChatGPT)
+# חיבור עוזר AI ליום של הילד (Claude / ChatGPT)
 
-> **שימו לב:** חיבור שולח את נתוני המשחק של אורן (מה שיחק, תשובות, זמנים) לחברה שמפעילה את ה-AI (Anthropic או OpenAI). אלה נתונים של ילד. חברו רק אם אתם בסדר עם זה, ואל תשתפו את הקוד הסודי.
+> **שימו לב:** חיבור שולח את נתוני המשחק של הילד (מה שיחק, תשובות, זמנים) לחברה שמפעילה את ה-AI (Anthropic או OpenAI). אלה נתונים של ילד. חברו רק אם אתם בסדר עם זה, ואל תשתפו את הקוד הסודי.
 
 ## הכנה (פעם אחת)
 1. ממציאים קוד סודי ארוך (לפחות 32 תווים, אותיות ומספרים).
@@ -10,7 +10,7 @@
 
 ## חיבור ל-Claude
 1. claude.ai → Settings → Connectors → Add custom connector.
-2. כתובת: הכתובת למעלה. בהגדרות מתקדמות מוסיפים כותרת `Authorization` עם הערך `Bearer <הקוד>`. (בשורת הפקודה: `claude mcp add --transport http oren https://oren-game.pages.dev/api/mcp --header "Authorization: Bearer <הקוד>"`.)
+2. כתובת: הכתובת למעלה. בהגדרות מתקדמות מוסיפים כותרת `Authorization` עם הערך `Bearer <הקוד>`. (בשורת הפקודה: `claude mcp add --transport http game-day https://oren-game.pages.dev/api/mcp --header "Authorization: Bearer <הקוד>"`.)
 
 ## חיבור ל-ChatGPT
 1. Settings → Connectors → Advanced → Developer mode → Create (MCP server).
@@ -23,4 +23,4 @@
 - הגבלות: 60 קריאות בדקה ו-60 כתיבות בשעה.
 
 ## שאלה מוכנה: "ננתח את היום"
-> נתח את היום של אורן (בן 6-7). קרא get_day_summary ו-get_play_log ו-get_progress. ענה בעברית: כמה זמן שיחק, מה הלך טוב, איפה טעה או נתקע, מה כדאי לחזק מחר, ושלוש הצעות קצרות להורה. אל תשנה כלום ואל תשלח הודעות בלי שאבקש.
+> נתח את היום של הילד (בן 6-7). קרא get_day_summary ו-get_play_log ו-get_progress. ענה בעברית: כמה זמן שיחק, מה הלך טוב, איפה טעה או נתקע, מה כדאי לחזק מחר, ושלוש הצעות קצרות להורה. אל תשנה כלום ואל תשלח הודעות בלי שאבקש.

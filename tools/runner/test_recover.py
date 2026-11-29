@@ -132,7 +132,7 @@ assert c[c.index("/RU") + 1] == r"PC\owner" and c[c.index("/TR") + 1] == r'"C:\w
 # #25: the space names the owner asked for (26 Nov): ONE space 'oren' (orchestrator, inbox, inspector, executor), workers in 'oren-workers'
 import tomllib
 cfg = tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8"))
-assert cfg["control_space"] == "oren" and cfg["herdr_space"] == "oren-workers", cfg
+assert cfg["control_space"] == "sw-factory" and cfg["herdr_space"] == "sw-factory workers", cfg   # #1211: no 'Oren' in infra names
 
 # #25: tools/orchestrator.cmd (double-click) = open_oren: Herdr up, the 4 tabs of 'oren' in order, watchdog with no tab (no space),
 # nothing else (no issue resets, no terminals removed); a second double-click starts nothing twice
@@ -181,6 +181,18 @@ lines = rc.open_oren(deps)
 assert log["start"][:3] == [("orchestrator", "c0"), ("inbox", "c0"), ("inspector", "c0")], log["start"]
 assert not any("not found" in l for l in lines), lines
 
+# #1211: space + tab names. New names win, every old name stays a fallback, a space is never created; tabs are named by role (start and watchdog restart)
+new = {"sw-factory": "n1", "sw-factory workers": "n2", "oren": "o1", "Oren workers": "o2"}
+assert rc.pick_space(new, "sw-factory") == "n1" and rc.pick_space(new, "sw-factory workers") == "n2"
+assert rc.pick_space({"oren": "o1", "Oren workers": "o2"}, "sw-factory") == "o1" and rc.pick_space({"Oren workers": "o2"}, "sw-factory workers") == "o2"
+assert rc.pick_space({"Oren control": "o0"}, "sw-factory") == "o0" and rc.pick_space({}, "sw-factory") == ""
+for role in rc.CONTROL:
+    a = rc.hc_run_args(role, "/x", ["claude"], "n1")
+    assert a[a.index("--name") + 1] == role, a                           # the tab name is the role, never 1-4
+    assert rc.control_role({"name": None, "where": f"sw-factory / {role}"}) == role
+src = (Path(__file__).resolve().parent / "recover.py").read_text(encoding="utf-8") + (Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8")
+assert "oren-workers\"" not in cfg["herdr_space"] and not any("oren" in str(cfg[k]).lower() for k in ("control_space", "herdr_space"))
+
 cmd = (Path(__file__).resolve().parents[1] / "orchestrator.cmd").read_text(encoding="utf-8")
 assert "recover.py\" --open" in cmd and "attach orchestrator" in cmd, cmd
 assert "--name watchdog" not in cmd and "--name orchestrator" not in cmd   # started by open_oren (one place), not twice
@@ -190,7 +202,7 @@ sys.argv.append("--dry-run")
 import watchdog as W
 calls = []
 W.R.hc = lambda *a, **k: (calls.append(a), (0, '{"state": "live", "agent": "pwsh.exe"}' if a[:2] == ("get", "t:5") else '{"state": "live"}' if a[:1] == ("get",) else ""))[1]   # #844: orchestrator live -> alarms are told; t:5 = bare shell tab (#1206)
-W.log = lambda m: None; W.tell = lambda t: calls.append(("tell", t))
+W.log = lambda m: None; W.tell = W._send_orch = lambda t: calls.append(("tell", t))
 rc.start_control = lambda R, name, sid=None: (calls.append(("start", name)), 0)[1]
 W.R.RUNS = Path(tempfile.mkdtemp(prefix="ctl-"))
 W.check_control([T("inbox", "finished", "t:9"), T("orchestrator", "live", "t:1")])
@@ -352,6 +364,18 @@ with tempfile.TemporaryDirectory() as tmp:
     assert ("tell", "orchestrator", "REFRESH: inspector restarted fresh from its handoff") in ev
     d, ev = fake("inbox", write=False, tmp=tmp); r, _ = rc.refresh("inbox", d)
     assert r == 3 and not [e for e in ev if e[0] in ("kill", "rm", "keep", "start")] and any(e[0] == "tell" and e[1] == "inspector" for e in ev), ev
+    # #1262: a forced refresh (overdue / hard size) skips the screen-pattern + queue guess but never the working/blocked states
+    def bgscreen(d):
+        h = d["hc"]; d["hc"] = lambda *a: (0, "1 background task running") if a[0] == "read" else h(*a); d["patterns"] = None; return d
+    d, ev = fake("orchestrator", tmp=tmp); d = bgscreen(d); r, _ = rc.refresh("orchestrator", d)
+    assert r == 4 and not [e for e in ev if e[0] in ("send", "kill", "start")], "not forced: background task on screen = busy"
+    d, ev = fake("orchestrator", tmp=tmp); d = bgscreen(d); d["force"] = False; assert rc.refresh("orchestrator", d)[0] == 4
+    d, ev = fake("orchestrator", tmp=tmp); d = bgscreen(d); d["force"] = True; r, _ = rc.refresh("orchestrator", d)
+    assert r == 0 and any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev) and ("start", "orchestrator") in ev, ev
+    d, ev = fake("executor", queue=q_run, tmp=tmp); d["force"] = True; assert rc.refresh("executor", d)[0] == 0, "forced: a running queue row does not hold it"
+    for stt in ("working", "blocked"):
+        d, ev = fake("orchestrator", status=stt, tmp=tmp); d = bgscreen(d); d["force"] = True; assert rc.refresh("orchestrator", d)[0] == 4, stt
+        assert not [e for e in ev if e[0] in ("send", "kill", "start")], ev
 print("ok")
 
 # #944: the REAL start_control (used by recover and the watchdog restart) passes tools/mods/oren-model to inspector/inbox/executor
@@ -415,6 +439,22 @@ with tempfile.TemporaryDirectory() as tmp:
 
 # #1128: every restart path (watchdog finished/closed tab, refresh, recover, orchestrator.cmd) starts through start_control
 _src = {f: (Path(__file__).resolve().parent / f).read_text(encoding="utf-8") for f in ("recover.py", "watchdog.py")}
-assert "recover.start_control(R, name)" in _src["watchdog.py"] and "recover.refresh_role(R, role)" in _src["watchdog.py"]
+assert "recover.start_control(R, name)" in _src["watchdog.py"] and "recover.refresh_role(R, role" in _src["watchdog.py"]
 assert _src["recover.py"].count("start_control(R, ") >= 3 and '"--model", "' not in _src["recover.py"], "no hardcoded control model"
 print("ok #1128 control role models")
+
+# #1215: sub-agents of control sessions run on Sonnet unless the task names Opus (config switch control_subagent_model, "" = off)
+_sa = lambda role, **k: rc.control_argv(role, "C:/m", "P", **k)[1]
+def _env(a): return json.loads(a[a.index("--settings") + 1])["env"] if "--settings" in a else {}
+assert tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8"))["control_subagent_model"] == "sonnet"
+for _r in ("orchestrator", "inbox", "inspector"):
+    assert _env(_sa(_r, subagent_model="sonnet")) == {"CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"}, _r
+    assert "--settings" not in _sa(_r, subagent_model=""), "switch off = old launch"
+    assert "--settings" not in _sa(_r), "default = old launch"
+assert "--settings" not in _sa("executor", subagent_model="sonnet"), "executor: an Opus task must still be able to name Opus (its role file says Sonnet by default)"
+assert "--settings" not in rc.control_argv("watchdog", "C:/m", "P", subagent_model="sonnet")[1]
+_ex = (Path(__file__).resolve().parents[2] / "docs" / "roles" / "EXECUTOR.md").read_text(encoding="utf-8")
+_or = (Path(__file__).resolve().parents[2] / "ORCHESTRATOR.md").read_text(encoding="utf-8")
+assert "the task says the owner asked for Opus" in _ex and "otherwise run it on Sonnet" in _ex and "Never Fable" in _ex  # #1264: executor Opus only when the owner names it
+assert "unless the task names Opus" in _or and "never Fable" in _or
+print("ok #1215 control sub-agents on Sonnet")

@@ -20,6 +20,7 @@ def fake_run(cmd, *a, **k):
 class NoPopen:
     def __init__(self, cmd, *a, **k): calls.append(cmd); raise FileNotFoundError("no processes in tests")
 subprocess.run, subprocess.Popen = fake_run, NoPopen
+import time; time.sleep = lambda s: None      # #1237: the fake hc window is empty; remote.read_start must not really wait 180 s
 
 import threading
 import watchdog as W, desks, stats, remote

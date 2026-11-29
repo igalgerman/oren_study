@@ -170,6 +170,10 @@ assert [k for k, _ in P.causes({"cpu": 5, "ram_free": 0, "procs": []}, {}, 0, 3)
 # runner: while busy no new LOCAL work; a no-output refusal sets no cloud pause
 import runner as R
 assert R.local_lanes_now(True, 2) == 0 and R.local_lanes_now(False, 2) == 2
+# #1263: with local_lanes = 0 no path starts a local worker; the hand start (`runner.py #n`, /go) goes to the cloud and is flagged
+assert R.local_start_where("local", 0) == ("remote", True)           # hand start / any caller that passes "local"
+assert R.local_start_where("local", 2) == ("local", False)
+assert R.local_start_where("remote", 0) == ("remote", False)
 with tempfile.TemporaryDirectory() as d:
     d = Path(d)
     (d / "pc.json").write_text(json.dumps({"busy": True, "at": 1000}), encoding="utf-8")

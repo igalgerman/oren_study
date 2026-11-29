@@ -1,5 +1,5 @@
 // Auto-read: story panels, lesson steps and screen instructions are read by themselves once the screen settles;
-// not while reading practice wants Oren to read first, not on parent screens, not when the parents turned it off.
+// not while reading practice wants the kid to read first, not on parent screens, not when the parents turned it off.
 const L = require('./lib');
 const { chromium } = require('playwright'); const sleep = L.sleep;
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
@@ -26,7 +26,7 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
   ok('lesson sentence is read by itself', s.length >= 1, JSON.stringify(s));
   s = await said(() => p.evaluate(() => { const bs = [...document.querySelectorAll('#sLearn .lch .chb, #sLearn .btnrow .bigbtn')]; bs[0].click(); }));
   ok('lesson: what happens after a tap (hint or answer) is read by itself', s.length === 1 && s[0].length > 1, JSON.stringify(s));
-  // reading practice: the instruction is read right away, the text Oren should read himself waits
+  // reading practice: the instruction is read right away, the text the kid should read himself waits
   s = await said(() => p.evaluate(() => { window.TAL.ACT['read-wp'].run(() => {}); }), 1200);
   const rw = await p.evaluate(() => { const c = document.querySelector('#sTal .tqc'); const P = t => window.TAL.plainHe(t).replace(/🔊/g, '').trim();
     return { w: P(c.querySelector('.bigw').textContent), q: P(c.querySelector('.qq').textContent) }; });

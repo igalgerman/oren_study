@@ -1,4 +1,4 @@
-# בדיקות — המסע של אורן
+# בדיקות — המסע של נועם
 
 בדיקות אוטומטיות שמריצות את המשחק בדפדפן אמיתי (Playwright) ובודקות שהכל עובד: חשבון, כל הפעילויות, לוח ההורים, הארקייד, סנכרון בין מכשירים והשרת של Cloudflare.
 כל החבילות רצות במקביל, בערך דקה וחצי.
@@ -33,17 +33,17 @@ Needs Node and the `playwright` package with Chromium (no npm install inside the
 | time-missions | today's missions control, daily template, screen-time limit, 5-minute warning, lock screen, bedtime |
 | sandbox-voice (desktop/phone) | parent "play as parent" sandbox with its own save + skip bar, voice check |
 | unlock (desktop/tablet) | #403 the first tap unlocks audio (desktop Chrome, Android tablet profile); a small muted mark on the speaker button (no popup) when the browser blocks sound, gone once sound plays |
-| entry | start screen Oren / parent buttons, parent choice (panel, play, or time together) |
-| day-path (desktop/phone) | "what do you feel like today?" choice from enabled parts, something else, together time (parent "I have time now" and Oren-led), real-world missions, no tickets / prize / badge toasts, first-time tour, family merge of the new keys |
+| entry | start screen the kid / parent buttons, parent choice (panel, play, or time together) |
+| day-path (desktop/phone) | #677 home level map (story chapters, one big play, an old save keeps its progress), the day's path from enabled parts, something else, together time (parent "I have time now" and kid-led), real-world missions, no tickets / prize / badge toasts, first-time tour, family merge of the new keys |
 | arcade (desktop/phone) | all arcade cabinets, records, real clicks (no tickets or prize shop) |
 | family-sync | website mode: fresh devices share one fixed family save (no codes or links), old per-device id merged once, settings/progress sync through a fake `/api/save` |
 | health | body breaks (water, toilet, movement, eyes) at the end of an activity, meal pauses by the clock, topic switching and resting doors, parent settings and log, family merge |
-| timelimit | what is left in the top bar, spoken reminders, finish-the-current-activity grace, count-based limits, the parent's "⏱️ היום" block, a grant from the parent's phone unlocking Oren's device |
+| timelimit | what is left in the top bar, spoken reminders, finish-the-current-activity grace, count-based limits, the parent's "⏱️ היום" block, a grant from the parent's phone unlocking the kid's device |
 | helpbtn (desktop/phone) | #54 one help button on every question of every pack and the math levels: tap 1 = clue, tap 2 = answer + explanation, offered by itself after 2 wrong; texts with nikud and in pregen |
 | worker | the Cloudflare `_worker.js` bundle: page, icons, manifest, save API (GET/PUT/400/404/405/413), Google voice cache and `/api/tts/pregen` (fake Google) |
 | instructions | every activity (and the code-robot level, piano song and typing lesson behind a menu) speaks a short instruction when it opens (#55) |
 | eventlog | #348 game event log: `track()` batches to `/api/log` (one D1 row per batch), session cap, capped offline buffer, no retry loop, `/api/log/summary` (daily summary, raw events), 30-day prune; #675 every GET under `/api/log` is 401 without the parent key or the `LOG_READ_KEY` read token; plays two questions through the real worker |
-| shots | #462 session screenshots: the six moments linked to their events, the privacy rule (never the parent panel, PIN, typed text or parent play), size and count caps (30/session, 100/day, 14 days), skipped when busy/offline, one write per batch, the key-protected review page (desktop + phone, 401 without key) after playing 3 questions with 2 wrong in a row, the 'where Oren got stuck' digest |
+| shots | #462 session screenshots: the six moments linked to their events, the privacy rule (never the parent panel, PIN, typed text or parent play), size and count caps (30/session, 100/day, 14 days), skipped when busy/offline, one write per batch, the key-protected review page (desktop + phone, 401 without key) after playing 3 questions with 2 wrong in a row, the 'where the kid got stuck' digest |
 | network | #434 the real website on a slow network (throttled) and with no network: the game opens, the recorded voice plays from the device for lines heard before (service worker), a save made offline waits and is sent when the network returns; CI / cloud only like every suite |
 | voice-audit (1/2) | #406 plays every screen (home, every world and level start, every activity, arcade) in a fake audio player: every clip belongs to the line being spoken, has a recording in pregen's lists (keyed `tts:sha256(voice\|rate\|text)` like the site) or is made on first use by a named rule, and the recording matches its text hash; report in the job summary. GitHub Actions / cloud only (refuses even with ALLOW_LOCAL_TESTS=1) |
 | kidtext | #422 all kid text (every Hebrew string with nikud in the sources) + every level generator (30 seeds) + every Talents City activity screen (12 runs): no bare word in kid text, no "1" + plural, no וְ before shva, no feminine verb to the kid; false positives in `ALLOW` (with reasons), real ones in `KNOWN` (fixed in the findings issue) |

@@ -4,6 +4,7 @@
   python3 tools/playlog.py day 2026-11-27
 
 #730 the summary ends with one line per mission: done / skip / left (events mdone, mskip, mleft).
+#839 the path line (how the path was built, each step with its source) and the via of a mission opened from inside another one.
 #838 then the day's end screens in time order: path finished (pathend), time is up (timeup).
 
 The key: #715 the environment variable LOG_READ_KEY first (cloud sessions: set in the cloud environment, docs/agents/remote.md), then #675 the read token LOG_READ_KEY from the local .env at the repo root (the automated readers' key, also a Cloudflare
@@ -61,6 +62,9 @@ def http_get(key):
     return get
 
 
+VIA = ('stories-list', 'feel', 'topic-card')   # #839 missions opened from inside another one
+
+
 def hm(t): return time.strftime("%H:%M:%S", time.localtime(t / 1000))
 
 
@@ -83,9 +87,14 @@ def summary(ev):
             e, end = L[x], L[-1]["t"]
             for f in L[x + 1:]:
                 if f.get("k") == "mis" or (f.get("k") == "scr" and f["t"] - e["t"] > 1000): end = f["t"]; break
-            why = "auto" if e.get("auto") else f"tap {e.get('tg', '?')} on {e.get('via', '?')}" if e.get("tg") else "?"
+            why = ("auto" if e.get("auto") else f"via {e['via']}, tap {e['tg']}" if e.get("via") in VIA and e.get("tg") else f"via {e['via']}" if e.get("via") in VIA
+                   else f"tap {e.get('tg', '?')} on {e.get('via', '?')}" if e.get("tg") else "?")
             seen[e.get("m")] = seen.get(e.get("m"), 0) + 1
             lines.append(f"  {hm(e['t'])} mission {e.get('m', '?')} {round((end - e['t']) / 1000)} s ({why})")
+        for e in L:   # #839 how the daily path was built: domain, then each step with the rule that put it there
+            if e.get("k") == "path":
+                ps = [e[f"p{i}"] for i in range(12) if f"p{i}" in e]
+                lines.append(f"  {hm(e['t'])} path {e.get('dm', '?')}, {e.get('n', len(ps))} steps: " + ", ".join(ps))
         miss = None
         for e in L:
             k = e.get("k")

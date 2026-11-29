@@ -6,7 +6,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));await p.goto(URL);await L.noCoach(p);await sleep(500);
  await p.evaluate(()=>{const O=window.OREN,T=window.TAL;O.save.story.intro=1;T.S().prof={an:'cat',col:'#3a8fc4',love:'art'};O.showMap();});await sleep(300);
  ok('test clock is daytime (fake clock, #89)',await p.evaluate(()=>{const h=new Date().getHours();return h>=9&&h<=17;}));
- ok('no path before Oren chooses',await p.evaluate(()=>window.TAL.S().daily.t.length===0&&!!document.querySelector('#sHome .dchoice')));
+ ok('no path before the kid plays (#677: the level map and one big play)',await p.evaluate(()=>window.TAL.S().daily.t.length===0&&!!document.querySelector('#sHome .lmap')&&!!document.querySelector('#sHome .bigbtn.huge')));
  await p.evaluate(()=>window.TAL.chooseDay('math'));await sleep(200);
  // create parent
  await p.click('#sHome .parbtn');await p.fill('#pw1','abcd');await p.fill('#pw2','abcd');await p.keyboard.press('Enter');await sleep(300);

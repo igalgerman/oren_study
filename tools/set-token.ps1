@@ -31,7 +31,7 @@ try {
   pause; exit 1
 }
 Set-Content -Path $envFile -Encoding ascii -Value @(
-  '# Secrets for deploying Oren''s game. NOT in git. Never paste in chat.',
+  '# Secrets for deploying the kid''s game. NOT in git. Never paste in chat.',
   "CLOUDFLARE_API_TOKEN=$tok")
 Write-Host 'Done! The token works and is saved. You can close this window.' -ForegroundColor Green
 pause

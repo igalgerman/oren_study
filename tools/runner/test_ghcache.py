@@ -161,6 +161,19 @@ assert ans("gh", "issue", "view", "8", "--json", "state") is not None, "other is
 assert ans("gh", "issue", "list", "--state", "open", "--json", "number") is None, "lists after any newer write: real gh"
 c = G.refresh(fake_gh, now=NOW + 60)
 assert ans("gh", "issue", "list", "--state", "open", "--json", "number", now=NOW + 70) is not None, "a newer refresh covers the write"
+# #1246: a write drops only the lists it can change
+c = G.refresh(fake_gh, now=NOW + 60)
+G.mark_dirty("9", now=NOW + 80, kind="issue")
+assert ans("gh", "pr", "list", "--state", "open", "--json", "number", now=NOW + 90) is not None, "an issue write leaves the PR list cached"
+assert ans("gh", "issue", "list", "--state", "open", "--json", "number", now=NOW + 90) is None, "an issue write drops the issue list"
+assert ans("gh", "issue", "view", "8", "--json", "state", now=NOW + 90) is not None, "other issues stay cached"
+G.mark_dirty("*", now=NOW + 85, kind=None)
+assert ans("gh", "pr", "list", "--state", "open", "--json", "number", now=NOW + 90) is None, "an unknown write drops every list"
+assert G.write_kind(["gh", "pr", "merge", "3"]) == "pr" and G.write_kind(["gh", "issue", "edit", "3"]) == "issue"
+assert G.write_kind(["gh", "api", "-X", "POST", f"repos/{R}/pulls/3/comments"]) == "pr"
+assert G.write_kind(["gh", "api", "-X", "POST", f"repos/{R}/issues/3/comments"]) is None, "REST issues/n may be a PR: both lists"
+G.DIRTY.write_text("", encoding="utf-8")                               # later sections start from a clean log
+print("ok #1246 a write drops only the lists it can change")
 print("ok stale cache / newer writes go to GitHub")
 
 # ---------- #1106: a stale or missing status file is detected and reported, never silently trusted ----------
@@ -792,5 +805,109 @@ assert G.pr_reads(_t - 5, _t + 5) == {"conflicts:pr": 2, "watchdog:pr": 1}, "cou
 G.CALLS.write_text("", encoding="utf-8")
 assert G.pr_reads(_t - 5, _t + 5) == {}, "after: no real PR read"
 print("ok #1108 PR lists with checks from one query; real PR reads counted")
+
+# ---------- #1248: why a PR read still goes to GitHub, and the writes that dropped every PR list for nothing ----------
+G.DIRTY.write_text("", encoding="utf-8")
+_n = time.time()
+G._save({"ts": _n, "open": [], "closed": [], "open_complete": True, "closed_total": 0, "prs": [_pr], "prs_complete": True, "open_prs": 1})
+_why = lambda *c: G.pr_miss_reason(list(c), now=_n + 1)
+assert _why("gh", "pr", "view", "7", "--json", "files") == "field:files", "a field the one query lacks is named"
+assert _why("gh", "pr", "checks", "7", "--json", "name,bucket") == "checks", "`gh pr checks` has no cached form"
+G._save({"ts": _n, "open": [], "closed": [], "open_complete": True, "closed_total": 0, "prs": [_pr], "prs_complete": False, "open_prs": 1})
+assert _why("gh", "pr", "list", "--state", "all", "--limit", "500", "--json", "number") == "incomplete", "more PRs than the query holds"
+G._save({"ts": _n, "open": [], "closed": [], "open_complete": True, "closed_total": 0, "prs": [_pr], "prs_complete": True, "open_prs": 1})
+assert _why("gh", "pr", "view", "7", "--json", "number", "-q", ".number") == "flag", "a flag the cache cannot honour"
+assert _why("gh", "pr", "view", "8", "--json", "number") == "unknown-pr"
+G.mark_dirty("7", now=_n + 2, kind="pr")
+assert G.pr_miss_reason(["gh", "pr", "list", "--state", "open", "--json", "number"], now=_n + 3) == "dirty", "a PR write drops the PR lists until the next refresh"
+assert G.pr_miss_reason(["gh", "pr", "view", "7", "--json", "number"], now=_n + 3) == "dirty"
+G.DIRTY.write_text("", encoding="utf-8")
+assert G.pr_miss_reason(["gh", "pr", "list", "--state", "open", "--json", "number"], now=_n + 500) == "stale"
+assert _why("gh", "pr", "list", "--state", "open", "--json", "number") == "", "a read the cache answers has no miss reason"
+G.CALLS.write_text("", encoding="utf-8"); G.MISS_LOG.write_text("", encoding="utf-8")
+G.call(["gh", "pr", "view", "7", "--json", "files"], lambda: (0, "{}"), now=_n + 1)
+G.call(["gh", "pr", "view", "7", "--json", "number"], lambda: (0, "{}"), now=_n + 1)
+assert [l.split()[1] for l in G.MISS_LOG.read_text(encoding="utf-8").splitlines()] == ["field:files"], "only the real PR read is logged, with its reason"
+assert "field:files 1" in G.pr_miss_report(_n - 5, _n + 5), G.pr_miss_report(_n - 5, _n + 5)
+# every PR read the runner and watchdog make in their loops is answered by the one query (a new field in a caller must be added to the query, or this fails)
+import re as _re
+_cached = G._flat({**{k: None for k in ("number", "url", "title", "headRefName", "body", "state", "isDraft", "mergedAt", "createdAt", "updatedAt", "closedAt",
+                      "mergeable", "mergeStateStatus", "autoMergeRequest", "headRefOid")}, "labels": {"nodes": []}, "closingIssuesReferences": {"nodes": []},
+                   "commits": {"nodes": [{"commit": {"committedDate": "x", "statusCheckRollup": {"state": "SUCCESS"}}}]}, "comments": {"totalCount": 0, "nodes": []}})
+G._save({"ts": _n, "open": [], "closed": [], "open_complete": True, "closed_total": 0, "prs": [{**_cached, "number": 7}], "prs_complete": True, "open_prs": 1})
+_loop_reads = {}
+for _f, _pat in (("watchdog.py", r'R\.gh\("pr", "list"[^\n]*"--json", "([^"]+)"'), ("watchdog.py", r'gh\("pr", "view", str\(pr\), "--json", "([^"]+)"'),
+                 ("runner.py", r'gh\("pr", "list"[^\n]*"--json", "([^"]+)"'), ("runner.py", r'gh\("pr", "view", str\(pr\), "--json", "([^"]+)"'),
+                 ("conflicts.py", r'gh\("pr", "list"[^\n]*"--json", (FIELDS)\)')):
+    for _m in _re.finditer(_pat, Path(__file__).with_name(_f).read_text(encoding="utf-8")):
+        _loop_reads[(_f, _m[1])] = _m[1] if _m[1] != "FIELDS" else CF.FIELDS
+assert len(_loop_reads) >= 8, ("the scan found the callers", sorted(_loop_reads))
+_known_real = {"files"}      # merge_block reads the PR files: a handful of times per merge, never in a poll loop
+_bad = sorted((k, v) for k, v in _loop_reads.items() if G.answer(["gh", "pr", "view", "7", "--json", v], now=_n + 1) is None and not (set(v.split(",")) & _known_real))
+assert not _bad, ("PR reads of the runner/watchdog the one query cannot answer", _bad)
+# a comment edit/delete (REST issues/comments/<id>) used to be an unknown write: every cached list and view dropped until the next refresh
+_c = ["gh", "api", "-X", "PATCH", f"repos/{R}/issues/comments/555", "-f", "body=x"]
+assert G.write_target(_c) == "?" and G.write_kind(_c) == "issue", (G.write_target(_c), G.write_kind(_c))
+G.DIRTY.write_text("", encoding="utf-8")
+G._save({"ts": _n, "open": [], "closed": [], "open_complete": True, "closed_total": 0, "prs": [_pr], "prs_complete": True, "open_prs": 1})
+G.call(_c, lambda: (0, "{}"), now=_n + 1)
+assert G.answer(["gh", "pr", "list", "--state", "open", "--json", "number"], now=_n + 5) is not None, "a comment edit leaves the PR list cached"
+assert G.answer(["gh", "pr", "view", "7", "--json", "number"], now=_n + 5) is None, "the one PR/issue view stays careful (the comment may be on it)"
+G.DIRTY.write_text("", encoding="utf-8")
+print("ok #1248 PR read misses get a reason; comment writes keep the PR lists cached")
+
+# ---------- #1240: a rate-limit error answer is never replayed from the cache ----------
+RLB = '{"message":"API rate limit exceeded for installation ID 1.","documentation_url":"x"}'
+U6 = f"repos/{R}/issues/90/comments"
+shutil.rmtree(G.ETAGS, ignore_errors=True)
+G.LIMITED.unlink(missing_ok=True)
+# 1) a 200 whose body is a rate-limit error is not stored as a normal result
+assert rd(["gh", "api", U6], lambda c: (0, 'HTTP/2.0 200 OK\r\netag: "rl1"\r\n\r\n' + RLB))[0] == 1, "the error body is an error, not data"
+assert not list(G.ETAGS.glob("*.json")), "...and it is not stored"
+assert G.is_limited("app"), "a real, current rate limit still backs off (marked limited)"
+G.LIMITED.unlink(missing_ok=True)
+def plant(cmd, etag, out):                                           # an old cache file written before the fix
+    f = G._etag_path("app", cmd, 1); G.ETAGS.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"etag": etag, "out": out, "next": False, "ts": NOW + 9000}), encoding="utf-8")
+# 2) a stored error (old cache file) is purged and the call is retried once, without a condition
+seen6 = []
+def fn6(c):
+    seen6.append(any("If-None-Match" in a for a in c))
+    return 0, 'HTTP/2.0 200 OK\r\netag: "ok1"\r\n\r\n[{"id":6}]'
+plant(["gh", "api", U6], '"rl1"', RLB)
+assert len(list(G.ETAGS.glob("*.json"))) == 1
+assert rd(["gh", "api", U6], fn6) == (0, '[{"id":6}]') and seen6 == [False], (seen6, "a cached error is purged: one plain retry")
+# 3) a runner/watchdog pass (no waiting) does not skip on a stored error
+plant(["gh", "api", U6], '"rl2"', RLB)
+seen6.clear()
+with G.no_wait():
+    assert rd(["gh", "api", U6], fn6)[0] == 0, "the pass is not skipped by a cached rate-limit error"
+# 4) the watchdog purge removes only the stored errors
+plant(["gh", "api", "x"], '"rl3"', RLB)
+G._etag_store(G._etag_path("app", ["gh", "api", "y"], 1), '"fine"', '[{"id":1}]', NOW + 9000)
+assert G.purge_rate_limited() == 1 and len(list(G.ETAGS.glob("*.json"))) == 2 and not G.is_limited("app"), "other cache files stay"
+print("ok #1240 rate-limit error answers are never replayed from the cache")
+
+# ---------- #1247: the guard reads the real GraphQL rateLimit (remaining, limit, resetAt), not only the REST rate_limit ----------
+import datetime as _dt
+B.STATE.unlink(missing_ok=True); G.LIMITED.unlink(missing_ok=True)
+_reset = NOW + 1800
+_iso = _dt.datetime.fromtimestamp(_reset, _dt.timezone.utc).isoformat().replace("+00:00", "Z")
+B.observe("app", 4300, 5000, now=NOW)                                   # the REST rate_limit says 86% ...
+G.observe_gql({"rateLimit": {"cost": 1, "remaining": 1500, "limit": 5000, "resetAt": _iso}}, "app", now=NOW)   # ... the real GraphQL answer says 30%
+assert B.pct("app", NOW + 1) == 30 and B.level("app", NOW + 1) == "slow", "the lower real GraphQL value wins; callers slow down before it is empty"
+assert B.allow("watchdog", "app", NOW + 2)[0] and not B.allow("watchdog", "app", NOW + 3)[0], "slow: one read per gap"
+G.observe_gql({"rateLimit": {"remaining": 0, "limit": 5000, "resetAt": _iso}}, "app", now=NOW + 10)
+assert B.level("app", NOW + 11) == "critical" and not B.allow("watchdog", "app", NOW + 11)[0] and B.allow("merge", "app", NOW + 11)[0]
+assert int(B.reset_at("app", NOW + 11)) == int(_reset), "the reset time comes from the real answer"
+G.mark_limited("app", "API rate limit exceeded", now=NOW + 11)           # no Retry-After text: the retry time is the real reset
+assert G._limits()["until"]["app"] == int(_reset - (NOW + 11)) + 1 + NOW + 11, G._limits()
+G.mark_limited("owner", "API rate limit exceeded", now=NOW + 11)         # both identities limited (the owner reading is unknown here)
+assert G.reset_wait(NOW + 11) == int(_reset - (NOW + 11)) + 1 or G.reset_wait(NOW + 11) == 60, G.reset_wait(NOW + 11)
+assert G._limits()["until"]["app"] - (NOW + 11) > 1700, "the app's retry time is the real reset, not the 60 s default"
+assert B.level("app", _reset + 1) == "normal", "after the reset the stored reading is unknown = normal"
+G.mark_limited("owner", "retry-after: 42", now=NOW); assert G._limits()["until"]["owner"] == NOW + 42, "an explicit Retry-After still wins"
+B.STATE.unlink(missing_ok=True); G.LIMITED.unlink(missing_ok=True)
+print("ok #1247 guard reads the real GraphQL budget and reset")
 
 print("ALL ghcache tests passed")

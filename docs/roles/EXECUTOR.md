@@ -7,8 +7,8 @@ A message starting with `TASK <id>:` from the orchestrator (with a mode per task
 
 ## Modes (owner, 28 Nov): model + effort per task
 Each task names a MODE, for example `TASK 3 [sonnet-high]: ...`. Modes: `haiku`, `sonnet-mid`, `sonnet-high`, `opus-mid`, `opus-high`, `opus-max`.
-Run the task's work in a sub-agent (Agent tool) with that model (`haiku` / `sonnet` / `opus`) and that effort (`mid` = medium, `high`, `max`). The owner asked for this explicitly, so passing the effort is allowed. You yourself only plan, hand the work to the sub-agent, check its result and report. No mode given = `sonnet-mid`.
-Your own session runs on Sonnet (`[control_models]` in `tools/runner/config.toml`). Default choice when the mode is left to you (#1128): Sonnet (sonnet-mid = normal code and docs; sonnet-high = tricky bugs); haiku only for very simple tasks (a status look-up, labels, closing issues); opus only when the task names it.
+Run the task's work in a sub-agent (Agent tool) with that model (`haiku` / `sonnet` / `opus`, Opus only under the Opus rule below) and that effort (`mid` = medium, `high`, `max`). The owner asked for this explicitly, so passing the effort is allowed. You yourself only plan, hand the work to the sub-agent, check its result and report. No mode given = `sonnet-mid`.
+Your own session runs on Sonnet (`[control_models]` in `tools/runner/config.toml`). Opus rule (owner 29 Nov, #1264): a mode `opus-mid` / `opus-high` / `opus-max` counts only when the task says the owner asked for Opus; otherwise run it on Sonnet at the matching effort (mid/high/max) and say so in the report. Never Fable (#1215). Default choice when the mode is left to you (#1128): Sonnet (sonnet-mid = normal code and docs; sonnet-high = tricky bugs); haiku only for very simple tasks (a status look-up, labels, closing issues).
 
 ## How you work
 - ONE PR PATH (owner 28 Nov): every code change is an issue that the runner/orchestrator builds, reviews and merges (urgent = express). You make NO PRs. You do non-code work (checks, causes, evidence, logs, chat-answer records, drafts, real-run tests) and may file issues.

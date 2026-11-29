@@ -185,18 +185,19 @@ def find_transcript(role, sessions, root, cwd, now, known, classify, window_s=60
 def screen_hash(text): return hashlib.sha1((text or "").encode("utf-8", "replace")).hexdigest()
 
 def refresh_due(tokens, threshold, status, status_ms, idle_s, screen_still_s, owner_age_min, quiet_min, busy="",
-                frozen=False, locked=False, last_refresh_age_h=None, every_h=4, retry_in_s=0, disabled=False):
-    """Pure. -> '' when ALL conditions hold (refresh now), else the first reason why not."""
+                frozen=False, locked=False, last_refresh_age_h=None, every_h=4, retry_in_s=0, disabled=False, overdue=False, force=False):
+    """Pure. -> '' when ALL conditions hold (refresh now), else the first reason why not.
+    #1213 overdue (over the limit for 30+ min): refresh at the next turn end: a screen that keeps redrawing does not count (never busy, never idle-for-3-min sessions)."""
     if tokens is None or tokens < threshold: return "context not long"
     if disabled: return "auto refresh off after 2 failures"
     if retry_in_s > 0: return "backoff after a failed handoff"
     if status not in ("done", "idle"): return f"status {status}"
     if status_ms is None or status_ms < idle_s * 1000: return "status changed lately"
-    if screen_still_s < idle_s: return "screen changed lately"
-    if owner_age_min is not None and owner_age_min < quiet_min: return "owner active"
-    if busy: return busy
-    if frozen or locked: return "frozen or recover running"
-    if last_refresh_age_h is not None and last_refresh_age_h < every_h: return "refreshed lately"
+    if screen_still_s < idle_s and not overdue: return "screen changed lately"
+    if owner_age_min is not None and owner_age_min < quiet_min and not force: return "owner active"
+    if busy and not force: return busy      # #1262 force (overdue or over the hard size): the busy-by-screen/subagent guess does not hold it back; status done/idle (turn ended) still does
+    if locked: return "recover running"      # #1279: frozen does not block (a frozen runner still needs its control sessions refreshed); only the recover lock does
+    if last_refresh_age_h is not None and last_refresh_age_h < every_h: return "refreshed lately"   # #1213: intended also when overdue (no refresh loop); the blocker log shows if it ever bites
     return ""
 
 def request_refresh(state_file, role, now):
@@ -209,6 +210,21 @@ def request_refresh(state_file, role, now):
     if req.get(role, 0) > last: return
     req[role] = now
     sf.parent.mkdir(parents=True, exist_ok=True); sf.write_text(json.dumps(st), encoding="utf-8")
+
+OWNER_FACING = ("inspector", "inbox")     # #1213: the roles the owner talks to: told on Telegram before an overdue refresh (cfg handoff_owner_facing)
+TG_OVER = "\U0001F534 \u05d4\u05d4\u05e7\u05e9\u05e8 \u05e9\u05dc {role} \u05d2\u05d3\u05d5\u05dc \u05de\u05d3\u05d9 \u05d0\u05d5 \u05dc\u05d0 \u05e0\u05d9\u05ea\u05df \u05dc\u05e7\u05e8\u05d5\u05d0, \u05d5\u05d4\u05e8\u05d9\u05e2\u05e0\u05d5\u05df \u05d4\u05d0\u05d5\u05d8\u05d5\u05de\u05d8\u05d9 \u05dc\u05d0 \u05e2\u05d1\u05d3 \u05d1\u05d7\u05e6\u05d9 \u05d4\u05e9\u05e2\u05d4 \u05d4\u05d0\u05d7\u05e8\u05d5\u05e0\u05d4"
+TG_RESTART = "\U0001F7E1 {role}: \u05d4\u05d4\u05e7\u05e9\u05e8 \u05d2\u05d3\u05d5\u05dc \u05de\u05d3\u05d9. \u05d4\u05d5\u05d0 \u05d9\u05ea\u05d7\u05d9\u05dc \u05de\u05d7\u05d3\u05e9 \u05d1\u05e8\u05d2\u05e2 \u05d4\u05e9\u05e7\u05d8 \u05d4\u05d1\u05d0"   # "<role>: the context is too big. It restarts fresh at the next quiet moment"
+
+def over_alarm(role, text, tg, alarm, log):
+    """#1213: the red alarm AND the Hebrew Telegram to the owner, with the send RESULT logged (telegram.send returns the message id, 0 = not sent).
+    Not sent -> a second, loud alarm says so (the owner has not been told)."""
+    alarm("CONTEXT-OVER", role, "NEEDS-ATTENTION: " + text)
+    try: sent = tg(TG_OVER.format(role=role))
+    except Exception: sent = 0
+    if sent: log(f"handoff: CONTEXT-OVER {role} telegram sent id={sent}"); return sent
+    log(f"handoff: CONTEXT-OVER {role} telegram NOT sent")
+    alarm("CONTEXT-OVER-NOT-SENT", role, f"NEEDS-ATTENTION: CONTEXT-OVER {role}: the Telegram to the OWNER was NOT sent (telegram not set up or failing); the owner does not know. {text}", info=False)
+    return 0
 
 ALARM_AFTER_MIN, ALARM_EVERY_H = 30, 1     # #1213: over the limit (or unreadable) this long = a red alarm; repeated at most hourly
 
@@ -266,6 +282,11 @@ def _tick(d):
     except (OSError, ValueError): st = {}
     auto = st.setdefault("_auto", {})
     mem = d["mem"]
+    watch = st.get("_watch") or {}
+    over_after = float(cfg.get("handoff_alarm_min", ALARM_AFTER_MIN)) * 60
+    overdue_idle = float(cfg.get("handoff_overdue_idle_s", 20))
+    hard_thr = int(cfg.get("handoff_hard_tokens", 250000))      # #1262
+    force_on = cfg.get("handoff_overdue_force", True) is not False   # #1262 switch: false = the old behaviour
     cands = []
     for role in d["roles"]:
         addr = d["live"].get(role)
@@ -280,7 +301,10 @@ def _tick(d):
         pending = (st.get("_req") or {}).get(role, 0) > (lastr or 0)      # #1087: usage alarm asked for it (older than the last refresh = stale)
         if not pending and (tokens is None or tokens < thr): mem.pop(role, None); continue
         g = d["get"](addr) or {}
-        stt = g.get("status") if isinstance(g.get("status"), dict) else {"state": g.get("status"), "status_ms": g.get("status_ms")}
+        # #1279: hc get = {"status": {"state": ..}, "status_ms": <epoch ms of the last change>} (top level): turn it into an age in ms
+        stt = g.get("status") if isinstance(g.get("status"), dict) else {"state": g.get("status")}
+        sms = g.get("status_ms", stt.get("status_ms"))
+        stt = {"state": stt.get("state"), "status_ms": None if not isinstance(sms, (int, float)) else max(0, now * 1000 - sms)}
         screen = d["read"](addr) or ""
         h = screen_hash(screen); m = mem.get(role)
         if not m or m["h"] != h: m = mem[role] = {"h": h, "since": now}
@@ -289,12 +313,30 @@ def _tick(d):
         disabled = bool(a.get("disabled")) and not (last and last > a.get("disabled_at", 0))   # a manual refresh that worked clears it
         oa = owner_last(tp)
         busy = d["busy"](role, stt.get("state") or "", addr, screen) or ("a subagent transcript changed in the last 5 min" if recent_subagent(tp, now) else "")
-        why = refresh_due(tokens if not pending else max(tokens or 0, thr), thr, stt.get("state") or "", stt.get("status_ms"), idle_s, now - m["since"], None if oa is None else (now - oa) / 60, req_quiet if pending else quiet,
-                          busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, every, max(0, a.get("retry_at", 0) - now), disabled)
-        if not why: cands.append((role, tokens))
+        w = watch.get(role) or {}
+        overdue = w.get("kind") == "over" and now - w.get("since", now) >= over_after
+        hard = bool(tokens) and tokens >= hard_thr > 0       # #1262: a hard upper size forces the refresh (handoff saved first by refresh())
+        force = force_on and (overdue or hard)
+        overdue = overdue or hard
+        why = refresh_due(tokens if not pending else max(tokens or 0, thr), thr, stt.get("state") or "", stt.get("status_ms"), overdue_idle if overdue else idle_s, now - m["since"], None if oa is None else (now - oa) / 60, req_quiet if (pending or overdue) else quiet,
+                          busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, every, max(0, a.get("retry_at", 0) - now), disabled, overdue, force)
+        told_now = False
+        if overdue and role in tuple(cfg.get("handoff_owner_facing", OWNER_FACING)) and d.get("tg") and not w.get("told_at"):
+            sent = d["tg"](TG_RESTART.format(role=role))      # #1213: ONE line to the owner before an owner-facing role restarts; the refresh follows at a later tick
+            told_now = True
+            (st.setdefault("_watch", {}).setdefault(role, dict(w)))["told_at"] = now
+            d["log"](f"handoff: told the owner {role} restarts fresh at the next quiet moment (telegram " + (f"sent id={sent})" if sent else "NOT sent)"))
+            try: sf.write_text(json.dumps(st), encoding="utf-8")
+            except OSError: pass
+        if told_now and not why: why = "owner told just now, refresh at the next tick"
+        key = why or "due"                                  # #1213: the log names, per role, which condition holds the refresh back (once per change)
+        if mem.setdefault("_why", {}).get(role) != key:
+            mem["_why"][role] = key
+            if why: d["log"](f"handoff: {role} at {int((tokens or 0) / 1000)}k not refreshed: {why}" + (" (hard size)" if hard else " (overdue)" if overdue else ""))
+        if not why: cands.append((role, tokens, force))
     if not cands: return ""
-    role, tokens = cands[0]
-    rc, line = d["refresh"](role)
+    role, tokens, force = cands[0]
+    rc, line = d["refresh"](role, force=force)   # #1262: the real refresh skips its own busy-by-screen check when forced
     a = auto.setdefault(role, {})
     if rc == 3:           # the handoff was not written in time: nothing was killed
         a["fails"] = a.get("fails", 0) + 1

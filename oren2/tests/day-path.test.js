@@ -1,4 +1,4 @@
-// The day's path: "what do you feel like today?" choice, something else, together time (parent and Oren initiated),
+// The day's path: "what do you feel like today?" choice, something else, together time (parent and the kid initiated),
 // real-world missions, fewer rewards, the first-time tour, family merge of the new save keys.
 const L = require('./lib');
 const {chromium}=require('playwright');const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -15,21 +15,41 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.locator('#sHome .hpair').click();await sleep(300);ok('tapping the friend opens two choices',await p.locator('#ov .tpch .bigbtn').count()===2);await p.locator('#ov .tpch .bigbtn').first().click();await sleep(300);ok('the first choice replays the tour',await p.locator('.tour').count()===1);
  await p.evaluate(()=>window.OREN.showMap());await sleep(200);ok('leaving home ends the tour',await p.locator('.tour').count()===0);
  await L.noCoach(p);
- // --- the day choice, from enabled parts only ---
- await p.evaluate(()=>{const st=window.TAL.S().set;st.hide.lab=1;st.hide.art=1;st.offA=st.offA||{};st.offA['read-pw']=1;window.TAL.S().last={id:'write-trace',d:'2000-01-01'};});await home();await sleep(300);
- const c=await p.evaluate(()=>({cards:document.querySelectorAll('#sHome .dchoice .dcard').length,cont:document.querySelectorAll('#sHome .dcard.cont').length,more:!!document.querySelector('#sHome .dmore'),big:!!document.querySelector('#sHome .bigbtn.huge'),bub:document.querySelector('#sHome .hbub2').textContent,doors:document.querySelectorAll('#sHome .doors2 .door').length}));
- ok('home asks "what do you feel like today?" with 3 cards + something else; the doors live inside "something else"',c.cards===3&&c.more&&!c.big&&c.bub.includes('מָה בָּא לְךָ הַיּוֹם')&&c.doors===0,JSON.stringify(c));
- ok('one card continues where Oren stopped',c.cont===1);
- await p.evaluate(()=>{const d=window.TAL.S().daily;d.o=['explore','math','readg','create','calm'];});await home();await sleep(200);
- await p.locator('#sHome .dcard:not(.cont)').first().click();await sleep(300);
- const d1=await p.evaluate(()=>{const T=window.TAL,d=T.S().daily;const off=new Set(['lab','art']);return {t:d.t,ch:d.ch,bad:d.t.filter(id=>T.ACT[id]&&(off.has(T.ACT[id].b.id)||id==='read-pw')).length,inDom:d.t.filter(id=>T.ACT[id]&&T.GROUPS.find(g=>g.id==='explore').ids.includes(T.ACT[id].b.id)).length,dom:T.S().dom,path:document.querySelectorAll('#sHome .tpath .tstep2').length,go:!!document.querySelector('#sHome .bigbtn.huge')};});
- ok('choice builds 3 steps in the domain + 1 surprise + the English scene (#424), only enabled parts',d1.ch==='explore'&&d1.t.length===5&&d1.t.includes('en-day')&&d1.inDom>=3&&d1.bad===0,JSON.stringify(d1));
- ok('then the usual path with one big button',d1.path===5&&d1.go);ok('balancing remembers the chosen domain',d1.dom&&d1.dom.explore>0);
- // continue card + no math when all worlds are off
+ // --- #677 home is a level map along the story: the levels are the story's chapters (save.mix); one big play starts the glowing current level ---
+ await p.evaluate(()=>{const st=window.TAL.S().set;st.hide.lab=1;st.hide.art=1;st.offA=st.offA||{};st.offA['read-pw']=1;window.OREN.save.mix={c:4,s:2};
+   const F=window.FRIEND,f=F.stepStart;F.stepStart=i=>{window.__st=i;return f(i);};/* which path step a tap started */});await home();await sleep(300);
+ const lmap=()=>p.evaluate(()=>{const q=s=>[...document.querySelectorAll('#sHome '+s)],T=window.TAL;const cur=q('.lmap .lvl.cur')[0],done=q('.lmap .lvl.done');
+   return {map:q('.lmap').length,done:done.length,cur:q('.lmap .lvl.cur').length,top:!!cur&&done.every(x=>x.getBoundingClientRect().top>cur.getBoundingClientRect().top),
+     chs:done.slice().reverse().concat(cur?[cur]:[]).map(x=>x.dataset.ch).join(),names:done.slice().reverse().concat(cur?[cur]:[]).map(x=>x.getAttribute('aria-label')).join(),
+     want:window.STORYMIX.SCRIPT.slice(window.OREN.save.mix.c-3,window.OREN.save.mix.c).map(x=>T.plainHe(x.n)).join(),
+     btns:q('.lmap button:not(.sdoor)').length,cards:q('.dchoice .dcard').length,big:q('.bigbtn.huge').length,more:q('.dmore').length,doors:q('.doors2 .door').length,bub:(q('.hbub2')[0]||{}).textContent||''};});
+ const c=await lmap();
+ ok('#677 home (no path yet) is the level map: one big play + "something else", no day cards, the doors live inside "something else"',c.map===1&&c.big===1&&c.more===1&&c.cards===0&&c.doors===0,JSON.stringify(c));
+ ok('#677 the levels come from the story progress: at chapter 4 the last two played (2, 3) are green, chapter 4 glows at the top; named for screen readers, display only',c.done===2&&c.cur===1&&c.top&&c.chs==='2,3,4'&&c.names===c.want&&c.btns===0,JSON.stringify(c));
+ await p.locator('#sHome .bigbtn.huge').click({force:true});await sleep(400);
+ const d1=await p.evaluate(()=>{const T=window.TAL,d=T.S().daily;const off=new Set(['lab','art']);return {t:d.t,ch:d.ch,st:window.__st,home:!document.querySelector('#sHome').hidden,mix:window.OREN.save.mix,
+   bad:d.t.filter(id=>T.ACT[id]&&(off.has(T.ACT[id].b.id)||id==='read-pw')).length,dom:(T.S().dom||{})[d.ch]};});
+ ok('#677 play (no path yet): the day\'s path is built (a full one, enabled parts only) and its first mission starts at once',!!d1.ch&&d1.ch!=='plan'&&d1.t.length>=4&&d1.bad===0&&d1.st===0&&!d1.home&&d1.mix.c===4,JSON.stringify(d1));
+ ok('balancing remembers the domain play picked',d1.dom>0,JSON.stringify(d1));
+ await home();await sleep(200);
+ const c2=await lmap();ok('#677 on the path: the same map and one big play',c2.map===1&&c2.cur===1&&c2.done===2&&c2.big===1&&c2.more===1,JSON.stringify(c2));
+ // no math when all worlds are off
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN;delete T.S().daily;O.WORLDS.forEach(w=>T.S().set.offW[w.id]=1);});await home();await sleep(200);
- await p.locator('#sHome .dcard.cont').click();await sleep(200);
- const d2=await p.evaluate(()=>window.TAL.S().daily.t);ok('"continue" starts with the last activity, no math when worlds are off',d2[0]==='write-trace'&&!d2.includes('math'),JSON.stringify(d2));
- // --- something else ---
+ await p.locator('#sHome .bigbtn.huge').click({force:true});await sleep(300);
+ const d2=await p.evaluate(()=>window.TAL.S().daily.t);ok('#677 play builds no math when the worlds are off',d2.length>=3&&!d2.includes('math'),JSON.stringify(d2));
+ // --- #677 an old save (made before the map: the story chapter + today's path half done) keeps its progress ---
+ {const sv=await p.evaluate(()=>{const O=window.OREN,T=window.TAL;T.S().set.offW={};const ids=T.dailyPool().filter(x=>!/^(en-|read-pw)/.test(x)).slice(0,3);
+    O.persist();const s=JSON.parse(localStorage.getItem('oren4-v1'));s.mix={c:5,s:3};s.daily={d:O.today(),t:ids,done:[1,1,0],claimed:0,ch:'plan',cr:[]};delete s.dom;return s;});
+  const ctx2=await b.newContext(L.VIEWPORT);await ctx2.addInitScript(s=>{window.__fast=true;window.__noFamily=true;window.__moments=false;if(!sessionStorage.getItem('fx')){sessionStorage.setItem('fx',1);localStorage.clear();localStorage.setItem('oren4-v1',JSON.stringify(s));}},sv);
+  const p2=await ctx2.newPage();p2.on('pageerror',e=>errs.push('old save: '+e.message));await p2.goto(L.URL);await L.noCoach(p2);
+  await p2.evaluate(()=>{const F=window.FRIEND,f=F.stepStart;F.stepStart=i=>{window.__st=i;return f(i);};window.OREN.showMap();});await sleep(400);
+  const o1=await p2.evaluate(()=>{const q=s=>document.querySelectorAll('#sHome '+s);const d=window.TAL.S().daily;return {mix:window.OREN.save.mix,done:d.done,map:q('.lmap').length,played:[...q('.lmap .lvl.done')].map(x=>x.dataset.ch).reverse().join(),cur:(q('.lmap .lvl.cur')[0]||{dataset:{}}).dataset.ch,big:q('.bigbtn.huge').length};});
+  ok('#677 old save: the map shows its story progress (chapters 3 and 4 played, the 5th glowing) and today\'s path keeps its done missions',o1.map===1&&o1.played==='3,4'&&o1.cur==='5'&&o1.big===1&&o1.mix.c===5&&o1.mix.s===3&&o1.done.join()==='1,1,0',JSON.stringify(o1));
+  await p2.locator('#sHome .bigbtn.huge').click({force:true});await sleep(400);
+  const o2=await p2.evaluate(()=>({st:window.__st,home:!document.querySelector('#sHome').hidden,done:window.TAL.S().daily.done,mix:window.OREN.save.mix}));
+  ok('#677 old save: play goes on with the next open mission of the path (no reset)',o2.st===2&&!o2.home&&o2.done.join()==='1,1,0'&&o2.mix.c===5,JSON.stringify(o2));
+  await ctx2.close();}
+ // --- something else (#677: one tap from the map) ---
  await p.evaluate(()=>{const T=window.TAL;delete T.S().daily;T.S().set.offW={};});await home();await sleep(200);
  await p.locator('#sHome .dmore').click();await sleep(300);
  const o=await p.evaluate(()=>({names:[...document.querySelectorAll('#sTal .dall .dcard b')].map(x=>x.textContent)}));
@@ -37,7 +57,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('something else: math, the doors with something in them + together (no building list)',o.names.length===exp&&o.names.length<=6&&!o.names.some(n=>/מַעְבָּדָה|אָמָּנוּת/.test(n))&&o.names.some(n=>n.includes('אַבָּא')),JSON.stringify(o.names));
  await p.locator('#sTal .dall .dcard',{hasText:'אַבָּא'}).click();await sleep(300);
  const d3=await p.evaluate(()=>{const d=window.TAL.S().daily;return {t:d.t,ch:d.ch,lead:window.TAL.TOG.find(a=>'tog:'+a.k===d.t[0]).lead};});
- ok('"together" from something else: an Oren-led together step + 2 surprises + the English scene (#424)',d3.ch==='tog'&&/^tog:/.test(d3.t[0])&&d3.lead===1&&d3.t.length===4&&d3.t[3]==='en-day',JSON.stringify(d3));
+ ok('"together" from something else: a kid-led together step + 2 surprises + the English scene (#424)',d3.ch==='tog'&&/^tog:/.test(d3.t[0])&&d3.lead===1&&d3.t.length===4&&d3.t[3]==='en-day',JSON.stringify(d3));
  // --- together screen (#657: the pick opens it at once) ---
  ok('#657 something else: a pick opens that topic at once (the together screen, no home stop)',await p.locator('#sTal .tspec').count()===1&&await p.locator('#sHome').isHidden());
  const ts=await p.evaluate(()=>({kid:document.querySelector('#sTal .tspec .lsent').textContent,par:document.querySelector('#sTal .tpar').textContent,btn:[...document.querySelectorAll('#sTal .tspec .bigbtn')].map(b=>b.textContent)}));
@@ -61,9 +81,9 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  const chips=await p.locator('#ov .togp .pchip').count();ok('parent sees ~10 joint activities + surprise',chips>=11,String(chips));
  const nx0=await p.evaluate(()=>window.TAL.S().daily.done.findIndex(x=>!x));
  await p.locator('#ov .togp .pchip',{hasText:'דו-קרב'}).click();await sleep(300);
- const d4=await p.evaluate(()=>{const d=window.TAL.S().daily;const nx=d.done.findIndex(x=>!x);return {next:d.t[nx],nx,home:!document.querySelector('#sHome').hidden,cur:(document.querySelector('#sHome .tstep2.cur')||{}).className};});
- ok('"I have time now" inserts 🤝 as the NEXT step and returns home',d4.next==='tog:duel'&&d4.nx===nx0&&d4.home&&/tog/.test(d4.cur||''),JSON.stringify(d4));
- // --- Oren-initiated: after the path the friend suggests time together ---
+ const d4=await p.evaluate(()=>{const d=window.TAL.S().daily;const nx=d.done.findIndex(x=>!x);return {next:d.t[nx],nx,home:!document.querySelector('#sHome').hidden,big:!!document.querySelector('#sHome .bigbtn.huge')};});
+ ok('"I have time now" inserts 🤝 as the NEXT step and returns home',d4.next==='tog:duel'&&d4.nx===nx0&&d4.home&&d4.big,JSON.stringify(d4));
+ // --- kid-initiated: after the path the friend suggests time together ---
  await p.evaluate(()=>{const d=window.TAL.S().daily;d.t=d.t.filter(x=>!/^tog:/.test(x));d.done=d.t.map(()=>1);d.claimed=0;d.sg=0;window.OREN.showMap();});await sleep(200);
  ok('end of path: the story ending, no prize',await p.locator('#sHome .bigbtn.huge',{hasText:'סוֹף הַסִּפּוּר'}).count()===1&&!/פְּרָס/.test(await p.textContent('#sHome')));
  const g0=await p.evaluate(()=>{window.OREN.save.gems=0;return 0;});/* #391: no gems, so no ship choice before the friend's suggestion */
@@ -73,10 +93,10 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('the friend suggests playing with a parent',(await p.textContent('#ov')).includes('רוֹצֶה לְשַׂחֵק עִם אַבָּא אוֹ אִמָּא'));
  await p.locator('#ov .bigbtn',{hasText:'זְמַן'}).click();await sleep(300);
  const d5=await p.evaluate(()=>{const T=window.TAL,d=T.S().daily;const nx=d.done.findIndex(x=>!x);const a=T.TOG.find(x=>'tog:'+x.k===d.t[nx]);return {id:d.t[nx],lead:a&&a.lead,go:!!document.querySelector('#sHome .bigbtn.huge')};});
- ok('yes adds an Oren-led 🤝 step',/^tog:/.test(d5.id||'')&&d5.lead===1&&d5.go,JSON.stringify(d5));
+ ok('yes adds a kid-led 🤝 step',/^tog:/.test(d5.id||'')&&d5.lead===1&&d5.go,JSON.stringify(d5));
  await p.evaluate(()=>{const d=window.TAL.S().daily;d.done=d.t.map(()=>1);window.OREN.showMap();});await sleep(200);
  await p.locator('#sHome .bigbtn.huge').click({force:true}).catch(()=>{});await sleep(200);ok('suggestion only once a day',!(await p.evaluate(()=>!!document.querySelector('#ov')&&!document.querySelector('#ov').hidden&&document.querySelector('#ov').textContent.includes('רוֹצֶה לְשַׂחֵק'))));
- await p.evaluate(()=>{document.querySelector('#ov').hidden=true;});
+ await p.evaluate(()=>{document.querySelector('#ov').hidden=true;const d=window.TAL.S().daily;d.done=d.t.map(()=>1);window.OREN.showMap();});/* #677 that tap was play: it started the next path; put it aside */
  // --- real-world missions ---
  const r1=await p.evaluate(()=>{const O=window.OREN,T=window.TAL,d=T.S().daily;d.ch=d.ch||'plan';/* #634 home opened the next choice: play on in a path */d.t.push('math');d.done.push(0);const nx=d.t.length-1;
    const w=O.WORLDS.find(x=>x.id==='add');w.levels.forEach(l=>O.save.s[l.id]=2);O.emit('levelDone',w.levels[w.levels.length-1],2);return {nx,t:d.t.slice(),done:d.done.slice()};});
@@ -96,7 +116,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('#426 no badges earned, no toast',await p.evaluate(()=>window.__toasts===0&&!Object.keys(window.TAL.S().bdg||{}).length));
  await p.evaluate(()=>window.TAL_arcade(window.OREN.showMap));await sleep(200);
  ok('arcade has no tickets or prize shop',await p.locator('.prize,.tkbig').count()===0&&await p.evaluate(()=>window.__arc.state().tickets===undefined));
- // --- #424 one short English scene per daily path (5 cards, letters and sounds first), at most one a day unless Oren picks English himself ---
+ // --- #424 one short English scene per daily path (5 cards, letters and sounds first), at most one a day unless the kid picks English himself ---
  {const en=await p.evaluate(()=>{const T=window.TAL,O=window.OREN,isEn=x=>T.ACT[x]&&T.ACT[x].b.id==='eng',r={};document.querySelector('#ov').hidden=true;delete T.S().set.plan;
     const day=dm=>{delete T.S().daily;T.chooseDay(dm);return T.S().daily.t.slice();};
     for(const dm of ['math','explore','readg','create']){const t=day(dm);r[dm]={sc:t.filter(x=>x==='en-day').length,en:t.filter(isEn).length};}
@@ -109,7 +129,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   const dms=['math','explore','readg','create'];
   ok('#424 every daily path has exactly one English step: the short English scene',dms.every(k=>en[k].sc===1&&en[k].en===1),JSON.stringify(en));
   ok('#424 a second path the same day adds no second English',en.again.sc===1&&en.again.en===1&&en.kept,JSON.stringify(en.again));
-  ok('#424 when Oren picks English himself, his choice is the English (no extra scene)',en.own.sc===0&&en.own.en>=1,JSON.stringify(en.own));
+  ok('#424 when the kid picks English himself, his choice is the English (no extra scene)',en.own.sc===0&&en.own.en>=1,JSON.stringify(en.own));
   ok('#424 English off for the kid: no English scene',en.off===0,String(en.off));
   ok('#424 the scene is not a card in the English building, not a random pick; name with nikud, in pregen',!en.inBuilding&&!en.inPool&&/[ְ-ּ]/.test(en.name||'')&&en.pregen,JSON.stringify(en));
   // play the scene from the path: 5 cards, letters and sounds before words, then the step is done
@@ -122,8 +142,8 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   ok('#424 finishing the scene marks the path step done',await p.evaluate(()=>{const d=window.TAL.S().daily;return d.done[d.t.indexOf('en-day')]===1&&((window.TAL.S().tl['en-day']||{}).n|0)>0;}));
   await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.OREN.showMap();});}
  // --- template and "no missions" still work ---
- ok('parent template skips the choice',await p.evaluate(()=>{const T=window.TAL;T.S().set.plan=['math','any'];delete T.S().daily;window.OREN.showMap();const r=!document.querySelector('#sHome .dchoice')&&T.S().daily.ch==='plan'&&T.S().daily.t.length===2;delete T.S().set.plan;return r;}));
- ok('"no daily missions" shows neither choice nor path',await p.evaluate(()=>{const T=window.TAL;T.S().set.noDaily=1;window.OREN.showMap();const r=!document.querySelector('#sHome .dchoice')&&!document.querySelector('#sHome .tpath');T.S().set.noDaily=0;return r;}));
+ ok('parent template builds the path (the map and play as usual)',await p.evaluate(()=>{const T=window.TAL;T.S().set.plan=['math','any'];delete T.S().daily;window.OREN.showMap();const r=!!document.querySelector('#sHome .lmap .lvl.cur')&&T.S().daily.ch==='plan'&&T.S().daily.t.length===2;delete T.S().set.plan;return r;}));
+ ok('"no daily missions" shows the doors, no level map and no play',await p.evaluate(()=>{const T=window.TAL;T.S().set.noDaily=1;window.OREN.showMap();const r=!document.querySelector('#sHome .lmap')&&!document.querySelector('#sHome .bigbtn.huge')&&!!document.querySelector('#sHome .doors2');T.S().set.noDaily=0;return r;}));
  // --- family merge of the new keys ---
  const m=await p.evaluate(()=>{const O=window.OREN,s=O.save;s.dom={math:5,explore:9};s.rw={add:1};s.coach=Object.assign({},s.coach,{tour:0});
    O.mergeIn({v:4,t:1,dom:{math:7,calm:3},rw:{lab:1},coach:{tour:1}});return {dom:s.dom,rw:s.rw,tour:s.coach.tour};});
@@ -229,13 +249,13 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   // a real tap on the ship drawing always gets a line (the piece under the finger, or the newest one)
   await p.evaluate(()=>{window.__said=[];});await p.locator('#sHome .hship svg').click();await sleep(100);
   ok('#392 a real tap on the ship says a piece line',await p.evaluate(()=>{const S=window.SHIP,b=document.querySelector('#sHome .hbub2').textContent;return window.__said.length>0&&S.PIECES.some((_,i)=>i<5&&b.includes(S.pieceSay(i)))||['fish'].some(x=>b.includes(S.extraSay(x)));}));
-  // the story door: the end of today's path shows the ship piece that opens it; tapping it says so
+  // the story door (#677: on the level map, right after the current level) shows the ship piece that opens it; tapping it says so
   await p.evaluate(()=>{const T=window.TAL,O=window.OREN;delete T.S().daily;T.chooseDay('math');document.querySelector('#ov').hidden=true;O.showMap();});await sleep(150);
   const dr=await p.evaluate(()=>{const S=window.SHIP,g=document.querySelector('#sHome .tgoal.sdoor');if(!g)return {g:0};window.__said=[];g.click();
     return {g:1,item:g.textContent.includes(S.PIECES[5].n),bub:document.querySelector('#sHome .hbub2').textContent.includes(S.doorSay(5)),spoke:window.__said.some(t=>t.includes(window.TAL.spk(S.doorSay(5))))};});
-  ok('#392 a story door at the end of the path shows the item that opens it; a tap says it',dr.g&&dr.item&&dr.bub&&dr.spoke,JSON.stringify(dr));
-  const nd=await p.evaluate(()=>{const O=window.OREN;O.save.ship.d=O.today();O.showMap();const a=!document.querySelector('#sHome .tgoal.sdoor')&&!!document.querySelector('#sHome .tgoal');O.save.ship.d='2000-01-02';return a;});
-  ok('#392 no door when today\'s piece is already earned (the path goal as before)',nd);}
+  ok('#392 a story door after the current level shows the item that opens it; a tap says it',dr.g&&dr.item&&dr.bub&&dr.spoke,JSON.stringify(dr));
+  const nd=await p.evaluate(()=>{const O=window.OREN;O.save.ship.d=O.today();O.showMap();const a=!document.querySelector('#sHome .tgoal.sdoor')&&!!document.querySelector('#sHome .lmap .lvl.cur');O.save.ship.d='2000-01-02';return a;});
+  ok('#392 no door when today\'s piece is already earned (the map as before)',nd);}
  // --- #388: inside the path, "continue" on the result card starts the next mission (no home in between) ---
  const W=await p.evaluate(()=>{const T=window.TAL,O=window.OREN;const st=T.S().set;delete st.plan;st.noDaily=0;O.WORLDS.forEach(w=>{O.save.story[w.id+'-in']=1;});const rw=T.S().rw=T.S().rw||{};O.WORLDS.concat(T.BUILD).forEach(x=>{rw[x.id]=1;});/* no real-world mission joins the path here */
    const acts=T.dailyPool().filter(id=>!/^(write-trace)$/.test(id)).slice(0,2);window.__started=[];

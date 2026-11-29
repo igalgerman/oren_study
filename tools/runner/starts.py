@@ -1,0 +1,83 @@
+"""#1259: hard limit on model starts per issue, across every restart path, kept on disk (survives a runner restart).
+
+Every model start for an issue (cloud launch, a message sent to its cloud session, a local claude window) calls take().
+The count lives in .runs/<n>/model_starts.json; a new run, a watchdog restart, an auto-resume or a hand --cloud-review
+all add to the same count (a per-head count alone is not enough: the head moves every fix round).
+At the limit: no start, the issue is parked (blocked + manual, so no restart path takes it again) and ONE alarm goes out.
+Config: model_start_limit in config.toml (0 = off). After a look by hand: `python3 tools/runner/starts.py reset <n>`.
+"""
+import json, os, sys, time, tomllib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")      # same as runner.py / remote.py
+DEFAULT_LIMIT = 10
+
+def limit():
+    try: cfg = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
+    except (OSError, ValueError): cfg = {}
+    try: return int(cfg.get("model_start_limit", DEFAULT_LIMIT))
+    except (TypeError, ValueError): return DEFAULT_LIMIT
+
+ON_LIMIT = None     # runner.py sets it: on_limit(n, count, what) parks the issue and sends the one alarm
+
+class LimitHit(Exception):
+    """The issue reached its model start limit: nothing was started, the issue is parked."""
+
+def _file(n, runs=None): return Path(runs or RUNS) / str(n) / "model_starts.json"
+
+def _read(n, runs=None):
+    try: d = json.loads(_file(n, runs).read_text(encoding="utf-8"))
+    except (OSError, ValueError): d = {}
+    return d if isinstance(d, dict) else {}
+
+def _write(n, d, runs=None):
+    f = _file(n, runs); f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(d), encoding="utf-8")
+
+def issue_of(n):
+    """An issue number (int > 0) or None (desks, the observer, the retro: n = 0, not an issue)."""
+    try: k = int(n)
+    except (TypeError, ValueError): return None
+    return k if k > 0 else None
+
+def count(n, runs=None): return int(_read(n, runs).get("count", 0) or 0)
+
+def hit(n, runs=None):
+    """True when issue n was parked by the limit and not reset since."""
+    return bool(_read(n, runs).get("parked"))
+
+def take(n, what, head="", runs=None, lim=None, now=None):
+    """Count one model start of issue n (what = review|fix|worker|send|...; head = the PR head when known).
+    Raises LimitHit (and starts nothing) at the limit; the first time it also calls ON_LIMIT once. lim 0 = off."""
+    k = issue_of(n)
+    if k is None: return
+    lim = limit() if lim is None else lim
+    if lim <= 0: return
+    d = _read(k, runs)
+    c = int(d.get("count", 0) or 0)
+    if c >= lim:
+        first = not d.get("parked")
+        if first:
+            d["parked"] = time.time() if now is None else now
+            _write(k, d, runs)
+            if ON_LIMIT:
+                try: ON_LIMIT(k, c, what)
+                except Exception: pass
+        raise LimitHit(f"#{k}: {c} model starts (limit {lim}); {what} not started, the issue is parked")
+    d["count"] = c + 1
+    d.setdefault("log", []).append({"ts": int(time.time() if now is None else now), "what": what, "head": (head or "")[:12]})
+    d["log"] = d["log"][-50:]
+    _write(k, d, runs)
+
+def reset(n, runs=None):
+    """After a look by hand: the count starts at 0 again (the labels blocked/manual are removed by hand)."""
+    _file(n, runs).unlink(missing_ok=True)
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "reset":
+        reset(int(sys.argv[2])); print(f"#{sys.argv[2]}: model start count reset")
+    elif len(sys.argv) == 3 and sys.argv[1] == "show":
+        print(json.dumps(_read(int(sys.argv[2])), indent=1))
+    else:
+        print("usage: starts.py reset|show <issue>"); sys.exit(2)

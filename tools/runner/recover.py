@@ -2,7 +2,7 @@
 The WHOLE recovery after a restart (planned freeze #139, or a crash), in order:
   1. clears stale .runs/*.lock files (dead pid, or taken before this boot), starts Herdr if it is not running
   2. removes finished terminals left by the restart (by address, never by name)
-  3. layout: space 'oren' (control_space) holds the tabs orchestrator, inbox, inspector, executor; worker windows go to herdr_space ('oren-workers')
+  3. layout: space control_space holds the tabs orchestrator, inbox, inspector, executor; worker windows go to herdr_space
   4. starts orchestrator, inbox, inspector, executor when missing (same commands as the watchdog's restart check, CONTROL below)
   5. every open in-progress issue (local or cloud) whose runner is dead: a half-done merge in its worktree is reset to the pushed branch,
      in-progress is removed (ready-for-agent kept/added) so the runner restarts it; .runs/frozen is removed first
@@ -48,8 +48,9 @@ def control_models(R):
     try: return tomllib.loads((Path(R.HERE) / "config.toml").read_text(encoding="utf-8"))["control_models"]
     except (OSError, ValueError, KeyError): return R.CFG.get("control_models", {})
 
-def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None, models=None):
-    """-> (cwd, argv) of the program for orchestrator / inbox / inspector / executor / watchdog. models = [control_models]."""
+def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None, models=None, subagent_model=""):
+    """-> (cwd, argv) of the program for orchestrator / inbox / inspector / executor / watchdog. models = [control_models]. #1215: subagent_model (config control_subagent_model, "" = off) sets CLAUDE_CODE_SUBAGENT_MODEL for the
+    orchestrator/inbox/inspector (not the executor: its Opus tasks name Opus, see docs/roles/EXECUTOR.md)."""
     mc = str(main_checkout)
     hpy = str(Path(mc) / "tools" / "runner" / "handoff.py")     # #1087: absolute: the inspector's cwd is the parent folder, not the repo
     hl = lambda r, p: HANDOFF_LINE.format(role=r, handoff=hpy) + " " + p + (f" The repo is {mc}: run its repo-relative paths from there." if r == "inspector" else "")
@@ -57,7 +58,8 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
     sid = ["--session-id", session_id] if session_id else []   # #924: we know the transcript file of this session
     def cl(role, *rest):
         model, effort = role_model(role, models)
-        return [claude, *sid, "--model", model, *(["--effort", effort] if effort else []), "--remote-control", f"oren-{role}", *rest]
+        sa = ["--settings", json.dumps({"env": {"CLAUDE_CODE_SUBAGENT_MODEL": subagent_model}})] if subagent_model and role != "executor" else []
+        return [claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), "--remote-control", f"oren-{role}", *rest]
     return {"orchestrator": (mc, cl("orchestrator", "--plugin-dir", str(plugin_dir), hl("orchestrator", ORCH_PROMPT))),
             "inbox": (mc, cl("inbox", *pd, hl("inbox", INBOX_PROMPT))),
             "inspector": (str(Path(mc).parent), cl("inspector", *pd, hl("inspector", INSPECTOR_PROMPT))),
@@ -68,11 +70,16 @@ def hc_run_args(name, cwd, argv, space_id=""):
     return ["run", "--bg", "--no-parent", "--outlive-parent", "--name", name, "--cwd", cwd,
             *(["--label", f"herdr.space={space_id}"] if space_id else []), *argv]
 
-SPACE_FALLBACK = {"oren": "Oren control", "oren-workers": "Oren workers"}   # #331: until the owner renames the spaces
+_CF = tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8"))
+# #1211: the configured names first, the old ones (config control_space_old / herdr_space_old) as fallback; #331 the old names' own fallbacks
+SPACE_FALLBACK = {_CF["control_space"]: tuple(_CF["control_space_old"]), _CF["herdr_space"]: tuple(_CF["herdr_space_old"]),
+                  "oren": ("Oren control",), "oren-workers": ("Oren workers",)}
 
 def pick_space(sp, want):
     """Id of space `want` in {name: id}, else of its old name (SPACE_FALLBACK); never creates one. -> id or ''."""
-    return sp.get(want) or sp.get(SPACE_FALLBACK.get(want, ""), "") or ""
+    for n in (want, *SPACE_FALLBACK.get(want, ())):
+        if sp.get(n): return sp[n]
+    return ""
 
 FINISHED = ("finished", "exited")   # #332: the only states that mean the program ended; status 'done' (idle between turns) is NOT one
 
@@ -271,7 +278,7 @@ def _R():
     import runner as R
     return R
 
-def control_space(R): return R.CFG.get("control_space", "oren")
+def control_space(R): return R.CFG["control_space"]
 
 def spaces(R):
     try: return {s.get("name"): s.get("id") for s in json.loads(R.run([R.HERDR_APP, "ls"], timeout=30)[1]).get("spaces", [])}
@@ -289,7 +296,8 @@ def start_control(R, name, space_id=None):
     sid = str(uuid.uuid4()) if name in CONTROL else None
     models = control_models(R)
     cwd, argv = control_argv(name, mc, Path(mc) / "tools" / "mods" / "oren-lanes", shutil.which("claude") or "claude",
-                             sys.executable, R.HERE / "watchdog.py", Path(mc) / "tools" / "mods" / "oren-model", session_id=sid, models=models)
+                             sys.executable, R.HERE / "watchdog.py", Path(mc) / "tools" / "mods" / "oren-model", session_id=sid, models=models,
+                             subagent_model=str(R.CFG.get("control_subagent_model", "") or ""))
     if sid:
         changed = record_session(R.RUNS, name, sid, cwd, model=role_model(name, models))
         if changed:                                   # #1128: a role's model never changes silently
@@ -332,7 +340,8 @@ def record_session(runs, role, session, cwd, now=None, model=None):
     try: d = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError): d = {}
     prev = d.get(role) or {}
-    d[role] = {"session": session, "cwd": str(cwd), "started": now or time.time()}
+    d[role] = {"session": session, "cwd": str(cwd), "started": now or time.time(),
+               "history": (list(dict.fromkeys(x for x in [*(prev.get("history") or []), prev.get("session")] if x and x != session)) + [session])[-50:]}   # #955: the usage table knows old sessions too
     changed = ""
     if model:
         d[role]["model"], d[role]["effort"] = model
@@ -365,7 +374,10 @@ def refresh(role, d):
     try: queue = Path(d["queue"]).read_text(encoding="utf-8") if role == "executor" else ""
     except OSError: queue = ""
     screen = d["hc"]("read", addr)[1] if addr else ""
-    why = busy_reason(role, t.get("status", ""), queue, screen, d.get("patterns"))
+    if d.get("force"):      # #1262: forced (overdue / hard size): only the mid-turn states hold it back, not the screen/queue guess
+        why = f"{role} is {t.get('status')}" if t.get("status", "") in BUSY_STATES else ""
+    else:
+        why = busy_reason(role, t.get("status", ""), queue, screen, d.get("patterns"))
     if why: return 4, f"refresh {role}: busy ({why})"
     live = Path(d["live_file"])
     before = live.stat().st_mtime if live.exists() else None
@@ -393,7 +405,7 @@ def refresh(role, d):
     d["tell"]("orchestrator" if role == "inspector" else "inspector", f"REFRESH: {role} restarted fresh from its handoff")
     return (0 if rc == 0 else 1), line
 
-def refresh_role(R, role):
+def refresh_role(R, role, force=False):
     """The ONE real refresh (#923), used by `recover.py refresh <role>` and by the watchdog's handoff_tick (#924). -> (rc, line)"""
     import handoff
     def find(r):
@@ -406,7 +418,7 @@ def refresh_role(R, role):
         live_file=handoff.live_path(role, R.RUNS), queue=R.CFG.get("executor_queue", ""),
         patterns=R.CFG.get("handoff_busy_patterns", DEFAULT_BUSY_PATTERNS), wait_min=float(R.CFG.get("handoff_wait_min", 5)),
         now=time.time, sleep=time.sleep, tell=lambda to, text: R.hc("send", to, text, timeout=30), log=log,
-        state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles")))
+        state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles"), force=force))
 
 def refresh_cmd(role):
     R = _R()
@@ -437,7 +449,7 @@ def main():
             if herdr_up(): return
     if "--open" in sys.argv:                          # #25: tools/orchestrator.cmd
         for l in open_oren(dict(herdr_up=herdr_up, start_herdr=start_herdr, terminals=terminals, spaces=lambda: spaces(R),
-                                control_space=control_space(R), worker_space=R.CFG.get("herdr_space", "oren-workers"),
+                                control_space=control_space(R), worker_space=R.CFG["herdr_space"],
                                 start=lambda name, sid: start_control(R, name, sid))) or ["everything was running"]:
             print(l)
         return 0
@@ -470,7 +482,7 @@ def main():
         with R.FileLock("recover"):
             recover(dict(runs=R.RUNS, alive=R.pid_alive, boot=boot_time(), cleared=cleared, herdr_up=herdr_up, start_herdr=start_herdr,
                          terminals=terminals, rm=lambda a: R.hc("rm", a, timeout=30), spaces=lambda: spaces(R),
-                         control_space=control_space(R), worker_space=R.CFG.get("herdr_space", "oren-workers"),
+                         control_space=control_space(R), worker_space=R.CFG["herdr_space"],
                          start=lambda name, sid: start_control(R, name, sid), issues=issues, where=R.where_of,
                          lock_held=lambda n: R.FileLock(f"issue-{n}").held_by_other(), reset_merge=reset_merge,
                          relabel=lambda n: R.set_labels(n, add=["ready-for-agent"], remove=["in-progress"]),

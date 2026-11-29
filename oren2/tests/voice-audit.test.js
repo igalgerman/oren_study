@@ -23,8 +23,10 @@ const key = (v, r, t) => 'tts:' + crypto.createHash('sha256').update(v + '|' + (
 const N = s => String(s).replace(/\s+/g, ' ').trim();
 // every Hebrew string literal of the game's source (the pieces of a `template` too): a fixed sentence the game can say
 const NN = s => String(s).replace(/<[^>]+>/g, ' ').replace(/[\u0591-\u05C7]/g, '').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, ' ').replace(/\s+/g, ' ').trim();   // without nikud, tags, emoji
-const SRCN = NN([fs.readFileSync(path.join(L.ROOT, 'index.html'), 'utf8'), ...fs.readdirSync(L.ROOT).filter(f => f.endsWith('.js')).map(f => fs.readFileSync(path.join(L.ROOT, f), 'utf8'))].join('\n'));
-const LITS = [...new Set([fs.readFileSync(path.join(L.ROOT, 'index.html'), 'utf8'), ...fs.readdirSync(L.ROOT).filter(f => f.endsWith('.js')).map(f => fs.readFileSync(path.join(L.ROOT, f), 'utf8'))]
+// #791: the part sources hold the kid-name tokens; the page under test has the dummy name, so the sources get the same
+const KN = require('../cf/tools/kidname.js'), SRC = f => KN.fill(fs.readFileSync(path.join(L.ROOT, f), 'utf8'), KN.dummy());
+const SRCN = NN([fs.readFileSync(path.join(L.ROOT, 'index.html'), 'utf8'), ...fs.readdirSync(L.ROOT).filter(f => f.endsWith('.js')).map(SRC)].join('\n'));
+const LITS = [...new Set([fs.readFileSync(path.join(L.ROOT, 'index.html'), 'utf8'), ...fs.readdirSync(L.ROOT).filter(f => f.endsWith('.js')).map(SRC)]
   .flatMap(src => src.match(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`[^`]*`/g) || []).flatMap(q => q.slice(1, -1).split(/\$\{[^}]*\}/)).filter(x => /[\u05D0-\u05EA]{2}/.test(x)))];
 
 // the fake player: every Audio() of the game voice reports (url, the line being spoken) to node, then plays at once
@@ -60,7 +62,7 @@ const INIT = () => {
   await p.waitForFunction(() => window.__gv && window.__gv.ok, null, { timeout: 10000 });
 
   // the recordings: pregen's own lists (the static pass + the math sentence set), keyed like the site's KV
-  const DATA = { SENT: PG.literal('talents.js', 'SENT'), STORIES: PG.literal('talents.js', 'STORIES'), INTRO: PG.literal('index.html', 'INTRO') };
+  const DATA = PG.data({});   // #791: the built page's lists + pregen's own NAMED lines, with the dummy name like the page
   const stat = await p.evaluate(PG.STATIC, DATA);
   const maths = await p.evaluate(() => window.OREN.mathSpeechList().flatMap(s => window.__ttsParts(window.__fullSpell(s))));
   const REC = new Map();
@@ -103,14 +105,13 @@ const INIT = () => {
       const c1 = await p.evaluate(() => window.__clips.length);
       await p.evaluate(id => { window.OREN.hush(); document.querySelector('#ov').hidden = true; try { window.TAL.ACT[id].run(() => {}); } catch (e) {} }, id).catch(() => {});
       if (!(await p.waitForFunction(n => window.__clips.length > n, c1, { timeout: 4000 }).then(() => 1, () => 0))) silent.push(id); }   // up to 4 s: slow under load
-    // reading practice (TAL.READ_ACT) at a level where Oren reads first may wait silent (auto-read suite): it still needs its 🔊, checked above
+    // reading practice (TAL.READ_ACT) at a level where the kid reads first may wait silent (auto-read suite): it still needs its 🔊, checked above
   }
   // #610 the explore bank on the daily path: the space question the owner met silent (castle/night scene) is read, question then
   // each answer, its 🔊 reads it again, and the sound button is there
   const path610 = {};
   if (HALF === 2) {
-    await ev(`(()=>{const O=window.OREN,T=window.TAL;document.querySelector('#ov').hidden=true;delete T.S().daily;O.showMap();T.S().daily.o=['explore','math','readg','create','calm'];O.showMap();
-      document.querySelector('#sHome .dcard:not(.cont)').click();T.S().daily.t[0]='sky-astro';O.showMap();document.querySelector('#sHome .bigbtn.huge').click();})()`, 600);
+    await ev(`(()=>{const O=window.OREN,T=window.TAL;document.querySelector('#ov').hidden=true;delete T.S().daily;O.showMap();T.chooseDay('explore',null,1);T.S().daily.t[0]='sky-astro';O.showMap();document.querySelector('#sHome .bigbtn.huge').click();})()`, 600);
     const inQuiz = () => p.evaluate(() => !!(window.__quiz && window.__quiz.wrap.isConnected && window.__quiz.wrap.querySelector('.qq')));
     let c0 = 0; for (let k = 0; k < 12 && !(await inQuiz()); k++) { c0 = await p.evaluate(() => window.__clips.length); await ev(`window.EXPLORE2.step()`, 300); }
     await sleep(900);   // auto-read after the screen settles
@@ -183,7 +184,7 @@ const INIT = () => {
   ok('the fake player heard every screen: every activity of this half opened, the game spoke', nAct === nWant && nAct >= 50 && clips.length >= 80, `activities=${nAct}/${nWant} clips=${clips.length} lines=${lines.size} ` + notRun.slice(0, 5).join(' | '));
   ok('#610 every activity screen has the 🔊 replay and the sound button', !noBtn.length, noBtn.slice(0, 6).join(' | '));
   const RA = new RegExp(await p.evaluate(() => window.TAL.READ_ACT.source)), mute = silent.filter(id => !RA.test(id));
-  ok('#610 every activity screen says something when it opens (opened again alone first; reading practice where Oren reads first excepted)', !mute.length, mute.join(' '));
+  ok('#610 every activity screen says something when it opens (opened again alone first; reading practice where the kid reads first excepted)', !mute.length, mute.join(' '));
   if (HALF === 2) ok('#610 explore question on the daily path: read by itself (question, then each answer), its 🔊 reads it again, the top-bar 🔊 and the sound button are there; עֶזְרָה is said aloud (here and on a reading question)', path610.ok, JSON.stringify(path610));
   ok('every clip is asked for while a line is spoken (the speech queue)', !noLine.length, uniq(noLine).slice(0, 5).join(' | '));
   ok('every clip belongs to the line being spoken', !wrongLine.length, uniq(wrongLine).slice(0, 5).join(' | '));

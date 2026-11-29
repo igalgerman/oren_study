@@ -1,4 +1,4 @@
-/* ===== HELP LADDER — automatic help when Oren is stuck (no help button) =====
+/* ===== HELP LADDER — automatic help when the kid is stuck (no help button) =====
    Stuck = 2 wrong answers on the same question, or a long idle (cfg.idle, 25s).
    Ladder: 1 small tip → 2 picture with animation → 3 a similar question solved together, step by step, with voice
            → 4 a new similar question he solves alone (only this one earns the star) → if that fails too: call a parent.
@@ -509,7 +509,7 @@ function stop(keepPend){if(S){clearTimeout(S.idleT);clearTimeout(S.exT);hidePane
 const BT={lbl:'עֶזְרָה',clue:'רֶמֶז',offer:'צָרִיךְ עֶזְרָה? הִנֵּה רֶמֶז',elim:'הוֹרַדְתִּי תְּשׁוּבוֹת שֶׁלֹּא מַתְאִימוֹת.',again:'הַקְשֵׁב שׁוּב לַשְּׁאֵלָה וְחַשֵּׁב.',ans:'הַתְּשׁוּבָה הִיא',here:'הִנֵּה הַתְּשׁוּבָה'};
 function button(host,o){if(!host)return null;o=o||{};(host.isConnected?document:host).querySelectorAll('.helpq').forEach(x=>x.remove());/* a late timer of a closed screen never takes the live button away */
   const w=el('helpq'),box=el('helpbox');const b=btn('helpbtn','<span class="hq-i" aria-hidden="true">?</span><span>'+BT.lbl+'</span>',()=>tap(false));
-  box.hidden=true;w.append(b,box);/* #616 Oren's small skip, under help (pday.js decides if it shows: the parent's setting and the day's limit) */
+  box.hidden=true;w.append(b,box);/* #616 the kid's small skip, under help (pday.js decides if it shows: the parent's setting and the day's limit) */
   const PD=window.PDAY,sk=PD&&PD.skipBtn?PD.skipBtn({skip:o.skip,first:o.first}):null;if(sk)w.insertBefore(sk,box);if(o.before&&o.before.parentNode===host)host.insertBefore(w,o.before);else host.appendChild(w);
   let n=0;const show=(html,voice)=>{box.hidden=false;box.innerHTML=html;box.classList.remove('in');void box.offsetWidth;box.classList.add('in');say(voice||html);};
   function tap(auto){if(n>=2||!w.isConnected)return;n++;track({h:'btn',n,auto:auto?1:0});
