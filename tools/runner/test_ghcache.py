@@ -571,4 +571,167 @@ B.STATE.unlink(missing_ok=True)
 B.observe("app", 1500, 5000, now=NOW + 8000)
 assert B.allow("x", now=NOW + 8001)[0] and not B.allow("x", now=NOW + 8002)[0] and B.pct(now=NOW + 8002) == 30, "gap persisted next to the readings"
 print("ok #1104 budget guard: levels, slow-down, merger priority, rate log")
+
+# ---------- #1102: conditional requests (ETag / 304) for every repeated REST read ----------
+import shutil, io
+B.STATE.unlink(missing_ok=True)                                      # the #1104 tests above left a 'slow' reading behind
+def etag_srv(pages, fail=None):
+    """A fake GitHub REST endpoint behind `gh api -i`: pages = {n: body}; an If-None-Match that equals the page's current ETag -> 304 (gh: rc 1,
+    'gh: HTTP 304'), else 200 with ETag + Link rel=next. Records the conditions it saw, per page."""
+    class S: pass
+    s = S(); s.pages, s.seen, s.etag, s.fail = pages, [], {n: f'"e-{n}-1"' for n in pages}, fail
+    def bump(n, body): s.pages[n] = body; s.etag[n] = '"e-%d-%d"' % (n, len(s.seen) + 1000 + len(body))
+    s.bump = bump
+    def fn(cmd):
+        args = cmd[2:]
+        cond = next((args[i + 1].split(": ", 1)[1] for i, a in enumerate(args) if a == "-H" and args[i + 1].startswith("If-None-Match")), None)
+        url = next(a for a in args if a.startswith("repos/"))
+        n = int(re.search(r"[?&]page=(\d+)", url)[1]) if re.search(r"[?&]page=(\d+)", url) else 1
+        s.seen.append((n, cond, "--paginate" in args, "-i" in args))
+        if s.fail: return s.fail(cmd, cond)
+        hdr = f'etag: {s.etag[n]}\r\ncontent-type: application/json\r\n'
+        if cond == s.etag[n]: return 1, f"HTTP/2.0 304 Not Modified\r\n{hdr}\r\ngh: HTTP 304"
+        if n + 1 in s.pages: hdr += f'link: <https://api.github.com/{url.split("?")[0]}?page={n + 1}>; rel="next"\r\n'
+        return 0, f"HTTP/2.0 200 OK\r\n{hdr}\r\n{s.pages[n]}"
+    return s, fn
+
+def rd(cmd, fn, who="app", now=NOW + 9000, alt=None):
+    c = list(cmd); before = list(c)
+    rc, out = G.call(c, lambda: fn(c), now=now, who=who, alt=alt)
+    assert c == before, "call() restores the command it was given"
+    return rc, out
+
+U = f"repos/{R}/issues/77/comments"
+srv, fn = etag_srv({1: '[{"id":1}]'})
+shutil.rmtree(G.ETAGS, ignore_errors=True)
+assert rd(["gh", "api", U], fn) == (0, '[{"id":1}]'), "first read: 200, the body without the -i headers"
+assert srv.seen == [(1, None, False, True)], srv.seen
+assert rd(["gh", "api", U], fn) == (0, '[{"id":1}]') and srv.seen[-1][1] == '"e-1-1"', "second read sends If-None-Match; a 304 returns the stored body, rc 0"
+srv.bump(1, '[{"id":1},{"id":2}]')
+assert rd(["gh", "api", U], fn) == (0, '[{"id":1},{"id":2}]'), "a 200 replaces the stored copy"
+assert rd(["gh", "api", U], fn) == (0, '[{"id":1},{"id":2}]') and srv.seen[-1][1] == srv.etag[1], "...and the next 304 serves the new one"
+print("ok #1102 ETag: 200 stores, 304 serves the stored body, a 200 replaces it")
+
+# the same read with --jq: the stored copy is the caller's own (post-jq) output; another command line is another entry
+srv2, fn2 = etag_srv({1: '[{"id":5}]'})
+J = ["gh", "api", f"repos/{R}/issues/78/comments", "--jq", ".[].id"]
+assert rd(J, lambda c: (0, "HTTP/2.0 200 OK\r\netag: \"j1\"\r\n\r\n5") if not any("If-None-Match" in a for a in c) else (1, "HTTP/2.0 304 Not Modified\r\netag: \"j1\"\r\n\r\ngh: HTTP 304")) == (0, "5")
+assert rd(J, lambda c: (0, "WRONG") if not any("If-None-Match" in a for a in c) else (1, "HTTP/2.0 304 Not Modified\r\netag: \"j1\"\r\n\r\ngh: HTTP 304")) == (0, "5"), "--jq read: 304 returns the stored jq output"
+assert rd(["gh", "api", f"repos/{R}/issues/78/comments", "--jq", ".[].body"], lambda c: (0, "HTTP/2.0 200 OK\r\netag: \"j1\"\r\n\r\nB")) == (0, "B"), "a different --jq is a different entry"
+
+# per identity: the owner login has its own ETag (an App ETag is not sent as the owner)
+srv3, fn3 = etag_srv({1: "[]"})
+U3 = f"repos/{R}/issues/79/comments"
+rd(["gh", "api", U3], fn3, who="app"); rd(["gh", "api", U3], fn3, who="owner")
+assert [x[1] for x in srv3.seen] == [None, None], "the owner's first read is unconditional"
+rd(["gh", "api", U3], fn3, who="owner"); rd(["gh", "api", U3], fn3, who="app")
+assert all(x[1] for x in srv3.seen[2:]), "each identity then sends its own condition"
+print("ok #1102 ETag: per --jq command line and per identity")
+
+# paged read (--paginate): one request per page, each with its own ETag; 304 on all pages returns all pages; one changed page is read again
+srv4, fn4 = etag_srv({1: '[{"id":1}]', 2: '[{"id":2}]', 3: '[{"id":3}]'})
+P = ["gh", "api", f"repos/{R}/issues/80/comments", "--paginate"]
+rc, out = rd(P, fn4)
+assert (rc, out) == (0, '[{"id":1},{"id":2},{"id":3}]'), (rc, out)    # like gh --paginate: the pages of a JSON array are ONE array
+assert [x[0] for x in srv4.seen] == [1, 2, 3] and not any(x[2] for x in srv4.seen), "one request per page, never --paginate (an ETag is per page)"
+srv4.seen.clear()
+assert rd(P, fn4) == (0, '[{"id":1},{"id":2},{"id":3}]') and all(x[1] for x in srv4.seen) and len(srv4.seen) == 3, "all pages 304 -> all pages from the store"
+srv4.bump(3, '[{"id":3},{"id":4}]')                                  # only the LAST page changes (a new comment): page 1 stays 304
+srv4.seen.clear()
+assert rd(P, fn4) == (0, '[{"id":1},{"id":2},{"id":3},{"id":4}]'), "a changed last page is never hidden by an unchanged first page"
+assert rd(P, fn4)[1].endswith('{"id":3},{"id":4}]')
+JP = P + ["--jq", ".[].id"]                                         # --paginate --jq: gh joins the per-page jq outputs
+srv4b, fn4b = etag_srv({1: "1\n", 2: "2\n"}); shutil.rmtree(G.ETAGS, ignore_errors=True)
+assert rd(JP, fn4b) == (0, "1\n2\n") and rd(JP, fn4b) == (0, "1\n2\n") and srv4b.seen[-1][1], "paged --jq read: per-page outputs joined, 304 from the store"
+# a last page of exactly 100 items is not stored: the 101st item would open page 2 without changing this page
+full = ", ".join('{"id":%d}' % k for k in range(100))
+srv4c, fn4c = etag_srv({1: "[" + full + "]"}); shutil.rmtree(G.ETAGS, ignore_errors=True)
+rd(P, fn4c); srv4c.seen.clear(); rd(P, fn4c)
+assert srv4c.seen[0][1] is None, "a possibly full last page is always read again"
+print("ok #1102 ETag: paged read keeps an ETag and a body per page")
+
+# a missing or broken stored copy never serves old data: the read is made again without the condition
+srv5, fn5 = etag_srv({1: '[{"id":9}]'})
+U5 = ["gh", "api", f"repos/{R}/issues/81/comments"]
+rd(U5, fn5)
+for f in G.ETAGS.glob("*.json"): f.write_text("{not json", encoding="utf-8")
+srv5.seen.clear()
+assert rd(U5, fn5) == (0, '[{"id":9}]') and srv5.seen[0][1] is None, "a broken stored copy: read plain"
+srv5.seen.clear(); rd(U5, fn5)
+assert srv5.seen[0][1], "...and it is stored again"
+def vanish(cmd, cond):                                               # the copy disappears between the condition and the 304
+    for f in G.ETAGS.glob("*.json"): f.unlink()
+    vanish.n = getattr(vanish, "n", 0) + 1
+    return (1, 'HTTP/2.0 304 Not Modified\r\netag: "e-1-1"\r\n\r\ngh: HTTP 304') if cond else (0, 'HTTP/2.0 200 OK\r\netag: "e-1-1"\r\n\r\n[{"id":9}]')
+srv5.fail = vanish; srv5.seen.clear()
+assert rd(U5, fn5) == (0, '[{"id":9}]') and [x[1] is None for x in srv5.seen] == [False, True], "a 304 without a stored copy: read again without the condition"
+srv5.fail = None
+# a 304 we did not ask for is not data
+srv5.fail = lambda cmd, cond: (1, 'HTTP/2.0 304 Not Modified\r\n\r\ngh: HTTP 304') if not cond else (0, 'HTTP/2.0 200 OK\r\n\r\n[{"id":10}]')
+shutil.rmtree(G.ETAGS, ignore_errors=True)
+rc, out = rd(U5, fn5)
+assert rc == 1 and "304" in out and "[{" not in out, "a 304 with nothing stored is returned as the error it is (never as data)"
+srv5.fail = None
+print("ok #1102 ETag: missing / broken stored copy -> unconditional read")
+
+# an error answer to a conditional read is never old data: read again without the condition and give that answer
+srv6, fn6 = etag_srv({1: '[{"id":1}]'})
+U6 = ["gh", "api", f"repos/{R}/issues/82/comments"]
+rd(U6, fn6)
+def boom(cmd, cond):
+    return (1, "HTTP/2.0 500 Server Error\r\n\r\n{}\ngh: HTTP 500") if cond else (1, "gh: Not Found (HTTP 404)")
+srv6.fail = boom; srv6.seen.clear()
+assert rd(U6, fn6) == (1, "gh: Not Found (HTTP 404)"), "the caller gets the plain read's answer (no headers, no old body)"
+assert [x[1] is None for x in srv6.seen] == [False, True], srv6.seen
+srv6.fail = None; srv6.seen.clear(); rd(U6, fn6)
+assert srv6.seen[0][1] is None, "an error clears the stored copy: the next read is plain again"
+# a rate-limit answer is still a rate limit (retried by call() as before), the body without headers
+rl = etag_srv({1: "[]"})[0]; n_rl = []
+def rl_fn(cmd):
+    n_rl.append(1)
+    return (1, 'HTTP/2.0 403 Forbidden\r\n\r\n{"message":"API rate limit exceeded"}\ngh: API rate limit exceeded (HTTP 403)') if len(n_rl) == 1 else (0, 'HTTP/2.0 200 OK\r\netag: "r1"\r\n\r\n[]')
+c = ["gh", "api", f"repos/{R}/issues/83/comments"]
+assert G.call(c, lambda: rl_fn(c), now=NOW + 9100, sleep=lambda s: None, who="app") == (0, "[]") and len(n_rl) == 2
+print("ok #1102 ETag: an error answer never serves old data; a rate limit is still retried")
+
+# owner-gate / answer-record reads see a new comment on the next read
+srv7, fn7 = etag_srv({1: '[{"id":1,"body":"q"}]'})
+U7 = ["gh", "api", f"repos/{R}/issues/84/comments"]
+with G.gate_read():
+    assert rd(U7, fn7)[1] == '[{"id":1,"body":"q"}]'
+    srv7.bump(1, '[{"id":1,"body":"q"},{"id":2,"body":"OWNER ANSWER: yes"}]')
+    assert rd(U7, fn7)[1].endswith('"OWNER ANSWER: yes"}]'), "a new comment is on the next read (the server's 304 only when nothing changed)"
+    assert rd(U7, fn7)[1].endswith('"OWNER ANSWER: yes"}]')
+print("ok #1102 ETag: gate and answer-record reads see a new comment at once")
+
+# what is NOT conditional: writes, GraphQL, the free rate_limit read, gh issue/pr commands, a caller's own -i / -H / --input
+for cmd in (["gh", "api", "graphql", "-f", "query=query{viewer{login}}"], ["gh", "api", "rate_limit"], ["gh", "issue", "view", "5", "--json", "title"],
+            ["gh", "api", "-X", "POST", f"repos/{R}/issues/9/comments", "-f", "body=x"], ["gh", "api", "-i", f"repos/{R}/issues/9"],
+            ["gh", "api", "-H", "Accept: x", f"repos/{R}/issues/9"], ["gh", "api", f"repos/{R}/issues/9", "--input", "-"]):
+    seen = []
+    G.call(list(cmd), lambda c=cmd: (seen.append(list(c)), (0, "x"))[1], now=NOW + 9200)
+    assert seen == [cmd] or cmd[:3] == ["gh", "issue", "view"], ("must run exactly as given", cmd, seen)
+print("ok #1102 ETag: only plain REST GET reads are conditional")
+
+# #1086 per-reader counts: 200 and 304 calls apart, saved calls per reader
+import budget as B2
+G.CALLS.write_text("", encoding="utf-8")
+srv8, fn8 = etag_srv({1: "[]"})
+U8 = ["gh", "api", f"repos/{R}/issues/85/comments"]
+old = sys.argv[0]; sys.argv[0] = "watchdog.py"
+try:
+    for k in range(4): rd(U8, fn8, now=NOW + 9300 + k)
+    sys.argv[0] = "merge.py"; rd(U8, fn8, now=NOW + 9310)
+finally: sys.argv[0] = old
+by = G.saved_by_reader(NOW + 9000, NOW + 9400)
+assert by == {"watchdog": (1, 3), "merge": (0, 1)}, by
+assert all(t for t, *_ in G._calls()) and len(G._calls()) == 1, "calls/min and the rate log count only the calls that count against the limit (200s)"
+assert "watchdog: 1 counted, 3 saved (304)" in G.saved_report(NOW + 9000, NOW + 9400) and "saved 75%" in G.saved_report(NOW + 9000, NOW + 9400), G.saved_report(NOW + 9000, NOW + 9400)
+B2.LOG.unlink(missing_ok=True)
+line = B2.log_line(G._calls(), NOW + 9400, saved=G._saved_calls())
+assert "readers: watchdog:api=1" in line and "304: merge:api=1 watchdog:api=3" in line, line
+import budget_watch as BW
+assert BW.week_stats({}, [line], NOW + 9401)[0] == 1, "the weekly call count ignores the 304 group"
+print("ok #1102 per-reader counts: 200 and 304 calls apart")
+
 print("ALL ghcache tests passed")

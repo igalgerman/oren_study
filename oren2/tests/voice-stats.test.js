@@ -24,7 +24,7 @@ const INIT = () => {
   window.__played = [];
   window.__N = s => String(s).replace(/[\u0591-\u05C7]/g, '').replace(/\s+/g, ' ').trim();
   window.Audio = function (url) {
-    const a = this; a.src = url; a.paused = true; a.ended = false; a.error = null;
+    const a = this; a.src = url; a.paused = true; a.ended = false; a.error = null; a.duration = 2;
     const t = decodeURIComponent((/[?&]t=([^&]*)/.exec(url) || [])[1] || '');
     // #404 __req: every audio request by its text; FLAKY fails the first try only; __fixed: MISSING texts the server now has
     //      (texts compared without nikud: the audio URL carries the respelled text)
@@ -328,6 +328,30 @@ const INIT = () => {
     ok('missing report: all recorded -> 0', z.code === 0 && /^missing=0$/m.test(z.out) && /0 of 25 /.test(z.log), z.out.trim());
     const e = run(fs.mkdtempSync(path.join(os.tmpdir(), 'vmiss-')));
     ok('missing report: no sentence list yet -> says so, exits 0', e.code === 0 && /no sentence list/.test(e.log) && !/^missing=/m.test(e.out), e.log.trim() + ' | ' + e.out.trim()); }
+  // #1074 per clip: id, expected and real length, replays, wait; the parent's "bad voice" button marks only the tapped words (synthetic text only)
+  { const { ctx, p } = await open('https://oren.test');
+    await p.waitForFunction(() => window.__gv && window.__gv.ok, null, { timeout: 8000 });
+    await p.evaluate(() => { window.__fast = false; });
+    const T1 = 'כֶּלֶב גָּדוֹל רָץ', T2 = 'חָתוּל קָטָן';
+    ok('#1074 no clip yet: nothing to mark', await p.evaluate(() => !window.__clip.last));
+    await speak(p, T1); await sleep(300); await speak(p, T1); await sleep(300); await speak(p, T2); await sleep(300);
+    const cl = await p.evaluate(() => window.__EV.buf.filter(e => e.k === 'clip').map(e => ({ ...e })));
+    ok('#1074 every played clip logs one clip event', cl.length === 3, JSON.stringify(cl));
+    ok('#1074 a clip event has id, expected and real length, wait and replays', cl.every(e => e.sn && typeof e.exp === 'number' && typeof e.real === 'number' && e.real >= 0 && typeof e.wait === 'number' && e.wait >= 0 && typeof e.rep === 'number'), JSON.stringify(cl));
+    ok('#1074 the same clip played again: same id, replay count 0 then 1; another clip has its own id', cl[0].sn === cl[1].sn && cl[0].rep === 0 && cl[1].rep === 1 && cl[2].sn !== cl[0].sn && cl[2].rep === 0, JSON.stringify(cl));
+    ok('#1074 the clip event carries no text (only the id)', cl.every(e => Object.entries(e).every(([k, v]) => typeof v === 'number' || ['s', 'k', 'sn'].includes(k))), JSON.stringify(cl));
+    ok('#1074 the last clip is remembered for the parent button', await p.evaluate(t => window.__clip.last.t === t, T2));
+    const sent = []; p.on('request', r => { if (/\/api\/tts\/listen\/marks/.test(r.url())) sent.push(JSON.parse(r.postData() || '[]')); });
+    await p.evaluate(() => window.TAL.parentPanel('voice')); await sleep(300);
+    await p.evaluate(() => document.querySelectorAll('#sPar details').forEach(d => { d.open = true; })); await sleep(200);
+    const btn = p.locator('#sPar button', { hasText: 'הקול האחרון לא נשמע טוב' }); ok('#1074 the parent voice section has the bad-voice button', await btn.count() === 1);
+    await btn.click(); await sleep(150);
+    const words = await p.locator('#sPar .vword').allTextContents();
+    ok('#1074 the last clip is shown word by word', words.join(' ') === T2, JSON.stringify(words));
+    await p.locator('#sPar .vword').nth(1).click();
+    await p.locator('#sPar .vbad button', { hasText: 'שליחה' }).click(); await sleep(300);
+    ok('#1074 only the tapped word is marked bad (same marks as the listen round)', sent.length === 1 && sent[0].length === 1 && sent[0][0].ok === false && sent[0][0].t === T2 && JSON.stringify(sent[0][0].w) === JSON.stringify(['קָטָן']), JSON.stringify(sent));
+    await ctx.close(); }
   await b.close();
   // #396: no code starts the browser's own speech directly; only browserSay (the offline fallback) may, once
   const VS = require('./voicescan');

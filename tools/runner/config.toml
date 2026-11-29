@@ -18,6 +18,7 @@ governor_ceiling = 24           # sanity ceiling against bugs only (owner 28 Nov
 burn_fit_min_points = 3         # #988: week-% the week must move after the reset before burn_fit fits (priors until then)
 governor_floor = 2              # #1134: while work is ready the lane count never ends below this (last step); the week hard stops still apply
 governor_week_stop = 97         # #698 owner 28 Nov: week at/above this %: no new run (runs in flight finish) until the weekly reset
+ai_governor = true              # #1137 break-glass: false = no AI overlay on the lane plan (the core plan + your --lanes-mode override alone)
 express_lanes = 4               # #72: extra lanes for issues labelled express (owner-approved), on top of the local + remote lanes (26 Nov: 2; owner 28 Nov #918: 4, speed)
 max_core = 8                    # owner 28 Nov (#950): first keep 5 (#828), then "Yes, 8" in the chat
 worktree_prefix = "C:/work/Oren_study/wt-"
@@ -102,8 +103,8 @@ control_frozen_min = 30         # status working AND the screen unchanged this l
 control_error_patterns = ["limit reached", "usage limit", "rate.?limit", "overloaded", "api error", "please run /login", "(login|session|token|authentication) (has )?expired", "invalid api key", "credit balance is too low"]   # regexes on the last 12 screen lines
 
 # #872 owner console mirror (console_mirror.py): open questions + notices go to the console API (D1, #869) on watchdog ticks (changed, and at least every 10 min).
-# keys + url: ~/.oren/console.json {"url", "push_key", "read_key"} (outside the repo). console_answers = false: mirror only (shadow); true: new D1 answers are pulled into qwin.answer.
-console_answers = false
+# keys + url: ~/.oren/console.json {"url", "push_key", "read_key"} (outside the repo). console_answers = false: mirror only (shadow, the way back); true (#971): new D1 answers are pulled into qwin.answer and a chat answer needs the card's 10 min undo.
+console_answers = true
 console_project = "oren"
 # #887 console messages (console.py): the owner's confirmed new tasks / notes to the inspector from the chat. false = shadow (queued rows wait,
 # nothing is sent to any session); true = delivered with hc send (a project without `inbox` below gets its issue created, label needs-triage).

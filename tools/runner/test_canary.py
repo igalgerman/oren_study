@@ -57,7 +57,7 @@ class GH:
         if cmd[:3] == ["gh", "label", "create"]: return 0, ""
         if cmd[:3] == ["gh", "issue", "list"] and "canary" in cmd:
             old = [{"number": n, "state": "OPEN", "title": f"Canary 2026-11-2{n % 10} 10:00"} for n in self.leftovers]
-            roll = [{"number": 401, "state": self.issue["state"], "title": C.TITLE}] if self.issue else []
+            roll = [{"number": 401, "state": self.issue["state"], "title": C.TITLE, "labels": self.issue["labels"]}] if self.issue else []
             return 0, json.dumps(old + roll)
         if cmd[:3] == ["gh", "issue", "list"] and "P0" in cmd: return 0, json.dumps(self.p0)
         if cmd[:3] == ["gh", "issue", "create"] and "P0" in cmd[cmd.index("--label") + 1]:
@@ -127,6 +127,25 @@ assert st["run"]["at"] == {}, st["run"]
 gh.pr, gh.verdict, gh.pr_at = "OPEN", "", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(T0 + 6 * 3600 + 8 * M))
 tick(gh, st, T0 + 6 * 3600 + 10 * M)
 assert set(st["run"]["at"]) == {"start", "pr"}, st["run"]
+
+# #1162: a request while a canary still runs (state lost, e.g. a watchdog restart) is queued, not applied: no reset of the
+# running issue, no 'start late'; when the running one is finished the queued one reopens the issue.
+gh, st, said[:] = GH(), {}, []
+tick(gh, st, T0)
+gh.issue["labels"] = [{"name": "in-progress"}]
+st2 = {}                                   # a second watchdog state that knows nothing of the run
+n_edits = len(gh.writes("gh", "issue", "edit"))
+tick(gh, st2, T0 + 7 * M)                  # 'first run' is due again for it
+assert len(gh.writes("gh", "issue", "edit")) == n_edits, "a running canary issue is not reset by a second request"
+assert not st2.get("run") and st2.get("queued"), st2
+assert said == [], said
+tick(gh, st2, T0 + 10 * M)
+assert len(gh.writes("gh", "issue", "edit")) == n_edits and not st2.get("run"), "still queued while it runs"
+gh.issue["state"], gh.issue["labels"] = "CLOSED", []      # the first run finished and closed the issue
+tick(gh, st2, T0 + 14 * M)
+assert gh.writes("gh", "issue", "reopen") and st2["run"]["n"] == 401 and not st2.get("queued"), "the queued request runs after it"
+assert len(gh.writes("gh", "issue", "edit")) == n_edits + 1
+assert said == [], said
 
 # #538: two ticks 10 min apart (a tooling merge in between) -> one canary
 gh, st, said[:] = GH(), {}, []

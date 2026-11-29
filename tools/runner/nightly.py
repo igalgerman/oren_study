@@ -58,6 +58,8 @@ HANDOFF-ORCHESTRATOR:
 {trends}
 --- ETA hit/miss (#951) ---
 {eta}
+--- console topics refresh (#949) ---
+{topics}
 --- ai_observer.last ---
 {observer}
 --- orchestrator / inspector transcripts (tails) ---
@@ -112,6 +114,12 @@ def models_line_now(now=None):
         import stats
         return stats.models_line(stats.models_data(stats.read_events(R.RUNS / "stats.jsonl"), stats.issue_labels(), now), now)
     except Exception as e: return f"MODELS: unavailable ({e!r})"
+
+def topics_line():
+    """#949: how many times the console topics view was rebuilt, and the model tokens it used (always 0)."""
+    try:
+        import topics; return topics.summary_line()
+    except Exception as e: return f"TOPICS: unavailable ({e!r})"
 
 def eta_line():
     """#951: hit/miss of the ETAs eta.py gave."""
@@ -197,7 +205,7 @@ def build_prompt(now):
     date = time.strftime("%Y-%m-%d", time.localtime(now))
     return PROMPT.format(date=date, repo=R.REPO, max=MAX_PROPOSALS, runner=today_lines(_read(R.RUNS / "runner.log"), date),
                          watchdog=today_lines(_read(R.RUNS / "watchdog.log"), date), stats=stats_today(_read(R.RUNS / "stats.jsonl"), now - 86400),
-                         trends=trends_summary(now), eta=eta_line(), observer=_read(R.RUNS / "ai_observer.last").strip() or "(none)", transcripts=transcripts(now))
+                         trends=trends_summary(now), eta=eta_line(), topics=topics_line(), observer=_read(R.RUNS / "ai_observer.last").strip() or "(none)", transcripts=transcripts(now))
 
 def command():
     m, eff = R.floors("retro", MODEL)    # #714

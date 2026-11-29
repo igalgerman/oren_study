@@ -68,9 +68,10 @@ def allow(reader, who=None, now=None):
     d["_last"] = {**last, reader: now}; _save(d)
     return True, ""
 
-def log_line(calls, now=None, who=None):
+def log_line(calls, now=None, who=None, saved=None):
     """Append one rate-log line at most every 5 min and drop lines older than 14 days.
-    calls = [(ts, who, caller, endpoint)] (ghcache._calls()). Returns the line written or None."""
+    calls = [(ts, who, caller, endpoint)] (ghcache._calls()). saved (#1102) = the same for the 304 answers: they are a separate group
+    `304: reader=n`, never part of the counted `readers:` group. Returns the line written or None."""
     now = time.time() if now is None else now
     try: last = float(LOG.read_text(encoding="utf-8").splitlines()[-1].split()[0])
     except (OSError, IndexError, ValueError): last = 0
@@ -80,8 +81,12 @@ def log_line(calls, now=None, who=None):
         if now - LOG_EVERY <= t <= now + 1: per[caller] = per.get(caller, 0) + 1
     d = _readings(_load())
     p = pct(who, now)
+    sv = {}
+    for t, _w, caller, _e in saved or ():
+        if now - LOG_EVERY <= t <= now + 1: sv[caller] = sv.get(caller, 0) + 1
     line = (f"{now:.0f} {level(who, now)} {'?' if p is None else p}% " + ",".join(f"{k}={v[0]}/{v[1]}" for k, v in sorted(d.items()))
-            + " readers: " + (" ".join(f"{k}={n}" for k, n in sorted(per.items())) or "none"))
+            + " readers: " + (" ".join(f"{k}={n}" for k, n in sorted(per.items())) or "none")
+            + (" 304: " + " ".join(f"{k}={n}" for k, n in sorted(sv.items())) if sv else ""))
     try:
         RUNS.mkdir(parents=True, exist_ok=True)
         keep = [l for l in LOG.read_text(encoding="utf-8").splitlines() if _fresh(l, now)] if LOG.exists() else []

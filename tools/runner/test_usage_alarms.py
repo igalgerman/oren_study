@@ -79,3 +79,16 @@ f, _ = ev(gv(week_projected=212.0, b0=1.22, burn_b=0.0), busy=4); t = dict((r, t
 assert "212%" in t and "measured burn" in t, t
 f, _ = ev(gv(), busy=10, h=hist(0.5)); assert "prior burn" in dict((r, t) for r, t, _ in f)["OVERUSE"]
 print("ok #1116")
+
+# #1137 STOPPED: ready work and 0 running for 15 min (also with 0 lanes, where IDLE can never fire)
+assert U.CFG["stopped_min"] == 15
+for lanes in (0, 4):
+    f, st = evl((3, 0, lanes), {}, T0); assert "STOPPED" not in names(f)
+    f, st = evl((3, 0, lanes), st, T0 + 14 * 60); assert "STOPPED" not in names(f)
+    f, st = evl(None, st, T0 + 14 * 60 + 30); assert "STOPPED" not in names(f) and "stopped_since" in st   # GitHub unreadable once: the clock stays
+    f, st = evl((3, 0, lanes), st, T0 + 15 * 60); assert "STOPPED" in names(f), f
+    t = dict((r, t) for r, t, _ in f)["STOPPED"]; assert "3 issue(s)" in t and f"{lanes} lanes" in t and "Fix:" in t, t
+    f, st = evl((3, 0, lanes), st, T0 + 40 * 60); assert "STOPPED" in names(f) and "IDLE" not in names(f), f   # one alarm, not two
+    f, st = evl((3, 1, lanes), st, T0 + 41 * 60); assert "STOPPED" not in names(f) and "stopped_since" not in st
+f, st = evl((0, 0, 4), {}, T0); f, st = evl((0, 0, 4), st, T0 + 60 * 60); assert "STOPPED" not in names(f)    # nothing ready
+print("ok #1137 stopped alarm")

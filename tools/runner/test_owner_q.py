@@ -520,3 +520,47 @@ try:
     OQ.gate_read(5, backoff=(), sleep=slept.append); assert slept, "outside a pass it still waits for the reset (#911)"
 finally: ghcache.reset_wait, OQ.GH = _rw, _gh
 print("ok owner_q #911 gate_read does not wait inside a pass")
+
+# #1117: a pending question whose issue is closed is dropped on the next flush; an unreadable issue keeps it; `drop KEY reason`
+OQ.LOG = tmp / "owner_q.log"
+class St(FakeGH):
+    """issue view --json state: per-issue answer; `down` = gh failure."""
+    def __init__(self, states): super().__init__(); self.states, self.down = states, False
+    def __call__(self, *a, **kw):
+        if a[:2] == ("issue", "view") and "state" in a:
+            if self.down: return 1, "API rate limit exceeded"
+            n = int(a[2]); return (0, json.dumps({"state": self.states[n]})) if n in self.states else (1, "not found")
+        return 1, "network"          # every post fails: the entries stay pending
+def _pend(*ws):
+    s = OQ._state(); s["pending"] = [{"window": w, "question": "QUESTION: " + w, "tail": "", "gates": []} for w in ws]; OQ._save(s)
+    return [OQ.key_of(w, "QUESTION: " + w) for w in ws]
+def _left(): return [p["window"] for p in OQ._state().get("pending", [])]
+OQ.LOG.unlink(missing_ok=True)
+k744, k745, kx = _pend("issue-744", "#745", "orchestrator")
+OQ.flush_pending(St({744: "CLOSED", 745: "OPEN"}))
+assert _left() == ["#745", "orchestrator"], _left()       # closed issue dropped; open one and one with no issue ref kept
+assert k744 in OQ.LOG.read_text(encoding="utf-8") and "#744" in OQ.LOG.read_text(encoding="utf-8"), "the drop is logged with key and issue"
+down = St({744: "CLOSED", 745: "CLOSED"}); down.down = True
+OQ.flush_pending(down)
+assert _left() == ["#745", "orchestrator"], "gh failure / rate limit: nothing dropped"
+OQ.flush_pending(St({}))
+assert _left() == ["#745", "orchestrator"], "issue not found: nothing dropped"
+OQ.flush_pending(St({745: "CLOSED"}))
+assert _left() == ["orchestrator"], _left()
+# drop KEY reason
+s = OQ._state(); s["pending_answers"] = [{"n": 5, "text": "x <!-- owner-answer:abcdef012345 -->", "at": 1}]; s["posted"] = ["abcdef012345"]; OQ._save(s)
+before = {k: v for k, v in OQ._state().items() if k != "pending"}
+assert OQ.main(["drop", "ffffffffffff", "no such key"]) != 0, "unknown key exits non-zero"
+assert _left() == ["orchestrator"]
+assert OQ.main(["drop", kx, "moot"]) == 0 and _left() == [] and kx in OQ.LOG.read_text(encoding="utf-8") and "moot" in OQ.LOG.read_text(encoding="utf-8")
+assert {k: v for k, v in OQ._state().items() if k != "pending"} == before, "drop never touches answers, records or posted keys"
+assert OQ.main(["drop", "abcdef012345", "answer key"]) != 0 and OQ._state()["pending_answers"], "an answer key is not a pending question"
+_pend("orchestrator")
+assert OQ.main(["drop", kx]) != 0 and _left() == ["orchestrator"], "a reason is required"
+# the board / console list (`open`) does not show a dropped entry
+_pend("issue-744"); OQ.flush_pending(St({744: "CLOSED"}))
+import io, contextlib
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf), contextlib.suppress(Exception): OQ.main(["open"])
+assert k744 not in buf.getvalue(), "a dropped entry is not counted"
+print("ok owner_q #1117 pending questions of closed issues are dropped; drop KEY reason; unreadable keeps")

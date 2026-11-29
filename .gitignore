@@ -8,4 +8,6 @@ oren2/.build-stamp
 tools/runner/.runs-test*/
 playlog/
 playlog*.json
+game_health/
+game_health*.json
 diag.key

@@ -258,15 +258,16 @@ def leftovers(ts, closed, blocked, human=frozenset(), stale=frozenset(), busy=fr
         if any(x in live for x in later): out.append(name)
     return out
 
-def review_passed(nums, events=None):
-    """#164: issues whose CURRENT run (after its last start) has a review_pass event in stats.jsonl."""
+def review_passed(nums, events=None, ever=False):
+    """#164: issues whose CURRENT run (after its last start) has a review_pass event in stats.jsonl.
+    ever=True (#1165): any review_pass in the history counts, a later auto-resume start does not clear it (held PRs)."""
     if events is None:
         import stats; events = stats.read_events(R.RUNS / "stats.jsonl")
     start, ok = {}, set()
     for e in sorted(events, key=lambda e: e.get("ts", 0)):
         n = e.get("issue")
         if n not in nums: continue
-        if e.get("event") == "start": start[n] = e["ts"]; ok.discard(n)
+        if e.get("event") == "start": start[n] = e["ts"]; (None if ever else ok.discard(n))
         elif e.get("event") == "review_pass" and n in start: ok.add(n)
     return ok
 
@@ -422,6 +423,11 @@ def console_msgs_tick():
     """#887: console messages the owner confirmed -> inbox / inspector (shadow unless console_msgs = true), issue numbers back, projects list."""
     import console; importlib.reload(console)   # no BO.due wait: a failed send is retried next tick (backoff only gives the one alert)
     (BO.failed if console.tick(alarm=alarm) else BO.ok)("console_msgs", alert=tell)
+
+def topics_tick():
+    """#949: the console topics table + the from-X-to-Y view, rebuilt from the gh cache by a plain script (no model); one REST search only after a new merge."""
+    import topics; importlib.reload(topics)
+    (BO.failed if topics.tick() else BO.ok)("topics", alert=tell)
 
 def todo_tick():
     """#895: owner to-do list: done checks per repo, 'עשיתי' taps, daily reminder, Sunday round. Bounded like every tick call."""
@@ -784,6 +790,7 @@ def tick():
         step("qwin_tick", qwin_tick, ts)
         step("console_tick", console_tick)
         step("console_msgs_tick", console_msgs_tick)  # #887
+        step("topics_tick", topics_tick)  # #949
         step("resume_tick", resume_tick)
         step("check_lanes", check_lanes, ts)
         step("check_intake", check_intake, ts)
@@ -1003,6 +1010,15 @@ def waiting_reviews(prs, now):
         if t >= ORCH_WAIT_MIN: out.append(p["number"])
     return sorted(out)
 
+def held_prs(prs, parked, passed):
+    """Pure (#1165): -> {PR numbers} held on a gate: the PR or its issue is labelled blocked, and the issue's current run has a review PASS.
+    Reviewed and tested, only the owner can move it: not 'waiting for review', no #225 nudge. The dashboard lists it as Blocked."""
+    out = set()
+    for p in prs:
+        n = _gap_issue(p)
+        if n is not None and n in passed and (n in parked or "blocked" in _labels(p)): out.add(p["number"])
+    return out
+
 def run_owned(prs, ts, parked=frozenset(), locked=frozenset()):
     """Pure (#471): -> {PR numbers} whose issue has a LIVE run-<n> window that is not parked (issue labelled blocked).
     Such a PR is the runner's (it reviews and merges it): the #225 nudge must not send the orchestrator to it (race #464/#245/#302).
@@ -1048,7 +1064,10 @@ def orch_idle_tick(now=None, ts=None):
     try: parked = {i["number"] for i in json.loads(out2)} if rc2 == 0 else set()
     except (ValueError, KeyError, TypeError): parked = set()
     owned = run_owned(prs, windows() if ts is None else ts, parked, locked_issues())   # #471: a live run reviews/merges its own PR
-    waiting = [n for n in waiting_reviews(prs, now) if n not in owned]
+    nums = {n for n in map(_gap_issue, prs) if n is not None}
+    try: held = held_prs(prs, parked, review_passed(nums, ever=True))   # #1165: auto-resume starts a new run: an earlier PASS still counts
+    except Exception: held = set()
+    waiting = [n for n in waiting_reviews(prs, now) if n not in owned and n not in held]
     act = orch_decision(state, waiting, _orch, now)
     if act == "reset":
         _orch.update(nudged=0.0, first=0.0); return
@@ -1062,7 +1081,7 @@ def orch_idle_tick(now=None, ts=None):
         _orch["escalated"] = now
         try: R.run([R.HERDR_APP, "do", "terminal.pin", json.dumps({"terminal": d.get("address"), "pinned": True})], timeout=30)
         except Exception: pass
-        R.gh("issue", "comment", str(OWNER_ISSUE), "--body",
+        tell(                                    # #1165: never into the owner questions issue (it is relayed as an owner answer)
              f"ESCALATION (watchdog #225): the orchestrator has been idle {int((now - _orch['first']) / 60)} min while PRs wait for review: "
              f"#{', #'.join(map(str, waiting))}. It was nudged and did not move. Open the orchestrator window (pinned in herdr).")
         log(f"orchestrator idle escalation: {waiting}")
