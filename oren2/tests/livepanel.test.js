@@ -1,5 +1,5 @@
-// #612: the parent's day view follows Oren live. Three pages through a fake /api/save (+ /api/log like the worker):
-// A = Oren's device (desktop), B = the parent's phone with the day view open the whole time, C = a second phone whose
+// #612: the parent's day view follows the kid live. Three pages through a fake /api/save (+ /api/log like the worker):
+// A = the kid's device (desktop), B = the parent's phone with the day view open the whole time, C = a second phone whose
 // timer never fires (only screen lock / unlock can refresh it). The kid plays 3 activities over simulated minutes, with a
 // save outage in the middle (the retry must come back within ~1 min, not after the old 20 min backoff), then the save
 // keeps failing: the panel says "אין עדכון מהמשחק מאז HH:MM" until a save works again.
@@ -9,7 +9,7 @@ const PUB = path.join(L.ROOT, 'cf', 'public'); const KV = new Map(); let FAIL = 
 const srv = http.createServer((q, r) => { const m = /^\/api\/save\/([a-f0-9]{32})$/.exec(q.url);
   if (m) { if (q.method === 'GET') { const v = KV.get(m[1]); const h = { 'content-type': 'application/json' }; if (SF) h['x-sync-fail'] = String(SF); r.writeHead(v ? 200 : 404, h); return r.end(v || '{}'); }
     if (q.method === 'PUT') { let b = ''; q.on('data', c => b += c); q.on('end', () => { puts++; if (FAIL > 0 && /OrenKid/.test(q.headers['user-agent'] || '')) { FAIL--; r.writeHead(503, { 'content-type': 'application/json' }); return r.end('{"error":"store","why":"test outage"}'); } KV.set(m[1], b); r.end('{"ok":true}'); }); return; } }
-  /* like the worker (#612): a 'sync' failure event from Oren's device is kept and returned with the save */
+  /* like the worker (#612): a 'sync' failure event from the kid's device is kept and returned with the save */
   if (q.url === '/api/log' && q.method === 'POST') { let b = ''; q.on('data', c => b += c); q.on('end', () => { try { (JSON.parse(b).ev || []).forEach(e => { if (e.k === 'sync' && e.kid === 1) SF = Math.max(SF, +e.t || 0); }); } catch (e) { } r.writeHead(200, { 'content-type': 'application/json' }); r.end('{"ok":true}'); }); return; }
   if (q.url.startsWith('/api/')) { r.writeHead(200, { 'content-type': 'application/json' }); return r.end('{}'); }
   const f = path.join(PUB, q.url === '/' ? 'index.html' : q.url.split('?')[0].split('#')[0]); if (fs.existsSync(f)) r.end(fs.readFileSync(f)); else { r.writeHead(404); r.end(); } }).listen(0);
@@ -60,7 +60,7 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   const hm = await B.evaluate(t => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }, upT);
   ok('upload failing: "אין עדכון מהמשחק מאז HH:MM" (the last upload)', await until(B, hm => (document.querySelector('#sPar .pday .pnow') || {}).textContent.includes('אין עדכון מהמשחק מאז ' + hm), hm, 12000), JSON.stringify(await view(B)) + ' SF ' + SF);
   ok('the line is one line, at the top', await B.evaluate(() => document.querySelectorAll('#sPar .pdstale').length === 1));
-  /* the parent's own phone saves during the outage (opening the panel saves on page load): the line keeps Oren's last upload time */
+  /* the parent's own phone saves during the outage (opening the panel saves on page load): the line keeps the kid's last upload time */
   await B.evaluate(() => window.OREN.famNow()); await sleep(300);
   ok('a parent save during the outage keeps the kid\'s upload time (upT)', JSON.parse(KV.get('a0'.repeat(16))).upT === upT, String(JSON.parse(KV.get('a0'.repeat(16))).upT) + ' vs ' + upT);
   await C.reload(); await C.waitForFunction(() => window.OREN && window.OREN.family && window.TAL, null, { timeout: 20000 }); await L.noCoach(C); await C.evaluate(() => window.TAL.parentPanel('day'));

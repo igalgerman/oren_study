@@ -1,7 +1,7 @@
-// #616 Oren can skip a question or a task: one small "⏭️ דַּלֵּג" next to the help button on every question screen.
+// #616 the kid can skip a question or a task: one small "⏭️ דַּלֵּג" next to the help button on every question screen.
 // A skip = the next question; from the first question, or the 2nd skip in a row = the whole activity ("בְּסֵדֶר, נַעֲבֹר לְמַשֶּׁהוּ אַחֵר!"
 // and the next mission). Not a failure: no level change, no stars; the item comes back on a later day (due in 1 day, #360).
-// Parent setting "דילוג לאורן": כבוי / עד 3 ביום / בלי הגבלה (default, #634 no play limits); the day view shows "דילג ×N".
+// Parent setting "דילוג לנועם": כבוי / עד 3 ביום / בלי הגבלה (default, #634 no play limits); the day view shows "דילג ×N".
 const { chromium } = require('playwright');
 const L = require('./lib.js');
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
@@ -88,9 +88,9 @@ const P = t => String(t || '').replace(/[֑-ׇ]/g, '');
 
   // 8. the parent setting: 3 choices, default "בלי הגבלה"; a tap marks the settings for the family save; another device's value arrives
   await p.evaluate(() => window.TAL.parentPanel('skip')); await L.sleep(200);
-  const pn = await p.evaluate(() => { const box = document.querySelector('#sPar .skset'); return box ? { t: box.closest('.psec').textContent.includes('דילוג לאורן'),
+  const pn = await p.evaluate(() => { const box = document.querySelector('#sPar .skset'); return box ? { t: box.closest('.psec').textContent.includes('דילוג לנועם'),
     ch: [...box.querySelectorAll('.pchip')].map(x => x.textContent.trim()), on: (box.querySelector('.pchip.on') || {}).textContent } : null; });
-  ok('panel "דילוג לאורן": כבוי / עד 3 ביום / בלי הגבלה, default "בלי הגבלה"', pn && pn.t && pn.ch.join('|') === 'כבוי|עד 3 ביום|בלי הגבלה' && pn.on === 'בלי הגבלה', JSON.stringify(pn));
+  ok('panel "דילוג לנועם": כבוי / עד 3 ביום / בלי הגבלה, default "בלי הגבלה"', pn && pn.t && pn.ch.join('|') === 'כבוי|עד 3 ביום|בלי הגבלה' && pn.on === 'בלי הגבלה', JSON.stringify(pn));
   const t0 = await p.evaluate(() => +window.OREN.save.setT || 0);
   await p.locator('#sPar .skset .pchip', { hasText: 'עד 3 ביום' }).click(); await L.sleep(100);
   const t1 = await p.evaluate(() => ({ v: window.PDAY.skipSet(), t: +window.OREN.save.setT || 0, on: document.querySelector('#sPar .skset .pchip.on').textContent }));

@@ -1,4 +1,4 @@
-/* #391 the ship on home: next to Oren and his friend; #392 a tap on a built piece, the friend says what it is */
+/* #391 the ship on home: next to the kid and his friend; #392 a tap on a built piece, the friend says what it is */
 .hrow{display:flex;align-items:flex-end;justify-content:center;gap:10px}
 .hship svg{display:block;width:120px;height:auto}
 .hship.big svg{width:220px;margin:6px auto}

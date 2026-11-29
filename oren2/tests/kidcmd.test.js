@@ -1,6 +1,6 @@
-// #617: parent -> kid commands (message, reminder, skip) are shown and taken ONLY on Oren's play device, never on the device where
-// the parent panel sent them; with two play devices, the one with the latest play heartbeat; the parent sees "נשלח…" -> "אורן שמע ✓".
-// Two devices through a fake /api/save: A = Oren's laptop (playing), B = the parent's phone (panel open; Oren also played on it today).
+// #617: parent -> kid commands (message, reminder, skip) are shown and taken ONLY on the kid's play device, never on the device where
+// the parent panel sent them; with two play devices, the one with the latest play heartbeat; the parent sees "נשלח…" -> "נועם שמע ✓".
+// Two devices through a fake /api/save: A = the kid's laptop (playing), B = the parent's phone (panel open; the kid also played on it today).
 const L = require('./lib');
 const http = require('http'), fs = require('fs'), path = require('path'); const { chromium } = require('playwright'); const sleep = ms => new Promise(r => setTimeout(r, ms));
 const PUB = path.join(L.ROOT, 'cf', 'public'); const KV = new Map();
@@ -38,14 +38,14 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   await B.addInitScript(sameClock, OFF); await B.addInitScript(init);
   await B.goto(BASE); await B.waitForFunction(() => window.OREN && window.OREN.family && window.TAL && window.TAL.S().daily && window.HEALTH, null, { timeout: 20000 }).catch(() => { });
   await L.noCoach(B);
-  /* Oren also played on the parent's phone earlier today (the same game page) */
+  /* The kid also played on the parent's phone earlier today (the same game page) */
   await B.evaluate(() => localStorage.setItem('oren4-played', window.OREN.today()));
   /* #1204 the friend's face / back button bobs (an animation): a locator click waits for it to be "stable", which under load took longer than the timeout; the in-page click is the same tap */
   const tapA = async sel => { await until(A, q => !!document.querySelector(q), sel, 8000); await A.evaluate(q => { const e = document.querySelector(q); if (e) e.click(); }, sel); };
   /* #1204 a sync redraw can leave the panel between two taps: open the tab again until the control is there */
   const openA = async (tab, sel) => { for (let k = 0; k < 4; k++) { await A.evaluate(t => window.TAL.parentPanel(t), tab); if (await until(A, q => !!document.querySelector(q), sel, 3000)) return true; } return false; };
   const pullA = () => A.evaluate(() => window.OREN.famPull()).then(() => A.evaluate(() => window.HEALTH.check())).then(() => sleep(400));
-  const remSec = () => B.locator('#sPar .psec', { hasText: 'תזכורת לאורן' });
+  const remSec = () => B.locator('#sPar .psec', { hasText: 'תזכורת לנועם' });
   /* #1204 any screen event on the phone (a sync redraw) already leaves the panel: then there is nothing to close; and the reminder tab is reopened if it was left */
   const exitB = async () => { await B.evaluate(() => { const b = [...document.querySelectorAll('#sPar .bigbtn')].find(x => /יציאה מלוח ההורים/.test(x.textContent)); if (b) b.click(); }); await sleep(300); await B.evaluate(() => window.HEALTH.check()); await sleep(1500); };
   const ensureRem = async () => { if (!(await B.evaluate(() => !!document.querySelector('#sPar:not([hidden]) .hmsgin')))) { await B.evaluate(() => window.TAL.parentPanel('rem')); await until(B, () => !!document.querySelector('#sPar .hmsgin'), null, 8000); } };
@@ -67,10 +67,10 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   await landedSet('rem'); await exitB();
   ok('the message never shows on the parent\'s phone, also after the panel is closed', !(await bKid()).length, JSON.stringify(await bKid()));
   await pullA();
-  ok('Oren\'s laptop shows the message (the friend says it)', await until(A, () => (document.querySelector('.hlock.hmsg h2') || {}).textContent === 'אבא אוהב אותך', null, 4000));
+  ok('the kid\'s laptop shows the message (the friend says it)', await until(A, () => (document.querySelector('.hlock.hmsg h2') || {}).textContent === 'אבא אוהב אותך', null, 4000));
   await tapA('.hlock .hface'); await sleep(300); await A.evaluate(() => window.OREN.famNow()); await sleep(600);
   await B.evaluate(() => window.TAL.parentPanel('rem')); await sleep(300);
-  ok('the parent sees "אורן שמע ✓" (from his laptop, the panel follows by itself)', await until(B, () => /אורן שמע ✓/.test((document.querySelector('#sPar .hremst') || {}).textContent || ''), null, 6000),
+  ok('the parent sees "נועם שמע ✓" (from his laptop, the panel follows by itself)', await until(B, () => /נועם שמע ✓/.test((document.querySelector('#sPar .hremst') || {}).textContent || ''), null, 6000),
     await remSec().textContent().catch(() => ''));
 
   // ---------- a reminder ----------
@@ -79,10 +79,10 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   await landedSet('rem'); await exitB();
   ok('the reminder never shows on the parent\'s phone', !(await bKid()).length, JSON.stringify(await bKid()));
   await pullA();
-  ok('the reminder shows on Oren\'s laptop', await until(A, () => !!document.querySelector('.hlock.hrem .hk') && /מַיִם/.test(document.querySelector('.hlock.hrem h2').textContent), null, 4000));
+  ok('the reminder shows on the kid\'s laptop', await until(A, () => !!document.querySelector('.hlock.hrem .hk') && /מַיִם/.test(document.querySelector('.hlock.hrem h2').textContent), null, 4000));
   await tapA('.hlock .hback'); await sleep(300); await A.evaluate(() => window.OREN.famNow()); await sleep(600);
   await B.evaluate(() => window.TAL.parentPanel('rem')); await sleep(300);
-  ok('the reminder: "אורן שמע ✓" on the parent\'s phone', await until(B, () => /אורן שמע ✓/.test((document.querySelector('#sPar .hremst') || {}).textContent || ''), null, 6000));
+  ok('the reminder: "נועם שמע ✓" on the parent\'s phone', await until(B, () => /נועם שמע ✓/.test((document.querySelector('#sPar .hremst') || {}).textContent || ''), null, 6000));
 
   // ---------- skip now ----------
   await A.evaluate(id => window.TAL_step(window.TAL.S().daily.t.indexOf(id)), ids.e); await sleep(500);
@@ -91,16 +91,16 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   ok('"דלג עכשיו" on the parent\'s phone while he plays', await until(B, () => !!document.querySelector('#sPar .pnow .pdskipnow'), null, 6000));
   await sentArm(); await B.locator('#sPar .pnow .pdskipnow').click(); await sleep(300);
   { const c = await B.evaluate(() => { const c = window.PDAY.cmds().filter(x => x.k === 'now').pop(); return { c, done: !!(window.OREN.save.pcA || {})[c.i], me: window.OREN.dev }; });
-    // pcA is max-merged: "done" here is fine only when it came from Oren's laptop (it may sync first), never from the phone itself
+    // pcA is max-merged: "done" here is fine only when it came from the kid's laptop (it may sync first), never from the phone itself
     const aT = await A.evaluate(id => (window.OREN.save.pcA || {})[id] || 0, c.c.i);
     ok('the skip carries the target and the sender, and the parent\'s phone does not take it', c.c.to === 'kid' && c.c.by === c.me && (!c.done || aT > 0), JSON.stringify({ ...c, aT })); }
   ok('the parent sees "נשלח…" on the skip', await sentSeen(/נשלח…/));
   await landed(await B.evaluate(() => window.PDAY.cmds().filter(x => x.k === 'now').pop().i)); await sleep(300); await A.evaluate(() => window.OREN.famPull()); await sleep(400);
-  ok('Oren\'s laptop takes the skip (waits for his answer)', await until(A, () => !!window.PDAY.pending(), null, 4000));
+  ok('the kid\'s laptop takes the skip (waits for his answer)', await until(A, () => !!window.PDAY.pending(), null, 4000));
   await A.evaluate(id => window.OREN.emit('tq', id, true), ids.e);
-  ok('the friend says "let\'s move on" on Oren\'s laptop', await until(A, () => window.__kidTx.some(t => /בּוֹא נַעֲבֹר/.test(t)), null, 8000));  /* sticky: the bubble lives 1.8 s */
+  ok('the friend says "let\'s move on" on the kid\'s laptop', await until(A, () => window.__kidTx.some(t => /בּוֹא נַעֲבֹר/.test(t)), null, 8000));  /* sticky: the bubble lives 1.8 s */
   await sleep(2500); await A.evaluate(() => window.OREN.famNow()); await sleep(600);
-  ok('the parent sees "אורן שמע ✓" on the skip', await until(B, () => [...document.querySelectorAll('#sPar .dllog .dl-p')].some(r => /אורן שמע ✓/.test(r.textContent)), null, 6000),
+  ok('the parent sees "נועם שמע ✓" on the skip', await until(B, () => [...document.querySelectorAll('#sPar .dllog .dl-p')].some(r => /נועם שמע ✓/.test(r.textContent)), null, 6000),
     await B.evaluate(() => [...document.querySelectorAll('#sPar .dllog .dlrow')].map(r => r.textContent).join(' | ')));
   ok('the parent\'s phone never showed a kid overlay (message, reminder, skip)', !(await bKid()).length, JSON.stringify(await bKid()));
 
@@ -120,7 +120,7 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   ok('... and takes it once its heartbeat is the latest again', await until(A, () => (document.querySelector('.hlock.hmsg h2') || {}).textContent === 'עוד הודעה', null, 4000));
   ok('no kid overlay on the parent\'s phone at all', !(await bKid()).length, JSON.stringify(await bKid()));
 
-  // ---------- the parent uses the panel on Oren's own laptop (it holds the latest heartbeat): a reminder and a ✕ still reach it ----------
+  // ---------- the parent uses the panel on the kid's own laptop (it holds the latest heartbeat): a reminder and a ✕ still reach it ----------
   await tapA('.hlock .hface'); await sleep(300);
   ids.c = await A.evaluate(() => { const O = window.OREN, T = window.TAL, d = T.S().daily; const id = T.dailyPool().find(x => window.PDAY.topOf(x) === 'create' && !/^ln-/.test(x) && !d.t.includes(x));
     d.t.push(id); d.done.push(0); O.persist(); window.__kidUI = []; return id; });
@@ -128,7 +128,7 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   for (let k = 0; k < 20; k++) { await A.evaluate(id => { const d = window.TAL.S().daily; if (!d.t.includes(id)) { d.t.push(id); d.done.push(0); window.OREN.persist(); } return window.OREN.famNow(); }, ids.c);
     if (await A.evaluate(id => window.TAL.S().daily.t.includes(id), ids.c) && [...KV.values()].some(v => v.includes('"daily"') && JSON.parse(v).daily.t.includes(ids.c))) break; await sleep(300); }
   await openA('rem', '#sPar .pchip');
-  const remA = () => A.locator('#sPar .psec', { hasText: 'תזכורת לאורן' });
+  const remA = () => A.locator('#sPar .psec', { hasText: 'תזכורת לנועם' });
   await remA().locator('.pchip', { hasText: /^עכשיו$/ }).click(); await sleep(150);
   await remA().locator('.bigbtn', { hasText: 'מים' }).click(); await sleep(300);
   await openA('day', '#sPar .pdplan .tdx');
@@ -142,7 +142,7 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
     return !!(window.OREN.save.pcA || {})[c.i] && !d.t.some((x, n) => x === id && !d.done[n]); }, ids.c, 4000));
   ok('his laptop keeps its play heartbeat after the panel', await A.evaluate(() => { window.DAYLOG.beat(); return window.OREN.save.now.dv === window.OREN.dev; }));
 
-  // ---------- #648 "יום חדש": a done plan + the command -> a new path of missions not done today, on Oren's device only ----------
+  // ---------- #648 "יום חדש": a done plan + the command -> a new path of missions not done today, on the kid's device only ----------
   await tapA('.hlock .hback'); await sleep(300);
   const before = await A.evaluate(() => { const O = window.OREN, T = window.TAL, d = T.dailyEnsure(); d.done = d.done.map(() => 1); d.claimed = 1; O.persist(); O.showMap();
     window.__tracked = []; const tr = O.track; O.track = function (k, ...a) { window.__tracked.push(k); return tr.call(this, k, ...a); };
@@ -156,15 +156,15 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   ok('the parent day view has one "יום חדש" button', (await nd.count()) === 1);
   await sentArm(); await nd.click(); await sleep(300);
   { const r = await B.evaluate(() => { const c = window.PDAY.cmds().filter(x => x.k === 'new').pop(); return { c, me: window.OREN.dev }; });
-    ok('the new-day command is for Oren\'s device and carries the sender', r.c && r.c.to === 'kid' && r.c.by === r.me, JSON.stringify(r)); }
+    ok('the new-day command is for the kid\'s device and carries the sender', r.c && r.c.to === 'kid' && r.c.by === r.me, JSON.stringify(r)); }
   ok('the parent sees "יום חדש · נשלח…" in today\'s timeline', await sentSeen(/יום חדש[^]*נשלח…/));
   await landed(await B.evaluate(() => window.PDAY.cmds().filter(x => x.k === 'new').pop().i)); await exitB();
   /* B never runs newDay itself: it has no overlay and never fires the 'newday' event (O.track runs only where the command is taken).
-     The day-log LINE may reach B legitimately: Oren's laptop polls by itself (__famGap=0), can take the command while B waits, and
+     The day-log LINE may reach B legitimately: the kid's laptop polls by itself (__famGap=0), can take the command while B waits, and
      its log line syncs back to B (the root cause of the old flake: it asserted "no newday row on B" against that sync, #1204). */
   ok('the parent\'s phone does not take the new day (no overlay, never ran the new day itself)', !(await bKid()).length && !(await B.evaluate(() => (window.__tracked || []).includes('newday'))), JSON.stringify(await bKid()));
   await pullA();
-  ok('Oren\'s laptop: the friend says "יוֹם חָדָשׁ, מַסָּע חָדָשׁ!"', await until(A, () => window.__kidTx.some(t => /יוֹם חָדָשׁ, מַסָּע חָדָשׁ!/.test(t)), null, 4000));
+  ok('the kid\'s laptop: the friend says "יוֹם חָדָשׁ, מַסָּע חָדָשׁ!"', await until(A, () => window.__kidTx.some(t => /יוֹם חָדָשׁ, מַסָּע חָדָשׁ!/.test(t)), null, 4000));
   { const r = await A.evaluate(() => { const O = window.OREN, d = window.TAL.S().daily, o = d.bs | 0;
       return { t: d.t.slice(o), open: d.done.slice(o).filter(x => !x).length, stars: O.totalStars(), gems: O.save.gems | 0, ev: (window.__tracked || []).includes('newday'),
         row: window.DAYLOG.rows(O.today()).some(e => e[1] === 'newday'), map: !document.querySelector('#sHome').hidden }; });
@@ -174,7 +174,7 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
     ok('a play log event and a day log line on his laptop', r.ev && r.row, JSON.stringify(r)); }
   await sleep(2500); await A.evaluate(() => window.OREN.famNow()); await sleep(600);
   await B.evaluate(() => window.TAL.parentPanel('day')); await sleep(300);
-  ok('the parent\'s timeline shows "יום חדש" with "אורן שמע ✓"', await until(B, () => [...document.querySelectorAll('#sPar .dllog .dlrow')].some(r => /יום חדש/.test(r.textContent) && /אורן שמע ✓/.test(r.textContent)), null, 6000),
+  ok('the parent\'s timeline shows "יום חדש" with "נועם שמע ✓"', await until(B, () => [...document.querySelectorAll('#sPar .dllog .dlrow')].some(r => /יום חדש/.test(r.textContent) && /נועם שמע ✓/.test(r.textContent)), null, 6000),
     await B.evaluate(() => [...document.querySelectorAll('#sPar .dllog .dlrow')].map(r => r.textContent).join(' | ')));
   ok('no kid overlay on the parent\'s phone after the new day', !(await bKid()).length, JSON.stringify(await bKid()) + ' ' + bDaily0.length);
   // ---------- #617 (28 Nov): a tap on the phone never makes the laptop speak or act ----------
@@ -184,7 +184,7 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
     Object.defineProperty(window, 'speechSynthesis', { value: fake, configurable: true }); window.__fast = false; });
   await sleep(1200);
   const said0 = await A.evaluate(() => { window.__cancels = 0; return window.__autoSaid || 0; });
-  /* Oren (or the parent) taps on the phone: a mission's gems and a sound setting change there, and the phone syncs */
+  /* The kid (or the parent) taps on the phone: a mission's gems and a sound setting change there, and the phone syncs */
   await B.evaluate(() => { const O = window.OREN; O.addGems(3); O.save.set.vol = (O.save.set.vol | 0) === 1 ? 2 : 1; O.persist(); O.famNow(); });
   /* wait for the sync event itself (no fixed sleep): pull until 'synced' fired on the laptop, or give up after ~10 s */
   for (let i = 0; i < 25 && !(await A.evaluate(() => window.__syn > 0)); i++) { await pullA(); await sleep(200); }
@@ -212,7 +212,7 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   await pullA(); await sleep(600);
   { const n = x => x.evaluate(() => (window.OREN.save.set.show || []).length);
     ok('#679 a parent edit to set right after he showed does not drop the creation (kept on both devices)', await n(A) === 1 && await n(B) === 1, (await n(A)) + ' ' + (await n(B))); }
-  // ---------- #659 pause / resume from the parent panel: only Oren's laptop obeys, saved first, "עצור ✓" only after it confirmed ----------
+  // ---------- #659 pause / resume from the parent panel: only the kid's laptop obeys, saved first, "עצור ✓" only after it confirmed ----------
   const SH = process.env.SHOTS_659; const shot = (pg, n) => SH ? pg.screenshot({ path: path.join(SH, n + '.png') }) : null;
   await B.evaluate(() => window.TAL.parentPanel('rem')); await sleep(400);
   const pzSec = B.locator('#sPar .psec', { hasText: 'עצירת המשחק' });
@@ -220,11 +220,11 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   await A.evaluate(() => { window.__kidUI = []; window.OREN.persist(); });
   const saveT0 = await A.evaluate(() => JSON.stringify(window.OREN.save).length);
   await sentArm(); await pzSec.locator('.bigbtn').click(); await sleep(300);
-  { const r = await B.evaluate(() => ({ m: window.TAL.S().set.pz, me: window.OREN.dev })); ok('the pause command is for Oren\'s device and carries the sender', r.m && r.m.on === 1 && r.m.to === 'kid' && r.m.by === r.me && !r.m.ok, JSON.stringify(r)); }
+  { const r = await B.evaluate(() => ({ m: window.TAL.S().set.pz, me: window.OREN.dev })); ok('the pause command is for the kid\'s device and carries the sender', r.m && r.m.on === 1 && r.m.to === 'kid' && r.m.by === r.me && !r.m.ok, JSON.stringify(r)); }
   ok('the panel says "נשלח…", not "עצור", before the device confirmed', await sentSeen(/נשלח…/));
   ok('the parent\'s phone is not paused', !(await B.evaluate(() => window.OREN.paused)));
   await landedSet('pz'); await pullA();
-  ok('Oren\'s laptop shows the calm pause screen with the friend', await until(A, () => window.OREN.paused && !!document.querySelector('.pzov.remote .hav svg') && !document.querySelector('.pzov.remote button'), null, 4000));
+  ok('the kid\'s laptop shows the calm pause screen with the friend', await until(A, () => window.OREN.paused && !!document.querySelector('.pzov.remote .hav svg') && !document.querySelector('.pzov.remote button'), null, 4000));
   ok('progress was saved before the pause (save kept, local copy written)', await A.evaluate(n => !!localStorage.getItem(Object.keys(localStorage).find(k => /oren4-save|oren4-s$/.test(k)) || 'x') || JSON.stringify(window.OREN.save).length >= n * 0.9, saveT0));
   await shot(A, 'pause-laptop-1366x768');
   await sleep(500); await A.evaluate(() => window.OREN.famNow()); await sleep(600);
@@ -236,7 +236,7 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   ok('still not paused on the parent\'s phone', !(await B.evaluate(() => window.OREN.paused)));
   await pzSec.locator('.bigbtn').click(); await sleep(300); await landedSet('pz');
   await pullA();
-  ok('resume: Oren\'s laptop is playing again', await until(A, () => !window.OREN.paused && !document.querySelector('.pzov'), null, 4000));
+  ok('resume: the kid\'s laptop is playing again', await until(A, () => !window.OREN.paused && !document.querySelector('.pzov'), null, 4000));
   await sleep(500); await A.evaluate(() => window.OREN.famNow()); await sleep(600);
   ok('the panel is back to "המשחק פועל"', await until(B, () => /המשחק פועל/.test((document.querySelector('#sPar .hpzst') || {}).textContent || ''), null, 6000));
   ok('no page errors', !errs.length, errs.join(' | '));

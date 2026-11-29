@@ -1,6 +1,6 @@
 # Orchestrator handoff (read this first in a fresh main session)
 
-You are the **orchestrator** (main session) for Oren's game. The owner talks only to you, in English, short.
+You are the **orchestrator** (main session) for the kid's game. The owner talks only to you, in English, short.
 Keep your own context small: do the work through the runner (herdr windows) or Sonnet subagents; read only short reports.
 
 ## Your sub-agents are read-only lookups (#289, owner 26 Nov)

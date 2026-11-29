@@ -1,0 +1,33 @@
+# #791: the kid's real name never enters the game source. Needs the secret KID_NAME, so it is its own workflow (the tests
+# workflow is secret-free): same-repo PRs and pushes to main only (a fork never gets the secret).
+#   name check: the real name (every written form, case-insensitive, any nikud) is not in oren2/; prints only paths + counts.
+#   sentence gate: the real build's sentence list is byte-identical to the last build before #791 (no audio goes missing).
+name: kidname
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: kidname-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  name-check:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Real name not in the game source
+        env:
+          KID_NAME: ${{ secrets.KID_NAME }}
+        run: python3 oren2/ci/kidname_check.py
+      - name: Sentence list of the real build = the recorded one
+        env:
+          KID_NAME: ${{ secrets.KID_NAME }}
+        run: python3 oren2/ci/kidname_gate.py

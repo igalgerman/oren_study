@@ -21,7 +21,7 @@ function fakeD1() {
     const x = await m.default.fetch(new Request('http://localhost' + q.url, { method: q.method, headers: q.headers, body: q.method === 'GET' || q.method === 'HEAD' ? undefined : Buffer.concat(b) }), env);
     const hd = {}; x.headers.forEach((v, k) => { hd[k] = v; }); r.writeHead(x.status, hd); r.end(Buffer.from(await x.arrayBuffer())); }); }).listen(0);
   const BASE = 'http://localhost:' + srv.address().port;
-  const push = (key, o) => fetch(BASE + '/api/console/question', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ repo: 'test-owner/test-repo', project: 'oren', key, text_he: 'שאלה ' + key + '\nפרטים ארוכים כאן', options: ['כן', 'לא'], recommended: 'לא', issue: 7, ...o }) });
+  const push = (key, o) => fetch(BASE + '/api/console/question', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ repo: 'test-owner/test-repo', project: 'game', key, text_he: 'שאלה ' + key + '\nפרטים ארוכים כאן', options: ['כן', 'לא'], recommended: 'לא', issue: 7, ...o }) });
   const apiAnswer = (key, a, via) => fetch(BASE + '/api/console/answer', { method: 'POST', headers: { 'x-console-key': 'ans-k' }, body: JSON.stringify({ repo: 'test-owner/test-repo', key, answer: a, via }) });
   const set = (key, ms) => D1.db.prepare('UPDATE questions SET asked_at=? WHERE key=?').run(Date.now() - skew - ms, key);
   const H = 36e5;
@@ -29,7 +29,7 @@ function fakeD1() {
   const skew = Date.now() - await p.evaluate(() => Date.now());
   await push('old', {}); await push('new', {}); await push('gated', { gates: ['873', 'test-owner/test-repo#5'] }); await push('free', { options: [], recommended: null });
   set('old', 5 * H); set('new', 1 * H); set('gated', 2 * H); set('free', 3 * H);
-  await fetch(BASE + '/api/console/notice', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ repo: 'test-owner/test-repo', project: 'oren', text_he: 'הודעה שלא שאלה' }) });
+  await fetch(BASE + '/api/console/notice', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ repo: 'test-owner/test-repo', project: 'game', text_he: 'הודעה שלא שאלה' }) });
   const shotDir = process.env.SHOTDIR || path.join(L.TMP, 'shots');
   const snap = async n => { if (process.env.SHOTS) { require('fs').mkdirSync(shotDir, { recursive: true }); await p.screenshot({ path: path.join(shotDir, 'console-' + n + '-' + L.variant + '.png') }); } };
   await p.goto(BASE + '/console');

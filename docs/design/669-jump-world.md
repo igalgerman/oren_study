@@ -2,7 +2,7 @@
 
 ![design](669-jump-world.svg)
 
-**Idea:** a calm side-scrolling meadow. Oren walks and jumps; 3 numbered doors are the 3 missions. Original hero (a round friendly blob), original scenery, original sounds. No brands.
+**Idea:** a calm side-scrolling meadow. The kid walks and jumps; 3 numbered doors are the 3 missions. Original hero (a round friendly blob), original scenery, original sounds. No brands.
 
 **How it links to missions and rewards**
 - Walk to door 1, 2, 3 → the existing mission opens (same content, same voice).

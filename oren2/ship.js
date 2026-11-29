@@ -1,5 +1,5 @@
 /* ===== THE SHIP (#391): the one place on home that grows (injected into index.html by build) =====
-   Story script: oren2/docs/story-mixer.md (#385). At the end of each daily path (the story's finale) Oren gets the next
+   Story script: oren2/docs/story-mixer.md (#385). At the end of each daily path (the story's finale) the kid gets the next
    ship piece of the script, once a day. Then, with enough gems, ONE tap picks 1 of 2-3 additions (a sea animal, a cloud...).
    save.ship = {n: pieces earned 0..60, x: [addition ids], d: the day of the last piece}; old or broken saves = an empty place.
    The block world (#63/#64) replaces this later: see the PR of #391.

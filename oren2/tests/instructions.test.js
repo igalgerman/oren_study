@@ -24,7 +24,7 @@ const {chromium}=require('playwright');
    await L.sleep(300);await reset();await p.evaluate(sel=>document.querySelector(sel).click(),sel);await L.sleep(500);check(id+' > '+sel,await spoken());
  }
 
- // #266 every kid screen where Oren CHOOSES: the spoken line names every visible choice (he cannot read them yet)
+ // #266 every kid screen where the kid CHOOSES: the spoken line names every visible choice (he cannot read them yet)
  const CH=[
   ['home: what today?',()=>{const T=window.TAL;T.S().set.noDaily=0;const d=T.dailyEnsure();d.t=[];d.done=[];d.ch=null;window.OREN.showMap();},'#sHome','.dcard b,.dmore span,.againbtn b'],
   ['home: no daily path (doors)',()=>{window.TAL.S().set.noDaily=1;window.OREN.showMap();},'#sHome','.door b,.againbtn b'],

@@ -11,7 +11,7 @@ const { chromium } = require('playwright');
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(e.message));
   await page.goto(L.URL); await L.noCoach(page);
 
-  /* one simulated day: Oren picks a domain (the list repeats), plays the whole path, asks for another small path, ... until n missions */
+  /* one simulated day: the kid picks a domain (the list repeats), plays the whole path, asks for another small path, ... until n missions */
   const day = (doms, n, setup) => page.evaluate(({ doms, n, setup }) => {
     const T = window.TAL, O = window.OREN; const S0 = T.S(); delete S0.daily; S0.tl = {}; O.save.lrn = null; S0.set.noDaily = 0;
     if (setup) (new Function('T', 'O', setup))(T, O);
@@ -36,8 +36,8 @@ const { chromium } = require('playwright');
     ok(true, name + ' (3 simulated days of 12+ missions)'); };
 
   /* fresh save */
-  await run('fresh save, Oren always picks reading: varied missions', ['readg']);
-  await run('fresh save, Oren picks the story building again and again', ['b:stories']);
+  await run('fresh save, the kid always picks reading: varied missions', ['readg']);
+  await run('fresh save, the kid picks the story building again and again', ['b:stories']);
   await run('fresh save, "continue where I stopped" on a story, then reading', ['cont', 'readg']);
   await run('fresh save, math every time', ['math']);
   await run('fresh save, a mix of domains', ['readg', 'math', 'explore', 'create', 'b:stories', 'calm']);
@@ -54,7 +54,7 @@ const { chromium } = require('playwright');
     T.chooseDay('b:stories'); const t = T.dailyEnsure().t.slice(); st.hide = keep.hide; st.offW = keep.offW; delete S0.daily; return t; });
   ok(only.length >= 3 && only.every(x => /^story-/.test(x)), 'only stories on: the path still has stories (repeat only when nothing else)', only.join(' '));
 
-  /* Oren can still open any story himself from its building, after 2 stories today */
+  /* The kid can still open any story himself from its building, after 2 stories today */
   const self = await page.evaluate(() => { const T = window.TAL; const S0 = T.S(); delete S0.daily; T.chooseDay('b:stories');
     const b = T.BUILD.find(x => x.id === 'stories'); T.openBuilding ? T.openBuilding(b) : null; return { acts: b.acts.length, cards: document.querySelectorAll('#sTal .acts .actc').length }; });
   ok(self.cards >= 3, 'the stories building still lists the stories (the rule is only for the missions)', JSON.stringify(self));

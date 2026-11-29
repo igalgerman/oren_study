@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
-"""Inject talents.css + talents.js into index.html between the TALENTS markers."""
-import pathlib,re
+"""Build the game: core.html + the parts (talents.css/.js and the other packs) -> index.html and the website copy cf/public/.
+#791: the sources hold the kid-name tokens (kidname.py); this build fills them. KID_NAME unset -> the dummy name (the committed
+copies, tests, previews); the deploy and pregen jobs set the secret (and KID_NAME_REQUIRED=1: no secret -> the build stops).
+Edit core.html, never index.html: index.html is a build output (a hand edit there is caught below and never silently lost)."""
+import hashlib,pathlib,subprocess,sys
+import kidname
 d=pathlib.Path(__file__).parent
-idx=(d/'index.html').read_text(encoding='utf-8')
+try: FORMS,KIND=kidname.forms()
+except RuntimeError as e: sys.exit('build stopped: '+str(e))
+idx=(d/'core.html').read_text(encoding='utf-8')
 css=(d/'talents.css').read_text(encoding='utf-8')
 js=(d/'talents.js').read_text(encoding='utf-8')
 for extra in ['arcade','runner','airhockey','pinball','chase','reading','health','story','friend','ship','bag','build','lessoncard','know','gaps','read-bank2','music2','chess','explore2','english2','think-bank','think','learn','help','topic','goals','daylog','pday','again','shots','wire']:
@@ -17,18 +23,36 @@ if (d/'gaps-math.js').exists():
 a,b='<!--TALENTS-->','<!--/TALENTS-->'
 i,j=idx.index(a),idx.index(b)
 idx=idx[:i+len(a)]+'\n<style>\n'+css+'</style>\n<script>\n'+js+'\n</script>\n'+idx[j:]
-(d/'index.html').write_bytes(idx.replace(chr(13),'').encode('utf-8'))
-print('injected',len(css),len(js))
+idx=kidname.fill(idx.replace(chr(13),''),FORMS)
+
+# #791 guard: index.html is an output. Unchanged since the last build (stamp) or since the commit = fine; else it was edited by hand.
+STAMP=d/'.build-stamp'
+out=d/'index.html'
+if out.exists() and '--force' not in sys.argv:
+    have=out.read_bytes(); h=hashlib.sha256(have).hexdigest()
+    try: last=STAMP.read_text().split()[0]
+    except (OSError,IndexError): last=''
+    try: head=subprocess.run(['git','show','HEAD:./index.html'],cwd=d,capture_output=True,timeout=30).stdout
+    except (OSError,subprocess.SubprocessError): head=None
+    if head is not None and h!=last and have!=head and have!=idx.encode('utf-8'):
+        sys.exit('build stopped: oren2/index.html was edited by hand (it is a build output since #791). Move the change into '
+                 'core.html (or a part .js), take the committed copy back (git checkout -- oren2/index.html; in a merge: '
+                 'git checkout --theirs oren2/index.html), then build again. --force overwrites it.')
+out.write_bytes(idx.encode('utf-8'))
+STAMP.write_text(hashlib.sha256(idx.encode('utf-8')).hexdigest()+' '+KIND+'\n')
+print('injected',len(css),len(js),'name:',KIND)
 
 # standalone website copy for Cloudflare Pages (cf/public)
 head=('<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">'
  '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
- '<title>הַמַּסָּע שֶׁל אוֹרֶן</title><meta name="theme-color" content="#6aa84f">'
+ '<title>הַמַּסָּע שֶׁל {{KID_NAME_NIKUD}}</title><meta name="theme-color" content="#6aa84f">'
  '<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon-192.png">'
  '<script>window.__site=1</script>'
  '<link rel="apple-touch-icon" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes">'
  '</head><body>')
 pub=d/'cf'/'public'
 if pub.is_dir():
-    (pub/'index.html').write_bytes((head+idx+'</body></html>').replace(chr(13),'').encode('utf-8'))
+    (pub/'index.html').write_bytes(kidname.fill(head+idx+'</body></html>',FORMS).replace(chr(13),'').encode('utf-8'))
+    man=(d/'cf'/'manifest.webmanifest').read_text(encoding='utf-8')
+    (pub/'manifest.webmanifest').write_bytes(kidname.fill(man,FORMS).replace(chr(13),'').encode('utf-8'))
     print('website copy written')

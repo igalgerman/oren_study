@@ -26,14 +26,27 @@
   "kind": "step"
  },
  {
+  "slug": "kid-name-secret-here",
+  "project": "infra",
+  "issue": 791,
+  "title_he": "להוסיף את הסוד KID_NAME למאגר הנוכחי (לפני המיזוג של #791)",
+  "steps_he": [
+   "לפתוח PowerShell",
+   "להריץ: C:\\Users\\97254\\miniforge3\\python.exe C:\\work\\Oren_study\\wt-791\\tools\\kid_name_secret.py --set",
+   "לראות \"KID_NAME set\" (השם לא מודפס)"
+  ],
+  "check": "secret:KID_NAME",
+  "kind": "step"
+ },
+ {
   "slug": "kid-name-secret",
   "project": "game",
   "issue": 791,
-  "title_he": "להוסיף את הסוד KID_NAME למאגר המשחק",
+  "title_he": "להוסיף את הסוד KID_NAME למאגר המשחק (במעבר, #796)",
   "steps_he": [
-   "מאגר המשחק ← Settings ← Secrets and variables ← Actions",
-   "New repository secret בשם KID_NAME",
-   "לשים את השם ולשמור"
+   "לפתוח PowerShell",
+   "להריץ: C:\\Users\\97254\\miniforge3\\python.exe C:\\work\\Oren_study\\a\\tools\\kid_name_secret.py --set --game",
+   "לראות \"KID_NAME set\" (השם לא מודפס)"
   ],
   "check": "secret:KID_NAME",
   "kind": "step"

@@ -1,4 +1,4 @@
-# The bag: 12 artifacts Oren wins and uses (#664)
+# The bag: 12 artifacts the kid wins and uses (#664)
 
 One reward kind he understands: stars = what he knows; won items = things he can use. No new currency (the ship's
 additions still cost gems, unchanged; the bag costs nothing).
@@ -20,7 +20,7 @@ of a gift box, spoken "חֵפֶץ חָדָשׁ בַּתִּיק: ...!").
 | 6 | 🎆 זִקּוּקִים | fireworks pop in the sky |
 | 7 | 🧭 מַצְפֵּן קֶסֶם | the big "go" button pulses: where to go next |
 | 8 | 🔔 פַּעֲמוֹן | a bell rings, notes rise |
-| 9 | 🎩 כּוֹבַע קֶסֶם | Oren and the friend jump |
+| 9 | 🎩 כּוֹבַע קֶסֶם | the kid and the friend jump |
 | 10 | 🫧 בּוּעוֹת | bubbles rise |
 | 11 | 🪁 עֲפִיפוֹן | a kite flies across |
 | 12 | 🌸 פְּרָחִים | flowers rain down |
