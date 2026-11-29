@@ -41,15 +41,18 @@ function record(st,sk,correct,firstTry,ms){st=ensure(st);const k=rec(st,sk);cons
   st.rc=[sk,...st.rc.filter(x=>x!==sk)].slice(0,6);prune(st);return k;}
 /* how fast is "quick" for one answer (ms) */
 const QUICK=sk=>/^wp/.test(sk)?22000:/^ch/.test(sk)?28000:/^pp/.test(sk)?240000:9000;
+const BAND=[.75,.85];/* #1081 target success band */
 /* end of a round: level up / jump / down, and the next review day.
    pace 0 calm: up after 2 good rounds · 1 normal: up after a good round, jump after 2 quick perfect rounds · 2 fast: lower bar, jump after 1 quick perfect round */
 function done(st,sk){st=ensure(st);const k=st.k[sk];if(!k||!k.r||!k.r[0])return null;const [n,ok,ms]=k.r;k.r=null;const a=ok/n,quick=ms/n<QUICK(sk);
   const pace=st.pf.pace|0;const thr=pace===2?.84:.9;let up=0;
   if(a===1&&quick)k.f=(k.f|0)+1;else if(a<1)k.f=0;
   if(!k.lk){
-    if(a>=thr){if(pace===0){k.g=(k.g|0)+1;if(k.g>=2){up=1;k.g=0;}}else up=1;
+    /* #1081 target band 75-85% first-try success per skill: below 75% the level goes down, above 85% it may go up, in the band it stays (the recent rate over the last answers decides once there are 6) */
+    const hr=(k.h||'').length>=6?(k.h.split('1').length-1)/k.h.length:a;
+    if(a>=thr&&(a===1||hr>BAND[1])){/* a perfect round always rises (#395 flags: back after a weak round); otherwise the recent rate is the real gate (pace 2 thr .84 is just under the band top) */if(pace===0){k.g=(k.g|0)+1;if(k.g>=2){up=1;k.g=0;}}else up=1;
       if(a===1&&quick&&(k.f|0)>=(pace===2?1:pace===0?3:2)){up=2;k.f=0;}}
-    else{k.g=0;if(a<.6)up=-1;}
+    else{k.g=0;if(a<BAND[0]||(a<thr&&hr<BAND[0]))up=-1;}
     const lv=Math.max(1,Math.min(maxLv(sk),(k.l|0||1)+up));up=lv-(k.l|0||1);k.l=lv;}
   if(a>=.8)k.i=Math.min(IV.length-1,(k.i|0)+(k.u?1:0));else if(a<.6)k.i=0;
   k.u=today()+IV[k.i|0];
