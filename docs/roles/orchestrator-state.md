@@ -7,6 +7,7 @@
 - No open owner questions (the two obsolete #791 ones were closed). #1035 parked: later + manual.
 - Inspector tab reopened by hand (recover.start_control); never run recover.py --open while frozen (it removes the freeze flag).
 - PC memory low (1.7 GB free ~13:00).
+- Since then: #1103 (rate-limit epic) blocked label removed, manual. Executor TASK 59 = read-only pre-resume check, incl. why the orchestrator was not refreshed. No monitors or timers running; nothing waits on this session.
 
 ## At resume (owner's word only)
 - runner.py --unfreeze. Undo observer override: git update-index --no-skip-worktree tools/runner/config.toml; git checkout HEAD -- it (check the period #1265 set); touch tools/runner/runner.py.
