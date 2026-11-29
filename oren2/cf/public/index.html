@@ -1598,7 +1598,7 @@ function fullSpell(str){/* words the rules cannot know (Israeli spelling), also 
       let c=a.c;const mid=i>0&&isL(L[i-1])&&isL(n)&&(i>1||!'הובכלמש'.includes(L[0].c));
       const PX={'ו':/^[\u05B0\u05BC]*$/,'ה':/^[\u05B6-\u05B8]*$/,'ב':/^[\u05B0\u05B4\u05B7\u05B8\u05BC]*$/,'כ':/^[\u05B0\u05B4\u05B7\u05B8\u05BC]*$/,'ל':/^[\u05B0\u05B4\u05B7\u05B8\u05BC]*$/,'מ':/^[\u05B4\u05B5]*$/,'ש':/^[\u05B6\u05C1]*$/};const pre=L.slice(0,i).every(o=>!o.x&&PX[o.c]&&PX[o.c].test(o.m));/* a yod right after prefixes starts the word: ביחד, שביחד */
       if(mid&&(c==='ו'||c==='י')&&a.m&&!(c==='י'&&pre)&&!(c==='י'&&has(a,'\u05B4'))&&!has(a,'\u05B9')&&!(c==='ו'&&a.m==='\u05BC')&&!(c==='י'&&!/[\u05B0-\u05BB]/.test(a.m)))c=c+c;
-      if(c==='י'&&i>=2&&has(a,'\u05B4')&&!has(a,'\u05BC')&&/[\u05B7\u05B8]/.test(L[i-1].m)&&n&&n.c==='ם'&&!L[i+2])c='יי';
+      if(c==='י'&&i>=2&&has(a,'\u05B4')&&!has(a,'\u05BC')&&/[\u05B7\u05B8]/.test(L[i-1].m)&&n&&n.c==='ם'&&!L.slice(i+2).some(o=>!o.x))c='יי';
       r+=c;
       if(has(a,'\u05BB'))r+='ו';                       /* kubutz -> vav */
       else if(has(a,'\u05B9')&&c!=='ו'&&!(n&&n.c==='ו')&&!['לא','כל','ראש','ראשי','זאת','צאן','ראשון','ראשונה'].includes(w.replace(/[^\u05D0-\u05EA]/g,'')))r+='ו'; /* holam -> vav */
