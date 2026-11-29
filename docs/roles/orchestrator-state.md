@@ -1,6 +1,7 @@
 # orchestrator state (rolling handoff, #923)
 
 ## Now
+- 06:20: #955 merged but real-run check failed (other 61.8%), reopened. Next usage merge to check: #1213.
 - 2026-11-29 05:43: restarted. Weekly usage projected ~112% (governor, OVERUSE alarm), 2 lanes: keep turns tiny.
 - #1206 (PR #1207) running.
 - Asked inbox to batch the ready small issues (05:45); awaiting its one-line reply.
