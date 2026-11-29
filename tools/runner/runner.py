@@ -631,6 +631,7 @@ def _wk(h):
     return None
 
 BURN_FIT_MIN_POINTS = float(CFG.get("burn_fit_min_points", 3))     # #988: week-% the week must have moved since the reset before fitting
+BURN_B0_DT_SQ = bool(CFG.get("burn_b0_dt_squared", False))      # #1256: switch back to the old floor-branch weighting (one long gap dominated)
 BURN_B_FLOOR, BURN_B_CEIL = 0.02, 2.0
 _BURN_LOGGED = set()                                                # #988: floor/ceiling logged once per kind (cleared when a fit is fine)
 
@@ -660,7 +661,7 @@ def burn_fit(hist, now, g=None):
     b, b0 = (sxy * szz - szy * sxz) / det, (sxx * szy - sxz * sxy) / det
     if b <= BURN_B_FLOOR:                                       # #1116: lanes do not move the burn: b stays the prior (lane cost), b0 is refitted alone with b = 0
         key = "floor"
-        b0f = szy / szz                                         # least squares of dWeek = b0*dt (b = 0)
+        b0f = szy / szz if BURN_B0_DT_SQ else sum(r[2] for r in rows) / sum(r[0] for r in rows)   # #1256: sum(dw)/sum(dt); old dt^2 weighting only with burn_b0_dt_squared = true
         if key not in _BURN_LOGGED:
             _BURN_LOGGED.add(key); log_line(f"burn_fit hit the {key} (b {b:.3f}): b stays the prior {out['b']}, b0 fitted alone {b0f:.2f}")
         if b0f > 0: out.update(b0=b0f, fit=True, b_meas=0.0)

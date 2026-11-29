@@ -1029,6 +1029,16 @@ _flr = _rs(lambda i: i * 0.25)                                                  
 _lg = []; _old_log = r.log_line; r.log_line = _lg.append
 _ff = r.burn_fit(_flr, _now); _ff2 = r.burn_fit(_flr, _now); r.log_line = _old_log
 assert _ff["b"] == _pri["b"] and abs(_ff["b0"] - 1.0) < 0.01 and _ff["fit"] and _ff2 == _ff and len(_lg) == 1 and "floor" in _lg[0], (_ff, _lg)   # #1116: b prior, b0 fitted (1.0%/h), logged once
+# #1256: one long quiet gap (1 h, slow) among 15-min samples must not dominate the floor-branch base burn: sum(dw)/sum(dt)
+_gp = []; _w2 = 10.0; _t2 = _now - 5.5 * 3600
+for _i in range(19):
+    _gp.append({"at": _t2, "week": _w2, "pct": None, "reset": "R3", "wlanes": 6 if _i == 9 else [1, 9, 3, 6, 2][_i % 5], "busy": 4})
+    _dtg, _dwg = (3600, 0.1) if _i == 9 else (900, 0.25)
+    _t2 += _dtg; _w2 += _dwg
+_gp.append({"at": _t2, "week": _w2, "pct": None, "reset": "R3", "wlanes": 4, "busy": 4})
+_lg = []; _old_log = r.log_line; r.log_line = _lg.append
+_fg = r.burn_fit(_gp, _now); r.log_line = _old_log
+assert _fg["fit"] and abs(_fg["b0"] - 4.6 / 5.5) < 0.02, _fg
 import usage_alarms as _UA
 # #1116 fixture 28 Nov: flat ~1.2%/h burn while the lanes vary 1-18 -> b0 ~1.2, week_projected over 100, OVERUSE names the burn
 _fl = [{"at": _now - (24 - i) * 900, "week": 1 + i * 0.3, "pct": None, "reset": "R2", "wlanes": [1, 18, 3, 10, 2, 14][i % 6], "busy": 4} for i in range(24)]
@@ -1178,7 +1188,7 @@ _ru = {"five_h_pct": 11, "five_h_reset": "2026-11-29T00:30:00.000Z", "week_pct":
        "buckets": [{"kind": "five_hour", "pct": 11, "reset": "2026-11-29T00:30:00.000Z"}, {"kind": "seven_day", "pct": 9, "reset": "2026-12-05T15:00:00.000Z"}],
        "at": "2026-11-28T21:28:00.000Z"}
 _rg = r.governor(_ru, _rp[:-1], _rnow, prev=0, busy=1, ready=95)
-assert _rg["fit"] and 0.5 < _rg["b0"] < 1.2 and _rg["need"] < 0, _rg            # the base burn is real (~0.8%/h) and above the week budget
+assert _rg["fit"] and 1.3 < _rg["b0"] < 1.55 and _rg["need"] < 0, _rg            # #1256: the base burn = the measured history (week 1% -> 9% in 5.6 h = 1.42%/h; the old dt^2 weighting said ~0.8), above the week budget
 assert _rg["n_lo"] == 2 and _rg["lanes"] == 2 and not _rg["stop"], _rg           # the core itself: floor 2 while work is ready (was n_lo 0 -> 0 lanes)
 assert "need 0.0%/h" not in _rg["why"] and "base burn" in _rg["why"], _rg["why"]   # a negative need is said as what it is
 assert r.governor(_ru, _rp[:-1], _rnow, prev=0, busy=1, ready=95,
@@ -1188,7 +1198,7 @@ assert _ra["lanes"] == 2, _ra                                                   
 _rf = r.floor_clamp({**_rg, "lanes": _ra["lanes"], "ai": _ra}, 95)
 assert _rf["lanes"] >= 2 and _rf["ai"]["raise"] == [] and _rf["shift"] == 0, _rf  # tight budget: lowered by model/effort (no raises), not by stopping
 _rl = r.decision_line(_rf, busy=1)
-assert _rl.startswith("2 lanes | rule: floor 2 (ready work") and "week 9%" in _rl and "base burn 0." in _rl and "95 ready" in _rl and "\n" not in _rl, _rl
+assert _rl.startswith("2 lanes | rule: floor 2 (ready work") and "week 9%" in _rl and "base burn 1.4" in _rl and "95 ready" in _rl and "\n" not in _rl, _rl
 # the plain line for the other rules
 _rw = r.governor(_ux(40, 80), [], _now, _G, busy=3, ready=9)
 assert r.decision_line(_rw, busy=3).startswith(f"{_rw['lanes']} lanes | rule: week pace"), r.decision_line(_rw, busy=3)
