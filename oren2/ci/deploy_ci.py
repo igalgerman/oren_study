@@ -4,27 +4,23 @@
                                                       /api/tts/status; exit 1 on a failure. Workers: run it on demand against
                                                       https://oren-game.pages.dev to verify a fix on the live site; it leaves no data behind.
   python3 oren2/ci/deploy_ci.py tour <tour.log>         #618: the regression tour's result (oren2/ci/tour.js output) -> outputs tour=pass|fail, repro
-  python3 oren2/ci/deploy_ci.py tour-issue            #618: a failed tour on production -> one P0 bug issue (env REPRO, SHA, TITLE, PREV);
-                                                      PREV=pass (the tour passed on the previous deploy) -> also the express undo (revert) Acceptance
+  python3 oren2/ci/deploy_ci.py status                #815: the deploy's result as commit statuses `deploy` + `deploy-tour` (env SHA, JOB_STATUS, TOUR,
+                                                      REPRO, PREV, RUN_URL); the watchdog on the PC files `Deploy failed` / the tour bug in INFRA
+  python3 oren2/ci/deploy_ci.py compare <preview> <live>  #815: the preview of main vs the live site: sentence list, voice-missing, smoke -> one line
   python3 oren2/ci/deploy_ci.py switch                #1 #815: env DEPLOY_ENABLED; not '1' -> output on=false + one summary line 'deploy off in this repo'
   python3 oren2/ci/deploy_ci.py dbguard               #3 #815: deploy.sh's database check; prints '<ok|create|rebind> <id>' or one line (no id) and exit 1
   python3 oren2/ci/deploy_ci.py plan                  which sha to deploy (env EVENT, RUN_SHA, MAIN_SHA, GREEN_SHA) -> output sha ("" = skip)"""
 import json, os, secrets, subprocess, sys, time, urllib.error, urllib.request
 
 UA = {"user-agent": "oren-deploy-smoke"}
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "runner"))
-try:
-    import scrub   # #783: the kid's name never reaches a GitHub write; in Actions the names come from env PRIVATE_NAMES (a secret)
-except ImportError:   # game-only checkout (#794): no tools/ tree; same rule, stdlib only: env PRIVATE_NAMES (comma list) -> the kid
+
+def scrub(text):
+    """#783: the kid's name never reaches a GitHub write (here: a status description). Names from env PRIVATE_NAMES (comma list, a secret)."""
     import re
-    class scrub:
-        @staticmethod
-        def scrub_cmd(cmd):
-            ns = [n.strip() for n in os.environ.get("PRIVATE_NAMES", "").split(",") if n.strip()]
-            if not ns: return list(cmd), 0
-            rx = re.compile("|".join(re.escape(n) for n in sorted(ns, key=len, reverse=True)), re.I)
-            out = [rx.sub(lambda m: "הילד" if re.search("[\u0590-\u05ff]", m.group(0)) else "the kid", c) for c in cmd]
-            return out, sum(a != b for a, b in zip(cmd, out))
+    ns = [n.strip() for n in os.environ.get("PRIVATE_NAMES", "").split(",") if n.strip()]
+    if not ns: return text
+    rx = re.compile("|".join(re.escape(n) for n in sorted(ns, key=len, reverse=True)), re.I)
+    return rx.sub(lambda m: "הילד" if re.search("[\u0590-\u05ff]", m.group(0)) else "the kid", text)
 
 def parse(out):
     """deploy.sh prints progress lines first and 'ok <url>' last (#50); it warns 'D1 not bound' (#109)."""
@@ -65,10 +61,11 @@ def _d1(base): return _status(base).get("d1") is True       # the live worker se
 
 def _tts(base): return _status(base).get("ok") is True
 
-def smoke(base, tries=5, wait=6):
-    """-> [(name, passed)]. Each check is retried: a brand-new deployment URL can take a few seconds to answer."""
+def smoke(base, tries=5, wait=6, skip=()):
+    """-> [(name, passed)]. Each check is retried: a brand-new deployment URL can take a few seconds to answer. skip: check names left out."""
     base = base.rstrip("/"); res = []
     for name, f in (("page loads", _page), ("save round trip", _save), ("D1 bound", _d1), ("/api/tts/status", _tts)):
+        if name in skip: continue
         ok = False
         for i in range(tries):
             try: ok = f(base)
@@ -123,6 +120,7 @@ def dbguard(env):
     """Reads the Cloudflare API (env CLOUDFLARE_API_TOKEN, CF_API, PAGES_PROJECT, DB_NAME, PREVIEW=1, PROD_PROJECT, ALLOW_DB_CREATE) -> (action, id, line)."""
     tok, name, proj = env.get("CLOUDFLARE_API_TOKEN", ""), env.get("DB_NAME", "oren-game"), env.get("PAGES_PROJECT", "oren-game")
     preview = env.get("PREVIEW") == "1"
+    if preview and proj == env.get("PROD_PROJECT", "oren-game"): return "stop", "", "preview project is the production project: refused, no deploy"
     try:
         r = _cf("/d1/database?name=" + name, tok).get("result") or []
         found = r[0]["uuid"] if r else ""
@@ -144,8 +142,6 @@ def attempted_cache(sha):
     if p.returncode: raise SystemExit("could not read the Actions caches: " + p.stderr[:300])
     return key in json.loads(p.stdout or "[]")
 
-TESTER_MARK = "<!-- found-by: tester -->"   # #618: in every bug the tester / the post-deploy tour opens (dashboard count)
-
 def tour_result(log):
     """oren2/ci/tour.js prints `TOUR: PASS` or `TOUR: FAIL <id>: <repro>; ...` last -> (pass|fail, repro). No line = fail."""
     lines = [l.strip() for l in (log or "").splitlines() if l.strip().startswith("TOUR:")]
@@ -153,33 +149,58 @@ def tour_result(log):
     rest = lines[-1][len("TOUR:"):].strip()
     return ("pass", "") if rest == "PASS" else ("fail", rest[len("FAIL"):].strip() if rest.startswith("FAIL") else rest)
 
-def tour_fail_actions(repro, sha, merge_title, prev):
-    """Post-deploy tour failed on production -> the P0 bug issue to open. undo (an express revert of the last merge,
-    the /undo of .claude/commands/undo.md through the normal flow) only when the tour passed on the previous deploy
-    (prev = 'pass'); otherwise the bug was there before, a revert would not fix it."""
-    undo = prev == "pass"
-    title = f"Live tour failed after deploy {sha[:7]}"
-    body = (f"The post-deploy regression tour (oren2/ci/tour.js) failed on https://oren-game.pages.dev after deploy {sha[:7]} ({merge_title}).\n\n"
-            f"Repro: {repro}\n\n")
-    if undo:
-        body += ("The tour passed on the previous deploy, so the last merge is undone (/undo):\n\n## Acceptance\n"
-                 f"- [ ] `git revert --no-edit {sha}` on a lane branch, PR to main with `Fixes` this issue, normal tests -> merge -> deploy\n"
-                 "- [ ] reopen the issue of that merge with a comment linking this one\n\nOut of scope: fixing the bug itself (the reopened issue does that).\n")
-    else:
-        body += "The tour also failed (or did not run) on the previous deploy, so no undo: fix forward.\n"
-    labels = ["P0", "bug"] + (["express", "ready-for-agent", "pack"] if undo else [])
-    return {"title": title, "body": body + "\n" + TESTER_MARK, "labels": labels, "undo": undo}
+STATUS_DEPLOY, STATUS_TOUR = "deploy", "deploy-tour"
 
-def tour_issue(env, run=subprocess.run):
-    """Open the P0 bug once per deploy sha (a rerun of the job finds the open one and comments instead)."""
-    a = tour_fail_actions(env.get("REPRO", "?"), env.get("SHA", "?"), env.get("TITLE", ""), env.get("PREV", ""))
-    found = run(["gh", "issue", "list", "--state", "open", "--search", f'in:title "{a["title"]}"', "--json", "number", "--jq", ".[0].number"],
-                capture_output=True, text=True).stdout.strip()
-    if found:
-        run(scrub.scrub_cmd(["gh", "issue", "comment", found, "--body", "The tour failed again on a rerun: " + env.get("REPRO", "?")])[0]); return a, found
-    cmd = ["gh", "issue", "create", "--title", a["title"], "--body", a["body"]]
-    for l in a["labels"]: cmd += ["--label", l]
-    run(scrub.scrub_cmd(cmd)[0]); return a, ""
+def statuses(job_status, tour, repro, prev):
+    """#815: pure -> [(context, state, description)]. The workflow writes no issue: these commit statuses on the deployed sha are read by the
+    watchdog's one batched read, which opens `Deploy failed` / the tour bug in INFRA. Tour description: 'prev=<pass|fail|->; <repro>'."""
+    out = [(STATUS_DEPLOY, "success" if job_status == "success" else "failure",
+            "deployed" if job_status == "success" else "deploy or live smoke check failed")]
+    if tour == "pass": out.append((STATUS_TOUR, "success", "PASS"))
+    elif tour == "fail": out.append((STATUS_TOUR, "failure", scrub(f"prev={prev or '-'}; {repro or '?'}")[:140]))
+    return out
+
+def post_statuses(env, run=subprocess.run):
+    """Posts statuses() on env SHA of env GITHUB_REPOSITORY (gh, the workflow token with statuses: write). -> the contexts posted."""
+    sha, repo, url = env.get("SHA", ""), env.get("GITHUB_REPOSITORY", ""), env.get("RUN_URL", "")
+    if not sha or not repo: return []
+    done = []
+    for ctx, state, desc in statuses(env.get("JOB_STATUS", ""), env.get("TOUR", ""), env.get("REPRO", ""), env.get("PREV", "")):
+        run(["gh", "api", f"repos/{repo}/statuses/{sha}", "-f", f"state={state}", "-f", f"context={ctx}", "-f", f"description={desc}", "-f", f"target_url={url}"],
+            capture_output=True, text=True)
+        done.append(ctx)
+    return done
+
+def sentences(html):
+    """#815: the sentence list of a served page = its Hebrew string literals (the #791 hash gate's literal reader), as a set."""
+    import re
+    from kidname_gate import literals
+    return {x.strip() for x in literals(html or "") if x.strip() and re.search("[\u05d0-\u05ea]", x)}
+
+def compare_line(prev, live, smoke_ok):
+    """Pure: preview vs live -> (same?, one line). voice-missing is not higher when the preview says no sentence the live site lacks."""
+    import hashlib
+    h = lambda s: hashlib.sha256("\n".join(sorted(s)).encode()).hexdigest()[:12]
+    new, gone = len(prev - live), len(live - prev)
+    same = h(prev) == h(live)
+    return same, ("preview vs live: sentence list " + ("same" if same else f"differs (+{new} new, -{gone} gone)")
+                  + " · voice-missing " + ("not higher" if not new else f"+{new}") + " · smoke " + ("ok" if smoke_ok else "FAILED"))
+
+def compare(preview, live, fetch=None, smoke_ok=None, moved=None, tries=5, wait=120):
+    """#815 (#796 part B): -> (exit code, line). Fails ONLY on a real difference: the preview's smoke failed, or its sentence list still
+    differs after `tries` reads `wait` s apart while GAME main did not move on (moved() True = a newer main is coming: superseded, no fail).
+    The live site unreadable = skipped, never a fail."""
+    fetch = fetch or (lambda u: _req("GET", u.rstrip("/") + "/")[1])
+    if smoke_ok is None: smoke_ok = all(ok for _, ok in smoke(preview, tries=3, skip=("/api/tts/status",)))
+    if not smoke_ok: return 1, compare_line(set(), set(), False)[1]
+    for i in range(tries):
+        try: p, l = sentences(fetch(preview)), sentences(fetch(live))
+        except Exception as e: return 0, f"preview vs live: compare skipped (a page was unreadable: {type(e).__name__})"
+        same, line = compare_line(p, l, True)
+        if same: return 0, line
+        if moved and moved(): return 0, line + " · superseded (a newer main is on its way)"
+        if i < tries - 1: time.sleep(wait)
+    return 1, line
 
 def _append(var, text):
     p = os.environ.get(var)
@@ -205,9 +226,16 @@ def main(argv, attempted=attempted_cache):
         _append("GITHUB_OUTPUT", f"tour={res}\nrepro={repro.replace(chr(10), ' ')[:500]}\n")
         text = f"\n## Regression tour on production: {'ok' if res == 'pass' else 'FAILED'}\n\n{repro}\n"; _append("GITHUB_STEP_SUMMARY", text); print(text)
         return 0
-    if argv == ["tour-issue"]:
-        a, found = tour_issue(os.environ)
-        print(("commented on #" + found) if found else ("opened: " + a["title"] + (" (+ undo)" if a["undo"] else ""))); return 0
+    if argv == ["status"]:
+        print("statuses posted: " + (", ".join(post_statuses(os.environ)) or "none")); return 0
+    if len(argv) == 3 and argv[0] == "compare":
+        sha = os.environ.get("SHA", "")
+        def moved():
+            p = subprocess.run(["git", "ls-remote", "origin", "refs/heads/main"], capture_output=True, text=True)
+            head = (p.stdout.split() or [""])[0]
+            return bool(sha and head and head != sha)
+        rc, line = compare(argv[1], argv[2], moved=moved, tries=int(os.environ.get("COMPARE_TRIES", "5")), wait=int(os.environ.get("COMPARE_WAIT", "120")))
+        _append("GITHUB_STEP_SUMMARY", line + "\n"); print(line); return rc
     if argv == ["switch"]:
         on, line = switch(os.environ.get("DEPLOY_ENABLED", ""))
         _append("GITHUB_OUTPUT", f"on={str(on).lower()}\n"); _append("GITHUB_STEP_SUMMARY", line + "\n"); print(line); return 0

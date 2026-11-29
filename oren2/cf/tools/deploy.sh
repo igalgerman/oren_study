@@ -15,6 +15,9 @@ API="https://api.cloudflare.com/client/v4/accounts/$ACC"; AUTH=(); [ -n "${CLOUD
 PROJECT="${PAGES_PROJECT:-oren-game}"
 GUARD=$(python3 ci/deploy_ci.py dbguard) || { echo "STOPPED: database check failed, nothing deployed"; exit 1; }
 ACTION=${GUARD%% *}; DBID=${GUARD#* }
+if [ "${PREVIEW:-}" = 1 ] && [ "$(curl -sS -o /dev/null -w '%{http_code}' "${AUTH[@]}" "$API/pages/projects/$PROJECT")" = 404 ]; then   # #815: the preview project once
+  curl -sS -X POST "${AUTH[@]}" -H 'content-type: application/json' -d "{\"name\":\"$PROJECT\",\"production_branch\":\"main\"}" "$API/pages/projects" >/dev/null
+fi
 if [ "$ACTION" = create ]; then
   DBID=$(curl -sS -X POST "${AUTH[@]}" -H 'content-type: application/json' -d "{\"name\":\"${DB_NAME:-oren-game}\"}" "$API/d1/database" | python3 -c "import sys,json;d=json.load(sys.stdin);print((d.get('result') or {}).get('uuid') or '')") || true
   [ -z "$DBID" ] && { echo "STOPPED: database create failed"; exit 1; }

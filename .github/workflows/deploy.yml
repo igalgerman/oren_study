@@ -52,11 +52,12 @@ jobs:
     concurrency:
       group: deploy-main
       cancel-in-progress: false   # a running deploy is never cancelled (an older run could then put its sha live); GitHub keeps only the newest pending run
+    permissions:
+      contents: read
+      actions: read
+      statuses: write             # #815: the result as commit statuses (deploy, deploy-tour); the watchdog writes the issues
     outputs:
       deployed: ${{ steps.report.outputs.ok }}
-      tour: ${{ steps.tour.outputs.tour }}
-      repro: ${{ steps.tour.outputs.repro }}
-      prev: ${{ steps.tour.outputs.prev }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -104,11 +105,11 @@ jobs:
         id: report
         run: python3 oren2/ci/deploy_ci.py report "$RUNNER_TEMP/deploy.log"
       - name: Live smoke check, deployment URL + production (page, save round trip then deleted, D1 bound, /api/tts/status; #150)
-        # a failure fails this job: the GitHub deployment is failed (dashboard deploy event ok=false) and deploy-failed raises the P0 alarm
+        # a failure fails this job: the GitHub deployment is failed (dashboard deploy event ok=false) and the `deploy` status = failure (the watchdog opens `Deploy failed`, #815)
         if: steps.guard.outputs.current == 'true'
         run: python3 oren2/ci/deploy_ci.py smoke "${{ steps.report.outputs.url }}" https://oren-game.pages.dev
       # #618: the fixed regression tour of the core experience on production (oren2/ci/tour.js, real browser, desktop + phone).
-      # It never fails this job (the site is live already): a fail -> tour-failed opens a P0 bug (+ undo when the previous tour passed).
+      # It never fails this job (the site is live already): a fail -> the `deploy-tour` status; the watchdog opens a P0 bug (+ undo when the previous tour passed).
       - name: Previous tour result
         if: steps.guard.outputs.current == 'true'
         uses: actions/cache/restore@v4
@@ -137,57 +138,63 @@ jobs:
         with:
           path: ~/.tour
           key: tour-last-${{ github.run_id }}-${{ github.run_attempt }}
+      # #815: no issue writes here. The result goes onto the deployed sha as the commit statuses `deploy` (ok / deploy or smoke failed)
+      # and `deploy-tour` (PASS / prev=<pass|fail>; repro). The watchdog on the PC reads them in its one batched read and opens
+      # `Deploy failed` (P0, one issue, a comment per new failure, 'fixed' on the next green) and the tour bug (+ undo) in INFRA.
+      - name: Post the deploy result (commit statuses)
+        if: always() && steps.guard.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
+          SHA: ${{ needs.plan.outputs.sha }}
+          JOB_STATUS: ${{ job.status }}
+          TOUR: ${{ steps.tour.outputs.tour }}
+          REPRO: ${{ steps.tour.outputs.repro }}
+          PREV: ${{ steps.tour.outputs.prev }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 oren2/ci/deploy_ci.py status
 
-  tour-failed:
-    # #618: the post-deploy tour failed on production -> ONE P0 bug with the repro (per deploy sha); the tour passed on the
-    # previous deploy -> the issue is also an express undo (revert of the last merge through the normal flow, .claude/commands/undo.md)
-    needs: [plan, deploy]
-    if: needs.deploy.outputs.tour == 'fail'
+  preview-main:
+    # #815 (#796 part B): every green main also goes to a separate PREVIEW Pages project (repo variable PREVIEW_PROJECT: own name and
+    # address, own database `<project>-db`, never the production project or the saves) and is compared with the live site.
+    # Runs with DEPLOY_ENABLED off too (the production deploy stays off); only where PREVIEW_PROJECT is set (the GAME repo).
+    if: vars.PREVIEW_PROJECT != '' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
     runs-on: ubuntu-latest
-    permissions:
-      issues: write
-      contents: read
+    timeout-minutes: 25
+    concurrency:
+      group: preview-main
+      cancel-in-progress: true    # only the newest main matters
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: |
-            oren2/ci
-            tools/runner
-      - name: Names list present (#876; only where the infra tools/ tree exists, #794)
-        if: ${{ hashFiles('tools/runner/scrub.py') != '' }}
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Deploy the preview of main
+        id: pv
+        working-directory: oren2
         env:
-          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
-        run: python3 tools/runner/scrub.py require || echo "::error::PRIVATE_NAMES secret is empty, the name scrub replaces nothing (#876)"
-      - env:
-          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          SHA: ${{ needs.plan.outputs.sha }}
-          REPRO: ${{ needs.deploy.outputs.repro }}
-          PREV: ${{ needs.deploy.outputs.prev }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          KID_NAME: ${{ secrets.KID_NAME }}          # the same real build as production, so its sentence list compares with the live one
+          KID_NAME_REQUIRED: '1'
+          PREVIEW: '1'
+          PAGES_PROJECT: ${{ vars.PREVIEW_PROJECT }}
+          DB_NAME: ${{ vars.PREVIEW_PROJECT }}-db
+          ALLOW_DB_CREATE: '1'                       # its own throwaway database only: deploy.sh refuses the production id and project
         run: |
-          export TITLE=$(gh api "repos/$GH_REPO/commits/$SHA" --jq '.commit.message' | head -1)
-          python3 oren2/ci/deploy_ci.py tour-issue
-
-  deploy-failed:
-    # one issue "Deploy failed" (P0): opened once, then commented on each new failure
-    needs: [plan, deploy]
-    if: failure() && (needs.deploy.result == 'failure' || needs.plan.result == 'failure')
-    runs-on: ubuntu-latest
-    permissions:
-      issues: write
-    steps:
-      - env:
-          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          SHA: ${{ needs.plan.outputs.sha }}
-        run: |
-          body="Deploy of $SHA failed (deploy or live smoke check). Nothing new went live. Log: $RUN"
-          n=$(gh issue list --state open --search 'in:title "Deploy failed"' --json number,title --jq '[.[] | select(.title == "Deploy failed")][0].number')
-          if [ -n "$n" ]; then gh issue comment "$n" --body "$body"
-          else gh issue create --title "Deploy failed" --label P0 --body "$body"; fi
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "no token: no preview"; exit 0; fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+          bash cf/tools/deploy.sh 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+      - name: Summary
+        if: steps.pv.outputs.ran == 'true'
+        id: report
+        run: python3 oren2/ci/deploy_ci.py report "$RUNNER_TEMP/deploy.log"
+      - if: steps.pv.outputs.ran == 'true'
+        name: Compare the preview with the live site (sentence list, voice-missing, smoke; fails only on a real difference)
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: python3 oren2/ci/deploy_ci.py compare "${{ steps.report.outputs.url }}" https://oren-game.pages.dev
 
   pregen:
     # voice pregen: its own job, own timeout and own queue, so it never blocks or delays a deploy

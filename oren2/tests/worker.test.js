@@ -627,6 +627,22 @@ const path = require('path');
     vc.countCall(st, '2026-11-28', M); ok('voicecheck #570: counting on a new day drops yesterday', st.used.day === '2026-11-28' && st.used[M] === 1, JSON.stringify(st));
     ok('voicecheck #570: the quota day is the Pacific date (Gemini resets at 08:00Z): 23:00Z and 01:00Z next day are one day', vc.qday(new Date('2026-11-27T23:00:00Z')) === vc.qday(new Date('2026-11-28T01:00:00Z')) && vc.qday(new Date('2026-11-28T01:00:00Z')) === '2026-11-27' && vc.qday(new Date('2026-11-28T09:00:00Z')) === '2026-11-28');
     ok('voicecheck #570: the summary line says why the sweep stopped', vc.sweepNote('ran') === 'sweep skipped: ran today' && vc.sweepNote('reserve', 5) === 'reserve kept: 5 calls per model'); }
+  // #815 the first run in a new repo (empty Actions cache) starts from the site's marks: no sweep that day, the parent's
+  // choices count as applied, the sentences on the review page (read back from the real worker) as checked, the stored ones as made again
+  { const vc = require(path.join(L.ROOT, 'cf', 'tools', 'voicecheck.js')), D = '2026-11-27', K = 'he-IL-Chirp3-HD-Kore';
+    ok('voicecheck #815: no sweep on the first run with an empty cache', !vc.sweepDue({}, D, false) && vc.sweepDue({}, D, true));
+    ok('voicecheck #815: the summary line says the first run starts from the site', vc.sweepNote('first') === "sweep skipped: first run with an empty cache (starts from the site's marks)");
+    const rv = [{ t: 'שלום', n: 'שָׁלוֹם', st: 'ok', note: '', v: K, r: 0.9 }, { t: 'יש 3 עפרונות', n: 'יֵשׁ', st: 'fix', note: 'תוקן', v: K, r: 0.9 }, { t: 'רבע', n: 'רֶבַע', st: 'bad', note: 'x', v: K, r: 0.9 }];
+    const envJ = { ...env, SAVES: { ...env.SAVES, get: async (k, t) => { const v = kv.get(k); return v == null ? null : t === 'json' ? JSON.parse(v) : v; } } }, fj = (u, o) => m.default.fetch(new Request('https://oren.test' + u, o), envJ);   // a KV that reads json
+    await fj('/api/tts/review', { method: 'POST', body: JSON.stringify(rv) }); const back = vc.reviewData(await (await fj('/api/tts/review')).text());
+    ok('voicecheck #815: the review page on the site is read back', back.length === 3 && back[1].st === 'fix', JSON.stringify(back));
+    const votes = { 'רבע': { v: 'רעבע', at: 7 }, 'ספר#1': 'סֵפֶר', 'שמה': { v: '', half: [], note: 'x', at: 9 } };
+    const said = ['שלום', 'יש 3 עפרונות', 'רבע', 'חדש 5'].map(t => ({ t, v: K, r: 0.9 })), st = { items: {}, applied: {}, queue: [] };
+    vc.seed(st, { votes, choose: [{ id: 'רבע', w: 'רבע' }], review: back }, said, { 'שלום': 1, 'יש 3 עפרונות': 1, 'רבע': 1 });
+    ok('voicecheck #815: every choice already on the site counts as applied (none made again)', Object.keys(votes).every(k => st.applied[k] === vc.sigOf(votes[k])) && st.applied['ספר#1'] === 'סֵפֶר' && st.applied['רבע'] === '7', JSON.stringify(st.applied));
+    const q = vc.todo(said, st.items, false).map(x => x.t);
+    ok('voicecheck #815: checked sentences are not listened to again; a bad one and a new one are', q.length === 2 && q.includes('רבע') && q.includes('חדש 5'), JSON.stringify(q));
+    ok('voicecheck #815: the stored sentences are not made again (regen) and the site\'s listening queue is kept', st.regen['יש 3 עפרונות'] === 'num2' && !st.regen['חדש 5'] && st.queue.length === 1); }
   // #405 voicecheck over ALL kid sentences: every sentence of the pregen list is queued until it was checked (not only
   // risky/new ones), a static pass lists the findings for every sentence, and the CI pregen job runs it (no PC cost)
   { const vc = require(path.join(L.ROOT, 'cf', 'tools', 'voicecheck.js'));

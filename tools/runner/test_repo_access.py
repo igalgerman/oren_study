@@ -61,7 +61,12 @@ r = A.run_check(fake([I, G, D]), installation="all", probe=[I, G]); assert any(m
 r = A.run_check(fake([I, G, D]), installation="all", probe=None); assert not r[G]["missing"] or all(not m.startswith("cloud-env") for m in r[G]["missing"])
 # missing secret NAME, read-only App, deploy switch on in two repos
 assert any("KID_NAME" in m for m in A.run_check(fake([I, G, D], secrets=("CLOUDFLARE_API_TOKEN",)), installation="all", probe="all")[G]["missing"])
-assert any("deploy-switch" in m for m in A.run_check(fake([I, G, D], deploy={G: True, I: True}), installation="all", probe="all")[G]["missing"])
+# #815: exactly one of INFRA and GAME has the deploy switch on; both or none = ONE alarm line (on INFRA's list), unreadable = no alarm
+for dep, want in (({G: True, I: True}, "both"), ({G: False, I: False}, "neither"), ({G: True, I: False}, ""), ({G: False, I: True}, "")):
+    r = A.run_check(fake([I, G, D], deploy=dep), installation="all", probe="all")
+    items = [m for v in r.values() for m in v["missing"] if m.startswith("deploy-switch")]
+    assert (items == [] if not want else len(items) == 1 and want in items[0] and items[0] in r[I]["missing"]), (dep, items)
+assert A.switch_alarm({I: True, G: None}) == "" and A.switch_alarm({I: False}) == ""    # unknown switch / one-repo mode: no alarm
 # (1) Claude-app path: `user/installations` is read as the OWNER; GitHub answers 403 (None) -> 'unverified', mode unknown, no alarm
 asked = []
 def owner_gh(path): asked.append(path); return None

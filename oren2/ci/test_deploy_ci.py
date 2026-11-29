@@ -56,6 +56,7 @@ def _spy(m, u, b=None):
 d._req = _spy; d.smoke(URL, tries=1); d.smoke(URL, tries=1); d._req = _orig
 assert len(ids) == 2 and all(len(i) == 32 for i in ids), ids    # a fresh random test id each run
 H.broken = set()
+assert [n for n, _ in d.smoke(URL, tries=1, skip=("/api/tts/status",))] == ["page loads", "save round trip", "D1 bound"]
 print("ok smoke")
 
 # main: writes the step summary + outputs, exit code 1 on a failed deploy or a failed smoke
@@ -69,13 +70,16 @@ assert open(summ).read().count("D1 bound") == 2               # both the deploym
 open(log, "w").write("[{'code': 10000}] None" + NL)
 assert d.main(["report", log]) == 1 and "ok=false" in open(outp).read()
 # forced failure (D1 not bound on the live site): exit 1 -> the deploy job fails (GitHub deployment = failed, dashboard deploy event ok=false)
-# and the workflow's deploy-failed job opens/comments the P0 issue "Deploy failed" (the orchestrator alarm)
+# and the `deploy` commit status = failure (#815: the watchdog opens/comments the P0 issue "Deploy failed" in INFRA)
 H.broken = {"d1"}; open(outp, "w").close()
 assert d.main(["smoke", URL]) == 1 and "smoke=false" in open(outp).read() and "FAILED: D1 bound" in open(summ).read()
 H.broken = set()
 wf = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".github", "workflows", "deploy.yml"), encoding="utf-8").read()
 assert "deploy_ci.py smoke \"${{ steps.report.outputs.url }}\" https://oren-game.pages.dev" in wf, "smoke must check the deployment URL and production"
-assert "needs.deploy.result == 'failure'" in wf and '"Deploy failed"' in wf and "--label P0" in wf
+# #815: the workflow writes no issue: no issues: write, no gh issue, no tools/runner checkout; the result goes out as commit statuses
+assert "issues: write" not in wf and "gh issue" not in wf and "tools/runner" not in wf and "tour-issue" not in wf, "deploy.yml must not write issues (#815)"
+dj = wf.split("\n  deploy:")[1].split("\n  preview-main:")[0]
+assert "statuses: write" in dj and "deploy_ci.py status" in dj and "always() && steps.guard.outputs.current == 'true'" in dj and "JOB_STATUS: ${{ job.status }}" in dj
 # #400: after pregen, the read-only missing-voice report runs (also when pregen failed) and its line becomes the dashboard's status
 pg = wf.split("\n  pregen:")[1]
 assert pg.index("node oren2/cf/tools/pregen.js") < pg.index("node oren2/cf/tools/voicemissing.js") and "context=voice-missing" in pg and "statuses: write" in pg
@@ -117,20 +121,19 @@ assert d.tour_result("FAIL story phone no question\nTOUR: FAIL story: open a sto
 res, why = d.tour_result("Error: browser crashed\n"); assert res == "fail" and "did not finish" in why and "crashed" in why, why
 tl = os.path.join(tempfile.mkdtemp(), "tour.log"); open(tl, "w").write("TOUR: FAIL time-limit: +10 min did nothing\n"); open(outp, "w").close()
 assert d.main(["tour", tl]) == 0 and "tour=fail" in open(outp).read() and "repro=time-limit: +10 min did nothing" in open(outp).read()
-class R:
-    def __init__(self, found=""): self.found, self.calls = found, []
-    def __call__(self, cmd, **k):
-        self.calls.append(cmd); return type("P", (), {"stdout": self.found if cmd[2] == "list" else ""})()
-rr = R(); a, f = d.tour_issue({"REPRO": "help -> read is silent", "SHA": "abc1234ff", "TITLE": "x (#610)", "PREV": "pass"}, run=rr)
-cr = rr.calls[-1]
-assert cr[:3] == ["gh", "issue", "create"] and "Live tour failed after deploy abc1234" in cr and a["undo"], cr
-assert [cr[i + 1] for i, c in enumerate(cr) if c == "--label"] == ["P0", "bug", "express", "ready-for-agent", "pack"], cr
-assert "git revert --no-edit abc1234ff" in a["body"] and d.TESTER_MARK in a["body"]
-rr = R(); a, _ = d.tour_issue({"REPRO": "r", "SHA": "abc1234ff", "PREV": "fail"}, run=rr)
-assert not a["undo"] and "express" not in rr.calls[-1] and "git revert" not in a["body"]       # broken before: fix forward, no undo
-rr = R("77"); a, f = d.tour_issue({"REPRO": "r", "SHA": "abc1234ff", "PREV": "pass"}, run=rr)
-assert f == "77" and rr.calls[-1][:4] == ["gh", "issue", "comment", "77"] and len(rr.calls) == 2      # a rerun never opens it twice
-print("ok tour (#618)")
+# #815: the tour / deploy result as commit statuses (the watchdog in INFRA opens the issues from them)
+assert d.statuses("success", "pass", "", "") == [("deploy", "success", "deployed"), ("deploy-tour", "success", "PASS")]
+st = d.statuses("success", "fail", "help -> read is silent", "pass")
+assert st[1] == ("deploy-tour", "failure", "prev=pass; help -> read is silent"), st
+assert d.statuses("failure", "", "", "") == [("deploy", "failure", "deploy or live smoke check failed")]   # smoke failed: no tour ran
+assert len(d.statuses("success", "fail", "x" * 500, "")[1][2]) == 140                                   # GitHub's description limit
+os.environ["PRIVATE_NAMES"] = "Zorbo"; assert "Zorbo" not in d.statuses("success", "fail", "Zorbo said nothing", "")[1][2]; del os.environ["PRIVATE_NAMES"]
+calls = []
+done = d.post_statuses({"SHA": "abc", "GITHUB_REPOSITORY": "o/g", "JOB_STATUS": "success", "TOUR": "fail", "REPRO": "r", "PREV": "fail", "RUN_URL": "u"},
+                       run=lambda c, **k: calls.append(c))
+assert done == ["deploy", "deploy-tour"] and calls[0][:3] == ["gh", "api", "repos/o/g/statuses/abc"] and "context=deploy-tour" in calls[1] and "target_url=u" in calls[1]
+assert not any("issue" in x for c in calls for x in c)
+print("ok tour (#618) + statuses (#815)")
 
 # #815: one switch + the save database is never created or rebound by itself
 assert d.switch("1") == (True, "deploy on in this repo") and d.switch("")[0] is False and d.switch("0") == (False, "deploy off in this repo") and d.switch(None)[0] is False
@@ -172,3 +175,24 @@ CF["dbs"][1]["uuid"] = "id9"; assert d.dbguard(dict(env, PREVIEW="1", DB_NAME="p
 sh = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cf", "tools", "deploy.sh")).read()
 assert "ci/deploy_ci.py dbguard" in sh and 'ALLOW_DB_CREATE' in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "deploy_ci.py")).read() and '{"name":"oren-game"}' not in sh.replace("DB_NAME:-oren-game", "")
 print("ok db guard (#815)")
+
+# #815 preview project: never the production project; the compare of the preview with the live site
+assert d.dbguard(dict(env, PREVIEW="1", DB_NAME="pv", PAGES_PROJECT="oren-game"))[0] == "stop"            # preview project = production: refused
+page = lambda *xs: "<script>" + ";".join(f"say('{x}')" for x in xs) + "</script>"
+assert d.sentences(page("שלום", "abc", "יום טוב")) == {"שלום", "יום טוב"}
+same, line = d.compare_line({"א"}, {"א"}, True); assert same and line.count("·") == 2 and "same" in line and "not higher" in line, line
+same, line = d.compare_line({"א", "ב"}, {"א"}, True); assert not same and "+1 new" in line and "voice-missing +1" in line, line
+pages = {"P": page("שלום", "חדש"), "L": page("שלום")}
+assert d.compare("P", "L", fetch=pages.get, smoke_ok=True, tries=2, wait=0)[0] == 1                       # a real difference: fails
+assert d.compare("P", "L", fetch=pages.get, smoke_ok=True, moved=lambda: True, tries=2, wait=0)[0] == 0   # GAME main moved on: superseded
+rc, line = d.compare("P", "P", fetch=pages.get, smoke_ok=True, wait=0); assert rc == 0 and "same" in line
+assert d.compare("P", "P", fetch=pages.get, smoke_ok=False, wait=0)[0] == 1                               # preview smoke failed
+def boom(u): raise OSError("down")
+rc, line = d.compare("P", "L", fetch=boom, smoke_ok=True, wait=0); assert rc == 0 and "skipped" in line, line   # live unreadable: no fail
+seq = iter([pages["P"], pages["L"], pages["P"], pages["P"]])
+assert d.compare("P", "L", fetch=lambda u: next(seq), smoke_ok=True, tries=2, wait=0)[0] == 0                # the live site caught up
+wf = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".github", "workflows", "deploy.yml"), encoding="utf-8").read()
+pm = "\n".join(l for l in wf.split("\n  preview-main:")[1].split("\n  pregen:")[0].splitlines() if not l.lstrip().startswith("#"))
+assert "vars.PREVIEW_PROJECT != ''" in pm and "DEPLOY_ENABLED" not in pm and "needs:" not in pm.split("steps:")[0], "preview of main runs with the switch off"
+assert "PREVIEW: '1'" in pm and "PAGES_PROJECT: ${{ vars.PREVIEW_PROJECT }}" in pm and "deploy_ci.py compare" in pm and "oren-game\n" not in pm
+print("ok preview of main + compare (#815)")

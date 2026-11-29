@@ -1,5 +1,5 @@
 # #618: every PR that changes the game gets a Cloudflare Pages preview at https://pr-<n>.oren-game.pages.dev (deploy.sh with
-# DEPLOY_BRANCH=pr-<n>; production stays main). The Tester (tools/runner/tester.py) plays the PR there after a review PASS.
+# DEPLOY_BRANCH=pr-<n>; production stays main). The Tester (the runner's tester.py) plays the PR there after a review PASS.
 # Same-repo PRs only (the secret never reaches a fork). The preview uses the same D1 as production: testers use a throwaway family code.
 name: preview
 on:
