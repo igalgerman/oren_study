@@ -189,7 +189,7 @@ assert "--name watchdog" not in cmd and "--name orchestrator" not in cmd   # sta
 sys.argv.append("--dry-run")
 import watchdog as W
 calls = []
-W.R.hc = lambda *a, **k: (calls.append(a), (0, '{"state": "live"}' if a[:1] == ("get",) else ""))[1]   # #844: orchestrator live -> alarms are told
+W.R.hc = lambda *a, **k: (calls.append(a), (0, '{"state": "live", "agent": "pwsh.exe"}' if a[:2] == ("get", "t:5") else '{"state": "live"}' if a[:1] == ("get",) else ""))[1]   # #844: orchestrator live -> alarms are told; t:5 = bare shell tab (#1206)
 W.log = lambda m: None; W.tell = lambda t: calls.append(("tell", t))
 rc.start_control = lambda R, name, sid=None: (calls.append(("start", name)), 0)[1]
 W.R.RUNS = Path(tempfile.mkdtemp(prefix="ctl-"))
@@ -235,6 +235,60 @@ assert rc.missing_control(LIVE + [SHELL]) == ["inspector"] and rc.missing_contro
 W.R.RUNS = Path(tempfile.mkdtemp(prefix="ctl-")); calls.clear()
 W.check_control(LIVE + [SHELL], now=7000); assert starts() == [], calls            # first tick: grace
 W.check_control(LIVE + [SHELL], now=7030); assert starts() == [("start", "inspector")] and ("rm", "t:5") in calls, calls
+# #1206: a bare shell tab named like the role keeps the name (hc rm does not remove a live tab): kill it by address, check, then start
+live_tabs = {"t:8": {"name": "executor", "state": "live", "address": "t:8", "agent": "pwsh.exe"}}
+def fake_hc(*a, **k):
+    calls.append(a)
+    if a[0] == "kill": live_tabs.pop(a[1], None)           # rm alone leaves a live tab (the bug)
+    if a[:2] == ("get", "t:8") and "t:8" in live_tabs: return 0, json.dumps(live_tabs["t:8"])
+    if a[:2] == ("ls", "--all"): return 0, "note\n" + json.dumps({"terminals": [{"address": x, "state": "live"} for x in live_tabs]}, indent=1).replace("\n", " ") + "\n"
+    return 0, ""
+old_hc, old_start, old_alarm = W.R.hc, rc.start_control, W.alarm; W.R.hc = fake_hc
+SH2 = {"name": "executor", "state": "live", "address": "t:8", "agent": "pwsh.exe"}
+W.R.RUNS = Path(tempfile.mkdtemp(prefix="ctl-")); calls.clear()
+l3 = [T("orchestrator", "live", "t:1"), T("inbox", "live", "t:2"), INS]
+W.check_control(l3 + [SH2], now=9100); W.check_control(l3 + [SH2], now=9130)
+assert "t:8" not in live_tabs and ("kill", "t:8") in calls and starts() == [("start", "executor")], (live_tabs, calls)
+# the tab cannot be removed / the start fails -> ONE alarm line with the reason
+alarms = []; W.alarm = lambda rule, subj, text, **k: alarms.append((rule, subj, text))
+rc.start_control = lambda R, name, sid=None: (setattr(rc.start_control, "last_out", "error name_taken"), 1)[1]
+def stubborn_hc(*a, **k):                                   # kill does nothing: the shell tab stays live
+    calls.append(a)
+    if a[:2] == ("get", "t:8"): return 0, json.dumps(SH2)
+    if a[:2] == ("ls", "--all"): return 0, json.dumps({"terminals": [{"address": "t:8", "state": "live"}]})
+    return 0, ""
+W.R.hc = stubborn_hc
+W.R.RUNS = Path(tempfile.mkdtemp(prefix="ctl-")); calls.clear()
+W.check_control(l3 + [SH2], now=9100); W.check_control(l3 + [SH2], now=9130)
+assert len(alarms) == 1 and alarms[0][0] == "CONTROL-START-FAILED" and "executor" in alarms[0][2] and "name_taken" in alarms[0][2] and "t:8" in alarms[0][2], alarms
+# #1206 review: the fresh row of the tab is a live claude (a false 'closed', t36s on 29 Nov) -> no kill, no start, no alarm
+CLAUDE_ROWS = [{"name": "inbox", "state": "live", "address": "t:36", "agent": "claude"},
+               {"state": "live", "address": "t:36", "agent": "pwsh.exe", "foreground": {"argv": ["claude", "--remote-control", "oren-inbox"]}},
+               {"terminal": {"state": "live", "address": "t:36", "labels": ["name=inbox"], "argv": ["claude", "--remote-control", "oren-inbox"]}}]
+for fresh in CLAUDE_ROWS:
+    def claude_hc(*a, fresh=fresh, **k):
+        calls.append(a); return (0, json.dumps(fresh)) if a[:2] == ("get", "t:36") else (0, "")
+    W.R.hc = claude_hc; alarms.clear(); calls.clear()
+    assert rc.clear_tab(lambda *x: claude_hc(*x), "t:36") is None and not any(c[0] in ("kill", "rm", "keep") for c in calls), (fresh, calls)
+    # the watchdog saw a stale shell row for the same tab: still no kill and no start
+    W.R.RUNS = Path(tempfile.mkdtemp(prefix="ctl-")); calls.clear()
+    stale = {"name": "inbox", "state": "live", "address": "t:36", "agent": "pwsh.exe"}
+    lx = [T("orchestrator", "live", "t:1"), INS, T("executor", "live", "t:3")]
+    W.check_control(lx + [stale], now=9100); W.check_control(lx + [stale], now=9130)
+    assert not any(c[0] in ("kill", "rm", "keep") for c in calls) and starts() == [] and alarms == [], (fresh, calls)
+# an unreadable fresh row: no kill either; rm is harmless, and the ls check says the tab is still there (False)
+calls.clear()
+def garbage_hc(*a, **k):
+    calls.append(a)
+    if a[0] == "get": return 0, "garbage"
+    if a[:2] == ("ls", "--all"): return 0, json.dumps({"terminals": [{"address": "t:36", "state": "live"}]})
+    return 0, ""
+assert rc.clear_tab(garbage_hc, "t:36") is False and not any(c[0] == "kill" for c in calls), calls
+# a live claude tab (any way of naming it) is a live role, never 'closed'
+for t in ({"name": "", "state": "live", "status": "idle", "labels": ["name=inbox"]}, {"name": "", "state": "live", "address": "t:36", "argv": ["claude", "--remote-control", "oren-inbox"]},
+          {"name": "inbox", "state": "live", "address": "t:36", "agent": "claude"}):
+    assert "inbox" not in rc.missing_control([T("orchestrator", "live", "t:1"), t, INS, T("executor", "live", "t:3")]), t
+W.R.hc, rc.start_control, W.alarm = old_hc, old_start, old_alarm
 # #863: role files live in the repo; ensure_handoff creates the live file only when missing
 repo = Path(__file__).resolve().parents[2]
 assert "docs/roles/EXECUTOR.md" in rc.EXECUTOR_PROMPT and (repo / "docs/roles/EXECUTOR.md").is_file()
