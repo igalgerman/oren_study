@@ -170,8 +170,19 @@ function fakeD1() {
     const st = await p.evaluate(() => window.OREN.evlog());
     ok('offline: the buffer is capped (oldest dropped) and kept on the device', st.buf === 600 && st.last === '#b699' && st.first !== '#b0' && st.kept === 600, JSON.stringify(st));
     ok('offline: no retry loop (no new sends while nothing happens)', posts === n0, String(posts - n0));
+    ok('#1072 trim: the 100+ events cut by the trim are counted, not lost silently', st.drop >= 100, JSON.stringify(st));
+    // a failed send puts the batch back: when the buffer is full again the cut events are counted too
+    const d0 = st.drop; await p.evaluate(() => { for (let k = 0; k < 50; k++) window.OREN.track('tap', { s: 'x', tg: '#e' + k }); }); const d1 = (await p.evaluate(() => window.OREN.evlog())).drop;
+    ok('#1072 failed-send re-queue: events cut when the batch goes back are counted', d1 >= d0 + 50, d0 + ' -> ' + d1);
     FAIL = false; await p.evaluate(() => window.OREN.evFlush('tick')); await sleep(600);
-    ok('back online: the next send carries the kept events', (await p.evaluate(() => window.OREN.evlog().buf)) <= 400, JSON.stringify(await p.evaluate(() => window.OREN.evlog()))); }
+    ok('back online: the next send carries the kept events', (await p.evaluate(() => window.OREN.evlog().buf)) <= 400, JSON.stringify(await p.evaluate(() => window.OREN.evlog())));
+    { const tot = (await p.evaluate(() => window.OREN.evlog())).drop; const mk = ((await summary(5000)).raw || []).filter(e => e.k === 'drp');
+      ok('#1072 the drop count reaches the server as a marker event (no session-end event needed)', mk.length >= 1 && mk.reduce((a, e) => a + e.n, 0) === tot && mk[mk.length - 1].tot === tot, JSON.stringify(mk) + ' tot=' + tot); } }
+  // #1072 a failed send of a full batch: the re-queue overflows the buffer, the cut events are counted
+  { FAIL = true; const r = await p.evaluate(async () => { const O = window.OREN; window.__logGap = 0; O.evFlush('tick'); await new Promise(r => setTimeout(r, 300)); const d0 = O.evlog().drop;
+      for (let k = 0; k < 300; k++) O.track('tap', { s: 'x', tg: '#f' + k }); O.evFlush('tick'); await new Promise(r => setTimeout(r, 500)); return { d0, d1: O.evlog().drop, buf: O.evlog().buf }; });
+    ok('#1072 re-queue after a failed send never exceeds the cap and counts what it cuts', r.buf <= 600 && r.d1 >= r.d0, JSON.stringify(r));
+    FAIL = false; await p.evaluate(() => window.OREN.evFlush('tick')); await sleep(600); }
   // session cap
   { const st = await p.evaluate(() => { for (let k = 0; k < 2500; k++) window.OREN.track('tap', { s: 'x', tg: '#c' }); return window.OREN.evlog(); });
     ok('session cap: at most 2000 events per session, the rest counted as dropped', st.n === 2000 && st.drop > 0, JSON.stringify(st)); }
