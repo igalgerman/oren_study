@@ -39,6 +39,8 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 
 - LATEST: #1259 merged (#1266); #1265 running by hand. Planner (reports/executor-56.md) order awaits the owner's 'yes': before resume #1260, #1261, #1262, new 'frozen starts no model runs' + 'meter sampled while frozen', #1264, 3 h frozen measurement; after resume #1265, #1263, #1227. Config override fixed. #1157 waits the owner's Telegram confirm. Inspector over usage limit: short turns; do NOT exit while frozen.
 
+- Owner 'yes' to the planner order; new items issues/1268 issues/1269. Sent to orchestrator.
+
 ## Open threads
 - #1213 150k limit merged (PR #1217) but sessions over the limit were NOT refreshed (orchestrator, inspector, 06:53 alarm to the orchestrator only). Sent to the orchestrator.
 - Usage cuts: #1215 (PR #1234 conflict), #1216, #1218, #1219; governor #1220 (asked P1); monitoring #1227 (owner merge); #955 merged.
