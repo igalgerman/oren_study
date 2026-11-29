@@ -712,6 +712,13 @@ assert [p for p in sent() if p["text"].startswith("✓ נענתה במחשב")] 
 
 # b) safeguard (console_answers = true): a chat answer comes into force only when the card showed it and 10 min passed without undo
 R.CFG["console_answers"] = True
+# #1221: console_answers = true and no usable console.json -> ONE alarm at once, naming the file and the page that still works
+_conf_json = CM.CONF.read_text(); CM.CONF.unlink()
+key, t0 = scenario(); QW.chat_answer(key, "כן", "כן"); QW.tick(h7.ts(), now=t0 + 60); QW.tick(h7.ts(), now=t0 + 70)
+_nc = [s for s in h7.sent if "console.json" in s[1]]
+assert sorted(s[0] for s in _nc) == ["inspector", "orchestrator"], h7.sent
+assert all("question page" in s[1] for s in _nc) and not marked, "alarm names the way that works; no force"
+CM.CONF.write_text(_conf_json)
 key, t0 = scenario(); QW.chat_answer(key, "כן", "הוא אמר כן"); QW.tick(h7.ts(), now=t0 + 60)
 QW.tick(h7.ts(), now=t0 + 60 + 700); QW.tick(h7.ts(), now=t0 + 5000)
 assert not marked and not any("final" in b for b in BODY(61)), "the card never showed it: never in force"

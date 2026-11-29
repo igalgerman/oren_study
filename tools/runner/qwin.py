@@ -619,6 +619,13 @@ def card_required():
     """#971: with `console_answers = true` a non-page answer needs the console card (shown + 10 min); false = the Telegram-only rules of #803."""
     return bool(R.CFG.get("console_answers", False))
 
+def _console_conf_ok():
+    """#1221: is there a usable console.json (url + push_key)? Lazy import: console_mirror imports this module."""
+    try:
+        import console_mirror as CM
+        return CM.conf() is not None
+    except Exception: return False
+
 def chat_card_shown(key, now):
     """#971: the mirror put the pending chat answer on the card: the 10 min window starts now. -> True when a pending chat answer exists."""
     cs = load_chat(); c = cs.get(key)
@@ -672,6 +679,14 @@ def chat_tick(st, qs, now):
         c = cs.setdefault(key, {"answer": found["answer"], "quote": found.get("quote", ""), "seen": now})
         if c.get("final") or c.get("undo"): continue
         if found["final"] and not c.get("final"): finalize(key, e, c, now); continue
+        if card_required() and not _console_conf_ok():   # #1221: no usable console.json: the card never shows it; say so at once
+            if not c.get("noconf"):
+                c["noconf"] = True
+                for who in ("inspector", "orchestrator"):
+                    _hc("send", who, f"chat answer {key} recorded but console_answers = true and ~/.oren/console.json is missing or unusable: "
+                        "it can never come into force; the owner answers on the question page (it still works), or fix the file", timeout=30)
+                log(f"chat answer {key}: console.json missing, it stays out of force (question page still works)")
+            continue
         if card_required():                              # #971: the card is the confirmation: shown + 10 min without undo; Telegram is only informative
             if not c.get("mid"):
                 mid = TG.send(f"נרשמה תשובה מהצ'אט עם האינספקטור: {c.get('quote') or c['answer']} — מופיעה גם בכרטיס הקונסולה, שם אפשר לבטל תוך 10 דקות.", reply_to=e.get("tg", 0))
