@@ -1562,7 +1562,7 @@ def resume_step(mergeable, verdict):
     kind = parse_verdict(verdict)[0]
     return {"fix": "fix", "pass": "merge", "notes": "merge", "none": "review"}.get(kind, "")
 
-_SHA_AT = re.compile(r"\b(?:head|sha|commit)\b\W{0,3}([0-9a-f]{7,40})\b", re.I)
+_SHA_AT = re.compile(r"\b(?:head|sha|commit)\b\W{0,3}((?=[0-9a-f]*[0-9])[0-9a-f]{7,40})\b", re.I)
 
 def _on_head(body, created, head_time, head_sha):
     """Pure: does this comment belong to the PR head? A comment that names a head sha (`head abc1234`) counts only for that sha
@@ -1653,7 +1653,7 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
                 comment(n, f"Runner: auto-resumed {k} times, still blocked; stays blocked + needs-orchestrator (PR #{info['pr']}).")
                 tell(f"#{n} still blocked after {k} auto-resumes (PR #{info['pr']}, next step {step}) - decide: fix by hand, split or close")
             continue
-        set_resume(n, step, red)
+        set_resume(n, step, red, info.get("sha", ""))
         _resume_file(n, "resumes").write_text(str(k + 1))
         set_labels(n, add=["ready-for-agent"], remove=["blocked", "needs-orchestrator"])
         comment(n, f"Runner: auto-resume {k + 1}/{AUTO_RESUMES} at {step} (PR #{info['pr']} is open).")

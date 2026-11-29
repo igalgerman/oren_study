@@ -308,4 +308,8 @@ assert r.head_verdict(cs2, "2026-11-26T11:00:00Z", "abc1234deadbeef") == "VERDIC
 assert r.head_verdict(cs2, "2026-11-26T09:00:00Z", "fff9999deadbeef") == ""                # another head: no review
 assert r.resume_sha_ok("", "x") and r.resume_sha_ok("a", "a") and not r.resume_sha_ok("a", "b")
 r.set_resume(278, "merge", "", "aaa"); assert r.take_resume_sha(278) == "aaa" and r.take_resume_sha(278) == ""; r.take_resume(278); r.take_resume_verdict(278)
+# review of #1307: the #264 auto_resume path stores the head sha too (a moved head is never merged unchecked)
+log, kw = fakes({278: {"pr": 1307, "mergeable": "MERGEABLE", "verdict": "VERDICT: PASS", "sha": "abc1234"}}.get)
+assert r.auto_resume([I(278, B)], **kw) == [(278, "merge")]
+assert r.take_resume_sha(278) == "abc1234" and r.take_resume(278) == "merge"; r.take_resume_verdict(278)
 print("ok #278 polish")
