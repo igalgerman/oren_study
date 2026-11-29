@@ -1955,15 +1955,29 @@ _st3 = r.note_dead({**_st, "times": []}, 1000 + 3 * 3600 + 30 * 60)[0]; assert r
 print("ok #841 dead sessions")
 # remote.life: comments + branch heads; a new commit changes it; an unreadable GitHub raises
 import remote as _rm
-_cn = [1]; _sha = ["a"]
+_cn = [1]; _sha = ["a"]; _api = []
 def _fake_gh(cmd):
-    if cmd[1] == "issue": return 0, json.dumps({"comments": [{}] * _cn[0]})
-    return 0, json.dumps([{"ref": "refs/heads/lane/7", "object": {"sha": _sha[0]}}] if cmd[2].endswith("heads/lane/7") else [])
-_s0 = _rm.life(7, _fake_gh); assert _rm.life(7, _fake_gh) == _s0
-_sha[0] = "b"; assert _rm.life(7, _fake_gh) != _s0
-_s1 = _rm.life(7, _fake_gh); _cn[0] = 2; assert _rm.life(7, _fake_gh) != _s1
-try: _rm.life(7, lambda c: (1, "err")); assert False
+    _api.append(cmd)
+    assert cmd[1] == "issue", cmd                                    # #1107: no gh api call for branch heads
+    return 0, json.dumps({"comments": [{}] * _cn[0]})
+def _fake_git(args):
+    assert args[0] == "ls-remote", args
+    return 0, (f"{_sha[0]}\trefs/heads/lane/7\n" if args[-1] == "refs/heads/lane/7*" else "")
+_s0 = _rm.life(7, _fake_gh, _fake_git); assert _rm.life(7, _fake_gh, _fake_git) == _s0
+_sha[0] = "b"; assert _rm.life(7, _fake_gh, _fake_git) != _s0
+_s1 = _rm.life(7, _fake_gh, _fake_git); _cn[0] = 2; assert _rm.life(7, _fake_gh, _fake_git) != _s1
+assert all(c[1] == "issue" for c in _api)                            # 1 API call per poll (was 3)
+try: _rm.life(7, lambda c: (1, "err"), _fake_git); assert False
 except OSError: pass
+try: _rm.life(7, _fake_gh, lambda a: (1, "boom")); assert False
+except OSError: pass
+# #1107: branch_dates from git only; a missing commit is fetched once
+_have = [False]
+def _g2(args):
+    if args[0] == "ls-remote": return 0, ("abc\trefs/heads/lane/7\n" if args[-1] == "refs/heads/lane/7*" else "")
+    if args[0] == "fetch": _have[0] = True; return 0, ""
+    return (0, "2026-11-29T10:00:00+00:00\n") if _have[0] else (1, "bad object")
+assert _rm.branch_dates(7, lambda c: (_ for _ in ()).throw(AssertionError("gh used")), _g2) == [("lane/7", "2026-11-29T10:00:00+00:00")]
 print("ok #841 remote.life")
 # ---- #814: split guards in merge_block: GAME PR commit e-mails; the one source of truth (before / hold / after the flip)
 import json as _j, tempfile as _tf, subprocess as _sub

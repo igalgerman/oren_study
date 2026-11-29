@@ -20,17 +20,28 @@ const { chromium } = require('playwright');
   const ids = await p.evaluate(() => Object.keys(window.TAL.ACT));
   const atHub = () => p.evaluate(() => !document.querySelector('#sTal').hidden && !!document.querySelector('#sTal .gdoors') && document.querySelector('#dlg').hidden);
   const skipped = [];
+  // #100: every read-aloud speaker button (.rdb, .hagain) that is visible on a screen is at least 44x44 px (measured while walking the same screens)
+  const spk = () => p.evaluate(() => [...document.querySelectorAll('.rdb,.hagain')].filter(e => e.offsetParent !== null && getComputedStyle(e).visibility !== 'hidden')
+    .map(e => ({ width: e.offsetWidth, height: e.offsetHeight })).filter(r => r.width < 44 || r.height < 44).map(r => r.width + 'x' + r.height));   // layout size: a screen's pop-in animation does not count
+  const wSpk = { total: 0, broken: [] };
   const w2 = await W.walkScreens(ids, async id => {
     await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.openHub(); });
     await p.evaluate(id => { const T = window.TAL; T.ACT[id].run(() => T.openHub()); }, id); await L.sleep(100);
     await p.evaluate(() => { const ov = document.querySelector('#ov'); if (!ov.hidden) ov.hidden = true; });
   }, async id => {
     if (await atHub()) { skipped.push(id); return true; }   // not open for the kid yet: went straight back
+    wSpk.total++; { const bad = await spk(); if (bad.length) wSpk.broken.push(id + ': ' + bad[0]); }
     const seen = await p.evaluate(() => ['btnBack', 'btnHome'].some(i => { const e = document.getElementById(i); if (!e || e.hidden || getComputedStyle(e).visibility === 'hidden') return false;
       const r = e.getBoundingClientRect(); if (!r.width) return false; const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!t && (t === e || e.contains(t)); }));
     return seen || 'no back control';
   });
   res.push(W.walkLine('every activity shows a back/home control', w2));
+  { // the home bubble and the story screen too
+    const w4 = await W.walkScreens(['home', 'story-0'], async id => { await p.evaluate(id => { document.querySelector('#ov').hidden = true; if (id === 'home') window.OREN.showMap(); else window.TAL.ACT[id].run(() => {}); }, id); await L.sleep(400); },
+      async id => { const bad = await spk(); return bad.length ? bad.join(' ') : true; });
+    wSpk.total += w4.total; wSpk.broken.push(...w4.broken);
+  }
+  res.push(W.walkLine('#100 every speaker button is at least 44x44 px', wSpk));
   // #356 (UX audit #656): 'something else', the world list, a story and an activity all show the SAME back arrow; back / pause carry an accessible label
   const shape = () => p.evaluate(() => { const b = document.getElementById('btnBack'); const r = b.getBoundingClientRect(); return { html: b.innerHTML, vis: getComputedStyle(b).visibility, x: Math.round(r.x), y: Math.round(r.y) }; });
   const ref = await (async () => { await p.evaluate(() => { window.TAL.openHub(); window.TAL.ACT[Object.keys(window.TAL.ACT)[0]].run(() => window.TAL.openHub()); }); await L.sleep(100); return shape(); })();

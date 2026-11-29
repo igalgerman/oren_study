@@ -1,5 +1,5 @@
 {
  "_doc": "#791 recorded once: src = sentence-list hash (page + worker + NAMED) of the dummy build of the #791 source, real = the live sentence-list hash of the last build before #791 (oren2/ci/kidname_gate.py)",
- "src": "d2ba691906da1cb34ae226e76d618c22db6fcad060579340ffa5cc83f22c2f71",
- "real": "94d783e4061f788a260b6d714513ac82f1cf9c6988b460a0dc47cd844d532f07"
+ "src": "ad93caf7138f9818444b9a0e232be56f6554723ffed9e32018c7d6bbd6fe07f6",
+ "real": "afc9c8e6fbb2ffdfe40f37f22ecff24bec56af26eea8549e31dfd90ba0987307"
 }

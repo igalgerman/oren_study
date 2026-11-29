@@ -163,6 +163,24 @@ c = G.refresh(fake_gh, now=NOW + 60)
 assert ans("gh", "issue", "list", "--state", "open", "--json", "number", now=NOW + 70) is not None, "a newer refresh covers the write"
 print("ok stale cache / newer writes go to GitHub")
 
+# ---------- #1106: a stale or missing status file is detected and reported, never silently trusted ----------
+c = G.refresh(fake_gh, now=NOW + 60)
+assert G.freshness(NOW + 70) == ("ok", 10), G.freshness(NOW + 70)
+assert G.freshness(NOW + 60 + G.MAX_AGE + 5)[0] == "stale", "older than MAX_AGE = stale"
+G.STALE_LOG.write_text("", encoding="utf-8")
+assert ans("gh", "issue", "view", "9", "--json", "state", now=NOW + 60 + G.MAX_AGE + 5) is None
+assert "stale" in G.stale_report(NOW, NOW + 10_000), "a read that fell back because the file is stale is logged"
+line = G.status_line(G.load(), 3, now=NOW + 60 + G.MAX_AGE + 5)
+assert "ALARM cache stale" in line and "fell back" in line, line
+assert "fell back" not in G.status_line(G.load(), 3, now=NOW + 70), "fresh file, no fallbacks: no alarm"
+G.CACHE.unlink()
+assert G.freshness(NOW)[0] == "missing" and G.load() is None
+assert ans("gh", "issue", "view", "9", "--json", "state", now=NOW) is None
+assert "missing" in G.stale_report(NOW - 1, NOW + 10_000), "a missing file is reported too"
+G.refresh(fake_gh, now=NOW + 60)                                # restore for the tests below
+G.STALE_LOG.write_text("", encoding="utf-8")
+print("ok #1106 stale/missing status file detected and reported")
+
 # ---------- call(): the one entry point used by runner.run and remote.sh ----------
 raw_calls = []
 def raw(): raw_calls.append(1); return 0, "done"
@@ -436,6 +454,13 @@ def gated_gh(cmd):
         return 0, json.dumps({"data": {"repository": {"i8": {"comments": {"totalCount": 1, "nodes": GC}}}, "rateLimit": {"cost": 4, "remaining": 1}}})
     return fake_gh(cmd)
 assert G.gated_issues([G._flat(i) for i in OPEN]) == [8]
+# #1029: an archive issue (answered owner questions moved out of the pinned issue) carries its marker comments too, but its reactions
+# are read from the archived-reaction marker, never from reaction users: it is NOT fetched again every minute (~9 points each).
+_arch = json.loads(json.dumps(OPEN)); _arch[0]["comments"]["nodes"].append({"body": "<!-- owner-q:abcdef123456 -->\nold question", "createdAt": "2026-11-26T10:02:00Z", "author": {"login": "o"}})
+assert G.gated_issues([G._flat(i) for i in _arch]) == [8], "an archive issue with an owner-q marker is not gated (only the pinned questions issue)"
+G.RUNS.joinpath("owner_q.json").write_text(json.dumps({"issue": 99}), encoding="utf-8")
+assert G.gated_issues([G._flat(i) for i in _arch]) == [], "pinned issue not open in the list: nothing gated"
+G.RUNS.joinpath("owner_q.json").write_text(json.dumps({"issue": 8}), encoding="utf-8")
 c = G.refresh(gated_gh, now=time.time())
 assert [i["number"] for i in c["open"]] == [9, 8] and c["open"][1]["comments"] == GC and "comments_cut" not in c["open"][1], c["open"][1]
 assert c["open"][0]["comments"][0]["body"].startswith("Runner: started"), "other issues stay slim"
@@ -570,6 +595,20 @@ B.STATE.unlink(missing_ok=True)
 # the slow gap is kept in gh_budget.json: a new process (fresh module state) still sees it
 B.observe("app", 1500, 5000, now=NOW + 8000)
 assert B.allow("x", now=NOW + 8001)[0] and not B.allow("x", now=NOW + 8002)[0] and B.pct(now=NOW + 8002) == 30, "gap persisted next to the readings"
+# #1109: a simulated busy hour at 30% left: every background reader is held to its share, the merger is never refused
+B.STATE.unlink(missing_ok=True); B.observe("app", 1500, 5000, now=NOW + 9000)
+done = {}; refused_merge = 0
+for sec in range(0, 3600):
+    for rd in ("watchdog", "panel", "dashboard", "ai_observer"):
+        if B.allow(rd, now=NOW + 9001 + sec)[0]: done[rd] = done.get(rd, 0) + 1
+    refused_merge += not B.allow("merge", now=NOW + 9001 + sec)[0]
+assert refused_merge == 0, "the merger is never starved"
+assert done["watchdog"] > done["panel"] > 0 and done["panel"] == done["dashboard"] == done["ai_observer"], done
+assert all(n <= 3600 / B.gap(rd) + 1 for rd, n in done.items()), "no reader exceeds its share"
+B.observe("app", 500, 5000, now=NOW + 9000 + 3700)                    # critical in the same busy hour: background refused, merger reads
+assert not B.allow("watchdog", now=NOW + 12700)[0] and B.allow("merge", now=NOW + 12700)[0]
+B.STATE.unlink(missing_ok=True)
+print("ok #1109 per-reader shares in a busy hour")
 print("ok #1104 budget guard: levels, slow-down, merger priority, rate log")
 
 # ---------- #1102: conditional requests (ETag / 304) for every repeated REST read ----------
@@ -733,5 +772,25 @@ assert "readers: watchdog:api=1" in line and "304: merge:api=1 watchdog:api=3" i
 import budget_watch as BW
 assert BW.week_stats({}, [line], NOW + 9401)[0] == 1, "the weekly call count ignores the 304 group"
 print("ok #1102 per-reader counts: 200 and 304 calls apart")
+
+# ---------- #1108: PR lists with checks and merge state come from the one refresh query ----------
+assert "mergeStateStatus" in G._PRS and "statusCheckRollup" in G._PRS and "mergeStateStatus" in G._Q, "one query carries the checks and the merge state"
+import conflicts as CF
+_pr = G._flat({"number": 7, "url": "u", "title": "t", "headRefName": "lane/7", "body": "Fixes #7", "state": "OPEN", "isDraft": False, "mergedAt": None,
+               "createdAt": "2026-11-26T10:00:00Z", "updatedAt": "2026-11-26T10:00:00Z", "closedAt": None, "labels": {"nodes": []}, "mergeable": "CONFLICTING",
+               "mergeStateStatus": "DIRTY", "autoMergeRequest": None, "closingIssuesReferences": {"nodes": []}, "headRefOid": "a" * 40,
+               "commits": {"nodes": [{"commit": {"committedDate": "2026-11-26T10:00:00Z", "statusCheckRollup": {"state": "SUCCESS"}}}]},
+               "comments": {"totalCount": 0, "nodes": []}})
+_cmd = ["gh", "pr", "list", "--state", "open", "--limit", "100", "--json", CF.FIELDS]
+G._save({"ts": time.time(), "open": [], "closed": [], "open_complete": True, "closed_total": 0, "prs": [_pr], "prs_complete": True, "open_prs": 1})
+G.DIRTY.write_text("", encoding="utf-8")
+_ans = G.answer(_cmd)
+assert _ans and json.loads(_ans[1])[0]["mergeStateStatus"] == "DIRTY", "the conflicts reader is answered from the cache (before: one real call a tick)"
+_t = time.time()
+G.CALLS.write_text(f"{_t:.0f} app conflicts:pr pr_list\n{_t:.0f} app conflicts:pr pr_list\n{_t:.0f} app watchdog:pr pr_view\n{_t:.0f} app watchdog:api graphql\n", encoding="utf-8")
+assert G.pr_reads(_t - 5, _t + 5) == {"conflicts:pr": 2, "watchdog:pr": 1}, "counts of the real PR reads per reader"
+G.CALLS.write_text("", encoding="utf-8")
+assert G.pr_reads(_t - 5, _t + 5) == {}, "after: no real PR read"
+print("ok #1108 PR lists with checks from one query; real PR reads counted")
 
 print("ALL ghcache tests passed")
