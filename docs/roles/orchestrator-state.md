@@ -10,6 +10,12 @@
 - #1215 merged (#1234): its real-run check (control sub-agents on Sonnet) not done yet.
 - #1233 has a worker again; after its PR merges send executor the install + on-screen check.
 
+## 0 lanes (owner order 29 Nov ~08:30, overrides floor 2 and 'start' lines below)
+- Frozen since 08:27 (week 17%). Undo ONLY on the owner's word: python tools/runner/runner.py --unfreeze. Start nothing (no cloud review/fix/test by hand). Merging reviewed+tested PRs stays on. Keep turns minimal.
+- In flight at freeze: #653 (slipped in 08:27:19), #1237, #1256.
+- #791 parked (lanes stop + blocked): needs T3 PASS on 3f0a13f (tester started ~08:15), then merge-ok question, key to inspector. After unfreeze/merge: remove blocked from #791 only if not merged.
+- Loop found by executor (reports/executor-52.md): #791 relaunch+review, see #1252.
+
 ## Open threads
 - Usage changes ship ONE at a time with real-run check: #955 -> #1213 -> #1215 (PR #1234) -> #1216 -> #1218 -> #1219 -> #1220. #1227 later (owner-merge), #1228 after cuts.
 - Health build #1222-#1226: no ready label until usage cuts merge. #1082/#1084 blocked by #1223.
