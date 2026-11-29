@@ -51,6 +51,7 @@ recover_issue = 138              # #140: recover reports what it did in one comm
 # acting observer (observer.py, rules only), run by the watchdog every N minutes
 observer_minutes = 10   # 0 = off
 ai_observer_minutes = 60   # #203: AI observer (ai_observer.py, headless Sonnet, read-only), findings to the orchestrator; 0 = off
+ai_observer_period_h = 3   # #1265: the cloud observer task runs every N hours; silence note, owner item and PC fallback fire only after 1.5 x N h
 ai_observer_where = "cloud"     # #289: "cloud" = an hourly cloud scheduled task posts on the ai-observer issue, the watchdog relays it (no claude on the PC); "local" = headless run here
 progress_alarm_min = 60          # #891: ready work + no merge/PR/commit/close/RESULT this many minutes -> Telegram to the owner (progress_alarm.py)
 # progress_quiet_hours = "23-7"   # #891: local hours with no no-progress alarm (default: none)

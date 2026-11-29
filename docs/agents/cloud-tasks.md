@@ -17,13 +17,13 @@ never the paid API, never `claude -p` on the PC). Config: `ai_observer_where = "
 
 #857 (Actions clock): `.github/workflows/cloud-clock.yml` POSTs the API trigger of #853 (`tools/ci/cloud_clock.py`) every hour
 (observer) and nightly 20:41 UTC (retro), plus workflow_dispatch; a failed trigger = red job + one comment on #528 (not again within
-6 h). The PC fallback above now starts only after 2 h (`FALLBACK_SILENT_H`) without an observer comment on #528. About 750 Actions
+6 h). The PC fallback above now starts only after 1.5 x `ai_observer_period_h` (config.toml, 3 h since #1265 -> 4.5 h; also the silence note and owner item) and never while the runner is frozen without an observer comment on #528. About 750 Actions
 minutes a month (each run is billed 1 min).
 
 The scheduled cloud tasks (AI observer, retro) stay on INFRA (#793): they start in the INFRA checkout, never GAME.
 
 Two scheduled tasks (fresh session per run, created once; manage them at claude.ai/code -> Scheduled):
-- `Oren AI observer (hourly)`: every hour. Prompt: "Follow docs/agents/cloud-tasks.md, section AI observer, in igalgerman/oren_study."
+- `Oren AI observer`: every 3 hours (`ai_observer_period_h`, #1265; owner sets the schedule, one to-do item; after the unfreeze steps restore the observer settings). Prompt: "Follow docs/agents/cloud-tasks.md, section AI observer, in igalgerman/oren_study."
 - `Oren nightly retro`: daily 22:41 Asia/Jerusalem (before `retro_hour` 23). Prompt: "... section Nightly retro ...".
 Created 26 Nov 2026 (#289): `trig_012s8RwkxkTSzHi477fGm8dh` (observer, minute :06) and `trig_01CjmG4AQo5TZt2EZ8S18F7f` (retro);
 no push/e-mail notifications (the watchdog relays). Each one stops at once while this file is not on main.
