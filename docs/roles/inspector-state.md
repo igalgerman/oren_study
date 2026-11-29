@@ -35,6 +35,8 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 
 - 09:05 Owner 'yes': zero-lane measurement dropped (watch stopped); #1259 then #1265 started by hand now. Step 1 is done/skipped; now step 2/9. Owner wants to know when to look and what to expect.
 
+- Owner: stay FROZEN until all stability fixes are merged and he says resume. #1227 added after #1265 (screen added to its acceptance). Executor TASK 56 (Opus 5.5 high planner, reports/executor-56.md) may add/reorder; bring it to the owner as one yes.
+
 ## Open threads
 - #1213 150k limit merged (PR #1217) but sessions over the limit were NOT refreshed (orchestrator, inspector, 06:53 alarm to the orchestrator only). Sent to the orchestrator.
 - Usage cuts: #1215 (PR #1234 conflict), #1216, #1218, #1219; governor #1220 (asked P1); monitoring #1227 (owner merge); #955 merged.
