@@ -343,7 +343,7 @@ def stale_report(t0, t1):
 
 _COMMENTS = "comments(last:20){totalCount nodes{body createdAt url author{login}}}"   # #911: no reaction users (owner_q.comments reads them itself), the last 20 only (more -> comments_cut -> real gh)
 _PRS = (" prs:pullRequests(first:100,orderBy:{field:UPDATED_AT,direction:DESC})@include(if:$full){nodes{number url title headRefName body state isDraft"
-      " mergedAt createdAt updatedAt closedAt labels(first:30){nodes{name}} mergeable autoMergeRequest{enabledAt} closingIssuesReferences(first:5){nodes{number}} headRefOid commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}} comments(last:20){totalCount nodes{body createdAt url author{login}}}}}"   # #911: headRefOid for the CI wait; slim comments
+      " mergedAt createdAt updatedAt closedAt labels(first:30){nodes{name}} mergeable mergeStateStatus autoMergeRequest{enabledAt} closingIssuesReferences(first:5){nodes{number}} headRefOid commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}} comments(last:20){totalCount nodes{body createdAt url author{login}}}}}"   # #911: headRefOid for the CI wait; slim comments
       " openPrs:pullRequests(states:OPEN)@include(if:$full){totalCount}"
       " refs(refPrefix:\"refs/heads/lane/\",first:100,orderBy:{field:TAG_COMMIT_DATE,direction:DESC})@include(if:$full){pageInfo{hasNextPage} nodes{name target{... on Commit{committedDate}}}}")
 _GAME_Q = ' game:repository(owner:$go,name:$gr)@include(if:$hg){' + _PRS + '}'     # #792: the GAME repo's PRs in the SAME query: no second call a minute
@@ -407,6 +407,14 @@ def refresh_costs(minutes=60, now=None):
         try:
             if len(f) >= 4 and f[1] == "cost" and f[2] == "refresh" and f[3].startswith("graphql_cost=") and now - 60 * minutes <= float(f[0]): out.append(int(f[3].split("=", 1)[1]))
         except ValueError: pass
+    return out
+
+def pr_reads(t0, t1):
+    """#1108: the PR list/view reads that went to GitHub (not the cache) between t0 and t1, per reader: {caller: n}. The PR data with its checks
+    (rollup, mergeable, merge state, comments) is one GraphQL query per refresh; a read that still shows up here is a field the cache lacks."""
+    out = {}
+    for t, _w, caller, ep in _calls():
+        if t0 <= t <= t1 and ep.split("@")[0] in ("pr_list", "pr_view", "pr_checks"): out[caller] = out.get(caller, 0) + 1
     return out
 
 _GATED_C = "comments(last:100){totalCount nodes{body createdAt url author{login} reactionGroups{content users(first:20){totalCount nodes{login}}}}}"   # #637: reactions (owner_q)
