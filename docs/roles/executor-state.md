@@ -68,3 +68,4 @@
 - 11:0x: inspector t40h shows finished; told orchestrator instead.
 - 11:25: TASK 58 (inspector t43v): watch restarted (background id bt6t83szo), new sample 11:25:21, ends ~13:25 IL. Then send inspector %/h from reports/executor-57-frozen.txt (>= 0.45 = do not resume); if killed again, compute from usage_hist.jsonl.
 - ~12:00: watch killed again (low memory), last sample 11:55:22 week 18. NOT restarted. When asked after 13:25: compute from usage_hist.jsonl (week 18 at 10:21:45), write reports/executor-57-frozen.txt, >= 0.45 %/h = do not resume.
+- 13:3x: TASK 57 done (18->18) and TASK 59 done (reports/executor-59.md: NOT READY, auto-refresh bug handoff.py:304, not filed). Nothing running.
