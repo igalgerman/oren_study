@@ -3109,7 +3109,7 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .lroad path{fill:none;stroke:#e8c97a;stroke-width:12;stroke-linecap:round}.lroad path.next{stroke-dasharray:3 15}
 .lnode{position:absolute;top:calc((var(--r) + .5) * var(--lh));transform:translate(-50%,-50%)}
 .lvl{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;box-sizing:border-box;border:4px solid #fff;box-shadow:0 4px 0 rgba(0,0,0,.2)}
-.lvl.done{background:#4fae4f}.lvl.done svg{width:24px;height:auto}
+.lvl.done{background:#4fae4f;cursor:pointer}.lvl.done:active{transform:translate(-50%,-50%) scale(.92)}.lvl.done:focus-visible{outline:4px solid #ff9f1c;outline-offset:3px}/* #995 a played level starts again with a tap */.lvl.done svg{width:24px;height:auto}
 .lvl.cur{width:62px;height:62px;color:#fff;background:#ff9f1c;box-shadow:0 0 0 6px rgba(255,214,77,.6),0 5px 0 6px rgba(0,0,0,.15);animation:lglow 1.6s ease-in-out infinite}
 .lvl.cur svg{width:30px;height:30px}
 @keyframes lglow{50%{box-shadow:0 0 0 12px rgba(255,214,77,.35),0 5px 0 12px rgba(0,0,0,.08)}}
@@ -5708,14 +5708,31 @@ T.suggestTog=suggestTog;
    the current one glows; the last LMAP_N played are shown, the first at the bottom, along a winding road. Display only (replaying a played level
    and the locked levels ahead come next, #995 #996). The story door (#392) waits right after the current level: a tap, the friend says what opens it. */
 const LMAP_N=2;
+/* #995 replay: a played (green) level starts again with one tap. The friend says its name, then one mission of the kind of the level's first scene
+   (a reading, thinking or English mission; for the numbers a math level he has already played). It runs OUTSIDE the path: no path step is
+   started (FRIEND.stepStart(-1): the story does not move), and a mission that is still open in today's path is never used (finishing it would
+   tick the path off). When it ends he goes home; the map, the path and the glowing level stay as they were. Nothing of the level's kinds
+   fits (all open in the path, no played math level): any other mission that is not open, so a green level always starts something.
+   Like any mission played outside the path, a finished replay joins daily.q (dailyMark), so it is not offered again today, and a replay that
+   finishes a whole building earns its real-world mission as the next path step (checkRW), as anywhere. */
+function replayLevel(ch){const M=window.STORYMIX,lvl=M&&M.SCRIPT[ch-1];if(!lvl)return;const d=T.dailyEnsure(),F=window.FRIEND;
+  const open=id=>d.t.some((x,i)=>x===id&&!d.done[i]),back=()=>O.showMap();back.home=1;
+  const run=(k,i)=>{if(!M.DID[k]||k==='math'){
+      if(open('math'))return null;const off=T.S().set.offW||{},lv=O.ALLLV.filter(l=>O.stars(l.id)&&!off[l.w.id]);return lv.length?()=>O.startLevel(lv[(ch+i)%lv.length]):null;}
+    const ids=T.dailyPool().filter(id=>M.topicOf(id)===k&&!open(id));return ids.length?()=>ACT[ids[(ch+i)%ids.length]].run(back):null;};
+  const topics=lvl.sc.map(x=>x[2]);let go=null;for(let i=0;i<topics.length&&!go;i++)go=run(topics[i],i);
+  if(!go){const ids=T.dailyPool().filter(id=>!open(id));if(ids.length)go=()=>ACT[ids[ch%ids.length]].run(back);}
+  if(!go)return;if(F){F.stepStart(-1);F.goal(lvl.n);}go();}
 function levelMap(d){const M=window.STORYMIX,m=h('div','lmap');if(!M)return m;const c=M.pos().c,lv=[];for(let i=Math.max(1,c-LMAP_N);i<=c;i++)lv.push(i);
   const dk=!d.claimed&&window.SHIP&&window.SHIP.door?window.SHIP.door():null,n=lv.length+(dk?1:0);m.style.setProperty('--n',n);
   /* row r from the top: the door, the current level, then the played ones going down; x zigzags around the current level */
   const pos=r=>{const k=r-(dk?1:0);return {x:k%2?32:62,y:r*10+5};};const pts=[];
   const put=(el,r)=>{const p=pos(r);el.classList.add('lnode',p.x<50?'lx':'rx');el.style.left=p.x+'%';el.style.setProperty('--r',r);pts.push(p);m.appendChild(el);return el;};
   if(dk){const g=put(h('span','tgoal sdoor',`<span>🚪</span><small>${dk.n}</small>`),0);g.setAttribute('role','button');g.onclick=()=>{sfx.pop(2);window.SHIP.talk(dk.say);};}
-  lv.slice().reverse().forEach((ch,j)=>{const cur=ch===c,el=h('div','lvl'+(cur?' cur':' done'),cur?ICON.play:SPR.star);el.setAttribute('role','img');el.dataset.ch=ch;
-    el.setAttribute('aria-label',T.plainHe(M.SCRIPT[ch-1].n));if(cur)el.setAttribute('aria-current','step');put(el,j+(dk?1:0));});
+  lv.slice().reverse().forEach((ch,j)=>{const cur=ch===c,el=h('div','lvl'+(cur?' cur':' done'),cur?ICON.play:SPR.star);el.setAttribute('role',cur?'img':'button');el.dataset.ch=ch;
+    el.setAttribute('aria-label',T.plainHe(M.SCRIPT[ch-1].n));if(cur)el.setAttribute('aria-current','step');
+    else{el.tabIndex=0;el.onclick=()=>{sfx.pop(3);replayLevel(ch);};el.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();el.click();}};}/* #995 a played level starts again with one tap */
+    put(el,j+(dk?1:0));});
   const seg=(a,b)=>`M${a.x} ${a.y}C${a.x} ${(a.y+b.y)/2} ${b.x} ${(a.y+b.y)/2} ${b.x} ${b.y}`,road=[];for(let i=1;i<pts.length;i++)road.push(seg(pts[i-1],pts[i]));
   m.insertAdjacentHTML('afterbegin',`<svg class="lroad" viewBox="0 0 100 ${n*10}" preserveAspectRatio="none" aria-hidden="true">${road.map((p,i)=>`<path d="${p}"${dk&&!i?' class="next"':''} vector-effect="non-scaling-stroke"/>`).join('')}</svg>`);
   return m;}
@@ -6701,7 +6718,7 @@ M.lead=()=>{const sc=M.scene(),E=E2(),out=[sc.open];if(!E)return sc.open;const s
   O.persist();return out.join(' '+SEP);};
 T.quest=()=>({e:'⛵',k:'⛵',a:HOME,z:M.dayEnd()});
 T.addSay&&T.addSay(['⛵ '+HOME]);   /* the home screen's clip (#266) */
-M.speakList=()=>[...SCRIPT.flatMap(ch=>ch.sc.flatMap(x=>[x[0],x[1]])),...STAY,...SCRIPT.map((_,i)=>SAIL(i+1)),HOME,'⛵ '+HOME,...memList(),...M.WORDS().flatMap(w=>[M.wordSay(w),M.backSay(w)])];
+M.speakList=()=>[...SCRIPT.map(ch=>ch.n),/* #995 a played level's name, said when he replays it */...SCRIPT.flatMap(ch=>ch.sc.flatMap(x=>[x[0],x[1]])),...STAY,...SCRIPT.map((_,i)=>SAIL(i+1)),HOME,'⛵ '+HOME,...memList(),...M.WORDS().flatMap(w=>[M.wordSay(w),M.backSay(w)])];
 window.STORYMIX=M;
 })();
 

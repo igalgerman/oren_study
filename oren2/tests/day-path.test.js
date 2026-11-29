@@ -22,10 +22,10 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    return {map:q('.lmap').length,done:done.length,cur:q('.lmap .lvl.cur').length,top:!!cur&&done.every(x=>x.getBoundingClientRect().top>cur.getBoundingClientRect().top),
      chs:done.slice().reverse().concat(cur?[cur]:[]).map(x=>x.dataset.ch).join(),names:done.slice().reverse().concat(cur?[cur]:[]).map(x=>x.getAttribute('aria-label')).join(),
      want:window.STORYMIX.SCRIPT.slice(window.OREN.save.mix.c-3,window.OREN.save.mix.c).map(x=>T.plainHe(x.n)).join(),
-     btns:q('.lmap button:not(.sdoor)').length,cards:q('.dchoice .dcard').length,big:q('.bigbtn.huge').length,more:q('.dmore').length,doors:q('.doors2 .door').length,bub:(q('.hbub2')[0]||{}).textContent||''};});
+     roles:done.map(x=>x.getAttribute('role')).join(),btns:q('.lmap button:not(.sdoor)').length,cards:q('.dchoice .dcard').length,big:q('.bigbtn.huge').length,more:q('.dmore').length,doors:q('.doors2 .door').length,bub:(q('.hbub2')[0]||{}).textContent||''};});
  const c=await lmap();
  ok('#677 home (no path yet) is the level map: one big play + "something else", no day cards, the doors live inside "something else"',c.map===1&&c.big===1&&c.more===1&&c.cards===0&&c.doors===0,JSON.stringify(c));
- ok('#677 the levels come from the story progress: at chapter 4 the last two played (2, 3) are green, chapter 4 glows at the top; named for screen readers, display only',c.done===2&&c.cur===1&&c.top&&c.chs==='2,3,4'&&c.names===c.want&&c.btns===0,JSON.stringify(c));
+ ok('#677 the levels come from the story progress: at chapter 4 the last two played (2, 3) are green, chapter 4 glows at the top; named for screen readers; the played ones are role=button (#995), no other button on the map',c.done===2&&c.cur===1&&c.top&&c.chs==='2,3,4'&&c.names===c.want&&c.roles==='button,button'&&c.btns===0,JSON.stringify(c));
  await p.locator('#sHome .bigbtn.huge').click({force:true});await sleep(400);
  const d1=await p.evaluate(()=>{const T=window.TAL,d=T.S().daily;const off=new Set(['lab','art']);return {t:d.t,ch:d.ch,st:window.__st,home:!document.querySelector('#sHome').hidden,mix:window.OREN.save.mix,
    bad:d.t.filter(id=>T.ACT[id]&&(off.has(T.ACT[id].b.id)||id==='read-pw')).length,dom:(T.S().dom||{})[d.ch]};});
@@ -33,6 +33,43 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('balancing remembers the domain play picked',d1.dom>0,JSON.stringify(d1));
  await home();await sleep(200);
  const c2=await lmap();ok('#677 on the path: the same map and one big play',c2.map===1&&c2.cur===1&&c2.done===2&&c2.big===1&&c2.more===1,JSON.stringify(c2));
+ // --- #995 tap a played (green) level on the map (a real pointer tap): it starts again, its name is spoken; the replayed mission is
+ //     FINISHED (record -> dailyMark, the result card -> FRIEND.stepCheck, levelDone for math) and the progress still never moves ---
+ {const snap=()=>p.evaluate(()=>{const T=window.TAL,d=T.S().daily;return JSON.stringify({mix:window.OREN.save.mix,t:d.t,done:d.done,ch:d.ch,claimed:d.claimed});});
+  /* the progress: story chapter + scene, the path's steps in order with what is done, how it was formed. A real-world mission that the replay earned by
+     finishing a whole building (checkRW, as after any mission) may join as the next step; it is reported (rw) and nothing else may change */
+  const prog=(s,ref)=>{s=JSON.parse(s);ref=JSON.parse(ref);return JSON.stringify({mix:s.mix,ch:s.ch,claimed:s.claimed,steps:s.t.map((x,i)=>x+'='+s.done[i]).filter((x,i)=>!/^rw:/.test(s.t[i])||ref.t.includes(s.t[i]))});};
+  const rwNew=(s,ref)=>JSON.parse(s).t.filter(x=>/^rw:/.test(x)&&!JSON.parse(ref).t.includes(x));
+  const map=()=>p.evaluate(()=>({cur:document.querySelector('#sHome .lmap .lvl.cur').dataset.ch,done:[...document.querySelectorAll('#sHome .lmap .lvl.done')].map(x=>x.dataset.ch).join()}));
+  await p.evaluate(()=>{window.__said=[];const O=window.OREN,T=window.TAL;if(!window.__rpSay){window.__rpSay=1;const sy=O.say;O.say=(t,...a)=>{window.__said.push(String(t||''));return sy.call(O,t,...a);};
+    /* which mission (or math level) a tap started, and its way back */
+    Object.keys(T.ACT).forEach(id=>{const r=T.ACT[id].run;T.ACT[id].run=(bk,...a)=>{window.__rp={id,bk};return r(bk,...a);};});const sl=O.startLevel;O.startLevel=lv=>{window.__rp={lv:lv.id};return sl(lv);};}
+    O.save.s[O.WORLDS[0].levels[0].id]=O.save.s[O.WORLDS[0].levels[0].id]||2;/* a played math level exists, so a math replay is possible */});
+  const fin=async()=>{if(await p.evaluate(()=>!!(window.__rp&&window.__rp.lv)))await L.doLesson(p);/* a math level may open with its lesson card */
+   const rp=await p.evaluate(()=>{const rp=window.__rp;if(!rp)return null;if(rp.lv){window.__oren4.finishLevel();return {lv:rp.lv};}
+    const n=((window.TAL.S().tl[rp.id]||{}).n|0);window.TAL.finishAct(rp.id,0,5,0,rp.bk);return {id:rp.id,n};});await sleep(800);
+   if(rp&&rp.id){await p.locator('#ov .bigbtn:not(.plain)').click();await sleep(300);rp.fin=await p.evaluate(id=>((window.TAL.S().tl[id]||{}).n|0),rp.id)>rp.n;}/* "continue" on the result card */
+   else if(rp){rp.fin=await p.evaluate(()=>!!window.__oren4.play&&window.__oren4.play.finished);await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.OREN.showMap();});await sleep(300);}
+   return rp;};
+  const res=[],cases=[{ch:3,k:'reading'},
+   {ch:3,k:'every reading mission open in the path: never one of those',set:()=>{const T=window.TAL,d=T.S().daily;window.__d0=JSON.stringify(d);
+     T.dailyPool().filter(id=>window.STORYMIX.topicOf(id)==='read').forEach(id=>{if(!d.t.includes(id)){d.t.push(id);d.done.push(0);}});},un:()=>{window.TAL.S().daily=JSON.parse(window.__d0);}},{ch:2,k:'math open in the path: not math',set:()=>{const d=window.TAL.S().daily;if(!d.t.some((x,i)=>x==='math'&&!d.done[i])){d.t.push('math');d.done.push(0);}}},
+   {ch:2,k:'nothing of its kinds fits: another mission',set:()=>{window.TAL.S().set.hide.eng=1;},un:()=>{delete window.TAL.S().set.hide.eng;}},
+   {ch:2,k:'math done in the path: a played math level',set:()=>{const d=window.TAL.S().daily;d.t.forEach((x,i)=>{if(x==='math')d.done[i]=1;});}}];
+  for(const cs of cases){const ch=cs.ch;if(cs.set)await p.evaluate(cs.set);await home();await sleep(300);const before=await snap(),m1=await map();
+   await p.evaluate(()=>{window.__said=[];window.__st=null;window.__rp=null;});
+   const nm=await p.evaluate(c=>window.TAL.plainHe(window.STORYMIX.SCRIPT[c-1].n),ch);
+   const btn=await p.evaluate(c=>{const e=document.querySelector('#sHome .lmap .lvl.done[data-ch="'+c+'"]');return {role:e&&e.getAttribute('role'),tab:e&&e.tabIndex};},ch);
+   const tap=await p.locator('#sHome .lmap .lvl.done[data-ch="'+ch+'"]').click({timeout:5000}).then(()=>1,()=>0);await sleep(700);/* no force: the finger must land on the level */
+   /* spoken: O.say got it, or it leads the screen's instruction (sayNow), which the auto-read says first (off under __fast) */
+   const r=await p.evaluate(()=>{const P=window.TAL.plainHe;return {home:!document.querySelector('#sHome').hidden,st:window.__st,said:window.__said.map(P),now:P(String(window.OREN.sayNow||'').replace(/[⁠-⁤]/g,' '))};});
+   const mid=await snap();const rp=await fin();const after=await snap(),m2=await map();if(cs.un)await p.evaluate(cs.un);
+   res.push({k:cs.k,ch,tap,role:btn.role,tab:btn.tab,left:!r.home,named:r.said.some(x=>x.includes(nm))||r.now.startsWith(nm),notStep:r.st===-1,rp,fin:!!(rp&&rp.fin),
+     same:prog(mid,before)===prog(before,before)&&prog(after,before)===prog(before,before),rw:rwNew(after,before),map:JSON.stringify(m1)===JSON.stringify(m2)&&m2.cur==='4'&&m2.done==='3,2',home:await p.evaluate(()=>!document.querySelector('#sHome').hidden)});}
+  ok('#995 every played (green) level starts again with one real tap: it is a button, it leaves home and its name is spoken first',res.every(x=>x.tap&&x.role==='button'&&x.tab===0&&x.left&&x.named),JSON.stringify(res));
+  ok('#995 the replays cover a mission, a math level and the fallback',res[0].rp&&res[0].rp.id&&res[3].rp&&res[3].rp.id&&res[4].rp&&res[4].rp.lv,JSON.stringify(res.map(x=>x.rp)));
+  ok('#995 a FINISHED replay never moves or loses the progress: story chapter and scene, the day\'s path and what is done stay the same (only a real-world mission it earned may join), the map shows the same levels, no path step is started',res.every(x=>x.fin&&x.notStep&&x.same&&x.map),JSON.stringify(res));
+  ok('#995 the level being played now (glowing) is not a replay button',await p.evaluate(()=>document.querySelector('#sHome .lmap .lvl.cur').getAttribute('role')==='img'));}
  // no math when all worlds are off
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN;delete T.S().daily;O.WORLDS.forEach(w=>T.S().set.offW[w.id]=1);});await home();await sleep(200);
  await p.locator('#sHome .bigbtn.huge').click({force:true});await sleep(300);
