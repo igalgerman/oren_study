@@ -11,6 +11,7 @@
 - #1233 has a worker again; after its PR merges send executor the install + on-screen check.
 
 ## 0 lanes (owner order 29 Nov ~08:30, overrides floor 2 and 'start' lines below)
+- PC observer fallback OFF: uncommitted ai_observer_minutes = 0 in config.toml; UNDO at unfreeze: git checkout tools/runner/config.toml (check the diff first) and touch tools/runner/runner.py. The dirty file may block the main-checkout sync.
 - Frozen since 08:27 (week 17%). Undo ONLY on the owner's word: python tools/runner/runner.py --unfreeze. Start nothing (no cloud review/fix/test by hand). Merging reviewed+tested PRs stays on. Keep turns minimal.
 - In flight at freeze: #653 (slipped in 08:27:19), #1237, #1256.
 - #791 parked (lanes stop + blocked + manual, remove both when it resumes; root cause on #1259, read before unfreeze): needs T3 PASS on 3f0a13f (tester started ~08:15), then merge-ok question, key to inspector. After unfreeze/merge: remove blocked from #791 only if not merged.
