@@ -59,4 +59,31 @@ assert "remote" in reloaded and "runner" in reloaded and reloaded.index("remote"
 assert reloaded[-1] == "watchdog", reloaded
 assert calls.count("tick") == 2, calls
 assert hasattr(R.remote, "cloud")
+
+# #1268: a frozen runner starts no model runs and sends no stopped/idle/underuse alarm; unfreeze turns it back
+import freeze as FZ
+ran = []
+_fz = R.RUNS / "frozen"
+try:
+    _fz.write_text("x")
+    for nm in ("check_intake", "conflicts_tick", "desks_tick", "canary_tick", "review_gap_tick", "resume_tick", "observer_tick",
+               "ai_observer_tick", "nightly_tick", "alarm_tick", "usage_alarm_tick", "stuck_tick", "net_due_tick", "orch_idle_tick"):
+        assert nm in W.FROZEN_SKIP, nm
+        W.step(nm, lambda: ran.append(nm))
+    assert ran == [], ran                                      # nothing ran while frozen
+    W.step("sync_tick", lambda: ran.append("sync_tick")); assert ran == ["sync_tick"], ran   # other steps still run
+    sent = []; _alarm, _st = W.alarm, W.screen_text; W.alarm = lambda *a, **k: sent.append(a); W.screen_text = lambda n: "working on it"
+    try:
+        W.idle_since["issue-9"] = time.time() - 3600
+        W.check_windows([{"name": "issue-9", "state": "live", "status": "idle", "address": "a"}])
+    finally: W.alarm, W.screen_text = _alarm, _st
+    assert not [a for a in sent if a and a[0] == "STUCK"], sent   # no 'stopped' alarm while frozen
+    FZ.unfreeze(R.RUNS)                                        # the switch back: the same stopped window alarms again
+    sent.clear(); W.alarm, W.screen_text = (lambda *a, **k: sent.append(a)), (lambda n: "working on it")
+    try: W.check_windows([{"name": "issue-9", "state": "live", "status": "idle", "address": "a"}])
+    finally: W.alarm, W.screen_text = _alarm, _st
+    assert [a for a in sent if a and a[0] == "STUCK"], sent
+    ran.clear(); W.step("canary_tick", lambda: ran.append("canary_tick")); assert ran == ["canary_tick"], ran
+finally:
+    FZ.unfreeze(R.RUNS); W.idle_since.pop("issue-9", None)
 print("ok watchdog guard")
