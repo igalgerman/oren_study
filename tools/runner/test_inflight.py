@@ -139,3 +139,22 @@ _L.write_state(r.RUNS, os.getpid(), {357})
 assert "run-357" in [t["name"] for t in W.run_rows([{"name": "orchestrator", "state": "live"}])]
 (r.RUNS / "lanes.json").unlink()
 print("ok #289 net_tick stops a poller lane")
+
+# ---- #1195: two modules that change at once reload TOGETHER (new ghcache never meets an old budget) ----
+write("zz_g_low", "def log_line(calls): return 'old'\n")
+write("zz_g_top", "import zz_g_low\ndef run(): return zz_g_low.log_line(1)\n")
+import zz_g_low, zz_g_top
+G = [zz_g_low, zz_g_top]
+r.fresh_group(G)                                                   # first look: stamps
+write("zz_g_low", "def log_line(calls, saved=None): return 'new'\n", 5)
+write("zz_g_top", "import zz_g_low\ndef run(): return zz_g_low.log_line(1, saved=2)\n", 5)
+logs = []
+g = r.fresh_group(G, logs.append)
+assert g[1].run() == "new" and len(logs) == 1 and "zz_g_low.py, zz_g_top.py together" in logs[0], logs
+assert r.fresh_group(G, logs.append)[1].run() == "new" and len(logs) == 1   # unchanged: no reload
+# one of two broken -> neither is half-loaded: both keep the old code
+write("zz_g_low", "def log_line(calls, saved=None): return 'newer'\n", 9)
+write("zz_g_top", "def run(:\n", 9)
+g = r.fresh_group(G, logs.append)
+assert g[0].log_line(1) == "new" and "not reloaded yet" in logs[-1], logs
+print("ok #1195 group reload")

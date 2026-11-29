@@ -71,9 +71,9 @@ if ($out -notmatch 'git remote set-url origin https://github\.com/owner/new-name
 if (Writes-In-Log) { $fail += 'old-origin dry run made a write call' }
 
 # 3) repo value changed: only the new name in the plan
-Write-Cfg 'owner/sw-factory'
+Write-Cfg 'owner/factory'
 $out = Run-Setup @('-DryRun') 'https://github.com/owner/old-name.git'
-if ($out -notmatch 'owner/sw-factory') { $fail += 'new repo name not in the plan' }
+if ($out -notmatch 'owner/factory') { $fail += 'new repo name not in the plan' }
 if ($out -match ('(?i)oren' + '_study')) { $fail += 'old repo name in the plan after the repo value changed' }
 
 Remove-Item -Recurse -Force $tmpRoot -ErrorAction SilentlyContinue

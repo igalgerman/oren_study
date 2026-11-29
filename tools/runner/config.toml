@@ -1,6 +1,7 @@
 # Issue runner config. Edit here when the repo moves.
-repo = "igalgerman/oren_study"   # INFRA: backlog + runner (gh --repo); #796 renames it sw-factory: change ONLY this line
+repo = "igalgerman/oren_study"   # INFRA: backlog + runner (gh --repo); #796 renames it factory: change ONLY this line
 game_repo = "igalgerman/learn-quest"    # #792: GAME repo, game PRs open here; unset/empty = one-repo mode
+route_to_game = false   # #1122: issues route to GAME only when true (#796 part D turns it on at the cutover); false = all issues start in INFRA
 data_repo = "igalgerman/family-vault"   # #792: DATA repo (private)
 remote = "origin"
 branch = "main"
@@ -15,7 +16,9 @@ governor_reserve_release_h = 12
 governor_5h_cap = 97            # lanes never plan the 5h window past this % (a cap, not a goal)
 governor_ceiling = 24           # sanity ceiling against bugs only (owner 28 Nov, #937: 16 -> 24)
 burn_fit_min_points = 3         # #988: week-% the week must move after the reset before burn_fit fits (priors until then)
+governor_floor = 2              # #1134: while work is ready the lane count never ends below this (last step); the week hard stops still apply
 governor_week_stop = 97         # #698 owner 28 Nov: week at/above this %: no new run (runs in flight finish) until the weekly reset
+ai_governor = true              # #1137 break-glass: false = no AI overlay on the lane plan (the core plan + your --lanes-mode override alone)
 express_lanes = 4               # #72: extra lanes for issues labelled express (owner-approved), on top of the local + remote lanes (26 Nov: 2; owner 28 Nov #918: 4, speed)
 max_core = 8                    # owner 28 Nov (#950): first keep 5 (#828), then "Yes, 8" in the chat
 worktree_prefix = "C:/work/Oren_study/wt-"
@@ -25,7 +28,11 @@ main_checkout = "C:/work/Oren_study/a"   # fast-forwarded after each integrate a
 sync_minutes = 3
 # game_checkout = "C:/work/Oren_study/game"   # #854: local GAME checkout; set it to start the mirror (tools/split/mirror.py); unset = mirror off
 stuck_hours = 2
+pass_lock_max_min = 10          # #1067: the watchdog ends a runner pass that holds pass.lock longer than this
+usage_idle_min = 20             # #1067: IDLE alarm (live ready issues + busy lanes) after this long
 dead_minutes = 20               # #841: a cloud session with no sign of life (comment, commit, branch, status change) this long goes back to the queue
+nudge_minutes = 30              # #1057: a cloud worker silent this long gets ONE nudge; dead after nudge + nudge_grace_minutes (restart once, then an owner push)
+nudge_grace_minutes = 15
 park_minutes = 30               # a worker/reviewer waiting for the owner this long: issue parked (blocked + ready-for-human), lane freed, windows stay open
 hc = "C:/Users/97254/AppData/Local/Programs/herdr-core/hc.exe"   # herdr CLI; if missing the runner falls back to hidden `claude -p`
 parent = ""                     # herdr terminal that gets the notes (e.g. "t2g"); empty = the terminal that started run.cmd
@@ -72,11 +79,11 @@ github_app_installation_id = 186191764
 github_app_key = "C:/Users/97254/.oren/app.pem"
 
 alert_repeat_minutes = 180      # #844: the same watchdog alarm (rule + subject) at most once per this many minutes; the next one carries a count
+gh_cache_alert_minutes = 10        # #1098: gh-cache failing is told only after this many minutes of failure (or backoff 8 min); recovered only after that
 
 # #710 usage alarms (usage_alarms.py): each rule fires at most once per usage_alarm_every_h hours
 usage_alarm_every_h = 3
 usage_underuse_pct = 94         # UNDERUSE: week + (b*N_hi + b0)*H below this = budget left over even at full speed
-usage_idle_min = 60             # IDLE: need > 0 while busy lanes < lanes for longer than this
 usage_behind_ratio = 0.5        # BEHIND: actual burn over usage_behind_h below this share of need
 usage_behind_h = 3
 usage_overuse_pct = 100         # OVERUSE: projected week % at the reset at or above this
@@ -96,13 +103,28 @@ control_frozen_min = 30         # status working AND the screen unchanged this l
 control_error_patterns = ["limit reached", "usage limit", "rate.?limit", "overloaded", "api error", "please run /login", "(login|session|token|authentication) (has )?expired", "invalid api key", "credit balance is too low"]   # regexes on the last 12 screen lines
 
 # #872 owner console mirror (console_mirror.py): open questions + notices go to the console API (D1, #869) on watchdog ticks (changed, and at least every 10 min).
-# keys + url: ~/.oren/console.json {"url", "push_key", "read_key"} (outside the repo). console_answers = false: mirror only (shadow); true: new D1 answers are pulled into qwin.answer.
-console_answers = false
+# keys + url: ~/.oren/console.json {"url", "push_key", "read_key"} (outside the repo). console_answers = false: mirror only (shadow, the way back); true (#971): new D1 answers are pulled into qwin.answer and a chat answer needs the card's 10 min undo.
+console_answers = true
 console_project = "oren"
+# #887 console messages (console.py): the owner's confirmed new tasks / notes to the inspector from the chat. false = shadow (queued rows wait,
+# nothing is sent to any session); true = delivered with hc send (a project without `inbox` below gets its issue created, label needs-triage).
+console_msgs = false
+
+# #1128 model + effort of each control session. EVERY restart path reads this when it starts one (recover.start_control: watchdog refresh,
+# closed or finished tab, recover.cmd, orchestrator.cmd). effort "" = no --effort flag (the session default). A change is logged in .runs/handoff.log.
+[control_models]
+orchestrator = { model = "sonnet", effort = "" }       # the owner decides; unchanged until he is asked
+inbox = { model = "sonnet", effort = "" }
+inspector = { model = "sonnet", effort = "medium" }
+executor = { model = "sonnet", effort = "medium" }     # Opus only for a task that names it (docs/roles/EXECUTOR.md)
 
 # #895 owner to-do list: projects and their repos (owner_todo.py). A project's repo from projects.toml is added automatically (infra = that one);
 # list here the repos that are not in the registry yet. Adding a project = one block.
+# #887: `inbox` = the session that files this project's tasks from the console chat; none = the watchdog creates the issue itself.
+[projects.infra]
+inbox = "inbox"
 [projects.game]
+inbox = "inbox"
 repos = ["igalgerman/learn-quest"]
 [projects.data]
 repos = ["igalgerman/family-vault"]

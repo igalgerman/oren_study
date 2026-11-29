@@ -1,0 +1,74 @@
+"""#843: one session per issue. Pure rules + the log that feeds the dashboard line `double work: N (24 h)`.
+The runner pass never starts a second worker on an issue that already has fresh work (a branch with a commit in the last 2 h,
+or a live cloud session), and two open PRs for one issue keep one (review PASS, else the older) and draft the other."""
+import json, re, time
+
+FRESH_H = 2
+
+def branch_names(n):
+    """The branch prefixes that mean 'a session works on issue n'."""
+    return (f"lane/{n}", f"claude/github-issue-{n}-")
+
+def is_issue_branch(name, n):
+    return name == f"lane/{n}" or name.startswith(f"claude/github-issue-{n}-")
+
+def fresh_branch(branches, n, now, epoch, hours=FRESH_H):
+    """Pure: branches = [(name, iso commit date)] -> the name of an issue-n branch with a commit in the last `hours` h, else ''."""
+    for name, iso in branches:
+        t = epoch(iso or "")
+        if is_issue_branch(name, n) and t > 0 and now - t <= hours * 3600: return name
+    return ""
+
+def live_session(comments, now, current_run, state_from, epoch, hours=FRESH_H):
+    """Pure: the issue comments (gh JSON) -> True when this run has no RESULT/QUESTION line yet and its newest comment is
+    younger than `hours` h (a session that died long ago is not live)."""
+    cur = current_run(comments)
+    if not cur or not (cur[0].get("body") or "").startswith("Runner: started ("): return False
+    if state_from([c.get("body", "") for c in cur], None)["state"] != "working": return False
+    t = max((epoch(c.get("createdAt", "")) for c in cur), default=0)
+    return t > 0 and now - t <= hours * 3600
+
+def skip_fresh(chosen, probe):
+    """Pure: probe(n) -> why text or '' (fresh branch / live session). -> (issues to start, [(n, why)] skipped)."""
+    keep, skipped = [], []
+    for c in chosen:
+        why = probe(c["number"])
+        if why: skipped.append((c["number"], why))
+        else: keep.append(c)
+    return keep, skipped
+
+def keep_one(prs):
+    """Pure: the open PRs of ONE issue [{number, createdAt, verdict}] (verdict = the head's VERDICT line or '') -> (keep, [drop]).
+    Keep the one with a review PASS, else the oldest. Never closes anything: the caller drafts the rest."""
+    if len(prs) < 2: return (prs[0] if prs else None), []
+    ok = [p for p in prs if (p.get("verdict") or "").startswith("VERDICT: PASS")]
+    pool = ok or prs
+    keep = min(pool, key=lambda p: (p.get("createdAt", ""), p.get("number", 0)))
+    return keep, [p for p in prs if p is not keep]
+
+def closed_issues(body, repo):
+    """Pure: the issues a PR body closes: Closes/Fixes/Resolves #n (any case, also `Fixes: #n`) or the full ref `repo#n` (not Refs)."""
+    return [int(x) for x in re.findall(rf"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s*:?\s+(?:#|{re.escape(repo)}#)(\d+)", body or "", re.I)]
+
+def log_double(runs, n, what, ts=None):
+    """Append one record to .runs/doublework.jsonl (what: 'skipped start' | 'drafted PR')."""
+    try:
+        runs.mkdir(parents=True, exist_ok=True)
+        with open(runs / "doublework.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"ts": int(ts or time.time()), "issue": n, "what": what}) + "\n")
+    except OSError: pass
+
+def count_24h(runs, now=None):
+    """Double-work events of the last 24 h (the dashboard number)."""
+    now = now or time.time()
+    try: lines = (runs / "doublework.jsonl").read_text(encoding="utf-8").splitlines()
+    except OSError: return 0
+    n = 0
+    for l in lines:
+        try: n += json.loads(l).get("ts", 0) > now - 86400
+        except ValueError: pass
+    return n
+
+def draft_comment(n, keep, why):
+    return (f"Runner (#{n}): two open PRs for this issue. Keeping #{keep} ({why}); this one is marked as draft. "
+            f"Nothing is closed: the code stays here until the kept PR is merged.")

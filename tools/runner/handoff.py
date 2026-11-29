@@ -180,6 +180,17 @@ def refresh_due(tokens, threshold, status, status_ms, idle_s, screen_still_s, ow
     if last_refresh_age_h is not None and last_refresh_age_h < every_h: return "refreshed lately"
     return ""
 
+def request_refresh(state_file, role, now):
+    """#1087: a usage alarm on a control role asks for the refresh; a pending request is kept (not renewed), refresh_due/tick do the rest."""
+    sf = Path(state_file)
+    try: st = json.loads(sf.read_text(encoding="utf-8"))
+    except (OSError, ValueError): st = {}
+    req = st.setdefault("_req", {})
+    last = st.get(role) if isinstance(st.get(role), (int, float)) else 0
+    if req.get(role, 0) > last: return
+    req[role] = now
+    sf.parent.mkdir(parents=True, exist_ok=True); sf.write_text(json.dumps(st), encoding="utf-8")
+
 def tick(d):
     """One pass (#924). d: roles (list), live{role: addr}, cfg, now, sessions, root, cwd(role), known, classify, get(addr)->dict, read(addr)->str,
     busy(role, status, addr, screen)->str, frozen, locked, refresh(role)->(rc, line), tell(to, text), log(msg), state_file, mem (dict kept by the caller).
@@ -188,6 +199,7 @@ def tick(d):
     if cfg.get("handoff_auto", True) is False: return ""
     thr, idle_s = int(cfg.get("handoff_context_tokens", 300000)), float(cfg.get("handoff_idle_s", 180))
     quiet, every = float(cfg.get("handoff_owner_quiet_min", 20)), float(cfg.get("handoff_every_h", 4))
+    req_quiet = float(cfg.get("handoff_request_quiet_min", 2))      # #1087: owner quiet for a usage-alarm refresh
     sf = Path(d["state_file"])
     try: st = json.loads(sf.read_text(encoding="utf-8"))
     except (OSError, ValueError): st = {}
@@ -202,7 +214,9 @@ def tick(d):
             if not mem.setdefault("_nolog", {}).get(role): mem["_nolog"][role] = 1; d["log"](f"handoff: no transcript found for {role}, no auto refresh")
             continue
         tokens = context_tokens(tp)
-        if tokens is None or tokens < thr: mem.pop(role, None); continue
+        lastr = st.get(role) if isinstance(st.get(role), (int, float)) else None
+        pending = (st.get("_req") or {}).get(role, 0) > (lastr or 0)      # #1087: usage alarm asked for it (older than the last refresh = stale)
+        if not pending and (tokens is None or tokens < thr): mem.pop(role, None); continue
         g = d["get"](addr) or {}
         stt = g.get("status") if isinstance(g.get("status"), dict) else {"state": g.get("status"), "status_ms": g.get("status_ms")}
         screen = d["read"](addr) or ""
@@ -213,7 +227,7 @@ def tick(d):
         disabled = bool(a.get("disabled")) and not (last and last > a.get("disabled_at", 0))   # a manual refresh that worked clears it
         oa = owner_last(tp)
         busy = d["busy"](role, stt.get("state") or "", addr, screen) or ("a subagent transcript changed in the last 5 min" if recent_subagent(tp, now) else "")
-        why = refresh_due(tokens, thr, stt.get("state") or "", stt.get("status_ms"), idle_s, now - m["since"], None if oa is None else (now - oa) / 60, quiet,
+        why = refresh_due(tokens if not pending else max(tokens or 0, thr), thr, stt.get("state") or "", stt.get("status_ms"), idle_s, now - m["since"], None if oa is None else (now - oa) / 60, req_quiet if pending else quiet,
                           busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, every, max(0, a.get("retry_at", 0) - now), disabled)
         if not why: cands.append((role, tokens))
     if not cands: return ""
@@ -232,10 +246,11 @@ def tick(d):
     else:
         a.pop("fails", None); a.pop("retry_at", None); a.pop("disabled", None); a.pop("disabled_at", None)
         mem.pop(role, None)
-        msg = f"handoff: refreshed {role} at {int(tokens / 1000)}k tokens"   # refresh() already told the inspector (the orchestrator for the inspector)
+        msg = f"handoff: refreshed {role} at {int((tokens or 0) / 1000)}k tokens" + (" (usage alarm)" if (st.get("_req") or {}).get(role) else "")   # refresh() already told the inspector (the orchestrator for the inspector)
     try:
         cur = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
     except (OSError, ValueError): cur = {}
+    if rc not in (3, 4): (cur.get("_req") or {}).pop(role, None)
     cur["_auto"] = auto                                   # refresh() wrote the role's time itself; keep it
     try: sf.write_text(json.dumps(cur), encoding="utf-8")
     except OSError: pass

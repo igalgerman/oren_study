@@ -13,6 +13,7 @@ from pathlib import Path
 
 IDLE_S = 300
 STEP_S = 10
+MISMATCH = (TypeError, AttributeError, ImportError, NameError)   # #1195: what a half-reloaded code base throws
 
 def _q(runs): return Path(runs) / "lanes"
 def _state(runs): return Path(runs) / "lanes.json"
@@ -79,9 +80,16 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
     start = start or (lambda fn: threading.Thread(target=fn, daemon=True).start())
     running, served, idle_since = set(), 0, clock()
     lock = threading.Lock()
+    retried = set()
     def lane(issue):
         n = int(issue["number"])
         try: res = process(issue)
+        except MISMATCH as e:
+            if n not in retried:             # #1195: old and new modules mixed by a reload: not the issue's fault, run it again once
+                retried.add(n)
+                with lock: running.discard(n)
+                write_state(runs, pid, set(running), clock()); queue(runs, issue); return
+            res = f"BLOCKED: lanes error {e!r}"
         except Exception as e: res = f"BLOCKED: lanes error {e!r}"
         with lock: running.discard(n)
         write_state(runs, pid, set(running), clock())

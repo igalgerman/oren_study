@@ -39,7 +39,7 @@ idea → `intake` herdr window (`/grill-me` → `/to-tickets`) → backlog → r
 - Clear tasks (already specified) skip grilling. Fuzzy ideas get `/grill-me` in the `intake` window, not in your context.
 - Close on merge + deploy (#652, owner 27 Nov): the run closes the issue after the merge and a good deploy, also a `later` one, but only with a `LIVE: <what was seen on production, date>` comment line (#744: the runner writes it from its own smoke check; docs/tooling issues exempt; a check that cannot run closes with a `LIVE: not checked` line; a failed check keeps the issue open and sends it to a worker); the owner is never asked for a live check.
 - Deploy after every green merge (owner OK'd the flow). Never force-push. No secrets in chat.
-- Merge by hand ONLY with `python tools/runner/merge.py <pr>` (#636), never `gh pr merge`: it refuses a draft, a `blocked`/`no-automerge`/`owner-merge` PR and a CLOSED owner gate of its issue. Never tell a cloud session to merge.
+- Merge by hand ONLY with `python tools/runner/merge.py <pr>` (#636), never `gh pr merge`: it refuses a draft, a `blocked` PR, a `no-automerge`/`owner-merge` PR without the owner's merge-OK for its head (#904) and a CLOSED owner gate of its issue. Never tell a cloud session to merge.
 - Owner writes `approve #n` or `express #n`: add the label `express` to that issue at once (`gh issue edit n --repo igalgerman/oren_study --add-label express`) and answer in one line. Express issues get their own extra lane (`express_lanes` in config.toml), start first, and may exceed max_core (#72).
 - Open the intake window: `hc run --bg --name intake --cwd C:\work\Oren_study\a claude "/grill-me"`.
 
@@ -123,5 +123,6 @@ State: main has #359 (parent day view) merged 23:05; PR #532 (#44 pause/autosave
 ## Rolling handoff (#923)
 At a milestone (a task done, an owner decision received, before a long wait) update your state file `tools/runner/.runs/roles/orchestrator-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save orchestrator`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, start nothing new. A fresh start reads it with `python tools/runner/handoff.py show orchestrator`.
 
-## One dispatcher (owner 28 Nov, #953)
-- Every task for the executor, the inbox or any session goes through you. The inspector and the inbox send work requests to you, never straight to the executor. Route code to the runner (an issue) and non-code to the executor as `TASK <id> [mode]: ...` (modes in `docs/roles/EXECUTOR.md`); it reports back to you. The executor is not a PR source: it makes no PRs.
+## Dispatching (owner 28 Nov, #953; amended 28 Nov 21:05, #1096)
+- Code, PRs and runner work for any session go through you, and so does every task from the inbox or any sender other than the inspector. Route code to the runner (an issue) and non-code to the executor as `TASK <id> [mode]: ...` (modes in `docs/roles/EXECUTOR.md`); it reports back to you. The executor is not a PR source: it makes no PRs.
+- Exception (#1096): the inspector sends non-code tasks (checks, reports, investigations) straight to the executor and gives you a one-line FYI to the orchestrator. You do not re-route them; the executor still reports to you.

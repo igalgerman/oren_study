@@ -13,10 +13,12 @@ def load(path=None):
     infra = cfg.get("repo", "")
     owner = infra.split("/")[0] if "/" in infra else ""
     full = lambda n: (n if "/" in n or not n or not owner else f"{owner}/{n}")
-    return {"infra": infra, "game": full(cfg.get("game_repo", "")), "data": full(cfg.get("data_repo", ""))}
+    return {"infra": infra, "game": full(cfg.get("game_repo", "")), "data": full(cfg.get("data_repo", "")),
+            "route_game": cfg.get("route_to_game", False) is True}
 
 _R = load()
 INFRA, GAME, DATA = _R["infra"], _R["game"], _R["data"]
+ROUTE_GAME = _R["route_game"]   # #1122: `route_to_game` in config.toml, default OFF; #796 part D turns it on at the cutover. GAME stays set for access checks and the mirror.
 
 def deploy_repo():
     """#792: deployments, deploy runs, the voice-missing status and the suite times live in GAME (INFRA in one-repo mode)."""
@@ -33,6 +35,7 @@ def route(labels, game=None, infra=None):
     """#793: the ONE routing rule -> the repo (INFRA or GAME name) a session for an issue works in.
     `core` is always GAME; otherwise one label decides: `game` -> GAME, `infra` (or none) -> INFRA. One-repo mode (no GAME): INFRA."""
     game, infra = GAME if game is None else game, INFRA if infra is None else infra
+    if not ROUTE_GAME: game = ""   # #1122: before the cutover switch every issue (core too) starts in INFRA
     labels = set(labels or ())
     return game if game and ("core" in labels or "game" in labels) else infra
 
@@ -41,7 +44,7 @@ def flip_route(labels, game=None, infra=None):
     other repo, or None when it was flipped once already (the orchestrator decides then) or there is no second repo. A `core` issue never flips."""
     game = GAME if game is None else game
     labels = set(labels or ())
-    if not game or FLIPPED in labels: return None
+    if not game or not ROUTE_GAME or FLIPPED in labels: return None
     if "core" in labels: return None
     to_game = route(labels, game, infra) != game
     return ([FLIPPED, "game" if to_game else "infra"], ["infra" if to_game else "game"])

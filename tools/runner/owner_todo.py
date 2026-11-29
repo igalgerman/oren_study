@@ -179,9 +179,17 @@ def weekly_text(items, notices):
     return "\n".join(lines) if len(lines) > 1 else ""
 
 def israel_now(now):
-    from zoneinfo import ZoneInfo
-    from datetime import datetime
-    return datetime.fromtimestamp(now, ZoneInfo("Asia/Jerusalem"))
+    import israel_time
+    return israel_time.now_il(now)   # #1092: no tz database needed (Windows)
+
+def merge_ok_items(project=None):
+    """#904: the open merge-ok questions (Tier R PRs waiting for the owner's tap) as to-do-like rows for the daily reminder. [] when unreadable."""
+    try:
+        import owner_q as OQ, merge_ok
+        project = project or CM.R.CFG.get("console_project", "oren")
+        return [{"status": "open", "kind": "merge-ok", "project": project, "created_at": _iso(q.get("at")) * 1000}
+                for q in OQ.open_list() or [] if merge_ok.is_merge_ok(q.get("text"))]
+    except Exception: return []
 
 def tick(now=None, send=None, ctx=None, c=None, notices=None):
     """One pass: run every open item's check (a passing one closes with ONE '✓ title' line), answer 'עשיתי' taps, ping on new items,
@@ -211,7 +219,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None):
         if new and seen: send(f"➕ מחכה לך ({len(items)})")
         st["seen"] = sorted({i["key"] for i in items})
         if now - st.get("daily", 0) >= DAY:
-            t = daily_text(items, now)
+            t = daily_text(items + merge_ok_items(), now)             # #904: the merge-ok questions count in the daily reminder (the only nag for them)
             if t: send(t); st["daily"] = now
         w = israel_now(now)
         week = w.strftime("%G-%V")

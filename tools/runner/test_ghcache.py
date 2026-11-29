@@ -3,7 +3,7 @@ import os, tempfile; os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = 
 import re, trust   # #800: old fixtures have no author: default them to the owner (explicit authors still count; test_trust.py covers the real rules)
 _login = trust.login
 trust.login = lambda c: _login(c) or (("oren-study-bot" if re.match(r"\s*(OWNER ANSWER|ANSWERED)", c.get("body") or "") or "owner-answer:" in (c.get("body") or "") else "igalgerman") if isinstance(c, dict) else "")
-import json, time
+import json, sys, time
 from pathlib import Path
 import ghcache as G
 
@@ -163,6 +163,24 @@ c = G.refresh(fake_gh, now=NOW + 60)
 assert ans("gh", "issue", "list", "--state", "open", "--json", "number", now=NOW + 70) is not None, "a newer refresh covers the write"
 print("ok stale cache / newer writes go to GitHub")
 
+# ---------- #1106: a stale or missing status file is detected and reported, never silently trusted ----------
+c = G.refresh(fake_gh, now=NOW + 60)
+assert G.freshness(NOW + 70) == ("ok", 10), G.freshness(NOW + 70)
+assert G.freshness(NOW + 60 + G.MAX_AGE + 5)[0] == "stale", "older than MAX_AGE = stale"
+G.STALE_LOG.write_text("", encoding="utf-8")
+assert ans("gh", "issue", "view", "9", "--json", "state", now=NOW + 60 + G.MAX_AGE + 5) is None
+assert "stale" in G.stale_report(NOW, NOW + 10_000), "a read that fell back because the file is stale is logged"
+line = G.status_line(G.load(), 3, now=NOW + 60 + G.MAX_AGE + 5)
+assert "ALARM cache stale" in line and "fell back" in line, line
+assert "fell back" not in G.status_line(G.load(), 3, now=NOW + 70), "fresh file, no fallbacks: no alarm"
+G.CACHE.unlink()
+assert G.freshness(NOW)[0] == "missing" and G.load() is None
+assert ans("gh", "issue", "view", "9", "--json", "state", now=NOW) is None
+assert "missing" in G.stale_report(NOW - 1, NOW + 10_000), "a missing file is reported too"
+G.refresh(fake_gh, now=NOW + 60)                                # restore for the tests below
+G.STALE_LOG.write_text("", encoding="utf-8")
+print("ok #1106 stale/missing status file detected and reported")
+
 # ---------- call(): the one entry point used by runner.run and remote.sh ----------
 raw_calls = []
 def raw(): raw_calls.append(1); return 0, "done"
@@ -193,6 +211,7 @@ c = G.refresh(fake_gh, now=NOW + 61, run_owner=owner_gh)
 assert owner_seen == [["gh", "api", "rate_limit"]] and c["rate_owner"] == {"graphql": [3000, 5000], "core": [4000, 5000]}, c.get("rate_owner")
 assert c["rate"] == {"graphql": [900, 5000], "core": [4900, 5000]}, "the bots' own budget"
 assert "rate_owner" not in G.refresh(fake_gh, now=NOW + 62), "no App: one identity, no owner line"
+import budget; real_level = budget.level; budget.level = lambda who=None, now=None: "normal"   # #1104: the fixtures read 18% left; the guard is off for the older tests, my section turns it on
 print("ok #363 budget per identity (app / owner)")
 # ---------- runner.run: the real entry point, with a fake gh ----------
 import subprocess, runner as RN, ghauth
@@ -435,6 +454,13 @@ def gated_gh(cmd):
         return 0, json.dumps({"data": {"repository": {"i8": {"comments": {"totalCount": 1, "nodes": GC}}}, "rateLimit": {"cost": 4, "remaining": 1}}})
     return fake_gh(cmd)
 assert G.gated_issues([G._flat(i) for i in OPEN]) == [8]
+# #1029: an archive issue (answered owner questions moved out of the pinned issue) carries its marker comments too, but its reactions
+# are read from the archived-reaction marker, never from reaction users: it is NOT fetched again every minute (~9 points each).
+_arch = json.loads(json.dumps(OPEN)); _arch[0]["comments"]["nodes"].append({"body": "<!-- owner-q:abcdef123456 -->\nold question", "createdAt": "2026-11-26T10:02:00Z", "author": {"login": "o"}})
+assert G.gated_issues([G._flat(i) for i in _arch]) == [8], "an archive issue with an owner-q marker is not gated (only the pinned questions issue)"
+G.RUNS.joinpath("owner_q.json").write_text(json.dumps({"issue": 99}), encoding="utf-8")
+assert G.gated_issues([G._flat(i) for i in _arch]) == [], "pinned issue not open in the list: nothing gated"
+G.RUNS.joinpath("owner_q.json").write_text(json.dumps({"issue": 8}), encoding="utf-8")
 c = G.refresh(gated_gh, now=time.time())
 assert [i["number"] for i in c["open"]] == [9, 8] and c["open"][1]["comments"] == GC and "comments_cut" not in c["open"][1], c["open"][1]
 assert c["open"][0]["comments"][0]["body"].startswith("Runner: started"), "other issues stay slim"
@@ -460,4 +486,311 @@ rep = G.graphql_report(NOW - 60, NOW + 60)
 assert "watchdog:pr graphql" in rep and "runner:pr pr_view" in rep and "branches" not in rep and "app watchdog:pr graphql" in rep, rep
 assert "refresh cost: 30 points" in rep, rep
 print("ok #911 reset wait + graphql report")
+# ---------- #911 third round: a pass never waits for a rate limit; every GraphQL read logs its cost ----------
+G.LIMITED.unlink(missing_ok=True); G.CALLS.write_text("")
+slept = []
+class LimitedApp:
+    got = 0
+    def __call__(self): self.got += 1; return 1, "gh: API rate limit already exceeded for installation ID 1. retry-after: 120"
+la = LimitedApp()
+with G.no_wait():
+    rc, out = G.call(["gh", "issue", "comment", "7", "--body", "x"], la, sleep=slept.append)
+assert rc == 1 and G.rate_limited(out) and slept == [] and la.got == 1, ("no_wait: one try, no sleep", rc, slept, la.got)
+la2 = LimitedApp()
+with G.no_wait():
+    rc, out = G.call(["gh", "issue", "view", "7", "--json", "title"], la2, sleep=slept.append)   # the app is limited now (marked above) and nothing is cached
+assert rc == 1 and G.rate_limited(out) and la2.got == 0 and slept == [], "no_wait: a limited app is not called again, the pass just ends"
+la3 = LimitedApp()
+rc, out = G.call(["gh", "issue", "view", "7", "--json", "title"], la3, sleep=slept.append)       # outside no_wait the old retry loop still runs
+assert la3.got >= 1, "outside no_wait calls behave as before"
+G.LIMITED.unlink(missing_ok=True)
+print("ok #911 no_wait: a rate-limited pass returns at once")
+
+G.CALLS.write_text("\n".join([f"{int(NOW)} app owner_q:api graphql", f"{int(NOW)} cost gate graphql_cost=9", f"{int(NOW)} cost gate graphql_cost=9",
+                               f"{int(NOW)} cost refresh graphql_cost=11"]) + "\n")
+rep = G.graphql_report(NOW - 60, NOW + 60)
+assert "refresh cost: 11 points" in rep and "gate cost: 18 points" in rep, rep
+G.log_cost("gate", 4, now=NOW)
+assert "gate cost: 22 points" in G.graphql_report(NOW - 60, NOW + 60)
+print("ok #911 per-reader GraphQL cost logged and reported")
+# #1120: main CI result from the same refresh query (no extra call)
+assert "defaultBranchRef" in G._Q
+_mc = G.main_ci_of({"main": {"name": "main", "target": {"oid": "abc", "committedDate": "2026-11-28T10:00:00Z", "statusCheckRollup": {"state": "SUCCESS"}}}}, now=5)
+assert _mc == {"state": "SUCCESS", "oid": "abc", "committedDate": "2026-11-28T10:00:00Z", "at": 5}, _mc
+assert G.main_ci_of({"main": {"target": {"oid": "x", "statusCheckRollup": None}}}, 1)["state"] == ""
+assert G.main_ci_of({}) is None
+_mp = Path(os.environ["RUNNER_RUNS"]) / "main_ci_t.json"
+G.write_main_ci({"main": {"target": {"oid": "abc", "statusCheckRollup": {"state": "FAILURE"}}}}, now=7, path=_mp)
+assert json.loads(_mp.read_text())["state"] == "FAILURE"
+print("ok #1120 main_ci.json from the refresh")
+
+
+# ---------- #1104 budget guard: levels from headers, background readers slow down, the merger keeps reading ----------
+import budget as B
+B.level = real_level
+assert B.parse_headers("HTTP/2 200\nX-Ratelimit-Limit: 5000\nX-Ratelimit-Remaining: 1500\n\n{}") == (1500, 5000) and B.parse_headers("{}") is None
+B.STATE.unlink(missing_ok=True); B.LOG.unlink(missing_ok=True)
+G.CACHE.unlink(missing_ok=True); G.CALLS.write_text(""); G.LIMITED.unlink(missing_ok=True)
+assert B.level() == "normal"
+class Fake:
+    got = 0
+    def __call__(self): Fake.got += 1; return 0, "HTTP/2 200\nX-Ratelimit-Limit: 5000\nX-Ratelimit-Remaining: %d\n\n[]" % REM[0]
+REM = [3000]
+read = ["gh", "api", "repos/x/y/branches/main"]
+def as_caller(name, cmd, now):
+    old = sys.argv[0]; sys.argv[0] = name + ".py"
+    try: return G.call(cmd, Fake(), now=now)
+    finally: sys.argv[0] = old
+assert as_caller("watchdog", read, NOW)[0] == 0 and B.level() == "normal"      # 60% left (the answer's headers)
+REM[0] = 1800; B.STATE.unlink(missing_ok=True); as_caller("watchdog", read, NOW + 100)                           # headers say 36%: slow
+assert B.level() == "slow", B.pct()
+assert as_caller("watchdog", read, NOW + 200)[0] == 0, "slow: the first read goes through"
+Fake.got = 0
+assert as_caller("watchdog", read, NOW + 210)[0] == 1 and Fake.got == 0, "slow: a second read within the gap is refused"
+assert as_caller("watchdog", read, NOW + 200 + B.SLOW_GAP + 1)[0] == 0, "slow: one read per gap"
+B.observe("app", 500, 5000, now=NOW)                                            # 10%: critical
+assert B.level() == "critical"
+Fake.got = 0
+rc, out = as_caller("watchdog", read, NOW + 900)
+assert rc == 1 and "budget guard" in out and Fake.got == 0, "critical: a background reader makes no call"
+assert as_caller("merge", read, NOW + 900)[0] == 0 and as_caller("canary", read, NOW + 900)[0] == 0, "critical: the merger and canary still read"
+assert as_caller("watchdog", ["gh", "pr", "comment", "5", "--body", "x"], NOW + 900)[0] == 0, "writes are never slowed"
+REM[0] = 4900; B.observe("app", 4900, 5000, now=NOW)                          # reset
+assert B.level() == "normal" and as_caller("watchdog", read, NOW + 1000)[0] == 0, "back to normal at the reset"
+# the rate log: one line per 5 min, per-reader counts, 14 days kept
+B.LOG.unlink(missing_ok=True)
+calls = [(NOW + 1000, "app", "watchdog:api", ""), (NOW + 1001, "app", "watchdog:api", ""), (NOW + 1002, "app", "merge:api", "")]
+l1 = B.log_line(calls, now=NOW + 1010)
+assert l1 and "watchdog:api=2" in l1 and "merge:api=1" in l1 and " normal " in l1, l1
+assert B.log_line(calls, now=NOW + 1100) is None and B.log_line(calls, now=NOW + 1010 + 300)
+B.LOG.write_text(f"{NOW - 15 * 86400} normal 99% old\n" + B.LOG.read_text())
+B.log_line(calls, now=NOW + 1010 + 700)
+assert len(B.LOG.read_text().splitlines()) == 3, "the 14-day-old line is dropped"
+# recovery through the REAL path (no `-i` answers): critical / slow, GitHub already back at 100%, the watchdog refresh must clear the level
+def real_refresh(pct_left, state_pct, who_level, now):
+    B.observe("app", state_pct * 50, 5000, now=now - 60)
+    assert B.level(now=now) == who_level, (B.level(now=now), state_pct)
+    def fake(cmd):
+        if cmd[:3] == ["gh", "api", "rate_limit"]:
+            r = {"limit": 5000, "remaining": pct_left * 50, "reset": now + 900}
+            return 0, json.dumps({"resources": {"core": r, "graphql": r}})
+        return fake_gh(cmd)
+    def run(cmd):
+        old = sys.argv[0]; sys.argv[0] = "watchdog.py"
+        try: return G.call(cmd, lambda: fake(cmd), now=now)
+        finally: sys.argv[0] = old
+    n0 = len(G._lines(G.CALLS))
+    G.CACHE.unlink(missing_ok=True)
+    rc, out = run(["gh", "api", "rate_limit"])
+    assert rc == 0, "the free rate_limit read is never refused: " + out
+    B.observe("app", state_pct * 50, 5000, now=now - 60)
+    G.refresh(run, now=now)
+    return B.level(now=now)
+assert real_refresh(100, 10, "critical", NOW + 5000) == "normal", "critical: the refresh runs and the level recovers"
+B.STATE.unlink(missing_ok=True)
+assert real_refresh(100, 30, "slow", NOW + 6000) == "normal", "slow: both reads of the refresh go through, the level recovers"
+B.observe("app", 500, 5000, now=NOW + 7000)
+assert B.level(now=NOW + 7000) == "critical" and B.level(now=NOW + 7000 + B.STALE_S + 1) == "normal", "a reading older than 1 h is unknown"
+B.STATE.unlink(missing_ok=True)
+# the slow gap is kept in gh_budget.json: a new process (fresh module state) still sees it
+B.observe("app", 1500, 5000, now=NOW + 8000)
+assert B.allow("x", now=NOW + 8001)[0] and not B.allow("x", now=NOW + 8002)[0] and B.pct(now=NOW + 8002) == 30, "gap persisted next to the readings"
+# #1109: a simulated busy hour at 30% left: every background reader is held to its share, the merger is never refused
+B.STATE.unlink(missing_ok=True); B.observe("app", 1500, 5000, now=NOW + 9000)
+done = {}; refused_merge = 0
+for sec in range(0, 3600):
+    for rd in ("watchdog", "panel", "dashboard", "ai_observer"):
+        if B.allow(rd, now=NOW + 9001 + sec)[0]: done[rd] = done.get(rd, 0) + 1
+    refused_merge += not B.allow("merge", now=NOW + 9001 + sec)[0]
+assert refused_merge == 0, "the merger is never starved"
+assert done["watchdog"] > done["panel"] > 0 and done["panel"] == done["dashboard"] == done["ai_observer"], done
+assert all(n <= 3600 / B.gap(rd) + 1 for rd, n in done.items()), "no reader exceeds its share"
+B.observe("app", 500, 5000, now=NOW + 9000 + 3700)                    # critical in the same busy hour: background refused, merger reads
+assert not B.allow("watchdog", now=NOW + 12700)[0] and B.allow("merge", now=NOW + 12700)[0]
+B.STATE.unlink(missing_ok=True)
+print("ok #1109 per-reader shares in a busy hour")
+print("ok #1104 budget guard: levels, slow-down, merger priority, rate log")
+
+# ---------- #1102: conditional requests (ETag / 304) for every repeated REST read ----------
+import shutil, io
+B.STATE.unlink(missing_ok=True)                                      # the #1104 tests above left a 'slow' reading behind
+def etag_srv(pages, fail=None):
+    """A fake GitHub REST endpoint behind `gh api -i`: pages = {n: body}; an If-None-Match that equals the page's current ETag -> 304 (gh: rc 1,
+    'gh: HTTP 304'), else 200 with ETag + Link rel=next. Records the conditions it saw, per page."""
+    class S: pass
+    s = S(); s.pages, s.seen, s.etag, s.fail = pages, [], {n: f'"e-{n}-1"' for n in pages}, fail
+    def bump(n, body): s.pages[n] = body; s.etag[n] = '"e-%d-%d"' % (n, len(s.seen) + 1000 + len(body))
+    s.bump = bump
+    def fn(cmd):
+        args = cmd[2:]
+        cond = next((args[i + 1].split(": ", 1)[1] for i, a in enumerate(args) if a == "-H" and args[i + 1].startswith("If-None-Match")), None)
+        url = next(a for a in args if a.startswith("repos/"))
+        n = int(re.search(r"[?&]page=(\d+)", url)[1]) if re.search(r"[?&]page=(\d+)", url) else 1
+        s.seen.append((n, cond, "--paginate" in args, "-i" in args))
+        if s.fail: return s.fail(cmd, cond)
+        hdr = f'etag: {s.etag[n]}\r\ncontent-type: application/json\r\n'
+        if cond == s.etag[n]: return 1, f"HTTP/2.0 304 Not Modified\r\n{hdr}\r\ngh: HTTP 304"
+        if n + 1 in s.pages: hdr += f'link: <https://api.github.com/{url.split("?")[0]}?page={n + 1}>; rel="next"\r\n'
+        return 0, f"HTTP/2.0 200 OK\r\n{hdr}\r\n{s.pages[n]}"
+    return s, fn
+
+def rd(cmd, fn, who="app", now=NOW + 9000, alt=None):
+    c = list(cmd); before = list(c)
+    rc, out = G.call(c, lambda: fn(c), now=now, who=who, alt=alt)
+    assert c == before, "call() restores the command it was given"
+    return rc, out
+
+U = f"repos/{R}/issues/77/comments"
+srv, fn = etag_srv({1: '[{"id":1}]'})
+shutil.rmtree(G.ETAGS, ignore_errors=True)
+assert rd(["gh", "api", U], fn) == (0, '[{"id":1}]'), "first read: 200, the body without the -i headers"
+assert srv.seen == [(1, None, False, True)], srv.seen
+assert rd(["gh", "api", U], fn) == (0, '[{"id":1}]') and srv.seen[-1][1] == '"e-1-1"', "second read sends If-None-Match; a 304 returns the stored body, rc 0"
+srv.bump(1, '[{"id":1},{"id":2}]')
+assert rd(["gh", "api", U], fn) == (0, '[{"id":1},{"id":2}]'), "a 200 replaces the stored copy"
+assert rd(["gh", "api", U], fn) == (0, '[{"id":1},{"id":2}]') and srv.seen[-1][1] == srv.etag[1], "...and the next 304 serves the new one"
+print("ok #1102 ETag: 200 stores, 304 serves the stored body, a 200 replaces it")
+
+# the same read with --jq: the stored copy is the caller's own (post-jq) output; another command line is another entry
+srv2, fn2 = etag_srv({1: '[{"id":5}]'})
+J = ["gh", "api", f"repos/{R}/issues/78/comments", "--jq", ".[].id"]
+assert rd(J, lambda c: (0, "HTTP/2.0 200 OK\r\netag: \"j1\"\r\n\r\n5") if not any("If-None-Match" in a for a in c) else (1, "HTTP/2.0 304 Not Modified\r\netag: \"j1\"\r\n\r\ngh: HTTP 304")) == (0, "5")
+assert rd(J, lambda c: (0, "WRONG") if not any("If-None-Match" in a for a in c) else (1, "HTTP/2.0 304 Not Modified\r\netag: \"j1\"\r\n\r\ngh: HTTP 304")) == (0, "5"), "--jq read: 304 returns the stored jq output"
+assert rd(["gh", "api", f"repos/{R}/issues/78/comments", "--jq", ".[].body"], lambda c: (0, "HTTP/2.0 200 OK\r\netag: \"j1\"\r\n\r\nB")) == (0, "B"), "a different --jq is a different entry"
+
+# per identity: the owner login has its own ETag (an App ETag is not sent as the owner)
+srv3, fn3 = etag_srv({1: "[]"})
+U3 = f"repos/{R}/issues/79/comments"
+rd(["gh", "api", U3], fn3, who="app"); rd(["gh", "api", U3], fn3, who="owner")
+assert [x[1] for x in srv3.seen] == [None, None], "the owner's first read is unconditional"
+rd(["gh", "api", U3], fn3, who="owner"); rd(["gh", "api", U3], fn3, who="app")
+assert all(x[1] for x in srv3.seen[2:]), "each identity then sends its own condition"
+print("ok #1102 ETag: per --jq command line and per identity")
+
+# paged read (--paginate): one request per page, each with its own ETag; 304 on all pages returns all pages; one changed page is read again
+srv4, fn4 = etag_srv({1: '[{"id":1}]', 2: '[{"id":2}]', 3: '[{"id":3}]'})
+P = ["gh", "api", f"repos/{R}/issues/80/comments", "--paginate"]
+rc, out = rd(P, fn4)
+assert (rc, out) == (0, '[{"id":1},{"id":2},{"id":3}]'), (rc, out)    # like gh --paginate: the pages of a JSON array are ONE array
+assert [x[0] for x in srv4.seen] == [1, 2, 3] and not any(x[2] for x in srv4.seen), "one request per page, never --paginate (an ETag is per page)"
+srv4.seen.clear()
+assert rd(P, fn4) == (0, '[{"id":1},{"id":2},{"id":3}]') and all(x[1] for x in srv4.seen) and len(srv4.seen) == 3, "all pages 304 -> all pages from the store"
+srv4.bump(3, '[{"id":3},{"id":4}]')                                  # only the LAST page changes (a new comment): page 1 stays 304
+srv4.seen.clear()
+assert rd(P, fn4) == (0, '[{"id":1},{"id":2},{"id":3},{"id":4}]'), "a changed last page is never hidden by an unchanged first page"
+assert rd(P, fn4)[1].endswith('{"id":3},{"id":4}]')
+JP = P + ["--jq", ".[].id"]                                         # --paginate --jq: gh joins the per-page jq outputs
+srv4b, fn4b = etag_srv({1: "1\n", 2: "2\n"}); shutil.rmtree(G.ETAGS, ignore_errors=True)
+assert rd(JP, fn4b) == (0, "1\n2\n") and rd(JP, fn4b) == (0, "1\n2\n") and srv4b.seen[-1][1], "paged --jq read: per-page outputs joined, 304 from the store"
+# a last page of exactly 100 items is not stored: the 101st item would open page 2 without changing this page
+full = ", ".join('{"id":%d}' % k for k in range(100))
+srv4c, fn4c = etag_srv({1: "[" + full + "]"}); shutil.rmtree(G.ETAGS, ignore_errors=True)
+rd(P, fn4c); srv4c.seen.clear(); rd(P, fn4c)
+assert srv4c.seen[0][1] is None, "a possibly full last page is always read again"
+print("ok #1102 ETag: paged read keeps an ETag and a body per page")
+
+# a missing or broken stored copy never serves old data: the read is made again without the condition
+srv5, fn5 = etag_srv({1: '[{"id":9}]'})
+U5 = ["gh", "api", f"repos/{R}/issues/81/comments"]
+rd(U5, fn5)
+for f in G.ETAGS.glob("*.json"): f.write_text("{not json", encoding="utf-8")
+srv5.seen.clear()
+assert rd(U5, fn5) == (0, '[{"id":9}]') and srv5.seen[0][1] is None, "a broken stored copy: read plain"
+srv5.seen.clear(); rd(U5, fn5)
+assert srv5.seen[0][1], "...and it is stored again"
+def vanish(cmd, cond):                                               # the copy disappears between the condition and the 304
+    for f in G.ETAGS.glob("*.json"): f.unlink()
+    vanish.n = getattr(vanish, "n", 0) + 1
+    return (1, 'HTTP/2.0 304 Not Modified\r\netag: "e-1-1"\r\n\r\ngh: HTTP 304') if cond else (0, 'HTTP/2.0 200 OK\r\netag: "e-1-1"\r\n\r\n[{"id":9}]')
+srv5.fail = vanish; srv5.seen.clear()
+assert rd(U5, fn5) == (0, '[{"id":9}]') and [x[1] is None for x in srv5.seen] == [False, True], "a 304 without a stored copy: read again without the condition"
+srv5.fail = None
+# a 304 we did not ask for is not data
+srv5.fail = lambda cmd, cond: (1, 'HTTP/2.0 304 Not Modified\r\n\r\ngh: HTTP 304') if not cond else (0, 'HTTP/2.0 200 OK\r\n\r\n[{"id":10}]')
+shutil.rmtree(G.ETAGS, ignore_errors=True)
+rc, out = rd(U5, fn5)
+assert rc == 1 and "304" in out and "[{" not in out, "a 304 with nothing stored is returned as the error it is (never as data)"
+srv5.fail = None
+print("ok #1102 ETag: missing / broken stored copy -> unconditional read")
+
+# an error answer to a conditional read is never old data: read again without the condition and give that answer
+srv6, fn6 = etag_srv({1: '[{"id":1}]'})
+U6 = ["gh", "api", f"repos/{R}/issues/82/comments"]
+rd(U6, fn6)
+def boom(cmd, cond):
+    return (1, "HTTP/2.0 500 Server Error\r\n\r\n{}\ngh: HTTP 500") if cond else (1, "gh: Not Found (HTTP 404)")
+srv6.fail = boom; srv6.seen.clear()
+assert rd(U6, fn6) == (1, "gh: Not Found (HTTP 404)"), "the caller gets the plain read's answer (no headers, no old body)"
+assert [x[1] is None for x in srv6.seen] == [False, True], srv6.seen
+srv6.fail = None; srv6.seen.clear(); rd(U6, fn6)
+assert srv6.seen[0][1] is None, "an error clears the stored copy: the next read is plain again"
+# a rate-limit answer is still a rate limit (retried by call() as before), the body without headers
+rl = etag_srv({1: "[]"})[0]; n_rl = []
+def rl_fn(cmd):
+    n_rl.append(1)
+    return (1, 'HTTP/2.0 403 Forbidden\r\n\r\n{"message":"API rate limit exceeded"}\ngh: API rate limit exceeded (HTTP 403)') if len(n_rl) == 1 else (0, 'HTTP/2.0 200 OK\r\netag: "r1"\r\n\r\n[]')
+c = ["gh", "api", f"repos/{R}/issues/83/comments"]
+assert G.call(c, lambda: rl_fn(c), now=NOW + 9100, sleep=lambda s: None, who="app") == (0, "[]") and len(n_rl) == 2
+print("ok #1102 ETag: an error answer never serves old data; a rate limit is still retried")
+
+# owner-gate / answer-record reads see a new comment on the next read
+srv7, fn7 = etag_srv({1: '[{"id":1,"body":"q"}]'})
+U7 = ["gh", "api", f"repos/{R}/issues/84/comments"]
+with G.gate_read():
+    assert rd(U7, fn7)[1] == '[{"id":1,"body":"q"}]'
+    srv7.bump(1, '[{"id":1,"body":"q"},{"id":2,"body":"OWNER ANSWER: yes"}]')
+    assert rd(U7, fn7)[1].endswith('"OWNER ANSWER: yes"}]'), "a new comment is on the next read (the server's 304 only when nothing changed)"
+    assert rd(U7, fn7)[1].endswith('"OWNER ANSWER: yes"}]')
+print("ok #1102 ETag: gate and answer-record reads see a new comment at once")
+
+# what is NOT conditional: writes, GraphQL, the free rate_limit read, gh issue/pr commands, a caller's own -i / -H / --input
+for cmd in (["gh", "api", "graphql", "-f", "query=query{viewer{login}}"], ["gh", "api", "rate_limit"], ["gh", "issue", "view", "5", "--json", "title"],
+            ["gh", "api", "-X", "POST", f"repos/{R}/issues/9/comments", "-f", "body=x"], ["gh", "api", "-i", f"repos/{R}/issues/9"],
+            ["gh", "api", "-H", "Accept: x", f"repos/{R}/issues/9"], ["gh", "api", f"repos/{R}/issues/9", "--input", "-"]):
+    seen = []
+    G.call(list(cmd), lambda c=cmd: (seen.append(list(c)), (0, "x"))[1], now=NOW + 9200)
+    assert seen == [cmd] or cmd[:3] == ["gh", "issue", "view"], ("must run exactly as given", cmd, seen)
+print("ok #1102 ETag: only plain REST GET reads are conditional")
+
+# #1086 per-reader counts: 200 and 304 calls apart, saved calls per reader
+import budget as B2
+G.CALLS.write_text("", encoding="utf-8")
+srv8, fn8 = etag_srv({1: "[]"})
+U8 = ["gh", "api", f"repos/{R}/issues/85/comments"]
+old = sys.argv[0]; sys.argv[0] = "watchdog.py"
+try:
+    for k in range(4): rd(U8, fn8, now=NOW + 9300 + k)
+    sys.argv[0] = "merge.py"; rd(U8, fn8, now=NOW + 9310)
+finally: sys.argv[0] = old
+by = G.saved_by_reader(NOW + 9000, NOW + 9400)
+assert by == {"watchdog": (1, 3), "merge": (0, 1)}, by
+assert all(t for t, *_ in G._calls()) and len(G._calls()) == 1, "calls/min and the rate log count only the calls that count against the limit (200s)"
+assert "watchdog: 1 counted, 3 saved (304)" in G.saved_report(NOW + 9000, NOW + 9400) and "saved 75%" in G.saved_report(NOW + 9000, NOW + 9400), G.saved_report(NOW + 9000, NOW + 9400)
+B2.LOG.unlink(missing_ok=True)
+line = B2.log_line(G._calls(), NOW + 9400, saved=G._saved_calls())
+assert "readers: watchdog:api=1" in line and "304: merge:api=1 watchdog:api=3" in line, line
+import budget_watch as BW
+assert BW.week_stats({}, [line], NOW + 9401)[0] == 1, "the weekly call count ignores the 304 group"
+print("ok #1102 per-reader counts: 200 and 304 calls apart")
+
+# ---------- #1108: PR lists with checks and merge state come from the one refresh query ----------
+assert "mergeStateStatus" in G._PRS and "statusCheckRollup" in G._PRS and "mergeStateStatus" in G._Q, "one query carries the checks and the merge state"
+import conflicts as CF
+_pr = G._flat({"number": 7, "url": "u", "title": "t", "headRefName": "lane/7", "body": "Fixes #7", "state": "OPEN", "isDraft": False, "mergedAt": None,
+               "createdAt": "2026-11-26T10:00:00Z", "updatedAt": "2026-11-26T10:00:00Z", "closedAt": None, "labels": {"nodes": []}, "mergeable": "CONFLICTING",
+               "mergeStateStatus": "DIRTY", "autoMergeRequest": None, "closingIssuesReferences": {"nodes": []}, "headRefOid": "a" * 40,
+               "commits": {"nodes": [{"commit": {"committedDate": "2026-11-26T10:00:00Z", "statusCheckRollup": {"state": "SUCCESS"}}}]},
+               "comments": {"totalCount": 0, "nodes": []}})
+_cmd = ["gh", "pr", "list", "--state", "open", "--limit", "100", "--json", CF.FIELDS]
+G._save({"ts": time.time(), "open": [], "closed": [], "open_complete": True, "closed_total": 0, "prs": [_pr], "prs_complete": True, "open_prs": 1})
+G.DIRTY.write_text("", encoding="utf-8")
+_ans = G.answer(_cmd)
+assert _ans and json.loads(_ans[1])[0]["mergeStateStatus"] == "DIRTY", "the conflicts reader is answered from the cache (before: one real call a tick)"
+_t = time.time()
+G.CALLS.write_text(f"{_t:.0f} app conflicts:pr pr_list\n{_t:.0f} app conflicts:pr pr_list\n{_t:.0f} app watchdog:pr pr_view\n{_t:.0f} app watchdog:api graphql\n", encoding="utf-8")
+assert G.pr_reads(_t - 5, _t + 5) == {"conflicts:pr": 2, "watchdog:pr": 1}, "counts of the real PR reads per reader"
+G.CALLS.write_text("", encoding="utf-8")
+assert G.pr_reads(_t - 5, _t + 5) == {}, "after: no real PR read"
+print("ok #1108 PR lists with checks from one query; real PR reads counted")
+
 print("ALL ghcache tests passed")

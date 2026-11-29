@@ -3,6 +3,7 @@ Run: python3 tools/runner/test_qwin.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # #229: tests never write to the live .runs
 os.environ["OREN_TELEGRAM_ENV"] = os.path.join(os.environ["RUNNER_RUNS"], "no-telegram.env")   # #440: off unless a test sets it up
 os.environ["OREN_TEST"] = "1"   # #325: start_pregen never launches a real pregen.js under tests
+import fakegh; fakegh.install()   # #1161: never the real gh
 import json, re, sys, tempfile
 import re, trust   # #800: old fixtures have no author: default them to the owner (explicit authors still count; test_trust.py covers the real rules)
 _login = trust.login
@@ -263,6 +264,7 @@ class FakeTG(http.server.BaseHTTPRequestHandler):
         p = json.loads(self.rfile.read(int(self.headers["Content-Length"])).decode("utf-8"))
         FakeTG.calls.append((tok, method, p))
         if method == "sendMessage": FakeTG.n[0] += 1; res = {"message_id": FakeTG.n[0], "text": p["text"]}
+        elif method == "editMessageText": res = {"message_id": p["message_id"], "text": p["text"]}   # #971
         else: res = [u for u in FakeTG.updates if u["update_id"] >= p.get("offset", 0)]
         b = json.dumps({"ok": True, "result": res}).encode(); self.send_response(200); self.end_headers(); self.wfile.write(b)
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeTG); threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -392,6 +394,7 @@ QW.tick(h6.ts(), now=100120); assert {"z0", "z1"} <= set(asked()), asked()
 srv2.shutdown()
 print("ok qwin #696 alert is a notice, question has buttons")
 
+R.CFG["console_answers"] = False                                  # #971: the card safeguard is tested apart; here the Telegram-only #803 rules
 # #803 the third channel: the chat with the inspector. is_inspector (pure), chat-answer refusals, the bot record, the Telegram
 # confirmation with 10 min to undo, `אשר`, late `בטל`, Telegram off, a page answer that wins.
 INS = {"name": "inspector", "state": "live", "cwd": "C:/work/Oren_study", "foreground": {"argv": ["claude", "--remote-control", "oren-inspector"], "pid": 10}}
@@ -629,6 +632,8 @@ print("ok qwin real ask.py page")
 
 # ---------- #872: console mirror (fake HTTP) ----------
 import console_mirror as CM
+REAL_ANSWER = QW.answer                                           # #971: the mirror section replaces QW.answer by a fake
+os.environ["PRIVATE_NAMES"] = "Zorvak"; os.environ["PRIVATE_NAMES_FILE"] = str(tmp / "none.txt")   # #971: the push is scrubbed and refused without a names list
 CM.STATE = tmp / "console_mirror.json"; CM.log = lambda m: None
 CM.CONF = tmp / "console.json"; CM.CONF.write_text(json.dumps({"url": "https://c.test", "push_key": "pk", "read_key": "rk"}))
 Q1 = {"key": "aaaaaaaaaaaa", "window": "#5", "source": "issue-5", "text": "לאשר? 1) כן (מומלץ) 2) לא", "gates": [5], "at": "2026-11-28T10:00:00Z"}
@@ -671,3 +676,119 @@ assert CM.tick(now=2000, answers=True) is True
 net.fail = False; net.calls.clear(); assert CM.tick(now=2001, answers=False) is False
 assert any(c[3] and c[3].get("key") == "cccccccccccc" for c in net.calls)
 print("ok qwin console mirror")
+
+# ---------- #971: console sync (chat-card answer closes everywhere, one alarm) and the undo safeguard on the card ----------
+QW.answer = REAL_ANSWER; QW.log = lambda m: None
+marked = []; OQ.mark_answered = lambda key, answer="", gh=None: (marked.append((key, answer)), True)[1]   # the #894 section re-defined it
+scenario.__globals__['marked'] = marked
+QW._spawn, QW._kill, QW._alive = sp.spawn, sp.kill, sp.alive; sp.live.clear()
+_scenario = scenario
+def scenario(text="כן או לא? 1) כן 2) לא"):             # the #803 one numbers its keys 'c0ffee00000<N>': 13 characters from N = 10
+    N[0] += 1; key = f"c0ffee{N[0]:06d}"; t0 = 300000 + N[0] * 10000
+    QW.STATE, QW.CHAT_STATE = tmp / f"qw-chat{N[0]}.json", tmp / f"chat{N[0]}.json"; OQ.CHAT_STATE = QW.CHAT_STATE
+    g3.c.clear(); g3.calls.clear(); FakeTG.calls.clear(); marked.clear(); h7.sent.clear(); chat_log.clear()
+    opened[:] = [{"key": key, "window": "#61", "source": "issue-61", "text": text, "gates": [62], "url": "u"}]
+    QW.tick(h7.ts(), now=t0); g3.calls.clear(); return key, t0
+QW.is_inspector = QW.is_inspector_real; chain[0] = [10]; QW._chain = lambda: chain[0]; QW.live_terminals = lambda: [INS, other]; QW._inspector_dir = lambda: Path(D)
+OQ.open_list = lambda gh=None: [dict(q) for q in opened]
+QW._gh = g3; OQ.GH = g3; QW._hc, QW._run = h7.hc, h7.run
+srv4 = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeTG); threading.Thread(target=srv4.serve_forever, daemon=True).start()
+TG.API = f"http://127.0.0.1:{srv4.server_port}"; TG.ENV = tmp / "telegram.env"; FakeTG.down[0] = False
+
+# a) an answer tapped on the chat card: the Telegram question message is EDITED (no second message), the page stops,
+#    one App record per issue (via chat-card), the gate opens
+key, t0 = scenario(); tgq = QW.load()[key]["tg"]; killed0 = len(sp.killed); FakeTG.calls.clear()
+done = QW.answer(key, "כן", via="chat-card")
+edits = [c[2] for c in FakeTG.calls if c[1] == "editMessageText"]
+assert edits == [{"chat_id": "777", "message_id": tgq, "text": "✓ נענה בצ'אט: כן"}], FakeTG.calls
+assert not sent(), sent()                                                      # no second message
+assert done.get("telegram") is True and done.get("stopped") and len(sp.killed) > killed0 and marked == [(key, "כן")], (done, marked)
+for i in (61, 62): assert len(BODY(i)) == 1 and "via chat-card" in BODY(i)[0] and f"<!-- owner-answer:{key} -->" in BODY(i)[0], BODY(i)
+qc = {"body": OQ.body(key, "#61", "כן או לא?", gates=(62,), he="כן או לא?"), "author": {"login": "igalgerman"}, "reactionGroups": []}
+assert OQ.gate(62, g3.c[62], [qc]) == ["כן"] and OQ.gate(61, g3.c[61], [qc]) == ["כן"], "owner_q gate opens (exit 0) on the asking and the gated issue"
+# the same question answered by the PC page/Telegram: the old 'answered on the PC' note stays a new message (unchanged)
+key, t0 = scenario(); FakeTG.calls.clear(); QW.answer(key, "לא")
+assert [p for p in sent() if p["text"].startswith("✓ נענתה במחשב")] and not [c for c in FakeTG.calls if c[1] == "editMessageText"]
+
+# b) safeguard (console_answers = true): a chat answer comes into force only when the card showed it and 10 min passed without undo
+R.CFG["console_answers"] = True
+key, t0 = scenario(); QW.chat_answer(key, "כן", "הוא אמר כן"); QW.tick(h7.ts(), now=t0 + 60)
+QW.tick(h7.ts(), now=t0 + 60 + 700); QW.tick(h7.ts(), now=t0 + 5000)
+assert not marked and not any("final" in b for b in BODY(61)), "the card never showed it: never in force"
+assert sorted(s[0] for s in h7.sent if "not shown on the card" in s[1]) == ["inspector", "orchestrator"], h7.sent    # ONE alarm
+mid = QW.load_chat()[key]["mid"]; upd(201, "אשר", reply=mid); QW.tick(h7.ts(), now=t0 + 5100)
+assert not marked and not any("final" in b for b in BODY(61)), "אשר in Telegram does not bypass the card"
+assert QW.chat_decide(key, "approve") is False and not marked, "approve without the card is refused"
+assert QW.chat_card_shown("nokey000000", t0) is False
+assert QW.chat_card_shown(key, t0 + 6000) is True
+QW.tick(h7.ts(), now=t0 + 6000 + 599); assert not marked
+QW.tick(h7.ts(), now=t0 + 6000 + 600)
+assert marked == [(key, "כן")] and all(any(f"owner-answer-final:{key}" in b for b in BODY(i)) for i in (61, 62)), (marked, BODY(61))
+# undo from the card: undo record on both issues, never in force
+key, t0 = scenario(); QW.chat_answer(key, "לא", "לא"); QW.tick(h7.ts(), now=t0 + 60); QW.chat_card_shown(key, t0 + 70)
+assert QW.chat_decide(key, "undo") is True and QW.chat_decide(key, "undo") is True
+assert all(any(f"owner-answer-undo:{key}" in b for b in BODY(i)) for i in (61, 62)) and sum(f"owner-answer-undo:{key}" in b for b in BODY(61)) == 1
+QW.tick(h7.ts(), now=t0 + 70 + 900); assert not marked and not any("final" in b for b in BODY(61)) and QW.load()[key].get("answered") is None
+# אשר from the card (card shown): in force at once
+key, t0 = scenario(); QW.chat_answer(key, "כן", "כן"); QW.tick(h7.ts(), now=t0 + 60); QW.chat_card_shown(key, t0 + 70)
+assert QW.chat_decide(key, "approve") is True and marked == [(key, "כן")] and any(f"owner-answer-final:{key}" in b for b in BODY(61))
+assert QW.chat_decide(key, "undo") is True and not any("undo" in b for b in BODY(61)), "too late: already in force"
+# console_answers = false: the way back, the Telegram-only rules of #803 (no card needed)
+R.CFG["console_answers"] = False
+key, t0 = scenario(); QW.chat_answer(key, "כן", "כן"); QW.tick(h7.ts(), now=t0 + 60); QW.tick(h7.ts(), now=t0 + 60 + 600)
+assert marked == [(key, "כן")], marked
+R.CFG["console_answers"] = True
+
+# c) the mirror carries the pending chat answer to the card (scrubbed), pulls the owner's undo / אשר, retries on failure
+class FakeNet2:
+    def __init__(self): self.calls, self.fail, self.prows, self.rows = [], False, [], []
+    def __call__(self, method, url, key, body=None):
+        self.calls.append((method, url.split("test")[1], key, body))
+        if self.fail: return 0, {}
+        if method == "GET": return 200, ({"pending": self.prows} if "/pending" in url else {"questions": self.rows})
+        return 200, {"ok": True}
+    posts = lambda self, path: [c for c in self.calls if c[0] == "POST" and c[1] == path]
+net2 = FakeNet2(); CM.http = net2; CM.STATE = tmp / "cm971.json"; CM.CONF.write_text(json.dumps({"url": "https://c.test", "push_key": "pk", "read_key": "rk"}))
+key, t0 = scenario(); QW.chat_answer(key, "כן", "Zorvak אמר כן"); QW.tick(h7.ts(), now=t0 + 60)
+opened[0]["text"] = "Zorvak רוצה? 1) כן 2) לא"
+net2.fail = True; assert CM.tick(now=t0 + 100, answers=True) is True and "card" not in QW.load_chat()[key], "no card, not in force"
+net2.fail = False; net2.calls.clear(); assert CM.tick(now=t0 + 110, answers=True) is False
+pp = net2.posts("/api/console/pending"); assert len(pp) == 1, net2.calls
+b = pp[0][3]; assert pp[0][2] == "pk" and b["repo"] == R.REPO and b["key"] == key and b["answer"] == "כן" and b["quote"] == "the kid אמר כן", b
+assert b["until"] == (t0 + 110 + QW.CHAT_WINDOW_S) * 1000 and b["state"] == "pending" and "Zorvak" not in json.dumps(b, ensure_ascii=False), b
+assert QW.load_chat()[key]["card"] == t0 + 110
+assert "Zorvak" not in json.dumps(net2.posts("/api/console/question")[0][3], ensure_ascii=False)         # the question text is scrubbed too
+net2.calls.clear(); CM.tick(now=t0 + 120, answers=True); assert not net2.posts("/api/console/pending"), "pushed once"
+# the owner taps בטל on the card: pulled once -> undo records, the card row is cleared (state undone)
+net2.prows = [{"repo": R.REPO, "key": key, "decision": "undo"}]; net2.calls.clear(); CM.tick(now=t0 + 130, answers=True)
+assert all(any(f"owner-answer-undo:{key}" in b for b in BODY(i)) for i in (61, 62)), BODY(61)
+assert [c[3]["state"] for c in net2.posts("/api/console/pending")] == ["undone"], net2.calls
+net2.calls.clear(); CM.tick(now=t0 + 140, answers=True); assert not net2.posts("/api/console/pending") and sum(f"owner-answer-undo:{key}" in b for b in BODY(61)) == 1
+# אשר on the card: in force at once, the card row is cleared (state final)
+key, t0 = scenario(); QW.chat_answer(key, "כן", "כן"); QW.tick(h7.ts(), now=t0 + 60); CM.STATE = tmp / "cm971c.json"
+net2.prows = []; CM.tick(now=t0 + 100, answers=True); net2.prows = [{"repo": R.REPO, "key": key, "decision": "approve"}]; net2.calls.clear()
+CM.tick(now=t0 + 130, answers=True)
+assert marked == [(key, "כן")] and [c[3]["state"] for c in net2.posts("/api/console/pending")] == ["final"], (marked, net2.calls)
+# a decision from another repo is ignored; a decision for an answer that is not pending is ignored
+key, t0 = scenario(); QW.chat_answer(key, "לא", "לא"); QW.tick(h7.ts(), now=t0 + 60); CM.STATE = tmp / "cm971d.json"; net2.prows = []
+CM.tick(now=t0 + 100, answers=True); net2.prows = [{"repo": "x/other", "key": key, "decision": "approve"}, {"repo": R.REPO, "key": "ffffffffffff", "decision": "approve"}]
+CM.tick(now=t0 + 130, answers=True); assert not marked and not any("final" in b for b in BODY(61)), marked
+# the push is refused without a names list (#876): nothing is sent, the tick fails
+net2.prows = []; del os.environ["PRIVATE_NAMES"]; net2.calls.clear(); CM.STATE = tmp / "cm971e.json"
+assert CM.tick(now=t0 + 200, answers=True) is True and not [c for c in net2.calls if c[0] == "POST"], net2.calls
+os.environ["PRIVATE_NAMES"] = "Zorvak"
+
+# d) one alarm after 30 minutes without a good sync (HTTP timeout 10 s, a failure retries next tick, the alarm re-arms after a good sync)
+assert CM.HTTP_S == 10
+CM.STATE = tmp / "cm971f.json"; OQ.open_list = lambda gh=None: [dict(Q1)]; h7.sent.clear(); net2.fail = False; net2.prows = []
+assert CM.tick(now=10000, answers=True) is False
+net2.fail = True
+for t in (10100, 10600, 11500, 11799): assert CM.tick(now=t, answers=True) is True
+assert not [s for s in h7.sent if "console" in s[1].lower() and s[0] == "orchestrator"], h7.sent
+CM.tick(now=11800, answers=True); CM.tick(now=11900, answers=True); CM.tick(now=15000, answers=True)
+al = [s for s in h7.sent if s[0] == "orchestrator" and "console" in s[1].lower()]; assert len(al) == 1, h7.sent
+net2.fail = False; assert CM.tick(now=16000, answers=True) is False
+net2.fail = True; CM.tick(now=16100, answers=True); CM.tick(now=16000 + 1800, answers=True)
+assert len([s for s in h7.sent if s[0] == "orchestrator" and "console" in s[1].lower()]) == 2, h7.sent
+srv4.shutdown(); TG.ENV = tmp / "no-telegram.env"; R.CFG["console_answers"] = False
+print("ok qwin #971 console sync + undo safeguard")

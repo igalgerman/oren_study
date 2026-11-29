@@ -55,11 +55,11 @@ cwd, a = rc.control_argv("inbox", "C:/work/Oren_study/a", "P")
 assert cwd == "C:/work/Oren_study/a" and a[:5] == ["claude", "--model", "sonnet", "--remote-control", "oren-inbox"] and "INBOX" in a[5]
 assert "effort:" in a[5] and "split" in a[5] and "600 lines" in a[5]   # #718
 cwd, a = rc.control_argv("inspector", "C:/work/Oren_study/a", "P")
-assert Path(cwd) == Path("C:/work/Oren_study") and a[:5] == ["claude", "--model", "opus", "--remote-control", "oren-inspector"] and "INSPECTOR_HANDOFF.md" in a[5]
+assert Path(cwd) == Path("C:/work/Oren_study") and a[:5] == ["claude", "--model", "sonnet", "--remote-control", "oren-inspector"] and "INSPECTOR_HANDOFF.md" in a[5]
 cwd, a = rc.control_argv("orchestrator", "C:/work/Oren_study/a", "P")
 assert a[:7] == ["claude", "--model", "sonnet", "--remote-control", "oren-orchestrator", "--plugin-dir", "P"]
 cwd, a = rc.control_argv("executor", "C:/work/Oren_study/a", "P")
-assert cwd == "C:/work/Oren_study/a" and a[:5] == ["claude", "--model", "opus", "--remote-control", "oren-executor"] and "EXECUTOR.md" in a[5] and "executor" in rc.CONTROL
+assert cwd == "C:/work/Oren_study/a" and a[:5] == ["claude", "--model", "sonnet", "--remote-control", "oren-executor"] and "EXECUTOR.md" in a[5] and "executor" in rc.CONTROL
 # #850: model_dir -> --plugin-dir right after oren-<role> for inspector/executor/inbox, prompt still last; orchestrator and watchdog unchanged
 for role in ("inspector", "executor", "inbox"):
     _, a0 = rc.control_argv(role, "C:/work/Oren_study/a", "P"); _, a1 = rc.control_argv(role, "C:/work/Oren_study/a", "P", model_dir="MD")
@@ -256,11 +256,19 @@ assert rc.busy_reason("inbox", "done", "", "2 background tasks running") and not
 for r in rc.CONTROL:
     cwd, argv = rc.control_argv(r, "C:/m", "C:/m/p", model_dir="C:/m/md")
     i = argv.index("--remote-control"); assert argv[i + 1] == f"oren-{r}"
-    assert argv[-1].startswith(f"Read your handoff (python tools/runner/handoff.py show {r}) and continue as the {r}."), argv[-1]
+    assert argv[-1].startswith(f"Read your handoff (python {Path('C:/m') / 'tools' / 'runner' / 'handoff.py'} show {r}), say in one line that you restarted from it, and continue as the {r}."), argv[-1]
     assert not ({"--continue", "--resume"} & set(argv))
     assert "--name" in rc.hc_run_args(r, cwd, argv) and rc.hc_run_args(r, cwd, argv)[rc.hc_run_args(r, cwd, argv).index("--name") + 1] == r
     assert rc.hc_run_args(r, cwd, argv)[-1] == argv[-1]
 assert "handoff.py show inspector" in rc.INSPECTOR_PROMPT
+# #1096: non-code tasks go inspector -> executor directly with a one-line FYI to the orchestrator; code/PRs/runner work and every other sender still go through the orchestrator
+_fyi = "FYI to the orchestrator"
+for _f in ("ORCHESTRATOR.md", "docs/roles/EXECUTOR.md", "docs/roles/INSPECTOR_HANDOFF.template.md", "FLOW.md"):
+    _t = (repo / _f).read_text(encoding="utf-8")
+    assert "#1096" in _t and "non-code" in _t and _fyi in _t, _f
+    assert "never straight to the executor" not in _t and "ONE dispatcher" not in _t, _f
+assert "FYI" in rc.INSPECTOR_PROMPT and "never straight to the executor" not in rc.INSPECTOR_PROMPT
+assert "never straight to the executor" in rc.INBOX_PROMPT   # the inbox is unchanged
 
 def fake(role, status="done", queue=q_idle, write=True, tmp=None, clock_step=60):
     ev = []; clk = [1000.0]; live = Path(tmp) / f"{role}-state.md"; live.write_text("old", encoding="utf-8"); os.utime(live, (1, 1))
@@ -310,3 +318,49 @@ for _role in ("inspector", "inbox", "executor", "orchestrator"):
         _i = _argv.index("--plugin-dir"); assert _argv[_i + 1] == _model, (_role, _argv)
         assert _argv.index("oren-" + _role) < _i, _argv
 print("ok #944 start_control loads oren-model for inspector/inbox/executor")
+
+# #1128: ONE setting per control role ([control_models] in config.toml) used by every restart path; a change of model/effort is logged
+import tomllib
+_cm = tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8"))["control_models"]
+assert set(_cm) == set(rc.CONTROL), _cm
+assert _cm["inspector"] == _cm["executor"] == {"model": "sonnet", "effort": "medium"}, _cm
+assert _cm["orchestrator"] == _cm["inbox"] == {"model": "sonnet", "effort": ""}, _cm   # unchanged: no --effort flag
+_a = rc.control_argv("inspector", "C:/m", "P", models={"inspector": {"model": "opus", "effort": "high"}})[1]
+assert _a[:6] == ["claude", "--model", "opus", "--effort", "high", "--remote-control"], _a
+assert "--effort" not in rc.control_argv("inbox", "C:/m", "P", models=_cm)[1]
+
+def _started(runs, role, cfg, here):
+    seen = []
+    R_ = types.SimpleNamespace(CFG={"main_checkout": "C:/m", "control_models": cfg}, ROOT=Path("C:/m"), HERE=here, RUNS=runs,
+                               run=lambda *a, **k: (0, ""), hc=lambda *a, **k: (seen.append(list(a)), (0, "ok"))[1])
+    assert _rc2.start_control(R_, role, space_id="") == 0
+    return seen[0]
+
+def _model_of(argv): return argv[argv.index("--model") + 1], argv[argv.index("--effort") + 1] if "--effort" in argv else ""
+def _changes(runs):
+    p = runs / "handoff.log"
+    return [l for l in p.read_text(encoding="utf-8").splitlines() if "model" in l] if p.exists() else []
+
+with tempfile.TemporaryDirectory() as tmp:
+    runs, none = Path(tmp) / "runs", Path(tmp) / "no-config"
+    runs.mkdir()
+    (runs / "control_sessions.json").write_text(json.dumps({"inspector": {"session": "old", "cwd": "C:/", "started": 1}}))   # before #1128: no model recorded
+    # a restarted inspector reports model sonnet (argv + the record), and the first start says so in the log
+    assert _model_of(_started(runs, "inspector", _cm, none)) == ("sonnet", "medium")
+    rec = json.loads((runs / "control_sessions.json").read_text())["inspector"]
+    assert (rec["model"], rec["effort"]) == ("sonnet", "medium") and rec["session"] != "old", rec
+    assert len(_changes(runs)) == 1 and "inspector: model not recorded -> sonnet medium" in _changes(runs)[0], _changes(runs)
+    _started(runs, "inspector", _cm, none)
+    assert len(_changes(runs)) == 1, "same model again: nothing logged"
+    _started(runs, "inspector", {"inspector": {"model": "opus", "effort": ""}}, none)
+    assert "inspector: model sonnet medium -> opus (default effort)" in _changes(runs)[-1], _changes(runs)
+    # the config.toml on disk wins over the copy a long-running watchdog loaded at its start
+    here = Path(tmp) / "here"; here.mkdir()
+    (here / "config.toml").write_text('[control_models]\nexecutor = { model = "haiku", effort = "" }\n', encoding="utf-8")
+    assert _model_of(_started(runs, "executor", _cm, here)) == ("haiku", "")
+
+# #1128: every restart path (watchdog finished/closed tab, refresh, recover, orchestrator.cmd) starts through start_control
+_src = {f: (Path(__file__).resolve().parent / f).read_text(encoding="utf-8") for f in ("recover.py", "watchdog.py")}
+assert "recover.start_control(R, name)" in _src["watchdog.py"] and "recover.refresh_role(R, role)" in _src["watchdog.py"]
+assert _src["recover.py"].count("start_control(R, ") >= 3 and '"--model", "' not in _src["recover.py"], "no hardcoded control model"
+print("ok #1128 control role models")

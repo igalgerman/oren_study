@@ -30,7 +30,7 @@ function numsOf(html) { const res = []; const re = /<b>(\d+)<\/b>|(?:^|[\s,.(])(
 
 /* ---------- 1. generators: every skill, every level ---------- */
 const probs = {}; const bad = (k, m) => { (probs[k] = probs[k] || []).length < 3 && probs[k].push(m); };
-for (const sk of C.MM_IDS) for (let lv = 1; lv <= 5; lv++) for (let i = 0; i < N; i++) {
+for (const sk of C.MM_IDS) for (let lv = 1; lv <= C.maxLv(sk); lv++) for (let i = 0; i < N; i++) {
   const q = C.gen(sk, lv), key = sk + lv;
   if (!(Number.isInteger(q.v) && q.v >= 0)) bad(key, 'answer ' + q.v);
   if (q.opts.length !== 4 || new Set(q.opts).size !== 4 || q.opts[q.ans] !== q.v || q.opts.some(o => o < 0)) bad(key, 'options ' + q.opts + ' ans ' + q.v);
@@ -138,7 +138,7 @@ let withMarks = 0, both = new Set();
 for (const t of C.WT) for (let lv = t.lv[0]; lv <= t.lv[1]; lv++) for (let i = 0; i < 80; i++) { const q = C.wordQ(lv, t.id); if (grammar(q.tx, t.id, true)) withMarks++;
   const nm = /<span data-w="([^"]+)"/.exec(q.tx); if (nm) both.add(t.id + NAMES[nm[1]]); }
 for (let lv = 1; lv <= 5; lv++) for (let i = 0; i < 100; i++) { const q = C.chalQ(lv); grammar((q.html || '') + ' ' + (q.text || ''), 'ch-' + q.kind); const p = C.paperQ('math', lv); grammar(p.task, 'pp-' + p.kind); }
-for (const sk of C.MM_IDS) for (let lv = 1; lv <= 5; lv++) { const q = C.gen(sk, lv); grammar((q.text || '') + ' ' + (q.tip || '') + ' ' + q.html, sk); }
+for (const sk of C.MM_IDS) for (let lv = 1; lv <= C.maxLv(sk); lv++) { const q = C.gen(sk, lv); grammar((q.text || '') + ' ' + (q.tip || '') + ' ' + q.html, sk); }
 for (let i = 0; i < 60; i++) { const w = C.paperQ('write', 1); grammar(w.task + ' ' + (w.big || '') + ' ' + w.check.join(' ') + ' ' + (w.eg || ''), 'pp-write'); }
 const gk = Object.keys(gprobs);
 ok(gk.length === 0, 'Hebrew: verbs/pronouns agree with each name (m/f), numbers agree with noun gender (אֶחָד/אַחַת, שְׁנֵי/שְׁתֵּי), 1–2 as words, nikud everywhere', gk.slice(0, 6).map(k => k + ': ' + gprobs[k][0]).join(' | '));
@@ -182,7 +182,7 @@ ok(C.lp('דָּנִי') === 'לְדָנִי' && C.vav('מָאיָה') === 'וּ�
 // #216 (G4) one short instruction line per question card; the strategy goes into the help clue (q.tip), not the card
 { const he = s => strip(s).replace(/[֑-ׇ]/g, ''); const badL = new Set();
   const chk = (q, key) => { const t = he(q.text || ''); if (t && (t.split(/[.?!]/).filter(x => x.trim()).length > 1 || t.length > 34)) badL.add(key + ': ' + t); };
-  for (const sk of C.MM_IDS) for (let lv = 1; lv <= 5; lv++) for (let i = 0; i < 40; i++) chk(C.gen(sk, lv), sk + lv);
+  for (const sk of C.MM_IDS) for (let lv = 1; lv <= C.maxLv(sk); lv++) for (let i = 0; i < 40; i++) chk(C.gen(sk, lv), sk + lv);
   for (let lv = 1; lv <= 5; lv++) for (const kind of C.CH_BY_LV[lv]) for (let i = 0; i < 40; i++) chk(C.chalQ(lv, kind), 'ch-' + kind);
   ok(!badL.size, 'ln-math: the instruction line in the card is one short sentence (G4)', [...badL].slice(0, 4).join(' | '));
   const tipOf = q => he(q.tip || ''); const sq = C.gen('mm-skip', 2), gq = C.chalQ(3, 'grow'), bq = C.chalQ(2, 'balance');
@@ -208,8 +208,29 @@ let rr = seeded(7); C.setRandom(seeded(11));
   const st4 = fresh(); K.setPrefs(st4, { pace: 2 }); const lv4 = []; for (let i = 0; i < 2; i++) lv4.push(round(st4, 'mm-ten', () => 1, 3000).lv);
   ok(lv4.join(',') === '3,5', 'fast pace: jumps right away', lv4);
   // fast learner over the whole engine: all strategies reach level 5 within ~20 rounds
-  const st5 = fresh(); let n = 0; while (n < 40 && C.DRILL_IDS.some(sk => (st5.k[sk] || {}).l !== 5)) { const p = K.pick(st5, C.DRILL_IDS.map(sk => ({ skill: sk, step: 'ln-math', dom: 'math', frontier: !(st5.k[sk] || {}).n })), { t: K.ensure(st5) && C.dayNum() }); round(st5, p.skill, () => 1, 3000, p.lv); n++; day++; }
-  ok(n <= 26, 'fast learner masters all 7 math skills in ≤26 rounds (3 each at best)', n);
+  const st5 = fresh(); let n = 0; while (n < 40 && C.DRILL_IDS.some(sk => (st5.k[sk] || {}).l !== C.maxLv(sk))) { const p = K.pick(st5, C.DRILL_IDS.map(sk => ({ skill: sk, step: 'ln-math', dom: 'math', frontier: !(st5.k[sk] || {}).n })), { t: K.ensure(st5) && C.dayNum() }); round(st5, p.skill, () => 1, 3000, p.lv); n++; day++; }
+  ok(n <= 30, 'fast learner masters all 7 math skills in ≤30 rounds (3 each at best)', n);
+}
+{ // #1081 target band 75-85% first-try success: below the band the level goes down, above it up, inside it stays (synthetic answers)
+  const play = (sk, pat, lv0) => { const st = fresh(); K.setLevel(st, sk, lv0); for (let r = 0; r < 4; r++) { K.start(st, sk, lv0); for (const c of pat) K.record(st, sk, c, true, 3000); K.done(st, sk); } return st.k[sk].l; };
+  for (const sk of ['mm-ten', 'wp']) {
+    ok(play(sk, [1, 1, 1, 1, 1, 1, 1, 1], 3) > 3, '#1081 ' + sk + ': above the band (100%) the level goes up');
+    ok(play(sk, [1, 0, 0, 1, 0, 0, 1, 0], 4) < 4, '#1081 ' + sk + ': below the band (about 40%) the level goes down');
+    ok(play(sk, [1, 1, 1, 0, 1, 1, 1, 0], 3) === 3, '#1081 ' + sk + ': inside the band (75%) the level stays', play(sk, [1, 1, 1, 0, 1, 1, 1, 0], 3));
+    ok(play(sk, [1, 1, 1, 1, 1, 0], 3) === 3, '#1081 ' + sk + ': 83% stays inside the band');
+  }
+}
+{ // #1076 counting (mm-skip), number board (mm-pv) and sentence problems (wp) have a level 6; the level goes up and down with synthetic answers
+  ok(['mm-skip', 'mm-pv', 'wp'].every(sk => C.maxLv(sk) === 6) && C.maxLv('mm-ten') === 5, '#1076: counting, number and sentence drills top out at level 6');
+  for (const sk of ['mm-skip', 'mm-pv']) for (let i = 0; i < 100; i++) { const q = C.gen(sk, 6); if (!q || q.v == null || !q.ds.every(d => d !== q.v)) { ok(false, '#1076 level 6 ' + sk + ' makes a valid question'); break; } }
+  for (let i = 0; i < 100; i++) { const q = C.wordQ(6); if (!q || q.lv !== 6) { ok(false, '#1076 wp level 6'); break; } }
+  { const was = window.STORYMIX; window.STORYMIX = { thing: () => ['דָּג', 'דָּגִים', 'm'] }; let err = null, sc = 0; for (let i = 0; i < 300 && !err; i++) { try { const q = C.gen('wp', 6); if (/^sc-/.test(q.tid)) sc++; } catch (e) { err = e.message; } } window.STORYMIX = was; ok(!err && sc > 0, '#1076: wp level 6 never throws during a story scene', err || sc); }
+  for (const sk of ['mm-skip', 'mm-pv', 'wp']) {
+    const st = fresh(); let l = 0; for (let i = 0; i < 8; i++) l = round(st, sk, () => 1, 15000).lv;
+    ok(l === 6, '#1076 ' + sk + ': perfect rounds raise the level to the new top, 6', l);
+    const up = round(st, sk, () => 1, 3000); ok(up.lv === 6, '#1076 ' + sk + ': never above 6', up.lv);
+    const dn = round(st, sk, () => 0, 3000); ok(dn.up === -1 && dn.lv === 5, '#1076 ' + sk + ': a failed round lowers the level one step', JSON.stringify(dn));
+  }
 }
 { // struggling learner: success falls with level; the engine keeps him in the zone (~60–90%), never at the top, with reviews
   rr = seeded(3); const P = [0, .95, .8, .62, .4, .25]; const st = fresh(); let tot = 0, good = 0, top = 0, tooHard = 0, rounds = 0;

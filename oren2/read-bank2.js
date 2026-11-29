@@ -502,7 +502,10 @@ const sentences=S_RAW.map(([lv,t,p,q,qp,a,ds],id)=>({id,lv,t,p,q,qp,a,ds}));
    every story teaches one thing (#355): g = [goalKind, goalText] → gk: sci (science / nature fact) · math (math in a real situation) · value (honesty, trying again, kindness...) · word (a new word and its meaning); goal = parent text, no nikud
    question kinds (2-3 per story, at least one les): lit (what the text says) · seq (what happened first) · inf (why, from the text) · les (what we learned / why — tied to the goal) ---------- */
 const FIRST='מָה קָרָה קֹדֶם?',FIRSTP='מה קרה קודם?';
-const ST=(lv,t,tp,spr,s,p,q,g)=>({lv,t,tp,spr,s,p,gk:g&&g[0],goal:g&&g[1],q:q.map(x=>x[0]==='seq'?['seq',FIRST,FIRSTP,x[1],x[2]]:x)});
+/* #1075 varied questions: "what happened first?" and "why?" are worded in 3 / 2 ways, by the story's number (the vocalized text and its plain twin stay aligned) */
+const FIRSTS=[[FIRST,FIRSTP],['מָה הָיָה הַדָּבָר הָרִאשׁוֹן בַּסִּפּוּר?','מה היה הדבר הראשון בסיפור?'],['מָה קָרָה לִפְנֵי כֻּלָּם?','מה קרה לפני כולם?']];
+let STN=0;
+const ST=(lv,t,tp,spr,s,p,q,g)=>{const n=STN++,f=FIRSTS[n%3];return {lv,t,tp,spr,s,p,gk:g&&g[0],goal:g&&g[1],q:q.map(x=>x[0]==='seq'?['seq',f[0],f[1],x[1],x[2]]:(n%2&&/^לָמָּה /.test(x[1]))?[x[0],x[1].replace(/^לָמָּה /,'מַדּוּעַ '),x[2].replace(/^למה /,'מדוע '),x[3],x[4]]:x)};};
 const stories=[
 /* level 1: 4 sentences */
 ST(1,'הַכַּדּוּר שֶׁל אוֹרֶן','הכדור של אורן',['ball','🥅'],

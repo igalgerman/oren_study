@@ -99,6 +99,11 @@ jobs:
       - name: Model status line tests
         if: hashFiles('tools/mods/oren-model/run-tests.mjs') != ''
         run: node tools/mods/oren-model/run-tests.mjs
+      - name: Board mod tests (#1119)
+        if: hashFiles('tools/herdr/factory-board/test_board.mjs') != ''
+        run: |
+          node tools/herdr/factory-board/test_board.mjs
+          python3 tools/herdr/factory-board/test_board.py
   setup:
     # #868: setup.ps1 must keep planning the full PC setup. pwsh on ubuntu with mocked git/gh/hc/schtasks/winget/claude shims
     # (tools/setup/test_setup.ps1): ~20 s and 1x minutes, a windows-latest runner costs 2x and starts slower; nothing here needs real Windows.

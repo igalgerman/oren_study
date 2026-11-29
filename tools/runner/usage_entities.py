@@ -277,6 +277,11 @@ def alarms(rows, sent, now):
         new[key] = now; texts.append(f"ENTITY {key} takes {what}. Fix: {fix}.")
     return texts, new
 
+def control_over_limit(rows):
+    """#1087 pure: the control roles (orchestrator, inbox, inspector, executor) over their share of the day -> they get the automatic refresh."""
+    ents, _ = entity_totals(rows)
+    return [r for r in CONTROL if any(e.split("/")[0] == r and p > LIMITS["orchestrator" if r == "orchestrator" else "control"] for e, p in ents.items())]
+
 def other_share(rows):
     """#955 pure: % of the day in unattributed sessions (entity 'other' and 'other/sub:*')."""
     return sum(r["day_pct"] for r in rows if str(r["entity"]).split("/")[0] == "other")
@@ -325,6 +330,11 @@ def tick(tell=print, log=print, now=None, send=None, alarm=None, **kw):
     try: sent = json.loads((RUNS / "usage_alarm.json").read_text(encoding="utf-8"))
     except Exception: sent = {}
     texts, sent = alarms(t["rows"], sent, now)
+    try:        # #1087: the alarm is not only a message: the role is handed off and restarted at the first idle gap (handoff.tick)
+        import handoff
+        for r in control_over_limit(t["rows"]):
+            if any(x.startswith(f"ENTITY {r}") for x in texts): handoff.request_refresh(RUNS / "handoff.json", r, now)
+    except Exception as e: log(f"refresh request not saved: {e!r}")
     t["attention"] = [k for k, v in sent.items() if now - v < ALARM_EVERY_H * 3600]
     try:
         RUNS.mkdir(exist_ok=True)

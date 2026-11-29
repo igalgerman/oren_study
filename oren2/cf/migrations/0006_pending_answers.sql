@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL, key TEXT NOT NULL, answer TEXT, quote TEXT, at INTEGER, until INTEGER, state TEXT NOT NULL DEFAULT 'pending', decision TEXT, decided_at INTEGER, PRIMARY KEY(repo,key));

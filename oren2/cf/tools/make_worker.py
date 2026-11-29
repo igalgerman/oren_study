@@ -120,7 +120,7 @@ async function evAuth(req,u,env){const c=/(?:^|;\s*)dk=([^;]+)/.exec(req.headers
 const hx=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const hm=(t,tz,sec)=>new Date(t-tz*6e4).toISOString().slice(11,sec?19:16);
 const KL={ss:'session start',se:'session end',scr:'screen',mis:'mission opened',q:'question',ans:'answer',help:'help used',pop:'popup',err:'error',cerr:'console error',cwarn:'warning',idle:'no answer for 30 s',sync:'sync failed',retry:'retry'};
-const KHIDE=new Set(['tap','vis','lf','perf','au','voice']);
+const KHIDE=new Set(['tap','vis','lf','perf','au','voice','clip']);
 function evSessions(rows,day,now){const S={},Q=shotQuota(rows,now),ses=sid=>S[sid]||(S[sid]={sid,ev:[],shot:new Map(),tz:0});
  for(const r of rows){let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}const tz=+r.tz||0;
   for(const e of L){const t=+e.t||r.at;if(evDay(t,tz)!==day)continue;const x=ses(String(e.osid||r.sid));x.tz=tz;x.ev.push(Object.assign({},e,{t}));}
@@ -586,12 +586,14 @@ async function list(req,env){
  const seen=new Set();L=L.map(qClean).filter(c=>c!=null&&!seen.has(qId(c))&&seen.add(qId(c)));await kvPut(env,'ttsall',JSON.stringify(L));return J({ok:true,n:L.length});}
 /*MCP_PART*/
 /*CONSOLE_PART*/
+/*GHHOOK_PART*/
 export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathname;
  if(ctx&&ctx.waitUntil&&(p==='/'||p==='/index.html'||p.startsWith('/api/save/')))ctx.waitUntil(qRun(env).catch(()=>{}));
  if(p==='/sw.js')return new Response(SW,{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-cache'}});
  if(p.startsWith('/api/tts'))return tts(req,env,u).catch(e=>J({ok:false,why:String(e&&e.message||e).slice(0,200)},503));/* a failing KV write (daily limit) used to be Cloudflare error 1101 */
  if(p==='/api/log'||p.startsWith('/api/log/'))return evlog(req,env,u).catch(e=>J({error:'log',why:String(e&&e.message||e).slice(0,200)},503));
  if(p==='/mcp'||p.startsWith('/oauth/')||p.startsWith('/.well-known/oauth-'))return consoleMcp(req,env,u).catch(e=>J({error:'console'},503));/* #885 owner console in the Claude chat */
+ if(p==='/api/gh-webhook'||p==='/api/gh-events')return ghHookApi(req,env,u).catch(e=>J({error:'ghhook'},503));/* #1110 */
  if(p.startsWith('/api/console/'))return consoleApi(req,env,u).catch(e=>J({error:'console'},503));
  if(p==='/console'||p==='/console/'||p==='/console.webmanifest')return conPage(p);/* #873 the owner console page (the read key opens the data, the page itself is only html) */
  if(p==='/api/mcp')return mcp(req,env).catch(e=>J({error:'mcp'},503));
@@ -604,6 +606,7 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
 '''%(json.dumps(html,ensure_ascii=False),json.dumps(LISTEN,ensure_ascii=False),NUMJS,SHOTSJS,json.dumps(man,ensure_ascii=False),json.dumps(sw,ensure_ascii=False),i192,i512)
 js=js.replace('/*MCP_PART*/',(d/'tools'/'mcp_part.js').read_text(encoding='utf-8'))
 js=js.replace('/*CONSOLE_PART*/',(d/'tools'/'console_part.js').read_text(encoding='utf-8').replace('/*CONSOLE_PAGE*/','const CON_PAGE='+json.dumps((d/'tools'/'console_page.html').read_text(encoding='utf-8'),ensure_ascii=False)+';'))
+js=js.replace('/*GHHOOK_PART*/',(d/'tools'/'ghhook_part.js').read_text(encoding='utf-8'))
 out=d/'dist';out.mkdir(exist_ok=True)
 (out/'_worker.js').write_text(js,encoding='utf-8')
 print('worker',len(js.encode()))

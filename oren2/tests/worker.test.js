@@ -302,7 +302,7 @@ const path = require('path');
     push('igalgerman/a', 'gate2', { project: 'oren', at: now - 2 * H, gates: [1, 2] }); push('igalgerman/a', 'gate1', { project: 'oren', at: now - 9 * H, gates: [1] });
     push('igalgerman/c', 'p3', { project: 'learn', at: now - 3 * H, options: [], rec: null });
     const tl = (await (await mcp(T, 'tools/list')).json()).result.tools, vis = n => tl.find(t => t.name === n)._meta.ui.visibility;
-    ok('console tools: answer_question is app-only, never offered to the model; show_questions is for both', vis('answer_question').join() === 'app' && vis('refresh_questions').join() === 'app' && vis('show_questions').includes('model') && tl.filter(t => t._meta.ui.visibility.includes('model')).map(t => t.name).join() === 'show_questions');
+    ok('console tools: answer_question is app-only, never offered to the model; show_questions is for both', vis('answer_question').join() === 'app' && vis('refresh_questions').join() === 'app' && vis('show_questions').includes('model') && tl.filter(t => t._meta.ui.visibility.includes('model')).map(t => t.name).join() === 'show_questions,show_topics,propose_task,message_inspector');
     const sh = await call('show_questions', {});
     const order = sh.structuredContent.questions.map(q => q.key);
     ok('console card: count in the title and text fallback "מחכה לך (5)"', sh.content[0].text === 'מחכה לך (5)' && sh.structuredContent.count === 5);
@@ -365,9 +365,168 @@ const path = require('path');
       ok('todo api: a seeded-done row is created as done', (await td('todo', row('t3', { status: 'done', done_by: 'check' }))).status === 200 && sq.prepare("SELECT status s,done_by d FROM todos WHERE key='t3'").get().d === 'check');
       const fresh = new DatabaseSync(':memory:'); const mig = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0004_todos.sql'), 'utf8'); fresh.exec('CREATE TABLE questions(repo,key,project);CREATE TABLE notices(repo,project);INSERT INTO questions VALUES(\'r\',\'k\',NULL)'); fresh.exec(mig); fresh.exec(mig);
       ok('todo migration 0004: runs twice, creates todos, old rows get the infra project', fresh.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='todos'").get().n === 1 && fresh.prepare('SELECT project p FROM questions').get().p === 'infra'); }
+    // ----- #971 a chat answer that did not come from his own tap shows on the card with undo + אשר (the safeguard) -----
+    { const tenv = { ...cenv, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
+      const pd = (o, k, m) => w('/api/console/pending', { method: m || 'POST', headers: { 'x-console-key': k === undefined ? 'pk' : k }, ...(o ? { body: JSON.stringify(o) } : {}) }, tenv);
+      const prow = (k, o) => ({ repo: 'igalgerman/a', key: k, answer: 'כן', quote: 'הוא אמר כן', at: Date.now(), until: Date.now() + 6e5, state: 'pending', ...o });
+      const nq = () => sq.prepare('SELECT COUNT(*) n FROM questions WHERE answered_at IS NOT NULL').get().n, q0 = nq();
+      ok('pending api: no key, the read key or a bad body is refused', (await pd(prow('p1'), '')).status === 403 && (await pd(prow('p1'), 'rk')).status === 403 && (await pd(null, 'pk', 'GET')).status === 403
+        && (await pd(prow('p1', { quote: '' }))).status === 400 && (await pd(prow('p1', { state: 'weird' }))).status === 400 && (await pd(prow('p1', { repo: 'bad repo' }))).status === 400);
+      ok('pending api: a push creates the row, a second push of the same key is one row', (await pd(prow('p1'))).status === 200 && (await pd(prow('p1', { quote: 'שוב' }))).status === 200 && sq.prepare("SELECT COUNT(*) n FROM pending_answers WHERE key='p1'").get().n === 1);
+      const lst = await (await pd(null, 'rk', 'GET')).json();
+      ok('pending api: the read key lists the pending rows with their decision (none yet)', lst.pending.length === 1 && lst.pending[0].key === 'p1' && lst.pending[0].decision == null && lst.pending[0].repo === 'igalgerman/a');
+      const sp1 = (await call('show_questions', {})).structuredContent; const wr1 = await rr();
+      ok('pending card: the pending answer is in the card data (not counted as a question) and the card script shows "נרשמה תשובה", בטל and אשר',
+        sp1.pending.length === 1 && sp1.pending[0].quote === 'שוב' && /נרשמה תשובה/.test(wr1.text) && /בטל/.test(wr1.text) && /אשר/.test(wr1.text) && /decide_answer/.test(wr1.text) && /דק/.test(wr1.text));
+      const tl2 = (await (await mcp(T, 'tools/list')).json()).result.tools;
+      ok('pending tool: decide_answer is app-only, never offered to the model', tl2.find(t => t.name === 'decide_answer')._meta.ui.visibility.join() === 'app' && !tl2.filter(t => t._meta.ui.visibility.includes('model')).some(t => t.name === 'decide_answer'));
+      const code0 = async () => /__CODE__="([0-9a-f]{48})"/.exec((await rr()).text)[1];
+      const dec = (code, o) => call('decide_answer', { repo: 'igalgerman/a', key: 'p1', decision: 'undo', code, ...o });
+      const dcol = () => sq.prepare("SELECT decision d FROM pending_answers WHERE key='p1'").get().d;
+      { const r1 = await dec(); ok('pending decide: a missing, wrong or used code writes nothing', r1.isError && dcol() == null && (await dec('f'.repeat(48))).isError && dcol() == null); }
+      ok('pending decide: an unknown decision or row writes nothing', (await dec(await code0(), { decision: 'maybe' })).isError && dcol() == null && (await dec(await code0(), { key: 'nope' })).isError && dcol() == null);
+      const d1 = await dec(await code0()); ok('pending decide: a valid tap stores the decision, returns a fresh code to the card only, never touches the questions', !d1.isError && dcol() === 'undo' && /^[0-9a-f]{48}$/.test(d1._meta.code) && !JSON.stringify([d1.content, d1.structuredContent]).includes(d1._meta.code) && nq() === q0);
+      const d2 = await dec(d1._meta.code, { decision: 'approve' }); ok('pending decide: the first decision wins, a second is a plain error', d2.isError && dcol() === 'undo');
+      ok('pending api: the watchdog sees the decision', (await (await pd(null, 'rk', 'GET')).json()).pending[0].decision === 'undo');
+      ok('pending api: a state push (undone / final / closed) removes the row from the card and the list', (await pd({ repo: 'igalgerman/a', key: 'p1', state: 'undone' })).status === 200 && (await (await pd(null, 'rk', 'GET')).json()).pending.length === 0 && (await call('show_questions', {})).structuredContent.pending.length === 0);
+      ok('pending decide: a row that is no longer pending takes no decision', (await dec(await code0(), { decision: 'approve' })).isError && dcol() === 'undo');
+      ok('pending api: a closed row is never re-opened by a push', (await pd(prow('p1', { state: 'pending' }))).status === 200 && (await (await pd(null, 'rk', 'GET')).json()).pending.length === 0);
+      await pd(prow('p2', { until: Date.now() - 2 * 36e5 })); ok('pending card: a row long past its 10 minutes (a dead watchdog) drops off the card', (await call('show_questions', {})).structuredContent.pending.length === 0);
+      const fresh6 = new DatabaseSync(':memory:'), m6 = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0006_pending_answers.sql'), 'utf8'); fresh6.exec(m6); fresh6.exec(m6);
+      ok('pending migration 0006: runs twice, creates pending_answers', fresh6.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='pending_answers'").get().n === 1); }
     ok('console /mcp: unknown tool and method are plain errors', (await (await mcp(T, 'tools/call', { name: 'x' })).json()).error.code === -32602 && (await (await mcp(T, 'nope')).json()).error.code === -32601);
     ok('console /api/mcp (#674) is untouched: a console token is not its token', (await w('/api/mcp', { method: 'POST', headers: { authorization: 'Bearer ' + T }, body: '{}' })).status === 401);
     { const sq2 = sq.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'con_%'").get().n; await cenv.DB.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0003_console_auth.sql'), 'utf8')); await cenv.DB.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0002_console.sql'), 'utf8')); ok('console schema: the migrations are idempotent', sq.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'con_%'").get().n === sq2); }
+    // ----- #887 console messages: a draft, the owner's tap queues it, the watchdog delivers; never an answer -----
+    { const menv = { ...cenv, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
+      const api = (u, o, k) => w('/api/console/' + u, { method: o ? 'POST' : 'GET', headers: { 'x-console-key': k === undefined ? (o ? 'pk' : 'rk') : k }, ...(o ? { body: JSON.stringify(o) } : {}) }, menv);
+      const row = id => sq.prepare('SELECT * FROM console_msgs WHERE id=?').get(id);
+      const queued = () => sq.prepare("SELECT COUNT(*) n FROM console_msgs WHERE status NOT IN ('draft','dropped')").get().n;
+      const mrr = async () => (await (await mcp(T, 'resources/read', { uri: 'ui://console/message.html' })).json()).result.contents[0];
+      const mcode = async () => /__CODE__="([0-9a-f]{48})"/.exec((await mrr()).text)[1];
+      const sub = async (id, o) => call('submit_message', { id, code: await mcode(), ...o });
+      const tl3 = (await (await mcp(T, 'tools/list')).json()).result.tools, vis3 = n => tl3.find(t => t.name === n)._meta.ui.visibility.join();
+      ok('msg tools: submit, drop and status are app-only; propose_task and message_inspector are for the model', ['submit_message', 'drop_message', 'message_status'].every(n => vis3(n) === 'app') && ['propose_task', 'message_inspector'].every(n => vis3(n).includes('model')));
+      // no projects list yet: a draft cannot be submitted
+      const p0 = await call('propose_task', { text_he: 'משימה ראשונה' }); const id0 = p0.structuredContent.id;
+      ok('msg: propose writes a DRAFT only and answers "ככה הבנתי: ..."', !p0.isError && /^ככה הבנתי: משימה ראשונה/.test(p0.content[0].text) && row(id0).status === 'draft' && row(id0).kind === 'task' && queued() === 0);
+      ok('msg: no projects list -> the draft cannot be submitted', (await sub(id0)).isError && row(id0).status === 'draft');
+      const PL = { projects: [{ name: 'infra', repo: 'igalgerman/a' }, { name: 'fake2', repo: 'o/two' }] };
+      ok('msg api: the projects list needs the push key, a bad repo is refused', (await api('projects', PL, 'rk')).status === 403 && (await api('projects', PL, '')).status === 403 && (await api('projects', { projects: [{ name: 'x', repo: 'bad' }] })).status === 400);
+      ok('msg api: the push key stores the projects list', (await api('projects', PL)).status === 200 && sq.prepare('SELECT COUNT(*) n FROM console_projects').get().n === 2);
+      const p1 = await call('propose_task', { text_he: 'לתקן את הכפתור', project: 'infra' }), id1 = p1.structuredContent.id;
+      ok('msg: the row carries project and repo, the result lists the projects', row(id1).project === 'infra' && row(id1).repo === 'igalgerman/a' && p1.structuredContent.projects.join() === 'fake2,infra', JSON.stringify(p1.structuredContent));
+      ok('msg code: no code in the tool result', !/[0-9a-f]{48}/.test(JSON.stringify(p1)));
+      const mc = await mrr();
+      ok('msg card: ui:// resource, RTL, [פתח] [תקן], the inspector line, data time, fresh code', mc.mimeType === 'text/html;profile=mcp-app' && /dir="rtl"/.test(mc.text) && /פתח/.test(mc.text) && /תקן/.test(mc.text) && /לא תשובה לשאלה/.test(mc.text) && /נתונים מ-/.test(mc.text) && /__CODE__="[0-9a-f]{48}"/.test(mc.text) && /ui\/notifications\/tool-result/.test(mc.text));
+      // a model-only call can never queue or send
+      for (const code of [undefined, 'f'.repeat(48), '']) await call('submit_message', { id: id1, ...(code === undefined ? {} : { code }) });
+      await call('drop_message', { id: id1 });
+      ok('msg: a missing or wrong code writes nothing (model-only calls cannot queue or drop)', row(id1).status === 'draft' && queued() === 0 && (await (await api('msgs')).json()).msgs.length === 0);
+      for (const [u, o] of [['msg-sent', { id: id1 }], ['msg-issue', { id: id1, issue: 3, title: 't' }], ['msg-reply', { id: id1, reply: 'x' }]]) await api(u, o);
+      ok('msg api: no key can queue, send, number or answer a draft', row(id1).status === 'draft' && row(id1).issue === null && row(id1).reply === null);
+      const code1 = await mcode(), s1 = await call('submit_message', { id: id1, code: code1 });
+      ok('msg: the card code queues the draft', !s1.isError && row(id1).status === 'queued' && queued() === 1);
+      const p2 = await call('propose_task', { text_he: 'עוד משימה' }), id2 = p2.structuredContent.id;
+      ok('msg: no project given -> the last used one', row(id2).project === 'infra' && row(id2).repo === 'igalgerman/a');
+      ok('msg: a used code cannot be replayed', (await call('submit_message', { id: id2, code: code1 })).isError && row(id2).status === 'draft');
+      const st2 = await call('message_status', { id: id2 });
+      ok('msg status (app only): row + projects, fresh code only in _meta', st2.structuredContent.message.text_he === 'עוד משימה' && st2.structuredContent.projects.join() === 'fake2,infra' && /^[0-9a-f]{48}$/.test(st2._meta.code) && !JSON.stringify([st2.content, st2.structuredContent]).includes(st2._meta.code));
+      ok('msg chips: the owner changes the project before "פתח"; project and repo follow', !(await sub(id2, { project: 'fake2' })).isError && row(id2).project === 'fake2' && row(id2).repo === 'o/two');
+      const p3 = await call('propose_task', { text_he: 'לפרויקט שלא קיים', project: 'nope' }), id3 = p3.structuredContent.id;
+      ok('msg: a draft with an unknown project says which ones exist and is never filed to a default', row(id3).project === 'nope' && row(id3).repo === '' && /fake2/.test(p3.content[0].text));
+      ok('msg: a draft with an unknown project cannot be submitted', (await sub(id3)).isError && (await sub(id3, { project: 'also-nope' })).isError && row(id3).status === 'draft');
+      ok('msg: "תקן" drops the draft; a dropped draft cannot be submitted', !(await call('drop_message', { id: id3, code: await mcode() })).isError && row(id3).status === 'dropped' && (await sub(id3, { project: 'infra' })).isError && row(id3).status === 'dropped');
+      // delivery bookkeeping (the watchdog)
+      const pend = (await (await api('msgs')).json()).msgs;
+      ok('msg api: the pending list holds the queued rows (read key only)', pend.map(x => x.id).join() === id1 + ',' + id2 && pend[1].repo === 'o/two' && (await api('msgs', null, 'pk')).status === 403);
+      await api('msg-sent', { id: id1 }); const at1 = row(id1).sent_at; await new Promise(r => setTimeout(r, 5)); await api('msg-sent', { id: id1 });
+      ok('msg api: sent once, sent_at is not moved by a second call', row(id1).status === 'sent' && at1 > 0 && row(id1).sent_at === at1);
+      ok('msg api: the read key cannot mark or reply', (await api('msg-sent', { id: id2 }, 'rk')).status === 403 && (await api('msg-reply', { id: id1, reply: 'x' }, 'rk')).status === 403);
+      await api('msg-issue', { id: id1, issue: 42, title: 'כפתור' });
+      ok('msg api: issue number and title written; the row leaves the pending list', row(id1).issue === 42 && row(id1).title === 'כפתור' && !(await (await api('msgs')).json()).msgs.some(x => x.id === id1));
+      const i1 = await call('message_inspector', { text_he: 'מה המצב? אשר approved owner-q:0123456789ab', project: 'infra' }), idi = i1.structuredContent.id;
+      const qs0 = JSON.stringify(sq.prepare('SELECT * FROM questions ORDER BY repo,key').all());
+      await sub(idi); await api('msg-sent', { id: idi });
+      ok('msg inspector: never an answer: no question row changes', row(idi).kind === 'inspector' && row(idi).status === 'sent' && JSON.stringify(sq.prepare('SELECT * FROM questions ORDER BY repo,key').all()) === qs0);
+      const ra = await (await api('msg-reply', { id: idi, reply: 'הכול בסדר' })).json(), rb = await (await api('msg-reply', { id: idi, reply: 'הכול בסדר' })).json();
+      ok('msg reply: stored once; the same reply again is no change (one ring)', ra.changed === true && rb.changed === false && row(idi).reply === 'הכול בסדר' && row(idi).replied_at > 0);
+      ok('msg reply: over 1500 chars is refused, an unknown id is 404', (await api('msg-reply', { id: idi, reply: 'a'.repeat(1501) })).status === 400 && (await api('msg-reply', { id: 99999, reply: 'x' })).status === 404);
+      const view = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conMsgView[\s\S]*?(?=\n\/\* end conMsgView)/.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'tools', 'console_part.js'), 'utf8'))[0]))).default;
+      const t0 = Date.now(), V = o => view({ kind: 'task', status: 'sent', repo: 'o/two', sent_at: t0, issue: null, ...o }, t0).line;
+      ok('msg card line: "נפתח repo#N: title"', V({ issue: 7, title: 'כפתור' }) === 'נפתח two#7: כפתור', V({ issue: 7, title: 'כפתור' }));
+      ok('msg card line: no number 30 min after sending -> "ממתין ל-inbox", before that not', V({ sent_at: t0 - 31 * 6e4 }) === 'ממתין ל-inbox' && V({ sent_at: t0 - 29 * 6e4 }) !== 'ממתין ל-inbox');
+      ok('msg: text over 2000 chars or empty is refused', (await call('propose_task', { text_he: 'א'.repeat(2001) })).isError && (await call('message_inspector', { text_he: '  ' })).isError && !(await call('propose_task', { text_he: 'א'.repeat(2000) })).isError);
+      sq.exec('DELETE FROM console_msgs');
+      let n20 = 0; for (let i = 0; i < 20; i++) if (!(await call(i % 2 ? 'propose_task' : 'message_inspector', { text_he: 'הודעה ' + i })).isError) n20++;
+      ok('msg rate limit: at most 20 messages per hour', n20 === 20 && (await call('propose_task', { text_he: 'אחת יותר מדי' })).isError && sq.prepare('SELECT COUNT(*) n FROM console_msgs').get().n === 20);
+      const mf5 = new DatabaseSync(':memory:'), mig5 = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0005_console_msgs.sql'), 'utf8'); mf5.exec(mig5); mf5.exec(mig5);
+      ok('msg migration 0005: runs twice, creates both tables', mf5.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name IN ('console_msgs','console_projects')").get().n === 2); }
+    // ----- #949 topics table + range view: pushed by a plain script (push key), read by the card; no model, no write from the card -----
+    { const tenv = { ...cenv, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
+      const api = (o, k, m) => w('/api/console/topics', { method: m || (o ? 'POST' : 'GET'), headers: { 'x-console-key': k }, ...(o ? { body: JSON.stringify(o) } : {}) }, tenv);
+      const t0 = Math.floor(Date.now() / 1000), day = 86400;
+      const view = { projects: ['game', 'infra'], topics: [
+        { key: 'p:a', title: 'נושא א', project: 'infra', state: 'need', status: 'מחכה לך', open: 1, done: 0, eta: null, link: 'https://github.com/o/r/pull/5', items: [{ n: 5, t: 'x', s: 'open' }] },
+        { key: 'p:b', title: 'B', project: 'game', state: 'run', status: 'בעבודה', open: 2, done: 1, eta: { label: 'היום ~14:30', basis: '1 לפניו, 2.0 מיזוגים בשעה, מחזור 2.0 שעות' }, link: null, items: [] },
+        { key: 'p:c', title: 'C', project: 'game', state: 'wait', status: 'ממתין לתור', open: 1, done: 0, eta: null, link: null, items: [] },
+        { key: 'p:d', title: 'D done in range', project: 'infra', state: 'done', status: 'הסתיים', open: 0, done: 1, eta: null, link: null, items: [] },
+        { key: 'p:e', title: 'E done long ago', project: 'infra', state: 'done', status: 'הסתיים', open: 0, done: 1, eta: null, link: null, items: [] }],
+        events: { merged: [[t0 - 100, 'p:d', 'infra'], [t0 - 2 * day, 'p:b', 'game'], [t0 - 5 * day, 'p:e', 'infra'], [t0 - 5 * day, '', 'game']], closed: [[t0 - 100, 'p:d', 'infra'], [t0 - 5 * day, 'p:e', 'infra']], opened: [[t0 - 50, 'p:a', 'infra']] }, since: t0 - 14 * day, days: 14 };
+      ok('topics api: no key / the read key / a wrong key cannot push', (await api(view, 'nope')).status === 403 && (await api(view, 'rk')).status === 403 && (await api(view, '')).status === 403);
+      ok('topics api: the push key cannot read, the read key can', (await api(null, 'pk')).status === 403 && (await api(null, 'rk')).status === 200);
+      ok('topics api: before the first push the card gets an empty view (no error)', (await (await api(null, 'rk')).json()).topics.length === 0);
+      ok('topics api: a good view is stored', (await (await api(view, 'pk')).json()).topics === 5);
+      const got = await (await api(null, 'rk')).json();
+      ok('topics api: read gives back the same view with the push time', got.topics.length === 5 && got.events.merged.length === 4 && got.projects.join() === 'game,infra' && Math.abs(got.at - Date.now()) < 5000 && got.since === view.since && got.days === 14);
+      ok('topics api: a second push replaces the one row (not a second row)', (await api({ ...view, topics: view.topics.slice(0, 2) }, 'pk')).status === 200 && sq.prepare('SELECT COUNT(*) n FROM topics_view').get().n === 1 && (await (await api(null, 'rk')).json()).topics.length === 2);
+      const bad = async v => (await api(v, 'pk')).status;
+      const T0 = view.topics[0];
+      ok('topics api: bad shapes are refused', (await bad({})) === 400 && (await bad({ ...view, topics: [{ ...T0, state: 'weird' }] })) === 400 && (await bad({ ...view, topics: [{ ...T0, eta: { label: 'x' } }] })) === 400
+        && (await bad({ ...view, events: { merged: [['a', '', 'p']], closed: [], opened: [] } })) === 400 && (await bad({ ...view, topics: new Array(151).fill(T0) })) === 400);
+      ok('topics api: a link that is not a github.com address is refused (no javascript: or other scheme in the card)', (await bad({ ...view, topics: [{ ...T0, link: 'javascript:alert(1)' }] })) === 400 && (await bad({ ...view, topics: [{ ...T0, link: 'https://evil.example/x' }] })) === 400 && (await bad({ ...view, topics: [{ ...T0, link: 'https://github.com.evil.example/x' }] })) === 400);
+      ok('topics api: a bad window start (since, days) is refused', (await bad({ ...view, since: 'x' })) === 400 && (await bad({ ...view, since: -1 })) === 400 && (await bad({ ...view, days: 0 })) === 400 && (await bad({ ...view, days: 1.5 })) === 400);
+      ok('topics api: only POST pushes, only GET reads', (await api(view, 'pk', 'PUT')).status === 405);
+      await api(view, 'pk');
+      const tv = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conTopicsView[\s\S]*?(?=\n\/\* end conTopicsView)/.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'tools', 'console_part.js'), 'utf8'))[0]))).default;
+      const D = await (await api(null, 'rk')).json(), nowMs = Date.now();
+      const v1 = tv(D, nowMs - 3 * 36e5, nowMs, nowMs);
+      ok('topics view: counts at the top follow the range (merged, closed, opened)', v1.counts.merged === 1 && v1.counts.closed === 1 && v1.counts.opened === 1, JSON.stringify(v1.counts));
+      ok('topics view: a wider range counts more, an empty range counts zero', tv(D, nowMs - 6 * day * 1e3, nowMs, nowMs).counts.merged === 4 && tv(D, nowMs + 1e3, nowMs + 2e3, nowMs).counts.merged === 0);
+      ok('topics view: open topics always, a done topic only when it happened in the range', v1.rows.map(r => r.key).join() === 'p:a,p:b,p:c,p:d' && tv(D, nowMs - 6 * day * 1e3, nowMs, nowMs).rows.some(r => r.key === 'p:e'));
+      ok('topics view: order = needs you, in work, waiting, done; counts per state', v1.rows.map(r => r.state).join() === 'need,run,wait,done' && v1.need === 1 && v1.run === 1 && v1.wait === 1 && v1.open === 3);
+      const vo = tv(D, nowMs - 30 * day * 1e3, nowMs, nowMs);
+      ok('topics view: a range that starts before the 14-day window is cut to the window start and says so (review #1173: no silent short count)', vo.cut === true && vo.from === D.since * 1e3 && vo.counts.merged === tv(D, D.since * 1e3, nowMs, nowMs).counts.merged && v1.cut === false && v1.from === nowMs - 3 * 36e5, JSON.stringify({ cut: vo.cut, from: vo.from }));
+      ok('topics view: an old view without a window start is not cut', tv({ ...D, since: undefined }, nowMs - 30 * day * 1e3, nowMs, nowMs).cut === false);
+      ok('topics view: per-topic merged count in the range', v1.rows.find(r => r.key === 'p:d').merged === 1 && tv(D, nowMs - 3 * day * 1e3, nowMs, nowMs).rows.find(r => r.key === 'p:b').merged === 1);
+      const tl2 = (await (await mcp(T, 'tools/list')).json()).result.tools, vis2 = n => tl2.find(t => t.name === n)._meta.ui.visibility;
+      ok('topics tools: show_topics for model + app, refresh_topics app-only; neither writes', vis2('show_topics').includes('model') && vis2('refresh_topics').join() === 'app');
+      const st = await call('show_topics', {});
+      ok('topics tool: gives the stored view (read-only, no one-time code needed)', st.structuredContent.topics.length === 5 && st.content[0].text === '5 נושאים' && !st.isError && !(st._meta && st._meta.code));
+      const tr = (await (await mcp(T, 'resources/read', { uri: 'ui://console/topics.html' })).json()).result.contents[0];
+      ok('topics card: ui:// resource, RTL Hebrew, phone viewport, data time + "הנתונים ישנים", range inputs, "עוד N", refresh by itself', tr.mimeType === 'text/html;profile=mcp-app' && /dir="rtl"/.test(tr.text) && /viewport/.test(tr.text) && /נתונים מ-/.test(tr.text) && /הנתונים ישנים/.test(tr.text)
+        && /type="date"/.test(tr.text) && />עוד '/.test(tr.text) && /setInterval\(/.test(tr.text) && /refresh_topics/.test(tr.text) && /מאז הביקור הקודם/.test(tr.text));
+      ok('topics card: colour always comes with a word (status text in every row), no colour-only state', /esc\(t\.status\|\|STW\[t\.state\]\)/.test(tr.text) && /מחכה לך/.test(tr.text) && /ממתין לתור/.test(tr.text));
+      ok('topics card: links only from github.com, noopener; project column only with more than one project; layout uses no physical left/right', /rel="noopener"/.test(tr.text) && /github\\\.com/.test(tr.text) && /multi/.test(tr.text) && !/margin-left|margin-right|padding-left|padding-right|text-align:(left|right)/.test(tr.text));
+      ok('topics card: the refresh path calls no model (only the app tool refresh_topics reads D1; no fetch, no ask)', !/fetch\(|window\.claude|sendPrompt|ui\/message/.test(tr.text));
+      { // the card script itself, in a small sandbox (fake DOM + fake host): the date inputs start at the window, an older 'from' is cut and said
+        const vm = require('vm'), els = {}, lis = {}, el = s => els[s] || (els[s] = { textContent: '', innerHTML: '', className: '' });
+        const host = m => { if (m.id != null) Promise.resolve().then(() => lis.message({ data: { jsonrpc: '2.0', id: m.id, result: m.method === 'tools/call' ? { structuredContent: D } : {} } })); };
+        vm.runInNewContext(/<script>([\s\S]*)<\/script>/.exec(tr.text)[1], { document: { hidden: false, querySelector: s => s === '#mo' ? null : el(s), addEventListener() {} },
+          addEventListener: (k, f) => { lis[k] = f; }, setInterval() {}, setTimeout() {}, localStorage: { getItem: () => null, setItem() {} }, parent: { postMessage: host } });
+        for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+        const dl = t => { const d = new Date(t), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+        const mn = ' min="' + dl(D.since * 1e3) + '"', rg0 = el('#rg').innerHTML;
+        ok('topics card: both date inputs start at the window start (min)', rg0.includes('id="df"' + mn) && rg0.includes('id="dt"' + mn) && !rg0.includes('הימים האחרונים'), rg0);
+        el('#df').onchange({ target: { value: dl(Date.now() - 30 * day * 1e3) } });
+        const rg1 = el('#rg').innerHTML;
+        ok('topics card: a "from" before the window is cut to the window start and the card says "רק 14 הימים האחרונים"', rg1.includes('id="df"' + mn + ' value="' + dl(D.since * 1e3) + '"') && rg1.includes('רק 14 הימים האחרונים') && rg1.includes('<b>4</b>'), rg1);
+        el('#df').onchange({ target: { value: dl(Date.now() - 3 * day * 1e3) } });
+        ok('topics card: a range inside the window has no such note', !el('#rg').innerHTML.includes('הימים האחרונים') && el('#rg').innerHTML.includes('value="' + dl(Date.now() - 3 * day * 1e3) + '"')); }
+      const lr = (await (await mcp(T, 'resources/list')).json()).result.resources;
+      ok('topics card: listed as a resource', lr.some(r => r.uri === 'ui://console/topics.html'));
+      const m6 = new DatabaseSync(':memory:'), mig6 = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0006_topics_view.sql'), 'utf8'); m6.exec(mig6); m6.exec(mig6);
+      ok('topics migration 0006: runs twice, creates the table', m6.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='topics_view'").get().n === 1); }
     globalThis.fetch = keepFetch; }
   globalThis.fetch = realFetch;
   // offline mode: /sw.js served, registered by the website page; in the service worker /api/save is never cached
@@ -520,6 +679,28 @@ const path = require('path');
   // #994: the daily 400 go to what Oren meets first (home + daily path, journey, city, static); each text once, earliest tier wins
   { const PG = require('../cf/tools/pregen.js'); const o = PG.prioritise([['דַּף הַבַּיִת', 'מִשִׂימָה'], ['עוֹלָם', 'מִשִׂימָה'], [{ t: 'hello', v: 'en-US-Chirp3-HD-Despina', r: 0.85 }], ['סוֹף']]).map(PG.txt);
     ok('pregen order: daily path first, then journey, city, static; no duplicates', o.join('|') === 'דַּף הַבַּיִת|מִשִׂימָה|עוֹלָם|hello|סוֹף', o.join('|')); }
+  // #1110 GitHub webhook receiver: HMAC checked, one small row per delivery (no payload), the PC reads rows with the read key
+  { const { DatabaseSync } = require('node:sqlite'); const sq = new DatabaseSync(':memory:'); const cr = require('crypto');
+    const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = sq.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: sq.prepare(sql).all(...a) }; }, async first() { return sq.prepare(sql).get(...a) || null; } }; };
+    const genv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, GH_WEBHOOK_SECRET: 'whsec', CONSOLE_READ_KEY: 'read-k' };
+    const hook = (body, o = {}, e = genv) => { const raw = typeof body === 'string' ? body : JSON.stringify(body);
+      const sig = o.sig === undefined ? 'sha256=' + cr.createHmac('sha256', 'whsec').update(raw).digest('hex') : o.sig;
+      return m.default.fetch(new Request('https://oren.test/api/gh-webhook', { method: 'POST', headers: { 'x-github-event': o.ev || 'issues', 'x-github-delivery': o.dl || 'd-1', ...(sig ? { 'x-hub-signature-256': sig } : {}) }, body: raw }), e); };
+    const evs = (since, k = 'read-k') => m.default.fetch(new Request('https://oren.test/api/gh-events?since=' + since, { headers: { 'x-console-key': k } }), genv);
+    const pay = { action: 'opened', issue: { number: 7, title: 'secret title', body: 'private words' }, repository: { full_name: 'o/r' } };
+    ok('webhook: no signature -> 401', (await hook(pay, { sig: '' })).status === 401);
+    ok('webhook: wrong signature -> 401', (await hook(pay, { sig: 'sha256=' + '0'.repeat(64) })).status === 401);
+    ok('webhook: no secret configured -> 503', (await hook(pay, {}, { ...genv, GH_WEBHOOK_SECRET: undefined })).status === 503);
+    ok('webhook: nothing stored by a refused call', (await (await evs(0)).json()).events.length === 0);
+    ok('webhook: good signature stored', (await hook(pay)).status === 200);
+    await hook(pay);   /* same delivery id again (GitHub redelivery) */
+    await hook({ action: 'closed', pull_request: { number: 9 }, repository: { full_name: 'o/r' } }, { ev: 'pull_request', dl: 'd-2' });
+    const got = (await (await evs(0)).json()).events;
+    ok('webhook: redelivery stored once; fields event/repo/action/number', got.length === 2 && got[0].event === 'issues' && got[0].repo === 'o/r' && got[0].action === 'opened' && got[0].num === 7 && got[1].num === 9, JSON.stringify(got));
+    ok('webhook: the payload text is never stored', !JSON.stringify(sq.prepare('SELECT * FROM gh_events').all()).includes('private words'));
+    ok('events: since=<id> returns only newer rows', (await (await evs(got[0].id)).json()).events.length === 1);
+    ok('events: wrong read key -> 403', (await evs(0, 'nope')).status === 403);
+    ok('webhook: GET on the receiver -> 405', (await m.default.fetch(new Request('https://oren.test/api/gh-webhook'), genv)).status === 405); }
   globalThis.fetch = realFetch;
   L.finish('worker', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT worker 0 1'); process.exitCode = 1; });

@@ -7,6 +7,7 @@ Usage:
                                                                 # #630: --gates = the issues whose owner gate this answer opens
   python tools/runner/owner_q.py open                           # open questions: key, window, text, url
   python tools/runner/owner_q.py answered <KEY> "<answer>"       # mark answered (after relaying the answer)
+  python tools/runner/owner_q.py drop <KEY> "<reason>"           # #1117: remove one pending (unposted) question and log why; flush_pending also drops those of closed issues
   python tools/runner/owner_q.py archive [--apply]               # #912: move answered questions older than a month out of the pinned issue (dry-run without --apply)
   python tools/runner/owner_q.py gate <#n>                      # #608: the owner's answers for issue n (exit 0 = gate open, 1 = closed)
 A PR whose issue is owner-gated (an owner question about it exists) never merges while that gate is CLOSED (#636, merge_gate).
@@ -22,6 +23,7 @@ import ghcache, ghauth, trust, remote
 TITLE = "Questions for the owner"
 OWNER = R.REPO.split("/")[0]
 STATE = R.RUNS / "owner_q.json"
+LOG = R.RUNS / "owner_q.log"      # #1117: drops of pending questions (key, issue, reason)
 GH = R.gh             # tests swap in a fake gh
 KEY_RE = re.compile(r"<!-- owner-q:([0-9a-f]{12}) -->")
 MARK = "<!-- owner_q -->"  # #211: every post of this tool (same GitHub account as the owner) -> never counted as his answer
@@ -89,7 +91,7 @@ def hebrew_of(question):
     """#696: the question as Hebrew; a Hebrew text stays; None = a Hebrew text or empty. #699: an English text whose translation
     failed or timed out -> the fixed Hebrew fallback line (the caller adds the issue link), never the English."""
     q = re.sub(r"^QUESTION:\s*", "", question or "").strip()
-    if not q or is_hebrew(q): return None
+    if not q or is_hebrew(q) or q.startswith("אישור מיזוג"): return None   # #904: a merge-ok question is Hebrew by design
     return _bounded(TRANSLATE or _claude_hebrew, q, TR_TIMEOUT_S) or FALLBACK_HE
 
 def body(key, window, question, tail="", gates=(), he=None):
@@ -196,10 +198,11 @@ def _gate_read(n, secs):
 def gate_read(n, tries=None, backoff=None, sleep=time.sleep):
     """#908: (issue comments, question comments) of issue n; a failed read is retried with a longer timeout and backoff. (None, ...) = still unreadable."""
     tries, backoff = tries or GATE_TRIES, GATE_BACKOFF if backoff is None else backoff
+    if not ghcache.waiting_allowed(): tries = tries[:1]       # #911: a runner pass holds pass.lock: one try, no waits, no backoff; the next pass reads again
     for i, secs in enumerate(tries):
         ics, qcs = _gate_read(n, secs)
         if ics is not None and qcs is not None: break
-        for _ in range(RL_WAITS):                        # #911: rate limited -> wait for the reset, read again (never an error while a reset is near)
+        for _ in range(RL_WAITS if ghcache.waiting_allowed() else 0):    # #911: rate limited -> wait for the reset, read again (never an error while a reset is near)
             w = ghcache.reset_wait()
             if not w: break
             sleep(min(w, RL_CAP))
@@ -255,8 +258,10 @@ def find_issue(gh=None):
     s["issue"] = n; _save(s)
     return n
 
-_CQ = ("query($o:String!,$r:String!,$n:Int!,$c:String){repository(owner:$o,name:$r){issue(number:$n){comments(first:100,after:$c){"
-       "pageInfo{hasNextPage endCursor} nodes{body createdAt url author{login} reactionGroups{content users(first:20){totalCount nodes{login}}}}}}}}")
+_CQ_HEAD = "query($o:String!,$r:String!,$n:Int!,$c:String){repository(owner:$o,name:$r){issue(number:$n){comments(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{body createdAt url author{login}"
+_CQ_TAIL = "}}}} rateLimit{cost}}"
+_CQ = _CQ_HEAD + " reactionGroups{content users(first:20){totalCount nodes{login}}}" + _CQ_TAIL    # the pinned questions issue: the owner's thumbs-up is read from it (~9 points a page)
+_CQ_PLAIN = _CQ_HEAD + _CQ_TAIL                                                                    # #911: every other issue is read for its answer records only (~1 point a page)
 MAX_PAGES = 30
 
 def _api(*args):
@@ -290,7 +295,9 @@ def touch(n):
 def comments(n, gh=None):
     """All comments of issue n, oldest first, with author login, url and the reacting users (`gh issue view --json comments` has no
     reaction logins, so every owner thumbs-up was invisible). GraphQL, first:100 + after-cursor loop. None when unreadable.
-    A test fake gh is called as gh('api', 'graphql', ...); the real one runs plain `gh api`."""
+    A test fake gh is called as gh('api', 'graphql', ...); the real one runs plain `gh api`.
+    #911: reaction users are fetched only for the pinned questions issue (gate() and the archive read reactions of question comments only;
+    an archived question carries its reaction as a marker): a read of any other issue costs ~1 point instead of ~9 per page."""
     hit = _cached(n)
     if hit is not None: return hit                    # #912: 60 s cache (the App-token GraphQL query runs at most once a minute per issue)
     call = gh or GH
@@ -298,12 +305,14 @@ def comments(n, gh=None):
     owner, name = R.REPO.split("/", 1)
     out, cur = [], ""
     for _ in range(MAX_PAGES):
-        args = ["graphql", "-f", f"query={_CQ}", "-f", f"o={owner}", "-f", f"r={name}", "-F", f"n={int(n)}"] + (["-f", f"c={cur}"] if cur else [])
+        args = ["graphql", "-f", f"query={_CQ if n == _state().get('issue') else _CQ_PLAIN}", "-f", f"o={owner}", "-f", f"r={name}", "-F", f"n={int(n)}"] + (["-f", f"c={cur}"] if cur else [])
         with ghcache.gate_read():                      # #911: a gate read may use the owner login when the app is limited
             rc, txt = call("api", *args)
         if rc: return None
         try:
-            c = json.loads(txt)["data"]["repository"]["issue"]["comments"]
+            data = json.loads(txt)["data"]
+            ghcache.log_cost("gate", (data.get("rateLimit") or {}).get("cost"))          # #911: measured, `ghcache.py graphql` sums it
+            c = data["repository"]["issue"]["comments"]
             out += c["nodes"]; page = c["pageInfo"]
         except (ValueError, KeyError, TypeError): return None
         if not page.get("hasNextPage"): _store(n, out); return out
@@ -333,9 +342,32 @@ def post(window, question, tail="", gh=None, gates=()):
     if pend != s.get("pending", []): s["pending"] = pend[-50:]; _save(s)
     return r
 
+def _issue_closed(n, gh=None):
+    """#1117: True only when GitHub says issue n is CLOSED; a gh failure, rate limit or unreadable answer -> False (the entry stays)."""
+    try:
+        rc, out = (gh or GH)("issue", "view", str(n), "--json", "state")
+        return not rc and (json.loads(out) or {}).get("state") == "CLOSED"
+    except Exception: return False
+
+def _log(text):
+    R.RUNS.mkdir(parents=True, exist_ok=True); R.log_to(LOG, f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}")
+
+def drop_pending(key, reason):
+    """#1117: remove ONE pending question (never answers, answer records, posted keys or gates) and log why. -> True when it existed."""
+    s = _state(); pend = s.get("pending", [])
+    hit = [p for p in pend if key_of(p["window"], p["question"]) == key]
+    if not hit: return False
+    s["pending"] = [p for p in pend if p not in hit]; _save(s)
+    _log(f"dropped pending {key} ({hit[0]['window']}): {reason}")
+    return True
+
 def flush_pending(gh=None):
-    """#469: post the questions that could not be posted earlier (GitHub limited); each stays queued until it is posted."""
-    for p in list(_state().get("pending", [])): post(p["window"], p["question"], p.get("tail", ""), gh, p.get("gates", ()))
+    """#469: post the questions that could not be posted earlier (GitHub limited); each stays queued until it is posted.
+    #1117: a question whose issue is closed is dropped (logged), never posted."""
+    for p in list(_state().get("pending", [])):
+        ref = issue_ref(p["window"])
+        if ref and _issue_closed(ref[1:], gh): drop_pending(key_of(p["window"], p["question"]), f"issue {ref} is closed"); continue
+        post(p["window"], p["question"], p.get("tail", ""), gh, p.get("gates", ()))
     for p in list(_state().get("pending_answers", [])):      # #800: answer records waiting for the App token
         if post_app(p["n"], p["text"], gh):
             s = _state(); s["pending_answers"] = [x for x in s.get("pending_answers", []) if x != p]; _save(s)
@@ -547,6 +579,10 @@ def main(argv):
     if len(argv) in (2, 3) and argv[0] == "answered":
         ok = mark_answered(argv[1], argv[2] if len(argv) == 3 else "")
         print("marked answered" if ok else "could not mark now (no App token or gh failed): queued, the watchdog posts it as the App"); return 0 if ok else 1
+    if argv[:1] == ["drop"]:                                 # #1117: python3 tools/runner/owner_q.py drop KEY "reason"
+        if len(argv) != 3 or not argv[2].strip(): print('usage: owner_q.py drop <KEY> "<reason>"'); return 2
+        if drop_pending(argv[1], argv[2]): print(f"dropped pending question {argv[1]}"); return 0
+        print(f"no pending question with key {argv[1]}"); return 1
     if argv[:1] == ["archive"]:                              # #912: dry-run unless --apply (the first --apply needs the owner's OK)
         apply = "--apply" in argv
         if apply: s = _state(); s["archive_ok"] = True; _save(s)

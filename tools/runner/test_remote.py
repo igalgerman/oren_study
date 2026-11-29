@@ -299,6 +299,17 @@ def boom(issue):
     return "DONE"
 L.serve(runs, boom, lambda k, res: out.append((k, res)), pid=4242, clock=lambda: clock["t"], sleep=fake_sleep, idle_s=30, start=lambda fn: fn())
 assert out[0][0] == 3 and out[0][1].startswith("BLOCKED: lanes error") and out[1] == (4, "DONE"), out
+# #1195: a TypeError from mixed old/new modules is retried once (not BLOCKED); a second one blocks; a real bug still blocks
+L.queue(runs, {"number": 8}); L.queue(runs, {"number": 9})
+calls, out = [], []
+def mixed(issue):
+    calls.append(issue["number"])
+    if issue["number"] == 8 and calls.count(8) == 1: raise TypeError("log_line() got an unexpected keyword argument 'saved'")
+    if issue["number"] == 9: raise TypeError("real bug")
+    return "DONE"
+L.serve(runs, mixed, lambda k, res: out.append((k, res)), pid=4242, clock=lambda: clock["t"], sleep=fake_sleep, idle_s=30, start=lambda fn: fn())
+assert (8, "DONE") in out and calls.count(8) == 2, (out, calls)
+assert calls.count(9) == 2 and [r for k, r in out if k == 9][0].startswith("BLOCKED: lanes error"), (out, calls)
 # a dead poller holds nothing (its lanes are free for recover / the observer)
 L.write_state(runs, 999, {5}); assert L.held(runs, alive) == set()
 L.write_state(runs, 4242, {5}); assert L.held(runs, alive) == {5}

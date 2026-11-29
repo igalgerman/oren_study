@@ -50,7 +50,8 @@ const { chromium } = require('playwright');
   {
     const W = require('./walk');
     const ctx = await b.newContext(L.VIEWPORT);
-    await ctx.addInitScript(() => { try { if (!sessionStorage.w662) { localStorage.clear(); sessionStorage.w662 = 1; } } catch (e) {} window.__fast = true; window.__noFamily = true; });
+    // a new context starts with empty storage; no clear here: an init script runs again on reload, and a lost sessionStorage guard wiped the save (#1092 CI)
+    await ctx.addInitScript(() => { window.__fast = true; window.__noFamily = true; });
     const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
     await p.goto(L.URL); await L.noCoach(p);
     const NIK = /[\u05B0-\u05C7]/;

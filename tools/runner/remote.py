@@ -37,6 +37,7 @@ def sh(cmd, env=None):
         if app_only and not env.get("GH_TOKEN"): return 1, "no App token: not posting under another login (#800)"
         if env.get("GH_TOKEN") and env.get("GH_TOKEN") != orig.get("GH_TOKEN") and not app_only: alt_env = orig   # #469: same call as the owner; #800: never for App-only posts
     cap = ghcache.tick_cap()                            # #365: inside a watchdog tick: bounded, a timeout is an answer, never raises
+    cmd = list(map(str, cmd))                           # #1102: ONE list: ghcache.call() puts -i / -H on it for a conditional read and raw() runs it as it is then
     def raw(env_=env):
         left = ghcache.quick_left()
         if left is not None and left < 1: return 124, "skipped: no time left for GitHub (quick budget spent)"
@@ -49,7 +50,7 @@ def sh(cmd, env=None):
             if not cap and left is None: raise
             return 124, f"timed out after {to:.0f} s: {' '.join(map(str, cmd))[:120]}"
         return p.returncode, (p.stdout or "") + (p.stderr or "")
-    return ghcache.call(list(map(str, cmd)), raw,       # #329: gh reads from the shared cache (panel, per-lane polls), rate limits retried
+    return ghcache.call(cmd, raw,                       # #329: gh reads from the shared cache (panel, per-lane polls), rate limits retried
                         alt=(lambda: raw(alt_env)) if alt_env is not None else None, who="app" if alt_env is not None or app_only else "owner")   # #469: app limited -> owner at once
 
 def clean_env():
@@ -208,19 +209,57 @@ def status(n, run=sh, since=None, now=None):
         log_line(f"#{n} {BY_PR}: PR #{st['pr'].get('number')} quiet {QUIET_MIN}+ min")
     return st
 
-def life(n, run=sh):
+def git_run(args):
+    """#1107: run git in the repo checkout (branch heads and commit data come from git, not the GitHub API). Returns (rc, output)."""
+    try:
+        p = subprocess.run(["git", *args], cwd=str(HERE.parent.parent), capture_output=True, text=True, timeout=60,
+                           creationflags=0x08000000 if os.name == "nt" else 0)   # #284: no_window()
+        return p.returncode, (p.stdout or "") + (p.stderr if p.returncode else "")
+    except (OSError, subprocess.SubprocessError) as e:
+        return 1, str(e)
+
+def branch_heads(pre, git=None):
+    """#1107: [(refs/heads/<name>, sha)] of the branches starting with `pre`, from `git ls-remote` (0 GitHub API calls; was gh api git/matching-refs). Raises OSError when git fails."""
+    rc, out = (git or git_run)(["ls-remote", "--heads", "origin", f"refs/heads/{pre}*"])
+    if rc != 0: raise OSError(f"git ls-remote: {out[:100]}")
+    heads = []
+    for line in out.splitlines():
+        sha, _, ref = line.partition("\t")
+        if sha and ref: heads.append((ref.strip(), sha.strip()))
+    return sorted(heads)
+
+def life(n, run=sh, git=None):
     """#841: signature of the cloud session's signs of life: the issue's comment count + the heads of lane/<n> and claude/github-issue-<n>-* branches
-    (a new commit or branch changes it). Raises when GitHub cannot be read (the caller treats that as no news)."""
+    (a new commit or branch changes it). #1107: the heads come from git ls-remote. Raises when GitHub cannot be read (the caller treats that as no news)."""
     rc, out = run(["gh", "issue", "view", str(n), "--repo", REPO, "--json", "comments"])
     if rc != 0: raise OSError(f"gh issue view: {out[:100]}")
     sig = [len(json.loads(out).get("comments", []))]
     for pre in (f"lane/{n}", f"claude/github-issue-{n}-"):
-        rc, out = run(["gh", "api", f"repos/{REPO}/git/matching-refs/heads/{pre}"])
-        if rc != 0: raise OSError(f"gh api refs: {out[:100]}")
-        sig += sorted((x.get("ref", ""), (x.get("object") or {}).get("sha", "")) for x in json.loads(out or "[]"))
+        sig += branch_heads(pre, git)
     return json.dumps(sig)
 
 PR_URL = re.compile(r"/pull/(\d+)")
+
+def branch_dates(n, run=sh, git=None):
+    """#843: [(branch, iso date of its head commit)] of lane/<n> and claude/github-issue-<n>-* (INFRA). #1107: from git (ls-remote, fetch, show), 0 API calls.
+    Raises OSError when git fails (`run` is kept for callers, unused)."""
+    git = git or git_run; out = []
+    for pre in (f"lane/{n}", f"claude/github-issue-{n}-"):
+        for ref, sha in branch_heads(pre, git):
+            name = ref.removeprefix("refs/heads/")
+            rc, d = git(["show", "-s", "--format=%cI", sha])
+            if rc != 0:
+                git(["fetch", "--no-tags", "--quiet", "origin", name])
+                rc, d = git(["show", "-s", "--format=%cI", sha])
+            if rc == 0 and d.strip(): out.append((name, d.strip()))
+    return out
+
+def live_session(n, run=sh, now=None):
+    """#843: True when issue n's current run has no RESULT/QUESTION line and its newest comment is under 2 h old. Raises OSError when gh fails."""
+    import time, doublework
+    rc, out = run(["gh", "issue", "view", str(n), "--repo", REPO, "--json", "comments"])
+    if rc != 0: raise OSError(f"gh issue view: {out[:100]}")
+    return doublework.live_session(json.loads(out).get("comments", []), time.time() if now is None else now, current_run, state_from, _epoch)
 
 def fixes(body, n, repo=None):
     """#246: the PR body says Fixes/Closes/Resolves #n (not #n0); #453: or Refs #n (a PR that must not close its issue).
@@ -229,7 +268,7 @@ def fixes(body, n, repo=None):
     pre = (r"(?:" + full + r")" if full else "") + (r"|#" if repo in (None, REPO) else "")
     pre = pre.lstrip("|")
     if not pre: return False
-    return bool(re.search(rf"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?|refs?)\s+(?:{pre}){n}(?!\d)", body or "", re.I))
+    return bool(re.search(rf"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?|refs?)\s*:?\s+(?:{pre}){n}(?!\d)", body or "", re.I))
 
 def _json(rc, out, default):
     try: return json.loads(out) if rc == 0 and out.strip() else default
