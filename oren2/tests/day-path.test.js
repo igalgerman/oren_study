@@ -111,6 +111,15 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.locator('#sTal .tspec .bigbtn').click();await sleep(200);ok('mission marked done',await p.evaluate(()=>{const d=window.TAL.S().daily;return d.done[d.t.indexOf('rw:add')]===1;}));
  ok('a mission before the choice waits for the path',await p.evaluate(()=>{const T=window.TAL,O=window.OREN;delete T.S().daily;const d=T.dailyEnsure();
    const w=O.WORLDS.find(x=>x.id==='sub');w.levels.forEach(l=>O.save.s[l.id]=2);O.emit('levelDone',w.levels[0],2);const wait=d.t.length===0&&d.cr.includes('rw:sub');T.chooseDay('math');return wait&&T.S().daily.t.includes('rw:sub');}));
+ // --- #278 polish: parent missions go through vary(); the "continue" card stays the first step; the parent template's variety history counts math slots ---
+ ok('#278 several parent real-world missions never sit side by side; the continue step stays first',await p.evaluate(()=>{const T=window.TAL;let bad=[];
+   for(let i=0;i<15;i++){delete T.S().daily;const d=T.dailyEnsure();d.cr=['rw:add','rw:sub','rw:think'];T.chooseDay('math');const t=T.S().daily.t;
+     t.forEach((x,j)=>{if(j>1&&[x,t[j-1],t[j-2]].every(y=>/^rw:/.test(y)))bad.push('3 rw in a row: '+t.join());});
+     d.cr.length&&bad.push('cr not emptied');['rw:add','rw:sub','rw:think'].forEach(x=>{if(!t.includes(x))bad.push('lost '+x);});}
+   for(let i=0;i<15;i++){delete T.S().daily;T.chooseDay('readg','story-3');const t=T.S().daily.t;if(t[0]!=='story-3')bad.push('first moved: '+t.join());}
+   return bad.length?bad.slice(0,3).join(' | '):true;}));
+ ok('#278 template plan: math slots count in the variety history (no 3rd same-topic math in a row)',await p.evaluate(()=>{const T=window.TAL;let bad=0;
+   for(let i=0;i<30;i++){T.S().set.plan=['math','math','any'];delete T.S().daily;const t=T.dailyEnsure().t;if(t[2]!=='math'&&T.fits(['math','math'],t[2])===false)bad++;}delete T.S().set.plan;delete T.S().daily;return bad===0;}));
  // --- fewer rewards ---
  await p.evaluate(()=>{window.__toasts=0;new MutationObserver(m=>m.forEach(r=>r.addedNodes.forEach(n=>{if(n.classList&&n.classList.contains('toast'))window.__toasts++;}))).observe(document.body,{childList:true});window.OREN.showMap();});await sleep(4800);
  ok('#426 no badges earned, no toast',await p.evaluate(()=>window.__toasts===0&&!Object.keys(window.TAL.S().bdg||{}).length));
