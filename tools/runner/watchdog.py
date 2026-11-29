@@ -1223,6 +1223,8 @@ def ghcache_tick(start=None):
     """#329: refresh .runs/gh_cache.json (one batched GraphQL query) in a thread: a slow or rate-limited GitHub never holds the tick.
     Never two at once; skipped when the cache is younger than 50 s."""
     import ghcache
+    try: ghcache.purge_rate_limited()                                   # #1240: heals sessions that call gh directly
+    except Exception as e: log(f"gh cache purge: {e!r}"[:200])
     c = ghcache.load()
     if _GH_BUSY.is_set() or (c and time.time() - c.get("ts", 0) < 50) or not BO.due("gh-cache"): return False   # #842
     _GH_BUSY.set()
