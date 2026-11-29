@@ -4,18 +4,25 @@ The AI observer (#203) and the nightly retro (#219) run as Claude Code **cloud s
 never the paid API, never `claude -p` on the PC). Config: `ai_observer_where = "cloud"`, `retro_where = "cloud"`
 (`tools/runner/config.toml`; `"local"` = the old headless run on the PC). The PC watchdog only relays (no LLM there):
 - `ai_observer.relay`: every 5 min it reads the newest comment on the open issue labelled `ai-observer` ('AI observer (cloud)')
-  and sends new `OBSERVER:` lines to the orchestrator (6 h repeat filter, owner findings to #193). Silent 3 h -> one note.
+  and sends new `OBSERVER:` lines to the orchestrator (6 h repeat filter, never to the owner questions, #899). Silent 3 h -> one note.
 - `nightly.cloud_retro`: from `retro_hour` on it looks for the issue `Daily retro <date>` and writes the inspector handoff
   (`inspector_handoff`, outside the repo) and the ORCHESTRATOR.md handoff PR. None 2 h after `retro_hour` -> one note.
-- #525 (the triggers never ran, 27 Nov): no trigger-made observer comment for 3 h -> ONE owner note through `owner_q`
-  (also Telegram): 'cloud AI observer silent since HH:MM - log in again (/login) or check claude.ai/code -> Scheduled', at most
-  every 12 h. Until one trigger-made comment is seen, the watchdog itself starts the AI observer prompt below every hour as a
+- #525 (the triggers never ran, 27 Nov): no trigger-made observer comment for 3 h -> nothing for the owner when the reason is known
+  (governor week stop, the fallback ran). Else ONE owner to-do item (#895) and, until that list exists, a Telegram notice:
+  'cloud AI observer silent since HH:MM - log in again (/login) or check claude.ai/code -> Scheduled', at most every 24 h,
+  never through `owner_q` (#899). Until one trigger-made comment is seen, the watchdog itself starts the AI observer prompt below every hour as a
   cloud job (`remote.launch`, window `cloud-observer`, no runner lane), and the retro prompt once a day when no
   `Daily retro <date>` exists 2 h after `retro_hour` (window `cloud-retro`). A fallback run starts its comment / issue body
   with the line `<!-- fallback #525 -->`, so it never counts as proof that the trigger works.
 
+#857 (Actions clock): `.github/workflows/cloud-clock.yml` POSTs the API trigger of #853 (`tools/ci/cloud_clock.py`) every `ai_observer_period_h` hours (3 since #1265; the cron is hourly and the observer skips other UTC hours: `hour % period == 0`)
+(observer) and nightly 20:41 UTC (retro), plus workflow_dispatch; a failed trigger = red job + one comment on #528 (not again within
+6 h). The PC fallback above now starts only after 1.5 x `ai_observer_period_h` (config.toml, 3 h since #1265 -> 4.5 h; also the silence note and owner item) without an observer comment on #528, and never while the runner is frozen. About 270 real runs a month (the skipped hourly runs are short, ~1 min billed each).
+
+The scheduled cloud tasks (AI observer, retro) stay on INFRA (#793): they start in the INFRA checkout, never GAME.
+
 Two scheduled tasks (fresh session per run, created once; manage them at claude.ai/code -> Scheduled):
-- `Oren AI observer (hourly)`: every hour. Prompt: "Follow docs/agents/cloud-tasks.md, section AI observer, in igalgerman/oren_study."
+- `Oren AI observer`: every 3 hours (`ai_observer_period_h`, #1265; owner sets the schedule, one to-do item; after the unfreeze steps restore the observer settings). Prompt: "Follow docs/agents/cloud-tasks.md, section AI observer, in igalgerman/oren_study."
 - `Oren nightly retro`: daily 22:41 Asia/Jerusalem (before `retro_hour` 23). Prompt: "... section Nightly retro ...".
 Created 26 Nov 2026 (#289): `trig_012s8RwkxkTSzHi477fGm8dh` (observer, minute :06) and `trig_01CjmG4AQo5TZt2EZ8S18F7f` (retro);
 no push/e-mail notifications (the watchdog relays). Each one stops at once while this file is not on main.
@@ -66,3 +73,6 @@ HANDOFF-INSPECTOR:
 HANDOFF-ORCHESTRATOR:
 <short handoff for the next orchestrator session: state, open threads, what to do first>
 ```
+
+## Where things go (#956)
+File issues, PRs and questions with `python3 tools/file.py issue|pr|question` (the registry `projects.toml` decides the repo). Never raw `gh issue create -R`.

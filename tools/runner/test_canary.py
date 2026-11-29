@@ -2,6 +2,7 @@
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # tests never write to the live .runs
 os.environ["OREN_TEST"] = "1"
 import json, time
+import repos; repos.GAME = ""   # #792: this suite is the one-repo mode (game_repo unset); two-repo cases: test_repos.py
 import canary as C
 
 M = 60
@@ -56,7 +57,7 @@ class GH:
         if cmd[:3] == ["gh", "label", "create"]: return 0, ""
         if cmd[:3] == ["gh", "issue", "list"] and "canary" in cmd:
             old = [{"number": n, "state": "OPEN", "title": f"Canary 2026-11-2{n % 10} 10:00"} for n in self.leftovers]
-            roll = [{"number": 401, "state": self.issue["state"], "title": C.TITLE}] if self.issue else []
+            roll = [{"number": 401, "state": self.issue["state"], "title": C.TITLE, "labels": self.issue["labels"]}] if self.issue else []
             return 0, json.dumps(old + roll)
         if cmd[:3] == ["gh", "issue", "list"] and "P0" in cmd: return 0, json.dumps(self.p0)
         if cmd[:3] == ["gh", "issue", "create"] and "P0" in cmd[cmd.index("--label") + 1]:
@@ -127,6 +128,25 @@ gh.pr, gh.verdict, gh.pr_at = "OPEN", "", time.strftime("%Y-%m-%dT%H:%M:%SZ", ti
 tick(gh, st, T0 + 6 * 3600 + 10 * M)
 assert set(st["run"]["at"]) == {"start", "pr"}, st["run"]
 
+# #1162: a request while a canary still runs (state lost, e.g. a watchdog restart) is queued, not applied: no reset of the
+# running issue, no 'start late'; when the running one is finished the queued one reopens the issue.
+gh, st, said[:] = GH(), {}, []
+tick(gh, st, T0)
+gh.issue["labels"] = [{"name": "in-progress"}]
+st2 = {}                                   # a second watchdog state that knows nothing of the run
+n_edits = len(gh.writes("gh", "issue", "edit"))
+tick(gh, st2, T0 + 7 * M)                  # 'first run' is due again for it
+assert len(gh.writes("gh", "issue", "edit")) == n_edits, "a running canary issue is not reset by a second request"
+assert not st2.get("run") and st2.get("queued"), st2
+assert said == [], said
+tick(gh, st2, T0 + 10 * M)
+assert len(gh.writes("gh", "issue", "edit")) == n_edits and not st2.get("run"), "still queued while it runs"
+gh.issue["state"], gh.issue["labels"] = "CLOSED", []      # the first run finished and closed the issue
+tick(gh, st2, T0 + 14 * M)
+assert gh.writes("gh", "issue", "reopen") and st2["run"]["n"] == 401 and not st2.get("queued"), "the queued request runs after it"
+assert len(gh.writes("gh", "issue", "edit")) == n_edits + 1
+assert said == [], said
+
 # #538: two ticks 10 min apart (a tooling merge in between) -> one canary
 gh, st, said[:] = GH(), {}, []
 gh.pr_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(T0 + M))
@@ -188,9 +208,13 @@ ch = R.select(busy + queued + [can], 8, 1, 2)
 assert [i["number"] for i in ch] == [401], ch
 assert [(i["number"], w) for i, w in R.assign_where(ch, 0, 8, 0, 8)] == [(401, "remote")], "all lanes busy: the express slot"
 assert [i["number"] for i in R.select(queued + [can], 8, 1, 2)][0] == 401, "ahead of queued work"
+# #1261: with the config break-glass rule (only P0 express gets the extra lane) the canary keeps its own lane, also at 0 lanes
+assert [i["number"] for i in R.select(busy + [can], 8, 1, 4, 0, R.BREAK_GLASS)] == [401], "canary: extra lane under break-glass"
+assert [i["number"] for i in R.select([can], 0, 1, 4, 0, R.BREAK_GLASS)] == [401], "canary: starts at 0 lanes"
+assert R.stop_filter([can], {"stop": True, "pct": 95}, R.BREAK_GLASS) == []
 # the canary never runs while the governor says STOP (an owner 'express' still does, #269)
 assert R.stop_filter([can], {"stop": True, "pct": 95}) == []
-assert R.stop_filter([{"number": 9, "labels": ["express"]}], {"stop": True, "pct": 95}) != []
+assert R.stop_filter([{"number": 9, "labels": ["express", "P0"]}], {"stop": True, "pct": 95}) != []
 assert R.stop_filter([can], {"stop": False, "pct": 50}) == [can]
 # ... and its 'start' clock waits while STOP holds it: no false 'start missed deadline'
 gh, st, said[:] = GH(), {}, []
@@ -251,4 +275,16 @@ assert len(said) == 1, "an unchanged problem is not told again"
 C.side_tick(st, T0 + 25 * 3600, say=said.append, log=lambda m: None, cache=lambda: {}, desks=lambda: "cloud desks: inbox ok · ask ok", popup=popup)
 assert calls["popup"] == 2 and st["side"] == ["question popup: page did not answer"] and len(said) == 2, (st, said)
 assert C.line(st) == "NEEDS-ATTENTION: question popup: page did not answer · flow ok 14:00"
+
+# #989: a reopened canary with no 'Runner: started' yet has the old run's RESULT line in its comments; that old merged PR is not this run's
+import remote as _R
+def _old_run(cmd):
+    if cmd[:3] == ["gh", "pr", "list"] and "--head" in cmd: return 0, "[]"
+    if cmd[:3] == ["gh", "issue", "view"]:
+        return 0, json.dumps({"comments": [{"body": "RESULT: DONE https://github.com/" + _R.REPO + "/pull/801", "user": {"login": "igalgerman"}, "author": {"login": "igalgerman"}}]})
+    if cmd[:3] == ["gh", "pr", "view"]: return 0, json.dumps({"number": 801, "state": "MERGED", "createdAt": "2026-11-28T12:02:21Z"})
+    if cmd[:3] == ["gh", "pr", "list"]: return 0, "[]"
+    raise AssertionError(cmd)
+assert _R.find_pr(653, _old_run, state="all", fields="number,state", since="2026-11-28T13:03:00Z") is None, "an earlier run's RESULT PR counted as this run's"
+assert _R.find_pr(653, _old_run, state="all", fields="number,state", since="2026-11-28T12:00:00Z")["number"] == 801
 print("canary ok")

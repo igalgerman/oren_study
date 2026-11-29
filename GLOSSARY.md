@@ -2,16 +2,16 @@
 One line per term, as the repo uses it. Rules live in `FLOW.md`; this file only names things.
 
 ## Game (`oren2/`)
-- **Oren's journey** — the game (`oren2/index.html`): worlds with levels, plus Talents City; kid text in Hebrew with nikud.
+- **The kid's journey** — the game (`oren2/index.html`): worlds with levels, plus Talents City; kid text in Hebrew with nikud.
 - **Core** — `oren2/index.html` (worlds, save, voice) + `talents.js` + `reading.js` + `wire.js` + `build_talents.py`; one change here touches everyone.
 - **Pack** — one extra game file (`arcade.js`, `chess.js`, `gaps.js`, `english2.js`, …) that `build_talents.py` injects into `index.html` after `talents.js`.
 - **Build** — `python3 oren2/build_talents.py`: injects the packs into `index.html` and writes the website copy `cf/public/index.html` (never commit either).
 - **Talents City** (עִיר הַכִּשְׁרוֹנוֹת) — `talents.js`: a city of buildings; each building holds activities (`building()` registry).
 - **Activity** — one playable thing inside a building (an `ACT` entry).
-- **Missions** — the daily missions: the day's short list of activities Oren is asked to do (`talents.js`, "daily missions").
+- **Missions** — the daily missions: the day's short list of activities the kid is asked to do (`talents.js`, "daily missions").
 - **Arcade** — `arcade.js`: short bright mini-games just for fun; records only, no currency.
 - **Nikud ladder** — `gaps.js` part 4: the vowel marks taught one rung at a time (kamatz/patach → chirik → cholam → shuruk/kubutz → tsere/segol → shva).
-- **Help ladder** — `help.js`: automatic help when Oren is stuck (tip → animated picture → a similar question solved together); no help button.
+- **Help ladder** — `help.js`: automatic help when the kid is stuck (tip → animated picture → a similar question solved together); no help button.
 - **Voice** — fixed Google he-IL-Chirp3-HD-Kore at 0.9; **pregen** (`cf/tools/pregen.js`) makes all audio in advance, **voicecheck** checks pronunciation.
 
 ## Flow (`FLOW.md`, `tools/runner`)

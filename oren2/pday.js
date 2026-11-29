@@ -4,7 +4,7 @@
         'off' a topic not today (a = topic id) · 'know' he already knows the level of a mission (a = step id) · 'reset' back to the regular plan
         'undo' (a = the command id) · 'new' a new path now, of missions he did not do today (#648)
    #614: the list is joined by id when two copies meet (index.html pcJoin), so a command is never taken out of it: an 'undo' calls it off.
-   Oren's device applies each command once (save.pcA[id] = time, max-merged), only where Oren played today (a local flag, so the
+   The kid's device applies each command once (save.pcA[id] = time, max-merged), only where the kid played today (a local flag, so the
    parent's phone never applies them), and checks for new ones every ~12 s while he plays (a read; it writes only when a command came).
    Every skip is a 'p' line in the day log ("דילג (הורה)", x = {pc, k, at, ...} = what undo needs); undo = save.pcU[id] (max-merged).
    A skip never counts as a failure, never lowers a level and gives no stars. Parent text has no nikud. */
@@ -32,13 +32,13 @@ const isUndone=i=>!!(O.realSave.pcU||{})[i];
 const called=i=>cmds().some(x=>x.k==='undo'&&x.a===i);   /* the parent pressed בטל on it */
 const waiting=c=>!isDone(c)&&!called(c.i);
 P.cmds=cmds;
-/* #617: a command is for Oren's play device (to) and never taken on the device that sent it (by) */
+/* #617: a command is for the kid's play device (to) and never taken on the device that sent it (by) */
 P.send=(k,a)=>{const st=SETS();const c={i:Date.now().toString(36)+Math.random().toString(36).slice(2,6),k,d:today(),t:Date.now(),to:'kid',by:O.dev};if(a!=null)c.a=a;
   st.pc=[...(st.pc||[]).filter(x=>x&&x.d===today()),c].slice(-40);O.persist(1);if(O.famNow)O.famNow();apply();return c;};
-/* undo: an 'undo' follows the command; Oren's device then never runs it (if it did not yet), or takes it back (if it did meanwhile) */
+/* undo: an 'undo' follows the command; the kid's device then never runs it (if it did not yet), or takes it back (if it did meanwhile) */
 P.undo=i=>P.send('undo',i);
 
-/* the plan part of a command, on any copy of today's path (Oren's real one, or the parent's preview) */
+/* the plan part of a command, on any copy of today's path (the kid's real one, or the parent's preview) */
 const open=(d,j)=>j>=0&&j<d.t.length&&!d.done[j];
 const firstOpen=(d,id)=>d.t.findIndex((x,n)=>x===id&&!d.done[n]);
 function planOp(d,c,log){const keep=()=>{if(!d.po)d.po={t:d.t.slice()};};
@@ -53,14 +53,14 @@ function planOp(d,c,log){const keep=()=>{if(!d.po)d.po={t:d.t.slice()};};
     if(d.tm)d.tm=d.tm.filter(x=>!d.t.includes(x));}}
 P.planOp=planOp;
 
-/* ---------- Oren's device ---------- */
+/* ---------- the kid's device ---------- */
 const FLAG='oren4-played';
 const playedHere=()=>{try{return localStorage.getItem(FLAG)===today();}catch(e){return false;}};
-/* this device is Oren's today once he chose his path or started a mission here (the parent's own phone never is) */
+/* this device is the kid's today once he chose his path or started a mission here (the parent's own phone never is) */
 P.mark=()=>{if(O.isParentPlay||(O.parBusy&&O.parBusy()))return;try{localStorage.setItem(FLAG,today());}catch(e){}};
 O.on('dlBegin',()=>{P.mark();if(O.isParentPlay)return;lastBegin=Date.now();setTimeout(apply,0);});
 let lastBegin=0;
-/* #617: Oren's play device (O.kidDev: not the parent panel's device, the latest heartbeat); without the family save, the one device */
+/* #617: the kid's play device (O.kidDev: not the parent panel's device, the latest heartbeat); without the family save, the one device */
 const here=c=>O.kidDev?O.kidDev(c):!O.isParentPlay&&playedHere();
 const minNow=()=>{const x=new Date();return x.getHours()*60+x.getMinutes();};
 const famNow=()=>{O.persist();if(O.famNow)O.famNow();};   /* #614: the parent sees at once that his device took it */
@@ -116,7 +116,7 @@ function newDay(c){const cu=DL.cur();if(cu&&!cu.end){cu.x=Object.assign(cu.x||{}
   if(O.hush)O.hush();O.showMap();const el=h('div','pdskip',`<div class="card"><div class="callp bob">${T.friend?T.friend():''}</div><h2>${SAYNEW}</h2></div>`);document.body.appendChild(el);O.say(T.spk(SAYNEW));
   setTimeout(()=>el.remove(),D(2200));}
 
-/* ---------- #616 Oren's own skip: one small "⏭️ דַּלֵּג" next to the help button on every question screen (help.js asks P.skipBtn) ----------
+/* ---------- #616 the kid's own skip: one small "⏭️ דַּלֵּג" next to the help button on every question screen (help.js asks P.skipBtn) ----------
    A tap reads the label, then: the next question (the host's o.skip) — or, from the first question, after 2 skips in a row, or where the
    host has no per-question skip, the whole activity: the friend says SKIPSAY and the next planned mission opens (like the parent's skip).
    Never a failure: no level change, no stars; the host puts the item back in its pool, due in 1 day (#360).
@@ -147,7 +147,7 @@ function skipAct(){skRow=0;if(window.HELP&&HELP.stop)try{HELP.stop();}catch(e){}
 P.skipAct=skipAct;
 /* the parent's setting (#616): one row of 3; today's count under it */
 P.skipSettings=(box,sec,refresh)=>{const st=SETS(),v=P.skipSet();
-  const s=sec(box,'⏭️ דילוג לאורן','<div class="pnote">כפתור קטן "דלג" ליד כפתור העזרה: אורן יכול לדלג על שאלה, או על כל הפעילות. דילוג אינו כישלון: בלי ירידת רמה ובלי כוכבים, והשאלה חוזרת ביום אחר.</div>');
+  const s=sec(box,'⏭️ דילוג {{KID_NAME|ל}}','<div class="pnote">כפתור קטן "דלג" ליד כפתור העזרה: {{KID_NAME}} יכול לדלג על שאלה, או על כל הפעילות. דילוג אינו כישלון: בלי ירידת רמה ובלי כוכבים, והשאלה חוזרת ביום אחר.</div>');
   const row=h('div','popt skset');[['off','כבוי'],[SKIPMAX,'עד 3 ביום'],['all','בלי הגבלה']].forEach(([k,n])=>{const c=h('button','pchip'+(v===k?' on':''),n);c.onclick=()=>{st.skip=k;O.persist();refresh();};row.appendChild(c);});
   s.appendChild(row);s.appendChild(h('div','pnote','היום דילג: '+P.skipsToday()));};
 /* #614 the parent's "skip now" status: 'sent' (נשלח…) · 'late' (his device did not take it in 30 s) · 'done' (he left the activity: דולג ✓, for a minute) */
@@ -162,7 +162,7 @@ P.vd=null;
 let last=null;
 const dayName=d=>{if(d===today())return 'היום';if(d===dayAt(1))return 'אתמול';const [y,m,dd]=d.split('-').map(Number);const x=new Date(y,m-1,dd);return `יום ${'אבגדהוש'[x.getDay()]}׳ ${pad(dd)}.${pad(m)}`;};
 const KIND={now:'',drop:'',off:'לא היום',know:'הוא כבר יודע'};
-/* today's path as the parent sees it: Oren's last saved path + the commands his device did not take yet */
+/* today's path as the parent sees it: the kid's last saved path + the commands his device did not take yet */
 function planView(){const d0=T.S().daily;if(!d0||d0.d!==today())return null;const d={t:d0.t.slice(),done:d0.done.slice(),po:d0.po?{t:d0.po.t.slice()}:null};
   cmds().filter(waiting).forEach(c=>planOp(d,c));return d;}
 const stepTop=id=>/:/.test(id)?null:topOf(id);
@@ -177,7 +177,7 @@ function didSec(box,d,sec){const rows=DL.rows(d);const pend=d===today()?cmds().f
   s.insertAdjacentHTML('beforeend',DL.sumHTML(rows));const dt=h('details','dldet');dt.open=d===today();dt.appendChild(h('summary','','פירוט לפי שעה'));dt.appendChild(L);s.appendChild(dt);
   const lastReal=Math.max(-1,...rows.filter(e=>e[6]!=='p').map(e=>e[0]));
   rows.forEach(e=>{const w=h('div','',DL.rowHTML(e));const r=w.firstChild;L.appendChild(r);const x=e[7]||{};
-    if(d===today()&&e[6]==='p'&&x.pc&&(x.k==='now'||e[1]==='newday'))r.querySelector('.pc').insertAdjacentHTML('beforeend',' · <b class="pdheard">אורן שמע ✓</b>');   /* #617 */
+    if(d===today()&&e[6]==='p'&&x.pc&&(x.k==='now'||e[1]==='newday'))r.querySelector('.pc').insertAdjacentHTML('beforeend',' · <b class="pdheard">{{KID_NAME}} שמע ✓</b>');   /* #617 */
     if(d===today()&&e[6]==='p'&&x.pc&&x.k!=='now'&&x.k!=='new'&&e[0]>=lastReal&&!cmds().some(c=>c.k==='undo'&&c.a===x.pc)){const b=h('button','pchip','בטל');b.onclick=()=>{P.undo(x.pc);P.refresh();};r.appendChild(b);}});
   pend.forEach(c=>{const r=h('div','prow dlrow dl-p pdpend',pendRowHTML(c));const b=h('button','pchip','בטל');b.onclick=()=>{P.undo(c.i);P.refresh();};r.appendChild(b);L.appendChild(r);});}
 /* the plan ahead: the missions still open today, in order; per row one ✕, a tap on the row shows the rest */
@@ -186,7 +186,7 @@ function planSec(box,sec){const d=planView();if(!d)return;const left=d.t.map((id
   const s=sec(box,'התוכנית להמשך','');
   /* #648 one button: a new path for him now (missions he did not do today); while it is on its way the plan waits for it */
   const nd=h('div','btnrow');const nb=h('button','bigbtn plain sm','<span>🌅 יום חדש</span>');nb.onclick=()=>{rowOpen=null;P.send('new');P.refresh();};nd.appendChild(nb);
-  if(cmds().some(c=>c.k==='new'&&waiting(c))){s.appendChild(h('div','pnote','מסלול חדש בדרך לאורן'));return;}
+  if(cmds().some(c=>c.k==='new'&&waiting(c))){s.appendChild(h('div','pnote','מסלול חדש בדרך {{KID_NAME|ל}}'));return;}
   if(!left.length)s.appendChild(h('div','pnote','כל המשימות של היום בוצעו'));
   left.forEach((x,k)=>{const tp=stepTop(x.id),lv=stepLv(x.id);
     const r=h('div','prow tdrow pdplan'+(rowOpen===x.id?' open':''),`<span class="pn">${k+1}. ${T.stepName(x.id)}${lv?` <small>${lv}</small>`:''}</span>`);
@@ -250,7 +250,7 @@ const W3={math:'🧮 חשבון',readg:'📖 קריאה',eng:'🔤 אנגלית'
 const top3=id=>{id=String(id||'');if(/^(en|eng)-/.test(id))return 'eng';const t=topOf(id);return t==='math'||t==='readg'?t:null;};
 P.week=d=>{const [y,m,dd]=d.split('-').map(Number);const ks=[...Array(7)].map((_,i)=>dayKey(new Date(y,m-1,dd-6+i)));
   const tm=T.S().time||{};const mins=ks.map(k=>Math.round((tm[k]|0)/60));const c={math:0,readg:0,eng:0};let n=0;
-  ks.forEach(k=>DL.rows(k).forEach(e=>{if('pxsf'.includes(e[6]))return;const t=top3(e[1]);if(t){c[t]++;n++;}}));
+  ks.forEach(k=>DL.rows(k).forEach(e=>{if('pxsfh'.includes(e[6]))return;const t=top3(e[1]);if(t){c[t]++;n++;}}));
   if(!n&&!mins.some(x=>x))return null;const sh=n?{math:c.math/n*100,readg:c.readg/n*100,eng:c.eng/n*100}:null;return {k:ks,m:mins,sh};};
 const WCOL={math:'#3a8fc4',readg:'#c0392b',eng:'#8e44ad'};
 function weekSec(box,d,sec){const w=P.week(d);if(!w)return;const mx=Math.max(1,...w.m);

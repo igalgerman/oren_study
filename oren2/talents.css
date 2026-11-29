@@ -429,7 +429,7 @@ body.pplay .dlg,body.pplay .overlay{padding-bottom:78px}
 button:focus:not(:focus-visible){outline:none}
 /* notices at the bottom, never over titles */
 .toast{top:auto;bottom:24px}
-/* break: Oren's friend */
+/* break: the kid's friend */
 .bk svg{width:96px;height:96px}
 /* breathing words big and clear */
 .blab{font-size:40px;min-width:220px}
@@ -452,7 +452,7 @@ button:focus:not(:focus-visible){outline:none}
 .actc.locked::after{content:"🔒";position:absolute;top:6px;inset-inline-start:8px;font-size:18px}
 /* coloring grid fits on a laptop screen */
 .cbn{width:min(560px,94vw,calc(100vh - 300px))}
-/* "Oren the teacher" fits on a laptop screen: keypad in two rows */
+/* teacher mode ("the kid the teacher") fits on a laptop screen: keypad in two rows */
 @media (min-width:761px) and (max-height:900px){#sTeach .pad{grid-template-columns:repeat(6,62px);gap:8px}#sTeach .key{height:54px;font-size:27px}}
 /* ===== QA pass ===== */
 /* kingdom shop: item pictures had zero width */
@@ -542,8 +542,9 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 @media (max-width:760px){.tool{font-size:16px}.wcard2 .nm{font-size:16px}.wban{font-size:16px}.pnode .kl,.pnode.fut .kl{font-size:16px}
   .dcard b,.dcard.cont b{font-size:16px}.doors2 .door>b{font-size:16px}
   .pxpal{grid-template-columns:repeat(4,44px)}.pxpal .sw{width:44px;height:44px}.tbtn small{font-size:16px}
-  .dmore{min-height:44px}.hbub2 .rdb::after{inset:-9px}}
+  .dmore{min-height:44px}}
 /* #435 the answer being read aloud is lit (the reading helper's word light) */
 .chs .chb.rdlit{background:#ffd23f;outline:4px solid #e8a400;box-shadow:0 0 0 8px rgba(255,210,63,.55),0 6px 0 rgba(0,0,0,.28);transform:scale(1.08);transition:none}
 @media (prefers-reduced-motion:reduce){.chs .chb.rdlit{transform:none}}
 .pstep{display:flex;align-items:center;gap:10px}.pstep .pchip.big{min-width:56px;min-height:56px;font-size:28px}.pstep .pnum{min-width:84px;text-align:center;font-size:24px;font-weight:700}
+.vword.on{background:#f4b8a8}

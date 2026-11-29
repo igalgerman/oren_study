@@ -8,7 +8,7 @@
      one sentence on what to do the first time in a new kind of task (KINDS), lines of his own (mission start, the #408
      silence hint) at most one per GAP ms and never over another voice.
      FRIEND.mount()/unmount() show / hide the friend (screens change → hidden; activities mount it)
-   While Oren is inside a step of the day's path:
+   While the kid is inside a step of the day's path:
      FRIEND.stepStart(i)    the friend says the opening line of the story's scene (story.js, #386; said before the screen's instruction)
      FRIEND.stepCheck()     after a step is done: the scene's closing line on the result card, and the story moves one scene on
      PATHBAR.render()       a thin strip in the top bar: today's quest + the hero chasing the Mixer, one step per finished mission (#393)
@@ -18,7 +18,7 @@
 /* ---------- lines (kid text, full nikud) ---------- */
 /* #53 the friend's own voice (the owner's pick, 27 Nov; the narrator stays Kore 0.9) */
 const VOICE='he-IL-Chirp3-HD-Puck';
-/* #53 the recurring events: always the same sound and the same short line, so Oren knows them at once (max 5) */
+/* #53 the recurring events: always the same sound and the same short line, so the kid knows them at once (max 5) */
 const snd=f=>()=>{try{if((O.save.snd|0)<1||!O.audio||!O.audio())return;f(O.A.ctx.currentTime);}catch(e){}};
 const HELPTAP='גַּע בַּכַּפְתּוֹר עֶזְרָה.';                 /* one wording for the help button (#408's hint and the wrong answer) */
 const EVENTS={
@@ -174,14 +174,14 @@ function ezSet(id,lv,a){const S=O.save,LN=window.LEARN,DL=window.DAYLOG;
   if(DL&&DL.add){const d=new Date();DL.add(O.today(),[d.getHours()*60+d.getMinutes(),lv?'lv:'+lv.id:id,0,0,0,0,'f',{ez:a}]);}O.persist();}
 /* ---------- friend moments: after 'continue' on a scene's result card, before the story goes on (one at a time) ----------
    #428 every third scene (save.frb counts the scenes): ONE short arcade round as a break; the friend picks the game, one tap yes / skip.
-   #410 once per path (save.frtch = the path): the friend makes a funny mistake on something Oren knows (KNOW: known), one tap
+   #410 once per path (save.frtch = the path): the friend makes a funny mistake on something the kid knows (KNOW: known), one tap
    corrects him (3 choices); he says thanks; a wrong tap is gentle (the right one lights up), no penalty, nothing recorded. */
 const BRK={EVERY:3,ask:g=>'הִגִּיעַ זְמַן לְהַפְסָקָה קְטַנָּה! בָּחַרְתִּי לָנוּ מִשְׂחָק: '+g.n+'.',yes:'כֵּן, נְשַׂחֵק!',no:'לֹא, מַמְשִׁיכִים'};FR.BRK=BRK;
 const TCH={claim:'אֲנִי חוֹשֵׁב שֶׁזֶּה',ask:'נָכוֹן? מָה הַתְּשׁוּבָה הַנְּכוֹנָה?',thanks:'תּוֹדָה! צָדַקְתָּ, אֲנִי טָעִיתִי. 😄',gentle:'לֹא נוֹרָא! הִנֵּה הַתְּשׁוּבָה הַנְּכוֹנָה. תּוֹדָה שֶׁעָזַרְתָּ לִי!'};FR.TCH=TCH;
 T.addChoices&&T.addChoices([BRK.yes,BRK.no]);
 const games=()=>T.arcGames||[];
 const pathKey=()=>{const d=daily();return d?d.d+':'+(d.bs|0):'';};
-/* a question of a math skill Oren knows (KNOW), with a number answer and 3 choices: [right, the friend's wrong one, one more] */
+/* a question of a math skill the kid knows (KNOW), with a number answer and 3 choices: [right, the friend's wrong one, one more] */
 function teachQ(){const K=window.KNOW,LN=window.LEARN;if(!K||!K.st||!LN||!LN.gen)return null;
   const ks=Object.keys(K.st().k).filter(id=>K.known(id)&&(K.skillOf(id)||{}).area==='math');
   for(const id of O.shuffle(ks)){const s=K.skillOf(id);let q;try{q=LN.gen(s.sk,s.lv);}catch(e){continue;}
@@ -211,6 +211,14 @@ function teach(next){const q=teachQ();if(!q)return next();O.save.frtch=pathKey()
       const t=good?TCH.thanks:TCH.gentle;c.querySelector('.frmt').textContent=t;anim(good?'joy':'sad');last=t;O.sfx.pop&&O.sfx.pop(good?3:1);voice(T.spk(t));
       setTimeout(()=>{if(c.isConnected)next();},D(3500));};row.appendChild(b);});
   c.appendChild(row);last=TCH.claim;voice(T.spk(TCH.claim)+GSEP+q.wrong+GSEP+T.spk(TCH.ask));FR.teaching=q;return c;}
+/* #681 hero challenge: after 3 fast right answers in a row (each first try, under 8 s) the quiz asks once per mission (talents.js quiz):
+   the friend offers a harder round (the next 3 questions: every choice back, one try, no help button). One tap: yes / not now.
+   A miss in the round just ends it, with no loss. The answer is a day-log line ('h', x.hr 'y'|'n', x.ok / x.n = the round). */
+const HERO={ask:'אַתָּה מַהֵר וְצוֹדֵק! רוֹצֶה אֶתְגָּר גִּבּוֹרִים? שְׁאֵלוֹת קָשׁוֹת יוֹתֵר.',yes:'כֵּן, אֲנִי מוּכָן!',no:'לֹא עַכְשָׁו',FAST:8000,STREAK:3,LEN:3};FR.HERO=HERO;
+T.addChoices&&T.addChoices([HERO.yes,HERO.no]);
+FR.heroOffer=(wrap,done)=>{wrap.innerHTML='';const c=h('div','frhero',`<div class="frms">${sprite()}</div><div class="frmt">${HERO.ask}</div>`),row=h('div','btnrow');
+  const y=h('button','bigbtn','<span>'+HERO.yes+'</span>'),n=h('button','bigbtn plain','<span>'+HERO.no+'</span>');
+  const go=a=>()=>{if(c._a)return;c._a=1;O.sfx.pop&&O.sfx.pop(a?3:1);done(a);};y.onclick=go(true);n.onclick=go(false);row.append(y,n);c.appendChild(row);wrap.appendChild(c);last=HERO.ask;voice(T.spk(HERO.ask));return c;};
 /* the next path math mission after a 'hard' answer: that level again, once */
 FR.ezRep=()=>{const S=O.save,z=S&&S.ez;if(!z||!z.rep)return null;const id=z.rep;z.rep=null;O.persist();return (O.ALLLV||[]).find(l=>l.id===id)||null;};
 /* #387: the end of a scene, a 2 s picture of what changed in the story: the ship as the story has it, the scene's new piece
@@ -276,27 +284,27 @@ O.on('levelDone',()=>setTimeout(FR.stepCheck,D(600)));
 const finished=()=>{if(!FR.shown())return;if(cur)EVENTS.done.sfx();else event('done',null,{ms:3000});};
 O.on('levelDone',lv=>{if(lv&&lv.type!=='train')setTimeout(finished,D(300));});O.on('tlDone',()=>setTimeout(finished,D(300)));
 
-/* #433: an error in the middle of a mission sent Oren home (core error handler): the friend says it on the home screen */
+/* #433: an error in the middle of a mission sent the kid home (core error handler): the friend says it on the home screen */
 const OOPS='אוֹי, חוֹזְרִים לַמַּסָּע';
 FR.oops=()=>{FR.mount();anim('sad');return talk(OOPS,{ms:3000});};
 /* #53 what the friend says in his own voice (voice()), and the friend's lines the narrator says (in the screen's instruction) */
 const HB=()=>window.HELP&&HELP.BT;
 FR.voiceList=()=>{const hl=HB()?[HB().clue,HB().offer].flatMap(h=>[HB().elim,HB().again,...new Set(window.HELP_TEXTS||[])].map(c=>h+': '+c)):[];
   return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),START,OOPS,RXL.hint,RXL.yday,LISTEN,
-    EZ.q,...games().map(BRK.ask),TCH.claim,TCH.ask,TCH.thanks,TCH.gentle,...hl,
+    EZ.q,HERO.ask,...games().map(BRK.ask),TCH.claim,TCH.ask,TCH.thanks,TCH.gentle,...hl,
     ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([,b])=>[b,b+' '+ALL])):[]),...chaseSays(),...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay(c+1,i+1))):[])])];};
 FR.speakList=()=>[...new Set([...FR.voiceList(),...(window.SHIP&&SHIP.carrySay?SHIP.PIECES.map((_,i)=>SHIP.carrySay(i)):[]),...(window.GOALS?window.GOALS.speakList():[]),RXL.back,READFIRST,FIRST,LAST,ALL,
   ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([a])=>[a,FIRST+' '+a,LAST+' '+a])):[]),...(SM()?SM().speakList():[]),...chaseSays(),
   ...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay(c+1,i+1))):[])])];
 /* ---------- #389 listen first ----------
    A new row of answer buttons (.chs .chb) rests until the spoken question has ended, 4 s at most; with no voice (offline,
-   auto-read off, reading practice where he reads first) it is open at once. A tap that comes fast after a wrong tap (Oren is
+   auto-read off, reading practice where he reads first) it is open at once. A tap that comes fast after a wrong tap (the kid is
    guessing) is not judged: the options rest 2 s, the friend says 'let's listen again' and the question is read again.
    No penalty, no timer on screen. Not in the speed game (it has its own clock). window.__listen=false turns it off (tests). */
 const LISTEN='בּוֹא נַקְשִׁיב שׁוּב';
 const LS={MAX:4000,REST:2000,FAST:1500,log:[]};FR.listen=LS;LS.line=LISTEN;
 let vS=0;
-/* ---------- #408 the friend reacts to how Oren plays: one short line, at most one reaction per question (one .chs row) ----------
+/* ---------- #408 the friend reacts to how the kid plays: one short line, at most one reaction per question (one .chs row) ----------
    silence: RX.QUIET with no tap and no voice while a question waits -> 'want a hint?', the help button (#54) lights up;
    fast guessing: the listen-first rest below, with its line (LISTEN) -- the same trigger, never a second message;
    hard yesterday (2+ mistakes in that activity), right at the first try today -> once; back after RX.BREAK -> a welcome before the question. */

@@ -1,5 +1,5 @@
 """#710 usage alarms: the owner hears early when the week budget is wasted or about to run out, one fix per alarm.
-Rules (pure, evaluate()): UNDERUSE, IDLE, BEHIND, OVERUSE, STALE, PLAN CHANGED (info only). Inputs: the governor dict
+Rules (pure, evaluate()): UNDERUSE, STOPPED, IDLE, BEHIND, OVERUSE, STALE, PLAN CHANGED (info only). Inputs: the governor dict
 (.runs/governor.json: week_pct, week_reset, need, n_hi, lanes, b, b0, mode, stale_since), the last busy-lane count and the
 usage_hist samples. Sent by the watchdog's usage_tick (watchdog tell + Telegram), each rule at most once per `every_h` hours;
 active alarms are kept in .runs/usage_alarms.json and appended to the governor line (panel + dashboard). Never fixes anything."""
@@ -11,7 +11,8 @@ RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 try: _C = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
 except Exception: _C = {}
 CFG = {"every_h": float(_C.get("usage_alarm_every_h", 3)), "underuse": float(_C.get("usage_underuse_pct", 94)),
-       "idle_min": float(_C.get("usage_idle_min", 60)), "behind_ratio": float(_C.get("usage_behind_ratio", 0.5)),
+       "idle_min": float(_C.get("usage_idle_min", 20)), "stopped_min": float(_C.get("usage_stopped_min", 15)),
+       "behind_ratio": float(_C.get("usage_behind_ratio", 0.5)),
        "behind_h": float(_C.get("usage_behind_h", 3)), "overuse": float(_C.get("usage_overuse_pct", 100))}
 STATE = "usage_alarms.json"
 
@@ -24,34 +25,44 @@ def burn_3h(hist, now, w, reset, cfg):
     if span < 0.85 * cfg["behind_h"] or w < first["week"]: return None    # too little data, or the week reset in between
     return (w - first["week"]) / span
 
-def evaluate(gv, busy, hist, now, st, cfg=CFG):
-    """Pure: -> ([(rule, text, info_only)], new idle/mode state). `st` = {idle_since, mode}. A rule's text names the number and one fix."""
+def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None):
+    """Pure: -> ([(rule, text, info_only)], new idle/mode state). `st` = {idle_since, mode}. A rule's text names the number and one fix.
+    live = (ready issues, busy lanes, lanes) read now from GitHub/lanes (#1067): IDLE uses ONLY this, never the governor file (a stuck pass leaves it stale); None = no IDLE."""
     out, st = [], dict(st or {})
     mode = gv.get("mode")
     if mode and st.get("mode") and mode != st["mode"] and "none" not in (mode, st["mode"]):
         out.append(("PLAN CHANGED", f"The usage buckets changed: {st['mode']} -> {mode}. Fix: none needed, the governor re-plans by itself (info only)", True))
     if mode: st["mode"] = mode
+    if live and live[0] > 0 and live[1] == 0:                    # #1137: nothing runs at all, whatever the lane count says (also 0 lanes)
+        st.setdefault("stopped_since", now)
+        if now - st["stopped_since"] >= cfg["stopped_min"] * 60:
+            out.append(("STOPPED", f"Nothing is running for {(now - st['stopped_since']) / 60:.0f} min while {live[0]} issue(s) are ready ({live[2]} lanes). "
+                                   "Fix: check the governor line and the pass; force lanes with runner.py --lanes-mode <N>", False))
+    elif live is not None: st.pop("stopped_since", None)         # GitHub unreadable (None): the clock stays
+    if live and live[0] > 0 and 0 < live[1] < live[2]:
+        st.setdefault("idle_since", now)
+        if now - st["idle_since"] > cfg["idle_min"] * 60:
+            out.append(("IDLE", f"{live[1]} of {live[2]} lanes busy for {(now - st['idle_since']) / 60:.0f} min while {live[0]} issue(s) are ready. "
+                                "Fix: check the pass (pass.lock), add ready issues, or raise max_core if core issues are waiting", False))
+    else: st.pop("idle_since", None)
     if gv.get("stale_since") is not None:
         out.append(("STALE", f"The usage reading is stale since {time.strftime('%H:%M', time.localtime(gv['stale_since']))}; lanes hold, then drop to the floor. "
                              "Fix: check that the panel is open and writing .runs/usage.json", False))
     W, reset = gv.get("week_pct"), gv.get("week_reset")
-    if W is None or reset is None or gv.get("need") is None or reset <= now: st.pop("idle_since", None); return out, st
+    if W is None or reset is None or gv.get("need") is None or reset <= now: return out, st
     H, b, b0 = (reset - now) / 3600, gv.get("b") or 0.2, gv.get("b0") or 0.0
     n_hi, need, lanes = gv.get("n_hi") or 0, gv["need"], gv.get("lanes") or 0
     full = W + (b * n_hi + b0) * H
     if full < cfg["underuse"]:
         out.append(("UNDERUSE", f"Even at full speed the week ends at {full:.0f}% (< {cfg['underuse']:.0f}%): {cfg['underuse'] - full:.0f}% of the budget will be left over. "
                                 f"Fix: add ready issues (N_hi is {n_hi:.0f} now)", False))
-    proj = W + (b * busy + b0) * H
+    wp = gv.get("week_projected")                          # #1116: the governor's projection from the measured burn
+    if wp is not None: proj, used = wp, f"measured burn b {gv.get('burn_b') or 0:.2f} per lane + base {b0:.2f}%/h"
+    else: proj, used = W + (b * busy + b0) * H, f"prior burn b {b:.2f} per lane + base {b0:.2f}%/h (no fit yet)"
     if proj >= cfg["overuse"]:
-        out.append(("OVERUSE", f"The week is projected to reach {proj:.0f}% before the reset (now {W:.0f}%, {busy} busy lanes). "
-                               "Fix: lower governor_ceiling or park low-priority issues", False))
-    if need > 0 and busy < lanes:
-        st.setdefault("idle_since", now)
-        if now - st["idle_since"] > cfg["idle_min"] * 60:
-            out.append(("IDLE", f"{busy} of {lanes} lanes busy for {(now - st['idle_since']) / 60:.0f} min while {need:.1f}%/h is still to burn. "
-                                "Fix: add ready issues, or raise max_core if core issues are waiting", False))
-    else: st.pop("idle_since", None)
+        out.append(("OVERUSE", f"The week is projected to reach {proj:.0f}% before the reset (now {W:.0f}%, {busy} busy lanes, {used}). " +
+                               ("Fix: lanes are already at the floor; lanes cannot be lowered further, so lower the base burn (owner chats, control sessions) or the model/effort of the work"
+                                if lanes <= (gv.get("n_lo") or 0) else "Fix: lower governor_ceiling or park low-priority issues"), False))   # #1220
     bn = burn_3h(hist, now, W, reset, cfg)
     if need > 0 and bn is not None and bn < cfg["behind_ratio"] * need:
         out.append(("BEHIND", f"Burn over {cfg['behind_h']:.0f} h is {bn:.2f}%/h, below {cfg['behind_ratio'] * 100:.0f}% of the {need:.2f}%/h needed. "
@@ -78,24 +89,25 @@ def line():
     except Exception: return ""
     return " · ALARM: " + " · ".join(d["active"]) if d.get("active") else ""
 
-def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None):
+def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm=None, live=None):
     """Watchdog hook: read governor.json + usage_hist.jsonl, send the due alarms, write usage_alarms.json."""
     now = now or time.time()
     try: gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
-    except Exception: return []
+    except Exception: gv = {}                      # #1067: IDLE needs no governor file
     if hist is None:
         try: hist = [json.loads(l) for l in (RUNS / "usage_hist.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
         except Exception: hist = []
     if busy is None: busy = int((hist[-1].get("busy") or 0)) if hist else 0
     try: d = json.loads((RUNS / STATE).read_text(encoding="utf-8"))
     except Exception: d = {}
-    found, st = evaluate(gv, busy, hist, now, d.get("state"), CFG)
+    found, st = evaluate(gv, busy, hist, now, d.get("state"), CFG, live=live)
     texts, sent = due(found, d.get("sent", {}), now)
     try:
         RUNS.mkdir(exist_ok=True)
         (RUNS / STATE).write_text(json.dumps({"state": st, "sent": sent, "active": active(sent, found, now), "at": now}), encoding="utf-8")
     except OSError as e: log(f"usage alarms not saved: {e!r}")
     for x in texts:
+        if alarm: alarm("USAGE-" + x.split(":")[0].replace(" ", "-"), "", "ALARM (usage): " + x, info=x.startswith("PLAN CHANGED")); continue   # #844: one alarm function
         tell("ALARM (usage): " + x)
         try: (send or __import__("telegram").send)("ALARM (usage): " + x)
         except Exception: pass

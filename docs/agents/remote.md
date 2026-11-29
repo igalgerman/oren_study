@@ -19,6 +19,7 @@ Script: `tools/runner/remote.py start|status|send` (test: `python tools/runner/t
   View: https://claude.ai/code/session_01...?from=cli&m=0
   Resume with: claude --teleport session_01...
   ```
+- Permission mode (#778): `remote.start_command()` always passes `--permission-mode bypassPermissions`. Without it the CLI forwards the owner's settings default (`auto`) to the cloud session and the auto classifier's approval asks go to the owner's phone (16 lanes = many asks). The hook `.claude/hooks/guard.py` and the prompt rules still apply.
 - It needs a real terminal: piped output gives `--cloud requires an interactive terminal`; `--bg --cloud` and
   `-p --cloud "<new task>"` are refused. `remote.py start` therefore runs it in a herdr terminal (`remote-<n>`) and reads the screen.
 - The session starts from the **current commit of the cwd checkout** (it must be on GitHub). Start from the main checkout,
@@ -108,3 +109,16 @@ The watchdog (`tools/runner/interaction_limit.py`) reads `expires_at` hourly and
 1. When the alarm arrives, run in a terminal, once per public repo (renews for 6 months):
    `gh api -X PUT repos/<owner>/<repo>/interaction-limits -f limit=collaborators_only -f expiry=six_months`
 2. Write in the chat "חודש".
+
+## Three repos (#792)
+Repo names live ONLY in `tools/runner/config.toml` (`repo` = INFRA/backlog, `game_repo`, `data_repo`; read through `tools/runner/repos.py`). Unset `game_repo` = one-repo mode, as before.
+`remote.pr_where(n)` looks for `lane/<n>` in INFRA and GAME (both with a PR = error, nothing guessed); a PR in GAME merges there on its `tests` check, and the runner closes the INFRA issue itself with the GAME PR's full URL as proof (a bare `#5` on an INFRA issue is INFRA #5). Workers write `Fixes <infra>#n` (full ref). `ghcache` reads GAME's PRs in the same GraphQL call (no extra call a minute); dirty keys are per repo. Tests: `tools/runner/test_repos.py`.
+
+## Repo access check and cloud environment checklist (#795)
+`tools/runner/repo_access.py` (deterministic, read-only; `python3 tools/runner/repo_access.py` prints OK/MISSING per repo, exit 1 on a miss) runs in the watchdog tick about hourly and **before every cutover step** (#796/#797). It uses only the names in `config.toml` (`repo`, `game_repo`, `data_repo`), so after the rename to `sw-factory` it just runs again; GitHub redirects do not count as access.
+Owner decision 28 Nov: the GitHub App installation and the Claude app have **All repositories** (the agents manage all his projects); the check reports the mode (`all` / `selected`) and needs at least the 3 plan repos.
+Three paths, each checked alone: (1) the bots' App token (read + push; an answer without `permissions` = `app-write: unverified`, never a block), (2) the Claude GitHub app (installation mode or repo list, read as the owner because `user/installations` needs a user token; if GitHub refuses it the line says `claude-app: unverified`, mode `unknown`, no alarm, and path (2) rests on (3)), (3) the GitHub token inside the cloud environment: a cloud session runs `python3 tools/runner/repo_access.py probe` (a WRITE check per repo, `git push --dry-run` of a throwaway ref, because public repos pass a read check with no token; prints `CLOUD_PROBE {...}` with the writable repos, names only) and the orchestrator stores that line with `python3 tools/runner/repo_access.py record "<line>"`; no probe younger than 48 h = "unverified" (reported, no alarm), a probe without the repo = MISSING.
+Per repo it also reports (never a secret value): visibility, branch rule (required check `tests`, admins included; HTTP 404 = rule removed = MISSING, the proof #797 needs; other errors = unverified), auto-merge, interaction-limit days left (alarm under 14), `DEPLOY_ENABLED` on in exactly one repo, and secret NAMES in GAME (`CLOUDFLARE_API_TOKEN`, `KID_NAME`). `LOG_READ_KEY` is a Pages secret and a cloud-environment variable, not a GitHub secret: it is covered by the existing "missing in the cloud environment" path above.
+A miss = one Hebrew line (orchestrator + Telegram) naming the repo and the exact item, once per change (not per tick; recovery clears it). A missing ACCESS item stops cloud starts for that repo only (state `.runs/repo_access.json`, `repo_access.blocked`). No popup, no approval ask.
+Cloud environment checklist (owner part, one to-do item in #895): claude.ai/code > Settings > Environments > the runner's environment: (a) its GitHub token / repository access covers All repositories (or at least INFRA, GAME, DATA by name); (b) environment variables: `LOG_READ_KEY` present; (c) Network access unchanged; Save. Then the next check turns green by itself.
+Tests: `tools/runner/test_repo_access.py`.

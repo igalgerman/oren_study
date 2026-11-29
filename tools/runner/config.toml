@@ -1,8 +1,12 @@
 # Issue runner config. Edit here when the repo moves.
-repo = "igalgerman/oren_study"   # gh --repo
+repo = "igalgerman/oren_study"   # INFRA: backlog + runner (gh --repo); #796 renames it factory: change ONLY this line
+game_repo = "igalgerman/learn-quest"    # #792: GAME repo, game PRs open here; unset/empty = one-repo mode
+route_to_game = false   # #1122: issues route to GAME only when true (#796 part D turns it on at the cutover); false = all issues start in INFRA
+data_repo = "igalgerman/family-vault"   # #792: DATA repo (private)
 remote = "origin"
 branch = "main"
 model = "sonnet"
+git_email = "4981680+igalgerman@users.noreply.github.com"   # #889: the only address sessions commit with (GitHub e-mail privacy push-block)
 local_lanes = 0                 # #133: worker windows on this PC (owner 26 Nov: 0, the PC froze; all workers in the cloud)
 remote_lanes = 6                # #133: cloud sessions (tools/runner/remote.py); a local lane busy + a remote slot free -> the worker runs in the cloud
 # #239/#705 usage governor: cloud lanes follow the remaining WEEK budget evenly, re-planned every pass (panel writes .runs/usage.json); the 5h window is only a cap
@@ -10,35 +14,71 @@ governor_stop = 99              # 5h at/above this %: no new run (week-only plan
 governor_reserve = 5            # owner reserve %: week ceiling C = 99 - reserve, released over the last governor_reserve_release_h hours
 governor_reserve_release_h = 12
 governor_5h_cap = 97            # lanes never plan the 5h window past this % (a cap, not a goal)
-governor_ceiling = 16           # sanity ceiling against bugs only
+governor_ceiling = 24           # sanity ceiling against bugs only (owner 28 Nov, #937: 16 -> 24)
+burn_b0_dt_squared = false      # #1256: true = old floor-branch base burn (gaps weighted by dt squared)
+governor_inputs_fix = true       # #1220: false = the old governor inputs (weighted fit, remote-only busy, stale file -> remote_lanes, no ai_ready.json)
+burn_fit_min_points = 3         # #988: week-% the week must move after the reset before burn_fit fits (priors until then)
+freeze_usage_sample = true     # #1269: while frozen the watchdog adds a usage sample every 10 min (false = off)
+governor_floor = 1              # #1134/#1260: while work is ready the lane count never ends below this by day (last step); 0 at night 23-07 Israel when over the weekly budget (governor_night_zero = false turns that off); the week hard stops still apply
 governor_week_stop = 97         # #698 owner 28 Nov: week at/above this %: no new run (runs in flight finish) until the weekly reset
-express_lanes = 2               # #72: extra lanes for issues labelled express (owner-approved), on top of the local + remote lanes (26 Nov: 2, two express P0s at once)
-max_core = 5                    # owner 28 Nov: keep 5 until sync+rebuild-before-review lands
+ai_governor = true              # #1137 break-glass: false = no AI overlay on the lane plan (the core plan + your --lanes-mode override alone)
+express_lanes = 4               # #72: extra lanes for break-glass express issues (#1261), on top of the local + remote lanes (26 Nov: 2; owner 28 Nov #918: 4, speed)
+express_break_glass = ["P0"]      # #1261: express issues count inside the governor lane number; only an express issue with one of these labels gets the extra express lane and may start at 0 lanes / on a stop (empty list = none)
+max_core = 8                    # owner 28 Nov (#950): first keep 5 (#828), then "Yes, 8" in the chat
+model_start_limit = 10          # #1259: model starts per issue (all restart paths, kept on disk); at the limit: parked (blocked + manual) + one alarm; 0 = off
+merge_ok_hold = true            # #1259: a PR waiting for the owner's merge-OK is held for its head (no retry loop); false = the old retry next pass
 worktree_prefix = "C:/work/Oren_study/wt-"
 bash = "C:/Program Files/Git/bin/bash.exe"   # Git Bash (not WSL's bash)
 extra_path = "/c/work/Oren_study/bin"        # python3 shim
 main_checkout = "C:/work/Oren_study/a"   # fast-forwarded after each integrate and every sync_minutes by the watchdog
 sync_minutes = 3
+# game_checkout = "C:/work/Oren_study/game"   # #854: local GAME checkout; set it to start the mirror (tools/split/mirror.py); unset = mirror off
 stuck_hours = 2
+pass_lock_max_min = 10          # #1067: the watchdog ends a runner pass that holds pass.lock longer than this
+usage_idle_min = 20             # #1067: IDLE alarm (live ready issues + busy lanes) after this long
+dead_minutes = 20               # #841: a cloud session with no sign of life (comment, commit, branch, status change) this long goes back to the queue
+nudge_minutes = 30              # #1057: a cloud worker silent this long gets ONE nudge; dead after nudge + nudge_grace_minutes (restart once, then an owner push)
+nudge_grace_minutes = 15
 park_minutes = 30               # a worker/reviewer waiting for the owner this long: issue parked (blocked + ready-for-human), lane freed, windows stay open
 hc = "C:/Users/97254/AppData/Local/Programs/herdr-core/hc.exe"   # herdr CLI; if missing the runner falls back to hidden `claude -p`
 parent = ""                     # herdr terminal that gets the notes (e.g. "t2g"); empty = the terminal that started run.cmd
 
 # give each worker/reviewer its own tab in the Herdr app
 # Herdr space where worker/reviewer tabs open (by name)
-herdr_space = "oren-workers"   # #25: worker/review windows, kept out of the main space
-control_space = "oren"           # #140/#25: the ONE main space: tabs orchestrator, inbox, inspector (tools/orchestrator.cmd, recover.cmd, the watchdog); runner + watchdog have no tab
+herdr_space = "sw-factory workers"   # #25: worker/review windows, kept out of the main space
+control_space = "sw-factory"           # #140/#25: the ONE main space: tabs orchestrator, inbox, inspector (tools/orchestrator.cmd, recover.cmd, the watchdog); runner + watchdog have no tab
+herdr_space_old = ["oren-workers", "Oren workers"]   # #1211: names tried when the space above is not found (renamed spaces)
+control_space_old = ["oren", "Oren control"]
 recover_issue = 138              # #140: recover reports what it did in one comment on this issue (freeze/recover epic)
 
 # acting observer (observer.py, rules only), run by the watchdog every N minutes
 observer_minutes = 10   # 0 = off
 ai_observer_minutes = 60   # #203: AI observer (ai_observer.py, headless Sonnet, read-only), findings to the orchestrator; 0 = off
+ai_observer_period_h = 3   # #1265: the cloud observer task runs every N hours; silence note, owner item and PC fallback fire only after 1.5 x N h
 ai_observer_where = "cloud"     # #289: "cloud" = an hourly cloud scheduled task posts on the ai-observer issue, the watchdog relays it (no claude on the PC); "local" = headless run here
+progress_alarm_min = 60          # #891: ready work + no merge/PR/commit/close/RESULT this many minutes -> Telegram to the owner (progress_alarm.py)
+# progress_quiet_hours = "23-7"   # #891: local hours with no no-progress alarm (default: none)
 canary_minutes = 60              # #538: at most one canary run (canary.py) per this many minutes
 status_minutes = 10             # #306: cloud desks (desks.py): pinned links + live status every N min; keep-alive of the two cloud sessions; 0 = off
 desk_probe_hours = 12           # #306: a PING to each cloud desk this often; no answer -> a new session
 retro_hour = 23                 # #219: nightly retro + handoff (nightly.py, headless Sonnet, read-only) at this local hour; 0 = off
 retro_where = "cloud"           # #289: "cloud" = a nightly cloud scheduled task opens 'Daily retro <date>'; the watchdog only writes the handoffs; "local" = headless run here
+executor_queue = "C:/work/Oren_study/executor_queue.md"   # #863: private task table, format in docs/roles/executor_queue.md
+orch_notes_batch = true         # #1216: non-urgent notes to the orchestrator go in ONE message per interval (false = each at once)
+orch_notes_minutes = 30         # #1216: that interval; owner answers/questions, STUCK, P0, ALARM, NEEDS YOU are never held
+handoff_max_lines = 80          # #923: a role state file over this is refused by handoff.py save
+handoff_wait_min = 5            # #923: recover.py refresh waits this long for the role to write its state file
+handoff_alarm_min = 30             # #1213: over the limit or unreadable this long = a red alarm to the owner (hourly repeat)
+handoff_busy_patterns = ["running in the background", "\\d+ (background )?(tasks?|agents?) running"]   # #923: screen text = a background task or agent is still running
+handoff_auto = true             # #924: the watchdog refreshes a control session by itself when its context is long (false = off)
+handoff_context_tokens = 150000 # #924, #1213 (was 300000): refresh at this many tokens in context (newest assistant line of the transcript)
+handoff_idle_s = 180            # #924: hc status done/idle and the screen unchanged this long
+handoff_overdue_idle_s = 20     # #1213: over the limit 30+ min (handoff_alarm_min): status done/idle this long is enough (screen redraws and owner chat <2 min ago aside); never mid-turn
+handoff_owner_facing = ["inspector", "inbox"]   # #1213: the owner gets ONE Telegram line before one of these restarts fresh (over the limit 30+ min)
+handoff_hard_tokens = 250000    # #1262: at this size the refresh is forced at the next turn end (busy guesses and owner quiet do not hold it; the handoff is saved first)
+handoff_overdue_force = true    # #1262: false = turns the forcing back (over 30 min / hard size then wait for the busy and quiet checks again)
+handoff_owner_quiet_min = 20    # #924: the owner wrote nothing to the session for this long
+handoff_every_h = 4             # #924: at most one refresh per role per this many hours
 inspector_handoff = "C:/work/Oren_study/INSPECTOR_HANDOFF.md"   # #219: the nightly run refreshes its UPDATE section
 pregen = false   # #325: voice pregen runs in GitHub Actions after each deploy (deploy_in_ci); the PC never starts it
 deploy_in_ci = true             # #192: deploy + voice pregen run in GitHub Actions (.github/workflows/deploy.yml); false = the runner deploys from the PC with .env
@@ -54,10 +94,12 @@ github_app_id = 5939551
 github_app_installation_id = 186191764
 github_app_key = "C:/Users/97254/.oren/app.pem"
 
+alert_repeat_minutes = 180      # #844: the same watchdog alarm (rule + subject) at most once per this many minutes; the next one carries a count
+gh_cache_alert_minutes = 10        # #1098: gh-cache failing is told only after this many minutes of failure (or backoff 8 min); recovered only after that
+
 # #710 usage alarms (usage_alarms.py): each rule fires at most once per usage_alarm_every_h hours
 usage_alarm_every_h = 3
 usage_underuse_pct = 94         # UNDERUSE: week + (b*N_hi + b0)*H below this = budget left over even at full speed
-usage_idle_min = 60             # IDLE: need > 0 while busy lanes < lanes for longer than this
 usage_behind_ratio = 0.5        # BEHIND: actual burn over usage_behind_h below this share of need
 usage_behind_h = 3
 usage_overuse_pct = 100         # OVERUSE: projected week % at the reset at or above this
@@ -66,4 +108,46 @@ usage_overuse_pct = 100         # OVERUSE: projected week % at the reset at or a
 owner_login = "igalgerman"
 bot_logins = ["oren-study-bot", "oren-study-bot[bot]"]
 # Before this time an ANSWERED line / owner-answer record written by the owner login still counts (PR #807 moved control lines to the App bot); after it only the bot counts.
+owner_q_alarm_min = 10          # #912: a queued owner-answer record still stuck after this many minutes -> ONE alarm
+owner_q_archive_max = 100       # #912: more than this many comments in the pinned questions issue -> every answered question moves to the archive issue (also: answered and older than 30 days)
 trust_since = "2026-11-28T12:28:45Z"
+
+# #890 control-session heartbeat (control_health.py): error screen / approval prompt / frozen session -> Telegram + inspector note
+control_health = true           # false = off
+control_approval_min = 3        # a blocked status or a permission dialog held this long
+control_frozen_min = 30         # status working AND the screen unchanged this long
+control_error_patterns = ["limit reached", "usage limit", "rate.?limit", "overloaded", "api error", "please run /login", "(login|session|token|authentication) (has )?expired", "invalid api key", "credit balance is too low"]   # regexes on the last 12 screen lines
+
+# #872 owner console mirror (console_mirror.py): open questions + notices go to the console API (D1, #869) on watchdog ticks (changed, and at least every 10 min).
+# keys + url: ~/.oren/console.json {"url", "push_key", "read_key"} (outside the repo). console_answers = false: mirror only (shadow, the way back); true (#971): new D1 answers are pulled into qwin.answer and a chat answer needs the card's 10 min undo.
+console_answers = true
+console_project = "oren"
+# #887 console messages (console.py): the owner's confirmed new tasks / notes to the inspector from the chat. false = shadow (queued rows wait,
+# nothing is sent to any session); true = delivered with hc send (a project without `inbox` below gets its issue created, label needs-triage).
+console_msgs = false
+
+# #1215 sub-agents of the orchestrator/inbox/inspector run on this model (CLAUDE_CODE_SUBAGENT_MODEL at launch). "" = off (old behaviour).
+# The executor is not forced (a task that names Opus must get Opus); its role file says Sonnet by default, no Fable.
+control_subagent_model = "sonnet"
+
+# #955 usage per entity: true = a control session is also found by its session id (.runs/control_sessions.json history) and meta lines are skipped; false = the old attribution only.
+usage_attribution = true
+
+# #1128 model + effort of each control session. EVERY restart path reads this when it starts one (recover.start_control: watchdog refresh,
+# closed or finished tab, recover.cmd, orchestrator.cmd). effort "" = no --effort flag (the session default). A change is logged in .runs/handoff.log.
+[control_models]
+orchestrator = { model = "sonnet", effort = "" }       # the owner decides; unchanged until he is asked
+inbox = { model = "sonnet", effort = "" }
+inspector = { model = "sonnet", effort = "medium" }
+executor = { model = "sonnet", effort = "medium" }     # Opus only for a task that names it (docs/roles/EXECUTOR.md)
+
+# #895 owner to-do list: projects and their repos (owner_todo.py). A project's repo from projects.toml is added automatically (infra = that one);
+# list here the repos that are not in the registry yet. Adding a project = one block.
+# #887: `inbox` = the session that files this project's tasks from the console chat; none = the watchdog creates the issue itself.
+[projects.infra]
+inbox = "inbox"
+[projects.game]
+inbox = "inbox"
+repos = ["igalgerman/learn-quest"]
+[projects.data]
+repos = ["igalgerman/family-vault"]

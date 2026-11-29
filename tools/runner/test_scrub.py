@@ -50,13 +50,9 @@ os.environ.pop("PRIVATE_NAMES_FILE"); os.environ.pop("PRIVATE_NAMES")
 print("ok names + status line")
 
 # ---------- 3: R.run with a fake gh ----------
-bin_ = T / "bin"; bin_.mkdir()
+import fakegh   # #1161: works on Windows too; the guard in runner.run refuses the real gh
 rec = T / "calls.jsonl"
-fake = bin_ / "gh"
-fake.write_text(f"#!{sys.executable}\nimport json, sys\nstdin = sys.stdin.read() if '-' in sys.argv[1:] else ''\n"
-                f"open({str(rec)!r}, 'a', encoding='utf-8').write(json.dumps({{'argv': sys.argv[1:], 'stdin': stdin}}, ensure_ascii=False) + '\\n')\nprint('ok')\n")
-fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
-os.environ["PATH"] = str(bin_) + os.pathsep + os.environ["PATH"]
+bin_ = fakegh.install(rec)
 R.CFG["extra_path"] = str(bin_)
 def last():
     return json.loads(rec.read_text(encoding="utf-8").splitlines()[-1])
@@ -91,8 +87,8 @@ print("ok R.run with a fake gh")
 # ---------- 5: no names file: ONE warning per day ----------
 (T / "home" / "private_names.txt").unlink()
 said = []; t0 = 1_800_000_000
-assert S.warn_once(t0, said.append) and not S.warn_once(t0 + 3600, said.append) and said == ["privacy scrub: no names file"]
-assert S.warn_once(t0 + 86400 * 2, said.append) and len(said) == 2, "a new day warns again"
+assert S.warn_once(t0, said.append) and not S.warn_once(t0 + 1800, said.append) and said == ["privacy scrub: no names file"]
+assert S.warn_once(t0 + 86400 * 2, said.append) and len(said) == 2, "an hour later it warns again"
 assert "no names file" in (Path(os.environ["RUNNER_RUNS"]) / "privacy_scrub.log").read_text(encoding="utf-8")
 (T / "home" / "private_names.txt").write_text(f"{LAT}\n{HEB}\n", encoding="utf-8")
 print("ok warning once a day")
@@ -131,4 +127,48 @@ assert ("issue", "edit", "8", "--title", "the kid here") in calls and any(c[:3] 
 assert W.privacy_tick(now + 60, cache2, fake_gh) == 0, "once per 10 min"
 assert "sweep fixed 2" in S.status_line()
 print("ok sweep")
+# #876: require() is loud when the list is empty and never shows names
+import subprocess
+try: S.require([]); raise SystemExit("require([]) must raise")
+except RuntimeError as e: assert "PRIVATE_NAMES" in str(e)
+assert S.require(["Secretname"]) == 1
+env = {k: v for k, v in os.environ.items() if k not in ("PRIVATE_NAMES", "PRIVATE_NAMES_FILE")}
+nofile = str(T / "none.txt")
+r = subprocess.run([sys.executable, str(Path(S.__file__)), "require"], env={**env, "PRIVATE_NAMES_FILE": nofile}, capture_output=True, text=True)
+assert r.returncode != 0 and "PRIVATE_NAMES" in r.stderr, r
+r = subprocess.run([sys.executable, str(Path(S.__file__)), "require"], env={**env, "PRIVATE_NAMES_FILE": nofile, "PRIVATE_NAMES": "Secretname,שםסודי"}, capture_output=True, text=True)
+assert r.returncode == 0 and "Secretname" not in r.stdout + r.stderr and "שםסודי" not in r.stdout + r.stderr, r
+print("ok require")
+# ---------- #1161: the shared guard refuses the real gh under tests ----------
+import subprocess as _sp
+assert not R.real_gh_blocked(["gh", "issue", "list"], {"PATH": str(bin_) + os.pathsep + os.environ["PATH"]}), "a fake gh in a temp dir is fine"
+assert "BLOCKED" in R.real_gh_blocked(["gh", "issue", "list"], {"PATH": ""}), "no gh in PATH / a real one: refused"
+assert not R.real_gh_blocked(["git", "status"], {"PATH": ""}), "only gh is guarded"
+_real_run = _sp.run
+try:
+    _sp.run = lambda *a, **k: None
+    assert not R.real_gh_blocked(["gh", "x"], {"PATH": ""}), "a test that patches subprocess.run cannot reach gh"
+finally: _sp.run = _real_run
+os.environ["PATH"] = os.environ["PATH"].replace(str(bin_) + os.pathsep, ""); R.CFG["extra_path"] = ""
+try: R.run(["gh", "issue", "list"]); raise SystemExit("the real gh must be refused")
+except RuntimeError as e: assert "#1161" in str(e)
+print("ok real gh guard")
+
+# the fake is what RUNS: a temp dir holding only the fake gh (gh.cmd on Windows), a real gh further down PATH (outside the temp dir)
+import shutil as _sh
+real_dir = Path(tempfile.mkdtemp(prefix="real-gh-", dir=str(Path(__file__).parent)))
+try:
+    if os.name == "nt": _sh.copy(sys.executable, real_dir / "gh.exe")     # CreateProcess would pick this gh.exe over gh.cmd
+    else:
+        (real_dir / "gh").write_text("#!/bin/sh\necho REAL\n"); (real_dir / "gh").chmod(0o755)
+    rec2 = T / "calls2.jsonl"
+    fake_dir = fakegh.install(rec2)
+    assert sorted(p.suffix for p in fake_dir.glob("gh.*")) in ([".cmd"], []) and (os.name != "nt" or (fake_dir / "gh.cmd").exists())
+    os.environ["PATH"] = str(fake_dir) + os.pathsep + str(real_dir) + os.pathsep + os.environ["PATH"].replace(str(fake_dir) + os.pathsep, "")
+    assert R.test_gh_path(["gh"], os.environ).startswith(str(fake_dir)), "the guard resolves the temp-dir fake"
+    rc, out = R.run(["gh", "issue", "comment", "1161", "--body", "guard-1161"])
+    assert rc == 0 and out.strip() == "ok", (rc, out)
+    assert "guard-1161" in rec2.read_text(encoding="utf-8"), "the fake got the call: the real gh did not run"
+finally: _sh.rmtree(real_dir, ignore_errors=True)
+print("ok fake gh runs, not the real one further down PATH")
 print("all scrub tests ok")

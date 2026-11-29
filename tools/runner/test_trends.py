@@ -41,6 +41,10 @@ f3 = T.findings(more("2026-11-26 08:40:00 #22: BLOCKED: x", "2026-11-26 08:41:00
 assert "x" not in f3["repeats"]                                     # one issue retried 3 times is not a pattern
 # #302: the new runner reasons give stable keys
 assert T.reason_key("merge step failed: no open PR for issue #12") == "merge step failed: no open PR for issue #n"
+# #973: waiting for the owner's merge-OK (Tier R label) is never a repeated runner failure
+fo = T.findings(more(*[f"2026-11-26 08:4{i}:00 #{90+i}: BLOCKED: merge step failed: PR #{i}: PR has label {l}" for i, l in enumerate(("no-automerge",) * 3)]), ev, iss, now)
+assert not any("label" in k for k in fo["repeats"]) and fo["repeats"] == f["repeats"], fo["repeats"]
+assert "label" not in fo["summary"], fo["summary"]
 print("ok trends")
 # #357: failed passes show in the summary; a rate-limit SKIPPED pass is not a runner failure
 fp = T.findings(log + "\n2026-11-26 08:30:00 pass: FAILED HTTP 500\n2026-11-26 08:31:00 pass: SKIPPED rate limit (retry after 09:00)", ev, iss, now)

@@ -1,0 +1,251 @@
+# Tests for the automatic control-session refresh (#924), fake hc, fake clock, fixture transcripts: python tools/runner/test_handoff_auto.py
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+os.environ["OREN_TEST"] = "1"
+import calendar, json, sys, time
+from pathlib import Path
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import handoff as H, recover as RC
+
+NOW = 1_800_000_000.0
+def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t))
+def asst(inp=1, cc=0, cr=0, side=False, t=NOW - 3600):
+    return json.dumps({"type": "assistant", "isSidechain": side, "timestamp": iso(t), "message": {"usage": {"input_tokens": inp, "cache_creation_input_tokens": cc, "cache_read_input_tokens": cr, "output_tokens": 9}}})
+def user(text, t, meta=False, tool=False):
+    c = [{"type": "tool_result", "content": "x"}] if tool else text
+    return json.dumps({"type": "user", "isMeta": meta, "timestamp": iso(t), "message": {"content": c}})
+def write(p, lines): p.parent.mkdir(parents=True, exist_ok=True); p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+with tempfile.TemporaryDirectory() as t:
+    t = Path(t)
+    # ---- context_tokens
+    f = t / "a.jsonl"
+    write(f, [asst(1, 2, 3), asst(100, 0, 0, side=True)])
+    assert H.context_tokens(f) == 6, "sum of the newest main-chain line; the sidechain line is ignored"
+    write(f, [asst(10, 20, 300000), json.dumps({"type": "system", "subtype": "compact_boundary", "compactMetadata": {"preTokens": 507000}}), asst(5, 6, 7)])
+    assert H.context_tokens(f) == 18, "after a compaction the small number"
+    write(f, [asst(1, 1, 1), "{broken json", asst(2, 2, 2) + "x"])
+    assert H.context_tokens(f) == 3, "broken lines skipped"
+    assert H.context_tokens(t / "nope.jsonl") is None
+    sub = t / "s" / "subagents" / "x.jsonl"; write(sub, [asst(9)])
+    assert H.context_tokens(sub) is None, "a subagent transcript is not the main chain"
+    write(f, [asst(1)] + [user("x" * 1000, NOW)] * 400 + [asst(4)])
+    assert H.context_tokens(f) == 4, "reads only the tail of a big file"
+    # ---- owner_last
+    write(f, [user("hello", NOW - 7200), user("<hc from=inspector> x", NOW - 60), user("", NOW - 30, tool=True), user("meta", NOW - 20, meta=True)])
+    assert abs(H.owner_last(f) - (NOW - 7200)) < 1, "hc, tool results and meta lines are not the owner"
+    write(f, [asst(1)]); assert H.owner_last(f) is None
+
+    # ---- refresh_due: every condition alone blocks
+    ok = dict(tokens=400000, threshold=300000, status="done", status_ms=300000, idle_s=180, screen_still_s=200, owner_age_min=30, quiet_min=20)
+    assert H.refresh_due(**ok) == ""
+    for k, v in dict(tokens=1000, status="working", status_ms=1000, screen_still_s=10, owner_age_min=5, busy="busy", locked=True,
+                     last_refresh_age_h=1, retry_in_s=60, disabled=True).items():
+        assert H.refresh_due(**{**ok, k: v}), f"{k} must block"
+
+    # ---- tick
+    root = t / "proj"; runs = t / "runs"; runs.mkdir()
+    cwd = {r: f"/w/{r}" for r in RC.CONTROL}
+    # note: tokens=400000 is also over the default hard size (250k, #1262); Env turns that off with handoff_hard_tokens: 0
+    def setup(tokens=400000, owner_min_ago=60, roles=("inspector",)):
+        sess = {}
+        for r in roles:
+            sess[r] = {"session": f"s-{r}", "cwd": cwd[r], "started": 1}
+            write(H.transcript_path(root, cwd[r], f"s-{r}"), [user("go", NOW - owner_min_ago * 60), asst(tokens)])
+        return sess
+    class Env:
+        def __init__(self, sess, state="done", ms=400000, screen="same", busy="", frozen=False, locked=False, rc=0, roles=("inspector",)):
+            self.__dict__.update(locals()); self.told, self.logs, self.refreshed, self.mem = [], [], [], {}; self.cfg = {"handoff_hard_tokens": 0}   # hard size off unless a test turns it on (#1262)
+            self.sf = runs / "handoff.json"
+        def d(self, now):
+            return dict(roles=list(RC.CONTROL), live={r: "addr-" + r for r in self.roles}, cfg=self.cfg, now=now, sessions=self.sess, root=root, cwd=lambda r: cwd[r],
+                        known={}, classify=lambda p, k: "other", get=lambda a: {"status": {"state": self.state}, "status_ms": now * 1000 - self.ms}, read=lambda a: self.screen,
+                        busy=lambda *a: self.busy, frozen=self.frozen, locked=self.locked, refresh=self.refresh, tell=lambda to, x: self.told.append((to, x)),
+                        log=self.logs.append, state_file=self.sf, mem=self.mem)
+        def refresh(self, role, force=False): self.refreshed.append(role); return self.rc, f"refresh {role}"
+        def run(self, now): return H.tick(self.d(now))
+    def due_env(**k):
+        sess = setup(roles=k.get("roles", ("inspector",)))
+        e = Env(sess, **k); e.run(NOW - 400)    # first tick: records the screen hash
+        return e
+    e = due_env(); e.run(NOW); assert e.refreshed == ["inspector"], "long + idle + quiet -> exactly one refresh"
+    assert any("refreshed inspector at 400k tokens" in l for l in e.logs)
+    e = Env(setup()); e.run(NOW); assert not e.refreshed, "screen not seen unchanged for 180 s yet"
+    e = due_env(); e.sess = setup(owner_min_ago=5); e.run(NOW); assert not e.refreshed, "owner message 5 min ago"
+    e = due_env(); e.screen = "typing"; e.run(NOW); assert not e.refreshed, "screen changed"
+    e = due_env(state="working"); e.run(NOW); assert not e.refreshed, "status working"
+    e = due_env(busy="executor has a running task in its queue", roles=("executor",)); e.sess = setup(roles=("executor",)); e.run(NOW); assert not e.refreshed, "running row"
+    e = due_env(); sub = H.transcript_path(root, cwd["inspector"], "s-inspector").with_suffix("") / "subagents" / "a.jsonl"; write(sub, [asst(1)])
+    os.utime(sub, (time.time() - 120, time.time() - 120)); e.run(time.time()); assert not e.refreshed, "subagent transcript changed 2 min ago"
+    e = due_env(); e.sf.write_text(json.dumps({"inspector": NOW - 3600}), encoding="utf-8"); e.run(NOW); assert not e.refreshed, "refreshed 1 h ago"
+    e = due_env(); e.sf.write_text("{}", encoding="utf-8"); e.frozen = True; e.run(NOW); assert e.refreshed == ["inspector"], "#1279: frozen does not block the refresh"
+    e = due_env(); e.sf.write_text("{}", encoding="utf-8"); e.locked = True; e.run(NOW); assert not e.refreshed, "recover lock blocks"
+    e = due_env(ms=60000); e.sf.write_text("{}", encoding="utf-8"); e.run(NOW); assert not e.refreshed, "#1279: status changed 60 s ago (epoch -> age) blocks"
+    e = due_env(roles=("orchestrator", "inbox")); e.sess = setup(roles=("orchestrator", "inbox")); e.run(NOW - 400); e.run(NOW)
+    assert e.refreshed == ["orchestrator"], "two roles due -> one per tick"
+    e.sf.write_text("{}", encoding="utf-8"); e.run(NOW + 1); assert e.refreshed == ["orchestrator", "inbox"] or e.refreshed == ["orchestrator", "orchestrator"]
+    e = due_env(); e.run(NOW); e2 = Env(setup(tokens=1000)); e2.run(NOW); assert not e2.refreshed, "short context"
+    # ---- #1213: a busy session that never goes quiet: the log names the blocker; over the limit 30+ min = refresh at the next turn end
+    e = Env(setup(owner_min_ago=5)); e.run(NOW - 3000)
+    assert any("not refreshed: screen changed lately" in l and "inspector" in l for l in e.logs), "the blocking reason is logged per role"
+    n = len(e.logs); e.run(NOW - 2990); assert len(e.logs) == n, "the same reason is logged once"
+    e = Env(setup(owner_min_ago=25), ms=60000); e.run(NOW - 3000)
+    for i in range(0, 1700, 60): e.screen = f"redraw {i}"; e.run(NOW - 2900 + i)
+    assert not e.refreshed, "over the limit < 30 min: still waits for a still screen + owner quiet"
+    for i in range(0, 1500, 60): e.screen = f"redraw {i}"; e.run(NOW - 1200 + i)
+    assert e.refreshed and set(e.refreshed) == {"inspector"}, "over the limit 30+ min: refreshed although the screen keeps redrawing"
+    e = Env(setup(owner_min_ago=25), state="working"); e.run(NOW - 3000)
+    for i in range(0, 2600, 60): e.screen = f"r{i}"; e.run(NOW - 2900 + i)
+    assert not e.refreshed, "never mid-turn, however long over the limit"
+    e = Env(setup(owner_min_ago=25), busy="a background task is running"); e.run(NOW - 3000)
+    for i in range(0, 2600, 60): e.screen = f"r{i}"; e.run(NOW - 2900 + i)
+    assert e.refreshed and set(e.refreshed) == {"inspector"}, "#1262: over the limit 30+ min is refreshed at the turn end although the busy guess says busy (status is done)"
+    e = Env(setup(owner_min_ago=25), busy="a background task is running"); e.cfg["handoff_overdue_force"] = False; e.run(NOW - 3000)
+    for i in range(0, 2600, 60): e.screen = f"r{i}"; e.run(NOW - 2900 + i)
+    assert not e.refreshed, "#1262 switch handoff_overdue_force=false: a busy session is not refreshed (old behaviour)"
+    # #1262: a hard upper size forces the refresh at once (not 30 min), busy or owner chat aside; never mid-turn; the refresh saves the handoff (refresh() = recover refresh)
+    def hard_env(**k):
+        sess = {"inspector": {"session": "s-inspector", "cwd": cwd["inspector"], "started": 1}}
+        write(H.transcript_path(root, cwd["inspector"], "s-inspector"), [user("go", NOW - 300), asst(300000)])
+        e = Env(sess, **k); e.cfg = {}; e.sf = runs / "h1262.json"; return e   # default hard size 250k, own state file
+    e = hard_env(busy="a background task is running", ms=60000); e.run(NOW); assert e.refreshed == ["inspector"], "hard size: forced although busy, owner chat 5 min ago, status only 60 s"
+    e = hard_env(state="working"); e.run(NOW); assert not e.refreshed, "hard size: never mid-turn"
+    e = hard_env(busy="a background task is running", rc=3); e.sf = runs / "h1262b.json"; e.run(NOW); assert e.refreshed == ["inspector"] and any("failed" in l for l in e.logs), "hard size: handoff not saved -> nothing killed, failure logged, backoff"
+    e.refreshed.clear(); e.run(NOW + 60); assert not e.refreshed, "after a failed save: backoff, no loop"
+    # ---- #1213: an owner-facing role over the limit 30+ min: ONE Telegram line first, the refresh at a later tick; other roles are not announced
+    def owner_env(role, tg_ret=7):
+        e = Env(setup(owner_min_ago=25, roles=(role,)), ms=60000, roles=(role,)); e.tgs = []; e.sf = runs / f"own-{role}-{tg_ret}.json"
+        def tg(text): e.tgs.append((text, len(e.refreshed))); return tg_ret
+        orig = e.d
+        e.d = lambda now: {**orig(now), "tg": tg}
+        e.run(NOW - 3000)
+        for i in range(0, 1700, 60): e.screen = f"redraw {i}"; e.run(NOW - 2900 + i)
+        assert not e.refreshed and not e.tgs, "under 30 min: no line, no refresh"
+        for i in range(0, 1500, 60): e.screen = f"redraw {i}"; e.run(NOW - 1200 + i)
+        return e
+    e = owner_env("inspector")
+    assert len(e.tgs) == 1 and e.tgs[0][1] == 0, "the owner is told exactly once, before the refresh"
+    assert e.refreshed and set(e.refreshed) == {"inspector"}, "and the refresh follows"
+    assert any("told the owner inspector restarts fresh" in l and "sent id=7" in l for l in e.logs)
+    ti = next(i for i, l in enumerate(e.logs) if "told the owner inspector" in l); ri = next(i for i, l in enumerate(e.logs) if "refreshed inspector" in l)
+    assert ti < ri, "the line is logged before the refresh"
+    e = owner_env("inspector", tg_ret=0); assert len(e.tgs) == 1 and any("NOT sent" in l for l in e.logs), "a failed send is logged, not retried every tick"
+    e = owner_env("executor"); assert not e.tgs and set(e.refreshed) == {"executor"}, "not owner-facing: refreshed, no owner line"
+
+    # ---- #1213: the CONTEXT-OVER alarm reaches the owner: the Telegram result is logged; not sent -> a loud second alarm
+    def over(tg):
+        al, lg = [], []
+        r = H.over_alarm("inspector", "inspector context over 150k for 31 min, not refreshed", tg, lambda rule, subj, text, info=False: al.append((rule, subj, text, info)), lg.append)
+        return r, al, lg
+    r, al, lg = over(lambda text: 42)
+    assert r == 42 and lg == ["handoff: CONTEXT-OVER inspector telegram sent id=42"] and [a[0] for a in al] == ["CONTEXT-OVER"], "sent: id logged, one alarm"
+    r, al, lg = over(lambda text: 0)
+    assert r == 0 and lg == ["handoff: CONTEXT-OVER inspector telegram NOT sent"], "not sent is logged"
+    assert [a[0] for a in al] == ["CONTEXT-OVER", "CONTEXT-OVER-NOT-SENT"] and "NOT sent" in al[1][2] and al[1][3] is False, "not sent: loud fallback alarm that says so"
+    def boom(text): raise OSError("x")
+    r, al, lg = over(boom); assert r == 0 and len(al) == 2, "a Telegram exception counts as not sent"
+
+    e = Env(setup())
+    d = e.d(NOW); d["cfg"] = {"handoff_auto": False}; assert H.tick(d) == "" and not e.refreshed, "handoff_auto=false"
+
+    # ---- failures: backoff 1 h, 2 h, alarm after 2, off until a manual refresh works
+    e = due_env(rc=3); e.run(NOW); assert e.refreshed == ["inspector"] and not e.told
+    e.run(NOW + 1800); assert len(e.refreshed) == 1, "backoff 1 h"
+    e.run(NOW + 3700); assert len(e.refreshed) == 2, "retry after 1 h"
+    assert len([x for x in e.told if "HANDOFF ALARM" in x[1]]) == 1 and e.told[-1][0] == "orchestrator", "alarm after 2 failures (the orchestrator for the inspector)"
+    e.run(NOW + 3700 + 3 * 3600 * 10); assert len(e.refreshed) == 2, "off after 2 failures"
+    st = json.loads(e.sf.read_text()); assert st["_auto"]["inspector"]["disabled"]
+    st["inspector"] = NOW + 3700 + 3 * 3600 * 10 - 10000; e.sf.write_text(json.dumps(st))   # a manual refresh that worked
+    e.rc = 0; e.run(NOW + 3700 + 3 * 3600 * 10 + 6 * 3600); assert len(e.refreshed) == 3, "manual refresh worked: auto is back"
+    # success: the state keeps the role time written by refresh()
+    e = due_env(roles=("orchestrator",)); e.sess = setup(roles=("orchestrator",)); e.run(NOW - 400); e.run(NOW)
+    assert e.refreshed == ["orchestrator"]
+
+    # ---- find_transcript: hand-started session
+    hand = t / "hand"; hp = H.transcript_path(hand, "/w/x", "old"); write(hp, [user(RC.EXECUTOR_PROMPT, NOW - 100), asst(1)])
+    import usage_entities as UE
+    known = {"executor": RC.EXECUTOR_PROMPT, "inbox": RC.INBOX_PROMPT}
+    os.utime(hp, (NOW - 100, NOW - 100))
+    assert H.find_transcript("executor", {}, hand, "/w/x", NOW, known, UE.classify) == hp
+    assert H.find_transcript("inbox", {}, hand, "/w/x", NOW, known, UE.classify) is None, "first prompt is another role"
+    assert H.find_transcript("executor", {}, hand, "/w/x", NOW + 1000, known, UE.classify) is None, "not changed in the last 10 min"
+
+    # ---- --session-id in the argv, control_sessions.json written
+    for r in RC.CONTROL:
+        cw, argv = RC.control_argv(r, "/mc", "/pd", session_id="uuid-1")
+        assert argv[argv.index("--session-id") + 1] == "uuid-1" and "oren-" + r in argv and argv[-1].startswith(RC.HANDOFF_LINE.split("{")[0])
+    assert "--session-id" not in RC.control_argv("inbox", "/mc", "/pd")[1]
+    RC.record_session(runs, "inbox", "uuid-1", "/mc", now=5)
+    assert json.loads((runs / "control_sessions.json").read_text())["inbox"] == {"session": "uuid-1", "cwd": "/mc", "started": 5, "history": ["uuid-1"]}
+    RC.record_session(runs, "inbox", "uuid-2", "/mc", now=6)
+    assert json.loads((runs / "control_sessions.json").read_text())["inbox"]["history"] == ["uuid-1", "uuid-2"], "#955: old sessions are kept"
+    assert H.slug(r"C:\work\Oren_study\a") == "C--work-Oren-study-a"
+
+    # ---- #1087: a usage alarm on a control role requests the same refresh (no token threshold; owner quiet 2 min is enough)
+    import usage_entities as UE2
+    rows = [{"entity": "inspector", "day_pct": 12.0, "week_pct": 1.0, "issue": None}, {"entity": "orchestrator", "day_pct": 5.0, "week_pct": 1.0, "issue": None},
+            {"entity": "governor", "day_pct": 9.0, "week_pct": 1.0, "issue": None}]
+    assert UE2.control_over_limit(rows) == ["inspector"], "control role over its share (governor and roles under the limit are not refreshed)"
+    sfr = runs / "req.json"
+    H.request_refresh(sfr, "inspector", NOW - 300); H.request_refresh(sfr, "inspector", NOW - 200)
+    assert json.loads(sfr.read_text())["_req"]["inspector"] == NOW - 300, "a pending request is kept, not renewed"
+    def req_env(tokens=1000, owner_min_ago=3, request=True, **k):
+        sess = setup(tokens=tokens, owner_min_ago=owner_min_ago)
+        e = Env(sess, **k); e.sf = runs / f"h-{id(e)}.json"
+        if request: H.request_refresh(e.sf, "inspector", NOW - 500)
+        e.run(NOW - 400); return e
+    e = req_env(); e.run(NOW); assert e.refreshed == ["inspector"], "alarm -> request -> refresh although the context is short and the owner wrote 3 min ago"
+    assert "_req" not in json.loads(e.sf.read_text()) or "inspector" not in json.loads(e.sf.read_text()).get("_req", {}), "request cleared after the refresh"
+    e.run(NOW + 10); assert e.refreshed == ["inspector"], "no double refresh"
+    e = req_env(request=False); e.run(NOW); assert not e.refreshed, "no request, short context: nothing"
+    e = req_env(owner_min_ago=1); e.run(NOW); assert not e.refreshed, "owner wrote 1 min ago: wait for the gap"
+    e = req_env(state="working"); e.run(NOW); assert not e.refreshed, "not idle: wait"
+    e = req_env(rc=3); e.run(NOW); assert e.refreshed == ["inspector"] and json.loads(e.sf.read_text())["_req"]["inspector"], "no handoff saved: nothing killed, request stays for the retry"
+    e.run(NOW + 60); assert len(e.refreshed) == 1, "backoff after a failed handoff"
+    e = req_env(); e.sf.write_text(json.dumps({"inspector": NOW - 100, "_req": {"inspector": NOW - 500}})); e.run(NOW)
+    assert not e.refreshed, "a request older than the last refresh is stale"
+    # ---- #1087: the inspector's cwd is the parent folder: every command in the messages is an absolute path
+    cwd_i, argv_i = RC.control_argv("inspector", "/work/repo", "/pd", session_id="u")
+    assert cwd_i == "/work" and "/work/repo/tools/runner/handoff.py" in argv_i[-1] and "restarted" in argv_i[-1], "fresh prompt: absolute handoff path + say you restarted"
+    for r in RC.CONTROL:
+        assert "restarted" in RC.control_argv(r, "/work/repo", "/pd")[1][-1]
+    msgs = []
+    d = dict(hc=lambda *a: (msgs.append(a), (0, ""))[1], find=lambda r: {"address": "a", "status": "done"}, start=lambda r: 0, live_file=t / "nolive.md", queue="", patterns=None,
+             wait_min=0.01, now=time.time, sleep=lambda s: None, tell=lambda *a: None, log=lambda m: None, state_file=t / "x.json", handoff_py="/work/repo/tools/runner/handoff.py", state_dir="/work/repo/tools/runner/.runs/roles")
+    RC.refresh("inspector", d)
+    sent = [a[2] for a in msgs if a[0] == "send"][0]
+    assert "/work/repo/tools/runner/handoff.py save inspector" in sent and "/work/repo/tools/runner/.runs/roles/inspector-state.md" in sent, "HANDOFF NOW works from any folder"
+    # ---- #1213: the limit is 150k (config.toml), the watchdog checks every tick, a red alarm after 30 min, the numbers are written for the status line + dashboard
+    import tomllib
+    assert tomllib.loads((Path(H.__file__).parent / "config.toml").read_text(encoding="utf-8"))["handoff_context_tokens"] == 150000
+    def env13(tokens, roles=("inbox",), **k):
+        e = Env(setup(tokens=tokens, roles=roles), roles=roles, **k); e.alarms = []; e.sf = runs / f"h13-{id(e)}.json"; return e
+    def run13(e, now, cfg=None):
+        dd = e.d(now); dd["cfg"] = cfg or {}; dd["alarm"] = lambda role, text: e.alarms.append((role, text)); return H.tick(dd)
+    for tk, want in ((149_999, []), (150_000, ["inbox"]), (160_000, ["inbox"])):
+        e = env13(tk); run13(e, NOW - 400); run13(e, NOW); assert e.refreshed == want, (tk, e.refreshed)
+    e = env13(160_000); run13(e, NOW, {"handoff_auto": False}); assert not e.refreshed and not e.sf.exists(), "the switch turns it all off"
+    # numbers for the status line / dashboard
+    e = env13(120_000); run13(e, NOW); st = json.loads(e.sf.read_text()); assert st["_ctx"] == {"inbox": 120_000} and st["_ctx_limit"] == 150_000
+    # over the limit but never idle (busy): refresh never happens; after 30 min a red alarm, then at most hourly; a refresh that works clears it
+    e = env13(160_000, busy="subagent running")
+    run13(e, NOW); assert not e.refreshed and not e.alarms
+    run13(e, NOW + 29 * 60); assert not e.alarms, "29 min is not yet"
+    run13(e, NOW + 31 * 60); assert len(e.alarms) == 1 and e.alarms[0][0] == "inbox" and "over 150k" in e.alarms[0][1], e.alarms
+    run13(e, NOW + 60 * 60); assert len(e.alarms) == 1, "not again within the hour"
+    run13(e, NOW + 95 * 60); assert len(e.alarms) == 2
+    e.sess = setup(tokens=1000, roles=("inbox",)); run13(e, NOW + 100 * 60); run13(e, NOW + 200 * 60); assert len(e.alarms) == 2, "back under the limit: quiet"
+    # context unreadable (no transcript known) = the same alarm, never silent
+    e = Env({}, roles=("inbox",)); e.alarms = []; e.sf = runs / "h13-unread.json"
+    run13(e, NOW); run13(e, NOW + 31 * 60); assert len(e.alarms) == 1 and "cannot be read" in e.alarms[0][1], e.alarms
+    # inbox: a hand-started session idle for hours, first prompt not the role's, found by its name (the 'no transcript found' fix)
+    hand2 = t / "hand2"; ip = H.transcript_path(hand2, "/w/inbox", "ib")
+    write(ip, [json.dumps({"type": "custom-title", "customTitle": "oren-inbox"}), user("a new idea", NOW - 7200), asst(5)])
+    os.utime(ip, (NOW - 7200, NOW - 7200))
+    assert H.find_transcript("inbox", {}, hand2, "/w/inbox", NOW, known, UE.classify) == ip
+    assert H.find_transcript("inspector", {}, hand2, "/w/inbox", NOW, known, UE.classify) is None
+    os.utime(ip, (NOW - 3 * 86400, NOW - 3 * 86400))
+    assert H.find_transcript("inbox", {}, hand2, "/w/inbox", NOW, known, UE.classify) is None, "older than a day: not this session"
+    # #1213: the inspector role doc says: no recurring cron unless the owner asks
+    doc = (Path(__file__).resolve().parents[2] / "docs" / "roles" / "INSPECTOR_HANDOFF.template.md").read_text(encoding="utf-8")
+    assert "creates no recurring cron" in doc and "unless the owner asks" in doc
+print("test_handoff_auto: ok")

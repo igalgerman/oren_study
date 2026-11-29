@@ -113,7 +113,7 @@ const path = require('path');
   now += 31000; c0 = calls.length; await fc('/'); ok('over budget: nothing more today', calls.length === c0);
   // daily KV write budget (#68): TTS writes stop at the budget, family saves never do
   const DK = 'ttsday:' + new Date().toISOString().slice(0, 10);
-  // #36: the background (queue, pregen) leaves the last 100 of the day to the game, so a sentence Oren meets is still made
+  // #36: the background (queue, pregen) leaves the last 100 of the day to the game, so a sentence the kid meets is still made
   kv.set(DK, '499'); { const st2 = JSON.parse(kv.get('ttsq')); st2.n = 0; kv.set('ttsq', JSON.stringify(st2)); }
   await f('/api/tts/queue', { method: 'POST', body: JSON.stringify(['תַּקְצִיב א', 'תַּקְצִיב ב', 'תַּקְצִיב ג']) });
   now += 31000; c0 = calls.length; await fc('/');
@@ -234,6 +234,300 @@ const path = require('path');
   const ld = await (await f('/api/tts/listen/data?marks')).json();
   ok('listen data: queue, votes, marks', ld.choose[0].w === 'אחדות' && ld.sample.length === 1 && ld.votes['אחדות'].v === 'אחאדות' && ld.votes['אחדות'].half[0] === 'אחדות' && ld.votes['אחדות'].note === 'כמעט' && ld.marks.length === 2 && ld.marks[0].w[0] === 'שלום' && ld.marks[0].note === 'הטעמה' && !ld.marks[0].ok && ld.marks[1].ok === true && !!ld.sid);
   env.SAVES.put = put0;
+  // #885 owner console in the Claude chat: /mcp + OAuth (email code), one-time card code, sort/collapse (fake D1 + fake mail API)
+  { const { DatabaseSync } = require('node:sqlite'); const sq = new DatabaseSync(':memory:');
+    const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = sq.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: sq.prepare(sql).all(...a) }; }, async first() { return sq.prepare(sql).get(...a) || null; } }; };
+    const cenv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_SIGN_KEY: 'sign-1', CONSOLE_OWNER_EMAIL: 'owner@secret.example', CONSOLE_MAIL_KEY: 'mailkey-secret' };
+    const mails = []; let mailOk = true; const keepFetch = globalThis.fetch;
+    globalThis.fetch = async (u, o) => { mails.push({ u: String(u), o }); return new Response('{}', { status: mailOk ? 200 : 500 }); };
+    const w = (u, o, e) => m.default.fetch(new Request('https://oren.test' + u, o), e || cenv);
+    const form = o => ({ method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(o).toString() });
+    const b64u = b => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const verifier = 'v'.repeat(50), challenge = b64u(require('crypto').createHash('sha256').update(verifier).digest());
+    const lastCode = () => /: (\d{6})/.exec(JSON.parse(mails[mails.length - 1].o.body).subject)[1];
+    const RU = 'https://claude.ai/api/mcp/auth_callback';
+    const mcp = (tok, method, params, e) => w('/mcp', { method: 'POST', headers: { 'content-type': 'application/json', ...(tok ? { authorization: 'Bearer ' + tok } : {}) }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }, e);
+    // metadata + 401 with WWW-Authenticate
+    const pr = await (await w('/.well-known/oauth-protected-resource')).json(), as = await (await w('/.well-known/oauth-authorization-server')).json();
+    ok('console oauth: metadata (protected resource, S256, registration)', pr.resource === 'https://oren.test/mcp' && as.code_challenge_methods_supported[0] === 'S256' && !!as.registration_endpoint && !!as.token_endpoint);
+    const r401 = await mcp(null, 'ping'); ok('console /mcp: no token -> 401 with WWW-Authenticate', r401.status === 401 && /resource_metadata=/.test(r401.headers.get('www-authenticate')));
+    ok('console /mcp: bad token -> 401', (await mcp('nope', 'ping')).status === 401);
+    ok('console /mcp: no CONSOLE_SIGN_KEY -> 401, authorize off', (await mcp('x', 'ping', {}, { ...cenv, CONSOLE_SIGN_KEY: undefined })).status === 401 && (await w('/oauth/register', { method: 'POST', body: '{}' }, { ...cenv, CONSOLE_SIGN_KEY: undefined })).status === 503);
+    // registration + authorize page: one button, no address field
+    ok('console oauth: registration refuses a bad redirect', (await w('/oauth/register', { method: 'POST', body: JSON.stringify({ redirect_uris: ['http://evil.example/cb'] }) })).status === 400);
+    const cl = await (await w('/oauth/register', { method: 'POST', body: JSON.stringify({ redirect_uris: [RU] }) })).json();
+    const authz = async () => { const p = await (await w('/oauth/authorize?' + new URLSearchParams({ response_type: 'code', client_id: cl.client_id, redirect_uri: RU, code_challenge: challenge, code_challenge_method: 'S256', state: 'st1' }))).text(); return /name="txn" value="(\w+)"/.exec(p); };
+    { const p = await (await w('/oauth/authorize?' + new URLSearchParams({ response_type: 'code', client_id: cl.client_id, redirect_uri: RU, code_challenge: challenge, code_challenge_method: 'S256' }))).text();
+      ok('console oauth: authorize page = one button "שלח לי קוד", no address field, no address', /שלח לי קוד/.test(p) && !/type="(email|text)"/.test(p) && !/<input(?![^>]*hidden)/.test(p) && !p.includes('secret.example')); }
+    ok('console oauth: unknown redirect_uri refused', (await w('/oauth/authorize?' + new URLSearchParams({ response_type: 'code', client_id: cl.client_id, redirect_uri: 'https://evil.example/', code_challenge: challenge, code_challenge_method: 'S256' }))).status === 400);
+    const send = async txn => w('/oauth/authorize', form({ txn, step: 'send' })), check = (txn, code) => w('/oauth/authorize', form({ txn, step: 'check', code }));
+    // wrong code, then the 6th attempt with the right one
+    { const txn = (await authz())[1]; const s = await send(txn); const bodyS = await s.text();
+      ok('console oauth: code mailed to the secret address via the mail API; never shown', mails.length === 1 && /api\.resend\.com/.test(mails[0].u) && JSON.parse(mails[0].o.body).to[0] === 'owner@secret.example' && mails[0].o.headers.authorization === 'Bearer mailkey-secret' && !bodyS.includes('secret.example') && !bodyS.includes(lastCode()));
+      ok('console oauth: the code is stored hashed only', !JSON.stringify(sq.prepare('SELECT * FROM con_txn').all()).includes(lastCode()));
+      const good = lastCode(), bad = good === '000000' ? '111111' : '000000';
+      for (let i = 0; i < 5; i++) await check(txn, bad);
+      const six = await check(txn, good); ok('console oauth: the 6th attempt is refused even with the right code', six.status === 403 && sq.prepare('SELECT used FROM con_txn WHERE id=?').get(txn).used === 0); }
+    // expired code
+    { const txn = (await authz())[1]; await send(txn); sq.prepare('UPDATE con_txn SET code_exp=? WHERE id=?').run(Date.now() - 1, txn);
+      ok('console oauth: an expired code is refused', (await check(txn, lastCode())).status === 403); }
+    // good login: code -> redirect with auth code -> token (PKCE)
+    mails.length = 0; sq.exec('DELETE FROM con_mail');
+    const txn = (await authz())[1]; await send(txn);
+    const wrong = await check(txn, lastCode() === '123456' ? '654321' : '123456'); ok('console oauth: wrong code -> error page, no redirect', wrong.status === 200 && /קוד שגוי/.test(await wrong.text()));
+    const good = await check(txn, lastCode()); const loc = new URL(good.headers.get('location') || 'https://x.test/');
+    ok('console oauth: right code redirects to the registered uri with code + state', good.status === 302 && loc.origin + loc.pathname === RU && loc.searchParams.get('state') === 'st1' && !!loc.searchParams.get('code'));
+    ok('console oauth: a used code cannot be used again', (await check(txn, lastCode())).status === 400);
+    const tk = o => w('/oauth/token', form({ client_id: cl.client_id, redirect_uri: RU, ...o }));
+    ok('console oauth: token refuses a wrong PKCE verifier', (await tk({ grant_type: 'authorization_code', code: loc.searchParams.get('code'), code_verifier: 'w'.repeat(50) })).status === 400);
+    ok('console oauth: ...and the auth code is burnt by that try', (await tk({ grant_type: 'authorization_code', code: loc.searchParams.get('code'), code_verifier: verifier })).status === 400);
+    const t2 = (await authz())[1]; await send(t2); const l2 = new URL((await check(t2, lastCode())).headers.get('location'));
+    const tok = await (await tk({ grant_type: 'authorization_code', code: l2.searchParams.get('code'), code_verifier: verifier })).json();
+    ok('console oauth: token issued (30 days), only hashes in D1', !!tok.access_token && tok.expires_in === 30 * 86400 && !JSON.stringify(sq.prepare('SELECT * FROM con_tokens').all()).includes(tok.access_token));
+    ok('console /mcp: valid token -> initialize + ping', (await (await mcp(tok.access_token, 'initialize', {})).json()).result.serverInfo.name === 'oren-console' && (await mcp(tok.access_token, 'ping')).status === 200);
+    const rf = await (await tk({ grant_type: 'refresh_token', refresh_token: tok.refresh_token })).json();
+    ok('console oauth: refresh gives a new token, the old refresh token is dead', !!rf.access_token && (await tk({ grant_type: 'refresh_token', refresh_token: tok.refresh_token })).status === 400);
+    sq.prepare('UPDATE con_tokens SET exp=? WHERE kind=?').run(Date.now() - 1, 'access'); ok('console /mcp: an expired token -> 401', (await mcp(rf.access_token, 'ping')).status === 401);
+    sq.exec('DELETE FROM con_tokens'); const t3 = (await authz())[1]; await send(t3); const l3 = new URL((await check(t3, lastCode())).headers.get('location'));
+    const T = (await (await tk({ grant_type: 'authorization_code', code: l3.searchParams.get('code'), code_verifier: verifier })).json()).access_token;
+    ok('console oauth: a new CONSOLE_SIGN_KEY revokes every token', (await mcp(T, 'ping')).status === 200 && (await mcp(T, 'ping', {}, { ...cenv, CONSOLE_SIGN_KEY: 'sign-2' })).status === 401);
+    // code-request limit: 5 per hour
+    { sq.exec('DELETE FROM con_mail'); let st6; for (let i = 0; i < 6; i++) st6 = (await send((await authz())[1])).status; ok('console oauth: at most 5 code requests per hour (the 6th -> 429)', st6 === 429 && sq.prepare('SELECT COUNT(*) n FROM con_mail').get().n === 5);
+      sq.exec('DELETE FROM con_mail'); mailOk = false; ok('console oauth: mail API failure -> an error page, nothing leaked', (await send((await authz())[1])).status === 502); mailOk = true; }
+    // ----- the card + tools -----
+    const call = async (name, args, tok0) => (await (await mcp(tok0 || T, 'tools/call', { name, arguments: args })).json()).result;
+    const now = Date.now(), H = 36e5;
+    const push = (repo, key, o) => sq.prepare('INSERT INTO questions(repo,key,project,issue,gates,text_he,options,recommended,asked_at) VALUES(?,?,?,?,?,?,?,?,?)').run(repo, key, o.project, o.issue || null, JSON.stringify(o.gates || []), o.text || 'שאלה ' + key, JSON.stringify(o.options || ['כן', 'לא']), o.rec === undefined ? 'כן' : o.rec, o.at);
+    push('igalgerman/a', 'old', { project: 'game', at: now - 5 * H }); push('igalgerman/a', 'new', { project: 'game', at: now - 1 * H });
+    push('igalgerman/a', 'gate2', { project: 'game', at: now - 2 * H, gates: [1, 2] }); push('igalgerman/a', 'gate1', { project: 'game', at: now - 9 * H, gates: [1] });
+    push('igalgerman/c', 'p3', { project: 'learn', at: now - 3 * H, options: [], rec: null });
+    const tl = (await (await mcp(T, 'tools/list')).json()).result.tools, vis = n => tl.find(t => t.name === n)._meta.ui.visibility;
+    ok('console tools: answer_question is app-only, never offered to the model; show_questions is for both', vis('answer_question').join() === 'app' && vis('refresh_questions').join() === 'app' && vis('show_questions').includes('model') && tl.filter(t => t._meta.ui.visibility.includes('model')).map(t => t.name).join() === 'show_questions,show_topics,propose_task,message_inspector');
+    const sh = await call('show_questions', {});
+    const order = sh.structuredContent.questions.map(q => q.key);
+    ok('console card: count in the title and text fallback "מחכה לך (5)"', sh.content[0].text === 'מחכה לך (5)' && sh.structuredContent.count === 5);
+    const srt = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conSortCollapse[\s\S]*?(?=\nfunction conRows)/.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'tools', 'console_part.js'), 'utf8'))[0]))).default;
+    const sv = srt(sh.structuredContent.questions, now); const keys = a => a.map(q => q.key).join();
+    ok('console sort: most gated first, then oldest (one pure function)', keys(sv.open) === 'gate2,gate1,old,p3,new', keys(sv.open));
+    ok('console sort: grouped by project with a count per group, project list for the filter', sv.groups.length === 2 && sv.groups[0].project === 'game' && sv.groups[0].count === 4 && sv.groups[1].project === 'learn' && sv.projects.join() === 'game,learn');
+    push('igalgerman/d', 'z', { project: 'third', at: now }); ok('console projects: a third project appears with no code change', (await call('show_questions', {})).structuredContent.questions.some(q => q.project === 'third'));
+    ok('console sort: answered collapses to one line and leaves the count', (() => { const a = sh.structuredContent.questions.map(q => q.key === 'old' ? { ...q, answer: 'כן', answered_at: now, via: 'x' } : q); const x = srt(a, now); return x.count === 4 && x.answered[0].line === '✓ נענה: כן' && !x.open.some(q => q.key === 'old'); })());
+    ok('console card: a long-answered question drops off the card', srt([{ repo: 'r', key: 'k', answered_at: now - 3 * 864e5, answer: 'a', gates: [] }], now).answered.length === 0);
+    // one-time codes
+    const rr = async () => (await (await mcp(T, 'resources/read', { uri: 'ui://console/questions.html' })).json()).result.contents[0];
+    const c1 = await rr(), c2 = await rr(); const code1 = /__CODE__="([0-9a-f]{48})"/.exec(c1.text)[1], code2 = /__CODE__="([0-9a-f]{48})"/.exec(c2.text)[1];
+    ok('console card: ui:// resource, RTL Hebrew, fresh code on every render', c1.mimeType === 'text/html;profile=mcp-app' && /dir="rtl"/.test(c1.text) && /מחכה לך/.test(c1.text) && code1 !== code2 && /viewport/.test(c1.text) && /overflow-x:hidden/.test(c1.text));
+    ok('console card: ⭐ מומלץ, details fold, free-text only without options are in the card script', /⭐ מומלץ/.test(c1.text) && /פרטים נוספים/.test(c1.text) && /textarea/.test(c1.text) && /setInterval\(/.test(c1.text) && /30000/.test(c1.text));
+    const wire = [JSON.stringify(tl), JSON.stringify(sh), JSON.stringify(await call('refresh_questions', {})), JSON.stringify(await (await mcp(T, 'tools/list')).json())];
+    ok('console code: the card code is in no tool text, structuredContent or tools/list', wire.every(x => !x.includes(code1) && !x.includes(code2)));
+    const ans = (code, o) => call('answer_question', { repo: 'igalgerman/a', key: 'new', answer: 'כן', code, ...o });
+    const cnt = () => sq.prepare('SELECT COUNT(*) n FROM questions WHERE answered_at IS NOT NULL').get().n;
+    { const r1 = await ans(); ok('console answer: a missing code writes nothing, plain error', r1.isError && cnt() === 0 && !/[0-9a-f]{48}/.test(JSON.stringify({ c: r1.content, s: r1.structuredContent })));
+      ok('console answer: a wrong code writes nothing', (await ans('f'.repeat(48))).isError && cnt() === 0);
+      sq.prepare('UPDATE con_otc SET exp=? WHERE hash=(SELECT hash FROM con_otc LIMIT 1)').run(Date.now() - 1); const left = sq.prepare('SELECT COUNT(*) n FROM con_otc').get().n;
+      ok('console answer: an expired code writes nothing', left >= 1 && (await (async () => { sq.exec('DELETE FROM con_otc'); return ans(code1); })()).isError && cnt() === 0); }
+    const c3 = await rr(); const code3 = /__CODE__="(\w+)"/.exec(c3.text)[1];
+    const bad = await ans(code3, { answer: 'אולי' }); ok('console answer: an answer outside the options writes nothing (and burns the code)', bad.isError && cnt() === 0);
+    const c4 = /__CODE__="(\w+)"/.exec((await rr()).text)[1];
+    const g1 = await ans(c4); ok('console answer: a valid call writes via=chat-card, first wins', !g1.isError && JSON.stringify(sq.prepare("SELECT answer,via FROM questions WHERE key='new'").get()) === '{"answer":"כן","via":"chat-card"}');
+    ok('console answer: returns a fresh code to the card only (_meta), not in text or structuredContent', /^[0-9a-f]{48}$/.test(g1._meta.code) && !JSON.stringify([g1.content, g1.structuredContent]).includes(g1._meta.code));
+    const g2 = await ans(g1._meta.code, { answer: 'לא' }); ok('console answer: a second answer gets "כבר נענה (via, time)" and the first stays', g2.isError && /^כבר נענה \(chat-card, /.test(g2.content[0].text) && sq.prepare("SELECT answer FROM questions WHERE key='new'").get().answer === 'כן' && !!g2._meta.code);
+    ok('console answer: a used code cannot be replayed', (await ans(g1._meta.code, { key: 'old' })).isError && cnt() === 1);
+    const fr = await ans(g2._meta.code, { repo: 'igalgerman/c', key: 'p3', answer: 'טקסט חופשי' }); ok('console answer: free text works when a question has no options', !fr.isError && sq.prepare("SELECT answer FROM questions WHERE key='p3'").get().answer === 'טקסט חופשי');
+    // ----- #895 owner to-do list: endpoints, one card for questions + to-dos, tap, migration -----
+    { const tenv = { ...cenv, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
+      const td = (u, o, k, m) => w('/api/console/' + u, { method: m || 'POST', headers: { 'x-console-key': k === undefined ? 'pk' : k }, ...(o ? { body: JSON.stringify(o) } : {}) }, tenv);
+      const row = (k, o) => ({ key: k, project: 'infra', repo: 'igalgerman/a', issue: 895, kind: 'step', title_he: 'סוד ' + k, steps_he: ['א', 'ב'], check: '', ...o });
+      const n0 = (await call('show_questions', {})).structuredContent.count;
+      ok('todo api: a push without the key / with the read key is forbidden', (await td('todo', row('t1'), '')).status === 403 && (await td('todo', row('t1'), 'rk')).status === 403 && (await td('todos', null, 'pk', 'GET')).status === 403);
+      ok('todo api: more than 3 steps, a bad kind or a bad check is refused', (await td('todo', row('t1', { steps_he: ['1', '2', '3', '4'] }))).status === 400 && (await td('todo', row('t1', { kind: 'x' }))).status === 400 && (await td('todo', row('t1', { check: 'a b' }))).status === 400);
+      ok('todo api: push creates, a second push updates the text and does not duplicate', (await (await td('todo', row('t1'))).json()).created === true && (await (await td('todo', row('t1', { title_he: 'חדש' }))).json()).created === false && sq.prepare("SELECT COUNT(*) n FROM todos WHERE key='t1'").get().n === 1 && sq.prepare("SELECT title_he t FROM todos WHERE key='t1'").get().t === 'חדש');
+      await td('todo', row('t2', { repo: 'igalgerman/c', project: 'learn', check: 'secret:X' })); await td('todo', row('infra:igalgerman.a:s', { slug: 1 })); await td('todo', row('infra:igalgerman.c:s', { repo: 'igalgerman/c' }));
+      ok('todo api: the same slug in two repos is two rows (keys unique across repos)', sq.prepare("SELECT COUNT(*) n FROM todos WHERE key LIKE '%:s'").get().n === 2);
+      const lst = await (await td('todos', null, 'rk', 'GET')).json();
+      ok('todo api: list with the read key; steps come back as an array; the reserved column "check" works', lst.todos.length === 4 && Array.isArray(lst.todos[0].steps_he) && lst.todos.some(x => x.check === 'secret:X'));
+      const sh2 = await call('show_questions', {}), v2 = sh2.structuredContent;
+      ok('todo card: N counts questions AND to-dos, the title says so', v2.count === n0 + 4 && sh2.content[0].text === 'מחכה לך (' + (n0 + 4) + ')', v2.count);
+      const wr = await rr();
+      ok('todo card: groups by project incl. to-dos, filter chips, steps list and ONE button "עשיתי" are in the card script', /עשיתי/.test(wr.text) && /class="st"/.test(wr.text) && /tap_todo/.test(wr.text) && /conFilter/.test(wr.text));
+      const srt2 = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conSortCollapse[\s\S]*?(?=\nfunction conTodoRows)/.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'tools', 'console_part.js'), 'utf8'))[0]))).default;
+      const gr = srt2(v2.questions, Date.now()); ok('todo card: grouped by project with a count per group, to-dos next to questions', gr.groups.find(g => g.project === 'learn').items.some(q => q.todo) && gr.groups.find(g => g.project === 'infra').items.some(q => q.todo));
+      ok('todo card: a done to-do collapses to one "✓ title" line and leaves the count', (() => { const a = v2.questions.map(q => q.key === 't1' ? { ...q, answered_at: Date.now(), answer: q.text_he } : q); const x = srt2(a, Date.now()); return x.count === gr.count - 1 && x.answered.some(l => l.line === '✓ חדש'); })());
+      const tl2 = (await (await mcp(T, 'tools/list')).json()).result.tools;
+      ok('todo tool: tap_todo is app-only, never offered to the model', tl2.find(t => t.name === 'tap_todo')._meta.ui.visibility.join() === 'app');
+      const tap = async (key, repo, code) => call('tap_todo', { repo: repo || 'igalgerman/a', key, code: code || /__CODE__="(\w+)"/.exec((await rr()).text)[1] });
+      const bt = await tap('t1', 'igalgerman/a', 'f'.repeat(48)); ok('todo tap: a wrong code writes nothing', bt.isError && sq.prepare("SELECT status s FROM todos WHERE key='t1'").get().s === 'open');
+      const t1 = await tap('t1'); ok('todo tap: no check -> the owner confirms with one tap (done_by owner)', !t1.isError && JSON.stringify(sq.prepare("SELECT status,done_by FROM todos WHERE key='t1'").get()) === '{"status":"done","done_by":"owner"}');
+      const t2 = await tap('t2', 'igalgerman/c'); ok('todo tap: with a check it stays open and waits for the check (tap_at set)', !t2.isError && t2.structuredContent.checking === true && sq.prepare("SELECT status,tap_at FROM todos WHERE key='t2'").get().status === 'open' && sq.prepare("SELECT tap_at t FROM todos WHERE key='t2'").get().t > 0);
+      ok('todo tap: a closed item is a plain error, nothing reopened', (await tap('t1')).isError && sq.prepare("SELECT status s FROM todos WHERE key='t1'").get().s === 'done');
+      ok('todo api: a done row is never reopened by a push', (await (await td('todo', row('t1', { title_he: 'שוב' }))).json()).created === false && sq.prepare("SELECT status s,title_he t FROM todos WHERE key='t1'").get().s === 'done' && sq.prepare("SELECT title_he t FROM todos WHERE key='t1'").get().t === 'חדש');
+      ok('todo api: the check closes an item (done_by check), once', (await (await td('todo-done', { key: 't2', status: 'done', done_by: 'check' })).json()).changed === true && (await (await td('todo-done', { key: 't2', status: 'done', done_by: 'check' })).json()).changed === false && sq.prepare("SELECT done_by d FROM todos WHERE key='t2'").get().d === 'check');
+      ok('todo api: a seeded-done row is created as done', (await td('todo', row('t3', { status: 'done', done_by: 'check' }))).status === 200 && sq.prepare("SELECT status s,done_by d FROM todos WHERE key='t3'").get().d === 'check');
+      const fresh = new DatabaseSync(':memory:'); const mig = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0004_todos.sql'), 'utf8'); fresh.exec('CREATE TABLE questions(repo,key,project);CREATE TABLE notices(repo,project);INSERT INTO questions VALUES(\'r\',\'k\',NULL)'); fresh.exec(mig); fresh.exec(mig);
+      ok('todo migration 0004: runs twice, creates todos, old rows get the infra project', fresh.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='todos'").get().n === 1 && fresh.prepare('SELECT project p FROM questions').get().p === 'infra'); }
+    // ----- #971 a chat answer that did not come from his own tap shows on the card with undo + אשר (the safeguard) -----
+    { const tenv = { ...cenv, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
+      const pd = (o, k, m) => w('/api/console/pending', { method: m || 'POST', headers: { 'x-console-key': k === undefined ? 'pk' : k }, ...(o ? { body: JSON.stringify(o) } : {}) }, tenv);
+      const prow = (k, o) => ({ repo: 'igalgerman/a', key: k, answer: 'כן', quote: 'הוא אמר כן', at: Date.now(), until: Date.now() + 6e5, state: 'pending', ...o });
+      const nq = () => sq.prepare('SELECT COUNT(*) n FROM questions WHERE answered_at IS NOT NULL').get().n, q0 = nq();
+      ok('pending api: no key, the read key or a bad body is refused', (await pd(prow('p1'), '')).status === 403 && (await pd(prow('p1'), 'rk')).status === 403 && (await pd(null, 'pk', 'GET')).status === 403
+        && (await pd(prow('p1', { quote: '' }))).status === 400 && (await pd(prow('p1', { state: 'weird' }))).status === 400 && (await pd(prow('p1', { repo: 'bad repo' }))).status === 400);
+      ok('pending api: a push creates the row, a second push of the same key is one row', (await pd(prow('p1'))).status === 200 && (await pd(prow('p1', { quote: 'שוב' }))).status === 200 && sq.prepare("SELECT COUNT(*) n FROM pending_answers WHERE key='p1'").get().n === 1);
+      const lst = await (await pd(null, 'rk', 'GET')).json();
+      ok('pending api: the read key lists the pending rows with their decision (none yet)', lst.pending.length === 1 && lst.pending[0].key === 'p1' && lst.pending[0].decision == null && lst.pending[0].repo === 'igalgerman/a');
+      const sp1 = (await call('show_questions', {})).structuredContent; const wr1 = await rr();
+      ok('pending card: the pending answer is in the card data (not counted as a question) and the card script shows "נרשמה תשובה", בטל and אשר',
+        sp1.pending.length === 1 && sp1.pending[0].quote === 'שוב' && /נרשמה תשובה/.test(wr1.text) && /בטל/.test(wr1.text) && /אשר/.test(wr1.text) && /decide_answer/.test(wr1.text) && /דק/.test(wr1.text));
+      const tl2 = (await (await mcp(T, 'tools/list')).json()).result.tools;
+      ok('pending tool: decide_answer is app-only, never offered to the model', tl2.find(t => t.name === 'decide_answer')._meta.ui.visibility.join() === 'app' && !tl2.filter(t => t._meta.ui.visibility.includes('model')).some(t => t.name === 'decide_answer'));
+      const code0 = async () => /__CODE__="([0-9a-f]{48})"/.exec((await rr()).text)[1];
+      const dec = (code, o) => call('decide_answer', { repo: 'igalgerman/a', key: 'p1', decision: 'undo', code, ...o });
+      const dcol = () => sq.prepare("SELECT decision d FROM pending_answers WHERE key='p1'").get().d;
+      { const r1 = await dec(); ok('pending decide: a missing, wrong or used code writes nothing', r1.isError && dcol() == null && (await dec('f'.repeat(48))).isError && dcol() == null); }
+      ok('pending decide: an unknown decision or row writes nothing', (await dec(await code0(), { decision: 'maybe' })).isError && dcol() == null && (await dec(await code0(), { key: 'nope' })).isError && dcol() == null);
+      const d1 = await dec(await code0()); ok('pending decide: a valid tap stores the decision, returns a fresh code to the card only, never touches the questions', !d1.isError && dcol() === 'undo' && /^[0-9a-f]{48}$/.test(d1._meta.code) && !JSON.stringify([d1.content, d1.structuredContent]).includes(d1._meta.code) && nq() === q0);
+      const d2 = await dec(d1._meta.code, { decision: 'approve' }); ok('pending decide: the first decision wins, a second is a plain error', d2.isError && dcol() === 'undo');
+      ok('pending api: the watchdog sees the decision', (await (await pd(null, 'rk', 'GET')).json()).pending[0].decision === 'undo');
+      ok('pending api: a state push (undone / final / closed) removes the row from the card and the list', (await pd({ repo: 'igalgerman/a', key: 'p1', state: 'undone' })).status === 200 && (await (await pd(null, 'rk', 'GET')).json()).pending.length === 0 && (await call('show_questions', {})).structuredContent.pending.length === 0);
+      ok('pending decide: a row that is no longer pending takes no decision', (await dec(await code0(), { decision: 'approve' })).isError && dcol() === 'undo');
+      ok('pending api: a closed row is never re-opened by a push', (await pd(prow('p1', { state: 'pending' }))).status === 200 && (await (await pd(null, 'rk', 'GET')).json()).pending.length === 0);
+      await pd(prow('p2', { until: Date.now() - 2 * 36e5 })); ok('pending card: a row long past its 10 minutes (a dead watchdog) drops off the card', (await call('show_questions', {})).structuredContent.pending.length === 0);
+      const fresh6 = new DatabaseSync(':memory:'), m6 = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0006_pending_answers.sql'), 'utf8'); fresh6.exec(m6); fresh6.exec(m6);
+      ok('pending migration 0006: runs twice, creates pending_answers', fresh6.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='pending_answers'").get().n === 1); }
+    ok('console /mcp: unknown tool and method are plain errors', (await (await mcp(T, 'tools/call', { name: 'x' })).json()).error.code === -32602 && (await (await mcp(T, 'nope')).json()).error.code === -32601);
+    ok('console /api/mcp (#674) is untouched: a console token is not its token', (await w('/api/mcp', { method: 'POST', headers: { authorization: 'Bearer ' + T }, body: '{}' })).status === 401);
+    { const sq2 = sq.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'con_%'").get().n; await cenv.DB.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0003_console_auth.sql'), 'utf8')); await cenv.DB.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0002_console.sql'), 'utf8')); ok('console schema: the migrations are idempotent', sq.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'con_%'").get().n === sq2); }
+    // ----- #887 console messages: a draft, the owner's tap queues it, the watchdog delivers; never an answer -----
+    { const menv = { ...cenv, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
+      const api = (u, o, k) => w('/api/console/' + u, { method: o ? 'POST' : 'GET', headers: { 'x-console-key': k === undefined ? (o ? 'pk' : 'rk') : k }, ...(o ? { body: JSON.stringify(o) } : {}) }, menv);
+      const row = id => sq.prepare('SELECT * FROM console_msgs WHERE id=?').get(id);
+      const queued = () => sq.prepare("SELECT COUNT(*) n FROM console_msgs WHERE status NOT IN ('draft','dropped')").get().n;
+      const mrr = async () => (await (await mcp(T, 'resources/read', { uri: 'ui://console/message.html' })).json()).result.contents[0];
+      const mcode = async () => /__CODE__="([0-9a-f]{48})"/.exec((await mrr()).text)[1];
+      const sub = async (id, o) => call('submit_message', { id, code: await mcode(), ...o });
+      const tl3 = (await (await mcp(T, 'tools/list')).json()).result.tools, vis3 = n => tl3.find(t => t.name === n)._meta.ui.visibility.join();
+      ok('msg tools: submit, drop and status are app-only; propose_task and message_inspector are for the model', ['submit_message', 'drop_message', 'message_status'].every(n => vis3(n) === 'app') && ['propose_task', 'message_inspector'].every(n => vis3(n).includes('model')));
+      // no projects list yet: a draft cannot be submitted
+      const p0 = await call('propose_task', { text_he: 'משימה ראשונה' }); const id0 = p0.structuredContent.id;
+      ok('msg: propose writes a DRAFT only and answers "ככה הבנתי: ..."', !p0.isError && /^ככה הבנתי: משימה ראשונה/.test(p0.content[0].text) && row(id0).status === 'draft' && row(id0).kind === 'task' && queued() === 0);
+      ok('msg: no projects list -> the draft cannot be submitted', (await sub(id0)).isError && row(id0).status === 'draft');
+      const PL = { projects: [{ name: 'infra', repo: 'igalgerman/a' }, { name: 'fake2', repo: 'o/two' }] };
+      ok('msg api: the projects list needs the push key, a bad repo is refused', (await api('projects', PL, 'rk')).status === 403 && (await api('projects', PL, '')).status === 403 && (await api('projects', { projects: [{ name: 'x', repo: 'bad' }] })).status === 400);
+      ok('msg api: the push key stores the projects list', (await api('projects', PL)).status === 200 && sq.prepare('SELECT COUNT(*) n FROM console_projects').get().n === 2);
+      const p1 = await call('propose_task', { text_he: 'לתקן את הכפתור', project: 'infra' }), id1 = p1.structuredContent.id;
+      ok('msg: the row carries project and repo, the result lists the projects', row(id1).project === 'infra' && row(id1).repo === 'igalgerman/a' && p1.structuredContent.projects.join() === 'fake2,infra', JSON.stringify(p1.structuredContent));
+      ok('msg code: no code in the tool result', !/[0-9a-f]{48}/.test(JSON.stringify(p1)));
+      const mc = await mrr();
+      ok('msg card: ui:// resource, RTL, [פתח] [תקן], the inspector line, data time, fresh code', mc.mimeType === 'text/html;profile=mcp-app' && /dir="rtl"/.test(mc.text) && /פתח/.test(mc.text) && /תקן/.test(mc.text) && /לא תשובה לשאלה/.test(mc.text) && /נתונים מ-/.test(mc.text) && /__CODE__="[0-9a-f]{48}"/.test(mc.text) && /ui\/notifications\/tool-result/.test(mc.text));
+      // a model-only call can never queue or send
+      for (const code of [undefined, 'f'.repeat(48), '']) await call('submit_message', { id: id1, ...(code === undefined ? {} : { code }) });
+      await call('drop_message', { id: id1 });
+      ok('msg: a missing or wrong code writes nothing (model-only calls cannot queue or drop)', row(id1).status === 'draft' && queued() === 0 && (await (await api('msgs')).json()).msgs.length === 0);
+      for (const [u, o] of [['msg-sent', { id: id1 }], ['msg-issue', { id: id1, issue: 3, title: 't' }], ['msg-reply', { id: id1, reply: 'x' }]]) await api(u, o);
+      ok('msg api: no key can queue, send, number or answer a draft', row(id1).status === 'draft' && row(id1).issue === null && row(id1).reply === null);
+      const code1 = await mcode(), s1 = await call('submit_message', { id: id1, code: code1 });
+      ok('msg: the card code queues the draft', !s1.isError && row(id1).status === 'queued' && queued() === 1);
+      const p2 = await call('propose_task', { text_he: 'עוד משימה' }), id2 = p2.structuredContent.id;
+      ok('msg: no project given -> the last used one', row(id2).project === 'infra' && row(id2).repo === 'igalgerman/a');
+      ok('msg: a used code cannot be replayed', (await call('submit_message', { id: id2, code: code1 })).isError && row(id2).status === 'draft');
+      const st2 = await call('message_status', { id: id2 });
+      ok('msg status (app only): row + projects, fresh code only in _meta', st2.structuredContent.message.text_he === 'עוד משימה' && st2.structuredContent.projects.join() === 'fake2,infra' && /^[0-9a-f]{48}$/.test(st2._meta.code) && !JSON.stringify([st2.content, st2.structuredContent]).includes(st2._meta.code));
+      ok('msg chips: the owner changes the project before "פתח"; project and repo follow', !(await sub(id2, { project: 'fake2' })).isError && row(id2).project === 'fake2' && row(id2).repo === 'o/two');
+      const p3 = await call('propose_task', { text_he: 'לפרויקט שלא קיים', project: 'nope' }), id3 = p3.structuredContent.id;
+      ok('msg: a draft with an unknown project says which ones exist and is never filed to a default', row(id3).project === 'nope' && row(id3).repo === '' && /fake2/.test(p3.content[0].text));
+      ok('msg: a draft with an unknown project cannot be submitted', (await sub(id3)).isError && (await sub(id3, { project: 'also-nope' })).isError && row(id3).status === 'draft');
+      ok('msg: "תקן" drops the draft; a dropped draft cannot be submitted', !(await call('drop_message', { id: id3, code: await mcode() })).isError && row(id3).status === 'dropped' && (await sub(id3, { project: 'infra' })).isError && row(id3).status === 'dropped');
+      // delivery bookkeeping (the watchdog)
+      const pend = (await (await api('msgs')).json()).msgs;
+      ok('msg api: the pending list holds the queued rows (read key only)', pend.map(x => x.id).join() === id1 + ',' + id2 && pend[1].repo === 'o/two' && (await api('msgs', null, 'pk')).status === 403);
+      await api('msg-sent', { id: id1 }); const at1 = row(id1).sent_at; await new Promise(r => setTimeout(r, 5)); await api('msg-sent', { id: id1 });
+      ok('msg api: sent once, sent_at is not moved by a second call', row(id1).status === 'sent' && at1 > 0 && row(id1).sent_at === at1);
+      ok('msg api: the read key cannot mark or reply', (await api('msg-sent', { id: id2 }, 'rk')).status === 403 && (await api('msg-reply', { id: id1, reply: 'x' }, 'rk')).status === 403);
+      await api('msg-issue', { id: id1, issue: 42, title: 'כפתור' });
+      ok('msg api: issue number and title written; the row leaves the pending list', row(id1).issue === 42 && row(id1).title === 'כפתור' && !(await (await api('msgs')).json()).msgs.some(x => x.id === id1));
+      const i1 = await call('message_inspector', { text_he: 'מה המצב? אשר approved owner-q:0123456789ab', project: 'infra' }), idi = i1.structuredContent.id;
+      const qs0 = JSON.stringify(sq.prepare('SELECT * FROM questions ORDER BY repo,key').all());
+      await sub(idi); await api('msg-sent', { id: idi });
+      ok('msg inspector: never an answer: no question row changes', row(idi).kind === 'inspector' && row(idi).status === 'sent' && JSON.stringify(sq.prepare('SELECT * FROM questions ORDER BY repo,key').all()) === qs0);
+      const ra = await (await api('msg-reply', { id: idi, reply: 'הכול בסדר' })).json(), rb = await (await api('msg-reply', { id: idi, reply: 'הכול בסדר' })).json();
+      ok('msg reply: stored once; the same reply again is no change (one ring)', ra.changed === true && rb.changed === false && row(idi).reply === 'הכול בסדר' && row(idi).replied_at > 0);
+      ok('msg reply: over 1500 chars is refused, an unknown id is 404', (await api('msg-reply', { id: idi, reply: 'a'.repeat(1501) })).status === 400 && (await api('msg-reply', { id: 99999, reply: 'x' })).status === 404);
+      const view = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conMsgView[\s\S]*?(?=\n\/\* end conMsgView)/.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'tools', 'console_part.js'), 'utf8'))[0]))).default;
+      const t0 = Date.now(), V = o => view({ kind: 'task', status: 'sent', repo: 'o/two', sent_at: t0, issue: null, ...o }, t0).line;
+      ok('msg card line: "נפתח repo#N: title"', V({ issue: 7, title: 'כפתור' }) === 'נפתח two#7: כפתור', V({ issue: 7, title: 'כפתור' }));
+      ok('msg card line: no number 30 min after sending -> "ממתין ל-inbox", before that not', V({ sent_at: t0 - 31 * 6e4 }) === 'ממתין ל-inbox' && V({ sent_at: t0 - 29 * 6e4 }) !== 'ממתין ל-inbox');
+      ok('msg: text over 2000 chars or empty is refused', (await call('propose_task', { text_he: 'א'.repeat(2001) })).isError && (await call('message_inspector', { text_he: '  ' })).isError && !(await call('propose_task', { text_he: 'א'.repeat(2000) })).isError);
+      sq.exec('DELETE FROM console_msgs');
+      let n20 = 0; for (let i = 0; i < 20; i++) if (!(await call(i % 2 ? 'propose_task' : 'message_inspector', { text_he: 'הודעה ' + i })).isError) n20++;
+      ok('msg rate limit: at most 20 messages per hour', n20 === 20 && (await call('propose_task', { text_he: 'אחת יותר מדי' })).isError && sq.prepare('SELECT COUNT(*) n FROM console_msgs').get().n === 20);
+      const mf5 = new DatabaseSync(':memory:'), mig5 = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0005_console_msgs.sql'), 'utf8'); mf5.exec(mig5); mf5.exec(mig5);
+      ok('msg migration 0005: runs twice, creates both tables', mf5.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name IN ('console_msgs','console_projects')").get().n === 2); }
+    // ----- #949 topics table + range view: pushed by a plain script (push key), read by the card; no model, no write from the card -----
+    { const tenv = { ...cenv, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
+      const api = (o, k, m) => w('/api/console/topics', { method: m || (o ? 'POST' : 'GET'), headers: { 'x-console-key': k }, ...(o ? { body: JSON.stringify(o) } : {}) }, tenv);
+      const t0 = Math.floor(Date.now() / 1000), day = 86400;
+      const view = { projects: ['game', 'infra'], topics: [
+        { key: 'p:a', title: 'נושא א', project: 'infra', state: 'need', status: 'מחכה לך', open: 1, done: 0, eta: null, link: 'https://github.com/o/r/pull/5', items: [{ n: 5, t: 'x', s: 'open' }] },
+        { key: 'p:b', title: 'B', project: 'game', state: 'run', status: 'בעבודה', open: 2, done: 1, eta: { label: 'היום ~14:30', basis: '1 לפניו, 2.0 מיזוגים בשעה, מחזור 2.0 שעות' }, link: null, items: [] },
+        { key: 'p:c', title: 'C', project: 'game', state: 'wait', status: 'ממתין לתור', open: 1, done: 0, eta: null, link: null, items: [] },
+        { key: 'p:d', title: 'D done in range', project: 'infra', state: 'done', status: 'הסתיים', open: 0, done: 1, eta: null, link: null, items: [] },
+        { key: 'p:e', title: 'E done long ago', project: 'infra', state: 'done', status: 'הסתיים', open: 0, done: 1, eta: null, link: null, items: [] }],
+        events: { merged: [[t0 - 100, 'p:d', 'infra'], [t0 - 2 * day, 'p:b', 'game'], [t0 - 5 * day, 'p:e', 'infra'], [t0 - 5 * day, '', 'game']], closed: [[t0 - 100, 'p:d', 'infra'], [t0 - 5 * day, 'p:e', 'infra']], opened: [[t0 - 50, 'p:a', 'infra']] }, since: t0 - 14 * day, days: 14 };
+      ok('topics api: no key / the read key / a wrong key cannot push', (await api(view, 'nope')).status === 403 && (await api(view, 'rk')).status === 403 && (await api(view, '')).status === 403);
+      ok('topics api: the push key cannot read, the read key can', (await api(null, 'pk')).status === 403 && (await api(null, 'rk')).status === 200);
+      ok('topics api: before the first push the card gets an empty view (no error)', (await (await api(null, 'rk')).json()).topics.length === 0);
+      ok('topics api: a good view is stored', (await (await api(view, 'pk')).json()).topics === 5);
+      const got = await (await api(null, 'rk')).json();
+      ok('topics api: read gives back the same view with the push time', got.topics.length === 5 && got.events.merged.length === 4 && got.projects.join() === 'game,infra' && Math.abs(got.at - Date.now()) < 5000 && got.since === view.since && got.days === 14);
+      ok('topics api: a second push replaces the one row (not a second row)', (await api({ ...view, topics: view.topics.slice(0, 2) }, 'pk')).status === 200 && sq.prepare('SELECT COUNT(*) n FROM topics_view').get().n === 1 && (await (await api(null, 'rk')).json()).topics.length === 2);
+      const bad = async v => (await api(v, 'pk')).status;
+      const T0 = view.topics[0];
+      ok('topics api: bad shapes are refused', (await bad({})) === 400 && (await bad({ ...view, topics: [{ ...T0, state: 'weird' }] })) === 400 && (await bad({ ...view, topics: [{ ...T0, eta: { label: 'x' } }] })) === 400
+        && (await bad({ ...view, events: { merged: [['a', '', 'p']], closed: [], opened: [] } })) === 400 && (await bad({ ...view, topics: new Array(151).fill(T0) })) === 400);
+      ok('topics api: a link that is not a github.com address is refused (no javascript: or other scheme in the card)', (await bad({ ...view, topics: [{ ...T0, link: 'javascript:alert(1)' }] })) === 400 && (await bad({ ...view, topics: [{ ...T0, link: 'https://evil.example/x' }] })) === 400 && (await bad({ ...view, topics: [{ ...T0, link: 'https://github.com.evil.example/x' }] })) === 400);
+      ok('topics api: a bad window start (since, days) is refused', (await bad({ ...view, since: 'x' })) === 400 && (await bad({ ...view, since: -1 })) === 400 && (await bad({ ...view, days: 0 })) === 400 && (await bad({ ...view, days: 1.5 })) === 400);
+      ok('topics api: only POST pushes, only GET reads', (await api(view, 'pk', 'PUT')).status === 405);
+      await api(view, 'pk');
+      const tv = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conTopicsView[\s\S]*?(?=\n\/\* end conTopicsView)/.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'tools', 'console_part.js'), 'utf8'))[0]))).default;
+      const D = await (await api(null, 'rk')).json(), nowMs = Date.now();
+      const v1 = tv(D, nowMs - 3 * 36e5, nowMs, nowMs);
+      ok('topics view: counts at the top follow the range (merged, closed, opened)', v1.counts.merged === 1 && v1.counts.closed === 1 && v1.counts.opened === 1, JSON.stringify(v1.counts));
+      ok('topics view: a wider range counts more, an empty range counts zero', tv(D, nowMs - 6 * day * 1e3, nowMs, nowMs).counts.merged === 4 && tv(D, nowMs + 1e3, nowMs + 2e3, nowMs).counts.merged === 0);
+      ok('topics view: open topics always, a done topic only when it happened in the range', v1.rows.map(r => r.key).join() === 'p:a,p:b,p:c,p:d' && tv(D, nowMs - 6 * day * 1e3, nowMs, nowMs).rows.some(r => r.key === 'p:e'));
+      ok('topics view: order = needs you, in work, waiting, done; counts per state', v1.rows.map(r => r.state).join() === 'need,run,wait,done' && v1.need === 1 && v1.run === 1 && v1.wait === 1 && v1.open === 3);
+      const vo = tv(D, nowMs - 30 * day * 1e3, nowMs, nowMs);
+      ok('topics view: a range that starts before the 14-day window is cut to the window start and says so (review #1173: no silent short count)', vo.cut === true && vo.from === D.since * 1e3 && vo.counts.merged === tv(D, D.since * 1e3, nowMs, nowMs).counts.merged && v1.cut === false && v1.from === nowMs - 3 * 36e5, JSON.stringify({ cut: vo.cut, from: vo.from }));
+      ok('topics view: an old view without a window start is not cut', tv({ ...D, since: undefined }, nowMs - 30 * day * 1e3, nowMs, nowMs).cut === false);
+      ok('topics view: per-topic merged count in the range', v1.rows.find(r => r.key === 'p:d').merged === 1 && tv(D, nowMs - 3 * day * 1e3, nowMs, nowMs).rows.find(r => r.key === 'p:b').merged === 1);
+      const tl2 = (await (await mcp(T, 'tools/list')).json()).result.tools, vis2 = n => tl2.find(t => t.name === n)._meta.ui.visibility;
+      ok('topics tools: show_topics for model + app, refresh_topics app-only; neither writes', vis2('show_topics').includes('model') && vis2('refresh_topics').join() === 'app');
+      const st = await call('show_topics', {});
+      ok('topics tool: gives the stored view (read-only, no one-time code needed)', st.structuredContent.topics.length === 5 && st.content[0].text === '5 נושאים' && !st.isError && !(st._meta && st._meta.code));
+      const tr = (await (await mcp(T, 'resources/read', { uri: 'ui://console/topics.html' })).json()).result.contents[0];
+      ok('topics card: ui:// resource, RTL Hebrew, phone viewport, data time + "הנתונים ישנים", range inputs, "עוד N", refresh by itself', tr.mimeType === 'text/html;profile=mcp-app' && /dir="rtl"/.test(tr.text) && /viewport/.test(tr.text) && /נתונים מ-/.test(tr.text) && /הנתונים ישנים/.test(tr.text)
+        && /type="date"/.test(tr.text) && />עוד '/.test(tr.text) && /setInterval\(/.test(tr.text) && /refresh_topics/.test(tr.text) && /מאז הביקור הקודם/.test(tr.text));
+      ok('topics card: colour always comes with a word (status text in every row), no colour-only state', /esc\(t\.status\|\|STW\[t\.state\]\)/.test(tr.text) && /מחכה לך/.test(tr.text) && /ממתין לתור/.test(tr.text));
+      ok('topics card: links only from github.com, noopener; project column only with more than one project; layout uses no physical left/right', /rel="noopener"/.test(tr.text) && /github\\\.com/.test(tr.text) && /multi/.test(tr.text) && !/margin-left|margin-right|padding-left|padding-right|text-align:(left|right)/.test(tr.text));
+      ok('topics card: the refresh path calls no model (only the app tool refresh_topics reads D1; no fetch, no ask)', !/fetch\(|window\.claude|sendPrompt|ui\/message/.test(tr.text));
+      { // the card script itself, in a small sandbox (fake DOM + fake host): the date inputs start at the window, an older 'from' is cut and said
+        const vm = require('vm'), els = {}, lis = {}, el = s => els[s] || (els[s] = { textContent: '', innerHTML: '', className: '' });
+        const host = m => { if (m.id != null) Promise.resolve().then(() => lis.message({ data: { jsonrpc: '2.0', id: m.id, result: m.method === 'tools/call' ? { structuredContent: D } : {} } })); };
+        vm.runInNewContext(/<script>([\s\S]*)<\/script>/.exec(tr.text)[1], { document: { hidden: false, querySelector: s => s === '#mo' ? null : el(s), addEventListener() {} },
+          addEventListener: (k, f) => { lis[k] = f; }, setInterval() {}, setTimeout() {}, localStorage: { getItem: () => null, setItem() {} }, parent: { postMessage: host } });
+        for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+        const dl = t => { const d = new Date(t), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+        const mn = ' min="' + dl(D.since * 1e3) + '"', rg0 = el('#rg').innerHTML;
+        ok('topics card: both date inputs start at the window start (min)', rg0.includes('id="df"' + mn) && rg0.includes('id="dt"' + mn) && !rg0.includes('הימים האחרונים'), rg0);
+        el('#df').onchange({ target: { value: dl(Date.now() - 30 * day * 1e3) } });
+        const rg1 = el('#rg').innerHTML;
+        ok('topics card: a "from" before the window is cut to the window start and the card says "רק 14 הימים האחרונים"', rg1.includes('id="df"' + mn + ' value="' + dl(D.since * 1e3) + '"') && rg1.includes('רק 14 הימים האחרונים') && rg1.includes('<b>4</b>'), rg1);
+        el('#df').onchange({ target: { value: dl(Date.now() - 3 * day * 1e3) } });
+        ok('topics card: a range inside the window has no such note', !el('#rg').innerHTML.includes('הימים האחרונים') && el('#rg').innerHTML.includes('value="' + dl(Date.now() - 3 * day * 1e3) + '"')); }
+      const lr = (await (await mcp(T, 'resources/list')).json()).result.resources;
+      ok('topics card: listed as a resource', lr.some(r => r.uri === 'ui://console/topics.html'));
+      const m6 = new DatabaseSync(':memory:'), mig6 = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0006_topics_view.sql'), 'utf8'); m6.exec(mig6); m6.exec(mig6);
+      ok('topics migration 0006: runs twice, creates the table', m6.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='topics_view'").get().n === 1); }
+    globalThis.fetch = keepFetch; }
   globalThis.fetch = realFetch;
   // offline mode: /sw.js served, registered by the website page; in the service worker /api/save is never cached
   const sw = await f('/sw.js'); const swt = await sw.text();
@@ -350,6 +644,63 @@ const path = require('path');
     const wf = require('fs').readFileSync(path.join(L.ROOT, '..', '.github', 'workflows', 'deploy.yml'), 'utf8');
     ok('CI pregen job runs voicecheck time-boxed with its state kept (no PC cost)', /node oren2\/cf\/tools\/voicecheck\.js/.test(wf) && /MAX_MIN/.test(wf) && /oren-voicecheck/.test(wf), '');
   }
+  // #869 owner console: questions + notices in D1, three separate keys, the first answer wins (fake D1 = node:sqlite)
+  { const { DatabaseSync } = require('node:sqlite'); const sq = new DatabaseSync(':memory:');
+    const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = sq.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: sq.prepare(sql).all(...a) }; }, async first() { return sq.prepare(sql).get(...a) || null; } }; };
+    const cenv = { SAVES: env.SAVES, DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_PUSH_KEY: 'push-k', CONSOLE_READ_KEY: 'read-k', CONSOLE_ANSWER_KEY: 'ans-k' };
+    const c = (u, key, body, method) => m.default.fetch(new Request('https://oren.test/api/console' + u, { method: method || (body ? 'POST' : 'GET'), headers: key ? { 'x-console-key': key } : {}, body: body ? JSON.stringify(body) : undefined }), cenv);
+    const Q = { repo: 'igalgerman/a', key: 'q1', project: 'game', issue: 869, gates: [869, 'igalgerman/b#5'], text_he: 'שאלה?', options: ['כן', 'לא'], recommended: 'כן' };
+    const r1 = await c('/question', 'push-k', Q); ok('console: create a question', r1.status === 200 && (await r1.json()).created === true);
+    ok('console: wrong or missing key -> 403', (await c('/question', 'bad', Q)).status === 403 && (await c('/question', null, Q)).status === 403 && (await c('/questions', 'push-k')).status === 403 && (await c('/answer', 'read-k', { repo: Q.repo, key: 'q1', answer: 'כן', via: 'web' })).status === 403);
+    ok('console: the push key can create but never answer', (await c('/answer', 'push-k', { repo: Q.repo, key: 'q1', answer: 'כן', via: 'web' })).status === 403 && (await (await c('/questions?state=answered', 'read-k')).json()).questions.length === 0);
+    const r2 = await c('/question', 'push-k', { ...Q, text_he: 'שאלה חדשה?' }); ok('console: duplicate key = one row, updated', (await r2.json()).created === false && sq.prepare('SELECT COUNT(*) n FROM questions').get().n === 1);
+    await c('/question', 'push-k', { ...Q, repo: 'igalgerman/b' }); ok('console: the same key in another repo is another question', sq.prepare('SELECT COUNT(*) n FROM questions').get().n === 2);
+    const open = (await (await c('/questions', 'read-k')).json()).questions.find(x => x.repo === Q.repo);
+    ok('console: list open with gates as repo#n strings', open.text_he === 'שאלה חדשה?' && open.gates.join() === '869,igalgerman/b#5' && open.options.length === 2 && open.answer === null);
+    const a1 = await c('/answer', 'ans-k', { repo: Q.repo, key: 'q1', answer: 'כן', via: 'web' }); ok('console: first answer wins', a1.status === 200);
+    const a2 = await c('/answer', 'ans-k', { repo: Q.repo, key: 'q1', answer: 'לא', via: 'telegram' }); const j2 = await a2.json();
+    ok('console: second answer gets already answered (via, time)', a2.status === 409 && /^already answered \(web, /.test(j2.error), JSON.stringify(j2));
+    await c('/question', 'push-k', { ...Q, text_he: 'שוב' });
+    const done = (await (await c('/questions?state=answered', 'read-k')).json()).questions;
+    ok('console: an answered question keeps its answer and text', done.length === 1 && done[0].answer === 'כן' && done[0].text_he === 'שאלה חדשה?' && done[0].via === 'web');
+    ok('console: unknown question -> 404', (await c('/answer', 'ans-k', { repo: Q.repo, key: 'zz', answer: 'x', via: 'web' })).status === 404);
+    ok('console: bad body -> 400', (await c('/question', 'push-k', { ...Q, key: 'a b' })).status === 400 && (await c('/question', 'push-k', { ...Q, gates: ['x'] })).status === 400);
+    ok('console: notice create + list', (await c('/notice', 'push-k', { repo: Q.repo, project: 'game', text_he: 'הודעה' })).status === 200 && (await (await c('/notices', 'read-k')).json()).notices[0].text_he === 'הודעה');
+    ok('console: no key configured -> 403', (await m.default.fetch(new Request('https://oren.test/api/console/questions', { headers: { 'x-console-key': 'x' } }), { ...cenv, CONSOLE_READ_KEY: undefined })).status === 403);
+    // #873 the console page: html + manifest from the worker, no data in the page, the same pure sort function as the card
+    { const pg = await m.default.fetch(new Request('https://oren.test/console'), cenv), h = await pg.text();
+      ok('console page: /console serves RTL Hebrew html, no-cache, phone viewport, manifest link', pg.status === 200 && /text\/html/.test(pg.headers.get('content-type')) && /dir="rtl"/.test(h) && /viewport/.test(h) && /rel="manifest" href="\/console.webmanifest"/.test(h) && pg.headers.get('cache-control') === 'no-cache');
+      ok('console page: holds no key and no data (keys come from the browser), and has no unreplaced marker', !/push-k|read-k|ans-k/.test(h) && !h.includes('/*SORT*/') && /function conSortCollapse/.test(h));
+      ok('console page: ⭐ מומלץ, תשובה אחרת, פרטים נוספים, שער מיזוג, חוסם, נענו, עדכונים, כבר נענה', ['⭐ מומלץ', 'תשובה אחרת', 'פרטים נוספים', 'שער מיזוג', 'חוסם:', 'נענו', 'עדכונים', 'כבר נענה'].every(t => h.includes(t)));
+      ok('console page: the answer goes through /api/console/answer and the list through /api/console/questions', h.includes("api('answer'") && h.includes('questions?state=all'));
+      ok('console page: /console/ also works, no extra panels (one page, no external scripts)', (await m.default.fetch(new Request('https://oren.test/console/'), cenv)).status === 200 && !/<script[^>]+src=/.test(h));
+      const mn = await m.default.fetch(new Request('https://oren.test/console.webmanifest'), cenv), mj = JSON.parse(await mn.text());
+      ok('console manifest: installs (name, start_url /console, standalone, icons, RTL)', mn.status === 200 && /manifest\+json/.test(mn.headers.get('content-type')) && mj.start_url === '/console' && mj.display === 'standalone' && mj.dir === 'rtl' && mj.icons.length === 2 && mj.name.length > 0); } }
+  // #994: the daily 400 go to what the kid meets first (home + daily path, journey, city, static); each text once, earliest tier wins
+  { const PG = require('../cf/tools/pregen.js'); const o = PG.prioritise([['דַּף הַבַּיִת', 'מִשִׂימָה'], ['עוֹלָם', 'מִשִׂימָה'], [{ t: 'hello', v: 'en-US-Chirp3-HD-Despina', r: 0.85 }], ['סוֹף']]).map(PG.txt);
+    ok('pregen order: daily path first, then journey, city, static; no duplicates', o.join('|') === 'דַּף הַבַּיִת|מִשִׂימָה|עוֹלָם|hello|סוֹף', o.join('|')); }
+  // #1110 GitHub webhook receiver: HMAC checked, one small row per delivery (no payload), the PC reads rows with the read key
+  { const { DatabaseSync } = require('node:sqlite'); const sq = new DatabaseSync(':memory:'); const cr = require('crypto');
+    const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = sq.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: sq.prepare(sql).all(...a) }; }, async first() { return sq.prepare(sql).get(...a) || null; } }; };
+    const genv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, GH_WEBHOOK_SECRET: 'whsec', CONSOLE_READ_KEY: 'read-k' };
+    const hook = (body, o = {}, e = genv) => { const raw = typeof body === 'string' ? body : JSON.stringify(body);
+      const sig = o.sig === undefined ? 'sha256=' + cr.createHmac('sha256', 'whsec').update(raw).digest('hex') : o.sig;
+      return m.default.fetch(new Request('https://oren.test/api/gh-webhook', { method: 'POST', headers: { 'x-github-event': o.ev || 'issues', 'x-github-delivery': o.dl || 'd-1', ...(sig ? { 'x-hub-signature-256': sig } : {}) }, body: raw }), e); };
+    const evs = (since, k = 'read-k') => m.default.fetch(new Request('https://oren.test/api/gh-events?since=' + since, { headers: { 'x-console-key': k } }), genv);
+    const pay = { action: 'opened', issue: { number: 7, title: 'secret title', body: 'private words' }, repository: { full_name: 'o/r' } };
+    ok('webhook: no signature -> 401', (await hook(pay, { sig: '' })).status === 401);
+    ok('webhook: wrong signature -> 401', (await hook(pay, { sig: 'sha256=' + '0'.repeat(64) })).status === 401);
+    ok('webhook: no secret configured -> 503', (await hook(pay, {}, { ...genv, GH_WEBHOOK_SECRET: undefined })).status === 503);
+    ok('webhook: nothing stored by a refused call', (await (await evs(0)).json()).events.length === 0);
+    ok('webhook: good signature stored', (await hook(pay)).status === 200);
+    await hook(pay);   /* same delivery id again (GitHub redelivery) */
+    await hook({ action: 'closed', pull_request: { number: 9 }, repository: { full_name: 'o/r' } }, { ev: 'pull_request', dl: 'd-2' });
+    const got = (await (await evs(0)).json()).events;
+    ok('webhook: redelivery stored once; fields event/repo/action/number', got.length === 2 && got[0].event === 'issues' && got[0].repo === 'o/r' && got[0].action === 'opened' && got[0].num === 7 && got[1].num === 9, JSON.stringify(got));
+    ok('webhook: the payload text is never stored', !JSON.stringify(sq.prepare('SELECT * FROM gh_events').all()).includes('private words'));
+    ok('events: since=<id> returns only newer rows', (await (await evs(got[0].id)).json()).events.length === 1);
+    ok('events: wrong read key -> 403', (await evs(0, 'nope')).status === 403);
+    ok('webhook: GET on the receiver -> 405', (await m.default.fetch(new Request('https://oren.test/api/gh-webhook'), genv)).status === 405); }
   globalThis.fetch = realFetch;
   L.finish('worker', res);
-})().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT worker 0 1'); process.exitCode = 1; });
+})().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT worker 0 1'); process.exitCode = 1; });

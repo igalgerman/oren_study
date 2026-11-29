@@ -24,7 +24,7 @@ const today=()=>dayNum();
 const IV=[1,2,4,8,16,30];                 /* review intervals (days) */
 const MAXK=150;                           /* cap on stored skills */
 const MAXLV={};                           /* per-skill max level (default 5) */
-const maxLv=sk=>MAXLV[sk]||5;
+const maxLv=sk=>MAXLV[sk]||(sk==='mm-skip'||sk==='mm-pv'||sk==='wp'?6:5);/* #1076 counting, number and sentence drills have one more level */
 const blank=()=>({v:1,k:{},pl:{},rc:[],pf:{focus:[],pace:1},pt:0});
 const ensure=st=>{st=st&&typeof st==='object'?st:blank();st.k=st.k||{};st.pl=st.pl||{};st.rc=st.rc||[];st.pf=st.pf||{focus:[],pace:1};st.pf.focus=st.pf.focus||[];if(st.pf.pace==null)st.pf.pace=1;return st;};
 const rec=(st,sk)=>st.k[sk]||(st.k[sk]={l:1,h:'',n:0,d:0,i:0,u:0,f:0});
@@ -41,15 +41,18 @@ function record(st,sk,correct,firstTry,ms){st=ensure(st);const k=rec(st,sk);cons
   st.rc=[sk,...st.rc.filter(x=>x!==sk)].slice(0,6);prune(st);return k;}
 /* how fast is "quick" for one answer (ms) */
 const QUICK=sk=>/^wp/.test(sk)?22000:/^ch/.test(sk)?28000:/^pp/.test(sk)?240000:9000;
+const BAND=[.75,.85];/* #1081 target success band */
 /* end of a round: level up / jump / down, and the next review day.
    pace 0 calm: up after 2 good rounds · 1 normal: up after a good round, jump after 2 quick perfect rounds · 2 fast: lower bar, jump after 1 quick perfect round */
 function done(st,sk){st=ensure(st);const k=st.k[sk];if(!k||!k.r||!k.r[0])return null;const [n,ok,ms]=k.r;k.r=null;const a=ok/n,quick=ms/n<QUICK(sk);
   const pace=st.pf.pace|0;const thr=pace===2?.84:.9;let up=0;
   if(a===1&&quick)k.f=(k.f|0)+1;else if(a<1)k.f=0;
   if(!k.lk){
-    if(a>=thr){if(pace===0){k.g=(k.g|0)+1;if(k.g>=2){up=1;k.g=0;}}else up=1;
+    /* #1081 target band 75-85% first-try success per skill: below 75% the level goes down, above 85% it may go up, in the band it stays (the recent rate over the last answers decides once there are 6) */
+    const hr=(k.h||'').length>=6?(k.h.split('1').length-1)/k.h.length:a;
+    if(a>=thr&&(a===1||hr>BAND[1])){/* a perfect round always rises (#395 flags: back after a weak round); otherwise the recent rate is the real gate (pace 2 thr .84 is just under the band top) */if(pace===0){k.g=(k.g|0)+1;if(k.g>=2){up=1;k.g=0;}}else up=1;
       if(a===1&&quick&&(k.f|0)>=(pace===2?1:pace===0?3:2)){up=2;k.f=0;}}
-    else{k.g=0;if(a<.6)up=-1;}
+    else{k.g=0;if(a<BAND[0]||(a<thr&&hr<BAND[0]))up=-1;}
     const lv=Math.max(1,Math.min(maxLv(sk),(k.l|0||1)+up));up=lv-(k.l|0||1);k.l=lv;}
   if(a>=.8)k.i=Math.min(IV.length-1,(k.i|0)+(k.u?1:0));else if(a<.6)k.i=0;
   k.u=today()+IV[k.i|0];
@@ -146,15 +149,15 @@ const MM={
   if(rnd()<.5){const b=pk([98,99,101]);const a=ri(12,95);return mk(a,'+',b,near(a,'+',b),'c5p'+a+b);}
   const b=ri(2,7)*10+pk([8,9]);const a=ri(b+6,99);return mk(a,'−',b,near(a,'−',b),'c5m'+a+b);},
  'mm-skip':lv=>{
-  const S=[[2,0],[10,0]],S2=[[5,0],[10,0],[2,1]],S3=[[10,ri(1,9)],[3,0],[5,ri(1,4)]],S4=[[-2,0],[-5,0],[-10,0],[4,0]],S5=[[25,0],[pk([6,7,8,9]),0],[-3,0],[11,0]];
-  const [d,off]=pk([S,S2,S3,S4,S5][lv-1]);const len=5;let st;
-  if(d>0)st=off+d*ri(0,lv<=2?3:5);else st=-d*ri(len,len+6)+(lv>=4?ri(0,1)*(-d===10?5:0):0);
+  const S=[[2,0],[10,0]],S2=[[5,0],[10,0],[2,1]],S3=[[10,ri(1,9)],[3,0],[5,ri(1,4)]],S4=[[-2,0],[-5,0],[-10,0],[4,0]],S5=[[25,0],[pk([6,7,8,9]),0],[-3,0],[11,0]],S6=[[pk([12,15,20,50]),ri(1,9)],[pk([-4,-6,-7,-9]),0],[pk([-12,-15,-25]),0],[pk([6,7,8,9]),ri(1,5)]];
+  const [d,off]=pk([S,S2,S3,S4,S5,S6][lv-1]);const len=5;let st;
+  if(d>0)st=off+d*ri(0,lv<=2?3:5);else st=-d*ri(len,len+6)+(lv>=4?ri(0,1)*(-d===10?5:0):0)+(lv>=6?ri(0,9):0);
   const seq=Array.from({length:len},(_,j)=>st+d*j);if(seq.some(x=>x<0||x>300))return MM['mm-skip'](lv);
   const qi=lv<=2?len-1:ri(1,len-1);const v=seq[qi];
   return Q('mm-skip',lv,{v,html:`<div class="lnx lnseq">${L(seq.map((x,j)=>j===qi?'?':x).join(', '))}</div>`,text:'מָה הַמִּסְפָּר הֶחָסֵר?',tip:'בְּכַמָּה קוֹפְצִים כָּל פַּעַם?',ds:[v+1,v-1,v+(d>0?d:-d)],
     ex:`<div>קוֹפְצִים כָּל פַּעַם ${L((d>0?'+':'−')+Math.abs(d))}</div>`,seq,qi,step:d,key:'s'+seq.join(',')+qi});},
  'mm-pv':lv=>{
-  const moves=lv===1?[pk([10,-10])]:lv===2?shuf([pk([10,-10]),pk([1,-1])]):lv===3?[pk([20,30,-20]),pk([1,2,3,-1,-2])]:lv===4?[pk([11,9,-11,-9])]:[pk([10,20,-10]),pk([1,-1,2]),pk([11,9,-11,-9])];
+  const moves=lv===1?[pk([10,-10])]:lv===2?shuf([pk([10,-10]),pk([1,-1])]):lv===3?[pk([20,30,-20]),pk([1,2,3,-1,-2])]:lv===4?[pk([11,9,-11,-9])]:lv===5?[pk([10,20,-10]),pk([1,-1,2]),pk([11,9,-11,-9])]:[pk([20,30,40,-20,-30]),pk([11,9,-11,-9,19,21,-19,-21]),pk([1,2,3,-1,-2,-3])];
   /* a move as chart steps: tens (rows) then ones (cells); 9 = a row down and one back, 11 = a row down and one forward */
   const parts=m=>{let t=Math.trunc(m/10),o=m-10*t;if(Math.abs(o)>=6){t+=Math.sign(o);o-=10*Math.sign(o);}return [...Array(Math.abs(t)).fill(10*Math.sign(t)),...Array(Math.abs(o)).fill(Math.sign(o))];};
   let start,path;for(let tr=0;tr<200;tr++){start=ri(1,100);path=[start];let c=start,ok=true;for(const m of moves)for(const p of parts(m)){c+=p;if(c<1||c>100)ok=false;path.push(c);}if(ok)break;}
@@ -186,7 +189,7 @@ const lp=nm=>'לְ'+noDag(nm);                     /* "לְדָנִי" */
 const vav=nm=>(/^[במפ]/.test(nm)?'וּ':'וְ')+noDag(nm);   /* "וְדָנִי", "וּמָאיָה" */
 const plainName=s=>s.replace(/[֑-ׇ]/g,'');
 const mark=(nm,t)=>`<span data-w="${plainName(nm)}">${t}</span>`;
-const LIM=[0,10,20,50,100,100];
+const LIM=[0,10,20,50,100,100,200];
 /* two numbers a > b with a ≤ lim */
 const pair=(lv,minB)=>{const lim=LIM[lv];const a=ri(Math.max((minB||1)+1,Math.ceil(lim/3)),lim);const b=ri(minB||1,a-1);return [a,b];};
 const split=(lv,minA)=>{const lim=LIM[lv];const s=ri(Math.max(2*(minA||1),Math.ceil(lim/3)),lim);const a=ri(minA||1,s-(minA||1));return [a,s-a];};
@@ -250,12 +253,14 @@ const WT=[
  {id:'mo-two',th:'swim',lv:[3,5],f:'a+b',g:x=>{const a=ri(5,45),b=ri(5,45);return [`מִשְׁקְפֵי שְׂחִיָּה עוֹלִים ${x.c(a,'shekel')}, וְכוֹבַע יָם עוֹלֶה ${x.c(b,'shekel')}. ${x.N} ${x.v('קָנָה','קָנְתָה')} אֶת שְׁנֵיהֶם. כַּמָּה ${x.v('הוּא שִׁלֵּם','הִיא שִׁלְּמָה')}?`,a,b];}},
 ];
 /* #416 story templates: they count the thing of the story scene that plays now (x.t = [one, many, gender], STORYMIX.thing()) */
+WT.forEach(t=>{if(t.lv[1]===5)t.lv[1]=6;});/* #1076 level 6 of word problems: the top templates with numbers up to 200 */
 const SCN=[
  {id:'sc-add',th:'story',lv:[1,5],f:'a+b',g:x=>{const [a,b]=split(x.lv);return [`${x.N} ${x.v('אָסַף','אָסְפָה')} ${x.c(a,x.t)} בַּבֹּקֶר, וְעוֹד ${x.c(b,x.t)} בָּעֶרֶב. כַּמָּה ${x.t[1]} ${x.v('הוּא אָסַף','הִיא אָסְפָה')} בְּסַךְ הַכֹּל?`,a,b];}},
  {id:'sc-sub',th:'story',lv:[1,5],f:'a-b',g:x=>{const [a,b]=pair(x.lv);return [`${x.N} ${x.v('אָסַף','אָסְפָה')} ${x.c(a,x.t)}. הַמְּבַלְבֵּל חָטַף ${x.c(b,x.t)} וּבָרַח. כַּמָּה ${x.t[1]} נִשְׁאֲרוּ ${x.v('לוֹ','לָהּ')}?`,a,b];}},
  {id:'sc-mul',th:'story',lv:[3,5],f:'a*b',g:x=>{const a=pk([2,3,4,5,10]),b=ri(3,x.lv===3?5:9);return [`בְּכָל שׁוּרָה יֵשׁ ${x.c(a,x.t)}. כַּמָּה ${x.t[1]} יֵשׁ ${x.c(b,'row','בְּ')}?`,a,b];}},
  {id:'sc-div',th:'story',lv:[4,5],f:'a/b',g:x=>{const b=ri(2,5),a=b*ri(2,9);return [`${x.N} ${x.v('חִלֵּק','חִלְּקָה')} ${x.c(a,x.t)} שָׁוֶה בְּשָׁוֶה ${x.c(b,'kid','לְ')}. כַּמָּה ${x.t[1]} יֵשׁ לְכָל יֶלֶד?`,a,b];}},
 ];
+SCN.forEach(t=>{if(t.lv[1]===5)t.lv[1]=6;});/* #1076 the story templates reach level 6 too (sc-add/sc-sub scale with LIM) */
 const sceneThing=()=>{const M=typeof window!=='undefined'&&window.STORYMIX;try{return M&&M.thing?M.thing():null;}catch(e){return null;}};
 const WT_BY_LV=lv=>WT.filter(t=>t.lv[0]<=lv&&lv<=t.lv[1]);
 /* the answer from the numbers, in text order */
@@ -263,7 +268,7 @@ const solve=(f,nums)=>{const [a,b,c,d]=nums;return Function('a','b','c','d','ret
 /* tid: one template; thing: [one, many, gender] (default: the story scene's thing -> story templates mixed in; none -> only the old themes) */
 function wordQ(lv,tid,thing){thing=thing||(tid&&!/^sc-/.test(tid)?null:sceneThing());const ALL=[...WT,...SCN];
   /* the story templates are mixed in (about 1 in 3), the old themes and multi-step problems stay */
-  const pool=tid?ALL.filter(t=>t.id===tid):thing&&rnd()<1/3?SCN.filter(t=>t.lv[0]<=lv&&lv<=t.lv[1]):WT_BY_LV(lv);const t=pk(pool);if(!t||(t.th==='story'&&!thing))throw new Error('word template '+tid);const fem=rnd()<.5;
+  const sp=thing?SCN.filter(t=>t.lv[0]<=lv&&lv<=t.lv[1]):[];const pool=tid?ALL.filter(t=>t.id===tid):sp.length&&rnd()<1/3?sp:WT_BY_LV(lv);const t=pk(pool);if(!t||(t.th==='story'&&!thing))throw new Error('word template '+tid);const fem=rnd()<.5;
   const Nn=pk(fem?NAMES_F:NAMES_M);let Mn;do{Mn=pk(rnd()<.5?NAMES_F:NAMES_M);}while(Mn===Nn);const gM=NAMES_F.includes(Mn);
   const x={lv:Math.max(t.lv[0],Math.min(t.lv[1],lv)),Nn,Mn,N:Nn,M:Mn,v:(m,f)=>mark(Nn,fem?f:m),w:(m,f)=>mark(Mn,gM?f:m),c:count,t:thing};
   for(let k=0;k<40;k++){const [text,...nums]=t.g(x);const v=solve(t.f,nums);if(Number.isInteger(v)&&v>=0&&v<=200)
@@ -500,7 +505,7 @@ function askQ(wrap,q,i,n,title,onAns){T.hudT(title,T.progressBar(i,n));wrap.inne
   window.__learn={q,get ans(){return q.ans;},wrap,i};}
 
 /* ---------- math training: the engine picks 1–3 skills, interleaved ---------- */
-/* what Oren knows (#57): every strategy is a ladder of levels ('mm-ten@2'). 3 right in a row → the next level; 2 wrong in a row → one level down.
+/* what the kid knows (#57): every strategy is a ladder of levels ('mm-ten@2'). 3 right in a row → the next level; 2 wrong in a row → one level down.
    No placement test in the game: the parent answers 3 questions; the game learns from his answers anyway. */
 const KN=window.KNOW;
 const kid=(sk,lv)=>sk+'@'+lv;
@@ -578,7 +583,7 @@ C.parentPanel=(box,sec,rerender)=>{const v=C.parentView();const st=ST();
   const lines=v.doms.map(d=>{const [a,b]=d.next;if(!a)return '';return `<div class="lnp-row"><b>${d.name}:</b> ${a.name}${a.lv>1||a.skill[0]!=='a'?`, רמה ${a.lv}`:''} <small>(${WHY[a.why]||''})</small>${b?` → אחריו: ${b.name}`:''}</div>`;}).join('');
   const due=[...new Set(v.doms.flatMap(d=>d.due))];
   const rl=C.runwayLine();
-  const el=sec(box,'המסלול של אורן — הבא בתור',`${rl?`<div class="lnp-row lnp-run">${rl}</div>`:''}${lines}${due.length?`<div class="lnp-row"><b>לחזרה:</b> ${due.slice(0,5).join(', ')}</div>`:''}`);
+  const el=sec(box,'המסלול של {{KID_NAME}} — הבא בתור',`${rl?`<div class="lnp-row lnp-run">${rl}</div>`:''}${lines}${due.length?`<div class="lnp-row"><b>לחזרה:</b> ${due.slice(0,5).join(', ')}</div>`:''}`);
   const fr=h('div','lnp-ctl','<span class="lnp-l">מיקוד (עד 2):</span>');const opts=[...v.doms.map(d=>[d.dom,d.name]),...['wp','ch'].map(k=>[k,PAR[k]])];
   opts.forEach(([id,nm])=>{const on=st.pf.focus.includes(id);const b=h('button','pchip'+(on?' on':''),nm);b.onclick=()=>{let f=st.pf.focus.filter(x=>x!==id);if(!on)f=[...f,id].slice(-2);C.setPrefs({focus:f});rerender&&rerender();};fr.appendChild(b);});el.appendChild(fr);
   const pr=h('div','lnp-ctl','<span class="lnp-l">קצב:</span>');[['רגוע',0],['רגיל',1],['מהיר',2]].forEach(([nm,p])=>{const b=h('button','pchip'+((st.pf.pace|0)===p?' on':''),nm);b.onclick=()=>{C.setPrefs({pace:p});rerender&&rerender();};pr.appendChild(b);});el.appendChild(pr);
@@ -599,6 +604,6 @@ C.register=()=>{addAct('think',{id:'ln-math',name:'אִמּוּן חֶשְׁבּ
     if(!k||!k.n)C.noteAct(id,(T.S().tl[id]||{}).s|0);else{k.d=C.dayNum();s.rc=['a:'+id,...s.rc.filter(x=>x!=='a:'+id)].slice(0,6);}C._noted=null;});}};
 /* parent names of the activities (read by the content map, like every pack's SKILLS) */
 C.SKILLS={'ln-math':'אימון חשבון: השלמה ל-10, כפולים, עיגול ותיקון, דילוגים, לוח המאה, בעיות מילוליות ואתגרים — המשחק בוחר רמה ונושא','ln-paper':'דף ועיפרון: פעם ביום משימה על דף (חשבון או כתיבה) ובדיקה'};
-C.levelOf=id=>{if(id==='ln-math'){const st=ST();const ls=DRILLS.map(sk=>(st.k[sk]||{}).l||1);return 'רמה ממוצעת '+(ls.reduce((a,b)=>a+b,0)/ls.length).toFixed(1)+'/5';}return tryv(()=>C.runwayOf(id))||'';};
+C.levelOf=id=>{if(id==='ln-math'){const st=ST();const ls=DRILLS.map(sk=>(st.k[sk]||{}).l||1);return 'רמה ממוצעת '+(ls.reduce((a,b)=>a+b,0)/ls.length).toFixed(1)+'/6';}return tryv(()=>C.runwayOf(id))||'';};
 C.register();
 })();

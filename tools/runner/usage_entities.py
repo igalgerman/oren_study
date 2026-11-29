@@ -48,13 +48,71 @@ def known_prompts():
         if not _warned: _warned.append(1); print(f"usage_entities: cannot read the control prompts from recover.py ({e!r}); control sessions count as 'other'", file=sys.stderr)
         return {}
 
+HANDOFF_RE = re.compile(r"(?:^|\n)\s*Read your handoff \(python .*? show (\w+)\), say in one line that you restarted from it, and continue as the \1\.\s*")
+
 def classify(first_prompt, known):
-    """Pure: the first user prompt -> a control session name or 'other' (equality or prefix only)."""
+    """Pure: the first user prompt -> a control session name or 'other' (equality or prefix only). #955: a restart prompt starts with
+    the handoff line (recover.HANDOFF_LINE), which names the role itself; without it the rest is compared as before."""
     p = (first_prompt or "").strip()
+    m = HANDOFF_RE.search(p[:2000])      # #955: a reminder/wrapper block may stand before the handoff line
+    if m:
+        if m.group(1) in CONTROL: return m.group(1)
+        p = p[m.end():].strip()
     for name, k in known.items():
         k = k.strip()
         if p and (p == k or p.startswith(k) or (len(p) >= MIN_PREFIX and k.startswith(p))): return name
     return "other"
+
+def _norm_cwd(c):
+    return str(c or "").replace("\\", "/").rstrip("/").lower()
+
+def terminal_hints(terminals):
+    """#955 pure: live herdr terminals -> {cwd: control role} for a cwd that belongs to exactly ONE control role (a tab label
+    like 'Oren control / inspector', a name or --remote-control, via recover.control_role). A cwd shared by two roles is left out."""
+    try:
+        import recover as RC
+    except Exception: return {}
+    seen = {}
+    for t in terminals or []:
+        if not isinstance(t, dict) or t.get("state", "live") != "live": continue
+        c, r = _norm_cwd(t.get("cwd")), RC.control_role(t)
+        if c and r: seen.setdefault(c, set()).add(r)
+    return {c: next(iter(rs)) for c, rs in seen.items() if len(rs) == 1}
+
+def control_session_map(runs=None):
+    """#955 pure-ish: .runs/control_sessions.json -> {session id: role}. Every start of a role is recorded (recover.record_session keeps a
+    history), so an old session of a role is still known; the transcript file name is the session id (--session-id)."""
+    try: d = json.loads((Path(runs or RUNS) / "control_sessions.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+    out = {}
+    for role, v in (d.items() if isinstance(d, dict) else ()):
+        if role not in CONTROL or not isinstance(v, dict): continue
+        for sid in [*(v.get("history") or []), v.get("session")]:
+            if isinstance(sid, str) and sid: out[sid] = role
+    return out
+
+def attribution_on():
+    """#955: config.toml `usage_attribution` (default true); false = the old attribution only (first prompt, --name, tab/cwd hints)."""
+    try:
+        import tomllib
+        return bool(tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8")).get("usage_attribution", True))
+    except Exception: return True
+
+def classify_session(first_prompt, known, title="", cwd="", hints=None, sid="", sessions=None):
+    """#955 pure: a session's control name by its first prompt (classify), else by its --name / custom title ('oren-inspector'),
+    else by its cwd matching a live control tab (hints). Anything else is 'other'."""
+    r = (sessions or {}).get(sid) or classify(first_prompt, known)
+    if r != "other": return r
+    for role in CONTROL:
+        if re.sub(r"^oren-", "", (title or "").strip().lower()) == role: return role
+    n = local_issue(cwd)
+    if n: return f"#{n} local"
+    return (hints or {}).get(_norm_cwd(cwd), "other")
+
+def local_issue(cwd):
+    """#955 pure: a local worker/reviewer window runs in worktree wt-<n> -> n (int), else None."""
+    m = re.search(r"/wt-(\d+)(?:/|$)", _norm_cwd(cwd))
+    return int(m.group(1)) if m else None
 
 def _first_text(msg):
     c = (msg or {}).get("content")
@@ -66,14 +124,26 @@ def _first_text(msg):
 
 def parse_transcript(path):
     """-> (first user prompt text [for classify only, never stored], [ {ts, model, effort, tokens} ]); one row per message.id."""
-    first, seen, rows = None, set(), []
+    first, rows, _ = parse_meta(path)
+    return first, rows
+
+def parse_meta(path, skip_meta=None):
+    """-> (first prompt, rows, {title, cwd}); title = the session --name (custom-title / agent-name line), cwd = its first cwd."""
+    first, seen, rows, meta = None, set(), [], {"title": "", "cwd": ""}
+    skip_meta = attribution_on() if skip_meta is None else skip_meta
     try: lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError: return "", []
+    except OSError: return "", [], meta
     for l in lines:
         try: d = json.loads(l)
         except ValueError: continue
         if not isinstance(d, dict): continue
-        if d.get("type") == "user" and first is None: first = _first_text(d.get("message"))
+        if not meta["cwd"] and isinstance(d.get("cwd"), str): meta["cwd"] = d["cwd"]
+        if d.get("type") in ("custom-title", "agent-name"):
+            t = d.get("customTitle") or d.get("agentName")
+            if isinstance(t, str): meta["title"] = t
+        if d.get("type") == "user" and first is None:
+            if skip_meta and d.get("isMeta"): continue      # #955: a hook/command meta line is not the prompt
+            first = _first_text(d.get("message"))
         if d.get("type") != "assistant": continue
         m = d.get("message") or {}
         mid = m.get("id")
@@ -81,7 +151,7 @@ def parse_transcript(path):
             if mid in seen: continue
             seen.add(mid)
         rows.append({"ts": _ts(d.get("timestamp")), "model": m.get("model") or "", "effort": d.get("effort") or "", "tokens": usage_tokens(m.get("usage"))})
-    return first or "", rows
+    return first or "", rows, meta
 
 def _ts(v):
     if isinstance(v, (int, float)): return float(v)
@@ -90,24 +160,27 @@ def _ts(v):
         return float(calendar.timegm(time.strptime(str(v)[:19], "%Y-%m-%dT%H:%M:%S")))
     except Exception: return 0.0
 
-def transcript_rows(root, since, known=None):
+def transcript_rows(root, since, known=None, hints=None, sessions=None, attribution=None):
     """All transcripts under root (a ~/.claude/projects folder or its parent) -> [ {entity, model, effort, tokens, ts} ] newer than since."""
     known, out = known if known is not None else known_prompts(), []
+    on = attribution_on() if attribution is None else attribution
+    sessions = (sessions if sessions is not None else control_session_map()) if on else {}
     for f in Path(root).rglob("*.jsonl"):
         if f.parent.name == "subagents": continue
         try:
             if f.stat().st_mtime < since: continue
         except OSError: continue
-        first, rows = parse_transcript(f)
-        ent = classify(first, known)
-        out += [{**r, "entity": ent} for r in rows]
+        first, rows, meta = parse_meta(f, on)
+        ent = classify_session(first, known, meta["title"], meta["cwd"], hints, f.stem, sessions)
+        iss = {"issue": local_issue(meta["cwd"])} if ent.startswith("#") else {}
+        out += [{**r, "entity": ent, "session": f.stem, **iss} for r in rows]
         for sf in (f.parent / f.stem / "subagents").glob("agent-*.jsonl") if (f.parent / f.stem / "subagents").is_dir() else ():
             meta = {}
             try: meta = json.loads(sf.with_suffix(".meta.json").read_text(encoding="utf-8"))
             except Exception: pass
             _, srows = parse_transcript(sf)
             kind = re.sub(r"[^A-Za-z0-9_-]", "", str(meta.get("agentType") or "agent"))[:30]
-            out += [{**r, "model": r["model"] or str(meta.get("model") or ""), "entity": f"{ent}/sub:{kind}"} for r in srows]
+            out += [{**r, "model": r["model"] or str(meta.get("model") or ""), "entity": f"{ent}/sub:{kind}", "session": f.stem, **iss} for r in srows]
     return [r for r in out if r["ts"] >= since]
 
 def record_headless(entity, model, usage=None, cost=None, now=None):
@@ -146,22 +219,27 @@ def headless_rows(since):
 
 def cloud_rows(events, since):
     """Pure: stats.jsonl events -> proxy rows by run-minutes. start->worker_done = worker, worker_done->review_* = reviewer,
-    review_fix->worker_done = fix. A row: {entity '#n worker|reviewer|fix', issue, model, minutes, tokens, proxy, merged}."""
+    review_fix->worker_done = fix, review_pass->test_* = tester (Sonnet, Opus at T3), resolve->next event = resolve. A row: {entity '#n worker|reviewer|fix', issue, model, minutes, tokens, proxy, merged}."""
     per, out = {}, []
     for e in sorted((e for e in events if isinstance(e, dict) and "ts" in e and "issue" in e), key=lambda e: e["ts"]):
         n, ev, ts = e["issue"], e.get("event"), e["ts"]
         st = per.setdefault(n, {"at": None, "role": None, "model": "sonnet"})
         mdl = e.get("model") or st["model"]
-        def close(role):
+        def close(role, model=None):
             if st["at"] is not None and ts >= since and ts > st["at"]:
-                mins = (ts - st["at"]) / 60
-                out.append({"entity": f"#{n} {role}", "issue": n, "model": mdl, "effort": "", "minutes": round(mins, 2),
-                            "tokens": mins * PROXY_TOK_PER_MIN * weight(mdl), "proxy": True, "ts": ts})
+                mins = (ts - st["at"]) / 60; m = model or mdl
+                out.append({"entity": f"#{n} {role}", "issue": n, "model": m, "effort": "", "minutes": round(mins, 2),
+                            "tokens": mins * PROXY_TOK_PER_MIN * weight(m), "proxy": True, "ts": ts})
             st["at"] = None
+        if st["role"] == "resolve" and st["at"] is not None and ev not in ("start", "resolve"): close("resolve")   # #1220: a resolve round ends at the next event
         if ev == "start": st.update(at=ts, role="worker", model=mdl)
+        elif ev == "resolve": st.update(at=ts, role="resolve")
         elif ev == "worker_done": close(st["role"] or "worker"); st.update(at=ts, role="reviewer")
-        elif ev in ("review_pass", "review_fix"): close("reviewer"); st.update(at=ts if ev == "review_fix" else None, role="fix")
-        elif ev in ("merged", "parked", "blocked"): st["at"] = None
+        elif ev in ("review_pass", "review_fix"):
+            close("reviewer", "opus")            # #1220: the reviewer is always Opus; named in the row
+            st.update(at=ts, role="fix" if ev == "review_fix" else "tester")     # a PASS is followed by the tester (T1+) until test_pass/test_fail
+        elif ev in ("test_pass", "test_fail"): close("tester", "opus" if e.get("level") == "T3" else "sonnet"); st.update(role=None)
+        elif ev in ("merged", "parked", "blocked", "test_skip"): st["at"] = None
         if ev == "merged" and ts >= since: out.append({"entity": f"#{n} merged", "issue": n, "model": mdl, "effort": "", "minutes": 0, "tokens": 0, "proxy": True, "ts": ts, "merged": 1})
     return out
 
@@ -197,6 +275,23 @@ def build(rows, wk, day="", now=None):
                     "runs": a["runs"], "merged_per_week_pct": round(a["merged"] / iw[a["issue"]], 2) if a["merged"] and iw.get(a["issue"]) else None})
     return out
 
+def by_session(rows, wk):
+    """Pure (#850): -> {session_id: {entity, day_pct, week_pct}}: a session's units / the day's total units (same units as build);
+    week_pct = day_pct x wk / 100, None when wk is unknown. Rows without a session (headless, cloud) are skipped; < 0.01% dropped."""
+    units = lambda r: r["tokens"] * (1.0 if r.get("proxy") else weight(r["model"]))
+    tot = sum(units(r) for r in rows) or 1.0
+    g = {}
+    for r in rows:
+        if not r.get("session"): continue
+        a = g.setdefault(r["session"], {"entity": str(r["entity"]).split("/")[0], "u": 0.0})
+        a["u"] += units(r)
+    out = {}
+    for sid, a in g.items():
+        d = 100 * a["u"] / tot
+        if d < 0.01: continue
+        out[sid] = {"entity": a["entity"], "day_pct": round(d, 2), "week_pct": None if wk is None else round(d * wk / 100, 3)}
+    return out
+
 def entity_totals(rows):
     """Pure: -> ({entity: day %} for non-issue entities, {issue: (day %, week % or None)})."""
     ents, iss = {}, {}
@@ -226,12 +321,22 @@ def alarms(rows, sent, now):
         new[key] = now; texts.append(f"ENTITY {key} takes {what}. Fix: {fix}.")
     return texts, new
 
+def control_over_limit(rows):
+    """#1087 pure: the control roles (orchestrator, inbox, inspector, executor) over their share of the day -> they get the automatic refresh."""
+    ents, _ = entity_totals(rows)
+    return [r for r in CONTROL if any(e.split("/")[0] == r and p > LIMITS["orchestrator" if r == "orchestrator" else "control"] for e, p in ents.items())]
+
+def other_share(rows):
+    """#955 pure: % of the day in unattributed sessions (entity 'other' and 'other/sub:*')."""
+    return sum(r["day_pct"] for r in rows if str(r["entity"]).split("/")[0] == "other")
+
 def usage_line(rows, n=5):
-    """Pure: the nightly `USAGE:` line, top n entities (an entity's rows summed)."""
+    """Pure: the nightly `USAGE:` line, top n entities (an entity's rows summed), then the unattributed `other` share (#955)."""
     ents = {}
     for r in rows: ents[r["entity"]] = ents.get(r["entity"], 0.0) + r["day_pct"]
     top = sorted(ents.items(), key=lambda kv: -kv[1])[:n]
-    return "USAGE: " + (" · ".join(f"{e} {p:.0f}%" for e, p in top) if top else "no data")
+    if not top: return "USAGE: no data"
+    return "USAGE: " + " · ".join(f"{e} {p:.0f}%" for e, p in top) + f" · other total {other_share(rows):.1f}%"
 
 def text(table, n=8):
     """Dashboard lines for the table (top n rows)."""
@@ -251,23 +356,31 @@ def load():
 def projects_root():
     return Path(os.environ.get("CLAUDE_PROJECTS") or Path.home() / ".claude" / "projects")
 
-def compute(now=None, root=None, known=None):
-    """Read everything for the last 24 h -> the table dict (not written)."""
+def compute(now=None, root=None, known=None, terminals=None):
+    """Read everything for the last 24 h -> the table dict (not written). terminals = live herdr terminals (#955)."""
     now = now or time.time(); since = now - 86400
     raw = []
-    try: raw += transcript_rows(root or projects_root(), since, known)
+    try: raw += transcript_rows(root or projects_root(), since, known, terminal_hints(terminals))
     except Exception: pass
-    raw += headless_rows(since) + cloud_rows(_jsonl("stats.jsonl", since - 86400), since)
-    rows = build(raw, week_burn(_jsonl("usage_hist.jsonl"), now), now=now)
-    return {"day": time.strftime("%Y-%m-%d", time.localtime(now)), "rows": rows, "attention": [], "at": now}
+    local = {r["issue"] for r in raw if r.get("issue") is not None}
+    # #955: an issue run in a local wt-<n> window has real tokens: its run-minute proxy rows would count it twice
+    raw += headless_rows(since) + [r for r in cloud_rows(_jsonl("stats.jsonl", since - 86400), since) if r["issue"] not in local]
+    wk = week_burn(_jsonl("usage_hist.jsonl"), now)
+    rows = build(raw, wk, now=now)
+    return {"day": time.strftime("%Y-%m-%d", time.localtime(now)), "rows": rows, "sessions": by_session(raw, wk), "attention": [], "at": now}
 
-def tick(tell=print, log=print, now=None, send=None, **kw):
+def tick(tell=print, log=print, now=None, send=None, alarm=None, **kw):
     """Watchdog hook: write the table, send the due alarms (watchdog tell + Telegram) and keep them as NEEDS-ATTENTION."""
     now = now or time.time()
     t = compute(now, **kw)
     try: sent = json.loads((RUNS / "usage_alarm.json").read_text(encoding="utf-8"))
     except Exception: sent = {}
     texts, sent = alarms(t["rows"], sent, now)
+    try:        # #1087: the alarm is not only a message: the role is handed off and restarted at the first idle gap (handoff.tick)
+        import handoff
+        for r in control_over_limit(t["rows"]):
+            if any(x.startswith(f"ENTITY {r}") for x in texts): handoff.request_refresh(RUNS / "handoff.json", r, now)
+    except Exception as e: log(f"refresh request not saved: {e!r}")
     t["attention"] = [k for k, v in sent.items() if now - v < ALARM_EVERY_H * 3600]
     try:
         RUNS.mkdir(exist_ok=True)
@@ -275,6 +388,7 @@ def tick(tell=print, log=print, now=None, send=None, **kw):
         (RUNS / "usage_alarm.json").write_text(json.dumps(sent), encoding="utf-8")
     except OSError as e: log(f"usage table not saved: {e!r}")
     for x in texts:
+        if alarm: alarm("USAGE-ENTITY", re.sub(r"[^A-Za-z0-9#_.\-]", "", x.split(":")[0].replace(" ", "-"))[:30], "ALARM (usage): " + x); continue   # #844
         tell("ALARM (usage): " + x)
         try:
             (send or __import__("telegram").send)("ALARM (usage): " + x)

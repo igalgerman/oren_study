@@ -34,6 +34,8 @@ prs = [{"number": 400, "headRefName": "lane/65", "title": "x", "body": ""}, {"nu
 qs = {60}
 al = P.parked_alarms(issues, prs, qs, now)
 assert [k for k, _ in al] == ["pk61", "pk74"], al                       # 60 asked, 62 too fresh, 63 dated, 64/65 PR, 66 running, 193/247 tools
+assert "pk64" not in [k for k, _ in P.parked_alarms([I(64, ["manual"], upd=5)], [], set(), now)]   # #1028: manual is parked on purpose, never alarmed
+assert "pk75" in [k for k, _ in P.parked_alarms([I(75, ["later"], upd=5)], [], set(), now)]
 assert al[0][1] == "parked without owner question: #61", al
 assert "date passed" in al[1][1], al
 
@@ -60,22 +62,217 @@ assert t.startswith("NIGHT REPORT (#282): ") and "#95 batch #216" in t and "ALAR
 
 # --- the hourly tick with a fake gh: relabels orphans and due polish lists, tells the orchestrator once ---
 calls, told = [], []
-def fake_gh(*a):
-    calls.append(a)
+def _bf(a, kw):
+    """#1097: long bodies come by stdin (--body-file -): record the text where the old --body text was."""
+    if "--body-file" in a and kw.get("input") is not None:
+        a = list(a); i = a.index("--body-file"); a[i + 1] = kw["input"]; a = tuple(a)
+    return a
+def fake_gh(*a, **kw):
+    a = _bf(a, kw); calls.append(a)
     if a[:2] == ("issue", "list"): return 0, json.dumps([{**i, "labels": [{"name": l} for l in i["labels"]]} for i in issues + [{**pol, "createdAt": iso(25)}]])
     if a[:2] == ("pr", "list"): return 0, json.dumps(prs)
     if a[0] == "api": return 0, "[]"
     return 0, ""
 st = {}
-P.tick(fake_gh, told.append, lambda s: None, now=now, questions=lambda: qs, st=st)
+alarms = []
+P.tick(fake_gh, told.append, lambda s: None, now=now, questions=lambda: qs, st=st, api=lambda *a: (0, "[]"), alarm=lambda *a, **k: alarms.append((*a, k.get('every'))))
 edits = [a for a in calls if a[:2] == ("issue", "edit")]
 assert ("issue", "edit", "50", "--add-label", "ready-for-agent") in edits, edits
 pe = next(a for a in edits if a[2] == "278")
-assert "ready-for-agent" in pe and "P3" in pe and "--body" in pe, pe
+assert "ready-for-agent" in pe and "P3" in pe and "--body-file" in pe, pe
 assert any(a[:3] == ("issue", "comment", "50") for a in calls)
-assert len(told) == 1 and "#50" in told[0] and "#278" in told[0] and "parked without owner question: #61" in told[0], told
-told.clear(); P.tick(fake_gh, told.append, lambda s: None, now=now + 600, questions=lambda: qs, st=st)
+assert len(told) == 1 and "#50" in told[0] and "#278" in told[0], told
+assert "parked without owner question" not in told[0], told                           # #1028: parked alarms go through alerts (alarm), not tell
+assert alarms == [("parked", "#61", "parked without owner question: #61", 1440), ("parked", "#74", "parked without owner question: #74 (date passed: 2026-11-20)", 1440)], alarms
+told.clear(); P.tick(fake_gh, told.append, lambda s: None, now=now + 600, questions=lambda: qs, st=st, api=lambda *a: (0, "[]"))
 assert told == [], told                                                               # at most once an hour
 calls.clear(); P.tick(lambda *a: (1, "boom"), told.append, lambda s: None, now=now + 7200, questions=lambda: qs, st=st)
 assert told == []                                                                     # gh error: nothing done
+# --- #1028: alerts.py sends the same parked notice at most once per day (every=1440) ---
+import alerts
+sent = []
+for dt in (0, 3600 * 5, 3600 * 25):
+    alerts.raise_alarm("parked", "#61", "x", now=now + dt, path=P.R.RUNS / "a1028.json", orch_state="live", health={}, every=1440, tell=lambda t: sent.append(t) or 0)
+assert len(sent) == 2, sent                                                           # day 0 sent, +5 h held back, +25 h sent
 print("parked tests OK")
+
+# --- #978: comments are read with the real `gh api` argument shape (no --repo), past the first 100, unreadable = skipped ---
+argv = []
+def fake_run(cmd, **kw):
+    argv.append(cmd); pg = int(cmd[-1].rsplit("&page=", 1)[1])
+    return 0, json.dumps([{"body": "- n", "created_at": iso(1)}] * (100 if pg == 1 else 7))
+P.R.run, _run0 = fake_run, P.R.run
+try: cs = P.list_comments(278)
+finally: P.R.run = _run0
+assert len(cs) == 107 and len(argv) == 2, (len(cs), argv)
+assert argv[0][:2] == ["gh", "api"] and "--repo" not in argv[0] and argv[0][2].startswith("repos/") and "per_page=100" in argv[0][2], argv[0]
+assert P.list_comments(1, lambda *a: (1, "unknown flag")) is None and P.list_comments(1, lambda *a: (0, "not json")) is None
+
+# --- #978: a list labelled `later` with many comments is promoted; a list over 8 notes hands 8 and keeps the rest ---
+many = I(247, ["pack", "later"], title="Polish backlog (pack)", body="Rolling list...\n\n- a0", c=2)
+cms = [cm(1, f"- a{k}") for k in range(1, 12)]            # 12 notes
+assert P.polish_due(many, cms, now) and P.polish_due(many, cms[:4], now) and not P.polish_due(many, cms[:3], now)
+head, rest = P.split_list(many, cms)
+assert head.count("\n- ") == 8 and rest == [f"- a{k}" for k in range(8, 12)], (head, rest)
+assert P.split_list(many, cms[:6]) == (None, [])
+calls.clear(); told.clear()
+def gh978(*a, **kw):
+    a = _bf(a, kw); calls.append(a)
+    if a[:2] == ("issue", "list"): return 0, json.dumps([{**many, "labels": [{"name": l} for l in many["labels"]]}])
+    if a[:2] == ("pr", "list"): return 0, "[]"
+    return 0, ""
+P.tick(gh978, told.append, lambda s: None, now=now, questions=lambda: set(), st={}, api=lambda *a: (0, json.dumps(cms)))
+cr = [a for a in calls if a[:2] == ("issue", "create")]
+assert len(cr) == 1 and "- a8" in cr[0][-1] and "- a7" not in cr[0][-1] and "later" in cr[0], cr
+ed = next(a for a in calls if a[:3] == ("issue", "edit", "247"))
+assert "ready-for-agent" in ed and "Exactly the 8 notes" in ed[ed.index("--body-file") + 1] and calls.index(cr[0]) < calls.index(ed)
+calls.clear()
+P.tick(gh978, told.append, lambda s: None, now=now, questions=lambda: set(), st={}, api=lambda *a: (1, "unknown flag: --repo"))
+assert not any(a[0] == "issue" and a[1] in ("edit", "create") and a[2:3] != ("list",) for a in calls[2:]), calls   # unreadable comments: nothing done
+print("ok #978 parked")
+
+# --- #978 (reopened): one promoted batch per lane, one collecting list per lane, hourly limit survives a reload, no note lost ---
+def world(lists, cmts):
+    """fake gh over `lists` (issue dicts) + comments by number; records every write."""
+    w = {"calls": [], "next": 2000}
+    def g(*a, **kw):
+        a = _bf(a, kw); w["calls"].append(a)
+        if a[:2] == ("issue", "list"): return 0, json.dumps([{**x, "labels": [{"name": l} for l in x["labels"]]} for x in lists])
+        if a[:2] == ("pr", "list"): return 0, "[]"
+        if a[:2] == ("issue", "create"): w["next"] += 1; return 0, f"https://github.com/o/r/issues/{w['next']}"
+        return 0, ""
+    w["gh"] = g
+    w["api"] = lambda path: (0, json.dumps(cmts.get(int(path.split("/issues/")[1].split("/")[0]), [])))
+    return w
+def run_tick(w, **kw):
+    told = []
+    P.tick(w["gh"], told.append, lambda s: None, now=now, questions=lambda: set(), st=kw.pop("st", {}), api=lambda *a: w["api"](*a), **kw)
+    return told
+writes = lambda w, *k: [a for a in w["calls"] if a[:2] in k]
+due = lambda n, lane, labels=(), c=30: I(n, [lane, *labels], title=f"Polish backlog ({lane})", body="Rolling list...\n\n- a", c=c)
+
+# 1. a promoted batch of the lane is open -> nothing more is promoted, no list is created (the other lane is unaffected)
+busy = [due(300, "core", ["ready-for-agent", "P3"]), due(301, "core", ["later"]), due(302, "pack", ["later"])]
+w = world(busy, {301: [cm(1, f"- n{k}") for k in range(12)], 302: [cm(1, "- p1")]})
+run_tick(w)
+assert [a[2] for a in writes(w, ("issue", "edit")) if "ready-for-agent" in a] == ["302"], w["calls"]
+assert not writes(w, ("issue", "create")), w["calls"]
+busy[0]["labels"] = ["core", "in-progress"]                        # running counts as promoted too
+w = world(busy, {301: [cm(1, f"- n{k}") for k in range(12)]}); run_tick(w)
+assert not [a for a in writes(w, ("issue", "edit")) if a[2] == "301"], w["calls"]
+
+# 2. promotion with an existing collecting list creates none: the carried notes are a comment on it
+lists = [due(310, "core", ["later"], c=40), due(311, "core", ["later"], c=2)]
+w = world(lists, {310: [cm(1, f"- n{k}") for k in range(11)], 311: []})
+run_tick(w)
+assert not writes(w, ("issue", "create")), w["calls"]
+cc = [a for a in writes(w, ("issue", "comment")) if a[2] == "311"]
+assert len(cc) == 1 and cc[0][-1] == "- n7\n- n8\n- n9\n- n10", cc
+assert [a[2] for a in writes(w, ("issue", "edit")) if "ready-for-agent" in a] == ["310"]
+# only ONE list of a lane is promoted per tick, even when two are due
+lists = [due(320, "core", ["later"], c=40), due(321, "core", ["later"], c=39)]
+w = world(lists, {}); run_tick(w)
+assert [a[2] for a in writes(w, ("issue", "edit")) if "ready-for-agent" in a] == ["320"], w["calls"]
+
+# 3. the once-per-hour limit lives on disk: a fresh process state (watchdog reload) does not promote again
+P._st.clear(); P.AT_FILE = P.R.RUNS / "parked-at-test.json"
+if P.AT_FILE.exists(): P.AT_FILE.unlink()
+w = world([due(330, "pack", ["later"], c=40)], {})
+run_tick(w, st=None); assert writes(w, ("issue", "edit")), "first tick must run"
+P._st.clear()                                                      # = reload: the in-memory state is gone
+w2 = world([due(331, "pack", ["later"], c=40)], {}); run_tick(w2, st=None)
+assert not w2["calls"], w2["calls"]                                # nothing read, nothing written
+P.AT_FILE.write_text("not json"); P._st.clear()                    # a broken state file means 'run', never a crash
+w3 = world([due(332, "pack", ["later"], c=40)], {}); run_tick(w3, st=None); assert writes(w3, ("issue", "edit"))
+
+# 4. #247: a `later` pack list with more than 100 comments is promoted through the real pager (2 pages), 8 notes + carry
+pages = []
+def api247(path):
+    pg = int(path.rsplit("&page=", 1)[1]); pages.append(pg)
+    return 0, json.dumps([cm(1, "- q")] * (100 if pg == 1 else 20))
+w = world([I(247, ["pack", "later"], title="Polish backlog (pack)", body="Rolling list...\n\n- a", c=50)], {}); w["api"] = api247
+run_tick(w)
+assert pages == [1, 2], pages
+assert len(writes(w, ("issue", "create"))) == 1 and writes(w, ("issue", "create"))[0][-1].count("\n- ") == 113, w["calls"]   # 121 notes - 8 = 113
+assert any(a[2] == "247" and "ready-for-agent" in a for a in writes(w, ("issue", "edit")))
+
+# 5. no note lost: a failed create / carry-comment leaves the list untouched; a failed edit undoes the carry
+for fail in (("issue", "create"), ("issue", "comment")):
+    lists = [due(340, "core", ["later"], c=40)] + ([due(341, "core", ["later"], c=2)] if fail[1] == "comment" else [])
+    w = world(lists, {340: [cm(1, f"- n{k}") for k in range(11)]}); g0 = w["gh"]
+    w["gh"] = lambda *a, g0=g0, fail=fail, **kw: (1, "boom") if a[:2] == fail else g0(*a, **kw)
+    run_tick(w)
+    assert not [a for a in writes(w, ("issue", "edit")) if a[2] == "340"], (fail, w["calls"])
+lists = [due(350, "core", ["later"], c=40)]
+w = world(lists, {350: [cm(1, f"- n{k}") for k in range(11)]}); g0 = w["gh"]
+w["gh"] = lambda *a, **kw: (1, "boom") if a[:2] == ("issue", "edit") else g0(*a, **kw)
+run_tick(w)
+assert any(a[:3] == ("issue", "close", "2001") for a in w["calls"]), w["calls"]      # the carried list is closed again: the notes stay in #350
+assert (P.R.RUNS / "polish-core.num").read_text() == "2001"                            # the new list is cached, as post_polish does
+# a failed edit with a collecting list deletes the carried comment through the real `gh api` runner (R.run, no --repo)
+lists = [due(360, "core", ["later"], c=40), due(361, "core", ["later"], c=2)]
+w = world(lists, {360: [cm(1, f"- n{k}") for k in range(11)], 361: []}); g0 = w["gh"]
+w["gh"] = lambda *a, **kw: ((1, "boom") if a[:2] == ("issue", "edit") else
+                      (0, "https://github.com/o/r/issues/361#issuecomment-777") if a[:2] == ("issue", "comment") else g0(*a, **kw))
+runs, run0 = [], P.R.run
+def rec_run(cmd, **kw):
+    runs.append(cmd)
+    return (0, "") if "DELETE" in cmd else w["api"](cmd[2])
+P.R.run = rec_run
+try: P.tick(w["gh"], [].append, lambda s: None, now=now, questions=lambda: set(), st={})   # api=None: the production path
+finally: P.R.run = run0
+dels = [c for c in runs if "DELETE" in c]
+assert dels == [["gh", "api", "-X", "DELETE", f"repos/{P.R.REPO}/issues/comments/777"]], runs
+assert not any("--repo" in c for c in runs), runs
+assert not any(a[:2] == ("api",) or a[:1] == ("api",) for a in w["calls"]), w["calls"]   # never through R.gh
+P.AT_FILE.unlink(missing_ok=True)
+print("ok #978 parked (reopened)")
+
+# --- #1097: long bodies by stdin (never argv), a crashing gh leaves no half-done promotion, long lists are chunked ---
+seen_input = []
+def stdin_gh(base):
+    def g(*a, **kw):
+        if kw.get("input") is not None: seen_input.append((a, kw["input"]))
+        assert all(len(str(x)) < 8000 for x in a), "a long text on the command line (WinError 206)"
+        return base(*a, **kw)
+    return g
+big = [f"- note {k:05d} " + "x" * 90 for k in range(600)]            # ~ 60,000+ chars of notes
+assert len("\n".join(big)) > 60000
+for lists in ([due(370, "core", ["later"], c=40), due(371, "core", ["later"], c=2)], [due(372, "core", ["later"], c=40)]):
+    seen_input.clear()
+    w = world(lists, {lists[0]["number"]: [cm(1, "\n".join(big))]}); w["gh"] = stdin_gh(w["gh"]); run_tick(w)
+    assert seen_input and sum(len(t) for _, t in seen_input if t.startswith("- ") or "- note" in t) > 55000, "the long list goes by stdin"
+    assert all("--body-file" in a and a[a.index("--body-file") + 1] == "-" for a, _ in seen_input), seen_input
+    assert not any("--body" in a for a in w["calls"]), "no --body argument"
+    # cap: no single comment/body is over MAX_BODY, and every note survives in some chunk
+    parts = [t for a, t in seen_input if a[:2] in (("issue", "comment"), ("issue", "create"))]
+    assert all(len(t) <= P.MAX_BODY + 300 for t in parts) and len(parts) >= 3, [len(t) for t in parts]
+    assert sum(t.count("- note") for t in parts) == 600 + 0 - 8 or sum(t.count("- note") for t in parts) >= 592, "no note lost"
+assert P.chunks(["- a" * 10] * 50, 100) and all(len(c) <= 100 for c in P.chunks(["- a" * 10] * 50, 100))
+
+# a gh that RAISES (FileNotFoundError, WinError 206) inside the tick: no half-done promotion, and the next tick creates no second list
+P.AT_FILE = P.R.RUNS / "parked-at-test.json"; P.AT_FILE.unlink(missing_ok=True)
+lists = [due(380, "core", ["later"], c=40)]
+cmts = {380: [cm(1, f"- n{k}") for k in range(11)]}
+created = []
+def boom_world():
+    w = world(lists, cmts); g0 = w["gh"]
+    def g(*a, **kw):
+        if a[:2] == ("issue", "create"):
+            created.append(a); w["calls"].append(a); n = 2100 + len(created)
+            lists.append(I(n, ["core", "later"], title="Polish backlog (core)", body="Rolling list...\n\n- n7", c=1))
+            return 0, f"https://github.com/o/r/issues/{n}"
+        if a[:2] == ("issue", "edit"): raise FileNotFoundError(2, "The filename or extension is too long", None, 206, None)
+        if a[:2] == ("issue", "close"): raise FileNotFoundError(2, "The filename or extension is too long", None, 206, None)   # even the undo fails
+        return g0(*a, **kw)
+    w["gh"] = g; return w
+st = {}
+w = boom_world(); told = []
+P.tick(w["gh"], told.append, lambda s: None, now=now, questions=lambda: set(), st=st, api=lambda *a: w["api"](*a))   # must not raise
+assert len(created) == 1
+w = boom_world()
+P.tick(w["gh"], told.append, lambda s: None, now=now + 7200, questions=lambda: set(), st=st, api=lambda *a: w["api"](*a))
+assert len(created) == 1, created                                    # tick 2: the earlier list is the collecting list, no second issue
+# the cap is a limit of the whole list: the rolling body is chunked (oldest first), see MAX_BODY above
+P.AT_FILE.unlink(missing_ok=True)
+print("ok #1097 parked")

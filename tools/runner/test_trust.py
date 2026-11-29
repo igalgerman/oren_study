@@ -1,8 +1,9 @@
 # Tests for #800 (trusted authors only for agent control lines): python3 tools/runner/test_trust.py
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
-os.environ["OREN_TEST"] = "1"
+os.environ["OREN_TEST"] = "1"; import fakegh; fakegh.install()   # #1161: never the real gh
 import json
 import trust as T, remote as r, tester as TS, runner as R, owner_q as OQ, conflicts as C, canary as CA, qwin as W, view as V, ai_observer as AO
+OQ.CACHE_TTL = 0   # #912: this suite reads fresh every time
 
 OWN, BOT, EVIL = "igalgerman", "oren-study-bot", "mallory"
 def c(body, who=EVIL, at="2026-11-28T12:00:00Z", rest=False):
@@ -92,12 +93,17 @@ def gqlpage(nodes, nxt): return json.dumps({"data": {"repository": {"issue": {"c
 allc = [{"body": f"c{i}", "createdAt": EARLY, "url": f"u{i}", "author": {"login": OWN}, "reactionGroups": []} for i in range(250)]
 allc[7]["reactionGroups"] = [{"content": "THUMBS_UP", "users": {"totalCount": 1, "nodes": [{"login": OWN}]}}]
 calls = []
+OQ._save({"issue": 205, "posted": []})                  # #911: #205 is the pinned questions issue: the only one read with the reacting users
 def fgh(*a, **kw):
     calls.append(a); assert a[:2] == ("api", "graphql") and "--repo" not in a
     qy = next(x for x in a if x.startswith("query=")); assert "reactionGroups{content users(first:20){totalCount nodes{login}}}" in qy and "first:100" in qy and "author{login}" in qy and "createdAt" in qy and "url" in qy
     i = int(next((x[2:] for x in a if x.startswith("c=")), "0")); assert "n=205" in a
     return 0, gqlpage(allc[i:i + 100], str(i + 100) if i + 100 < len(allc) else None)
 got = OQ.comments(205, fgh)
+OQ._save({"issue": 999, "posted": []}); plain = []
+OQ.comments(300, lambda *a, **k: (plain.append(next(x for x in a if x.startswith("query="))), (0, gqlpage([], None)))[1])
+assert plain and "reactionGroups" not in plain[0], "#911: another issue is read without the reaction users"
+OQ._save({"issue": 205, "posted": []})
 assert got == allc and len(calls) == 3 and OQ.owner_reacted(got[7]) and not OQ.owner_reacted(got[8])
 assert OQ.comments(205, lambda *a, **k: (1, "boom")) is None and OQ.comments(205, lambda *a, **k: (0, "{}")) is None and OQ.comments(205, lambda *a, **k: (0, '{"errors": []}')) is None
 n_pages = []
@@ -121,7 +127,7 @@ sent = []
 real_sh = r.sh
 r.sh = lambda cmd, env=None: (sent.append((cmd, dict(env or {}))), (1, "no App token: not posting under another login (#800)"))[1]
 OQ._save({"issue": 0, "posted": []})
-assert OQ.post_or_queue(64, rec) is False and sent[0][1].get(r.APP_ONLY) == "1" and OQ._state()["pending_answers"] == [{"n": 64, "text": rec}]
+assert OQ.post_or_queue(64, rec) is False and sent[0][1].get(r.APP_ONLY) == "1" and [(x["n"], x["text"]) for x in OQ._state()["pending_answers"]] == [(64, rec)]
 r.sh = lambda cmd, env=None: (sent.append(cmd), (0, ""))[1]
 OQ.flush_pending(); assert OQ._state()["pending_answers"] == [] and sent[-1][1] == "issue" and "--body" in sent[-1]
 # mark_answered: the App only (no gh fallback through R.gh) and queued when that fails; a test fake gh still works
@@ -162,3 +168,18 @@ def api(cmd): return 0, json.dumps([{"body": "OBSERVER: no problems", "created_a
 st0 = AO.load_state(); AO.relay(lambda m: told.append(m), lambda m: None, 1e9, gh=lambda *a, **k: (0, '[{"number": 1}]'), api=api)
 assert AO.load_state().get("cloud_seen", "") == "", "an untrusted observer comment must not count"
 print("ok trust #800")
+
+# #979: gh spells the App bot `app/oren-study-bot`; only app/<configured bot> is accepted, nothing else new
+APP = "app/oren-study-bot"
+assert T.ok(c("x", APP)) and T.is_bot(c("x", APP)) and T.ok(c("x", APP, rest=True)) and T.login(c("x", APP)) == BOT
+assert not T.ok(c("x", "app/mallory")) and not T.ok(c("x", "app/" + OWN)) and not T.ok(c("x", "app/")) and not T.ok(c("x", "app/app/" + BOT))
+assert not T.ok(c("x", "oren-study-bot2")) and not T.is_bot(c("x", "App/oren-study-bot"))
+d979 = {"number": 9, "title": "t", "body": "BOT-BODY", "author": {"login": APP, "is_bot": True}, "comments": []}
+assert "BOT-BODY" in V.render(d979)
+iss = [{"number": 1, "labels": ["ready-for-agent"], "author": {"login": APP}},                      # gh shape
+       {"number": 2, "labels": ["ready-for-agent"], "user": {"login": APP}},                        # cache/REST shape
+       {"number": 3, "labels": ["ready-for-agent"], "author": {"login": "app/mallory"}}]
+out = R.untrusted_not_ready(iss)
+assert out[0]["labels"] == ["ready-for-agent"] and out[1]["labels"] == ["ready-for-agent"] and out[2]["labels"] == []
+assert T.answer_ok(c("x", APP, LATE)) and T.answer_ok(c("x", APP, EARLY)) and not T.answer_ok(c("x", "app/mallory", LATE))
+assert T.answer_ok(c("x", OWN, EARLY)) and not T.answer_ok(c("x", OWN, LATE)) and not T.answer_ok(c("x", "app/" + OWN, EARLY))

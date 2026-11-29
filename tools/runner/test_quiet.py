@@ -37,6 +37,21 @@ for f in ("runner.py", "watchdog.py", "qwin.py", "remote.py", "ai_observer.py", 
 assert R.is_transient(subprocess.TimeoutExpired(["gh", "api", "graphql"], 1.48))
 assert not R.is_transient(R.Blocked("lane.sh failed twice"))
 assert not R.is_transient(ValueError("x"))
+assert R.is_transient(R.GateUnreadable("cannot read the owner gate of #1")) and R.unreadable_gate("cannot read the owner gate of #1")   # #908: never BLOCKED
+assert not R.unreadable_gate("the owner gate of #1 is CLOSED (x)") and not R.unreadable_gate("")
+# #932: a rate-limited / empty `gh pr view` (labels, body) is unreadable (transient), never an empty PR and never BLOCKED
+_g = R.gh
+try:
+    for out, cause in (("GraphQL: API rate limit already exceeded for installation ID 1", "rate limit"), ("", "gh exit 1")):
+        R.gh = lambda *a, _o=out, **k: (1, _o)
+        why = R.merge_block(5)
+        assert R.unreadable_gate(why) and cause in why, why
+    R.gh = lambda *a, **k: (0, '{"isDraft": false, "labels": [], "body": "Fixes #5", "files": [], "headRefName": "lane/5"}')
+    R.GATE = lambda n: "error"
+    assert R.unreadable_gate(R.merge_block(5))                       # an unreadable owner gate stays transient too
+finally:
+    R.gh = _g
+assert R.unreadable_gate("cannot read PR draft/labels state") and R.unreadable_gate("cannot read the PR commits")
 # a cloud-status poll that times out just polls again
 t = [0]
 seq = iter([subprocess.TimeoutExpired("gh", 60), {"state": "working"}, {"state": "done", "line": "RESULT: DONE"}])
@@ -93,12 +108,12 @@ assert R.pass_choice([iss(3, "ready-for-agent", "pack", body="no list")], 0, 2, 
 assert R.pass_choice([iss(3, "ready-for-agent", "pack")], 0, 2, GV, 0, lambda n: n == 3) == []
 assert R.pass_choice([iss(3, "ready-for-agent", "pack")], 0, 2, {**GV, "stop": True}, 0, nolock) == []
 assert R.pass_choice([iss(3, "ready-for-agent", "core")], 0, 2, GV, R.MAX_CORE, nolock) == []
-# governor_now reads governor.json without a new sample; stale -> config remote_lanes
+# governor_now reads governor.json without a new sample; stale -> config the floor (#1220)
 import json as _j
 (R.RUNS / "governor.json").write_text(_j.dumps({"at": time.time(), "lanes": 5, "stop": False, "pct": 40}))
 assert R.governor_now()["lanes"] == 5 and not R.governor_now()["stop"]
 (R.RUNS / "governor.json").write_text(_j.dumps({"at": time.time() - 3600, "lanes": 5, "stop": True}))
-assert R.governor_now() == {"lanes": R.REMOTE_LANES, "stop": False, "pct": None, "week_pct": None, "limit_hit": False, "shift": 0}
+assert R.governor_now() == {"lanes": R.GOV["floor"], "stop": False, "pct": None, "week_pct": None, "limit_hit": False, "shift": 0}
 (R.RUNS / "governor.json").write_text(_j.dumps({"at": time.time(), "lanes": 2, "stop": False, "pct": 10}))
 # the watchdog: no free lane -> no `hc run` (no pass, no gh call of a pass); a free lane -> a pass with notify off
 calls, issues_now = [], []

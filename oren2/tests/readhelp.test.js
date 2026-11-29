@@ -83,7 +83,7 @@ const fast = s => Math.ceil(s * 1000 / 15) + 250;   /* D(): __fast runs the cloc
   const spd = await p.evaluate(async () => { const O = window.OREN, made = []; const A0 = window.Audio;
     window.Audio = function (u) { const a = { u, playbackRate: 1, play() { setTimeout(() => { a.onplaying && a.onplaying(); setTimeout(() => a.onended && a.onended(), 10); }, 5); return Promise.resolve(); }, pause() {}, addEventListener() {} }; made.push(a); return a; };
     const g = window.__gv; const ok0 = g.ok, pd = g.pending; g.ok = true; g.pending = false; window.__fast = false; const wait = ms => new Promise(r => setTimeout(r, ms));
-    const s = window.TAL.S().set; O.hush(); O.say('שָׁלוֹם אוֹרֶן'); await wait(150); s.rh = { slow: 1 }; O.hush(); O.say('שָׁלוֹם אוֹרֶן'); await wait(150); delete s.rh;
+    const s = window.TAL.S().set; O.hush(); O.say('שָׁלוֹם נוֹעַם'); await wait(150); s.rh = { slow: 1 }; O.hush(); O.say('שָׁלוֹם נוֹעַם'); await wait(150); delete s.rh;
     O.hush(); window.__fast = true; g.ok = ok0; g.pending = pd; window.Audio = A0; return made.map(a => [a.u, a.playbackRate]); });
   ok('speed: normal 1, slow 0.8 on the same recording', spd.length === 2 && spd[0][1] === 1 && spd[1][1] === 0.8 && spd[0][0] === spd[1][0] && /Kore/.test(spd[0][0]), JSON.stringify(spd));
   // 7. answers read one by one (#435): off → no answer clips

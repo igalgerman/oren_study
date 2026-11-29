@@ -1,0 +1,375 @@
+"""Rolling role handoff (#923): `python tools/runner/handoff.py save|show <role>`.
+Live file: .runs/roles/<role>-state.md (never tracked). Public copy: docs/roles/<role>-state.md on branch state/roles (REST contents API,
+never main, no PR, no CI). Private notes: ~/.oren/roles/<role>-private.md (never pushed). Play data never goes to GitHub (#786)."""
+import base64, hashlib, json, os, re, sys, time
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+STATE_BRANCH = "state/roles"
+PLAY_RE = re.compile("|".join(["play" + "log", "diag" + r"\.key", "LOG_READ" + "_KEY", "read" + "_token", "minutes per day", "play log", "session recording"]), re.I)
+
+def _runs(): return Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
+def live_path(role, runs=None): return Path(runs or _runs()) / "roles" / f"{role}-state.md"
+def private_path(role, home=None): return Path(home or Path(os.environ.get("OREN_HOME") or Path.home() / ".oren")) / "roles" / f"{role}-private.md"
+def template_path(root=None): return Path(root or HERE.parent.parent) / "docs" / "roles" / "state.template.md"
+def public_name(role): return f"docs/roles/{role}-state.md"
+
+def playdata_flag(text):
+    """#786: -> the first line number that looks like play data, else 0."""
+    for i, l in enumerate(text.splitlines(), 1):
+        if PLAY_RE.search(l): return i
+    return 0
+
+def _log(runs, msg):
+    try:
+        runs = Path(runs); runs.mkdir(parents=True, exist_ok=True)
+        with open(runs / "handoff.log", "a", encoding="utf-8", newline="\n") as f: f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
+    except OSError: pass
+
+def push(role, text, gh, repo, base, runs, now=None):
+    """Write the public copy to state/roles with the contents API. gh(*args) -> (rc, out). -> (ok, msg)"""
+    api = f"repos/{repo}"; path = public_name(role)
+    rc, out = gh("api", f"{api}/git/ref/heads/{STATE_BRANCH}")
+    if rc:
+        rc, out = gh("api", f"{api}/git/ref/heads/{base}")
+        if rc: return False, f"no {base} sha"
+        sha = json.loads(out)["object"]["sha"]
+        rc, out = gh("api", "-X", "POST", f"{api}/git/refs", "-f", f"ref=refs/heads/{STATE_BRANCH}", "-f", f"sha={sha}")
+        if rc: return False, f"cannot create {STATE_BRANCH}"
+    rc, out = gh("api", f"{api}/contents/{path}?ref={STATE_BRANCH}")
+    args = []
+    if rc == 0:
+        try: args = ["-f", f"sha={json.loads(out)['sha']}"]
+        except (ValueError, KeyError): pass
+    rc, out = gh("api", "-X", "PUT", f"{api}/contents/{path}", "-f", f"message=Handoff {role} state (#923)",
+                 "-f", "content=" + base64.b64encode(text.encode("utf-8")).decode(), "-f", f"branch={STATE_BRANCH}", *args)
+    return (rc == 0), ("pushed" if rc == 0 else "push failed")
+
+def save(role, d):
+    """d: runs, gh, repo, base, max_lines, scrub (module with require/scrub). -> (rc, line). rc 2 = refused. A failed push keeps the live file."""
+    runs = d["runs"]; p = live_path(role, runs)
+    try: text = p.read_text(encoding="utf-8")
+    except OSError: return 2, f"handoff save refused: no live file {p.name}"
+    if len(text.splitlines()) > d["max_lines"]:
+        return 2, f"handoff save refused: {role} state is over {d['max_lines']} lines"
+    try: d["scrub"].require()
+    except RuntimeError: return 2, "handoff save refused: the scrub names list is missing (#876)"
+    n = playdata_flag(text)
+    if n: return 2, f"handoff save refused: line {n} looks like play data (#786)"
+    clean = d["scrub"].scrub(text)
+    ok, msg = push(role, clean, d["gh"], d["repo"], d["base"], runs)
+    _log(runs, f"save {role}: {msg}")
+    return (0 if ok else 1), f"handoff save {role}: {msg}" + ("" if ok else " (live file kept, the next save retries)")
+
+def show(role, d):
+    """live file, else the branch copy, else the template; then the private notes when present."""
+    parts = []
+    try: parts.append(live_path(role, d["runs"]).read_text(encoding="utf-8"))
+    except OSError:
+        txt = None
+        rc, out = d["gh"]("api", f"repos/{d['repo']}/contents/{public_name(role)}?ref={STATE_BRANCH}")
+        if rc == 0:
+            try: txt = base64.b64decode(json.loads(out)["content"]).decode("utf-8")
+            except (ValueError, KeyError): txt = None
+        if txt is None:
+            try: txt = Path(d["template"]).read_text(encoding="utf-8")
+            except OSError: txt = ""
+        parts.append(txt)
+    try: parts.append(private_path(role, d.get("home")).read_text(encoding="utf-8"))
+    except OSError: pass
+    return "\n".join(parts)
+
+# ---------- #924: the watchdog refreshes a control session by itself when its context is long ----------
+TAIL_BYTES, FIRST_BYTES = 256 * 1024, 64 * 1024
+BACKOFF_H = (1, 2, 4)      # retry after a handoff that was not written: 1 h, then 2 h, then 4 h
+MAX_FAILS = 2              # 2 failures in a row: one alarm, no more auto refresh until a manual refresh works
+
+def slug(cwd): return re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
+def transcript_path(root, cwd, session): return Path(root) / slug(cwd) / f"{session}.jsonl"
+
+def _tail(path):
+    """Parsed json lines of the last TAIL_BYTES of a file (broken or cut lines skipped), oldest first; [] when unreadable."""
+    try:
+        with open(path, "rb") as f:
+            size = f.seek(0, 2); f.seek(max(0, size - TAIL_BYTES)); raw = f.read()
+            cut = size > TAIL_BYTES
+    except OSError: return []
+    lines = raw.decode("utf-8", "replace").splitlines()
+    out = []
+    for i, l in enumerate(lines):
+        if cut and i == 0: continue
+        try: o = json.loads(l)
+        except ValueError: continue
+        if isinstance(o, dict): out.append(o)
+    return out
+
+def _n(x): return x if isinstance(x, (int, float)) and not isinstance(x, bool) else 0
+
+def context_tokens(path):
+    """Tokens the model just read = input + cache_creation + cache_read of the newest main-chain assistant line; None when there is none.
+    Numbers only: no message text is read or kept."""
+    if "subagents" in Path(path).parts: return None
+    for o in reversed(_tail(path)):
+        if o.get("type") != "assistant" or o.get("isSidechain"): continue
+        u = (o.get("message") or {}).get("usage")
+        if isinstance(u, dict):
+            return _n(u.get("input_tokens")) + _n(u.get("cache_creation_input_tokens")) + _n(u.get("cache_read_input_tokens"))
+    return None
+
+def _epoch(ts):
+    import calendar
+    try: return calendar.timegm(time.strptime(str(ts)[:19], "%Y-%m-%dT%H:%M:%S"))
+    except (ValueError, TypeError): return None
+
+def _owner_line(o):
+    """A user line typed by the owner: not a tool result, not meta, not a message from another session (<hc from=). Only the first 20 chars are looked at."""
+    if o.get("type") != "user" or o.get("isMeta") or o.get("isSidechain"): return False
+    c = (o.get("message") or {}).get("content")
+    if isinstance(c, list):
+        if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in c): return False
+        c = next((b.get("text") for b in c if isinstance(b, dict) and isinstance(b.get("text"), str)), "")
+    return isinstance(c, str) and not c.lstrip()[:20].startswith("<hc from=")
+
+def owner_last(path):
+    """Epoch of the newest owner message in the tail, else None (None = no owner message in the last 256 KB, counts as quiet)."""
+    for o in reversed(_tail(path)):
+        if _owner_line(o): return _epoch(o.get("timestamp"))
+    return None
+
+def recent_subagent(path, now, within_s=300):
+    """True when a <session>/subagents/*.jsonl changed in the last 5 min."""
+    d = Path(path).with_suffix("") / "subagents"
+    try: return any(now - f.stat().st_mtime < within_s for f in d.glob("*.jsonl"))
+    except OSError: return False
+
+def first_prompt(path):
+    try:
+        with open(path, "rb") as f: raw = f.read(FIRST_BYTES).decode("utf-8", "replace")
+    except OSError: return ""
+    for l in raw.splitlines():
+        try: o = json.loads(l)
+        except ValueError: continue
+        if isinstance(o, dict) and o.get("type") == "user" and not o.get("isMeta") and not o.get("isSidechain"):
+            c = (o.get("message") or {}).get("content")
+            if isinstance(c, list): c = next((b.get("text") for b in c if isinstance(b, dict) and isinstance(b.get("text"), str)), "")
+            if isinstance(c, str) and c.strip(): return c
+    return ""
+
+def session_title(path):
+    """#1213: the --name / custom title of a session ('oren-inbox'), read from the first 64 KB; '' when none."""
+    try:
+        with open(path, "rb") as f: raw = f.read(FIRST_BYTES).decode("utf-8", "replace")
+    except OSError: return ""
+    title = ""
+    for l in raw.splitlines():
+        try: o = json.loads(l)
+        except ValueError: continue
+        if isinstance(o, dict) and o.get("type") in ("custom-title", "agent-name"):
+            t = o.get("customTitle") or o.get("agentName")
+            if isinstance(t, str): title = t
+    return title
+
+def find_transcript(role, sessions, root, cwd, now, known, classify, window_s=600, title_window_s=86400):
+    """control_sessions.json entry first; a hand-started session: the newest .jsonl of the cwd folder changed in the last 10 min whose first prompt is the role's. -> Path|None"""
+    e = (sessions or {}).get(role) or {}
+    if e.get("session"): return transcript_path(root, e.get("cwd") or cwd, e["session"])
+    try: files = sorted((f for f in (Path(root) / slug(cwd)).glob("*.jsonl") if now - f.stat().st_mtime < window_s), key=lambda f: f.stat().st_mtime, reverse=True)
+    except OSError: return None
+    hit = next((f for f in files if classify(first_prompt(f), known) == role), None)
+    if hit: return hit
+    # #1213: an idle hand-started session (the inbox) has not written for > 10 min and its first prompt may be the owner's own words: its name still says the role
+    try: old = sorted((f for f in (Path(root) / slug(cwd)).glob("*.jsonl") if now - f.stat().st_mtime < title_window_s), key=lambda f: f.stat().st_mtime, reverse=True)
+    except OSError: return None
+    return next((f for f in old if re.sub(r"^oren-", "", session_title(f).strip().lower()) == role), None)
+
+def screen_hash(text): return hashlib.sha1((text or "").encode("utf-8", "replace")).hexdigest()
+
+def refresh_due(tokens, threshold, status, status_ms, idle_s, screen_still_s, owner_age_min, quiet_min, busy="",
+                frozen=False, locked=False, last_refresh_age_h=None, every_h=4, retry_in_s=0, disabled=False, overdue=False, force=False):
+    """Pure. -> '' when ALL conditions hold (refresh now), else the first reason why not.
+    #1213 overdue (over the limit for 30+ min): refresh at the next turn end: a screen that keeps redrawing does not count (never busy, never idle-for-3-min sessions)."""
+    if tokens is None or tokens < threshold: return "context not long"
+    if disabled: return "auto refresh off after 2 failures"
+    if retry_in_s > 0: return "backoff after a failed handoff"
+    if status not in ("done", "idle"): return f"status {status}"
+    if status_ms is None or status_ms < idle_s * 1000: return "status changed lately"
+    if screen_still_s < idle_s and not overdue: return "screen changed lately"
+    if owner_age_min is not None and owner_age_min < quiet_min and not force: return "owner active"
+    if busy and not force: return busy      # #1262 force (overdue or over the hard size): the busy-by-screen/subagent guess does not hold it back; status done/idle (turn ended) still does
+    if locked: return "recover running"      # #1279: frozen does not block (a frozen runner still needs its control sessions refreshed); only the recover lock does
+    if last_refresh_age_h is not None and last_refresh_age_h < every_h: return "refreshed lately"   # #1213: intended also when overdue (no refresh loop); the blocker log shows if it ever bites
+    return ""
+
+def request_refresh(state_file, role, now):
+    """#1087: a usage alarm on a control role asks for the refresh; a pending request is kept (not renewed), refresh_due/tick do the rest."""
+    sf = Path(state_file)
+    try: st = json.loads(sf.read_text(encoding="utf-8"))
+    except (OSError, ValueError): st = {}
+    req = st.setdefault("_req", {})
+    last = st.get(role) if isinstance(st.get(role), (int, float)) else 0
+    if req.get(role, 0) > last: return
+    req[role] = now
+    sf.parent.mkdir(parents=True, exist_ok=True); sf.write_text(json.dumps(st), encoding="utf-8")
+
+OWNER_FACING = ("inspector", "inbox")     # #1213: the roles the owner talks to: told on Telegram before an overdue refresh (cfg handoff_owner_facing)
+TG_OVER = "\U0001F534 \u05d4\u05d4\u05e7\u05e9\u05e8 \u05e9\u05dc {role} \u05d2\u05d3\u05d5\u05dc \u05de\u05d3\u05d9 \u05d0\u05d5 \u05dc\u05d0 \u05e0\u05d9\u05ea\u05df \u05dc\u05e7\u05e8\u05d5\u05d0, \u05d5\u05d4\u05e8\u05d9\u05e2\u05e0\u05d5\u05df \u05d4\u05d0\u05d5\u05d8\u05d5\u05de\u05d8\u05d9 \u05dc\u05d0 \u05e2\u05d1\u05d3 \u05d1\u05d7\u05e6\u05d9 \u05d4\u05e9\u05e2\u05d4 \u05d4\u05d0\u05d7\u05e8\u05d5\u05e0\u05d4"
+TG_RESTART = "\U0001F7E1 {role}: \u05d4\u05d4\u05e7\u05e9\u05e8 \u05d2\u05d3\u05d5\u05dc \u05de\u05d3\u05d9. \u05d4\u05d5\u05d0 \u05d9\u05ea\u05d7\u05d9\u05dc \u05de\u05d7\u05d3\u05e9 \u05d1\u05e8\u05d2\u05e2 \u05d4\u05e9\u05e7\u05d8 \u05d4\u05d1\u05d0"   # "<role>: the context is too big. It restarts fresh at the next quiet moment"
+
+def over_alarm(role, text, tg, alarm, log):
+    """#1213: the red alarm AND the Hebrew Telegram to the owner, with the send RESULT logged (telegram.send returns the message id, 0 = not sent).
+    Not sent -> a second, loud alarm says so (the owner has not been told)."""
+    alarm("CONTEXT-OVER", role, "NEEDS-ATTENTION: " + text)
+    try: sent = tg(TG_OVER.format(role=role))
+    except Exception: sent = 0
+    if sent: log(f"handoff: CONTEXT-OVER {role} telegram sent id={sent}"); return sent
+    log(f"handoff: CONTEXT-OVER {role} telegram NOT sent")
+    alarm("CONTEXT-OVER-NOT-SENT", role, f"NEEDS-ATTENTION: CONTEXT-OVER {role}: the Telegram to the OWNER was NOT sent (telegram not set up or failing); the owner does not know. {text}", info=False)
+    return 0
+
+ALARM_AFTER_MIN, ALARM_EVERY_H = 30, 1     # #1213: over the limit (or unreadable) this long = a red alarm; repeated at most hourly
+
+def tick(d):
+    """#1213: _tick (the refresh, #924) + the context numbers for the status line and dashboard + the red alarm for a session that stays
+    over the limit, or whose context cannot be read, for 30 min (never silent). d may hold alarm(role, text)."""
+    if d["cfg"].get("handoff_auto", True) is False: return ""
+    d["_ctx"] = ctx = {}
+    msg = _tick(d)
+    try: _watch(d, ctx)
+    except Exception as e: d["log"](f"handoff: watch failed ({e!r})")
+    return msg
+
+def _watch(d, ctx):
+    now, thr = d["now"], int(d["cfg"].get("handoff_context_tokens", 150000))
+    after = float(d["cfg"].get("handoff_alarm_min", ALARM_AFTER_MIN)) * 60
+    sf = Path(d["state_file"])
+    try: st = json.loads(sf.read_text(encoding="utf-8"))
+    except (OSError, ValueError): st = {}
+    w = st.setdefault("_watch", {})
+    out = {}
+    for role in d["roles"]:
+        if not d["live"].get(role): w.pop(role, None); continue
+        tokens = ctx.get(role)
+        if isinstance(tokens, int): out[role] = tokens
+        bad = "unreadable" if not isinstance(tokens, int) else ("over" if tokens >= thr else "")
+        e = w.get(role) or {}
+        if not bad or e.get("kind") != bad:
+            w.pop(role, None); e = {}
+        if bad:
+            if not e: e = w[role] = {"kind": bad, "since": now}
+            if now - e["since"] >= after and now - e.get("alarm_at", 0) >= ALARM_EVERY_H * 3600 and d.get("alarm"):
+                mins = int((now - e["since"]) / 60)
+                d["alarm"](role, f"{role} context {'over ' + str(thr // 1000) + 'k' if bad == 'over' else 'cannot be read'} for {mins} min, not refreshed")
+                e["alarm_at"] = now
+    st["_ctx"], st["_ctx_limit"] = out, thr
+    try:
+        cur = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
+    except (OSError, ValueError): cur = {}
+    cur["_watch"], cur["_ctx"], cur["_ctx_limit"] = w, out, thr         # keep what _tick wrote (_auto, _req, role times)
+    sf.parent.mkdir(parents=True, exist_ok=True); sf.write_text(json.dumps(cur), encoding="utf-8")
+
+def _tick(d):
+    """One pass (#924). d: roles (list), live{role: addr}, cfg, now, sessions, root, cwd(role), known, classify, get(addr)->dict, read(addr)->str,
+    busy(role, status, addr, screen)->str, frozen, locked, refresh(role)->(rc, line), tell(to, text), log(msg), state_file, mem (dict kept by the caller).
+    At most ONE role is refreshed per tick. -> the line logged or ''."""
+    cfg, now = d["cfg"], d["now"]
+    if cfg.get("handoff_auto", True) is False: return ""
+    ctx = d.setdefault("_ctx", {})
+    thr, idle_s = int(cfg.get("handoff_context_tokens", 150000)), float(cfg.get("handoff_idle_s", 180))
+    quiet, every = float(cfg.get("handoff_owner_quiet_min", 20)), float(cfg.get("handoff_every_h", 4))
+    req_quiet = float(cfg.get("handoff_request_quiet_min", 2))      # #1087: owner quiet for a usage-alarm refresh
+    sf = Path(d["state_file"])
+    try: st = json.loads(sf.read_text(encoding="utf-8"))
+    except (OSError, ValueError): st = {}
+    auto = st.setdefault("_auto", {})
+    mem = d["mem"]
+    watch = st.get("_watch") or {}
+    over_after = float(cfg.get("handoff_alarm_min", ALARM_AFTER_MIN)) * 60
+    overdue_idle = float(cfg.get("handoff_overdue_idle_s", 20))
+    hard_thr = int(cfg.get("handoff_hard_tokens", 250000))      # #1262
+    force_on = cfg.get("handoff_overdue_force", True) is not False   # #1262 switch: false = the old behaviour
+    cands = []
+    for role in d["roles"]:
+        addr = d["live"].get(role)
+        if not addr: mem.pop(role, None); continue
+        tp = find_transcript(role, d["sessions"], d["root"], d["cwd"](role), now, d["known"], d["classify"])
+        if not tp:
+            ctx[role] = None
+            if not mem.setdefault("_nolog", {}).get(role): mem["_nolog"][role] = 1; d["log"](f"handoff: no transcript found for {role}, no auto refresh")
+            continue
+        tokens = context_tokens(tp); ctx[role] = tokens
+        lastr = st.get(role) if isinstance(st.get(role), (int, float)) else None
+        pending = (st.get("_req") or {}).get(role, 0) > (lastr or 0)      # #1087: usage alarm asked for it (older than the last refresh = stale)
+        if not pending and (tokens is None or tokens < thr): mem.pop(role, None); continue
+        g = d["get"](addr) or {}
+        # #1279: hc get = {"status": {"state": ..}, "status_ms": <epoch ms of the last change>} (top level): turn it into an age in ms
+        stt = g.get("status") if isinstance(g.get("status"), dict) else {"state": g.get("status")}
+        sms = g.get("status_ms", stt.get("status_ms"))
+        stt = {"state": stt.get("state"), "status_ms": None if not isinstance(sms, (int, float)) else max(0, now * 1000 - sms)}
+        screen = d["read"](addr) or ""
+        h = screen_hash(screen); m = mem.get(role)
+        if not m or m["h"] != h: m = mem[role] = {"h": h, "since": now}
+        a = auto.get(role) or {}
+        last = st.get(role) if isinstance(st.get(role), (int, float)) else None
+        disabled = bool(a.get("disabled")) and not (last and last > a.get("disabled_at", 0))   # a manual refresh that worked clears it
+        oa = owner_last(tp)
+        busy = d["busy"](role, stt.get("state") or "", addr, screen) or ("a subagent transcript changed in the last 5 min" if recent_subagent(tp, now) else "")
+        w = watch.get(role) or {}
+        overdue = w.get("kind") == "over" and now - w.get("since", now) >= over_after
+        hard = bool(tokens) and tokens >= hard_thr > 0       # #1262: a hard upper size forces the refresh (handoff saved first by refresh())
+        force = force_on and (overdue or hard)
+        overdue = overdue or hard
+        why = refresh_due(tokens if not pending else max(tokens or 0, thr), thr, stt.get("state") or "", stt.get("status_ms"), overdue_idle if overdue else idle_s, now - m["since"], None if oa is None else (now - oa) / 60, req_quiet if (pending or overdue) else quiet,
+                          busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, every, max(0, a.get("retry_at", 0) - now), disabled, overdue, force)
+        told_now = False
+        if overdue and role in tuple(cfg.get("handoff_owner_facing", OWNER_FACING)) and d.get("tg") and not w.get("told_at"):
+            sent = d["tg"](TG_RESTART.format(role=role))      # #1213: ONE line to the owner before an owner-facing role restarts; the refresh follows at a later tick
+            told_now = True
+            (st.setdefault("_watch", {}).setdefault(role, dict(w)))["told_at"] = now
+            d["log"](f"handoff: told the owner {role} restarts fresh at the next quiet moment (telegram " + (f"sent id={sent})" if sent else "NOT sent)"))
+            try: sf.write_text(json.dumps(st), encoding="utf-8")
+            except OSError: pass
+        if told_now and not why: why = "owner told just now, refresh at the next tick"
+        key = why or "due"                                  # #1213: the log names, per role, which condition holds the refresh back (once per change)
+        if mem.setdefault("_why", {}).get(role) != key:
+            mem["_why"][role] = key
+            if why: d["log"](f"handoff: {role} at {int((tokens or 0) / 1000)}k not refreshed: {why}" + (" (hard size)" if hard else " (overdue)" if overdue else ""))
+        if not why: cands.append((role, tokens, force))
+    if not cands: return ""
+    role, tokens, force = cands[0]
+    rc, line = d["refresh"](role, force=force)   # #1262: the real refresh skips its own busy-by-screen check when forced
+    a = auto.setdefault(role, {})
+    if rc == 3:           # the handoff was not written in time: nothing was killed
+        a["fails"] = a.get("fails", 0) + 1
+        a["retry_at"] = now + BACKOFF_H[min(a["fails"] - 1, len(BACKOFF_H) - 1)] * 3600
+        if a["fails"] >= MAX_FAILS and not a.get("disabled"):
+            a["disabled"], a["disabled_at"] = True, now
+            d["tell"]("orchestrator" if role == "inspector" else "inspector", f"HANDOFF ALARM: auto refresh of {role} failed {a['fails']} times in a row; off until `python tools/runner/recover.py refresh {role}` works")
+        msg = f"handoff: auto refresh of {role} failed ({line}); retry in {BACKOFF_H[min(a['fails'] - 1, len(BACKOFF_H) - 1)]} h"
+    elif rc == 4:         # busy at the last moment: just try again next tick
+        msg = f"handoff: {role} busy at refresh time, retry next tick"
+    else:
+        a.pop("fails", None); a.pop("retry_at", None); a.pop("disabled", None); a.pop("disabled_at", None)
+        mem.pop(role, None)
+        msg = f"handoff: refreshed {role} at {int((tokens or 0) / 1000)}k tokens" + (" (usage alarm)" if (st.get("_req") or {}).get(role) else "")   # refresh() already told the inspector (the orchestrator for the inspector)
+    try:
+        cur = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
+    except (OSError, ValueError): cur = {}
+    if rc not in (3, 4): (cur.get("_req") or {}).pop(role, None)
+    cur["_auto"] = auto                                   # refresh() wrote the role's time itself; keep it
+    try: sf.write_text(json.dumps(cur), encoding="utf-8")
+    except OSError: pass
+    d["log"](msg)
+    return msg
+
+def _deps():
+    import runner as R, scrub
+    return dict(runs=R.RUNS, gh=lambda *a: R.run(["gh", *a]), repo=R.REPO, base=R.BRANCH, scrub=scrub,
+                max_lines=int(R.CFG.get("handoff_max_lines", 80)), template=template_path(R.CFG.get("main_checkout", R.ROOT)))
+
+def main(argv):
+    if len(argv) != 2 or argv[0] not in ("save", "show"): print("usage: handoff.py save|show <role>"); return 2
+    d = _deps()
+    if argv[0] == "show": print(show(argv[1], d)); return 0
+    rc, line = save(argv[1], d); print(line); return rc
+
+if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

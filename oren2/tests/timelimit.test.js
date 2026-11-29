@@ -1,5 +1,5 @@
 // Screen-time limit: what is left in the top bar, spoken reminders, "finish what you started", count-based limits,
-// the parent's "⏱️ היום" block, and a grant from the parent's phone unlocking Oren's device after a pull.
+// the parent's "⏱️ היום" block, and a grant from the parent's phone unlocking the kid's device after a pull.
 // Usage: node tests/timelimit.test.js [desktop|phone]
 const L = require('./lib');
 const http = require('http'), fs = require('fs'), path = require('path'); const { chromium } = require('playwright'); const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -99,20 +99,20 @@ const srv = http.createServer((q, r) => { const m = /^\/api\/save\/([a-f0-9]{32}
   const rb = await p.evaluate(() => { localStorage.setItem('oren4-gmin', '99'); window.TAL.parentPanel('time'); return document.querySelector('#sPar .pstep .pnum').textContent; }); ok('stays within 1-60', rb === '60 דק׳', rb);
   await lim({ daily: 0, today: null }); await p.evaluate(() => document.querySelectorAll('.tlock').forEach(e => e.remove()));
   await ctx.close();
-  // ---------- two devices: the parent's phone grants, Oren's device unlocks ----------
+  // ---------- two devices: the parent's phone grants, the kid's device unlocks ----------
   if (fs.existsSync(path.join(PUB, 'index.html'))) {
     const BASE = 'http://localhost:' + srv.address().port + '/';
     const init = () => { window.__fast = true; window.__famGap = 0; window.__pullGap = 300; };
     const A = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage(); await A.addInitScript(init); A.on('pageerror', e => errs.push('A ' + e.message));
     await A.goto(BASE); await A.waitForFunction(() => window.OREN && window.OREN.family, null, { timeout: 20000 }); await L.noCoach(A);
     await A.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; T.S().time[O.today()] = 600; const st = T.S().set; st.lim = st.lim || {}; st.lim.daily = 5; O.persist(); O.showMap(); }); await sleep(2500);
-    await A.evaluate(() => window.TAL.limCheck()); ok('Oren\'s device: locked (5 minutes, 10 played)', await A.evaluate(() => !!document.querySelector('.tlock')));
+    await A.evaluate(() => window.TAL.limCheck()); ok('the kid\'s device: locked (5 minutes, 10 played)', await A.evaluate(() => !!document.querySelector('.tlock')));
     const B = await (await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage(); await B.addInitScript(() => { window.__fast = true; window.__famGap = 60000; window.__pullGap = 300; }); /* the phone's normal save delay must not slow a grant (#34) */ B.on('pageerror', e => errs.push('B ' + e.message));
     await B.goto(BASE); await B.waitForFunction(() => window.OREN && window.OREN.family && window.TAL.S().set.lim && window.TAL.S().set.lim.daily === 5, null, { timeout: 20000 }).catch(() => { }); await L.noCoach(B);
     await B.evaluate(() => window.TAL.parentPanel('time')); await sleep(400);
     await B.waitForTimeout(500); await B.locator('#sPar .pbig .bigbtn').click();
     const got = await A.waitForFunction(() => !document.querySelector('.tlock:not(.tyay)') && !!document.querySelector('.tyay'), null, { timeout: 6000 }).then(() => true).catch(() => false);
-    ok('the parent\'s phone grants 5: Oren\'s device unlocks by itself, with the happy note', got, await A.evaluate(() => JSON.stringify(window.TAL.S().set.lim)));
+    ok('the parent\'s phone grants 5: the kid\'s device unlocks by itself, with the happy note', got, await A.evaluate(() => JSON.stringify(window.TAL.S().set.lim)));
     ok('and the top bar shows the new time', await A.evaluate(() => { const e = document.querySelector('#hud .tpill'); return !!e && !e.hidden && /[45] דַּקּוֹת/.test(e.textContent); }));
     // #45: 'he has X minutes' REPLACES what is left: end now (stopper), then 30 -> stopper goes, 30 left (not 30 + old)
     const chip = (t) => B.evaluate(() => window.TAL.parentPanel('time')).then(() => sleep(300)).then(() => B.evaluate(() => { document.querySelectorAll('#sPar details[open] details.pdet').forEach(d => { d.open = true; }); })).then(() => B.locator('#sPar .pchip', { hasText: t }).first().click());
@@ -125,7 +125,7 @@ const srv = http.createServer((q, r) => { const m = /^\/api\/save\/([a-f0-9]{32}
     ok('and he has exactly 30 minutes left (replaces, not adds)', await A.evaluate(() => window.TAL.timeLeft() === 30), await A.evaluate(() => JSON.stringify(window.TAL.S().set.lim)));
     await step(20);
     ok('a smaller number replaces too: 20 left', await A.waitForFunction(() => window.TAL.timeLeft() === 20, null, { timeout: 6000 }).then(() => true).catch(() => false));
-    // #361: Oren's laptop played more than the parent's phone knows (its saves fail, the phone still shows the old minutes).
+    // #361: the kid's laptop played more than the parent's phone knows (its saves fail, the phone still shows the old minutes).
     // "he has 30 more" must give him 30 more, never end his time early.
     await step(60); await A.waitForFunction(() => window.TAL.timeLeft() >= 55, null, { timeout: 6000 }).catch(() => { });
     await A.route('**/api/save/*', r => r.request().method() === 'PUT' ? r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"store"}' }) : r.continue());

@@ -20,17 +20,58 @@ const { chromium } = require('playwright');
   const ids = await p.evaluate(() => Object.keys(window.TAL.ACT));
   const atHub = () => p.evaluate(() => !document.querySelector('#sTal').hidden && !!document.querySelector('#sTal .gdoors') && document.querySelector('#dlg').hidden);
   const skipped = [];
+  // #100: every read-aloud speaker button (.rdb, .hagain) that is visible on a screen is at least 44x44 px (measured while walking the same screens)
+  const spk = () => p.evaluate(() => [...document.querySelectorAll('.rdb,.hagain')].filter(e => e.offsetParent !== null && getComputedStyle(e).visibility !== 'hidden')
+    .map(e => ({ width: e.offsetWidth, height: e.offsetHeight })).filter(r => r.width < 44 || r.height < 44).map(r => r.width + 'x' + r.height));   // layout size: a screen's pop-in animation does not count
+  const wSpk = { total: 0, broken: [] };
   const w2 = await W.walkScreens(ids, async id => {
     await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.openHub(); });
     await p.evaluate(id => { const T = window.TAL; T.ACT[id].run(() => T.openHub()); }, id); await L.sleep(100);
     await p.evaluate(() => { const ov = document.querySelector('#ov'); if (!ov.hidden) ov.hidden = true; });
   }, async id => {
-    if (await atHub()) { skipped.push(id); return true; }   // not open for Oren yet: went straight back
+    if (await atHub()) { skipped.push(id); return true; }   // not open for the kid yet: went straight back
+    wSpk.total++; { const bad = await spk(); if (bad.length) wSpk.broken.push(id + ': ' + bad[0]); }
     const seen = await p.evaluate(() => ['btnBack', 'btnHome'].some(i => { const e = document.getElementById(i); if (!e || e.hidden || getComputedStyle(e).visibility === 'hidden') return false;
       const r = e.getBoundingClientRect(); if (!r.width) return false; const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!t && (t === e || e.contains(t)); }));
     return seen || 'no back control';
   });
   res.push(W.walkLine('every activity shows a back/home control', w2));
+  { // the home bubble and the story screen too
+    const w4 = await W.walkScreens(['home', 'story-0'], async id => { await p.evaluate(id => { document.querySelector('#ov').hidden = true; if (id === 'home') window.OREN.showMap(); else window.TAL.ACT[id].run(() => {}); }, id); await L.sleep(400); },
+      async id => { const bad = await spk(); return bad.length ? bad.join(' ') : true; });
+    wSpk.total += w4.total; wSpk.broken.push(...w4.broken);
+  }
+  res.push(W.walkLine('#100 every speaker button is at least 44x44 px', wSpk));
+  // #356 (UX audit #656): 'something else', the world list, a story and an activity all show the SAME back arrow; back / pause carry an accessible label
+  const shape = () => p.evaluate(() => { const b = document.getElementById('btnBack'); const r = b.getBoundingClientRect(); return { html: b.innerHTML, vis: getComputedStyle(b).visibility, x: Math.round(r.x), y: Math.round(r.y) }; });
+  const ref = await (async () => { await p.evaluate(() => { window.TAL.openHub(); window.TAL.ACT[Object.keys(window.TAL.ACT)[0]].run(() => window.TAL.openHub()); }); await L.sleep(100); return shape(); })();
+  const SC = { other: () => window.TAL.otherDay(), 'other-door': () => { const g = window.TAL.GROUPS.find(x => x.ids.length > 1); window.TAL.otherDay(g); } };
+  const w3 = await W.walkScreens(Object.keys(SC), async id => { await p.evaluate(f => { document.querySelector('#ov').hidden = true; (new Function('return ' + f))()(); }, SC[id].toString()); await L.sleep(100); },
+    async id => { const s = await shape(); return s.vis === 'visible' && s.html === ref.html && s.x === ref.x && s.y === ref.y ? true : 'back differs: ' + (s.html === ref.html) + ' ' + (s.html.includes('M9 5') ? 'arrow' : 'other') + '/' + (ref.html.includes('M9 5') ? 'arrow' : 'other') + ' ' + s.vis + ' ' + s.x + ',' + s.y + ' vs ' + ref.x + ',' + ref.y; });
+  res.push(W.walkLine('#356 something else (and its doors) show the same back arrow as an activity', w3));
+  const lab = await p.evaluate(() => ['btnBack', 'btnPause', 'btnFwd', 'btnHome'].filter(i => { const e = document.getElementById(i); return e && !(e.getAttribute('aria-label') || '').trim(); }));
+  ok('#356 every back / pause / forward / home button has an accessible label', lab.length === 0, lab.join(', '));
+  // #1083 daily canary (ci/canary.js): the clip rule, then a real Edge + tablet walk of two screens against the local page; broken clips make it red
+  { const C = require('../ci/canary'), fs = require('fs'), path = require('path');
+    const good = [{ text: 'a', status: 200, type: 'audio/mpeg', bytes: 10 }], played = [{ text: 'a', ok: true }];
+    ok('#1083 clip rule: good clips pass', C.clipVerdict(good, played).length === 0);
+    ok('#1083 clip rule: http error, empty, non-audio, failed play are red', C.clipVerdict([...good, { text: 'b', status: 404, type: 'audio/mpeg', bytes: 5 }, { text: 'c', status: 200, type: 'audio/mpeg', bytes: 0 }, { text: 'd', status: 200, type: 'text/html', bytes: 9 }], [...played, { text: 'e', ok: 'play refused NotAllowedError' }]).length === 4);
+    ok('#1083 clip rule: an aborted clip (the game stopped it) is not red, but a walk with only aborted clips is', C.clipVerdict(good, [...played, { text: 'f', ok: 'aborted' }]).length === 0 && C.clipVerdict(good, [{ text: 'f', ok: 'aborted' }]).length === 1);
+    ok('#1083 clip rule: a walk with no clip at all is red', C.clipVerdict([], []).length === 1);
+    ok('#1083 canary profiles: Edge user agent, tablet viewport', /Edg\//.test(C.PROFILES.edge.userAgent) && C.PROFILES.tablet.viewport.width >= 768 && C.PROFILES.tablet.hasTouch);
+    const HTML = fs.readFileSync(L.PAGE, 'utf8'), tone = fs.readFileSync(path.join(__dirname, 'fixtures', 'tone.mp3'));
+    const serve = broken => ctx => ctx.route('**/*', r => { const u = new URL(r.request().url());
+      if (u.origin !== 'https://oren.test') return r.fulfill({ status: 404, body: '' });
+      if (u.pathname === '/') return r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: HTML });
+      if (u.pathname === '/api/tts/status') return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"ver":3}' });
+      if (u.pathname === '/api/tts') return broken ? r.fulfill({ status: 404, body: '' }) : r.fulfill({ status: 200, contentType: 'audio/mpeg', body: tone });
+      return r.fulfill({ status: 404, body: '' }); });
+    const run = broken => C.runCanary(chromium, 'https://oren.test', { ids: ['read-first', 'story-0'], settle: 600, setup: serve(broken) });
+    const g = await run(false);
+    ok('#1083 canary walks Edge and tablet, clips load and play', g.fails.length === 0 && g.lines.filter(l => /^PASS (edge|tablet): clips load/.test(l)).length === 2, g.fails.join(' | ') + ' ' + g.lines.join(' | ').slice(0, 300));
+    const r = await run(true);
+    ok('#1083 canary is red when clips fail to load (both browsers)', r.fails.some(f => /^edge clips/.test(f)) && r.fails.some(f => /^tablet clips/.test(f)), r.fails.join(' | '));
+  }
   ok('no page errors', !errs.length, errs.slice(0, 3).join(' | '));
   await b.close();
   L.finish('walk', res);

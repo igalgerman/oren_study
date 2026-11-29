@@ -1,4 +1,4 @@
-// Lesson cards (#56): the first time Oren meets a new idea, a short lesson comes before the questions:
+// Lesson cards (#56): the first time the kid meets a new idea, a short lesson comes before the questions:
 // the friend, a big picture, the voice, ONE button to continue, no typing. Shown once; "show me again" brings it back.
 // First lessons: music note lengths (rhythm) and English letters and sounds.
 // Usage: node tests/lessoncard.test.js [desktop|phone]

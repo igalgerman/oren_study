@@ -75,7 +75,7 @@ tb = U.tick(tell=tolds.append, log=print, now=T0 + 10, send=tgs.append, root=roo
 assert tolds and tolds == tgs and "orchestrator" in tolds[0], tolds           # 100% of the day is the orchestrator (> 15%)
 n_told = len(tolds); U.tick(tell=tolds.append, log=print, now=T0 + 20, send=tgs.append, root=root, known=KNOWN); assert len(tolds) == n_told   # not again within 3 h
 out = (U.RUNS / U.OUT_NAME).read_text(encoding="utf-8"); d = json.loads(out)
-assert set(d) == {"day", "rows", "attention", "at"} and d["rows"] and d["attention"]
+assert set(d) == {"day", "rows", "sessions", "attention", "at"} and d["rows"] and d["attention"]
 assert SECRET not in out and "ORCHESTRATOR.md" not in out and SECRET not in "".join(tolds) and "content" not in out
 U.record_headless("governor", "haiku", {"input_tokens": 5, "output_tokens": 1}, 0.01, now=T0)
 assert SECRET not in (U.RUNS / "usage_headless.jsonl").read_text() and U.headless_rows(0)[0]["entity"] == "governor"
@@ -95,4 +95,65 @@ g = U.build(U.headless_rows(0) + [{"entity": "governor", "model": "haiku", "effo
 assert any(r["entity"] == "governor" for r in g)
 # prefix match needs a real length
 assert U.classify("Read", KNOWN) == "other" and U.classify("Read ORCHESTRATOR.md and continue", KNOWN) == "orchestrator"
+# --- #850 by_session: shares, week None, subagent rows count for the parent, tiny sessions dropped, compute() has sessions ---
+assert all(r["session"] == "s1" for r in raw), raw    # the subagent file counts for its parent session
+bs_rows = [{"entity": "inspector", "model": "sonnet", "tokens": 600, "session": "a"}, {"entity": "inspector/sub:Explore", "model": "sonnet", "tokens": 300, "session": "a"},
+           {"entity": "inbox", "model": "opus", "tokens": 50, "session": "b"}, {"entity": "other", "model": "sonnet", "tokens": 0.05, "session": "c"},
+           {"entity": "governor", "model": "sonnet", "tokens": 50}]
+bs = U.by_session(bs_rows, 10.0)
+assert sorted(bs) == ["a", "b"] and bs["a"]["entity"] == "inspector" and abs(bs["a"]["day_pct"] - 900 / 1050.05 * 100) < 0.01, bs
+assert abs(bs["a"]["week_pct"] - bs["a"]["day_pct"] * 0.1) < 0.001 and abs(bs["b"]["day_pct"] - 100 * 100 / 1050.05) < 0.01
+assert all(v["week_pct"] is None for v in U.by_session(bs_rows, None).values())
+assert "sessions" in U.compute(now=T0 + 10, root=root, known=KNOWN) and "s1" in U.compute(now=T0 + 10, root=root, known=KNOWN)["sessions"]
+# --- #955: a hand-started inspector (no known prompt, no --name) is attributed by its live tab / cwd; sub-agents follow the parent ---
+terms = [{"name": "", "state": "live", "where": "Oren control / inspector", "cwd": "C:\\work\\Oren_study\\"},
+         {"name": "x", "state": "live", "where": "Oren control / executor", "cwd": "/home/x/exec"},
+         {"name": "", "state": "live", "where": "Oren control / inbox", "cwd": "/shared"}, {"name": "", "state": "live", "where": "Oren control / executor", "cwd": "/shared"}]
+hints = U.terminal_hints(terms)
+assert hints == {"c:/work/oren_study": "inspector", "/home/x/exec": "executor"}, hints      # '/shared' is two roles: left out
+assert U.classify_session("some hand typed prompt", KNOWN, cwd="C:/work/Oren_study", hints=hints) == "inspector"
+assert U.classify_session("hi", KNOWN, title="oren-executor") == "executor" and U.classify_session("hi", KNOWN, cwd="/shared", hints=hints) == "other"
+root2 = Path(tempfile.mkdtemp(prefix="proj2-")); s2 = root2 / "p" / "h1.jsonl"
+write(s2, [{"type": "agent-name", "agentName": "x"}, {**user("hand typed " + SECRET), "cwd": "C:/work/Oren_study"}, asst(T0, "n1", "claude-opus-5-5", 1000, 0)])
+write(root2 / "p" / "h2.jsonl", [{**user("something else"), "cwd": "/elsewhere"}, asst(T0, "n2", "claude-sonnet-5-5", 10, 0)])
+write(root2 / "p" / "h1" / "subagents" / "agent-a.jsonl", [asst(T0 + 1, "n3", "claude-fable-5-2", 500, 0)])
+(root2 / "p" / "h1" / "subagents" / "agent-a.meta.json").write_text(json.dumps({"agentType": "Explore"}))
+r2 = U.transcript_rows(root2, 0, KNOWN, hints)
+assert sorted({r["entity"] for r in r2}) == ["inspector", "inspector/sub:Explore", "other"], r2
+assert sorted({r["entity"] for r in U.transcript_rows(root2, 0, KNOWN)}) == ["other", "other/sub:Explore"]   # no tab list: as before
+t2b = U.build(r2, None); assert U.other_share(t2b) < 5 and U.usage_line(t2b).endswith("other total %.1f%%" % U.other_share(t2b))
+assert U.other_share(U.build(U.transcript_rows(root2, 0, KNOWN), None)) > 99
+# --- #955 reopen: the REAL current control argv (handoff line first) classifies all four roles; local wt-<n> windows are their own class, once ---
+import recover as RC
+real = U.known_prompts()
+for r, pr in (("orchestrator", RC.ORCH_PROMPT), ("inbox", RC.INBOX_PROMPT), ("inspector", RC.INSPECTOR_PROMPT), ("executor", RC.EXECUTOR_PROMPT)):
+    _, argv = RC.control_argv(r, "/m/oren", "/m/plug", model_dir="/m/mod")
+    assert U.classify(argv[-1], real) == r, (r, argv[-1][:80])
+    assert U.classify(RC.HANDOFF_LINE.format(role=r, handoff="/x/handoff.py") + " something unrelated", real) == r
+assert U.classify_session("do the issue", real, cwd="C:\\work\\wt-955") == "#955 local" and U.local_issue("/a/wt-12/oren2") == 12 and U.local_issue("/a/wt-x") is None
+root3 = Path(tempfile.mkdtemp(prefix="proj3-")); write(root3 / "p" / "w1.jsonl", [{**user("Fix #955"), "cwd": "/w/wt-955"}, asst(T0, "w1", "claude-sonnet-5-5", 1000, 0)])
+r3 = U.transcript_rows(root3, 0, real); assert [(r["entity"], r["issue"]) for r in r3] == [("#955 local", 955)], r3
+for f in root3.rglob("*.jsonl"): os.utime(f, (T0, T0))
+(U.RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in [{"ts": T0 - 600, "issue": 955, "event": "start"}, {"ts": T0 - 60, "issue": 955, "event": "worker_done"},
+    {"ts": T0 - 600, "issue": 956, "event": "start"}, {"ts": T0 - 60, "issue": 956, "event": "worker_done"}]))
+c3 = U.compute(now=T0 + 10, root=root3, known=real)
+ents = [r["entity"] for r in c3["rows"]]; assert "#955 local" in ents and "#955 worker" not in ents and "#956 worker" in ents, ents
+# --- #955 reopen 2: real-run misses. control_sessions.json (with history) maps a transcript by its session id; a meta/wrapper line or a
+#     reminder block before the prompt does not hide it; the switch usage_attribution = false turns the new attribution off ---
+runs4 = Path(tempfile.mkdtemp(prefix="runs4-"))
+for sid, role in (("sid-old", "inspector"), ("sid-new", "inspector"), ("sid-ex", "executor")):
+    RC.record_session(runs4, role, sid, "/m", now=T0)
+assert U.control_session_map(runs4) == {"sid-old": "inspector", "sid-new": "inspector", "sid-ex": "executor"}, U.control_session_map(runs4)
+assert U.control_session_map(Path(tempfile.mkdtemp())) == {}
+assert U.classify_session("unknown text", real, sid="sid-ex", sessions={"sid-ex": "executor"}) == "executor"
+hl = RC.HANDOFF_LINE.format(role="orchestrator", handoff="/x/handoff.py")
+assert U.classify("<system-reminder>ctx</system-reminder>\n" + hl + " x", real) == "orchestrator"
+root4 = Path(tempfile.mkdtemp(prefix="proj4-"))
+write(root4 / "p" / "sid-old.jsonl", [{**user("<command-name>/x</command-name>"), "isMeta": True}, {**user("hand typed"), "cwd": "/z"}, asst(T0, "q1", "claude-opus-5-5", 1000, 0)])
+write(root4 / "p" / "o1.jsonl", [{**user("<system-reminder>ctx</system-reminder>"), "isMeta": True}, {**user(hl + " go"), "cwd": "/z"}, asst(T0, "q2", "claude-opus-5-5", 1000, 0)])
+write(root4 / "p" / "sid-old" / "subagents" / "agent-a.jsonl", [asst(T0 + 1, "q3", "claude-opus-5-5", 500, 0)])
+c4 = U.transcript_rows(root4, 0, real, sessions={"sid-old": "inspector"})
+assert sorted({r["entity"] for r in c4}) == ["inspector", "inspector/sub:agent", "orchestrator"], c4
+c4off = U.transcript_rows(root4, 0, real, sessions={"sid-old": "inspector"}, attribution=False)
+assert "inspector" not in {r["entity"] for r in c4off}, c4off
 print("test_usage_entities: ok")

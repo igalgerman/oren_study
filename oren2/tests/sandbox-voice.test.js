@@ -25,7 +25,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    Object.defineProperty(navigator,'onLine',{get:()=>false,configurable:true});window.Audio=function(x){return {play:()=>Promise.reject(new Error('x')),pause(){}};};speechSynthesis.speak=x=>{br=x.rate;};window.OREN.hush();window.OREN.sayLang('dog','en',1);await new Promise(r=>setTimeout(r,50));
    delete navigator.onLine;window.__fast=true;G.ok=ok0;window.Audio=A0;speechSynthesis.speak=sp0;G.audio=null;return {u1,u0,br};});
  ok('#425 slow English: Despina at 0.7, normal stays 0.85, browser fallback (offline) slower',/^\/api\/tts\?t=cat&v=en-US-Chirp3-HD-Despina&r=0\.7&k=\d+$/.test(fs2.u1)&&/&r=0\.85&/.test(fs2.u0)&&fs2.br>0&&fs2.br<0.85,JSON.stringify(fs2));
- /* #36: Oren must not hear the browser voice while Google audio can still arrive */
+ /* #36: the kid must not hear the browser voice while Google audio can still arrive */
  const fw=await p.evaluate(async()=>{const G=window.__gv,A0=window.Audio,ok0=G.ok,sp0=speechSynthesis.speak;let urls=[],fb=0,go=null;
    window.Audio=function(x){urls.push(x);return {play:()=>Promise.resolve(),pause(){}};};speechSynthesis.speak=()=>{fb++;};window.__fast=false;
    G.ok=false;G.wait=new Promise(r=>{go=r;});G.pending=true;window.OREN.hush();window.OREN.say('שָׁלוֹם');const early={urls:urls.length,fb};/* status check still running */
@@ -55,10 +55,10 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('skip math level',await p.evaluate(()=>window.OREN.stars(window.OREN.WORLDS[2].levels[4].id)===3&&!document.querySelector('#sWorld').hidden));
  await p.locator('.pbar2 .pchip',{hasText:'חזרה ללוח'}).click();await sleep(300);
  const r3=await p.evaluate(()=>{const O=window.OREN,T=window.TAL;return {mode:O.isParentPlay,gems:O.save.gems,mix:!!T.S().tl['art-mix'],lvl:O.stars(O.WORLDS[2].levels[4].id),kept:O.save.s['add-0-0'],hide:T.S().set.hide.lab,panel:!document.querySelector('#sPar').hidden,bar:document.querySelector('.pbar2').hidden};});
- ok('back to Oren: untouched progress, panel open',!r3.mode&&r3.gems===7&&!r3.mix&&r3.lvl===0&&r3.kept===2&&r3.hide===1&&r3.panel&&r3.bar,JSON.stringify(r3));
+ ok('back to the kid: untouched progress, panel open',!r3.mode&&r3.gems===7&&!r3.mix&&r3.lvl===0&&r3.kept===2&&r3.hide===1&&r3.panel&&r3.bar,JSON.stringify(r3));
  // try button from missions
  await p.evaluate(()=>{const T=window.TAL,d=T.dailyEnsure();if(!d.t.length){d.t=['math','math'];d.done=[0,0];d.ch='math';}T.parentPanel('plan');});await sleep(200);await p.locator('.tdrow').nth(1).click();await sleep(50);await p.locator('.tdrow').nth(1).locator('.pchip',{hasText:'נסו'}).click();await sleep(300);
  ok('try a mission from the list',await p.evaluate(()=>window.OREN.isParentPlay&&(!document.querySelector('#sTal').hidden||!document.querySelector('#sMap').hidden)));
  const pers=await p.evaluate(()=>{window.OREN.persist();return {kid:JSON.parse(localStorage.getItem('oren4-v1')).gems,par:JSON.parse(localStorage.getItem('oren4-v1-parent')).gems};});ok('separate storage',pers.kid===7&&pers.par===500,JSON.stringify(pers));
- await p.evaluate(()=>window.TAL_parentGate());await sleep(200);ok('parent gate inside sandbox goes to panel as Oren',await p.evaluate(()=>!window.OREN.isParentPlay&&!document.querySelector('#sPar').hidden));
+ await p.evaluate(()=>window.TAL_parentGate());await sleep(200);ok('parent gate inside sandbox goes to panel as the kid',await p.evaluate(()=>!window.OREN.isParentPlay&&!document.querySelector('#sPar').hidden));
  ok('no errors',!errs.length,errs.join('|'));await b.close();L.finish('sandbox-voice-'+L.variant,res);})();

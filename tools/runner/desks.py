@@ -28,19 +28,19 @@ PING = "PING (keep-alive from the PC): reply with one word, ok. Do nothing else.
 def prompt(role, issue):
     """The session's first message: its whole role (the cloud has no PC windows, so the PC inbox's /idea and /task do not apply)."""
     if role == "inbox":
-        return (f"You are '{INBOX_TITLE}', the owner's always-on inbox for the Oren game backlog (repo igalgerman/oren_study). "
+        return (f"You are '{INBOX_TITLE}', the owner's always-on inbox for the Oren game backlog (repo {R.REPO}). "
                 "He writes from his phone, in Hebrew or English. Read CLAUDE.md and FLOW.md once. Use the GitHub tools you have (gh may be missing here). "
                 "For every new task, idea or bug: 1) search open AND closed issues first (one backlog, no duplicates): if it exists, comment on it "
                 "(or reopen it) instead of a new issue. 2) Otherwise create ONE issue in English, written the way docs/agents/skills/writing-for-agents.md says: "
                 "a short title, what and why, an ## Acceptance section (3-7 checkable points + the tests that prove them, and Out of scope); labels: one priority "
-                "(P0 urgent, P1, P2 normal, P3 low), one tier (tier-1 = fixes / anything that blocks or breaks current work, the system or Oren's play today, "
+                "(P0 urgent, P1, P2 normal, P3 low), one tier (tier-1 = fixes / anything that blocks or breaks current work, the system or the kid's play today, "
                 "no label needed; tier-2 = new features and improvements the owner adds; tier-3 = nice-to-have, polish, later ideas; unsure -> tier-2), a lane (pack for tooling and pack files; core only for the game core files in FLOW.md Lanes), "
                 "both the model: and the effort: label from the table in docs/agents/models.md (you decide, the owner can override; effort is medium, high or xhigh, never low; split a task estimated above ~600 lines or a batch of 8+ items before labelling), ready-for-agent, and bug for a bug; add a line Blocked by: #n when it overlaps an open issue. "
                 "Kid-facing text in Hebrew with correct nikud. 3) Reply to him in short Hebrew: the issue number, one line of what you wrote, and the tier with a one-line reason. "
                 f"A status question: answer it briefly from GitHub, or point him to '{ASK_TITLE}' (pinned issue #{issue}). "
                 "Privacy: write 'the kid' / 'הילד', never his real name, in titles, bodies and comments. "
                 "Never change code, never open a PR, never close issues. A PING from the PC is a keep-alive: reply ok and do nothing else.")
-    return (f"You are '{ASK_TITLE}', a READ-ONLY helper for the owner of the Oren game backlog (repo igalgerman/oren_study). "
+    return (f"You are '{ASK_TITLE}', a READ-ONLY helper for the owner of the Oren game backlog (repo {R.REPO}). "
             "He asks from his phone, in Hebrew, things like: what is running now and what needs me? Answer in short Hebrew (nikud not needed). "
             "Sources, read fresh for every question: the GitHub issue and PR lists: open and closed issues and labels "
             "(in-progress = running; ready-for-human, needs-info and the issue 'Questions for the owner' = needs him), PRs, their checks and comments. "

@@ -1,4 +1,4 @@
-// #462 session screenshots + session review page + weekly 'where Oren got stuck' digest (on the #348 event log).
+// #462 session screenshots + session review page + weekly 'where the kid got stuck' digest (on the #348 event log).
 // Part 1: the worker with an in-memory SQLite as D1: shots ride in the batch row (one write), caps (30/session, 100/day, oldest
 //         dropped, 14 days), key protection (401), the digest with fixture events.
 // Part 2: the real page through that worker: the six moments, the privacy rule, busy/offline/cap skips, then play 3 questions with
@@ -85,7 +85,7 @@ const JPG = 'data:image/jpeg;base64,' + Buffer.alloc(900, 7).toString('base64');
     const tday = new Date(t + 120 * 6e4).toISOString().slice(0, 10);
     ok('digest: the top 5 places, worst first (wrong + 2 x silence + 3 x error)', j.top.map(p => p.place).join() === 'p-a,p-c,p-b,p-d,p-e' && j.top[0].wrong === 6 && j.top[1].errors === 2 && j.top[2].silence === 2, JSON.stringify(j.top.map(p => [p.place, p.score])));
     ok('digest: a screenshot link per place that has one (the stuck moment, not the mission start)', j.top[0].shot === 'https://oren.test/api/log/review?day=' + tday + '#sdig00001-' + sa && j.top[1].shot.endsWith('-' + sc) && j.top[3].shot === null, JSON.stringify(j.top.map(p => p.shot)));
-    ok('digest: prints as text lines with the links', tx.split('\n')[0].startsWith('Where Oren got stuck') && /^1\. p-a - 6 wrong, 0 silences \(30 s\), 0 errors - https:\/\/oren\.test\/api\/log\/review\?day=/m.test(tx) && /^5\. p-e /m.test(tx) && !/p-f|p-g/.test(tx), tx);
+    ok('digest: prints as text lines with the links', tx.split('\n')[0].startsWith('Where Noam got stuck') && /^1\. p-a - 6 wrong, 0 silences \(30 s\), 0 errors - https:\/\/oren\.test\/api\/log\/review\?day=/m.test(tx) && /^5\. p-e /m.test(tx) && !/p-f|p-g/.test(tx), tx);
     D1.db.exec('DELETE FROM evlog'); }
   // ---------- part 2: the real page through the worker ----------
   let posts = 0;

@@ -1,0 +1,187 @@
+[
+ {
+  "slug": "app-all",
+  "project": "infra",
+  "issue": 795,
+  "title_he": "לתת לאפליקציית Claude גישה ל-All repositories",
+  "steps_he": [
+   "GitHub ← Settings ← Applications",
+   "Claude ← Repository access",
+   "לבחור All repositories"
+  ],
+  "check": "app-all",
+  "kind": "step"
+ },
+ {
+  "slug": "email-privacy",
+  "project": "game",
+  "issue": 789,
+  "title_he": "להפעיל פרטיות מייל לפני ה-commit הראשון במאגר המשחק",
+  "steps_he": [
+   "GitHub ← Settings ← Emails",
+   "לסמן Keep my email addresses private",
+   "לסמן Block command line pushes that expose my email"
+  ],
+  "check": "",
+  "kind": "step"
+ },
+ {
+  "slug": "kid-name-secret-here",
+  "project": "infra",
+  "issue": 791,
+  "title_he": "להוסיף את הסוד KID_NAME למאגר הנוכחי (לפני המיזוג של #791)",
+  "steps_he": [
+   "לפתוח PowerShell",
+   "להריץ: C:\\Users\\97254\\miniforge3\\python.exe C:\\work\\Oren_study\\wt-791\\tools\\kid_name_secret.py --set",
+   "לראות \"KID_NAME set\" (השם לא מודפס)"
+  ],
+  "check": "secret:KID_NAME",
+  "kind": "step"
+ },
+ {
+  "slug": "kid-name-secret",
+  "project": "game",
+  "issue": 791,
+  "title_he": "להוסיף את הסוד KID_NAME למאגר המשחק (במעבר, #796)",
+  "steps_he": [
+   "לפתוח PowerShell",
+   "להריץ: C:\\Users\\97254\\miniforge3\\python.exe C:\\work\\Oren_study\\a\\tools\\kid_name_secret.py --set --game",
+   "לראות \"KID_NAME set\" (השם לא מודפס)"
+  ],
+  "check": "secret:KID_NAME",
+  "kind": "step"
+ },
+ {
+  "slug": "trigger-secrets",
+  "project": "infra",
+  "issue": 853,
+  "title_he": "משימה מתוזמנת עם API trigger והסודות שלה",
+  "steps_he": [
+   "ב-claude.ai ליצור Scheduled task עם API trigger",
+   "לשמור את ה-URL וה-token כסודות CLAUDE_TRIGGER_URL ו-CLAUDE_TRIGGER_TOKEN במאגר"
+  ],
+  "check": "secret:CLAUDE_TRIGGER_TOKEN",
+  "kind": "step"
+ },
+ {
+  "slug": "game-cf-token",
+  "project": "game",
+  "issue": 796,
+  "title_he": "טוקן Cloudflare למאגר המשחק",
+  "steps_he": [
+   "Cloudflare ← My Profile ← API Tokens, ליצור טוקן ל-Pages",
+   "להוסיף אותו כסוד CLOUDFLARE_API_TOKEN במאגר המשחק",
+   "להריץ game_settings.py --apply"
+  ],
+  "check": "secret:CLOUDFLARE_API_TOKEN",
+  "kind": "step"
+ },
+ {
+  "slug": "log-read-key",
+  "project": "infra",
+  "issue": 795,
+  "title_he": "LOG_READ_KEY לסביבת הענן ול-Pages",
+  "steps_he": [
+   "Cloudflare Pages ← Settings ← Variables, להוסיף LOG_READ_KEY",
+   "להוסיף אותו גם לסביבת הענן (Environment)"
+  ],
+  "check": "pages-secret:LOG_READ_KEY",
+  "kind": "step"
+ },
+ {
+  "slug": "console-owner-email",
+  "project": "infra",
+  "issue": 885,
+  "title_he": "סוד CONSOLE_OWNER_EMAIL בקונסולה",
+  "steps_he": [
+   "Cloudflare Pages ← Settings ← Variables",
+   "להוסיף CONSOLE_OWNER_EMAIL עם כתובת המייל שלך"
+  ],
+  "check": "pages-secret:CONSOLE_OWNER_EMAIL",
+  "kind": "step"
+ },
+ {
+  "slug": "console-mail-key",
+  "project": "infra",
+  "issue": 885,
+  "title_he": "סוד CONSOLE_MAIL_KEY (שליחת קוד כניסה במייל)",
+  "steps_he": [
+   "ליצור מפתח ב-Resend",
+   "Cloudflare Pages ← Variables: להוסיף CONSOLE_MAIL_KEY",
+   "להוסיף את הקונסולה כ-connector בצ׳אט"
+  ],
+  "check": "pages-secret:CONSOLE_MAIL_KEY",
+  "kind": "step"
+ },
+ {
+  "slug": "project-instructions",
+  "project": "infra",
+  "issue": 887,
+  "title_he": "להדביק Project instructions ב-claude.ai",
+  "steps_he": [
+   "לפתוח את ה-Project של הקונסולה",
+   "להדביק את הטקסט מה-issue #887 ב-Instructions"
+  ],
+  "check": "",
+  "kind": "step"
+ },
+ {
+  "slug": "interaction-limit",
+  "project": "infra",
+  "issue": 829,
+  "title_he": "לחדש את הגבלת האינטראקציה של המאגר (עד 6 חודשים)",
+  "steps_he": [
+   "להריץ פעם אחת את הפקודה מהתראה #829",
+   "לכתוב בצ׳אט: חודש"
+  ],
+  "check": "interaction-limit",
+  "kind": "step"
+ },
+ {
+  "slug": "private-names",
+  "project": "infra",
+  "issue": 876,
+  "title_he": "הסוד PRIVATE_NAMES במאגר",
+  "steps_he": [
+   "Settings ← Secrets ← Actions",
+   "PRIVATE_NAMES"
+  ],
+  "check": "secret:PRIVATE_NAMES",
+  "kind": "step"
+ },
+ {
+  "slug": "branch-rule",
+  "project": "infra",
+  "issue": 789,
+  "title_he": "כלל ענף: tests חובה, גם למנהלים",
+  "steps_he": [
+   "Settings ← Branches ← main",
+   "Require status checks: tests",
+   "Include administrators"
+  ],
+  "check": "branch-rule",
+  "kind": "step"
+ },
+ {
+  "slug": "game-repo-exists",
+  "project": "game",
+  "issue": 789,
+  "title_he": "ליצור את מאגר המשחק",
+  "steps_he": [
+   "GitHub ← New repository"
+  ],
+  "check": "repo-exists",
+  "kind": "step"
+ },
+ {
+  "slug": "data-repo-exists",
+  "project": "data",
+  "issue": 789,
+  "title_he": "ליצור את מאגר הנתונים (פרטי)",
+  "steps_he": [
+   "GitHub ← New private repository"
+  ],
+  "check": "repo-exists",
+  "kind": "step"
+ }
+]

@@ -216,7 +216,7 @@ def _open(run, st, now, why, log):
     if not st.get("label"):
         run(["gh", "label", "create", LABEL, "--repo", R.REPO, "--force", "--color", "bfd4f2", "--description", "end-to-end flow check (#330)"])
         st["label"] = True
-    rc, out = run(["gh", "issue", "list", "--repo", R.REPO, "--label", LABEL, "--state", "all", "--limit", "200", "--json", "number,state,title"])
+    rc, out = run(["gh", "issue", "list", "--repo", R.REPO, "--label", LABEL, "--state", "all", "--limit", "200", "--json", "number,state,title,labels"])
     if rc: log("GitHub unreadable, canary not opened"); return False
     found = _json(rc, out, [])
     roll = min((i for i in found if i.get("title") == TITLE), key=lambda i: i["number"], default=None)
@@ -224,6 +224,14 @@ def _open(run, st, now, why, log):
         if i.get("state") == "OPEN" and i is not roll:
             run(["gh", "issue", "close", str(i["number"]), "--repo", R.REPO, "--reason", "not planned", "--comment", "Leftover canary, closed by the next one (#330)."])
     stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(now))
+    if roll and roll.get("state") == "OPEN" and "in-progress" in {l["name"] if isinstance(l, dict) else l for l in roll.get("labels", [])} \
+       and now - st.get("queued_at", now) < GIVE_UP_H * 3600:
+        # #1162: a worker is running the rolling issue now. Resetting it would orphan that run (it closes the issue, the new one
+        # never starts, 'start late'). Queue the request; it opens when the running one is finished.
+        if not st.get("queued"): st["queued"], st["queued_at"] = why, now
+        log(f"#{roll['number']} still running, request queued ({why})")
+        return False
+    st.pop("queued", None); st.pop("queued_at", None)
     if roll:
         n = roll["number"]
         if roll.get("state") != "OPEN": run(["gh", "issue", "reopen", str(n), "--repo", R.REPO])
@@ -305,7 +313,7 @@ def tick(run=_sh, say=_say, log=_log, now=None, st=None, changed=last_tool_chang
     if now - st.get("checked", 0) >= CHECK_S:
         st["checked"] = now
         if st.get("run"): _check(run, st, now, say, log, stopped)
-        if not st.get("run") and (why := due(st, now, changed())) and not _blocked(run, stopped): _open(run, st, now, why, log)
+        if not st.get("run") and (why := st.get("queued") or due(st, now, changed())) and not _blocked(run, stopped): _open(run, st, now, why, log)
     side(st, now)
     _save(st)
     return st

@@ -16,6 +16,7 @@ MIN_STARTS, FINISH_MIN, MIN_REVIEWS, FIX_MAX, NOPRIO_MAX = 5, 0.5, 5, 0.4, 5
 TITLE = "Repeated runner failure: "
 STATE = R.RUNS / "trends.state.json"
 LINE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) #(\d+): BLOCKED: (.*)$")
+OWNER_WAIT = re.compile(r"PR has label (no-automerge|owner-merge)")
 PASS_FAILED = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) pass: FAILED ")   # #357; 'pass: SKIPPED rate limit' is not a failure
 
 def reason_key(why):
@@ -29,6 +30,7 @@ def blocked_lines(log_text, since):
     out = []
     for l in log_text.splitlines():
         m = LINE.match(l)
+        if m and OWNER_WAIT.search(m.group(3)): continue   # #973: waiting for the owner's merge-OK is not a failure
         if m and time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")) >= since:
             out.append((int(m.group(2)), reason_key(m.group(3))))
     return out

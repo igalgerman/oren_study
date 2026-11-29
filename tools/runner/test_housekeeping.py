@@ -7,6 +7,7 @@ sys.argv.append("--dry-run")
 import runner as R
 import nightly as N
 import watchdog as W
+import alerts; alerts.state_of = lambda n: "live"   # #844: alarms go through alerts.py; the orchestrator counts as live, the tests fake W.tell
 
 NOW = 1_800_000_000.0
 iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
@@ -50,7 +51,7 @@ assert W.net_streak(st, "sync", "main checkout fast-forwarded (1 commits)") == (
 # ---- 2b. sync_tick: network error -> silent, retried next tick; 3rd in a row -> log + tell the orchestrator ----
 msgs, told, logged = ["sync failed: fetch rc 128 Could not resolve host: github.com"] * 3 + ["main checkout fast-forwarded (2 commits)"], [], []
 R.sync_main = lambda log=None, info=None: msgs.pop(0)
-W.tell, W.log = told.append, logged.append
+W.tell, W._send_orch, W.log = told.append, told.append, logged.append
 W._sync.update(last=0.0, msg=""); W._net.clear()
 W.sync_tick(); W.sync_tick()
 assert not logged and not told, (logged, told)

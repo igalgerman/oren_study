@@ -1,0 +1,87 @@
+{"at": 1795876135.924008, "pct": 58.0, "reset": "2026-11-28T14:30:00.000Z", "week": 15.0, "busy": 14, "lanes": 16, "models": {"sonnet": 11, "opus": 3}, "wlanes": 17.0}
+{"at": 1795876559.8384016, "pct": 0.0, "reset": "2026-11-28T19:30:00.000Z", "week": 15.0, "busy": 15, "lanes": 16, "models": {"sonnet": 12, "opus": 3}, "wlanes": 18.0}
+{"at": 1795876920.9139538, "pct": 1.0, "reset": "2026-11-28T19:30:00.000Z", "week": 16.0, "busy": 15, "lanes": 16, "models": {"sonnet": 13, "opus": 2}, "wlanes": 17.0}
+{"at": 1795876988.5724401, "pct": 2.0, "reset": "2026-11-28T19:30:00.000Z", "week": 16.0, "busy": 15, "lanes": 18, "models": {"sonnet": 12, "opus": 3}, "wlanes": 18.0}
+{"at": 1795877087.7580483, "pct": 2.0, "reset": "2026-11-28T19:30:00.000Z", "week": 16.0, "busy": 16, "lanes": 18, "models": {"sonnet": 13, "opus": 3}, "wlanes": 19.0}
+{"at": 1795878012.0500598, "pct": 4.0, "reset": "2026-11-28T19:30:00.000Z", "week": null, "busy": 18, "lanes": 18, "models": {"sonnet": 14, "opus": 4}, "wlanes": 22.0}
+{"at": 1795878140.739115, "pct": 4.0, "reset": "2026-11-28T19:30:00.000Z", "week": 0.0, "busy": 14, "lanes": 20, "models": {"sonnet": 10, "opus": 4}, "wlanes": 18.0}
+{"at": 1795878453.1760042, "pct": 5.0, "reset": "2026-11-28T19:30:00.000Z", "week": 0.0, "busy": 18, "lanes": 16, "models": {"sonnet": 14, "opus": 4}, "wlanes": 22.0}
+{"at": 1795878509.6850255, "pct": 5.0, "reset": "2026-11-28T19:30:00.000Z", "week": 0.0, "busy": 18, "lanes": 16, "models": {"sonnet": 14, "opus": 4}, "wlanes": 22.0}
+{"at": 1795878626.9212275, "pct": 6.0, "reset": "2026-11-28T19:30:00.000Z", "week": 0.0, "busy": 17, "lanes": 14, "models": {"sonnet": 13, "opus": 4}, "wlanes": 21.0}
+{"at": 1795878742.7846677, "pct": 6.0, "reset": "2026-11-28T19:30:00.000Z", "week": 1.0, "busy": 17, "lanes": 14, "models": {"sonnet": 13, "opus": 4}, "wlanes": 21.0}
+{"at": 1795878863.0849051, "pct": 6.0, "reset": "2026-11-28T19:30:00.000Z", "week": 1.0, "busy": 15, "lanes": 14, "models": {"sonnet": 11, "opus": 4}, "wlanes": 19.0}
+{"at": 1795879188.4301474, "pct": 7.0, "reset": "2026-11-28T19:30:00.000Z", "week": 1.0, "busy": 15, "lanes": 14, "models": {"sonnet": 11, "opus": 4}, "wlanes": 19.0}
+{"at": 1795879272.6288376, "pct": 7.0, "reset": "2026-11-28T19:30:00.000Z", "week": 1.0, "busy": 15, "lanes": 12, "models": {"sonnet": 11, "opus": 4}, "wlanes": 19.0}
+{"at": 1795881027.4891708, "pct": 7.0, "reset": "2026-11-28T19:30:00.000Z", "week": 1.0, "busy": 8, "lanes": 12, "models": {"sonnet": 7, "opus": 1}, "wlanes": 9.0}
+{"at": 1795881624.5567212, "pct": 8.0, "reset": "2026-11-28T19:30:00.000Z", "week": 1.0, "busy": 7, "lanes": 10, "models": {"sonnet": 6, "opus": 1}, "wlanes": 8.0}
+{"at": 1795881812.431649, "pct": 8.0, "reset": "2026-11-28T19:30:00.000Z", "week": 1.0, "busy": 9, "lanes": 10, "models": {"sonnet": 6, "opus": 3}, "wlanes": 12.0}
+{"at": 1795882078.6857026, "pct": 9.0, "reset": "2026-11-28T19:30:00.000Z", "week": 1.0, "busy": 10, "lanes": 10, "models": {"sonnet": 7, "opus": 3}, "wlanes": 13.0}
+{"at": 1795882302.7967443, "pct": 9.0, "reset": "2026-11-28T19:30:00.000Z", "week": 1.0, "busy": 10, "lanes": 10, "models": {"sonnet": 7, "opus": 3}, "wlanes": 13.0}
+{"at": 1795882405.846504, "pct": 10.0, "reset": "2026-11-28T19:30:00.000Z", "week": 1.0, "busy": 11, "lanes": 10, "models": {"sonnet": 8, "opus": 3}, "wlanes": 14.0}
+{"at": 1795882467.544705, "pct": 10.0, "reset": "2026-11-28T19:30:00.000Z", "week": 2.0, "busy": 12, "lanes": 10, "models": {"sonnet": 9, "opus": 3}, "wlanes": 15.0}
+{"at": 1795882769.2748516, "pct": 10.0, "reset": "2026-11-28T19:30:00.000Z", "week": 2.0, "busy": 12, "lanes": 10, "models": {"sonnet": 9, "opus": 3}, "wlanes": 15.0}
+{"at": 1795882864.9341688, "pct": 10.0, "reset": "2026-11-28T19:30:00.000Z", "week": 2.0, "busy": 12, "lanes": 10, "models": {"sonnet": 9, "opus": 3}, "wlanes": 15.0}
+{"at": 1795882991.9538882, "pct": 11.0, "reset": "2026-11-28T19:30:00.000Z", "week": 2.0, "busy": 12, "lanes": 10, "models": {"sonnet": 9, "opus": 3}, "wlanes": 15.0}
+{"at": 1795883161.9111621, "pct": 11.0, "reset": "2026-11-28T19:30:00.000Z", "week": 2.0, "busy": 11, "lanes": 10, "models": {"sonnet": 8, "opus": 3}, "wlanes": 14.0}
+{"at": 1795883293.9279912, "pct": 11.0, "reset": "2026-11-28T19:30:00.000Z", "week": 2.0, "busy": 12, "lanes": 10, "models": {"sonnet": 9, "opus": 3}, "wlanes": 15.0}
+{"at": 1795883587.1739116, "pct": 11.0, "reset": "2026-11-28T19:30:00.000Z", "week": 2.0, "busy": 11, "lanes": 10, "models": {"sonnet": 8, "opus": 3}, "wlanes": 14.0}
+{"at": 1795883694.3241098, "pct": 11.0, "reset": "2026-11-28T19:30:00.000Z", "week": 2.0, "busy": 11, "lanes": 10, "models": {"sonnet": 8, "opus": 3}, "wlanes": 14.0}
+{"at": 1795883834.4918282, "pct": 12.0, "reset": "2026-11-28T19:30:00.000Z", "week": 2.0, "busy": 10, "lanes": 10, "models": {"sonnet": 7, "opus": 3}, "wlanes": 13.0}
+{"at": 1795883942.3003714, "pct": 12.0, "reset": "2026-11-28T19:30:00.000Z", "week": 2.0, "busy": 10, "lanes": 10, "models": {"sonnet": 7, "opus": 3}, "wlanes": 13.0}
+{"at": 1795883978.6323395, "pct": 12.0, "reset": "2026-11-28T19:30:00.000Z", "week": 2.0, "busy": 10, "lanes": 8, "models": {"sonnet": 7, "opus": 3}, "wlanes": 13.0}
+{"at": 1795884042.2739213, "pct": 12.0, "reset": "2026-11-28T19:30:00.000Z", "week": 2.0, "busy": 8, "lanes": 8, "models": {"sonnet": 7, "opus": 1}, "wlanes": 9.0}
+{"at": 1795884137.320745, "pct": 12.0, "reset": "2026-11-28T19:30:00.000Z", "week": 2.0, "busy": 7, "lanes": 8, "models": {"sonnet": 6, "opus": 1}, "wlanes": 8.0}
+{"at": 1795884170.6941054, "pct": 12.0, "reset": "2026-11-28T19:30:00.000Z", "week": 2.0, "busy": 8, "lanes": 8, "models": {"sonnet": 7, "opus": 1}, "wlanes": 9.0}
+{"at": 1795884210.6688292, "pct": 12.0, "reset": "2026-11-28T19:30:00.000Z", "week": 2.0, "busy": 6, "lanes": 8, "models": {"sonnet": 5, "opus": 1}, "wlanes": 7.0}
+{"at": 1795884333.2586856, "pct": 12.0, "reset": "2026-11-28T19:30:00.000Z", "week": 2.0, "busy": 7, "lanes": 8, "models": {"sonnet": 5, "opus": 2}, "wlanes": 9.0}
+{"at": 1795885207.198084, "pct": 13.0, "reset": "2026-11-28T19:30:00.000Z", "week": 2.0, "busy": 6, "lanes": 8, "models": {"sonnet": 5, "opus": 1}, "wlanes": 7.0}
+{"at": 1795885254.1871603, "pct": 13.0, "reset": "2026-11-28T19:30:00.000Z", "week": 2.0, "busy": 6, "lanes": 8, "models": {"opus": 2, "sonnet": 4}, "wlanes": 8.0}
+{"at": 1795885357.1398034, "pct": 13.0, "reset": "2026-11-28T19:30:00.000Z", "week": 2.0, "busy": 7, "lanes": 8, "models": {"opus": 3, "sonnet": 4}, "wlanes": 10.0}
+{"at": 1795885503.1650226, "pct": 13.0, "reset": "2026-11-28T19:30:00.000Z", "week": 2.0, "busy": 7, "lanes": 8, "models": {"sonnet": 4, "opus": 3}, "wlanes": 10.0}
+{"at": 1795885676.9958677, "pct": 14.0, "reset": "2026-11-28T19:30:00.000Z", "week": 3.0, "busy": 7, "lanes": 8, "models": {"sonnet": 5, "opus": 2}, "wlanes": 9.0}
+{"at": 1795885757.7114153, "pct": 14.0, "reset": "2026-11-28T19:30:00.000Z", "week": 3.0, "busy": 6, "lanes": 8, "models": {"sonnet": 5, "opus": 1}, "wlanes": 7.0}
+{"at": 1795885847.755378, "pct": 14.0, "reset": "2026-11-28T19:30:00.000Z", "week": 3.0, "busy": 6, "lanes": 8, "models": {"sonnet": 5, "opus": 1}, "wlanes": 7.0}
+{"at": 1795885927.9698105, "pct": 15.0, "reset": "2026-11-28T19:30:00.000Z", "week": 3.0, "busy": 7, "lanes": 8, "models": {"sonnet": 6, "opus": 1}, "wlanes": 8.0}
+{"at": 1795886077.705756, "pct": 15.0, "reset": "2026-11-28T19:30:00.000Z", "week": 3.0, "busy": 8, "lanes": 8, "models": {"sonnet": 6, "opus": 2}, "wlanes": 10.0}
+{"at": 1795887865.5821185, "pct": 18.0, "reset": "2026-11-28T19:30:00.000Z", "week": 4.0, "busy": 5, "lanes": 6, "models": {"sonnet": 3, "opus": 2}, "wlanes": 7.0}
+{"at": 1795888836.1106322, "pct": 19.0, "reset": "2026-11-28T19:30:00.000Z", "week": 4.0, "busy": 0, "lanes": 6, "models": {}, "wlanes": 0}
+{"at": 1795888908.8373628, "pct": 19.0, "reset": "2026-11-28T19:30:00.000Z", "week": 4.0, "busy": 6, "lanes": 6, "models": {"sonnet": 5, "opus": 1}, "wlanes": 7.0}
+{"at": 1795889021.5218306, "pct": 19.0, "reset": "2026-11-28T19:30:00.000Z", "week": 4.0, "busy": 9, "lanes": 6, "models": {"sonnet": 8, "opus": 1}, "wlanes": 10.0}
+{"at": 1795889109.6434202, "pct": 20.0, "reset": "2026-11-28T19:30:00.000Z", "week": 4.0, "busy": 10, "lanes": 6, "models": {"sonnet": 9, "opus": 1}, "wlanes": 11.0}
+{"at": 1795889328.7582529, "pct": 21.0, "reset": "2026-11-28T19:30:00.000Z", "week": 4.0, "busy": 9, "lanes": 6, "models": {"sonnet": 8, "opus": 1}, "wlanes": 10.0}
+{"at": 1795889860.481088, "pct": 23.0, "reset": "2026-11-28T19:30:00.000Z", "week": 5.0, "busy": 9, "lanes": 6, "models": {"sonnet": 8, "opus": 1}, "wlanes": 10.0}
+{"at": 1795890057.8776102, "pct": 23.0, "reset": "2026-11-28T19:30:00.000Z", "week": 5.0, "busy": 8, "lanes": 6, "models": {"sonnet": 7, "opus": 1}, "wlanes": 9.0}
+{"at": 1795890169.6766684, "pct": 23.0, "reset": "2026-11-28T19:30:00.000Z", "week": 5.0, "busy": 9, "lanes": 6, "models": {"sonnet": 8, "opus": 1}, "wlanes": 10.0}
+{"at": 1795890396.1564796, "pct": 23.0, "reset": "2026-11-28T19:30:00.000Z", "week": 5.0, "busy": 8, "lanes": 6, "models": {"sonnet": 7, "opus": 1}, "wlanes": 9.0}
+{"at": 1795890454.8259106, "pct": 23.0, "reset": "2026-11-28T19:30:00.000Z", "week": 5.0, "busy": 8, "lanes": 6, "models": {"sonnet": 7, "opus": 1}, "wlanes": 9.0}
+{"at": 1795892707.6805072, "pct": 25.0, "reset": "2026-11-28T19:30:00.000Z", "week": 5.0, "busy": 5, "lanes": 4, "models": {"sonnet": 5}, "wlanes": 5.0}
+{"at": 1795893201.3045475, "pct": 26.0, "reset": "2026-11-28T19:30:00.000Z", "week": 6.0, "busy": 5, "lanes": 4, "models": {"sonnet": 4, "opus": 1}, "wlanes": 6.0}
+{"at": 1795895158.5638957, "pct": 1.0, "reset": "2026-11-29T00:30:00.000Z", "week": 6.0, "busy": 1, "lanes": 4, "models": {"sonnet": 1}, "wlanes": 1.0}
+{"at": 1795895248.3357887, "pct": 1.0, "reset": "2026-11-29T00:30:00.000Z", "week": 6.0, "busy": 4, "lanes": 2, "models": {"sonnet": 4}, "wlanes": 4.0}
+{"at": 1795896241.8210719, "pct": 2.0, "reset": "2026-11-29T00:30:00.000Z", "week": 7.0, "busy": 3, "lanes": 2, "models": {"sonnet": 3}, "wlanes": 3.0}
+{"at": 1795896347.6545568, "pct": 2.0, "reset": "2026-11-29T00:30:00.000Z", "week": 7.0, "busy": 1, "lanes": 2, "models": {"sonnet": 1}, "wlanes": 1.0}
+{"at": 1795896764.2597682, "pct": 4.0, "reset": "2026-11-29T00:30:00.000Z", "week": 7.0, "busy": 1, "lanes": 2, "models": {"sonnet": 1}, "wlanes": 1.0}
+{"at": 1795896792.7064688, "pct": 4.0, "reset": "2026-11-29T00:30:00.000Z", "week": 7.0, "busy": 2, "lanes": 2, "models": {"sonnet": 2}, "wlanes": 2.0}
+{"at": 1795896980.0316412, "pct": 4.0, "reset": "2026-11-29T00:30:00.000Z", "week": 7.0, "busy": 3, "lanes": 2, "models": {"sonnet": 3}, "wlanes": 3.0}
+{"at": 1795897096.5008092, "pct": 4.0, "reset": "2026-11-29T00:30:00.000Z", "week": 7.0, "busy": 5, "lanes": 2, "models": {"sonnet": 5}, "wlanes": 5.0}
+{"at": 1795897488.787137, "pct": 4.0, "reset": "2026-11-29T00:30:00.000Z", "week": 7.0, "busy": 4, "lanes": 2, "models": {"sonnet": 4}, "wlanes": 4.0}
+{"at": 1795897729.747225, "pct": 4.0, "reset": "2026-11-29T00:30:00.000Z", "week": 7.0, "busy": 3, "lanes": 2, "models": {"sonnet": 3}, "wlanes": 3.0}
+{"at": 1795898195.330533, "pct": 5.0, "reset": "2026-11-29T00:30:00.000Z", "week": 7.0, "busy": 1, "lanes": 2, "models": {"sonnet": 1}, "wlanes": 1.0}
+{"at": 1795898225.2866023, "pct": 5.0, "reset": "2026-11-29T00:30:00.000Z", "week": 7.0, "busy": 1, "lanes": 2, "models": {"sonnet": 1}, "wlanes": 1.0}
+{"at": 1795898551.878699, "pct": 6.0, "reset": "2026-11-29T00:30:00.000Z", "week": 8.0, "busy": 0, "lanes": 2, "models": {}, "wlanes": 0}
+{"at": 1795898709.744822, "pct": 6.0, "reset": "2026-11-29T00:30:00.000Z", "week": 8.0, "busy": 1, "lanes": 2, "models": {"sonnet": 1}, "wlanes": 1.0}
+{"at": 1795898842.368894, "pct": 7.0, "reset": "2026-11-29T00:30:00.000Z", "week": 8.0, "busy": 2, "lanes": 2, "models": {"sonnet": 2}, "wlanes": 2.0}
+{"at": 1795899088.358019, "pct": 7.0, "reset": "2026-11-29T00:30:00.000Z", "week": 8.0, "busy": 2, "lanes": 2, "models": {"sonnet": 2}, "wlanes": 2.0}
+{"at": 1795899684.574455, "pct": 8.0, "reset": "2026-11-29T00:30:00.000Z", "week": 8.0, "busy": 0, "lanes": 2, "models": {}, "wlanes": 0}
+{"at": 1795899726.2188275, "pct": 8.0, "reset": "2026-11-29T00:30:00.000Z", "week": 8.0, "busy": 1, "lanes": 0, "models": {"sonnet": 1}, "wlanes": 1.0}
+{"at": 1795899805.4789374, "pct": 8.0, "reset": "2026-11-29T00:30:00.000Z", "week": 8.0, "busy": 1, "lanes": 0, "models": {"sonnet": 1}, "wlanes": 1.0}
+{"at": 1795899963.3370335, "pct": 8.0, "reset": "2026-11-29T00:30:00.000Z", "week": 8.0, "busy": 1, "lanes": 0, "models": {"sonnet": 1}, "wlanes": 1.0}
+{"at": 1795900231.106931, "pct": 9.0, "reset": "2026-11-29T00:30:00.000Z", "week": 8.0, "busy": 0, "lanes": 0, "models": {}, "wlanes": 0}
+{"at": 1795900498.7987237, "pct": 9.0, "reset": "2026-11-29T00:30:00.000Z", "week": 8.0, "busy": 0, "lanes": 0, "models": {}, "wlanes": 0}
+{"at": 1795900521.5519316, "pct": 9.0, "reset": "2026-11-29T00:30:00.000Z", "week": 8.0, "busy": 0, "lanes": 2, "models": {}, "wlanes": 0}
+{"at": 1795900577.4065917, "pct": 9.0, "reset": "2026-11-29T00:30:00.000Z", "week": 8.0, "busy": 1, "lanes": 2, "models": {"sonnet": 1}, "wlanes": 1.0}
+{"at": 1795900718.1292288, "pct": 9.0, "reset": "2026-11-29T00:30:00.000Z", "week": 8.0, "busy": 1, "lanes": 2, "models": {"sonnet": 1}, "wlanes": 1.0}
+{"at": 1795900818.1675513, "pct": 9.0, "reset": "2026-11-29T00:30:00.000Z", "week": 8.0, "busy": 1, "lanes": 2, "models": {"sonnet": 1}, "wlanes": 1.0}
+{"at": 1795900918.081131, "pct": 10.0, "reset": "2026-11-29T00:30:00.000Z", "week": 9.0, "busy": 2, "lanes": 2, "models": {"opus": 1, "sonnet": 1}, "wlanes": 3.0}
+{"at": 1795901307.3290617, "pct": 10.0, "reset": "2026-11-29T00:30:00.000Z", "week": 9.0, "busy": 1, "lanes": 2, "models": {"opus": 1}, "wlanes": 2.0}
+{"at": 1795901332.3803637, "pct": 11.0, "reset": "2026-11-29T00:30:00.000Z", "week": 9.0, "busy": 1, "lanes": 2, "models": {"opus": 1}, "wlanes": 2.0}

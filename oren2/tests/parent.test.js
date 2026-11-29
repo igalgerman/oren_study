@@ -109,7 +109,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('P2 perm: hidden on the website (nothing to approve), shown inside Claude',!s6.site&&s6.app,JSON.stringify(s6));
  const s7=await p.evaluate(()=>{const P=window.TAL.parentPanel;P('day');const day=document.querySelector('#sPar .pbody').textContent;P('more');const sm=[...document.querySelectorAll('#sPar summary')].map(x=>x.textContent).join('|');
    P('health');const hs=!!document.querySelector('#sPar details[open] .psec')&&/הפסקות, ארוחות/.test(document.querySelector('#sPar details[open]').textContent);P('read');const rd=/קורא לבד/.test((document.querySelector('#sPar details[open]')||{}).textContent||'');
-   return {dayHealth:/הפסקות, ארוחות/.test(day),dayRead:/קורא לבד/.test(day),dayRem:/תזכורת לאורן/.test(day),sm,hs,rd};});
+   return {dayHealth:/הפסקות, ארוחות/.test(day),dayRead:/קורא לבד/.test(day),dayRem:/תזכורת לנועם/.test(day),sm,hs,rd};});
  ok('#359 day: break/meal settings, reading level and reminders are under settings, not on the day view',!s7.dayHealth&&!s7.dayRead&&!s7.dayRem&&/תזכורת/.test(s7.sm)&&s7.hs&&s7.rd,JSON.stringify(s7));
  // #61: suggestions from what the system learned (1-3 plain lines, hidden when there is nothing; one button where the action is obvious)
  const s9=await p.evaluate(()=>{const P=window.PDAY,T=window.TAL,pool=T.dailyPool();const by=t=>pool.find(id=>P.topOf(id)===t&&!/^ln-/.test(id));const ids={r:by('readg'),e:by('explore'),c:by('create')};

@@ -13,7 +13,7 @@ Every minute it checks, deterministically:
   5c. #219 nightly.py: once a day at retro_hour ONE read-only headless Sonnet retro, or the cloud task relay (#289), + handoff (issue 'Daily retro <date>', handoff PR);
       batch trigger: tells the inbox to run /batch once a day, and early when >= 8 ready P2/P3 issues share a lane
   5d. #282 parked.py, once an hour: closed batch -> its open members get ready-for-agent back; a polish list at 5 notes or 24 h -> ready-for-agent P3;
-      later/manual 2 h+ with no owner question, run, PR or future date -> 'parked without owner question: #n' to the orchestrator; night report at retro_hour
+      later (not manual) 2 h+ with no owner question, run, PR or future date -> 'parked without owner question: #n' to the orchestrator; night report at retro_hour
   5d. #280 stuck.py, every 10 min: an open issue with no live state (ready-for-agent, run, PR, open batch, owner question) for 6 h
       -> ONE 'STUCK ISSUES' note to the orchestrator (it pushes the owner); an owner question 4 h old -> one more push,
       24 h old -> its recommended option when it says 'skip is safe', else 'waiting for owner Nh' on the dashboard
@@ -23,8 +23,8 @@ Every minute it checks, deterministically:
       writes the session links + dashboard.py --text into ONE pinned issue (edited in place, nothing committed)
   5d. #330 canary.py: every 6 h (and after a merge into tools/runner or tools/mods; #538: at most once per canary_minutes) ONE rolling canary issue runs the whole flow;
       a step past its deadline -> alarm to the orchestrator + inspector, NEEDS-ATTENTION on panel/dashboard; side paths hourly
-  5f. #293 pcload.py, every 2 min: CPU / free RAM / heavy process counts; an overload -> alarm with the top 3 processes by RAM and who
-      started them, to the orchestrator + inspector (once per 60 min per cause, sooner only when worse, #567); .runs/pc.json for the panel/dashboard. Never kills.
+  5f. #293/#1144 pcload.py, every 2 min: CPU / free RAM / heavy process counts -> .runs/pc.json, one quiet line (panel, dashboard);
+      a log line + console notice only when RAM stays low > 30 min AND local work fails. Nothing is typed into a session. Never kills.
   5e. #187 once a week: tools/test_garden.py (test trim proposal: ONE issue 'Test trim proposal (week N)'; it never deletes a test)
   6. every sync_minutes: git pull --ff-only of the main checkout when clean (logs when it can't), so runner/watchdog/panel never run old code
   6b. #326 mainsync.py: behind 10+ min or skipped twice in a row -> alarm (orchestrator + inspector, names the dirty files);
@@ -32,19 +32,23 @@ Every minute it checks, deterministically:
   7. #304: a network error (sync, or a tick that raised a network/timeout error) is retried next tick and only logged + told to the
      orchestrator on the NET_ALARM-th in a row; nightly.prune_if_due removes .runs/<n> of issues closed > 24 h once a day
   4. the orchestrator window is gone                                           -> writes it in the log (the owner sees it in /status)
+  4a. #890 control_health.py: orchestrator/inbox/inspector/executor error screen, approval prompt or frozen session -> Telegram + inspector note (backoff), read-only
   4b. orchestrator / inbox / inspector terminal finished (#140)                -> removed by address and started again (recover.py commands)
   4c. #492 a finished run-/run-pass-/issue-/review-/resolve-/question- terminal 5+ min old -> removed by address (sweep_tick, no gh needed; first-seen times in .runs/sweep_seen.json survive a reload)
 It never answers questions or presses keys in other windows; it only tells the orchestrator and starts the runner.
 Usage: python watchdog.py [--once | --lock | --alarms-once]
 """
-import argparse, calendar, hashlib, importlib, json, re, shutil, subprocess, sys, time, threading
+import argparse, calendar, os, hashlib, importlib, json, re, shutil, subprocess, sys, time, threading
 from pathlib import Path
 
 HERE = Path(__file__).parent
+SRC_HASH = hashlib.md5(Path(__file__).read_bytes()).hexdigest()   # #127: the content this running copy was loaded from
 sys.path.insert(0, str(HERE))
 import ghauth     # #363: GitHub App token for the bots
 import runner as R   # config, gh(), select(), hc paths
 import owner_q as OQ # #193: the pinned 'Questions for the owner' issue
+import backoff as BO # #842: exponential backoff + one alert for a job that keeps failing
+import freeze   # #1268: the frozen flag gates tick steps and alarms
 
 EVERY = int(R.CFG.get("watchdog_seconds", 60))
 LOG = R.RUNS / "watchdog.log"
@@ -67,9 +71,29 @@ def windows():
     try: return json.loads(out.strip().splitlines()[-1]).get("terminals", [])
     except Exception: return []
 
+def _send_orch(text): return R.hc("send", "orchestrator", text, timeout=30)[0]
+
 def tell(text):
-    rc, out = R.hc("send", "orchestrator", text, timeout=30)
-    log(("told orchestrator: " if rc == 0 else "could not tell orchestrator: ") + text[:200])
+    """#1216: urgent notes go at once, the rest are batched into one message per orch_notes_minutes (notes.py)."""
+    import notes
+    rc = notes.note(text, _send_orch)
+    queued = rc == 0 and not notes.urgent(text) and bool(R.CFG.get("orch_notes_batch", True))
+    log(("queued for orchestrator: " if queued else "told orchestrator: " if rc == 0 else "could not tell orchestrator: ") + text[:200])
+    return rc
+
+def alarm(rule, subject, text, info=False, every=None):
+    """#844: the ONE way every watchdog alarm leaves (same rule+subject once per alert_repeat_minutes with a count; orchestrator
+    live -> tell, else Hebrew Telegram + inspector, see alerts.py)."""
+    import alerts
+    out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: _send_orch(t), every=every)   # #1216: alarms never wait in the notes batch (alerts.py dedupes them and needs the send result for its inspector fallback)
+    log(f"alarm {rule} {subject}: {out}: " + text[:160])
+    return out
+
+def _gh_quiet(): return float(R.CFG.get("gh_cache_alert_minutes", 10))
+
+def gh_alert(text):
+    """#1098: gh-cache failing/recovered go through alerts.py (rule + subject, counted), not straight to the orchestrator."""
+    return alarm("GH-CACHE-RECOVERED" if text.endswith("recovered") else "GH-CACHE-FAILING", "gh-cache", text)
 
 def screen_text(name):
     return R.hc("read", name, "--lines", "80", timeout=30)[1]
@@ -112,7 +136,7 @@ def check_windows(ts):
                 told[name] = h
                 pin(t, True)
                 what = f"asks: {q}" if q else "is waiting for an answer"
-                tell(f"{needs_you_line(name, q, tail)}{chr(10)}WATCHDOG: window {name} {what}. NEW OWNER QUESTION"
+                alarm("WAITING", f"{name}-{h[:6]}", f"{needs_you_line(name, q, tail)}{chr(10)}WATCHDOG: window {name} {what}. NEW OWNER QUESTION"
                      + (f" (posted: {url})" if url else " (in the 'Questions for the owner' issue)")
                      + f": qwin (#220/#390) asks him on the Hebrew page and has an idle inbox/orchestrator session send the PushNotification; send one yourself only when it hands you a PHONE PUSH line. "
                      f"When it tells you OWNER ANSWERED, relay the answer (hc send {name} \"..\" or the menu option he picks). Its screen ends with:{chr(10)}{tail}")
@@ -127,9 +151,9 @@ def check_windows(ts):
             if R.find_marker(screen, marker):
                 idle_since.pop(name, None); continue
             first = idle_since.setdefault(name, now)
-            if now - first > 600 and told.get(name) != "idle":
+            if now - first > 600 and told.get(name) != "idle" and not freeze.is_frozen(R.RUNS):   # #1268: no 'stopped' alarm while frozen
                 told[name] = "idle"
-                tell(f"WATCHDOG: {name} stopped 10+ minutes ago without its {marker} line. Read it (hc read {name}) and get it to finish "
+                alarm("STUCK", name, f"WATCHDOG: {name} stopped 10+ minutes ago without its {marker} line. Read it (hc read {name}) and get it to finish "
                      f"(push, PR, last line {marker} ...), or ask the owner.")
         else:
             idle_since.pop(name, None); told.pop(name, None)
@@ -164,6 +188,10 @@ def check_lanes(ts):
     key, now = tuple(sorted(i["number"] for i in ready)), time.time()
     ok, why = pass_decision(R.FileLock("pass").held_by_other(), key, last_pass_start(), now)   # #284/#250: one pass alive at a time
     if not ok: return
+    last = last_pass_start()
+    again = bool(last and list(last.get("key") or []) == list(key))   # #842: same ready issues as the last start = that pass started nothing
+    if again and not BO.due("run-pass", now): return
+    (BO.failed if again else BO.ok)("run-pass", now, tell)            # a new ready issue resets the wait
     note_pass_start(key, now)
     orch = R.hc_json("get", "orchestrator", "--json").get("address", "")
     name = f"run-pass-{int(time.time()) % 100000}"
@@ -236,15 +264,16 @@ def leftovers(ts, closed, blocked, human=frozenset(), stale=frozenset(), busy=fr
         if any(x in live for x in later): out.append(name)
     return out
 
-def review_passed(nums, events=None):
-    """#164: issues whose CURRENT run (after its last start) has a review_pass event in stats.jsonl."""
+def review_passed(nums, events=None, ever=False):
+    """#164: issues whose CURRENT run (after its last start) has a review_pass event in stats.jsonl.
+    ever=True (#1165): any review_pass in the history counts, a later auto-resume start does not clear it (held PRs)."""
     if events is None:
         import stats; events = stats.read_events(R.RUNS / "stats.jsonl")
     start, ok = {}, set()
     for e in sorted(events, key=lambda e: e.get("ts", 0)):
         n = e.get("issue")
         if n not in nums: continue
-        if e.get("event") == "start": start[n] = e["ts"]; ok.discard(n)
+        if e.get("event") == "start": start[n] = e["ts"]; (None if ever else ok.discard(n))
         elif e.get("event") == "review_pass" and n in start: ok.add(n)
     return ok
 
@@ -316,17 +345,114 @@ def sweep_tick(ts, now=None, seen=None, hc=None, say=None):
     if gone: say(f"sweep: removed {len(gone)} finished terminal(s) older than {SWEEP_MIN} min: " + " ".join(n for n, _ in gone[:20]))
     return len(gone)
 
-def check_control(ts):
-    """#140: a finished orchestrator / inbox / inspector terminal is removed (by address) and started again, same command as recover."""
-    import recover
-    for name, address in recover.finished_control(ts):
-        R.hc("rm", address, timeout=30)
+CONTROL_RECHECK_S = 60   # #935: a role missing on the first look is looked at again after this long, inside the same call (not one tick later)
+
+def check_control(ts, now=None, sleep=None, reread=None, recheck=False):
+    """#140: a finished control terminal is removed (by address) and started again, same command as recover.
+    #935: a control role with NO terminal (tab closed by hand) is started after 2 checks in a row. One start per role per tick, and a role
+    just started counts as present for 10 min. Nothing starts while recover runs, while frozen, or when `hc ls` gave no rows (stale view)."""
+    import recover, freeze
+    now = now or time.time()
+    if not ts or freeze.is_frozen(R.RUNS): return
+    try:
+        if R.FileLock("recover").held_by_other(): return
+    except Exception: pass
+    f = R.RUNS / "control_state.json"
+    try: state = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError): state = {}
+    plan, state = recover.control_plan(state, ts, now)
+    if not plan and recover.missing_control(ts) and (recheck or reread is not None):
+        (sleep or time.sleep)(CONTROL_RECHECK_S)      # #935: tick length made 'two checks' ~5 min; the 2nd check is one `hc ls` after the grace
+        ts2 = (reread or (lambda: (R.hc_json("ls", "--all", "--json") or {}).get("terminals", [])))()
+        if ts2: plan, state = recover.control_plan(state, ts2, now + CONTROL_RECHECK_S)
+    try: f.write_text(json.dumps(state), encoding="utf-8")
+    except OSError: pass
+    import control_health as CH
+    for name, addrs, why in plan:
+        if R.CFG.get("control_health", True) and not CH.restart_gate(name, time.time(), lambda t: _tg(t)): continue   # #890: 3 restarts in 30 min -> one message, pause 30 min
+        stuck, alive = [], []
+        for a in addrs:
+            if why == "finished": R.hc("rm", a, timeout=30)
+            else:
+                r = recover.clear_tab(lambda *x: R.hc(*x, timeout=30), a)   # #1206: kill a live shell tab (re-read first), check it is gone
+                if r is None: alive.append(a)
+                elif not r: stuck.append(a)
+        if alive:                                     # #1206: the tab is a live claude after all: no kill, no start
+            log(f"{name}: tab {', '.join(alive)} is live claude, left alone (not started)"); continue
         rc = recover.start_control(R, name)
-        log(f"{name} had finished: restarted (rc {rc})")
-        if rc == 0 and name != "orchestrator": tell(f"WATCHDOG: {name} had finished; restarted it")
+        word = "had finished" if why == "finished" else "was closed (no tab)"
+        log(f"{name} {word}: restarted (rc {rc})")
+        if rc != 0:                                   # #1206: a failed start reaches the owner channel, not only the log
+            alarm("CONTROL-START-FAILED", name, f"WATCHDOG: could not start {name} (rc {rc}): {getattr(recover.start_control, 'last_out', '') or 'no output'}"
+                  + (f"; old tab {', '.join(stuck)} could not be removed" if stuck else ""))
+        if rc == 0 and name != "orchestrator": alarm("RESTARTED", name, f"WATCHDOG: {name} {word}; restarted it", info=True)
+
+def _tg(text):
+    import telegram; return telegram.send(text)
+
+def control_tick(ts):
+    """#890: heartbeat on the live control sessions (orchestrator/inbox/inspector/executor): error, approval, frozen -> Telegram + a note. Read-only."""
+    import control_health as CH
+    def get(addr): return R.hc_json("get", addr, "--json") or {}
+    def note(role, text): R.hc("send", role, text, timeout=30)
+    CH.tick(ts, CH.IO(get=get, read=lambda a, n: R.hc("read", a, "--lines", str(n), timeout=30)[1], tell=note, tg=_tg, log=log), time.time(), R.CFG)
+
+_handoff_mem = {}
+def handoff_tick(ts):
+    """#924: refresh a control session whose context is long (transcript tokens), only when idle and the owner is quiet. One role per tick."""
+    import handoff, recover, usage_entities as UE, freeze
+    live = {}
+    for t in ts:
+        r = recover.control_role(t) if t.get("state") == "live" else None
+        if r and t.get("address") and r not in live: live[r] = t["address"]
+    try: sessions = json.loads((R.RUNS / "control_sessions.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): sessions = {}
+    mc = R.CFG.get("main_checkout", str(R.ROOT))
+    def busy(role, state, addr, screen):
+        q = ""
+        if role == "executor":
+            try: q = Path(R.CFG.get("executor_queue", "")).read_text(encoding="utf-8")
+            except OSError: pass
+        return recover.busy_reason(role, state, q, screen, R.CFG.get("handoff_busy_patterns", recover.DEFAULT_BUSY_PATTERNS))
+    def screen_of(addr): return R.hc("read", addr, "--lines", "40", timeout=30)[1]
+    def tell_role(to, text): R.hc("send", to, text, timeout=30)
+    def logboth(m): log(m); handoff._log(R.RUNS, m)
+    def red(role, text):          # #1213: a control session stays over the limit / unreadable: alarm + a Hebrew Telegram to the owner (hourly at most, handoff.py); the send result is logged, a failed send alarms loudly
+        handoff.over_alarm(role, text, _tg, alarm, logboth)
+    handoff.tick(dict(alarm=red, roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
+        cwd=lambda role: recover.control_argv(role, mc, "", model_dir=None)[0], known=UE.known_prompts(), classify=UE.classify,
+        get=lambda a: R.hc_json("get", a, "--json") or {}, read=screen_of, busy=busy, frozen=freeze.is_frozen(R.RUNS),
+        locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False: recover.refresh_role(R, role, force=force), tell=tell_role, tg=_tg,
+        log=logboth, state_file=R.RUNS / "handoff.json", mem=_handoff_mem))
 
 def qwin_tick(ts):
-    import qwin; importlib.reload(qwin); qwin.tick(ts)   # #220/#390: page + phone push per open owner question
+    if not BO.due("qwin"): return                        # #842: a failing job waits 2, 4, 8 ... 60 min
+    import qwin; importlib.reload(qwin); before = qwin.OPEN_FAILS[0]
+    try: qwin.tick(ts)   # #220/#390: page + phone push per open owner question
+    except Exception: BO.failed("qwin", alert=tell); raise
+    (BO.failed if qwin.OPEN_FAILS[0] > before else BO.ok)("qwin", alert=tell)   # 'could not open' counts as a failure
+
+def console_tick():
+    """#872: mirror owner questions/notices to the console (D1); shadow unless console_answers = true."""
+    if not BO.due("console"): return
+    import console_mirror; importlib.reload(console_mirror)
+    (BO.failed if console_mirror.tick() else BO.ok)("console", alert=tell)
+
+def console_msgs_tick():
+    """#887: console messages the owner confirmed -> inbox / inspector (shadow unless console_msgs = true), issue numbers back, projects list."""
+    import console; importlib.reload(console)   # no BO.due wait: a failed send is retried next tick (backoff only gives the one alert)
+    (BO.failed if console.tick(alarm=alarm) else BO.ok)("console_msgs", alert=tell)
+
+def topics_tick():
+    """#949: the console topics table + the from-X-to-Y view, rebuilt from the gh cache by a plain script (no model); one REST search only after a new merge."""
+    import topics; importlib.reload(topics)
+    (BO.failed if topics.tick() else BO.ok)("topics", alert=tell)
+
+def todo_tick():
+    """#895: owner to-do list: done checks per repo, 'עשיתי' taps, daily reminder, Sunday round. Bounded like every tick call."""
+    if not BO.due("todo"): return
+    import owner_todo; importlib.reload(owner_todo)
+    (BO.failed if owner_todo.tick() else BO.ok)("todo", alert=tell)
 
 def resume_tick():
     for n in R.resume_answered(): log(f"#{n}: owner answered the cloud question -> unparked, the next pass resumes its session (#135)")
@@ -349,7 +475,7 @@ def nightly_tick():
 def parked_tick():
     """#282, once an hour: orphaned batch members / due polish lists get ready-for-agent; parked later/manual -> the orchestrator."""
     import parked
-    parked.tick(tell=tell, log=log)
+    parked.tick(tell=tell, log=log, alarm=alarm)
 
 def issues_stuck_tick():
     """#280: no issue sits without a live state; owner questions re-pushed at 4 h, the 24 h rule."""
@@ -360,7 +486,8 @@ def privacy_tick(now=None, cache=None, gh=None):
     whose title or new comment holds the kid's name are rewritten through the scrub (cloud sessions write with their own gh)."""
     import scrub, ghcache
     now = now or time.time()
-    if not scrub.names(): scrub.warn_once(now, say=tell); return 0
+    try: scrub.require()
+    except RuntimeError: scrub.warn_once(now, say=tell); return 0     # #876: loud, one alarm per hour (a day before)
     if not scrub.sweep_due(now): return 0
     gh = gh or R.gh
     def title(kind, n, text): return gh(kind, "edit", str(n), "--title", text)[0] == 0
@@ -376,10 +503,10 @@ def due_tick():
     due.tick(tell=tell, log=log)
 
 def canary_tick():
-    import canary; canary.tick(say=lambda t: (tell(t), R.hc("send", "inspector", t, timeout=30)), log=lambda m: log("canary: " + m))   # #330
+    import canary; canary.tick(say=lambda t: alarm("CANARY", "", t), log=lambda m: log("canary: " + m))   # #330
 
 def pc_tick(ts):
-    import pcload; pcload.tick(ts, send=lambda w, m: R.hc("send", w, m, timeout=30), log=log)   # #293: reports only, never kills
+    import pcload, alerts; pcload.tick(ts, log=log, notify=alerts._console_notice)   # #293/#1144: console only, never a session, never kills
 
 def desks_tick():
     import desks; desks.run_if_due(log)   # #306: cloud inbox + ask sessions, pinned links + live status (thread; its never-two lock survives a reload)
@@ -401,7 +528,7 @@ def net_streak(streaks, key, msg):
 
 def net_alarm(what, msg):
     text = f"network error {NET_ALARM} in a row ({what}): {msg[:200]}"
-    log(text); tell("WATCHDOG: " + text)
+    log(text); alarm("NET", what, "WATCHDOG: " + text)
 
 SYNC_MIN = int(R.CFG.get("sync_minutes", 3))
 _sync = {"last": 0.0, "msg": ""}
@@ -416,14 +543,27 @@ def sync_tick():
     _sync["last"] = time.time()
     info = {}
     msg = R.sync_main(info=info)
-    mainsync.after_sync(info, time.time(), say=lambda t: (tell(t), R.hc("send", "inspector", t, timeout=30)), log=log)
-    k, alarm = net_streak(_net, "sync", msg)
+    mainsync.after_sync(info, time.time(), say=lambda t: alarm("SYNC", "", t), log=log)
+    game = R.CFG.get("game_checkout")                      # #793: the GAME checkout cloud starts use as cwd is kept current the same way
+    if game:
+        ginfo = {}; R.sync_main(info=ginfo, checkout=game)
+        mainsync.after_game(ginfo, time.time(), say=lambda t: alarm("SYNC", "", t), log=log, path=game)
+    k, net_now = net_streak(_net, "sync", msg)
     if k:
         _sync["last"] = 0.0
-        if alarm: net_alarm("sync", msg)
+        if net_now: net_alarm("sync", msg)
         return
     if msg and msg != _sync["msg"]: log(msg)
     _sync["msg"] = msg
+
+def mirror_tick():
+    """#854: GAME follows INFRA main (tools/split/mirror.py). Off while `game_checkout` is not set in config.toml; one alarm per problem."""
+    game = R.CFG.get("game_checkout")
+    if not game: return
+    sys.path.insert(0, str(R.ROOT / "tools" / "split"))
+    import mirror
+    out = mirror.tick(R.CFG.get("main_checkout", str(R.ROOT)), game, say=lambda t: alarm("MIRROR", "", t))
+    if out not in ("nothing to mirror", "stopped", "paused"): log("mirror: " + out)
 
 PR_QUIET_MIN, BLOCKED_HOURS, FREE_MIN, ALARM_EVERY_MIN = 60, 2, 15, 60   # #117 idle alarm
 _alarm = {"last": 0.0, "free_since": None, "sent": {}}
@@ -516,7 +656,7 @@ def alarm_tick():
     fin = load_finish_state()
     new, _alarm["sent"], fin2 = pick_alarms(al, _alarm["sent"], fin, _alarm.get("finish", (0, 0)), now)
     if fin2 != fin: save_finish_state(fin2)
-    if new: tell("IDLE ALARM (watchdog): " + " · ".join(new))
+    if new: alarm("IDLE", "lanes", "IDLE ALARM (watchdog): " + " · ".join(new))
 
 KEEP = ()   # #345: empty; the never-two guards (observer/ai_observer/nightly `_running`, desks `_busy`) survive a reload
 
@@ -585,8 +725,10 @@ def stamps(here=None):
     return out
 
 def reload_self(W):
-    """Load the newest watchdog.py (main() runs as __main__ the first time)."""
-    return importlib.reload(W) if W.__name__ == "watchdog" else importlib.import_module("watchdog")
+    """Load the newest watchdog.py (main() runs as __main__ the first time). #127: import_module returns a CACHED
+    'watchdog' (stale) when anything imported it before, so an already-loaded copy is always reloaded."""
+    m = sys.modules.get("watchdog")
+    return importlib.reload(m) if m is not None else importlib.import_module("watchdog")
 
 def parse_args(argv):
     """#229: unknown flags (and --help) end here, before the loop."""
@@ -625,15 +767,17 @@ def loop(once):
             now = stamps()
             if now != st:                     # #300: a merged fix (any tools/runner file): reload ALL, in dependency order, then watchdog.py
                 reload_all(log)
-                W = reload_self(W); log("reloaded watchdog.py")
+                old = getattr(W, "SRC_HASH", None)
+                W = reload_self(W)
+                if getattr(W, "SRC_HASH", None) != old: log("reloaded watchdog.py")   # #127: only when its own functions really changed
                 st = now                      # only after a clean reload: a failed one is retried next tick
             W.tick()
             _net["tick"] = 0
         except AttributeError as e:           # #345: log once; no forced reload (that looped every tick); a real file change reloads
             if repr(e) not in seen: seen.add(repr(e)); log(f"error: {e!r}")
         except Exception as e:
-            k, alarm = net_streak(_net, "tick", repr(e))   # #304: a passing network/timeout error: quiet until NET_ALARM in a row
-            if alarm: net_alarm("tick", f"error: {e!r}")
+            k, net_now = net_streak(_net, "tick", repr(e))   # #304: a passing network/timeout error: quiet until NET_ALARM in a row
+            if net_now: net_alarm("tick", f"error: {e!r}")
             elif not k: log(f"error: {e!r}")
         if once: return
         time.sleep(EVERY)
@@ -641,10 +785,18 @@ def loop(once):
 STEP_ERR_EVERY_S = 3600
 _step_err = {}     # (step name, error text) -> last time logged (#445)
 
+# #1268: while .runs/frozen exists these steps start no model run (review, conflict fix, intake, desk keep-alive, canary, observers, resume)
+# and send no stopped / idle / underuse alarm (the freeze stopped the work on purpose). `runner.py --unfreeze` removes the flag = the switch back.
+FROZEN_SKIP = frozenset(("check_intake", "conflicts_tick", "desks_tick", "canary_tick", "review_gap_tick", "resume_tick", "observer_tick",
+                         "ai_observer_tick", "nightly_tick", "alarm_tick", "usage_alarm_tick", "stuck_tick", "net_due_tick", "orch_idle_tick"))
+
 def step(name, fn, *a, now=None, **k):
-    """#445: run one tick step; an exception is logged once per error text per hour and the tick goes on. -> fn's value or None."""
+    """#445: run one tick step; an exception is logged once per error text per hour and the tick goes on. -> fn's value or None.
+    #1268: a step in FROZEN_SKIP does nothing while the runner is frozen."""
+    if name in FROZEN_SKIP and freeze.is_frozen(R.RUNS): return None
     try: return fn(*a, **k)
     except Exception as e:
+        import pcload; pcload.local_failure(repr(e))   # #1144: a memory / timeout failure is local work failing
         now, key = now or time.time(), (name, repr(e))
         if now - _step_err.get(key, -STEP_ERR_EVERY_S) >= STEP_ERR_EVERY_S:
             _step_err[key] = now; log(f"step {name} failed: {e!r}")
@@ -660,13 +812,19 @@ def tick():
         step("ghcache_tick", ghcache_tick)   # #329: the ONE GitHub reader (every reader below uses its cache)
         ts = step("windows", windows) or []
         step("check_windows", check_windows, ts)
+        step("notes_flush", lambda: __import__("notes").flush(_send_orch))   # #1216
         step("answers_tick", OQ.answers_tick, tell)
         step("qwin_tick", qwin_tick, ts)
+        step("console_tick", console_tick)
+        step("console_msgs_tick", console_msgs_tick)  # #887
+        step("topics_tick", topics_tick)  # #949
         step("resume_tick", resume_tick)
         step("check_lanes", check_lanes, ts)
         step("check_intake", check_intake, ts)
         all_ts = (step("all_windows", R.hc_json, "ls", "--all", "--json") or {}).get("terminals", []) or ts
-        step("check_control", check_control, all_ts)
+        step("check_control", check_control, all_ts, recheck=True)
+        step("control_tick", control_tick, ts)  # #890
+        step("handoff_tick", handoff_tick, all_ts)  # #924
         step("cleanup", cleanup, all_ts)
         rts = step("run_rows", run_rows, ts) or ts   # #289: + the ONE poller's cloud lanes as virtual run-<n> rows
         step("sweep_tick", sweep_tick, all_ts)  # #492
@@ -679,8 +837,8 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("usage_alarm_tick", usage_alarm_tick), ("interaction_limit_tick", interaction_limit_tick),
-                         ("lock_tick", lock_tick), ("orch_idle_tick", orch_idle_tick)):
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick),
+                         ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("orch_idle_tick", orch_idle_tick)):
             step(name, fn)
 
 # ---------- #262: a green/approved PR that conflicts with main gets a resolve run by itself ----------
@@ -827,7 +985,7 @@ def stuck_tick(ts, now=None):
     held = in_progress_nums() if nums else None
     alarms, lanes = stuck_runs(ts, {n: run_mtime(n) for n in nums}, now, float(R.CFG.get("stuck_hours", 2)), _stuck, held)
     for n, text in alarms: log("#248 " + text)
-    if alarms: tell("STUCK RUN (watchdog #248): " + " · ".join(t for _, t in alarms))
+    for n, t in alarms: alarm("STUCK", f"run-{n}", f"STUCK RUN (watchdog #248): {t}")
     try: (R.RUNS / "stuck_lanes.json").write_text(json.dumps(lanes), encoding="utf-8")
     except OSError: pass
 
@@ -864,15 +1022,9 @@ ORCH_WAIT_MIN, ORCH_NUDGE_EVERY_MIN, ORCH_ESCALATE_MIN, ORCH_ESCALATE_EVERY_H = 
 OWNER_ISSUE = int(R.CFG.get("owner_questions_issue", 205))
 _orch = {"nudged": 0.0, "first": 0.0, "escalated": 0.0}
 OWNER_ONLY = ("owner-merge", "no-automerge")   # #542: only the owner merges these PRs -> never a review nudge
-OWNER_MERGE_NOTE_H = 12                         # #542: an owner-merge PR open this long -> ONE owner note (owner_q, Telegram too)
 
 def _labels(p):
     return {l.get("name") if isinstance(l, dict) else l for l in p.get("labels") or []}
-
-def owner_merge_due(prs, now):
-    """Pure (#542): open PRs labelled owner-merge, open >= OWNER_MERGE_NOTE_H -> [(number, title)]."""
-    return sorted((p["number"], p.get("title") or "") for p in prs
-                  if "owner-merge" in _labels(p) and _age_min(p.get("createdAt"), now) >= OWNER_MERGE_NOTE_H * 60)
 
 def waiting_reviews(prs, now):
     """Pure: open non-draft PRs, all checks green, no auto-merge yet, open >= ORCH_WAIT_MIN -> [numbers] (they wait for a review)."""
@@ -884,6 +1036,15 @@ def waiting_reviews(prs, now):
         t = _age_min(p.get("updatedAt") or p.get("createdAt"), now)
         if t >= ORCH_WAIT_MIN: out.append(p["number"])
     return sorted(out)
+
+def held_prs(prs, parked, passed):
+    """Pure (#1165): -> {PR numbers} held on a gate: the PR or its issue is labelled blocked, and the issue's current run has a review PASS.
+    Reviewed and tested, only the owner can move it: not 'waiting for review', no #225 nudge. The dashboard lists it as Blocked."""
+    out = set()
+    for p in prs:
+        n = _gap_issue(p)
+        if n is not None and n in passed and (n in parked or "blocked" in _labels(p)): out.add(p["number"])
+    return out
 
 def run_owned(prs, ts, parked=frozenset(), locked=frozenset()):
     """Pure (#471): -> {PR numbers} whose issue has a LIVE run-<n> window that is not parked (issue labelled blocked).
@@ -924,30 +1085,89 @@ def orch_idle_tick(now=None, ts=None):
     rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,title,labels,isDraft,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,body")
     if rc: return
     prs = json.loads(out)
-    for n, title in owner_merge_due(prs, now):                       # #542: same window+question -> owner_q posts it only once
-        OQ.post(f"#{n}", f"PR #{n} waits for your merge: {title}")
+    # #904: no 12 h 'PR waits for your merge' note any more: the merge-ok card item + the daily to-do reminder replace it
     if not d or d.get("state") != "live": return                      # gone/finished: the #140 restart check handles it
     rc2, out2 = R.gh("issue", "list", "--state", "open", "--label", "blocked", "--limit", "200", "--json", "number")
     try: parked = {i["number"] for i in json.loads(out2)} if rc2 == 0 else set()
     except (ValueError, KeyError, TypeError): parked = set()
     owned = run_owned(prs, windows() if ts is None else ts, parked, locked_issues())   # #471: a live run reviews/merges its own PR
-    waiting = [n for n in waiting_reviews(prs, now) if n not in owned]
+    nums = {n for n in map(_gap_issue, prs) if n is not None}
+    try: held = held_prs(prs, parked, review_passed(nums, ever=True))   # #1165: auto-resume starts a new run: an earlier PASS still counts
+    except Exception: held = set()
+    waiting = [n for n in waiting_reviews(prs, now) if n not in owned and n not in held]
     act = orch_decision(state, waiting, _orch, now)
     if act == "reset":
         _orch.update(nudged=0.0, first=0.0); return
     if act == "nudge":
         if not _orch["first"]: _orch["first"] = now
         _orch["nudged"] = now
-        tell(f"WATCHDOG (#225): you are idle while PRs wait for review: #{', #'.join(map(str, waiting))}. Review them now "
-             f"(python tools/runner/merge.py N after a PASS, never gh pr merge, #636). Owner questions never stop your work.")
+        alarm("WAITING-REVIEW", "prs-" + "-".join(map(str, waiting)),     # #844: identical nudges merge; routed by presence
+              f"WATCHDOG (#225): you are idle while PRs wait for review: #{', #'.join(map(str, waiting))}. Review them now "
+              f"(python tools/runner/merge.py N after a PASS, never gh pr merge, #636). Owner questions never stop your work.")
     elif act == "escalate":
         _orch["escalated"] = now
         try: R.run([R.HERDR_APP, "do", "terminal.pin", json.dumps({"terminal": d.get("address"), "pinned": True})], timeout=30)
         except Exception: pass
-        R.gh("issue", "comment", str(OWNER_ISSUE), "--body",
+        tell(                                    # #1165: never into the owner questions issue (it is relayed as an owner answer)
              f"ESCALATION (watchdog #225): the orchestrator has been idle {int((now - _orch['first']) / 60)} min while PRs wait for review: "
              f"#{', #'.join(map(str, waiting))}. It was nudged and did not move. Open the orchestrator window (pinned in herdr).")
         log(f"orchestrator idle escalation: {waiting}")
+
+# ---------- #1093: a green PR gets its review at once; the merge lock is for the merge step only ----------
+REVIEW_GAP_MIN = 5
+REVIEW_GAP_SEEN = R.RUNS / "review_gap.json"   # {PR number: head sha reviewed}; on disk, so reload_self (module re-run) keeps it
+
+def _gap_issue(p):
+    """Issue number of PR p: lane/<n>, else the number its body names with remote.fixes (#792 ref rules); None when neither."""
+    import remote
+    m = re.match(r"^lane/(\d+)$", p.get("headRefName") or "")
+    if m: return int(m.group(1))
+    return next((int(n) for n in dict.fromkeys(re.findall(r"#(\d+)", p.get("body") or "")) if remote.fixes(p.get("body"), n)), None)
+
+def unreviewed_green(prs, now, owned=frozenset(), minutes=REVIEW_GAP_MIN):
+    """Pure (#1093): open non-draft PRs, all checks green, no auto-merge, no VERDICT comment newer than the head commit, quiet for
+    `minutes`+, not owned by a live run -> [(PR number, issue number or None, head sha)]."""
+    out = []
+    for p in prs:
+        if p.get("isDraft") or p.get("autoMergeRequest") is not None or _labels(p) & set(OWNER_ONLY) or p["number"] in owned: continue
+        checks = p.get("statusCheckRollup") or []
+        if not checks or not all((c.get("conclusion") or c.get("status")) in ("SUCCESS", "SKIPPED", "NEUTRAL") for c in checks): continue
+        commits = p.get("commits") or []
+        head = (commits[-1].get("committedDate") or "") if commits else ""
+        verdicts = [c.get("createdAt") or "" for c in p.get("comments") or [] if "VERDICT:" in (c.get("body") or "")]
+        if verdicts and max(verdicts) >= head: continue                       # reviewed (ISO times compare as text)
+        if _age_min(p.get("updatedAt") or p.get("createdAt"), now) < minutes: continue
+        out.append((p["number"], _gap_issue(p), p.get("headRefOid") or ""))
+    return out
+
+def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
+    """#1093: every green PR with no review within REVIEW_GAP_MIN min gets ONE alarm and ONE cloud review per head, taking no lock.
+    The review starts with remote.launch (returns at once, window review-<n>; never the 180 s wait of remote.start inside the tick)."""
+    import remote
+    now = now or time.time()
+    launch = launch or remote.launch
+    path = seen_path or REVIEW_GAP_SEEN
+    rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,isDraft,labels,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,comments,commits")
+    if rc: return
+    prs = json.loads(out)
+    rc2, out2 = R.gh("issue", "list", "--state", "open", "--label", "blocked", "--limit", "200", "--json", "number")
+    try: parked = {i["number"] for i in json.loads(out2)} if rc2 == 0 else set()
+    except (ValueError, KeyError, TypeError): parked = set()
+    owned = run_owned(prs, windows() if ts is None else ts, parked, locked_issues())
+    try: seen = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError): seen = {}
+    todo = [g for g in unreviewed_green(prs, now, owned) if seen.get(str(g[0])) != g[2]]
+    for pr, n, sha in todo:
+        seen[str(pr)] = sha
+        if n:
+            s = launch(n, R.remote_review_prompt(n, pr), R.CFG.get("main_checkout", "."), name=f"review-{n}")
+            res = f"started (window review-{n})" if s.get("ok") else f"cloud start failed: {s.get('error', '?')}"
+        else: res = "no issue number for the PR"
+        alarm("REVIEW-GAP", f"pr-{pr}", f"WATCHDOG (#1093): green PR #{pr} had no review after {REVIEW_GAP_MIN} min; cloud review: {res}")
+    open_nums = {str(p["number"]) for p in prs}
+    seen = {k: v for k, v in seen.items() if k in open_nums}                  # closed PRs drop out
+    try: path.parent.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(seen), encoding="utf-8")
+    except OSError: pass
 
 def lock_tick(now=None):
     now = now or time.time()
@@ -960,19 +1180,48 @@ def lock_tick(now=None):
     key = (info[0], info[1])
     if _lock["key"] == key and now - _lock["sent"] < LOCK_REPEAT_MIN * 60: return
     a = lock_alarm(info, True, now, green_waiting())
-    _lock.update(sent=now, key=key); tell(a[1])
+    _lock.update(sent=now, key=key); alarm("LOCK", "merge", a[1])
+
+def pass_lock_decision(info, alive, now, max_min):
+    """Pure (#1067): -> 'ok' | 'clear' (holder dead) | 'end' (alive, held more than max_min)."""
+    if not info: return "ok"
+    if not alive: return "clear"
+    return "end" if (now - info[2]) / 60 > max_min else "ok"
+
+def _kill_pid(pid):
+    if os.name == "nt": R.run(["taskkill", "/F", "/T", "/PID", str(pid)])
+    else:
+        import signal; os.kill(int(pid), signal.SIGTERM)
+
+def pass_lock_tick(now=None, kill=None, say=None):
+    """#1067: a pass holding pass.lock longer than `pass_lock_max_min` (config, 10; e.g. waiting on a GitHub rate limit, #911) is ended here:
+    the process is killed, the lock removed, one log line + one PASS-LOCK alarm. No Claude session needed. -> 'ok' | 'ended' | 'cleared'."""
+    now = now or time.time()
+    lk = R.FileLock("pass"); info = lk.info()
+    d = pass_lock_decision(info, bool(info) and R.pid_alive(info[0]), now, float(R.CFG.get("pass_lock_max_min", 10)))
+    if d == "ok": return "ok"
+    if d == "clear": lk.path.unlink(missing_ok=True); log("pass lock held by a dead process: removed"); return "cleared"
+    mins = int((now - info[2]) / 60)
+    try: (kill or _kill_pid)(info[0])
+    except Exception as e: log(f"pass (pid {info[0]}) not killed: {e!r}")
+    lk.path.unlink(missing_ok=True)
+    msg = f"PASS-LOCK: the runner pass (pid {info[0]}) held pass.lock {mins} min (limit {R.CFG.get('pass_lock_max_min', 10)}); the watchdog ended it and removed the lock"
+    log(msg); (say or alarm)("PASS-LOCK", "", msg)
+    return "ended"
 
 _ai = {"running": False}
 def ai_tick():
     """#171: hourly AI assessment for the dashboard, in a background thread (claude -p can take a minute)."""
-    if _ai["running"] or not R.CFG.get("ai_model", "haiku"): return
+    if _ai["running"] or not R.CFG.get("ai_model", "haiku") or not BO.due("ai"): return   # #842
     import dashboard; importlib.reload(dashboard)
     a = dashboard.ai_load()
     if a and time.time() - a.get("at", 0) < dashboard.AI_EVERY_MIN * 60: return
     _ai["running"] = True
     def work():
-        try: dashboard.ai_tick(log)
-        except Exception as e: log(f"ai assessment error: {e!r}")
+        try:
+            r = dashboard.ai_tick(log)
+            if r is not None: (BO.ok if r else BO.failed)("ai", alert=tell)
+        except Exception as e: log(f"ai assessment error: {e!r}"); BO.failed("ai", alert=tell)
         finally: _ai["running"] = False
     threading.Thread(target=work, daemon=True).start()
 
@@ -981,13 +1230,21 @@ def ghcache_tick(start=None):
     """#329: refresh .runs/gh_cache.json (one batched GraphQL query) in a thread: a slow or rate-limited GitHub never holds the tick.
     Never two at once; skipped when the cache is younger than 50 s."""
     import ghcache
+    try: ghcache.purge_rate_limited()                                   # #1240: heals sessions that call gh directly
+    except Exception as e: log(f"gh cache purge: {e!r}"[:200])
     c = ghcache.load()
-    if _GH_BUSY.is_set() or (c and time.time() - c.get("ts", 0) < 50): return False
+    if _GH_BUSY.is_set() or (c and time.time() - c.get("ts", 0) < 50) or not BO.due("gh-cache"): return False   # #842
     _GH_BUSY.set()
     def work():
         owner = (lambda cmd: R.run(cmd, env={ghauth.OWNER: "1"}, timeout=120)) if ghauth.app_cfg(R.CFG) else None   # #363: owner budget too
-        try: ghcache.refresh(lambda cmd: R.run(cmd, timeout=120), run_owner=owner)
-        except Exception as e: log(f"gh cache refresh failed: {e}"[:300])      # old cache stays; readers fall back to gh when it is stale
+        try:
+            import ghwebhook
+            try: ghwebhook.pull()                                       # #1110: events from our own receiver; never raises
+            except Exception as e: log(f"gh webhook pull: {e!r}"[:200])
+            cc = ghcache.load()
+            if not ghwebhook.should_refresh(time.time() - (cc or {}).get("ts", 0)): BO.ok("gh-cache", alert=gh_alert, quiet_min=_gh_quiet()); return   # live feed, nothing new
+            ghcache.refresh(lambda cmd: R.run(cmd, timeout=120), run_owner=owner); ghwebhook.refreshed(); BO.ok("gh-cache", alert=gh_alert, quiet_min=_gh_quiet())
+        except Exception as e: log(f"gh cache refresh failed: {e}"[:300]); BO.failed("gh-cache", alert=gh_alert, quiet_min=_gh_quiet())      # old cache stays; readers fall back to gh when it is stale
         finally: _GH_BUSY.clear()
     (start or (lambda f: threading.Thread(target=f, daemon=True).start()))(work)
     return True
@@ -1001,19 +1258,119 @@ def garden_tick():
         if test_garden.run_if_due(R.RUNS / "garden.last"): log("test gardener started (weekly, #187)")
     except OSError as e: log(f"test gardener could not start: {e!r} (next try in a week; run python3 tools/test_garden.py by hand)")
 
+def frozen_sample_tick():
+    """#1269: while frozen, one usage sample every 10 min (freeze.sample_usage); `freeze_usage_sample = false` in config.toml turns it off."""
+    freeze.sample_usage(R.RUNS, time.time(), enabled=bool(R.CFG.get("freeze_usage_sample", True)))
+
 _usage = {"last": 0.0}
 def usage_tick():
     """#708: every 30 min the per-entity usage table (.runs/usage_by_entity.json) + ENTITY alarms (watchdog tell + Telegram, once per entity per 3 h)."""
     if time.time() - _usage["last"] < 1800: return
     _usage["last"] = time.time()
-    import usage_entities; importlib.reload(usage_entities); usage_entities.tick(tell, log)
+    import usage_entities; importlib.reload(usage_entities); usage_entities.tick(tell, log, alarm=alarm, terminals=windows())
+    import usage_monitor; importlib.reload(usage_monitor); usage_monitor.tick(tell, log, alarm=alarm)      # #1227: hook records, daily page, red alarm
+
+def live_idle_data():
+    """#1067: (ready issues, busy lanes now, lanes) from the gh cache and the lane config; None when GitHub cannot be read. Never a pass output line."""
+    try:
+        import ghcache
+        c = ghcache.load()
+        if not c: return None
+        issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
+        busy = sum("in-progress" in i["labels"] and "manual" not in i["labels"] for i in issues)
+        return len(R.select(issues, 99, max_core=99)), busy, R.total_lanes()
+    except Exception as e:
+        log(f"live idle data unreadable: {e!r}"); return None
 
 _ualarm = {"last": 0.0}
 def usage_alarm_tick():
     """#710: every 5 min the usage alarms (UNDERUSE, IDLE, BEHIND, OVERUSE, STALE, PLAN CHANGED): watchdog tell + Telegram, once per rule per 3 h."""
     if time.time() - _ualarm["last"] < 300: return
     _ualarm["last"] = time.time()
-    import usage_alarms; importlib.reload(usage_alarms); usage_alarms.tick(tell, log)
+    import usage_alarms; importlib.reload(usage_alarms); usage_alarms.tick(tell, log, alarm=alarm, live=live_idle_data())
+
+_bwatch = {"last": 0.0}
+def budget_watch_tick():
+    """#1105: every 5 min the GitHub budget level -> owner push once per event (level entered, stall over 10 min), a P1 issue for the next
+    unbuilt fix when a stall repeats after fixes 1-6, and the weekly health line (silent push, once per 7 days)."""
+    if time.time() - _bwatch["last"] < 300: return
+    _bwatch["last"] = time.time()
+    import ghcache, budget_watch as BW, telegram; importlib.reload(BW)
+    c = ghcache.load() or {}
+    def file_issue(title, body):
+        rc, out = R.run([sys.executable, str(Path(R.__file__).resolve().parents[1] / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body,
+                         "--label", "P1", "--label", "ready-for-agent"], timeout=120)
+        log(f"gh budget issue filed rc={rc}: {out[-200:]}")
+    now = time.time()
+    BW.tick(now, telegram.send, file_issue, [i.get("number") for i in c.get("closed") or []], log)
+    st = BW._load(R.RUNS)
+    if now - st.get("week_at", 0) >= 7 * 86400:
+        if st.get("week_at"): telegram.send(BW.week_line(st, BW._rate_lines(R.RUNS), now), silent=True)
+        st = BW._load(R.RUNS); st["week_at"] = now
+        try: (R.RUNS / BW.STATE).write_text(json.dumps(st), encoding="utf-8")
+        except OSError: pass
+
+_palarm = {"last": 0.0}
+def progress_signals(cache, busy, lanes):
+    """#891: the facts cause() needs; read only when an alarm goes out (one gh call for main's checks, nothing else)."""
+    import canary, freeze
+    now = time.time(); s = {"stop": canary.gov_stop(), "frozen": freeze.is_frozen(R.RUNS), "all_busy": lanes > 0 and busy >= lanes}
+    try: s["beat_age_s"] = now - int((R.RUNS / "watchdog.beat").read_text(encoding="utf-8"))
+    except (OSError, ValueError): s["beat_age_s"] = None
+    s["control_bad"] = any((R.hc_json("get", w, "--json") or {}).get("state") != "live" for w in ("orchestrator", "inspector"))
+    rc, out = R.run(["gh", "api", f"repos/{R.REPO}/commits/{R.CFG.get('branch', 'main')}/check-runs?per_page=100"])
+    try: s["main_red"] = rc == 0 and any(c.get("conclusion") in ("failure", "timed_out") for c in json.loads(out).get("check_runs", []))
+    except ValueError: s["main_red"] = False
+    _, info, alive = lock_state(); s["lock_min"] = (now - info[2]) / 60 if info and alive else 0
+    pcts = [round(100 * r[0] / r[1]) for k in ("rate", "rate_owner") for r in (cache.get(k) or {}).values() if r and r[1]]
+    s["budget_pct"] = min(pcts) if pcts else None
+    return s
+
+def progress_alarm_tick():
+    """#891: every 5 min, from the gh cache: no merge/PR/commit/close/RESULT for progress_alarm_min while work is ready -> Telegram (Hebrew) + inspector + orchestrator."""
+    if time.time() - _palarm["last"] < 300: return
+    _palarm["last"] = time.time()
+    import ghcache, progress_alarm as PA, stats, telegram; importlib.reload(PA)
+    c = ghcache.load()
+    if not c: return
+    issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
+    ready, busy = len(R.select(issues, 99, max_core=99)), sum("in-progress" in i["labels"] and "manual" not in i["labels"] for i in issues)
+    PA.tick(time.time(), c, stats.read_events(R.RUNS / "stats.jsonl"), ready, busy, lambda: progress_signals(c, busy, R.total_lanes()),
+            telegram.send, lambda m: [R.hc("send", w, m, timeout=30) for w in ("inspector", "orchestrator")], log, frozen=freeze.is_frozen(R.RUNS))   # #1278
+
+_imod = {"last": 0.0}
+def inspector_mod_tick():
+    """#948: every 2 min write .runs/inspector_mod.json (open owner questions, PRs waiting for the owner's OK) from the gh cache for the
+    inspector's status line; the mod itself never calls gh (#911)."""
+    if time.time() - _imod["last"] < 120: return
+    _imod["last"] = time.time()
+    import ghcache, modcache, owner_q
+    c = ghcache.load()
+    if not c: return
+    try: qs = owner_q.open_list()
+    except Exception: qs = None
+    prs = c.get("prs") or []
+    nums = {n for n in (modcache._issue(p) for p in prs) if n}
+    modcache.write(R.RUNS / "inspector_mod.json", time.time(), None if qs is None else len(qs), modcache.waiting_for_owner(prs, review_passed(nums)))
+
+_bd = {"last": 0.0}
+def board_tick():
+    """#1119: every minute write .runs/board.json (the factory herdr board reads only this file) from the local .runs files; no network."""
+    if time.time() - _bd["last"] < 60: return
+    _bd["last"] = time.time()
+    sys.path.insert(0, str(R.ROOT / "tools" / "herdr" / "factory-board"))
+    import board; board.write(R.RUNS, R.RUNS / "board.json")
+
+_merges = {"last": 0.0}
+def merges_tick():
+    """#851: every 5 min, from the gh cache: one `merged` event in stats.jsonl per merged PR of the last 7 days that has none yet (auto-merge, by hand)."""
+    if time.time() - _merges["last"] < 300: return
+    _merges["last"] = time.time()
+    import stats, ghcache; importlib.reload(stats)
+    c = ghcache.load()
+    if not c: return
+    new = stats.record_merges(c.get("prs") or [], days=7)
+    if new: log(f"stats: {len(new)} merged event(s) recorded for PRs the runner did not merge: " + ", ".join(f"#{e['issue']} ({e['by']})" for e in new))
 
 _ilimit = {"last": 0.0}
 def interaction_limit_tick():
@@ -1021,6 +1378,13 @@ def interaction_limit_tick():
     if time.time() - _ilimit["last"] < 3600: return
     _ilimit["last"] = time.time()
     import interaction_limit; importlib.reload(interaction_limit); interaction_limit.tick(tell, log)
+
+_racc = {"last": 0.0}
+def repo_access_tick():
+    """#795: hourly, every plan repo reachable by the App, the Claude app and the cloud environment? One alarm per repo and change."""
+    if time.time() - _racc["last"] < 3600: return
+    _racc["last"] = time.time()
+    import repo_access; importlib.reload(repo_access); repo_access.tick(tell, log)
 
 def trends_tick():
     """#155: hourly patterns over 24 h (repeated BLOCKED reasons, finish/fix rates); reloaded so merged fixes apply."""

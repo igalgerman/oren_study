@@ -1,0 +1,31 @@
+# Daily canary (#1083): walks every screen of the live site in Edge (real Edge, channel msedge) and at a tablet size, and checks that voice clips
+# really load and play. A clip that fails is a red run. Runs in CI only, never on the owner's PC. No play data is read or written (#786).
+name: canary-daily
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            oren2/ci
+            oren2/tests/walk.js
+            oren2/tests/mute.js
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install playwright
+        run: npm i --no-save --no-package-lock playwright && npx playwright install --with-deps chromium && (command -v microsoft-edge >/dev/null || npx playwright install --with-deps msedge)
+      - name: Canary (Edge + tablet, screens and clips)
+        run: node oren2/ci/canary.js https://oren-game.pages.dev | tee "$RUNNER_TEMP/canary.log"; test "${PIPESTATUS[0]}" = 0
+      - name: Summary
+        if: always()
+        run: |
+          { echo '### Daily canary (#1083)'; echo '```'; cat "$RUNNER_TEMP/canary.log" 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

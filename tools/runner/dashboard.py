@@ -7,7 +7,7 @@ import calendar, html, json, re, shutil, subprocess, sys, time, webbrowser
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import runner as R          # gh(), blockers(), CFG
 import stats as S           # pipeline timings from stats.jsonl
 import trends as T          # stuck reasons from runner.log
@@ -16,6 +16,7 @@ import parked as PK         # #282: batch members, manual, later
 import stuck as SK          # #280: leftovers = open issues with no live state
 import usage_entities as UE   # #708: usage per entity
 import tester as TS         # #618: bugs found by the tester vs by the owner
+import doublework as DW     # #843: double work count
 
 OUT = R.RUNS / "dashboard.html"
 STATES = [("running", "Running now"), ("needs_you", "Needs you"), ("blocked", "Blocked"),
@@ -139,12 +140,14 @@ def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset()):
         "last_deploy": max(deploys, key=lambda e: e["ts"]) if deploys else None,
         "fc": fc,
         "fc_p0": forecast(by_prio["P0"], p0_closed, [], now, history_h) if by_prio["P0"] else None, "p0_open": by_prio["P0"],
-        "truth": {"started": started, "by_runner": by_runner, "fixes": fixes, "passes": passes, "red_escalated": red_esc,
+        "truth": {"started": started, "by_runner": by_runner, "merged_by": S.merged_by([e for e in events if e.get("issue") not in can], now),   # #851
+                  "by_runner": by_runner, "fixes": fixes, "passes": passes, "red_escalated": red_esc,
                   "canary": sum(within(m, 24) for m in can_merged),
                   "deploys_ok": sum(1 for d in deploys if d["ts"] > now - 86400 and d.get("ok")),
                   "deploys_fail": sum(1 for d in deploys if d["ts"] > now - 86400 and d.get("ok") is False),
                   "stuck": sorted(stuck.items(), key=lambda x: -len(x[1]))[:6]},
         "bug_sources": TS.bug_sources(issues),
+        "double": DW.count_24h(R.RUNS, now),     # #843
         "recent": [{"n": i["number"], "title": i["title"], "at": c, "open_s": c - (created[i["number"]] or c)} for c, i in recent],
     }
 
@@ -231,6 +234,13 @@ def conflicts_line(prs):
     """#262: open PRs GitHub reports as conflicting with main (written by the watchdog each tick)."""
     return f"PRs with conflicts: {len(prs)}" + (" (" + ", ".join(f"#{n}" for n in prs) + ")" if prs else "")
 
+def ctx_line(st):
+    """#1213: 'Control context: orchestrator 90k/150k · inbox 160k/150k NEEDS-ATTENTION'; '' when the watchdog has written no numbers."""
+    c, lim = (st or {}).get("_ctx") or {}, (st or {}).get("_ctx_limit")
+    if not c or not lim: return ""
+    parts = [f"{r} {int(t / 1000)}k/{int(lim / 1000)}k" + (" NEEDS-ATTENTION" if t >= lim else "") for r, t in sorted(c.items())]
+    return "Control context: " + " · ".join(parts)
+
 def pc_line(d, now):
     """#293: .runs/pc.json (pcload.py, written by the watchdog) -> 'PC: CPU x% · RAM y% free' (+ ' · ALARM'; '(stale)' when old)."""
     import pcload
@@ -252,15 +262,21 @@ def text(m):
              f"Forecast (estimate, {m['history_h']:.0f} h of history): " + fc_text(fc, m["now"], "all open issues"),
              "  " + (fc_text(m["fc_p0"], m["now"], f"the {m['p0_open']} open P0") if m["fc_p0"] else "no open P0"),
              f"Runner (24 h): started {tr['started']}, finished by itself {tr['by_runner']} ({pct(tr['by_runner'], tr['started'])}); "
-             f"PRs not finished by the runner (by hand, or it crashed after merging) ≈ {max(0, m['merged_24h'] - tr['by_runner'])}; reviews sent back {tr['fixes']} of {tr['fixes'] + tr['passes']}; "
+             f"PRs not finished by the runner (by hand, or it crashed after merging) ≈ {max(0, m['merged_24h'] - tr['by_runner'])} (recorded: auto-merge {tr['merged_by'].get('auto', 0)}, by hand {tr['merged_by'].get('hand', 0)}); reviews sent back {tr['fixes']} of {tr['fixes'] + tr['passes']}; "
              f"to the orchestrator after 3 RED reviews: {tr.get('red_escalated', 0)}; canary PRs merged {tr.get('canary', 0)} (not counted above)",
              f"Average: build {S.fmt(m['avg_build'])}, review {S.fmt(m['avg_review'])}, start to merge {S.fmt(m['avg_merge'])}",
+             f"double work: {m.get('double', 0)} (24 h)",
              f"Bugs found by the tester: {m['bug_sources']['tester']} · reported by the owner from the live game: {m['bug_sources']['owner']}"]
     d = m["last_deploy"]
     if m.get("privacy"): lines.append(m["privacy"])                     # #783: privacy scrub: on (N names) | no names file · ALARM
     if m.get("github"): lines.append(m["github"])                     # #329: calls/min, graphql/core left, alarm < 20%
+    if m.get("progress"): lines.append(m["progress"])                  # #891: NEEDS-ATTENTION: no progress Nh
     if m.get("canary"): lines.append("Canary: " + m["canary"])          # #330: flow ok HH:MM | NEEDS-ATTENTION ...
+    if m.get("ctx"): lines.append(m["ctx"])                           # #1213: control session context vs the refresh limit
+    if m.get("control"): lines.append(m["control"])                    # #890: NEEDS-ATTENTION: control session <role> <state> since HH:MM
     if m.get("usage"): lines.append(m["usage"])                         # #708: usage per entity (top rows, NEEDS-ATTENTION)
+    import alerts; lines += alerts.lines()                            # #844: alarms the orchestrator could not get
+    import backoff; lines += backoff.lines()                           # #842: backoff: <job> next try HH:MM
     if m.get("pc"): lines.append(m["pc"])                               # #293: PC: CPU x% · RAM y% free (· ALARM)
     v = m.get("voice")                                                  # #400: kid sentences with no recording (after the last pregen)
     if v and v["n"]: lines.append(f"Voice: {v['text']} (first 20 in the deploy log)")
@@ -440,7 +456,8 @@ def page(m):
              + tile(len(s["needs_you"]) + len(qs), "need you", "your answer or decision" if s["needs_you"] or qs else "nothing waits for you", "attn" if s["needs_you"] or qs else "")
              + tile(f'{tr["by_runner"]} of {tr["started"]}', "runner finished on its own (24 h)",            # #148: goal 80%
                     ("stuck: " + ", ".join(f"{e(k)} ({len(v)})" for k, v in tr["stuck"][:2])) if tr["stuck"] else "no stuck runs in 24 hours",
-                    "attn" if tr["started"] and tr["by_runner"] / tr["started"] < 0.5 else ""))
+                    "attn" if tr["started"] and tr["by_runner"] / tr["started"] < 0.5 else "")
+             + tile(m.get("double", 0), "double work (24 h)", "second workers or PRs the runner stopped", "attn" if m.get("double") else ""))   # #843
     # 2. needs you (only when something does)
     needs = (f'<section class="card attn"><h2>Needs you <span class="count">{len(s["needs_you"])}</span></h2>'
              f'<p class="sub">These issues wait for your answer or decision. They have no time estimate: they depend on you.</p>'
@@ -543,7 +560,7 @@ def page(m):
             f'<title>Oren game: status {hhmm(now)}</title><style>{CSS}</style></head><body><main>'
             f'<h1>Oren game: work status</h1><div class="sub">Updated {time.strftime("%a %d %b %H:%M", time.localtime(now))} (Israel time). '
             f'For fresh numbers run tools\\dashboard.cmd again.</div>'
-            f'{top}<div class="tiles">{tiles}</div><div class="sub">Lanes: {m["lanes"]}{" · " + e(m["governor"]) if m.get("governor") else ""}</div>{pc_div(m.get('privacy'), e)}{f'<div class="sub">{e(m["github"])}</div>' if m.get("github") else ""}{f'<div class="sub">Canary: {e(m["canary"])}</div>' if m.get("canary") else ""}{pc_div(m.get('pc'), e)}{f'<pre class="sub"{chr(32)}style="white-space:pre-wrap">{e(m["usage"])}</pre>' if m.get("usage") else ""}{qcard}{needs}{bottom}{timeline}{cloud}{_health_card(m)}{_ai_card(m)}'
+            f'{top}<div class="tiles">{tiles}</div><div class="sub">Lanes: {m["lanes"]}{" · " + e(m["governor"]) if m.get("governor") else ""}</div>{pc_div(m.get('privacy'), e)}{f'<div class="sub">{e(m["github"])}</div>' if m.get("github") else ""}{f'<div class="sub">{e(m["progress"])}</div>' if m.get("progress") else ""}{f'<div class="sub">Canary: {e(m["canary"])}</div>' if m.get("canary") else ""}{pc_div(m.get('pc'), e)}{f'<pre class="sub"{chr(32)}style="white-space:pre-wrap">{e(m["usage"])}</pre>' if m.get("usage") else ""}{qcard}{needs}{bottom}{timeline}{cloud}{projects_card()}{_health_card(m)}{_ai_card(m)}'
             f'<h2 class="more">More details</h2><div class="sub">Everything else is here. Click a line to open it.</div>'
             f'{lists}{recent}{truth}{charts}{speed}{_ov_card(m)}{how}</main></body></html>')
 
@@ -551,6 +568,15 @@ def _clock(ts, now):
     """'09:22' today, 'Wed 21:40' on another day."""
     same = time.strftime("%d", time.localtime(ts)) == time.strftime("%d", time.localtime(now))
     return time.strftime("%H:%M" if same else "%a %H:%M", time.localtime(ts))
+
+def projects_card(reg=None):
+    """#956: one table of every project in projects.toml (project column); a new block there shows up with no code change."""
+    import projects as PJ
+    e = html.escape
+    try: pj = PJ.projects(reg)
+    except Exception: return ""
+    rows = "".join(f'<tr><td class="n">{e(n)}</td><td>{e(p["repo"])}</td><td class="n">{e(p.get("kind", ""))}</td><td class="n">{"private" if p.get("private") else "public"}</td></tr>' for n, p in pj.items())
+    return f'<section class="card"><h2>Projects <span class="count">{len(pj)}</span></h2><table><tr><th>project</th><th>repo</th><th>kind</th><th>access</th></tr>{rows}</table></section>'
 
 def _health_card(m):
     """Short 'is the system healthy' list: one line per check, a plain label first (OK / STOPPED? / FAILED / LOW / STUCK)."""
@@ -632,7 +658,7 @@ def merge_deploys(events, ci_events, ci=True):
 
 def ci_deploys(n=8):
     """The last `n` deploys of the deploy workflow, read from GitHub; [] if gh fails."""
-    rc, out = R.run(["gh", "api", f"repos/{R.REPO}/deployments?environment=production&per_page={n}", "--jq", "[.[].statuses_url]"])
+    rc, out = R.run(["gh", "api", f"repos/{R.repos.deploy_repo()}/deployments?environment=production&per_page={n}", "--jq", "[.[].statuses_url]"])
     if rc: return []
     st = []
     for u in json.loads(out or "[]"):
@@ -650,10 +676,10 @@ def voice_missing(statuses):
 
 def ci_voice(n=3):
     """#400: the voice-missing status of the newest production deploy that has one (pregen runs after the deploy); None if gh fails."""
-    rc, out = R.run(["gh", "api", f"repos/{R.REPO}/deployments?environment=production&per_page={n}", "--jq", "[.[].sha]"])
+    rc, out = R.run(["gh", "api", f"repos/{R.repos.deploy_repo()}/deployments?environment=production&per_page={n}", "--jq", "[.[].sha]"])
     if rc: return None
     for sha in json.loads(out or "[]"):
-        rc, o = R.run(["gh", "api", f"repos/{R.REPO}/commits/{sha}/statuses?per_page=100"])
+        rc, o = R.run(["gh", "api", f"repos/{R.repos.deploy_repo()}/commits/{sha}/statuses?per_page=100"])
         v = None if rc else voice_missing(json.loads(o or "[]"))
         if v: return v
     return None
@@ -754,6 +780,11 @@ def gather():
     except Exception: m["usage"] = ""
     try: m["canary"] = json.loads((R.RUNS / "canary.json").read_text(encoding="utf-8")).get("text", "")   # #330 (written by canary.py)
     except Exception: m["canary"] = ""
+    try: m["progress"] = json.loads((R.RUNS / "progress_alarm.json").read_text(encoding="utf-8")).get("text", "")   # #891
+    except Exception: m["progress"] = ""
+    import control_health; m["control"] = control_health.line()   # #890
+    try: m["ctx"] = ctx_line(json.loads((R.RUNS / "handoff.json").read_text(encoding="utf-8")))   # #1213 (written by the watchdog's handoff tick)
+    except Exception: m["ctx"] = ""
     import pcload; m["pc"] = pc_line(pcload.load(), now)    # #293 (written by the watchdog)
     m["voice"] = ci_voice() if ci else None                # #400
     return m
@@ -761,9 +792,11 @@ def gather():
 def ai_tick(log=print):
     """Watchdog hook: refresh the AI assessment when it is older than AI_EVERY_MIN (call it in a background thread)."""
     a = ai_load()
-    if a and time.time() - a.get("at", 0) < AI_EVERY_MIN * 60: return
+    if a and time.time() - a.get("at", 0) < AI_EVERY_MIN * 60: return None
     m = gather()
-    log("ai assessment " + ("refreshed" if ai_refresh(text(m) + "\n" + ov_text(m["ov"])) else "failed"))
+    ok = bool(ai_refresh(text(m) + "\n" + ov_text(m["ov"])))
+    log("ai assessment " + ("refreshed" if ok else "failed"))
+    return ok     # #842: the watchdog backs off while it fails
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")

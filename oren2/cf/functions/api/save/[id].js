@@ -1,4 +1,4 @@
-// Family save storage for "המסע של אורן" (Cloudflare Pages Function + KV binding SAVES).
+// Family save storage for "המסע של {{KID_NAME}}" (Cloudflare Pages Function + KV binding SAVES).
 // The id is a random 128-bit family code that only family devices know.
 const H = { 'content-type': 'application/json', 'cache-control': 'no-store' };
 export async function onRequest({ request, env, params }) {

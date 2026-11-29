@@ -17,7 +17,8 @@ const OWNER_Q = 'C:/work/Oren_study/a/tools/runner/owner_q.py'
 // $.process.run has no hide-window option: every call goes through pythonw (no console) -> quiet.py (CREATE_NO_WINDOW child)
 const quietRun = ($: { process: { run: (argv: string[], init?: any) => Promise<any> } }, argv: string[], init?: any) =>
   $.process.run(quietArgv(argv), init)
-const ROOT = /^c:[\\/]+work[\\/]+oren_study([\\/]|$)/i
+// the checkout folder, derived from CONFIG (#792: no repo/folder name hardcoded here)
+const ROOT = new RegExp('^' + CONFIG.replace(/[\\/]+a[\\/]+tools[\\/].*$/i, '').split(/[\\/]+/).map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\\\/]+') + '([\\\\/]|$)', 'i')
 const DATA = { plugin: 'oren-lanes', key: 'data' } as const
 // an atom, so every refresh REDRAWS the pane (a plain $.state.get in render did not subscribe)
 const dataAtom = atom(DATA, null as OrenLanesData | null, { shape: 'data-3' })
@@ -120,7 +121,8 @@ export const register: Register = on => {
           panel: panel({
             now, open: open ?? [], closed, prs, wins: windows, cloud, events: parseEvents(await readText(`${RUNS}/stats.jsonl`)), where,
             gov: parseGov(await readText(`${RUNS}/governor.json`)) as Gov | null, limits, questions, questionIssue, pc, refusedAt, desks: parseGov(await readText(`${RUNS}/desks.json`))?.text ?? '',   // #306
-            canary: parseGov(await readText(`${RUNS}/canary.json`))?.text ?? '',   // #330
+            canary: [parseGov(await readText(`${RUNS}/progress_alarm.json`))?.text, parseGov(await readText(`${RUNS}/canary.json`))?.text].filter(Boolean).join(' · '),   // #330 + #891 (no-progress alarm)
+            control: parseGov(await readText(`${RUNS}/control_health.json`))?.text ?? '',   // #890
             cfg: parseConfig(await readText(CONFIG)),
           }),
           errors, updatedAt: now,
@@ -166,6 +168,7 @@ export const register: Register = on => {
         {p.pc ? row(p.pc) : null}
         {p.desks ? row(p.desks) : null}
         {p.canary ? row(p.canary) : null}
+        {p.control ? row(p.control) : null}
         {d.errors.map(s => row({ text: s, tone: 'dim' }))}
         {head(p.lanesHead)}
         {row(p.starts)}

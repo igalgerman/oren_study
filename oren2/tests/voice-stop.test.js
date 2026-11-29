@@ -60,12 +60,12 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  // #401: a long text (1200 chars) is spoken fully, in order, in parts of at most 400 chars cut at sentence ends;
  // each next part is asked for only when the previous one ended; a short text is one request, as before
  const lt=await p.evaluate(async()=>{const urls=[],live=[];window.Audio=function(u){urls.push(u);const a={play(){live.push(a);setTimeout(()=>{a.onplaying&&a.onplaying();setTimeout(()=>a.onended&&a.onended(),20);},5);return Promise.resolve();},pause(){},addEventListener(){}};return a;};
-   window.__gv.ok=true;window.__fast=false;window.__noAuto=true;const S='אוֹרֶן הוֹלֵךְ לַגַּן עִם הַכֶּלֶב שֶׁלּוֹ וְרוֹאֶה פְּרָחִים יָפִים. ';let long='';for(let i=1;long.length<1200;i++)long+=S.replace('.',' '+i+'.');long=long.trim();
+   window.__gv.ok=true;window.__fast=false;window.__noAuto=true;const S='נוֹעַם הוֹלֵךְ לַגַּן עִם הַכֶּלֶב שֶׁלּוֹ וְרוֹאֶה פְּרָחִים יָפִים. ';let long='';for(let i=1;long.length<1200;i++)long+=S.replace('.',' '+i+'.');long=long.trim();
    const get=u=>new URLSearchParams(u.split('?')[1]).get('t');
    window.OREN.hush();window.OREN.say(long);/* #397: the fake browser voice above never ends, so the queue is emptied first */const first=urls.length;await new Promise(r=>setTimeout(r,1500));const parts=urls.map(get);
-   urls.length=0;window.OREN.say('שָׁלוֹם אוֹרֶן.');await new Promise(r=>setTimeout(r,100));const short=urls.map(get);
+   urls.length=0;window.OREN.say('שָׁלוֹם נוֹעַם.');await new Promise(r=>setTimeout(r,100));const short=urls.map(get);
    const pre=window.__ttsParts?window.__ttsParts(window.__fullSpell(long)):[];
-   window.__fast=true;window.__noAuto=false;window.__gv.ok=false;return {len:long.length,first,parts,full:window.__fullSpell(long),short,shortWant:window.__fullSpell('שָׁלוֹם אוֹרֶן.'),pre};});
+   window.__fast=true;window.__noAuto=false;window.__gv.ok=false;return {len:long.length,first,parts,full:window.__fullSpell(long),short,shortWant:window.__fullSpell('שָׁלוֹם נוֹעַם.'),pre};});
  ok('long text: first part only at the start (next after it ended)',lt.first===1,'requests at start '+lt.first);
  ok('long text: split in several parts of at most 400 chars',lt.len>=1200&&lt.parts.length>=3&&lt.parts.every(x=>x.length<=400),lt.parts.map(x=>x.length).join(','));
  ok('long text: spoken fully and in order (no cut word)',lt.parts.join(' ')===lt.full.replace(/\s+/g,' ').trim(),lt.parts.join(' ').length+' vs '+lt.full.length);
@@ -101,5 +101,5 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('#402 math sentence set: hundreds of sentences, no duplicates',ms.n>=500&&ms.uniq===ms.n,ms.n+' / '+ms.uniq);
  ok('#402 math sentence set: numbers said as words (no digits in the spoken text)',!ms.digits.length,JSON.stringify(ms.digits));
  ok('#402 math sentence set: covers every question of a small unit (add to 10, table of 4)',!ms.miss.length,JSON.stringify(ms.miss));
- ok('#402 pregen adds the math sentence set (after the random-question filter)',/const L = \[\.\.\.SAID\.values\(\)\]\.filter\(x => !RANDOM\.test\(txt\(x\)\)\)\.concat\(MATH\)/.test(pg)&&/mathSpeechList\(\)/.test(pg));
+ ok('#402 pregen adds the math sentence set (after the random-question filter)',/const MATH = \[\.\.\.MATHS\.values\(\)\]\.filter\(x => !SAID\.has\(idOf\(x\)\) \|\| RANDOM\.test\(txt\(x\)\)\)/.test(pg)&&/RANDOM\.test\(txt\(x\)\) \|\| MATHS\.has\(idOf\(x\)\)/.test(pg)&&/mathSpeechList\(\)/.test(pg));
  ok('no errors',!errs.length,errs.join('|'));await b.close();L.finish('voice-stop',res);})();

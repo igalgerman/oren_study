@@ -91,7 +91,7 @@ function fakeD1() {
     const n1 = await raw('n=2'), n2 = await raw('n=2&before=' + encodeURIComponent(n1.next || ''));
     ok('#641 raw without from: newest first, before= gives the older page', n1.ev.map(e => e.i).join() === '90000,6' && n2.ev.map(e => e.i).join() === '5,4', JSON.stringify({ n1, n2 }));
     D1.db.exec('DELETE FROM evlog'); }
-  // #612: a save failure on Oren's device (sync, kid 1) comes back with the save (x-sync-fail), so the parent's panel can say "no update since"
+  // #612: a save failure on the kid's device (sync, kid 1) comes back with the save (x-sync-fail), so the parent's panel can say "no update since"
   { await f('/api/save/' + fam, { method: 'PUT', body: JSON.stringify({ v: 4, upT: t0 }) });
     const h0 = (await f('/api/save/' + fam)).headers.get('x-sync-fail');
     await post({ fam, sid: 'par00001', tz: -120, ev: [{ i: 1, t: t0 + 50000, k: 'sync', why: 'net', n: 0, kid: 0 }] });
@@ -102,7 +102,7 @@ function fakeD1() {
     await post({ fam, sid: 'kid00001', tz: -120, ev: [{ i: 3, t: t0 + 30000, k: 'sync', why: 'net', n: 1, kid: 1 }] });
     const h3 = (await f('/api/save/' + fam)).headers.get('x-sync-fail');
     ok('#612 save failure: none -> no header; the parent phone\'s own failure is not counted', h0 === null && h1 === null, String([h0, h1]));
-    ok('#612 save failure on Oren\'s device: GET /api/save has x-sync-fail = its time (one extra write), the save itself unchanged', h2 === String(t0 + 60000) && writes === 2 && (await r2.json()).upT === t0, String([h2, writes]));
+    ok('#612 save failure on the kid\'s device: GET /api/save has x-sync-fail = its time (one extra write), the save itself unchanged', h2 === String(t0 + 60000) && writes === 2 && (await r2.json()).upT === t0, String([h2, writes]));
     ok('#612 an older failure arriving later does not move it back', h3 === String(t0 + 60000), String(h3));
     D1.db.exec('DELETE FROM evlog'); }
   // ---------- part 2: the real page through the worker ----------
@@ -148,6 +148,18 @@ function fakeD1() {
       return { ids, ev: O.evBuf().slice(n0).filter(e => /^m(done|skip|left)$/.test(e.k)).map(e => [e.k, e.m, typeof e.sec]) }; });
     ok('#730 mdone, mskip, mleft: one event per mission end, with mission id and seconds; parent skip and break write none',
       JSON.stringify(r.ev) === JSON.stringify([['mdone', r.ids[0], 'number'], ['mskip', r.ids[1], 'number'], ['mleft', r.ids[2], 'number'], ['mleft', r.ids[3], 'number']]), JSON.stringify(r)); }
+  // #838 end screens: finale -> one pathend, time-up -> one timeup (each once per showing)
+  { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); const cnt = k => O.evBuf().filter(e => e.k === k);
+      T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; const d = T.dailyEnsure(); d.t = T.dailyPool().slice(0, 3); d.done = d.t.map(() => 1); d.claimed = 0; d.bs = 0; d.ch = 'math'; T.home(); await sl(300);
+      const btn = document.querySelector('.today .bigbtn.gold'); if (btn) btn.click(); await sl(300);
+      const pe = cnt('pathend').map(e => [e.n, e.len, d.t.length]);
+      document.querySelector('#ov').hidden = true;
+      const st = T.S().set; st.lim = Object.assign(st.lim || {}, { bed: 1, bedOff: null }); document.querySelectorAll('.tlock').forEach(e => e.remove());
+      T.limCheck(); await sl(200); T.limCheck(); await sl(200);
+      return { btn: !!btn, pe, tu: cnt('timeup').map(e => e.kind), lock: !!document.querySelector('.tlock') }; });
+    ok('#838 finale shows -> one pathend with missions done and path length', r.btn && r.pe.length === 1 && r.pe[0][0] === r.pe[0][2] && r.pe[0][1] === r.pe[0][2], JSON.stringify(r));
+    ok('#838 time-up screen shows -> one timeup with its kind (shown again while it is up: still one)', r.lock && r.tu.length === 1 && r.tu[0] === 'bed', JSON.stringify(r));
+    await p.evaluate(() => { document.querySelectorAll('.tlock').forEach(e => e.remove()); document.body.classList.remove('tlocked'); window.TAL.S().set.lim.bedOff = window.OREN.today(); });   await p.evaluate(() => { const O = window.__oren4; O.playLevel(O.ALLLV[0]); }); await sleep(400); }
   ok('session end on page hide', K('se').length === 1 && K('se')[0].dur >= 0);
   ok('screen changes with time spent', K('scr').some(e => e.s === 'sPlay') && K('scr').every(e => typeof e.ms === 'number'), JSON.stringify(K('scr').slice(0, 3)));
   ok('answers carry the time to answer and the question id', K('ans').length === 3 && K('ans').every(e => e.ms >= 0 && e.q && e.m === q0.m), JSON.stringify(K('ans')));
@@ -170,8 +182,19 @@ function fakeD1() {
     const st = await p.evaluate(() => window.OREN.evlog());
     ok('offline: the buffer is capped (oldest dropped) and kept on the device', st.buf === 600 && st.last === '#b699' && st.first !== '#b0' && st.kept === 600, JSON.stringify(st));
     ok('offline: no retry loop (no new sends while nothing happens)', posts === n0, String(posts - n0));
+    ok('#1072 trim: the 100+ events cut by the trim are counted, not lost silently', st.drop >= 100, JSON.stringify(st));
+    // a failed send puts the batch back: when the buffer is full again the cut events are counted too
+    const d0 = st.drop; await p.evaluate(() => { for (let k = 0; k < 50; k++) window.OREN.track('tap', { s: 'x', tg: '#e' + k }); }); const d1 = (await p.evaluate(() => window.OREN.evlog())).drop;
+    ok('#1072 failed-send re-queue: events cut when the batch goes back are counted', d1 >= d0 + 50, d0 + ' -> ' + d1);
     FAIL = false; await p.evaluate(() => window.OREN.evFlush('tick')); await sleep(600);
-    ok('back online: the next send carries the kept events', (await p.evaluate(() => window.OREN.evlog().buf)) <= 400, JSON.stringify(await p.evaluate(() => window.OREN.evlog()))); }
+    ok('back online: the next send carries the kept events', (await p.evaluate(() => window.OREN.evlog().buf)) <= 400, JSON.stringify(await p.evaluate(() => window.OREN.evlog())));
+    { const tot = (await p.evaluate(() => window.OREN.evlog())).drop; const mk = ((await summary(5000)).raw || []).filter(e => e.k === 'drp');
+      ok('#1072 the drop count reaches the server as a marker event (no session-end event needed)', mk.length >= 1 && mk.reduce((a, e) => a + e.n, 0) === tot && mk[mk.length - 1].tot === tot, JSON.stringify(mk) + ' tot=' + tot); } }
+  // #1072 a failed send of a full batch: the re-queue overflows the buffer, the cut events are counted
+  { FAIL = true; const r = await p.evaluate(async () => { const O = window.OREN; window.__logGap = 0; O.evFlush('tick'); await new Promise(r => setTimeout(r, 300)); const d0 = O.evlog().drop;
+      for (let k = 0; k < 300; k++) O.track('tap', { s: 'x', tg: '#f' + k }); O.evFlush('tick'); await new Promise(r => setTimeout(r, 500)); return { d0, d1: O.evlog().drop, buf: O.evlog().buf }; });
+    ok('#1072 re-queue after a failed send never exceeds the cap and counts what it cuts', r.buf <= 600 && r.d1 >= r.d0, JSON.stringify(r));
+    FAIL = false; await p.evaluate(() => window.OREN.evFlush('tick')); await sleep(600); }
   // session cap
   { const st = await p.evaluate(() => { for (let k = 0; k < 2500; k++) window.OREN.track('tap', { s: 'x', tg: '#c' }); return window.OREN.evlog(); });
     ok('session cap: at most 2000 events per session, the rest counted as dropped', st.n === 2000 && st.drop > 0, JSON.stringify(st)); }

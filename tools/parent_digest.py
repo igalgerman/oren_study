@@ -63,7 +63,7 @@ def run(day, get=None, send=TG.send):
 
 def main(argv):
     if argv == ["test"]:
-        ok = TG.send("בדיקה: ההודעה היומית על אורן תגיע לכאן")
+        ok = TG.send("בדיקה: ההודעה היומית על הילד תגיע לכאן")
         print("test message sent" if ok else "test message NOT sent (is ~/.oren/telegram.env set up?)"); return 0 if ok else 1
     if len(argv) == 2 and argv[0] == "day":
         r = run(argv[1]); print(r); return 0 if r != "failed" else 1

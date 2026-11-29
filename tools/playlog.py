@@ -4,6 +4,7 @@
   python3 tools/playlog.py day 2026-11-27
 
 #730 the summary ends with one line per mission: done / skip / left (events mdone, mskip, mleft).
+#838 then the day's end screens in time order: path finished (pathend), time is up (timeup).
 
 The key: #715 the environment variable LOG_READ_KEY first (cloud sessions: set in the cloud environment, docs/agents/remote.md), then #675 the read token LOG_READ_KEY from the local .env at the repo root (the automated readers' key, also a Cloudflare
 Pages secret; never committed, printed or posted), else the parent key from ~/.oren/diag.key (never printed). The events go to ~/.oren/playlog/<day>.json: private, outside
@@ -106,6 +107,12 @@ def summary(ev):
     if ends:
         lines.append("mission ends (done/skip/left)")
         for m, (d, s_, l) in sorted(ends.items()): lines.append(f"  {m}: done {d}, skip {s_}, left {l}")
+    ends2 = sorted((e for e in ev if e.get("k") in ("pathend", "timeup")), key=lambda e: (e.get("t", 0), e.get("i", 0)))
+    if ends2:
+        lines.append("day ends")
+        for e in ends2:
+            lines.append(f"  {hm(e['t'])} path finished, {e.get('n', '?')} of {e.get('len', '?')} missions done" if e["k"] == "pathend"
+                         else f"  {hm(e['t'])} time is up ({e.get('kind', '?')})")
     lines.append(f"silent voice waits {len(waits)}")
     for sid, e, ms in waits:
         lines.append(f"  {hm(e['t'])} {sid} {e.get('why', e.get('ev'))} sentence {e.get('sn', '?')}: "
@@ -113,13 +120,29 @@ def summary(ev):
     return lines
 
 
+def merge(old, new):
+    """#1059 union of the local and the fetched events by (sid, i), oldest first: a smaller or empty fetch never drops a local event."""
+    seen, out = set(), []
+    for e in list(new) + list(old):
+        k = (e.get("sid"), e.get("i")) if "sid" in e and "i" in e else json.dumps(e, sort_keys=True)
+        if k in seen: continue
+        seen.add(k); out.append(e)
+    out.sort(key=lambda e: e.get("t", 0))
+    return out
+
+
 def save(day, ev):
+    """Writes ~/.oren/playlog/<day>.json merged with the existing file (#1059). Returns (path, merged events, local count before)."""
     d = HOME / "playlog"; d.mkdir(parents=True, exist_ok=True)
     try: os.chmod(d, 0o700)
     except OSError: pass
     p = d / f"{day}.json"
-    p.write_text(json.dumps(ev, ensure_ascii=False), encoding="utf-8")
-    return p
+    try: old = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError): old = []
+    if not isinstance(old, list): old = []
+    merged = merge(old, ev) if old else ev
+    p.write_text(json.dumps(merged, ensure_ascii=False), encoding="utf-8")
+    return p, merged, len(old)
 
 
 def main(argv, get=None):
@@ -136,9 +159,11 @@ def main(argv, get=None):
     try: ev = fetch_all(get, frm, to)
     except (OSError, ValueError, RuntimeError) as e:   # HTTPError/URLError are OSErrors; the URL and key are not printed
         print(f"download failed: {getattr(e, 'code', '') or type(e).__name__}"); return 1
-    p = save(day, ev)
-    for line in summary(ev): print(line)
-    print(f"saved {len(ev)} events to {p}")
+    p, merged, n_old = save(day, ev)
+    for line in summary(merged): print(line)
+    if len(ev) < n_old:
+        print(f"server returned {len(ev)} events, local copy has {n_old}: kept the local events (merged by id)")
+    print(f"saved {len(merged)} events to {p}")
     return 0
 
 

@@ -14,13 +14,13 @@ it is removed so claude uses the stored claude.ai login.
 State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
 import json, os, re, shutil, subprocess, sys, tomllib
 from pathlib import Path
-import ghauth, ghcache, trust
+import ghauth, ghcache, repos, trust, gitid, starts
 
 HERE = Path(__file__).resolve().parent
 CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
 HC = CFG.get("hc", "hc")
 BASH = CFG.get("bash", "bash")
-REPO = CFG.get("repo", "igalgerman/oren_study")
+REPO = repos.INFRA   # #792: INFRA (backlog); GAME PRs: repos.GAME. Names live only in config.toml
 CLAUDE = shutil.which("claude") or "claude"
 TOKEN_VAR = "CLAUDE_CODE_OAUTH_TOKEN"
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # same as runner.py: .runs/<n>/where says local|remote
@@ -28,7 +28,7 @@ RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # same as runner.
 APP_ONLY = "OREN_GH_APP_ONLY"   # #800: env marker: this gh call must run as the App bot, never fall back to the owner login
 
 def sh(cmd, env=None):
-    alt_env = None
+    alt_env = None; app_only = False
     if cmd and str(cmd[0]) in ("gh", "gh.exe"):
         import scrub; cmd, _ = scrub.scrub_cmd(cmd)      # #783: the kid's real name never reaches a GitHub write (canary writes through here)
         orig = dict(os.environ if env is None else env); orig.pop(ghauth.OWNER, None)
@@ -37,6 +37,7 @@ def sh(cmd, env=None):
         if app_only and not env.get("GH_TOKEN"): return 1, "no App token: not posting under another login (#800)"
         if env.get("GH_TOKEN") and env.get("GH_TOKEN") != orig.get("GH_TOKEN") and not app_only: alt_env = orig   # #469: same call as the owner; #800: never for App-only posts
     cap = ghcache.tick_cap()                            # #365: inside a watchdog tick: bounded, a timeout is an answer, never raises
+    cmd = list(map(str, cmd))                           # #1102: ONE list: ghcache.call() puts -i / -H on it for a conditional read and raw() runs it as it is then
     def raw(env_=env):
         left = ghcache.quick_left()
         if left is not None and left < 1: return 124, "skipped: no time left for GitHub (quick budget spent)"
@@ -49,8 +50,8 @@ def sh(cmd, env=None):
             if not cap and left is None: raise
             return 124, f"timed out after {to:.0f} s: {' '.join(map(str, cmd))[:120]}"
         return p.returncode, (p.stdout or "") + (p.stderr or "")
-    return ghcache.call(list(map(str, cmd)), raw,       # #329: gh reads from the shared cache (panel, per-lane polls), rate limits retried
-                        alt=(lambda: raw(alt_env)) if alt_env is not None else None, who="app" if alt_env is not None else "owner")   # #469: app limited -> owner at once
+    return ghcache.call(cmd, raw,                       # #329: gh reads from the shared cache (panel, per-lane polls), rate limits retried
+                        alt=(lambda: raw(alt_env)) if alt_env is not None else None, who="app" if alt_env is not None or app_only else "owner")   # #469: app limited -> owner at once
 
 def clean_env():
     return {k: v for k, v in os.environ.items() if k != TOKEN_VAR}
@@ -63,20 +64,81 @@ def parse_start(out):
     err = next((l for l in lines if "rror" in l or "fail" in l), lines[-1] if lines else "no output")
     return {"ok": False, "session": "", "url": "", "error": err}
 
+PERMISSION_MODE = "bypassPermissions"
+
+def start_command(model=None, effort=None):
+    """#778: the bash -c line of every cloud start ($0 = claude, $1 = task). The mode is explicit: without it the CLI forwards the
+    owner's settings default ('auto') to the cloud session and the classifier's asks land on the owner's phone (many lanes = many asks).
+    The cloud VM is the sandbox; the repo hook .claude/hooks/guard.py (#800) and the prompt rules (NO_MERGE) still apply."""
+    return (f'unset {TOKEN_VAR}; "$0" ' + (f"--model {model} " if model else "") + (f"--effort {effort} " if effort else "")
+            + f"--permission-mode {PERMISSION_MODE} " + '--cloud "$1"')
+
+WRONG_REPO = "RESULT: STUCK wrong repo"
+
+def wrong_repo(line):
+    """#793: the worker's RESULT line says it found no files to change in its repo."""
+    return (line or "").strip().lower().startswith(WRONG_REPO.lower())
+
+def checkout_for(repo, cfg=None, exists=None):
+    """#793: -> (cwd, sibling, error). A cloud session starts in the repo of the checkout it is started from: GAME -> `game_checkout`,
+    INFRA -> `main_checkout`. sibling = the other checkout (read-only, for tasks that change both) or None. error = ONE line when the
+    needed checkout is not set or not there: the caller never starts the session (an alarm, never an approval popup)."""
+    cfg = CFG if cfg is None else cfg
+    exists = exists or os.path.isdir
+    infra_dir, game_dir = cfg.get("main_checkout", "."), cfg.get("game_checkout", "")
+    game = bool(repos.GAME) and repo == repos.GAME
+    cwd = game_dir if game else infra_dir
+    if not cwd or (game and not exists(cwd)):
+        return "", None, f"cloud start: no checkout for {repo} ({'game_checkout' if game else 'main_checkout'} in config.toml is {'missing' if cwd else 'not set'})"
+    other = infra_dir if game else game_dir
+    return cwd, (other or None) if repos.GAME else None, ""
+
+def sibling_line(repo, sibling, cwd):
+    """#793: the prompt line that names both paths; '' without a sibling. Rules (FLOW.md) stay readable from a game task."""
+    if not sibling: return ""
+    return (f"You start in the checkout of {repo} ({cwd}). The other repo is checked out read-only next to it ({sibling}): read its FLOW.md or "
+            f"tools there, change it only when the issue says so. Read the issue from {repos.INFRA} with its full repo name.\n")
+
+def routed_start(n, task, labels, start=None, both=False, **kw):
+    """#793: start a cloud session in the checkout of the issue's route (repos.route). -> the start result; a missing checkout
+    gives {ok: False, error: <one line>} without starting anything. both = the task changes both repos: the sibling is named in the prompt."""
+    repo = repos.route(labels)
+    cwd, sib, err = checkout_for(repo)
+    if err: return {"ok": False, "session": "", "url": "", "error": err, "alarm": True}
+    return (start or globals()["start"])(n, (sibling_line(repo, sib, cwd) if both else "") + task, cwd, **kw)
+
 def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None):
     """#289: start a cloud session in a short-lived herdr terminal and return at once (no 180 s wait for its URL), so a
     watchdog tick can start one. -> {ok, error}. name: window name (default remote-<n>); desk (#306): label role=desk."""
+    task = gitid.prompt_prefix() + task                          # #889: every cloud session sets the noreply e-mail first
     task = re.sub(r"[ \t]*[\r\n]+[ \t]*", " ", task.replace('"', "'")).strip()   # #390: cmd.exe cuts argv at a newline                             # double quotes break the Windows argv to bash ('file not found')
     labels = ["--label", "role=desk"] if desk else ["--label", f"issue={n}", "--label", "role=remote"]
     name = name or f"remote-{n}"
+    if not desk:                                                 # #1259: every issue start counts; at the limit nothing starts (the issue is parked)
+        try: starts.take(n, name)
+        except starts.LimitHit as e: return {"ok": False, "session": "", "url": "", "error": f"LIMIT: {e}", "limit": True}
     run([HC, "rm", name])                                        # leftover finished terminal of an earlier start
     rc, out = run([HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(cwd), *labels,
-                   BASH, "-c", f'unset {TOKEN_VAR}; "$0" ' + (f"--model {model} " if model else "") + (f"--effort {effort} " if effort else "") + '--cloud "$1"', CLAUDE, task])   # model: #303
+                   BASH, "-c", start_command(model, effort), CLAUDE, task])   # model: #303
     if rc:
         return {"ok": False, "session": "", "url": "", "error": out.strip()[:300] or f"hc run exit {rc}"}
     return {"ok": True, "session": "", "url": "", "error": "", "name": name}
 
-def start(n, task, cwd, run=sh, name=None, model=None, effort=None):
+START_WAIT_S = 180      # #1237: how long the window may stay empty after `hc wait` before a start counts as failed
+START_POLL_S = 5
+
+def read_start(name, run=sh, sleep=None, wait_s=None):
+    """#1237: read the start window until it shows the created session or a real error line. `hc wait` can return before the
+    CLI printed anything; an empty window is 'not yet', never a failure (a retry would start a duplicate session)."""
+    import time
+    sleep = sleep or time.sleep
+    waited = 0
+    while True:
+        res = parse_start(run([HC, "read", name, "--lines", "200"])[1])
+        if res["ok"] or re.search("rror|fail", res["error"]) or waited >= (START_WAIT_S if wait_s is None else wait_s): return res
+        sleep(START_POLL_S); waited += START_POLL_S         # progress text without error: keep waiting
+
+def start(n, task, cwd, run=sh, name=None, model=None, effort=None, sleep=None):
     """cwd must be a checkout whose current commit is on GitHub (e.g. the main checkout): the session starts there.
     name (#306): a session that is not an issue's worker (the cloud desks) -> window <name>, label role=desk.
     effort (#713): `--effort <level>`; a start refused with it is tried once more without it (logged)."""
@@ -84,13 +146,15 @@ def start(n, task, cwd, run=sh, name=None, model=None, effort=None):
     if not s["ok"]: return s
     name = s["name"]
     run([HC, "wait", name, "--timeout", "180", "--json"])
-    res = parse_start(run([HC, "read", name, "--lines", "200"])[1])
+    res = read_start(name, run, sleep)
     if not res["ok"] and effort:
         log_line(f"#{n}: cloud start refused with --effort {effort} ({res['error'][:120]}); retrying without it")
         return start(n, task, cwd, run, name if name != f"remote-{n}" else None, model)
     return res
 
-def send(session, text, run=sh):
+def send(session, text, run=sh, n=None):
+    """n = the issue the session works on (#1259: a message to a session starts the model again: it counts; LimitHit at the limit)."""
+    if n is not None: starts.take(n, "send")
     rc, out = run([CLAUDE, "-p", "--cloud", session, "--output-format", "json", text], env=clean_env())
     for line in out.splitlines():
         try:
@@ -164,48 +228,129 @@ def status(n, run=sh, since=None, now=None):
         log_line(f"#{n} {BY_PR}: PR #{st['pr'].get('number')} quiet {QUIET_MIN}+ min")
     return st
 
+def git_run(args):
+    """#1107: run git in the repo checkout (branch heads and commit data come from git, not the GitHub API). Returns (rc, output)."""
+    try:
+        p = subprocess.run(["git", *args], cwd=str(HERE.parent.parent), capture_output=True, text=True, timeout=60,
+                           creationflags=0x08000000 if os.name == "nt" else 0)   # #284: no_window()
+        return p.returncode, (p.stdout or "") + (p.stderr if p.returncode else "")
+    except (OSError, subprocess.SubprocessError) as e:
+        return 1, str(e)
+
+def branch_heads(pre, git=None):
+    """#1107: [(refs/heads/<name>, sha)] of the branches starting with `pre`, from `git ls-remote` (0 GitHub API calls; was gh api git/matching-refs). Raises OSError when git fails."""
+    rc, out = (git or git_run)(["ls-remote", "--heads", "origin", f"refs/heads/{pre}*"])
+    if rc != 0: raise OSError(f"git ls-remote: {out[:100]}")
+    heads = []
+    for line in out.splitlines():
+        sha, _, ref = line.partition("\t")
+        if sha and ref: heads.append((ref.strip(), sha.strip()))
+    return sorted(heads)
+
+def life(n, run=sh, git=None):
+    """#841: signature of the cloud session's signs of life: the issue's comment count + the heads of lane/<n> and claude/github-issue-<n>-* branches
+    (a new commit or branch changes it). #1107: the heads come from git ls-remote. Raises when GitHub cannot be read (the caller treats that as no news)."""
+    rc, out = run(["gh", "issue", "view", str(n), "--repo", REPO, "--json", "comments"])
+    if rc != 0: raise OSError(f"gh issue view: {out[:100]}")
+    sig = [len(json.loads(out).get("comments", []))]
+    for pre in (f"lane/{n}", f"claude/github-issue-{n}-"):
+        sig += branch_heads(pre, git)
+    return json.dumps(sig)
+
 PR_URL = re.compile(r"/pull/(\d+)")
 
-def fixes(body, n):
-    """#246: the PR body says Fixes/Closes/Resolves #n (not #n0); #453: or Refs #n (a PR that must not close its issue)."""
-    return bool(re.search(rf"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?|refs?)\s+#{n}(?!\d)", body or "", re.I))
+def branch_dates(n, run=sh, git=None):
+    """#843: [(branch, iso date of its head commit)] of lane/<n> and claude/github-issue-<n>-* (INFRA). #1107: from git (ls-remote, fetch, show), 0 API calls.
+    Raises OSError when git fails (`run` is kept for callers, unused)."""
+    git = git or git_run; out = []
+    for pre in (f"lane/{n}", f"claude/github-issue-{n}-"):
+        for ref, sha in branch_heads(pre, git):
+            name = ref.removeprefix("refs/heads/")
+            rc, d = git(["show", "-s", "--format=%cI", sha])
+            if rc != 0:
+                git(["fetch", "--no-tags", "--quiet", "origin", name])
+                rc, d = git(["show", "-s", "--format=%cI", sha])
+            if rc == 0 and d.strip(): out.append((name, d.strip()))
+    return out
+
+def live_session(n, run=sh, now=None):
+    """#843: True when issue n's current run has no RESULT/QUESTION line and its newest comment is under 2 h old. Raises OSError when gh fails."""
+    import time, doublework
+    rc, out = run(["gh", "issue", "view", str(n), "--repo", REPO, "--json", "comments"])
+    if rc != 0: raise OSError(f"gh issue view: {out[:100]}")
+    return doublework.live_session(json.loads(out).get("comments", []), time.time() if now is None else now, current_run, state_from, _epoch)
+
+def fixes(body, n, repo=None):
+    """#246: the PR body says Fixes/Closes/Resolves #n (not #n0); #453: or Refs #n (a PR that must not close its issue).
+    #792: or the full ref `<infra>#n`. A bare #n counts only for a PR in INFRA (repo None or INFRA): in a GAME PR it names a GAME number."""
+    full = re.escape(REPO) + "#" if REPO else None
+    pre = (r"(?:" + full + r")" if full else "") + (r"|#" if repo in (None, REPO) else "")
+    pre = pre.lstrip("|")
+    if not pre: return False
+    return bool(re.search(rf"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?|refs?)\s*:?\s+(?:{pre}){n}(?!\d)", body or "", re.I))
 
 def _json(rc, out, default):
     try: return json.loads(out) if rc == 0 and out.strip() else default
     except ValueError: return default
 
-def find_pr(n, run=sh, state="open", line=None, fields="number,headRefName", since=None):
-    """#246: the PR of issue n (dict with `fields`, or None). Cloud sessions may only push claude/* branches, so:
-    lane/<n> first, else the PR URL in this run's RESULT: DONE line (line=None: read from the issue), else a PR whose body says Fixes/Closes #n.
-    state = open | merged | all. since (ISO UTC, #264): a PR found by lane/<n> or the Fixes line must be opened at/after it
-    (an earlier run's PR is not this run's); the RESULT line's PR always counts."""
+def find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName", since=None, repo=None):
+    """#792: (PR dict or None, repo it lives in). Like find_pr (#246) but in BOTH repos (INFRA, then GAME when game_repo is set).
+    since (ISO UTC, #264): a PR found by lane/<n> or the Fixes line must be opened at/after it (an earlier run's PR is not this run's), the RESULT line's PR too (#989).
+    repo=<name>: look in that one repo only (the issue's route, #793: one lookup = one repo); None = both (crash recovery).
+    lane/<n> in both repos at once = ValueError (which one is the work?). The RESULT line's PR URL names its repo."""
+    where = [repo] if repo else repos.both(REPO)
     fl = fields + (",createdAt" if since and "createdAt" not in fields.split(",") else "")
     def fresh(p):
         if not since: return True
         ok = p.get("createdAt", "") >= since
         if "createdAt" not in fields.split(","): p.pop("createdAt", None)
         return ok
-    prs = [p for p in _json(*run(["gh", "pr", "list", "--repo", REPO, "--head", f"lane/{n}", "--state", state, "--json", fl]), []) if fresh(p)]
-    if prs: return prs[0]
+    hits = [(p, rp) for rp in where for p in [next((p for p in _json(*run(["gh", "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl]), []) if fresh(p)), None)] if p]
+    if len(hits) > 1: raise ValueError(f"lane/{n} has a PR in both repos: {', '.join(rp for _, rp in hits)}")
+    if hits: return hits[0]
     if line is None:
         rc, out = run(["gh", "issue", "view", str(n), "--repo", REPO, "--json", "comments"])
         line = state_from([c.get("body", "") for c in current_run(_json(rc, out, {}).get("comments", []))], None)["line"]
-    m = PR_URL.search(line or "") if (line or "").startswith("RESULT: DONE") else None
-    if m:
-        p = _json(*run(["gh", "pr", "view", m[1], "--repo", REPO, "--json", fields + ("" if "state" in fields.split(",") else ",state")]), {})
-        if p.get("number") and (state == "all" or p.get("state", "").lower() == state):
+    rp = num = None
+    if (line or "").startswith("RESULT: DONE"):
+        m = re.search(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", line)
+        if m: rp, num = m[1], m[2]
+        elif PR_URL.search(line): rp, num = REPO, PR_URL.search(line)[1]     # no host in the line: INFRA, as before
+        if rp not in where: rp = num = None
+    if num:
+        p = _json(*run(["gh", "pr", "view", num, "--repo", rp, "--json", fl + ("" if "state" in fields.split(",") else ",state")]), {})
+        if p.get("number") and (state == "all" or p.get("state", "").lower() == state) and (p.get("createdAt") is None or fresh(p)):   # #989: an old RESULT line is an earlier run's PR
             if "state" not in fields.split(","): p.pop("state", None)
-            return p
-    prs = _json(*run(["gh", "pr", "list", "--repo", REPO, "--state", state, "--limit", "100", "--json", fl + ",body"]), [])
-    p = next((p for p in prs if fixes(p.get("body"), n) and fresh(p)), None)
-    if p and "body" not in fields.split(","): p.pop("body", None)
-    return p
+            return p, rp
+    for rp in where:
+        prs = _json(*run(["gh", "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", fl + ",body"]), [])
+        p = next((p for p in prs if fixes(p.get("body"), n, rp) and fresh(p)), None)
+        if p:
+            if "body" not in fields.split(","): p.pop("body", None)
+            return p, rp
+    return None, None
 
-def pr_for(n, run=sh, state="open"):
-    """#246: (number, headRefName) of issue n's PR, or (None, None). Use the returned branch wherever lane/<n> was assumed."""
-    p = find_pr(n, run, state) or {}
-    return (p.get("number"), p.get("headRefName")) if p.get("number") else (None, None)
+def find_pr(n, run=sh, state="open", line=None, fields="number,headRefName", since=None, repo=None):
+    """#246: the PR of issue n (dict with `fields`, or None); #792: searched in both repos (find_pr_repo). Cloud sessions may only push
+    claude/* branches, so: lane/<n> first, else the PR URL in this run's RESULT: DONE line, else a PR whose body says Fixes/Closes #n
+    (GAME: the full ref). state = open | merged | all. since (ISO UTC, #264): a PR found by lane/<n> or the Fixes line must be opened
+    at/after it; the RESULT line's PR always counts."""
+    try: return find_pr_repo(n, run, state, line, fields, since, repo)[0]
+    except ValueError as e:
+        log_line(f"#{n}: {e}"); return None
 
+def pr_where(n, run=sh, state="open", repo=None):
+    """#792: (number, headRefName, repo) of issue n's PR, or (None, None, None)."""
+    try: p, rp = find_pr_repo(n, run, state, repo=repo)
+    except ValueError as e:
+        log_line(f"#{n}: {e}"); return None, None, None
+    return (p["number"], p.get("headRefName"), rp) if p and p.get("number") else (None, None, None)
+
+def pr_for(n, run=sh, state="open", repo=None):
+    """#246: (number, headRefName) of issue n's PR, or (None, None). Use the returned branch wherever lane/<n> was assumed.
+    #792: the PR may be in GAME; pr_where also returns the repo."""
+    num, br, _ = pr_where(n, run, state, repo)
+    return (num, br) if num else (None, None)
 
 def answer_after_question(comments):
     """Pure (#135): the owner's answer to the last QUESTION: line in the issue comments ('' = none yet).
@@ -233,9 +378,9 @@ def verdict_from(comments):
             return hits[-1].strip(), body
     return "", ""
 
-def review_status(pr, run=sh, since=None):
+def review_status(pr, run=sh, since=None, repo=None):
     """#134: the cloud reviewer's verdict comment on the PR -> {state: done|working, line, body}. since = ISO UTC start of this review round."""
-    rc, out = run(["gh", "pr", "view", str(pr), "--repo", REPO, "--json", "comments"])
+    rc, out = run(["gh", "pr", "view", str(pr), "--repo", repo or repos.pr_repo(), "--json", "comments"])   # #792: the PR's repo
     try:
         comments = [c.get("body", "") for c in trust.only(json.loads(out).get("comments", [])) if not since or c.get("createdAt", "") >= since] if rc == 0 else []
     except ValueError:
@@ -298,6 +443,18 @@ def where(n):
     try: return (RUNS / str(n) / "where").read_text().strip()
     except OSError: return ""
 
+def lane_dates(nums, run=sh):
+    """#911: the last commit date of lane/<n> for every n in ONE call (a GraphQL query with an alias per lane), not one REST call per lane.
+    -> {n: iso date}; a lane with no branch or an unreadable answer is missing."""
+    if not nums: return {}
+    o, r = REPO.split("/", 1)
+    q = "query($o:String!,$r:String!){repository(owner:$o,name:$r){" + " ".join(
+        f'l{n}:ref(qualifiedName:"refs/heads/lane/{n}"){{target{{... on Commit{{committedDate}}}}}}' for n in nums) + "}}"
+    rc, out = run(["gh", "api", "graphql", "-f", f"query={q}", "-f", f"o={o}", "-f", f"r={r}"])
+    try: repo = json.loads(out)["data"]["repository"]
+    except (ValueError, KeyError, TypeError): return {}
+    return {n: ((repo.get(f"l{n}") or {}).get("target") or {}).get("committedDate", "") for n in nums if (repo.get(f"l{n}") or {}).get("target")} if rc == 0 else {}
+
 def cloud(run=sh, now=None):
     """All open issues labelled cloud, plus in-progress ones whose run is remote (.runs/<n>/where, #236)."""
     import time
@@ -315,12 +472,12 @@ def cloud(run=sh, now=None):
     allp = json.loads(out) if rc == 0 and out.strip() else []
     prs = {p["headRefName"]: p for p in allp}
     rows = []
+    prof = {i["number"]: prs.get(f"lane/{i['number']}") or next((p for p in allp if fixes(p.get("body"), i["number"])), None) for i in issues}   # #246: claude/* head
+    dates = lane_dates([n for n, p in prof.items() if not p], run)       # #911: one call for all lanes without a PR
     for i in sorted(issues, key=lambda i: i["number"]):
-        pr = prs.get(f"lane/{i['number']}") or next((p for p in allp if fixes(p.get("body"), i["number"])), None)   # #246: claude/* head
+        pr = prof[i["number"]]
         commit = max((c.get("committedDate", "") for c in (pr or {}).get("commits") or []), default="")
-        if not pr:
-            rc, out = run(["gh", "api", f"repos/{REPO}/branches/lane/{i['number']}", "--jq", ".commit.commit.committer.date"])
-            commit = out.strip() if rc == 0 else ""
+        if not pr: commit = dates.get(i["number"], "")
         rows.append(cloud_lane(i, pr, commit, now, manual=not (RUNS / str(i["number"])).is_dir(),
                                waiting=waiting_core(i["number"]), since=run_since(i["number"])))
     return rows

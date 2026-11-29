@@ -6,6 +6,8 @@ _login = trust.login
 trust.login = lambda c: _login(c) or (("oren-study-bot" if re.match(r"\s*(OWNER ANSWER|ANSWERED)", c.get("body") or "") or "owner-answer:" in (c.get("body") or "") else "igalgerman") if isinstance(c, dict) else "")
 import json
 import remote as r
+import repos
+_GAME = repos.GAME; repos.GAME = ""   # #792: the older sections below run in one-repo mode (game_repo unset); the two-repo cases are in test_repos.py
 import owner_q as OQ   # #608: the owner answer record
 
 class Fake:
@@ -40,8 +42,14 @@ start_cmd = next(c[0] for c in f.calls if c[0][1] == "run")
 first = " ".join(start_cmd)
 assert " run " in f"{first} " and "--name remote-143" in first and "--cloud" in first, first
 assert "unset CLAUDE_CODE_OAUTH_TOKEN" in first, first
-assert start_cmd[-1] == "do it", "task passed as its own argument"
+assert start_cmd[-1].endswith("do it") and "user.email" in start_cmd[-1], "task passed as its own argument"
 assert any("wait" in c[0] for c in f.calls), "waits for the start command to end"
+# #778: every cloud start has an explicit permission mode (else the owner's 'auto' default sends approval asks to his phone)
+bash_line = start_cmd[start_cmd.index("-c") + 1]
+assert "--permission-mode bypassPermissions" in bash_line and bash_line.endswith('--cloud "$1"'), bash_line
+assert r.start_command("opus", "high") == ('unset CLAUDE_CODE_OAUTH_TOKEN; "$0" --model opus --effort high '
+                                           '--permission-mode bypassPermissions --cloud "$1"'), r.start_command("opus", "high")
+assert r.start_command() == 'unset CLAUDE_CODE_OAUTH_TOKEN; "$0" --permission-mode bypassPermissions --cloud "$1"'
 # terminal could not even start -> refused
 f = Fake(("run", 1, "hc: no server"))
 s = r.start(143, "do it", cwd="C:/x", run=f)
@@ -101,8 +109,13 @@ f = Fake(("issue list", 0, json.dumps([iss])), ("pr list", 0, json.dumps([{**pr,
 rows = r.cloud(run=f, now=NOW)
 assert [(x["n"], x["stale"], x["last"], x["pr"]) for x in rows] == [(140, False, "2026-11-26T11:45:00Z", pr["url"])], rows
 assert "--label" in f.calls[0][0] and "cloud" in f.calls[0][0]
-f = Fake(("issue list", 0, json.dumps([iss])), ("pr list", 0, "[]"), ("branches/lane/140", 0, "2026-11-26T11:55:00Z\n"))
+f = Fake(("issue list", 0, json.dumps([iss])), ("pr list", 0, "[]"),
+         ("graphql", 0, json.dumps({"data": {"repository": {"l140": {"target": {"committedDate": "2026-11-26T11:55:00Z"}}}}})))
 assert r.cloud(run=f, now=NOW)[0]["last"] == "2026-11-26T11:55:00Z"                       # no PR yet: the lane branch's last commit
+assert sum("graphql" in " ".join(map(str, c[0])) for c in f.calls) == 1 and not any("branches/lane" in " ".join(map(str, c[0])) for c in f.calls), "#911: one query, no REST call per lane"
+f = Fake(("graphql", 0, json.dumps({"data": {"repository": {"l1": {"target": {"committedDate": "d1"}}, "l2": None, "l3": {"target": {"committedDate": "d3"}}}}})))
+assert r.lane_dates([1, 2, 3], run=f) == {1: "d1", 3: "d3"} and len(f.calls) == 1 and r.lane_dates([], run=f) == {} and len(f.calls) == 1, "#911: ONE call for all lanes, none for no lanes"
+assert r.lane_dates([1], run=Fake(("graphql", 1, "boom"))) == {}
 assert r.cloud(run=Fake(("issue list", 1, "error")), now=NOW) == []
 print("ok cloud")
 
@@ -286,6 +299,17 @@ def boom(issue):
     return "DONE"
 L.serve(runs, boom, lambda k, res: out.append((k, res)), pid=4242, clock=lambda: clock["t"], sleep=fake_sleep, idle_s=30, start=lambda fn: fn())
 assert out[0][0] == 3 and out[0][1].startswith("BLOCKED: lanes error") and out[1] == (4, "DONE"), out
+# #1195: a TypeError from mixed old/new modules is retried once (not BLOCKED); a second one blocks; a real bug still blocks
+L.queue(runs, {"number": 8}); L.queue(runs, {"number": 9})
+calls, out = [], []
+def mixed(issue):
+    calls.append(issue["number"])
+    if issue["number"] == 8 and calls.count(8) == 1: raise TypeError("log_line() got an unexpected keyword argument 'saved'")
+    if issue["number"] == 9: raise TypeError("real bug")
+    return "DONE"
+L.serve(runs, mixed, lambda k, res: out.append((k, res)), pid=4242, clock=lambda: clock["t"], sleep=fake_sleep, idle_s=30, start=lambda fn: fn())
+assert (8, "DONE") in out and calls.count(8) == 2, (out, calls)
+assert calls.count(9) == 2 and [r for k, r in out if k == 9][0].startswith("BLOCKED: lanes error"), (out, calls)
 # a dead poller holds nothing (its lanes are free for recover / the observer)
 L.write_state(runs, 999, {5}); assert L.held(runs, alive) == set()
 L.write_state(runs, 4242, {5}); assert L.held(runs, alive) == {5}
@@ -328,3 +352,27 @@ s = r.start(7, "t", ".", run=_run2, effort="high")
 bgs = [" ".join(a) for a in ran if "--bg" in a]
 assert s["ok"] and len(bgs) == 2 and "--effort" in bgs[0] and "--effort" not in bgs[1], bgs
 print("ok remote effort")
+
+# #1237: a slow start (window empty at the first read) is waited for, never reported as 'no output'; a real error ends it at once
+_slept = []
+_reads = []
+def _slow(args, **k):
+    if "read" in args:
+        _reads.append(1)
+        return (0, CREATED if len(_reads) >= 4 else ("" if len(_reads) < 2 else "Starting cloud session...\n"))
+    return (0, "")
+s = r.start(8, "t", ".", run=_slow, sleep=_slept.append)
+assert s["ok"] and s["session"].startswith("session_") and len(_reads) == 4 and len(_slept) == 3, (s, len(_reads), _slept)
+_reads.clear(); _slept.clear()
+def _err(args, **k):
+    if "read" in args: _reads.append(1); return (0, "Error: Cloud session create failed: Request failed with status code 403\n")
+    return (0, "")
+s = r.start(8, "t", ".", run=_err, sleep=_slept.append)
+assert not s["ok"] and "403" in s["error"] and len(_reads) == 1 and not _slept, (s, _reads)
+_reads.clear(); _slept.clear()
+def _never(args, **k):
+    if "read" in args: _reads.append(1); return (0, "")
+    return (0, "")
+s = r.start(8, "t", ".", run=_never, sleep=_slept.append)
+assert not s["ok"] and s["error"] == "no output" and sum(_slept) >= r.START_WAIT_S, (s, sum(_slept))
+print("ok #1237 slow start")

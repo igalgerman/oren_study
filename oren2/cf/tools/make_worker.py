@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Bundle the website (index.html, manifest, icons) and the save API into one Pages _worker.js.
 Used for deploys where the asset-upload step is not available."""
-import base64,json,pathlib
+import base64,json,pathlib,sys
 d=pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0,str(d.parent))
+import kidname   # #791: the worker's own texts hold the kid-name tokens; filled like build_talents.py
+try: FORMS,KIND=kidname.forms()
+except RuntimeError as e: sys.exit('worker build stopped: '+str(e))
 pub=d/'public'
 html=(pub/'index.html').read_text(encoding='utf-8')
 man=(pub/'manifest.webmanifest').read_text(encoding='utf-8')
@@ -94,12 +98,12 @@ function heNum(t){if(!/\d/.test(t))return t;
   const nx=/^\s+([א-ת][א-ת׳"']*)/.exec(all.slice(off+x.length));const g=nx&&NG[nx[1]];
   const w=heNumWords(d,g==='m',!!g);return w==null?x:(pre||'')+w;});}
 '''
-SHOTSJS=r'''/* #462 session screenshots, the session review page and the weekly 'where Oren got stuck' digest (all on the #348 event log).
+SHOTSJS=r'''/* #462 session screenshots, the session review page and the weekly 'where the kid got stuck' digest (all on the #348 event log).
    A batch may carry sh:[{i,d}] = up to 8 small JPEG data URLs, each linked to event i of that session; they go into the SAME evlog row
    (columns sh = the JSON, si = their event ids, ns = how many): still one D1 write per batch. Caps: 30 per session and 100 per day, the
    oldest dropped (the pages show only those; the hourly prune clears rows with none left), deleted after 14 days.
    GET /api/log/review?day=YYYY-MM-DD = the day's sessions as timelines with their screenshots (owner only: the DIAG_KEY or LOG_READ_KEY (#675) as ?key=, the
-   x-admin-key header, or the cookie the page sets after one ?key= visit). GET /api/log/digest?days=7 = the 5 places Oren got stuck most
+   x-admin-key header, or the cookie the page sets after one ?key= visit). GET /api/log/digest?days=7 = the 5 places the kid got stuck most
    (wrong answers, 30 s silences, errors) as text with a screenshot link each (&fmt=json for JSON); same key. Never linked from the game. */
 const SHOT_SES=30,SHOT_DAY=100,SHOT_DAYS=14,SHOT_MAX=8,SHOT_LEN=60000,SHOT_RE=/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/;
 function shotClean(sh){if(!Array.isArray(sh))return [];const out=[],seen=new Set();
@@ -120,7 +124,7 @@ async function evAuth(req,u,env){const c=/(?:^|;\s*)dk=([^;]+)/.exec(req.headers
 const hx=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const hm=(t,tz,sec)=>new Date(t-tz*6e4).toISOString().slice(11,sec?19:16);
 const KL={ss:'session start',se:'session end',scr:'screen',mis:'mission opened',q:'question',ans:'answer',help:'help used',pop:'popup',err:'error',cerr:'console error',cwarn:'warning',idle:'no answer for 30 s',sync:'sync failed',retry:'retry'};
-const KHIDE=new Set(['tap','vis','lf','perf','au','voice']);
+const KHIDE=new Set(['tap','vis','lf','perf','au','voice','clip']);
 function evSessions(rows,day,now){const S={},Q=shotQuota(rows,now),ses=sid=>S[sid]||(S[sid]={sid,ev:[],shot:new Map(),tz:0});
  for(const r of rows){let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}const tz=+r.tz||0;
   for(const e of L){const t=+e.t||r.at;if(evDay(t,tz)!==day)continue;const x=ses(String(e.osid||r.sid));x.tz=tz;x.ev.push(Object.assign({},e,{t}));}
@@ -141,7 +145,7 @@ function reviewHtml(day,list,key){const ses=list.map(x=>'<section class="ses" id
   +x.ev.filter(e=>!KHIDE.has(e.k)||x.shot.has(e.i)).map(e=>{const d=x.shot.get(e.i),err=e.k==='err'||e.k==='cerr';
    return '<li class="k-'+hx(e.k)+(err?' err':'')+'" id="s'+hx(x.sid)+'-'+(e.i|0)+'"><time>'+hm(e.t,x.tz,1)+'</time><span class="s">'+hx(e.s||'')+'</span><b>'+hx(KL[e.k]||e.k)+'</b> '+evDetail(e)
     +(d?'<img alt="screenshot" src="'+d+'">':'')+'</li>';}).join('')+'</ol></section>').join('');
- return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Oren sessions '+hx(day)+'</title><style>'+RCSS+'</style><main>'
+ return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>{{KID_NAME_EN}} sessions '+hx(day)+'</title><style>'+RCSS+'</style><main>'
   +'<h1>Sessions</h1><form method="get"><input type="date" name="day" value="'+hx(day)+'">'+(key?'<input type="hidden" name="key" value="'+hx(key)+'">':'')+'<button>Show</button></form>'
   +(ses||'<p class="none">No sessions on this day.</p>')+'</main></html>';}
 const HTMLH={'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff'};
@@ -151,7 +155,7 @@ async function evReview(req,env,u){if(!(await evAuth(req,u,env)))return new Resp
  const t=Date.parse(day+'T00:00:00Z');const rows=((await env.DB.prepare('SELECT id,sid,at,tz,ev,sh,ns FROM evlog WHERE at>=? AND at<? ORDER BY id').bind(t-864e5,t+2*864e5).all()).results)||[];
  const key=u.searchParams.get('key')||'',hd=Object.assign({},HTMLH);if(key)hd['set-cookie']='dk='+encodeURIComponent(key)+'; Path=/api/log; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax';
  return new Response(reviewHtml(day,evSessions(rows,day,now),key),{headers:hd});}
-/* the places Oren got stuck most: a mission (or a screen) scored by wrong answers + 2 x silences + 3 x errors */
+/* the places the kid got stuck most: a mission (or a screen) scored by wrong answers + 2 x silences + 3 x errors */
 function evDigest(rows,days,now,origin){const from=now-days*864e5,P={},E=new Map(),Q=shotQuota(rows,now);
  for(const r of rows){let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}const tz=+r.tz||0;
   for(const e of L){const t=+e.t||r.at;if(t<from)continue;const place=String(e.m||e.s||'?'),sid=String(e.osid||r.sid);
@@ -162,7 +166,7 @@ function evDigest(rows,days,now,origin){const from=now-days*864e5,P={},E=new Map
  const top=Object.values(P).map(p=>{p.score=p.wrong+2*p.silence+3*p.errors;const s=p._sh.sort((a,b)=>((b.k==='ans'||b.k==='idle'||b.k==='err')-(a.k==='ans'||a.k==='idle'||a.k==='err'))||b.t-a.t)[0];
   p.shot=s?origin+'/api/log/review?day='+s.day+'#s'+s.sid+'-'+s.i:null;delete p._sh;return p;}).filter(p=>p.score>0).sort((a,b)=>b.score-a.score).slice(0,5);
  return top;}
-const digestText=(top,days)=>'Where Oren got stuck most (last '+days+' days)\n'+(top.length?top.map((p,k)=>(k+1)+'. '+p.place+' - '+p.wrong+' wrong, '+p.silence+' silences (30 s), '+p.errors+' errors - '+(p.shot||'no screenshot')).join('\n'):'nothing yet')+'\n';
+const digestText=(top,days)=>'Where {{KID_NAME_EN}} got stuck most (last '+days+' days)\n'+(top.length?top.map((p,k)=>(k+1)+'. '+p.place+' - '+p.wrong+' wrong, '+p.silence+' silences (30 s), '+p.errors+' errors - '+(p.shot||'no screenshot')).join('\n'):'nothing yet')+'\n';
 async function evDigestReq(req,env,u){if(!(await evAuth(req,u,env)))return J({error:'unauthorized'},401);if(!env.DB)return J({error:'no db'},503);await evInit(env);
  const now=Date.now(),days=Math.max(1,Math.min(30,Math.round(+u.searchParams.get('days')||7)));
  const rows=((await env.DB.prepare('SELECT id,sid,at,tz,ev,si,ns FROM evlog WHERE at>=? ORDER BY id').bind(now-(days+1)*864e5).all()).results)||[];
@@ -190,7 +194,7 @@ async function kvGet(env,k,type){
  if(o!=null){try{await dbPut(env,k,o);}catch(e){}return type==='json'?JSON.parse(o):o;}
  return null;}
 async function kvPut(env,k,v,o){if(!env.DB)return env.SAVES.put(k,v,o);return dbPut(env,k,v);}
-/* #612: the newest save failure Oren's device reported in its event log (meta sf:<family>, written only when a save fails);
+/* #612: the newest save failure the kid's device reported in its event log (meta sf:<family>, written only when a save fails);
    GET /api/save sends it as x-sync-fail, so the parent's panel can say "no update from the game since HH:MM" (save.upT is older) */
 async function sfGet(env,id){if(!env.DB)return 0;try{await dbInit(env);const r=await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind('sf:'+id).first();return r?+r.v||0:0;}catch(e){return 0;}}
 async function sfPut(env,id,ev){const t=Math.max(0,...ev.filter(e=>e.k==='sync'&&e.kid===1).map(e=>+e.t||0));if(!t)return;
@@ -352,7 +356,7 @@ function f(k,b){F=k;document.querySelectorAll('.f button').forEach(x=>x.classLis
 function pl(i){const x=D[i];if(a)a.pause();a=new Audio('/api/tts?t='+encodeURIComponent(x.t)+'&v='+(x.v||'he-IL-Chirp3-HD-Kore')+'&r='+(x.r||0.9));a.play();}draw();</script></html>`;
   return new Response(html,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});}
  if(u.pathname==='/api/tts/check'){/* diagnose: what the game sends vs with nikud vs browser voice, with timing */
-  const S=[['בארץ הבלוקים, כל המספרים חיו בשלום.','בְּאֶרֶץ הַבְּלוֹקִים, כָּל הַמִּסְפָּרִים חָיוּ בְּשָׁלוֹם.'],['שלום אורן! מה בא לך היום?','שָׁלוֹם אוֹרֶן! מָה בָּא לְךָ הַיּוֹם?'],['כל הכבוד! עשית את זה בעצמך.','כָּל הַכָּבוֹד! עָשִׂיתָ אֶת זֶה בְּעַצְמְךָ.'],['כמה זה שבע ועוד חמש?','כַּמָּה זֶה שֶׁבַע וְעוֹד חָמֵשׁ?']];
+  const S=[['בארץ הבלוקים, כל המספרים חיו בשלום.','בְּאֶרֶץ הַבְּלוֹקִים, כָּל הַמִּסְפָּרִים חָיוּ בְּשָׁלוֹם.'],['שלום {{KID_NAME}}! מה בא לך היום?','שָׁלוֹם {{KID_NAME_NIKUD}}! מָה בָּא לְךָ הַיּוֹם?'],['כל הכבוד! עשית את זה בעצמך.','כָּל הַכָּבוֹד! עָשִׂיתָ אֶת זֶה בְּעַצְמְךָ.'],['כמה זה שבע ועוד חמש?','כַּמָּה זֶה שֶׁבַע וְעוֹד חָמֵשׁ?']];
   const html=`<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>בדיקת קול</title><style>body{font-family:system-ui,Arial;margin:0;padding:16px;background:#f6f2e8}main{max-width:560px;margin:auto}h1{font-size:22px}.c{background:#fff;border-radius:12px;padding:12px;margin:10px 0}.c p{font-size:18px;margin:0 0 8px}button{font-size:16px;padding:10px 12px;border:0;border-radius:10px;color:#fff;margin:4px;cursor:pointer}.a{background:#3a8fc4}.b{background:#4fbf63}.br{background:#888}small{color:#666;display:block;margin-top:4px}</style><main><h1>בדיקת קול — מה שמעת במשחק?</h1><p>לכל משפט 3 כפתורים. תגיד לי איזה מהם דומה למה ששמעת במשחק, ואיזה הכי טוב.</p>${S.map((x,i)=>`<div class="c"><p>${x[1]}</p><button class="a" onclick="g(${i},0,this)">א · Kore כמו במשחק</button><button class="b" onclick="g(${i},1,this)">ב · Kore עם ניקוד</button><button class="br" onclick="br(${i})">ג · קול הדפדפן</button><small id="t${i}"></small></div>`).join('')}</main>
 <script>const S=${JSON.stringify(S)};let a;function g(i,k,b){if(a)a.pause();speechSynthesis.cancel();const t0=performance.now();a=new Audio('/api/tts?t='+encodeURIComponent(S[i][k])+'&v=he-IL-Chirp3-HD-Kore&r=0.9');a.onplaying=()=>{document.getElementById('t'+i).textContent='התחיל אחרי '+((performance.now()-t0)/1000).toFixed(1)+' שניות';};a.onerror=()=>{document.getElementById('t'+i).textContent='שגיאה';};a.play();}
 function br(i){if(a)a.pause();speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(S[i][0]);u.lang='he-IL';u.rate=.92;speechSynthesis.speak(u);document.getElementById('t'+i).textContent='זה קול הדפדפן (הגיבוי)';}</script></html>`;
@@ -367,19 +371,19 @@ function play(v,i,b){if(a)a.pause();document.querySelectorAll('.pl').forEach(x=>
 F.forEach(v=>S.forEach((x,i)=>fetch(url(v,i))));
 m.innerHTML='<h1>גמר: 3 קולות</h1><div class="st">השמות מוסתרים. שמע כל קול בסיפור ארוך ובעידוד, כמו במשחק אמיתי, ובחר אחד.</div>'+L.map((v,n)=>'<div class="c"><h2>קול '+'אבג'[n]+'</h2>'+S.map((x,i)=>'<button class="big pl" data-n="'+n+'" data-i="'+i+'">▶ '+x[0]+'</button>').join('')+'<button class="big ch" data-n="'+n+'">זה הקול</button></div>').join('');
 m.querySelectorAll('.pl').forEach(b=>b.onclick=()=>play(L[b.dataset.n],+b.dataset.i,b));
-m.querySelectorAll('.ch').forEach(b=>b.onclick=()=>{if(a)a.pause();m.innerHTML='<h1>בחרת:</h1><div class="w">'+L[b.dataset.n]+'</div><p>כתוב לי את השם בצ׳אט.</p><p>אם אתה מתלבט בין שניים, השמע את שניהם לאורן ותן לו לבחור.</p><button class="big pl" onclick="location.reload()">להתחיל מחדש</button>';});
+m.querySelectorAll('.ch').forEach(b=>b.onclick=()=>{if(a)a.pause();m.innerHTML='<h1>בחרת:</h1><div class="w">'+L[b.dataset.n]+'</div><p>כתוב לי את השם בצ׳אט.</p><p>אם אתה מתלבט בין שניים, השמע את שניהם {{KID_NAME|ל}} ותן לו לבחור.</p><button class="big pl" onclick="location.reload()">להתחיל מחדש</button>';});
 </script></html>`;
   return new Response(html,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});}
  if(u.pathname==='/api/tts/final'){/* blind "which is nicer, A or B" process: the winner stays, a new voice challenges it */
   const F=['Sulafat','Leda','Achernar','Despina','Aoede','Laomedeia','Kore'];
-  const S=['שלום אורן! היום נצא יחד למסע בממלכת המספרים. מוכן?','כמה זה שבע ועוד חמש? נסה לספור על האצבעות.','החתול הקטן ישן על הכיסא, ואז קפץ אל החלון.'];
+  const S=['שלום {{KID_NAME}}! היום נצא יחד למסע בממלכת המספרים. מוכן?','כמה זה שבע ועוד חמש? נסה לספור על האצבעות.','החתול הקטן ישן על הכיסא, ואז קפץ אל החלון.'];
   const html=`<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>בחירת קול</title><style>body{font-family:system-ui,Arial;margin:0;padding:16px;background:#f6f2e8;text-align:center}main{max-width:520px;margin:auto}h1{font-size:24px;margin:8px 0}.st{color:#666;font-size:16px}.s{background:#fff;border-radius:12px;padding:12px;margin:14px 0;font-size:18px}.pair{display:flex;gap:12px}.pair>div{flex:1;background:#fff;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}.big{font-size:22px;padding:14px;border:0;border-radius:12px;cursor:pointer;color:#fff}.pl{background:#3a8fc4}.ch{background:#4fbf63}.pl.on{background:#f5a623}h2{margin:0;font-size:22px}.w{font-size:34px;font-weight:900;color:#2e7d32}.lnk{background:none;border:0;color:#3a8fc4;font-size:16px;text-decoration:underline;cursor:pointer;margin-top:12px}</style><main id="m"></main>
 <script>const F=${JSON.stringify(F)},S=${JSON.stringify(S)};let champ=F[0],k=1,a,hist=[];const m=document.getElementById('m');
 function url(v,i){return '/api/tts?t='+encodeURIComponent(S[i])+'&v=he-IL-Chirp3-HD-'+v+'&r=0.9';}
 function play(v,i,b){if(a)a.pause();document.querySelectorAll('.pl').forEach(x=>x.classList.remove('on'));if(b)b.classList.add('on');a=new Audio(url(v,i));a.onended=()=>b&&b.classList.remove('on');a.play();}
 F.forEach(v=>S.forEach((x,i)=>fetch(url(v,i))));/* warm up so every button plays at once */
 function step(){if(k>=F.length)return done();const ch=F[k],i=(k-1)%%3;const L=Math.random()<.5?[champ,ch]:[ch,champ];
-  m.innerHTML='<h1>איזה קול יותר נעים לאורן?</h1><div class="st">שלב '+k+' מתוך '+(F.length-1)+' · השמות מוסתרים כדי לבחור רק לפי האוזן</div><div class="s">'+S[i]+'</div><div class="pair">'+L.map((v,n)=>'<div><h2>קול '+'אב'[n]+'</h2><button class="big pl" data-n="'+n+'">▶ השמעה</button><button class="big ch" data-n="'+n+'">זה יותר טוב</button></div>').join('')+'</div>'+(hist.length?'<button class="lnk" id="bk">חזרה שלב אחד</button>':'');
+  m.innerHTML='<h1>איזה קול יותר נעים {{KID_NAME|ל}}?</h1><div class="st">שלב '+k+' מתוך '+(F.length-1)+' · השמות מוסתרים כדי לבחור רק לפי האוזן</div><div class="s">'+S[i]+'</div><div class="pair">'+L.map((v,n)=>'<div><h2>קול '+'אב'[n]+'</h2><button class="big pl" data-n="'+n+'">▶ השמעה</button><button class="big ch" data-n="'+n+'">זה יותר טוב</button></div>').join('')+'</div>'+(hist.length?'<button class="lnk" id="bk">חזרה שלב אחד</button>':'');
   m.querySelectorAll('.pl').forEach(b=>b.onclick=()=>play(L[b.dataset.n],i,b));m.querySelectorAll('.ch').forEach(b=>b.onclick=()=>{hist.push(champ);champ=L[b.dataset.n];k++;step();});
   const bk=document.getElementById('bk');if(bk)bk.onclick=()=>{champ=hist.pop();k--;step();};}
 function done(){m.innerHTML='<h1>הקול שבחרת:</h1><div class="w">'+champ+'</div><p>האזן לו עוד פעם בשלושת המשפטים:</p>'+S.map((x,i)=>'<button class="big pl" style="width:100%%;margin:6px 0" data-i="'+i+'">▶ '+['סיפור','תרגיל','קריאה'][i]+'</button>').join('')+'<p>אם הוא מתאים, כתוב לי בצ׳אט: <b>'+champ+'</b></p><button class="lnk" id="re">להתחיל מחדש</button>';
@@ -387,7 +391,7 @@ function done(){m.innerHTML='<h1>הקול שבחרת:</h1><div class="w">'+champ
 step();</script></html>`;
   return new Response(html,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});}
  if(u.pathname==='/api/tts/page'){const r=await fetch('https://texttospeech.googleapis.com/v1/voices?languageCode=he-IL',{headers:{'x-goog-api-key':env.GOOGLE_TTS_KEY}});const j=await r.json();
-  const T='שלום אורן! היום נלמד יחד. החתול ישן על הכיסא. כמה זה שלוש ועוד ארבע? נכון, שבע!';
+  const T='שלום {{KID_NAME}}! היום נלמד יחד. החתול ישן על הכיסא. כמה זה שלוש ועוד ארבע? נכון, שבע!';
   const vs=(j.voices||[]).filter(v=>/Chirp3-HD|Wavenet/.test(v.name)).sort((a,b)=>(a.ssmlGender>b.ssmlGender?-1:1)||a.name.localeCompare(b.name));
   const row=v=>`<div class="r" data-v="${v.name}"><button onclick="p('${v.name}',this)">▶</button><b>${v.name.replace('he-IL-','').replace('Chirp3-HD-','')}</b><span>${v.ssmlGender==='MALE'?'גבר':'אישה'} · ${/Chirp3/.test(v.name)?'חדש':'WaveNet'}${v.name==='he-IL-Wavenet-D'?' · גבר 2':''}</span><i class="st">${[1,2,3,4,5].map(n=>`<a onclick="rate('${v.name}',${n})" data-n="${n}">★</a>`).join('')}</i></div>`;
   const html=`<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>בחירת קול</title><style>body{font-family:system-ui,Arial;margin:16px;background:#f6f2e8}h1{font-size:22px}.r{display:flex;gap:12px;align-items:center;background:#fff;margin:6px 0;padding:8px 12px;border-radius:10px}button{font-size:20px;width:48px;height:40px;border:0;border-radius:8px;background:#4fbf63;color:#fff;cursor:pointer}b{min-width:120px}span{color:#666;min-width:110px}.st{margin-inline-start:auto;font-style:normal;white-space:nowrap}.st a{font-size:26px;color:#ccc;cursor:pointer;padding:0 2px}.st a.on{color:#f5b400}#sum{background:#fff;border-radius:10px;padding:12px;margin-top:16px}#sum textarea{width:100%%;height:120px;font-size:14px;direction:rtl}#sum button{width:auto;padding:0 16px;font-size:16px}@media(max-width:600px){.r{flex-wrap:wrap}.st{width:100%%}}</style>
@@ -422,7 +426,7 @@ function enPage(){const F=['Kore','Leda','Sulafat','Aoede','Achernar','Despina']
 function url(v,i){return '/api/tts?t='+encodeURIComponent(S[i])+'&v=en-US-Chirp3-HD-'+v+'&r=0.85';}
 function play(v,i,b){if(a)a.pause();document.querySelectorAll('.pl').forEach(x=>x.classList.remove('on'));if(b)b.classList.add('on');a=new Audio(url(v,i));a.onended=()=>b&&b.classList.remove('on');a.play();}
 function step(){if(k>=F.length)return done();const ch=F[k],i=(k-1)%%3;const L=Math.random()<.5?[champ,ch]:[ch,champ];L.forEach(v=>fetch(url(v,i)));
-  m.innerHTML='<h1>איזה קול באנגלית יותר נעים לאורן?</h1><div class="st">שלב '+k+' מתוך '+(F.length-1)+' · השמות מוסתרים כדי לבחור רק לפי האוזן</div><div class="s">'+S[i]+'</div><div class="pair">'+L.map((v,n)=>'<div><h2>קול '+'אב'[n]+'</h2><button class="big pl" data-n="'+n+'">▶ השמעה</button><button class="big ch" data-n="'+n+'">זה יותר טוב</button></div>').join('')+'</div>'+(hist.length?'<button class="lnk" id="bk">חזרה שלב אחד</button>':'');
+  m.innerHTML='<h1>איזה קול באנגלית יותר נעים {{KID_NAME|ל}}?</h1><div class="st">שלב '+k+' מתוך '+(F.length-1)+' · השמות מוסתרים כדי לבחור רק לפי האוזן</div><div class="s">'+S[i]+'</div><div class="pair">'+L.map((v,n)=>'<div><h2>קול '+'אב'[n]+'</h2><button class="big pl" data-n="'+n+'">▶ השמעה</button><button class="big ch" data-n="'+n+'">זה יותר טוב</button></div>').join('')+'</div>'+(hist.length?'<button class="lnk" id="bk">חזרה שלב אחד</button>':'');
   m.querySelectorAll('.pl').forEach(b=>b.onclick=()=>play(L[b.dataset.n],i,b));m.querySelectorAll('.ch').forEach(b=>b.onclick=()=>{hist.push(champ);champ=L[b.dataset.n];k++;step();});
   const bk=document.getElementById('bk');if(bk)bk.onclick=()=>{champ=hist.pop();k--;step();};}
 function done(){S.forEach((x,i)=>fetch(url(champ,i)));m.innerHTML='<h1>הקול שבחרת:</h1><div class="w">'+champ+'</div><p>האזן לו עוד פעם בשלושת המשפטים:</p>'+S.map((x,i)=>'<button class="big pl" style="width:100%%;margin:6px 0" data-i="'+i+'">▶ '+N[i]+'</button>').join('')+'<p>אם הוא מתאים, כתוב לי בצ׳אט: <b>'+champ+'</b></p><button class="lnk" id="re">להתחיל מחדש</button>';
@@ -585,11 +589,17 @@ async function list(req,env){
  let L;try{L=await req.json();if(!Array.isArray(L)||L.length>QMAX)throw 0;}catch(e){return J({error:'bad request'},400);}
  const seen=new Set();L=L.map(qClean).filter(c=>c!=null&&!seen.has(qId(c))&&seen.add(qId(c)));await kvPut(env,'ttsall',JSON.stringify(L));return J({ok:true,n:L.length});}
 /*MCP_PART*/
+/*CONSOLE_PART*/
+/*GHHOOK_PART*/
 export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathname;
  if(ctx&&ctx.waitUntil&&(p==='/'||p==='/index.html'||p.startsWith('/api/save/')))ctx.waitUntil(qRun(env).catch(()=>{}));
  if(p==='/sw.js')return new Response(SW,{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-cache'}});
  if(p.startsWith('/api/tts'))return tts(req,env,u).catch(e=>J({ok:false,why:String(e&&e.message||e).slice(0,200)},503));/* a failing KV write (daily limit) used to be Cloudflare error 1101 */
  if(p==='/api/log'||p.startsWith('/api/log/'))return evlog(req,env,u).catch(e=>J({error:'log',why:String(e&&e.message||e).slice(0,200)},503));
+ if(p==='/mcp'||p.startsWith('/oauth/')||p.startsWith('/.well-known/oauth-'))return consoleMcp(req,env,u).catch(e=>J({error:'console'},503));/* #885 owner console in the Claude chat */
+ if(p==='/api/gh-webhook'||p==='/api/gh-events')return ghHookApi(req,env,u).catch(e=>J({error:'ghhook'},503));/* #1110 */
+ if(p.startsWith('/api/console/'))return consoleApi(req,env,u).catch(e=>J({error:'console'},503));
+ if(p==='/console'||p==='/console/'||p==='/console.webmanifest')return conPage(p);/* #873 the owner console page (the read key opens the data, the page itself is only html) */
  if(p==='/api/mcp')return mcp(req,env).catch(e=>J({error:'mcp'},503));
  if(p==='/api/diag')return diag(req,env,u).catch(e=>J({error:'diag',why:String(e&&e.message||e).slice(0,200)},503));
  const m=/^\\/api\\/save\\/([^/]+)$/.exec(p);if(m)return api(req,env,m[1]);
@@ -599,6 +609,9 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  return new Response('Not found',{status:404});}};
 '''%(json.dumps(html,ensure_ascii=False),json.dumps(LISTEN,ensure_ascii=False),NUMJS,SHOTSJS,json.dumps(man,ensure_ascii=False),json.dumps(sw,ensure_ascii=False),i192,i512)
 js=js.replace('/*MCP_PART*/',(d/'tools'/'mcp_part.js').read_text(encoding='utf-8'))
+js=js.replace('/*CONSOLE_PART*/',(d/'tools'/'console_part.js').read_text(encoding='utf-8').replace('/*CONSOLE_PAGE*/','const CON_PAGE='+json.dumps((d/'tools'/'console_page.html').read_text(encoding='utf-8'),ensure_ascii=False)+';'))
+js=js.replace('/*GHHOOK_PART*/',(d/'tools'/'ghhook_part.js').read_text(encoding='utf-8'))
+js=kidname.fill(js,FORMS)
 out=d/'dist';out.mkdir(exist_ok=True)
 (out/'_worker.js').write_text(js,encoding='utf-8')
 print('worker',len(js.encode()))

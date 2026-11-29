@@ -197,3 +197,10 @@ assert N.playlog_if_due(logs.append, now=d27(23), run=fake_run) is None and len(
 assert N.playlog_if_due(logs.append, now=d27(24 + 2), run=fake_run) == 0 and runs[-1][-1] == "2026-11-27"   # next day: yesterday
 assert any("archived" in l for l in logs), logs
 print("ok #641 nightly playlog archive")
+
+# #994: the night report carries the day's voice counts (made / missing / bad)
+_t = "12 of 8500 kid sentences have no recording yet · voice 2026-11-28: made 400 · missing 12 · bad 3"
+assert N.voice_line(lambda: {"n": 12, "text": _t}) == "Voice recordings: " + _t
+assert N.voice_line(lambda: None) == "" and N.voice_line(lambda: {"n": 1, "text": "1 of 2 kid sentences have no recording yet"}) == ""
+def _boom(): raise RuntimeError("x")
+assert N.voice_line(_boom) == ""

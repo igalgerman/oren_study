@@ -1,4 +1,4 @@
-// The day's path: "what do you feel like today?" choice, something else, together time (parent and Oren initiated),
+// The day's path: "what do you feel like today?" choice, something else, together time (parent and the kid initiated),
 // real-world missions, fewer rewards, the first-time tour, family merge of the new save keys.
 const L = require('./lib');
 const {chromium}=require('playwright');const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -19,7 +19,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.evaluate(()=>{const st=window.TAL.S().set;st.hide.lab=1;st.hide.art=1;st.offA=st.offA||{};st.offA['read-pw']=1;window.TAL.S().last={id:'write-trace',d:'2000-01-01'};});await home();await sleep(300);
  const c=await p.evaluate(()=>({cards:document.querySelectorAll('#sHome .dchoice .dcard').length,cont:document.querySelectorAll('#sHome .dcard.cont').length,more:!!document.querySelector('#sHome .dmore'),big:!!document.querySelector('#sHome .bigbtn.huge'),bub:document.querySelector('#sHome .hbub2').textContent,doors:document.querySelectorAll('#sHome .doors2 .door').length}));
  ok('home asks "what do you feel like today?" with 3 cards + something else; the doors live inside "something else"',c.cards===3&&c.more&&!c.big&&c.bub.includes('מָה בָּא לְךָ הַיּוֹם')&&c.doors===0,JSON.stringify(c));
- ok('one card continues where Oren stopped',c.cont===1);
+ ok('one card continues where the kid stopped',c.cont===1);
  await p.evaluate(()=>{const d=window.TAL.S().daily;d.o=['explore','math','readg','create','calm'];});await home();await sleep(200);
  await p.locator('#sHome .dcard:not(.cont)').first().click();await sleep(300);
  const d1=await p.evaluate(()=>{const T=window.TAL,d=T.S().daily;const off=new Set(['lab','art']);return {t:d.t,ch:d.ch,bad:d.t.filter(id=>T.ACT[id]&&(off.has(T.ACT[id].b.id)||id==='read-pw')).length,inDom:d.t.filter(id=>T.ACT[id]&&T.GROUPS.find(g=>g.id==='explore').ids.includes(T.ACT[id].b.id)).length,dom:T.S().dom,path:document.querySelectorAll('#sHome .tpath .tstep2').length,go:!!document.querySelector('#sHome .bigbtn.huge')};});
@@ -37,7 +37,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('something else: math, the doors with something in them + together (no building list)',o.names.length===exp&&o.names.length<=6&&!o.names.some(n=>/מַעְבָּדָה|אָמָּנוּת/.test(n))&&o.names.some(n=>n.includes('אַבָּא')),JSON.stringify(o.names));
  await p.locator('#sTal .dall .dcard',{hasText:'אַבָּא'}).click();await sleep(300);
  const d3=await p.evaluate(()=>{const d=window.TAL.S().daily;return {t:d.t,ch:d.ch,lead:window.TAL.TOG.find(a=>'tog:'+a.k===d.t[0]).lead};});
- ok('"together" from something else: an Oren-led together step + 2 surprises + the English scene (#424)',d3.ch==='tog'&&/^tog:/.test(d3.t[0])&&d3.lead===1&&d3.t.length===4&&d3.t[3]==='en-day',JSON.stringify(d3));
+ ok('"together" from something else: a kid-led together step + 2 surprises + the English scene (#424)',d3.ch==='tog'&&/^tog:/.test(d3.t[0])&&d3.lead===1&&d3.t.length===4&&d3.t[3]==='en-day',JSON.stringify(d3));
  // --- together screen (#657: the pick opens it at once) ---
  ok('#657 something else: a pick opens that topic at once (the together screen, no home stop)',await p.locator('#sTal .tspec').count()===1&&await p.locator('#sHome').isHidden());
  const ts=await p.evaluate(()=>({kid:document.querySelector('#sTal .tspec .lsent').textContent,par:document.querySelector('#sTal .tpar').textContent,btn:[...document.querySelectorAll('#sTal .tspec .bigbtn')].map(b=>b.textContent)}));
@@ -63,7 +63,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.locator('#ov .togp .pchip',{hasText:'דו-קרב'}).click();await sleep(300);
  const d4=await p.evaluate(()=>{const d=window.TAL.S().daily;const nx=d.done.findIndex(x=>!x);return {next:d.t[nx],nx,home:!document.querySelector('#sHome').hidden,cur:(document.querySelector('#sHome .tstep2.cur')||{}).className};});
  ok('"I have time now" inserts 🤝 as the NEXT step and returns home',d4.next==='tog:duel'&&d4.nx===nx0&&d4.home&&/tog/.test(d4.cur||''),JSON.stringify(d4));
- // --- Oren-initiated: after the path the friend suggests time together ---
+ // --- kid-initiated: after the path the friend suggests time together ---
  await p.evaluate(()=>{const d=window.TAL.S().daily;d.t=d.t.filter(x=>!/^tog:/.test(x));d.done=d.t.map(()=>1);d.claimed=0;d.sg=0;window.OREN.showMap();});await sleep(200);
  ok('end of path: the story ending, no prize',await p.locator('#sHome .bigbtn.huge',{hasText:'סוֹף הַסִּפּוּר'}).count()===1&&!/פְּרָס/.test(await p.textContent('#sHome')));
  const g0=await p.evaluate(()=>{window.OREN.save.gems=0;return 0;});/* #391: no gems, so no ship choice before the friend's suggestion */
@@ -73,7 +73,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('the friend suggests playing with a parent',(await p.textContent('#ov')).includes('רוֹצֶה לְשַׂחֵק עִם אַבָּא אוֹ אִמָּא'));
  await p.locator('#ov .bigbtn',{hasText:'זְמַן'}).click();await sleep(300);
  const d5=await p.evaluate(()=>{const T=window.TAL,d=T.S().daily;const nx=d.done.findIndex(x=>!x);const a=T.TOG.find(x=>'tog:'+x.k===d.t[nx]);return {id:d.t[nx],lead:a&&a.lead,go:!!document.querySelector('#sHome .bigbtn.huge')};});
- ok('yes adds an Oren-led 🤝 step',/^tog:/.test(d5.id||'')&&d5.lead===1&&d5.go,JSON.stringify(d5));
+ ok('yes adds a kid-led 🤝 step',/^tog:/.test(d5.id||'')&&d5.lead===1&&d5.go,JSON.stringify(d5));
  await p.evaluate(()=>{const d=window.TAL.S().daily;d.done=d.t.map(()=>1);window.OREN.showMap();});await sleep(200);
  await p.locator('#sHome .bigbtn.huge').click({force:true}).catch(()=>{});await sleep(200);ok('suggestion only once a day',!(await p.evaluate(()=>!!document.querySelector('#ov')&&!document.querySelector('#ov').hidden&&document.querySelector('#ov').textContent.includes('רוֹצֶה לְשַׂחֵק'))));
  await p.evaluate(()=>{document.querySelector('#ov').hidden=true;});
@@ -96,7 +96,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('#426 no badges earned, no toast',await p.evaluate(()=>window.__toasts===0&&!Object.keys(window.TAL.S().bdg||{}).length));
  await p.evaluate(()=>window.TAL_arcade(window.OREN.showMap));await sleep(200);
  ok('arcade has no tickets or prize shop',await p.locator('.prize,.tkbig').count()===0&&await p.evaluate(()=>window.__arc.state().tickets===undefined));
- // --- #424 one short English scene per daily path (5 cards, letters and sounds first), at most one a day unless Oren picks English himself ---
+ // --- #424 one short English scene per daily path (5 cards, letters and sounds first), at most one a day unless the kid picks English himself ---
  {const en=await p.evaluate(()=>{const T=window.TAL,O=window.OREN,isEn=x=>T.ACT[x]&&T.ACT[x].b.id==='eng',r={};document.querySelector('#ov').hidden=true;delete T.S().set.plan;
     const day=dm=>{delete T.S().daily;T.chooseDay(dm);return T.S().daily.t.slice();};
     for(const dm of ['math','explore','readg','create']){const t=day(dm);r[dm]={sc:t.filter(x=>x==='en-day').length,en:t.filter(isEn).length};}
@@ -109,7 +109,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   const dms=['math','explore','readg','create'];
   ok('#424 every daily path has exactly one English step: the short English scene',dms.every(k=>en[k].sc===1&&en[k].en===1),JSON.stringify(en));
   ok('#424 a second path the same day adds no second English',en.again.sc===1&&en.again.en===1&&en.kept,JSON.stringify(en.again));
-  ok('#424 when Oren picks English himself, his choice is the English (no extra scene)',en.own.sc===0&&en.own.en>=1,JSON.stringify(en.own));
+  ok('#424 when the kid picks English himself, his choice is the English (no extra scene)',en.own.sc===0&&en.own.en>=1,JSON.stringify(en.own));
   ok('#424 English off for the kid: no English scene',en.off===0,String(en.off));
   ok('#424 the scene is not a card in the English building, not a random pick; name with nikud, in pregen',!en.inBuilding&&!en.inPool&&/[ְ-ּ]/.test(en.name||'')&&en.pregen,JSON.stringify(en));
   // play the scene from the path: 5 cards, letters and sounds before words, then the step is done
@@ -169,6 +169,52 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   ok('ship: saved and restored on reload',rs.s.n===2&&rs.s.x.length===1&&rs.shp===2&&rs.shx===1,JSON.stringify(rs));await ctx2.close();
   const mg=await p.evaluate(()=>{const O=window.OREN;O.mergeIn({v:4,t:(+O.save.t||0)+1e6,ship:{n:5,x:['fish'],d:'2000-01-02'}});return window.SHIP.get().n;});
   ok('ship: family merge takes the newest save',mg===5,String(mg));}
+ // --- #664 the bag: 12 artifacts won at the end of the path (one per two ship pieces), one tap uses one, the effect shows at once on home ---
+ {const W=require('./walk');
+  await p.evaluate(()=>{const O=window.OREN;delete O.save.bag;delete O.save.ship;window.__said=[];const sy=O.say;if(!window.__bagSay){window.__bagSay=1;O.say=(t,...a)=>{window.__said.push(String(t||''));return sy.call(O,t,...a);};}document.querySelector('#ov').hidden=true;O.showMap();});await sleep(200);
+  ok('bag: 12 artifacts, each with a name, an effect and a line',await p.evaluate(()=>{const A=window.BAG.ARTS;return A.length===12&&new Set(A.map(a=>a.id)).size===12&&A.every(a=>a.e&&a.n&&a.t&&a.m);}));
+  ok('bag: no artifact yet -> no bag button on home',await p.locator('#sHome .bgbtn').count()===0);
+  const old=await p.evaluate(()=>{const O=window.OREN,r=[];for(const v of [undefined,'x',{h:'a',fx:5},null,{h:['nope','lamp','lamp'],fx:{id:'hat',d:'x'}}]){if(v===undefined)delete O.save.bag;else O.save.bag=v;O.showMap();r.push(Array.isArray(window.BAG.get().h)&&!window.BAG.fxNow());}return {r,h:window.BAG.get().h};});
+  ok('bag: an old or broken save is an empty (or cleaned) bag, no crash',old.r.every(Boolean)&&old.h.length===1&&old.h[0]==='lamp',JSON.stringify(old));
+  await p.evaluate(()=>{delete window.OREN.save.bag;delete window.OREN.save.ship;});
+  const fin=async()=>{await p.evaluate(()=>{const T=window.TAL,O=window.OREN;delete T.S().daily;T.chooseDay('math');const d=T.S().daily;d.done=d.t.map(()=>1);d.sg=1;O.save.gems=0;document.querySelector('#ov').hidden=true;O.showMap();});await sleep(150);
+    await p.locator('#sHome .bigbtn.huge',{hasText:'סוֹף הַסִּפּוּר'}).click({force:true});await sleep(250);};
+  await fin();
+  const w1=await p.evaluate(()=>({h:window.BAG.get().h,card:!!document.querySelector('#ov .qwin .bgnew'),txt:(document.querySelector('#ov .qwin .bgnew')||{}).textContent,said:window.__said.join('|')}));
+  ok('bag: the first path wins artifact 1, shown with a small surprise (gift box + pop) and spoken',w1.h.join()==='lamp'&&w1.card&&w1.txt.includes('פָּנָס קֶסֶם')&&w1.said.includes('חֵפֶץ חָדָשׁ בַּתִּיק'),JSON.stringify(w1).slice(0,300));
+  await p.locator('#ov .bigbtn').click();await sleep(250);
+  await p.evaluate(()=>{window.OREN.save.ship.d='2000-01-01';});await fin();
+  ok('bag: the second path (ship piece 2) wins nothing, no card',await p.evaluate(()=>window.BAG.get().h.length===1&&!document.querySelector('#ov .qwin .bgnew')));
+  await p.locator('#ov .bigbtn').click();await sleep(250);
+  await p.evaluate(()=>{window.OREN.save.ship.d='2000-01-01';});await fin();
+  ok('bag: the third path (ship piece 3) wins artifact 2',await p.evaluate(()=>window.BAG.get().h.join()==='lamp,rainbow'));
+  await p.locator('#ov .bigbtn').click();await sleep(250);await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.OREN.showMap();});await sleep(150);
+  ok('bag: the bag button shows on home once he has an artifact',await p.locator('#sHome .bgbtn').count()===1);
+  await p.locator('#sHome .bgbtn').click();await sleep(200);
+  const bg=await p.evaluate(()=>({slots:document.querySelectorAll('#ov .bgs').length,won:document.querySelectorAll('#ov .bgs.won').length,other:document.querySelectorAll('#ov input,#ov select,#ov textarea').length,ttl:document.querySelector('#ov h2').textContent,x:!!document.querySelector('#ov .bgx')}));
+  ok('bag: one bag screen, 12 slots (2 won), a close button, nothing else',bg.slots===12&&bg.won===2&&bg.other===0&&bg.x&&/[ְ-ּ]/.test(bg.ttl),JSON.stringify(bg));
+  await p.evaluate(()=>{window.__said=[];});await p.locator('#ov .bgs.lock').first().click();await sleep(150);
+  ok('bag: a slot not won yet says to keep going, the bag stays open',await p.evaluate(()=>!document.querySelector('#ov').hidden&&window.__said.some(x=>x.includes('עוֹד לֹא מָצָאנוּ'))));
+  await p.evaluate(()=>{window.__said=[];});await p.locator('#ov .bgs.won[data-id="lamp"]').click();await sleep(250);
+  const u1=await p.evaluate(()=>({ov:document.querySelector('#ov').hidden,home:!document.querySelector('#sHome').hidden,fx:!!document.querySelector('#sHome .bgfx.bgm-glow'),save:window.OREN.save.bag.fx,said:window.__said.join('|')}));
+  ok('bag: one tap uses it at once: the bag closes, the effect shows on home, the friend says it',u1.ov&&u1.home&&u1.fx&&u1.save.id==='lamp'&&u1.said.includes('הַבַּיִת מֵאִיר'),JSON.stringify(u1));
+  ok('bag: the effect never takes a tap (the path button still works under it)',await p.evaluate(()=>getComputedStyle(document.querySelector('#sHome .bgfx')).pointerEvents==='none'));
+  // every artifact: usable, a visible effect, one at a time, spoken (walks all 12)
+  await p.evaluate(()=>{window.OREN.save.bag.h=window.BAG.ARTS.map(a=>a.id);});
+  const w=await W.walkScreens(await p.evaluate(()=>window.BAG.ARTS.map(a=>a.id)),async id=>{await p.evaluate(()=>{window.__said=[];window.OREN.showMap();});await p.locator('#sHome .bgbtn').click();await sleep(80);await p.locator('#ov .bgs.won[data-id="'+id+'"]').click();await sleep(120);},
+    async id=>p.evaluate(id=>{const a=window.BAG.art(id),fx=document.querySelectorAll('#sHome .bgfx'),n=document.querySelectorAll('#sHome .bgfx .bgp').length;
+      const shown=a.m==='hop'?!!document.querySelector('#sHome .bghop'):a.m==='pulse'?true:fx.length===1&&fx[0].dataset.id===id&&(a.m==='glow'||n>0);
+      return shown&&window.OREN.save.bag.fx.id===id&&window.__said.some(x=>x.includes(a.t))?true:'no effect or voice';},id));
+  res.push(W.walkLine('bag: every artifact can be used, shows an effect and is spoken',w));
+  await sleep(100);ok('bag: the compass makes the big button pulse',await p.evaluate(()=>{window.BAG.use('compass');return new Promise(r=>setTimeout(()=>r(!!document.querySelector('#sHome .bgpulse')||!document.querySelector('#sHome .bigbtn.huge')),100));}));
+  ok('bag: the effect lasts the day only, and the choice is saved',await p.evaluate(()=>{const O=window.OREN,s=window.BAG.get();const a=!!window.BAG.fxNow();s.fx.d='2000-01-01';const b=!!window.BAG.fxNow();return a&&!b;}));
+  const kt=await p.evaluate(()=>{const B=window.BAG,L=new Set(window.TAL.choiceList()),sp=window.TAL.spk,all=B.says();return {n:all.length,miss:all.filter(x=>!L.has(sp(x))),nonik:all.filter(x=>!/[ְ-ּ]/.test(x)),names:B.ARTS.filter(a=>!L.has(window.TAL.lab?window.TAL.lab(a.n):a.n)).length};});
+  ok('bag: kid text has nikud and every sentence is in the pregen list',kt.n>=27&&!kt.miss.length&&!kt.nonik.length,JSON.stringify(kt).slice(0,300));
+  const saved=await p.evaluate(()=>{window.OREN.save.bag.h=['lamp','rainbow'];window.OREN.persist();return localStorage.getItem('oren4-v1');});
+  const ctx3=await b.newContext(L.VIEWPORT);await ctx3.addInitScript(s=>{try{if(!sessionStorage.getItem('k')){localStorage.clear();localStorage.setItem('oren4-v1',s);sessionStorage.setItem('k','1');}}catch(e){};window.__fast=true;window.__noFamily=true;},saved);
+  const p3=await ctx3.newPage();p3.on('pageerror',e=>errs.push(e.message));await p3.goto(L.URL);await p3.waitForFunction(()=>window.TAL&&window.TAL.S&&window.BAG);await sleep(300);
+  ok('bag: saved and restored on reload',await p3.evaluate(()=>window.BAG.get().h.join()==='lamp,rainbow'),'');await ctx3.close();
+  ok('bag: family merge takes the newest save',await p.evaluate(()=>{const O=window.OREN;O.mergeIn({v:4,t:(+O.save.t||0)+1e6,bag:{h:['lamp','rainbow','kite']}});return window.BAG.get().h.join()==='lamp,rainbow,kite';}));}
  // --- #392 tap a built piece on home: the friend says what it is and how he earned it; a story door shows the item that opens it ---
  {await p.evaluate(()=>{const O=window.OREN;O.save.ship={n:5,x:['fish'],d:'2000-01-02'};window.__said=[];const sy=O.say;O.say=(t,...a)=>{window.__said.push(String(t||''));return sy.call(O,t,...a);};document.querySelector('#ov').hidden=true;O.showMap();});await sleep(200);
   const ln=await p.evaluate(()=>{const S=window.SHIP,L=new Set(window.TAL.choiceList()),sp=window.TAL.spk,NK=/[ְ-ּ]/;
@@ -208,9 +254,42 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await fin(W[1]);
  const m3=await p.evaluate(()=>({scr:window.__scr.slice(),home:!document.querySelector('#sHome').hidden,end:!!document.querySelector('#sHome .bigbtn.huge')&&document.querySelector('#sHome .bigbtn.huge').textContent}));
  ok('#388 a 3-mission path is walked without seeing home; home comes at the end with the story ending',m3.home&&m3.scr.indexOf('sHome')===m3.scr.length-1&&/סוֹף הַסִּפּוּר/.test(m3.end||''),JSON.stringify(m3));
+ // --- #832: a story that is a path step: after its questions "continue" goes to the next path mission; from the building it goes to the stories list ---
+ const answerStory=async()=>{await p.evaluate(()=>{document.getElementById('ov').hidden=true;});
+   for(let c=0;c<4&&await p.evaluate(()=>!!document.querySelector('#sTal .stgo'));c++){await p.evaluate(()=>document.querySelector('#sTal .stgo').click());await sleep(200);}/* #731: a long story is read in chapters */
+   for(let n=0;n<12&&await p.evaluate(()=>document.getElementById('ov').hidden&&!!window.__quiz&&!!window.__quiz.wrap.isConnected);n++){await sleep(60);await p.evaluate(()=>{const q=window.__quiz;q.wrap.querySelectorAll('.chs .chb')[q.ans].click();});await sleep(250);}
+   await sleep(400);};
+ await p.evaluate(()=>{const T=window.TAL,O=window.OREN;window.__started=[];const a=window.__nx=T.dailyPool().find(id=>!/^(write-trace|math)$/.test(id)&&!/^story-/.test(id));const r=T.ACT[a].run;T.ACT[a].run=bk=>{window.__started.push(a);return r(bk);};
+   T.S().daily={d:O.today(),t:['story-0',a],done:[0,0],claimed:0,ch:'plan',cr:[]};O.showMap();window.TAL_step(0);});await sleep(400);
+ await answerStory();await p.evaluate(()=>{const b=document.querySelector('#ov .bigbtn:not(.plain)');if(b)b.click();});await sleep(600);
+ const s1=await p.evaluate(()=>({st:window.__started.slice(),nx:window.__nx,d:window.TAL.S().daily.done.slice(),list:!!document.querySelector('#sTal .acts .actc')&&/סִפּוּרֵי עֶרֶב/.test(document.querySelector('#hudT,.hudt')?.textContent||'')}));
+ ok('#832 a path story: continue after its questions starts the next path mission (not the stories list)',s1.st[0]===s1.nx&&s1.d[0]===1&&!s1.list,JSON.stringify(s1));
+ await p.evaluate(()=>{const O=window.OREN;document.getElementById('ov').hidden=true;O.showMap();window.TAL.ACT['story-0'].run(()=>window.OREN.showMap());});await sleep(400);
+ await answerStory();await p.evaluate(()=>{const b=document.querySelector('#ov .bigbtn:not(.plain)');if(b)b.click();});await sleep(600);
+ ok('#832 a story from the building: continue after its questions shows the stories list',await p.evaluate(()=>document.querySelectorAll('#sTal .acts .actc').length>=20));
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN;T.S().daily={d:O.today(),t:[window.__started[0],window.__started[1]],done:[0,0],claimed:0,ch:'plan',cr:[]};O.showMap();});
  await p.locator('#sHome .bigbtn.huge').click({force:true});await sleep(300);await p.click('#btnBack');await sleep(300);
  ok('#388 the back button in a mission still goes home (step not done)',await p.evaluate(()=>!document.querySelector('#sHome').hidden&&window.TAL.S().daily.done[0]===0));
+ // --- #833: back (button and phone gesture) after a finished path mission goes home; only the result card's continue goes on
+ const start833=async()=>{await p.evaluate(()=>{const T=window.TAL,O=window.OREN;
+   if(!window.__w833){const a=window.__a833=window.__nx,b=window.__b833=T.dailyPool().find(id=>id!==a&&!/^(write-trace|math)$/.test(id)&&!/^story-/.test(id));
+     [a,b].forEach(id=>{const r=T.ACT[id].run;T.ACT[id].run=bk=>{window.__back=bk;window.__n833=(window.__n833|0)+1;return r(bk);};});window.__w833=1;}
+   window.__n833=0;T.S().daily={d:O.today(),t:[window.__a833,window.__b833],done:[0,0],claimed:0,ch:'plan',cr:[]};O.showMap();});
+   await p.locator('#sHome .bigbtn.huge').click({force:true});await sleep(300);};
+ const done833=async()=>{await p.evaluate(()=>window.TAL.finishAct(window.__a833,0,5,0,window.__back));await sleep(300);};
+ const st833=()=>p.evaluate(()=>({home:!document.querySelector('#sHome').hidden,n:window.__n833,d:window.TAL.S().daily.done.slice()}));
+ await start833();await done833();await p.evaluate(()=>document.querySelector('#btnBack').click());await sleep(500);
+ const b1=await st833();
+ ok('#833 back button after a finished path mission goes home (the next mission is not opened)',b1.home&&b1.n===1&&b1.d[0]===1,JSON.stringify(b1));
+ await start833();await done833();await p.evaluate(()=>window.dispatchEvent(new PopStateEvent('popstate')));await sleep(500);
+ const b2=await st833();
+ ok('#833 the phone back gesture after a finished path mission goes home',b2.home&&b2.n===1&&b2.d[0]===1,JSON.stringify(b2));
+ await start833();await done833();await p.locator('#ov .bigbtn:not(.plain)').click();await sleep(500);
+ const b3=await st833();
+ ok('#833 the result card continue still opens the next path mission',!b3.home&&b3.n===2&&b3.d[0]===1,JSON.stringify(b3));
+ await start833();await p.evaluate(()=>window.dispatchEvent(new PopStateEvent('popstate')));await sleep(400);
+ const b4=await st833();
+ ok('#833 back before the mission is finished goes home (phone gesture too), step not done',b4.home&&b4.n===1&&b4.d[0]===0,JSON.stringify(b4));
  // the daily time limit still stops him: time is up -> continue does not start the next mission, the time-up screen comes
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN,s=T.S();s.time=s.time||{};s.time[O.today()]=40*60;s.set.lim={daily:30,bed:0,today:null};});
  await p.locator('#sHome .bigbtn.huge').click({force:true});await sleep(300);const n0=await p.evaluate(()=>window.__started.length);

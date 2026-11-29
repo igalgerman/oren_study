@@ -9,7 +9,7 @@ const res = []; const ok = (n, c, i = '') => { res.push((c ? 'PASS ' : 'FAIL ') 
 let html = fs.readFileSync(path.join(L.ROOT, 'index.html'), 'utf8');
 const BUILT = html.includes('window.HEALTH=H');   // integrated into the game (phase 2): also test the parent panel and sync
 if (!BUILT) {
-  const css = fs.readFileSync(path.join(L.ROOT, 'health.css'), 'utf8'), js = fs.readFileSync(path.join(L.ROOT, 'health.js'), 'utf8');
+  const css = fs.readFileSync(path.join(L.ROOT, 'health.css'), 'utf8'), js = require('../cf/tools/kidname.js').fill(fs.readFileSync(path.join(L.ROOT, 'health.js'), 'utf8'), require('../cf/tools/kidname.js').dummy());   // #791 tokens -> the dummy, as the build
   html = html.replace('<!--/TALENTS-->', '<style>' + css + '</style>\n<script>\n' + js + '\n</script>\n<!--/TALENTS-->');
 }
 const PAGE = path.join(L.TMP, 'health-' + L.variant + '.html'); fs.mkdirSync(L.TMP, { recursive: true }); fs.writeFileSync(PAGE, L.wrap(html));
@@ -147,14 +147,14 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   ok('three fixed reminder sentences, with nikud', await p.evaluate(() => { const t = window.HEALTH.remTexts(); return t.length === 3 && t.every(s => /[ְ-ּ]/.test(s)); }));
   if (BUILT) {
     await p.evaluate(() => window.TAL.parentPanel('rem')); await sleep(400);
-    const rs = p.locator('#sPar .psec', { hasText: 'תזכורת לאורן' });
+    const rs = p.locator('#sPar .psec', { hasText: 'תזכורת לנועם' });
     const rp = await rs.evaluate(s => ({ big: [...s.querySelectorAll('.bigbtn')].map(b => b.textContent.trim()), chips: [...s.querySelectorAll('.pchip')].map(b => b.textContent.trim()), inputs: s.querySelectorAll('input,textarea').length })).catch(() => null);
     ok('parent panel: 3 reminder buttons, "now" or in X minutes, one message field (#353)', rp && rp.big.length === 3 && rp.chips[0] === 'עכשיו' && rp.chips.length >= 3 && rp.inputs === 1, JSON.stringify(rp));
     await rs.locator('.pchip', { hasText: /^5 דק׳$/ }).click(); await sleep(200);
-    await p.locator('#sPar .psec', { hasText: 'תזכורת לאורן' }).locator('.bigbtn', { hasText: 'מים' }).click(); await sleep(300);
+    await p.locator('#sPar .psec', { hasText: 'תזכורת לנועם' }).locator('.bigbtn', { hasText: 'מים' }).click(); await sleep(300);
     const sr = await p.evaluate(() => ({ r: window.TAL.S().set.rem, now: window.HEALTH.clock() }));
     ok('parent sends "water in 5 minutes"', sr.r && sr.r.k === 'water' && sr.r.at === sr.now + 5 * 60000 && !sr.r.ok, JSON.stringify(sr));
-    ok('the panel says when it will show', /תופיע ב-/.test(await p.locator('#sPar .psec', { hasText: 'תזכורת לאורן' }).textContent()));
+    ok('the panel says when it will show', /תופיע ב-/.test(await p.locator('#sPar .psec', { hasText: 'תזכורת לנועם' }).textContent()));
     await shot('parent-reminder');
     await p.evaluate(() => window.OREN.showMap()); await sleep(200);
   } else await p.evaluate(() => { window.TAL.S().set.rem = { k: 'water', at: window.HEALTH.clock() + 5 * 60000, t: window.HEALTH.clock() }; });
@@ -188,10 +188,10 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   ok('a reminder from hours ago is skipped', !(await rem()));
   // ---------- #353: a typed message from the parent, the friend says it aloud ----------
   const msg = () => p.evaluate(() => { const e = document.querySelector('.hlock.hmsg'); if (!e) return null; return { h2: (e.querySelector('h2') || {}).textContent, again: !!e.querySelector('.hagain'), close: !!e.querySelector('.hback'), faces: [...e.querySelectorAll('.hface')].map(b => b.textContent), fr: !!e.querySelector('.hav') }; });
-  const TXT = 'אורן, יש לך 2 דקות ואז לאכול <b>';
+  const TXT = 'נועם, יש לך 2 דקות ואז לאכול <b>';
   if (BUILT) {
     await p.evaluate(() => window.TAL.parentPanel('rem')); await sleep(400);
-    const ms = () => p.locator('#sPar .psec', { hasText: 'תזכורת לאורן' });
+    const ms = () => p.locator('#sPar .psec', { hasText: 'תזכורת לנועם' });
     const fld = await ms().evaluate(s => { const i = s.querySelector('input.hmsgin'); return i ? { ph: i.placeholder, max: i.maxLength, lbl: s.textContent.includes('הודעה מהחבר') } : null; }).catch(() => null);
     ok('#353 one text field "a message from the friend", max ~120 chars', fld && fld.lbl && fld.max >= 100 && fld.max <= 140, JSON.stringify(fld));
     // #674 what an AI helper (MCP) sent or changed is listed in this tab, only when there is something
@@ -205,10 +205,10 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
     await ms().locator('.hmsgsend').evaluate(b => { b.disabled = false; b.click(); }); await sleep(200);
     ok('#353 an empty / only-spaces message cannot be sent', dis && await p.evaluate(() => !window.TAL.S().set.rem));
     await ms().locator('input.hmsgin').fill(TXT); await sleep(100);
-    await p.evaluate(() => { const s = [...document.querySelectorAll('#sPar .psec')].find(x => /תזכורת לאורן/.test(x.textContent)); s.scrollIntoView(); }); await shot('parent-message');
+    await p.evaluate(() => { const s = [...document.querySelectorAll('#sPar .psec')].find(x => /תזכורת לנועם/.test(x.textContent)); s.scrollIntoView(); }); await shot('parent-message');
     await ms().locator('.hmsgsend').click(); await sleep(300);
     const sm = await p.evaluate(() => ({ r: window.TAL.S().set.rem, now: window.HEALTH.clock() }));
-    ok('#353 parent sends the text "now", same delivery path as the reminders', sm.r && sm.r.k === 'msg' && sm.r.x === 'אורן, יש לך 2 דקות ואז לאכול <b>' && sm.r.at === sm.now && !sm.r.ok, JSON.stringify(sm));
+    ok('#353 parent sends the text "now", same delivery path as the reminders', sm.r && sm.r.k === 'msg' && sm.r.x === 'נועם, יש לך 2 דקות ואז לאכול <b>' && sm.r.at === sm.now && !sm.r.ok, JSON.stringify(sm));
     ok('#353 #617 the panel says it was sent ("נשלח…") until his device shows it', /נשלח…/.test(await ms().textContent()));
     await p.evaluate(() => { window.__msg = window.TAL.S().set.rem; window.TAL.S().set.rem = null; window.OREN.showMap(); }); await sleep(200);
   } else await p.evaluate(x => { window.__msg = { k: 'msg', x }; }, TXT);
@@ -218,8 +218,8 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   ok('#353 the message does not interrupt an activity', !(await msg()));
   await p.evaluate(id => window.TAL.finishAct(id, 0, 5, 0, () => window.OREN.showMap()), rid); await sleep(600);
   await p.locator('#ov .bigbtn:not(.plain)').click(); await sleep(700); l = await msg();
-  ok('#353 at the end of the activity: the friend big, the text big, hear-again; #413 Oren answers with one face (no other close)', l && l.fr && l.h2 === TXT && l.again && !l.close && l.faces.length >= 3 && l.faces.length <= 5, JSON.stringify(l));
-  ok('#353 the friend says the text in the game voice', await p.evaluate(x => window.__says.some(s => s.includes('אורן, יש לך 2 דקות ואז לאכול')), TXT), JSON.stringify(await p.evaluate(() => window.__says)));
+  ok('#353 at the end of the activity: the friend big, the text big, hear-again; #413 the kid answers with one face (no other close)', l && l.fr && l.h2 === TXT && l.again && !l.close && l.faces.length >= 3 && l.faces.length <= 5, JSON.stringify(l));
+  ok('#353 the friend says the text in the game voice', await p.evaluate(x => window.__says.some(s => s.includes('נועם, יש לך 2 דקות ואז לאכול')), TXT), JSON.stringify(await p.evaluate(() => window.__says)));
   ok('#353 digits are spoken as Hebrew words (#122 path)', await p.evaluate(() => !/\d/.test(window.__fullSpell('יש לך 2 דקות')) && /שתי/.test(window.__fullSpell('יש לך 2 דקות'))));
   await shot('message-kid');
   await p.evaluate(() => { window.__says = []; }); await p.locator('.hlock .hagain').click(); await sleep(300);
@@ -227,10 +227,10 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   ok('#353 shown = said', await p.evaluate(() => !!window.TAL.S().set.rem.s));
   const face = await p.locator('.hlock .hface').nth(1).textContent(); await p.locator('.hlock .hface').nth(1).click(); await sleep(300);
   ok('#353 a face closes it and it does not come back', !(await msg()) && await p.evaluate(() => { window.HEALTH.check(); return window.TAL.S().set.rem.ok === 1 && !document.querySelector('.hlock.hmsg'); }));
-  ok('#413 the face Oren tapped is stored as his answer', await p.evaluate(f => window.TAL.S().set.rem.f === f, face), face);
+  ok('#413 the face the kid tapped is stored as his answer', await p.evaluate(f => window.TAL.S().set.rem.f === f, face), face);
   if (BUILT) { await p.evaluate(() => window.TAL.parentPanel('rem')); await sleep(300);
-    const pt = await p.locator('#sPar .psec', { hasText: 'תזכורת לאורן' }).textContent();
-    ok('#353 #617 the parent sees "אורן שמע ✓"; #413 and Oren\'s face answer', /אורן שמע ✓/.test(pt) && pt.includes('אורן ענה') && pt.includes(face), pt.slice(0, 200));
+    const pt = await p.locator('#sPar .psec', { hasText: 'תזכורת לנועם' }).textContent();
+    ok('#353 #617 the parent sees "נועם שמע ✓"; #413 and the kid\'s face answer', /נועם שמע ✓/.test(pt) && pt.includes('נועם ענה') && pt.includes(face), pt.slice(0, 200));
     await p.evaluate(() => window.OREN.showMap()); await sleep(300); }
   // ---------- #413: 6 ready one-tap messages, pre-generated audio ----------
   const rd = await p.evaluate(() => { const R = window.HEALTH.readyMsgs(), L = new Set(window.TAL.choiceList()), sp = window.TAL.spk; return { R, nik: R.every(x => /[ְ-ּ]/.test(x)), pre: R.filter(x => !L.has(sp(x))) }; });
@@ -238,11 +238,11 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   ok('#413 every ready message is in the pregen list (audio made in advance)', !rd.pre.length, JSON.stringify(rd.pre));
   if (BUILT) {
     await p.evaluate(() => { window.TAL.S().set.rem = null; window.TAL.parentPanel('rem'); }); await sleep(300);
-    const ms = () => p.locator('#sPar .psec', { hasText: 'תזכורת לאורן' });
+    const ms = () => p.locator('#sPar .psec', { hasText: 'תזכורת לנועם' });
     const rb = await ms().evaluate(s => [...s.querySelectorAll('.hready')].map(b => b.textContent.trim()));
     ok('#413 the parent sees the 6 ready messages as one-tap buttons', rb.length === 6 && rb.includes('אַבָּא גֵּאֶה בְּךָ!'), JSON.stringify(rb));
     await ms().locator('.pchip', { hasText: /^עכשיו$/ }).click(); await sleep(200);
-    await p.evaluate(() => { const s = [...document.querySelectorAll('#sPar .psec')].find(x => /תזכורת לאורן/.test(x.textContent)); s.scrollIntoView(); }); await shot('parent-ready');
+    await p.evaluate(() => { const s = [...document.querySelectorAll('#sPar .psec')].find(x => /תזכורת לנועם/.test(x.textContent)); s.scrollIntoView(); }); await shot('parent-ready');
     await ms().locator('.hready', { hasText: 'אַבָּא גֵּאֶה בְּךָ!' }).click(); await sleep(300);
     const r1 = await p.evaluate(() => ({ r: window.TAL.S().set.rem, now: window.HEALTH.clock() }));
     ok('#413 one tap sends it "now" (no typing)', r1.r && r1.r.k === 'msg' && r1.r.x === 'אַבָּא גֵּאֶה בְּךָ!' && r1.r.at === r1.now && !r1.r.ok, JSON.stringify(r1));
@@ -251,7 +251,7 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
     ok('#413 the friend says the ready message at once (on home)', k1 && k1.h2 === 'אַבָּא גֵּאֶה בְּךָ!' && await p.evaluate(() => window.__says.some(s => s.includes(window.TAL.spk('אַבָּא גֵּאֶה בְּךָ!')))), JSON.stringify(k1));
     await shot('ready-kid');
     await p.locator('.hlock .hface').first().click(); await sleep(300);
-    ok('#413 Oren answers with one face', !(await msg()) && await p.evaluate(() => !!window.TAL.S().set.rem.f));
+    ok('#413 the kid answers with one face', !(await msg()) && await p.evaluate(() => !!window.TAL.S().set.rem.f));
     await p.evaluate(() => window.OREN.showMap()); await sleep(200);
   }
   await p.evaluate(() => { const t = window.HEALTH.clock(); window.TAL.S().set.rem = { k: 'msg', x: '   ', at: t, t }; window.HEALTH.check(); }); await sleep(300);

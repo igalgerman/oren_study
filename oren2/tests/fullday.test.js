@@ -1,4 +1,4 @@
-// #634 no limits, no repeats: a simulated day of 60 minutes (each mission ~90 s of play) on home, the way Oren taps
+// #634 no limits, no repeats: a simulated day of 60 minutes (each mission ~90 s of play) on home, the way the kid taps
 // (the "continue where I stopped" card when there is one, else the first card; the story ending; the topic-rest cards).
 // It never shows an end screen (time-up lock, a "day done" screen, a home with nothing to press) and no mission repeats
 // while an unseen one exists. Also: the 3 missions the owner saw with 0 questions log their questions; the body scan
@@ -25,10 +25,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const play = id => p.evaluate(({ id, SEC }) => {
     const T = window.TAL, O = window.OREN, H = window.HEALTH; const r = H.day(); const dm = H.domOf(id);
     window.__t += SEC * 1000; r.on += SEC; if (dm) r.dom[dm] = (r.dom[dm] | 0) + SEC; const s = T.S(); s.time[O.today()] = (s.time[O.today()] | 0) + SEC;
+    if (id !== 'math' && !/:/.test(id)) { s.last = { id, d: O.today() }; T.record(id, 3); }  /* marked before the path is re-checked, as a finished mission is */
     const d = T.dailyEnsure();
     if (id === 'math') { O.emit('levelDone', { id: 'sim' }); }
     else if (/:/.test(id)) { const k = d.t.findIndex((x, i) => x === id && !d.done[i]); if (k >= 0) d.done[k] = 1; O.persist(); }
-    else { s.last = { id, d: O.today() }; T.record(id, 3); }
     O.showMap(); }, { id, SEC });
   /* was a mission seen today while another one in the pool was not? */
   const note = async id => {
@@ -44,7 +44,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
         done: !!q('#sHome .frdone,#sHome .frbadge'), cards: document.querySelectorAll('#sHome .dchoice .dcard').length, cont: !!q('#sHome .dchoice .dcard.cont'),
         big: big ? big.textContent : '', nx: d ? d.done.findIndex(x => !x) : -1, id: d && d.done.findIndex(x => !x) >= 0 ? d.t[d.done.findIndex(x => !x)] : null }; });
     if (v.lock) { st.ends.push('time-up lock @' + Math.round(st.t / 60) + ' min'); break; }
-    if (v.topic) { /* "we did a lot of X today": Oren taps the first other topic; that mission plays */
+    if (v.topic) { /* "we did a lot of X today": the kid taps the first other topic; that mission plays */
       const id = await p.evaluate(() => { let got = null; const T = window.TAL; Object.keys(T.ACT).forEach(k => { const a = T.ACT[k]; if (!a._sim) { const r = a.run; a.run = bk => { window.__ran = k; return r(bk); }; a._sim = 1; } });
         window.__ran = null; document.querySelector('.hlock .hcards .dcard').click(); return window.__ran || (window.HEALTH.current() === 'math' ? 'math' : null); });
       await sleep(150); if (id) { await note(id); await play(id); st.t += SEC; } else await p.evaluate(() => window.OREN.showMap());

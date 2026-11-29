@@ -16,7 +16,7 @@ const { chromium } = require('playwright');
     ok('no page errors (kingdom)', !errs.length, errs.join(' | '));
     await ctx.close();
   }
-  // 2. avatar default look + one-time migration that keeps Oren's later choices
+  // 2. avatar default look + one-time migration that keeps the kid's later choices
   {
     const ctx = await b.newContext(L.VIEWPORT);
     await ctx.addInitScript(() => { window.__fast = true; });
@@ -29,7 +29,7 @@ const { chromium } = require('playwright');
     await p.evaluate(() => { const O = window.OREN; O.save.av.shirt = 'red'; O.persist(); });
     await p.reload(); await p.waitForFunction(() => window.OREN && window.OREN.save);
     const sh = await p.evaluate(() => window.OREN.save.av.shirt);
-    ok("Oren's later choice survives reload (migration runs once)", sh === 'red', sh);
+    ok("The kid's later choice survives reload (migration runs once)", sh === 'red', sh);
     const cap = await p.evaluate(() => { const O = window.OREN; O.save.av.hat = 'cap'; const svg = O.AV(); return typeof svg === 'string' && svg.includes('<svg'); });
     ok('avatar with cap renders', cap);
     ok('no page errors (avatar)', !errs.length, errs.join(' | '));
@@ -44,6 +44,54 @@ const { chromium } = require('playwright');
       const d = O.today(); O.mergeIn({ iss: [{ d, k: 'voice', n: 2 }] }); O.mergeIn({ iss: [{ d, k: 'voice', n: 1 }] });
       const e = O.save.iss.find(x => x.k === 'err'), v = O.save.iss.find(x => x.k === 'voice'); return { e: e && e.n, v: v && v.n }; });
     ok('problem log counts and merges', iss.e === 2 && iss.v === 2, JSON.stringify(iss));
+    await ctx.close();
+  }
+  // #662: the wardrobe: 6 groups with 4+ options, some won with stars, the same hero on every screen, saved + synced
+  {
+    const W = require('./walk');
+    const ctx = await b.newContext(L.VIEWPORT);
+    // a new context starts with empty storage; no clear here: an init script runs again on reload, and a lost sessionStorage guard wiped the save (#1092 CI)
+    await ctx.addInitScript(() => { window.__fast = true; window.__noFamily = true; });
+    const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+    await p.goto(L.URL); await L.noCoach(p);
+    const NIK = /[\u05B0-\u05C7]/;
+    const gr = await p.evaluate(() => window.OREN.WARD.map(g => ({ k: g.k, he: g.he, n: Math.max(...g.parts.map(x => x.opts.length)), lock: g.parts.some(x => x.opts.some(o => o.at)) })));
+    ok('#662 wardrobe: hair, face, skin, clothes, shoes, accessories, each with 4+ options', ['hair', 'face', 'skin', 'clothes', 'shoes', 'acc'].every(k => gr.some(g => g.k === k && g.n >= 4)), JSON.stringify(gr));
+    ok('#662 group names have nikud', gr.every(g => NIK.test(g.he)), JSON.stringify(gr.map(g => g.he)));
+    ok('#662 some options are won by playing', gr.some(g => g.lock));
+    await p.evaluate(() => { const O = window.OREN; O.save.story.intro = 1; O.studio(false); });
+    await p.locator('#sStudio .wcat').first().waitFor({ timeout: 4000 }).catch(() => {});
+    ok('#662 studio: one button per group, big picture options', await p.locator('#sStudio .wcat').count() === 6 && await p.locator('#sStudio .wopt').count() >= 4);
+    const look0 = await p.evaluate(() => window.OREN.AV());
+    await p.locator('#sStudio .wopt:not(.lock)').nth(1).click();
+    const look1 = await p.evaluate(() => window.OREN.AV());
+    ok('#662 one tap on an option changes the hero', look0 !== look1);
+    // a locked option: no change with 0 stars, works when the stars are there
+    const lk = await p.evaluate(() => { const O = window.OREN; let r = null;
+      for (const g of O.WARD) for (const pt of g.parts) for (const o of pt.opts) if (o.at && !r) r = { g: g.k, part: pt.key, k: o.k, at: o.at };
+      return r; });
+    await p.evaluate(g => document.querySelectorAll('#sStudio .wcat')[g].click(), await p.evaluate(k => window.OREN.WARD.findIndex(g => g.k === k), lk.g));
+    const before = await p.evaluate(pt => window.OREN.save.av[pt], lk.part);
+    await p.locator('#sStudio .wopt.lock').first().click();
+    ok('#662 a locked option does not change the hero and shows a lock', await p.evaluate(pt => window.OREN.save.av[pt], lk.part) === before && await p.locator('#sStudio .wopt.lock .wlk').count() > 0);
+    const got = await p.evaluate(([part, k]) => { const O = window.OREN, c = O.avOpen(part, k); O.WORLDS.forEach(w => w.levels.forEach(l => { O.save.s[l.id] = 3; })); return [c, O.avOpen(part, k)]; }, [lk.part, lk.k]);
+    ok('#662 a locked option opens when the stars are won', got[0] === false && got[1] === true, JSON.stringify(got));
+    // the same hero on every screen
+    await p.evaluate(() => { const O = window.OREN; O.save.av.hs = 'spiky'; O.save.av.face = 'grin'; O.save.av.acc = 'glasses'; O.save.av.shoe = 'red'; O.persist(); });
+    const sel = { home: '#sHome .hpair .hav svg', kingdom: '.kmine .ti svg', studio: '#sStudio .pv .a svg' };
+    const w = await W.walkScreens(Object.keys(sel), async id => { await p.evaluate(id => { const O = window.OREN; if (id === 'home') { window.TAL.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.showMap(); } else if (id === 'kingdom') O.kingdom(); else O.studio(false); }, id); await L.sleep(150); },
+      async id => (await p.evaluate(s => { const e = document.querySelector(s), d = document.createElement('div'); d.innerHTML = window.OREN.AV(); return !!e && e.outerHTML === d.firstChild.outerHTML; }, sel[id])) || 'hero differs from AV()');
+    res.push(W.walkLine('#662 the hero looks the same on every screen', w));
+    // saved and synced
+    await p.evaluate(() => window.OREN.persist()); await L.sleep(300);
+    await p.reload(); await p.waitForFunction(() => window.OREN && window.OREN.save);
+    const sv = await p.evaluate(() => window.OREN.save.av);
+    ok('#662 the look is saved over a reload', sv.hs === 'spiky' && sv.face === 'grin' && sv.acc === 'glasses' && sv.shoe === 'red', JSON.stringify(sv));
+    const sy = await p.evaluate(() => { const O = window.OREN; O.save.av.hs = 'short'; O.save.avT = 10; O.mergeIn({ av: { hs: 'long', face: 'wow' }, avT: 20 }); const a = O.save.av.hs + '/' + O.save.av.face; O.mergeIn({ av: { hs: 'curly' }, avT: 5 }); return [a, O.save.av.hs]; });
+    ok('#662 the look syncs (newer wins, older ignored)', sy[0] === 'long/wow' && sy[1] === 'long', JSON.stringify(sy));
+    const say = await p.evaluate(() => window.OREN.WARD_SAY);
+    ok('#662 the kid lines have nikud', Array.isArray(say) && say.length >= 2 && say.every(t => NIK.test(t)), JSON.stringify(say));
+    ok('no page errors (wardrobe)', !errs.length, errs.join(' | '));
     await ctx.close();
   }
   // #350: a real crash keeps the message AND its first stack line (file:line:col), so the next one is findable
@@ -66,8 +114,8 @@ const { chromium } = require('playwright');
     const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
     await p.goto(L.URL); await L.noCoach(p);
     const toQuiz = {
-      'story-1': () => document.querySelector('#sTal .btnrow .bigbtn:last-child').click(),
-      'story-new': () => document.querySelector('#sTal .btnrow .bigbtn:last-child').click(),
+      'story-1': () => { for (let i = 0; i < 4 && document.querySelector('#sTal .stgo'); i++) document.querySelector('#sTal .btnrow .bigbtn:last-child').click(); },   /* #731: through the chapters */
+      'story-new': () => { for (let i = 0; i < 6 && document.querySelector('#sTal .stgo'); i++) document.querySelector('#sTal .btnrow .bigbtn:last-child').click(); },
       'sci-day': () => { const r = document.querySelector('#earthR'); r.value = 180; r.oninput(); document.querySelector('#sTal > .bigbtn').click(); },
       'sci-states': () => { const g = [...document.querySelectorAll('#sTal .bigbtn')].pop(); g.hidden = false; g.click(); },
       'sci-plant': () => { for (let d = 0; d < 4; d++) { window.__plant.water(); window.__plant.next(); } },
@@ -107,7 +155,7 @@ const { chromium } = require('playwright');
     await ctx.close();
   }
   // #356: one way back on every screen. Each activity (opened from the Talents City hub), the journey screens and the story dialogs
-  // show the back/home control in the top bar (not covered), a real tap lands on the screen Oren came from; the phone back gesture never leaves the game
+  // show the back/home control in the top bar (not covered), a real tap lands on the screen the kid came from; the phone back gesture never leaves the game
   {
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     // window.__lessons: lesson cards on here, as before #258 (a first lesson stands in front of an activity's round, like in the game)
@@ -127,7 +175,7 @@ const { chromium } = require('playwright');
       await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.openHub(); });
       await p.evaluate(id => { const T = window.TAL; T.ACT[id].run(() => T.openHub()); }, id); await L.sleep(120);
       await p.evaluate(() => { const ov = document.querySelector('#ov'); if (!ov.hidden) ov.hidden = true; });   // a first-time popup (placement, lesson pick) is not this test
-      if (await atHub()) continue;                // not open yet for Oren (e.g. the champions' test): the activity went straight back
+      if (await atHub()) continue;                // not open yet for the kid (e.g. the champions' test): the activity went straight back
       const lesson = await p.evaluate(() => !!document.querySelector('#sTal .lccard'));
       const nq = lesson ? 0 : await countQ(); if (nq > MAXQ && id !== 'mind-scan') long.push(id + ':' + nq); if (lesson) recount.push(id); else bldQ[id] = nq;   // mind-scan: 8 calm-down steps, no questions (~2 min)
       const at = await backAt(); if (!at) { noBack.push(id); continue; }
@@ -135,7 +183,7 @@ const { chromium } = require('playwright');
       if (!(await atHub())) wrong.push(id + '→' + (await screen()));
     }
     ok('every activity (' + ids.length + ') shows the back control in the top bar', noBack.length === 0, noBack.join(', '));
-    ok('a tap on it lands on the screen Oren came from (the hub)', wrong.length === 0, wrong.join(', '));
+    ok('a tap on it lands on the screen the kid came from (the hub)', wrong.length === 0, wrong.join(', '));
     // #555: a lesson card in front (its own progress bar of cards) hides the round from the count; those activities are counted again with lesson cards off (as in every other suite)
     await p.evaluate(() => { window.__lessons = false; });
     for (const id of recount) {
@@ -257,11 +305,12 @@ const { chromium } = require('playwright');
       () => p.evaluate(() => { const q = window.__quiz; return !document.querySelector('#sTal .lccard') || (q && q.i === 1); }));
     await p.evaluate(() => { window.__lessons = false; });
     await check('story', () => p.evaluate(() => { document.querySelector('#ov').hidden = true; const T = window.TAL; T.openHub(); T.ACT['story-0'].run(() => T.openHub()); }),
-      () => p.evaluate(() => !document.querySelector('#sTal .stgo') && !!document.querySelector('#sTal .chs')));
+      () => p.evaluate(() => (!document.querySelector('#sTal .stgo') && !!document.querySelector('#sTal .chs')) || (+((document.querySelector('#sTal .story .sl') || {}).dataset || {}).i > 0)));   /* #731: the next step of a long story is its next chapter */
     ok('#356 forward: every screen with a next step shows ‹ in the top bar (' + seen.join(', ') + ')', miss.length === 0, miss.join(', '));
     ok('#356 forward: a tap does the next step', wrong.length === 0, wrong.join(', '));
     ok('#356 forward: always in the same place', pos.size === 1, [...pos].join(' | '));
     ok('#356 back is there too on each of them', noBk.length === 0, noBk.join(', '));
+    for (let i = 0; i < 3 && await p.evaluate(() => !!document.querySelector('#sTal .stgo')); i++) { const f = await fwdAt(); if (f) await p.mouse.click(f.x, f.y); await L.sleep(250); }   /* #731: on to the questions through the chapters */
     const q = await fwdAt(); ok('#356 forward: none on a question screen (answering is the step)', !q && (await backOn()), JSON.stringify(q));
     await p.evaluate(() => { const T = window.TAL; T.openHub(); }); await L.sleep(150);
     ok('#356 forward: none on the hub (no single next step)', !(await fwdAt()));

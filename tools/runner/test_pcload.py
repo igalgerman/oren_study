@@ -65,10 +65,11 @@ ctl = [{"name": "orchestrator", "state": "live"}, {"labels": ["name=inbox"], "st
        {"name": "executor", "state": "live"}, {"name": "executor", "state": "finished"}, {"name": "lane-12", "state": "live"}]
 assert P.control_count(ctl) == 4, P.control_count(ctl)
 with tempfile.TemporaryDirectory() as d:
-    said = []
-    def t688(n): return P.tick(ctl, send=lambda w, m: said.append(m), log=lambda m: None, now=1, sample=sample(claude=n), runs=d, st={})
-    assert t688(4) == [] and said == []                                # the 4 control sessions alone: no alarm
-    assert t688(6) == ["claude"] and "4 control sessions + 1 allowed" in said[0], said   # plus 2 unknown claude windows: alarm
+    def t688(n):
+        P.tick(ctl, log=lambda m: None, notify=lambda m: None, now=1, sample=sample(claude=n), runs=d, st={})
+        return P.load(d)["causes"]
+    assert t688(4) == []                                               # the 4 control sessions alone: not busy
+    assert t688(6) == ["claude"]                                       # plus 2 unknown claude windows: busy
 
 # #820: real windows carry only a label or argv, in other spellings: prefix 'oren-' in name/label, '--remote-control=oren-x', one argv string,
 # a label list; 4 such live sessions -> 4 control, allowed = 5, no claude alarm
@@ -77,30 +78,8 @@ ctl820 = [{"labels": {"name": "oren-orchestrator"}, "state": "live"}, {"labels":
           {"argv": ["claude", "--remote-control=oren-executor"], "state": "live"}, {"name": "lane-12", "state": "live"}]
 assert P.control_count(ctl820) == 4, P.control_count(ctl820)
 with tempfile.TemporaryDirectory() as d:
-    said = []
-    assert P.tick(ctl820, send=lambda w, m: said.append(m), log=lambda m: None, now=1, sample=sample(claude=5), runs=d, st={}) == [] and said == []
-
-# #567: once per 60 min per cause; sooner only when worse (RAM down 5+ points, claude count up)
-send, sent = P.due({"ram": 12, "chrome": 6}, {}, 0)
-assert sorted(send) == ["chrome", "ram"]
-send, sent = P.due({"ram": 12, "cpu": 90}, sent, 600)
-assert send == ["cpu"]                                                 # ram was sent 10 min ago, same value
-send, sent = P.due({"ram": 8}, sent, 1200)
-assert send == []                                                      # 4 points worse: not enough
-send, sent = P.due({"ram": 7}, sent, 1500)
-assert send == ["ram"]                                                 # 5 points worse than the last SENT value
-send, sent = P.due({"ram": 7}, sent, 1500 + 3599)
-assert send == []
-send, sent = P.due({"ram": 7}, sent, 1500 + 3600)
-assert send == ["ram"]                                                 # 60 min later: told again
-send, sent = P.due({"claude": 6}, {}, 0)
-assert send == ["claude"]
-send, sent = P.due({"claude": 6}, sent, 600)
-assert send == []
-send, sent = P.due({"claude": 5}, sent, 900)
-assert send == []                                                      # better: no new alarm
-send, sent = P.due({"claude": 7}, sent, 1200)
-assert send == ["claude"]                                              # one more claude: worse
+    P.tick(ctl820, log=lambda m: None, notify=lambda m: None, now=1, sample=sample(claude=5), runs=d, st={})
+    assert P.load(d)["causes"] == []
 
 # #567: the claude count is sessions, not helper/child claude processes of one session
 ps = [proc(1, 0, "bash.exe"), proc(10, 1, "claude.exe"), proc(11, 10, "node.exe"), proc(12, 11, "claude.exe"),   # a helper of session 10
@@ -112,51 +91,74 @@ assert P.counts([proc(1, 2, "claude.exe"), proc(2, 1, "claude.exe")])["claude"] 
 # the panel/dashboard line
 assert P.line({"cpu": 42.4, "ram_free": 31.6}) == "PC: CPU 42% · RAM 32% free"
 
-# tick: alarm to the orchestrator AND the inspector, a watchdog.log line, .runs/pc.json for the panel; never kills
+# #1144: no PC load message is typed into any session: tick has no way to send one, and nothing in pcload / pc_tick does
+import inspect
+assert "send" not in inspect.signature(P.tick).parameters
+src = Path(P.__file__).read_text(encoding="utf-8")
+wd = (Path(P.__file__).parent / "watchdog.py").read_text(encoding="utf-8")
+pc_tick_src = wd[wd.index("def pc_tick"):wd.index("def desks_tick")]
+for bad in ("hc(", "tell(", "raise_alarm", 'alarm("'):
+    assert bad not in pc_tick_src and bad not in src, bad
+
+# #1144: RAM low for hours with no failing local work: a quiet line, no alarm
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d); said, logged = [], []
+    def run(now, s):                                                    # st={}: as after a module reload
+        return P.tick([], log=logged.append, notify=said.append, now=now, sample=s, runs=d, st={})
+    low = {**sample(free=10), "procs": procs}
+    for t in range(1000, 1000 + 2 * 3600, P.EVERY_S): assert run(t, low) is False
+    assert said == [] and logged == [], (said, logged)
+    pj = P.load(d)
+    assert pj["text"] == "PC: CPU 10% \u00b7 RAM 10% free" and pj["busy"] is True and pj["alarm"] is False and "ram" in pj["causes"], pj
+    assert pj["ram_since"] == 1000
+    assert P.busy(d, now=pj["at"] + 60) and not P.busy(d, now=pj["at"] + P.FRESH_S + 1)   # an old file (watchdog down) is not busy
+
+# #1144: the alarm needs BOTH: RAM low for more than 30 min AND local work failing in that time
 with tempfile.TemporaryDirectory() as d:
     d = Path(d); said, logged = [], []
     def run(now, s):
-        return P.tick([{"name": "orchestrator", "state": "live", "pid": 10, "address": "c:1"}, {"name": "inspector", "state": "live"}],
-                      send=lambda w, m: said.append((w, m)), log=logged.append, now=now, sample=s, runs=d)
-    s = {**sample(free=10), "procs": procs}
-    assert run(1000, s) == ["ram"]
-    assert [w for w, _ in said] == ["orchestrator", "inspector"], said
-    assert "RAM 10% free" in said[0][1] and "chrome.exe 3.0 GB (unknown)" in said[0][1], said
-    assert "PC LOAD ALARM" in said[0][1] and said[0][1] == said[1][1]
-    assert any("PC LOAD ALARM" in l for l in logged), logged
-    pj = json.loads((d / "pc.json").read_text(encoding="utf-8"))
-    assert pj["text"] == "PC: CPU 10% · RAM 10% free" and pj["alarm"] is True and pj["causes"] == ["ram"], pj
-    assert P.alarmed(d, now=1000 + 60) and not P.alarmed(d, now=1000 + P.FRESH_S + 1)   # an old file (watchdog down) is no alarm
-    said.clear()
-    assert run(1060, s) == []                                          # too soon: every 2 min
-    assert run(1000 + P.EVERY_S, s) == [] and said == []               # still alarmed, but sent < 60 min ago
-    assert P.alarmed(d, now=1000 + P.EVERY_S)
-    assert run(1000 + 2 * P.EVERY_S, sample()) == []                   # calm again
-    pj = json.loads((d / "pc.json").read_text(encoding="utf-8"))
-    assert pj["alarm"] is False and not P.alarmed(d, now=1000 + 2 * P.EVERY_S)
-    assert run(1000 + 3600 + 3 * P.EVERY_S, s) == ["ram"]              # 60 min later: told again
-    # no sample (no psutil, no powershell): nothing written, nothing said
-    said.clear()
-    assert P.tick([], send=lambda w, m: said.append(w), log=logged.append, now=99999, sample=None, runs=d, collect=lambda: None) == []
-    assert said == []
-assert not P.alarmed(Path(tempfile.mkdtemp()))
+        return P.tick([], log=logged.append, notify=said.append, now=now, sample=s, runs=d, st={})
+    low = {**sample(free=10), "procs": procs}
+    def upto(a, b): return [run(t, low) for t in range(a, b, P.EVERY_S)]
+    upto(1, 1200)
+    P.local_failure("MemoryError()", runs=d, now=1200)
+    assert not any(upto(1200, 1801)) and said == []                    # failing, but low only 30 min: not "more than"
+    assert run(1920, low) is True                                      # > 30 min low + a failure inside it
+    assert len(said) == 1 and "RAM" in said[0] and P.load(d)["alarm"] is True
+    assert any("PC LOAD ALARM" in l and "MemoryError" in l and "chrome.exe 3.0 GB (unknown)" in l for l in logged), logged
+    assert not any(upto(2040, 1920 + 3600)) and len(said) == 1         # at most once an hour
+    assert P.load(d)["alarm"] is False                                 # the failure is over 30 min old: the line is quiet again
+    P.local_failure("no output", runs=d, now=1920 + 3600)
+    assert run(1920 + 3600, low) is True and len(said) == 2
+    run(6000, sample())                                                # RAM back up: the 30 min start again
+    assert P.load(d)["ram_since"] is None and P.load(d)["alarm"] is False
+    assert not any(upto(6120, 12000)) and len(said) == 2               # the old failure does not count
+    run(20000, low)                                                    # the watchdog was down (gap > FRESH_S): start again
+    assert P.load(d)["ram_since"] == 20000
 
-# #567 (27 Nov 02:00-03:10): the same RAM alarm every 5-10 min. The watchdog reloads its modules after every main sync,
-# which wiped pcload's in-memory 'sent' times. Same values twice in 10 min -> ONE alarm, even across a reload / new state.
+# #1144: a failure from before the low stretch never alarms
 with tempfile.TemporaryDirectory() as d:
     d = Path(d); said = []
-    ts = [{"name": "orchestrator", "state": "live"}]
-    s = sample(free=14, claude=6)
-    k1 = P.tick(ts, send=lambda w, m: said.append(m), log=lambda m: None, now=5000, sample=s, runs=d, st={})
-    assert sorted(k1) == ["claude", "ram"], k1
-    n = len(said)
-    import importlib; importlib.reload(P)                                       # what the watchdog does after a sync
-    assert P.tick(ts, send=lambda w, m: said.append(m), log=lambda m: None, now=5000 + 300, sample=s, runs=d, st={}) == []
-    assert P.tick(ts, send=lambda w, m: said.append(m), log=lambda m: None, now=5000 + 600, sample=s, runs=d, st={}) == []
-    assert len(said) == n, said
-    # worse -> told again sooner
-    assert P.tick(ts, send=lambda w, m: said.append(m), log=lambda m: None, now=5000 + 900, sample=sample(free=9, claude=6), runs=d, st={}) == ["ram"]
-                         # no file: not alarmed
+    P.local_failure("MemoryError", runs=d, now=999)
+    for t in range(1000, 4000, P.EVERY_S): P.tick([], log=lambda m: None, notify=said.append, now=t, sample=sample(free=5), runs=d, st={})
+    assert said == []
+
+# #1144: which errors mean "local work failed on this PC", and which do not
+for e in ("MemoryError()", "OSError('[WinError 1455] The paging file is too small')", "OSError(12, 'Not enough memory resources')",
+          "TimeoutExpired(['gh'], 30)", "no output", "", "?"):
+    assert P.is_pc_failure(e), e
+for e in ("Error: usage limit reached", "KeyError('x')", "HTTP 404: Not Found"):
+    assert not P.is_pc_failure(e), e
+with tempfile.TemporaryDirectory() as d:
+    P.local_failure("KeyError('x')", runs=d, now=1)
+    assert not (Path(d) / "pc_fail.json").exists()
+
+# no sample (no psutil, no powershell): nothing written, nothing said
+with tempfile.TemporaryDirectory() as d:
+    said = []
+    assert P.tick([], log=said.append, notify=said.append, now=99999, sample=None, runs=d, collect=lambda: None) is False
+    assert said == [] and not (Path(d) / "pc.json").exists()
+assert not P.busy(Path(tempfile.mkdtemp()))
 
 # the runner: no cloud refusal pause from a start that failed with no output while the PC is alarmed (#293, 14:52)
 assert P.pc_not_cloud("no output", True) and P.pc_not_cloud("", True)
@@ -165,16 +167,26 @@ assert not P.pc_not_cloud("Error: usage limit reached", True)
 
 assert [k for k, _ in P.causes({"cpu": 5, "ram_free": 0, "procs": []}, {}, 0, 3)] == ["ram"]   # 0% free is an alarm, not 'unknown'
 
-# runner: while alarmed no new LOCAL work; a no-output refusal sets no cloud pause
+# runner: while busy no new LOCAL work; a no-output refusal sets no cloud pause
 import runner as R
 assert R.local_lanes_now(True, 2) == 0 and R.local_lanes_now(False, 2) == 2
+# #1263: with local_lanes = 0 no path starts a local worker; the hand start (`runner.py #n`, /go) goes to the cloud and is flagged
+assert R.local_start_where("local", 0) == ("remote", True)           # hand start / any caller that passes "local"
+assert R.local_start_where("local", 2) == ("local", False)
+assert R.local_start_where("remote", 0) == ("remote", False)
 with tempfile.TemporaryDirectory() as d:
     d = Path(d)
-    (d / "pc.json").write_text(json.dumps({"alarm": True, "at": 1000}), encoding="utf-8")
+    (d / "pc.json").write_text(json.dumps({"busy": True, "at": 1000}), encoding="utf-8")
     assert R.refusal_pauses("no output", d, now=1010) is False          # the PC, not the cloud
+    assert json.loads((d / "pc_fail.json").read_text(encoding="utf-8"))["at"] == 1010   # #1144: and it is a local failure
     assert R.refusal_pauses("Error: usage limit", d, now=1010) is True
-    (d / "pc.json").write_text(json.dumps({"alarm": False, "at": 1000}), encoding="utf-8")
+    (d / "pc.json").write_text(json.dumps({"busy": False, "at": 1000}), encoding="utf-8")
     assert R.refusal_pauses("no output", d, now=1010) is True
+
+# #1144: a watchdog step that fails for a PC reason counts as failing local work
+import watchdog as W
+def boom(): raise MemoryError()
+assert W.step("x", boom) is None and "MemoryError" in json.loads((R.RUNS / "pc_fail.json").read_text(encoding="utf-8"))["what"]
 
 # dashboard: the PC line (red marker when alarmed)
 import dashboard as D

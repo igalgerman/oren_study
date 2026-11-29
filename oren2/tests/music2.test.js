@@ -96,7 +96,7 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
   await playThrough('hl', 'mus3-hl', () => { const q = window.__quiz; if (!q || !q.wrap.isConnected) return; const c = q.wrap.querySelector('.chs'); const b = c && [...c.children].find((x, k) => k !== q.ans && !x.disabled); if (b) b.click(); });
   ok('#615 a weak round (1 star) does not count toward the unlock', await p.evaluate(() => window.MUSIC2.ST().good === 1));
 
-  // copy the rhythm: the friend claps, Oren taps the big drum back
+  // copy the rhythm: the friend claps, the kid taps the big drum back
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.ACT['mus3-copy'].run(() => {}); }); await L.sleep(150);
   const cp = await p.evaluate(() => { const d = document.querySelector('#sTal .m2drum'); const r = d.getBoundingClientRect(); return { drum: !!d, w: r.width, said: window.OREN.sayNow, n: window.MUSIC2.cur.on.length }; });
   ok('#615 copy the rhythm: a big drum, 2-3 claps at level 1, one instruction', cp.drum && cp.w >= 110 && cp.n >= 2 && cp.n <= 3 && !!cp.said, JSON.stringify(cp));
