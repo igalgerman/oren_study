@@ -40,6 +40,26 @@ const { chromium } = require('playwright');
   res.push(W.walkLine('#356 something else (and its doors) show the same back arrow as an activity', w3));
   const lab = await p.evaluate(() => ['btnBack', 'btnPause', 'btnFwd', 'btnHome'].filter(i => { const e = document.getElementById(i); return e && !(e.getAttribute('aria-label') || '').trim(); }));
   ok('#356 every back / pause / forward / home button has an accessible label', lab.length === 0, lab.join(', '));
+  // #1083 daily canary (ci/canary.js): the clip rule, then a real Edge + tablet walk of two screens against the local page; broken clips make it red
+  { const C = require('../ci/canary'), fs = require('fs'), path = require('path');
+    const good = [{ text: 'a', status: 200, type: 'audio/mpeg', bytes: 10 }], played = [{ text: 'a', ok: true }];
+    ok('#1083 clip rule: good clips pass', C.clipVerdict(good, played).length === 0);
+    ok('#1083 clip rule: http error, empty, non-audio, failed play are red', C.clipVerdict([...good, { text: 'b', status: 404, type: 'audio/mpeg', bytes: 5 }, { text: 'c', status: 200, type: 'audio/mpeg', bytes: 0 }, { text: 'd', status: 200, type: 'text/html', bytes: 9 }], [...played, { text: 'e', ok: 'play refused NotAllowedError' }]).length === 4);
+    ok('#1083 clip rule: a walk with no clip at all is red', C.clipVerdict([], []).length === 1);
+    ok('#1083 canary profiles: Edge user agent, tablet viewport', /Edg\//.test(C.PROFILES.edge.userAgent) && C.PROFILES.tablet.viewport.width >= 768 && C.PROFILES.tablet.hasTouch);
+    const HTML = fs.readFileSync(L.PAGE, 'utf8'), tone = fs.readFileSync(path.join(__dirname, 'fixtures', 'tone.mp3'));
+    const serve = broken => ctx => ctx.route('**/*', r => { const u = new URL(r.request().url());
+      if (u.origin !== 'https://oren.test') return r.fulfill({ status: 404, body: '' });
+      if (u.pathname === '/') return r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: HTML });
+      if (u.pathname === '/api/tts/status') return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"ver":3}' });
+      if (u.pathname === '/api/tts') return broken ? r.fulfill({ status: 404, body: '' }) : r.fulfill({ status: 200, contentType: 'audio/mpeg', body: tone });
+      return r.fulfill({ status: 404, body: '' }); });
+    const run = broken => C.runCanary(chromium, 'https://oren.test', { ids: ['read-first', 'story-0'], settle: 600, setup: serve(broken) });
+    const g = await run(false);
+    ok('#1083 canary walks Edge and tablet, clips load and play', g.fails.length === 0 && g.lines.filter(l => /^PASS (edge|tablet): clips load/.test(l)).length === 2, g.fails.join(' | ') + ' ' + g.lines.join(' | ').slice(0, 300));
+    const r = await run(true);
+    ok('#1083 canary is red when clips fail to load (both browsers)', r.fails.some(f => /^edge clips/.test(f)) && r.fails.some(f => /^tablet clips/.test(f)), r.fails.join(' | '));
+  }
   ok('no page errors', !errs.length, errs.slice(0, 3).join(' | '));
   await b.close();
   L.finish('walk', res);
