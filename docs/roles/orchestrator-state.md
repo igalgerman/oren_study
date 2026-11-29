@@ -51,3 +51,4 @@
 - 16:25 check also: AI observer silent 4.5 h (freeze + setting off until 15:51): did a comment/cloud-observer job appear since? run-pass backoff recovered?
 - 15:57 #1218 merged (9fc71e7), checkout synced: canary 360, desk 24, cloud-clock removed. At 16:25 finish its real-run check: no fallback/observer alarm, AI governor at most hourly with own usage record, watchdog healthy. Only then another usage change.
 - 15:58 HELD #1219 (blocked+manual): executor-56 says not now (raises spend). At 18:25 decide: release = remove both labels, run.cmd 1219. Keep held if 1 lane is extended and week is tight.
+- 16:05 hold on #1219 now also on PR #1295 (label blocked; the guard reads PR labels). Release = remove it from PR and issue. Canary P0 #1296 closed as false (overlap with PR #1291).
