@@ -163,6 +163,24 @@ c = G.refresh(fake_gh, now=NOW + 60)
 assert ans("gh", "issue", "list", "--state", "open", "--json", "number", now=NOW + 70) is not None, "a newer refresh covers the write"
 print("ok stale cache / newer writes go to GitHub")
 
+# ---------- #1106: a stale or missing status file is detected and reported, never silently trusted ----------
+c = G.refresh(fake_gh, now=NOW + 60)
+assert G.freshness(NOW + 70) == ("ok", 10), G.freshness(NOW + 70)
+assert G.freshness(NOW + 60 + G.MAX_AGE + 5)[0] == "stale", "older than MAX_AGE = stale"
+G.STALE_LOG.write_text("", encoding="utf-8")
+assert ans("gh", "issue", "view", "9", "--json", "state", now=NOW + 60 + G.MAX_AGE + 5) is None
+assert "stale" in G.stale_report(NOW, NOW + 10_000), "a read that fell back because the file is stale is logged"
+line = G.status_line(G.load(), 3, now=NOW + 60 + G.MAX_AGE + 5)
+assert "ALARM cache stale" in line and "fell back" in line, line
+assert "fell back" not in G.status_line(G.load(), 3, now=NOW + 70), "fresh file, no fallbacks: no alarm"
+G.CACHE.unlink()
+assert G.freshness(NOW)[0] == "missing" and G.load() is None
+assert ans("gh", "issue", "view", "9", "--json", "state", now=NOW) is None
+assert "missing" in G.stale_report(NOW - 1, NOW + 10_000), "a missing file is reported too"
+G.refresh(fake_gh, now=NOW + 60)                                # restore for the tests below
+G.STALE_LOG.write_text("", encoding="utf-8")
+print("ok #1106 stale/missing status file detected and reported")
+
 # ---------- call(): the one entry point used by runner.run and remote.sh ----------
 raw_calls = []
 def raw(): raw_calls.append(1); return 0, "done"
