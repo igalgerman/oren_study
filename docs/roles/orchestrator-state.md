@@ -21,3 +21,4 @@
 - Never hand-merge a head newer than its review unless later commits only merge main; T1+ needs TEST: PASS. Merge only with tools/runner/merge.py.
 - no-automerge / owner-merge: do not remove labels. Do not edit .runs/owner_q.json or governor state by hand.
 - Never write the kid's real name in code or GitHub text. A permission denial is never worked around.
+- 18:10 asked the owner in chat too (yes = extend; no/none = freeze ~18:19). No answer yet at this save. HANDOFF NOW done; fresh session: act on the URGENT block first.
