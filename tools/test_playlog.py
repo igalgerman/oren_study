@@ -117,5 +117,14 @@ ok("#1059 partly overlapping fetch is a union of both", n_local() == 12 and "les
 rc, o = run_day("2026-11-26", [])
 ok("#1059 no local file and an empty fetch still works, no warning", rc == 0 and "less than" not in o and (Path(HOME) / "playlog" / "2026-11-26.json").is_file(), o)
 
+# #839 the path line and the via of a mission opened from inside another one
+E4 = EV + [{"sid": "s1", "i": 16, "t": T + 100000, "k": "path", "dm": "readg", "n": 3, "p0": "read-1:first", "p1": "write-2:engine", "p2": "add-0:surprise"},
+           {"sid": "s1", "i": 17, "t": T + 101000, "k": "mis", "m": "story-3", "via": "stories-list"},
+           {"sid": "s1", "i": 18, "t": T + 102000, "k": "mis", "m": "mind-breath", "via": "feel", "tg": "#go"}]
+t4 = "\n".join(P.summary(E4))
+ok("#839 summary: the path line with each step and its source", "path readg, 3 steps: read-1:first, write-2:engine, add-0:surprise" in t4, t4)
+ok("#839 summary: the via of a mission opened from inside another one", "mission story-3 " in t4 and "(via stories-list)" in t4 and "(via feel, tap #go)" in t4, t4)
+ok("#839 summary: no path event = no path line", " path " not in txt)
+
 print("RESULT playlog " + (f"{len(fails)} FAILED" if fails else "ok"))
 sys.exit(1 if fails else 0)
