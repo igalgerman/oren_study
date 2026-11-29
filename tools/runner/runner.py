@@ -233,8 +233,8 @@ def write_queue(issues, path=None, now=None):
     except Exception: pass
 
 def glass_ok(labels, glass):
-    """#1261: True when an express issue may use the extra lane / start on a stop: glass None = every express issue (old rule), else it must carry a break-glass label from config."""
-    return "express" in labels and (glass is None or bool(set(glass) & set(labels)))
+    """#1261: True when an express issue may use the extra lane / start on a stop: glass None = every express issue (old rule), else it must carry a break-glass label from config; the canary always counts (its own lane, #450)."""
+    return "express" in labels and (glass is None or "canary" in labels or bool(set(glass) & set(labels)))   # canary: always its own lane (#450); stop_filter still keeps it out on a stop
 
 def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None):
     """issues: [{number, labels:[names], createdAt, body}] -> issues to start now (express first, then oldest).
