@@ -4,7 +4,9 @@
 - 2026-11-29 05:43: restarted. Weekly usage projected ~112% (governor, OVERUSE alarm), 2 lanes: keep turns tiny.
 - Running: #1206 (P1 express, PR #1207, review), #833 (PR #1205) and #838 (PR #1203) merging by the runner.
 - Asked inbox to batch the ready small issues (05:45); awaiting its one-line reply.
-- #1157 (#791) has conflicts; waits for the owner secret anyway.
+- 05:52: KID_NAME set; #791 unparked and started (resolve, review, CI). Merge only via merge.py (owner merge-OK for #791/#815; tell inspector on merge). #815 after it.
+- #833/#838 (PRs #1205/#1203): runs died at the 05:33 reboot; released, wait for a free lane (tester then merge). Defect #1209.
+- Lanes now: #1204, #1206, #791.
 
 ## Open threads
 - #791 (PR #1157) waits for owner secret KID_NAME: ONLY via wt-791/tools/kid_name_secret.py --set (not GitHub Settings). Inspector is asking; not on the to-do list (no ~/.oren/console.json). #815 waits for #791.
