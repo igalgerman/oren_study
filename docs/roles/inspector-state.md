@@ -7,17 +7,6 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 - Role rule: talk, 1-2 command look-ups, file issues, record owner answers, edit the handoff. Code/PRs/runner -> orchestrator; reports/checks -> executor (TASK n [mode]).
 - No inspector timers or crons. No automatic checkpoint exists.
 
-## Update 2026-11-29 07:32
-- #1157 conflicts after #1055 merged (new head coming). Owner gave an advance yes for the NEW head, if review and tester pass; exact words: 'i approve yes'. When the orchestrator sends the new merge-ok key: qwin.py chat-answer <key>. Old approval (b15ce2fe5ad9) is void; no Telegram confirm needed.
-- #1055 merged, /console live (not tried with real keys). #873 closed.
-- Rate limit: reports/executor-50.md; #1240 (cached error) first, then #1246 (express), #1247, #1248. Cached error files cleared 07:25.
-- Filing issues: use tools/file.py, not raw gh issue create (repo CLAUDE.md, #956).
-
-- 08:20 Usage: executor TASK 51 done (reports/executor-51.md), filed #1256. Owner asks deep dive: did optimisations help, why worse than last week on a bigger plan, other users of the account (JARVES). Executor TASKs 52+53 running (one combined answer); report to the owner when it arrives. Lane floor stays 2 unless the owner says 1.
-- #1157 new head 3f0a13f passed T3; waiting for CI and the new merge-ok key.
-
-- 08:30 Owner: slow down until the cause is found, 0 lanes (temporary, floor 2 suspended). Sent to the orchestrator; confirm it took effect and restore when the owner says. Week was 17% at 08:23. Asked the owner to pause the hourly AI observer cloud task. Executor first usage finding due about 09:00 (a request, no timer).
-
 - 08:27:08 FROZEN (0 lanes) at week 17%; undo: python tools/runner/runner.py --unfreeze (via the orchestrator, when the owner says). While frozen: do NOT restart/close any control tab (no auto-restart), keep the executor alive (zero-lane measurement, reports/executor-53-zero-lanes.txt, earliest about 11:30).
 - Reports: executor-51, -52, -52a done; combined 53 answer pending. #791/#1157 parked (loop stopped); no T3 PASS on 3f0a13f yet; tester running; on PASS the orchestrator sends the key -> record 'i approve yes'.
 
@@ -74,3 +63,10 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 - Filed #1278 (frozen system still sends the no-progress alarm), fix after resume.
 - Proposed order after the 3 h watch, awaiting owner 'yes': #1227, #1220, #1263, then repo move #1235, #896, #1218, #1208.
 - 13:40 Owner 'yes': orchestrator refreshed (ok) and told: frozen build #1279 first, then #1227 #1220 #1263 #1278 (serial merge); stop adding at week 22%; resume only on owner word, 1 lane (--lanes-mode 1 --for 3h), one-time check-ins +1h/+3h; after: #1218 #1222 #1223 (owner request on #1223).
+
+## LATEST handoff (29 Nov, after #1279 merged) - read this first
+- FROZEN (0 lanes), week 18%. Resume ONLY on the owner's word; the alarm text meaning "back to work" is NOT a resume.
+- Owner-approved plan: #1279 MERGED (PR #1281), real-run check running (one executor auto-refresh); then #1227 (PR #1283; owner merges the hooks PR), #1220 (PR #1284, only if it works without #1219), #1263 (PR #1280), #1278 (PR #1282). Serial merge; stop adding at week 22%.
+- Before resume: check merges, sessions under 150k, git clean. At resume: runner.py --lanes-mode 1 --for 3h; set one-time check-ins +1h and +3h (owner agreed). Re-freeze if >2 week points in 3 h, start limit hit twice, main red, P0, or a session over 150k for 60 min.
+- After the watch: #1218 -> #1222 -> #1223 (owner wants a report on pace problems; phone push #879 needs a real test), then #1235 repo move, #896, #1208.
+- No timers or check-ins exist now. Talk to the owner in English, short, Israel time.
