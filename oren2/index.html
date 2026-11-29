@@ -1852,9 +1852,7 @@ if(save.snd==null)save.snd=1;
 const syncMusic=()=>{const b=$('#btnMusic');b.innerHTML=save.snd===2?ICON.music:save.snd===1?ICON.musicOff:ICON.mute;b.classList.toggle('off',save.snd===0);b.title=['שֶׁקֶט','רַק צְלִילִים','מוּזִיקָה וּצְלִילִים'][save.snd];b.setAttribute('aria-label',b.title);};syncMusic();
 $('#btnMusic').onclick=()=>{save.snd=((save.snd|0)+2)%3;persist();syncMusic();if(save.snd===2)musicStart();else musicStop();sfx.pop(2);};
 $('#btnSay').onclick=()=>VM.say?VM.say():say(sayNow);/* #404 lit: retry the missing line */
-/* #833: the ‹ button and the phone back gesture are "leave" (O.navBack is 1 while the screen's back runs); a path mission's own continue is not */
-let navBack=0;const navGo=()=>{navBack=1;try{backTo&&backTo();}finally{navBack=0;}};
-$('#btnBack').onclick=()=>{hush();herePut(null);navGo();};
+$('#btnBack').onclick=()=>{hush();herePut(null);backTo&&backTo();};
 /* #356: forward ‹ beside back, always in the same place (its slot stays, like back's, so home never moves). It shows when the screen has its own next step ('▶ הַמְשֵׁךְ') and a tap does that step;
    none on a question (answering is the step), on a popup or a story dialog (they have their own button) */
 (()=>{const fb=$('#btnFwd'),GO='הַמְשֵׁךְ';fb.innerHTML=ICON.fwd;fb.title=GO;
@@ -1869,7 +1867,7 @@ $('#btnPause').innerHTML=ICON.pause;$('#btnPause').onclick=()=>{sfx.pop(1);pause
   arm();addEventListener('pointerdown',()=>{if(!armed||!(history.state&&history.state.oren))armed=false,arm();},true);addEventListener('keydown',arm,true);
   addEventListener('popstate',()=>{armed=false;arm();const t=document.querySelector('.tour');if(t&&t._end){t._end();return;}
     const x=!$('#ov').hidden&&$('#ov .tpx');if(x){x.click();return;}/* #356: a popup with ✕ closes first, the screen stays */
-    if(!$('#ov').hidden&&!backTo){$('#ov').hidden=true;return;}if(backTo){hush();navGo();}});})();
+    if(!$('#ov').hidden&&!backTo){$('#ov').hidden=true;return;}if(backTo){hush();backTo();}});})();
 /* a button in a pop-up card (close, continue, reply) stops the reading first; its own new speech still plays */
 $('#ov').addEventListener('click',e=>{if(e.target.closest&&e.target.closest('button'))hush();},true);
 function animTitle(){const t=$('.title');if(!t||t.dataset.a)return;t.dataset.a=1;const gs=graphemes(t.textContent);t.innerHTML=gs.map((g,i)=>g===' '?'<span class="tl sp"> </span>':`<span class="tl" style="animation-delay:${i*55}ms,${900+i*90}ms">${g}</span>`).join('');}
@@ -2600,7 +2598,7 @@ function showFinal(){setScreen('sFinal','final',showMap);$('#hudMid').innerHTML=
 updateGems();cloudInit();
 const BUS={};function emit(e,...a){(BUS[e]||[]).forEach(f=>{try{f(...a);}catch(x){console.error(x);}});}
 window.OREN={WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,evFlush,evBuf:()=>EV.buf.slice(),evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid};},famNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,say,hush,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=JSON.stringify(save.set||{});},get family(){return FAM.on?FAM.id:null;},famPull,dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
-  get navBack(){return navBack;},set sayNow(v){sayNow=v;AUTO.gen++;},get sayNow(){return sayNow;},hud:html=>{$('#hudMid').innerHTML=html;document.body.classList.toggle('act',!document.body.classList.contains('inpar')&&/class="chip"/.test(html));},resetAll:keep=>{const snd=save.snd;save=blank();save.snd=snd;Object.assign(save,keep||{});persist();renderStart();},on:(e,f)=>{(BUS[e]=BUS[e]||[]).push(f);},emit,blank};
+  set sayNow(v){sayNow=v;AUTO.gen++;},get sayNow(){return sayNow;},hud:html=>{$('#hudMid').innerHTML=html;document.body.classList.toggle('act',!document.body.classList.contains('inpar')&&/class="chip"/.test(html));},resetAll:keep=>{const snd=save.snd;save=blank();save.snd=snd;Object.assign(save,keep||{});persist();renderStart();},on:(e,f)=>{(BUS[e]=BUS[e]||[]).push(f);},emit,blank};
 window.__oren4={MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
 /* #44 a finished task is not reopened */
 window.OREN.on('tlDone',()=>herePut(null));window.OREN.on('levelDone',()=>herePut(null));
