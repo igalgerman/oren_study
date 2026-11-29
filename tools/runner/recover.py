@@ -333,7 +333,7 @@ def record_session(runs, role, session, cwd, now=None, model=None):
     except (OSError, ValueError): d = {}
     prev = d.get(role) or {}
     d[role] = {"session": session, "cwd": str(cwd), "started": now or time.time(),
-               "history": ([x for x in [*(prev.get("history") or []), prev.get("session")] if x and x != session] + [session])[-50:]}   # #955: the usage table knows old sessions too
+               "history": (list(dict.fromkeys(x for x in [*(prev.get("history") or []), prev.get("session")] if x and x != session)) + [session])[-50:]}   # #955: the usage table knows old sessions too
     changed = ""
     if model:
         d[role]["model"], d[role]["effort"] = model
