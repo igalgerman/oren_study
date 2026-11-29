@@ -185,8 +185,10 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   await sleep(1200);
   const said0 = await A.evaluate(() => { window.__cancels = 0; return window.__autoSaid || 0; });
   /* Oren (or the parent) taps on the phone: a mission's gems and a sound setting change there, and the phone syncs */
-  await B.evaluate(() => { const O = window.OREN; O.addGems(3); O.save.set.vol = (O.save.set.vol | 0) === 1 ? 2 : 1; O.persist(); O.famNow(); }); await sleep(800);
-  await pullA(); await sleep(1500);
+  await B.evaluate(() => { const O = window.OREN; O.addGems(3); O.save.set.vol = (O.save.set.vol | 0) === 1 ? 2 : 1; O.persist(); O.famNow(); });
+  /* wait for the sync event itself (no fixed sleep): pull until 'synced' fired on the laptop, or give up after ~10 s */
+  for (let i = 0; i < 25 && !(await A.evaluate(() => window.__syn > 0)); i++) { await pullA(); await sleep(200); }
+  await sleep(300);
   { const r = await A.evaluate(s0 => ({ syn: window.__syn, said: (window.__autoSaid || 0) > s0, cancels: window.__cancels, home: !document.querySelector('#sHome').hidden, kid: window.__kidUI.slice() }), said0);
     await A.evaluate(() => { window.__fast = true; });
     ok('a tap on the phone reaches the laptop (synced)', r.syn > 0, JSON.stringify(r));
