@@ -51,3 +51,6 @@
 
 ## Update 2026-11-29 08:42
 - When the zero-lane watch ends OR gives up: send the result to the inspector AND to the orchestrator with the words: zero-lane number in: start #1259 by hand now (owner yes). (inspector instruction)
+
+## Update 2026-11-29 08:43
+- Zero-lane watch replaced (old one needed usage_hist, which stops when passes stop). New: reports/executor-53-zero-lanes.py (reads usage.json every 5 min, 3 h, ends early if a lane starts). Restart it if this session restarts; samples in -samples.txt.
