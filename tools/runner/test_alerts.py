@@ -72,7 +72,7 @@ assert seen and all(k == "USAGE-UNDERUSE" for k, _ in seen), seen
 # ---- the watchdog wiring (reviewer #945): W.alarm, sync_tick, WAITING ----
 import time, watchdog as W, mainsync
 A.state_of = lambda n: "live"; A.R.RUNS = Path(tempfile.mkdtemp(prefix="runs-w-"))
-told = []; W.tell = lambda t: (told.append(t), 0)[1]; W.log = lambda m: None
+told = []; W.tell = W._send_orch = lambda t: (told.append(t), 0)[1]; W.log = lambda m: None
 # sync_tick: the SYNC alarm reaches the orchestrator (no NameError from a shadowed `alarm`)
 W._sync.update(last=0.0, msg=""); W.R.sync_main = lambda info=None: ""
 mainsync.deliver_tick = lambda log: None
@@ -97,6 +97,16 @@ assert len(told) == 2, told
 # orchestrator not reachable -> Hebrew Telegram instead of tell
 tg = []; A._telegram = lambda t, silent=False: tg.append(t); A.state_of = lambda n: "gone"; told.clear()
 W.alarm("WAITING-REVIEW", "prs-8", "WATCHDOG (#225): idle while PRs wait: #8"); assert told == [] and len(tg) == 1 and "WAITING-REVIEW" in tg[0], (told, tg)
+# #1216: an alarm text with no urgent keyword goes at once (never into the notes batch), and a failed send reaches the inspector fallback
+import notes as NT
+assert not NT.urgent("WATCHDOG: could not start inspector (rc 1)")
+batched = []; W.tell = lambda t: batched.append(t) or 0
+told.clear(); A.state_of = lambda n: "live"
+W.alarm("CONTROL-START-FAILED", "inspector", "WATCHDOG: could not start inspector (rc 1)")
+assert told == ["WATCHDOG: could not start inspector (rc 1)"] and batched == [], (told, batched)
+W._send_orch = lambda t: 1; insp = []
+A.raise_alarm("X", "y", "WATCHDOG: could not start z", now=time.time() + 99999, path=Path(tempfile.mkdtemp()) / "a.json", orch_state="live", health={}, tell=lambda t: W._send_orch(t), inspector=lambda t: insp.append(t) or 0, inspector_state="live")
+assert insp, "failed alarm send must fall back to the inspector"
 print("test_alerts: ok (idle + #225 routing)")
 
 # #1067: IDLE and PASS-LOCK alarms go to the console as a notice (not Telegram); no console -> the phone push line to an idle inbox/orchestrator session

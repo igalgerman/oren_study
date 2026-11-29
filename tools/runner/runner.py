@@ -2009,7 +2009,9 @@ class Parked(Exception):
 PARK_MINUTES = int(CFG.get("park_minutes", 30))
 
 def tell_orchestrator(text):
-    if USE_HERDR: hc("send", "orchestrator", text, timeout=30)
+    if USE_HERDR:
+        import notes                                           # #1216: urgent at once, the rest batched (watchdog flushes)
+        notes.note(text, lambda t: hc("send", "orchestrator", t, timeout=30)[0])
 
 def tell_all(text):
     """#889: orchestrator + inspector."""

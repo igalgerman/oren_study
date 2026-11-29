@@ -183,7 +183,20 @@ def _append(path, line):
         with open(path, "a", encoding="utf-8") as f: f.write(line + "\n")
     except OSError: pass
 
-def mark_dirty(target, now=None): _append(DIRTY, f"{now if now is not None else time.time():.3f} {target}")
+def write_kind(cmd):
+    """#1246: which kind of list a write can change: 'issue', 'pr', or None (unknown / both: REST /issues/n may be a PR)."""
+    if len(cmd) > 1 and cmd[1] in ("issue", "pr"): return cmd[1]
+    paths = [str(a) for a in cmd if re.search(r"/(?:issues|pulls)(?:/|$)", str(a))]
+    kinds = {"pr" if "/pulls" in a else "issue" for a in paths}
+    return kinds.pop() if len(kinds) == 1 and not any("/issues" in a for a in paths) else None
+
+def mark_dirty(target, now=None, kind=None, pre=""):
+    """A write marks its target plus a list marker '@issue'/'@pr' (g: prefix for the GAME repo, #792). Without a known kind
+    both list markers are written: an unknown write still drops every cached list (#1246)."""
+    t = f"{now if now is not None else time.time():.3f}"
+    _append(DIRTY, f"{t} {target}")
+    for k in ((kind,) if kind else ("issue", "pr")):
+        for p in ((pre,) if kind else ("", "g:")): _append(DIRTY, f"{t} {p}@{k}")
 def caller_of(cmd):
     return f"{Path(sys.argv[0] or 'py').stem}:{cmd[1] if len(cmd) > 1 else ''}"
 
@@ -608,7 +621,7 @@ def answer(cmd, now=None, max_age=None):
         it = next((x for x in pool if x["number"] == n), None)
         got = _pick([it], fields) if it else None
         return (0, json.dumps(got[0], ensure_ascii=False)) if got else None
-    if o["pos"] or dirty: return None
+    if o["pos"] or {"*", pre + "@" + cmd[1]} & dirty: return None     # #1246: a write drops only the lists of its kind and repo
     items = _issue_list(c, o) if cmd[1] == "issue" else _pr_list(c, o)
     got = _pick(items, fields) if items is not None else None
     return (0, json.dumps(got, ensure_ascii=False)) if got is not None else None
@@ -811,7 +824,9 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
             (sleep or time.sleep)(w)
             continue
         break
-    if is_write(cmd) and write_target(cmd): mark_dirty(write_target(cmd), None if now is None else now + 0.5)
+    if is_write(cmd) and write_target(cmd):
+        wt = write_target(cmd)
+        mark_dirty(wt, None if now is None else now + 0.5, None if wt == "*" else write_kind(cmd), "g:" if wt.startswith("g:") or (GAME and any(GAME in str(a) for a in cmd)) else "")
     return rc, out
 
 # ---------- dashboard ----------

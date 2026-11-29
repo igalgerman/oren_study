@@ -766,7 +766,7 @@ _calls, _notes = [], []
 _saved = W.R.hc_json, W.R.gh, W.tell, W.windows, W.OQ.post
 W.R.hc_json = lambda *a, **k: {"state": "live", "status": "done"}
 W.R.gh = lambda *a, **k: (0, _json.dumps([dict(p, statusCheckRollup=_g, updatedAt="2026-11-26T09:00:00Z") for p in _om])) if a[:2] == ("pr", "list") else (0, "[]")
-W.tell = lambda t: _calls.append(t)
+W.tell = W._send_orch = lambda t: _calls.append(t)
 W.OQ.post = lambda w, q, *a, **k: _notes.append((w, q)) or "url"
 W._orch.update(nudged=0.0, first=0.0, escalated=0.0)
 try:
@@ -1474,7 +1474,7 @@ al, lanes = W.stuck_runs(_v5, {5: 0.0}, 7300.0 + 1800, 2, _st5, held=None)      
 assert [n for n, _ in al] == [5]
 # stuck_tick end to end with fakes: stuck_lanes.json loses run-5, nothing told
 _sv = (W.tell, W.run_mtime, W.R.gh, dict(W._stuck)); _told5 = []
-W.tell = _told5.append; W.run_mtime = lambda n: 0.0
+W.tell = W._send_orch = _told5.append; W.run_mtime = lambda n: 0.0
 W.R.gh = lambda *a, **k: (0, _json.dumps([]))                                                    # no issue is in-progress
 W._stuck.clear(); W._stuck[5] = {"m": 0.0, "at": 7300.0, "again": True}
 (W.R.RUNS / "stuck_lanes.json").write_text("[5]", encoding="utf-8")
