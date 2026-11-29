@@ -716,6 +716,13 @@ _held = [{"number": 1055, "headRefName": "lane/1033", "body": "", "labels": [], 
          {"number": 1058, "headRefName": "lane/1036", "body": "", "labels": [], "statusCheckRollup": _g, "updatedAt": "2026-11-26T09:00:00Z"}]   # not blocked
 assert W.held_prs(_held, parked={1033, 1035}, passed={1033, 1034, 1036}) == {1055, 1056}, W.held_prs(_held, {1033, 1035}, {1033, 1034, 1036})
 assert [n for n in W.waiting_reviews(_held, _n) if n not in W.held_prs(_held, {1033, 1035}, {1033, 1034, 1036})] == [1057, 1058]
+# #1165 real #1055 case: blocked, PASS on the head, then auto-resume made a newer run without a PASS -> still held
+_ev55 = [{"ts": 1, "issue": 1033, "event": "start"}, {"ts": 2, "issue": 1033, "event": "review_pass"}, {"ts": 3, "issue": 1033, "event": "start"}]
+assert W.review_passed({1033}, _ev55) == set() and W.review_passed({1033}, _ev55, ever=True) == {1033}
+assert W.held_prs(_held, {1033}, W.review_passed({1033}, _ev55, ever=True)) == {1055}
+# #1165: the escalation never writes to the owner questions issue
+_src = open(W.__file__).read(); _esc = _src[_src.index('elif act == "escalate"'):_src.index("# ---------- #1093")]
+assert "OWNER_ISSUE" not in _esc and '"issue", "comment"' not in _esc
 # #471: a PR whose issue has a live run-<n> is the runner's (it reviews/merges it): the #225 nudge must not list it
 _ts = [{"name": "run-463", "state": "live"}, {"name": "run-500", "state": "finished"}, {"name": "run-470", "state": "live"},
        {"name": "issue-213", "state": "live"}]
