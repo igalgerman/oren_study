@@ -196,7 +196,7 @@ def refresh_due(tokens, threshold, status, status_ms, idle_s, screen_still_s, ow
     if screen_still_s < idle_s and not overdue: return "screen changed lately"
     if owner_age_min is not None and owner_age_min < quiet_min and not force: return "owner active"
     if busy and not force: return busy      # #1262 force (overdue or over the hard size): the busy-by-screen/subagent guess does not hold it back; status done/idle (turn ended) still does
-    if frozen or locked: return "frozen or recover running"
+    if locked: return "recover running"      # #1279: frozen does not block (a frozen runner still needs its control sessions refreshed); only the recover lock does
     if last_refresh_age_h is not None and last_refresh_age_h < every_h: return "refreshed lately"   # #1213: intended also when overdue (no refresh loop); the blocker log shows if it ever bites
     return ""
 
@@ -301,7 +301,10 @@ def _tick(d):
         pending = (st.get("_req") or {}).get(role, 0) > (lastr or 0)      # #1087: usage alarm asked for it (older than the last refresh = stale)
         if not pending and (tokens is None or tokens < thr): mem.pop(role, None); continue
         g = d["get"](addr) or {}
-        stt = g.get("status") if isinstance(g.get("status"), dict) else {"state": g.get("status"), "status_ms": g.get("status_ms")}
+        # #1279: hc get = {"status": {"state": ..}, "status_ms": <epoch ms of the last change>} (top level): turn it into an age in ms
+        stt = g.get("status") if isinstance(g.get("status"), dict) else {"state": g.get("status")}
+        sms = g.get("status_ms", stt.get("status_ms"))
+        stt = {"state": stt.get("state"), "status_ms": None if not isinstance(sms, (int, float)) else max(0, now * 1000 - sms)}
         screen = d["read"](addr) or ""
         h = screen_hash(screen); m = mem.get(role)
         if not m or m["h"] != h: m = mem[role] = {"h": h, "since": now}
