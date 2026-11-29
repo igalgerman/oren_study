@@ -59,7 +59,8 @@ handoff_max_lines = 80          # #923: a role state file over this is refused b
 handoff_wait_min = 5            # #923: recover.py refresh waits this long for the role to write its state file
 handoff_busy_patterns = ["running in the background", "\\d+ (background )?(tasks?|agents?) running"]   # #923: screen text = a background task or agent is still running
 handoff_auto = true             # #924: the watchdog refreshes a control session by itself when its context is long (false = off)
-handoff_context_tokens = 300000 # #924: refresh at this many tokens in context (newest assistant line of the transcript)
+handoff_context_tokens = 150000 # #924, #1213 (was 300000): refresh at this many tokens in context (newest assistant line of the transcript)
+orch_notes_batch_min = 10      # #1213: non-urgent notes to the orchestrator are sent as ONE message this often (notes.py); owner answers, STUCK, P0, alarms at once
 handoff_idle_s = 180            # #924: hc status done/idle and the screen unchanged this long
 handoff_owner_quiet_min = 20    # #924: the owner wrote nothing to the session for this long
 handoff_every_h = 4             # #924: at most one refresh per role per this many hours

@@ -4,6 +4,8 @@ You are the **orchestrator** (main session) for Oren's game. The owner talks onl
 Keep your own context small: do the work through the runner (herdr windows) or Sonnet subagents; read only short reports.
 
 ## Your sub-agents are read-only lookups (#289, owner 26 Nov)
+- Sub-agents run on Sonnet (#1213, enforced by the launch setting `CLAUDE_CODE_SUBAGENT_MODEL=sonnet`); an Opus task goes to the executor with an `opus-*` mode. Reviewer models are unchanged.
+- Your notes are batched (#1213): non-urgent runner notes arrive as ONE `NOTES (n, batched)` message every `orch_notes_batch_min` minutes; owner answers, STUCK, P0 and alarms still arrive at once.
 The PC runs only the 4 control sessions (orchestrator, inbox, inspector, executor; role files in `docs/roles/`; every session reads its role rules from the repo copy there, live notes go to the private family-vault repo, never this public one), the watchdog and one runner pass at a time. Nothing else runs Claude or tests here.
 - Local Agent sub-agents: **read-only lookups only** (find a file, read a log, summarize a PR). Never a review, a fix, tests or a browser.
 - A review of a PR: `python tools/runner/runner.py <n> --cloud-review` (the cloud reviewer, #134; its VERDICT lands as a PR comment).

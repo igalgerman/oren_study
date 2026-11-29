@@ -70,10 +70,19 @@ def windows():
     try: return json.loads(out.strip().splitlines()[-1]).get("terminals", [])
     except Exception: return []
 
+def _send_orch(text):
+    return R.hc("send", "orchestrator", text, timeout=30)[0]
+
 def tell(text):
-    rc, out = R.hc("send", "orchestrator", text, timeout=30)
+    import notes                                  # #1213: non-urgent notes are batched, urgent ones go at once
+    rc = notes.send(text, _send_orch, R.RUNS)
     log(("told orchestrator: " if rc == 0 else "could not tell orchestrator: ") + text[:200])
     return rc
+
+def notes_tick():
+    """#1213: send the queued non-urgent notes as ONE message every orch_notes_batch_min minutes."""
+    import notes
+    if notes.flush(_send_orch, R.RUNS, every_min=float(R.CFG.get("orch_notes_batch_min", 10))): log("told orchestrator: batched notes")
 
 def alarm(rule, subject, text, info=False, every=None):
     """#844: the ONE way every watchdog alarm leaves (same rule+subject once per alert_repeat_minutes with a count; orchestrator
@@ -820,7 +829,7 @@ def tick():
         step("pc_tick", pc_tick, ts)                # #293
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
-                         ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
+                         ("issues_stuck_tick", issues_stuck_tick), ("notes_tick", notes_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
                          ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("orch_idle_tick", orch_idle_tick)):
             step(name, fn)

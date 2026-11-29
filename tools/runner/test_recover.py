@@ -51,6 +51,12 @@ started = []; rc.start_tabs(d332, [])
 assert started == [], started
 
 # exact commands (owner, #140 comments)
+# #1213: orchestrator/inbox/inspector carry --settings <sub-agent model env> (checked in test_role_skills.py); drop it here so the layout below stays exact
+_ca = rc.control_argv
+def _no_settings(*a, **k):
+    cwd, argv = _ca(*a, **k)
+    return cwd, [x for i, x in enumerate(argv) if x != "--settings" and (i == 0 or argv[i - 1] != "--settings")]
+rc.control_argv = _no_settings
 cwd, a = rc.control_argv("inbox", "C:/work/Oren_study/a", "P")
 assert cwd == "C:/work/Oren_study/a" and a[:5] == ["claude", "--model", "sonnet", "--remote-control", "oren-inbox"] and "INBOX" in a[5]
 assert "effort:" in a[5] and "split" in a[5] and "600 lines" in a[5]   # #718
@@ -379,7 +385,8 @@ _cm = tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(
 assert set(_cm) == set(rc.CONTROL), _cm
 assert _cm["inspector"] == _cm["executor"] == {"model": "sonnet", "effort": "medium"}, _cm
 assert _cm["orchestrator"] == _cm["inbox"] == {"model": "sonnet", "effort": ""}, _cm   # unchanged: no --effort flag
-_a = rc.control_argv("inspector", "C:/m", "P", models={"inspector": {"model": "opus", "effort": "high"}})[1]
+_a = _ca("inspector", "C:/m", "P", models={"inspector": {"model": "opus", "effort": "high"}})[1]
+_a = [x for i, x in enumerate(_a) if x != "--settings" and _a[i - 1] != "--settings"]
 assert _a[:6] == ["claude", "--model", "opus", "--effort", "high", "--remote-control"], _a
 assert "--effort" not in rc.control_argv("inbox", "C:/m", "P", models=_cm)[1]
 

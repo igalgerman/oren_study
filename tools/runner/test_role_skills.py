@@ -17,4 +17,15 @@ REQUIRED = {   # role -> (prompt text, skills it must name)
 bad = [f"{role}: {sk}" for role, (text, skills) in REQUIRED.items() for sk in skills if sk not in text]
 assert not bad, "role prompts lost a required skill: " + "; ".join(bad)
 assert "if you have it" not in R.remote_review_prompt(1, 2), "the cloud reviewer must not treat code-review as optional"
+
+# #1213: sub-agents of control sessions run on Sonnet (launch setting) and the role files say so; the executor keeps per-task models
+import json, pathlib
+for role in ("orchestrator", "inbox", "inspector", "executor"):
+    argv = C.control_argv(role, "/m", "/p")[1]
+    has = "--settings" in argv
+    assert has == (role != "executor"), f"{role}: --settings {'missing' if not has else 'must not be set'}"
+    if has: assert json.loads(argv[argv.index("--settings") + 1])["env"]["CLAUDE_CODE_SUBAGENT_MODEL"] == "sonnet"
+root = pathlib.Path(__file__).resolve().parents[2]
+for f in ("ORCHESTRATOR.md", "docs/roles/EXECUTOR.md"):
+    assert "#1213" in (root / f).read_text(encoding="utf-8"), f + " lost the Sonnet sub-agent rule (#1213)"
 print("OK role skills")
