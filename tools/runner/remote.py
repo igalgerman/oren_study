@@ -211,7 +211,8 @@ def status(n, run=sh, since=None, now=None):
 def git_run(args):
     """#1107: run git in the repo checkout (branch heads and commit data come from git, not the GitHub API). Returns (rc, output)."""
     try:
-        p = subprocess.run(["git", *args], cwd=str(HERE.parent.parent), capture_output=True, text=True, timeout=60)
+        p = subprocess.run(["git", *args], cwd=str(HERE.parent.parent), capture_output=True, text=True, timeout=60,
+                           creationflags=0x08000000 if os.name == "nt" else 0)   # #284: no_window()
         return p.returncode, (p.stdout or "") + (p.stderr if p.returncode else "")
     except (OSError, subprocess.SubprocessError) as e:
         return 1, str(e)
