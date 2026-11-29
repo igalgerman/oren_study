@@ -17,7 +17,7 @@ governor_5h_cap = 97            # lanes never plan the 5h window past this % (a 
 governor_ceiling = 24           # sanity ceiling against bugs only (owner 28 Nov, #937: 16 -> 24)
 burn_b0_dt_squared = false      # #1256: true = old floor-branch base burn (gaps weighted by dt squared)
 burn_fit_min_points = 3         # #988: week-% the week must move after the reset before burn_fit fits (priors until then)
-governor_floor = 2              # #1134: while work is ready the lane count never ends below this (last step); the week hard stops still apply
+governor_floor = 1              # #1134/#1260: while work is ready the lane count never ends below this by day (last step); 0 at night 23-07 Israel when over the weekly budget (governor_night_zero = false turns that off); the week hard stops still apply
 governor_week_stop = 97         # #698 owner 28 Nov: week at/above this %: no new run (runs in flight finish) until the weekly reset
 ai_governor = true              # #1137 break-glass: false = no AI overlay on the lane plan (the core plan + your --lanes-mode override alone)
 express_lanes = 4               # #72: extra lanes for issues labelled express (owner-approved), on top of the local + remote lanes (26 Nov: 2; owner 28 Nov #918: 4, speed)
@@ -51,6 +51,7 @@ recover_issue = 138              # #140: recover reports what it did in one comm
 # acting observer (observer.py, rules only), run by the watchdog every N minutes
 observer_minutes = 10   # 0 = off
 ai_observer_minutes = 60   # #203: AI observer (ai_observer.py, headless Sonnet, read-only), findings to the orchestrator; 0 = off
+ai_observer_period_h = 3   # #1265: the cloud observer task runs every N hours; silence note, owner item and PC fallback fire only after 1.5 x N h
 ai_observer_where = "cloud"     # #289: "cloud" = an hourly cloud scheduled task posts on the ai-observer issue, the watchdog relays it (no claude on the PC); "local" = headless run here
 progress_alarm_min = 60          # #891: ready work + no merge/PR/commit/close/RESULT this many minutes -> Telegram to the owner (progress_alarm.py)
 # progress_quiet_hours = "23-7"   # #891: local hours with no no-progress alarm (default: none)
@@ -71,6 +72,8 @@ handoff_context_tokens = 150000 # #924, #1213 (was 300000): refresh at this many
 handoff_idle_s = 180            # #924: hc status done/idle and the screen unchanged this long
 handoff_overdue_idle_s = 20     # #1213: over the limit 30+ min (handoff_alarm_min): status done/idle this long is enough (screen redraws and owner chat <2 min ago aside); never mid-turn
 handoff_owner_facing = ["inspector", "inbox"]   # #1213: the owner gets ONE Telegram line before one of these restarts fresh (over the limit 30+ min)
+handoff_hard_tokens = 250000    # #1262: at this size the refresh is forced at the next turn end (busy guesses and owner quiet do not hold it; the handoff is saved first)
+handoff_overdue_force = true    # #1262: false = turns the forcing back (over 30 min / hard size then wait for the busy and quiet checks again)
 handoff_owner_quiet_min = 20    # #924: the owner wrote nothing to the session for this long
 handoff_every_h = 4             # #924: at most one refresh per role per this many hours
 inspector_handoff = "C:/work/Oren_study/INSPECTOR_HANDOFF.md"   # #219: the nightly run refreshes its UPDATE section

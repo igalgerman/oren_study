@@ -199,14 +199,14 @@ A.relay(told.append, lambda s: None, t0 + 30 * 60, gh=NOISSUE, api=API([]))
 assert len(starts) == 1                                                           # once an hour, not every relay
 A.relay(told.append, lambda s: None, t0 + 3600, gh=NOISSUE, api=API([]))
 assert len(starts) == 2                                                           # the next hour: again
-A.relay(told.append, lambda s: None, t0 + 3 * 3600, gh=NOISSUE, api=API([]))
+A.relay(told.append, lambda s: None, t0 + 5 * 3600, gh=NOISSUE, api=API([]))
 assert len(posts) == 1 and posts[0][1].startswith("QUESTION: cloud AI observer silent since "), posts
 assert "log in again (/login) or check claude.ai/code -> Scheduled" in posts[0][1]
 since = time.strftime("%H:%M", time.localtime(t0)); assert f"silent since {since} " in posts[0][1], posts
 for k in range(1, 21):                                                            # dedupe: not again within 24 h
-    A.relay(told.append, lambda s: None, t0 + 3 * 3600 + k * 3600 - 60, gh=NOISSUE, api=API([]))
+    A.relay(told.append, lambda s: None, t0 + 5 * 3600 + k * 3600 - 60, gh=NOISSUE, api=API([]))
 assert len(posts) == 1, posts
-A.relay(told.append, lambda s: None, t0 + 27 * 3600 + 60, gh=NOISSUE, api=API([]))
+A.relay(told.append, lambda s: None, t0 + 29 * 3600 + 60, gh=NOISSUE, api=API([]))
 assert len(posts) == 2, posts                                                     # 24 h later: once more
 # fallback-made comments do not prove the trigger: the fallback keeps running and the owner note keeps its 24 h repeat
 FB = {"created_at": "2026-11-28T16:00:00Z", "body": A.FALLBACK_MARK + "\nno problems"}
@@ -225,14 +225,27 @@ assert len(posts) == np + 1 and "silent since " + time.strftime("%H:%M", time.lo
 # #689: proven once, then the trigger stops: trigger_seen 4 h old -> the fallback runs again; 1 h old -> not; fallback 30 min ago -> not
 A.STATE = tmp / "ai_observer.689.json"; starts.clear(); A.LAUNCH = LAUNCH()
 iso = lambda e: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(e))
-A.save_state({"proven": True, "trigger_seen": iso(t0 - 4 * 3600)}); assert A.fallback(t0, lambda s: None) and len(starts) == 1
+A.save_state({"proven": True, "trigger_seen": iso(t0 - 5 * 3600)}); assert A.fallback(t0, lambda s: None) and len(starts) == 1
 assert not A.fallback(t0 + 30 * 60, lambda s: None) and len(starts) == 1              # at most once per FALLBACK_MIN
 A.save_state({"proven": True, "trigger_seen": iso(t0 - 3600)}); assert not A.fallback(t0, lambda s: None) and len(starts) == 1
-A.save_state({"proven": True, "trigger_seen": iso(t0 - 4 * 3600), "fallback_at": t0 - 30 * 60}); assert not A.fallback(t0, lambda s: None)
+A.save_state({"proven": True, "trigger_seen": iso(t0 - 5 * 3600), "fallback_at": t0 - 30 * 60}); assert not A.fallback(t0, lambda s: None)
 # #857: the fallback waits for 2 h of silence on #528 (an Actions-clock comment counts like a trigger comment)
-A.save_state({"proven": True, "trigger_seen": iso(t0 - 90 * 60)}); assert not A.fallback(t0, lambda s: None) and len(starts) == 1
-A.save_state({"proven": True, "trigger_seen": iso(t0 - 130 * 60)}); assert A.fallback(t0, lambda s: None) and len(starts) == 2
-print("ok #857 fallback only after 2 h without an observer line")
+A.save_state({"proven": True, "trigger_seen": iso(t0 - 260 * 60)}); assert not A.fallback(t0, lambda s: None) and len(starts) == 1
+A.save_state({"proven": True, "trigger_seen": iso(t0 - 280 * 60)}); assert A.fallback(t0, lambda s: None) and len(starts) == 2
+print("ok #857 fallback only after 1.5 x period without an observer line")
+# #1265: 3-hourly task: one normal gap (3 h + 10 min lateness) -> no fallback, no owner note; two missed runs -> fallback; frozen -> none
+assert A.PERIOD_H == 3 and A.LIMIT_H == 4.5 and _toml.loads((R.HERE / "config.toml").read_text(encoding="utf-8"))["ai_observer_period_h"] == 3   # one config value
+n0 = len(starts)
+A.save_state({"trigger_seen": iso(t0 - 190 * 60), "relay_since": t0 - 10**6}); assert not A.fallback(t0, lambda s: None) and not A.owner_note(t0) and len(starts) == n0
+A.save_state({"trigger_seen": iso(t0 - 6 * 3600), "relay_since": t0 - 10**6}); import freeze
+(R.RUNS).mkdir(parents=True, exist_ok=True); (R.RUNS / "frozen").write_text("x")
+assert not A.fallback(t0, lambda s: None) and len(starts) == n0                          # frozen: no replacement
+(R.RUNS / "frozen").unlink(); assert A.fallback(t0, lambda s: None) and len(starts) == n0 + 1   # real silence still fires
+# the orchestrator silence note (relay -> tell): nothing told at a normal 190 min gap
+A.save_state({"cloud_seen": iso(t0 - 190 * 60), "trigger_seen": iso(t0 - 190 * 60), "relay_since": t0 - 10**6, "relay_at": 0})
+told190 = []; A.relay(told190.append, lambda s: None, t0, gh=NOISSUE, api=API([]))
+assert not any("silent" in x for x in told190), told190
+print("ok #1265 3-hourly period")
 print("ok #689 fallback runs again when the trigger is silent")
 # a failed cloud start is retried at the next relay (not an hour later)
 A.STATE = tmp / "ai_observer.525b.json"; starts.clear(); A.LAUNCH = LAUNCH(ok=False)

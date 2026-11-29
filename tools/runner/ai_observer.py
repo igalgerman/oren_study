@@ -169,7 +169,10 @@ def report(ok, out, tell, log, now, head="AI OBSERVER (hourly, read-only):"):
     return found
 
 CLOUD_TITLE, CLOUD_LABEL = "AI observer (cloud)", "ai-observer"
-RELAY_MIN, SILENT_H = 5, 3
+RELAY_MIN = 5
+PERIOD_H = float(R.CFG.get("ai_observer_period_h", 3))   # #1265: the cloud task runs every PERIOD_H h (ONE config value); every silence limit below follows it
+LIMIT_H = PERIOD_H * 1.5                                  # more than one missed run: after one normal gap nothing fires, after two missed runs it does
+SILENT_H = LIMIT_H
 
 def _epoch(iso):
     import calendar
@@ -223,8 +226,8 @@ def relay(tell, log, now, gh=None, api=None):
 
 # ---------- #525: the triggers never ran (no ai-observer issue at all on 27 Nov) ----------
 FALLBACK_MARK = "<!-- fallback #525 -->"   # the first line of a comment made by the runner's own fallback run (not the trigger)
-OWNER_SILENT_H, FALLBACK_MIN = 3, 60
-FALLBACK_SILENT_H = 2   # #857: the PC fallback runs only when no observer line (trigger or Actions clock) was posted on #528 for 2 h
+OWNER_SILENT_H, FALLBACK_MIN = LIMIT_H, 60
+FALLBACK_SILENT_H = LIMIT_H   # #857: the PC fallback runs only when no observer line (trigger or Actions clock) was posted on #528 for LIMIT_H h (#1265: 1.5 x ai_observer_period_h)
 FALLBACK_PROMPT = ("Follow docs/agents/cloud-tasks.md, section AI observer, in {repo}. This is the runner's fallback "
                    f"run (#525: the scheduled task does not run): make the first line of your comment exactly {FALLBACK_MARK}")
 TELEGRAM = None     # text -> Telegram message; tests swap in a fake (None = telegram.send)
@@ -273,6 +276,8 @@ def fallback(now, log):
     """While the last trigger-made comment (state 'trigger_seen') is missing or older than FALLBACK_SILENT_H h (#857, was 3; #689: not a sticky
     'proven' flag), start the observer prompt as a cloud job every FALLBACK_MIN (remote.launch from the watchdog: returns at
     once, takes no runner lane). A failed start is retried at the next relay."""
+    import freeze
+    if freeze.is_frozen(R.RUNS): return False                       # #1265: frozen runner: no replacement run
     st = load_state()
     seen = _epoch(st.get("trigger_seen"))
     if (seen and now - seen < FALLBACK_SILENT_H * 3600) or now - st.get("fallback_at", 0) < FALLBACK_MIN * 60: return False

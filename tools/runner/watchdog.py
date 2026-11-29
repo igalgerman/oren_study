@@ -48,6 +48,7 @@ import ghauth     # #363: GitHub App token for the bots
 import runner as R   # config, gh(), select(), hc paths
 import owner_q as OQ # #193: the pinned 'Questions for the owner' issue
 import backoff as BO # #842: exponential backoff + one alert for a job that keeps failing
+import freeze   # #1268: the frozen flag gates tick steps and alarms
 
 EVERY = int(R.CFG.get("watchdog_seconds", 60))
 LOG = R.RUNS / "watchdog.log"
@@ -150,7 +151,7 @@ def check_windows(ts):
             if R.find_marker(screen, marker):
                 idle_since.pop(name, None); continue
             first = idle_since.setdefault(name, now)
-            if now - first > 600 and told.get(name) != "idle":
+            if now - first > 600 and told.get(name) != "idle" and not freeze.is_frozen(R.RUNS):   # #1268: no 'stopped' alarm while frozen
                 told[name] = "idle"
                 alarm("STUCK", name, f"WATCHDOG: {name} stopped 10+ minutes ago without its {marker} line. Read it (hc read {name}) and get it to finish "
                      f"(push, PR, last line {marker} ...), or ask the owner.")
@@ -421,7 +422,7 @@ def handoff_tick(ts):
     handoff.tick(dict(alarm=red, roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
         cwd=lambda role: recover.control_argv(role, mc, "", model_dir=None)[0], known=UE.known_prompts(), classify=UE.classify,
         get=lambda a: R.hc_json("get", a, "--json") or {}, read=screen_of, busy=busy, frozen=freeze.is_frozen(R.RUNS),
-        locked=R.FileLock("recover").held_by_other(), refresh=lambda role: recover.refresh_role(R, role), tell=tell_role, tg=_tg,
+        locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False: recover.refresh_role(R, role, force=force), tell=tell_role, tg=_tg,
         log=logboth, state_file=R.RUNS / "handoff.json", mem=_handoff_mem))
 
 def qwin_tick(ts):
@@ -784,8 +785,15 @@ def loop(once):
 STEP_ERR_EVERY_S = 3600
 _step_err = {}     # (step name, error text) -> last time logged (#445)
 
+# #1268: while .runs/frozen exists these steps start no model run (review, conflict fix, intake, desk keep-alive, canary, observers, resume)
+# and send no stopped / idle / underuse alarm (the freeze stopped the work on purpose). `runner.py --unfreeze` removes the flag = the switch back.
+FROZEN_SKIP = frozenset(("check_intake", "conflicts_tick", "desks_tick", "canary_tick", "review_gap_tick", "resume_tick", "observer_tick",
+                         "ai_observer_tick", "nightly_tick", "alarm_tick", "usage_alarm_tick", "stuck_tick", "net_due_tick", "orch_idle_tick"))
+
 def step(name, fn, *a, now=None, **k):
-    """#445: run one tick step; an exception is logged once per error text per hour and the tick goes on. -> fn's value or None."""
+    """#445: run one tick step; an exception is logged once per error text per hour and the tick goes on. -> fn's value or None.
+    #1268: a step in FROZEN_SKIP does nothing while the runner is frozen."""
+    if name in FROZEN_SKIP and freeze.is_frozen(R.RUNS): return None
     try: return fn(*a, **k)
     except Exception as e:
         import pcload; pcload.local_failure(repr(e))   # #1144: a memory / timeout failure is local work failing

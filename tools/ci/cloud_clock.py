@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""#857: the GitHub Actions clock for the AI observer (hourly) and the night retro (once a night).
+"""#857: the GitHub Actions clock for the AI observer (every ai_observer_period_h hours, #1265) and the night retro (once a night).
 Usage (workflow): python3 tools/ci/cloud_clock.py observer|retro   env: CLAUDE_TRIGGER_URL, CLAUDE_TRIGGER_TOKEN, GITHUB_TOKEN
 POSTs the API trigger of #853 with the prompt from docs/agents/cloud-tasks.md. Never prints the URL or token.
+The workflow cron is hourly; the observer exits 0 without a POST unless UTC hour % ai_observer_period_h == 0 (config.toml, the one period value).
 A failed trigger: the job ends red with ONE line and ONE comment on #528 (the ai-observer issue), not repeated within 6 h."""
 import json, os, sys, time, urllib.request, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -16,6 +17,19 @@ PROMPTS = {
     "observer": f"Follow docs/agents/cloud-tasks.md, section AI observer, in {REPO}.",
     "retro": f"Follow docs/agents/cloud-tasks.md, section Nightly retro, in {REPO}.",
 }
+
+def period_h():
+    """#1265: ai_observer_period_h from tools/runner/config.toml (the one period value), default 3."""
+    import tomllib
+    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "runner", "config.toml")
+    try:
+        with open(p, "rb") as f: return max(1, int(tomllib.load(f).get("ai_observer_period_h", 3)))
+    except (OSError, ValueError): return 3
+
+def observer_due(now=None, period=None):
+    """Pure-ish: is this UTC hour one of the observer's hours (hour % period == 0)?"""
+    h = time.gmtime(time.time() if now is None else now).tm_hour
+    return h % (period or period_h()) == 0
 
 def _api(method, path, token, body=None, timeout=20):
     req = urllib.request.Request("https://api.github.com/" + path, method=method,
@@ -51,6 +65,8 @@ def main(argv, api=_api, now=None):
     if len(argv) < 2 or argv[1] not in PROMPTS:
         print("usage: cloud_clock.py observer|retro"); return 2
     kind = argv[1]
+    if kind == "observer" and os.environ.get("EVENT_NAME") != "workflow_dispatch" and not observer_due(now):
+        print(f"observer: skipped, not an observer hour (every {period_h()} h, #1265)"); return 0
     url, tok = os.environ.get("CLAUDE_TRIGGER_URL", ""), os.environ.get("CLAUDE_TRIGGER_TOKEN", "")
     if not url or not tok: ok, line = False, "secrets CLAUDE_TRIGGER_URL / CLAUDE_TRIGGER_TOKEN are not set"
     else: ok, line = T.fire(url, tok, PROMPTS[kind])
