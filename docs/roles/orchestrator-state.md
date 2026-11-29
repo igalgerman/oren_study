@@ -69,3 +69,4 @@
 - 16:25 +1h check OK: week 19%, no P0, #1218/#1220/#1278 real-run checks passed (hourly gap noted on #1290). #834 running. Next: 18:11 cron, 18:25 cron.
 - 16:3x #1286: Q1=yes relayed to intake-1286; P1, before #1252. Waiting owner: Q2 fallback (recommend question page, no Telegram), Q3 console reconnect to-do item.
 - Q2+Q3 = yes, relayed to intake-1286 (it writes tickets + to-do item, closes #1286).
+- #1035 stuck alarm = false (later+manual on purpose); noted on #1290, no owner question, no push.
