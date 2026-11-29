@@ -5,6 +5,7 @@
 - Week >= 22%: add no items, tell the inspector. At resume: runner.py --lanes-mode 1 --for 3h; after the 3 h watch #1218 -> #1222 -> #1223.
 - #1220: before merge its review must confirm it works WITHOUT #1219; if it needs #1219, park it and tell the inspector.
 - #1279 MERGED (6ba68cb) + real-run check passed 13:49, closed. #1227: PR #1283 in Opus review (cloud review-1227); owner-merge = ask the owner after PASS. #1220 PR #1284, #1263 PR #1280, #1278 PR #1282 built, not reviewed.
+- 14:00 #1227 PR #1283 head cd08c1d4 PASS-NOTES, merge-OK item posted (#205), WAITING owner; then python tools/runner/merge.py 1283 (gh pr ready first), sync, real-run check (usage_sessions.jsonl gets lines). Then #1220 (PR #1284, PASS, ok without #1219), #1263 (PR #1280, PASS) serial; then #1278 (PR #1282, not reviewed). Polish notes of #1283: tick() alarms while hooks off; follow-up #1285.
 - Report to inspector: start (done), each merge, any blocker.
 - Starter script was in the session scratchpad; a monitor watches RESULT/QUESTION lines (30 min, re-arm).
 
