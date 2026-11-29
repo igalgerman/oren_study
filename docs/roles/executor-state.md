@@ -65,3 +65,4 @@
 - Background script C:/work/Oren_study/reports/executor-57-frozen.py (3 h, week 18 at start). If this session restarts, it dies: re-run it with run_in_background (it continues from executor-57-frozen-samples.txt).
 - At the end: send the inspector %/h from reports/executor-57-frozen.txt; rule: >= 0.45 means do not resume. Mark row 57i done.
 - 11:03: TASK 57 watch STOPPED by Claude Code (PC low on memory). Do not restart unless asked. Samples 10:21-11:01 all week 18. usage_hist.jsonl still gets a sample every ~10 min (#1269), so the 3 h figure can be computed from it at/after 13:22 when asked.
+- 11:0x: inspector t40h shows finished; told orchestrator instead.
