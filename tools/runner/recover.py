@@ -48,8 +48,9 @@ def control_models(R):
     try: return tomllib.loads((Path(R.HERE) / "config.toml").read_text(encoding="utf-8"))["control_models"]
     except (OSError, ValueError, KeyError): return R.CFG.get("control_models", {})
 
-def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None, models=None):
-    """-> (cwd, argv) of the program for orchestrator / inbox / inspector / executor / watchdog. models = [control_models]."""
+def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None, models=None, subagent_model=""):
+    """-> (cwd, argv) of the program for orchestrator / inbox / inspector / executor / watchdog. models = [control_models]. #1215: subagent_model (config control_subagent_model, "" = off) sets CLAUDE_CODE_SUBAGENT_MODEL for the
+    orchestrator/inbox/inspector (not the executor: its Opus tasks name Opus, see docs/roles/EXECUTOR.md)."""
     mc = str(main_checkout)
     hpy = str(Path(mc) / "tools" / "runner" / "handoff.py")     # #1087: absolute: the inspector's cwd is the parent folder, not the repo
     hl = lambda r, p: HANDOFF_LINE.format(role=r, handoff=hpy) + " " + p + (f" The repo is {mc}: run its repo-relative paths from there." if r == "inspector" else "")
@@ -57,7 +58,8 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
     sid = ["--session-id", session_id] if session_id else []   # #924: we know the transcript file of this session
     def cl(role, *rest):
         model, effort = role_model(role, models)
-        return [claude, *sid, "--model", model, *(["--effort", effort] if effort else []), "--remote-control", f"oren-{role}", *rest]
+        sa = ["--settings", json.dumps({"env": {"CLAUDE_CODE_SUBAGENT_MODEL": subagent_model}})] if subagent_model and role != "executor" else []
+        return [claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), "--remote-control", f"oren-{role}", *rest]
     return {"orchestrator": (mc, cl("orchestrator", "--plugin-dir", str(plugin_dir), hl("orchestrator", ORCH_PROMPT))),
             "inbox": (mc, cl("inbox", *pd, hl("inbox", INBOX_PROMPT))),
             "inspector": (str(Path(mc).parent), cl("inspector", *pd, hl("inspector", INSPECTOR_PROMPT))),
@@ -294,7 +296,8 @@ def start_control(R, name, space_id=None):
     sid = str(uuid.uuid4()) if name in CONTROL else None
     models = control_models(R)
     cwd, argv = control_argv(name, mc, Path(mc) / "tools" / "mods" / "oren-lanes", shutil.which("claude") or "claude",
-                             sys.executable, R.HERE / "watchdog.py", Path(mc) / "tools" / "mods" / "oren-model", session_id=sid, models=models)
+                             sys.executable, R.HERE / "watchdog.py", Path(mc) / "tools" / "mods" / "oren-model", session_id=sid, models=models,
+                             subagent_model=str(R.CFG.get("control_subagent_model", "") or ""))
     if sid:
         changed = record_session(R.RUNS, name, sid, cwd, model=role_model(name, models))
         if changed:                                   # #1128: a role's model never changes silently
