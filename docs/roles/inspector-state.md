@@ -16,3 +16,4 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 - English, short, Israel time (UTC+2; take it from `date -u`), plan table with status, issue numbers in plain words.
 - Owner prefers automatic over manual: offer a CLI/agent route before hand steps.
 - No timers unless the owner asks. No open timers or background watches now.
+- Handoff refreshed at 29 Nov 18:53:00 UTC (Israel = UTC+2).
