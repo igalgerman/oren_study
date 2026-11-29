@@ -2,12 +2,9 @@
 
 ## Now (2026-11-29 ~10:00, context over 150k: fresh session takes over from here)
 - FROZEN since 08:27 (owner). Stays frozen until the owner says "resume". Start nothing outside the hand chain. Keep turns minimal.
-- Hand chain (owner order, reports/executor-56.md): merged #1265, #1260, #1262, #1268, #1269. Left:
-  - #1261 PR 1276 (draft): fix running since ~09:53 (review FIX: canary lost express lane), then re-review (opus), merge.
-  - #1264 PR 1270 (draft, auto-merge off): fix running since ~09:50 (test_recover.py old wording), then check CI green, merge (review was PASS before the test fix; re-review only if more than the test changed).
-- ~10:2x: #1276 and #1270 re-review PASS (T0), NOT merged: the permission classifier denied the merge+sync command. Do not work around; waits for the owner (approve, or run merge himself). After merges: sync, then the 3 h measurement.
-- Then: 3 h frozen measurement, report, wait for "resume". AFTER resume only: #1263, #1227 (owner-merge), #896 (remove Telegram completely, owner-merge), #815 (blocked label; #791 is merged), #1255.
-- Monitors die with the session: check #1261 and #1264 comments for RESULT yourself.
+- Hand chain done: #1157, #1265, #1260, #1261, #1262, #1264, #1268, #1269.
+- Owner said merge both: #1276 and #1270 MERGED 10:20, synced 8534cae. HAND CHAIN COMPLETE.
+- 3 h frozen measurement: 10:20 -> 13:20, week_pct 18 at start (reading from 09:25). At 13:20 read tools/runner/.runs/usage.json, report to owner, then wait for "resume". The reminder timer dies with the session.
 
 ## How to run a hand step (while frozen; runner.py CLI refuses)
 - python -c: sys.path tools/runner; import runner,remote; remote.start(n, runner.remote_worker_prompt(n,'pack',False) | remote_review_prompt(n,pr) | remote_fix_prompt(n,text,branch), r'C:\work\Oren_study\a', model=..., name='review-n' for reviews). Tester: tester.prompt(n,pr,'T1',tester.preview_url(pr)), only if review says T1+.
