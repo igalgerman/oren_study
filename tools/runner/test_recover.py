@@ -132,7 +132,7 @@ assert c[c.index("/RU") + 1] == r"PC\owner" and c[c.index("/TR") + 1] == r'"C:\w
 # #25: the space names the owner asked for (26 Nov): ONE space 'oren' (orchestrator, inbox, inspector, executor), workers in 'oren-workers'
 import tomllib
 cfg = tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8"))
-assert cfg["control_space"] == "oren" and cfg["herdr_space"] == "oren-workers", cfg
+assert cfg["control_space"] == "sw-factory" and cfg["herdr_space"] == "sw-factory workers", cfg   # #1211: no 'Oren' in infra names
 
 # #25: tools/orchestrator.cmd (double-click) = open_oren: Herdr up, the 4 tabs of 'oren' in order, watchdog with no tab (no space),
 # nothing else (no issue resets, no terminals removed); a second double-click starts nothing twice
@@ -180,6 +180,18 @@ deps, log = mk_open([], sp=old)
 lines = rc.open_oren(deps)
 assert log["start"][:3] == [("orchestrator", "c0"), ("inbox", "c0"), ("inspector", "c0")], log["start"]
 assert not any("not found" in l for l in lines), lines
+
+# #1211: space + tab names. New names win, every old name stays a fallback, a space is never created; tabs are named by role (start and watchdog restart)
+new = {"sw-factory": "n1", "sw-factory workers": "n2", "oren": "o1", "Oren workers": "o2"}
+assert rc.pick_space(new, "sw-factory") == "n1" and rc.pick_space(new, "sw-factory workers") == "n2"
+assert rc.pick_space({"oren": "o1", "Oren workers": "o2"}, "sw-factory") == "o1" and rc.pick_space({"Oren workers": "o2"}, "sw-factory workers") == "o2"
+assert rc.pick_space({"Oren control": "o0"}, "sw-factory") == "o0" and rc.pick_space({}, "sw-factory") == ""
+for role in rc.CONTROL:
+    a = rc.hc_run_args(role, "/x", ["claude"], "n1")
+    assert a[a.index("--name") + 1] == role, a                           # the tab name is the role, never 1-4
+    assert rc.control_role({"name": None, "where": f"sw-factory / {role}"}) == role
+src = (Path(__file__).resolve().parent / "recover.py").read_text(encoding="utf-8") + (Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8")
+assert "oren-workers\"" not in cfg["herdr_space"] and not any("oren" in str(cfg[k]).lower() for k in ("control_space", "herdr_space"))
 
 cmd = (Path(__file__).resolve().parents[1] / "orchestrator.cmd").read_text(encoding="utf-8")
 assert "recover.py\" --open" in cmd and "attach orchestrator" in cmd, cmd
