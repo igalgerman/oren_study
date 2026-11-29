@@ -3,8 +3,8 @@
 ## Now (2026-11-29 07:33)
 - Weekly usage tight: keep turns tiny.
 - #1055 merged + live (LIVE line on #873), follow-up #1238.
-- #1157 (#791): owner gave an ADVANCE yes for its NEW head, only if review + T3 pass on it. Head still dffa65f, conflicting, T3 running (runner usually merges main itself, #840). When the new merge-ok question is up AND both hold: hc send inspector (t40h) the key; inspector records with chat-answer (Telegram confirm may be needed). Then merge, tell inspector, remove 'blocked' from #815 (draft PR #1235).
-- Monitors (die with the session): b7nnq22hj TEST lines (~07:48), bvj9hzrhs #1157 head/new question (~08:02).
+- #1157 (#791): owner ADVANCE yes for its new head, only if review + T3 PASS on it. cbee938: review PASS, T3 FAIL (tour.js:105 selector); cloud fix started 08:15. When head changes: remove labels blocked + needs-orchestrator from #791, plain runner pass (review + T3). When the merge-ok question for the NEW head is up and both pass: send inspector (t40h) its key. Ignore 8ab34f69492c / b15ce2fe5ad9 (old head dffa65f; defect #1252). After merge: tell inspector, unblock #815 (draft PR #1235).
+- Monitor bptqdyers: #1157 head change from cbee938 (dies with the session).
 - #1232 (#1204): cloud fix started 07:28 (session_01USAbYNmXxW3ktCHMgUj3UC).
 - #1240 running; #1246-#1248 blocked by it (one change at a time).
 - #1215 merged (#1234): its real-run check (control sub-agents on Sonnet) not done yet.
