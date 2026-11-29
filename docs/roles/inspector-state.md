@@ -29,6 +29,8 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 
 - Owner 'yes': after the zero-lane number, orchestrator runs #1259 by hand, then #1265 (observer 3-hourly), freeze stays. Observer task: owner set Sonnet and paused it (was Opus); re-enable at every 3 h only after #1265.
 
+- Owner wants every progress update as 'Step x/9': 1 zero-lane number, 2 #1259, 3 #1265, 4 owner sets observer 3-hourly, 5 unfreeze (owner's word) + restart control sessions, 6 #1260, 7 #1261, 8 #1262, 9 #1263.
+
 ## Open threads
 - #1213 150k limit merged (PR #1217) but sessions over the limit were NOT refreshed (orchestrator, inspector, 06:53 alarm to the orchestrator only). Sent to the orchestrator.
 - Usage cuts: #1215 (PR #1234 conflict), #1216, #1218, #1219; governor #1220 (asked P1); monitoring #1227 (owner merge); #955 merged.
