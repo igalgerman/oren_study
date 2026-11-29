@@ -4,7 +4,7 @@
 - FROZEN since 08:27 (owner). Stays frozen until the owner says "resume". Start nothing outside the hand chain. Keep turns minimal.
 - Hand chain done: #1157, #1265, #1260, #1261, #1262, #1264, #1268, #1269.
 - Owner said merge both: #1276 and #1270 MERGED 10:20, synced 8534cae. HAND CHAIN COMPLETE.
-- 3 h frozen measurement: 10:20 -> 13:20, week_pct 18 at start (reading from 09:25). At 13:20 read tools/runner/.runs/usage.json, report to owner, then wait for "resume". The reminder timer dies with the session.
+- 3 h frozen measurement from 10:20: executor TASK 57 does it (my own timer stopped). Then wait for the owner "resume".
 
 ## How to run a hand step (while frozen; runner.py CLI refuses)
 - python -c: sys.path tools/runner; import runner,remote; remote.start(n, runner.remote_worker_prompt(n,'pack',False) | remote_review_prompt(n,pr) | remote_fix_prompt(n,text,branch), r'C:\work\Oren_study\a', model=..., name='review-n' for reviews). Tester: tester.prompt(n,pr,'T1',tester.preview_url(pr)), only if review says T1+.
