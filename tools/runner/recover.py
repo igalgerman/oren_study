@@ -374,7 +374,10 @@ def refresh(role, d):
     try: queue = Path(d["queue"]).read_text(encoding="utf-8") if role == "executor" else ""
     except OSError: queue = ""
     screen = d["hc"]("read", addr)[1] if addr else ""
-    why = busy_reason(role, t.get("status", ""), queue, screen, d.get("patterns"))
+    if d.get("force"):      # #1262: forced (overdue / hard size): only the mid-turn states hold it back, not the screen/queue guess
+        why = f"{role} is {t.get('status')}" if t.get("status", "") in BUSY_STATES else ""
+    else:
+        why = busy_reason(role, t.get("status", ""), queue, screen, d.get("patterns"))
     if why: return 4, f"refresh {role}: busy ({why})"
     live = Path(d["live_file"])
     before = live.stat().st_mtime if live.exists() else None
@@ -402,7 +405,7 @@ def refresh(role, d):
     d["tell"]("orchestrator" if role == "inspector" else "inspector", f"REFRESH: {role} restarted fresh from its handoff")
     return (0 if rc == 0 else 1), line
 
-def refresh_role(R, role):
+def refresh_role(R, role, force=False):
     """The ONE real refresh (#923), used by `recover.py refresh <role>` and by the watchdog's handoff_tick (#924). -> (rc, line)"""
     import handoff
     def find(r):
@@ -415,7 +418,7 @@ def refresh_role(R, role):
         live_file=handoff.live_path(role, R.RUNS), queue=R.CFG.get("executor_queue", ""),
         patterns=R.CFG.get("handoff_busy_patterns", DEFAULT_BUSY_PATTERNS), wait_min=float(R.CFG.get("handoff_wait_min", 5)),
         now=time.time, sleep=time.sleep, tell=lambda to, text: R.hc("send", to, text, timeout=30), log=log,
-        state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles")))
+        state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles"), force=force))
 
 def refresh_cmd(role):
     R = _R()

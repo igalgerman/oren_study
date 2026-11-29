@@ -422,7 +422,7 @@ def handoff_tick(ts):
     handoff.tick(dict(alarm=red, roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
         cwd=lambda role: recover.control_argv(role, mc, "", model_dir=None)[0], known=UE.known_prompts(), classify=UE.classify,
         get=lambda a: R.hc_json("get", a, "--json") or {}, read=screen_of, busy=busy, frozen=freeze.is_frozen(R.RUNS),
-        locked=R.FileLock("recover").held_by_other(), refresh=lambda role: recover.refresh_role(R, role), tell=tell_role, tg=_tg,
+        locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False: recover.refresh_role(R, role, force=force), tell=tell_role, tg=_tg,
         log=logboth, state_file=R.RUNS / "handoff.json", mem=_handoff_mem))
 
 def qwin_tick(ts):

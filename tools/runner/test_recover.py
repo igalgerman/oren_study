@@ -364,6 +364,18 @@ with tempfile.TemporaryDirectory() as tmp:
     assert ("tell", "orchestrator", "REFRESH: inspector restarted fresh from its handoff") in ev
     d, ev = fake("inbox", write=False, tmp=tmp); r, _ = rc.refresh("inbox", d)
     assert r == 3 and not [e for e in ev if e[0] in ("kill", "rm", "keep", "start")] and any(e[0] == "tell" and e[1] == "inspector" for e in ev), ev
+    # #1262: a forced refresh (overdue / hard size) skips the screen-pattern + queue guess but never the working/blocked states
+    def bgscreen(d):
+        h = d["hc"]; d["hc"] = lambda *a: (0, "1 background task running") if a[0] == "read" else h(*a); d["patterns"] = None; return d
+    d, ev = fake("orchestrator", tmp=tmp); d = bgscreen(d); r, _ = rc.refresh("orchestrator", d)
+    assert r == 4 and not [e for e in ev if e[0] in ("send", "kill", "start")], "not forced: background task on screen = busy"
+    d, ev = fake("orchestrator", tmp=tmp); d = bgscreen(d); d["force"] = False; assert rc.refresh("orchestrator", d)[0] == 4
+    d, ev = fake("orchestrator", tmp=tmp); d = bgscreen(d); d["force"] = True; r, _ = rc.refresh("orchestrator", d)
+    assert r == 0 and any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev) and ("start", "orchestrator") in ev, ev
+    d, ev = fake("executor", queue=q_run, tmp=tmp); d["force"] = True; assert rc.refresh("executor", d)[0] == 0, "forced: a running queue row does not hold it"
+    for stt in ("working", "blocked"):
+        d, ev = fake("orchestrator", status=stt, tmp=tmp); d = bgscreen(d); d["force"] = True; assert rc.refresh("orchestrator", d)[0] == 4, stt
+        assert not [e for e in ev if e[0] in ("send", "kill", "start")], ev
 print("ok")
 
 # #944: the REAL start_control (used by recover and the watchdog restart) passes tools/mods/oren-model to inspector/inbox/executor
@@ -427,7 +439,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
 # #1128: every restart path (watchdog finished/closed tab, refresh, recover, orchestrator.cmd) starts through start_control
 _src = {f: (Path(__file__).resolve().parent / f).read_text(encoding="utf-8") for f in ("recover.py", "watchdog.py")}
-assert "recover.start_control(R, name)" in _src["watchdog.py"] and "recover.refresh_role(R, role)" in _src["watchdog.py"]
+assert "recover.start_control(R, name)" in _src["watchdog.py"] and "recover.refresh_role(R, role" in _src["watchdog.py"]
 assert _src["recover.py"].count("start_control(R, ") >= 3 and '"--model", "' not in _src["recover.py"], "no hardcoded control model"
 print("ok #1128 control role models")
 
