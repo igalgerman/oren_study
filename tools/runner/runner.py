@@ -2882,8 +2882,16 @@ def set_where(n, where):
     (RUNS / str(n)).mkdir(parents=True, exist_ok=True)
     (RUNS / str(n) / "where").write_text(where)
 
+def local_start_where(where, local_lanes=None):
+    """#1263: with local_lanes = 0 no path starts a local worker. Root cause: process() defaulted to "local" and the hand start
+    (`runner.py #n`, run.cmd, /go) passed "local" without checking local_lanes. -> (where, flagged): sent to the cloud, flagged."""
+    ll = LOCAL_LANES if local_lanes is None else local_lanes
+    return ("remote", True) if where == "local" and ll <= 0 else (where, False)
+
 def process(issue, where="local"):
     n = issue["number"]
+    where, flagged = local_start_where(where)
+    if flagged: log_line(f"{now()} #{n}: FLAG hand start asked for a local worker while local_lanes = 0; started in the cloud instead")
     if pending_answer(n): where = "remote"          # #135: resumed after the owner's answer: its session is in the cloud
     try:
         with FileLock(f"issue-{n}"):
