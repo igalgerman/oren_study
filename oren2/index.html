@@ -1590,11 +1590,7 @@ function fullSpell(str){/* words the rules cannot know (Israeli spelling), also 
   const SPELL_RX=fullSpell.X||(fullSpell.X=Object.entries({'בְּרֵכָה':'בריכה','בְּרֵכוֹת':'בריכות','אִמָּא':'אמא','מַיִם':'מים','מַּיִם':'מים','מִכָּל':'מכל','מִשָּׁם':'משם','מִפֹּה':'מפה','אַרְיֵה':'אריה','מִרְיָם':'מרים','מַרְיָם':'מרים','יְרוּשָׁלַיִם':'ירושלים','לִוְיָתָן':'לווייתן','לִּוְיָתָן':'לווייתן','לִוְיָתָנִים':'לווייתנים','יְרוּשָׁלַםִ':'ירושלים','שָׁוֶה':'שווה','שָׁוִים':'שווים','מִדַּי':'מדי','מִלִּים':'מילים','מִּלִּים':'מילים'}).map(([k,v])=>[new RegExp('(^|[^\u05D0-\u05EA\u0591-\u05C7])((?:[ובכל][\u05B0\u05B4\u05B7\u05B8\u05BC]{0,2}|ה[\u05B6\u05B7\u05B8]|מ[\u05B4\u05B5]|ש[\u05B6\u05C1]{2}){0,3})'+k.normalize('NFC')+'(?![\u05D0-\u05EA\u0591-\u05C7])','g'),v]));
   let t=digitsToWords(String(str).replace(/<[^>]+>/g,' ').normalize('NFC'));const NIK=/[\u0591-\u05C7]/;let out='';
   for(const [rx,v] of SPELL_RX)t=t.replace(rx,(m,a,pre)=>a+pre.replace(/[\u0591-\u05C7]/g,'')+v);
-<<<<<<< ours
-  const words=t.split(/(\s+|\u2063)/);/* \u2063 joins the lines of one speech (question, then each answer): it ends a word too */for(const w of words){if(!NIK.test(w)){out+=w;continue;}
-=======
-  const words=t.split(/([\s\u2063]+)/);for(const w of words){if(!NIK.test(w)){out+=w;continue;}
->>>>>>> theirs
+  const words=t.split(/([\s\u2063]+)/);/* \u2063 joins the lines of one speech (question, then each answer): it ends a word too */for(const w of words){if(!NIK.test(w)){out+=w;continue;}
     const L=[];for(const ch of w){if(/[\u05D0-\u05EA]/.test(ch))L.push({c:ch,m:''});else if(L.length&&NIK.test(ch))L[L.length-1].m+=ch;else L.push({c:ch,m:'',x:1});}
     let r='';for(let i=0;i<L.length;i++){const a=L[i],n=L[i+1];if(a.x){r+=a.c;continue;}
       const has=(o,c)=>o&&o.m.includes(c);const isL=o=>o&&!o.x;
