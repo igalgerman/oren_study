@@ -214,7 +214,8 @@ let rr = seeded(7); C.setRandom(seeded(11));
 { // #1076 counting (mm-skip), number board (mm-pv) and sentence problems (wp) have a level 6; the level goes up and down with synthetic answers
   ok(['mm-skip', 'mm-pv', 'wp'].every(sk => C.maxLv(sk) === 6) && C.maxLv('mm-ten') === 5, '#1076: counting, number and sentence drills top out at level 6');
   for (const sk of ['mm-skip', 'mm-pv']) for (let i = 0; i < 100; i++) { const q = C.gen(sk, 6); if (!q || q.v == null || !q.ds.every(d => d !== q.v)) { ok(false, '#1076 level 6 ' + sk + ' makes a valid question'); break; } }
-  for (let i = 0; i < 100; i++) { const q = C.wordQ(6); if (!q || q.lv !== 6 && q.lv != null) { ok(false, '#1076 wp level 6'); break; } }
+  for (let i = 0; i < 100; i++) { const q = C.wordQ(6); if (!q || q.lv !== 6) { ok(false, '#1076 wp level 6'); break; } }
+  { const was = window.STORYMIX; window.STORYMIX = { thing: () => ['דָּג', 'דָּגִים', 'm'] }; let err = null, sc = 0; for (let i = 0; i < 300 && !err; i++) { try { const q = C.gen('wp', 6); if (/^sc-/.test(q.tid)) sc++; } catch (e) { err = e.message; } } window.STORYMIX = was; ok(!err && sc > 0, '#1076: wp level 6 never throws during a story scene', err || sc); }
   for (const sk of ['mm-skip', 'mm-pv', 'wp']) {
     const st = fresh(); let l = 0; for (let i = 0; i < 8; i++) l = round(st, sk, () => 1, 15000).lv;
     ok(l === 6, '#1076 ' + sk + ': perfect rounds raise the level to the new top, 6', l);
