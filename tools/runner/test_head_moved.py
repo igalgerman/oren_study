@@ -202,3 +202,73 @@ assert out.startswith("BLOCKED") and seen[:2] == ["review", "ci+merge"] and not 
 assert not flow("VERDICT: PASS", labels=("P2", "pack"))[2]       # only P0/P1
 assert not flow("VERDICT: PASS", path="oren2/talents.js")[2]     # only fixes of the runner
 print("ok #1137 parallel review, merge needs both, start->merge logged")
+
+# #1219: the real flow (process -> process_locked) with fakes: a run past review PASS holds no lane (off_lane), it stays off the lane
+# through a conflict resolve and the tester wait, a review FIX / TEST: FAIL takes the lane back, and the marker is gone when the run ends
+def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",)):
+    seen = []
+    mark = lambda tag: seen.append((tag, r.off_lane(n)))
+    vs, ts, cs = list(verdicts), list(tests), list(ci_rcs)
+    class Tester:
+        def gate(self, *a, **k):
+            mark("test"); t = ts.pop(0)
+            return ("fix", "T2", "VERDICT: FIX the test failed") if t == "fix" else ("merge", "T0", "")
+    def fake_review(*a, **k):
+        mark("review"); v = vs.pop(0); return v, v
+    def fake_ci(*a, **k):
+        mark("ci"); rc = cs.pop(0); return rc, "CONFLICT (content): Merge conflict in x.txt" if rc == 2 else "merged"
+    def fake_fix(*a, **k): mark("fix"); return "RESULT: DONE"
+    def fake_resolve(*a, **k): mark("resolve"); return "RESULT: DONE"
+    fakes = {"gh": lambda *a, **k: (0, "{}"), "run": lambda *a, **k: (0, ""), "set_labels": lambda *a, **k: None, "ensure_pr_ready": lambda n: 9,
+             "mech_update": lambda *a, **k: (0, "", ""), "head_oid": lambda pr: "a" * 40, "branch_of": lambda n: f"lane/{n}",
+             "remote_worker": lambda *a, **k: "RESULT: DONE", "remote_review": fake_review, "remote_fix": fake_fix, "remote_task": fake_resolve,
+             "fresh_tester": Tester, "pr_diff": lambda pr: "", "find_pr": lambda n: 9, "live": lambda name: False, "ci_integrate": fake_ci,
+             "block": lambda *a: seen.append(("blocked", None)), "find_pr_merged": lambda n: True, "deploy_main": lambda log: "deployed",
+             "sync_main": lambda log: "", "finish_issue": lambda *a, **k: True, "live_proof": lambda: (None, ""), "merged_proof": lambda n: "",
+             "start_pregen": lambda log: "", "remove_worktree": lambda *a: None, "close_windows": lambda n: None,
+             "disable_auto": lambda *a, **k: None, "relay_report": lambda *a, **k: None, "record_refusal": lambda *a, **k: True}
+    rfakes = {"checkout_for": lambda repo: (str(repo_dir), "", ""), "pr_where": lambda *a, **k: (9, f"lane/{n}", r.REPO),
+              "find_pr": lambda *a, **k: {"number": 9, "files": [], "mergedAt": ""}}
+    saved = {k: getattr(r, k) for k in fakes}; rsaved = {k: getattr(r.remote, k) for k in rfakes}
+    set_email = r.gitid.set_email
+    for k, v in fakes.items(): setattr(r, k, v)
+    for k, v in rfakes.items(): setattr(r.remote, k, v)
+    r.gitid.set_email = lambda *a, **k: None
+    try: out = r.process({"number": n, "labels": list(labels), "createdAt": "", "body": ""}, "remote")
+    finally:
+        for k, v in saved.items(): setattr(r, k, v)
+        for k, v in rsaved.items(): setattr(r.remote, k, v)
+        r.gitid.set_email = set_email
+    return out, seen
+repo_dir = Path(tempfile.mkdtemp(prefix="flow-1219-"))
+PASS, FIX = "VERDICT: PASS", "VERDICT: FIX change x"
+assert r.FREE_AT_PASS
+# 1. PASS -> CI + merge: off the lane from the tester wait on; the marker is gone when the run ends
+out, seen = flow1219([PASS])
+assert out.startswith("DONE") and seen == [("review", False), ("test", True), ("ci", True)], (out, seen)
+assert not r._pass_file(1219).exists()
+# 2. PASS -> conflict (rc 2) -> resolve round -> merge: still off the lane through the resolve round
+out, seen = flow1219([PASS], ci_rcs=(2, 0))
+assert out.startswith("DONE") and seen == [("review", False), ("test", True), ("ci", True), ("resolve", True), ("ci", True)], (out, seen)
+assert not r._pass_file(1219).exists()
+# 3. review FIX: never off the lane while fixing; the second review runs on the lane, its PASS frees it again
+out, seen = flow1219([FIX, PASS])
+assert out.startswith("DONE") and seen == [("review", False), ("fix", False), ("review", False), ("test", True), ("ci", True)], (out, seen)
+# 4. PASS, then TEST: FAIL turned into a FIX: the lane is taken back for the fix, freed again at the next PASS
+out, seen = flow1219([PASS, PASS], tests=("fix", "merge"))
+assert out.startswith("DONE") and seen == [("review", False), ("test", True), ("fix", False), ("review", False), ("test", True), ("ci", True)], (out, seen)
+# 5. the run ends BLOCKED past a PASS (CI not green): the marker is gone, the lane is not held by a dead run
+out, seen = flow1219([PASS], ci_rcs=(7,))
+assert out.startswith("BLOCKED") and not r._pass_file(1219).exists(), (out, seen)
+assert not r.off_lane(1219)
+# 6. a second start refused with BLOCKED: already running must not delete the live run's marker
+r.mark_pass(1220)
+with r.FileLock("issue-1220"):
+    assert r.process({"number": 1220, "labels": ["pack"]}, "remote") == "BLOCKED: already running"
+assert r._pass_file(1220).exists(); r.clear_pass(1220)
+# 7. switch off (free_lane_at_pass = false): the PASS marker never frees the lane in the same flow
+r.FREE_AT_PASS = False
+try: out, seen = flow1219([PASS])
+finally: r.FREE_AT_PASS = True
+assert out.startswith("DONE") and seen == [("review", False), ("test", False), ("ci", False)], (out, seen)
+print("ok #1219 flow: lane freed at PASS, kept free through resolve, taken back at FIX / TEST: FAIL, marker gone at the end")

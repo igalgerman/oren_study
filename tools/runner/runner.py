@@ -2923,13 +2923,14 @@ def process(issue, where="local"):
     if pending_answer(n): where = "remote"          # #135: resumed after the owner's answer: its session is in the cloud
     try:
         with FileLock(f"issue-{n}"):
-            if lane_of(issue["labels"]) == "core":
-                with core_slot(n):                   # at most max_core core issues run; an extra one waits here, it does not fail
-                    return process_locked(issue, where)
-            return process_locked(issue, where)
+            try:
+                if lane_of(issue["labels"]) == "core":
+                    with core_slot(n):                   # at most max_core core issues run; an extra one waits here, it does not fail
+                        return process_locked(issue, where)
+                return process_locked(issue, where)
+            finally: clear_pass(n)                       # #1219: whatever the end, the marker never outlives the run (the poller's pid stays alive); only the run holding issue-<n> clears it
     except Blocked:
         return "BLOCKED: already running"
-    finally: clear_pass(n)                                 # #1219: whatever the end, the marker never outlives the run (the poller's pid stays alive)
 
 def process_locked(issue, where="local"):
     repos.set_pr_repo(None)                                 # #792: a new run starts with no PR repo (the lane thread may have run another issue)
