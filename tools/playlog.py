@@ -4,6 +4,7 @@
   python3 tools/playlog.py day 2026-11-27
 
 #730 the summary ends with one line per mission: done / skip / left (events mdone, mskip, mleft).
+#838 then the day's end screens in time order: path finished (pathend), time is up (timeup).
 
 The key: #715 the environment variable LOG_READ_KEY first (cloud sessions: set in the cloud environment, docs/agents/remote.md), then #675 the read token LOG_READ_KEY from the local .env at the repo root (the automated readers' key, also a Cloudflare
 Pages secret; never committed, printed or posted), else the parent key from ~/.oren/diag.key (never printed). The events go to ~/.oren/playlog/<day>.json: private, outside
@@ -106,6 +107,12 @@ def summary(ev):
     if ends:
         lines.append("mission ends (done/skip/left)")
         for m, (d, s_, l) in sorted(ends.items()): lines.append(f"  {m}: done {d}, skip {s_}, left {l}")
+    ends2 = sorted((e for e in ev if e.get("k") in ("pathend", "timeup")), key=lambda e: (e.get("t", 0), e.get("i", 0)))
+    if ends2:
+        lines.append("day ends")
+        for e in ends2:
+            lines.append(f"  {hm(e['t'])} path finished, {e.get('n', '?')} of {e.get('len', '?')} missions done" if e["k"] == "pathend"
+                         else f"  {hm(e['t'])} time is up ({e.get('kind', '?')})")
     lines.append(f"silent voice waits {len(waits)}")
     for sid, e, ms in waits:
         lines.append(f"  {hm(e['t'])} {sid} {e.get('why', e.get('ev'))} sentence {e.get('sn', '?')}: "
