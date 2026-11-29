@@ -158,6 +158,9 @@ M.lead=()=>{const sc=M.scene(),E=E2(),out=[sc.open];if(!E)return sc.open;const s
   O.persist();return out.join(' '+SEP);};
 T.quest=()=>({e:'⛵',k:'⛵',a:HOME,z:M.dayEnd()});
 T.addSay&&T.addSay(['⛵ '+HOME]);   /* the home screen's clip (#266) */
-M.speakList=()=>[...SCRIPT.map(ch=>ch.n),/* #995 a played level's name, said when he replays it */...SCRIPT.flatMap(ch=>ch.sc.flatMap(x=>[x[0],x[1]])),...STAY,...SCRIPT.map((_,i)=>SAIL(i+1)),HOME,'⛵ '+HOME,...memList(),...M.WORDS().flatMap(w=>[M.wordSay(w),M.backSay(w)])];
+/* #996 the level map: a locked level ahead says why (no error feel: a friendly "waiting for us"), the goal at the top says where the story ends */
+M.lockSay=c=>'הַשָּׁלָב הַבָּא: '+SCRIPT[c-1].n+'. הוּא נִפְתָּח כְּשֶׁמְּסַיְּמִים אֶת הַמְּשִׂימוֹת!';
+M.goalSay=()=>'בַּסּוֹף מַגִּיעִים אֶל: '+SCRIPT[NC-1].n+'!';
+M.speakList=()=>[...SCRIPT.map(ch=>ch.n),...SCRIPT.slice(1,NC-1).map((_,i)=>M.lockSay(i+2)),M.goalSay(),/* #995 a played level's name, said when he replays it */...SCRIPT.flatMap(ch=>ch.sc.flatMap(x=>[x[0],x[1]])),...STAY,...SCRIPT.map((_,i)=>SAIL(i+1)),HOME,'⛵ '+HOME,...memList(),...M.WORDS().flatMap(w=>[M.wordSay(w),M.backSay(w)])];
 window.STORYMIX=M;
 })();

@@ -491,7 +491,7 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .tour .tbub.pop{animation:pop .3s ease-out}
 @media (max-width:760px){.tour .tbub{font-size:18px;padding:10px 12px}.tour .tbub .cpet svg{width:42px;height:42px}}
 /* #677 home: the level map along the story (the first level shown at the bottom, the current one glowing at the top) */
-.lmap{--lh:clamp(42px,6vh,56px);position:relative;width:min(340px,86vw);height:calc(var(--n,1) * var(--lh))}
+.lmap{--lh:clamp(36px,5vh,52px);position:relative;width:min(340px,86vw);height:calc(var(--n,1) * var(--lh))}
 .lroad{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .lroad path{fill:none;stroke:#e8c97a;stroke-width:12;stroke-linecap:round}.lroad path.next{stroke-dasharray:3 15}
 .lnode{position:absolute;top:calc((var(--r) + .5) * var(--lh));transform:translate(-50%,-50%)}
@@ -502,6 +502,11 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 @keyframes lglow{50%{box-shadow:0 0 0 12px rgba(255,214,77,.35),0 5px 0 12px rgba(0,0,0,.08)}}
 @media (prefers-reduced-motion:reduce){.lvl.cur{animation:none}}
 .lmap .tgoal.lnode{position:absolute;width:50px;height:50px;font-size:26px}
+.lmap .tgoal.lgoal{opacity:1;cursor:pointer;background:#fff3c4}.lmap .tgoal.lgoal small,.lmap .tgoal.sdoor small{position:absolute}.lmap .tgoal.lgoal small{top:50%;margin-top:0;transform:translateY(-50%);font-size:14px;font-weight:700;white-space:nowrap;color:#5b3a1a;background:#fff3c4;border-radius:8px;padding:1px 6px}
+/* #996 a locked level ahead: grey, tappable (it only says why) */
+.lvl.lock{background:#b9c0c6;font-size:22px;cursor:pointer;filter:grayscale(.3)}.lvl.lock:focus-visible,.lgoal:focus-visible{outline:4px solid #ff9f1c;outline-offset:3px}
+.lwob{animation:lwob .4s ease-out}@keyframes lwob{25%{margin-left:-5px}75%{margin-left:5px}}
+@media (prefers-reduced-motion:reduce){.lwob{animation:none}}
 .lmap .tgoal.sdoor small{top:50%;margin-top:0;transform:translateY(-50%)}.lmap .tgoal.lx small{left:calc(100% + 8px)}.lmap .tgoal.rx small{right:calc(100% + 8px)}
 #sHome .dpick{flex-direction:row;flex-wrap:wrap;justify-content:center}/* the free choice and "again" side by side under the one big play, so the map fits */
 /* what is left today (screen-time limit): a small pill in the top bar on every screen (on a phone it takes the gems' place) */

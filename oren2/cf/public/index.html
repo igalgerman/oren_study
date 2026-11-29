@@ -3104,7 +3104,7 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .tour .tbub.pop{animation:pop .3s ease-out}
 @media (max-width:760px){.tour .tbub{font-size:18px;padding:10px 12px}.tour .tbub .cpet svg{width:42px;height:42px}}
 /* #677 home: the level map along the story (the first level shown at the bottom, the current one glowing at the top) */
-.lmap{--lh:clamp(42px,6vh,56px);position:relative;width:min(340px,86vw);height:calc(var(--n,1) * var(--lh))}
+.lmap{--lh:clamp(36px,5vh,52px);position:relative;width:min(340px,86vw);height:calc(var(--n,1) * var(--lh))}
 .lroad{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .lroad path{fill:none;stroke:#e8c97a;stroke-width:12;stroke-linecap:round}.lroad path.next{stroke-dasharray:3 15}
 .lnode{position:absolute;top:calc((var(--r) + .5) * var(--lh));transform:translate(-50%,-50%)}
@@ -3115,6 +3115,11 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 @keyframes lglow{50%{box-shadow:0 0 0 12px rgba(255,214,77,.35),0 5px 0 12px rgba(0,0,0,.08)}}
 @media (prefers-reduced-motion:reduce){.lvl.cur{animation:none}}
 .lmap .tgoal.lnode{position:absolute;width:50px;height:50px;font-size:26px}
+.lmap .tgoal.lgoal{opacity:1;cursor:pointer;background:#fff3c4}.lmap .tgoal.lgoal small,.lmap .tgoal.sdoor small{position:absolute}.lmap .tgoal.lgoal small{top:50%;margin-top:0;transform:translateY(-50%);font-size:14px;font-weight:700;white-space:nowrap;color:#5b3a1a;background:#fff3c4;border-radius:8px;padding:1px 6px}
+/* #996 a locked level ahead: grey, tappable (it only says why) */
+.lvl.lock{background:#b9c0c6;font-size:22px;cursor:pointer;filter:grayscale(.3)}.lvl.lock:focus-visible,.lgoal:focus-visible{outline:4px solid #ff9f1c;outline-offset:3px}
+.lwob{animation:lwob .4s ease-out}@keyframes lwob{25%{margin-left:-5px}75%{margin-left:5px}}
+@media (prefers-reduced-motion:reduce){.lwob{animation:none}}
 .lmap .tgoal.sdoor small{top:50%;margin-top:0;transform:translateY(-50%)}.lmap .tgoal.lx small{left:calc(100% + 8px)}.lmap .tgoal.rx small{right:calc(100% + 8px)}
 #sHome .dpick{flex-direction:row;flex-wrap:wrap;justify-content:center}/* the free choice and "again" side by side under the one big play, so the map fits */
 /* what is left today (screen-time limit): a small pill in the top bar on every screen (on a phone it takes the gems' place) */
@@ -5723,18 +5728,24 @@ function replayLevel(ch){const M=window.STORYMIX,lvl=M&&M.SCRIPT[ch-1];if(!lvl)r
   const topics=lvl.sc.map(x=>x[2]);let go=null;for(let i=0;i<topics.length&&!go;i++)go=run(topics[i],i);
   if(!go){const ids=T.dailyPool().filter(id=>!open(id));if(ids.length)go=()=>ACT[ids[ch%ids.length]].run(back);}
   if(!go)return;if(F){F.stepStart(-1);F.goal(lvl.n);}go();}
-function levelMap(d){const M=window.STORYMIX,m=h('div','lmap');if(!M)return m;const c=M.pos().c,lv=[];for(let i=Math.max(1,c-LMAP_N);i<=c;i++)lv.push(i);
-  const dk=!d.claimed&&window.SHIP&&window.SHIP.door?window.SHIP.door():null,n=lv.length+(dk?1:0);m.style.setProperty('--n',n);
-  /* row r from the top: the door, the current level, then the played ones going down; x zigzags around the current level */
-  const pos=r=>{const k=r-(dk?1:0);return {x:k%2?32:62,y:r*10+5};};const pts=[];
+/* #996 ahead of the glowing level: the next level (grey, locked: it opens when the missions of the level are done, so the story moves on) and, at the top,
+   the goal (the end of the story). A tap on the locked level or the goal: the friend says why, softly (no error sound, the level does not start). */
+function levelMap(d){const M=window.STORYMIX,m=h('div','lmap');if(!M)return m;const NC=M.SCRIPT.length,c=M.pos().c,lv=[];for(let i=Math.max(1,c-LMAP_N);i<=c;i++)lv.push(i);
+  const dk=!d.claimed&&window.SHIP&&window.SHIP.door?window.SHIP.door():null,lk=c+1<NC?c+1:0,gl=c<NC?NC:0,top=(gl?1:0)+(lk?1:0)+(dk?1:0),n=lv.length+top;m.style.setProperty('--n',n);
+  /* row r from the top: the goal, the locked level, the door, the current level, then the played ones going down; x zigzags around the current level */
+  const pos=r=>({x:(r-top)%2?32:62,y:r*10+5});const pts=[];let r0=0;
   const put=(el,r)=>{const p=pos(r);el.classList.add('lnode',p.x<50?'lx':'rx');el.style.left=p.x+'%';el.style.setProperty('--r',r);pts.push(p);m.appendChild(el);return el;};
-  if(dk){const g=put(h('span','tgoal sdoor',`<span>🚪</span><small>${dk.n}</small>`),0);g.setAttribute('role','button');g.onclick=()=>{sfx.pop(2);window.SHIP.talk(dk.say);};}
+  const talk=t=>{sfx.pop(1);if(window.SHIP&&window.SHIP.talk)window.SHIP.talk(t);else O.say(T.spk(t));};
+  const tap=(el,fn)=>{el.setAttribute('role','button');el.tabIndex=0;el.onclick=()=>{el.classList.remove('lwob');void el.offsetWidth;el.classList.add('lwob');fn();};el.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();el.click();}};};
+  if(gl){const g=put(h('span','tgoal lgoal',`<span>🏰</span><small>${M.SCRIPT[NC-1].n}</small>`),r0++);g.setAttribute('aria-label',T.plainHe(M.SCRIPT[NC-1].n));tap(g,()=>talk(M.goalSay()));}
+  if(lk){const el=put(h('div','lvl lock','🔒'),r0++);el.dataset.ch=lk;el.setAttribute('aria-label','נעול: '+T.plainHe(M.SCRIPT[lk-1].n));tap(el,()=>talk(M.lockSay(lk)));}
+  if(dk){const g=put(h('span','tgoal sdoor',`<span>🚪</span><small>${dk.n}</small>`),r0++);g.setAttribute('role','button');g.onclick=()=>{sfx.pop(2);window.SHIP.talk(dk.say);};}
   lv.slice().reverse().forEach((ch,j)=>{const cur=ch===c,el=h('div','lvl'+(cur?' cur':' done'),cur?ICON.play:SPR.star);el.setAttribute('role',cur?'img':'button');el.dataset.ch=ch;
     el.setAttribute('aria-label',T.plainHe(M.SCRIPT[ch-1].n));if(cur)el.setAttribute('aria-current','step');
     else{el.tabIndex=0;el.onclick=()=>{sfx.pop(3);replayLevel(ch);};el.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();el.click();}};}/* #995 a played level starts again with one tap */
-    put(el,j+(dk?1:0));});
+    put(el,j+top);});
   const seg=(a,b)=>`M${a.x} ${a.y}C${a.x} ${(a.y+b.y)/2} ${b.x} ${(a.y+b.y)/2} ${b.x} ${b.y}`,road=[];for(let i=1;i<pts.length;i++)road.push(seg(pts[i-1],pts[i]));
-  m.insertAdjacentHTML('afterbegin',`<svg class="lroad" viewBox="0 0 100 ${n*10}" preserveAspectRatio="none" aria-hidden="true">${road.map((p,i)=>`<path d="${p}"${dk&&!i?' class="next"':''} vector-effect="non-scaling-stroke"/>`).join('')}</svg>`);
+  m.insertAdjacentHTML('afterbegin',`<svg class="lroad" viewBox="0 0 100 ${n*10}" preserveAspectRatio="none" aria-hidden="true">${road.map((p,i)=>`<path d="${p}"${i<top?' class="next"':''} vector-effect="non-scaling-stroke"/>`).join('')}</svg>`);
   return m;}
 function home(){const S0=T.S();
   if(O.save.story.intro&&!S0.prof){T.profile(O.showMap);return;}
@@ -6718,7 +6729,10 @@ M.lead=()=>{const sc=M.scene(),E=E2(),out=[sc.open];if(!E)return sc.open;const s
   O.persist();return out.join(' '+SEP);};
 T.quest=()=>({e:'⛵',k:'⛵',a:HOME,z:M.dayEnd()});
 T.addSay&&T.addSay(['⛵ '+HOME]);   /* the home screen's clip (#266) */
-M.speakList=()=>[...SCRIPT.map(ch=>ch.n),/* #995 a played level's name, said when he replays it */...SCRIPT.flatMap(ch=>ch.sc.flatMap(x=>[x[0],x[1]])),...STAY,...SCRIPT.map((_,i)=>SAIL(i+1)),HOME,'⛵ '+HOME,...memList(),...M.WORDS().flatMap(w=>[M.wordSay(w),M.backSay(w)])];
+/* #996 the level map: a locked level ahead says why (no error feel: a friendly "waiting for us"), the goal at the top says where the story ends */
+M.lockSay=c=>'הַשָּׁלָב הַבָּא: '+SCRIPT[c-1].n+'. הוּא נִפְתָּח כְּשֶׁמְּסַיְּמִים אֶת הַמְּשִׂימוֹת!';
+M.goalSay=()=>'בַּסּוֹף מַגִּיעִים אֶל: '+SCRIPT[NC-1].n+'!';
+M.speakList=()=>[...SCRIPT.map(ch=>ch.n),...SCRIPT.slice(1,NC-1).map((_,i)=>M.lockSay(i+2)),M.goalSay(),/* #995 a played level's name, said when he replays it */...SCRIPT.flatMap(ch=>ch.sc.flatMap(x=>[x[0],x[1]])),...STAY,...SCRIPT.map((_,i)=>SAIL(i+1)),HOME,'⛵ '+HOME,...memList(),...M.WORDS().flatMap(w=>[M.wordSay(w),M.backSay(w)])];
 window.STORYMIX=M;
 })();
 
