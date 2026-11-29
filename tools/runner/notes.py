@@ -1,10 +1,10 @@
 """#1216 usage cut: non-urgent notes typed into the orchestrator are collected and sent as ONE message per interval.
-Urgent ones (owner answers and questions, STUCK, P0, ALARM, NEEDS YOU, PHONE PUSH) still go at once. Config: `orch_notes_batch`
+Urgent ones (owner answers and questions, STUCK, P0, ALARM, NEEDS YOU, PHONE PUSH, DUE REACHED) still go at once. Config: `orch_notes_batch`
 (true; false = every note at once, the old behaviour) and `orch_notes_minutes` (30). The watchdog tick calls flush().
 State: .runs/orch_notes.json = {"first": ts, "items": [text, ...]}. A failed send keeps the notes for the next flush."""
 import json, re, time
 
-URGENT = re.compile(r"OWNER|STUCK|\bP0\b|ALARM|NEEDS YOU|PHONE PUSH", re.I)
+URGENT = re.compile(r"OWNER|STUCK|\bP0\b|ALARM|NEEDS YOU|PHONE PUSH|DUE REACHED", re.I)
 
 def urgent(text): return bool(URGENT.search(text or ""))
 

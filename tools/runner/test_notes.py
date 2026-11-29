@@ -13,7 +13,7 @@ def mk():
 
 # urgent kinds go at once
 for u in ("OWNER ANSWERED in 'Questions for the owner' (#5): yes", "STUCK #7: no QUESTION", "#9 owner question (P0): x",
-          "P0 #3 waits for a lane", "ALARM (usage): 98%", "NEEDS YOU: x is open", "PHONE PUSH (watchdog alarm): x"):
+          "P0 #3 waits for a lane", "ALARM (usage): 98%", "NEEDS YOU: x is open", "PHONE PUSH (watchdog alarm): x", "DUE REACHED (#241): y"):
     assert N.urgent(u), u
 for n in ("NIGHTLY RETRO 2026-11-29: 3 proposal(s)", "TREND: new issue 'x'", "PARKED (watchdog, #282): a", "#4 unparked"):
     assert not N.urgent(n), n

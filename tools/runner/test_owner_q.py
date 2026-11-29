@@ -55,7 +55,7 @@ screens = {"issue-5": "● working\n● QUESTION: לשנות את הצבע? (כ�
 status = {"issue-5": "idle", "review-7": "done", "intake-9": "idle", "issue-6": "blocked"}
 told = []
 W.screen_text = lambda n: screens[n]
-W.tell = told.append
+W.tell = W._send_orch = told.append
 W.pin = lambda t, on: None
 W.R.should_park = lambda *a: False
 ts = lambda: [{"name": n, "status": status[n], "state": "live"} for n in screens] + [{"name": "orchestrator", "state": "live"}]

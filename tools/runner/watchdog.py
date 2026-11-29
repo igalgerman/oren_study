@@ -76,14 +76,15 @@ def tell(text):
     """#1216: urgent notes go at once, the rest are batched into one message per orch_notes_minutes (notes.py)."""
     import notes
     rc = notes.note(text, _send_orch)
-    log(("told orchestrator: " if rc == 0 else "could not tell orchestrator: ") + text[:200])
+    queued = rc == 0 and not notes.urgent(text) and bool(R.CFG.get("orch_notes_batch", True))
+    log(("queued for orchestrator: " if queued else "told orchestrator: " if rc == 0 else "could not tell orchestrator: ") + text[:200])
     return rc
 
 def alarm(rule, subject, text, info=False, every=None):
     """#844: the ONE way every watchdog alarm leaves (same rule+subject once per alert_repeat_minutes with a count; orchestrator
     live -> tell, else Hebrew Telegram + inspector, see alerts.py)."""
     import alerts
-    out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: tell(t), every=every)
+    out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: _send_orch(t), every=every)   # #1216: alarms never wait in the notes batch (alerts.py dedupes them and needs the send result for its inspector fallback)
     log(f"alarm {rule} {subject}: {out}: " + text[:160])
     return out
 
