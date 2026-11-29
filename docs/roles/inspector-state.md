@@ -73,3 +73,4 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 - Open blocker: orchestrator not refreshed despite #1262. Executor TASK 59 (read-only pre-resume check) reports to the inspector.
 - Filed #1278 (frozen system still sends the no-progress alarm), fix after resume.
 - Proposed order after the 3 h watch, awaiting owner 'yes': #1227, #1220, #1263, then repo move #1235, #896, #1218, #1208.
+- 13:40 Owner 'yes': orchestrator refreshed (ok) and told: frozen build #1279 first, then #1227 #1220 #1263 #1278 (serial merge); stop adding at week 22%; resume only on owner word, 1 lane (--lanes-mode 1 --for 3h), one-time check-ins +1h/+3h; after: #1218 #1222 #1223 (owner request on #1223).
