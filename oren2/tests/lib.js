@@ -4,7 +4,21 @@ const path = require('path'), fs = require('fs');
 // #284: every suite loads this file; Playwright never runs on the owner's PC, only in CI, a cloud session, or with ALLOW_LOCAL_TESTS=1
 if (process.env.CI !== 'true' && process.env.ALLOW_LOCAL_TESTS !== '1' && process.env.CLAUDE_CODE_REMOTE !== 'true') {
   console.error("game suites run in CI only (#284): see the PR's 'tests' check (ALLOW_LOCAL_TESTS=1 to override)"); process.exit(3); }
-require('./mute.js');                               // every test browser is silent
+require('./mute.js');
+/* #791 ROOT CAUSE FIX: part sources (oren2/*.js, *.css, core.html) hold {{KID_NAME*}} tokens; the build fills them. Every suite loads this file, so
+   here every text read of a file under oren2/ (readFileSync, fs.promises.readFile, readFile; Playwright's addScriptTag({path}) too) gets the dummy name
+   filled in. A suite added later needs no change. A real name never comes in: only KN.dummy(). tests/kidtokens.test.js fails if a raw token gets through. */
+{ const KN = require('../cf/tools/kidname.js'), D = KN.dummy(), R = path.resolve(__dirname, '..') + path.sep;
+  const mine = f => { try { return (typeof f === 'string' || f instanceof URL) && path.resolve(f instanceof URL ? require('url').fileURLToPath(f) : f).startsWith(R); } catch (e) { return false; } };
+  const fix = (f, o, r) => { const enc = typeof o === 'string' ? o : o && o.encoding;
+    if (!mine(f)) return r;
+    if (enc && typeof r === 'string' && r.includes('{{KID_NAME')) return KN.fill(r, D);
+    if (!enc && Buffer.isBuffer(r) && /\.(js|css|html)$/.test(String(f)) && r.includes('{{KID_NAME')) return Buffer.from(KN.fill(r.toString('utf8'), D), 'utf8');
+    return r; };
+  const rs = fs.readFileSync; fs.readFileSync = function (f, o) { return fix(f, o, rs.apply(this, arguments)); };
+  const pr = fs.promises.readFile; fs.promises.readFile = async function (f, o) { return fix(f, o, await pr.apply(this, arguments)); };
+  const rf = fs.readFile; fs.readFile = function (f, o, cb) { const c = typeof o === 'function' ? o : cb, oo = typeof o === 'function' ? undefined : o;
+    return rf.call(this, f, ...(oo === undefined ? [] : [oo]), (e, r) => c(e, e ? r : fix(f, oo, r))); }; }                               // every test browser is silent
 const ROOT = path.resolve(__dirname, '..');          // oren2/
 const TMP = path.join(__dirname, '.tmp');
 const PAGE = path.join(TMP, 't.html');
