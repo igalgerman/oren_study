@@ -18,7 +18,7 @@ def fake(known, secrets=("CLOUDFLARE_API_TOKEN", "KID_NAME"), deploy=None):
             if path == f"repos/{r}/interaction-limits": return {"expires_at": far}
             if path == f"repos/{r}/actions/secrets": return {"secrets": [{"name": n} for n in secrets]}
             if path == f"repos/{r}/actions/variables/DEPLOY_ENABLED": return {"value": "true" if deploy.get(r) else "false"}
-        return None
+        return A.NF if path.count("/") == 2 else None   # a real 404 for an unknown repo (#1236)
     return gh
 
 def run(gh, **kw):
@@ -114,3 +114,22 @@ m1 = A.run_check(soon, installation="all", probe="all")[I]["missing"]; assert m1
 assert "repo_access.blocked(rrepo)" in open(os.path.join(os.path.dirname(__file__), "runner.py"), encoding="utf-8").read()
 assert "repo_access_tick" in open(os.path.join(os.path.dirname(__file__), "watchdog.py"), encoding="utf-8").read()
 print("ok")
+
+# #1236: a rate-limited / failed read is 'unverified' (None): no item, no alarm, no block; only a real 404 is MISSING
+limited = lambda path: None
+r = A.run_check(limited, installation="all", probe="all")
+assert all(not v["missing"] for v in r.values()) and all(v["report"]["app_read"] == "unverified" for v in r.values()), A.report(r)
+assert "app-read: unverified" in A.report(r)
+t, s = run(limited); assert t == [] and s == [] and not A.blocked(G) and not A.blocked(I), (t, s)
+assert A.run_check(fake([I, D]), installation="all", probe="all")[G]["missing"], "a real 404 stays MISSING"
+
+# #1236: a repo with no commits yet (HTTP 409 on commits): branch rule and auto-merge are 'not set up yet', no item, no alarm
+def empty_fake(path):
+    if path == f"repos/{G}/commits?per_page=1": return A.EMPTY
+    if path == f"repos/{G}": return {"full_name": G, "private": False, "permissions": {"push": True}, "allow_auto_merge": False, "default_branch": "main"}
+    if path == f"repos/{G}/branches/main/protection": return A.NF
+    return fake([I, D])(path) if G not in path else None
+r = A.run_check(empty_fake, installation="all", probe="all")
+assert not r[G]["missing"] and r[G]["report"]["branch_rule"] == "not set up yet" and r[G]["report"]["auto_merge"] == "not set up yet", r[G]
+t, s = run(empty_fake); assert t == [] and s == [], t
+print("repo_access tests ok")

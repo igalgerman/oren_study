@@ -25,13 +25,14 @@ def plan():
     """-> [(kind, repo)] for the configured repos only."""
     return [(k, r) for k, r in (("infra", repos.INFRA), ("game", repos.GAME), ("data", repos.DATA)) if r]
 
+EMPTY = "409"  # HTTP 409 'Git Repository is empty' (no commits yet, #1236)
 NF = "404"     # what a gh reader returns for HTTP 404 (kept apart from other errors, which return None = unverified)
 
 def _gh(path, owner=False):
     """gh api -> parsed JSON | NF (HTTP 404) | None (any other error). owner=True: the call runs as the owner, not as the App (#363)."""
     import runner as R, ghauth
     rc, out = R.run(["gh", "api", path], env={ghauth.OWNER: "1"} if owner else None, timeout=60)
-    if rc: return NF if "HTTP 404" in out else None
+    if rc: return NF if "HTTP 404" in out else EMPTY if "HTTP 409" in out else None
     try: return json.loads(out)
     except ValueError: return None
 
@@ -59,7 +60,9 @@ def check_repo(kind, repo, gh, claude, cloud, mode):
     gh = lambda path: (lambda v: v if isinstance(v, dict) else None)(raw(path))   # NF / errors count as 'no answer' except the branch rule below
     d = gh(f"repos/{repo}")
     if not isinstance(d, dict) or not d.get("full_name"):
-        return [f"app-read: {repo} not readable (missing or renamed)"], dict(rep, ok=False)
+        # #1236: only a real 404 is 'missing'; a rate limit or any other failed read is 'unverified': no item, no alarm, no block
+        if raw(f"repos/{repo}") == NF: return [f"app-read: {repo} not readable (missing or renamed)"], dict(rep, ok=False)
+        return [], dict(rep, ok=None, app_read="unverified")
     if d["full_name"].lower() != repo.lower(): miss.append(f"app-read: {repo} was renamed to {d['full_name']} (update config.toml)")
     perm = d.get("permissions")      # an App installation token may get no `permissions` in the answer: then unverified, never a block
     if not isinstance(perm, dict) or (perm.get("pull") is False and not perm.get("push")): rep["app_write"] = "unverified"   # #1089: all-false although the repo was just read
@@ -69,7 +72,9 @@ def check_repo(kind, repo, gh, claude, cloud, mode):
     elif claude != "all" and repo not in claude: miss.append("claude-app: the Claude app does not list the repo")
     if cloud is None: rep["cloud_env"] = "unverified"
     elif cloud != "all" and repo not in cloud: miss.append("cloud-env: the cloud environment token does not list the repo")
-    if kind != "data":
+    empty = kind != "data" and raw(f"repos/{repo}/commits?per_page=1") == EMPTY   # #1236: no commits yet = rules cannot exist yet
+    if empty: rep["branch_rule"] = rep["auto_merge"] = "not set up yet"
+    elif kind != "data":
         p = raw(f"repos/{repo}/branches/{d.get('default_branch', 'main')}/protection")
         if p == NF: rep["branch_rule"] = False; miss.append("branch-rule: missing (the branch has no protection rule)")   # #797 proof: 404 = rule removed
         elif not isinstance(p, dict): rep["branch_rule"] = "unverified"
@@ -147,7 +152,7 @@ def tick(tell=print, log=print, now=None, send=None, gh=None, installation=None,
 def report(res):
     lines = []
     for repo, v in res.items():
-        unv = [n for k, n in (("claude_app", "claude-app"), ("cloud_env", "cloud-env"), ("app_write", "app-write"), ("branch_rule", "branch-rule")) if v["report"].get(k) == "unverified"]
+        unv = [n for k, n in (("app_read", "app-read"), ("claude_app", "claude-app"), ("cloud_env", "cloud-env"), ("app_write", "app-write"), ("branch_rule", "branch-rule")) if v["report"].get(k) == "unverified"]
         lines.append(f"{repo}: " + ("OK" if not v["missing"] else "MISSING " + "; ".join(v["missing"])) + ("  (" + ", ".join(f"{n}: unverified" for n in unv) + ")" if unv else "") + "  " + json.dumps(v["report"], ensure_ascii=False))
     return "\n".join(lines)
 
