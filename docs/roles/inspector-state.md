@@ -74,3 +74,4 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 ## 29 Nov 15:23
 - RESUMED on the owner's OK, 1 lane for 3h, week 19%. Re-freeze rules in reports/executor-56.md sec.5. Check-ins set in the orchestrator session: 16:25 and 18:25 (lost if it restarts). No start seen yet at 15:23. Orchestrator is asking the owner about the config.toml observer override. Inspector has no loops or timers; usage alarm 10.5%.
 - Verify #1220 and #1278 now work runs. #1286, #1288 filed. Owner: set observer cloud task to every 3h and re-enable.
+- Owner now follows in the inspector chat (reports/executor-handover-to-inspector.md). Executor checks 15:37 and 18:07 report here. Open question to the owner: keep 1 lane until tonight if 18:07 is clean (recommended).
