@@ -1,0 +1,2 @@
+{ "place": "right", "size": 320, "title": "Factory board",
+  "palette": [{ "title": "Factory board", "command": "mod.open", "args": { "name": "factory-board" } }] }

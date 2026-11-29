@@ -599,6 +599,7 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  if(p==='/mcp'||p.startsWith('/oauth/')||p.startsWith('/.well-known/oauth-'))return consoleMcp(req,env,u).catch(e=>J({error:'console'},503));/* #885 owner console in the Claude chat */
  if(p==='/api/gh-webhook'||p==='/api/gh-events')return ghHookApi(req,env,u).catch(e=>J({error:'ghhook'},503));/* #1110 */
  if(p.startsWith('/api/console/'))return consoleApi(req,env,u).catch(e=>J({error:'console'},503));
+ if(p==='/console'||p==='/console/'||p==='/console.webmanifest')return conPage(p);/* #873 the owner console page (the read key opens the data, the page itself is only html) */
  if(p==='/api/mcp')return mcp(req,env).catch(e=>J({error:'mcp'},503));
  if(p==='/api/diag')return diag(req,env,u).catch(e=>J({error:'diag',why:String(e&&e.message||e).slice(0,200)},503));
  const m=/^\\/api\\/save\\/([^/]+)$/.exec(p);if(m)return api(req,env,m[1]);
@@ -608,7 +609,7 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  return new Response('Not found',{status:404});}};
 '''%(json.dumps(html,ensure_ascii=False),json.dumps(LISTEN,ensure_ascii=False),NUMJS,SHOTSJS,json.dumps(man,ensure_ascii=False),json.dumps(sw,ensure_ascii=False),i192,i512)
 js=js.replace('/*MCP_PART*/',(d/'tools'/'mcp_part.js').read_text(encoding='utf-8'))
-js=js.replace('/*CONSOLE_PART*/',(d/'tools'/'console_part.js').read_text(encoding='utf-8'))
+js=js.replace('/*CONSOLE_PART*/',(d/'tools'/'console_part.js').read_text(encoding='utf-8').replace('/*CONSOLE_PAGE*/','const CON_PAGE='+json.dumps((d/'tools'/'console_page.html').read_text(encoding='utf-8'),ensure_ascii=False)+';'))
 js=js.replace('/*GHHOOK_PART*/',(d/'tools'/'ghhook_part.js').read_text(encoding='utf-8'))
 js=kidname.fill(js,FORMS)
 out=d/'dist';out.mkdir(exist_ok=True)

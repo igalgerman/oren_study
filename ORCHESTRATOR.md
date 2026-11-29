@@ -5,6 +5,7 @@ Keep your own context small: do the work through the runner (herdr windows) or S
 
 ## Your sub-agents are read-only lookups (#289, owner 26 Nov)
 The PC runs only the 4 control sessions (orchestrator, inbox, inspector, executor; role files in `docs/roles/`; every session reads its role rules from the repo copy there, live notes go to the private family-vault repo, never this public one), the watchdog and one runner pass at a time. Nothing else runs Claude or tests here.
+- Sub-agents run on Sonnet unless the task names Opus, never Fable (#1215; launch sets it, `control_subagent_model` in config.toml, "" turns it off).
 - Local Agent sub-agents: **read-only lookups only** (find a file, read a log, summarize a PR). Never a review, a fix, tests or a browser.
 - A review of a PR: `python tools/runner/runner.py <n> --cloud-review` (the cloud reviewer, #134; its VERDICT lands as a PR comment).
 - A fix: `python tools/runner/runner.py <n> --cloud-fix="<points>"` (a cloud fix session on the PR's branch; it reports `RESULT:` on the issue).

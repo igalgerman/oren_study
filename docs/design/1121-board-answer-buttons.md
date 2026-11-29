@@ -39,7 +39,7 @@ So a button press alone never opens a gate. The owner's Telegram confirmation do
 Any button that is not an owner answer (merge, deploy, start/stop lane); any write to GitHub from the mod; the Tier R merge OK itself (still only the owner's page/Telegram answer).
 
 ## 6. Build plan (after the review only)
-0. Check first: a herdr hooks mod can take a key or mouse event at all (`tools/herdr/factory-board/hooks/board.js`, `register.js`), and real owner questions exist that a board button could answer (see §7.2). Either missing = nothing is built.
+0. Check first: a herdr hooks mod can take a key or mouse event at all (`tools/herdr/factory-board/board.js`, `main.js`), and real owner questions exist that a board button could answer (see §7.2). Either missing = nothing is built.
 1. `tools/herdr/factory-board/`: key handler writes the `.req` file (no network).
 2. `tools/runner/watchdog` tick: request to Telegram confirm (nonce-bound inline buttons); expiry + alarm; rate limit.
 3. `qwin.py board-answer` (writes record + final marker together) + `owner_q` `via=board` in `chat_states`/`gate` + the new board-answerable marker on `owner_q.py ask`.
