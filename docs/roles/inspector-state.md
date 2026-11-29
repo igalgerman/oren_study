@@ -7,6 +7,12 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 - Role rule: talk, 1-2 command look-ups, file issues, record owner answers, edit the handoff. Code/PRs/runner -> orchestrator; reports/checks -> executor (TASK n [mode]).
 - No inspector timers or crons. No automatic checkpoint exists.
 
+## Update 2026-11-29 07:32
+- #1157 conflicts after #1055 merged (new head coming). Owner gave an advance yes for the NEW head, if review and tester pass; exact words: 'i approve yes'. When the orchestrator sends the new merge-ok key: qwin.py chat-answer <key>. Old approval (b15ce2fe5ad9) is void; no Telegram confirm needed.
+- #1055 merged, /console live (not tried with real keys). #873 closed.
+- Rate limit: reports/executor-50.md; #1240 (cached error) first, then #1246 (express), #1247, #1248. Cached error files cleared 07:25.
+- Filing issues: use tools/file.py, not raw gh issue create (repo CLAUDE.md, #956).
+
 ## Open threads
 - #1213 150k limit merged (PR #1217) but sessions over the limit were NOT refreshed (orchestrator, inspector, 06:53 alarm to the orchestrator only). Sent to the orchestrator.
 - Usage cuts: #1215 (PR #1234 conflict), #1216, #1218, #1219; governor #1220 (asked P1); monitoring #1227 (owner merge); #955 merged.
