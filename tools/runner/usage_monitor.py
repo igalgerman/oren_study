@@ -33,6 +33,12 @@ def session_tokens(lines):
         s[sid] = (r.get("role") or role, max(tok, r.get("tokens") or 0))
     return s
 
+def week_burn(hist, now, span=DAY):
+    """pure: usage_hist samples ({at, week}) -> points the week meter rose over the last `span` s (a drop = reset, ignored); None when < 2 samples."""
+    rows = sorted((h for h in hist if isinstance(h.get("week"), (int, float)) and now - span <= h.get("at", 0) <= now), key=lambda h: h["at"])
+    if len(rows) < 2: return None
+    return sum(max(0, b["week"] - a["week"]) for a, b in zip(rows, rows[1:]))
+
 def totals(lines):
     """pure: -> {role: tokens}."""
     t = {}
@@ -119,10 +125,10 @@ def tick(tell=print, log=print, now=None, alarm=None):
     now = now or time.time()
     try:
         lines = jsonl("usage_sessions.jsonl", now - 2 * DAY)
-        t = totals([r for r in lines if r["ts"] >= now - DAY])
+        t = totals([r for r in lines if r.get("ts", 0) >= now - DAY])
         st = _read("usage_monitor.json", {})
-        ok, why = meter_check(t, None)
-        a = red_alarm(t, _read("governor.json", {})) or (None if ok or not lines else "RED hooks: " + why)
+        ok, why = meter_check(t, week_burn(jsonl("usage_hist.jsonl", now - DAY), now))
+        a = red_alarm(t, _read("governor.json", {})) or (None if ok else "RED hooks: " + why)
         if a and now - st.get("alarm_at", 0) >= 3 * 3600:
             st["alarm_at"] = now
             if alarm: alarm("USAGE-HOOKS", "", "ALARM (usage): " + a)
@@ -150,5 +156,6 @@ if __name__ == "__main__":
     lines = jsonl("usage_sessions.jsonl", now - 2 * DAY)
     if cmd == "report": print(report(lines, jsonl("usage_cuts.jsonl"), now))
     elif cmd == "alarm":
-        t = totals([r for r in lines if r["ts"] >= now - DAY]); print(red_alarm(t, _read("governor.json", {})) or "no alarm"); print(meter_check(t, None)[1])
+        t = totals([r for r in lines if r.get("ts", 0) >= now - DAY]); print(red_alarm(t, _read("governor.json", {})) or "no alarm")
+        print(meter_check(t, week_burn(jsonl("usage_hist.jsonl", now - DAY), now))[1])
     else: print(live_screen(now))

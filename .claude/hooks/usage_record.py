@@ -8,7 +8,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNNER = ROOT / "tools" / "runner"
-RUNS = Path(os.environ.get("RUNNER_RUNS") or RUNNER / ".runs")
+
+def main_root(root=ROOT):
+    """a lane worktree has `.git` as a FILE ("gitdir: <main>/.git/worktrees/<n>"): the records belong to the MAIN checkout's .runs."""
+    try:
+        g = root / ".git"
+        if g.is_file():
+            d = Path(g.read_text(encoding="utf-8").split("gitdir:", 1)[1].strip().splitlines()[0])
+            if d.parent.name == "worktrees": return d.parent.parent.parent
+    except (OSError, IndexError): pass
+    return root
+
+RUNS = Path(os.environ.get("RUNNER_RUNS") or main_root() / "tools" / "runner" / ".runs")
 
 def origin():
     """what started the process: cloud session, headless `claude -p` (governor, observers) or a local window."""
@@ -40,7 +51,7 @@ def record(ev, now=None):
     line = {"ts": int(now or time.time()), "event": ev.get("hook_event_name") or "", "session": sid, "role": role,
             "model": last.get("model", ""), "effort": last.get("effort", ""), "tokens": int(sum(r["tokens"] for r in rows)),
             "context": context_size(tp) if tp else 0, "origin": origin(), "source": str(ev.get("source") or "")[:20]}
-    RUNS.mkdir(exist_ok=True)
+    RUNS.mkdir(parents=True, exist_ok=True)
     with open(RUNS / "usage_sessions.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps(line) + "\n")
     return line
 

@@ -30,6 +30,18 @@ assert run_hook({"session_id": "s2"}, OREN_USAGE_HOOKS="0").returncode == 0 and 
 st = json.loads((HOOK.parents[1] / "settings.json").read_text())["hooks"]
 assert all("usage_record.py" in json.dumps(st[e]) for e in ("SessionStart", "Stop", "SubagentStop")) and "PreToolUse" in st
 
+# worktree: the hook writes to the MAIN checkout's tools/runner/.runs
+import importlib.util, shutil
+main = Path(RUNS) / "main"; wt = Path(RUNS) / "wt"; (main / ".git" / "worktrees" / "lane-9").mkdir(parents=True); wt.mkdir()
+(wt / ".git").write_text(f"gitdir: {main}/.git/worktrees/lane-9\n")
+spec = importlib.util.spec_from_file_location("ur", HOOK); ur = importlib.util.module_from_spec(spec); spec.loader.exec_module(ur)
+assert ur.main_root(wt) == main and ur.main_root(main) == main
+e = {k: v for k, v in os.environ.items() if k != "RUNNER_RUNS"}; hk = wt / ".claude" / "hooks"; hk.mkdir(parents=True)
+shutil.copy(HOOK, hk / "usage_record.py"); (wt / "tools" / "runner").mkdir(parents=True)
+shutil.copy(HOOK.parents[2] / "tools" / "runner" / "usage_entities.py", wt / "tools" / "runner")
+subprocess.run([sys.executable, str(hk / "usage_record.py")], input=json.dumps({"hook_event_name": "Stop", "session_id": "w1"}), text=True, env=e)
+assert (main / "tools" / "runner" / ".runs" / "usage_sessions.jsonl").exists() and not (wt / "tools" / "runner" / ".runs").exists()
+
 # unknown share and the meter check
 t = {"orchestrator": 600, "#5 local": 380, "other": 20}
 assert M.unknown_pct(t) == 2.0 and M.meter_check(t, 4.0)[0]
@@ -58,7 +70,8 @@ assert "none recorded" in M.report(L, [], now) and "no records" in M.report([], 
 hist = [{"at": now - 3600 * (3 - i), "week": 40 + i} for i in range(4)]
 s = M.screen({"week_pct": 43, "week_reset": now + 40 * 3600}, hist, ["#1", "#2"], 3, (2, 5), now)
 for k in ("Week used: 43.0%", "Use per hour: 1.0%/h (the week allows 1.4%/h)", "Runs out: after the reset", "#1, #2", "Waiting for the owner: 3", "Plan step: 2/5"): assert k in s, (k, s)
-assert "Runs out: Mon" in M.screen({"week_pct": 43, "week_reset": now + 90 * 3600}, [{"at": now - 3600 * (3 - i), "week": 40 + 5 * i} for i in range(4)], [], 0, None, now) or True
+ro = [l for l in M.screen({"week_pct": 43, "week_reset": now + 90 * 3600}, [{"at": now - 3600 * (3 - i), "week": 40 + 5 * i} for i in range(4)], [], 0, None, now).splitlines() if l.startswith("Runs out:")][0]
+assert ro not in ("Runs out: -", "Runs out: after the reset"), ro
 assert "Plan step: -" in M.screen({}, [], [], 0, None, now)
 
 # tick: writes the daily page once and sends the alarm once per 3 h; never raises
@@ -67,4 +80,11 @@ out = []
 M.tick(tell=out.append, now=now); M.tick(tell=out.append, now=now + 60)
 assert len(out) == 1 and out[0].startswith("ALARM (usage): RED orchestrator"), out
 assert (Path(RUNS) / "usage_daily.txt").exists()
+# RED hooks: the week meter moved 4 points in 24 h and the hooks wrote no lines -> one alarm from tick()
+H = [{"at": now - 3600 * (20 - 5 * i), "week": 10 + i} for i in range(5)]
+assert abs(M.week_burn(H, now) - 4) < 1e-9 and M.week_burn(H[:1], now) is None and M.week_burn([{"at": now - 100, "week": 50}, {"at": now - 50, "week": 2}], now) == 0
+(Path(RUNS) / "usage_sessions.jsonl").write_text(""); (Path(RUNS) / "usage_monitor.json").unlink()
+(Path(RUNS) / "usage_hist.jsonl").write_text("".join(json.dumps(h) + "\n" for h in H))
+out = []; M.tick(tell=out.append, now=now)
+assert len(out) == 1 and "RED hooks" in out[0] and "0 tokens" in out[0], out
 print("ok")
