@@ -297,7 +297,33 @@ def start_control(R, name, space_id=None):
             handoff._log(R.RUNS, changed); print(changed)
     rc, out = R.hc(*hc_run_args(name, cwd, argv, space_id), timeout=60)
     print(name, out.strip()[:200])
+    start_control.last_out = (out or "").strip()[:200]     # #1206: the watchdog's alarm names the reason
     return rc
+start_control.last_out = ""
+
+def _last_json(out):
+    """The last line of hc output that parses as JSON (hc may print other lines around it), else None."""
+    for line in reversed((out or "").strip().splitlines()):
+        try: return json.loads(line)
+        except ValueError: continue
+    return None
+
+def clear_tab(hc, addr):
+    """#1206: really remove a control tab BY ADDRESS. A live shell tab survives `hc rm` and keeps the role name (name_taken), so it is
+    unkeep'd and killed first, then removed; the result is checked by looking at `hc ls --all` again. hc(*args)->(rc, out).
+    Right before the kill the tab is read again (`hc get`): only a row that is still a bare shell (shell_only) is killed. A live claude
+    row (a role wrongly seen as closed, t36s on 29 Nov) is left alone. -> True gone, False could not be removed (also: row unreadable, never killed), None left alone (live claude)"""
+    rc, out = hc("get", addr, "--json")
+    row = _last_json(out) if rc == 0 else None
+    row = row.get("terminal") if isinstance(row, dict) and isinstance(row.get("terminal"), dict) else row
+    if isinstance(row, dict) and row.get("state") == "live":
+        if not shell_only(row): return None         # a live claude: no kill, no rm
+        hc("keep", addr, "--off"); hc("kill", addr)
+    # tab gone (rc != 0) or row unreadable: no kill; `rm` is harmless on a live tab and the check below tells
+    hc("rm", addr)
+    d = _last_json(hc("ls", "--all", "--json")[1])
+    if not isinstance(d, dict): return True      # cannot look: do not block the start, its rc tells
+    return not any(t.get("address") == addr and t.get("state") == "live" for t in d.get("terminals", []))
 
 def record_session(runs, role, session, cwd, now=None, model=None):
     """#924: .runs/control_sessions.json {role: {session, cwd, started}} so the watchdog knows each role's transcript.
