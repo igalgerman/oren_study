@@ -10,6 +10,7 @@
 - Lanes now: #1204, #1206, #791.
 
 ## Open threads
+- #815: STUCK, held with 'blocked' until #791 merges; then remove 'blocked' and run a pass (draft PR #1235, part 1 only). No automatic trigger: check on each #791 note. Merge only via merge.py + owner merge-ok question for the head.
 - 06:26: #1233 unblocked; after its merge send the executor the install + on-screen check task (no screenshot in the repo). #1213 merged: watchdog reads context (orch + inspector over 150k); verify a real refresh happens (check .runs/handoff.log for a refresh line); revert on stall or lost handoff. Repo-access alarms 06:24 were App rate limit, not real.
 - #873: head a23c6cc re-reviewed PASS-NOTES, unblocked; waits for a free lane, resumes at tester then merge (never merge without TEST: PASS for a23c6cc). Notes added to #977.
 - #1033 gate OPEN; #873 unblocked (06:40), PR #1055 to review/test/merge. #1233 express: factory board never shows; needs an on-screen screenshot (executor if the cloud worker cannot).
