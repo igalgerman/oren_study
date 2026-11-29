@@ -57,6 +57,8 @@ desk_probe_hours = 12           # #306: a PING to each cloud desk this often; no
 retro_hour = 23                 # #219: nightly retro + handoff (nightly.py, headless Sonnet, read-only) at this local hour; 0 = off
 retro_where = "cloud"           # #289: "cloud" = a nightly cloud scheduled task opens 'Daily retro <date>'; the watchdog only writes the handoffs; "local" = headless run here
 executor_queue = "C:/work/Oren_study/executor_queue.md"   # #863: private task table, format in docs/roles/executor_queue.md
+orch_notes_batch = true         # #1216: non-urgent notes to the orchestrator go in ONE message per interval (false = each at once)
+orch_notes_minutes = 30         # #1216: that interval; owner answers/questions, STUCK, P0, ALARM, NEEDS YOU are never held
 handoff_max_lines = 80          # #923: a role state file over this is refused by handoff.py save
 handoff_wait_min = 5            # #923: recover.py refresh waits this long for the role to write its state file
 handoff_alarm_min = 30             # #1213: over the limit or unreadable this long = a red alarm to the owner (hourly repeat)

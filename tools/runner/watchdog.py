@@ -70,16 +70,21 @@ def windows():
     try: return json.loads(out.strip().splitlines()[-1]).get("terminals", [])
     except Exception: return []
 
+def _send_orch(text): return R.hc("send", "orchestrator", text, timeout=30)[0]
+
 def tell(text):
-    rc, out = R.hc("send", "orchestrator", text, timeout=30)
-    log(("told orchestrator: " if rc == 0 else "could not tell orchestrator: ") + text[:200])
+    """#1216: urgent notes go at once, the rest are batched into one message per orch_notes_minutes (notes.py)."""
+    import notes
+    rc = notes.note(text, _send_orch)
+    queued = rc == 0 and not notes.urgent(text) and bool(R.CFG.get("orch_notes_batch", True))
+    log(("queued for orchestrator: " if queued else "told orchestrator: " if rc == 0 else "could not tell orchestrator: ") + text[:200])
     return rc
 
 def alarm(rule, subject, text, info=False, every=None):
     """#844: the ONE way every watchdog alarm leaves (same rule+subject once per alert_repeat_minutes with a count; orchestrator
     live -> tell, else Hebrew Telegram + inspector, see alerts.py)."""
     import alerts
-    out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: tell(t), every=every)
+    out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: _send_orch(t), every=every)   # #1216: alarms never wait in the notes batch (alerts.py dedupes them and needs the send result for its inspector fallback)
     log(f"alarm {rule} {subject}: {out}: " + text[:160])
     return out
 
@@ -799,6 +804,7 @@ def tick():
         step("ghcache_tick", ghcache_tick)   # #329: the ONE GitHub reader (every reader below uses its cache)
         ts = step("windows", windows) or []
         step("check_windows", check_windows, ts)
+        step("notes_flush", lambda: __import__("notes").flush(_send_orch))   # #1216
         step("answers_tick", OQ.answers_tick, tell)
         step("qwin_tick", qwin_tick, ts)
         step("console_tick", console_tick)
