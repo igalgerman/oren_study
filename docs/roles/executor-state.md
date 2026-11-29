@@ -25,3 +25,4 @@
 - 18:07 check done: not clean (orchestrator 180k), rest clean; sent to orchestrator + inspector; waiting for a TASK to refresh orchestrator. Override ends 18:23.
 - 18:08 TASK 61 (2nd): orchestrator refreshed rc 0; 18:12 override extended: 1 lane until 30/11 08:00 (verified in override.json). All timed checks done; nothing pending.
 - TASK 62 done 19:3x: reports/executor-62.md, sent to inspector + FYI orchestrator. Nothing running.
+- TASK 63: #1300 not passed (console 403 at 20:09), left open; sent to inspector. Re-run after the owner re-sets the Pages keys and redeploys. Nothing running.
