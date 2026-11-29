@@ -67,3 +67,9 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 
 ## Reports
 - C:/work/Oren_study/reports/executor-46 to 49 (usage, status, audit, feature plan).
+
+## 29 Nov 13:30
+- TASK 57 frozen test PASSED: week 18 -> 18, 10:21 to about 13:20. Still FROZEN; owner has not said 'resume'.
+- Open blocker: orchestrator not refreshed despite #1262. Executor TASK 59 (read-only pre-resume check) reports to the inspector.
+- Filed #1278 (frozen system still sends the no-progress alarm), fix after resume.
+- Proposed order after the 3 h watch, awaiting owner 'yes': #1227, #1220, #1263, then repo move #1235, #896, #1218, #1208.
