@@ -45,6 +45,7 @@ const { chromium } = require('playwright');
     const good = [{ text: 'a', status: 200, type: 'audio/mpeg', bytes: 10 }], played = [{ text: 'a', ok: true }];
     ok('#1083 clip rule: good clips pass', C.clipVerdict(good, played).length === 0);
     ok('#1083 clip rule: http error, empty, non-audio, failed play are red', C.clipVerdict([...good, { text: 'b', status: 404, type: 'audio/mpeg', bytes: 5 }, { text: 'c', status: 200, type: 'audio/mpeg', bytes: 0 }, { text: 'd', status: 200, type: 'text/html', bytes: 9 }], [...played, { text: 'e', ok: 'play refused NotAllowedError' }]).length === 4);
+    ok('#1083 clip rule: an aborted clip (the game stopped it) is not red, but a walk with only aborted clips is', C.clipVerdict(good, [...played, { text: 'f', ok: 'aborted' }]).length === 0 && C.clipVerdict(good, [{ text: 'f', ok: 'aborted' }]).length === 1);
     ok('#1083 clip rule: a walk with no clip at all is red', C.clipVerdict([], []).length === 1);
     ok('#1083 canary profiles: Edge user agent, tablet viewport', /Edg\//.test(C.PROFILES.edge.userAgent) && C.PROFILES.tablet.viewport.width >= 768 && C.PROFILES.tablet.hasTouch);
     const HTML = fs.readFileSync(L.PAGE, 'utf8'), tone = fs.readFileSync(path.join(__dirname, 'fixtures', 'tone.mp3'));

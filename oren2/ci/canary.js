@@ -1,4 +1,4 @@
-// Daily canary (#1083): walk every screen (tests/walk.js) of a live URL in Edge (Edge user agent, desktop) and at a tablet viewport,
+// Daily canary (#1083): walk every screen (tests/walk.js) of a live URL in the real Edge (channel msedge, desktop) and at a tablet viewport,
 // and check that the voice clips really load and play. A clip that fails to load (HTTP error, empty or non-audio body) or to play is red.
 // Usage: node oren2/ci/canary.js [url]     Prints `PASS|FAIL ...` lines, then `CANARY: PASS` or `CANARY: FAIL <list>`; exit 1 on a fail.
 // Runs in CI / cloud only (daily workflow), never on the owner's PC. Never touches the real family save (all /api/save calls are answered locally);
@@ -17,17 +17,23 @@ const PROFILES = {
 function clipVerdict(loads, plays) {
   const bad = [];
   loads.forEach(l => { if (l.status !== 200) bad.push('http ' + l.status + ': ' + l.text); else if (!/^audio\//.test(l.type || '')) bad.push('not audio (' + l.type + '): ' + l.text); else if (!(l.bytes > 0)) bad.push('empty: ' + l.text); });
-  plays.forEach(p => { if (p.ok !== true) bad.push(p.ok + ': ' + p.text); });
+  plays.forEach(p => { if (p.ok !== true && p.ok !== 'aborted') bad.push(p.ok + ': ' + p.text); });   // 'aborted' = the game stopped its own clip (screen moved on): normal
   if (!loads.length) bad.push('no clip requested in the whole walk');
   else if (!plays.some(p => p.ok === true)) bad.push('no clip played in the whole walk');
   return [...new Set(bad)];
 }
 // opts: { ids (default: every activity), setup(ctx) (extra routes, registered after ours), settle (ms per screen) }
 async function runCanary(chromium, base, opts = {}) {
-  const b = await chromium.launch(), lines = [], fails = [];
-  try {
-    for (const name of opts.profiles || Object.keys(PROFILES)) {
-      const ctx = await b.newContext({ ...PROFILES[name], serviceWorkers: 'block' });
+  const lines = [], fails = [];
+  for (const name of opts.profiles || Object.keys(PROFILES)) {
+    let b, prof = PROFILES[name];
+    if (name === 'edge') {   // the real Edge browser (channel msedge); only the local self-test may fall back to the Edge user agent
+      try { b = await chromium.launch({ channel: 'msedge' }); }
+      catch (e) { if (opts.requireEdge) { fails.push('edge: msedge not installed'); continue; }
+        lines.push('note edge: msedge not installed, UA only'); b = await chromium.launch(); }
+    } else b = await chromium.launch();
+    try {
+      const ctx = await b.newContext({ ...prof, serviceWorkers: 'block' });
       await ctx.route('**/api/**', r => { const u = r.request().url();
         if (/\/api\/tts(\?|\/status)/.test(u)) return r.continue();              // the clips themselves: the real thing
         return r.fulfill({ status: /\/api\/save\//.test(u) && r.request().method() === 'GET' ? 404 : 200, contentType: 'application/json', body: '{"ok":true}' }); });
@@ -39,7 +45,7 @@ async function runCanary(chromium, base, opts = {}) {
         P.play = function () { const t = text(this.currentSrc || this.src || ''), rec = { text: t, ok: 'not played' }; window.__cn.plays.push(rec);
           this.addEventListener('playing', () => { rec.ok = true; }); this.addEventListener('error', () => { rec.ok = 'media error ' + (this.error && this.error.code); });
           let r; try { r = pl.apply(this, arguments); } catch (e) { rec.ok = 'play threw'; return Promise.reject(e); }
-          return r && r.then ? r.catch(e => { if (rec.ok !== true) rec.ok = 'play refused ' + (e && e.name); throw e; }) : r; }; });
+          return r && r.then ? r.catch(e => { if (rec.ok !== true) rec.ok = e && e.name === 'AbortError' ? 'aborted' : 'play refused ' + (e && e.name); throw e; }) : r; }; });
       const p = await ctx.newPage(); p.setDefaultTimeout(8000); const loads = [], errs = [];
       p.on('pageerror', e => errs.push(e.message));
       p.on('response', async r => { const u = r.url(); if (!/\/api\/tts\?t=/.test(u)) return;
@@ -52,22 +58,22 @@ async function runCanary(chromium, base, opts = {}) {
       const w = await W.walkScreens(ids, async id => {
         await p.evaluate(() => { const o = document.querySelector('#ov'); if (o) o.hidden = true; window.TAL.openHub(); });
         await p.evaluate(id => { window.TAL.ACT[id].run(() => window.TAL.openHub()); }, id); await sleep(opts.settle || 700);
-      }, async () => (await p.evaluate(() => !!document.querySelector('#sTal') || true)) ? true : 'gone');
+      }, async () => (await p.evaluate(() => document.body && document.body.innerText.trim().length > 0)) ? true : 'blank');
       lines.push(W.walkLine(name + ': every screen opens', w)); if (w.broken.length || !w.total) fails.push(name + ' walk: ' + w.broken.slice(0, 5).join(', '));
-      await sleep(500);
+      for (let i = 0; i < 12 && await p.evaluate(() => window.__cn.plays.some(r => r.ok === 'not played')); i++) await sleep(250);   // slow clips: wait up to 3 s for pending plays
       const plays = await p.evaluate(() => window.__cn.plays), bad = clipVerdict(loads, plays);
       lines.push((bad.length ? 'FAIL ' : 'PASS ') + name + ': clips load and play (' + loads.length + ' loaded, ' + plays.length + ' play calls)' + (bad.length ? ' — ' + bad.slice(0, 5).join('; ') : ''));
       if (bad.length) fails.push(name + ' clips: ' + bad.slice(0, 3).join('; '));
       if (errs.length) lines.push('note ' + name + ': page errors ' + errs.length);
       await ctx.close();
-    }
-  } finally { await b.close(); }
+    } finally { await b.close(); }
+  }
   return { lines, fails };
 }
 module.exports = { clipVerdict, runCanary, PROFILES, EDGE_UA };
 if (require.main === module) (async () => {
   const base = (process.argv[2] || 'https://oren-game.pages.dev').replace(/\/+$/, '');
-  let r; try { r = await runCanary(require('playwright').chromium, base); } catch (e) { r = { lines: [], fails: ['canary: ' + String(e.message || e).split('\n')[0].slice(0, 120)] }; }
+  let r; try { r = await runCanary(require('playwright').chromium, base, { requireEdge: !!process.env.CI }); } catch (e) { r = { lines: [], fails: ['canary: ' + String(e.message || e).split('\n')[0].slice(0, 120)] }; }
   r.lines.forEach(l => console.log(l));
   console.log(r.fails.length ? ('CANARY: FAIL ' + r.fails.join('; ')).slice(0, 399) : 'CANARY: PASS');
   process.exit(r.fails.length ? 1 : 0);
