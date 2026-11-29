@@ -11,6 +11,7 @@
 - #1233 has a worker again; after its PR merges send executor the install + on-screen check.
 
 ## 0 lanes (owner order 29 Nov ~08:30, overrides floor 2 and 'start' lines below)
+- 09:0x: owner: no zero-lane wait. #1259 worker started by hand (session_01USAbYSmXp2JCUCTtacxy4o, label manual). On PR: tell inspector; runner.py --cloud-review is refused while frozen, so start the reviewer with remote.start + runner.remote_review_prompt(1259,pr); tester only if review says T1+; merge.py on PASS; tell inspector; then #1265 the same way.
 - OWNER yes (via inspector ~08:43): AFTER the zero-lane number is in (inspector tells me; no automatic trigger), run #1259 by hand (one cloud worker via remote.start, one reviewer, tester only if needed, merge.py on PASS), then #1265 the same way. Freeze stays on for everything else.
 - PC observer fallback OFF: uncommitted ai_observer_minutes = 0 in config.toml; UNDO at unfreeze: git checkout tools/runner/config.toml (check the diff first) and touch tools/runner/runner.py. The dirty file may block the main-checkout sync.
 - Frozen since 08:27 (week 17%). Undo ONLY on the owner's word: python tools/runner/runner.py --unfreeze. Start nothing (no cloud review/fix/test by hand). Merging reviewed+tested PRs stays on. Keep turns minimal.
