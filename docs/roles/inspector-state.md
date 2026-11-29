@@ -5,14 +5,9 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 ## Now (29 Nov ~07:10 Israel)
 - Inspector was at 175k context (limit 150k); a manual restart was offered to the owner. A fresh inspector reads this, then INSPECTOR_HANDOFF.md (top entries only).
 - Role rule: talk, 1-2 command look-ups, file issues, record owner answers, edit the handoff. Code/PRs/runner -> orchestrator; reports/checks -> executor (TASK n [mode]).
-- No inspector timers or crons. No automatic checkpoint exists.
 
-- 08:27:08 FROZEN (0 lanes) at week 17%; undo: python tools/runner/runner.py --unfreeze (via the orchestrator, when the owner says). While frozen: do NOT restart/close any control tab (no auto-restart), keep the executor alive (zero-lane measurement, reports/executor-53-zero-lanes.txt, earliest about 11:30).
-- Reports: executor-51, -52, -52a done; combined 53 answer pending. #791/#1157 parked (loop stopped); no T3 PASS on 3f0a13f yet; tester running; on PASS the orchestrator sends the key -> record 'i approve yes'.
 
-- Owner: stay paused until the review loop cause is found and can't recur. Filed #1259; executor TASK 54 (reports/executor-54.md). Do not unfreeze without the owner's word.
 
-- Owner waits for ONE ranked list of all usage causes: executor TASK 55 (reports/executor-55.md). Post it in the inspector chat when it arrives.
 
 - Owner 'yes' to the usage plan: frozen until zero-lane number, then ONLY #1259 (orchestrator unfreezes only that), then chain #1260 (floor 1, 0 at night) -> #1261 -> #1262 -> #1263; executor helpers Sonnet; restart control sessions once after unfreeze. Observer cloud task pause = owner's click, not confirmed.
 
@@ -76,3 +71,10 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 - Verify #1220 and #1278 now work runs. #1286, #1288 filed. Owner: set observer cloud task to every 3h and re-enable.
 - Owner now follows in the inspector chat (reports/executor-handover-to-inspector.md). Executor checks 15:37 and 18:07 report here. Owner 'yes' (~15:45): if 18:07 is clean keep 1 lane until 08:00 30 Nov; orchestrator applies before 18:23 (sent).
 - Observer PC side restored by the owner 15:51 (verified). Left: the owner enables the cloud task (3 h, Sonnet); durable reminder 18:33 29 Nov.
+
+## 29 Nov ~16:40 (read this first)
+- Running, 1 lane until 18:23; week 19%. +1h check OK, no pause rule hit, no open P0. #834 running; #1219 held until after 18:25; #1296 canary P0 was false.
+- 18:07 safety check (executor) -> if clean, orchestrator extends 1 lane to Mon 08:00 (18:11 cron there); its +3h check 18:25.
+- Durable reminder 18:33 (cron e8f38115): tell the owner to enable the claude.ai observer (3 h, Sonnet). If gone after restart, recreate it; check CronList first. PC side already restored.
+- #1286: owner yes (chat approval opens merge gate for the exact head, Opus review), Q2 yes (fallback: PC question page), Q3 yes (console reconnect on owner to-do). Recorded and sent. No open owner question.
+- Owner style: English, short, plan table with status and Israel times, issue numbers in plain words.
