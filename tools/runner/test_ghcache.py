@@ -793,4 +793,36 @@ G.CALLS.write_text("", encoding="utf-8")
 assert G.pr_reads(_t - 5, _t + 5) == {}, "after: no real PR read"
 print("ok #1108 PR lists with checks from one query; real PR reads counted")
 
+# ---------- #1240: a rate-limit error answer is never replayed from the cache ----------
+RLB = '{"message":"API rate limit exceeded for installation ID 1.","documentation_url":"x"}'
+U6 = f"repos/{R}/issues/90/comments"
+shutil.rmtree(G.ETAGS, ignore_errors=True)
+G.LIMITED.unlink(missing_ok=True)
+# 1) a 200 whose body is a rate-limit error is not stored as a normal result
+assert rd(["gh", "api", U6], lambda c: (0, 'HTTP/2.0 200 OK\r\netag: "rl1"\r\n\r\n' + RLB))[0] == 1, "the error body is an error, not data"
+assert not list(G.ETAGS.glob("*.json")), "...and it is not stored"
+assert G.is_limited("app"), "a real, current rate limit still backs off (marked limited)"
+G.LIMITED.unlink(missing_ok=True)
+def plant(cmd, etag, out):                                           # an old cache file written before the fix
+    f = G._etag_path("app", cmd, 1); G.ETAGS.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"etag": etag, "out": out, "next": False, "ts": NOW + 9000}), encoding="utf-8")
+# 2) a stored error (old cache file) is purged and the call is retried once, without a condition
+seen6 = []
+def fn6(c):
+    seen6.append(any("If-None-Match" in a for a in c))
+    return 0, 'HTTP/2.0 200 OK\r\netag: "ok1"\r\n\r\n[{"id":6}]'
+plant(["gh", "api", U6], '"rl1"', RLB)
+assert len(list(G.ETAGS.glob("*.json"))) == 1
+assert rd(["gh", "api", U6], fn6) == (0, '[{"id":6}]') and seen6 == [False], (seen6, "a cached error is purged: one plain retry")
+# 3) a runner/watchdog pass (no waiting) does not skip on a stored error
+plant(["gh", "api", U6], '"rl2"', RLB)
+seen6.clear()
+with G.no_wait():
+    assert rd(["gh", "api", U6], fn6)[0] == 0, "the pass is not skipped by a cached rate-limit error"
+# 4) the watchdog purge removes only the stored errors
+plant(["gh", "api", "x"], '"rl3"', RLB)
+G._etag_store(G._etag_path("app", ["gh", "api", "y"], 1), '"fine"', '[{"id":1}]', NOW + 9000)
+assert G.purge_rate_limited() == 1 and len(list(G.ETAGS.glob("*.json"))) == 2 and not G.is_limited("app"), "other cache files stay"
+print("ok #1240 rate-limit error answers are never replayed from the cache")
+
 print("ALL ghcache tests passed")

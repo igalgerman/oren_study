@@ -43,6 +43,15 @@ REPO, GAME = repos.INFRA, repos.GAME      # #792: INFRA (backlog) and GAME (game
 _RL = re.compile(r"rate limit|abuse detection", re.I)
 def rate_limited(text): return bool(_RL.search(text or ""))
 
+def rl_error(text):
+    """#1240: True when `text` IS a rate-limit error answer (a short JSON {"message": ...} or a `gh:` / `API rate limit` line), not data that merely
+    mentions the words (an issue body). Such an answer is never stored or replayed from a cache."""
+    t = (text or "").strip()
+    if not t or len(t) > 2000 or not rate_limited(t): return False
+    try: v = json.loads(t)
+    except ValueError: return t.startswith(("gh:", "API rate limit", "You have exceeded", "HTTP "))
+    return isinstance(v, dict) and rate_limited(str(v.get("message", "")))
+
 def wait_s(text, default=60):
     m = re.search(r"retry[- ]after:?\s*(\d+)", text or "", re.I)
     return max(1, min(300, int(m[1]))) if m else default
@@ -665,6 +674,7 @@ def _etag_load(f, now=None):
     except (OSError, ValueError): return None
     now = time.time() if now is None else now
     if not (isinstance(d, dict) and isinstance(d.get("etag"), str) and d["etag"] and isinstance(d.get("out"), str) and isinstance(d.get("ts"), (int, float))): return None
+    if rl_error(d["out"]): _etag_drop(f); return None                   # #1240: a stored rate-limit error is purged, the read goes out plain
     return d if now - d["ts"] <= ETAG_MAX_AGE else None
 
 def _full_page(body):
@@ -673,8 +683,20 @@ def _full_page(body):
     except ValueError: return sum(1 for l in body.splitlines() if l.strip()) >= 100      # a --jq output: one line per item
     return isinstance(v, list) and len(v) >= 100
 
+def purge_rate_limited():
+    """#1240: delete every stored answer that is a rate-limit error (the watchdog runs it each cache tick); returns how many."""
+    n = 0
+    try: files = list(ETAGS.glob("*.json"))
+    except OSError: return 0
+    for f in files:
+        try: d = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError): continue
+        if isinstance(d, dict) and rl_error(d.get("out")): _etag_drop(f); n += 1
+    return n
+
 def _etag_store(f, etag, out, now=None, nxt=False):
     """nxt: this page had a Link rel=next (a 304 carries no Link: the stored flag tells whether to go on)."""
+    if rl_error(out): return                                            # #1240: an error answer is never a normal cached result
     try:
         ETAGS.mkdir(parents=True, exist_ok=True)
         tmp = f.with_suffix(f".{os.getpid()}.tmp")
@@ -726,6 +748,7 @@ def cond_run(cmd, plan, who, fn, now=None, caller=None):
                         got = (0, again["out"], {"link": 'rel="next"' if again.get("next") else ""}); break
                     note_call(now, who, caller, ep); continue                 # gone / broken: read again, plain
                 note_call(now, who, caller, ep)
+                if rc == 0 and rl_error(body): rc = 1                       # #1240: a rate-limit error body is an error (marks limited), never data
                 if rc == 0 and st == 200:
                     et = hs.get("etag")
                     nxt = 'rel="next"' in hs.get("link", "")
