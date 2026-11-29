@@ -60,3 +60,7 @@
 
 ## Update 2026-11-29 09:15
 - Inspector TASK 56 done: reports/executor-56.md. Flagged to orchestrator: uncommitted config.toml line blocks fast-forward. Nothing running. Context is large: fine to refresh this session.
+
+## TASK 57 running (inspector, 29 Nov ~10:22 IL)
+- Background script C:/work/Oren_study/reports/executor-57-frozen.py (3 h, week 18 at start). If this session restarts, it dies: re-run it with run_in_background (it continues from executor-57-frozen-samples.txt).
+- At the end: send the inspector %/h from reports/executor-57-frozen.txt; rule: >= 0.45 means do not resume. Mark row 57i done.
