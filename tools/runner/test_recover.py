@@ -261,6 +261,14 @@ for r in rc.CONTROL:
     assert "--name" in rc.hc_run_args(r, cwd, argv) and rc.hc_run_args(r, cwd, argv)[rc.hc_run_args(r, cwd, argv).index("--name") + 1] == r
     assert rc.hc_run_args(r, cwd, argv)[-1] == argv[-1]
 assert "handoff.py show inspector" in rc.INSPECTOR_PROMPT
+# #1096: non-code tasks go inspector -> executor directly with a one-line FYI to the orchestrator; code/PRs/runner work and every other sender still go through the orchestrator
+_fyi = "FYI to the orchestrator"
+for _f in ("ORCHESTRATOR.md", "docs/roles/EXECUTOR.md", "docs/roles/INSPECTOR_HANDOFF.template.md", "FLOW.md"):
+    _t = (repo / _f).read_text(encoding="utf-8")
+    assert "#1096" in _t and "non-code" in _t and _fyi in _t, _f
+    assert "never straight to the executor" not in _t and "ONE dispatcher" not in _t, _f
+assert "FYI" in rc.INSPECTOR_PROMPT and "never straight to the executor" not in rc.INSPECTOR_PROMPT
+assert "never straight to the executor" in rc.INBOX_PROMPT   # the inbox is unchanged
 
 def fake(role, status="done", queue=q_idle, write=True, tmp=None, clock_step=60):
     ev = []; clk = [1000.0]; live = Path(tmp) / f"{role}-state.md"; live.write_text("old", encoding="utf-8"); os.utime(live, (1, 1))

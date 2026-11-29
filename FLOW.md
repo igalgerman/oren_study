@@ -99,7 +99,7 @@ Control sessions (#923): each role keeps a short rolling state file and hands of
 Control models (#1128): `[control_models]` in `tools/runner/config.toml` is the ONE place for each control role's model + effort; every restart path starts from it, and a change is logged in `.runs/handoff.log`. A `/model` switch by hand lasts only until the next restart: change the config to keep it.
 
 ## One PR path (#953)
-Every code change is an issue the runner builds, reviews and merges. The executor is not a PR source (it does non-code work and files issues); all tasks for it come from the orchestrator.
+Every code change is an issue the runner builds, reviews and merges. The executor is not a PR source (it does non-code work and files issues); its tasks come from the orchestrator, except non-code tasks (checks, reports, investigations) that the inspector sends it directly with a one-line FYI to the orchestrator (#1096).
 
 GitHub budget guard (#1104, `tools/runner/budget.py`, called by `ghcache.call`): the remaining budget of each token comes from the free `gh api rate_limit` reading of the cache refresh (once a minute; also from the headers of a `gh api -i` answer if one is read); a reading older than 1 h counts as unknown (= normal). The refresh and `gh api rate_limit` are never refused, so the level recovers by itself. Under 40% a background reader makes at most one real read per 30 s; under 20% only the merger and canary read (a background read is refused with rc 1, no gh call); writes are never slowed; back to normal at the reset, no owner step. Rate log: `.runs/gh_rate.log`, one line per 5 min (level, % left, calls per reader), kept 14 days.
 
