@@ -969,7 +969,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     where = where or where_of
     issues, _ = gate(issues)
     busy = [i["number"] for i in issues if "in-progress" in i["labels"]]
-    rbusy = sum(where(b) == "remote" and not waiting_core(b) for b in busy)     # same as remote_busy()
+    rbusy = sum(where(b) == "remote" and not off_lane(b) for b in busy)     # same as remote_busy()
     out, dropped = [], set()
     for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
         pool = [i for i in issues if i["number"] not in dropped]
@@ -2836,6 +2836,23 @@ def waiting_core(n):
     """#277: True while issue n's run waits in core_slot() (.runs/<n>/core_wait holds its live pid)."""
     return remote.waiting_core(n, RUNS)
 
+FREE_AT_PASS = bool(CFG.get("free_lane_at_pass", True))    # #1219: false = a run past review PASS still counts as a busy lane (old counting)
+
+def _pass_file(n): return RUNS / str(n) / "post_pass"
+
+def mark_pass(n):
+    """#1219: the run got a review PASS: until merged it holds no lane (.runs/<n>/post_pass = its pid)."""
+    try: _pass_file(n).parent.mkdir(parents=True, exist_ok=True); _pass_file(n).write_text(str(os.getpid()))
+    except OSError: pass
+
+def clear_pass(n):
+    """#1219: FIX after a PASS, or the run ended: the run holds its lane again."""
+    _pass_file(n).unlink(missing_ok=True)
+
+def off_lane(n):
+    """#1219: True while issue n's run holds no lane: it waits for a core slot (#277) or sits past review PASS (CI, tester, merge, resolve)."""
+    return waiting_core(n) or (FREE_AT_PASS and remote.waiting_core(n, RUNS, "post_pass"))
+
 def core_held():
     """#277: core runs now = held core slot locks + runs waiting for one."""
     held = sum(FileLock(f"core-{k}").held_by_other() for k in range(MAX_CORE))
@@ -2857,13 +2874,13 @@ def busy_models(issues):
     out = {}
     for i in issues:
         n = i["number"]
-        if "in-progress" in i["labels"] and (where_of(n) == "remote" or GOV["fix_inputs"]) and not waiting_core(n): out[model_name(i["labels"])] = out.get(model_name(i["labels"]), 0) + 1
+        if "in-progress" in i["labels"] and (where_of(n) == "remote" or GOV["fix_inputs"]) and not off_lane(n): out[model_name(i["labels"])] = out.get(model_name(i["labels"]), 0) + 1
     return out
 
 def remote_busy(busy):
     """#277: in-progress issues that really use a cloud lane (a run still waiting for a core slot does not).
     #1220: local lanes count too (they burn usage as well; the governor's busy is every lane really running)."""
-    return sum((where_of(b) == "remote" or GOV["fix_inputs"]) and not waiting_core(b) for b in busy)
+    return sum((where_of(b) == "remote" or GOV["fix_inputs"]) and not off_lane(b) for b in busy)
 
 class core_slot:
     """One of MAX_CORE core slot locks (cross-process). While it waits, .runs/<n>/core_wait says so (#277)."""
@@ -2912,6 +2929,7 @@ def process(issue, where="local"):
             return process_locked(issue, where)
     except Blocked:
         return "BLOCKED: already running"
+    finally: clear_pass(n)                                 # #1219: whatever the end, the marker never outlives the run (the poller's pid stays alive)
 
 def process_locked(issue, where="local"):
     repos.set_pr_repo(None)                                 # #792: a new run starts with no PR repo (the lane thread may have run another issue)
@@ -3058,6 +3076,7 @@ def process_locked(issue, where="local"):
 
         verdict = ""; red = ""; reviewed = {"sha": ""}; tfail0 = False
         if step in ("resolve", "merge"):                 # #264: the head already has a PASS (or must be resolved first): straight to integrate
+            mark_pass(n)
             pr = find_pr(n)
             if not pr: raise Blocked(f"auto-resume: no open PR for #{n}")
             reviewed["sha"] = head_oid(pr)
@@ -3094,6 +3113,7 @@ def process_locked(issue, where="local"):
                                     d / f"review{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)
             if not (rnd == 1 and step == "fix"): (d / f"review{rnd}.out").write_text(redact(rv), encoding="utf-8")
             kind, text, extra = parse_verdict(verdict)
+            if kind in ("pass", "notes", "purple"): mark_pass(n)     # #1219: past PASS the run holds no lane
             if kind == "pass":
                 stat(n, lane, "review_pass", **me)
             if kind == "notes":                    # BLUE: merge now, notes go to the rolling polish issue
@@ -3115,6 +3135,7 @@ def process_locked(issue, where="local"):
                 kind, rv, verdict, text = "fix", ttext, ttext.splitlines()[0], ttext.splitlines()[0][len("VERDICT: FIX "):]
             if kind != "fix":
                 raise Blocked(verdict or "reviewer gave no VERDICT line" + (f": {rv[:300]}" if where == "remote" else ""))
+            clear_pass(n)                          # #1219: a fix is worker time again
             disable_auto(pr, log)                  # #185: FIX after a (hand) auto-merge mark: never merge the unfixed PR
             stat(n, lane, "review_fix", **me)
             fm, fe = fix_rung(rnd, wm, eff); up = (fm, fe) != (wm, eff)         # #716: one rung up per failed review/test

@@ -2301,3 +2301,15 @@ _ev = [{"ts": 1000, "issue": 7, "event": "start", "model": "sonnet"}, {"ts": 160
 _rows = [(x["entity"], x["model"], x["minutes"]) for x in _UE.cloud_rows(_ev, 0)]
 assert _rows == [("#7 worker", "sonnet", 10.0), ("#7 reviewer", "opus", 5.0), ("#7 tester", "sonnet", 5.0), ("#7 resolve", "sonnet", 5.0), ("#7 tester", "opus", 5.0)], _rows
 print("ok #1220 governor inputs")
+
+# ---- #1219: a run past review PASS holds no lane; a FIX gives it back; the switch restores the old counting ----
+r.set_where(9101, "remote"); r.set_where(9102, "remote")
+assert r.remote_busy([9101, 9102]) == 2                       # both working: both count
+r.mark_pass(9101)                                             # 9101 got a PASS (CI / tester / merge / resolve wait)
+assert r.off_lane(9101) and not r.off_lane(9102) and r.remote_busy([9101, 9102]) == 1
+r.clear_pass(9101)                                            # PASS, then a FIX (or conflict fix round): the lane is held again
+assert not r.off_lane(9101) and r.remote_busy([9101, 9102]) == 2
+r.mark_pass(9101); r.FREE_AT_PASS = False                     # switch off = today's counting
+assert not r.off_lane(9101) and r.remote_busy([9101, 9102]) == 2
+r.FREE_AT_PASS = True; r.clear_pass(9101)
+print("ok #1219 free lane at PASS")

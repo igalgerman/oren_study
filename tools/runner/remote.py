@@ -424,9 +424,9 @@ def run_since(n):
     try: return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime((RUNS / str(n) / "where").stat().st_mtime))
     except OSError: return ""
 
-def waiting_core(n, runs=None):
-    """#277: the runner writes .runs/<n>/core_wait (its pid) while the run waits for a core slot."""
-    try: pid = int(((runs or RUNS) / str(n) / "core_wait").read_text().strip())
+def waiting_core(n, runs=None, name="core_wait"):
+    """#277: the runner writes .runs/<n>/core_wait (its pid) while the run waits for a core slot. #1219: name="post_pass" = the same for a run past review PASS."""
+    try: pid = int(((runs or RUNS) / str(n) / name).read_text().strip())
     except (OSError, ValueError): return False
     if os.name != "nt":
         try: os.kill(pid, 0); return True
