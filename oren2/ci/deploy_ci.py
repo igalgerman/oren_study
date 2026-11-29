@@ -6,6 +6,8 @@
   python3 oren2/ci/deploy_ci.py tour <tour.log>         #618: the regression tour's result (oren2/ci/tour.js output) -> outputs tour=pass|fail, repro
   python3 oren2/ci/deploy_ci.py tour-issue            #618: a failed tour on production -> one P0 bug issue (env REPRO, SHA, TITLE, PREV);
                                                       PREV=pass (the tour passed on the previous deploy) -> also the express undo (revert) Acceptance
+  python3 oren2/ci/deploy_ci.py switch                #1 #815: env DEPLOY_ENABLED; not '1' -> output on=false + one summary line 'deploy off in this repo'
+  python3 oren2/ci/deploy_ci.py dbguard               #3 #815: deploy.sh's database check; prints '<ok|create|rebind> <id>' or one line (no id) and exit 1
   python3 oren2/ci/deploy_ci.py plan                  which sha to deploy (env EVENT, RUN_SHA, MAIN_SHA, GREEN_SHA) -> output sha ("" = skip)"""
 import json, os, secrets, subprocess, sys, time, urllib.error, urllib.request
 
@@ -94,6 +96,46 @@ def guard(event, sha, main_sha, green_sha):
     want = main_sha if event == "workflow_run" else green_sha
     return sha == want, "still the newest" if sha == want else f"{sha} is no longer the newest ({want} is); not deploying it"
 
+def switch(enabled):
+    """#815: the one on/off switch (repo Actions variable DEPLOY_ENABLED). -> (on?, summary line). Off = a green no-op, never a failure."""
+    on = (enabled or "").strip() == "1"
+    return on, "deploy on in this repo" if on else "deploy off in this repo"
+
+def db_decision(found, bound, prod_id="", preview=False, allow_create=False):
+    """#815: the save database is never created or rebound by itself. found = id of the database found by name ('' = none), bound = id the Pages
+    project has bound today. -> (action ok|create|rebind|stop, one line; never an id). Preview mode (own project + own database) refuses the
+    production id (prod_id)."""
+    if preview:
+        if found and found == prod_id: return "stop", "preview database is the production database: refused"
+        if not found: return ("create", "preview database not found: creating (ALLOW_DB_CREATE=1)") if allow_create else ("stop", "preview database not found: stopping")
+        return "ok", "preview database found"
+    if not found: return ("create", "database not found: creating (ALLOW_DB_CREATE=1)") if allow_create else ("stop", "database not found: stopping, no deploy (set ALLOW_DB_CREATE=1 only on purpose)")
+    if found != bound: return ("rebind", "database id differs from the Pages binding: rebinding (ALLOW_DB_CREATE=1)") if allow_create else ("stop", "database id differs from the one bound to the Pages project: stopping, no deploy (set ALLOW_DB_CREATE=1 only on purpose)")
+    return "ok", "database found, same id as the Pages binding"
+
+def _cf(path, token):
+    h = dict(UA, **({"authorization": "Bearer " + token} if token else {}))
+    base = os.environ.get("CF_API", "https://api.cloudflare.com/client/v4")
+    with urllib.request.urlopen(urllib.request.Request(f"{base}/accounts/{os.environ.get('CLOUDFLARE_ACCOUNT_ID', '4c3b50ff49c164a76d735099e5d0e932')}{path}", headers=h), timeout=30) as r:
+        return json.loads(r.read().decode())
+
+def dbguard(env):
+    """Reads the Cloudflare API (env CLOUDFLARE_API_TOKEN, CF_API, PAGES_PROJECT, DB_NAME, PREVIEW=1, PROD_PROJECT, ALLOW_DB_CREATE) -> (action, id, line)."""
+    tok, name, proj = env.get("CLOUDFLARE_API_TOKEN", ""), env.get("DB_NAME", "oren-game"), env.get("PAGES_PROJECT", "oren-game")
+    preview = env.get("PREVIEW") == "1"
+    try:
+        r = _cf("/d1/database?name=" + name, tok).get("result") or []
+        found = r[0]["uuid"] if r else ""
+        def bound_of(pr):
+            c = (_cf("/pages/projects/" + pr, tok).get("result") or {}).get("deployment_configs", {}).get("production", {})
+            return ((c.get("d1_databases") or {}).get("DB") or {}).get("id", "")
+        bound = "" if preview else bound_of(proj)
+        prod_id = bound_of(env.get("PROD_PROJECT", "oren-game")) if preview else ""
+    except Exception as e:
+        return "stop", "", "Cloudflare API unreadable (%s): stopping, no deploy" % type(e).__name__
+    a, line = db_decision(found, bound, prod_id, preview, env.get("ALLOW_DB_CREATE") == "1")
+    return a, found, line
+
 def attempted_cache(sha):
     """A deploy of `sha` was tried: the deploy job saves the Actions cache key deploy-attempt-<sha> before deploy.sh (needs actions: read)."""
     key = "deploy-attempt-" + sha
@@ -166,6 +208,13 @@ def main(argv, attempted=attempted_cache):
     if argv == ["tour-issue"]:
         a, found = tour_issue(os.environ)
         print(("commented on #" + found) if found else ("opened: " + a["title"] + (" (+ undo)" if a["undo"] else ""))); return 0
+    if argv == ["switch"]:
+        on, line = switch(os.environ.get("DEPLOY_ENABLED", ""))
+        _append("GITHUB_OUTPUT", f"on={str(on).lower()}\n"); _append("GITHUB_STEP_SUMMARY", line + "\n"); print(line); return 0
+    if argv == ["dbguard"]:
+        a, i, line = dbguard(os.environ); print(line, file=sys.stderr)
+        if a == "stop": return 1
+        print(a, i); return 0
     if argv == ["plan"]:
         e = os.environ.get
         sha, why = plan(e("EVENT", ""), e("RUN_SHA", ""), e("MAIN_SHA", ""), e("GREEN_SHA", ""), attempted)

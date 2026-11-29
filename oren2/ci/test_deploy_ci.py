@@ -131,3 +131,44 @@ assert not a["undo"] and "express" not in rr.calls[-1] and "git revert" not in a
 rr = R("77"); a, f = d.tour_issue({"REPRO": "r", "SHA": "abc1234ff", "PREV": "pass"}, run=rr)
 assert f == "77" and rr.calls[-1][:4] == ["gh", "issue", "comment", "77"] and len(rr.calls) == 2      # a rerun never opens it twice
 print("ok tour (#618)")
+
+# #815: one switch + the save database is never created or rebound by itself
+assert d.switch("1") == (True, "deploy on in this repo") and d.switch("")[0] is False and d.switch("0") == (False, "deploy off in this repo") and d.switch(None)[0] is False
+for val, want in (("1", "on=true"), ("", "on=false"), ("0", "on=false")):
+    os.environ["DEPLOY_ENABLED"] = val; open(outp, "w").close()
+    assert d.main(["switch"]) == 0 and want in open(outp).read(), val
+assert "deploy off in this repo" not in d.switch("1")[1]
+for wf in ("deploy.yml", "preview.yml"):     # both workflows read the variable and skip the work when off
+    t = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".github", "workflows", wf)).read()
+    assert "vars.DEPLOY_ENABLED" in t and "deploy_ci.py switch" in t and "steps.switch.outputs.on == 'true'" in t, wf
+print("ok switch")
+
+assert d.db_decision("id1", "id1")[0] == "ok"                                  # found + same id = deploy
+for f, b in (("", "id1"), ("id2", "id1"), ("id1", "")):                       # not found / different id / nothing bound = stop
+    a, line = d.db_decision(f, b); assert a == "stop" and "id1" not in line and "id2" not in line, (f, b, line)
+assert d.db_decision("", "id1", allow_create=True)[0] == "create" and d.db_decision("id2", "id1", allow_create=True)[0] == "rebind"
+assert d.db_decision("prod", "", "prod", preview=True)[0] == "stop"            # preview refuses the production id
+assert d.db_decision("pv", "", "prod", preview=True)[0] == "ok" and d.db_decision("", "", "prod", preview=True)[0] == "stop"
+CF = {"dbs": [], "projects": {}}
+class C(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        b = json.dumps({"success": True, "result": [x for x in CF["dbs"] if "name=" + x["name"] in self.path] if "/d1/database" in self.path else CF["projects"].get(self.path.rsplit("/", 1)[1])}).encode()
+        self.send_response(200); self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b)
+csrv = ThreadingHTTPServer(("127.0.0.1", 0), C); threading.Thread(target=csrv.serve_forever, daemon=True).start()
+def bound(i): return {"deployment_configs": {"production": {"d1_databases": {"DB": {"id": i}}}}}
+env = {"CF_API": f"http://127.0.0.1:{csrv.server_address[1]}/client", "CLOUDFLARE_ACCOUNT_ID": "x", "CLOUDFLARE_API_TOKEN": "t"}
+os.environ["CF_API"] = env["CF_API"]; os.environ["CLOUDFLARE_ACCOUNT_ID"] = "x"
+CF["dbs"] = [{"name": "oren-game", "uuid": "id1"}]; CF["projects"] = {"oren-game": bound("id1")}
+assert d.dbguard(env)[:2] == ("ok", "id1")                                     # found + same id
+CF["projects"]["oren-game"] = bound("other"); a, i, line = d.dbguard(env)
+assert a == "stop" and "id1" not in line and "other" not in line, line         # different id
+CF["dbs"] = []; assert d.dbguard(env)[0] == "stop"                             # not found
+assert d.dbguard(dict(env, ALLOW_DB_CREATE="1"))[0] == "create"
+assert d.dbguard(dict(env, CF_API="http://127.0.0.1:1/x"))[0] == "stop"        # unreadable API = stop, never create
+CF["dbs"] = [{"name": "oren-game", "uuid": "id1"}, {"name": "pv", "uuid": "id1"}]; CF["projects"] = {"oren-game": bound("id1")}
+assert d.dbguard(dict(env, PREVIEW="1", DB_NAME="pv", PAGES_PROJECT="pv-proj"))[0] == "stop"     # preview database = production id: refused
+CF["dbs"][1]["uuid"] = "id9"; assert d.dbguard(dict(env, PREVIEW="1", DB_NAME="pv", PAGES_PROJECT="pv-proj"))[:2] == ("ok", "id9")
+sh = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cf", "tools", "deploy.sh")).read()
+assert "ci/deploy_ci.py dbguard" in sh and 'ALLOW_DB_CREATE' in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "deploy_ci.py")).read() and '{"name":"oren-game"}' not in sh.replace("DB_NAME:-oren-game", "")
+print("ok db guard (#815)")

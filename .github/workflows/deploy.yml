@@ -26,7 +26,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: oren2/ci
+      - id: switch        # #815: one switch per repo (Actions variable DEPLOY_ENABLED); not 1 = green no-op, sha stays empty
+        env:
+          DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}
+        run: python3 oren2/ci/deploy_ci.py switch
       - id: plan
+        if: steps.switch.outputs.on == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}

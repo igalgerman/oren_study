@@ -20,10 +20,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+      - id: switch        # #815: DEPLOY_ENABLED not 1 = green no-op ('deploy off in this repo')
+        env:
+          DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}
+        run: python3 oren2/ci/deploy_ci.py switch
       - uses: actions/setup-python@v5
+        if: steps.switch.outputs.on == 'true'
         with:
           python-version: '3.12'
       - name: Deploy the preview
+        if: steps.switch.outputs.on == 'true'
         working-directory: oren2
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -32,6 +38,7 @@ jobs:
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "no token: no preview"; exit 0; fi
           bash cf/tools/deploy.sh 2>&1 | tee "$RUNNER_TEMP/deploy.log"
       - name: Summary
+        if: steps.switch.outputs.on == 'true'
         run: |
           python3 oren2/ci/deploy_ci.py report "$RUNNER_TEMP/deploy.log" || true
           echo "Preview: https://pr-${{ github.event.pull_request.number }}.oren-game.pages.dev" >> "$GITHUB_STEP_SUMMARY"
