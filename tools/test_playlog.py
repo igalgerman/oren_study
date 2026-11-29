@@ -54,6 +54,13 @@ t2 = "\n".join(P.summary(E2))
 ok("#730 summary: done/skip/left per mission", "add-0: done 1, skip 0, left 0" in t2 and "add-1: done 0, skip 1, left 1" in t2, t2)
 ok("#730 summary: no end events = no ends block", "mission ends" not in txt)
 
+# #838 end screens in the timeline
+E3 = EV + [{"sid": "s1", "i": 14, "t": T + 98000, "k": "pathend", "n": 3, "len": 4},
+           {"sid": "s1", "i": 15, "t": T + 99000, "k": "timeup", "kind": "time"}]
+t3 = "\n".join(P.summary(E3))
+ok("#838 summary: path finished and time is up in the day's timeline", "day ends" in t3 and "path finished, 3 of 4 missions done" in t3 and "time is up (time)" in t3, t3)
+ok("#838 summary: no end screens = no block", "day ends" not in txt)
+
 # main: writes ~/.oren/playlog/<day>.json (outside the repo), prints the summary, never the key
 out = io.StringIO()
 with contextlib.redirect_stdout(out): rc = P.main(["day", "2026-11-27"], get=fake)
