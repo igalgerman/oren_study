@@ -29,3 +29,7 @@
 
 ## Update 2026-11-29 06:01
 - Inspector TASK 46 (usage breakdown) done: reports/executor-46-usage-breakdown.md (parent folder); sent to inspector, FYI orchestrator. Attribution fix belongs to #955. Nothing running.
+
+## Update 2026-11-29 06:10
+- Inspector TASKs 47, 48, 49 done: reports/executor-47a/47b/47c, executor-48, executor-49 (parent folder reports/); sent to inspector, FYI orchestrator. Nothing running.
+- For later: run executor sub-agents on Sonnet unless a task names another mode (47a). Health build steps (#1068, #1069 lists) have no issues: inspector/orchestrator decide.
