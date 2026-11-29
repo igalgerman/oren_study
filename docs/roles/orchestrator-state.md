@@ -54,3 +54,4 @@
 - 16:05 hold on #1219 now also on PR #1295 (label blocked; the guard reads PR labels). Release = remove it from PR and issue. Canary P0 #1296 closed as false (overlap with PR #1291).
 - 16:08 #1222/#1225 parked with manual; at 18:25: remove manual + add ready-for-agent if healthy and #1213/#1215/#1216/#1218 closed. PushNotification tool not available in this session (STUCK push not sent).
 - 16:25 +1h check OK: week 19%, no P0, #1218/#1220/#1278 real-run checks passed (hourly gap noted on #1290). #834 running. Next: 18:11 cron, 18:25 cron.
+- 16:3x #1286: Q1=yes relayed to intake-1286; P1, before #1252. Waiting owner: Q2 fallback (recommend question page, no Telegram), Q3 console reconnect to-do item.
