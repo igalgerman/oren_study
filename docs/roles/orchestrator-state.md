@@ -46,3 +46,4 @@
 - Owner yes (via inspector): 18:07 safety check clean -> 1 lane until 30 Nov 08:00, apply BEFORE 18:23 (runner.py --lanes-mode 1 --for <min>m); not clean -> no extension, pause rules; reply to inspector either way. Session cron 18:11 (recreate if refreshed).
 - 18:07 check = executor timer, sends clean/not clean to me + inspector; none by 18:11 -> ask executor before extending. Pause (runner.py --freeze) if: week >21% (also >2 points in 3 h), issue hits start limit twice, main red, P0, a control session over 150k for 60 min. Rules: reports/executor-56.md sec.5.
 - 15:47 runner started #1218 early by itself (let run). After its merge: real-run check before any other usage change. #1222/#1223 not ready-for-agent.
+- Observer restore: no PR (HEAD already 60, local skip-worktree 0). Owner runs the ! command himself after a clean 18:07; do not retry (classifier denied). Told inspector.
