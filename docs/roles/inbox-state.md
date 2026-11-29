@@ -2,8 +2,8 @@
 
 Neutral public text only: issue and PR numbers, short decisions, no copies of issue text, no play data, no names. Private notes go to `~/.oren/roles/<role>-private.md`. At most `handoff_max_lines` (80) lines.
 
-## Now (2026-11-29 00:03)
-- Idle, waiting for the owner or the orchestrator. All tasks received so far are done and reported.
+## Now (2026-11-29 06:15)
+- Idle after a watchdog /batch: #1229 (#1004, #1077, #1078), #1230 (#1177, #1208, #1209).
 
 ## Done (28 Nov)
 - All open issues got a P-level; #971 split (#977); duplicate polish lists merged into #247 and #278 (root fix #978).
