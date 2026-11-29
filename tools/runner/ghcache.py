@@ -389,9 +389,10 @@ def refresh_costs(minutes=60, now=None):
 _GATED_C = "comments(last:100){totalCount nodes{body createdAt url author{login} reactionGroups{content users(first:20){totalCount nodes{login}}}}}"   # #637: reactions (owner_q)
 
 def gated_issues(opn):
-    """#911: the open issues whose cached comments need the reacting users: the ones holding an owner question (owner-gate issues)
-    and the owner_q questions issue itself. Everything else is cached without reactions."""
-    nums = {i["number"] for i in opn if any("<!-- owner-q:" in (c.get("body") or "") for c in i.get("comments") or [])}
+    """#911: the open issues whose cached comments need the reacting users: ONLY the owner_q pinned questions issue (the gate reads the
+    owner's thumbs-up from it). #1029: not the archive issues that hold moved owner-q comments: an archived question carries its reaction
+    as a marker, so fetching their reaction users every minute (~9 points each) was pure waste. Everything else is cached without reactions."""
+    nums = set()
     try:
         q = json.loads((RUNS / "owner_q.json").read_text(encoding="utf-8")).get("issue")
         if q and any(i["number"] == int(q) for i in opn): nums.add(int(q))
