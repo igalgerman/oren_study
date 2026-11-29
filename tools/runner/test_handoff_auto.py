@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory() as t:
     # ---- refresh_due: every condition alone blocks
     ok = dict(tokens=400000, threshold=300000, status="done", status_ms=300000, idle_s=180, screen_still_s=200, owner_age_min=30, quiet_min=20)
     assert H.refresh_due(**ok) == ""
-    for k, v in dict(tokens=1000, status="working", status_ms=1000, screen_still_s=10, owner_age_min=5, busy="busy", frozen=True, locked=True,
+    for k, v in dict(tokens=1000, status="working", status_ms=1000, screen_still_s=10, owner_age_min=5, busy="busy", locked=True,
                      last_refresh_age_h=1, retry_in_s=60, disabled=True).items():
         assert H.refresh_due(**{**ok, k: v}), f"{k} must block"
 
@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as t:
             self.sf = runs / "handoff.json"
         def d(self, now):
             return dict(roles=list(RC.CONTROL), live={r: "addr-" + r for r in self.roles}, cfg=self.cfg, now=now, sessions=self.sess, root=root, cwd=lambda r: cwd[r],
-                        known={}, classify=lambda p, k: "other", get=lambda a: {"status": {"state": self.state, "status_ms": self.ms}}, read=lambda a: self.screen,
+                        known={}, classify=lambda p, k: "other", get=lambda a: {"status": {"state": self.state}, "status_ms": now * 1000 - self.ms}, read=lambda a: self.screen,
                         busy=lambda *a: self.busy, frozen=self.frozen, locked=self.locked, refresh=self.refresh, tell=lambda to, x: self.told.append((to, x)),
                         log=self.logs.append, state_file=self.sf, mem=self.mem)
         def refresh(self, role, force=False): self.refreshed.append(role); return self.rc, f"refresh {role}"
@@ -77,7 +77,9 @@ with tempfile.TemporaryDirectory() as t:
     e = due_env(); sub = H.transcript_path(root, cwd["inspector"], "s-inspector").with_suffix("") / "subagents" / "a.jsonl"; write(sub, [asst(1)])
     os.utime(sub, (time.time() - 120, time.time() - 120)); e.run(time.time()); assert not e.refreshed, "subagent transcript changed 2 min ago"
     e = due_env(); e.sf.write_text(json.dumps({"inspector": NOW - 3600}), encoding="utf-8"); e.run(NOW); assert not e.refreshed, "refreshed 1 h ago"
-    e = due_env(); e.frozen = True; e.run(NOW); assert not e.refreshed, "frozen"
+    e = due_env(); e.sf.write_text("{}", encoding="utf-8"); e.frozen = True; e.run(NOW); assert e.refreshed == ["inspector"], "#1279: frozen does not block the refresh"
+    e = due_env(); e.sf.write_text("{}", encoding="utf-8"); e.locked = True; e.run(NOW); assert not e.refreshed, "recover lock blocks"
+    e = due_env(ms=60000); e.sf.write_text("{}", encoding="utf-8"); e.run(NOW); assert not e.refreshed, "#1279: status changed 60 s ago (epoch -> age) blocks"
     e = due_env(roles=("orchestrator", "inbox")); e.sess = setup(roles=("orchestrator", "inbox")); e.run(NOW - 400); e.run(NOW)
     assert e.refreshed == ["orchestrator"], "two roles due -> one per tick"
     e.sf.write_text("{}", encoding="utf-8"); e.run(NOW + 1); assert e.refreshed == ["orchestrator", "inbox"] or e.refreshed == ["orchestrator", "orchestrator"]
