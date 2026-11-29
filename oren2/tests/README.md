@@ -34,7 +34,7 @@ Needs Node and the `playwright` package with Chromium (no npm install inside the
 | sandbox-voice (desktop/phone) | parent "play as parent" sandbox with its own save + skip bar, voice check |
 | unlock (desktop/tablet) | #403 the first tap unlocks audio (desktop Chrome, Android tablet profile); a small muted mark on the speaker button (no popup) when the browser blocks sound, gone once sound plays |
 | entry | start screen the kid / parent buttons, parent choice (panel, play, or time together) |
-| day-path (desktop/phone) | "what do you feel like today?" choice from enabled parts, something else, together time (parent "I have time now" and kid-led), real-world missions, no tickets / prize / badge toasts, first-time tour, family merge of the new keys |
+| day-path (desktop/phone) | #677 home level map (story chapters, one big play, an old save keeps its progress), the day's path from enabled parts, something else, together time (parent "I have time now" and kid-led), real-world missions, no tickets / prize / badge toasts, first-time tour, family merge of the new keys |
 | arcade (desktop/phone) | all arcade cabinets, records, real clicks (no tickets or prize shop) |
 | family-sync | website mode: fresh devices share one fixed family save (no codes or links), old per-device id merged once, settings/progress sync through a fake `/api/save` |
 | health | body breaks (water, toilet, movement, eyes) at the end of an activity, meal pauses by the clock, topic switching and resting doors, parent settings and log, family merge |

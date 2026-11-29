@@ -52,12 +52,11 @@ async function tour(b, vp) {
   const other = vp === 'desktop' ? 'phone' : 'desktop', tid = crypto.randomBytes(16).toString('hex');
   // both devices open together: the test clock (mute.js, 10:00) starts per page, so they must start at the same moment (newer edits win a merge)
   const [K, P] = await Promise.all([open(b, vp, tid), open(b, other, tid, true)]);
-  await check('daily-path', vp, K, 'open home, see 3 day cards, tap one, tap the big button', async () => {
-    if (!await until(K, () => document.querySelectorAll('#sHome .dchoice .dcard').length === 3)) return 'not 3 day cards';
-    await K.locator('#sHome .dchoice .dcard').first().click();
-    if (!await until(K, () => document.querySelectorAll('#sHome .tpath .tstep2').length >= 3 && document.querySelector('#sHome .bigbtn.huge'))) return 'no path';
+  await check('daily-path', vp, K, 'open home, see the level map (#677), tap the big play: the day\'s path starts', async () => {
+    if (!await until(K, () => document.querySelector('#sHome .lmap .lvl.cur') && document.querySelector('#sHome .bigbtn.huge'))) return 'no level map';
     await K.locator('#sHome .bigbtn.huge').click({ force: true });
-    return await until(K, () => document.querySelector('#sHome').hidden) || 'mission did not open'; });
+    if (!await until(K, () => document.querySelector('#sHome').hidden)) return 'mission did not open';
+    return await until(K, () => window.TAL.S().daily.t.length >= 3) || 'no path'; });
 
   await check('voice-question', vp, K, 'open a reading question (read-first), hear it, tap help, hear the help', async () => {
     await home(K); await K.evaluate(() => { window.__fast = false; window.__spk = []; window.TAL.ACT['read-first'].run(() => {}); }); K.tts.length = 0;
