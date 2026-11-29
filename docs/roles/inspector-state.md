@@ -43,6 +43,8 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 
 - 09:30 Owner 'yes': parallel build, serial merge (A #1260->#1261, B #1262, C #1268->#1269, D #1264). #1157 merged; Telegram removal #896 after resume.
 
+- Merged: #1259 #1265 #1260 #1268 #1262 #1264. Left: #1261 (review), #1269 (building), then 3 h frozen measurement (stop if >= 0.45 %/h), restart control sessions once, owner says 'resume' (stop rules in reports/executor-56.md sec.5), watch 3 h. After: #1263 #1227 #896; owner sets observer to every 3 h at resume. Owner wants plan tables with hours.
+
 ## Open threads
 - #1213 150k limit merged (PR #1217) but sessions over the limit were NOT refreshed (orchestrator, inspector, 06:53 alarm to the orchestrator only). Sent to the orchestrator.
 - Usage cuts: #1215 (PR #1234 conflict), #1216, #1218, #1219; governor #1220 (asked P1); monitoring #1227 (owner merge); #955 merged.
