@@ -68,7 +68,6 @@ export const accountUsage = (limits: unknown, usageRaw: string): { five: number 
 }
 
 // ---- inspector line (#948): model+ctx+week · 5h (+reset) · open owner questions · PRs waiting for the owner's OK ----
-const RED = (s: string) => `\x1b[31m${s}\x1b[0m`
 export const STALE_S = 600
 
 /** 90 -> '1m', 600 -> '10m', 7200 -> '2h'. */
@@ -105,7 +104,7 @@ export type InspectorIn = StatusIn & { fiveResetAt?: string; ownerQ?: number | n
 export const inspectorParts = ({ model, effort, mine, mineWhy, ctx, five, week, fiveResetAt, ownerQ, prsWaiting, cacheAge }: InspectorIn): string[] => {
   const head = model ? `${effort ? `${modelName(model)} ${effort}` : modelName(model)} \u00b7 ` : ''
   const stale = cacheAge == null ? '?' : `? (${ageText(cacheAge)})`
-  const q = num(ownerQ) ? (ownerQ > 0 ? RED(`owner Qs ${ownerQ}`) : `owner Qs ${ownerQ}`) : `owner Qs ${stale}`
+  const q = num(ownerQ) ? `owner Qs ${ownerQ}` : `owner Qs ${stale}`
   const p = num(prsWaiting) ? `PRs wait OK ${prsWaiting}` : `PRs wait OK ${stale}`
   return [`${head}${ctxText(ctx)} \u00b7 ${mineText(mine, mineWhy)} \u00b7 week ${pct(week) || 'n/a'}`,
     `5h ${pct(five) || 'n/a'}${fiveResetAt ? ` \u21bb${fiveResetAt}` : ''}`, q, p]
