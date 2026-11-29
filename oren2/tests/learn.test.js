@@ -211,6 +211,15 @@ let rr = seeded(7); C.setRandom(seeded(11));
   const st5 = fresh(); let n = 0; while (n < 40 && C.DRILL_IDS.some(sk => (st5.k[sk] || {}).l !== C.maxLv(sk))) { const p = K.pick(st5, C.DRILL_IDS.map(sk => ({ skill: sk, step: 'ln-math', dom: 'math', frontier: !(st5.k[sk] || {}).n })), { t: K.ensure(st5) && C.dayNum() }); round(st5, p.skill, () => 1, 3000, p.lv); n++; day++; }
   ok(n <= 30, 'fast learner masters all 7 math skills in ≤30 rounds (3 each at best)', n);
 }
+{ // #1081 target band 75-85% first-try success: below the band the level goes down, above it up, inside it stays (synthetic answers)
+  const play = (sk, pat, lv0) => { const st = fresh(); K.setLevel(st, sk, lv0); for (let r = 0; r < 4; r++) { K.start(st, sk, lv0); for (const c of pat) K.record(st, sk, c, true, 3000); K.done(st, sk); } return st.k[sk].l; };
+  for (const sk of ['mm-ten', 'wp']) {
+    ok(play(sk, [1, 1, 1, 1, 1, 1, 1, 1], 3) > 3, '#1081 ' + sk + ': above the band (100%) the level goes up');
+    ok(play(sk, [1, 0, 0, 1, 0, 0, 1, 0], 4) < 4, '#1081 ' + sk + ': below the band (about 40%) the level goes down');
+    ok(play(sk, [1, 1, 1, 0, 1, 1, 1, 0], 3) === 3, '#1081 ' + sk + ': inside the band (75%) the level stays', play(sk, [1, 1, 1, 0, 1, 1, 1, 0], 3));
+    ok(play(sk, [1, 1, 1, 1, 1, 0], 3) === 3, '#1081 ' + sk + ': 83% stays inside the band');
+  }
+}
 { // #1076 counting (mm-skip), number board (mm-pv) and sentence problems (wp) have a level 6; the level goes up and down with synthetic answers
   ok(['mm-skip', 'mm-pv', 'wp'].every(sk => C.maxLv(sk) === 6) && C.maxLv('mm-ten') === 5, '#1076: counting, number and sentence drills top out at level 6');
   for (const sk of ['mm-skip', 'mm-pv']) for (let i = 0; i < 100; i++) { const q = C.gen(sk, 6); if (!q || q.v == null || !q.ds.every(d => d !== q.v)) { ok(false, '#1076 level 6 ' + sk + ' makes a valid question'); break; } }
