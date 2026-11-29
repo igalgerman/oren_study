@@ -66,6 +66,9 @@ function fakeD1() {
   ok('"תשובה אחרת" sends the typed text', D1.db.prepare("SELECT answer FROM questions WHERE key='free'").get().answer === 'תשובה חופשית');
   ok('the count in the title follows the answers', (await p.title()) === '(1) מחכה לך', await p.title());
   // answered tab
+  // the page's clock is shifted by tests/mute.js (starts at 10:00) but the worker stamps answered_at with the real clock: move answers onto the page clock, as set() does for asked_at
+  D1.db.prepare('UPDATE questions SET answered_at=answered_at-? WHERE answered_at IS NOT NULL').run(skew);
+  await p.reload(); await p.waitForSelector('nav button[data-t=done]');
   await p.click('nav button[data-t=done]'); await p.waitForSelector('.row');
   const t = await p.locator('#app').innerText();
   ok('נענו: what was asked, the answer, where it came from, how long it waited', /שאלה old/.test(t) && /תשובה: לא/.test(t) && /דרך console/.test(t) && /חיכתה \d+ שע/.test(t) && /נענתה/.test(t) && /דרך telegram/.test(t), t.replace(/\n/g, ' | '));
