@@ -364,10 +364,15 @@ def check_control(ts, now=None, sleep=None, reread=None, recheck=False):
     import control_health as CH
     for name, addrs, why in plan:
         if R.CFG.get("control_health", True) and not CH.restart_gate(name, time.time(), lambda t: _tg(t)): continue   # #890: 3 restarts in 30 min -> one message, pause 30 min
-        stuck = []
+        stuck, alive = [], []
         for a in addrs:
             if why == "finished": R.hc("rm", a, timeout=30)
-            elif not recover.clear_tab(lambda *x: R.hc(*x, timeout=30), a): stuck.append(a)   # #1206: kill a live shell tab, check it is gone
+            else:
+                r = recover.clear_tab(lambda *x: R.hc(*x, timeout=30), a)   # #1206: kill a live shell tab (re-read first), check it is gone
+                if r is None: alive.append(a)
+                elif not r: stuck.append(a)
+        if alive:                                     # #1206: the tab is a live claude after all: no kill, no start
+            log(f"{name}: tab {', '.join(alive)} is live claude, left alone (not started)"); continue
         rc = recover.start_control(R, name)
         word = "had finished" if why == "finished" else "was closed (no tab)"
         log(f"{name} {word}: restarted (rc {rc})")
