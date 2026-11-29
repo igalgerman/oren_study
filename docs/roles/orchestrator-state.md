@@ -1,9 +1,10 @@
 # orchestrator state (rolling handoff, #923)
 
 ## Now
-- 2026-11-29 ~00:40: weekly usage projected ~158% (base burn ~0.9%/h with no lanes): keep turns tiny.
-- Running: #1148, #784. Lane floor 2 is live (#1134).
-- Merged tonight: #1128, #1134, #1137, #1138, #1121 (design only), #887, #1144.
+- 2026-11-29 05:43: restarted. Weekly usage projected ~112% (governor, OVERUSE alarm), 2 lanes: keep turns tiny.
+- Running: #1206 (P1 express, PR #1207, review), #833 (PR #1205) and #838 (PR #1203) merging by the runner.
+- Asked inbox to batch the ready small issues (05:45); awaiting its one-line reply.
+- #1157 (#791) has conflicts; waits for the owner secret anyway.
 
 ## Open threads
 - #791 (PR #1157) waits for owner secret KID_NAME: ONLY via wt-791/tools/kid_name_secret.py --set (not GitHub Settings). Inspector is asking; not on the to-do list (no ~/.oren/console.json). #815 waits for #791.
