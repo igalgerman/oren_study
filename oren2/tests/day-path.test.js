@@ -24,7 +24,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
      want:window.STORYMIX.SCRIPT.slice(window.OREN.save.mix.c-3,window.OREN.save.mix.c).map(x=>T.plainHe(x.n)).join(),
      btns:q('.lmap button:not(.sdoor)').length,cards:q('.dchoice .dcard').length,big:q('.bigbtn.huge').length,more:q('.dmore').length,doors:q('.doors2 .door').length,bub:(q('.hbub2')[0]||{}).textContent||''};});
  const c=await lmap();
- ok('#677 home (no path yet) is the level map: one big play + "something else", no day cards, the doors live inside "something else"',c.map===1&&c.big===1&&c.more===1&&c.cards===0&&c.doors===0&&!c.bub.includes('מָה בָּא לְךָ הַיּוֹם'),JSON.stringify(c));
+ ok('#677 home (no path yet) is the level map: one big play + "something else", no day cards, the doors live inside "something else"',c.map===1&&c.big===1&&c.more===1&&c.cards===0&&c.doors===0,JSON.stringify(c));
  ok('#677 the levels come from the story progress: at chapter 4 the last two played (2, 3) are green, chapter 4 glows at the top; named for screen readers, display only',c.done===2&&c.cur===1&&c.top&&c.chs==='2,3,4'&&c.names===c.want&&c.btns===0,JSON.stringify(c));
  await p.locator('#sHome .bigbtn.huge').click({force:true});await sleep(400);
  const d1=await p.evaluate(()=>{const T=window.TAL,d=T.S().daily;const off=new Set(['lab','art']);return {t:d.t,ch:d.ch,st:window.__st,home:!document.querySelector('#sHome').hidden,mix:window.OREN.save.mix,
