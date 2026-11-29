@@ -1527,13 +1527,17 @@ const LMAP_N=2;
 /* #995 replay: a played (green) level starts again with one tap. The friend says its name, then one mission of the kind of the level's first scene
    (a reading, thinking or English mission; for the numbers a math level he has already played). It runs OUTSIDE the path: no path step is
    started (FRIEND.stepStart(-1): the story does not move), and a mission that is still open in today's path is never used (finishing it would
-   tick the path off). When it ends he goes home; the map, the path and the glowing level stay as they were. */
+   tick the path off). When it ends he goes home; the map, the path and the glowing level stay as they were. Nothing of the level's kinds
+   fits (all open in the path, no played math level): any other mission that is not open, so a green level always starts something.
+   Like any mission played outside the path, a finished replay joins daily.q (dailyMark), so it is not offered again today, and a replay that
+   finishes a whole building earns its real-world mission as the next path step (checkRW), as anywhere. */
 function replayLevel(ch){const M=window.STORYMIX,lvl=M&&M.SCRIPT[ch-1];if(!lvl)return;const d=T.dailyEnsure(),F=window.FRIEND;
   const open=id=>d.t.some((x,i)=>x===id&&!d.done[i]),back=()=>O.showMap();back.home=1;
   const run=(k,i)=>{if(!M.DID[k]||k==='math'){
       if(open('math'))return null;const off=T.S().set.offW||{},lv=O.ALLLV.filter(l=>O.stars(l.id)&&!off[l.w.id]);return lv.length?()=>O.startLevel(lv[(ch+i)%lv.length]):null;}
     const ids=T.dailyPool().filter(id=>M.topicOf(id)===k&&!open(id));return ids.length?()=>ACT[ids[(ch+i)%ids.length]].run(back):null;};
   const topics=lvl.sc.map(x=>x[2]);let go=null;for(let i=0;i<topics.length&&!go;i++)go=run(topics[i],i);
+  if(!go){const ids=T.dailyPool().filter(id=>!open(id));if(ids.length)go=()=>ACT[ids[ch%ids.length]].run(back);}
   if(!go)return;if(F){F.stepStart(-1);F.goal(lvl.n);}go();}
 function levelMap(d){const M=window.STORYMIX,m=h('div','lmap');if(!M)return m;const c=M.pos().c,lv=[];for(let i=Math.max(1,c-LMAP_N);i<=c;i++)lv.push(i);
   const dk=!d.claimed&&window.SHIP&&window.SHIP.door?window.SHIP.door():null,n=lv.length+(dk?1:0);m.style.setProperty('--n',n);
