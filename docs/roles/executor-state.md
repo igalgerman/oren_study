@@ -48,3 +48,6 @@
 
 ## Rules (update 2026-11-29 08:39)
 - Owner yes (29 Nov): executor helper sub-agents run on Sonnet unless the OWNER names Opus; reviewers unchanged; never Fable. Role file change = #1264.
+
+## Update 2026-11-29 08:42
+- When the zero-lane watch ends OR gives up: send the result to the inspector AND to the orchestrator with the words: zero-lane number in: start #1259 by hand now (owner yes). (inspector instruction)
