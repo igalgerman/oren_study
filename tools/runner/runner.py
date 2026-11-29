@@ -1259,9 +1259,32 @@ def _fresh(mod, log=None):
     if log: log(f"fresh: reloaded {Path(f).name} (a merged fix applies to this run now)")
     return new
 
+def fresh_group(mods, log=None):
+    """#1195: modules that call each other (budget <- ghcache <- remote) reload TOGETHER: one changed file reloads the whole
+    group in the given order (dependencies first), so a new ghcache never runs with an old budget. -> the newest copies.
+    A failed reload keeps the old copies of ALL (retried when a file changes again)."""
+    with _FRESH_LOCK:
+        cur = [_FRESH.get(getattr(m, "__file__", None), m) for m in mods]
+        for m in cur:
+            if getattr(m, "_loaded_mtime", None) is None and _file_mtime(m) is not None: m._loaded_mtime = _file_mtime(m)
+        if all(_file_mtime(m) == getattr(m, "_loaded_mtime", None) for m in cur): return cur
+        import importlib
+        done = []
+        try:
+            for m in cur: compile(Path(m.__file__).read_text(encoding="utf-8"), m.__file__, "exec")   # a broken file stops BEFORE any reload
+            for m in cur:
+                t = _file_mtime(m); new = importlib.reload(m); new._loaded_mtime = t; done.append(new)
+        except Exception as e:
+            if log: log(f"fresh: group {[Path(m.__file__).name for m in mods]} not reloaded yet ({e!r})")
+            return cur
+        for new in done: _FRESH[new.__file__] = new
+        if log: log(f"fresh: reloaded {', '.join(Path(m.__file__).name for m in done)} together")
+        return done
+
 def fresh_remote():
-    """#364: the status helpers (remote.py, and ghcache.py under it) as they are on disk now."""
-    fresh(ghcache, log_line); return fresh(remote, log_line)
+    """#364: the status helpers (remote.py, and ghcache.py + budget.py under it) as they are on disk now, reloaded together (#1195)."""
+    import budget
+    return fresh_group([budget, ghcache, remote], log_line)[-1]
 
 def fresh_self():
     """#364: this runner's own helpers (issue_over) as runner.py is on disk now."""
