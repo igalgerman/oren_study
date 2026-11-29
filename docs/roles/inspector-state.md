@@ -71,6 +71,6 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 - After the watch: #1218 -> #1222 -> #1223 (owner wants a report on pace problems; phone push #879 needs a real test), then #1235 repo move, #896, #1208.
 - No timers or check-ins exist now. Talk to the owner in English, short, Israel time.
 
-## 29 Nov ~15:20
-- All 5 merged: #1279 #1227 #1220 #1263 #1278. Still FROZEN, week 19%; resume only on the owner word. Verify #1220 and #1278 at resume.
-- Filed #1286 (chat approval cannot open merge gate; needs-triage). Executor TASK 60 (pre-resume check, reports/executor-60.md) sent; relay its verdict to the owner.
+## 29 Nov 15:23
+- RESUMED on the owner's OK, 1 lane for 3h, week 19%. Re-freeze rules in reports/executor-56.md sec.5. Check-ins +1h/+3h: confirm the orchestrator set them.
+- Verify #1220 and #1278 now work runs. #1286, #1288 filed. Owner: set observer cloud task to every 3h and re-enable.
