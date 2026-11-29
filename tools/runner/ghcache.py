@@ -19,6 +19,7 @@ HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 CACHE, DIRTY, CALLS = RUNS / "gh_cache.json", RUNS / "gh_dirty.log", RUNS / "gh_calls.log"
 STALE_LOG = RUNS / "gh_stale.log"   # #1106: one line per read that fell back to plain gh because the status file was stale or missing
+MISS_LOG = RUNS / "gh_miss.log"   # #1248: one line per PR read that went to GitHub: "<ts> <reason> <caller>"
 ETAGS = RUNS / "gh_etag"   # #1102: one small file per (identity, command line, page): {etag, out, ts}
 ETAG_MAX_AGE = 86400       # s: a stored answer older than this is never sent a condition for
 ETAG_MAX_BODY = 2_000_000  # chars: a bigger answer is not stored
@@ -183,6 +184,7 @@ def write_target(cmd):
             if skip: skip = False; continue
             if a.startswith("-"): skip = "=" not in a and a not in ("--squash", "--auto", "--merge", "--rebase", "--admin", "--delete-branch", "--web", "--disable-auto"); continue
             if a.lstrip("#").isdigit(): return pre + a.lstrip("#")
+    if any(re.search(r"/issues/comments/\d+$", str(a)) for a in cmd): return "?"   # #1248: a comment edit/delete: no number known; drops views, not the PR lists
     m = next((re.search(r"/(?:issues|pulls)/(\d+)", a) for a in cmd if re.search(r"/(?:issues|pulls)/(\d+)", a)), None)
     if m: return pre + m[1]
     if len(cmd) > 2 and cmd[1] == "api" and any(re.search(r"/(?:issues|pulls)$", str(a)) for a in cmd): return "new"   # POST .../issues
@@ -198,6 +200,7 @@ def _append(path, line):
 def write_kind(cmd):
     """#1246: which kind of list a write can change: 'issue', 'pr', or None (unknown / both: REST /issues/n may be a PR)."""
     if len(cmd) > 1 and cmd[1] in ("issue", "pr"): return cmd[1]
+    if any(re.search(r"/issues/comments/\d+$", str(a)) for a in cmd): return "issue"   # #1248: only the issue lists (the watchdog/owner_q/parked edit issue comments)
     paths = [str(a) for a in cmd if re.search(r"/(?:issues|pulls)(?:/|$)", str(a))]
     kinds = {"pr" if "/pulls" in a else "issue" for a in paths}
     return kinds.pop() if len(kinds) == 1 and not any("/issues" in a for a in paths) else None
@@ -630,7 +633,7 @@ def answer(cmd, now=None, max_age=None):
     if cmd[2] == "view":
         if len(o["pos"]) != 1 or not o["pos"][0].lstrip("#").isdigit(): return None
         n = int(o["pos"][0].lstrip("#"))
-        if {pre + str(n), "*"} & dirty: return None
+        if {pre + str(n), "*", "?"} & dirty: return None
         pool = c["prs"] if cmd[1] == "pr" else c["open"] + c["closed"]
         it = next((x for x in pool if x["number"] == n), None)
         got = _pick([it], fields) if it else None
@@ -639,6 +642,51 @@ def answer(cmd, now=None, max_age=None):
     items = _issue_list(c, o) if cmd[1] == "issue" else _pr_list(c, o)
     got = _pick(items, fields) if items is not None else None
     return (0, json.dumps(got, ensure_ascii=False)) if got is not None else None
+
+def pr_miss_reason(cmd, now=None):
+    """#1248: why the cache did not answer this `gh pr ...` read: '' (it can), 'stale' (status file too old/missing), 'dirty' (a write since the
+    refresh), 'flag', 'repo', 'checks' (no cached form), 'unknown-pr', 'incomplete' (more PRs than the query holds), 'field:<names>' (the query lacks them)."""
+    now = time.time() if now is None else now
+    if answer(cmd, now) is not None: return ""
+    c = _usable(now)
+    if not c: return "stale"
+    if cmd[2] not in ("list", "view"): return "checks" if cmd[2] == "checks" else "other"
+    o = _parse(cmd[3:])
+    if o is None or "json" not in o: return "flag"
+    repo = o.get("repo", REPO); sec = _section(c, repo)
+    if sec is None: return "repo"
+    pre = "" if repo == REPO else "g:"; dirty = _dirty_since(c["ts"])
+    fields = o["json"].split(",")
+    if cmd[2] == "view":
+        if len(o["pos"]) != 1 or not o["pos"][0].lstrip("#").isdigit(): return "flag"
+        n = o["pos"][0].lstrip("#")
+        if {pre + n, "*", "?"} & dirty: return "dirty"
+        it = next((x for x in sec["prs"] if str(x["number"]) == n), None)
+        if it is None: return "unknown-pr"
+    else:
+        if o["pos"]: return "flag"
+        if {"*", pre + "@pr"} & dirty: return "dirty"
+        if _pr_list(sec, o) is None: return "incomplete"
+        it = next(iter(sec["prs"]), None)
+    miss = [f for f in fields if it is not None and f not in it]
+    return "field:" + ",".join(miss) if miss else "other"
+
+def note_pr_miss(cmd, caller, now=None):
+    """#1248: one MISS_LOG line for a PR read that goes to GitHub, with the reason. Never raises."""
+    try:
+        why = pr_miss_reason(cmd, now)
+        if why: _append(MISS_LOG, f"{now if now is not None else time.time():.0f} {why} {caller}")
+    except Exception: pass
+
+def pr_miss_report(t0, t1):
+    """#1248: 'reason n, ...' for the PR reads that went to GitHub between t0 and t1 (the cause of reads that stay), '' when none."""
+    n = {}
+    for l in _lines(MISS_LOG):
+        p = l.split()
+        try:
+            if len(p) >= 2 and t0 <= float(p[0]) <= t1: n[p[1]] = n.get(p[1], 0) + 1
+        except ValueError: pass
+    return ", ".join(f"{k} {v}" for k, v in sorted(n.items(), key=lambda x: (-x[1], x[0])))
 
 def pr_rollup(n, now=None, repo=None):
     """#911: the cached check rollup of PR n: 'SUCCESS'|'FAILURE'|'ERROR'|'PENDING'|'EXPECTED'|'' (no checks yet), None when the cache cannot tell
@@ -812,6 +860,7 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
         ids = [x for x in ids if not is_limited(x[0], now)]
         if not ids: return 1, "API rate limit exceeded: limited until the reset, the pass does not wait (#911)"
     caller = caller_of(cmd)
+    if len(cmd) > 2 and cmd[1] == "pr" and not is_write(cmd): note_pr_miss(cmd, caller, now)   # #1248
     if not is_write(cmd) and not _refreshing and cmd[1:3] != ["api", "rate_limit"]:   # #1104: budget guard (slow < 40%, only merger/canary < 20%); writes, the cache refresh and the free rate_limit read are never slowed
         ok, why = budget.allow(caller.split(":")[0], who, now)
         if not ok: return 1, why

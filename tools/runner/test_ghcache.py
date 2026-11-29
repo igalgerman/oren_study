@@ -806,6 +806,56 @@ G.CALLS.write_text("", encoding="utf-8")
 assert G.pr_reads(_t - 5, _t + 5) == {}, "after: no real PR read"
 print("ok #1108 PR lists with checks from one query; real PR reads counted")
 
+# ---------- #1248: why a PR read still goes to GitHub, and the writes that dropped every PR list for nothing ----------
+G.DIRTY.write_text("", encoding="utf-8")
+_n = time.time()
+G._save({"ts": _n, "open": [], "closed": [], "open_complete": True, "closed_total": 0, "prs": [_pr], "prs_complete": True, "open_prs": 1})
+_why = lambda *c: G.pr_miss_reason(list(c), now=_n + 1)
+assert _why("gh", "pr", "view", "7", "--json", "files") == "field:files", "a field the one query lacks is named"
+assert _why("gh", "pr", "checks", "7", "--json", "name,bucket") == "checks", "`gh pr checks` has no cached form"
+G._save({"ts": _n, "open": [], "closed": [], "open_complete": True, "closed_total": 0, "prs": [_pr], "prs_complete": False, "open_prs": 1})
+assert _why("gh", "pr", "list", "--state", "all", "--limit", "500", "--json", "number") == "incomplete", "more PRs than the query holds"
+G._save({"ts": _n, "open": [], "closed": [], "open_complete": True, "closed_total": 0, "prs": [_pr], "prs_complete": True, "open_prs": 1})
+assert _why("gh", "pr", "view", "7", "--json", "number", "-q", ".number") == "flag", "a flag the cache cannot honour"
+assert _why("gh", "pr", "view", "8", "--json", "number") == "unknown-pr"
+G.mark_dirty("7", now=_n + 2, kind="pr")
+assert G.pr_miss_reason(["gh", "pr", "list", "--state", "open", "--json", "number"], now=_n + 3) == "dirty", "a PR write drops the PR lists until the next refresh"
+assert G.pr_miss_reason(["gh", "pr", "view", "7", "--json", "number"], now=_n + 3) == "dirty"
+G.DIRTY.write_text("", encoding="utf-8")
+assert G.pr_miss_reason(["gh", "pr", "list", "--state", "open", "--json", "number"], now=_n + 500) == "stale"
+assert _why("gh", "pr", "list", "--state", "open", "--json", "number") == "", "a read the cache answers has no miss reason"
+G.CALLS.write_text("", encoding="utf-8"); G.MISS_LOG.write_text("", encoding="utf-8")
+G.call(["gh", "pr", "view", "7", "--json", "files"], lambda: (0, "{}"), now=_n + 1)
+G.call(["gh", "pr", "view", "7", "--json", "number"], lambda: (0, "{}"), now=_n + 1)
+assert [l.split()[1] for l in G.MISS_LOG.read_text(encoding="utf-8").splitlines()] == ["field:files"], "only the real PR read is logged, with its reason"
+assert "field:files 1" in G.pr_miss_report(_n - 5, _n + 5), G.pr_miss_report(_n - 5, _n + 5)
+# every PR read the runner and watchdog make in their loops is answered by the one query (a new field in a caller must be added to the query, or this fails)
+import re as _re
+_cached = G._flat({**{k: None for k in ("number", "url", "title", "headRefName", "body", "state", "isDraft", "mergedAt", "createdAt", "updatedAt", "closedAt",
+                      "mergeable", "mergeStateStatus", "autoMergeRequest", "headRefOid")}, "labels": {"nodes": []}, "closingIssuesReferences": {"nodes": []},
+                   "commits": {"nodes": [{"commit": {"committedDate": "x", "statusCheckRollup": {"state": "SUCCESS"}}}]}, "comments": {"totalCount": 0, "nodes": []}})
+G._save({"ts": _n, "open": [], "closed": [], "open_complete": True, "closed_total": 0, "prs": [{**_cached, "number": 7}], "prs_complete": True, "open_prs": 1})
+_loop_reads = {}
+for _f, _pat in (("watchdog.py", r'R\.gh\("pr", "list"[^\n]*"--json", "([^"]+)"'), ("watchdog.py", r'gh\("pr", "view", str\(pr\), "--json", "([^"]+)"'),
+                 ("runner.py", r'gh\("pr", "list"[^\n]*"--json", "([^"]+)"'), ("runner.py", r'gh\("pr", "view", str\(pr\), "--json", "([^"]+)"'),
+                 ("conflicts.py", r'gh\("pr", "list"[^\n]*"--json", (FIELDS)\)')):
+    for _m in _re.finditer(_pat, Path(__file__).with_name(_f).read_text(encoding="utf-8")):
+        _loop_reads[(_f, _m[1])] = _m[1] if _m[1] != "FIELDS" else CF.FIELDS
+assert len(_loop_reads) >= 8, ("the scan found the callers", sorted(_loop_reads))
+_known_real = {"files"}      # merge_block reads the PR files: a handful of times per merge, never in a poll loop
+_bad = sorted((k, v) for k, v in _loop_reads.items() if G.answer(["gh", "pr", "view", "7", "--json", v], now=_n + 1) is None and not (set(v.split(",")) & _known_real))
+assert not _bad, ("PR reads of the runner/watchdog the one query cannot answer", _bad)
+# a comment edit/delete (REST issues/comments/<id>) used to be an unknown write: every cached list and view dropped until the next refresh
+_c = ["gh", "api", "-X", "PATCH", f"repos/{R}/issues/comments/555", "-f", "body=x"]
+assert G.write_target(_c) == "?" and G.write_kind(_c) == "issue", (G.write_target(_c), G.write_kind(_c))
+G.DIRTY.write_text("", encoding="utf-8")
+G._save({"ts": _n, "open": [], "closed": [], "open_complete": True, "closed_total": 0, "prs": [_pr], "prs_complete": True, "open_prs": 1})
+G.call(_c, lambda: (0, "{}"), now=_n + 1)
+assert G.answer(["gh", "pr", "list", "--state", "open", "--json", "number"], now=_n + 5) is not None, "a comment edit leaves the PR list cached"
+assert G.answer(["gh", "pr", "view", "7", "--json", "number"], now=_n + 5) is None, "the one PR/issue view stays careful (the comment may be on it)"
+G.DIRTY.write_text("", encoding="utf-8")
+print("ok #1248 PR read misses get a reason; comment writes keep the PR lists cached")
+
 # ---------- #1240: a rate-limit error answer is never replayed from the cache ----------
 RLB = '{"message":"API rate limit exceeded for installation ID 1.","documentation_url":"x"}'
 U6 = f"repos/{R}/issues/90/comments"
