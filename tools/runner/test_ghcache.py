@@ -595,6 +595,20 @@ B.STATE.unlink(missing_ok=True)
 # the slow gap is kept in gh_budget.json: a new process (fresh module state) still sees it
 B.observe("app", 1500, 5000, now=NOW + 8000)
 assert B.allow("x", now=NOW + 8001)[0] and not B.allow("x", now=NOW + 8002)[0] and B.pct(now=NOW + 8002) == 30, "gap persisted next to the readings"
+# #1109: a simulated busy hour at 30% left: every background reader is held to its share, the merger is never refused
+B.STATE.unlink(missing_ok=True); B.observe("app", 1500, 5000, now=NOW + 9000)
+done = {}; refused_merge = 0
+for sec in range(0, 3600):
+    for rd in ("watchdog", "panel", "dashboard", "ai_observer"):
+        if B.allow(rd, now=NOW + 9001 + sec)[0]: done[rd] = done.get(rd, 0) + 1
+    refused_merge += not B.allow("merge", now=NOW + 9001 + sec)[0]
+assert refused_merge == 0, "the merger is never starved"
+assert done["watchdog"] > done["panel"] > 0 and done["panel"] == done["dashboard"] == done["ai_observer"], done
+assert all(n <= 3600 / B.gap(rd) + 1 for rd, n in done.items()), "no reader exceeds its share"
+B.observe("app", 500, 5000, now=NOW + 9000 + 3700)                    # critical in the same busy hour: background refused, merger reads
+assert not B.allow("watchdog", now=NOW + 12700)[0] and B.allow("merge", now=NOW + 12700)[0]
+B.STATE.unlink(missing_ok=True)
+print("ok #1109 per-reader shares in a busy hour")
 print("ok #1104 budget guard: levels, slow-down, merger priority, rate log")
 
 # ---------- #1102: conditional requests (ETag / 304) for every repeated REST read ----------
