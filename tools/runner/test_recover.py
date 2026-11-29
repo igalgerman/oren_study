@@ -202,7 +202,7 @@ sys.argv.append("--dry-run")
 import watchdog as W
 calls = []
 W.R.hc = lambda *a, **k: (calls.append(a), (0, '{"state": "live", "agent": "pwsh.exe"}' if a[:2] == ("get", "t:5") else '{"state": "live"}' if a[:1] == ("get",) else ""))[1]   # #844: orchestrator live -> alarms are told; t:5 = bare shell tab (#1206)
-W.log = lambda m: None; W.tell = lambda t: calls.append(("tell", t))
+W.log = lambda m: None; W.tell = W._send_orch = lambda t: calls.append(("tell", t))
 rc.start_control = lambda R, name, sid=None: (calls.append(("start", name)), 0)[1]
 W.R.RUNS = Path(tempfile.mkdtemp(prefix="ctl-"))
 W.check_control([T("inbox", "finished", "t:9"), T("orchestrator", "live", "t:1")])
