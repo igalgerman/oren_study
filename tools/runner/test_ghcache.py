@@ -759,4 +759,24 @@ import budget_watch as BW
 assert BW.week_stats({}, [line], NOW + 9401)[0] == 1, "the weekly call count ignores the 304 group"
 print("ok #1102 per-reader counts: 200 and 304 calls apart")
 
+# ---------- #1108: PR lists with checks and merge state come from the one refresh query ----------
+assert "mergeStateStatus" in G._PRS and "statusCheckRollup" in G._PRS and "mergeStateStatus" in G._Q, "one query carries the checks and the merge state"
+import conflicts as CF
+_pr = G._flat({"number": 7, "url": "u", "title": "t", "headRefName": "lane/7", "body": "Fixes #7", "state": "OPEN", "isDraft": False, "mergedAt": None,
+               "createdAt": "2026-11-26T10:00:00Z", "updatedAt": "2026-11-26T10:00:00Z", "closedAt": None, "labels": {"nodes": []}, "mergeable": "CONFLICTING",
+               "mergeStateStatus": "DIRTY", "autoMergeRequest": None, "closingIssuesReferences": {"nodes": []}, "headRefOid": "a" * 40,
+               "commits": {"nodes": [{"commit": {"committedDate": "2026-11-26T10:00:00Z", "statusCheckRollup": {"state": "SUCCESS"}}}]},
+               "comments": {"totalCount": 0, "nodes": []}})
+_cmd = ["gh", "pr", "list", "--state", "open", "--limit", "100", "--json", CF.FIELDS]
+G._save({"ts": time.time(), "open": [], "closed": [], "open_complete": True, "closed_total": 0, "prs": [_pr], "prs_complete": True, "open_prs": 1})
+G.DIRTY.write_text("", encoding="utf-8")
+_ans = G.answer(_cmd)
+assert _ans and json.loads(_ans[1])[0]["mergeStateStatus"] == "DIRTY", "the conflicts reader is answered from the cache (before: one real call a tick)"
+_t = time.time()
+G.CALLS.write_text(f"{_t:.0f} app conflicts:pr pr_list\n{_t:.0f} app conflicts:pr pr_list\n{_t:.0f} app watchdog:pr pr_view\n{_t:.0f} app watchdog:api graphql\n", encoding="utf-8")
+assert G.pr_reads(_t - 5, _t + 5) == {"conflicts:pr": 2, "watchdog:pr": 1}, "counts of the real PR reads per reader"
+G.CALLS.write_text("", encoding="utf-8")
+assert G.pr_reads(_t - 5, _t + 5) == {}, "after: no real PR read"
+print("ok #1108 PR lists with checks from one query; real PR reads counted")
+
 print("ALL ghcache tests passed")
