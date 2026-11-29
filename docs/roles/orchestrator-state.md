@@ -10,6 +10,7 @@
 - Lanes now: #1204, #1206, #791.
 
 ## Open threads
+- Owner 29 Nov: after usage cuts, half game half infra: 1228 (blocked by the cuts).
 - Health build issues 1222 1223 1224 1225 1226 (P2) have NO ready label: add ready-for-agent after the usage cuts merge. #1082/#1084 blocked by 1223.
 - Usage chain after #1216: 1218 (cuts), 1219 (free lane at PASS), 1220 (governor). One at a time. 1221 = silent console sync. #1055: cloud fix running (t3z3), do not merge before #1033 gate is OPEN.
 - Usage cuts ship ONE at a time (owner): #955 (PR #1214) then #1213 (150k only) then 1215 then 1216 (issue numbers). After each merge: real-run check; revert on stall, lost handoff, failed restart.
