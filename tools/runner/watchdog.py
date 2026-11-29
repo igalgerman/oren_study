@@ -258,15 +258,16 @@ def leftovers(ts, closed, blocked, human=frozenset(), stale=frozenset(), busy=fr
         if any(x in live for x in later): out.append(name)
     return out
 
-def review_passed(nums, events=None):
-    """#164: issues whose CURRENT run (after its last start) has a review_pass event in stats.jsonl."""
+def review_passed(nums, events=None, ever=False):
+    """#164: issues whose CURRENT run (after its last start) has a review_pass event in stats.jsonl.
+    ever=True (#1165): any review_pass in the history counts, a later auto-resume start does not clear it (held PRs)."""
     if events is None:
         import stats; events = stats.read_events(R.RUNS / "stats.jsonl")
     start, ok = {}, set()
     for e in sorted(events, key=lambda e: e.get("ts", 0)):
         n = e.get("issue")
         if n not in nums: continue
-        if e.get("event") == "start": start[n] = e["ts"]; ok.discard(n)
+        if e.get("event") == "start": start[n] = e["ts"]; (None if ever else ok.discard(n))
         elif e.get("event") == "review_pass" and n in start: ok.add(n)
     return ok
 
@@ -1064,7 +1065,7 @@ def orch_idle_tick(now=None, ts=None):
     except (ValueError, KeyError, TypeError): parked = set()
     owned = run_owned(prs, windows() if ts is None else ts, parked, locked_issues())   # #471: a live run reviews/merges its own PR
     nums = {n for n in map(_gap_issue, prs) if n is not None}
-    try: held = held_prs(prs, parked, review_passed(nums))
+    try: held = held_prs(prs, parked, review_passed(nums, ever=True))   # #1165: auto-resume starts a new run: an earlier PASS still counts
     except Exception: held = set()
     waiting = [n for n in waiting_reviews(prs, now) if n not in owned and n not in held]
     act = orch_decision(state, waiting, _orch, now)
@@ -1080,7 +1081,7 @@ def orch_idle_tick(now=None, ts=None):
         _orch["escalated"] = now
         try: R.run([R.HERDR_APP, "do", "terminal.pin", json.dumps({"terminal": d.get("address"), "pinned": True})], timeout=30)
         except Exception: pass
-        R.gh("issue", "comment", str(OWNER_ISSUE), "--body",
+        tell(                                    # #1165: never into the owner questions issue (it is relayed as an owner answer)
              f"ESCALATION (watchdog #225): the orchestrator has been idle {int((now - _orch['first']) / 60)} min while PRs wait for review: "
              f"#{', #'.join(map(str, waiting))}. It was nudged and did not move. Open the orchestrator window (pinned in herdr).")
         log(f"orchestrator idle escalation: {waiting}")
