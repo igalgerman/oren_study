@@ -1,10 +1,10 @@
-// Shared helpers for the the kid game test suites.
+// Shared helpers for the kid game test suites.
 // The page under test is oren2/index.html wrapped in a doctype (tests/.tmp/t.html), built by run.sh.
 const path = require('path'), fs = require('fs');
 // #284: every suite loads this file; Playwright never runs on the owner's PC, only in CI, a cloud session, or with ALLOW_LOCAL_TESTS=1
 if (process.env.CI !== 'true' && process.env.ALLOW_LOCAL_TESTS !== '1' && process.env.CLAUDE_CODE_REMOTE !== 'true') {
   console.error("game suites run in CI only (#284): see the PR's 'tests' check (ALLOW_LOCAL_TESTS=1 to override)"); process.exit(3); }
-require('./mute.js');
+require('./mute.js');                               // every test browser is silent
 /* #791 ROOT CAUSE FIX: part sources (oren2/*.js, *.css, core.html) hold {{KID_NAME*}} tokens; the build fills them. Every suite loads this file, so
    here every text read of a file under oren2/ (readFileSync, fs.promises.readFile, readFile; Playwright's addScriptTag({path}) too) gets the dummy name
    filled in. A suite added later needs no change. A real name never comes in: only KN.dummy(). tests/kidtokens.test.js fails if a raw token gets through. */
@@ -18,7 +18,7 @@ require('./mute.js');
   const rs = fs.readFileSync; fs.readFileSync = function (f, o) { return fix(f, o, rs.apply(this, arguments)); };
   const pr = fs.promises.readFile; fs.promises.readFile = async function (f, o) { return fix(f, o, await pr.apply(this, arguments)); };
   const rf = fs.readFile; fs.readFile = function (f, o, cb) { const c = typeof o === 'function' ? o : cb, oo = typeof o === 'function' ? undefined : o;
-    return rf.call(this, f, ...(oo === undefined ? [] : [oo]), (e, r) => c(e, e ? r : fix(f, oo, r))); }; }                               // every test browser is silent
+    return rf.call(this, f, ...(oo === undefined ? [] : [oo]), (e, r) => c(e, e ? r : fix(f, oo, r))); }; }
 const ROOT = path.resolve(__dirname, '..');          // oren2/
 const TMP = path.join(__dirname, '.tmp');
 const PAGE = path.join(TMP, 't.html');
