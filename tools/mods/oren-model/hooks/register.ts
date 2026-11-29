@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { accountUsage, ctxPercent, fiveReset, inspectorText, readCache, roleOf, sessionShare, shareWhy, statusText } from './format'
+import { accountUsage, ctxPercent, ctxVsLimit, fiveReset, inspectorText, readCache, roleOf, sessionShare, shareWhy, statusText } from './format'
 
 const RUNS = 'C:/work/Oren_study/a/tools/runner/.runs'
 
@@ -34,11 +34,13 @@ export const register: Register = on => {
         const limits = usage?.rateLimits ?? []
         const ctx = ctxPercent(usage, evCtx)
         const { five, week } = accountUsage(limits, usageRaw)
-        if (roleOf(await readText(`${RUNS}/control_sessions.json`), id) === 'inspector') {
+        const role = roleOf(await readText(`${RUNS}/control_sessions.json`), id)
+        const { tokens: ctxTokens, limit: ctxLimit } = role ? ctxVsLimit(await readText(`${RUNS}/handoff.json`), role) : { tokens: null, limit: null }   // #1213
+        if (role === 'inspector') {
           const c = readCache(await readText(`${RUNS}/inspector_mod.json`), now)
-          $.ui.status(inspectorText({ model, effort, mine, mineWhy, ctx, five, week, fiveResetAt: fiveReset(limits, usageRaw),
+          $.ui.status(inspectorText({ model, effort, mine, mineWhy, ctx, ctxTokens, ctxLimit, five, week, fiveResetAt: fiveReset(limits, usageRaw),
             ownerQ: c.data?.owner_q, prsWaiting: c.data?.prs_waiting, cacheAge: c.age }))
-        } else $.ui.status(statusText({ model, effort, mine, mineWhy, ctx, five, week }))
+        } else $.ui.status(statusText({ model, effort, mine, mineWhy, ctx, ctxTokens, ctxLimit, five, week }))
       } catch {}
     }
     void refreshFn()

@@ -48,9 +48,16 @@ def known_prompts():
         if not _warned: _warned.append(1); print(f"usage_entities: cannot read the control prompts from recover.py ({e!r}); control sessions count as 'other'", file=sys.stderr)
         return {}
 
+HANDOFF_RE = re.compile(r"^\s*Read your handoff \(python .*? show (\w+)\), say in one line that you restarted from it, and continue as the \1\.\s*")
+
 def classify(first_prompt, known):
-    """Pure: the first user prompt -> a control session name or 'other' (equality or prefix only)."""
+    """Pure: the first user prompt -> a control session name or 'other' (equality or prefix only). #955: a restart prompt starts with
+    the handoff line (recover.HANDOFF_LINE), which names the role itself; without it the rest is compared as before."""
     p = (first_prompt or "").strip()
+    m = HANDOFF_RE.match(p)
+    if m:
+        if m.group(1) in CONTROL: return m.group(1)
+        p = p[m.end():].strip()
     for name, k in known.items():
         k = k.strip()
         if p and (p == k or p.startswith(k) or (len(p) >= MIN_PREFIX and k.startswith(p))): return name
@@ -79,7 +86,14 @@ def classify_session(first_prompt, known, title="", cwd="", hints=None):
     if r != "other": return r
     for role in CONTROL:
         if re.sub(r"^oren-", "", (title or "").strip().lower()) == role: return role
+    n = local_issue(cwd)
+    if n: return f"#{n} local"
     return (hints or {}).get(_norm_cwd(cwd), "other")
+
+def local_issue(cwd):
+    """#955 pure: a local worker/reviewer window runs in worktree wt-<n> -> n (int), else None."""
+    m = re.search(r"/wt-(\d+)(?:/|$)", _norm_cwd(cwd))
+    return int(m.group(1)) if m else None
 
 def _first_text(msg):
     c = (msg or {}).get("content")
@@ -134,14 +148,15 @@ def transcript_rows(root, since, known=None, hints=None):
         except OSError: continue
         first, rows, meta = parse_meta(f)
         ent = classify_session(first, known, meta["title"], meta["cwd"], hints)
-        out += [{**r, "entity": ent, "session": f.stem} for r in rows]
+        iss = {"issue": local_issue(meta["cwd"])} if ent.startswith("#") else {}
+        out += [{**r, "entity": ent, "session": f.stem, **iss} for r in rows]
         for sf in (f.parent / f.stem / "subagents").glob("agent-*.jsonl") if (f.parent / f.stem / "subagents").is_dir() else ():
             meta = {}
             try: meta = json.loads(sf.with_suffix(".meta.json").read_text(encoding="utf-8"))
             except Exception: pass
             _, srows = parse_transcript(sf)
             kind = re.sub(r"[^A-Za-z0-9_-]", "", str(meta.get("agentType") or "agent"))[:30]
-            out += [{**r, "model": r["model"] or str(meta.get("model") or ""), "entity": f"{ent}/sub:{kind}", "session": f.stem} for r in srows]
+            out += [{**r, "model": r["model"] or str(meta.get("model") or ""), "entity": f"{ent}/sub:{kind}", "session": f.stem, **iss} for r in srows]
     return [r for r in out if r["ts"] >= since]
 
 def record_headless(entity, model, usage=None, cost=None, now=None):
@@ -318,7 +333,9 @@ def compute(now=None, root=None, known=None, terminals=None):
     raw = []
     try: raw += transcript_rows(root or projects_root(), since, known, terminal_hints(terminals))
     except Exception: pass
-    raw += headless_rows(since) + cloud_rows(_jsonl("stats.jsonl", since - 86400), since)
+    local = {r["issue"] for r in raw if r.get("issue") is not None}
+    # #955: an issue run in a local wt-<n> window has real tokens: its run-minute proxy rows would count it twice
+    raw += headless_rows(since) + [r for r in cloud_rows(_jsonl("stats.jsonl", since - 86400), since) if r["issue"] not in local]
     wk = week_burn(_jsonl("usage_hist.jsonl"), now)
     rows = build(raw, wk, now=now)
     return {"day": time.strftime("%Y-%m-%d", time.localtime(now)), "rows": rows, "sessions": by_session(raw, wk), "attention": [], "at": now}
