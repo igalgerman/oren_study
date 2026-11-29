@@ -18,6 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 CACHE, DIRTY, CALLS = RUNS / "gh_cache.json", RUNS / "gh_dirty.log", RUNS / "gh_calls.log"
+STALE_LOG = RUNS / "gh_stale.log"   # #1106: one line per read that fell back to plain gh because the status file was stale or missing
 ETAGS = RUNS / "gh_etag"   # #1102: one small file per (identity, command line, page): {etag, out, ts}
 ETAG_MAX_AGE = 86400       # s: a stored answer older than this is never sent a condition for
 ETAG_MAX_BODY = 2_000_000  # chars: a bigger answer is not stored
@@ -318,6 +319,28 @@ def _usable(now, max_age=None):
     c = load()
     return c if c and now - c.get("ts", 0) <= (MAX_AGE if max_age is None else max_age) else None
 
+def freshness(now=None, max_age=None):
+    """#1106: ('ok'|'stale'|'missing', age in s) of the shared status file."""
+    now = time.time() if now is None else now
+    c = load()
+    if not c: return "missing", None
+    age = int(now - c.get("ts", 0))
+    return ("ok" if age <= (MAX_AGE if max_age is None else max_age) else "stale"), age
+
+def note_stale(state, age, now=None):
+    """#1106: a reader could not use the file (stale or missing): say so, with the caller; it then reads GitHub itself."""
+    _append(STALE_LOG, f"{now if now is not None else time.time():.0f} {state} {age if age is not None else '-'} {caller_of(['gh'])}")
+
+def stale_report(t0, t1):
+    """#1106: the fallbacks of the window, per state and caller ('' when none)."""
+    n, who = {}, {}
+    for l in _lines(STALE_LOG):
+        p = l.split()
+        if len(p) < 4 or not _ts_ok(l, t0) or float(p[0]) > t1: continue
+        n[p[1]] = n.get(p[1], 0) + 1; who[p[3]] = who.get(p[3], 0) + 1
+    if not n: return ""
+    return ", ".join(f"{k} {v}" for k, v in sorted(n.items())) + " | by reader: " + ", ".join(f"{k} {v}" for k, v in sorted(who.items()))
+
 _COMMENTS = "comments(last:20){totalCount nodes{body createdAt url author{login}}}"   # #911: no reaction users (owner_q.comments reads them itself), the last 20 only (more -> comments_cut -> real gh)
 _PRS = (" prs:pullRequests(first:100,orderBy:{field:UPDATED_AT,direction:DESC})@include(if:$full){nodes{number url title headRefName body state isDraft"
       " mergedAt createdAt updatedAt closedAt labels(first:30){nodes{name}} mergeable autoMergeRequest{enabledAt} closingIssuesReferences(first:5){nodes{number}} headRefOid commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}} comments(last:20){totalCount nodes{body createdAt url author{login}}}}}"   # #911: headRefOid for the CI wait; slim comments
@@ -539,7 +562,9 @@ def answer(cmd, now=None, max_age=None):
     if len(cmd) < 3 or cmd[0] != "gh" or is_write(cmd): return None
     now = time.time() if now is None else now
     c = _usable(now, max_age)
-    if not c: return None
+    if not c:
+        st, age = freshness(now, max_age); note_stale(st, age, now)    # #1106: reported, never silently trusted or silently skipped
+        return None
     dirty = _dirty_since(c["ts"])
     if cmd[1] == "api":
         m = re.fullmatch(r"repos/([^/]+/[^/]+)/branches/lane/(\d+)", str(cmd[2]))
@@ -781,7 +806,8 @@ def status_line(c, calls, now=None, by=None):
     age = int(now - c.get("ts", 0))
     parts.append(f"cache {age} s old")
     if low: parts.append(f"ALARM GitHub budget < {ALARM_PCT}%")
-    if age > MAX_AGE: parts.append("ALARM cache stale (is the watchdog running?)")
+    fb = stale_report(now - 600, now)
+    if age > MAX_AGE: parts.append("ALARM cache stale (is the watchdog running?)" + (f", reads fell back to plain gh in the last 10 min: {fb}" if fb else ""))
     if alarm: parts.append(alarm)
     return " · ".join(parts)
 
@@ -793,6 +819,8 @@ if __name__ == "__main__":     # python tools/runner/ghcache.py top [minutes]: g
         t = time.time(); print(top_report(t - 60 * int((sys.argv[2:3] or ["60"])[0]), t) or "no calls logged")
     elif sys.argv[1:2] == ["saved"]:        # #1102: counted and saved (304) calls per reader of the last N minutes
         t = time.time(); print(saved_report(t - 60 * int((sys.argv[2:3] or ["120"])[0]), t))
+    elif sys.argv[1:2] == ["stale"]:        # #1106: reads that found the status file stale or missing, last N minutes
+        t = time.time(); print(stale_report(t - 60 * int((sys.argv[2:3] or ["60"])[0]), t) or "none: the status file was always fresh")
     elif sys.argv[1:2] == ["graphql"]:      # #911: the GraphQL consumers of the last N minutes
         t = time.time(); print(graphql_report(t - 60 * int((sys.argv[2:3] or ["60"])[0]), t))
     else: print(__doc__)
