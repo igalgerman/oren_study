@@ -92,10 +92,19 @@ def apply_ai(core, advice, now, labels_of=None):
         out["actions"].append(a)
     return out, refused
 
-def trigger(core, st, now, ctx):
+def cuts_on():
+    """#1218: usage_cuts_3 (config, default on); false = the old behaviour (triggers may start a step inside the hour)."""
+    try:
+        import runner as R
+        return bool(R.CFG.get("usage_cuts_3", True))
+    except Exception:
+        return True
+
+def trigger(core, st, now, ctx, cuts=None):
     """Pure (#707): why a step should start now (a string) or None. st = state {at, ready, mode}; ctx = {fix_1h, entity_alarm}.
     Hourly, plan changed, limit near (W >= C-3 or 5h >= 90), ready queue +5, 3+ FIX in the last hour, an ENTITY alarm."""
     if now - st.get("at", 0) >= EVERY_S: return "hourly"
+    if (cuts_on() if cuts is None else cuts): return None          # #1218: at most one step per hour, whatever the trigger
     W, C, F = core.get("week_pct"), core.get("c"), core.get("pct")
     if st.get("mode") and core.get("mode") and st["mode"] != core["mode"]: return f"plan changed {st['mode']} -> {core['mode']}"
     if (W is not None and C is not None and W >= C - 3) or (F is not None and F >= 90): return "limit near"
@@ -167,7 +176,10 @@ def log(msg, now=None):
 def step(core, ctx, now, reason):
     """One AI step (blocking): ask, parse, store. Failure -> state `down`, the core runs alone. Never raises."""
     st = _load("ai_governor_state.json", {})
+    t0 = time.time()
     ok, out = ask(prompt(core, ctx, _load("ai_governor_hist.json", [])))
+    _save("ai_governor_usage.json", (_load("ai_governor_usage.json", []) + [{"at": now, "ok": bool(ok), "secs": round(time.time() - t0, 1),
+                                                                             "model": MODEL, "effort": EFFORT, "trigger": reason}])[-48:])   # #1218: its own usage
     advice = parse(out) if ok else None
     st.update({"at": now, "ready": core.get("ready"), "mode": core.get("mode"), "down": advice is None})
     if advice is None:

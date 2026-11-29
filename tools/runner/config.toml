@@ -58,9 +58,10 @@ ai_observer_period_h = 3   # #1265: the cloud observer task runs every N hours; 
 ai_observer_where = "cloud"     # #289: "cloud" = an hourly cloud scheduled task posts on the ai-observer issue, the watchdog relays it (no claude on the PC); "local" = headless run here
 progress_alarm_min = 60          # #891: ready work + no merge/PR/commit/close/RESULT this many minutes -> Telegram to the owner (progress_alarm.py)
 # progress_quiet_hours = "23-7"   # #891: local hours with no no-progress alarm (default: none)
-canary_minutes = 60              # #538: at most one canary run (canary.py) per this many minutes
+canary_minutes = 360             # #538: at most one canary run (canary.py) per this many minutes (#1218: 60 -> 360)
+usage_cuts_3 = true             # #1218 break-glass: false = the old canary 60 min, desk ping 12 h and governor steps on any trigger
 status_minutes = 10             # #306: cloud desks (desks.py): pinned links + live status every N min; keep-alive of the two cloud sessions; 0 = off
-desk_probe_hours = 12           # #306: a PING to each cloud desk this often; no answer -> a new session
+desk_probe_hours = 24           # #306: a PING to each cloud desk this often (#1218: 12 -> 24); no answer -> a new session
 retro_hour = 23                 # #219: nightly retro + handoff (nightly.py, headless Sonnet, read-only) at this local hour; 0 = off
 retro_where = "cloud"           # #289: "cloud" = a nightly cloud scheduled task opens 'Daily retro <date>'; the watchdog only writes the handoffs; "local" = headless run here
 executor_queue = "C:/work/Oren_study/executor_queue.md"   # #863: private task table, format in docs/roles/executor_queue.md

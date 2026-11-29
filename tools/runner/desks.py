@@ -67,6 +67,10 @@ def issue_body(state, now):
             + f"Updated {_iso(now)}.\n\n"
             + "(#306: written by the watchdog, edited in place. Label `manual`: the runner ignores this issue.)")
 
+def probe_hours(cfg):
+    """#1218: desk_probe_hours (24); usage_cuts_3 = false brings back the old 12."""
+    return float(cfg.get("desk_probe_hours", 12)) if cfg.get("usage_cuts_3", True) else 12.0
+
 def tick(d):
     """One pass. d: now, state (dict, changed in place), save(state), start(role, prompt) -> remote.start result,
     probe(session) -> bool, find_issue() -> n|0, edit(n, body) -> rc, log(text),
@@ -139,7 +143,7 @@ def run_once(log=print):
               start=lambda role, p: RM.start(role, p, cwd=cwd, name=f"desk-{role}"),
               probe=lambda sess: RM.send(sess, PING)["ok"], find_issue=find_issue,
               edit=lambda n, body: R.gh("issue", "edit", str(n), "--body", body)[0],
-              status_minutes=int(R.CFG.get("status_minutes", 10)), probe_hours=float(R.CFG.get("desk_probe_hours", 12))))
+              status_minutes=int(R.CFG.get("status_minutes", 10)), probe_hours=probe_hours(R.CFG)))
 
 _busy = globals().get("_busy") or threading.Lock()   # #300: kept across a reload (a desks thread may hold it)
 
