@@ -455,5 +455,6 @@ assert "--settings" not in _sa("executor", subagent_model="sonnet"), "executor: 
 assert "--settings" not in rc.control_argv("watchdog", "C:/m", "P", subagent_model="sonnet")[1]
 _ex = (Path(__file__).resolve().parents[2] / "docs" / "roles" / "EXECUTOR.md").read_text(encoding="utf-8")
 _or = (Path(__file__).resolve().parents[2] / "ORCHESTRATOR.md").read_text(encoding="utf-8")
-assert "unless the task names Opus" in _ex and "unless the task names Opus" in _or and "never Fable" in _ex
+assert "the task says the owner asked for Opus" in _ex and "otherwise run it on Sonnet" in _ex and "Never Fable" in _ex  # #1264: executor Opus only when the owner names it
+assert "unless the task names Opus" in _or and "never Fable" in _or
 print("ok #1215 control sub-agents on Sonnet")
