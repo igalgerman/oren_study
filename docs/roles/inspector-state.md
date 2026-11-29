@@ -16,6 +16,8 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 - 08:20 Usage: executor TASK 51 done (reports/executor-51.md), filed #1256. Owner asks deep dive: did optimisations help, why worse than last week on a bigger plan, other users of the account (JARVES). Executor TASKs 52+53 running (one combined answer); report to the owner when it arrives. Lane floor stays 2 unless the owner says 1.
 - #1157 new head 3f0a13f passed T3; waiting for CI and the new merge-ok key.
 
+- 08:30 Owner: slow down until the cause is found, 0 lanes (temporary, floor 2 suspended). Sent to the orchestrator; confirm it took effect and restore when the owner says. Week was 17% at 08:23. Asked the owner to pause the hourly AI observer cloud task. Executor first usage finding due about 09:00 (a request, no timer).
+
 ## Open threads
 - #1213 150k limit merged (PR #1217) but sessions over the limit were NOT refreshed (orchestrator, inspector, 06:53 alarm to the orchestrator only). Sent to the orchestrator.
 - Usage cuts: #1215 (PR #1234 conflict), #1216, #1218, #1219; governor #1220 (asked P1); monitoring #1227 (owner merge); #955 merged.
