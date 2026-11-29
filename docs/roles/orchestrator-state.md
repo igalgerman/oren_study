@@ -19,6 +19,7 @@
 - #1072: temporary blocked label removed 00:40 (stuck pick, #1167).
 
 ## Decisions
+- Send the inspector a note only if the owner must act or it answers its request; batch the rest (29 Nov, saves usage).
 - Never hand-merge a head newer than its review unless later commits only merge main; T1+ needs TEST: PASS.
 - merge.py may only arm auto-merge: confirm merged=true.
 - no-automerge / owner-merge: merge.py checks the owner merge-OK; do not remove labels.
