@@ -4,7 +4,7 @@
 const path = require('path');
 const L = require('./lib');
 global.window = {};
-const KN = require(path.join(L.ROOT, 'know.js')), K = KN.core;
+const KN = L.loadSrc('know.js'), K = KN.core;
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (!c && i ? ' — ' + i : ''));
 
 /* ---------- part 1: a made-up area ---------- */

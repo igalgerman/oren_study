@@ -36,3 +36,6 @@ module.exports.noCoach = async page => { await page.waitForFunction(() => window
 module.exports.doLesson = async page => { for (let k = 0; k < 40; k++) { if (await page.locator('#sLearn').isHidden()) return;
   const n = page.locator('#sLearn .mbh .nxt, #sLearn .tfh .nxt'); if (await n.count()) { await n.first().click(); await sleep(60); continue; }
   const b = page.locator('#sLearn .btnrow .bigbtn'); if (await b.count()) await b.click(); else await page.locator('#sLearn .lch .chb:not([disabled])').first().click(); await sleep(200); } };
+/* #791: a part source holds kid-name tokens; load it (node, global window) with the dummy name filled in, like the build does. Returns its module.exports. */
+module.exports.loadSrc = f => { const KN = require('../cf/tools/kidname.js'), m = { exports: {} };
+  new Function('window', 'module', 'exports', KN.fill(fs.readFileSync(path.join(ROOT, f), 'utf8'), KN.dummy()))(global.window, m, m.exports); return m.exports; };

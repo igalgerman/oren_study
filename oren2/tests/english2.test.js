@@ -8,7 +8,7 @@ const out = []; const ok = (c, m, extra) => out.push((c ? 'PASS ' : 'FAIL ') + m
 
 /* ======================= Part 1: pure (Node) ======================= */
 global.window = {};
-require(path.join(ROOT, 'english2.js'));
+{ const KN = require('../cf/tools/kidname.js'); new Function('window', KN.fill(fs.readFileSync(path.join(ROOT, 'english2.js'), 'utf8'), KN.dummy()))(window); }   // #791: tokens -> the dummy name
 const E = window.ENGLISH2;
 delete global.window;
 let seed = 7; E.setRng(() => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; });

@@ -3,7 +3,7 @@
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 global.window = {};
-require(path.join(ROOT, 'think-bank.js')); require(path.join(ROOT, 'think.js'));
+{ const L = require('./lib'); L.loadSrc('think-bank.js'); L.loadSrc('think.js'); }
 const C = window.THINK, B = window.THINK_BANK;
 const out = []; const ok = (c, m) => out.push((c ? 'PASS ' : 'FAIL ') + m);
 const N = +process.env.N || 400;

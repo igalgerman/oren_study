@@ -4,7 +4,7 @@
 const path = require('path'), fs = require('fs');
 const ROOT = path.resolve(__dirname, '..');
 global.window = {};
-require(path.join(ROOT, 'learn.js'));
+require('./lib').loadSrc('learn.js');
 const C = window.LEARN, K = C.core;
 const out = []; const ok = (c, m, info) => out.push((c ? 'PASS ' : 'FAIL ') + m + (!c && info ? ' — ' + info : ''));
 const N = +process.env.N || 300;
@@ -342,7 +342,7 @@ async function ui(variant) {
   await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) { } window.__fast = true; window.__noFamily = true; });
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto(L.URL); await p.waitForFunction(() => window.TAL && window.TAL.S); await L.noCoach(p);
-  if (!(await p.evaluate(() => !!window.LEARN))) { await p.addStyleTag({ path: path.join(ROOT, 'learn.css') }); await p.addScriptTag({ path: path.join(ROOT, 'learn.js') }); }   // until it is built into the page
+  if (!(await p.evaluate(() => !!window.LEARN))) { await p.addStyleTag({ path: path.join(ROOT, 'learn.css') }); await p.addScriptTag({ content: KN.fill(fs.readFileSync(path.join(ROOT, 'learn.js'), 'utf8'), KN.dummy()) }); }   // until it is built into the page
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const V = variant + ': ';
   ok(await p.evaluate(() => !!(window.TAL.ACT['ln-math'] && window.TAL.ACT['ln-paper'] && window.TAL.ACT['ln-math'].b.id === 'think' && window.TAL.dailyPool().includes('ln-math'))), V + 'registered: math training + paper task in the thinking tower');

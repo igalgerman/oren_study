@@ -155,7 +155,7 @@ for (let L = 2; L <= 5; L++) chk(avgS(L) > avgS(L - 1), `stories get longer: lev
 flush('stories: 3-10 sentences, graded, plain aligned word by word, a learning goal (#355), 2-3 questions with one answer, one about the lesson');
 /* nothing copied from the other banks */
 global.window = {}; let thinkTexts = [];
-try { require(path.join(ROOT, 'think-bank.js')); thinkTexts = window.THINK_BANK.RC.map(r => r.t); } catch (e) { }
+try { require('./lib').loadSrc('think-bank.js'); thinkTexts = window.THINK_BANK.RC.map(r => r.t); } catch (e) { }
 window.READBANK2 = R;
 const allMine = [...S.map(s => s.t), ...ST.flatMap(s => s.s)];
 allMine.forEach(t => chk(!thinkTexts.some(x => x.includes(t)) && !gapsSrc.includes(t) && !tal.includes(t), 'already in another bank: ' + t));
