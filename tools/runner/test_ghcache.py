@@ -436,6 +436,13 @@ def gated_gh(cmd):
         return 0, json.dumps({"data": {"repository": {"i8": {"comments": {"totalCount": 1, "nodes": GC}}}, "rateLimit": {"cost": 4, "remaining": 1}}})
     return fake_gh(cmd)
 assert G.gated_issues([G._flat(i) for i in OPEN]) == [8]
+# #1029: an archive issue (answered owner questions moved out of the pinned issue) carries its marker comments too, but its reactions
+# are read from the archived-reaction marker, never from reaction users: it is NOT fetched again every minute (~9 points each).
+_arch = json.loads(json.dumps(OPEN)); _arch[0]["comments"]["nodes"].append({"body": "<!-- owner-q:abcdef123456 -->\nold question", "createdAt": "2026-11-26T10:02:00Z", "author": {"login": "o"}})
+assert G.gated_issues([G._flat(i) for i in _arch]) == [8], "an archive issue with an owner-q marker is not gated (only the pinned questions issue)"
+G.RUNS.joinpath("owner_q.json").write_text(json.dumps({"issue": 99}), encoding="utf-8")
+assert G.gated_issues([G._flat(i) for i in _arch]) == [], "pinned issue not open in the list: nothing gated"
+G.RUNS.joinpath("owner_q.json").write_text(json.dumps({"issue": 8}), encoding="utf-8")
 c = G.refresh(gated_gh, now=time.time())
 assert [i["number"] for i in c["open"]] == [9, 8] and c["open"][1]["comments"] == GC and "comments_cut" not in c["open"][1], c["open"][1]
 assert c["open"][0]["comments"][0]["body"].startswith("Runner: started"), "other issues stay slim"
