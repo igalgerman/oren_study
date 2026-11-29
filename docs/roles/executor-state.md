@@ -17,3 +17,6 @@
 - After 18:23 the override ends and the governor picks the lane count again.
 - #744: stale owner_q.json pending entry (orchestrator or owner removes it, copy the file first).
 - #1233 install + screenshot task comes from the orchestrator after the fix merges.
+
+## Handover
+- Owner continues with the inspector (reports/executor-handover-to-inspector.md). 15:37 and 18:07 check results go to inspector + orchestrator, not the owner. If this session restarted, redo the pending check from that file.
