@@ -1343,11 +1343,15 @@ addEventListener('keydown',e=>{if(!paused())return;e.stopImmediatePropagation();
    page hides. A failed send puts the batch back (the newest EV.max are kept on the device, oldest dropped) until the next send: no retry loop.
    At most EV.cap events per page session (the rest are counted). Parent play (sandbox) is not logged. Every event has an id (i): #462 links
    its screenshots (shots.js) to it; they ride in the same batch. */
-const EV={k:'oren4-ev',tap:null,sid:(Math.random().toString(36).slice(2)+'0000000000').slice(0,10),n:0,cap:2000,max:600,buf:[],last:0,busy:0,drop:0,t0:Date.now(),s:'',sT:Date.now(),m:'',q:'',lv:'',qT:0,lf:0};window.__EV=EV;
-try{const o=JSON.parse(localStorage.getItem(EV.k)||'null');if(o&&Array.isArray(o.ev))EV.buf=o.ev.slice(-EV.max).map(e=>(e.osid||(e.osid=o.sid),e));}catch(e){}
+const EV={k:'oren4-ev',tap:null,sid:(Math.random().toString(36).slice(2)+'0000000000').slice(0,10),n:0,cap:2000,max:600,buf:[],last:0,busy:0,drop:0,dm:0,t0:Date.now(),s:'',sT:Date.now(),m:'',q:'',lv:'',qT:0,lf:0};window.__EV=EV;
+try{const o=JSON.parse(localStorage.getItem(EV.k)||'null');if(o&&Array.isArray(o.ev))EV.buf=o.ev.slice(-EV.max).map(e=>(e.osid||(e.osid=o.sid),e));EV.drop+=Math.max(0,o.ev.length-EV.buf.length);}catch(e){}
+/* #1072 the buffer never loses events silently: every event cut by the trim (new events or a failed send put back) is counted in EV.drop; a 'drp' marker
+   {n:new drops,tot:all drops} rides at the front of the next batch (EV.dm = drops already marked), so the count reaches the server without a session-end event.
+   A marker that is itself cut is not a drop: its n is un-marked and goes out again. */
+function evTrim(){const x=EV.buf.length-EV.max;if(x<=0)return;for(const e of EV.buf.splice(0,x)){if(e.k==='drp')EV.dm=Math.max(0,EV.dm-(e.n|0));else EV.drop++;}}
 function evSan(d){const o={};if(d&&typeof d==='object')for(const k in d){const v=d[k];if(typeof v==='number'&&isFinite(v))o[k]=Math.round(v*100)/100;else if(typeof v==='boolean')o[k]=v?1:0;else if(typeof v==='string'&&v)o[k]=v.slice(0,120);}return o;}
 function track(k,d,force){try{if(kidSave)return;if(EV.n>=EV.cap&&!force){EV.drop++;return;}EV.n++;
-  const e=Object.assign({s:EV.s,m:EV.m},evSan(d),{i:EV.n,t:Date.now(),k});if(!e.s)delete e.s;if(!e.m)delete e.m;if(k==='tap')EV.tap={s:e.s,tg:e.tg,t:e.t};EV.buf.push(e);if(EV.buf.length>EV.max)EV.buf.splice(0,EV.buf.length-EV.max);if(window.SHOTS)SHOTS.on(e);}catch(x){}}
+  const e=Object.assign({s:EV.s,m:EV.m},evSan(d),{i:EV.n,t:Date.now(),k});if(!e.s)delete e.s;if(!e.m)delete e.m;if(k==='tap')EV.tap={s:e.s,tg:e.tg,t:e.t};EV.buf.push(e);evTrim();if(window.SHOTS)SHOTS.on(e);}catch(x){}}
 /* the state an error is attached to: screen, mission, question id, level, stars */
 function evSnap(){let st=0;try{st=EV.lv&&save.s[EV.lv]!=null?save.s[EV.lv]|0:((save.tl||{})[EV.m]||{}).s|0;}catch(e){}return {s:EV.s,m:EV.m,q:EV.q,lv:EV.lv||EV.m,st};}
 const evHash=s=>{let h=5381;s=String(s);for(let i=0;i<s.length;i++)h=(h*33+s.charCodeAt(i))>>>0;return h.toString(36);};
@@ -1359,12 +1363,12 @@ function evQ(key,d){EV.q=evHash(key);EV.qT=Date.now();track('q',Object.assign({q
 function tapTooSoon(){return !!EV.qT&&Date.now()-EV.qT<D(400);}
 function evAns(ok,d){track('ans',Object.assign({q:EV.q,ok:ok?1:0,ms:EV.qT?Date.now()-EV.qT:-1},d));}
 function evKeep(){try{if(EV.buf.length)localStorage.setItem(EV.k,JSON.stringify({sid:EV.sid,ev:EV.buf}));else localStorage.removeItem(EV.k);}catch(x){}}
-function evFlush(why){try{if(!FAM.on||kidSave||!EV.buf.length)return;const hide=why==='hide';
+function evFlush(why){try{if(!FAM.on||kidSave||(!EV.buf.length&&EV.drop<=EV.dm))return;const hide=why==='hide';
   if(!hide&&(EV.busy||(why!=='sync'&&Date.now()-EV.last<(window.__logGap!=null?window.__logGap:60000))))return;
-  EV.last=Date.now();const ev=EV.buf.splice(0,200),o={fam:FAM.id,sid:EV.sid,tz:new Date().getTimezoneOffset(),ev};
+  EV.last=Date.now();const ev=EV.buf.splice(0,200);if(EV.drop>EV.dm){ev.unshift({i:++EV.n,t:Date.now(),k:'drp',n:EV.drop-EV.dm,tot:EV.drop});EV.dm=EV.drop;}const o={fam:FAM.id,sid:EV.sid,tz:new Date().getTimezoneOffset(),ev};
   /* #462: the waiting screenshots ride in this batch (on page hide only what fits the 64 KB beacon) */
   const sh=window.SHOTS?SHOTS.take(hide?6e4-JSON.stringify(o).length-500:45e4):[];if(sh.length)o.sh=sh;const body=JSON.stringify(o);
-  const back=()=>{EV.buf=ev.concat(EV.buf).slice(-EV.max);evKeep();if(sh.length)SHOTS.back(sh);};
+  const back=()=>{EV.buf=ev.concat(EV.buf);evTrim();evKeep();if(sh.length)SHOTS.back(sh);};
   if(hide&&navigator.sendBeacon){let sent=false;try{sent=navigator.sendBeacon('/api/log',new Blob([body],{type:'application/json'}));}catch(x){}if(sent)evKeep();else back();return;}
   EV.busy=1;fetch('/api/log',{method:'POST',headers:{'content-type':'application/json'},body,keepalive:!sh.length&&body.length<6e4}).then(r=>{if(!r.ok)back();else evKeep();},back).finally(()=>{EV.busy=0;});}catch(x){}}
 function evDevice(){const n=navigator,ua=n.userAgent||'',w=Math.min(screen.width||0,screen.height||0),touch=(n.maxTouchPoints|0)>0||'ontouchstart' in window;
