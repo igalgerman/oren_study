@@ -2,7 +2,7 @@
 The WHOLE recovery after a restart (planned freeze #139, or a crash), in order:
   1. clears stale .runs/*.lock files (dead pid, or taken before this boot), starts Herdr if it is not running
   2. removes finished terminals left by the restart (by address, never by name)
-  3. layout: space 'sw-factory' (control_space) holds the tabs orchestrator, inbox, inspector, executor; worker windows go to herdr_space ('sw-factory workers')
+  3. layout: space control_space holds the tabs orchestrator, inbox, inspector, executor; worker windows go to herdr_space
   4. starts orchestrator, inbox, inspector, executor when missing (same commands as the watchdog's restart check, CONTROL below)
   5. every open in-progress issue (local or cloud) whose runner is dead: a half-done merge in its worktree is reset to the pushed branch,
      in-progress is removed (ready-for-agent kept/added) so the runner restarts it; .runs/frozen is removed first
@@ -68,8 +68,10 @@ def hc_run_args(name, cwd, argv, space_id=""):
     return ["run", "--bg", "--no-parent", "--outlive-parent", "--name", name, "--cwd", cwd,
             *(["--label", f"herdr.space={space_id}"] if space_id else []), *argv]
 
-SPACE_FALLBACK = {"sw-factory": ("oren", "Oren control"), "sw-factory workers": ("oren-workers", "Oren workers"),   # #1211: new names first, old ones as fallback
-                  "oren": ("Oren control",), "oren-workers": ("Oren workers",)}                                    # #331
+_CF = tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8"))
+# #1211: the configured names first, the old ones (config control_space_old / herdr_space_old) as fallback; #331 the old names' own fallbacks
+SPACE_FALLBACK = {_CF["control_space"]: tuple(_CF["control_space_old"]), _CF["herdr_space"]: tuple(_CF["herdr_space_old"]),
+                  "oren": ("Oren control",), "oren-workers": ("Oren workers",)}
 
 def pick_space(sp, want):
     """Id of space `want` in {name: id}, else of its old name (SPACE_FALLBACK); never creates one. -> id or ''."""
@@ -274,7 +276,7 @@ def _R():
     import runner as R
     return R
 
-def control_space(R): return R.CFG.get("control_space", "sw-factory")
+def control_space(R): return R.CFG["control_space"]
 
 def spaces(R):
     try: return {s.get("name"): s.get("id") for s in json.loads(R.run([R.HERDR_APP, "ls"], timeout=30)[1]).get("spaces", [])}
@@ -440,7 +442,7 @@ def main():
             if herdr_up(): return
     if "--open" in sys.argv:                          # #25: tools/orchestrator.cmd
         for l in open_oren(dict(herdr_up=herdr_up, start_herdr=start_herdr, terminals=terminals, spaces=lambda: spaces(R),
-                                control_space=control_space(R), worker_space=R.CFG.get("herdr_space", "sw-factory workers"),
+                                control_space=control_space(R), worker_space=R.CFG["herdr_space"],
                                 start=lambda name, sid: start_control(R, name, sid))) or ["everything was running"]:
             print(l)
         return 0
@@ -473,7 +475,7 @@ def main():
         with R.FileLock("recover"):
             recover(dict(runs=R.RUNS, alive=R.pid_alive, boot=boot_time(), cleared=cleared, herdr_up=herdr_up, start_herdr=start_herdr,
                          terminals=terminals, rm=lambda a: R.hc("rm", a, timeout=30), spaces=lambda: spaces(R),
-                         control_space=control_space(R), worker_space=R.CFG.get("herdr_space", "sw-factory workers"),
+                         control_space=control_space(R), worker_space=R.CFG["herdr_space"],
                          start=lambda name, sid: start_control(R, name, sid), issues=issues, where=R.where_of,
                          lock_held=lambda n: R.FileLock(f"issue-{n}").held_by_other(), reset_merge=reset_merge,
                          relabel=lambda n: R.set_labels(n, add=["ready-for-agent"], remove=["in-progress"]),
