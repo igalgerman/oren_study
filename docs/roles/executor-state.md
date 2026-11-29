@@ -22,3 +22,4 @@
 - Owner continues with the inspector (reports/executor-handover-to-inspector.md). 15:37 and 18:07 check results go to inspector + orchestrator, not the owner. If this session restarted, redo the pending check from that file.
 - 15:37 check done: starts ok (#653, #1247 merged, #653 again), week 19%, sent to inspector + orchestrator. Only the 18:07 check is left.
 - Inspector: send the 18:07 result to the orchestrator promptly; per inspector the owner approved 1 lane to 08:00 only if clean, to be applied before 18:23 (orchestrator applies).
+- 18:07 check done: not clean (orchestrator 180k), rest clean; sent to orchestrator + inspector; waiting for a TASK to refresh orchestrator. Override ends 18:23.
