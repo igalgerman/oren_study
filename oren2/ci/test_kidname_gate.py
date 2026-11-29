@@ -1,7 +1,7 @@
 # #791 the deploy gate (kidname_gate.py) on small fixture pages: the sentence list ignores comments, the record binds while
 # the source is the recorded one, a changed sentence or nikud stops the deploy, the dummy name or a token in a real build
 # always stops it; and the real record exists. Run: python3 oren2/ci/test_kidname_gate.py
-import json, pathlib, sys
+import json, os, pathlib, sys
 G = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(G / "ci")); sys.path.insert(0, str(G))
 import kidname as K, kidname_gate as Q
@@ -38,4 +38,10 @@ for l in (Q.check(dummy, DW, real.replace("זִיבוֹ", "זיבו"), WORKER, F
 # the record #791 wrote: both hashes, and its src is the committed dummy build (until the sentences change)
 R = json.loads(Q.RECORD.read_text(encoding="utf-8"))
 assert len(R["src"]) == 64 and len(R["real"]) == 64 and R["src"] != R["real"]
+# while #791 is still its own PR, a main merge that moves a page or worker sentence must fail here (secret-free), not make the
+# first deploy skip the byte compare in silence; after the merge a later PR may change sentences (the gate's fallback)
+if os.environ.get("GITHUB_HEAD_REF") == "lane/791":
+    page = (G / "index.html").read_text(encoding="utf-8")
+    assert R["src"] == Q.sentence_hash(page, Q.build_dummy_worker(), K.dummy()), \
+        "kidname_gate.json src is stale (a main merge moved a sentence): record src and real again (#791)"
 print("ok: kid-name deploy gate")
