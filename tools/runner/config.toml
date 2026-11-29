@@ -21,7 +21,8 @@ freeze_usage_sample = true     # #1269: while frozen the watchdog adds a usage s
 governor_floor = 1              # #1134/#1260: while work is ready the lane count never ends below this by day (last step); 0 at night 23-07 Israel when over the weekly budget (governor_night_zero = false turns that off); the week hard stops still apply
 governor_week_stop = 97         # #698 owner 28 Nov: week at/above this %: no new run (runs in flight finish) until the weekly reset
 ai_governor = true              # #1137 break-glass: false = no AI overlay on the lane plan (the core plan + your --lanes-mode override alone)
-express_lanes = 4               # #72: extra lanes for issues labelled express (owner-approved), on top of the local + remote lanes (26 Nov: 2; owner 28 Nov #918: 4, speed)
+express_lanes = 4               # #72: extra lanes for break-glass express issues (#1261), on top of the local + remote lanes (26 Nov: 2; owner 28 Nov #918: 4, speed)
+express_break_glass = ["P0"]      # #1261: express issues count inside the governor lane number; only an express issue with one of these labels gets the extra express lane and may start at 0 lanes / on a stop (empty list = none)
 max_core = 8                    # owner 28 Nov (#950): first keep 5 (#828), then "Yes, 8" in the chat
 model_start_limit = 10          # #1259: model starts per issue (all restart paths, kept on disk); at the limit: parked (blocked + manual) + one alarm; 0 = off
 merge_ok_hold = true            # #1259: a PR waiting for the owner's merge-OK is held for its head (no retry loop); false = the old retry next pass

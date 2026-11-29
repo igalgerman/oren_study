@@ -208,9 +208,13 @@ ch = R.select(busy + queued + [can], 8, 1, 2)
 assert [i["number"] for i in ch] == [401], ch
 assert [(i["number"], w) for i, w in R.assign_where(ch, 0, 8, 0, 8)] == [(401, "remote")], "all lanes busy: the express slot"
 assert [i["number"] for i in R.select(queued + [can], 8, 1, 2)][0] == 401, "ahead of queued work"
+# #1261: with the config break-glass rule (only P0 express gets the extra lane) the canary keeps its own lane, also at 0 lanes
+assert [i["number"] for i in R.select(busy + [can], 8, 1, 4, 0, R.BREAK_GLASS)] == [401], "canary: extra lane under break-glass"
+assert [i["number"] for i in R.select([can], 0, 1, 4, 0, R.BREAK_GLASS)] == [401], "canary: starts at 0 lanes"
+assert R.stop_filter([can], {"stop": True, "pct": 95}, R.BREAK_GLASS) == []
 # the canary never runs while the governor says STOP (an owner 'express' still does, #269)
 assert R.stop_filter([can], {"stop": True, "pct": 95}) == []
-assert R.stop_filter([{"number": 9, "labels": ["express"]}], {"stop": True, "pct": 95}) != []
+assert R.stop_filter([{"number": 9, "labels": ["express", "P0"]}], {"stop": True, "pct": 95}) != []
 assert R.stop_filter([can], {"stop": False, "pct": 50}) == [can]
 # ... and its 'start' clock waits while STOP holds it: no false 'start missed deadline'
 gh, st, said[:] = GH(), {}, []
