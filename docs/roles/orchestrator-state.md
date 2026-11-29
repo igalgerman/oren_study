@@ -38,3 +38,7 @@
 - no-automerge / owner-merge: merge.py checks the owner merge-OK; do not remove labels.
 - Do not edit .runs/owner_q.json or governor state by hand.
 - Never write the kid's real name in code or GitHub text.
+
+## 15:25 RESUMED (owner, in the executor chat)
+- Executor did --lanes-mode 1 --for 3h + unfreeze. Session crons (die on refresh, recreate then): +1h 29 Nov 16:25 (0d65d534), +3h 18:25 (6db8ba41); tasks: starts, ai_ready.json/governor, no false alarm, week meter (19% at start, >=22% add none, tell inspector), then #1218->#1222->#1223.
+- config.toml observer override NOT undone: auto-mode classifier denied it; ask the owner.
