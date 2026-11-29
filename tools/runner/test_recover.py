@@ -235,6 +235,32 @@ assert rc.missing_control(LIVE + [SHELL]) == ["inspector"] and rc.missing_contro
 W.R.RUNS = Path(tempfile.mkdtemp(prefix="ctl-")); calls.clear()
 W.check_control(LIVE + [SHELL], now=7000); assert starts() == [], calls            # first tick: grace
 W.check_control(LIVE + [SHELL], now=7030); assert starts() == [("start", "inspector")] and ("rm", "t:5") in calls, calls
+# #1206: a bare shell tab named like the role keeps the name (hc rm does not remove a live tab): kill it by address, check, then start
+live_tabs = {"t:8": "executor"}
+def fake_hc(*a, **k):
+    calls.append(a)
+    if a[0] == "kill": live_tabs.pop(a[1], None)           # rm alone leaves a live tab (the bug)
+    if a[:2] == ("ls", "--all"): return 0, json.dumps({"terminals": [{"address": x, "state": "live"} for x in live_tabs]})
+    return 0, ""
+old_hc = W.R.hc; W.R.hc = fake_hc
+SH2 = {"name": "executor", "state": "live", "address": "t:8", "agent": "pwsh.exe"}
+W.R.RUNS = Path(tempfile.mkdtemp(prefix="ctl-")); calls.clear()
+l3 = [T("orchestrator", "live", "t:1"), T("inbox", "live", "t:2"), INS]
+W.check_control(l3 + [SH2], now=9100); W.check_control(l3 + [SH2], now=9130)
+assert "t:8" not in live_tabs and ("kill", "t:8") in calls and starts() == [("start", "executor")], (live_tabs, calls)
+# the tab cannot be removed / the start fails -> ONE alarm line with the reason
+alarms = []; old_alarm = W.alarm; W.alarm = lambda rule, subj, text, **k: alarms.append((rule, subj, text))
+rc.start_control = lambda R, name, sid=None: (setattr(rc.start_control, "last_out", "error name_taken"), 1)[1]
+live_tabs.update({"t:8": "executor"}); fake_kill = fake_hc
+W.R.hc = lambda *a, **k: (0, json.dumps({"terminals": [{"address": "t:8", "state": "live"}]})) if a[:2] == ("ls", "--all") else (calls.append(a), (0, ""))[1]
+W.R.RUNS = Path(tempfile.mkdtemp(prefix="ctl-")); calls.clear()
+W.check_control(l3 + [SH2], now=9100); W.check_control(l3 + [SH2], now=9130)
+assert len(alarms) == 1 and alarms[0][0] == "CONTROL-START-FAILED" and "executor" in alarms[0][2] and "name_taken" in alarms[0][2] and "t:8" in alarms[0][2], alarms
+# a live claude tab (any way of naming it) is a live role, never 'closed'
+for t in ({"name": "", "state": "live", "status": "idle", "labels": ["name=inbox"]}, {"name": "", "state": "live", "address": "t:36", "argv": ["claude", "--remote-control", "oren-inbox"]},
+          {"name": "inbox", "state": "live", "address": "t:36", "agent": "claude"}):
+    assert "inbox" not in rc.missing_control([T("orchestrator", "live", "t:1"), t, INS, T("executor", "live", "t:3")]), t
+W.R.hc = old_hc; W.alarm = old_alarm
 # #863: role files live in the repo; ensure_handoff creates the live file only when missing
 repo = Path(__file__).resolve().parents[2]
 assert "docs/roles/EXECUTOR.md" in rc.EXECUTOR_PROMPT and (repo / "docs/roles/EXECUTOR.md").is_file()

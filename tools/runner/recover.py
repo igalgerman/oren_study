@@ -297,7 +297,17 @@ def start_control(R, name, space_id=None):
             handoff._log(R.RUNS, changed); print(changed)
     rc, out = R.hc(*hc_run_args(name, cwd, argv, space_id), timeout=60)
     print(name, out.strip()[:200])
+    start_control.last_out = (out or "").strip()[:200]     # #1206: the watchdog's alarm names the reason
     return rc
+start_control.last_out = ""
+
+def clear_tab(hc, addr):
+    """#1206: really remove a control tab BY ADDRESS. A live shell tab survives `hc rm` and keeps the role name (name_taken), so it is
+    unkeep'd and killed first, then removed; the result is checked by looking at `hc ls --all` again. hc(*args)->(rc, out). -> True when gone"""
+    hc("keep", addr, "--off"); hc("kill", addr); hc("rm", addr)
+    try: rows = json.loads((hc("ls", "--all", "--json")[1] or "").strip().splitlines()[-1]).get("terminals", [])
+    except (ValueError, IndexError, AttributeError): return True       # cannot look: do not block the start, its rc tells
+    return not any(t.get("address") == addr and t.get("state") == "live" for t in rows)
 
 def record_session(runs, role, session, cwd, now=None, model=None):
     """#924: .runs/control_sessions.json {role: {session, cwd, started}} so the watchdog knows each role's transcript.
