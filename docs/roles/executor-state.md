@@ -20,3 +20,4 @@
 
 ## Handover
 - Owner continues with the inspector (reports/executor-handover-to-inspector.md). 15:37 and 18:07 check results go to inspector + orchestrator, not the owner. If this session restarted, redo the pending check from that file.
+- 15:37 check done: starts ok (#653, #1247 merged, #653 again), week 19%, sent to inspector + orchestrator. Only the 18:07 check is left.
