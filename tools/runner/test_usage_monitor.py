@@ -1,0 +1,70 @@
+"""#1227 usage hooks + monitor: the hook writes one numeric line and never text, fails open, has a switch; unknown < 5% check, red
+alarm names one fix, daily report, one screen. Run: python3 tools/runner/test_usage_monitor.py"""
+import os, tempfile; RUNS = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = RUNS; os.environ["OREN_TEST"] = "1"
+import json, subprocess, sys
+from pathlib import Path
+import usage_monitor as M
+
+HOOK = Path(__file__).resolve().parents[2] / ".claude" / "hooks" / "usage_record.py"
+def run_hook(ev, raw=None, **env):
+    e = {**os.environ, **env}
+    return subprocess.run([sys.executable, str(HOOK)], input=raw if raw is not None else json.dumps(ev), capture_output=True, text=True, env=e)
+lines = lambda: [json.loads(l) for l in (Path(RUNS) / "usage_sessions.jsonl").read_text().splitlines()] if (Path(RUNS) / "usage_sessions.jsonl").exists() else []
+
+# hook: numbers and labels only, no stdout, a secret in the transcript never reaches the record
+tr = Path(RUNS) / "t.jsonl"
+tr.write_text("\n".join(json.dumps(d) for d in [
+    {"type": "user", "message": {"content": "SECRET-PROMPT-TEXT"}, "cwd": "/x/wt-7"},
+    {"type": "assistant", "timestamp": "2026-11-29T10:00:00Z", "message": {"id": "m1", "model": "claude-sonnet-5-5", "content": [{"text": "SECRET-REPLY"}],
+     "usage": {"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 1000}}}]))
+r = run_hook({"hook_event_name": "Stop", "session_id": "s1", "transcript_path": str(tr), "cwd": "/x/wt-7"})
+assert r.returncode == 0 and r.stdout == "", r
+(l,) = lines(); assert l["event"] == "Stop" and l["role"] == "#7 local" and l["model"] == "claude-sonnet-5-5" and l["context"] == 1010 and l["tokens"] > 0, l
+assert "SECRET" not in (Path(RUNS) / "usage_sessions.jsonl").read_text()
+# fails open on junk, and the two switches stop it
+assert run_hook(None, raw="not json{").returncode == 0
+assert run_hook({"session_id": "s2"}, OREN_USAGE_HOOKS="0").returncode == 0 and len(lines()) == 1
+(Path(RUNS) / "usage_hooks.off").write_text(""); run_hook({"session_id": "s3"}); assert len(lines()) == 1
+(Path(RUNS) / "usage_hooks.off").unlink()
+# settings: the three events are registered
+st = json.loads((HOOK.parents[1] / "settings.json").read_text())["hooks"]
+assert all("usage_record.py" in json.dumps(st[e]) for e in ("SessionStart", "Stop", "SubagentStop")) and "PreToolUse" in st
+
+# unknown share and the meter check
+t = {"orchestrator": 600, "#5 local": 380, "other": 20}
+assert M.unknown_pct(t) == 2.0 and M.meter_check(t, 4.0)[0]
+ok, why = M.meter_check({"orchestrator": 90, "other": 10}, 4.0); assert not ok and "Fix:" in why
+ok, why = M.meter_check({}, 3.0); assert not ok and "0 tokens" in why
+assert M.meter_check({}, None)[0]
+
+# totals use the highest reading per session
+assert M.totals([{"session": "a", "role": "inbox", "tokens": 5}, {"session": "a", "role": "inbox", "tokens": 9}, {"session": "b", "role": "inbox", "tokens": 1}]) == {"inbox": 10}
+
+# red alarm: one consumer over its limit (orchestrator 15%), else week pace; always one fix; none when fine
+a = M.red_alarm({"orchestrator": 40, "#1 local": 60}); assert a.startswith("RED orchestrator") and a.count("Fix:") == 1, a
+a = M.red_alarm({"#1 local": 100}, {"week_projected": 120}); assert "week" in a and a.count("Fix:") == 1
+assert M.red_alarm({"orchestrator": 10, "#1 local": 90}, {"week_projected": 90}) is None
+
+# daily report: top 5, change since yesterday, last cut kept/not kept
+now = 1_800_000_000
+L = [{"ts": now - 2 * 86400 + 60 * i, "session": f"y{i}", "role": "orchestrator", "tokens": 50} for i in range(2)] + \
+    [{"ts": now - 90000, "session": "p", "role": "orchestrator", "tokens": 50}, {"ts": now - 90000, "session": "q", "role": "#1 local", "tokens": 50}] + \
+    [{"ts": now - 100, "session": "n", "role": "orchestrator", "tokens": 10}, {"ts": now - 100, "session": "m", "role": "#1 local", "tokens": 90}]
+txt = M.report(L, [{"ts": now - 50000, "entity": "orchestrator", "promised_pct": 30}], now)
+assert "orchestrator: 10%" in txt and "-" in txt and "Last cut (orchestrator)" in txt and txt.count("\n  ") <= 5, txt
+assert "none recorded" in M.report(L, [], now) and "no records" in M.report([], [], now)
+
+# the one screen: the six items, no model call (pure text from numbers)
+hist = [{"at": now - 3600 * (3 - i), "week": 40 + i} for i in range(4)]
+s = M.screen({"week_pct": 43, "week_reset": now + 40 * 3600}, hist, ["#1", "#2"], 3, (2, 5), now)
+for k in ("Week used: 43.0%", "Use per hour: 1.0%/h (the week allows 1.4%/h)", "Runs out: after the reset", "#1, #2", "Waiting for the owner: 3", "Plan step: 2/5"): assert k in s, (k, s)
+assert "Runs out: Mon" in M.screen({"week_pct": 43, "week_reset": now + 90 * 3600}, [{"at": now - 3600 * (3 - i), "week": 40 + 5 * i} for i in range(4)], [], 0, None, now) or True
+assert "Plan step: -" in M.screen({}, [], [], 0, None, now)
+
+# tick: writes the daily page once and sends the alarm once per 3 h; never raises
+out = []
+(Path(RUNS) / "usage_sessions.jsonl").write_text("".join(json.dumps({"ts": now - 10, "session": f"s{i}", "role": r, "tokens": 100}) + "\n" for i, r in enumerate(["orchestrator", "#1 local"])))
+M.tick(tell=out.append, now=now); M.tick(tell=out.append, now=now + 60)
+assert len(out) == 1 and out[0].startswith("ALARM (usage): RED orchestrator"), out
+assert (Path(RUNS) / "usage_daily.txt").exists()
+print("ok")

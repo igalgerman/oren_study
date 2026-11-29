@@ -1268,6 +1268,7 @@ def usage_tick():
     if time.time() - _usage["last"] < 1800: return
     _usage["last"] = time.time()
     import usage_entities; importlib.reload(usage_entities); usage_entities.tick(tell, log, alarm=alarm, terminals=windows())
+    import usage_monitor; importlib.reload(usage_monitor); usage_monitor.tick(tell, log, alarm=alarm)      # #1227: hook records, daily page, red alarm
 
 def live_idle_data():
     """#1067: (ready issues, busy lanes now, lanes) from the gh cache and the lane config; None when GitHub cannot be read. Never a pass output line."""

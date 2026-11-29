@@ -1,0 +1,154 @@
+"""#1227 usage monitoring from the hook records (.claude/hooks/usage_record.py -> .runs/usage_sessions.jsonl). No model calls.
+Pure functions: totals() per role (a session counts by its highest token reading: a Stop line carries the total so far),
+unknown_pct(), meter_check() (hook total vs the account week meter), red_alarm() (ONE alarm naming ONE fix), report() (daily page:
+top 5, change since yesterday, did the last cut save what it promised), screen() (the one-screen view).
+The cut log .runs/usage_cuts.jsonl ({ts, entity, promised_pct}) is appended by record_cut() whenever a cut is made.
+Usage: python3 usage_monitor.py [screen|report|alarm]"""
+import json, os, sys, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
+UNKNOWN_MAX = 5.0       # % of tokens that may be 'other' (acceptance: under 5%)
+DAY = 86400
+FIX = {"consumer": "that session loops or carries too much: hand it off and restart it fresh (usage_entities FIX per role)",
+       "pace": "lower governor_ceiling or park low-priority issues (runner.py --lanes-mode save)"}
+
+def jsonl(name, since=0):
+    out = []
+    try:
+        for l in (RUNS / name).read_text(encoding="utf-8").splitlines():
+            try: d = json.loads(l)
+            except ValueError: continue
+            if isinstance(d, dict) and d.get("ts", d.get("at", 0)) >= since: out.append(d)
+    except OSError: pass
+    return out
+
+def session_tokens(lines):
+    """pure: records -> {session: (role, tokens)}; tokens = the largest reading of the session (readings only grow)."""
+    s = {}
+    for r in lines:
+        sid = r.get("session") or "?"
+        role, tok = s.get(sid, (r.get("role") or "other", 0))
+        s[sid] = (r.get("role") or role, max(tok, r.get("tokens") or 0))
+    return s
+
+def totals(lines):
+    """pure: -> {role: tokens}."""
+    t = {}
+    for role, tok in session_tokens(lines).values(): t[role] = t.get(role, 0) + tok
+    return t
+
+def unknown_pct(t):
+    tot = sum(t.values())
+    return 100.0 * sum(v for k, v in t.items() if k in ("other", "", "unknown")) / tot if tot else 0.0
+
+def meter_check(t, week_burn):
+    """pure: hook total vs the week meter movement over the same period -> (ok, text). The meter moved but no token was recorded = the
+    hooks are silent; unknown share over the limit = attribution is broken. Both name a fix."""
+    tot, u = sum(t.values()), unknown_pct(t)
+    if week_burn and week_burn > 0.5 and tot == 0:
+        return False, f"week meter moved {week_burn:.1f}% but the hooks recorded 0 tokens. Fix: check .claude/settings.json hooks and OREN_USAGE_HOOKS"
+    if u >= UNKNOWN_MAX:
+        return False, f"{u:.1f}% of the tokens are 'unknown' (limit {UNKNOWN_MAX:.0f}%). Fix: record the control session ids (recover.record_session)"
+    per = f", {tot / week_burn / 1000:.0f}k tokens per week-%" if week_burn and week_burn > 0 else ""
+    return True, f"{tot / 1000:.0f}k tokens, unknown {u:.1f}%{per}"
+
+def red_alarm(t, gv=None, limits=None):
+    """pure: -> ONE alarm text or None. First a consumer over its limit (share of the recorded tokens), else the week pace over sustainable."""
+    import usage_entities as UE
+    lim, tot = limits or UE.LIMITS, sum(t.values()) or 1
+    for role, tok in sorted(t.items(), key=lambda kv: -kv[1]):
+        key = "control" if role in UE.CONTROL and role not in lim else role
+        if key in lim and 100.0 * tok / tot > lim[key]:
+            return f"RED {role} uses {100.0 * tok / tot:.0f}% of the tokens (limit {lim[key]:.0f}%). Fix: {UE.FIX.get(key, FIX['consumer'])}"
+    wp = (gv or {}).get("week_projected")
+    if wp is not None and wp >= 100: return f"RED the week is projected at {wp:.0f}% before the reset. Fix: {FIX['pace']}"
+    return None
+
+def record_cut(entity, promised_pct, now=None):
+    """append one cut: `entity` was cut and promised to save `promised_pct` points of the recorded tokens."""
+    try:
+        RUNS.mkdir(exist_ok=True)
+        with open(RUNS / "usage_cuts.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps({"ts": int(now or time.time()), "entity": entity, "promised_pct": promised_pct}) + "\n")
+    except OSError: pass
+
+def shares(t):
+    tot = sum(t.values()) or 1
+    return {k: 100.0 * v / tot for k, v in t.items()}
+
+def report(lines, cuts, now=None):
+    """pure: the daily one-page text from all records of the last 48 h."""
+    now = now or time.time()
+    today = totals([r for r in lines if r.get("ts", 0) >= now - DAY])
+    before = totals([r for r in lines if now - 2 * DAY <= r.get("ts", 0) < now - DAY])
+    st, sb = shares(today), shares(before)
+    out = ["USAGE DAILY (share of recorded tokens)", "Top 5:"]
+    for role, p in sorted(st.items(), key=lambda kv: -kv[1])[:5]:
+        out.append(f"  {role}: {p:.0f}% ({today[role] / 1000:.0f}k tok), change since yesterday {p - sb.get(role, 0):+.0f} pts")
+    if not st: out.append("  no records")
+    if cuts:
+        c = max(cuts, key=lambda c: c["ts"])
+        pre = totals([r for r in lines if c["ts"] - DAY <= r.get("ts", 0) < c["ts"]]); post = totals([r for r in lines if r.get("ts", 0) >= c["ts"]])
+        got = shares(pre).get(c["entity"], 0) - shares(post).get(c["entity"], 0)
+        out.append(f"Last cut ({c['entity']}): promised {c['promised_pct']:.0f} pts, saved {got:.0f} pts -> {'YES' if got >= 0.8 * c['promised_pct'] else 'NO'}")
+    else: out.append("Last cut: none recorded")
+    return "\n".join(out)
+
+def screen(gv, hist, running, waiting, plan, now=None):
+    """pure: the one screen. gv = governor.json, hist = usage_hist samples, running = [names], waiting = int, plan = (x, y) or None."""
+    now = now or time.time()
+    W, reset = gv.get("week_pct"), gv.get("week_reset")
+    rows = [h for h in hist if isinstance(h.get("week"), (int, float)) and now - h.get("at", 0) <= 3 * 3600]
+    rate = None
+    if len(rows) >= 2:
+        rows.sort(key=lambda h: h["at"]); span = (rows[-1]["at"] - rows[0]["at"]) / 3600
+        if span > 0 and rows[-1]["week"] >= rows[0]["week"]: rate = (rows[-1]["week"] - rows[0]["week"]) / span
+    allowed = (100 - W) / ((reset - now) / 3600) if W is not None and reset and reset > now else None
+    out_day = "-"
+    if W is not None and rate:
+        out_day = "after the reset" if reset and W + rate * (reset - now) / 3600 < 100 else time.strftime("%a %d %b %H:%M", time.localtime(now + (100 - W) / rate * 3600))
+    f = lambda v, u="": "-" if v is None else f"{v:.1f}{u}"
+    return "\n".join([f"Week used: {f(W, '%')}", f"Use per hour: {f(rate, '%/h')} (the week allows {f(allowed, '%/h')})",
+                      f"Runs out: {out_day}", f"Running now: {', '.join(running) if running else 'nothing'}",
+                      f"Waiting for the owner: {waiting}", f"Plan step: {f'{plan[0]}/{plan[1]}' if plan else '-'}"])
+
+def tick(tell=print, log=print, now=None, alarm=None):
+    """Watchdog hook (from usage_tick, every 30 min): the red alarm (once per 3 h), the daily page .runs/usage_daily.txt (once a day),
+    the checked total. Never raises, never calls a model."""
+    now = now or time.time()
+    try:
+        lines = jsonl("usage_sessions.jsonl", now - 2 * DAY)
+        t = totals([r for r in lines if r["ts"] >= now - DAY])
+        st = _read("usage_monitor.json", {})
+        ok, why = meter_check(t, None)
+        a = red_alarm(t, _read("governor.json", {})) or (None if ok or not lines else "RED hooks: " + why)
+        if a and now - st.get("alarm_at", 0) >= 3 * 3600:
+            st["alarm_at"] = now
+            if alarm: alarm("USAGE-HOOKS", "", "ALARM (usage): " + a)
+            else: tell("ALARM (usage): " + a)
+        if now - st.get("daily_at", 0) >= DAY:
+            st["daily_at"] = now; (RUNS / "usage_daily.txt").write_text(report(lines, jsonl("usage_cuts.jsonl"), now), encoding="utf-8")
+        RUNS.mkdir(exist_ok=True); (RUNS / "usage_monitor.json").write_text(json.dumps(st), encoding="utf-8")
+    except Exception as e: log(f"usage monitor: {e!r}")
+
+def _read(name, default):
+    try: return json.loads((RUNS / name).read_text(encoding="utf-8"))
+    except (OSError, ValueError): return default
+
+def live_screen(now=None):
+    """reads the local files only (governor.json, usage_hist, freeze.json for what runs, owner_todo.json, plan.json {step, total})."""
+    gv, plan = _read("governor.json", {}), _read("plan.json", {})
+    todo = _read("owner_todo.json", {})
+    items = todo.get("items", todo) if isinstance(todo, dict) else todo
+    waiting = sum(1 for i in (items.values() if isinstance(items, dict) else items) if isinstance(i, dict) and i.get("status") == "open")
+    running = sorted(f"#{k}" for k in _read("freeze.json", {}))
+    return screen(gv, jsonl("usage_hist.jsonl"), running, waiting, (plan["step"], plan["total"]) if "step" in plan and "total" in plan else None, now)
+
+if __name__ == "__main__":
+    cmd, now = (sys.argv[1] if len(sys.argv) > 1 else "screen"), time.time()
+    lines = jsonl("usage_sessions.jsonl", now - 2 * DAY)
+    if cmd == "report": print(report(lines, jsonl("usage_cuts.jsonl"), now))
+    elif cmd == "alarm":
+        t = totals([r for r in lines if r["ts"] >= now - DAY]); print(red_alarm(t, _read("governor.json", {})) or "no alarm"); print(meter_check(t, None)[1])
+    else: print(live_screen(now))
