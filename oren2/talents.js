@@ -1447,6 +1447,12 @@ function pickOther(dm){const d=T.dailyEnsure(),n0=d.t.length;choose(dm,null,1);i
   let k=d.t.findIndex((x,i)=>i>=n0&&mine(x));if(k<0)k=n0;const at=Math.max(d.bs|0,d.done.findIndex(x=>!x));
   if(at>=0&&at<k){const id=d.t.splice(k,1)[0];d.done.splice(k,1);d.t.splice(at,0,id);d.done.splice(at,0,0);k=at;}
   O.persist();sfx.ok(2);runStep(k);}
+/* #834 a mission picked on the topic-switch screen: put first among the open steps of today's path and run it as a path step */
+function pathFirst(id){const d=T.dailyEnsure();if(id!=='math'&&!ACT[id])return;if(T.S().set.noDaily){if(id==='math')O.showMap();else ACT[id].run(O.showMap);return;}
+  let at=d.done.findIndex((x,i)=>!x&&i>=(d.bs|0));if(at<0)at=d.t.length;
+  const k=d.t.findIndex((x,i)=>x===id&&!d.done[i]);if(k>=0){d.t.splice(k,1);d.done.splice(k,1);if(k<at)at--;}
+  d.t.splice(at,0,id);d.done.splice(at,0,0);O.persist();runStep(at);}
+T.pathFirst=pathFirst;
 /* "something else": a few big tiles (math, the doors, together time); a door drills down to its buildings */
 const SAYOTHER='בְּחַר מַשֶּׁהוּ, וּמַתְחִילִים אוֹתוֹ מִיָּד!';
 function other(gr){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap());/* #356: a plain function, so the top bar shows the back arrow (not the home icon), like every screen */O.hud('');const say=SAYOTHER;const s=$('#sTal');s.innerHTML='';
@@ -1484,7 +1490,7 @@ let scrN=0;O.on('screen',()=>{scrN++;});
 function nextStep(){const d=T.dailyEnsure(),left=T.limLeft?T.limLeft():null;
   if(T.S().set.noDaily||d.done.every(Boolean)||(left&&left.min<=0)){O.showMap();return;}
   const go=()=>{const k=T.dailyEnsure().done.findIndex(x=>!x);if(k<0)O.showMap();else runStep(k);};
-  const H=T.health;if(!H||!H.check){go();return;}H.check();if(!H.blocking()){go();return;}
+  const H=T.health;if(!H||!H.check){go();return;}if(H.endNow)H.endNow();H.check();if(!H.blocking()){go();return;}
   const s0=scrN;let calm=0;const iv=setInterval(()=>{if(scrN!==s0){clearInterval(iv);return;}if(H.blocking()){calm=0;return;}if(++calm>=3){clearInterval(iv);go();}},250);}
 T.nextStep=nextStep;
 /* the day's story is the Mixer chase of story.js (#386): the save keeps chapter + scene, not the date */
