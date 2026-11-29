@@ -81,6 +81,54 @@ with tempfile.TemporaryDirectory() as t:
     assert e.refreshed == ["orchestrator"], "two roles due -> one per tick"
     e.sf.write_text("{}", encoding="utf-8"); e.run(NOW + 1); assert e.refreshed == ["orchestrator", "inbox"] or e.refreshed == ["orchestrator", "orchestrator"]
     e = due_env(); e.run(NOW); e2 = Env(setup(tokens=1000)); e2.run(NOW); assert not e2.refreshed, "short context"
+    # ---- #1213: a busy session that never goes quiet: the log names the blocker; over the limit 30+ min = refresh at the next turn end
+    e = Env(setup(owner_min_ago=5)); e.run(NOW - 3000)
+    assert any("not refreshed: screen changed lately" in l and "inspector" in l for l in e.logs), "the blocking reason is logged per role"
+    n = len(e.logs); e.run(NOW - 2990); assert len(e.logs) == n, "the same reason is logged once"
+    e = Env(setup(owner_min_ago=25), ms=60000); e.run(NOW - 3000)
+    for i in range(0, 1700, 60): e.screen = f"redraw {i}"; e.run(NOW - 2900 + i)
+    assert not e.refreshed, "over the limit < 30 min: still waits for a still screen + owner quiet"
+    for i in range(0, 1500, 60): e.screen = f"redraw {i}"; e.run(NOW - 1200 + i)
+    assert e.refreshed and set(e.refreshed) == {"inspector"}, "over the limit 30+ min: refreshed although the screen keeps redrawing"
+    e = Env(setup(owner_min_ago=25), state="working"); e.run(NOW - 3000)
+    for i in range(0, 2600, 60): e.screen = f"r{i}"; e.run(NOW - 2900 + i)
+    assert not e.refreshed, "never mid-turn, however long over the limit"
+    e = Env(setup(owner_min_ago=25), busy="a background task is running"); e.run(NOW - 3000)
+    for i in range(0, 2600, 60): e.screen = f"r{i}"; e.run(NOW - 2900 + i)
+    assert not e.refreshed, "never a busy session"
+    # ---- #1213: an owner-facing role over the limit 30+ min: ONE Telegram line first, the refresh at a later tick; other roles are not announced
+    def owner_env(role, tg_ret=7):
+        e = Env(setup(owner_min_ago=25, roles=(role,)), ms=60000, roles=(role,)); e.tgs = []; e.sf = runs / f"own-{role}-{tg_ret}.json"
+        def tg(text): e.tgs.append((text, len(e.refreshed))); return tg_ret
+        orig = e.d
+        e.d = lambda now: {**orig(now), "tg": tg}
+        e.run(NOW - 3000)
+        for i in range(0, 1700, 60): e.screen = f"redraw {i}"; e.run(NOW - 2900 + i)
+        assert not e.refreshed and not e.tgs, "under 30 min: no line, no refresh"
+        for i in range(0, 1500, 60): e.screen = f"redraw {i}"; e.run(NOW - 1200 + i)
+        return e
+    e = owner_env("inspector")
+    assert len(e.tgs) == 1 and e.tgs[0][1] == 0, "the owner is told exactly once, before the refresh"
+    assert e.refreshed and set(e.refreshed) == {"inspector"}, "and the refresh follows"
+    assert any("told the owner inspector restarts fresh" in l and "sent id=7" in l for l in e.logs)
+    ti = next(i for i, l in enumerate(e.logs) if "told the owner inspector" in l); ri = next(i for i, l in enumerate(e.logs) if "refreshed inspector" in l)
+    assert ti < ri, "the line is logged before the refresh"
+    e = owner_env("inspector", tg_ret=0); assert len(e.tgs) == 1 and any("NOT sent" in l for l in e.logs), "a failed send is logged, not retried every tick"
+    e = owner_env("executor"); assert not e.tgs and set(e.refreshed) == {"executor"}, "not owner-facing: refreshed, no owner line"
+
+    # ---- #1213: the CONTEXT-OVER alarm reaches the owner: the Telegram result is logged; not sent -> a loud second alarm
+    def over(tg):
+        al, lg = [], []
+        r = H.over_alarm("inspector", "inspector context over 150k for 31 min, not refreshed", tg, lambda rule, subj, text, info=False: al.append((rule, subj, text, info)), lg.append)
+        return r, al, lg
+    r, al, lg = over(lambda text: 42)
+    assert r == 42 and lg == ["handoff: CONTEXT-OVER inspector telegram sent id=42"] and [a[0] for a in al] == ["CONTEXT-OVER"], "sent: id logged, one alarm"
+    r, al, lg = over(lambda text: 0)
+    assert r == 0 and lg == ["handoff: CONTEXT-OVER inspector telegram NOT sent"], "not sent is logged"
+    assert [a[0] for a in al] == ["CONTEXT-OVER", "CONTEXT-OVER-NOT-SENT"] and "NOT sent" in al[1][2] and al[1][3] is False, "not sent: loud fallback alarm that says so"
+    def boom(text): raise OSError("x")
+    r, al, lg = over(boom); assert r == 0 and len(al) == 2, "a Telegram exception counts as not sent"
+
     e = Env(setup()); e.cfg = None
     d = e.d(NOW); d["cfg"] = {"handoff_auto": False}; assert H.tick(d) == "" and not e.refreshed, "handoff_auto=false"
 

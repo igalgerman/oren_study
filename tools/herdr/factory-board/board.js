@@ -1,4 +1,4 @@
-// factory board (#1119): read-only 'Calm rows'. render(board, now) is pure; register.js (the herdr hook) only reads board.json (local file) every 60 s.
+// factory board (#1119): read-only 'Calm rows'. render(board, now) is pure; main.js (the herdr-app view) only reads board.json (local file) every 60 s.
 // null / missing / older than STALE_S = 'unknown' (never red or green). No network, no buttons, nothing writes or answers.
 export const STALE_S = 600
 const unk = '? unknown'

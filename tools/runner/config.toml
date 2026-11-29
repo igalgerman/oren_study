@@ -64,6 +64,8 @@ handoff_busy_patterns = ["running in the background", "\\d+ (background )?(tasks
 handoff_auto = true             # #924: the watchdog refreshes a control session by itself when its context is long (false = off)
 handoff_context_tokens = 150000 # #924, #1213 (was 300000): refresh at this many tokens in context (newest assistant line of the transcript)
 handoff_idle_s = 180            # #924: hc status done/idle and the screen unchanged this long
+handoff_overdue_idle_s = 20     # #1213: over the limit 30+ min (handoff_alarm_min): status done/idle this long is enough (screen redraws and owner chat <2 min ago aside); never mid-turn
+handoff_owner_facing = ["inspector", "inbox"]   # #1213: the owner gets ONE Telegram line before one of these restarts fresh (over the limit 30+ min)
 handoff_owner_quiet_min = 20    # #924: the owner wrote nothing to the session for this long
 handoff_every_h = 4             # #924: at most one refresh per role per this many hours
 inspector_handoff = "C:/work/Oren_study/INSPECTOR_HANDOFF.md"   # #219: the nightly run refreshes its UPDATE section
