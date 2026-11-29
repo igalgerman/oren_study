@@ -6,7 +6,7 @@ Reads local runner files only (`gh_cache.json`, `lanes.json`, `governor.json`, `
 A missing source or one older than 10 min shows `? unknown`, never red or green (main CI stays unknown until a `main_ci.json` `{at, state: pass|fail}` is written).
 No button writes or answers anything. Real names appear only at runtime from the local files.
 
-- Install (owner, ONE command): `sh tools/herdr/factory-board/install.sh`  (folder: `HERDR_MODS`, default `~/.config/herdr/mods`). It copies `hooks/` (`hooks.json` + `register.js`, same layout as `tools/mods/oren-model`) and writes the absolute `.runs/board.json` path into `register.js`.
+- Install (ONE command): `sh tools/herdr/factory-board/install.sh`  (folder: `HERDR_APP_HOME`, default `~/.config/herdr-app`, mod at `mods/factory-board`). herdr-app layout (#1233): `mod.json` + `main.js` (a `View` class) + `board.js`; the absolute `board.json` path (`C:/...` form where `cygpath` exists) is written into `main.js`. It also deletes the stale hooks-format copy in `~/.config/herdr/mods`. Check: `herdr-app check ~/.config/herdr-app/mods/factory-board`, then `herdr-app shot` (do not commit the shot: it shows terminals).
 - Remove: `sh tools/herdr/factory-board/install.sh remove`
 - Writer: the watchdog (`board_tick`, every minute) writes `.runs/board.json` with `board.write()`, like `inspector_mod.json` (#948); nothing else to start. One-off: `python3 board.py [runs folder] [out]`.
 - The moving line is red only when PRs the runner could merge (`review`, `ci`, `merging`) wait; draft, blocked, ci-red, conflict and owner-merge PRs do not count.
