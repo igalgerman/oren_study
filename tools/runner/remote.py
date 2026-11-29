@@ -14,7 +14,7 @@ it is removed so claude uses the stored claude.ai login.
 State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
 import json, os, re, shutil, subprocess, sys, tomllib
 from pathlib import Path
-import ghauth, ghcache, repos, trust, gitid
+import ghauth, ghcache, repos, trust, gitid, starts
 
 HERE = Path(__file__).resolve().parent
 CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
@@ -114,6 +114,9 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None)
     task = re.sub(r"[ \t]*[\r\n]+[ \t]*", " ", task.replace('"', "'")).strip()   # #390: cmd.exe cuts argv at a newline                             # double quotes break the Windows argv to bash ('file not found')
     labels = ["--label", "role=desk"] if desk else ["--label", f"issue={n}", "--label", "role=remote"]
     name = name or f"remote-{n}"
+    if not desk:                                                 # #1259: every issue start counts; at the limit nothing starts (the issue is parked)
+        try: starts.take(n, name)
+        except starts.LimitHit as e: return {"ok": False, "session": "", "url": "", "error": f"LIMIT: {e}", "limit": True}
     run([HC, "rm", name])                                        # leftover finished terminal of an earlier start
     rc, out = run([HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(cwd), *labels,
                    BASH, "-c", start_command(model, effort), CLAUDE, task])   # model: #303
@@ -149,7 +152,9 @@ def start(n, task, cwd, run=sh, name=None, model=None, effort=None, sleep=None):
         return start(n, task, cwd, run, name if name != f"remote-{n}" else None, model)
     return res
 
-def send(session, text, run=sh):
+def send(session, text, run=sh, n=None):
+    """n = the issue the session works on (#1259: a message to a session starts the model again: it counts; LimitHit at the limit)."""
+    if n is not None: starts.take(n, "send")
     rc, out = run([CLAUDE, "-p", "--cloud", session, "--output-format", "json", text], env=clean_env())
     for line in out.splitlines():
         try:

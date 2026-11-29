@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework   # pcload: #293 PC load watch; tester: #618
+import mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts   # pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
@@ -515,7 +515,7 @@ def merge_ok_wait(pr, sha, log=None):
     issues = pr_issues(d.get("body"))
     st = MERGE_OK(pr, sha, issues)
     if st == "open": return
-    if st == "error": raise MergeOkWaiting("cannot read the owner gate of PR #%s (merge-OK)" % pr)
+    if st == "error": raise MergeOkWaiting("cannot read the owner gate of PR #%s (merge-OK)" % pr, pr=pr, sha=sha, issues=issues, unreadable=True)
     try: checks = json.loads(gh("pr", "checks", str(pr), "--json", "name,bucket", log=log)[1] or "[]")
     except ValueError: checks = []
     if checks_green(checks):
@@ -524,7 +524,7 @@ def merge_ok_wait(pr, sha, log=None):
         except ValueError: cs = []
         verdict = remote.verdict_from([c.get("body", "") for c in trust.only(cs)])[0] or "VERDICT: PASS"
         merge_ok.ensure_item(pr, issues, sha, d.get("title") or "", verdict, REPO)
-    raise MergeOkWaiting(f"PR #{pr} waits for the owner's merge-OK (head {sha[:7]})")
+    raise MergeOkWaiting(f"PR #{pr} waits for the owner's merge-OK (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
 
 def needs_branch_update(mergeable):
     """Pure (#166): update the lane with main only when GitHub says the PR really conflicts; otherwise merge straight on green (one CI run, not two)."""
@@ -1601,21 +1601,42 @@ def run_phase(events, n):
 
 def net_due(pj, phase, now, quiet_min=NET_QUIET_MIN):
     """Pure: `gh pr view --json number,state,isDraft,mergeable,headRefOid,createdAt,commits,comments` of the run's PR -> True when
-    a worker is awaited (phase) but the PR exists quiet_min+, has no new commit for quiet_min, and its head has no VERDICT."""
-    if phase not in ("start", "review_fix") or not pj or pj.get("isDraft") or (pj.get("state") or "OPEN") != "OPEN": return False
+    the first worker is awaited (phase start; #1259: never review_fix: a fix that pushed may still be working, its own wait ends it) but the PR exists quiet_min+, has no new commit for quiet_min, and its head has no VERDICT."""
+    if phase != "start" or not pj or pj.get("isDraft") or (pj.get("state") or "OPEN") != "OPEN": return False
     info = pr_resume_info(pj)
     if resume_step(info["mergeable"], info["verdict"]) != "review": return False
     head = max((c.get("committedDate", "") for c in pj.get("commits") or []), default="")
     old = lambda iso: remote._epoch(iso or "") > 0 and now - remote._epoch(iso) >= quiet_min * 60
     return old(pj.get("createdAt")) and old(head)
 
-def open_pr_resumes(chosen, lookup):
+def merge_ok_hold(n, e):
+    """#1259: a readable merge-OK wait (MergeOkWaiting) is held for its head: open_pr_resumes starts nothing for the issue until
+    the head moves or the gate changes. An unreadable gate is not held (it stays the #908 retry). -> held?"""
+    if e.unreadable or not e.sha or not CFG.get("merge_ok_hold", True): return False
+    (RUNS / str(n)).mkdir(parents=True, exist_ok=True)
+    _resume_file(n, "merge_ok_hold").write_text(json.dumps({"pr": e.pr, "sha": e.sha, "issues": e.issues or [n]}), encoding="utf-8")
+    return True
+
+def held_merge_ok(n, info, gate=None):
+    """#1259: True while issue n waits for the owner's merge-OK on the same head and the gate is still closed (no new run).
+    Head moved / gate open -> the hold is dropped; gate unreadable -> not held this pass (retry)."""
+    f = _resume_file(n, "merge_ok_hold")
+    try: h = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError): return False
+    if not info or info.get("sha") != h.get("sha"): f.unlink(missing_ok=True); return False
+    st = (gate or MERGE_OK)(h.get("pr"), h.get("sha"), h.get("issues") or [n])
+    if st == "closed": return True
+    if st == "open": f.unlink(missing_ok=True)
+    return False
+
+def open_pr_resumes(chosen, lookup, gate=None):
     """#295: before a pass starts issue n, look up its open PR (lookup(n) -> pr_resume_info or None). PR open -> no new worker:
     store the resume step (review/fix/resolve/merge, #264 path); a PURPLE owner question -> not started. A stored step or a
-    pending owner answer is left as is. -> the issues to start."""
+    pending owner answer is left as is. #1259: a head held for the owner's merge-OK -> not started. -> the issues to start."""
     out = []
     for c in chosen:
         n = c["number"]
+        if _resume_file(n, "merge_ok_hold").exists() and held_merge_ok(n, lookup(n), gate): continue
         if _resume_file(n, "resume").exists() or pending_answer(n): out.append(c); continue
         info = lookup(n)
         if info and info.get("pr"):
@@ -1792,7 +1813,10 @@ class GateUnreadable(Exception):
     """#908: the owner gate could not be read (GitHub slow under load): not the issue's fault, the merge step retries next pass."""
 
 class MergeOkWaiting(GateUnreadable):
-    """#904: a Tier R PR (no-automerge / owner-merge) waits for the owner's merge-OK tap: not the issue's fault, retried next pass, never BLOCKED."""
+    """#904: a Tier R PR (no-automerge / owner-merge) waits for the owner's merge-OK tap: not the issue's fault, never BLOCKED.
+    #1259: a readable wait is held for that head (merge_ok_hold); only an unreadable gate is retried next pass."""
+    def __init__(self, msg, pr=None, sha="", issues=(), unreadable=False):
+        super().__init__(msg); self.pr, self.sha, self.issues, self.unreadable = pr, sha, list(issues), unreadable
 
 def is_transient(e):
     """#284: a gh/git call that timed out under load is not the issue's fault: retry next pass, never BLOCK. #908: so is an unreadable owner gate."""
@@ -2158,6 +2182,7 @@ def agent(name, prompt, cwd, tools, log, marker, n, role, model=MODEL, over=None
     Terminals are closed after success and left open when BLOCKED/PARKED. A window of that name that is still live (parked earlier) is re-attached, not restarted.
     Waiting for a person longer than park_minutes -> Parked. Falls back to the hidden `claude -p` when herdr is unavailable."""
     if not USE_HERDR:
+        starts.take(n, name)                                    # #1259: counted, LimitHit at the limit
         out = claude_hidden(prompt, cwd, tools, log, model, effort)
         return out, last_line(out, marker)
     if live(name):
@@ -2165,6 +2190,7 @@ def agent(name, prompt, cwd, tools, log, marker, n, role, model=MODEL, over=None
         if is_stale_window(info0.get("status"), screen0):      # finished before this run: its old verdict/result must not be reused
             hc("kill", name, timeout=30); hc("rm", name, timeout=30)
     if not live(name):
+        starts.take(n, name)                                    # #1259: a re-attached live window is no new start
         # bash wrapper only puts the python3 shim on PATH; the prompt goes after `--` ("--allowedTools" is variadic)
         cmd = [HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(cwd), "--label", f"issue={n}", "--label", f"role={role}", *space_args(), *parent_args(),
                BASH, "-c", 'export PATH="$1:$PATH"; shift; "$@"', "_", CFG["extra_path"],
@@ -2460,11 +2486,12 @@ def resume_remote(n, answer):
 
 def resume_answered():
     """#135 watchdog tick: parked cloud issues (blocked + ready-for-human, run in the cloud) whose QUESTION has an answer -> resume. -> numbers."""
-    rc, out = gh("issue", "list", "--state", "open", "--label", "blocked", "--label", "ready-for-human", "--limit", "50", "--json", "number,comments")
+    rc, out = gh("issue", "list", "--state", "open", "--label", "blocked", "--label", "ready-for-human", "--limit", "50", "--json", "number,labels,comments")
     try: issues = json.loads(out) if rc == 0 and out.strip() else []
     except ValueError: return []
     done = []
     for i in issues:
+        if "manual" in [l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []]: continue   # #1259: parked by hand stays parked
         if where_of(i["number"]) != "remote": continue
         a = remote.answer_after_question(i.get("comments") or [])
         if a:
@@ -2524,6 +2551,16 @@ def stuck_labels():
     """Labels for a runner/worker failure (STUCK, runner error, reviewer asked twice): the ORCHESTRATOR handles it, not the owner.
     Only a parked owner question (park_issue) or a hand task gets `ready-for-human`."""
     return ["blocked", "needs-orchestrator"]
+
+def limit_park(n, count, what):
+    """#1259 (starts.ON_LIMIT): issue n reached its model start limit: park it (blocked + manual: no auto-resume, no restart path
+    takes it), one comment, ONE alarm to orchestrator + inspector. To go on after a look: starts.py reset <n>, then remove the labels."""
+    set_labels(n, add=["blocked", "manual"], remove=["in-progress", "ready-for-agent"])
+    gh("issue", "comment", str(n), "--body", f"Runner: {count} model starts on this issue (limit {starts.limit()}, #1259); "
+       f"the {what} was not started and the lane is parked (blocked + manual). No auto-resume.")
+    tell_all(f"LIMIT #{n}: {count} model starts (limit {starts.limit()}), parked (blocked + manual). Look first; to go on: "
+             f"python3 tools/runner/starts.py reset {n} and remove blocked + manual")
+starts.ON_LIMIT = limit_park
 
 def block(n, why, log):
     tail = ""
@@ -2916,7 +2953,7 @@ def process_locked(issue, where="local"):
             out = res = f"RESULT: DONE (auto-resume at {step})"
             gh("issue", "comment", str(n), "--body", f"Runner: resuming at {step} (no new worker).")
         elif answer:                                       # #135: parked on a QUESTION, the owner answered: same session continues
-            res = remote_resume(n, lane, "bug" in issue["labels"], saved_session(), answer, remote.send, rstart,
+            res = remote_resume(n, lane, "bug" in issue["labels"], saved_session(), answer, lambda s_, t_: remote.send(s_, t_, n=n), rstart,
                                 lambda: fresh_remote().status(n, since=started), poll_sleep, time.time, 3 * 3600, 60, on_start=save_session, ended=over)
             remote_question(res)
             out = res
@@ -3057,7 +3094,7 @@ def process_locked(issue, where="local"):
             red = text or rv[-1500:]
             if where == "remote":                  # #134: FIX goes back to the cloud worker session (or a new cloud fix session)
                 since = utc()
-                res = remote_fix(n, saved_session(), rv, remote.send, with_effort(remote.start, fe) if up else rstart, lambda: fresh_remote().status(n, since=since), poll_sleep, time.time,
+                res = remote_fix(n, saved_session(), rv, lambda s_, t_: remote.send(s_, t_, n=n), with_effort(remote.start, fe) if up else rstart, lambda: fresh_remote().status(n, since=since), poll_sleep, time.time,
                                  3 * 3600, 60, on_start=save_session, ended=over, br=branch_of(n), model=fm if up else None)
                 remote_question(res)
             else:
@@ -3145,11 +3182,21 @@ def process_locked(issue, where="local"):
     except Parked as e:                         # waiting for the owner: windows stay open, locks are released by the caller's `with`
         stat(n, lane, "parked")
         return f"PARKED: waiting for the owner in {e}"
+    except starts.LimitHit as e:                # #1259: model start limit: already parked (blocked + manual) with its one alarm
+        stat(n, lane, "parked", why="model start limit")
+        return f"PARKED: {e}"
     except Blocked as e:
+        if starts.hit(n):                       # #1259: a start refused at the limit surfaced as a failure: parked, no second alarm
+            stat(n, lane, "parked", why="model start limit"); return f"PARKED: model start limit ({e})"
         stat(n, lane, "blocked")
         block(n, str(e), log); return f"BLOCKED: {e}"
     except Exception as e:                      # any crash: never leave the issue in-progress
         pcload.local_failure(repr(e), RUNS)     # #1144
+        if isinstance(e, MergeOkWaiting) and merge_ok_hold(n, e):   # #1259: held for this head, never the 40 s retry loop
+            stat(n, lane, "waiting", why="merge-OK")
+            set_labels(n, remove=["in-progress"])
+            log_to(log, f"[runner] {e}: held until the head moves or the owner taps")
+            return f"WAITING: {e} (held for this head)"
         if is_transient(e):                     # #284: gh timed out under load: not blocked, the next pass starts it again
             stat(n, lane, "retry")
             set_labels(n, remove=["in-progress"])
