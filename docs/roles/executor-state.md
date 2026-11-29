@@ -54,3 +54,6 @@
 
 ## Update 2026-11-29 08:43
 - Zero-lane watch replaced (old one needed usage_hist, which stops when passes stop). New: reports/executor-53-zero-lanes.py (reads usage.json every 5 min, 3 h, ends early if a lane starts). Restart it if this session restarts; samples in -samples.txt.
+
+## Update 2026-11-29 09:05
+- Zero-lane wait DROPPED by the owner: watch stopped, samples kept. Do NOT restart it and do NOT send the start-#1259 line (this replaces the earlier notes about it). Nothing running.
