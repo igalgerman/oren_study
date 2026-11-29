@@ -5,6 +5,7 @@
 - Hand chain (owner order, reports/executor-56.md): merged #1265, #1260, #1262, #1268, #1269. Left:
   - #1261 PR 1276 (draft): fix running since ~09:53 (review FIX: canary lost express lane), then re-review (opus), merge.
   - #1264 PR 1270 (draft, auto-merge off): fix running since ~09:50 (test_recover.py old wording), then check CI green, merge (review was PASS before the test fix; re-review only if more than the test changed).
+- ~10:2x: #1276 and #1270 re-review PASS (T0), NOT merged: the permission classifier denied the merge+sync command. Do not work around; waits for the owner (approve, or run merge himself). After merges: sync, then the 3 h measurement.
 - Then: 3 h frozen measurement, report, wait for "resume". AFTER resume only: #1263, #1227 (owner-merge), #896 (remove Telegram completely, owner-merge), #815 (blocked label; #791 is merged), #1255.
 - Monitors die with the session: check #1261 and #1264 comments for RESULT yourself.
 
