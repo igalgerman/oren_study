@@ -1,4 +1,4 @@
-# Executor state (handoff, 29 Nov 2026, evening)
+# Executor state (handoff, 29 Nov 2026, 21:15)
 
 ## Rules in force
 - Role file: docs/roles/EXECUTOR.md. ONE PR PATH: no PRs, branches or pushes by the executor; code goes to the orchestrator as issues.
@@ -11,12 +11,13 @@
 ## Nothing running (no sub-agents, no timers)
 
 ## Done today
-- TASK 60-62 done. Runner resumed 15:23 on the owner's yes; at 18:12 the limit was seen as 1 lane until 30/11 08:00.
-- TASK 63 and 65: #1300 NOT passed, left open: console.json ok, console HTTP 403 (last seen 20:16, after the 20:13 deploy). Likely Pages secrets CONSOLE_PUSH_KEY/READ_KEY differ or not in Production (inferred).
-- TASK 64: setting those secrets was DENIED by the permission check; nothing changed. Do not retry without the owner's direct permission.
-- TASK 66: factory board mod installed (herdr-app check passed, no restarts) but NOT visible on screen (#1233). Try: Ctrl+Shift+P -> Factory board. Rollback: sh tools/herdr/factory-board/install.sh remove.
-- All reported to the inspector.
+- TASK 60-66 done earlier (see queue log).
+- TASK 64: setting the console secrets was DENIED by the permission check. Do not retry without the owner's direct permission.
+- TASK 67: #1300 NOT passed, left open: console HTTP 403 at 21:11, after both redeploys (20:13, 20:23). Reported.
+- ORC-1: inspector refreshed 20:53.
+- ORC-2: facts on #1233: board installed, not docked (shipped 'main' layout has no block). Reported.
 
 ## Open (not mine unless tasked)
 - owner_todo.py list shows empty instead of failing on 403 (side defect, no issue filed).
-- Screenshots (terminal text; never upload) left in the old session scratchpad; deleting was denied.
+- recover.py refresh can time out if the role saved just before without rewriting its state file (told orchestrator, no issue filed).
+- Screenshots (terminal text; never upload) left in an old session scratchpad; deleting was denied.
