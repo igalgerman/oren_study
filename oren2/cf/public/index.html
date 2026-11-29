@@ -2871,14 +2871,6 @@ window.OREN.on('tlDone',()=>herePut(null));window.OREN.on('levelDone',()=>herePu
 .hav svg{width:76px;height:auto}.hpet2 svg{width:52px;height:52px}
 .today{width:min(820px,100%);box-sizing:border-box;background:rgba(255,255,255,.92);padding:12px 16px 16px;box-shadow:0 6px 0 rgba(0,0,0,.18);display:flex;flex-direction:column;align-items:center;gap:12px}
 
-.tpath{display:flex;align-items:center;justify-content:center;width:100%}
-.tlink{flex:1;max-width:70px;height:8px;background:repeating-linear-gradient(90deg,#c9b48a 0 10px,transparent 10px 16px)}.tlink.on{background:var(--ok)}
-.tstep2{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;width:130px;padding:10px 4px 8px;background:var(--birch);box-shadow:inset 0 -6px 0 var(--sc,#999),0 5px 0 rgba(0,0,0,.22);font-weight:800}
-
-.tstep2 .ti2 svg{width:44px;height:44px}.tstep2 .ti2>span{font-size:34px}.tstep2 .tl{font-size:15px;text-align:center;line-height:1.2}
-.tstep2.done{background:#d9f2d0;opacity:.85}
-.tstep2.cur{transform:translateY(-4px) scale(1.06);box-shadow:inset 0 -6px 0 var(--sc,#999),0 0 0 4px var(--gold),0 8px 0 4px rgba(0,0,0,.2);animation:pulse 2s infinite}
-.tstep2 .dsw{position:absolute;bottom:-12px;inset-inline-end:-8px}
 .bigbtn.huge{font-size:28px;padding:14px 34px}
 
 .doors{display:grid;grid-template-columns:repeat(3,minmax(160px,250px));gap:16px;justify-content:center;width:100%}
@@ -2895,7 +2887,7 @@ window.OREN.on('tlDone',()=>herePut(null));window.OREN.on('levelDone',()=>herePu
 #btnHome{margin-inline-start:8px}
 @media (max-width:760px){
   .doors{grid-template-columns:1fr 1fr}.door.king{grid-column:1/-1}.door .dico svg{width:52px;height:52px}.door>b{font-size:20px}
-  .tstep2{width:92px}.tstep2 .tl{font-size:12px}.tstep2 .ti2 svg{width:34px;height:34px}.tlink{max-width:24px}.bigbtn.huge{font-size:20px;padding:12px 18px}
+  .bigbtn.huge{font-size:20px;padding:12px 18px}
   .hav svg{width:56px}
 }
 .tlock{position:fixed;inset:0;z-index:90;display:grid;place-items:center;background:rgba(20,30,50,.72);backdrop-filter:blur(3px);padding:16px}
@@ -2954,18 +2946,10 @@ body.pplay #screens{padding-bottom:52px}
 .gdoor.fav{box-shadow:inset -6px -6px 0 rgba(0,0,0,.12),inset 6px 6px 0 rgba(255,255,255,.6),0 0 0 4px #ff7eb6,0 8px 0 4px rgba(0,0,0,.25)}
 @media (hover:hover){.gdoor:hover{transform:translateY(-3px)}}.gdoor:active{transform:translateY(3px)}
 .hub.gsub{grid-template-columns:repeat(2,minmax(160px,240px));justify-content:center}.hub.gsub .bld{min-height:170px}
-/* home: compact path */
-.tpath .tstep2{width:auto;min-width:86px;padding:8px 10px 6px;background:transparent;box-shadow:none}
-.tpath .tstep2 .ti2{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;background:var(--birch);box-shadow:inset 0 -5px 0 var(--sc),0 4px 0 rgba(0,0,0,.2)}
-.tpath .tstep2.done .ti2{background:#d9f2d0}.tpath .tstep2.cur{transform:none;animation:none;box-shadow:none}.tpath .tstep2.cur .ti2{box-shadow:inset 0 -5px 0 var(--sc),0 0 0 4px var(--gold),0 4px 0 4px rgba(0,0,0,.2)}
-
-.tpath .tstep2 .tl{font-size:13px;max-width:110px}
-@media (max-width:760px){.gdoors{grid-template-columns:1fr 1fr;gap:12px}.gdoor{min-height:160px;padding:14px 8px}.gdoor .gem2{font-size:42px}.gdoor b{font-size:19px}.hub.gsub{grid-template-columns:1fr 1fr}.tpath .tstep2 .ti2{width:52px;height:52px}.tpath .tstep2{min-width:70px}}
+@media (max-width:760px){.gdoors{grid-template-columns:1fr 1fr;gap:12px}.gdoor{min-height:160px;padding:14px 8px}.gdoor .gem2{font-size:42px}.gdoor b{font-size:19px}.hub.gsub{grid-template-columns:1fr 1fr}}
 /* quest story */
 
-.tpath .qk{font-size:30px}
 .tgoal{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;font-size:34px;background:#fff3c4;box-shadow:inset 0 -5px 0 var(--gold),0 4px 0 rgba(0,0,0,.2);opacity:.75}
-.tgoal.won{opacity:1;animation:pulse 1.2s infinite}
 .card.qwin .qbig{font-size:80px;line-height:1;animation:pulse 1.2s infinite}.card.qwin .sub{font-family:var(--read);font-size:24px;line-height:1.6}
 /* guide */
 .coach{position:fixed;inset:0;z-index:85;pointer-events:none}
@@ -2983,8 +2967,6 @@ body.pplay #screens{padding-bottom:52px}
 .hbub2::after{content:"";position:absolute;bottom:-18px;left:50%;margin-left:-12px;border:12px solid transparent;border-top-color:var(--fc,#4fae4f)}
 .hbub2 .tleft{display:block;font-family:var(--font);font-size:15px;font-weight:700;color:var(--ink-soft);margin-top:4px;background:none;padding:0}
 #sHome .today{background:transparent;box-shadow:none;padding:0;width:auto;gap:16px}
-#sHome .tpath .tstep2{min-width:0;padding:0}
-#sHome .tpath .tstep2 .ti2{width:70px;height:70px}
 .doors2{display:flex;gap:18px;justify-content:center;flex-wrap:wrap;margin-top:6px}
 .door{border:none}
 .doors2 .door{width:120px;height:120px;border-radius:50%;padding:0;justify-content:center;gap:2px;background:radial-gradient(circle at 50% 35%,#fff 0 30%,var(--birch) 70%);
@@ -2994,13 +2976,12 @@ body.pplay #screens{padding-bottom:52px}
 /* city doors: just icon + name */
 .gdoor{min-height:170px}.gdoor .gem2{font-size:64px}
 @media (max-width:760px){.hbub2{font-size:19px;padding:10px 14px}.hpair .hav svg{width:76px}.hpair .hpet2 svg{width:50px;height:50px}
-  .doors2{gap:12px}.doors2 .door{width:96px;height:96px}.doors2 .door .dico svg{width:44px;height:44px}.doors2 .door>b{font-size:16px}#sHome .tpath .tstep2 .ti2{width:56px;height:56px}}
+  .doors2{gap:12px}.doors2 .door{width:96px;height:96px}.doors2 .door .dico svg{width:44px;height:44px}.doors2 .door>b{font-size:16px}}
 @media (min-width:761px){.hpair .hav svg{width:130px}.hpair .hpet2 svg{width:84px;height:84px}.hbub2{font-size:28px;padding:14px 26px}
-  #sHome .tpath .tstep2 .ti2{width:84px;height:84px}#sHome .tpath .tstep2 .ti2 svg{width:52px;height:52px}#sHome .tgoal{width:84px;height:84px;font-size:44px}
   #sHome .bigbtn.huge{font-size:34px;padding:16px 46px}.doors2{gap:26px}.doors2 .door{width:150px;height:150px}.doors2 .door .dico svg{width:70px;height:70px}.doors2 .door>b{font-size:22px}}
 @media (max-width:760px){.doors2{flex-wrap:nowrap;gap:8px}.doors2 .door{width:82px;height:82px}.doors2 .door .dico svg{width:38px;height:38px}.doors2 .door .dico>span{font-size:34px!important}.doors2 .door>b{font-size:14px}}
 @media (min-width:761px){#sHome{gap:12px;padding-top:4px}.hpair .hav svg{width:104px}.hpair .hpet2 svg{width:70px;height:70px}.hbub2{font-size:25px;padding:12px 22px}
-  #sHome .tpath .tstep2 .ti2,#sHome .tgoal{width:72px;height:72px}#sHome .bigbtn.huge{font-size:30px;padding:13px 40px}.doors2 .door{width:128px;height:128px}.doors2 .door .dico svg{width:58px;height:58px}}
+  #sHome .bigbtn.huge{font-size:30px;padding:13px 40px}.doors2 .door{width:128px;height:128px}.doors2 .door .dico svg{width:58px;height:58px}}
 @media (min-width:761px) and (max-height:700px){.hpair .hav svg{width:80px}.doors2 .door{width:110px;height:110px}}
 #sHome .parbtn{z-index:40}
 #sHome .parbtn{position:static;margin-top:4px}
@@ -3094,17 +3075,16 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 /* ---- "what do you feel like today?" ---- */
 .hpair{cursor:pointer}
 .dpick{display:flex;flex-direction:column;align-items:center;gap:14px;width:100%}
-.dchoice{display:flex;gap:18px;justify-content:center;width:100%}
 .dcard{width:190px;min-height:170px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:14px 10px 12px;box-sizing:border-box;background:var(--birch);border-top:10px solid var(--dc);box-shadow:inset 0 -6px 0 rgba(0,0,0,.12),0 6px 0 rgba(0,0,0,.22);animation:pop .35s ease-out both}
 .dcard:nth-child(2){animation-delay:.08s}.dcard:nth-child(3){animation-delay:.16s}
 .dcard .dic{height:68px;display:grid;place-items:center}.dcard .dic svg{width:64px;height:64px}.dcard .dic>span{font-size:58px;line-height:1}
-.dcard b{font-size:22px;font-weight:900;line-height:1.25;text-align:center}.dcard.cont b{font-size:18px}
+.dcard b{font-size:22px;font-weight:900;line-height:1.25;text-align:center}
 .dcard:active{transform:translateY(3px)}@media (hover:hover){.dcard:hover,.dmore:hover{filter:brightness(1.06)}}
 .dmore{font-size:18px;font-weight:800;padding:8px 18px;background:rgba(255,255,255,.85);box-shadow:0 4px 0 rgba(0,0,0,.18)}
 .dall{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px;width:min(960px,100%)}
 .dall .dcard{width:auto;min-height:150px}
-@media (max-width:760px){.dchoice{gap:8px}.dcard{width:calc((100vw - 48px)/3);min-height:132px;padding:10px 4px;gap:6px}.dcard .dic{height:48px}.dcard .dic svg{width:44px;height:44px}.dcard .dic>span{font-size:40px}
-  .dcard b{font-size:15px}.dcard.cont b{font-size:13px}.dmore{font-size:16px}.dall{grid-template-columns:repeat(3,1fr);gap:8px}.dall .dcard{width:auto;min-height:118px}}
+@media (max-width:760px){.dcard{width:calc((100vw - 48px)/3);min-height:132px;padding:10px 4px;gap:6px}.dcard .dic{height:48px}.dcard .dic svg{width:44px;height:44px}.dcard .dic>span{font-size:40px}
+  .dcard b{font-size:15px}.dmore{font-size:16px}.dall{grid-template-columns:repeat(3,1fr);gap:8px}.dall .dcard{width:auto;min-height:118px}}
 /* ---- together / real-world step ---- */
 .tspec{display:flex;flex-direction:column;align-items:center;gap:12px;width:min(680px,100%);box-sizing:border-box;margin:0 auto;text-align:center;background:rgba(255,255,255,.93);padding:20px 22px;box-shadow:0 6px 0 rgba(0,0,0,.18)}
 .tspec .tse{font-size:84px;line-height:1}.tspec h1{margin:0}.tspec .lsent{font-size:26px;line-height:1.6}
@@ -3120,9 +3100,20 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .tour .tbub .cpet svg{width:54px;height:54px}.tour .tbub .cpet{flex:none}
 .tour .tbub.pop{animation:pop .3s ease-out}
 @media (max-width:760px){.tour .tbub{font-size:18px;padding:10px 12px}.tour .tbub .cpet svg{width:42px;height:42px}}
-/* long paths (together / real-world steps added) still fit a phone */
-@media (max-width:760px){#sHome .tpath .tstep2 .ti2,#sHome .tgoal{width:min(56px,calc((100vw - 24px) / var(--n,5) - 10px));height:min(56px,calc((100vw - 24px) / var(--n,5) - 10px))}
-  #sHome .tpath .tstep2 .ti2 svg{width:70%;height:auto}#sHome .tpath .ti2>span,#sHome .tgoal>span{font-size:min(30px,calc((100vw - 24px) / var(--n,5) / 2))}#sHome .tpath .tlink{min-width:4px}}
+/* #677 home: the level map along the story (the first level shown at the bottom, the current one glowing at the top) */
+.lmap{--lh:clamp(42px,6vh,56px);position:relative;width:min(340px,86vw);height:calc(var(--n,1) * var(--lh))}
+.lroad{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.lroad path{fill:none;stroke:#e8c97a;stroke-width:12;stroke-linecap:round}.lroad path.next{stroke-dasharray:3 15}
+.lnode{position:absolute;top:calc((var(--r) + .5) * var(--lh));transform:translate(-50%,-50%)}
+.lvl{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;box-sizing:border-box;border:4px solid #fff;box-shadow:0 4px 0 rgba(0,0,0,.2)}
+.lvl.done{background:#4fae4f}.lvl.done svg{width:24px;height:auto}
+.lvl.cur{width:62px;height:62px;color:#fff;background:#ff9f1c;box-shadow:0 0 0 6px rgba(255,214,77,.6),0 5px 0 6px rgba(0,0,0,.15);animation:lglow 1.6s ease-in-out infinite}
+.lvl.cur svg{width:30px;height:30px}
+@keyframes lglow{50%{box-shadow:0 0 0 12px rgba(255,214,77,.35),0 5px 0 12px rgba(0,0,0,.08)}}
+@media (prefers-reduced-motion:reduce){.lvl.cur{animation:none}}
+.lmap .tgoal.lnode{position:absolute;width:50px;height:50px;font-size:26px}
+.lmap .tgoal.sdoor small{top:50%;margin-top:0;transform:translateY(-50%)}.lmap .tgoal.lx small{left:calc(100% + 8px)}.lmap .tgoal.rx small{right:calc(100% + 8px)}
+#sHome .dpick{flex-direction:row;flex-wrap:wrap;justify-content:center}/* the free choice and "again" side by side under the one big play, so the map fits */
 /* what is left today (screen-time limit): a small pill in the top bar on every screen (on a phone it takes the gems' place) */
 .tpill{font-size:16px;font-weight:900;background:#eef6fb;color:var(--ink);padding:4px 10px;box-shadow:inset 0 -3px 0 rgba(0,0,0,.15),0 0 0 3px var(--ink);white-space:nowrap;line-height:1.3;flex:0 0 auto}
 .tpill.low{background:#ffb15c;color:#5a2a00}
@@ -3150,7 +3141,7 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 @media (max-width:760px){.chs.rbt.c4 .chb.tx{min-width:0;width:72px;padding:0}}
 /* G7 (#100): on a phone, kid text >= 16px and tap targets >= 44px on the menus */
 @media (max-width:760px){.tool{font-size:16px}.wcard2 .nm{font-size:16px}.wban{font-size:16px}.pnode .kl,.pnode.fut .kl{font-size:16px}
-  .dcard b,.dcard.cont b{font-size:16px}.doors2 .door>b{font-size:16px}
+  .dcard b{font-size:16px}.doors2 .door>b{font-size:16px}
   .pxpal{grid-template-columns:repeat(4,44px)}.pxpal .sw{width:44px;height:44px}.tbtn small{font-size:16px}
   .dmore{min-height:44px}}
 /* #435 the answer being read aloud is lit (the reading helper's word light) */
@@ -4908,7 +4899,7 @@ function sounds(back){clearT();stopAmb();const bk=leave(back);O.setScreen('sTal'
   Object.entries(AMB).forEach(([k,[n,e]])=>{const b=h('button','ambb',`<span class="ae">${e}</span><span>${n}</span>`);b.onclick=()=>{stopAmb();g.querySelectorAll('.ambb').forEach(x=>x.classList.remove('on'));if(cur===k){cur=null;return;}cur=k;b.classList.add('on');amb=makeAmb(k);if(!t0)t0=Date.now();};g.appendChild(b);});
   O.sayNow='בְּחַר צְלִיל, עֲצֹם עֵינַיִם וְהַקְשֵׁב.'+T.choiceSay(g,'.ambb span:last-child');const tm=h('div','lcap');s.append(g,tm);const iv=setInterval(()=>{if($('#sTal').hidden){clearInterval(iv);stopAmb();return;}if(t0&&cur){const sec=((Date.now()-t0)/1000)|0;tm.textContent=`🕰️ ${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`;if(sec>=45&&!(T.S().tl['mind-sounds']||{}).n){T.record('mind-sounds',3);O.addGems(3);}else if(sec===45)T.record('mind-sounds',3);}},1000);timers.push(iv);}
 /* --- feelings check-in --- */
-/* #836 each face: its calm line + the missions that fit it, best first; the offer skips what he already played today (path d.t, quick exits d.q: the rule of lastStep) */
+/* #836 each face: its calm line + the missions that fit it, best first; the offer skips what he already played today (path d.t, quick exits d.q) */
 const REPLY={happy:['אֵיזֶה כֵּיף! 🌞',['mind-jar','mind-sounds','mind-breath']],calm:['נִפְלָא. רֹגַע זֶה כֹּחַ.',['mind-sounds','mind-breath','mind-scan']],excited:['וָאוּ, יֵשׁ לְךָ הַרְבֵּה אֵנֶרְגִּיָּה!',['mind-breath','mind-scan','mind-sounds']],
   tired:['זֶה בְּסֵדֶר לִהְיוֹת עָיֵף.',['mind-scan','mind-sounds','mind-breath']],sad:['זֶה בְּסֵדֶר לִהְיוֹת עָצוּב. כָּל רֶגֶשׁ עוֹבֵר.',['mind-breath','mind-sounds','mind-scan']],angry:['גַּם כַּעַס הוּא רֶגֶשׁ רָגִיל.',['mind-breath','mind-sounds','mind-scan']]};
 const OFFER={'mind-jar':'רוֹצֶה לְהוֹסִיף מַשֶּׁהוּ לְצִנְצֶנֶת הַתּוֹדָה?','mind-sounds':'אֶפְשָׁר לְהַקְשִׁיב לִצְלִילִים מַרְגִּיעִים.','mind-breath':'בּוֹא נִנְשֹׁם לְאַט כְּמוֹ בּוּעָה.','mind-scan':'אוּלַי סְרִיקַת גּוּף קְטַנָּה, שֶׁהַגּוּף יָנוּחַ?'};
@@ -5629,8 +5620,9 @@ function choose(dm,first,quiet){const d=T.dailyEnsure(),S0=T.S();const bonus=(d.
 /* #648 the parent's "new day": the open missions are put aside (done=2: they stay on today's record, so the new path never repeats them
    or anything he did today), and a new full path starts at once in a domain the quiet balancing picks; stars, gems and the ship stay */
 function newDay(){const d=T.dailyEnsure();d.done=d.done.map(x=>x||2);d.bs=d.t.length;d.ch=null;const dm=(wpick(doms(),1)[0]||{id:'math'}).id;choose(dm,null,1);}
-function lastStep(){const l=T.S().last;if(!l)return null;if(l.id==='math')return nextLevel()?'math':null;const d=T.S().daily;/* #634 not a mission he already played today */
-  return T.dailyPool().includes(l.id)&&!(d&&d.d===O.today()&&(d.t.includes(l.id)||(d.q||[]).includes(l.id)))?l.id:null;}
+/* #677 play before a path is chosen: the quiet balancing picks the domain (the free choice is "something else"); its first mission starts at once */
+function startDay(){const d=T.dailyEnsure(),n0=d.t.length;choose((wpick(doms(),1)[0]||{id:'math'}).id,null,1);const k=d.done.findIndex(x=>!x);
+  if(d.t.length<=n0||k<0){home();return;}runStep(k);}
 /* #657 a pick in "something else" opens that topic at once; it is put first among the open missions, so closing it leaves it as the next step of the path */
 function pickOther(dm){const d=T.dailyEnsure(),n0=d.t.length;choose(dm,null,1);if(d.t.length<=n0){home();return;}
   const mine=id=>dm==='math'?id==='math':dm==='tog'?/^tog:/.test(id):ACT[id]&&(String(dm).startsWith('b:')?ACT[id].b.id===dm.slice(2):domOf(id)===dm);
@@ -5686,12 +5678,8 @@ T.nextStep=nextStep;
 /* the day's story is the Mixer chase of story.js (#386): the save keeps chapter + scene, not the date */
 const quest=()=>T.quest?T.quest():{e:'⛵',k:'⛵',a:'',z:''};
 /* #266 the fixed clips of home and "something else" (for pregen) */
-T.addChoices([MATH.n,'מַסָּע','עִיר','מַמְלָכָה','אַרְקֵייד','מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','לְהַמְשִׁיךְ מֵאֵיפֹה שֶׁעָצַרְתִּי','מַשֶּׁהוּ אַחֵר','עוֹד פַּעַם','הַמְשֵׁךְ','סוֹף הַסִּפּוּר']);
+T.addChoices([MATH.n,'מַסָּע','עִיר','מַמְלָכָה','אַרְקֵייד','מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','מַשֶּׁהוּ אַחֵר','עוֹד פַּעַם','הַמְשֵׁךְ','סוֹף הַסִּפּוּר']);
 T.addSay(['בֹּקֶר טוֹב','צָהֳרַיִם טוֹבִים','עֶרֶב טוֹב'].map(x=>x+', נוֹעַם! בְּמָה נְשַׂחֵק?').concat(['שָׁלוֹם נוֹעַם! מָה בָּא לְךָ הַיּוֹם?','כָּל הַכָּבוֹד! עַכְשָׁו זְמַן חוֹפְשִׁי 🎈','סִיַּמְתָּ אֶת הַשְּׁבִיל! בּוֹא נִרְאֶה אֵיךְ נִגְמַר הַסִּפּוּר.',SAYOTHER]));
-const stepInfo=id=>{if(id==='math')return {n:'שָׁלָב בְּחֶשְׁבּוֹן',ic:SPR.tree,c:'#d99a2b'};const [k,v]=String(id).split(':');
-  if(k==='tog'){const a=TOG.find(x=>x.k===v)||{n:''};return {n:'🤝 '+a.n,ic:'<span>🤝</span>',c:'#e0794a'};}
-  if(k==='rw')return {n:'מְשִׂימָה בַּבַּיִת',ic:`<span>${(RW[v]||{}).e||'🏠'}</span>`,c:'#2a9d8f'};
-  return ACT[id]?{n:ACT[id].name,ic:ACT[id].icon(),c:ACT[id].b.color}:{n:'',ic:'',c:'#999'};};
 /* for the parent panel (no nikud) */
 T.stepName=id=>{const P=T.plainHe;if(id==='math')return '🧮 שלב בחשבון';const [k,v]=String(id).split(':');
   if(k==='tog')return '🤝 יחד: '+P((TOG.find(x=>x.k===v)||{n:''}).n);if(k==='rw')return '🏠 משימה בבית: '+P((RW[v]||{t:''}).t);
@@ -5707,6 +5695,21 @@ function suggestTog(){const pr=T.S().prof||{};const ov=$('#ov');ov.hidden=false;
   const yes=h('button','bigbtn','🤝 <span>יֵשׁ לָהֶם זְמַן!</span>');yes.onclick=()=>{ov.hidden=true;addStep(togStep(true),true);home();};r.append(no,yes);ov.firstChild.appendChild(r);
   O.say('רוצה לשחק עם אבא או אמא? לך לשאול אם יש להם זמן!');sfx.star(0);}
 T.suggestTog=suggestTog;
+/* #677 the level map: the levels are the story's chapters (STORYMIX, save.mix), so an old save keeps its progress. The played ones are green stars,
+   the current one glows; the last LMAP_N played are shown, the first at the bottom, along a winding road. Display only (replaying a played level
+   and the locked levels ahead come next, #995 #996). The story door (#392) waits right after the current level: a tap, the friend says what opens it. */
+const LMAP_N=2;
+function levelMap(d){const M=window.STORYMIX,m=h('div','lmap');if(!M)return m;const c=M.pos().c,lv=[];for(let i=Math.max(1,c-LMAP_N);i<=c;i++)lv.push(i);
+  const dk=!d.claimed&&window.SHIP&&window.SHIP.door?window.SHIP.door():null,n=lv.length+(dk?1:0);m.style.setProperty('--n',n);
+  /* row r from the top: the door, the current level, then the played ones going down; x zigzags around the current level */
+  const pos=r=>{const k=r-(dk?1:0);return {x:k%2?32:62,y:r*10+5};};const pts=[];
+  const put=(el,r)=>{const p=pos(r);el.classList.add('lnode',p.x<50?'lx':'rx');el.style.left=p.x+'%';el.style.setProperty('--r',r);pts.push(p);m.appendChild(el);return el;};
+  if(dk){const g=put(h('span','tgoal sdoor',`<span>🚪</span><small>${dk.n}</small>`),0);g.setAttribute('role','button');g.onclick=()=>{sfx.pop(2);window.SHIP.talk(dk.say);};}
+  lv.slice().reverse().forEach((ch,j)=>{const cur=ch===c,el=h('div','lvl'+(cur?' cur':' done'),cur?ICON.play:SPR.star);el.setAttribute('role','img');el.dataset.ch=ch;
+    el.setAttribute('aria-label',T.plainHe(M.SCRIPT[ch-1].n));if(cur)el.setAttribute('aria-current','step');put(el,j+(dk?1:0));});
+  const seg=(a,b)=>`M${a.x} ${a.y}C${a.x} ${(a.y+b.y)/2} ${b.x} ${(a.y+b.y)/2} ${b.x} ${b.y}`,road=[];for(let i=1;i<pts.length;i++)road.push(seg(pts[i-1],pts[i]));
+  m.insertAdjacentHTML('afterbegin',`<svg class="lroad" viewBox="0 0 100 ${n*10}" preserveAspectRatio="none" aria-hidden="true">${road.map((p,i)=>`<path d="${p}"${dk&&!i?' class="next"':''} vector-effect="non-scaling-stroke"/>`).join('')}</svg>`);
+  return m;}
 function home(){const S0=T.S();
   if(O.save.story.intro&&!S0.prof){T.profile(O.showMap);return;}
   O.setScreen('sHome','meadow',null);O.hud(`<div class="starcount">${SPR.star}<span>${O.totalStars()}</span></div>`);const s=$('#sHome');s.innerHTML='';
@@ -5718,30 +5721,14 @@ function home(){const S0=T.S();
   /* #407 the start of the day (no step done yet): the friend remembers yesterday and tells what comes today ('' = no history) */
   const mem=d&&!d.done.some(Boolean)&&window.STORYMIX&&window.STORYMIX.dayStart?window.STORYMIX.dayStart():'';
   const say=!d?`${T.hello()}, נוֹעַם! בְּמָה נְשַׂחֵק?`:mem?mem:pickDay?'שָׁלוֹם נוֹעַם! מָה בָּא לְךָ הַיּוֹם?':nx>=0?`${q.e} ${q.a}`:d.claimed?'כָּל הַכָּבוֹד! עַכְשָׁו זְמַן חוֹפְשִׁי 🎈':'סִיַּמְתָּ אֶת הַשְּׁבִיל! בּוֹא נִרְאֶה אֵיךְ נִגְמַר הַסִּפּוּר.';
-  const tl='';
-  s.appendChild(h('div','hstage',`${say?`<div class="hbub2" style="--fc:${pr.col||'#4fae4f'}">${say}${tl}</div>`:''}<div class="hrow"><div class="hpair" role="button" aria-label="מָה אֶפְשָׁר לַעֲשׂוֹת כָּאן?"><span class="hav bob">${O.AV()}</span><span class="hpet2 bob" style="animation-delay:-.7s">${T.friend()}</span>${window.SHIP&&window.SHIP.held?window.SHIP.held():''}</div>${window.SHIP?window.SHIP.el():''}</div>`));
+  s.appendChild(h('div','hstage',`${say?`<div class="hbub2" style="--fc:${pr.col||'#4fae4f'}">${say}</div>`:''}<div class="hrow"><div class="hpair" role="button" aria-label="מָה אֶפְשָׁר לַעֲשׂוֹת כָּאן?"><span class="hav bob">${O.AV()}</span><span class="hpet2 bob" style="animation-delay:-.7s">${T.friend()}</span>${window.SHIP&&window.SHIP.held?window.SHIP.held():''}</div>${window.SHIP?window.SHIP.el():''}</div>`));
   s.querySelector('.hpair').onclick=()=>{sfx.pop(2);if(window.TOPIC)window.TOPIC.open();else tour();};
   if(window.BAG)BAG.mount(s);/* #664 the bag button + today's effect */
-  if(pickDay){/* "what do you feel like today?": 3 big cards (one is "continue" when there is a last activity) + something else */
-    const all=doms(),ln=lastStep(),lg=ln&&domOf(ln);if(!d.o||all.some(x=>!d.o.includes(x.id))){d.o=wpick(all,all.length).map(x=>x.id);O.persist();}
-    const list=d.o.map(id=>all.find(x=>x.id===id)).filter(x=>x&&x.id!==lg).slice(0,ln?2:3);
-    const row=h('div','dchoice');const card=(ic,n,c,fn,cls)=>{const b=h('button','dcard'+(cls?' '+cls:''),`<span class="dic">${ic}</span><b>${n}</b>`);b.style.setProperty('--dc',c);b.onclick=()=>{sfx.pop(3);fn();};row.appendChild(b);};
-    if(ln){const inf=stepInfo(ln);card(ACT[ln]?ACT[ln].b.icon():inf.ic,'לְהַמְשִׁיךְ מֵאֵיפֹה שֶׁעָצַרְתִּי',inf.c,()=>choose(lg,ln),'cont');}
-    list.forEach(x=>card(`<span>${x.e}</span>`,x.n,x.c,()=>choose(x.id)));
-    const more=h('button','dmore','🔍 <span>מַשֶּׁהוּ אַחֵר</span>');more.onclick=()=>{sfx.pop(2);other();};
-    const wrap=h('div','dpick');wrap.append(row,more);s.appendChild(wrap);}
-  /* the path: circles only, and one big button */
-  else if(d&&d.t.length){const card=h('div','today');const path=h('div','tpath');path.style.setProperty('--n',d.t.length-(d.bs|0)+1);
-    d.t.forEach((id,i)=>{if(i<(d.bs|0))return;const inf=stepInfo(id);if(i>(d.bs|0))path.appendChild(h('i','tlink'+(d.done[i-1]?' on':'')));
-      const b=h('div','tstep2'+(d.done[i]?' done':i===nx?' cur':'')+(/^tog:/.test(id)?' tog':''),`<span class="ti2">${d.done[i]?`<span class="qk">${q.k}</span>`:inf.ic}</span>`);b.style.setProperty('--sc',inf.c);b.title=T.plainHe(inf.n);b.setAttribute('role','img');b.setAttribute('aria-label',T.plainHe(inf.n));path.appendChild(b);});
-    path.appendChild(h('i','tlink'+(nx<0?' on':'')));
-    /* #392 the story door: the end of the path shows the ship piece that opens it; a tap, the friend says so */
-    const dk=!d.claimed&&window.SHIP&&window.SHIP.door?window.SHIP.door():null;
-    const gl=path.appendChild(h('span','tgoal'+(nx<0?' won':'')+(dk?' sdoor':''),dk?`<span>🚪</span><small>${dk.n}</small>`:`<span>${nx<0?'🏆':q.e}</span>`));
-    if(dk){path.classList.add('hasdoor');gl.setAttribute('role','button');gl.onclick=()=>{sfx.pop(2);window.SHIP.talk(dk.say);};}
-    card.appendChild(path);const row=h('div','btnrow');
-    if(nx>=0){const go=h('button','bigbtn huge',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=()=>{sfx.pop(3);runStep(nx);};row.appendChild(go);}
-    else if(!d.claimed){const c=h('button','bigbtn gold huge',`${q.e} <span>סוֹף הַסִּפּוּר</span>`);c.onclick=()=>finale(d,q);row.appendChild(c);}
+  /* #677 the level map along the story and one big play: it starts the glowing current level (the next mission of the day's path; before a path is chosen,
+     a new one); the free choice stays one tap away in "something else" */
+  if(d){const card=h('div','today');card.appendChild(levelMap(d));const row=h('div','btnrow');
+    if(pickDay||nx>=0){const go=h('button','bigbtn huge',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=()=>{sfx.pop(3);if(pickDay)startDay();else runStep(nx);};row.appendChild(go);}
+    else if(!d.claimed&&d.t.length){const c=h('button','bigbtn gold huge',`${q.e} <span>סוֹף הַסִּפּוּר</span>`);c.onclick=()=>finale(d,q);row.appendChild(c);}
     if(row.children.length)card.appendChild(row);s.appendChild(card);
     const more=h('button','dmore','🔍 <span>מַשֶּׁהוּ אַחֵר</span>');more.onclick=()=>{sfx.pop(2);other();};s.appendChild(h('div','dpick')).appendChild(more);}
   /* the round doors live inside "something else"; on home only when there is no daily path */
@@ -5773,7 +5760,7 @@ function tour(){if(document.querySelector('.tour')||$('#sHome').hidden||!$('#ov'
   const q=sel=>$('#sHome '+sel);const pr=S0.prof||{};
   const steps=[['.hpair','שָׁלוֹם! אֲנִי הֶחָבֵר שֶׁלְּךָ. לְחַץ בְּכָל מָקוֹם כְּדֵי לְהַמְשִׁיךְ.'],
     q('.today')?['.today .bigbtn','זֶה הַשְּׁבִיל שֶׁל הַיּוֹם. לוֹחֲצִים עַל הַכַּפְתּוֹר הַגָּדוֹל, וְהוֹלְכִים צַעַד אַחַר צַעַד.']
-      :q('.dchoice')?['.dchoice','כָּל יוֹם אַתָּה בּוֹחֵר מָה בָּא לְךָ. לוֹחֲצִים עַל כַּרְטִיס, וּמַתְחִילִים!']:['.doors2','לוֹחֲצִים עַל דֶּלֶת, וּמַתְחִילִים!'],
+      :['.doors2','לוֹחֲצִים עַל דֶּלֶת, וּמַתְחִילִים!'],
     ['.dmore','רוֹצֶה מַשֶּׁהוּ אַחֵר? כָּאן יֵשׁ אֶת הַכֹּל. וְאִם תִּשְׁכַּח — לְחַץ עָלַי!']].filter(([sel])=>q(sel));
   const el=h('div','tour',`<div class="tspot"></div><div class="tbub"><span class="cpet">${T.friend()}</span><span class="tt"></span></div>`);document.body.appendChild(el);
   let i=-1;const spot=el.querySelector('.tspot'),bub=el.querySelector('.tbub');
@@ -5789,7 +5776,7 @@ T.tour=tour;O.on('screen',()=>{const t=document.querySelector('.tour');if(t)t._e
 const later=(f)=>setTimeout(f,D(700));
 const intro=(key,target,text,after)=>{if(!((T.S().coach||{})[key]|0))coach(target,text,key,1);else if(after)after();};T.intro=intro;
 O.on('screen',id=>{if(id==='sHome')later(()=>{if($('#sHome').hidden||!$('#ov').hidden)return;if(!(T.S().coach||{}).tour){tour();return;}
-  const d=T.S().daily;const b=$('#sHome .bigbtn.huge');if(b)coach(b,d&&d.done.some(x=>!x)?'הַכַּפְתּוֹר הַגָּדוֹל מַמְשִׁיךְ בַּשְּׁבִיל!':'כָּאן רוֹאִים אֵיךְ נִגְמַר הַסִּפּוּר!','home',1);});});
+  const b=$('#sHome .bigbtn.huge');if(b)coach(b,b.classList.contains('gold')?'כָּאן רוֹאִים אֵיךְ נִגְמַר הַסִּפּוּר!':'הַכַּפְתּוֹר הַגָּדוֹל מַמְשִׁיךְ בַּשְּׁבִיל!','home',1);});});
 O.on('hub',s=>later(()=>{const b=s.querySelector('.gdoor');if(b)intro('i-city',b,'זֹאת עִיר הַכִּשְׁרוֹנוֹת! כָּאן קוֹרְאִים, חוֹקְרִים, יוֹצְרִים וְנִרְגָּעִים. בְּחַר דֶּלֶת!',()=>coach(b,'בְּחַר דֶּלֶת — וּבוֹא נְשַׂחֵק!','hub',2));}));
 O.on('group',s=>later(()=>{const b=s.querySelector('.bld:not(.lockb)');if(b)coach(b,'לְחַץ עַל בִּנְיָן כְּדֵי לְהִכָּנֵס','group',2);}));
 O.on('map',m=>later(()=>{const b=m.querySelector('.jnext')||m.querySelector('.worlds .wcard2:not(.locked):not([hidden])');if(b&&!$('#sMap').hidden)intro('i-map',b,'זֶה הַמַּסָּע! בְּכָל עוֹלָם יֵשׁ חֶשְׁבּוֹן וְחָבֵר שֶׁצָּרִיךְ עֶזְרָה. אוֹסְפִים כּוֹכָבִים וּמַצִּילִים אוֹתוֹ!',()=>coach(b,'לְחַץ עַל עוֹלָם כְּדֵי לְהַתְחִיל אֶת הַמַּסָּע','map',2));}));

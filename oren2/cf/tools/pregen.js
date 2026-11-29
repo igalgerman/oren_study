@@ -112,12 +112,12 @@ async function collect() {
     const prep = `(()=>{const O=window.OREN,T=window.TAL;O.save.story.intro=1;O.save.gems=120;T.S().prof={an:'dragon',col:'#8e6fd1',love:'code'};})()`;
     await ev(prep); await ev(`window.OREN.showMap()`);
     await ev(`(()=>{window.TAL.S().prof=null;window.TAL.profile(window.OREN.showMap);})()`); await ev(prep);
-    // home: first-time tour, "what do you feel like today?", something else, the path, the story ending, the together suggestion
+    // home: first-time tour, the level map (#677), something else, the path, the story ending, the together suggestion
     for (let d = 0; d < 3; d++) {
       await ev(`(()=>{const T=window.TAL;T.S().coach={};delete T.S().daily;window.OREN.showMap();})()`, 1500);
       await ev(`(async()=>{for(let i=0;i<16;i++){const t=document.querySelector('.tour');if(!t)break;t.click();await new Promise(r=>setTimeout(r,300));}})()`, 300, 10000);
       await ev(`window.TAL.otherDay()`, 300);
-      await ev(`(()=>{window.OREN.showMap();const c=document.querySelectorAll('#sHome .dcard');c.length&&c[${d}%c.length].click();})()`, 300);
+      await ev(`(()=>{const T=window.TAL,O=window.OREN;O.showMap();const g=T.GROUPS.filter(x=>T.dailyPool().some(a=>x.ids.includes(T.ACT[a].b.id)));if(g.length)T.chooseDay(g[${d}%g.length].id,null,1);O.showMap();})()`, 300);
       await ev(`(()=>{const d=window.TAL.dailyEnsure();d.done=d.done.map(()=>1);d.claimed=0;d.sg=0;d.t=d.t.filter(x=>!/^tog:/.test(x));d.done=d.t.map(()=>1);window.OREN.showMap();})()`, 300);
       await ev(`document.querySelector('#sHome .bigbtn.huge')&&document.querySelector('#sHome .bigbtn.huge').click()`, 300);
       await ev(`(()=>{const b=document.querySelector('#ov .bigbtn');b&&b.click();})()`, 300);

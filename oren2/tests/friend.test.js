@@ -127,11 +127,12 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   await p.evaluate(() => window.OREN.showMap()); await sleep(200);
   // --- #634 the whole path done (and its story ending): no "day done" screen, the next path's choice comes at once ---
   await p.evaluate(() => { const O = window.OREN, d = window.TAL.dailyEnsure(); d.done = d.t.map(() => 1); d.claimed = 1; O.persist(); O.showMap(); }); await sleep(300);
-  const hd = await p.evaluate(() => ({ cards: document.querySelectorAll('#sHome .dchoice .dcard').length, more: !!document.querySelector('#sHome .dmore'), end: !!document.querySelector('#sHome .frdone,#sHome .frbadge') }));
-  ok('#634 path done: no end screen, the choice cards for the next path (and "something else")', hd.cards >= 2 && hd.more && !hd.end, JSON.stringify(hd));
-  await p.click('#sHome .dchoice .dcard:not(.cont)'); await sleep(300);
-  const bp = await p.evaluate(() => { const d = window.TAL.dailyEnsure(); const nw = d.t.slice(d.bs | 0); return { n: nw.length, rep: nw.filter(x => x !== 'math' && d.t.slice(0, d.bs | 0).includes(x)), circles: document.querySelectorAll('#sHome .tpath .tstep2').length, go: !!document.querySelector('#sHome .bigbtn.huge') }; });
-  ok('#634 the next path is a full one (3-5 new steps), none of today\'s missions again, only they are on the path', bp.n >= 3 && bp.n <= 5 && !bp.rep.length && bp.circles === bp.n && bp.go, JSON.stringify(bp));
+  const hd = await p.evaluate(() => { const b = document.querySelector('#sHome .bigbtn.huge'); return { map: !!document.querySelector('#sHome .lmap .lvl.cur'), play: !!b && b.textContent.includes('הַמְשֵׁךְ'), more: !!document.querySelector('#sHome .dmore'), end: !!document.querySelector('#sHome .frdone,#sHome .frbadge') }; });
+  ok('#634 path done: no end screen, the level map and one big play for the next path (and "something else", #677)', hd.map && hd.play && hd.more && !hd.end, JSON.stringify(hd));
+  await p.click('#sHome .bigbtn.huge', { force: true }); await sleep(300);
+  const bp = await p.evaluate(() => { const d = window.TAL.dailyEnsure(); const nw = d.t.slice(d.bs | 0); const r = { home: !document.querySelector('#sHome').hidden, n: nw.length, rep: nw.filter(x => x !== 'math' && d.t.slice(0, d.bs | 0).includes(x)) };
+    window.OREN.showMap(); r.go = !!document.querySelector('#sHome .bigbtn.huge'); return r; });
+  ok('#634 the next path is a full one (3-5 new steps), none of today\'s missions again; play starts it at once (#677)', !bp.home && bp.n >= 3 && bp.n <= 5 && !bp.rep.length && bp.go, JSON.stringify(bp));
   await L.shot(p, { path: L.SHOTDIR + '/friend-' + L.variant + '.png' });
   // --- #433: an error in the middle of a mission: the friend says "oops, back to our path", home, progress kept, error logged ---
   const OOPS = 'אוֹי, חוֹזְרִים לַמַּסָּע';
