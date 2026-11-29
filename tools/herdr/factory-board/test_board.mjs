@@ -1,7 +1,7 @@
 // node test_board.mjs : synthetic fixtures, no network (#1119)
-import { render, text } from './hooks/board.js'
+import { render, text } from './board.js'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import assert from 'node:assert/strict'
@@ -49,12 +49,20 @@ t('board.py end to end on fixtures (no network)', () => {
   assert.equal(b.gh_pct, 80); assert.deepEqual(b.prs.map(p => p.why), ['draft', 'owner']); assert.deepEqual(b.lanes.issues, [5])
   assert.equal(b.queue, null); assert.equal(b.main_ci, null)
 })
-t('install.sh: hooks layout, absolute board path, no process.env', () => {
-  const mods = mkdtempSync(path.join(tmpdir(), 'mods-')), runs = mkdtempSync(path.join(tmpdir(), 'runs-'))
-  execFileSync('sh', [new URL('./install.sh', import.meta.url).pathname], { env: { ...process.env, HERDR_MODS: mods, RUNNER_RUNS: runs } })
-  const d = path.join(mods, 'factory-board', 'hooks')
-  assert.deepEqual(JSON.parse(readFileSync(path.join(d, 'hooks.json'), 'utf8')), { modules: ['./register.js'] })
-  const reg = readFileSync(path.join(d, 'register.js'), 'utf8')
-  assert.ok(reg.includes(`'${runs}/board.json'`)); assert.ok(!reg.includes('__BOARD_JSON__')); assert.ok(!reg.includes('process.env'))
+t('install.sh: herdr-app layout (mod.json + main.js + board.js) under herdr-app/mods, C:/ board path, stale copy removed', () => {
+  const home = mkdtempSync(path.join(tmpdir(), 'app-')), runs = mkdtempSync(path.join(tmpdir(), 'runs-')), old = mkdtempSync(path.join(tmpdir(), 'old-'))
+  mkdirSync(path.join(old, 'factory-board', 'hooks'), { recursive: true })
+  execFileSync('sh', [new URL('./install.sh', import.meta.url).pathname], { env: { ...process.env, HERDR_APP_HOME: home, HERDR_OLD_MODS: old, RUNNER_RUNS: runs, BOARD_PATH_FORM: 'C:/x/runs' } })
+  const d = path.join(home, 'mods', 'factory-board')
+  assert.deepEqual(readdirSync(d).sort(), ['board.js', 'main.js', 'mod.json'])
+  const mod = JSON.parse(readFileSync(path.join(d, 'mod.json'), 'utf8'))
+  assert.ok(['right', 'left', 'top', 'bottom'].includes(mod.place)); assert.equal(typeof mod.size, 'number')
+  const main = readFileSync(path.join(d, 'main.js'), 'utf8')
+  assert.match(main, /export default class \w+ extends View/); assert.match(main, /from "\.\/board\.js"/)
+  assert.ok(main.includes('"C:/x/runs/board.json"')); assert.ok(!main.includes('__BOARD_JSON__'))
+  for (const bad of ['process.env', 'exec(', 'fetch(', 'writeTextFile', 'setTimeout', 'register(']) assert.ok(!main.includes(bad), bad)
+  assert.ok(!existsSync(path.join(old, 'factory-board')), 'stale hooks copy removed')
+  execFileSync('sh', [new URL('./install.sh', import.meta.url).pathname, 'remove'], { env: { ...process.env, HERDR_APP_HOME: home, HERDR_OLD_MODS: old } })
+  assert.ok(!existsSync(d))
 })
 console.log(`${n} board tests passed`)
