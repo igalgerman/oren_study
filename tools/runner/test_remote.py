@@ -352,3 +352,27 @@ s = r.start(7, "t", ".", run=_run2, effort="high")
 bgs = [" ".join(a) for a in ran if "--bg" in a]
 assert s["ok"] and len(bgs) == 2 and "--effort" in bgs[0] and "--effort" not in bgs[1], bgs
 print("ok remote effort")
+
+# #1237: a slow start (window empty at the first read) is waited for, never reported as 'no output'; a real error ends it at once
+_slept = []
+_reads = []
+def _slow(args, **k):
+    if "read" in args:
+        _reads.append(1)
+        return (0, CREATED if len(_reads) >= 4 else ("" if len(_reads) < 2 else "Starting cloud session...\n"))
+    return (0, "")
+s = r.start(8, "t", ".", run=_slow, sleep=_slept.append)
+assert s["ok"] and s["session"].startswith("session_") and len(_reads) == 4 and len(_slept) == 3, (s, len(_reads), _slept)
+_reads.clear(); _slept.clear()
+def _err(args, **k):
+    if "read" in args: _reads.append(1); return (0, "Error: Cloud session create failed: Request failed with status code 403\n")
+    return (0, "")
+s = r.start(8, "t", ".", run=_err, sleep=_slept.append)
+assert not s["ok"] and "403" in s["error"] and len(_reads) == 1 and not _slept, (s, _reads)
+_reads.clear(); _slept.clear()
+def _never(args, **k):
+    if "read" in args: _reads.append(1); return (0, "")
+    return (0, "")
+s = r.start(8, "t", ".", run=_never, sleep=_slept.append)
+assert not s["ok"] and s["error"] == "no output" and sum(_slept) >= r.START_WAIT_S, (s, sum(_slept))
+print("ok #1237 slow start")
