@@ -430,3 +430,18 @@ _src = {f: (Path(__file__).resolve().parent / f).read_text(encoding="utf-8") for
 assert "recover.start_control(R, name)" in _src["watchdog.py"] and "recover.refresh_role(R, role)" in _src["watchdog.py"]
 assert _src["recover.py"].count("start_control(R, ") >= 3 and '"--model", "' not in _src["recover.py"], "no hardcoded control model"
 print("ok #1128 control role models")
+
+# #1215: sub-agents of control sessions run on Sonnet unless the task names Opus (config switch control_subagent_model, "" = off)
+_sa = lambda role, **k: rc.control_argv(role, "C:/m", "P", **k)[1]
+def _env(a): return json.loads(a[a.index("--settings") + 1])["env"] if "--settings" in a else {}
+assert tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8"))["control_subagent_model"] == "sonnet"
+for _r in ("orchestrator", "inbox", "inspector"):
+    assert _env(_sa(_r, subagent_model="sonnet")) == {"CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"}, _r
+    assert "--settings" not in _sa(_r, subagent_model=""), "switch off = old launch"
+    assert "--settings" not in _sa(_r), "default = old launch"
+assert "--settings" not in _sa("executor", subagent_model="sonnet"), "executor: an Opus task must still be able to name Opus (its role file says Sonnet by default)"
+assert "--settings" not in rc.control_argv("watchdog", "C:/m", "P", subagent_model="sonnet")[1]
+_ex = (Path(__file__).resolve().parents[2] / "docs" / "roles" / "EXECUTOR.md").read_text(encoding="utf-8")
+_or = (Path(__file__).resolve().parents[2] / "ORCHESTRATOR.md").read_text(encoding="utf-8")
+assert "unless the task names Opus" in _ex and "unless the task names Opus" in _or and "never Fable" in _ex
+print("ok #1215 control sub-agents on Sonnet")

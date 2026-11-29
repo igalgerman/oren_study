@@ -113,6 +113,10 @@ console_project = "oren"
 # nothing is sent to any session); true = delivered with hc send (a project without `inbox` below gets its issue created, label needs-triage).
 console_msgs = false
 
+# #1215 sub-agents of the orchestrator/inbox/inspector run on this model (CLAUDE_CODE_SUBAGENT_MODEL at launch). "" = off (old behaviour).
+# The executor is not forced (a task that names Opus must get Opus); its role file says Sonnet by default, no Fable.
+control_subagent_model = "sonnet"
+
 # #955 usage per entity: true = a control session is also found by its session id (.runs/control_sessions.json history) and meta lines are skipped; false = the old attribution only.
 usage_attribution = true
 
