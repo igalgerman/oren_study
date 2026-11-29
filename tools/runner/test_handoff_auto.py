@@ -180,4 +180,7 @@ with tempfile.TemporaryDirectory() as t:
     assert H.find_transcript("inspector", {}, hand2, "/w/inbox", NOW, known, UE.classify) is None
     os.utime(ip, (NOW - 3 * 86400, NOW - 3 * 86400))
     assert H.find_transcript("inbox", {}, hand2, "/w/inbox", NOW, known, UE.classify) is None, "older than a day: not this session"
+    # #1213: the inspector role doc says: no recurring cron unless the owner asks
+    doc = (Path(__file__).resolve().parents[2] / "docs" / "roles" / "INSPECTOR_HANDOFF.template.md").read_text(encoding="utf-8")
+    assert "creates no recurring cron" in doc and "unless the owner asks" in doc
 print("test_handoff_auto: ok")
