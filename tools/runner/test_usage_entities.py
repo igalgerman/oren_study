@@ -123,4 +123,19 @@ assert sorted({r["entity"] for r in r2}) == ["inspector", "inspector/sub:Explore
 assert sorted({r["entity"] for r in U.transcript_rows(root2, 0, KNOWN)}) == ["other", "other/sub:Explore"]   # no tab list: as before
 t2b = U.build(r2, None); assert U.other_share(t2b) < 5 and U.usage_line(t2b).endswith("other total %.1f%%" % U.other_share(t2b))
 assert U.other_share(U.build(U.transcript_rows(root2, 0, KNOWN), None)) > 99
+# --- #955 reopen: the REAL current control argv (handoff line first) classifies all four roles; local wt-<n> windows are their own class, once ---
+import recover as RC
+real = U.known_prompts()
+for r, pr in (("orchestrator", RC.ORCH_PROMPT), ("inbox", RC.INBOX_PROMPT), ("inspector", RC.INSPECTOR_PROMPT), ("executor", RC.EXECUTOR_PROMPT)):
+    _, argv = RC.control_argv(r, "/m/oren", "/m/plug", model_dir="/m/mod")
+    assert U.classify(argv[-1], real) == r, (r, argv[-1][:80])
+    assert U.classify(RC.HANDOFF_LINE.format(role=r, handoff="/x/handoff.py") + " something unrelated", real) == r
+assert U.classify_session("do the issue", real, cwd="C:\\work\\wt-955") == "#955 local" and U.local_issue("/a/wt-12/oren2") == 12 and U.local_issue("/a/wt-x") is None
+root3 = Path(tempfile.mkdtemp(prefix="proj3-")); write(root3 / "p" / "w1.jsonl", [{**user("Fix #955"), "cwd": "/w/wt-955"}, asst(T0, "w1", "claude-sonnet-5-5", 1000, 0)])
+r3 = U.transcript_rows(root3, 0, real); assert [(r["entity"], r["issue"]) for r in r3] == [("#955 local", 955)], r3
+for f in root3.rglob("*.jsonl"): os.utime(f, (T0, T0))
+(U.RUNS / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in [{"ts": T0 - 600, "issue": 955, "event": "start"}, {"ts": T0 - 60, "issue": 955, "event": "worker_done"},
+    {"ts": T0 - 600, "issue": 956, "event": "start"}, {"ts": T0 - 60, "issue": 956, "event": "worker_done"}]))
+c3 = U.compute(now=T0 + 10, root=root3, known=real)
+ents = [r["entity"] for r in c3["rows"]]; assert "#955 local" in ents and "#955 worker" not in ents and "#956 worker" in ents, ents
 print("test_usage_entities: ok")
