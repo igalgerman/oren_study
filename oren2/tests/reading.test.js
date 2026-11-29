@@ -169,6 +169,26 @@ async function stories(b) {
   await mission731(p);
   ok('stories: no JS errors', !errs.length, errs.slice(0, 3).join(' | '));
   await ctx.close();
+  await gate1075(b);
+}
+
+/* ---------- #1075: a light read gate before the questions (every story), and varied "what happened first?" / "why?" wording ---------- */
+async function gate1075(b) {
+  const W = require('./walk');
+  const ctx = await b.newContext(L.VIEWPORT); await ctx.addInitScript(() => { window.__fast = true; window.__storyGate = true; window.__noFamily = true; });
+  const p = await ctx.newPage(); await p.goto(L.URL); await p.evaluate(() => localStorage.clear()); await p.reload(); await L.noCoach(p);
+  await p.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.persist(); });
+  const n1 = await p.evaluate(() => window.TAL.STORIES.length), n2 = await p.evaluate(() => window.READBANK2.stories.length);
+  const open = i => p.evaluate(i => { window.READBANK2.levelHook = null; return i < window.TAL.STORIES.length ? window.TAL.readStory(i, () => {}) : window.__rb2run.story(() => {}, i - window.TAL.STORIES.length); }, i);
+  const w = await W.walkScreens(Array.from({ length: n1 + n2 }, (_, i) => i), async i => { await open(i); await p.evaluate(() => { for (let c = 0; c < 8; c++) { const g = document.querySelector('#sTal .stgo'); if (!g || g.classList.contains('gated')) break; g.click(); } }); await L.sleep(40); },
+    async i => { const st = await p.evaluate(() => { const g = document.querySelector('#sTal .stgo'); return g ? { gated: g.classList.contains('gated'), hid: g.hidden } : null; });
+      if (!st) return 'no way to the questions'; if (!st.gated || !st.hid) return 'the questions open at once';
+      await L.sleep(400); const st2 = await p.evaluate(() => { const g = document.querySelector('#sTal .stgo'); return g && !g.hidden && !g.classList.contains('gated'); }); return st2 ? true : 'the gate never opens'; });
+  ok('#745 every story (' + (n1 + n2) + '): no way to the questions before the short read gate, and it opens after', w.broken.length === 0 && w.total === n1 + n2 && n2 >= 30, w.broken.join(', '));
+  const Q = await p.evaluate(() => { const S = window.READBANK2.stories, seq = new Set(), why = new Set(); S.forEach(s => s.q.forEach(q => { if (q[0] === 'seq') seq.add(q[1]); if (/^(לָמָּה|מַדּוּעַ) /.test(q[1])) why.add(q[1].split(' ')[0]); }));
+    const al = S.every(s => s.q.every(q => q[1].split(' ').length === q[2].split(' ').length)); return { seq: seq.size, why: why.size, al }; });
+  ok('#1075 "what happened first?" has 3 wordings and "why?" 2, plain twins aligned', Q.seq === 3 && Q.why === 2 && Q.al, JSON.stringify(Q));
+  await ctx.close();
 }
 
 /* ---------- #731: a story mission fits 4 minutes, and a long story is read in chapters ---------- */
