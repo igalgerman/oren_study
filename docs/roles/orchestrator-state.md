@@ -1,6 +1,7 @@
 # orchestrator state (rolling handoff, #923)
 
 ## Now
+- 07:0x: over 150k myself (alarm). #1213 reopened (manual): alarm works, no real refresh yet. End turns fast; the handoff here must stay current. Watcher bt1ig3t50 waits for TEST on #1055 (a23c6cc), then merge.py 1055 (a fresh session must redo this watch).
 - 06:20: #955 merged but real-run check failed (other 61.8%), reopened. Next usage merge to check: #1213.
 - 2026-11-29 05:43: restarted. Weekly usage projected ~112% (governor, OVERUSE alarm), 2 lanes: keep turns tiny.
 - #1206 (PR #1207) running.
