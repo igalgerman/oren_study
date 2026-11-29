@@ -2096,7 +2096,7 @@ HERDR_APP = CFG.get("herdr_app", r"C:\Users\97254\AppData\Local\Programs\herdr-a
 _SPACE = None
 def space_args():
     """`--label herdr.space=<id>`: the terminal opens as a tab in that Herdr space, shows in the Agents panel and
-    gets Herdr's own blocked/done alerts. Space chosen by name (config herdr_space, default oren-workers)."""
+    gets Herdr's own blocked/done alerts. Space chosen by name (config herdr_space)."""
     global _SPACE
     if _SPACE is None:
         _SPACE = ""
@@ -2104,7 +2104,7 @@ def space_args():
             rc, out = run([HERDR_APP, "ls"], timeout=30)
             import recover                            # #331: falls back to the old 'Oren workers' space, never makes a new one
             _SPACE = recover.pick_space({sp.get("name"): sp.get("id") for sp in json.loads(out).get("spaces", [])},
-                                        CFG.get("herdr_space", "oren-workers"))
+                                        CFG["herdr_space"])
         except Exception:
             pass
     return ["--label", f"herdr.space={_SPACE}"] if _SPACE else []

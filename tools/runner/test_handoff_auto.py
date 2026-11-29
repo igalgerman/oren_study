@@ -112,7 +112,9 @@ with tempfile.TemporaryDirectory() as t:
         assert argv[argv.index("--session-id") + 1] == "uuid-1" and "oren-" + r in argv and argv[-1].startswith(RC.HANDOFF_LINE.split("{")[0])
     assert "--session-id" not in RC.control_argv("inbox", "/mc", "/pd")[1]
     RC.record_session(runs, "inbox", "uuid-1", "/mc", now=5)
-    assert json.loads((runs / "control_sessions.json").read_text())["inbox"] == {"session": "uuid-1", "cwd": "/mc", "started": 5}
+    assert json.loads((runs / "control_sessions.json").read_text())["inbox"] == {"session": "uuid-1", "cwd": "/mc", "started": 5, "history": ["uuid-1"]}
+    RC.record_session(runs, "inbox", "uuid-2", "/mc", now=6)
+    assert json.loads((runs / "control_sessions.json").read_text())["inbox"]["history"] == ["uuid-1", "uuid-2"], "#955: old sessions are kept"
     assert H.slug(r"C:\work\Oren_study\a") == "C--work-Oren-study-a"
 
     # ---- #1087: a usage alarm on a control role requests the same refresh (no token threshold; owner quiet 2 min is enough)

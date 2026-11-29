@@ -39,8 +39,10 @@ parent = ""                     # herdr terminal that gets the notes (e.g. "t2g"
 
 # give each worker/reviewer its own tab in the Herdr app
 # Herdr space where worker/reviewer tabs open (by name)
-herdr_space = "oren-workers"   # #25: worker/review windows, kept out of the main space
-control_space = "oren"           # #140/#25: the ONE main space: tabs orchestrator, inbox, inspector (tools/orchestrator.cmd, recover.cmd, the watchdog); runner + watchdog have no tab
+herdr_space = "sw-factory workers"   # #25: worker/review windows, kept out of the main space
+control_space = "sw-factory"           # #140/#25: the ONE main space: tabs orchestrator, inbox, inspector (tools/orchestrator.cmd, recover.cmd, the watchdog); runner + watchdog have no tab
+herdr_space_old = ["oren-workers", "Oren workers"]   # #1211: names tried when the space above is not found (renamed spaces)
+control_space_old = ["oren", "Oren control"]
 recover_issue = 138              # #140: recover reports what it did in one comment on this issue (freeze/recover epic)
 
 # acting observer (observer.py, rules only), run by the watchdog every N minutes
@@ -114,6 +116,9 @@ console_msgs = false
 # #1215 sub-agents of the orchestrator/inbox/inspector run on this model (CLAUDE_CODE_SUBAGENT_MODEL at launch). "" = off (old behaviour).
 # The executor is not forced (a task that names Opus must get Opus); its role file says Sonnet by default, no Fable.
 control_subagent_model = "sonnet"
+
+# #955 usage per entity: true = a control session is also found by its session id (.runs/control_sessions.json history) and meta lines are skipped; false = the old attribution only.
+usage_attribution = true
 
 # #1128 model + effort of each control session. EVERY restart path reads this when it starts one (recover.start_control: watchdog refresh,
 # closed or finished tab, recover.cmd, orchestrator.cmd). effort "" = no --effort flag (the session default). A change is logged in .runs/handoff.log.
