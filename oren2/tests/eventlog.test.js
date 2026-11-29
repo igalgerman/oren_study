@@ -148,6 +148,18 @@ function fakeD1() {
       return { ids, ev: O.evBuf().slice(n0).filter(e => /^m(done|skip|left)$/.test(e.k)).map(e => [e.k, e.m, typeof e.sec]) }; });
     ok('#730 mdone, mskip, mleft: one event per mission end, with mission id and seconds; parent skip and break write none',
       JSON.stringify(r.ev) === JSON.stringify([['mdone', r.ids[0], 'number'], ['mskip', r.ids[1], 'number'], ['mleft', r.ids[2], 'number'], ['mleft', r.ids[3], 'number']]), JSON.stringify(r)); }
+  // #838 end screens: finale -> one pathend, time-up -> one timeup (each once per showing)
+  { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); const cnt = k => O.evBuf().filter(e => e.k === k);
+      T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; const d = T.dailyEnsure(); d.t = T.dailyPool().slice(0, 3); d.done = d.t.map(() => 1); d.claimed = 0; d.bs = 0; d.ch = 'math'; T.home(); await sl(300);
+      const btn = document.querySelector('.today .bigbtn.gold'); if (btn) btn.click(); await sl(300);
+      const pe = cnt('pathend').map(e => [e.n, e.len, d.t.length]);
+      document.querySelector('#ov').hidden = true;
+      const st = T.S().set; st.lim = Object.assign(st.lim || {}, { bed: 1, bedOff: null }); document.querySelectorAll('.tlock').forEach(e => e.remove());
+      T.limCheck(); await sl(200); T.limCheck(); await sl(200);
+      return { btn: !!btn, pe, tu: cnt('timeup').map(e => e.kind), lock: !!document.querySelector('.tlock') }; });
+    ok('#838 finale shows -> one pathend with missions done and path length', r.btn && r.pe.length === 1 && r.pe[0][0] === r.pe[0][2] && r.pe[0][1] === r.pe[0][2], JSON.stringify(r));
+    ok('#838 time-up screen shows -> one timeup with its kind (shown again while it is up: still one)', r.lock && r.tu.length === 1 && r.tu[0] === 'bed', JSON.stringify(r));
+    await p.evaluate(() => { document.querySelectorAll('.tlock').forEach(e => e.remove()); document.body.classList.remove('tlocked'); window.TAL.S().set.lim.bedOff = window.OREN.today(); });   await p.evaluate(() => { const O = window.__oren4; O.playLevel(O.ALLLV[0]); }); await sleep(400); }
   ok('session end on page hide', K('se').length === 1 && K('se')[0].dur >= 0);
   ok('screen changes with time spent', K('scr').some(e => e.s === 'sPlay') && K('scr').every(e => typeof e.ms === 'number'), JSON.stringify(K('scr').slice(0, 3)));
   ok('answers carry the time to answer and the question id', K('ans').length === 3 && K('ans').every(e => e.ms >= 0 && e.q && e.m === q0.m), JSON.stringify(K('ans')));

@@ -234,6 +234,13 @@ def conflicts_line(prs):
     """#262: open PRs GitHub reports as conflicting with main (written by the watchdog each tick)."""
     return f"PRs with conflicts: {len(prs)}" + (" (" + ", ".join(f"#{n}" for n in prs) + ")" if prs else "")
 
+def ctx_line(st):
+    """#1213: 'Control context: orchestrator 90k/150k · inbox 160k/150k NEEDS-ATTENTION'; '' when the watchdog has written no numbers."""
+    c, lim = (st or {}).get("_ctx") or {}, (st or {}).get("_ctx_limit")
+    if not c or not lim: return ""
+    parts = [f"{r} {int(t / 1000)}k/{int(lim / 1000)}k" + (" NEEDS-ATTENTION" if t >= lim else "") for r, t in sorted(c.items())]
+    return "Control context: " + " · ".join(parts)
+
 def pc_line(d, now):
     """#293: .runs/pc.json (pcload.py, written by the watchdog) -> 'PC: CPU x% · RAM y% free' (+ ' · ALARM'; '(stale)' when old)."""
     import pcload
@@ -265,6 +272,7 @@ def text(m):
     if m.get("github"): lines.append(m["github"])                     # #329: calls/min, graphql/core left, alarm < 20%
     if m.get("progress"): lines.append(m["progress"])                  # #891: NEEDS-ATTENTION: no progress Nh
     if m.get("canary"): lines.append("Canary: " + m["canary"])          # #330: flow ok HH:MM | NEEDS-ATTENTION ...
+    if m.get("ctx"): lines.append(m["ctx"])                           # #1213: control session context vs the refresh limit
     if m.get("control"): lines.append(m["control"])                    # #890: NEEDS-ATTENTION: control session <role> <state> since HH:MM
     if m.get("usage"): lines.append(m["usage"])                         # #708: usage per entity (top rows, NEEDS-ATTENTION)
     import alerts; lines += alerts.lines()                            # #844: alarms the orchestrator could not get
@@ -775,6 +783,8 @@ def gather():
     try: m["progress"] = json.loads((R.RUNS / "progress_alarm.json").read_text(encoding="utf-8")).get("text", "")   # #891
     except Exception: m["progress"] = ""
     import control_health; m["control"] = control_health.line()   # #890
+    try: m["ctx"] = ctx_line(json.loads((R.RUNS / "handoff.json").read_text(encoding="utf-8")))   # #1213 (written by the watchdog's handoff tick)
+    except Exception: m["ctx"] = ""
     import pcload; m["pc"] = pc_line(pcload.load(), now)    # #293 (written by the watchdog)
     m["voice"] = ci_voice() if ci else None                # #400
     return m

@@ -1,6 +1,6 @@
 // Pure formatting for the model-usage status line (#850): the "model-usage" mod (folder tools/mods/oren-model) = the model + usage status line
 // (model · context window · this session's share of the week · 5h · week), all English (#948).
-export type StatusIn = { model?: string; effort?: string; mine?: number | null; mineWhy?: string; ctx?: number | null; five?: number | null; week?: number | null }
+export type StatusIn = { model?: string; effort?: string; mine?: number | null; mineWhy?: string; ctx?: number | null; ctxTokens?: number | null; ctxLimit?: number | null; five?: number | null; week?: number | null }
 
 /** claude-<family>-<major>-<minor> -> 'Family major.minor'; anything else as is. */
 export const modelName = (id: string): string => {
@@ -18,12 +18,21 @@ export const pct = (n: number | null | undefined): string =>
 export const mineText = (mine: number | null | undefined, why?: string): string =>
   pct(mine) ? `this session ${pct(mine)} of week` : `this session n/a${why ? ` (${why})` : ''}`
 
-/** 'ctx 42%', or 'ctx n/a' when the context-window use is unknown. */
-export const ctxText = (ctx: number | null | undefined): string => `ctx ${pct(ctx) || 'n/a'}`
+/** 'ctx 42%', or 'ctx n/a' when the context-window use is unknown. A control session (#1213) shows its tokens against the refresh limit: 'ctx 120k/150k'. */
+export const ctxText = (ctx: number | null | undefined, tokens?: number | null, limit?: number | null): string =>
+  num(tokens) && num(limit) && limit > 0 ? `ctx ${Math.round(tokens / 1000)}k/${Math.round(limit / 1000)}k` : `ctx ${pct(ctx) || 'n/a'}`
 
-export const statusText = ({ model, effort, mine, mineWhy, ctx, five, week }: StatusIn): string => {
+/** From .runs/handoff.json (written by the watchdog, #1213): {role: tokens} and the limit for a role; nulls when missing or unreadable. */
+export const ctxVsLimit = (raw: string, role: string): { tokens: number | null; limit: number | null } => {
+  try {
+    const d = JSON.parse(raw), t = d?._ctx?.[role]
+    return { tokens: num(t) ? t : null, limit: num(d?._ctx_limit) ? d._ctx_limit : null }
+  } catch { return { tokens: null, limit: null } }
+}
+
+export const statusText = ({ model, effort, mine, mineWhy, ctx, ctxTokens, ctxLimit, five, week }: StatusIn): string => {
   const head = model ? [effort ? `${modelName(model)} ${effort}` : modelName(model)] : []
-  return [...head, ctxText(ctx), mineText(mine, mineWhy), `5h ${pct(five) || 'n/a'}`, `week ${pct(week) || 'n/a'}`].join(' \u00b7 ')
+  return [...head, ctxText(ctx, ctxTokens, ctxLimit), mineText(mine, mineWhy), `5h ${pct(five) || 'n/a'}`, `week ${pct(week) || 'n/a'}`].join(' \u00b7 ')
 }
 
 /** Why the session share is unknown: 'no usage_by_entity data' | 'stale' | 'no data for this session'; '' when it is known. */
@@ -68,7 +77,6 @@ export const accountUsage = (limits: unknown, usageRaw: string): { five: number 
 }
 
 // ---- inspector line (#948): model+ctx+week · 5h (+reset) · open owner questions · PRs waiting for the owner's OK ----
-const RED = (s: string) => `\x1b[31m${s}\x1b[0m`
 export const STALE_S = 600
 
 /** 90 -> '1m', 600 -> '10m', 7200 -> '2h'. */
@@ -102,12 +110,12 @@ export const readCache = (raw: string, nowMs: number): { data: any | null; age: 
 
 export type InspectorIn = StatusIn & { fiveResetAt?: string; ownerQ?: number | null; prsWaiting?: number | null; cacheAge?: number | null }
 
-export const inspectorParts = ({ model, effort, mine, mineWhy, ctx, five, week, fiveResetAt, ownerQ, prsWaiting, cacheAge }: InspectorIn): string[] => {
+export const inspectorParts = ({ model, effort, mine, mineWhy, ctx, ctxTokens, ctxLimit, five, week, fiveResetAt, ownerQ, prsWaiting, cacheAge }: InspectorIn): string[] => {
   const head = model ? `${effort ? `${modelName(model)} ${effort}` : modelName(model)} \u00b7 ` : ''
   const stale = cacheAge == null ? '?' : `? (${ageText(cacheAge)})`
-  const q = num(ownerQ) ? (ownerQ > 0 ? RED(`owner Qs ${ownerQ}`) : `owner Qs ${ownerQ}`) : `owner Qs ${stale}`
+  const q = num(ownerQ) ? `owner Qs ${ownerQ}` : `owner Qs ${stale}`
   const p = num(prsWaiting) ? `PRs wait OK ${prsWaiting}` : `PRs wait OK ${stale}`
-  return [`${head}${ctxText(ctx)} \u00b7 ${mineText(mine, mineWhy)} \u00b7 week ${pct(week) || 'n/a'}`,
+  return [`${head}${ctxText(ctx, ctxTokens, ctxLimit)} \u00b7 ${mineText(mine, mineWhy)} \u00b7 week ${pct(week) || 'n/a'}`,
     `5h ${pct(five) || 'n/a'}${fiveResetAt ? ` \u21bb${fiveResetAt}` : ''}`, q, p]
 }
 export const inspectorText = (i: InspectorIn): string => inspectorParts(i).join(' · ')
