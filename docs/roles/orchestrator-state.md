@@ -48,3 +48,4 @@
 - 15:47 runner started #1218 early by itself (let run). After its merge: real-run check before any other usage change. #1222/#1223 not ready-for-agent.
 - Observer restore: no PR (HEAD already 60, local skip-worktree 0). Owner runs the ! command himself after a clean 18:07; do not retry (classifier denied). Told inspector.
 - 15:51 owner restored the observer setting themself; DONE, do not ask again.
+- 16:25 check also: AI observer silent 4.5 h (freeze + setting off until 15:51): did a comment/cloud-observer job appear since? run-pass backoff recovered?
