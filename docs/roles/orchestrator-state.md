@@ -9,7 +9,7 @@
 - Lanes now: #1204, #1206, #791.
 
 ## Open threads
-- #791: secret set 29 Nov (see Now). #815 waits for #791.
+- #791: secret set. Owner said yes in inspector chat, NOT a gate record. When PR #1157 is clean, reviewed and green for its head: open a merge-ok question for that head (--gates 791; check how the runner asks first, no duplicate). #815 after it, same rule.
 - Owner merge OK ('yes i want ok') for #791/#815/#1121: inspector records on each item when it appears; tell inspector on each merge. Not #796/#797.
 - #1146 (answer buttons) STUCK at step 0; owner decision asked via inspector (recommend close).
 - #1033 design question posted in #205; #1055 held until the owner answers.
