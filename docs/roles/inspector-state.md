@@ -41,6 +41,8 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 
 - Owner 'yes' to the planner order; new items issues/1268 issues/1269. Sent to orchestrator.
 
+- 09:30 Owner 'yes': parallel build, serial merge (A #1260->#1261, B #1262, C #1268->#1269, D #1264). #1157 merged; Telegram removal #896 after resume.
+
 ## Open threads
 - #1213 150k limit merged (PR #1217) but sessions over the limit were NOT refreshed (orchestrator, inspector, 06:53 alarm to the orchestrator only). Sent to the orchestrator.
 - Usage cuts: #1215 (PR #1234 conflict), #1216, #1218, #1219; governor #1220 (asked P1); monitoring #1227 (owner merge); #955 merged.
