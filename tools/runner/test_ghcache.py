@@ -161,6 +161,19 @@ assert ans("gh", "issue", "view", "8", "--json", "state") is not None, "other is
 assert ans("gh", "issue", "list", "--state", "open", "--json", "number") is None, "lists after any newer write: real gh"
 c = G.refresh(fake_gh, now=NOW + 60)
 assert ans("gh", "issue", "list", "--state", "open", "--json", "number", now=NOW + 70) is not None, "a newer refresh covers the write"
+# #1246: a write drops only the lists it can change
+c = G.refresh(fake_gh, now=NOW + 60)
+G.mark_dirty("9", now=NOW + 80, kind="issue")
+assert ans("gh", "pr", "list", "--state", "open", "--json", "number", now=NOW + 90) is not None, "an issue write leaves the PR list cached"
+assert ans("gh", "issue", "list", "--state", "open", "--json", "number", now=NOW + 90) is None, "an issue write drops the issue list"
+assert ans("gh", "issue", "view", "8", "--json", "state", now=NOW + 90) is not None, "other issues stay cached"
+G.mark_dirty("*", now=NOW + 85, kind=None)
+assert ans("gh", "pr", "list", "--state", "open", "--json", "number", now=NOW + 90) is None, "an unknown write drops every list"
+assert G.write_kind(["gh", "pr", "merge", "3"]) == "pr" and G.write_kind(["gh", "issue", "edit", "3"]) == "issue"
+assert G.write_kind(["gh", "api", "-X", "POST", f"repos/{R}/pulls/3/comments"]) == "pr"
+assert G.write_kind(["gh", "api", "-X", "POST", f"repos/{R}/issues/3/comments"]) is None, "REST issues/n may be a PR: both lists"
+G.DIRTY.write_text("", encoding="utf-8")                               # later sections start from a clean log
+print("ok #1246 a write drops only the lists it can change")
 print("ok stale cache / newer writes go to GitHub")
 
 # ---------- #1106: a stale or missing status file is detected and reported, never silently trusted ----------
