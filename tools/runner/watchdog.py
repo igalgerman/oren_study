@@ -70,19 +70,10 @@ def windows():
     try: return json.loads(out.strip().splitlines()[-1]).get("terminals", [])
     except Exception: return []
 
-def _send_orch(text):
-    return R.hc("send", "orchestrator", text, timeout=30)[0]
-
 def tell(text):
-    import notes                                  # #1213: non-urgent notes are batched, urgent ones go at once
-    rc = notes.send(text, _send_orch, R.RUNS)
+    rc, out = R.hc("send", "orchestrator", text, timeout=30)
     log(("told orchestrator: " if rc == 0 else "could not tell orchestrator: ") + text[:200])
     return rc
-
-def notes_tick():
-    """#1213: send the queued non-urgent notes as ONE message every orch_notes_batch_min minutes."""
-    import notes
-    if notes.flush(_send_orch, R.RUNS, every_min=float(R.CFG.get("orch_notes_batch_min", 10))): log("told orchestrator: batched notes")
 
 def alarm(rule, subject, text, info=False, every=None):
     """#844: the ONE way every watchdog alarm leaves (same rule+subject once per alert_repeat_minutes with a count; orchestrator
@@ -420,7 +411,10 @@ def handoff_tick(ts):
     def screen_of(addr): return R.hc("read", addr, "--lines", "40", timeout=30)[1]
     def tell_role(to, text): R.hc("send", to, text, timeout=30)
     def logboth(m): log(m); handoff._log(R.RUNS, m)
-    handoff.tick(dict(roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
+    def red(role, text):          # #1213: a control session stays over the limit / unreadable: alarm + a Hebrew Telegram to the owner (hourly at most, handoff.py)
+        alarm("CONTEXT-OVER", role, "NEEDS-ATTENTION: " + text)
+        _tg(f"\U0001F534 \u05d4\u05d4\u05e7\u05e9\u05e8 \u05e9\u05dc {role} \u05d2\u05d3\u05d5\u05dc \u05de\u05d3\u05d9 \u05d0\u05d5 \u05dc\u05d0 \u05e0\u05d9\u05ea\u05df \u05dc\u05e7\u05e8\u05d5\u05d0, \u05d5\u05d4\u05e8\u05d9\u05e2\u05e0\u05d5\u05df \u05d4\u05d0\u05d5\u05d8\u05d5\u05de\u05d8\u05d9 \u05dc\u05d0 \u05e2\u05d1\u05d3 \u05d1\u05d7\u05e6\u05d9 \u05d4\u05e9\u05e2\u05d4 \u05d4\u05d0\u05d7\u05e8\u05d5\u05e0\u05d4")
+    handoff.tick(dict(alarm=red, roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
         cwd=lambda role: recover.control_argv(role, mc, "", model_dir=None)[0], known=UE.known_prompts(), classify=UE.classify,
         get=lambda a: R.hc_json("get", a, "--json") or {}, read=screen_of, busy=busy, frozen=freeze.is_frozen(R.RUNS),
         locked=R.FileLock("recover").held_by_other(), refresh=lambda role: recover.refresh_role(R, role), tell=tell_role,
@@ -829,7 +823,7 @@ def tick():
         step("pc_tick", pc_tick, ts)                # #293
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
-                         ("issues_stuck_tick", issues_stuck_tick), ("notes_tick", notes_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
+                         ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
                          ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("orch_idle_tick", orch_idle_tick)):
             step(name, fn)

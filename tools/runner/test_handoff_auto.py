@@ -149,4 +149,35 @@ with tempfile.TemporaryDirectory() as t:
     RC.refresh("inspector", d)
     sent = [a[2] for a in msgs if a[0] == "send"][0]
     assert "/work/repo/tools/runner/handoff.py save inspector" in sent and "/work/repo/tools/runner/.runs/roles/inspector-state.md" in sent, "HANDOFF NOW works from any folder"
+    # ---- #1213: the limit is 150k (config.toml), the watchdog checks every tick, a red alarm after 30 min, the numbers are written for the status line + dashboard
+    import tomllib
+    assert tomllib.loads((Path(H.__file__).parent / "config.toml").read_text(encoding="utf-8"))["handoff_context_tokens"] == 150000
+    def env13(tokens, roles=("inbox",), **k):
+        e = Env(setup(tokens=tokens, roles=roles), roles=roles, **k); e.alarms = []; e.sf = runs / f"h13-{id(e)}.json"; return e
+    def run13(e, now, cfg=None):
+        dd = e.d(now); dd["cfg"] = cfg or {}; dd["alarm"] = lambda role, text: e.alarms.append((role, text)); return H.tick(dd)
+    for tk, want in ((149_999, []), (150_000, ["inbox"]), (160_000, ["inbox"])):
+        e = env13(tk); run13(e, NOW - 400); run13(e, NOW); assert e.refreshed == want, (tk, e.refreshed)
+    e = env13(160_000); run13(e, NOW, {"handoff_auto": False}); assert not e.refreshed and not e.sf.exists(), "the switch turns it all off"
+    # numbers for the status line / dashboard
+    e = env13(120_000); run13(e, NOW); st = json.loads(e.sf.read_text()); assert st["_ctx"] == {"inbox": 120_000} and st["_ctx_limit"] == 150_000
+    # over the limit but never idle (busy): refresh never happens; after 30 min a red alarm, then at most hourly; a refresh that works clears it
+    e = env13(160_000, busy="subagent running")
+    run13(e, NOW); assert not e.refreshed and not e.alarms
+    run13(e, NOW + 29 * 60); assert not e.alarms, "29 min is not yet"
+    run13(e, NOW + 31 * 60); assert len(e.alarms) == 1 and e.alarms[0][0] == "inbox" and "over 150k" in e.alarms[0][1], e.alarms
+    run13(e, NOW + 60 * 60); assert len(e.alarms) == 1, "not again within the hour"
+    run13(e, NOW + 95 * 60); assert len(e.alarms) == 2
+    e.sess = setup(tokens=1000, roles=("inbox",)); run13(e, NOW + 100 * 60); run13(e, NOW + 200 * 60); assert len(e.alarms) == 2, "back under the limit: quiet"
+    # context unreadable (no transcript known) = the same alarm, never silent
+    e = Env({}, roles=("inbox",)); e.alarms = []; e.sf = runs / "h13-unread.json"
+    run13(e, NOW); run13(e, NOW + 31 * 60); assert len(e.alarms) == 1 and "cannot be read" in e.alarms[0][1], e.alarms
+    # inbox: a hand-started session idle for hours, first prompt not the role's, found by its name (the 'no transcript found' fix)
+    hand2 = t / "hand2"; ip = H.transcript_path(hand2, "/w/inbox", "ib")
+    write(ip, [json.dumps({"type": "custom-title", "customTitle": "oren-inbox"}), user("a new idea", NOW - 7200), asst(5)])
+    os.utime(ip, (NOW - 7200, NOW - 7200))
+    assert H.find_transcript("inbox", {}, hand2, "/w/inbox", NOW, known, UE.classify) == ip
+    assert H.find_transcript("inspector", {}, hand2, "/w/inbox", NOW, known, UE.classify) is None
+    os.utime(ip, (NOW - 3 * 86400, NOW - 3 * 86400))
+    assert H.find_transcript("inbox", {}, hand2, "/w/inbox", NOW, known, UE.classify) is None, "older than a day: not this session"
 print("test_handoff_auto: ok")

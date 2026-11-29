@@ -48,9 +48,6 @@ def control_models(R):
     try: return tomllib.loads((Path(R.HERE) / "config.toml").read_text(encoding="utf-8"))["control_models"]
     except (OSError, ValueError, KeyError): return R.CFG.get("control_models", {})
 
-SUBAGENT_SETTINGS = '{"env":{"CLAUDE_CODE_SUBAGENT_MODEL":"sonnet"}}'   # #1213: sub-agents of control sessions run on Sonnet
-SUBAGENT_SONNET_ROLES = ("orchestrator", "inbox", "inspector")          # the executor picks haiku/sonnet/opus per task (docs/roles/EXECUTOR.md)
-
 def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None, models=None):
     """-> (cwd, argv) of the program for orchestrator / inbox / inspector / executor / watchdog. models = [control_models]."""
     mc = str(main_checkout)
@@ -60,8 +57,7 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
     sid = ["--session-id", session_id] if session_id else []   # #924: we know the transcript file of this session
     def cl(role, *rest):
         model, effort = role_model(role, models)
-        sub = ["--settings", SUBAGENT_SETTINGS] if role in SUBAGENT_SONNET_ROLES else []
-        return [claude, *sid, "--model", model, *(["--effort", effort] if effort else []), *sub, "--remote-control", f"oren-{role}", *rest]
+        return [claude, *sid, "--model", model, *(["--effort", effort] if effort else []), "--remote-control", f"oren-{role}", *rest]
     return {"orchestrator": (mc, cl("orchestrator", "--plugin-dir", str(plugin_dir), hl("orchestrator", ORCH_PROMPT))),
             "inbox": (mc, cl("inbox", *pd, hl("inbox", INBOX_PROMPT))),
             "inspector": (str(Path(mc).parent), cl("inspector", *pd, hl("inspector", INSPECTOR_PROMPT))),

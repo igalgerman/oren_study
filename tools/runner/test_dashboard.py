@@ -237,4 +237,7 @@ _bm = D.model(issues + [I(30, "OPEN", ["bug", "P0"], body="tour failed\n<!-- fou
 assert _bm["bug_sources"] == {"tester": 1, "owner": 2}, _bm["bug_sources"]
 assert "Bugs found by the tester: 1 · reported by the owner from the live game: 2" in D.text(_bm), D.text(_bm)
 assert "found by the tester" in D.page(_bm)
+# #1213: control session context against the refresh limit
+assert D.ctx_line({"_ctx": {"orchestrator": 90000, "inbox": 160000}, "_ctx_limit": 150000}) == "Control context: inbox 160k/150k NEEDS-ATTENTION · orchestrator 90k/150k"
+assert D.ctx_line({}) == "" and D.ctx_line({"_ctx": {"inbox": 1}}) == ""
 print("dashboard #618 OK")

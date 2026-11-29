@@ -155,13 +155,32 @@ def first_prompt(path):
             if isinstance(c, str) and c.strip(): return c
     return ""
 
-def find_transcript(role, sessions, root, cwd, now, known, classify, window_s=600):
+def session_title(path):
+    """#1213: the --name / custom title of a session ('oren-inbox'), read from the first 64 KB; '' when none."""
+    try:
+        with open(path, "rb") as f: raw = f.read(FIRST_BYTES).decode("utf-8", "replace")
+    except OSError: return ""
+    title = ""
+    for l in raw.splitlines():
+        try: o = json.loads(l)
+        except ValueError: continue
+        if isinstance(o, dict) and o.get("type") in ("custom-title", "agent-name"):
+            t = o.get("customTitle") or o.get("agentName")
+            if isinstance(t, str): title = t
+    return title
+
+def find_transcript(role, sessions, root, cwd, now, known, classify, window_s=600, title_window_s=86400):
     """control_sessions.json entry first; a hand-started session: the newest .jsonl of the cwd folder changed in the last 10 min whose first prompt is the role's. -> Path|None"""
     e = (sessions or {}).get(role) or {}
     if e.get("session"): return transcript_path(root, e.get("cwd") or cwd, e["session"])
     try: files = sorted((f for f in (Path(root) / slug(cwd)).glob("*.jsonl") if now - f.stat().st_mtime < window_s), key=lambda f: f.stat().st_mtime, reverse=True)
     except OSError: return None
-    return next((f for f in files if classify(first_prompt(f), known) == role), None)
+    hit = next((f for f in files if classify(first_prompt(f), known) == role), None)
+    if hit: return hit
+    # #1213: an idle hand-started session (the inbox) has not written for > 10 min and its first prompt may be the owner's own words: its name still says the role
+    try: old = sorted((f for f in (Path(root) / slug(cwd)).glob("*.jsonl") if now - f.stat().st_mtime < title_window_s), key=lambda f: f.stat().st_mtime, reverse=True)
+    except OSError: return None
+    return next((f for f in old if re.sub(r"^oren-", "", session_title(f).strip().lower()) == role), None)
 
 def screen_hash(text): return hashlib.sha1((text or "").encode("utf-8", "replace")).hexdigest()
 
@@ -191,13 +210,55 @@ def request_refresh(state_file, role, now):
     req[role] = now
     sf.parent.mkdir(parents=True, exist_ok=True); sf.write_text(json.dumps(st), encoding="utf-8")
 
+ALARM_AFTER_MIN, ALARM_EVERY_H = 30, 1     # #1213: over the limit (or unreadable) this long = a red alarm; repeated at most hourly
+
 def tick(d):
+    """#1213: _tick (the refresh, #924) + the context numbers for the status line and dashboard + the red alarm for a session that stays
+    over the limit, or whose context cannot be read, for 30 min (never silent). d may hold alarm(role, text)."""
+    if d["cfg"].get("handoff_auto", True) is False: return ""
+    d["_ctx"] = ctx = {}
+    msg = _tick(d)
+    try: _watch(d, ctx)
+    except Exception as e: d["log"](f"handoff: watch failed ({e!r})")
+    return msg
+
+def _watch(d, ctx):
+    now, thr = d["now"], int(d["cfg"].get("handoff_context_tokens", 150000))
+    after = float(d["cfg"].get("handoff_alarm_min", ALARM_AFTER_MIN)) * 60
+    sf = Path(d["state_file"])
+    try: st = json.loads(sf.read_text(encoding="utf-8"))
+    except (OSError, ValueError): st = {}
+    w = st.setdefault("_watch", {})
+    out = {}
+    for role in d["roles"]:
+        if not d["live"].get(role): w.pop(role, None); continue
+        tokens = ctx.get(role)
+        if isinstance(tokens, int): out[role] = tokens
+        bad = "unreadable" if not isinstance(tokens, int) else ("over" if tokens >= thr else "")
+        e = w.get(role) or {}
+        if not bad or e.get("kind") != bad:
+            w.pop(role, None); e = {}
+        if bad:
+            if not e: e = w[role] = {"kind": bad, "since": now}
+            if now - e["since"] >= after and now - e.get("alarm_at", 0) >= ALARM_EVERY_H * 3600 and d.get("alarm"):
+                mins = int((now - e["since"]) / 60)
+                d["alarm"](role, f"{role} context {'over ' + str(thr // 1000) + 'k' if bad == 'over' else 'cannot be read'} for {mins} min, not refreshed")
+                e["alarm_at"] = now
+    st["_ctx"], st["_ctx_limit"] = out, thr
+    try:
+        cur = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
+    except (OSError, ValueError): cur = {}
+    cur["_watch"], cur["_ctx"], cur["_ctx_limit"] = w, out, thr         # keep what _tick wrote (_auto, _req, role times)
+    sf.parent.mkdir(parents=True, exist_ok=True); sf.write_text(json.dumps(cur), encoding="utf-8")
+
+def _tick(d):
     """One pass (#924). d: roles (list), live{role: addr}, cfg, now, sessions, root, cwd(role), known, classify, get(addr)->dict, read(addr)->str,
     busy(role, status, addr, screen)->str, frozen, locked, refresh(role)->(rc, line), tell(to, text), log(msg), state_file, mem (dict kept by the caller).
     At most ONE role is refreshed per tick. -> the line logged or ''."""
     cfg, now = d["cfg"], d["now"]
     if cfg.get("handoff_auto", True) is False: return ""
-    thr, idle_s = int(cfg.get("handoff_context_tokens", 300000)), float(cfg.get("handoff_idle_s", 180))
+    ctx = d.setdefault("_ctx", {})
+    thr, idle_s = int(cfg.get("handoff_context_tokens", 150000)), float(cfg.get("handoff_idle_s", 180))
     quiet, every = float(cfg.get("handoff_owner_quiet_min", 20)), float(cfg.get("handoff_every_h", 4))
     req_quiet = float(cfg.get("handoff_request_quiet_min", 2))      # #1087: owner quiet for a usage-alarm refresh
     sf = Path(d["state_file"])
@@ -211,9 +272,10 @@ def tick(d):
         if not addr: mem.pop(role, None); continue
         tp = find_transcript(role, d["sessions"], d["root"], d["cwd"](role), now, d["known"], d["classify"])
         if not tp:
+            ctx[role] = None
             if not mem.setdefault("_nolog", {}).get(role): mem["_nolog"][role] = 1; d["log"](f"handoff: no transcript found for {role}, no auto refresh")
             continue
-        tokens = context_tokens(tp)
+        tokens = context_tokens(tp); ctx[role] = tokens
         lastr = st.get(role) if isinstance(st.get(role), (int, float)) else None
         pending = (st.get("_req") or {}).get(role, 0) > (lastr or 0)      # #1087: usage alarm asked for it (older than the last refresh = stale)
         if not pending and (tokens is None or tokens < thr): mem.pop(role, None); continue

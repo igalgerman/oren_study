@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { inspectorParts, accountUsage, ctxPercent, fiveReset, inspectorText, modelName, pct, readCache, roleOf, sessionShare, shareWhy, statusText } from './format'
+import { ctxVsLimit, inspectorParts, accountUsage, ctxPercent, fiveReset, inspectorText, modelName, pct, readCache, roleOf, sessionShare, shareWhy, statusText } from './format'
 
 test('status text', () => {
   expect(statusText({ model: 'claude-opus-5-5', effort: 'high', ctx: 42, mine: 3, five: 41, week: 62 })).toBe('Opus 5.5 high \u00b7 ctx 42% \u00b7 this session 3% of week \u00b7 5h 41% \u00b7 week 62%')
@@ -96,4 +96,12 @@ test('no gh / GraphQL call in the mod code', async () => {
     const src = readFileSync(new URL(`./${f}`, import.meta.url), 'utf8')
     expect(/\bgh\b|graphql|api\.github|child_process|\bfetch\(/i.test(src)).toBe(false)
   }
+})
+
+test('#1213 a control session shows its context against the refresh limit', () => {
+  expect(statusText({ ctx: 9, ctxTokens: 120_000, ctxLimit: 150_000 })).toMatch('ctx 120k/150k \u00b7')
+  expect(statusText({ ctx: 9 })).toMatch('ctx 9% \u00b7')
+  expect(ctxVsLimit(JSON.stringify({ _ctx: { inbox: 90_000 }, _ctx_limit: 150_000 }), 'inbox')).toEqual({ tokens: 90_000, limit: 150_000 })
+  expect(ctxVsLimit('', 'inbox')).toEqual({ tokens: null, limit: null })
+  expect(ctxVsLimit(JSON.stringify({ _ctx: {} , _ctx_limit: 150_000 }), 'inbox')).toEqual({ tokens: null, limit: 150_000 })
 })
