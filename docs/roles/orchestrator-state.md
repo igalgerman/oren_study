@@ -1,5 +1,11 @@
 # orchestrator state (rolling handoff, #923)
 
+## Hand plan (owner yes 29 Nov 13:40, via inspector t43v) - stay FROZEN until he says resume
+- Cloud builds started 2026-11-29 ~13:45 (label manual, Sonnet, draft PRs): #1279 #1227 #1220 #1263 #1278. Merge SERIAL with a real-run check after each: #1279 first, then #1227 (owner merges the hooks PR), #1220, #1263, #1278.
+- Week >= 22%: add no items, tell the inspector. At resume: runner.py --lanes-mode 1 --for 3h; after the 3 h watch #1218 -> #1222 -> #1223.
+- Report to inspector: start (done), each merge, any blocker.
+- Starter script was in the session scratchpad; a monitor watches RESULT/QUESTION lines (30 min, re-arm).
+
 ## Now (2026-11-29 afternoon, saved on context-over alarm; a fresh session takes over from here)
 - FROZEN since 08:27 on the owner's order. Stays frozen until the OWNER says "resume". Start nothing by yourself. Keep turns minimal.
 - Hand chain done and merged: #1157 (#791), #1265, #1260, #1261, #1262, #1264, #1268, #1269. Checkout synced at 8534cae after the last merge.
