@@ -17,7 +17,7 @@ governor_5h_cap = 97            # lanes never plan the 5h window past this % (a 
 governor_ceiling = 24           # sanity ceiling against bugs only (owner 28 Nov, #937: 16 -> 24)
 burn_b0_dt_squared = false      # #1256: true = old floor-branch base burn (gaps weighted by dt squared)
 burn_fit_min_points = 3         # #988: week-% the week must move after the reset before burn_fit fits (priors until then)
-governor_floor = 2              # #1134: while work is ready the lane count never ends below this (last step); the week hard stops still apply
+governor_floor = 1              # #1134/#1260: while work is ready the lane count never ends below this by day (last step); 0 at night 23-07 Israel when over the weekly budget (governor_night_zero = false turns that off); the week hard stops still apply
 governor_week_stop = 97         # #698 owner 28 Nov: week at/above this %: no new run (runs in flight finish) until the weekly reset
 ai_governor = true              # #1137 break-glass: false = no AI overlay on the lane plan (the core plan + your --lanes-mode override alone)
 express_lanes = 4               # #72: extra lanes for issues labelled express (owner-approved), on top of the local + remote lanes (26 Nov: 2; owner 28 Nov #918: 4, speed)
