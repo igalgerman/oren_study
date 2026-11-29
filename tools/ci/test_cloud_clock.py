@@ -14,6 +14,20 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 os.environ["CLAUDE_TRIGGER_URL"] = f"http://127.0.0.1:{srv.server_port}/fire"
 os.environ["CLAUDE_TRIGGER_TOKEN"] = "tok-secret-857"
 os.environ["GITHUB_TOKEN"] = "ghs-secret-857"
+os.environ["EVENT_NAME"] = "workflow_dispatch"   # the older checks below run at any hour
+
+# #1265: the hourly cron POSTs only in hours that are a multiple of ai_observer_period_h
+os.environ["EVENT_NAME"] = "schedule"
+import calendar
+at = lambda h: calendar.timegm((2026, 11, 29, h, 17, 0))
+assert c.period_h() == 3 and c.observer_due(at(0), 3) and c.observer_due(at(9), 3) and not c.observer_due(at(10), 3) and not c.observer_due(at(1), 3)
+n = len(seen)
+assert c.main(["x", "observer"], api=lambda *a, **k: {}, now=at(10)) == 0 and len(seen) == n   # skipped: no POST
+assert c.main(["x", "observer"], api=lambda *a, **k: {}, now=at(12)) == 0 and len(seen) == n + 1   # observer hour: POST
+assert c.main(["x", "retro"], api=lambda *a, **k: {}, now=at(10)) == 0 and len(seen) == n + 2   # retro never skipped
+os.environ["EVENT_NAME"] = "workflow_dispatch"
+assert c.main(["x", "observer"], api=lambda *a, **k: {}, now=at(10)) == 0 and len(seen) == n + 3   # manual run always fires
+print("ok #1265 observer skips hours that are not a multiple of the period")
 
 calls = []
 def fake_api(method, path, token, body=None, existing=()):

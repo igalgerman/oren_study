@@ -1,5 +1,5 @@
-# #857: the clock for the AI observer (hourly) and the night retro (once a night). Each run POSTs the API trigger of #853.
-# Actions minutes: ~720 observer runs + ~30 retro runs a month, each billed as 1 min = about 750 min/month.
+# #857: the clock for the AI observer (every ai_observer_period_h hours, #1265) and the night retro (once a night). Each run POSTs the API trigger of #853.
+# Actions minutes: the cron is hourly but the observer skips the hours that are not a multiple of ai_observer_period_h (3): ~240 real observer runs + ~30 retro runs a month; skipped runs end in seconds (~1 min billed each).
 # The retro cron is 20:41 UTC = 22:41 Asia/Jerusalem in winter (23:41 in summer time; the retro task is idempotent per date).
 name: cloud-clock
 on:
@@ -27,6 +27,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           KIND: ${{ inputs.kind }}
           SCHEDULE: ${{ github.event.schedule }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           echo "::add-mask::$CLAUDE_TRIGGER_URL"
           echo "::add-mask::$CLAUDE_TRIGGER_TOKEN"

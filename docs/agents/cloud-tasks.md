@@ -15,10 +15,9 @@ never the paid API, never `claude -p` on the PC). Config: `ai_observer_where = "
   `Daily retro <date>` exists 2 h after `retro_hour` (window `cloud-retro`). A fallback run starts its comment / issue body
   with the line `<!-- fallback #525 -->`, so it never counts as proof that the trigger works.
 
-#857 (Actions clock): `.github/workflows/cloud-clock.yml` POSTs the API trigger of #853 (`tools/ci/cloud_clock.py`) every hour
+#857 (Actions clock): `.github/workflows/cloud-clock.yml` POSTs the API trigger of #853 (`tools/ci/cloud_clock.py`) every `ai_observer_period_h` hours (3 since #1265; the cron is hourly and the observer skips other UTC hours: `hour % period == 0`)
 (observer) and nightly 20:41 UTC (retro), plus workflow_dispatch; a failed trigger = red job + one comment on #528 (not again within
-6 h). The PC fallback above now starts only after 1.5 x `ai_observer_period_h` (config.toml, 3 h since #1265 -> 4.5 h; also the silence note and owner item) and never while the runner is frozen without an observer comment on #528. About 750 Actions
-minutes a month (each run is billed 1 min).
+6 h). The PC fallback above now starts only after 1.5 x `ai_observer_period_h` (config.toml, 3 h since #1265 -> 4.5 h; also the silence note and owner item) without an observer comment on #528, and never while the runner is frozen. About 270 real runs a month (the skipped hourly runs are short, ~1 min billed each).
 
 The scheduled cloud tasks (AI observer, retro) stay on INFRA (#793): they start in the INFRA checkout, never GAME.
 

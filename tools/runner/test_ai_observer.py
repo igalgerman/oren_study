@@ -241,6 +241,10 @@ A.save_state({"trigger_seen": iso(t0 - 6 * 3600), "relay_since": t0 - 10**6}); i
 (R.RUNS).mkdir(parents=True, exist_ok=True); (R.RUNS / "frozen").write_text("x")
 assert not A.fallback(t0, lambda s: None) and len(starts) == n0                          # frozen: no replacement
 (R.RUNS / "frozen").unlink(); assert A.fallback(t0, lambda s: None) and len(starts) == n0 + 1   # real silence still fires
+# the orchestrator silence note (relay -> tell): nothing told at a normal 190 min gap
+A.save_state({"cloud_seen": iso(t0 - 190 * 60), "trigger_seen": iso(t0 - 190 * 60), "relay_since": t0 - 10**6, "relay_at": 0})
+told190 = []; A.relay(told190.append, lambda s: None, t0, gh=NOISSUE, api=API([]))
+assert not any("silent" in x for x in told190), told190
 print("ok #1265 3-hourly period")
 print("ok #689 fallback runs again when the trigger is silent")
 # a failed cloud start is retried at the next relay (not an hour later)
