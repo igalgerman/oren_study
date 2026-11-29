@@ -56,4 +56,17 @@ with tempfile.TemporaryDirectory() as d:
 with tempfile.TemporaryDirectory() as d:
     assert not f.is_frozen(Path(d)); (Path(d) / "frozen").write_text("x")
     assert f.is_frozen(Path(d)); f.unfreeze(Path(d)); assert not f.is_frozen(Path(d))
+
+# #1269: while frozen a usage sample is added every 10 minutes; the config switch turns it off
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d); (d / "usage.json").write_text(json.dumps({"five_h_pct": 40, "five_h_reset": 9, "week_pct": 30}))
+    hist = lambda: [json.loads(l) for l in (d / "usage_hist.jsonl").read_text().splitlines()] if (d / "usage_hist.jsonl").exists() else []
+    assert not f.sample_usage(d, 1000) and hist() == []                       # not frozen: the runner pass samples, not this
+    (d / "frozen").write_text("x")
+    assert f.sample_usage(d, 1000) and len(hist()) == 1
+    assert hist()[0]["at"] == 1000 and hist()[0]["pct"] == 40.0 and hist()[0]["week"] == 30
+    assert not f.sample_usage(d, 1000 + 599) and len(hist()) == 1             # under 10 minutes: nothing
+    assert f.sample_usage(d, 1000 + 600) and len(hist()) == 2                 # 10 minutes: a new sample
+    assert not f.sample_usage(d, 5000, enabled=False) and len(hist()) == 2    # config switch off
+    (d / "usage.json").unlink(); assert not f.sample_usage(d, 9000)           # no reading: no sample
 print("ok")

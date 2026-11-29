@@ -13,6 +13,31 @@ def unfreeze(runs):
     p = Path(runs) / "frozen"
     if p.exists(): p.unlink()
 
+SAMPLE_EVERY_S = 600
+
+def sample_usage(runs, now, enabled=True, every_s=SAMPLE_EVERY_S):
+    """#1269: while frozen no runner pass runs, so nothing sampled the usage meter and the week burn fit lost its data. Adds one
+    .runs/usage_hist.jsonl sample (same shape as runner.governor_pass, no lanes) every 10 minutes while frozen. -> True when added.
+    Switch back: `freeze_usage_sample = false` in config.toml (the unfreeze also ends it)."""
+    runs = Path(runs)
+    if not enabled or not is_frozen(runs): return False
+    try: usage = json.loads((runs / "usage.json").read_text(encoding="utf-8"))
+    except Exception: return False
+    hp = runs / "usage_hist.jsonl"
+    try:
+        lines = [l for l in hp.read_text(encoding="utf-8").splitlines() if l.strip()]
+        if lines and now - json.loads(lines[-1]).get("at", 0) < every_s: return False
+    except Exception: lines = []
+    bk = {b.get("kind"): b for b in (usage.get("buckets") or []) if isinstance(b, dict)}
+    pct = (bk.get("five_hour") or {}).get("pct", usage.get("five_h_pct")) if usage.get("buckets") is not None else usage.get("five_h_pct")
+    reset = (bk.get("five_hour") or {}).get("reset") if usage.get("buckets") is not None else usage.get("five_h_reset")
+    week = (bk.get("seven_day") or {}).get("pct") if usage.get("buckets") is not None else usage.get("week_pct")
+    if pct is None and week is None: return False
+    lines.append(json.dumps({"at": now, "pct": None if pct is None else float(pct), "reset": reset, "week": week, "buckets": usage.get("buckets"),
+                             "busy": 0, "lanes": 0, "models": {}, "wlanes": 0}))
+    hp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return True
+
 def running(terminals):
     """{issue: (window, step)} for live worker/fix/resolve/review windows."""
     out = {}
