@@ -21,7 +21,7 @@
 - config.toml observer-off is a local skip-worktree override (main checkout syncs normally). UNDO at resume: git update-index --no-skip-worktree tools/runner/config.toml && git checkout tools/runner/config.toml && touch tools/runner/runner.py. If an incoming merge changes config.toml the pull aborts: undo, pull, re-apply. Executor plan: reports/executor-56.md (waits for the owner yes after #1265).
 - Frozen since 08:27 (week 17%). Undo ONLY on the owner's word: python tools/runner/runner.py --unfreeze. Start nothing (no cloud review/fix/test by hand). Merging reviewed+tested PRs stays on. Keep turns minimal.
 - In flight at freeze: #653 (slipped in 08:27:19), #1237, #1256.
-- #791/#1157 DONE: merged 09:24 (6fcd5f0), closed. To do after deploy verified: LIVE line on #791 (no real name in GitHub text); live tour result. #815 stays frozen (was blocked on #791).
+- #791/#1157 DONE: merged 09:24 (6fcd5f0), closed. To do after deploy verified: LIVE line on #791 (no real name in GitHub text); live tour result. #815 stays frozen (was blocked on #791). LIVE line posted, deploy healthy.
 - Loop found by executor (reports/executor-52.md): #791 relaunch+review, see #1252.
 
 ## Open threads
