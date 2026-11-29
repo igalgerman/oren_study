@@ -7,4 +7,6 @@ __pycache__/
 tools/runner/.runs-test*/
 playlog/
 playlog*.json
+game_health/
+game_health*.json
 diag.key
