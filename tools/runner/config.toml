@@ -39,8 +39,10 @@ parent = ""                     # herdr terminal that gets the notes (e.g. "t2g"
 
 # give each worker/reviewer its own tab in the Herdr app
 # Herdr space where worker/reviewer tabs open (by name)
-herdr_space = "oren-workers"   # #25: worker/review windows, kept out of the main space
-control_space = "oren"           # #140/#25: the ONE main space: tabs orchestrator, inbox, inspector (tools/orchestrator.cmd, recover.cmd, the watchdog); runner + watchdog have no tab
+herdr_space = "sw-factory workers"   # #25: worker/review windows, kept out of the main space
+control_space = "sw-factory"           # #140/#25: the ONE main space: tabs orchestrator, inbox, inspector (tools/orchestrator.cmd, recover.cmd, the watchdog); runner + watchdog have no tab
+herdr_space_old = ["oren-workers", "Oren workers"]   # #1211: names tried when the space above is not found (renamed spaces)
+control_space_old = ["oren", "Oren control"]
 recover_issue = 138              # #140: recover reports what it did in one comment on this issue (freeze/recover epic)
 
 # acting observer (observer.py, rules only), run by the watchdog every N minutes
@@ -57,9 +59,10 @@ retro_where = "cloud"           # #289: "cloud" = a nightly cloud scheduled task
 executor_queue = "C:/work/Oren_study/executor_queue.md"   # #863: private task table, format in docs/roles/executor_queue.md
 handoff_max_lines = 80          # #923: a role state file over this is refused by handoff.py save
 handoff_wait_min = 5            # #923: recover.py refresh waits this long for the role to write its state file
+handoff_alarm_min = 30             # #1213: over the limit or unreadable this long = a red alarm to the owner (hourly repeat)
 handoff_busy_patterns = ["running in the background", "\\d+ (background )?(tasks?|agents?) running"]   # #923: screen text = a background task or agent is still running
 handoff_auto = true             # #924: the watchdog refreshes a control session by itself when its context is long (false = off)
-handoff_context_tokens = 300000 # #924: refresh at this many tokens in context (newest assistant line of the transcript)
+handoff_context_tokens = 150000 # #924, #1213 (was 300000): refresh at this many tokens in context (newest assistant line of the transcript)
 handoff_idle_s = 180            # #924: hc status done/idle and the screen unchanged this long
 handoff_owner_quiet_min = 20    # #924: the owner wrote nothing to the session for this long
 handoff_every_h = 4             # #924: at most one refresh per role per this many hours
@@ -109,6 +112,9 @@ console_project = "oren"
 # #887 console messages (console.py): the owner's confirmed new tasks / notes to the inspector from the chat. false = shadow (queued rows wait,
 # nothing is sent to any session); true = delivered with hc send (a project without `inbox` below gets its issue created, label needs-triage).
 console_msgs = false
+
+# #955 usage per entity: true = a control session is also found by its session id (.runs/control_sessions.json history) and meta lines are skipped; false = the old attribution only.
+usage_attribution = true
 
 # #1128 model + effort of each control session. EVERY restart path reads this when it starts one (recover.start_control: watchdog refresh,
 # closed or finished tab, recover.cmd, orchestrator.cmd). effort "" = no --effort flag (the session default). A change is logged in .runs/handoff.log.
