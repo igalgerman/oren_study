@@ -270,6 +270,26 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN;T.S().daily={d:O.today(),t:[window.__started[0],window.__started[1]],done:[0,0],claimed:0,ch:'plan',cr:[]};O.showMap();});
  await p.locator('#sHome .bigbtn.huge').click({force:true});await sleep(300);await p.click('#btnBack');await sleep(300);
  ok('#388 the back button in a mission still goes home (step not done)',await p.evaluate(()=>!document.querySelector('#sHome').hidden&&window.TAL.S().daily.done[0]===0));
+ // --- #833: back (button and phone gesture) after a finished path mission goes home; only the result card's continue goes on
+ const start833=async()=>{await p.evaluate(()=>{const T=window.TAL,O=window.OREN;
+   if(!window.__w833){const a=window.__a833=window.__nx,b=window.__b833=T.dailyPool().find(id=>id!==a&&!/^(write-trace|math)$/.test(id)&&!/^story-/.test(id));
+     [a,b].forEach(id=>{const r=T.ACT[id].run;T.ACT[id].run=bk=>{window.__back=bk;window.__n833=(window.__n833|0)+1;return r(bk);};});window.__w833=1;}
+   window.__n833=0;T.S().daily={d:O.today(),t:[window.__a833,window.__b833],done:[0,0],claimed:0,ch:'plan',cr:[]};O.showMap();});
+   await p.locator('#sHome .bigbtn.huge').click({force:true});await sleep(300);};
+ const done833=async()=>{await p.evaluate(()=>window.TAL.finishAct(window.__a833,0,5,0,window.__back));await sleep(300);};
+ const st833=()=>p.evaluate(()=>({home:!document.querySelector('#sHome').hidden,n:window.__n833,d:window.TAL.S().daily.done.slice()}));
+ await start833();await done833();await p.evaluate(()=>document.querySelector('#btnBack').click());await sleep(500);
+ const b1=await st833();
+ ok('#833 back button after a finished path mission goes home (the next mission is not opened)',b1.home&&b1.n===1&&b1.d[0]===1,JSON.stringify(b1));
+ await start833();await done833();await p.evaluate(()=>window.dispatchEvent(new PopStateEvent('popstate')));await sleep(500);
+ const b2=await st833();
+ ok('#833 the phone back gesture after a finished path mission goes home',b2.home&&b2.n===1&&b2.d[0]===1,JSON.stringify(b2));
+ await start833();await done833();await p.locator('#ov .bigbtn:not(.plain)').click();await sleep(500);
+ const b3=await st833();
+ ok('#833 the result card continue still opens the next path mission',!b3.home&&b3.n===2&&b3.d[0]===1,JSON.stringify(b3));
+ await start833();await p.evaluate(()=>window.dispatchEvent(new PopStateEvent('popstate')));await sleep(400);
+ const b4=await st833();
+ ok('#833 back before the mission is finished goes home (phone gesture too), step not done',b4.home&&b4.n===1&&b4.d[0]===0,JSON.stringify(b4));
  // the daily time limit still stops him: time is up -> continue does not start the next mission, the time-up screen comes
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN,s=T.S();s.time=s.time||{};s.time[O.today()]=40*60;s.set.lim={daily:30,bed:0,today:null};});
  await p.locator('#sHome .bigbtn.huge').click({force:true});await sleep(300);const n0=await p.evaluate(()=>window.__started.length);
