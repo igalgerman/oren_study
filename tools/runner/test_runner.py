@@ -453,6 +453,18 @@ assert nums(r.select([_c(1), _c(2), _e(3, ["core"])], 3, 2, 1)) == [3, 1, 2]    
 assert nums(r.select([I(1, ["in-progress", "core"]), I(2, ["in-progress", "core"]), _e(3, ["core"]), _c(4)], 3, 2, 1)) == [3]   # express core despite max_core
 assert nums(r.select([_e(1, ["pack", "blocked"]), _e(2, ["pack"], )], 3, 2, 1)) == [2]
 assert r.CFG["express_lanes"] >= 1
+# #1261: express counts inside the lane number; only break-glass express (config) gets the extra lane and starts at 0 lanes / on a stop
+_G = ["P0"]
+_ep = lambda n, extra=(): I(n, [R, "express", "pack", *extra])
+assert nums(r.select([I(1, ["in-progress", "pack", "express"]), _ep(2)], 1, 1, 4, 0, _G)) == []      # running express fills the lane number
+assert nums(r.select([I(1, ["in-progress", "pack", "express"]), _ep(2)], 2, 1, 4, 0, _G)) == [2]     # a free lane is used
+assert nums(r.select([I(1, [R, "pack"]), _ep(2)], 2, 1, 4, 0, _G)) == [2, 1]                          # express keeps priority
+assert nums(r.select([_ep(1)], 0, 1, 4, 0, _G)) == []                                                 # 0 lanes: express does not start
+assert nums(r.select([_ep(1, ["P0"])], 0, 1, 4, 0, _G)) == [1]                                        # break-glass label: still starts
+assert nums(r.select([I(1, ["in-progress", "pack"]), _ep(2, ["P0"])], 1, 1, 1, 0, _G)) == [2]         # break-glass uses the extra lane
+assert r.stop_filter([{"number": 1, "labels": ["express"]}], {"stop": True, "pct": 50}, _G) == []     # stop: plain express waits
+assert len(r.stop_filter([{"number": 1, "labels": ["express", "P0"]}], {"stop": True, "pct": 50}, _G)) == 1
+assert r.BREAK_GLASS == ["P0"]
 print("ok express")
 
 # runner must not call "python3" directly: on Windows it is only a bash shim / Store alias -> FileNotFoundError after every CI merge (#79, #72, #41)
@@ -1086,7 +1098,7 @@ g = r.governor(_u(95, -0.05, week=1, week_reset_h=6), [], _now, _G, busy=2, read
 g = r.governor(_u(99, 0.05, week=1, week_reset_h=6), [], _now, _G); assert g["stop"] and "STOP" in r.governor_text(g)   # reset still ahead -> stop per governor_stop
 assert r.governor(_u(95, -0.05, age=16 * 60), [], _now, _G)["why"].startswith("stale reading")   # stale -> floor (#704)
 # #269: on stop only express issues still start (below 100%); 100% -> nothing
-_ch = [{"number": 1, "labels": ["core"]}, {"number": 2, "labels": ["express", "core"]}]
+_ch = [{"number": 1, "labels": ["core"]}, {"number": 2, "labels": ["express", "P0", "core"]}]
 assert r.stop_filter(_ch, {"stop": False, "pct": 50}) == _ch
 assert [c["number"] for c in r.stop_filter(_ch, {"stop": True, "pct": 95})] == [2]
 assert r.stop_filter(_ch, {"stop": True, "pct": 100}) == []
@@ -1857,7 +1869,7 @@ print("ok #618 tester: level line in the review prompts, cloud tester session te
 
 # #703: the week is a hard bound; a hit limit stops everything and puts died runs back in the queue
 _Gw = {**_G, "stop": 99, "reserve": 5}
-_ex = {"number": 1, "labels": ["express"]}; _nx = {"number": 2, "labels": []}
+_ex = {"number": 1, "labels": ["express", "P0"]}; _nx = {"number": 2, "labels": []}
 g = r.governor(_u(0, 4.8, week=100), [], _now, _Gw)                       # Sat 11:26: week 100
 assert g["stop"] and g["limit_hit"] and g["why"].startswith("limit hit") and "governor: 0 lanes" in r.governor_text(g), g
 assert r.stop_filter([_ex, _nx], g) == []

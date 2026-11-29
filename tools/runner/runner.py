@@ -232,22 +232,28 @@ def write_queue(issues, path=None, now=None):
         (path or RUNS / "queue.json").write_text(json.dumps({"at": time.time() if now is None else now, "order": queue_order(issues)}), encoding="utf-8")
     except Exception: pass
 
-def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0):
+def glass_ok(labels, glass):
+    """#1261: True when an express issue may use the extra lane / start on a stop: glass None = every express issue (old rule), else it must carry a break-glass label from config."""
+    return "express" in labels and (glass is None or bool(set(glass) & set(labels)))
+
+def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None):
     """issues: [{number, labels:[names], createdAt, body}] -> issues to start now (express first, then oldest).
     An issue waits while any issue in its 'Blocked by:' line is still open (= in this list) and not 'later' (#465).
     #72: label 'express' = owner-approved. It gets its own extra lane (express_lanes), starts before any other ready issue,
     and an express core issue in that lane ignores max_core. When the express lane is busy it uses a normal slot.
+    #1261: with glass (config express_break_glass, labels) only those express issues get the extra lane; every other express issue
+    counts inside max_parallel (the governor's lane number), keeps the queue priority and does not start at 0 lanes.
     #277: core_held = core runs holding or waiting for a core slot; a core run counts even when its label says otherwise."""
     open_nums = pending_nums(issues)   # #465: an open 'later' blocker is done
     active = [i for i in issues if "in-progress" in i["labels"] and "manual" not in i["labels"]]   # #177: hand work (label manual) takes no lane
     core_running = max(core_held, sum(lane_of(i["labels"]) == "core" for i in active))
-    exp_active = sum("express" in i["labels"] for i in active)
+    exp_active = sum(glass_ok(i["labels"], glass) for i in active)
     exp_free = max(0, express_lanes - exp_active)
     slots = max_parallel - (len(active) - min(exp_active, express_lanes))
     ready = ready_issues(issues, open_nums)
     chosen = []
     for i in sorted(ready, key=queue_key):   # #437: express, P0, tier, bug, P1..P3, oldest
-        if "express" in i["labels"] and exp_free > 0:
+        if glass_ok(i["labels"], glass) and exp_free > 0:
             exp_free -= 1; chosen.append(i); continue
         if slots <= 0:
             continue
@@ -962,12 +968,12 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     out, dropped = [], set()
     for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
         pool = [i for i in issues if i["number"] not in dropped]
-        picks = select(pool, local_lanes + remote_lanes, MAX_CORE, EXPRESS, core_held_n)
+        picks = select(pool, local_lanes + remote_lanes, MAX_CORE, EXPRESS, core_held_n, BREAK_GLASS)
         bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"]))}
         if not bad: out = picks; break
         dropped |= bad
     chosen = stop_filter(out, gv)
-    return assign_where(chosen, sum(where(b) != "remote" for b in busy), rbusy, local_lanes, remote_lanes)
+    return assign_where(chosen, sum(where(b) != "remote" for b in busy), rbusy, local_lanes, remote_lanes, BREAK_GLASS)
 
 def pass_now(issues, gv=None, refuse=None):
     """#279: pass_choice with this PC's live inputs (governor, cloud refusal pause, PC load, core slots, issue locks)."""
@@ -975,13 +981,13 @@ def pass_now(issues, gv=None, refuse=None):
     return pass_choice(issues, local_lanes_now(pcload.busy(RUNS)), lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
                        core_held(), lambda n: FileLock(f"issue-{n}").held_by_other(), refuse=refuse)
 
-def stop_filter(chosen, gv):
+def stop_filter(chosen, gv, glass=None):
     """Pure (#269): on a governor stop only owner-approved 'express' issues still start, and only below 100%.
     #450: the canary (express too, for its own lane) never starts on a stop."""
     W = gv.get("week_pct")
     if (W is not None and W >= 99) or gv.get("limit_hit"): return []          # #703: a used-up week / hit limit: nothing starts, express too
     if not gv["stop"]: return chosen
-    ok = lambda c: "express" in c.get("labels", []) and "canary" not in c.get("labels", [])
+    ok = lambda c: glass_ok(c.get("labels", []), BREAK_GLASS if glass is None else glass) and "canary" not in c.get("labels", [])
     return [c for c in chosen if ok(c)] if (gv.get("pct") or 0) < 100 and (W is None or W < 98) else []
 
 AI_LABELS = {}      # #707: issue number -> labels, filled by run_pass for the AI governor floors
@@ -1071,13 +1077,13 @@ def governor_pass(remote_busy, now=None, ready=None, models=None):
     except Exception: pass
     return gv
 
-def assign_where(chosen, local_busy, remote_busy, local_lanes, remote_lanes):
+def assign_where(chosen, local_busy, remote_busy, local_lanes, remote_lanes, glass=None):
     """Pure (#133): chosen issues (in priority order) -> [(issue, 'local'|'remote')]. A free local lane first, then a free remote slot; the rest wait."""
     lf, rf, out = max(0, local_lanes - local_busy), max(0, remote_lanes - remote_busy), []
     for i in chosen:
         if lf > 0: lf -= 1; out.append((i, "local"))
         elif rf > 0: rf -= 1; out.append((i, "remote"))
-        elif "express" in i.get("labels", []): out.append((i, "remote" if remote_lanes > 0 else "local"))   # #72: select() gave it the extra express slot: all lanes busy still starts it
+        elif glass_ok(i.get("labels", []), glass): out.append((i, "remote" if remote_lanes > 0 else "local"))   # #72: select() gave it the extra express slot: all lanes busy still starts it
     return out
 
 ACCEPT = ("Build exactly the issue's `## Acceptance` list (every point, with the tests it names) and nothing in its `Out of scope` (#186). "
@@ -2817,6 +2823,7 @@ def deploy_main(log):
 
 MAX_CORE = int(CFG.get("max_core", 1))
 EXPRESS = int(CFG.get("express_lanes", 0))
+BREAK_GLASS = list(CFG.get("express_break_glass", ["P0"]))     # #1261: only these express issues run beyond the budget (extra lane, start on a stop)
 
 def _wait_file(n): return RUNS / str(n) / "core_wait"
 

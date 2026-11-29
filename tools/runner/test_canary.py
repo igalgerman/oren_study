@@ -210,7 +210,7 @@ assert [(i["number"], w) for i, w in R.assign_where(ch, 0, 8, 0, 8)] == [(401, "
 assert [i["number"] for i in R.select(queued + [can], 8, 1, 2)][0] == 401, "ahead of queued work"
 # the canary never runs while the governor says STOP (an owner 'express' still does, #269)
 assert R.stop_filter([can], {"stop": True, "pct": 95}) == []
-assert R.stop_filter([{"number": 9, "labels": ["express"]}], {"stop": True, "pct": 95}) != []
+assert R.stop_filter([{"number": 9, "labels": ["express", "P0"]}], {"stop": True, "pct": 95}) != []
 assert R.stop_filter([can], {"stop": False, "pct": 50}) == [can]
 # ... and its 'start' clock waits while STOP holds it: no false 'start missed deadline'
 gh, st, said[:] = GH(), {}, []
