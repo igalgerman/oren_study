@@ -33,3 +33,6 @@
 ## Update 2026-11-29 06:10
 - Inspector TASKs 47, 48, 49 done: reports/executor-47a/47b/47c, executor-48, executor-49 (parent folder reports/); sent to inspector, FYI orchestrator. Nothing running.
 - For later: run executor sub-agents on Sonnet unless a task names another mode (47a). Health build steps (#1068, #1069 lists) have no issues: inspector/orchestrator decide.
+
+## Update 2026-11-29 06:23
+- TASK 50 done: facts comment on #1233; sent to orchestrator. Next from orchestrator after the fix merges: install + on-screen check (never commit the screenshot). Nothing running.
