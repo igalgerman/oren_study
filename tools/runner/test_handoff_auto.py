@@ -53,10 +53,10 @@ with tempfile.TemporaryDirectory() as t:
         return sess
     class Env:
         def __init__(self, sess, state="done", ms=400000, screen="same", busy="", frozen=False, locked=False, rc=0, roles=("inspector",)):
-            self.__dict__.update(locals()); self.told, self.logs, self.refreshed, self.mem = [], [], [], {}
+            self.__dict__.update(locals()); self.told, self.logs, self.refreshed, self.mem = [], [], [], {}; self.cfg = {"handoff_hard_tokens": 0}   # hard size off unless a test turns it on (#1262)
             self.sf = runs / "handoff.json"
         def d(self, now):
-            return dict(roles=list(RC.CONTROL), live={r: "addr-" + r for r in self.roles}, cfg={}, now=now, sessions=self.sess, root=root, cwd=lambda r: cwd[r],
+            return dict(roles=list(RC.CONTROL), live={r: "addr-" + r for r in self.roles}, cfg=self.cfg, now=now, sessions=self.sess, root=root, cwd=lambda r: cwd[r],
                         known={}, classify=lambda p, k: "other", get=lambda a: {"status": {"state": self.state, "status_ms": self.ms}}, read=lambda a: self.screen,
                         busy=lambda *a: self.busy, frozen=self.frozen, locked=self.locked, refresh=self.refresh, tell=lambda to, x: self.told.append((to, x)),
                         log=self.logs.append, state_file=self.sf, mem=self.mem)
@@ -95,7 +95,19 @@ with tempfile.TemporaryDirectory() as t:
     assert not e.refreshed, "never mid-turn, however long over the limit"
     e = Env(setup(owner_min_ago=25), busy="a background task is running"); e.run(NOW - 3000)
     for i in range(0, 2600, 60): e.screen = f"r{i}"; e.run(NOW - 2900 + i)
-    assert not e.refreshed, "never a busy session"
+    assert e.refreshed and set(e.refreshed) == {"inspector"}, "#1262: over the limit 30+ min is refreshed at the turn end although the busy guess says busy (status is done)"
+    e = Env(setup(owner_min_ago=25), busy="a background task is running"); e.cfg["handoff_overdue_force"] = False; e.run(NOW - 3000)
+    for i in range(0, 2600, 60): e.screen = f"r{i}"; e.run(NOW - 2900 + i)
+    assert not e.refreshed, "#1262 switch handoff_overdue_force=false: a busy session is not refreshed (old behaviour)"
+    # #1262: a hard upper size forces the refresh at once (not 30 min), busy or owner chat aside; never mid-turn; the refresh saves the handoff (refresh() = recover refresh)
+    def hard_env(**k):
+        sess = {"inspector": {"session": "s-inspector", "cwd": cwd["inspector"], "started": 1}}
+        write(H.transcript_path(root, cwd["inspector"], "s-inspector"), [user("go", NOW - 300), asst(300000)])
+        e = Env(sess, **k); e.cfg = {}; e.sf = runs / "h1262.json"; return e   # default hard size 250k, own state file
+    e = hard_env(busy="a background task is running", ms=60000); e.run(NOW); assert e.refreshed == ["inspector"], "hard size: forced although busy, owner chat 5 min ago, status only 60 s"
+    e = hard_env(state="working"); e.run(NOW); assert not e.refreshed, "hard size: never mid-turn"
+    e = hard_env(busy="a background task is running", rc=3); e.sf = runs / "h1262b.json"; e.run(NOW); assert e.refreshed == ["inspector"] and any("failed" in l for l in e.logs), "hard size: handoff not saved -> nothing killed, failure logged, backoff"
+    e.refreshed.clear(); e.run(NOW + 60); assert not e.refreshed, "after a failed save: backoff, no loop"
     # ---- #1213: an owner-facing role over the limit 30+ min: ONE Telegram line first, the refresh at a later tick; other roles are not announced
     def owner_env(role, tg_ret=7):
         e = Env(setup(owner_min_ago=25, roles=(role,)), ms=60000, roles=(role,)); e.tgs = []; e.sf = runs / f"own-{role}-{tg_ret}.json"
@@ -129,7 +141,7 @@ with tempfile.TemporaryDirectory() as t:
     def boom(text): raise OSError("x")
     r, al, lg = over(boom); assert r == 0 and len(al) == 2, "a Telegram exception counts as not sent"
 
-    e = Env(setup()); e.cfg = None
+    e = Env(setup())
     d = e.d(NOW); d["cfg"] = {"handoff_auto": False}; assert H.tick(d) == "" and not e.refreshed, "handoff_auto=false"
 
     # ---- failures: backoff 1 h, 2 h, alarm after 2, off until a manual refresh works

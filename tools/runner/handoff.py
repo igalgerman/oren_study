@@ -185,7 +185,7 @@ def find_transcript(role, sessions, root, cwd, now, known, classify, window_s=60
 def screen_hash(text): return hashlib.sha1((text or "").encode("utf-8", "replace")).hexdigest()
 
 def refresh_due(tokens, threshold, status, status_ms, idle_s, screen_still_s, owner_age_min, quiet_min, busy="",
-                frozen=False, locked=False, last_refresh_age_h=None, every_h=4, retry_in_s=0, disabled=False, overdue=False):
+                frozen=False, locked=False, last_refresh_age_h=None, every_h=4, retry_in_s=0, disabled=False, overdue=False, force=False):
     """Pure. -> '' when ALL conditions hold (refresh now), else the first reason why not.
     #1213 overdue (over the limit for 30+ min): refresh at the next turn end: a screen that keeps redrawing does not count (never busy, never idle-for-3-min sessions)."""
     if tokens is None or tokens < threshold: return "context not long"
@@ -194,8 +194,8 @@ def refresh_due(tokens, threshold, status, status_ms, idle_s, screen_still_s, ow
     if status not in ("done", "idle"): return f"status {status}"
     if status_ms is None or status_ms < idle_s * 1000: return "status changed lately"
     if screen_still_s < idle_s and not overdue: return "screen changed lately"
-    if owner_age_min is not None and owner_age_min < quiet_min: return "owner active"
-    if busy: return busy
+    if owner_age_min is not None and owner_age_min < quiet_min and not force: return "owner active"
+    if busy and not force: return busy      # #1262 force (overdue or over the hard size): the busy-by-screen/subagent guess does not hold it back; status done/idle (turn ended) still does
     if frozen or locked: return "frozen or recover running"
     if last_refresh_age_h is not None and last_refresh_age_h < every_h: return "refreshed lately"   # #1213: intended also when overdue (no refresh loop); the blocker log shows if it ever bites
     return ""
@@ -285,6 +285,8 @@ def _tick(d):
     watch = st.get("_watch") or {}
     over_after = float(cfg.get("handoff_alarm_min", ALARM_AFTER_MIN)) * 60
     overdue_idle = float(cfg.get("handoff_overdue_idle_s", 20))
+    hard_thr = int(cfg.get("handoff_hard_tokens", 250000))      # #1262
+    force_on = cfg.get("handoff_overdue_force", True) is not False   # #1262 switch: false = the old behaviour
     cands = []
     for role in d["roles"]:
         addr = d["live"].get(role)
@@ -310,8 +312,11 @@ def _tick(d):
         busy = d["busy"](role, stt.get("state") or "", addr, screen) or ("a subagent transcript changed in the last 5 min" if recent_subagent(tp, now) else "")
         w = watch.get(role) or {}
         overdue = w.get("kind") == "over" and now - w.get("since", now) >= over_after
+        hard = bool(tokens) and tokens >= hard_thr > 0       # #1262: a hard upper size forces the refresh (handoff saved first by refresh())
+        force = force_on and (overdue or hard)
+        overdue = overdue or hard
         why = refresh_due(tokens if not pending else max(tokens or 0, thr), thr, stt.get("state") or "", stt.get("status_ms"), overdue_idle if overdue else idle_s, now - m["since"], None if oa is None else (now - oa) / 60, req_quiet if (pending or overdue) else quiet,
-                          busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, every, max(0, a.get("retry_at", 0) - now), disabled, overdue)
+                          busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, every, max(0, a.get("retry_at", 0) - now), disabled, overdue, force)
         told_now = False
         if overdue and role in tuple(cfg.get("handoff_owner_facing", OWNER_FACING)) and d.get("tg") and not w.get("told_at"):
             sent = d["tg"](TG_RESTART.format(role=role))      # #1213: ONE line to the owner before an owner-facing role restarts; the refresh follows at a later tick
