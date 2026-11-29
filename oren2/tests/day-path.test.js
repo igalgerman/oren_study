@@ -25,7 +25,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
      btns:q('.lmap button:not(.sdoor)').length,cards:q('.dchoice .dcard').length,big:q('.bigbtn.huge').length,more:q('.dmore').length,doors:q('.doors2 .door').length,bub:(q('.hbub2')[0]||{}).textContent||''};});
  const c=await lmap();
  ok('#677 home (no path yet) is the level map: one big play + "something else", no day cards, the doors live inside "something else"',c.map===1&&c.big===1&&c.more===1&&c.cards===0&&c.doors===0,JSON.stringify(c));
- ok('#677 the levels come from the story progress: at chapter 4 the last two played (2, 3) are green, chapter 4 glows at the top; named for screen readers, display only',c.done===2&&c.cur===1&&c.top&&c.chs==='2,3,4'&&c.names===c.want&&c.btns===0,JSON.stringify(c));
+ ok('#677 the levels come from the story progress: at chapter 4 the last two played (2, 3) are green, chapter 4 glows at the top; named for screen readers; the played ones are buttons (#995)',c.done===2&&c.cur===1&&c.top&&c.chs==='2,3,4'&&c.names===c.want&&c.btns===0,JSON.stringify(c));
  await p.locator('#sHome .bigbtn.huge').click({force:true});await sleep(400);
  const d1=await p.evaluate(()=>{const T=window.TAL,d=T.S().daily;const off=new Set(['lab','art']);return {t:d.t,ch:d.ch,st:window.__st,home:!document.querySelector('#sHome').hidden,mix:window.OREN.save.mix,
    bad:d.t.filter(id=>T.ACT[id]&&(off.has(T.ACT[id].b.id)||id==='read-pw')).length,dom:(T.S().dom||{})[d.ch]};});
@@ -33,6 +33,22 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('balancing remembers the domain play picked',d1.dom>0,JSON.stringify(d1));
  await home();await sleep(200);
  const c2=await lmap();ok('#677 on the path: the same map and one big play',c2.map===1&&c2.cur===1&&c2.done===2&&c2.big===1&&c2.more===1,JSON.stringify(c2));
+ // --- #995 tap a played (green) level on the map: it starts again, its name is spoken, progress never moves ---
+ {const snap=()=>p.evaluate(()=>{const T=window.TAL,d=T.S().daily;return JSON.stringify({mix:window.OREN.save.mix,t:d.t,done:d.done,ch:d.ch,claimed:d.claimed});});
+  await p.evaluate(()=>{window.__said=[];const O=window.OREN;if(!window.__rpSay){window.__rpSay=1;const sy=O.say;O.say=(t,...a)=>{window.__said.push(String(t||''));return sy.call(O,t,...a);};}});
+  const res=[];
+  for(const ch of [3,2]){await home();await sleep(300);const before=await snap();await p.evaluate(()=>{window.__said=[];window.__st=null;});
+   const nm=await p.evaluate(c=>window.TAL.plainHe(window.STORYMIX.SCRIPT[c-1].n),ch);
+   const btn=await p.evaluate(c=>{const e=document.querySelector('#sHome .lmap .lvl.done[data-ch="'+c+'"]');return {role:e&&e.getAttribute('role'),tab:e&&e.tabIndex};},ch);
+   await p.locator('#sHome .lmap .lvl.done[data-ch="'+ch+'"]').click({force:true});await sleep(700);
+   const r=await p.evaluate(()=>({home:!document.querySelector('#sHome').hidden,st:window.__st,said:window.TAL.plainHe(window.__said.join('|')+'|'+String(window.OREN.sayNow||''))}));
+   const mid=await snap();
+   await p.evaluate(()=>window.OREN.showMap());await sleep(300);const after=await snap();
+   const m2=await p.evaluate(()=>({cur:document.querySelector('#sHome .lmap .lvl.cur').dataset.ch,done:[...document.querySelectorAll('#sHome .lmap .lvl.done')].map(x=>x.dataset.ch).join()}));
+   res.push({ch,role:btn.role,tab:btn.tab,left:!r.home,named:r.said.includes(nm),notStep:r.st===-1||r.st===null,same:before===mid&&before===after,cur:m2.cur,done:m2.done});}
+  ok('#995 every played (green) level starts again with one tap: it is a button, it leaves home and its name is spoken',res.every(x=>x.role==='button'&&x.tab===0&&x.left&&x.named),JSON.stringify(res));
+  ok('#995 a replay never moves or loses the progress: story chapter and scene, the day\'s path and what is done stay the same, the map shows the same levels, no path step is started',res.every(x=>x.notStep&&x.same&&x.cur==="4"&&x.done==="3,2"),JSON.stringify(res));
+  ok('#995 the level being played now (glowing) is not a replay button',await p.evaluate(()=>document.querySelector('#sHome .lmap .lvl.cur').getAttribute('role')==='img'));}
  // no math when all worlds are off
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN;delete T.S().daily;O.WORLDS.forEach(w=>T.S().set.offW[w.id]=1);});await home();await sleep(200);
  await p.locator('#sHome .bigbtn.huge').click({force:true});await sleep(300);

@@ -496,7 +496,7 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .lroad path{fill:none;stroke:#e8c97a;stroke-width:12;stroke-linecap:round}.lroad path.next{stroke-dasharray:3 15}
 .lnode{position:absolute;top:calc((var(--r) + .5) * var(--lh));transform:translate(-50%,-50%)}
 .lvl{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;box-sizing:border-box;border:4px solid #fff;box-shadow:0 4px 0 rgba(0,0,0,.2)}
-.lvl.done{background:#4fae4f}.lvl.done svg{width:24px;height:auto}
+.lvl.done{background:#4fae4f;cursor:pointer}.lvl.done:active{transform:scale(.92)}.lvl.done:focus-visible{outline:4px solid #ff9f1c;outline-offset:3px}/* #995 a played level starts again with a tap */.lvl.done svg{width:24px;height:auto}
 .lvl.cur{width:62px;height:62px;color:#fff;background:#ff9f1c;box-shadow:0 0 0 6px rgba(255,214,77,.6),0 5px 0 6px rgba(0,0,0,.15);animation:lglow 1.6s ease-in-out infinite}
 .lvl.cur svg{width:30px;height:30px}
 @keyframes lglow{50%{box-shadow:0 0 0 12px rgba(255,214,77,.35),0 5px 0 12px rgba(0,0,0,.08)}}
