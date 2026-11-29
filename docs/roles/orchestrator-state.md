@@ -16,6 +16,7 @@
 - Frozen since 08:27 (week 17%). Undo ONLY on the owner's word: python tools/runner/runner.py --unfreeze. Start nothing (no cloud review/fix/test by hand). Merging reviewed+tested PRs stays on. Keep turns minimal.
 - In flight at freeze: #653 (slipped in 08:27:19), #1237, #1256.
 - #791 parked (lanes stop + blocked + manual, remove both when it resumes; root cause on #1259, read before unfreeze): needs T3 PASS on 3f0a13f (tester started ~08:15), then merge-ok question, key to inspector. After unfreeze/merge: remove blocked from #791 only if not merged.
+- 08:50: 3f0a13f review+T3 PASS, CI green. Merge-ok key 0236b9ed50b0 sent to inspector; after their record: merge.py 1157 (merging stays on under freeze), confirm merged, tell inspector; deploy check; remove manual/blocked from #791 only if not auto-closed. #815 stays frozen.
 - Loop found by executor (reports/executor-52.md): #791 relaunch+review, see #1252.
 
 ## Open threads
