@@ -7,6 +7,7 @@
 - #1279 MERGED (6ba68cb) + real-run check passed 13:49, closed. #1227: PR #1283 in Opus review (cloud review-1227); owner-merge = ask the owner after PASS. #1220 PR #1284, #1263 PR #1280, #1278 PR #1282 built, not reviewed.
 - 14:00 #1227 PR #1283 head cd08c1d4 PASS-NOTES, merge-OK item posted (#205), WAITING owner; then python tools/runner/merge.py 1283 (gh pr ready first), sync, real-run check (usage_sessions.jsonl gets lines). Then #1220 (PR #1284, PASS, ok without #1219), #1263 (PR #1280, PASS) serial; then #1278 (PR #1282, not reviewed). Polish notes of #1283: tick() alarms while hooks off; follow-up #1285.
 - ~14:10 owner approved #1283 in chat but merge guard closed (no console card): PR marked ready, OWNER clicks Squash and merge himself. Then sync checkout, real-run check (.runs/usage_sessions.jsonl grows), then merge 1284, 1280, 1282 serial (gh pr ready; python tools/runner/merge.py n; all PASS). Usage alarm on orchestrator: keep turns very short. Owner wants the plan table with status in every reply. Filed #1287.
+- ~14:30 #1283 merged by owner, real-run OK (usage_sessions.jsonl has lines). #1284 (#1220) MERGED; its real-run check next (switch governor_inputs_fix). Then merge 1280 (#1263), 1282 (#1278): gh pr ready + merge.py, sync, check. Tell inspector each merge. Owner: plan table every reply, explain issue numbers in plain words.
 - Report to inspector: start (done), each merge, any blocker.
 - Starter script was in the session scratchpad; a monitor watches RESULT/QUESTION lines (30 min, re-arm).
 
