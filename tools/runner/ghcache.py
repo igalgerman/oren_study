@@ -8,13 +8,21 @@ A cache older than MAX_AGE (watchdog down) is never used: everything falls back 
 #469: two identities (the GitHub App and the owner login, two budgets). A rate-limited answer marks that identity limited
 (.runs/gh_limited.json) and the same call runs at once as the other one (log 'switched to owner/app'); while one is limited, calls start
 on the other. Both limited -> a short BOTH_WAIT, then retry. quick(s): every wait and timeout of the calls inside stays within s seconds
-(owner questions: 10 s). Each real call is logged with its identity and caller: `python ghcache.py top [minutes]` = calls per minute per caller."""
-import json, os, re, sys, threading, time
+(owner questions: 10 s). Each real call is logged with its identity and caller: `python ghcache.py top [minutes]` = calls per minute per caller.
+#1102: a repeated plain REST read (`gh api repos/...`, also --jq and --paginate) is a CONDITIONAL request: the ETag and the answer of each page are kept per
+identity in .runs/gh_etag/, the next read sends If-None-Match, and a 304 (free: it does not count against the rate limit) returns the stored answer. Anything
+that is not a clean 200 or a valid 304 is read again without the condition. `python ghcache.py saved [minutes]` = counted and saved (304) calls per reader."""
+import hashlib, json, os, re, sys, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 CACHE, DIRTY, CALLS = RUNS / "gh_cache.json", RUNS / "gh_dirty.log", RUNS / "gh_calls.log"
+ETAGS = RUNS / "gh_etag"   # #1102: one small file per (identity, command line, page): {etag, out, ts}
+ETAG_MAX_AGE = 86400       # s: a stored answer older than this is never sent a condition for
+ETAG_MAX_BODY = 2_000_000  # chars: a bigger answer is not stored
+ETAG_KEEP = 400            # files kept (oldest dropped when a new one is written)
+ETAG_PAGES = 30            # pages of one paged read (a runaway Link chain ends here)
 MAX_AGE = 180              # s; the watchdog refreshes every ~60 s
 CLOSED_KEEP = 300          # closed issues kept across refreshes (the panel's/cleanup's 300)
 TRIES = 5                  # rate-limited calls: tries before the caller gets the error
@@ -188,22 +196,48 @@ def log_cost(label, cost, now=None):
     """#911: the GraphQL points one read of `label` (refresh, gate, ...) cost, from its own `rateLimit{cost}`; `ghcache.py graphql` sums them per label."""
     if cost is not None: _append(CALLS, f"{now if now is not None else time.time():.0f} cost {label} graphql_cost={int(cost)}")
 
-def note_call(now=None, who="app", caller=None, endpoint=""):
-    _append(CALLS, f"{now if now is not None else time.time():.0f} {who} {caller or caller_of(['gh'])}" + (f" {endpoint.replace(' ', '_')}" if endpoint else ""))
+def note_call(now=None, who="app", caller=None, endpoint="", status=""):
+    """One real GitHub call. status '304' (#1102) = answered 'not modified': logged, but not a call that counts against the limit."""
+    _append(CALLS, f"{now if now is not None else time.time():.0f} {who} {caller or caller_of(['gh'])}" + (f" {endpoint.replace(' ', '_')}" if endpoint else "") + (f" {status}" if status else ""))
 
 def _lines(path):
     try: return path.read_text(encoding="utf-8").splitlines()
     except OSError: return []
 
-def _calls():
-    """gh_calls.log -> [(ts, who, caller, endpoint)] (old lines: endpoint ''; one-field lines: who/caller '?')."""
-    out = []
+def _parse_calls():
+    """gh_calls.log -> ([(ts, who, caller, endpoint)] counted calls, [same] 304 calls (#1102)). Old lines: endpoint ''; one-field lines: who/caller '?'."""
+    out, saved = [], []
     for l in _lines(CALLS):
         f = l.split()
         if len(f) > 1 and f[1] == "cost": continue                      # #911: refresh cost lines are not calls
-        try: out.append((float(f[0]), f[1] if len(f) > 1 else "?", f[2] if len(f) > 2 else "?", f[3] if len(f) > 3 else ""))
-        except (IndexError, ValueError): pass
+        try: row = (float(f[0]), f[1] if len(f) > 1 else "?", f[2] if len(f) > 2 else "?", f[3] if len(f) > 3 else "")
+        except (IndexError, ValueError): continue
+        (saved if len(f) > 4 and f[4] == "304" else out).append(row)
+    return out, saved
+
+def _calls():
+    """The calls that count against the rate limit (200s, everything not answered 304)."""
+    return _parse_calls()[0]
+
+def _saved_calls():
+    """#1102: the calls GitHub answered 304 Not Modified (free)."""
+    return _parse_calls()[1]
+
+def saved_by_reader(t0, t1):
+    """#1102 (per-reader counts of #1086): {reader: (counted, saved 304)} between t0 and t1."""
+    out = {}
+    for i, rows in enumerate(_parse_calls()):
+        for t, _w, caller, _e in rows:
+            if t0 <= t <= t1:
+                r = caller.split(":")[0]; v = list(out.get(r, (0, 0))); v[i] += 1; out[r] = tuple(v)
     return out
+
+def saved_report(t0, t1):
+    """#1102: counted and saved (304) calls per reader, and the share saved."""
+    by = saved_by_reader(t0, t1)
+    rows = [f"{r}: {n} counted, {m} saved (304), saved {round(100 * m / (n + m))}%" for r, (n, m) in sorted(by.items(), key=lambda x: (-sum(x[1]), x[0]))]
+    n, m = sum(v[0] for v in by.values()), sum(v[1] for v in by.values())
+    return "\n".join(rows + [f"total: {n} counted, {m} saved (304)" + (f", saved {round(100 * m / (n + m))}%" if n + m else "")])
 
 def calls_per_min(now=None):
     now = time.time() if now is None else now
@@ -559,6 +593,123 @@ def issue_over_cached(n, since, now=None):
     return any(p.get("mergedAt") and p["mergedAt"] >= since and (p.get("headRefName") == f"lane/{n}" or fixes.search(p.get("body") or ""))
                for p in c["prs"])
 
+# ---------- #1102: conditional requests (ETag / 304) ----------
+_SPLIT = re.compile(r"\r?\n\r?\n")
+
+def split_headers(out):
+    """`gh api -i` output -> (status, {lower-case header: value}, body), or None when it does not start with an HTTP status line."""
+    m = re.match(r"HTTP/\S+ (\d{3})", out or "")
+    if not m: return None
+    parts = _SPLIT.split(out, 1)
+    head, body = parts[0], parts[1] if len(parts) > 1 else ""
+    hs = {}
+    for l in head.splitlines()[1:]:
+        k, _, v = l.partition(":"); hs[k.strip().lower()] = v.strip()
+    return int(m[1]), hs, body
+
+def cond_plan(cmd):
+    """(path, paginate, jq) when cmd is a plain REST GET read that may be conditional: `gh api <repos|user|orgs path> [--jq X] [--paginate] [-X GET]` and
+    nothing else (no fields, -i, -H, --input, --cache, graphql, rate_limit); else None."""
+    if len(cmd) < 3 or cmd[0] != "gh" or cmd[1] != "api" or is_write(cmd): return None
+    path, pag, jq, i, a = None, False, None, 0, cmd[2:]
+    while i < len(a):
+        x = a[i]
+        if x in ("--jq", "-q") and i + 1 < len(a): jq = a[i + 1]; i += 2
+        elif x == "--paginate": pag = True; i += 1
+        elif x in ("-X", "--method") and i + 1 < len(a) and a[i + 1].upper() == "GET": i += 2
+        elif x.startswith("-") or path is not None: return None
+        else: path = x; i += 1
+    if not path or not re.match(r"/?(repos|user|orgs)/", path) or (pag and re.search(r"[?&]page=", path)): return None
+    return path, pag, jq
+
+def _etag_path(who, cmd, page):
+    return ETAGS / (hashlib.sha1(json.dumps([who, list(cmd), page]).encode("utf-8")).hexdigest() + ".json")
+
+def _etag_load(f, now=None):
+    """The stored {etag, out} of one request, or None (missing, broken, too old, not what we wrote)."""
+    try: d = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError): return None
+    now = time.time() if now is None else now
+    if not (isinstance(d, dict) and isinstance(d.get("etag"), str) and d["etag"] and isinstance(d.get("out"), str) and isinstance(d.get("ts"), (int, float))): return None
+    return d if now - d["ts"] <= ETAG_MAX_AGE else None
+
+def _full_page(body):
+    """True when a last page may be exactly full (>= 100 items: a 101st item would start page 2 without changing this page's body)."""
+    try: v = json.loads(body)
+    except ValueError: return sum(1 for l in body.splitlines() if l.strip()) >= 100      # a --jq output: one line per item
+    return isinstance(v, list) and len(v) >= 100
+
+def _etag_store(f, etag, out, now=None, nxt=False):
+    """nxt: this page had a Link rel=next (a 304 carries no Link: the stored flag tells whether to go on)."""
+    try:
+        ETAGS.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps({"etag": etag, "out": out, "next": bool(nxt), "ts": time.time() if now is None else now}), encoding="utf-8"); os.replace(tmp, f)
+        files = sorted(ETAGS.glob("*.json"), key=lambda x: x.stat().st_mtime)
+        for old in files[:-ETAG_KEEP]: old.unlink(missing_ok=True)
+    except OSError: pass
+
+def _etag_drop(f):
+    try: f.unlink(missing_ok=True)
+    except OSError: pass
+
+def _join_pages(bodies, jq):
+    """The pages of a paged read as gh --paginate prints them: JSON arrays become ONE array, --jq outputs are joined as they are."""
+    if len(bodies) == 1: return bodies[0]
+    if not jq and all(b.strip().startswith("[") and b.strip().endswith("]") for b in bodies):
+        return "[" + ",".join(x for x in (b.strip()[1:-1].strip() for b in bodies) if x) + "]"
+    return "".join(bodies)
+
+def _page_cmd(path, pag, jq, page, etag):
+    a = ["gh", "api", "-i"] + ([] if etag is None else ["-H", f"If-None-Match: {etag}"])
+    if jq is not None: a += ["--jq", jq]
+    if not pag: return a + [path]
+    if "per_page=" not in path: path += ("&" if "?" in path else "?") + "per_page=100"       # what gh --paginate does
+    return a + [path + (f"&page={page}" if page > 1 else "")]
+
+def cond_run(cmd, plan, who, fn, now=None, caller=None):
+    """One conditional READ of `cmd` as identity `who`: fn() runs the real gh (it reads cmd when it runs; cmd is changed in place for the call and put back).
+    Returns (rc, out) like the plain read: the answer without headers; a 304 gives the stored answer. Every request is logged (a 304 as such)."""
+    path, pag, jq = plan
+    orig, caller = list(cmd), caller or caller_of(cmd)
+    ep, pages, page = endpoint_of(orig), [], 1
+    try:
+        while page <= (ETAG_PAGES if pag else 1):
+            f = _etag_path(who, orig, page)
+            ent = _etag_load(f, now)
+            for plain in ((False, True) if ent else (True,)):                 # a condition that fails is tried again without it
+                use = None if plain else ent
+                cmd[:] = _page_cmd(path, pag, jq, page, use["etag"] if use else None)
+                rc, out = fn()
+                sp = split_headers(out)
+                st, hs, body = sp if sp else (0, {}, out)
+                hd = budget.parse_headers(out) if sp else None                # #1104: the headers of every answer carry the free budget reading
+                if hd: budget.observe(who, *hd, now=now)
+                if st == 304 and use:
+                    again = _etag_load(f, now)                                # the stored copy must still be there and whole
+                    if again and again["etag"] == use["etag"]:
+                        note_call(now, who, caller, ep, "304")
+                        got = (0, again["out"], {"link": 'rel="next"' if again.get("next") else ""}); break
+                    note_call(now, who, caller, ep); continue                 # gone / broken: read again, plain
+                note_call(now, who, caller, ep)
+                if rc == 0 and st == 200:
+                    et = hs.get("etag")
+                    nxt = 'rel="next"' in hs.get("link", "")
+                    if et and len(body) <= ETAG_MAX_BODY and (nxt or not pag or not _full_page(body)): _etag_store(f, et, body, now, nxt)
+                    else: _etag_drop(f)
+                    got = (0, body, hs); break
+                _etag_drop(f)
+                if use and rc != 124 and not rate_limited(out): continue      # an error answer to a condition: ask again without it
+                got = (rc, body if sp else out, hs); break
+            else:
+                got = (rc, body if sp else out, hs)
+            if got[0]: return got[0], got[1]
+            pages.append(got[1])
+            if not pag or 'rel="next"' not in (got[2] or {}).get("link", ""): break
+            page += 1
+        return 0, _join_pages(pages, jq)
+    finally: cmd[:] = orig
+
 def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     """The one gh entry point: cache first for reads; real calls counted; writes mark dirty.
     #469: alt() = the same call as the other identity. A rate limit switches to it at once (no sleep); both limited -> BOTH_WAIT, retry.
@@ -580,12 +731,15 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     if not is_write(cmd) and not _refreshing and cmd[1:3] != ["api", "rate_limit"]:   # #1104: budget guard (slow < 40%, only merger/canary < 20%); writes, the cache refresh and the free rate_limit read are never slowed
         ok, why = budget.allow(caller.split(":")[0], who, now)
         if not ok: return 1, why
-    budget.log_line(_calls(), now)                               # #1104: one rate-log line per 5 min
+    counted, saved = _parse_calls()
+    budget.log_line(counted, now, saved=saved)                   # #1104: one rate-log line per 5 min (#1102: 304 answers apart)
+    plan = cond_plan(cmd) if cmd[1:3] != ["api", "rate_limit"] else None   # #1102: a plain REST read is a conditional request
     tries = 1 if tick_cap() or not waiting_allowed() else TRIES
     rc, out = 1, ""
     for k in range(tries):
         for j, (name, fn) in enumerate(ids):
-            note_call(now, name, caller, endpoint_of(cmd)); rc, out = fn()
+            if plan: rc, out = cond_run(cmd, plan, name, fn, now, caller)
+            else: note_call(now, name, caller, endpoint_of(cmd)); rc, out = fn()
             hd = budget.parse_headers(out) if out[:5] == "HTTP/" else None   # #1104: `gh api -i` answers carry the headers
             if hd: budget.observe(name, *hd, now=now)
             if rc == 0 or not rate_limited(out): break
@@ -636,6 +790,8 @@ def dashboard_line(now=None):
 if __name__ == "__main__":     # python tools/runner/ghcache.py top [minutes]: gh calls per minute per identity and caller (#469)
     if sys.argv[1:2] == ["top"]:
         t = time.time(); print(top_report(t - 60 * int((sys.argv[2:3] or ["60"])[0]), t) or "no calls logged")
+    elif sys.argv[1:2] == ["saved"]:        # #1102: counted and saved (304) calls per reader of the last N minutes
+        t = time.time(); print(saved_report(t - 60 * int((sys.argv[2:3] or ["120"])[0]), t))
     elif sys.argv[1:2] == ["graphql"]:      # #911: the GraphQL consumers of the last N minutes
         t = time.time(); print(graphql_report(t - 60 * int((sys.argv[2:3] or ["60"])[0]), t))
     else: print(__doc__)

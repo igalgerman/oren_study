@@ -1817,6 +1817,7 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
     cap = ghcache.tick_cap(); timeout = tick_timeout(timeout)
     is_gh = bool(cmd) and str(cmd[0]) == "gh"
     if is_gh: cmd, input = scrub.scrub_cmd(cmd, input)   # #783: the kid's real name never reaches a GitHub write (titles, bodies, comments)
+    if is_gh: cmd = list(map(str, cmd))                  # #1102: ONE list: ghcache.call() puts -i / -H on it for a conditional read and raw() runs it as it is then
     orig = dict(e); orig.pop(ghauth.OWNER, None)
     ghauth.apply(cmd, e)                                 # #363: gh runs as the GitHub App (own rate limits); claude/git keep the owner login
     alt_env = orig if is_gh and e.get("GH_TOKEN") and e.get("GH_TOKEN") != orig.get("GH_TOKEN") else None   # #469: same call as the owner
@@ -1835,7 +1836,7 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
             if is_gh and cap: ghcache._TICK.gh_down = True
             return 124, f"timed out after {to:.0f} s: {' '.join(map(str, cmd))[:120]}"
         return p.returncode, redact((p.stdout or "") + (p.stderr or ""))
-    rc, out = ghcache.call(list(map(str, cmd)), raw,     # #329: gh reads from the shared cache, rate limits retried
+    rc, out = ghcache.call(cmd if is_gh else list(map(str, cmd)), raw,     # #329: gh reads from the shared cache, rate limits retried
                            alt=(lambda: raw(alt_env)) if alt_env is not None else None, who="app" if alt_env is not None else "owner")   # #469: app limited -> owner at once
     if log:
         with open(log, "a", encoding="utf-8") as f:

@@ -37,6 +37,7 @@ def sh(cmd, env=None):
         if app_only and not env.get("GH_TOKEN"): return 1, "no App token: not posting under another login (#800)"
         if env.get("GH_TOKEN") and env.get("GH_TOKEN") != orig.get("GH_TOKEN") and not app_only: alt_env = orig   # #469: same call as the owner; #800: never for App-only posts
     cap = ghcache.tick_cap()                            # #365: inside a watchdog tick: bounded, a timeout is an answer, never raises
+    cmd = list(map(str, cmd))                           # #1102: ONE list: ghcache.call() puts -i / -H on it for a conditional read and raw() runs it as it is then
     def raw(env_=env):
         left = ghcache.quick_left()
         if left is not None and left < 1: return 124, "skipped: no time left for GitHub (quick budget spent)"
@@ -49,7 +50,7 @@ def sh(cmd, env=None):
             if not cap and left is None: raise
             return 124, f"timed out after {to:.0f} s: {' '.join(map(str, cmd))[:120]}"
         return p.returncode, (p.stdout or "") + (p.stderr or "")
-    return ghcache.call(list(map(str, cmd)), raw,       # #329: gh reads from the shared cache (panel, per-lane polls), rate limits retried
+    return ghcache.call(cmd, raw,                       # #329: gh reads from the shared cache (panel, per-lane polls), rate limits retried
                         alt=(lambda: raw(alt_env)) if alt_env is not None else None, who="app" if alt_env is not None or app_only else "owner")   # #469: app limited -> owner at once
 
 def clean_env():

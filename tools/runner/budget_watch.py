@@ -70,14 +70,14 @@ def line(st, pct_):
     return "" if pct_ is None else f"GitHub {pct_}%" + ("" if lv == "normal" else f" {lv}")
 
 def week_stats(st, rate_lines, now):
-    """-> (calls per day, stalls, minutes lost) over the last 7 days. rate_lines = gh_rate.log lines (one per 5 min: '... readers: a=3 b=4')."""
+    """-> (calls per day, stalls, minutes lost) over the last 7 days. rate_lines = gh_rate.log lines (one per 5 min: '... readers: a=3 b=4 [304: a=2]', #1102: the 304 group is not counted)."""
     calls, first = 0, now
     for l in rate_lines:
         try: t = float(l.split()[0])
         except (IndexError, ValueError): continue
         if now - t > 7 * 86400: continue
         first = min(first, t)
-        calls += sum(int(x.split("=")[1]) for x in l.partition("readers:")[2].split() if "=" in x and x.split("=")[1].isdigit())
+        calls += sum(int(x.split("=")[1]) for x in l.partition("readers:")[2].partition("304:")[0].split() if "=" in x and x.split("=")[1].isdigit())
     days = max(1.0, min(7.0, (now - first) / 86400)) if calls else 1.0
     stalls = [s for s in (st or {}).get("stalls", []) if now - s[1] <= 7 * 86400]
     return round(calls / days), len(stalls), round(sum(s[1] - s[0] for s in stalls) / 60)
