@@ -329,11 +329,11 @@ def _tick(d):
         key = why or "due"                                  # #1213: the log names, per role, which condition holds the refresh back (once per change)
         if mem.setdefault("_why", {}).get(role) != key:
             mem["_why"][role] = key
-            if why: d["log"](f"handoff: {role} at {int((tokens or 0) / 1000)}k not refreshed: {why}" + (" (overdue)" if overdue else ""))
-        if not why: cands.append((role, tokens))
+            if why: d["log"](f"handoff: {role} at {int((tokens or 0) / 1000)}k not refreshed: {why}" + (" (hard size)" if hard else " (overdue)" if overdue else ""))
+        if not why: cands.append((role, tokens, force))
     if not cands: return ""
-    role, tokens = cands[0]
-    rc, line = d["refresh"](role)
+    role, tokens, force = cands[0]
+    rc, line = d["refresh"](role, force=force)   # #1262: the real refresh skips its own busy-by-screen check when forced
     a = auto.setdefault(role, {})
     if rc == 3:           # the handoff was not written in time: nothing was killed
         a["fails"] = a.get("fails", 0) + 1

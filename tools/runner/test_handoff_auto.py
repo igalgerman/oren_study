@@ -45,6 +45,7 @@ with tempfile.TemporaryDirectory() as t:
     # ---- tick
     root = t / "proj"; runs = t / "runs"; runs.mkdir()
     cwd = {r: f"/w/{r}" for r in RC.CONTROL}
+    # note: tokens=400000 is also over the default hard size (250k, #1262); Env turns that off with handoff_hard_tokens: 0
     def setup(tokens=400000, owner_min_ago=60, roles=("inspector",)):
         sess = {}
         for r in roles:
@@ -60,7 +61,7 @@ with tempfile.TemporaryDirectory() as t:
                         known={}, classify=lambda p, k: "other", get=lambda a: {"status": {"state": self.state, "status_ms": self.ms}}, read=lambda a: self.screen,
                         busy=lambda *a: self.busy, frozen=self.frozen, locked=self.locked, refresh=self.refresh, tell=lambda to, x: self.told.append((to, x)),
                         log=self.logs.append, state_file=self.sf, mem=self.mem)
-        def refresh(self, role): self.refreshed.append(role); return self.rc, f"refresh {role}"
+        def refresh(self, role, force=False): self.refreshed.append(role); return self.rc, f"refresh {role}"
         def run(self, now): return H.tick(self.d(now))
     def due_env(**k):
         sess = setup(roles=k.get("roles", ("inspector",)))
