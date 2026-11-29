@@ -1198,7 +1198,7 @@ assert _ra["lanes"] == 2, _ra                                                   
 _rf = r.floor_clamp({**_rg, "lanes": _ra["lanes"], "ai": _ra}, 95)
 assert _rf["lanes"] >= 2 and _rf["ai"]["raise"] == [] and _rf["shift"] == 0, _rf  # tight budget: lowered by model/effort (no raises), not by stopping
 _rl = r.decision_line(_rf, busy=1)
-assert _rl.startswith("2 lanes | rule: floor 2 (ready work") and "week 9%" in _rl and "base burn 0." in _rl and "95 ready" in _rl and "\n" not in _rl, _rl
+assert _rl.startswith("2 lanes | rule: floor 2 (ready work") and "week 9%" in _rl and "base burn 1.4" in _rl and "95 ready" in _rl and "\n" not in _rl, _rl
 # the plain line for the other rules
 _rw = r.governor(_ux(40, 80), [], _now, _G, busy=3, ready=9)
 assert r.decision_line(_rw, busy=3).startswith(f"{_rw['lanes']} lanes | rule: week pace"), r.decision_line(_rw, busy=3)
