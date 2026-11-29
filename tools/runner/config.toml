@@ -16,6 +16,7 @@ governor_reserve_release_h = 12
 governor_5h_cap = 97            # lanes never plan the 5h window past this % (a cap, not a goal)
 governor_ceiling = 24           # sanity ceiling against bugs only (owner 28 Nov, #937: 16 -> 24)
 burn_b0_dt_squared = false      # #1256: true = old floor-branch base burn (gaps weighted by dt squared)
+governor_inputs_fix = true       # #1220: false = the old governor inputs (weighted fit, remote-only busy, stale file -> remote_lanes, no ai_ready.json)
 burn_fit_min_points = 3         # #988: week-% the week must move after the reset before burn_fit fits (priors until then)
 freeze_usage_sample = true     # #1269: while frozen the watchdog adds a usage sample every 10 min (false = off)
 governor_floor = 1              # #1134/#1260: while work is ready the lane count never ends below this by day (last step); 0 at night 23-07 Israel when over the weekly budget (governor_night_zero = false turns that off); the week hard stops still apply
