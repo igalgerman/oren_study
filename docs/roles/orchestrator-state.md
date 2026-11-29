@@ -3,6 +3,7 @@
 ## Hand plan (owner yes 29 Nov 13:40, via inspector t43v) - stay FROZEN until he says resume
 - Cloud builds started 2026-11-29 ~13:45 (label manual, Sonnet, draft PRs): #1279 #1227 #1220 #1263 #1278. Merge SERIAL with a real-run check after each: #1279 first, then #1227 (owner merges the hooks PR), #1220, #1263, #1278.
 - Week >= 22%: add no items, tell the inspector. At resume: runner.py --lanes-mode 1 --for 3h; after the 3 h watch #1218 -> #1222 -> #1223.
+- #1220: before merge its review must confirm it works WITHOUT #1219; if it needs #1219, park it and tell the inspector.
 - Report to inspector: start (done), each merge, any blocker.
 - Starter script was in the session scratchpad; a monitor watches RESULT/QUESTION lines (30 min, re-arm).
 
