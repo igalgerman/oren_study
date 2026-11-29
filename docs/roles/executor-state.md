@@ -26,3 +26,6 @@
 
 ## Update 2026-11-28 22:43
 - Restarted from handoff. Filed #1129 (P3 docs: stale max_core number); closes the FLOW.md follow-up thread above.
+
+## Update 2026-11-29 06:01
+- Inspector TASK 46 (usage breakdown) done: reports/executor-46-usage-breakdown.md (parent folder); sent to inspector, FYI orchestrator. Attribution fix belongs to #955. Nothing running.
