@@ -31,6 +31,8 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 
 - Owner wants every progress update as 'Step x/9': 1 zero-lane number, 2 #1259, 3 #1265, 4 owner sets observer 3-hourly, 5 unfreeze (owner's word) + restart control sessions, 6 #1260, 7 #1261, 8 #1262, 9 #1263.
 
+- 08:50 #1157 advance yes RECORDED (key 0236b9ed50b0, head 3f0a13f, review + test PASS); orchestrator merges once in force.
+
 ## Open threads
 - #1213 150k limit merged (PR #1217) but sessions over the limit were NOT refreshed (orchestrator, inspector, 06:53 alarm to the orchestrator only). Sent to the orchestrator.
 - Usage cuts: #1215 (PR #1234 conflict), #1216, #1218, #1219; governor #1220 (asked P1); monitoring #1227 (owner merge); #955 merged.
