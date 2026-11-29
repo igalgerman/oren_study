@@ -70,8 +70,12 @@ def windows():
     try: return json.loads(out.strip().splitlines()[-1]).get("terminals", [])
     except Exception: return []
 
+def _send_orch(text): return R.hc("send", "orchestrator", text, timeout=30)[0]
+
 def tell(text):
-    rc, out = R.hc("send", "orchestrator", text, timeout=30)
+    """#1216: urgent notes go at once, the rest are batched into one message per orch_notes_minutes (notes.py)."""
+    import notes
+    rc = notes.note(text, _send_orch)
     log(("told orchestrator: " if rc == 0 else "could not tell orchestrator: ") + text[:200])
     return rc
 
@@ -800,6 +804,7 @@ def tick():
         step("ghcache_tick", ghcache_tick)   # #329: the ONE GitHub reader (every reader below uses its cache)
         ts = step("windows", windows) or []
         step("check_windows", check_windows, ts)
+        step("notes_flush", lambda: __import__("notes").flush(_send_orch))   # #1216
         step("answers_tick", OQ.answers_tick, tell)
         step("qwin_tick", qwin_tick, ts)
         step("console_tick", console_tick)
