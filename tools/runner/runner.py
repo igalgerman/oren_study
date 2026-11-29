@@ -590,7 +590,8 @@ GOV = {"stop": float(CFG.get("governor_stop", 99)), "week_stop": float(CFG.get("
        "reserve": float(CFG.get("governor_reserve", 5)), "release_h": float(CFG.get("governor_reserve_release_h", 12)),
        "cap_5h": float(CFG.get("governor_5h_cap", 97)), "ceiling": int(CFG.get("governor_ceiling", 16)),
        "b": 0.20, "b0": 0.1, "k": 8.0,              # priors (709 fits them): week-% per busy lane-hour, base burn %/h, 5h-% per week-%
-       "floor": int(CFG.get("governor_floor", 2)),   # #1134: lanes never end below this while work is ready (floor_clamp)
+       "floor": int(CFG.get("governor_floor", 1)),   # #1134/#1260: lanes never end below this while work is ready (floor_clamp); 1 by day
+       "night_zero": bool(CFG.get("governor_night_zero", True)), "night_from": 23, "night_to": 7,   # #1260: 23:00-07:00 Israel, over the week budget: floor 0
        "tail_h": 0.5, "hyst": 0.6, "step": 2,       # in-flight tail; hysteresis; max lane change per pass
        "stale_s": 15 * 60, "frozen_s": 45 * 60, "hold_s": 30 * 60}    # #704: stale reading -> hold, then the floor (never remote_lanes)
 def _ts(iso):
@@ -740,7 +741,15 @@ def plan_change(prev_mode, mode):
     """Pure (#705): the ONE log line for a change of the bucket kinds, else None."""
     return f"plan changed: {prev_mode} -> {mode}" if prev_mode and mode and prev_mode != mode and "none" not in (prev_mode, mode) else None
 
-def lane_plan(W, H, F, h5, L, Q, prev, g):
+def floor_now(g, need, now=None):
+    """Pure (#1260): the floor now. g["floor"] (1) by day; 0 between night_from and night_to Israel time while the usage is over the weekly
+    budget (need <= 0). now None = day. Switch back: governor_night_zero = false (and governor_floor) in config.toml. Week hard stops are separate."""
+    if now is None or need is None or need > 0 or not g.get("night_zero", True): return g["floor"]
+    import israel_time
+    h = israel_time.now_il(now).hour
+    return 0 if (h >= g["night_from"] or h < g["night_to"]) else g["floor"]
+
+def lane_plan(W, H, F, h5, L, Q, prev, g, now=None):
     """Pure (#705): -> (n, parts). W week %, H hours to the week reset, F/h5 5h % and hours to its reset (None = no 5h bucket), L busy lanes,
     Q ready issues (None = unknown), prev = last lane count. need = week-% per hour still to burn; N_week = lanes that burn it;
     N_5h = a cap from the 5h window (never a goal); N_hi = min(L + Q, N_5h, ceiling); N_lo = the floor (2) while work is ready, whatever
@@ -752,7 +761,7 @@ def lane_plan(W, H, F, h5, L, Q, prev, g):
     n_week = need / b
     n_5h = float("inf") if F is None else max(0.0, (g["cap_5h"] - F) / (g["k"] * b * max(h5, 0.05)))
     n_hi = min(L + Q if Q is not None else g["ceiling"], n_5h, g["ceiling"])
-    n_lo = g["floor"] if Q else (1 if need > 0 and Q is None else 0)           # #1138: the owner's floor while work is ready
+    n_lo = floor_now(g, need, now) if Q else (1 if need > 0 and Q is None else 0)           # #1138: the owner's floor while work is ready
     n_hi = max(n_hi, n_lo)
     raw = max(float(n_lo), min(n_week, n_hi))
     n = prev if prev is not None and abs(raw - prev) < g["hyst"] else int(round(raw))
@@ -797,7 +806,7 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
             pct = 0.0
             while reset <= now: reset += 5 * 3600
         h5 = max(0.0, (reset - now) / 3600)
-    lanes, parts = lane_plan(wk, H, pct, h5, busy, ready, prev, g)
+    lanes, parts = lane_plan(wk, H, pct, h5, busy, ready, prev, g, now)
     lanes, held = lane_gate(lanes, prev, wins or [])     # #245: add lanes only while efficiency holds
     if lanes < parts["n_lo"]: lanes, held = parts["n_lo"], None      # #1138: the efficiency hold never goes under the floor
     pace = "behind pace" if round(parts["n_week"]) >= busy else "ahead of pace"
@@ -812,7 +821,8 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
     if wk >= g["week_stop"]:
         stop = True; why = f"week {wk:.0f}% >= {g['week_stop']:.0f}%: no new run until the weekly reset"   # #698 week hard stop
     p, shift = budget_shift(parts["need"], g["b"], parts["n_hi"])
-    rule = ("stop" if stop else "efficiency hold" if held else "floor 2 (ready work)" if lanes <= parts["n_lo"] and parts["n_week"] < parts["n_lo"]
+    rule = ("stop" if stop else "efficiency hold" if held else "floor 2 (ready work)" if lanes <= parts["n_lo"] and parts["n_lo"] > 0 and parts["n_week"] < parts["n_lo"]
+            else "night floor 0 (over the week budget)" if ready and parts["n_lo"] == 0 and lanes == 0
             else "ready/5h cap" if parts["n_week"] > parts["n_hi"] else "week pace")
     rule = rule.replace("floor 2", f"floor {parts['n_lo']}")
     gv = {"lanes": lanes, "stop": stop, "pct": pct, "reset": reset, "mode": mode, "rule": rule, "hours": H, "budget_h": left, "p": p, "shift": shift, "need": parts["need"], "n_hi": parts["n_hi"], "n_lo": parts["n_lo"], "n_week": parts["n_week"],
@@ -976,12 +986,12 @@ def stop_filter(chosen, gv):
 
 AI_LABELS = {}      # #707: issue number -> labels, filled by run_pass for the AI governor floors
 
-def floor_clamp(gv, ready):
+def floor_clamp(gv, ready, now=None):
     """Pure (#1134): the LAST step, after the AI overlay and the override: ready work and no stop -> at least GOV['floor'] lanes.
     ready None (unknown) or 0 = no floor. lanes_now() can still cut starts after this on a safety pause (refused / silent cloud, #841).
     #1138: when the budget cannot pay the floor (need < 0, or N_week under the floor) usage is lowered by model/effort, not by stopping:
     no budget shift +1 and no AI model/effort raises (workers run at their floor model/effort); the lanes stay at the floor."""
-    n = GOV["floor"]
+    n = floor_now(GOV, gv.get("need"), now if now is not None else gv.get("now"))   # #1260: 0 at night over the week budget
     if gv.get("stop") or not ready: return gv
     out = gv
     tight = (gv.get("need") is not None and gv["need"] <= 0) or (gv.get("n_week") is not None and gv["n_week"] < n)
