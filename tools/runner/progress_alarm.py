@@ -99,9 +99,19 @@ def _load(runs):
     try: return json.loads((Path(runs) / STATE).read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
 
-def tick(now, cache, events, ready, busy, signals, send_owner, send_hc, log=print, runs=None, hour=None):
-    """Watchdog hook (every EVERY_S): -> the message sent, or None. signals() is read only when an alarm goes out."""
+def tick(now, cache, events, ready, busy, signals, send_owner, send_hc, log=print, runs=None, hour=None, frozen=False):
+    """Watchdog hook (every EVERY_S): -> the message sent, or None. signals() is read only when an alarm goes out.
+    #1278: frozen = the stop is on purpose: no alarm or reminder, and the state restarts (quiet timer from now, alarm cleared), so the
+    first minutes after unfreeze never alarm. Unfreezing (#1268's switch back) is what turns the alarm on again."""
     runs = Path(runs or RUNS)
+    if frozen:
+        st = {k: v for k, v in _load(runs).items() if k == "log"}
+        st.update(since=now, at=now, text="")
+        try:
+            runs.mkdir(parents=True, exist_ok=True)
+            (runs / STATE).write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+        except OSError as e: log(f"progress alarm state not saved: {e!r}")
+        return None
     if not cache or now - cache.get("ts", 0) > CACHE_MAX_AGE: return None
     st = _load(runs)
     last = last_progress(cache, events)
