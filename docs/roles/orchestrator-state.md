@@ -1,5 +1,18 @@
 # orchestrator state (rolling handoff, #923)
 
+## READ FIRST (saved 29 Nov ~16:35 on context-over; RESUMED, system is NOT frozen - older "FROZEN" sections below are history)
+1. RECREATE with CronCreate (one-shot, session crons died with the old session), today 29 Nov:
+   - 18:11 (DEADLINE 18:23): owner yes (via inspector): if the executor's 18:07 check is CLEAN, keep 1 lane until Mon 30 Nov 08:00 Israel: runner.py --lanes-mode 1 --for <minutes to 08:00>m. No result by 18:11: ask executor first. Not clean: no extension, pause rules. Reply to inspector either way.
+   - 18:25: +3h check: lanes mode, merges, week meter (19% at start), alarms, P0. Then, if healthy: release #1219 (remove label blocked from PR #1295 AND issue #1219, also manual/needs-orchestrator; review PASS) or keep held if week is tight; unblock #815 (#791 merged, follow-up worker continues draft PR #1235); #1222/#1225: remove manual, add ready-for-agent (#1223 stays blocked by #1222).
+2. Then arm a Monitor on .runs/runner.log + watchdog.log (starts, DONE, stuck, P0), 30 min.
+- Pause rules (runner.py --freeze): week >21% or >2 points in 3 h; issue hits start limit twice; main red; real P0; a control session >150k for 60 min.
+- 16:25 +1h check passed (week 19%, no P0; #1218/#1220/#1278 live checks OK). #834 running since 16:24.
+- #1286: owner answered yes x3, relayed to intake-1286 (writes tickets P1 before #1252 + owner to-do item, closes #1286). Nothing waits on the owner.
+- Observer restore done by owner. PushNotification tool is not available. Talk to inspector/executor with hc send (SendMessage cannot reach them).
+- Owner wants the plan table with status in every reply, issue numbers in plain words.
+
+---
+
 ## Hand plan (owner yes 29 Nov 13:40, via inspector t43v) - stay FROZEN until he says resume
 - Cloud builds started 2026-11-29 ~13:45 (label manual, Sonnet, draft PRs): #1279 #1227 #1220 #1263 #1278. Merge SERIAL with a real-run check after each: #1279 first, then #1227 (owner merges the hooks PR), #1220, #1263, #1278.
 - Week >= 22%: add no items, tell the inspector. At resume: runner.py --lanes-mode 1 --for 3h; after the 3 h watch #1218 -> #1222 -> #1223.
