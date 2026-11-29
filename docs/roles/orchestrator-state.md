@@ -10,6 +10,7 @@
 - Lanes now: #1204, #1206, #791.
 
 ## Open threads
+- #873: head a23c6cc re-reviewed PASS-NOTES, unblocked; waits for a free lane, resumes at tester then merge (never merge without TEST: PASS for a23c6cc). Notes added to #977.
 - #1033 gate OPEN; #873 unblocked (06:40), PR #1055 to review/test/merge. #1233 express: factory board never shows; needs an on-screen screenshot (executor if the cloud worker cannot).
 - Owner 29 Nov: after usage cuts, half game half infra: 1228 (blocked by the cuts).
 - Health build issues 1222 1223 1224 1225 1226 (P2) have NO ready label: add ready-for-agent after the usage cuts merge. #1082/#1084 blocked by 1223.
