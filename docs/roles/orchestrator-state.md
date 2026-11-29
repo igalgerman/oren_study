@@ -1,17 +1,17 @@
 # orchestrator state (rolling handoff, #923)
 
-## Now (2026-11-29 07:20, restarted fresh at 07:11)
-- Weekly usage tight, 2 normal lanes + express: keep turns tiny.
-- Owner said merge both #1055 and #1157 (via inspector ~07:15). Neither merges without TEST: PASS on the head.
-- #1055 (#873) head a23c6cc: review PASS-NOTES T1. New cloud tester started ~07:18 (session_01USAbYNdsL6pm3SzurUGL4j). On TEST: PASS: merge.py 1055, confirm merged, tell inspector. Runner will not do it (auto-resumes used up). Follow-up #1238.
-- #1157 (#791) head dffa65f: review PASS, T3 tester run by the runner. merge-ok question key b15ce2fe5ad9 sent to inspector (they record with chat-answer). Runner merges after TEST PASS + record; if it does not, merge.py 1157. Then tell inspector; remove 'blocked' from #815 (draft PR #1235).
-- Monitor b7nnq22hj watches both TEST lines until ~07:48; it dies with the session.
-- Inspector gave executor TASK 50 (GitHub rate limit after #1103).
+## Now (2026-11-29 07:33)
+- Weekly usage tight: keep turns tiny.
+- #1055 merged + live (LIVE line on #873), follow-up #1238.
+- #1157 (#791): owner gave an ADVANCE yes for its NEW head, only if review + T3 pass on it. Head still dffa65f, conflicting, T3 running (runner usually merges main itself, #840). When the new merge-ok question is up AND both hold: hc send inspector (t40h) the key; inspector records with chat-answer (Telegram confirm may be needed). Then merge, tell inspector, remove 'blocked' from #815 (draft PR #1235).
+- Monitors (die with the session): b7nnq22hj TEST lines (~07:48), bvj9hzrhs #1157 head/new question (~08:02).
+- #1232 (#1204): cloud fix started 07:28 (session_01USAbYNmXxW3ktCHMgUj3UC).
+- #1240 running; #1246-#1248 blocked by it (one change at a time).
+- #1215 merged (#1234): its real-run check (control sub-agents on Sonnet) not done yet.
+- #1233 has a worker again; after its PR merges send executor the install + on-screen check.
 
 ## Open threads
 - Usage changes ship ONE at a time with real-run check: #955 -> #1213 -> #1215 (PR #1234) -> #1216 -> #1218 -> #1219 -> #1220. #1227 later (owner-merge), #1228 after cuts.
-- #1232 (#1204): shard 3 failed after main merge; runner lane has it.
-- #1233 factory board: STUCK needs the PC; after the PR merges send executor the install + on-screen check (no screenshot in the public repo).
 - Health build #1222-#1226: no ready label until usage cuts merge. #1082/#1084 blocked by #1223.
 - Owner step (inspector has it): learn-quest auto-merge only after first push + protection rule (#796).
 - NOT FILED (permission denied, owner to decide): queued owner questions never post (10 s quick budget in owner_q.post).
