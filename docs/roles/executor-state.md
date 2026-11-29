@@ -36,3 +36,6 @@
 
 ## Update 2026-11-29 06:23
 - TASK 50 done: facts comment on #1233; sent to orchestrator. Next from orchestrator after the fix merges: install + on-screen check (never commit the screenshot). Nothing running.
+
+## Update 2026-11-29 07:21
+- Inspector TASK 50 (rate limit) done: reports/executor-50.md; sent to inspector, FYI orchestrator. Next fix (cached rate-limit error) has no issue yet: inspector files. Nothing running.
