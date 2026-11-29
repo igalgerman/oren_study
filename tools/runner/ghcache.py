@@ -12,7 +12,7 @@ on the other. Both limited -> a short BOTH_WAIT, then retry. quick(s): every wai
 #1102: a repeated plain REST read (`gh api repos/...`, also --jq and --paginate) is a CONDITIONAL request: the ETag and the answer of each page are kept per
 identity in .runs/gh_etag/, the next read sends If-None-Match, and a 304 (free: it does not count against the rate limit) returns the stored answer. Anything
 that is not a clean 200 or a valid 304 is read again without the condition. `python ghcache.py saved [minutes]` = counted and saved (304) calls per reader."""
-import hashlib, json, os, re, sys, threading, time
+import datetime, hashlib, json, os, re, sys, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -51,6 +51,14 @@ def rl_error(text):
     try: v = json.loads(t)
     except ValueError: return t.startswith(("gh:", "API rate limit", "You have exceeded", "HTTP "))
     return isinstance(v, dict) and rate_limited(str(v.get("message", "")))
+
+def observe_gql(data, who="app", now=None):
+    """#1247: feed the guard with the `rateLimit{remaining limit resetAt}` of a real GraphQL answer."""
+    rl = (data or {}).get("rateLimit") or {}
+    try:
+        reset = datetime.datetime.fromisoformat(str(rl["resetAt"]).replace("Z", "+00:00")).timestamp() if rl.get("resetAt") else None
+        if rl.get("remaining") is not None and rl.get("limit"): budget.observe_gql(who, rl["remaining"], rl["limit"], reset, now)
+    except (ValueError, TypeError): pass
 
 def wait_s(text, default=60):
     m = re.search(r"retry[- ]after:?\s*(\d+)", text or "", re.I)
@@ -123,7 +131,11 @@ def is_limited(who, now=None):
 def mark_limited(who, text, now=None):
     now = time.time() if now is None else now
     d = _limits()
-    d.setdefault("until", {})[who] = now + wait_s(text)
+    w = wait_s(text)
+    if not re.search(r"retry[- ]after:?\s*\d+", text or "", re.I):                    # #1247: no Retry-After: the real reset time of the GraphQL answers
+        r = budget.reset_at(who, now)
+        if r: w = max(1, min(3600, int(r - now) + 1))
+    d.setdefault("until", {})[who] = now + w
     kind = "secondary" if re.search(r"secondary|abuse", text or "", re.I) else "primary"
     d["hits"] = (d.get("hits") or [])[-19:] + [[now, who, kind]]
     try:
@@ -374,7 +386,7 @@ _Q = ("query($o:String!,$r:String!,$oc:String,$cc:String,$wo:Boolean!,$wc:Boolea
       " nodes{number title body url state author{login} createdAt updatedAt closedAt labels(first:30){nodes{name}} " + _COMMENTS + "}}"
       " closed:issues(states:CLOSED,first:100,after:$cc,orderBy:{field:UPDATED_AT,direction:DESC})@include(if:$wc){totalCount pageInfo{hasNextPage endCursor}"
       " nodes{number title url state createdAt updatedAt closedAt labels(first:30){nodes{name}}}}"
-      " " + _PRS + " main:defaultBranchRef{name target{... on Commit{oid committedDate statusCheckRollup{state}}}}}" + _GAME_Q + " rateLimit{cost remaining}}")   # #911: the cost of every refresh is logged
+      " " + _PRS + " main:defaultBranchRef{name target{... on Commit{oid committedDate statusCheckRollup{state}}}}}" + _GAME_Q + " rateLimit{cost remaining limit resetAt}}")   # #911: the cost of every refresh is logged
 
 def _flat(node):
     d = dict(node)
@@ -402,6 +414,7 @@ def _query(run, full, open_cur=None, closed_cur=None, want_open=True, want_close
     try:
         data = json.loads(out)["data"]
         cost = (data.get("rateLimit") or {}).get("cost")
+        observe_gql(data)
         log_cost("refresh", cost)                                       # #911: measured, `ghcache.py graphql` shows it
         return {**data["repository"], "game": data.get("game")} if data.get("game") else data["repository"]   # #792: GAME's PRs ride in the same call
     except (ValueError, KeyError, TypeError): raise RuntimeError(f"gh graphql: unexpected answer {out.strip()[:200]}")
@@ -455,12 +468,13 @@ def gated_issues(opn):
 def _gated_comments(run, nums):
     """One query for the comments (with reaction users) of the gated issues -> {number: flat issue fragment}."""
     o, r = REPO.split("/", 1)
-    q = "query($o:String!,$r:String!){repository(owner:$o,name:$r){" + " ".join(f"i{n}:issue(number:{n}){{{_GATED_C}}}" for n in nums) + "} rateLimit{cost remaining}}"
+    q = "query($o:String!,$r:String!){repository(owner:$o,name:$r){" + " ".join(f"i{n}:issue(number:{n}){{{_GATED_C}}}" for n in nums) + "} rateLimit{cost remaining limit resetAt}}"
     rc, out = run(["gh", "api", "graphql", "-f", f"query={q}", "-f", f"o={o}", "-f", f"r={r}"])
     if rc: return {}
     try:
         data = json.loads(out)["data"]
         cost = (data.get("rateLimit") or {}).get("cost")
+        observe_gql(data)
         if cost is not None: _append(CALLS, f"{time.time():.0f} cost refresh graphql_cost={cost}")
         repo = data["repository"]
         return {n: _flat({"comments": repo[f"i{n}"]["comments"]}) for n in nums if repo.get(f"i{n}")}

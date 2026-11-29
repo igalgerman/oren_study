@@ -838,4 +838,26 @@ G._etag_store(G._etag_path("app", ["gh", "api", "y"], 1), '"fine"', '[{"id":1}]'
 assert G.purge_rate_limited() == 1 and len(list(G.ETAGS.glob("*.json"))) == 2 and not G.is_limited("app"), "other cache files stay"
 print("ok #1240 rate-limit error answers are never replayed from the cache")
 
+# ---------- #1247: the guard reads the real GraphQL rateLimit (remaining, limit, resetAt), not only the REST rate_limit ----------
+import datetime as _dt
+B.STATE.unlink(missing_ok=True); G.LIMITED.unlink(missing_ok=True)
+_reset = NOW + 1800
+_iso = _dt.datetime.fromtimestamp(_reset, _dt.timezone.utc).isoformat().replace("+00:00", "Z")
+B.observe("app", 4300, 5000, now=NOW)                                   # the REST rate_limit says 86% ...
+G.observe_gql({"rateLimit": {"cost": 1, "remaining": 1500, "limit": 5000, "resetAt": _iso}}, "app", now=NOW)   # ... the real GraphQL answer says 30%
+assert B.pct("app", NOW + 1) == 30 and B.level("app", NOW + 1) == "slow", "the lower real GraphQL value wins; callers slow down before it is empty"
+assert B.allow("watchdog", "app", NOW + 2)[0] and not B.allow("watchdog", "app", NOW + 3)[0], "slow: one read per gap"
+G.observe_gql({"rateLimit": {"remaining": 0, "limit": 5000, "resetAt": _iso}}, "app", now=NOW + 10)
+assert B.level("app", NOW + 11) == "critical" and not B.allow("watchdog", "app", NOW + 11)[0] and B.allow("merge", "app", NOW + 11)[0]
+assert int(B.reset_at("app", NOW + 11)) == int(_reset), "the reset time comes from the real answer"
+G.mark_limited("app", "API rate limit exceeded", now=NOW + 11)           # no Retry-After text: the retry time is the real reset
+assert G._limits()["until"]["app"] == int(_reset - (NOW + 11)) + 1 + NOW + 11, G._limits()
+G.mark_limited("owner", "API rate limit exceeded", now=NOW + 11)         # both identities limited (the owner reading is unknown here)
+assert G.reset_wait(NOW + 11) == int(_reset - (NOW + 11)) + 1 or G.reset_wait(NOW + 11) == 60, G.reset_wait(NOW + 11)
+assert G._limits()["until"]["app"] - (NOW + 11) > 1700, "the app's retry time is the real reset, not the 60 s default"
+assert B.level("app", _reset + 1) == "normal", "after the reset the stored reading is unknown = normal"
+G.mark_limited("owner", "retry-after: 42", now=NOW); assert G._limits()["until"]["owner"] == NOW + 42, "an explicit Retry-After still wins"
+B.STATE.unlink(missing_ok=True); G.LIMITED.unlink(missing_ok=True)
+print("ok #1247 guard reads the real GraphQL budget and reset")
+
 print("ALL ghcache tests passed")

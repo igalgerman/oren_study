@@ -3,6 +3,7 @@ the free `gh api rate_limit` reading the cache refresh stores once a minute (and
 ghcache.call() asks level() before a real READ. The refresh and `gh api rate_limit` are never refused (they are the only way to see the reset);
 a reading older than STALE_S counts as unknown = normal.
   #1109: each background reader has a share (SHARES weights: the gap SLOW_GAP/weight); the merger/canary are exempt at every level.
+  #1247: the `rateLimit{remaining limit resetAt}` of real GraphQL answers counts too (the lower value wins) and gives the retry time.
   >= 40% left: normal.  < 40%: 'slow' - a background reader makes at most one real read per SLOW_GAP s.
   < 20%: 'critical' - only the merger and the canary read (CRITICAL_OK); a background read is refused at once (rc 1, no gh call).
   Back to normal by itself when the reset raises the remaining budget. Writes are never slowed. No owner step.
@@ -48,10 +49,27 @@ def observe_rate(rate, who="app", now=None):
 def _readings(d):
     return {k: v for k, v in d.items() if not k.startswith("_")}
 
+def observe_gql(who, remaining, limit, reset=None, now=None):
+    """#1247: the `rateLimit{remaining limit resetAt}` of a REAL GraphQL answer (reset = epoch s). It is the truth for GraphQL: the REST
+    rate_limit reading can disagree (86% there while the App budget was empty), so pct() takes the lower of the two."""
+    d = _load(); g = dict(d.get("_gql") or {}); g[who] = [int(remaining), int(limit), time.time() if now is None else now, reset]; d["_gql"] = g; _save(d)
+
+def _gql(d, who, now):
+    """Fresh real-GraphQL readings {token: [remaining, limit, ts, reset]}; one older than STALE_S or past its own reset is unknown."""
+    return {k: v for k, v in (d.get("_gql") or {}).items() if (who is None or k == who) and v[1] and now - v[2] <= STALE_S and not (v[3] and now >= v[3])}
+
+def reset_at(who="app", now=None):
+    """#1247: epoch s when the GraphQL budget of this token resets (from a real answer), or None."""
+    now = time.time() if now is None else now
+    v = _gql(_load(), who, now).get(who)
+    return v[3] if v and v[3] and v[3] > now else None
+
 def pct(who=None, now=None):
     """Percent left of one token, or the lowest of all known fresh readings; None = unknown."""
     now = time.time() if now is None else now
-    vals = [100 * v[0] / v[1] for k, v in _readings(_load()).items() if (who is None or k == who) and v[1] and now - v[2] <= STALE_S]
+    d = _load()
+    vals = [100 * v[0] / v[1] for k, v in _readings(d).items() if (who is None or k == who) and v[1] and now - v[2] <= STALE_S]
+    vals += [100 * v[0] / v[1] for v in _gql(d, who, now).values()]       # #1247: the real GraphQL reading counts too
     return round(min(vals)) if vals else None
 
 def level(who=None, now=None):
