@@ -220,7 +220,7 @@ const dailyPool=()=>Object.keys(ACT).filter(id=>bState(ACT[id].b)==='on'&&!actOf
 function dailyEnsure(){const s=S();if(s.daily&&s.daily.d===today()){const d=s.daily,pool=dailyPool();d.cr=d.cr||[];for(let i=0;i<d.t.length;i++)if(d.t[i]!=='math'&&!/:/.test(d.t[i])&&!d.done[i]&&!pool.includes(d.t[i])&&!(ACT[d.t[i]]&&ACT[d.t[i]].inPath&&ACT[d.t[i]].inPath())){const alt=pool.filter(x=>!d.t.includes(x));if(alt.length)d.t[i]=fitPick(d.t.slice(0,i),alt);}return d;}
   const prev=s.daily;const cr=prev?[...(prev.cr||[]),...prev.t.filter((x,i)=>/^rw:/.test(x)&&!prev.done[i]),...(prev.tm||[]).filter(x=>x==='math'||ACT[x])]:[];   /* #359: tm = missions of a topic the parent put off to tomorrow */
   const plan=S().set.plan;let t=[];
-  if(plan&&plan.length){const used=new Set();t=plan.map(sp=>{if(sp==='math')return 'math';if(String(sp).startsWith('act:')){const aid=sp.slice(4);if(ACT[aid]&&dailyPool().includes(aid)&&!used.has(aid)){used.add(aid);return aid;}sp='any';}const pool=dailyPool().filter(id=>!used.has(id)&&(sp==='any'||ACT[id].b.id===sp));const id=pool.length?fitPick([...used],pool):pick(dailyPool().filter(x=>!used.has(x)));used.add(id);return id||'math';}).concat(cr);}
+  if(plan&&plan.length){const used=new Set(),hist=[];const slot=sp=>{if(sp==='math')return 'math';if(String(sp).startsWith('act:')){const aid=sp.slice(4);if(ACT[aid]&&dailyPool().includes(aid)&&!used.has(aid)){used.add(aid);return aid;}sp='any';}const pool=dailyPool().filter(id=>!used.has(id)&&(sp==='any'||ACT[id].b.id===sp));const id=pool.length?fitPick(hist,pool):pick(dailyPool().filter(x=>!used.has(x)));used.add(id);return id||'math';};/* the history of the variety rule holds every earlier slot, 'math' too */t=plan.map(sp=>{const r=slot(sp);hist.push(r);return r;}).concat(cr);}
   s.daily={d:today(),t,done:t.map(()=>0),claimed:0,ch:t.length?'plan':0,cr:t.length?[]:cr};O.persist();return s.daily;}
 /* the finished mission is marked first: dailyEnsure may swap an open mission whose domain just hit its limit, and a played one must not be swapped out (it would repeat) */
 function dailyMark(id){const c=S().daily;if(c&&c.d===today()){const j=c.t.indexOf(id);if(j>=0)c.done[j]=1;}const d=dailyEnsure();(d.q=d.q||[]).includes(id)||d.q.push(id);/* #634 #811 q = missions not to offer again today: played (also outside the path) or quit fast */const i=d.t.indexOf(id);if(i>=0&&!d.done[i]){d.done[i]=1;}}
@@ -401,7 +401,7 @@ T.addSay([STORY_SAY]);T.storyScreen=storyScreen;T.READ_HELP=READ_HELP;T.helpOf=h
 function readStory(k,back){const st=STORIES[k];storyScreen({act:'story-'+k,id:'story-'+k,title:st.t,name:st.t,tp:T.plainHe(st.t),goal:st.goal,spr:st.spr.map(x=>ALLSPR(x)),lines:st.s,hw:st.hw,
   q:st.q.map(([pr,a,ds])=>({pr,a,ds})),back,qback:back&&back.home?back:()=>openStories(back)});}/* #832: a story that is a path step goes on along the path; from the building or 'something else' it goes to the list */
 function openStories(back){O.setScreen('sTal','final',back);T.hudT('סִפּוּרֵי עֶרֶב');const s=$('#sTal');s.innerHTML='';s.appendChild(h('div','whead',`<span class="gd">${X.moon}</span><h1>סִפּוּרֵי עֶרֶב</h1>`));
-  const g=h('div','acts');STORIES.forEach((st,k)=>{const n=(T.S().tl['story-'+k]||{}).s|0;const c=h('button','actc',`<span class="ai">${ALLSPR(st.spr[0])}</span><span class="an">${st.t}</span><span class="st">${[0,1,2].map(j=>j<n?SPR.star:SPR.starOff).join('')}</span>`);c.onclick=()=>readStory(k,()=>openStories(back));g.appendChild(c);});s.appendChild(g);}
+  const g=h('div','acts');STORIES.forEach((st,k)=>{const n=(T.S().tl['story-'+k]||{}).s|0;const c=h('button','actc',`<span class="ai">${ALLSPR(st.spr[0])}</span><span class="an">${st.t}</span><span class="st">${[0,1,2].map(j=>j<n?SPR.star:SPR.starOff).join('')}</span>`);c.onclick=()=>{O.evVia&&O.evVia('stories-list');O.evMission&&O.evMission('story-'+k);readStory(k,()=>openStories(back));};g.appendChild(c);});s.appendChild(g);}
 T.STORIES=STORIES;T.readStory=readStory;
 building({id:'stories',name:'סִפּוּרֵי עֶרֶב',color:'#6c4fc1',bg:'clock',icon:()=>X.moon,blurb:'סִפּוּרִים קְצָרִים לִקְרִיאָה, עִם שְׁאֵלוֹת בַּסּוֹף.',acts:STORIES.map((st,k)=>({id:'story-'+k,name:st.t,icon:()=>ALLSPR(st.spr[0]),run:back=>readStory(k,back)}))});
 T.openStories=openStories;
@@ -718,7 +718,7 @@ function sounds(back){clearT();stopAmb();const bk=leave(back);O.setScreen('sTal'
   Object.entries(AMB).forEach(([k,[n,e]])=>{const b=h('button','ambb',`<span class="ae">${e}</span><span>${n}</span>`);b.onclick=()=>{stopAmb();g.querySelectorAll('.ambb').forEach(x=>x.classList.remove('on'));if(cur===k){cur=null;return;}cur=k;b.classList.add('on');amb=makeAmb(k);if(!t0)t0=Date.now();};g.appendChild(b);});
   O.sayNow='בְּחַר צְלִיל, עֲצֹם עֵינַיִם וְהַקְשֵׁב.'+T.choiceSay(g,'.ambb span:last-child');const tm=h('div','lcap');s.append(g,tm);const iv=setInterval(()=>{if($('#sTal').hidden){clearInterval(iv);stopAmb();return;}if(t0&&cur){const sec=((Date.now()-t0)/1000)|0;tm.textContent=`🕰️ ${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`;if(sec>=45&&!(T.S().tl['mind-sounds']||{}).n){T.record('mind-sounds',3);O.addGems(3);}else if(sec===45)T.record('mind-sounds',3);}},1000);timers.push(iv);}
 /* --- feelings check-in --- */
-/* #836 each face: its calm line + the missions that fit it, best first; the offer skips what he already played today (path d.t, quick exits d.q: the rule of lastStep) */
+/* #836 each face: its calm line + the missions that fit it, best first; the offer skips what he already played today (path d.t, quick exits d.q) */
 const REPLY={happy:['אֵיזֶה כֵּיף! 🌞',['mind-jar','mind-sounds','mind-breath']],calm:['נִפְלָא. רֹגַע זֶה כֹּחַ.',['mind-sounds','mind-breath','mind-scan']],excited:['וָאוּ, יֵשׁ לְךָ הַרְבֵּה אֵנֶרְגִּיָּה!',['mind-breath','mind-scan','mind-sounds']],
   tired:['זֶה בְּסֵדֶר לִהְיוֹת עָיֵף.',['mind-scan','mind-sounds','mind-breath']],sad:['זֶה בְּסֵדֶר לִהְיוֹת עָצוּב. כָּל רֶגֶשׁ עוֹבֵר.',['mind-breath','mind-sounds','mind-scan']],angry:['גַּם כַּעַס הוּא רֶגֶשׁ רָגִיל.',['mind-breath','mind-sounds','mind-scan']]};
 const OFFER={'mind-jar':'רוֹצֶה לְהוֹסִיף מַשֶּׁהוּ לְצִנְצֶנֶת הַתּוֹדָה?','mind-sounds':'אֶפְשָׁר לְהַקְשִׁיב לִצְלִילִים מַרְגִּיעִים.','mind-breath':'בּוֹא נִנְשֹׁם לְאַט כְּמוֹ בּוּעָה.','mind-scan':'אוּלַי סְרִיקַת גּוּף קְטַנָּה, שֶׁהַגּוּף יָנוּחַ?'};
@@ -728,7 +728,7 @@ function feel(back){clearT();O.setScreen('sTal','forest',back);T.hudT('אֵיך�
   s.appendChild(h('div','whead',`<h1>אֵיךְ אַתָּה מַרְגִּישׁ עַכְשָׁו?</h1>`));const g=h('div','faces');
   Object.entries(FACES).forEach(([k,f])=>{const b=h('button','face',`${f.s}<span>${f.n}</span>`);b.onclick=()=>{logMood(k);T.record('mind-feel',3);sfx.ok(1);const a=REPLY[k][0],act=feelPick(k),b2=act?OFFER[act]:'';s.innerHTML='';
     s.appendChild(h('div','fresp',`<div class="fbig">${f.s}</div><h2>${a}</h2>${b2?`<div class="lsent">${b2}</div>`:''}`));O.say(a+(b2?' '+b2:''));const row=h('div','btnrow');
-    const no=h('button','bigbtn plain sm','<span>לֹא עַכְשָׁו</span>');no.onclick=back;row.appendChild(no);if(act){const go=h('button','bigbtn',ICON.play+'<span>בּוֹא נְנַסֶּה</span>');go.onclick=()=>T.ACT[act].run(back);row.appendChild(go);}s.appendChild(row);};g.appendChild(b);});
+    const no=h('button','bigbtn plain sm','<span>לֹא עַכְשָׁו</span>');no.onclick=back;row.appendChild(no);if(act){const go=h('button','bigbtn',ICON.play+'<span>בּוֹא נְנַסֶּה</span>');go.onclick=()=>{O.evVia&&O.evVia('feel');T.ACT[act].run(back);};row.appendChild(go);}s.appendChild(row);};g.appendChild(b);});
   s.appendChild(g);O.sayNow='אֵיךְ אַתָּה מַרְגִּישׁ הַיּוֹם?'+T.choiceSay(g,'.face span');const hist=T.S().mood.slice(-7);if(hist.length)s.appendChild(h('div','mhist',`<span>הָרְגָשׁוֹת הָאַחֲרוֹנִים שֶׁלִּי:</span>${hist.map(m=>FACES[m.f]?`<i>${FACES[m.f].s}</i>`:'').join('')}`));}
 /* --- gratitude jar --- */
 const THX=[['🏠','הַמִּשְׁפָּחָה שֶׁלִּי'],['🧑‍🤝‍🧑','חֲבֵרִים'],['🐱','חַיּוֹת'],['🍎','אֹכֶל טָעִים'],['☀️','מֶזֶג אֲוִיר יָפֶה'],['⚽','מִשְׂחָק בַּחוּץ'],['📚','סִפּוּר טוֹב'],['🎨','צִיּוּר'],['🛏️','מִטָּה חַמָּה'],['🎵','מוּזִיקָה'],['🤗','חִבּוּק'],['🏫','מַשֶּׁהוּ שֶׁלָּמַדְתִּי']];
@@ -1411,8 +1411,11 @@ const gid=dm=>String(dm).startsWith('b:')?grpOf(dm.slice(2)).id:dm;
 const domOf=id=>id==='math'?'math':ACT[id]?grpOf(ACT[id].b.id).id:null;
 function doms(){const out=[];if(nextLevel()&&!rest('math'))out.push(MATH);T.GROUPS.forEach(g=>{if(poolOf(g.ids).length)out.push(g);});return out;}
 /* "what next?": the learning engine (learn.js) picks the steps of a domain by his level, due reviews and what he has not seen; the old random pick fills what it leaves */
+/* #839 PSRC: which rule gave each pick (engine = the learning engine, random = the old random fill), read by choose() for the path event */
+let PSRC={};
 function stepsOf(dm,n,used){let out=[];if(window.LEARN&&LEARN.plan&&!String(dm).startsWith('b:')&&dm!=='tog'){try{out=(LEARN.plan(dm,n,used)||[]).filter(x=>x&&(ACT[x]||x==='math')).slice(0,n);}catch(e){out=[];}}
-  if(out.length>=n)return out;const rest=stepsOfRnd(dm,n-out.length,new Set([...used,...out.filter(x=>x!=='math')]));return out.concat(rest);}
+  out.forEach(x=>{PSRC[x]='engine';});
+  if(out.length>=n)return out;const rest=stepsOfRnd(dm,n-out.length,new Set([...used,...out.filter(x=>x!=='math')]));rest.forEach(x=>{PSRC[x]=PSRC[x]||'random';});return out.concat(rest);}
 function stepsOfRnd(dm,n,used){if(dm==='math')return Array(n).fill('math');const bid=String(dm).startsWith('b:')?dm.slice(2):null;
   let pool=shuffle(poolOf(bid?[bid]:(T.GROUPS.find(g=>g.id===dm)||{ids:[]}).ids).filter(x=>!used.has(x)));
   if(bid&&pool.length<n)pool=pool.concat(shuffle(poolOf(grpOf(bid).ids||[]).filter(x=>!used.has(x)&&!pool.includes(x))));return pool.slice(0,n);}
@@ -1420,33 +1423,43 @@ function stepsOfRnd(dm,n,used){if(dm==='math')return Array(n).fill('math');const
 const age=id=>{const v=(T.S().dom||{})[id];return v==null?15:Math.min(14,Math.max(0,dayNum()-v))+1;};
 function wpick(arr,n){const a=arr.slice(),out=[];while(out.length<n&&a.length){let r=Math.random()*a.reduce((x,y)=>x+age(y.id),0),k=0;for(;k<a.length-1;k++){r-=age(a[k].id);if(r<=0)break;}out.push(a.splice(k,1)[0]);}return out;}
 /* 3 steps in the chosen domain + 1 surprise from another one ("together" = 1 together step + 2 surprises) */
-function choose(dm,first,quiet){const d=T.dailyEnsure(),S0=T.S();const bonus=(d.bs|0)>0;let st=dm==='tog'?[togStep(true)]:first?[first]:[];
+function choose(dm,first,quiet){const d=T.dailyEnsure(),S0=T.S();const bonus=(d.bs|0)>0;PSRC={};const SRC={};let st=dm==='tog'?[togStep(true)]:first?[first]:[];st.forEach(x=>{SRC[x]='first';});
   /* #634 every path of the day is a full one (3 + a surprise), the next one too */
-  if(dm!=='tog')st=st.concat(stepsOf(dm,3-st.length,new Set([...d.t,...(d.q||[]),...st])));
-  wpick(doms().filter(x=>x.id!==gid(dm)),dm==='tog'?2:1).forEach(o=>{st=st.concat(stepsOf(o.id,1,new Set([...d.t,...(d.q||[]),...st])));});
+  if(dm!=='tog')st=st.concat(stepsOf(dm,3-st.length,new Set([...d.t,...(d.q||[]),...st])).map(x=>{SRC[x]=SRC[x]||PSRC[x]||'random';return x;}));
+  wpick(doms().filter(x=>x.id!==gid(dm)),dm==='tog'?2:1).forEach(o=>{st=st.concat(stepsOf(o.id,1,new Set([...d.t,...(d.q||[]),...st])).map(x=>{SRC[x]=SRC[x]||'surprise';return x;}));});
   /* #424 at most one English a day: English the path picks by itself goes (the English scene comes instead, below); English the kid picked himself (the building, "continue") stays */
   const isEn=x=>!!(ACT[x]&&ACT[x].b&&ACT[x].b.id==='eng'),noEn=a=>dm==='b:eng'?a:a.filter(x=>!isEn(x)||x===first);st=noEn(st);
   if(!st.length)st=['math'];
   /* a domain that rested yesterday: the path starts with it, where the kid stopped (once a day) */
-  if(!bonus&&!d.rv&&window.HEALTH){d.rv=1;const rv=window.HEALTH.review().find(x=>!d.t.includes(x)&&!(d.q||[]).includes(x)&&!st.includes(x));if(rv&&!isEn(rv))st=[rv].concat(st);}
+  if(!bonus&&!d.rv&&!first&&window.HEALTH){d.rv=1;const rv=window.HEALTH.review().find(x=>!d.t.includes(x)&&!(d.q||[]).includes(x)&&!st.includes(x));if(rv&&!isEn(rv)){st=[rv].concat(st);SRC[rv]='review';}}
   /* #358 variety: a mission that would repeat the kind is swapped for the engine's next pick in this domain, then in the others */
-  st=T.vary(d.t,st,()=>{let ex=[];[dm,...wpick(doms().filter(x=>x.id!==gid(dm)),9).map(o=>o.id)].forEach(id=>{if(id!=='tog')ex=ex.concat(noEn(stepsOf(id,3,new Set([...d.t,...(d.q||[]),...st,...ex]))).filter(x=>!ex.includes(x)));});return ex;});
+  const crs=bonus?[]:(d.cr||[]);st=st.concat(crs);   /* the parent's real-world missions go through vary() too, so two never sit side by side */
+  const st0=st.slice();const f0=first&&st[0]===first&&T.fits(d.t,first)?[first]:[];const vs=T.vary(d.t.concat(f0),f0.length?st.slice(1):st,()=>{let ex=[];[dm,...wpick(doms().filter(x=>x.id!==gid(dm)),9).map(o=>o.id)].forEach(id=>{if(id!=='tog')ex=ex.concat(noEn(stepsOf(id,3,new Set([...d.t,...(d.q||[]),...st,...ex]))).filter(x=>!ex.includes(x)));});return ex;});st=f0.concat(vs);crs.forEach(x=>{if(st.includes(x))return;let at=st.length;for(let i=f0.length;i<=st.length;i++){const pre=d.t.concat(st.slice(0,i));if(T.fits(pre,x)&&(i===st.length||T.fits(pre.concat(x),st[i]))){at=i;break;}}st.splice(at,0,x);});   /* the card says continue: the path starts there; a parent mission is never dropped by a swap */
   /* #424 one short English scene per path, once a day, while English is on for him */
   const sc=ACT['en-day'];st=noEn(st);
-  if(!d.en&&!st.some(isEn)&&sc&&sc.inPath())st.push('en-day');if(st.some(isEn))d.en=1;
-  if(!bonus){st=st.concat(d.cr||[]);d.cr=[];}st.forEach(x=>{d.t.push(x);d.done.push(0);});d.ch=dm;if(window.PDAY)window.PDAY.mark();
+  st.forEach(x=>{if(!st0.includes(x))SRC[x]='vary';});if(!d.en&&!st.some(isEn)&&sc&&sc.inPath()){st.push('en-day');SRC['en-day']='english';}if(st.some(isEn))d.en=1;
+  if(!bonus){crs.forEach(x=>{SRC[x]='parent';});d.cr=[];}st.forEach(x=>{d.t.push(x);d.done.push(0);});d.ch=dm;
+  /* #839 play log: one path event per built path: the domain and each step with the rule that put it there (p0, p1, ... = id:source) */
+  if(O.track){const pe={dm:String(dm),n:st.length};st.slice(0,12).forEach((x,i)=>{pe['p'+i]=x+':'+(SRC[x]||'engine');});O.track('path',pe);}if(window.PDAY)window.PDAY.mark();
   if(dm!=='tog'){S0.dom=S0.dom||{};S0.dom[gid(dm)]=dayNum();}O.persist();if(quiet)return;sfx.ok(2);home();}
 /* #648 the parent's "new day": the open missions are put aside (done=2: they stay on today's record, so the new path never repeats them
    or anything he did today), and a new full path starts at once in a domain the quiet balancing picks; stars, gems and the ship stay */
 function newDay(){const d=T.dailyEnsure();d.done=d.done.map(x=>x||2);d.bs=d.t.length;d.ch=null;const dm=(wpick(doms(),1)[0]||{id:'math'}).id;choose(dm,null,1);}
-function lastStep(){const l=T.S().last;if(!l)return null;if(l.id==='math')return nextLevel()?'math':null;const d=T.S().daily;/* #634 not a mission he already played today */
-  return T.dailyPool().includes(l.id)&&!(d&&d.d===O.today()&&(d.t.includes(l.id)||(d.q||[]).includes(l.id)))?l.id:null;}
+/* #677 play before a path is chosen: the quiet balancing picks the domain (the free choice is "something else"); its first mission starts at once */
+function startDay(){const d=T.dailyEnsure(),n0=d.t.length;choose((wpick(doms(),1)[0]||{id:'math'}).id,null,1);const k=d.done.findIndex(x=>!x);
+  if(d.t.length<=n0||k<0){home();return;}runStep(k);}
 /* #657 a pick in "something else" opens that topic at once; it is put first among the open missions, so closing it leaves it as the next step of the path */
 function pickOther(dm){const d=T.dailyEnsure(),n0=d.t.length;choose(dm,null,1);if(d.t.length<=n0){home();return;}
   const mine=id=>dm==='math'?id==='math':dm==='tog'?/^tog:/.test(id):ACT[id]&&(String(dm).startsWith('b:')?ACT[id].b.id===dm.slice(2):domOf(id)===dm);
   let k=d.t.findIndex((x,i)=>i>=n0&&mine(x));if(k<0)k=n0;const at=Math.max(d.bs|0,d.done.findIndex(x=>!x));
   if(at>=0&&at<k){const id=d.t.splice(k,1)[0];d.done.splice(k,1);d.t.splice(at,0,id);d.done.splice(at,0,0);k=at;}
   O.persist();sfx.ok(2);runStep(k);}
+/* #834 a mission picked on the topic-switch screen: put first among the open steps of today's path and run it as a path step */
+function pathFirst(id){const d=T.dailyEnsure();if(id!=='math'&&!ACT[id])return;
+  let at=d.done.findIndex((x,i)=>!x&&i>=(d.bs|0));if(at<0)at=d.t.length;
+  const k=d.t.findIndex((x,i)=>x===id&&!d.done[i]);if(k>=0){d.t.splice(k,1);d.done.splice(k,1);if(k<at)at--;}
+  d.t.splice(at,0,id);d.done.splice(at,0,0);O.persist();runStep(at);}
+T.pathFirst=pathFirst;
 /* "something else": a few big tiles (math, the doors, together time); a door drills down to its buildings */
 const SAYOTHER='בְּחַר מַשֶּׁהוּ, וּמַתְחִילִים אוֹתוֹ מִיָּד!';
 function other(gr){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap());/* #356: a plain function, so the top bar shows the back arrow (not the home icon), like every screen */O.hud('');const say=SAYOTHER;const s=$('#sTal');s.innerHTML='';
@@ -1484,18 +1497,14 @@ let scrN=0;O.on('screen',()=>{scrN++;});
 function nextStep(){const d=T.dailyEnsure(),left=T.limLeft?T.limLeft():null;
   if(T.S().set.noDaily||d.done.every(Boolean)||(left&&left.min<=0)){O.showMap();return;}
   const go=()=>{const k=T.dailyEnsure().done.findIndex(x=>!x);if(k<0)O.showMap();else runStep(k);};
-  const H=T.health;if(!H||!H.check){go();return;}H.check();if(!H.blocking()){go();return;}
+  const H=T.health;if(!H||!H.check){go();return;}if(H.endNow)H.endNow();H.check();if(!H.blocking()){go();return;}
   const s0=scrN;let calm=0;const iv=setInterval(()=>{if(scrN!==s0){clearInterval(iv);return;}if(H.blocking()){calm=0;return;}if(++calm>=3){clearInterval(iv);go();}},250);}
 T.nextStep=nextStep;
 /* the day's story is the Mixer chase of story.js (#386): the save keeps chapter + scene, not the date */
 const quest=()=>T.quest?T.quest():{e:'⛵',k:'⛵',a:'',z:''};
 /* #266 the fixed clips of home and "something else" (for pregen) */
-T.addChoices([MATH.n,'מַסָּע','עִיר','מַמְלָכָה','אַרְקֵייד','מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','לְהַמְשִׁיךְ מֵאֵיפֹה שֶׁעָצַרְתִּי','מַשֶּׁהוּ אַחֵר','עוֹד פַּעַם','הַמְשֵׁךְ','סוֹף הַסִּפּוּר']);
+T.addChoices([MATH.n,'מַסָּע','עִיר','מַמְלָכָה','אַרְקֵייד','מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','מַשֶּׁהוּ אַחֵר','עוֹד פַּעַם','הַמְשֵׁךְ','סוֹף הַסִּפּוּר']);
 T.addSay(['בֹּקֶר טוֹב','צָהֳרַיִם טוֹבִים','עֶרֶב טוֹב'].map(x=>x+', {{KID_NAME_NIKUD}}! בְּמָה נְשַׂחֵק?').concat(['שָׁלוֹם {{KID_NAME_NIKUD}}! מָה בָּא לְךָ הַיּוֹם?','כָּל הַכָּבוֹד! עַכְשָׁו זְמַן חוֹפְשִׁי 🎈','סִיַּמְתָּ אֶת הַשְּׁבִיל! בּוֹא נִרְאֶה אֵיךְ נִגְמַר הַסִּפּוּר.',SAYOTHER]));
-const stepInfo=id=>{if(id==='math')return {n:'שָׁלָב בְּחֶשְׁבּוֹן',ic:SPR.tree,c:'#d99a2b'};const [k,v]=String(id).split(':');
-  if(k==='tog'){const a=TOG.find(x=>x.k===v)||{n:''};return {n:'🤝 '+a.n,ic:'<span>🤝</span>',c:'#e0794a'};}
-  if(k==='rw')return {n:'מְשִׂימָה בַּבַּיִת',ic:`<span>${(RW[v]||{}).e||'🏠'}</span>`,c:'#2a9d8f'};
-  return ACT[id]?{n:ACT[id].name,ic:ACT[id].icon(),c:ACT[id].b.color}:{n:'',ic:'',c:'#999'};};
 /* for the parent panel (no nikud) */
 T.stepName=id=>{const P=T.plainHe;if(id==='math')return '🧮 שלב בחשבון';const [k,v]=String(id).split(':');
   if(k==='tog')return '🤝 יחד: '+P((TOG.find(x=>x.k===v)||{n:''}).n);if(k==='rw')return '🏠 משימה בבית: '+P((RW[v]||{t:''}).t);
@@ -1511,6 +1520,21 @@ function suggestTog(){const pr=T.S().prof||{};const ov=$('#ov');ov.hidden=false;
   const yes=h('button','bigbtn','🤝 <span>יֵשׁ לָהֶם זְמַן!</span>');yes.onclick=()=>{ov.hidden=true;addStep(togStep(true),true);home();};r.append(no,yes);ov.firstChild.appendChild(r);
   O.say('רוצה לשחק עם אבא או אמא? לך לשאול אם יש להם זמן!');sfx.star(0);}
 T.suggestTog=suggestTog;
+/* #677 the level map: the levels are the story's chapters (STORYMIX, save.mix), so an old save keeps its progress. The played ones are green stars,
+   the current one glows; the last LMAP_N played are shown, the first at the bottom, along a winding road. Display only (replaying a played level
+   and the locked levels ahead come next, #995 #996). The story door (#392) waits right after the current level: a tap, the friend says what opens it. */
+const LMAP_N=2;
+function levelMap(d){const M=window.STORYMIX,m=h('div','lmap');if(!M)return m;const c=M.pos().c,lv=[];for(let i=Math.max(1,c-LMAP_N);i<=c;i++)lv.push(i);
+  const dk=!d.claimed&&window.SHIP&&window.SHIP.door?window.SHIP.door():null,n=lv.length+(dk?1:0);m.style.setProperty('--n',n);
+  /* row r from the top: the door, the current level, then the played ones going down; x zigzags around the current level */
+  const pos=r=>{const k=r-(dk?1:0);return {x:k%2?32:62,y:r*10+5};};const pts=[];
+  const put=(el,r)=>{const p=pos(r);el.classList.add('lnode',p.x<50?'lx':'rx');el.style.left=p.x+'%';el.style.setProperty('--r',r);pts.push(p);m.appendChild(el);return el;};
+  if(dk){const g=put(h('span','tgoal sdoor',`<span>🚪</span><small>${dk.n}</small>`),0);g.setAttribute('role','button');g.onclick=()=>{sfx.pop(2);window.SHIP.talk(dk.say);};}
+  lv.slice().reverse().forEach((ch,j)=>{const cur=ch===c,el=h('div','lvl'+(cur?' cur':' done'),cur?ICON.play:SPR.star);el.setAttribute('role','img');el.dataset.ch=ch;
+    el.setAttribute('aria-label',T.plainHe(M.SCRIPT[ch-1].n));if(cur)el.setAttribute('aria-current','step');put(el,j+(dk?1:0));});
+  const seg=(a,b)=>`M${a.x} ${a.y}C${a.x} ${(a.y+b.y)/2} ${b.x} ${(a.y+b.y)/2} ${b.x} ${b.y}`,road=[];for(let i=1;i<pts.length;i++)road.push(seg(pts[i-1],pts[i]));
+  m.insertAdjacentHTML('afterbegin',`<svg class="lroad" viewBox="0 0 100 ${n*10}" preserveAspectRatio="none" aria-hidden="true">${road.map((p,i)=>`<path d="${p}"${dk&&!i?' class="next"':''} vector-effect="non-scaling-stroke"/>`).join('')}</svg>`);
+  return m;}
 function home(){const S0=T.S();
   if(O.save.story.intro&&!S0.prof){T.profile(O.showMap);return;}
   O.setScreen('sHome','meadow',null);O.hud(`<div class="starcount">${SPR.star}<span>${O.totalStars()}</span></div>`);const s=$('#sHome');s.innerHTML='';
@@ -1522,30 +1546,14 @@ function home(){const S0=T.S();
   /* #407 the start of the day (no step done yet): the friend remembers yesterday and tells what comes today ('' = no history) */
   const mem=d&&!d.done.some(Boolean)&&window.STORYMIX&&window.STORYMIX.dayStart?window.STORYMIX.dayStart():'';
   const say=!d?`${T.hello()}, {{KID_NAME_NIKUD}}! בְּמָה נְשַׂחֵק?`:mem?mem:pickDay?'שָׁלוֹם {{KID_NAME_NIKUD}}! מָה בָּא לְךָ הַיּוֹם?':nx>=0?`${q.e} ${q.a}`:d.claimed?'כָּל הַכָּבוֹד! עַכְשָׁו זְמַן חוֹפְשִׁי 🎈':'סִיַּמְתָּ אֶת הַשְּׁבִיל! בּוֹא נִרְאֶה אֵיךְ נִגְמַר הַסִּפּוּר.';
-  const tl='';
-  s.appendChild(h('div','hstage',`${say?`<div class="hbub2" style="--fc:${pr.col||'#4fae4f'}">${say}${tl}</div>`:''}<div class="hrow"><div class="hpair" role="button" aria-label="מָה אֶפְשָׁר לַעֲשׂוֹת כָּאן?"><span class="hav bob">${O.AV()}</span><span class="hpet2 bob" style="animation-delay:-.7s">${T.friend()}</span>${window.SHIP&&window.SHIP.held?window.SHIP.held():''}</div>${window.SHIP?window.SHIP.el():''}</div>`));
+  s.appendChild(h('div','hstage',`${say?`<div class="hbub2" style="--fc:${pr.col||'#4fae4f'}">${say}</div>`:''}<div class="hrow"><div class="hpair" role="button" aria-label="מָה אֶפְשָׁר לַעֲשׂוֹת כָּאן?"><span class="hav bob">${O.AV()}</span><span class="hpet2 bob" style="animation-delay:-.7s">${T.friend()}</span>${window.SHIP&&window.SHIP.held?window.SHIP.held():''}</div>${window.SHIP?window.SHIP.el():''}</div>`));
   s.querySelector('.hpair').onclick=()=>{sfx.pop(2);if(window.TOPIC)window.TOPIC.open();else tour();};
   if(window.BAG)BAG.mount(s);/* #664 the bag button + today's effect */
-  if(pickDay){/* "what do you feel like today?": 3 big cards (one is "continue" when there is a last activity) + something else */
-    const all=doms(),ln=lastStep(),lg=ln&&domOf(ln);if(!d.o||all.some(x=>!d.o.includes(x.id))){d.o=wpick(all,all.length).map(x=>x.id);O.persist();}
-    const list=d.o.map(id=>all.find(x=>x.id===id)).filter(x=>x&&x.id!==lg).slice(0,ln?2:3);
-    const row=h('div','dchoice');const card=(ic,n,c,fn,cls)=>{const b=h('button','dcard'+(cls?' '+cls:''),`<span class="dic">${ic}</span><b>${n}</b>`);b.style.setProperty('--dc',c);b.onclick=()=>{sfx.pop(3);fn();};row.appendChild(b);};
-    if(ln){const inf=stepInfo(ln);card(ACT[ln]?ACT[ln].b.icon():inf.ic,'לְהַמְשִׁיךְ מֵאֵיפֹה שֶׁעָצַרְתִּי',inf.c,()=>choose(lg,ln),'cont');}
-    list.forEach(x=>card(`<span>${x.e}</span>`,x.n,x.c,()=>choose(x.id)));
-    const more=h('button','dmore','🔍 <span>מַשֶּׁהוּ אַחֵר</span>');more.onclick=()=>{sfx.pop(2);other();};
-    const wrap=h('div','dpick');wrap.append(row,more);s.appendChild(wrap);}
-  /* the path: circles only, and one big button */
-  else if(d&&d.t.length){const card=h('div','today');const path=h('div','tpath');path.style.setProperty('--n',d.t.length-(d.bs|0)+1);
-    d.t.forEach((id,i)=>{if(i<(d.bs|0))return;const inf=stepInfo(id);if(i>(d.bs|0))path.appendChild(h('i','tlink'+(d.done[i-1]?' on':'')));
-      const b=h('div','tstep2'+(d.done[i]?' done':i===nx?' cur':'')+(/^tog:/.test(id)?' tog':''),`<span class="ti2">${d.done[i]?`<span class="qk">${q.k}</span>`:inf.ic}</span>`);b.style.setProperty('--sc',inf.c);b.title=T.plainHe(inf.n);b.setAttribute('role','img');b.setAttribute('aria-label',T.plainHe(inf.n));path.appendChild(b);});
-    path.appendChild(h('i','tlink'+(nx<0?' on':'')));
-    /* #392 the story door: the end of the path shows the ship piece that opens it; a tap, the friend says so */
-    const dk=!d.claimed&&window.SHIP&&window.SHIP.door?window.SHIP.door():null;
-    const gl=path.appendChild(h('span','tgoal'+(nx<0?' won':'')+(dk?' sdoor':''),dk?`<span>🚪</span><small>${dk.n}</small>`:`<span>${nx<0?'🏆':q.e}</span>`));
-    if(dk){path.classList.add('hasdoor');gl.setAttribute('role','button');gl.onclick=()=>{sfx.pop(2);window.SHIP.talk(dk.say);};}
-    card.appendChild(path);const row=h('div','btnrow');
-    if(nx>=0){const go=h('button','bigbtn huge',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=()=>{sfx.pop(3);runStep(nx);};row.appendChild(go);}
-    else if(!d.claimed){const c=h('button','bigbtn gold huge',`${q.e} <span>סוֹף הַסִּפּוּר</span>`);c.onclick=()=>finale(d,q);row.appendChild(c);}
+  /* #677 the level map along the story and one big play: it starts the glowing current level (the next mission of the day's path; before a path is chosen,
+     a new one); the free choice stays one tap away in "something else" */
+  if(d){const card=h('div','today');card.appendChild(levelMap(d));const row=h('div','btnrow');
+    if(pickDay||nx>=0){const go=h('button','bigbtn huge',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=()=>{sfx.pop(3);if(pickDay)startDay();else runStep(nx);};row.appendChild(go);}
+    else if(!d.claimed&&d.t.length){const c=h('button','bigbtn gold huge',`${q.e} <span>סוֹף הַסִּפּוּר</span>`);c.onclick=()=>finale(d,q);row.appendChild(c);}
     if(row.children.length)card.appendChild(row);s.appendChild(card);
     const more=h('button','dmore','🔍 <span>מַשֶּׁהוּ אַחֵר</span>');more.onclick=()=>{sfx.pop(2);other();};s.appendChild(h('div','dpick')).appendChild(more);}
   /* the round doors live inside "something else"; on home only when there is no daily path */
@@ -1577,7 +1585,7 @@ function tour(){if(document.querySelector('.tour')||$('#sHome').hidden||!$('#ov'
   const q=sel=>$('#sHome '+sel);const pr=S0.prof||{};
   const steps=[['.hpair','שָׁלוֹם! אֲנִי הֶחָבֵר שֶׁלְּךָ. לְחַץ בְּכָל מָקוֹם כְּדֵי לְהַמְשִׁיךְ.'],
     q('.today')?['.today .bigbtn','זֶה הַשְּׁבִיל שֶׁל הַיּוֹם. לוֹחֲצִים עַל הַכַּפְתּוֹר הַגָּדוֹל, וְהוֹלְכִים צַעַד אַחַר צַעַד.']
-      :q('.dchoice')?['.dchoice','כָּל יוֹם אַתָּה בּוֹחֵר מָה בָּא לְךָ. לוֹחֲצִים עַל כַּרְטִיס, וּמַתְחִילִים!']:['.doors2','לוֹחֲצִים עַל דֶּלֶת, וּמַתְחִילִים!'],
+      :['.doors2','לוֹחֲצִים עַל דֶּלֶת, וּמַתְחִילִים!'],
     ['.dmore','רוֹצֶה מַשֶּׁהוּ אַחֵר? כָּאן יֵשׁ אֶת הַכֹּל. וְאִם תִּשְׁכַּח — לְחַץ עָלַי!']].filter(([sel])=>q(sel));
   const el=h('div','tour',`<div class="tspot"></div><div class="tbub"><span class="cpet">${T.friend()}</span><span class="tt"></span></div>`);document.body.appendChild(el);
   let i=-1;const spot=el.querySelector('.tspot'),bub=el.querySelector('.tbub');
@@ -1593,7 +1601,7 @@ T.tour=tour;O.on('screen',()=>{const t=document.querySelector('.tour');if(t)t._e
 const later=(f)=>setTimeout(f,D(700));
 const intro=(key,target,text,after)=>{if(!((T.S().coach||{})[key]|0))coach(target,text,key,1);else if(after)after();};T.intro=intro;
 O.on('screen',id=>{if(id==='sHome')later(()=>{if($('#sHome').hidden||!$('#ov').hidden)return;if(!(T.S().coach||{}).tour){tour();return;}
-  const d=T.S().daily;const b=$('#sHome .bigbtn.huge');if(b)coach(b,d&&d.done.some(x=>!x)?'הַכַּפְתּוֹר הַגָּדוֹל מַמְשִׁיךְ בַּשְּׁבִיל!':'כָּאן רוֹאִים אֵיךְ נִגְמַר הַסִּפּוּר!','home',1);});});
+  const b=$('#sHome .bigbtn.huge');if(b)coach(b,b.classList.contains('gold')?'כָּאן רוֹאִים אֵיךְ נִגְמַר הַסִּפּוּר!':'הַכַּפְתּוֹר הַגָּדוֹל מַמְשִׁיךְ בַּשְּׁבִיל!','home',1);});});
 O.on('hub',s=>later(()=>{const b=s.querySelector('.gdoor');if(b)intro('i-city',b,'זֹאת עִיר הַכִּשְׁרוֹנוֹת! כָּאן קוֹרְאִים, חוֹקְרִים, יוֹצְרִים וְנִרְגָּעִים. בְּחַר דֶּלֶת!',()=>coach(b,'בְּחַר דֶּלֶת — וּבוֹא נְשַׂחֵק!','hub',2));}));
 O.on('group',s=>later(()=>{const b=s.querySelector('.bld:not(.lockb)');if(b)coach(b,'לְחַץ עַל בִּנְיָן כְּדֵי לְהִכָּנֵס','group',2);}));
 O.on('map',m=>later(()=>{const b=m.querySelector('.jnext')||m.querySelector('.worlds .wcard2:not(.locked):not([hidden])');if(b&&!$('#sMap').hidden)intro('i-map',b,'זֶה הַמַּסָּע! בְּכָל עוֹלָם יֵשׁ חֶשְׁבּוֹן וְחָבֵר שֶׁצָּרִיךְ עֶזְרָה. אוֹסְפִים כּוֹכָבִים וּמַצִּילִים אוֹתוֹ!',()=>coach(b,'לְחַץ עַל עוֹלָם כְּדֵי לְהַתְחִיל אֶת הַמַּסָּע','map',2));}));

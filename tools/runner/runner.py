@@ -222,9 +222,37 @@ def ready_issues(issues, open_nums=None):
             and "in-progress" not in i["labels"] and "blocked" not in i["labels"] and "manual" not in i["labels"] and "later" not in i["labels"]
             and not any(b in open_nums for b in blockers(i.get("body")))]
 
+def side_of(labels):
+    """#1228: 'game' (label core or game) or 'infra' (label infra, or none: same rule as repos.route)."""
+    l = set(labels or ())
+    return "game" if "infra" not in l and ({"core", "game"} & l) else "infra"
+
+def split_order(ready, active=(), share=None):
+    """#1228: queue_key order, then express/P0 first (not counted), then the rest taken so normal lanes run about `share` % game, the rest infra.
+    Soft: each pick goes to the side below its share (counting the running lanes); an empty side gives its slot to the other.
+    Inside a side the queue_key order is unchanged. share None = config game_share; queue_split = false or share outside 1..99 = today's order."""
+    share = GAME_SHARE if share is None else share
+    out = sorted(ready, key=queue_key)
+    if not QUEUE_SPLIT or not 0 < share < 100:
+        return out
+    first = [i for i in out if "express" in i["labels"] or priority_of(i["labels"]) == 0]
+    rest = [i for i in out if i not in first]
+    sides = {"game": [i for i in rest if side_of(i["labels"]) == "game"], "infra": [i for i in rest if side_of(i["labels"]) == "infra"]}
+    n = {"game": 0, "infra": 0}
+    for a in active:
+        if "express" not in a["labels"] and priority_of(a["labels"]) != 0:
+            n[side_of(a["labels"])] += 1
+    merged = []
+    while sides["game"] or sides["infra"]:
+        if not sides["game"]: k = "infra"
+        elif not sides["infra"]: k = "game"
+        else: k = "game" if n["game"] * 100 <= share * (n["game"] + n["infra"]) else "infra"
+        merged.append(sides[k].pop(0)); n[k] += 1
+    return first + merged
+
 def queue_order(issues):
     """#1120: the numbers of the ready issues in the order select() takes them (pure; no GitHub call)."""
-    return [i["number"] for i in sorted(ready_issues(issues), key=queue_key)]
+    return [i["number"] for i in split_order(ready_issues(issues))]
 
 def write_queue(issues, path=None, now=None):
     """#1120: .runs/queue.json {at, order} for the board, from the issues this pass already read. Never raises."""
@@ -252,7 +280,7 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     slots = max_parallel - (len(active) - min(exp_active, express_lanes))
     ready = ready_issues(issues, open_nums)
     chosen = []
-    for i in sorted(ready, key=queue_key):   # #437: express, P0, tier, bug, P1..P3, oldest
+    for i in split_order(ready, active):   # #437: express, P0, tier, bug, P1..P3, oldest; #1228: then about half game, half infra
         if glass_ok(i["labels"], glass) and exp_free > 0:
             exp_free -= 1; chosen.append(i); continue
         if slots <= 0:
@@ -1534,15 +1562,25 @@ def resume_step(mergeable, verdict):
     kind = parse_verdict(verdict)[0]
     return {"fix": "fix", "pass": "merge", "notes": "merge", "none": "review"}.get(kind, "")
 
-def head_verdict(comments, head_time):
-    """Pure: last VERDICT line of the PR comments made at/after the head commit (head_time ISO UTC); '' = the head has no review."""
-    return remote.verdict_from([c.get("body", "") for c in trust.only(comments) if c.get("createdAt", "") >= (head_time or "")])[0]
+_SHA_AT = re.compile(r"\b(?:head|sha|commit)\b\W{0,3}((?=[0-9a-f]*[0-9])[0-9a-f]{7,40})\b", re.I)
+
+def _on_head(body, created, head_time, head_sha):
+    """Pure: does this comment belong to the PR head? A comment that names a head sha (`head abc1234`) counts only for that sha
+    (a rebase or amend keeps no new commit time ordering); one that names none falls back to its time (at/after the head commit)."""
+    m = _SHA_AT.search(body or "")
+    if m and head_sha: return head_sha.lower().startswith(m.group(1).lower())
+    return created >= (head_time or "")
+
+def head_verdict(comments, head_time, head_sha=""):
+    """Pure: last VERDICT line of the PR comments that belong to the head (its sha when the comment names one, else made at/after
+    head_time, ISO UTC); '' = the head has no review."""
+    return remote.verdict_from([c.get("body", "") for c in trust.only(comments) if _on_head(c.get("body", ""), c.get("createdAt", ""), head_time, head_sha)])[0]
 
 def pr_resume_info(pj):
     """Pure: `gh pr view --json number,mergeable,headRefOid,commits,comments` -> {pr, mergeable, verdict, sha, review, test}.
     review = the body of the head's VERDICT comment (its TEST level line, #618); test = the head's last `TEST: PASS|FAIL` line."""
     head = max((c.get("committedDate", "") for c in pj.get("commits") or []), default="")
-    since = [c.get("body", "") for c in trust.only(pj.get("comments") or []) if c.get("createdAt", "") >= head]
+    since = [c.get("body", "") for c in trust.only(pj.get("comments") or []) if _on_head(c.get("body", ""), c.get("createdAt", ""), head, pj.get("headRefOid", ""))]
     line, body = remote.verdict_from(since)
     return {"pr": pj.get("number"), "mergeable": pj.get("mergeable", ""), "verdict": line,
             "sha": pj.get("headRefOid", ""), "review": body, "test": tester.result_from(since)[0]}
@@ -1558,8 +1596,9 @@ def resume_of(info):
 def _resume_file(n, name):
     return RUNS / str(n) / name
 
-def set_resume(n, step, verdict=""):
+def set_resume(n, step, verdict="", sha=""):
     (RUNS / str(n)).mkdir(parents=True, exist_ok=True)
+    _resume_file(n, "resume_sha").write_text(sha, encoding="utf-8")
     _resume_file(n, "resume").write_text(step, encoding="utf-8")
     _resume_file(n, "resume_verdict").write_text(verdict, encoding="utf-8")
 
@@ -1578,6 +1617,18 @@ def take_resume_verdict(n):
     except OSError: return ""
     p.unlink(missing_ok=True)
     return v
+
+def take_resume_sha(n):
+    """The PR head sha stored with the resume step (read once), '' when none (an old record: not checked)."""
+    p = _resume_file(n, "resume_sha")
+    try: v = p.read_text(encoding="utf-8").strip()
+    except OSError: return ""
+    p.unlink(missing_ok=True)
+    return v
+
+def resume_sha_ok(stored, head):
+    """Pure: a merge resume is valid only while the PR head is still the one the PASS was stored for ('' stored = old record, ok)."""
+    return not stored or stored == head
 
 def _count(n, name):
     try: return int(_resume_file(n, name).read_text().strip() or 0)
@@ -1602,7 +1653,7 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
                 comment(n, f"Runner: auto-resumed {k} times, still blocked; stays blocked + needs-orchestrator (PR #{info['pr']}).")
                 tell(f"#{n} still blocked after {k} auto-resumes (PR #{info['pr']}, next step {step}) - decide: fix by hand, split or close")
             continue
-        set_resume(n, step, red)
+        set_resume(n, step, red, info.get("sha", ""))
         _resume_file(n, "resumes").write_text(str(k + 1))
         set_labels(n, add=["ready-for-agent"], remove=["blocked", "needs-orchestrator"])
         comment(n, f"Runner: auto-resume {k + 1}/{AUTO_RESUMES} at {step} (PR #{info['pr']} is open).")
@@ -1663,7 +1714,7 @@ def open_pr_resumes(chosen, lookup, gate=None):
         if info and info.get("pr"):
             step, red = resume_of(info)
             if not step: continue
-            set_resume(n, step, red)
+            set_resume(n, step, red, info.get("sha", ""))
         out.append(c)
     return out
 
@@ -2828,6 +2879,8 @@ def deploy_main(log):
 
 MAX_CORE = int(CFG.get("max_core", 1))
 EXPRESS = int(CFG.get("express_lanes", 0))
+GAME_SHARE = float(CFG.get("game_share", 50))     # #1228: percent of normal lanes for game work (rest infra)
+QUEUE_SPLIT = bool(CFG.get("queue_split", True))   # #1228: false = the old order (tier, bugs, priority, age)
 BREAK_GLASS = list(CFG.get("express_break_glass", ["P0"]))     # #1261: only these express issues run beyond the budget (extra lane, start on a stop)
 
 def _wait_file(n): return RUNS / str(n) / "core_wait"
@@ -3001,6 +3054,7 @@ def process_locked(issue, where="local"):
             except (OSError, ValueError): return ""
         step = take_resume(n)                            # #264: auto-resume of a blocked issue with an open PR: skip what is done
         red0 = take_resume_verdict(n)
+        sha0 = take_resume_sha(n)
         if step == "resolve":                            # review of #273: skip the review only for a PASS head; integrate resolves the conflict
             step = {"pass": "merge", "notes": "merge", "fix": "fix"}.get(parse_verdict(red0)[0], "review")
         answer = take_answer(n) if where == "remote" and not step else None
@@ -3081,6 +3135,9 @@ def process_locked(issue, where="local"):
             pr = find_pr(n)
             if not pr: raise Blocked(f"auto-resume: no open PR for #{n}")
             reviewed["sha"] = head_oid(pr)
+            if not resume_sha_ok(sha0, reviewed["sha"]):   # review of #273: the head moved since the PASS was stored: review it again
+                step = "review"; gh("issue", "comment", str(n), "--body", "Runner: the PR head moved since the PASS; resuming at review instead of merge.")
+        if step == "merge":
             try: hi = pr_resume_info(json.loads(gh("pr", "view", str(pr), "--json", "number,mergeable,headRefOid,commits,comments")[1]))
             except (ValueError, TypeError, AttributeError): hi = {}
             if tester.parse_result(hi.get("test", ""))[0] != "pass":   # #618: never merge a T1+ head without a TEST: PASS (auto-resume, #295)
@@ -3094,7 +3151,7 @@ def process_locked(issue, where="local"):
         reviews = []
         for rnd in range(1, FIX_ROUNDS + 2):
             tfail = tfail0 and rnd == 1
-            if step in ("resolve", "merge"): break
+            if step == "merge": break
             pr = ensure_pr_ready(n)      # #747: DONE (also on resume) -> draft marked ready / PR opened by the runner
             if not pr: raise Blocked("worker said DONE but no open PR for #%d (lane/%d, the RESULT line's PR, or a PR body 'Fixes #%d')" % (n, n, n))
             if rnd == 1 and step != "fix":                   # #840: the review sees the up-to-date head (a main merge counts as reviewed, #344); a conflict is for the resolver

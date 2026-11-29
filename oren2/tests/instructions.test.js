@@ -26,7 +26,7 @@ const {chromium}=require('playwright');
 
  // #266 every kid screen where the kid CHOOSES: the spoken line names every visible choice (he cannot read them yet)
  const CH=[
-  ['home: what today?',()=>{const T=window.TAL;T.S().set.noDaily=0;const d=T.dailyEnsure();d.t=[];d.done=[];d.ch=null;window.OREN.showMap();},'#sHome','.dcard b,.dmore span,.againbtn b'],
+  ['home: no path yet (the level map, #677)',()=>{const T=window.TAL;T.S().set.noDaily=0;const d=T.dailyEnsure();d.t=[];d.done=[];d.ch=null;window.OREN.showMap();},'#sHome','.bigbtn span,.dmore span,.againbtn b'],
   ['home: no daily path (doors)',()=>{window.TAL.S().set.noDaily=1;window.OREN.showMap();},'#sHome','.door b,.againbtn b'],
   ['home: the path',()=>{const T=window.TAL;T.S().set.noDaily=0;const d=T.dailyEnsure();d.t=['math','math'];d.done=[0,0];d.ch='math';window.OREN.showMap();},'#sHome','.bigbtn span,.dmore span,.againbtn b'],
   ['something else',()=>{window.TAL.S().set.noDaily=0;window.TAL.otherDay();},'#sTal','.dcard b,.door b'],

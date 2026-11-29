@@ -290,6 +290,55 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
     ok('#388 path: after "I\'m back" the next mission starts (no home)', s2.st.length === 2 && s2.st[1] === acts[1] && !s2.home && !s2.lock, JSON.stringify(s2));
     await home(); await sleep(200);
   }
+  // ---------- #834: a topic switch due at the end of a mission shows BEFORE the next mission; its cards continue the path ----------
+  {
+    const pre = await p.evaluate(() => { const T = window.TAL, O = window.OREN, H = window.HEALTH; document.querySelectorAll('.hlock').forEach(e => e.remove()); document.body.classList.remove('hlocked'); document.getElementById('ov').hidden = true;
+      H.setCfg('off', { water: 1, toilet: 1, move: 1, eyes: 1, meal: 1 });   /* no break or meal in this block: only the topic switch */
+      const seen = new Set(), a = T.dailyPool().filter(id => { const dm = H.domOf(id); if (!T.ACT[id].run || !dm || dm === 'math' || dm === 'arcade' || seen.has(dm)) return false; seen.add(dm); return true; }).slice(0, 3); window.__s834 = [];
+      Object.keys(T.ACT).filter(id => T.ACT[id].run).forEach(id => { const r = T.ACT[id].run; T.ACT[id].run = bk => { window.__bk834 = bk; window.__s834.push(id); return r(bk); }; });
+      T.S().daily = { d: O.today(), t: a, done: [0, 0, 0], claimed: 0, ch: 'plan', cr: [] };
+      const r = H.day(); r.rest = {}; r.ov = {}; r.one = {}; r.dom = { math: 99999, arcade: 99999 }; r.dom[H.domOf(a[0])] = 15 * 60 + 60; r.ba = r.on; O.showMap(); return { a, dm: H.domOf(a[0]) }; });
+    await p.evaluate(() => window.TAL_step(0)); await sleep(200);
+    // the result window and the tap on "continue" in the same moment (no check ran in between)
+    await p.evaluate(id => { window.TAL.finishAct(id, 0, 5, 0, window.__bk834); document.querySelector('#ov .bigbtn:not(.plain)').click(); }, pre.a[0]); await sleep(150);
+    l = await lock(); let n = await p.evaluate(() => window.__s834.length);
+    ok('#834 topic switch due at the end of a mission: the topic screen shows, no mission started under it', l && /htopic/.test(l.cls) && n === 1, JSON.stringify({ l, n }));
+    await sleep(1800); l = await lock(); n = await p.evaluate(() => window.__s834.length);
+    ok('#834 still no mission under the topic screen later', l && /htopic/.test(l.cls) && n === 1, JSON.stringify({ l, n }));
+    await shot('topic-after-mission');
+    // a card puts a mission of that domain first among the open steps and runs it as a path step
+    await p.evaluate(() => { const names = [...document.querySelectorAll('.hlock .hcards .dcard b')]; window.__cardN = names.length; });
+    await p.locator('.hlock .hcards .dcard').first().click(); await sleep(400);
+    const c = await p.evaluate(pre => { const d = window.TAL.S().daily, i = d.done.findIndex(x => !x), id = window.__s834[window.__s834.length - 1]; return { n: window.__s834.length, id, i, first: d.t[i], inPath: d.t.includes(id), dm: window.HEALTH.domOf(id), lock: !!document.querySelector('.hlock'), len: d.t.length }; }, pre);
+    ok('#834 a card runs a mission of another domain, put first among the open steps (a path step)', !c.lock && c.n === 2 && c.inPath && c.first === c.id && c.dm !== pre.dm, JSON.stringify(c));
+    const nx = await p.evaluate(() => { window.TAL.finishAct(window.__s834[window.__s834.length - 1], 0, 5, 0, window.__bk834); const d = window.TAL.S().daily; return d.t[d.done.findIndex(x => !x)]; }); await sleep(150);   /* a finished mission can add a special step (rw:...), which is then the next one */
+    await p.locator('#ov .bigbtn:not(.plain)').click(); await sleep(1500);
+    const c2 = await p.evaluate(() => ({ n: window.__s834.length, home: !document.getElementById('sHome').hidden, lock: !!document.querySelector('.hlock'), scr: ['sTal', 'sPlay'].filter(x => { const e = document.getElementById(x); return e && !e.hidden; }) }));
+    ok('#834 continue after the card mission goes on along the path (the next open step starts, not home)', !c2.home && !c2.lock && (c2.n === 3 || (/:/.test(nx) && c2.scr.length)), JSON.stringify({ c2, nx }));
+    await home(); await sleep(200);
+  }
+  // ---------- #834: with the daily path off (set.noDaily) the topic cards work as before: math starts its level, a mission goes to d.q (#634) ----------
+  {
+    const scr = () => p.evaluate(() => ({ home: !document.getElementById('sHome').hidden, lock: !!document.querySelector('.hlock'), scr: ['sWorld', 'sPlay', 'sTal'].filter(x => { const e = document.getElementById(x); return e && !e.hidden; }) }));
+    const setup = (lo) => p.evaluate(lo => { const T = window.TAL, O = window.OREN, H = window.HEALTH; document.querySelectorAll('.hlock').forEach(e => e.remove()); document.body.classList.remove('hlocked'); document.getElementById('ov').hidden = true;
+      T.S().set.noDaily = 1; window.__s834 = []; T.S().daily = { d: O.today(), t: [], done: [], claimed: 0, ch: 'plan', cr: [] };
+      const r = H.day(); r.rest = {}; r.ov = {}; r.one = {}; r.dom = {}; H.DOMS.forEach(d => { r.dom[d.id] = d.id === lo ? 0 : 99999; }); O.showMap(); return H.DOMS.find(d => d.id === lo).n; }, lo);
+    const mathN = await setup('math'); const lv = await p.evaluate(() => !!window.TAL.nextLevel());
+    await p.evaluate(() => window.HEALTH.showTopic('read')); await sleep(300);
+    await p.locator('.hlock .hcards .dcard', { hasText: mathN }).click(); await sleep(400);
+    const m = await scr();
+    ok('#834 daily path off: the math card on the topic screen starts the next math level, not home', lv && !m.home && !m.lock && m.scr.some(x => x === 'sWorld' || x === 'sPlay'), JSON.stringify({ lv, m }));
+    await home(); await sleep(200);
+    const dm = await p.evaluate(() => { const T = window.TAL, H = window.HEALTH; const id = T.dailyPool().find(id => { const d = H.domOf(id); return T.ACT[id].run && d && d !== 'math' && d !== 'arcade' && d !== 'read'; }); return H.domOf(id); });
+    const dmN = await setup(dm);
+    await p.evaluate(() => window.HEALTH.showTopic('read')); await sleep(300);
+    await p.locator('.hlock .hcards .dcard', { hasText: dmN }).click(); await sleep(400);
+    const c = await p.evaluate(dm => { const d = window.TAL.S().daily, id = window.__s834[0]; return { n: window.__s834.length, id, dm: id && window.HEALTH.domOf(id), want: dm, q: d.q || [], t: d.t }; }, dm);
+    const s = await scr();
+    ok('#834 daily path off: a mission card runs a mission of that domain and adds it to d.q (#634), the path stays empty', c.n === 1 && c.dm === dm && c.q.includes(c.id) && c.t.length === 0 && !s.home && !s.lock, JSON.stringify({ c, s }));
+    await p.evaluate(() => { const T = window.TAL, H = window.HEALTH; T.S().set.noDaily = 0; const r = H.day(); r.rest = {}; r.dom = {}; });
+    await home(); await sleep(200);
+  }
   // ---------- layout ----------
   await p.evaluate(() => window.HEALTH.showTopic('math')); await sleep(300);
   const fit = await p.evaluate(() => { const c = document.querySelector('.hlock .card').getBoundingClientRect(); return { w: c.width, r: c.right, l: c.left, b: c.bottom, iw: innerWidth, ih: innerHeight, sw: document.documentElement.scrollWidth }; });
