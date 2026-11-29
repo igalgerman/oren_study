@@ -45,3 +45,6 @@
 - Open: zero-lane watch (background job of this session, from 08:27; result reports/executor-53-zero-lanes.txt, notes -notes.txt). When it ends: send inspector the %/h and fill the pending line in executor-55. It dies if this session restarts: restart it from reports/ notes if no result file.
 - #791 needs the manual label before unfreeze (asked orchestrator, not confirmed).
 - Keep executor usage low: sub-agents on Sonnet unless a task names another mode.
+
+## Rules (update 2026-11-29 08:39)
+- Owner yes (29 Nov): executor helper sub-agents run on Sonnet unless the OWNER names Opus; reviewers unchanged; never Fable. Role file change = #1264.
