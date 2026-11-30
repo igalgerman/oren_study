@@ -1442,6 +1442,13 @@ assert _res.startswith("RESULT: STUCK") and "twice" in _res and "u1" in _res and
 assert not r.remote_paused({}, 10_000) and r.remote_paused({"at": 10_000}, 10_000 + 3599) and not r.remote_paused({"at": 10_000}, 10_000 + 3600)
 assert r.note_due({}, 5) and not r.note_due({"noted": 100}, 100 + 3599) and r.note_due({"noted": 100}, 100 + 3600)
 assert r.lanes_now(4, {"at": 100}, 200) == 0 and r.lanes_now(4, {"at": 100}, 100 + 3600) == 4 and r.lanes_now(4, {}, 5) == 4
+# #1364: a name_taken answer of the local terminal tool (a same-named window is open) is no cloud refusal: no pause; a real refusal still pauses
+assert r.refusal_pauses("name_taken") is False and r.refusal_pauses("error: name_taken remote-7") is False
+assert r.refusal_pauses("Error: usage limit") is True
+# #1364: while a pause is on, the pass / --dry-run say so with the reason and the end time
+_pw = r.pause_why({"at": 1000, "error": "Error: usage limit", "issue": 7}, 1500)
+assert "cloud starts paused" in _pw and "usage limit" in _pw and "until" in _pw, _pw
+assert r.pause_why({}, 1500) == "" and r.pause_why({"at": 1000, "error": "x"}, 1000 + 3600) == ""
 # record_refusal: state file + one orchestrator note and one watchdog.log line per hour, however many starts fail
 import tempfile as _tf, pathlib as _pl
 _saved = {k: getattr(r, k) for k in ("RUNS", "tell_orchestrator")}
