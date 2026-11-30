@@ -53,3 +53,6 @@ week 23%) — read first
 
 ## 2026-11-30 06:37
 - Owner merged PR #1235 (#815) by hand 04:36 UTC (043ffbe4) before a TEST line; question closed as moot. Background task waits for the first deploy; then check watchdog ticks (commit status 403?) and read the test-815 result on the merged PR; report to inspector.
+
+## 2026-11-30 06:43
+- #815 post-merge verified (deploy + tour green, watchdog reads statuses). Open only: test-815 result on merged PR (no watcher).
