@@ -2,10 +2,10 @@
 
 Neutral public text only: issue and PR numbers, short decisions, no copies of issue text, no play data, no names. Private notes go to `~/.oren/roles/<role>-private.md`. At most `handoff_max_lines` (80) lines.
 
-## Now (2026-11-30 09:43)
-- HANDOFF requested by the orchestrator: saved. Idle, nothing in progress or pending.
-- Freeze is lifted; intake open; runner on 1 lane until the weekly reset.
-- Owner yes/no on the #787 and #790 proposals is the orchestrator's to ask; #787 not before #1381 merges.
+## Now (2026-11-30 17:47)
+- Idle, nothing in progress or pending.
+- /batch runs: #1398 (blocked by #1290), #1429 (blocked by #1398); no core batch (large features or under 3 per area).
+- Push failure for owner questions is #1419 (in #1429); the owner was told about the #1000 question in chat by the orchestrator.
 
 ## Repo move pre-flight (30 Nov)
 - Fix issues #1369-#1380 filed ready-for-agent (owner yes relayed by the orchestrator: code and instructions only), chained; #1381 = cleanup gate must require a yes.
