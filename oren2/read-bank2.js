@@ -1009,7 +1009,7 @@ function build(back){const L=level('word');const pool=[],nW=6;for(let t=0;pool.l
   let i=0,err=0,gems=0;O.setScreen('sTal','city',back);const s=$('#sTal');
   const run=()=>{const w=pool[i];T.hudT('בּוֹנִים מִלָּה',T.progressBar(i,pool.length));O.sayNow=T.spk(w.w);
     tiles(s,{m:'rb2-build-'+L,need:w.syl,tiles:w.syl,unit:'syl',whole:w.w,head:w.pic?pic(w.pic,1):'',play:()=>say(w.w),tip:UI.build,end:()=>say(w.w)},(e,g)=>{err+=e;gems+=g|0;if(window.LEARN)try{LEARN.seen('rb-word',w.w,!e,false);}catch(x){}i++;if(i<pool.length)run();else T.finishAct('rb2-build-'+L,err,pool.length,gems,back,()=>build(back));});
-    if(!w.pic)setTimeout(()=>say(w.w),D(300));};run();}
+    if(!w.pic)O.later(D(300),()=>say(w.w),'word');};run();}
 function sent(back){const L=level('sent');const mine=shuffle(R.ownSents(T.ownWords?T.ownWords():null));/* #1000 questions 2 and 4 of the round are the parent's own words, once each, when there are any */
   T.quiz({id:'rb2-sent-'+L,title:'קוֹרְאִים מִשְׁפָּט',bg:'city',back,n:5,gen:i=>{const o=i===1?mine[0]:i===3?mine[1]:null;/* pick, never consume: the quiz may call gen() several times per question and skip keys asked today */if(o){const opts=shuffle([o.a,...o.ds]);
     /* the parent typed these words: escaped; data-own = no session screenshot while this card is on screen (shots.js, #462) */
@@ -1041,7 +1041,7 @@ function mix(back){const L=level('mix');const plan=mixPlan(L);let i=0,err=0,gems
   const run=()=>{const [kind,it]=plan[i];T.hudT('כּוֹתְבִים',T.progressBar(i,plan.length));
     if(kind==='copy'){O.sayNow=T.spk(it.w);tiles(s,{need:it.letters,whole:it.w,tiles:[...it.letters,...extraLetters(it.letters,L<3?1:2)],head:`${pic(it.pic)}<div class="bigw">${it.w}</div>`,tip:UI.copy,big:1,fin:1,end:()=>say(it.w)},next);}
     else if(kind==='dict'){O.sayNow=T.spk(it.w);tiles(s,{need:it.letters,whole:it.w,tiles:[...it.letters,...extraLetters(it.letters,2)],head:`${pic(it.pic)}<div class="gp-ear" style="font-size:44px">👂</div>`,play:()=>say(it.w),tip:UI.dict,big:1,fin:1,
-      end:c=>{c.querySelector('.slots').outerHTML=`<div class="bigw">${it.w}</div>`;say(it.w);}},next);setTimeout(()=>{if(s.isConnected)say(it.w);},D(350));}
+      end:c=>{c.querySelector('.slots').outerHTML=`<div class="bigw">${it.w}</div>`;say(it.w);}},next);O.later(D(350),()=>{if(s.isConnected)say(it.w);},'word');}
     else if(kind==='order'){O.sayNow=T.spk(UI.order);tiles(s,{need:it.words,tiles:it.words,unit:'word',whole:it.t,head:`<div class="qq">${UI.order}</div>`,end:()=>say(it.t)},next);}
     else{O.sayNow=T.spk(UI.miss);s.innerHTML='';let tries=0;const card=h('div','prq tqc',`${pic(it.pic)}<div class="bigw">${it.show}</div><div class="qq">${UI.miss}</div>`);
       const pb=h('button','hintbtn',ICON.say+'<span>הַשְׁמַע</span>');pb.onclick=()=>say(it.w);card.appendChild(pb);s.appendChild(card);
@@ -1059,7 +1059,7 @@ function mix(back){const L=level('mix');const plan=mixPlan(L);let i=0,err=0,gems
 function nextPaper(){const L=level('paper');const at=R.writing.paper.filter(p=>p.lv===L);return at.find(p=>!st('rb2-pp-'+p.id))||pick(at);}
 function paperTask(back,k){const p=k!=null?R.writing.paper[k]:nextPaper();O.setScreen('sTal','meadow',back);T.hudT(UI.paperTake);const s=$('#sTal');
   const step1=()=>{s.innerHTML='';O.sayNow=T.spk(p.t);s.appendChild(h('div','prq tqc',`<div style="font-size:64px">📝✏️</div><div class="sent">${p.t}</div>`));
-    const row=h('div','btnrow');const go=h('button','bigbtn',SPR.star+`<span>${UI.paperGo}</span>`);go.onclick=step2;row.appendChild(go);s.appendChild(row);setTimeout(()=>{if(s.isConnected)say(p.t);},D(300));};
+    const row=h('div','btnrow');const go=h('button','bigbtn',SPR.star+`<span>${UI.paperGo}</span>`);go.onclick=step2;row.appendChild(go);s.appendChild(row);O.later(D(300),()=>{if(s.isConnected)say(p.t);},'q');};
   const step2=()=>{s.innerHTML='';const ex=R.examples(p.ex,4);O.sayNow=T.spk(UI.paperChk+' '+p.chk.join('. '));
     s.appendChild(h('div','prq tqc',`<div class="lsent">${p.t}</div><div class="qq">${UI.paperChk}</div>${p.chk.map(c=>`<div class="sent">✔️ ${c}</div>`).join('')}${ex.length?`<div class="lsent">${UI.paperEx} ${ex.join(' · ')}</div>`:''}${p.par?`<div class="qq">👨‍👩‍👦 ${UI.paperPar}</div>`:''}`));
     const row=h('div','btnrow');const ok=h('button','bigbtn',SPR.star+`<span>${p.par?UI.paperParOk:UI.paperOk}</span>`);
