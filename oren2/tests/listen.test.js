@@ -196,6 +196,51 @@ const ACT = 'sci-animals';                                   /* a quiz with 4 op
   ok('#435 number answers are in the pregen list', !pre.length, pre.join(' | '));
   await c2.close();
 
+
+  // --- 7. #1400 the Google voice path: whenever a clip stops, for any reason, the last voice event is false (the fake pause() fires no onended, like a real browser) ---
+  const c3 = await b.newContext(L.VIEWPORT);
+  await c3.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__noFamily = true; window.__listen = true; window.__vl = []; window.__fa = []; window.__bad = 0;
+    window.Audio = function (u) { const a = { paused: false, pause() { a.paused = true; }, addEventListener() {}, url: u,
+      play() { const n = window.__fa.push(a); if (window.__bad && n > 1) return Promise.reject(new Error('x'));
+        setTimeout(() => { if (a.paused) return; a.onplay && a.onplay(); a.onplaying && a.onplaying(); }, 5); return Promise.resolve(); } }; return a; };
+    setInterval(() => { if (window.__gv) window.__gv.ok = true; }, 20); });
+  const q3 = await c3.newPage(); q3.on('pageerror', e => errs.push(e.message)); await q3.goto(L.URL); await L.noCoach(q3);
+  await q3.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.save.frk = Object.fromEntries(window.FRIEND.KINDS.map(k => [k.k, 1])); O.showMap(); O.on('voice', (on, cut) => window.__vl.push([!!on, !!cut])); });
+  await sleep(300);
+  const rst = () => q3.evaluate(() => { window.OREN.hush(); window.__vl = []; window.__fa = []; window.__bad = 0; window.__sq.scr++; });
+  const vl = () => q3.evaluate(() => window.__vl.map(x => x[0] ? 'on' : 'off').join());
+  const sayG = (t, bad) => q3.evaluate(([t, bad]) => { window.__bad = bad ? 1 : 0; window.OREN.say(t); }, [t, bad]);
+  const playing = () => q3.waitForFunction(() => window.__vl.length && window.__fa.length, null, { timeout: 4000 }).catch(() => {});
+  await rst(); await sayG('שָׁלוֹם'); await playing(); await sleep(50);
+  await q3.evaluate(() => window.OREN.hush()); await sleep(100);
+  ok('#1400 hush while a Google clip plays: the last voice event is false (cut)', (await vl()) === 'on,off' && await q3.evaluate(() => window.__vl[1][1]), await vl());
+  await rst(); await sayG('בֹּקֶר טוֹב'); await playing(); await sleep(50);
+  await q3.evaluate(() => { const a = window.__fa[0]; a.error = { code: 3 }; a.onerror(); }); await sleep(100);
+  ok('#1400 a Google clip that errors mid-play ends with voice false', (await vl()).startsWith('on,off'), await vl());
+  await rst(); await sayG('לַיְלָה טוֹב'); await playing(); await sleep(50);
+  await q3.evaluate(() => { window.__sq.scr++; window.__fa[0].onerror(); }); await sleep(100);
+  ok('#1400 a Google clip dropped on a screen change ends with voice false', (await vl()) === 'on,off', await vl());
+  await rst(); await sayG('אחד⁣שתיים', true); await playing(); await sleep(50);
+  await q3.evaluate(() => window.__fa[0].onended()); await sleep(2500);
+  ok('#1400 a multi-part sentence whose later part is missing ends with voice false', (await vl()) === 'on,off', await vl());
+  await rst(); await sayG('שלוש⁣ארבע'); await playing(); await sleep(50);
+  await q3.evaluate(() => window.__fa[0].onended()); await sleep(100);
+  const mid = await vl();
+  await q3.evaluate(() => window.__fa[1] && window.__fa[1].onended()); await sleep(100);
+  ok('#1400 between two parts that play there is no voice false; the end sends it', mid === 'on,on' && (await vl()) === 'on,on,off', mid + ' / ' + await vl());
+  // the friend's silence hint after a hush: once, QUIET after the voice stopped; the cut question does not open the answers early
+  await rst(); await q3.evaluate(() => { window.FRIEND.react.QUIET = 900; window.FRIEND.react.log.length = 0; const O = window.OREN; O.save.frt = Date.now(); delete O.save.frh; window.TAL.ACT['sci-animals'].run(() => {}); });
+  await q3.waitForFunction(() => window.__fa.length, null, { timeout: 4000 }).catch(() => {}); await sleep(100);
+  await q3.evaluate(() => window.OREN.hush());
+  const lk = await q3.evaluate(() => { const r = document.querySelector('#sTal .chs'); return !!(r && r.classList.contains('lsn')); }); await sleep(300);
+  const lk2 = await q3.evaluate(() => { const r = document.querySelector('#sTal .chs'); return !!(r && r.classList.contains('lsn')); });
+  const early = await q3.evaluate(() => window.FRIEND.react.log.join());
+  await sleep(4800);   /* the 4 s cap opens the answers; the hint follows (QUIET after the voice stopped) */
+  const hintLog = await q3.evaluate(() => window.FRIEND.react.log.join());
+  ok('#1400 a question cut by hush does not open the resting answers early', lk && lk2, JSON.stringify({ lk, lk2 }));
+  ok('#1400 hush, then silence: the hint comes once, after QUIET (not before)', early === '' && hintLog === 'hint', JSON.stringify({ early, hintLog }));
+  await c3.close();
+
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('listen', res);
 })().catch(e => { res.forEach(l => console.log(l)); console.log('FAIL crashed — ' + e.message); console.log('RESULT listen 0 1'); process.exit(1); });
