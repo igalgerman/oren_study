@@ -1426,6 +1426,7 @@ const PAR_MIN=5;
 function parMark(){try{localStorage.setItem('oren4-par',String(Date.now()));}catch(e){}}
 const parRecent=()=>{const sp=document.getElementById('sPar');if(sp&&!sp.hidden)return true;let t=0;try{t=+localStorage.getItem('oren4-par')||0;}catch(e){}return Date.now()-t<(window.__parMin!=null?window.__parMin:PAR_MIN)*60000;};
 const myBeat=()=>{const dv=(save.now||{}).dv;return dv?dv===DEV:kidHere();};
+/* c is a command/reminder record; its c.to and c.by are informational only, kidDev decides by device (#1430) */
 function kidDev(c){if(kidSave)return false;if(!FAM.on)return true;const sp=document.getElementById('sPar');return myBeat()&&!(sp&&!sp.hidden);}
 /* #612: a save request never hangs (a stuck request kept cloud.busy and stopped every later save) */
 function famFetch(url,o){const c=typeof AbortController==='function'?new AbortController():null;const tm=c?setTimeout(()=>c.abort(),window.__famTimeout||20000):0;
@@ -5364,10 +5365,10 @@ function nowTop(el){const DL=window.DAYLOG,PD=window.PDAY;el.innerHTML=DL?DL.now
   const st=O.famStale&&O.famStale();if(st){const d=new Date(st);el.appendChild(h('div','dlnow pdstale',`אין עדכון מהמשחק מאז ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`));}
   const left=T.limLeft();if(!DL||!DL.playing()||(left&&left.min<=0))return;
   const row=el.querySelector('.dlnow:not(.pdstale)')||el;const nw=(O.realSave.now||{}).id;
-  /* #614: נשלח… → דולג ✓ (his device left the activity), or "המשחק לא קיבל עדיין" after 30 s; while it waits the panel pulls every 5 s */
+  /* #614: נשלח… → דולג ✓ (his device left the activity), or "המשחק לא קיבל עדיין" after 30 s; while it waits the panel pulls every 5 s, every 30 s once it says "לא קיבל עדיין" (#1430) */
   if(PD&&nw){const st=PD.nowState&&PD.nowState();
     if(st&&st.s!=='done'){const b=h('button','pchip pdskipwait',st.s==='late'?'⏭ המשחק לא קיבל עדיין · בטל':'⏭ נשלח… בטל');b.onclick=()=>{PD.undo(st.c.i);nowTop(el);};row.appendChild(b);
-      clearTimeout(nowPull);nowPull=setTimeout(()=>{if(el.isConnected)parPull();},window.__parPull||5000);}
+      clearTimeout(nowPull);nowPull=setTimeout(()=>{if(el.isConnected)parPull();},st.s==='late'?(window.__parPullLate||30000):(window.__parPull||5000));}
     else{if(st)row.appendChild(h('span','pchip pdskipped','דולג ✓'));if(!st||st.c.a!==nw){const b=h('button','pchip pdskipnow','⏭ דלג עכשיו');b.onclick=()=>{PD.send('now',nw);sfx.ok&&sfx.ok(1);nowTop(el);};row.appendChild(b);}}}
   const b=h('button','pchip bad','⏹ לעצור עכשיו');b.onclick=()=>{stopNow();sfx.ok&&sfx.ok(1);nowTop(el);};row.appendChild(b);}
 /* while the parent panel is open: pull the family save every 30 s so the day view follows the kid live, also from another house;

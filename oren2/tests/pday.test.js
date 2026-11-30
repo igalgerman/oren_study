@@ -89,8 +89,18 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
   const pull = () => A.evaluate(() => window.OREN.famPull()).then(() => sleep(300));
   /* the parent's view follows his device (his save goes up ~1.5 s after a change) */
   const syncB = () => until(B, () => !window.PDAY.cmds().some(c => !(window.OREN.save.pcA || {})[c.i]), null, 6000).then(() => sleep(200));
+  /* #628 note: a stale parent copy (loaded before the tap, not pulled since) saves a setting after the planned skip: the skip must stay */
+  const C0 = await (await b.newContext({ viewport: { width: 390, height: 844 } })).newPage(); C0.on('pageerror', e => errs.push('C0 ' + e.message));
+  await C0.addInitScript(() => { window.__fast = true; window.__moments = false; window.__famGap = 0; });
+  await C0.goto(BASE); await C0.waitForFunction(() => window.OREN && window.OREN.family, null, { timeout: 20000 }); await sleep(300);
   await B.locator('#sPar .pdplan', { hasText: await B.evaluate(id => window.TAL.stepName(id), ids.r) }).locator('.tdx').click(); await sleep(300);
   { const v = await view(); ok('✕ on a mission: it leaves the plan at once, "דילג (הורה) · נשלח…" with בטל', v.plan.length === 3 && v.did.some(x => /דילג \(הורה\).*נשלח…/.test(x)), JSON.stringify(v)); }
+  { const n0 = await B.evaluate(() => window.PDAY.cmds().filter(c => c.k === 'off' || c.k === 'drop').length);
+    for (let i = 0; i < 40 && !(((JSON.parse(KV.values().next().value).set || {}).pc || []).length >= n0 && n0 >= 1); i++) await sleep(250);   /* his ✕ is on the server first */
+    await C0.evaluate(() => { const O = window.OREN, s = window.TAL.S().set; s.brk = 25; O.persist(); O.save.setT = Date.now() + 600000; return O.famNow(); }); await sleep(300);
+    const sv = JSON.parse(KV.values().next().value), pc = (sv.set || {}).pc || [];
+    ok('#628 a stale parent copy saving a setting keeps the planned "✕" skip on the server', n0 >= 1 && pc.filter(c => c.k === 'off' || c.k === 'drop').length >= n0 && sv.set.brk === 25, JSON.stringify(pc.map(c => c.k)));
+    await C0.context().close(); }
   await pull();
   { const k = await kidPlan(); const row = await A.evaluate(id => (window.OREN.save.alog[window.OREN.today()].e || []).find(e => e[6] === 'p' && e[1] === id), ids.r);
     ok('the kid\'s device takes it on the next sync: the mission is off today, a "p" line in the log', !k.includes(ids.r) && k.length === 3 && !!row, JSON.stringify(k)); }
