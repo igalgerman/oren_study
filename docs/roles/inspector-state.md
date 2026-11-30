@@ -1,23 +1,27 @@
 # inspector state (rolling handoff, #923)
 Neutral public text only: issue and PR numbers, short decisions, no copies of issue text, no play data, no names. Private notes go to `~/.oren/roles/<role>-private.md`. At most 80 lines.
 
-## 2026-11-30 late evening (read this first; replaces the morning notes)
-- Owner answered YES to a fresh inspector restart (usage); orchestrator sent HANDOFF NOW. After the restart say one short line; do not re-ask.
-- RUNNING: TASK 85 (executor, Opus 5.5 high): deep review of today's game logs, then factory logs; report reports/executor-85.md (local only). Nothing is filed until the owner approves the proposed list: bring it to them.
-- #1444 wrong task audio (express P1): fix running. TASK 84 done (reports/executor-84.md, comment on the issue).
-- #1434 is live. Meal pause off by default; remote cancel = clear the meal time. Password fix NOT confirmed: owner has not tried it (ask yes or no only, never the password).
-- Owner: the other breaks and the topic switch stay as they are. PRs #1414 and #1440 approved and merged. #1000: words read aloud, yes.
-- Privacy lists ready (reports/executor-83.md): ask no approval until #1381 is merged.
-- API credit (#1352): owner steps wait until built; then give exact instructions.
-- No open owner question at the time of saving (check with owner_q.py open).
-- Usage 35 percent in the evening. Safety stop was 37 percent until Tue 05:30 (morning orchestrator note, not re-checked); owner told it may pause tonight.
-- Owner showed /usage: inspector session about 3 dollars list price for the day; usage credits off. A usage breakdown by session and model only if the owner asks, after TASK 85.
-- Factory board #1413 merged; no owner view of it yet. #796 manual; repo import, switch, settings, rename NOT approved.
-- #1354: at the next phone prompt the owner sends a screenshot.
+## 2026-11-30 night (read this first; replaces earlier notes)
+- Owner asked for an inspector restart and left for the night. After the restart say one short line; do not re-ask. No open question (check with owner_q.py open).
+- Owner priority tonight: get the fixes in, usage saving first.
+- Order: saving work (#1383 #1334 #1466 #1337 #1331 #1478, the 4 findings of reports/executor-89.md, #1335) BEFORE the API review lane #1460 (blocked, PR 1462). Then #1464 (credit panel), #1465 (governor ignores credit reviews).
+- #1460: owner chose this PC; as soon as possible; runs until credit is used, no pacing, then back to the plan; same fallback mid-review and on a bad key. Key saved by owner. Needs owner merge OK later. The credit does not cover Claude Code. Grants expire 22 Dec 02:00 and 28 Dec 11:30 (Israel); next 29 Dec.
+- Safety stop 45 percent until Tue 1 Dec 05:30 (owner ran the script), then 51, 65.
+- #1483 usage review: first 3 Dec then weekly, one Opus medium agent; not built yet. If not built by 3 Dec, send it as an executor task.
+- Analysis tasks like usage reports: Opus medium, not Sonnet.
+- #1007: one tester start allowed after 05:30. #1450 merged. #1451 to #1457 filed from the log review.
+- #1335: agents prepare a script; the owner applies. Owner rule: changes the owner applies come as scripts.
+- Pending after the tablet is used: T1 (meal pause, #1434) and T3 (end of the 30 Nov evening, #1444). Owner to-do: tablet zoom Ctrl+0. No timer or watcher for these.
+- Morning, the owner will ask: which saving changes merged; is the review lane ready.
+- HANDOFF NOW received from the orchestrator at night; nothing new started after it. GitHub upload of these notes was failing ("no main sha"): the local file is the current one.
 
 ## Owner style
 - Owner writes English or Hebrew; reply in English, short, plain words, issue numbers explained.
 - Times: copy from `python3 tools/runner/israel_time.py` (#1092), ETAs from `tools/runner/eta.py` (#951).
-- Questions one at a time with NUMBERED choices. Prefers automatic over manual. No timers unless asked; none open.
+- Questions one at a time with NUMBERED choices. Prefers automatic over manual. No timers unless asked.
 - Owner-reported problem = issue (express) and hand to the orchestrator in the same turn.
 - File with `python3 tools/file.py issue` (#956). Get addresses with hc ls before sending (they change on refresh).
+- `handoff.py save inspector` uploads the file tools/runner/.runs/roles/inspector-state.md and ignores stdin: edit that file, then run save.
+- Morning, tell the owner (from the orchestrator, not yet checked by me): #1335 prompt-shrink script is ready, nothing applied; owner runs C:\Users\97254\miniforge3\python.exe C:\work\Oren_study\reports\executor-90\apply.py (undo: --undo). Estimate 64k to 54k; the below-40k target is not met.
+- #1335: the owner ran apply.py 30 Nov about 23:58, DONE 16 files (undo: same command with --undo). Nothing left to tell about it. Saving applies after window restarts; the real size is not measured yet.
+- #1483 (from orchestrator): weekly usage review merged and on in config, first run 3 Dec 09:00. NOT confirmed that the running watchdog loaded the new code; do not tell the owner it is verified live.
