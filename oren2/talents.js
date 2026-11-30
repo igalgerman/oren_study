@@ -1047,15 +1047,21 @@ const fmtMin=sec=>{const m=Math.round(sec/60);return m<60?m+' דק׳':(m/60).toF
 function lastDays(n){const out=[];const d=new Date();for(let i=n-1;i>=0;i--){const x=new Date(d);x.setDate(d.getDate()-i);const k=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');out.push([k,x]);}return out;}
 /* #359: the main view is one day (what he did, live · the plan ahead · strong / weak); everything else is behind one "הגדרות ועוד" entry, in closed sections */
 const MORE=[['time','⏱️ זמן משחק והגבלה'],['rem','⏰ תזכורת והודעה {{KID_NAME|ל}}'],['tmpl','🗓️ התבנית לכל יום'],['know','🧭 מה {{KID_NAME}} כבר יודע'],['learn','🛤️ המסלול של {{KID_NAME}} — הבא בתור'],['full','📈 פירוט מלא'],['iss','⚠️ תקלות'],['voice','🔊 קול — בדיקה ובחירה'],['try','🎮 לשחק כהורה (ניסיון)'],['parts','🧩 להפעיל / לכבות חלקים'],['health','🥤 הפסקות וארוחות'],['read','📖 עזרה בקריאה'],['words','💬 מילים מהחיים של {{KID_NAME}}'],['skip','⏭️ דילוג {{KID_NAME|ל}}'],['prog','⏭️ דילוג, איפוס ויהלומים'],['perm','🎤 הרשאות'],['set','🔑 סיסמה וגיבוי'],['map','🗺️ מפת התוכן']];
-/* #683: a few words from his own life (people, pet, favourite food), typed once by the parent. Private: they live only in set.words of the family save (never in page text, logs, or any request to the voice service in this slice; the reading tasks use them in the next slice). Delete removes them here and in the family copy. */
-const WORDS_N=5,WORDS_LEN=24;
+/* #683: a few words from his own life (people, pet, favourite food), typed once by the parent. Private: they live only in set.words of the family save (never in page text, logs or the repo). Delete removes them here and in the family copy. */
+const WORDS_N=5,WORDS_LEN=40;
+/* #1000 the reading tasks ("read a sentence") use these words (read-bank2.js, T.ownWords); each word has a 🔊: the parent hears how the voice reads it and fixes the nikud by typing it in the field.
+   Only that one word goes to the voice service, and only when he taps 🔊 (the owner's OK, #1000). The words are in input values only: page text goes into problem reports. */
+window.TAL.ownWords=()=>{const w=RSET().words;return w&&typeof w==='object'?w:null;};
 function wordsTab(box){const st=RSET(),w=st.words||{};
-  const d=h('div','pdwords','<div class="pnote">אפשר למלא רק מה שרוצים. המילים נשמרות רק במידע המשפחתי הפרטי שלכם.</div>');box.appendChild(d);
-  const mk=(lbl,v)=>{const l=h('label','pdwl',`<span>${lbl}</span>`);const i=document.createElement('input');i.type='text';i.className='pgin';i.maxLength=WORDS_LEN*WORDS_N+WORDS_N*2;i.dir='rtl';i.autocomplete='off';i.value=v||'';i.setAttribute('aria-label',lbl);l.appendChild(i);d.appendChild(l);return i;};
-  const iN=mk('שמות של אנשים קרובים (עם פסיק ביניהם)',(w.n||[]).join(', ')),iP=mk('חיית מחמד',w.p),iF=mk('אוכל אהוב',w.f);
+  const d=h('div','pdwords','<div class="pnote">אפשר למלא רק מה שרוצים. המילים נשמרות רק במידע המשפחתי הפרטי שלכם, ומופיעות במשימות הקריאה.</div><div class="pnote">לחצו על 🔊 כדי לשמוע איך המשחק יקרא את המילה. לא נשמע נכון? הוסיפו ניקוד במילה ושמרו.</div>');box.appendChild(d);
   const clean=x=>String(x||'').replace(/\s+/g,' ').trim().slice(0,WORDS_LEN);
+  const mk=(lbl,v)=>{const l=h('label','pdwl',`<span>${lbl}</span>`);const r=h('span','pdwr');const i=document.createElement('input');i.type='text';i.className='pgin';i.maxLength=WORDS_LEN;i.dir='rtl';i.autocomplete='off';i.value=v||'';i.setAttribute('aria-label',lbl);
+    const b=h('button','pchip pdhear','🔊');b.type='button';b.setAttribute('aria-label','שמיעה');b.onclick=e=>{e.preventDefault();const t=clean(i.value);if(!t)return;try{O.hush&&O.hush();}catch(x){}O.say(t);};
+    r.append(i,b);l.appendChild(r);d.appendChild(l);return i;};
+  const nm=(w.n||[]).slice(0,WORDS_N),iN=nm.map(x=>mk('שם של אדם קרוב',x));if(nm.length<WORDS_N)iN.push(mk('שם של אדם קרוב',''));
+  const iP=mk('חיית מחמד',w.p),iF=mk('אוכל אהוב',w.f);
   const row=h('div','popt');const sv=h('button','pchip on','💾 שמירה');
-  sv.onclick=()=>{const n=iN.value.split(/[,،]/).map(clean).filter(Boolean).slice(0,WORDS_N),p=clean(iP.value),f=clean(iF.value);const o={};if(n.length)o.n=n;if(p)o.p=p;if(f)o.f=f;
+  sv.onclick=()=>{const n=iN.map(i=>clean(i.value)).filter(Boolean).slice(0,WORDS_N),p=clean(iP.value),f=clean(iF.value);const o={};if(n.length)o.n=n;if(p)o.p=p;if(f)o.f=f;
     if(Object.keys(o).length)st.words=o;else delete st.words;O.persist();sfx.ok(1);panel('words');};
   row.appendChild(sv);
   if(st.words){const x=h('button','pchip bad','🗑️ למחוק את כל המילים');let arm=0;x.onclick=()=>{if(Date.now()-arm>3000){arm=Date.now();x.textContent='בטוחים? לחצו שוב';x.classList.add('arm');return;}

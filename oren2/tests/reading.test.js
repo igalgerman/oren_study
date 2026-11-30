@@ -92,6 +92,7 @@ const STUB = () => {
   // 8. the parent's reading setting is "עזרה בקריאה" (#613, tests/readhelp.test.js); the sentence level still moves by itself
   ok('no JS errors', !errs.length, errs.slice(0, 3).join(' | '));
   await stories(b);
+  await ownWords(b);
   L.finish('reading', res); await b.close();
 })();
 
@@ -280,4 +281,44 @@ async function words420(p, run) {
   const src = require('fs').readFileSync(require('path').join(__dirname, '../cf/tools/pregen.js'), 'utf8');
   ok('#420 pregen: card words, title, question and all story words', !pg.miss.length && pg.title && pg.heard && pg.word && pg.n > 500 && /storyWordList\(\)/.test(src), JSON.stringify(pg).slice(0, 300));
   await p.evaluate(() => window.LEARN.setNow(null));
+}
+
+
+/* ---------- #1000 the parent's own words (invented here) in "read a sentence"; private: never in the logs the game sends ---------- */
+async function ownWords(b) { 
+  const W = { n: ['בּוּבּוּלָה', 'קִיקִי'], p: 'נִמְרוֹדוֹן', f: 'חֲמוּצִים' }, bare = x => x.replace(/[֑-ׇ]/g, '');
+  const ctx = await b.newContext(L.VIEWPORT); await ctx.addInitScript(() => { window.__fast = true; window.__noFamily = true; });
+  const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message)); await p.goto(L.URL); await p.evaluate(() => localStorage.clear()); await p.reload(); await L.noCoach(p);
+  await p.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.persist(); });
+  /* a big pool and an empty 'asked today' list (the quiz skips what was asked today; test rounds must not run out of fresh sentences) */
+  const fresh = async () => { await p.evaluate(() => { try { localStorage.removeItem('oren-dayq'); } catch (e) {} }); await p.reload(); await L.noCoach(p); await p.evaluate(() => { window.READBANK2.levelHook = sk => sk === 'sent' ? 5 : 0; }); };
+  await fresh();
+  const round = () => p.evaluate(() => { window.__rb2run.sent(() => {}); return window.__quiz.keys; });
+  const rounds = async n => { const o = []; for (let k = 0; k < n; k++) o.push(await round()); return o; };
+  // no words: the bank is as before (no own question at all, five questions)
+  const none = await rounds(3);
+  ok('#1000 no words: no question of the parent\'s words, five questions every round', none.every(ks => ks.length === 5 && !ks.some(k => /^own-/.test(k))), JSON.stringify(none.find(ks => ks.length !== 5 || ks.some(k => /^own-/.test(k)))));
+  // words: questions 2 and 4 use them, the rest are the bank
+  await p.evaluate(w => { window.OREN.realSave.set = window.OREN.realSave.set || {}; window.OREN.realSave.set.words = w; window.OREN.persist(); }, W);
+  await fresh(); const own = await rounds(3);
+  ok('#1000 with words: still five questions, only the 2nd and 4th are the parent\'s words (different kinds), the rest are the bank', own.every(ks => ks.length === 5 && ks.every((k, i) => /^own-/.test(k) === (i === 1 || i === 3)) && new Set(ks).size === 5), JSON.stringify(own.find(ks => !(ks.length === 5 && ks.every((k, i) => /^own-/.test(k) === (i === 1 || i === 3)) && new Set(ks).size === 5))));
+  // the question shows the word as typed (with its nikud) and the right answer is the word; the wrong ones are common words, never another private word
+  await fresh(); await p.evaluate(() => { window.__rb2run.sent(() => {}); }); await L.sleep(250);
+  await p.evaluate(() => { const Q = window.__quiz; Q.wrap.querySelector('.chs').children[Q.ans].click(); });
+  await p.waitForFunction(() => window.__quiz.i === 1, null, { timeout: 8000 }).catch(() => {}); await L.sleep(200);
+  const shown = await p.evaluate(() => { const Q = window.__quiz, w = Q.wrap; return { i: Q.i, key: Q.keys[Q.i], sent: (w.querySelector('.sent') || {}).textContent || '', opts: [...w.querySelectorAll('.chs .chb')].map(x => x.textContent.trim()), ans: Q.ans }; });
+  const mine = [...W.n, W.p, W.f];
+  ok('#1000 the 2nd question shows the sentence with the word as typed; the right answer is that word, the wrong ones are common words', shown.i === 1 && /^own-/.test(shown.key) && mine.some(x => shown.sent.includes(x)) && mine.includes(shown.opts[shown.ans]) && shown.opts.filter((o, k) => k !== shown.ans).every(o => !mine.includes(o)) && shown.opts.length === 3, JSON.stringify(shown));
+  ok('#1000 the sentence builder: the typed word is the right answer, two common wrong answers, the word is in the sentence', await p.evaluate(w => { const r = window.READBANK2.ownSents(w); return r.length === 3 && r.every(x => x.t.includes(x.a) && x.ds.length === 2 && !x.ds.includes(x.a)) && r.find(x => x.kind === 'f').a === w.f && r.find(x => x.kind === 'p').a === w.p && w.n.includes(r.find(x => x.kind === 'n').a); }, W));
+  // privacy: the problem report text, the voice stats and the bad-voice mark never carry a word
+  const leak = await p.evaluate(w => { const O = window.OREN; const all = [...w.n, w.p, w.f]; const page = all.map(x => 'יֵשׁ לִי ' + x + '.').join(' ') + ' ' + all.map(x => 'ל' + x).join(' ');
+    const u = new SpeechSynthesisUtterance('אֲנִי אוֹהֵב ' + w.f + '.'); u.lang = 'he-IL'; try { speechSynthesis.speak(u); } catch (e) {} try { speechSynthesis.cancel(); } catch (e) {}
+    return { scrub: O.ownScrub(page), stats: JSON.stringify(window.__vs.ev), ctl: O.ownScrub('שלום עולם, כלב וחתול') }; }, W);
+  ok('#1000 ownScrub hides every word (with nikud, with a prefix letter) and leaves other text alone', ![...W.n, W.p, W.f].some(x => leak.scrub.includes(bare(x)) || leak.scrub.includes(x)) && /▫/.test(leak.scrub) && leak.ctl === 'שלום עולם, כלב וחתול', leak.scrub);
+  ok('#1000 the voice stats event of a browser-voice sentence has no word', !leak.stats.includes(bare(W.f)) && !leak.stats.includes(W.f) && /▫/.test(leak.stats), leak.stats.slice(0, 200));
+  // delete: the next round is the bank again
+  await p.evaluate(() => { delete window.OREN.realSave.set.words; window.OREN.persist(); });
+  await fresh(); const gone = await rounds(2);
+  ok('#1000 after the words are deleted no question uses them', gone.every(ks => !ks.some(k => /^own-/.test(k))));
+  ok('#1000 no JS errors', !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
 }
