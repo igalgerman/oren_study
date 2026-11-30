@@ -110,6 +110,19 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   await clock(10 * 60000 + 1000); await sleep(400); await pressBack(); await sleep(400);
   await p.evaluate(() => window.HEALTH.check()); await sleep(300);
   ok('#1434 "I ate" still frees the game after a family merge swapped the meal record', !(await lock()) && (await st()).meals.b.e > 0);
+  // #1434 owner point: from the parent panel on another device the parent clears the meal time (or turns meal pauses off) while the pause is on the kid's screen:
+  // the family sync swaps set for the parent's newer copy, and the pause ends within the next checks, without a reload (window.__live is gone after a reload)
+  const mealAgain = async () => { await p.evaluate(() => { window.__live = 1; delete window.HEALTH.day().meals.b; }); await home(); await setClock('2026-11-25T07:50:00'); await p.evaluate(() => window.HEALTH.check()); await sleep(300); return lock(); };
+  const synced = how => p.evaluate(how => { const O = window.OREN, s = JSON.parse(JSON.stringify(O.save.set)); if (how === 'clear') delete s.hl.mt.b; else s.hl.off = Object.assign({}, s.hl.off, { meal: 1 }); O.save.set = s; }, how);
+  { const l1 = await mealAgain(); ok('#1434 the breakfast pause is on screen (again)', l1 && /hmeal/.test(l1.cls), JSON.stringify(l1)); }
+  await synced('clear'); await clock(2000); await sleep(1500);
+  { const mb = (await st()).meals.b; ok('#1434 the parent clears the time on another device: the pause on screen ends without reload, logged as ended by a parent', !(await lock()) && mb && mb.e > 0 && mb.p === 1 && await p.evaluate(() => window.__live === 1), JSON.stringify(mb)); }
+  await p.evaluate(() => window.HEALTH.setCfg('meals', { b: '07:30' }));
+  { const l1 = await mealAgain(); ok('#1434 with the time typed again the pause shows', l1 && /hmeal/.test(l1.cls), JSON.stringify(l1)); }
+  await synced('off'); await clock(2000); await sleep(1500);
+  { const mb = (await st()).meals.b; ok('#1434 the parent turns meal pauses off on another device: the pause on screen ends without reload', !(await lock()) && mb && mb.e > 0 && await p.evaluate(() => window.__live === 1), JSON.stringify(mb)); }
+  { const om = await p.evaluate(() => { window.HEALTH.setCfg('meals', { b: '07:30' }); return !!window.HEALTH.cfg().off.meal; });
+    ok('#1434 typing a meal time clears an old "meals off" (its chip is gone, so the parent could not see it)', !om); }
   await p.evaluate(() => { window.HEALTH.setCfg('meals', { b: 0 }); window.HEALTH.setCfg('off', { water: 0, toilet: 0, move: 0, eyes: 0 }); });
   await home(); await setClock('2026-11-25T13:05:00'); await p.evaluate(() => window.HEALTH.check()); await sleep(300); l = await lock();
   ok('lunch time: the game pauses', l && /hmeal/.test(l.cls) && l.h2 === 'הִגִּיעַ זְמַן לֶאֱכֹל!' && /נַמְשִׁיךְ אַחֲרֵי הָאֹכֶל/.test(l.sub), JSON.stringify(l));
@@ -131,14 +144,6 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
     await p.fill('#pw1', 'abcd'); if (await p.locator('#pw2').count()) await p.fill('#pw2', 'abcd'); await p.locator('#ov .bigbtn:not(.plain)').click(); await sleep(600);
     r = await st(); ok('the parent password ends the pause early', !(await lock()) && r.meals.d && r.meals.d.p === 1, JSON.stringify(r.meals));
   }
-  // #1434 (owner): a parent clears the meal time on another device (the family sync swaps in the new set): the pause on screen ends within the check tick, no reload
-  { const t0 = await p.evaluate(() => window.__t); await setClock('2026-11-26T13:05:00'); await home(); await p.evaluate(() => { window.__noReload = 1; window.HEALTH.check(); }); await sleep(300); l = await lock();
-    ok('#1434 next day lunch: the pause is up', l && /hmeal/.test(l.cls), JSON.stringify(l));
-    await p.evaluate(() => { const st = window.TAL.S().set; st.hl = JSON.parse(JSON.stringify(st.hl)); window.HEALTH.setCfg('meals', { l: 0 }); }); await sleep(2500);
-    r = await st(); const same = await p.evaluate(() => window.__noReload === 1);
-    ok('#1434 clearing the meal time on another device ends the pause on screen, without reload', !(await lock()) && same && r.meals.l && r.meals.l.e > 0 && r.meals.l.p === 1, JSON.stringify([r.meals, same]));
-    await p.evaluate(() => window.HEALTH.check()); await sleep(300); ok('#1434 and it does not come back', !(await lock()));
-    await p.evaluate(() => window.HEALTH.setCfg('meals', { l: '13:00' })); await p.evaluate(t => { window.__t = t; }, t0); }
   // ---------- settings ----------
   await p.evaluate(() => { window.HEALTH.setCfg('off', { water: 1, toilet: 1, move: 1, eyes: 1, meal: 1 }); }); await ticks(40); await home(); await sleep(400);
   ok('all reminders off: no breaks', !(await lock()));
