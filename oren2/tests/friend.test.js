@@ -326,7 +326,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     O.save.mix = { c: 1, s: 2 }; O.save.daily = null; const d = T.dailyEnsure(); d.t = []; d.done = []; d.ch = 0; O.persist(); window.__fast = false; speechSynthesis.log = []; O.showMap();
     return new Promise(r => setTimeout(() => { window.__fast = true; r({ bub: (document.querySelector('#sHome .hbub2') || { textContent: '' }).textContent, said: speechSynthesis.log.slice(), want: M.dayStart() }); }, 900)); }, log);
   let hm = await home([[600, 'lv:a1', 2, 3, 3, 0, 'c'], [610, 'read-first', 1, 4, 5, 0, 'c']]);
-  ok('#407 home at the start of the day: the friend says the memory line', /אֶתְמוֹל/.test(hm.bub) && await voiced(hm.said, hm.want.split(SEP)[0]), JSON.stringify(hm));
+  ok('#407 home at the start of the day: the friend says the memory line', /אֶתְמוֹל/.test(hm.bub) && await voiced(hm.said, hm.want.split(SEP)[0]) && await voiced(hm.said, hm.want.split(SEP).slice(-1)[0]), JSON.stringify(hm));
   await L.shot(p, { path: L.SHOTDIR + '/memory-start-' + L.variant + '.png' });
   hm = await home(null);
   ok('#407 empty history: a plain welcome on home', !/אֶתְמוֹל/.test(hm.bub) && /נוֹעַם/.test(hm.bub), JSON.stringify(hm));
