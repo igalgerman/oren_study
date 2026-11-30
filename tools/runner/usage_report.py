@@ -9,10 +9,11 @@ Output: .runs/usage_report.txt (one line appended per day) + the line to the orc
 import json, os, time
 from pathlib import Path
 import usage_monitor as M
+from pace import DEFAULT_DAILY   # #1337: the daily target lives in pace.py only
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
-DAY, DAILY_BUDGET = 86400, 14
+DAY, DAILY_BUDGET = 86400, DEFAULT_DAILY
 CONTROL = ("orchestrator", "inbox", "inspector", "executor")
 
 def measures(hist, sess, now):

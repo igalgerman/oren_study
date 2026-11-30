@@ -1031,9 +1031,10 @@ def governor_now(now=None):
         gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
         if now - gv["at"] < 15 * 60:
             return {"lanes": int(gv["lanes"]), "stop": bool(gv["stop"] and (gv.get("hard") or not (gv.get("reset") and gv["reset"] <= now))), "pct": gv.get("pct"),
-                    "week_pct": gv.get("week_pct"), "limit_hit": bool(gv.get("limit_hit")), "shift": 1 if gv.get("shift") == 1 else 0}
+                    "week_pct": gv.get("week_pct"), "limit_hit": bool(gv.get("limit_hit")), "shift": 1 if gv.get("shift") == 1 else 0,
+                    "pace_far": bool(gv.get("pace_far"))}
     except Exception: pass
-    return {"lanes": GOV_FIX_FLOOR() if GOV["fix_inputs"] else REMOTE_LANES, "stop": False, "pct": None, "week_pct": None, "limit_hit": False, "shift": 0}
+    return {"lanes": GOV_FIX_FLOOR() if GOV["fix_inputs"] else REMOTE_LANES, "stop": False, "pct": None, "week_pct": None, "limit_hit": False, "shift": 0, "pace_far": False}
 
 def limit_requeue(res, limit_hit):
     """Pure (#703): a worker that died without a RESULT line while the limit was hit goes back to the queue, not BLOCKED."""
@@ -1068,6 +1069,9 @@ def stop_filter(chosen, gv, glass=None):
     #450: the canary (express too, for its own lane) never starts on a stop."""
     W = gv.get("week_pct")
     if (W is not None and W >= 99) or gv.get("limit_hit"): return []          # #703: a used-up week / hit limit: nothing starts, express too
+    if gv.get("pace_far"):                                                       # #1337: far ahead of the daily pace: only P0 / express / main-red start (not a stop)
+        import pace
+        chosen = [c for c in chosen if pace.urgent(c.get("labels", []))]
     if not gv["stop"]: return chosen
     ok = lambda c: glass_ok(c.get("labels", []), BREAK_GLASS if glass is None else glass) and "canary" not in c.get("labels", [])
     return [c for c in chosen if ok(c)] if (gv.get("pct") or 0) < 100 and (W is None or W < 98) else []
@@ -1107,6 +1111,19 @@ def decision_line(gv, busy=0):
     if (gv.get("ai") or {}).get("lanes") is not None and gv["ai"]["lanes"] != n: ins.append(f"AI said {gv['ai']['lanes']}")
     return f"{n} lanes | rule: {rule} | " + ", ".join(ins)
 
+def override_on(now):
+    """#1337: True while an owner override (fast / save / lanes N) is in force; the pace target then changes nothing (the owner always wins)."""
+    try: ov = json.loads((RUNS / "override.json").read_text(encoding="utf-8"))
+    except Exception: return False
+    return isinstance(ov, dict) and ov.get("mode") in ("fast", "save", "lanes") and not (ov.get("until") is not None and ov["until"] <= now)
+
+def pace_step(gv, now):
+    """#1337: apply .runs/pace.json (written by the watchdog's pace_tick) to this decision; never raises, never sets a stop."""
+    try:
+        import pace
+        return pace.apply(gv, pace.load(RUNS), now, override_on(now))
+    except Exception: return gv
+
 def governor_pass(remote_busy, now=None, ready=None, models=None):
     """Read .runs/usage.json, keep a sample in .runs/usage_hist.jsonl, write .runs/governor.json. Returns the governor dict; never raises."""
     now = now or time.time()
@@ -1130,7 +1147,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None):
     try: prev_mode = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("mode")
     except Exception: prev_mode = None
     gv = governor(usage, hist, now, prev=prev, wins=wins, stale_since=stale_since, busy=remote_busy, ready=ready)
-    if DRY: return floor_clamp(override_step(gv, now), ready)
+    if DRY: return floor_clamp(override_step(pace_step(gv, now), now), ready)
     try:                                             # #707: the AI step decides inside the core's bounds; any failure -> the core alone
         if not CFG.get("ai_governor", True): AI_ORDER.clear()          # #1137: switched off: the core plan alone (no step, no order)
         elif gv.get("n_hi") is not None and not gv.get("stop"):
@@ -1139,7 +1156,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None):
             gv = AG.overlay(gv, now, lambda n: AI_LABELS.get(n, []))
             AI_ORDER.clear(); AI_ORDER.update({n: k for k, n in enumerate((gv.get("ai") or {}).get("order", []))})
     except Exception: pass
-    gv = override_step(gv, now)                      # #712/#1137: the owner's mode, AFTER the AI (it cannot replace it), inside the core's bounds
+    gv = override_step(pace_step(gv, now), now)      # #1337: the daily pace target first (fewer lanes / urgent only), then #712/#1137 the owner's mode (always wins), AFTER the AI (it cannot replace it), inside the core's bounds
     gv = floor_clamp(gv, ready)                      # #1134: nothing after this changes the lane count
     try:
         RUNS.mkdir(exist_ok=True)
