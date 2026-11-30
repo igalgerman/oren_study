@@ -8,7 +8,9 @@ import board as B
 from ghcache import main_ci_of   # #1327: the tests build main_ci.json with the writer's own function
 
 NOW = 1_800_000_000
-U = "https://github.com/igalgerman/oren_study"   # the real registry's repo (both projects live in it today)
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import projects as P
+U = "https://github.com/" + P.repo_for("infra")   # the registry's default project repo (the one place that names a repo, #956)
 def iso(s): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - s))
 
 def mk(files):
@@ -89,7 +91,7 @@ class T(unittest.TestCase):
         d = mk({"lanes.json": {"pid": 1, "issues": [9]}}); os.utime(d / "lanes.json", (NOW - 700, NOW - 700)); self.assertIsNone(B.build(d, NOW)["lanes"])   # no `at`: file time
     def test_pr_titles(self):
         b = B.build(mk({"gh_cache.json": {"ts": NOW, "prs": [{"number": 7, "state": "OPEN", "title": "Make the board calm", "labels": []}]}}), NOW)
-        self.assertEqual(b["prs"], [{"n": 7, "why": "review", "title": "Make the board calm", "url": "https://github.com/igalgerman/oren_study/pull/7"}])   # #1233: a link for every PR (the registry's repo when the cache has no url)
+        self.assertEqual(b["prs"], [{"n": 7, "why": "review", "title": "Make the board calm", "url": U + "/pull/7"}])   # #1233: a link for every PR (the registry's repo when the cache has no url)
     def test_queue_from_queue_json_and_cache(self):
         issue = lambda n, t, *labels: {"number": n, "title": t, "labels": [{"name": l} for l in labels]}
         gh = {"ts": NOW, "open_complete": True, "open": [issue(1, "One", "P2", "bug"), issue(2, "Two", "P1"), issue(3, "Three"), issue(4, "Four", "P3"), issue(5, "Five", "P1"), issue(6, "Six")]}
@@ -168,7 +170,7 @@ class T(unittest.TestCase):
                   "closed": [{"number": 9, "labels": lab("pack")}], "open_prs": 99,
                   "prs": [{"number": 10, "state": "OPEN", "labels": lab("pack"), "headRefName": "x"},               # own label -> game
                           {"number": 11, "state": "OPEN", "labels": [], "headRefName": "lane/2"},                  # issue 2 is core -> game
-                          {"number": 12, "state": "OPEN", "labels": [], "headRefName": "foo", "body": "Fixes igalgerman/oren_study#3"},   # issue 3 -> infra
+                          {"number": 12, "state": "OPEN", "labels": [], "headRefName": "foo", "body": "Fixes o/r#3"},   # issue 3 -> infra
                           {"number": 13, "state": "OPEN", "labels": [], "headRefName": "zzz"},                    # unknown issue -> default
                           {"number": 14, "state": "OPEN", "labels": [], "headRefName": "lane/9"},                 # a closed game issue -> game
                           {"number": 15, "state": "MERGED", "labels": lab("pack"), "headRefName": "y"}],          # not open: never counted

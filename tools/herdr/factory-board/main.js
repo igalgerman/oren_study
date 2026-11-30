@@ -1,6 +1,6 @@
 // factory board herdr-app view (#1119, #1233): read-only 'Calm rows'. Reads the local board.json (the watchdog writes it) every 60 s and herdr's live agents().
 // board.js layout() decides WHAT is shown (text + tone); this file only maps tones to theme tokens and draws. Nothing here writes, runs or fetches anything;
-// the Answer button opens the question link in the browser, the only action.
+// links (#1233: tasks, PRs, issues, questions, agents) and the Answer button open an https address in the browser, the only action; no Link API = plain text.
 // BOARD is the board.json path; install.sh replaces the placeholder (C:/... form on Windows). Unreplaced = file absent = '? No board data'.
 // Namespace imports: a name that herdr-app does not export is undefined (and its part degrades) instead of failing the whole module.
 import * as kit from "gpui-kit";
@@ -72,11 +72,15 @@ export default class FactoryBoard extends View {
       return S(div(), ["flex_none"], ["text_color", color], ["text_size", size], ["child", glyph]);
     };
     const mark = (m) => m.kind === "spin" ? icon("spinner", "◌", m.tone, 15) : m.kind === "check" ? icon("circle-check", "✓", m.tone, 15)
-      : m.kind === "dot" ? S(div(), ["flex_none"], ["w", 7], ["h", 7], ["rounded", 4], ["bg", t.dim], ["mx", 4])
+      : m.kind === "dot" ? S(div(), ["flex_none"], ["w", 7], ["h", 7], ["rounded", 4], ["bg", m.tone === "quiet" ? t.dim : col(m.tone)], ["mx", 4])
       : S(div(), ["flex_none"], ["w", 15], ["text_color", col(m.tone)], ["text_size", 13.5], ...BOLD, ["child", m.glyph]);
     const bar = (pct, w, h) => S(div(), ["w", w], ["h", h], ["rounded", h / 2], ["bg", t.hover], ["flex_none"],
       ["child", pct == null ? div() : S(div(), ["h", h], ["rounded", h / 2], ["w", Math.max(0, Math.min(w, Math.round(w * pct / 100)))], ["bg", t.foreground + "99"])]);
     const clickable = (el, id, fn) => S(el, ["id", id], ["cursor_pointer"], ["on_click", fn]);
+    // a link: the row opens an https address in the browser (the only action of the board). No Link API or no address = the row as it is.
+    const Link = kit.Link || base.Link;
+    let linkN = 0;
+    const linked = (el, url) => (url && Link && typeof Link.new === "function" ? S(Link.new("factory-link-" + ++linkN), ["href", url], ["child", el]) : el);
 
     // header: title + sections menu button
     const menuBtn = clickable(S(div(), ["flex"], ["items_center"], ["justify_center"], ["h", 28], ["min_w", 32], ["rounded", 8], ["text_color", col("mute")], ["text_size", 16], ["child", "⋯"]),
@@ -89,7 +93,6 @@ export default class FactoryBoard extends View {
         "section-" + s.id, () => this.toggleSection(s.id)))]);
 
     // headline + Answer button
-    const Link = kit.Link || base.Link;
     const answer = L.headline.answer
       ? (Link && typeof Link.new === "function"
         ? S(Link.new("factory-answer"), ["href", L.headline.answer], ["child", S(div(), ["flex"], ["items_center"], ["h", 32], ["px", 14], ["rounded", 10], ["bg", t.solid], ["text_color", t.solid_foreground], ["text_size", 13.5], ...BOLD, ["child", "Answer"])])
@@ -105,6 +108,14 @@ export default class FactoryBoard extends View {
       return i.opens ? clickable(inner, "health-" + i.key, () => this.openFold(i.opens)) : inner;
     };
     const health = L.health.length ? S(hflex(), ["flex_wrap"], ["items_center"], ["gap_x", 14], ["gap_y", 6], ["children", L.health.map(healthItem)]) : null;
+
+    // running tasks (first screen): '#n title', state pill, link
+    const runRow = (r) => linked(S(hflex(), ["w_full"], ["items_center"], ["gap", 8], ["py", 3], ["child", grow(text(r.text, "plain", { cut: true }))], ["child", pill(r.pill)]), r.url);
+    const running = L.running ? S(vflex(), ["w_full"], ["gap", 2],
+      ["child", text(L.running.title, "mute", { size: 13, bold: true })],
+      ...(L.running.note ? [["child", text(L.running.note, L.running.tone, { size: 13 })]] : []),
+      ["children", L.running.rows.map(runRow)],
+      ...(L.running.more ? [["child", text(L.running.more, "mute", { size: 12.5 })]] : [])) : null;
 
     // project rows
     const project = (p) => {
@@ -124,19 +135,20 @@ export default class FactoryBoard extends View {
       if (b.kind === "none") return text(b.text, "mute");
       if (b.kind === "line") return text(b.text, b.tone);
       if (b.kind === "question" || b.kind === "alarm") {
-        return S(item(mark(b.mark), grow(text(b.text, b.kind === "alarm" ? "stuck" : "plain", { cut: false })), text(b.from || b.since || "", "mute", { size: 12.5 })), ["items_start"]);
+        const row = S(item(mark(b.mark), grow(text(b.text, b.kind === "alarm" ? "stuck" : "plain", { cut: false })), text(b.from || b.since || "", "mute", { size: 12.5 })), ["items_start"]);
+        return b.kind === "question" ? linked(row, b.url) : row;
       }
       if (b.kind === "agent") {
-        return S(vflex(), ["p", 5], ["child", S(hflex(), ["items_center"], ["gap", 8], ["child", grow(text(b.name, "plain", { bold: true, cut: true }))], ["child", pill(b.pill)])],
-          ["child", S(div(), ["pl", 0], ["child", text(b.where, "mute", { size: 12.5 })])]);
+        return linked(S(vflex(), ["p", 5], ["child", S(hflex(), ["items_center"], ["gap", 8], ["child", grow(text(b.name, "plain", { bold: true, cut: true }))], ["child", pill(b.pill)])],
+          ["child", S(div(), ["pl", 0], ["child", text(b.title ? `${b.where}: ${b.title}` : b.where, "mute", { size: 12.5, cut: true })])]), b.url);
       }
       if (b.kind === "prstate") return null;   // grouped below
-      if (b.kind === "pr") return item(grow(text(b.text, "plain", { cut: true })), pill(b.pill));
-      if (b.kind === "issue") return item(text(String(b.rank), "dim"), grow(text(b.text, "plain", { cut: true })), text(b.p || "", "mute", { size: 12.5 }));
+      if (b.kind === "pr") return linked(item(grow(text(b.text, "plain", { cut: true })), pill(b.pill)), b.url);
+      if (b.kind === "issue") return linked(item(text(String(b.rank), "dim"), grow(text(b.text, "plain", { cut: true })), text(b.p || "", "mute", { size: 12.5 })), b.url);
       if (b.kind === "more") return text(b.text, "mute", { size: 13 });
       if (b.kind === "meter") {
         return S(vflex(), ["gap", 4], ["py", 4], ["child", S(hflex(), ["justify_between"], ["child", text(b.label, "plain")], ["child", text(b.text, b.tone, { bold: true })])],
-          ["child", bar(b.pct, PANEL_W - 2 * PAD, 6)], ["child", text(b.reset, b.resetTone, { size: 12.5 })]);
+          ["child", bar(b.pct, PANEL_W - 2 * PAD, 6)], ...(b.reset ? [["child", text(b.reset, b.resetTone, { size: 12.5 })]] : []));
       }
       if (b.kind === "stat") return S(hflex(), ["items_center"], ["justify_between"], ["p", 5], ["child", text(b.label, "plain")],
         ["child", S(hflex(), ["items_center"], ["gap", 8], ["child", text(b.value, b.tone, { bold: true })], ["child", text(b.trend, "mute", { size: 12.5 })])]);
@@ -162,7 +174,7 @@ export default class FactoryBoard extends View {
     const footer = S(hflex(), ["items_center"], ["gap", 6], ["pt", 12], ["child", icon("clock", "◷", L.footer.tone, 13)], ["child", text(L.footer.text, L.footer.tone, { size: 13 })]);
     const projects = L.projects.length ? S(vflex(), ["w_full"], ["border_t_1"], ["border_color", t.border], ["children", L.projects.map(project)]) : null;
     const content = S(vflex(), ["w_full"], ["p", PAD], ["gap", 10],
-      ["child", headline], ...(health ? [["child", health]] : []), ...(projects ? [["child", projects]] : []),
+      ["child", headline], ...(health ? [["child", health]] : []), ...(running ? [["child", running]] : []), ...(projects ? [["child", projects]] : []),
       ...(L.folds.length ? [["child", S(vflex(), ["w_full"], ["children", L.folds.map(fold)])]] : []), ["child", footer]);
     const scroll = S(content, ["id", "factory-scroll"], ["flex_1"], ["min_h", 0], ["overflow_y_scrollbar"]);
     return S(vflex(), ["size_full"], ["bg", t.surface], ["text_size", 13.5], ["text_color", t.foreground], ["child", header], ...(this.menu ? [["child", menu]] : []), ["child", scroll]);

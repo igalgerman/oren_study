@@ -1,6 +1,7 @@
 // factory board (#1119, #1233): read-only 'Calm rows'. layout(board, now, agents, ui) is PURE: it returns the blocks of the panel as data (text + a tone);
 // main.js (the herdr-app view) only maps tones to theme tokens and draws them. Reads board.json (local file, written by board.py) and herdr's live agents().
-// null / missing / older than STALE_S = unknown: '?' in tone 'unknown', never green or red, and a stale board shows no old numbers at all.
+// null / missing / older than STALE_S = unknown: the missing part says so in WORDS ('no PR data', tone 'unknown'), never a bare '?', never green or red;
+// a stale board shows no old numbers at all. Links (#1233): a row carries `url` only when it is an https address; main.js draws it as a Link.
 // Tones: need (amber) | run (blue) | done (green) | stuck (red) | quiet (waiting / grey pill) | unknown | plain | mute | dim.
 export const STALE_S = 600
 
@@ -14,9 +15,12 @@ const DEFAULT_OPEN = { agents: true }
 const PR_PILL = { review: ['in review', 'run'], ci: ['in CI', 'run'], merging: ['merging', 'done'], owner: ['owner OK', 'need'], draft: ['draft', 'quiet'],
   blocked: ['blocked', 'stuck'], conflict: ['conflict', 'stuck'], 'ci-red': ['CI red', 'stuck'] }
 const AGENT_PILL = { working: ['running', 'run', 0], blocked: ['needs you', 'need', 1], idle: ['waiting', 'quiet', 2], done: ['done', 'done', 3] }
-const MARK = { run: { kind: 'spin', tone: 'run' }, done: { kind: 'check', tone: 'done' }, need: { kind: 'glyph', glyph: '?', tone: 'need' },
-  stuck: { kind: 'glyph', glyph: '!', tone: 'stuck' }, quiet: { kind: 'dot', tone: 'quiet' }, unknown: { kind: 'glyph', glyph: '?', tone: 'unknown' } }
+const MARK = { run: { kind: 'spin', tone: 'run' }, done: { kind: 'check', tone: 'done' }, need: { kind: 'dot', tone: 'need' },
+  stuck: { kind: 'glyph', glyph: '!', tone: 'stuck' }, quiet: { kind: 'dot', tone: 'quiet' }, unknown: { kind: 'dot', tone: 'unknown' } }
 const pill = (text, tone) => ({ text, tone })
+const link = u => typeof u === 'string' && u.startsWith('https://') ? u : null
+const cut = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s }
+const issueUrl = (b, n) => link(b && typeof b.repo_url === 'string' && b.repo_url ? `${b.repo_url}/issues/${n}` : '')
 // one short English line out of a raw question message: no link, no hash/code line, no Hebrew (the app draws it reversed); first usable line, cut at 80.
 // skipHebrew: a line with any Hebrew letter is skipped whole (the Hebrew question text: its Latin bits are fragments, not a sentence). '' = nothing usable.
 const hasWord = l => (l.match(/[A-Za-z]/g) || []).length >= 3
@@ -28,30 +32,44 @@ export function shortQuestion(raw, skipHebrew = false) {
   }
   return ''
 }
-// #1233: a Needs-you row. owner_qs text is the Hebrew question; en is its English original (owner_q.body fold), shown when there is one.
-// No English (a merge-OK question is Hebrew by design): a fixed line built from the window, then no separate 'from'.
+// #1233: a Needs-you row = ONE line of what it asks + a link that opens the question. owner_qs text is the Hebrew question, en its English original,
+// title the issue the window names, merge a merge-OK question (Hebrew by design). Order: English original, merge OK + title, the Hebrew text's Latin-free
+// lines (never fragments), 'Question about #N title', 'A question from #N', 'A question waits'.
 function questionRow(x) {
   const w = x && typeof x.window === 'string' ? x.window : ''
-  const line = shortQuestion(x && x.en) || shortQuestion(x && x.text, true)
-  if (line) return { kind: 'question', mark: MARK.need, text: line, from: w ? `from ${w}` : '' }
-  return { kind: 'question', mark: MARK.need, text: w ? `A question from ${w}` : 'A question waits', from: '' }
+  const title = x && typeof x.title === 'string' ? cut(x.title, 40) : ''
+  const url = link(x && x.url)
+  const nn = (w.match(/#?(\d+)$/) || [])[1]
+  const ref = nn ? `#${nn}` : w
+  let line = shortQuestion(x && x.en)
+  if (!line && x && x.merge) line = `Merge OK for ${[ref, title].filter(Boolean).join(' ')}`.trim()
+  if (!line) line = shortQuestion(x && x.text, true)
+  if (line) return { kind: 'question', mark: MARK.need, text: line, from: w && !(x && x.merge) ? `from ${w}` : '', url }
+  if (title) return { kind: 'question', mark: MARK.need, text: `Question about ${[ref, title].join(' ')}`, from: '', url }
+  return { kind: 'question', mark: MARK.need, text: w ? `A question from ${w}` : 'A question waits', from: '', url }
 }
 // an agent's name: the first label that is not a bare tab number (herdr names unnamed tabs 1, 2, 3 ...); only a number reads 'agent N'
 function agentName(a) {
   const base = v => String(v || '').split(/[\\/]/).filter(Boolean).pop() || ''
   const c = [a && a.pane_name, a && a.title, a && a.tab_name, a && a.name, a && a.label, a && a.agent, base(a && a.cwd)].map(x => String(x == null ? '' : x).trim()).filter(Boolean)
-  return c.find(x => !/^\d+$/.test(x)) || (c[0] ? `agent ${c[0]}` : '?')
+  return c.find(x => !/^\d+$/.test(x)) || (c[0] ? `agent ${c[0]}` : 'agent')
 }
-const count = (n, one, many) => n == null ? unk(`? ${many ?? one + 's'}`) : seg(pl(n, one, many), n === 0 ? 'dim' : 'plain')
+const count = (n, one, many) => n == null ? unk(`no ${one} data`) : seg(pl(n, one, many), n === 0 ? 'dim' : 'plain')
 
-// -- the agents: herdr's live list + one row per cloud lane. null = unknown (no guess)
-function agentRows(agents, lanes) {
+// a local terminal named for an issue (issue-12, remote-31, review-9, worker #44, #7 fix) links to that issue; any other name is not a link
+const NAMED_ISSUE = /(?:issue|review|intake|remote|worker|lane)[-\/ #]*(\d+)|#(\d+)/i
+// -- the agents: herdr's live list + one row per cloud lane (titles and links from the board's `running`). null = unknown (no guess)
+function agentRows(agents, lanes, b) {
   if (!Array.isArray(agents) || lanes == null) return null
+  const run = new Map((Array.isArray(b.running) ? b.running : []).map(r => [r.n, r]))
   const rows = agents.map(a => {
-    const m = AGENT_PILL[a && a.status]
-    return { kind: 'agent', name: agentName(a), pill: m ? pill(m[0], m[1]) : pill('unknown', 'unknown'), rank: m ? m[2] : 4, where: 'this PC' }
+    const m = AGENT_PILL[a && a.status], name = agentName(a), k = NAMED_ISSUE.exec(name), n = k ? k[1] || k[2] : null
+    return { kind: 'agent', name, pill: m ? pill(m[0], m[1]) : pill('unknown', 'unknown'), rank: m ? m[2] : 4, where: 'this PC', title: '', url: n ? issueUrl(b, n) : null }
   })
-  for (const n of lanes.issues || []) rows.push({ kind: 'agent', name: `worker #${n}`, pill: pill('running', 'run'), rank: 0, where: 'cloud' })
+  for (const n of lanes.issues || []) {
+    const r = run.get(n)
+    rows.push({ kind: 'agent', name: `worker #${n}`, pill: pill('running', 'run'), rank: 0, where: 'cloud', title: cut(r && r.title, 48), url: link(r && (r.pr && r.pr.url || r.url)) || issueUrl(b, n) })
+  }
   return rows.map((r, i) => [r, i]).sort((a, b) => a[0].rank - b[0].rank || a[1] - b[1]).map(x => x[0])
 }
 
@@ -59,7 +77,7 @@ function trend(today, yest) { return today > yest ? `up from ${yest}` : today < 
 
 function headlineOf(b) {
   const q = b.owner_q
-  if (!isN(q)) return { text: '? Questions unknown', tone: 'unknown', answer: null }
+  if (!isN(q)) return { text: 'No question data', tone: 'unknown', answer: null }
   const first = Array.isArray(b.owner_qs) && b.owner_qs[0] && typeof b.owner_qs[0].url === 'string' ? b.owner_qs[0].url : ''
   return { text: q === 0 ? 'Nothing needs you' : q === 1 ? '1 question waits for you' : `${q} questions wait for you`, tone: q > 0 ? 'need' : 'plain',
     answer: q > 0 && first.startsWith('https://') ? first : null }
@@ -68,11 +86,11 @@ function headlineOf(b) {
 function healthOf(b) {
   const u = b.usage, out = []
   const five = u && isN(u.five_h) ? u.five_h : null, week = u && isN(u.week) ? u.week : null
-  out.push({ key: 'five_h', label: '5h', pct: five, text: five == null ? '?' : `${five}%`, tone: five == null ? 'unknown' : 'plain', opens: 'usage' })   // usage is never red (#1116)
-  out.push({ key: 'week', text: week == null ? 'week ?' : `week ${week}%`, tone: week == null ? 'unknown' : 'plain', opens: 'usage' })
-  if (b.alarms == null) out.push({ key: 'alarms', text: '! ? alarms', tone: 'unknown', opens: 'needs' })
-  else if (b.alarms.length) out.push({ key: 'alarms', text: `! ${pl(b.alarms.length, 'alarm')}`, tone: 'stuck', opens: 'needs' })
-  out.push(b.main_ci === 'pass' ? { key: 'ci', text: 'main CI pass', tone: 'done' } : b.main_ci === 'fail' ? { key: 'ci', text: 'main CI fail', tone: 'stuck' } : { key: 'ci', text: 'main CI ?', tone: 'unknown' })
+  out.push({ key: 'five_h', label: '5h', pct: five, text: five == null ? 'no data' : `${five}%`, tone: five == null ? 'unknown' : 'plain', opens: 'usage' })   // usage is never red (#1116)
+  out.push({ key: 'week', text: week == null ? 'week no data' : `week ${week}%`, tone: week == null ? 'unknown' : 'plain', opens: 'usage' })
+  if (b.alarms != null && b.alarms.length)   // an unknown alarm count hides this item: the Needs you fold says in words that there is no alarm data
+    out.push({ key: 'alarms', text: `! ${pl(b.alarms.length, 'alarm')}`, tone: 'stuck', opens: 'needs' })
+  out.push(b.main_ci === 'pass' ? { key: 'ci', text: 'main CI pass', tone: 'done' } : b.main_ci === 'fail' ? { key: 'ci', text: 'main CI fail', tone: 'stuck' } : { key: 'ci', text: 'main CI: no result yet', tone: 'unknown' })
   return out
 }
 
@@ -81,11 +99,11 @@ function projectsOf(b, rows) {
   return (Array.isArray(b.projects) ? b.projects : []).map((p, i) => {
     const meta = [], first = i === 0
     if (p.issues != null) meta.push(count(p.issues, 'issue'))
-    else if (first) meta.push(unk('? issues'))
+    else if (first) meta.push(unk('no issue data'))
     meta.push(count(p.prs ?? null, 'PR'))
     let pillv, tip = null
     if (first) {
-      if (rows == null) meta.push(unk('? agents'))
+      if (rows == null) meta.push(unk('no agent data'))
       else meta.push(seg(`${pl(A, 'agent')}, ${R} running`, A === 0 ? 'dim' : 'plain'))
       const q = b.owner_q
       if (isN(q) && q > 0) meta.push(seg(pl(q, 'question'), 'need', { bold: true }))
@@ -109,49 +127,63 @@ function foldBodies(b, rows, now) {
   const q = b.owner_q, M = b.alarms
   const nBody = [head('Questions for you')]
   if (q === 0) nBody.push(none('None.'))
-  else if (q == null || !Array.isArray(b.owner_qs)) nBody.push({ kind: 'line', text: '? Question list unknown', tone: 'unknown' })
+  else if (q == null || !Array.isArray(b.owner_qs)) nBody.push({ kind: 'line', text: 'No question data.', tone: 'unknown' })
   else for (const x of b.owner_qs) nBody.push(questionRow(x))
   nBody.push(head('Alarms'))
-  if (M == null) nBody.push({ kind: 'line', text: '? Alarms unknown', tone: 'unknown' })
+  if (M == null) nBody.push({ kind: 'line', text: 'No alarm data.', tone: 'unknown' })
   else if (!M.length) nBody.push(none('No alarms.'))
   else for (const a of M) nBody.push({ kind: 'alarm', mark: MARK.stuck, text: `Usage alarm ${lowerFirst(a.name)} is on`, since: a.since ? `since ${a.since}` : '' })
-  const needsSummary = [q == null ? unk('? questions') : seg(pl(q, 'question'), q === 0 ? 'dim' : 'need'), seg(', ', 'mute'),
-    M == null ? unk('? alarms') : seg(pl(M.length, 'alarm'), M.length ? 'stuck' : 'dim')]
+  const needsSummary = [q == null ? unk('no question data') : seg(pl(q, 'question'), q === 0 ? 'dim' : 'need'), seg(', ', 'mute'),
+    M == null ? unk('no alarm data') : seg(pl(M.length, 'alarm'), M.length ? 'stuck' : 'dim')]
   // Agents
   const R = rows ? rows.filter(r => r.pill.tone === 'run').length : null
-  const aBody = rows == null ? [{ kind: 'line', text: '? Agents unknown', tone: 'unknown' }] : rows.length ? rows : [none('No agents.')]
-  const agentsSummary = rows == null ? [unk('? running'), seg(', ', 'mute'), unk('? in all')] : [seg(`${R} running`, R === 0 ? 'dim' : 'plain'), seg(', ', 'mute'), seg(`${rows.length} in all`)]
+  const aBody = rows == null ? [{ kind: 'line', text: 'No agent data.', tone: 'unknown' }] : rows.length ? rows : [none('No agents.')]
+  const agentsSummary = rows == null ? [unk('no agent data')] : [seg(`${R} running`, R === 0 ? 'dim' : 'plain'), seg(', ', 'mute'), seg(`${rows.length} in all`)]
   // Work
   const prs = b.prs, Q = b.queue
   const wBody = [head('Pull requests')]
-  if (prs == null) wBody.push({ kind: 'line', text: '? Pull requests unknown', tone: 'unknown' })
+  if (prs == null) wBody.push({ kind: 'line', text: 'No pull request data.', tone: 'unknown' })
   else if (!prs.length) wBody.push(none('No open PRs.'))
   else {
     for (const w of Object.keys(PR_PILL)) { const c = prs.filter(p => p.why === w).length; if (c) wBody.push({ kind: 'prstate', text: `${c} ${PR_PILL[w][0]}`, tone: PR_PILL[w][1] }) }
-    for (const p of prs) { const m = PR_PILL[p.why] || ['unknown', 'unknown']; wBody.push({ kind: 'pr', text: `#${p.n} ${p.title || ''}`.trim(), pill: pill(m[0], m[1]) }) }
+    for (const p of prs) { const m = PR_PILL[p.why] || ['unknown', 'unknown']; wBody.push({ kind: 'pr', text: `#${p.n} ${p.title || ''}`.trim(), pill: pill(m[0], m[1]), url: link(p.url) }) }
   }
   wBody.push(head('Next ready issues'))
-  if (Q == null) wBody.push({ kind: 'line', text: '? Queue unknown', tone: 'unknown' })
+  if (Q == null) wBody.push({ kind: 'line', text: 'No queue data.', tone: 'unknown' })
   else {
     if (!Q.ready) wBody.push(none('No ready issues.'))
-    ;(Q.next || []).slice(0, 4).forEach((x, i) => wBody.push({ kind: 'issue', rank: i + 1, text: `#${x.n} ${x.title || ''}`.trim(), p: x.p ?? null }))
+    ;(Q.next || []).slice(0, 4).forEach((x, i) => wBody.push({ kind: 'issue', rank: i + 1, text: `#${x.n} ${x.title || ''}`.trim(), p: x.p ?? null, url: link(x.url) }))
     wBody.push({ kind: 'more', text: `${Math.max(0, Q.ready - Math.min(4, (Q.next || []).length))} more ready${isN(Q.open) ? `, ${Q.open} open in all` : ''}` })
   }
-  const workSummary = [prs == null ? unk('? PRs') : seg(pl(prs.length, 'PR'), prs.length ? 'plain' : 'dim'), seg(', ', 'mute'),
-    Q == null ? unk('? ready issues') : seg(pl(Q.ready, 'ready issue'), Q.ready ? 'plain' : 'dim')]
+  const workSummary = [prs == null ? unk('no PR data') : seg(pl(prs.length, 'PR'), prs.length ? 'plain' : 'dim'), seg(', ', 'mute'),
+    Q == null ? unk('no queue data') : seg(pl(Q.ready, 'ready issue'), Q.ready ? 'plain' : 'dim')]
   // Usage
   const u = b.usage, five = u && isN(u.five_h) ? u.five_h : null, week = u && isN(u.week) ? u.week : null
-  const meter = (label, pct, reset) => ({ kind: 'meter', label, pct, text: pct == null ? '?' : `${pct}%`, tone: pct == null ? 'unknown' : 'plain',
-    reset: pct == null ? '' : reset ? `resets ${reset}` : 'resets ?', resetTone: reset ? 'mute' : 'unknown' })
+  const meter = (label, pct, reset) => ({ kind: 'meter', label, pct, text: pct == null ? 'no data' : `${pct}%`, tone: pct == null ? 'unknown' : 'plain',
+    reset: pct == null || !reset ? '' : `resets ${reset}`, resetTone: 'mute' })   // no reset time: no line (never a bare '?')
   const uBody = [meter('Claude 5 hours', five, u && u.five_h_reset), meter('Week', week, u && u.week_reset)]
-  const usageSummary = [five == null ? unk('5h ?') : seg(`5h ${five}%`), seg(', ', 'mute'), week == null ? unk('week ?') : seg(`week ${week}%`)]
+  const usageSummary = [five == null ? unk('5h no data') : seg(`5h ${five}%`), seg(', ', 'mute'), week == null ? unk('week no data') : seg(`week ${week}%`)]
   // Today
   const T = b.today, pair = k => T && Array.isArray(T[k]) && isN(T[k][0]) && isN(T[k][1]) ? T[k] : null
-  const stat = (label, k) => { const p = pair(k); return p ? { kind: 'stat', label, value: String(p[0]), trend: trend(p[0], p[1]), tone: 'plain' } : { kind: 'stat', label, value: '?', trend: '', tone: 'unknown' } }
+  const stat = (label, k) => { const p = pair(k); return p ? { kind: 'stat', label, value: String(p[0]), trend: trend(p[0], p[1]), tone: 'plain' } : { kind: 'stat', label, value: 'no data', trend: '', tone: 'unknown' } }
   const tBody = [head('Today, against yesterday'), stat('Merged PRs', 'merged'), stat('Runs started', 'started'), stat('Blocked', 'blocked'), stat('Tests failed', 'tests_failed')]
   const m = pair('merged')
-  const todaySummary = m ? [seg(`${m[0]} merged`), seg(', ', 'mute'), seg(trend(m[0], m[1]), 'mute')] : [unk('? merged')]
+  const todaySummary = m ? [seg(`${m[0]} merged`), seg(', ', 'mute'), seg(trend(m[0], m[1]), 'mute')] : [unk('no merge data')]
   return { needs: [needsSummary, nBody], agents: [agentsSummary, aBody], work: [workSummary, wBody], usage: [usageSummary, uBody], today: [todaySummary, tBody] }
+}
+
+// #1233 owner round: the running tasks (cloud lanes) on the first screen: '#n title', a state pill, a link (the PR once there is one). Six rows, then 'N more running'.
+const RUN_PILL = { running: ['running', 'run'], review: ['in review', 'run'], ci: ['in CI', 'run'], merging: ['merging', 'done'], owner: ['owner OK', 'need'], draft: ['draft', 'quiet'],
+  blocked: ['blocked', 'stuck'], conflict: ['conflict', 'stuck'], 'ci-red': ['CI red', 'stuck'] }
+function runningOf(b) {
+  const r = b.running
+  if (!Array.isArray(r)) return { title: 'Running now', rows: [], more: '', note: 'No data about running tasks.', tone: 'unknown' }
+  if (!r.length) return { title: 'Running now', rows: [], more: '', note: 'Nothing is running right now.', tone: 'mute' }
+  const rows = r.slice(0, 6).map(x => {
+    const m = RUN_PILL[x.state] || ['running', 'run']
+    return { text: `#${x.n}${x.title ? ' ' + cut(x.title, 48) : ''}`, pill: pill(m[0], m[1]), url: link(x.pr && x.pr.url) || link(x.url) }
+  })
+  return { title: 'Running now', rows, more: r.length > 6 ? `${r.length - 6} more running` : '', note: '', tone: 'plain' }
 }
 
 const ageMin = (now, at) => Math.round((now - at) / 60)
@@ -161,16 +193,16 @@ export function layout(board, now = Date.now() / 1000, agents = null, ui = null)
   const sections = (hidden) => FOLDS.map(([id, title]) => ({ id, title, shown: !hidden[id], mark: hidden[id] ? '' : '✓' }))
   const hidden = ui && ui.hidden && typeof ui.hidden === 'object' ? ui.hidden : {}
   const openUi = ui && ui.open && typeof ui.open === 'object' ? ui.open : {}
-  const base = { header, health: [], projects: [], folds: [], sections: sections(hidden) }
+  const base = { header, health: [], running: null, projects: [], folds: [], sections: sections(hidden) }
   const b = board && typeof board === 'object' && !Array.isArray(board) && isN(board.at) ? board : null
-  if (!b) return { ...base, view: 'missing', headline: { text: '? No board data', tone: 'unknown', answer: null }, footer: { text: 'No data file', tone: 'mute', icon: 'clock' } }
+  if (!b) return { ...base, view: 'missing', headline: { text: 'No board data yet', tone: 'unknown', answer: null }, footer: { text: 'No data file', tone: 'mute', icon: 'clock' } }
   if (now - b.at > STALE_S) {
-    return { ...base, view: 'stale', headline: { text: '? Board data is old', tone: 'unknown', answer: null },
-      footer: { text: `Data from ${typeof b.at_local === 'string' ? b.at_local : '?'}, ${ageMin(now, b.at)} min old`, tone: 'need', icon: 'clock' } }
+    return { ...base, view: 'stale', headline: { text: 'Board data is old', tone: 'unknown', answer: null },
+      footer: { text: `${typeof b.at_local === 'string' ? `Data from ${b.at_local}` : 'Data time unknown'}, ${ageMin(now, b.at)} min old`, tone: 'need', icon: 'clock' } }
   }
-  const rows = agentRows(agents, b.lanes)
+  const rows = agentRows(agents, b.lanes, b)
   const bodies = foldBodies(b, rows, now)
   const folds = FOLDS.filter(([id]) => !hidden[id]).map(([id, title]) => ({ id, title, summary: bodies[id][0], body: bodies[id][1], open: id in openUi ? !!openUi[id] : !!DEFAULT_OPEN[id] }))
-  return { ...base, view: 'fresh', headline: headlineOf(b), health: healthOf(b), projects: projectsOf(b, rows), folds,
-    footer: { text: `Data from ${typeof b.at_local === 'string' ? b.at_local : '?'}, local files`, tone: 'mute', icon: 'clock' } }
+  return { ...base, view: 'fresh', headline: headlineOf(b), health: healthOf(b), running: runningOf(b), projects: projectsOf(b, rows), folds,
+    footer: { text: `${typeof b.at_local === 'string' ? `Data from ${b.at_local}` : 'Data time unknown'}, local files`, tone: 'mute', icon: 'clock' } }
 }
