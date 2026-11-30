@@ -2,10 +2,10 @@
 
 Neutral public text only: issue and PR numbers, short decisions, no copies of issue text, no play data, no names. Private notes go to `~/.oren/roles/<role>-private.md`. At most `handoff_max_lines` (80) lines.
 
-## Now (2026-11-30 06:20)
-- Freeze LIFTED (relayed by the orchestrator from the owner); intake resumed; runner on 1 lane until the weekly reset.
-- Added missing model/effort/lane labels on open issues (all had Acceptance already).
-- Batches filed: #1229, #1230, #1289, #1290, #1318, #1319.
+## Now (2026-11-30 09:43)
+- HANDOFF requested by the orchestrator: saved. Idle, nothing in progress or pending.
+- Freeze is lifted; intake open; runner on 1 lane until the weekly reset.
+- Owner yes/no on the #787 and #790 proposals is the orchestrator's to ask; #787 not before #1381 merges.
 
 ## Repo move pre-flight (30 Nov)
 - Fix issues #1369-#1380 filed ready-for-agent (owner yes relayed by the orchestrator: code and instructions only), chained; #1381 = cleanup gate must require a yes.
