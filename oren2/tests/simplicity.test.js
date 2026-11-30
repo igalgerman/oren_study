@@ -267,8 +267,8 @@ const { chromium } = require('playwright');
   await p.evaluate(() => window.GAPS.raceRun(() => {}, null, 9)); await L.sleep(150); await p.evaluate(() => window.__race.end()); await L.sleep(300);
   r = await ovRec(); ok('#426 word race: the end card has no record line', r && !/שִׂיא/.test(r), r);
   // an old save with badges, a bought hat and records still loads; the hat's gems come back once
-  r = await p.evaluate(() => { const O = window.OREN; O.mergeIn({ t: Date.now() + 1e6, gems: 5, av: { hair: 'black', skin: 'light', shirt: 'green', hat: 'crown', pet: 'cat' }, owned: { none: 1, cap: 1, crown: 1, helmet: 1 }, bdg: { star1: 1 }, sp: { add: 9 }, arc: { best: { frog: 7 }, plays: 3 } });
-    const t0 = O.save.t; O.hatsBack(); const a = O.save.gems, tUp = O.save.t > t0; O.hatsBack(); const svg = O.AV(); return { a, tUp, b: O.save.gems, hat: O.save.av.hat, svg: /<svg/.test(svg) }; });
+  r = await p.evaluate(() => { const O = window.OREN; const T1 = Date.now() + 1e6; O.mergeIn({ t: T1, gems: 5, av: { hair: 'black', skin: 'light', shirt: 'green', hat: 'crown', pet: 'cat' }, owned: { none: 1, cap: 1, crown: 1, helmet: 1 }, bdg: { star1: 1 }, sp: { add: 9 }, arc: { best: { frog: 7 }, plays: 3 } });
+    const tUp = O.save.t > T1; O.hatsBack(); const a = O.save.gems; O.hatsBack(); const svg = O.AV(); return { a, tUp, b: O.save.gems, hat: O.save.av.hat, svg: /<svg/.test(svg) }; });
   ok('#426 old save: a bought hat is refunded once (crown 60 + helmet 20), the hero still draws', r.a === 85 && r.tUp && r.b === 85 && !r.hat && r.svg, JSON.stringify(r));
   await p.evaluate(() => window.OREN.showMap());
   ok('no page errors', !errs.length, errs.join(' | '));
