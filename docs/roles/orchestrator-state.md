@@ -56,3 +56,9 @@ week 23%) — read first
 
 ## 2026-11-30 06:43
 - #815 post-merge verified (deploy + tour green, watchdog reads statuses). Open only: test-815 result on merged PR (no watcher).
+
+## Current (2026-11-30 06:49) — read this first
+- Waiting on owner: merge-OK PR #1347 (#1299), key 7adba34e061b, posted by hand (bug #1349). After gate OPEN: merge.py 1347.
+- #1233: PR #1348 merged, issue reopened + label manual; executor TASK 80 installs + compares screenshot; then ask owner to confirm look; never close before.
+- Running: #669, #1333 (express), #1299 held. #1337 after #1333 + 24 h. Lane override removed; weekwatch on.
+- No background watchers left. Orchestrator usage alarm: very short turns, no polling.
