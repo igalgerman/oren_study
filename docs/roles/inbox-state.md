@@ -2,7 +2,9 @@
 
 Neutral public text only: issue and PR numbers, short decisions, no copies of issue text, no play data, no names. Private notes go to `~/.oren/roles/<role>-private.md`. At most `handoff_max_lines` (80) lines.
 
-## Now (2026-11-30 23:02)
+## Now (2026-11-30 23:22)
+- HANDOFF NOW received: saved. Nothing started after it.
+- Owner question 20cdd5a5e906 (where the API-credit checker runs, #1460): push failed here; the orchestrator was told.
 - Idle, nothing in progress or pending.
 - /batch runs: #1398 (blocked by #1290), #1429 (blocked by #1398); no core batch.
 - Push failures are #1419 (in #1429): no PushNotification in this session; report PUSH-RESULT failed and tell the orchestrator.
