@@ -8,6 +8,9 @@ import board as B
 from ghcache import main_ci_of   # #1327: the tests build main_ci.json with the writer's own function
 
 NOW = 1_800_000_000
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import projects as P
+U = "https://github.com/" + P.repo_for("infra")   # the registry's default project repo (the one place that names a repo, #956)
 def iso(s): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - s))
 
 def mk(files):
@@ -88,28 +91,28 @@ class T(unittest.TestCase):
         d = mk({"lanes.json": {"pid": 1, "issues": [9]}}); os.utime(d / "lanes.json", (NOW - 700, NOW - 700)); self.assertIsNone(B.build(d, NOW)["lanes"])   # no `at`: file time
     def test_pr_titles(self):
         b = B.build(mk({"gh_cache.json": {"ts": NOW, "prs": [{"number": 7, "state": "OPEN", "title": "Make the board calm", "labels": []}]}}), NOW)
-        self.assertEqual(b["prs"], [{"n": 7, "why": "review", "title": "Make the board calm"}])
+        self.assertEqual(b["prs"], [{"n": 7, "why": "review", "title": "Make the board calm", "url": U + "/pull/7"}])   # #1233: a link for every PR (the registry's repo when the cache has no url)
     def test_queue_from_queue_json_and_cache(self):
         issue = lambda n, t, *labels: {"number": n, "title": t, "labels": [{"name": l} for l in labels]}
         gh = {"ts": NOW, "open_complete": True, "open": [issue(1, "One", "P2", "bug"), issue(2, "Two", "P1"), issue(3, "Three"), issue(4, "Four", "P3"), issue(5, "Five", "P1"), issue(6, "Six")]}
         b = B.build(mk({"gh_cache.json": gh, "queue.json": {"at": NOW - 30, "order": [2, 1, 3, 4, 5]}, "governor.json": {"at": NOW, "ready": 99}}), NOW)
-        self.assertEqual(b["queue"], {"ready": 5, "next": [{"n": 2, "title": "Two", "p": "P1"}, {"n": 1, "title": "One", "p": "P2"}, {"n": 3, "title": "Three", "p": None}, {"n": 4, "title": "Four", "p": "P3"}], "open": 6})
+        self.assertEqual(b["queue"], {"ready": 5, "next": [{"n": 2, "title": "Two", "p": "P1", "url": U + "/issues/2"}, {"n": 1, "title": "One", "p": "P2", "url": U + "/issues/1"}, {"n": 3, "title": "Three", "p": None, "url": U + "/issues/3"}, {"n": 4, "title": "Four", "p": "P3", "url": U + "/issues/4"}], "open": 6})
         gh["open_complete"] = False
         self.assertIsNone(B.build(mk({"gh_cache.json": gh, "queue.json": {"at": NOW, "order": [2]}}), NOW)["queue"]["open"])
         self.assertIsNone(B.build(mk({"gh_cache.json": gh, "queue.json": {"at": NOW - 601, "order": [2]}}), NOW)["queue"])
-        self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": [2]}}), NOW)["queue"], {"ready": 1, "next": [{"n": 2, "title": "", "p": None}], "open": None})   # cache stale: counts stay, no titles
+        self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": [2]}}), NOW)["queue"], {"ready": 1, "next": [{"n": 2, "title": "", "p": None, "url": U + "/issues/2"}], "open": None})   # cache stale: counts stay, no titles
         self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": []}}), NOW)["queue"]["ready"], 0)
     def test_owner_questions_need_the_qs_key(self):
         q = [{"text": f"q{i}", "en": f"question {i}?", "window": "#1", "url": f"https://github.com/x/y/issues/1#c{i}"} for i in range(7)]
         b = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 7, "prs_waiting": 0, "qs": q}}), NOW)
-        self.assertEqual(b["owner_q"], 7); self.assertEqual(b["owner_qs"], q[:5])   # #1233 review: the English original (en) rides along
+        self.assertEqual(b["owner_q"], 7); self.assertEqual([{k: x[k] for k in ("text", "en", "window", "url")} for x in b["owner_qs"]], q[:5])   # #1233 review: the English original (en) rides along
         no_en = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 1, "qs": [{"text": "q", "window": "#1", "url": ""}]}}), NOW)["owner_qs"]
-        self.assertEqual(no_en, [{"text": "q", "en": "", "window": "#1", "url": ""}])   # an old file without en: '' (the board then uses text)
+        self.assertEqual(no_en, [{"text": "q", "en": "", "window": "#1", "url": "", "title": "", "merge": False}])   # an old file without en: '' (the board then uses text)
         old = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 1, "prs_waiting": 0}}), NOW)   # an old file without `qs`
         self.assertEqual(old["owner_q"], 1); self.assertIsNone(old["owner_qs"])
         self.assertIsNone(B.build(mk({"inspector_mod.json": {"at": NOW - 601, "owner_q": 1, "qs": q}}), NOW)["owner_qs"])
         junk = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 1, "qs": [{"text": 5}, "x", {"text": "ok", "window": "w", "url": 3}]}}), NOW)["owner_qs"]
-        self.assertEqual(junk, [{"text": "ok", "en": "", "window": "w", "url": ""}])   # only well-formed entries, url always a string
+        self.assertEqual(junk, [{"text": "ok", "en": "", "window": "w", "url": "", "title": "", "merge": False}])   # only well-formed entries, url always a string
     def test_alarms_from_usage_alarms_json(self):
         sent = NOW - 3600
         b = B.build(mk({"usage_alarms.json": {"at": NOW - 20, "active": ["UNDERUSE", "IDLE"], "sent": {"UNDERUSE": sent, "IDLE": NOW - 60, "OLD": 1}}}), NOW)
@@ -147,14 +150,75 @@ class T(unittest.TestCase):
         reg.write_text('default = "main"\n[project.main]\nrepo = "a/b"\nkind = "infra"\npaths = ["tools/"]\n[project.toy]\nrepo = "a/c"\nkind = "game"\npaths = ["toy/"]\n[project.third]\nrepo = "a/d"\nkind = "app"\npaths = ["x/"]\n', encoding="utf-8")
         os.environ["PROJECTS_TOML"] = str(reg)
         try:
-            gh = {"ts": NOW, "open_prs": 3, "open": [{"number": i, "labels": []} for i in range(5)], "prs": [], "game": {"open_prs": 2, "prs": []}}
+            gh = {"ts": NOW, "open_prs": 3, "open": [{"number": i, "labels": []} for i in range(5)], "prs": [{"number": i, "state": "OPEN", "labels": []} for i in range(3)], "game": {"open_prs": 2, "prs": []}}
             b = B.build(mk({"gh_cache.json": gh}), NOW)
-            self.assertEqual(b["projects"], [{"name": "main", "kind": "infra", "issues": 5, "prs": 3}, {"name": "toy", "kind": "game", "issues": None, "prs": 2}])   # third repo: no source, no row
+            self.assertEqual(b["projects"], [{"name": "main", "kind": "infra", "issues": 5, "prs": 3}, {"name": "toy", "kind": "game", "issues": 0, "prs": 2}])   # third repo: no source, no row
             nogame = B.build(mk({"gh_cache.json": {k: v for k, v in gh.items() if k != "game"}}), NOW)["projects"]
-            self.assertEqual(nogame, [{"name": "main", "kind": "infra", "issues": 5, "prs": 3}])
+            self.assertEqual([r["name"] for r in nogame], ["main", "toy"])
             stale = B.build(mk({}), NOW)["projects"]
             self.assertEqual(stale, [{"name": "main", "kind": "infra", "issues": None, "prs": None}, {"name": "toy", "kind": "game", "issues": None, "prs": None}])
         finally: os.environ.pop("PROJECTS_TOML", None)
+    def test_projects_split_one_repo_by_label(self):
+        """#1233 owner round: game and infra share ONE repo today, so the counts are split by label like the #1228 split and repos.route: game only with
+        `core` or `game`, everything else infra. `pack` is a lane label (on tools-only issues too), so it never counts as game, even though the registry
+        lists it as the game project's `labels`. A PR goes by its own side label (core / game / infra), else by its issue's (lane/<n>, `Fixes #n`);
+        the separate game repo's PRs are all game. Nothing is lost or counted twice."""
+        reg = Path(tempfile.mkdtemp()) / "projects.toml"
+        reg.write_text('default = "infra"\n[project.game]\nrepo = "o/r"\nkind = "game"\nlabels = ["pack"]\n[project.infra]\nrepo = "o/r"\nkind = "infra"\nlabels = []\n', encoding="utf-8")
+        os.environ["PROJECTS_TOML"] = str(reg)
+        try:
+            lab = lambda *n: [{"name": x} for x in n]
+            gh = {"ts": NOW, "open_complete": True,
+                  "open": [{"number": 1, "labels": lab("pack")},                       # a tools-only lane issue -> infra
+                           {"number": 2, "labels": lab("core", "P1")},                 # core -> game
+                           {"number": 3, "labels": lab("bug")}, {"number": 4, "labels": []},   # no side label -> infra
+                           {"number": 5, "labels": lab("pack", "game")},               # game -> game
+                           {"number": 6, "labels": lab("pack", "infra")}],             # infra -> infra
+                  "closed": [{"number": 9, "labels": lab("core")}], "open_prs": 99,
+                  "prs": [{"number": 10, "state": "OPEN", "labels": lab("pack"), "headRefName": "lane/1"},   # pack is no side label; issue 1 is infra -> infra
+                          {"number": 11, "state": "OPEN", "labels": [], "headRefName": "lane/2"},            # issue 2 is core -> game
+                          {"number": 12, "state": "OPEN", "labels": [], "headRefName": "foo", "body": "Fixes o/r#3"},   # issue 3 -> infra
+                          {"number": 13, "state": "OPEN", "labels": [], "headRefName": "zzz"},               # unknown issue -> infra (default)
+                          {"number": 14, "state": "OPEN", "labels": [], "headRefName": "lane/9"},            # a closed core issue -> game
+                          {"number": 15, "state": "MERGED", "labels": lab("core"), "headRefName": "y"},      # not open: never counted
+                          {"number": 16, "state": "OPEN", "labels": lab("game"), "headRefName": "x"},        # own label game -> game
+                          {"number": 17, "state": "OPEN", "labels": lab("infra"), "headRefName": "lane/2"},  # own side label beats its core issue -> infra
+                          {"number": 18, "state": "OPEN", "labels": lab("pack"), "headRefName": "y"}],       # pack alone, no issue -> infra
+                  "game": {"open_prs": 2, "prs": []}}
+            rows = {r["name"]: r for r in B.build(mk({"gh_cache.json": gh}), NOW)["projects"]}
+            self.assertEqual((rows["infra"]["issues"], rows["infra"]["prs"]), (4, 5))      # issues 1, 3, 4, 6; PRs 10, 12, 13, 17, 18
+            self.assertEqual((rows["game"]["issues"], rows["game"]["prs"]), (2, 3 + 2))    # issues 2, 5; PRs 11, 14, 16 + the two in the game repo
+        finally: os.environ.pop("PROJECTS_TOML", None)
+    def test_real_registry_pack_is_infra_core_is_game(self):
+        """#1233 review RED 1: with the real projects.toml (game `labels` = pack) and real-shaped labels, a pack-only tools issue and its lane PR count as
+        infra, a core issue and its lane PR as game. The old rule put nearly every issue into game (127 of 131 open issues carry pack/core/game)."""
+        lab = lambda *n: [{"name": x} for x in n]
+        gh = {"ts": NOW, "open_complete": True, "open": [{"number": 1, "labels": lab("pack", "P2", "ready-for-agent")}, {"number": 2, "labels": lab("core", "P1")}, {"number": 3, "labels": lab("pack")}],
+              "prs": [{"number": 7, "state": "OPEN", "labels": lab("pack"), "headRefName": "lane/1"}, {"number": 8, "state": "OPEN", "labels": [], "headRefName": "lane/2"},
+                      {"number": 9, "state": "OPEN", "labels": lab("pack"), "headRefName": "lane/3"}], "open_prs": 3}
+        rows = {r["name"]: r for r in B.build(mk({"gh_cache.json": gh}), NOW)["projects"]}
+        self.assertEqual({k: (rows[k]["issues"], rows[k]["prs"]) for k in ("game", "infra")}, {"game": (1, 1), "infra": (2, 2)})
+        self.assertEqual((sum(r["issues"] for r in rows.values()), sum(r["prs"] for r in rows.values())), (3, 3))   # every open item counted once
+    def test_merge_ok_prefix_matches_the_runner(self):
+        import merge_ok   # #1233 review: board.py keeps its own copy (no runner import in the board writer); it must stay equal to merge_ok.PREFIX
+        self.assertEqual(B.MERGE_OK, merge_ok.PREFIX)
+    def test_running_tasks_have_number_title_state_and_link(self):
+        """#1233 owner round: the cloud lanes as rows: issue number, title, a state word, a link (the issue, or its PR once there is one)."""
+        gh = {"ts": NOW, "open": [{"number": 5, "title": "Make it calm", "url": U + "/issues/5", "labels": []}], "closed": [{"number": 6, "title": "Closed one", "labels": []}],
+              "prs": [{"number": 70, "state": "OPEN", "title": "pr", "url": U + "/pull/70", "labels": [], "headRefName": "lane/6", "statusCheckRollup": [{"state": "PENDING"}]}]}
+        b = B.build(mk({"gh_cache.json": gh, "lanes.json": {"at": NOW - 5, "issues": [5, 6, 7]}}), NOW)
+        self.assertEqual(b["running"], [
+            {"n": 5, "title": "Make it calm", "url": U + "/issues/5", "state": "running", "pr": None},
+            {"n": 6, "title": "Closed one", "url": U + "/issues/6", "state": "ci", "pr": {"n": 70, "url": U + "/pull/70"}},
+            {"n": 7, "title": "", "url": U + "/issues/7", "state": "running", "pr": None}])
+        self.assertEqual(B.build(mk({}), NOW)["running"], [])                                                   # no lane process: a real nothing
+        d = mk({}); (d / "lanes.json").write_text("{bad", encoding="utf-8"); self.assertIsNone(B.build(d, NOW)["running"])   # unreadable: unknown
+        self.assertEqual(b["repo_url"], U)
+    def test_questions_carry_title_merge_flag_and_link(self):
+        gh = {"ts": NOW, "open": [{"number": 1351, "title": "Calm board", "labels": []}], "closed": [{"number": 31, "title": "Toy colour", "labels": []}]}
+        qs = [{"text": "אישור מיזוג: PR #1351", "en": "", "window": "#1351", "url": "https://x/1"}, {"text": "שאלה", "en": "Which?", "window": "remote-31", "url": "https://x/2"}, {"text": "שאלה", "en": "", "window": "", "url": ""}]
+        out = B.build(mk({"gh_cache.json": gh, "inspector_mod.json": {"at": NOW, "owner_q": 3, "qs": qs}}), NOW)["owner_qs"]
+        self.assertEqual([(q["title"], q["merge"]) for q in out], [("Calm board", True), ("Toy colour", False), ("", False)])
     def test_projects_unreadable_registry_is_unknown(self):
         os.environ["PROJECTS_TOML"] = "/nonexistent/projects.toml"
         try: self.assertIsNone(B.build(mk({}), NOW)["projects"])
