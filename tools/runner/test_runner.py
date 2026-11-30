@@ -848,6 +848,7 @@ def _ci_int(pr_json, auto_rc=(0, "ok"), sha="abc123"):
         if a[:2] == ("pr", "view"):
             return (0, pr_json) if any(str(x).startswith("isDraft,labels") for x in a) else (0, "MERGEABLE") if "mergeable" in a else (0, '{"state":"OPEN","mergeable":"MERGEABLE"}')
         if a[:2] == ("pr", "checks"): return 0, '[{"name":"tests","bucket":"pass"}]'
+        if a[:2] == ("issue", "view"): return 0, '{"labels":[]}'                  # #1390: the guard reads the issue labels too
         if a[:2] == ("pr", "merge") and "--auto" in a: return auto_rc
         return 0, ""
     saved = r.gh, r.run, r.remote.pr_for, r.remote.pr_where, r.time.sleep
@@ -908,7 +909,7 @@ def _mg(js, gate="none"):
     calls = []
     def g(*a, **k):
         calls.append(a)
-        return (0, js) if a[:2] == ("pr", "view") else (0, "")
+        return (0, js) if a[:2] == ("pr", "view") else (0, '{"labels":[]}') if a[:2] == ("issue", "view") else (0, "")   # #1390: issue labels
     _M.R.gh, _g1, _G1 = g, _M.R.gh, _M.R.GATE
     _M.R.GATE = lambda n: gate
     try: rc = _M.main(["557"])

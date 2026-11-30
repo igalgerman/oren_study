@@ -46,6 +46,7 @@ calls, labels_edited = [], []
 PR = {"labels": [{"name": "no-automerge"}], "body": "Fixes #5", "title": "Tier R rule", "headRefOid": H1, "isDraft": False, "files": [], "headRefName": "lane/5",
       "comments": [{"body": "VERDICT: PASS", "author": {"login": "igalgerman"}, "createdAt": "2030-01-01T00:00:00Z"}]}
 CHECKS = [[{"name": "tests", "bucket": "pass"}]]
+ISSUE_L = {}
 def fake_gh(*a, **k):
     calls.append(a)
     if a[:2] == ("pr", "view"):
@@ -53,6 +54,7 @@ def fake_gh(*a, **k):
         return 0, json.dumps({k_: PR[k_] for k_ in want})
     if a[:2] == ("pr", "checks"): return 0, json.dumps(CHECKS[0])
     if a[:2] == ("pr", "merge"): return 0, ""
+    if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": x} for x in ISSUE_L.get(int(a[2]), [])]})
     if a[:2] == ("issue", "edit"): labels_edited.append(a)
     return 0, ""
 R.gh = fake_gh
@@ -143,6 +145,35 @@ assert MG.main(["7"]) == 1 and not [a for a in calls if a[:2] == ("pr", "merge")
 state[0] = "closed"; R.MERGE_OK = lambda *a: "closed"; PR["headRefOid"] = H1; calls.clear()
 assert MG.main(["7"]) == 1 and not [a for a in calls if a[:2] == ("pr", "merge")]   # no tap: never merged
 assert not labels_edited and not any("--remove-label" in a for a in calls)          # the labels never come off here
+
+# ---- #1390: the issue's no-automerge / owner-merge and Tier R paths hold a PR that carries no label ----
+R.ISSUE_LABELS = lambda n, log=None: ISSUE_L.get(n, [])      # the real one reads `gh issue view`; here the fake table
+state[0] = "closed"; R.MERGE_OK = lambda *a: "closed"; PR["headRefOid"] = H1
+PR["labels"] = []; PR["files"] = []; ISSUE_L.clear(); ISSUE_L[5] = ["bug", "no-automerge"]
+assert "no-automerge" in block("closed"), "issue label must hold a PR with no label (#1367)"
+ISSUE_L[5] = ["owner-merge"]; assert "owner-merge" in block("closed")
+R.MERGE_OK = lambda *a: "open"; assert block("open") == "", "the owner's merge-OK still lets it through"
+R.MERGE_OK = lambda *a: "closed"
+ISSUE_L[5] = ["bug"]; assert block("closed") == "", "an issue with no Tier R label does not hold"
+# a Tier R path holds with no label on the PR and none on the issue
+for path in (".github/workflows/ci.yml", "tools/runner/merge_ok.py", "tools/runner/owner_q.py", "oren2/cf/secrets.json", "tools/runner/qwin.py"):
+    PR["files"] = [{"path": path}]; assert "owner-merge" in block("closed"), path
+PR["files"] = [{"path": "oren2/talents.js"}]; assert block("closed") == ""
+assert R.tier_r_path(".github\\workflows\\x.yml") and not R.tier_r_path("oren2/arcade.js")
+# an unreadable issue is transient, never a pass
+R.ISSUE_LABELS = lambda n, log=None: None
+assert R.unreadable_gate(block("closed"))
+R.ISSUE_LABELS = lambda n, log=None: ISSUE_L.get(n, [])
+# the runner never arms auto-merge before the guard passes (merge.py and the runner's mark()): no `pr merge` call at all
+PR["files"] = []; ISSUE_L[5] = ["no-automerge"]; R.MERGE_OK = lambda *a: "closed"; calls.clear()
+assert MG.main(["7"]) == 1 and not [a for a in calls if a[:2] == ("pr", "merge")], calls
+calls.clear(); assert "no-automerge" in R.merge_block(7, sha=H1) and not [a for a in calls if a[:2] == ("pr", "merge")]
+# the wait posts the owner question for such a PR (labels come from the issue)
+try: R.merge_ok_wait(7, H1)
+except R.MergeOkWaiting: pass
+else: raise AssertionError("an issue-labelled PR must wait for the merge-OK")
+PR["labels"] = [{"name": "no-automerge"}]; ISSUE_L.clear()
+print("ok #1390 issue labels and Tier R paths hold the merge")
 
 # ---- no 12 h nag, daily reminder counts the item ----
 import watchdog as W, owner_todo as T
