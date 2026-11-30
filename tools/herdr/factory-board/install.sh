@@ -3,6 +3,7 @@
 # The watchdog writes board.json every minute (board_tick), so there is no second step. herdr-app hot-reloads a saved mod folder and applies layout files live.
 #   sh tools/herdr/factory-board/install.sh          install   (HERDR_APP_HOME overrides ~/.config/herdr-app)
 #   sh tools/herdr/factory-board/install.sh remove   remove it again (the mod folder and the board block; the personal layout stays)
+# Python (#1328): the first of BOARD_PYTHON, python3, python, `py -3` that really runs is used; none runs = stops before changing anything.
 # Also deletes the stale #1119 copy in the old hooks folder (HERDR_OLD_MODS, default ~/.config/herdr/mods).
 # Docking (#1233): a mod only shows where a layout puts it, and the shipped layouts are read-only. So the board goes into a PERSONAL layout
 # (LAYOUT_NAME, default `factory`, cloned from LAYOUT_BASE, default `main`, with `herdr-app do layout.clone`; HERDR_APP_BIN overrides the command), once, in the `work-body` row.
@@ -12,10 +13,19 @@ DEST="$APP/mods/factory-board"
 OLD="${HERDR_OLD_MODS:-$HOME/.config/herdr/mods}/factory-board"
 LAYOUT="$APP/layouts/${LAYOUT_NAME:-factory}.json"
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# #1328: pick a Python that really RUNS (on the owner PC the Git Bash python3 can be the broken Store alias, found on PATH but "cannot execute").
+# BOARD_PYTHON overrides the command. Checked BEFORE anything is changed, so a missing Python never leaves a half install.
+PY=""
+for c in "${BOARD_PYTHON:-}" python3 python "py -3"; do
+  [ -n "$c" ] || continue
+  if $c -c 'import sys; sys.exit(0)' >/dev/null 2>&1; then PY="$c"; break; fi
+  [ -n "$BOARD_PYTHON" ] && break   # an explicit override that does not run is an error, not a hint to guess
+done
+if [ -z "$PY" ]; then echo "no working Python found (tried ${BOARD_PYTHON:-python3, python, py -3}); nothing was changed. Set BOARD_PYTHON to a python that runs, e.g. BOARD_PYTHON=\"py -3\" sh $0 $*" >&2; exit 1; fi
 rm -rf "$OLD"
 if [ "$1" = "remove" ]; then
   rm -rf "$DEST"
-  [ -f "$LAYOUT" ] && python3 "$HERE/dock.py" remove "$LAYOUT"
+  [ -f "$LAYOUT" ] && $PY "$HERE/dock.py" remove "$LAYOUT"
   echo "removed $DEST and its block in $LAYOUT"; exit 0
 fi
 RUNS="${RUNNER_RUNS:-$(cd "$HERE/../../runner" && pwd)/.runs}"   # absolute; the folder the watchdog writes board.json into
@@ -34,5 +44,5 @@ if [ ! -f "$LAYOUT" ]; then
   [ -f "$LAYOUT" ] || { [ -f "$APP/layouts/$BASE.json" ] && mkdir -p "$APP/layouts" && cp "$APP/layouts/$BASE.json" "$LAYOUT"; } || true
 fi
 if [ ! -f "$LAYOUT" ]; then echo "board NOT docked: no layout '$BASE' to copy in $APP/layouts (run: herdr-app do layout.clone '{\"name\":\"$BASE\",\"as\":\"$NAME\"}', then run this again)" >&2; exit 1; fi
-python3 "$HERE/dock.py" add "$LAYOUT" 320
+$PY "$HERE/dock.py" add "$LAYOUT" 320
 echo "docked in layout '$NAME' ($LAYOUT); it shows with no command. Switch layouts with ctrl-shift-l; ctrl-alt-shift-escape returns to main."
