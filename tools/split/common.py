@@ -1,6 +1,6 @@
 """#814: shared helpers of the split tools (export, port_pr, game_settings). Pure functions + thin git/gh wrappers; tests inject `run`.
 Nothing here pushes to main (the session guard of #800); nothing prints matched text, only paths and counts."""
-import fnmatch, os, re, subprocess, sys
+import fnmatch, os, re, shutil, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -66,7 +66,7 @@ def build_tree(src, dst):
     for c in list_tree(src):
         g = to_game(c)
         t = dst / g; t.parent.mkdir(parents=True, exist_ok=True)
-        t.write_bytes((Path(src) / c).read_bytes()); done.append(g)
+        shutil.copy2(Path(src) / c, t); done.append(g)   # copy2 keeps the file mode (#1369: tests/run.sh stays executable)
     return sorted(done)
 
 def counts(paths):

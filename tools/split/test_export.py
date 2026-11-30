@@ -44,6 +44,16 @@ assert not C.is_game_path("oren2/docs/x.md") and not C.is_game_path("other/x") a
 assert C.to_game("tools/split/game_CLAUDE.md") == "CLAUDE.md" and C.to_infra("CLAUDE.md") == "tools/split/game_CLAUDE.md" and C.to_game("CLAUDE.md") == ""
 print("ok allowlist")
 
+# #1369: an executable file stays executable after build_tree and after fill (else tests/run.sh is "Permission denied" in GAME)
+if os.name != "nt":
+    ex = tmp / "ex"; ex.mkdir(); put(ex, {"oren2/tests/run.sh": "#!/bin/sh\necho ok\n", "oren2/talents.js": "// t\n"})
+    os.chmod(ex / "oren2/tests/run.sh", 0o755)
+    ext = tmp / "ext"; ext.mkdir(); C.build_tree(ex, ext)
+    assert os.access(ext / "oren2/tests/run.sh", os.X_OK) and not os.access(ext / "oren2/talents.js", os.X_OK), "build_tree dropped the file mode"
+    exg = tmp / "exg"; exg.mkdir(); E.fill(exg, ext)
+    assert os.access(exg / "oren2/tests/run.sh", os.X_OK) and not os.access(exg / "oren2/talents.js", os.X_OK), "fill dropped the file mode"
+    print("ok file mode kept")
+
 # ---- dry run prints counts only
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf): rc = E.dry_run(infra)
@@ -82,6 +92,7 @@ put(ok_mail, {"m.txt": "me@gmail.com\n"}); assert C.verify_tree(ok_mail, persona
 # the CI job that runs the six game shards on a copy of the exported tree exists and uses the same shard count as tests.yml
 gw_yml = (C.ROOT / ".github/workflows/game-only.yml").read_text(encoding="utf-8"); tw_yml = (C.ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
 assert "shard: [1, 2, 3, 4, 5, 6]" in gw_yml and "shard: [1, 2, 3, 4, 5, 6]" in tw_yml and "build_tree" in gw_yml and "SUITES_SHARD: ${{ matrix.shard }}/6" in gw_yml
+assert "tar -cf" in gw_yml and "tar -xf" in gw_yml        # artifacts drop file modes: the tree travels as a tar
 assert "import export" in gw_yml and "--dry-run" in gw_yml and "game-only.yml" not in "".join(C.GAME_FILES)
 print("ok one allow list")
 
