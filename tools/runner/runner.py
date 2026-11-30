@@ -2284,6 +2284,7 @@ def claude_hidden(prompt, cwd, tools, log, model=MODEL, effort=None):
     cmd = [shutil.which("claude") or "claude", "-p", "--model", model, *(["--effort", effort] if effort else []), "--permission-mode", "auto", "--output-format", "json",
            "--disallowedTools", *DENY_TOOLS, "--allowedTools", *tools]
     # prompt goes via stdin; "--allowedTools" is variadic so keep it last
+    import usage_entities as UE; UE.log_start("local-run", model)   # #1482
     rc, out = run(cmd, cwd=cwd, input=prompt, log=log, timeout=3 * 3600)
     import usage_entities as UE
     return UE.unwrap(out, "local-run", model)
@@ -2473,7 +2474,7 @@ def worker_prompt(n, lane, review_text=None, bug=False):
 TEST_LEVELS = ("Test level (#618): just before the VERDICT line, one line `TEST: T0|T1|T2|T3` by risk: "
                "T0 none (docs/tooling only); T1 smoke (one kid screen, no shared code); "
                "T2 flows (voice/sound, help, the mission picker, a screen used by many activities, or kid-facing text at scale); "
-               "T3 live two-device (sync/save, parent <-> kid commands, time limits, the parent panel). The highest that applies; "
+               "T3 live two-device (sync/save, parent <-> kid commands, time limits, the parent panel; NOT a mission or screen that only sets its own sentence or calls say/hush, #1482). The highest that applies; "
                "a missing TEST line counts as T2.")
 
 def review_colours(round1=""):

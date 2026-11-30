@@ -69,6 +69,7 @@ def is_hebrew(t):
 def _claude_hebrew(text):
     """#696: one short plain Hebrew version of an English text (haiku, no tools); None when it fails or under tests."""
     if os.environ.get("OREN_TEST"): return None
+    import usage_entities as UE; UE.log_start("owner-q-hebrew", "haiku")   # #1482
     try:
         p = subprocess.run([shutil.which("claude") or "claude", "-p", "--model", "haiku", "--no-session-persistence", "--tools", ""],   # #1329: no tools loaded
                            input="Write this text for a parent in short, plain Hebrew (no nikud). Keep every option, number and #issue as is. "

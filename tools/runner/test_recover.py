@@ -59,11 +59,12 @@ assert Path(cwd) == Path("C:/work/Oren_study") and a[:5] == ["claude", "--model"
 cwd, a = rc.control_argv("orchestrator", "C:/work/Oren_study/a", "P")
 assert a[:7] == ["claude", "--model", "sonnet", "--remote-control", "oren-orchestrator", "--plugin-dir", "P"]
 cwd, a = rc.control_argv("executor", "C:/work/Oren_study/a", "P")
-assert cwd == "C:/work/Oren_study/a" and a[:5] == ["claude", "--model", "sonnet", "--remote-control", "oren-executor"] and "EXECUTOR.md" in a[5] and "executor" in rc.CONTROL
+assert cwd == "C:/work/Oren_study/a" and a[0] == "claude" and a[1] == "--settings" and a[3:7] == ["--model", "sonnet", "--remote-control", "oren-executor"] and "EXECUTOR.md" in a[7] and "executor" in rc.CONTROL   # #1482: --settings = the Sonnet-helpers hook
 # #850: model_dir -> --plugin-dir right after oren-<role> for inspector/executor/inbox, prompt still last; orchestrator and watchdog unchanged
 for role in ("inspector", "executor", "inbox"):
     _, a0 = rc.control_argv(role, "C:/work/Oren_study/a", "P"); _, a1 = rc.control_argv(role, "C:/work/Oren_study/a", "P", model_dir="MD")
-    assert a1[:5] == a0[:5] and a1[5:7] == ["--plugin-dir", "MD"] and a1[7:] == a0[5:] and a1[-1] == a0[-1] and "P" not in a1, (role, a1)
+    k = 7 if role == "executor" else 5      # #1482: the executor carries --settings <hook> first (2 more words)
+    assert a1[:k] == a0[:k] and a1[k:k + 2] == ["--plugin-dir", "MD"] and a1[k + 2:] == a0[k:] and a1[-1] == a0[-1] and "P" not in a1, (role, a1)
 _, ao = rc.control_argv("orchestrator", "C:/work/Oren_study/a", "P", model_dir="MD")
 assert "MD" not in ao and ao == rc.control_argv("orchestrator", "C:/work/Oren_study/a", "P")[1]
 assert rc.control_argv("watchdog", "M", "P", python="py", watchdog="W", model_dir="MD")[1] == ["py", "W"]
@@ -452,10 +453,15 @@ for _r in ("orchestrator", "inbox", "inspector"):
     assert _env(_sa(_r, subagent_model="sonnet")) == {"CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"}, _r
     assert "--settings" not in _sa(_r, subagent_model=""), "switch off = old launch"
     assert "--settings" not in _sa(_r), "default = old launch"
-assert "--settings" not in _sa("executor", subagent_model="sonnet"), "executor: an Opus task must still be able to name Opus (its role file says Sonnet by default)"
+# #1482: the executor is not forced by the env var (an owner-asked Opus task must work) but a PreToolUse hook on Agent enforces Sonnet
+_xs = json.loads(_sa("executor")[_sa("executor").index("--settings") + 1])
+assert "env" not in _xs and _xs["hooks"]["PreToolUse"][0]["matcher"] == "Agent", _xs
+assert "executor_guard.py" in _xs["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+assert "hooks" not in json.loads(_sa("inbox")[_sa("inbox").index("--settings") + 1]) if "--settings" in _sa("inbox") else True
 assert "--settings" not in rc.control_argv("watchdog", "C:/m", "P", subagent_model="sonnet")[1]
 _ex = (Path(__file__).resolve().parents[2] / "docs" / "roles" / "EXECUTOR.md").read_text(encoding="utf-8")
 _or = (Path(__file__).resolve().parents[2] / "ORCHESTRATOR.md").read_text(encoding="utf-8")
+assert "owner-opus" in _ex, "#1482: the marker the guard hook looks for is in the role file"
 assert "the task says the owner asked for Opus" in _ex and "otherwise run it on Sonnet" in _ex and "Never Fable" in _ex  # #1264: executor Opus only when the owner names it
 assert "unless the task names Opus" in _or and "never Fable" in _or
 print("ok #1215 control sub-agents on Sonnet")
