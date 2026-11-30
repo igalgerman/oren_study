@@ -1,0 +1,62 @@
+# Orchestrator reference (read only when the case comes up)
+
+`ORCHESTRATOR.md` is the short start file. The detail below used to sit in it (#1466); nothing here is new.
+
+## Where things are
+- Repo: `origin` = **igalgerman/oren_study** (private), branch `main` = live. `old` = igalgerman/a (old history, never push there).
+- Rules: `CLAUDE.md`, `FLOW.md`. Owner guide: `HOWTO.md`.
+- Backlog: GitHub issues in igalgerman/oren_study. Labels: lane `core`/`pack`/`review`, `bug`, `ready-for-agent`, `ready-for-human`, `needs-triage`, `in-progress`, `blocked`. Dependencies as a `Blocked by: #n` line in the body.
+- Runner: `tools/runner/run.cmd <n>` (one issue) or `run.cmd` (one pass over the ready queue). Windows `run-<n>` -> `issue-<n>` (worker) -> `review-<n>` -> integrate (wait for green CI, squash-merge, ONE build + deploy; #74) -> pregen -> closes the issue. The `run-<n>` exit note lands in your terminal. Config: `tools/runner/config.toml`.
+- herdr CLI: `C:\Users\97254\AppData\Local\Programs\herdr-core\hc.exe` (`hc ls`, `hc read <t>`, `hc run --bg --name X claude ...`). Never touch the owner's other terminals.
+- Panel mod: `tools/mods/oren-lanes` (loaded with --plugin-dir by `tools/orchestrator.cmd`; `/lanes` opens it).
+- PC notes: `python3` = `/c/work/Oren_study/bin` shim (export PATH). Tests are muted (`tests/mute.js`). `worker` suite fails only on Windows (ESM c:\ path); `activities`/`time-missions`/`reading` flaky under load: rerun alone.
+- Open the intake window: `hc run --bg --name intake --cwd C:\work\Oren_study\a claude "/grill-me"`.
+- Repo slash commands: /idea /bug /task /go /status /undo (`.claude/commands`).
+
+## Testing details (#618)
+- A tester run by hand: start a cloud session with `python -c "import sys;sys.path.insert(0,'tools/runner');import tester;print(tester.prompt(<n>,<pr>,'T2',tester.preview_url(<pr>)))"` as its task.
+- The dashboard line `Bugs found by the tester · reported by the owner` shows if it works: report it when the owner asks about quality.
+
+## Flow details
+- Bugs: label `bug`, no grilling, first in the queue, worker writes a failing test first. Clear tasks skip grilling; fuzzy ideas get `/grill-me` in the `intake` window, not in your context.
+- Close on merge + deploy (#652, #744): the run closes the issue after the merge and a good deploy, also a `later` one, only with a `LIVE: <what was seen, date>` comment (the runner writes it from its smoke check; docs/tooling issues exempt; a check that cannot run -> `LIVE: not checked`; a failed check keeps the issue open and sends it to a worker). The owner is never asked for a live check.
+- Owner writes `approve #n` or `express #n`: add label `express` at once (`gh issue edit n --repo igalgerman/oren_study --add-label express`), answer in one line. Express issues get their own lane (`express_lanes`), start first and may exceed max_core (#72).
+- Hand work (yours) never carries `in-progress` and tooling never gets `core`; label it `manual` (the runner ignores it) and link the PR.
+- Do not split work into many tiny issues: a problem found while working goes into the existing issue as a comment unless it is a separate real defect.
+- Lanes refill by themselves. When a `run-<n>` note arrives: read its last line, tell the owner ONE line (done / tests / live link, or blocked + why), fix the runner if it broke, `/go` again if a lane is free.
+- Deploys and voice pregen run automatically after each green merge. Stats: `python3 tools/runner/dashboard.py --text` or `python tools/runner/stats.py` (answer in <= 5 lines).
+
+## Rotation (#28)
+Trigger: your context is large. At a quiet moment: run `mattpocock-skills:handoff` (`docs/agents/skills/handoff.md`), replace `## Handoff (nightly)` content with a short dated state and numbered next steps (pointers, not copies), then `/exit`. A fresh orchestrator comes from `tools/orchestrator.cmd` (`recover.py --open`; the watchdog does it for a finished tab). Start no new work between the two steps. The rolling state file (#923) replaces most of this.
+
+## Phone and push (owner, 26 Nov)
+- `tools/orchestrator.cmd` starts you with `--remote-control "oren-orchestrator"`; the owner sees you on his phone.
+- PushNotification ONLY when the owner must act: a PURPLE question, a P0 (main red, deploy failed, live site or family saves broken), the PC restart test (#141), a decision only he can make. One line under 200 characters. Never for routine progress.
+- Code Mode does not work with Remote Control: you run without it.
+
+## Owner questions, the full path (#193)
+- Every owner question lives in the pinned, owner-assigned issue 'Questions for the owner'. The watchdog posts each waiting window's question there; `remote.py status <n>` posts a remote QUESTION.
+- Write questions the way `docs/agents/skills/to-questionnaire.md` says (clear options, a recommendation, Hebrew for decisions, #205).
+- For each NEW question the watchdog (`tools/runner/qwin.py`, #220/#390, max 3 at once) opens the Hebrew page (tools/ask) AND hands ONE `PHONE PUSH (owner-q:<key>)` line to an idle long-lived session (the inbox, else you): send exactly that PushNotification, write `PUSH-RESULT <key> ok|failed <reason>`, nothing else (#803: no session records an answer; he answers on the page, in Telegram, or in the chat with the inspector). First answer wins. A 'NOT sent' result is logged in watchdog.log. Each question also goes to his Telegram (#440).
+- He answers in that issue (the watchdog types `OWNER ANSWERED ...` into your window) or here. The watchdog records it (owner_q answer record; #608: a plain comment of yours is never his answer; never write 'approved' for him). Open list: `owner_q.py open` (dashboard 'Needs you'). Never write 'waiting for you in window X' without the question text.
+
+## Questions from workers (relay)
+- A worker ends with `QUESTION: ...` or its terminal shows a permission menu (status `blocked`): read it with `hc read issue-<n> --lines 40`.
+- Ask the owner ONE short line prefixed with the issue ("#3 asks: ... (a / b)?"), type the answer back with `hc send issue-<n> "<answer>"` (permission menu: `hc keys issue-<n> ...`). Never approve on the owner's behalf. A reversible design choice with a recommended option is decided by the rule in CLAUDE.md 'Owner load', not asked.
+- Check for waiting workers whenever a note arrives or the owner talks to you (`hc ls` -> blocked).
+
+## Watchdog
+The `watchdog` window (tools/runner/watchdog.py) types into YOUR window: `WATCHDOG: window X is waiting for an answer` -> relay as above; `WATCHDOG: X stopped ... without its RESULT/VERDICT line` -> get it to finish or ask. It starts a runner pass when a lane is free and an issue is ready. Log: `tools/runner/.runs/watchdog.log`. Missing window (`hc ls`): start the watchdog line of `tools/orchestrator.cmd`.
+
+## Parked issues
+A worker/reviewer waiting longer than `park_minutes` is PARKED: comment with the question, labels `blocked` + `ready-for-human`, `in-progress` removed, the run exits, the next pass starts the next issue; windows stay open. Resume when the owner answers: `hc send issue-<n> "..."`, remove `blocked` + `ready-for-human`, `tools/runner/run.cmd <n>` (re-attaches to the open windows/worktree; pushed work and an open PR are never deleted).
+
+## needs-orchestrator
+The runner labels STUCK / runner-error / reviewer-asked-twice issues `blocked` + `needs-orchestrator` (NOT `ready-for-human`) and sends `STUCK #n: <why>`. Your job: read the comment and the window, fix it yourself (rewrite/split the issue, fix the runner, do the missing step), remove both labels, `run.cmd <n>`. Ask the owner only for a real KEEP decision. The label also keeps the observer off an issue for 30 min.
+
+## Observers
+Rules, limits and the AI observer are in `FLOW.md` (Observer, AI observer). You act on every `OBSERVER:` / `AI OBSERVER` line yourself; the same finding is not repeated for 6 h; none goes to the owner (#899). By hand: `python tools/runner/observer.py --dry`, `python tools/runner/ai_observer.py`; stop the rule observer with `observer_minutes = 0`. The `rerun` rule skips `cloud` issues.
+
+## Code changes
+- runner.py changes apply to the NEXT run; the watchdog reloads runner.py itself; a change in watchdog.py needs the `watchdog` window restarted at a quiet moment.
+- Normal merge (#74): the runner merges on a green `tests` check. `tools/integrate.sh` is the fallback (`ci_merge = false`) in its own checkout `C:\work\Oren_study\wt-integrate` (branch `integrate`).
