@@ -416,6 +416,7 @@ def handoff_tick(ts):
         return recover.busy_reason(role, state, q, screen, R.CFG.get("handoff_busy_patterns", recover.DEFAULT_BUSY_PATTERNS))
     def screen_of(addr): return R.hc("read", addr, "--lines", "40", timeout=30)[1]
     def tell_role(to, text): R.hc("send", to, text, timeout=30)
+    def send_enter(addr, text): R.hc("send", addr, text, timeout=30); R.hc("keys", addr, "enter", timeout=30)      # #1383: HANDOFF NOW to a busy role (by address)
     def logboth(m): log(m); handoff._log(R.RUNS, m)
     def red(role, text):          # #1213: a control session stays over the limit / unreadable: alarm + a Hebrew Telegram to the owner (hourly at most, handoff.py); the send result is logged, a failed send alarms loudly
         handoff.over_alarm(role, text, _tg, alarm, logboth)
@@ -423,6 +424,7 @@ def handoff_tick(ts):
         cwd=lambda role: recover.control_argv(role, mc, "", model_dir=None)[0], known=UE.known_prompts(), classify=UE.classify,
         get=lambda a: R.hc_json("get", a, "--json") or {}, read=screen_of, busy=busy, frozen=freeze.is_frozen(R.RUNS),
         locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False: recover.refresh_role(R, role, force=force), tell=tell_role, tg=_tg,
+        send=send_enter, handoff_now=lambda role: recover.handoff_now_text(role, str(R.HERE / "handoff.py"), str(R.RUNS / "roles")),   # #1383
         log=logboth, state_file=R.RUNS / "handoff.json", mem=_handoff_mem))
 
 def qwin_tick(ts):
