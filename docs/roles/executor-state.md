@@ -1,4 +1,5 @@
-# Executor state (handoff, HANDOFF NOW 2026-11-30 after TASK 81 and the usage alarm: idle, start nothing new)
+# Executor state (handoff, HANDOFF NOW 2026-11-30 18:17: idle, no open task, no sub-agent or watcher running; start nothing new)
+- Since the 15:46 handoff: restarted from it; no new task arrived, nothing done or changed.
 
 ## Rules in force
 - Role file: docs/roles/EXECUTOR.md. ONE PR PATH: no PRs, branches or pushes by the executor; code goes as issues through the orchestrator. Filing issues is allowed (tools/file.py, after a duplicate check).
