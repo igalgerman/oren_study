@@ -1,4 +1,4 @@
-# Executor state (handoff, 2026-11-30 09:17: running orchestrator TASK 83 directly (board check after #1368, no sub-agent); report to orchestrator then idle)
+# Executor state (handoff, 2026-11-30 09:18: TASK 83 DONE and reported; idle. No new sub-agents unless the owner asks. TASK 77 watcher must be restarted after a refresh)
 
 ## Rules in force
 - Role file: docs/roles/EXECUTOR.md. ONE PR PATH: no PRs, branches or pushes by the executor; code goes to the orchestrator as issues.
@@ -27,6 +27,7 @@ eports\executor-79.md; report to inspector in short plain words (one line to orc
 - Move plan (owner asked in my chat to be proactive): orchestrator owns it. #796 already manual; inbox files pre-flight issues (held manual until the OWNER'S YES), fixes #796 owner steps, gets #787/#790 plans. Orchestrator will send the numbers. OWNER SAID YES to the fix work (chat, 30 Nov ~09:10; passed to orchestrator; not the privacy lists, import, switch, rename). PC steps (first import, switch) are mine when dispatched. I asked the owner in chat 'start the fix work?' (recommended yes): ANSWERED YES, done.
 - 09:08 orchestrator usage alarm: my sub-agents 13.1% of day (limit 10%). Both finished, none running or looping.
 
+- TASK 83 DONE 09:18: both board points pass; comment on #1233 (open for the owner's look).
 - 09:12 owner asked in my chat: pass faults to orchestrator + fix all: inbox filed #1383-#1389. Owner asked for refresh-by-overlap task: filed #1382 (P3). Tell the owner these.
 
 ## Done 30 Nov
