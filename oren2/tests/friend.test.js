@@ -164,14 +164,16 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const voiced = async (s, t) => has(s, t);
   await p.evaluate(() => { const O = window.OREN, T = window.TAL; delete O.save.mix; const d = T.dailyEnsure(); d.t = ['read-first', 'read-wp']; d.done = [0, 0]; d.ch = 'readg'; d.claimed = 0; d.bs = 0; O.persist(); O.showMap(); });
   s = await said(() => p.evaluate(() => window.TAL_step(0)), 900);
-  ok('#386 an old save without chapter/scene starts at chapter 1, scene 1 (no crash)', await p.evaluate(() => JSON.stringify(window.STORYMIX.pos())) === '{"c":1,"s":1}');
-  ok('#386 step start: the friend says the opening line of scene 1.1', await voiced(s, SM.s11.open), JSON.stringify(s));
+  ok('#386 an old save without chapter/scene starts at chapter 1, scene 1 (no crash)', await p.evaluate(() => { const q = window.STORYMIX.pos(); return q.c + '.' + q.s; }) === '1.1');
+  /* #1326 the first path step is a reading mission: the story plays a reading scene of chapter 1 (the position is still 1.1) */
+  const S1 = await p.evaluate(() => window.STORYMIX.scene());
+  ok('#386 step start: the friend says the opening line of the scene at 1.1 (a reading one, #1326)', S1.c === 1 && S1.s === 1 && S1.topic === 'read' && await voiced(s, S1.open), JSON.stringify(s));
   for (let k = 0; k < 14 && await p.evaluate(() => document.querySelector('#ov').hidden); k++) { await pickAns(true).catch(() => {}); await sleep(300); await settle(); }
   await p.waitForSelector('#ov:not([hidden]) .frstory', { timeout: 15000 }).catch(() => {});
   const cl = await p.evaluate(() => { const e = document.querySelector('#ov:not([hidden]) .frstory'); return e && e.textContent; });
-  ok('#386 step done: the closing line of scene 1.1 on the result card', !!cl && cl.includes(SM.s11.close), String(cl));
+  ok('#386 step done: the closing line of scene 1.1 on the result card', !!cl && cl.includes(S1.close), String(cl));
   const saved = await p.evaluate(() => { try { return JSON.parse(localStorage.getItem('oren4-v1') || '{}').mix; } catch (e) { return null; } });
-  ok('#386 the save moves on to chapter 1, scene 2', JSON.stringify(saved) === '{"c":1,"s":2}', JSON.stringify(saved));
+  ok('#386 the save moves on to chapter 1, scene 2', !!saved && saved.c === 1 && saved.s === 2, JSON.stringify(saved));
   await sleep(1500); await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); }); await sleep(200);
   // closing and reopening, and skipping a day: a new page from that save (yesterday's path, two days ago) goes on at 1.2
   const json = await p.evaluate(() => { const sv = JSON.parse(localStorage.getItem('oren4-v1')); sv.daily.d = '2000-01-01'; return JSON.stringify(sv); });
@@ -195,6 +197,32 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   await L.shot(p, { path: L.SHOTDIR + '/story-hint-' + L.variant + '.png' });
   ok('#386 family save: the device further on in the story wins', await p.evaluate(() => { const M = window.STORYMIX; return JSON.stringify(M.merge({ c: 1, s: 2 }, { c: 2, s: 1 })) === '{"c":2,"s":1}' && JSON.stringify(M.merge({ c: 3, s: 1 }, { c: 2, s: 4 })) === '{"c":3,"s":1}' && JSON.stringify(M.merge(undefined, { c: 1, s: 3 })) === '{"c":1,"s":3}'; }));
   ok('#1088 family save after the 12.5 -> 1.1 wrap: a stale device (chapter 12) does not pull the story back', await p.evaluate(() => { const M = window.STORYMIX, O = window.OREN; O.save.mix = { c: 12, s: 5 }; M.advance(); const w = O.save.mix, st = { c: 12, s: 4 }; return w.c === 1 && w.s === 1 && w.l === 1 && JSON.stringify(M.merge(w, st)) === JSON.stringify(w) && JSON.stringify(M.merge(st, w)) === JSON.stringify(w) && M.idx({ c: 12, s: 5 }) < M.idx(w); }));
+  // --- #1326 the scene that plays has the kind of the path step that plays it: walk the day's path in every chapter and domain; fail with the list of steps that differ ---
+  const W1326 = await p.evaluate(() => { const O = window.OREN, T = window.TAL, F = window.FRIEND, M = window.STORYMIX, K = M.kind; const wrong = [], seen = { n: 0, free: 0, nomore: 0 }, last5 = []; let order = true;
+    for (let c = 1; c <= M.SCRIPT.length; c++) for (const dm of ['math', 'b:read', 'b:eng', 'b:think', 'b:art']) {
+      O.save.mix = { c, s: 1 }; T.S().daily = null; T.chooseDay(dm, null, 1); const d = T.dailyEnsure(), played = [];
+      d.t.forEach((id, i) => { const k = M.stepKind(id), p0 = M.pos(); if (p0.c !== c) return;
+        const left = []; for (let j = p0.s; j <= 5; j++) if (j < 5 || j === p0.s) left.push(K(M.scene({ c, s: j, o: p0.o }).topic));   /* the kinds of the scenes still to play in this chapter (scene 5, the ending, never moves) */
+        d.done[i] = 0; F.stepStart(i); const sc = M.scene(), q = M.pos(); seen.n++; if (q.o && q.o[4] !== 5) last5.push(`${c}.${p0.s} ${dm} o=${q.o}`);
+        if (!k || !['math', 'read', 'think', 'eng'].includes(k)) seen.free++; else if (!left.includes(k)) seen.nomore++;
+        else if (K(sc.topic) !== k) wrong.push(`${c}.${p0.s} ${dm} step ${i + 1} ${id} (${k}) plays a ${sc.topic} scene`);
+        played.push(sc.open); d.done[i] = 1; F.stepCheck(); });
+      if (new Set(played).size !== played.length) order = false;   /* no scene plays twice in a path */ }
+    return { wrong, seen, order, last5 }; });
+  ok('#1326 every step of the day\'s path (12 chapters x 5 domains) plays a scene of its own kind; the failing steps are listed', W1326.seen.n > 100 && !W1326.wrong.length, W1326.wrong.slice(0, 12).join(' | ') + ' ' + JSON.stringify(W1326.seen));
+  ok('#1326 swapping scenes inside a chapter never plays one twice', W1326.order);
+  ok('#1326 the chapter\'s last scene (its ending, the big celebration) is never swapped: o[4] is 5 in every chapter', !W1326.last5.length, W1326.last5.slice(0, 8).join(' | '));
+  /* a think step at 1.1 (a reading scene there) surely swaps: the order is a permutation, kept to the next scene, dropped at the next chapter;
+     the chase card ('what happened') then lists the closing line that played, not the one of the scene in script order, and every line is a pregenerated clip */
+  const S1326 = await p.evaluate(() => { const M = window.STORYMIX, O = window.OREN, F = window.FRIEND, T = window.TAL; O.save.mix = { c: 1, s: 1 };
+    const d = T.dailyEnsure(); d.t = ['code-maze', 'math']; d.done = [0, 0]; d.bs = 0; O.persist(); F.stepStart(0); const m = M.pos(), sc = M.scene(), a = M.next(m), z = M.next({ c: 3, s: 5, o: [1, 2, 3, 4, 5] });
+    d.done[0] = 1; F.stepCheck(); const ch = F.chase(), parts = new Set(F.voiceList().flatMap(x => String(x).split('\u2063').map(y => y.trim())));
+    const r = { o: m.o, perm: !!m.o && m.o.length === 5 && new Set(m.o).size === 5 && m.o[4] === 5, kept: !!m.o && JSON.stringify(a.o) === JSON.stringify(m.o), dropped: !z.o && z.c === 4,
+      kind: M.kind(sc.topic) === 'think', played: sc.close, past: ch.past, voiced: [...ch.past, ch.next].every(x => parts.has(x.trim())) };
+    O.save.mix = { c: 1, s: 1 }; return r; });
+  ok('#1326 a swap: the scene order is a valid permutation (scene 5 stays last), kept to the next scene and dropped at the next chapter', S1326.perm && S1326.kept && S1326.dropped && S1326.kind, JSON.stringify(S1326.o));
+  ok('#1326 the chase card after a swap: \'what happened\' is the closing line that played', JSON.stringify(S1326.past) === JSON.stringify([S1326.played]), JSON.stringify(S1326.past));
+  ok('#1326 the chase card lines are pregenerated clips (each line its own clip)', S1326.voiced);
   ok('#1088 the finale card: the hint is the one title (a single h2)', await p.evaluate(() => document.querySelectorAll('#ov:not([hidden]) .qwin h2').length === 1));
   ok('#386 no page errors', !errs.length, errs.join(' | '));
   // --- #387 every path mission: opens with the scene's line, ends with a 2 s story picture (the ship, the new piece), one tap skips ---
@@ -203,10 +231,10 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   for (const id of ids) {
     const r = await p.evaluate(id => { const O = window.OREN, T = window.TAL, F = window.FRIEND, M = window.STORYMIX; O.save.mix = { c: 2, s: 3 };
       const d = T.dailyEnsure(); d.t = ['read-first', id]; d.done = [1, 0]; d.bs = 0; O.persist();
-      const sc = M.scene(); F.stepStart(1); const lead = F._lead(); d.done[1] = 1;
+      F.stepStart(1); const sc = M.scene(); const lead = F._lead(); d.done[1] = 1;
       const ov = document.querySelector('#ov'); ov.innerHTML = '<div class="card"><h2>x</h2><div class="btnrow"><button class="bigbtn">ok</button></div></div>'; ov.hidden = false;
       F.stepCheck(); const pic = ov.querySelector('.frsp'), shp = pic && pic.querySelectorAll('.shp').length, nw = pic && pic.querySelectorAll('.shp.nw').length;
-      F._lead(''); ov.hidden = true; ov.innerHTML = ''; return { open: lead.includes(sc.open), pic: !!pic, shp, nw, item: pic && pic.getAttribute('aria-label') === sc.item }; }, id);
+      F._lead(''); ov.hidden = true; ov.innerHTML = ''; return { open: lead.includes(sc.open), pic: !!pic, shp, nw, item: pic && pic.getAttribute('aria-label') === M.scene({ c: sc.c, s: sc.s }).item }; }, id);   /* #1326 the label names the piece drawn (by position) */
     if (!(r.open && r.pic && r.shp === 8 && r.nw === 1 && r.item)) miss.push(id + ' ' + JSON.stringify(r));
   }
   ok('#387 every path mission (' + ids.length + '): the scene\'s opening line + a story picture with the new ship piece', ids.length >= 5 && !miss.length, miss.join(' | '));
