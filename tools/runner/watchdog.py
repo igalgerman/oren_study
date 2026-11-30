@@ -1364,7 +1364,8 @@ def board_tick():
     if time.time() - _bd["last"] < 60: return
     _bd["last"] = time.time()
     sys.path.insert(0, str(R.ROOT / "tools" / "herdr" / "factory-board"))
-    import board; board.write(R.RUNS, R.RUNS / "board.json")
+    import board, importlib; importlib.reload(board)   # #1233: a watchdog started before a board.py update runs the new writer (reload_all covers tools/runner only)
+    board.write(R.RUNS, R.RUNS / "board.json")
 
 _merges = {"last": 0.0}
 def merges_tick():

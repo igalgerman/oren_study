@@ -14,9 +14,10 @@ def waiting_for_owner(prs, passed):
                   and _issue(p) in passed)
 
 def qs_of(qs):
-    """#1233: the open owner questions (owner_q.open_list items) -> the first 5 as {text, window, url}; None stays None (unknown)."""
+    """#1233: the open owner questions (owner_q.open_list items) -> the first 5 as {text, en, window, url}; None stays None (unknown).
+    en = the English original (the board shows it; text is the Hebrew question)."""
     if qs is None: return None
-    return [{"text": q.get("text") or "", "window": q.get("window") or "", "url": q.get("url") or ""} for q in qs[:5]]
+    return [{"text": q.get("text") or "", "en": q.get("en") or "", "window": q.get("window") or "", "url": q.get("url") or ""} for q in qs[:5]]
 
 def write(path, now, owner_q, prs_waiting, qs=None):
     """owner_q None = unknown (shown as '?'). qs = the open questions (see qs_of) for the factory board, None = unknown."""

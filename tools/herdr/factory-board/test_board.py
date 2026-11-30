@@ -22,6 +22,21 @@ class T(unittest.TestCase):
         self.assertEqual(b["lanes"], {"issues": []})   # #1233: no lanes file = nothing runs = a real 0, not unknown
         self.assertEqual(b["at_local"], time.strftime("%H:%M", time.localtime(NOW)))
         self.assertNotIn("governor", json.dumps(b))
+    def test_watchdog_board_tick_reloads_board_py(self):
+        """#1233 fix round: a watchdog started before a board.py update must run the NEW writer (the live board had old data)."""
+        runs = tempfile.mkdtemp(prefix="runs-test-")
+        code = (
+            "import os, sys, time\n"
+            f"os.environ['RUNNER_RUNS'] = {runs!r}; os.environ['OREN_TEST'] = '1'; sys.argv.append('--dry-run')\n"
+            f"sys.path.insert(0, {str(Path(__file__).resolve().parents[2] / 'runner')!r}); sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})\n"
+            "import board, watchdog as W\n"
+            "board.write = lambda *a, **k: (_ for _ in ()).throw(AssertionError('stale board.write ran'))\n"
+            "W._bd['last'] = 0.0\n"
+            "W.board_tick()\n"
+            "import json; print(json.load(open(os.path.join(os.environ['RUNNER_RUNS'], 'board.json')))['at'] > 0)\n")
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr[-800:]); self.assertIn("True", r.stdout)
+
     def test_stale_source_is_unknown(self):
         b = B.build(mk({"gh_cache.json": {"ts": NOW - 601, "prs": [], "rate": {"graphql": [1, 2]}}}), NOW)
         self.assertIsNone(b["prs"]); self.assertIsNone(b["gh_pct"]); self.assertIsNone(b["moving"])
@@ -85,14 +100,16 @@ class T(unittest.TestCase):
         self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": [2]}}), NOW)["queue"], {"ready": 1, "next": [{"n": 2, "title": "", "p": None}], "open": None})   # cache stale: counts stay, no titles
         self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": []}}), NOW)["queue"]["ready"], 0)
     def test_owner_questions_need_the_qs_key(self):
-        q = [{"text": f"q{i}", "window": "#1", "url": f"https://github.com/x/y/issues/1#c{i}"} for i in range(7)]
+        q = [{"text": f"q{i}", "en": f"question {i}?", "window": "#1", "url": f"https://github.com/x/y/issues/1#c{i}"} for i in range(7)]
         b = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 7, "prs_waiting": 0, "qs": q}}), NOW)
-        self.assertEqual(b["owner_q"], 7); self.assertEqual(b["owner_qs"], q[:5])
+        self.assertEqual(b["owner_q"], 7); self.assertEqual(b["owner_qs"], q[:5])   # #1233 review: the English original (en) rides along
+        no_en = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 1, "qs": [{"text": "q", "window": "#1", "url": ""}]}}), NOW)["owner_qs"]
+        self.assertEqual(no_en, [{"text": "q", "en": "", "window": "#1", "url": ""}])   # an old file without en: '' (the board then uses text)
         old = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 1, "prs_waiting": 0}}), NOW)   # an old file without `qs`
         self.assertEqual(old["owner_q"], 1); self.assertIsNone(old["owner_qs"])
         self.assertIsNone(B.build(mk({"inspector_mod.json": {"at": NOW - 601, "owner_q": 1, "qs": q}}), NOW)["owner_qs"])
         junk = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 1, "qs": [{"text": 5}, "x", {"text": "ok", "window": "w", "url": 3}]}}), NOW)["owner_qs"]
-        self.assertEqual(junk, [{"text": "ok", "window": "w", "url": ""}])   # only well-formed entries, url always a string
+        self.assertEqual(junk, [{"text": "ok", "en": "", "window": "w", "url": ""}])   # only well-formed entries, url always a string
     def test_alarms_from_usage_alarms_json(self):
         sent = NOW - 3600
         b = B.build(mk({"usage_alarms.json": {"at": NOW - 20, "active": ["UNDERUSE", "IDLE"], "sent": {"UNDERUSE": sent, "IDLE": NOW - 60, "OLD": 1}}}), NOW)
