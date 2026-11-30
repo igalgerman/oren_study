@@ -1287,7 +1287,7 @@ function mergeIn(o){if(!o||typeof o!=='object')return;
   if(o.help&&typeof o.help==='object'){const hp=save.help=save.help||{items:{},tb:[],t:0};hp.items=hp.items||{};for(const [k,v] of Object.entries(o.help.items||{})){const c=hp.items[k];if(!c||(v.n|0)>(c.n|0)||((v.n|0)===(c.n|0)&&String(v.last||'')>String(c.last||'')))hp.items[k]=v;}
     if((o.help.tb||[]).length>(hp.tb||[]).length)hp.tb=o.help.tb;hp.t=Math.max(hp.t|0,o.help.t|0);}
   if(o.health&&window.HEALTH)save.health=window.HEALTH.merge(save.health||{},o.health);else if(o.health&&!save.health)save.health=o.health;
-  if((+o.t||0)>(+save.t||0)){for(const k of ['gems','av','k','bw','tc','made','art','daily','typ','kpic','jar','mood','prof','arc','togL','ship','bag'])if(o[k]!=null)save[k]=o[k];if(o.set&&!(+o.setT||0)&&!(+save.setT||0))save.set=o.set;save.t=o.t;}hatsBack();}
+  if((+o.t||0)>(+save.t||0)){for(const k of ['gems','av','k','bw','tc','made','art','daily','typ','kpic','jar','mood','prof','arc','togL','ship','garden','bag'])if(o[k]!=null)save[k]=o[k];if(o.set&&!(+o.setT||0)&&!(+save.setT||0))save.set=o.set;save.t=o.t;}hatsBack();}
 /* #426: hats are gone; a hat bought earlier gives its gems back, once per hat (save.hb, synced like the other max-merged maps) */
 function hatsBack(){const P={helmet:20,crown:60,wizard:120};let g=0;for(const [k,v] of Object.entries(P))if(save.owned&&save.owned[k]&&!(save.hb&&save.hb[k])){save.hb=save.hb||{};save.hb[k]=1;g+=v;}
   if(g){save.gems=(save.gems|0)+g;save.t=Math.max((+save.t||0)+1,Date.now());}   /* the refund must beat a peer's newer save.t, or a merge could lose it */if(save.av&&save.av.hat)delete save.av.hat;return g;}
@@ -3538,6 +3538,12 @@ body.fron #screens{padding-bottom:84px}
 .hpair .hheld{align-self:flex-end;margin-inline-start:-4px;margin-bottom:4px;font-size:14px;font-weight:700;color:#5b3a1a;background:#fff3c4;border:2px solid #e0c36a;border-radius:10px;padding:1px 6px;white-space:nowrap;cursor:pointer}
 @media (min-width:761px){.hpair .hheld{font-size:16px}}
 
+/* #1009 my garden: the shore strip inside the ship's picture on home (garden.js) */
+.hship .gi{cursor:pointer}
+.hship .gi.nw .gin{animation:gpop .7s ease-out;transform-box:fill-box;transform-origin:50% 100%}
+@keyframes gpop{0%{opacity:0;transform:translateY(-8px) scale(.2)}70%{opacity:1;transform:translateY(0) scale(1.25)}100%{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.hship .gi.nw .gin{animation:none}}
+
 /* #664 the bag: button on home, the bag card, the finale surprise, the effects of the 12 artifacts */
 .hstage{position:relative}
 .bgbtn{position:absolute;top:0;inset-inline-start:2px;z-index:3;width:52px;height:52px;font-size:30px;line-height:1;border-radius:50%;border:3px solid #e0c36a;background:#fff3c4;cursor:pointer;padding:0;}
@@ -4512,6 +4518,7 @@ const dailyPool=()=>Object.keys(ACT).filter(id=>bState(ACT[id].b)==='on'&&!actOf
 /* the day's path: t = steps ('math', an activity id, 'tog:<k>' together, 'rw:<k>' real-world), ch = how it was formed (a domain the kid chose, or 'plan').
    No path until the kid answers "what do you feel like today?" (or the parent's template builds it). cr = real-world missions waiting for the path. */
 function dailyEnsure(){const s=S();if(s.daily&&s.daily.d===today()){const d=s.daily,pool=dailyPool();d.cr=d.cr||[];for(let i=0;i<d.t.length;i++)if(d.t[i]!=='math'&&!/:/.test(d.t[i])&&!d.done[i]&&!pool.includes(d.t[i])&&!(ACT[d.t[i]]&&ACT[d.t[i]].inPath&&ACT[d.t[i]].inPath())){const hasEn=d.t.some(x=>ACT[x]&&ACT[x].b&&ACT[x].b.id==='eng'),alt=pool.filter(x=>!d.t.includes(x)&&!(hasEn&&ACT[x]&&ACT[x].b&&ACT[x].b.id==='eng'));if(alt.length)d.t[i]=fitPick(d.t.slice(0,i),alt);}return d;}
+  window.GARDEN&&window.GARDEN.sync();/* #1009 the old path's finished steps count before it is replaced */
   const prev=s.daily;const cr=prev?[...(prev.cr||[]),...prev.t.filter((x,i)=>/^rw:/.test(x)&&!prev.done[i]),...(prev.tm||[]).filter(x=>x==='math'||ACT[x])]:[];   /* #359: tm = missions of a topic the parent put off to tomorrow */
   const plan=S().set.plan;let t=[];
   if(plan&&plan.length){const used=new Set(),hist=[];const slot=sp=>{if(sp==='math')return 'math';if(String(sp).startsWith('act:')){const aid=sp.slice(4);if(ACT[aid]&&dailyPool().includes(aid)&&!used.has(aid)){used.add(aid);return aid;}sp='any';}const pool=dailyPool().filter(id=>!used.has(id)&&(sp==='any'||ACT[id].b.id===sp));const id=pool.length?fitPick(hist,pool):pick(dailyPool().filter(x=>!used.has(x)));used.add(id);return id||'math';};/* the history of the variety rule holds every earlier slot, 'math' too */t=plan.map(sp=>{const r=slot(sp);hist.push(r);return r;}).concat(cr);}
@@ -7360,7 +7367,7 @@ window.FRIEND=FR;window.PATHBAR=PATHBAR;
    ship piece of the script, once a day. Then, with enough gems, ONE tap picks 1 of 2-3 additions (a sea animal, a cloud...).
    save.ship = {n: pieces earned 0..60, x: [addition ids], d: the day of the last piece}; old or broken saves = an empty place.
    The block world (#63/#64) replaces this later: see the PR of #391.
-   SHIP.el(cls)   the ship picture (the empty sea when n=0)
+   SHIP.el(cls)   the ship picture (the empty sea when n=0); on home also the garden strip under the sea (garden.js, #1009)
    SHIP.award()   the next piece for today, or null (already today / ship complete)
    SHIP.offer(next) the additions choice when there are gems, then next()
    SHIP.says()    every kid sentence (for pregen, registered with T.addSay)
@@ -7432,9 +7439,10 @@ S.el=(cls,n)=>{const s=S.get(),id='sh'+(++uid),st=n!=null,k=st?Math.max(0,Math.m
     if(j===0)defs+='<g id="'+id+'p'+Math.floor(i/5)+'">'+g+'</g>';
     defs+='<clipPath id="'+id+'c'+i+'"><rect x="0" y="'+(top-.3).toFixed(1)+'" width="120" height="'+(bh+.6).toFixed(1)+'"/></clipPath>';
     use+='<use class="shp'+(st&&i===k-1?' nw':'')+'"'+(st?'':' data-i="'+i+'"')+' href="#'+id+'p'+Math.floor(i/5)+'" clip-path="url(#'+id+'c'+i+')"/>';}
+  const gd=!st&&cls!=='big'&&window.GARDEN?(window.GARDEN.sync(),window.GARDEN.svg()):{h:0,svg:''};/* #1009 the garden grows on the shore under the sea: the same picture, the same tap */
   const ex=(st?[]:s.x).map(k=>S.EXTRAS.find(e=>e.id===k)).map(e=>'<text class="shx" data-x="'+e.id+'" x="'+e.x+'" y="'+e.y+'" font-size="14" text-anchor="middle">'+e.e+'</text>').join('');
-  return '<div class="hship'+(cls?' '+cls:'')+'" role="img" aria-label="הַסְּפִינָה"><svg viewBox="0 0 120 92"><defs>'+defs+'</defs>'+
-    '<rect x="0" y="72" width="120" height="20" rx="4" fill="#5fb3e6"/><path d="M4 76q6-3 12 0t12 0M64 80q6-3 12 0t12 0M30 86q6-3 12 0t12 0" stroke="#d6f0ff" fill="none"/>'+use+ex+'</svg></div>';};
+  return '<div class="hship'+(cls?' '+cls:'')+'" role="img" aria-label="הַסְּפִינָה"><svg viewBox="0 0 120 '+(92+gd.h)+'"><defs>'+defs+'</defs>'+(gd.h?'<rect x="0" y="88" width="120" height="'+(gd.h+4)+'" rx="4" fill="#8bc86a"/>':'')+
+    '<rect x="0" y="72" width="120" height="20" rx="4" fill="#5fb3e6"/><path d="M4 76q6-3 12 0t12 0M64 80q6-3 12 0t12 0M30 86q6-3 12 0t12 0" stroke="#d6f0ff" fill="none"/>'+use+ex+gd.svg+'</svg></div>';};
 /* the finale card: the new piece + the ship */
 S.cardHTML=pc=>pc?'<div class="shnew">'+NEW(pc.n)+'</div>'+S.el('big'):'';
 S.newSay=pc=>pc?NEW(pc.n):'';
@@ -7447,6 +7455,53 @@ S.offer=next=>{const s=S.get(),left=S.EXTRAS.filter(e=>!s.x.includes(e.id));if((
     b.onclick=()=>{if(b.disabled)return;row.querySelectorAll('button').forEach(x=>x.disabled=true);O.save.gems=Math.max(0,(O.save.gems|0)-S.COST);s.x.push(e.id);O.persist();O.updateGems&&O.updateGems(true);
       O.sfx&&O.sfx.win&&O.sfx.win();ov.hidden=true;next();};row.appendChild(b);});
   ov.firstChild.appendChild(row);O.say(T.spk(TITLE)+T.choiceSay(row,'b'));};
+})();
+
+/* ===== MY GARDEN (#1009, idea 2 of #673): every finished mission adds one seed, plant or small animal to ONE lasting place =====
+   No coins. It lives INSIDE the ship's picture on home (#391): the ship floats on the sea, the garden grows on the shore strip
+   under it, in the same box, with the same tap (SHIP.el calls GARDEN.svg()). No second panel, no new button.
+   save.garden = {n: items so far 0..9999, d: the day of the daily path counted, c: its steps already counted, s: items already seen};
+   old or broken saves = an empty garden. Item i is always the same: kind KINDS[i % 11], colour variant floor(i/11) % 4.
+   GARDEN.sync()  counts the finished steps of the daily path (a step counts once; home draw and the day roll-over call it)
+   GARDEN.svg()   the shore strip (inside the ship svg) or ''     GARDEN.say(i)  what item i is     GARDEN.says()  every kid sentence (pregen) */
+(()=>{'use strict';const O=window.OREN,T=window.TAL;if(!O||!T)return;
+const G=window.GARDEN={};
+const COL=['#e04848','#f2c230','#e86aa6','#7a6ae0'];
+/* 11 kinds, 16x16 each, original drawings: seeds and plants first, then the small animals */
+G.KINDS=[
+ {id:'seed',n:'זֶרַע',d:v=>'<path d="M2 15Q8 9 14 15Z" fill="#7a5230"/><ellipse cx="8" cy="11" rx="3" ry="2" fill="#c08a4e" stroke="#5b3a1a" stroke-width=".8"/>'},
+ {id:'sprout',n:'נֶבֶט',d:v=>'<path d="M2 15Q8 11 14 15Z" fill="#7a5230"/><path d="M8 14V8" stroke="#3f8f3f" stroke-width="1.6"/><path d="M8 9Q3 9 3 5Q8 5 8 9ZM8 8Q13 8 13 4Q8 4 8 8Z" fill="#5fc25f"/>'},
+ {id:'flower',n:'פֶּרַח',d:v=>'<path d="M8 15V8" stroke="#3f8f3f" stroke-width="1.6"/><path d="M8 13Q4 12 4 10Q8 10 8 13Z" fill="#5fc25f"/><g fill="'+COL[v]+'"><circle cx="8" cy="4" r="2.4"/><circle cx="5" cy="7" r="2.4"/><circle cx="11" cy="7" r="2.4"/><circle cx="6" cy="9" r="2"/><circle cx="10" cy="9" r="2"/></g><circle cx="8" cy="7" r="2" fill="#ffe27a"/>'},
+ {id:'bush',n:'שִׂיחַ',d:v=>'<circle cx="5" cy="10" r="4" fill="#4fae4f"/><circle cx="11" cy="10" r="4" fill="#5fc25f"/><circle cx="8" cy="7" r="4" fill="#3f9f3f"/><circle cx="6" cy="6" r="1" fill="'+COL[v]+'"/><circle cx="11" cy="9" r="1" fill="'+COL[v]+'"/><circle cx="7" cy="11" r="1" fill="'+COL[v]+'"/>'},
+ {id:'butterfly',n:'פַּרְפָּר',d:v=>'<ellipse cx="4.5" cy="6" rx="3.6" ry="3" fill="'+COL[v]+'"/><ellipse cx="11.5" cy="6" rx="3.6" ry="3" fill="'+COL[v]+'"/><ellipse cx="5.5" cy="11" rx="2.6" ry="2.2" fill="'+COL[(v+1)%4]+'"/><ellipse cx="10.5" cy="11" rx="2.6" ry="2.2" fill="'+COL[(v+1)%4]+'"/><rect x="7.3" y="3" width="1.4" height="11" rx=".7" fill="#4a3a2a"/><path d="M7.5 3L5.5 1M8.5 3L10.5 1" stroke="#4a3a2a" stroke-width=".7"/>'},
+ {id:'mushroom',n:'פִּטְרִיָּה',d:v=>'<rect x="6" y="9" width="4" height="6" rx="1.5" fill="#f5e9d3"/><path d="M1.5 10Q8 -1 14.5 10Z" fill="#d6453d"/><circle cx="5.5" cy="7.5" r="1" fill="#fff"/><circle cx="9.5" cy="5.5" r="1.2" fill="#fff"/><circle cx="11.5" cy="8.5" r=".8" fill="#fff"/>'},
+ {id:'snail',n:'חִלָּזוֹן',d:v=>'<path d="M1.5 14Q1 11 4 11H12Q14 11 14.5 14Z" fill="#d9b58a"/><circle cx="9" cy="8.5" r="4.6" fill="#c0603b" stroke="#7a3a1f" stroke-width=".8"/><circle cx="9" cy="8.5" r="2.2" fill="none" stroke="#7a3a1f" stroke-width=".8"/><path d="M3 11L2 7M5 11L5.5 7" stroke="#8a6a44" stroke-width=".9"/>'},
+ {id:'ladybug',n:'פָּרַת מֹשֶׁה רַבֵּנוּ',d:v=>'<circle cx="8" cy="3.5" r="2.4" fill="#2a2a2a"/><ellipse cx="8" cy="10" rx="5.6" ry="5" fill="#e03a3a"/><path d="M8 5V15" stroke="#2a2a2a" stroke-width=".9"/><circle cx="5.5" cy="9" r="1.1" fill="#2a2a2a"/><circle cx="10.5" cy="9" r="1.1" fill="#2a2a2a"/><circle cx="6" cy="12.5" r=".9" fill="#2a2a2a"/><circle cx="10" cy="12.5" r=".9" fill="#2a2a2a"/>'},
+ {id:'tree',n:'עֵץ קָטָן',d:v=>'<rect x="6.8" y="9" width="2.4" height="6" fill="#7a5230"/><circle cx="8" cy="6" r="5.2" fill="#3f9f3f"/><circle cx="5.5" cy="7.5" r="3" fill="#4fae4f"/><circle cx="10.5" cy="4.5" r="1" fill="'+COL[v]+'"/><circle cx="6" cy="4" r="1" fill="'+COL[v]+'"/>'},
+ {id:'bee',n:'דְּבוֹרָה',d:v=>'<ellipse cx="5" cy="5" rx="3" ry="2" fill="#dff1ff" stroke="#9cc5e6" stroke-width=".6"/><ellipse cx="10" cy="4.5" rx="3" ry="2" fill="#dff1ff" stroke="#9cc5e6" stroke-width=".6"/><ellipse cx="8" cy="10" rx="5.4" ry="3.8" fill="#f5c518"/><path d="M6 6.6V13.4M9 6.4V13.6M12 7.6V12.4" stroke="#2a2a2a" stroke-width="1.3"/><circle cx="3.2" cy="10" r=".8" fill="#2a2a2a"/>'},
+ {id:'bird',n:'צִפּוֹר',d:v=>'<ellipse cx="8" cy="9" rx="5.4" ry="4.6" fill="#4aa3df"/><circle cx="11.5" cy="5.5" r="3" fill="#4aa3df"/><path d="M14 5.2L16 6L14 6.8Z" fill="#f5a623"/><circle cx="12" cy="5" r=".7" fill="#222"/><path d="M3 9Q1 8 1 6Q4 7 5 9Z" fill="#2f7fb8"/><path d="M6 8Q9 7 10 11Q7 12 6 8Z" fill="#7cc2ee"/><path d="M7 13.5V15M10 13.5V15" stroke="#f5a623" stroke-width="1"/>'}];
+const NK=G.KINDS.length,MAXN=9999,SAY=k=>k.n+'! זֶה בָּא לַגַּן שֶׁלְּךָ כִּי סִיַּמְתָּ מְשִׂימָה.';
+G.says=()=>G.KINDS.map(SAY);
+T.addSay&&T.addSay(G.says());
+G.kind=i=>G.KINDS[((i|0)%NK+NK)%NK];
+G.say=i=>SAY(G.kind(i));
+G.get=()=>{let g=O.save.garden;if(!g||typeof g!=='object'||Array.isArray(g))g=O.save.garden={n:0,d:'',c:[],s:0};
+  g.n=Math.max(0,Math.min(MAXN,+g.n|0));g.s=Math.max(0,Math.min(g.n,+g.s|0));if(typeof g.d!=='string')g.d='';if(!Array.isArray(g.c))g.c=[];g.c=g.c.filter(x=>typeof x==='string').slice(-200);return g;};
+/* count the finished steps of the daily path: a step is counted once (day + the mission id + its place among equal ids), also if the path later changes */
+G.sync=()=>{const dl=T.S().daily;if(!dl||!Array.isArray(dl.t)||!Array.isArray(dl.done)||typeof dl.d!=='string')return 0;
+  const g=G.get();if(dl.d<g.d)return 0;if(dl.d!==g.d){g.d=dl.d;g.c=[];}
+  const seen={};let add=0;dl.t.forEach((id,j)=>{const k=id+'#'+(seen[id]=(seen[id]||0)+1);if(dl.done[j]&&!g.c.includes(k)&&g.n+add<MAXN){g.c.push(k);add++;}});
+  if(add){g.n+=add;O.persist();}return add;};
+/* the shore strip: the newest items (up to 24 in 8 columns, then smaller and more); the new ones (not yet seen) pop */
+G.H=(n)=>n?Math.ceil(n/G.cols(n))*G.cell(n)+6:0;
+G.cols=n=>n<=16?8:n<=36?12:16;G.cell=n=>120/G.cols(n);
+G.shown=n=>Math.min(n,G.cols(n)*3);
+G.svg=()=>{const g=G.get(),n=g.n;if(!n)return {h:0,svg:''};const c=G.cols(n),w=G.cell(n),k=G.shown(n),from=n-k,sc=w/16;let s='<g class="gd">';
+  for(let q=0;q<k;q++){const i=from+q,r=Math.floor(q/c),x=(q%c)*w,y=92+3+r*w,kd=G.kind(i);
+    s+='<g class="gi'+(i>=g.s?' nw':'')+'" data-g="'+i+'" transform="translate('+x.toFixed(1)+' '+y.toFixed(1)+') scale('+sc.toFixed(3)+')"><rect width="16" height="16" fill="transparent"/><g class="gin">'+kd.d(Math.floor(i/NK)%4)+'</g></g>';}
+  g.s=n;return {h:G.H(n)+3,svg:s+'</g>'};};
+document.addEventListener('click',e=>{const it=e.target.closest&&e.target.closest('#sHome .hship .gi');if(!it)return;e.stopPropagation();
+  O.sfx&&O.sfx.pop&&O.sfx.pop(2);const t=G.say(+it.dataset.g);window.SHIP&&window.SHIP.talk?window.SHIP.talk(t):O.say(T.spk(t));},true);
 })();
 
 /* ===== THE BAG (#664): 12 artifacts the kid wins and uses (injected into index.html by build) =====

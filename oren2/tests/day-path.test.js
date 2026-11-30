@@ -275,6 +275,49 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   ok('ship: saved and restored on reload',rs.s.n===2&&rs.s.x.length===1&&rs.shp===2&&rs.shx===1,JSON.stringify(rs));await ctx2.close();
   const mg=await p.evaluate(()=>{const O=window.OREN;O.mergeIn({v:4,t:(+O.save.t||0)+1e6,ship:{n:5,x:['fish'],d:'2000-01-02'}});return window.SHIP.get().n;});
   ok('ship: family merge takes the newest save',mg===5,String(mg));}
+ // --- #1009 my garden: every finished mission adds one seed / plant / small animal to the ship's place on home (one place, no new button) ---
+ {await p.evaluate(()=>{const O=window.OREN;delete O.save.garden;delete O.save.ship;document.querySelector('#ov').hidden=true;window.__said=[];if(!window.__garSay){window.__garSay=1;const sy=O.say;O.say=(t,...a)=>{window.__said.push(String(t||''));return sy.call(O,t,...a);};}O.showMap();});await sleep(200);
+  const G=()=>p.evaluate(()=>({n:window.GARDEN.get().n,gi:document.querySelectorAll('#sHome .hship .gi').length,ships:document.querySelectorAll('#sHome .hship').length,btns:document.querySelectorAll('#sHome button').length,out:document.querySelectorAll('#sHome .gi').length-document.querySelectorAll('#sHome .hship .gi').length}));
+  // old or broken saves: an empty garden, no crash, the ship alone as before
+  const gold=await p.evaluate(()=>{const O=window.OREN,r=[];for(const v of [undefined,'x',{n:'a',c:5,s:'q'},null,[1,2],{n:-4,c:[1,'a']},{n:'7',s:99}]){if(v===undefined)delete O.save.garden;else O.save.garden=v;O.showMap();const g=window.GARDEN.get();
+    r.push(Array.isArray(g.c)&&g.s<=g.n&&g.n>=0&&document.querySelectorAll('#sHome .hship .gi').length===Math.min(g.n,8*3)&&document.querySelectorAll('#sHome .hship').length===1);}delete O.save.garden;return r;});
+  ok('garden: an old or broken save is an empty (or cleaned) garden on home, no crash',gold.every(Boolean),JSON.stringify(gold));
+  // a finished mission adds ONE item; a redraw or a second look adds nothing; each item is counted once
+  await p.evaluate(()=>{const T=window.TAL,O=window.OREN;delete O.save.garden;delete T.S().daily;T.chooseDay('math');window.__d=T.S().daily;O.showMap();});await sleep(150);
+  const g0=await G();
+  ok('garden: before any finished mission the garden is empty and home has the one ship picture',g0.n===0&&g0.gi===0&&g0.ships===1,JSON.stringify(g0));
+  await p.evaluate(()=>{window.__d.done[0]=1;window.OREN.showMap();});await sleep(150);const g1=await G();
+  await p.evaluate(()=>{window.OREN.showMap();window.OREN.showMap();});await sleep(100);const g1b=await G();
+  ok('garden: one finished mission = one item, shown on home; drawing home again adds nothing',g1.n===1&&g1.gi===1&&g1b.n===1&&g1b.gi===1,JSON.stringify([g1,g1b]));
+  await p.evaluate(()=>{window.__d.done[1]=1;window.__d.done[2]=1;window.OREN.showMap();});await sleep(150);const g3=await G();
+  ok('garden: two more finished missions = two more items',g3.n===3&&g3.gi===3,JSON.stringify(g3));
+  ok('garden: ONE place: the garden is inside the ship picture, no second panel, no new button on home',g3.ships===1&&g3.out===0&&g3.btns===g0.btns,JSON.stringify([g0,g3]));
+  // the day rolls over: yesterday's finished steps that home never showed are still counted, today's path starts again
+  await p.evaluate(()=>{const T=window.TAL,d=T.S().daily;d.done[3]=1;d.d='2000-01-01';window.OREN.save.garden.d='2000-01-01';window.OREN.save.garden.c=window.OREN.save.garden.c.slice(0,3);/* the 4th step was finished before the day ended */T.dailyEnsure();});
+  const roll=await p.evaluate(()=>window.GARDEN.get().n);
+  ok('garden: a new day counts the old path\'s last finished step first',roll===4,String(roll));
+  // tap an item: the friend says what it is (spoken + in the bubble)
+  await p.evaluate(()=>{window.__said=[];window.OREN.showMap();});await sleep(200);
+  const tp=await p.evaluate(()=>{const it=document.querySelector('#sHome .hship .gi[data-g="2"]'),r=it.getBoundingClientRect(),e=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);e.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+    return {want:window.GARDEN.say(2),bub:(document.querySelector('#sHome .hbub2')||{}).textContent,said:window.__said.join('|'),hit:!!(e.closest&&e.closest('.gi'))};});
+  ok('garden: a tap on an item says what it is (name + how it came), in the bubble and aloud',tp.hit&&tp.bub===tp.want&&tp.said.includes(tp.want)&&tp.want.includes('פֶּרַח'),JSON.stringify(tp));
+  // 60 items: it still fits (the newest are shown, all are kept); 5000 stays a number
+  const big=await p.evaluate(()=>{const O=window.OREN;O.save.garden={n:60,d:'',c:[],s:60};O.showMap();const sv=document.querySelector('#sHome .hship svg'),vb=sv.getAttribute('viewBox').split(' ').map(Number);
+    const items=[...document.querySelectorAll('#sHome .hship .gi')];return {n:items.length,kept:O.save.garden.n,vbh:vb[3],last:items[items.length-1].dataset.g,ok:items.every(x=>x.getBBox().x>=-0.5&&x.getBBox().x<=120)};});
+  ok('garden: 60 items: the newest 48 are drawn inside the picture, all 60 stay saved',big.n===48&&big.kept===60&&big.last==='59'&&big.vbh>92&&big.vbh<150&&big.ok,JSON.stringify(big));
+  // every kid sentence has nikud and is in the pregen list (voice)
+  const kt=await p.evaluate(()=>{const S=window.GARDEN,L=new Set(window.TAL.choiceList()),sp=window.TAL.spk;const all=S.says();return {n:all.length,miss:all.filter(x=>!L.has(sp(x))),nonik:all.filter(x=>!/[ְ-ּ]/.test(x))};});
+  ok('garden: kid text has nikud and every sentence is in the pregen list',kt.n===11&&!kt.miss.length&&!kt.nonik.length,JSON.stringify(kt));
+  // saved and restored on reload; family merge takes the newest save
+  await p.evaluate(()=>{const O=window.OREN;O.save.garden={n:5,d:'2026-11-30',c:['math#1'],s:5};O.persist();});
+  const saved=await p.evaluate(()=>localStorage.getItem('oren4-v1'));
+  const ctx3=await b.newContext(L.VIEWPORT);await ctx3.addInitScript(s=>{try{if(!sessionStorage.getItem('k')){localStorage.clear();localStorage.setItem('oren4-v1',s);sessionStorage.setItem('k','1');}}catch(e){};window.__fast=true;window.__noFamily=true;window.__moments=false;},saved);
+  const p3=await ctx3.newPage();p3.on('pageerror',e=>errs.push(e.message));await p3.goto(L.URL);await p3.waitForFunction(()=>window.TAL&&window.TAL.S&&window.GARDEN);await sleep(300);
+  const rs3=await p3.evaluate(()=>{window.OREN.showMap();return {n:window.GARDEN.get().n,gi:document.querySelectorAll('#sHome .hship .gi').length};});
+  ok('garden: saved and restored on reload (old saves of other keys keep working)',rs3.n===5&&rs3.gi===5,JSON.stringify(rs3));await ctx3.close();
+  const mg=await p.evaluate(()=>{const O=window.OREN;O.mergeIn({v:4,t:(+O.save.t||0)+1e6,garden:{n:9,d:'2026-12-01',c:[],s:0}});return window.GARDEN.get().n;});
+  ok('garden: family merge takes the newest save',mg===9,String(mg));
+  await p.evaluate(()=>{delete window.OREN.save.garden;delete window.OREN.save.ship;}); }
  // --- #664 the bag: 12 artifacts won at the end of the path (one per two ship pieces), one tap uses one, the effect shows at once on home ---
  {const W=require('./walk');
   await p.evaluate(()=>{const O=window.OREN;delete O.save.bag;delete O.save.ship;window.__said=[];const sy=O.say;if(!window.__bagSay){window.__bagSay=1;O.say=(t,...a)=>{window.__said.push(String(t||''));return sy.call(O,t,...a);};}document.querySelector('#ov').hidden=true;O.showMap();});await sleep(200);
