@@ -80,7 +80,10 @@ export default class FactoryBoard extends View {
     // a link: the row opens an https address in the browser (the only action of the board). No Link API or no address = the row as it is.
     const Link = kit.Link || base.Link;
     let linkN = 0;
-    const linked = (el, url) => (url && Link && typeof Link.new === "function" ? S(Link.new("factory-link-" + ++linkN), ["href", url], ["child", el]) : el);
+    // a linked row ends in a small arrow, so it looks different from a plain row (#1233 PC check of #1361)
+    const linked = (el, url) => (url && Link && typeof Link.new === "function"
+      ? S(Link.new("factory-link-" + ++linkN), ["href", url], ["child", S(hflex(), ["w_full"], ["items_center"], ["gap", 6], ["child", grow(el)], ["child", text("↗", "mute", { size: 12.5 })])])
+      : el);
 
     // header: title + sections menu button
     const menuBtn = clickable(S(div(), ["flex"], ["items_center"], ["justify_center"], ["h", 28], ["min_w", 32], ["rounded", 8], ["text_color", col("mute")], ["text_size", 16], ["child", "⋯"]),
@@ -140,7 +143,7 @@ export default class FactoryBoard extends View {
       }
       if (b.kind === "agent") {
         return linked(S(vflex(), ["p", 5], ["child", S(hflex(), ["items_center"], ["gap", 8], ["child", grow(text(b.name, "plain", { bold: true, cut: true }))], ["child", pill(b.pill)])],
-          ["child", S(div(), ["pl", 0], ["child", text(b.title ? `${b.where}: ${b.title}` : b.where, "mute", { size: 12.5, cut: true })])]), b.url);
+          ["child", S(div(), ["pl", 0], ["child", text(b.title ? `${b.where}: ${b.title}` : b.nolink ? `${b.where}: ${b.nolink}` : b.where, "mute", { size: 12.5, cut: true })])]), b.url);
       }
       if (b.kind === "prstate") return null;   // grouped below
       if (b.kind === "pr") return linked(item(grow(text(b.text, "plain", { cut: true })), pill(b.pill)), b.url);
