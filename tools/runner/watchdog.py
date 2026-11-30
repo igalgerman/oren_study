@@ -1351,7 +1351,7 @@ def inspector_mod_tick():
     except Exception: qs = None
     prs = c.get("prs") or []
     nums = {n for n in (modcache._issue(p) for p in prs) if n}
-    modcache.write(R.RUNS / "inspector_mod.json", time.time(), None if qs is None else len(qs), modcache.waiting_for_owner(prs, review_passed(nums)))
+    modcache.write(R.RUNS / "inspector_mod.json", time.time(), None if qs is None else len(qs), modcache.waiting_for_owner(prs, review_passed(nums)), qs=modcache.qs_of(qs))   # #1233: the board's questions
 
 _bd = {"last": 0.0}
 def board_tick():
