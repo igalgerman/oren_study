@@ -555,7 +555,7 @@ function paper(back){const st=ST();const last=st.pp&&st.pp.k;const kind=last==='
   const wi=kind==='write'?K.pickItem(st,'pp-write',C.PW):null;const q=C.paperQ(kind,lv,wi&&wi.item);K.start(st,sk,lv);const t0=Date.now();
   O.setScreen('sTal','meadow',back);T.hudT('✏️ דַּף וְעִפָּרוֹן');const s=$('#sTal');s.innerHTML='';
   const box=h('div','tspec lnpaper',`<div class="tse bob">📝</div><h1>קַח דַּף וְעִפָּרוֹן</h1><div class="lsent">${q.task}${q.big?`<div class="lnbig${kind==='math'?' lnnum':''}">${q.big}</div>`:''}</div>`);s.appendChild(box);
-  O.sayNow=plain(q.task+' '+(q.big||''));setTimeout(()=>{if(box.isConnected)O.say(O.sayNow);},D(400));
+  O.sayNow=plain(q.task+' '+(q.big||''));O.later(D(400),()=>{if(box.isConnected)O.say(O.sayNow);},'q');
   const finish=(ok,tries)=>{st.pp={d:C.dayNum(),k:kind};if(q.self)K.seen(st,'pp-write',q.k,true);C.record(sk,ok,tries===0,Date.now()-t0);C.done(sk);O.persist();const stars=ok?(tries?2:3):1;O.addGems(3+stars*2);T.record('ln-paper',stars);};
   const row=h('div','btnrow');box.appendChild(row);
   if(q.self){/* writing: a short self-check, then show a parent */

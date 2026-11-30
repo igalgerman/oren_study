@@ -107,4 +107,32 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.evaluate(()=>{window.OREN.showMap();});await sleep(900);
  const en=await p.evaluate(()=>{window.__fast=true;return window.__enSaid.slice();});
  ok('#1444 leaving the English listen task before its word plays: that word is not spoken on the next screen',en.length===0,JSON.stringify(en));
+ // #1444 he answers, then leaves before the next question comes: the quiz stops there (the next question is not drawn and its word does not play on the map)
+ const nx=await p.evaluate(async()=>{const O=window.OREN,sl=ms=>new Promise(r=>setTimeout(r,ms));window.__enSaid=[];window.__fast=false;let n=0;
+   window.TAL.quiz({id:'t1444b',title:'t',bg:'sea',back:()=>{},n:3,gen:()=>{const k='k'+(n++);return {pr:'x'+k,opts:['a','b'],ans:0,cls:'tx',play:()=>window.__enSaid.push(k),auto:1,key:k};}});
+   await sl(600);const first=window.__enSaid.slice();document.querySelector('#sTal .chs .chb').click();O.showMap();await sl(1600);
+   const r={first,after:window.__enSaid.slice(first.length),pr:(document.querySelector('#sTal .tqc')||{}).textContent||''};window.__fast=true;return r;});
+ ok('#1444 answered, then left before the next question: it is not drawn and its word does not play on the map',nx.first.length===1&&!nx.after.length&&nx.pr.includes(nx.first[0]),JSON.stringify(nx));
+ // #1444 the rhyme task: the word is asked, then each choice by itself (2.2 s, 3.5 s, 4.8 s later). He goes to the map within 1 s:
+ // none of the choices is spoken there, and the log has each dropped choice (its kind and the mission that asked for it)
+ const rh=await p.evaluate(async()=>{const O=window.OREN,T=window.TAL,sl=ms=>new Promise(r=>setTimeout(r,ms));O.showMap();window.__fast=false;window.__noAuto=false;await sl(50);
+   const said=[],o0=O.say,t0=Date.now();O.say=function(t){said.push(String(t));return o0.apply(this,arguments);};
+   T.ACT['read-rhyme'].run(()=>O.showMap());await sl(700);
+   const os=[...document.querySelectorAll('#sTal .chs .chb')].map(b=>b.textContent.trim()),asked=said.slice();
+   O.showMap();const n0=said.length;await sl(4800);O.say=o0;window.__fast=true;
+   return {os,asked,after:said.slice(n0),drop:O.evBuf().filter(e=>e.t>=t0&&e.k==='au'&&e.ev==='drop'&&e.why==='left').map(e=>({lk:e.lk,am:e.am}))};});
+ ok('#1444 rhyme task: the word is asked, he goes to the map within 1 s: none of its choices is spoken on the map',rh.os.length>=2&&rh.asked.some(t=>t.includes('מִתְחָרֵז'))&&!rh.after.some(t=>rh.os.includes(t)),JSON.stringify(rh));
+ ok('#1444 the log has each dropped choice: kind choice, asked by the rhyme task',rh.drop.filter(d=>d.lk==='choice'&&d.am==='read-rhyme').length===rh.os.length,JSON.stringify(rh.drop));
+ // #1444 every line said later goes through O.later (dropped once the screen changed): a bare setTimeout that speaks is listed (file:line)
+ { const fs=require('fs'),path=require('path'),dir=path.join(__dirname,'..');
+   const SPK=/\bsay\(|\.say\(|\.sayLang\(|\.play\(\)|\bsayW\(|\bvoice\(|\btalk\(|readEl\(|readSeq\(|\ben\(|\bhe\(|karaoke\(|rhySay\(|\.speak\(/;
+   /* guards that end with the screen: here() (O.sameScr), reading.js Q and help.js S (both cleared on every screen change), the health lock (it covers every screen) */
+   const ENDS=/\bhere\(\)|Q===me|S===st|H\.blocking\(\)/;
+   const bare=src=>{const bad=[];for(const [f,s] of Object.entries(src)){const re=/setTimeout\(\s*(?:\(\)\s*=>|function\s*\(\)\s*)/g;let m;
+     while((m=re.exec(s))){let j=m.index+11,d=1;while(j<s.length&&d>0){const c=s[j++];if('([{'.includes(c))d++;else if(')]}'.includes(c))d--;}const body=s.slice(m.index+11,j);
+       if(SPK.test(body)&&!ENDS.test(body))bad.push(f+':'+s.slice(0,m.index).split('\n').length);}}return bad;};
+   const src={};for(const f of fs.readdirSync(dir).filter(f=>f.endsWith('.js')).concat('core.html'))src[f]=fs.readFileSync(path.join(dir,f),'utf8');
+   const bad=bare(src);ok('#1444 no line is said later by a bare setTimeout (O.later drops it once he left the screen)',!bad.length,bad.join(' '));
+   const pl=bare({'x.js':'a();\nsetTimeout(()=>{if(card.isConnected)O.say(t);},D(400));\nO.later(D(400),()=>O.say(t),"q");'});
+   ok('#1444 checker: a planted bare delayed line fails, O.later passes',pl.length===1&&pl[0]==='x.js:2',pl.join(' '));}
  ok('no errors',!errs.length,errs.join('|'));await b.close();L.finish('voice-stop',res);})();

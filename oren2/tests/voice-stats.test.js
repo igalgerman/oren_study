@@ -364,6 +364,16 @@ const INIT = () => {
     await p.locator('#sPar .vbad button', { hasText: 'שליחה' }).click(); await sleep(300);
     const m3 = JSON.stringify(sent[1] || null), bare = x => x.replace(/[֑-ׇ]/g, '');
     ok('#1000 bad voice: the sent mark has ▫ for the parent\'s word, in the sentence and in the tapped words', sent.length === 2 && !m3.includes(OW) && !bare(m3).includes(bare(OW)) && /^יֵשׁ לִי ▫\.?$/.test(sent[1][0].t) && JSON.stringify(sent[1][0].w) === '["▫"]', m3);
+    // #1444 the audio log says what kind of line it was and which mission asked for it; a line that is dropped or cut is an event too (synthetic text only)
+    const K = await p.evaluate(async () => { const O = window.OREN, sl = ms => new Promise(r => setTimeout(r, ms)), t0 = Date.now(); O.showMap(); window.__fast = false; window.__noAuto = true; await sl(50);
+      O.evMission('t-ask'); O.hush(); O.sayAs('q', () => O.say('שְׁאֵלָה רִאשׁוֹנָה')); await sl(300);
+      O.later(200, () => O.say('בְּחִירָה'), 'choice'); O.setScreen('sTal', 'valley', O.showMap); await sl(400);
+      O.say('SLOW אִטִּי'); O.say('מְחַכֶּה'); await sl(80); O.hush(); await sl(50); O.showMap(); window.__noAuto = false;
+      return { ev: O.evBuf().filter(e => e.t >= t0 && e.k === 'au').map(e => ({ ev: e.ev, why: e.why, lk: e.lk, am: e.am, m: e.m })) }; });
+    const KE = K.ev;
+    ok('#1444 a line that plays: its kind and the mission that asked for it are on the audio event', KE.some(e => e.ev === 'play' && e.lk === 'q' && e.am === 't-ask'), JSON.stringify(KE));
+    ok('#1444 a line asked with O.later, the screen changed before it was due: not played, one drop event with its kind and asker', KE.some(e => e.ev === 'drop' && e.why === 'left' && e.lk === 'choice' && e.am === 't-ask') && !KE.some(e => e.ev === 'play' && e.lk === 'choice'), JSON.stringify(KE));
+    ok('#1444 hush: the line being said is one cut event, a waiting line one drop event', KE.some(e => e.ev === 'cut' && e.lk === 'line' && e.am === 't-ask') && KE.some(e => e.ev === 'drop' && e.why === 'hush' && e.lk === 'line'), JSON.stringify(KE));
     await ctx.close(); }
   await b.close();
   // #396: no code starts the browser's own speech directly; only browserSay (the offline fallback) may, once
