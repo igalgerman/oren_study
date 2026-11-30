@@ -10,7 +10,7 @@ const seg = (text, tone = 'plain', extra = {}) => ({ text, tone, ...extra })
 const unk = text => seg(text, 'unknown')
 const isN = x => typeof x === 'number' && Number.isFinite(x)
 const lowerFirst = s => String(s).toLowerCase()
-const FOLDS = [['needs', 'Needs you'], ['agents', 'Agents'], ['work', 'Work'], ['usage', 'Usage'], ['today', 'Today']]
+const FOLDS = [['needs', 'Needs you'], ['agents', 'Agents'], ['work', 'Work'], ['usage', 'Usage'], ['today', 'Today'], ['history', 'History']]
 const DEFAULT_OPEN = { agents: true }
 const PR_PILL = { review: ['in review', 'run'], ci: ['in CI', 'run'], merging: ['merging', 'done'], owner: ['owner OK', 'need'], draft: ['draft', 'quiet'],
   blocked: ['blocked', 'stuck'], conflict: ['conflict', 'stuck'], 'ci-red': ['CI red', 'stuck'] }
@@ -67,11 +67,11 @@ function agentRows(agents, lanes, b) {
     const m = AGENT_PILL[a && a.status], name = agentName(a), k = NAMED_ISSUE.exec(name), n = k ? k[1] || k[2] : null
     const url = n ? issueUrl(b, n) : null
     // #1233 PC check of #1361: a row without a link says why (a PC session whose name carries no issue number has nothing to open)
-    return { kind: 'agent', name, pill: m ? pill(m[0], m[1]) : pill('unknown', 'unknown'), rank: m ? m[2] : 4, where: 'this PC', title: '', url, nolink: url ? '' : n ? 'no repository address, so no link' : 'not tied to an issue, so no link' }
+    return { kind: 'agent', name, project: n && run.has(+n) ? run.get(+n).project || null : null, pill: m ? pill(m[0], m[1]) : pill('unknown', 'unknown'), rank: m ? m[2] : 4, where: 'this PC', title: '', url, nolink: url ? '' : n ? 'no repository address, so no link' : 'not tied to an issue, so no link' }
   })
   for (const n of lanes.issues || []) {
     const r = run.get(n)
-    rows.push({ kind: 'agent', name: `worker #${n}`, pill: pill('running', 'run'), rank: 0, where: 'cloud', title: cut(r && r.title, 48), url: link(r && (r.pr && r.pr.url || r.url)) || issueUrl(b, n), nolink: '' })
+    rows.push({ kind: 'agent', name: `worker #${n}`, project: (r && r.project) || null, pill: pill('running', 'run'), rank: 0, where: 'cloud', title: cut(r && r.title, 48), url: link(r && (r.pr && r.pr.url || r.url)) || issueUrl(b, n), nolink: '' })
   }
   return rows.map((r, i) => [r, i]).sort((a, b) => a[0].rank - b[0].rank || a[1] - b[1]).map(x => x[0])
 }
@@ -97,33 +97,37 @@ function healthOf(b) {
   return out
 }
 
+// #1413: agents are counted per project: a cloud lane or a PC agent named for an issue counts for the project of that issue (board.py `running[].project`);
+// a PC agent tied to no issue (or no known project) counts on the first row, the default project. A second project shows as its own row.
 function projectsOf(b, rows) {
-  const R = rows ? rows.filter(r => r.pill.tone === 'run').length : null, A = rows ? rows.length : null
   return (Array.isArray(b.projects) ? b.projects : []).map((p, i) => {
     const meta = [], first = i === 0
+    const mine = rows ? rows.filter(r => r.project === p.name || (first && !r.project)) : null
+    const R = mine ? mine.filter(r => r.pill.tone === 'run').length : null
     if (p.issues != null) meta.push(count(p.issues, 'issue'))
     else if (first) meta.push(unk('no issue data'))
     meta.push(count(p.prs ?? null, 'PR'))
+    if (rows == null) meta.push(unk('no agent data'))
+    else meta.push(seg(`${pl(mine.length, 'agent')}, ${R} running`, mine.length === 0 ? 'dim' : 'plain'))
     let pillv, tip = null
     if (first) {
-      if (rows == null) meta.push(unk('no agent data'))
-      else meta.push(seg(`${pl(A, 'agent')}, ${R} running`, A === 0 ? 'dim' : 'plain'))
       const q = b.owner_q
       if (isN(q) && q > 0) meta.push(seg(pl(q, 'question'), 'need', { bold: true }))
       if (isN(q) && q > 0) pillv = pill('needs you', 'need')
       else if (b.moving === 'red') {
         pillv = pill('stuck', 'stuck')
         const age = b.merged && isN(b.merged.last_age_s) ? `for ${Math.round(b.merged.last_age_s / 60)}m` : 'seen'
-        tip = `no merge ${age}, ${pl((b.prs || []).length, 'PR')} waiting`
+        const wait = (b.prs || []).filter(x => ['review', 'ci', 'merging'].includes(x.why)).map(x => `#${x.n}`)
+        tip = `no merge ${age}, ${pl((b.prs || []).length, 'PR')} waiting${wait.length ? ` (ready to merge: ${wait.slice(0, 5).join(', ')})` : ''}`
       } else if (R > 0) pillv = pill('running', 'run')
       else if (q == null && b.moving == null) pillv = pill('unknown', 'unknown')
       else pillv = pill('waiting', 'quiet')
-    } else pillv = p.prs == null ? pill('unknown', 'unknown') : pill('waiting', 'quiet')
+    } else pillv = p.prs == null ? pill('unknown', 'unknown') : R > 0 ? pill('running', 'run') : pill('waiting', 'quiet')
     return { name: String(p.name), kind: String(p.kind || ''), pill: pillv, mark: MARK[pillv.tone], tip, meta }
   })
 }
 
-function foldBodies(b, rows, now) {
+function foldBodies(b, rows, now, hist) {
   const head = text => ({ kind: 'sub', text })
   const none = text => ({ kind: 'none', text })
   // Needs you
@@ -135,7 +139,7 @@ function foldBodies(b, rows, now) {
   nBody.push(head('Alarms'))
   if (M == null) nBody.push({ kind: 'line', text: 'No alarm data.', tone: 'unknown' })
   else if (!M.length) nBody.push(none('No alarms.'))
-  else for (const a of M) nBody.push({ kind: 'alarm', mark: MARK.stuck, text: `Usage alarm ${lowerFirst(a.name)} is on`, since: a.since ? `since ${a.since}` : '' })
+  else for (const a of M) nBody.push(alarmRow(a, b))
   const needsSummary = [q == null ? unk('no question data') : seg(pl(q, 'question'), q === 0 ? 'dim' : 'need'), seg(', ', 'mute'),
     M == null ? unk('no alarm data') : seg(pl(M.length, 'alarm'), M.length ? 'stuck' : 'dim')]
   // Agents
@@ -165,6 +169,8 @@ function foldBodies(b, rows, now) {
   const meter = (label, pct, reset) => ({ kind: 'meter', label, pct, text: pct == null ? 'no data' : `${pct}%`, tone: pct == null ? 'unknown' : 'plain',
     reset: pct == null || !reset ? '' : `resets ${reset}`, resetTone: 'mute' })   // no reset time: no line (never a bare '?')
   const uBody = [meter('Claude 5 hours', five, u && u.five_h_reset), meter('Week', week, u && u.week_reset)]
+  if (u && isN(u.read_age_min)) uBody.push({ kind: 'line', text: u.read_age_min > 30 ? `These numbers were read at ${u.read_at_local}, ${u.read_age_min} min ago: they are old.` : `Numbers read at ${u.read_at_local}, ${u.read_age_min} min ago.`, tone: u.read_age_min > 30 ? 'need' : 'mute' })
+  else if (u) uBody.push({ kind: 'line', text: 'The time the numbers were read is not known.', tone: 'unknown' })
   const usageSummary = [five == null ? unk('5h no data') : seg(`5h ${five}%`), seg(', ', 'mute'), week == null ? unk('week no data') : seg(`week ${week}%`)]
   // Today
   const T = b.today, pair = k => T && Array.isArray(T[k]) && isN(T[k][0]) && isN(T[k][1]) ? T[k] : null
@@ -172,7 +178,19 @@ function foldBodies(b, rows, now) {
   const tBody = [head('Today, against yesterday'), stat('Merged PRs', 'merged'), stat('Runs started', 'started'), stat('Blocked', 'blocked'), stat('Tests failed', 'tests_failed')]
   const m = pair('merged')
   const todaySummary = m ? [seg(`${m[0]} merged`), seg(', ', 'mute'), seg(trend(m[0], m[1]), 'mute')] : [unk('no merge data')]
-  return { needs: [needsSummary, nBody], agents: [agentsSummary, aBody], work: [workSummary, wBody], usage: [usageSummary, uBody], today: [todaySummary, tBody] }
+  // History (#1413): closed by default; ‹ › buttons move back and forward by clicks; ui.hist = how many points back from the newest (0 = newest)
+  const H = Array.isArray(b.history) ? b.history : null
+  const hi = H && H.length ? Math.max(0, Math.min(H.length - 1, isN(hist) ? hist : 0)) : 0
+  const hBody = [head('Board history')], pt = H && H.length ? H[H.length - 1 - hi] : null
+  if (H == null) hBody.push({ kind: 'line', text: 'No history data.', tone: 'unknown' })
+  else if (!pt) hBody.push(none('No history yet.'))
+  else {
+    hBody.push({ kind: 'nav', text: `${pt.at_local}${hi === 0 ? ' (latest)' : ` (${hi} back)`}`, back: hi < H.length - 1, fwd: hi > 0 })
+    const f = (label, v, suffix = '') => hBody.push({ kind: 'line', text: `${label}: ${v == null ? 'no data' : v + suffix}`, tone: v == null ? 'unknown' : 'plain' })
+    f('Running', pt.running); f('Lanes allowed', pt.allowed); f('Open PRs', pt.prs); f('Week', pt.week, '%'); f('Alarms', pt.alarms); f('Merged that day', pt.merged_today)
+  }
+  const historySummary = H == null ? [unk('no history data')] : [seg(pl(H.length, 'point'), H.length ? 'plain' : 'dim')]
+  return { needs: [needsSummary, nBody], agents: [agentsSummary, aBody], work: [workSummary, wBody], usage: [usageSummary, uBody], today: [todaySummary, tBody], history: [historySummary, hBody] }
 }
 
 // #1233 owner round: the running tasks (cloud lanes) on the first screen: '#n title', a state pill, a link (the PR once there is one). Six rows, then 'N more running'.
@@ -189,6 +207,33 @@ function runningOf(b) {
   return { title: 'Running now', rows, more: r.length > 6 ? `${r.length - 6} more running` : '', note: '', tone: 'plain' }
 }
 
+// #1413: what each usage alarm means in plain words and what to do; the board never invents numbers, it adds the governor's own when it has them
+const ALARMS = {
+  OVERUSE: ['the week is on course to run out before it resets', 'lower governor_ceiling or park low-priority issues; nothing is stopped by this alarm itself'],
+  UNDERUSE: ['the week budget will be left over unused', 'add ready issues so more lanes can run'],
+  BEHIND: ['work is running slower than the week needs', 'add ready issues or more lanes'],
+  IDLE: ['some lanes are free while ready issues wait', 'check that the pass runs; issues parked on purpose or blocked do not count as ready'],
+  STOPPED: ['nothing is running while ready issues wait', 'check the governor line and the pass'],
+  STALE: ['the usage reading is old, so lanes hold or drop to the floor', 'check that the herdr panel is open and writing usage.json'],
+  'PLAN CHANGED': ['the usage buckets changed', 'nothing is needed, the governor re-plans by itself'] }
+function alarmRow(a, b) {
+  const [what, todo] = ALARMS[String(a.name).toUpperCase()] || ['an alarm is on', 'see the watchdog log']
+  const pl_ = b.plan && isN(b.plan.projected) && /^OVERUSE$/i.test(a.name) ? ` (week projected at ${b.plan.projected}% by the lane plan)` : ''
+  const diff = /^OVERUSE$/i.test(a.name) ? ' The lane plan can differ: it uses fixed estimates when the week moved less than 3 points in 6 hours, while this alarm used a measured burn.' : ''
+  const since = a.since ? `since ${a.since}${isN(a.age_min) ? ` (last sent ${a.age_min} min ago; it repeats every 3 h, so the cause may be older)` : ''}` : ''
+  return { kind: 'alarm', mark: MARK.stuck, text: `Usage alarm ${lowerFirst(a.name)} is on`, since: a.since ? `since ${a.since}` : '', what: `${what[0].toUpperCase()}${what.slice(1)}${pl_}.`,
+    detail: since, todo: `What to do: ${todo}.${diff}` }
+}
+// #1413: 'Lanes: 1 working of 2 allowed' + the governor's reason in plain words (its 'rule: x' part); null plan = unknown, said in words
+function lanesOf(b) {
+  const p = b.plan
+  if (!p) return { text: 'Lanes: no governor data', reason: '', tone: 'unknown' }
+  const busy = isN(p.busy) ? p.busy : null
+  const rule = (String(p.reason || '').match(/rule:\s*([^|]+)/) || [])[1]
+  const why = p.stop ? 'Why: the governor has stopped new work (usage limit).' : rule ? `Why: ${rule.trim()}.` : p.reason ? `Why: ${cut(p.reason, 90)}` : ''
+  return { text: `Lanes: ${busy == null ? 'unknown' : busy} working of ${p.allowed} allowed`, reason: why + (isN(p.projected) ? ` Week projected at ${p.projected}%.` : ''), tone: busy == null ? 'unknown' : 'plain' }
+}
+
 const ageMin = (now, at) => Math.round((now - at) / 60)
 
 export function layout(board, now = Date.now() / 1000, agents = null, ui = null) {
@@ -196,7 +241,7 @@ export function layout(board, now = Date.now() / 1000, agents = null, ui = null)
   const sections = (hidden) => FOLDS.map(([id, title]) => ({ id, title, shown: !hidden[id], mark: hidden[id] ? '' : '✓' }))
   const hidden = ui && ui.hidden && typeof ui.hidden === 'object' ? ui.hidden : {}
   const openUi = ui && ui.open && typeof ui.open === 'object' ? ui.open : {}
-  const base = { header, health: [], running: null, projects: [], folds: [], sections: sections(hidden) }
+  const base = { header, health: [], lanes: null, running: null, projects: [], folds: [], sections: sections(hidden) }
   const b = board && typeof board === 'object' && !Array.isArray(board) && isN(board.at) ? board : null
   if (!b) return { ...base, view: 'missing', headline: { text: 'No board data yet', tone: 'unknown', answer: null }, footer: { text: 'No data file', tone: 'mute', icon: 'clock' } }
   if (now - b.at > STALE_S) {
@@ -204,8 +249,8 @@ export function layout(board, now = Date.now() / 1000, agents = null, ui = null)
       footer: { text: `${typeof b.at_local === 'string' ? `Data from ${b.at_local}` : 'Data time unknown'}, ${ageMin(now, b.at)} min old`, tone: 'need', icon: 'clock' } }
   }
   const rows = agentRows(agents, b.lanes, b)
-  const bodies = foldBodies(b, rows, now)
+  const bodies = foldBodies(b, rows, now, ui && ui.hist)
   const folds = FOLDS.filter(([id]) => !hidden[id]).map(([id, title]) => ({ id, title, summary: bodies[id][0], body: bodies[id][1], open: id in openUi ? !!openUi[id] : !!DEFAULT_OPEN[id] }))
-  return { ...base, view: 'fresh', headline: headlineOf(b), health: healthOf(b), running: runningOf(b), projects: projectsOf(b, rows), folds,
-    footer: { text: `${typeof b.at_local === 'string' ? `Data from ${b.at_local}` : 'Data time unknown'}, local files`, tone: 'mute', icon: 'clock' } }
+  return { ...base, view: 'fresh', headline: headlineOf(b), health: healthOf(b), lanes: lanesOf(b), running: runningOf(b), projects: projectsOf(b, rows), folds,
+    footer: { text: `${typeof b.at_local === 'string' ? `Data from ${b.at_local}` : 'Data time unknown'}, ${Math.max(0, ageMin(now, b.at))} min ago, local files`, tone: 'mute', icon: 'clock' } }
 }
