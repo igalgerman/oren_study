@@ -1,8 +1,10 @@
 # orchestrator state (rolling handoff, #923)
 
-## FROZEN 29 Nov ~21:35 (read first)
-- Week 22% > 21% limit: runner.py --freeze done (marker .runs/frozen). Unfreeze only with the owner's yes. No automatic unfreeze or reminder set.
-- Open for owner: #815 DEPLOY_ENABLED=1 (PR #1235), #1300 console 403, merge OK PR #1283. #1219/PR #1295 held. #1233 and #1038 were started before the freeze.
+## READ FIRST (saved 30 Nov ~05:35)
+- Unfrozen 05:27 (owner). 1 lane UNTIL WEEK RESET (override.json). Owner: re-freeze above 25% but tell him BEFORE; goal is to keep working, find a way. Week 22%.
+- Watch: herdr window `weekwatch` (tools/runner/.runs/week_watch.py) warns at 24% and freezes above 25%. FIRST ACT after restart: `hc ls` must show weekwatch (it was started from the old orchestrator); missing = `hc run --bg --name weekwatch --cwd C:\work\Oren_study C:/Users/97254/miniforge3/python.exe tools/runner/.runs/week_watch.py`.
+- Owner said fix #1300: executor TASK 68; TASK 69 = usage before/after Ultra.
+- Open for owner: #815 DEPLOY_ENABLED=1 (PR #1235), merge OK PR #1283. #1219/PR #1295 held (week tight). Inbox batched #1318, #1319.
 
 ## Lane limit (updated 18:12, 29 Nov)
 - Owner said yes (via inspector): 1 lane until Mon 30 Nov 08:00 Israel; set 18:12 (override.json). Freeze step cancelled. Re-freeze rules unchanged.
