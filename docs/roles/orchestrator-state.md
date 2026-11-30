@@ -6,6 +6,9 @@
 - #1410 filed (idle alarm reports 'later' issues). #1408 fix started. #683 waits for a new TEST: PASS.
 - Executor refresh still refused (busy). Orchestrator usage alarm: short turns.
 
+## To do 2026-12-01 08:03
+- Check #1333's 24 h result; if it passed, remove 'blocked' from #1337 and add 'ready-for-agent' (session cron 46b6862a dies on restart: re-create it).
+
 ## Current (2026-11-30 09:35) read this first
 - HANDOFF ~13:15: #1341/PR 1394, #1395, #1364, #1390 merged. Owner: keep PR 1367 and 1391 (done, do not re-ask); no owner question open from me.
 - Running via passes: #1400, #683, #1325 and others (governor 1 lane). Intake window intake-1400 opened. Batches: #1392 (merge-OK), #1398 (inbox).
