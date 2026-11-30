@@ -1,217 +1,82 @@
-"""#1460 API credit review lane: ONE read-only Opus reviewer through the Agent SDK with an Anthropic API key, until the credit is used up.
-
-How it plugs in (runner.py, review round): `review(...)` is tried first. It returns (comment, VERDICT line) for a COMPLETE review, or
-None = "do it the normal way on the plan" (lane off, key missing, credit used up, any incomplete run). The caller never treats None as a
-failure: the same review round simply runs the old reviewer. Nothing here is read by the usage governor (no pacing, no limit).
-
-Rules (issue #1460 Acceptance):
-- Off unless config `[api_credit] enabled = true` AND `autoreload_off_confirmed = true` (the owner's word that auto-reload is off) AND a key file exists.
-- The key file is the one of #1352: %USERPROFILE%\\.oren\\anthropic_key (override: env OREN_API_KEY_FILE). The key goes ONLY into the env of the
-  one SDK call (`ClaudeAgentOptions.env`); never os.environ, never a log, ledger, comment or commit. The reviewer may not Read the key file
-  (`read_deny`), and every copy of the key in its text becomes *** (`mask`) before the runner saves or posts it (the repo is public).
-- One review at a time: runner.api_review holds the lock `api-credit` (busy -> that review runs the normal way on the plan).
-- Credit used up (the API answers a billing error) -> `used_up` is recorded, the partial text is thrown away (never a pass or a fail), and the
-  caller runs the review the normal way. After `retry_minutes` ONE new try is made, so a later grant starts the lane again by itself.
-- A key that is expired, revoked or invalid (authentication error, or past config `key_expires`) is NOT the credit case: the review runs the normal
-  way on the plan, the lane stays off until the key file changes, and ONE owner alert says the key needs renewing (a different text from "credit used up", which sends none).
-- Budget limit per run (`max_budget_usd`); one ledger line per run in `.runs/api_credit_ledger.jsonl`.
-Run the tests: python3 tools/runner/test_api_credit.py"""
-import asyncio, json, os, re, time
-from datetime import date
+"""#1352 monthly API credit for small background model jobs. OFF by default (config.toml [api_credit] enabled = false).
+When on, the named tool-less jobs (config `jobs`, e.g. ai_governor) call the Messages API directly with the key (the subscriber credit does NOT
+cover Claude Code / `claude -p`, so no CLI is used); the key goes only in that request's header (never os.environ, never logged). Spend (estimated from token usage) is logged in .runs/api_credit.json. No stop at a
+share of `monthly_usd`: jobs use the key until the API refuses or the call fails (any error, timeout, bad reply), then `ask()` returns None and the caller runs
+its normal subscription path. `monthly_usd` is only for the unused alert. `unused_alert()` -> text once when the credit looks
+unused with < 7 days left in the cycle (`cycle_day` = day of month the credit renews). Claiming the credit / creating the key stay owner steps."""
+import json, os, time
 from pathlib import Path
+import runner as R
 
-HERE = Path(__file__).resolve().parent
-RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
-KEY_ENV = "ANTHROPIC_API_KEY"
-KEY_FILE_ENV = "OREN_API_KEY_FILE"                      # same name as #1352
-DEFAULTS = {"enabled": False, "autoreload_off_confirmed": False, "max_budget_usd": 3.0, "max_turns": 60, "retry_minutes": 60, "timeout_s": 3600, "key_expires": ""}
-# read-only: reads, searches, `gh ... view|diff`, git reads; nothing that writes or merges (the runner posts the comment itself)
-TOOLS = ["Read", "Glob", "Grep", "Skill", "Bash(gh pr view:*)", "Bash(gh pr diff:*)", "Bash(gh issue view:*)", "Bash(python3 tools/runner/view.py:*)",
-         "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)"]
-DENY = ["Bash(gh pr merge:*)", "Bash(gh pr comment:*)", "Bash(gh pr review:*)", "Bash(gh issue comment:*)", "Bash(gh api:*)", "Edit", "Write"]
-CREDIT_RE = re.compile(r"credit balance is too low|billing[_ ]error|insufficient[_ ]credit|out of credit|purchase credits", re.I)
-KEY_RE = re.compile(r"invalid[ _]x-api-key|invalid api[ _-]?key|authentication[_ ](error|failed)|api key[^.\n]{0,30}(expired|revoked|disabled)|(expired|revoked) api key|\b401\b", re.I)
-VERDICT_RE = re.compile(r"^\s*VERDICT:\s*\S+.*$", re.M)
+STATE = "api_credit.json"
+KEYFILE = Path(os.environ.get("OREN_API_KEY_FILE") or Path.home() / ".oren" / "anthropic_key")   # outside the repo
 
-def settings(cfg):
-    """The `[api_credit]` table of config.toml over the defaults."""
-    out = dict(DEFAULTS); out.update((cfg or {}).get("api_credit") or {})
-    return out
+def conf(): return R.CFG.get("api_credit") or {}
+def enabled(job): c = conf(); return bool(c.get("enabled", False)) and job in (c.get("jobs") or [])
 
-def key_file(env=None):
-    env = os.environ if env is None else env
-    p = env.get(KEY_FILE_ENV)
-    return Path(p) if p else Path(env.get("USERPROFILE") or Path.home()) / ".oren" / "anthropic_key"
+def cycle_start(now, day):
+    """Epoch of the last cycle start (local midnight of `day`, clamped to 1..28)."""
+    day = max(1, min(28, int(day or 1))); t = time.localtime(now)
+    y, m = t.tm_year, t.tm_mon
+    if t.tm_mday < day: m, y = (12, y - 1) if m == 1 else (m - 1, y)
+    return time.mktime((y, m, day, 0, 0, 0, 0, 0, -1))
 
-def read_key(path):
-    """The key text, or '' when the file is missing or empty. Never logged."""
-    try: return Path(path).read_text(encoding="utf-8").strip()
-    except OSError: return ""
-
-def _state_path(runs=None): return Path(runs or RUNS) / "api_credit.json"
-
-def load_state(runs=None):
-    try: d = json.loads(_state_path(runs).read_text(encoding="utf-8"))
+def _load():
+    try: d = json.loads((R.RUNS / STATE).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
     except (OSError, ValueError): return {}
-    return d if isinstance(d, dict) else {}
 
-def save_state(st, runs=None):
-    try:
-        p = _state_path(runs); p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(st), encoding="utf-8"); os.replace(tmp, p)
+def _save(d):
+    try: (R.RUNS).mkdir(parents=True, exist_ok=True); (R.RUNS / STATE).write_text(json.dumps(d), encoding="utf-8")
     except OSError: pass
 
-def off_reason(cfg, env=None):
-    """'' when the lane may run, else the reason it is off (config, owner confirmation, key)."""
-    s = settings(cfg)
-    if not s["enabled"]: return "switched off (config api_credit.enabled)"
-    if not s["autoreload_off_confirmed"]: return "owner has not confirmed that auto-reload is off"
-    if not read_key(key_file(env)): return "no key file"
-    return ""
+def spent(now=None):
+    """USD spent in the current cycle (local log only)."""
+    now = now or time.time(); s = cycle_start(now, conf().get("cycle_day", 1))
+    return sum(float(e.get("usd") or 0) for e in _load().get("calls", []) if e.get("at", 0) >= s)
 
-def cooling(cfg, now=None, runs=None):
-    """True while the last 'credit used up' answer is younger than retry_minutes (the normal way runs meanwhile)."""
-    at = load_state(runs).get("used_up_at")
-    return bool(at) and (now if now is not None else time.time()) - float(at) < settings(cfg)["retry_minutes"] * 60
+def allowed(job, now=None):
+    """The job is listed, the switch is on and the owner has confirmed auto-reload is off (no spend cap here: the API refusing ends it)."""
+    c = conf()
+    return enabled(job) and bool(c.get("owner_confirmed_no_autoreload", False))
 
-def is_credit_error(text="", error=None):
-    return error == "billing_error" or bool(CREDIT_RE.search(text or ""))
-
-def is_key_error(text="", error=None, status=None):
-    """Expired / revoked / invalid key: the API's authentication error (never the billing one)."""
-    return error == "authentication_failed" or status == 401 or bool(KEY_RE.search(text or ""))
-
-def key_expired(cfg, today=None):
-    """True from the day AFTER config `key_expires` (YYYY-MM-DD, the owner's own expiry date for the key); an unreadable date counts as none."""
-    try: return (today or date.today()) > date.fromisoformat(str(settings(cfg)["key_expires"]).strip())
-    except ValueError: return False
-
-def key_mark(env=None):
-    """Changes when the owner saves a new key file (mtime + size); never the key itself."""
-    try: st = key_file(env).stat(); return f"{st.st_mtime_ns}:{st.st_size}"
+def _key():
+    try: return KEYFILE.read_text(encoding="utf-8").strip()
     except OSError: return ""
 
-ALERT = ("API credit review lane: the API key is expired, revoked or invalid. Reviews run on the plan meanwhile. "
-         "Renew it in the Anthropic console and save it in the key file ({path}); the lane starts again by itself. "
-         "(מפתח ה-API של סבב הביקורת פג, בוטל או לא תקין. הביקורות רצות על התוכנית. צריך לחדש את המפתח ולשמור אותו בקובץ.)")
+MODELS = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5"}
+URL = "https://api.anthropic.com/v1/messages"
+POST = None      # tests swap in a fake: (url, headers, body_dict, timeout) -> response dict; default = urllib
 
-def ledger(row, runs=None):
-    """One line per run. Numbers and words only; the key is never part of a row."""
-    try:
-        p = Path(runs or RUNS) / "api_credit_ledger.jsonl"; p.parent.mkdir(parents=True, exist_ok=True)
-        with open(p, "a", encoding="utf-8") as f: f.write(json.dumps(row) + "\n")
-    except OSError: pass
+def _post(url, headers, body, timeout):
+    import urllib.request
+    req = urllib.request.Request(url, json.dumps(body).encode(), headers, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as r: return json.loads(r.read().decode("utf-8"))
 
-async def _sdk_query(prompt, options):
-    """The real SDK stream; tests pass their own `query_fn` with the same shape."""
-    from claude_agent_sdk import query
-    async for m in query(prompt=prompt, options=options): yield m
+# per-million-token USD price for the local spend log only (an estimate; nothing stops on it)
+PRICE = {"haiku": (1.0, 5.0), "sonnet": (3.0, 15.0), "opus": (5.0, 25.0)}
 
-def read_deny(path):
-    """A Read deny rule for the key file (Claude Code rule paths: '//' = absolute; Windows C:\\x\\y -> //c/x/y). Covers Grep/Glob too."""
-    s = str(path).replace("\\", "/")
-    if re.match(r"^[A-Za-z]:/", s): s = "/" + s[0].lower() + s[2:]
-    elif not s.startswith("/"): s = Path(path).absolute().as_posix()
-    return f"Read(/{s})"
+def ask(job, prompt, model="sonnet", timeout=180, max_tokens=2000, now=None):
+    """Direct Messages API call (NOT Claude Code: the subscriber credit does not cover it). -> text, or None when off / no key /
+    the API refuses or fails (the caller then runs its normal path). No tools: only for jobs that need none."""
+    now = now or time.time(); key = _key() if allowed(job, now) else ""
+    if not key: return None
+    body = {"model": MODELS.get(model, model), "max_tokens": max_tokens, "messages": [{"role": "user", "content": prompt}]}
+    try: d = (POST or _post)(URL, {"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"}, body, timeout)
+    except Exception: d = None            # key only in this request's header; the error text is not kept (it could echo a header)
+    if not isinstance(d, dict) or d.get("type") == "error" or not d.get("content"):
+        st = _load(); st["calls"] = (st.get("calls", []) + [{"at": now, "job": job, "usd": 0, "refused": True}])[-2000:]; _save(st); return None
+    u = d.get("usage") or {}; pi, po = PRICE.get(model, (5.0, 25.0))
+    usd = (u.get("input_tokens", 0) * pi + u.get("output_tokens", 0) * po) / 1e6
+    st = _load(); st["calls"] = (st.get("calls", []) + [{"at": now, "job": job, "usd": round(usd, 4), "refused": False}])[-2000:]; _save(st)
+    return "".join(b.get("text", "") for b in d["content"] if isinstance(b, dict))
 
-def mask(text, key):
-    """The key never leaves in the reviewer's text (comment, review{rnd}.out, VERDICT line): every copy becomes ***."""
-    return text.replace(key, "***") if key and text else text
-
-def _options(cwd, model, effort, key, s, env=None):
-    from claude_agent_sdk import ClaudeAgentOptions
-    return ClaudeAgentOptions(model=model, effort=effort, cwd=str(cwd), allowed_tools=TOOLS, disallowed_tools=DENY + [read_deny(key_file(env))],
-                              permission_mode="dontAsk", setting_sources=["user", "project"], max_budget_usd=float(s["max_budget_usd"]),
-                              max_turns=int(s["max_turns"]), env={KEY_ENV: key})
-
-async def _collect(stream):
-    """-> dict(status ok|credit|incomplete|error, text, cost, turns). A partial text is never returned for credit / incomplete."""
-    texts, err, res = [], None, None
-    async for m in stream:
-        name = type(m).__name__
-        if name == "AssistantMessage":
-            err = err or getattr(m, "error", None)
-            texts += [getattr(b, "text", "") for b in getattr(m, "content", []) if hasattr(b, "text")]
-        elif name == "ResultMessage": res = m
-    cost = getattr(res, "total_cost_usd", None); turns = getattr(res, "num_turns", None)
-    final = (getattr(res, "result", None) or "") if res is not None else ""
-    blob = " ".join([final, *texts[-1:], *(getattr(res, "errors", None) or [])])
-    failed = res is None or getattr(res, "is_error", False) or bool(err)        # a finished review that merely MENTIONS billing or a 401 is never an error
-    if not failed: blob, err = "", None
-    if not is_credit_error(blob, err) and is_key_error(blob, err, getattr(res, "api_error_status", None)):
-        return {"status": "key", "text": "", "cost": cost, "turns": turns}                                    # expired / revoked / invalid key
-    if is_credit_error(blob, err): return {"status": "credit", "text": "", "cost": cost, "turns": turns}     # partial result discarded
-    if res is None or getattr(res, "is_error", False) or err: return {"status": "error", "text": "", "cost": cost, "turns": turns}
-    text = final or (texts[-1] if texts else "")
-    if not VERDICT_RE.search(text): return {"status": "incomplete", "text": "", "cost": cost, "turns": turns}   # budget / turn limit: no verdict
-    return {"status": "ok", "text": text, "cost": cost, "turns": turns}
-
-def run_once(prompt, cwd, model, effort, key, s, query_fn=None, env=None):
-    """One SDK review run -> {status, text, cost, turns}; the key is masked in the text. Any exception is an 'error' (or 'credit' when its text says so); never raises."""
-    try:
-        stream = (query_fn or _sdk_query)(prompt, None if query_fn else _options(cwd, model, effort, key, s, env))
-        r = asyncio.run(asyncio.wait_for(_collect(stream), timeout=float(s["timeout_s"])))
-        r["text"] = mask(r["text"], key); return r
-    except Exception as e:
-        msg = str(e).replace(key, "***") if key else str(e)
-        return {"status": "credit" if is_credit_error(msg) else "key" if is_key_error(msg) else "error", "text": "", "cost": None, "turns": None, "note": msg[:200]}
-
-def review(n, pr, prompt, cwd, model, effort, cfg, env=None, now=None, runs=None, query_fn=None, log=lambda m: None, alert=None, today=None):
-    """Try the API credit lane for one review round. -> (comment, VERDICT line) for a complete review, else None = run the normal way on the plan."""
-    why = off_reason(cfg, env)
-    if why: return None
-    t = now if now is not None else time.time()
-    st = load_state(runs); mark = key_mark(env)
-    def tell():                                                       # ONE owner alert per bad key (a new key file clears it)
-        if st.get("alerted") == mark: return
-        st["alerted"] = mark; save_state(st, runs)
-        try: (alert or (lambda m: None))(ALERT.format(path=key_file(env)))
-        except Exception: pass
-    if key_expired(cfg, today):
-        log(f"[api_credit] #{n}: key past key_expires; this review runs the normal way on the plan"); tell(); return None
-    if st.get("key_bad") and st["key_bad"] == mark: return None       # the same bad key: no call until the file changes
-    if cooling(cfg, t, runs): return None
-    s = settings(cfg); key = read_key(key_file(env))
-    r = run_once(prompt, cwd, model, effort, key, s, query_fn, env)
-    row = {"ts": int(t), "issue": n, "pr": pr, "model": model, "effort": effort, "status": r["status"], "cost_usd": r.get("cost"),
-           "turns": r.get("turns"), "budget_usd": s["max_budget_usd"]}
-    ledger(row, runs)
-    if r["status"] == "credit":
-        st = load_state(runs); st["used_up_at"] = int(t); st["used_up_count"] = int(st.get("used_up_count", 0)) + 1; save_state(st, runs)
-        log(f"[api_credit] #{n}: credit used up; this review runs the normal way on the plan")
-        return None
-    if r["status"] == "key":
-        st = load_state(runs); st["key_bad"] = mark; save_state(st, runs); tell()
-        log(f"[api_credit] #{n}: key expired, revoked or invalid; this review runs the normal way on the plan")
-        return None
-    if r["status"] != "ok":
-        log(f"[api_credit] #{n}: {r['status']}; this review runs the normal way on the plan")
-        return None
-    st = load_state(runs)
-    if st.get("used_up_at") or st.get("key_bad"): st.pop("used_up_at", None); st.pop("key_bad", None); save_state(st, runs)   # the lane works again (a new grant / a new key)
-    line = VERDICT_RE.findall(r["text"])[-1].strip()
-    return r["text"], line
-
-def compare(pairs, cfg, env=None, runs=None, query_fn=None, out=print, old_verdict=None):
-    """Acceptance 'compared with the current reviewer on a few already reviewed PRs': for each (issue, pr) run the lane read-only and print its
-    VERDICT line next to the PR's last recorded one. Prints colours only, posts NOTHING to GitHub, bypasses the cool-down (and says so when the lane is off)."""
-    import runner
-    why = off_reason(cfg, env)
-    if why: out(f"api_credit compare: lane off ({why})"); return []
-    s = settings(cfg); key = read_key(key_file(env)); res = []
-    for n, pr in pairs:
-        model, effort = runner.floors("reviewer", None, None, ())
-        r = run_once(runner.api_review_prompt(n, pr, ""), cfg.get("main_checkout", "."), model, effort, key, s, query_fn, env)
-        ledger({"ts": int(time.time()), "issue": n, "pr": pr, "model": model, "status": r["status"], "cost_usd": r.get("cost"), "turns": r.get("turns"),
-                "budget_usd": s["max_budget_usd"], "compare": True}, runs)
-        new = (VERDICT_RE.findall(r["text"]) or ["(no complete verdict: " + r["status"] + ")"])[-1].strip()
-        old = (old_verdict or (lambda p: runner.remote.review_status(p)["line"]))(pr) or "(none recorded)"
-        out(f"#{n} PR {pr}: api={new} | current={old} | {'SAME' if new.split()[:2] == old.split()[:2] else 'DIFFERENT'}"); res.append((n, pr, new, old))
-    return res
-
-if __name__ == "__main__":      # python3 tools/runner/api_credit.py compare <issue>:<pr> ...   (run it on the PC that holds the key)
-    import sys; sys.path.insert(0, str(HERE))
-    if len(sys.argv) > 2 and sys.argv[1] == "compare":
-        import runner
-        compare([tuple(int(x) for x in a.split(":")) for a in sys.argv[2:]], runner.CFG)
-    else: print(__doc__)
+def unused_alert(now=None):
+    """-> text (once per cycle) when enabled, under 7 days left in the cycle and under 10% spent; else None."""
+    c = conf(); now = now or time.time()
+    if not c.get("enabled", False) or float(c.get("monthly_usd") or 0) <= 0: return None
+    s = cycle_start(now, c.get("cycle_day", 1)); nxt = cycle_start(s + 33 * 86400, c.get("cycle_day", 1))
+    if (nxt - now) / 86400.0 >= 7 or spent(now) >= float(c["monthly_usd"]) * 0.1: return None
+    st = _load()
+    if st.get("alerted_cycle") == s: return None
+    st["alerted_cycle"] = s; _save(st)
+    return f"API credit looks unused: {spent(now):.2f} of {float(c['monthly_usd']):.0f} USD spent, {int((nxt - now) / 86400)} days left in the cycle"

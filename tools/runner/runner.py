@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, api_credit   # api_credit: #1460 API credit review lane; pcload: #293 PC load watch; tester: #618
+import mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review   # credit_review: #1460 API credit review lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
@@ -2495,17 +2495,17 @@ def api_review(n, pr, round1, model, effort, d, log, query_fn=None, alert=None):
     """#1460: one review round on the API credit lane -> (comment, VERDICT line), or None = run the normal way on the plan (lane off, credit used up,
     any incomplete run, another API review running: one at a time). The comment goes on the PR only here, after a complete verdict."""
     try:
-        with FileLock("api-credit", note=f"#{n} API review"):        # lanes run in parallel (threads or terminals): one API reviewer at a time
-            got = api_credit.review(n, pr, api_review_prompt(n, pr, round1), CFG.get("main_checkout", "."), model, effort, CFG, runs=RUNS,
+        with FileLock("credit-review", note=f"#{n} API review"):        # lanes run in parallel (threads or terminals): one API reviewer at a time
+            got = credit_review.review(n, pr, api_review_prompt(n, pr, round1), CFG.get("main_checkout", "."), model, effort, CFG, runs=RUNS,
                                     query_fn=query_fn, log=lambda m: log_to(log, m), alert=alert or owner_push)
     except Blocked:
-        log_to(log, f"[api_credit] #{n}: another API review runs (one at a time); this review runs the normal way on the plan"); return None
+        log_to(log, f"[credit_review] #{n}: another API review runs (one at a time); this review runs the normal way on the plan"); return None
     if got is None: return None
     text, line = got
     try:
         f = Path(d) / "api_review_comment.md"; f.write_text(redact(text), encoding="utf-8")
         run(["gh", "pr", "comment", str(pr), "--repo", cur_repo(), "--body-file", str(f)], log=log)
-    except OSError as e: log_to(log, f"[api_credit] #{n}: could not post the comment: {e!r}")
+    except OSError as e: log_to(log, f"[credit_review] #{n}: could not post the comment: {e!r}")
     return text, line
 
 REVIEW_START_RETRY_S = (60, 300)                   # #322: waits before the 2nd and 3rd cloud reviewer start

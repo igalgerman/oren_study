@@ -1,187 +1,44 @@
-"""#1460 API credit review lane: off switch, used-up fallback, restart, key handling, budget, ledger. Run: python3 tools/runner/test_api_credit.py"""
-import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-apicredit-"); os.environ["OREN_TEST"] = "1"
-import fakegh; fakegh.install()                       # #1161: never the real gh
-import json, re
-from pathlib import Path
-from types import SimpleNamespace as NS
+"""#1352 monthly API credit (direct API calls, never claude -p): off switch, owner gate, key only in the request header, refusal fallback, alert. Run: python3 tools/runner/test_api_credit.py"""
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+os.environ["OREN_TEST"] = "1"
+kf = os.path.join(tempfile.mkdtemp(), "key"); open(kf, "w").write("sk-test-123\n"); os.environ["OREN_API_KEY_FILE"] = kf
+import json, sys, time
+sys.argv.append("--dry-run")
+import runner as R
 import api_credit as A
+import ai_governor as G
 
-KEY = "sk-ant-test-SECRET-123"
-tmp = Path(tempfile.mkdtemp(prefix="apic-"))
-kf = tmp / "anthropic_key"; kf.write_text(KEY + "\n", encoding="utf-8")
-ENV = {"OREN_API_KEY_FILE": str(kf)}
-ON = {"api_credit": {"enabled": True, "autoreload_off_confirmed": True, "retry_minutes": 60, "max_budget_usd": 2.5}}
-T0 = 1_800_000_000
-GOOD = "Looks fine.\nTEST: T1\nVERDICT: PASS"
+NOW = time.mktime((2026, 11, 20, 12, 0, 0, 0, 0, -1))
+sent = []; reply = {"type": "message", "content": [{"type": "text", "text": "ANS"}], "usage": {"input_tokens": 1000, "output_tokens": 500}}
+def fake(url, headers, body, timeout):
+    sent.append((url, headers, body))
+    if isinstance(reply, Exception): raise reply
+    return reply
+A.POST = fake
+def cfg(**k): R.CFG["api_credit"] = {"enabled": True, "jobs": ["ai_governor"], "monthly_usd": 10, "cycle_day": 1, "owner_confirmed_no_autoreload": True, **k}
+def reset(): sent.clear(); A._save({})
 
-def runs(): return tempfile.mkdtemp(prefix="apic-runs-", dir=tmp)
-def rows(r):
-    p = Path(r) / "api_credit_ledger.jsonl"
-    return [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []
-
-# fake SDK streams (same message class names the collector looks at)
-class AssistantMessage:
-    def __init__(s, text="", error=None): s.content = [NS(text=text)] if text else []; s.error = error
-class ResultMessage:
-    def __init__(s, result="", is_error=False, cost=0.4, turns=7, errors=None): s.result, s.is_error, s.total_cost_usd, s.num_turns, s.errors = result, is_error, cost, turns, errors
-def stream(*msgs, boom=None):
-    calls = []
-    async def q(prompt, options):
-        calls.append((prompt, options))
-        for m in msgs: yield m
-        if boom: raise boom
-    q.calls = calls
-    return q
-
-def go(q, r, now=T0, cfg=ON, env=ENV):
-    return A.review(1460, 5, "PROMPT", ".", "opus", "high", cfg, env=env, now=now, runs=r, query_fn=q)
-
-# 1. switch off: nothing is called, nothing is written (config off / owner has not confirmed auto-reload / no key)
-for cfg, env, why in [({}, ENV, "config api_credit.enabled"),
-                      ({"api_credit": {"enabled": True}}, ENV, "auto-reload"),
-                      (ON, {"OREN_API_KEY_FILE": str(tmp / "nokey")}, "no key file")]:
-    r = runs(); q = stream(AssistantMessage(GOOD), ResultMessage(GOOD))
-    assert go(q, r, cfg=cfg, env=env) is None and not q.calls and not rows(r), (cfg, env)
-    assert why in A.off_reason(cfg, env), A.off_reason(cfg, env)
-assert A.off_reason(ON, ENV) == ""
-
-# 2. a complete review comes back as (comment, VERDICT line); one ledger line; the key only in the call's env, never in state/ledger/os.environ
-r = runs(); q = stream(AssistantMessage("part"), ResultMessage(GOOD))
-assert go(q, r) == (GOOD, "VERDICT: PASS")
-assert os.environ.get(A.KEY_ENV) is None and KEY not in json.dumps(os.environ.copy().values().__repr__())
-assert len(rows(r)) == 1 and rows(r)[0]["status"] == "ok" and rows(r)[0]["issue"] == 1460 and rows(r)[0]["cost_usd"] == 0.4, rows(r)
-assert KEY not in (Path(r) / "api_credit_ledger.jsonl").read_text(encoding="utf-8")
-assert not A.cooling(ON, T0 + 1, r)                                        # a good run never starts the cool-down
-
-# 3. the SDK call itself: read-only tools, Opus + the run's effort, budget limit per run, key in the options env only, no merge/comment tools
-opts = A._options(".", "opus", "high", KEY, A.settings(ON))
-assert opts.model == "opus" and opts.effort == "high" and opts.max_budget_usd == 2.5 and opts.env == {A.KEY_ENV: KEY}, opts
-assert opts.permission_mode == "dontAsk" and not {"Edit", "Write"} & set(opts.allowed_tools)
-assert not [t for t in opts.allowed_tools if re.match(r"Bash\((gh pr (merge|comment|review)|gh api|gh issue comment)", t)], opts.allowed_tools
-assert "Bash(gh pr merge:*)" in opts.disallowed_tools and "Bash(gh pr comment:*)" in opts.disallowed_tools
-# the reviewer may not Read the key file (it reads untrusted PR text): an absolute-path deny rule (Windows C:\ -> //c/), also for the env override
-assert A.read_deny(r"C:\Users\97254\.oren\anthropic_key") == "Read(//c/Users/97254/.oren/anthropic_key)"
-assert A.read_deny("/home/u/.oren/anthropic_key") == "Read(//home/u/.oren/anthropic_key)"
-assert A.read_deny(kf) in A._options(".", "opus", "high", KEY, A.settings(ON), ENV).disallowed_tools
-assert A.read_deny(A.key_file()) in opts.disallowed_tools and A.read_deny(kf) == f"Read(/{kf.as_posix()})"
-
-# 4. credit used up (billing error flag, or the API's own sentence): never a verdict, partial text discarded, cool-down starts, normal way runs
-for msgs in [(AssistantMessage("half a review\nVERDICT: PASS", error="billing_error"), ResultMessage("", True)),
-             (AssistantMessage("half a review\nVERDICT: FIX x"), ResultMessage("Your credit balance is too low to access the Anthropic API.", True))]:
-    r = runs()
-    assert go(stream(*msgs), r) is None
-    assert rows(r)[0]["status"] == "credit" and A.cooling(ON, T0 + 60, r) and A.load_state(r)["used_up_count"] == 1
-# an exception whose text says so (the CLI raising) is the same normal switch, and the key is never in a note
-r = runs(); assert go(stream(boom=RuntimeError("400 credit balance is too low " + KEY)), r) is None and rows(r)[0]["status"] == "credit"
-assert KEY not in json.dumps(rows(r)) and KEY not in json.dumps(A.load_state(r))
-
-# 5. restart: during the cool-down the lane is not called at all (the plan reviews); after retry_minutes ONE try; a new grant starts it again by itself
-r = runs(); go(stream(AssistantMessage("x", error="billing_error"), ResultMessage("", True)), r)
-q = stream(AssistantMessage(GOOD), ResultMessage(GOOD))
-assert go(q, r, now=T0 + 30 * 60) is None and not q.calls                  # cooling: straight to the plan
-q2 = stream(AssistantMessage("x", error="billing_error"), ResultMessage("", True))
-assert go(q2, r, now=T0 + 61 * 60) is None and len(q2.calls) == 1 and A.cooling(ON, T0 + 62 * 60, r)   # still empty: cool-down starts over
-assert go(q, r, now=T0 + 100 * 60) is None and not q.calls
-assert go(q, r, now=T0 + 125 * 60) == (GOOD, "VERDICT: PASS") and len(q.calls) == 1                     # a new grant: works again, by itself
-assert "used_up_at" not in A.load_state(r) and not A.cooling(ON, T0 + 126 * 60, r)
-assert [x["status"] for x in rows(r)] == ["credit", "credit", "ok"], rows(r)  # one ledger line per run actually made
-
-# 6. an unfinished run (budget / turn limit / no VERDICT line / SDK error / crash) is never a verdict and does NOT start the cool-down
-for msgs, boom in [((AssistantMessage("cut off"), ResultMessage("cut off, no verdict line", False)), None),
-                   ((AssistantMessage("x"), ResultMessage("", True, errors=["error_max_budget_usd"])), None),
-                   ((AssistantMessage("x"),), None),                                  # stream ended without a result
-                   ((), RuntimeError("socket closed"))]:
-    r = runs(); assert go(stream(*msgs, boom=boom), r) is None
-    assert rows(r)[0]["status"] in ("incomplete", "error") and not A.cooling(ON, T0 + 1, r), rows(r)
-
-# 6b. expired / revoked / invalid key (not the credit case): the review runs on the plan, ONE owner alert (its own text), no call again until the key
-#     file changes; credit used up sends NO alert; a renewed key file starts the lane again by itself
-AUTH = lambda: stream(AssistantMessage("x", error="authentication_failed"), ResultMessage("Invalid API key", True))
-for q in [AUTH(), stream(AssistantMessage("x"), ResultMessage("", True, errors=["401 invalid x-api-key"])), stream(boom=RuntimeError("authentication_error: invalid x-api-key"))]:
-    r = runs(); alerts = []; kf2 = tmp / "key2"; kf2.write_text(KEY, encoding="utf-8"); env2 = {"OREN_API_KEY_FILE": str(kf2)}
-    assert A.review(1, 5, "P", ".", "opus", "high", ON, env=env2, now=T0, runs=r, query_fn=q, alert=alerts.append) is None
-    assert rows(r)[0]["status"] == "key" and not A.cooling(ON, T0 + 1, r) and len(alerts) == 1
-    assert "expired, revoked or invalid" in alerts[0] and "used up" not in alerts[0] and KEY not in alerts[0] and str(kf2) in alerts[0]
-    q2 = stream(AssistantMessage(GOOD), ResultMessage(GOOD))                  # same bad key: no call, no second alert
-    assert A.review(2, 6, "P", ".", "opus", "high", ON, env=env2, now=T0 + 99999, runs=r, query_fn=q2, alert=alerts.append) is None and not q2.calls and len(alerts) == 1
-    kf2.write_text(KEY + "-new", encoding="utf-8")                              # the owner renewed the key file: tried again, works, clean state
-    assert A.review(3, 7, "P", ".", "opus", "high", ON, env=env2, now=T0 + 100000, runs=r, query_fn=q2, alert=alerts.append) == (GOOD, "VERDICT: PASS")
-    assert len(q2.calls) == 1 and "key_bad" not in A.load_state(r) and len(alerts) == 1
-# credit used up sends no alert at all (a normal switch)
-r = runs(); alerts = []
-assert A.review(1, 5, "P", ".", "opus", "high", ON, env=ENV, now=T0, runs=r, alert=alerts.append, query_fn=stream(AssistantMessage("x", error="billing_error"), ResultMessage("", True))) is None and not alerts
-# a finished review that only mentions billing / a 401 in its text is a normal verdict, not an error
-r = runs(); assert go(stream(AssistantMessage("x"), ResultMessage("We saw billing_error and HTTP 401 handling.\nVERDICT: PASS")), r)[1] == "VERDICT: PASS"
-# owner-set expiry date on the key: past it the lane is off, the review runs on the plan, ONE alert; on/before the date it runs
-from datetime import date
-EXP = {"api_credit": {**ON["api_credit"], "key_expires": "2026-12-20"}}
-r = runs(); alerts = []; q = stream(AssistantMessage(GOOD), ResultMessage(GOOD))
-assert A.review(1, 5, "P", ".", "opus", "high", EXP, env=ENV, now=T0, runs=r, query_fn=q, alert=alerts.append, today=date(2026, 12, 20)) == (GOOD, "VERDICT: PASS")
-for day in (date(2026, 12, 21), date(2027, 1, 5)):
-    assert A.review(1, 5, "P", ".", "opus", "high", EXP, env=ENV, now=T0, runs=r, query_fn=q, alert=alerts.append, today=day) is None
-assert len(q.calls) == 1 and len(alerts) == 1 and "expired" in alerts[0]
-assert not A.key_expired(ON, date(2099, 1, 1)) and not A.key_expired({"api_credit": {"key_expires": "oops"}}, date(2099, 1, 1))
-
-# 7. key file default: <home>\.oren\anthropic_key, override OREN_API_KEY_FILE; a missing file reads as no key
-assert A.key_file({"USERPROFILE": "C:/u"}) == Path("C:/u") / ".oren" / "anthropic_key"
-assert A.key_file({"OREN_API_KEY_FILE": "/x/k", "USERPROFILE": "C:/u"}) == Path("/x/k") and A.read_key(tmp / "none") == "" and A.read_key(kf) == KEY
-
-# 8. the usage governor and pacing never see this lane
-here = Path(__file__).parent
-for f in ["ai_governor.py", "usage_monitor.py", "usage_alarms.py", "usage_entities.py", "lanes.py"]:
-    assert "api_credit" not in (here / f).read_text(encoding="utf-8"), f
-assert (here / "config.toml").read_text(encoding="utf-8").count("[api_credit]") == 1
-import tomllib; c = tomllib.loads((here / "config.toml").read_text(encoding="utf-8"))["api_credit"]
-assert c["enabled"] is False and c["autoreload_off_confirmed"] is False         # shipped OFF: the owner's confirmation switches it on
-
-# 9. runner glue: a complete API review is posted by the runner as the PR comment; credit used up / off -> None and nothing posted, the
-#    SAME round then runs the old reviewer; a partial result is never posted
-import runner
-posted = []
-real_run = runner.run; assert callable(runner.owner_push)
-runner.run = lambda cmd, **k: (posted.append(cmd) or (0, "")) if cmd[:3] == ["gh", "pr", "comment"] else real_run(cmd, **k)
-runner.CFG = {**runner.CFG, "api_credit": ON["api_credit"]}
-runner.api_credit.RUNS = Path(runs()); os.environ["OREN_API_KEY_FILE"] = str(kf)
-d = Path(tempfile.mkdtemp(dir=tmp)); lg = d / "run.log"
-got = runner.api_review(1460, 5, "", "opus", "high", d, lg, query_fn=stream(AssistantMessage("x"), ResultMessage(GOOD)))
-assert got == (GOOD, "VERDICT: PASS") and len(posted) == 1 and posted[0][3] == "5" and "--body-file" in posted[0]
-assert (d / "api_review_comment.md").read_text(encoding="utf-8") == GOOD
-posted.clear(); runner.api_credit.RUNS = Path(runs())
-assert runner.api_review(1460, 5, "", "opus", "high", d, lg, query_fn=stream(AssistantMessage("VERDICT: PASS", error="billing_error"), ResultMessage("", True))) is None
-assert not posted                                                              # the partial verdict was thrown away: no comment, no pass/fail
-assert runner.api_review(1460, 5, "", "opus", "high", d, lg, query_fn=stream(AssistantMessage(GOOD), ResultMessage(GOOD))) is None and not posted   # cooling
-runner.CFG = {k: v for k, v in runner.CFG.items() if k != "api_credit"}
-assert runner.api_review(1460, 5, "", "opus", "high", d, lg, query_fn=stream(AssistantMessage(GOOD), ResultMessage(GOOD))) is None and not posted   # switched off
-# 9b. the key never reaches the PR comment (public repo): a reply that quotes the key is posted, saved and returned with *** only
-runner.CFG = {**runner.CFG, "api_credit": ON["api_credit"]}; runner.RUNS = Path(runs()); posted.clear()
-LEAK = f"I read the key: {KEY}\nTEST: T0\nVERDICT: FIX remove {KEY}"
-got = runner.api_review(1460, 5, "", "opus", "high", d, lg, query_fn=stream(AssistantMessage("x"), ResultMessage(LEAK)))
-body = (d / "api_review_comment.md").read_text(encoding="utf-8")
-assert len(posted) == 1 and KEY not in body and body.count("***") == 2 and body == LEAK.replace(KEY, "***"), body
-assert KEY not in got[0] and got[1] == "VERDICT: FIX remove ***", got   # the runner writes review{rnd}.out from this text
-assert A.mask("a " + KEY, KEY) == "a ***" and A.mask("x", "") == "x" and A.mask("", KEY) == ""
-
-# 9c. one API review at a time: lanes run in parallel, but while one holds the lock a second call goes the normal way at once (no SDK call)
-runner.RUNS = Path(runs()); posted.clear()
-with runner.FileLock("api-credit"):
-    q = stream(AssistantMessage(GOOD), ResultMessage(GOOD))
-    assert runner.api_review(1461, 6, "", "opus", "high", d, lg, query_fn=q) is None and not q.calls and not posted
-    assert "another API review runs" in lg.read_text(encoding="utf-8")
-assert runner.api_review(1461, 6, "", "opus", "high", d, lg, query_fn=q) == (GOOD, "VERDICT: PASS") and len(q.calls) == 1   # free again: it runs
-assert not (runner.RUNS / "api-credit.lock").exists()                                                                    # and the lock is released
-
-# the review round tries the lane first and only then the normal reviewer (the old path stays reachable)
-src = (here / "runner.py").read_text(encoding="utf-8")
-assert src.index("api_review(n, pr, red, rm, reff, d, log)) is not None") < src.index("elif where == \"remote\":                  # #134: the reviewer is a cloud session too")
-# the reviewer prompt is the same task, only the comment is posted by the runner; same colours and gates
-p = runner.api_review_prompt(1460, 5, "")
-assert "VERDICT:" in p and "`python3 tools/runner/owner_q.py gate #1460`" in p and "post nothing" in p and runner.review_colours("") in p
-
-# 10. compare: runs read-only for (issue, pr) pairs, prints api vs current verdict colours, posts nothing, ledger line marked compare; off lane says so
-out = []; posted.clear(); runner.CFG = {**runner.CFG, "api_credit": ON["api_credit"]}; runner.api_credit.RUNS = Path(runs())
-res = A.compare([(1460, 5), (1461, 6)], runner.CFG, env=ENV, runs=runs(), query_fn=stream(AssistantMessage("x"), ResultMessage(GOOD)), out=out.append,
-                old_verdict=lambda p: {5: "VERDICT: PASS", 6: "VERDICT: FIX a"}[p])
-assert [o.split("| ")[-1] for o in out] == ["SAME", "DIFFERENT"] and "api=VERDICT: PASS | current=VERDICT: FIX a" in out[1] and not posted, out
-out.clear(); assert A.compare([(1, 2)], {}, env=ENV, out=out.append) == [] and "lane off" in out[0]
-
-print("test_api_credit: ok")
+assert R.CFG["api_credit"]["enabled"] is False and R.CFG["api_credit"]["owner_confirmed_no_autoreload"] is False   # shipped: off
+R.CFG["api_credit"] = {"enabled": False, "jobs": ["ai_governor"]}; reset(); assert A.ask("ai_governor", "p", now=NOW) is None and not sent
+cfg(enabled=True, owner_confirmed_no_autoreload=False); reset(); assert A.ask("ai_governor", "p", now=NOW) is None and not sent   # owner gate
+cfg(); reset(); assert A.ask("ai_observer", "p", now=NOW) is None and not sent                                                         # job not listed
+cfg(); reset(); assert A.ask("ai_governor", "hello", "sonnet", now=NOW) == "ANS"
+url, h, b = sent[0]; assert url.endswith("/v1/messages") and h["x-api-key"] == "sk-test-123" and b["model"] == "claude-sonnet-5-5"
+assert "ANTHROPIC_API_KEY" not in os.environ and "sk-test" not in json.dumps(A._load()) and A.spent(NOW) > 0
+for _ in range(40): A.ask("ai_governor", "p", now=NOW)           # no stop at any share of the amount
+assert len(sent) == 41
+for bad in ({"type": "error", "error": {"message": "Your credit balance is too low"}}, RuntimeError("HTTP 400 credit balance too low sk-test-123")):
+    reply = bad; assert A.ask("ai_governor", "p", now=NOW) is None
+assert "sk-test" not in json.dumps(A._load())
+# the governor asks the API first, then the claude path when refused
+reply = {"type": "message", "content": [{"type": "text", "text": "{}"}], "usage": {}}; assert G.ask("x") == (True, "{}")
+reply = {"type": "error", "error": {"message": "credit balance too low"}}; G.RUN = lambda *a, **k: __import__("subprocess").CompletedProcess(a, 0, "CLI", ""); assert G.ask("x") == (True, "CLI")   # refused -> the plain path
+reply = RuntimeError("x"); G.RUN = lambda *a, **k: __import__("subprocess").CompletedProcess(a, 0, "CLI", ""); assert G.ask("x") == (True, "CLI")
+cfg(enabled=False); assert G.ask("x") == (True, "CLI")
+# missing key -> None
+cfg(); reply = {"type": "message", "content": [{"type": "text", "text": "A"}]}; A.KEYFILE = A.Path(kf + "-none"); assert A.ask("ai_governor", "p", now=NOW) is None
+# unused alert: once, only late in the cycle
+cfg(); reset(); late = time.mktime((2026, 11, 26, 12, 0, 0, 0, 0, -1))
+assert A.unused_alert(NOW) is None and "unused" in A.unused_alert(late) and A.unused_alert(late) is None
+reset(); A._save({"calls": [{"at": late, "usd": 5}]}); assert A.unused_alert(late) is None
+print("ok")

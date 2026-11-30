@@ -806,6 +806,12 @@ def step(name, fn, *a, now=None, **k):
             _step_err[key] = now; log(f"step {name} failed: {e!r}")
         return None
 
+def api_credit_tick():
+    """#1352: one alert per cycle when the monthly API credit looks unused with < 7 days left (off unless [api_credit] enabled)."""
+    import api_credit
+    t = api_credit.unused_alert()
+    if t: alarm("api-credit", "unused", t, info=True, every=1440)
+
 def tick():
     """One watchdog pass (main() calls it on the newest loaded copy of this file). #365: every call inside is bounded (R.tick_mode).
     #445: every step runs through step(), so one failing step never skips the later ones."""
@@ -833,6 +839,7 @@ def tick():
         rts = step("run_rows", run_rows, ts) or ts   # #289: + the ONE poller's cloud lanes as virtual run-<n> rows
         step("sweep_tick", sweep_tick, all_ts)  # #492
         step("privacy_tick", privacy_tick)      # #783
+        step("api_credit_tick", api_credit_tick)  # #1352
         step("reap_tick", reap_tick, ts)       # #248 (a virtual run ends itself when its issue closes)
         step("stuck_tick", stuck_tick, rts)
         step("net_due_tick", net_due_tick, rts) # #364
