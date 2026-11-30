@@ -23,6 +23,8 @@ const addChoices=a=>a.forEach(x=>{x=lab(x);if(x){CHOICES.add(x);CHOICES.add('א�
 const addSay=a=>a.forEach(x=>{x=spk(x);if(x)CHOICES.add(x);});
 const orList=a=>{a=[...new Set(a.map(lab).filter(Boolean))];if(a.length>1)a[a.length-1]='אוֹ '+a[a.length-1];return a.length?SEP+a.join(SEP):'';};
 const choiceList=()=>{addChoices(BUILD.map(b=>b.name).concat(Object.values(ACT).map(a=>a.name),GROUPS.map(g=>g.n)));
+  /* #1412 the answer words of the fixed banks (flags, animals' continents, our country, animal classes) from the banks, not only from the pregen sweep sample */
+  addChoices([...Object.values(FL).map(x=>x[0]),...ANI.flatMap(x=>[x[1],...x[2]]),...ISR.flatMap(x=>[x[1],...x[2]]),...CLASSES]);
   addSay(GROUPS.map(g=>g.n+'.').concat(BUILD.map(b=>b.name+(b.blurb?'. '+b.blurb:''))));return [...CHOICES];};
 const choiceSay=(root,sel)=>root?orList([...root.querySelectorAll(sel)].filter(x=>!x.closest('[hidden]')).map(x=>x.textContent)):'';
 /* #435 a question that does not test reading (a flag per activity: T.quiz o.readAns, default: not a reading id): after the question the
@@ -32,8 +34,14 @@ const choiceSay=(root,sel)=>root?orList([...root.querySelectorAll(sel)].filter(x
 const READ_ACT=/^(read-|story-|rb2-|nik-|snd-|eng-)/;
 const raN=s=>spk(s).replace(/[\u0591-\u05C7]/g,'').replace(/^או\s+/,'').replace(/[^\p{L}\p{N}]+/gu,'');
 const ansSay=(row,a)=>{a=(a||[]).map(lab);if(O.readHelp&&!O.readHelp().ans)return '';/* #613 the parent may turn it off */if(!row||a.length<2||!a.every(x=>/[א-ת0-9]/.test(x)))return '';row.dataset.ra=1;return orList(a);};
-const unlit=()=>document.querySelectorAll('.chb.rdlit').forEach(b=>b.classList.remove('rdlit'));
-O.on('vpart',t=>{const k=raN(t);if(!k)return unlit();document.querySelectorAll('.chs[data-ra] .chb').forEach(b=>b.classList.toggle('rdlit',raN(b.textContent)===k));});
+let raRow=null,raPtr=0;
+const unlit=()=>{raPtr=0;document.querySelectorAll('.chb.rdlit').forEach(b=>b.classList.remove('rdlit'));};
+/* #1412 the answers are read in order, so a clip lights only the answer that is NEXT in the row: a question clip equal to a later answer's label
+   no longer lights it. A clip equal to the first answer restarts the order (the question could be that word; the real first answer then relights it). */
+O.on('vpart',t=>{const k=raN(t);if(!k)return unlit();const bs=[...document.querySelectorAll('.chs[data-ra] .chb')];if(!bs.length)return unlit();
+  const row=bs[0].parentNode;if(row!==raRow){raRow=row;raPtr=0;}
+  let i=-1;if(raN(bs[0].textContent)===k)i=0;else if(bs[raPtr]&&raN(bs[raPtr].textContent)===k)i=raPtr;
+  if(i<0)return unlit();raPtr=i+1;bs.forEach((b,j)=>b.classList.toggle('rdlit',j===i));});
 O.on('voice',on=>{if(!on)unlit();});
 addChoices([...Array(101).keys()].map(String));   /* number answers (word math, number series): every clip in pregen */
 

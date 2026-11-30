@@ -1,11 +1,11 @@
-// #432 old or damaged saves: each of the 20 saves in tests/fixtures/saves/ (missing fields, empty lists, wrong types, broken JSON,
+// #432 old or damaged saves: each of the 21 saves in tests/fixtures/saves/ (missing fields, empty lists, wrong types, broken JSON,
 // old save formats) is put in the browser storage; the game must open, start (start button) and show the home map with no console error.
 const L = require('./lib'); const { chromium } = require('playwright'); const sleep = L.sleep; const path = require('path'); const fs = require('fs');
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
 const DIR = path.join(__dirname, 'fixtures', 'saves');
 const FIX = fs.readdirSync(DIR).filter(f => f.endsWith('.json')).sort();
 (async () => { const b = await chromium.launch();
-  ok('20 fixture saves', FIX.length === 20, String(FIX.length));
+  ok('21 fixture saves', FIX.length === 21, String(FIX.length));
   const one = async f => { const store = JSON.parse(fs.readFileSync(path.join(DIR, f), 'utf8'));
     const ctx = await b.newContext(L.VIEWPORT);
     await ctx.addInitScript(st => { window.__fast = true; if (!sessionStorage.getItem('fx')) { sessionStorage.setItem('fx', 1); localStorage.clear(); for (const [k, v] of Object.entries(st)) localStorage.setItem(k, v); } }, store);

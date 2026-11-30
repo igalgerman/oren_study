@@ -2219,7 +2219,7 @@ addEventListener('click',e=>{const c=e.target&&e.target.closest&&e.target.closes
   if(!c.parentNode.classList.contains('on')){c.classList.remove('shake');void c.offsetWidth;c.classList.add('shake');sfx.no();return;}
   const s0=TF.at(bd.dataset.op,+bd.dataset.l,+bd.dataset.r,+bd.dataset.t).step;bd.dataset.t=+bd.dataset.t+1;sfx.pop(2);const n=tfDraw(bd);if(n.step!==s0){sayNow=n.t;AUTO.gen++;}});
 addEventListener('click',e=>{const c=e.target&&e.target.closest&&e.target.closest('.tff i.e');if(!c)return;c.className='a';sfx.pop(2);});
-/* #418 coins: a coin from the bank goes onto the tray (at most 12), a coin on the tray goes back; the sum shows under the tray */
+/* #418 coins: a coin from the bank goes onto the tray (at most 12: an exact payment needs 2-4 coins, so 12 leaves room to try, and more would not fit in two tray rows at 390 px), a coin on the tray goes back; the sum shows under the tray */
 const coinSum=c=>COIN.sum([...c.querySelectorAll('.ctray .tc')].map(x=>x.dataset.v));
 const coinPut=(c,vs)=>{c.querySelector('.ctray').innerHTML=vs.map(v=>`<span class="tc" data-v="${v}">${coinSVG(v)}</span>`).join('');c.querySelector('.csum').textContent=coinSum(c)+' ₪';};
 addEventListener('click',e=>{const t=e.target&&e.target.closest&&e.target.closest('.coins .coinb, .coins .tc');if(!t)return;const c=t.closest('.coins');if(c.dataset.lock)return;
@@ -4279,6 +4279,8 @@ const addChoices=a=>a.forEach(x=>{x=lab(x);if(x){CHOICES.add(x);CHOICES.add('א�
 const addSay=a=>a.forEach(x=>{x=spk(x);if(x)CHOICES.add(x);});
 const orList=a=>{a=[...new Set(a.map(lab).filter(Boolean))];if(a.length>1)a[a.length-1]='אוֹ '+a[a.length-1];return a.length?SEP+a.join(SEP):'';};
 const choiceList=()=>{addChoices(BUILD.map(b=>b.name).concat(Object.values(ACT).map(a=>a.name),GROUPS.map(g=>g.n)));
+  /* #1412 the answer words of the fixed banks (flags, animals' continents, our country, animal classes) from the banks, not only from the pregen sweep sample */
+  addChoices([...Object.values(FL).map(x=>x[0]),...ANI.flatMap(x=>[x[1],...x[2]]),...ISR.flatMap(x=>[x[1],...x[2]]),...CLASSES]);
   addSay(GROUPS.map(g=>g.n+'.').concat(BUILD.map(b=>b.name+(b.blurb?'. '+b.blurb:''))));return [...CHOICES];};
 const choiceSay=(root,sel)=>root?orList([...root.querySelectorAll(sel)].filter(x=>!x.closest('[hidden]')).map(x=>x.textContent)):'';
 /* #435 a question that does not test reading (a flag per activity: T.quiz o.readAns, default: not a reading id): after the question the
@@ -4288,8 +4290,14 @@ const choiceSay=(root,sel)=>root?orList([...root.querySelectorAll(sel)].filter(x
 const READ_ACT=/^(read-|story-|rb2-|nik-|snd-|eng-)/;
 const raN=s=>spk(s).replace(/[\u0591-\u05C7]/g,'').replace(/^או\s+/,'').replace(/[^\p{L}\p{N}]+/gu,'');
 const ansSay=(row,a)=>{a=(a||[]).map(lab);if(O.readHelp&&!O.readHelp().ans)return '';/* #613 the parent may turn it off */if(!row||a.length<2||!a.every(x=>/[א-ת0-9]/.test(x)))return '';row.dataset.ra=1;return orList(a);};
-const unlit=()=>document.querySelectorAll('.chb.rdlit').forEach(b=>b.classList.remove('rdlit'));
-O.on('vpart',t=>{const k=raN(t);if(!k)return unlit();document.querySelectorAll('.chs[data-ra] .chb').forEach(b=>b.classList.toggle('rdlit',raN(b.textContent)===k));});
+let raRow=null,raPtr=0;
+const unlit=()=>{raPtr=0;document.querySelectorAll('.chb.rdlit').forEach(b=>b.classList.remove('rdlit'));};
+/* #1412 the answers are read in order, so a clip lights only the answer that is NEXT in the row: a question clip equal to a later answer's label
+   no longer lights it. A clip equal to the first answer restarts the order (the question could be that word; the real first answer then relights it). */
+O.on('vpart',t=>{const k=raN(t);if(!k)return unlit();const bs=[...document.querySelectorAll('.chs[data-ra] .chb')];if(!bs.length)return unlit();
+  const row=bs[0].parentNode;if(row!==raRow){raRow=row;raPtr=0;}
+  let i=-1;if(raN(bs[0].textContent)===k)i=0;else if(bs[raPtr]&&raN(bs[raPtr].textContent)===k)i=raPtr;
+  if(i<0)return unlit();raPtr=i+1;bs.forEach((b,j)=>b.classList.toggle('rdlit',j===i));});
 O.on('voice',on=>{if(!on)unlit();});
 addChoices([...Array(101).keys()].map(String));   /* number answers (word math, number series): every clip in pregen */
 
@@ -10561,7 +10569,12 @@ function teachCard(g){if(g.startsWith('L:')){const L=g.slice(2),x=LET[L];return 
 const SCENE=5;
 function scenePart(save,lv,d,n){if(n<=0)return [];const P=plan(save,lv,d);const tch=P.teach.slice(0,Math.max(0,n-1));const tt=new Set(tch.flatMap(g=>teachCard(g).items));
   const qs=P.qs.filter(q=>seen(save,q.k)||tt.has(q.k)).slice(0,n-tch.length);return [...tch.map(g=>({lv,g})),...qs.map(q=>({lv,q}))];}
-function dayScene(save,d){if(d==null)d=day();const w=levelOpen(save,0)?scenePart(save,0,d,2):[];return [...scenePart(save,1,d,SCENE-w.length),...w];}
+function dayScene(save,d){if(d==null)d=day();const w=levelOpen(save,0)?scenePart(save,0,d,2):[];const sc=[...scenePart(save,1,d,SCENE-w.length),...w];
+  /* an advanced save can have fewer than SCENE cards, or the same item twice: top up with review questions of the other open levels (#1412) */
+  const key=x=>x.q?x.q.k:x.g,out=[];for(const x of sc)if(!out.some(y=>key(y)===key(x)))out.push(x);
+  for(const lv of [1,2,3,0]){if(out.length>=SCENE)break;if(!levelOpen(save,lv))continue;
+    for(const x of scenePart(save,lv,d,SCENE)){if(out.length>=SCENE)break;if(x.q&&!out.some(y=>key(y)===key(x)))out.push(x);}}
+  return [...out.filter(x=>x.lv!==0),...out.filter(x=>x.lv===0)].slice(0,SCENE);}
 
 /* ---------- everything the game speaks in English (to make the voice in advance) ---------- */
 function speakList(){const out=[];const add=s=>out.push(s);

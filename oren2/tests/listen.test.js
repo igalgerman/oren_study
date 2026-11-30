@@ -193,7 +193,15 @@ const ACT = 'sci-animals';                                   /* a quiz with 4 op
   }
   // every answer clip of the numbers (word math, number series) is in the pregen list
   const pre = await q2.evaluate(() => { const L = new Set(window.TAL.choiceList()); return [0, 7, 20, 100].flatMap(n => [String(n), 'אוֹ ' + n]).filter(x => !L.has(x)); });
+  const pre2 = await q2.evaluate(() => { const L = new Set(window.TAL.choiceList()); return ['אוֹסְטְרַלְיָה', 'יְרוּשָׁלַיִם', 'יוֹנֵק', 'אוֹ יוֹנֵק'].filter(x => ![...L].some(y => y.replace(/[\u0591-\u05C7]/g, '') === x.replace(/[\u0591-\u05C7]/g, '') || y === x)); });
+  ok('#1412 answer words of the world/animal banks are in the pregen list', !pre2.length, pre2.join(' | '));
   ok('#435 number answers are in the pregen list', !pre.length, pre.join(' | '));
+  // #1412 a question clip equal to a LATER answer's label does not light that answer; the real answers still light in order
+  const ord = await q2.evaluate(() => { const O = window.OREN, d = document.createElement('div'); d.className = 'chs'; d.dataset.ra = 1;
+    d.innerHTML = ['א', 'ב', 'ג'].map(x => '<button class="chb">' + x + '</button>').join(''); document.body.appendChild(d);
+    const lit = () => [...d.querySelectorAll('.chb.rdlit')].map(x => x.textContent).join('');
+    const seq = ['ב', 'א', 'ב', 'ג'].map(t => { O.emit('vpart', t); return lit(); }); O.hush(); d.remove(); return seq; });
+  ok('#1412 a question clip equal to a later answer does not light it (then א, ב, ג in order)', ord.join('|') === '|א|ב|ג', JSON.stringify(ord));
   await c2.close();
 
 

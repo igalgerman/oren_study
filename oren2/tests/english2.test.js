@@ -219,6 +219,10 @@ ok([...SL].every(s => !HEB.test(s)), 'speakList is English only');
   for (let r = 0; r < 12; r++) { const sc = E.dayScene(s1, d0); const taughtNow = new Set(sc.filter(x => x.g).flatMap(x => E.teachCard(x.g).items));
     if (sc.length !== 5 || !okOrder(sc) || !sc.some(isL) || sc.some(x => x.q && !E.seen(s1, x.q.k) && !taughtNow.has(x.q.k))) { allOk = false; bad = JSON.stringify(sc); }
     words += sc.filter(x => !isL(x)).length; }
+  /* #1412 an advanced save (every item of levels 1-3 seen and known): the scene is still 5 cards */
+  const sa = freshSave(); [1, 2, 3].forEach(lv => E.LEVELS[lv].units.forEach(u => { u.items.forEach(k => { E.st(sa).i[k] = [2, d0 + 1]; }); E.st(sa).u[u.id] = 1; }));
+  let short = ''; for (let r = 0; r < 12; r++) { const sc = E.dayScene(sa, d0 + 2); if (sc.length !== 5 || new Set(sc.map(x => x.q ? x.q.k : x.g)).size !== sc.length) short = JSON.stringify(sc.map(x => x.q ? x.q.k : x.g)); }
+  ok(!short, '#1412 an advanced save still gets 5 different cards in the English scene', short);
   ok(allOk && words > 0, '#424 words open: still 5 cards, letters and sounds before words, no question on an untaught item', bad);
 }
 
