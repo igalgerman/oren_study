@@ -139,5 +139,24 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    [...document.querySelectorAll('#sPar .pdsug button')].find(x=>/להוסיף/.test(x.textContent)).click();const k2=P.cmds().slice(-1)[0];return {k1:k1&&[k1.k,k1.a],k2:k2&&[k2.k,P.topOf(k2.a)]};});
  ok('#61 the buttons send the existing commands (know math, add a create mission)',JSON.stringify(s11.k1)==='["know","math"]'&&JSON.stringify(s11.k2)==='["add","create"]',JSON.stringify(s11));
  await p.evaluate(k=>{const O=window.OREN,T=window.TAL;const x=JSON.parse(k);O.realSave.alog=x.a||{};T.S().daily=x.d;O.realSave.set=O.realSave.set||{};O.realSave.set.pc=x.pc||[];O.persist();},s10.before);
+ // #683 words from his own life: a short optional form in the parent panel; stored only in the family save; delete removes them; nothing leaves for the voice service
+ {const W={n:'דובדבנה, תפוחיה',p:'נמרודון',f:'חמוצים'};const seen=[];p.on('request',r=>{try{seen.push(decodeURIComponent(r.url())+' '+(r.postData()||''));}catch(e){seen.push(r.url());}});
+  const w1=await p.evaluate(()=>{window.TAL.parentPanel('words');const d=document.querySelector('#sPar details[open]');return {open:!!d,title:d&&d.querySelector('summary').textContent,inputs:d?d.querySelectorAll('input').length:0,del:d?!![...d.querySelectorAll('button')].find(x=>/למחוק/.test(x.textContent)):false};});
+  ok('#683 the panel has one optional words section: 3 inputs, no delete button while empty',w1.open&&w1.inputs===3&&!w1.del,JSON.stringify(w1));
+  await p.evaluate(W=>{const d=document.querySelector('#sPar details[open]');const i=d.querySelectorAll('input');i[0].value=W.n;i[1].value=W.p;i[2].value=W.f;[...d.querySelectorAll('button')].find(x=>/שמירה/.test(x.textContent)).click();},W);await sleep(300);
+  const w2=await p.evaluate(()=>{const s=window.OREN.realSave.set.words;return {w:s,ls:localStorage.getItem('oren4-v1')};});
+  ok('#683 saved in the family save (set.words): names list, pet, food',!!w2.w&&w2.w.n.join()==='דובדבנה,תפוחיה'&&w2.w.p===W.p&&w2.w.f===W.f,JSON.stringify(w2.w));
+  const w3=await p.evaluate(()=>{window.TAL.parentPanel('words');const d=document.querySelector('#sPar details[open]');return {v:[...d.querySelectorAll('input')].map(i=>i.value),txt:document.body.innerText,del:!![...d.querySelectorAll('button')].find(x=>/למחוק/.test(x.textContent))};});
+  ok('#683 reopened: the inputs show the saved words and a delete button appears',w3.v.join('|')===[W.n,W.p,W.f].join('|')&&w3.del,JSON.stringify(w3.v));
+  ok('#683 the words are in input values only, never in page text (the problem report sends page text)',!w3.txt.includes(W.p)&&!w3.txt.includes(W.f)&&!w3.txt.includes('דובדבנה'));
+  await p.evaluate(W=>{const d=document.querySelector('#sPar details[open]');const i=d.querySelectorAll('input');i[0].value='א'.repeat(80)+', ב, ג, ד, ה, ו, ז';i[1].value=' '+W.p+'  ';i[2].value='';[...d.querySelectorAll('button')].find(x=>/שמירה/.test(x.textContent)).click();},W);await sleep(200);
+  const w4=await p.evaluate(()=>window.OREN.realSave.set.words);
+  ok('#683 trimmed and capped: at most 5 names of 24 letters, an empty field is dropped',w4.n.length===5&&w4.n.every(x=>x.length<=24)&&w4.p===W.p&&!('f' in w4),JSON.stringify(w4));
+  await p.evaluate(()=>{window.TAL.parentPanel('words');const b=[...document.querySelectorAll('#sPar details[open] button')].find(x=>/למחוק/.test(x.textContent));b.click();});await sleep(100);
+  ok('#683 delete asks twice: after one tap the words are still there',await p.evaluate(()=>!!window.OREN.realSave.set.words));
+  await p.evaluate(()=>{const b=[...document.querySelectorAll('#sPar details[open] button')].find(x=>/בטוחים/.test(x.textContent));b.click();});await sleep(300);
+  const w5=await p.evaluate(()=>({w:window.OREN.realSave.set.words,ls:Object.keys(localStorage).map(k=>localStorage.getItem(k)).join('\n'),inputs:[...document.querySelectorAll('#sPar details[open] input')].map(i=>i.value).join('')}));
+  ok('#683 delete removes the words: save, browser storage and the form are empty',w5.w===undefined&&!w5.ls.includes(W.p)&&!w5.ls.includes(W.f)&&!w5.ls.includes('דובדבנה')&&!w5.inputs);
+  ok('#683 nothing was sent anywhere with the words (no voice service in this slice)',!seen.some(x=>x.includes(W.p)||x.includes(W.f)||x.includes('דובדבנה')),seen.filter(x=>x.includes(W.p)).join(' | ').slice(0,200));}
  ok('no JS errors',!errs.length,errs.slice(0,5).join(' | '));
  await b.close();L.finish('parent-'+L.variant,res);})();

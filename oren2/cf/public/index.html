@@ -3162,6 +3162,9 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .pstep{display:flex;align-items:center;gap:10px}.pstep .pchip.big{min-width:56px;min-height:56px;font-size:28px}.pstep .pnum{min-width:84px;text-align:center;font-size:24px;font-weight:700}
 .vword.on{background:#f4b8a8}
 
+/* #683 words from his own life (parent panel) */
+.pdwl{display:flex;flex-direction:column;gap:4px;margin:10px 0;font-size:15px}.pdwl .pgin{direction:rtl;text-align:right;width:100%;max-width:340px;box-sizing:border-box;font-size:18px;font-weight:700;padding:6px 8px;border-width:2px}
+
 /* ===== 🕹️ arcade ===== */
 .arc{width:min(980px,100%);box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:16px;padding:18px 16px 22px;color:#fff;
   background:radial-gradient(ellipse at 50% 0%,#3a1670 0%,#1a0b3d 55%,#0b0620 100%);border:4px solid #ff4fd8;
@@ -5265,10 +5268,24 @@ const BAR=(v,max,col)=>`<span class="pbar"><i style="width:${max?Math.min(100,v/
 const fmtMin=sec=>{const m=Math.round(sec/60);return m<60?m+' דק׳':(m/60).toFixed(1)+' שע׳';};
 function lastDays(n){const out=[];const d=new Date();for(let i=n-1;i>=0;i--){const x=new Date(d);x.setDate(d.getDate()-i);const k=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');out.push([k,x]);}return out;}
 /* #359: the main view is one day (what he did, live · the plan ahead · strong / weak); everything else is behind one "הגדרות ועוד" entry, in closed sections */
-const MORE=[['time','⏱️ זמן משחק והגבלה'],['rem','⏰ תזכורת והודעה לנועם'],['tmpl','🗓️ התבנית לכל יום'],['know','🧭 מה נועם כבר יודע'],['learn','🛤️ המסלול של נועם — הבא בתור'],['full','📈 פירוט מלא'],['iss','⚠️ תקלות'],['voice','🔊 קול — בדיקה ובחירה'],['try','🎮 לשחק כהורה (ניסיון)'],['parts','🧩 להפעיל / לכבות חלקים'],['health','🥤 הפסקות וארוחות'],['read','📖 עזרה בקריאה'],['skip','⏭️ דילוג לנועם'],['prog','⏭️ דילוג, איפוס ויהלומים'],['perm','🎤 הרשאות'],['set','🔑 סיסמה וגיבוי'],['map','🗺️ מפת התוכן']];
+const MORE=[['time','⏱️ זמן משחק והגבלה'],['rem','⏰ תזכורת והודעה לנועם'],['tmpl','🗓️ התבנית לכל יום'],['know','🧭 מה נועם כבר יודע'],['learn','🛤️ המסלול של נועם — הבא בתור'],['full','📈 פירוט מלא'],['iss','⚠️ תקלות'],['voice','🔊 קול — בדיקה ובחירה'],['try','🎮 לשחק כהורה (ניסיון)'],['parts','🧩 להפעיל / לכבות חלקים'],['health','🥤 הפסקות וארוחות'],['read','📖 עזרה בקריאה'],['words','💬 מילים מהחיים של נועם'],['skip','⏭️ דילוג לנועם'],['prog','⏭️ דילוג, איפוס ויהלומים'],['perm','🎤 הרשאות'],['set','🔑 סיסמה וגיבוי'],['map','🗺️ מפת התוכן']];
+/* #683: a few words from his own life (people, pet, favourite food), typed once by the parent. Private: they live only in set.words of the family save (never in page text, logs, or any request to the voice service in this slice; the reading tasks use them in the next slice). Delete removes them here and in the family copy. */
+const WORDS_N=5,WORDS_LEN=24;
+function wordsTab(box){const st=RSET(),w=st.words||{};
+  const d=h('div','pdwords','<div class="pnote">אפשר למלא רק מה שרוצים. המילים נשמרות רק במידע המשפחתי הפרטי שלכם.</div>');box.appendChild(d);
+  const mk=(lbl,v)=>{const l=h('label','pdwl',`<span>${lbl}</span>`);const i=document.createElement('input');i.type='text';i.className='pgin';i.maxLength=WORDS_LEN*WORDS_N+WORDS_N*2;i.dir='rtl';i.autocomplete='off';i.value=v||'';i.setAttribute('aria-label',lbl);l.appendChild(i);d.appendChild(l);return i;};
+  const iN=mk('שמות של אנשים קרובים (עם פסיק ביניהם)',(w.n||[]).join(', ')),iP=mk('חיית מחמד',w.p),iF=mk('אוכל אהוב',w.f);
+  const clean=x=>String(x||'').replace(/\s+/g,' ').trim().slice(0,WORDS_LEN);
+  const row=h('div','popt');const sv=h('button','pchip on','💾 שמירה');
+  sv.onclick=()=>{const n=iN.value.split(/[,،]/).map(clean).filter(Boolean).slice(0,WORDS_N),p=clean(iP.value),f=clean(iF.value);const o={};if(n.length)o.n=n;if(p)o.p=p;if(f)o.f=f;
+    if(Object.keys(o).length)st.words=o;else delete st.words;O.persist();sfx.ok(1);panel('words');};
+  row.appendChild(sv);
+  if(st.words){const x=h('button','pchip bad','🗑️ למחוק את כל המילים');let arm=0;x.onclick=()=>{if(Date.now()-arm>3000){arm=Date.now();x.textContent='בטוחים? לחצו שוב';x.classList.add('arm');return;}
+    delete st.words;O.persist();try{O.famNow&&O.famNow();}catch(e){}sfx.ok(1);panel('words');};row.appendChild(x);}
+  d.appendChild(row);}
 const FN={map:box=>{if(T.contentMap)T.contentMap(box,sec,BAR);},full:fullTab,try:tryTab,tmpl:tmplTab,time:timeTab,iss:issues,
   rem:box=>{if(window.HEALTH)window.HEALTH.panel(box,sec,()=>panel('rem'),'today');},know:box=>{if(window.KNOW)window.KNOW.panel(box,sec,()=>panel('know'));},learn:box=>{if(window.LEARN)window.LEARN.parentPanel(box,sec,()=>panel('learn'));},
-  health:box=>{if(window.HEALTH)window.HEALTH.panel(box,sec,()=>panel('health'),'set');},read:box=>{if(T.rdSettings)T.rdSettings(box,sec,()=>panel('read'));},skip:box=>{if(window.PDAY&&PDAY.skipSettings)PDAY.skipSettings(box,sec,()=>panel('skip'));},voice:voiceTab,perm:permTab,parts:partsTab,prog:progTab,set:setTab};
+  health:box=>{if(window.HEALTH)window.HEALTH.panel(box,sec,()=>panel('health'),'set');},words:wordsTab,read:box=>{if(T.rdSettings)T.rdSettings(box,sec,()=>panel('read'));},skip:box=>{if(window.PDAY&&PDAY.skipSettings)PDAY.skipSettings(box,sec,()=>panel('skip'));},voice:voiceTab,perm:permTab,parts:partsTab,prog:progTab,set:setTab};
 /* a section that would be empty is not listed (G8) */
 const HAS={iss:()=>issList().length>0,perm:()=>!permNone(),rem:()=>!!window.HEALTH,know:()=>!!window.KNOW,learn:()=>!!window.LEARN};
 const ALIAS={sum:'day',plan:'day','plan-t':'tmpl'};

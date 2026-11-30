@@ -29,6 +29,17 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
  const ra=await A.evaluate(()=>({lim:(window.TAL.S().set.lim||{}).daily,pw:!!window.TAL.S().set.pw,g:window.OREN.save.gems}));
  ok('parent change on B reaches A and is not overwritten by A playing',ra.lim===45&&ra.pw&&ra.g===40,JSON.stringify(ra));
  await B.evaluate(()=>window.OREN.famPull());await sleep(800);ok('B sees A latest gems',await B.evaluate(()=>window.OREN.save.gems)===40);
+ // #683 words from his own life: typed on the parent's phone B, they reach the family copy and device A; delete removes them from the family copy and from A
+ {const W1='פלונמוס',W2='קישואונים';await B.evaluate(()=>window.TAL.parentPanel('words'));await sleep(200);
+  await B.evaluate(([a,c])=>{const d=document.querySelector('#sPar details[open]');const i=d.querySelectorAll('input');i[1].value=a;i[2].value=c;[...d.querySelectorAll('button')].find(x=>/שמירה/.test(x.textContent)).click();},[W1,W2]);await sleep(2500);
+  await A.evaluate(()=>window.OREN.famPull());await sleep(800);
+  ok('#683 words saved on B are in the family copy and reach A',(KV.get(fid)||'').includes(W1)&&await A.evaluate(w=>((window.TAL.S().set.words)||{}).p===w,W1));
+  await B.evaluate(()=>{const b=[...document.querySelectorAll('#sPar details[open] button')].find(x=>/למחוק/.test(x.textContent));b.click();});await sleep(100);
+  await B.evaluate(()=>{const b=[...document.querySelectorAll('#sPar details[open] button')].find(x=>/בטוחים/.test(x.textContent));b.click();});await sleep(2500);
+  await A.evaluate(()=>window.OREN.famPull());await sleep(800);
+  const kvAfter=KV.get(fid)||'';
+  ok('#683 delete removes the words from the family copy',!kvAfter.includes(W1)&&!kvAfter.includes(W2),kvAfter.includes(W1)?'still there':'');
+  ok('#683 delete reaches device A (its save and its browser storage)',await A.evaluate(([a,c])=>!window.TAL.S().set.words&&!localStorage.getItem('oren4-v1').includes(a)&&!localStorage.getItem('oren4-v1').includes(c),[W1,W2]));}
  // #41: play time reaches the parent's phone after ONE 15 s tick (not only every 60 s)
  await A.evaluate(()=>{document.querySelector('#hud').hidden=false;window.OREN.timeTick();});
  // #540: wait (up to ~10 s) until the upload has landed in the fake KV, not a fixed sleep that is too short under load
