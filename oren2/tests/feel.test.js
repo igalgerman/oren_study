@@ -144,6 +144,44 @@ const PHONE = L.variant === 'phone';
   fr = await feelReply(['mind-jar', 'mind-sounds'], ['mind-breath', 'mind-scan']);
   ok('#836 happy, all calm missions played today: no "let\'s try" button, only "not now"', !fr.go && fr.no && !fr.line, JSON.stringify(fr));
   await p.evaluate(() => { const d = window.TAL.dailyEnsure(); d.t = []; d.done = []; d.q = []; window.OREN.showMap(); });
+
+  // ================= #1007 a right answer pops: confetti, light vibration, a note that rises with the streak =================
+  await p.evaluate(() => { const O = window.OREN; window.__vib = 0; navigator.vibrate = () => { window.__vib++; return true; }; window.__notes = [];
+    for (const k of ['ok', 'no']) { const f = O.RAW[k]; O.RAW[k] = (...a) => { window.__notes.push(k === 'ok' ? 'ok' + a[0] : 'no'); return f(...a); }; }
+    window.__pop.streak = 0; });
+  const seq = () => p.evaluate(() => { const n = window.__notes.slice(); window.__notes.length = 0; return n; });
+  await p.evaluate(() => { const O = window.OREN; for (let i = 0; i < 9; i++) O.sfx.ok(0); O.sfx.no(); O.sfx.ok(5); O.sfx.ok(5); });
+  let nt = await seq();
+  ok('#1007 each right answer in a row is a higher note, the top note stays, a miss starts again (whatever the caller passes)', nt.join() === 'ok0,ok1,ok2,ok3,ok4,ok5,ok6,ok7,ok7,no,ok0,ok1', nt.join());
+  await p.evaluate(() => { const O = window.OREN; window.__pop.streak = 0; O.sfx.ok(); O.sfx.ok(); O.setScreen('sTal', 'meadow', O.showMap); O.sfx.ok(); });
+  nt = await seq();
+  ok('#1007 a new screen starts the streak again', nt.join() === 'ok0,ok1,ok0', nt.join());
+  const ctr = () => p.evaluate(() => ({ conf: window.__pop.conf, vib: window.__pop.vib, v: window.__vib, n: window.__pop.n }));
+  await sleep(100); let ppc0 = await ctr(); await p.evaluate(() => window.OREN.sfx.ok(0)); await sleep(30); let ppc1 = await ctr();
+  ok('#1007 a right answer: one small confetti burst and one light vibration', ppc1.conf === ppc0.conf + 1 && ppc1.vib === ppc0.vib + 1 && ppc1.v === ppc0.v + 1, JSON.stringify({ ppc0, ppc1 }));
+  await p.evaluate(() => { window.OREN.sfx.yes(2); window.OREN.sfx.no(); }); await sleep(30); let ppc2 = await ctr();
+  ok('#1007 a plain confirmation (sfx.yes) and a miss: no pop, no vibration', ppc2.conf === ppc1.conf && ppc2.vib === ppc1.vib && ppc2.n === ppc1.n, JSON.stringify({ ppc1, ppc2 }));
+  await p.evaluate(() => { document.body.classList.add('inpar'); window.OREN.sfx.ok(0); document.body.classList.remove('inpar'); }); await sleep(30); let ppc3 = await ctr();
+  ok('#1007 the parent panel never pops', ppc3.conf === ppc2.conf && ppc3.vib === ppc2.vib, JSON.stringify({ ppc2, ppc3 }));
+  const px = await p.evaluate(async () => { window.__fast = false; const cv = document.querySelector('#fx'), g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height); window.OREN.sfx.ok(0);
+    await new Promise(r => setTimeout(r, 120)); const d = g.getImageData(0, 0, cv.width, cv.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; window.__fast = true; return n; });
+  ok('#1007 the confetti is really drawn (some pixels on the effects canvas)', px > 20, 'px=' + px);
+  const small = await p.evaluate(async () => { window.__fast = false; const cv = document.querySelector('#fx'), g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height); window.OREN.sfx.ok(0);
+    await new Promise(r => setTimeout(r, 1800)); const d = g.getImageData(0, 0, cv.width, cv.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; window.__fast = true; return n; });
+  ok('#1007 ...and short: gone after 2 s', small === 0, 'px=' + small);
+  await p.evaluate(() => { window.__celeb.big = 0; window.__celeb.rain = 0; window.OREN.sfx.ok(0); });
+  ok('#1007 the big chapter celebration (#427) is not triggered by a pop', await p.evaluate(() => !window.__celeb.big && !window.__celeb.rain));
+  // a real activity: click options (a wrong one resets the streak, the right one pops once and never waits)
+  await open('sci-body'); await sleep(400); await seq(); ppc0 = await ctr();
+  const real = await p.evaluate(async () => { const tick = ms => new Promise(r => setTimeout(r, ms)); let dt = -1;
+    for (let q = 0; q < 8 && dt < 0; q++) { const wrap = document.querySelector('#sTal .chs'); if (!wrap) break;
+      for (const b of [...wrap.children]) { if (b.disabled) continue; const t0 = performance.now(); b.click(); if (b.classList.contains('ok')) { dt = performance.now() - t0; break; } }
+      await tick(2800); }
+    return { dt }; });
+  nt = await seq(); ppc1 = await ctr();
+  ok('#1007 in a real quiz: a right click pops at once (confetti + vibration), a note index = right answers in a row since the last miss', ppc1.conf > ppc0.conf && ppc1.vib > ppc0.vib && real.dt >= 0 && real.dt < 50 && nt.length >= 1
+    && (() => { let s = 0; return nt.every(x => x === 'no' ? (s = 0, true) : x === 'ok' + Math.min(s++, 7)); })(), JSON.stringify({ ppc0, ppc1, real, nt }));
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); });
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('feel', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT feel 0 1'); process.exitCode = 1; });
