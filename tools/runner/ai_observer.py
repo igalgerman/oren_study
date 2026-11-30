@@ -9,7 +9,7 @@ subscription, no claude on the PC). It posts its lines as a comment on the open 
 the watchdog only relays the newest comment (REST `gh api .../comments?since=`) when unseen, through the same path (.last file, 6 h repeat filter, orchestrator, #193).
 Silent for SILENT_H h -> one note to the orchestrator.
 #525: no trigger-made comment for 3 h -> one owner to-do item (Telegram notice once per 24 h until the list exists, #899) unless a known reason explains it; until one is seen the watchdog
-starts the observer prompt itself as an hourly cloud job (remote.launch, window cloud-observer; its comment starts FALLBACK_MARK). "local" = the old headless run on the PC.
+starts the observer prompt itself as a cloud job (at most once per ai_observer_period_h, #1331) (remote.launch, window cloud-observer; its comment starts FALLBACK_MARK). "local" = the old headless run on the PC.
 Usage: python tools/runner/ai_observer.py   (one local run now, prints the findings)
 """
 import json, re, shutil, subprocess, sys, threading, time
@@ -226,7 +226,8 @@ def relay(tell, log, now, gh=None, api=None):
 
 # ---------- #525: the triggers never ran (no ai-observer issue at all on 27 Nov) ----------
 FALLBACK_MARK = "<!-- fallback #525 -->"   # the first line of a comment made by the runner's own fallback run (not the trigger)
-OWNER_SILENT_H, FALLBACK_MIN = LIMIT_H, 60
+OWNER_SILENT_H = LIMIT_H
+FALLBACK_MIN = PERIOD_H * 60   # #1331: the PC backup starts at most once per period (was 60 = hourly: a silent claude.ai task cost 3 starts per period)
 FALLBACK_SILENT_H = LIMIT_H   # #857: the PC fallback runs only when no observer line (trigger or Actions clock) was posted on #528 for LIMIT_H h (#1265: 1.5 x ai_observer_period_h)
 FALLBACK_PROMPT = ("Follow docs/agents/cloud-tasks.md, section AI observer, in {repo}. This is the runner's fallback "
                    f"run (#525: the scheduled task does not run): make the first line of your comment exactly {FALLBACK_MARK}")
@@ -274,7 +275,7 @@ def owner_note(now):
 
 def fallback(now, log):
     """While the last trigger-made comment (state 'trigger_seen') is missing or older than FALLBACK_SILENT_H h (#857, was 3; #689: not a sticky
-    'proven' flag), start the observer prompt as a cloud job every FALLBACK_MIN (remote.launch from the watchdog: returns at
+    'proven' flag), start the observer prompt as a cloud job at most once per FALLBACK_MIN (= PERIOD_H h, #1331) (remote.launch from the watchdog: returns at
     once, takes no runner lane). A failed start is retried at the next relay."""
     import freeze
     if freeze.is_frozen(R.RUNS): return False                       # #1265: frozen runner: no replacement run
