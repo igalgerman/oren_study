@@ -65,11 +65,13 @@ function agentRows(agents, lanes, b) {
   const run = new Map((Array.isArray(b.running) ? b.running : []).map(r => [r.n, r]))
   const rows = agents.map(a => {
     const m = AGENT_PILL[a && a.status], name = agentName(a), k = NAMED_ISSUE.exec(name), n = k ? k[1] || k[2] : null
-    return { kind: 'agent', name, pill: m ? pill(m[0], m[1]) : pill('unknown', 'unknown'), rank: m ? m[2] : 4, where: 'this PC', title: '', url: n ? issueUrl(b, n) : null }
+    const url = n ? issueUrl(b, n) : null
+    // #1233 PC check of #1361: a row without a link says why (a PC session whose name carries no issue number has nothing to open)
+    return { kind: 'agent', name, pill: m ? pill(m[0], m[1]) : pill('unknown', 'unknown'), rank: m ? m[2] : 4, where: 'this PC', title: '', url, nolink: url ? '' : n ? 'no repository address, so no link' : 'not tied to an issue, so no link' }
   })
   for (const n of lanes.issues || []) {
     const r = run.get(n)
-    rows.push({ kind: 'agent', name: `worker #${n}`, pill: pill('running', 'run'), rank: 0, where: 'cloud', title: cut(r && r.title, 48), url: link(r && (r.pr && r.pr.url || r.url)) || issueUrl(b, n) })
+    rows.push({ kind: 'agent', name: `worker #${n}`, pill: pill('running', 'run'), rank: 0, where: 'cloud', title: cut(r && r.title, 48), url: link(r && (r.pr && r.pr.url || r.url)) || issueUrl(b, n), nolink: '' })
   }
   return rows.map((r, i) => [r, i]).sort((a, b) => a[0].rank - b[0].rank || a[1] - b[1]).map(x => x[0])
 }
