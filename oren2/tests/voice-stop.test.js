@@ -102,4 +102,9 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('#402 math sentence set: numbers said as words (no digits in the spoken text)',!ms.digits.length,JSON.stringify(ms.digits));
  ok('#402 math sentence set: covers every question of a small unit (add to 10, table of 5)',!ms.miss.length,JSON.stringify(ms.miss));
  ok('#402 pregen adds the math sentence set (after the random-question filter)',/const MATH = \[\.\.\.MATHS\.values\(\)\]\.filter\(x => !SAID\.has\(idOf\(x\)\) \|\| RANDOM\.test\(txt\(x\)\)\)/.test(pg)&&/RANDOM\.test\(txt\(x\)\) \|\| MATHS\.has\(idOf\(x\)\)/.test(pg)&&/mathSpeechList\(\)/.test(pg));
+ // #1444 a delayed line (the English word that plays by itself, the coach hint) must not be spoken after the kid left its screen
+ await p.evaluate(()=>{window.__enSaid=[];window.__fast=false;let n=0;window.TAL.quiz({id:'t1444',title:'t',bg:'sea',back:()=>{},n:3,gen:()=>({pr:'x',opts:['a','b'],ans:0,cls:'tx',play:()=>window.__enSaid.push('word'),auto:1,key:'k'+(n++)})});});
+ await p.evaluate(()=>{window.OREN.showMap();});await sleep(900);
+ const en=await p.evaluate(()=>{window.__fast=true;return window.__enSaid.slice();});
+ ok('#1444 leaving the English listen task before its word plays: that word is not spoken on the next screen',en.length===0,JSON.stringify(en));
  ok('no errors',!errs.length,errs.join('|'));await b.close();L.finish('voice-stop',res);})();
