@@ -1273,6 +1273,7 @@ def usage_tick():
     _usage["last"] = time.time()
     import usage_entities; importlib.reload(usage_entities); usage_entities.tick(tell, log, alarm=alarm, terminals=windows())
     import usage_monitor; importlib.reload(usage_monitor); usage_monitor.tick(tell, log, alarm=alarm)      # #1227: hook records, daily page, red alarm
+    import usage_report; importlib.reload(usage_report); usage_report.tick(tell, enabled=bool(R.CFG.get("usage_report", True)))   # #1333: one daily line, report only (also while frozen)
 
 def live_idle_data():
     """#1067: (ready issues, busy lanes now, lanes) from the gh cache and the lane config; None when GitHub cannot be read. Never a pass output line."""
