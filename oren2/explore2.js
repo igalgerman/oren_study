@@ -186,7 +186,7 @@ function lesson(o){const cards=o.cards.filter(c=>c);if(!cards.length)return o.th
     const [vis]=splitLine(c.t);const card=h('div','prq tqc e2card',`<div class="e2art">${c.art||''}</div><div class="sent" data-rd="1">${vis}</div>`);s.appendChild(card);card.classList.add('flashin');
     const nx=h('button','bigbtn e2next',ICON.play+'<span>הַמְשֵׁךְ</span>');
     nx.onclick=()=>{T.readStop&&T.readStop();sfx.pop(2);i++;if(i<cards.length)show();else{STEP=null;o.then();}};s.appendChild(nx);
-    setTimeout(()=>{if(card.isConnected&&cards[i]===c)O.say(O.sayNow);},D(450));setStep(()=>nx.click());};
+    O.later(D(450),()=>{if(card.isConnected&&cards[i]===c)O.say(O.sayNow);},'q');setStep(()=>nx.click());};
   show();}
 /* question bank → T.quiz. q = {lv, q, a, ds, art, ex, cls} */
 const Q=(lv,q,a,ds,x)=>Object.assign({lv,q,a,ds},x||{});

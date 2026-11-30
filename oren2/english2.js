@@ -447,7 +447,7 @@ function round(lv,back,sc){hush();const save=O.save,d=E2.day();let P,steps,id;co
       bs.forEach(b=>b.classList.remove('e2on'));}
     const first=!asked.has(q.type);asked.add(q.type);
     if(!v.noAuto)setTimeout(async()=>{if(!card.isConnected)return;if(first&&v.ask){await talk([['he',v.ask]]);if(!card.isConnected)return;}playIt();},D(350));
-    else if(first&&v.ask)setTimeout(()=>{if(card.isConnected)talk([['he',v.ask]]);},D(350));
+    else if(first&&v.ask)O.later(D(350),()=>{if(card.isConnected)talk([['he',v.ask]]);},'q');
     const settle=r=>{const k=q.k;const p=res[k];res[k]=p==='bad'||r==='bad'?'bad':p==='hint'||r==='hint'?'hint':'ok';E2.mark(save,k,res[k],b0[k]|0,d);O.persist();};
     const sayAfter=()=>{if(v.afterK){const tok=++TOK;karaoke(card.querySelector('.e2sent'),q.s,tok);}else if(v.after)talk(v.after);};
     const reveal=()=>{if(v.explain){ex.hidden=false;ex.innerHTML=`<div class="cap"><div class="e2ex">${v.explain}</div></div>`;}sayAfter();};
@@ -483,7 +483,7 @@ function sing(song,back){hush();O.setScreen('sTal','sea',back);T.hudT('אַנְ�
     for(const l of ls){if(tok!==TOK)return;ls.forEach(x=>x.classList.remove('cur'));l.classList.add('cur');if(!(await karaoke(l,song.l[ls.indexOf(l)],tok)))return;await sleep(D(350));}
     ls.forEach(x=>x.classList.remove('cur'));state=2;go.disabled=false;go.innerHTML=ICON.play+'<span>הַמְשֵׁךְ</span>';go.classList.add('pulse2');sfx.star(0);};
   T.setKey(e=>{if(e.key==='Enter'||e.key===' ')go.click();});
-  setTimeout(()=>{if(card.isConnected&&state===0)talk([['he','הַקְשֵׁב וְשִׁיר אִתִּי']]);},D(300));}
+  O.later(D(300),()=>{if(card.isConnected&&state===0)talk([['he','הַקְשֵׁב וְשִׁיר אִתִּי']]);},'q');}
 
 /* ---------- the acts of the 'eng' building ---------- */
 const ICONS={'eng-voc':()=>T.X.ball,'eng-abc':()=>T.X.abc,'eng-read':()=>T.X.bookS,'eng-talk':()=>'<span style="font-size:34px">🗣️</span>','eng-song':()=>'<span style="font-size:34px">🎵</span>'};

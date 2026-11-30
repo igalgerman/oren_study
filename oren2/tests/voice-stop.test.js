@@ -102,4 +102,48 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('#402 math sentence set: numbers said as words (no digits in the spoken text)',!ms.digits.length,JSON.stringify(ms.digits));
  ok('#402 math sentence set: covers every question of a small unit (add to 10, table of 5)',!ms.miss.length,JSON.stringify(ms.miss));
  ok('#402 pregen adds the math sentence set (after the random-question filter)',/const MATH = \[\.\.\.MATHS\.values\(\)\]\.filter\(x => !SAID\.has\(idOf\(x\)\) \|\| RANDOM\.test\(txt\(x\)\)\)/.test(pg)&&/RANDOM\.test\(txt\(x\)\) \|\| MATHS\.has\(idOf\(x\)\)/.test(pg)&&/mathSpeechList\(\)/.test(pg));
+ // #1444 a delayed line (the English word that plays by itself, the coach hint) must not be spoken after the kid left its screen
+ await p.evaluate(()=>{window.__enSaid=[];window.__fast=false;let n=0;window.TAL.quiz({id:'t1444',title:'t',bg:'sea',back:()=>{},n:3,gen:()=>({pr:'x',opts:['a','b'],ans:0,cls:'tx',play:()=>window.__enSaid.push('word'),auto:1,key:'k'+(n++)})});});
+ await p.evaluate(()=>{window.OREN.showMap();});await sleep(900);
+ const en=await p.evaluate(()=>{window.__fast=true;return window.__enSaid.slice();});
+ ok('#1444 leaving the English listen task before its word plays: that word is not spoken on the next screen',en.length===0,JSON.stringify(en));
+ // #1444 staying on the screen: the word still plays by itself (guards against a later() that always drops)
+ await p.evaluate(()=>{window.__enSaid=[];window.__fast=false;let n=0;window.TAL.quiz({id:'t1444b',title:'t',bg:'sea',back:()=>{},n:3,gen:()=>({pr:'x',opts:['a','b'],ans:0,cls:'tx',play:()=>window.__enSaid.push('word'),auto:1,key:'k'+(n++)})});});
+ await sleep(900);const st=await p.evaluate(()=>{window.__fast=true;const r=window.__enSaid.slice();window.OREN.showMap();return r;});
+ ok('#1444 staying on the English listen task: its word plays by itself',st.length===1,JSON.stringify(st));
+ // #1444 the rhyme task reads its 3 choices at 2.2-4.8 s: leaving after 0.8 s, none is spoken on the map; each dropped line is logged with its kind and mission
+ await sleep(200);
+ const ch=await p.evaluate(()=>{window.__fast=false;speechSynthesis.log=[];window.OREN.evMission('read-rhyme');window.GAPS.rhyRound(()=>window.OREN.showMap());return [...document.querySelectorAll('#sTal:not([hidden]) .chb, .tq .chb')].map(b=>b.textContent.trim()).filter(Boolean);});
+ await sleep(800);
+ await p.evaluate(()=>{window.__heard=[];window.__evAt=window.OREN.evBuf().length;window.OREN.showMap();window.__hp=setInterval(()=>{const q=window.__sq;[q.cur,...q.list].forEach(it=>{if(it)window.__heard.push(String(it.t));});},30);});
+ await sleep(4800);
+ const rh=await p.evaluate(()=>{clearInterval(window.__hp);window.__fast=true;const heard=[...window.__heard,...speechSynthesis.log.filter(x=>/^speak:/.test(x)).map(x=>x.slice(6))];
+   const ev=window.OREN.evBuf().slice(window.__evAt).filter(e=>e.k==='au'&&e.ev==='drop'&&e.lk==='choice');return {heard,drop:ev.map(e=>e.lk+'/'+e.am)};});
+ const leak=rh.heard.filter(t=>ch.some(c=>t.trim()===c));
+ ok('#1444 leaving the rhyme task: none of its choices is spoken on the map',ch.length>=2&&!leak.length,JSON.stringify({ch,leak}));
+ ok('#1444 a dropped delayed line is logged with its kind and the mission that asked for it',rh.drop.filter(x=>x==='choice/read-rhyme').length===ch.length,JSON.stringify(rh.drop));
+ // #1444 the voice log names the line kind and the mission that asked for it
+ const vl=await p.evaluate(()=>{window.__fast=false;window.OREN.hush();window.OREN.sayAs('coach',()=>window.OREN.say('בְּדִיקָה'));window.__fast=true;const v=window.OREN.evBuf().filter(e=>e.k==='voice').pop()||{};window.OREN.hush();return v;});
+ ok('#1444 the voice event carries the line kind (lk) and the asking mission (am)',vl.lk==='coach',JSON.stringify(vl));
+ await p.evaluate(()=>{window.__fast=false;window.__evAt=window.OREN.evBuf().length;window.OREN.leadTxt='שׁוּרַת סִפּוּר';window.OREN.sayNow='שׁוּרַת סִפּוּר שְׁאֵלָה';});await sleep(700);
+ const ld=await p.evaluate(()=>{window.__fast=true;const v=window.OREN.evBuf().slice(window.__evAt).filter(e=>e.k==='voice').map(e=>e.lk);window.OREN.hush();window.OREN.sayNow='';return v;});
+ ok('#1444 the screen line that starts with the story lead is logged as lead',ld.includes('lead'),JSON.stringify(ld));
+ // #1444 he answers, then leaves before the next question comes: the quiz stops there (the next question is not drawn and its word does not play on the map)
+ const nx=await p.evaluate(async()=>{const O=window.OREN,sl=ms=>new Promise(r=>setTimeout(r,ms));window.__enSaid=[];window.__fast=false;let n=0;
+   window.TAL.quiz({id:'t1444c',title:'t',bg:'sea',back:()=>{},n:3,gen:()=>{const k='k'+(n++);return {pr:'x'+k,opts:['a','b'],ans:0,cls:'tx',play:()=>window.__enSaid.push(k),auto:1,key:k};}});
+   await sl(600);const first=window.__enSaid.slice();document.querySelector('#sTal .chs .chb').click();O.showMap();await sl(1600);
+   const r={first,after:window.__enSaid.slice(first.length),pr:(document.querySelector('#sTal .tqc')||{}).textContent||''};window.__fast=true;return r;});
+ ok('#1444 answered, then left before the next question: it is not drawn and its word does not play on the map',nx.first.length===1&&!nx.after.length&&nx.pr.includes(nx.first[0]),JSON.stringify(nx));
+ // #1444 every delayed line in the game goes through O.later (dropped once the kid left the screen): a bare setTimeout that speaks is listed (file:line)
+ { const fs=require('fs'),path=require('path'),dir=path.join(__dirname,'..');
+   const SPK=/\bsay\(|\.say\(|\.sayLang\(|\.play\(\)|\bsayW\(|\bvoice\(|\btalk\(|readEl\(|readSeq\(|\ben\(|\bhe\(|karaoke\(|rhySay\(|\.speak\(/;
+   /* guards that end with the screen: here() (O.sameScr), reading.js Q and help.js S (both cleared on every screen change), the health lock (it covers every screen) */
+   const ENDS=/\bhere\(\)|Q===me|S===st|H\.blocking\(\)/;
+   const bare=src=>{const bad=[];for(const [f,s] of Object.entries(src)){const re=/setTimeout\(\s*(?:\(\)\s*=>|function\s*\(\)\s*)/g;let m;
+     while((m=re.exec(s))){let j=m.index+11,d=1;while(j<s.length&&d>0){const c=s[j++];if('([{'.includes(c))d++;else if(')]}'.includes(c))d--;}const body=s.slice(m.index+11,j);/* the whole callback, over several lines */
+       if(SPK.test(body)&&!ENDS.test(body))bad.push(f+':'+s.slice(0,m.index).split('\n').length);}}return bad;};
+   const src={};for(const f of fs.readdirSync(dir).filter(f=>f.endsWith('.js')).concat('core.html'))src[f]=fs.readFileSync(path.join(dir,f),'utf8');
+   const bad=bare(src);ok('#1444 no delayed line skips O.later (would speak after the kid left)',!bad.length,bad.join(' '));
+   const pl=bare({'x.js':'a();\nsetTimeout(()=>{if(card.isConnected)O.say(t);},D(400));\nO.later(D(400),()=>O.say(t),"q");\nsetTimeout(()=>{if(s.isConnected)voice(\n t);},D(9));'});
+   ok('#1444 checker: a planted bare delayed line fails (also over two lines), O.later passes',pl.join(' ')==='x.js:2 x.js:4',pl.join(' '));}
  ok('no errors',!errs.length,errs.join('|'));await b.close();L.finish('voice-stop',res);})();
