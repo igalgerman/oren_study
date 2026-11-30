@@ -143,6 +143,7 @@ const quest=()=>(T.quest&&T.quest())||{e:'⭐',k:'⭐'};
 /* a together / at-home step (tog:, rw:) is not a scene: no story line, the story does not move */
 const isScene=id=>!/:/.test(String(id));
 FR.stepStart=i=>{const d=daily();if(!d||i==null||i<0||i>=d.t.length){cur=null;return;}cur={i,d:d.d,id:d.t[i]};
+  if(SM()&&SM().fit&&isScene(cur.id))SM().fit(cur.id);   /* #1326 the scene that plays is of the kind of this step */
   const dn=d.done.slice(d.bs|0),left=dn.filter(x=>!x).length,first=!dn.some(Boolean);
   /* #412 the latest piece he collected comes along: its own clip before the scene's opening line */
   const it=window.SHIP&&SHIP.latest&&SHIP.latest(),carry=it?SHIP.carrySay(it.i)+GSEP:'';
@@ -225,7 +226,8 @@ FR.ezRep=()=>{const S=O.save,z=S&&S.ez;if(!z||!z.rep)return null;const id=z.rep;
    blinking (the ship's own drawing). It lies over the result card; one tap (anywhere on it) skips, it never waits for him. */
 const PICMS=2000;
 function storyPic(card,sc){const S=window.SHIP;if(!S||!S.el||card.querySelector('.frsp'))return;
-  const k=(sc.c-1)*5+sc.s,e=h('div','frsp',S.el('big',k));e.setAttribute('role','img');e.setAttribute('aria-label',sc.item);
+  const k=(sc.c-1)*5+sc.s,e=h('div','frsp',S.el('big',k)),dr=SM()&&SM().scene({c:sc.c,s:sc.s});   /* #1326 the label names the piece drawn (by position) */
+  e.setAttribute('role','img');e.setAttribute('aria-label',(dr||sc).item);
   const end=()=>{clearTimeout(e._t);if(e.isConnected)e.remove();};e.onclick=ev=>{ev.stopPropagation();ev.preventDefault();end();};
   if(getComputedStyle(card).position==='static')card.style.position='relative';card.appendChild(e);e._t=setTimeout(end,D(PICMS));}
 FR.inStep=()=>!!cur;FR.lead=t=>{lead=t;};FR._lead=t=>{const x=lead;if(t!=null)lead=t;return x;};
@@ -247,13 +249,14 @@ function chaseCard(say,box,btn){const e=overlayEl('frcc',box);const b=e.querySel
 FR.mixIntro=go=>{const S=O.save;if(!S||S.mixIntro||(navigator.webdriver&&!window.__mixIntro)){go&&go();return false;}S.mixIntro=1;O.persist();
   const e=chaseCard(MIXI.join(' '),`<div class="frcard"><div class="frcm">${O.SPR.mixer}</div>`+MIXI.map(x=>`<p>${x}</p>`).join('')+`<button class="bigbtn">${MIXGO}</button></div>`,go);e.classList.add('frintro');return true;};
 FR.chase=q=>{const M=SM();if(!M)return null;const p=q||M.pos(),sc=M.scene(p),past=[];
-  for(let i=1;i<p.s;i++)past.push(M.scene({c:p.c,s:i}).close);
+  for(let i=1;i<p.s;i++)past.push(M.scene({c:p.c,s:i,o:p.o}).close);   /* #1326 the scenes in the order they played */
   if(!past.length&&p.c>1)past.push(M.scene({c:p.c-1,s:5}).close);
   return {c:p.c,s:p.s,n:sc.n,past,next:sc.open};};
-const chaseSay=(c,s)=>{const x=FR.chase({c,s});return [CHT+'. '+x.n+'.',...(x.past.length?[CHW,...x.past]:[]),CHN,x.next].join(' ');};
+/* #1326 one clip per line (GSEP): the scene order can change inside a chapter, so every line is its own pregenerated clip */
+const chaseSay=x=>{x=x&&x.n?x:FR.chase(x);return [CHT+'. '+x.n+'.',...(x.past.length?[CHW,...x.past]:[]),CHN,x.next].join(GSEP);};
 FR.openChase=()=>{if($('.frcc'))return null;const c=FR.chase();if(!c)return null;const SH=window.SHIP,k=(c.c-1)*5+c.s-1;
   const pic=SH&&SH.el?SH.el('big',Math.max(0,k)):'';
-  const say=chaseSay(c.c,c.s);
+  const say=chaseSay(c);
   const e=chaseCard(say,`<div class="frcard"><h3>${CH_ICON[c.c-1]} ${c.n} · ${c.s}/5</h3><div class="frcp">${pic}</div>`+
     (c.past.length?`<p class="frpast"><b>${CHW}</b> ${c.past.join(' ')}</p>`:'')+`<p class="frnext"><b>${CHN}</b> ${c.next}</p><button class="bigbtn">${CHX}</button></div>`);
   e.classList.add('frchase');return e;};
@@ -292,10 +295,10 @@ const HB=()=>window.HELP&&HELP.BT;
 FR.voiceList=()=>{const hl=HB()?[HB().clue,HB().offer].flatMap(h=>[HB().elim,HB().again,...new Set(window.HELP_TEXTS||[])].map(c=>h+': '+c)):[];
   return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),START,OOPS,RXL.hint,RXL.yday,LISTEN,
     EZ.q,HERO.ask,...games().map(BRK.ask),TCH.claim,TCH.ask,TCH.thanks,TCH.gentle,...hl,
-    ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([,b])=>[b,b+' '+ALL])):[]),...chaseSays(),...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay(c+1,i+1))):[])])];};
+    ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([,b])=>[b,b+' '+ALL])):[]),...chaseSays(),...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay({c:c+1,s:i+1}))):[])])];};
 FR.speakList=()=>[...new Set([...FR.voiceList(),...(window.SHIP&&SHIP.carrySay?SHIP.PIECES.map((_,i)=>SHIP.carrySay(i)):[]),...(window.GOALS?window.GOALS.speakList():[]),RXL.back,READFIRST,FIRST,LAST,ALL,
   ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([a])=>[a,FIRST+' '+a,LAST+' '+a])):[]),...(SM()?SM().speakList():[]),...chaseSays(),
-  ...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay(c+1,i+1))):[])])];
+  ...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay({c:c+1,s:i+1}))):[])])];
 /* ---------- #389 listen first ----------
    A new row of answer buttons (.chs .chb) rests until the spoken question has ended, 4 s at most; with no voice (offline,
    auto-read off, reading practice where he reads first) it is open at once. A tap that comes fast after a wrong tap (the kid is
@@ -350,7 +353,8 @@ document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.targ
   if(s.w&&Date.now()-s.w<LS.FAST&&!b.disabled&&!done(r)&&!speedy(r)&&right(r)!==b){e.stopImmediatePropagation();e.preventDefault();
     s.w=0;rest(r,LS.REST);s.re=Date.now();LS.log.push('rest');if(reacted(r,'fast'))talk(LISTEN,{ms:LS.REST});return;}
   setTimeout(()=>{if(b.classList.contains('bad'))s.w=Date.now();},0);},true);
-O.on('voice',on=>{const t=Date.now();vOn=!!on;if(on){vS=t;return;}vE=t;
+O.on('voice',(on,cut)=>{const t=Date.now();vOn=!!on;if(on){vS=t;return;}vE=t;if(cut)return;   /* #1400 stopped, not ended: the hint clock starts, nothing opens early */
+  
   const it=window.__sq&&window.__sq.cur,fr=!!(it&&it.voice===VOICE);   /* #53 a line in the friend's voice is not the question */
   document.querySelectorAll('.chs').forEach(r=>{const s=r._ls;if(!s)return;
     if(s.re&&vS>=s.re){reread(s);return;}                       /* the friend's line ended: read the question again */

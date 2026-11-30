@@ -62,6 +62,8 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('#413 one message entry in the panel (old message tab gone)',m1.old.length===1&&/תזכורת/.test(m1.old[0])&&m1.chk==='undefined',JSON.stringify(m1));
  await p.evaluate(()=>{window.TAL.S().set.msg={text:'old',t:Date.now(),seen:0};});await p.locator('#sPar .bigbtn',{hasText:'יציאה'}).click();await sleep(1200);
  ok('#413 an old-style message is not shown a second way',await p.evaluate(()=>!document.querySelector('.pmsg')));
+ await p.evaluate(()=>window.HEALTH.check());
+ ok('#1366 the old set.msg key is deleted from the save',await p.evaluate(()=>window.TAL.S().set.msg===undefined));
  // daily swap
  ok('kid home has no swap buttons (simple)',await p.evaluate(()=>{window.OREN.showMap();return document.querySelectorAll('#sHome .dsw,#sHome .merow').length===0;}));
  // call parents when permission is not granted

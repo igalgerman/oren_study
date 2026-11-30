@@ -1268,6 +1268,7 @@ function mergeIn(o){if(!o||typeof o!=='object')return;
   for(const [k,v] of Object.entries(o.tl||{})){save.tl=save.tl||{};const c=save.tl[k]||{s:0,n:0};save.tl[k]={s:Math.max(c.s|0,v.s|0),n:Math.max(c.n|0,v.n|0),b:Math.max(c.b|0,v.b|0)};}
   for(const m of ['code','wr','m2','cz'])for(const [k,v] of Object.entries(o[m]||{})){save[m]=save[m]||{};save[m][k]=Math.max(save[m][k]|0,v|0);}
   if(o.en2&&window.ENGLISH2)window.ENGLISH2.merge(save,o);
+  if(o.mix&&window.STORYMIX){const m=window.STORYMIX.merge(save.mix,o.mix);if(m&&typeof m==='object')save.mix=m;}/* #1325 the story mixer (chapter/scene/lap): the device further on wins, a stale one never pulls it back */
   if(window.THINK){if(o.th)save.th=window.THINK.mergeTh(save.th,o.th);if(o.alog)save.alog=window.THINK.mergeLog(save.alog,o.alog);}
   if(window.DAYLOG&&(o.alog||o.now)){save.alog=save.alog||{};window.DAYLOG.merge(save,o);}/* the heartbeat (save.now) comes even without a day log (#352) */
   for(const [k,v] of Object.entries(o.time||{})){save.time=save.time||{};save.time[k]=Math.max(save.time[k]|0,v|0);}
@@ -1639,7 +1640,7 @@ window.__vs=VS;window.__voiceFlush=voiceFlush;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')voiceFlush();});addEventListener('pagehide',voiceFlush);
 /* #389 voice events for 'listen first' (friend.js): emit('voice',true) when a sentence starts, false when it ends or fails.
    A sentence that was replaced by a newer one never reports its end (only the newest one counts). */
-const VO={k:null};function vo(on,k){if(on)VO.k=k;else if(VO.k!==k)return;else VO.k=null;try{emit('voice',!!on);}catch(e){}}
+const VO={k:null};function vo(on,k,cut){if(on)VO.k=k;else if(VO.k!==k)return;else VO.k=null;try{emit('voice',!!on,!!cut);}catch(e){}}/* #1400 cut=1: the voice was stopped (hush, error, drop, missing part), not ended: the question was not heard */
 function browserSay(t,lang,why,slow,done){done=done||(()=>{});if(!('speechSynthesis' in window)){vo(1,'none');vo(0,'none');done();return;}voiceLog('browser',why||voiceWhy(),t,lang);speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(lang==='en'?plain(t):fullSpell(t));u.lang=lang==='en'?'en-US':'he-IL';const v=lang==='en'?enVoice:heVoice;if(v)u.voice=v;u.rate=lang==='en'?(slow?.65:.85):.92;u.pitch=1.05;u.onstart=()=>{duck(true);auHint(false);track('au',{ev:'play',src:'browser'});};u.onend=()=>{duck(false);track('au',{ev:'end',src:'browser'});vo(0,u);done();};u.onerror=e=>{duck(false);if(e&&e.error==='not-allowed')auHint(true);track('au',{ev:'fail',src:'browser',why:String(e&&e.error||'')});vo(0,u);done();};VS.own=u;vo(1,u);sayGuard(t,done);speechSynthesis.speak(u);
   /* #397 some browsers never fire onend: the sentence is over once the browser voice is no longer speaking */
   const t0=Date.now(),pl=setInterval(()=>{let sp=true;try{sp=speechSynthesis.speaking||speechSynthesis.pending;}catch(e){}if(!sp&&Date.now()-t0>150){clearInterval(pl);done();}},100);
@@ -1695,11 +1696,11 @@ function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();do
   const miss=(why,o)=>{/* #404 one rule: the browser voice only when the whole session is offline; online the text lights up with a 🔊 that tries again */
     if(navigator.onLine===false){browserSay(t,en?'en':'he',why,slow,done);if(why!=='blocked')logIssue('voice',why);return;}
     if(why!=='blocked'){logIssue('voice',why+' (missing)');MISS.set(url,Date.now());}track('au',Object.assign({ev:'missing',src:'google',why,sn},o));vmMark(rp,lang,slow);
-    if(!last){googleSay(t,lang,0,part+1,slow,done);return;}done();};
+    if(!last){googleSay(t,lang,0,part+1,slow,done);return;}if(VO.k)vo(0,VO.k,1);done();};
   /* #635 a line still missing a minute ago is not asked for again by itself (it was 2 failed requests on every re-say): it lights up at once; a 🔊 tap tries again */
-  if(!again&&MISS.has(url)&&Date.now()-MISS.get(url)<MISS.ms){track('au',{ev:'missing',src:'google',why:'known',sn});vmMark(rp,lang,slow);if(!last){googleSay(t,lang,0,part+1,slow,done);return;}done();return;}
+  if(!again&&MISS.has(url)&&Date.now()-MISS.get(url)<MISS.ms){track('au',{ev:'missing',src:'google',why:'known',sn});vmMark(rp,lang,slow);if(!last){googleSay(t,lang,0,part+1,slow,done);return;}if(VO.k)vo(0,VO.k,1);done();return;}
   const a=new Audio(url);GV.audio=a;let go=false;const t0=Date.now();if(!en&&readHelp().slow){try{a.defaultPlaybackRate=a.playbackRate=.8;}catch(e){}}/* #613 slow: the same recording, played at 0.8 */
-  const fall=why=>{clearTimeout(tm);duck(false);if(GV.audio!==a)return;if(sqOld(done.it))return drop();track('au',{ev:'fail',src:'google',why,sn,ms:Date.now()-t0});try{a.pause();}catch(e){}GV.audio=null;
+  const fall=why=>{clearTimeout(tm);duck(false);if(GV.audio!==a)return;if(sqOld(done.it))return drop();track('au',{ev:'fail',src:'google',why,sn,ms:Date.now()-t0});try{a.pause();}catch(e){}GV.audio=null;vo(0,a,1);
     /* #635 the one retry is a fetch that also reads why the server had no audio (status + its reason: 404 not made, 429 budget, 502 Google),
        so the log tells a missing line from a slow one (#641 'http' event = its status). A timeout is not retried: a second 8 s wait was
        16 s of silence. Then the 🔊. */
@@ -1711,9 +1712,9 @@ function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();do
       return r.text().then(x=>{let sv=x;try{const j=JSON.parse(x);sv=j.why||j.error||'';}catch(e){}back(r.ok?'type':r.status,r.ok?ty:sv);},()=>back(r.status,''));},()=>back(0,'network'));};
   const tm=setTimeout(()=>{if(!go)fall('timeout');},GV.ms);/* the browser voice only after a retry and a long wait (#36) */
   /* #399 a slow fetch that arrives after the screen changed (or after hush) is not played: the line belongs to an old screen */
-  const stale=()=>GV.audio!==a||sqOld(done.it);const drop=()=>{clearTimeout(tm);try{a.pause();}catch(e){}if(GV.audio===a)GV.audio=null;done();};
+  const stale=()=>GV.audio!==a||sqOld(done.it);const drop=()=>{clearTimeout(tm);try{a.pause();}catch(e){}if(GV.audio===a)GV.audio=null;vo(0,a,1);done();};
   a.onplaying=()=>{if(stale())return drop();auHint(false);if(!go){vmOff(rp);try{emit('vpart',rp,a);}catch(e){}if(!part)voiceLog('google','',t,lang);track('au',{ev:'play',src:'google',ms:Date.now()-t0,sn});if(Object.keys(CLIP.rep).length>500)CLIP.rep={};const n=CLIP.rep[sn]=(CLIP.rep[sn]|0)+1;
-      CLIP.last={t:rp,sn,v:done.it&&done.it.voice||(en?GEN.v:GVOICE),r:en?GEN.r:GRATE};a.__c={sn,wait:Date.now()-t0,p0:Date.now(),rep:n-1,exp:isFinite(a.duration)?Math.round(a.duration*1000):-1};sayGuard(parts[part],done);}go=true;clearTimeout(tm);};a.onplay=()=>{if(stale())return drop();duck(true);vo(1,a);};a.onended=()=>{if(a.__c){const k=a.__c;a.__c=null;track('clip',{sn:k.sn,exp:k.exp,real:Date.now()-k.p0,wait:k.wait,rep:k.rep});}if(GV.audio===a&&!last){googleSay(t,lang,0,part+1,slow,done);return;}duck(false);track('au',{ev:'end',src:'google',ms:Date.now()-t0});if(GV.audio===a){GV.audio=null;vo(0,a);}done();};/* the next part; stopped (hush) or replaced: the rest is not spoken */
+      CLIP.last={t:rp,sn,v:done.it&&done.it.voice||(en?GEN.v:GVOICE),r:en?GEN.r:GRATE};a.__c={sn,wait:Date.now()-t0,p0:Date.now(),rep:n-1,exp:isFinite(a.duration)?Math.round(a.duration*1000):-1};sayGuard(parts[part],done);}go=true;clearTimeout(tm);};a.onplay=()=>{if(stale())return drop();duck(true);vo(1,a);};a.onended=()=>{if(a.__c){const k=a.__c;a.__c=null;track('clip',{sn:k.sn,exp:k.exp,real:Date.now()-k.p0,wait:k.wait,rep:k.rep});}if(GV.audio===a&&!last){googleSay(t,lang,0,part+1,slow,done);return;}duck(false);track('au',{ev:'end',src:'google',ms:Date.now()-t0});if(GV.audio===a)GV.audio=null;vo(0,a);done();};/* the next part; stopped (hush) or replaced: the rest is not spoken */
   a.onerror=()=>fall(a.error&&a.error.code===4?'no-audio':'audio-error');/* 4: not audio, e.g. the server answered 429/502 (not made yet) */
   a.play().catch(e=>{if(e&&e.name==='NotAllowedError')auHint(true);fall(e&&e.name==='NotAllowedError'?'blocked':e&&e.name==='NotSupportedError'?'no-audio':'audio-error');});}
 /* #435 emit('vpart',text,audio) when each clip (part) of a Google sentence starts, with its text as given to say() (the audio tells the clip's length, #421); emit('vpart','') on hush().
@@ -1770,7 +1771,7 @@ setInterval(()=>{if(sayNow!==AUTO.cur||AUTO.gen!==AUTO.seen){AUTO.cur=sayNow;AUT
   if(!AUTO.wait||Date.now()-AUTO.at<300)return;AUTO.wait=false;
   if(window.__fast||window.__noAuto||(window.__autoSaid||0)>=AUTO.at||(save.set&&save.set.autoRead===0)||!$('#sPar').hidden||$('#hud').hidden)return;
   hush();say(sayNow);},100);
-const hush=()=>{vmClear();try{emit('vpart','');}catch(e){}const it=SQ.cur;SQ.list=[];SQ.cur=null;if(it)clearTimeout(it.wd);try{speechSynthesis.cancel();}catch(e){}try{if(GV.audio){GV.audio.pause();GV.audio=null;}}catch(e){}if(TTS.ns&&!TTS.blocked)TTS.ns.stop().catch(()=>{});};
+const hush=()=>{vmClear();try{emit('vpart','');}catch(e){}const it=SQ.cur;SQ.list=[];SQ.cur=null;if(it)clearTimeout(it.wd);try{speechSynthesis.cancel();}catch(e){}try{if(GV.audio){GV.audio.pause();GV.audio=null;}}catch(e){}if(VO.k)vo(0,VO.k,1);if(TTS.ns&&!TTS.blocked)TTS.ns.stop().catch(()=>{});};
 
 /* ---------- animated pixel background: cached static layer + live elements ---------- */
 const bg=$('#bg');let bx=bg.getContext('2d');let BW=192,BH=108,bgW='meadow',bgTimer=0,bgCache={key:'',cv:null};
@@ -6512,7 +6513,7 @@ const safeBase=()=>!vis('#ov')&&!vis('#dlg')&&vis('#hud')&&!vis('#sPar')&&!docum
 H.blocking=()=>!!document.querySelector('.hlock');
 /* an activity has ended once its result window was closed, the screen changed, or (no result window) after a moment */
 const endSeen=()=>{if(!pend||pend.ready)return;if(vis('#ov')||vis('#dlg'))pend.ov=1;else if(pend.ov||performance.now()-pend.at>2500)pend.ready=1;};
-H.check=()=>{endSeen();if(off()||H.blocking()||!safeBase())return;const r=day(),t=now();
+H.check=()=>{{const st=T.S().set;if(st&&st.msg!==undefined){delete st.msg;O.persist();}}/* #1366: the old-style set.msg is dropped, and its key goes from the save */endSeen();if(off()||H.blocking()||!safeBase())return;const r=day(),t=now();
   if(remCheck(t))return;
   const open=MEALS.find(([k])=>r.meals[k]&&!r.meals[k].e);if(open)return showMeal(open[0]);
   const atEnd=!!pend&&!!pend.ready,menu=['sHome','sMap','sKing'].includes(scr()),notPlay=!vis('#sPlay');
@@ -6801,18 +6802,33 @@ const SAIL=c=>c===1?'הַסְּפִינָה שְׁלֵמָה, וּמָחָר מ�
 const ok=p=>p&&Number.isInteger(p.c)&&Number.isInteger(p.s)&&p.c>=1&&p.c<=NC&&p.s>=1&&p.s<=NS&&(p.l==null||Number.isInteger(p.l)&&p.l>=0);
 const M={SCRIPT,THING,CH_THING};
 M.pos=()=>{const sv=O.save;if(!ok(sv.mix))sv.mix={c:1,s:1};return sv.mix;};
-M.scene=(p)=>{p=p||M.pos();const ch=SCRIPT[p.c-1],x=ch.sc[p.s-1];return {c:p.c,s:p.s,n:ch.n,open:x[0],close:x[1],topic:x[2],item:x[3],thing:THING[p.c+'.'+p.s]||CH_THING[p.c-1]};};
+/* #1326 the order of the 5 scenes inside the chapter that plays now: p.o = a permutation of 1..5 (only written when a step swapped two scenes), so the
+   scene that plays has the kind of the path step that plays it; every scene still plays once, the chapter ends as before */
+const ordOk=o=>Array.isArray(o)&&o.length===NS&&o.every(v=>Number.isInteger(v)&&v>=1&&v<=NS)&&new Set(o).size===NS;
+const sceneNo=p=>ordOk(p.o)?p.o[p.s-1]:p.s;
+M.scene=(p)=>{p=p||M.pos();const ch=SCRIPT[p.c-1],k=sceneNo(p),x=ch.sc[k-1];return {c:p.c,s:p.s,n:ch.n,open:x[0],close:x[1],topic:x[2],item:x[3],thing:THING[p.c+'.'+k]||CH_THING[p.c-1]};};
+/* the kind of a scene (add, sub, mul, div, time are all the math step) and of a path step (null for a together / at-home step); a kind the story has no scene for (art, music...) is its own */
+const KIND=t=>/^(add|sub|mul|div|time)$/.test(t)?'math':t;M.kind=KIND;
+M.stepKind=id=>{id=String(id);if(/:/.test(id)&&!/^lv:/.test(id))return null;const t=M.topicOf(id);return t?KIND(t):null;};
+const STORY_KINDS=['math','read','think','eng'];
+/* #1326 a path step starts: the scene that plays is one of its kind. When the scene now is of another kind, the next scene of the chapter that has the kind
+   swaps places with it (nothing is skipped). No such scene left in the chapter, or a kind the story has no scenes for: the scene stays as it is. */
+M.fit=id=>{const k=M.stepKind(id);if(!k||!STORY_KINDS.includes(k))return false;const p=M.pos(),ch=SCRIPT[p.c-1];if(!ch)return false;
+  const o=ordOk(p.o)?p.o.slice():[1,2,3,4,5],kd=j=>KIND(ch.sc[o[j]-1][2]);if(kd(p.s-1)===k)return true;
+  if(p.s>=NS)return false;   /* the chapter's last scene (its ending, the big celebration) is never swapped, nor swapped in earlier */
+  for(let j=p.s;j<NS-1;j++)if(kd(j)===k){const t=o[p.s-1];o[p.s-1]=o[j];o[j]=t;O.save.mix={...p,o};O.persist();return true;}
+  return false;};
 /* #416 the thing of the scene that plays now (word problems count it) */
 M.thing=()=>{try{return M.scene().thing;}catch(e){return null;}};
 /* l = the lap: how many times the story wrapped from 12.5 to 1.1 (only written after the first wrap), so a stale device never pulls it back */
-M.next=p=>{p=p||M.pos();const l=p.l|0;return p.s<NS?{c:p.c,s:p.s+1,...(l?{l}:{})}:p.c<NC?{c:p.c+1,s:1,...(l?{l}:{})}:{c:1,s:1,l:l+1};};
+M.next=p=>{p=p||M.pos();const l=p.l|0;return p.s<NS?{c:p.c,s:p.s+1,...(l?{l}:{}),...(ordOk(p.o)?{o:p.o}:{})}:p.c<NC?{c:p.c+1,s:1,...(l?{l}:{})}:{c:1,s:1,l:l+1};};
 /* #427 the last scene of a chapter ends with the big celebration (confetti + music); every other mission has the calm one */
 M.advance=()=>{const p=M.pos();O.save.mix=M.next(p);O.persist();if(p.s===NS&&O.bigCelebration)O.bigCelebration();return O.save.mix;};
 /* said at the end of the day: the story is already at the scene of tomorrow */
 M.hint=()=>{const p=M.pos();return p.s===1?SAIL(p.c):STAY[p.c-1];};
 /* the family save: the device that is further on in the story wins */
 M.idx=p=>ok(p)?(p.l|0)*NC*NS+(p.c-1)*NS+p.s:0;
-M.merge=(a,b)=>M.idx(b)>M.idx(a)?{c:b.c,s:b.s,...(b.l?{l:b.l}:{})}:a;
+M.merge=(a,b)=>M.idx(b)>M.idx(a)?{c:b.c,s:b.s,...(b.l?{l:b.l}:{}),...(ordOk(b.o)?{o:b.o}:{})}:a;
 /* the day's quest (home, path strip, result card, end of the day) is the ship; a = the home line while the path is on, z = the end of the day */
 const HOME='בּוֹא נַמְשִׁיךְ בַּמַּרְדָּף אַחֲרֵי הַמְּבַלְבֵּל!';
 /* #407 the friend remembers, from the day log (daylog.js save.alog; only missions he finished, 'c'): at the start of the day
@@ -7010,6 +7026,7 @@ const quest=()=>(T.quest&&T.quest())||{e:'⭐',k:'⭐'};
 /* a together / at-home step (tog:, rw:) is not a scene: no story line, the story does not move */
 const isScene=id=>!/:/.test(String(id));
 FR.stepStart=i=>{const d=daily();if(!d||i==null||i<0||i>=d.t.length){cur=null;return;}cur={i,d:d.d,id:d.t[i]};
+  if(SM()&&SM().fit&&isScene(cur.id))SM().fit(cur.id);   /* #1326 the scene that plays is of the kind of this step */
   const dn=d.done.slice(d.bs|0),left=dn.filter(x=>!x).length,first=!dn.some(Boolean);
   /* #412 the latest piece he collected comes along: its own clip before the scene's opening line */
   const it=window.SHIP&&SHIP.latest&&SHIP.latest(),carry=it?SHIP.carrySay(it.i)+GSEP:'';
@@ -7092,7 +7109,8 @@ FR.ezRep=()=>{const S=O.save,z=S&&S.ez;if(!z||!z.rep)return null;const id=z.rep;
    blinking (the ship's own drawing). It lies over the result card; one tap (anywhere on it) skips, it never waits for him. */
 const PICMS=2000;
 function storyPic(card,sc){const S=window.SHIP;if(!S||!S.el||card.querySelector('.frsp'))return;
-  const k=(sc.c-1)*5+sc.s,e=h('div','frsp',S.el('big',k));e.setAttribute('role','img');e.setAttribute('aria-label',sc.item);
+  const k=(sc.c-1)*5+sc.s,e=h('div','frsp',S.el('big',k)),dr=SM()&&SM().scene({c:sc.c,s:sc.s});   /* #1326 the label names the piece drawn (by position) */
+  e.setAttribute('role','img');e.setAttribute('aria-label',(dr||sc).item);
   const end=()=>{clearTimeout(e._t);if(e.isConnected)e.remove();};e.onclick=ev=>{ev.stopPropagation();ev.preventDefault();end();};
   if(getComputedStyle(card).position==='static')card.style.position='relative';card.appendChild(e);e._t=setTimeout(end,D(PICMS));}
 FR.inStep=()=>!!cur;FR.lead=t=>{lead=t;};FR._lead=t=>{const x=lead;if(t!=null)lead=t;return x;};
@@ -7114,13 +7132,14 @@ function chaseCard(say,box,btn){const e=overlayEl('frcc',box);const b=e.querySel
 FR.mixIntro=go=>{const S=O.save;if(!S||S.mixIntro||(navigator.webdriver&&!window.__mixIntro)){go&&go();return false;}S.mixIntro=1;O.persist();
   const e=chaseCard(MIXI.join(' '),`<div class="frcard"><div class="frcm">${O.SPR.mixer}</div>`+MIXI.map(x=>`<p>${x}</p>`).join('')+`<button class="bigbtn">${MIXGO}</button></div>`,go);e.classList.add('frintro');return true;};
 FR.chase=q=>{const M=SM();if(!M)return null;const p=q||M.pos(),sc=M.scene(p),past=[];
-  for(let i=1;i<p.s;i++)past.push(M.scene({c:p.c,s:i}).close);
+  for(let i=1;i<p.s;i++)past.push(M.scene({c:p.c,s:i,o:p.o}).close);   /* #1326 the scenes in the order they played */
   if(!past.length&&p.c>1)past.push(M.scene({c:p.c-1,s:5}).close);
   return {c:p.c,s:p.s,n:sc.n,past,next:sc.open};};
-const chaseSay=(c,s)=>{const x=FR.chase({c,s});return [CHT+'. '+x.n+'.',...(x.past.length?[CHW,...x.past]:[]),CHN,x.next].join(' ');};
+/* #1326 one clip per line (GSEP): the scene order can change inside a chapter, so every line is its own pregenerated clip */
+const chaseSay=x=>{x=x&&x.n?x:FR.chase(x);return [CHT+'. '+x.n+'.',...(x.past.length?[CHW,...x.past]:[]),CHN,x.next].join(GSEP);};
 FR.openChase=()=>{if($('.frcc'))return null;const c=FR.chase();if(!c)return null;const SH=window.SHIP,k=(c.c-1)*5+c.s-1;
   const pic=SH&&SH.el?SH.el('big',Math.max(0,k)):'';
-  const say=chaseSay(c.c,c.s);
+  const say=chaseSay(c);
   const e=chaseCard(say,`<div class="frcard"><h3>${CH_ICON[c.c-1]} ${c.n} · ${c.s}/5</h3><div class="frcp">${pic}</div>`+
     (c.past.length?`<p class="frpast"><b>${CHW}</b> ${c.past.join(' ')}</p>`:'')+`<p class="frnext"><b>${CHN}</b> ${c.next}</p><button class="bigbtn">${CHX}</button></div>`);
   e.classList.add('frchase');return e;};
@@ -7159,10 +7178,10 @@ const HB=()=>window.HELP&&HELP.BT;
 FR.voiceList=()=>{const hl=HB()?[HB().clue,HB().offer].flatMap(h=>[HB().elim,HB().again,...new Set(window.HELP_TEXTS||[])].map(c=>h+': '+c)):[];
   return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),START,OOPS,RXL.hint,RXL.yday,LISTEN,
     EZ.q,HERO.ask,...games().map(BRK.ask),TCH.claim,TCH.ask,TCH.thanks,TCH.gentle,...hl,
-    ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([,b])=>[b,b+' '+ALL])):[]),...chaseSays(),...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay(c+1,i+1))):[])])];};
+    ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([,b])=>[b,b+' '+ALL])):[]),...chaseSays(),...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay({c:c+1,s:i+1}))):[])])];};
 FR.speakList=()=>[...new Set([...FR.voiceList(),...(window.SHIP&&SHIP.carrySay?SHIP.PIECES.map((_,i)=>SHIP.carrySay(i)):[]),...(window.GOALS?window.GOALS.speakList():[]),RXL.back,READFIRST,FIRST,LAST,ALL,
   ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([a])=>[a,FIRST+' '+a,LAST+' '+a])):[]),...(SM()?SM().speakList():[]),...chaseSays(),
-  ...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay(c+1,i+1))):[])])];
+  ...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay({c:c+1,s:i+1}))):[])])];
 /* ---------- #389 listen first ----------
    A new row of answer buttons (.chs .chb) rests until the spoken question has ended, 4 s at most; with no voice (offline,
    auto-read off, reading practice where he reads first) it is open at once. A tap that comes fast after a wrong tap (the kid is
@@ -7217,7 +7236,8 @@ document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.targ
   if(s.w&&Date.now()-s.w<LS.FAST&&!b.disabled&&!done(r)&&!speedy(r)&&right(r)!==b){e.stopImmediatePropagation();e.preventDefault();
     s.w=0;rest(r,LS.REST);s.re=Date.now();LS.log.push('rest');if(reacted(r,'fast'))talk(LISTEN,{ms:LS.REST});return;}
   setTimeout(()=>{if(b.classList.contains('bad'))s.w=Date.now();},0);},true);
-O.on('voice',on=>{const t=Date.now();vOn=!!on;if(on){vS=t;return;}vE=t;
+O.on('voice',(on,cut)=>{const t=Date.now();vOn=!!on;if(on){vS=t;return;}vE=t;if(cut)return;   /* #1400 stopped, not ended: the hint clock starts, nothing opens early */
+  
   const it=window.__sq&&window.__sq.cur,fr=!!(it&&it.voice===VOICE);   /* #53 a line in the friend's voice is not the question */
   document.querySelectorAll('.chs').forEach(r=>{const s=r._ls;if(!s)return;
     if(s.re&&vS>=s.re){reread(s);return;}                       /* the friend's line ended: read the question again */
