@@ -59,12 +59,12 @@ jobs:
           SPLIT_NEUTRAL_EMAIL: 4981680+igalgerman@users.noreply.github.com
         run: |
           python3 -c "import sys; sys.path.insert(0, 'tools/split'); import common; print(len(common.build_tree('.', 'game-only-tree')), 'paths')"
-          test ! -e game-only-tree/tools && test -f game-only-tree/oren2/index.html
+          test ! -e game-only-tree/tools && test -f game-only-tree/oren2/index.html && test -x game-only-tree/oren2/tests/run.sh
+          tar -cf game-only-tree.tar -C game-only-tree .   # upload-artifact drops file modes; the tar keeps them (#1369)
       - uses: actions/upload-artifact@v4
         with:
           name: game-only-tree
-          path: game-only-tree
-          include-hidden-files: true
+          path: game-only-tree.tar
           retention-days: 1
   shard:
     needs: prepare
@@ -78,6 +78,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: game-only-tree
+      - name: Unpack the tree (file modes kept)
+        run: tar -xf game-only-tree.tar && rm game-only-tree.tar
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -112,6 +114,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: game-only-tree
+      - name: Unpack the tree (file modes kept)
+        run: tar -xf game-only-tree.tar && rm game-only-tree.tar
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
