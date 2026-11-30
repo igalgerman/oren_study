@@ -36,8 +36,20 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await sleep(500);
  ok('the door opens an existing mission',await p.evaluate(()=>!!window.__back&&!document.querySelector('.jw')),JSON.stringify(m));
  await L.shot(p,{path:L.SHOTDIR+`/jump-${tag}-mission.png`});
+ /* leaving the mission with ‹ (O.navBack) does not turn the door gold */
+ await p.locator('#btnBack').click();await sleep(500);
+ ok('leaving a mission without finishing does not turn the door gold',await p.evaluate(()=>!!document.querySelector('.jw')&&window.__jump.state.done===false&&window.__jump.alive));
+ /* walk into the door again; this time the mission is finished */
+ await p.evaluate(()=>{window.__back=null;const J=window.__jump;J.put(J.DOOR_X-150);J.keys(0,1);for(let i=0;i<60;i++)J.tick(16);J.keys(0,0);});await sleep(500);
+ ok('the door opens the mission again',await p.evaluate(()=>!!window.__back&&!document.querySelector('.jw')));
  await p.evaluate(()=>{window.TAL.record(window.__mid,3);window.__back();});await sleep(500);
- ok('finishing the mission turns the door gold',await p.evaluate(()=>!!document.querySelector('.jw')&&window.__jump.state.done===true&&!window.__jump.hero.x!==undefined&&window.__jump.hero.x<window.__jump.DOOR_X-30),'');
+ ok('finishing the mission turns the door gold',await p.evaluate(()=>!!document.querySelector('.jw')&&window.__jump.state.done===true&&window.__jump.hero.x<window.__jump.DOOR_X-30),'');
+ ok('the gold line is the screen sentence on return',await p.evaluate(()=>/הִזְהִיבָה/.test(String(window.OREN.sayNow))));
  await L.shot(p,{path:L.SHOTDIR+`/jump-${tag}-gold.png`});
- /* leaving a mission without finishing does not turn it gold (new world instance) */
+ /* leaving the meadow with ‹ stops it: no loop, the arrow keys no longer move the hidden hero */
+ await p.locator('#btnBack').click();await sleep(400);
+ const lv=await p.evaluate(()=>({alive:window.__jump.alive,x:window.__jump.hero.x,home:!document.querySelector('#sHome').hidden}));
+ await p.keyboard.down('ArrowRight');await sleep(400);await p.keyboard.up('ArrowRight');
+ const x2=await p.evaluate(()=>window.__jump.hero.x);
+ ok('after ‹ the meadow is stopped and the arrow keys do nothing',lv.home&&lv.alive===false&&x2===lv.x,JSON.stringify({...lv,x2}));
  ok('no JS errors',!errs.length,errs.slice(0,5).join(' | '));await b.close();L.finish('jump-'+L.variant,res);})();

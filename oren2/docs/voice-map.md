@@ -53,7 +53,6 @@ For each sentence the queue picks ONE voice, in this order:
 |---|---|
 | `again.js` | 23 |
 | `arcade.js` | 22, 31 |
-| `jump.js` | the rule line and fall / gold lines (#669) |
 | `bag.js` | 30 (the bag: item name and effect line, #664; all through `say` via `O.say`) |
 | `build.js` | 10, 83, 95, 100, 102, 107, 113, 130 (building world #64: block and area names, cards, hints; all through `say` via `O.say`) |
 | `chess.js` | 95, 111, 115, 181, 258 |
@@ -63,6 +62,7 @@ For each sentence the queue picks ONE voice, in this order:
 | `gaps.js` | 46, 86, 90, 92, 114, 149, 255, 261 |
 | `health.js` | 106, 124, 132, 142 (parent message spoken from `/api/tts` on demand, #353), 151, 154, 159, 184 |
 | `help.js` | 43, 414, 433, 457, 458, 469, 474, 477, 510 |
+| `jump.js` | the rule line and fall / gold lines (#669) |
 | `learn.js` | 472, 541 |
 | `lessoncard.js` | 29, 33 |
 | `music2.js` | 109, 120, 138, 156 |
