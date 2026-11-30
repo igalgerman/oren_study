@@ -1183,7 +1183,7 @@ function mergeIn(o){if(!o||typeof o!=='object')return;
   if((+o.t||0)>(+save.t||0)){for(const k of ['gems','av','k','bw','tc','made','art','daily','typ','kpic','jar','mood','prof','arc','togL','ship','bag'])if(o[k]!=null)save[k]=o[k];if(o.set&&!(+o.setT||0)&&!(+save.setT||0))save.set=o.set;save.t=o.t;}hatsBack();}
 /* #426: hats are gone; a hat bought earlier gives its gems back, once per hat (save.hb, synced like the other max-merged maps) */
 function hatsBack(){const P={helmet:20,crown:60,wizard:120};let g=0;for(const [k,v] of Object.entries(P))if(save.owned&&save.owned[k]&&!(save.hb&&save.hb[k])){save.hb=save.hb||{};save.hb[k]=1;g+=v;}
-  if(g)save.gems=(save.gems|0)+g;if(save.av&&save.av.hat)delete save.av.hat;return g;}
+  if(g){save.gems=(save.gems|0)+g;save.t=Math.max((+save.t||0)+1,Date.now());}   /* the refund must beat a peer's newer save.t, or a merge could lose it */if(save.av&&save.av.hat)delete save.av.hat;return g;}
 var lastSetJ='';
 function showJoin(a,b){const m=new Map();for(const c of [...(a||[]),...(b||[])])if(c&&c.i){const e=m.get(c.i);if(!e)m.set(c.i,c);else if(c.r&&!e.r)m.set(c.i,Object.assign({},e,{r:c.r}));}return [...m.values()].sort((x,y)=>(+x.t||0)-(+y.t||0)).slice(-5);}
 function pcJoin(a,b){const m=new Map();for(const c of [...(a||[]),...(b||[])])if(c&&c.i&&!m.has(c.i))m.set(c.i,c);return [...m.values()].sort((x,y)=>(+x.t||0)-(+y.t||0)).slice(-40);}

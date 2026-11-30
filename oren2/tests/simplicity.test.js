@@ -268,8 +268,8 @@ const { chromium } = require('playwright');
   r = await ovRec(); ok('#426 word race: the end card has no record line', r && !/שִׂיא/.test(r), r);
   // an old save with badges, a bought hat and records still loads; the hat's gems come back once
   r = await p.evaluate(() => { const O = window.OREN; O.mergeIn({ t: Date.now() + 1e6, gems: 5, av: { hair: 'black', skin: 'light', shirt: 'green', hat: 'crown', pet: 'cat' }, owned: { none: 1, cap: 1, crown: 1, helmet: 1 }, bdg: { star1: 1 }, sp: { add: 9 }, arc: { best: { frog: 7 }, plays: 3 } });
-    O.hatsBack(); const a = O.save.gems; O.hatsBack(); const svg = O.AV(); return { a, b: O.save.gems, hat: O.save.av.hat, svg: /<svg/.test(svg) }; });
-  ok('#426 old save: a bought hat is refunded once (crown 60 + helmet 20), the hero still draws', r.a === 85 && r.b === 85 && !r.hat && r.svg, JSON.stringify(r));
+    const t0 = O.save.t; O.hatsBack(); const a = O.save.gems, tUp = O.save.t > t0; O.hatsBack(); const svg = O.AV(); return { a, tUp, b: O.save.gems, hat: O.save.av.hat, svg: /<svg/.test(svg) }; });
+  ok('#426 old save: a bought hat is refunded once (crown 60 + helmet 20), the hero still draws', r.a === 85 && r.tUp && r.b === 85 && !r.hat && r.svg, JSON.stringify(r));
   await p.evaluate(() => window.OREN.showMap());
   ok('no page errors', !errs.length, errs.join(' | '));
   // #610 music is OFF by default (owner, 27 Nov): a fresh save is 'effects only' (snd 1); an old save with music (snd 2) moves to 1 once
