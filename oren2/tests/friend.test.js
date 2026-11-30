@@ -194,6 +194,8 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('#386 end of the day: a hint for tomorrow (next chapter: we sail to the island of clocks)', fin.h.endsWith(fin.hint) && /מַפְלִיגִים אֶל אִי הַשְּׁעוֹנִים/.test(fin.h) && await voiced(s, fin.hint), JSON.stringify({ fin, s }));
   await L.shot(p, { path: L.SHOTDIR + '/story-hint-' + L.variant + '.png' });
   ok('#386 family save: the device further on in the story wins', await p.evaluate(() => { const M = window.STORYMIX; return JSON.stringify(M.merge({ c: 1, s: 2 }, { c: 2, s: 1 })) === '{"c":2,"s":1}' && JSON.stringify(M.merge({ c: 3, s: 1 }, { c: 2, s: 4 })) === '{"c":3,"s":1}' && JSON.stringify(M.merge(undefined, { c: 1, s: 3 })) === '{"c":1,"s":3}'; }));
+  ok('#1088 family save after the 12.5 -> 1.1 wrap: a stale device (chapter 12) does not pull the story back', await p.evaluate(() => { const M = window.STORYMIX, O = window.OREN; O.save.mix = { c: 12, s: 5 }; M.advance(); const w = O.save.mix, st = { c: 12, s: 4 }; return w.c === 1 && w.s === 1 && w.l === 1 && JSON.stringify(M.merge(w, st)) === JSON.stringify(w) && JSON.stringify(M.merge(st, w)) === JSON.stringify(w) && M.idx({ c: 12, s: 5 }) < M.idx(w); }));
+  ok('#1088 the finale card: the hint is the one title (a single h2)', await p.evaluate(() => document.querySelectorAll('#ov:not([hidden]) .qwin h2').length === 1));
   ok('#386 no page errors', !errs.length, errs.join(' | '));
   // --- #387 every path mission: opens with the scene's line, ends with a 2 s story picture (the ship, the new piece), one tap skips ---
   const ids = await p.evaluate(() => ['math', ...window.TAL.dailyPool()]);
