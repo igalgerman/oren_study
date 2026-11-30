@@ -37,7 +37,7 @@ function open(back,justGold){const back0=back||O.showMap;T.setKey(null);O.setScr
   const ku=e=>{if(e.key==='ArrowLeft')left=0;else if(e.key==='ArrowRight')right=0;};
   document.addEventListener('keydown',kd);document.addEventListener('keyup',ku);
   const stop=()=>{alive=false;if(cur===stop)cur=null;document.removeEventListener('keydown',kd);document.removeEventListener('keyup',ku);};
-  const goMission=i=>{if(opened||locked())return;opened=true;const j=sv(),id=missionOf(j,i);stop();if(!id){j.done[i]=1;O.persist();if(j.done.every(Boolean)&&!j.fin){j.fin=1;O.persist();if(T.dayDone){T.dayDone();return;}}open(back0,false);return;}   /* a door with no mission is skipped (gold), not a trip home */
+  const goMission=i=>{if(opened||locked())return;opened=true;const j=sv(),id=missionOf(j,i);stop();if(!id){back0();return;}
     const n0=((T.S().tl[id]||{}).n|0);state.x=DOORS[i]-110;
     const ret=()=>{const fin=((T.S().tl[id]||{}).n|0)>n0&&!O.navBack;if(fin){j.done[i]=1;O.persist();}
       if(fin&&j.done.every(Boolean)&&!j.fin){j.fin=1;O.persist();if(T.dayDone){T.dayDone();return;}}   /* all three gold: the existing day-done screen */

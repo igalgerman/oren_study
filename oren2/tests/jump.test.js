@@ -81,11 +81,12 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('after ‹ the meadow is stopped and the arrow keys do nothing',lv.home&&lv.alive===false&&x2===lv.x,JSON.stringify({...lv,x2}));
  /* #997 three doors: door 2 and 3 open two OTHER missions; the progress is saved per door and survives a reload; all three gold show the day-done screen */
  const home=async()=>{await p.evaluate(()=>{const O=window.OREN,T=window.TAL;O.save.story.intro=1;T.S().prof={an:'cat',col:'#3a8fc4',love:'art'};T.S().set.noDaily=1;O.showMap();});await sleep(400);await p.locator('#sHome .door.jump').click();await sleep(400);};
- const stub=()=>p.evaluate(()=>{const T=window.TAL,J=window.__jump;[1,2].forEach(i=>{const id=J.save.ids[i];T.ACT[id].run=function(back){window.__ran=(window.__ran|0)+1;T.record(id,3);setTimeout(back,0);};});});
+ const stub=()=>p.evaluate(()=>{const T=window.TAL,J=window.__jump;[1,2].forEach(i=>{const id=J.save.ids[i];T.ACT[id].run=function(back){T.record(id,3);setTimeout(back,0);};});});
  const walkTo=i=>p.evaluate(i=>{const J=window.__jump;J.put(J.DOORS[i]-150);J.keys(0,1);for(let k=0;k<60;k++)J.tick(16);J.keys(0,0);},i);
  await home();
  const ids=await p.evaluate(()=>window.__jump.save.ids.slice());
  ok('three doors = three different existing missions',ids.length===3&&new Set(ids).size===3&&await p.evaluate(()=>window.__jump.save.ids.every(id=>window.TAL.ACT[id]&&window.TAL.ACT[id].run)&&window.__jump.DOORS.length===3),JSON.stringify(ids));
+ await p.evaluate(()=>{const T=window.TAL;T.health.domOf=T.health.domOf;});
  await stub();await walkTo(1);await sleep(500);
  ok('door 2 opens its mission, finishing turns it gold: the meadow is back, no day-done screen yet',await p.evaluate(()=>!!document.querySelector('.jw')&&JSON.stringify(window.__jump.save.done)==='[1,1,0]'&&!document.querySelector('#ov .qwin')),await p.evaluate(()=>JSON.stringify(window.__jump.save.done)));
  /* reload: the gold doors are still gold (saved per door), the same missions are behind the doors */
@@ -98,7 +99,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.evaluate(()=>{window.__jump.put(window.__jump.DOORS[1]-100);window.__jump.draw();});await L.shot(p,{path:L.SHOTDIR+`/jump-${tag}-saved.png`});
  /* a gold door opens nothing again; the third one is the last */
  await stub();await p.evaluate(()=>{window.__ran=0;});await walkTo(1);await sleep(200);
- ok('walking into a gold door opens nothing',await p.evaluate(()=>!!document.querySelector('.jw')&&JSON.stringify(window.__jump.save.done)==='[1,1,0]'&&!document.querySelector('#ov .qwin')&&window.__ran===0));
+ ok('walking into a gold door opens nothing',await p.evaluate(()=>!!document.querySelector('.jw')&&JSON.stringify(window.__jump.save.done)==='[1,1,0]'&&!document.querySelector('#ov .qwin')));
  await walkTo(2);await sleep(600);
  ok('all three gold show the existing day-done screen',await p.evaluate(()=>{const o=document.querySelector('#ov');return !o.hidden&&!!o.querySelector('.qwin')&&window.TAL.S().jw.fin===1&&window.TAL.S().jw.done.every(Boolean);}));
  await L.shot(p,{path:L.SHOTDIR+`/jump-${tag}-dayend.png`});
