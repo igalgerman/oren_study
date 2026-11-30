@@ -79,7 +79,8 @@ setTimeout(()=>{const ov=$('#ov');if(ov&&window.MutationObserver)new MutationObs
 const KINDS=['water','toilet','move','eyes'];
 const enKinds=()=>{const c=cfg();return KINDS.filter(k=>!c.off[k]);};
 const mealAt=(k,t)=>{const [hh,mm]=cfg().meals[k].split(':').map(Number);const d=new Date(t);d.setHours(hh,mm,0,0);return +d;};
-function mealDue(){if(cfg().off.meal)return null;const t=now(),r=day(),mt=cfg().meals;const m=MEALS.find(([k])=>mt[k]&&!r.meals[k]&&t>=mealAt(k,t)&&t<mealAt(k,t)+H.MEAL_WIN*60000);return m?m[0]:null;}
+/* #1434 an old off.meal (its chip is gone) is ignored: meal pauses are off simply when no time is typed */
+function mealDue(){const t=now(),r=day(),mt=cfg().meals;const m=MEALS.find(([k])=>mt[k]&&!r.meals[k]&&t>=mealAt(k,t)&&t<mealAt(k,t)+H.MEAL_WIN*60000);return m?m[0]:null;}
 function breakDue(){if(!enKinds().length)return 0;const r=day(),iv=cfg().brk*60,since=r.on-r.ba;return since>=iv?since-iv+1:0;}
 function topicDue(dm){const d=DOM(dm);if(!d||d.free)return false;const r=day();if(r.ov[dm])return false;if(r.rest[dm])return true;return (r.dom[dm]|0)>=cfg().thr*60;}   /* #634 only the minutes: the old 4-activities count closed a domain after ~5 min of short scenes */
 const vis=id=>{const e=$(id);return e&&!e.hidden;};
@@ -87,9 +88,11 @@ const safeBase=()=>!vis('#ov')&&!vis('#dlg')&&vis('#hud')&&!vis('#sPar')&&!docum
 H.blocking=()=>!!document.querySelector('.hlock');
 /* an activity has ended once its result window was closed, the screen changed, or (no result window) after a moment */
 const endSeen=()=>{if(!pend||pend.ready)return;if(vis('#ov')||vis('#dlg'))pend.ov=1;else if(pend.ov||performance.now()-pend.at>2500)pend.ready=1;};
-H.check=()=>{{const st=T.S().set;if(st&&st.msg!==undefined){delete st.msg;O.persist();}}/* #1366: the old-style set.msg is dropped, and its key goes from the save */endSeen();if(off()||H.blocking()||!safeBase())return;const r=day(),t=now();
+H.check=()=>{{const st=T.S().set;if(st&&st.msg!==undefined){delete st.msg;O.persist();}}/* #1366: the old-style set.msg is dropped, and its key goes from the save */endSeen();if(off())return;
+  {const ml=document.querySelector('.hlock.hmeal'),k=ml&&ml.dataset.k;if(k&&!cfg().meals[k]){const m=day().meals[k];if(m&&!m.e){m.e=now();m.p=1;}O.persist();close();after();return;}}   /* #1434 a parent cleared this meal time (also on another device, via the family sync): the pause on screen ends now, no reload */
+  if(H.blocking()||!safeBase())return;const r=day(),t=now();
   if(remCheck(t))return;
-  const open=MEALS.find(([k])=>r.meals[k]&&!r.meals[k].e);if(open){if(cfg().meals[open[0]]&&!cfg().off.meal)return showMeal(open[0]);r.meals[open[0]].e=t;r.meals[open[0]].p=1;O.persist();}   /* #1434 a pause that is not scheduled (any more) never holds the game: a reload frees it */
+  const open=MEALS.find(([k])=>r.meals[k]&&!r.meals[k].e);if(open){if(cfg().meals[open[0]])return showMeal(open[0]);r.meals[open[0]].e=t;r.meals[open[0]].p=1;O.persist();}   /* #1434 a pause that is not scheduled (any more) never holds the game: a reload frees it */
   const atEnd=!!pend&&!!pend.ready,menu=['sHome','sMap','sKing'].includes(scr()),notPlay=!vis('#sPlay');
   const m=mealDue();if(m&&(atEnd||menu||(notPlay&&t-mealAt(m,t)>5*60000)))return showMeal(m);
   const bd=breakDue();if(bd&&(atEnd||menu||(notPlay&&bd>5*60)))return showBreak();
@@ -127,7 +130,7 @@ function showBreak(kind){const r=day(),en=enKinds();if(!kind){if(!en.length)retu
 H.showBreak=showBreak;
 
 function showMeal(k){const r=day(),t=now();const m=r.meals[k]=r.meals[k]||{s:t};O.persist();const nm=(MEALS.find(x=>x[0]===k)||[])[1]||'';
-  const el=lock('hmeal',`<div class="hfr"><span class="hav bob">${friend()}</span><span class="hk">🍽️</span></div><h2>הִגִּיעַ זְמַן לֶאֱכֹל!</h2><div class="sub">${nm}. נַמְשִׁיךְ אַחֲרֵי הָאֹכֶל.</div>`);
+  const el=lock('hmeal',`<div class="hfr"><span class="hav bob">${friend()}</span><span class="hk">🍽️</span></div><h2>הִגִּיעַ זְמַן לֶאֱכֹל!</h2><div class="sub">${nm}. נַמְשִׁיךְ אַחֲרֵי הָאֹכֶל.</div>`);el.dataset.k=k;
   const btn=h('button','bigbtn huge hback','<span>אָכַלְתִּי</span>');el.firstChild.appendChild(btn);wait(el,btn,m.s+H.MEAL_MIN*60000);
   const done=p=>{const cur=day().meals[k]||(day().meals[k]=m);cur.e=now();if(p)cur.p=1;m.e=cur.e;O.persist();close();after();};   /* #1434 the family merge swaps the record objects: write the current one */btn.onclick=()=>{if(!btn.disabled){sfx.win&&sfx.win();done();}};
   if(T.login){const pb=h('button','hpar','🔒 הורה');pb.onclick=()=>T.login(()=>done(1));el.firstChild.appendChild(pb);}
@@ -139,7 +142,7 @@ H.showMeal=showMeal;
 const REM={toilet:{e:'🚽',p:'🚽 שירותים',t:'הִגִּיעַ הַזְּמַן לָלֶכֶת לַשֵּׁרוּתִים!'},water:{e:'💧',p:'💧 לשתות מים',t:'הִגִּיעַ הַזְּמַן לִשְׁתּוֹת מַיִם!'},eat:{e:'🍽️',p:'🍽️ לאכול',t:'הִגִּיעַ הַזְּמַן לֶאֱכֹל!'}};
 const REM_BY='אַבָּא אוֹ אִמָּא מַזְכִּירִים:',REM_WAIT=60000,REM_OLD=2*3600e3;
 H.remTexts=()=>Object.values(REM).map(x=>REM_BY+' '+x.t);
-let remSince=null;const remDone=m=>{try{return localStorage.getItem('oren-rem-done')===String(m.t);}catch(e){return false;}};
+let remSince=null;const remId=m=>[m.t,m.k,m.x||''].join('|'),remDone=m=>{try{return localStorage.getItem('hl-rem-done')===remId(m);}catch(e){return false;}};   /* #1434 one reminder = its time, kind and text */
 const inAct=()=>vis('#sPlay')||(vis('#sTal')&&!!cur);
 /* #353: k:'msg' = a short text the parent typed (x); the friend says it as typed (on demand from /api/tts), s=1 once said */
 const MSG_MAX=120,msgOf=m=>m&&m.k==='msg'&&typeof m.x==='string'?m.x.trim().slice(0,MSG_MAX):'';
@@ -155,7 +158,7 @@ function remCheck(t){const m=(T.S().set||{}).rem;if(!m||m.ok||!remOk(m)||remDone
   if(inAct()&&!(pend&&pend.ready)&&t-remSince.at<REM_WAIT)return false;
   showRem(m);return true;}
 /* #1434 a sync swaps set for a newer copy: mark the CURRENT reminder done, and remember it on this device so it never comes back */
-function remOkNow(m,f){m.ok=1;if(f)m.f=f;const c=(T.S().set||{}).rem;if(c&&c.t===m.t){c.ok=1;if(f)c.f=f;}try{localStorage.setItem('oren-rem-done',String(m.t));}catch(e){}O.persist();O.famNow&&O.famNow();}
+function remOkNow(m,f){m.ok=1;if(f)m.f=f;const c=(T.S().set||{}).rem;if(c&&c.t===m.t){c.ok=1;if(f)c.f=f;}try{localStorage.setItem('hl-rem-done',remId(m));}catch(e){}O.persist();O.famNow&&O.famNow();}
 function showMsg(m){const x=msgOf(m);
   const el=lock('hrem hmsg',`<div class="hfr"><span class="hav bob">${friend()}</span></div><h2></h2>`);el.querySelector('h2').textContent=x;
   const ag=h('button','hagain','🔊');ag.setAttribute('aria-label','שׁוּב');ag.onclick=()=>O.say(T.spk(x));el.firstChild.appendChild(ag);

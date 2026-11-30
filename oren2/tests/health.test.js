@@ -102,9 +102,9 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   await p.evaluate(() => { window.TAL.S().set.hl = Object.assign(window.TAL.S().set.hl || {}, { meals: { b: '07:30', l: '13:00', d: '18:30' } }); });
   await home(); await setClock('2026-11-25T13:05:00'); await p.evaluate(() => window.HEALTH.check()); await sleep(300);
   ok('#1434 no meal pause by default, even with old saved default times', !(await lock()) && !(await p.evaluate(() => Object.keys(window.HEALTH.cfg().meals).length)));
-  await p.evaluate(() => { window.HEALTH.setCfg('meals', { b: '07:30', l: '13:00', d: '18:30' }); });
   // #1434 root cause of the stuck screen: the family merge swaps the day's meal records, so "I ate" wrote to an orphan and the pause came back
-  await home(); await setClock('2026-11-25T07:35:00'); await p.evaluate(() => window.HEALTH.check()); await sleep(300);
+  await setClock('2026-11-25T07:35:00'); await p.evaluate(() => { window.HEALTH.setCfg('meals', { b: '07:30', l: '13:00', d: '18:30' }); });   // the clock first: the 1 s check tick must not catch 13:05 with the times set
+  await home(); await p.evaluate(() => window.HEALTH.check()); await sleep(300);
   await p.evaluate(() => { const O = window.OREN, H = window.HEALTH, d = JSON.parse(JSON.stringify(O.save.health)); O.save.health = H.merge(O.save.health, d); const k = Object.keys(O.save.health)[0]; O.save.health[k].meals.b = Object.assign({}, O.save.health[k].meals.b); });
   await clock(10 * 60000 + 1000); await sleep(400); await pressBack(); await sleep(400);
   await p.evaluate(() => window.HEALTH.check()); await sleep(300);
@@ -129,6 +129,14 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
     await p.fill('#pw1', 'abcd'); if (await p.locator('#pw2').count()) await p.fill('#pw2', 'abcd'); await p.locator('#ov .bigbtn:not(.plain)').click(); await sleep(600);
     r = await st(); ok('the parent password ends the pause early', !(await lock()) && r.meals.d && r.meals.d.p === 1, JSON.stringify(r.meals));
   }
+  // #1434 (owner): a parent clears the meal time on another device (the family sync swaps in the new set): the pause on screen ends within the check tick, no reload
+  { const t0 = await p.evaluate(() => window.__t); await setClock('2026-11-26T13:05:00'); await home(); await p.evaluate(() => { window.__noReload = 1; window.HEALTH.check(); }); await sleep(300); l = await lock();
+    ok('#1434 next day lunch: the pause is up', l && /hmeal/.test(l.cls), JSON.stringify(l));
+    await p.evaluate(() => { const st = window.TAL.S().set; st.hl = JSON.parse(JSON.stringify(st.hl)); window.HEALTH.setCfg('meals', { l: 0 }); }); await sleep(2500);
+    r = await st(); const same = await p.evaluate(() => window.__noReload === 1);
+    ok('#1434 clearing the meal time on another device ends the pause on screen, without reload', !(await lock()) && same && r.meals.l && r.meals.l.e > 0 && r.meals.l.p === 1, JSON.stringify([r.meals, same]));
+    await p.evaluate(() => window.HEALTH.check()); await sleep(300); ok('#1434 and it does not come back', !(await lock()));
+    await p.evaluate(() => window.HEALTH.setCfg('meals', { l: '13:00' })); await p.evaluate(t => { window.__t = t; }, t0); }
   // ---------- settings ----------
   await p.evaluate(() => { window.HEALTH.setCfg('off', { water: 1, toilet: 1, move: 1, eyes: 1, meal: 1 }); }); await ticks(40); await home(); await sleep(400);
   ok('all reminders off: no breaks', !(await lock()));
@@ -144,7 +152,7 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
       return { sec: !!s, chips: s ? s.querySelectorAll('.pchip').length : 0, times: s ? s.querySelectorAll('input[type=time]').length : 0, old: /תזכורת הפסקה אחרי/.test(document.getElementById('sPar').textContent) }; });
     pn.log = lg0.log; pn.old = pn.old || lg0.old; pn.onDay = lg0.set;
     ok('#7 break settings are not on the day tab', !pn.onDay);
-    ok('parent panel: reminders, interval, meal times, topic threshold', pn.sec && pn.chips === 11 && pn.times === 3, JSON.stringify(pn));
+    ok('parent panel: reminders, interval, meal times, topic threshold', pn.sec && pn.chips === 10 && pn.times === 3, JSON.stringify(pn));
     ok('parent panel: today\'s log (breaks, minutes per domain)', /קריאה וכתיבה/.test(pn.log) && /💧/.test(pn.log), pn.log.slice(0, 200));
     ok('the old break reminder row is gone', !pn.old);
     await p.evaluate(() => { const s = [...document.querySelectorAll('#sPar .psec')].find(x => /הפסקות, ארוחות/.test(x.textContent)); s.scrollIntoView(); }); await sleep(200); await shot('parent');
