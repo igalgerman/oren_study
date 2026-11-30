@@ -98,6 +98,17 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   await p.evaluate(() => window.HEALTH.showBreak()); await sleep(200); l = await lock(); ok('4th: eyes rest', l && l.h2 === 'מְנוּחָה לָעֵינַיִם');
   await clock(21000); await sleep(350); await pressBack(); await sleep(400);
   // ---------- meals ----------
+  // #1434 default: NO scheduled meal pause, also with old saved settings (old default times in set.hl.meals are ignored)
+  await p.evaluate(() => { window.TAL.S().set.hl = Object.assign(window.TAL.S().set.hl || {}, { meals: { b: '07:30', l: '13:00', d: '18:30' } }); });
+  await home(); await setClock('2026-11-25T13:05:00'); await p.evaluate(() => window.HEALTH.check()); await sleep(300);
+  ok('#1434 no meal pause by default, even with old saved default times', !(await lock()) && !(await p.evaluate(() => Object.keys(window.HEALTH.cfg().meals).length)));
+  await p.evaluate(() => { window.HEALTH.setCfg('meals', { b: '07:30', l: '13:00', d: '18:30' }); });
+  // #1434 root cause of the stuck screen: the family merge swaps the day's meal records, so "I ate" wrote to an orphan and the pause came back
+  await home(); await setClock('2026-11-25T07:35:00'); await p.evaluate(() => window.HEALTH.check()); await sleep(300);
+  await p.evaluate(() => { const O = window.OREN, H = window.HEALTH, d = JSON.parse(JSON.stringify(O.save.health)); O.save.health = H.merge(O.save.health, d); const k = Object.keys(O.save.health)[0]; O.save.health[k].meals.b = Object.assign({}, O.save.health[k].meals.b); });
+  await clock(10 * 60000 + 1000); await sleep(400); await pressBack(); await sleep(400);
+  await p.evaluate(() => window.HEALTH.check()); await sleep(300);
+  ok('#1434 "I ate" still frees the game after a family merge swapped the meal record', !(await lock()) && (await st()).meals.b.e > 0);
   await home(); await setClock('2026-11-25T13:05:00'); await p.evaluate(() => window.HEALTH.check()); await sleep(300); l = await lock();
   ok('lunch time: the game pauses', l && /hmeal/.test(l.cls) && l.h2 === 'הִגִּיעַ זְמַן לֶאֱכֹל!' && /נַמְשִׁיךְ אַחֲרֵי הָאֹכֶל/.test(l.sub), JSON.stringify(l));
   ok('"I ate" waits (minimum pause)', l && l.dis === true);

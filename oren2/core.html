@@ -1190,6 +1190,7 @@ var lastSetJ='';
    is a real "off" (missing means on) and must bump setT. Setting a value back to its default still differs from the old value. */
 const SET_GRAD0={on:0,every:2,base:0,extra:0,order:null,seen:0};
 function setJ(){const lim=(save.set||{}).lim;return JSON.stringify(save.set||{},function(k,v){if(Array.isArray(this)||k==='')return v;
+  if(k==='msg'&&this===save.set)return undefined;   /* #1434 the old set.msg key is dropped silently: removing it is not a parent edit (it bumped setT and let a stale device overwrite the family settings, password included) */
   if(v&&typeof v==='object'&&!Array.isArray(v)){if(!Object.keys(v).length)return undefined;if(this===(save.set||{})&&k==='lim'&&Object.keys(v).every(x=>(x==='daily'||x==='bed'||x==='today')&&(v[x]===0||v[x]==null)))return undefined;if(k==='grad'&&Object.keys(SET_GRAD0).every(x=>v[x]===SET_GRAD0[x])&&Object.keys(v).length===6)return undefined;}
   if(this===lim&&lim&&(k==='daily'||k==='bed')&&(v===0||v==null))return undefined;if(this===lim&&lim&&k==='today'&&v==null)return undefined;return v;});}
 function showJoin(a,b){const m=new Map();for(const c of [...(a||[]),...(b||[])])if(c&&c.i){const e=m.get(c.i);if(!e)m.set(c.i,c);else if(c.r&&!e.r)m.set(c.i,Object.assign({},e,{r:c.r}));}return [...m.values()].sort((x,y)=>(+x.t||0)-(+y.t||0)).slice(-5);}
