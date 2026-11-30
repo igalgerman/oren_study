@@ -119,6 +119,10 @@ const ACT = 'sci-animals';                                   /* a quiz with 4 op
   await heard(); s = await st(); await tap(wrongs(s)[0]); await sleep(100);
   const fh = await p.evaluate(a => window.OREN.save.frh[a], ACT);
   ok('#408 not hard yesterday (1 mistake): no line; today\'s mistakes are counted', noY !== RX.lines.yday && !(await rlog()).length && fh.n === 1 && fh.d !== yday, JSON.stringify({ noY, fh, log: await rlog() }));
+  // #1341 math play (kind 'math', no activity id): hard yesterday, right today -> the same one line, once
+  await fresh(); await p.evaluate(([y]) => { const pl = document.querySelector('#sPlay'); pl.hidden = false; window.OREN.save.frh = { math: { d: y, n: 3 } }; }, [yday]);
+  const mp = await p.evaluate(() => { const F = window.FRIEND, a = F.onCorrect({}), b = F.onCorrect({}); document.querySelector('#sPlay').hidden = true; return { a, b, log: F.react.log.slice() }; });
+  ok('#1341 math play, hard yesterday, right today: the friend notices once', mp.a === RX.lines.yday && mp.b !== RX.lines.yday && mp.log.join() === 'yday', JSON.stringify(mp));
   // back from a break: a welcome before the question is read, once
   await fresh(); await p.evaluate(() => { window.OREN.save.frt = Date.now() - 3 * 3600e3; });
   await open(); await sleep(150);

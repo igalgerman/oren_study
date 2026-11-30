@@ -18,35 +18,35 @@ For each sentence the queue picks ONE voice, in this order:
 
 | order | voice | when | where |
 |---|---|---|---|
-| 1 | Google voice (he-IL-Chirp3-HD-Kore 0.9; English en-US-Chirp3-HD-Despina 0.85, slow 0.7) | on the family website, after `/api/tts/status` answered ok | `index.html:1543` `googleSay` |
-| 2 | Claude artifact voice (`window.claude.use('tts')`) | inside the Claude artifact | `index.html:1557` (in `say`), setup `index.html:1451-1456` (`TTS`, `useClaude`) |
-| 3 | browser voice (`speechSynthesis`) | the one fallback (owner, answer 3: only when the whole session is offline; on the family site, online, Google is tried even when the status check failed, #404) | `index.html:1518` `browserSay` |
+| 1 | Google voice (he-IL-Chirp3-HD-Kore 0.9; English en-US-Chirp3-HD-Despina 0.85, slow 0.7) | on the family website, after `/api/tts/status` answered ok | `index.html:1688` `googleSay` |
+| 2 | Claude artifact voice (`window.claude.use('tts')`) | inside the Claude artifact | `index.html:1748` (in `say`), setup `index.html:1573-1578` (`TTS`, `useClaude`) |
+| 3 | browser voice (`speechSynthesis`) | the one fallback (owner, answer 3: only when the whole session is offline; on the family site, online, Google is tried even when the status check failed, #404) | `index.html:1640` `browserSay` |
 
 - `sayNext()` — waits for the status check (`GV.pending`); `sayOne()` rechecks the status in the background, then picks the voice.
-- `index.html:2343` — `say`, `hush` and `sayNow` are given to every pack file as `O.say` / `O.hush` / `O.sayNow`.
+- `index.html:2609-2610` — `say`, `hush` and `sayNow` are given to every pack file as `O.say` / `O.hush` / `O.sayNow`.
 
-### Google voice details (`googleSay`, `index.html:1543`)
-- `new Audio('/api/tts?t=…&v=…&r=…&k=<ver>')` (`index.html:1546`), one part at a time: texts over 400 chars are cut by
-  `ttsParts` (`index.html:1535`, #401); the next part starts on `onended`.
+### Google voice details (`googleSay`, `index.html:1688`)
+- `new Audio('/api/tts?t=…&v=…&r=…&k=<ver>')` (`index.html:1698`), one part at a time: texts over 400 chars are cut by
+  `ttsParts` (`index.html:1668`, #401); the next part starts on `onended`.
 - On a failure (`timeout` after `GV.ms` = 8 s, `audio-error`, `no-audio`): one retry (`blocked` = autoplay refused: no retry).
   Then (#404, audit 9/11): offline (`navigator.onLine === false`) -> `browserSay`; online -> `vmMark`: the text on the screen
   lights up (`.vmiss`) with a 🔊 (`.vmissb`) that tries again; text on a button or not on the screen -> the top-bar 🔊
   (`#btnSay`) lights up and retries that line. `hush()` turns the lights off (`vmClear`). Test: `voice-stats` (#404 lines).
-- `/api/tts/status` check: `index.html:1525` (`GV.check`, 3 tries at start, again after 20 s when it failed).
+- `/api/tts/status` check: `index.html:1656` (`GV.check`, 3 tries at start, again after 20 s when it failed).
 
 ### Claude voice (artifact)
-- `TTS.ns.speak(...)` in `say` (`index.html:1557`); on an error other than not-granted / unavailable / stopped it falls back to `browserSay`.
+- `TTS.ns.speak(...)` in `say` (`index.html:1748`); on an error other than not-granted / unavailable / stopped it falls back to `browserSay`.
 
-### Browser voice (`browserSay`, `index.html:1518`) — the ONLY place allowed to start `speechSynthesis`
+### Browser voice (`browserSay`, `index.html:1640`) — the ONLY place allowed to start `speechSynthesis`
 - `new SpeechSynthesisUtterance` + `speechSynthesis.speak(u)`; every use is counted with its reason (`voiceLog`, #36).
-- Voice choice for it: `pickVoice` (`index.html:1448`, reads `speechSynthesis.getVoices()`), started at `index.html:1561`.
-- Guard: `index.html:1562` wraps `speechSynthesis.speak` and logs any call that did not come from `browserSay` as `direct-call`.
+- Voice choice for it: `pickVoice` (`index.html:1570`, reads `speechSynthesis.getVoices()`), started at `index.html:1571`.
+- Guard: `index.html:1753` wraps `speechSynthesis.speak` and logs any call that did not come from `browserSay` as `direct-call`.
 
 ## 2. What triggers speech
 
-- Auto-read: `index.html:1567` — when a screen sets `sayNow`, it is read once after 300 ms (`hush()` then `say(sayNow)`).
-- The 🔊 button: `index.html:1653` (`#btnSay`), the bubble `index.html:2063`, story panels `index.html:1680` (`#dSay`).
-- Core screens set `sayNow`: `index.html:1686, 1713, 1756, 1899, 1910, 1971, 1975, 2064, 2087, 2243, 2280, 2312, 2330, 2339`.
+- Auto-read: `index.html:1764-1769` — when a screen sets `sayNow`, it is read once after 300 ms (`hush()` then `say(sayNow)`).
+- The 🔊 button: `index.html:1859` (`#btnSay`), the bubble `index.html:2328`, story panels `index.html:1896` (`#dSay`).
+- Core screens set `sayNow`: `index.html:1566, 1896, 1902, 1939, 1984, 2130, 2141, 2209, 2229, 2233, 2329, 2352, 2546, 2578, 2596, 2605`.
 - Pack files call `O.say(...)` / `say(...)` or set `O.sayNow` (lines that speak, set `sayNow` or check the voice):
 
 | file | lines |
@@ -77,15 +77,15 @@ For each sentence the queue picks ONE voice, in this order:
 ## 3. Stopping the voice
 
 - `hush()`: empties the speech queue, `speechSynthesis.cancel()`, pause the Google `Audio`, `TTS.ns.stop()`.
-- Called on every screen change (`setScreen` `index.html:1645`), back (`index.html:1654`, `1661`), pause (`index.html:1242`),
-  overlay buttons (`index.html:1663`), next story panel (`index.html:1681`), level/lesson start (`index.html:2031, 2034, 2041`).
+- Called on every screen change (`setScreen` `index.html:1850`), back (`index.html:1862`, `1870`), pause (`index.html:1334`),
+  overlay buttons (`index.html:1877`, `1879`), next story panel (`index.html:1897`), level/lesson start (`index.html:2296, 2299, 2306`).
 
 ## 4. Audio files and fetches around the voice
 
 - `cf/public/sw.js` (website service worker): `/api/tts/status` network first (`cf/public/sw.js:51`), `/api/tts?…` audio
   from the saved copy first (`cf/public/sw.js:52`), prefetch of the sentence list `/api/tts/list` (`cf/public/sw.js:66`),
   status saved at install (`cf/public/sw.js:11`). This is how the Google voice keeps working offline.
-- Voice stats: `voiceLog` / `voiceFlush` `index.html:1506-1512` send counts to `/api/tts/stats` (no audio).
+- Voice stats: `voiceLog` / `voiceFlush` `index.html:1628-1631` send counts to `/api/tts/stats` (no audio).
 - Server (Cloudflare worker, built by `cf/tools/make_worker.py`): `tts()` `cf/tools/make_worker.py:284`, Google synth
   `cf/tools/make_worker.py:467`; the parent listen page plays `/api/tts?…` and `/api/tts/try` (`cf/tools/make_worker.py:32-33`).
 - Build-time tools (not in the game): `cf/tools/pregen.js` (records every sentence in advance), `cf/tools/voicecheck.js`
@@ -93,5 +93,5 @@ For each sentence the queue picks ONE voice, in this order:
 
 ## 5. Not speech
 
-- Sound effects and music: Web Audio (`AudioContext`) `index.html:1373` (`audio()`), `index.html:1437` (`renderAudio`);
-  `duck()` `index.html:1436` lowers the music while a voice speaks.
+- Sound effects and music: Web Audio (`AudioContext`) `index.html:1494` (`audio()`), `index.html:1559` (`renderAudio`);
+  `duck()` `index.html:1558` lowers the music while a voice speaks.
