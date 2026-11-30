@@ -11,12 +11,13 @@ const BOARD = "__BOARD_JSON__";
 const UI_KEY = "factory-board.ui";
 const { View, div } = kit;
 const ICONS = "mods/workspace-chrome/";
-const PANEL_W = 320, PAD = 12;
+const PANEL_W = 320, PAD = 14;
 
 // Style calls: ['method', ...args]. A method the API does not have is skipped (the panel is plainer, never blank).
 const S = (el, ...calls) => { for (const [m, ...a] of calls) if (el && typeof el[m] === "function") el = el[m](...a); return el; };
 const hflex = () => (typeof base.h_flex === "function" ? base.h_flex() : S(div(), ["flex"], ["flex_row"]));
 const vflex = () => (typeof base.v_flex === "function" ? base.v_flex() : S(div(), ["flex"], ["flex_col"]));
+const grow = (el) => S(el, ["flex_1"], ["min_w", 0]);
 const BOLD = [["font_bold"], ["font_semibold"]];
 
 function colors(t) {
@@ -30,7 +31,7 @@ export default class FactoryBoard extends View {
     this.ui = { open: {}, hidden: {} };
     this.menu = false;
     try {   // the open / hidden sections are remembered by herdr (UI state, not a file write)
-      Promise.resolve(typeof H.getShared === "function" ? H.getShared(UI_KEY) : null).then((v) => {
+      Promise.resolve(typeof H.shared === "function" ? H.shared(UI_KEY) : null).then((v) => {
         if (v && typeof v === "object") { this.ui = { open: v.open || {}, hidden: v.hidden || {} }; cx.notify(); }
       }).catch(() => {});
     } catch { /* kept in memory */ }
@@ -64,12 +65,9 @@ export default class FactoryBoard extends View {
       return S(div(), ["flex"], ["items_center"], ["flex_none"], ["h", 20], ["px", 9], ["rounded", 10], ["bg", solid ? c + "26" : t.hover], ["text_color", c], ["text_size", 12.5], ...BOLD, ["child", p.text]);
     };
     const icon = (name, glyph, tone, size) => {
-      const svg = kit.svg, color = col(tone);
+      const color = col(tone);
       try {
-        if (typeof svg === "function") {
-          const e = svg();
-          if (typeof e.path === "function") return S(e, ["path", `${ICONS}${name}.svg`], ["size", size], ["text_color", color], ["flex_none"], ...(name === "spinner" ? [["spin", 900]] : []));
-        }
+        if (typeof kit.svg === "function") return S(kit.svg(`${ICONS}${name}.svg`), ["size", size], ["text_color", color], ["flex_none"], ...(name === "spinner" ? [["spin", 900]] : []));
       } catch { /* glyph below */ }
       return S(div(), ["flex_none"], ["text_color", color], ["text_size", size], ["child", glyph]);
     };
@@ -97,7 +95,7 @@ export default class FactoryBoard extends View {
         ? S(Link.new("factory-answer"), ["href", L.headline.answer], ["child", S(div(), ["flex"], ["items_center"], ["h", 32], ["px", 14], ["rounded", 10], ["bg", t.solid], ["text_color", t.solid_foreground], ["text_size", 13.5], ...BOLD, ["child", "Answer"])])
         : text("see the questions issue", "mute", { size: 13 }))
       : null;
-    const headline = S(vflex(), ["gap", 10], ["child", text(L.headline.text, L.headline.tone, { size: 19, bold: true })], ...(answer ? [["child", S(div(), ["flex"], ["child", answer])]] : []));
+    const headline = S(hflex(), ["w_full"], ["items_center"], ["justify_between"], ["gap", 10], ["child", grow(text(L.headline.text, L.headline.tone, { size: 19, bold: true }))], ...(answer ? [["child", S(div(), ["flex_none"], ["child", answer])]] : []));
 
     // health line
     const healthItem = (i) => {
@@ -111,7 +109,7 @@ export default class FactoryBoard extends View {
     // project rows
     const project = (p) => {
       const line1 = S(hflex(), ["items_center"], ["gap", 8], ["child", mark(p.mark)],
-        ["child", S(hflex(), ["items_center"], ["gap", 6], ["flex_1"], ["min_w", 0], ["child", text(p.name, "plain", { bold: true, cut: true })], ["child", text(p.kind, "mute", { size: 12.5 })])],
+        ["child", S(hflex(), ["items_center"], ["gap", 6], ["flex_1"], ["min_w", 0], ["child", text(p.name, "plain", { bold: true, cut: true })], ...(p.kind && p.kind !== p.name ? [["child", text(p.kind, "mute", { size: 12.5 })]] : []))],
         ["child", p.tip ? S(pill(p.pill), ["tooltip", p.tip]) : pill(p.pill)]);
       const line2 = S(hflex(), ["flex_wrap"], ["pl", 23], ["gap_x", 12], ["gap_y", 2],
         ["children", p.meta.map((m) => text(m.text, m.tone === "plain" ? "mute" : m.tone, { size: 13, bold: m.bold }))]);
@@ -121,13 +119,12 @@ export default class FactoryBoard extends View {
     // folds
     const sub = (s, first) => S(div(), ["mt", first ? 2 : 10], ["mb", 4], ["child", text(s.text, "plain", { bold: true })]);
     const item = (...kids) => S(hflex(), ["items_center"], ["gap", 8], ["p", 5], ...kids.map((k) => ["child", k]));
-    const grow = (el) => S(el, ["flex_1"], ["min_w", 0]);
     const bodyBlock = (b, first, all) => {
       if (b.kind === "sub") return sub(b, first);
       if (b.kind === "none") return text(b.text, "mute");
       if (b.kind === "line") return text(b.text, b.tone);
       if (b.kind === "question" || b.kind === "alarm") {
-        return item(mark(b.mark), grow(text(b.text, b.kind === "alarm" ? "stuck" : "plain", { cut: false })), text(b.from || b.since || "", "mute", { size: 12.5 }));
+        return S(item(mark(b.mark), grow(text(b.text, b.kind === "alarm" ? "stuck" : "plain", { cut: false })), text(b.from || b.since || "", "mute", { size: 12.5 })), ["items_start"]);
       }
       if (b.kind === "agent") {
         return S(vflex(), ["p", 5], ["child", S(hflex(), ["items_center"], ["gap", 8], ["child", grow(text(b.name, "plain", { bold: true, cut: true }))], ["child", pill(b.pill)])],
@@ -166,7 +163,7 @@ export default class FactoryBoard extends View {
     const projects = L.projects.length ? S(vflex(), ["w_full"], ["border_t_1"], ["border_color", t.border], ["children", L.projects.map(project)]) : null;
     const content = S(vflex(), ["w_full"], ["p", PAD], ["gap", 10],
       ["child", headline], ...(health ? [["child", health]] : []), ...(projects ? [["child", projects]] : []),
-      ...(L.folds.length ? [["children", L.folds.map(fold)]] : []), ["child", footer]);
+      ...(L.folds.length ? [["child", S(vflex(), ["w_full"], ["children", L.folds.map(fold)])]] : []), ["child", footer]);
     const scroll = S(content, ["id", "factory-scroll"], ["flex_1"], ["min_h", 0], ["overflow_y_scrollbar"]);
     return S(vflex(), ["size_full"], ["bg", t.surface], ["text_size", 13.5], ["text_color", t.foreground], ["child", header], ...(this.menu ? [["child", menu]] : []), ["child", scroll]);
   }

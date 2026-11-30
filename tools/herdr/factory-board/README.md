@@ -3,7 +3,7 @@
 Read-only herdr mod, "Calm rows" (#1233): a 320 px dock block, top to bottom: header with a `⋯` sections menu; one headline sentence (`Nothing needs you` / `N questions wait for you`)
 with an `Answer` button (opens the question link in the browser, the only action); a health line (5h bar and %, week %, `! N alarms` in red only when > 0, `main CI pass|fail|?`);
 one project row per project the data gives (state pill, counts line); five folded one-line sections with the key number in the line (Needs you, Agents, Work, Usage, Today;
-Agents open by default); a data-age footer. Open / hidden sections are remembered with herdr's `setShared` (UI state, not a file write).
+Agents open by default); a data-age footer. Open / hidden sections are remembered with herdr's `shared(key)` / `setShared` (UI state, not a file write). Icons are `svg(path)`. A question shows one short English line (`shortQuestion`: no link, hash line or Hebrew); an agent is named by its first non-numeric label (`agentName`), a bare tab number reads `agent N`. The watchdog reloads `board.py` every tick, so an update needs no restart.
 Reads local runner files only (`gh_cache.json`, `lanes.json`, `queue.json`, `usage.json`, `usage_alarms.json`, `inspector_mod.json`, `main_ci.json`, `stats.jsonl`, `projects.toml`) and herdr's live `agents()`; zero network or GitHub calls.
 A missing source or one older than 10 min shows `?` in the unknown colour, never green or red; a board older than 10 min shows only `? Board data is old` and an amber footer (no old numbers).
 Usage is never red (#1116). `main_ci`: `SUCCESS` pass, `FAILURE`/`ERROR` fail, the rest unknown (#1327). `lanes`: no lanes file = 0 running (a real value), stale or unreadable = unknown.

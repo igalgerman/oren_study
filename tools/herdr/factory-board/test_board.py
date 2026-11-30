@@ -22,6 +22,21 @@ class T(unittest.TestCase):
         self.assertEqual(b["lanes"], {"issues": []})   # #1233: no lanes file = nothing runs = a real 0, not unknown
         self.assertEqual(b["at_local"], time.strftime("%H:%M", time.localtime(NOW)))
         self.assertNotIn("governor", json.dumps(b))
+    def test_watchdog_board_tick_reloads_board_py(self):
+        """#1233 fix round: a watchdog started before a board.py update must run the NEW writer (the live board had old data)."""
+        runs = tempfile.mkdtemp(prefix="runs-test-")
+        code = (
+            "import os, sys, time\n"
+            f"os.environ['RUNNER_RUNS'] = {runs!r}; os.environ['OREN_TEST'] = '1'; sys.argv.append('--dry-run')\n"
+            f"sys.path.insert(0, {str(Path(__file__).resolve().parents[2] / 'runner')!r}); sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})\n"
+            "import board, watchdog as W\n"
+            "board.write = lambda *a, **k: (_ for _ in ()).throw(AssertionError('stale board.write ran'))\n"
+            "W._bd['last'] = 0.0\n"
+            "W.board_tick()\n"
+            "import json; print(json.load(open(os.path.join(os.environ['RUNNER_RUNS'], 'board.json')))['at'] > 0)\n")
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr[-800:]); self.assertIn("True", r.stdout)
+
     def test_stale_source_is_unknown(self):
         b = B.build(mk({"gh_cache.json": {"ts": NOW - 601, "prs": [], "rate": {"graphql": [1, 2]}}}), NOW)
         self.assertIsNone(b["prs"]); self.assertIsNone(b["gh_pct"]); self.assertIsNone(b["moving"])

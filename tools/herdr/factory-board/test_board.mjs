@@ -36,6 +36,20 @@ t('fresh board: header, headline with Answer, health line, project rows, five fo
   assert.equal(l.projects.length, 2); assert.equal(l.footer.text, 'Data from 14:05, local files'); assert.equal(l.footer.tone, 'mute')
   assert.deepEqual(l.sections.map(s => [s.id, s.shown]), [['needs', true], ['agents', true], ['work', true], ['usage', true], ['today', true]])
 })
+t('needs-you question is one short English line: no raw message, link, hash line or reversed Hebrew', () => {
+  const raw = 'QUESTION: Which colour for the toy? שאלה בעברית\nhttps://github.com/x/y/issues/1#c1\nMerge OK code: 1a2b3c4d5e6f7a8b9c0d\nsecond paragraph'
+  const q = b => fold(L({ ...full, owner_qs: b }), 'needs').body.filter(x => x.kind === 'question')
+  assert.equal(q([{ text: raw, window: '#31', url: 'https://x' }])[0].text, 'Which colour for the toy?')
+  assert.equal(q([{ text: 'שלום עולם\nSecond line in English', window: '', url: '' }])[0].text, 'Second line in English')
+  assert.equal(q([{ text: 'שלום עולם', window: '', url: '' }])[0].text, 'A question waits')
+  assert.equal(q([{ text: 'Which toy now '.repeat(20), window: '', url: '' }])[0].text.length, 80)
+  assert.ok(!flat(L({ ...full, owner_qs: [{ text: raw, window: '#31', url: 'https://x' }] }).folds).match(/https:|1a2b3c|[\u0590-\u05ff]/))
+})
+t('agent names: a real name beats the bare tab number; only a number reads "agent N"', () => {
+  const names = ag => fold(L(full, ag), 'agents').body.filter(x => x.kind === 'agent' && x.where === 'this PC').map(x => x.name)
+  assert.deepEqual(names([{ tab_name: '1', title: 'worker-fix', status: 'idle' }, { pane_name: '2', tab_name: 'review-9', status: 'idle' }, { tab_name: '3', status: 'idle' }, { pane_name: 'desk-1', tab_name: '4', status: 'idle' }]),
+    ['worker-fix', 'review-9', 'agent 3', 'desk-1'])
+})
 t('headline: plural, singular, none, unknown; Answer needs owner_q > 0 and an https url', () => {
   const h = b => L({ ...full, ...b }).headline
   assert.equal(h({ owner_q: 0, owner_qs: [] }).text, 'Nothing needs you'); assert.equal(h({ owner_q: 0, owner_qs: [] }).answer, null)
@@ -190,13 +204,13 @@ const STUB_EL = `const el = (tag) => { const o = { tag, kids: [], calls: [], _id
 const mkApp = ({ link = true, board, agents = agentsLive, shared } = {}) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'app-main-')), nm = path.join(dir, 'node_modules')
   const stub = (name, src) => { mkdirSync(path.join(nm, name), { recursive: true }); writeFileSync(path.join(nm, name, 'package.json'), STUB_PKG); writeFileSync(path.join(nm, name, 'index.js'), src) }
-  stub('gpui-kit', `${STUB_EL}export class View {}\nexport const div = () => el('div')\nexport const svg = () => el('svg')\n${link ? "export const Link = { new: (id) => { const e = el('link'); e.linkId = id; return e } }\n" : ''}`)
+  stub('gpui-kit', `${STUB_EL}export class View {}\nexport const div = () => el('div')\nexport const svg = (p) => { const e = el('svg'); e.svgPath = p; return e }\n${link ? "export const Link = { new: (id) => { const e = el('link'); e.linkId = id; return e } }\n" : ''}`)
   stub('gpui-base', `${STUB_EL}export const v_flex = () => el('v')\nexport const h_flex = () => el('h')\n`)
   stub('herdr', `export const theme = () => ({ surface: '#101010', foreground: '#eeeeee', muted: '#aaaaaa', dim: '#666666', border: '#333333', hover: '#222222', ansi1: '#ff0001', ansi2: '#00ff02', ansi3: '#ffff03', ansi4: '#0004ff', unknown: '#999999', solid: '#000001', solid_foreground: '#fffffe', done: '#bad001', blocked: '#bad002' })
 export const readTextFile = async () => globalThis.__boardText ?? null
 export const agents = () => globalThis.__agents
 export const setShared = (k, v) => { globalThis.__shared = [k, JSON.parse(JSON.stringify(v))] }
-${shared ? 'export const getShared = () => globalThis.__sharedIn\n' : ''}`)
+${shared ? 'export const shared = (k) => { globalThis.__sharedKey = k; return globalThis.__sharedIn }\n' : ''}`)
   const bfile = path.join(dir, 'board.json')
   writeFileSync(path.join(dir, 'main.js'), readFileSync(new URL('./main.js', import.meta.url), 'utf8').replace('__BOARD_JSON__', bfile.replaceAll('\\', '/')))
   writeFileSync(path.join(dir, 'board.js'), readFileSync(new URL('./board.js', import.meta.url), 'utf8'))
@@ -269,6 +283,15 @@ await (async () => {
   await run('main.js: saved open / hidden sections come back', async () => {
     const { v } = await mount({ shared: { junk: 1 } }); assert.ok(shown(v).includes('Today'), 'an unknown saved shape changes nothing')
     const m = await mount({ shared: { open: { needs: true }, hidden: { today: true } } }); assert.ok(find(m.v.render(), 'fold-needs') && !find(m.v.render(), 'fold-today')); assert.ok(shown(m.v).includes('Questions for you'))
+  })
+  await run('main.js: icons are svg(path), not svg().path; open sections are read with shared(key)', async () => {
+    const { v } = await mount({ shared: { open: { work: true }, hidden: {} }, board: JSON.stringify({ ...full, owner_q: 0, owner_qs: [] }) })
+    const sv = (e) => e && typeof e === 'object' ? [...(e.tag === 'svg' ? [e.svgPath] : []), ...(e.kids || []).flatMap(sv)] : []
+    const paths = sv(v.render())
+    assert.ok(paths.includes('mods/workspace-chrome/chevron-right.svg') && paths.includes('mods/workspace-chrome/chevron-down.svg') && paths.includes('mods/workspace-chrome/clock.svg'), paths.join())
+    assert.ok(paths.includes('mods/workspace-chrome/spinner.svg'), 'running mark'); assert.ok(!shown(v).includes('›') && !shown(v).includes('◷'), 'no glyph fallback when svg works')
+    assert.equal(globalThis.__sharedKey, 'factory-board.ui'); assert.ok(find(v.render(), 'fold-work') && shown(v).includes('Pull requests'), 'work was saved open')
+    assert.ok(!main.includes('getShared') && !/svg\(\)/.test(main) && !main.includes('.path('))
   })
   await run('main.js: missing and stale board show the short views', async () => {
     const miss = await mount({ board: null }); const s = shown(miss.v)

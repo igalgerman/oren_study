@@ -17,6 +17,22 @@ const AGENT_PILL = { working: ['running', 'run', 0], blocked: ['needs you', 'nee
 const MARK = { run: { kind: 'spin', tone: 'run' }, done: { kind: 'check', tone: 'done' }, need: { kind: 'glyph', glyph: '?', tone: 'need' },
   stuck: { kind: 'glyph', glyph: '!', tone: 'stuck' }, quiet: { kind: 'dot', tone: 'quiet' }, unknown: { kind: 'glyph', glyph: '?', tone: 'unknown' } }
 const pill = (text, tone) => ({ text, tone })
+// one short English line out of a raw question message: no link, no hash/code line, no Hebrew (the app draws it reversed); first usable line, cut at 80
+const hasWord = l => (l.match(/[A-Za-z]/g) || []).length >= 3
+export function shortQuestion(raw) {
+  for (const line of String(raw || '').split(/\r?\n/)) {
+    if (/[0-9a-f]{12,}/i.test(line) || /^\s*merge ok\b/i.test(line)) continue
+    const l = line.replace(/https?:\/\/\S+/g, ' ').replace(/[^\x20-\x7e]/g, ' ').replace(/^\s*(QUESTION|Q)\s*:\s*/i, '').replace(/\s+/g, ' ').trim()
+    if (hasWord(l)) return l.length > 80 ? l.slice(0, 79) + '…' : l
+  }
+  return 'A question waits'
+}
+// an agent's name: the first label that is not a bare tab number (herdr names unnamed tabs 1, 2, 3 ...); only a number reads 'agent N'
+function agentName(a) {
+  const base = v => String(v || '').split(/[\\/]/).filter(Boolean).pop() || ''
+  const c = [a && a.pane_name, a && a.title, a && a.tab_name, a && a.name, a && a.label, a && a.agent, base(a && a.cwd)].map(x => String(x == null ? '' : x).trim()).filter(Boolean)
+  return c.find(x => !/^\d+$/.test(x)) || (c[0] ? `agent ${c[0]}` : '?')
+}
 const count = (n, one, many) => n == null ? unk(`? ${many ?? one + 's'}`) : seg(pl(n, one, many), n === 0 ? 'dim' : 'plain')
 
 // -- the agents: herdr's live list + one row per cloud lane. null = unknown (no guess)
@@ -24,7 +40,7 @@ function agentRows(agents, lanes) {
   if (!Array.isArray(agents) || lanes == null) return null
   const rows = agents.map(a => {
     const m = AGENT_PILL[a && a.status]
-    return { kind: 'agent', name: String((a && (a.pane_name || a.tab_name || a.title)) || '?'), pill: m ? pill(m[0], m[1]) : pill('unknown', 'unknown'), rank: m ? m[2] : 4, where: 'this PC' }
+    return { kind: 'agent', name: agentName(a), pill: m ? pill(m[0], m[1]) : pill('unknown', 'unknown'), rank: m ? m[2] : 4, where: 'this PC' }
   })
   for (const n of lanes.issues || []) rows.push({ kind: 'agent', name: `worker #${n}`, pill: pill('running', 'run'), rank: 0, where: 'cloud' })
   return rows.map((r, i) => [r, i]).sort((a, b) => a[0].rank - b[0].rank || a[1] - b[1]).map(x => x[0])
@@ -85,7 +101,7 @@ function foldBodies(b, rows, now) {
   const nBody = [head('Questions for you')]
   if (q === 0) nBody.push(none('None.'))
   else if (q == null || !Array.isArray(b.owner_qs)) nBody.push({ kind: 'line', text: '? Question list unknown', tone: 'unknown' })
-  else for (const x of b.owner_qs) nBody.push({ kind: 'question', mark: MARK.need, text: x.text, from: x.window ? `from ${x.window}` : '' })
+  else for (const x of b.owner_qs) nBody.push({ kind: 'question', mark: MARK.need, text: shortQuestion(x.text), from: x.window ? `from ${x.window}` : '' })
   nBody.push(head('Alarms'))
   if (M == null) nBody.push({ kind: 'line', text: '? Alarms unknown', tone: 'unknown' })
   else if (!M.length) nBody.push(none('No alarms.'))
