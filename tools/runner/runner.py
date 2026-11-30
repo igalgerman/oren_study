@@ -1721,6 +1721,10 @@ def open_pr_resumes(chosen, lookup, gate=None):
         out.append(c)
     return out
 
+def held_refuse(gate=None, lookup=None):
+    """#1355: pass_choice refusal for an issue whose head is held for the owner's merge-OK: it takes no lane slot (the next ready issue starts)."""
+    return lambda n: bool(_resume_file(n, "merge_ok_hold").exists() and held_merge_ok(n, (lookup or resume_lookup)(n), gate))
+
 def fresh_probe(n, now=None):
     """#843: why issue n must not get a new worker ('' = free): a lane/<n> or claude/github-issue-<n>-* branch with a commit in the last 2 h,
     or a live cloud session (a lock held by a runner process, or a current run with no RESULT line and a comment in the last 2 h).
@@ -3542,7 +3546,8 @@ def run_pass():
             if i["number"] == r["issue"]: i["labels"] += [f"model:{r['model']}"] * bool(r.get("model")) + [f"effort:{r['effort']}"] * bool(r.get("effort"))
     dw = dead_why(dead_state(), time.time())      # #841: dead cloud sessions pause cloud starts
     if dw: gv["why"] = dw; log_line(f"{now()} {dw}: no new cloud starts")
-    pairs = pass_now(issues, gv, None if DRY else refuse_logged)   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
+    held = held_refuse()
+    pairs = pass_now(issues, gv, held if DRY else (lambda n: held(n) or refuse_logged(n)))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
     wmap = {c["number"]: w for c, w in pairs}
     chosen = [c for c, _ in pairs]
     if not DRY:

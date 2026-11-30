@@ -217,7 +217,7 @@ def merge_gate(n, **kw):
     return merge_state(n, ics, qcs)
 
 def open_questions(comments):
-    """Pure: unanswered question comments, oldest first -> [{key, window, text, url}]."""
+    """Pure: unanswered question comments, oldest first -> [{key, window, text, en, url}]. en = the English original (the body() fold), else ''."""
     done, out = answered_keys(comments), []
     for c in trust.only(comments):
         b = c.get("body") or ""
@@ -226,8 +226,9 @@ def open_questions(comments):
         q = re.search(r"\*\*שאלה:\*\*\s*(.*?)(?=\n\n- |\n\n<details>|\n\nענה כאן|\Z)", b, re.S); w = re.search(r"\*\*(#\d+)\*\*|חלון `([^`]+)`", b)
         src = re.search(r"חלון `([^`]+)`", b)                       # #220: the asking window (remote-<n> gets its answer sent)
         window = (w[1] or w[2]) if w else ""
+        en = re.search(r"<details><summary>English original</summary>\s*(.*?)\s*</details>", b, re.S)   # #1233: the factory board shows this line
         out.append({"key": m[1], "window": window, "source": src[1] if src else window,
-                    "text": q[1].strip() if q else "", "gates": gates_of(b), "url": c.get("url", ""), "at": c.get("createdAt", "")})
+                    "text": q[1].strip() if q else "", "en": en[1].strip() if en else "", "gates": gates_of(b), "url": c.get("url", ""), "at": c.get("createdAt", "")})
     return out
 
 # ---------- GitHub side ----------
