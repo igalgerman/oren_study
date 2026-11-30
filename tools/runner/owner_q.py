@@ -34,6 +34,7 @@ CACHE = R.RUNS / "owner_q_comments.json"
 ANSWER_RE = re.compile(r"<!-- owner-answer:([0-9a-f]{12}) -->")   # #608: the record qwin.answer writes on the asking issue
 CHAT_RE = re.compile(r"<!-- owner-answer:([0-9a-f]{12}) via=inspector-chat -->")   # #803: the chat answer record (never matches ANSWER_RE)
 FINAL_RE = re.compile(r"<!-- owner-answer-final:([0-9a-f]{12}) -->")              # #803: written by the watchdog when the chat answer is in force
+UNDO_RE = re.compile(r"<!-- owner-answer-undo:([0-9a-f]{12}) -->")                # #803: an undo from before #1360; read only, so an undone answer stays undone
 CHAT_STATE = R.RUNS / "qwin_chat.json"                                             # #803: Telegram confirmation state (qwin.py)
 GATES_RE = re.compile(r"<!-- gates: ([#\d ,]+) -->")   # #630: the issues this question gates (any window)
 ARCH_REACT_RE = re.compile(r"<!-- archived-reaction:(\S+) -->")   # #912: written by archive() when the owner had reacted to the moved question
@@ -139,12 +140,14 @@ def chat_record(body):
     return m[1], a[2].strip(), (a[3] or "").strip()
 
 def chat_states(issue_comments):
-    """Pure (#803): {key: {'answer', 'final'}} of the bot-written chat records and final markers on one issue."""
-    out = {}
+    """Pure (#803): {key: {'answer', 'final', 'undo'}} of the bot-written chat records and final markers on one issue, oldest first.
+    #1360: 'undo' = a legacy undo marker after the key's last chat record (a newer record clears it)."""
+    out, blank = {}, lambda: {"answer": "", "quote": "", "final": False, "undo": False}
     for c in trust.bots(issue_comments):
         b = c.get("body") or ""; r = chat_record(b)
-        if r: out.setdefault(r[0], {"answer": r[1], "quote": r[2], "final": False}).update(answer=r[1], quote=r[2])
-        for k in FINAL_RE.findall(b): out.setdefault(k, {"answer": "", "final": False})["final"] = True
+        if r: out.setdefault(r[0], blank()).update(answer=r[1], quote=r[2], undo=False)
+        for k in FINAL_RE.findall(b): out.setdefault(k, blank())["final"] = True
+        for k in UNDO_RE.findall(b): out.setdefault(k, blank())["undo"] = True
     return {k: v for k, v in out.items() if v["answer"]}
 
 def record_answer(body):

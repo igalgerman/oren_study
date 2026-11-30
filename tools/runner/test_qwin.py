@@ -783,6 +783,19 @@ key, t0 = scenario(); assert QW.chat_answer(key, "בכל זאת כך", "q")[0] =
 # 5) a chat answer for a question that is not open (another head's, or one answered elsewhere) is refused: exact question only
 key, t0 = mo_scenario(); opened.clear(); g3.calls.clear()
 assert QW.chat_answer(key, MOK.OK, "כן")[0] != 0 and not g3.calls and mo_gate(HEAD1) == "closed"
+# 6) #1360 review: an answer the owner undid before #1360 stays undone; a new chat answer after it relays its own words
+bot = lambda b: {"body": b, "author": {"login": "oren-study-bot"}, "reactionGroups": []}
+for legacy in ("marker", "local"):                        # the undo on the issues (bot marker), or only in the local qwin_chat.json entry
+    key, t0 = mo_scenario()
+    for n in (61, 62):
+        g3.c.setdefault(n, []).append(bot(OQ.chat_answer_body(key, MOK.LATER, "לא עכשיו")))
+        if legacy == "marker": g3.c[n].append(bot(f"<!-- owner-answer-undo:{key} -->"))
+        OQ.touch(n)                                       # our own write: the 60 s comment cache must not hide it (#912)
+    if legacy == "local": QW.save_chat({key: {"answer": MOK.LATER, "quote": "לא עכשיו", "seen": t0, "name": "question-61", "issue": 61, "gates": [61, 62], "merge_ok": True, "undo": True}})
+    QW.tick(h7.ts(), now=t0 + 60); QW.tick(h7.ts(), now=t0 + 900)
+    assert not marked and not any("owner-answer-final" in b for i in (61, 62) for b in BODY(i)) and mo_gate(HEAD1) == "closed", (legacy, marked, BODY(61))
+    assert QW.chat_answer(key, MOK.OK, "כן, תמזג")[0] == 0
+    assert marked == [(key, MOK.OK)] and mo_gate(HEAD1) == "open" and QW.load_chat()[key]["answer"] == MOK.OK, (legacy, marked)
 R.CFG["console_answers"] = False
 print("ok qwin #1299 merge-ok chat answer")
 

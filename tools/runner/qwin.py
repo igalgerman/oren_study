@@ -604,8 +604,8 @@ def chat_answer(key, text, quote):
     body = OQ.chat_answer_body(key, text, quote)
     for n in dict.fromkeys([info["issue"], *info["gates"]]):
         if n: _app_post(n, body)
-    cs = load_chat(); c = cs.setdefault(key, {"answer": text, "quote": quote, "seen": 0, "name": f"question-{info['issue']}" if info["issue"] else f"question-{key[:6]}", "issue": info["issue"],
-                                              "gates": info["gates"], "merge_ok": is_merge_ok(info)})   # #1360: in force at once, no waiting period
+    cs = load_chat(); c = cs[key] = {"answer": text, "quote": quote, "seen": 0, "name": f"question-{info['issue']}" if info["issue"] else f"question-{key[:6]}", "issue": info["issue"],
+                                     "gates": info["gates"], "merge_ok": is_merge_ok(info)}   # #1360: in force at once; a new answer replaces an old (undone) entry
     e = load().get(key) or {"name": c["name"], "issue": info["issue"], "gates": info["gates"], "text": info["text"]}
     finalize(key, e, c, 0); save_chat(cs)
     log(f"chat answer recorded for {key} (in force at once)")
@@ -617,12 +617,12 @@ def _post_all(e, text):
     for n in _issues_of(e): _app_post(n, text)
 
 def _find_chat(e):
-    """The chat answer on the question's issues (bot-written, #800) -> {key: {'answer','quote','final'}}."""
+    """The chat answer on the question's issues (bot-written, #800) -> {key: {'answer','quote','final','undo'}}."""
     out = {}
     for n in _issues_of(e):
         for k, v in OQ.chat_states(OQ.comments(n) or []).items():
-            o = out.setdefault(k, {"answer": v["answer"], "quote": v.get("quote", ""), "final": False})
-            o["final"] |= v["final"]
+            o = out.setdefault(k, {"answer": v["answer"], "quote": v.get("quote", ""), "final": False, "undo": False})
+            o["final"] |= v["final"]; o["undo"] |= v["undo"]
     return out
 
 def finalize(key, e, c, now):
@@ -653,7 +653,7 @@ def chat_tick(st, qs, now):
     for key, e in ents.items():
         if e.get("answered") or key not in open_keys or is_note(e): continue
         found = _find_chat(e).get(key)
-        if not found: continue
+        if not found or found["undo"] or (cs.get(key) or {}).get("undo"): continue   # #1360: an answer the owner undid (before #1360) stays undone
         c = cs.setdefault(key, {"answer": found["answer"], "quote": found.get("quote", ""), "seen": now, "name": e.get("name", key),
                                 "issue": e.get("issue", 0), "gates": e.get("gates", []), "merge_ok": is_merge_ok(e)})
         if c.get("final"): continue

@@ -312,6 +312,8 @@ assert OQ.gate(64, [fin], qcs) == [], "a final marker alone is nothing"
 assert OQ.gate(65, [rec, fin], qcs) == [], "a record for another issue's question does not count"
 assert OQ.merge_state(64, [rec], qcs2) == "closed" and OQ.merge_state(64, [rec, fin], qcs2) == "open" and OQ.merge_state(64, [rec, fin, und], qcs2) == "open"
 assert OQ.record_answer(rec["body"]) is None, "the old record pattern never matches a chat record"
+assert OQ.chat_states([rec, und])[CK]["undo"] and not OQ.chat_states([rec, und, rec])[CK]["undo"] and not OQ.chat_states([und, rec])[CK]["undo"], "#1360: a legacy undo counts only after the last record"
+assert not OQ.chat_states([rec, as_owner(und)])[CK]["undo"], "an undo marker not written by the App bot is nothing"
 print("ok owner_q #803 inspector chat gate")
 
 # #872: a record with `via` is still the same owner-answer record: the gate does not change
