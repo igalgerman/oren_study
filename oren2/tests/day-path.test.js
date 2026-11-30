@@ -207,6 +207,17 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   ok('#424 when the kid picks English himself, his choice is the English (no extra scene)',en.own.sc===0&&en.own.en>=1,JSON.stringify(en.own));
   ok('#424 English off for the kid: no English scene',en.off===0,String(en.off));
   ok('#424 the scene is not a card in the English building, not a random pick; name with nikud, in pregen',!en.inBuilding&&!en.inPool&&/[ְ-ּ]/.test(en.name||'')&&en.pregen,JSON.stringify(en));
+  // #1405 the noEn rule also holds for a replaced step (dailyEnsure) and for the parent's carried-over missions (d.cr)
+  {const e2=await p.evaluate(()=>{const T=window.TAL,O=window.OREN,isEn=x=>T.ACT[x]&&T.ACT[x].b.id==='eng',r={},av={},set=T.S().set,off0=set.offA;Object.keys(T.ACT).filter(isEn).forEach(k=>{av[k]=T.ACT[k].avail;T.ACT[k].avail=()=>true;});
+    /* every non-English mission is switched off but the one that gets replaced, so English is the ONLY possible replacement: without the rule the path would get a second English step */
+    const non=T.dailyPool().filter(x=>!isEn(x)),y=non.find(x=>!(T.ACT[x].inPath&&T.ACT[x].inPath()));set.offA={};non.forEach(x=>{set.offA[x]=1;});
+    r.pre=T.dailyPool().filter(isEn).length>1&&!T.dailyPool().includes(y);
+    T.S().daily={d:O.today(),t:['math','eng-abc',y],done:[0,0,0],claimed:0,ch:'plan',cr:[]};
+    r.t=T.dailyEnsure().t.slice();r.en=r.t.filter(isEn).length;set.offA=off0||{};
+    delete T.S().daily;T.chooseDay('math');T.S().daily.cr=['eng-abc'];T.chooseDay('math');r.cr=T.S().daily.t.filter(isEn).length;
+    Object.keys(av).forEach(k=>{T.ACT[k].avail=av[k];});return r;});
+   ok('#1405 a replaced step is never a second English step (English is the only candidate)',e2.pre&&e2.en===1,JSON.stringify(e2));
+   ok('#1405 an English id in the carried-over missions (cr) does not make a second English step',e2.cr<=1,JSON.stringify(e2));}
   // play the scene from the path: 5 cards, letters and sounds before words, then the step is done
   await p.evaluate(()=>{const T=window.TAL,O=window.OREN,E=window.ENGLISH2,s=O.save,d=E.day();s.en2={};E.LEVELS[1].units[0].items.forEach(k=>{E.st(s).i[k]=[2,d+3];});s.coach=Object.assign({},s.coach);
     if(window.LESSONS)window.LESSONS.mark('eng-abc',1);delete T.S().daily;T.chooseDay('math');O.showMap();window.TAL_step(T.S().daily.t.indexOf('en-day'));});await sleep(300);
