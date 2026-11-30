@@ -119,7 +119,7 @@ Every `observer_minutes` (config.toml, default 10) the watchdog runs `tools/runn
 Owner asks for stats → `python tools/runner/stats.py`, answer in ≤5 lines.
 
 ## Handoff (nightly)
-State: PR #1295 (#1219) PASS + green, held only for usage; PR #1235 (#815, deploy from the game repo) reviewed twice, no-automerge; owner step #1300 (console.json missing) is ready-for-human; merge-gate bugs #1299 / #1301 / #1252 open at P1/P2. Do first: (1) run batch #1290 (canary overlap fix) so no more false P0s; (2) triage #1311 and close the duplicate "Polish backlog" #1310 into #1088; (3) decide #1295 merge against the usage meter; (4) make sure #1300 is one owner to-do item (#895) and not asked again; (5) push #1299 so a chat OK opens the merge gate for #1235.
+State: in progress: #1444 (P1, PR #1446, fix round 2 at 22:41), #1007 (PR #1443, clean, tester could not reach preview pr-1443: 404 at 22:25), #1009 (PR #1445, merge state blocked, round-2 re-review 22:42). Ready pack batches waiting with no lane: #1426, #1429, #1398. Owner-merge docs PRs pending: #1129, #980. Do first: (1) land #1446 for the P1 audio bug and deploy; (2) check why the preview for PR #1443 was not built and re-run the tester; (3) triage #1447 and #1448 (P-level, lane) and fix the P2/P3 double label on #542; (4) start one pack batch (#1398 or #1426); (5) file the owner to-do items for the observer trigger and LOG_READ_KEY only if none exist.
 
 PLAYLOG: LOG_READ_KEY missing in the cloud environment
 
