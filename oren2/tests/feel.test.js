@@ -182,6 +182,14 @@ const PHONE = L.variant === 'phone';
   ok('#1007 in a real quiz: a right click pops at once (confetti + vibration), a note index = right answers in a row since the last miss', ppc1.conf > ppc0.conf && ppc1.vib > ppc0.vib && real.dt >= 0 && real.dt < 50 && nt.length >= 1
     && (() => { let s = 0; return nt.every(x => x === 'no' ? (s = 0, true) : x === 'ok' + Math.min(s++, 7)); })(), JSON.stringify({ ppc0, ppc1, real, nt }));
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); });
+  // review of #1007: choosing a face (sad, angry, tired...) is not a right answer, so it never pops
+  await sleep(100); ppc0 = await ctr();
+  const faces = await p.evaluate(async () => { const T = window.TAL, O = window.OREN, picked = []; window.__notes.length = 0;
+    for (let i = 0; ; i++) { T.ACT['mind-feel'].run(O.showMap); await new Promise(r => setTimeout(r, 100));
+      const f = document.querySelectorAll('#sTal .face')[i]; if (!f) break; picked.push(f.querySelector('span').textContent); f.click(); await new Promise(r => setTimeout(r, 100)); }
+    O.showMap(); return { picked, notes: window.__notes.slice() }; });
+  ppc1 = await ctr();
+  ok('#1007 tapping a face in the feelings check-in causes no pop (no confetti, no vibration, no streak note)', ppc1.conf === ppc0.conf && ppc1.vib === ppc0.vib && ppc1.n === ppc0.n && faces.picked.includes('עָצוּב') && !faces.notes.some(x => x.startsWith('ok')), JSON.stringify({ ppc0, ppc1, faces }));
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('feel', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT feel 0 1'); process.exitCode = 1; });
