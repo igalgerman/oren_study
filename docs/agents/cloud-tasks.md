@@ -16,7 +16,7 @@ never the paid API, never `claude -p` on the PC). Config: `ai_observer_where = "
   with the line `<!-- fallback #525 -->`, so it never counts as proof that the trigger works.
 
 #857 (Actions clock): removed in #1218 (it always failed with no secrets and duplicated the claude.ai schedule); the observer and retro run from their claude.ai scheduled tasks.
-The PC fallback above starts only after 1.5 x `ai_observer_period_h` (config.toml, 3 h since #1265 -> 4.5 h; also the silence note and owner item) without an observer comment on #528, and never while the runner is frozen.
+The PC fallback above starts only after 1.5 x `ai_observer_period_h` (config.toml, 3 h since #1265 -> 4.5 h; also the silence note and owner item) without an observer comment on #528, and never while the runner is frozen. It starts at most once per `ai_observer_period_h` (#1331; it was hourly).
 
 The scheduled cloud tasks (AI observer, retro) stay on INFRA (#793): they start in the INFRA checkout, never GAME.
 
