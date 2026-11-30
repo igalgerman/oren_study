@@ -1,5 +1,5 @@
-# Executor state (updated 2026-11-30 22:52: no open task, no sub-agent or watcher running)
-- Since the 18:17 handoff: inspector TASK 84 (#1444 wrong audio; reports/executor-84.md, comment posted) and 85 (log review on Opus, owner named; reports/executor-85.md) done. Owner approved the 85 list; issues #1450-#1457 filed (TASK 86 note).
+# Executor state (handoff, HANDOFF NOW 2026-11-30 22:55: idle, no open task, no sub-agent or watcher running; start nothing new)
+- Since the 18:17 handoff: inspector TASK 84 (#1444 wrong audio; reports/executor-84.md, comment posted) and 85 (log review on Opus, owner named; reports/executor-85.md) done. Owner approved the 85 list; issues #1450-#1457 filed (TASK 86 note). TASK 86 noted and acknowledged. Nothing else since.
 
 ## Rules in force
 - Research (TASK 86, from the owner-approved list): one owner per research topic; reuse the last report before researching again.
