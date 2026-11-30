@@ -43,8 +43,30 @@ const { chromium } = require('playwright');
   // P1.2 "something else": at most 6 big tiles (math, the doors, together), no list of every building; a door drills down
   r = await p.evaluate(() => { const T = window.TAL; delete T.S().daily; T.otherDay(); const names = [...document.querySelectorAll('#sTal .dall .dcard b')].map(x => x.textContent);
     return { names, groups: T.GROUPS.filter(g => names.includes(g.n)).length, blds: T.BUILD.filter(b => names.includes(b.name)).length }; });
-  ok('P1.2 something else: <= 6 big tiles', r.names.length >= 4 && r.names.length <= 6, JSON.stringify(r.names));
-  ok('P1.2 something else: the doors, not every building', r.groups >= 3 && r.blds === 0, JSON.stringify(r));
+  ok('P1.2 something else: <= 6 big tiles (topic tiles + the arcade, #1002)', r.names.length >= 4 && r.names.length <= 6, JSON.stringify(r.names));
+  ok('P1.2 something else: the doors, not every building', r.groups >= 2 && r.blds === 0, JSON.stringify(r));
+  // #1002: no round journey / city / kingdom / jump buttons any more; the arcade is one of the tiles
+  r = await p.evaluate(() => ({ round: document.querySelectorAll('#sTal .door,#sTal .doors2').length, arcade: [...document.querySelectorAll('#sTal .dall .dcard b')].filter(b => b.textContent.includes('אַרְקֵייד')).length }));
+  ok('#1002 something else: no round door buttons, one arcade tile', r.round === 0 && r.arcade === 1, JSON.stringify(r));
+  // #1002: nothing becomes unreachable: every building that has a mission is behind a tile (or inside a tile's own drill-down)
+  r = await p.evaluate(async () => { const T = window.TAL, sl = ms => new Promise(x => setTimeout(x, ms)); const title = () => (document.querySelector('#sTal .whead h1') || {}).textContent;
+    const cards = () => [...document.querySelectorAll('#sTal .dall .dcard')]; T.otherDay(); const n = cards().length; const reach = new Set();
+    for (let i = 0; i < n; i++) { T.otherDay(); await sl(30); const t0 = title(); cards()[i].click(); await sl(80);
+      if (title() !== t0 && document.querySelector('#sTal .dall')) { const m = cards().length; for (let j = 0; j < m; j++) { T.otherDay(); await sl(30); cards()[i].click(); await sl(80); cards()[j].click(); await sl(80); reach.add((T.S().daily || {}).ch); } }
+      else reach.add((T.S().daily || {}).ch); }
+    const need = T.BUILD.filter(b => T.dailyPool().some(a => T.ACT[a].b.id === b.id)).map(b => b.id);
+    const have = id => reach.has('b:' + id) || [...reach].some(c => /^[a-z]/.test(c) && !/^b:|^math$|^tog$/.test(c) && T.GROUPS.find(g => g.id === c && g.ids.includes(id)));
+    return { missing: need.filter(id => !have(id)), reach: [...reach] }; });
+  ok('#1002 every building with a mission is still reachable from something else', r.missing.length === 0, JSON.stringify(r));
+  // #1002 review: with a daily path, something else -> math -> back reaches the journey, which keeps a visible kingdom button (the kingdom's only way in); the hero is inside the kingdom
+  r = await p.evaluate(async () => { const T = window.TAL, sl = ms => new Promise(x => setTimeout(x, ms)); delete T.S().daily; T.otherDay(); await sl(30);
+    const m = [...document.querySelectorAll('#sTal .dall .dcard')].find(x => x.textContent.includes('חֶשְׁבּוֹן')); if (m) m.click(); await sl(150);
+    const path = ((T.S().daily || {}).t || []).length; document.querySelector('#ov').hidden = true; document.querySelector('#btnBack').click(); await sl(150);
+    const journey = !document.querySelector('#sMap').hidden; const k = [...document.querySelectorAll('#sMap .topbar .tool')].find(x => x.textContent.includes('הַמַּמְלָכָה'));
+    const vis = !!k && k.offsetParent !== null; if (k) k.click(); await sl(150);
+    return { math: !!m, path, journey, vis, king: !document.querySelector('#sKing').hidden, hero: !!document.querySelector('#sKing .kmine .tool') }; });
+  ok('#1002 something else -> math -> back: the journey shows a kingdom button that opens the kingdom (hero inside)', r.math && r.path > 0 && r.journey && r.vis && r.king && r.hero, JSON.stringify(r));
+  await p.evaluate(() => { const T = window.TAL; delete T.S().daily; T.otherDay(); }); await L.sleep(100);
   await p.evaluate(() => { const c = [...document.querySelectorAll('#sTal .dall .dcard')].find(x => x.textContent.includes('חוֹקְרִים')); if (c) c.click(); }); await L.sleep(200);
   r = await p.evaluate(() => { const T = window.TAL; const g = T.GROUPS.find(x => x.id === 'explore'); return { names: [...document.querySelectorAll('#sTal .dall .dcard b')].map(x => x.textContent), ids: g.ids.map(id => (T.BUILD.find(b => b.id === id) || {}).name) }; });
   ok('P1.2 a door drills down to its buildings', r.names.length >= 2 && r.names.every(n => r.ids.includes(n)), JSON.stringify(r));
@@ -195,7 +217,7 @@ const { chromium } = require('playwright');
   }
   /* ---------- #8 P3 leftovers (docs/simplicity-spec.md + docs/qa-deep-report.md) ---------- */
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.__arc.open(() => {}); }); await L.sleep(150);
-  ok('#8 arcade: no "✨ new" tag on the cabinets', await p.evaluate(() => document.querySelectorAll('#sTal .cab').length === 10 && !document.querySelector('#sTal .hs.new') && !/חָדָשׁ/.test(document.querySelector('#sTal .cabs').textContent)));
+  ok('#8 arcade: no "✨ new" tag on the cabinets', await p.evaluate(() => document.querySelectorAll('#sTal .cab').length === 11 && !document.querySelector('#sTal .hs.new') && !/חָדָשׁ/.test(document.querySelector('#sTal .cabs').textContent)));
   await p.evaluate(() => window.__arc.start('frog')); await L.sleep(300);
   r = await p.evaluate(() => { const bg = e => getComputedStyle(e).backgroundColor; const f = document.querySelector('.jb:not(.back)'), m = document.querySelector('.jb.back'); return { f: bg(f), m: bg(m) }; });
   ok('#8 frog: "−1" is quieter than the forward jumps (not yellow)', r.m !== 'rgb(255, 210, 63)' && r.m !== r.f, JSON.stringify(r));
