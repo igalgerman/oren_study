@@ -14,6 +14,8 @@ const pickMission=()=>{const p=T.dailyPool?T.dailyPool():[];return p.find(id=>T.
 const inPit=x=>PITS.find(([a,b])=>x>a+14&&x<b-14);
 /* #669 review: the meadow lives only while its screen is up. Any screen change (the ‹ button, a mission, reopening) stops the loop and the key handlers. */
 let cur=null;O.on('screen',()=>{if(cur)cur();});
+/* #669 tester: the day's time lock (.tlock, not the short 'more time' cheer .tyay) or a rest lock (.hlock) freezes the meadow: no walking, no door, no mission behind it */
+const locked=()=>document.body.classList.contains('tlocked')||!!document.querySelector('.tlock:not(.tyay),.hlock');
 function open(back){const back0=back||O.showMap;T.setKey(null);O.setScreen('sTal','meadow',back0);T.hudT(TITLE);
   const s=$('#sTal');s.innerHTML='';const box=h('div','jw');
   box.appendChild(h('div','jw-rule',RULE));
@@ -26,16 +28,16 @@ function open(back){const back0=back||O.showMap;T.setKey(null);O.setScreen('sTal
   const jump=()=>{if(!alive||air)return;air=true;hero.vy=-JUMPV;sfx.jump?sfx.jump():sfx.pop(3);};
   const hold=(b,set)=>{b.onpointerdown=e=>{e.preventDefault();set(1);};['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>set(0)));};
   hold(bL,v=>{left=v;});hold(bR,v=>{right=v;});bJ.onpointerdown=e=>{e.preventDefault();jump();};
-  const kd=e=>{if(!alive)return;if(e.key==='ArrowLeft')left=1;else if(e.key==='ArrowRight')right=1;else if(e.key===' '||e.key==='ArrowUp'){e.preventDefault();jump();}else return;e.preventDefault();};
+  const kd=e=>{if(!alive||locked())return;if(e.key==='ArrowLeft')left=1;else if(e.key==='ArrowRight')right=1;else if(e.key===' '||e.key==='ArrowUp'){e.preventDefault();jump();}else return;e.preventDefault();};
   const ku=e=>{if(e.key==='ArrowLeft')left=0;else if(e.key==='ArrowRight')right=0;};
   document.addEventListener('keydown',kd);document.addEventListener('keyup',ku);
   const stop=()=>{alive=false;if(cur===stop)cur=null;document.removeEventListener('keydown',kd);document.removeEventListener('keyup',ku);};
-  const goMission=()=>{if(opened)return;opened=true;const id=pickMission();stop();if(!id){back0();return;}
+  const goMission=()=>{if(opened||locked())return;opened=true;const id=pickMission();stop();if(!id){back0();return;}
     const n0=((T.S().tl[id]||{}).n|0);state.x=DOOR_X-110;
     const ret=()=>{if(((T.S().tl[id]||{}).n|0)>n0&&!O.navBack)state.done=true;open(back0);};
     T.ACT[id].run(ret);};
   /* one physics step (ms), shared by the loop and the test hook */
-  const tick=ms=>{if(!alive)return;const dt=Math.min(50,ms)/1000;
+  const tick=ms=>{if(!alive)return;if(locked()){left=right=0;return;}const dt=Math.min(50,ms)/1000;
     const dir=right-left;if(dir){hero.x=Math.max(20,Math.min(W-20,hero.x+dir*SPEED*dt));hero.face=dir;hero.t+=dt;}
     if(air||inPit(hero.x)){air=true;hero.vy+=GRAV*dt;hero.y+=hero.vy*dt;
       if(hero.y>=GY&&!inPit(hero.x)){hero.y=GY;hero.vy=0;air=false;}
@@ -66,7 +68,7 @@ function open(back){const back0=back||O.showMap;T.setKey(null);O.setScreen('sTal
     g.fillStyle='#1a0b3d';const lg=air?4:Math.sin(hero.t*14)*4;g.fillRect(hx-10,hy-2,8,6+lg);g.fillRect(hx+3,hy-2,8,6-lg);
     if(msg>0||state.done){g.setTransform(sc,0,0,sc,0,0);const tx=msg>0?FALL:GOLD;g.font='bold 22px sans-serif';g.direction='rtl';g.textAlign='center';const tw=g.measureText(tx).width;
     g.fillStyle='rgba(255,255,255,.88)';g.beginPath();g.roundRect?g.roundRect(vw/2-tw/2-14,18,tw+28,32,16):g.rect(vw/2-tw/2-14,18,tw+28,32);g.fill();g.fillStyle='#1a0b3d';g.fillText(tx,vw/2,42);}};
-  const loop=now=>{if(!alive||!cv.isConnected){stop();return;}if(O.paused){last=now;requestAnimationFrame(loop);return;}const ms=Math.min(50,now-last)*(window.__fast?3:1);last=now;tick(ms);draw();requestAnimationFrame(loop);};
+  const loop=now=>{if(!alive||!cv.isConnected){stop();return;}if(O.paused||locked()){last=now;requestAnimationFrame(loop);return;}const ms=Math.min(50,now-last)*(window.__fast?3:1);last=now;tick(ms);draw();requestAnimationFrame(loop);};
   state.x=hero.x;
   window.__jump={tick,draw,jump,hero,state,put:x=>{hero.x=x;hero.y=GY;hero.vy=0;air=false;},keys:(l,r)=>{left=l;right=r;},get air(){return air;},get falls(){return falls;},get alive(){return alive;},W,PITS,DOOR_X,GY,SPEED};
   cur=stop;last=performance.now();requestAnimationFrame(loop);}
