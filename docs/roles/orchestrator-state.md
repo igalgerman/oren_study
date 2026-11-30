@@ -1,5 +1,10 @@
 # orchestrator state (rolling handoff, #923)
 
+## OWNER FREEZE 30 Nov ~06:00 (read before anything) — "wasting money"; owner logs out/in. STAY FROZEN until the owner says. Start no model work, no sub-agents.
+- Done: runner --freeze; weekwatch + lanes windows killed; local edit in tools/runner/recover.py (no unfreeze while .runs/owner_hold exists; NOT committed); inbox + executor told to hold.
+- To unfreeze (only on the owner's word): delete .runs/owner_hold, `git checkout tools/runner/recover.py`, runner.py --unfreeze, start weekwatch and the lanes window, re-ask the #744 question from .runs/owner_hold_pending.jsonl, resume #669 (run.cmd 669), executor TASK 75 (board reinstall).
+- #815 PR #1235: review said PURPLE only because it could not read DEPLOY_ENABLED (it IS 1, read by owner login). Next: re-review/TEST, then merge-OK question. #1300 closed. #1329 start-now question open with the owner.
+
 ## READ FIRST (saved 30 Nov ~05:51)
 - Owner (via inspector, 30 Nov): NO 24%/25% safety point. Daily allowance 14 week-points: ceiling 37% until Tue 1 Dec 05:30 Israel, then 51, 65, ... 1 lane until reset. `weekwatch` window enforces it (hc ls must show it; missing = hc run --bg --name weekwatch --cwd C:\work\Oren_study C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/runner/.runs/week_watch.py).
 - #815 / PR #1235: owner approved --init (1A) and favours the merge (4 approve; ask merge-OK on the final head). --init was REFUSED (App 403 on Actions variables): not worked around. To-do item added (owner sets DEPLOY_ENABLED=1). After it is set: re-review, then merge-OK question. PR comment has the code gap (init never reaches the to-do fallback).
