@@ -44,3 +44,9 @@ week 23%) — read first
 - Executor told: go TASK 75 + 77. Inspector told: nothing to unfreeze.
 - run-669 re-attached (PR #1345, needs review/TEST). remote-815: new cloud re-review of PR #1235; on PASS + TEST ask merge-OK on that head.
 - Watchdog 06:15: console failing, backoff: check if it persists.
+
+## 2026-11-30 06:32
+- Owner (via inspector): lane override removed, governor 2 lanes; #1333 then #1337 express. week_watch stays.
+- #815 PR #1235: merge-ok question key 8bd568108add; cloud test-815 (T3) running, watcher in this session. Merge only with gate open AND TEST: PASS.
+- #1233 board restyle: held (blocked, needs-orchestrator) until executor TASK 78 posts DESIGN SPEC; then unblock + run. Reopen if auto-closed before owner confirms the look.
+- #1346 follow-up filed.
