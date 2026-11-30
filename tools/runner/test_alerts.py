@@ -132,19 +132,22 @@ def gd(f, rule, subj, now, text, digest_h=3, orch="live"):
 f = Fake()
 assert gd(f, "REVIEW-GAP", "pr-1", T0, "WATCHDOG: green PR #1 had no review") == "digested"
 assert gd(f, "SYNC", "", T0 + 20 * M, "SYNC: main behind") == "digested"
-assert gd(f, "USAGE-IDLE-x", "", T0 + 30 * M, "ALARM (usage): IDLE: 2 of 4 lanes busy") == "digested"
-assert f.told == [] and f.tg == [], f.told                                               # nothing at once
+notices = []
+assert A.raise_alarm("USAGE-IDLE", "", "ALARM (usage): IDLE: 2 of 4 lanes busy", now=T0 + 30 * M, path=P2, orch_state="live", health={}, tell=f.tell,
+                     inspector=f.inspector, telegram=f.telegram, inspector_state="live", digest_h=3, console=lambda t: notices.append(t) or True) == "notice"
+assert len(notices) == 1                                                                 # the real USAGE-IDLE rule: console notice at once ...
+assert f.told == [] and f.tg == [], f.told                                               # ... but the orchestrator is not told at once (its copy is in the digest)
 # instant: P0, main red, owner answers/questions, stuck runs, a waiting window
 for rule, text in (("STUCK", "STUCK RUN (watchdog #248): run-3"), ("WAITING", "NEEDS YOU: #5 question"), ("X1", "P0 #7 waits for a lane"),
                    ("X2", "main is red: tests failing"), ("X3", "OWNER ANSWERED in 'Questions for the owner' (#5): yes"),
-                   ("CONTROL-START-FAILED", "could not start inbox")):
+                   ("CONTROL-START-FAILED", "could not start inbox"), ("CANARY", "CANARY: step merge of the flow is broken: check it now")):
     assert gd(f, rule, "s", T0 + 40 * M, text) == "told", (rule, text)
-assert len(f.told) == 6, f.told
+assert len(f.told) == 7, f.told
 # the digest goes out once per 3 h, as ONE message with every held alarm
-assert A.flush_digest(f.tell, now=T0 + 100 * M, path=P2, digest_h=3) == 0 and len(f.told) == 6         # too early
-assert A.flush_digest(f.tell, now=T0 + 181 * M, path=P2, digest_h=3) == 3 and len(f.told) == 7
+assert A.flush_digest(f.tell, now=T0 + 100 * M, path=P2, digest_h=3) == 0 and len(f.told) == 7         # too early
+assert A.flush_digest(f.tell, now=T0 + 181 * M, path=P2, digest_h=3) == 3 and len(f.told) == 8
 d = f.told[-1]; assert "green PR #1" in d and "SYNC: main behind" in d and "IDLE: 2 of 4" in d and "ALARM DIGEST (3" in d, d
-assert A.flush_digest(f.tell, now=T0 + 400 * M, path=P2, digest_h=3) == 0 and len(f.told) == 7         # empty: nothing sent
+assert A.flush_digest(f.tell, now=T0 + 400 * M, path=P2, digest_h=3) == 0 and len(f.told) == 8         # empty: nothing sent
 # a failed send keeps the alarms for the next flush
 f = Fake(); gd(f, "SYNC", "k", T0 + 500 * M, "SYNC: later"); f.tell_rc = 1
 assert A.flush_digest(f.tell, now=T0 + 700 * M, path=P2, digest_h=3) == 0

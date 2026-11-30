@@ -50,7 +50,7 @@ def digest_hours():
     """#1334: `alarm_digest_h` (3): non-urgent alarms to the orchestrator go in ONE message per this many hours; 0 = off (each at once)."""
     return float(R.CFG.get("alarm_digest_h", 3))
 
-INSTANT_RULES = ("STUCK", "WAITING", "CONTROL-START-FAILED")      # a stuck run, a window waiting for the owner, a control session that will not start
+INSTANT_RULES = ("STUCK", "WAITING", "CONTROL-START-FAILED", "CANARY")      # a stuck run, a window waiting for the owner, a control session that will not start, a broken flow step (canary files it as P0)
 INSTANT_RE = re.compile(r"\bP0\b|main[ -]?(?:is )?red|OWNER|NEEDS YOU|PHONE PUSH|DUE REACHED", re.I)
 
 def instant(rule, text): return rule in INSTANT_RULES or bool(INSTANT_RE.search(text or ""))
@@ -110,7 +110,11 @@ def raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_state
         if not ok:
             try: (phone or _phone_push)(text + suffix)
             except Exception: pass
-        if orch_reachable(orch_state, health): tell(text + suffix)
+        dh = digest_hours() if digest_h is None else digest_h
+        if orch_reachable(orch_state, health):
+            if dh > 0 and not instant(rule, text):     # #1334: the orchestrator copy waits for the digest too (the console/phone notice stays at once)
+                dg = st.setdefault("digest", {}); dg.setdefault("first", now); dg.setdefault("items", []).append(text + suffix)
+            else: tell(text + suffix)
         _save(st, path); return out
     out = "told"
     dh = digest_hours() if digest_h is None else digest_h
