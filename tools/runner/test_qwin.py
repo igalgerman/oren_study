@@ -830,7 +830,7 @@ def mo_gate(head, key_head=HEAD1, comments=None):
 for cr in (False, True):                                  # a merge-ok chat answer needs the card whatever console_answers says
     R.CFG["console_answers"] = cr
     # 1) a chat OK is recorded, shown on the card, in force 10 min after the card showed it: the gate opens for the head, not for another
-    key, t0 = mo_scenario(); assert QW.load() == {} or key not in QW.load(), "merge-ok stays card only (no page / push)"
+    key, t0 = mo_scenario(); assert (QW.load() == {} or key not in QW.load()) == cr, "merge-ok stays card only while the console answers (#1301: with answers off the PC page exists, nothing else)"
     assert QW.chat_answer(key, MOK.OK, "כן, תמזג")[0] == 0
     assert mo_gate(HEAD1) == "closed", "recorded but pending: the gate is closed"
     QW.tick(h7.ts(), now=t0 + 60); assert QW.load_chat()[key]["answer"] == MOK.OK, "the chat pass sees a merge-ok question"
@@ -877,3 +877,75 @@ assert not marked and mo_gate(HEAD1) == "closed" and any("not shown on the card"
 upd(301, "אשר"); QW.tick(h7.ts(), now=t0 + 9100); assert not marked and mo_gate(HEAD1) == "closed"
 R.CFG["console_answers"] = False
 print("ok qwin #1299 merge-ok chat answer")
+
+# ---------- #1301: console unavailable -> the merge-OK question also gets the local Hebrew question page (no Telegram, no push, no reminder) ----------
+# Real path: merge-ok question open -> qwin.tick (page) -> the owner's tap (ask.py answers file) -> qwin.answer -> owner_q.gate -> merge_ok.gate_state.
+import time as _t
+iso = lambda t: _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime(t))
+srv5 = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeTG); threading.Thread(target=srv5.serve_forever, daemon=True).start()
+TG.API = f"http://127.0.0.1:{srv5.server_port}"; TG.ENV = tmp / "telegram.env"; FakeTG.down[0] = False   # Telegram is ON: nothing may reach it
+CONF_OK = json.dumps({"url": "https://c.test", "push_key": "pk", "read_key": "rk"})
+CM.CONF.write_text(CONF_OK); CM.http = net2; net2.fail = False; net2.prows = []; net2.rows = []
+def mo4(head=HEAD1):
+    """a merge-ok question for `head` asked at t0; fresh state; -> key, t0 (epoch seconds, so the question's `at` is real)"""
+    N[0] += 1; t0 = 1_800_000_000 + N[0] * 100_000
+    key, text = mo_question(head)
+    QW.STATE, QW.CHAT_STATE = tmp / f"qw-m4{N[0]}.json", tmp / f"m4{N[0]}.json"; OQ.CHAT_STATE = QW.CHAT_STATE; CM.STATE = tmp / f"cm4{N[0]}.json"
+    QW.DIR = tmp / f"q4{N[0]}"; g3.c.clear(); g3.calls.clear(); FakeTG.calls.clear(); marked.clear(); h7.sent.clear(); sp.cmds.clear(); net2.calls.clear()
+    CM.CONF.write_text(CONF_OK); R.CFG["console_answers"] = True; net2.fail = False
+    opened[:] = [{"key": key, "window": "#61", "source": "#61", "text": text, "gates": [61, 62], "url": "u", "at": iso(t0)}]
+    return key, t0
+def tap(key, a):
+    """the owner taps `a` on the PC page: what ask.py writes"""
+    (QW.DIR / f"{key}.answers.json").write_text(json.dumps({"answers": {"a": a}}, ensure_ascii=False), encoding="utf-8")
+def no_channels(key):
+    """no Telegram message, no phone push, no reminder for the question"""
+    assert not sent() and not [c for c in FakeTG.calls if c[1] == "sendMessage"], FakeTG.calls
+    assert not [s for s in h7.sent if s[0] in QW.PUSHERS and key in s[1]], h7.sent
+    assert not (QW.load().get(key) or {}).get("via") and not (QW.load().get(key) or {}).get("tg"), QW.load()
+# 1) each of the three "unavailable" cases -> exactly one page with exactly the two options (more ticks add none)
+def case_noconf(key, t0): CM.CONF.unlink(); return t0 + 60
+def case_off(key, t0): R.CFG["console_answers"] = False; return t0 + 60
+def case_stuck(key, t0):
+    net2.fail = True; CM.tick(now=t0 + 5, answers=True)                       # the mirror cannot reach the card
+    assert key not in (CM._load().get("carded") or []); QW.tick(h7.ts(), now=t0 + 1799); assert not sp.cmds, "29 min: still waiting for the card"
+    return t0 + 1800
+for name, case in (("no console.json", case_noconf), ("answers off", case_off), ("30 min not on the card", case_stuck)):
+    key, t0 = mo4(); now = case(key, t0)
+    QW.tick(h7.ts(), now=now); QW.tick(h7.ts(), now=now + 60); QW.tick(h7.ts(), now=now + 7300)       # 2 h later too: no reminder
+    assert asked() == [key], (name, asked())
+    pg = json.loads((QW.DIR / f"{key}.json").read_text(encoding="utf-8"))["questions"][0]
+    assert pg["options"] == [MOK.OK, MOK.LATER] and not pg.get("other") and not pg.get("free"), (name, pg)
+    assert QW.load()[key]["pid"] and QW.page_data({"key": key, "text": opened[0]["text"]})["questions"][0]["options"] == [MOK.OK, MOK.LATER]
+    no_channels(key)
+    assert mo_gate(HEAD1) == "closed", "an open page alone opens nothing"
+# 2) approve on the page: the exact approve string is recorded, the gate opens for THAT head only
+key, t0 = mo4(); case_noconf(key, t0); QW.tick(h7.ts(), now=t0 + 60); tap(key, MOK.OK); QW.tick(h7.ts(), now=t0 + 120)
+for i in (61, 62): assert any(f"owner-answer:{key}" in b and f": {MOK.OK}\n" in b and "via" not in b.split("\n")[0] for b in BODY(i)), BODY(i)
+assert marked == [(key, MOK.OK)] and mo_gate(HEAD1) == "open" and mo_gate(HEAD2) == "closed", (marked, mo_gate(HEAD1))
+assert QW.load()[key].get("answered") is True; no_channels(key)
+# "not now": recorded, gate stays closed
+key, t0 = mo4(); case_noconf(key, t0); QW.tick(h7.ts(), now=t0 + 60); tap(key, MOK.LATER); QW.tick(h7.ts(), now=t0 + 120)
+assert marked == [(key, MOK.LATER)] and mo_gate(HEAD1) == "closed" and any(MOK.LATER in b for b in BODY(61))
+# 3) console available: unchanged, card only: no page however long it waits
+key, t0 = mo4(); assert CM.tick(now=t0 + 5, answers=True) is False and key in CM._load()["carded"], "the mirror put it on the card"
+for dt in (60, 1800, 7300, 90000): QW.tick(h7.ts(), now=t0 + dt)
+assert not sp.cmds and key not in QW.load() and not (QW.DIR / f"{key}.json").exists(), "console available: no page"
+no_channels(key)
+#    ... and when it comes back after the page started: the same question, no second page, no second question on the issue
+key, t0 = mo4(); R.CFG["console_answers"] = False; QW.tick(h7.ts(), now=t0 + 60); assert asked() == [key]
+R.CFG["console_answers"] = True; assert CM.tick(now=t0 + 100, answers=True) is False
+QW.tick(h7.ts(), now=t0 + 160); QW.tick(h7.ts(), now=t0 + 5000)
+assert asked() == [key] and len(opened) == 1 and not [c for c in g3.calls if "issue" in c and "comment" in c], (asked(), g3.calls)
+no_channels(key)
+# 4) a chat answer still never comes into force without the card, also with the page open (console.json missing, then answers off)
+key, t0 = mo4(); case_noconf(key, t0); QW.tick(h7.ts(), now=t0 + 60); assert QW.chat_answer(key, MOK.OK, "כן")[0] == 0
+QW.tick(h7.ts(), now=t0 + 70); QW.tick(h7.ts(), now=t0 + 9000)
+assert not marked and mo_gate(HEAD1) == "closed" and not [b for i in (61, 62) for b in BODY(i) if "owner-answer-final" in b], "no card: never in force"
+key, t0 = mo4(); case_off(key, t0); QW.tick(h7.ts(), now=t0 + 60); QW.chat_answer(key, MOK.OK, "כן")
+QW.tick(h7.ts(), now=t0 + 70); upd(401, "אשר"); QW.tick(h7.ts(), now=t0 + 9000)
+assert not marked and mo_gate(HEAD1) == "closed", "Telegram אשר never stands in for the card"
+# a normal (non merge-ok) question keeps its page + Telegram + free answer (unchanged)
+key, t0 = scenario(); assert QW.load()[key]["pid"] and QW.load()[key].get("tg") and json.loads((QW.DIR / f"{key}.json").read_text(encoding="utf-8"))["questions"][0]["other"] is True
+srv5.shutdown(); TG.ENV = tmp / "no-telegram.env"; R.CFG["console_answers"] = False; CM.CONF.write_text(CONF_OK)
+print("ok qwin #1301 merge-ok PC page when the console is unavailable")
