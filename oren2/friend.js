@@ -69,7 +69,7 @@ function bubble(t,ms){if(petOnScreen()){const b=$('#bText');if(b)b.innerHTML=t;r
   bub.innerHTML=t;bub.hidden=false;bub.classList.remove('pop');void bub.offsetWidth;bub.classList.add('pop');clearTimeout(bubT);bubT=setTimeout(()=>{if(bub)bub.hidden=true;},D(ms||2200));}
 const onAct=()=>['sTal','sPlay'].some(id=>{const e=$('#'+id);return e&&!e.hidden;});
 let hintAt=0;   /* #409 a hint just said keeps the bubble and the voice: a reaction line right after it is skipped */
-function talk(t,o){o=o||{};if(!o.hint&&!o.praise&&Date.now()-hintAt<1500)return t;/* #1421 only a reaction to a mistake is skipped after a hint; praise always shows */last=t;FR.log.push(t);if(FR.log.length>50)FR.log.shift();if(!FR.shown()&&onAct())FR.mount();if(!o.nobub)bubble(t,o.ms);if(!o.quiet)voice(o.sp||T.spk(t));return t;}
+function talk(t,o){o=o||{};if(!o.hint&&!o.praise&&!o.force&&Date.now()-hintAt<1500)return t;/* #1421 only a reaction to a mistake is skipped after a hint; praise always shows */last=t;FR.log.push(t);if(FR.log.length>50)FR.log.shift();if(!FR.shown()&&onAct())FR.mount();if(!o.nobub)bubble(t,o.ms);if(!o.quiet)voice(o.sp||T.spk(t));return t;}
 /* #53 every friend line in the friend's own voice (s: the spoken text; FR.said keeps them for the tests) */
 function voice(s){FR.said.push(s);if(FR.said.length>50)FR.said.shift();O.say(s,'he',0,VOICE);}
 /* any voice is speaking or waiting in the speech line (#397; hush() empties it) */
@@ -146,11 +146,12 @@ FR.stepStart=i=>{const d=daily();if(!d||i==null||i<0||i>=d.t.length){cur=null;re
   if(SM()&&SM().fit&&isScene(cur.id))SM().fit(cur.id);   /* #1326 the scene that plays is of the kind of this step */
   const dn=d.done.slice(d.bs|0),left=dn.filter(x=>!x).length,first=!dn.some(Boolean);
   /* #412 the latest piece he collected comes along: its own clip before the scene's opening line */
-  const it=window.SHIP&&SHIP.latest&&SHIP.latest(),carry=it?SHIP.carrySay(it.i)+GSEP:'';
+  const it=window.SHIP&&SHIP.latest&&SHIP.latest(),sh=it&&SHIP.get&&SHIP.get(),said=!!(sh&&sh.cs===it.i+1),carry=it&&!said?SHIP.carrySay(it.i)+GSEP:'';
+  if(carry&&sh&&isScene(cur.id)){sh.cs=it.i+1;O.persist();}   /* #1421 said once per new piece (saved: the last piece said), not before every scene */
   lead=SM()&&isScene(cur.id)?carry+(first?FIRST+' ':left<=1?LAST+' ':'')+(SM().lead?SM().lead():SM().scene().open):'';PATHBAR.render();
   if(lead&&O.save&&!O.save.mixIntro&&(!navigator.webdriver||window.__mixIntro)){const l=lead;lead='';FR.mixIntro(()=>{if(cur&&cur.i===i){lead=l;leadOnScreen();}});}};
 /* #1421 true when the step that just finished closes a story chapter: the big celebration follows, so the calm chime is skipped */
-FR.chapterEnd=()=>{if(!cur||cur.done||!SM()||!isScene(cur.id))return false;const d=daily();return !!(d&&d.d===cur.d&&d.t[cur.i]===cur.id&&d.done[cur.i]&&SM().pos().s===5);};
+FR.chapterEnd=()=>{if(!cur||cur.done||!SM()||!isScene(cur.id))return false;const d=daily();return !!(d&&d.d===cur.d&&d.t[cur.i]===cur.id&&d.done[cur.i]&&(p=>SM().next(p).c!==p.c)(SM().pos()));};
 FR.stepCheck=()=>{if(!cur)return;const d=daily();if(!d||d.d!==cur.d||d.t[cur.i]!==cur.id||!d.done[cur.i]||cur.done)return;cur.done=1;PATHBAR.render();
   if(!SM()||!isScene(cur.id))return;const sc=SM().scene(),close=sc.close;SM().advance();
   const t=d.done.slice(d.bs|0).every(Boolean)?close+' '+ALL:close;
@@ -291,7 +292,7 @@ O.on('levelDone',lv=>{if(lv&&lv.type!=='train')setTimeout(finished,D(300));});O.
 
 /* #433: an error in the middle of a mission sent the kid home (core error handler): the friend says it on the home screen */
 const OOPS='אוֹי, חוֹזְרִים לַמַּסָּע';
-FR.oops=()=>{FR.mount();anim('sad');return talk(OOPS,{ms:3000});};
+FR.oops=()=>{FR.mount();anim('sad');return talk(OOPS,{ms:3000,force:1});};
 /* #53 what the friend says in his own voice (voice()), and the friend's lines the narrator says (in the screen's instruction) */
 const HB=()=>window.HELP&&HELP.BT;
 FR.voiceList=()=>{const hl=HB()?[HB().clue,HB().offer].flatMap(h=>[HB().elim,HB().again,...new Set(window.HELP_TEXTS||[])].map(c=>h+': '+c)):[];
