@@ -157,7 +157,10 @@ async function collect() {
   console.log('sentences', L.length, 'chars', L.reduce((a, x) => a + txt(x).length, 0), '→', LIST); return L;
 }
 
+/* #815 an empty cache (the first run in a new repo: Actions caches do not move between repos) checks every sentence with the
+   site; a sentence already stored there answers 'hit' = done, no recording, no daily count, no wait */
 async function upload(L) {
+  fs.mkdirSync(DIR, { recursive: true });
   let st = {}; try { st = JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch (e) {}
   const today = new Date().toISOString().slice(0, 10); if (st.day !== today) { st.day = today; st.newToday = 0; } st.done = st.done || {};
   const save = () => fs.writeFileSync(STATE, JSON.stringify(st));
@@ -182,7 +185,7 @@ async function upload(L) {
   console.log(`done: all ${L.length} sentences exist. new now ${made} (${chars} chars), new today ${st.newToday}.`);
 }
 
-module.exports = { prioritise, STATIC, RANDOM, literal, norm, idOf, txt, GV, GR, NAMED, data, realOk, KIND };
+module.exports = { prioritise, STATIC, RANDOM, literal, norm, idOf, txt, GV, GR, NAMED, data, realOk, KIND, upload, STATE };
 if (require.main === module) (async () => {
   /* #791: a dummy build (or no secret) never uploads: one line, before any network call; --collect alone stays allowed */
   if (!arg('--collect') && (!realOk() || (arg('--upload') && (fs.existsSync(KIND) ? fs.readFileSync(KIND, 'utf8') : '') !== 'real'))) { console.log('pregen ' + KN.REFUSE); process.exit(1); }

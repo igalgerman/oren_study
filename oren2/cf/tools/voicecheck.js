@@ -41,6 +41,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 const qday = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });   // #570 Gemini's quota day: resets at midnight Pacific
 const log = m => { const l = new Date().toISOString().slice(11, 19) + ' ' + m; console.log(l); fs.appendFileSync(LOG, l + '\n'); };
 let S = { items: {}, nik: {}, applied: {}, queue: [], day: '', writes: 0 };
+const HAD = fs.existsSync(STATE);   // #815 no state file = an empty cache (the first run in a new repo)
 try { S = { ...S, ...JSON.parse(fs.readFileSync(STATE, 'utf8')) }; } catch (e) {}
 const save = () => fs.writeFileSync(STATE, JSON.stringify(S));
 if (S.day !== today()) { S.day = today(); S.writes = 0; }
@@ -101,11 +102,11 @@ async function call(p, body) {
 class Stop extends Error {}
 /* #570 the full sweep (CI, after every deploy) runs once a day and leaves a reserve of each model's daily calls,
    so targeted runs (--pages, the parent's picks, regen) still work on a day with many deploys */
-const sweepDue = (st, day) => st.swept !== day;
+const sweepDue = (st, day, had = true) => had && st.swept !== day;   // #815 never on the first run with an empty cache
 const usedOf = (st, day, m) => (st.used && st.used.day === day && st.used[m]) || 0;
 const mayCall = (st, day, m, sweep, daily = DAILY, reserve = RESERVE) => !sweep || usedOf(st, day, m) < daily - reserve;
 function countCall(st, day, m) { if (!st.used || st.used.day !== day) st.used = { day }; st.used[m] = (st.used[m] || 0) + 1; }
-const sweepNote = (why, n) => why === 'ran' ? 'sweep skipped: ran today' : `reserve kept: ${n} calls per model`;
+const sweepNote = (why, n) => why === 'ran' ? 'sweep skipped: ran today' : why === 'first' ? "sweep skipped: first run with an empty cache (starts from the site's marks)" : `reserve kept: ${n} calls per model`;
 let SWEEP = false;
 async function gemini(p, body) {      // paced; another model when one is busy or at its daily limit (free tier: ~20 a day each)
   const live = () => MODELS.filter(m => (S.gone || {})[m] !== qday() && mayCall(S, qday(), m, SWEEP));
@@ -191,7 +192,7 @@ function voteScope(k, vo, queue, risky, votes) {
 async function applyVotes() {
   const { j } = await call('/api/tts/listen/data?marks'); if (!j) return { marks: [], votes: {} };
   for (const [k, raw] of Object.entries(j.votes || {})) {
-    const vo = typeof raw === 'string' ? { v: raw, half: [], note: '' } : raw, v = vo.v, sig = String(vo.at || v);
+    const vo = typeof raw === 'string' ? { v: raw, half: [], note: '' } : raw, v = vo.v, sig = sigOf(raw);
     if (k in S.applied && S.applied[k] === sig) continue;
     const { q, w, global, ask } = voteScope(k, vo, [...(S.queue || []), ...(j.choose || [])], RISKY, j.votes);
     if (!v && ask) {          // half right / a comment: new respellings that follow it
@@ -276,6 +277,16 @@ async function check(it) {
   return { st: 'bad', n: want, note: note + ' — לבחירה בדף ההאזנה', pend: d.map(x => ({ word: x.word, want: x.want })) };
 }
 
+/* #815 an empty cache = the first run in a new repo (the Actions cache does not move): start from what the site already has,
+   so nothing is done twice and no daily limit is burst. The parent's choices count as applied, the sentences on the review page
+   as checked (a 'bad' one is listened to again, so its words come back to the listening page), the stored ones as made again. */
+const sigOf = raw => String(typeof raw === 'string' ? raw : raw.at || raw.v);
+const reviewData = html => { const m = /const D=(\[[\s\S]*?\]);let a,/.exec(html || ''); try { return m ? JSON.parse(m[1]) : []; } catch (e) { return []; } };
+function seed(st, { votes, choose, review }, said, made) {
+  for (const [k, raw] of Object.entries(votes || {})) st.applied[k] = sigOf(raw);
+  for (const x of review || []) if (x && x.t && (x.st === 'ok' || x.st === 'fix')) { const it = item(x); st.items[id(it)] = { ...it, st: x.st, n: x.n || x.t, note: x.note || '', pend: [], at: 1 }; }
+  st.queue = choose || []; st.regen = st.regen || {}; for (const x of said) if (made[x.t]) st.regen[x.t] = 'num2';
+  return st; }
 /* #405: what to listen to = every sentence of the pregen list not checked yet (plain, English, not only risky/new ones) */
 const todo = (said, items, again) => said.filter(x => { const o = items[id(x)]; return again || !o || !o.st || o.st === 'err' || (o.st === 'fix' && !o.at); });
 /* #405: a static pass over every sentence (no network): what the voice is likely to misread.
@@ -305,7 +316,7 @@ function report(said, items, ng) {
   if (bad.length) { L.push(`### heard wrong (${bad.length})`); for (const x of bad) L.push(`- ${x.t.slice(0, 90)} — ${(items[id(x)] || {}).note || ''}`); L.push(''); }
   return L.join('\n');
 }
-if (!MAIN) module.exports = { voteScope, variants, diff, todo, lint, report, sweepDue, mayCall, countCall, sweepNote, qday };
+if (!MAIN) module.exports = { voteScope, variants, diff, todo, lint, report, sweepDue, mayCall, countCall, sweepNote, qday, sigOf, reviewData, seed };
 else (async () => {
   try { SAID = JSON.parse(fs.readFileSync(path.join(PRE, 'said.json'), 'utf8')).map(item).filter(x => x.t); } catch (e) { log('no said.json — run pregen.js --collect first'); return; }
   /* #791: a voice list collected from a dummy-name build (said.kind, written by pregen.js) never goes to the site; --report stays local */
@@ -315,11 +326,14 @@ else (async () => {
   if (arg('--report')) return rep();   // no network: the findings list over every sentence
   let made = {}; try { made = JSON.parse(fs.readFileSync(path.join(PRE, 'state.json'), 'utf8')).done || {}; } catch (e) {}
   DICT = (await call('/api/tts/fix')).j || {};
+  const note = m => { log(m); if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, m + '\n\n'); };
+  if (!HAD) { const { j } = await call('/api/tts/listen/data'), rv = await call('/api/tts/review');   // #815 the site's marks, before anything is applied
+    if (!j || rv.status !== 200) { log('first run with an empty cache: the site did not answer, nothing done'); return; }
+    seed(S, { ...j, review: reviewData(rv.tx) }, SAID, made); S.swept = qday(); save(); }
   let { marks, votes } = await applyVotes(); await bump(); DICT = (await call('/api/tts/fix')).j || DICT;
   await pages(votes, marks);
   if (arg('--pages')) return review();
-  const note = m => { log(m); if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, m + '\n\n'); };
-  if (!sweepDue(S, qday()) && !arg('--again')) { note(sweepNote('ran')); await review(); return rep(); }   // #570 once a day
+  if (!sweepDue(S, qday(), HAD) && !arg('--again')) { note(sweepNote(HAD ? 'ran' : 'first')); await review(); return rep(); }   // #570 once a day; #815 not on the first run
   S.swept = qday(); save(); SWEEP = true;
   // 0. make again the sentences made before synth() learned numbers in words and dropping emoji (one write each)
   const RG = S.regen || {}, REGEN = 'num2', R = SAID.filter(x => x.v.startsWith('he-') && made[x.t] && (((/\d/.test(x.t) || /\p{Extended_Pictographic}/u.test(x.t)) && !RG[x.t]) || (/[\u2190-\u21FF]/.test(x.t) && RG[x.t] !== 'num2')));   // num2: arrows → a pause

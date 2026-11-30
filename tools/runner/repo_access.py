@@ -7,7 +7,8 @@ Names come only from config.toml via repos.py (no literal: a rename #796 just wo
   cloud  the GitHub token inside the cloud environment: .runs/cloud_probe.json {repos|'all', at} from `repo_access.py probe` run in a cloud
          session (a WRITE dry check per repo, `git push --dry-run`). No probe or older than PROBE_H = 'unverified' (reported, never an alarm); probe without the repo = MISSING.
 Also reported per repo (never a secret value): visibility, branch rule (required check `tests`, admins included; 404 = rule removed = MISSING, other errors = unverified), auto-merge, interaction
-limit days left (alarm < 14), secret NAMES (GAME: CLOUDFLARE_API_TOKEN, KID_NAME), and once: DEPLOY_ENABLED on in exactly one repo.
+limit days left (alarm < 14), secret NAMES (GAME: CLOUDFLARE_API_TOKEN, KID_NAME), and once (#815): DEPLOY_ENABLED on in exactly one of INFRA and
+GAME; both or none = ONE alarm line (on INFRA's list; an unreadable switch is unknown, never an alarm).
 Alarm: one Hebrew line (tell + Telegram) per repo when its missing set is new or changed (not per tick); recovery clears it.
 A repo with a missing ACCESS item is `blocked(repo)`: the runner starts no cloud session for that repo only (never a popup, never an approval ask).
 State: .runs/repo_access.json {missing: {repo: [items]}, at}. Never changes anything on GitHub."""
@@ -96,8 +97,8 @@ def check_repo(kind, repo, gh, claude, cloud, mode):
         have = {x["name"] for x in (s or {}).get("secrets", [])} if isinstance(s, dict) else None
         rep["secrets"] = {n: (n in have) for n in need} if have is not None else "unverified"
         if have is not None: miss += [f"secret: {n} missing" for n in need if n not in have]
-    v = gh(f"repos/{repo}/actions/variables/DEPLOY_ENABLED")
-    rep["deploy"] = (str(v.get("value", "")).lower() in ("1", "true", "on", "yes")) if isinstance(v, dict) else False
+    v = raw(f"repos/{repo}/actions/variables/DEPLOY_ENABLED")   # not set (404) = off; any other failed read = unknown (None)
+    rep["deploy"] = (str(v.get("value", "")).strip() == "1") if isinstance(v, dict) else (False if v == NF else None)   # the workflow's rule (deploy_ci.switch): only '1' is on
     rep["ok"] = not miss
     return miss, rep
 
@@ -112,10 +113,15 @@ def run_check(gh=None, now=None, installation=None, probe=None, gh_owner=None):
     for kind, repo in plan():
         m, r = check_repo(kind, repo, gh, claude, cloud, mode)
         out[repo] = {"missing": m, "report": r}
-    on = [r for r, v in out.items() if v["report"].get("deploy")]
-    if len(on) > 1 and len(out) == len(plan()):
-        for r in on: out[r]["missing"].append("deploy-switch: DEPLOY_ENABLED is on in more than one repo")
+    item = switch_alarm({r: out[r]["report"].get("deploy") for r in (repos.INFRA, repos.GAME) if r in out})
+    if item: out[repos.INFRA]["missing"].append(item)
     return out
+
+def switch_alarm(state):
+    """#815, pure: {repo: on True | off False | unknown None} of INFRA and GAME -> '' or the one alarm item (exactly one must be on)."""
+    if len(state) != 2 or None in state.values(): return ""   # one-repo mode, or a switch could not be read
+    n = sum(1 for v in state.values() if v)
+    return "" if n == 1 else ("deploy-switch: DEPLOY_ENABLED is on in both INFRA and GAME" if n else "deploy-switch: DEPLOY_ENABLED is on in neither INFRA nor GAME")
 
 def _state():
     try: return json.loads((RUNS / STATE).read_text(encoding="utf-8")).get("missing", {})

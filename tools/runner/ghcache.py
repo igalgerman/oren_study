@@ -383,13 +383,15 @@ _PRS = (" prs:pullRequests(first:100,orderBy:{field:UPDATED_AT,direction:DESC})@
       " mergedAt createdAt updatedAt closedAt labels(first:30){nodes{name}} mergeable mergeStateStatus autoMergeRequest{enabledAt} closingIssuesReferences(first:5){nodes{number}} headRefOid commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}} comments(last:20){totalCount nodes{body createdAt url author{login}}}}}"   # #911: headRefOid for the CI wait; slim comments
       " openPrs:pullRequests(states:OPEN)@include(if:$full){totalCount}"
       " refs(refPrefix:\"refs/heads/lane/\",first:100,orderBy:{field:TAG_COMMIT_DATE,direction:DESC})@include(if:$full){pageInfo{hasNextPage} nodes{name target{... on Commit{committedDate}}}}")
-_GAME_Q = ' game:repository(owner:$go,name:$gr)@include(if:$hg){' + _PRS + '}'     # #792: the GAME repo's PRs in the SAME query: no second call a minute
+_DEPLOYS = (" deploys:defaultBranchRef@include(if:$full){target{... on Commit{history(first:10){nodes{oid messageHeadline"   # #815: the deploy result
+            " status{contexts{context state description targetUrl}}}}}}}")                                                  # (commit statuses) of the last main commits
+_GAME_Q = ' game:repository(owner:$go,name:$gr)@include(if:$hg){' + _PRS + _DEPLOYS + '}'     # #792: the GAME repo's PRs in the SAME query: no second call a minute
 _Q = ("query($o:String!,$r:String!,$oc:String,$cc:String,$wo:Boolean!,$wc:Boolean!,$full:Boolean!,$go:String!,$gr:String!,$hg:Boolean!){repository(owner:$o,name:$r){"
       "open:issues(states:OPEN,first:100,after:$oc,orderBy:{field:CREATED_AT,direction:DESC})@include(if:$wo){totalCount pageInfo{hasNextPage endCursor}"
       " nodes{number title body url state author{login} createdAt updatedAt closedAt labels(first:30){nodes{name}} " + _COMMENTS + "}}"
       " closed:issues(states:CLOSED,first:100,after:$cc,orderBy:{field:UPDATED_AT,direction:DESC})@include(if:$wc){totalCount pageInfo{hasNextPage endCursor}"
       " nodes{number title url state createdAt updatedAt closedAt labels(first:30){nodes{name}}}}"
-      " " + _PRS + " main:defaultBranchRef{name target{... on Commit{oid committedDate statusCheckRollup{state}}}}}" + _GAME_Q + " rateLimit{cost remaining limit resetAt}}")   # #911: the cost of every refresh is logged
+      " " + _PRS + " main:defaultBranchRef{name target{... on Commit{oid committedDate statusCheckRollup{state}}}}" + _DEPLOYS + "}" + _GAME_Q + " rateLimit{cost remaining limit resetAt}}")   # #911: the cost of every refresh is logged
 
 def _flat(node):
     d = dict(node)
@@ -421,6 +423,13 @@ def _query(run, full, open_cur=None, closed_cur=None, want_open=True, want_close
         log_cost("refresh", cost)                                       # #911: measured, `ghcache.py graphql` shows it
         return {**data["repository"], "game": data.get("game")} if data.get("game") else data["repository"]   # #792: GAME's PRs ride in the same call
     except (ValueError, KeyError, TypeError): raise RuntimeError(f"gh graphql: unexpected answer {out.strip()[:200]}")
+
+def deploys_of(node):
+    """#815, pure: a repository node -> [{oid, title, ctx: {context: {state, description, url}}}] of the last main commits, newest first."""
+    hist = ((((node or {}).get("deploys") or {}).get("target") or {}).get("history") or {}).get("nodes") or []
+    return [{"oid": c.get("oid", ""), "title": c.get("messageHeadline", ""),
+             "ctx": {x.get("context", ""): {"state": x.get("state", ""), "description": x.get("description") or "", "url": x.get("targetUrl") or ""}
+                     for x in ((c.get("status") or {}).get("contexts") or [])}} for c in hist if c.get("oid")]
 
 def main_ci_of(repo, now=None):
     """#1120: pure: the repository node -> {state, oid, committedDate, at} of the default branch head ('' state = no checks yet), or None."""
@@ -542,6 +551,8 @@ def _refresh(run, now=None, run_owner=None):
         c["game"] = {"prs": [_flat(p) for p in gn], "open_prs": (g.get("openPrs") or {}).get("totalCount", 0), "prs_complete": len(gn) < 100,
                      "lanes": {n["name"]: (n.get("target") or {}).get("committedDate", "") for n in gr.get("nodes") or []},
                      "lanes_complete": not (gr.get("pageInfo") or {}).get("hasNextPage")}
+    c["deploys"] = {REPO: deploys_of(repo)}                              # #815: deploy results of INFRA and GAME (same call)
+    if GAME and repo.get("game"): c["deploys"][GAME] = deploys_of(repo["game"])
     c["rate"] = _rate(run) or c["rate"]
     budget.observe_rate(c["rate"], "app", now)                          # #1104: per-token budget for the guard
     if run_owner: c["rate_owner"] = _rate(run_owner) or dict(prev.get("rate_owner") or {})
