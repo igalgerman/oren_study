@@ -1,5 +1,8 @@
 # orchestrator state (rolling handoff, #923)
 
+## Handoff 2026-11-30 17:38
+- HANDOFF NOW received; nothing new started. The section below is current. #1424 was not yet seen running; #1412 and #1002 were in flight.
+
 ## Current (2026-11-30 17:37) read this first
 - Main RED since 89727751: P0 #1424 (family-sync #1408 check); #998 not live. #1418 Deploy failed: close after a deploy passes the save round trip.
 - Session cron lost on restart, RE-CREATE: 30 Nov 17:52 check #1424 is running (else tools/runner/run.cmd 1424); 1 Dec 08:03 check #1333 24 h result, then unblock #1337.
