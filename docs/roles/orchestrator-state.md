@@ -56,3 +56,6 @@
 - URGENT P0 #1434 (meal pause + parent password) running: run-1434, session_01USAbYRZitVdFBrJRBnjp4d; check 19:21; tell inspector when live/blocked.
 - PR 1414 merge-OK given (gate OPEN, head 237cdd9): AFTER #1434 is live run merge.py 1414. Question 2 (#1000 privacy) still open.
 - #1431 (fix of #1424) not yet merged; #1433 filed.
+
+## Update 2026-11-30 20:11
+- #1434 merged 643fb599, waiting tests+deploy (cron 20:16). AFTER live: merge.py 1414, and run.cmd 1000 (PR 1422 needs TEST PASS; gate OPEN).
