@@ -136,6 +136,12 @@ with tempfile.TemporaryDirectory() as t:
     assert len(e.sent) == 2, "a later episode gets its own HANDOFF NOW (the first was cleared by the refresh)"
     # an idle role is not sent HANDOFF NOW: refresh() does the saving itself
     e = h1383(); e.run(NOW); assert e.refreshed == ["inspector"] and not e.sent
+    # a blocked role (open menu/permission dialog) or an unknown state never gets HANDOFF NOW (Enter could answer the dialog), but the alarm still follows
+    for stv, reason in (("blocked", "status blocked"), (None, "not refreshed: status")):
+        e = h1383(state=stv)
+        for i in range(5): e.run(NOW + i * 60)
+        assert not e.sent and not e.refreshed, (stv, e.sent)
+        e.run(NOW + 46 * 60); assert not e.sent and len(e.alarms) == 1 and e.alarms[0][0] == "inspector" and reason in e.alarms[0][1], (stv, e.alarms)
     # no refresh after the time from config: ONE alarm, naming the role and the reason
     e = h1383(state="working")
     e.run(NOW); e.run(NOW + 44 * 60); assert not e.alarms, "before handoff_hard_alarm_min (45): quiet"
