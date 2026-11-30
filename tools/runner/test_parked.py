@@ -90,6 +90,7 @@ calls.clear(); P.tick(lambda *a: (1, "boom"), told.append, lambda s: None, now=n
 assert told == []                                                                     # gh error: nothing done
 # --- #1028: alerts.py sends the same parked notice at most once per day (every=1440) ---
 import alerts
+import alerts as _AL; _AL.R.CFG['alarm_digest_h'] = 0   # #1334: these tests check the routing at once, the digest has its own tests in test_alerts.py
 sent = []
 for dt in (0, 3600 * 5, 3600 * 25):
     alerts.raise_alarm("parked", "#61", "x", now=now + dt, path=P.R.RUNS / "a1028.json", orch_state="live", health={}, every=1440, tell=lambda t: sent.append(t) or 0)
