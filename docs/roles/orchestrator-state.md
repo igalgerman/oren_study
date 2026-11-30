@@ -1,9 +1,10 @@
 # orchestrator state (rolling handoff, #923)
 
-## OWNER FREEZE 30 Nov ~06:00 (read before anything) — "wasting money"; owner logs out/in. STAY FROZEN until the owner says. Start no model work, no sub-agents.
-- Done: runner --freeze; weekwatch + lanes windows killed; local edit in tools/runner/recover.py (no unfreeze while .runs/owner_hold exists; NOT committed); inbox + executor told to hold.
-- To unfreeze (only on the owner's word): delete .runs/owner_hold, `git checkout tools/runner/recover.py`, runner.py --unfreeze, start weekwatch and the lanes window, re-ask the #744 question from .runs/owner_hold_pending.jsonl, resume #669 (run.cmd 669), executor TASK 75 (board reinstall).
-- #815 PR #1235: review said PURPLE only because it could not read DEPLOY_ENABLED (it IS 1, read by owner login). Next: re-review/TEST, then merge-OK question. #1300 closed. #1329 start-now question open with the owner.
+## UNFROZEN 30 Nov 06:04 (owner "yes", after signing in again: planTier max_20x)
+- 1 lane, ceiling 37% until Tue 05:30; weekwatch + lanes windows running; owner_hold removed, recover.py restored. "We need to work during the measurement."
+- MEASUREMENT baseline: 06:04 Israel, week 24%. Measure over >= 4 week points: work per 1% vs the old 5x week (method reports/executor-71.md); executor does it, cheap.
+- Login caveat: new herdr terminals inherit CLAUDE_CODE_OAUTH_TOKEN (setup-token); do not delete it. Cloud starts strip it (remote.py).
+- #1329 started (owner yes; #1331 keeps epic order). #744 answered yes -> #1343 (P1). Executor TASK 75 (board reinstall) still to do. #815 PR #1235: re-review/TEST, then merge-OK.
 
 ## READ FIRST (saved 30 Nov ~05:51)
 - Owner (via inspector, 30 Nov): NO 24%/25% safety point. Daily allowance 14 week-points: ceiling 37% until Tue 1 Dec 05:30 Israel, then 51, 65, ... 1 lane until reset. `weekwatch` window enforces it (hc ls must show it; missing = hc run --bg --name weekwatch --cwd C:\work\Oren_study C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/runner/.runs/week_watch.py).
