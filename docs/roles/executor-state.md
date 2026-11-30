@@ -1,4 +1,4 @@
-# Executor state (handoff, 2026-11-30 09:18: TASK 83 DONE and reported; idle. No new sub-agents unless the owner asks. TASK 77 watcher must be restarted after a refresh)
+# Executor state (handoff, 2026-11-30 09:18: TASK 83 DONE and reported; idle. No new sub-agents unless the owner asks. TASK 77 watcher by087sh68 was STOPPED by Claude Code for low PC memory: do NOT restart it unless asked; measure later from usage_hist.jsonl once week >= 29)
 
 ## Rules in force
 - Role file: docs/roles/EXECUTOR.md. ONE PR PATH: no PRs, branches or pushes by the executor; code goes to the orchestrator as issues.
