@@ -102,18 +102,32 @@ const SAIL=c=>c===1?'הַסְּפִינָה שְׁלֵמָה, וּמָחָר מ�
 const ok=p=>p&&Number.isInteger(p.c)&&Number.isInteger(p.s)&&p.c>=1&&p.c<=NC&&p.s>=1&&p.s<=NS&&(p.l==null||Number.isInteger(p.l)&&p.l>=0);
 const M={SCRIPT,THING,CH_THING};
 M.pos=()=>{const sv=O.save;if(!ok(sv.mix))sv.mix={c:1,s:1};return sv.mix;};
-M.scene=(p)=>{p=p||M.pos();const ch=SCRIPT[p.c-1],x=ch.sc[p.s-1];return {c:p.c,s:p.s,n:ch.n,open:x[0],close:x[1],topic:x[2],item:x[3],thing:THING[p.c+'.'+p.s]||CH_THING[p.c-1]};};
+/* #1326 the order of the 5 scenes inside the chapter that plays now: p.o = a permutation of 1..5 (only written when a step swapped two scenes), so the
+   scene that plays has the kind of the path step that plays it; every scene still plays once, the chapter ends as before */
+const ordOk=o=>Array.isArray(o)&&o.length===NS&&o.every(v=>Number.isInteger(v)&&v>=1&&v<=NS)&&new Set(o).size===NS;
+const sceneNo=p=>ordOk(p.o)?p.o[p.s-1]:p.s;
+M.scene=(p)=>{p=p||M.pos();const ch=SCRIPT[p.c-1],k=sceneNo(p),x=ch.sc[k-1];return {c:p.c,s:p.s,n:ch.n,open:x[0],close:x[1],topic:x[2],item:x[3],thing:THING[p.c+'.'+k]||CH_THING[p.c-1]};};
+/* the kind of a scene (add, sub, mul, div, time are all the math step) and of a path step (null for a together / at-home step); a kind the story has no scene for (art, music...) is its own */
+const KIND=t=>/^(add|sub|mul|div|time)$/.test(t)?'math':t;M.kind=KIND;
+M.stepKind=id=>{id=String(id);if(/:/.test(id)&&!/^lv:/.test(id))return null;const t=M.topicOf(id);return t?KIND(t):null;};
+const STORY_KINDS=['math','read','think','eng'];
+/* #1326 a path step starts: the scene that plays is one of its kind. When the scene now is of another kind, the next scene of the chapter that has the kind
+   swaps places with it (nothing is skipped). No such scene left in the chapter, or a kind the story has no scenes for: the scene stays as it is. */
+M.fit=id=>{const k=M.stepKind(id);if(!k||!STORY_KINDS.includes(k))return false;const p=M.pos(),ch=SCRIPT[p.c-1];if(!ch)return false;
+  const o=ordOk(p.o)?p.o.slice():[1,2,3,4,5],kd=j=>KIND(ch.sc[o[j]-1][2]);if(kd(p.s-1)===k)return true;
+  for(let j=p.s;j<NS;j++)if(kd(j)===k){const t=o[p.s-1];o[p.s-1]=o[j];o[j]=t;O.save.mix={...p,o};O.persist();return true;}
+  return false;};
 /* #416 the thing of the scene that plays now (word problems count it) */
 M.thing=()=>{try{return M.scene().thing;}catch(e){return null;}};
 /* l = the lap: how many times the story wrapped from 12.5 to 1.1 (only written after the first wrap), so a stale device never pulls it back */
-M.next=p=>{p=p||M.pos();const l=p.l|0;return p.s<NS?{c:p.c,s:p.s+1,...(l?{l}:{})}:p.c<NC?{c:p.c+1,s:1,...(l?{l}:{})}:{c:1,s:1,l:l+1};};
+M.next=p=>{p=p||M.pos();const l=p.l|0;return p.s<NS?{c:p.c,s:p.s+1,...(l?{l}:{}),...(ordOk(p.o)?{o:p.o}:{})}:p.c<NC?{c:p.c+1,s:1,...(l?{l}:{})}:{c:1,s:1,l:l+1};};
 /* #427 the last scene of a chapter ends with the big celebration (confetti + music); every other mission has the calm one */
 M.advance=()=>{const p=M.pos();O.save.mix=M.next(p);O.persist();if(p.s===NS&&O.bigCelebration)O.bigCelebration();return O.save.mix;};
 /* said at the end of the day: the story is already at the scene of tomorrow */
 M.hint=()=>{const p=M.pos();return p.s===1?SAIL(p.c):STAY[p.c-1];};
 /* the family save: the device that is further on in the story wins */
 M.idx=p=>ok(p)?(p.l|0)*NC*NS+(p.c-1)*NS+p.s:0;
-M.merge=(a,b)=>M.idx(b)>M.idx(a)?{c:b.c,s:b.s,...(b.l?{l:b.l}:{})}:a;
+M.merge=(a,b)=>M.idx(b)>M.idx(a)?{c:b.c,s:b.s,...(b.l?{l:b.l}:{}),...(ordOk(b.o)?{o:b.o}:{})}:a;
 /* the day's quest (home, path strip, result card, end of the day) is the ship; a = the home line while the path is on, z = the end of the day */
 const HOME='בּוֹא נַמְשִׁיךְ בַּמַּרְדָּף אַחֲרֵי הַמְּבַלְבֵּל!';
 /* #407 the friend remembers, from the day log (daylog.js save.alog; only missions he finished, 'c'): at the start of the day

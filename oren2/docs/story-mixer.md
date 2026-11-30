@@ -179,3 +179,9 @@ Every finished step of the daily path (one scene) adds one piece to the ship: on
   lines belong to their own issues.
 - English words inside kid lines (left, red, banana, cat, island, thank you, happy) are said in
   English by the voice.
+
+## Scene kind follows the path step (#1326)
+- When a path step starts, the scene that plays is one of its kind: math (add, sub, mul, div, time), read, think or eng.
+  If the scene now is of another kind, the next scene of the chapter with that kind swaps places with it
+  (`save.mix.o` = the order of the 5 scenes, only written after a swap; dropped at the next chapter). Every scene still plays once.
+- No scene of the kind left in the chapter, or a step the story has no scene kind for (art, music, mind...): the scene stays as it is.
