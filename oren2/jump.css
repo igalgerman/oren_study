@@ -1,0 +1,8 @@
+/* ===== jump world (#669): own art, canvas + CSS ===== */
+.jw{display:flex;flex-direction:column;gap:10px;padding:8px 12px;max-width:980px;margin:0 auto}
+.jw-rule{text-align:center;font-weight:800;font-size:22px;color:#1a0b3d}
+.jw-cv{width:100%;height:min(52vh,420px);border-radius:18px;background:#7fd3ff;touch-action:none;direction:ltr;display:block}
+.jw-pad{display:flex;gap:12px;justify-content:center;direction:ltr}
+.jw-pad .bigbtn{min-width:90px;min-height:72px;font-size:30px}
+.jw-pad .jw-j{min-width:150px}
+@media (max-width:760px){.jw-rule{font-size:19px}.jw-pad .bigbtn{flex:1;min-width:0;min-height:84px}.jw-pad .jw-j{flex:1.6}}
