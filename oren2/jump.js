@@ -80,4 +80,6 @@ function open(back,justGold){const back0=back||O.showMap;T.setKey(null);O.setScr
   window.__jump={tick,draw,jump,hero,state,get save(){return sv();},put:x=>{hero.x=x;hero.y=GY;hero.vy=0;air=false;},keys:(l,r)=>{left=l;right=r;},get air(){return air;},get falls(){return falls;},get alive(){return alive;},W,PITS,DOORS,GY,SPEED};
   cur=stop;last=performance.now();requestAnimationFrame(loop);}
 window.TAL_jump=open;T.jump=open;
+/* #1002 the jump world is a cabinet in the arcade (its round button left "something else"); the home doors (no daily path) still show it */
+(T.arcExtra=T.arcExtra||[]).push({id:'jump',n:TITLE,e:'🌳',c:'#4fae4f',d:'קוֹפְצִים אֶל הַדְּלָתוֹת',run:open});
 })();
