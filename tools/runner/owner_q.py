@@ -70,7 +70,7 @@ def _claude_hebrew(text):
     """#696: one short plain Hebrew version of an English text (haiku, no tools); None when it fails or under tests."""
     if os.environ.get("OREN_TEST"): return None
     try:
-        p = subprocess.run([shutil.which("claude") or "claude", "-p", "--model", "haiku", "--no-session-persistence"],
+        p = subprocess.run([shutil.which("claude") or "claude", "-p", "--model", "haiku", "--no-session-persistence", "--tools", ""],   # #1329: no tools loaded
                            input="Write this text for a parent in short, plain Hebrew (no nikud). Keep every option, number and #issue as is. "
                                  "Output only the Hebrew text.\n\n" + text, capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=TR_TIMEOUT_S, stdin=None, cwd=str(R.ROOT))
@@ -292,6 +292,11 @@ def touch(n):
         try: CACHE.write_text(json.dumps(c), encoding="utf-8")
         except OSError: pass
 
+def _is_real_gh(f):
+    """#1329: the runner's gh wrapper (it appends --repo): R.gh itself or a copy of it (reloaded module); a test fake is not."""
+    try: return f is R.gh or (f.__name__ == "gh" and f.__code__.co_filename == R.gh.__code__.co_filename)
+    except AttributeError: return False
+
 def comments(n, gh=None):
     """All comments of issue n, oldest first, with author login, url and the reacting users (`gh issue view --json comments` has no
     reaction logins, so every owner thumbs-up was invisible). GraphQL, first:100 + after-cursor loop. None when unreadable.
@@ -301,7 +306,7 @@ def comments(n, gh=None):
     hit = _cached(n)
     if hit is not None: return hit                    # #912: 60 s cache (the App-token GraphQL query runs at most once a minute per issue)
     call = gh or GH
-    if call is R.gh: call = _api                      # the real gh wrapper appends --repo, which `gh api` does not know
+    if _is_real_gh(call): call = _api                 # the real gh wrapper appends --repo, which `gh api` does not know (#1329: also a reloaded runner's copy)
     owner, name = R.REPO.split("/", 1)
     out, cur = [], ""
     for _ in range(MAX_PAGES):
@@ -332,13 +337,24 @@ def question_comments(gh=None):
         cs = cs + more
     return cs
 
+_UNSET = object()
+ALARM_TRIES = int(R.CFG.get("owner_q_post_tries", 5))   # #1329: a queued question that still fails after this many ticks -> one alarm
+
 def post(window, question, tail="", gh=None, gates=()):
     """Post the question once per window+question. -> comment url when posted now, '' when already there, None when gh failed:
-    then it is queued (state 'pending') and answers_tick posts it later (#469: never lost, never more than QUICK_S s on GitHub)."""
+    then it is queued (state 'pending') and answers_tick posts it later (#469: never lost, never more than QUICK_S s on GitHub).
+    #1329: the Hebrew translation (up to TR_TIMEOUT_S) runs BEFORE the quick GitHub budget and is kept with the queued entry."""
+    s = _state()
+    old = next((p for p in s.get("pending", []) if (p["window"], p["question"]) == (window, question)), None)
+    key = key_of(window, question or tail[-600:])
+    if old and "he" in old: he = old["he"]
+    elif key in s.get("posted", []) or key in queued_keys(): he = None      # already posted: nothing to translate
+    else: he = hebrew_of(question)
     with ghcache.quick(QUICK_S):
-        r = _post(window, question, tail, gh, gates)
+        r = _post(window, question, tail, gh, gates, he)
     s = _state(); pend = [p for p in s.get("pending", []) if (p["window"], p["question"]) != (window, question)]
-    if r is None: pend.append({"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates)})
+    if r is None: pend.append({"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates), "he": he,
+                               "tries": (old or {}).get("tries", 0) + 1, "alarmed": (old or {}).get("alarmed", False)})
     if pend != s.get("pending", []): s["pending"] = pend[-50:]; _save(s)
     return r
 
@@ -372,7 +388,7 @@ def flush_pending(gh=None):
         if post_app(p["n"], p["text"], gh):
             s = _state(); s["pending_answers"] = [x for x in s.get("pending_answers", []) if x != p]; _save(s)
 
-def _post(window, question, tail="", gh=None, gates=()):
+def _post(window, question, tail="", gh=None, gates=(), he=_UNSET):
     gh = gh or GH
     key = key_of(window, question or tail[-600:])
     s = _state()
@@ -383,7 +399,7 @@ def _post(window, question, tail="", gh=None, gates=()):
     if cs is None: return None
     if any(KEY_RE.search(c.get("body") or "") and key in c["body"] for c in trust.only(cs)):
         s = _state(); s.setdefault("posted", []).append(key); _save(s); return ""
-    rc, out = gh("issue", "comment", str(n), "--body", R.redact(body(key, window, question, tail, gates, hebrew_of(question))))
+    rc, out = gh("issue", "comment", str(n), "--body", R.redact(body(key, window, question, tail, gates, hebrew_of(question) if he is _UNSET else he)))
     if rc: return None
     touch(n)
     s = _state(); s["posted"] = (s.get("posted", []) + [key])[-500:]; _save(s)
@@ -517,7 +533,7 @@ def archive(apply=False, gh=None, now=None):
         touch(n)
         if not ok: continue                           # never delete an original whose copy is not there
         for c in p["comments"]:
-            rc, _ = (_api if gh is R.gh else gh)("api", "-X", "DELETE", f"repos/{R.REPO}/issues/comments/{_cid(c)}")
+            rc, _ = (_api if _is_real_gh(gh) else gh)("api", "-X", "DELETE", f"repos/{R.REPO}/issues/comments/{_cid(c)}")
             if rc == 0: removed_idx.add(id(c)); res["moved"] += 1
     if removed_idx:
         touch(q)
@@ -541,6 +557,11 @@ def answers_tick(tell, gh=None):
     gh = gh or GH
     try: archive_tick(gh)                            # #912: no-op until the owner's OK for the first move
     except Exception: pass
+    s = _state(); stuck = [p for p in s.get("pending", []) if p.get("tries", 0) >= ALARM_TRIES and not p.get("alarmed")]
+    if stuck:                                        # #1329: ONE alarm line per question that keeps failing to post
+        for p in stuck: p["alarmed"] = True
+        _save(s)
+        tell(f"ALARM: owner question not posted after {ALARM_TRIES} ticks: " + "; ".join(f"{p['window']}" for p in stuck))
     now = time.time(); s = _state(); late = [p for p in s.get("pending_answers", []) if now - p.get("at", now) >= ALARM_S and not p.get("alarmed")]
     for p in s.get("pending_answers", []): p.setdefault("at", now)          # records queued by an older runner get their clock now
     if late:                                         # #897: ONE alarm per record, to the orchestrator and the inspector
