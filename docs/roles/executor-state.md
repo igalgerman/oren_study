@@ -1,4 +1,4 @@
-# Executor state (handoff, HANDOFF NOW 2026-11-30 22:55: idle, no open task, no sub-agent or watcher running; start nothing new)
+# Executor state (handoff 2026-11-30: idle, no open task, no sub-agent or watcher running)
 - Since the 18:17 handoff: inspector TASK 84 (#1444 wrong audio; reports/executor-84.md, comment posted) and 85 (log review on Opus, owner named; reports/executor-85.md) done. Owner approved the 85 list; issues #1450-#1457 filed (TASK 86 note). TASK 86 noted and acknowledged. Nothing else since.
 
 ## Rules in force
@@ -13,6 +13,7 @@
 - Owner replies: plain words, with the plan table; explain issue numbers; say they/them for unstated people.
 
 ## Open for me
+- TASK 87 (inspector) DONE 30 Nov ~23:00: reports/executor-87.md (API credit $229: $100 ends 22 Dec 02:00, $129.22 ends 28 Dec 11:30). Proposes ONE Agent SDK review lane; owner decides. No key, no paid call, nothing filed. Official pages disagree on `claude -p`. A bundled measurement command was DENIED by auto mode (Undermining Oversight); not retried, those items marked not measured.
 - LATER, only when asked (no polls, no timers), after the tablet is used past 30 Nov: T1 check no meal pause came up by itself and the parent could end one (#1434); T3 re-check the end of the 30 Nov evening (#1444, time-up).
 - TASK 77 DONE 30 Nov 14:12: reports/executor-77.md (pooled 1.48x local; 4-point test inconclusive); sent to both. No open task. Possible full-week compare after Sat 5 Dec 17:00 if asked.
 - Repo move: OWNER SAID YES (chat, 30 Nov ~09:10) to the pre-flight FIX WORK only (not the #787/#790 privacy lists, first import, switch, settings, rename). Passed to orchestrator; issues #1369-#1376 filed. #796 is manual. PC steps (first import, switch) are mine when dispatched. Report: C:/work/Oren_study/reports/executor-80.md (NO-GO on 30 Nov; fixes 1 Dec, switch 3 Dec, rename 6-7 Dec, estimates).
