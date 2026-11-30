@@ -24,7 +24,7 @@ eports\executor-79.md; report to inspector in short plain words (one line to orc
 ## After 08:00 (30 Nov)
 - NEW TASK 80 (inspector numbering) DONE: repo move check #796/#797/#813, report C:/work/Oren_study/reports/executor-80.md: NO-GO today; fixes 1 Dec, switch 3 Dec, rename 6-7 Dec. Reported to inspector + orchestrator.
 - TASK 82 DONE: board check after #1361: 5 pass; running tasks wrong, links partly; comment on #1233; reported to orchestrator.
-- Move plan (owner asked in my chat to be proactive): orchestrator owns it. #796 already manual; inbox files pre-flight issues (held manual until the OWNER'S YES), fixes #796 owner steps, gets #787/#790 plans. Orchestrator will send the numbers. PC steps (first import, switch) are mine when dispatched. I asked the owner in chat 'start the fix work?' (recommended yes): NOT answered yet. If yes, pass it to the orchestrator.
+- Move plan (owner asked in my chat to be proactive): orchestrator owns it. #796 already manual; inbox files pre-flight issues (held manual until the OWNER'S YES), fixes #796 owner steps, gets #787/#790 plans. Orchestrator will send the numbers. OWNER SAID YES to the fix work (chat, 30 Nov ~09:10; passed to orchestrator; not the privacy lists, import, switch, rename). PC steps (first import, switch) are mine when dispatched. I asked the owner in chat 'start the fix work?' (recommended yes): ANSWERED YES, done.
 - 09:08 orchestrator usage alarm: my sub-agents 13.1% of day (limit 10%). Both finished, none running or looping.
 
 ## Done 30 Nov
