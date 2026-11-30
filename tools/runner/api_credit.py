@@ -34,10 +34,9 @@ def spent(now=None):
     return sum(float(e.get("usd") or 0) for e in _load().get("calls", []) if e.get("at", 0) >= s)
 
 def allowed(job, now=None):
-    """Pure-ish: switch on for this job, a key exists and spend is below stop_pct of the amount."""
+    """The job is listed, the switch is on and the owner has confirmed auto-reload is off (no spend cap here: the API refusing ends it)."""
     c = conf()
-    if not enabled(job) or float(c.get("monthly_usd") or 0) <= 0: return False
-    return spent(now) < float(c.get("monthly_usd")) * float(c.get("stop_pct", 90)) / 100.0
+    return enabled(job) and bool(c.get("owner_confirmed_no_autoreload", False))
 
 def _key():
     try: return KEYFILE.read_text(encoding="utf-8").strip()
@@ -47,19 +46,25 @@ def _cost(stdout):
     try: d = json.loads(stdout or ""); return float(d.get("total_cost_usd") or d.get("cost_usd") or 0), d
     except (ValueError, TypeError, AttributeError): return 0.0, None
 
+def refused(p):
+    """True when the API path did not work (any failure: no credit, billing, auth, limit) -> the caller reruns the normal path."""
+    return p.returncode != 0 or _cost(p.stdout)[1] is None or bool((_cost(p.stdout)[1] or {}).get("is_error"))
+
 def run(job, run_fn, cmd, now=None, **kw):
-    """Drop-in for `RUN(cmd, **kw)`: the API path when allowed, else (or when no key / it fails to start) the normal call."""
+    """Drop-in for `RUN(cmd, **kw)`: the API path when allowed; when the API refuses (or no key / cannot start) the normal call runs instead."""
     now = now or time.time()
     key = _key() if allowed(job, now) else ""
     if not key: return run_fn(cmd, **kw)
-    env = dict(kw.pop("env", None) or os.environ); env["ANTHROPIC_API_KEY"] = key     # this subprocess only
+    env = dict(kw.get("env") or os.environ); env["ANTHROPIC_API_KEY"] = key     # this subprocess only
+    kw2 = {k: v for k, v in kw.items() if k != "env"}
     asked_json = "--output-format" in cmd
     c2 = cmd if asked_json else list(cmd) + ["--output-format", "json"]
-    p = run_fn(c2, env=env, **kw)
+    try: p = run_fn(c2, env=env, **kw2)
+    except OSError: return run_fn(cmd, **kw)
     usd, d = _cost(p.stdout)
-    st = _load(); st["calls"] = (st.get("calls", []) + [{"at": now, "job": job, "usd": round(usd, 4), "rc": p.returncode}])[-2000:]; _save(st)
-    if not asked_json and d is not None and p.returncode == 0:      # callers that did not ask for JSON get the plain text back
-        p = subprocess.CompletedProcess(p.args, p.returncode, str(d.get("result") or ""), p.stderr)
+    st = _load(); st["calls"] = (st.get("calls", []) + [{"at": now, "job": job, "usd": round(usd, 4), "rc": p.returncode, "refused": refused(p)}])[-2000:]; _save(st)
+    if refused(p): return run_fn(cmd, **kw)
+    if not asked_json: p = subprocess.CompletedProcess(p.args, p.returncode, str(d.get("result") or ""), p.stderr)
     return p
 
 def unused_alert(now=None):

@@ -12,7 +12,7 @@ calls = []
 def fake(cmd, **kw):
     calls.append((list(cmd), kw.get("env")))
     return subprocess.CompletedProcess(cmd, 0, json.dumps({"result": "ANS", "total_cost_usd": 1.5}), "")
-def cfg(**k): R.CFG["api_credit"] = {"enabled": True, "jobs": ["ai_governor"], "monthly_usd": 10, "stop_pct": 90, "cycle_day": 1, **k}
+def cfg(**k): R.CFG["api_credit"] = {"enabled": True, "jobs": ["ai_governor"], "monthly_usd": 10, "stop_pct": 90, "cycle_day": 1, "owner_confirmed_no_autoreload": False, **k}
 def reset(): calls.clear(); A._save({})
 
 # off by default: the shipped config
@@ -23,22 +23,27 @@ A.run("ai_governor", fake, ["claude", "-p"], NOW)
 assert calls[0][1] is None and "--output-format" not in calls[0][0] and not A._load().get("calls")
 # switch on, other job -> plain
 cfg(); reset(); A.run("ai_observer", fake, ["claude", "-p"], NOW); assert calls[0][1] is None
-# on: key only in the subprocess env, never in os.environ; plain-text result returned; spend logged
-reset(); p = A.run("ai_governor", fake, ["claude", "-p"], NOW)
+# on but owner has not confirmed auto-reload off -> plain
+cfg(); reset(); A.run("ai_governor", fake, ["claude", "-p"], NOW); assert calls[0][1] is None
+# confirmed: key only in the subprocess env, never in os.environ; plain-text result returned; spend logged
+cfg(owner_confirmed_no_autoreload=True); reset(); p = A.run("ai_governor", fake, ["claude", "-p"], NOW)
 assert calls[0][1]["ANTHROPIC_API_KEY"] == "sk-test-123" and "ANTHROPIC_API_KEY" not in os.environ
-assert p.stdout == "ANS" and abs(A.spent(NOW) - 1.5) < 1e-9
-assert "sk-test" not in json.dumps(A._load())
-# stop at 90%: 6 calls of 1.5 = 9.0 -> the 7th falls back
-for _ in range(5): A.run("ai_governor", fake, ["claude", "-p"], NOW)
-assert A.spent(NOW) == 9.0 and not A.allowed("ai_governor", NOW)
-calls.clear(); p = A.run("ai_governor", fake, ["claude", "-p"], NOW)
-assert calls[0][1] is None and "--output-format" not in calls[0][0], calls
-# new cycle -> allowed again
-assert A.allowed("ai_governor", NOW + 20 * 86400)
+assert p.stdout == "ANS" and abs(A.spent(NOW) - 1.5) < 1e-9 and "sk-test" not in json.dumps(A._load())
+# no stop at 90%: 10 calls = 15 USD of a 10 USD amount still use the key
+for _ in range(9): A.run("ai_governor", fake, ["claude", "-p"], NOW)
+assert A.allowed("ai_governor", NOW) and calls[-1][1] and A.spent(NOW) == 15.0
+# the API refuses (rc 1, or is_error): the same call runs again on the normal path
+for bad in (subprocess.CompletedProcess([], 1, "", "credit balance too low"), subprocess.CompletedProcess([], 0, json.dumps({"is_error": True, "result": "x"}), "")):
+    calls.clear()
+    def f2(cmd, **kw):
+        calls.append((list(cmd), kw.get("env")))
+        return bad if kw.get("env") else subprocess.CompletedProcess(cmd, 0, "PLAIN", "")
+    p = A.run("ai_governor", f2, ["claude", "-p"], NOW)
+    assert p.stdout == "PLAIN" and len(calls) == 2 and calls[1][1] is None and "--output-format" not in calls[1][0], calls
 # missing key -> fallback
-os.environ["OREN_API_KEY_FILE"] = ""; A.KEYFILE = A.Path(kf + "-none"); reset(); A.run("ai_governor", fake, ["claude"], NOW); assert calls[0][1] is None
+cfg(owner_confirmed_no_autoreload=True); A.KEYFILE = A.Path(kf + "-none"); reset(); A.run("ai_governor", fake, ["claude"], NOW); assert calls[0][1] is None
 # unused alert: once, only late in the cycle
-cfg(); reset(); late = time.mktime((2026, 11, 26, 12, 0, 0, 0, 0, -1))
+cfg(owner_confirmed_no_autoreload=True); reset(); late = time.mktime((2026, 11, 26, 12, 0, 0, 0, 0, -1))
 assert A.unused_alert(NOW) is None and "unused" in A.unused_alert(late) and A.unused_alert(late) is None
 cfg(); reset(); A.run("ai_governor", fake, ["claude"], late); A._save({"calls": [{"at": late, "usd": 5}]}); assert A.unused_alert(late) is None
 print("ok")
