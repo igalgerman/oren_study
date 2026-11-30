@@ -564,3 +564,44 @@ buf = io.StringIO()
 with contextlib.redirect_stdout(buf), contextlib.suppress(Exception): OQ.main(["open"])
 assert k744 not in buf.getvalue(), "a dropped entry is not counted"
 print("ok owner_q #1117 pending questions of closed issues are dropped; drop KEY reason; unreadable keeps")
+
+# #1329: the translation never uses the quick GitHub budget, is done once and kept with the queued entry; a question stuck after N ticks
+# raises ONE alarm; the real gh path reads comments with plain `gh api` (no --repo), also from a reloaded runner module.
+OQ.STATE = tmp / "owner_q1329.json"
+calls, inside = [], []
+OQ.TRANSLATE = lambda t: (calls.append(t), inside.append(ghcache.quick_left()), "שאלה בעברית.")[2]
+class Down(FakeGH):
+    up = False
+    def __call__(self, *a, **kw): return super().__call__(*a, **kw) if self.up else (1, "network")
+gd = Down()
+assert OQ.post("#1329a", "QUESTION: slow one", gh=gd) is None
+assert inside == [None], inside                                   # translated outside ghcache.quick
+OQ.flush_pending(gd); OQ.flush_pending(gd)
+assert len(calls) == 1, calls                                     # once, not every tick
+pe = [p for p in OQ._state()["pending"] if p["window"] == "#1329a"][0]
+assert pe["he"] == "שאלה בעברית." and pe["tries"] == 3, pe
+gd.up = True
+OQ.flush_pending(gd)
+assert len(calls) == 1 and not OQ._state()["pending"], calls
+assert "שאלה בעברית." in posts(gd)[-1]["body"] and "slow one" in posts(gd)[-1]["body"], "posted with the kept translation"
+# alarm after N ticks, once
+OQ.ALARM_TRIES = 3; told1329 = []; gd2 = Down(); OQ.STATE = tmp / "owner_q1329b.json"
+OQ.post("#1329b", "QUESTION: stuck", gh=gd2)
+for _ in range(5): OQ.flush_pending(gd2); OQ.answers_tick(told1329.append, gd2)
+al = [t for t in told1329 if "not posted after" in t]
+assert len(al) == 1 and "#1329b" in al[0], told1329
+# the headless call loads no tools
+OQ.TRANSLATE = None; seen1329 = []; _rs = OQ.subprocess.run; _ot = os.environ.pop("OREN_TEST")
+OQ.subprocess.run = lambda cmd, **k: (seen1329.append(cmd), type("P", (), {"returncode": 0, "stdout": "שלום עולם", "stderr": ""})())[1]
+try: OQ._claude_hebrew("hello")
+finally: OQ.subprocess.run = _rs; os.environ["OREN_TEST"] = _ot
+assert "--tools" in seen1329[0] and seen1329[0][seen1329[0].index("--tools") + 1] == "", seen1329
+# graphql call of the real wrapper: no --repo (also a reloaded runner)
+import importlib
+old_gh = R.gh; importlib.reload(R)
+cmds = []
+R.run = lambda cmd, **k: (cmds.append(cmd), (0, json.dumps({"data": {"repository": {"issue": {"comments": {"pageInfo": {"hasNextPage": False}, "nodes": []}}}}})))[1]
+OQ.CACHE_TTL = 0
+assert OQ.comments(205, old_gh) == [] and OQ.comments(205, R.gh) == [], cmds
+assert cmds and all("--repo" not in c and c[1] == "api" for c in cmds), cmds
+print("ok owner_q #1329 translation outside quick, once, alarm, no tools, graphql without --repo")
