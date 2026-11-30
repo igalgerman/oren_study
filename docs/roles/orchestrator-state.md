@@ -50,3 +50,6 @@ week 23%) — read first
 - #815 PR #1235: merge-ok question key 8bd568108add; cloud test-815 (T3) running, watcher in this session. Merge only with gate open AND TEST: PASS.
 - #1233 board restyle: held (blocked, needs-orchestrator) until executor TASK 78 posts DESIGN SPEC; then unblock + run. Reopen if auto-closed before owner confirms the look.
 - #1346 follow-up filed.
+
+## 2026-11-30 06:37
+- Owner merged PR #1235 (#815) by hand 04:36 UTC (043ffbe4) before a TEST line; question closed as moot. Background task waits for the first deploy; then check watchdog ticks (commit status 403?) and read the test-815 result on the merged PR; report to inspector.
