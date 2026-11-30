@@ -156,6 +156,40 @@ def reviewer_model(labels):
     """Reviewer: always opus (#714, via floors)."""
     return floors("reviewer", None, None, labels)[0]
 
+# #1478: review savings. The canary's review runs on Sonnet (the one explicit exception to 'reviewer is Opus'); a docs-only PR gets a lighter
+# review (Sonnet, short checklist) EXCEPT rule files, Tier R and risky code, which keep the full Opus review; a polish PR posts no new polish notes.
+RULE_FILES = ("CLAUDE.md", "FLOW.md", "ORCHESTRATOR.md")
+RULE_DIRS = ("docs/roles/", "docs/agents/", ".claude/")       # .claude/: slash-command and skill prompts
+
+def diff_files(diff):
+    """Pure (#1478): the changed paths of a unified diff (`gh pr diff`); [] when empty or unreadable."""
+    return re.findall(r"^diff --git a/\S+ b/(\S+)", diff or "", re.M)
+
+def rule_file(path):
+    """Pure (#1478): rules the agents follow (CLAUDE.md, FLOW.md, any *CLAUDE.md, docs/roles, docs/agents, .claude/, prompts): a change there keeps the full review."""
+    p = (path or "").replace("\\", "/")
+    return (p in RULE_FILES or p.startswith(RULE_DIRS) or p.rsplit("/", 1)[-1].endswith("CLAUDE.md")
+            or "prompt" in p.lower())
+
+def docs_only(files):
+    """Pure (#1478): every changed file is a doc (.md/.txt), none a rule file or a Tier R path. [] -> False."""
+    return bool(files) and all(f.lower().endswith((".md", ".txt")) and not rule_file(f) and not tier_r_path(f) for f in files)
+
+POLISH_TITLE = "Polish backlog ("
+LIGHT_REVIEW = ("This is a lighter review (#1478): the PR only changes docs. Skip the code-review skill. Check only: it does what the issue's Acceptance list says, "
+                "facts and paths are right, no private data (no kid name, no play data), no unrelated changes. Keep the comment short.")
+NO_POLISH = ("This PR works off a 'Polish backlog' list: post no new polish notes (no `PASS-NOTES` except a `decided:` note); "
+             "RED only for a missed note or a broken build, everything else is `VERDICT: PASS`.")
+
+def review_plan(labels, title, diff, effort=None):
+    """#1478: how this PR is reviewed -> {model, effort, light, polish}. Opus (floors) except the canary and a docs-only PR (Sonnet medium);
+    an unreadable diff, a Tier R issue label and any rule/Tier R path keep the full review."""
+    model, effort = floors("reviewer", None, effort, labels)
+    tier_r = bool({"no-automerge", "owner-merge"} & set(labels))
+    light = "canary" not in labels and not tier_r and docs_only(diff_files(diff))
+    if "canary" in labels or light: model, effort = "sonnet", "medium"
+    return {"model": model, "effort": effort, "light": light, "polish": (title or "").startswith(POLISH_TITLE)}
+
 def blockers(body):
     """Issue numbers in 'Blocked by: #1, #2' lines."""
     out = []
@@ -2491,21 +2525,23 @@ def review_prompt(n, pr, round1=""):
             "oren2/tests/.tmp/; this is the only file you may write, via the Bash echo/redirect). Print the same comment as your output. "
             + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + colours)
 
-def remote_review_prompt(n, pr, round1=""):
-    """#134: task for a cloud reviewer session. No terminal: the verdict is read from its PR comment."""
+def remote_review_prompt(n, pr, round1="", plan=None):
+    """#134: task for a cloud reviewer session. No terminal: the verdict is read from its PR comment. plan = review_plan (#1478)."""
+    plan = plan or {}
     return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}) in {REPO}, running unattended in a cloud session. Change NO files, "
             f"make no commits, push nothing, open nothing. Read CLAUDE.md, FLOW.md, the issue with its comments (`python3 tools/runner/view.py issue {n}` (trusted authors only)) "
             f"and the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files). Check: correctness vs the issue, simplicity (one main action "
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mattpocock-skills:code-review skill; if it cannot load, review the same way yourself "
             f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Then post ONE comment on the PR (`gh pr comment {pr} --repo {cur_repo()} --body-file <file>`, "
             "file in your scratch dir). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
-            + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1))
+            + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
+            + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else ""))
 
 REVIEW_START_RETRY_S = (60, 300)                   # #322: waits before the 2nd and 3rd cloud reviewer start
 
-def rereview_prompt(n, pr, old, new):
+def rereview_prompt(n, pr, old, new, plan=None):
     """#344: one quick cloud re-review after the head moved past the PASS with more than merges of main."""
-    return (remote_review_prompt(n, pr) + f"\nThis is a quick re-review: the PR passed review at {old}; its head is now {new}. Check only the commits after "
+    return (remote_review_prompt(n, pr, "", plan) + f"\nThis is a quick re-review: the PR passed review at {old}; its head is now {new}. Check only the commits after "
             f"{old[:7]} (`gh api repos/{cur_repo()}/compare/{old}...{new}`), not the whole PR again: a RED only if those commits broke something or miss the issue.")
 
 POLL_S = 60
@@ -2687,7 +2723,7 @@ def post_polish(n, lane, pr, notes):
             gh("issue", "comment", str(num), "--body", body)
         else:
             rc3, out3 = gh("issue", "create", "--title", title, "--label", lane, "--body",
-                           "Rolling list of BLUE review notes (polish only). When 5-8 notes are here, ONE worker does them in one PR.\n\n" + body)
+                           "Rolling list of BLUE review notes (polish only). When 8 notes are here, ONE worker does them in one PR.\n\n" + body)
             m = re.search(r"/issues/(\d+)", out3 or "")
             if rc3 == 0 and m:
                 try: RUNS.mkdir(exist_ok=True); (RUNS / f"polish-{lane}.num").write_text(m[1])
@@ -3098,7 +3134,6 @@ def process_locked(issue, where="local"):
     write_rung(n, wm, eff)
     rstart = with_effort(remote.start, eff, wm if upgrade else None)           # #713
     rm, reff = floors("reviewer", None, reff0, issue["labels"])                   # #714: reviewer opus, medium (high for model:opus / effort:high)
-    rstart_rev = with_effort(remote.start, reff, rm)
     rstart_test = with_effort(remote.start, floors("tester", "sonnet")[1])      # #714: tester medium
     resolver = lambda k: floors("resolver", "opus" if k >= 2 else "sonnet")     # #714: sonnet medium; opus medium on the 2nd failure of the same conflict
     me = {"model": wm, "effort": eff}                  # #713: every step event says which model + effort ran
@@ -3238,6 +3273,7 @@ def process_locked(issue, where="local"):
                 stat(n, lane, "test_pass" if go == "merge" and level != "T0" else "test_skip" if go == "merge" else "test_fail", level=level, **me)
                 if go == "fix": step, red0, tfail0 = "fix", ttext, True  # the #303 FIX loop below, round 1 = this fail
         reviews = []
+        plan = review_plan(issue["labels"], issue.get("title"), "", reff0)     # #1478: default (full review); the cloud review below re-plans from the diff
         for rnd in range(1, FIX_ROUNDS + 2):
             tfail = tfail0 and rnd == 1
             if step == "merge": break
@@ -3253,8 +3289,9 @@ def process_locked(issue, where="local"):
                 rv = verdict = red0 or f"VERDICT: FIX see the last VERDICT comment on PR #{pr}"
             elif where == "remote":                  # #134: the reviewer is a cloud session too; its VERDICT is a PR comment
                 since = utc()
-                rv, verdict = remote_review(n, pr, red, rstart_rev, lambda: fresh_remote().review_status(pr, since=since), poll_sleep, time.time, 3600, 60, ended=over,
-                                            task=remote_review_prompt(n, pr, red), backoff=time.sleep)
+                plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)     # #1478: canary / docs-only on Sonnet, polish PR posts no notes
+                rv, verdict = remote_review(n, pr, red, with_effort(remote.start, plan["effort"], plan["model"]), lambda: fresh_remote().review_status(pr, since=since), poll_sleep, time.time, 3600, 60, ended=over,
+                                            task=remote_review_prompt(n, pr, red, plan), backoff=time.sleep)
             else:
                 rv, verdict = agent(f"review-{n}" + ("" if rnd == 1 else f"-{rnd}"), review_prompt(n, pr, red), wt, READ_TOOLS,
                                     d / f"review{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)
@@ -3264,7 +3301,9 @@ def process_locked(issue, where="local"):
             if kind == "pass":
                 stat(n, lane, "review_pass", **me)
             if kind == "notes":                    # BLUE: merge now, notes go to the rolling polish issue
-                stat(n, lane, "review_pass", **me, colour="blue"); post_polish(n, lane, pr, text); post_decided(n, pr, text)
+                stat(n, lane, "review_pass", **me, colour="blue")
+                if not plan["polish"]: post_polish(n, lane, pr, text)   # #1478: a polish PR posts no new polish notes
+                post_decided(n, pr, text)
             if kind == "purple":                   # PURPLE: owner question; merge-safe merges, hold parks
                 stat_purple(n, lane, extra, me)
                 ask_owner(n, pr, text, extra)
@@ -3339,11 +3378,14 @@ def process_locked(issue, where="local"):
             if not new: raise Blocked(integrate_failure(outcome[1], outcome[2]))
             stat(n, lane, "rereview")
             since = utc()
-            rv, verdict = remote_review(n, pr, "", rstart_rev, lambda: fresh_remote().review_status(pr, since=since), poll_sleep, time.time, 3600, 60,
-                                        ended=over, task=rereview_prompt(n, pr, reviewed["sha"], new), backoff=time.sleep)
+            plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478
+            rv, verdict = remote_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"]), lambda: fresh_remote().review_status(pr, since=since), poll_sleep, time.time, 3600, 60,
+                                        ended=over, task=rereview_prompt(n, pr, reviewed["sha"], new, plan), backoff=time.sleep)
             (d / "rereview.out").write_text(redact(rv), encoding="utf-8")
             kind_, text_, extra_ = parse_verdict(verdict)
-            if kind_ == "notes": post_polish(n, lane, pr, text_); post_decided(n, pr, text_)
+            if kind_ == "notes":
+                if not plan["polish"]: post_polish(n, lane, pr, text_)
+                post_decided(n, pr, text_)
             if kind_ == "purple":
                 ask_owner(n, pr, text_, extra_)
                 if extra_ != "merge-safe": raise Parked(f"owner question: {text_[:200]}")
