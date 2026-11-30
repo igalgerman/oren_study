@@ -54,9 +54,9 @@ const PHONE = L.variant === 'phone';
   // ================= #427 calm celebration =================
   /* count the big things: the win music (sfx.win) and the confetti rain */
   await p.evaluate(() => { const O = window.OREN; window.__big = { win: 0 }; const w = O.sfx.win; O.sfx.win = (...a) => { window.__big.win++; return w(...a); }; });
-  const cel = () => p.evaluate(() => ({ win: window.__big.win, rain: (window.__celeb || {}).rain | 0, calm: (window.__celeb || {}).calm | 0, big: (window.__celeb || {}).big | 0,
+  const cel = () => p.evaluate(() => ({ win: window.__big.win, rain: (window.__celeb || {}).rain | 0, calm: (window.__celeb || {}).calm | 0, chime: (window.__celeb || {}).chime | 0, big: (window.__celeb || {}).big | 0,
     card: !!document.querySelector('#ov:not([hidden]) .card.celeb') }));
-  const zero = () => p.evaluate(() => { window.__big.win = 0; if (window.__celeb) Object.assign(window.__celeb, { rain: 0, calm: 0, big: 0 }); });
+  const zero = () => p.evaluate(() => { window.__big.win = 0; if (window.__celeb) Object.assign(window.__celeb, { rain: 0, calm: 0, big: 0, chime: 0 }); });
   ok('#427 bigCelebration() exists', await p.evaluate(() => typeof window.OREN.bigCelebration === 'function'));
   // an activity mission (quiz / maze / memory use the same result card)
   await zero(); await p.evaluate(() => { window.__fast = false; window.TAL.finishAct('think-maze', 0, 1, 3, () => {}, null, 'יָצָאתָ מֵהַמָּבוֹךְ!'); }); await sleep(150);
@@ -76,10 +76,11 @@ const PHONE = L.variant === 'phone';
   const pathMission = sc => p.evaluate(async sc => { const O = window.OREN, T = window.TAL, d = T.dailyEnsure(); O.save.mix = sc; d.t = ['think-maze', 'think-mem']; d.done = [0, 0]; d.bs = 0; d.ch = 'think'; d.claimed = 0; O.persist();
     window.FRIEND.stepStart(0); d.done[0] = 1; O.persist(); T.finishAct('think-maze', 0, 1, 3, () => {}, null, 'יָצָאתָ!'); await new Promise(r => setTimeout(r, 300)); }, sc);
   await zero(); await pathMission({ c: 1, s: 2 }); c1 = await cel();
-  ok('#427 a mission in the middle of a chapter: calm only', c1.calm === 1 && !c1.big && !c1.win && !c1.rain, JSON.stringify(c1));
+  ok('#427 a mission in the middle of a chapter: calm only (with its chime)', c1.calm === 1 && c1.chime === 1 && !c1.big && !c1.win && !c1.rain, JSON.stringify(c1));
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
   await zero(); await pathMission({ c: 1, s: 5 }); c1 = await cel();
   ok('#427 the mission that ends a story chapter: the big celebration (confetti + music) once', c1.big === 1 && c1.win === 1 && c1.rain === 1, JSON.stringify(c1));
+  ok('#1421 chapter end: the calm chime is skipped, only the win music plays', c1.chime === 0, JSON.stringify(c1));
   ok('#427 ...the story moved on to the next chapter', await p.evaluate(() => JSON.stringify(window.OREN.save.mix)) === '{"c":2,"s":1}');
   await L.shot(p, { path: L.SHOTDIR + `/427-card-${L.variant}.png` });
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); }); await sleep(100);
@@ -116,6 +117,16 @@ const PHONE = L.variant === 'phone';
   await p.evaluate(() => { window.OREN.showMap(); }); await sleep(300);
   r = await readHeld('#sHome .hbub2', 3);
   ok('#421 home: the friend\'s sentence lights word by word', r.words > 1 && r.seen.length >= 2 && r.after === 0, JSON.stringify(r));
+  await open('mus-rhythm'); await sleep(400);
+  r = await readHeld('#sTal .lcap', 3);
+  ok('#1421 rhythm caption (.lcap): its words light one by one while it is read', r.words > 2 && r.seen.length >= 3 && r.seen.every(x => !x.includes(',')) && r.after === 0, JSON.stringify(r));
+  const bf = await p.evaluate(async () => { const O = window.OREN, el = document.querySelector('#sTal .lcap'), w = ms => new Promise(r => setTimeout(r, ms)), ss = window.speechSynthesis, sp0 = ss.speak;
+    const ok0 = window.__gv.ok; window.__gv.ok = false; window.__fast = false; window.__noAuto = true; let u0 = null; ss.speak = u => { u0 = u; u.onstart && u.onstart(); };   /* the browser voice, no clip */
+    O.hush(); await w(50); window.__gv.pending = false; window.__gv.ok = false; O.say(el.textContent.replace('🔊', '')); await w(300);
+    const n = el.querySelectorAll('.rw').length, lit = el.querySelectorAll('.rw.on').length; if (u0 && u0.onend) u0.onend(); await w(100);
+    const after = el.querySelectorAll('.rw.on').length; ss.speak = sp0; window.__gv.ok = ok0; window.__fast = true; return { n, lit, after, spoke: !!u0 }; });
+  ok('#1421 browser voice (no clip): the whole line lights while it is spoken, then goes out', bf.spoke && bf.n > 2 && bf.lit === bf.n && bf.after === 0, JSON.stringify(bf));
+  await p.evaluate(() => { window.OREN.showMap(); }); await sleep(200);
   // stories keep their own light (a tap on a line); the instruction light never runs at the same time
   ok('#421 the stories\' highlighter is the one used (T.readFollow in reading.js)', await p.evaluate(() => typeof window.TAL.readFollow === 'function'));
   // ================= #836 "how do I feel" suggests a calm mission not played today =================

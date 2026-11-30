@@ -124,6 +124,8 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     await w(900); const early = F.log.slice(n0).filter(x => x === F.react.lines.hint).length; F._own(); await w(900);
     const late = F.log.slice(n0).filter(x => x === F.react.lines.hint).length, lit = !!document.querySelector('#sTal .helpq.offer'); F.react.QUIET = 20000; return { early, late, lit }; });
   ok('#53 the silence hint (#408) is one of the friend\'s own lines: not within 30 s of another, then once, the help button lit', qh.early === 0 && qh.late === 1 && qh.lit, JSON.stringify(qh));
+  const hp = await p.evaluate(() => { const F = window.FRIEND, n0 = F.log.length; F.hint('<b>x</b>', 'x'); const w = F.onWrong({ tries: 1 }); F.onCorrect({ tries: 0 }); return { log: F.log.slice(n0).length, praise: F.log.slice(n0).includes(F.EVENTS.right.line) || F.log.length > n0 + 1, wrongShown: F.log.slice(n0).includes(F.EVENTS.wrong.line) }; });
+  ok('#1421 after a hint only the mistake line is skipped, the praise still shows', hp.praise && !hp.wrongShown, JSON.stringify(hp));
   await p.evaluate(() => window.OREN.showMap()); await sleep(200);
   // --- #634 the whole path done (and its story ending): no "day done" screen, the next path's choice comes at once ---
   await p.evaluate(() => { const O = window.OREN, d = window.TAL.dailyEnsure(); d.done = d.t.map(() => 1); d.claimed = 1; O.persist(); O.showMap(); }); await sleep(300);
