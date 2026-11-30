@@ -66,3 +66,11 @@
 - No owner question open from me. #1436 closed by inbox: list it as a notice in the weekly owner round.
 - Session cron to RE-CREATE: 1 Dec 08:03 check #1333 24 h result, then remove blocked from #1337 and add ready-for-agent.
 - Usage alarm RED (orchestrator share): short turns, no polling.
+
+## HANDOFF 2026-11-30 21:39 (HANDOFF NOW) read this first
+- Live: #1434 (20:04). Done: #1424, #1002, #1414 merged, #1233 closed (look accepted); #1362 unblocked.
+- #1422 (#1000): last seen review VERDICT FIX (multi-word/hyphen entries leak into problem report), run-1000 was live. Privacy answer = yes (recorded quote "1").
+- Started since: #1425, #1433, #1421, #1430, #999, #1003 (not re-checked).
+- Owner: asked to reload and try the parent password (not verified by me). No owner question open from me. #1436 closed: list as notice in weekly owner round.
+- RE-CREATE cron: 1 Dec 08:03 check #1333 24 h result; if passed remove blocked from #1337, add ready-for-agent. The 19:xx crons are done/obsolete.
+- Usage OVERUSE (117% projected, base burn): short turns, no polling.
