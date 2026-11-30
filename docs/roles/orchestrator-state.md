@@ -46,3 +46,8 @@
 - Owner approved the usage epic (extend the governor, one step at a time); executor files it. START ONLY STEP 1 until its check passes; later steps stay blocked. Board reinstall renamed executor TASK 75 (after #1328).
 - Numbering: inspector TASK 76 = coverage check of all reports (must survive the executor refresh); measurement = TASK 77.
 - 30 Nov owner yes: usage epic #1332 reordered, #1337 (daily ceiling in governor) is step 2 after #1333; one step at a time (next gets ready-for-agent only after the previous is merged + 24 h check).
+
+## Update 2026-11-30 17:40 (restarted from handoff)
+- #1424 started in the cloud via run.cmd (express added). Do not wrap runner.py in `hc run --name run-<n>` (name clash).
+- Batch #1426 = #1384 #1386 #1387. Crons re-created: 30 Nov 17:57 (#1424), 1 Dec 08:03 (#1333 -> #1337).
+- Open owner questions unchanged: PR #1414 merge-OK, #1000 privacy.
