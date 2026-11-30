@@ -142,7 +142,7 @@ function skipAct(){skRow=0;if(window.HELP&&HELP.stop)try{HELP.stop();}catch(e){}
   if(id){const j=d.t.findIndex((x,n)=>!d.done[n]&&(x===id||(x==='math'&&/^lv:/.test(id))));if(j>=0)d.done[j]=2;DL.end('k');}
   O.persist();if(T.setKey)T.setKey(null);
   const el=h('div','pdskip',`<div class="card"><div class="callp bob">${T.friend?T.friend():''}</div><h2>${SKIPSAY}</h2></div>`);document.body.appendChild(el);
-  setTimeout(()=>{if(O.hush)O.hush();O.say(T.spk(SKIPSAY));},D(400));
+  O.later(D(400),()=>{if(O.hush)O.hush();O.say(T.spk(SKIPSAY));},'q');/* #1444 */
   setTimeout(()=>{el.remove();const nx=d.done.findIndex(x=>!x);if(nx>=0&&window.TAL_step)window.TAL_step(nx);else O.showMap();},D(2600));}
 P.skipAct=skipAct;
 /* the parent's setting (#616): one row of 3; today's count under it */
