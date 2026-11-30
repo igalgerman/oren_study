@@ -508,7 +508,8 @@ MERGE_OK = _merge_ok_state          # tests swap in a fake (#904)
 
 # #1390: paths that make a PR Tier R (owner-merge) with no label at all: the merge gate, the owner questions, the workflows, secrets
 TIER_R_PATHS = (".github/workflows/", "tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/owner_q.py", "tools/runner/qwin.py",
-                "tools/runner/ghauth.py", "tools/split/guards.py")
+                "tools/runner/ghauth.py", "tools/split/guards.py",
+                "tools/runner/trust.py", "tools/runner/console_mirror.py", "oren2/cf/tools/console_part.js")
 
 def tier_r_path(path):
     """Pure (#1390): True for a merge-gate / owner-question / workflow / secrets path (a change there needs the owner's merge-OK)."""
