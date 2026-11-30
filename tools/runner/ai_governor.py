@@ -137,7 +137,9 @@ def parse(out):
 def ask(text):
     """-> (ok, stdout or error text)."""
     import api_credit
-    try: p = api_credit.run("ai_governor", RUN, command(), input=text, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S)
+    t = api_credit.ask("ai_governor", text, MODEL, TIMEOUT_S)     # #1352: the monthly API credit (direct API; None = off/refused -> the claude path)
+    if t is not None: return True, t
+    try: p = RUN(command(), input=text, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S)
     except subprocess.TimeoutExpired: return False, f"timeout after {TIMEOUT_S // 60} min"
     except OSError as e: return False, f"could not start claude: {e!r}"
     if p.returncode: return False, f"claude exit {p.returncode}"
