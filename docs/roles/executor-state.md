@@ -1,7 +1,8 @@
-# Executor state (handoff, HANDOFF NOW 2026-11-30 18:17: idle, no open task, no sub-agent or watcher running; start nothing new)
-- Since the 15:46 handoff: restarted from it; no new task arrived, nothing done or changed.
+# Executor state (updated 2026-11-30 22:52: no open task, no sub-agent or watcher running)
+- Since the 18:17 handoff: inspector TASK 84 (#1444 wrong audio; reports/executor-84.md, comment posted) and 85 (log review on Opus, owner named; reports/executor-85.md) done. Owner approved the 85 list; issues #1450-#1457 filed (TASK 86 note).
 
 ## Rules in force
+- Research (TASK 86, from the owner-approved list): one owner per research topic; reuse the last report before researching again.
 - Role file: docs/roles/EXECUTOR.md. ONE PR PATH: no PRs, branches or pushes by the executor; code goes as issues through the orchestrator. Filing issues is allowed (tools/file.py, after a duplicate check).
 - Tasks: code via the orchestrator only; non-code tasks may come from the inspector. Report to the sender + one line to the orchestrator.
 - OWNER rule (30 Nov, via inspector, owner's word 'yes'): limit only work the system starts BY ITSELF (no unasked usage reports or investigations beyond ONE cheap Sonnet usage report a day). Anything the owner asks for is never limited. Approves nothing else from reports/executor-69.md or 70.
@@ -12,6 +13,7 @@
 - Owner replies: plain words, with the plan table; explain issue numbers; say they/them for unstated people.
 
 ## Open for me
+- LATER, only when asked (no polls, no timers), after the tablet is used past 30 Nov: T1 check no meal pause came up by itself and the parent could end one (#1434); T3 re-check the end of the 30 Nov evening (#1444, time-up).
 - TASK 77 DONE 30 Nov 14:12: reports/executor-77.md (pooled 1.48x local; 4-point test inconclusive); sent to both. No open task. Possible full-week compare after Sat 5 Dec 17:00 if asked.
 - Repo move: OWNER SAID YES (chat, 30 Nov ~09:10) to the pre-flight FIX WORK only (not the #787/#790 privacy lists, first import, switch, settings, rename). Passed to orchestrator; issues #1369-#1376 filed. #796 is manual. PC steps (first import, switch) are mine when dispatched. Report: C:/work/Oren_study/reports/executor-80.md (NO-GO on 30 Nov; fixes 1 Dec, switch 3 Dec, rename 6-7 Dec, estimates).
 - #1233 factory board: open for the owner's look; re-check only on a new task. Minor: link mark sits between the two lines of the worker row; clicks/hover/scroll never tested.
