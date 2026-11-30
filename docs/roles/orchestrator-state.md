@@ -51,3 +51,8 @@
 - #1424 started in the cloud via run.cmd (express added). Do not wrap runner.py in `hc run --name run-<n>` (name clash).
 - Batch #1426 = #1384 #1386 #1387. Crons re-created: 30 Nov 17:57 (#1424), 1 Dec 08:03 (#1333 -> #1337).
 - Open owner questions unchanged: PR #1414 merge-OK, #1000 privacy.
+
+## Update 2026-11-30 19:04
+- URGENT P0 #1434 (meal pause + parent password) running: run-1434, session_01USAbYRZitVdFBrJRBnjp4d; check 19:21; tell inspector when live/blocked.
+- PR 1414 merge-OK given (gate OPEN, head 237cdd9): AFTER #1434 is live run merge.py 1414. Question 2 (#1000 privacy) still open.
+- #1431 (fix of #1424) not yet merged; #1433 filed.
