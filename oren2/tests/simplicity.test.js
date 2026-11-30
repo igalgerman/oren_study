@@ -58,6 +58,14 @@ const { chromium } = require('playwright');
     const have = id => reach.has('b:' + id) || [...reach].some(c => /^[a-z]/.test(c) && !/^b:|^math$|^tog$/.test(c) && T.GROUPS.find(g => g.id === c && g.ids.includes(id)));
     return { missing: need.filter(id => !have(id)), reach: [...reach] }; });
   ok('#1002 every building with a mission is still reachable from something else', r.missing.length === 0, JSON.stringify(r));
+  // #1002 review: with a daily path, something else -> math -> back reaches the journey, which keeps a visible kingdom button (the kingdom's only way in); the hero is inside the kingdom
+  r = await p.evaluate(async () => { const T = window.TAL, sl = ms => new Promise(x => setTimeout(x, ms)); delete T.S().daily; T.otherDay(); await sl(30);
+    const m = [...document.querySelectorAll('#sTal .dall .dcard')].find(x => x.textContent.includes('חֶשְׁבּוֹן')); if (m) m.click(); await sl(150);
+    const path = ((T.S().daily || {}).t || []).length; document.querySelector('#ov').hidden = true; document.querySelector('#btnBack').click(); await sl(150);
+    const journey = !document.querySelector('#sMap').hidden; const k = [...document.querySelectorAll('#sMap .topbar .tool')].find(x => x.textContent.includes('הַמַּמְלָכָה'));
+    const vis = !!k && k.offsetParent !== null; if (k) k.click(); await sl(150);
+    return { math: !!m, path, journey, vis, king: !document.querySelector('#sKing').hidden, hero: !!document.querySelector('#sKing .kmine .tool') }; });
+  ok('#1002 something else -> math -> back: the journey shows a kingdom button that opens the kingdom (hero inside)', r.math && r.path > 0 && r.journey && r.vis && r.king && r.hero, JSON.stringify(r));
   await p.evaluate(() => { const T = window.TAL; delete T.S().daily; T.otherDay(); }); await L.sleep(100);
   await p.evaluate(() => { const c = [...document.querySelectorAll('#sTal .dall .dcard')].find(x => x.textContent.includes('חוֹקְרִים')); if (c) c.click(); }); await L.sleep(200);
   r = await p.evaluate(() => { const T = window.TAL; const g = T.GROUPS.find(x => x.id === 'explore'); return { names: [...document.querySelectorAll('#sTal .dall .dcard b')].map(x => x.textContent), ids: g.ids.map(id => (T.BUILD.find(b => b.id === id) || {}).name) }; });
