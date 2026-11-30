@@ -2,7 +2,7 @@
 Neutral public text only: issue and PR numbers, short decisions, no copies of issue text, no play data, no names. Private notes go to `~/.oren/roles/<role>-private.md`. At most 80 lines.
 
 ## 2026-11-30 late evening (read this first; replaces the morning notes)
-- Owner answered YES to a fresh inspector restart (usage). After the restart say one short line; do not re-ask.
+- Owner answered YES to a fresh inspector restart (usage); orchestrator sent HANDOFF NOW. After the restart say one short line; do not re-ask.
 - RUNNING: TASK 85 (executor, Opus 5.5 high): deep review of today's game logs, then factory logs; report reports/executor-85.md (local only). Nothing is filed until the owner approves the proposed list: bring it to them.
 - #1444 wrong task audio (express P1): fix running. TASK 84 done (reports/executor-84.md, comment on the issue).
 - #1434 is live. Meal pause off by default; remote cancel = clear the meal time. Password fix NOT confirmed: owner has not tried it (ask yes or no only, never the password).
