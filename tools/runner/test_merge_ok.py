@@ -77,6 +77,18 @@ try: R.merge_ok_wait(7, H1); raise SystemExit("pending")
 except R.MergeOkWaiting: pass
 assert posted == []
 assert R.checks_green([{"bucket": "pass"}, {"bucket": "skipping"}]) and not R.checks_green([]) and not R.checks_green([{"bucket": "pass"}, {"bucket": "pending"}])
+# #1349: pending when the wait starts -> held; the checks turn green later -> the next pass posts the question (no manual step), same head once
+state[0] = "closed"; CHECKS[0] = [{"name": "tests", "bucket": "pending"}]; posted.clear()
+try: R.merge_ok_wait(7, H1)
+except R.MergeOkWaiting as e1: assert R.merge_ok_hold(5, e1)
+info = {"pr": 7, "sha": H1}
+assert R.held_merge_ok(5, info) and posted == [], "pending: held, no question yet"
+CHECKS[0] = [{"name": "tests", "bucket": "fail"}]
+assert R.held_merge_ok(5, info) and posted == [], "red checks: no question"
+CHECKS[0] = [{"name": "tests", "bucket": "pass"}]
+assert R.held_merge_ok(5, info) and len(posted) == 1 and posted[0][:3] == (7, [5], H1), posted
+state[0] = "open"; assert not R.held_merge_ok(5, info)       # tapped: hold dropped
+state[0] = "closed"; CHECKS[0] = [{"name": "tests", "bucket": "pending"}]; posted.clear()
 state[0] = "error"
 try: R.merge_ok_wait(7, H1); raise SystemExit("error")
 except R.MergeOkWaiting as e: assert R.unreadable_gate(str(e)) and R.is_transient(e)   # unreadable: wait, never BLOCKED
