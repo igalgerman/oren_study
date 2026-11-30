@@ -17,15 +17,24 @@ const AGENT_PILL = { working: ['running', 'run', 0], blocked: ['needs you', 'nee
 const MARK = { run: { kind: 'spin', tone: 'run' }, done: { kind: 'check', tone: 'done' }, need: { kind: 'glyph', glyph: '?', tone: 'need' },
   stuck: { kind: 'glyph', glyph: '!', tone: 'stuck' }, quiet: { kind: 'dot', tone: 'quiet' }, unknown: { kind: 'glyph', glyph: '?', tone: 'unknown' } }
 const pill = (text, tone) => ({ text, tone })
-// one short English line out of a raw question message: no link, no hash/code line, no Hebrew (the app draws it reversed); first usable line, cut at 80
+// one short English line out of a raw question message: no link, no hash/code line, no Hebrew (the app draws it reversed); first usable line, cut at 80.
+// skipHebrew: a line with any Hebrew letter is skipped whole (the Hebrew question text: its Latin bits are fragments, not a sentence). '' = nothing usable.
 const hasWord = l => (l.match(/[A-Za-z]/g) || []).length >= 3
-export function shortQuestion(raw) {
+export function shortQuestion(raw, skipHebrew = false) {
   for (const line of String(raw || '').split(/\r?\n/)) {
-    if (/[0-9a-f]{12,}/i.test(line) || /^\s*merge ok\b/i.test(line)) continue
+    if (/[0-9a-f]{12,}/i.test(line) || /^\s*merge.ok\b/i.test(line) || (skipHebrew && /[\u0590-\u05ff]/.test(line))) continue
     const l = line.replace(/https?:\/\/\S+/g, ' ').replace(/[^\x20-\x7e]/g, ' ').replace(/^\s*(QUESTION|Q)\s*:\s*/i, '').replace(/\s+/g, ' ').trim()
     if (hasWord(l)) return l.length > 80 ? l.slice(0, 79) + '…' : l
   }
-  return 'A question waits'
+  return ''
+}
+// #1233: a Needs-you row. owner_qs text is the Hebrew question; en is its English original (owner_q.body fold), shown when there is one.
+// No English (a merge-OK question is Hebrew by design): a fixed line built from the window, then no separate 'from'.
+function questionRow(x) {
+  const w = x && typeof x.window === 'string' ? x.window : ''
+  const line = shortQuestion(x && x.en) || shortQuestion(x && x.text, true)
+  if (line) return { kind: 'question', mark: MARK.need, text: line, from: w ? `from ${w}` : '' }
+  return { kind: 'question', mark: MARK.need, text: w ? `A question from ${w}` : 'A question waits', from: '' }
 }
 // an agent's name: the first label that is not a bare tab number (herdr names unnamed tabs 1, 2, 3 ...); only a number reads 'agent N'
 function agentName(a) {
@@ -101,7 +110,7 @@ function foldBodies(b, rows, now) {
   const nBody = [head('Questions for you')]
   if (q === 0) nBody.push(none('None.'))
   else if (q == null || !Array.isArray(b.owner_qs)) nBody.push({ kind: 'line', text: '? Question list unknown', tone: 'unknown' })
-  else for (const x of b.owner_qs) nBody.push({ kind: 'question', mark: MARK.need, text: shortQuestion(x.text), from: x.window ? `from ${x.window}` : '' })
+  else for (const x of b.owner_qs) nBody.push(questionRow(x))
   nBody.push(head('Alarms'))
   if (M == null) nBody.push({ kind: 'line', text: '? Alarms unknown', tone: 'unknown' })
   else if (!M.length) nBody.push(none('No alarms.'))

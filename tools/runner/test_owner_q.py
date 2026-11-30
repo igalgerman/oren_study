@@ -262,8 +262,10 @@ c = posts(g5)[-1]["body"]
 assert told == ["the hourly task does not run - re-login"], told
 qa = OQ.open_questions([{"body": c, "url": "u"}])[0]
 assert qa["text"] == "הסוכן הקבוע לא רץ. התחבר מחדש.", qa
+assert qa["en"] == "the hourly task does not run - re-login", qa                       # #1233: the English original for the factory board
 assert "the hourly task does not run - re-login" in c, c                                # the original stays for the agents
 OQ.post("#696b", "QUESTION: איזה צבע? 1) ירוק 2) כחול"); assert len(told) == 1, told        # Hebrew: no translation
+assert OQ.open_questions([{"body": posts(g5)[-1]["body"], "url": "u"}])[0]["en"] == ""         # #1233: no English original -> en ''
 OQ.TRANSLATE = lambda t: None                                                           # translator down: original kept, still posted
 OQ.post("#696c", "QUESTION: still english")
 t = OQ.open_questions([{"body": posts(g5)[-1]["body"], "url": "u"}])[0]["text"]

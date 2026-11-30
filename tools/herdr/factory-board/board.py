@@ -72,7 +72,8 @@ def _queue(runs, gh, now):
 def _questions(insp):
     qs = (insp or {}).get("qs")
     if not isinstance(qs, list): return None
-    out = [{"text": q["text"], "window": q.get("window") if isinstance(q.get("window"), str) else "", "url": q["url"] if isinstance(q.get("url"), str) else ""}
+    s = lambda q, k: q[k] if isinstance(q.get(k), str) else ""
+    out = [{"text": q["text"], "en": s(q, "en"), "window": s(q, "window"), "url": s(q, "url")}   # #1233: en = the English original (owner_q.open_questions)
            for q in qs if isinstance(q, dict) and isinstance(q.get("text"), str)]
     return out[:5]
 

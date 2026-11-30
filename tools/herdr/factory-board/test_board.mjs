@@ -39,11 +39,37 @@ t('fresh board: header, headline with Answer, health line, project rows, five fo
 t('needs-you question is one short English line: no raw message, link, hash line or reversed Hebrew', () => {
   const raw = 'QUESTION: Which colour for the toy? שאלה בעברית\nhttps://github.com/x/y/issues/1#c1\nMerge OK code: 1a2b3c4d5e6f7a8b9c0d\nsecond paragraph'
   const q = b => fold(L({ ...full, owner_qs: b }), 'needs').body.filter(x => x.kind === 'question')
-  assert.equal(q([{ text: raw, window: '#31', url: 'https://x' }])[0].text, 'Which colour for the toy?')
+  const tf = x => ({ text: x.text, from: x.from })
+  assert.deepEqual(tf(q([{ text: 'שאלה בעברית?', en: raw, window: '#31', url: 'https://x' }])[0]), { text: 'Which colour for the toy?', from: 'from #31' }, 'the English original wins')
+  assert.equal(q([{ text: 'Which colour for the toy?', window: '#31', url: '' }])[0].text, 'Which colour for the toy?', 'an old English text with no en')
   assert.equal(q([{ text: 'שלום עולם\nSecond line in English', window: '', url: '' }])[0].text, 'Second line in English')
+  // #1233 review: a Hebrew question with no English original never shows Latin fragments of the Hebrew, but a fixed line from the window
+  for (const text of ['האם למזג את PR #1351 עכשיו?', 'לאפשר ל-lane/1233 גישה ל-api.cloudflare.com?', 'שאלה עם `Answer` בתוכה?'])
+    assert.deepEqual(tf(q([{ text, en: '', window: '#1351', url: '' }])[0]), { text: 'A question from #1351', from: '' }, text)
   assert.equal(q([{ text: 'שלום עולם', window: '', url: '' }])[0].text, 'A question waits')
-  assert.equal(q([{ text: 'Which toy now '.repeat(20), window: '', url: '' }])[0].text.length, 80)
-  assert.ok(!flat(L({ ...full, owner_qs: [{ text: raw, window: '#31', url: 'https://x' }] }).folds).match(/https:|1a2b3c|[\u0590-\u05ff]/))
+  assert.equal(q([{ text: 'x', en: 'Which toy now '.repeat(20), window: '', url: '' }])[0].text.length, 80)
+  assert.ok(!flat(L({ ...full, owner_qs: [{ text: 'שאלה', en: raw, window: '#31', url: 'https://x' }] }).folds).match(/https:|1a2b3c|[֐-׿]/))
+})
+t('needs-you questions end to end from owner_q.body: the English original reaches the board (#1233 review)', () => {
+  const runs = mkdtempSync(path.join(tmpdir(), 'runs-test-')), here = new URL('.', import.meta.url).pathname
+  const py = [
+    'import os, sys', 'from pathlib import Path',
+    `RUNS = ${JSON.stringify(runs)}; os.environ['RUNNER_RUNS'] = RUNS; os.environ['OREN_TEST'] = '1'; sys.argv.append('--dry-run')`,
+    `sys.path.insert(0, ${JSON.stringify(path.join(here, '..', '..', 'runner'))}); sys.path.insert(0, ${JSON.stringify(here)})`,
+    'import owner_q as OQ, modcache, board',
+    "c = lambda i, b: {'body': b, 'author': {'login': OQ.trust.BOTS[0]}, 'url': f'https://github.com/x/y/issues/205#c{i}'}",
+    "cs = [c(1, OQ.body('a' * 12, 'remote-1233', 'QUESTION: Allow lane/1233 to reach api.cloudflare.com?', he='לאפשר ל-lane/1233 גישה ל-api.cloudflare.com?')),",
+    "      c(2, OQ.body('b' * 12, 'issue-31', 'QUESTION: Which colour for the toy?', he=OQ.FALLBACK_HE)),",
+    "      c(3, OQ.body('c' * 12, '#1351', 'אישור מיזוג: PR #1351 - Calm board. 1) כן 2) אחר כך\\nhttps://github.com/x/y/pull/1351\\nmerge-ok PR #1351 head 0123456789abcdef'))]",
+    'qs = OQ.open_questions(cs); assert len(qs) == 3, qs',
+    `modcache.write(Path(RUNS) / 'inspector_mod.json', ${now}, len(qs), [], qs=qs)`,
+    `board.write(RUNS, Path(RUNS) / 'board.json', ${now})`].join('\n')
+  execFileSync('python3', ['-c', py], { env: { ...process.env, PYTHONHASHSEED: '0' } })
+  const b = JSON.parse(readFileSync(path.join(runs, 'board.json'), 'utf8'))
+  assert.equal(b.owner_qs[0].en, 'Allow lane/1233 to reach api.cloudflare.com?'); assert.match(b.owner_qs[0].text, /[֐-׿]/, 'text is the Hebrew question')
+  const rows = fold(layout(b, now, [], undefined), 'needs').body.filter(x => x.kind === 'question').map(x => ({ text: x.text, from: x.from }))
+  assert.deepEqual(rows, [{ text: 'Allow lane/1233 to reach api.cloudflare.com?', from: 'from #1233' }, { text: 'Which colour for the toy?', from: 'from #31' },
+    { text: 'A question from #1351', from: '' }])
 })
 t('agent names: a real name beats the bare tab number; only a number reads "agent N"', () => {
   const names = ag => fold(L(full, ag), 'agents').body.filter(x => x.kind === 'agent' && x.where === 'this PC').map(x => x.name)

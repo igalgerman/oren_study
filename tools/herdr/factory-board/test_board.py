@@ -100,14 +100,16 @@ class T(unittest.TestCase):
         self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": [2]}}), NOW)["queue"], {"ready": 1, "next": [{"n": 2, "title": "", "p": None}], "open": None})   # cache stale: counts stay, no titles
         self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": []}}), NOW)["queue"]["ready"], 0)
     def test_owner_questions_need_the_qs_key(self):
-        q = [{"text": f"q{i}", "window": "#1", "url": f"https://github.com/x/y/issues/1#c{i}"} for i in range(7)]
+        q = [{"text": f"q{i}", "en": f"question {i}?", "window": "#1", "url": f"https://github.com/x/y/issues/1#c{i}"} for i in range(7)]
         b = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 7, "prs_waiting": 0, "qs": q}}), NOW)
-        self.assertEqual(b["owner_q"], 7); self.assertEqual(b["owner_qs"], q[:5])
+        self.assertEqual(b["owner_q"], 7); self.assertEqual(b["owner_qs"], q[:5])   # #1233 review: the English original (en) rides along
+        no_en = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 1, "qs": [{"text": "q", "window": "#1", "url": ""}]}}), NOW)["owner_qs"]
+        self.assertEqual(no_en, [{"text": "q", "en": "", "window": "#1", "url": ""}])   # an old file without en: '' (the board then uses text)
         old = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 1, "prs_waiting": 0}}), NOW)   # an old file without `qs`
         self.assertEqual(old["owner_q"], 1); self.assertIsNone(old["owner_qs"])
         self.assertIsNone(B.build(mk({"inspector_mod.json": {"at": NOW - 601, "owner_q": 1, "qs": q}}), NOW)["owner_qs"])
         junk = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 1, "qs": [{"text": 5}, "x", {"text": "ok", "window": "w", "url": 3}]}}), NOW)["owner_qs"]
-        self.assertEqual(junk, [{"text": "ok", "window": "w", "url": ""}])   # only well-formed entries, url always a string
+        self.assertEqual(junk, [{"text": "ok", "en": "", "window": "w", "url": ""}])   # only well-formed entries, url always a string
     def test_alarms_from_usage_alarms_json(self):
         sent = NOW - 3600
         b = B.build(mk({"usage_alarms.json": {"at": NOW - 20, "active": ["UNDERUSE", "IDLE"], "sent": {"UNDERUSE": sent, "IDLE": NOW - 60, "OLD": 1}}}), NOW)

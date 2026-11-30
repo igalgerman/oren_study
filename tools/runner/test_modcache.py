@@ -18,9 +18,10 @@ assert json.loads(f.read_text()) == {"at": 1000, "owner_q": 2, "prs_waiting": 2,
 M.write(f, now=1001, owner_q=None, prs_waiting=[])      # unknown owner_q stays null, never 0
 assert json.loads(f.read_text())["owner_q"] is None
 # #1233: the board's Answer button and "Needs you" fold read the open questions (text, window, url) from this file
-oq = [{"key": "k%d" % i, "window": "#%d" % i, "text": "question %d" % i, "url": "https://github.com/x/y/issues/1#c%d" % i, "source": "s", "gates": [1], "at": "t"} for i in range(7)]
+oq = [{"key": "k%d" % i, "window": "#%d" % i, "text": "שאלה %d" % i, "en": "question %d" % i, "url": "https://github.com/x/y/issues/1#c%d" % i, "source": "s", "gates": [1], "at": "t"} for i in range(7)]
 slim = M.qs_of(oq)
-assert len(slim) == 5 and slim[0] == {"text": "question 0", "window": "#0", "url": "https://github.com/x/y/issues/1#c0"}, slim   # first 5, only the three shown fields
+assert len(slim) == 5 and slim[0] == {"text": "שאלה 0", "en": "question 0", "window": "#0", "url": "https://github.com/x/y/issues/1#c0"}, slim   # first 5, only the shown fields (#1233 review: + the English original)
+assert M.qs_of([{"text": "t"}]) == [{"text": "t", "en": "", "window": "", "url": ""}]   # no English original: en 
 assert M.qs_of(None) is None and M.qs_of([]) == []
 M.write(f, now=1002, owner_q=7, prs_waiting=[], qs=oq)
 w = json.loads(f.read_text()); assert w["owner_q"] == 7 and w["qs"] == slim and "key" not in json.dumps(w["qs"])
