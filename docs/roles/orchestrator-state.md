@@ -30,3 +30,4 @@
 - OWNER RULE (approved "yes", via inspector 30 Nov): limit only SELF-STARTED work. Executor: no unasked usage reports/investigations beyond one cheap Sonnet usage report a day; inspector: no extra check rounds when nothing happened. Owner requests never limited. No code change; undo on his word. Do not ask the executor for unasked deep dives. Approves nothing else from reports/executor-69/70.
 - Owner approved the usage epic (extend the governor, one step at a time); executor files it. START ONLY STEP 1 until its check passes; later steps stay blocked. Board reinstall renamed executor TASK 75 (after #1328).
 - Numbering: inspector TASK 76 = coverage check of all reports (must survive the executor refresh); measurement = TASK 77.
+- 30 Nov owner yes: usage epic #1332 reordered, #1337 (daily ceiling in governor) is step 2 after #1333; one step at a time (next gets ready-for-agent only after the previous is merged + 24 h check).
