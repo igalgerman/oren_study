@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / "tools" / "runner"))
 GAME_DIRS = ("oren2",)                                   # the game folder ...
 EXCLUDE = ("oren2/docs", "oren2/node_modules", "oren2/tests/.tmp")   # ... without its docs/ and build leftovers
 GAME_FILES = (".github/workflows/tests.yml", ".github/workflows/deploy.yml", ".github/workflows/preview.yml",   # the three game workflows
+              ".github/actions/playwright/action.yml",                 # #1430: shared playwright step used by tests, deploy and game-only
               "GLOSSARY.md", ".gitattributes",
               ".claude/settings.json", ".claude/hooks/guard.py",       # the session settings + guard hook of #800
               "oren2/docs/story-mixer.md", "oren2/docs/voice-map.md")  # #1369: two docs that game tests read (day-path, voice-stats); the rest of docs/ stays in INFRA
