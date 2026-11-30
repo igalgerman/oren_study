@@ -17,7 +17,7 @@ def fake(known, secrets=("CLOUDFLARE_API_TOKEN", "KID_NAME"), deploy=None):
             if path == f"repos/{r}/branches/main/protection": return OK_PROT
             if path == f"repos/{r}/interaction-limits": return {"expires_at": far}
             if path == f"repos/{r}/actions/secrets": return {"secrets": [{"name": n} for n in secrets]}
-            if path == f"repos/{r}/actions/variables/DEPLOY_ENABLED": return {"value": "true" if deploy.get(r) else "false"}
+            if path == f"repos/{r}/actions/variables/DEPLOY_ENABLED": v = deploy.get(r); return {"value": v if isinstance(v, str) else "1" if v else "0"}
         return A.NF if path.count("/") == 2 else None   # a real 404 for an unknown repo (#1236)
     return gh
 
@@ -61,7 +61,18 @@ r = A.run_check(fake([I, G, D]), installation="all", probe=[I, G]); assert any(m
 r = A.run_check(fake([I, G, D]), installation="all", probe=None); assert not r[G]["missing"] or all(not m.startswith("cloud-env") for m in r[G]["missing"])
 # missing secret NAME, read-only App, deploy switch on in two repos
 assert any("KID_NAME" in m for m in A.run_check(fake([I, G, D], secrets=("CLOUDFLARE_API_TOKEN",)), installation="all", probe="all")[G]["missing"])
-assert any("deploy-switch" in m for m in A.run_check(fake([I, G, D], deploy={G: True, I: True}), installation="all", probe="all")[G]["missing"])
+# #815: exactly one of INFRA and GAME has the deploy switch on; both or none = ONE alarm line (on INFRA's list), unreadable = no alarm
+for dep, want in (({G: True, I: True}, "both"), ({G: False, I: False}, "neither"), ({G: True, I: False}, ""), ({G: False, I: True}, "")):
+    r = A.run_check(fake([I, G, D], deploy=dep), installation="all", probe="all")
+    items = [m for v in r.values() for m in v["missing"] if m.startswith("deploy-switch")]
+    assert (items == [] if not want else len(items) == 1 and want in items[0] and items[0] in r[I]["missing"]), (dep, items)
+assert A.switch_alarm({I: True, G: None}) == "" and A.switch_alarm({I: False}) == ""    # unknown switch / one-repo mode: no alarm
+# the same rule as the workflow (deploy_ci.switch): only '1' is on. 'true' in INFRA deploys nothing there, so with GAME off = 'neither' alarm
+for dep, want in (({G: "0", I: "true"}, "neither"), ({G: "1", I: "true"}, ""), ({G: "0", I: " 1 "}, ""), ({G: "yes", I: "on"}, "neither")):
+    r = A.run_check(fake([I, G, D], deploy=dep), installation="all", probe="all")
+    items = [m for m in r[I]["missing"] if m.startswith("deploy-switch")]
+    assert (items == [] if not want else len(items) == 1 and want in items[0]), (dep, items)
+assert A.run_check(fake([I, G, D], deploy={G: "0", I: "true"}), installation="all", probe="all")[I]["report"]["deploy"] is False
 # (1) Claude-app path: `user/installations` is read as the OWNER; GitHub answers 403 (None) -> 'unverified', mode unknown, no alarm
 asked = []
 def owner_gh(path): asked.append(path); return None

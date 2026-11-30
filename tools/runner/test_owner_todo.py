@@ -44,6 +44,9 @@ assert T.run_check("pages-secret:K", "o/a", ctx(cf=cf("K"))) is True and T.run_c
 assert T.run_check("pages-secret:K", "o/a", ctx()) is None
 assert T.run_check("repo-exists", "o/a", ctx({"repos/o/a": (0, {"id": 1})})) is True
 assert T.run_check("nonsense:1", "o/a", ctx()) == "unknown"
+var = lambda v: {"repos/o/a/actions/variables/DEPLOY_ENABLED": (0, {"name": "DEPLOY_ENABLED", "value": v})}   # #815
+assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("1"))) is True and T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("true"))) is False
+assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx()) is None                                         # not set / unreadable = stays open
 cm = lambda body, at: {"repos/o/a/issues/5/comments?per_page=100&sort=created&direction=desc": (0, [{"body": body, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))}])}
 item = {"check": "trigger-seen", "repo": "o/a", "issue": 5, "created_at": NOW * 1000}
 assert T.run_item(item, ctx(cm("hi <!-- trigger-run -->", NOW + 60))) is True
