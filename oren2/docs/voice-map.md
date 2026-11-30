@@ -53,6 +53,7 @@ For each sentence the queue picks ONE voice, in this order:
 |---|---|
 | `again.js` | 23 |
 | `arcade.js` | 22, 31 |
+| `jump.js` | the rule line and fall / gold lines (#669) |
 | `bag.js` | 30 (the bag: item name and effect line, #664; all through `say` via `O.say`) |
 | `build.js` | 10, 83, 95, 100, 102, 107, 113, 130 (building world #64: block and area names, cards, hints; all through `say` via `O.say`) |
 | `chess.js` | 95, 111, 115, 181, 258 |
