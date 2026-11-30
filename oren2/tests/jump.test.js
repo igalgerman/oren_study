@@ -42,20 +42,30 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.keyboard.down('ArrowRight');await sleep(300);await p.keyboard.up('ArrowRight');
  ok('after the unlock → walks again',!ux.lock&&await p.evaluate(x=>window.__jump.hero.x>x+20,ux.x),JSON.stringify(ux));
  await p.evaluate(()=>{document.querySelectorAll('.tlock').forEach(e=>e.remove());window.__unwrap();});
+
+ const arm=()=>p.evaluate(()=>{const O=window.OREN,T=window.TAL;T.S().time[O.today()]=600;const st=T.S().set;st.lim=Object.assign(st.lim||{},{daily:5});delete st.lim.nofin;});
+ const lockNow=()=>p.evaluate(()=>!!document.querySelector('.tlock:not(.tyay)')&&document.body.classList.contains('tlocked'));
+ const free=()=>p.evaluate(()=>{const O=window.OREN,T=window.TAL;T.S().time[O.today()]=0;T.S().set.lim.daily=0;T.limCheck();document.querySelectorAll('.tlock').forEach(e=>e.remove());document.body.classList.remove('tlocked');});
  /* the ONE door opens an existing mission; finishing turns it gold */
- const m=await p.evaluate(()=>{const T=window.TAL;const id=T.dailyPool().find(i=>T.ACT[i]&&T.ACT[i].run);const a=T.ACT[id],orig=a.run;window.__mid=id;window.__back=null;a.run=function(back){window.__back=back;return orig.apply(this,arguments);};
+ const m=await p.evaluate(()=>{const T=window.TAL;const id=T.dailyPool().find(i=>T.ACT[i]&&T.ACT[i].run);const H=T.health,d0=H.domOf;H.domOf=x=>d0(x)||'think';/* the door's mission counts as an activity for the health tracker (the #669 lock bug needs that) */const a=T.ACT[id],orig=a.run;window.__mid=id;window.__back=null;a.run=function(back){window.__back=back;return orig.apply(this,arguments);};
    const J=window.__jump;J.put(J.DOOR_X-150);J.keys(0,1);for(let i=0;i<60;i++)J.tick(16);J.keys(0,0);return {id,done:J.state.done,jw:!!document.querySelector('.jw')};});
  await sleep(500);
  ok('the door opens an existing mission',await p.evaluate(()=>!!window.__back&&!document.querySelector('.jw')),JSON.stringify(m));
  await L.shot(p,{path:L.SHOTDIR+`/jump-${tag}-mission.png`});
  /* leaving the mission with ‹ (O.navBack) does not turn the door gold */
- await p.locator('#btnBack').click();await sleep(500);
+ await arm();await p.evaluate(()=>document.querySelector('#btnBack').click());await sleep(40);const lkA=await lockNow();
  ok('leaving a mission without finishing does not turn the door gold',await p.evaluate(()=>!!document.querySelector('.jw')&&window.__jump.state.done===false&&window.__jump.alive));
+ /* #669 tester round 2: the meadow is not an activity: back in it (left with ‹) the day's time lock applies at once, and the door opens nothing */
+ ok('back in the meadow after ‹ from a mission: the time lock comes at once',lkA);
+ ok('…and walking to the door under it opens no mission',await p.evaluate(()=>{window.__back=null;const J=window.__jump;J.put(J.DOOR_X-150);J.keys(0,1);for(let i=0;i<60;i++)J.tick(16);J.keys(0,0);return !window.__back&&!!document.querySelector('.jw');}));
+ await free();
  /* walk into the door again; this time the mission is finished */
  await p.evaluate(()=>{window.__back=null;const J=window.__jump;J.put(J.DOOR_X-150);J.keys(0,1);for(let i=0;i<60;i++)J.tick(16);J.keys(0,0);});await sleep(500);
  ok('the door opens the mission again',await p.evaluate(()=>!!window.__back&&!document.querySelector('.jw')));
- await p.evaluate(()=>{window.TAL.record(window.__mid,3);window.__back();});await sleep(500);
+ await arm();await p.evaluate(()=>{window.TAL.record(window.__mid,3);window.__back();});await sleep(40);const lkB=await lockNow();await sleep(460);
  ok('finishing the mission turns the door gold',await p.evaluate(()=>!!document.querySelector('.jw')&&window.__jump.state.done===true&&window.__jump.hero.x<window.__jump.DOOR_X-30),'');
+ ok('back in the meadow after a FINISHED mission: the time lock comes at once',lkB);
+ await free();
  ok('the gold line is the screen sentence on return',await p.evaluate(()=>/הִזְהִיבָה/.test(String(window.OREN.sayNow))));
  await L.shot(p,{path:L.SHOTDIR+`/jump-${tag}-gold.png`});
  /* leaving the meadow with ‹ stops it: no loop, the arrow keys no longer move the hidden hero */

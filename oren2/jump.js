@@ -16,7 +16,7 @@ const inPit=x=>PITS.find(([a,b])=>x>a+14&&x<b-14);
 let cur=null;O.on('screen',()=>{if(cur)cur();});
 /* #669 tester: the day's time lock (.tlock, not the short 'more time' cheer .tyay) or a rest lock (.hlock) freezes the meadow: no walking, no door, no mission behind it */
 const locked=()=>document.body.classList.contains('tlocked')||!!document.querySelector('.tlock:not(.tyay),.hlock');
-function open(back){const back0=back||O.showMap;T.setKey(null);O.setScreen('sTal','meadow',back0);T.hudT(TITLE);
+function open(back){const back0=back||O.showMap;T.setKey(null);O.setScreen('sTal','meadow',back0);T.hudT(TITLE);if(T.health&&T.health.idle)T.health.idle();setTimeout(()=>T.limCheck&&T.limCheck(),0);   /* the meadow is not an activity: a day/rest lock applies at once (mission done or left with ‹) */
   const s=$('#sTal');s.innerHTML='';const box=h('div','jw');
   box.appendChild(h('div','jw-rule',RULE));
   const cv=h('canvas','jw-cv');cv.setAttribute('aria-label',TITLE);box.appendChild(cv);
