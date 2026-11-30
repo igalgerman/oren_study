@@ -87,8 +87,18 @@ assert notes.note("OWNER answered", lambda t: out.append(t) or 0, now=NOW, path=
 
 # --- far ahead: no new normal work; P0, express and main-red work still start; it is not a stop
 F = {"level": "far", "diff": 11, "target": 49, "far": 7, "at": NOW}
-f1 = P.apply(G, F, NOW); assert f1["lanes"] == 1 and f1["pace_far"] and not f1["stop"] and f1["rule"] == "pace far", f1
+f1 = P.apply(G, F, NOW); assert f1["lanes"] == G["lanes"] and f1["pace_far"] and not f1["stop"] and f1["rule"] == "pace far", f1
 assert P.apply({**G, "lanes": 0}, F, NOW)["lanes"] == 0
+# slots, not only the filter: a normal run in flight + a ready P0 / main-red under far ahead -> the urgent one starts now (no wait for a free lane),
+# and older normal ready work takes no slot ahead of it
+ACC = "## Acceptance\n- [ ] x\n"
+def iss(n, *labels): return {"number": n, "labels": list(labels), "createdAt": f"2026-11-26T10:0{n % 10}:00Z", "body": ACC, "title": f"t{n}"}
+busy = iss(1, "in-progress", "P2", "pack")
+pc = lambda pool, gv: [c["number"] for c, _ in r.pass_choice(pool, 0, gv["lanes"], gv, 0, lambda n: False, where=lambda n: "remote")]
+assert pc([busy, iss(2, "ready-for-agent", "P0", "pack")], {**f1, "lanes": 2}) == [2], "far ahead: a ready P0 starts next to a normal run"
+assert pc([busy, iss(6, "ready-for-agent", "P2", "pack"), iss(7, "ready-for-agent", "P2", "pack"), iss(8, "ready-for-agent", "main-red", "pack")], {**f1, "lanes": 2}) == [8]
+assert pc([busy, iss(6, "ready-for-agent", "P2", "pack")], {**f1, "lanes": 4}) == []                 # normal work does not start far ahead
+assert pc([busy, iss(6, "ready-for-agent", "P2", "pack")], {**G, "lanes": 4}) == [6]                 # without the pace it does
 ch = [{"number": 1, "labels": ["ready-for-agent", "P2"]}, {"number": 2, "labels": ["P0"]}, {"number": 3, "labels": ["express"]}, {"number": 4, "labels": ["main-red", "bug"]},
       {"number": 5, "labels": ["P1", "bug"]}]
 assert [c["number"] for c in r.stop_filter(ch, f1)] == [2, 3, 4], "far ahead: only P0 / express / main-red"
@@ -111,13 +121,16 @@ put({**base, "level": "far", "diff": 12}); g_far = r.governor_pass(0, now=now_t,
 put(base); g_back = r.governor_pass(0, now=now_t, ready=20)
 assert n_behind >= 4, n_behind                                                              # plenty of budget, 20 ready: several lanes
 assert g_ahead["lanes"] < n_behind and g_ahead["lanes"] >= 1 and g_ahead["rule"] == "pace ahead" and not g_ahead["stop"], (n_behind, g_ahead)
-assert g_far["lanes"] == 1 and g_far["pace_far"] and not g_far["stop"], g_far
+assert g_far["lanes"] == n_behind and g_far["pace_far"] and not g_far["stop"], g_far
 assert g_back["lanes"] == n_behind and not g_back.get("pace_far") and "pace" not in g_back, (g_back, n_behind)    # back behind: lanes rise again, no manual step
 
 # --- the owner's override beats the pace target
 put({**base, "level": "far", "diff": 12})
 (Path(RUNS) / "override.json").write_text(json.dumps(r.override_make("4", now_t)))
 assert r.override_on(now_t) and not r.override_on(now_t + 4 * H)
+(Path(RUNS) / "override.json").write_text(json.dumps(r.override_make("fast", now_t, until_reset=True)))
+assert r.override_on(now_t, now_t + H) and not r.override_on(now_t + 2 * H, now_t + H)        # until_reset: ends at the week reset, same as override_apply
+(Path(RUNS) / "override.json").write_text(json.dumps(r.override_make("4", now_t)))
 g_ov = r.governor_pass(0, now=now_t, ready=20)
 assert not g_ov.get("pace_far") and "pace" not in g_ov and g_ov["lanes"] == min(4, int(g_ov["n_hi"])), g_ov           # override lanes 4, the pace did not cut them
 (Path(RUNS) / "override.json").write_text(json.dumps(r.override_make("normal", now_t)))
@@ -145,7 +158,7 @@ tracked = subprocess.run(["git", "-C", str(here), "ls-files"], capture_output=Tr
 assert not [f for f in tracked if "week_watch" in f], "week_watch.py must not exist"
 for f in ("tools/runner/watchdog.py", "tools/runner/runner.py", "tools/runner/config.toml", "tools/runner/usage_report.py"):
     assert "week_watch" not in (here / f).read_text(encoding="utf-8"), f
-import usage_report; assert usage_report.DAILY_BUDGET == P.DEFAULT_DAILY      # the report reads the target from pace.py
+import usage_report; assert usage_report.DAILY_BUDGET == P.daily(r.CFG) == P.DEFAULT_DAILY      # the report reads the same config value as the pace
 cfgtxt = (here / "tools/runner/config.toml").read_text(encoding="utf-8")
 assert re.search(r"^usage_pace_daily = 14\b", cfgtxt, re.M) and "usage_pace_far" in cfgtxt                  # the off switch is a config line
 wd = (here / "tools/runner/watchdog.py").read_text(encoding="utf-8"); assert '("pace_tick", pace_tick)' in wd

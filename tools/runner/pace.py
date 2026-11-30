@@ -4,7 +4,7 @@ It is a pace, not a ceiling: the target grows linearly over the week, `target(no
 Day boundary (#1387 follows it): a day starts at the weekly reset's own time of day, i.e. at week_start + k * 24 h (day_bounds).
   behind / on pace  -> nothing changes; the governor speeds up again by itself
   ahead (0 < diff)  -> fewer lanes (a share of them, down to 1) and non-urgent work waits (`wake_factor`: control notes wait longer)
-  far ahead (diff >= usage_pace_far, default half a day) -> no new NORMAL work; P0, express and main-red work still start
+  far ahead (diff >= usage_pace_far, default half a day) -> no new NORMAL work (lanes kept, normal work held); P0, express and main-red work start at once
   the owner's override always wins (apply() does nothing while one is active); a week on course to pass its limit alerts the owner
 The pace NEVER sets `stop`, never writes the `frozen` flag and never touches the week hard stops (governor_week_stop stays separate).
 The watchdog's `pace_tick` writes .runs/pace.json (so a restart keeps the level, its hysteresis and the alert clock); runner.governor_pass
@@ -116,7 +116,7 @@ def apply(gv, st, now, override_active=False):
     if override_active or not fresh(st, now) or st["level"] == "behind" or gv.get("stop"): return gv
     n = int(gv.get("lanes") or 0)
     if st["level"] == "far":
-        out = {**gv, "lanes": min(n, 1), "pace_far": True}                    # one lane left: only urgent work starts (stop_filter)
+        out = {**gv, "pace_far": True}       # lanes kept: normal work takes no slot (runner.select hold) and does not start (stop_filter); urgent work starts at once
         why = f"pace far ahead (+{st['diff']:.0f} points): no new normal work"
     else:
         keep = max(1, int(n * max(0.0, 1 - st["diff"] / st["far"]) + 0.999))     # a falling share of the lanes, never below 1

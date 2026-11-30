@@ -6,14 +6,18 @@ usage_tick, so it also runs while the runner is frozen. The five measures (a mis
   4. size of the start-up prompt (mean `context` at SessionStart)
   5. local (non-cloud) tokens per 1 point
 Output: .runs/usage_report.txt (one line appended per day) + the line to the orchestrator. Off: config `usage_report = false`."""
-import json, os, time
+import json, os, time, tomllib
 from pathlib import Path
 import usage_monitor as M
-from pace import DEFAULT_DAILY   # #1337: the daily target lives in pace.py only
+import pace   # #1337: the daily target lives in pace.py + config usage_pace_daily only
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
-DAY, DAILY_BUDGET = 86400, DEFAULT_DAILY
+def _cfg():
+    try: return tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+
+DAY, DAILY_BUDGET = 86400, pace.daily(_cfg())   # the same value the governor's pace uses (config usage_pace_daily, default pace.DEFAULT_DAILY)
 CONTROL = ("orchestrator", "inbox", "inspector", "executor")
 
 def measures(hist, sess, now):
@@ -36,7 +40,7 @@ def measures(hist, sess, now):
 
 def line(m, now):
     f = lambda k, fmt: "unknown" if m.get(k) is None else fmt(m[k])
-    return (f"USAGE {time.strftime('%Y-%m-%d', time.localtime(now))}: week points today " + f("week_pts", lambda v: f"{v:.1f}/{DAILY_BUDGET}")
+    return (f"USAGE {time.strftime('%Y-%m-%d', time.localtime(now))}: week points today " + f("week_pts", lambda v: f"{v:.1f}/{DAILY_BUDGET:g}")
             + " | per busy agent-hour " + f("pts_per_busy_h", lambda v: f"{v:.2f}")
             + " | control share " + f("control_share", lambda v: f"{v:.0f}%")
             + " | start-up prompt " + f("prompt_size", lambda v: f"{v / 1000:.0f}k")

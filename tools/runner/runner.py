@@ -264,7 +264,7 @@ def glass_ok(labels, glass):
     """#1261: True when an express issue may use the extra lane / start on a stop: glass None = every express issue (old rule), else it must carry a break-glass label from config; the canary always counts (its own lane, #450)."""
     return "express" in labels and (glass is None or "canary" in labels or bool(set(glass) & set(labels)))   # canary: always its own lane (#450); stop_filter still keeps it out on a stop
 
-def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=()):
+def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None):
     """issues: [{number, labels:[names], createdAt, body}] -> issues to start now (express first, then oldest).
     An issue waits while any issue in its 'Blocked by:' line is still open (= in this list) and not 'later' (#465).
     #72: label 'express' = owner-approved. It gets its own extra lane (express_lanes), starts before any other ready issue,
@@ -272,7 +272,8 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     #1261: with glass (config express_break_glass, labels) only those express issues get the extra lane; every other express issue
     counts inside max_parallel (the governor's lane number), keeps the queue priority and does not start at 0 lanes.
     #1395: off = numbers of runs holding no lane (past review PASS, #1219): they count neither for lanes nor for the core limit.
-    #277: core_held = core runs holding or waiting for a core slot; a core run counts even when its label says otherwise."""
+    #277: core_held = core runs holding or waiting for a core slot; a core run counts even when its label says otherwise.
+    #1337: hold(labels) -> True = this ready issue waits now (far ahead of the daily pace: normal work); it takes no slot, so urgent work gets it."""
     open_nums = pending_nums(issues)   # #465: an open 'later' blocker is done
     active = [i for i in issues if "in-progress" in i["labels"] and "manual" not in i["labels"] and i["number"] not in off]   # #177: hand work (label manual) takes no lane; #1395: nor a run past review PASS
     core_running = max(core_held, sum(lane_of(i["labels"]) == "core" for i in active))
@@ -281,6 +282,7 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     slots = max_parallel - (len(active) - min(exp_active, express_lanes))
     ready = ready_issues(issues, open_nums)
     chosen = []
+    if hold: ready = [i for i in ready if not hold(i["labels"])]
     for i in split_order(ready, active):   # #437: express, P0, tier, bug, P1..P3, oldest; #1228: then about half game, half infra
         if glass_ok(i["labels"], glass) and exp_free > 0:
             exp_free -= 1; chosen.append(i); continue
@@ -1049,9 +1051,13 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     busy = [i["number"] for i in issues if "in-progress" in i["labels"]]
     rbusy = sum(where(b) == "remote" and not off(b) for b in busy)     # same as remote_busy()
     out, dropped = [], set()
+    hold = None
+    if gv.get("pace_far"):                    # #1337: far ahead of the daily pace: normal ready work takes no slot, so P0 / express / main-red start
+        import pace
+        hold = lambda labels: not pace.urgent(labels)
     for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
         pool = [i for i in issues if i["number"] not in dropped]
-        picks = select(pool, local_lanes + remote_lanes, MAX_CORE, EXPRESS, core_held_n, BREAK_GLASS, {i["number"] for i in issues if "in-progress" in i["labels"] and off(i["number"])})
+        picks = select(pool, local_lanes + remote_lanes, MAX_CORE, EXPRESS, core_held_n, BREAK_GLASS, {i["number"] for i in issues if "in-progress" in i["labels"] and off(i["number"])}, hold)
         bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"]))}
         if not bad: out = picks; break
         dropped |= bad
@@ -1111,17 +1117,19 @@ def decision_line(gv, busy=0):
     if (gv.get("ai") or {}).get("lanes") is not None and gv["ai"]["lanes"] != n: ins.append(f"AI said {gv['ai']['lanes']}")
     return f"{n} lanes | rule: {rule} | " + ", ".join(ins)
 
-def override_on(now):
-    """#1337: True while an owner override (fast / save / lanes N) is in force; the pace target then changes nothing (the owner always wins)."""
+def override_on(now, wr=None):
+    """#1337: True while an owner override (fast / save / lanes N) is in force; the pace target then changes nothing (the owner always wins).
+    Same expiry as override_apply: `until` passed, or `until_reset` and the week reset `wr` passed."""
     try: ov = json.loads((RUNS / "override.json").read_text(encoding="utf-8"))
     except Exception: return False
-    return isinstance(ov, dict) and ov.get("mode") in ("fast", "save", "lanes") and not (ov.get("until") is not None and ov["until"] <= now)
+    if not isinstance(ov, dict) or ov.get("mode") not in ("fast", "save", "lanes"): return False
+    return not ((ov.get("until") is not None and ov["until"] <= now) or (ov.get("until_reset") and wr is not None and wr <= now))
 
 def pace_step(gv, now):
     """#1337: apply .runs/pace.json (written by the watchdog's pace_tick) to this decision; never raises, never sets a stop."""
     try:
         import pace
-        return pace.apply(gv, pace.load(RUNS), now, override_on(now))
+        return pace.apply(gv, pace.load(RUNS), now, override_on(now, gv.get("week_reset")))
     except Exception: return gv
 
 def governor_pass(remote_busy, now=None, ready=None, models=None):
