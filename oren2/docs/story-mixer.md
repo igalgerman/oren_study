@@ -9,13 +9,23 @@ chapter 12 he joins the crew. All characters are original.
 ## What grows on the home screen: the ship (owner answer 2)
 
 The one place that grows on the home screen is **the ship — הַסְּפִינָה**. Nothing else grows.
-Every finished scene adds one piece to the ship, so after 60 scenes the ship is complete.
+Every finished step of the daily path (one scene) adds one piece to the ship: one piece per daily-path step, so after 60 scenes the ship is complete.
 
 - One chapter = one part of the ship (5 pieces). One scene = one step of the day's path.
 - The piece the kid earns is the item in the scene's last column; it appears on the ship right
   after the scene's closing line.
 - Order of the parts: 1 hull, 2 deck, 3 mast, 4 sail, 5 steering, 6 anchor and oars,
   7 cabin outside, 8 night lights, 9 cabin inside, 10 deck extras, 11 decorations, 12 party.
+
+## Tomorrow's hint and the home line (end of the day, `story.js`)
+
+- **Same chapter tomorrow (STAY)**, one line per chapter: 1 "tomorrow we keep tidying the port", 2 fixing clocks, 3 sorting letters,
+  4 sorting fruit, 5 speaking English, 6 more riddles in the cave, 7 helping the baker, 8 lighting the night, 9 tidying the books,
+  10 sailing in the fog, 11 catching the Mixer, 12 the party goes on.
+- **New chapter tomorrow (SAIL)**: "tomorrow we sail to <chapter name>"; after chapter 12 the ship is whole and a new voyage starts;
+  chapter 12 itself: "tomorrow there is a party on the ship".
+- **Home line** (shown while the path is on): "בּוֹא נַמְשִׁיךְ בַּמַּרְדָּף אַחֲרֵי הַמְּבַלְבֵּל!" (let's go on chasing the Mixer).
+- After 12.5 the story starts again at 1.1 and the save counts a lap (`mix.l`), so a device still at chapter 12 never pulls the story back (#1088).
 
 ## How to read the tables
 
