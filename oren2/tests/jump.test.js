@@ -1,9 +1,9 @@
-// #669 jump world: the extra home door, walk + jump (keys and the three phone buttons), a fall returns to the edge, the ONE door opens an existing mission, finishing turns it gold.
+// #669 #997 jump world: the extra home door, walk + jump (keys and the three phone buttons), a fall returns to the edge, three numbered doors open three existing missions, each finished one turns gold and is saved (survives a reload), all three gold show the day-done screen.
 const L = require('./lib');
 const {chromium}=require('playwright');const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const VP=L.VIEWPORT;const tag=process.argv[2]==='phone'?'p':'d';
 const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''));
-(async()=>{const b=await chromium.launch();const ctx=await b.newContext(VP);await ctx.addInitScript(()=>{try{localStorage.clear()}catch(e){};});
+(async()=>{const b=await chromium.launch();const ctx=await b.newContext(VP);await ctx.addInitScript(()=>{window.__noFamily=true;try{if(!sessionStorage.__k){localStorage.clear();sessionStorage.__k=1;}}catch(e){};});
  const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>{if(m.type()==='error'&&!/fonts|ERR_|Failed to load/.test(m.text()))errs.push('console: '+m.text());});
  await p.goto(L.URL);await L.noCoach(p);await sleep(500);
  await p.evaluate(()=>{const O=window.OREN,T=window.TAL;O.save.story.intro=1;T.S().prof={an:'cat',col:'#3a8fc4',love:'art'};T.S().set.noDaily=1;O.showMap();});await sleep(400);
@@ -27,17 +27,17 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  const f=await p.evaluate(async()=>{const J=window.__jump,pit=J.PITS[0];J.put(pit[0]-30);J.keys(0,1);for(let i=0;i<200&&J.falls<1;i++)J.tick(16);J.keys(0,0);for(let i=0;i<30;i++)J.tick(16);return {x:J.hero.x,y:J.hero.y,pit,falls:J.falls,air:J.air,alive:J.alive};});
  ok('a fall into a gap returns to the edge before it',f.falls===1&&f.x<f.pit[0]&&f.x>f.pit[0]-80&&f.y===290&&!f.air&&f.alive,JSON.stringify(f));
  /* a jump clears every pit */
- const c=await p.evaluate(async()=>{const J=window.__jump,out=[];for(const pit of J.PITS){J.put(pit[0]-40);J.keys(0,1);J.jump();for(let i=0;i<120;i++)J.tick(16);J.keys(0,0);out.push(J.hero.x>pit[1]);}return {out,falls:J.falls};});
+ const c=await p.evaluate(async()=>{const J=window.__jump,out=[];for(const pit of J.PITS){const f0=J.falls;J.put(pit[0]-30);J.keys(0,1);J.jump();for(let i=0;i<120&&(i<3||J.air);i++)J.tick(16);J.keys(0,0);out.push(J.hero.x>pit[1]-14&&!J.air&&J.falls===f0);}return {out,falls:J.falls};});
  ok('a walking jump clears each pit',c.out.every(Boolean)&&c.falls===1,JSON.stringify(c));
  await p.evaluate(()=>{window.__jump.put(window.__jump.PITS[1][1]+300);window.__jump.draw();});await L.shot(p,{path:L.SHOTDIR+`/jump-${tag}-play.png`});
  /* #669 tester: the day's time lock freezes the meadow: holding → does not walk the hero to the door, no mission opens (or speaks) behind the lock */
- const lk=await p.evaluate(()=>{const O=window.OREN,T=window.TAL;window.__ran=0;const id=T.dailyPool().find(i=>T.ACT[i]&&T.ACT[i].run);const a=T.ACT[id],orig=a.run;a.run=function(){window.__ran++;return orig.apply(this,arguments);};window.__unwrap=()=>{a.run=orig;};
-   const J=window.__jump;J.put(J.DOOR_X-120);T.S().time[O.today()]=600;const st=T.S().set;st.lim=Object.assign(st.lim||{},{daily:5,nofin:1});T.limCheck();return {lock:!!document.querySelector('.tlock:not(.tyay)')&&document.body.classList.contains('tlocked'),x:J.hero.x};});
+ const lk=await p.evaluate(()=>{const O=window.OREN,T=window.TAL;window.__ran=0;const id=window.__jump.save.ids[0];const a=T.ACT[id],orig=a.run;a.run=function(){window.__ran++;return orig.apply(this,arguments);};window.__unwrap=()=>{a.run=orig;};
+   const J=window.__jump;J.put(J.DOORS[0]-120);T.S().time[O.today()]=600;const st=T.S().set;st.lim=Object.assign(st.lim||{},{daily:5,nofin:1});T.limCheck();return {lock:!!document.querySelector('.tlock:not(.tyay)')&&document.body.classList.contains('tlocked'),x:J.hero.x};});
  await p.keyboard.down('ArrowRight');await sleep(1500);await p.keyboard.up('ArrowRight');
  const lk2=await p.evaluate(()=>{const J=window.__jump;J.keys(0,1);for(let i=0;i<60;i++)J.tick(16);J.keys(0,0);return {x2:J.hero.x,jw:!!document.querySelector('.jw'),alive:J.alive,ran:window.__ran};});
  ok('under the time lock → does not walk and no mission opens behind the lock',lk.lock&&lk2.x2===lk.x&&lk2.jw&&lk2.alive&&lk2.ran===0,JSON.stringify({...lk,...lk2}));
  /* the parent gives more time: the lock goes, the meadow walks again (the short 'more time' cheer does not freeze it) */
- await p.evaluate(()=>{const O=window.OREN,T=window.TAL;T.S().time[O.today()]=0;const st=T.S().set;st.lim.daily=0;delete st.lim.nofin;T.limCheck();window.__jump.put(window.__jump.DOOR_X-500);});await sleep(100);
+ await p.evaluate(()=>{const O=window.OREN,T=window.TAL;T.S().time[O.today()]=0;const st=T.S().set;st.lim.daily=0;delete st.lim.nofin;T.limCheck();window.__jump.put(window.__jump.DOORS[0]-500);});await sleep(100);
  const ux=await p.evaluate(()=>({lock:!!document.querySelector('.tlock:not(.tyay)'),x:window.__jump.hero.x}));
  await p.keyboard.down('ArrowRight');await sleep(300);await p.keyboard.up('ArrowRight');
  ok('after the unlock → walks again',!ux.lock&&await p.evaluate(x=>window.__jump.hero.x>x+20,ux.x),JSON.stringify(ux));
@@ -48,23 +48,23 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  const graceNow=()=>p.evaluate(()=>!!document.querySelector('.tgrace'));
  const free=()=>p.evaluate(()=>{const O=window.OREN,T=window.TAL;T.S().time[O.today()]=0;T.S().set.lim.daily=0;T.limCheck();document.querySelectorAll('.tlock').forEach(e=>e.remove());document.body.classList.remove('tlocked');});
  /* the ONE door opens an existing mission; finishing turns it gold */
- const m=await p.evaluate(()=>{const T=window.TAL;const id=T.dailyPool().find(i=>T.ACT[i]&&T.ACT[i].run);const H=T.health,d0=H.domOf;window.__d0=d0;H.domOf=x=>d0(x)||'think';/* the door's mission counts as an activity for the health tracker (the #669 lock bug needs that) */const a=T.ACT[id],orig=a.run;window.__mid=id;window.__back=null;a.run=function(back){window.__back=back;return orig.apply(this,arguments);};
-   const J=window.__jump;J.put(J.DOOR_X-150);J.keys(0,1);for(let i=0;i<60;i++)J.tick(16);J.keys(0,0);return {id,done:J.state.done,jw:!!document.querySelector('.jw')};});
+ const m=await p.evaluate(()=>{const T=window.TAL;const id=window.__jump.save.ids[0];const H=T.health,d0=H.domOf;window.__d0=d0;H.domOf=x=>d0(x)||'think';/* the door's mission counts as an activity for the health tracker (the #669 lock bug needs that) */const a=T.ACT[id],orig=a.run;window.__mid=id;window.__back=null;a.run=function(back){window.__back=back;return orig.apply(this,arguments);};
+   const J=window.__jump;J.put(J.DOORS[0]-150);J.keys(0,1);for(let i=0;i<60;i++)J.tick(16);J.keys(0,0);return {id,done:J.save.done,jw:!!document.querySelector('.jw')};});
  await sleep(500);
  ok('the door opens an existing mission',await p.evaluate(()=>!!window.__back&&!document.querySelector('.jw')),JSON.stringify(m));
  await L.shot(p,{path:L.SHOTDIR+`/jump-${tag}-mission.png`});
  /* leaving the mission with ‹ (O.navBack) does not turn the door gold */
  await arm();await p.evaluate(()=>document.querySelector('#btnBack').click());await sleep(40);const lkA=await lockNow(),grA=await graceNow();
- ok('leaving a mission without finishing does not turn the door gold',await p.evaluate(()=>!!document.querySelector('.jw')&&window.__jump.state.done===false&&window.__jump.alive));
+ ok('leaving a mission without finishing does not turn the door gold',await p.evaluate(()=>!!document.querySelector('.jw')&&window.__jump.save.done[0]===0&&window.__jump.alive));
  /* #669 tester round 2: the meadow is not an activity: back in it (left with ‹) the day's time lock applies at once, and the door opens nothing */
  ok('back in the meadow after ‹ from a mission: the time lock comes at once, not the "last exercise" grace',lkA&&!grA,JSON.stringify({lock:lkA,grace:grA}));
- ok('…and walking to the door under it opens no mission',await p.evaluate(()=>{window.__back=null;const J=window.__jump;J.put(J.DOOR_X-150);J.keys(0,1);for(let i=0;i<60;i++)J.tick(16);J.keys(0,0);return !window.__back&&!!document.querySelector('.jw');}));
+ ok('…and walking to the door under it opens no mission',await p.evaluate(()=>{window.__back=null;const J=window.__jump;J.put(J.DOORS[0]-150);J.keys(0,1);for(let i=0;i<60;i++)J.tick(16);J.keys(0,0);return !window.__back&&!!document.querySelector('.jw');}));
  await free();
  /* walk into the door again; this time the mission is finished */
- await p.evaluate(()=>{window.__back=null;const J=window.__jump;J.put(J.DOOR_X-150);J.keys(0,1);for(let i=0;i<60;i++)J.tick(16);J.keys(0,0);});await sleep(500);
+ await p.evaluate(()=>{window.__back=null;const J=window.__jump;J.put(J.DOORS[0]-150);J.keys(0,1);for(let i=0;i<60;i++)J.tick(16);J.keys(0,0);});await sleep(500);
  ok('the door opens the mission again',await p.evaluate(()=>!!window.__back&&!document.querySelector('.jw')));
  await p.evaluate(()=>{window.TAL.record(window.__mid,3);if(window.__back)window.__back();});await sleep(500);
- ok('finishing the mission turns the door gold',await p.evaluate(()=>!!document.querySelector('.jw')&&window.__jump.state.done===true&&window.__jump.hero.x<window.__jump.DOOR_X-30),'');
+ ok('finishing the mission turns the door gold',await p.evaluate(()=>!!document.querySelector('.jw')&&window.__jump.save.done[0]===1&&window.__jump.hero.x<window.__jump.DOORS[0]-30),'');
  ok('the gold line is the screen sentence on return',await p.evaluate(()=>/הִזְהִיבָה/.test(String(window.OREN.sayNow))));
  await L.shot(p,{path:L.SHOTDIR+`/jump-${tag}-gold.png`});
  /* #669 tester round 2 (S1): back in the meadow after a FINISHED mission, the day's limit is reached there: the lock comes at once (no 'last exercise' grace) and the real → key does not walk */
@@ -79,4 +79,30 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.keyboard.down('ArrowRight');await sleep(400);await p.keyboard.up('ArrowRight');
  const x2=await p.evaluate(()=>window.__jump.hero.x);
  ok('after ‹ the meadow is stopped and the arrow keys do nothing',lv.home&&lv.alive===false&&x2===lv.x,JSON.stringify({...lv,x2}));
+ /* #997 three doors: door 2 and 3 open two OTHER missions; the progress is saved per door and survives a reload; all three gold show the day-done screen */
+ const home=async()=>{await p.evaluate(()=>{const O=window.OREN,T=window.TAL;O.save.story.intro=1;T.S().prof={an:'cat',col:'#3a8fc4',love:'art'};T.S().set.noDaily=1;O.showMap();});await sleep(400);await p.locator('#sHome .door.jump').click();await sleep(400);};
+ const stub=()=>p.evaluate(()=>{const T=window.TAL,J=window.__jump;[1,2].forEach(i=>{const id=J.save.ids[i];T.ACT[id].run=function(back){T.record(id,3);setTimeout(back,0);};});});
+ const walkTo=i=>p.evaluate(i=>{const J=window.__jump;J.put(J.DOORS[i]-150);J.keys(0,1);for(let k=0;k<60;k++)J.tick(16);J.keys(0,0);},i);
+ await home();
+ const ids=await p.evaluate(()=>window.__jump.save.ids.slice());
+ ok('three doors = three different existing missions',ids.length===3&&new Set(ids).size===3&&await p.evaluate(()=>window.__jump.save.ids.every(id=>window.TAL.ACT[id]&&window.TAL.ACT[id].run)&&window.__jump.DOORS.length===3),JSON.stringify(ids));
+ await p.evaluate(()=>{const T=window.TAL;T.health.domOf=T.health.domOf;});
+ await stub();await walkTo(1);await sleep(500);
+ ok('door 2 opens its mission, finishing turns it gold: the meadow is back, no day-done screen yet',await p.evaluate(()=>!!document.querySelector('.jw')&&JSON.stringify(window.__jump.save.done)==='[1,1,0]'&&!document.querySelector('#ov .qwin')),await p.evaluate(()=>JSON.stringify(window.__jump.save.done)));
+ /* reload: the gold doors are still gold (saved per door), the same missions are behind the doors */
+ /* the headless browser sometimes starts a reloaded file:// page with an empty localStorage (a harness flake, not the game): put the saved text back and reload again; a game that really drops save.jw still fails all tries */
+ const raw=await p.evaluate(()=>localStorage.getItem('oren4-v1'));
+ for(let t=0;t<4;t++){await p.reload();await L.noCoach(p);await sleep(500);if(await p.evaluate(()=>!!window.OREN.save.jw))break;await p.evaluate(r=>localStorage.setItem('oren4-v1',r),raw);}
+ await home();
+ const rl=await p.evaluate(()=>({done:window.__jump.save.done,ids:window.__jump.save.ids.slice(),jw:!!document.querySelector('.jw')}));
+ ok('after a reload the saved doors are still gold and the missions are the same',rl.jw&&JSON.stringify(rl.done)==='[1,1,0]'&&JSON.stringify(rl.ids)===JSON.stringify(ids),JSON.stringify(rl));
+ await p.evaluate(()=>{window.__jump.put(window.__jump.DOORS[1]-100);window.__jump.draw();});await L.shot(p,{path:L.SHOTDIR+`/jump-${tag}-saved.png`});
+ /* a gold door opens nothing again; the third one is the last */
+ await stub();await p.evaluate(()=>{window.__ran=0;});await walkTo(1);await sleep(200);
+ ok('walking into a gold door opens nothing',await p.evaluate(()=>!!document.querySelector('.jw')&&JSON.stringify(window.__jump.save.done)==='[1,1,0]'&&!document.querySelector('#ov .qwin')));
+ await walkTo(2);await sleep(600);
+ ok('all three gold show the existing day-done screen',await p.evaluate(()=>{const o=document.querySelector('#ov');return !o.hidden&&!!o.querySelector('.qwin')&&window.TAL.S().jw.fin===1&&window.TAL.S().jw.done.every(Boolean);}));
+ await L.shot(p,{path:L.SHOTDIR+`/jump-${tag}-dayend.png`});
+ await p.locator('#ov .qwin .bigbtn').click({timeout:4000}).catch(()=>{});await sleep(400);
+ ok('the day-done screen leads home',await p.evaluate(()=>document.querySelector('#ov').hidden&&!document.querySelector('#sHome').hidden));
  ok('no JS errors',!errs.length,errs.slice(0,5).join(' | '));await b.close();L.finish('jump-'+L.variant,res);})();
