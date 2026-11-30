@@ -365,6 +365,11 @@ def busy_reason(role, status, queue_text="", screen="", patterns=None):
         if re.search(pat, screen or "", re.I): return f"{role} still has a background task or agent running"
     return ""
 
+def handoff_now_text(role, hpy, sd=None):
+    """The HANDOFF NOW message (#923); also sent once by handoff.tick to a busy role over the hard size (#1383)."""
+    where = f"`{Path(sd) / (role + '-state.md')}`" if sd else "your state file"
+    return f"HANDOFF NOW: update {where}, run `python {hpy} save {role}`, reply HANDOFF SAVED, start nothing new."
+
 def refresh(role, d):
     """#923: hand a control session off and start it fresh. d: hc(*args)->(rc,out), find(role)->terminal dict|None, start(role)->rc,
     live_file, queue, patterns, wait_min, now, sleep, tell(to,text), log(msg), state_file. -> (rc, line): 4 busy, 3 no handoff written."""
@@ -382,8 +387,7 @@ def refresh(role, d):
     live = Path(d["live_file"])
     before = live.stat().st_mtime if live.exists() else None
     hpy = d.get("handoff_py") or "tools/runner/handoff.py"; sd = d.get("state_dir")      # #1087: absolute paths (the inspector does not run in the repo)
-    where = f"`{Path(sd) / (role + '-state.md')}`" if sd else "your state file"
-    d["hc"]("send", addr, f"HANDOFF NOW: update {where}, run `python {hpy} save {role}`, reply HANDOFF SAVED, start nothing new.")
+    d["hc"]("send", addr, handoff_now_text(role, hpy, sd))
     d["hc"]("keys", addr, "enter")
     deadline = d["now"]() + d["wait_min"] * 60
     while True:
