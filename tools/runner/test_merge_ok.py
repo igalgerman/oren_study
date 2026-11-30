@@ -33,6 +33,11 @@ assert not op([rec(k1, M.LATER)], [q1])                      # 'לא עכשיו'
 assert not op([rec(k1, M.OK)], [q1, q2], H2)                 # head moved: the answer was for H1 -> closed for H2
 assert op([rec(k1, M.OK), rec(k2, M.OK)], [q1, q2], H2)      # a new tap for the new head opens it again
 assert not op([rec(k1, M.OK)], [])                           # no question for the head
+# #1299: owner_q.gate reads an inspector-chat answer back with a suffix; a chat OK equals OK, the 'not now' chat answer and a typed look-alike do not
+chat = lambda a: (lambda n, ics, qcs: [a])
+assert M.gate_open(7, H1, [5], {5: []}, [q1], chat(M.OK + " (inspector chat)")) and M.gate_open(7, H1, [5], {5: []}, [q1], chat(M.OK))
+assert not M.gate_open(7, H1, [5], {5: []}, [q1], chat(M.LATER + " (inspector chat)")) and not M.gate_open(7, H1, [5], {5: []}, [q1], chat(M.OK + " כן (inspector chat)"))
+assert M.plain_answer("x") == "x" and M.plain_answer("x (inspector chat)") == "x"
 assert not op([{"body": OQ.answer_body(k1, M.OK), "author": {"login": "someone"}}], [q1])   # not from the App bot / owner: never
 assert not M.gate_open(7, "abc", [5], {5: [rec(k1, M.OK)]}, [q1], OQ.gate) and not M.gate_open(7, H1, [], {}, [q1], OQ.gate)
 
