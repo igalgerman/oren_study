@@ -7,7 +7,9 @@ failure: the same review round simply runs the old reviewer. Nothing here is rea
 Rules (issue #1460 Acceptance):
 - Off unless config `[api_credit] enabled = true` AND `autoreload_off_confirmed = true` (the owner's word that auto-reload is off) AND a key file exists.
 - The key file is the one of #1352: %USERPROFILE%\\.oren\\anthropic_key (override: env OREN_API_KEY_FILE). The key goes ONLY into the env of the
-  one SDK call (`ClaudeAgentOptions.env`); never os.environ, never a log, ledger, comment or commit.
+  one SDK call (`ClaudeAgentOptions.env`); never os.environ, never a log, ledger, comment or commit. The reviewer may not Read the key file
+  (`read_deny`), and every copy of the key in its text becomes *** (`mask`) before the runner saves or posts it (the repo is public).
+- One review at a time: runner.api_review holds the lock `api-credit` (busy -> that review runs the normal way on the plan).
 - Credit used up (the API answers a billing error) -> `used_up` is recorded, the partial text is thrown away (never a pass or a fail), and the
   caller runs the review the normal way. After `retry_minutes` ONE new try is made, so a later grant starts the lane again by itself.
 - A key that is expired, revoked or invalid (authentication error, or past config `key_expires`) is NOT the credit case: the review runs the normal
@@ -105,11 +107,22 @@ async def _sdk_query(prompt, options):
     from claude_agent_sdk import query
     async for m in query(prompt=prompt, options=options): yield m
 
-def _options(cwd, model, effort, key, s):
+def read_deny(path):
+    """A Read deny rule for the key file (Claude Code rule paths: '//' = absolute; Windows C:\\x\\y -> //c/x/y). Covers Grep/Glob too."""
+    s = str(path).replace("\\", "/")
+    if re.match(r"^[A-Za-z]:/", s): s = "/" + s[0].lower() + s[2:]
+    elif not s.startswith("/"): s = Path(path).absolute().as_posix()
+    return f"Read(/{s})"
+
+def mask(text, key):
+    """The key never leaves in the reviewer's text (comment, review{rnd}.out, VERDICT line): every copy becomes ***."""
+    return text.replace(key, "***") if key and text else text
+
+def _options(cwd, model, effort, key, s, env=None):
     from claude_agent_sdk import ClaudeAgentOptions
-    return ClaudeAgentOptions(model=model, effort=effort, cwd=str(cwd), allowed_tools=TOOLS, disallowed_tools=DENY, permission_mode="dontAsk",
-                              setting_sources=["user", "project"], max_budget_usd=float(s["max_budget_usd"]), max_turns=int(s["max_turns"]),
-                              env={KEY_ENV: key})
+    return ClaudeAgentOptions(model=model, effort=effort, cwd=str(cwd), allowed_tools=TOOLS, disallowed_tools=DENY + [read_deny(key_file(env))],
+                              permission_mode="dontAsk", setting_sources=["user", "project"], max_budget_usd=float(s["max_budget_usd"]),
+                              max_turns=int(s["max_turns"]), env={KEY_ENV: key})
 
 async def _collect(stream):
     """-> dict(status ok|credit|incomplete|error, text, cost, turns). A partial text is never returned for credit / incomplete."""
@@ -133,11 +146,12 @@ async def _collect(stream):
     if not VERDICT_RE.search(text): return {"status": "incomplete", "text": "", "cost": cost, "turns": turns}   # budget / turn limit: no verdict
     return {"status": "ok", "text": text, "cost": cost, "turns": turns}
 
-def run_once(prompt, cwd, model, effort, key, s, query_fn=None):
-    """One SDK review run -> {status, text, cost, turns}. Any exception is an 'error' (or 'credit' when its text says so); never raises."""
+def run_once(prompt, cwd, model, effort, key, s, query_fn=None, env=None):
+    """One SDK review run -> {status, text, cost, turns}; the key is masked in the text. Any exception is an 'error' (or 'credit' when its text says so); never raises."""
     try:
-        stream = (query_fn or _sdk_query)(prompt, None if query_fn else _options(cwd, model, effort, key, s))
-        return asyncio.run(asyncio.wait_for(_collect(stream), timeout=float(s["timeout_s"])))
+        stream = (query_fn or _sdk_query)(prompt, None if query_fn else _options(cwd, model, effort, key, s, env))
+        r = asyncio.run(asyncio.wait_for(_collect(stream), timeout=float(s["timeout_s"])))
+        r["text"] = mask(r["text"], key); return r
     except Exception as e:
         msg = str(e).replace(key, "***") if key else str(e)
         return {"status": "credit" if is_credit_error(msg) else "key" if is_key_error(msg) else "error", "text": "", "cost": None, "turns": None, "note": msg[:200]}
@@ -158,7 +172,7 @@ def review(n, pr, prompt, cwd, model, effort, cfg, env=None, now=None, runs=None
     if st.get("key_bad") and st["key_bad"] == mark: return None       # the same bad key: no call until the file changes
     if cooling(cfg, t, runs): return None
     s = settings(cfg); key = read_key(key_file(env))
-    r = run_once(prompt, cwd, model, effort, key, s, query_fn)
+    r = run_once(prompt, cwd, model, effort, key, s, query_fn, env)
     row = {"ts": int(t), "issue": n, "pr": pr, "model": model, "effort": effort, "status": r["status"], "cost_usd": r.get("cost"),
            "turns": r.get("turns"), "budget_usd": s["max_budget_usd"]}
     ledger(row, runs)
@@ -187,7 +201,7 @@ def compare(pairs, cfg, env=None, runs=None, query_fn=None, out=print, old_verdi
     s = settings(cfg); key = read_key(key_file(env)); res = []
     for n, pr in pairs:
         model, effort = runner.floors("reviewer", None, None, ())
-        r = run_once(runner.api_review_prompt(n, pr, ""), cfg.get("main_checkout", "."), model, effort, key, s, query_fn)
+        r = run_once(runner.api_review_prompt(n, pr, ""), cfg.get("main_checkout", "."), model, effort, key, s, query_fn, env)
         ledger({"ts": int(time.time()), "issue": n, "pr": pr, "model": model, "status": r["status"], "cost_usd": r.get("cost"), "turns": r.get("turns"),
                 "budget_usd": s["max_budget_usd"], "compare": True}, runs)
         new = (VERDICT_RE.findall(r["text"]) or ["(no complete verdict: " + r["status"] + ")"])[-1].strip()

@@ -2493,9 +2493,13 @@ def api_review_prompt(n, pr, round1=""):
 
 def api_review(n, pr, round1, model, effort, d, log, query_fn=None, alert=None):
     """#1460: one review round on the API credit lane -> (comment, VERDICT line), or None = run the normal way on the plan (lane off, credit used up,
-    any incomplete run). The comment goes on the PR only here, after a complete verdict."""
-    got = api_credit.review(n, pr, api_review_prompt(n, pr, round1), CFG.get("main_checkout", "."), model, effort, CFG, runs=RUNS,
-                            query_fn=query_fn, log=lambda m: log_to(log, m), alert=alert or owner_push)
+    any incomplete run, another API review running: one at a time). The comment goes on the PR only here, after a complete verdict."""
+    try:
+        with FileLock("api-credit", note=f"#{n} API review"):        # lanes run in parallel (threads or terminals): one API reviewer at a time
+            got = api_credit.review(n, pr, api_review_prompt(n, pr, round1), CFG.get("main_checkout", "."), model, effort, CFG, runs=RUNS,
+                                    query_fn=query_fn, log=lambda m: log_to(log, m), alert=alert or owner_push)
+    except Blocked:
+        log_to(log, f"[api_credit] #{n}: another API review runs (one at a time); this review runs the normal way on the plan"); return None
     if got is None: return None
     text, line = got
     try:

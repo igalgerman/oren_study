@@ -59,6 +59,11 @@ assert opts.model == "opus" and opts.effort == "high" and opts.max_budget_usd ==
 assert opts.permission_mode == "dontAsk" and not {"Edit", "Write"} & set(opts.allowed_tools)
 assert not [t for t in opts.allowed_tools if re.match(r"Bash\((gh pr (merge|comment|review)|gh api|gh issue comment)", t)], opts.allowed_tools
 assert "Bash(gh pr merge:*)" in opts.disallowed_tools and "Bash(gh pr comment:*)" in opts.disallowed_tools
+# the reviewer may not Read the key file (it reads untrusted PR text): an absolute-path deny rule (Windows C:\ -> //c/), also for the env override
+assert A.read_deny(r"C:\Users\97254\.oren\anthropic_key") == "Read(//c/Users/97254/.oren/anthropic_key)"
+assert A.read_deny("/home/u/.oren/anthropic_key") == "Read(//home/u/.oren/anthropic_key)"
+assert A.read_deny(kf) in A._options(".", "opus", "high", KEY, A.settings(ON), ENV).disallowed_tools
+assert A.read_deny(A.key_file()) in opts.disallowed_tools and A.read_deny(kf) == f"Read(/{kf.as_posix()})"
 
 # 4. credit used up (billing error flag, or the API's own sentence): never a verdict, partial text discarded, cool-down starts, normal way runs
 for msgs in [(AssistantMessage("half a review\nVERDICT: PASS", error="billing_error"), ResultMessage("", True)),
@@ -147,6 +152,24 @@ assert not posted                                                              #
 assert runner.api_review(1460, 5, "", "opus", "high", d, lg, query_fn=stream(AssistantMessage(GOOD), ResultMessage(GOOD))) is None and not posted   # cooling
 runner.CFG = {k: v for k, v in runner.CFG.items() if k != "api_credit"}
 assert runner.api_review(1460, 5, "", "opus", "high", d, lg, query_fn=stream(AssistantMessage(GOOD), ResultMessage(GOOD))) is None and not posted   # switched off
+# 9b. the key never reaches the PR comment (public repo): a reply that quotes the key is posted, saved and returned with *** only
+runner.CFG = {**runner.CFG, "api_credit": ON["api_credit"]}; runner.RUNS = Path(runs()); posted.clear()
+LEAK = f"I read the key: {KEY}\nTEST: T0\nVERDICT: FIX remove {KEY}"
+got = runner.api_review(1460, 5, "", "opus", "high", d, lg, query_fn=stream(AssistantMessage("x"), ResultMessage(LEAK)))
+body = (d / "api_review_comment.md").read_text(encoding="utf-8")
+assert len(posted) == 1 and KEY not in body and body.count("***") == 2 and body == LEAK.replace(KEY, "***"), body
+assert KEY not in got[0] and got[1] == "VERDICT: FIX remove ***", got   # the runner writes review{rnd}.out from this text
+assert A.mask("a " + KEY, KEY) == "a ***" and A.mask("x", "") == "x" and A.mask("", KEY) == ""
+
+# 9c. one API review at a time: lanes run in parallel, but while one holds the lock a second call goes the normal way at once (no SDK call)
+runner.RUNS = Path(runs()); posted.clear()
+with runner.FileLock("api-credit"):
+    q = stream(AssistantMessage(GOOD), ResultMessage(GOOD))
+    assert runner.api_review(1461, 6, "", "opus", "high", d, lg, query_fn=q) is None and not q.calls and not posted
+    assert "another API review runs" in lg.read_text(encoding="utf-8")
+assert runner.api_review(1461, 6, "", "opus", "high", d, lg, query_fn=q) == (GOOD, "VERDICT: PASS") and len(q.calls) == 1   # free again: it runs
+assert not (runner.RUNS / "api-credit.lock").exists()                                                                    # and the lock is released
+
 # the review round tries the lane first and only then the normal reviewer (the old path stays reachable)
 src = (here / "runner.py").read_text(encoding="utf-8")
 assert src.index("api_review(n, pr, red, rm, reff, d, log)) is not None") < src.index("elif where == \"remote\":                  # #134: the reviewer is a cloud session too")
