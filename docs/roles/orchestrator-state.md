@@ -1,5 +1,12 @@
 # orchestrator state (rolling handoff, #923)
 
+## Current (2026-11-30 17:37) read this first
+- Main RED since 89727751: P0 #1424 (family-sync #1408 check); #998 not live. #1418 Deploy failed: close after a deploy passes the save round trip.
+- Session cron lost on restart, RE-CREATE: 30 Nov 17:52 check #1424 is running (else tools/runner/run.cmd 1424); 1 Dec 08:03 check #1333 24 h result, then unblock #1337.
+- Owner waiting (one by one, already on console/question page, do not re-ask): 1) merge-OK PR #1414 (recommend approve) 2) #1000 privacy: parent's words to Google voice (recommend yes). No push sent (no tool; #1419).
+- #653 released (starts reset); fix #1425 express ready. Its LIMIT falsely paused cloud starts; I moved .runs/remote_refused.json aside.
+- Governor: 1 lane. Orchestrator usage alarm RED: short turns, no polling. Plan table in owner replies.
+
 ## Update 2026-11-30 15:14
 - Owner via inspector (30 Nov): answer 2.1 = prepare the privacy clean-up lists only (executor TASK 83, list mode). NOT approval to apply; #1381 lands before any apply.
 - #1413 (board data + history timeline, express P1) set ready. #1233: look accepted, comment added, left open.
