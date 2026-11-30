@@ -206,9 +206,17 @@ function fakeD1() {
       for (let k = 0; k < 300; k++) O.track('tap', { s: 'x', tg: '#f' + k }); O.evFlush('tick'); await new Promise(r => setTimeout(r, 500)); return { d0, d1: O.evlog().drop, buf: O.evlog().buf }; });
     ok('#1072 re-queue after a failed send never exceeds the cap and counts what it cuts', r.buf <= 600 && r.d1 >= r.d0, JSON.stringify(r));
     FAIL = false; await p.evaluate(() => window.OREN.evFlush('tick')); await sleep(600); }
-  // session cap
-  { const st = await p.evaluate(() => { for (let k = 0; k < 2500; k++) window.OREN.track('tap', { s: 'x', tg: '#c' }); return window.OREN.evlog(); });
-    ok('session cap: at most 2000 events per session, the rest counted as dropped', st.n === 2000 && st.drop > 0, JSON.stringify(st)); }
+  // #1450 a long session is recorded to its end (no 2000 cap); the session-end event reports failed sends
+  { const st = await p.evaluate(() => { for (let k = 0; k < 2500; k++) window.OREN.track('tap', { s: 'x', tg: '#c' + k }); const O = window.OREN; return { ...O.evlog(), lastEv: O.evBuf().pop().tg }; });
+    ok('#1450 long session: events past 2000 are still recorded (the last one is kept)', st.n >= 2500 && st.lastEv === '#c2499', JSON.stringify(st)); }
+  // #1450 a hung send times out, busy clears, the batch goes back and a later batch is still sent; the failure is counted
+  { const r = await p.evaluate(async () => { const O = window.OREN, of = window.fetch; window.__logGap = 0; window.__logTimeout = 300;
+      window.fetch = (u, o) => /api\/log/.test(u) ? new Promise((_, rej) => { o.signal.addEventListener('abort', () => rej(new Error('abort'))); }) : of(u, o);
+      const f0 = O.evlog().fail; O.evFlush('tick'); const busy1 = O.evlog().busy; await new Promise(r => setTimeout(r, 700)); const a = O.evlog();
+      window.fetch = of; return { f0, busy1, busy2: a.busy, f1: a.fail, buf: a.buf }; });
+    ok('#1450 hung send: busy is set while it hangs, then the timeout clears it and counts a failure', r.busy1 === 1 && r.busy2 === 0 && r.f1 === r.f0 + 1 && r.buf > 0, JSON.stringify(r));
+    const n0 = posts; await p.evaluate(() => { window.OREN.evFlush('tick'); }); await sleep(600);
+    ok('#1450 after a timeout the next batch is sent', posts > n0, String(posts - n0)); }
   // parent play (sandbox) is not logged
   { const st = await p.evaluate(() => { const O = window.OREN; const n = O.evlog().drop; O.parentPlay(true); O.track('tap', { s: 'x', tg: '#d' }); const r = O.evlog().drop === n + 0; O.parentPlay(false); return r; });
     ok('parent sandbox is not logged', st); }
