@@ -54,13 +54,14 @@ with tempfile.TemporaryDirectory() as t:
         return sess
     class Env:
         def __init__(self, sess, state="done", ms=400000, screen="same", busy="", frozen=False, locked=False, rc=0, roles=("inspector",)):
-            self.__dict__.update(locals()); self.told, self.logs, self.refreshed, self.mem = [], [], [], {}; self.cfg = {"handoff_hard_tokens": 0}   # hard size off unless a test turns it on (#1262)
+            self.__dict__.update(locals()); self.told, self.logs, self.refreshed, self.mem, self.sent, self.alarms = [], [], [], {}, [], []; self.cfg = {"handoff_hard_tokens": 0}   # hard size off unless a test turns it on (#1262)
             self.sf = runs / "handoff.json"
         def d(self, now):
             return dict(roles=list(RC.CONTROL), live={r: "addr-" + r for r in self.roles}, cfg=self.cfg, now=now, sessions=self.sess, root=root, cwd=lambda r: cwd[r],
                         known={}, classify=lambda p, k: "other", get=lambda a: {"status": {"state": self.state}, "status_ms": now * 1000 - self.ms}, read=lambda a: self.screen,
                         busy=lambda *a: self.busy, frozen=self.frozen, locked=self.locked, refresh=self.refresh, tell=lambda to, x: self.told.append((to, x)),
-                        log=self.logs.append, state_file=self.sf, mem=self.mem)
+                        log=self.logs.append, state_file=self.sf, mem=self.mem,
+                        send=lambda addr, text: self.sent.append((addr, text)), alarm=lambda role, text: self.alarms.append((role, text)))
         def refresh(self, role, force=False): self.refreshed.append(role); return self.rc, f"refresh {role}"
         def run(self, now): return H.tick(self.d(now))
     def due_env(**k):
@@ -111,6 +112,40 @@ with tempfile.TemporaryDirectory() as t:
     e = hard_env(state="working"); e.run(NOW); assert not e.refreshed, "hard size: never mid-turn"
     e = hard_env(busy="a background task is running", rc=3); e.sf = runs / "h1262b.json"; e.run(NOW); assert e.refreshed == ["inspector"] and any("failed" in l for l in e.logs), "hard size: handoff not saved -> nothing killed, failure logged, backoff"
     e.refreshed.clear(); e.run(NOW + 60); assert not e.refreshed, "after a failed save: backoff, no loop"
+
+    # ---- #1383: over the HARD size the refresh is not held by handoff_every_h (only a short gap from config), a busy role gets ONE HANDOFF NOW and is refreshed at the next turn end, one alarm if it still cannot be refreshed
+    def h1383(**k):
+        e = hard_env(**k); e.sf = runs / f"h1383-{len(os.listdir(runs))}.json"; return e
+    e = h1383(); e.sf.write_text(json.dumps({"inspector": NOW - 3600}), encoding="utf-8"); e.run(NOW)
+    assert e.refreshed == ["inspector"], "hard size: refreshed although the last refresh was 1 h ago (< handoff_every_h)"
+    e = h1383(); e.sf.write_text(json.dumps({"inspector": NOW - 300}), encoding="utf-8"); e.run(NOW)
+    assert not e.refreshed and any("refreshed lately" in l for l in e.logs), "hard size: a short minimum gap (config) still stops a refresh loop"
+    e.cfg["handoff_hard_min_gap_min"] = 3; e.run(NOW + 1); assert e.refreshed == ["inspector"], "the gap comes from config"
+    # under the hard size nothing changes: 200k is over the limit but not hard -> still held by handoff_every_h, no HANDOFF NOW sent
+    e = h1383(); write(H.transcript_path(root, cwd["inspector"], "s-inspector"), [user("go", NOW - 300), asst(200000)])
+    e.sf.write_text(json.dumps({"inspector": NOW - 3600}), encoding="utf-8"); e.state = "working"; e.run(NOW); e.state = "done"; e.run(NOW + 1)
+    assert not e.refreshed and not e.sent, "under the hard size: every_h still holds, no HANDOFF NOW"
+    # busy (turn running) over the hard size: ONE HANDOFF NOW, no refresh mid-turn, refreshed at the turn end
+    e = h1383(state="working")
+    for i in range(5): e.run(NOW + i * 60)
+    assert not e.refreshed, "never mid-turn"
+    assert len(e.sent) == 1 and e.sent[0][0] == "addr-inspector" and e.sent[0][1].startswith("HANDOFF NOW") and "save inspector" in e.sent[0][1], e.sent
+    e.state = "done"; e.run(NOW + 400)
+    assert e.refreshed == ["inspector"] and len(e.sent) == 1, "refreshed at the next safe point (turn end), still one HANDOFF NOW"
+    e.refreshed.clear(); e.state = "working"; e.sf.write_text(json.dumps({}), encoding="utf-8"); e.run(NOW + 800)
+    assert len(e.sent) == 2, "a later episode gets its own HANDOFF NOW (the first was cleared by the refresh)"
+    # an idle role is not sent HANDOFF NOW: refresh() does the saving itself
+    e = h1383(); e.run(NOW); assert e.refreshed == ["inspector"] and not e.sent
+    # no refresh after the time from config: ONE alarm, naming the role and the reason
+    e = h1383(state="working")
+    e.run(NOW); e.run(NOW + 44 * 60); assert not e.alarms, "before handoff_hard_alarm_min (45): quiet"
+    e.run(NOW + 46 * 60); assert len(e.alarms) == 1 and e.alarms[0][0] == "inspector" and "status working" in e.alarms[0][1] and "250k" in e.alarms[0][1], e.alarms
+    e.run(NOW + 120 * 60); e.run(NOW + 600 * 60); assert len(e.alarms) == 1, "one alarm, not repeated"
+    e = h1383(state="working"); e.cfg["handoff_hard_alarm_min"] = 5; e.run(NOW); e.run(NOW + 6 * 60); assert len(e.alarms) == 1, "the time comes from config"
+    e = h1383(rc=3, busy="x")           # a failing save also ends in the alarm (reason: backoff / failures)
+    e.run(NOW); e.run(NOW + 50 * 60); assert len(e.alarms) == 1 and "backoff after a failed handoff" in e.alarms[0][1], e.alarms
+    e = h1383(state="working"); e.run(NOW); e.state = "done"; e.run(NOW + 60); e.state = "working"; e.run(NOW + 46 * 60)
+    assert not e.alarms, "refreshed in time: no alarm"
     # ---- #1213: an owner-facing role over the limit 30+ min: ONE Telegram line first, the refresh at a later tick; other roles are not announced
     def owner_env(role, tg_ret=7):
         e = Env(setup(owner_min_ago=25, roles=(role,)), ms=60000, roles=(role,)); e.tgs = []; e.sf = runs / f"own-{role}-{tg_ret}.json"
