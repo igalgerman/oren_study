@@ -4,7 +4,9 @@ Flow: independent Opus review PASS on the head + green `tests` -> ONE owner ques
 PR's issues. The merge (runner.merge_block, tools/runner/merge.py) lets such a PR through ONLY when an owner-answer record with the
 answer 'מאשר מיזוג' exists for a merge-ok question of THIS head sha; a new head is a new question, so the gate closes again.
 The labels never come off by any other path. Review and CI stay required: this only changes where the owner clicks.
-Pure functions here; runner.py wires them in (merge_block, ci_integrate); qwin.py keeps these questions off pages / pushes / reminders."""
+Pure functions here; runner.py wires them in (merge_block, ci_integrate); qwin.py keeps these questions off pages / pushes / reminders.
+#1301: ONE exception: while the owner console is unavailable (`console_down`) the question gets the local question page on the PC, with exactly the two
+options; his tap there is the normal owner-answer record (the exact OK string) and opens the gate. Still no phone push, no Telegram, no reminder."""
 import re, sys
 from pathlib import Path
 
@@ -20,6 +22,23 @@ def owner_labels(labels):
     """Pure: the Tier R labels among `labels` (names or {name:} dicts)."""
     names = [l.get("name") if isinstance(l, dict) else l for l in labels or []]
     return [n for n in names if n in OWNER_LABELS]
+
+CARD_WAIT_S = 1800                          # #1301: a question that is still not on the card after this long counts as "console unavailable"
+
+def console_down(conf_ok, answers_on, carded, asked_at, now):
+    """Pure (#1301): why the owner console cannot carry this merge-ok question, '' when it can. Three cases: no usable console connection
+    file, console answers switched off in config, or the question could not be put on the card for CARD_WAIT_S (asked_at = epoch seconds,
+    None = unknown, never counts). Then, and only then, the question also gets the local Hebrew question page on the PC (qwin.plan)."""
+    if not conf_ok: return "no usable console connection file"
+    if not answers_on: return "console answers are switched off"
+    if not carded and asked_at is not None and now - asked_at >= CARD_WAIT_S: return "not on the card for 30 minutes"
+    return ""
+
+WHERE = " - answer the merge-OK question on the console card, or on the PC question page while the console is unavailable (#1301)"
+
+def refusal_hint(why):
+    """Pure (#1301): the merge refusal for a Tier R label also says where the owner answers ('' stays '')."""
+    return why + WHERE if (why or "").startswith("PR has label ") and why.split()[-1] in OWNER_LABELS else why
 
 def is_merge_ok(text):
     return (text or "").lstrip().startswith(PREFIX)

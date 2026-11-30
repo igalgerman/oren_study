@@ -471,6 +471,9 @@ def merge_refusal(js, allow_owner=False):
     bad = [l.get("name") for l in d.get("labels") or [] if l.get("name") in ("no-automerge", "blocked", "owner-merge") and not (allow_owner and l.get("name") in ("no-automerge", "owner-merge"))]   # #636: owner-merge too
     return "PR has label " + bad[0] if bad else ""
 
+def merge_ok_hint(why):
+    import merge_ok; return merge_ok.refusal_hint(why)
+
 def merge_ok_labels(labels):
     import merge_ok; return merge_ok.owner_labels(labels)
 
@@ -528,7 +531,7 @@ def merge_block(pr, log=None, repo=None, sha=""):
         if st == "error": return "cannot read the owner gate of PR #%s (merge-OK)" % pr
         allow = st == "open"
     why = merge_refusal(js, allow_owner=allow)
-    if why: return why
+    if why: return merge_ok_hint(why) if merge_ok_labels(d.get("labels")) else why     # #1301: say where the owner answers
     why = _split_guards().tree_refusal([f.get("path", "") for f in d.get("files") or []], body, d.get("headRefName") or "")
     if why: return why
     return gate_refusal(body, GATE)
