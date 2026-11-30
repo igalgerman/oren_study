@@ -13,6 +13,7 @@
 - Owner replies: plain words, with the plan table; explain issue numbers; say they/them for unstated people.
 
 ## Open for me
+- TASK 88 (inspector) DONE 30 Nov ~23:40: reports/executor-88.md (Opus medium, owner asked; the Sonnet pass was discarded). Sent to inspector and orchestrator (#1337 stale block). Nothing filed; owner decides items needing a rule change.
 - TASK 87 (inspector) DONE 30 Nov ~23:00: reports/executor-87.md (API credit $229: $100 ends 22 Dec 02:00, $129.22 ends 28 Dec 11:30). Proposes ONE Agent SDK review lane. Owner decided (30 Nov, via inspector): no pacing, governor does not limit it, runs until used up then stops, next grant restarts; report updated. No key, no paid call, nothing filed. Official pages disagree on `claude -p`. A bundled measurement command was DENIED by auto mode (Undermining Oversight); not retried, those items marked not measured.
 - LATER, only when asked (no polls, no timers), after the tablet is used past 30 Nov: T1 check no meal pause came up by itself and the parent could end one (#1434); T3 re-check the end of the 30 Nov evening (#1444, time-up).
 - TASK 77 DONE 30 Nov 14:12: reports/executor-77.md (pooled 1.48x local; 4-point test inconclusive); sent to both. No open task. Possible full-week compare after Sat 5 Dec 17:00 if asked.
