@@ -106,12 +106,12 @@ let lead='';                                   /* a story line waiting to be sai
 FR.question=(q,card,o)=>{FR.mount();const ms=o&&o.id!=null&&!(o.i|0);if(o&&o.id!=null)task=taskKind(o.id);const ld=takeLead(),w=q&&q.word?T.spk(q.word):'';FR.word=w;const pre=[ld,w].filter(Boolean).join(' ');
   if(w&&card){const p=card.querySelector('.pic');if(p&&!p._fw){p._fw=1;p.classList.add('frpic');p.onclick=()=>{O.sfx.pop&&O.sfx.pop(1);O.say(w);};}}
   if(!pre){if(ms)missionStart(card,false,q);return;}
-  if(window.__noAuto)setTimeout(()=>{if(!card||card.isConnected)O.say(pre);},D(300));   /* reading practice: only the word (the question waits for him) */
-  else O.sayNow=pre+' '+(O.sayNow||'');
+  if(window.__noAuto)O.later(D(300),()=>{if(!card||card.isConnected)O.say(pre);},'word');   /* reading practice: only the word (the question waits for him) */
+  else{if(ld)O.leadTxt=ld;O.sayNow=pre+' '+(O.sayNow||'');}   /* #1444 the log names the story lead line */
   if(ms)missionStart(card,!!ld,q);};
 function takeLead(){const t=lead;lead='';if(t)bubble(t,3500);return t;}
 /* other screens of a step: put the story line before whatever the screen says */
-function leadOnScreen(){if(!lead)return;if(window.__noAuto){O.say(takeLead());return;}const t=takeLead();O.sayNow=t+' '+(O.sayNow||'');}
+function leadOnScreen(){if(!lead)return;if(window.__noAuto){const l=takeLead();O.sayAs('lead',()=>O.say(l));return;}const t=takeLead();O.leadTxt=t;O.sayNow=t+' '+(O.sayNow||'');}/* #1444 the log names the story lead line */
 /* #414 the mission's learning goal (goals.js): its own clip, after the path's story line and before the screen's instruction.
    A quiz takes it with its first question; any other screen gets it once the mission's screen is drawn. */
 const GSEP='\u2063';
