@@ -1,15 +1,15 @@
 // Website mode: every device shares one fixed family save (no codes or links) through a fake /api/save server; an old per-device family id is merged in once.
 const L = require('./lib');
 const http=require('http'),fs=require('fs'),path=require('path');const {chromium}=require('playwright');const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const PUB=path.join(L.ROOT,'cf','public');const KV=new Map();let puts=0,oks=0,FAILN=0,FAILST=500,FAILB='{}';const DIAGS=[];
+const PUB=path.join(L.ROOT,'cf','public');const KV=new Map();let XC=false,puts=0,oks=0,FAILN=0,FAILST=500,FAILB='{}';const DIAGS=[];
 const srv=http.createServer(async(q,r)=>{const m=/^\/api\/save\/([a-f0-9]{32})$/.exec(q.url);
-  if(m){if(q.method==='GET'){const v=KV.get(m[1]);r.writeHead(v?200:404,{'content-type':'application/json'});return r.end(v||'{}');}
-    if(q.method==='PUT'){let b='';q.on('data',c=>b+=c);q.on('end',()=>{puts++;if(FAILN>0){FAILN--;r.writeHead(FAILST,{'content-type':'application/json'});return r.end(FAILB);}oks++;KV.set(m[1],b);r.end('{"ok":true}');});return;}}
+  if(m){if(q.method==='GET'){const v=KV.get(m[1]);const go=()=>{r.writeHead(v?200:404,{'content-type':'application/json'});r.end(v||'{}');};if(XC)setTimeout(go,300);else go();return;}
+    if(q.method==='PUT'){let b='';q.on('data',c=>b+=c);q.on('end',()=>{const land=()=>{puts++;if(FAILN>0){FAILN--;r.writeHead(FAILST,{'content-type':'application/json'});return r.end(FAILB);}oks++;KV.set(m[1],b);r.end('{"ok":true}');};if(XC&&b.includes('"xk":"late"'))setTimeout(land,1200);else land();});return;}}
   if(q.url==='/api/diag'&&q.method==='POST'){let b='';q.on('data',c=>b+=c);q.on('end',()=>{DIAGS.push(JSON.parse(b));r.end('{"ok":true}');});return;}
   const f=path.join(PUB,q.url==='/'?'index.html':q.url.split('?')[0].split('#')[0]);if(fs.existsSync(f)){r.end(fs.readFileSync(f));}else{r.writeHead(404);r.end();}}).listen(0);const BASE=()=>'http://localhost:'+srv.address().port;
 const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''));
 const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcdef';
-(async()=>{const b=await chromium.launch();const init=()=>{window.__fast=true;window.__famGap=0;};
+(async()=>{const b=await chromium.launch();const init=()=>{window.__fast=true;window.__famGap=0;window.__famVerify=1e9;};
  const A=await (await b.newContext({viewport:{width:1366,height:768}})).newPage();await A.addInitScript(init);const errs=[];A.on('pageerror',e=>errs.push('A '+e.message));
  await A.goto(BASE()+'/');await A.waitForFunction(()=>window.OREN&&window.OREN.family,null,{timeout:20000});await sleep(500);
  const fid=await A.evaluate(()=>window.OREN.family);ok('device A uses the one fixed family save',fid===FIX,fid);ok('saved to server',KV.has(fid));
@@ -163,4 +163,16 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
  // #1434 (5 ms apart, so the old code would stamp a later setT) a device with the old set.msg key drops it WITHOUT stamping a new setT: its stale settings must never beat the parent's newer password
  {const r=await A.evaluate(async()=>{const O=window.OREN,T=window.TAL,H=window.HEALTH;T.S().set.msg='old';O.persist();const t0=O.save.setT;T.S().set.msg='old';await new Promise(z=>setTimeout(z,5));H.check();return {t0,t1:O.save.setT,has:'msg' in T.S().set};});
   ok('#1434 dropping the old set.msg key does not bump setT (a stale device cannot overwrite the parent password)',!r.has&&r.t1===r.t0,JSON.stringify(r));}
+ // #1433: two uploads cross (both read the same old family copy; the older one lands last): the newer parent setting must survive
+ {const kv=()=>JSON.parse(KV.get(fid));await quiet();
+  {const o=kv();o.setT=1;KV.set(fid,JSON.stringify(o));for(const pg of [A,B])await pg.evaluate(()=>{window.OREN.save.setT=1;});}
+  for(const pg of [A,B])await pg.evaluate(()=>{window.__famVerify=1500;});// only this check needs the re-check after an upload (the others reset setT by hand)
+  XC=true;
+  await A.evaluate(()=>{window.OREN.save.xk='late';window.TAL.S().set.lim=Object.assign(window.TAL.S().set.lim||{},{daily:61});window.OREN.persist();window.OREN.save.setT=9e12+1;});
+  await sleep(30);
+  await B.evaluate(()=>{window.TAL.S().set.lim=Object.assign(window.TAL.S().set.lim||{},{daily:62});window.OREN.persist();window.OREN.save.setT=9e12+2;});
+  await quiet();XC=false;
+  await A.evaluate(()=>window.OREN.famPull());await B.evaluate(()=>window.OREN.famPull());await sleep(800);
+  const v=[kv().set.lim.daily,await A.evaluate(()=>window.TAL.S().set.lim.daily),await B.evaluate(()=>window.TAL.S().set.lim.daily)];
+  ok('#1433 two crossing uploads: the newer parent setting survives on the family copy and on both devices',v.every(x=>x===62),JSON.stringify(v));}
  await b.close();srv.close();L.finish('family-sync',res);})();
