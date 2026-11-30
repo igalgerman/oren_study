@@ -32,6 +32,7 @@ for bad in ({"type": "error", "error": {"message": "Your credit balance is too l
 assert "sk-test" not in json.dumps(A._load())
 # the governor asks the API first, then the claude path when refused
 reply = {"type": "message", "content": [{"type": "text", "text": "{}"}], "usage": {}}; assert G.ask("x") == (True, "{}")
+reply = {"type": "error", "error": {"message": "credit balance too low"}}; G.RUN = lambda *a, **k: __import__("subprocess").CompletedProcess(a, 0, "CLI", ""); assert G.ask("x") == (True, "CLI")   # refused -> the plain path
 reply = RuntimeError("x"); G.RUN = lambda *a, **k: __import__("subprocess").CompletedProcess(a, 0, "CLI", ""); assert G.ask("x") == (True, "CLI")
 cfg(enabled=False); assert G.ask("x") == (True, "CLI")
 # missing key -> None
