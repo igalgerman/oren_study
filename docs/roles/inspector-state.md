@@ -1,7 +1,11 @@
 # inspector state (rolling handoff, #923)
 Neutral public text only: issue and PR numbers, short decisions, no copies of issue text, no play data, no names. Private notes go to `~/.oren/roles/<role>-private.md`. At most 80 lines.
 
-## 30 Nov ~06:45 Israel (read this first)
+## 2026-11-30 07:49 Israel (read this first)
+- Owner got a phone approval prompt from the cloud tester of PR #1345 (jump world, #669). Filed express P1 #1354 (#778 not enough); orchestrator told. Cause unknown: runner already passes bypassPermissions; guard hook has no ask. Unverified guess: cloud sessions do not honor it; also unconfirmed that the runner started that session. Told owner: Allow once; more prompts may appear; may be a platform limit.
+- File issues with `python3 tools/file.py issue` (CLAUDE.md #956); #1354 was filed with raw gh, no need to redo.
+
+## Earlier, 30 Nov ~06:45 Israel
 - ~07:00: filed #1353 (owner: per-role usage limits must be soft, not harm the factory). Told owner restart is automatic (#1087) at a quiet moment (log: waits while screen busy). HANDOFF NOW done.
 - Saved after a usage alarm (inspector 10.7% of day, limit 10%): keep turns short, no screen-reading rounds unless the owner asks.
 - Lane override removed (governor decides, 2 lanes at 06:31). #1333 and #1337 express. week_watch.py freezes at 37% (51% from Tue 05:30) until #1337 is built.
