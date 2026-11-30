@@ -160,6 +160,9 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
    await E.evaluate(()=>window.OREN.famPull());await sleep(800);
    const z=await E.evaluate(()=>({a:window.TAL.S().set.autoRead,h:(window.TAL.S().set.rh||{}).hi,r:window.OREN.readHelp().auto}));
    ok('#1408 the other device takes autoRead=0 and rh.hi=0 (not overtaken by its own defaults)',z.a===0&&z.h===0&&!z.r,JSON.stringify(z));}}
+ // #1434 (5 ms apart, so the old code would stamp a later setT) a device with the old set.msg key drops it WITHOUT stamping a new setT: its stale settings must never beat the parent's newer password
+ {const r=await A.evaluate(async()=>{const O=window.OREN,T=window.TAL,H=window.HEALTH;T.S().set.msg='old';O.persist();const t0=O.save.setT;T.S().set.msg='old';await new Promise(z=>setTimeout(z,5));H.check();return {t0,t1:O.save.setT,has:'msg' in T.S().set};});
+  ok('#1434 dropping the old set.msg key does not bump setT (a stale device cannot overwrite the parent password)',!r.has&&r.t1===r.t0,JSON.stringify(r));}
  // #1433: two uploads cross (both read the same old family copy; the older one lands last): the newer parent setting must survive
  {const kv=()=>JSON.parse(KV.get(fid));await quiet();
   {const o=kv();o.setT=1;KV.set(fid,JSON.stringify(o));for(const pg of [A,B])await pg.evaluate(()=>{window.OREN.save.setT=1;});}
