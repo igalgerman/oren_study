@@ -17,3 +17,7 @@
 - Never run recover.py without refresh/--open/--install. Plan table in owner replies; send the inspector a summary after owner decisions.
 - Owner (30 Nov): usage savings first; limit only SELF-STARTED work; owner-applied changes come as a ready script.
 - Older history: orchestrator-state.full-20261130-2350.bak
+
+## 2026-12-01 ~01:50 after restart
+- Done: #1007 tester cron re-created (558fde06, 1 Dec 05:37, session-only). Merge-OK questions on the card: PR 1490 (a56768e510f1), PR 1462 (de0d1f1df84d, posted now). Background watcher booax12mu waits for an answer; then merge with merge.py.
+- Batch check: no new batch (the free small ones are chained #1472 -> #1473 or share no area).
