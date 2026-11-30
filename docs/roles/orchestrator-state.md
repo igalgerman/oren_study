@@ -1,9 +1,9 @@
 # orchestrator state (rolling handoff, #923)
 
 ## Current (2026-11-30 09:35) read this first
+- 11:25: owner said keep for both PR #1367 and #1391 (merged without OK); no owner question open from me. #1390 merged; manual removed from the held issues.
+- PR #1394 (#1341) waits for TEST (T3, test-1341); runner times out ~11:35 -> blocked. Never merge without TEST: PASS. #1395 (P1, lane held after PASS), #1396 filed.
 - Runner not frozen. weekwatch (restarted 09:34; it was missing): ceiling 37% until Tue 1 Dec 05:30, then +14/day; week 27% now. Check hc ls shows it.
-- Owner open (asked in chat): PR #1367 (#1360, chat yes at once) auto-merged 07:21 UTC with no OK. keep (recommended) or undo (revert).
-- #1390 P0 running (draft PR #1391): review/TEST, then owner merge-OK. After its merge remove label manual from #1377 #1373 #1372 #1370 #896 #888 #862 #845 #980 #1129.
 - Batched #1252 #1389 #1359 into #1392 (owner-merge).
 - #1233 board installed, waiting for the owner's look; keep open + manual.
 - #787/#790 not before #1381. #796 manual; import/switch/settings/rename NOT approved. Inspector holds the privacy clean-up question.
