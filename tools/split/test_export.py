@@ -24,13 +24,13 @@ INFRA_FILES = {
     "oren2/index.html": "<html>game</html>\n", "oren2/talents.js": "// talents\n", "oren2/ci/tour.js": "// tour\n",
     "oren2/docs/STATUS.md": "private doc\n", "oren2/docs/story-mixer.md": "story\n", "oren2/docs/voice-map.md": "voice\n", "oren2/node_modules/x/y.js": "junk\n",
     ".github/workflows/tests.yml": "name: tests\n", ".github/workflows/deploy.yml": "name: deploy\n", ".github/workflows/preview.yml": "name: preview\n",
-    ".github/workflows/cloud-trigger.yml": "name: infra only\n",
+    ".github/workflows/cloud-trigger.yml": "name: infra only\n", ".github/actions/playwright/action.yml": "name: playwright\n",
     "GLOSSARY.md": "# glossary\n", ".gitattributes": "* text=auto\n", ".claude/settings.json": "{}\n", ".claude/hooks/guard.py": "# guard\n",
     ".claude/commands/go.md": "infra\n", "CLAUDE.md": "infra rules\n", "FLOW.md": "flow\n", "tools/runner/runner.py": "infra\n",
     "tools/split/game_CLAUDE.md": "# game rules\n",
 }
 GAME_PATHS = sorted(["oren2/docs/story-mixer.md", "oren2/docs/voice-map.md", "oren2/index.html", "oren2/talents.js", "oren2/ci/tour.js", ".github/workflows/tests.yml", ".github/workflows/deploy.yml",
-                     ".github/workflows/preview.yml", "GLOSSARY.md", ".gitattributes", ".claude/settings.json", ".claude/hooks/guard.py", "CLAUDE.md"])
+                     ".github/workflows/preview.yml", ".github/actions/playwright/action.yml", "GLOSSARY.md", ".gitattributes", ".claude/settings.json", ".claude/hooks/guard.py", "CLAUDE.md"])
 
 # ---- allowlist: only listed paths, game CLAUDE.md renamed, docs and infra never
 tmp = Path(tempfile.mkdtemp(prefix="split-test-"))
@@ -58,7 +58,7 @@ if os.name != "nt":
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf): rc = E.dry_run(infra)
 txt = buf.getvalue()
-assert rc == 0 and "13 paths" in txt and "verify: ok" in txt and "talents" not in txt and "game rules" not in txt, txt
+assert rc == 0 and "14 paths" in txt and "verify: ok" in txt and "talents" not in txt and "game rules" not in txt, txt
 print("ok dry run")
 
 # ---- verify: fails closed, prints path + count, never the matched text

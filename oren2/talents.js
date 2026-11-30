@@ -134,7 +134,8 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
   const asked=new Set(dayQ(o.id));/* #732 the engine's due item is not asked again today while the bank has others */
   const gen=()=>{const q=o.gen(qs.length);if(!pb||q.bank||q.key==null)return q;const c=[q];for(let j=0;j<24;j++){const x=o.gen(qs.length);if(x.key!=null&&!c.some(y=>y.key===x.key))c.push(x);}
     try{const fr=c.filter(x=>!seen.has(x.key)),nw=fr.filter(x=>!asked.has(x.key));const r=LN.pickItem(pb,(nw.length?nw:fr).map(x=>({k:x.key})));const x=r&&c.find(y=>y.key===r.item.k);if(x)return Object.assign(x,{bank:pb});}catch(e){}return q;};
-  const nQ=o.n;while(qs.length<nQ&&t++<400){const q=gen();const k=q.key||(q.pr+'|'+q.ans);if(seen.has(k)||(asked.has(k)&&t<300))continue;seen.add(k);qs.push(fit(q));}
+  /* #1000 the parent's-words questions (keys own-*) come back every round: they are never skipped as 'asked today', so they do not use up the tries of the others */
+  const nQ=o.n;while(qs.length<nQ&&t++<400){const q=gen();const k=q.key||(q.pr+'|'+q.ans);if(seen.has(k)||(asked.has(k)&&t<300&&!/^own-/.test(k)))continue;seen.add(k);qs.push(fit(q));}
   let i=0,err=0,gems=0,lock=false,tries=0,HB=null;
   /* #681 hero challenge (friend.js HERO): fast = right answers in a row on the first try in under 8 s; hero 0 not yet, 1 asked, 2 playing, 3 over; once per mission */
   let fast=0,hero=0,hLeft=0,hok=0,hn=0,lv0=lv;const HR=()=>window.FRIEND&&window.FRIEND.HERO&&(window.__hero===true||(window.__hero!==false&&!navigator.webdriver))?window.FRIEND.HERO:null;/* off in automated browsers (suites answer fast) unless a test sets __hero=true */
@@ -232,7 +233,6 @@ function dailyEnsure(){const s=S();if(s.daily&&s.daily.d===today()){const d=s.da
 function dailyMark(id){const c=S().daily;if(c&&c.d===today()){const j=c.t.indexOf(id);if(j>=0)c.done[j]=1;}const d=dailyEnsure();(d.q=d.q||[]).includes(id)||d.q.push(id);/* #634 #811 q = missions not to offer again today: played (also outside the path) or quit fast */const i=d.t.indexOf(id);if(i>=0&&!d.done[i]){d.done[i]=1;}}
 O.on('levelDone',(lv)=>{if(!lv||lv.type==='train')return;S().last={id:'math',d:today()};const d=dailyEnsure();const i=d.t.findIndex((x,k)=>x==='math'&&!d.done[k]);if(i>=0){d.done[i]=1;O.persist();}});
 /* ---------- map integration ---------- */
-O.on('map',m=>{const rs=m.querySelector('.reset');if(rs)rs.remove();if(window.TAL_noHome)return;m.querySelectorAll('.hello,.statline').forEach(e=>e.remove());/* #1002 the journey keeps its kingdom tool (the only way into the kingdom once a daily path exists); the hero is one tap inside the kingdom (.kmine) */m.querySelectorAll('.topbar .tool').forEach(t=>{if(/הַגִּבּוֹר שֶׁלִּי/.test(t.textContent))t.remove();});});
 O.on('kingdomScene',sc=>{if(!window.TAL_noHome&&!sc.querySelector('.kmine')){const r=h('div','kmine');const a=h('button','tool',`<span class="ti">${O.AV()}</span><span>הַגִּבּוֹר שֶׁלִּי</span>`);a.onclick=()=>O.studio(false,O.kingdom);r.append(a);sc.prepend(r);}const s=S();if(s.kpic!=null&&s.art[s.kpic]){const f=h('div','kpic',artSVG(s.art[s.kpic]));(sc.querySelector('.kmine')||sc).appendChild(f);}});
 
 /* ---------- time tracking (body breaks, meals and topic switching live in health.js) ---------- */
@@ -1033,10 +1033,6 @@ Object.values(ACT).forEach(a=>{const r=a.run;a.run=back=>{const s=T.S();s.last={
 /* #426: no badges any more (only stars + gems); an old save keeps its s.bdg, nothing reads it */
 function toast(html){if(parentOn||!$('#sPar').hidden)return;document.querySelectorAll('.toast').forEach(x=>x.remove());const t=h('div','toast',html);document.body.appendChild(t);sfx.star(1);setTimeout(()=>t.classList.add('out'),D(2400));setTimeout(()=>t.remove(),D(2900));}
 /* ---------- message from the parents ---------- */
-O.on('map',m=>{const st=SET();
-  /* hide math worlds the parent switched off */
-  const cards=m.querySelectorAll('.worlds > .wcard2');O.WORLDS.forEach((w,i)=>{if(st.offW[w.id]&&cards[i])cards[i].hidden=true;});
-});
 /* ---------- start screen: choose user ---------- */
 (()=>{const sb=$('#btnStart');if(!sb)return;const u=h('div','users');
   sb.className='ucard kid';sb.innerHTML=`<span class="ua bob">${O.AV()}</span><b>{{KID_NAME_NIKUD}}</b><small>יוֹצְאִים לַדֶּרֶךְ!</small>`;
@@ -1063,15 +1059,22 @@ const fmtMin=sec=>{const m=Math.round(sec/60);return m<60?m+' דק׳':(m/60).toF
 function lastDays(n){const out=[];const d=new Date();for(let i=n-1;i>=0;i--){const x=new Date(d);x.setDate(d.getDate()-i);const k=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');out.push([k,x]);}return out;}
 /* #359: the main view is one day (what he did, live · the plan ahead · strong / weak); everything else is behind one "הגדרות ועוד" entry, in closed sections */
 const MORE=[['time','⏱️ זמן משחק והגבלה'],['rem','⏰ תזכורת והודעה {{KID_NAME|ל}}'],['tmpl','🗓️ התבנית לכל יום'],['know','🧭 מה {{KID_NAME}} כבר יודע'],['learn','🛤️ המסלול של {{KID_NAME}} — הבא בתור'],['full','📈 פירוט מלא'],['iss','⚠️ תקלות'],['voice','🔊 קול — בדיקה ובחירה'],['try','🎮 לשחק כהורה (ניסיון)'],['parts','🧩 להפעיל / לכבות חלקים'],['health','🥤 הפסקות וארוחות'],['read','📖 עזרה בקריאה'],['words','💬 מילים מהחיים של {{KID_NAME}}'],['skip','⏭️ דילוג {{KID_NAME|ל}}'],['prog','⏭️ דילוג, איפוס ויהלומים'],['perm','🎤 הרשאות'],['set','🔑 סיסמה וגיבוי'],['map','🗺️ מפת התוכן']];
-/* #683: a few words from his own life (people, pet, favourite food), typed once by the parent. Private: they live only in set.words of the family save (never in page text, logs, or any request to the voice service in this slice; the reading tasks use them in the next slice). Delete removes them here and in the family copy. */
-const WORDS_N=5,WORDS_LEN=24;
+/* #683: a few words from his own life (people, pet, favourite food), typed once by the parent. Private: they live only in set.words of the family save (never in page text, logs or the repo). Delete removes them here and in the family copy. */
+const WORDS_N=5,WORDS_LEN=40;
+/* #1000 the reading tasks ("read a sentence") use these words (read-bank2.js, T.ownWords); each word has a 🔊: the parent hears how the voice reads it and fixes the nikud by typing it in the field.
+   Only that one word goes to the voice service, exactly as typed with its nikud (core fullSpell keep: the kid's questions send it the same way), and only when he taps 🔊
+   (the owner's OK, #1000). The words are in input values only: page text goes into problem reports. */
+window.TAL.ownWords=()=>{const w=RSET().words;return w&&typeof w==='object'?w:null;};
 function wordsTab(box){const st=RSET(),w=st.words||{};
-  const d=h('div','pdwords','<div class="pnote">אפשר למלא רק מה שרוצים. המילים נשמרות רק במידע המשפחתי הפרטי שלכם.</div>');box.appendChild(d);
-  const mk=(lbl,v)=>{const l=h('label','pdwl',`<span>${lbl}</span>`);const i=document.createElement('input');i.type='text';i.className='pgin';i.maxLength=WORDS_LEN*WORDS_N+WORDS_N*2;i.dir='rtl';i.autocomplete='off';i.value=v||'';i.setAttribute('aria-label',lbl);l.appendChild(i);d.appendChild(l);return i;};
-  const iN=mk('שמות של אנשים קרובים (עם פסיק ביניהם)',(w.n||[]).join(', ')),iP=mk('חיית מחמד',w.p),iF=mk('אוכל אהוב',w.f);
+  const d=h('div','pdwords','<div class="pnote">אפשר למלא רק מה שרוצים. המילים נשמרות רק במידע המשפחתי הפרטי שלכם, ומופיעות במשימות הקריאה.</div><div class="pnote">לחצו על 🔊 כדי לשמוע איך המשחק יקרא את המילה. לא נשמע נכון? הוסיפו ניקוד (או ו/י) במילה, לחצו שוב על 🔊 ושמרו.</div>');box.appendChild(d);
   const clean=x=>String(x||'').replace(/\s+/g,' ').trim().slice(0,WORDS_LEN);
+  const mk=(lbl,v)=>{const l=h('label','pdwl',`<span>${lbl}</span>`);const r=h('span','pdwr');const i=document.createElement('input');i.type='text';i.className='pgin';i.maxLength=WORDS_LEN;i.dir='rtl';i.autocomplete='off';i.value=v||'';i.setAttribute('aria-label',lbl);
+    const b=h('button','pchip pdhear','🔊');b.type='button';b.setAttribute('aria-label','שמיעה');b.onclick=e=>{e.preventDefault();const t=clean(i.value);if(!t)return;try{O.hush&&O.hush();}catch(x){}O.say(t,'he',false,'',[t]);};/* [t]: sent as typed, with its nikud (also before 💾) */
+    r.append(i,b);l.appendChild(r);d.appendChild(l);return i;};
+  const nm=(w.n||[]).slice(0,WORDS_N),iN=nm.map(x=>mk('שם של אדם קרוב',x));if(nm.length<WORDS_N)iN.push(mk('שם של אדם קרוב',''));
+  const iP=mk('חיית מחמד',w.p),iF=mk('אוכל אהוב',w.f);
   const row=h('div','popt');const sv=h('button','pchip on','💾 שמירה');
-  sv.onclick=()=>{const n=iN.value.split(/[,،]/).map(clean).filter(Boolean).slice(0,WORDS_N),p=clean(iP.value),f=clean(iF.value);const o={};if(n.length)o.n=n;if(p)o.p=p;if(f)o.f=f;
+  sv.onclick=()=>{const n=iN.map(i=>clean(i.value)).filter(Boolean).slice(0,WORDS_N),p=clean(iP.value),f=clean(iF.value);const o={};if(n.length)o.n=n;if(p)o.p=p;if(f)o.f=f;
     if(Object.keys(o).length)st.words=o;else delete st.words;O.persist();sfx.yes(1);panel('words');};
   row.appendChild(sv);
   if(st.words){const x=h('button','pchip bad','🗑️ למחוק את כל המילים');let arm=0;x.onclick=()=>{if(Date.now()-arm>3000){arm=Date.now();x.textContent='בטוחים? לחצו שוב';x.classList.add('arm');return;}
@@ -1107,10 +1110,10 @@ function nowTop(el){const DL=window.DAYLOG,PD=window.PDAY;el.innerHTML=DL?DL.now
   const st=O.famStale&&O.famStale();if(st){const d=new Date(st);el.appendChild(h('div','dlnow pdstale',`אין עדכון מהמשחק מאז ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`));}
   const left=T.limLeft();if(!DL||!DL.playing()||(left&&left.min<=0))return;
   const row=el.querySelector('.dlnow:not(.pdstale)')||el;const nw=(O.realSave.now||{}).id;
-  /* #614: נשלח… → דולג ✓ (his device left the activity), or "המשחק לא קיבל עדיין" after 30 s; while it waits the panel pulls every 5 s */
+  /* #614: נשלח… → דולג ✓ (his device left the activity), or "המשחק לא קיבל עדיין" after 30 s; while it waits the panel pulls every 5 s, every 30 s once it says "לא קיבל עדיין" (#1430) */
   if(PD&&nw){const st=PD.nowState&&PD.nowState();
     if(st&&st.s!=='done'){const b=h('button','pchip pdskipwait',st.s==='late'?'⏭ המשחק לא קיבל עדיין · בטל':'⏭ נשלח… בטל');b.onclick=()=>{PD.undo(st.c.i);nowTop(el);};row.appendChild(b);
-      clearTimeout(nowPull);nowPull=setTimeout(()=>{if(el.isConnected)parPull();},window.__parPull||5000);}
+      clearTimeout(nowPull);nowPull=setTimeout(()=>{if(el.isConnected)parPull();},st.s==='late'?(window.__parPullLate||30000):(window.__parPull||5000));}
     else{if(st)row.appendChild(h('span','pchip pdskipped','דולג ✓'));if(!st||st.c.a!==nw){const b=h('button','pchip pdskipnow','⏭ דלג עכשיו');b.onclick=()=>{PD.send('now',nw);sfx.yes&&sfx.yes(1);nowTop(el);};row.appendChild(b);}}}
   const b=h('button','pchip bad','⏹ לעצור עכשיו');b.onclick=()=>{stopNow();sfx.yes&&sfx.yes(1);nowTop(el);};row.appendChild(b);}
 /* while the parent panel is open: pull the family save every 30 s so the day view follows the kid live, also from another house;
@@ -1300,7 +1303,8 @@ function voiceTab(box){const st=SET();const g=(window.__gv||{}).ok;
     box2.appendChild(h('div','pnote','מה לא נשמע טוב? מקישים על המילה (או המילים):'));const picked=new Set(),line=h('div','vsample');
     c.t.split(/([\u0590-\u05FFA-Za-z]+)/).forEach(x=>{if(/^[\u0590-\u05FFA-Za-z]+$/.test(x)){const w=h('button','pchip vword',x);w.onclick=()=>{picked.has(x)?picked.delete(x):picked.add(x);w.classList.toggle('on');};line.appendChild(w);}else if(x)line.appendChild(document.createTextNode(x));});
     box2.appendChild(line);const send=h('button','bigbtn sm','✓ <span>שליחה</span>');
-    send.onclick=()=>{const m=[{t:c.t,v:c.v,r:c.r,ok:false,w:[...picked]}];send.disabled=true;
+    /* #1000 the parent's own words are shown here as they are, and become ▫ only in what is sent */
+    send.onclick=()=>{const sc=x=>O.ownScrub?O.ownScrub(x):x;const m=[{t:sc(c.t),v:c.v,r:c.r,ok:false,w:[...picked].map(sc)}];send.disabled=true;
       fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{box2.innerHTML='';box2.appendChild(h('div','pnote',r.ok?'נשלח, תודה. הקול יתוקן בבדיקה הבאה.':'לא הצלחנו לשלוח. אפשר לנסות שוב.'));}).catch(()=>{send.disabled=false;});};
     box2.appendChild(send);};
   vc.appendChild(h('div','btnrow')).appendChild(bad);}
@@ -1664,7 +1668,6 @@ O.on('screen',id=>{if(id==='sHome')later(()=>{if($('#sHome').hidden||!$('#ov').h
   const b=$('#sHome .bigbtn.huge');if(b)coach(b,b.classList.contains('gold')?'כָּאן רוֹאִים אֵיךְ נִגְמַר הַסִּפּוּר!':'הַכַּפְתּוֹר הַגָּדוֹל מַמְשִׁיךְ בַּשְּׁבִיל!','home',1);});});
 O.on('hub',s=>later(()=>{const b=s.querySelector('.gdoor');if(b)intro('i-city',b,'זֹאת עִיר הַכִּשְׁרוֹנוֹת! כָּאן קוֹרְאִים, חוֹקְרִים, יוֹצְרִים וְנִרְגָּעִים. בְּחַר דֶּלֶת!',()=>coach(b,'בְּחַר דֶּלֶת — וּבוֹא נְשַׂחֵק!','hub',2));}));
 O.on('group',s=>later(()=>{const b=s.querySelector('.bld:not(.lockb)');if(b)coach(b,'לְחַץ עַל בִּנְיָן כְּדֵי לְהִכָּנֵס','group',2);}));
-O.on('map',m=>later(()=>{const b=m.querySelector('.jnext')||m.querySelector('.worlds .wcard2:not(.locked):not([hidden])');if(b&&!$('#sMap').hidden)intro('i-map',b,'זֶה הַמַּסָּע! בְּכָל עוֹלָם יֵשׁ חֶשְׁבּוֹן וְחָבֵר שֶׁצָּרִיךְ עֶזְרָה. אוֹסְפִים כּוֹכָבִים וּמַצִּילִים אוֹתוֹ!',()=>coach(b,'לְחַץ עַל עוֹלָם כְּדֵי לְהַתְחִיל אֶת הַמַּסָּע','map',2));}));
 O.on('kingdomScene',sc=>later(()=>{const b=sc.querySelector('.bwgrid');if(b&&!$('#sKing').hidden&&$('#ov').hidden)intro('i-king',b,'זֹאת הַמַּמְלָכָה שֶׁלְּךָ! בַּיַּהֲלוֹמִים בּוֹנִים, וְהַכּוֹכָבִים פּוֹתְחִים קֻבִּיּוֹת חֲדָשׁוֹת.');}));
 O.on('synced',()=>{if(!$('#sHome').hidden&&$('#ov').hidden&&!document.querySelector('.tour'))O.quiet(home);});/* #617: a change from another device redraws home silently */
 /* a home button that is always in the same place */

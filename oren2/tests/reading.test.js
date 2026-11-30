@@ -92,6 +92,7 @@ const STUB = () => {
   // 8. the parent's reading setting is "עזרה בקריאה" (#613, tests/readhelp.test.js); the sentence level still moves by itself
   ok('no JS errors', !errs.length, errs.slice(0, 3).join(' | '));
   await stories(b);
+  await ownWords(b);
   L.finish('reading', res); await b.close();
 })();
 
@@ -280,4 +281,74 @@ async function words420(p, run) {
   const src = require('fs').readFileSync(require('path').join(__dirname, '../cf/tools/pregen.js'), 'utf8');
   ok('#420 pregen: card words, title, question and all story words', !pg.miss.length && pg.title && pg.heard && pg.word && pg.n > 500 && /storyWordList\(\)/.test(src), JSON.stringify(pg).slice(0, 300));
   await p.evaluate(() => window.LEARN.setNow(null));
+}
+
+
+/* ---------- #1000 the parent's own words (invented here) in "read a sentence"; private: never in the logs the game sends ---------- */
+async function ownWords(b) { 
+  const W = { n: ['בּוּבּוּלָה', 'קִיקִי'], p: 'נִמְרוֹדוֹן', f: 'חֲמוּצִים' }, bare = x => x.replace(/[֑-ׇ]/g, '');
+  const ctx = await b.newContext(L.VIEWPORT); await ctx.addInitScript(() => { window.__fast = true; window.__noFamily = true; });
+  const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message)); await p.goto(L.URL); await p.evaluate(() => localStorage.clear()); await p.reload(); await L.noCoach(p);
+  await p.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.persist(); });
+  /* a big pool and an empty 'asked today' list (the quiz skips what was asked today; test rounds must not run out of fresh sentences) */
+  const fresh = async () => { await p.evaluate(() => { try { localStorage.removeItem('oren-dayq'); } catch (e) {} }); await p.reload(); await L.noCoach(p); await p.evaluate(() => { window.READBANK2.levelHook = sk => sk === 'sent' ? 5 : 0; }); };
+  await fresh();
+  const round = () => p.evaluate(() => { window.__rb2run.sent(() => {}); return window.__quiz.keys; });
+  const rounds = async n => { const o = []; for (let k = 0; k < n; k++) o.push(await round()); return o; };
+  // no words: the bank is as before (no own question at all, five questions)
+  const none = await rounds(3);
+  ok('#1000 no words: no question of the parent\'s words, five questions every round', none.every(ks => ks.length === 5 && !ks.some(k => /^own-/.test(k))), JSON.stringify(none.find(ks => ks.length !== 5 || ks.some(k => /^own-/.test(k)))));
+  // words: questions 2 and 4 use them, the rest are the bank
+  await p.evaluate(w => { window.OREN.realSave.set = window.OREN.realSave.set || {}; window.OREN.realSave.set.words = w; window.OREN.persist(); }, W);
+  await fresh(); const own = await rounds(3);
+  ok('#1000 with words: still five questions, only the 2nd and 4th are the parent\'s words (different kinds), the rest are the bank', own.every(ks => ks.length === 5 && ks.every((k, i) => /^own-/.test(k) === (i === 1 || i === 3)) && new Set(ks).size === 5), JSON.stringify(own.find(ks => !(ks.length === 5 && ks.every((k, i) => /^own-/.test(k) === (i === 1 || i === 3)) && new Set(ks).size === 5))));
+  // second and third round of the same day (keys 'asked today' by now): the own questions are still there
+  await p.evaluate(() => { try { localStorage.removeItem('oren-dayq'); } catch (e) {} });
+  const two = []; for (let k = 0; k < 3; k++) { await p.evaluate(() => { window.__rb2run.sent(() => {}); }); await L.sleep(150); two.push(await p.evaluate(() => window.__quiz.keys.slice())); await p.evaluate(() => { const Q = window.__quiz; try { for (let j = 0; j < 5; j++) { Q.wrap.querySelector('.chs').children[Q.ans].click(); } } catch (e) {} }); await L.sleep(100); }
+  ok('#1000 several rounds on the same day (own questions already asked today): the 2nd and 4th are still the parent\'s words', two.every(ks => ks.length === 5 && ks.every((k, i) => /^own-/.test(k) === (i === 1 || i === 3))), JSON.stringify(two));
+  // #634 kept: own questions asked today use no extra tries of the round (300 tries turned the no-repeat-today check off for the bank questions)
+  await fresh(); await p.evaluate(() => { window.__rb2run.sent(() => {}); }); await L.sleep(100);/* a reload: the bank 'holds' each sentence it picked for 20 min, and the rounds above used up the level's pool */
+  for (let k = 1; k <= 3; k++) { await p.evaluate(() => { const Q = window.__quiz; Q.wrap.querySelector('.chs').children[Q.ans].click(); }); await p.waitForFunction(k => window.__quiz.i === k, k, { timeout: 8000 }).catch(() => {}); await L.sleep(80); }
+  const tries = await p.evaluate(() => { const T = window.TAL, q0 = T.quiz; let n = 0; T.quiz = o => { const g = o.gen; o.gen = i => { n++; return g(i); }; return q0(o); };
+    try { window.__rb2run.sent(() => {}); } finally { T.quiz = q0; } return { n, own: window.__quiz.keys.filter(k => /^own-/.test(k)).length }; });
+  ok('#1000 own questions asked today use no extra tries: the bank questions keep the no-repeat-today check (#634)', tries.n < 60 && tries.own === 2, JSON.stringify(tries));
+  // the question shows the word as typed (with its nikud) and the right answer is the word; the wrong ones are common words, never another private word
+  await fresh(); await p.evaluate(() => { window.__rb2run.sent(() => {}); }); await L.sleep(250);
+  await p.evaluate(() => { const Q = window.__quiz; Q.wrap.querySelector('.chs').children[Q.ans].click(); });
+  await p.waitForFunction(() => window.__quiz.i === 1, null, { timeout: 8000 }).catch(() => {}); await L.sleep(200);
+  const shown = await p.evaluate(() => { const Q = window.__quiz, w = Q.wrap; return { i: Q.i, key: Q.keys[Q.i], sent: (w.querySelector('.sent') || {}).textContent || '', opts: [...w.querySelectorAll('.chs .chb')].map(x => x.textContent.trim()), ans: Q.ans }; });
+  const mine = [...W.n, W.p, W.f];
+  ok('#1000 the 2nd question shows the sentence with the word as typed; the right answer is that word, the wrong ones are common words', shown.i === 1 && /^own-/.test(shown.key) && mine.some(x => shown.sent.includes(x)) && mine.includes(shown.opts[shown.ans]) && shown.opts.filter((o, k) => k !== shown.ans).every(o => !mine.includes(o)) && shown.opts.length === 3, JSON.stringify(shown));
+  ok('#1000 the sentence builder: the typed word is the right answer, two common wrong answers, the word is in the sentence', await p.evaluate(w => { const r = window.READBANK2.ownSents(w); return r.length === 3 && r.every(x => x.t.includes(x.a) && x.ds.length === 2 && !x.ds.includes(x.a)) && r.find(x => x.kind === 'f').a === w.f && r.find(x => x.kind === 'p').a === w.p && w.n.includes(r.find(x => x.kind === 'n').a); }, W));
+  // #1000 tester: the kid hears his parent's word as typed (with the nikud the parent fixed): the same text the parent's 🔊 sends; the rest of the sentence, and any
+  // other word, as always (full spelling). The real voice path, with the audio player faked.
+  const heard = await p.evaluate(async w => { const O = window.OREN, A0 = window.Audio, got = [], FS = window.__fullSpell;
+    window.Audio = function (u) { const a = this; a.src = u; if (/^\/api\/tts\?/.test(u || '')) got.push(new URL(u, 'https://x.invalid').searchParams.get('t')); a.pause = () => { a.stop = 1; };
+      a.play = () => { setTimeout(() => { if (a.stop) return; a.onplay && a.onplay(); a.onplaying && a.onplaying(); setTimeout(() => { if (!a.stop && a.onended) a.onended(); }, 5); }, 5); return Promise.resolve(); }; };
+    const other = w.p.replace('נִ', 'נַ'), C = [['יֵשׁ לִי ' + w.p + '.', FS('יֵשׁ לִי') + ' ' + w.p.normalize('NFC') + '.'], [w.p, w.p.normalize('NFC')], ['יֵשׁ לִי ' + other + '.', FS('יֵשׁ לִי ' + other + '.')], ['אֲנִי אוֹהֵב לֶחֶם.', FS('אֲנִי אוֹהֵב לֶחֶם.')]];
+    window.__fast = false; window.__gv.ok = true; const out = [];
+    try { for (const [t, want] of C) { O.hush(); O.say(t); let k = 0; while (k++ < 80 && !got.includes(want)) await new Promise(r => setTimeout(r, 25)); out.push({ want, ok: got.includes(want) }); } }
+    finally { O.hush(); window.Audio = A0; window.__fast = true; window.__gv.ok = false; }
+    return { out, got, nik: /[֑-ׇ]/.test(C[2][1] + C[3][1]) }; }, W);
+  ok('#1000 the game voice gets the parent\'s word exactly as typed (with its nikud), in a sentence and alone; another spelling of it and the bank go as before (no nikud)', heard.out.every(x => x.ok) && !heard.nik && heard.out[0].want !== heard.out[2].want, JSON.stringify(heard));
+  // privacy: the problem report text, the voice stats and the bad-voice mark never carry a word
+  const leak = await p.evaluate(w => { const O = window.OREN; const all = [...w.n, w.p, w.f]; const page = all.map(x => 'יֵשׁ לִי ' + x + '.').join(' ') + ' ' + all.map(x => 'ל' + x).join(' ') + ' ' + all.map(x => 'וְשֶׁהַ' + x).join(' ');
+    const u = new SpeechSynthesisUtterance('אֲנִי אוֹהֵב ' + w.f + '.'); u.lang = 'he-IL'; try { speechSynthesis.speak(u); } catch (e) {} try { speechSynthesis.cancel(); } catch (e) {}
+    return { scrub: O.ownScrub(page), stats: JSON.stringify(window.__vs.ev), ctl: O.ownScrub('שלום עולם, כלב וחתול') }; }, W);
+  ok('#1000 ownScrub hides every word (with nikud, with a prefix letter) and leaves other text alone', ![...W.n, W.p, W.f].some(x => leak.scrub.includes(bare(x)) || leak.scrub.includes(x)) && /▫/.test(leak.scrub) && leak.ctl === 'שלום עולם, כלב וחתול', leak.scrub);
+  ok('#1000 the voice stats event of a browser-voice sentence has no word', !leak.stats.includes(bare(W.f)) && !leak.stats.includes(W.f) && /▫/.test(leak.stats), leak.stats.slice(0, 200));
+  // an entry of two words or with a hyphen (the sentence builder takes it): every part is hidden, in the scrub and in the voice stats
+  const W2 = { n: ['זוּזִי פּוּפִּי', 'לוּלוּ-בֶּלָה'], p: W.p }, parts = ['זוּזִי', 'פּוּפִּי', 'לוּלוּ', 'בֶּלָה'];
+  const multi = await p.evaluate(w => { const O = window.OREN; O.realSave.set.words = w; O.persist();
+    const S = w.n.map(n => window.READBANK2.ownSents({ n: [n] }).find(x => x.kind === 'n'));
+    const page = S.map(x => x && x.t).join(' ') + ' ' + w.n.map(n => 'וְל' + n).join(' ');
+    window.__vs.ev.length = 0; const u = new SpeechSynthesisUtterance(S[0] ? S[0].t : ''); u.lang = 'he-IL'; try { speechSynthesis.speak(u); } catch (e) {} try { speechSynthesis.cancel(); } catch (e) {}
+    return { built: S.every(x => x && w.n.includes(x.a)), scrub: O.ownScrub(page), stats: JSON.stringify(window.__vs.ev) }; }, W2);
+  const leaks = s => parts.filter(x => s.includes(x) || s.includes(bare(x)));
+  ok('#1000 a two-word or hyphenated name: the sentence builder takes it, and every part of it is hidden (scrub and voice stats)', multi.built && !leaks(multi.scrub).length && /^▫ ▫ וַאֲנִי מְשַׂחֲקִים\. ▫-▫ וַאֲנִי/.test(multi.scrub) && !leaks(multi.stats).length && /▫ ▫/.test(multi.stats), multi.scrub + ' | ' + multi.stats.slice(0, 200));
+  // delete: the next round is the bank again
+  await p.evaluate(() => { delete window.OREN.realSave.set.words; window.OREN.persist(); });
+  await fresh(); const gone = await rounds(2);
+  ok('#1000 after the words are deleted no question uses them', gone.every(ks => !ks.some(k => /^own-/.test(k))));
+  ok('#1000 no JS errors', !errs.length, errs.slice(0, 3).join(' | ')); await ctx.close();
 }

@@ -108,7 +108,7 @@ const JPG = 'data:image/jpeg;base64,' + Buffer.alloc(900, 7).toString('base64');
       O.showMap(); await new Promise(r => setTimeout(r, 300)); out.map = S.allowed();
       O.setScreen('sPar', 'valley', () => {}); out.par = S.allowed(); const n0 = S.stat().skip.priv | 0; S.shoot({ i: 9001 }, 0); out.parSkip = (S.stat().skip.priv | 0) === n0 + 1;
       O.showMap(); const ov = document.getElementById('ov'); ov.hidden = false; ov.innerHTML = '<div class="card plog"><h2>PIN</h2><input type="password"></div>'; out.pin = S.allowed(); ov.hidden = true; ov.innerHTML = '';
-      const inp = document.createElement('input'); document.getElementById('sMap').appendChild(inp); out.typed = S.allowed(); inp.remove();
+      const inp = document.createElement('input'); document.getElementById('sWorld').appendChild(inp); out.typed = S.allowed(); inp.remove();
       window.OREN.parentPlay(true); out.pplay = S.allowed(); window.OREN.parentPlay(false); O.showMap(); out.back = S.allowed(); return out; });
     ok('privacy: kid screens allowed; parent panel, PIN/login, typed text and parent play never', r.map && !r.par && r.parSkip && !r.pin && !r.typed && !r.pplay && r.back, JSON.stringify(r)); }
   // the six moments, each linked to its event
@@ -147,6 +147,26 @@ const JPG = 'data:image/jpeg;base64,' + Buffer.alloc(900, 7).toString('base64');
     ok('cap: at most 30 per session on the device', r.cap, JSON.stringify(r));
     await ctx.setOffline(true); const off = await p.evaluate(async () => { const S = window.SHOTS, n0 = S.stat().skip.off | 0; S.shoot({ i: 9300 }, 0); await new Promise(r => setTimeout(r, 300)); return (S.stat().skip.off | 0) === n0 + 1 && !S.take().some(x => x.i === 9300); });
     await ctx.setOffline(false); ok('offline: no capture', off); }
+  // #1000 a question with the parent's own words (invented here) is never captured: two wrong answers on question 2 of "read a sentence" queue no shot
+  { await p.waitForFunction(() => window.SHOTS.stat().pend === 0, null, { timeout: 9000 }).catch(() => {});
+    const r = await p.evaluate(async () => { const O = window.OREN, S = window.SHOTS, w = ms => new Promise(r => setTimeout(r, ms)), out = {};
+      const settle = async () => { for (let k = 0; k < 100 && S.stat().pend; k++) await w(100); };
+      window.__idleMs = 1e9; S._set({ jank: 0, wrong: 0 }); /* no 30 s-silence moment from this round; the busy check has its own test above */
+      const s = O.realSave; s.set = s.set || {}; s.set.words = { n: ['בּוּבּוּלָה'], p: 'נִמְרוֹדוֹן', f: 'חֲמוּצִים' }; O.persist();
+      try { localStorage.removeItem('oren-dayq'); } catch (e) {}
+      window.__rb2run.sent(() => {}); await w(300); const Q = window.__quiz;
+      out.q1 = { key: Q.keys[0], own: !!Q.wrap.querySelector('[data-own]'), allowed: S.allowed() };
+      Q.wrap.querySelector('.chs').children[Q.ans].click();
+      for (let k = 0; k < 100 && Q.i !== 1; k++) await w(100); await w(200);
+      out.q2 = { i: Q.i, key: Q.keys[Q.i], own: !!Q.wrap.querySelector('[data-own]'), allowed: S.allowed() };
+      await settle(); S._set({ q: [] }); const n0 = S.stat().n, p0 = S.stat().skip.priv | 0;
+      const wrong = () => { const b = [...Q.wrap.querySelectorAll('.chs .chb')].find((x, k) => k !== Q.ans && !x.disabled); if (b) b.click(); };
+      wrong(); await w(100); wrong(); await w(600); await settle();
+      out.shots = S.stat().n - n0; out.priv = (S.stat().skip.priv | 0) - p0; out.queued = S.take().length;
+      for (let k = 0; k < 50 && Q.i < 2; k++) await w(100);
+      delete s.set.words; O.persist(); O.showMap(); S._set({ jank: 150, wrong: 0 }); window.__idleMs = 2500; return out; });
+    ok('#1000 privacy: two wrong answers on an own-words question (question 2) queue no screenshot; the bank question before it is allowed',
+      r.q1.allowed && !r.q1.own && !/^own-/.test(r.q1.key) && r.q2.i === 1 && /^own-/.test(r.q2.key) && r.q2.own && !r.q2.allowed && r.priv >= 1 && r.shots === 0 && r.queued === 0, JSON.stringify(r)); }
   // the Playwright story: play 3 questions with 2 wrong in a row, then the session page shows the timeline with those screenshots
   { await p.waitForFunction(() => window.SHOTS.stat().pend === 0, null, { timeout: 9000 }).catch(() => {}); await flush(); D1.db.exec('DELETE FROM evlog'); await p.evaluate(() => { window.SHOTS._set({ q: [], n: 0, jank: 0 }); });
     const EVW = s => WR.test(s) && /evlog/.test(s); const w0 = D1.log.filter(EVW).length, p0 = posts; // busy check off: a loaded CI box must not skip the moments here (tested above)

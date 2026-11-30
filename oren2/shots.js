@@ -3,12 +3,12 @@
    in a row, help used, a popup, an error, and 30 s with no answer. Each is linked to the event that caused it (its event id i, within
    the session sid) and rides in the next /api/log batch (no extra send, no retry). No library: the visible kid screen is cloned into an
    SVG foreignObject and drawn on a canvas.
-   Privacy: only the kid game screens; never the parent panel, the parent login/PIN, parent play, or any input/typed text.
+   Privacy: only the kid game screens; never the parent panel, the parent login/PIN, parent play, any input/typed text, or a question with the parent's own words ([data-own], #1000).
    Never slows play: taken when the browser is idle, skipped when the frame is busy (a long task in the last 2 s, no idle time within
    3 s, or a frame over 150 ms just before), on a slow device, offline, or without a family id (nothing would be sent). At most 30 per page session; at most 8 wait unsent
    (oldest dropped). The server keeps at most 30 per session and 100 per day (oldest dropped) for 14 days. */
 (()=>{const W=window,O=W.OREN;if(!O||!O.track)return;
-const KID=['sHome','sMap','sWorld','sLearn','sPlay','sKing','sStudio','sTable','sFinal','sTal'];
+const KID=['sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTable','sFinal','sTal'];
 const S={n:0,cap:30,max:8,q:[],w:480,kb:40,jank:150,lastLong:0,lastT:0,wrong:0,idleT:0,skip:{},pend:0};
 const vis=el=>!!el&&!el.hidden&&el.getClientRects().length>0&&getComputedStyle(el).visibility!=='hidden';
 const curScreen=()=>{const x=[...document.querySelectorAll('#screens > .screen')].find(s=>!s.hidden);return x?x.id:'';};
@@ -16,6 +16,7 @@ const curScreen=()=>{const x=[...document.querySelectorAll('#screens > .screen')
 function allowed(){try{if(O.isParentPlay)return false;const b=document.body;if(!b||b.classList.contains('inpar'))return false;
   if(KID.indexOf(curScreen())<0)return false;const par=document.getElementById('sPar');if(vis(par))return false;
   for(const el of document.querySelectorAll('.plog,input:not([type=hidden]):not([type=range]):not([type=checkbox]):not([type=radio]),textarea,select,[contenteditable]:not([contenteditable=false])'))if(vis(el))return false;
+  for(const el of document.querySelectorAll('[data-own]'))if(vis(el))return false;/* #1000 a question with the parent's own words is on screen */
   return true;}catch(e){return false;}}
 const slow=()=>(navigator.hardwareConcurrency||4)<=2||(navigator.deviceMemory||4)<1;
 const busy=()=>S.jank>0&&S.lastLong>0&&performance.now()-S.lastLong<2000;/* performance clock: the game may speed up Date in tests */

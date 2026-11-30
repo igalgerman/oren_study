@@ -532,8 +532,7 @@ body.act #gemc,body.act #btnHome,body.act .hud-mid .chip,body.act .tpill{display
       <div class="note" id="voiceNote" hidden>לא נמצא קול בעברית בדפדפן הזה. במחשב: פתחו ב-Edge</div>
     </section>
     <section class="screen" id="sHome" hidden></section>
-    <section class="screen" id="sMap" hidden></section>
-    <section class="screen" id="sWorld" hidden></section>
+        <section class="screen" id="sWorld" hidden></section>
     <section class="screen" id="sLearn" hidden></section>
     <section class="screen" id="sPlay" hidden></section>
     <section class="screen" id="sKing" hidden></section>
@@ -1412,7 +1411,7 @@ function skipLevel(){const p=play;if(!p||!p.lv)return false;const lv=p.lv;save.s
 function cloudSave(){if(!cloud.ref)return;cloud.dirty=true;if(Date.now()<(cloud.next||0))return;clearTimeout(cloud.timer);cloud.timer=setTimeout(cloudFlush,1500);}
 async function cloudFlush(){if(!cloud.ref||cloud.busy||!cloud.dirty)return;if(Date.now()<(cloud.next||0))return;cloud.busy=true;cloud.dirty=false;
   try{const body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;if(JSON.stringify(body).length>200000){save.rq=save.rq.slice(-15);body.rq=save.rq;}if(await cloud.ref.set(body)!=='later'){cloud.fail=0;cloud.next=0;clearTimeout(cloud.rt);}}catch(e){if(FAM.on){const f=cloud.fail|0;track('sync',Object.assign({why:String(e&&e.why||''),n:f,kid:kidHere()?1:0},evSnap()));evFlush('sync');if(!f)logIssue('sync',e&&e.why);/* #1038: logIssue counts per day (d), so an outage that runs past midnight is not counted again on the new day: the parent log shows one problem, by design */if(e&&e.code!=='invalid_argument'){if(f>=4)diagSend();const d=(window.__famRetry!=null?window.__famRetry:5000)*Math.min(12,Math.pow(3,f));cloud.fail=f+1;track('retry',{what:'save',n:f+1,ms:d});cloud.next=Date.now()+d;clearTimeout(cloud.rt);cloud.rt=setTimeout(()=>{cloud.next=0;cloud.dirty=true;FAM.force=true;cloudFlush().finally(()=>{FAM.force=false;});},d);}}if(e&&e.code==='invalid_argument'){if(!cloud.retried&&save.rq.length>10){cloud.retried=1;save.rq=save.rq.slice(-10);cloud.dirty=true;}else cloud.ref=null;}}
-  cloud.busy=false;if(cloud.dirty)cloudSave();updateSaveNote();}
+  cloud.busy=false;if(cloud.dirty)cloudSave();}
 /* ---------- own-website mode: one private family save at /api/save (no codes or links: every device sees the same progress) ---------- */
 const FAM={id:null,on:false,last:0,sf:0,upT:0,hide:false};
 /* The kid's own device today (pday.js sets the flag when he plays here; the parent's phone never has it) */
@@ -1426,6 +1425,7 @@ const PAR_MIN=5;
 function parMark(){try{localStorage.setItem('oren4-par',String(Date.now()));}catch(e){}}
 const parRecent=()=>{const sp=document.getElementById('sPar');if(sp&&!sp.hidden)return true;let t=0;try{t=+localStorage.getItem('oren4-par')||0;}catch(e){}return Date.now()-t<(window.__parMin!=null?window.__parMin:PAR_MIN)*60000;};
 const myBeat=()=>{const dv=(save.now||{}).dv;return dv?dv===DEV:kidHere();};
+/* c is a command/reminder record; its c.to and c.by are informational only, kidDev decides by device (#1430) */
 function kidDev(c){if(kidSave)return false;if(!FAM.on)return true;const sp=document.getElementById('sPar');return myBeat()&&!(sp&&!sp.hidden);}
 /* #612: a save request never hangs (a stuck request kept cloud.busy and stopped every later save) */
 function famFetch(url,o){const c=typeof AbortController==='function'?new AbortController():null;const tm=c?setTimeout(()=>c.abort(),window.__famTimeout||20000):0;
@@ -1448,10 +1448,19 @@ function famRef(id){const url='/api/save/'+id;return {
 function famVerify(){clearTimeout(FAM.vt);FAM.vt=setTimeout(async()=>{if(!FAM.on||kidSave||cloud.busy)return;try{const r=await famFetch('/api/save/'+FAM.id,{cache:'no-store'});if(!r.ok)return;const j=await r.json();const c=+(j&&j.setT)||0,m=+save.setT||0;if(c<m)await famNow();}catch(e){}},window.__famVerify!=null?window.__famVerify:5000);}
 /* sync diagnostics (#129): a short rolling log of save attempts on this device (time, endpoint, status, retry, error);
    when all retries fail it is sent once (with a snapshot of the visible screen) to /api/diag for the orchestrator */
+/* #1000 the parent's own words (set.words, #683) are private: wherever page or sentence text leaves the device for a log (the problem report, the voice stats, the
+   bad-voice marks) each of them becomes ▫ first. ownScrub is the ONE place; the reading tasks that show the words call nothing else. The words themselves are
+   sent only as the sentence the voice reads (the owner's OK, #1000). */
+/* each entry is split into its words ("סבתא <name>", a hyphenated name): every part of 2+ letters is hidden on its own */
+function ownList(){try{const w=((kidSave||save).set||{}).words;if(!w||typeof w!=='object')return [];return [...(Array.isArray(w.n)?w.n:[]),w.p,w.f].flatMap(x=>String(x||'').replace(/[֑-ׇ]/g,'').split(/[^א-ת]+/)).filter(x=>x.length>1);}catch(e){return [];}}
+/* the words as he typed them (with his nikud), for the voice; plus the one the parent is trying in the words panel (say(t,..,keep), not saved yet) */
+function ownKeep(it){let k=[];try{const w=((kidSave||save).set||{}).words;if(w&&typeof w==='object')k=[...(Array.isArray(w.n)?w.n:[]),w.p,w.f].filter(x=>typeof x==='string'&&x.trim());}catch(e){}
+  return it&&Array.isArray(it.keep)?k.concat(it.keep):k;}
+function ownScrub(t){t=String(t==null?'':t);const L=ownList();if(!L.length)return t;for(const w of L){const re=new RegExp('(^|[^\\u05D0-\\u05EA\\u0591-\\u05C7])(?:[\\u05D5\\u05D4\\u05D1\\u05DB\\u05DC\\u05DE\\u05E9][\\u0591-\\u05C7]*){0,3}'+[...w].join('[\\u0591-\\u05C7]*')+'[\\u0591-\\u05C7]*(?![\\u05D0-\\u05EA])','g');t=t.replace(re,(m,p1)=>p1+'▫');}return t;}
 const DIAG={k:'oren4-diag',sent:0};
 function syncWhy(st,j){return !navigator.onLine?'off':j&&j.error==='store'?'full':st?'http '+st:'net';}
 function diagLog(ep,st,e){try{let L=[];try{L=JSON.parse(localStorage.getItem(DIAG.k))||[];}catch(x){}L.push({t:Date.now(),ep,st:st|0,rt:cloud.fail|0,e:String(e||'').slice(0,200)});localStorage.setItem(DIAG.k,JSON.stringify(L.slice(-30)));}catch(x){}}
-function diagSnap(){try{return (document.body.innerText||'').replace(/\s+/g,' ').trim();}catch(e){return '';}}
+function diagSnap(){try{return ownScrub((document.body.innerText||'').replace(/\s+/g,' ').trim());}catch(e){return '';}}
 /* the whole POST body must fit the server cap (18000 chars): keep the start of the visible screen text, drop the rest */
 function diagBody(fam,log,snap){let b=JSON.stringify({fam,log,snap});while(b.length>18000&&snap.length){snap=snap.slice(0,Math.floor(snap.length*Math.min(0.9,18000/b.length)));b=JSON.stringify({fam,log,snap});}
   while(b.length>18000&&log.length){log=log.slice(1);b=JSON.stringify({fam,log,snap});}return b;}
@@ -1477,10 +1486,9 @@ async function cloudInit(){
     const id=await user.id();if(!id)return;const base='data/users/'+id+'/';const ref=db.doc(base+'progress4');
     const snap=await ref.get();if(snap.exists)mergeIn(snap.data());else{const old=await db.doc(base+'progress').get();if(old.exists)migrateOld(old.data());}
     cloud.ref=ref;try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}cloud.dirty=true;cloudFlush();
-    updateGems();if($('#dlg').hidden){if(!$('#sMap').hidden)showJourney();else if(!$('#sWorld').hidden&&curWorld)showWorld(curWorld);}
-  }catch(e){}finally{updateSaveNote();}
+    updateGems();if($('#dlg').hidden){if(!$('#sWorld').hidden&&curWorld)showWorld(curWorld);}
+  }catch(e){}
 }
-function updateSaveNote(){const el=$('#saveNote');if(!el)return;el.innerHTML=cloud.ref?`${ICON.cloud}<span>${FAM.on?'נִשְׁמָר לַמִּשְׁפָּחָה':'נִשְׁמָר בַּחֶשְׁבּוֹן'}</span>`:`${ICON.disk}<span>נִשְׁמָר בַּמַּחְשֵׁב הַזֶּה</span>`;}
 const stars=id=>save.s[id]|0;
 const totalStars=()=>ALLLV.reduce((s,l)=>s+stars(l.id),0);
 const pts=()=>ALLLV.reduce((s,l)=>s+(stars(l.id)?1+stars(l.id):0),0);
@@ -1624,7 +1632,14 @@ function digitsToWords(t){return t.replace(/(^|[^א-ת֑-ׇ\d])(?:([ולבכמש
     const x=n===2&&pl?(fem?'שתי':'שני'):numWords(n,fem);return p1+(pf||'')+x;});}
 window.__numWords=numWords;
 /* nikud text -> full spelling (ktiv male), so a voice that ignores nikud still reads it right */
-function fullSpell(str){/* words the rules cannot know (Israeli spelling), also after a prefix ו/ה/ב/כ/ל/מ/ש */
+/* #1000 keep = the parent's own words (ownKeep): each stays exactly as he typed it, with his nikud, so a nikud fix changes what the voice gets
+   (else סֵפֶר and סַפָּר both became ספר). Whole words only; without keep (pregen, every other caller) nothing changes. */
+function fullSpell(str,keep){
+  if(keep&&keep.length){const K=[...new Set(keep.map(x=>String(x||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().normalize('NFC')).filter(Boolean))].sort((a,b)=>b.length-a.length);
+    if(K.length){const kept=[],esc=x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+      const s=String(str).replace(/<[^>]+>/g,' ').normalize('NFC').replace(new RegExp('(^|[^\\u05D0-\\u05EA\\u0591-\\u05C7])('+K.map(esc).join('|')+')(?![\\u05D0-\\u05EA\\u0591-\\u05C7])','g'),(m,p,w)=>{kept.push(w);return p+String.fromCharCode(0xE000+kept.length-1);});
+      return kept.length?fullSpell(s).replace(/[-]/g,c=>kept[c.charCodeAt(0)-0xE000]||c):fullSpell(s);}}
+  /* words the rules cannot know (Israeli spelling), also after a prefix ו/ה/ב/כ/ל/מ/ש */
   const SPELL_RX=fullSpell.X||(fullSpell.X=Object.entries({'בְּרֵכָה':'בריכה','בְּרֵכוֹת':'בריכות','אִמָּא':'אמא','מַיִם':'מים','מַּיִם':'מים','מִכָּל':'מכל','מִשָּׁם':'משם','מִפֹּה':'מפה','אַרְיֵה':'אריה','מִרְיָם':'מרים','מַרְיָם':'מרים','יְרוּשָׁלַיִם':'ירושלים','לִוְיָתָן':'לווייתן','לִּוְיָתָן':'לווייתן','לִוְיָתָנִים':'לווייתנים','יְרוּשָׁלַםִ':'ירושלים','שָׁוֶה':'שווה','שָׁוִים':'שווים','מִדַּי':'מדי','מִלִּים':'מילים','מִּלִּים':'מילים'}).map(([k,v])=>[new RegExp('(^|[^\u05D0-\u05EA\u0591-\u05C7])((?:[ובכל][\u05B0\u05B4\u05B7\u05B8\u05BC]{0,2}|ה[\u05B6\u05B7\u05B8]|מ[\u05B4\u05B5]|ש[\u05B6\u05C1]{2}){0,3})'+k.normalize('NFC')+'(?![\u05D0-\u05EA\u0591-\u05C7])','g'),v]));
   let t=digitsToWords(String(str).replace(/<[^>]+>/g,' ').normalize('NFC'));const NIK=/[\u0591-\u05C7]/;let out='';
   for(const [rx,v] of SPELL_RX)t=t.replace(rx,(m,a,pre)=>a+pre.replace(/[\u0591-\u05C7]/g,'')+v);
@@ -1657,7 +1672,7 @@ const VS={n:{},ev:[],tm:0,own:null,wait:60000};
 const ARTIFACT=/claude\.ai|claudeusercontent/.test(location.host);
 const voiceWhy=()=>ARTIFACT?'artifact-host':/^https?:$/.test(location.protocol)&&!window.__noFamily?'status-failed':'no-site';
 function voiceLog(how,why,t,lang){track('voice',{src:how,why:String(why||''),lang:lang||''});try{const d=today(),n=VS.n[d]=VS.n[d]||{google:0,claude:0,browser:0};n[how]++;
-  if(how==='browser'){VS.ev.push({d,r:why,k:String(t||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().slice(0,60),ms:GV.ms,h:location.host||location.protocol,l:lang==='en'?'en':'he'});if(VS.ev.length>100)VS.ev.shift();}
+  if(how==='browser'){VS.ev.push({d,r:why,k:ownScrub(String(t||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim()).slice(0,60),ms:GV.ms,h:location.host||location.protocol,l:lang==='en'?'en':'he'});if(VS.ev.length>100)VS.ev.shift();}
   if(!VS.tm)VS.tm=setTimeout(voiceFlush,VS.wait);}catch(e){}}
 function voiceFlush(){clearTimeout(VS.tm);VS.tm=0;const days=VS.n,ev=VS.ev;if(!Object.keys(days).length)return;VS.n={};VS.ev=[];
   if(!ARTIFACT&&(!/^https?:$/.test(location.protocol)||window.__noFamily))return;
@@ -1668,7 +1683,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 /* #389 voice events for 'listen first' (friend.js): emit('voice',true) when a sentence starts, false when it ends or fails.
    A sentence that was replaced by a newer one never reports its end (only the newest one counts). */
 const VO={k:null};function vo(on,k,cut){if(on)VO.k=k;else if(VO.k!==k)return;else VO.k=null;try{emit('voice',!!on,!!cut);}catch(e){}}/* #1400 cut=1: the voice was stopped (hush, error, drop, missing part), not ended: the question was not heard */
-function browserSay(t,lang,why,slow,done){done=done||(()=>{});if(!('speechSynthesis' in window)){vo(1,'none');vo(0,'none');done();return;}voiceLog('browser',why||voiceWhy(),t,lang);speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(lang==='en'?plain(t):fullSpell(t));u.lang=lang==='en'?'en-US':'he-IL';const v=lang==='en'?enVoice:heVoice;if(v)u.voice=v;u.rate=lang==='en'?(slow?.65:.85):.92;u.pitch=1.05;u.onstart=()=>{duck(true);auHint(false);track('au',{ev:'play',src:'browser'});try{emit('vpart',t,null);}catch(e){}/* #1421 no clip length: the whole line lights while it is spoken */};u.onend=()=>{duck(false);try{emit('vpart','');}catch(e){}track('au',{ev:'end',src:'browser'});vo(0,u);done();};u.onerror=e=>{duck(false);if(e&&e.error==='not-allowed')auHint(true);track('au',{ev:'fail',src:'browser',why:String(e&&e.error||'')});vo(0,u);done();};VS.own=u;vo(1,u);sayGuard(t,done);speechSynthesis.speak(u);
+function browserSay(t,lang,why,slow,done){done=done||(()=>{});if(!('speechSynthesis' in window)){vo(1,'none');vo(0,'none');done();return;}voiceLog('browser',why||voiceWhy(),t,lang);speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(lang==='en'?plain(t):fullSpell(t,ownKeep(done.it)));u.lang=lang==='en'?'en-US':'he-IL';const v=lang==='en'?enVoice:heVoice;if(v)u.voice=v;u.rate=lang==='en'?(slow?.65:.85):.92;u.pitch=1.05;u.onstart=()=>{duck(true);auHint(false);track('au',{ev:'play',src:'browser'});try{emit('vpart',t,null);}catch(e){}/* #1421 no clip length: the whole line lights while it is spoken */};u.onend=()=>{duck(false);try{emit('vpart','');}catch(e){}track('au',{ev:'end',src:'browser'});vo(0,u);done();};u.onerror=e=>{duck(false);if(e&&e.error==='not-allowed')auHint(true);track('au',{ev:'fail',src:'browser',why:String(e&&e.error||'')});vo(0,u);done();};VS.own=u;vo(1,u);sayGuard(t,done);speechSynthesis.speak(u);
   /* #397 some browsers never fire onend: the sentence is over once the browser voice is no longer speaking */
   const t0=Date.now(),pl=setInterval(()=>{let sp=true;try{sp=speechSynthesis.speaking||speechSynthesis.pending;}catch(e){}if(!sp&&Date.now()-t0>150){clearInterval(pl);done();}},100);
   const d0=done;done=()=>{clearInterval(pl);d0();};}
@@ -1709,7 +1724,7 @@ const ttsUrl=(x,en,slow,voice)=>'/api/tts?t='+encodeURIComponent(x)+'&v='+(en?GE
    browser's cache (and the site's) when it is said. Google voice only; each URL once. */
 const PF=new Set();
 function ttsPrefetch(t,lang){if(!t||window.__fast)return;lang=lang||'he';if(GV.pending){GV.wait.then(()=>ttsPrefetch(t,lang));return;}if(!useGoogle(lang))return;const en=lang==='en';
-  for(const x of ttsParts(en?plain(t):fullSpell(t))){const u=ttsUrl(x,en,false);if(PF.has(u))continue;if(PF.size>200)PF.clear();PF.add(u);try{fetch(u).catch(()=>{});}catch(e){}}}
+  for(const x of ttsParts(en?plain(t):fullSpell(t,ownKeep()))){const u=ttsUrl(x,en,false);if(PF.has(u))continue;if(PF.size>200)PF.clear();PF.add(u);try{fetch(u).catch(()=>{});}catch(e){}}}
 /* #635 audio URLs still missing after their one retry (url -> when); a tap on a 🔊 (any speaker button) forgets them, so it always tries */
 const MISS=new Map();MISS.ms=60000;window.__miss=MISS;
 /* #1074 per clip: how it went (expected and real length, replays, wait before it started) and the last clip, for the parent's 'bad voice' button */
@@ -1717,7 +1732,7 @@ const CLIP={rep:{},last:null};window.__clip=CLIP;
 addEventListener('pointerdown',e=>{const b=e.target&&e.target.closest&&e.target.closest('button');
   if(b&&(b.id==='btnSay'||b.getAttribute('aria-label')==='הקראה'||b.querySelector('path[d^="M4 9v6h4l5 4V5"]')))MISS.clear();},true);
 function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();done=done||(()=>{});const en=lang==='en';part=part|0;if(!part){try{if(GV.audio){GV.audio.pause();GV.audio=null;}}catch(e){}try{speechSynthesis.cancel();}catch(e){}}
-  const parts=ttsParts(en?plain(t):fullSpell(t)),last=part>=parts.length-1,raw=ttsParts(t),rp=raw.length===parts.length?raw[part]:t;
+  const parts=ttsParts(en?plain(t):fullSpell(t,ownKeep(done.it))),last=part>=parts.length-1,raw=ttsParts(t),rp=raw.length===parts.length?raw[part]:t;
   const url=ttsUrl(parts[part],en,slow,done.it&&done.it.voice);/* #53 a friend line carries the friend's own voice (friend.js), else the game voice */
   const sn=evHash(rp);/* #641 sentence id = hash of its text */
   const miss=(why,o)=>{/* #404 one rule: the browser voice only when the whole session is offline; online the text lights up with a 🔊 that tries again */
@@ -1765,9 +1780,10 @@ function vmMark(t,lang,slow){const k=vmN(t);let el=null;const again=()=>{vmClear
 const SQ={list:[],cur:null,max:3,scr:0};window.__sq=SQ;
 /* #399 each line carries the screen id (SQ.scr, +1 on every setScreen): a line of an older screen is dropped, never spoken on a newer one */
 const sqOld=it=>!!(it&&it.scr!==SQ.scr);
-function say(t,lang,slow,voice){if(!t||window.__fast)return;window.__autoSaid=Date.now();lang=lang||'he';slow=!!slow;voice=voice||'';
+/* keep (#1000): words said exactly as typed, with their nikud (the parent's words panel 🔊; his saved words are kept always, ownKeep) */
+function say(t,lang,slow,voice,keep){if(!t||window.__fast)return;window.__autoSaid=Date.now();lang=lang||'he';slow=!!slow;voice=voice||'';
   const last=SQ.list.length?SQ.list[SQ.list.length-1]:SQ.cur;if(last&&last.t===t&&last.lang===lang&&last.slow===slow&&(last.voice||'')===voice)return;
-  SQ.list.push({t,lang,slow,voice,scr:SQ.scr});if(SQ.list.length>SQ.max)SQ.list.shift();if(!SQ.cur)sayNext();}
+  SQ.list.push({t,lang,slow,voice,scr:SQ.scr,keep:Array.isArray(keep)&&keep.length?keep:undefined});if(SQ.list.length>SQ.max)SQ.list.shift();if(!SQ.cur)sayNext();}
 function sayNext(){while(SQ.list.length&&SQ.list[0].scr!==SQ.scr)SQ.list.shift();const it=SQ.cur=SQ.list.shift()||null;if(!it)return;let over=false;
   const done=()=>{if(over)return;over=true;clearTimeout(it.wd);if(SQ.cur===it){SQ.cur=null;sayNext();}};it.done=done;done.it=it;
   if(GV.pending){GV.wait.then(()=>{if(SQ.cur!==it)return;if(sqOld(done.it))return done();sayOne(it,done);});return;}sayOne(it,done);}
@@ -1878,7 +1894,7 @@ function addGems(n,fromEl){save.gems=(save.gems|0)+n;
 const app=$('#app');let backTo=null,curWorld=null;
 const wipeEl=$('#wipe');wipeEl.innerHTML='<i></i>'.repeat(70);
 function wipe(){if(window.__fast||RM())return;sfx.whoosh();wipeEl.hidden=false;[...wipeEl.children].forEach((c,i)=>{const r=i/10|0,col=i%10;c.style.animation='none';void c.offsetWidth;c.style.animation='';c.style.animationDelay=((r+col)*22)+'ms';});clearTimeout(wipe.t);wipe.t=setTimeout(()=>wipeEl.hidden=true,720);}
-function setScreen(id,w,back){SQ.scr++;popReset();hush();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sMap','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
+function setScreen(id,w,back){SQ.scr++;popReset();hush();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
   if(app.dataset.w!==(w||'meadow')){app.dataset.w=w||'meadow';bgW=app.dataset.w;paintBG(performance.now());}setTheme(THEME_OF[app.dataset.w]||'map');
   if(!document.querySelector('.pzov.remote'))pauseOff();/* #659 the parent's pause stays over a screen change (a sync redraws home) */if(!ACTIVE_S.includes(id)&&id!=='sStart'&&id!=='sPar')herePut(null);backTo=back||null;$('#btnBack').style.visibility=back?'visible':'hidden';$('#btnBack').innerHTML=back===showMap||(back&&back.home)?ICON.home:ICON.back;$('#screens').scrollTop=0;play=null;stopSpeed();updateGems();wipe();evScreen(id);emit('screen',id,back);pzSync();}
 $('#btnSay').innerHTML=ICON.say;$('#btnMusic').innerHTML=ICON.music;$('#icoStart').innerHTML=ICON.play;
@@ -1961,41 +1977,10 @@ function studio(first,back){setScreen('sStudio','meadow',first?null:(back||showM
 /* ---------- MAP ---------- */
 var pathLv=null;/* #388: the level the daily path started; its result card's continue goes on to the next path mission */
 function showMap(greet){pathLv=null;if(window.TAL_home&&!window.TAL_noHome)return window.TAL_home(greet);return showJourney(greet);}
-function showJourney(greet){
-  setScreen('sMap','meadow',window.TAL_home?showMap:null);curWorld=null;
-  $('#hudMid').innerHTML=`<div class="starcount">${SPR.star}<span>${totalStars()}</span></div>`;
-  const m=$('#sMap');m.innerHTML='';
-  const nextW=WORLDS.find(w=>worldOpen(w)&&!freed(w));
-  const msg=greet?(totalStars()?'שָׁלוֹם נוֹעַם! מַמְשִׁיכִים בַּמַּסָּע?':'בְּחַר עוֹלָם וּבוֹא נַצִּיל אֶת הַחֲבֵרִים!'):nextW?`${nextW.gname} מְחַכֶּה לְךָ ${nextW.in}!`:'הִצַּלְתָּ אֶת כֻּלָּם!';
-  sayNow=msg;
-  m.appendChild(h('div','hello',`<div class="av bob">${AV()}</div><div class="pet bob" style="animation-delay:-1s">${PET().s()}</div><div class="bub">${msg}</div>`));
-  const tb=h('div','topbar');
-  const doneUnits=ALLLV.filter(l=>stars(l.id)&&l.type!=='boss').length;
-  const tool=(icon,label,fn,dim)=>{const b=h('button','tool'+(dim?' dim':''),`<span class="ti">${icon}</span><span>${label}</span>`);b.onclick=fn;tb.appendChild(b);return b;};
-  tool(SPR.tower,'הַמַּמְלָכָה',kingdom);
-  tool(AV(),'הַגִּבּוֹר שֶׁלִּי',()=>studio(false));
-  tool(ICON.apple,'נוֹעַם הַמּוֹרֶה',()=>teacher('make',showJourney));
-  if(doneUnits>=3)tool(`<span style="color:#c99a1c;display:grid">${ICON.dumb}</span>`,'אִמּוּן יוֹמִי',startTraining);
-  tool(`<span style="color:#3a8fc4;display:grid">${ICON.grid}</span>`,'לוּחַ הַכֶּפֶל',()=>showTable(showJourney));
-  if(stars('fin-boss'))tool(`<span style="color:#8e6fd1;display:grid">${ICON.trophy}</span>`,'הַתְּעוּדָה',showFinal);
-  m.appendChild(tb);
-  /* G5 (#98): the next world is one big "continue"; tiles only for worlds he has stars in (no locked, no 0-star tiles), unless the parent opened everything */
-  const allOpen=!!(save.set&&save.set.all);
-  if(nextW&&!allOpen){const go=h('button','bigbtn huge jnext',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=()=>showWorld(nextW);m.appendChild(go);}
-  const grid=h('div','worlds');
-  WORLDS.forEach(Wd=>{const open=worldOpen(Wd);const done=Wd.levels.filter(l=>stars(l.id)).length;const fr=freed(Wd);
-    const b=h('button','wcard2'+(open?'':' locked')+(Wd===nextW?' next':''));b.style.setProperty('--lc',Wd.color);b.setAttribute('aria-label',Wd.say);
-    b.innerHTML=`<span class="op ltr">${Wd.op}</span>${fr?`<span class="gd" style="position:absolute">${GUARD[Wd.gd]}</span>`:''}${open?'':`<span class="lk">${SPR.lock}</span>`}<span class="ico">${Wd.icon()}</span><span class="nm">${Wd.name}</span><span class="bar"><i style="width:${done/Wd.levels.length*100}%"></i></span>`;
-    if(!allOpen&&(!open||!done))b.hidden=true;
-    b.onclick=()=>{if(!open){b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');sfx.no();return;}showWorld(Wd);};grid.appendChild(b);});
-  m.appendChild(grid);
-  m.appendChild(h('div','statline',`<span>${ICON.cal}<b>${save.days.length}</b> יְמֵי אִמּוּן</span><span>${SPR.flame}<b>${dayStreak()}</b> בִּרְצִיפוּת</span><span>${ICON.grid.replace('currentColor','#3a8fc4')}<bdi dir="ltr"><b>${masteredCount()}</b>/100</bdi></span>${save.rq.length?`<span>טָעֻיּוֹת לְתַרְגֵּל: <b>${save.rq.length}</b></span>`:''}<span id="saveNote"></span>`));
-  updateSaveNote();
-  const rs=h('button','reset','לְהוֹרִים: הַחְזִיקוּ 5 שְׁנִיּוֹת כְּדֵי לְאַפֵּס הַכֹּל');let ht=0;
-  rs.onpointerdown=()=>{rs.classList.add('hold');ht=setTimeout(()=>{const snd=save.snd;save=blank();save.snd=snd;persist();renderStart();showMap();},5000);};
-  rs.onpointerup=rs.onpointerleave=()=>{rs.classList.remove('hold');clearTimeout(ht);};
-  m.appendChild(rs);emit('map',m);
-}
+/* #1003: the "my way" screen is gone. showJourney is only the way into the math: the world the kid is on (its screen holds the continue button, the times table, the teacher and the other tools) */
+function entryWorld(){const off=(save.set&&save.set.offW)||{};return WORLDS.find(w=>worldOpen(w)&&!freed(w)&&!off[w.id])||WORLDS.filter(w=>worldOpen(w)&&!off[w.id]).pop()||WORLDS[0];}
+function showJourney(){showWorld(entryWorld());}
+const worldBack=()=>window.TAL_home?showMap:null;
 
 /* ---------- WORLD PATH ---------- */
 let walkFrom=null;
@@ -2003,9 +1988,9 @@ let walkFrom=null;
 const KIND={learn:'לוֹמְדִים',game:'מִשְׂחָק',chal:'אֶתְגָּר',boss:'בּוֹס'};
 function showWorld(Wd){
   /* #1038: back during the end-of-world outro left it unseen (it is only marked seen when it ends): replay it on the next visit of the world */
-  {const bs=Wd.levels.find(l=>l.type==='boss');if(Wd.outro&&bs&&stars(bs.id)&&save.story[Wd.id+'-in']&&!save.story[Wd.id+'-out']){curWorld=Wd;setScreen('sWorld',Wd.bg,showJourney);$('#sWorld').innerHTML='';story(Wd.outro.map(t=>[Wd.gd,t]),()=>{save.story[Wd.id+'-out']=1;persist();showWorld(Wd);});return;}}
-  if(!save.story[Wd.id+'-in']){curWorld=Wd;setScreen('sWorld',Wd.bg,showJourney);$('#sWorld').innerHTML='';story(Wd.intro.map(t=>[Wd.gd,t]),()=>{save.story[Wd.id+'-in']=1;persist();showWorld(Wd);});return;}
-  curWorld=Wd;setScreen('sWorld',Wd.bg,showJourney);walkFrom=null;
+  {const bs=Wd.levels.find(l=>l.type==='boss');if(Wd.outro&&bs&&stars(bs.id)&&save.story[Wd.id+'-in']&&!save.story[Wd.id+'-out']){curWorld=Wd;setScreen('sWorld',Wd.bg,worldBack());$('#sWorld').innerHTML='';story(Wd.outro.map(t=>[Wd.gd,t]),()=>{save.story[Wd.id+'-out']=1;persist();showWorld(Wd);});return;}}
+  if(!save.story[Wd.id+'-in']){curWorld=Wd;setScreen('sWorld',Wd.bg,worldBack());$('#sWorld').innerHTML='';story(Wd.intro.map(t=>[Wd.gd,t]),()=>{save.story[Wd.id+'-in']=1;persist();showWorld(Wd);});return;}
+  curWorld=Wd;setScreen('sWorld',Wd.bg,worldBack());walkFrom=null;
   const got=Wd.levels.reduce((s,l)=>s+stars(l.id),0);
   $('#hudMid').innerHTML=`<div class="starcount">${SPR.star}<span>${got}</span></div>`;
   const s=$('#sWorld');s.innerHTML='';
@@ -2016,6 +2001,14 @@ function showWorld(Wd){
   s.appendChild(h('div','whead',`<span class="gd ${freed(Wd)?'bob':''}">${GUARD[Wd.gd]}</span><h1>${Wd.name}</h1>`));
   const top=h('div','wtop',`<div class="wsay"><span class="wpet">${PET().s()}</span><span>${said}</span></div>`);
   const go=h('button','bigbtn huge',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=()=>startLevel(cur);top.appendChild(go);s.appendChild(top);
+  /* #1003: what the "my way" screen held, now one row under the continue button: kingdom, teacher, times table (and the daily training / the certificate once they exist) */
+  const tb=h('div','topbar');const tool=(icon,label,fn)=>{const b=h('button','tool',`<span class="ti">${icon}</span><span>${label}</span>`);b.onclick=fn;tb.appendChild(b);return b;};
+  tool(SPR.tower,'הַמַּמְלָכָה',kingdom);
+  tool(ICON.apple,'נוֹעַם הַמּוֹרֶה',()=>teacher('make',()=>showWorld(Wd)));
+  if(ALLLV.filter(l=>stars(l.id)&&l.type!=='boss').length>=3)tool(`<span style="color:#c99a1c;display:grid">${ICON.dumb}</span>`,'אִמּוּן יוֹמִי',startTraining);
+  tool(`<span style="color:#3a8fc4;display:grid">${ICON.grid}</span>`,'לוּחַ הַכֶּפֶל',()=>showTable(()=>showWorld(Wd)));
+  if(stars('fin-boss'))tool(`<span style="color:#8e6fd1;display:grid">${ICON.trophy}</span>`,'הַתְּעוּדָה',showFinal);
+  s.appendChild(tb);
   const trail=h('div','wtrail');let n=0;
   Wd.units.forEach((u,ui)=>{const sec=h('div','wsec'+(ui%2?' alt':''));if(!u.boss)sec.appendChild(h('div','wban',`<span>${u.name}</span>`));const row=h('div','wrow');
     u.lv.forEach(lv=>{const i=Wd.levels.indexOf(lv),ok=unlocked(lv),st=stars(lv.id),isCur=i===curIdx&&!all;
@@ -2027,6 +2020,13 @@ function showWorld(Wd){
       if(n++)row.appendChild(h('i','wlink'+(i<=curIdx?' on':'')));row.appendChild(b);});
     sec.appendChild(row);trail.appendChild(sec);});
   s.appendChild(trail);
+  /* the other worlds he has stars in (all of them when the parent opened everything): one tap to play them again */
+  {const allOpen=!!(save.set&&save.set.all),off=(save.set&&save.set.offW)||{};
+   const rest=WORLDS.filter(w=>w!==Wd&&!off[w.id]&&worldOpen(w)&&(allOpen||w.levels.some(l=>stars(l.id))));
+   if(rest.length){const grid=h('div','worlds');rest.forEach(W2=>{const done=W2.levels.filter(l=>stars(l.id)).length;
+     const b=h('button','wcard2');b.style.setProperty('--lc',W2.color);b.setAttribute('aria-label',W2.say);
+     b.innerHTML=`<span class="op ltr">${W2.op}</span>${freed(W2)?`<span class="gd" style="position:absolute">${GUARD[W2.gd]}</span>`:''}<span class="ico">${W2.icon()}</span><span class="nm">${W2.name}</span><span class="bar"><i style="width:${done/W2.levels.length*100}%"></i></span>`;
+     b.onclick=()=>showWorld(W2);grid.appendChild(b);});s.appendChild(grid);}}
   if(Wd.id!=='fin'){const sp=h('button','tool spd',`<span class="ti" style="color:#8e6fd1;display:grid">${ICON.bolt}</span><span>אֶתְגָּר מָהִיר</span>`);sp.onclick=()=>playSpeed(Wd);s.appendChild(h('div','wend')).appendChild(sp);}
   setTimeout(()=>{const c=trail.querySelector('.pnode.cur');if(c&&innerHeight<900)c.scrollIntoView({block:'center',behavior:window.__fast?'auto':'smooth'});},D(80));
 }
@@ -2513,7 +2513,7 @@ function colType(d){const p=play,q=p.qs[p.i],st=p.col;if(st.c>=st.R.length)retur
 function finishLevel(){const p=play;if(!p||p.finished)return;p.finished=true;p.lock=true;const lv=p.lv,u=p.u;
   if(lv.type==='train'){herePut(null);save.trains++;addGems(10);persist();setTimeout(()=>{if(play!==p)return;const ov=$('#ov');ov.hidden=false;
       ov.innerHTML=`<div class="card"><h2>סִיַּמְתָּ אֶת הָאִמּוּן!</h2><div class="gain">+${p.gemsEarned+10} ${SPR.gem}</div><div class="sub">טָעֻיּוֹת שֶׁעוֹד מְחַכּוֹת: <span class="ltr">${save.rq.length}</span></div></div>`;
-      const row=h('div','btnrow');const a=h('button','bigbtn plain sm',ICON.redo+'<span>עוֹד אִמּוּן</span>');a.onclick=startTraining;const m=h('button','bigbtn',ICON.homeW+'<span>לַמַּפָּה</span>');m.onclick=()=>showJourney();row.append(a,m);ov.firstChild.appendChild(row);celebrate(ov.firstChild);},D(300));return;}
+      const row=h('div','btnrow');const a=h('button','bigbtn plain sm',ICON.redo+'<span>עוֹד אִמּוּן</span>');a.onclick=startTraining;const m=h('button','bigbtn',ICON.homeW+'<span>לַמַּפָּה</span>');m.onclick=()=>showMap();row.append(a,m);ov.firstChild.appendChild(row);celebrate(ov.firstChild);},D(300));return;}
   const miss=p.errors+p.hints;const lim=p.N<=6?[0,2]:[1,4];const st=miss<=lim[0]?3:miss<=lim[1]?2:1;
   const before=pts();if(st>stars(lv.id)){save.s[lv.id]=st;}const after=pts();
   const bonus=5+st*3+(lv.type==='boss'?20:0);addGems(bonus);persist();emit('levelDone',lv,st);
@@ -2637,7 +2637,7 @@ function showFinal(){setScreen('sFinal','final',showMap);$('#hudMid').innerHTML=
 
 updateGems();cloudInit();
 const BUS={};function emit(e,...a){(BUS[e]||[]).forEach(f=>{try{f(...a);}catch(x){console.error(x);}});}
-window.OREN={evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,evFlush,evBuf:()=>EV.buf.slice(),evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid};},famNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,say,hush,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famPull,dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
+window.OREN={ownScrub,ownList,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,evFlush,evBuf:()=>EV.buf.slice(),evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid};},famNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,say,hush,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famPull,dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
   get navBack(){return navBack;},set sayNow(v){sayNow=v;AUTO.gen++;},get sayNow(){return sayNow;},hud:html=>{$('#hudMid').innerHTML=html;document.body.classList.toggle('act',!document.body.classList.contains('inpar')&&/class="chip"/.test(html));},resetAll:keep=>{const snd=save.snd;save=blank();save.snd=snd;Object.assign(save,keep||{});persist();renderStart();},on:(e,f)=>{(BUS[e]=BUS[e]||[]).push(f);},emit,blank};
 window.__oren4={MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
 /* #44 a finished task is not reopened */
@@ -3195,6 +3195,7 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 
 /* #683 words from his own life (parent panel) */
 .pdwl{display:flex;flex-direction:column;gap:4px;margin:10px 0;font-size:15px}.pdwl .pgin{direction:rtl;text-align:right;width:100%;max-width:340px;box-sizing:border-box;font-size:18px;font-weight:700;padding:6px 8px;border-width:2px}
+.pdwr{display:flex;align-items:center;gap:8px}.pdwr .pgin{flex:1}.pdhear{min-width:44px;min-height:44px}
 
 /* ===== 🕹️ arcade ===== */
 .arc{width:min(980px,100%);box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:16px;padding:18px 16px 22px;color:#fff;
@@ -4436,7 +4437,8 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
   const asked=new Set(dayQ(o.id));/* #732 the engine's due item is not asked again today while the bank has others */
   const gen=()=>{const q=o.gen(qs.length);if(!pb||q.bank||q.key==null)return q;const c=[q];for(let j=0;j<24;j++){const x=o.gen(qs.length);if(x.key!=null&&!c.some(y=>y.key===x.key))c.push(x);}
     try{const fr=c.filter(x=>!seen.has(x.key)),nw=fr.filter(x=>!asked.has(x.key));const r=LN.pickItem(pb,(nw.length?nw:fr).map(x=>({k:x.key})));const x=r&&c.find(y=>y.key===r.item.k);if(x)return Object.assign(x,{bank:pb});}catch(e){}return q;};
-  const nQ=o.n;while(qs.length<nQ&&t++<400){const q=gen();const k=q.key||(q.pr+'|'+q.ans);if(seen.has(k)||(asked.has(k)&&t<300))continue;seen.add(k);qs.push(fit(q));}
+  /* #1000 the parent's-words questions (keys own-*) come back every round: they are never skipped as 'asked today', so they do not use up the tries of the others */
+  const nQ=o.n;while(qs.length<nQ&&t++<400){const q=gen();const k=q.key||(q.pr+'|'+q.ans);if(seen.has(k)||(asked.has(k)&&t<300&&!/^own-/.test(k)))continue;seen.add(k);qs.push(fit(q));}
   let i=0,err=0,gems=0,lock=false,tries=0,HB=null;
   /* #681 hero challenge (friend.js HERO): fast = right answers in a row on the first try in under 8 s; hero 0 not yet, 1 asked, 2 playing, 3 over; once per mission */
   let fast=0,hero=0,hLeft=0,hok=0,hn=0,lv0=lv;const HR=()=>window.FRIEND&&window.FRIEND.HERO&&(window.__hero===true||(window.__hero!==false&&!navigator.webdriver))?window.FRIEND.HERO:null;/* off in automated browsers (suites answer fast) unless a test sets __hero=true */
@@ -4534,7 +4536,6 @@ function dailyEnsure(){const s=S();if(s.daily&&s.daily.d===today()){const d=s.da
 function dailyMark(id){const c=S().daily;if(c&&c.d===today()){const j=c.t.indexOf(id);if(j>=0)c.done[j]=1;}const d=dailyEnsure();(d.q=d.q||[]).includes(id)||d.q.push(id);/* #634 #811 q = missions not to offer again today: played (also outside the path) or quit fast */const i=d.t.indexOf(id);if(i>=0&&!d.done[i]){d.done[i]=1;}}
 O.on('levelDone',(lv)=>{if(!lv||lv.type==='train')return;S().last={id:'math',d:today()};const d=dailyEnsure();const i=d.t.findIndex((x,k)=>x==='math'&&!d.done[k]);if(i>=0){d.done[i]=1;O.persist();}});
 /* ---------- map integration ---------- */
-O.on('map',m=>{const rs=m.querySelector('.reset');if(rs)rs.remove();if(window.TAL_noHome)return;m.querySelectorAll('.hello,.statline').forEach(e=>e.remove());/* #1002 the journey keeps its kingdom tool (the only way into the kingdom once a daily path exists); the hero is one tap inside the kingdom (.kmine) */m.querySelectorAll('.topbar .tool').forEach(t=>{if(/הַגִּבּוֹר שֶׁלִּי/.test(t.textContent))t.remove();});});
 O.on('kingdomScene',sc=>{if(!window.TAL_noHome&&!sc.querySelector('.kmine')){const r=h('div','kmine');const a=h('button','tool',`<span class="ti">${O.AV()}</span><span>הַגִּבּוֹר שֶׁלִּי</span>`);a.onclick=()=>O.studio(false,O.kingdom);r.append(a);sc.prepend(r);}const s=S();if(s.kpic!=null&&s.art[s.kpic]){const f=h('div','kpic',artSVG(s.art[s.kpic]));(sc.querySelector('.kmine')||sc).appendChild(f);}});
 
 /* ---------- time tracking (body breaks, meals and topic switching live in health.js) ---------- */
@@ -5335,10 +5336,6 @@ Object.values(ACT).forEach(a=>{const r=a.run;a.run=back=>{const s=T.S();s.last={
 /* #426: no badges any more (only stars + gems); an old save keeps its s.bdg, nothing reads it */
 function toast(html){if(parentOn||!$('#sPar').hidden)return;document.querySelectorAll('.toast').forEach(x=>x.remove());const t=h('div','toast',html);document.body.appendChild(t);sfx.star(1);setTimeout(()=>t.classList.add('out'),D(2400));setTimeout(()=>t.remove(),D(2900));}
 /* ---------- message from the parents ---------- */
-O.on('map',m=>{const st=SET();
-  /* hide math worlds the parent switched off */
-  const cards=m.querySelectorAll('.worlds > .wcard2');O.WORLDS.forEach((w,i)=>{if(st.offW[w.id]&&cards[i])cards[i].hidden=true;});
-});
 /* ---------- start screen: choose user ---------- */
 (()=>{const sb=$('#btnStart');if(!sb)return;const u=h('div','users');
   sb.className='ucard kid';sb.innerHTML=`<span class="ua bob">${O.AV()}</span><b>נוֹעַם</b><small>יוֹצְאִים לַדֶּרֶךְ!</small>`;
@@ -5365,15 +5362,22 @@ const fmtMin=sec=>{const m=Math.round(sec/60);return m<60?m+' דק׳':(m/60).toF
 function lastDays(n){const out=[];const d=new Date();for(let i=n-1;i>=0;i--){const x=new Date(d);x.setDate(d.getDate()-i);const k=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');out.push([k,x]);}return out;}
 /* #359: the main view is one day (what he did, live · the plan ahead · strong / weak); everything else is behind one "הגדרות ועוד" entry, in closed sections */
 const MORE=[['time','⏱️ זמן משחק והגבלה'],['rem','⏰ תזכורת והודעה לנועם'],['tmpl','🗓️ התבנית לכל יום'],['know','🧭 מה נועם כבר יודע'],['learn','🛤️ המסלול של נועם — הבא בתור'],['full','📈 פירוט מלא'],['iss','⚠️ תקלות'],['voice','🔊 קול — בדיקה ובחירה'],['try','🎮 לשחק כהורה (ניסיון)'],['parts','🧩 להפעיל / לכבות חלקים'],['health','🥤 הפסקות וארוחות'],['read','📖 עזרה בקריאה'],['words','💬 מילים מהחיים של נועם'],['skip','⏭️ דילוג לנועם'],['prog','⏭️ דילוג, איפוס ויהלומים'],['perm','🎤 הרשאות'],['set','🔑 סיסמה וגיבוי'],['map','🗺️ מפת התוכן']];
-/* #683: a few words from his own life (people, pet, favourite food), typed once by the parent. Private: they live only in set.words of the family save (never in page text, logs, or any request to the voice service in this slice; the reading tasks use them in the next slice). Delete removes them here and in the family copy. */
-const WORDS_N=5,WORDS_LEN=24;
+/* #683: a few words from his own life (people, pet, favourite food), typed once by the parent. Private: they live only in set.words of the family save (never in page text, logs or the repo). Delete removes them here and in the family copy. */
+const WORDS_N=5,WORDS_LEN=40;
+/* #1000 the reading tasks ("read a sentence") use these words (read-bank2.js, T.ownWords); each word has a 🔊: the parent hears how the voice reads it and fixes the nikud by typing it in the field.
+   Only that one word goes to the voice service, exactly as typed with its nikud (core fullSpell keep: the kid's questions send it the same way), and only when he taps 🔊
+   (the owner's OK, #1000). The words are in input values only: page text goes into problem reports. */
+window.TAL.ownWords=()=>{const w=RSET().words;return w&&typeof w==='object'?w:null;};
 function wordsTab(box){const st=RSET(),w=st.words||{};
-  const d=h('div','pdwords','<div class="pnote">אפשר למלא רק מה שרוצים. המילים נשמרות רק במידע המשפחתי הפרטי שלכם.</div>');box.appendChild(d);
-  const mk=(lbl,v)=>{const l=h('label','pdwl',`<span>${lbl}</span>`);const i=document.createElement('input');i.type='text';i.className='pgin';i.maxLength=WORDS_LEN*WORDS_N+WORDS_N*2;i.dir='rtl';i.autocomplete='off';i.value=v||'';i.setAttribute('aria-label',lbl);l.appendChild(i);d.appendChild(l);return i;};
-  const iN=mk('שמות של אנשים קרובים (עם פסיק ביניהם)',(w.n||[]).join(', ')),iP=mk('חיית מחמד',w.p),iF=mk('אוכל אהוב',w.f);
+  const d=h('div','pdwords','<div class="pnote">אפשר למלא רק מה שרוצים. המילים נשמרות רק במידע המשפחתי הפרטי שלכם, ומופיעות במשימות הקריאה.</div><div class="pnote">לחצו על 🔊 כדי לשמוע איך המשחק יקרא את המילה. לא נשמע נכון? הוסיפו ניקוד (או ו/י) במילה, לחצו שוב על 🔊 ושמרו.</div>');box.appendChild(d);
   const clean=x=>String(x||'').replace(/\s+/g,' ').trim().slice(0,WORDS_LEN);
+  const mk=(lbl,v)=>{const l=h('label','pdwl',`<span>${lbl}</span>`);const r=h('span','pdwr');const i=document.createElement('input');i.type='text';i.className='pgin';i.maxLength=WORDS_LEN;i.dir='rtl';i.autocomplete='off';i.value=v||'';i.setAttribute('aria-label',lbl);
+    const b=h('button','pchip pdhear','🔊');b.type='button';b.setAttribute('aria-label','שמיעה');b.onclick=e=>{e.preventDefault();const t=clean(i.value);if(!t)return;try{O.hush&&O.hush();}catch(x){}O.say(t,'he',false,'',[t]);};/* [t]: sent as typed, with its nikud (also before 💾) */
+    r.append(i,b);l.appendChild(r);d.appendChild(l);return i;};
+  const nm=(w.n||[]).slice(0,WORDS_N),iN=nm.map(x=>mk('שם של אדם קרוב',x));if(nm.length<WORDS_N)iN.push(mk('שם של אדם קרוב',''));
+  const iP=mk('חיית מחמד',w.p),iF=mk('אוכל אהוב',w.f);
   const row=h('div','popt');const sv=h('button','pchip on','💾 שמירה');
-  sv.onclick=()=>{const n=iN.value.split(/[,،]/).map(clean).filter(Boolean).slice(0,WORDS_N),p=clean(iP.value),f=clean(iF.value);const o={};if(n.length)o.n=n;if(p)o.p=p;if(f)o.f=f;
+  sv.onclick=()=>{const n=iN.map(i=>clean(i.value)).filter(Boolean).slice(0,WORDS_N),p=clean(iP.value),f=clean(iF.value);const o={};if(n.length)o.n=n;if(p)o.p=p;if(f)o.f=f;
     if(Object.keys(o).length)st.words=o;else delete st.words;O.persist();sfx.yes(1);panel('words');};
   row.appendChild(sv);
   if(st.words){const x=h('button','pchip bad','🗑️ למחוק את כל המילים');let arm=0;x.onclick=()=>{if(Date.now()-arm>3000){arm=Date.now();x.textContent='בטוחים? לחצו שוב';x.classList.add('arm');return;}
@@ -5409,10 +5413,10 @@ function nowTop(el){const DL=window.DAYLOG,PD=window.PDAY;el.innerHTML=DL?DL.now
   const st=O.famStale&&O.famStale();if(st){const d=new Date(st);el.appendChild(h('div','dlnow pdstale',`אין עדכון מהמשחק מאז ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`));}
   const left=T.limLeft();if(!DL||!DL.playing()||(left&&left.min<=0))return;
   const row=el.querySelector('.dlnow:not(.pdstale)')||el;const nw=(O.realSave.now||{}).id;
-  /* #614: נשלח… → דולג ✓ (his device left the activity), or "המשחק לא קיבל עדיין" after 30 s; while it waits the panel pulls every 5 s */
+  /* #614: נשלח… → דולג ✓ (his device left the activity), or "המשחק לא קיבל עדיין" after 30 s; while it waits the panel pulls every 5 s, every 30 s once it says "לא קיבל עדיין" (#1430) */
   if(PD&&nw){const st=PD.nowState&&PD.nowState();
     if(st&&st.s!=='done'){const b=h('button','pchip pdskipwait',st.s==='late'?'⏭ המשחק לא קיבל עדיין · בטל':'⏭ נשלח… בטל');b.onclick=()=>{PD.undo(st.c.i);nowTop(el);};row.appendChild(b);
-      clearTimeout(nowPull);nowPull=setTimeout(()=>{if(el.isConnected)parPull();},window.__parPull||5000);}
+      clearTimeout(nowPull);nowPull=setTimeout(()=>{if(el.isConnected)parPull();},st.s==='late'?(window.__parPullLate||30000):(window.__parPull||5000));}
     else{if(st)row.appendChild(h('span','pchip pdskipped','דולג ✓'));if(!st||st.c.a!==nw){const b=h('button','pchip pdskipnow','⏭ דלג עכשיו');b.onclick=()=>{PD.send('now',nw);sfx.yes&&sfx.yes(1);nowTop(el);};row.appendChild(b);}}}
   const b=h('button','pchip bad','⏹ לעצור עכשיו');b.onclick=()=>{stopNow();sfx.yes&&sfx.yes(1);nowTop(el);};row.appendChild(b);}
 /* while the parent panel is open: pull the family save every 30 s so the day view follows the kid live, also from another house;
@@ -5602,7 +5606,8 @@ function voiceTab(box){const st=SET();const g=(window.__gv||{}).ok;
     box2.appendChild(h('div','pnote','מה לא נשמע טוב? מקישים על המילה (או המילים):'));const picked=new Set(),line=h('div','vsample');
     c.t.split(/([\u0590-\u05FFA-Za-z]+)/).forEach(x=>{if(/^[\u0590-\u05FFA-Za-z]+$/.test(x)){const w=h('button','pchip vword',x);w.onclick=()=>{picked.has(x)?picked.delete(x):picked.add(x);w.classList.toggle('on');};line.appendChild(w);}else if(x)line.appendChild(document.createTextNode(x));});
     box2.appendChild(line);const send=h('button','bigbtn sm','✓ <span>שליחה</span>');
-    send.onclick=()=>{const m=[{t:c.t,v:c.v,r:c.r,ok:false,w:[...picked]}];send.disabled=true;
+    /* #1000 the parent's own words are shown here as they are, and become ▫ only in what is sent */
+    send.onclick=()=>{const sc=x=>O.ownScrub?O.ownScrub(x):x;const m=[{t:sc(c.t),v:c.v,r:c.r,ok:false,w:[...picked].map(sc)}];send.disabled=true;
       fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{box2.innerHTML='';box2.appendChild(h('div','pnote',r.ok?'נשלח, תודה. הקול יתוקן בבדיקה הבאה.':'לא הצלחנו לשלוח. אפשר לנסות שוב.'));}).catch(()=>{send.disabled=false;});};
     box2.appendChild(send);};
   vc.appendChild(h('div','btnrow')).appendChild(bad);}
@@ -5966,7 +5971,6 @@ O.on('screen',id=>{if(id==='sHome')later(()=>{if($('#sHome').hidden||!$('#ov').h
   const b=$('#sHome .bigbtn.huge');if(b)coach(b,b.classList.contains('gold')?'כָּאן רוֹאִים אֵיךְ נִגְמַר הַסִּפּוּר!':'הַכַּפְתּוֹר הַגָּדוֹל מַמְשִׁיךְ בַּשְּׁבִיל!','home',1);});});
 O.on('hub',s=>later(()=>{const b=s.querySelector('.gdoor');if(b)intro('i-city',b,'זֹאת עִיר הַכִּשְׁרוֹנוֹת! כָּאן קוֹרְאִים, חוֹקְרִים, יוֹצְרִים וְנִרְגָּעִים. בְּחַר דֶּלֶת!',()=>coach(b,'בְּחַר דֶּלֶת — וּבוֹא נְשַׂחֵק!','hub',2));}));
 O.on('group',s=>later(()=>{const b=s.querySelector('.bld:not(.lockb)');if(b)coach(b,'לְחַץ עַל בִּנְיָן כְּדֵי לְהִכָּנֵס','group',2);}));
-O.on('map',m=>later(()=>{const b=m.querySelector('.jnext')||m.querySelector('.worlds .wcard2:not(.locked):not([hidden])');if(b&&!$('#sMap').hidden)intro('i-map',b,'זֶה הַמַּסָּע! בְּכָל עוֹלָם יֵשׁ חֶשְׁבּוֹן וְחָבֵר שֶׁצָּרִיךְ עֶזְרָה. אוֹסְפִים כּוֹכָבִים וּמַצִּילִים אוֹתוֹ!',()=>coach(b,'לְחַץ עַל עוֹלָם כְּדֵי לְהַתְחִיל אֶת הַמַּסָּע','map',2));}));
 O.on('kingdomScene',sc=>later(()=>{const b=sc.querySelector('.bwgrid');if(b&&!$('#sKing').hidden&&$('#ov').hidden)intro('i-king',b,'זֹאת הַמַּמְלָכָה שֶׁלְּךָ! בַּיַּהֲלוֹמִים בּוֹנִים, וְהַכּוֹכָבִים פּוֹתְחִים קֻבִּיּוֹת חֲדָשׁוֹת.');}));
 O.on('synced',()=>{if(!$('#sHome').hidden&&$('#ov').hidden&&!document.querySelector('.tour'))O.quiet(home);});/* #617: a change from another device redraws home silently */
 /* a home button that is always in the same place */
@@ -6594,7 +6598,7 @@ H.log=d=>{const r=(T.S().health||{})[d||dayOf(now())];if(!r)return null;return {
 let cur=null,pend=null,lastIn=now(),ticks=0,lastTick=0;
 const wrapRuns=()=>Object.values(T.ACT).forEach(a=>{if(!a.run||a.run._hw)return;const r=a.run;const f=back=>{const x=r(back);cur=H.domOf(a.id);return x;};f._hw=1;a.run=f;});wrapRuns();H.wrapRuns=wrapRuns;   /* packs wired later call H.wrapRuns() again */
 if(window.TAL_arcade){const oa=window.TAL_arcade;window.TAL_arcade=T.arcade=b=>{const x=oa(b);cur='arcade';return x;};}
-const MATHS=['sMap','sWorld','sLearn','sPlay','sTable','sFinal','sTeach'],MENU=['sHome','sKing','sStudio','sPar','sStart'];
+const MATHS=['sWorld','sLearn','sPlay','sTable','sFinal','sTeach'],MENU=['sHome','sKing','sStudio','sPar','sStart'];
 const scr=()=>[...MATHS,...MENU,'sTal'].find(id=>{const e=$('#'+id);return e&&!e.hidden;});
 O.on('screen',id=>{if(MATHS.includes(id))cur='math';else if(MENU.includes(id))cur=null;if(pend)pend.ready=1;setTimeout(()=>{decorate();H.check();},0);});
 ['hub','group','other'].forEach(e=>O.on(e,()=>{cur=null;setTimeout(decorate,0);}));
@@ -6627,7 +6631,7 @@ const endSeen=()=>{if(!pend||pend.ready)return;if(vis('#ov')||vis('#dlg'))pend.o
 H.check=()=>{{const st=T.S().set;if(st&&st.msg!==undefined){delete st.msg;O.persist();}}/* #1366: the old-style set.msg is dropped, and its key goes from the save */endSeen();if(off()||mealLock()||H.blocking()||!safeBase())return;const r=day(),t=now();
   if(remCheck(t))return;
   const open=MEALS.find(([k])=>r.meals[k]&&!r.meals[k].e);if(open){if(cfg().meals[open[0]]&&!cfg().off.meal)return showMeal(open[0]);r.meals[open[0]].e=t;r.meals[open[0]].p=1;O.persist();}   /* #1434 a pause that is not scheduled (any more) never holds the game: a reload frees it */
-  const atEnd=!!pend&&!!pend.ready,menu=['sHome','sMap','sKing'].includes(scr()),notPlay=!vis('#sPlay');
+  const atEnd=!!pend&&!!pend.ready,menu=['sHome','sKing'].includes(scr()),notPlay=!vis('#sPlay');
   const m=mealDue();if(m&&(atEnd||menu||(notPlay&&t-mealAt(m,t)>5*60000)))return showMeal(m);
   const bd=breakDue();if(bd&&(atEnd||menu||(notPlay&&bd>5*60)))return showBreak();
   if(atEnd){const p=pend;pend=null;if(topicDue(p.dm))return showTopic(p.dm);}};
@@ -9006,7 +9010,7 @@ function itemsFor(skill,level){const L=+level;
 function speakList(){const out=new Set();const add=s=>{if(s)out.add(String(s).replace(/\s+/g,' ').trim());};
   words.forEach(w=>add(w.w));sentences.forEach(s=>{add(s.t);add(s.q);if(s.a[0]!=='@')add(s.a);s.ds.forEach(d=>{if(d[0]!=='@')add(d);});});
   stories.forEach(st=>{add(st.t);st.s.forEach(add);st.q.forEach(q=>{add(q[1]);add(q[3]);q[4].forEach(add);});(st.hw||[]).forEach(x=>add(x[0]));});
-  order.forEach(o=>add(o.t));paper.forEach(p=>{add(p.t);p.chk.forEach(add);});Object.values(UI).forEach(add);
+  order.forEach(o=>add(o.t));paper.forEach(p=>{add(p.t);p.chk.forEach(add);});Object.values(UI).forEach(add);[...OWN_FOODS,...OWN_PETS,...OWN_PEOPLE,...OWN_Q].forEach(add);/* #1000 the fixed lines of the parent's-words questions (the words themselves are never pregenerated) */
   return [...out];}
 /* fixed kid-facing lines of the activities */
 const UI={first:'בְּאֵיזוֹ אוֹת מַתְחִילָה הַמִּלָּה?',pw:'אֵיזוֹ מִלָּה מַתְאִימָה לַתְּמוּנָה?',wp:'אֵיזוֹ תְּמוּנָה מַתְאִימָה לַמִּלָּה?',build:'סַדֵּר אֶת הַהֲבָרוֹת',
@@ -9024,6 +9028,22 @@ const SKILLS={'read-first':'אות ראשונה: 300 מילים מדורגות �
 
 Object.assign(R,{words,sentences,stories,writing,levels:LEVELS,themes:THEMES,speakList,itemsFor,examples,SKILLS,SKILLS_LIST,MAXLV,UI,
   letters,vowels,strip,bare,isSpr,SPRITES,near,NEAR,FINAL,sameSound,missOf});
+/* ---------- #1000 the parent's own words (set.words of the family save, #683) in "read a sentence" ----------
+   Three fixed sentence shapes, one per kind of word; the word is put in exactly as the parent typed it (with the nikud he fixed). The wrong answers are common
+   words, never other private words. The sentences speak for a boy ("אני אוהב") and use only forms that fit any name or noun. No word of the family is written in
+   this source. key = the kind only: the round's "asked today" list and the event log never see the word. */
+const OWN_Q=['מָה אֲנִי אוֹהֵב?','מָה יֵשׁ לִי?','מִי מְשַׂחֵק אִתִּי?'];
+const OWN_FOODS=['לֶחֶם','גְּבִינָה','תַּפּוּחַ','בָּנָנָה','עוּגָה','חָלָב','אֹרֶז'],OWN_PETS=['כֶּלֶב','חָתוּל','דָּג','צִפּוֹר','סוּס','אַרְנָב','צָב'],OWN_PEOPLE=['אַבָּא','אִמָּא','סַבָּא','סַבְתָּא','הַמּוֹרָה','הַגַּנֶּנֶת'];
+const ownBare=x=>strip(x).replace(/[^א-ת]/g,'');
+function ownOthers(pool,mine,n){const m=mine.map(ownBare),out=[];for(const x of pool.slice().sort(()=>Math.random()-.5)){if(out.length>=n)break;if(!m.includes(ownBare(x)))out.push(x);}return out;}
+/* w = {n:[names], p:pet, f:food}; no words (or none usable) = [] and the bank is unchanged */
+R.ownSents=function(w){const out=[];if(!w||typeof w!=='object')return out;const ok=x=>typeof x==='string'&&ownBare(x).length>1;
+  const names=(Array.isArray(w.n)?w.n:[]).filter(ok);
+  if(ok(w.f))out.push({kind:'f',key:'own-f',t:`אֲנִי אוֹהֵב ${w.f}.`,q:OWN_Q[0],a:w.f,ds:ownOthers(OWN_FOODS,[w.f],2)});
+  if(ok(w.p))out.push({kind:'p',key:'own-p',t:`יֵשׁ לִי ${w.p}.`,q:OWN_Q[1],a:w.p,ds:ownOthers(OWN_PETS,[w.p],2)});
+  if(names.length){const n=names[Math.floor(Math.random()*names.length)];out.push({kind:'n',key:'own-n',t:`${n} וַאֲנִי מְשַׂחֲקִים.`,q:OWN_Q[2],a:n,ds:ownOthers(OWN_PEOPLE,names,2)});}
+  return out;};
+
 return R;})();
 
 /* ===== part 2: the activities (needs the page) ===== */
@@ -9035,6 +9055,7 @@ const say=t=>O.say&&O.say(T.spk(t));
 const nk=(t,p,q)=>T.nikudText?T.nikudText(t,p,q):t;
 const pic=(k,big)=>k?`<span class="pic">${R.isSpr(k)?T.ALLSPR(k):`<span style="font-size:${big?96:60}px;line-height:1.15">${k}</span>`}</span>`:'';
 const ansHTML=a=>a[0]==='@'?pic(a.slice(1)):a;
+const ownEsc=x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);/* #1000 the parent's typed words go into innerHTML */
 /* ---- levels: the first level not yet passed (an adaptive engine may decide instead: READBANK2.levelHook(skill) → number) ---- */
 const WORD_ACTS=['first','pw','wp','build'];
 const pass1=id=>st(id)>=3||(st(id)>=2&&nn(id)>=2);
@@ -9120,7 +9141,11 @@ function build(back){const L=level('word');const pool=[],nW=6;for(let t=0;pool.l
   const run=()=>{const w=pool[i];T.hudT('בּוֹנִים מִלָּה',T.progressBar(i,pool.length));O.sayNow=T.spk(w.w);
     tiles(s,{m:'rb2-build-'+L,need:w.syl,tiles:w.syl,unit:'syl',whole:w.w,head:w.pic?pic(w.pic,1):'',play:()=>say(w.w),tip:UI.build,end:()=>say(w.w)},(e,g)=>{err+=e;gems+=g|0;if(window.LEARN)try{LEARN.seen('rb-word',w.w,!e,false);}catch(x){}i++;if(i<pool.length)run();else T.finishAct('rb2-build-'+L,err,pool.length,gems,back,()=>build(back));});
     if(!w.pic)setTimeout(()=>say(w.w),D(300));};run();}
-function sent(back){const L=level('sent');T.quiz({id:'rb2-sent-'+L,title:'קוֹרְאִים מִשְׁפָּט',bg:'city',back,n:5,gen:()=>{const q=lvPick(R.sentences,L,null,'rb-sent',x=>x.t);const opts=shuffle([q.a,...q.ds]);
+function sent(back){const L=level('sent');const mine=shuffle(R.ownSents(T.ownWords?T.ownWords():null));/* #1000 questions 2 and 4 of the round are the parent's own words, once each, when there are any */
+  T.quiz({id:'rb2-sent-'+L,title:'קוֹרְאִים מִשְׁפָּט',bg:'city',back,n:5,gen:i=>{const o=i===1?mine[0]:i===3?mine[1]:null;/* pick, never consume: the quiz may call gen() several times per question and skip keys asked today */if(o){const opts=shuffle([o.a,...o.ds]);
+    /* the parent typed these words: escaped; data-own = no session screenshot while this card is on screen (shots.js, #462) */
+    return {pr:`<div class="sent" data-own="1">${ownEsc(o.t)}</div><div class="qq">${o.q}</div>`,opts:opts.map(ownEsc),ans:opts.indexOf(o.a),cls:'tx',say:T.spk(o.q),key:o.key};}
+  const q=lvPick(R.sentences,L,null,'rb-sent',x=>x.t);const opts=shuffle([q.a,...q.ds]);
   return {pr:`<div class="sent">${nk(q.t,q.p)}</div><div class="qq">${nk(q.q,q.qp,1)}</div>`,opts:opts.map(ansHTML),ans:opts.indexOf(q.a),cls:q.a[0]==='@'?'picb':'tx',say:T.spk(q.q),key:q.t,bank:'rb-sent'};}});}
 
 /* ---- stories: one card, the next story at the kid's level ---- */
@@ -13647,12 +13672,12 @@ A.open=open;
    in a row, help used, a popup, an error, and 30 s with no answer. Each is linked to the event that caused it (its event id i, within
    the session sid) and rides in the next /api/log batch (no extra send, no retry). No library: the visible kid screen is cloned into an
    SVG foreignObject and drawn on a canvas.
-   Privacy: only the kid game screens; never the parent panel, the parent login/PIN, parent play, or any input/typed text.
+   Privacy: only the kid game screens; never the parent panel, the parent login/PIN, parent play, any input/typed text, or a question with the parent's own words ([data-own], #1000).
    Never slows play: taken when the browser is idle, skipped when the frame is busy (a long task in the last 2 s, no idle time within
    3 s, or a frame over 150 ms just before), on a slow device, offline, or without a family id (nothing would be sent). At most 30 per page session; at most 8 wait unsent
    (oldest dropped). The server keeps at most 30 per session and 100 per day (oldest dropped) for 14 days. */
 (()=>{const W=window,O=W.OREN;if(!O||!O.track)return;
-const KID=['sHome','sMap','sWorld','sLearn','sPlay','sKing','sStudio','sTable','sFinal','sTal'];
+const KID=['sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTable','sFinal','sTal'];
 const S={n:0,cap:30,max:8,q:[],w:480,kb:40,jank:150,lastLong:0,lastT:0,wrong:0,idleT:0,skip:{},pend:0};
 const vis=el=>!!el&&!el.hidden&&el.getClientRects().length>0&&getComputedStyle(el).visibility!=='hidden';
 const curScreen=()=>{const x=[...document.querySelectorAll('#screens > .screen')].find(s=>!s.hidden);return x?x.id:'';};
@@ -13660,6 +13685,7 @@ const curScreen=()=>{const x=[...document.querySelectorAll('#screens > .screen')
 function allowed(){try{if(O.isParentPlay)return false;const b=document.body;if(!b||b.classList.contains('inpar'))return false;
   if(KID.indexOf(curScreen())<0)return false;const par=document.getElementById('sPar');if(vis(par))return false;
   for(const el of document.querySelectorAll('.plog,input:not([type=hidden]):not([type=range]):not([type=checkbox]):not([type=radio]),textarea,select,[contenteditable]:not([contenteditable=false])'))if(vis(el))return false;
+  for(const el of document.querySelectorAll('[data-own]'))if(vis(el))return false;/* #1000 a question with the parent's own words is on screen */
   return true;}catch(e){return false;}}
 const slow=()=>(navigator.hardwareConcurrency||4)<=2||(navigator.deviceMemory||4)<1;
 const busy=()=>S.jank>0&&S.lastLong>0&&performance.now()-S.lastLong<2000;/* performance clock: the game may speed up Date in tests */

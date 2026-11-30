@@ -20,10 +20,12 @@ const FIX = fs.readdirSync(DIR).filter(f => f.endsWith('.json')).sort();
       await p.evaluate(() => window.OREN.showMap()); await sleep(600);
       const map = await p.evaluate(() => { const on = [...document.querySelectorAll('#screens > .screen')].filter(e => !e.hidden).map(e => e.id); return on.length === 1 && on[0] !== 'sStart' && document.querySelector('#' + on[0]).children.length > 0 ? on[0] : false; });
       // the world map (journey) opens too
-      await p.evaluate(() => window.OREN.showJourney()); await sleep(400);
+      // #1003: the math entry is the world screen (no 'my way' screen); opening it changes no saved progress (stars, story flags, daily path)
+      const jr = await p.evaluate(async () => { const O = window.OREN, snap = () => JSON.stringify([O.save.s, O.save.story, window.TAL.S().daily || null]); const a = snap(); O.showJourney(); await new Promise(r => setTimeout(r, 400));
+        return { same: snap() === a, world: !document.querySelector('#sWorld').hidden, noOld: !document.querySelector('#sMap') }; });
       // the save written back after the start is a valid save again
       const back = await p.evaluate(() => { window.OREN.persist(); try { const v = JSON.parse(localStorage.getItem('oren4-v1')); return v && v.v === 4 && typeof v.s === 'object' && !Array.isArray(v.s) && Array.isArray(v.days); } catch (e) { return false; } });
-      ok(f + ': opens, start, home map, no console error', start && map && back && !errs.length, JSON.stringify({ start, map, back, errs: errs.slice(0, 3) }));
+      ok(f + ': opens, start, home map, math entry = world screen with progress unchanged, no console error', start && map && back && jr.same && jr.world && jr.noOld && !errs.length, JSON.stringify({ start, map, back, jr, errs: errs.slice(0, 3) }));
     } catch (e) { ok(f + ': opens, start, home map, no console error', false, e.message.split('\n')[0] + ' ' + JSON.stringify(errs.slice(0, 3))); }
     await ctx.close(); };
   for (let i = 0; i < FIX.length; i += 4) await Promise.all(FIX.slice(i, i + 4).map(one));

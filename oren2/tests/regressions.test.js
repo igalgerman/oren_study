@@ -145,12 +145,12 @@ const { chromium } = require('playwright');
     await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; });
     const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
     await p.goto(L.URL); await L.noCoach(p);
-    const j = await p.evaluate(() => { const O = window.OREN; O.save.story.intro = 1; window.TAL_noHome = true; O.showJourney();
-      const cards = [...document.querySelectorAll('#sMap .worlds > .wcard2')];
-      const r = { cards: cards.length, caged: document.querySelectorAll('#sMap .caged').length, count: cards.filter(c => /\d+\s*\/\s*\d+/.test(c.textContent)).length,
+    const j = await p.evaluate(() => { const O = window.OREN; O.save.story.intro = 1; O.WORLDS.forEach(w => { O.save.story[w.id + '-in'] = 1; }); [O.WORLDS[0], O.WORLDS[1]].forEach(w => { O.save.s[w.levels[0].id] = 1; }); O.showJourney();
+      const cards = [...document.querySelectorAll('#sWorld .worlds > .wcard2')];
+      const r = { cards: cards.length, caged: document.querySelectorAll('#sWorld .caged').length, count: cards.filter(c => /\d+\s*\/\s*\d+/.test(c.textContent)).length,
         bars: cards.every(c => c.querySelectorAll('.bar').length === 1), w0: cards[0] && cards[0].querySelector('.bar i').style.width };
-      window.TAL_noHome = false; return r; });
-    ok('journey: no cage, no "0/49" count, one progress bar per world card', j.cards > 0 && j.caged === 0 && j.count === 0 && j.bars && j.w0 === '0%', JSON.stringify(j));
+      return r; });
+    ok('world screen (#1003): no cage, no "0/49" count, one progress bar per other-world card', j.cards > 0 && j.caged === 0 && j.count === 0 && j.bars && /%$/.test(j.w0), JSON.stringify(j));
     ok('no page errors (journey)', !errs.length, errs.join(' | '));
     await ctx.close();
   }
@@ -248,7 +248,7 @@ const { chromium } = require('playwright');
     }
     // journey screens: back goes one step up
     const steps = [['journey', 'O.showJourney()', 'sHome'], ['kingdom', 'O.kingdom();setTimeout(()=>{document.querySelector("#ov").hidden=true},30)', 'sHome'], ['arcade', 'window.TAL_arcade(O.showMap)', 'sHome'],
-      ['world', 'O.save.story[O.WORLDS[0].id+"-in"]=1;O.showWorld(O.WORLDS[0])', 'sMap']];
+      ['world', 'O.save.story[O.WORLDS[0].id+"-in"]=1;O.showWorld(O.WORLDS[0])', 'sHome']];
     for (const [n, c, to] of steps) {
       await p.evaluate(c => { const O = window.OREN; document.querySelector('#ov').hidden = true; O.showMap(); eval(c); }, c); await L.sleep(150);
       const at = await backAt(); if (at) { await p.mouse.click(at.x, at.y); await L.sleep(150); }
@@ -260,11 +260,11 @@ const { chromium } = require('playwright');
     const atD = await backAt();
     ok('world story dialog: the back control stays visible above it', dlgOpen && !!atD, 'dialog ' + dlgOpen);
     if (atD) { await p.mouse.click(atD.x, atD.y); await L.sleep(150); }
-    ok('back from the story dialog → the journey, dialog closed', (await screen()) === 'sMap' && await p.evaluate(() => document.querySelector('#dlg').hidden));
+    ok('back from the story dialog → home (#1003: no journey screen), dialog closed', (await screen()) === 'sHome' && await p.evaluate(() => document.querySelector('#dlg').hidden));
     // the same with the phone back gesture: the dialog never stays over the next screen
     await p.evaluate(() => { const O = window.OREN; O.showJourney(); O.showWorld(O.WORLDS[0]); }); await L.sleep(150);
     await p.keyboard.press('Shift'); await p.goBack().catch(() => {}); await L.sleep(250);
-    ok('phone back during the story dialog → the journey, dialog closed', (await screen()) === 'sMap' && await p.evaluate(() => document.querySelector('#dlg').hidden));
+    ok('phone back during the story dialog → home (#1003), dialog closed', (await screen()) === 'sHome' && await p.evaluate(() => document.querySelector('#dlg').hidden));
     // phone back gesture: one step back each time, never out of the game
     await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.openHub(); }); await L.sleep(100);
     await p.evaluate(() => { const T = window.TAL; T.ACT['read-wp'].run(() => T.openHub()); }); await L.sleep(150);
@@ -299,7 +299,6 @@ const { chromium } = require('playwright');
     const check = async (name, before, after) => { await before(); await L.sleep(250); const at = await fwdAt(); seen.push(name);
       if (!(await backOn())) noBk.push(name); if (!at) { miss.push(name); return; } pos.add(at.x + ',' + at.y);
       await p.mouse.click(at.x, at.y); await L.sleep(250); if (!(await after())) wrong.push(name + '→' + (await screen())); };
-    await check('journey', () => p.evaluate(() => window.OREN.showJourney()), async () => (await screen()) === 'sWorld');
     await check('world', () => p.evaluate(() => { const O = window.OREN; O.save.story[O.WORLDS[0].id + '-in'] = 1; O.showWorld(O.WORLDS[0]); }), async () => (await screen()) !== 'sWorld');
     await check('lesson card', () => p.evaluate(() => { document.querySelector('#ov').hidden = true; const T = window.TAL; T.openHub(); T.ACT['eng-abc'].run(() => T.openHub()); }),
       () => p.evaluate(() => { const q = window.__quiz; return !document.querySelector('#sTal .lccard') || (q && q.i === 1); }));
@@ -317,7 +316,6 @@ const { chromium } = require('playwright');
     ok('no page errors (#356 forward)', !errs.length, errs.slice(0, 3).join(' | '));
     if (process.env.SHOTDIR356) { const fs = require('fs'), path = require('path'); fs.mkdirSync(process.env.SHOTDIR356, { recursive: true });
       const sh = async (n, f) => { await p.evaluate(f); await L.sleep(400); await p.screenshot({ path: path.join(process.env.SHOTDIR356, n) }); };
-      await sh('4-journey-forward.png', () => window.OREN.showJourney());
       await sh('5-world-forward.png', () => window.OREN.showWorld(window.OREN.WORLDS[0]));
       await sh('6-story-forward.png', () => { const T = window.TAL; T.openHub(); T.ACT['story-0'].run(() => T.openHub()); });
       await p.evaluate(() => { window.__lessons = true; delete window.TAL.S().lc; });
