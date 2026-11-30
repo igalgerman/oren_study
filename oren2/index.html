@@ -1449,6 +1449,9 @@ function famRef(id){const url='/api/save/'+id;return {
    sent only as the sentence the voice reads (the owner's OK, #1000). */
 /* each entry is split into its words ("סבתא <name>", a hyphenated name): every part of 2+ letters is hidden on its own */
 function ownList(){try{const w=((kidSave||save).set||{}).words;if(!w||typeof w!=='object')return [];return [...(Array.isArray(w.n)?w.n:[]),w.p,w.f].flatMap(x=>String(x||'').replace(/[֑-ׇ]/g,'').split(/[^א-ת]+/)).filter(x=>x.length>1);}catch(e){return [];}}
+/* the words as he typed them (with his nikud), for the voice; plus the one the parent is trying in the words panel (say(t,..,keep), not saved yet) */
+function ownKeep(it){let k=[];try{const w=((kidSave||save).set||{}).words;if(w&&typeof w==='object')k=[...(Array.isArray(w.n)?w.n:[]),w.p,w.f].filter(x=>typeof x==='string'&&x.trim());}catch(e){}
+  return it&&Array.isArray(it.keep)?k.concat(it.keep):k;}
 function ownScrub(t){t=String(t==null?'':t);const L=ownList();if(!L.length)return t;for(const w of L){const re=new RegExp('(^|[^\\u05D0-\\u05EA\\u0591-\\u05C7])(?:[\\u05D5\\u05D4\\u05D1\\u05DB\\u05DC\\u05DE\\u05E9][\\u0591-\\u05C7]*){0,3}'+[...w].join('[\\u0591-\\u05C7]*')+'[\\u0591-\\u05C7]*(?![\\u05D0-\\u05EA])','g');t=t.replace(re,(m,p1)=>p1+'▫');}return t;}
 const DIAG={k:'oren4-diag',sent:0};
 function syncWhy(st,j){return !navigator.onLine?'off':j&&j.error==='store'?'full':st?'http '+st:'net';}
@@ -1611,7 +1614,14 @@ function digitsToWords(t){return t.replace(/(^|[^א-ת֑-ׇ\d])(?:([ולבכמש
     const x=n===2&&pl?(fem?'שתי':'שני'):numWords(n,fem);return p1+(pf||'')+x;});}
 window.__numWords=numWords;
 /* nikud text -> full spelling (ktiv male), so a voice that ignores nikud still reads it right */
-function fullSpell(str){/* words the rules cannot know (Israeli spelling), also after a prefix ו/ה/ב/כ/ל/מ/ש */
+/* #1000 keep = the parent's own words (ownKeep): each stays exactly as he typed it, with his nikud, so a nikud fix changes what the voice gets
+   (else סֵפֶר and סַפָּר both became ספר). Whole words only; without keep (pregen, every other caller) nothing changes. */
+function fullSpell(str,keep){
+  if(keep&&keep.length){const K=[...new Set(keep.map(x=>String(x||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().normalize('NFC')).filter(Boolean))].sort((a,b)=>b.length-a.length);
+    if(K.length){const kept=[],esc=x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+      const s=String(str).replace(/<[^>]+>/g,' ').normalize('NFC').replace(new RegExp('(^|[^\\u05D0-\\u05EA\\u0591-\\u05C7])('+K.map(esc).join('|')+')(?![\\u05D0-\\u05EA\\u0591-\\u05C7])','g'),(m,p,w)=>{kept.push(w);return p+String.fromCharCode(0xE000+kept.length-1);});
+      return kept.length?fullSpell(s).replace(/[-]/g,c=>kept[c.charCodeAt(0)-0xE000]||c):fullSpell(s);}}
+  /* words the rules cannot know (Israeli spelling), also after a prefix ו/ה/ב/כ/ל/מ/ש */
   const SPELL_RX=fullSpell.X||(fullSpell.X=Object.entries({'בְּרֵכָה':'בריכה','בְּרֵכוֹת':'בריכות','אִמָּא':'אמא','מַיִם':'מים','מַּיִם':'מים','מִכָּל':'מכל','מִשָּׁם':'משם','מִפֹּה':'מפה','אַרְיֵה':'אריה','מִרְיָם':'מרים','מַרְיָם':'מרים','יְרוּשָׁלַיִם':'ירושלים','לִוְיָתָן':'לווייתן','לִּוְיָתָן':'לווייתן','לִוְיָתָנִים':'לווייתנים','יְרוּשָׁלַםִ':'ירושלים','שָׁוֶה':'שווה','שָׁוִים':'שווים','מִדַּי':'מדי','מִלִּים':'מילים','מִּלִּים':'מילים'}).map(([k,v])=>[new RegExp('(^|[^\u05D0-\u05EA\u0591-\u05C7])((?:[ובכל][\u05B0\u05B4\u05B7\u05B8\u05BC]{0,2}|ה[\u05B6\u05B7\u05B8]|מ[\u05B4\u05B5]|ש[\u05B6\u05C1]{2}){0,3})'+k.normalize('NFC')+'(?![\u05D0-\u05EA\u0591-\u05C7])','g'),v]));
   let t=digitsToWords(String(str).replace(/<[^>]+>/g,' ').normalize('NFC'));const NIK=/[\u0591-\u05C7]/;let out='';
   for(const [rx,v] of SPELL_RX)t=t.replace(rx,(m,a,pre)=>a+pre.replace(/[\u0591-\u05C7]/g,'')+v);
@@ -1655,7 +1665,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 /* #389 voice events for 'listen first' (friend.js): emit('voice',true) when a sentence starts, false when it ends or fails.
    A sentence that was replaced by a newer one never reports its end (only the newest one counts). */
 const VO={k:null};function vo(on,k,cut){if(on)VO.k=k;else if(VO.k!==k)return;else VO.k=null;try{emit('voice',!!on,!!cut);}catch(e){}}/* #1400 cut=1: the voice was stopped (hush, error, drop, missing part), not ended: the question was not heard */
-function browserSay(t,lang,why,slow,done){done=done||(()=>{});if(!('speechSynthesis' in window)){vo(1,'none');vo(0,'none');done();return;}voiceLog('browser',why||voiceWhy(),t,lang);speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(lang==='en'?plain(t):fullSpell(t));u.lang=lang==='en'?'en-US':'he-IL';const v=lang==='en'?enVoice:heVoice;if(v)u.voice=v;u.rate=lang==='en'?(slow?.65:.85):.92;u.pitch=1.05;u.onstart=()=>{duck(true);auHint(false);track('au',{ev:'play',src:'browser'});try{emit('vpart',t,null);}catch(e){}/* #1421 no clip length: the whole line lights while it is spoken */};u.onend=()=>{duck(false);try{emit('vpart','');}catch(e){}track('au',{ev:'end',src:'browser'});vo(0,u);done();};u.onerror=e=>{duck(false);if(e&&e.error==='not-allowed')auHint(true);track('au',{ev:'fail',src:'browser',why:String(e&&e.error||'')});vo(0,u);done();};VS.own=u;vo(1,u);sayGuard(t,done);speechSynthesis.speak(u);
+function browserSay(t,lang,why,slow,done){done=done||(()=>{});if(!('speechSynthesis' in window)){vo(1,'none');vo(0,'none');done();return;}voiceLog('browser',why||voiceWhy(),t,lang);speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(lang==='en'?plain(t):fullSpell(t,ownKeep(done.it)));u.lang=lang==='en'?'en-US':'he-IL';const v=lang==='en'?enVoice:heVoice;if(v)u.voice=v;u.rate=lang==='en'?(slow?.65:.85):.92;u.pitch=1.05;u.onstart=()=>{duck(true);auHint(false);track('au',{ev:'play',src:'browser'});try{emit('vpart',t,null);}catch(e){}/* #1421 no clip length: the whole line lights while it is spoken */};u.onend=()=>{duck(false);try{emit('vpart','');}catch(e){}track('au',{ev:'end',src:'browser'});vo(0,u);done();};u.onerror=e=>{duck(false);if(e&&e.error==='not-allowed')auHint(true);track('au',{ev:'fail',src:'browser',why:String(e&&e.error||'')});vo(0,u);done();};VS.own=u;vo(1,u);sayGuard(t,done);speechSynthesis.speak(u);
   /* #397 some browsers never fire onend: the sentence is over once the browser voice is no longer speaking */
   const t0=Date.now(),pl=setInterval(()=>{let sp=true;try{sp=speechSynthesis.speaking||speechSynthesis.pending;}catch(e){}if(!sp&&Date.now()-t0>150){clearInterval(pl);done();}},100);
   const d0=done;done=()=>{clearInterval(pl);d0();};}
@@ -1696,7 +1706,7 @@ const ttsUrl=(x,en,slow,voice)=>'/api/tts?t='+encodeURIComponent(x)+'&v='+(en?GE
    browser's cache (and the site's) when it is said. Google voice only; each URL once. */
 const PF=new Set();
 function ttsPrefetch(t,lang){if(!t||window.__fast)return;lang=lang||'he';if(GV.pending){GV.wait.then(()=>ttsPrefetch(t,lang));return;}if(!useGoogle(lang))return;const en=lang==='en';
-  for(const x of ttsParts(en?plain(t):fullSpell(t))){const u=ttsUrl(x,en,false);if(PF.has(u))continue;if(PF.size>200)PF.clear();PF.add(u);try{fetch(u).catch(()=>{});}catch(e){}}}
+  for(const x of ttsParts(en?plain(t):fullSpell(t,ownKeep()))){const u=ttsUrl(x,en,false);if(PF.has(u))continue;if(PF.size>200)PF.clear();PF.add(u);try{fetch(u).catch(()=>{});}catch(e){}}}
 /* #635 audio URLs still missing after their one retry (url -> when); a tap on a 🔊 (any speaker button) forgets them, so it always tries */
 const MISS=new Map();MISS.ms=60000;window.__miss=MISS;
 /* #1074 per clip: how it went (expected and real length, replays, wait before it started) and the last clip, for the parent's 'bad voice' button */
@@ -1704,7 +1714,7 @@ const CLIP={rep:{},last:null};window.__clip=CLIP;
 addEventListener('pointerdown',e=>{const b=e.target&&e.target.closest&&e.target.closest('button');
   if(b&&(b.id==='btnSay'||b.getAttribute('aria-label')==='הקראה'||b.querySelector('path[d^="M4 9v6h4l5 4V5"]')))MISS.clear();},true);
 function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();done=done||(()=>{});const en=lang==='en';part=part|0;if(!part){try{if(GV.audio){GV.audio.pause();GV.audio=null;}}catch(e){}try{speechSynthesis.cancel();}catch(e){}}
-  const parts=ttsParts(en?plain(t):fullSpell(t)),last=part>=parts.length-1,raw=ttsParts(t),rp=raw.length===parts.length?raw[part]:t;
+  const parts=ttsParts(en?plain(t):fullSpell(t,ownKeep(done.it))),last=part>=parts.length-1,raw=ttsParts(t),rp=raw.length===parts.length?raw[part]:t;
   const url=ttsUrl(parts[part],en,slow,done.it&&done.it.voice);/* #53 a friend line carries the friend's own voice (friend.js), else the game voice */
   const sn=evHash(rp);/* #641 sentence id = hash of its text */
   const miss=(why,o)=>{/* #404 one rule: the browser voice only when the whole session is offline; online the text lights up with a 🔊 that tries again */
@@ -1752,9 +1762,10 @@ function vmMark(t,lang,slow){const k=vmN(t);let el=null;const again=()=>{vmClear
 const SQ={list:[],cur:null,max:3,scr:0};window.__sq=SQ;
 /* #399 each line carries the screen id (SQ.scr, +1 on every setScreen): a line of an older screen is dropped, never spoken on a newer one */
 const sqOld=it=>!!(it&&it.scr!==SQ.scr);
-function say(t,lang,slow,voice){if(!t||window.__fast)return;window.__autoSaid=Date.now();lang=lang||'he';slow=!!slow;voice=voice||'';
+/* keep (#1000): words said exactly as typed, with their nikud (the parent's words panel 🔊; his saved words are kept always, ownKeep) */
+function say(t,lang,slow,voice,keep){if(!t||window.__fast)return;window.__autoSaid=Date.now();lang=lang||'he';slow=!!slow;voice=voice||'';
   const last=SQ.list.length?SQ.list[SQ.list.length-1]:SQ.cur;if(last&&last.t===t&&last.lang===lang&&last.slow===slow&&(last.voice||'')===voice)return;
-  SQ.list.push({t,lang,slow,voice,scr:SQ.scr});if(SQ.list.length>SQ.max)SQ.list.shift();if(!SQ.cur)sayNext();}
+  SQ.list.push({t,lang,slow,voice,scr:SQ.scr,keep:Array.isArray(keep)&&keep.length?keep:undefined});if(SQ.list.length>SQ.max)SQ.list.shift();if(!SQ.cur)sayNext();}
 function sayNext(){while(SQ.list.length&&SQ.list[0].scr!==SQ.scr)SQ.list.shift();const it=SQ.cur=SQ.list.shift()||null;if(!it)return;let over=false;
   const done=()=>{if(over)return;over=true;clearTimeout(it.wd);if(SQ.cur===it){SQ.cur=null;sayNext();}};it.done=done;done.it=it;
   if(GV.pending){GV.wait.then(()=>{if(SQ.cur!==it)return;if(sqOld(done.it))return done();sayOne(it,done);});return;}sayOne(it,done);}
@@ -5331,13 +5342,14 @@ const MORE=[['time','⏱️ זמן משחק והגבלה'],['rem','⏰ תזכו�
 /* #683: a few words from his own life (people, pet, favourite food), typed once by the parent. Private: they live only in set.words of the family save (never in page text, logs or the repo). Delete removes them here and in the family copy. */
 const WORDS_N=5,WORDS_LEN=40;
 /* #1000 the reading tasks ("read a sentence") use these words (read-bank2.js, T.ownWords); each word has a 🔊: the parent hears how the voice reads it and fixes the nikud by typing it in the field.
-   Only that one word goes to the voice service, and only when he taps 🔊 (the owner's OK, #1000). The words are in input values only: page text goes into problem reports. */
+   Only that one word goes to the voice service, exactly as typed with its nikud (core fullSpell keep: the kid's questions send it the same way), and only when he taps 🔊
+   (the owner's OK, #1000). The words are in input values only: page text goes into problem reports. */
 window.TAL.ownWords=()=>{const w=RSET().words;return w&&typeof w==='object'?w:null;};
 function wordsTab(box){const st=RSET(),w=st.words||{};
-  const d=h('div','pdwords','<div class="pnote">אפשר למלא רק מה שרוצים. המילים נשמרות רק במידע המשפחתי הפרטי שלכם, ומופיעות במשימות הקריאה.</div><div class="pnote">לחצו על 🔊 כדי לשמוע איך המשחק יקרא את המילה. לא נשמע נכון? הוסיפו ניקוד במילה ושמרו.</div>');box.appendChild(d);
+  const d=h('div','pdwords','<div class="pnote">אפשר למלא רק מה שרוצים. המילים נשמרות רק במידע המשפחתי הפרטי שלכם, ומופיעות במשימות הקריאה.</div><div class="pnote">לחצו על 🔊 כדי לשמוע איך המשחק יקרא את המילה. לא נשמע נכון? הוסיפו ניקוד (או ו/י) במילה, לחצו שוב על 🔊 ושמרו.</div>');box.appendChild(d);
   const clean=x=>String(x||'').replace(/\s+/g,' ').trim().slice(0,WORDS_LEN);
   const mk=(lbl,v)=>{const l=h('label','pdwl',`<span>${lbl}</span>`);const r=h('span','pdwr');const i=document.createElement('input');i.type='text';i.className='pgin';i.maxLength=WORDS_LEN;i.dir='rtl';i.autocomplete='off';i.value=v||'';i.setAttribute('aria-label',lbl);
-    const b=h('button','pchip pdhear','🔊');b.type='button';b.setAttribute('aria-label','שמיעה');b.onclick=e=>{e.preventDefault();const t=clean(i.value);if(!t)return;try{O.hush&&O.hush();}catch(x){}O.say(t);};
+    const b=h('button','pchip pdhear','🔊');b.type='button';b.setAttribute('aria-label','שמיעה');b.onclick=e=>{e.preventDefault();const t=clean(i.value);if(!t)return;try{O.hush&&O.hush();}catch(x){}O.say(t,'he',false,'',[t]);};/* [t]: sent as typed, with its nikud (also before 💾) */
     r.append(i,b);l.appendChild(r);d.appendChild(l);return i;};
   const nm=(w.n||[]).slice(0,WORDS_N),iN=nm.map(x=>mk('שם של אדם קרוב',x));if(nm.length<WORDS_N)iN.push(mk('שם של אדם קרוב',''));
   const iP=mk('חיית מחמד',w.p),iF=mk('אוכל אהוב',w.f);

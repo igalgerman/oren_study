@@ -320,6 +320,17 @@ async function ownWords(b) {
   const mine = [...W.n, W.p, W.f];
   ok('#1000 the 2nd question shows the sentence with the word as typed; the right answer is that word, the wrong ones are common words', shown.i === 1 && /^own-/.test(shown.key) && mine.some(x => shown.sent.includes(x)) && mine.includes(shown.opts[shown.ans]) && shown.opts.filter((o, k) => k !== shown.ans).every(o => !mine.includes(o)) && shown.opts.length === 3, JSON.stringify(shown));
   ok('#1000 the sentence builder: the typed word is the right answer, two common wrong answers, the word is in the sentence', await p.evaluate(w => { const r = window.READBANK2.ownSents(w); return r.length === 3 && r.every(x => x.t.includes(x.a) && x.ds.length === 2 && !x.ds.includes(x.a)) && r.find(x => x.kind === 'f').a === w.f && r.find(x => x.kind === 'p').a === w.p && w.n.includes(r.find(x => x.kind === 'n').a); }, W));
+  // #1000 tester: the kid hears his parent's word as typed (with the nikud the parent fixed): the same text the parent's 🔊 sends; the rest of the sentence, and any
+  // other word, as always (full spelling). The real voice path, with the audio player faked.
+  const heard = await p.evaluate(async w => { const O = window.OREN, A0 = window.Audio, got = [], FS = window.__fullSpell;
+    window.Audio = function (u) { const a = this; a.src = u; if (/^\/api\/tts\?/.test(u || '')) got.push(new URL(u, 'https://x.invalid').searchParams.get('t')); a.pause = () => { a.stop = 1; };
+      a.play = () => { setTimeout(() => { if (a.stop) return; a.onplay && a.onplay(); a.onplaying && a.onplaying(); setTimeout(() => { if (!a.stop && a.onended) a.onended(); }, 5); }, 5); return Promise.resolve(); }; };
+    const other = w.p.replace('נִ', 'נַ'), C = [['יֵשׁ לִי ' + w.p + '.', FS('יֵשׁ לִי') + ' ' + w.p.normalize('NFC') + '.'], [w.p, w.p.normalize('NFC')], ['יֵשׁ לִי ' + other + '.', FS('יֵשׁ לִי ' + other + '.')], ['אֲנִי אוֹהֵב לֶחֶם.', FS('אֲנִי אוֹהֵב לֶחֶם.')]];
+    window.__fast = false; window.__gv.ok = true; const out = [];
+    try { for (const [t, want] of C) { O.hush(); O.say(t); let k = 0; while (k++ < 80 && !got.includes(want)) await new Promise(r => setTimeout(r, 25)); out.push({ want, ok: got.includes(want) }); } }
+    finally { O.hush(); window.Audio = A0; window.__fast = true; window.__gv.ok = false; }
+    return { out, got, nik: /[֑-ׇ]/.test(C[2][1] + C[3][1]) }; }, W);
+  ok('#1000 the game voice gets the parent\'s word exactly as typed (with its nikud), in a sentence and alone; another spelling of it and the bank go as before (no nikud)', heard.out.every(x => x.ok) && !heard.nik && heard.out[0].want !== heard.out[2].want, JSON.stringify(heard));
   // privacy: the problem report text, the voice stats and the bad-voice mark never carry a word
   const leak = await p.evaluate(w => { const O = window.OREN; const all = [...w.n, w.p, w.f]; const page = all.map(x => 'יֵשׁ לִי ' + x + '.').join(' ') + ' ' + all.map(x => 'ל' + x).join(' ') + ' ' + all.map(x => 'וְשֶׁהַ' + x).join(' ');
     const u = new SpeechSynthesisUtterance('אֲנִי אוֹהֵב ' + w.f + '.'); u.lang = 'he-IL'; try { speechSynthesis.speak(u); } catch (e) {} try { speechSynthesis.cancel(); } catch (e) {}

@@ -1067,13 +1067,14 @@ const MORE=[['time','⏱️ זמן משחק והגבלה'],['rem','⏰ תזכו�
 /* #683: a few words from his own life (people, pet, favourite food), typed once by the parent. Private: they live only in set.words of the family save (never in page text, logs or the repo). Delete removes them here and in the family copy. */
 const WORDS_N=5,WORDS_LEN=40;
 /* #1000 the reading tasks ("read a sentence") use these words (read-bank2.js, T.ownWords); each word has a 🔊: the parent hears how the voice reads it and fixes the nikud by typing it in the field.
-   Only that one word goes to the voice service, and only when he taps 🔊 (the owner's OK, #1000). The words are in input values only: page text goes into problem reports. */
+   Only that one word goes to the voice service, exactly as typed with its nikud (core fullSpell keep: the kid's questions send it the same way), and only when he taps 🔊
+   (the owner's OK, #1000). The words are in input values only: page text goes into problem reports. */
 window.TAL.ownWords=()=>{const w=RSET().words;return w&&typeof w==='object'?w:null;};
 function wordsTab(box){const st=RSET(),w=st.words||{};
-  const d=h('div','pdwords','<div class="pnote">אפשר למלא רק מה שרוצים. המילים נשמרות רק במידע המשפחתי הפרטי שלכם, ומופיעות במשימות הקריאה.</div><div class="pnote">לחצו על 🔊 כדי לשמוע איך המשחק יקרא את המילה. לא נשמע נכון? הוסיפו ניקוד במילה ושמרו.</div>');box.appendChild(d);
+  const d=h('div','pdwords','<div class="pnote">אפשר למלא רק מה שרוצים. המילים נשמרות רק במידע המשפחתי הפרטי שלכם, ומופיעות במשימות הקריאה.</div><div class="pnote">לחצו על 🔊 כדי לשמוע איך המשחק יקרא את המילה. לא נשמע נכון? הוסיפו ניקוד (או ו/י) במילה, לחצו שוב על 🔊 ושמרו.</div>');box.appendChild(d);
   const clean=x=>String(x||'').replace(/\s+/g,' ').trim().slice(0,WORDS_LEN);
   const mk=(lbl,v)=>{const l=h('label','pdwl',`<span>${lbl}</span>`);const r=h('span','pdwr');const i=document.createElement('input');i.type='text';i.className='pgin';i.maxLength=WORDS_LEN;i.dir='rtl';i.autocomplete='off';i.value=v||'';i.setAttribute('aria-label',lbl);
-    const b=h('button','pchip pdhear','🔊');b.type='button';b.setAttribute('aria-label','שמיעה');b.onclick=e=>{e.preventDefault();const t=clean(i.value);if(!t)return;try{O.hush&&O.hush();}catch(x){}O.say(t);};
+    const b=h('button','pchip pdhear','🔊');b.type='button';b.setAttribute('aria-label','שמיעה');b.onclick=e=>{e.preventDefault();const t=clean(i.value);if(!t)return;try{O.hush&&O.hush();}catch(x){}O.say(t,'he',false,'',[t]);};/* [t]: sent as typed, with its nikud (also before 💾) */
     r.append(i,b);l.appendChild(r);d.appendChild(l);return i;};
   const nm=(w.n||[]).slice(0,WORDS_N),iN=nm.map(x=>mk('שם של אדם קרוב',x));if(nm.length<WORDS_N)iN.push(mk('שם של אדם קרוב',''));
   const iP=mk('חיית מחמד',w.p),iF=mk('אוכל אהוב',w.f);

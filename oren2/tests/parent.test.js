@@ -156,10 +156,21 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   ok('#683 reopened: the inputs show the saved words (one per row) and a delete button appears',w3.v.join('|')===[W.n[0],W.n[1],'',W.p,W.f].join('|')&&w3.del,JSON.stringify(w3.v));
   ok('#683 the words are in input values only, never in page text (the problem report sends page text)',!w3.txt.includes(W.p)&&!w3.txt.includes(W.f)&&!w3.txt.includes('דובדבנה'));
   // #1000 hear each word; fix the nikud by typing it; an empty row says nothing
-  const h1=await p.evaluate(()=>{const O=window.OREN,said=[];O.say=t=>said.push(t);const d=document.querySelector('#sPar details[open]');const rows=[...d.querySelectorAll('.pdwl')];
-    const hear=k=>rows[k].querySelector('.pdhear').click();hear(0);hear(2);hear(3);hear(4);const a=said.slice();
-    const pet=rows[3].querySelector('input');pet.value='נִמְרוֹדוֹן';hear(3);return {a,b:said.slice(a.length)};});
+  const h1=await p.evaluate(()=>{const O=window.OREN,said=[],s0=O.say;O.say=t=>said.push(t);const d=document.querySelector('#sPar details[open]');const rows=[...d.querySelectorAll('.pdwl')];
+    const hear=k=>rows[k].querySelector('.pdhear').click();let a;
+    try{hear(0);hear(2);hear(3);hear(4);a=said.slice();const pet=rows[3].querySelector('input');pet.value='נִמְרוֹדוֹן';hear(3);}finally{O.say=s0;}return {a,b:said.slice(a.length)};});
   ok('#1000 🔊 says exactly that word, an empty row says nothing, a typed nikud is said as typed (no save needed)',h1.a.join('|')===[W.n[0],W.p].join('|')+'|'+W.f&&h1.b.join('|')==='נִמְרוֹדוֹן',JSON.stringify(h1));
+  // #1000 tester: a nikud fix must change what the voice gets (it did not: every spelling of the same letters was sent plain). The real voice path, with the audio
+  // player faked: two spellings give two different /api/tts texts, each the word exactly as typed (invented common words, not saved)
+  const SP=['סֵפֶר','סַפָּר','שִׁירָה','שִׂירָה'];
+  const tts=await p.evaluate(async SP=>{const O=window.OREN,A0=window.Audio,got=[];
+    window.Audio=function(u){const a=this;a.src=u;if(/^\/api\/tts\?/.test(u||''))got.push(new URL(u,'https://x.invalid').searchParams.get('t'));a.pause=()=>{a.stop=1;};
+      a.play=()=>{setTimeout(()=>{if(a.stop)return;a.onplay&&a.onplay();a.onplaying&&a.onplaying();setTimeout(()=>{if(!a.stop&&a.onended)a.onended();},5);},5);return Promise.resolve();};};
+    window.__fast=false;window.__gv.ok=true;const row=[...document.querySelectorAll('#sPar details[open] .pdwl')].find(r=>/חיית/.test(r.textContent)),i=row.querySelector('input'),out=[];
+    try{for(const w of SP){i.value=w;const n=got.length;row.querySelector('.pdhear').click();for(let k=0;k<80&&got.length===n;k++)await new Promise(r=>setTimeout(r,25));out.push(got[n]);}}
+    finally{O.hush();window.Audio=A0;window.__fast=true;window.__gv.ok=false;}return out;},SP);
+  ok('#1000 a nikud fix changes what the voice reads: סֵפֶר / סַפָּר and שִׁירָה / שִׂירָה give two different /api/tts texts, each the word as typed',
+    tts.length===4&&tts[0]!==tts[1]&&tts[2]!==tts[3]&&tts.every((t,k)=>t===SP[k].normalize('NFC')),JSON.stringify(tts));
   await fill([null,null,null,'נִמְרוֹדוֹן']);await sleep(200);
   ok('#1000 the fixed nikud is saved and shown again next time',await p.evaluate(()=>window.OREN.realSave.set.words.p==='נִמְרוֹדוֹן'&&[...document.querySelectorAll('#sPar details[open] input')].some(i=>i.value==='נִמְרוֹדוֹן')));
   await p.evaluate(()=>{window.OREN.realSave.set.words={n:['א1','ב1','ג1','ד1','ה1'],p:'x'};window.OREN.persist();window.TAL.parentPanel('words');});
