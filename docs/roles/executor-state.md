@@ -1,4 +1,4 @@
-# Executor state (handoff, 2026-11-30 06:11; owner is restarting the PC)
+# Executor state (handoff, 2026-11-30, HANDOFF NOW from orchestrator after TASK 81: context over 150k; stay idle until tasked)
 
 ## Rules in force
 - Role file: docs/roles/EXECUTOR.md. ONE PR PATH: no PRs, branches or pushes by the executor; code goes to the orchestrator as issues.
@@ -9,11 +9,11 @@
 - Queue log: C:\work\Oren_study\executor_queue.md. Reports: C:\work\Oren_study\reports\.
 - Owner replies: plain words, with the plan table; explain issue numbers. The owner continues in the inspector.
 - Orchestrator 30 Nov ~05:52: my sub-agents took 14% of today (limit 10%): no new sub-agents.
-- Freeze of ~06:02 was lifted 06:04 (owner, via orchestrator). Then HANDOFF NOW at 06:10 for a PC restart: start nothing until tasked after the restart.
+- Freeze of ~06:02 was lifted 06:04 (owner, via orchestrator). (Older freeze/restart notes: done; tasks 75, 77-81 came after the restart.)
 
 ## Tasks (orchestrator go, 30 Nov ~06:16, after the restart)
 - TASK 75 DONE 06:20: board reinstalled, docked, seen on screen, refreshing; LIVE line on #1233 (open while #1327 open). lanes row unknown (no lanes.json without a local lane).
-- TASK 77 RUNNING: baseline taken 06:18 at week 24% (step to 24 was 29 Nov-30 Nov 05:58). Measure from the usage_hist tick to 25 up to the tick to 29 (4 full points), method of reports/executor-71.md + notes, then send to orchestrator and inspector. Background watcher by087sh68 (this session only) exits when week_pct >= 29; after a restart start it again.
+- TASK 77 RUNNING: baseline taken 06:18 at week 24% (step to 24 was 29 Nov-30 Nov 05:58). Measure from the usage_hist tick to 25 up to the tick to 29 (4 full points), method of reports/executor-71.md + notes, then send to orchestrator and inspector. Background watcher by087sh68 lives only in the OLD session: after a refresh/restart start it again (background loop: every 600 s read week_pct in tools/runner/.runs/usage.json, exit at >= 29). This is the ONE thing to restart when refreshed.
 - TASK 78 DONE (spec posted on #1233, reported): DESIGN SPEC comment on #1233 (Calm rows) + section listing every difference from the owner's 06:20 before-screenshot (private). Opus sub-agent writes the draft in the session scratchpad (design-spec-1233.md); I check privacy, then post, report to orchestrator.
 - TASK 78 later step (done by TASK 80): after the build is installed, new screenshot, compare side by side with the design, report differences to the orchestrator BEFORE the owner is asked to confirm.
 - TASK 79 DONE, reported to inspector (nothing filed): monthly credits investigation, read-only; report C:\work\Oren_study
