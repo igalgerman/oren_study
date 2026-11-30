@@ -532,8 +532,7 @@ body.act #gemc,body.act #btnHome,body.act .hud-mid .chip,body.act .tpill{display
       <div class="note" id="voiceNote" hidden>לא נמצא קול בעברית בדפדפן הזה. במחשב: פתחו ב-Edge</div>
     </section>
     <section class="screen" id="sHome" hidden></section>
-    <section class="screen" id="sMap" hidden></section>
-    <section class="screen" id="sWorld" hidden></section>
+        <section class="screen" id="sWorld" hidden></section>
     <section class="screen" id="sLearn" hidden></section>
     <section class="screen" id="sPlay" hidden></section>
     <section class="screen" id="sKing" hidden></section>
@@ -1412,7 +1411,7 @@ function skipLevel(){const p=play;if(!p||!p.lv)return false;const lv=p.lv;save.s
 function cloudSave(){if(!cloud.ref)return;cloud.dirty=true;if(Date.now()<(cloud.next||0))return;clearTimeout(cloud.timer);cloud.timer=setTimeout(cloudFlush,1500);}
 async function cloudFlush(){if(!cloud.ref||cloud.busy||!cloud.dirty)return;if(Date.now()<(cloud.next||0))return;cloud.busy=true;cloud.dirty=false;
   try{const body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;if(JSON.stringify(body).length>200000){save.rq=save.rq.slice(-15);body.rq=save.rq;}if(await cloud.ref.set(body)!=='later'){cloud.fail=0;cloud.next=0;clearTimeout(cloud.rt);}}catch(e){if(FAM.on){const f=cloud.fail|0;track('sync',Object.assign({why:String(e&&e.why||''),n:f,kid:kidHere()?1:0},evSnap()));evFlush('sync');if(!f)logIssue('sync',e&&e.why);/* #1038: logIssue counts per day (d), so an outage that runs past midnight is not counted again on the new day: the parent log shows one problem, by design */if(e&&e.code!=='invalid_argument'){if(f>=4)diagSend();const d=(window.__famRetry!=null?window.__famRetry:5000)*Math.min(12,Math.pow(3,f));cloud.fail=f+1;track('retry',{what:'save',n:f+1,ms:d});cloud.next=Date.now()+d;clearTimeout(cloud.rt);cloud.rt=setTimeout(()=>{cloud.next=0;cloud.dirty=true;FAM.force=true;cloudFlush().finally(()=>{FAM.force=false;});},d);}}if(e&&e.code==='invalid_argument'){if(!cloud.retried&&save.rq.length>10){cloud.retried=1;save.rq=save.rq.slice(-10);cloud.dirty=true;}else cloud.ref=null;}}
-  cloud.busy=false;if(cloud.dirty)cloudSave();updateSaveNote();}
+  cloud.busy=false;if(cloud.dirty)cloudSave();}
 /* ---------- own-website mode: one private family save at /api/save (no codes or links: every device sees the same progress) ---------- */
 const FAM={id:null,on:false,last:0,sf:0,upT:0,hide:false};
 /* The kid's own device today (pday.js sets the flag when he plays here; the parent's phone never has it) */
@@ -1477,10 +1476,9 @@ async function cloudInit(){
     const id=await user.id();if(!id)return;const base='data/users/'+id+'/';const ref=db.doc(base+'progress4');
     const snap=await ref.get();if(snap.exists)mergeIn(snap.data());else{const old=await db.doc(base+'progress').get();if(old.exists)migrateOld(old.data());}
     cloud.ref=ref;try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}cloud.dirty=true;cloudFlush();
-    updateGems();if($('#dlg').hidden){if(!$('#sMap').hidden)showJourney();else if(!$('#sWorld').hidden&&curWorld)showWorld(curWorld);}
-  }catch(e){}finally{updateSaveNote();}
+    updateGems();if($('#dlg').hidden){if(!$('#sWorld').hidden&&curWorld)showWorld(curWorld);}
+  }catch(e){}
 }
-function updateSaveNote(){const el=$('#saveNote');if(!el)return;el.innerHTML=cloud.ref?`${ICON.cloud}<span>${FAM.on?'נִשְׁמָר לַמִּשְׁפָּחָה':'נִשְׁמָר בַּחֶשְׁבּוֹן'}</span>`:`${ICON.disk}<span>נִשְׁמָר בַּמַּחְשֵׁב הַזֶּה</span>`;}
 const stars=id=>save.s[id]|0;
 const totalStars=()=>ALLLV.reduce((s,l)=>s+stars(l.id),0);
 const pts=()=>ALLLV.reduce((s,l)=>s+(stars(l.id)?1+stars(l.id):0),0);
@@ -1863,7 +1861,7 @@ function addGems(n,fromEl){save.gems=(save.gems|0)+n;
 const app=$('#app');let backTo=null,curWorld=null;
 const wipeEl=$('#wipe');wipeEl.innerHTML='<i></i>'.repeat(70);
 function wipe(){if(window.__fast||RM())return;sfx.whoosh();wipeEl.hidden=false;[...wipeEl.children].forEach((c,i)=>{const r=i/10|0,col=i%10;c.style.animation='none';void c.offsetWidth;c.style.animation='';c.style.animationDelay=((r+col)*22)+'ms';});clearTimeout(wipe.t);wipe.t=setTimeout(()=>wipeEl.hidden=true,720);}
-function setScreen(id,w,back){SQ.scr++;hush();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sMap','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
+function setScreen(id,w,back){SQ.scr++;hush();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
   if(app.dataset.w!==(w||'meadow')){app.dataset.w=w||'meadow';bgW=app.dataset.w;paintBG(performance.now());}setTheme(THEME_OF[app.dataset.w]||'map');
   if(!document.querySelector('.pzov.remote'))pauseOff();/* #659 the parent's pause stays over a screen change (a sync redraws home) */if(!ACTIVE_S.includes(id)&&id!=='sStart'&&id!=='sPar')herePut(null);backTo=back||null;$('#btnBack').style.visibility=back?'visible':'hidden';$('#btnBack').innerHTML=back===showMap||(back&&back.home)?ICON.home:ICON.back;$('#screens').scrollTop=0;play=null;stopSpeed();updateGems();wipe();evScreen(id);emit('screen',id,back);pzSync();}
 $('#btnSay').innerHTML=ICON.say;$('#btnMusic').innerHTML=ICON.music;$('#icoStart').innerHTML=ICON.play;
@@ -1946,41 +1944,10 @@ function studio(first,back){setScreen('sStudio','meadow',first?null:(back||showM
 /* ---------- MAP ---------- */
 var pathLv=null;/* #388: the level the daily path started; its result card's continue goes on to the next path mission */
 function showMap(greet){pathLv=null;if(window.TAL_home&&!window.TAL_noHome)return window.TAL_home(greet);return showJourney(greet);}
-function showJourney(greet){
-  setScreen('sMap','meadow',window.TAL_home?showMap:null);curWorld=null;
-  $('#hudMid').innerHTML=`<div class="starcount">${SPR.star}<span>${totalStars()}</span></div>`;
-  const m=$('#sMap');m.innerHTML='';
-  const nextW=WORLDS.find(w=>worldOpen(w)&&!freed(w));
-  const msg=greet?(totalStars()?'שָׁלוֹם נוֹעַם! מַמְשִׁיכִים בַּמַּסָּע?':'בְּחַר עוֹלָם וּבוֹא נַצִּיל אֶת הַחֲבֵרִים!'):nextW?`${nextW.gname} מְחַכֶּה לְךָ ${nextW.in}!`:'הִצַּלְתָּ אֶת כֻּלָּם!';
-  sayNow=msg;
-  m.appendChild(h('div','hello',`<div class="av bob">${AV()}</div><div class="pet bob" style="animation-delay:-1s">${PET().s()}</div><div class="bub">${msg}</div>`));
-  const tb=h('div','topbar');
-  const doneUnits=ALLLV.filter(l=>stars(l.id)&&l.type!=='boss').length;
-  const tool=(icon,label,fn,dim)=>{const b=h('button','tool'+(dim?' dim':''),`<span class="ti">${icon}</span><span>${label}</span>`);b.onclick=fn;tb.appendChild(b);return b;};
-  tool(SPR.tower,'הַמַּמְלָכָה',kingdom);
-  tool(AV(),'הַגִּבּוֹר שֶׁלִּי',()=>studio(false));
-  tool(ICON.apple,'נוֹעַם הַמּוֹרֶה',()=>teacher('make',showJourney));
-  if(doneUnits>=3)tool(`<span style="color:#c99a1c;display:grid">${ICON.dumb}</span>`,'אִמּוּן יוֹמִי',startTraining);
-  tool(`<span style="color:#3a8fc4;display:grid">${ICON.grid}</span>`,'לוּחַ הַכֶּפֶל',()=>showTable(showJourney));
-  if(stars('fin-boss'))tool(`<span style="color:#8e6fd1;display:grid">${ICON.trophy}</span>`,'הַתְּעוּדָה',showFinal);
-  m.appendChild(tb);
-  /* G5 (#98): the next world is one big "continue"; tiles only for worlds he has stars in (no locked, no 0-star tiles), unless the parent opened everything */
-  const allOpen=!!(save.set&&save.set.all);
-  if(nextW&&!allOpen){const go=h('button','bigbtn huge jnext',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=()=>showWorld(nextW);m.appendChild(go);}
-  const grid=h('div','worlds');
-  WORLDS.forEach(Wd=>{const open=worldOpen(Wd);const done=Wd.levels.filter(l=>stars(l.id)).length;const fr=freed(Wd);
-    const b=h('button','wcard2'+(open?'':' locked')+(Wd===nextW?' next':''));b.style.setProperty('--lc',Wd.color);b.setAttribute('aria-label',Wd.say);
-    b.innerHTML=`<span class="op ltr">${Wd.op}</span>${fr?`<span class="gd" style="position:absolute">${GUARD[Wd.gd]}</span>`:''}${open?'':`<span class="lk">${SPR.lock}</span>`}<span class="ico">${Wd.icon()}</span><span class="nm">${Wd.name}</span><span class="bar"><i style="width:${done/Wd.levels.length*100}%"></i></span>`;
-    if(!allOpen&&(!open||!done))b.hidden=true;
-    b.onclick=()=>{if(!open){b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');sfx.no();return;}showWorld(Wd);};grid.appendChild(b);});
-  m.appendChild(grid);
-  m.appendChild(h('div','statline',`<span>${ICON.cal}<b>${save.days.length}</b> יְמֵי אִמּוּן</span><span>${SPR.flame}<b>${dayStreak()}</b> בִּרְצִיפוּת</span><span>${ICON.grid.replace('currentColor','#3a8fc4')}<bdi dir="ltr"><b>${masteredCount()}</b>/100</bdi></span>${save.rq.length?`<span>טָעֻיּוֹת לְתַרְגֵּל: <b>${save.rq.length}</b></span>`:''}<span id="saveNote"></span>`));
-  updateSaveNote();
-  const rs=h('button','reset','לְהוֹרִים: הַחְזִיקוּ 5 שְׁנִיּוֹת כְּדֵי לְאַפֵּס הַכֹּל');let ht=0;
-  rs.onpointerdown=()=>{rs.classList.add('hold');ht=setTimeout(()=>{const snd=save.snd;save=blank();save.snd=snd;persist();renderStart();showMap();},5000);};
-  rs.onpointerup=rs.onpointerleave=()=>{rs.classList.remove('hold');clearTimeout(ht);};
-  m.appendChild(rs);emit('map',m);
-}
+/* #1003: the "my way" screen is gone. showJourney is only the way into the math: the world the kid is on (its screen holds the continue button, the times table, the teacher and the other tools) */
+function entryWorld(){const off=(save.set&&save.set.offW)||{};return WORLDS.find(w=>worldOpen(w)&&!freed(w)&&!off[w.id])||WORLDS.filter(w=>worldOpen(w)&&!off[w.id]).pop()||WORLDS[0];}
+function showJourney(){showWorld(entryWorld());}
+const worldBack=()=>window.TAL_home?showMap:null;
 
 /* ---------- WORLD PATH ---------- */
 let walkFrom=null;
@@ -1988,9 +1955,9 @@ let walkFrom=null;
 const KIND={learn:'לוֹמְדִים',game:'מִשְׂחָק',chal:'אֶתְגָּר',boss:'בּוֹס'};
 function showWorld(Wd){
   /* #1038: back during the end-of-world outro left it unseen (it is only marked seen when it ends): replay it on the next visit of the world */
-  {const bs=Wd.levels.find(l=>l.type==='boss');if(Wd.outro&&bs&&stars(bs.id)&&save.story[Wd.id+'-in']&&!save.story[Wd.id+'-out']){curWorld=Wd;setScreen('sWorld',Wd.bg,showJourney);$('#sWorld').innerHTML='';story(Wd.outro.map(t=>[Wd.gd,t]),()=>{save.story[Wd.id+'-out']=1;persist();showWorld(Wd);});return;}}
-  if(!save.story[Wd.id+'-in']){curWorld=Wd;setScreen('sWorld',Wd.bg,showJourney);$('#sWorld').innerHTML='';story(Wd.intro.map(t=>[Wd.gd,t]),()=>{save.story[Wd.id+'-in']=1;persist();showWorld(Wd);});return;}
-  curWorld=Wd;setScreen('sWorld',Wd.bg,showJourney);walkFrom=null;
+  {const bs=Wd.levels.find(l=>l.type==='boss');if(Wd.outro&&bs&&stars(bs.id)&&save.story[Wd.id+'-in']&&!save.story[Wd.id+'-out']){curWorld=Wd;setScreen('sWorld',Wd.bg,worldBack());$('#sWorld').innerHTML='';story(Wd.outro.map(t=>[Wd.gd,t]),()=>{save.story[Wd.id+'-out']=1;persist();showWorld(Wd);});return;}}
+  if(!save.story[Wd.id+'-in']){curWorld=Wd;setScreen('sWorld',Wd.bg,worldBack());$('#sWorld').innerHTML='';story(Wd.intro.map(t=>[Wd.gd,t]),()=>{save.story[Wd.id+'-in']=1;persist();showWorld(Wd);});return;}
+  curWorld=Wd;setScreen('sWorld',Wd.bg,worldBack());walkFrom=null;
   const got=Wd.levels.reduce((s,l)=>s+stars(l.id),0);
   $('#hudMid').innerHTML=`<div class="starcount">${SPR.star}<span>${got}</span></div>`;
   const s=$('#sWorld');s.innerHTML='';
@@ -2001,6 +1968,14 @@ function showWorld(Wd){
   s.appendChild(h('div','whead',`<span class="gd ${freed(Wd)?'bob':''}">${GUARD[Wd.gd]}</span><h1>${Wd.name}</h1>`));
   const top=h('div','wtop',`<div class="wsay"><span class="wpet">${PET().s()}</span><span>${said}</span></div>`);
   const go=h('button','bigbtn huge',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=()=>startLevel(cur);top.appendChild(go);s.appendChild(top);
+  /* #1003: what the "my way" screen held, now one row under the continue button: kingdom, teacher, times table (and the daily training / the certificate once they exist) */
+  const tb=h('div','topbar');const tool=(icon,label,fn)=>{const b=h('button','tool',`<span class="ti">${icon}</span><span>${label}</span>`);b.onclick=fn;tb.appendChild(b);return b;};
+  tool(SPR.tower,'הַמַּמְלָכָה',kingdom);
+  tool(ICON.apple,'נוֹעַם הַמּוֹרֶה',()=>teacher('make',()=>showWorld(Wd)));
+  if(ALLLV.filter(l=>stars(l.id)&&l.type!=='boss').length>=3)tool(`<span style="color:#c99a1c;display:grid">${ICON.dumb}</span>`,'אִמּוּן יוֹמִי',startTraining);
+  tool(`<span style="color:#3a8fc4;display:grid">${ICON.grid}</span>`,'לוּחַ הַכֶּפֶל',()=>showTable(()=>showWorld(Wd)));
+  if(stars('fin-boss'))tool(`<span style="color:#8e6fd1;display:grid">${ICON.trophy}</span>`,'הַתְּעוּדָה',showFinal);
+  s.appendChild(tb);
   const trail=h('div','wtrail');let n=0;
   Wd.units.forEach((u,ui)=>{const sec=h('div','wsec'+(ui%2?' alt':''));if(!u.boss)sec.appendChild(h('div','wban',`<span>${u.name}</span>`));const row=h('div','wrow');
     u.lv.forEach(lv=>{const i=Wd.levels.indexOf(lv),ok=unlocked(lv),st=stars(lv.id),isCur=i===curIdx&&!all;
@@ -2012,6 +1987,13 @@ function showWorld(Wd){
       if(n++)row.appendChild(h('i','wlink'+(i<=curIdx?' on':'')));row.appendChild(b);});
     sec.appendChild(row);trail.appendChild(sec);});
   s.appendChild(trail);
+  /* the other worlds he has stars in (all of them when the parent opened everything): one tap to play them again */
+  {const allOpen=!!(save.set&&save.set.all),off=(save.set&&save.set.offW)||{};
+   const rest=WORLDS.filter(w=>w!==Wd&&!off[w.id]&&worldOpen(w)&&(allOpen||w.levels.some(l=>stars(l.id))));
+   if(rest.length){const grid=h('div','worlds');rest.forEach(W2=>{const done=W2.levels.filter(l=>stars(l.id)).length;
+     const b=h('button','wcard2');b.style.setProperty('--lc',W2.color);b.setAttribute('aria-label',W2.say);
+     b.innerHTML=`<span class="op ltr">${W2.op}</span>${freed(W2)?`<span class="gd" style="position:absolute">${GUARD[W2.gd]}</span>`:''}<span class="ico">${W2.icon()}</span><span class="nm">${W2.name}</span><span class="bar"><i style="width:${done/W2.levels.length*100}%"></i></span>`;
+     b.onclick=()=>showWorld(W2);grid.appendChild(b);});s.appendChild(grid);}}
   if(Wd.id!=='fin'){const sp=h('button','tool spd',`<span class="ti" style="color:#8e6fd1;display:grid">${ICON.bolt}</span><span>אֶתְגָּר מָהִיר</span>`);sp.onclick=()=>playSpeed(Wd);s.appendChild(h('div','wend')).appendChild(sp);}
   setTimeout(()=>{const c=trail.querySelector('.pnode.cur');if(c&&innerHeight<900)c.scrollIntoView({block:'center',behavior:window.__fast?'auto':'smooth'});},D(80));
 }
@@ -2498,7 +2480,7 @@ function colType(d){const p=play,q=p.qs[p.i],st=p.col;if(st.c>=st.R.length)retur
 function finishLevel(){const p=play;if(!p||p.finished)return;p.finished=true;p.lock=true;const lv=p.lv,u=p.u;
   if(lv.type==='train'){herePut(null);save.trains++;addGems(10);persist();setTimeout(()=>{if(play!==p)return;const ov=$('#ov');ov.hidden=false;
       ov.innerHTML=`<div class="card"><h2>סִיַּמְתָּ אֶת הָאִמּוּן!</h2><div class="gain">+${p.gemsEarned+10} ${SPR.gem}</div><div class="sub">טָעֻיּוֹת שֶׁעוֹד מְחַכּוֹת: <span class="ltr">${save.rq.length}</span></div></div>`;
-      const row=h('div','btnrow');const a=h('button','bigbtn plain sm',ICON.redo+'<span>עוֹד אִמּוּן</span>');a.onclick=startTraining;const m=h('button','bigbtn',ICON.homeW+'<span>לַמַּפָּה</span>');m.onclick=()=>showJourney();row.append(a,m);ov.firstChild.appendChild(row);celebrate(ov.firstChild);},D(300));return;}
+      const row=h('div','btnrow');const a=h('button','bigbtn plain sm',ICON.redo+'<span>עוֹד אִמּוּן</span>');a.onclick=startTraining;const m=h('button','bigbtn',ICON.homeW+'<span>לַמַּפָּה</span>');m.onclick=()=>showMap();row.append(a,m);ov.firstChild.appendChild(row);celebrate(ov.firstChild);},D(300));return;}
   const miss=p.errors+p.hints;const lim=p.N<=6?[0,2]:[1,4];const st=miss<=lim[0]?3:miss<=lim[1]?2:1;
   const before=pts();if(st>stars(lv.id)){save.s[lv.id]=st;}const after=pts();
   const bonus=5+st*3+(lv.type==='boss'?20:0);addGems(bonus);persist();emit('levelDone',lv,st);
@@ -4493,7 +4475,6 @@ function dailyEnsure(){const s=S();if(s.daily&&s.daily.d===today()){const d=s.da
 function dailyMark(id){const c=S().daily;if(c&&c.d===today()){const j=c.t.indexOf(id);if(j>=0)c.done[j]=1;}const d=dailyEnsure();(d.q=d.q||[]).includes(id)||d.q.push(id);/* #634 #811 q = missions not to offer again today: played (also outside the path) or quit fast */const i=d.t.indexOf(id);if(i>=0&&!d.done[i]){d.done[i]=1;}}
 O.on('levelDone',(lv)=>{if(!lv||lv.type==='train')return;S().last={id:'math',d:today()};const d=dailyEnsure();const i=d.t.findIndex((x,k)=>x==='math'&&!d.done[k]);if(i>=0){d.done[i]=1;O.persist();}});
 /* ---------- map integration ---------- */
-O.on('map',m=>{const rs=m.querySelector('.reset');if(rs)rs.remove();if(window.TAL_noHome)return;m.querySelectorAll('.hello,.statline').forEach(e=>e.remove());/* #1002 the journey keeps its kingdom tool (the only way into the kingdom once a daily path exists); the hero is one tap inside the kingdom (.kmine) */m.querySelectorAll('.topbar .tool').forEach(t=>{if(/הַגִּבּוֹר שֶׁלִּי/.test(t.textContent))t.remove();});});
 O.on('kingdomScene',sc=>{if(!window.TAL_noHome&&!sc.querySelector('.kmine')){const r=h('div','kmine');const a=h('button','tool',`<span class="ti">${O.AV()}</span><span>הַגִּבּוֹר שֶׁלִּי</span>`);a.onclick=()=>O.studio(false,O.kingdom);r.append(a);sc.prepend(r);}const s=S();if(s.kpic!=null&&s.art[s.kpic]){const f=h('div','kpic',artSVG(s.art[s.kpic]));(sc.querySelector('.kmine')||sc).appendChild(f);}});
 
 /* ---------- time tracking (body breaks, meals and topic switching live in health.js) ---------- */
@@ -5294,10 +5275,6 @@ Object.values(ACT).forEach(a=>{const r=a.run;a.run=back=>{const s=T.S();s.last={
 /* #426: no badges any more (only stars + gems); an old save keeps its s.bdg, nothing reads it */
 function toast(html){if(parentOn||!$('#sPar').hidden)return;document.querySelectorAll('.toast').forEach(x=>x.remove());const t=h('div','toast',html);document.body.appendChild(t);sfx.star(1);setTimeout(()=>t.classList.add('out'),D(2400));setTimeout(()=>t.remove(),D(2900));}
 /* ---------- message from the parents ---------- */
-O.on('map',m=>{const st=SET();
-  /* hide math worlds the parent switched off */
-  const cards=m.querySelectorAll('.worlds > .wcard2');O.WORLDS.forEach((w,i)=>{if(st.offW[w.id]&&cards[i])cards[i].hidden=true;});
-});
 /* ---------- start screen: choose user ---------- */
 (()=>{const sb=$('#btnStart');if(!sb)return;const u=h('div','users');
   sb.className='ucard kid';sb.innerHTML=`<span class="ua bob">${O.AV()}</span><b>נוֹעַם</b><small>יוֹצְאִים לַדֶּרֶךְ!</small>`;
@@ -5925,7 +5902,6 @@ O.on('screen',id=>{if(id==='sHome')later(()=>{if($('#sHome').hidden||!$('#ov').h
   const b=$('#sHome .bigbtn.huge');if(b)coach(b,b.classList.contains('gold')?'כָּאן רוֹאִים אֵיךְ נִגְמַר הַסִּפּוּר!':'הַכַּפְתּוֹר הַגָּדוֹל מַמְשִׁיךְ בַּשְּׁבִיל!','home',1);});});
 O.on('hub',s=>later(()=>{const b=s.querySelector('.gdoor');if(b)intro('i-city',b,'זֹאת עִיר הַכִּשְׁרוֹנוֹת! כָּאן קוֹרְאִים, חוֹקְרִים, יוֹצְרִים וְנִרְגָּעִים. בְּחַר דֶּלֶת!',()=>coach(b,'בְּחַר דֶּלֶת — וּבוֹא נְשַׂחֵק!','hub',2));}));
 O.on('group',s=>later(()=>{const b=s.querySelector('.bld:not(.lockb)');if(b)coach(b,'לְחַץ עַל בִּנְיָן כְּדֵי לְהִכָּנֵס','group',2);}));
-O.on('map',m=>later(()=>{const b=m.querySelector('.jnext')||m.querySelector('.worlds .wcard2:not(.locked):not([hidden])');if(b&&!$('#sMap').hidden)intro('i-map',b,'זֶה הַמַּסָּע! בְּכָל עוֹלָם יֵשׁ חֶשְׁבּוֹן וְחָבֵר שֶׁצָּרִיךְ עֶזְרָה. אוֹסְפִים כּוֹכָבִים וּמַצִּילִים אוֹתוֹ!',()=>coach(b,'לְחַץ עַל עוֹלָם כְּדֵי לְהַתְחִיל אֶת הַמַּסָּע','map',2));}));
 O.on('kingdomScene',sc=>later(()=>{const b=sc.querySelector('.bwgrid');if(b&&!$('#sKing').hidden&&$('#ov').hidden)intro('i-king',b,'זֹאת הַמַּמְלָכָה שֶׁלְּךָ! בַּיַּהֲלוֹמִים בּוֹנִים, וְהַכּוֹכָבִים פּוֹתְחִים קֻבִּיּוֹת חֲדָשׁוֹת.');}));
 O.on('synced',()=>{if(!$('#sHome').hidden&&$('#ov').hidden&&!document.querySelector('.tour'))O.quiet(home);});/* #617: a change from another device redraws home silently */
 /* a home button that is always in the same place */
@@ -6553,7 +6529,7 @@ H.log=d=>{const r=(T.S().health||{})[d||dayOf(now())];if(!r)return null;return {
 let cur=null,pend=null,lastIn=now(),ticks=0,lastTick=0;
 const wrapRuns=()=>Object.values(T.ACT).forEach(a=>{if(!a.run||a.run._hw)return;const r=a.run;const f=back=>{const x=r(back);cur=H.domOf(a.id);return x;};f._hw=1;a.run=f;});wrapRuns();H.wrapRuns=wrapRuns;   /* packs wired later call H.wrapRuns() again */
 if(window.TAL_arcade){const oa=window.TAL_arcade;window.TAL_arcade=T.arcade=b=>{const x=oa(b);cur='arcade';return x;};}
-const MATHS=['sMap','sWorld','sLearn','sPlay','sTable','sFinal','sTeach'],MENU=['sHome','sKing','sStudio','sPar','sStart'];
+const MATHS=['sWorld','sLearn','sPlay','sTable','sFinal','sTeach'],MENU=['sHome','sKing','sStudio','sPar','sStart'];
 const scr=()=>[...MATHS,...MENU,'sTal'].find(id=>{const e=$('#'+id);return e&&!e.hidden;});
 O.on('screen',id=>{if(MATHS.includes(id))cur='math';else if(MENU.includes(id))cur=null;if(pend)pend.ready=1;setTimeout(()=>{decorate();H.check();},0);});
 ['hub','group','other'].forEach(e=>O.on(e,()=>{cur=null;setTimeout(decorate,0);}));
@@ -6586,7 +6562,7 @@ const endSeen=()=>{if(!pend||pend.ready)return;if(vis('#ov')||vis('#dlg'))pend.o
 H.check=()=>{{const st=T.S().set;if(st&&st.msg!==undefined){delete st.msg;O.persist();}}/* #1366: the old-style set.msg is dropped, and its key goes from the save */endSeen();if(off()||mealLock()||H.blocking()||!safeBase())return;const r=day(),t=now();
   if(remCheck(t))return;
   const open=MEALS.find(([k])=>r.meals[k]&&!r.meals[k].e);if(open){if(cfg().meals[open[0]]&&!cfg().off.meal)return showMeal(open[0]);r.meals[open[0]].e=t;r.meals[open[0]].p=1;O.persist();}   /* #1434 a pause that is not scheduled (any more) never holds the game: a reload frees it */
-  const atEnd=!!pend&&!!pend.ready,menu=['sHome','sMap','sKing'].includes(scr()),notPlay=!vis('#sPlay');
+  const atEnd=!!pend&&!!pend.ready,menu=['sHome','sKing'].includes(scr()),notPlay=!vis('#sPlay');
   const m=mealDue();if(m&&(atEnd||menu||(notPlay&&t-mealAt(m,t)>5*60000)))return showMeal(m);
   const bd=breakDue();if(bd&&(atEnd||menu||(notPlay&&bd>5*60)))return showBreak();
   if(atEnd){const p=pend;pend=null;if(topicDue(p.dm))return showTopic(p.dm);}};
@@ -13532,7 +13508,7 @@ A.open=open;
    3 s, or a frame over 150 ms just before), on a slow device, offline, or without a family id (nothing would be sent). At most 30 per page session; at most 8 wait unsent
    (oldest dropped). The server keeps at most 30 per session and 100 per day (oldest dropped) for 14 days. */
 (()=>{const W=window,O=W.OREN;if(!O||!O.track)return;
-const KID=['sHome','sMap','sWorld','sLearn','sPlay','sKing','sStudio','sTable','sFinal','sTal'];
+const KID=['sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTable','sFinal','sTal'];
 const S={n:0,cap:30,max:8,q:[],w:480,kb:40,jank:150,lastLong:0,lastT:0,wrong:0,idleT:0,skip:{},pend:0};
 const vis=el=>!!el&&!el.hidden&&el.getClientRects().length>0&&getComputedStyle(el).visibility!=='hidden';
 const curScreen=()=>{const x=[...document.querySelectorAll('#screens > .screen')].find(s=>!s.hidden);return x?x.id:'';};

@@ -58,7 +58,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('back to the kid: untouched progress, panel open',!r3.mode&&r3.gems===7&&!r3.mix&&r3.lvl===0&&r3.kept===2&&r3.hide===1&&r3.panel&&r3.bar,JSON.stringify(r3));
  // try button from missions
  await p.evaluate(()=>{const T=window.TAL,d=T.dailyEnsure();if(!d.t.length){d.t=['math','math'];d.done=[0,0];d.ch='math';}T.parentPanel('plan');});await sleep(200);await p.locator('.tdrow').nth(1).click();await sleep(50);await p.locator('.tdrow').nth(1).locator('.pchip',{hasText:'נסו'}).click();await sleep(300);
- ok('try a mission from the list',await p.evaluate(()=>window.OREN.isParentPlay&&(!document.querySelector('#sTal').hidden||!document.querySelector('#sMap').hidden)));
+ ok('try a mission from the list',await p.evaluate(()=>window.OREN.isParentPlay&&(!document.querySelector('#sTal').hidden||!document.querySelector('#sWorld').hidden)));
  const pers=await p.evaluate(()=>{window.OREN.persist();return {kid:JSON.parse(localStorage.getItem('oren4-v1')).gems,par:JSON.parse(localStorage.getItem('oren4-v1-parent')).gems};});ok('separate storage',pers.kid===7&&pers.par===500,JSON.stringify(pers));
  await p.evaluate(()=>window.TAL_parentGate());await sleep(200);ok('parent gate inside sandbox goes to panel as the kid',await p.evaluate(()=>!window.OREN.isParentPlay&&!document.querySelector('#sPar').hidden));
  ok('no errors',!errs.length,errs.join('|'));await b.close();L.finish('sandbox-voice-'+L.variant,res);})();

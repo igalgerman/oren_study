@@ -38,7 +38,7 @@ async function run(name,wi,extras){
   await shot('start');await p.click('#btnStart');await sleep(150);
   if(wi===0){await dlgThrough();if(await p.locator('#sStudio').isHidden())log.push('studio not shown after intro');await shot('studio');await overflow('studio');
     await p.locator('#sStudio .wopt:not(.lock)').nth(1).click();await p.locator('#sStudio .hatb').nth(2).click();await p.locator('#sStudio .bigbtn').last().click();await sleep(100);}
-  if(await p.locator('#sMap').isHidden())log.push('map not shown');await shot('map');await overflow('map');
+  if(await p.locator('#sHome').isHidden()&&await p.locator('#sWorld').isHidden())log.push('map not shown');await shot('map');await overflow('map');
   const nLv=await p.evaluate(wi=>window.__oren4.WORLDS[wi].levels.length,wi);
   await p.evaluate(()=>document.querySelectorAll('.wcard2').forEach(c=>{c.hidden=false;}));/* G5: 0-star worlds are hidden tiles (#98) */await p.locator('.wcard2').nth(wi).click();await sleep(100);await dlgThrough();
   if(await p.locator('#sWorld').isHidden())log.push('world path not shown');await shot('path');await overflow('path');

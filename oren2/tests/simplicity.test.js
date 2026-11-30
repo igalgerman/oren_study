@@ -58,14 +58,14 @@ const { chromium } = require('playwright');
     const have = id => reach.has('b:' + id) || [...reach].some(c => /^[a-z]/.test(c) && !/^b:|^math$|^tog$/.test(c) && T.GROUPS.find(g => g.id === c && g.ids.includes(id)));
     return { missing: need.filter(id => !have(id)), reach: [...reach] }; });
   ok('#1002 every building with a mission is still reachable from something else', r.missing.length === 0, JSON.stringify(r));
-  // #1002 review: with a daily path, something else -> math -> back reaches the journey, which keeps a visible kingdom button (the kingdom's only way in); the hero is inside the kingdom
-  r = await p.evaluate(async () => { const T = window.TAL, sl = ms => new Promise(x => setTimeout(x, ms)); delete T.S().daily; T.otherDay(); await sl(30);
+  // #1002 review + #1003: the kingdom stays reachable (with a daily path too): the math world screen has a visible kingdom button that opens it (hero inside)
+  r = await p.evaluate(async () => { const T = window.TAL, O = window.OREN, sl = ms => new Promise(x => setTimeout(x, ms)); delete T.S().daily; O.WORLDS.forEach(w => { O.save.story[w.id + '-in'] = 1; }); T.otherDay(); await sl(30);
     const m = [...document.querySelectorAll('#sTal .dall .dcard')].find(x => x.textContent.includes('חֶשְׁבּוֹן')); if (m) m.click(); await sl(150);
-    const path = ((T.S().daily || {}).t || []).length; document.querySelector('#ov').hidden = true; document.querySelector('#btnBack').click(); await sl(150);
-    const journey = !document.querySelector('#sMap').hidden; const k = [...document.querySelectorAll('#sMap .topbar .tool')].find(x => x.textContent.includes('הַמַּמְלָכָה'));
+    const path = ((T.S().daily || {}).t || []).length; document.querySelector('#ov').hidden = true; O.showJourney(); await sl(150);
+    const world = !document.querySelector('#sWorld').hidden; const k = [...document.querySelectorAll('#sWorld .topbar .tool')].find(x => x.textContent.includes('הַמַּמְלָכָה'));
     const vis = !!k && k.offsetParent !== null; if (k) k.click(); await sl(150);
-    return { math: !!m, path, journey, vis, king: !document.querySelector('#sKing').hidden, hero: !!document.querySelector('#sKing .kmine .tool') }; });
-  ok('#1002 something else -> math -> back: the journey shows a kingdom button that opens the kingdom (hero inside)', r.math && r.path > 0 && r.journey && r.vis && r.king && r.hero, JSON.stringify(r));
+    return { math: !!m, path, world, vis, king: !document.querySelector('#sKing').hidden, hero: !!document.querySelector('#sKing .kmine .tool') }; });
+  ok('#1002 something else -> math: the world screen shows a kingdom button that opens the kingdom (hero inside)', r.math && r.path > 0 && r.world && r.vis && r.king && r.hero, JSON.stringify(r));
   await p.evaluate(() => { const T = window.TAL; delete T.S().daily; T.otherDay(); }); await L.sleep(100);
   await p.evaluate(() => { const c = [...document.querySelectorAll('#sTal .dall .dcard')].find(x => x.textContent.includes('חוֹקְרִים')); if (c) c.click(); }); await L.sleep(200);
   r = await p.evaluate(() => { const T = window.TAL; const g = T.GROUPS.find(x => x.id === 'explore'); return { names: [...document.querySelectorAll('#sTal .dall .dcard b')].map(x => x.textContent), ids: g.ids.map(id => (T.BUILD.find(b => b.id === id) || {}).name) }; });
@@ -184,21 +184,27 @@ const { chromium } = require('playwright');
   r = await p.evaluate(() => ({ line: document.querySelectorAll('#sTal .sl .rdb').length, row: [...document.querySelectorAll('#sTal .strow button')].map(b => b.textContent.trim() || b.getAttribute('aria-label')) }));
   ok('G4 story: no per-line 🔊', r.line === 0, JSON.stringify(r));
   ok('G2 story: one 🔊 + "הַמְשֵׁךְ"', r.row.length === 2 && r.row[1] === 'הַמְשֵׁךְ', JSON.stringify(r));
-  // G5 journey menu: no locked or 0-star worlds, the next world is one big "▶ הַמְשֵׁךְ"; <= 6 tiles
-  const jr = () => p.evaluate(() => { const O = window.OREN; O.showJourney(); const cs = [...document.querySelectorAll('#sMap .worlds > .wcard2')].filter(c => !c.hidden);
-    const go = [...document.querySelectorAll('#sMap .jnext')]; return { n: cs.length, names: cs.map(c => c.querySelector('.nm').textContent), locked: cs.filter(c => c.classList.contains('locked')).length,
-      go: go.map(b => b.textContent.trim()), w0: O.WORLDS.filter(w => cs.some(c => c.querySelector('.nm').textContent === w.name) && !w.levels.some(l => O.stars(l.id))).length }; });
+  // G5 (#1003: the 'my way' screen is gone): the way into the math is the world screen: one big "הַמְשֵׁךְ", the times table and the teacher on it; other worlds only with stars
+  const jr = () => p.evaluate(() => { const O = window.OREN; O.WORLDS.forEach(w => { O.save.story[w.id + '-in'] = 1; }); O.showJourney(); const cs = [...document.querySelectorAll('#sWorld .worlds > .wcard2')].filter(c => !c.hidden);
+    const go = [...document.querySelectorAll('#sWorld .wtop .bigbtn')]; const tools = [...document.querySelectorAll('#sWorld .topbar .tool')].map(t => t.textContent.trim());
+    return { shown: !document.querySelector('#sWorld').hidden, oldScreen: !!document.querySelector('#sMap'), n: cs.length, locked: cs.filter(c => c.classList.contains('locked')).length, cur: (document.querySelector('#sWorld h1') || {}).textContent,
+      go: go.map(b => b.textContent.trim()), tools, w0: O.WORLDS.filter(w => cs.some(c => c.querySelector('.nm').textContent === w.name) && !w.levels.some(l => O.stars(l.id))).length }; });
   await p.evaluate(() => { const O = window.OREN; O.save.s = {}; O.save.set = { brk: 0, hide: {} }; });
   r = await jr();
-  ok('G5 journey (fresh): no locked or 0-star world tiles', r.locked === 0 && r.w0 === 0 && r.n <= 6, JSON.stringify(r));
-  ok('G5 journey: the next world is one big "הַמְשֵׁךְ"', r.go.length === 1 && r.go[0] === 'הַמְשֵׁךְ', JSON.stringify(r));
-  await p.evaluate(() => document.querySelector('#sMap .jnext').click()); await L.sleep(150);
-  ok('G5 journey: "הַמְשֵׁךְ" opens the next world', await p.evaluate(() => !document.querySelector('#sWorld').hidden || !document.querySelector('#dlg').hidden));
+  ok('G5 #1003: no "my way" screen; the math opens on the world screen', r.shown && !r.oldScreen, JSON.stringify(r));
+  ok('G5 #1003 (fresh): one big "הַמְשֵׁךְ", no other world tiles (no stars yet)', r.go.length === 1 && r.go[0] === 'הַמְשֵׁךְ' && r.n === 0 && r.locked === 0, JSON.stringify(r));
+  ok('G5 #1003: the times table and the teacher are on the world screen', r.tools.some(t => t.includes('לוּחַ הַכֶּפֶל')) && r.tools.some(t => t.includes('הַמּוֹרֶה')), JSON.stringify(r));
+  r = await p.evaluate(async () => { const O = window.OREN, sl = ms => new Promise(x => setTimeout(x, ms)); const t = n => [...document.querySelectorAll('#sWorld .topbar .tool')].find(x => x.textContent.includes(n));
+    t('לוּחַ הַכֶּפֶל').click(); await sl(150); const table = !document.querySelector('#sTable').hidden; document.querySelector('#btnBack').click(); await sl(150); const back1 = !document.querySelector('#sWorld').hidden;
+    t('הַמּוֹרֶה').click(); await sl(150); const teach = !document.querySelector('#sTeach').hidden; document.querySelector('#btnBack').click(); await sl(150); const back2 = !document.querySelector('#sWorld').hidden;
+    document.querySelector('#sWorld .wtop .bigbtn').click(); await sl(250); const play = !document.querySelector('#sPlay').hidden || !document.querySelector('#sLearn').hidden;
+    return { table, back1, teach, back2, play }; });
+  ok('G5 #1003: times table, teacher and continue work from the world screen (back returns to it)', r.table && r.back1 && r.teach && r.back2 && r.play, JSON.stringify(r));
   await p.evaluate(() => { const O = window.OREN; [O.WORLDS[0], O.WORLDS[2]].forEach(w => { O.save.s[w.levels[0].id] = 2; }); });
   r = await jr();
-  ok('G5 journey: worlds with stars show as tiles', r.n === 2 && r.locked === 0 && r.w0 === 0, JSON.stringify(r));
+  ok('G5 #1003: other worlds with stars show as tiles under the trail (not the current one)', r.n === 1 && r.locked === 0 && r.w0 === 0, JSON.stringify(r));
   await p.evaluate(() => { const O = window.OREN; O.save.set.all = 1; }); r = await jr(); await p.evaluate(() => { delete window.OREN.save.set.all; });
-  ok('G5 journey: parent "all open" shows every world', r.n === (await p.evaluate(() => window.OREN.WORLDS.length)), JSON.stringify(r));
+  ok('G5 #1003: parent "all open" shows every other open world', r.n === (await p.evaluate(() => window.OREN.WORLDS.filter(w => w.id !== 'fin').length)) - 1, JSON.stringify(r));
   // G6: the world screen has no "x / N" star count
   await p.evaluate(() => { const O = window.OREN; O.save.story[O.WORLDS[0].id + '-in'] = 1; O.showWorld(O.WORLDS[0]); });
   r = await p.evaluate(() => document.querySelector('#hud').textContent);
@@ -206,10 +212,10 @@ const { chromium } = require('playwright');
   // G7 (phone): kid text >= 16px and tap targets >= 44px on the menus (the 🔊 .rdb has a 44px hit area of its own; the parent button is not for the kid)
   if (L.variant === 'phone') {
     const g7 = () => p.evaluate(() => { const out = []; const vis = e => e.offsetParent !== null && getComputedStyle(e).visibility !== 'hidden';
-      document.querySelectorAll('#sTal button,#sMap button,#sWorld button').forEach(e => { if (!vis(e) || e.closest('.rdb,.parbtn')) return; const r = e.getBoundingClientRect(); if (r.width < 43.5 || r.height < 43.5) out.push(e.className + ' ' + Math.round(r.width) + 'x' + Math.round(r.height)); });
-      document.querySelectorAll('#sTal *,#sMap *,#sWorld *').forEach(e => { if (!vis(e) || e.closest('.parbtn,.statline,.reset')) return; if (![...e.childNodes].some(c => c.nodeType === 3 && /[א-ת]/.test(c.textContent))) return; const fs = parseFloat(getComputedStyle(e).fontSize); if (fs < 16) out.push((e.parentElement.className || '') + '>' + e.tagName + ' ' + fs + 'px'); });
+      document.querySelectorAll('#sTal button,#sWorld button').forEach(e => { if (!vis(e) || e.closest('.rdb,.parbtn')) return; const r = e.getBoundingClientRect(); if (r.width < 43.5 || r.height < 43.5) out.push(e.className + ' ' + Math.round(r.width) + 'x' + Math.round(r.height)); });
+      document.querySelectorAll('#sTal *,#sWorld *').forEach(e => { if (!vis(e) || e.closest('.parbtn,.statline,.reset')) return; if (![...e.childNodes].some(c => c.nodeType === 3 && /[א-ת]/.test(c.textContent))) return; const fs = parseFloat(getComputedStyle(e).fontSize); if (fs < 16) out.push((e.parentElement.className || '') + '>' + e.tagName + ' ' + fs + 'px'); });
       return [...new Set(out)]; });
-    for (const [nm, fn] of [['hub', () => window.TAL.openHub()], ['journey', () => { const O = window.OREN; O.save.s[O.WORLDS[1].levels[0].id] = 1; O.showJourney(); }], ['world', () => { const O = window.OREN; O.showWorld(O.WORLDS[0]); }],
+    for (const [nm, fn] of [['hub', () => window.TAL.openHub()], ['journey (math world)', () => { const O = window.OREN; O.WORLDS.forEach(w => { O.save.story[w.id + '-in'] = 1; }); O.save.s[O.WORLDS[1].levels[0].id] = 1; O.showJourney(); }], ['world', () => { const O = window.OREN; O.showWorld(O.WORLDS[0]); }],
       ['something else', () => { const T = window.TAL; delete T.S().daily; T.otherDay(); }], ['pixel editor', () => window.TAL.ACT['art-draw'].run(() => window.OREN.showMap())]]) {
       await p.evaluate(fn); await L.sleep(150); r = await g7();
       ok(`G7 phone ${nm}: text >= 16px, taps >= 44px`, !r.length, JSON.stringify(r));

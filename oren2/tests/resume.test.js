@@ -72,7 +72,7 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
   await p.evaluate(() => window.TAL.record('read-first', 3)); await sleep(100);
   ok('a finished activity is not resumed', await here() === null);
   await reopen();
-  ok('after finishing, reopening goes home', await vis('#sHome') || await vis('#sMap'));
+  ok('after finishing, reopening goes home', await vis('#sHome') || await vis('#sWorld'));
 
   // --- timed rounds stand still while paused (review of #532): the clock, the falling letters, no result behind the card ---
   const ovUp = () => p.evaluate(() => !document.querySelector('#ov').hidden);
