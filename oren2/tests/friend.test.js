@@ -75,6 +75,10 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   await p.waitForSelector('#ov:not([hidden]) .frstory', { timeout: 15000 }).catch(() => {});
   const st = await p.evaluate(() => { const e = document.querySelector('#ov:not([hidden]) .frstory'); return e && e.textContent; });
   ok('step done: a story line on the result card', !!st && NIK.test(st), String(st));
+  // #1421 end to end: on this real scene result card, "continue" opens a friend moment (break offer or teach card) when one is due, and the path goes on after it
+  const fm = await p.evaluate(async () => { const O = window.OREN; O.save.frb = 1000; O.save.frtch = ''; const rows = document.querySelectorAll('#ov .btnrow'), b = rows.length && rows[rows.length - 1].lastElementChild; if (!b) return { nob: 1 }; b.click(); await new Promise(r => setTimeout(r, 300));
+    const c = document.querySelector('#ov:not([hidden]) .card.frm'); return { moment: !!c, kind: c ? c.className : '', closed: !!document.querySelector('#ov').hidden }; });
+  ok('#1421 a real scene result card: "continue" opens a friend moment when one is due', fm.moment, JSON.stringify(fm));
   // leaving: no friend on home, no strip
   await p.evaluate(() => window.OREN.showMap()); await sleep(200);
   ok('home: no corner friend, no strip', await p.evaluate(() => { const f = document.querySelector('.frc'); return (!f || f.hidden) && !document.querySelector('#frPath'); }));
@@ -124,6 +128,8 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     await w(900); const early = F.log.slice(n0).filter(x => x === F.react.lines.hint).length; F._own(); await w(900);
     const late = F.log.slice(n0).filter(x => x === F.react.lines.hint).length, lit = !!document.querySelector('#sTal .helpq.offer'); F.react.QUIET = 20000; return { early, late, lit }; });
   ok('#53 the silence hint (#408) is one of the friend\'s own lines: not within 30 s of another, then once, the help button lit', qh.early === 0 && qh.late === 1 && qh.lit, JSON.stringify(qh));
+  const hp = await p.evaluate(() => { const F = window.FRIEND, n0 = F.log.length; F.hint('<b>x</b>', 'x'); const w = F.onWrong({ tries: 1 }); const pr = F.onCorrect({ tries: 0 }); const l = F.log.slice(n0); return { log: l.length, pr, praise: l.includes(pr) && pr !== w, wrongShown: l.includes(w) }; });
+  ok('#1421 after a hint only the mistake line is skipped, the praise still shows', hp.praise && !hp.wrongShown, JSON.stringify(hp));
   await p.evaluate(() => window.OREN.showMap()); await sleep(200);
   // --- #634 the whole path done (and its story ending): no "day done" screen, the next path's choice comes at once ---
   await p.evaluate(() => { const O = window.OREN, d = window.TAL.dailyEnsure(); d.done = d.t.map(() => 1); d.claimed = 1; O.persist(); O.showMap(); }); await sleep(300);
@@ -174,6 +180,11 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('#386 step done: the closing line of scene 1.1 on the result card', !!cl && cl.includes(S1.close), String(cl));
   const saved = await p.evaluate(() => { try { return JSON.parse(localStorage.getItem('oren4-v1') || '{}').mix; } catch (e) { return null; } });
   ok('#386 the save moves on to chapter 1, scene 2', !!saved && saved.c === 1 && saved.s === 2, JSON.stringify(saved));
+  // #1421 end to end: the REAL result card of the scene just played (not a made-up one): "continue" gives the friend moment first (the break, every 3rd scene), skip goes on
+  const e2e = await p.evaluate(async () => { const O = window.OREN, ov = document.querySelector('#ov'); const card = ov.querySelector('.card'), real = !!card && !!card.querySelector('.frstory');
+    O.save.frb = 3; const rows = card.querySelectorAll('.btnrow'), go = rows[rows.length - 1].lastElementChild; go.click(); const brk = !!ov.querySelector('.frbrk') && !ov.hidden;
+    const skip = ov.querySelector('.frbrk .bigbtn.plain'); if (skip) skip.click(); await new Promise(r => setTimeout(r, 300)); return { real, brk, frb: O.save.frb, left: ov.hidden || !ov.querySelector('.frbrk') }; });
+  ok('#1421 end to end: on the real scene result card "continue" shows the friend moment (the break), skip goes on, the counter resets', e2e.real && e2e.brk && e2e.left && e2e.frb === 0, JSON.stringify(e2e));
   await sleep(1500); await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); }); await sleep(200);
   // closing and reopening, and skipping a day: a new page from that save (yesterday's path, two days ago) goes on at 1.2
   const json = await p.evaluate(() => { const sv = JSON.parse(localStorage.getItem('oren4-v1')); sv.daily.d = '2000-01-01'; return JSON.stringify(sv); });
@@ -451,6 +462,9 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const open1 = await p.evaluate(() => { const O = window.OREN, T = window.TAL, F = window.FRIEND, S = window.SHIP; const d = T.dailyEnsure(); d.t = ['read-first', 'world-flag']; d.done = [0, 0]; d.bs = 0; O.persist();
     F.stepStart(1); const a = F._lead(''); O.save.ship = { n: 0, x: [] }; F.stepStart(1); const z = F._lead(''); O.showMap(); return { a, z, want: S.carrySay(2), open: window.STORYMIX.scene().open }; });
   ok('#412 the scene\'s opening line mentions the last item, as its own clip before the scene line', open1.a.split('⁣')[0] === open1.want && open1.a.includes(open1.open), JSON.stringify(open1));
+  const open2 = await p.evaluate(() => { const O = window.OREN, T = window.TAL, F = window.FRIEND, S = window.SHIP; const d = T.dailyEnsure(); d.t = ['read-first', 'world-flag']; d.done = [0, 0]; d.bs = 0; O.save.ship = { n: 3, x: [] }; O.save.carryK = ''; O.persist();
+    F.stepStart(1); const a = F._lead(''); F.stepStart(1); const b = F._lead(''); O.save.ship = { n: 4, x: [] }; F.stepStart(1); const c = F._lead(''); O.showMap(); return { a: a.includes(S.carrySay(2)), b: b.includes(S.carrySay(2)), c: c.includes(S.carrySay(3)) }; });
+  ok('#1421 the carry line is said once per new piece and day, not before every scene', open2.a && !open2.b && open2.c, JSON.stringify(open2));
   ok('#412 no item yet: the opening line is the scene line alone', !open1.z.includes('קִבַּלְתָּ') && open1.z.includes(open1.open), JSON.stringify(open1));
   ok('#412 every item line: nikud, in the voice list', await p.evaluate(() => { const S = window.SHIP, all = window.FRIEND.speakList(); return S.PIECES.every((_, i) => all.includes(S.carrySay(i)) && /[ְ-ׇּׁׂ]/.test(S.carrySay(i))); }));
   // --- #423 one English word per scene, in the English program's order; it comes back on later days (en2 spaced review) ---
