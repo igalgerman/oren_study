@@ -115,7 +115,8 @@ const STORY_KINDS=['math','read','think','eng'];
    swaps places with it (nothing is skipped). No such scene left in the chapter, or a kind the story has no scenes for: the scene stays as it is. */
 M.fit=id=>{const k=M.stepKind(id);if(!k||!STORY_KINDS.includes(k))return false;const p=M.pos(),ch=SCRIPT[p.c-1];if(!ch)return false;
   const o=ordOk(p.o)?p.o.slice():[1,2,3,4,5],kd=j=>KIND(ch.sc[o[j]-1][2]);if(kd(p.s-1)===k)return true;
-  for(let j=p.s;j<NS;j++)if(kd(j)===k){const t=o[p.s-1];o[p.s-1]=o[j];o[j]=t;O.save.mix={...p,o};O.persist();return true;}
+  if(p.s>=NS)return false;   /* the chapter's last scene (its ending, the big celebration) is never swapped, nor swapped in earlier */
+  for(let j=p.s;j<NS-1;j++)if(kd(j)===k){const t=o[p.s-1];o[p.s-1]=o[j];o[j]=t;O.save.mix={...p,o};O.persist();return true;}
   return false;};
 /* #416 the thing of the scene that plays now (word problems count it) */
 M.thing=()=>{try{return M.scene().thing;}catch(e){return null;}};

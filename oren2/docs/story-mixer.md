@@ -185,3 +185,6 @@ Every finished step of the daily path (one scene) adds one piece to the ship: on
   If the scene now is of another kind, the next scene of the chapter with that kind swaps places with it
   (`save.mix.o` = the order of the 5 scenes, only written after a swap; dropped at the next chapter). Every scene still plays once.
 - No scene of the kind left in the chapter, or a step the story has no scene kind for (art, music, mind...): the scene stays as it is.
+- The last scene of a chapter (its ending, the big celebration) is never swapped: `o[4]` is always 5.
+- The chase card ('what happened') lists the closing lines in the order they played; each of its lines is its own pregenerated clip.
+- The story picture's label names the ship piece that is drawn (by position).

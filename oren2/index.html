@@ -6794,7 +6794,8 @@ const STORY_KINDS=['math','read','think','eng'];
    swaps places with it (nothing is skipped). No such scene left in the chapter, or a kind the story has no scenes for: the scene stays as it is. */
 M.fit=id=>{const k=M.stepKind(id);if(!k||!STORY_KINDS.includes(k))return false;const p=M.pos(),ch=SCRIPT[p.c-1];if(!ch)return false;
   const o=ordOk(p.o)?p.o.slice():[1,2,3,4,5],kd=j=>KIND(ch.sc[o[j]-1][2]);if(kd(p.s-1)===k)return true;
-  for(let j=p.s;j<NS;j++)if(kd(j)===k){const t=o[p.s-1];o[p.s-1]=o[j];o[j]=t;O.save.mix={...p,o};O.persist();return true;}
+  if(p.s>=NS)return false;   /* the chapter's last scene (its ending, the big celebration) is never swapped, nor swapped in earlier */
+  for(let j=p.s;j<NS-1;j++)if(kd(j)===k){const t=o[p.s-1];o[p.s-1]=o[j];o[j]=t;O.save.mix={...p,o};O.persist();return true;}
   return false;};
 /* #416 the thing of the scene that plays now (word problems count it) */
 M.thing=()=>{try{return M.scene().thing;}catch(e){return null;}};
@@ -7087,7 +7088,8 @@ FR.ezRep=()=>{const S=O.save,z=S&&S.ez;if(!z||!z.rep)return null;const id=z.rep;
    blinking (the ship's own drawing). It lies over the result card; one tap (anywhere on it) skips, it never waits for him. */
 const PICMS=2000;
 function storyPic(card,sc){const S=window.SHIP;if(!S||!S.el||card.querySelector('.frsp'))return;
-  const k=(sc.c-1)*5+sc.s,e=h('div','frsp',S.el('big',k));e.setAttribute('role','img');e.setAttribute('aria-label',sc.item);
+  const k=(sc.c-1)*5+sc.s,e=h('div','frsp',S.el('big',k)),dr=SM()&&SM().scene({c:sc.c,s:sc.s});   /* #1326 the label names the piece drawn (by position) */
+  e.setAttribute('role','img');e.setAttribute('aria-label',(dr||sc).item);
   const end=()=>{clearTimeout(e._t);if(e.isConnected)e.remove();};e.onclick=ev=>{ev.stopPropagation();ev.preventDefault();end();};
   if(getComputedStyle(card).position==='static')card.style.position='relative';card.appendChild(e);e._t=setTimeout(end,D(PICMS));}
 FR.inStep=()=>!!cur;FR.lead=t=>{lead=t;};FR._lead=t=>{const x=lead;if(t!=null)lead=t;return x;};
@@ -7109,13 +7111,14 @@ function chaseCard(say,box,btn){const e=overlayEl('frcc',box);const b=e.querySel
 FR.mixIntro=go=>{const S=O.save;if(!S||S.mixIntro||(navigator.webdriver&&!window.__mixIntro)){go&&go();return false;}S.mixIntro=1;O.persist();
   const e=chaseCard(MIXI.join(' '),`<div class="frcard"><div class="frcm">${O.SPR.mixer}</div>`+MIXI.map(x=>`<p>${x}</p>`).join('')+`<button class="bigbtn">${MIXGO}</button></div>`,go);e.classList.add('frintro');return true;};
 FR.chase=q=>{const M=SM();if(!M)return null;const p=q||M.pos(),sc=M.scene(p),past=[];
-  for(let i=1;i<p.s;i++)past.push(M.scene({c:p.c,s:i}).close);
+  for(let i=1;i<p.s;i++)past.push(M.scene({c:p.c,s:i,o:p.o}).close);   /* #1326 the scenes in the order they played */
   if(!past.length&&p.c>1)past.push(M.scene({c:p.c-1,s:5}).close);
   return {c:p.c,s:p.s,n:sc.n,past,next:sc.open};};
-const chaseSay=(c,s)=>{const x=FR.chase({c,s});return [CHT+'. '+x.n+'.',...(x.past.length?[CHW,...x.past]:[]),CHN,x.next].join(' ');};
+/* #1326 one clip per line (GSEP): the scene order can change inside a chapter, so every line is its own pregenerated clip */
+const chaseSay=x=>{x=x&&x.n?x:FR.chase(x);return [CHT+'. '+x.n+'.',...(x.past.length?[CHW,...x.past]:[]),CHN,x.next].join(GSEP);};
 FR.openChase=()=>{if($('.frcc'))return null;const c=FR.chase();if(!c)return null;const SH=window.SHIP,k=(c.c-1)*5+c.s-1;
   const pic=SH&&SH.el?SH.el('big',Math.max(0,k)):'';
-  const say=chaseSay(c.c,c.s);
+  const say=chaseSay(c);
   const e=chaseCard(say,`<div class="frcard"><h3>${CH_ICON[c.c-1]} ${c.n} · ${c.s}/5</h3><div class="frcp">${pic}</div>`+
     (c.past.length?`<p class="frpast"><b>${CHW}</b> ${c.past.join(' ')}</p>`:'')+`<p class="frnext"><b>${CHN}</b> ${c.next}</p><button class="bigbtn">${CHX}</button></div>`);
   e.classList.add('frchase');return e;};
@@ -7154,10 +7157,10 @@ const HB=()=>window.HELP&&HELP.BT;
 FR.voiceList=()=>{const hl=HB()?[HB().clue,HB().offer].flatMap(h=>[HB().elim,HB().again,...new Set(window.HELP_TEXTS||[])].map(c=>h+': '+c)):[];
   return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),START,OOPS,RXL.hint,RXL.yday,LISTEN,
     EZ.q,HERO.ask,...games().map(BRK.ask),TCH.claim,TCH.ask,TCH.thanks,TCH.gentle,...hl,
-    ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([,b])=>[b,b+' '+ALL])):[]),...chaseSays(),...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay(c+1,i+1))):[])])];};
+    ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([,b])=>[b,b+' '+ALL])):[]),...chaseSays(),...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay({c:c+1,s:i+1}))):[])])];};
 FR.speakList=()=>[...new Set([...FR.voiceList(),...(window.SHIP&&SHIP.carrySay?SHIP.PIECES.map((_,i)=>SHIP.carrySay(i)):[]),...(window.GOALS?window.GOALS.speakList():[]),RXL.back,READFIRST,FIRST,LAST,ALL,
   ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([a])=>[a,FIRST+' '+a,LAST+' '+a])):[]),...(SM()?SM().speakList():[]),...chaseSays(),
-  ...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay(c+1,i+1))):[])])];
+  ...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay({c:c+1,s:i+1}))):[])])];
 /* ---------- #389 listen first ----------
    A new row of answer buttons (.chs .chb) rests until the spoken question has ended, 4 s at most; with no voice (offline,
    auto-read off, reading practice where he reads first) it is open at once. A tap that comes fast after a wrong tap (the kid is
