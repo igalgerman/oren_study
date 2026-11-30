@@ -1510,8 +1510,8 @@ T.stepName=id=>{const P=T.plainHe;if(id==='math')return '🧮 שלב בחשבו�
   if(k==='tog')return '🤝 יחד: '+P((TOG.find(x=>x.k===v)||{n:''}).n);if(k==='rw')return '🏠 משימה בבית: '+P((RW[v]||{t:''}).t);
   return ACT[id]?P(ACT[id].b.name)+' — '+P(ACT[id].name):id;};
 /* end of the path: the day's story ends with a hint for tomorrow (no prize), then sometimes the friend suggests time together */
-function finale(d,q){d.claimed=1;/* #838 play log: the path is finished (missions done, path length), once per showing */O.track&&O.track('pathend',{n:d.done.filter(x=>x===1).length,len:d.t.length});const SH=window.SHIP,pc=SH?SH.award():null;/* #391 the day's ship piece */const BG=window.BAG,ar=BG&&pc?BG.award():null;/* #664 an artifact for the bag */O.persist();q=quest();/* #386: the day ends with a short hint about tomorrow */const ov=$('#ov');ov.hidden=false;ov.innerHTML=`<div class="card qwin"><div class="qbig">${q.e}</div><h2>${q.z}</h2>${SH?SH.cardHTML(pc):''}${ar?BG.cardHTML(ar):''}</div>`;
-  const after=()=>{if(!d.sg&&!d.t.some(x=>/^tog:/.test(x))){d.sg=1;O.persist();suggestTog();}else home();};
+function finale(d,q,solo){/* #997 solo = the Jump World's three gold doors: the same screen, but it neither claims the path's ending nor gives the day's pieces */if(!solo)d.claimed=1;/* #838 play log: the path is finished (missions done, path length), once per showing */!solo&&O.track&&O.track('pathend',{n:d.done.filter(x=>x===1).length,len:d.t.length});const SH=solo?null:window.SHIP,pc=SH?SH.award():null;/* #391 the day's ship piece */const BG=window.BAG,ar=BG&&pc?BG.award():null;/* #664 an artifact for the bag */O.persist();q=quest();/* #386: the day ends with a short hint about tomorrow */const ov=$('#ov');ov.hidden=false;ov.innerHTML=`<div class="card qwin"><div class="qbig">${q.e}</div><h2>${q.z}</h2>${SH?SH.cardHTML(pc):''}${ar?BG.cardHTML(ar):''}</div>`;
+  const after=()=>{if(solo){O.showMap();return;}if(!d.sg&&!d.t.some(x=>/^tog:/.test(x))){d.sg=1;O.persist();suggestTog();}else home();};
   const r=h('div','btnrow');const ok=h('button','bigbtn',ICON.play+'<span>יֶשׁ!</span>');ok.onclick=()=>{ov.hidden=true;if(SH)SH.offer(after);else after();};
   r.appendChild(ok);ov.firstChild.appendChild(r);O.celebrate(ov.firstChild);O.say(T.spk(q.z)+(pc?'\u2063'+T.spk(SH.newSay(pc)):'')+(ar?'\u2063'+T.spk(BG.newSay(ar)):''));}
 function suggestTog(){const pr=T.S().prof||{};const ov=$('#ov');ov.hidden=false;
@@ -1520,6 +1520,7 @@ function suggestTog(){const pr=T.S().prof||{};const ov=$('#ov');ov.hidden=false;
   const yes=h('button','bigbtn','🤝 <span>יֵשׁ לָהֶם זְמַן!</span>');yes.onclick=()=>{ov.hidden=true;addStep(togStep(true),true);home();};r.append(no,yes);ov.firstChild.appendChild(r);
   O.say('רוצה לשחק עם אבא או אמא? לך לשאול אם יש להם זמן!');sfx.star(0);}
 T.suggestTog=suggestTog;
+T.dayDone=()=>finale(null,quest(),true);/* #997 the day-done screen, for the Jump World */
 /* #677 the level map: the levels are the story's chapters (STORYMIX, save.mix), so an old save keeps its progress. The played ones are green stars,
    the current one glows; the last LMAP_N played are shown, the first at the bottom, along a winding road. Display only (replaying a played level
    and the locked levels ahead come next, #995 #996). The story door (#392) waits right after the current level: a tap, the friend says what opens it. */
