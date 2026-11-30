@@ -1,6 +1,7 @@
 # orchestrator state (rolling handoff, #923)
 
 ## Current (2026-11-30 09:35) read this first
+- 11:30: #1395 express running (owner "yes fix it"). Owner keeps 1 lane unless they say. Inspector given a summary of the owner chat.
 - 11:25: owner said keep for both PR #1367 and #1391 (merged without OK); no owner question open from me. #1390 merged; manual removed from the held issues.
 - PR #1394 (#1341) waits for TEST (T3, test-1341); runner times out ~11:35 -> blocked. Never merge without TEST: PASS. #1395 (P1, lane held after PASS), #1396 filed.
 - Runner not frozen. weekwatch (restarted 09:34; it was missing): ceiling 37% until Tue 1 Dec 05:30, then +14/day; week 27% now. Check hc ls shows it.
