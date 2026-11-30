@@ -36,6 +36,14 @@ def _reset_text(iso, with_day):
         return _hhmm(t)
     except Exception: return None
 
+def _read_at(ra):
+    """usage.json read_at -> epoch seconds or None. The panel (lanes.ts usageJson) writes an ISO string; a number is kept too."""
+    if isinstance(ra, bool): return None
+    if isinstance(ra, (int, float)): return ra
+    if not isinstance(ra, str) or not ra: return None
+    try: return datetime.fromisoformat(ra.replace("Z", "+00:00")).timestamp()
+    except Exception: return None
+
 def _lanes_file(runs, now):
     """#1233: lanes.py writes lanes.json only while the poller runs and deletes it on exit. Missing file = {"issues": []}.
     Fresh = its issues. Present but stale (> STALE_S) or not valid JSON = None (unknown)."""
@@ -289,9 +297,9 @@ def build(runs, now=None, alive=None):
         five, week = bk.get("five_hour") or {}, bk.get("seven_day") or {}
         u = {"five_h": five.get("pct", usage.get("five_h_pct")), "week": week.get("pct", usage.get("week_pct")),
              "five_h_reset": _reset_text(five.get("reset", usage.get("five_h_reset")), False), "week_reset": _reset_text(week.get("reset", usage.get("week_reset")), True)}
-        ra = usage.get("read_at")   # #1413: when the panel last READ the numbers (the file's own time can be newer than its numbers)
-        u["read_at_local"] = _hhmm(ra) if isinstance(ra, (int, float)) else None
-        u["read_age_min"] = max(0, round((now - ra) / 60)) if isinstance(ra, (int, float)) else None
+        ra = _read_at(usage.get("read_at"))   # #1413: when the panel last READ the numbers (the file's own time can be newer than its numbers)
+        u["read_at_local"] = _hhmm(ra) if ra is not None else None
+        u["read_age_min"] = max(0, round((now - ra) / 60)) if ra is not None else None
     oq = (insp.get("data") or insp).get("owner_q") if insp is not None else None
     lanes = _lanes(runs, now, alive)
     return {"at": int(now), "at_local": _hhmm(now), "repo_url": base,

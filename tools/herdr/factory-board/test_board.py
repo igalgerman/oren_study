@@ -278,9 +278,20 @@ class Install(unittest.TestCase):
 
     # ---- #1413: sync, lanes plan, project of running rows, alarm facts, history
     def test_1413_usage_read_time_is_the_panels_not_the_files(self):
-        d = mk({"usage.json": {"at": NOW, "read_at": NOW - 5400, "five_hour_pct": 3, "week_pct": 29}})
-        u = B.build(d, NOW)["usage"]
+        # the real shape lanes.ts usageJson writes: read_at and at are ISO strings from Date.toISOString() (with milliseconds)
+        ms = lambda s: iso(s)[:-1] + ".000Z"
+        real = {"five_h_pct": 3, "five_h_reset": None, "week_pct": 29, "week_reset": None,
+                "buckets": [{"kind": "five_hour", "pct": 3, "reset": None}, {"kind": "seven_day", "pct": 29, "reset": None}],
+                "read_at": ms(5400), "at": ms(0)}
+        def read(v):   # an ISO `at` is not a number, so freshness comes from the file's mtime: set it to the test clock
+            d = mk({"usage.json": v}); os.utime(d / "usage.json", (NOW, NOW))
+            return B.build(d, NOW)["usage"]
+        u = read(real)
         self.assertEqual(u["read_age_min"], 90); self.assertEqual(u["read_at_local"], time.strftime("%H:%M", time.localtime(NOW - 5400)))
+        self.assertEqual(read({**real, "read_at": iso(600)})["read_age_min"], 10)   # ISO without ms
+        self.assertEqual(read({**real, "read_at": NOW - 5400})["read_age_min"], 90)   # a number still works
+        for bad in (None, "", "not a time", True, [1]):   # junk = no claim, never a crash
+            self.assertIsNone(read({**real, "read_at": bad})["read_age_min"], bad)
         self.assertIsNone(B.build(mk({"usage.json": {"at": NOW, "week_pct": 29}}), NOW)["usage"]["read_age_min"])   # no read_at = no claim
     def test_1413_plan_is_lanes_allowed_busy_and_the_governor_line(self):
         d = mk({"governor.json": {"at": NOW - 30, "lanes": 2, "stop": False, "line": "2 lanes | rule: behind pace | week 29%", "week_projected": 66.4}, "lanes.json": {"at": NOW, "issues": [5]}})
