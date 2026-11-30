@@ -7,6 +7,8 @@ from datetime import datetime
 from pathlib import Path
 
 STALE_S = 600            # a source older than 10 min is unknown
+HIST_EVERY_S = 600       # #1413: one history point at most every 10 min, the last HIST_MAX are kept (8 h)
+HIST_MAX = 48
 MOVING_RED_S = 1200      # last merge older than 20 min while PRs are ready -> red
 RUNNER_CAN_MERGE = ("review", "ci", "merging")   # a PR in any other state (draft, blocked, ci-red, conflict, owner) is not ready for the runner
 
@@ -32,6 +34,14 @@ def _reset_text(iso, with_day):
         t = datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp()
         if with_day: return f"{DAYS[time.localtime(t).tm_wday]} {_hhmm(t)}"
         return _hhmm(t)
+    except Exception: return None
+
+def _read_at(ra):
+    """usage.json read_at -> epoch seconds or None. The panel (lanes.ts usageJson) writes an ISO string; a number is kept too."""
+    if isinstance(ra, bool): return None
+    if isinstance(ra, (int, float)): return ra
+    if not isinstance(ra, str) or not ra: return None
+    try: return datetime.fromisoformat(ra.replace("Z", "+00:00")).timestamp()
     except Exception: return None
 
 def _lanes_file(runs, now):
@@ -111,10 +121,22 @@ def _questions(insp, by=None):
     return out[:5]
 
 def _alarms(runs, now):
+    """#1413: active usage alarms {name, since (time last sent), age_min}."""
     a = _src(runs, "usage_alarms.json", now, "at")
     if a is None or not isinstance(a.get("active"), list): return None
     sent = a.get("sent") if isinstance(a.get("sent"), dict) else {}
-    return [{"name": str(n), "since": _hhmm(sent[n]) if isinstance(sent.get(n), (int, float)) else None} for n in a["active"]]
+    ok = lambda n: isinstance(sent.get(n), (int, float))
+    # `since` is the time the alarm was last SENT (it repeats at most every usage_alarm_every_h), not when the condition began (#1413)
+    return [{"name": str(n), "since": _hhmm(sent[n]) if ok(n) else None, "age_min": max(0, round((now - sent[n]) / 60)) if ok(n) else None} for n in a["active"]]
+
+def _plan(runs, now, lanes):
+    """#1413: lanes allowed (the governor's last decision, governor.json < STALE_S old) vs working now, with the governor's own reason line and
+    its week projection; None = no fresh governor file (unknown)."""
+    g = _src(runs, "governor.json", now, "at")
+    if g is None or not isinstance(g.get("lanes"), (int, float)): return None
+    wp = g.get("week_projected")
+    return {"allowed": int(g["lanes"]), "busy": None if lanes is None else len(lanes.get("issues") or []), "stop": bool(g.get("stop")),
+            "reason": str(g.get("line") or g.get("text") or ""), "projected": round(wp) if isinstance(wp, (int, float)) else None}
 
 def _midnight(now, back=0):
     t = time.localtime(now)
@@ -208,7 +230,14 @@ def _projects(gh, r=None):
     if game and isinstance(gh.get("game"), dict) and isinstance(gh["game"].get("open_prs"), int): cnt[game]["prs"] += gh["game"]["open_prs"]
     return rows
 
-def _running(lanes, gh, base, prs_raw):
+def _side(r, names):
+    """#1413: the project name an item belongs to (the game project with label core / game, else the registry's default); '' when no registry."""
+    if not r: return ""
+    reg, allp = r; d = reg.get("default")
+    game = next((n for n, pr in allp.items() if n != d and pr.get("kind") == "game"), None)
+    return game if game and names & GAME_LABELS else d or ""
+
+def _running(lanes, gh, base, prs_raw, proj=None):
     """#1233 owner round: the cloud lanes as rows {n, title, url, state, pr}: state = 'running', or the word of its open PR (pr_why) once there is one; the link is the issue.
     lanes None (unknown) -> None; no lane process -> []."""
     if lanes is None: return None
@@ -219,7 +248,7 @@ def _running(lanes, gh, base, prs_raw):
     out = []
     for n in lanes.get("issues") or []:
         p = open_pr.get(n)
-        out.append({"n": n, "title": str(by.get(n, {}).get("title") or ""), "url": _url(by.get(n), base, "issues", n),
+        out.append({"n": n, "project": _side(proj, _names(by.get(n))), "title": str(by.get(n, {}).get("title") or ""), "url": _url(by.get(n), base, "issues", n),
                     "state": pr_why(p) if p else "running", "pr": {"n": p.get("number"), "url": _url(p, base, "pull", p.get("number"))} if p else None})
     return out
 
@@ -268,10 +297,13 @@ def build(runs, now=None, alive=None):
         five, week = bk.get("five_hour") or {}, bk.get("seven_day") or {}
         u = {"five_h": five.get("pct", usage.get("five_h_pct")), "week": week.get("pct", usage.get("week_pct")),
              "five_h_reset": _reset_text(five.get("reset", usage.get("five_h_reset")), False), "week_reset": _reset_text(week.get("reset", usage.get("week_reset")), True)}
+        ra = _read_at(usage.get("read_at"))   # #1413: when the panel last READ the numbers (the file's own time can be newer than its numbers)
+        u["read_at_local"] = _hhmm(ra) if ra is not None else None
+        u["read_age_min"] = max(0, round((now - ra) / 60)) if ra is not None else None
     oq = (insp.get("data") or insp).get("owner_q") if insp is not None else None
     lanes = _lanes(runs, now, alive)
     return {"at": int(now), "at_local": _hhmm(now), "repo_url": base,
-            "lanes": lanes, "running": _running(lanes, gh, base, (gh or {}).get("prs")),
+            "lanes": lanes, "running": _running(lanes, gh, base, (gh or {}).get("prs"), reg), "plan": _plan(runs, now, lanes),
             "prs": prs, "merged": merged, "moving": moving,
             "queue": _queue(runs, gh, now, base),
             "owner_q": oq if isinstance(oq, int) else None,
@@ -283,9 +315,22 @@ def build(runs, now=None, alive=None):
             "projects": _projects(gh, reg),
             "today": _today(runs, merged_ts, now)}
 
+def _history(out, b):
+    """#1413: the kept history points of the last board.json plus this one when the last is HIST_EVERY_S old; small facts only, no play data."""
+    try: h = json.loads(Path(out).read_text(encoding="utf-8")).get("history") or []
+    except Exception: h = []
+    h = [x for x in h if isinstance(x, dict) and isinstance(x.get("at"), (int, float))]
+    if not h or b["at"] - h[-1]["at"] >= HIST_EVERY_S:
+        pl = b.get("plan") or {}
+        h.append({"at": b["at"], "at_local": b["at_local"], "running": None if b["running"] is None else len(b["running"]), "allowed": pl.get("allowed"),
+                  "prs": None if b["prs"] is None else len(b["prs"]), "week": (b["usage"] or {}).get("week"), "alarms": None if b["alarms"] is None else len(b["alarms"]),
+                  "merged_today": ((b["today"] or {}).get("merged") or [None])[0]})
+    b["history"] = h[-HIST_MAX:]
+    return b
+
 def write(runs, out, now=None, alive=None):
     out = Path(out); tmp = out.with_suffix(".tmp")
-    tmp.write_text(json.dumps(build(runs, now, alive), ensure_ascii=False), encoding="utf-8"); os.replace(tmp, out)
+    tmp.write_text(json.dumps(_history(out, build(runs, now, alive)), ensure_ascii=False), encoding="utf-8"); os.replace(tmp, out)
 
 def main(argv):
     runs = Path(argv[1]) if len(argv) > 1 else Path(__file__).resolve().parents[2] / "runner" / ".runs"
