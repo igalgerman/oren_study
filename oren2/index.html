@@ -1696,19 +1696,19 @@ function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();do
   /* #635 a line still missing a minute ago is not asked for again by itself (it was 2 failed requests on every re-say): it lights up at once; a 🔊 tap tries again */
   if(!again&&MISS.has(url)&&Date.now()-MISS.get(url)<MISS.ms){track('au',{ev:'missing',src:'google',why:'known',sn});vmMark(rp,lang,slow);if(!last){googleSay(t,lang,0,part+1,slow,done);return;}done();return;}
   const a=new Audio(url);GV.audio=a;let go=false;const t0=Date.now();if(!en&&readHelp().slow){try{a.defaultPlaybackRate=a.playbackRate=.8;}catch(e){}}/* #613 slow: the same recording, played at 0.8 */
-  const fall=why=>{clearTimeout(tm);duck(false);if(GV.audio!==a)return;if(sqOld(done))return drop();track('au',{ev:'fail',src:'google',why,sn,ms:Date.now()-t0});try{a.pause();}catch(e){}GV.audio=null;
+  const fall=why=>{clearTimeout(tm);duck(false);if(GV.audio!==a)return;if(sqOld(done.it))return drop();track('au',{ev:'fail',src:'google',why,sn,ms:Date.now()-t0});try{a.pause();}catch(e){}GV.audio=null;
     /* #635 the one retry is a fetch that also reads why the server had no audio (status + its reason: 404 not made, 429 budget, 502 Google),
        so the log tells a missing line from a slow one (#641 'http' event = its status). A timeout is not retried: a second 8 s wait was
        16 s of silence. Then the 🔊. */
     if(again||why==='blocked'||why==='timeout')return miss(why,{});
     logIssue('voice',why+' (retry)');track('retry',{what:'voice',why});const tok={pause(){}};GV.audio=tok;const t1=Date.now();
-    const back=(st,sv)=>{if(st!==200)track('au',{ev:'http',src:'google',st:typeof st==='number'?st:200,sn});if(GV.audio!==tok)return;GV.audio=null;if(sqOld(done))return done();
+    const back=(st,sv)=>{if(st!==200)track('au',{ev:'http',src:'google',st:typeof st==='number'?st:200,sn});if(GV.audio!==tok)return;GV.audio=null;if(sqOld(done.it))return done();
       if(st===200){googleSay(t,lang,1,part,slow,done);return;}miss(why,{st,sv:String(sv||'').slice(0,40),ms:Date.now()-t1});};
     fetch(url).then(r=>{const ty=r.headers.get('content-type')||'';if(r.ok&&/audio/.test(ty))return back(200);
       return r.text().then(x=>{let sv=x;try{const j=JSON.parse(x);sv=j.why||j.error||'';}catch(e){}back(r.ok?'type':r.status,r.ok?ty:sv);},()=>back(r.status,''));},()=>back(0,'network'));};
   const tm=setTimeout(()=>{if(!go)fall('timeout');},GV.ms);/* the browser voice only after a retry and a long wait (#36) */
   /* #399 a slow fetch that arrives after the screen changed (or after hush) is not played: the line belongs to an old screen */
-  const stale=()=>GV.audio!==a||sqOld(done);const drop=()=>{clearTimeout(tm);try{a.pause();}catch(e){}if(GV.audio===a)GV.audio=null;done();};
+  const stale=()=>GV.audio!==a||sqOld(done.it);const drop=()=>{clearTimeout(tm);try{a.pause();}catch(e){}if(GV.audio===a)GV.audio=null;done();};
   a.onplaying=()=>{if(stale())return drop();auHint(false);if(!go){vmOff(rp);try{emit('vpart',rp,a);}catch(e){}if(!part)voiceLog('google','',t,lang);track('au',{ev:'play',src:'google',ms:Date.now()-t0,sn});if(Object.keys(CLIP.rep).length>500)CLIP.rep={};const n=CLIP.rep[sn]=(CLIP.rep[sn]|0)+1;
       CLIP.last={t:rp,sn,v:done.it&&done.it.voice||(en?GEN.v:GVOICE),r:en?GEN.r:GRATE};a.__c={sn,wait:Date.now()-t0,p0:Date.now(),rep:n-1,exp:isFinite(a.duration)?Math.round(a.duration*1000):-1};sayGuard(parts[part],done);}go=true;clearTimeout(tm);};a.onplay=()=>{if(stale())return drop();duck(true);vo(1,a);};a.onended=()=>{if(a.__c){const k=a.__c;a.__c=null;track('clip',{sn:k.sn,exp:k.exp,real:Date.now()-k.p0,wait:k.wait,rep:k.rep});}if(GV.audio===a&&!last){googleSay(t,lang,0,part+1,slow,done);return;}duck(false);track('au',{ev:'end',src:'google',ms:Date.now()-t0});if(GV.audio===a){GV.audio=null;vo(0,a);}done();};/* the next part; stopped (hush) or replaced: the rest is not spoken */
   a.onerror=()=>fall(a.error&&a.error.code===4?'no-audio':'audio-error');/* 4: not audio, e.g. the server answered 429/502 (not made yet) */
@@ -1733,13 +1733,13 @@ function vmMark(t,lang,slow){const k=vmN(t);let el=null;const again=()=>{vmClear
    back, pause, a new question). The same sentence twice in a row is said once; at most 3 wait (older waiting ones are dropped). */
 const SQ={list:[],cur:null,max:3,scr:0};window.__sq=SQ;
 /* #399 each line carries the screen id (SQ.scr, +1 on every setScreen): a line of an older screen is dropped, never spoken on a newer one */
-const sqOld=done=>!!(done&&done.it&&done.it.scr!==SQ.scr);
+const sqOld=it=>!!(it&&it.scr!==SQ.scr);
 function say(t,lang,slow,voice){if(!t||window.__fast)return;window.__autoSaid=Date.now();lang=lang||'he';slow=!!slow;voice=voice||'';
   const last=SQ.list.length?SQ.list[SQ.list.length-1]:SQ.cur;if(last&&last.t===t&&last.lang===lang&&last.slow===slow&&(last.voice||'')===voice)return;
   SQ.list.push({t,lang,slow,voice,scr:SQ.scr});if(SQ.list.length>SQ.max)SQ.list.shift();if(!SQ.cur)sayNext();}
 function sayNext(){while(SQ.list.length&&SQ.list[0].scr!==SQ.scr)SQ.list.shift();const it=SQ.cur=SQ.list.shift()||null;if(!it)return;let over=false;
   const done=()=>{if(over)return;over=true;clearTimeout(it.wd);if(SQ.cur===it){SQ.cur=null;sayNext();}};it.done=done;done.it=it;
-  if(GV.pending){GV.wait.then(()=>{if(SQ.cur!==it)return;if(sqOld(done))return done();sayOne(it,done);});return;}sayOne(it,done);}
+  if(GV.pending){GV.wait.then(()=>{if(SQ.cur!==it)return;if(sqOld(done.it))return done();sayOne(it,done);});return;}sayOne(it,done);}
 /* a voice that never reports its end (a browser bug) must not hold the line for ever: move on after about twice its length */
 function sayGuard(t,done){const it=SQ.cur;if(!it||it.done!==done)return;clearTimeout(it.wd);it.wd=setTimeout(done,(3000+150*String(t).length)/(readHelp().slow?.8:1));}
 function sayOne(it,done){const {t,lang,slow}=it;
@@ -1761,7 +1761,9 @@ if('speechSynthesis' in window){pickVoice();speechSynthesis.onvoiceschanged=pick
 const RH_M=['read','try','alone'],RH_W=[10,25,45];
 function readHelp(){const st=save.set||{},r=st.rh&&typeof st.rh==='object'?st.rh:{};return {m:RH_M.includes(r.m)?r.m:'try',w:RH_W.includes(+r.w)?+r.w:25,slow:r.slow===1,ans:r.ans!==0,hi:r.hi!==0,auto:st.autoRead!==0};}
 const AUTO={cur:'',gen:0,seen:-1,at:0,scr:0,wait:false};
-setInterval(()=>{if(sayNow!==AUTO.cur||AUTO.gen!==AUTO.seen){AUTO.cur=sayNow;AUTO.seen=AUTO.gen;AUTO.at=Date.now();if(AUTO.at-AUTO.scr<200)AUTO.at=AUTO.scr;/* #398: a line the new screen said itself right after the switch counts, it is not cut */AUTO.wait=!!sayNow;return;}
+setInterval(()=>{if(sayNow!==AUTO.cur||AUTO.gen!==AUTO.seen){AUTO.cur=sayNow;AUTO.seen=AUTO.gen;AUTO.at=Date.now();if(AUTO.at-AUTO.scr<200)AUTO.at=AUTO.scr;
+  /* #398: a line the new screen said itself right after the switch counts, it is not cut */
+  AUTO.wait=!!sayNow;return;}
   if(!AUTO.wait||Date.now()-AUTO.at<300)return;AUTO.wait=false;
   if(window.__fast||window.__noAuto||(window.__autoSaid||0)>=AUTO.at||(save.set&&save.set.autoRead===0)||!$('#sPar').hidden||$('#hud').hidden)return;
   hush();say(sayNow);},100);

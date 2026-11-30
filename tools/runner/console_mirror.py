@@ -80,6 +80,8 @@ def push(qs, c, st, project, now):
         for q in items:
             code, _ = http("POST", c["url"].rstrip("/") + "/api/console/question", c["push_key"], question_payload(q, project))
             if code != 200: failed = True; log(f"question {q['key']} not mirrored (HTTP {code}); retried next tick"); break
+            carded = st.setdefault("carded", [])                # #1301: on the card at least once (qwin: a merge-ok question that never gets there for 30 min gets the PC page)
+            if q["key"] not in carded: carded.append(q["key"]); del carded[:-500]
         else: st["digest"], st["pushed_at"] = digest, now
     sent = set(st.get("notices", []))
     for q in [q for q in qs if QW.is_note(q)]:

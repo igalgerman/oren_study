@@ -29,6 +29,8 @@ worker/reviewer PURPLE/cloud QUESTION:/intake/orchestrator). The watchdog calls 
   - #894 a page that died (crash, kill, 24 h timeout) while its question is open is restarted by tick (backoff 1/2/5/10 min); a question
     "answered" but still open 10 min later gets its page again; `qwin.py page <key>` starts / prints the page (the ping says so);
     a reply that is a question back (ends with '?', names no option) is never an answer: relayed, the question stays open
+  - #1301 a merge-ok question (Tier R PR) is card only, EXCEPT while the console is unavailable (merge_ok.console_down: no console.json, console_answers
+    off, or 30 min not on the card): then it also gets the page, with exactly its two options; still no phone push, no Telegram, no reminder
 Usage: python tools/runner/qwin.py page <key>   (start or show the page of an open question)
 Usage: python tools/runner/qwin.py chat-answer <key> "<answer>" --quote "<quote>"   (the old `answer` CLI is gone, #803)
        python tools/runner/qwin.py whoami   (#907 read-only self-test: the chain and the verdict, posts nothing)
@@ -120,9 +122,10 @@ def win_name(q):
     n = issue_no(q)
     return f"question-{n}" if n else f"question-{q['key'][:6]}"
 
-def plan(open_qs, ts, st, now):
+def plan(open_qs, ts, st, now, down=()):
     """Pure: -> (start, close, remind). open_qs: open questions oldest first; ts: herdr terminals; st: {key: {name, since, reminded}}.
-    start = questions that get their page + push now; close = keys answered elsewhere; remind = keys pushed, unanswered 2 h (once)."""
+    start = questions that get their page + push now; close = keys answered elsewhere; remind = keys pushed, unanswered 2 h (once).
+    down (#1301): keys of merge-ok questions whose owner console is unavailable: only these get a page (no push, see tick)."""
     keys = {q["key"] for q in open_qs}
     close = [k for k in st if k not in keys]
     remind = [k for k in st if k in keys and st[k].get("via") and now - st[k]["since"] >= REMIND_S and not st[k].get("reminded")]
@@ -130,7 +133,7 @@ def plan(open_qs, ts, st, now):
     start = []
     for q in open_qs:
         if q["key"] in st: continue                     # one window per question, ever (no duplicates after a restart either)
-        if is_merge_ok(q): continue                     # #904: card only
+        if is_merge_ok(q) and q["key"] not in down: continue   # #904: card only; #1301: the PC page only while the console is unavailable
         if is_note(q): start.append(q); continue        # #696: a notice has no page and takes no slot
         name = win_name(q)
         if name in busy or len(busy) >= MAX_WINDOWS: continue   # waits: same issue's earlier question, or 3 windows open
@@ -162,7 +165,7 @@ def page_data(q):
     """#368: the Hebrew page (tools/ask) for one question: the options as buttons (+ own answer), else a free answer.
     #699: one line first, the details collapsed under 'עוד'."""
     text, opts, rest = headline(q)
-    item = {"id": "a", "text": text, "options": opts, "other": True} if opts else {"id": "a", "text": text, "free": True}
+    item = {"id": "a", "text": text, "options": opts, "other": not is_merge_ok(q)} if opts else {"id": "a", "text": text, "free": True}   # #1301: a merge-OK page has exactly its two options
     if rest: item["details"] = rest
     return {"title": "שאלה ממערכת המשחק", "intro": "בחר תשובה ולחץ שלח.", "questions": [item]}
 
@@ -209,6 +212,15 @@ def is_merge_ok(e):
     """#904: a merge-ok question (Tier R PR): the owner card only - no page, no phone push, no Telegram, no reminder (the daily to-do reminder counts it)."""
     import merge_ok; return merge_ok.is_merge_ok(e.get("text"))
 
+def merge_ok_console_down(q, now):
+    """#1301: why the owner console cannot carry this open merge-ok question ('' = it can; merge_ok.console_down). Lazy import: console_mirror imports this module."""
+    import merge_ok as MOK
+    try:
+        import console_mirror as CM
+        carded, asked = q["key"] in (CM._load().get("carded") or []), CM._ms(q.get("at"))
+    except Exception: carded, asked = False, None
+    return MOK.console_down(_console_conf_ok(), bool(R.CFG.get("console_answers", False)), carded, None if asked is None else asked / 1000, now)
+
 def is_note(e):
     """#632: not a question (nothing to answer): ai-observer notes, 'PR #n waits for your merge'."""
     return (e.get("source") or "").startswith("ai-observer") or bool(re.match(r"PR #\d+ waits for your merge", e.get("text") or ""))
@@ -224,7 +236,7 @@ def tg_send(st, now):
         if mid: e["tg_note"] = mid; log(f"{e['name']}: telegram note sent for {key}")
     if not any(e.get("tg") and not e.get("answered") and not is_note(e) for e in st.values()):   # an old-state note never blocks
         nxt = sorted(((e["since"], i, k) for i, (k, e) in enumerate(st.items())
-                      if not e.get("answered") and not e.get("tg") and not is_note(e)), key=lambda x: x[:2])
+                      if not e.get("answered") and not e.get("tg") and not is_note(e) and not is_merge_ok(e)), key=lambda x: x[:2])   # #1301: a merge-ok page never goes to Telegram
         for _, _, key in nxt[:1]:
             e = st[key]; mid = TG.send(tg_text(e))
             if mid: e["tg"], e["tg_at"] = mid, now; log(f"{e['name']}: telegram message sent for {key}")
@@ -340,7 +352,8 @@ def tick(ts, now=None):
     qs = OQ.open_list()
     if qs is None: return
     st = load()
-    start, close, remind = plan(qs, ts, st, now)
+    down = {q["key"] for q in qs if is_merge_ok(q) and merge_ok_console_down(q, now)}      # #1301
+    start, close, remind = plan(qs, ts, st, now, down)
     for name in leftovers(ts):
         close_window(name); log(f"{name}: old question window closed (#390: the push goes through {'/'.join(PUSHERS)})")
     for k in close:
@@ -371,7 +384,7 @@ def tick(ts, now=None):
                 e["answered"] = True; e["answered_at"] = now; log(f"{e['name']}: answered on the page")
                 continue
         keep_page_alive(key, e, now)
-        if e.get("via"): continue
+        if e.get("via") or is_merge_ok(e): continue       # #1301: a merge-ok page has no phone push, no reminder (the daily to-do list counts it)
         if not idle:                                      # #390: busy sessions get nothing; next tick
             if now - e["since"] >= NO_IDLE_S and not e.get("no_idle"):
                 e["no_idle"] = True; log(f"{e['name']}: no idle session ({'/'.join(PUSHERS)}) for {NO_IDLE_S // 60} min: phone push not sent yet, only the page has the question")

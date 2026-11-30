@@ -101,6 +101,13 @@ assert block("open") == ""                                   # tap: merge allowe
 PR["labels"] = [{"name": "owner-merge"}]; assert block("open") == "" and "owner-merge" in block("closed"); PR["labels"] = [{"name": "no-automerge"}]
 PR["labels"] = [{"name": "no-automerge"}, {"name": "blocked"}]; assert "blocked" in block("open"); PR["labels"] = [{"name": "no-automerge"}]   # blocked stays a refusal
 assert R.unreadable_gate(block("error"))
+# #1301: the refusal for the Tier R label says where the owner answers (card, or the PC page while the console is unavailable); other refusals stay as they are
+msg = block("closed"); assert "console card" in msg and "PC question page" in msg and msg.startswith("PR has label no-automerge"), msg
+PR["labels"] = [{"name": "blocked"}]; assert "question" not in block("closed"); PR["labels"] = [{"name": "no-automerge"}]
+# #1301: console_down (pure): the three cases, and nothing else
+assert M.console_down(False, True, True, 0, 10) and M.console_down(True, False, True, 0, 10), "no conf file / answers off"
+assert M.console_down(True, True, False, 0, M.CARD_WAIT_S - 1) == "" and M.console_down(True, True, False, 0, M.CARD_WAIT_S), "30 min not on the card"
+assert M.console_down(True, True, True, 0, 10 ** 6) == "" and M.console_down(True, True, False, None, 10 ** 6) == "", "on the card / age unknown = available"
 # the gate is read for the reviewed head: the real gate_state with the real gate
 heads = []
 R.MERGE_OK = lambda pr, head, issues: heads.append(head) or "open"
