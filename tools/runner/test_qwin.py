@@ -799,3 +799,81 @@ net2.fail = True; CM.tick(now=16100, answers=True); CM.tick(now=16000 + 1800, an
 assert len([s for s in h7.sent if s[0] == "orchestrator" and "console" in s[1].lower()]) == 2, h7.sent
 srv4.shutdown(); TG.ENV = tmp / "no-telegram.env"; R.CFG["console_answers"] = False
 print("ok qwin #971 console sync + undo safeguard")
+
+# ---------- #1299: a chat OK on a merge-OK question comes into force and opens the gate for that PR head ----------
+# Real path: merge-ok question open (card only, no watchdog entry) -> qwin.chat_answer (inspector) -> card shows it -> 10 min -> final marker
+# -> owner_q.gate -> merge_ok.gate_state. Records are never hand-built.
+import merge_ok as MOK
+HEAD1, HEAD2 = "a" * 40, "b" * 40
+QW.answer = REAL_ANSWER; QW.log = lambda m: None
+chain[0] = [10]; QW._chain = lambda: chain[0]; QW.is_inspector = QW.is_inspector_real
+QW.live_terminals = lambda: [INS, other]; QW._inspector_dir = lambda: Path(D)
+OQ.open_list = lambda gh=None: [dict(q) for q in opened]
+OQ.mark_answered = lambda key, answer="", gh=None: (marked.append((key, answer)), True)[1]
+CM.CONF.write_text(json.dumps({"url": "https://c.test", "push_key": "pk", "read_key": "rk"}))
+def mo_question(head, pr=7, n=None):
+    text = MOK.question(pr, head, f"Tier R rule {N[0] if n is None else n}", "VERDICT: PASS", R.REPO)   # unique key per scenario (comments are cached per key)
+    return OQ.key_of("#61", text), text
+def mo_scenario(head=HEAD1):
+    """the merge-ok question for `head` is open on the card (issues 61 + 62); -> key, t0"""
+    N[0] += 1; t0 = 300000 + N[0] * 10000
+    key, text = mo_question(head)
+    QW.STATE, QW.CHAT_STATE = tmp / f"qw-mo{N[0]}.json", tmp / f"mo{N[0]}.json"; OQ.CHAT_STATE = QW.CHAT_STATE
+    g3.c.clear(); g3.calls.clear(); FakeTG.calls.clear(); marked.clear(); h7.sent.clear()
+    opened[:] = [{"key": key, "window": "#61", "source": "#61", "text": text, "gates": [61, 62], "url": "u"}]
+    QW.tick(h7.ts(), now=t0); g3.calls.clear(); return key, t0
+def mo_gate(head, key_head=HEAD1, comments=None):
+    """merge_ok.gate_state for `head` with the real owner_q.gate, reading the fake issues; the questions of both heads exist"""
+    qcs = [{"body": OQ.body(mo_question(h)[0], "#61", mo_question(h)[1], gates=(61, 62)), "author": {"login": "igalgerman"}, "reactionGroups": []} for h in (HEAD1, HEAD2)]   # the current scenario's questions
+    ics = comments or g3.c
+    return MOK.gate_state(7, head, [61, 62], read=lambda n: (ics.get(n, []), qcs))
+for cr in (False, True):                                  # a merge-ok chat answer needs the card whatever console_answers says
+    R.CFG["console_answers"] = cr
+    # 1) a chat OK is recorded, shown on the card, in force 10 min after the card showed it: the gate opens for the head, not for another
+    key, t0 = mo_scenario(); assert QW.load() == {} or key not in QW.load(), "merge-ok stays card only (no page / push)"
+    assert QW.chat_answer(key, MOK.OK, "כן, תמזג")[0] == 0
+    assert mo_gate(HEAD1) == "closed", "recorded but pending: the gate is closed"
+    QW.tick(h7.ts(), now=t0 + 60); assert QW.load_chat()[key]["answer"] == MOK.OK, "the chat pass sees a merge-ok question"
+    assert not marked and mo_gate(HEAD1) == "closed" and not sent(), "no card yet: not in force, no Telegram for a merge-ok item"
+    assert QW.chat_card_shown(key, t0 + 70) is True
+    QW.tick(h7.ts(), now=t0 + 70 + 599); assert not marked and mo_gate(HEAD1) == "closed", "10 min not over"
+    QW.tick(h7.ts(), now=t0 + 70 + 600)
+    assert marked == [(key, MOK.OK)] and all(any(f"owner-answer-final:{key}" in b for b in BODY(i)) for i in (61, 62)), (marked, BODY(61))
+    assert mo_gate(HEAD1) == "open", "a chat OK in force opens the gate for every issue of the PR head"
+    assert mo_gate(HEAD2) == "closed", "an older/newer head is a different question: closed"
+    assert OQ.main(["gate", "61"]) in (0, 1)              # CLI path still runs
+# 2) the 'not now' option comes into force but never opens the gate
+key, t0 = mo_scenario(); assert QW.chat_answer(key, MOK.LATER, "לא עכשיו")[0] == 0
+QW.tick(h7.ts(), now=t0 + 60); QW.chat_card_shown(key, t0 + 70); QW.tick(h7.ts(), now=t0 + 700)
+assert marked == [(key, MOK.LATER)] and mo_gate(HEAD1) == "closed"
+# 3) undone on the card: never in force, gate closed; approve tap = in force at once
+key, t0 = mo_scenario(); QW.chat_answer(key, MOK.OK, "כן"); QW.tick(h7.ts(), now=t0 + 60); QW.chat_card_shown(key, t0 + 70)
+assert QW.chat_decide(key, "undo") is True and mo_gate(HEAD1) == "closed"
+QW.tick(h7.ts(), now=t0 + 5000); assert not marked and mo_gate(HEAD1) == "closed"
+key, t0 = mo_scenario(); QW.chat_answer(key, MOK.OK, "כן"); QW.tick(h7.ts(), now=t0 + 60); QW.chat_card_shown(key, t0 + 70)
+assert QW.chat_decide(key, "approve") is True and mo_gate(HEAD1) == "open" and marked == [(key, MOK.OK)]
+# 4) a record not written by the App bot never opens it (the same comments, authored by the owner login)
+forged = {n: [{**c, "author": {"login": "igalgerman"}} for c in g3.c[n]] for n in (61, 62)}
+assert mo_gate(HEAD1, comments=forged) == "closed", "records not written by the App bot"
+# 5) chat-answer for a merge-ok question accepts only the two option strings; anything else is refused naming both, nothing is written
+key, t0 = mo_scenario()
+for bad in ("כן", "מאשר", "approved", MOK.OK + " ", "1", "מאשר מיזוג, אבל רק אחרי X"):
+    g3.calls.clear(); rc, msg = QW.chat_answer(key, bad, "הוא אמר כן")
+    if bad == MOK.OK + " ": assert rc == 0, "surrounding whitespace is trimmed to the exact option"; g3.c.clear(); continue
+    assert rc != 0 and MOK.OK in msg and MOK.LATER in msg and not g3.calls and not g3.c, (bad, rc, msg)
+assert QW.chat_answer(key, MOK.LATER, "q")[0] == 0 and any("owner-answer:" in b and f"{MOK.LATER}" in b for b in BODY(61))
+# a normal (non merge-ok) question still takes free text
+key, t0 = scenario(); assert QW.chat_answer(key, "בכל זאת כך", "q")[0] == 0
+# 6) card not available: the answer never comes into force (no console.json, or a card that never showed it)
+key, t0 = mo_scenario(); QW.chat_answer(key, MOK.OK, "כן")
+_cj = CM.CONF.read_text(); CM.CONF.unlink()
+QW.tick(h7.ts(), now=t0 + 60); QW.tick(h7.ts(), now=t0 + 9000)
+assert not marked and mo_gate(HEAD1) == "closed" and sorted(s[0] for s in h7.sent if "console.json" in s[1]) == ["inspector", "orchestrator"], h7.sent
+CM.CONF.write_text(_cj)
+key, t0 = mo_scenario(); QW.chat_answer(key, MOK.OK, "כן"); R.CFG["console_answers"] = False
+QW.tick(h7.ts(), now=t0 + 60); QW.tick(h7.ts(), now=t0 + 9000)
+assert not marked and mo_gate(HEAD1) == "closed" and any("not shown on the card" in s[1] for s in h7.sent), "an agent alone never opens the gate"
+# 7) Telegram `אשר` / `בטל` cannot stand in for the card on a merge-ok answer
+upd(301, "אשר"); QW.tick(h7.ts(), now=t0 + 9100); assert not marked and mo_gate(HEAD1) == "closed"
+R.CFG["console_answers"] = False
+print("ok qwin #1299 merge-ok chat answer")

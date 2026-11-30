@@ -31,13 +31,19 @@ def question(pr, head, title, verdict, repo):
     return (f"{PREFIX}: PR #{pr} - {t}. בדיקה עצמאית: {v}. 1) {OK} 2) {LATER}\n"
             f"https://github.com/{repo}/pull/{pr}\nmerge-ok PR #{pr} head {head}")
 
+CHAT_SUFFIX = " (inspector chat)"           # owner_q.gate reads a chat answer back with this suffix (#803); qwin.chat_answer allows only the two options here
+
+def plain_answer(a):
+    """Pure (#1299): an answer without the read-back suffix of the inspector chat, so a chat OK equals OK."""
+    return a[:-len(CHAT_SUFFIX)] if a.endswith(CHAT_SUFFIX) else a
+
 def gate_open(pr, head, issues, ics_by_issue, qcs, answers):
     """Pure: True when EVERY issue of the PR has the owner's answer 'מאשר מיזוג' to a merge-ok question of exactly this head.
     ics_by_issue {n: comments of issue n}; qcs = the question comments; answers(n, ics, qcs) -> owner_q.gate (the answers to the questions about n)."""
     if not issues or not re.fullmatch(r"[0-9a-f]{40}", head or ""): return False
     mine = [c for c in qcs or [] if (m := MARK_RE.search(c.get("body") or "")) and m[1] == str(pr) and m[2] == head]
     if not mine: return False
-    return all(OK in answers(n, ics_by_issue.get(n), mine) for n in issues)
+    return all(OK in [plain_answer(a) for a in answers(n, ics_by_issue.get(n), mine)] for n in issues)
 
 def gate_state(pr, head, issues, read=None):
     """'open' | 'closed' | 'error' (unreadable): reads the questions issue and each issue of the PR (owner_q, retried like every gate read)."""

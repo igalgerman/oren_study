@@ -585,7 +585,11 @@ def chat_answer(key, text, quote):
     if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return 1, "refused: not the inspector"
     info = next(({"issue": issue_no(q), "gates": q.get("gates", []), "text": q.get("text", "")} for q in OQ.open_list() or [] if q["key"] == key), None)
     if not info: return 1, f"no open question {key}"
-    if question_back(text, info["text"]): relay_question_back(key, info["text"], text); return 1, "that is a question back, not an answer: relayed, the question stays open"
+    if is_merge_ok(info):                                # #1299: the answer is one of the two options; his own words stay in the quote
+        import merge_ok as MOK
+        text = (text or "").strip()
+        if text not in (MOK.OK, MOK.LATER): return 1, f"refused: a merge-OK question takes only the exact option '{MOK.OK}' or '{MOK.LATER}' (his own words go in --quote)"
+    elif question_back(text, info["text"]): relay_question_back(key, info["text"], text); return 1, "that is a question back, not an answer: relayed, the question stays open"
     body = OQ.chat_answer_body(key, text, quote)
     for n in dict.fromkeys([info["issue"], *info["gates"]]):
         if n: _app_post(n, body)
@@ -615,9 +619,10 @@ def finalize(key, e, c, now):
     elif c.get("mid"): TG.send("✓ נכנסה לתוקף", reply_to=c["mid"])
     log(f"{e['name']}: chat answer in force for {key}")
 
-def card_required():
-    """#971: with `console_answers = true` a non-page answer needs the console card (shown + 10 min); false = the Telegram-only rules of #803."""
-    return bool(R.CFG.get("console_answers", False))
+def card_required(merge_ok=False):
+    """#971: with `console_answers = true` a non-page answer needs the console card (shown + 10 min); false = the Telegram-only rules of #803.
+    #1299: a merge-OK answer (it opens the merge gate) always needs the card, whatever the setting says."""
+    return bool(merge_ok or R.CFG.get("console_answers", False))
 
 def _console_conf_ok():
     """#1221: is there a usable console.json (url + push_key)? Lazy import: console_mirror imports this module."""
@@ -634,14 +639,14 @@ def chat_card_shown(key, now):
 
 def _decide(st, cs, key, cmd, reply_to=0):
     """Undo (`בטל`) or confirm (`אשר`) one pending chat answer, from Telegram or the card. -> True when it was a chat answer (handled)."""
-    c, e = cs[key], st.get(key) or {}
+    c = cs[key]; e = st.get(key) or {"name": c.get("name", key), "issue": c.get("issue", 0), "gates": c.get("gates", [])}   # #1299: a merge-ok question has no entry
     if c.get("final"): TG.send("מאוחר מדי: התשובה כבר בתוקף.", reply_to=reply_to) if reply_to else None; return True
     if c.get("undo"): return True
     if cmd == "בטל":
         _post_all(e, f"<!-- owner-answer-undo:{key} -->"); c["undo"] = True
         if reply_to: TG.send("בוטל. השאלה פתוחה שוב.", reply_to=reply_to)
         log(f"chat answer for {key} undone by the owner")
-    elif card_required() and not c.get("card"):         # #971: no card, no force: אשר cannot bypass the card
+    elif card_required(c.get("merge_ok")) and not c.get("card"):         # #971: no card, no force: אשר cannot bypass the card
         if reply_to: TG.send("התשובה עוד לא הוצגה בכרטיס הקונסולה: לא נכנסה לתוקף.", reply_to=reply_to)
         return False if not reply_to else True
     else:
@@ -672,14 +677,20 @@ def chat_tick(st, qs, now):
     one alarm when it cannot be confirmed; a question answered elsewhere never gets its chat answer in force."""
     cs, open_keys = load_chat(), {q["key"] for q in qs}
     for k in [k for k in cs if k not in open_keys or (st.get(k) or {}).get("answered") and not cs[k].get("final")]: cs.pop(k)
-    for key, e in st.items():
+    ents = dict(st)                                      # #1299: merge-ok questions are card only (no watchdog entry): walk them from the open list
+    for q in qs:
+        if q["key"] not in ents and is_merge_ok(q):
+            ents[q["key"]] = {"name": win_name(q), "issue": issue_no(q), "gates": q.get("gates", []), "text": q.get("text", "")}
+    for key, e in ents.items():
         if e.get("answered") or key not in open_keys or is_note(e): continue
         found = _find_chat(e).get(key)
         if not found or found["undo"]: continue
-        c = cs.setdefault(key, {"answer": found["answer"], "quote": found.get("quote", ""), "seen": now})
+        mo = is_merge_ok(e)
+        c = cs.setdefault(key, {"answer": found["answer"], "quote": found.get("quote", ""), "seen": now, "name": e.get("name", key),
+                                "issue": e.get("issue", 0), "gates": e.get("gates", []), "merge_ok": mo})
         if c.get("final") or c.get("undo"): continue
         if found["final"] and not c.get("final"): finalize(key, e, c, now); continue
-        if card_required() and not _console_conf_ok():   # #1221: no usable console.json: the card never shows it; say so at once
+        if card_required(mo) and not _console_conf_ok():   # #1221: no usable console.json: the card never shows it; say so at once
             if not c.get("noconf"):
                 c["noconf"] = True
                 for who in ("inspector", "orchestrator"):
@@ -687,8 +698,8 @@ def chat_tick(st, qs, now):
                         "it can never come into force; the owner answers on the question page (it still works), or fix the file", timeout=30)
                 log(f"chat answer {key}: console.json missing, it stays out of force (question page still works)")
             continue
-        if card_required():                              # #971: the card is the confirmation: shown + 10 min without undo; Telegram is only informative
-            if not c.get("mid"):
+        if card_required(mo):                            # #971: the card is the confirmation: shown + 10 min without undo; Telegram is only informative
+            if not c.get("mid") and not mo:              # #1299/#904: a merge-ok item has no Telegram message: the card is its only place
                 mid = TG.send(f"נרשמה תשובה מהצ'אט עם האינספקטור: {c.get('quote') or c['answer']} — מופיעה גם בכרטיס הקונסולה, שם אפשר לבטל תוך 10 דקות.", reply_to=e.get("tg", 0))
                 if mid: c["mid"] = mid
             if c.get("card"):
