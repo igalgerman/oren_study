@@ -2111,7 +2111,7 @@ addEventListener('click',e=>{const c=e.target&&e.target.closest&&e.target.closes
   if(!c.parentNode.classList.contains('on')){c.classList.remove('shake');void c.offsetWidth;c.classList.add('shake');sfx.no();return;}
   const s0=TF.at(bd.dataset.op,+bd.dataset.l,+bd.dataset.r,+bd.dataset.t).step;bd.dataset.t=+bd.dataset.t+1;sfx.pop(2);const n=tfDraw(bd);if(n.step!==s0){sayNow=n.t;AUTO.gen++;}});
 addEventListener('click',e=>{const c=e.target&&e.target.closest&&e.target.closest('.tff i.e');if(!c)return;c.className='a';sfx.pop(2);});
-/* #418 coins: a coin from the bank goes onto the tray (at most 12), a coin on the tray goes back; the sum shows under the tray */
+/* #418 coins: a coin from the bank goes onto the tray (at most 12: an exact payment needs 2-4 coins, so 12 leaves room to try, and more would not fit in two tray rows at 390 px), a coin on the tray goes back; the sum shows under the tray */
 const coinSum=c=>COIN.sum([...c.querySelectorAll('.ctray .tc')].map(x=>x.dataset.v));
 const coinPut=(c,vs)=>{c.querySelector('.ctray').innerHTML=vs.map(v=>`<span class="tc" data-v="${v}">${coinSVG(v)}</span>`).join('');c.querySelector('.csum').textContent=coinSum(c)+' ₪';};
 addEventListener('click',e=>{const t=e.target&&e.target.closest&&e.target.closest('.coins .coinb, .coins .tc');if(!t)return;const c=t.closest('.coins');if(c.dataset.lock)return;
