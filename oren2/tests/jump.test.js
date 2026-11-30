@@ -8,6 +8,13 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.goto(L.URL);await L.noCoach(p);await sleep(500);
  await p.evaluate(()=>{const O=window.OREN,T=window.TAL;O.save.story.intro=1;T.S().prof={an:'cat',col:'#3a8fc4',love:'art'};T.S().set.noDaily=1;O.showMap();});await sleep(400);
  ok('home: an extra door opens the jump world, the other doors are still there',await p.evaluate(()=>{const d=[...document.querySelectorAll('#sHome .door')];return d.some(x=>x.classList.contains('jump'))&&d.some(x=>x.classList.contains('arcade'))&&d.some(x=>x.classList.contains('king'));}));
+ // #1002: the round button left "something else"; the jump world is a cabinet in the arcade and back comes to the hall
+ await p.evaluate(()=>window.TAL_arcade());await sleep(300);
+ ok('#1002 the arcade hall has a jump-world cabinet (and no round jump door in "something else")',await p.evaluate(()=>[...document.querySelectorAll('#sTal .cab b')].some(b=>b.textContent.includes('עוֹלָם הַקְּפִיצוֹת'))&&(window.TAL.otherDay(),!document.querySelector('#sTal .door'))));
+ await p.evaluate(()=>window.TAL_arcade());await sleep(300);
+ await p.locator('#sTal .cab',{hasText:'עוֹלָם הַקְּפִיצוֹת'}).click();await sleep(400);
+ ok('#1002 the cabinet opens the meadow; back goes to the arcade hall',await p.evaluate(()=>!!document.querySelector('.jw-cv'))&&await p.evaluate(()=>{window.OREN.navBack?window.OREN.navBack():document.querySelector('#btnBack').click();return new Promise(r=>setTimeout(()=>r(!!document.querySelector('#sTal .cabs')),400));}));
+ await p.evaluate(()=>window.OREN.showMap());await sleep(300);
  await p.locator('#sHome .door.jump').click();await sleep(400);
  await L.shot(p,{path:L.SHOTDIR+`/jump-${tag}-start.png`});
  ok('the meadow: a canvas, a rule line with nikud, no timer / score / lives',await p.evaluate(()=>/[ְ-ׇ]/.test(document.querySelector('.jw-rule').textContent)&&!!document.querySelector('.jw-cv')&&!document.querySelector('.jw .tm,.jw .sc,.jw .lives')&&!!window.__jump));

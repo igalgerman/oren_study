@@ -51,7 +51,7 @@ async function readSeq(els,mark){const tok=++seqTok;for(let i=0;i<els.length;i++
    its words light one by one over the clip's length, timed like the stories (wms per word). The clip may also hold a story line or
    the goal before it: their words come first. Timing unknown (no clip length, or the words do not match one to one): the whole line
    is lit while the clip plays. The light goes out at the clip's end, the next clip, hush() and a new screen. */
-const FOLLOW='.qq:not(.tqi),.sent,.lsent,.hbub2,#bText,.wcard,.e2q';
+const FOLLOW='.qq:not(.tqi),.sent,.lsent,.hbub2,#bText,.wcard,.e2q,.lcap,#sTal .rule';/* #1421 + the caption of rhythm / circuit and the arcade rule line */
 const fs=s=>{try{return window.__fullSpell?window.__fullSpell(String(s).replace(/\d/g,d=>String.fromCharCode(0xE000+ +d))).replace(/[\uE000-\uE009]/g,c=>c.charCodeAt(0)-0xE000):String(s);}catch(e){return String(s);}};/* compare as the voice says it (full spelling, #405) */
 const nw=s=>fs(String(s).replace(/🔊/g,' ')).replace(/[\u0591-\u05C7]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim().split(' ').filter(Boolean);
 const at=(a,b)=>{if(!b.length||b.length>a.length)return -1;for(let i=0;i+b.length<=a.length;i++)if(b.every((x,j)=>a[i+j]===x))return i;return -1;};

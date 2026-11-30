@@ -1298,6 +1298,7 @@ var lastSetJ='';
    is a real "off" (missing means on) and must bump setT. Setting a value back to its default still differs from the old value. */
 const SET_GRAD0={on:0,every:2,base:0,extra:0,order:null,seen:0};
 function setJ(){const lim=(save.set||{}).lim;return JSON.stringify(save.set||{},function(k,v){if(Array.isArray(this)||k==='')return v;
+  if(k==='msg'&&this===save.set)return undefined;   /* #1434 the old set.msg key is dropped silently: removing it is not a parent edit (it bumped setT and let a stale device overwrite the family settings, password included) */
   if(v&&typeof v==='object'&&!Array.isArray(v)){if(!Object.keys(v).length)return undefined;if(this===(save.set||{})&&k==='lim'&&Object.keys(v).every(x=>(x==='daily'||x==='bed'||x==='today')&&(v[x]===0||v[x]==null)))return undefined;if(k==='grad'&&Object.keys(SET_GRAD0).every(x=>v[x]===SET_GRAD0[x])&&Object.keys(v).length===6)return undefined;}
   if(this===lim&&lim&&(k==='daily'||k==='bed')&&(v===0||v==null))return undefined;if(this===lim&&lim&&k==='today'&&v==null)return undefined;return v;});}
 function showJoin(a,b){const m=new Map();for(const c of [...(a||[]),...(b||[])])if(c&&c.i){const e=m.get(c.i);if(!e)m.set(c.i,c);else if(c.r&&!e.r)m.set(c.i,Object.assign({},e,{r:c.r}));}return [...m.values()].sort((x,y)=>(+x.t||0)-(+y.t||0)).slice(-5);}
@@ -1653,7 +1654,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 /* #389 voice events for 'listen first' (friend.js): emit('voice',true) when a sentence starts, false when it ends or fails.
    A sentence that was replaced by a newer one never reports its end (only the newest one counts). */
 const VO={k:null};function vo(on,k,cut){if(on)VO.k=k;else if(VO.k!==k)return;else VO.k=null;try{emit('voice',!!on,!!cut);}catch(e){}}/* #1400 cut=1: the voice was stopped (hush, error, drop, missing part), not ended: the question was not heard */
-function browserSay(t,lang,why,slow,done){done=done||(()=>{});if(!('speechSynthesis' in window)){vo(1,'none');vo(0,'none');done();return;}voiceLog('browser',why||voiceWhy(),t,lang);speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(lang==='en'?plain(t):fullSpell(t));u.lang=lang==='en'?'en-US':'he-IL';const v=lang==='en'?enVoice:heVoice;if(v)u.voice=v;u.rate=lang==='en'?(slow?.65:.85):.92;u.pitch=1.05;u.onstart=()=>{duck(true);auHint(false);track('au',{ev:'play',src:'browser'});};u.onend=()=>{duck(false);track('au',{ev:'end',src:'browser'});vo(0,u);done();};u.onerror=e=>{duck(false);if(e&&e.error==='not-allowed')auHint(true);track('au',{ev:'fail',src:'browser',why:String(e&&e.error||'')});vo(0,u);done();};VS.own=u;vo(1,u);sayGuard(t,done);speechSynthesis.speak(u);
+function browserSay(t,lang,why,slow,done){done=done||(()=>{});if(!('speechSynthesis' in window)){vo(1,'none');vo(0,'none');done();return;}voiceLog('browser',why||voiceWhy(),t,lang);speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(lang==='en'?plain(t):fullSpell(t));u.lang=lang==='en'?'en-US':'he-IL';const v=lang==='en'?enVoice:heVoice;if(v)u.voice=v;u.rate=lang==='en'?(slow?.65:.85):.92;u.pitch=1.05;u.onstart=()=>{duck(true);auHint(false);track('au',{ev:'play',src:'browser'});try{emit('vpart',t,null);}catch(e){}/* #1421 no clip length: the whole line lights while it is spoken */};u.onend=()=>{duck(false);try{emit('vpart','');}catch(e){}track('au',{ev:'end',src:'browser'});vo(0,u);done();};u.onerror=e=>{duck(false);if(e&&e.error==='not-allowed')auHint(true);track('au',{ev:'fail',src:'browser',why:String(e&&e.error||'')});vo(0,u);done();};VS.own=u;vo(1,u);sayGuard(t,done);speechSynthesis.speak(u);
   /* #397 some browsers never fire onend: the sentence is over once the browser voice is no longer speaking */
   const t0=Date.now(),pl=setInterval(()=>{let sp=true;try{sp=speechSynthesis.speaking||speechSynthesis.pending;}catch(e){}if(!sp&&Date.now()-t0>150){clearInterval(pl);done();}},100);
   const d0=done;done=()=>{clearInterval(pl);d0();};}
@@ -1844,8 +1845,8 @@ function burst(x,y,n=24,sp=1,cols=PC){if(RM()||window.__fast)return;for(let i=0;
 function rain(){CELEB.rain++;const w=cv.clientWidth;for(let i=0;i<5;i++)setTimeout(()=>burst(Math.random()*w,cv.clientHeight*.35,36,1.4),i*220);}
 /* #427 the end of a mission: one fixed 2 s celebration, always the same (the card glows, one short chime, the music steps back);
    the big one (confetti + the win music) is bigCelebration(), only at the end of a story chapter (story.js calls it) */
-const CELEB={MS:2000,calm:0,big:0,rain:0};window.__celeb=CELEB;
-function celebrate(card){CELEB.calm++;duck(true);setTimeout(()=>duck(false),D(CELEB.MS));sfx.calm();
+const CELEB={MS:2000,calm:0,big:0,rain:0,chime:0};window.__celeb=CELEB;
+function celebrate(card,noChime){CELEB.calm++;duck(true);setTimeout(()=>duck(false),D(CELEB.MS));if(!noChime){CELEB.chime++;sfx.calm();}/* #1421 chapter end: the big celebration plays its own music */
   if(card){card.classList.remove('celeb');void card.offsetWidth;card.classList.add('celeb');clearTimeout(card._celT);card._celT=setTimeout(()=>card.classList.remove('celeb'),CELEB.MS);}}
 function bigCelebration(){CELEB.big++;sfx.win();rain();}
 function tick(){const d=devicePixelRatio;cx.clearRect(0,0,cv.width,cv.height);parts=parts.filter(p=>p.life>0);parts.forEach(p=>{p.vy+=.25;p.vx*=.99;p.x+=p.vx;p.y+=p.vy;p.life--;p.r+=.1;cx.save();cx.translate(p.x*d,p.y*d);cx.rotate(p.r);cx.globalAlpha=Math.min(1,p.life/30);cx.fillStyle=p.c;if(p.sp){const u=p.sz*d/3;cx.rotate(-p.r);cx.fillRect(-u/2,-u*1.5,u,u*3);cx.fillRect(-u*1.5,-u/2,u*3,u);}else cx.fillRect(-p.sz*d/2,-p.sz*d/2,p.sz*d,p.sz*d);cx.restore();});raf=parts.length?requestAnimationFrame(tick):0;}
@@ -2224,7 +2225,7 @@ addEventListener('click',e=>{const c=e.target&&e.target.closest&&e.target.closes
   if(!c.parentNode.classList.contains('on')){c.classList.remove('shake');void c.offsetWidth;c.classList.add('shake');sfx.no();return;}
   const s0=TF.at(bd.dataset.op,+bd.dataset.l,+bd.dataset.r,+bd.dataset.t).step;bd.dataset.t=+bd.dataset.t+1;sfx.pop(2);const n=tfDraw(bd);if(n.step!==s0){sayNow=n.t;AUTO.gen++;}});
 addEventListener('click',e=>{const c=e.target&&e.target.closest&&e.target.closest('.tff i.e');if(!c)return;c.className='a';sfx.pop(2);});
-/* #418 coins: a coin from the bank goes onto the tray (at most 12), a coin on the tray goes back; the sum shows under the tray */
+/* #418 coins: a coin from the bank goes onto the tray (at most 12: an exact payment needs 2-4 coins, so 12 leaves room to try, and more would not fit in two tray rows at 390 px), a coin on the tray goes back; the sum shows under the tray */
 const coinSum=c=>COIN.sum([...c.querySelectorAll('.ctray .tc')].map(x=>x.dataset.v));
 const coinPut=(c,vs)=>{c.querySelector('.ctray').innerHTML=vs.map(v=>`<span class="tc" data-v="${v}">${coinSVG(v)}</span>`).join('');c.querySelector('.csum').textContent=coinSum(c)+' ₪';};
 addEventListener('click',e=>{const t=e.target&&e.target.closest&&e.target.closest('.coins .coinb, .coins .tc');if(!t)return;const c=t.closest('.coins');if(c.dataset.lock)return;
@@ -4094,6 +4095,29 @@ svg.tl{width:60px;height:60px;display:block}
 @media (max-width:480px){.shop .shscene{gap:6px}.shop .shstall{width:34vw;min-height:104px}.shop .shitem{width:56px;height:56px}.shop .shitem.go{transform:translate(-80px,-30px) scale(.4)}.shop .shsay{font-size:18px}}
 @media (prefers-reduced-motion:reduce){.shop .shitem,.shop .sslot .shitem{animation:none}.shop .shitem.go{transition:none;opacity:0}}
 
+/* #998 the broken bridges: a road of three bridges, one gap drawn as a ruler of squares, a - / + counter and one check button */
+.bridge{display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 10px 12px;width:100%;max-width:640px;box-sizing:border-box;margin:0 auto}
+.bridge .brroad{display:flex;gap:14px;direction:ltr}
+.bridge .brmark{width:52px;height:32px;display:block}
+.bridge .brmark .bra,.bridge .brmark .brp{opacity:.25}
+.bridge .brmark.full .bra,.bridge .brmark.full .brp{opacity:1}
+.bridge .brscene{position:relative;display:flex;align-items:flex-end;width:100%;height:150px;direction:ltr}
+.bridge .brbank{flex:0 0 17%;height:60px;background:#7cc46a;border-radius:14px 14px 0 0;box-shadow:inset 0 -12px 0 #8a5a2b}
+.bridge .brgap{flex:1 1 0;height:44px;display:flex;align-items:stretch;background:linear-gradient(#5fb6e0,#2f8fb0);border-radius:0 0 10px 10px;box-shadow:inset 0 3px 0 rgba(255,255,255,.35);margin-bottom:0;position:relative}
+.bridge .brcell{flex:1 1 0;min-width:0;border-left:2px solid rgba(255,255,255,.7);box-sizing:border-box;position:relative;transition:background .3s,transform .3s}
+.bridge .brcell:first-child{border-left:0}
+.bridge .brcell.five{border-right:4px solid #fff}
+.bridge .brcell.plank{background:#c98f4a;box-shadow:inset 0 0 0 2px #8a5a2b;transform:translateY(-6px)}
+.bridge .brhero{position:absolute;bottom:60px;left:5%;width:34px;height:48px;transition:left 1.4s ease-in-out .9s}
+.bridge .brhero.over{left:86%}
+.bridge .brsay{min-height:44px;font-weight:800;font-size:20px;text-align:center;line-height:1.3;background:#fff;border-radius:14px;padding:6px 14px;box-shadow:0 3px 0 rgba(0,0,0,.14);max-width:100%;box-sizing:border-box}
+.bridge .brstep{display:flex;align-items:center;gap:16px;direction:ltr}
+.bridge .brstep .bigbtn{min-width:56px;min-height:56px;font-size:30px;padding:0 14px}
+.bridge .brnum{min-width:64px;text-align:center;font-size:40px;font-weight:900;background:#ffe27a;border-radius:12px;padding:0 10px;box-shadow:inset 0 0 0 2px #b8860b}
+.bridge .brcheck{min-width:140px;min-height:48px}
+@media (max-width:480px){.bridge .brscene{height:130px}.bridge .brsay{font-size:18px}}
+@media (prefers-reduced-motion:reduce){.bridge .brcell,.bridge .brhero{transition:none}}
+
 /* ===== help ladder (help.js) ===== */
 .hlp{width:100%;max-width:740px;display:flex;gap:10px;align-items:flex-start;padding:10px 12px;background:rgba(255,255,255,.92);box-shadow:0 5px 0 rgba(0,0,0,.14),inset 0 0 0 3px #ffcf4d;direction:rtl}
 .hlp.in{animation:hlpIn .35s ease-out}
@@ -4271,8 +4295,14 @@ const choiceSay=(root,sel)=>root?orList([...root.querySelectorAll(sel)].filter(x
 const READ_ACT=/^(read-|story-|rb2-|nik-|snd-|eng-)/;
 const raN=s=>spk(s).replace(/[\u0591-\u05C7]/g,'').replace(/^או\s+/,'').replace(/[^\p{L}\p{N}]+/gu,'');
 const ansSay=(row,a)=>{a=(a||[]).map(lab);if(O.readHelp&&!O.readHelp().ans)return '';/* #613 the parent may turn it off */if(!row||a.length<2||!a.every(x=>/[א-ת0-9]/.test(x)))return '';row.dataset.ra=1;return orList(a);};
-const unlit=()=>document.querySelectorAll('.chb.rdlit').forEach(b=>b.classList.remove('rdlit'));
-O.on('vpart',t=>{const k=raN(t);if(!k)return unlit();document.querySelectorAll('.chs[data-ra] .chb').forEach(b=>b.classList.toggle('rdlit',raN(b.textContent)===k));});
+let raRow=null,raPtr=0;
+const unlit=()=>{raPtr=0;document.querySelectorAll('.chb.rdlit').forEach(b=>b.classList.remove('rdlit'));};
+/* #1412 the answers are read in order, so a clip lights only the answer that is NEXT in the row: a question clip equal to a later answer's label
+   no longer lights it. A clip equal to the first answer restarts the order (the question could be that word; the real first answer then relights it). */
+O.on('vpart',t=>{const k=raN(t);if(!k)return unlit();const bs=[...document.querySelectorAll('.chs[data-ra] .chb')];if(!bs.length)return unlit();
+  const row=bs[0].parentNode;if(row!==raRow){raRow=row;raPtr=0;}
+  let i=-1;if(raN(bs[0].textContent)===k)i=0;else if(bs[raPtr]&&raN(bs[raPtr].textContent)===k)i=raPtr;
+  if(i<0)return unlit();raPtr=i+1;bs.forEach((b,j)=>b.classList.toggle('rdlit',j===i));});
 O.on('voice',on=>{if(!on)unlit();});
 addChoices([...Array(101).keys()].map(String));   /* number answers (word math, number series): every clip in pregen */
 
@@ -4339,7 +4369,7 @@ function result(o){const ov=$('#ov');ov.hidden=false;
   ov.innerHTML=`<div class="card"><h2>${o.title||'כָּל הַכָּבוֹד!'}</h2>${o.sub?`<div class="sub">${o.sub}</div>`:''}${o.stars!=null?starsHTML(o.stars):''}${o.gems?`<div class="gain">+${o.gems} ${SPR.gem}</div>`:''}${o.extra||''}</div>`;
   const row=h('div','btnrow');if(o.again){const a=h('button','bigbtn plain sm',ICON.redo+'<span>שׁוּב</span>');a.onclick=()=>{ov.hidden=true;o.again();};row.appendChild(a);}
   const b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.onclick=()=>{ov.hidden=true;o.back();};row.appendChild(b);ov.firstChild.appendChild(row);
-  O.celebrate(ov.firstChild);/* #427 one fixed 2 s celebration; the big one only at a chapter end (story.js) */if(window.FRIEND)setTimeout(()=>window.FRIEND.stepCheck(),0);setTimeout(()=>b.focus(),300);}
+  O.celebrate(ov.firstChild,!!(window.FRIEND&&FRIEND.chapterEnd&&FRIEND.chapterEnd()));/* #427 one fixed 2 s celebration; the big one only at a chapter end (story.js) */if(window.FRIEND)setTimeout(()=>window.FRIEND.stepCheck(),0);setTimeout(()=>b.focus(),300);}
 function finishAct(id,errors,n,gems,back,again,title){const st=errors<=Math.max(1,n*.1)?3:errors<=Math.max(3,n*.3)?2:1;const bonus=5+st*2;O.addGems(bonus);record(id,st);result({title,stars:st,gems:gems+bonus,back,again});}
 /* generic multiple-choice quiz: q = {pr, opts, ans, cls, ltr, play, auto, reveal(el), explain, key, bank, bkey}
    q.bank: the item comes from a finite bank — its first answer is recorded there (LEARN.seen, key q.bkey or q.key; #360).
@@ -4465,7 +4495,7 @@ function dailyEnsure(){const s=S();if(s.daily&&s.daily.d===today()){const d=s.da
 function dailyMark(id){const c=S().daily;if(c&&c.d===today()){const j=c.t.indexOf(id);if(j>=0)c.done[j]=1;}const d=dailyEnsure();(d.q=d.q||[]).includes(id)||d.q.push(id);/* #634 #811 q = missions not to offer again today: played (also outside the path) or quit fast */const i=d.t.indexOf(id);if(i>=0&&!d.done[i]){d.done[i]=1;}}
 O.on('levelDone',(lv)=>{if(!lv||lv.type==='train')return;S().last={id:'math',d:today()};const d=dailyEnsure();const i=d.t.findIndex((x,k)=>x==='math'&&!d.done[k]);if(i>=0){d.done[i]=1;O.persist();}});
 /* ---------- map integration ---------- */
-O.on('map',m=>{const rs=m.querySelector('.reset');if(rs)rs.remove();if(window.TAL_noHome)return;m.querySelectorAll('.hello,.statline').forEach(e=>e.remove());m.querySelectorAll('.topbar .tool').forEach(t=>{if(/הַמַּמְלָכָה|הַגִּבּוֹר שֶׁלִּי/.test(t.textContent))t.remove();});});
+O.on('map',m=>{const rs=m.querySelector('.reset');if(rs)rs.remove();if(window.TAL_noHome)return;m.querySelectorAll('.hello,.statline').forEach(e=>e.remove());/* #1002 the journey keeps its kingdom tool (the only way into the kingdom once a daily path exists); the hero is one tap inside the kingdom (.kmine) */m.querySelectorAll('.topbar .tool').forEach(t=>{if(/הַגִּבּוֹר שֶׁלִּי/.test(t.textContent))t.remove();});});
 O.on('kingdomScene',sc=>{if(!window.TAL_noHome&&!sc.querySelector('.kmine')){const r=h('div','kmine');const a=h('button','tool',`<span class="ti">${O.AV()}</span><span>הַגִּבּוֹר שֶׁלִּי</span>`);a.onclick=()=>O.studio(false,O.kingdom);r.append(a);sc.prepend(r);}const s=S();if(s.kpic!=null&&s.art[s.kpic]){const f=h('div','kpic',artSVG(s.art[s.kpic]));(sc.querySelector('.kmine')||sc).appendChild(f);}});
 
 /* ---------- time tracking (body breaks, meals and topic switching live in health.js) ---------- */
@@ -4553,6 +4583,8 @@ const ANI=[['קֶנְגּוּרוּ','אוֹסְטְרַלְיָה',['אֵירו
 const ISR=[['מָה הָעִיר הַבִּירָה שֶׁל יִשְׂרָאֵל?','יְרוּשָׁלַיִם',['חֵיפָה','אֵילַת']],['אֵיזֶה יָם יֵשׁ בְּאֵילַת?','הַיָּם הָאָדֹם',['הַיָּם הַתִּיכוֹן','יָם הַמֶּלַח']],
  ['בְּאֵיזֶה יָם הַמַּיִם כָּל כָּךְ מְלוּחִים שֶׁאֶפְשָׁר לָצוּף בְּקַלּוּת?','יָם הַמֶּלַח',['הַיָּם הָאָדֹם','הַכִּנֶּרֶת']],['מָה הַצְּבָעִים שֶׁל דֶּגֶל יִשְׂרָאֵל?','כָּחֹל וְלָבָן',['אָדֹם וְלָבָן','יָרֹק וְצָהֹב']],
  ['הַכִּנֶּרֶת הִיא...','אֲגַם',['הַר','מִדְבָּר']],['אֵיזֶה מִדְבָּר יֵשׁ בִּדְרוֹם יִשְׂרָאֵל?','הַנֶּגֶב',['הַגָּלִיל','הַגּוֹלָן']],['הַחֶרְמוֹן הוּא...','הַר',['יָם','עִיר']]];
+/* #1412 the answer words of these fixed banks (flags, continents, our country) go to the pregen list from the banks, not only from the sweep sample */
+TAL.addChoices([...Object.values(FL).map(x=>x[0]),...ANI.flatMap(x=>[x[1],...x[2]]),...ISR.flatMap(x=>[x[1],...x[2]])]);
 building({id:'world',name:'הָעוֹלָם וְיִשְׂרָאֵל',color:'#4fae4f',bg:'valley',icon:()=>X.globe,blurb:'דְּגָלִים, יַבָּשׁוֹת וְהָאָרֶץ שֶׁלָּנוּ.',acts:[
   {id:'world-flag',name:'דְּגָלִים',icon:()=>flag('il'),run:back=>quiz({id:'world-flag',pool:1,title:'דְּגָלִים',bg:'valley',back,n:5,gen:()=>{const ks=Object.keys(FL);const k=pick(ks);const opts=shuffle([k,...shuffle(ks.filter(x=>x!==k)).slice(0,2)]);return {pr:`${flag(k)}<div class="qq">שֶׁל אֵיזוֹ מְדִינָה הַדֶּגֶל?</div>`,opts:opts.map(x=>FL[x][0]),ans:opts.indexOf(k),cls:'tx',key:k};}})},
   {id:'world-ani',name:'אֵיפֹה הֵם גָּרִים?',icon:()=>X.globe,run:back=>quiz({id:'world-ani',lesson:'world-cont',pool:1,title:'אֵיפֹה הֵם גָּרִים?',bg:'valley',back,n:5,gen:()=>{const [a,c,ds]=pick(ANI);const opts=shuffle([c,...ds]);return {pr:`<div class="bigw">${a}</div><div class="qq">בְּאֵיזוֹ יַבֶּשֶׁת חַי בַּעַל הַחַיִּים הַזֶּה בַּטֶּבַע?</div>`,opts,ans:opts.indexOf(c),cls:'tx',key:a};}})},
@@ -4702,6 +4734,7 @@ function staff(idx,opts={}){const y=i=>90-(i-2)*6;let s=`<svg class="staff" view
   s+=`<g transform="translate(0,-8)">${CLEF}</g>`;const x=140,yy=y(idx);if(idx<=0)s+=`<line x1="${x-14}" x2="${x+14}" y1="102" y2="102" stroke="#23303b" stroke-width="2"/>`;if(idx>=12)s+=`<line x1="${x-14}" x2="${x+14}" y1="18" y2="18" stroke="#23303b" stroke-width="2"/>`;
   s+=`<ellipse cx="${x}" cy="${yy}" rx="9" ry="6.5" transform="rotate(-20 ${x} ${yy})" fill="${opts.col||'#23303b'}"/>`;s+=idx<6?`<line x1="${x+8}" x2="${x+8}" y1="${yy}" y2="${yy-38}" stroke="#23303b" stroke-width="2.5"/>`:`<line x1="${x-8}" x2="${x-8}" y1="${yy}" y2="${yy+38}" stroke="#23303b" stroke-width="2.5"/>`;return s+'</svg>';}
 const DUR=[['שָׁלֵם',4,'w'],['חֲצִי',2,'h'],['רֶבַע',1,'q'],['שְׁמִינִית','½','e']];
+TAL.addChoices([...SOL,...DUR.map(x=>x[0]),'גָּבוֹהַּ יוֹתֵר','נָמוּךְ יוֹתֵר','אוֹתוֹ צְלִיל']);   /* #1412 music answers */
 function durSVG(k){const filled=k!=='w'&&k!=='h';let s=`<svg class="dur" viewBox="0 0 60 90" aria-hidden="true"><ellipse cx="26" cy="70" rx="11" ry="8" transform="rotate(-20 26 70)" fill="${filled?'#23303b':'#fff'}" stroke="#23303b" stroke-width="3"/>`;
   if(k!=='w')s+=`<line x1="36" y1="68" x2="36" y2="12" stroke="#23303b" stroke-width="3"/>`;if(k==='e')s+=`<path d="M36 12 C46 22 52 28 46 44" fill="none" stroke="#23303b" stroke-width="3"/>`;return s+'</svg>';}
 /* rhythm */
@@ -4710,7 +4743,7 @@ function patOnsets(p){const out=[];p.forEach((b,i)=>{if(b==='q')out.push(i);if(b
 const beatSVG=b=>b==='r'?'<svg class="beat" viewBox="0 0 40 60"><path d="M14 10 L26 22 L16 32 L26 44 C18 40 12 46 20 54" fill="none" stroke="#23303b" stroke-width="3.5"/></svg>':b==='q'?durSVG('q').replace('class="dur"','class="beat"'):`<svg class="beat" viewBox="0 0 70 90"><ellipse cx="18" cy="70" rx="10" ry="7" fill="#23303b"/><ellipse cx="50" cy="70" rx="10" ry="7" fill="#23303b"/><line x1="27" y1="68" x2="27" y2="14" stroke="#23303b" stroke-width="3"/><line x1="59" y1="68" x2="59" y2="14" stroke="#23303b" stroke-width="3"/><rect x="26" y="12" width="35" height="7" fill="#23303b"/></svg>`;
 function rhythm(back){const rounds=shuffle(PATS.slice()).slice(0,4);let r=0,total=0,good=0;O.setScreen('sTal','final',back);const s=$('#sTal');
   const run=()=>{const p=rounds[r];T.hudT('קֶצֶב',T.progressBar(r,rounds.length));O.sayNow='לְחַץ הַתְחֵל, וְהַקֵּשׁ עַל הַתֹּף בַּקֶּצֶב.';s.innerHTML='';const bar=h('div','rbar',p.map((b,i)=>`<span class="rb2" data-i="${i}">${beatSVG(b)}</span>`).join(''));
-    const msg=h('div','lcap','לְחַץ "הַתְחֵל". אַחֲרֵי 4 נְקִישׁוֹת, הַקֵּשׁ עַל הַתֹּף בַּקֶּצֶב.');const drum=h('button','drum','🥁');const go=h('button','bigbtn',ICON.play+'<span>הַתְחֵל</span>');s.append(bar,msg,drum,go);
+    const msg=h('div','lcap','לְחַץ הַתְחֵל, וְהַקֵּשׁ עַל הַתֹּף בַּקֶּצֶב.');const drum=h('button','drum','🥁');const go=h('button','bigbtn',ICON.play+'<span>הַתְחֵל</span>');s.append(bar,msg,drum,go);
     let taps=[],t0=0,running=false;const beat=60/80;const tap=()=>{if(!running)return;taps.push(performance.now());drum.classList.remove('hit');void drum.offsetWidth;drum.classList.add('hit');if(O.audio()&&(O.save.snd|0)>=1)O.noise(O.A.ctx.currentTime,.12,{ft:'lowpass',f:600,vol:.5});};
     drum.onclick=tap;T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();tap();}});
     go.onclick=()=>{go.disabled=true;running=true;taps=[];const now=performance.now();for(let k=0;k<4;k++){setTimeout(()=>{sfx.key();msg.textContent=['1','2','3','4'][k];},D(k*beat*1000));}
@@ -4763,18 +4796,22 @@ const tank=k=>`<div class="tank"><span class="item" id="itm">${ALLSPR(k)}</span>
 const MAG=[['הַמַּסְמֵר','nail',1],['הַמְּהַדֵּק','clip',1],['הַבֹּרֶג','screw',1],['הָעִפָּרוֹן','pencil',0],['הֶעָלֶה','leaf',0],['הַכַּדּוּר','ball',0],['הָאֶבֶן','stone',0],['הַפְּקָק','cork',0],['הַתַּפּוּחַ','apple',0]];
 const ANIMALS=[['הַכֶּלֶב','dog','יוֹנֵק'],['הֶחָתוּל','cat','יוֹנֵק'],['הַכִּבְשָׂה','sheep','יוֹנֵק','',1],['הַלִּוְיָתָן','whale','יוֹנֵק','הַלִּוְיָתָן חַי בַּיָּם, אֲבָל הוּא יוֹנֵק: הוּא נוֹשֵׁם אֲוִיר וּמֵינִיק אֶת הַגּוּרִים.'],['הַצִּפּוֹר','bird','עוֹף','',1],['הַנֶּשֶׁר','eagle','עוֹף'],['הַיַּנְשׁוּף','owl','עוֹף'],['הַדָּג','fish','דָּג'],['הַצָּב','turtle','זוֹחֵל','לַצָּב יֵשׁ שִׁרְיוֹן וְקַשְׂקַשִּׂים. הוּא זוֹחֵל.']];
 const CLASSES=['יוֹנֵק','עוֹף','דָּג','זוֹחֵל'];
+TAL.addChoices(CLASSES);   /* #1412 */
 const BODY=[['רֹאשׁ',[50,34]],['שֵׂעָר',[50,19]],['עֵינַיִם',[36,42]],['פֶּה',[50,55]],['יָד',[5,76]],['בֶּטֶן',[50,72]],['רֶגֶל',[30,92]]];
+TAL.addChoices([...BODY.map(b=>b[0]),'תָּצוּף','תִּשְׁקַע','יָצוּף','יִשְׁקַע','כֵּן','לֹא']);   /* #1412 science answers (float, magnet, body) */
 /* plant simulator */
+const Q_PLANT=[['מָה צָרִיךְ צֶמַח כְּדֵי לִגְדֹּל?','מַיִם וְאוֹר',['רַק חֹשֶׁךְ','מוּזִיקָה']],['מָה קוֹרֶה לְצֶמַח בְּלִי מַיִם?','הוּא נוֹבֵל',['הוּא גָּדֵל מַהֵר','הוּא עָף']],['מֵאַיִן הַצֶּמַח מְקַבֵּל אוֹר?','מֵהַשֶּׁמֶשׁ',['מֵהָאֲדָמָה','מֵהַגֶּשֶׁם']]];
 function plant(back){let day=1,stage=0,water=false,sun=true;O.setScreen('sTal','forest',back);T.hudT('מָה צָרִיךְ צֶמַח?');O.sayNow='הַשְׁקֵה אֶת הַצֶּמַח, וּלְחַץ הַיּוֹם הַבָּא.';const s=$('#sTal');s.innerHTML='';
   const view=h('div','plantv');const info=h('div','lcap');const row=h('div','btnrow');const wb=h('button','bigbtn blue sm','💧 <span>לְהַשְׁקוֹת</span>');const sb=h('button','bigbtn gold sm','☀️ <span>שֶׁמֶשׁ</span>');const nb2=h('button','bigbtn',ICON.play+'<span>הַיּוֹם הַבָּא</span>');row.append(wb,sb,nb2);s.append(view,info,row);
   const draw=()=>{const st=['🌰','🌱','🌿','🪴','🌷'][stage];view.innerHTML=`<div class="sky ${sun?'sunny':'dark'}">${sun?X.sun:X.cloud}</div><div class="pot"><span class="pl s${stage}">${st}</span><div class="soil ${water?'wet':''}"></div></div><div class="day">יוֹם ${day}</div>`;
     info.innerHTML=stage>=4?'הַצֶּמַח פָּרַח! 🌷':water?'הָאֲדָמָה רְטֻבָּה':'הָאֲדָמָה יְבֵשָׁה';sb.classList.toggle('plain',!sun);};
   wb.onclick=()=>{water=true;sfx.pop(2);draw();};sb.onclick=()=>{sun=!sun;sfx.pop(3);draw();};
   nb2.onclick=()=>{day++;if(water&&sun){stage=Math.min(4,stage+1);sfx.ok(stage);}else{sfx.no();info.innerHTML=!water?'הַצֶּמַח צָמֵא! צָרִיךְ מַיִם.':'בְּלִי שֶׁמֶשׁ הַצֶּמַח לֹא גָּדֵל.';}water=false;draw();if(!water&&!(stage>=4))setTimeout(()=>{if(stage<4)info.innerHTML=info.innerHTML;},0);
-    if(stage>=4){nb2.disabled=true;setTimeout(()=>{if(!view.isConnected)return;const Q=[['מָה צָרִיךְ צֶמַח כְּדֵי לִגְדֹּל?','מַיִם וְאוֹר',['רַק חֹשֶׁךְ','מוּזִיקָה']],['מָה קוֹרֶה לְצֶמַח בְּלִי מַיִם?','הוּא נוֹבֵל',['הוּא גָּדֵל מַהֵר','הוּא עָף']],['מֵאַיִן הַצֶּמַח מְקַבֵּל אוֹר?','מֵהַשֶּׁמֶשׁ',['מֵהָאֲדָמָה','מֵהַגֶּשֶׁם']]];
+    if(stage>=4){nb2.disabled=true;setTimeout(()=>{if(!view.isConnected)return;const Q=Q_PLANT;
       quiz({id:'sci-plant',title:'מָה צָרִיךְ צֶמַח?',bg:'forest',back,n:3,gen:i=>{const [q,a,ds]=Q[i];const opts=shuffle([a,...ds]);return {pr:`<div class="sent">${q}</div>`,opts,ans:opts.indexOf(a),cls:'tx',key:q};}});},D(1400));}};
   draw();window.__plant={water:()=>wb.click(),next:()=>nb2.click(),get stage(){return stage;}};}
 /* circuit */
+const Q_CIRC=[['מָתַי הַנּוּרָה דּוֹלֶקֶת?','כְּשֶׁהַמַּעְגָּל סָגוּר',['כְּשֶׁיֵּשׁ פֶּתַח בַּחוּט','כְּשֶׁאֵין סוֹלְלָה']],['מָה נוֹתֵן אֶת הַחַשְׁמַל?','הַסּוֹלְלָה',['הַנּוּרָה','הַמֶּתֶג']],['מָה עוֹשֶׂה הַמֶּתֶג?','פּוֹתֵחַ וְסוֹגֵר אֶת הַמַּעְגָּל',['מְחַמֵּם אֶת הַחֶדֶר','מַשְׁמִיעַ מוּזִיקָה']]];
 function circuit(back){let wire=false,sw=false;O.setScreen('sTal','city',back);T.hudT('מַעְגָּל חַשְׁמַלִּי');O.sayNow='סִגְרוּ אֶת הַמַּעְגָּל כְּדֵי שֶׁהַנּוּרָה תִּדָּלֵק.';const s=$('#sTal');s.innerHTML='';
   const v=h('div','circ');const info=h('div','lcap','סִגְרוּ אֶת הַמַּעְגָּל כְּדֵי שֶׁהַנּוּרָה תִּדָּלֵק');const row=h('div','btnrow');const wb=h('button','bigbtn sm','🔌 <span>לְחַבֵּר חוּט</span>');const sb=h('button','bigbtn blue sm','🔘 <span>מֶתֶג</span>');row.append(wb,sb);s.append(v,info,row);
   const draw=()=>{const on=wire&&sw;v.innerHTML=`<svg viewBox="0 0 320 200" class="csvg" aria-hidden="true"><rect x="20" y="70" width="40" height="70" rx="4" fill="#3a3f45"/><rect x="30" y="62" width="20" height="10" fill="#9aa1a8"/><text x="40" y="112" text-anchor="middle" fill="#ffd166" font-weight="900" font-size="22">+</text>
@@ -4782,25 +4819,28 @@ function circuit(back){let wire=false,sw=false;O.setScreen('sTal','city',back);T
     <path d="M200 30 H280 V90" stroke="#e4572e" stroke-width="6" fill="none"/><circle cx="280" cy="110" r="22" fill="${on?'#ffe27a':'#e8eef2'}" stroke="#23303b" stroke-width="3"/>${on?'<circle cx="280" cy="110" r="38" fill="#ffe27a" opacity=".35"/>':''}<rect x="270" y="130" width="20" height="14" fill="#9aa1a8"/>
     <path d="M280 144 V175 H200" stroke="#3a8fc4" stroke-width="6" fill="none"/><line x1="200" y1="175" x2="${sw?140:150}" y2="${sw?175:150}" stroke="#23303b" stroke-width="6" stroke-linecap="round"/><circle cx="200" cy="175" r="6" fill="#23303b"/><circle cx="140" cy="175" r="6" fill="#23303b"/>
     <path d="M140 175 H40 V140" stroke="#3a8fc4" stroke-width="6" fill="none"/></svg>`;info.innerHTML=on?'💡 הַנּוּרָה דּוֹלֶקֶת! הַמַּעְגָּל סָגוּר.':!wire?'חָסֵר חוּט בַּמַּעְגָּל':'הַמֶּתֶג פָּתוּחַ';
-    if(on){sfx.ok(2);row.querySelectorAll('button').forEach(b=>b.disabled=true);setTimeout(()=>{if(!v.isConnected)return;const Q=[['מָתַי הַנּוּרָה דּוֹלֶקֶת?','כְּשֶׁהַמַּעְגָּל סָגוּר',['כְּשֶׁיֵּשׁ פֶּתַח בַּחוּט','כְּשֶׁאֵין סוֹלְלָה']],['מָה נוֹתֵן אֶת הַחַשְׁמַל?','הַסּוֹלְלָה',['הַנּוּרָה','הַמֶּתֶג']],['מָה עוֹשֶׂה הַמֶּתֶג?','פּוֹתֵחַ וְסוֹגֵר אֶת הַמַּעְגָּל',['מְחַמֵּם אֶת הַחֶדֶר','מַשְׁמִיעַ מוּזִיקָה']]];
+    if(on){sfx.ok(2);row.querySelectorAll('button').forEach(b=>b.disabled=true);setTimeout(()=>{if(!v.isConnected)return;const Q=Q_CIRC;
       quiz({id:'sci-circ',title:'מַעְגָּל חַשְׁמַלִּי',bg:'city',back,n:3,gen:i=>{const [q,a,ds]=Q[i];const opts=shuffle([a,...ds]);return {pr:`<div class="sent">${q}</div>`,opts,ans:opts.indexOf(a),cls:'tx',key:q};}});},D(1600));}};
   wb.onclick=()=>{wire=!wire;sfx.pop(2);draw();};sb.onclick=()=>{sw=!sw;sfx.key();draw();};draw();}
 /* ice-water-steam */
+const Q_STATES=[['מָה קוֹרֶה לְקֶרַח בַּשֶּׁמֶשׁ?','הוּא נָמֵס לְמַיִם',['הוּא נִהְיֶה אֶבֶן','הוּא נִהְיֶה גָּדוֹל']],['מָה קוֹרֶה לְמַיִם בַּמַּקְפִּיא?','הֵם קוֹפְאִים לְקֶרַח',['הֵם רוֹתְחִים','הֵם נֶעֱלָמִים']],['מָה יוֹצֵא מִקֻּמְקוּם רוֹתֵחַ?','אֵדִים',['קֶרַח','חוֹל']],['קֶרַח, מַיִם וְאֵדִים הֵם...','אוֹתוֹ חֹמֶר',['שְׁלוֹשָׁה דְּבָרִים שׁוֹנִים לְגַמְרֵי','סוּגִים שֶׁל אֶבֶן']]];
 function states(back){let temp=1;O.setScreen('sTal','mount',back);T.hudT('קֶרַח, מַיִם וְאֵדִים');O.sayNow='גְּרֹר אֶת הָעִגּוּל כְּדֵי לְקָרֵר אוֹ לְחַמֵּם.';const s=$('#sTal');s.innerHTML='';
   const v=h('div','statev');const rng=h('input','');rng.type='range';rng.min=0;rng.max=2;rng.value=1;rng.id='tempR';rng.className='trng';rng.setAttribute('aria-label','חום');
   const lab=h('div','lcap');const go=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');const rw=h('div','trw');rw.append(h('span','tre','❄️'),rng,h('span','tre','🔥'));go.hidden=true;const hint=h('div','lcap dnh','👆 גְּרֹר אֶת הָעִגּוּל ↔ לְקַר וּלְחַם');const seen=new Set([1]);s.append(v,rw,hint,lab,go);
   const draw=()=>{temp=+rng.value;v.innerHTML=temp===0?'<div class="ice">🧊</div>':temp===1?'<div class="wat">💧💧💧</div>':'<div class="steam">♨️</div>';lab.innerHTML=['קַר מְאוֹד: הַמַּיִם קוֹפְאִים לְקֶרַח','חַמִּים: מַיִם נוֹזְלִים','חַם מְאוֹד: הַמַּיִם רוֹתְחִים וְהוֹפְכִים לְאֵדִים'][temp];};
   rng.oninput=()=>{draw();sfx.pop(temp+1);seen.add(temp);if(seen.size>=3){go.hidden=false;hint.hidden=true;}};draw();
-  go.onclick=()=>{const Q=[['מָה קוֹרֶה לְקֶרַח בַּשֶּׁמֶשׁ?','הוּא נָמֵס לְמַיִם',['הוּא נִהְיֶה אֶבֶן','הוּא נִהְיֶה גָּדוֹל']],['מָה קוֹרֶה לְמַיִם בַּמַּקְפִּיא?','הֵם קוֹפְאִים לְקֶרַח',['הֵם רוֹתְחִים','הֵם נֶעֱלָמִים']],['מָה יוֹצֵא מִקֻּמְקוּם רוֹתֵחַ?','אֵדִים',['קֶרַח','חוֹל']],['קֶרַח, מַיִם וְאֵדִים הֵם...','אוֹתוֹ חֹמֶר',['שְׁלוֹשָׁה דְּבָרִים שׁוֹנִים לְגַמְרֵי','סוּגִים שֶׁל אֶבֶן']]];
+  go.onclick=()=>{const Q=Q_STATES;
     quiz({id:'sci-states',title:'קֶרַח, מַיִם וְאֵדִים',bg:'mount',back,n:4,gen:i=>{const [q,a,ds]=Q[i];const opts=shuffle([a,...ds]);return {pr:`<div class="sent">${q}</div>`,opts,ans:opts.indexOf(a),cls:'tx',key:q};}});};}
 /* day & night */
+const Q_DAY=[['לָמָּה יֵשׁ יוֹם וְלַיְלָה?','כַּדּוּר הָאָרֶץ מִסְתּוֹבֵב',['הַשֶּׁמֶשׁ הוֹלֶכֶת לִישֹׁן','הָעֲנָנִים מַסְתִּירִים']],['כְּשֶׁאֶצְלֵנוּ יוֹם, בַּצַּד הַשֵּׁנִי שֶׁל כַּדּוּר הָאָרֶץ...','לַיְלָה',['גַּם יוֹם','שֶׁלֶג']],['מָה מֵאִיר לָנוּ בַּיּוֹם?','הַשֶּׁמֶשׁ',['הַיָּרֵחַ','הַכּוֹכָבִים']]];
+TAL.addChoices([Q_PLANT,Q_CIRC,Q_STATES,Q_DAY].flatMap(bank=>bank.flatMap(([q,a,ds])=>[a,...ds])));   /* #1412 */
 function dayNight(back){O.setScreen('sTal','final',back);T.hudT('יוֹם וְלַיְלָה');O.sayNow='גְּרֹר אֶת הָעִגּוּל וְסוֹבֵב אֶת כַּדּוּר הָאָרֶץ.';const s=$('#sTal');s.innerHTML='';let ang=0;
   const v=h('div','dnv');const lab=h('div','lcap');const rng=h('input','trng');rng.type='range';rng.min=0;rng.max=359;rng.value=0;rng.id='earthR';rng.setAttribute('aria-label','סיבוב');const go=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');go.hidden=true;const hint=h('div','lcap dnh','👆 גְּרֹר אֶת הָעִגּוּל ↔ וְסוֹבֵב אֶת כַּדּוּר הָאָרֶץ');s.append(v,rng,hint,lab,go);
   const draw=()=>{ang=+rng.value;const day=Math.cos(ang*Math.PI/180)>0;v.innerHTML=`<svg viewBox="0 0 320 180" class="csvg" aria-hidden="true"><circle cx="40" cy="90" r="30" fill="#ffcf4d"/><g stroke="#ffcf4d" stroke-width="4">${[0,1,2,3,4,5,6,7].map(k=>`<line x1="${40+38*Math.cos(k*Math.PI/4)}" y1="${90+38*Math.sin(k*Math.PI/4)}" x2="${40+46*Math.cos(k*Math.PI/4)}" y2="${90+46*Math.sin(k*Math.PI/4)}"/>`).join('')}</g>
     <circle cx="220" cy="90" r="60" fill="#3a8fc4"/><path d="M220 30 A60 60 0 0 1 220 150 Z" fill="rgba(10,15,40,.55)"/><g transform="rotate(${-ang} 220 90)"><rect x="152" y="80" width="14" height="14" fill="#e4572e"/><path d="M150 80 L159 70 L168 80Z" fill="#94613a"/></g></svg>`;
     lab.innerHTML=day?'☀️ בַּבַּיִת שֶׁל נוֹעַם עַכְשָׁו יוֹם':'🌙 בַּבַּיִת שֶׁל נוֹעַם עַכְשָׁו לַיְלָה';};
   rng.oninput=()=>{draw();if(Math.cos(ang*Math.PI/180)<0){go.hidden=false;hint.hidden=true;}};draw();
-  go.onclick=()=>{const Q=[['לָמָּה יֵשׁ יוֹם וְלַיְלָה?','כַּדּוּר הָאָרֶץ מִסְתּוֹבֵב',['הַשֶּׁמֶשׁ הוֹלֶכֶת לִישֹׁן','הָעֲנָנִים מַסְתִּירִים']],['כְּשֶׁאֶצְלֵנוּ יוֹם, בַּצַּד הַשֵּׁנִי שֶׁל כַּדּוּר הָאָרֶץ...','לַיְלָה',['גַּם יוֹם','שֶׁלֶג']],['מָה מֵאִיר לָנוּ בַּיּוֹם?','הַשֶּׁמֶשׁ',['הַיָּרֵחַ','הַכּוֹכָבִים']]];
+  go.onclick=()=>{const Q=Q_DAY;
     quiz({id:'sci-day',title:'יוֹם וְלַיְלָה',bg:'final',back,n:3,gen:i=>{const [q,a,ds]=Q[i];const opts=shuffle([a,...ds]);return {pr:`<div class="sent">${q}</div>`,opts,ans:opts.indexOf(a),cls:'tx',key:q};}});};}
 const bodyFig=(x,y)=>`<div class="bodyf">${O.AV()}<span class="arrow" style="left:${x}%;top:${y}%"></span></div>`;
 building({id:'lab',name:'הַמַּעְבָּדָה',color:'#3cb371',bg:'mount',icon:()=>X.flask,blurb:'נִסּוּיִים קְטַנִּים: מְנַחֲשִׁים, בּוֹדְקִים וְלוֹמְדִים.',acts:[
@@ -5721,15 +5761,20 @@ function pathFirst(id){const d=T.dailyEnsure();if(id!=='math'&&!ACT[id])return;
 T.pathFirst=pathFirst;
 /* "something else": a few big tiles (math, the doors, together time); a door drills down to its buildings */
 const SAYOTHER='בְּחַר מַשֶּׁהוּ, וּמַתְחִילִים אוֹתוֹ מִיָּד!';
+/* #1002 at most 6 tiles: the calm door joins the create tile (its building is one tap inside); journey, city, kingdom and the jump world are no round buttons here any more (city: every building is behind a tile; jump world: a cabinet in the arcade; journey/kingdom: the math tile, then the journey screen) */
+const MIXED_CREATE='יוֹצְרִים וְנִרְגָּעִים';
+function otherGroups(){const calm=T.GROUPS.find(x=>x.id==='calm');return T.GROUPS.filter(x=>x!==calm).map(x=>x.id==='create'&&calm?{...x,n:MIXED_CREATE,ids:x.ids.concat(calm.ids)}:x);}
 function other(gr){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap());/* #356: a plain function, so the top bar shows the back arrow (not the home icon), like every screen */O.hud('');const say=SAYOTHER;const s=$('#sTal');s.innerHTML='';
   s.appendChild(h('div','whead',`<span class="gd">${gr?gr.e:'🔍'}</span><h1>${gr?gr.n:'מָה בָּא לְךָ?'}</h1>`));s.appendChild(h('div','sub',SAYOTHER));const g=h('div','dall');
   const add=(ic,n,c,fn)=>{const b=h('button','dcard',`<span class="dic">${ic}</span><b>${n}</b>`);b.style.setProperty('--dc',c);b.onclick=()=>{sfx.pop(3);fn();};g.appendChild(b);};
   const blds=x=>x.ids.map(bid=>T.BUILD.find(b=>b.id===bid)).filter(b=>b&&poolOf([b.id]).length);
   if(gr)blds(gr).forEach(b=>add(b.icon(),b.name,b.color,()=>pickOther('b:'+b.id)));
   else{if(nextLevel())add(`<span>${MATH.e}</span>`,MATH.n,MATH.c,()=>pickOther('math'));
-    T.GROUPS.forEach(x=>{const bs=blds(x);if(bs.length)add(`<span>${x.e}</span>`,x.n,x.c,()=>bs.length>1?other(x):pickOther('b:'+bs[0].id));});
-    add('<span>🤝</span>','מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','#e0794a',()=>pickOther('tog'));}
-  s.appendChild(g);if(!gr)s.appendChild(doorsEl());O.sayNow=T.spk(say)+T.choiceSay(s,'.dcard b,.door b');O.emit('other',s);}
+    else add(SPR.mount||SPR.tree,'מַסָּע','#d99a2b',()=>O.showJourney());/* #1002 the journey screen holds the kingdom, the times table and the teacher: its way in when there is no math level left */
+    otherGroups().forEach(x=>{const bs=blds(x);if(bs.length)add(`<span>${x.e}</span>`,x.n,x.c,()=>bs.length>1?other(x):pickOther('b:'+bs[0].id));});
+    add('<span>🤝</span>','מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','#e0794a',()=>pickOther('tog'));
+    if(window.TAL_arcade)add('<span>🕹️</span>','אַרְקֵייד','#ff3fa4',()=>window.TAL_arcade(O.showMap));}
+  s.appendChild(g);O.sayNow=T.spk(say)+T.choiceSay(s,'.dcard b,.door b');O.emit('other',s);}
 /* ---------- path steps ---------- */
 function special(i,id){const [kind,k]=id.split(':');const isT=kind==='tog';const a=isT?TOG.find(x=>x.k===k):RW[k];
   const fin=()=>{const d=T.dailyEnsure();const j=i>=0&&d.t[i]===id?i:d.t.findIndex((x,n)=>x===id&&!d.done[n]);if(j>=0)d.done[j]=1;O.persist();};
@@ -5762,7 +5807,7 @@ T.nextStep=nextStep;
 /* the day's story is the Mixer chase of story.js (#386): the save keeps chapter + scene, not the date */
 const quest=()=>T.quest?T.quest():{e:'⛵',k:'⛵',a:'',z:''};
 /* #266 the fixed clips of home and "something else" (for pregen) */
-T.addChoices([MATH.n,'מַסָּע','עִיר','מַמְלָכָה','אַרְקֵייד','מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','מַשֶּׁהוּ אַחֵר','עוֹד פַּעַם','הַמְשֵׁךְ','סוֹף הַסִּפּוּר']);
+T.addChoices([MATH.n,'מַסָּע','עִיר','מַמְלָכָה','אַרְקֵייד',MIXED_CREATE,'מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','מַשֶּׁהוּ אַחֵר','עוֹד פַּעַם','הַמְשֵׁךְ','סוֹף הַסִּפּוּר']);
 T.addSay(['בֹּקֶר טוֹב','צָהֳרַיִם טוֹבִים','עֶרֶב טוֹב'].map(x=>x+', נוֹעַם! בְּמָה נְשַׂחֵק?').concat(['שָׁלוֹם נוֹעַם! מָה בָּא לְךָ הַיּוֹם?','כָּל הַכָּבוֹד! עַכְשָׁו זְמַן חוֹפְשִׁי 🎈','סִיַּמְתָּ אֶת הַשְּׁבִיל! בּוֹא נִרְאֶה אֵיךְ נִגְמַר הַסִּפּוּר.',SAYOTHER]));
 /* for the parent panel (no nikud) */
 T.stepName=id=>{const P=T.plainHe;if(id==='math')return '🧮 שלב בחשבון';const [k,v]=String(id).split(':');
@@ -5908,6 +5953,7 @@ const GAMES=[
  {id:'mole',n:'הַכֵּה בַּחֲפַרְפֶּרֶת',e:'🔨',c:'#ffd23f',d:'מְהִירוּת וְחֶשְׁבּוֹן'},
  {id:'frog',n:'קְפִיצַת צְפַרְדֵּעַ',e:'🐸',c:'#b48cff',d:'קַו הַמִּסְפָּרִים'}];
 const G=id=>GAMES.find(g=>g.id===id);
+T.arcExtra=T.arcExtra||[];
 T.addChoices&&T.addChoices(GAMES.map(g=>g.n));T.addSay&&T.addSay(['הָאַרְקֵייד. בְּחַר מִשְׂחָק.']);   /* #266 for pregen */
 /* ---------- the hall ---------- */
 function openArcade(back){if(back)back0=back;back0=back0||O.showMap;T.setKey(null);O.setScreen('sTal','final',back0);O.musicStart&&0;
@@ -5917,6 +5963,9 @@ function openArcade(back){if(back)back0=back;back0=back0||O.showMap;T.setKey(nul
   const g=h('div','cabs');
   GAMES.forEach((gm,i)=>{/* #8: no "✨ new" on every cabinet; #426: no record tag */const c=h('button','cab',`<span class="scr"><span class="ce">${gm.e}</span></span><b>${gm.n}</b><small>${gm.d}</small>`);
     c.style.setProperty('--nc',gm.c);c.style.animationDelay=(i*.08)+'s';c.onclick=()=>{sfx.pop(3);start(gm.id);};g.appendChild(c);});
+  /* #1002 a cabinet that is no scored game (the jump world): opens its own screen, back comes to this hall; never a break game */
+  (T.arcExtra||[]).forEach((gm,i)=>{const c=h('button','cab',`<span class="scr"><span class="ce">${gm.e}</span></span><b>${gm.n}</b><small>${gm.d}</small>`);
+    c.style.setProperty('--nc',gm.c);c.style.animationDelay=((GAMES.length+i)*.08)+'s';c.onclick=()=>{sfx.pop(3);T.setKey(null);gm.run(()=>openArcade());};g.appendChild(c);});
   hall.appendChild(g);O.sayNow='הָאַרְקֵייד. בְּחַר מִשְׂחָק.'+T.choiceSay(g,'.cab b');
   s.appendChild(hall);later(()=>{const c=g.querySelector('.cab');if(c&&T.intro)T.intro('i-arc',c,'זֶה הָאַרְקֵייד! מִשְׂחָקִים קְצָרִים וּמְהִירִים, סְתָם בִּשְׁבִיל הַכֵּיף. בְּחַר אֶחָד!');});}
 const later=f=>setTimeout(f,D(700));
@@ -6208,6 +6257,8 @@ function open(back,justGold){const back0=back||O.showMap;T.setKey(null);O.setScr
   window.__jump={tick,draw,jump,hero,state,get save(){return sv();},put:x=>{hero.x=x;hero.y=GY;hero.vy=0;air=false;},keys:(l,r)=>{left=l;right=r;},get air(){return air;},get falls(){return falls;},get alive(){return alive;},W,PITS,DOORS,GY,SPEED};
   cur=stop;last=performance.now();requestAnimationFrame(loop);}
 window.TAL_jump=open;T.jump=open;
+/* #1002 the jump world is a cabinet in the arcade (its round button left "something else"); the home doors (no daily path) still show it */
+(T.arcExtra=T.arcExtra||[]).push({id:'jump',n:TITLE,e:'🌳',c:'#4fae4f',d:'קוֹפְצִים אֶל הַדְּלָתוֹת',run:open});
 })();
 
 /* ===== 🏒 AIR HOCKEY (#668): an arcade cabinet, own pack file. You against the computer, mouse / touch / arrow keys. Calm speed rules of #351 (tune().pk puck cap, tune().ai) ===== */
@@ -6381,7 +6432,7 @@ async function readSeq(els,mark){const tok=++seqTok;for(let i=0;i<els.length;i++
    its words light one by one over the clip's length, timed like the stories (wms per word). The clip may also hold a story line or
    the goal before it: their words come first. Timing unknown (no clip length, or the words do not match one to one): the whole line
    is lit while the clip plays. The light goes out at the clip's end, the next clip, hush() and a new screen. */
-const FOLLOW='.qq:not(.tqi),.sent,.lsent,.hbub2,#bText,.wcard,.e2q';
+const FOLLOW='.qq:not(.tqi),.sent,.lsent,.hbub2,#bText,.wcard,.e2q,.lcap,#sTal .rule';/* #1421 + the caption of rhythm / circuit and the arcade rule line */
 const fs=s=>{try{return window.__fullSpell?window.__fullSpell(String(s).replace(/\d/g,d=>String.fromCharCode(0xE000+ +d))).replace(/[\uE000-\uE009]/g,c=>c.charCodeAt(0)-0xE000):String(s);}catch(e){return String(s);}};/* compare as the voice says it (full spelling, #405) */
 const nw=s=>fs(String(s).replace(/🔊/g,' ')).replace(/[\u0591-\u05C7]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim().split(' ').filter(Boolean);
 const at=(a,b)=>{if(!b.length||b.length>a.length)return -1;for(let i=0;i+b.length<=a.length;i++)if(b.every((x,j)=>a[i+j]===x))return i;return -1;};
@@ -6488,9 +6539,9 @@ const enabled=dm=>dm==='math'?true:dm==='arcade'?!!window.TAL_arcade:T.dailyPool
 const MEALS=[['b','אֲרוּחַת בֹּקֶר','בוקר','07:30'],['l','אֲרוּחַת צָהֳרַיִם','צהריים','13:00'],['d','אֲרוּחַת עֶרֶב','ערב','18:30']];
 H.MEAL_WIN=60;H.MEAL_MIN=10;
 /* read with defaults; nothing is written until a parent changes something (so the kid's device never makes the family settings look newer) */
-function cfg(){const c=T.S().set.hl||{};const m={};MEALS.forEach(([k,,,t])=>{m[k]=/^\d\d:\d\d$/.test((c.meals||{})[k]||'')?c.meals[k]:t;});
+function cfg(){const c=T.S().set.hl||{};const m={};MEALS.forEach(([k])=>{const v=(c.mt||{})[k];if(/^\d\d:\d\d$/.test(v||''))m[k]=v;});   /* #1434 meal pauses only at times a parent typed (set.hl.mt); the old defaults in set.hl.meals are ignored */
   return {off:Object.assign({},c.off||{}),meals:m,brk:[15,20,30].includes(c.brk)?c.brk:20,thr:[10,15,20].includes(c.thr)?c.thr:15};}
-H.setCfg=(k,v)=>{const st=T.S().set;const c=st.hl=st.hl||{};if(k==='off'||k==='meals')c[k]=Object.assign({},cfg()[k],v);else c[k]=v;if(k==='off')for(const x of Object.keys(c.off))if(!c.off[x])delete c.off[x];O.persist();};
+H.setCfg=(k,v)=>{const st=T.S().set;const c=st.hl=st.hl||{};if(k==='meals'){c.mt=Object.assign({},c.mt||{},v);for(const x of Object.keys(c.mt))if(!c.mt[x])delete c.mt[x];if(c.off&&c.off.meal&&Object.values(v).some(Boolean))delete c.off.meal;}   /* #1434 typing a time turns meals on: an old off.meal (its chip is gone) never hides it */else if(k==='off')c[k]=Object.assign({},cfg()[k],v);else c[k]=v;if(k==='off')for(const x of Object.keys(c.off))if(!c.off[x])delete c.off[x];O.persist();};
 H.cfg=cfg;
 function day(t){const s=T.S();s.health=s.health||{};const d=dayOf(t==null?now():t);let r=s.health[d];
   if(!r){r=s.health[d]={};const ks=Object.keys(s.health).sort();ks.slice(0,Math.max(0,ks.length-60)).forEach(k=>delete s.health[k]);}
@@ -6532,7 +6583,7 @@ setTimeout(()=>{const ov=$('#ov');if(ov&&window.MutationObserver)new MutationObs
 const KINDS=['water','toilet','move','eyes'];
 const enKinds=()=>{const c=cfg();return KINDS.filter(k=>!c.off[k]);};
 const mealAt=(k,t)=>{const [hh,mm]=cfg().meals[k].split(':').map(Number);const d=new Date(t);d.setHours(hh,mm,0,0);return +d;};
-function mealDue(){if(cfg().off.meal)return null;const t=now(),r=day();const m=MEALS.find(([k])=>!r.meals[k]&&t>=mealAt(k,t)&&t<mealAt(k,t)+H.MEAL_WIN*60000);return m?m[0]:null;}
+function mealDue(){if(cfg().off.meal)return null;const t=now(),r=day(),mt=cfg().meals;const m=MEALS.find(([k])=>mt[k]&&!r.meals[k]&&t>=mealAt(k,t)&&t<mealAt(k,t)+H.MEAL_WIN*60000);return m?m[0]:null;}
 function breakDue(){if(!enKinds().length)return 0;const r=day(),iv=cfg().brk*60,since=r.on-r.ba;return since>=iv?since-iv+1:0;}
 function topicDue(dm){const d=DOM(dm);if(!d||d.free)return false;const r=day();if(r.ov[dm])return false;if(r.rest[dm])return true;return (r.dom[dm]|0)>=cfg().thr*60;}   /* #634 only the minutes: the old 4-activities count closed a domain after ~5 min of short scenes */
 const vis=id=>{const e=$(id);return e&&!e.hidden;};
@@ -6540,13 +6591,16 @@ const safeBase=()=>!vis('#ov')&&!vis('#dlg')&&vis('#hud')&&!vis('#sPar')&&!docum
 H.blocking=()=>!!document.querySelector('.hlock');
 /* an activity has ended once its result window was closed, the screen changed, or (no result window) after a moment */
 const endSeen=()=>{if(!pend||pend.ready)return;if(vis('#ov')||vis('#dlg'))pend.ov=1;else if(pend.ov||performance.now()-pend.at>2500)pend.ready=1;};
-H.check=()=>{{const st=T.S().set;if(st&&st.msg!==undefined){delete st.msg;O.persist();}}/* #1366: the old-style set.msg is dropped, and its key goes from the save */endSeen();if(off()||H.blocking()||!safeBase())return;const r=day(),t=now();
+H.check=()=>{{const st=T.S().set;if(st&&st.msg!==undefined){delete st.msg;O.persist();}}/* #1366: the old-style set.msg is dropped, and its key goes from the save */endSeen();if(off()||mealLock()||H.blocking()||!safeBase())return;const r=day(),t=now();
   if(remCheck(t))return;
-  const open=MEALS.find(([k])=>r.meals[k]&&!r.meals[k].e);if(open)return showMeal(open[0]);
+  const open=MEALS.find(([k])=>r.meals[k]&&!r.meals[k].e);if(open){if(cfg().meals[open[0]]&&!cfg().off.meal)return showMeal(open[0]);r.meals[open[0]].e=t;r.meals[open[0]].p=1;O.persist();}   /* #1434 a pause that is not scheduled (any more) never holds the game: a reload frees it */
   const atEnd=!!pend&&!!pend.ready,menu=['sHome','sMap','sKing'].includes(scr()),notPlay=!vis('#sPlay');
   const m=mealDue();if(m&&(atEnd||menu||(notPlay&&t-mealAt(m,t)>5*60000)))return showMeal(m);
   const bd=breakDue();if(bd&&(atEnd||menu||(notPlay&&bd>5*60)))return showBreak();
   if(atEnd){const p=pend;pend=null;if(topicDue(p.dm))return showTopic(p.dm);}};
+/* #1434 a meal pause is on screen: it ends now (no reload) when a parent cleared its time or turned meal pauses off, on any device (the family sync brings the setting) */
+function mealLock(){const el=document.querySelector('.hlock.hmeal');if(!el)return false;const k=el.dataset.k,c=cfg();if(c.meals[k]&&!c.off.meal)return true;
+  const m=day().meals[k];if(m&&!m.e){m.e=now();m.p=1;O.persist();}close();after();return true;}
 /* #834 the path's "continue" was tapped: the mission has ended now, so a topic switch / break that is due shows before the next one starts */
 H.endNow=()=>{if(pend)pend.ready=1;};
 /* the old reminder's entry point */
@@ -6580,9 +6634,9 @@ function showBreak(kind){const r=day(),en=enKinds();if(!kind){if(!en.length)retu
 H.showBreak=showBreak;
 
 function showMeal(k){const r=day(),t=now();const m=r.meals[k]=r.meals[k]||{s:t};O.persist();const nm=(MEALS.find(x=>x[0]===k)||[])[1]||'';
-  const el=lock('hmeal',`<div class="hfr"><span class="hav bob">${friend()}</span><span class="hk">🍽️</span></div><h2>הִגִּיעַ זְמַן לֶאֱכֹל!</h2><div class="sub">${nm}. נַמְשִׁיךְ אַחֲרֵי הָאֹכֶל.</div>`);
+  const el=lock('hmeal',`<div class="hfr"><span class="hav bob">${friend()}</span><span class="hk">🍽️</span></div><h2>הִגִּיעַ זְמַן לֶאֱכֹל!</h2><div class="sub">${nm}. נַמְשִׁיךְ אַחֲרֵי הָאֹכֶל.</div>`);el.dataset.k=k;
   const btn=h('button','bigbtn huge hback','<span>אָכַלְתִּי</span>');el.firstChild.appendChild(btn);wait(el,btn,m.s+H.MEAL_MIN*60000);
-  const done=p=>{m.e=now();if(p)m.p=1;O.persist();close();after();};btn.onclick=()=>{if(!btn.disabled){sfx.win&&sfx.win();done();}};
+  const done=p=>{const cur=day().meals[k]||(day().meals[k]=m);cur.e=now();if(p)cur.p=1;m.e=cur.e;O.persist();close();after();};   /* #1434 the family merge swaps the record objects: write the current one */btn.onclick=()=>{if(!btn.disabled){sfx.win&&sfx.win();done();}};
   if(T.login){const pb=h('button','hpar','🔒 הורה');pb.onclick=()=>T.login(()=>done(1));el.firstChild.appendChild(pb);}
   if(O.musicStop)O.musicStop();say('הִגִּיעַ זְמַן לֶאֱכֹל! נַמְשִׁיךְ אַחֲרֵי הָאֹכֶל.');return el;}
 H.showMeal=showMeal;
@@ -6607,15 +6661,17 @@ function remCheck(t){const m=(T.S().set||{}).rem;if(!m||m.ok||!remOk(m)||t<m.at|
   if(!remSince||remSince.t!==m.t)remSince={t:m.t,at:t};
   if(inAct()&&!(pend&&pend.ready)&&t-remSince.at<REM_WAIT)return false;
   showRem(m);return true;}
+/* #1434 a sync swaps set for a newer copy: mark the CURRENT reminder done */
+function remOkNow(m,f){m.ok=1;if(f)m.f=f;const c=(T.S().set||{}).rem;if(c&&c.t===m.t){c.ok=1;if(f)c.f=f;}O.persist();O.famNow&&O.famNow();}
 function showMsg(m){const x=msgOf(m);
   const el=lock('hrem hmsg',`<div class="hfr"><span class="hav bob">${friend()}</span></div><h2></h2>`);el.querySelector('h2').textContent=x;
   const ag=h('button','hagain','🔊');ag.setAttribute('aria-label','שׁוּב');ag.onclick=()=>O.say(T.spk(x));el.firstChild.appendChild(ag);
-  const row=h('div','hfaces');FACES.forEach(f=>{const b=h('button','hface',f);b.onclick=()=>{m.ok=1;m.f=f;O.persist();O.famNow&&O.famNow();sfx.win&&sfx.win();close();after();};row.appendChild(b);});el.firstChild.appendChild(row);
+  const row=h('div','hfaces');FACES.forEach(f=>{const b=h('button','hface',f);b.onclick=()=>{remOkNow(m,f);sfx.win&&sfx.win();close();after();};row.appendChild(b);});el.firstChild.appendChild(row);
   m.s=1;O.persist();O.famNow&&O.famNow();sfx.star&&sfx.star(0);say(x);return el;}
 function showRem(m){if(m.k==='msg')return showMsg(m);const x=REM[m.k];
   const el=lock('hrem',`<div class="hfr"><span class="hav bob">${friend()}</span><span class="hk">${x.e}</span></div><div class="sub">${REM_BY}</div><h2>${x.t}</h2>`);
   const btn=h('button','bigbtn huge hback','<span>בְּסֵדֶר!</span>');el.firstChild.appendChild(btn);
-  btn.onclick=()=>{m.ok=1;O.persist();O.famNow&&O.famNow();sfx.win&&sfx.win();close();after();};
+  btn.onclick=()=>{remOkNow(m);sfx.win&&sfx.win();close();after();};
   m.s=1;O.persist();sfx.star&&sfx.star(0);say(REM_BY+' '+x.t);return el;}
 let remWhen=0;
 /* #617: the delivery status the parent sees: "נשלח…" until the kid's device showed it, then "נועם שמע ✓" (and his face answer) */
@@ -6695,11 +6751,11 @@ document.addEventListener('click',e=>{if(bypass||off())return;const el=e.target.
 /* ---------- parent panel (no nikud) ---------- */
 /* part: 'today' = the reminder + today's log (day tab), 'set' = the settings (settings tab), none = all */
 H.panel=(box,sec,re,part)=>{const c=cfg(),r=day();if(part!=='set'){pzPanel(box,sec,re);remPanel(box,sec,re);}
-  const s1=part==='today'?null:sec(box,'הפסקות, ארוחות והחלפת נושא','<div class="pnote">בסוף פעילות (אף פעם לא באמצע שאלה): כל כמה דקות פעילות — הפסקה של כחצי דקה עם החבר, בסבב: מים, שירותים, תנועה, מנוחת עיניים. בזמן ארוחה המשחק עוצר עד "אכלתי" (לפחות 10 דקות, או סיסמת הורה). אחרי הרבה זמן באותו תחום — החבר מציע תחום אחר, והתחום נח עד מחר.</div>');
-  if(s1){const tg=h('div','popt','<span>תזכורות:</span>');[['water','💧 מים'],['toilet','🚽 שירותים'],['move','🤸 תנועה'],['eyes','👀 עיניים'],['meal','🍽️ ארוחות']].forEach(([k,n])=>{const b=h('button','pchip'+(c.off[k]?'':' on'),n);b.onclick=()=>{H.setCfg('off',{[k]:c.off[k]?0:1});re&&re();};tg.appendChild(b);});s1.appendChild(tg);
+  const s1=part==='today'?null:sec(box,'הפסקות, ארוחות והחלפת נושא','<div class="pnote">בסוף פעילות (אף פעם לא באמצע שאלה): כל כמה דקות פעילות — הפסקה של כחצי דקה עם החבר, בסבב: מים, שירותים, תנועה, מנוחת עיניים. ארוחות: רק בשעה שהקלדתם כאן (ברירת מחדל: בלי). בזמן ארוחה המשחק עוצר עד "אכלתי" (לפחות 10 דקות, או סיסמת הורה). אחרי הרבה זמן באותו תחום — החבר מציע תחום אחר, והתחום נח עד מחר.</div>');
+  if(s1){const tg=h('div','popt','<span>תזכורות:</span>');[['water','💧 מים'],['toilet','🚽 שירותים'],['move','🤸 תנועה'],['eyes','👀 עיניים']].forEach(([k,n])=>{const b=h('button','pchip'+(c.off[k]?'':' on'),n);b.onclick=()=>{H.setCfg('off',{[k]:c.off[k]?0:1});re&&re();};tg.appendChild(b);});s1.appendChild(tg);
   const iv=h('div','popt','<span>הפסקה כל:</span>');[15,20,30].forEach(v=>{const b=h('button','pchip'+(c.brk===v?' on':''),v+' דק׳');b.onclick=()=>{H.setCfg('brk',v);re&&re();};iv.appendChild(b);});s1.appendChild(iv);
-  const ml=h('div','popt','<span>ארוחות:</span>');MEALS.forEach(([k,,n])=>{const l=h('label','hml',n+' ');const i=document.createElement('input');i.type='time';i.className='pgin sm';i.value=c.meals[k];i.setAttribute('aria-label','ארוחת '+n);
-    i.onkeydown=e=>e.stopPropagation();i.onchange=()=>{if(/^\d\d:\d\d$/.test(i.value))H.setCfg('meals',{[k]:i.value});};l.appendChild(i);ml.appendChild(l);});s1.appendChild(ml);
+  const ml=h('div','popt','<span>ארוחות:</span>');MEALS.forEach(([k,,n])=>{const l=h('label','hml',n+' ');const i=document.createElement('input');i.type='time';i.className='pgin sm';i.value=c.meals[k]||'';i.setAttribute('aria-label','ארוחת '+n);
+    i.onkeydown=e=>e.stopPropagation();i.onchange=()=>{if(/^\d\d:\d\d$/.test(i.value))H.setCfg('meals',{[k]:i.value});else if(!i.value)H.setCfg('meals',{[k]:0});};l.appendChild(i);ml.appendChild(l);});s1.appendChild(ml);
   const th=h('div','popt','<span>החלפת נושא אחרי:</span>');[10,15,20].forEach(v=>{const b=h('button','pchip'+(c.thr===v?' on':''),v+' דק׳');b.onclick=()=>{H.setCfg('thr',v);re&&re();};th.appendChild(b);});s1.appendChild(th);}
   if(part==='set')return s1;
   /* today's log */
@@ -6979,13 +7035,13 @@ function bubble(t,ms){if(petOnScreen()){const b=$('#bText');if(b)b.innerHTML=t;r
   bub.innerHTML=t;bub.hidden=false;bub.classList.remove('pop');void bub.offsetWidth;bub.classList.add('pop');clearTimeout(bubT);bubT=setTimeout(()=>{if(bub)bub.hidden=true;},D(ms||2200));}
 const onAct=()=>['sTal','sPlay'].some(id=>{const e=$('#'+id);return e&&!e.hidden;});
 let hintAt=0;   /* #409 a hint just said keeps the bubble and the voice: a reaction line right after it is skipped */
-function talk(t,o){o=o||{};if(!o.hint&&Date.now()-hintAt<1500)return t;last=t;FR.log.push(t);if(FR.log.length>50)FR.log.shift();if(!FR.shown()&&onAct())FR.mount();if(!o.nobub)bubble(t,o.ms);if(!o.quiet)voice(o.sp||T.spk(t));return t;}
+function talk(t,o){o=o||{};if(!o.hint&&!o.force&&Date.now()-hintAt<1500)return t;/* #1421 only a reaction to a mistake is skipped after a hint; praise and the oops line always show */last=t;FR.log.push(t);if(FR.log.length>50)FR.log.shift();if(!FR.shown()&&onAct())FR.mount();if(!o.nobub)bubble(t,o.ms);if(!o.quiet)voice(o.sp||T.spk(t));return t;}
 /* #53 every friend line in the friend's own voice (s: the spoken text; FR.said keeps them for the tests) */
 function voice(s){FR.said.push(s);if(FR.said.length>50)FR.said.shift();O.say(s,'he',0,VOICE);}
 /* any voice is speaking or waiting in the speech line (#397; hush() empties it) */
 const busy=()=>{const q=window.__sq;return !!(q&&(q.cur||q.list.length));};
 /* an event: its fixed sound, then its line (or the given line) */
-function event(k,t,o){const e=EVENTS[k];e.sfx();FR.lastEvent=k;return talk(t||e.line,o);}
+function event(k,t,o){const e=EVENTS[k];e.sfx();FR.lastEvent=k;if(k!=='wrong'&&k!=='newtype')o=Object.assign({},o,{force:1});return talk(t||e.line,o);}
 /* a line of the friend's own (not an answer to a tap): at most one per GAP, never over another voice */
 const ownOk=()=>Date.now()-ownAt>=GAP&&!busy();
 function own(t,o){if(!ownOk())return '';ownAt=Date.now();return talk(t,o);}
@@ -7056,9 +7112,11 @@ FR.stepStart=i=>{const d=daily();if(!d||i==null||i<0||i>=d.t.length){cur=null;re
   if(SM()&&SM().fit&&isScene(cur.id))SM().fit(cur.id);   /* #1326 the scene that plays is of the kind of this step */
   const dn=d.done.slice(d.bs|0),left=dn.filter(x=>!x).length,first=!dn.some(Boolean);
   /* #412 the latest piece he collected comes along: its own clip before the scene's opening line */
-  const it=window.SHIP&&SHIP.latest&&SHIP.latest(),carry=it?SHIP.carrySay(it.i)+GSEP:'';
+  const it=window.SHIP&&SHIP.latest&&SHIP.latest(),ck=it?it.i+':'+d.d:'',carry=it&&O.save&&O.save.carryK!==ck?SHIP.carrySay(it.i)+GSEP:'';/* #1421 the carry line once per piece and day */if(carry){O.save.carryK=ck;O.persist();}
   lead=SM()&&isScene(cur.id)?carry+(first?FIRST+' ':left<=1?LAST+' ':'')+(SM().lead?SM().lead():SM().scene().open):'';PATHBAR.render();
   if(lead&&O.save&&!O.save.mixIntro&&(!navigator.webdriver||window.__mixIntro)){const l=lead;lead='';FR.mixIntro(()=>{if(cur&&cur.i===i){lead=l;leadOnScreen();}});}};
+/* #1421 true when the step that just finished closes a story chapter: the big celebration follows, so the calm chime is skipped */
+FR.chapterEnd=()=>{if(!cur||cur.done||!SM()||!isScene(cur.id))return false;const d=daily();return !!(d&&d.d===cur.d&&d.t[cur.i]===cur.id&&d.done[cur.i]&&(p=>SM().next(p).c!==p.c)(SM().pos()));};
 FR.stepCheck=()=>{if(!cur)return;const d=daily();if(!d||d.d!==cur.d||d.t[cur.i]!==cur.id||!d.done[cur.i]||cur.done)return;cur.done=1;PATHBAR.render();
   if(!SM()||!isScene(cur.id))return;const sc=SM().scene(),close=sc.close;SM().advance();
   const t=d.done.slice(d.bs|0).every(Boolean)?close+' '+ALL:close;
@@ -7199,7 +7257,7 @@ O.on('levelDone',lv=>{if(lv&&lv.type!=='train')setTimeout(finished,D(300));});O.
 
 /* #433: an error in the middle of a mission sent the kid home (core error handler): the friend says it on the home screen */
 const OOPS='אוֹי, חוֹזְרִים לַמַּסָּע';
-FR.oops=()=>{FR.mount();anim('sad');return talk(OOPS,{ms:3000});};
+FR.oops=()=>{FR.mount();anim('sad');return talk(OOPS,{ms:3000,force:1});};
 /* #53 what the friend says in his own voice (voice()), and the friend's lines the narrator says (in the screen's instruction) */
 const HB=()=>window.HELP&&HELP.BT;
 FR.voiceList=()=>{const hl=HB()?[HB().clue,HB().offer].flatMap(h=>[HB().elim,HB().again,...new Set(window.HELP_TEXTS||[])].map(c=>h+': '+c)):[];
@@ -10569,7 +10627,12 @@ function teachCard(g){if(g.startsWith('L:')){const L=g.slice(2),x=LET[L];return 
 const SCENE=5;
 function scenePart(save,lv,d,n){if(n<=0)return [];const P=plan(save,lv,d);const tch=P.teach.slice(0,Math.max(0,n-1));const tt=new Set(tch.flatMap(g=>teachCard(g).items));
   const qs=P.qs.filter(q=>seen(save,q.k)||tt.has(q.k)).slice(0,n-tch.length);return [...tch.map(g=>({lv,g})),...qs.map(q=>({lv,q}))];}
-function dayScene(save,d){if(d==null)d=day();const w=levelOpen(save,0)?scenePart(save,0,d,2):[];return [...scenePart(save,1,d,SCENE-w.length),...w];}
+function dayScene(save,d){if(d==null)d=day();const w=levelOpen(save,0)?scenePart(save,0,d,2):[];const sc=[...scenePart(save,1,d,SCENE-w.length),...w];
+  /* an advanced save can have fewer than SCENE cards, or the same item twice: top up with review questions of the other open levels (#1412) */
+  const key=x=>x.q?x.q.k:x.g,out=[];for(const x of sc)if(!out.some(y=>key(y)===key(x)))out.push(x);
+  for(const lv of [1,2,3,0]){if(out.length>=SCENE)break;if(!levelOpen(save,lv))continue;
+    for(const x of scenePart(save,lv,d,SCENE)){if(out.length>=SCENE)break;if(x.q&&!out.some(y=>key(y)===key(x)))out.push(x);}}
+  return [...out.filter(x=>x.lv!==0),...out.filter(x=>x.lv===0)].slice(0,SCENE);}
 
 /* ---------- everything the game speaks in English (to make the voice in advance) ---------- */
 function speakList(){const out=[];const add=s=>out.push(s);
@@ -12312,6 +12375,72 @@ T.addSay&&T.addSay(says());T.addChoices&&T.addChoices([TITLE]);
 window.SHOP={says,range,ITEMS,RANGE};
 })();
 
+/* ===== THE BROKEN BRIDGES (#998, slice 2 of #682): ONE story action where math moves the story =====
+   The chaser (the Mixer) broke the bridges on the road to the tower. At each gap the kid MEASURES it: the gap is drawn as a row of
+   unit squares (a ruler), he counts them, sets the number of planks with - / + and presses "check".
+   Right: the planks lay down across the gap one by one and the hero walks over to the other side (the world changes), the next bridge is next.
+   Wrong: nothing is built, one short line says too short / too long, he counts again and retries (no limit, only the first check is marked).
+   Three bridges = one mission (a mission of the thinking tower, so the day path can pick it). The widths come from the skill model
+   (learn.js, skill 'a:bridge-measure', levels 1-5): the first check of each bridge is recorded once, the round is closed at the end.
+     BRIDGE.says()   every kid sentence (registered with T.addSay for the voice pregen)
+     BRIDGE.range(l) [min, max] gap width (in squares) at skill level l */
+(()=>{'use strict';const O=window.OREN,T=window.TAL;if(!O||!T)return;const {h,$}=O;
+const ID='bridge-measure',SK='a:'+ID,N=3,SEP='⁣';
+const RANGE=[[2,5],[4,8],[6,12],[8,16],[12,24]];
+const ORD=[
+ {say:'הַגֶּשֶׁר הָרִאשׁוֹן שָׁבוּר. כַּמָּה קְרָשִׁים צָרִיךְ?'},
+ {say:'הַגֶּשֶׁר הַשֵּׁנִי שָׁבוּר. כַּמָּה קְרָשִׁים צָרִיךְ?'},
+ {say:'הַגֶּשֶׁר הָאַחֲרוֹן שָׁבוּר. כַּמָּה קְרָשִׁים צָרִיךְ?'}];
+const INTRO='הַמְּבַלְבֵּל שָׁבַר אֶת הַגְּשָׁרִים! בּוֹא נָמֹד כָּל פֶּרֶץ וְנִבְנֶה גֶּשֶׁר.';
+const HOW='סְפֹר אֶת הַמִּשְׁבְּצוֹת, בְּחַר מִסְפָּר, וְאַחַר כָּךְ בְּדֹק.';
+const SHORT='הַגֶּשֶׁר קָצָר מִדַּי. נְנַסֶּה שׁוּב!',LONG='הַגֶּשֶׁר אָרֹךְ מִדַּי. נְנַסֶּה שׁוּב!';
+const OK='בָּנִינוּ גֶּשֶׁר! עָבַרְנוּ לַצַּד הַשֵּׁנִי.';
+const DONE='כָּל הַגְּשָׁרִים בְּנוּיִים! הִגַּעְנוּ לַמִּגְדָּל.',TITLE='הַגְּשָׁרִים הַשְּׁבוּרִים',BTN='בְּדֹק';
+const range=l=>RANGE[Math.max(1,Math.min(RANGE.length,l|0||1))-1];
+const MAXV=RANGE[RANGE.length-1][1]+6;
+const widthsFor=lv=>{const [a,b]=range(lv),out=[];for(let t=0;t<200&&out.length<N;t++){const w=O.rand(a,b);if(!out.includes(w))out.push(w);}while(out.length<N)out.push(a+out.length);return out;};
+/* the hero (an original little explorer, viewBox 40x56) and the three bridge marks of the road */
+const HERO='<svg class="brhero" viewBox="0 0 40 56" aria-hidden="true"><circle cx="20" cy="12" r="9" fill="#ffd9b0" stroke="#a8743c" stroke-width="2"/><path d="M10 9C12 1 28 1 30 9Z" fill="#2f8fb0"/><rect x="11" y="22" width="18" height="20" rx="6" fill="#e0453a" stroke="#a42a22" stroke-width="2"/><rect x="12" y="42" width="6" height="11" rx="3" fill="#6b4423"/><rect x="22" y="42" width="6" height="11" rx="3" fill="#6b4423"/><circle cx="17" cy="12" r="1.3" fill="#333"/><circle cx="23" cy="12" r="1.3" fill="#333"/></svg>';
+const markSVG=f=>`<svg class="brmark${f?' full':''}" viewBox="0 0 40 24" aria-hidden="true"><path d="M2 18H38" stroke="#8a5a2b" stroke-width="3" stroke-linecap="round"/><path d="M6 18C10 4 30 4 34 18" fill="none" stroke="#8a5a2b" stroke-width="3" stroke-linecap="round" class="bra"/><path d="M8 18V22M16 18V22M24 18V22M32 18V22" stroke="#8a5a2b" stroke-width="2" class="brp"/></svg>`;
+function run(back){const LN=window.LEARN;let lv=1;
+  if(LN&&LN.start)try{LN.setMax(SK,RANGE.length);lv=LN.start(SK,1)|0||1;}catch(e){lv=1;}
+  const widths=widthsFor(lv);let i=0,err=0,gems=0,lock=false,missed=false,t0=Date.now(),val=0;
+  O.setScreen('sTal','sea',back);const s=$('#sTal');s.innerHTML='';
+  const wrap=h('div','bridge');s.appendChild(wrap);
+  wrap.innerHTML=`<div class="brroad">${[0,1,2].map(()=>markSVG(0)).join('')}</div>`+
+   `<div class="brscene"><div class="brbank brl"></div><div class="brgap"></div><div class="brbank brr"></div>${HERO}</div>`+
+   `<div class="brsay"></div><div class="brstep"><button class="bigbtn brminus" aria-label="-">−</button><b class="brnum ltr">0</b><button class="bigbtn brplus" aria-label="+">+</button></div><button class="bigbtn brcheck">${BTN}</button>`;
+  const q=c=>wrap.querySelector(c),gap=q('.brgap'),say=q('.brsay'),num=q('.brnum'),chk=q('.brcheck'),hero=q('.brhero'),marks=wrap.querySelectorAll('.brmark');
+  const setVal=v=>{val=Math.max(0,Math.min(MAXV,v));num.textContent=val;};
+  const hook=()=>{window.__bridge={width:widths[i],round:i,level:lv,widths:widths.slice()};};
+  const show=first=>{const w=widths[i];lock=false;missed=false;t0=Date.now();setVal(0);
+    gap.innerHTML=Array.from({length:w},(_,k)=>`<i class="brcell${(k+1)%5===0?' five':''}"></i>`).join('');gap.dataset.w=w;
+    hero.style.transition='none';hero.classList.remove('over');void hero.offsetWidth;hero.style.transition='';
+    say.textContent=first?INTRO:ORD[i].say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
+    O.sayNow=(first?INTRO+SEP:'')+ORD[i].say+SEP+HOW;};
+  const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();say.textContent=DONE;O.say(T.spk(DONE));
+    setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
+  q('.brminus').onclick=()=>{if(!lock)setVal(val-1);};q('.brplus').onclick=()=>{if(!lock)setVal(val+1);};
+  chk.onclick=()=>{if(lock||!wrap.isConnected)return;const w=widths[i];
+    if(val!==w){if(!missed){missed=true;err++;if(LN&&LN.record)try{LN.record(SK,false,true,Date.now()-t0);}catch(e){}}
+      O.sfx.no();const m=val<w?SHORT:LONG;say.textContent=m;O.say(T.spk(m));return;}
+    lock=true;chk.disabled=true;
+    if(!missed&&LN&&LN.record)try{LN.record(SK,true,true,Date.now()-t0);}catch(e){}
+    const g=missed?1:2;gems+=g;O.addGems(g,chk);O.sfx.ok(i);
+    /* the world changes: the planks lay down across the gap, the hero walks over, the road mark is built */
+    gap.querySelectorAll('.brcell').forEach((c,k)=>{c.style.transitionDelay=(k*60)+'ms';c.classList.add('plank');});
+    gap.classList.add('built');hero.classList.add('over');if(marks[i])marks[i].classList.add('full');
+    say.textContent=OK;O.say(T.spk(OK));
+    setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i>=N)finish();else show(false);},O.D(2400));};
+  show(true);}
+const act={id:ID,name:'הַגְּשָׁרִים הַשְּׁבוּרִים',icon:()=>'<span style="font-size:34px">🌉</span>',run};
+const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
+addAct('think',act);
+const says=()=>[INTRO,HOW,SHORT,LONG,OK,DONE,TITLE,BTN,...ORD.map(o=>o.say)];
+T.addSay&&T.addSay(says());T.addChoices&&T.addChoices([TITLE]);
+window.BRIDGE={says,range,RANGE};
+})();
+
 /* ===== HELP LADDER — automatic help when the kid is stuck (no help button) =====
    Stuck = 2 wrong answers on the same question, or a long idle (cfg.idle, 25s).
    Ladder: 1 small tip → 2 picture with animation → 3 a similar question solved together, step by step, with voice
@@ -12956,7 +13085,7 @@ const G={T:{
  'think-maze':'לְתַכְנֵן דֶּרֶךְ בְּמָבוֹךְ','think-mem':'לִזְכֹּר אֵיפֹה כָּל תְּמוּנָה','think-pat':'מָה בָּא אַחַר כָּךְ בְּסִדְרָה',
  'think-ana':'לִמְצֹא אֶת הַקֶּשֶׁר בֵּין שְׁנֵי זוּגוֹת','think-ser':'אֵיךְ סִדְרַת מִסְפָּרִים מַמְשִׁיכָה','think-rel':'לִמְצֹא מָה הַקֶּשֶׁר בֵּין דְּבָרִים',
  'think-mat':'לִמְצֹא מָה חָסֵר בַּלּוּחַ','think-sen':'לִבְחֹר מִלָּה שֶׁמַּשְׁלִימָה מִשְׁפָּט','think-test':'לַחְשֹׁב לְאַט עַל שְׁאֵלוֹת קָשׁוֹת',
- 'ln-math':'לִפְתֹּר תַּרְגִּילִים בְּרֹאשׁ','shop-coins':'לְשַׁלֵּם בְּמַטְבְּעוֹת בַּחֲנוּת שֶׁל הַנָּמָל','ln-paper':'לִפְתֹּר תַּרְגִּילִים עַל דַּף',
+ 'ln-math':'לִפְתֹּר תַּרְגִּילִים בְּרֹאשׁ','shop-coins':'לְשַׁלֵּם בְּמַטְבְּעוֹת בַּחֲנוּת שֶׁל הַנָּמָל','bridge-measure':'לִמְדֹּד פֶּרֶץ וְלִבְנוֹת גֶּשֶׁר','ln-paper':'לִפְתֹּר תַּרְגִּילִים עַל דַּף',
  'chess-board':'עַל הַלּוּחַ וְהַכֵּלִים שֶׁל שַׁחְמָט','chess-moves':'אֵיךְ כָּל כְּלִי זָז','chess-capture':'מָתַי כְּלִי יָכוֹל לֶאֱכֹל כְּלִי אַחֵר',
  'chess-check':'מָה זֶה שַׁח','chess-mate':'לָתֵת מַט בְּמַהֲלָךְ אֶחָד','chess-play':'לַחְשֹׁב לִפְנֵי כָּל מַהֲלָךְ',
  /* building */

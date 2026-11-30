@@ -1,0 +1,129 @@
+# #1369: a copy that holds ONLY the exported game tree (tools/split/common.py build_tree, the allowlist of #814) runs the
+# same six game test shards and the game CI tests, and the export verify step reports 0 problems. This is the proof that the
+# first import into GAME is green (no game test needs a file that stays in INFRA).
+# Not a required check and not on every PR: it runs when the export or its inputs change, nightly, and on demand.
+name: game-only
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tools/split/**'
+      - 'oren2/ci/kidname_check.py'
+      - 'oren2/tests/run.sh'
+      - 'oren2/tests/shard.test.sh'
+      - '.github/workflows/game-only.yml'
+  schedule:
+    - cron: '17 1 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: game-only-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    # The export verify step on current main: 0 problems, pushes nothing. Needs the KID_NAME secret (same-repo runs only);
+    # it prints paths and counts only, never a form.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Export dry run (verify step)
+        env:
+          KID_NAME: ${{ secrets.KID_NAME }}
+          SPLIT_NEUTRAL_EMAIL: 4981680+igalgerman@users.noreply.github.com
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          sys.path.insert(0, "tools/split")
+          fs = json.loads(os.environ["KID_NAME"])
+          os.environ["PRIVATE_NAMES"] = ",".join([fs["he"], fs["en"]])
+          os.environ["PRIVATE_NAMES_FILE"] = os.devnull
+          import export
+          sys.exit(export.main(["--dry-run"]))
+          PY
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build the exported tree (nothing but the game allowlist)
+        env:
+          SPLIT_NEUTRAL_EMAIL: 4981680+igalgerman@users.noreply.github.com
+        run: |
+          python3 -c "import sys; sys.path.insert(0, 'tools/split'); import common; print(len(common.build_tree('.', 'game-only-tree')), 'paths')"
+          test ! -e game-only-tree/tools && test -f game-only-tree/oren2/index.html && test -x game-only-tree/oren2/tests/run.sh
+          tar -cf game-only-tree.tar -C game-only-tree .   # upload-artifact drops file modes; the tar keeps them (#1369)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: game-only-tree
+          path: game-only-tree.tar
+          retention-days: 1
+  shard:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: game-only-tree
+      - name: Unpack the tree (file modes kept)
+        run: tar -xf game-only-tree.tar && rm game-only-tree.tar
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install playwright
+        working-directory: oren2
+        run: |
+          npm i --no-save --no-package-lock playwright
+          for i in 1 2 3; do npx playwright install --with-deps chromium && break
+            [ $i = 3 ] && exit 1; echo "playwright install failed, retry $i"; sleep $((i*10)); done
+      - name: Shard split check
+        working-directory: oren2
+        run: bash tests/shard.test.sh
+      - name: Time budget check
+        working-directory: oren2
+        run: bash tests/budget.test.sh
+      - name: Run suites (shard ${{ matrix.shard }}/6)
+        working-directory: oren2
+        env:
+          SUITES_SHARD: ${{ matrix.shard }}/6
+          RETRY_ALONE: '1'
+          JOBS: '3'
+          RUN_BUDGET: '480'
+        run: bash tests/run.sh
+  ci:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: game-only-tree
+      - name: Unpack the tree (file modes kept)
+        run: tar -xf game-only-tree.tar && rm game-only-tree.tar
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build check and game CI tests
+        run: |
+          fail=0
+          python3 oren2/ci/buildcheck.py || fail=1
+          for t in oren2/ci/test_*.py; do
+            echo "== $t"; python3 "$t" || { echo "FAILED: $t"; fail=1; }
+          done
+          exit $fail

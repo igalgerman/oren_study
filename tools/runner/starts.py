@@ -70,6 +70,12 @@ def take(n, what, head="", runs=None, lim=None, now=None):
     d["log"] = d["log"][-50:]
     _write(k, d, runs)
 
+def end_run(n, runs=None):
+    """#1425: a run is DONE: the count of the next run starts at 0 (a rolling issue such as the canary #653 must not add up its
+    runs). A parked issue keeps its count (only a look by hand resets it). A real loop inside one run still hits the limit."""
+    k = issue_of(n)
+    if k is not None and not hit(k, runs): reset(k, runs)
+
 def reset(n, runs=None):
     """After a look by hand: the count starts at 0 again (the labels blocked/manual are removed by hand)."""
     _file(n, runs).unlink(missing_ok=True)

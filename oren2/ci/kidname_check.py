@@ -3,7 +3,7 @@
 text file, the committed dummy builds too). The forms come from the KID_NAME secret (JSON, kidname.py); Latin is compared
 case-insensitively, Hebrew with any nikud between and after the letters and an optional one/two-letter prefix.
 It NEVER prints a form or a matching line: only file paths and counts. A missing secret fails (the job needs it).
-ALLOW is the ONE list of technical identifiers that contain the Latin form and are not renamed (plan decision #791):
+ALLOW is the ONE list (#1369: the export verify step of tools/split reads it from here too, count_forms) of technical identifiers that contain the Latin form and are not renamed (plan decision #791):
 <n> = the Latin form in lower case, <U> = upper case, <N> = as written. Usage: python3 oren2/ci/kidname_check.py [dir]"""
 import os, pathlib, re, subprocess, sys
 
@@ -13,12 +13,13 @@ import kidname
 
 ALLOW = [
     "<U>",                     # the game's global object window.<U> (+ <U>_LOOK); upper case only
-    "<n>2", "<n>3-", "<n>4",   # the game folder <n>2/ and the save / localStorage keys (<n>3-v1, <n>4-..., window.__<n>4)
+    "<n>2", "<n>3", "<n>4",    # the game folder <n>2/ and the save / localStorage keys (<n>3-v1, <n>4-..., window.__<n>4, old-<n>3 fixtures)
     "<n>-game",                # the Cloudflare Pages project and its D1 database (<n>-game.pages.dev)
     "<n>-pregen", "<n>-voicecheck", "<n>-page-", "<n>-audio-",   # cache and tool folders, service-worker caches
     "<n>-dayq", "<n>-console", "<n>-day", "<n>-deploy-smoke",   # a storage key, MCP server names, the smoke-check user agent
     "<n>.test", "<n>\\.test",   # the fake origin of the tests (also inside a regex)
     "<N>_study", "<n>_study",  # the PC folder C:\\work\\<N>_study and the repo name in docs
+    "<n>-lanes", "<n>-model", "space `<n>`",   # the INFRA tool folders tools/mods/<n>-lanes, <n>-model (named in tests.yml) and the Herdr space name in GLOSSARY.md
     "pushState({<n>:", "history.state.<n>",   # the back-button history marker
 ]
 TEXT = re.compile(r"\.(js|mjs|py|sh|html|css|md|txt|json|toml|yml|yaml|webmanifest|svg|sql|csv)$", re.I)
@@ -40,14 +41,22 @@ def patterns(fs):
     lat = re.compile(r"(?<![A-Za-z])" + re.escape(fs["en"]) + r"(?![A-Za-z])", re.I)
     return heb, lat
 
-def count(text, fs, _cache={}):
-    key = tuple(sorted(fs.items()))
-    if key not in _cache: _cache[key] = (patterns(fs), allow_res(fs["en"]))
-    (heb, lat), allow = _cache[key]
-    n = len(heb.findall(text))
-    for m in lat.finditer(text):
-        if not any(m.start() >= k and r.match(text, m.start() - k) for k, r in allow): n += 1
+def count_forms(text, hes, ens, _cache={}):
+    """Hits of every Hebrew form `hes` and Latin form `ens` in `text`, outside ALLOW. The ONE counter of the CI name check
+    and of the export verify step (tools/split/common.py, #1369)."""
+    key = (tuple(hes), tuple(ens))
+    if key not in _cache:
+        _cache[key] = ([patterns({"he": h, "en": ""})[0] for h in hes if h],
+                       [(patterns({"he": "x", "en": e})[1], allow_res(e)) for e in ens if e])
+    hebs, lats = _cache[key]
+    n = sum(len(h.findall(text)) for h in hebs)
+    for lat, allow in lats:
+        for m in lat.finditer(text):
+            if not any(m.start() >= k and r.match(text, m.start() - k) for k, r in allow): n += 1
     return n
+
+def count(text, fs):
+    return count_forms(text, [fs["he"]], [fs["en"]])
 
 def files(root):
     try: r = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=root, capture_output=True, text=True, encoding="utf-8")

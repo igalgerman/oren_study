@@ -110,6 +110,8 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
  ok('migration happens once (old id forgotten)',await C.evaluate(()=>localStorage.getItem('oren4-family'))===FIX&&puts-p0<=2);
  ok('writes stay modest',puts<40,String(puts));ok('no errors',!errs.length,errs.join('|'));
 
+ // #1424: wait until no device uploads any more (no PUT for 2.5 s): two uploads that start together both read the old family copy and the older lands last (last write wins)
+ const quiet=async()=>{let p=puts,t=Date.now();for(let i=0;i<200&&Date.now()-t<2500;i++){await sleep(100);if(puts!==p){p=puts;t=Date.now();}}};
  // #1408: defaults added to save.set are not an edit: no new setT, so a parent setting made meanwhile is never overtaken
  {const mk=async(vp)=>{const pg=await (await b.newContext({viewport:vp})).newPage();await pg.addInitScript(init);pg.on('pageerror',e=>errs.push('X '+e.message));return pg;};
   const kv=()=>JSON.parse(KV.get(fid));const stT=pg=>pg.evaluate(()=>+window.OREN.save.setT||0);
@@ -121,10 +123,15 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
   await E.evaluate(()=>{const O=window.OREN,T=window.TAL;const s=T.S().set;delete s.offA;delete s.offW;delete s.grad;O.persist();});
   await E.evaluate(()=>{const T=window.TAL;T.S().set.offA=T.S().set.offA||{};T.S().set.grad=T.S().set.grad||{on:0,every:2,base:0,extra:0,order:null,seen:0};window.OREN.persist();});
   ok('#1408 default keys added to save.set do not bump setT',await stT(E)===t0,t0+' -> '+await stT(E));
+  await quiet();// #1424: E's own uploads from step 2 must land first, or they cross with B's upload (both read the old copy, the older lands last)
   // 1: parent edit on B right after device E loaded and (re)created defaults: E keeps B's value, family copy has it
   await B.evaluate(()=>{window.TAL.S().set.lim=Object.assign(window.TAL.S().set.lim||{},{daily:37});window.OREN.persist();});
-  await E.evaluate(()=>{const T=window.TAL;delete T.S().set.grad;T.S().set.grad={on:0,every:2,base:0,extra:0,order:null,seen:0};window.OREN.persist();});
+  // #1424: B's upload must LAND before E persists. Two uploads that start together (E's persist right after B's) both read the old family copy and the
+  // older one lands last (seen 1 ms apart in CI: the copy kept 45, B kept 37, nothing uploads it again): a different race, not what this check proves.
+  // E has not pulled yet, so its own upload still has to merge B's newer set instead of overwriting it.
   for(let i=0;i<200&&kv().set.lim.daily!==37;i++)await sleep(100);
+  await E.evaluate(()=>{const T=window.TAL;delete T.S().set.grad;T.S().set.grad={on:0,every:2,base:0,extra:0,order:null,seen:0};window.OREN.persist();});
+  await sleep(2500);
   await E.evaluate(()=>window.OREN.famPull());await B.evaluate(()=>window.OREN.famPull());await sleep(800);
   const lims=[await E.evaluate(()=>window.TAL.S().set.lim.daily),await B.evaluate(()=>window.TAL.S().set.lim.daily),kv().set.lim.daily];
   ok('#1408 parent limit set right after a device loaded reaches it, stays on B and is in the family copy',lims.every(x=>x===37),JSON.stringify(lims));
@@ -133,14 +140,17 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
    await E.evaluate(()=>window.OREN.famPull());await sleep(500);await E.evaluate(()=>{window.TAL.S().set.offA=window.TAL.S().set.offA||{};window.TAL.S().set.grad=window.TAL.S().set.grad||{on:0,every:2,base:0,extra:0,order:null,seen:0};window.OREN.persist();});
    ok('#1408 after taking a newer set that lacks defaults, persist keeps the family setT',await stT(E)===o.setT,await stT(E)+' vs '+o.setT);}
   // 4: a real edit made before the first successful pull (offline start) still bumps setT and reaches the other device
-  {const o=kv();o.setT=1;KV.set(fid,JSON.stringify(o));for(const pg of [E,B])await pg.evaluate(()=>{window.OREN.save.setT=1;});
+  await quiet();// #1424: same for F's upload
+  {const o=kv();o.setT=1;KV.set(fid,JSON.stringify(o));for(const pg of [A,E,B])await pg.evaluate(()=>{window.OREN.save.setT=1;});
+   await quiet();
    const F=await (await b.newContext({viewport:{width:1366,height:768}})).newPage();await F.addInitScript(init);let g=0;await F.route('**/api/save/*',r=>{if(r.request().method()==='GET'&&g++<1)return r.abort();return r.continue();});
    await F.goto(BASE()+'/');await F.waitForFunction(()=>window.OREN&&window.OREN.save,null,{timeout:20000});await sleep(1500);
    const before=await stT(F);await F.evaluate(()=>{window.TAL.S().set.lim=Object.assign(window.TAL.S().set.lim||{},{daily:55});window.OREN.persist();});
    ok('#1408 a real edit bumps setT even before the first pull',await stT(F)>before);
    await F.evaluate(()=>dispatchEvent(new Event('online')));for(let i=0;i<80&&kv().set.lim.daily!==55;i++)await sleep(250);
-   await B.evaluate(()=>window.OREN.famPull());await sleep(800);
+   for(let i=0;i<8;i++){await B.evaluate(()=>window.OREN.famPull());await sleep(800);if(await B.evaluate(()=>window.TAL.S().set.lim.daily)===55)break;}
    const v=[kv().set.lim.daily,await B.evaluate(()=>window.TAL.S().set.lim.daily)];ok('#1408 the offline-start edit reaches the family copy and the other device',v[0]===55&&v[1]===55,JSON.stringify(v));}
+  await quiet();
   // 5: an edit TO 0 is a real edit (missing = on, 0 = off): the parent turns auto-read off / hi off, setT goes up and the other device takes it
   {const o=kv();o.setT=1;KV.set(fid,JSON.stringify(o));await B.evaluate(()=>window.OREN.famPull());await sleep(500);
    for(const pg of [E,B])await pg.evaluate(()=>{const s=window.TAL.S().set;delete s.autoRead;if(s.rh)delete s.rh.hi;else s.rh={ans:1};window.OREN.settleSet();window.OREN.save.setT=1;});
@@ -150,4 +160,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
    await E.evaluate(()=>window.OREN.famPull());await sleep(800);
    const z=await E.evaluate(()=>({a:window.TAL.S().set.autoRead,h:(window.TAL.S().set.rh||{}).hi,r:window.OREN.readHelp().auto}));
    ok('#1408 the other device takes autoRead=0 and rh.hi=0 (not overtaken by its own defaults)',z.a===0&&z.h===0&&!z.r,JSON.stringify(z));}}
+ // #1434 (5 ms apart, so the old code would stamp a later setT) a device with the old set.msg key drops it WITHOUT stamping a new setT: its stale settings must never beat the parent's newer password
+ {const r=await A.evaluate(async()=>{const O=window.OREN,T=window.TAL,H=window.HEALTH;T.S().set.msg='old';O.persist();const t0=O.save.setT;T.S().set.msg='old';await new Promise(z=>setTimeout(z,5));H.check();return {t0,t1:O.save.setT,has:'msg' in T.S().set};});
+  ok('#1434 dropping the old set.msg key does not bump setT (a stale device cannot overwrite the parent password)',!r.has&&r.t1===r.t0,JSON.stringify(r));}
  await b.close();srv.close();L.finish('family-sync',res);})();

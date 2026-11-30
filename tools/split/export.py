@@ -77,7 +77,7 @@ def fill(game, tree):
     for d, _, fs in os.walk(tree):
         for f in fs:
             s = Path(d) / f; t = Path(game) / s.relative_to(tree)
-            t.parent.mkdir(parents=True, exist_ok=True); t.write_bytes(s.read_bytes())
+            t.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(s, t)   # keeps the file mode (#1369)
 
 def sync(src, game, game_repo=GAME_REPO):
     src, game = Path(src), Path(game)
