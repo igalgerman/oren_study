@@ -85,6 +85,7 @@ print("ok hand park stays")
 
 # ---- merge-OK wait: held for that head, not retried as a temporary error; no review/test while held ----
 e = r.MergeOkWaiting("PR #1157 waits for the owner's merge-OK (head aaaaaaa)", pr=1157, sha="a" * 40, issues=[906])
+r.MERGE_OK_POST = lambda *a, **k: None
 assert r.merge_ok_hold(906, e)
 gate = {"st": "closed"}
 look = lambda n: {"pr": 1157, "mergeable": "MERGEABLE", "verdict": "VERDICT: PASS", "sha": "a" * 40, "test": "TEST: PASS"}

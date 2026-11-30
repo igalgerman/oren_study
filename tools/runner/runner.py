@@ -540,6 +540,22 @@ def checks_green(checks):
     """Pure (#904): `gh pr checks --json name,bucket` -> True when there are checks and every one passed (or was skipped)."""
     return bool(checks) and all((c.get("bucket") or "") in ("pass", "skipping") for c in checks)
 
+def merge_ok_post_if_green(pr, sha, issues, title="", log=None):
+    """#1349: with green checks post the merge-OK question for this head (owner_q.post de-dups: once per head). Called when the wait starts
+    AND on every pass while the head is held, so checks that turn green later still get their question. Never raises (a failed read = no post now)."""
+    import merge_ok
+    try:
+        checks = json.loads(gh("pr", "checks", str(pr), "--json", "name,bucket", log=log)[1] or "[]")
+        if not checks_green(checks): return False
+        if not title:
+            title = json.loads(gh("pr", "view", str(pr), "--json", "title", log=log)[1] or "{}").get("title") or ""
+        cs = json.loads(gh("pr", "view", str(pr), "--json", "comments", log=log)[1] or "{}").get("comments", [])
+    except (ValueError, AttributeError, TypeError): return False
+    verdict = remote.verdict_from([c.get("body", "") for c in trust.only(cs)])[0] or "VERDICT: PASS"
+    merge_ok.ensure_item(pr, issues, sha, title, verdict, REPO)
+    return True
+MERGE_OK_POST = merge_ok_post_if_green     # tests swap in a fake (#1349)
+
 def merge_ok_wait(pr, sha, log=None):
     """#904: Tier R PR (labels no-automerge / owner-merge) whose owner merge-OK for the reviewed head `sha` is not open yet: with green
     checks, post ONE owner-card item (merge-ok; the review PASS is a precondition of calling ci_integrate at all), then raise MergeOkWaiting
@@ -553,14 +569,7 @@ def merge_ok_wait(pr, sha, log=None):
     st = MERGE_OK(pr, sha, issues)
     if st == "open": return
     if st == "error": raise MergeOkWaiting("cannot read the owner gate of PR #%s (merge-OK)" % pr, pr=pr, sha=sha, issues=issues, unreadable=True)
-    try: checks = json.loads(gh("pr", "checks", str(pr), "--json", "name,bucket", log=log)[1] or "[]")
-    except ValueError: checks = []
-    if checks_green(checks):
-        try:
-            cs = json.loads(gh("pr", "view", str(pr), "--json", "comments", log=log)[1] or "{}").get("comments", [])
-        except ValueError: cs = []
-        verdict = remote.verdict_from([c.get("body", "") for c in trust.only(cs)])[0] or "VERDICT: PASS"
-        merge_ok.ensure_item(pr, issues, sha, d.get("title") or "", verdict, REPO)
+    MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
     raise MergeOkWaiting(f"PR #{pr} waits for the owner's merge-OK (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
 
 def needs_branch_update(mergeable):
@@ -1700,7 +1709,9 @@ def held_merge_ok(n, info, gate=None):
     except (OSError, ValueError): return False
     if not info or info.get("sha") != h.get("sha"): f.unlink(missing_ok=True); return False
     st = (gate or MERGE_OK)(h.get("pr"), h.get("sha"), h.get("issues") or [n])
-    if st == "closed": return True
+    if st == "closed":
+        MERGE_OK_POST(h.get("pr"), h.get("sha"), h.get("issues") or [n])     # #1349: checks that turned green after the hold started
+        return True
     if st == "open": f.unlink(missing_ok=True)
     return False
 
