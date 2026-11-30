@@ -1332,7 +1332,11 @@ function famRef(id){const url='/api/save/'+id;return {
        the server's value, so its own saves never hide the "no update since" line (#612 review); keepalive only while the page hides (#612: the
        browser allows 64 KB of keepalive requests at once, shared with the event log, so an everyday save could fail at random) */
     FAM.last=Date.now();body.upT=kidHere()?FAM.last:upT;if(!body.upT)delete body.upT;const bs=JSON.stringify(body);let r;try{r=await famFetch(url,{method:'PUT',headers:{'content-type':'application/json'},body:bs,keepalive:FAM.hide&&bs.length<60000});}catch(e){const x=new Error(e&&e.message||'network');x.why=syncWhy(0);diagLog('PUT /api/save',0,x.message);throw x;}
-    if(!r.ok){let j=null;try{j=await r.json();}catch(e){}const x=new Error('http '+r.status+(j&&j.error?' '+j.error:''));x.why=syncWhy(r.status,j);diagLog('PUT /api/save',r.status,x.message+(j&&j.why?': '+j.why:''));throw x;}diagLog('PUT /api/save',r.status,'');}};}
+    if(!r.ok){let j=null;try{j=await r.json();}catch(e){}const x=new Error('http '+r.status+(j&&j.error?' '+j.error:''));x.why=syncWhy(r.status,j);diagLog('PUT /api/save',r.status,x.message+(j&&j.why?': '+j.why:''));throw x;}diagLog('PUT /api/save',r.status,'');famVerify();}};}
+/* #1433: two devices that upload at the same moment both read the same old family copy and the older upload can land last (last write wins), so the
+   newer parent setting is gone and nothing uploads it again. A few seconds after an upload the copy is read again: an older setT means ours is newer, so it is
+   uploaded again (a newer setT is the other device's: the normal pull takes it). */
+function famVerify(){clearTimeout(FAM.vt);FAM.vt=setTimeout(async()=>{if(!FAM.on||kidSave||cloud.busy)return;try{const r=await famFetch('/api/save/'+FAM.id,{cache:'no-store'});if(!r.ok)return;const j=await r.json();const c=+(j&&j.setT)||0,m=+save.setT||0;if(c<m)await famNow();}catch(e){}},window.__famVerify!=null?window.__famVerify:5000);}
 /* sync diagnostics (#129): a short rolling log of save attempts on this device (time, endpoint, status, retry, error);
    when all retries fail it is sent once (with a snapshot of the visible screen) to /api/diag for the orchestrator */
 const DIAG={k:'oren4-diag',sent:0};
