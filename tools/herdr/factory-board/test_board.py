@@ -159,32 +159,49 @@ class T(unittest.TestCase):
             self.assertEqual(stale, [{"name": "main", "kind": "infra", "issues": None, "prs": None}, {"name": "toy", "kind": "game", "issues": None, "prs": None}])
         finally: os.environ.pop("PROJECTS_TOML", None)
     def test_projects_split_one_repo_by_label(self):
-        """#1233 owner round: game and infra share ONE repo today, so the counts are split by label (the registry's `labels`, plus `core` / `game` like
-        repos.route), a PR by its own labels or by its issue's (lane/<n>, `Fixes #n`), and the separate game repo's PRs are all game. Nothing is lost or counted twice."""
+        """#1233 owner round: game and infra share ONE repo today, so the counts are split by label like the #1228 split and repos.route: game only with
+        `core` or `game`, everything else infra. `pack` is a lane label (on tools-only issues too), so it never counts as game, even though the registry
+        lists it as the game project's `labels`. A PR goes by its own side label (core / game / infra), else by its issue's (lane/<n>, `Fixes #n`);
+        the separate game repo's PRs are all game. Nothing is lost or counted twice."""
         reg = Path(tempfile.mkdtemp()) / "projects.toml"
         reg.write_text('default = "infra"\n[project.game]\nrepo = "o/r"\nkind = "game"\nlabels = ["pack"]\n[project.infra]\nrepo = "o/r"\nkind = "infra"\nlabels = []\n', encoding="utf-8")
         os.environ["PROJECTS_TOML"] = str(reg)
         try:
             lab = lambda *n: [{"name": x} for x in n]
-            gh = {"ts": NOW, "open_complete": True, "open": [{"number": 1, "labels": lab("pack")}, {"number": 2, "labels": lab("core", "P1")}, {"number": 3, "labels": lab("bug")}, {"number": 4, "labels": []}, {"number": 5, "labels": lab("pack")}],
-                  "closed": [{"number": 9, "labels": lab("pack")}], "open_prs": 99,
-                  "prs": [{"number": 10, "state": "OPEN", "labels": lab("pack"), "headRefName": "x"},               # own label -> game
-                          {"number": 11, "state": "OPEN", "labels": [], "headRefName": "lane/2"},                  # issue 2 is core -> game
+            gh = {"ts": NOW, "open_complete": True,
+                  "open": [{"number": 1, "labels": lab("pack")},                       # a tools-only lane issue -> infra
+                           {"number": 2, "labels": lab("core", "P1")},                 # core -> game
+                           {"number": 3, "labels": lab("bug")}, {"number": 4, "labels": []},   # no side label -> infra
+                           {"number": 5, "labels": lab("pack", "game")},               # game -> game
+                           {"number": 6, "labels": lab("pack", "infra")}],             # infra -> infra
+                  "closed": [{"number": 9, "labels": lab("core")}], "open_prs": 99,
+                  "prs": [{"number": 10, "state": "OPEN", "labels": lab("pack"), "headRefName": "lane/1"},   # pack is no side label; issue 1 is infra -> infra
+                          {"number": 11, "state": "OPEN", "labels": [], "headRefName": "lane/2"},            # issue 2 is core -> game
                           {"number": 12, "state": "OPEN", "labels": [], "headRefName": "foo", "body": "Fixes o/r#3"},   # issue 3 -> infra
-                          {"number": 13, "state": "OPEN", "labels": [], "headRefName": "zzz"},                    # unknown issue -> default
-                          {"number": 14, "state": "OPEN", "labels": [], "headRefName": "lane/9"},                 # a closed game issue -> game
-                          {"number": 15, "state": "MERGED", "labels": lab("pack"), "headRefName": "y"}],          # not open: never counted
+                          {"number": 13, "state": "OPEN", "labels": [], "headRefName": "zzz"},               # unknown issue -> infra (default)
+                          {"number": 14, "state": "OPEN", "labels": [], "headRefName": "lane/9"},            # a closed core issue -> game
+                          {"number": 15, "state": "MERGED", "labels": lab("core"), "headRefName": "y"},      # not open: never counted
+                          {"number": 16, "state": "OPEN", "labels": lab("game"), "headRefName": "x"},        # own label game -> game
+                          {"number": 17, "state": "OPEN", "labels": lab("infra"), "headRefName": "lane/2"},  # own side label beats its core issue -> infra
+                          {"number": 18, "state": "OPEN", "labels": lab("pack"), "headRefName": "y"}],       # pack alone, no issue -> infra
                   "game": {"open_prs": 2, "prs": []}}
             rows = {r["name"]: r for r in B.build(mk({"gh_cache.json": gh}), NOW)["projects"]}
-            self.assertEqual((rows["infra"]["issues"], rows["infra"]["prs"]), (2, 2))
-            self.assertEqual((rows["game"]["issues"], rows["game"]["prs"]), (3, 3 + 2))   # three open issues; PRs 10, 11, 14 + the two in the game repo
+            self.assertEqual((rows["infra"]["issues"], rows["infra"]["prs"]), (4, 5))      # issues 1, 3, 4, 6; PRs 10, 12, 13, 17, 18
+            self.assertEqual((rows["game"]["issues"], rows["game"]["prs"]), (2, 3 + 2))    # issues 2, 5; PRs 11, 14, 16 + the two in the game repo
         finally: os.environ.pop("PROJECTS_TOML", None)
-    def test_real_registry_counts_add_up(self):
+    def test_real_registry_pack_is_infra_core_is_game(self):
+        """#1233 review RED 1: with the real projects.toml (game `labels` = pack) and real-shaped labels, a pack-only tools issue and its lane PR count as
+        infra, a core issue and its lane PR as game. The old rule put nearly every issue into game (127 of 131 open issues carry pack/core/game)."""
         lab = lambda *n: [{"name": x} for x in n]
-        gh = {"ts": NOW, "open_complete": True, "open": [{"number": 1, "labels": lab("pack")}, {"number": 2, "labels": lab("infra")}],
-              "prs": [{"number": 7, "state": "OPEN", "labels": lab("pack"), "headRefName": "a"}, {"number": 8, "state": "OPEN", "labels": [], "headRefName": "b"}], "open_prs": 2}
+        gh = {"ts": NOW, "open_complete": True, "open": [{"number": 1, "labels": lab("pack", "P2", "ready-for-agent")}, {"number": 2, "labels": lab("core", "P1")}, {"number": 3, "labels": lab("pack")}],
+              "prs": [{"number": 7, "state": "OPEN", "labels": lab("pack"), "headRefName": "lane/1"}, {"number": 8, "state": "OPEN", "labels": [], "headRefName": "lane/2"},
+                      {"number": 9, "state": "OPEN", "labels": lab("pack"), "headRefName": "lane/3"}], "open_prs": 3}
         rows = {r["name"]: r for r in B.build(mk({"gh_cache.json": gh}), NOW)["projects"]}
-        self.assertEqual([(rows[k]["issues"], rows[k]["prs"]) for k in ("game", "infra")], [(1, 1), (1, 1)])
+        self.assertEqual({k: (rows[k]["issues"], rows[k]["prs"]) for k in ("game", "infra")}, {"game": (1, 1), "infra": (2, 2)})
+        self.assertEqual((sum(r["issues"] for r in rows.values()), sum(r["prs"] for r in rows.values())), (3, 3))   # every open item counted once
+    def test_merge_ok_prefix_matches_the_runner(self):
+        import merge_ok   # #1233 review: board.py keeps its own copy (no runner import in the board writer); it must stay equal to merge_ok.PREFIX
+        self.assertEqual(B.MERGE_OK, merge_ok.PREFIX)
     def test_running_tasks_have_number_title_state_and_link(self):
         """#1233 owner round: the cloud lanes as rows: issue number, title, a state word, a link (the issue, or its PR once there is one)."""
         gh = {"ts": NOW, "open": [{"number": 5, "title": "Make it calm", "url": U + "/issues/5", "labels": []}], "closed": [{"number": 6, "title": "Closed one", "labels": []}],

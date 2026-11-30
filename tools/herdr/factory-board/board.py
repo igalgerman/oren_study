@@ -69,7 +69,7 @@ def _queue(runs, gh, now, base=""):
     nxt = [{"n": n, "title": str(by.get(n, {}).get("title") or ""), "p": _plabel(by.get(n, {})), "url": _url(by.get(n, {}), base, "issues", n)} for n in order[:4]]
     return {"ready": len(order), "next": nxt, "open": len(gh["open"]) if gh and gh.get("open_complete") else None}
 
-MERGE_OK = "אישור מיזוג"   # the first words of every merge-ok question (merge_ok.PREFIX); such a question is Hebrew by design, so it has no English original
+MERGE_OK = "אישור מיזוג"   # the first words of every merge-ok question = merge_ok.PREFIX (test_board.py checks they stay equal; no runner import here); Hebrew by design, no English original
 
 def _window_n(window):
     """The issue number a question window names: '#12', 'issue-12', 'review-12', 'intake-12', 'remote-12' (owner_q.issue_ref); else None."""
@@ -154,42 +154,35 @@ def _issue_of(p):
     m = re.fullmatch(r"lane/(\d+)", p.get("headRefName") or "") or re.search(r"Fixes\s+(?:\S+)?#(\d+)", p.get("body") or "")
     return int(m[1]) if m else None
 
-def _label_sets(allp, default):
-    """[(project, labels)] for the projects that are told apart by label: the registry's `labels`, and a `game` project also by `core` / `game` (the rule of repos.route)."""
-    out = []
-    for name, pr in allp.items():
-        if name == default: continue
-        ls = set(pr.get("labels") or [])
-        if pr.get("kind") == "game": ls |= {"core", "game"}
-        if ls: out.append((name, ls))
-    return out
+GAME_LABELS = {"core", "game"}         # #1228 split / repos.route: an item is game work only with one of these; everything else is infra (the default project)
+SIDE_LABELS = GAME_LABELS | {"infra"}   # a PR's own label that names a side decides; without one its issue's labels decide
 
 def _projects(gh, r=None):
-    """#1233: one row per project the data gives: the default project, then each project that has a source (registry `labels`, or kind 'game').
-    Game and infra share ONE repo today, so an item belongs to a project by its labels; a PR by its own labels or its issue's; PRs of the separate
-    game repo (cache section `game`) are all the game project's. Counts = open issues / open PRs. No cache = None (unknown)."""
+    """#1233: rows: the registry's default project, then its kind='game' project. Game and infra share ONE repo today, so an item is the game
+    project's only with the label `core` or `game` (the #1228 split, repos.route), else the default's. The registry's `labels` (`pack`) are a lane
+    label on nearly every issue, tools-only ones too, so they never pick a project. A PR goes by its own side label (core / game / infra), else by
+    its issue's labels (closingIssuesReferences, lane/<n>, `Fixes #n`); PRs of the separate game repo (cache section `game`) are all game.
+    Counts = open issues / open PRs. No cache = None (unknown); any other project has no source, so no row."""
     r = r or _registry()
     if not r: return None
     reg, allp = r
     d = reg.get("default")
     if d not in allp: return None
-    sets = _label_sets(allp, d)
-    match = lambda names: next((n for n, ls in sets if names & ls), None)
+    game = next((n for n, pr in allp.items() if n != d and pr.get("kind") == "game"), None)
     rows = [{"name": d, "kind": allp[d].get("kind", ""), "issues": None, "prs": None}]
-    for name, pr in allp.items():
-        if name != d and (pr.get("labels") or pr.get("kind") == "game"): rows.append({"name": name, "kind": pr.get("kind", ""), "issues": None, "prs": None})
+    if game: rows.append({"name": game, "kind": "game", "issues": None, "prs": None})
     if gh is None: return rows
     by, cnt = _by_number(gh), {x["name"]: x for x in rows}
+    side = lambda names: game if game and names & GAME_LABELS else d
     for x in rows:
         x["issues"] = 0 if isinstance(gh.get("open"), list) else None
         x["prs"] = 0
     for i in gh.get("open") or []:
-        cnt[match(_names(i)) or d]["issues"] += 1
+        cnt[side(_names(i))]["issues"] += 1
     for p in gh.get("prs") or []:
         if str(p.get("state", "")).upper() != "OPEN": continue
-        n = _issue_of(p)
-        cnt[match(_names(p)) or (match(_names(by[n])) if n in by else None) or d]["prs"] += 1
-    game = next((n for n, _ in sets if allp[n].get("kind") == "game"), None)
+        own, n = _names(p), _issue_of(p)
+        cnt[side(own if own & SIDE_LABELS or n not in by else _names(by[n]))]["prs"] += 1
     if game and isinstance(gh.get("game"), dict) and isinstance(gh["game"].get("open_prs"), int): cnt[game]["prs"] += gh["game"]["open_prs"]
     return rows
 

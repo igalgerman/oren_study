@@ -239,7 +239,8 @@ t('PRs, ready issues, questions and agents are links; a bad or missing url is no
   assert.equal(ag.find(a => a.name === 'worker #101').title, 'Calm the board', 'a cloud agent says what it works on')
   assert.equal(ag.find(a => a.name === 'tab-x').url, null, 'a local terminal title with no issue number is not a link')
   const named = (name) => fold(L(full, [{ pane_name: name, status: 'working' }]), 'agents').body.find(b => b.kind === 'agent' && b.where === 'this PC').url
-  for (const [name, n] of [['issue-12', 12], ['remote-31', 31], ['review-9', 9], ['worker #44', 44], ['#7 fix', 7]]) assert.equal(named(name), `https://github.com/o/r/issues/${n}`, name)
+  for (const [name, n] of [['issue-12', 12], ['remote-31', 31], ['review-9', 9], ['worker #44', 44], ['#7 fix', 7], ['lane/8', 8]]) assert.equal(named(name), `https://github.com/o/r/issues/${n}`, name)
+  for (const name of ['plane 7', 'v2issue 3', 'issue-12x']) assert.equal(named(name), null, `${name}: a word that only contains a lane / issue word is not a link (#1233 review)`)
   assert.equal(L({ ...full, repo_url: '' }) && fold(L({ ...full, repo_url: '' }, [{ pane_name: 'issue-12', status: 'idle' }]), 'agents').body.find(b => b.where === 'this PC').url, null, 'no repo url: no link')
   const bad = fold(L({ ...full, prs: [{ n: 1, why: 'review', title: 't', url: 'javascript:alert(1)' }, { n: 2, why: 'review', title: 't' }] }), 'work').body.filter(b => b.kind === 'pr')
   assert.deepEqual(bad.map(b => b.url), [null, null]); assert.equal(fold(L({ ...full, owner_qs: [{ text: 'q', window: '#1', url: 'http://x' }] }), 'needs').body.find(b => b.kind === 'question').url, null)

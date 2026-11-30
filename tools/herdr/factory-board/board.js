@@ -56,8 +56,9 @@ function agentName(a) {
 }
 const count = (n, one, many) => n == null ? unk(`no ${one} data`) : seg(pl(n, one, many), n === 0 ? 'dim' : 'plain')
 
-// a local terminal named for an issue (issue-12, remote-31, review-9, worker #44, #7 fix) links to that issue; any other name is not a link
-const NAMED_ISSUE = /(?:issue|review|intake|remote|worker|lane)[-\/ #]*(\d+)|#(\d+)/i
+// a local terminal named for an issue (issue-12, remote-31, review-9, worker #44, #7 fix) links to that issue; any other name is not a link.
+// Word boundaries (#1233 review): 'plane 7' or 'v2issue 3' is not a lane / issue name, and 'issue-12x' names no number
+const NAMED_ISSUE = /\b(?:issue|review|intake|remote|worker|lane)[-\/ #]*(\d+)\b|#(\d+)\b/i
 // -- the agents: herdr's live list + one row per cloud lane (titles and links from the board's `running`). null = unknown (no guess)
 function agentRows(agents, lanes, b) {
   if (!Array.isArray(agents) || lanes == null) return null
