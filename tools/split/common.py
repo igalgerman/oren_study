@@ -12,7 +12,8 @@ GAME_DIRS = ("oren2",)                                   # the game folder ...
 EXCLUDE = ("oren2/docs", "oren2/node_modules", "oren2/tests/.tmp")   # ... without its docs/ and build leftovers
 GAME_FILES = (".github/workflows/tests.yml", ".github/workflows/deploy.yml", ".github/workflows/preview.yml",   # the three game workflows
               "GLOSSARY.md", ".gitattributes",
-              ".claude/settings.json", ".claude/hooks/guard.py")       # the session settings + guard hook of #800
+              ".claude/settings.json", ".claude/hooks/guard.py",       # the session settings + guard hook of #800
+              "oren2/docs/story-mixer.md", "oren2/docs/voice-map.md")  # #1369: two docs that game tests read (day-path, voice-stats); the rest of docs/ stays in INFRA
 GAME_CLAUDE_SRC = "tools/split/game_CLAUDE.md"           # INFRA path of the game CLAUDE.md; it is `CLAUDE.md` in GAME
 GAME_CLAUDE_DST = "CLAUDE.md"
 # GAME-only paths: after the flip a NEW INFRA PR may not change them (they belong in GAME) (#814, runner.merge_block)
@@ -28,8 +29,9 @@ def norm(p):
 
 def is_game_path(p, dirs=GAME_DIRS, files=GAME_FILES, exclude=EXCLUDE):
     p = norm(p)
+    if p in files: return True                           # an explicitly listed file wins over an excluded folder
     if any(_under(p, e) for e in exclude): return False
-    return p in files or any(_under(p, d) for d in dirs)
+    return any(_under(p, d) for d in dirs)
 
 def is_game_only(p):
     return is_game_path(p, GAME_ONLY_DIRS, GAME_ONLY_FILES, GAME_ONLY_EXCLUDE)
