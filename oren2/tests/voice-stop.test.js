@@ -100,6 +100,6 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    return {n:L.length,uniq:S.size,digits:L.map(window.__fullSpell).filter(t=>/\d/.test(t)).slice(0,3),miss:miss.slice(0,3)};});
  ok('#402 math sentence set: hundreds of sentences, no duplicates',ms.n>=500&&ms.uniq===ms.n,ms.n+' / '+ms.uniq);
  ok('#402 math sentence set: numbers said as words (no digits in the spoken text)',!ms.digits.length,JSON.stringify(ms.digits));
- ok('#402 math sentence set: covers every question of a small unit (add to 10, table of 4)',!ms.miss.length,JSON.stringify(ms.miss));
+ ok('#402 math sentence set: covers every question of a small unit (add to 10, table of 5)',!ms.miss.length,JSON.stringify(ms.miss));
  ok('#402 pregen adds the math sentence set (after the random-question filter)',/const MATH = \[\.\.\.MATHS\.values\(\)\]\.filter\(x => !SAID\.has\(idOf\(x\)\) \|\| RANDOM\.test\(txt\(x\)\)\)/.test(pg)&&/RANDOM\.test\(txt\(x\)\) \|\| MATHS\.has\(idOf\(x\)\)/.test(pg)&&/mathSpeechList\(\)/.test(pg));
  ok('no errors',!errs.length,errs.join('|'));await b.close();L.finish('voice-stop',res);})();

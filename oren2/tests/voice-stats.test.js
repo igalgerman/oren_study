@@ -364,6 +364,8 @@ const INIT = () => {
   ok('#396 checker: a planted direct call in a .js file fails', planted.hits.length === 1 && planted.hits[0].startsWith('x.js:2'), planted.hits.join(' | '));
   const core2 = VS.scan({ 'index.html': src['index.html'].replace('function say(', 'function sneak(){window.speechSynthesis.speak(0);}\nfunction say(') });
   ok('#396 checker: a planted call in the core of index.html fails', core2.hits.length === 1, core2.hits.join(' | '));
+  const brk = VS.scan({ 'b.js': "window['speechSynthesis']['speak'](u);" });
+  ok('#396 checker: bracket access speechSynthesis[\'speak\'](...) fails', brk.hits.length === 1, brk.hits.join(' | '));
   const fine = VS.scan({ 'y.js': 'speechSynthesis.cancel();speechSynthesis.getVoices();const s=speechSynthesis.speaking;const o=ss.speak.bind(ss);TTS.ns.speak(t,{});' });
   ok('#396 checker: cancel / getVoices / speaking / .speak.bind / the Claude voice are allowed', fine.hits.length === 0, fine.hits.join(' | '));
   // #397 all speech goes through the queue: nothing outside it starts a voice (Google audio, browser voice, Claude voice)
