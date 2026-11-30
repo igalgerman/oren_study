@@ -339,7 +339,7 @@ function readRC(back){const th=TH();th.rcR=th.rcR||[];let lv=C.level(th,'rc');le
       const INSTR='קְרָא אֶת הַסִּפּוּר וּבְחַר תְּשׁוּבָה';const addSay=()=>{O.sayNow=T.plainHe(pick.P.t+' '+q.text);};O.sayNow=T.plainHe(INSTR);
       /* the question is not a .qq, so it gets no second 🔊 */
       const qq=h('div','rcqq',T.nikudText(q.text,q.textP,true));card.append(ps,qq);if(lv<=2)addSay();wrap.appendChild(card);
-      if(!qi)setTimeout(()=>{if(wrap.isConnected)O.say(INSTR);},D(400));
+      if(!qi)O.later(D(400),()=>{if(wrap.isConnected)O.say(INSTR);},'q');
       const row=h('div','chs n'+q.opts.length);q.opts.forEach((op,k)=>{const b=h('button','chb '+optCls(op),optHTML(op));b.onclick=()=>pickA(k,b);row.appendChild(b);});wrap.appendChild(row);
       const done=ok=>{if(!first)return;first=false;const ch=C.answer(TH(),'rc',ok);hit('rc',ok);if(nk||ch.nk)hit('nk',ok);O.persist();if(ch.lv===1)O.floatText(card,'🎉 עָלִיתָ שָׁלָב!');else if(ch.nk===1)O.floatText(card,'🎉 קוֹרֵא גַּם בְּלִי נִקּוּד!');};
       /* #54 one help button: clue (elimination), then the answer (the question ends like after two mistakes) */
