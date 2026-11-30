@@ -20,3 +20,4 @@
 - no-automerge / owner-merge: do not remove labels. Do not edit .runs/owner_q.json or governor state by hand.
 - Never write the kid's real name in code or GitHub text. A permission denial is never worked around.
 - Executor TASK 68: any code change for #1300 comes to the orchestrator as an issue.
+- 05:55: owner set DEPLOY_ENABLED=1 (verified), to-do closed, preview rerun, cloud re-review of PR #1235 started (session in window remote-815). On VERDICT PASS + TEST (T3): ask the merge-OK on the final head (owner_q, --gates 815), merge with merge.py.
