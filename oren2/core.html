@@ -1320,7 +1320,7 @@ function oldFamId(){let o=null;try{o=localStorage.getItem('oren4-family');}catch
 function famRef(id){const url='/api/save/'+id;return {
   get:async()=>{const r=await famFetch(url,{cache:'no-store'});if(r.status===404)return {exists:false};if(!r.ok)throw new Error('http '+r.status);const sf=+r.headers.get('x-sync-fail')||0;const d=await r.json();return {exists:true,data:()=>d,sf};},
   set:async body=>{const GAP=window.__famGap!=null?window.__famGap:25000;if(Date.now()-FAM.last<GAP&&!FAM.force){cloud.dirty=true;clearTimeout(FAM.tm);FAM.tm=setTimeout(()=>{FAM.force=true;cloudFlush().finally(()=>{FAM.force=false;});},GAP-(Date.now()-FAM.last));return 'later';}
-    let upT=FAM.upT;try{const cur=await famFetch(url,{cache:'no-store'});if(cur.ok){const cj=await cur.json();upT=+(cj&&cj.upT)||0;mergeIn(cj);body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;}}catch(e){}
+    let upT=FAM.upT;try{const cur=await famFetch(url,{cache:'no-store'});if(cur.ok){const cj=await cur.json();upT=+(cj&&cj.upT)||0;mergeIn(cj);famKeep();body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;}}catch(e){}
     /* upT: when the kid's device last uploaded (the panel compares it with the newest failure); another device (the parent's phone) keeps
        the server's value, so its own saves never hide the "no update since" line (#612 review); keepalive only while the page hides (#612: the
        browser allows 64 KB of keepalive requests at once, shared with the event log, so an everyday save could fail at random) */
@@ -1341,7 +1341,10 @@ async function diagSend(retry){if(DIAG.sent||!FAM.on||kidSave)return;DIAG.sent=1
     const e=(save.iss||[]).find(x=>x.d===today()&&x.k==='sync');if(e){e.r=1;try{localStorage.setItem(KEY,JSON.stringify(save));}catch(x){}}}catch(e){if(!retry)setTimeout(()=>{DIAG.sent=0;diagSend(1);},60000);}}
 /* the parent changed the time limit: send it now, not after the 25 s save delay (#34) */
 async function famNow(){if(!FAM.on||kidSave)return;cloud.dirty=true;cloud.next=0;FAM.force=true;try{await cloudFlush();}finally{FAM.force=false;}}
-async function famPull(){if(!FAM.on||kidSave)return;try{const snap=await cloud.ref.get();if(snap.exists){FAM.sf=snap.sf||0;FAM.upT=+snap.data().upT||0;const before=JSON.stringify([save.set,save.gems,save.time]);mergeIn(snap.data());updateGems();if(before!==JSON.stringify([save.set,save.gems,save.time]))emit('synced');}}catch(e){}}
+/* #683: a merge from the family copy (a pull, or the merge before an upload) changed memory only; the browser copy is written too, so a delete
+   on another device (the words from his life) leaves nothing behind here. Not in the parent's sandbox (save is the sandbox copy then). */
+function famKeep(){if(kidSave)return;try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}}
+async function famPull(){if(!FAM.on||kidSave)return;try{const snap=await cloud.ref.get();if(snap.exists){FAM.sf=snap.sf||0;FAM.upT=+snap.data().upT||0;const before=JSON.stringify([save.set,save.gems,save.time]);mergeIn(snap.data());updateGems();if(before!==JSON.stringify([save.set,save.gems,save.time])){famKeep();emit('synced');}}}catch(e){}}
 async function cloudInit(){
   try{for(let i=0;i<40&&!window.__site&&!(window.claude&&window.claude.use);i++)await new Promise(r=>setTimeout(r,100));
     if(!window.claude||!window.claude.use){if(!/^https?:$/.test(location.protocol)||window.__noFamily)return;
