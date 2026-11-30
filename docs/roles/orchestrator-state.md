@@ -4,7 +4,7 @@
 week 23%) — read first
 - Owner moved the old CLAUDE_CODE_OAUTH_TOKEN aside and restarts the PC. Check (do not print values) that new herdr terminals no longer inherit it.
 - Runner NOT frozen. recover.py at logon reopens control tabs. After restart: `hc ls` must show watchdog and weekwatch (missing weekwatch = hc run --bg --name weekwatch --cwd C:\work\Oren_study C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/runner/.runs/week_watch.py). The lanes window starts by itself with a runner pass.
-- OPEN: executor TASK 75 (board reinstall + on-screen check, #1233); TASK 77 measurement needs a NEW baseline (week % and time) AFTER the restart, old baseline 06:04/24% is void. The relogin refresh script was stopped (restart replaces it): send TASK 75 and 77 to the executor yourself.
+- OPEN: executor TASK 75 (board reinstall + on-screen check, #1233); TASK 77 measurement needs a NEW baseline (week % and time) AFTER the restart, old baseline 06:04/24% is void. The relogin script refreshed the executor (06:1x) and sent it TASK 76/75/77, then was stopped (inspector and orchestrator not refreshed; the restart does it). Ask the executor what is still open before resending.
 - Check runs after restart: #1329 (run-1329), #669 (cloud), #815 PR #1235 re-review/TEST then merge-OK.
 
 ## UNFROZEN 30 Nov 06:04 (owner "yes", after signing in again: planTier max_20x)
