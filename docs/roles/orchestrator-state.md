@@ -1,5 +1,12 @@
 # orchestrator state (rolling handoff, #923)
 
+## PC RESTART (saved 2026-11-30 06:11, week 24%
+week 23%) — read first
+- Owner moved the old CLAUDE_CODE_OAUTH_TOKEN aside and restarts the PC. Check (do not print values) that new herdr terminals no longer inherit it.
+- Runner NOT frozen. recover.py at logon reopens control tabs. After restart: `hc ls` must show watchdog and weekwatch (missing weekwatch = hc run --bg --name weekwatch --cwd C:\work\Oren_study C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/runner/.runs/week_watch.py). The lanes window starts by itself with a runner pass.
+- OPEN: executor TASK 75 (board reinstall + on-screen check, #1233); TASK 77 measurement needs a NEW baseline (week % and time) AFTER the restart, old baseline 06:04/24% is void. The relogin refresh script was stopped (restart replaces it): send TASK 75 and 77 to the executor yourself.
+- Check runs after restart: #1329 (run-1329), #669 (cloud), #815 PR #1235 re-review/TEST then merge-OK.
+
 ## UNFROZEN 30 Nov 06:04 (owner "yes", after signing in again: planTier max_20x)
 - 1 lane, ceiling 37% until Tue 05:30; weekwatch + lanes windows running; owner_hold removed, recover.py restored. "We need to work during the measurement."
 - MEASUREMENT baseline: 06:04 Israel, week 24%. Measure over >= 4 week points: work per 1% vs the old 5x week (method reports/executor-71.md); executor does it, cheap.
