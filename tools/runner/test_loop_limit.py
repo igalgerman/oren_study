@@ -97,6 +97,19 @@ moved = lambda n: {**look(n), "sha": "b" * 40, "verdict": ""}
 assert [c["number"] for c in r.open_pr_resumes([I(906, ["ready-for-agent"])], moved, gate=g)] == [906]   # head moved: a new run
 r.merge_ok_hold(906, e); r.take_resume(906); r.take_resume_verdict(906); gate["st"] = "open"
 assert [c["number"] for c in r.open_pr_resumes([I(906, ["ready-for-agent"])], look, gate=g)] == [906]    # the owner tapped: merge
+# ---- #1355: a held head takes no slot in pass_choice: the next ready issue starts in its place ----
+r.merge_ok_hold(906, e); gate["st"] = "closed"
+held = r.held_refuse(g, look)
+assert held(906) and not held(907), "held head is refused, another issue is not"
+gate["st"] = "open"
+assert not held(906), "open gate: picked up as today"
+r.merge_ok_hold(906, e); gate["st"] = "closed"
+assert not r.held_refuse(g, moved)(906), "head moved: picked up as today"
+r.merge_ok_hold(906, e); gate["st"] = "closed"
+_pool = [{"number": n, "labels": ["ready-for-agent", "pack"], "createdAt": str(n), "body": "## Acceptance\n- x", "title": "t"} for n in (906, 907)]
+_pc = lambda refuse: [c["number"] for c, _ in r.pass_choice(_pool, 0, 1, {"lanes": 1, "stop": False, "week_pct": None, "limit_hit": False}, 0, lambda n: False, where=lambda n: "remote", refuse=refuse)]
+assert _pc(r.held_refuse(g, look)) == [907], "the free slot goes to the next ready issue"
+print("ok held head takes no slot")
 unread = r.MergeOkWaiting("cannot read the owner gate of PR #1157 (merge-OK)", pr=1157, sha="a" * 40, issues=[906], unreadable=True)
 assert not r.merge_ok_hold(907, unread) and r.is_transient(unread)   # unreadable: the old retry
 print("ok merge-OK hold")
