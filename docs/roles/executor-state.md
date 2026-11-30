@@ -1,4 +1,4 @@
-# Executor state (handoff, 30 Nov 2026, 00:24)
+# Executor state (handoff, 2026-11-30 04:25)
 
 ## Rules in force
 - Role file: docs/roles/EXECUTOR.md. ONE PR PATH: no PRs, branches or pushes by the executor; code goes to the orchestrator as issues.
@@ -10,6 +10,7 @@
 - Usage alarm 29 Nov evening (orchestrator): sub-agents over the daily limit, runner frozen, week over limit. Start no new sub-agent unless a task needs it.
 
 ## Nothing running (no sub-agents, no timers)
+- Restarted from the handoff after 00:24; no new TASK arrived since.
 
 ## Done 29 Nov
 - TASK 60-66 done earlier (see queue log).
