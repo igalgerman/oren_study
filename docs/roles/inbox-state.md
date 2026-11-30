@@ -2,7 +2,8 @@
 
 Neutral public text only: issue and PR numbers, short decisions, no copies of issue text, no play data, no names. Private notes go to `~/.oren/roles/<role>-private.md`. At most `handoff_max_lines` (80) lines.
 
-## Now (2026-11-30 23:22)
+## Now (2026-11-30, retro)
+- Retro #1449 triaged: filed #1472-#1476; covered by #1448, #1331, #715. Orchestrator told.
 - HANDOFF NOW received: saved. Nothing started after it.
 - Owner question 20cdd5a5e906 (where the API-credit checker runs, #1460): push failed here; the orchestrator was told.
 - Idle, nothing in progress or pending.
