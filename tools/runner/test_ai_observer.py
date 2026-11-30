@@ -196,9 +196,11 @@ assert len(starts) == 1 and starts[0]["name"] == "cloud-observer" and starts[0][
 assert "cloud-tasks.md" in starts[0]["task"] and "AI observer" in starts[0]["task"] and A.FALLBACK_MARK in starts[0]["task"]
 assert posts == []                                                                # not silent 3 h yet
 A.relay(told.append, lambda s: None, t0 + 30 * 60, gh=NOISSUE, api=API([]))
-assert len(starts) == 1                                                           # once an hour, not every relay
+assert len(starts) == 1                                                           # once per period, not every relay
 A.relay(told.append, lambda s: None, t0 + 3600, gh=NOISSUE, api=API([]))
-assert len(starts) == 2                                                           # the next hour: again
+assert len(starts) == 1                                                           # #1331: not an hour later
+A.relay(told.append, lambda s: None, t0 + 3 * 3600, gh=NOISSUE, api=API([]))
+assert len(starts) == 2                                                           # the next period (3 h): again
 A.relay(told.append, lambda s: None, t0 + 5 * 3600, gh=NOISSUE, api=API([]))
 assert len(posts) == 1 and posts[0][1].startswith("QUESTION: cloud AI observer silent since "), posts
 assert "log in again (/login) or check claude.ai/code -> Scheduled" in posts[0][1]
@@ -245,6 +247,13 @@ assert not A.fallback(t0, lambda s: None) and len(starts) == n0                 
 A.save_state({"cloud_seen": iso(t0 - 190 * 60), "trigger_seen": iso(t0 - 190 * 60), "relay_since": t0 - 10**6, "relay_at": 0})
 told190 = []; A.relay(told190.append, lambda s: None, t0, gh=NOISSUE, api=API([]))
 assert not any("silent" in x for x in told190), told190
+# #1331: the PC backup starts at most once per period (3 h) while the trigger stays silent: relay every 5 min for 10 h
+A.STATE = tmp / "ai_observer.1331.json"; starts.clear(); A.LAUNCH = LAUNCH()
+assert A.FALLBACK_MIN == A.PERIOD_H * 60, A.FALLBACK_MIN
+A.save_state({"trigger_seen": iso(t0 - 6 * 3600), "relay_since": t0 - 10**6})
+for k in range(0, 10 * 12 + 1): A.relay(told.append, lambda s: None, t0 + k * A.RELAY_MIN * 60, gh=NOISSUE, api=API([]))
+assert len(starts) == 4, f"{len(starts)} backup starts in 10 h (want one per 3 h = 4)"   # at 0, 3, 6, 9 h
+print("ok #1331 PC backup once per period")
 print("ok #1265 3-hourly period")
 print("ok #689 fallback runs again when the trigger is silent")
 # a failed cloud start is retried at the next relay (not an hour later)
