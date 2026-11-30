@@ -1,6 +1,7 @@
 # orchestrator state (rolling handoff, #923)
 
 ## Current (2026-11-30 09:35) read this first
+- ~13:06: #1341 / PR 1394 merged (tester T3 posted 11:58). Orchestrator refresh started. New: intake-1400 window (voice end event bug).
 - LATEST: #1395 merged. #1341 tester retried once (run-1341); if no TEST line again: park, investigate tester. Orchestrator >150k: refresh after run-1341 ends (it is a child window of the old orchestrator). weekwatch now started detached. Executor over 150k, busy.
 - 11:30: #1395 express running (owner "yes fix it"). Owner keeps 1 lane unless they say. Inspector given a summary of the owner chat.
 - 11:25: owner said keep for both PR #1367 and #1391 (merged without OK); no owner question open from me. #1390 merged; manual removed from the held issues.
