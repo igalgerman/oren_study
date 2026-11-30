@@ -4,6 +4,10 @@ import fakegh; fakegh.install()                       # #1161: never the real gh
 import json, re
 from pathlib import Path
 from types import SimpleNamespace as NS
+try: import claude_agent_sdk                       # CI's tools job has no SDK: a stand-in with the same option names keeps the options test running
+except ImportError:
+    import sys, types
+    _m = types.ModuleType("claude_agent_sdk"); _m.ClaudeAgentOptions = lambda **kw: NS(**kw); sys.modules["claude_agent_sdk"] = _m
 import credit_review as A
 
 KEY = "sk-ant-test-SECRET-123"
