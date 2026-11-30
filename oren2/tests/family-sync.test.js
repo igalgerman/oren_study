@@ -61,7 +61,6 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
  // parent sandbox on B must not reach the server
  const before=KV.get(fid);await B.evaluate(()=>{window.TAL.parentPanel('try');});await B.locator('#sPar .bigbtn',{hasText:'לשחק כהורה'}).click();await sleep(300);await B.evaluate(()=>{window.OREN.save.gems=999;window.OREN.persist();});await sleep(2000);
  ok('parent sandbox never uploads',JSON.parse(KV.get(fid)).gems!==999);
- ok('save note says family',(await A.evaluate(()=>{window.TAL_noHome=true;window.OREN.showJourney();const t=(document.querySelector('#saveNote')||{}).textContent||'';window.TAL_noHome=false;return t;})).includes('לַמִּשְׁפָּחָה'));
  // a failing save (e.g. KV daily limit) is retried with a short backoff and noted for the parent, not lost
  FAILN=2;await A.evaluate(()=>{window.__famRetry=50;window.__fast=false;const O=window.OREN;O.save.gems=51;O.persist();});
  await A.waitForFunction(()=>true);for(let i=0;i<60&&JSON.parse(KV.get(fid)).gems!==51;i++)await sleep(100);

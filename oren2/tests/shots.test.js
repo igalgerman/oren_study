@@ -108,7 +108,7 @@ const JPG = 'data:image/jpeg;base64,' + Buffer.alloc(900, 7).toString('base64');
       O.showMap(); await new Promise(r => setTimeout(r, 300)); out.map = S.allowed();
       O.setScreen('sPar', 'valley', () => {}); out.par = S.allowed(); const n0 = S.stat().skip.priv | 0; S.shoot({ i: 9001 }, 0); out.parSkip = (S.stat().skip.priv | 0) === n0 + 1;
       O.showMap(); const ov = document.getElementById('ov'); ov.hidden = false; ov.innerHTML = '<div class="card plog"><h2>PIN</h2><input type="password"></div>'; out.pin = S.allowed(); ov.hidden = true; ov.innerHTML = '';
-      const inp = document.createElement('input'); document.getElementById('sMap').appendChild(inp); out.typed = S.allowed(); inp.remove();
+      const inp = document.createElement('input'); document.getElementById('sWorld').appendChild(inp); out.typed = S.allowed(); inp.remove();
       window.OREN.parentPlay(true); out.pplay = S.allowed(); window.OREN.parentPlay(false); O.showMap(); out.back = S.allowed(); return out; });
     ok('privacy: kid screens allowed; parent panel, PIN/login, typed text and parent play never', r.map && !r.par && r.parSkip && !r.pin && !r.typed && !r.pplay && r.back, JSON.stringify(r)); }
   // the six moments, each linked to its event
