@@ -87,7 +87,7 @@ function nikIntro(r,back){O.setScreen('sTal','city',back);T.hudT('סֻלַּם �
   const card=h('div','prq tqc gp-intro',`<div class="gp-new">חָדָשׁ!</div><div class="gp-sign">${R.ex}</div><div class="qq">${R.say}</div>`);
   const row=h('div','gp-exs');ex.forEach(w=>row.appendChild(h('span','gp-ex',`${pic(w)}<span>${hi(w)}</span>`)));card.appendChild(row);s.appendChild(card);
   const br=h('div','btnrow');const go=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=()=>nikRound(r,back);br.appendChild(go);s.appendChild(br);
-  O.later(D(400),()=>{if(card.isConnected)O.say(R.n+'. '+'כְּמוֹ בַּמִּלִּים: '+ex.map(w=>w.w).join(', '));},'q');}
+  O.later(D(400),()=>{if(card.isConnected)O.say(R.n+'. '+'כְּמוֹ בַּמִּלִּים: '+ex.map(w=>w.w).join(', '));},'q');}/* #1444 */
 function nikMenu(back){const me=()=>nikMenu(back);O.setScreen('sTal','city',back);T.hudT('סֻלַּם הַנִּקּוּד');const s=$('#sTal');s.innerHTML='';
   const cur=level('nik',RUNG.length)-1,R=RUNG[cur],st=TL('nik-'+(cur+1)).s|0;O.sayNow=plainHe(R.n);
   const card=h('div','prq tqc gp-intro gp-cur',`<div class="gp-sign">${R.ex}</div><div class="qq">${R.n}</div><div class="gp-st">${[0,1,2].map(k=>k<st?SPR.star:SPR.starOff).join('')}</div>`);s.appendChild(card);
@@ -138,7 +138,7 @@ function spell(back,L0){const L=L0||level('spell',3);const pool=shuffle(WD.filte
       HB.wrong=()=>wrong(null);}
     T.setKey(e=>{const c=T.TYPE&&T.TYPE.keyOf(e);if(!c||c===' ')return;const b=[...row.children].find(x=>!x.disabled&&x.dataset.c===c)||[...row.children].find(x=>!x.disabled);if(b&&b.dataset.c===c)b.click();else if(b)wrong(null);});
     window.__spell={get need(){return need;},get k(){return k;},row};
-    O.later(D(350),()=>{if(card.isConnected)sayW(w);},'q');};
+    O.later(D(350),()=>{if(card.isConnected)sayW(w);},'word');};
   run();}
 
 /* ===================== 8b. WORD RACE: how many words in 45 seconds ===================== */
@@ -250,8 +250,8 @@ const RHY_RAW=`עִפָּרוֹן|pencil on בַּלּוֹן לִימוֹן
 const RHY=RHY_RAW.trim().split('\n').map(l=>{const [ws,f,...r]=l.trim().split(/\s+/);const [w,spr]=ws.split('|');return {w,spr,f,r};});
 const RHY_ASK='מָה מִתְחָרֵז עִם ';
 let rhyTok=0;
-/* the voice: the word, then each choice in turn (one word per sentence, so every sentence exists in advance); #1444 the choices only while he is still on this screen */
-function rhySay(s,os,card){const tok=++rhyTok;O.say(RHY_ASK+s.w);os.forEach((o,k)=>O.later(D(2200+k*1300),()=>{if(tok===rhyTok&&(!card||card.isConnected))O.say(o);},'choice'));}
+/* the voice: the word, then each choice in turn (one word per sentence, so every sentence exists in advance) */
+function rhySay(s,os,card){const tok=++rhyTok;O.say(RHY_ASK+s.w);os.forEach((o,k)=>O.later(D(2200+k*1300),()=>{if(tok===rhyTok&&(!card||card.isConnected))O.say(o);},'choice'));}/* #1444 not on the next screen */
 function rhyQ(used){const s=lword('gp-rhy',used?RHY.filter(x=>!used.has(x.w)):RHY);if(used)used.add(s.w);const a=pick(s.r);const ds=[];
   for(const x of shuffle(RHY.filter(x=>x.f!==s.f).flatMap(x=>[x.w,...x.r]))){if(ds.length>=2)break;if(!ds.includes(x))ds.push(x);}
   const os=shuffle([a,...ds]);let card=null;

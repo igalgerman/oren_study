@@ -69,7 +69,7 @@ function bubble(t,ms){if(petOnScreen()){const b=$('#bText');if(b)b.innerHTML=t;r
   bub.innerHTML=t;bub.hidden=false;bub.classList.remove('pop');void bub.offsetWidth;bub.classList.add('pop');clearTimeout(bubT);bubT=setTimeout(()=>{if(bub)bub.hidden=true;},D(ms||2200));}
 const onAct=()=>['sTal','sPlay'].some(id=>{const e=$('#'+id);return e&&!e.hidden;});
 let hintAt=0;   /* #409 a hint just said keeps the bubble and the voice: a reaction line right after it is skipped */
-function talk(t,o){o=o||{};if(!o.hint&&!o.force&&Date.now()-hintAt<1500)return t;/* #1421 only a reaction to a mistake is skipped after a hint; praise and the oops line always show */last=t;FR.log.push(t);if(FR.log.length>50)FR.log.shift();if(!FR.shown()&&onAct())FR.mount();if(!o.nobub)bubble(t,o.ms);if(!o.quiet)O.sayAs(o.hint?'hint':'friend',()=>voice(o.sp||T.spk(t)));return t;}
+function talk(t,o){o=o||{};if(!o.hint&&!o.force&&Date.now()-hintAt<1500)return t;/* #1421 only a reaction to a mistake is skipped after a hint; praise and the oops line always show */last=t;FR.log.push(t);if(FR.log.length>50)FR.log.shift();if(!FR.shown()&&onAct())FR.mount();if(!o.nobub)bubble(t,o.ms);if(!o.quiet)voice(o.sp||T.spk(t));return t;}
 /* #53 every friend line in the friend's own voice (s: the spoken text; FR.said keeps them for the tests) */
 function voice(s){FR.said.push(s);if(FR.said.length>50)FR.said.shift();O.say(s,'he',0,VOICE);}
 /* any voice is speaking or waiting in the speech line (#397; hush() empties it) */
@@ -106,14 +106,12 @@ let lead='';                                   /* a story line waiting to be sai
 FR.question=(q,card,o)=>{FR.mount();const ms=o&&o.id!=null&&!(o.i|0);if(o&&o.id!=null)task=taskKind(o.id);const ld=takeLead(),w=q&&q.word?T.spk(q.word):'';FR.word=w;const pre=[ld,w].filter(Boolean).join(' ');
   if(w&&card){const p=card.querySelector('.pic');if(p&&!p._fw){p._fw=1;p.classList.add('frpic');p.onclick=()=>{O.sfx.pop&&O.sfx.pop(1);O.say(w);};}}
   if(!pre){if(ms)missionStart(card,false,q);return;}
-  if(window.__noAuto)O.later(D(300),()=>{if(!card||card.isConnected)O.say(pre);},ld?'lead':'q');   /* reading practice: only the word (the question waits for him); #1444 not after he left the screen */
-  else O.sayNow=pre+' '+(O.sayNow||'');
+  if(window.__noAuto)O.later(D(300),()=>{if(!card||card.isConnected)O.say(pre);},'word');   /* reading practice: only the word (the question waits for him) */
+  else{if(ld)O.leadTxt=ld;O.sayNow=pre+' '+(O.sayNow||'');}   /* #1444 the log names the story lead line */
   if(ms)missionStart(card,!!ld,q);};
-let ldT='';function takeLead(){const t=lead;lead='';if(t){bubble(t,3500);ldT=t;}return t;}
-/* #1444 the line has the story line in front of it (the audio log calls it lead) */
-FR.leadIn=s=>!!ldT&&String(s||'').includes(ldT);
+function takeLead(){const t=lead;lead='';if(t)bubble(t,3500);return t;}
 /* other screens of a step: put the story line before whatever the screen says */
-function leadOnScreen(){if(!lead)return;if(window.__noAuto){O.sayAs('lead',()=>O.say(takeLead()));return;}const t=takeLead();O.sayNow=t+' '+(O.sayNow||'');}
+function leadOnScreen(){if(!lead)return;if(window.__noAuto){const l=takeLead();O.sayAs('lead',()=>O.say(l));return;}const t=takeLead();O.leadTxt=t;O.sayNow=t+' '+(O.sayNow||'');}/* #1444 the log names the story lead line */
 /* #414 the mission's learning goal (goals.js): its own clip, after the path's story line and before the screen's instruction.
    A quiz takes it with its first question; any other screen gets it once the mission's screen is drawn. */
 const GSEP='\u2063';
@@ -135,7 +133,7 @@ function missionStart(card,hasLead,q){const k=task;let line='',ev=null;
   /* after the screen's auto-read has seen its instruction: the friend first, then the instruction (auto-read then skips) */
   const here=O.sameScr();setTimeout(()=>{if(!here()||card&&!card.isConnected||!ev&&String(O.sayNow||'').includes(GSEP)){window.__autoSaid=0;return;}   /* a goal / story clip came meanwhile: that is the sentence; #1444 he left the screen: nothing */
     ownAt=Date.now();if(ev)event(ev,line,{ms:4000});else talk(line,{ms:3000});
-    if(O.sayNow&&!window.__noAuto&&!(q&&q.auto&&q.play))O.sayAs(FR.leadIn(O.sayNow)?'lead':'q',()=>O.say(O.sayNow));},D(150));}   /* a question that plays itself (q.auto) does so, after him */
+    if(O.sayNow&&!window.__noAuto&&!(q&&q.auto&&q.play))O.say(O.sayNow);},D(150));}   /* a question that plays itself (q.auto) does so, after him */
 FR.START=START;FR.SHOWN=SHOWN;FR.HELPTAP=HELPTAP;FR.task=()=>task&&task.k;FR._own=t=>{ownAt=t==null?-1e9:t;};
 
 /* ---------- the day's path ---------- */
@@ -157,7 +155,7 @@ FR.stepCheck=()=>{if(!cur)return;const d=daily();if(!d||d.d!==cur.d||d.t[cur.i]!
   if(!SM()||!isScene(cur.id))return;const sc=SM().scene(),close=sc.close;SM().advance();
   const t=d.done.slice(d.bs|0).every(Boolean)?close+' '+ALL:close;
   const card=$('#ov:not([hidden]) .card');if(card&&!card.querySelector('.frstory')){const s=h('div','frstory',`<span class="frq">${quest().k}</span><span>${t}</span>`);
-    const row=card.querySelector('.btnrow');if(row)card.insertBefore(s,row);else card.appendChild(s);O.later(D(1200),()=>{if(s.isConnected){last=t;voice(T.spk(t));}},'lead');/* #1444 not after he left the screen */
+    const row=card.querySelector('.btnrow');if(row)card.insertBefore(s,row);else card.appendChild(s);O.later(D(1200),()=>{if(s.isConnected){last=t;voice(T.spk(t));}},'lead');/* #1444 the result card stays in the page: not after he left the screen */
     storyPic(card,sc);ezAsk(card,cur.id,t);moments(card);}
   else talk(t,{ms:3500});};
 /* #411 at the end of a scene, at most every third scene (save.ez.n counts the scenes since the last question): 'easy or hard?'

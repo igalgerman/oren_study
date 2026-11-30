@@ -113,7 +113,7 @@ function tap(x,y,c){const w=W(),A=area(cur),k=x+','+y,id=A[k];
   const firstNow=!w.first;if(firstNow)w.first=1;
   draw({x,y:ty,d:ty-y});const nc=root.querySelector(`.bwc[data-x="${x}"][data-y="${ty}"]`);
   setTimeout(()=>{if(nc&&nc.isConnected)O.burst(...O.center(nc),b.fall?8:12);},D(b.fall&&ty>y?250:0));
-  if(firstNow){say(FIRST);O.later(D(2600),()=>{if(root&&root.isConnected)say(REMOVE);},'hint');}}
+  if(firstNow){say(FIRST);O.later(D(2600),()=>{if(root&&root.isConnected)say(REMOVE);},'q');}}
 /* the sheep: one step left or right onto an empty cell with a block under it (turns at walls) */
 const dirs={};
 BW.tick=()=>{const w=W();let moved=0;for(const [aid,A] of Object.entries(w.a)){for(const [k,id] of Object.entries(Object.assign({},A))){if(!B[id]||!B[id].walk)continue;

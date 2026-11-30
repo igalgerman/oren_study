@@ -1656,7 +1656,7 @@ const withNikud=s=>String(s).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
 const VS={n:{},ev:[],tm:0,own:null,wait:60000};
 const ARTIFACT=/claude\.ai|claudeusercontent/.test(location.host);
 const voiceWhy=()=>ARTIFACT?'artifact-host':/^https?:$/.test(location.protocol)&&!window.__noFamily?'status-failed':'no-site';
-function voiceLog(how,why,t,lang){track('voice',{src:how,why:String(why||''),lang:lang||''});try{const d=today(),n=VS.n[d]=VS.n[d]||{google:0,claude:0,browser:0};n[how]++;
+function voiceLog(how,why,t,lang){track('voice',Object.assign({src:how,why:String(why||''),lang:lang||''},why==='direct-call'?{}:sqTag(SQ.cur)));try{const d=today(),n=VS.n[d]=VS.n[d]||{google:0,claude:0,browser:0};n[how]++;
   if(how==='browser'){VS.ev.push({d,r:why,k:ownScrub(String(t||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim()).slice(0,60),ms:GV.ms,h:location.host||location.protocol,l:lang==='en'?'en':'he'});if(VS.ev.length>100)VS.ev.shift();}
   if(!VS.tm)VS.tm=setTimeout(voiceFlush,VS.wait);}catch(e){}}
 function voiceFlush(){clearTimeout(VS.tm);VS.tm=0;const days=VS.n,ev=VS.ev;if(!Object.keys(days).length)return;VS.n={};VS.ev=[];
@@ -1740,7 +1740,7 @@ function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();do
   const tm=setTimeout(()=>{if(!go)fall('timeout');},GV.ms);/* the browser voice only after a retry and a long wait (#36) */
   /* #399 a slow fetch that arrives after the screen changed (or after hush) is not played: the line belongs to an old screen */
   const stale=()=>GV.audio!==a||sqOld(done.it);const drop=()=>{clearTimeout(tm);try{a.pause();}catch(e){}if(GV.audio===a)GV.audio=null;vo(0,a,1);done();};
-  a.onplaying=()=>{if(stale())return drop();auHint(false);if(!go){vmOff(rp);try{emit('vpart',rp,a);}catch(e){}if(!part)voiceLog('google','',t,lang);track('au',Object.assign({ev:'play',src:'google',ms:Date.now()-t0,sn},sqTag(done.it)));/* #1444 the line's kind and who asked */if(Object.keys(CLIP.rep).length>500)CLIP.rep={};const n=CLIP.rep[sn]=(CLIP.rep[sn]|0)+1;
+  a.onplaying=()=>{if(stale())return drop();auHint(false);if(!go){vmOff(rp);try{emit('vpart',rp,a);}catch(e){}if(!part)voiceLog('google','',t,lang);track('au',Object.assign({ev:'play',src:'google',ms:Date.now()-t0,sn},sqTag(done.it)));if(Object.keys(CLIP.rep).length>500)CLIP.rep={};const n=CLIP.rep[sn]=(CLIP.rep[sn]|0)+1;
       CLIP.last={t:rp,sn,v:done.it&&done.it.voice||(en?GEN.v:GVOICE),r:en?GEN.r:GRATE};a.__c={sn,wait:Date.now()-t0,p0:Date.now(),rep:n-1,exp:isFinite(a.duration)?Math.round(a.duration*1000):-1};sayGuard(parts[part],done);}go=true;clearTimeout(tm);};a.onplay=()=>{if(stale())return drop();duck(true);vo(1,a);};a.onended=()=>{if(a.__c){const k=a.__c;a.__c=null;track('clip',{sn:k.sn,exp:k.exp,real:Date.now()-k.p0,wait:k.wait,rep:k.rep});}if(GV.audio===a&&!last){googleSay(t,lang,0,part+1,slow,done);return;}duck(false);track('au',{ev:'end',src:'google',ms:Date.now()-t0});if(GV.audio===a)GV.audio=null;vo(0,a);done();};/* the next part; stopped (hush) or replaced: the rest is not spoken */
   a.onerror=()=>fall(a.error&&a.error.code===4?'no-audio':'audio-error');/* 4: not audio, e.g. the server answered 429/502 (not made yet) */
   a.play().catch(e=>{if(e&&e.name==='NotAllowedError')auHint(true);fall(e&&e.name==='NotAllowedError'?'blocked':e&&e.name==='NotSupportedError'?'no-audio':'audio-error');});}
@@ -1765,22 +1765,17 @@ function vmMark(t,lang,slow){const k=vmN(t);let el=null;const again=()=>{vmClear
 const SQ={list:[],cur:null,max:3,scr:0};window.__sq=SQ;
 /* #399 each line carries the screen id (SQ.scr, +1 on every setScreen): a line of an older screen is dropped, never spoken on a newer one */
 const sqOld=it=>!!(it&&it.scr!==SQ.scr);
-/* #1444 the audio log says what kind of line it was and which mission asked for it, so a line of another task shows up: every queued line
-   carries lk (lead = a story line, q = the screen's question or instruction, choice = a choice read by itself, coach, hint, friend, line = any other)
-   and am (the mission that asked; m on the event is the mission on screen). sayAs(kind,fn,m) tags what fn says. A line that is not spoken is one
-   'au' event too: ev 'drop' (why: old = of an older screen, full = more than SQ.max waiting, hush = the line was emptied, left = asked with
-   O.later and the screen changed before it was due) or ev 'cut' (stopped by hush while it was being said). */
-const SQA={k:'',m:null};
-function sayAs(k,f,m){const pk=SQA.k,pm=SQA.m;SQA.k=k||'';SQA.m=m==null?null:String(m);try{return f();}finally{SQA.k=pk;SQA.m=pm;}}
-const sqTag=it=>it&&it.lk?{lk:it.lk,am:it.am}:{};
+/* #1444 every line says what kind it is (lead = story line, q = the screen's question or instruction, word = a word that plays by itself, choice = an answer read aloud, coach, help, now = said right away)
+   and the mission that asked for it (am); the voice and au events carry both. later(ms,fn,kind): a delayed line, dropped (and logged) once the kid left the screen it was asked on */
+function sayAs(k,fn,m){const pk=SQ.ctx;SQ.ctx={k,m:m==null?EV.m:m};try{fn();}finally{SQ.ctx=pk;}}
+function later(ms,fn,k){const s0=SQ.scr,m0=EV.m;k=k||'later';return setTimeout(()=>{if(SQ.scr!==s0){track('au',{ev:'drop',why:'left',lk:k,am:m0});return;}sayAs(k,fn,m0);},ms);}
+const sqTag=it=>it?{lk:it.k||'now',am:it.am||''}:{};
+/* a line that is not spoken is one 'au' event too: ev drop (why old = of an older screen, full = more than SQ.max waiting, hush = emptied, left = later() after the screen changed) or ev cut (stopped by hush while it was said) */
 function sqDrop(it,why,ev){if(it)track('au',Object.assign({ev:ev||'drop',why,sn:evHash(it.t)},sqTag(it)));}
-/* #1444 the one way to say something later (O.later(ms,fn,kind)): fn runs only while the screen it was asked on is still up. A hidden screen stays
-   in the page (isConnected stays true), so a line of a task the kid left is dropped (and logged) here, never said on the next screen. */
-function sayLater(ms,f,k){const s0=SQ.scr,m0=EV.m;return setTimeout(()=>{if(SQ.scr!==s0){track('au',{ev:'drop',why:'left',lk:k||'line',am:m0});return;}sayAs(k||'line',f,m0);},ms);}
 /* keep (#1000): words said exactly as typed, with their nikud (the parent's words panel 🔊; his saved words are kept always, ownKeep) */
 function say(t,lang,slow,voice,keep){if(!t||window.__fast)return;window.__autoSaid=Date.now();lang=lang||'he';slow=!!slow;voice=voice||'';
   const last=SQ.list.length?SQ.list[SQ.list.length-1]:SQ.cur;if(last&&last.t===t&&last.lang===lang&&last.slow===slow&&(last.voice||'')===voice)return;
-  SQ.list.push({t,lang,slow,voice,scr:SQ.scr,keep:Array.isArray(keep)&&keep.length?keep:undefined,lk:SQA.k||'line',am:SQA.m!=null?SQA.m:EV.m});if(SQ.list.length>SQ.max)sqDrop(SQ.list.shift(),'full');if(!SQ.cur)sayNext();}
+  SQ.list.push({t,lang,slow,voice,scr:SQ.scr,k:SQ.ctx?SQ.ctx.k:'now',am:SQ.ctx?SQ.ctx.m:EV.m,keep:Array.isArray(keep)&&keep.length?keep:undefined});if(SQ.list.length>SQ.max)sqDrop(SQ.list.shift(),'full');if(!SQ.cur)sayNext();}
 function sayNext(){while(SQ.list.length&&SQ.list[0].scr!==SQ.scr)sqDrop(SQ.list.shift(),'old');const it=SQ.cur=SQ.list.shift()||null;if(!it)return;let over=false;
   const done=()=>{if(over)return;over=true;clearTimeout(it.wd);if(SQ.cur===it){SQ.cur=null;sayNext();}};it.done=done;done.it=it;
   if(GV.pending){GV.wait.then(()=>{if(SQ.cur!==it)return;if(sqOld(done.it)){sqDrop(done.it,'old');return done();}sayOne(it,done);});return;}sayOne(it,done);}
@@ -1810,7 +1805,8 @@ setInterval(()=>{if(sayNow!==AUTO.cur||AUTO.gen!==AUTO.seen){AUTO.cur=sayNow;AUT
   AUTO.wait=!!sayNow;return;}
   if(!AUTO.wait||Date.now()-AUTO.at<300)return;AUTO.wait=false;
   if(window.__fast||window.__noAuto||(window.__autoSaid||0)>=AUTO.at||(save.set&&save.set.autoRead===0)||!$('#sPar').hidden||$('#hud').hidden)return;
-  hush();sayAs(window.FRIEND&&FRIEND.leadIn&&FRIEND.leadIn(sayNow)?'lead':'q',()=>say(sayNow));},100);/* #1444 the screen's line; with the story line in front of it: lead */
+  hush();const lt=leadTxt;leadTxt='';sayAs(lt&&sayNow.startsWith(lt)?'lead':'q',()=>say(sayNow));},100);
+let leadTxt='';/* #1444 the story lead friend.js put in front of the screen's line */
 const hush=()=>{vmClear();try{emit('vpart','');}catch(e){}const it=SQ.cur;SQ.list.forEach(x=>sqDrop(x,'hush'));SQ.list=[];SQ.cur=null;if(it){clearTimeout(it.wd);sqDrop(it,'hush','cut');}try{speechSynthesis.cancel();}catch(e){}try{if(GV.audio){GV.audio.pause();GV.audio=null;}}catch(e){}if(VO.k)vo(0,VO.k,1);if(TTS.ns&&!TTS.blocked)TTS.ns.stop().catch(()=>{});};
 
 /* ---------- animated pixel background: cached static layer + live elements ---------- */
@@ -2634,7 +2630,7 @@ function showFinal(){setScreen('sFinal','final',showMap);$('#hudMid').innerHTML=
 
 updateGems();cloudInit();
 const BUS={};function emit(e,...a){(BUS[e]||[]).forEach(f=>{try{f(...a);}catch(x){console.error(x);}});}
-window.OREN={sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */later:sayLater,sayAs,ownScrub,ownList,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,evFlush,evBuf:()=>EV.buf.slice(),evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid};},famNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,say,hush,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famPull,dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
+window.OREN={later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,evFlush,evBuf:()=>EV.buf.slice(),evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid};},famNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,say,hush,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famPull,dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
   get navBack(){return navBack;},set sayNow(v){sayNow=v;AUTO.gen++;},get sayNow(){return sayNow;},hud:html=>{$('#hudMid').innerHTML=html;document.body.classList.toggle('act',!document.body.classList.contains('inpar')&&/class="chip"/.test(html));},resetAll:keep=>{const snd=save.snd;save=blank();save.snd=snd;Object.assign(save,keep||{});persist();renderStart();},on:(e,f)=>{(BUS[e]=BUS[e]||[]).push(f);},emit,blank};
 window.__oren4={MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
 /* #44 a finished task is not reopened */
@@ -4451,7 +4447,7 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
     wrap.appendChild(card);window.__noAuto=0;if(window.FRIEND)window.FRIEND.question(q,card,{id:o.id,i});if(window.TAL.rdQ)window.TAL.rdQ(q,card,{read:/^(read-|story-|rb2-)/.test(o.id)});q.opts.forEach((op,k)=>{const b=h('button','chb '+(q.cls||''),op);b.onclick=()=>{if(!(O.tapTooSoon&&O.tapTooSoon()))pickA(k,b);};row.appendChild(b);});wrap.appendChild(row);
     const ex=h('div','hintbox');ex.hidden=true;wrap.appendChild(ex);card.classList.add('flashin');
     /* #54 one help button: clue, then the answer with its explanation (the question ends like after two mistakes) */
-    HB=hero!==2&&window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,clue:q.clue,explain:q.explain,before:ex,skip:()=>skipQ(q),first:()=>i===0,reveal:()=>{if(lock)return;lock=true;err++;note(qs[i],false);if(window.FRIEND)window.FRIEND.onWrong({final:true,m:o.id});if(q.reveal)q.reveal(wrap.querySelector('.tqc'));setTimeout(next,D(4200));}}):null;if(o.side){const sb=h('button','bigbtn plain sm qside',o.side.lbl);sb.onclick=()=>o.side.open(wrap);wrap.appendChild(sb);}if(q.auto&&q.play)O.later(D(350),()=>{if(qs[i]===q)q.play();},'q');};/* #1444 not after the kid left this screen */
+    HB=hero!==2&&window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,clue:q.clue,explain:q.explain,before:ex,skip:()=>skipQ(q),first:()=>i===0,reveal:()=>{if(lock)return;lock=true;err++;note(qs[i],false);if(window.FRIEND)window.FRIEND.onWrong({final:true,m:o.id});if(q.reveal)q.reveal(wrap.querySelector('.tqc'));setTimeout(next,D(4200));}}):null;if(o.side){const sb=h('button','bigbtn plain sm qside',o.side.lbl);sb.onclick=()=>o.side.open(wrap);wrap.appendChild(sb);}if(q.auto&&q.play)O.later(D(350),()=>{if(qs[i]===q)q.play();},'word');};/* #1444 not after the kid left this screen */
   /* #616 the kid skipped this question: not a failure (no wrong count, no level note, no gems); a bank item is due again in 1 day (#360), and it was asked today (dayQ) */
   const skipQ=q=>{if(lock||qs[i]!==q||!wrap.isConnected)return false;lock=true;if(q.bank&&window.LEARN)try{window.LEARN.seen(q.bank,q.bkey!=null?q.bkey:q.key,false,false);}catch(e){}if(window.HELP&&HELP.stop)HELP.stop();next();};
   const resolve=(q)=>{const ex=wrap.querySelector('.hintbox');if(q.explain){ex.hidden=false;ex.innerHTML=`<div class="cap">${q.explain}</div>`;}if(q.reveal)q.reveal(wrap.querySelector('.tqc'));};
@@ -7069,7 +7065,7 @@ function bubble(t,ms){if(petOnScreen()){const b=$('#bText');if(b)b.innerHTML=t;r
   bub.innerHTML=t;bub.hidden=false;bub.classList.remove('pop');void bub.offsetWidth;bub.classList.add('pop');clearTimeout(bubT);bubT=setTimeout(()=>{if(bub)bub.hidden=true;},D(ms||2200));}
 const onAct=()=>['sTal','sPlay'].some(id=>{const e=$('#'+id);return e&&!e.hidden;});
 let hintAt=0;   /* #409 a hint just said keeps the bubble and the voice: a reaction line right after it is skipped */
-function talk(t,o){o=o||{};if(!o.hint&&!o.force&&Date.now()-hintAt<1500)return t;/* #1421 only a reaction to a mistake is skipped after a hint; praise and the oops line always show */last=t;FR.log.push(t);if(FR.log.length>50)FR.log.shift();if(!FR.shown()&&onAct())FR.mount();if(!o.nobub)bubble(t,o.ms);if(!o.quiet)O.sayAs(o.hint?'hint':'friend',()=>voice(o.sp||T.spk(t)));return t;}
+function talk(t,o){o=o||{};if(!o.hint&&!o.force&&Date.now()-hintAt<1500)return t;/* #1421 only a reaction to a mistake is skipped after a hint; praise and the oops line always show */last=t;FR.log.push(t);if(FR.log.length>50)FR.log.shift();if(!FR.shown()&&onAct())FR.mount();if(!o.nobub)bubble(t,o.ms);if(!o.quiet)voice(o.sp||T.spk(t));return t;}
 /* #53 every friend line in the friend's own voice (s: the spoken text; FR.said keeps them for the tests) */
 function voice(s){FR.said.push(s);if(FR.said.length>50)FR.said.shift();O.say(s,'he',0,VOICE);}
 /* any voice is speaking or waiting in the speech line (#397; hush() empties it) */
@@ -7106,14 +7102,12 @@ let lead='';                                   /* a story line waiting to be sai
 FR.question=(q,card,o)=>{FR.mount();const ms=o&&o.id!=null&&!(o.i|0);if(o&&o.id!=null)task=taskKind(o.id);const ld=takeLead(),w=q&&q.word?T.spk(q.word):'';FR.word=w;const pre=[ld,w].filter(Boolean).join(' ');
   if(w&&card){const p=card.querySelector('.pic');if(p&&!p._fw){p._fw=1;p.classList.add('frpic');p.onclick=()=>{O.sfx.pop&&O.sfx.pop(1);O.say(w);};}}
   if(!pre){if(ms)missionStart(card,false,q);return;}
-  if(window.__noAuto)O.later(D(300),()=>{if(!card||card.isConnected)O.say(pre);},ld?'lead':'q');   /* reading practice: only the word (the question waits for him); #1444 not after he left the screen */
-  else O.sayNow=pre+' '+(O.sayNow||'');
+  if(window.__noAuto)O.later(D(300),()=>{if(!card||card.isConnected)O.say(pre);},'word');   /* reading practice: only the word (the question waits for him) */
+  else{if(ld)O.leadTxt=ld;O.sayNow=pre+' '+(O.sayNow||'');}   /* #1444 the log names the story lead line */
   if(ms)missionStart(card,!!ld,q);};
-let ldT='';function takeLead(){const t=lead;lead='';if(t){bubble(t,3500);ldT=t;}return t;}
-/* #1444 the line has the story line in front of it (the audio log calls it lead) */
-FR.leadIn=s=>!!ldT&&String(s||'').includes(ldT);
+function takeLead(){const t=lead;lead='';if(t)bubble(t,3500);return t;}
 /* other screens of a step: put the story line before whatever the screen says */
-function leadOnScreen(){if(!lead)return;if(window.__noAuto){O.sayAs('lead',()=>O.say(takeLead()));return;}const t=takeLead();O.sayNow=t+' '+(O.sayNow||'');}
+function leadOnScreen(){if(!lead)return;if(window.__noAuto){const l=takeLead();O.sayAs('lead',()=>O.say(l));return;}const t=takeLead();O.leadTxt=t;O.sayNow=t+' '+(O.sayNow||'');}/* #1444 the log names the story lead line */
 /* #414 the mission's learning goal (goals.js): its own clip, after the path's story line and before the screen's instruction.
    A quiz takes it with its first question; any other screen gets it once the mission's screen is drawn. */
 const GSEP='\u2063';
@@ -7135,7 +7129,7 @@ function missionStart(card,hasLead,q){const k=task;let line='',ev=null;
   /* after the screen's auto-read has seen its instruction: the friend first, then the instruction (auto-read then skips) */
   const here=O.sameScr();setTimeout(()=>{if(!here()||card&&!card.isConnected||!ev&&String(O.sayNow||'').includes(GSEP)){window.__autoSaid=0;return;}   /* a goal / story clip came meanwhile: that is the sentence; #1444 he left the screen: nothing */
     ownAt=Date.now();if(ev)event(ev,line,{ms:4000});else talk(line,{ms:3000});
-    if(O.sayNow&&!window.__noAuto&&!(q&&q.auto&&q.play))O.sayAs(FR.leadIn(O.sayNow)?'lead':'q',()=>O.say(O.sayNow));},D(150));}   /* a question that plays itself (q.auto) does so, after him */
+    if(O.sayNow&&!window.__noAuto&&!(q&&q.auto&&q.play))O.say(O.sayNow);},D(150));}   /* a question that plays itself (q.auto) does so, after him */
 FR.START=START;FR.SHOWN=SHOWN;FR.HELPTAP=HELPTAP;FR.task=()=>task&&task.k;FR._own=t=>{ownAt=t==null?-1e9:t;};
 
 /* ---------- the day's path ---------- */
@@ -7157,7 +7151,7 @@ FR.stepCheck=()=>{if(!cur)return;const d=daily();if(!d||d.d!==cur.d||d.t[cur.i]!
   if(!SM()||!isScene(cur.id))return;const sc=SM().scene(),close=sc.close;SM().advance();
   const t=d.done.slice(d.bs|0).every(Boolean)?close+' '+ALL:close;
   const card=$('#ov:not([hidden]) .card');if(card&&!card.querySelector('.frstory')){const s=h('div','frstory',`<span class="frq">${quest().k}</span><span>${t}</span>`);
-    const row=card.querySelector('.btnrow');if(row)card.insertBefore(s,row);else card.appendChild(s);O.later(D(1200),()=>{if(s.isConnected){last=t;voice(T.spk(t));}},'lead');/* #1444 not after he left the screen */
+    const row=card.querySelector('.btnrow');if(row)card.insertBefore(s,row);else card.appendChild(s);O.later(D(1200),()=>{if(s.isConnected){last=t;voice(T.spk(t));}},'lead');/* #1444 the result card stays in the page: not after he left the screen */
     storyPic(card,sc);ezAsk(card,cur.id,t);moments(card);}
   else talk(t,{ms:3500});};
 /* #411 at the end of a scene, at most every third scene (save.ez.n counts the scenes since the last question): 'easy or hard?'
@@ -7640,7 +7634,7 @@ function tap(x,y,c){const w=W(),A=area(cur),k=x+','+y,id=A[k];
   const firstNow=!w.first;if(firstNow)w.first=1;
   draw({x,y:ty,d:ty-y});const nc=root.querySelector(`.bwc[data-x="${x}"][data-y="${ty}"]`);
   setTimeout(()=>{if(nc&&nc.isConnected)O.burst(...O.center(nc),b.fall?8:12);},D(b.fall&&ty>y?250:0));
-  if(firstNow){say(FIRST);O.later(D(2600),()=>{if(root&&root.isConnected)say(REMOVE);},'hint');}}
+  if(firstNow){say(FIRST);O.later(D(2600),()=>{if(root&&root.isConnected)say(REMOVE);},'q');}}
 /* the sheep: one step left or right onto an empty cell with a block under it (turns at walls) */
 const dirs={};
 BW.tick=()=>{const w=W();let moved=0;for(const [aid,A] of Object.entries(w.a)){for(const [k,id] of Object.entries(Object.assign({},A))){if(!B[id]||!B[id].walk)continue;
@@ -7931,7 +7925,7 @@ function nikIntro(r,back){O.setScreen('sTal','city',back);T.hudT('סֻלַּם �
   const card=h('div','prq tqc gp-intro',`<div class="gp-new">חָדָשׁ!</div><div class="gp-sign">${R.ex}</div><div class="qq">${R.say}</div>`);
   const row=h('div','gp-exs');ex.forEach(w=>row.appendChild(h('span','gp-ex',`${pic(w)}<span>${hi(w)}</span>`)));card.appendChild(row);s.appendChild(card);
   const br=h('div','btnrow');const go=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=()=>nikRound(r,back);br.appendChild(go);s.appendChild(br);
-  O.later(D(400),()=>{if(card.isConnected)O.say(R.n+'. '+'כְּמוֹ בַּמִּלִּים: '+ex.map(w=>w.w).join(', '));},'q');}
+  O.later(D(400),()=>{if(card.isConnected)O.say(R.n+'. '+'כְּמוֹ בַּמִּלִּים: '+ex.map(w=>w.w).join(', '));},'q');}/* #1444 */
 function nikMenu(back){const me=()=>nikMenu(back);O.setScreen('sTal','city',back);T.hudT('סֻלַּם הַנִּקּוּד');const s=$('#sTal');s.innerHTML='';
   const cur=level('nik',RUNG.length)-1,R=RUNG[cur],st=TL('nik-'+(cur+1)).s|0;O.sayNow=plainHe(R.n);
   const card=h('div','prq tqc gp-intro gp-cur',`<div class="gp-sign">${R.ex}</div><div class="qq">${R.n}</div><div class="gp-st">${[0,1,2].map(k=>k<st?SPR.star:SPR.starOff).join('')}</div>`);s.appendChild(card);
@@ -7982,7 +7976,7 @@ function spell(back,L0){const L=L0||level('spell',3);const pool=shuffle(WD.filte
       HB.wrong=()=>wrong(null);}
     T.setKey(e=>{const c=T.TYPE&&T.TYPE.keyOf(e);if(!c||c===' ')return;const b=[...row.children].find(x=>!x.disabled&&x.dataset.c===c)||[...row.children].find(x=>!x.disabled);if(b&&b.dataset.c===c)b.click();else if(b)wrong(null);});
     window.__spell={get need(){return need;},get k(){return k;},row};
-    O.later(D(350),()=>{if(card.isConnected)sayW(w);},'q');};
+    O.later(D(350),()=>{if(card.isConnected)sayW(w);},'word');};
   run();}
 
 /* ===================== 8b. WORD RACE: how many words in 45 seconds ===================== */
@@ -8094,8 +8088,8 @@ const RHY_RAW=`עִפָּרוֹן|pencil on בַּלּוֹן לִימוֹן
 const RHY=RHY_RAW.trim().split('\n').map(l=>{const [ws,f,...r]=l.trim().split(/\s+/);const [w,spr]=ws.split('|');return {w,spr,f,r};});
 const RHY_ASK='מָה מִתְחָרֵז עִם ';
 let rhyTok=0;
-/* the voice: the word, then each choice in turn (one word per sentence, so every sentence exists in advance); #1444 the choices only while he is still on this screen */
-function rhySay(s,os,card){const tok=++rhyTok;O.say(RHY_ASK+s.w);os.forEach((o,k)=>O.later(D(2200+k*1300),()=>{if(tok===rhyTok&&(!card||card.isConnected))O.say(o);},'choice'));}
+/* the voice: the word, then each choice in turn (one word per sentence, so every sentence exists in advance) */
+function rhySay(s,os,card){const tok=++rhyTok;O.say(RHY_ASK+s.w);os.forEach((o,k)=>O.later(D(2200+k*1300),()=>{if(tok===rhyTok&&(!card||card.isConnected))O.say(o);},'choice'));}/* #1444 not on the next screen */
 function rhyQ(used){const s=lword('gp-rhy',used?RHY.filter(x=>!used.has(x.w)):RHY);if(used)used.add(s.w);const a=pick(s.r);const ds=[];
   for(const x of shuffle(RHY.filter(x=>x.f!==s.f).flatMap(x=>[x.w,...x.r]))){if(ds.length>=2)break;if(!ds.includes(x))ds.push(x);}
   const os=shuffle([a,...ds]);let card=null;
@@ -9139,7 +9133,7 @@ function build(back){const L=level('word');const pool=[],nW=6;for(let t=0;pool.l
   let i=0,err=0,gems=0;O.setScreen('sTal','city',back);const s=$('#sTal');
   const run=()=>{const w=pool[i];T.hudT('בּוֹנִים מִלָּה',T.progressBar(i,pool.length));O.sayNow=T.spk(w.w);
     tiles(s,{m:'rb2-build-'+L,need:w.syl,tiles:w.syl,unit:'syl',whole:w.w,head:w.pic?pic(w.pic,1):'',play:()=>say(w.w),tip:UI.build,end:()=>say(w.w)},(e,g)=>{err+=e;gems+=g|0;if(window.LEARN)try{LEARN.seen('rb-word',w.w,!e,false);}catch(x){}i++;if(i<pool.length)run();else T.finishAct('rb2-build-'+L,err,pool.length,gems,back,()=>build(back));});
-    if(!w.pic)O.later(D(300),()=>say(w.w),'q');};run();}
+    if(!w.pic)O.later(D(300),()=>say(w.w),'word');};run();}
 function sent(back){const L=level('sent');const mine=shuffle(R.ownSents(T.ownWords?T.ownWords():null));/* #1000 questions 2 and 4 of the round are the parent's own words, once each, when there are any */
   T.quiz({id:'rb2-sent-'+L,title:'קוֹרְאִים מִשְׁפָּט',bg:'city',back,n:5,gen:i=>{const o=i===1?mine[0]:i===3?mine[1]:null;/* pick, never consume: the quiz may call gen() several times per question and skip keys asked today */if(o){const opts=shuffle([o.a,...o.ds]);
     /* the parent typed these words: escaped; data-own = no session screenshot while this card is on screen (shots.js, #462) */
@@ -9171,7 +9165,7 @@ function mix(back){const L=level('mix');const plan=mixPlan(L);let i=0,err=0,gems
   const run=()=>{const [kind,it]=plan[i];T.hudT('כּוֹתְבִים',T.progressBar(i,plan.length));
     if(kind==='copy'){O.sayNow=T.spk(it.w);tiles(s,{need:it.letters,whole:it.w,tiles:[...it.letters,...extraLetters(it.letters,L<3?1:2)],head:`${pic(it.pic)}<div class="bigw">${it.w}</div>`,tip:UI.copy,big:1,fin:1,end:()=>say(it.w)},next);}
     else if(kind==='dict'){O.sayNow=T.spk(it.w);tiles(s,{need:it.letters,whole:it.w,tiles:[...it.letters,...extraLetters(it.letters,2)],head:`${pic(it.pic)}<div class="gp-ear" style="font-size:44px">👂</div>`,play:()=>say(it.w),tip:UI.dict,big:1,fin:1,
-      end:c=>{c.querySelector('.slots').outerHTML=`<div class="bigw">${it.w}</div>`;say(it.w);}},next);O.later(D(350),()=>{if(s.isConnected)say(it.w);},'q');}
+      end:c=>{c.querySelector('.slots').outerHTML=`<div class="bigw">${it.w}</div>`;say(it.w);}},next);O.later(D(350),()=>{if(s.isConnected)say(it.w);},'word');}
     else if(kind==='order'){O.sayNow=T.spk(UI.order);tiles(s,{need:it.words,tiles:it.words,unit:'word',whole:it.t,head:`<div class="qq">${UI.order}</div>`,end:()=>say(it.t)},next);}
     else{O.sayNow=T.spk(UI.miss);s.innerHTML='';let tries=0;const card=h('div','prq tqc',`${pic(it.pic)}<div class="bigw">${it.show}</div><div class="qq">${UI.miss}</div>`);
       const pb=h('button','hintbtn',ICON.say+'<span>הַשְׁמַע</span>');pb.onclick=()=>say(it.w);card.appendChild(pb);s.appendChild(card);
@@ -9349,7 +9343,7 @@ const KIND={
     if(q.play){const pb=h('button','hintbtn',ICON.say+`<span>${q.playLbl||'הַשְׁמַע'}</span>`);pb.onclick=q.play;card.appendChild(pb);}
     wrap.appendChild(card);O.sayNow=q.say||T.plainHe(q.pr);if(T.rdQ&&!q.play)T.rdQ(q,card);
     const row=h('div','chs'+(q.opts.length===4?' g4':''));q.opts.forEach((op,k)=>{const b=h('button','chb tx '+(q.cls||''),op);b.onclick=()=>pickA(k,b);row.appendChild(b);});wrap.appendChild(row);
-    if(q.play&&q.auto)O.later(D(400),()=>{if(card.isConnected)q.play();},'q');
+    if(q.play&&q.auto)O.later(D(400),()=>{if(card.isConnected)q.play();},'word');
     /* #54 one help button: tap 1 = a clue (or two options go away), tap 2 = the answer with a short explanation; the question ends there */
     const HB=window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,clue:q.clue,explain:q.explain,reveal:()=>{if(lock)return;lock=true;if(q.after)q.after();done(2,false,null);}}):null;
     function pickA(k,b){if(lock||b.disabled)return;
@@ -12991,7 +12985,7 @@ function step(n){const st=S;if(!st)return;st.level=n;const ex=st.ex,d=st.d;if(n<
   if(n===1&&st.phase!=='solo'&&!st.key)st.key=recordStuck(st);
   if(ex.reading){
     if(n===1){const h=ex.hint(d);showPanel(1,`<div class="hlp-t">${h.t}</div>`,h.say);}
-    else if(n===2){const v=ex.visual(d);showPanel(2,`<div class="hlp-t">${v.cap}</div><div class="hlp-v">${v.html}</div>`);v.sayParts.forEach((s,i)=>setTimeout(()=>{if(S===st)say(s);},D(300+i*1000)));}
+    else if(n===2){const v=ex.visual(d);showPanel(2,`<div class="hlp-t">${v.cap}</div><div class="hlp-v">${v.html}</div>`);v.sayParts.forEach((s,i)=>O().later(D(300+i*1000),()=>{if(S===st)say(s);},'help'));}
     else if(n===3){const h=ex.whole(d);showPanel(3,`<div class="hlp-t">${h.t}</div>`,h.say);}
     else parents();
     arm();return;}
@@ -13506,7 +13500,7 @@ function skipAct(){skRow=0;if(window.HELP&&HELP.stop)try{HELP.stop();}catch(e){}
   if(id){const j=d.t.findIndex((x,n)=>!d.done[n]&&(x===id||(x==='math'&&/^lv:/.test(id))));if(j>=0)d.done[j]=2;DL.end('k');}
   O.persist();if(T.setKey)T.setKey(null);
   const el=h('div','pdskip',`<div class="card"><div class="callp bob">${T.friend?T.friend():''}</div><h2>${SKIPSAY}</h2></div>`);document.body.appendChild(el);
-  O.later(D(400),()=>{if(O.hush)O.hush();O.say(T.spk(SKIPSAY));},'friend');
+  O.later(D(400),()=>{if(O.hush)O.hush();O.say(T.spk(SKIPSAY));},'q');/* #1444 */
   setTimeout(()=>{el.remove();const nx=d.done.findIndex(x=>!x);if(nx>=0&&window.TAL_step)window.TAL_step(nx);else O.showMap();},D(2600));}
 P.skipAct=skipAct;
 /* the parent's setting (#616): one row of 3; today's count under it */

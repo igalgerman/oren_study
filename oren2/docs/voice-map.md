@@ -14,10 +14,10 @@ in a row is said once; at most 3 wait. A voice that never reports its end is let
 Since #399 (audit 4/11) each queued line carries its screen id (`SQ.scr`, +1 on every `setScreen`): a line with an old id is
 dropped (4 places: when it would start, after the voice check, when its slow Google audio arrives late, or when the Google voice fails in `fall` or its retry fetch ends), so it is never spoken on a newer screen.
 Since #1444 a line said LATER (a choice read by itself, the word that plays by itself, a coach hint, a story line on the result card) is asked with
-`O.later(ms, fn, kind)` (`sayLater` next to `say`): `fn` runs only while the screen it was asked on is still up. A hidden screen stays in the page
+`O.later(ms, fn, kind)` (`later` next to `say`): `fn` runs only while the screen it was asked on is still up. A hidden screen stays in the page
 (`isConnected` stays true), so a timer that only checks `isConnected` would say the old task's line on the next screen. A flow that goes on later
 (the quiz's next question, the rhythm beats in `music2.js`) checks `O.sameScr()`. `voice-stop` (#1444 lines) fails with the file:line of any bare
-`setTimeout` that speaks. The audio log (`au` events) says the line's kind (`lk`: lead, q, choice, coach, hint, friend, line; `O.sayAs(kind, fn)`)
+`setTimeout` that speaks. The audio log (`au` and `voice` events) says the line's kind (`lk`: lead, q, word, choice, coach, help, now; `O.sayAs(kind, fn)`)
 and the mission that asked for it (`am`; `m` is the mission on screen), and a line that is not spoken is an event too: `drop` (why old / full / hush / left) or `cut`.
 Only the queue (`sayOne`) starts a voice; `voice-stats` (#397 lines, `voicescan.js` `bypass`) fails on any other call.
 For each sentence the queue picks ONE voice, in this order:
