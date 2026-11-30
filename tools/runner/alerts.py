@@ -46,6 +46,29 @@ def health_state(health, name):
 def orch_reachable(hc_state, health):
     return hc_state == "live" and health_state(health, "orchestrator") not in BAD_STATES
 
+def digest_hours():
+    """#1334: `alarm_digest_h` (3): non-urgent alarms to the orchestrator go in ONE message per this many hours; 0 = off (each at once)."""
+    return float(R.CFG.get("alarm_digest_h", 3))
+
+INSTANT_RULES = ("STUCK", "WAITING", "CONTROL-START-FAILED")      # a stuck run, a window waiting for the owner, a control session that will not start
+INSTANT_RE = re.compile(r"\bP0\b|main[ -]?(?:is )?red|OWNER|NEEDS YOU|PHONE PUSH|DUE REACHED", re.I)
+
+def instant(rule, text): return rule in INSTANT_RULES or bool(INSTANT_RE.search(text or ""))
+
+def own_usage(rule, subject):
+    """The orchestrator's own usage alarm is dropped (#1334): the handoff/restart of #1087 does the work, the message only woke it."""
+    return rule == "USAGE-ENTITY" and str(subject or "").startswith("orchestrator")
+
+def flush_digest(tell, now=None, path=None, digest_h=None):
+    """-> number of alarms sent. ONE message with every held alarm once `digest_h` hours passed since the first; a failed send keeps them."""
+    h = digest_hours() if digest_h is None else digest_h
+    st = load(path); d = st.get("digest") or {}; items = d.get("items") or []
+    now = time.time() if now is None else now
+    if not items or (h > 0 and now - d.get("first", now) < h * 3600): return 0
+    if tell(f"ALARM DIGEST ({len(items)}, #1334):\n- " + "\n- ".join(items)) not in (0, None): return 0
+    st["digest"] = {}; _save(st, path)
+    return len(items)
+
 def decide(st, key, now, every=None):
     """-> (send now?, count, since, new entry). n = repeats held back since the last send; a send reports n+1 and the time of the first held-back one."""
     every = every_min() if every is None else every
@@ -63,10 +86,11 @@ def telegram_text(rule, subject, count, since):
 
 # ---------- side effects ----------
 def raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_state=None, health=None,
-                tell=None, inspector=None, telegram=None, inspector_state=None, every=None, console=None, phone=None):
-    """-> 'told' | 'suppressed' | 'fallback'. tell(text)->rc, inspector(text)->rc, telegram(text, silent) are injectable (tests)."""
+                tell=None, inspector=None, telegram=None, inspector_state=None, every=None, console=None, phone=None, digest_h=None):
+    """-> 'told' | 'suppressed' | 'fallback' | 'digested' (held for the 3 h digest, #1334) | 'dropped'. tell(text)->rc, inspector(text)->rc, telegram(text, silent) are injectable (tests)."""
     now = time.time() if now is None else now
     key = f"{rule}|{subject}"
+    if own_usage(rule, subject): return "dropped"
     st = load(path)
     counts = st.setdefault("counts", {}); counts[rule] = counts.get(rule, 0) + 1
     items = st.setdefault("items", {})
@@ -89,6 +113,10 @@ def raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_state
         if orch_reachable(orch_state, health): tell(text + suffix)
         _save(st, path); return out
     out = "told"
+    dh = digest_hours() if digest_h is None else digest_h
+    if dh > 0 and not instant(rule, text) and orch_reachable(orch_state, health):     # #1334: held for the digest; an unreachable orchestrator keeps the fallback route
+        dg = st.setdefault("digest", {}); dg.setdefault("first", now); dg.setdefault("items", []).append(text + suffix)
+        _save(st, path); return "digested"
     if orch_reachable(orch_state, health):
         if tell(text + suffix) not in (0, None): out = "fallback"          # hc send failed: not reachable after all
     else: out = "fallback"

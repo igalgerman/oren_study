@@ -73,6 +73,7 @@ assert seen and all(k == "USAGE-UNDERUSE" for k, _ in seen), seen
 import time, watchdog as W, mainsync
 A.state_of = lambda n: "live"; A.R.RUNS = Path(tempfile.mkdtemp(prefix="runs-w-"))
 told = []; W.tell = W._send_orch = lambda t: (told.append(t), 0)[1]; W.log = lambda m: None
+W.R.CFG["alarm_digest_h"] = 0       # #1334: these wiring checks cover the routing itself; the digest has its own checks at the end (0 = each alarm at once)
 # sync_tick: the SYNC alarm reaches the orchestrator (no NameError from a shadowed `alarm`)
 W._sync.update(last=0.0, msg=""); W.R.sync_main = lambda info=None: ""
 mainsync.deliver_tick = lambda log: None
@@ -122,3 +123,44 @@ for rule in ("USAGE-IDLE", "PASS-LOCK"):
     assert tg == [] and len(pushes) == 1 and "stuck" in pushes[0], (tg, pushes)
 f = Fake(); go(f, "STUCK", "run-77", T0 + 99999, orch="gone"); assert len(f.tg) == 1       # other rules keep the old route
 print("test_alerts: ok (#1067 console notice)")
+
+# #1334 alarm digest: non-urgent alarms to a reachable orchestrator are collected and sent as ONE message per alarm_digest_h (3 h)
+P2 = Path(tempfile.mkdtemp()) / "alerts.json"
+def gd(f, rule, subj, now, text, digest_h=3, orch="live"):
+    return A.raise_alarm(rule, subj, text, now=now, path=P2, orch_state=orch, health={}, tell=f.tell, inspector=f.inspector,
+                         telegram=f.telegram, inspector_state="live", digest_h=digest_h)
+f = Fake()
+assert gd(f, "REVIEW-GAP", "pr-1", T0, "WATCHDOG: green PR #1 had no review") == "digested"
+assert gd(f, "SYNC", "", T0 + 20 * M, "SYNC: main behind") == "digested"
+assert gd(f, "USAGE-IDLE-x", "", T0 + 30 * M, "ALARM (usage): IDLE: 2 of 4 lanes busy") == "digested"
+assert f.told == [] and f.tg == [], f.told                                               # nothing at once
+# instant: P0, main red, owner answers/questions, stuck runs, a waiting window
+for rule, text in (("STUCK", "STUCK RUN (watchdog #248): run-3"), ("WAITING", "NEEDS YOU: #5 question"), ("X1", "P0 #7 waits for a lane"),
+                   ("X2", "main is red: tests failing"), ("X3", "OWNER ANSWERED in 'Questions for the owner' (#5): yes"),
+                   ("CONTROL-START-FAILED", "could not start inbox")):
+    assert gd(f, rule, "s", T0 + 40 * M, text) == "told", (rule, text)
+assert len(f.told) == 6, f.told
+# the digest goes out once per 3 h, as ONE message with every held alarm
+assert A.flush_digest(f.tell, now=T0 + 100 * M, path=P2, digest_h=3) == 0 and len(f.told) == 6         # too early
+assert A.flush_digest(f.tell, now=T0 + 181 * M, path=P2, digest_h=3) == 3 and len(f.told) == 7
+d = f.told[-1]; assert "green PR #1" in d and "SYNC: main behind" in d and "IDLE: 2 of 4" in d and "ALARM DIGEST (3" in d, d
+assert A.flush_digest(f.tell, now=T0 + 400 * M, path=P2, digest_h=3) == 0 and len(f.told) == 7         # empty: nothing sent
+# a failed send keeps the alarms for the next flush
+f = Fake(); gd(f, "SYNC", "k", T0 + 500 * M, "SYNC: later"); f.tell_rc = 1
+assert A.flush_digest(f.tell, now=T0 + 700 * M, path=P2, digest_h=3) == 0
+f.tell_rc = 0; assert A.flush_digest(f.tell, now=T0 + 701 * M, path=P2, digest_h=3) == 1 and "SYNC: later" in f.told[-1]
+# off switch: alarm_digest_h = 0 -> every alarm goes at once, as before
+f = Fake(); assert gd(f, "SYNC", "off", T0 + 900 * M, "SYNC: now", digest_h=0) == "told" and len(f.told) == 1
+# orchestrator not reachable: the digest never hides it, the fallback route stays
+f = Fake(); assert gd(f, "SYNC", "down", T0 + 950 * M, "SYNC: down", orch="gone") == "fallback" and len(f.tg) == 1
+# the orchestrator's own usage alarm is dropped (the handoff/restart of #1087 does not need the message)
+f = Fake(); assert gd(f, "USAGE-ENTITY", "orchestrator", T0 + 960 * M, "ALARM (usage): orchestrator 20% of the day") == "dropped"
+assert gd(f, "USAGE-ENTITY", "inbox", T0 + 960 * M, "ALARM (usage): inbox 12% of the day") == "digested" and f.told == []
+print("test_alerts: ok (#1334 alarm digest)")
+# the watchdog wiring of the digest: W.alarm holds a non-urgent alarm, the tick step flush_digest sends them as one
+W.R.CFG["alarm_digest_h"] = 3; A.state_of = lambda n: "live"; W._send_orch = lambda t: (told.append(t), 0)[1]; told.clear(); A.R.RUNS = Path(tempfile.mkdtemp(prefix="runs-d-"))
+r1 = W.alarm("SYNC", "", "SYNC: behind 12 min"); assert r1 == "digested", r1
+r2 = W.alarm("STUCK", "run-1", "STUCK RUN (watchdog #248): x"); assert r2 == "told", (r2, told)
+assert told == ["STUCK RUN (watchdog #248): x"], told
+assert A.flush_digest(W._send_orch, now=time.time() + 4 * 3600) == 1 and "SYNC: behind 12 min" in told[-1], told
+print("test_alerts: ok (#1334 watchdog wiring)")
