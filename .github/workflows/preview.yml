@@ -1,5 +1,5 @@
 # #618: every PR that changes the game gets a Cloudflare Pages preview at https://pr-<n>.oren-game.pages.dev (deploy.sh with
-# DEPLOY_BRANCH=pr-<n>; production stays main). The Tester (tools/runner/tester.py) plays the PR there after a review PASS.
+# DEPLOY_BRANCH=pr-<n>; production stays main). The Tester (the runner's tester.py) plays the PR there after a review PASS.
 # Same-repo PRs only (the secret never reaches a fork). The preview uses the same D1 as production: testers use a throwaway family code.
 name: preview
 on:
@@ -20,10 +20,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+      - id: switch        # #815: DEPLOY_ENABLED not 1 = green no-op ('deploy off in this repo')
+        env:
+          DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}
+        run: python3 oren2/ci/deploy_ci.py switch
       - uses: actions/setup-python@v5
+        if: steps.switch.outputs.on == 'true'
         with:
           python-version: '3.12'
       - name: Deploy the preview
+        if: steps.switch.outputs.on == 'true'
         working-directory: oren2
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -32,6 +38,7 @@ jobs:
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "no token: no preview"; exit 0; fi
           bash cf/tools/deploy.sh 2>&1 | tee "$RUNNER_TEMP/deploy.log"
       - name: Summary
+        if: steps.switch.outputs.on == 'true'
         run: |
           python3 oren2/ci/deploy_ci.py report "$RUNNER_TEMP/deploy.log" || true
           echo "Preview: https://pr-${{ github.event.pull_request.number }}.oren-game.pages.dev" >> "$GITHUB_STEP_SUMMARY"

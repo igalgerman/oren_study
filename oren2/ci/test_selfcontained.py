@@ -12,9 +12,8 @@ assert not (tmp / "tools").exists()
 # 1. no game workflow step or game file refers to tools/ (only the INFRA `tools` job of tests.yml may, guarded by hashFiles)
 for wf in ("deploy.yml", "preview.yml"):
     t = (tmp / ".github" / "workflows" / wf).read_text()
-    # the optional infra step (#876) is guarded by hashFiles('tools/...') and its sparse-checkout line; both skip on a game-only checkout
-    t = re.sub(r"      - name: Names list present.*?\n(?=      - )", "", t, flags=re.S)
-    t = t.replace("            tools/runner\n", "")
+    # #815: nothing to strip any more: no tools/runner checkout for the scrub, no issue writes (the watchdog in INFRA files them)
+    assert "tools/runner" not in t and "issues: write" not in t and "gh issue" not in t, f"{wf} still needs tools/runner or writes issues (#815)"
     t = "\n".join(l for l in t.splitlines() if not l.lstrip().startswith("#"))
     assert not re.search(r"(?<![\w/])tools/(ci|runner|ask|mods)", t), f"{wf} refers to the INFRA tools/ tree"
     assert "tools/ci" not in t
@@ -44,6 +43,10 @@ run("bash tests/budget.test.sh", cwd=tmp / "oren2")
 out = run("python3 oren2/ci/deploy_ci.py plan", env={"EVENT": "workflow_dispatch", "RUN_SHA": "", "MAIN_SHA": "a" * 40, "GREEN_SHA": "a" * 40, "GITHUB_OUTPUT": str(tmp / "out.txt")})
 assert "a" * 40 in (tmp / "out.txt").read_text()
 run('[ -z "$CLOUDFLARE_API_TOKEN" ] && echo "no token" > deploy.log', cwd=tmp / "oren2", env={"CLOUDFLARE_API_TOKEN": ""})
+# #815: the deploy result as commit statuses and the preview compare need only the game tree (no tools/runner import)
+run("python3 oren2/ci/deploy_ci.py status")
+run("python3 -c 'import sys; sys.path.insert(0, \"oren2/ci\"); import deploy_ci as d; assert d.compare_line({\"א\"}, {\"א\"}, True)[0]; assert \"scrub\" not in sys.modules'")
+assert "tools" not in (tmp / "oren2" / "ci" / "deploy_ci.py").read_text().split('"""', 2)[2].split("def parse")[0], "deploy_ci.py imports from tools/"
 run("test -f oren2/ci/tour.js && node -e \"require('fs').accessSync('oren2/tests/mute.js')\"")
 shutil.rmtree(tmp, ignore_errors=True)
 print("ok game workflows run from a game-only copy")
