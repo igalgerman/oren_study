@@ -61,19 +61,30 @@ def _plabel(issue):
         if isinstance(n, str) and re.fullmatch(r"P[0-3]", n): return n
     return None
 
-def _queue(runs, gh, now):
+def _queue(runs, gh, now, base=""):
     q = _src(runs, "queue.json", now, "at")
     if q is None or not isinstance(q.get("order"), list): return None
     order = [n for n in q["order"] if isinstance(n, int)]
     by = {i.get("number"): i for i in (gh or {}).get("open") or []}
-    nxt = [{"n": n, "title": str(by.get(n, {}).get("title") or ""), "p": _plabel(by.get(n, {}))} for n in order[:4]]
+    nxt = [{"n": n, "title": str(by.get(n, {}).get("title") or ""), "p": _plabel(by.get(n, {})), "url": _url(by.get(n, {}), base, "issues", n)} for n in order[:4]]
     return {"ready": len(order), "next": nxt, "open": len(gh["open"]) if gh and gh.get("open_complete") else None}
 
-def _questions(insp):
+MERGE_OK = "אישור מיזוג"   # the first words of every merge-ok question (merge_ok.PREFIX); such a question is Hebrew by design, so it has no English original
+
+def _window_n(window):
+    """The issue number a question window names: '#12', 'issue-12', 'review-12', 'intake-12', 'remote-12' (owner_q.issue_ref); else None."""
+    m = re.match(r"(?:issue|review|intake|remote)-(\d+)", window or "") or re.match(r"#(\d+)$", window or "")
+    return int(m[1]) if m else None
+
+def _questions(insp, by=None):
+    """The first 5 open questions: Hebrew text, English original en, window, link (the comment), title (the issue the window names, from the cache, else ''),
+    merge (a merge-OK question). #1233 owner round: title + merge give a Hebrew-only question one line of what it asks."""
     qs = (insp or {}).get("qs")
     if not isinstance(qs, list): return None
     s = lambda q, k: q[k] if isinstance(q.get(k), str) else ""
-    out = [{"text": q["text"], "en": s(q, "en"), "window": s(q, "window"), "url": s(q, "url")}   # #1233: en = the English original (owner_q.open_questions)
+    title = lambda w: str((by or {}).get(_window_n(w), {}).get("title") or "")
+    out = [{"text": q["text"], "en": s(q, "en"), "window": s(q, "window"), "url": s(q, "url"),   # #1233: en = the English original (owner_q.open_questions)
+            "title": title(s(q, "window")), "merge": q["text"].lstrip().startswith(MERGE_OK)}
            for q in qs if isinstance(q, dict) and isinstance(q.get("text"), str)]
     return out[:5]
 
@@ -105,22 +116,97 @@ def _today(runs, gh_times, now):
     out = {"merged": None if gh_times is None else pair(gh_times), "started": of("start"), "blocked": of("blocked"), "tests_failed": of("test_fail")}
     return out if any(v is not None for v in out.values()) else None
 
-def _projects(gh):
-    """#1233: one row per project the data gives. Row 1 = the registry's default project (open issues + open PRs from the gh cache); then the
-    kind='game' project, only when the cache has a `game` section (issues None: they live in the default backlog). No source for a third repo: no row."""
+def _registry():
+    """-> (registry, projects dict) or None when projects.toml cannot be read."""
     try:
         sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
         import projects as P
-        reg = P.load(os.environ.get("PROJECTS_TOML") or None); allp = P.projects(reg)   # read the env at call time (tests point it at a dummy registry)
+        reg = P.load(os.environ.get("PROJECTS_TOML") or None)   # read the env at call time (tests point it at a dummy registry)
+        return reg, P.projects(reg)
     except Exception: return None
+
+def _base_url(r):
+    """https://github.com/<repo of the default project>, '' when unknown. The links of PRs and issues are built on it when the cache has no url."""
+    if not r: return ""
+    try: return "https://github.com/" + r[1][r[0]["default"]]["repo"]
+    except Exception: return ""
+
+def _url(item, base, kind, n):
+    u = (item or {}).get("url")
+    if isinstance(u, str) and u.startswith("https://"): return u
+    return f"{base}/{kind}/{n}" if base and isinstance(n, int) else ""
+
+def _by_number(gh):
+    """Issues of the cache by number (closed first, open wins): the titles of running tasks and questions."""
+    by = {}
+    for k in ("closed", "open"):
+        for i in (gh or {}).get(k) or []:
+            if isinstance(i, dict) and isinstance(i.get("number"), int): by[i["number"]] = i
+    return by
+
+def _names(item):
+    return {(l.get("name") if isinstance(l, dict) else l) for l in (item or {}).get("labels") or []}
+
+def _issue_of(p):
+    """The issue a PR works on: its closing references, lane/<n>, or a `Fixes #n` line; else None."""
+    for r in p.get("closingIssuesReferences") or []:
+        if isinstance(r, dict) and isinstance(r.get("number"), int): return r["number"]
+    m = re.fullmatch(r"lane/(\d+)", p.get("headRefName") or "") or re.search(r"Fixes\s+(?:\S+)?#(\d+)", p.get("body") or "")
+    return int(m[1]) if m else None
+
+def _label_sets(allp, default):
+    """[(project, labels)] for the projects that are told apart by label: the registry's `labels`, and a `game` project also by `core` / `game` (the rule of repos.route)."""
+    out = []
+    for name, pr in allp.items():
+        if name == default: continue
+        ls = set(pr.get("labels") or [])
+        if pr.get("kind") == "game": ls |= {"core", "game"}
+        if ls: out.append((name, ls))
+    return out
+
+def _projects(gh, r=None):
+    """#1233: one row per project the data gives: the default project, then each project that has a source (registry `labels`, or kind 'game').
+    Game and infra share ONE repo today, so an item belongs to a project by its labels; a PR by its own labels or its issue's; PRs of the separate
+    game repo (cache section `game`) are all the game project's. Counts = open issues / open PRs. No cache = None (unknown)."""
+    r = r or _registry()
+    if not r: return None
+    reg, allp = r
     d = reg.get("default")
     if d not in allp: return None
-    rows = [{"name": d, "kind": allp[d].get("kind", ""), "issues": len(gh["open"]) if gh is not None and isinstance(gh.get("open"), list) else None,
-             "prs": gh.get("open_prs") if gh is not None else None}]
+    sets = _label_sets(allp, d)
+    match = lambda names: next((n for n, ls in sets if names & ls), None)
+    rows = [{"name": d, "kind": allp[d].get("kind", ""), "issues": None, "prs": None}]
     for name, pr in allp.items():
-        if pr.get("kind") == "game" and name != d and (gh is None or gh.get("game")):
-            rows.append({"name": name, "kind": "game", "issues": None, "prs": (gh["game"].get("open_prs") if gh is not None else None)})
+        if name != d and (pr.get("labels") or pr.get("kind") == "game"): rows.append({"name": name, "kind": pr.get("kind", ""), "issues": None, "prs": None})
+    if gh is None: return rows
+    by, cnt = _by_number(gh), {x["name"]: x for x in rows}
+    for x in rows:
+        x["issues"] = 0 if isinstance(gh.get("open"), list) else None
+        x["prs"] = 0
+    for i in gh.get("open") or []:
+        cnt[match(_names(i)) or d]["issues"] += 1
+    for p in gh.get("prs") or []:
+        if str(p.get("state", "")).upper() != "OPEN": continue
+        n = _issue_of(p)
+        cnt[match(_names(p)) or (match(_names(by[n])) if n in by else None) or d]["prs"] += 1
+    game = next((n for n, _ in sets if allp[n].get("kind") == "game"), None)
+    if game and isinstance(gh.get("game"), dict) and isinstance(gh["game"].get("open_prs"), int): cnt[game]["prs"] += gh["game"]["open_prs"]
     return rows
+
+def _running(lanes, gh, base, prs_raw):
+    """#1233 owner round: the cloud lanes as rows {n, title, url, state, pr}: state = 'running', or the word of its open PR (pr_why) once there is one; the link is the issue.
+    lanes None (unknown) -> None; no lane process -> []."""
+    if lanes is None: return None
+    by = _by_number(gh)
+    open_pr = {}
+    for p in prs_raw or []:
+        if str(p.get("state", "")).upper() == "OPEN" and _issue_of(p) is not None: open_pr.setdefault(_issue_of(p), p)
+    out = []
+    for n in lanes.get("issues") or []:
+        p = open_pr.get(n)
+        out.append({"n": n, "title": str(by.get(n, {}).get("title") or ""), "url": _url(by.get(n), base, "issues", n),
+                    "state": pr_why(p) if p else "running", "pr": {"n": p.get("number"), "url": _url(p, base, "pull", p.get("number"))} if p else None})
+    return out
 
 def _epoch(iso):
     try: return calendar.timegm(time.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S"))
@@ -142,10 +228,11 @@ def pr_why(p):
 def build(runs, now=None):
     now = time.time() if now is None else now
     gh = _src(runs, "gh_cache.json", now)
+    reg = _registry(); base = _base_url(reg)
     prs = merged = merged_ts = None
     if gh is not None:
         allp = gh.get("prs") or []
-        prs = [{"n": p.get("number"), "why": pr_why(p), "title": str(p.get("title") or "")} for p in allp if str(p.get("state", "")).upper() == "OPEN"]
+        prs = [{"n": p.get("number"), "why": pr_why(p), "title": str(p.get("title") or ""), "url": _url(p, base, "pull", p.get("number"))} for p in allp if str(p.get("state", "")).upper() == "OPEN"]
         ts = sorted(t for t in (_epoch(p.get("mergedAt")) for p in allp) if t)
         merged_ts = ts
         merged = {"last_age_s": int(now - ts[-1]) if ts else None,
@@ -167,17 +254,18 @@ def build(runs, now=None):
         u = {"five_h": five.get("pct", usage.get("five_h_pct")), "week": week.get("pct", usage.get("week_pct")),
              "five_h_reset": _reset_text(five.get("reset", usage.get("five_h_reset")), False), "week_reset": _reset_text(week.get("reset", usage.get("week_reset")), True)}
     oq = (insp.get("data") or insp).get("owner_q") if insp is not None else None
-    return {"at": int(now), "at_local": _hhmm(now),
-            "lanes": _lanes(runs, now),
+    lanes = _lanes(runs, now)
+    return {"at": int(now), "at_local": _hhmm(now), "repo_url": base,
+            "lanes": lanes, "running": _running(lanes, gh, base, (gh or {}).get("prs")),
             "prs": prs, "merged": merged, "moving": moving,
-            "queue": _queue(runs, gh, now),
+            "queue": _queue(runs, gh, now, base),
             "owner_q": oq if isinstance(oq, int) else None,
-            "owner_qs": _questions(insp.get("data") or insp) if insp is not None else None,
+            "owner_qs": _questions(insp.get("data") or insp, _by_number(gh)) if insp is not None else None,
             "alarms": _alarms(runs, now),
             "gh_pct": gh_pct,
             "main_ci": None if ci is None else _ci_state(ci),
             "usage": u,
-            "projects": _projects(gh),
+            "projects": _projects(gh, reg),
             "today": _today(runs, merged_ts, now)}
 
 def write(runs, out, now=None):
