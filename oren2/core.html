@@ -1317,6 +1317,7 @@ const PAR_MIN=5;
 function parMark(){try{localStorage.setItem('oren4-par',String(Date.now()));}catch(e){}}
 const parRecent=()=>{const sp=document.getElementById('sPar');if(sp&&!sp.hidden)return true;let t=0;try{t=+localStorage.getItem('oren4-par')||0;}catch(e){}return Date.now()-t<(window.__parMin!=null?window.__parMin:PAR_MIN)*60000;};
 const myBeat=()=>{const dv=(save.now||{}).dv;return dv?dv===DEV:kidHere();};
+/* c is a command/reminder record; its c.to and c.by are informational only, kidDev decides by device (#1430) */
 function kidDev(c){if(kidSave)return false;if(!FAM.on)return true;const sp=document.getElementById('sPar');return myBeat()&&!(sp&&!sp.hidden);}
 /* #612: a save request never hangs (a stuck request kept cloud.busy and stopped every later save) */
 function famFetch(url,o){const c=typeof AbortController==='function'?new AbortController():null;const tm=c?setTimeout(()=>c.abort(),window.__famTimeout||20000):0;
