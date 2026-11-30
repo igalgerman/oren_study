@@ -11,8 +11,8 @@
 - Orchestrator 30 Nov ~05:52: my sub-agents took 14% of today (limit 10%): no new sub-agents unless TASK 73 needs one. Fresh context after TASK 73 (I was at 137k/150k).
 
 ## Running now
-- TASK 71 (inspector, owner asked Opus high): sub-agent a740f408fd2307bd2, writes reports/executor-71.md (with support draft + epic draft, nothing filed or sent). Sent to it: Ultra = '10x Pro weekly', week 24% at 05:50, resets Sat 17:00, only Fable resets exist. A restart of this session loses it: if lost, restart from reports/executor-71-notes.md.
-- TASK 73 (orchestrator + inspector, same task): #1300 checks after #1324. So far: console.json has all 3 fields (pass); owner_todo.py list works (pass); console answers 200, 'console_msgs recovered' 05:48:59. Left: one mirror push of the open question 1740ec3897cf (merge OK PR #1283) must appear on the console card (GET /api/console/questions?state=open, read key) with no new 403 after 05:48:42. All pass = close #1300 with a 'LIVE:' line; report to BOTH.
+- TASK 71 done and reported (reports/executor-71.md); no sub-agent running.
+- TASK 73 (mirror backs off hourly after the 403s: next try ~06:01; background wait b1co82rn8) (orchestrator + inspector, same task): #1300 checks after #1324. So far: console.json has all 3 fields (pass); owner_todo.py list works (pass); console answers 200, 'console_msgs recovered' 05:48:59. Left: one mirror push of the open question 1740ec3897cf (merge OK PR #1283) must appear on the console card (GET /api/console/questions?state=open, read key) with no new 403 after 05:48:42. All pass = close #1300 with a 'LIVE:' line; report to BOTH.
 
 ## Done 30 Nov
 - TASK 68 (#1300 cause: Cloudflare 1010 on Python User-Agent; #1323 merged), 69, 70 (reports executor-68/69/70.md), 72 (executor-72.md; filed #1328, #1327), ORC-3 (orchestrator refreshed).
