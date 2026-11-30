@@ -1,15 +1,15 @@
 # inspector state (rolling handoff, #923)
 Neutral public text only: issue and PR numbers, short decisions, no copies of issue text, no play data, no names. Private notes go to `~/.oren/roles/<role>-private.md`. At most 80 lines.
 
-## 30 Nov ~06:25 Israel (read this first)
-- Runner NOT frozen (unfrozen 06:04). Lanes override 1 until weekly reset (Sat 5 Dec 17:00). week_watch.py still freezes at 37% (51% from Tue 05:30) until #1337 is built.
-- #1337 owner yes: pace target, no automatic hard freeze (comment + body done).
-- Inbox freeze lifted, intake running. #1300 closed.
-- #1233 factory board: owner rejected the look (30 Nov 06:21). Express restyle to Calm rows (Opus); executor TASK 78 writes spec + before-screenshot differences; after build: side-by-side, then owner confirms. No automatic trigger for that comparison. #1327 folded in. Owner may say "remove" (sh tools/herdr/factory-board/install.sh remove) or "page" (private side-by-side page).
-- ASKED OWNER, awaiting answer: merge OK for PR #1235 (#815, review PASS-NOTES 06:19; Tier R). No owner question was open in #205 at 06:23; if yes, have the orchestrator open the gate, then chat-answer with exact words.
+## 30 Nov ~06:45 Israel (read this first)
+- Saved after a usage alarm (inspector 10.7% of day, limit 10%): keep turns short, no screen-reading rounds unless the owner asks.
+- Lane override removed (governor decides, 2 lanes at 06:31). #1333 and #1337 express. week_watch.py freezes at 37% (51% from Tue 05:30) until #1337 is built.
+- PR #1235 (#815) merged manually by the owner 06:36; deploy + live tour OK; failing deploy not exercised; pregen job and test line pending (orchestrator's). Merge question closed.
+- #1233 board: restyle to Calm rows (Opus); executor spec; after build side-by-side, then owner confirms. No automatic trigger for the comparison.
+- TASK 79 done (reports/executor-79.md): monthly API credit; governor cannot read balance; only API-key background jobs can spend it. ASKED OWNER, awaiting yes: file it as a normal-priority task (label pack, off by default). Claiming credit and key are owner steps; never a key in chat.
 - Observer: owner's claude.ai task every 3 h UTC :06; if owner says "check", read comments on #528.
 - Repo move estimate told: switch Tue 1 Dec at the earliest, done Wed 2 Dec; may slip.
 
 ## Owner style
 - English, short, Israel time (UTC+2; from `date -u`), plan table with status, issue numbers in plain words.
-- Prefers automatic over manual. No timers unless asked; none open now.
+- Prefers automatic over manual. No timers unless asked; none open.
