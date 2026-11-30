@@ -61,7 +61,7 @@ const MATHS=['sMap','sWorld','sLearn','sPlay','sTable','sFinal','sTeach'],MENU=[
 const scr=()=>[...MATHS,...MENU,'sTal'].find(id=>{const e=$('#'+id);return e&&!e.hidden;});
 O.on('screen',id=>{if(MATHS.includes(id))cur='math';else if(MENU.includes(id))cur=null;if(pend)pend.ready=1;setTimeout(()=>{decorate();H.check();},0);});
 ['hub','group','other'].forEach(e=>O.on(e,()=>{cur=null;setTimeout(decorate,0);}));
-H.current=()=>cur;
+H.current=()=>cur;H.idle=()=>{cur=null;};   /* #669: a hub screen that lives on #sTal (the jump meadow) is not an activity */
 H.onActivityEnd=(dm,id)=>{if(off()||!dm)return;const r=day();r.act[dm]=(r.act[dm]|0)+1;if(id)r.lt[dm]=id;pend={dm,at:performance.now(),ov:0,ready:0};O.persist();};
 O.on('tlDone',id=>H.onActivityEnd(H.domOf(id),id));
 O.on('levelDone',lv=>H.onActivityEnd('math','math'));
