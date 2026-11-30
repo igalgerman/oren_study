@@ -16,6 +16,7 @@
 - #1233 factory board: open for the owner's look; re-check only on a new task. Minor: link mark sits between the two lines of the worker row; clicks/hover/scroll never tested.
 
 ## Done 30 Nov (all reported)
+- Inspector TASK 82 (board #1413, comment posted, reports/executor-82.md) and 83 (privacy lists, private in reports/executor-83-private/, nothing applied; #1381 first). Both done 15:17.
 - TASK 75, 78-81 (board #1233), 76 (reports/executor-76.md), 79 (credits, reports/executor-79.md, nothing filed), inspector TASK 80 (repo move check), 82 and 83 (board checks; 83: both failed points pass).
 - Owner asked in my chat: factory faults passed to orchestrator, inbox filed #1383-#1389 (#1383 P1 = handoff refresh held; #1384 and #1386 wait on #1337); refresh-by-overlap issue filed #1382 (P3). Owner told.
 - TASK 73 (#1300 closed), 68-72, ORC-3 (reports executor-68..72.md). Filed on owner yes: #1331. Nothing else from reports 69/70 may be filed without a new yes.
