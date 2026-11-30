@@ -264,16 +264,17 @@ def glass_ok(labels, glass):
     """#1261: True when an express issue may use the extra lane / start on a stop: glass None = every express issue (old rule), else it must carry a break-glass label from config; the canary always counts (its own lane, #450)."""
     return "express" in labels and (glass is None or "canary" in labels or bool(set(glass) & set(labels)))   # canary: always its own lane (#450); stop_filter still keeps it out on a stop
 
-def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None):
+def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=()):
     """issues: [{number, labels:[names], createdAt, body}] -> issues to start now (express first, then oldest).
     An issue waits while any issue in its 'Blocked by:' line is still open (= in this list) and not 'later' (#465).
     #72: label 'express' = owner-approved. It gets its own extra lane (express_lanes), starts before any other ready issue,
     and an express core issue in that lane ignores max_core. When the express lane is busy it uses a normal slot.
     #1261: with glass (config express_break_glass, labels) only those express issues get the extra lane; every other express issue
     counts inside max_parallel (the governor's lane number), keeps the queue priority and does not start at 0 lanes.
+    #1395: off = numbers of runs holding no lane (past review PASS, #1219): they count neither for lanes nor for the core limit.
     #277: core_held = core runs holding or waiting for a core slot; a core run counts even when its label says otherwise."""
     open_nums = pending_nums(issues)   # #465: an open 'later' blocker is done
-    active = [i for i in issues if "in-progress" in i["labels"] and "manual" not in i["labels"]]   # #177: hand work (label manual) takes no lane
+    active = [i for i in issues if "in-progress" in i["labels"] and "manual" not in i["labels"] and i["number"] not in off]   # #177: hand work (label manual) takes no lane; #1395: nor a run past review PASS
     core_running = max(core_held, sum(lane_of(i["labels"]) == "core" for i in active))
     exp_active = sum(glass_ok(i["labels"], glass) for i in active)
     exp_free = max(0, express_lanes - exp_active)
@@ -1038,17 +1039,18 @@ def limit_requeue(res, limit_hit):
     """Pure (#703): a worker that died without a RESULT line while the limit was hit goes back to the queue, not BLOCKED."""
     return bool(limit_hit) and (not res or res.startswith("RESULT: STUCK cloud worker died"))
 
-def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, where=None, refuse=None):
+def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, where=None, refuse=None, off=None):
     """#279: what a runner pass starts now -> [(issue, 'local'|'remote')] (before the open-PR lookup). The ONE lane check, shared by
     run_pass and the watchdog (which spawns a pass only when this is not empty): Acceptance gate, select(), issue locks, governor stop, free slots."""
     where = where or where_of
+    off = off or off_lane
     issues, _ = gate(issues)
     busy = [i["number"] for i in issues if "in-progress" in i["labels"]]
-    rbusy = sum(where(b) == "remote" and not off_lane(b) for b in busy)     # same as remote_busy()
+    rbusy = sum(where(b) == "remote" and not off(b) for b in busy)     # same as remote_busy()
     out, dropped = [], set()
     for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
         pool = [i for i in issues if i["number"] not in dropped]
-        picks = select(pool, local_lanes + remote_lanes, MAX_CORE, EXPRESS, core_held_n, BREAK_GLASS)
+        picks = select(pool, local_lanes + remote_lanes, MAX_CORE, EXPRESS, core_held_n, BREAK_GLASS, {i["number"] for i in issues if "in-progress" in i["labels"] and off(i["number"])})
         bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"]))}
         if not bad: out = picks; break
         dropped |= bad
