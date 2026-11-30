@@ -1,7 +1,14 @@
 # inspector state (rolling handoff, #923)
 Neutral public text only: issue and PR numbers, short decisions, no copies of issue text, no play data, no names. Private notes go to `~/.oren/roles/<role>-private.md`. At most 80 lines.
 
-## 2026-11-30 ~09:00 Israel (read this first)
+## 2026-11-30 after 09:09 Israel (read this first)
+- OPEN QUESTION to owner (not answered): privacy clean-up (#787, #790). 1 prepare lists now, nothing changes until approval (recommended); 2 after the move; 3 no. Ask only this, do not re-ask the fix work.
+- Repo move check done: C:/work/Oren_study/reports/executor-80.md. NO-GO today; switch Thu 3 Dec at earliest. Owner approved the pre-flight FIX work in the executor chat 09:09 (orchestrator verified, releasing). Not covered: clean-up lists, import, switch, settings, rename. #796 asked to be marked manual.
+- Board: #1233 unpaused (owner choice 1), PR #1361. #1347 merged by owner. #1357 head changed after the owner's yes: needs a new OK.
+- #1354: at the next phone prompt the owner sends a screenshot; no settings change.
+- Orchestrator, inbox, executor restarted fresh: get addresses with hc ls before sending.
+
+## 2026-11-30 ~09:00 Israel
 - Owner answered: merge PR #1347 yes, PR #1357 yes (recorded; owner merges by hand, #1347 first); #1354: choose Auto mode (told how). No automatic merge check exists.
 - Owner: no undo wait on chat answers (comment on #1299; orchestrator filed follow-up).
 - Board: feedback on #1233 (fix round running); new #1362 (customize skill, topics, status watcher; repo list answered: all, no names in public), after #1233.
