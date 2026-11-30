@@ -4,7 +4,7 @@ const L = require('./lib');
 const fs = require('fs'), path = require('path');
 const src = fs.readFileSync(path.join(L.ROOT, 'index.html'), 'utf8');
 const nm = src.match(/function numWords[\s\S]*?\nwindow.__numWords=numWords;/);
-const m = src.match(/function fullSpell\(str\)\{[\s\S]*?\nwindow.__fullSpell=fullSpell;/);
+const m = src.match(/function fullSpell\(str(?:,keep)?\)\{[\s\S]*?\nwindow.__fullSpell=fullSpell;/);
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
 const W = [
   ['שֻׁלְחָן','שולחן'],['אֹזֶן','אוזן'],['כֻּלָּם','כולם'],['מִלָּה','מילה'],['צִפּוֹר','ציפור'],['תִּינוֹק','תינוק'],['בְּרֵכָה','בריכה'],['אַרְיֵה','אריה'],
@@ -27,5 +27,11 @@ if (!m) ok('fullSpell found in index.html', false); else {
   for (const [w, want] of [['שָׁוֶה','שווה'],['שָׁוֶה בְּשָׁוֶה','שווה בשווה'],['שָׁוִים','שווים'],['מִדַּי','מדי'],['מִלִּים','מילים'],['הַמִּלִּים','המילים'],['לְמִלִּים','למילים']]) { const got = fullSpell(w); ok('spell ' + want + ' (#405)', got === want, got); }
   ok('the quiz reads its question aloud in full spelling, not with the nikud only stripped (#405: מלה → מילה)', /O\.sayNow=\(q\.say\|\|spoken\(q\.pr\)\)/.test(fs.readFileSync(path.join(L.ROOT, 'talents.js'), 'utf8')));
   ok('text without nikud is unchanged', fullSpell('ברכה שלום') === 'ברכה שלום');
+  // #1000 keep: the parent's own words go to the voice exactly as typed (with his nikud); the rest of the text is spelled as always
+  const K = (t, k) => fullSpell(t, k);
+  ok('#1000 keep: the word stays as typed, two nikud spellings of the same letters stay two texts', K('יֵשׁ לִי סֵפֶר.', ['סֵפֶר']) === 'יש לי סֵפֶר.' && K('יֵשׁ לִי סַפָּר.', ['סַפָּר']) === 'יש לי סַפָּר.' && K('שִׁירָה', ['שִׁירָה']) !== K('שִׂירָה', ['שִׂירָה']), K('יֵשׁ לִי סַפָּר.', ['סַפָּר']));
+  ok('#1000 keep: whole words only (a prefixed or longer word is spelled as always), the other words are spelled as always', K('לְסֵפֶר סְפָרִים סֵפֶר', ['סֵפֶר']) === 'לספר ספרים סֵפֶר' && K('אִמָּא וְסֵפֶר', ['סֵפֶר']) === 'אמא וספר', K('לְסֵפֶר סְפָרִים סֵפֶר', ['סֵפֶר']));
+  ok('#1000 keep: a two-word entry, a sentence-start word (no command form) and regex characters in an entry', K('סַבְתָּא רָחֵל וַאֲנִי.', ['סַבְתָּא רָחֵל']) === 'סַבְתָּא רָחֵל ואני.' && K('קְרָא שָׁלוֹם', ['קְרָא']) === 'קְרָא שלום' && K('(מִי?) מִי', ['(מִי?)']) === '(מִי?) מי', [K('סַבְתָּא רָחֵל וַאֲנִי.', ['סַבְתָּא רָחֵל']), K('קְרָא שָׁלוֹם', ['קְרָא'])].join(' | '));
+  ok('#1000 keep: no keep, an empty keep or a word not in the text = the same as before', K('אִמָּא, הַשָּׁמַיִם כְּחֻלִּים!', []) === 'אמא, השמיים כחולים!' && K('אִמָּא, הַשָּׁמַיִם כְּחֻלִּים!', ['סֵפֶר', '']) === 'אמא, השמיים כחולים!' && K('יֵשׁ לִי 3 סְפָרִים', ['סֵפֶר']) === fullSpell('יֵשׁ לִי 3 סְפָרִים'));
 }
 L.finish('spell', res);

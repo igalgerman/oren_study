@@ -351,6 +351,19 @@ const INIT = () => {
     await p.locator('#sPar .vword').nth(1).click();
     await p.locator('#sPar .vbad button', { hasText: 'שליחה' }).click(); await sleep(300);
     ok('#1074 only the tapped word is marked bad (same marks as the listen round)', sent.length === 1 && sent[0].length === 1 && sent[0][0].ok === false && sent[0][0].t === T2 && JSON.stringify(sent[0][0].w) === JSON.stringify(['קָטָן']), JSON.stringify(sent));
+    // #1000 a sentence with the parent's own word (invented here): the parent sees the word as it is, the sent mark has ▫ instead of it
+    const OW = 'נִמְרוֹדוֹן', T3 = 'יֵשׁ לִי ' + OW + '.';
+    await p.evaluate(w => { const s = window.OREN.realSave; s.set = s.set || {}; s.set.words = { p: w }; window.OREN.persist(); window.OREN.showMap(); }, OW);
+    await speak(p, T3); await sleep(400);
+    await p.evaluate(() => window.TAL.parentPanel('voice')); await sleep(300);
+    await p.evaluate(() => document.querySelectorAll('#sPar details').forEach(d => { d.open = true; })); await sleep(200);
+    await p.locator('#sPar button', { hasText: 'הקול האחרון לא נשמע טוב' }).click(); await sleep(150);
+    const w3 = await p.locator('#sPar .vword').allTextContents();
+    ok('#1000 bad voice: the parent sees his own word as it is on this device', w3.includes(OW), JSON.stringify(w3));
+    await p.locator('#sPar .vword', { hasText: OW }).click();
+    await p.locator('#sPar .vbad button', { hasText: 'שליחה' }).click(); await sleep(300);
+    const m3 = JSON.stringify(sent[1] || null), bare = x => x.replace(/[֑-ׇ]/g, '');
+    ok('#1000 bad voice: the sent mark has ▫ for the parent\'s word, in the sentence and in the tapped words', sent.length === 2 && !m3.includes(OW) && !bare(m3).includes(bare(OW)) && /^יֵשׁ לִי ▫\.?$/.test(sent[1][0].t) && JSON.stringify(sent[1][0].w) === '["▫"]', m3);
     await ctx.close(); }
   await b.close();
   // #396: no code starts the browser's own speech directly; only browserSay (the offline fallback) may, once

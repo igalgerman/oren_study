@@ -252,6 +252,25 @@ async function browser() {
   } catch (e) { ok(false, 'browser run: ' + e.message); }
   await b.close();
 }
+/* #1000 the parent's own words in "read a sentence" (pure part): invented words only */
+{
+  const W = { n: ['בּוּבּוּלָה', 'קִיקִי'], p: 'נִמְרוֹדוֹן', f: 'חֲמוּצִים' };
+  ok(R.ownSents(null).length === 0 && R.ownSents({}).length === 0 && R.ownSents({ n: [], p: '', f: ' ' }).length === 0 && R.ownSents({ p: 'א' }).length === 0, '#1000 no words (or unusable ones): no own sentence at all');
+  const S = R.ownSents(W);
+  ok(S.length === 3 && ['f', 'p', 'n'].every(k => S.some(x => x.kind === k)), '#1000 one sentence per kind of word');
+  for (const x of S) {
+    chk(x.t.includes(x.a), 'sentence has the answer ' + x.kind); chk(x.q && x.ds.length === 2 && !x.ds.includes(x.a), 'two other answers ' + x.kind);
+    chk(/^own-[fpn]$/.test(x.key) && !x.key.includes(x.a), 'key is the kind only ' + x.kind);
+    chk(x.ds.every(d => NIK.test(d)), 'wrong answers have nikud ' + x.kind);
+    chk(![...W.n, W.p, W.f].some(w => x.ds.includes(w)), 'a wrong answer is never one of the parent\'s words ' + x.kind);
+  }
+  flush('#1000 each own sentence: the typed word is the answer, two common wrong answers, key = kind only');
+  ok(S.find(x => x.kind === 'f').t === 'אֲנִי אוֹהֵב חֲמוּצִים.' && S.find(x => x.kind === 'p').t === 'יֵשׁ לִי נִמְרוֹדוֹן.' && /^(בּוּבּוּלָה|קִיקִי) וַאֲנִי מְשַׂחֲקִים\.$/.test(S.find(x => x.kind === 'n').t), '#1000 the sentence shapes (word as typed, with the nikud he fixed)');
+  const clash = R.ownSents({ p: 'כֶּלֶב', f: 'לֶחֶם', n: ['אַבָּא'] }), ok2 = clash.every(x => x.ds.length === 2 && !x.ds.some(d => d.replace(/[֑-ׇ]/g, '') === x.a.replace(/[֑-ׇ]/g, '')));
+  ok(ok2, '#1000 a word that is also a common answer is never offered twice');
+  const src = fs.readFileSync(path.join(ROOT, 'read-bank2.js'), 'utf8');
+  ok(!/בובולה|קיקי|נמרודון|חמוצים/.test(src.replace(/[֑-ׇ]/g, '')), '#1000 no family word is written in the source');
+}
 (async () => {
   if (!process.env.NOBROWSER) await browser();
   out.forEach(l => console.log(l));

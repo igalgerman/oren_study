@@ -547,3 +547,4 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 
 /* #683 words from his own life (parent panel) */
 .pdwl{display:flex;flex-direction:column;gap:4px;margin:10px 0;font-size:15px}.pdwl .pgin{direction:rtl;text-align:right;width:100%;max-width:340px;box-sizing:border-box;font-size:18px;font-weight:700;padding:6px 8px;border-width:2px}
+.pdwr{display:flex;align-items:center;gap:8px}.pdwr .pgin{flex:1}.pdhear{min-width:44px;min-height:44px}

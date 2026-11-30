@@ -879,7 +879,7 @@ function itemsFor(skill,level){const L=+level;
 function speakList(){const out=new Set();const add=s=>{if(s)out.add(String(s).replace(/\s+/g,' ').trim());};
   words.forEach(w=>add(w.w));sentences.forEach(s=>{add(s.t);add(s.q);if(s.a[0]!=='@')add(s.a);s.ds.forEach(d=>{if(d[0]!=='@')add(d);});});
   stories.forEach(st=>{add(st.t);st.s.forEach(add);st.q.forEach(q=>{add(q[1]);add(q[3]);q[4].forEach(add);});(st.hw||[]).forEach(x=>add(x[0]));});
-  order.forEach(o=>add(o.t));paper.forEach(p=>{add(p.t);p.chk.forEach(add);});Object.values(UI).forEach(add);
+  order.forEach(o=>add(o.t));paper.forEach(p=>{add(p.t);p.chk.forEach(add);});Object.values(UI).forEach(add);[...OWN_FOODS,...OWN_PETS,...OWN_PEOPLE,...OWN_Q].forEach(add);/* #1000 the fixed lines of the parent's-words questions (the words themselves are never pregenerated) */
   return [...out];}
 /* fixed kid-facing lines of the activities */
 const UI={first:'בְּאֵיזוֹ אוֹת מַתְחִילָה הַמִּלָּה?',pw:'אֵיזוֹ מִלָּה מַתְאִימָה לַתְּמוּנָה?',wp:'אֵיזוֹ תְּמוּנָה מַתְאִימָה לַמִּלָּה?',build:'סַדֵּר אֶת הַהֲבָרוֹת',
@@ -897,6 +897,22 @@ const SKILLS={'read-first':'אות ראשונה: 300 מילים מדורגות �
 
 Object.assign(R,{words,sentences,stories,writing,levels:LEVELS,themes:THEMES,speakList,itemsFor,examples,SKILLS,SKILLS_LIST,MAXLV,UI,
   letters,vowels,strip,bare,isSpr,SPRITES,near,NEAR,FINAL,sameSound,missOf});
+/* ---------- #1000 the parent's own words (set.words of the family save, #683) in "read a sentence" ----------
+   Three fixed sentence shapes, one per kind of word; the word is put in exactly as the parent typed it (with the nikud he fixed). The wrong answers are common
+   words, never other private words. The sentences speak for a boy ("אני אוהב") and use only forms that fit any name or noun. No word of the family is written in
+   this source. key = the kind only: the round's "asked today" list and the event log never see the word. */
+const OWN_Q=['מָה אֲנִי אוֹהֵב?','מָה יֵשׁ לִי?','מִי מְשַׂחֵק אִתִּי?'];
+const OWN_FOODS=['לֶחֶם','גְּבִינָה','תַּפּוּחַ','בָּנָנָה','עוּגָה','חָלָב','אֹרֶז'],OWN_PETS=['כֶּלֶב','חָתוּל','דָּג','צִפּוֹר','סוּס','אַרְנָב','צָב'],OWN_PEOPLE=['אַבָּא','אִמָּא','סַבָּא','סַבְתָּא','הַמּוֹרָה','הַגַּנֶּנֶת'];
+const ownBare=x=>strip(x).replace(/[^א-ת]/g,'');
+function ownOthers(pool,mine,n){const m=mine.map(ownBare),out=[];for(const x of pool.slice().sort(()=>Math.random()-.5)){if(out.length>=n)break;if(!m.includes(ownBare(x)))out.push(x);}return out;}
+/* w = {n:[names], p:pet, f:food}; no words (or none usable) = [] and the bank is unchanged */
+R.ownSents=function(w){const out=[];if(!w||typeof w!=='object')return out;const ok=x=>typeof x==='string'&&ownBare(x).length>1;
+  const names=(Array.isArray(w.n)?w.n:[]).filter(ok);
+  if(ok(w.f))out.push({kind:'f',key:'own-f',t:`אֲנִי אוֹהֵב ${w.f}.`,q:OWN_Q[0],a:w.f,ds:ownOthers(OWN_FOODS,[w.f],2)});
+  if(ok(w.p))out.push({kind:'p',key:'own-p',t:`יֵשׁ לִי ${w.p}.`,q:OWN_Q[1],a:w.p,ds:ownOthers(OWN_PETS,[w.p],2)});
+  if(names.length){const n=names[Math.floor(Math.random()*names.length)];out.push({kind:'n',key:'own-n',t:`${n} וַאֲנִי מְשַׂחֲקִים.`,q:OWN_Q[2],a:n,ds:ownOthers(OWN_PEOPLE,names,2)});}
+  return out;};
+
 return R;})();
 
 /* ===== part 2: the activities (needs the page) ===== */
@@ -908,6 +924,7 @@ const say=t=>O.say&&O.say(T.spk(t));
 const nk=(t,p,q)=>T.nikudText?T.nikudText(t,p,q):t;
 const pic=(k,big)=>k?`<span class="pic">${R.isSpr(k)?T.ALLSPR(k):`<span style="font-size:${big?96:60}px;line-height:1.15">${k}</span>`}</span>`:'';
 const ansHTML=a=>a[0]==='@'?pic(a.slice(1)):a;
+const ownEsc=x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);/* #1000 the parent's typed words go into innerHTML */
 /* ---- levels: the first level not yet passed (an adaptive engine may decide instead: READBANK2.levelHook(skill) → number) ---- */
 const WORD_ACTS=['first','pw','wp','build'];
 const pass1=id=>st(id)>=3||(st(id)>=2&&nn(id)>=2);
@@ -993,7 +1010,11 @@ function build(back){const L=level('word');const pool=[],nW=6;for(let t=0;pool.l
   const run=()=>{const w=pool[i];T.hudT('בּוֹנִים מִלָּה',T.progressBar(i,pool.length));O.sayNow=T.spk(w.w);
     tiles(s,{m:'rb2-build-'+L,need:w.syl,tiles:w.syl,unit:'syl',whole:w.w,head:w.pic?pic(w.pic,1):'',play:()=>say(w.w),tip:UI.build,end:()=>say(w.w)},(e,g)=>{err+=e;gems+=g|0;if(window.LEARN)try{LEARN.seen('rb-word',w.w,!e,false);}catch(x){}i++;if(i<pool.length)run();else T.finishAct('rb2-build-'+L,err,pool.length,gems,back,()=>build(back));});
     if(!w.pic)setTimeout(()=>say(w.w),D(300));};run();}
-function sent(back){const L=level('sent');T.quiz({id:'rb2-sent-'+L,title:'קוֹרְאִים מִשְׁפָּט',bg:'city',back,n:5,gen:()=>{const q=lvPick(R.sentences,L,null,'rb-sent',x=>x.t);const opts=shuffle([q.a,...q.ds]);
+function sent(back){const L=level('sent');const mine=shuffle(R.ownSents(T.ownWords?T.ownWords():null));/* #1000 questions 2 and 4 of the round are the parent's own words, once each, when there are any */
+  T.quiz({id:'rb2-sent-'+L,title:'קוֹרְאִים מִשְׁפָּט',bg:'city',back,n:5,gen:i=>{const o=i===1?mine[0]:i===3?mine[1]:null;/* pick, never consume: the quiz may call gen() several times per question and skip keys asked today */if(o){const opts=shuffle([o.a,...o.ds]);
+    /* the parent typed these words: escaped; data-own = no session screenshot while this card is on screen (shots.js, #462) */
+    return {pr:`<div class="sent" data-own="1">${ownEsc(o.t)}</div><div class="qq">${o.q}</div>`,opts:opts.map(ownEsc),ans:opts.indexOf(o.a),cls:'tx',say:T.spk(o.q),key:o.key};}
+  const q=lvPick(R.sentences,L,null,'rb-sent',x=>x.t);const opts=shuffle([q.a,...q.ds]);
   return {pr:`<div class="sent">${nk(q.t,q.p)}</div><div class="qq">${nk(q.q,q.qp,1)}</div>`,opts:opts.map(ansHTML),ans:opts.indexOf(q.a),cls:q.a[0]==='@'?'picb':'tx',say:T.spk(q.q),key:q.t,bank:'rb-sent'};}});}
 
 /* ---- stories: one card, the next story at the kid's level ---- */
