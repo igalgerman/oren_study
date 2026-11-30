@@ -1,4 +1,4 @@
-# Executor state (handoff 2026-11-30 23:38: ONE PENDING TASK, 89: start it first after the restart; no sub-agent or watcher running)
+# Executor state (handoff, HANDOFF NOW 2026-11-30 23:39 from the orchestrator: ONE PENDING TASK, 89: start it first after the restart; no sub-agent or watcher running)
 - Since the 18:17 handoff: inspector TASK 84 (#1444 wrong audio; reports/executor-84.md, comment posted) and 85 (log review on Opus, owner named; reports/executor-85.md) done. Owner approved the 85 list; issues #1450-#1457 filed (TASK 86 note). TASK 86 noted and acknowledged. Nothing else since.
 
 ## Rules in force
