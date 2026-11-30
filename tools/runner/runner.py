@@ -1455,6 +1455,12 @@ def refusal_state():
 def remote_paused(state, now):
     return now - state.get("at", -REFUSE_PAUSE_S) < REFUSE_PAUSE_S
 
+def pause_why(state, now):
+    """#1364: the cloud refusal pause as text (reason + end time) for the pass and --dry-run; '' when no pause is on."""
+    if not remote_paused(state, now): return ""
+    end = time.strftime("%H:%M", time.localtime(state["at"] + REFUSE_PAUSE_S))
+    return f"cloud starts paused until {end}: {str(state.get('error', '?'))[:120]} (#{state.get('issue', '?')})"
+
 def note_due(state, now):
     return now - state.get("noted", -REFUSE_PAUSE_S) >= REFUSE_PAUSE_S
 
@@ -1563,6 +1569,7 @@ def local_lanes_now(is_busy, local=None):
 
 def refusal_pauses(error, runs=None, now=None):
     """#293 (14:52): a cloud start that failed with no output while the PC is busy was the PC: it sets no cloud pause."""
+    if "name_taken" in (error or ""): return False        # #1364: a same-named local window, not a cloud refusal
     pcload.local_failure(error, runs or RUNS, now)       # #1144
     return not pcload.pc_not_cloud(error, pcload.busy(runs or RUNS, now))
 
@@ -3592,6 +3599,8 @@ def run_pass():
             if i["number"] == r["issue"]: i["labels"] += [f"model:{r['model']}"] * bool(r.get("model")) + [f"effort:{r['effort']}"] * bool(r.get("effort"))
     dw = dead_why(dead_state(), time.time())      # #841: dead cloud sessions pause cloud starts
     if dw: gv["why"] = dw; log_line(f"{now()} {dw}: no new cloud starts")
+    pw = pause_why(refusal_state(), time.time())      # #1364: say a cloud refusal pause, with reason and end time
+    if pw: gv["why"] = pw; log_line(f"{now()} {pw}")
     held = held_refuse()
     pairs = pass_now(issues, gv, held if DRY else (lambda n: held(n) or refuse_logged(n)))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
     wmap = {c["number"]: w for c, w in pairs}
