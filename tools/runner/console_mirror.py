@@ -16,6 +16,7 @@ import scrub as SC
 
 EVERY_S = 600                                   # push at least this often even when nothing changed
 HTTP_S = 10
+UA = "oren-runner/1.0"                          # #1323: Cloudflare refuses the default Python-urllib User-Agent (403, error 1010)
 SYNC_ALARM_S = 1800                             # #971: ONE alarm after this long without a good sync
 STATE = R.RUNS / "console_mirror.json"
 CONF = Path(os.environ.get("OREN_CONSOLE_JSON") or Path.home() / ".oren" / "console.json")
@@ -38,12 +39,15 @@ def _save(s):
 def http(method, url, key, body=None):
     """-> (status, parsed json or {}); network errors -> (0, {}). Replaced by a fake in tests."""
     req = urllib.request.Request(url, method=method, data=None if body is None else json.dumps(body).encode("utf-8"),
-                                 headers={"x-console-key": key, "content-type": "application/json"})
+                                 headers={"x-console-key": key, "content-type": "application/json", "user-agent": UA})
     try:
         with urllib.request.urlopen(req, timeout=HTTP_S) as r: return r.status, json.loads(r.read().decode("utf-8") or "{}")
     except urllib.error.HTTPError as e:
-        try: return e.code, json.loads(e.read().decode("utf-8") or "{}")
-        except Exception: return e.code, {}
+        raw = ""
+        try: raw = e.read().decode("utf-8", "replace"); return e.code, json.loads(raw or "{}")
+        except Exception:                       # #1323: a non-JSON error body (e.g. Cloudflare text) is logged short, never with the key
+            log(f"HTTP {e.code} {method} {url.split('?')[0].rsplit('/', 1)[-1]}: {' '.join(raw.replace(key, '***').split())[:80]}")
+            return e.code, {}
     except Exception: return 0, {}
 
 def _ms(iso):

@@ -195,3 +195,28 @@ for _ in range(3): W.console_msgs_tick()
 importlib.reload = real_reload
 assert len(ran) == 3 and ran[0]["alarm"] is W.alarm and len(told) == 1, (len(ran), told)
 print("console tests ok")
+
+# ---------- #1323: Cloudflare refuses the default Python-urllib User-Agent (error 1010): every call names itself ----------
+import io, urllib.error, urllib.request
+seen, logs = [], []
+def fake_urlopen(req, timeout=None):
+    seen.append(req)
+    if "bad" in req.full_url: raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(b"error code: 1010 key=SECRETKEY99"))
+    return io.BytesIO(b'{"ok": true}')
+class Ok(io.BytesIO):
+    status = 200
+    def __enter__(s): return s
+    def __exit__(s, *a): pass
+import importlib.util
+_sp = importlib.util.spec_from_file_location("console_mirror_real", CM.__file__); RM = importlib.util.module_from_spec(_sp); _sp.loader.exec_module(RM)   # CM.http is faked by world()
+real_urlopen, real_log = urllib.request.urlopen, RM.log
+urllib.request.urlopen = lambda req, timeout=None: (fake_urlopen(req, timeout), Ok(b'{"ok": true}'))[1]
+RM.log = logs.append
+try:
+    assert RM.http("GET", "https://x.test/a", "SECRETKEY99")[0] == 200 and RM.http("POST", "https://x.test/a", "SECRETKEY99", {"a": 1})[0] == 200
+    assert [r.get_method() for r in seen] == ["GET", "POST"] and all(r.get_header("User-agent") == "oren-runner/1.0" for r in seen), [r.headers for r in seen]
+    code, _ = RM.http("GET", "https://x.test/bad", "SECRETKEY99")
+    assert code == 403 and logs and "1010" in logs[-1] and "SECRETKEY99" not in logs[-1] and len(logs[-1]) < 200, logs
+finally:
+    urllib.request.urlopen, RM.log = real_urlopen, real_log
+print("console user-agent tests ok")
