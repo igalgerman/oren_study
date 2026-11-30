@@ -1,4 +1,4 @@
-# Executor state (handoff, HANDOFF NOW 2026-11-30 23:37: idle, no open task, no sub-agent or watcher running; start nothing new)
+# Executor state (handoff 2026-11-30 23:38: ONE PENDING TASK, 89: start it first after the restart; no sub-agent or watcher running)
 - Since the 18:17 handoff: inspector TASK 84 (#1444 wrong audio; reports/executor-84.md, comment posted) and 85 (log review on Opus, owner named; reports/executor-85.md) done. Owner approved the 85 list; issues #1450-#1457 filed (TASK 86 note). TASK 86 noted and acknowledged. Nothing else since.
 
 ## Rules in force
@@ -13,6 +13,7 @@
 - Owner replies: plain words, with the plan table; explain issue numbers; say they/them for unstated people.
 
 ## Open for me
+- PENDING, START FIRST (inspector TASK 89 [opus medium], owner asked, so an Opus medium sub-agent; received 30 Nov 23:37 after HANDOFF NOW, not started). Task text: 'owner: a WIDER report about everything that uses the allowance, not only reviews: every consumer (control sessions inspector orchestrator executor inbox, workers, reviewers, testers, observer, retro, governor, alarms, watchdog starts, sub-agents, cloud runs, CI-triggered model runs, start-up reading, long chats, retries, failed and repeated work), each with its measured or estimated share, what is wasted, and how to save, ranked. Say plainly what is not measured and how to measure it. Build on 70 71 85 87 88, do not redo them. Plain summary first. Report reports/executor-89.md. File nothing.' Then: report to inspector + one line to orchestrator, queue row 89i.
 - TASK 88 (inspector) DONE 30 Nov ~23:40: reports/executor-88.md (Opus medium, owner asked; the Sonnet pass was discarded). Sent to inspector and orchestrator (#1337 stale block). Nothing filed; owner decides items needing a rule change.
 - TASK 87 (inspector) DONE 30 Nov ~23:00: reports/executor-87.md (API credit $229: $100 ends 22 Dec 02:00, $129.22 ends 28 Dec 11:30). Proposes ONE Agent SDK review lane. Owner decided (30 Nov, via inspector): no pacing, governor does not limit it, runs until used up then stops, next grant restarts; report updated. No key, no paid call, nothing filed. Official pages disagree on `claude -p`. A bundled measurement command was DENIED by auto mode (Undermining Oversight); not retried, those items marked not measured.
 - LATER, only when asked (no polls, no timers), after the tablet is used past 30 Nov: T1 check no meal pause came up by itself and the parent could end one (#1434); T3 re-check the end of the 30 Nov evening (#1444, time-up).
