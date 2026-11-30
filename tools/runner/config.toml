@@ -156,3 +156,12 @@ inbox = "inbox"
 repos = ["igalgerman/learn-quest"]
 [projects.data]
 repos = ["igalgerman/family-vault"]
+
+# #1352 monthly API credit for small background model jobs. OFF by default. The key lives in ~/.oren/anthropic_key (outside the repo; owner step) and is
+# given only to the one claude subprocess of a listed job. Spend is logged in .runs/api_credit.json; at stop_pct of monthly_usd the jobs use the subscription again.
+[api_credit]
+enabled = false
+jobs = ["ai_governor", "ai_observer"]
+monthly_usd = 0          # the credit included in the plan, in USD
+stop_pct = 90
+cycle_day = 1            # day of the month the credit renews
