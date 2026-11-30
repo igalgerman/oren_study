@@ -59,3 +59,10 @@
 
 ## Update 2026-11-30 20:11
 - #1434 merged 643fb599, waiting tests+deploy (cron 20:16). AFTER live: merge.py 1414, and run.cmd 1000 (PR 1422 needs TEST PASS; gate OPEN).
+
+## HANDOFF 2026-11-30 20:42 (context >150k, refreshing) read this first
+- #1434 LIVE 20:04, #1424 done, #1414 merged, #1002 merged. Inspector told. Owner told to reload; his parent password not verified by me.
+- #1422 (#1000): review VERDICT FIX (multi-word/hyphen entries leak into problem report); run-1000 live. Privacy answer = yes (recorded quote was "1").
+- No owner question open from me. #1436 closed by inbox: list it as a notice in the weekly owner round.
+- Session cron to RE-CREATE: 1 Dec 08:03 check #1333 24 h result, then remove blocked from #1337 and add ready-for-agent.
+- Usage alarm RED (orchestrator share): short turns, no polling.
