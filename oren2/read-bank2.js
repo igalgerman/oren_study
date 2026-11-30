@@ -924,6 +924,7 @@ const say=t=>O.say&&O.say(T.spk(t));
 const nk=(t,p,q)=>T.nikudText?T.nikudText(t,p,q):t;
 const pic=(k,big)=>k?`<span class="pic">${R.isSpr(k)?T.ALLSPR(k):`<span style="font-size:${big?96:60}px;line-height:1.15">${k}</span>`}</span>`:'';
 const ansHTML=a=>a[0]==='@'?pic(a.slice(1)):a;
+const ownEsc=x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);/* #1000 the parent's typed words go into innerHTML */
 /* ---- levels: the first level not yet passed (an adaptive engine may decide instead: READBANK2.levelHook(skill) → number) ---- */
 const WORD_ACTS=['first','pw','wp','build'];
 const pass1=id=>st(id)>=3||(st(id)>=2&&nn(id)>=2);
@@ -1011,7 +1012,8 @@ function build(back){const L=level('word');const pool=[],nW=6;for(let t=0;pool.l
     if(!w.pic)setTimeout(()=>say(w.w),D(300));};run();}
 function sent(back){const L=level('sent');const mine=shuffle(R.ownSents(T.ownWords?T.ownWords():null));/* #1000 questions 2 and 4 of the round are the parent's own words, once each, when there are any */
   T.quiz({id:'rb2-sent-'+L,title:'קוֹרְאִים מִשְׁפָּט',bg:'city',back,n:5,gen:i=>{const o=i===1?mine[0]:i===3?mine[1]:null;/* pick, never consume: the quiz may call gen() several times per question and skip keys asked today */if(o){const opts=shuffle([o.a,...o.ds]);
-    return {pr:`<div class="sent">${o.t}</div><div class="qq">${o.q}</div>`,opts,ans:opts.indexOf(o.a),cls:'tx',say:T.spk(o.q),key:o.key};}
+    /* the parent typed these words: escaped; data-own = no session screenshot while this card is on screen (shots.js, #462) */
+    return {pr:`<div class="sent" data-own="1">${ownEsc(o.t)}</div><div class="qq">${o.q}</div>`,opts:opts.map(ownEsc),ans:opts.indexOf(o.a),cls:'tx',say:T.spk(o.q),key:o.key};}
   const q=lvPick(R.sentences,L,null,'rb-sent',x=>x.t);const opts=shuffle([q.a,...q.ds]);
   return {pr:`<div class="sent">${nk(q.t,q.p)}</div><div class="qq">${nk(q.q,q.qp,1)}</div>`,opts:opts.map(ansHTML),ans:opts.indexOf(q.a),cls:q.a[0]==='@'?'picb':'tx',say:T.spk(q.q),key:q.t,bank:'rb-sent'};}});}
 

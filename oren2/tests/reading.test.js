@@ -306,6 +306,12 @@ async function ownWords(b) {
   await p.evaluate(() => { try { localStorage.removeItem('oren-dayq'); } catch (e) {} });
   const two = []; for (let k = 0; k < 3; k++) { await p.evaluate(() => { window.__rb2run.sent(() => {}); }); await L.sleep(150); two.push(await p.evaluate(() => window.__quiz.keys.slice())); await p.evaluate(() => { const Q = window.__quiz; try { for (let j = 0; j < 5; j++) { Q.wrap.querySelector('.chs').children[Q.ans].click(); } } catch (e) {} }); await L.sleep(100); }
   ok('#1000 several rounds on the same day (own questions already asked today): the 2nd and 4th are still the parent\'s words', two.every(ks => ks.length === 5 && ks.every((k, i) => /^own-/.test(k) === (i === 1 || i === 3))), JSON.stringify(two));
+  // #634 kept: own questions asked today use no extra tries of the round (300 tries turned the no-repeat-today check off for the bank questions)
+  await fresh(); await p.evaluate(() => { window.__rb2run.sent(() => {}); }); await L.sleep(100);/* a reload: the bank 'holds' each sentence it picked for 20 min, and the rounds above used up the level's pool */
+  for (let k = 1; k <= 3; k++) { await p.evaluate(() => { const Q = window.__quiz; Q.wrap.querySelector('.chs').children[Q.ans].click(); }); await p.waitForFunction(k => window.__quiz.i === k, k, { timeout: 8000 }).catch(() => {}); await L.sleep(80); }
+  const tries = await p.evaluate(() => { const T = window.TAL, q0 = T.quiz; let n = 0; T.quiz = o => { const g = o.gen; o.gen = i => { n++; return g(i); }; return q0(o); };
+    try { window.__rb2run.sent(() => {}); } finally { T.quiz = q0; } return { n, own: window.__quiz.keys.filter(k => /^own-/.test(k)).length }; });
+  ok('#1000 own questions asked today use no extra tries: the bank questions keep the no-repeat-today check (#634)', tries.n < 60 && tries.own === 2, JSON.stringify(tries));
   // the question shows the word as typed (with its nikud) and the right answer is the word; the wrong ones are common words, never another private word
   await fresh(); await p.evaluate(() => { window.__rb2run.sent(() => {}); }); await L.sleep(250);
   await p.evaluate(() => { const Q = window.__quiz; Q.wrap.querySelector('.chs').children[Q.ans].click(); });
@@ -320,6 +326,15 @@ async function ownWords(b) {
     return { scrub: O.ownScrub(page), stats: JSON.stringify(window.__vs.ev), ctl: O.ownScrub('שלום עולם, כלב וחתול') }; }, W);
   ok('#1000 ownScrub hides every word (with nikud, with a prefix letter) and leaves other text alone', ![...W.n, W.p, W.f].some(x => leak.scrub.includes(bare(x)) || leak.scrub.includes(x)) && /▫/.test(leak.scrub) && leak.ctl === 'שלום עולם, כלב וחתול', leak.scrub);
   ok('#1000 the voice stats event of a browser-voice sentence has no word', !leak.stats.includes(bare(W.f)) && !leak.stats.includes(W.f) && /▫/.test(leak.stats), leak.stats.slice(0, 200));
+  // an entry of two words or with a hyphen (the sentence builder takes it): every part is hidden, in the scrub and in the voice stats
+  const W2 = { n: ['זוּזִי פּוּפִּי', 'לוּלוּ-בֶּלָה'], p: W.p }, parts = ['זוּזִי', 'פּוּפִּי', 'לוּלוּ', 'בֶּלָה'];
+  const multi = await p.evaluate(w => { const O = window.OREN; O.realSave.set.words = w; O.persist();
+    const S = w.n.map(n => window.READBANK2.ownSents({ n: [n] }).find(x => x.kind === 'n'));
+    const page = S.map(x => x && x.t).join(' ') + ' ' + w.n.map(n => 'וְל' + n).join(' ');
+    window.__vs.ev.length = 0; const u = new SpeechSynthesisUtterance(S[0] ? S[0].t : ''); u.lang = 'he-IL'; try { speechSynthesis.speak(u); } catch (e) {} try { speechSynthesis.cancel(); } catch (e) {}
+    return { built: S.every(x => x && w.n.includes(x.a)), scrub: O.ownScrub(page), stats: JSON.stringify(window.__vs.ev) }; }, W2);
+  const leaks = s => parts.filter(x => s.includes(x) || s.includes(bare(x)));
+  ok('#1000 a two-word or hyphenated name: the sentence builder takes it, and every part of it is hidden (scrub and voice stats)', multi.built && !leaks(multi.scrub).length && /^▫ ▫ וַאֲנִי מְשַׂחֲקִים\. ▫-▫ וַאֲנִי/.test(multi.scrub) && !leaks(multi.stats).length && /▫ ▫/.test(multi.stats), multi.scrub + ' | ' + multi.stats.slice(0, 200));
   // delete: the next round is the bank again
   await p.evaluate(() => { delete window.OREN.realSave.set.words; window.OREN.persist(); });
   await fresh(); const gone = await rounds(2);
