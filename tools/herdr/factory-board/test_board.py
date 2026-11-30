@@ -214,6 +214,23 @@ class T(unittest.TestCase):
         self.assertEqual(B.build(mk({}), NOW)["running"], [])                                                   # no lane process: a real nothing
         d = mk({}); (d / "lanes.json").write_text("{bad", encoding="utf-8"); self.assertIsNone(B.build(d, NOW)["running"])   # unreadable: unknown
         self.assertEqual(b["repo_url"], U)
+    def test_held_issue_locks_count_as_running_tasks(self):
+        """#1233 PC check of #1361: cloud work leaves no lanes.json, but a held issue-<n>.lock (the watchdog's locked_issues rule) is a running task."""
+        gh = {"ts": NOW, "open": [{"number": 8, "title": "Locked one", "url": U + "/issues/8", "labels": []}], "closed": [], "prs": []}
+        d = mk({"gh_cache.json": gh})
+        (d / "issue-8.lock").write_text("111\nremote\n1", encoding="utf-8"); (d / "issue-9.lock").write_text("222\n", encoding="utf-8"); (d / "issue-x.lock").write_text("111", encoding="utf-8")
+        alive = lambda pid: int(pid) == 111                                   # 222 = a dead pid: a stale lock is not running
+        b = B.build(d, NOW, alive)
+        self.assertEqual(b["lanes"], {"issues": [8]})
+        self.assertEqual(b["running"], [{"n": 8, "title": "Locked one", "url": U + "/issues/8", "state": "running", "pr": None}])
+        (d / "lanes.json").write_text(json.dumps({"at": NOW - 5, "issues": [3, 8]}), encoding="utf-8")   # lanes + locks: each issue once, sorted
+        self.assertEqual(B.build(d, NOW, alive)["lanes"], {"issues": [3, 8]})
+        self.assertEqual(B.build(d, NOW)["lanes"], {"issues": [3, 8]})        # no liveness check given: locks are not counted (nothing guessed)
+        self.assertEqual(B.build(mk({}), NOW, alive)["lanes"], {"issues": []})   # no lock, no lanes file: a real 0
+        d2 = mk({"lanes.json": {"at": NOW - 601, "issues": [3]}}); (d2 / "issue-8.lock").write_text("111", encoding="utf-8")
+        self.assertEqual(B.build(d2, NOW, alive)["lanes"], {"issues": [8]})   # stale lanes.json: the live lock still shows
+        d3 = mk({"lanes.json": {"at": NOW - 601, "issues": [3]}}); self.assertIsNone(B.build(d3, NOW, alive)["lanes"])   # stale and no lock: unknown
+        out = d / "board.json"; B.write(d, out, NOW, alive); self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["lanes"], {"issues": [3, 8]})
     def test_questions_carry_title_merge_flag_and_link(self):
         gh = {"ts": NOW, "open": [{"number": 1351, "title": "Calm board", "labels": []}], "closed": [{"number": 31, "title": "Toy colour", "labels": []}]}
         qs = [{"text": "אישור מיזוג: PR #1351", "en": "", "window": "#1351", "url": "https://x/1"}, {"text": "שאלה", "en": "Which?", "window": "remote-31", "url": "https://x/2"}, {"text": "שאלה", "en": "", "window": "", "url": ""}]

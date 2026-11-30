@@ -1365,7 +1365,7 @@ def board_tick():
     _bd["last"] = time.time()
     sys.path.insert(0, str(R.ROOT / "tools" / "herdr" / "factory-board"))
     import board, importlib; importlib.reload(board)   # #1233: a watchdog started before a board.py update runs the new writer (reload_all covers tools/runner only)
-    board.write(R.RUNS, R.RUNS / "board.json")
+    board.write(R.RUNS, R.RUNS / "board.json", None, R.pid_alive)   # #1233: held issue locks count as running tasks (cloud work has no lanes.json)
 
 _merges = {"last": 0.0}
 def merges_tick():

@@ -34,8 +34,8 @@ def _reset_text(iso, with_day):
         return _hhmm(t)
     except Exception: return None
 
-def _lanes(runs, now):
-    """#1233: lanes.py writes lanes.json only while the poller runs and deletes it on exit. Missing file = nothing runs here = {"issues": []} (a real 0).
+def _lanes_file(runs, now):
+    """#1233: lanes.py writes lanes.json only while the poller runs and deletes it on exit. Missing file = {"issues": []}.
     Fresh = its issues. Present but stale (> STALE_S) or not valid JSON = None (unknown)."""
     p = Path(runs) / "lanes.json"
     try: raw = p.read_text(encoding="utf-8")
@@ -49,6 +49,28 @@ def _lanes(runs, now):
         if now - at > STALE_S: return None
         return {"issues": [int(i) for i in d.get("issues") or []]}
     except Exception: return None
+
+def _locked(runs, alive):
+    """Issue numbers whose issue-<n>.lock is held by a live pid (the watchdog's locked_issues rule, #765). Cloud work leaves no lanes.json, only
+    this lock. `alive(pid)` is the runner's own check (os.kill(pid, 0) would kill a process on Windows, so the board never does it itself);
+    None = no check given = no locks counted."""
+    out = set()
+    if alive is None: return out
+    for f in Path(runs).glob("issue-*.lock"):
+        m = re.fullmatch(r"issue-(\d+)\.lock", f.name)
+        try: pid = int(f.read_text(encoding="utf-8").split("\n")[0].strip())
+        except (OSError, ValueError): continue
+        try:
+            if m and alive(pid): out.add(int(m[1]))
+        except Exception: pass
+    return out
+
+def _lanes(runs, now, alive=None):
+    """#1233: the running issues = lanes.json plus the held issue locks, each once, sorted. lanes.json stale or unreadable: the held locks alone
+    when there are any (a live lock is real evidence), else None (unknown). Nothing running = a real {"issues": []}."""
+    f, locks = _lanes_file(runs, now), _locked(runs, alive)
+    if f is None and not locks: return None
+    return {"issues": sorted(set((f or {}).get("issues") or []) | locks)}
 
 def _ci_state(d):
     """#1327: main_ci.json `state` as ghcache.main_ci_of writes it: SUCCESS -> pass, FAILURE / ERROR -> fail; PENDING, "", anything else -> None."""
@@ -218,7 +240,7 @@ def pr_why(p):
     if p.get("autoMergeRequest"): return "merging"
     return "review"
 
-def build(runs, now=None):
+def build(runs, now=None, alive=None):
     now = time.time() if now is None else now
     gh = _src(runs, "gh_cache.json", now)
     reg = _registry(); base = _base_url(reg)
@@ -247,7 +269,7 @@ def build(runs, now=None):
         u = {"five_h": five.get("pct", usage.get("five_h_pct")), "week": week.get("pct", usage.get("week_pct")),
              "five_h_reset": _reset_text(five.get("reset", usage.get("five_h_reset")), False), "week_reset": _reset_text(week.get("reset", usage.get("week_reset")), True)}
     oq = (insp.get("data") or insp).get("owner_q") if insp is not None else None
-    lanes = _lanes(runs, now)
+    lanes = _lanes(runs, now, alive)
     return {"at": int(now), "at_local": _hhmm(now), "repo_url": base,
             "lanes": lanes, "running": _running(lanes, gh, base, (gh or {}).get("prs")),
             "prs": prs, "merged": merged, "moving": moving,
@@ -261,13 +283,16 @@ def build(runs, now=None):
             "projects": _projects(gh, reg),
             "today": _today(runs, merged_ts, now)}
 
-def write(runs, out, now=None):
+def write(runs, out, now=None, alive=None):
     out = Path(out); tmp = out.with_suffix(".tmp")
-    tmp.write_text(json.dumps(build(runs, now), ensure_ascii=False), encoding="utf-8"); os.replace(tmp, out)
+    tmp.write_text(json.dumps(build(runs, now, alive), ensure_ascii=False), encoding="utf-8"); os.replace(tmp, out)
 
 def main(argv):
     runs = Path(argv[1]) if len(argv) > 1 else Path(__file__).resolve().parents[2] / "runner" / ".runs"
     out = Path(argv[2]) if len(argv) > 2 else runs / "board.json"
-    write(runs, out)
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import runner; alive = runner.pid_alive
+    except Exception: alive = None   # no runner = the one-off CLI counts no locks
+    write(runs, out, None, alive)
 
 if __name__ == "__main__": main(sys.argv)

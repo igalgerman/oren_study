@@ -230,6 +230,12 @@ t('running tasks are on the first screen: number, short title, state, link (the 
   assert.equal(L({ ...full, running: [{ n: 5, title: '', url: '', state: 'weird', pr: null }] }).running.rows[0].text, '#5', 'no title: just the number'); assert.equal(L({ ...full, running: [{ n: 5, title: '', url: '', state: 'weird', pr: null }] }).running.rows[0].url, null)
   for (const view of [L({ ...full, at: now - 601 }), layout(null, now)]) assert.equal(view.running, null, 'stale / missing board: no running block')
 })
+t('a PC agent with no issue in its name says why it has no link; every linked row has no such note (#1233 PC check of #1361)', () => {
+  const rows = fold(L(full, [{ pane_name: 'issue-12', status: 'idle' }, { pane_name: 'desk-1', status: 'working' }]), 'agents').body.filter(b => b.kind === 'agent' && b.where === 'this PC')
+  assert.equal(rows.find(r => r.name === 'issue-12').nolink, ''); assert.equal(rows.find(r => r.name === 'desk-1').nolink, 'not tied to an issue, so no link')
+  assert.equal(fold(L({ ...full, repo_url: '' }, [{ pane_name: 'issue-12', status: 'idle' }]), 'agents').body.find(b => b.where === 'this PC').nolink, 'no repository address, so no link')
+  for (const r of fold(L(), 'agents').body.filter(b => b.kind === 'agent' && b.where === 'cloud')) assert.ok(r.url && r.nolink === '', 'a cloud agent always links')
+})
 t('PRs, ready issues, questions and agents are links; a bad or missing url is no link', () => {
   const w = fold(L(), 'work').body
   assert.equal(w.find(b => b.kind === 'pr').url, 'https://github.com/o/r/pull/7'); assert.equal(w.find(b => b.kind === 'issue').url, 'https://github.com/o/r/issues/21')
@@ -344,6 +350,14 @@ await (async () => {
     for (const u of ['https://github.com/o/r/issues/101', 'https://github.com/o/r/pull/55', 'https://github.com/o/r/pull/7', 'https://github.com/o/r/issues/21', 'https://github.com/x/y/issues/1#c1']) assert.ok(urls.includes(u), u)
     assert.ok(urls.filter(u => u === 'https://github.com/o/r/issues/101').length >= 2, 'the running row and the cloud agent row both link')
     assert.equal(new Set(hrefs.map(h => h[0])).size, hrefs.length, 'every link has its own id')
+  })
+  await run('main.js: a linked row shows a link mark, a plain row does not, a no-link agent says why', async () => {
+    const { v } = await mount({ shared: { open: { work: true, needs: true, agents: true }, hidden: {} } })
+    const links = []; const walk = (e) => { if (e && typeof e === 'object') { if (e.tag === 'link') links.push(e); (e.kids || []).forEach(walk) } }; walk(v.render())
+    const rowLinks = links.filter(l => l.linkId !== 'factory-answer'); assert.ok(rowLinks.length >= 5)
+    for (const l of rowLinks) assert.ok(texts(l).includes('↗'), `link ${l.linkId} has the link mark`)
+    assert.equal((shown(v).match(/↗/g) || []).length, rowLinks.length, 'the mark appears only on linked rows')
+    assert.ok(shown(v).includes('this PC: not tied to an issue, so no link'), 'a PC agent without a target says why')
   })
   await run('main.js: without the Link API the rows are plain text, read-only', async () => {
     const { v } = await mount({ link: false }); assert.ok(shown(v).includes('#101 Calm the board')); assert.equal(anyLink(v.render()), undefined)
