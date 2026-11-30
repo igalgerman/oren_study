@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common as C, export as E, guards as G
 
 NEUTRAL = C.neutral_email()
-OTHER = "someone" + "@" + "example.org"
+OTHER = "someone" + "@" + "mailbox-personal.com"
 
 def sh(cwd, *a, **kw):
     e = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": OTHER, "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": OTHER}   # a personal-looking identity on purpose
@@ -22,14 +22,14 @@ def put(root, files):
 
 INFRA_FILES = {
     "oren2/index.html": "<html>game</html>\n", "oren2/talents.js": "// talents\n", "oren2/ci/tour.js": "// tour\n",
-    "oren2/docs/STATUS.md": "private doc\n", "oren2/node_modules/x/y.js": "junk\n",
+    "oren2/docs/STATUS.md": "private doc\n", "oren2/docs/story-mixer.md": "story\n", "oren2/docs/voice-map.md": "voice\n", "oren2/node_modules/x/y.js": "junk\n",
     ".github/workflows/tests.yml": "name: tests\n", ".github/workflows/deploy.yml": "name: deploy\n", ".github/workflows/preview.yml": "name: preview\n",
     ".github/workflows/cloud-trigger.yml": "name: infra only\n",
     "GLOSSARY.md": "# glossary\n", ".gitattributes": "* text=auto\n", ".claude/settings.json": "{}\n", ".claude/hooks/guard.py": "# guard\n",
     ".claude/commands/go.md": "infra\n", "CLAUDE.md": "infra rules\n", "FLOW.md": "flow\n", "tools/runner/runner.py": "infra\n",
     "tools/split/game_CLAUDE.md": "# game rules\n",
 }
-GAME_PATHS = sorted(["oren2/index.html", "oren2/talents.js", "oren2/ci/tour.js", ".github/workflows/tests.yml", ".github/workflows/deploy.yml",
+GAME_PATHS = sorted(["oren2/docs/story-mixer.md", "oren2/docs/voice-map.md", "oren2/index.html", "oren2/talents.js", "oren2/ci/tour.js", ".github/workflows/tests.yml", ".github/workflows/deploy.yml",
                      ".github/workflows/preview.yml", "GLOSSARY.md", ".gitattributes", ".claude/settings.json", ".claude/hooks/guard.py", "CLAUDE.md"])
 
 # ---- allowlist: only listed paths, game CLAUDE.md renamed, docs and infra never
@@ -44,11 +44,21 @@ assert not C.is_game_path("oren2/docs/x.md") and not C.is_game_path("other/x") a
 assert C.to_game("tools/split/game_CLAUDE.md") == "CLAUDE.md" and C.to_infra("CLAUDE.md") == "tools/split/game_CLAUDE.md" and C.to_game("CLAUDE.md") == ""
 print("ok allowlist")
 
+# #1369: an executable file stays executable after build_tree and after fill (else tests/run.sh is "Permission denied" in GAME)
+if os.name != "nt":
+    ex = tmp / "ex"; ex.mkdir(); put(ex, {"oren2/tests/run.sh": "#!/bin/sh\necho ok\n", "oren2/talents.js": "// t\n"})
+    os.chmod(ex / "oren2/tests/run.sh", 0o755)
+    ext = tmp / "ext"; ext.mkdir(); C.build_tree(ex, ext)
+    assert os.access(ext / "oren2/tests/run.sh", os.X_OK) and not os.access(ext / "oren2/talents.js", os.X_OK), "build_tree dropped the file mode"
+    exg = tmp / "exg"; exg.mkdir(); E.fill(exg, ext)
+    assert os.access(exg / "oren2/tests/run.sh", os.X_OK) and not os.access(exg / "oren2/talents.js", os.X_OK), "fill dropped the file mode"
+    print("ok file mode kept")
+
 # ---- dry run prints counts only
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf): rc = E.dry_run(infra)
 txt = buf.getvalue()
-assert rc == 0 and "11 paths" in txt and "verify: ok" in txt and "talents" not in txt and "game rules" not in txt, txt
+assert rc == 0 and "13 paths" in txt and "verify: ok" in txt and "talents" not in txt and "game rules" not in txt, txt
 print("ok dry run")
 
 # ---- verify: fails closed, prints path + count, never the matched text
@@ -61,9 +71,31 @@ assert "a.js: private name (2)" in probs and "b/he.js: private name (1)" in prob
 assert "c.txt: e-mail address other than the neutral author (1)" in probs, probs
 assert any(p.startswith("playlog/day1.json: play-log pattern") for p in probs) and any(p.startswith("d/Zorro.txt: name in path") for p in probs)
 assert "docs/mine.md: on the personal list (1)" in probs
-assert not any(p.startswith(("ok.txt", "oren2/")) for p in probs), probs            # allowed technical identifiers pass
+assert not any(p.startswith(("ok.txt", "oren2/")) for p in probs), probs            # allowed technical identifiers pass (the list of the CI name check)
 assert "Zorro" not in joined.replace("d/Zorro.txt", "") and "זורו" not in joined and OTHER not in joined          # no matched text
 assert C.verify_tree(v, names=[], personal=[])[0].startswith("(names list)")          # no names configured: fail closed
+# #1369: ONE allow list. The verify step reads the list of the CI name check (oren2/ci/kidname_check.py), there is no second file,
+# and every entry of it passes the verify step (Latin names: the entry with the name filled in) while a bare occurrence still fails.
+sys.path.insert(0, str(C.ROOT / "oren2" / "ci")); import kidname_check as KC
+assert C._KC is KC and not (C.HERE / "allowed_identifiers.txt").exists() and not hasattr(C, "allowed_identifiers"), "a second allow list is back"
+al = tmp / "al"; al.mkdir()
+for i, e in enumerate(KC.ALLOW):
+    for ph, form in (("<n>", "zorro"), ("<U>", "ZORRO"), ("<N>", "Zorro")):
+        if ph in e: put(al, {f"f{i}{ph[1]}.txt": f"x {e.replace(ph, form)} y\n"})
+assert C.verify_tree(al, personal=[]) == [], C.verify_tree(al, personal=[])           # the CI list is accepted as it is
+bare = tmp / "bare"; bare.mkdir(); put(bare, {"a.txt": "my friend Zorro\n", "b.txt": "zorro-game and zorro here\n", "c.txt": "לזורו\n", "d.txt": "ZORRO2 ok but zorro5\n"})
+bp = C.verify_tree(bare, personal=[])
+assert bp == ["a.txt: private name (1)", "b.txt: private name (1)", "c.txt: private name (1)", "d.txt: private name (1)"], bp   # a new forbidden occurrence still fails
+ok_mail = tmp / "mail"; ok_mail.mkdir(); put(ok_mail, {"m.txt": "a@secret.example b@example.com c@x.test onboarding@resend.dev\n"})
+assert C.verify_tree(ok_mail, personal=[]) == []                                      # reserved test domains are not a person
+put(ok_mail, {"m.txt": "me@gmail.com\n"}); assert C.verify_tree(ok_mail, personal=[]) == ["m.txt: e-mail address other than the neutral author (1)"]
+# the CI job that runs the six game shards on a copy of the exported tree exists and uses the same shard count as tests.yml
+gw_yml = (C.ROOT / ".github/workflows/game-only.yml").read_text(encoding="utf-8"); tw_yml = (C.ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+assert "shard: [1, 2, 3, 4, 5, 6]" in gw_yml and "shard: [1, 2, 3, 4, 5, 6]" in tw_yml and "build_tree" in gw_yml and "SUITES_SHARD: ${{ matrix.shard }}/6" in gw_yml
+assert "tar -cf" in gw_yml and "tar -xf" in gw_yml        # artifacts drop file modes: the tree travels as a tar
+assert "import export" in gw_yml and "--dry-run" in gw_yml and "game-only.yml" not in "".join(C.GAME_FILES)
+print("ok one allow list")
+
 nik = tmp / "nik"; nik.mkdir(); put(nik, {"n.js": "זוֹרוֹ\n"}); assert C.verify_tree(nik, personal=[]) == ["n.js: private name (1)"]   # with nikud too
 print("ok verify")
 
