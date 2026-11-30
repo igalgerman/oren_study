@@ -1340,7 +1340,7 @@ function famRef(id){const url='/api/save/'+id;return {
    bad-voice marks) each of them becomes ▫ first. ownScrub is the ONE place; the reading tasks that show the words call nothing else. The words themselves are
    sent only as the sentence the voice reads (the owner's OK, #1000). */
 function ownList(){try{const w=((kidSave||save).set||{}).words;if(!w||typeof w!=='object')return [];return [...(Array.isArray(w.n)?w.n:[]),w.p,w.f].map(x=>String(x||'').replace(/[֑-ׇ]/g,'').replace(/[^א-ת]/g,'')).filter(x=>x.length>1);}catch(e){return [];}}
-function ownScrub(t){t=String(t==null?'':t);const L=ownList();if(!L.length)return t;for(const w of L){const re=new RegExp('(^|[^\\u05D0-\\u05EA\\u0591-\\u05C7])[\\u05D5\\u05D4\\u05D1\\u05DB\\u05DC\\u05DE\\u05E9]?[\\u0591-\\u05C7]*'+[...w].join('[\\u0591-\\u05C7]*')+'[\\u0591-\\u05C7]*(?![\\u05D0-\\u05EA])','g');t=t.replace(re,(m,p1)=>p1+'▫');}return t;}
+function ownScrub(t){t=String(t==null?'':t);const L=ownList();if(!L.length)return t;for(const w of L){const re=new RegExp('(^|[^\\u05D0-\\u05EA\\u0591-\\u05C7])(?:[\\u05D5\\u05D4\\u05D1\\u05DB\\u05DC\\u05DE\\u05E9][\\u0591-\\u05C7]*){0,3}'+[...w].join('[\\u0591-\\u05C7]*')+'[\\u0591-\\u05C7]*(?![\\u05D0-\\u05EA])','g');t=t.replace(re,(m,p1)=>p1+'▫');}return t;}
 const DIAG={k:'oren4-diag',sent:0};
 function syncWhy(st,j){return !navigator.onLine?'off':j&&j.error==='store'?'full':st?'http '+st:'net';}
 function diagLog(ep,st,e){try{let L=[];try{L=JSON.parse(localStorage.getItem(DIAG.k))||[];}catch(x){}L.push({t:Date.now(),ep,st:st|0,rt:cloud.fail|0,e:String(e||'').slice(0,200)});localStorage.setItem(DIAG.k,JSON.stringify(L.slice(-30)));}catch(x){}}
