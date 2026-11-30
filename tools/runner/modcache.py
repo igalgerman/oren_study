@@ -13,9 +13,14 @@ def waiting_for_owner(prs, passed):
                   and {l.get("name") if isinstance(l, dict) else l for l in p.get("labels") or []} & set(OWNER_ONLY)
                   and _issue(p) in passed)
 
-def write(path, now, owner_q, prs_waiting):
-    """owner_q None = unknown (shown as '?')."""
+def qs_of(qs):
+    """#1233: the open owner questions (owner_q.open_list items) -> the first 5 as {text, window, url}; None stays None (unknown)."""
+    if qs is None: return None
+    return [{"text": q.get("text") or "", "window": q.get("window") or "", "url": q.get("url") or ""} for q in qs[:5]]
+
+def write(path, now, owner_q, prs_waiting, qs=None):
+    """owner_q None = unknown (shown as '?'). qs = the open questions (see qs_of) for the factory board, None = unknown."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"at": int(now), "owner_q": owner_q, "prs_waiting": len(prs_waiting)}), encoding="utf-8")
+    tmp.write_text(json.dumps({"at": int(now), "owner_q": owner_q, "prs_waiting": len(prs_waiting), "qs": qs_of(qs)}), encoding="utf-8")
     tmp.replace(path)

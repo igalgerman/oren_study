@@ -1,43 +1,286 @@
 // node test_board.mjs : synthetic fixtures, no network (#1119)
-import { render, text } from './board.js'
+import { layout, STALE_S } from './board.js'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { pathToFileURL } from 'node:url'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 
 const now = 1_800_000_000
-const full = { at: now - 5, moving: 'ok', merged: { last_age_s: 120, last24: 12, prev24: 9 }, lanes: { issues: [1, 2] },
-  prs: [{ n: 7, why: 'review' }, { n: 8, why: 'ci' }], queue: { ready: 3 }, owner_q: 1, gh_pct: 80, main_ci: 'pass', usage: { five_h: 95, week: 99 } }
-const tone = (rows, l) => rows.find(r => r.label === l)?.tone
+// all names and numbers are made up (#1233: the design source is private)
+const full = {
+  at: now - 5, at_local: '14:05', moving: 'ok', merged: { last_age_s: 120, last24: 12, prev24: 9 }, lanes: { issues: [101] },
+  prs: [{ n: 7, why: 'review', title: 'Make the board calm' }, { n: 8, why: 'review', title: 'Second' }, { n: 9, why: 'ci', title: 'Third' }, { n: 10, why: 'merging', title: 'Fourth' }, { n: 11, why: 'owner', title: 'Fifth' }, { n: 12, why: 'draft', title: 'Sixth' }, { n: 13, why: 'blocked', title: 'Seventh' }, { n: 14, why: 'conflict', title: 'Eighth' }, { n: 15, why: 'ci-red', title: 'Ninth' }],
+  queue: { ready: 40, next: [{ n: 21, title: 'First ready', p: 'P1' }, { n: 22, title: 'Second ready', p: 'P2' }, { n: 23, title: 'Third ready', p: null }, { n: 24, title: 'Fourth ready', p: 'P3' }], open: 55 },
+  owner_q: 1, owner_qs: [{ text: 'Which colour for the toy?', window: '#31', url: 'https://github.com/x/y/issues/1#c1' }],
+  alarms: [{ name: 'UNDERUSE', since: '09:30' }], gh_pct: 80, main_ci: 'pass',
+  usage: { five_h: 12, week: 34, five_h_reset: '16:05', week_reset: 'Mon 09:30' },
+  projects: [{ name: 'proj-a', kind: 'infra', issues: 812, prs: 3 }, { name: 'proj-b', kind: 'game', issues: null, prs: 2 }],
+  today: { merged: [9, 7], started: [4, 4], blocked: [0, 2], tests_failed: [1, 3] } }
+const agentsLive = [{ pane_name: 'desk-1', status: 'idle' }, { tab_name: 'tab-x', status: 'working' }, { title: 'review-9', status: 'blocked' }, { pane_name: 'old', status: 'done' }, { pane_name: 'odd', status: 'weird' }]
+const L = (b = full, ag = agentsLive, ui) => layout(b, now, ag, ui)
+const fold = (l, id) => l.folds.find(f => f.id === id)
+const sum = f => f.summary.map(x => x.text).join('')
+const flat = x => JSON.stringify(x)
 const shipped = () => JSON.stringify({ id: 'root', type: 'column', children: [
   { id: 'work-body', type: 'row', children: [{ id: 'sidebar', type: 'block', size: { px: 268 }, content: { mod: 'agents' } }, { id: 'main', type: 'block', content: { mod: 'terminals' } }] }] }, null, 2)
 let n = 0; const t = (name, fn) => { fn(); n++; console.log('ok', name) }
 
-t('full board renders every row', () => {
-  const s = text(full, now)
-  for (const w of ['moving', '#1 #2', '#7 review', '#8 ci', '3 ready', '1 waiting', '80% left', '12 merges in 24h, 9 the 24h before']) assert.match(s, new RegExp(w))
+t('fresh board: header, headline with Answer, health line, project rows, five folds in design order, footer', () => {
+  const l = L()
+  assert.equal(l.view, 'fresh'); assert.equal(l.header.title, 'Factory')
+  assert.equal(l.headline.text, '1 question waits for you'); assert.equal(l.headline.tone, 'need'); assert.equal(l.headline.answer, 'https://github.com/x/y/issues/1#c1')
+  assert.deepEqual(l.folds.map(f => f.title), ['Needs you', 'Agents', 'Work', 'Usage', 'Today'])
+  assert.deepEqual(l.folds.map(f => f.open), [false, true, false, false, false], 'Agents open by default')
+  assert.equal(l.projects.length, 2); assert.equal(l.footer.text, 'Data from 14:05, local files'); assert.equal(l.footer.tone, 'mute')
+  assert.deepEqual(l.sections.map(s => [s.id, s.shown]), [['needs', true], ['agents', true], ['work', true], ['usage', true], ['today', true]])
 })
-t('stale or missing board is unknown, not red/green', () => {
-  for (const b of [null, undefined, {}, { ...full, at: now - 601 }]) { const r = render(b, now); assert.equal(r.length, 1); assert.equal(r[0].tone, 'unknown') }
+t('headline: plural, singular, none, unknown; Answer needs owner_q > 0 and an https url', () => {
+  const h = b => L({ ...full, ...b }).headline
+  assert.equal(h({ owner_q: 0, owner_qs: [] }).text, 'Nothing needs you'); assert.equal(h({ owner_q: 0, owner_qs: [] }).answer, null)
+  assert.equal(h({ owner_q: 3 }).text, '3 questions wait for you')
+  assert.deepEqual([h({ owner_q: null }).text, h({ owner_q: null }).tone, h({ owner_q: null }).answer], ['? Questions unknown', 'unknown', null])
+  for (const url of ['http://x/y', 'javascript:alert(1)', '', null, undefined]) assert.equal(h({ owner_qs: [{ text: 'q', window: 'w', url }] }).answer, null, String(url))
+  assert.equal(h({ owner_qs: null }).answer, null); assert.equal(h({ owner_q: 0, owner_qs: [{ text: 'q', window: 'w', url: 'https://x/y' }] }).answer, null)
 })
-t('missing parts are unknown', () => {
-  const r = render({ at: now, moving: null, merged: null, lanes: null, prs: null, queue: null, owner_q: null, gh_pct: null, main_ci: null, usage: null }, now)
-  for (const l of ['moving', 'lanes', 'PRs', 'queue', 'owner', 'main CI', 'GitHub', 'usage', 'today']) assert.equal(tone(r, l), 'unknown', l)
+t('health line: 5h bar and %, week %, alarms only when > 0, main CI pass green / fail red / ? unknown', () => {
+  const hl = (b = {}) => L({ ...full, ...b }).health, by = (h, k) => h.find(i => i.key === k)
+  const h = hl()
+  assert.deepEqual([by(h, 'five_h').label, by(h, 'five_h').pct, by(h, 'five_h').text], ['5h', 12, '12%']); assert.equal(by(h, 'week').text, 'week 34%')
+  assert.equal(by(h, 'alarms').text, '! 1 alarm'); assert.equal(by(h, 'alarms').tone, 'stuck')
+  assert.equal(hl({ alarms: [{ name: 'A', since: null }, { name: 'B', since: null }] }).find(i => i.key === 'alarms').text, '! 2 alarms')
+  assert.equal(by(hl({ alarms: [] }), 'alarms'), undefined, 'no alarms: nothing shown')
+  assert.deepEqual([by(h, 'ci').text, by(h, 'ci').tone], ['main CI pass', 'done'])
+  assert.deepEqual([by(hl({ main_ci: 'fail' }), 'ci').text, by(hl({ main_ci: 'fail' }), 'ci').tone], ['main CI fail', 'stuck'])
+  assert.deepEqual([by(hl({ main_ci: null }), 'ci').text, by(hl({ main_ci: null }), 'ci').tone], ['main CI ?', 'unknown'])
+  assert.equal(by(h, 'five_h').opens, 'usage'); assert.equal(by(h, 'week').opens, 'usage'); assert.equal(by(h, 'alarms').opens, 'needs')
 })
-t('moving is red only when stuck', () => {
-  assert.equal(tone(render({ ...full, moving: 'red' }, now), 'moving'), 'red')
-  assert.equal(tone(render(full, now), 'moving'), 'green')
+t('usage is never red, however high (#1116)', () => {
+  const l = L({ ...full, usage: { five_h: 100, week: 100, five_h_reset: null, week_reset: null } })
+  for (const i of l.health.filter(i => i.key !== 'alarms' && i.key !== 'ci')) assert.notEqual(i.tone, 'stuck', i.key)
+  for (const m of fold(l, 'usage').body.filter(b => b.kind === 'meter')) assert.notEqual(m.tone, 'stuck')
 })
-t('usage is never red (#1116)', () => {
-  assert.notEqual(tone(render({ ...full, usage: { five_h: 100, week: 100 } }, now), 'usage'), 'red')
+t('project rows: marks, pills, counts line, singular forms, zero is dim, questions amber', () => {
+  const p = L().projects
+  assert.equal(p[0].name, 'proj-a'); assert.equal(p[0].kind, 'infra'); assert.deepEqual([p[0].pill.text, p[0].pill.tone], ['needs you', 'need'])
+  assert.deepEqual(p[0].meta.map(m => m.text), ['812 issues', '3 PRs', '6 agents, 2 running', '1 question'])
+  assert.equal(p[0].meta[3].tone, 'need'); assert.equal(p[0].meta[3].bold, true)
+  assert.deepEqual(p[1].meta.map(m => m.text), ['2 PRs'], 'second row: no issues item (they live in the default backlog), no agents, no questions')
+  assert.deepEqual([p[1].pill.text, p[1].pill.tone], ['waiting', 'quiet'])
+  const one = L({ ...full, owner_q: 0, owner_qs: [], projects: [{ name: 'a', kind: 'infra', issues: 1, prs: 0 }] }, [{ pane_name: 'x', status: 'working' }], undefined).projects[0]
+  assert.deepEqual(one.meta.map(m => m.text), ['1 issue', '0 PRs', '2 agents, 2 running']); assert.equal(one.meta[1].tone, 'dim')
+  assert.equal(L({ ...full, owner_q: 0, owner_qs: [], lanes: { issues: [] } }, []).projects[0].meta[2].tone, 'dim', '0 agents is dim')
 })
-t('main CI fail is red, pass green', () => {
-  assert.equal(tone(render({ ...full, main_ci: 'fail' }, now), 'main CI'), 'red')
-  assert.equal(tone(render(full, now), 'main CI'), 'green')
+t('project pill states (row 1): needs you, stuck + tooltip, running, waiting, unknown; mark follows', () => {
+  const row = (b, ag = []) => L({ ...full, owner_q: 0, owner_qs: [], lanes: { issues: [] }, ...b }, ag).projects[0]
+  assert.equal(row({ owner_q: 2 }).pill.text, 'needs you'); assert.equal(row({ owner_q: 2 }).mark.glyph, '?')
+  const st = row({ moving: 'red' }); assert.deepEqual([st.pill.text, st.pill.tone, st.mark.glyph], ['stuck', 'stuck', '!']); assert.match(st.tip, /^no merge for 2m, 9 PRs waiting$/)
+  const ru = row({}, [{ pane_name: 'a', status: 'working' }]); assert.deepEqual([ru.pill.text, ru.pill.tone, ru.mark.kind], ['running', 'run', 'spin'])
+  assert.equal(row({ lanes: { issues: [5] } }).pill.text, 'running', 'a cloud lane counts as running')
+  const wa = row({}); assert.deepEqual([wa.pill.text, wa.mark.kind], ['waiting', 'dot'])
+  assert.deepEqual([row({ owner_q: null, moving: null }).pill.text, row({ owner_q: null, moving: null }).pill.tone], ['unknown', 'unknown'])
+  assert.equal(row({ owner_q: null, moving: 'ok' }).pill.text, 'waiting')
+  assert.equal(L({ ...full, projects: [{ name: 'g', kind: 'game', issues: null, prs: null }, { name: 'h', kind: 'game', issues: null, prs: null }] }).projects[1].pill.text, 'unknown', 'other rows: unknown when prs unknown')
 })
-t('no cost-per-project, no buttons', () => { assert.doesNotMatch(text(full, now), /cost|\$/i) })
+t('Needs you fold: summary, questions with window, alarms with since time, empty texts', () => {
+  const f = fold(L(), 'needs')
+  assert.equal(sum(f), '1 question, 1 alarm'); assert.equal(f.summary.at(-1).tone, 'stuck')
+  const s = flat(f.body)
+  for (const w of ['Questions for you', 'Which colour for the toy?', 'from #31', 'Alarms', 'Usage alarm underuse is on', 'since 09:30']) assert.ok(s.includes(w), w)
+  const e = fold(L({ ...full, owner_q: 0, owner_qs: [], alarms: [] }), 'needs')
+  assert.equal(sum(e), '0 questions, 0 alarms'); assert.ok(flat(e.body).includes('None.')); assert.ok(flat(e.body).includes('No alarms.'))
+  assert.equal(e.summary.at(-1).tone, 'dim')
+  const u = fold(L({ ...full, owner_q: null, owner_qs: null, alarms: null }), 'needs')
+  assert.equal(sum(u), '? questions, ? alarms'); assert.ok(u.summary.every(x => x.text === ', ' || x.tone === 'unknown'))
+})
+t('Agents fold: herdr status mapping, cloud lanes added, R / A counts, sorted running, needs you, waiting, done', () => {
+  const f = fold(L(), 'agents')
+  assert.equal(sum(f), '2 running, 6 in all')   // 5 herdr + 1 cloud lane; running = 1 working + 1 cloud lane
+  const rows = f.body.filter(b => b.kind === 'agent')
+  assert.deepEqual(rows.map(r => [r.name, r.pill.text, r.where]), [['tab-x', 'running', 'this PC'], ['worker #101', 'running', 'cloud'], ['review-9', 'needs you', 'this PC'], ['desk-1', 'waiting', 'this PC'], ['old', 'done', 'this PC'], ['odd', 'unknown', 'this PC']])
+  assert.deepEqual(rows.map(r => r.pill.tone), ['run', 'run', 'need', 'quiet', 'done', 'unknown'])
+  const none = fold(L({ ...full, lanes: { issues: [] } }, []), 'agents'); assert.equal(sum(none), '0 running, 0 in all'); assert.ok(flat(none.body).includes('No agents.'))
+  assert.equal(sum(fold(L({ ...full, lanes: null }), 'agents')), '? running, ? in all', 'lanes unknown: no guess')
+  assert.equal(sum(fold(L(full, null), 'agents')), '? running, ? in all', 'agents() unavailable: no guess')
+})
+t('Work fold: PR pills per state, titles, next ready issues, X more ready, Y open in all', () => {
+  const f = fold(L(), 'work')
+  assert.equal(sum(f), '9 PRs, 40 ready issues')
+  const pills = f.body.filter(b => b.kind === 'prstate').map(b => [b.text, b.tone])
+  assert.deepEqual(pills, [['2 in review', 'run'], ['1 in CI', 'run'], ['1 merging', 'done'], ['1 owner OK', 'need'], ['1 draft', 'quiet'], ['1 blocked', 'stuck'], ['1 conflict', 'stuck'], ['1 CI red', 'stuck']])
+  const prs = f.body.filter(b => b.kind === 'pr'); assert.equal(prs[0].text, '#7 Make the board calm'); assert.deepEqual([prs[0].pill.text, prs[0].pill.tone], ['in review', 'run'])
+  assert.deepEqual(prs.map(p => p.pill.text), ['in review', 'in review', 'in CI', 'merging', 'owner OK', 'draft', 'blocked', 'conflict', 'CI red'])
+  const nx = f.body.filter(b => b.kind === 'issue'); assert.deepEqual(nx.map(i => [i.rank, i.text, i.p]), [[1, '#21 First ready', 'P1'], [2, '#22 Second ready', 'P2'], [3, '#23 Third ready', null], [4, '#24 Fourth ready', 'P3']])
+  assert.ok(flat(f.body).includes('36 more ready, 55 open in all'))
+  assert.ok(flat(fold(L({ ...full, queue: { ready: 6, next: full.queue.next, open: null } }), 'work').body).includes('2 more ready'))
+  const e = fold(L({ ...full, prs: [], queue: { ready: 0, next: [], open: 3 } }), 'work'); assert.equal(sum(e), '0 PRs, 0 ready issues'); assert.ok(flat(e.body).includes('No open PRs.'))
+  assert.equal(sum(fold(L({ ...full, prs: null, queue: null }), 'work')), '? PRs, ? ready issues')
+  assert.equal(sum(fold(L({ ...full, prs: [full.prs[0]], queue: { ready: 1, next: [], open: 1 } }), 'work')), '1 PR, 1 ready issue')
+})
+t('Usage fold: two meters with bar, bold %, reset text; summary; ? when unknown', () => {
+  const f = fold(L(), 'usage'); assert.equal(sum(f), '5h 12%, week 34%')
+  const m = f.body.filter(b => b.kind === 'meter')
+  assert.deepEqual(m.map(x => [x.label, x.pct, x.text, x.reset]), [['Claude 5 hours', 12, '12%', 'resets 16:05'], ['Week', 34, '34%', 'resets Mon 09:30']])
+  const u = fold(L({ ...full, usage: null }), 'usage'); assert.equal(sum(u), '5h ?, week ?')
+  assert.ok(u.body.filter(b => b.kind === 'meter').every(x => x.tone === 'unknown' && x.pct == null))
+  assert.equal(fold(L({ ...full, usage: { five_h: null, week: 5, five_h_reset: null, week_reset: null } }), 'usage').summary.map(x => x.text).join(''), '5h ?, week 5%')
+})
+t('Today fold: merged up / down / same, four rows with trend words, ? for unknown', () => {
+  const f = fold(L(), 'today'); assert.equal(sum(f), '9 merged, up from 7')
+  assert.deepEqual(f.body.filter(b => b.kind === 'stat').map(r => [r.label, r.value, r.trend]), [['Merged PRs', '9', 'up from 7'], ['Runs started', '4', 'same as yesterday'], ['Blocked', '0', 'down from 2'], ['Tests failed', '1', 'down from 3']])
+  assert.equal(sum(fold(L({ ...full, today: { ...full.today, merged: [3, 8] } }), 'today')), '3 merged, down from 8')
+  assert.equal(sum(fold(L({ ...full, today: { ...full.today, merged: [5, 5] } }), 'today')), '5 merged, same as yesterday')
+  const u = fold(L({ ...full, today: null }), 'today'); assert.equal(sum(u), '? merged')
+  assert.ok(u.body.filter(b => b.kind === 'stat').every(r => r.value === '?' && r.tone === 'unknown'))
+  assert.deepEqual(fold(L({ ...full, today: { merged: [1, 1], started: null, blocked: null, tests_failed: [0, 0] } }), 'today').body.filter(b => b.kind === 'stat').map(r => r.value), ['1', '?', '?', '0'])
+})
+t('folding: click state opens/closes, hidden sections disappear but stay in the menu, sections menu texts', () => {
+  const l = L(full, agentsLive, { open: { agents: false, work: true }, hidden: { usage: true } })
+  assert.deepEqual(l.folds.map(f => [f.id, f.open]), [['needs', false], ['agents', false], ['work', true], ['today', false]])
+  assert.deepEqual(l.sections.map(s => [s.title, s.shown]), [['Needs you', true], ['Agents', true], ['Work', true], ['Usage', false], ['Today', true]])
+  assert.deepEqual(L(full, [], { open: null, hidden: 'junk' }).folds.map(f => f.id), ['needs', 'agents', 'work', 'usage', 'today'], 'a bad saved state falls back to the defaults')
+})
+t('stale board: only the stale view, no old numbers, amber footer with the age', () => {
+  const l = L({ ...full, at: now - 601 })
+  assert.equal(l.view, 'stale'); assert.equal(l.headline.text, '? Board data is old'); assert.equal(l.headline.tone, 'unknown'); assert.equal(l.headline.answer, null)
+  assert.equal(l.footer.text, 'Data from 14:05, 10 min old'); assert.equal(l.footer.tone, 'need')
+  assert.deepEqual([l.projects, l.folds, l.health], [[], [], []])
+  assert.equal(L({ ...full, at: now - STALE_S }).view, 'fresh', 'the limit itself is still fresh')
+  assert.equal(L({ ...full, at: now - 601, at_local: undefined }).footer.text, 'Data from ?, 10 min old')
+})
+t('missing board: header, one ? line, footer', () => {
+  for (const b of [null, undefined, {}, [], 'x', { at: 'now' }]) {
+    const l = layout(b, now, agentsLive); assert.equal(l.view, 'missing'); assert.equal(l.headline.text, '? No board data'); assert.equal(l.headline.tone, 'unknown')
+    assert.equal(l.footer.text, 'No data file'); assert.deepEqual([l.projects, l.folds, l.health], [[], [], []]); assert.equal(l.header.title, 'Factory')
+  }
+})
+t('every null field shows ? with tone unknown, never green or red', () => {
+  const nulls = { at: now, at_local: '14:05', moving: null, merged: null, lanes: null, prs: null, queue: null, owner_q: null, owner_qs: null, alarms: null, gh_pct: null, main_ci: null, usage: null, projects: null, today: null }
+  const l = L(nulls, null)
+  assert.equal(l.view, 'fresh'); assert.equal(l.headline.tone, 'unknown'); assert.equal(l.projects.length, 0)
+  const green = new Set(['done', 'stuck', 'run', 'need'])
+  for (const i of l.health) { assert.ok(i.text.includes('?'), i.key); assert.equal(i.tone, 'unknown', i.key) }
+  for (const f of l.folds) { assert.ok(f.summary.some(x => x.text.includes('?')), f.id); for (const x of f.summary) assert.ok(x.text === ', ' || x.tone === 'unknown', f.id + ' ' + x.text) }
+  assert.ok(!flat(l).includes('"tone":"done"') && !flat(l).includes('"tone":"stuck"'), 'no green or red anywhere')
+  assert.ok(green.size)
+})
+t('no GitHub budget, no cost, no old moving line, no % left', () => {
+  const s = flat(L()).replaceAll('github.com', 'host.example')   // the fixture's link is not visible text
+  assert.doesNotMatch(s, /GitHub|% left|\$|cost|moving/i)
+})
+t('layout never mutates its input and ignores unknown fields', () => {
+  const copy = JSON.stringify(full); L({ ...full, extra: 1 }); assert.equal(JSON.stringify(full), copy)
+})
 
+
+// ---- main.js against a recording stub of the herdr-app modules (#1233). The stub cannot know the real API (that is checked on the PC with herdr-app check + shot);
+// it proves main.js loads, draws the layout's texts, wires the clicks, and only calls what a read-only board may call.
+const STUB_PKG = JSON.stringify({ type: 'module', main: 'index.js' })
+const STUB_EL = `const el = (tag) => { const o = { tag, kids: [], calls: [], _id: null, handlers: {} }
+  const p = new Proxy(o, { get(t, k) {
+    if (k in t || typeof k === 'symbol') return t[k]
+    if (k === 'child') return (c) => { t.kids.push(c); return p }
+    if (k === 'children') return (cs) => { t.kids.push(...cs); return p }
+    if (k === 'id') return (v) => { t._id = v; return p }
+    if (k === 'on_click') return (f) => { t.handlers.click = f; return p }
+    return (...a) => { t.calls.push([k, ...a]); return p } } })
+  return p }
+`
+const mkApp = ({ link = true, board, agents = agentsLive, shared } = {}) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'app-main-')), nm = path.join(dir, 'node_modules')
+  const stub = (name, src) => { mkdirSync(path.join(nm, name), { recursive: true }); writeFileSync(path.join(nm, name, 'package.json'), STUB_PKG); writeFileSync(path.join(nm, name, 'index.js'), src) }
+  stub('gpui-kit', `${STUB_EL}export class View {}\nexport const div = () => el('div')\nexport const svg = () => el('svg')\n${link ? "export const Link = { new: (id) => { const e = el('link'); e.linkId = id; return e } }\n" : ''}`)
+  stub('gpui-base', `${STUB_EL}export const v_flex = () => el('v')\nexport const h_flex = () => el('h')\n`)
+  stub('herdr', `export const theme = () => ({ surface: '#101010', foreground: '#eeeeee', muted: '#aaaaaa', dim: '#666666', border: '#333333', hover: '#222222', ansi1: '#ff0001', ansi2: '#00ff02', ansi3: '#ffff03', ansi4: '#0004ff', unknown: '#999999', solid: '#000001', solid_foreground: '#fffffe', done: '#bad001', blocked: '#bad002' })
+export const readTextFile = async () => globalThis.__boardText ?? null
+export const agents = () => globalThis.__agents
+export const setShared = (k, v) => { globalThis.__shared = [k, JSON.parse(JSON.stringify(v))] }
+${shared ? 'export const getShared = () => globalThis.__sharedIn\n' : ''}`)
+  const bfile = path.join(dir, 'board.json')
+  writeFileSync(path.join(dir, 'main.js'), readFileSync(new URL('./main.js', import.meta.url), 'utf8').replace('__BOARD_JSON__', bfile.replaceAll('\\', '/')))
+  writeFileSync(path.join(dir, 'board.js'), readFileSync(new URL('./board.js', import.meta.url), 'utf8'))
+  writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ type: 'module' }))
+  globalThis.__agents = agents; globalThis.__boardText = board === undefined ? JSON.stringify(full) : board; globalThis.__shared = null; globalThis.__sharedIn = shared
+  return dir
+}
+const mount = async (opts) => {
+  const dir = mkApp(opts), pending = [], timers = []
+  const { default: Cls } = await import(pathToFileURL(path.join(dir, 'main.js')).href + '?' + Math.random())
+  const cx = { timer: { every: (ms, f) => timers.push([ms, f]) }, spawn: (f) => { pending.push(f(cx)) }, notify: () => { cx.n++ }, n: 0 }
+  const v = new Cls(); v.init({}, cx)
+  await Promise.all(pending); await new Promise(r => setImmediate(r))
+  return { v, cx, timers, dir }
+}
+const texts = (e) => typeof e === 'string' ? [e] : e && e.kids ? e.kids.flatMap(texts) : []
+const find = (e, id) => e && typeof e === 'object' ? (e._id === id ? e : (e.kids || []).map(k => find(k, id)).find(Boolean)) : undefined
+const calls = (e, name) => e && typeof e === 'object' ? [...(e.calls || []).filter(c => c[0] === name), ...(e.kids || []).flatMap(k => calls(k, name))] : []
+const shown = (v) => texts(v.render()).join(' | ')
+const anyLink = (e) => e && typeof e === 'object' ? (e.tag === 'link' ? e : (e.kids || []).map(anyLink).find(Boolean)) : undefined
+
+const main = readFileSync(new URL('./main.js', import.meta.url), 'utf8')
+t('main.js: read-only guard, theme tokens (ansi2 green, no t.done), listed install files', () => {
+  for (const bad of ['process.env', 'exec(', 'fetch(', 'writeTextFile', 'setTimeout', 'register(', 'hc(', 'run(', 'child_process', 'XMLHttpRequest', 'WebSocket'])
+    assert.ok(!main.includes(bad), bad)
+  assert.ok(main.includes('t.ansi2')); assert.ok(!main.includes('t.done')); assert.ok(!main.includes('t.blocked')); assert.match(main, /export default class \w+ extends View/)
+  assert.deepEqual(readdirSync(new URL('.', import.meta.url)).filter(f => ['board.js', 'main.js', 'mod.json'].includes(f)).sort(), ['board.js', 'main.js', 'mod.json'])
+})
+await (async () => {
+  const run = async (name, fn) => { await fn(); n++; console.log('ok', name) }
+  await run('main.js draws the layout: header, headline, Answer link, health, project rows, folds, footer', async () => {
+    const { v, timers } = await mount()
+    const s = shown(v)
+    for (const w of ['Factory', '⋯', '1 question waits for you', 'Answer', '5h', '12%', 'week 34%', '! 1 alarm', 'main CI pass', 'proj-a', 'proj-b', 'needs you', 'Needs you', 'Agents', 'Work', 'Usage', 'Today', 'Data from 14:05, local files', 'worker #101', 'desk-1']) assert.ok(s.includes(w), w)
+    assert.ok(!s.includes('Pull requests'), 'Work is folded by default'); assert.ok(s.includes('tab-x'), 'Agents is open by default')
+    assert.equal(anyLink(v.render()).calls.find(c => c[0] === 'href')[1], 'https://github.com/x/y/issues/1#c1'); assert.equal(anyLink(v.render()).linkId, 'factory-answer')
+    assert.deepEqual(timers.map(x => x[0]), [60000]); assert.equal(calls(v.render(), 'overflow_y_scrollbar').length, 1)
+    assert.ok(find(v.render(), 'fold-agents') && find(v.render(), 'fold-work') && find(v.render(), 'factory-menu'))
+  })
+  await run('main.js colours: tones map to ansi tokens, pills use token + "26", usage meters never red', async () => {
+    const { v } = await mount(); const colours = (e) => calls(e, 'text_color').map(c => c[1]); const bgs = calls(v.render(), 'bg').map(c => c[1])
+    assert.ok(colours(v.render()).includes('#00ff02'), 'main CI pass is ansi2'); assert.ok(colours(v.render()).includes('#ff0001'), 'alarm is ansi1'); assert.ok(colours(v.render()).includes('#ffff03'), 'question is ansi3')
+    assert.ok(bgs.includes('#ffff0326') && bgs.includes('#0004ff26'), 'needs-you and running pills'); assert.ok(!colours(v.render()).includes('#bad001') && !colours(v.render()).includes('#bad002'))
+  })
+  await run('main.js: Answer without the Link API shows a plain pointer, still read-only', async () => {
+    const { v } = await mount({ link: false }); const s = shown(v)
+    assert.ok(!s.includes('Answer')); assert.ok(s.includes('see the questions issue')); assert.equal(anyLink(v.render()), undefined)
+  })
+  await run('main.js: no Answer when nothing waits', async () => {
+    const { v } = await mount({ board: JSON.stringify({ ...full, owner_q: 0, owner_qs: [] }) }); const s = shown(v)
+    assert.ok(s.includes('Nothing needs you')); assert.ok(!s.includes('Answer')); assert.equal(anyLink(v.render()), undefined)
+  })
+  await run('main.js: fold click opens and closes, state saved with setShared', async () => {
+    const { v, cx } = await mount(); const n0 = cx.n
+    find(v.render(), 'fold-work').handlers.click()
+    assert.ok(shown(v).includes('Pull requests') && shown(v).includes('#7 Make the board calm') && shown(v).includes('36 more ready, 55 open in all')); assert.ok(cx.n > n0)
+    assert.deepEqual(globalThis.__shared, ['factory-board.ui', { open: { work: true }, hidden: {} }])
+    find(v.render(), 'fold-agents').handlers.click(); assert.ok(!shown(v).includes('tab-x')); assert.equal(globalThis.__shared[1].open.agents, false)
+  })
+  await run('main.js: health items open their fold; menu lists five sections and hides one', async () => {
+    const { v } = await mount()
+    find(v.render(), 'health-five_h').handlers.click(); assert.ok(shown(v).includes('Claude 5 hours') && shown(v).includes('resets 16:05'))
+    find(v.render(), 'health-alarms').handlers.click(); assert.ok(shown(v).includes('Usage alarm underuse is on') && shown(v).includes('since 09:30'))
+    assert.ok(!shown(v).includes('Sections')); find(v.render(), 'factory-menu').handlers.click()
+    const s = shown(v); assert.ok(s.includes('Sections')); for (const w of ['✓', 'Needs you', 'Agents', 'Work', 'Usage', 'Today']) assert.ok(s.includes(w), w)
+    find(v.render(), 'section-usage').handlers.click()
+    assert.equal(find(v.render(), 'fold-usage'), undefined, 'a hidden section loses its fold'); assert.equal(globalThis.__shared[1].hidden.usage, true)
+    find(v.render(), 'section-usage').handlers.click(); assert.ok(find(v.render(), 'fold-usage'))
+  })
+  await run('main.js: saved open / hidden sections come back', async () => {
+    const { v } = await mount({ shared: { junk: 1 } }); assert.ok(shown(v).includes('Today'), 'an unknown saved shape changes nothing')
+    const m = await mount({ shared: { open: { needs: true }, hidden: { today: true } } }); assert.ok(find(m.v.render(), 'fold-needs') && !find(m.v.render(), 'fold-today')); assert.ok(shown(m.v).includes('Questions for you'))
+  })
+  await run('main.js: missing and stale board show the short views', async () => {
+    const miss = await mount({ board: null }); const s = shown(miss.v)
+    assert.ok(s.includes('? No board data') && s.includes('No data file') && s.includes('Factory')); assert.ok(!s.includes('proj-a'))
+    const stale = await mount({ board: JSON.stringify({ ...full, at: Date.now() / 1000 - 3600 }) }); const t2 = shown(stale.v)
+    assert.ok(t2.includes('? Board data is old') && t2.includes('min old')); assert.ok(!t2.includes('proj-a') && !t2.includes('12%'))
+    const bad = await mount({ board: '{not json' }); assert.ok(shown(bad.v).includes('? No board data'))
+  })
+  await run('main.js: agents() unavailable or throwing is unknown, not a crash', async () => {
+    const m = await mount({ agents: null }); assert.ok(shown(m.v).includes('? running, ? in all') || shown(m.v).includes('? running'))
+  })
+})()
 t('board.py end to end on fixtures (no network)', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'board-'))
   const iso = s => new Date((now - s) * 1000).toISOString().slice(0, 19) + 'Z'
@@ -50,6 +293,7 @@ t('board.py end to end on fixtures (no network)', () => {
   const b = JSON.parse(readFileSync(out, 'utf8'))
   assert.equal(b.gh_pct, 80); assert.deepEqual(b.prs.map(p => p.why), ['draft', 'owner']); assert.deepEqual(b.lanes.issues, [5])
   assert.equal(b.queue, null); assert.equal(b.main_ci, null)
+  assert.equal(b.today.merged[0] + b.today.merged[1] >= 0, true); assert.match(b.at_local, /^\d\d:\d\d$/); assert.equal(b.projects[0].issues, null, 'cache has no open list: unknown')
 })
 t('install.sh: herdr-app layout (mod.json + main.js + board.js) under herdr-app/mods, C:/ board path, stale copy removed', () => {
   const home = mkdtempSync(path.join(tmpdir(), 'app-')), runs = mkdtempSync(path.join(tmpdir(), 'runs-')), old = mkdtempSync(path.join(tmpdir(), 'old-'))
