@@ -11,6 +11,10 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 - Fix issues #1369-#1380 filed ready-for-agent (owner yes relayed by the orchestrator: code and instructions only), chained; #1381 = cleanup gate must require a yes.
 - #796 owner steps corrected, stays manual; yes/no proposals posted on #787 and #790 (no owner question sent). Not covered by the yes: clean-up lists, import, switch, settings, rename.
 
+## Factory faults (30 Nov, owner via executor)
+- Filed #1383 (P1), #1384-#1389 (P2), ready-for-agent; #1384 after #1337, #1386 after #1384, #1389 after #1252. #1364 left P1. Orchestrator and executor told.
+- PushNotification tool is not available in the inbox session (one owner push failed for that).
+
 ## Done (28 Nov)
 - All open issues got a P-level; #971 split (#977); duplicate polish lists merged into #247 and #278 (root fix #978).
 - Filed #978, #979, #980, #981; batches #982 (after #971), #983, #1158 (core game feel), #1159 (runner reports/housekeeping), #1163 (daily moments), #1164 (parent panel).
