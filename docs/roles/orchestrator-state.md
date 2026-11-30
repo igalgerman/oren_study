@@ -26,3 +26,5 @@
 - no-automerge / owner-merge: do not remove labels. Do not edit .runs/owner_q.json or governor state by hand.
 - Never write the kid's real name in code or GitHub text. A permission denial is never worked around.
 - 18:10 asked the owner in chat too (yes = extend; no/none = freeze ~18:19). No answer yet at this save. HANDOFF NOW done; fresh session: act on the URGENT block first.
+
+- HANDOFF NOW answered 2026-11-30 05:31. Executor TASK 68: any code change for #1300 comes to the orchestrator as an issue.
