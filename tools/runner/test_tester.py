@@ -86,6 +86,20 @@ assert T.gate("TEST: T0\nVERDICT: PASS", tester2, d("oren2/index.html", "emit('s
 assert T.gate("TEST: T0\nVERDICT: PASS", tester2, "")[:2] == ("merge", "T0") and ran == ["T3"]
 print("ok t3 rule")
 
+# #1478: the tester runs only when the PR changes oren2/; a pack-only PR (tools, docs, workflows) is T0 whatever the reviewer wrote
+assert T.touches_game(d("oren2/talents.js", "x")) and T.touches_game(d("oren2/cf/functions/api/x.js", "x"))
+assert not T.touches_game(d("tools/runner/runner.py", "x")) and not T.touches_game(d("FLOW.md", "x")) and not T.touches_game(d(".github/workflows/a.yml", "x"))
+assert T.touches_game(d("tools/a.py", "x") + d("oren2/core.html", "y")), "one oren2/ file is enough"
+assert not T.touches_game("") and not T.touches_game(None)
+ran = []
+pack = d("tools/runner/runner.py", "x") + d("FLOW.md", "y")
+assert T.lower_level("T2", pack) == "T0" and T.lower_level("T3", pack) == "T0" and T.lower_level("T2", d("oren2/talents.js", "x")) == "T2"
+assert T.lower_level("T2", "") == "T2", "an unreadable diff keeps the reviewer's level"
+assert T.gate("TEST: T2\nVERDICT: PASS", tester2, pack) == ("merge", "T0", "") and ran == []
+assert T.gate("TEST: T1\nVERDICT: PASS", tester2, pack + d("oren2/talents.js", "x"))[:2] == ("merge", "T1") and ran == ["T1"]
+assert T.gate("VERDICT: PASS", tester2, "")[:2] == ("merge", "T2") and ran == ["T1", "T2"], "no diff -> as before"
+print("ok pack-only is T0")
+
 # after deploy: a tour fail opens a P0 bug with the repro; it undoes the last merge only when the tour passed on the previous deploy
 a = T.tour_fail_actions("parent-live: panel did not update", "abc1234def", "Fix the skip button (#614)", prev="pass")
 assert a["undo"] is True and set(a["labels"]) >= {"P0", "bug", "express", "ready-for-agent"}, a

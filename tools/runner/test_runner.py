@@ -2339,3 +2339,33 @@ r.mark_pass(9101); r.FREE_AT_PASS = False                     # switch off = tod
 assert not r.off_lane(9101) and r.remote_busy([9101, 9102]) == 2
 r.FREE_AT_PASS = True; r.clear_pass(9101)
 print("ok #1219 free lane at PASS")
+
+# --- #1478: review savings: canary on Sonnet, lighter docs-only review (rule files excepted), polish PRs post no notes ---
+_d = lambda path: f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n+x\n"
+assert r.diff_files(_d("a/b.md") + _d("c.py")) == ["a/b.md", "c.py"] and r.diff_files("") == [] and r.diff_files(None) == []
+for _ok in (["docs/design/x.md"], ["README.md", "HOWTO.md"], ["docs/console/DESIGN.md", "GLOSSARY.md"]): assert r.docs_only(_ok), _ok
+for _no in ([], ["tools/a.py"], ["docs/a.md", "tools/a.py"], ["oren2/talents.js"],
+            ["CLAUDE.md"], ["FLOW.md"], ["docs/roles/EXECUTOR.md"], ["docs/agents/skills/implement-spec.md"], ["docs/agents/x.md", "docs/a.md"],
+            ["tools/runner/prompts/a.md"], ["docs/prompts/review.md"], ["ORCHESTRATOR.md"], ["docs/setup-secrets.he.md"]):
+    assert not r.docs_only(_no), _no                      # code, rule files (CLAUDE.md, FLOW.md, docs/roles, docs/agents, prompts) and Tier R paths keep the full review
+_docs, _code, _rule = _d("docs/design/x.md"), _d("tools/runner/runner.py"), _d("FLOW.md")
+_pl = lambda labels, diff, title="Fix x": r.review_plan(labels, title, diff)
+assert _pl(["canary", "express"], _d("tools/runner/.canary.md"))["model"] == "sonnet"                 # canary: the explicit exception to 'reviewer is Opus'
+assert _pl(["canary"], _code)["model"] == "sonnet" and _pl(["canary"], _code)["effort"] == "medium"
+assert _pl(["pack"], _docs)["model"] == "sonnet" and _pl(["pack"], _docs)["light"]                    # docs-only: lighter
+assert not _pl(["pack"], _rule)["light"] and _pl(["pack"], _rule)["model"] == "opus"                 # rule files keep the full Opus review
+assert r.review_plan(["effort:high"], "x", _code, None)["effort"] == "high" and r.review_plan([], "x", _code, "xhigh")["effort"] == "xhigh"
+assert _pl(["pack"], _code)["model"] == "opus" and not _pl(["pack"], _code)["light"]                 # code unchanged
+assert _pl(["core", "model:opus"], _d("oren2/talents.js"))["model"] == "opus"                        # game code unchanged
+assert _pl(["pack", "no-automerge"], _docs)["model"] == "opus" and _pl(["owner-merge"], _docs)["model"] == "opus"   # Tier R: unchanged
+assert _pl(["pack"], "")["model"] == "opus", "an unreadable diff is never light"
+assert _pl(["pack"], _docs + _d(".github/workflows/a.yml"))["model"] == "opus"
+assert _pl(["pack"], _code, "Polish backlog (pack)")["polish"] and not _pl(["pack"], _code)["polish"]
+assert "lighter review" in r.remote_review_prompt(7, 9, "", _pl(["pack"], _docs)) and "lighter review" not in r.remote_review_prompt(7, 9)
+assert "no new polish notes" in r.remote_review_prompt(7, 9, "", _pl([], _code, "Polish backlog (core)")) and "no new polish notes" not in r.remote_review_prompt(7, 9)
+assert r.remote_review_prompt(7, 9, "red1") .endswith("---") and r.remote_review_prompt(7, 9, "", None) == r.remote_review_prompt(7, 9)
+# the run loop takes the plan for every cloud review and never posts polish notes from a polish PR
+_proc2 = _src2 = Path(r.__file__).read_text(encoding="utf-8").split("def process_locked", 1)[1].split("def close_windows", 1)[0]
+assert _proc2.count("review_plan(") == 3 and "remote_review_prompt(n, pr, red, plan)" in _proc2 and "rereview_prompt(n, pr, reviewed[\"sha\"], new, plan)" in _proc2
+assert _proc2.count("post_polish(") == 2 and _proc2.count("not plan[\"polish\"]") >= 2, "polish PRs post no new polish notes"
+print("ok #1478 review plan")
