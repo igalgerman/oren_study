@@ -19,6 +19,7 @@
 - TASK 79 DONE, reported to inspector (nothing filed): monthly credits investigation, read-only; report C:\work\Oren_study
 eports\executor-79.md; report to inspector in short plain words (one line to orchestrator).
 - TASK 80 DONE 06:52: #1348 board installed (normal install restored after temporary test views); 5 breakages + differences posted on #1233; reported to orchestrator (watchdog restart is its call). Not confirmed by owner; #1233 open. A re-check follows only on a new orchestrator task.
+- TASK 81 DONE 07:16: after #1351 all 5 board faults fixed on the PC; remaining look differences on #1233; no watchdog restart; reported to orchestrator. #1233 open for the owner confirm.
 
 ## Done 30 Nov
 - TASK 76 (inspector coverage check) DELIVERED to inspector: reports/executor-76.md.
