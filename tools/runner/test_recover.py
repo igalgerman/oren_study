@@ -200,6 +200,7 @@ assert "--name watchdog" not in cmd and "--name orchestrator" not in cmd   # sta
 # watchdog: a finished control window is removed by address and started again
 sys.argv.append("--dry-run")
 import watchdog as W
+import alerts as _AL; _AL.R.CFG['alarm_digest_h'] = 0   # #1334: these tests check the routing at once, the digest has its own tests in test_alerts.py
 calls = []
 W.R.hc = lambda *a, **k: (calls.append(a), (0, '{"state": "live", "agent": "pwsh.exe"}' if a[:2] == ("get", "t:5") else '{"state": "live"}' if a[:1] == ("get",) else ""))[1]   # #844: orchestrator live -> alarms are told; t:5 = bare shell tab (#1206)
 W.log = lambda m: None; W.tell = W._send_orch = lambda t: calls.append(("tell", t))

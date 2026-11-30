@@ -13,6 +13,12 @@ Every spoken sentence goes through `say()`. Since #397 (audit 2/11) `say()` only
 in a row is said once; at most 3 wait. A voice that never reports its end is let go after about twice its length (`sayGuard`).
 Since #399 (audit 4/11) each queued line carries its screen id (`SQ.scr`, +1 on every `setScreen`): a line with an old id is
 dropped (4 places: when it would start, after the voice check, when its slow Google audio arrives late, or when the Google voice fails in `fall` or its retry fetch ends), so it is never spoken on a newer screen.
+Since #1444 a line said LATER (a choice read by itself, the word that plays by itself, a coach hint, a story line on the result card) is asked with
+`O.later(ms, fn, kind)` (`later` next to `say`): `fn` runs only while the screen it was asked on is still up. A hidden screen stays in the page
+(`isConnected` stays true), so a timer that only checks `isConnected` would say the old task's line on the next screen. A flow that goes on later
+(the quiz's next question, the rhythm beats in `music2.js`) checks `O.sameScr()`. `voice-stop` (#1444 lines) fails with the file:line of any bare
+`setTimeout` that speaks. The audio log (`au` and `voice` events) says the line's kind (`lk`: lead, q, word, choice, coach, help, now; `O.sayAs(kind, fn)`)
+and the mission that asked for it (`am`; `m` is the mission on screen), and a line that is not spoken is an event too: `drop` (why old / full / hush / left) or `cut`.
 Only the queue (`sayOne`) starts a voice; `voice-stats` (#397 lines, `voicescan.js` `bypass`) fails on any other call.
 For each sentence the queue picks ONE voice, in this order:
 
@@ -61,6 +67,7 @@ For each sentence the queue picks ONE voice, in this order:
 | `explore2.js` | 185, 189, 206, 209, 220, 438, 487 |
 | `friend.js` | 48, 59, 65, 67, 68, 71, 86, 138 |
 | `gaps.js` | 46, 86, 90, 92, 114, 149, 255, 261 |
+| `garden.js` | 46 (tap an item in the ship's garden: its name, #1009; through `SHIP.talk` or `O.say`) |
 | `health.js` | 106, 124, 132, 142 (parent message spoken from `/api/tts` on demand, #353), 151, 154, 159, 184 |
 | `help.js` | 43, 414, 433, 457, 458, 469, 474, 477, 510 |
 | `jump.js` | the rule line and fall / gold lines (#669) |

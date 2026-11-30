@@ -3,7 +3,7 @@
    ship piece of the script, once a day. Then, with enough gems, ONE tap picks 1 of 2-3 additions (a sea animal, a cloud...).
    save.ship = {n: pieces earned 0..60, x: [addition ids], d: the day of the last piece}; old or broken saves = an empty place.
    The block world (#63/#64) replaces this later: see the PR of #391.
-   SHIP.el(cls)   the ship picture (the empty sea when n=0)
+   SHIP.el(cls)   the ship picture (the empty sea when n=0); on home also the garden strip under the sea (garden.js, #1009)
    SHIP.award()   the next piece for today, or null (already today / ship complete)
    SHIP.offer(next) the additions choice when there are gems, then next()
    SHIP.says()    every kid sentence (for pregen, registered with T.addSay)
@@ -75,9 +75,10 @@ S.el=(cls,n)=>{const s=S.get(),id='sh'+(++uid),st=n!=null,k=st?Math.max(0,Math.m
     if(j===0)defs+='<g id="'+id+'p'+Math.floor(i/5)+'">'+g+'</g>';
     defs+='<clipPath id="'+id+'c'+i+'"><rect x="0" y="'+(top-.3).toFixed(1)+'" width="120" height="'+(bh+.6).toFixed(1)+'"/></clipPath>';
     use+='<use class="shp'+(st&&i===k-1?' nw':'')+'"'+(st?'':' data-i="'+i+'"')+' href="#'+id+'p'+Math.floor(i/5)+'" clip-path="url(#'+id+'c'+i+')"/>';}
+  const gd=!st&&cls!=='big'&&window.GARDEN?(window.GARDEN.sync(),window.GARDEN.svg()):{h:0,svg:''};/* #1009 the garden grows on the shore under the sea: the same picture, the same tap */
   const ex=(st?[]:s.x).map(k=>S.EXTRAS.find(e=>e.id===k)).map(e=>'<text class="shx" data-x="'+e.id+'" x="'+e.x+'" y="'+e.y+'" font-size="14" text-anchor="middle">'+e.e+'</text>').join('');
-  return '<div class="hship'+(cls?' '+cls:'')+'" role="img" aria-label="הַסְּפִינָה"><svg viewBox="0 0 120 92"><defs>'+defs+'</defs>'+
-    '<rect x="0" y="72" width="120" height="20" rx="4" fill="#5fb3e6"/><path d="M4 76q6-3 12 0t12 0M64 80q6-3 12 0t12 0M30 86q6-3 12 0t12 0" stroke="#d6f0ff" fill="none"/>'+use+ex+'</svg></div>';};
+  return '<div class="hship'+(cls?' '+cls:'')+'" role="img" aria-label="הַסְּפִינָה"><svg viewBox="0 0 120 '+(92+gd.h)+'"><defs>'+defs+'</defs>'+(gd.h?'<rect x="0" y="88" width="120" height="'+(gd.h+4)+'" rx="4" fill="#8bc86a"/>':'')+
+    '<rect x="0" y="72" width="120" height="20" rx="4" fill="#5fb3e6"/><path d="M4 76q6-3 12 0t12 0M64 80q6-3 12 0t12 0M30 86q6-3 12 0t12 0" stroke="#d6f0ff" fill="none"/>'+use+ex+gd.svg+'</svg></div>';};
 /* the finale card: the new piece + the ship */
 S.cardHTML=pc=>pc?'<div class="shnew">'+NEW(pc.n)+'</div>'+S.el('big'):'';
 S.newSay=pc=>pc?NEW(pc.n):'';

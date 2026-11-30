@@ -82,6 +82,8 @@ handoff_overdue_idle_s = 20     # #1213: over the limit 30+ min (handoff_alarm_m
 handoff_owner_facing = ["inspector", "inbox"]   # #1213: the owner gets ONE Telegram line before one of these restarts fresh (over the limit 30+ min)
 handoff_hard_tokens = 250000    # #1262: at this size the refresh is forced at the next turn end (busy guesses and owner quiet do not hold it; the handoff is saved first)
 handoff_overdue_force = true    # #1262: false = turns the forcing back (over 30 min / hard size then wait for the busy and quiet checks again)
+handoff_hard_min_gap_min = 20   # #1383: over the hard size handoff_every_h does not hold the refresh; only this short gap since the last refresh does (no loop)
+handoff_hard_alarm_min = 45     # #1383: over the hard size and still not refreshed after this long = ONE alarm naming the role and the reason (a busy role got one HANDOFF NOW first)
 handoff_owner_quiet_min = 20    # #924: the owner wrote nothing to the session for this long
 handoff_every_h = 4             # #924: at most one refresh per role per this many hours
 inspector_handoff = "C:/work/Oren_study/INSPECTOR_HANDOFF.md"   # #219: the nightly run refreshes its UPDATE section
@@ -100,6 +102,7 @@ github_app_installation_id = 186191764
 github_app_key = "C:/Users/97254/.oren/app.pem"
 
 alert_repeat_minutes = 180      # #844: the same watchdog alarm (rule + subject) at most once per this many minutes; the next one carries a count
+alarm_digest_h = 3              # #1334: non-urgent alarms to the orchestrator in ONE message per this many hours (0 = off, each at once); P0, main red, owner answers, STUCK, WAITING stay instant
 gh_cache_alert_minutes = 10        # #1098: gh-cache failing is told only after this many minutes of failure (or backoff 8 min); recovered only after that
 
 # #710 usage alarms (usage_alarms.py): each rule fires at most once per usage_alarm_every_h hours

@@ -431,7 +431,7 @@ function step(n){const st=S;if(!st)return;st.level=n;const ex=st.ex,d=st.d;if(n<
   if(n===1&&st.phase!=='solo'&&!st.key)st.key=recordStuck(st);
   if(ex.reading){
     if(n===1){const h=ex.hint(d);showPanel(1,`<div class="hlp-t">${h.t}</div>`,h.say);}
-    else if(n===2){const v=ex.visual(d);showPanel(2,`<div class="hlp-t">${v.cap}</div><div class="hlp-v">${v.html}</div>`);v.sayParts.forEach((s,i)=>setTimeout(()=>{if(S===st)say(s);},D(300+i*1000)));}
+    else if(n===2){const v=ex.visual(d);showPanel(2,`<div class="hlp-t">${v.cap}</div><div class="hlp-v">${v.html}</div>`);v.sayParts.forEach((s,i)=>O().later(D(300+i*1000),()=>{if(S===st)say(s);},'help'));}
     else if(n===3){const h=ex.whole(d);showPanel(3,`<div class="hlp-t">${h.t}</div>`,h.say);}
     else parents();
     arm();return;}
