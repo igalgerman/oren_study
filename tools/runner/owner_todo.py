@@ -2,7 +2,7 @@
 rows, #869). Rows live in the console D1 table `todos` (API: /api/console/todo*, keys in ~/.oren/console.json), for every project and repo.
 Projects come from config.toml [projects.<name>] repos = [...] (plus the registry repo of the same name in projects.toml): no repo name here.
 Done checks run in the watchdog tick, with the App token on THAT repo, and say only present / missing (never a value):
-  secret:<NAME>  app-all  branch-rule  interaction-limit  pages-secret:<NAME>  repo-exists  trigger-seen
+  secret:<NAME>  app-all  branch-rule  interaction-limit  pages-secret:<NAME>  repo-exists  trigger-seen  variable:<NAME>=<VALUE>
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
 CLI: python tools/runner/owner_todo.py add --project P --repo R --issue N --title "..." --steps "a|b|c" [--check secret:NAME]
      python tools/runner/owner_todo.py list | seed | tick"""
@@ -93,6 +93,10 @@ def run_check(check, repo, ctx):
             if rc or not isinstance(d, dict): return None
             ev = (((d.get("result") or {}).get("deployment_configs") or {}).get("production") or {}).get("env_vars") or {}
             return arg in ev
+        if name == "variable":      # #815: an Actions variable (not a secret) has exactly this value; unreadable / not set = stays open
+            n, _, want = arg.partition("=")
+            rc, d = ctx.gh(f"repos/{repo}/actions/variables/{n}")
+            return None if rc or not isinstance(d, dict) else str(d.get("value", "")).strip() == want
         if name == "repo-exists":
             rc, d = ctx.gh(f"repos/{repo}")
             return True if not rc and isinstance(d, dict) else None if rc and d is not None else False

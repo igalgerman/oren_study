@@ -3,11 +3,29 @@
 The reviewer ends its comment with `TEST: T0|T1|T2|T3` (missing = T2). After a review PASS, T1+ gets a cloud Tester session
 `test-<n>` (Sonnet; Opus for T3) that plays the changed flows + the regression tour on the PR's Cloudflare Pages preview
 and posts `TEST: PASS` or `TEST: FAIL <repro>` on the PR. FAIL goes back to the worker like a RED review (#303 loop).
-After deploy the scripted tour (oren2/ci/tour.js) runs on production; a fail opens a P0 bug (tour_fail_actions)."""
+After deploy the scripted tour (oren2/ci/tour.js) runs on production; a fail -> the commit status `deploy-tour`, and the watchdog
+(deploy_watch.py, #815) opens a P0 bug in INFRA (tour_fail_actions)."""
 import json, os, re, sys
 import remote, trust
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "oren2", "ci"))
-from deploy_ci import TESTER_MARK, tour_fail_actions   # the post-deploy tour lives in CI (stdlib only); re-exported for the dashboard
+
+TESTER_MARK = "<!-- found-by: tester -->"   # #618: in every bug the tester / the post-deploy tour opens (dashboard count)
+
+def tour_fail_actions(repro, sha, merge_title, prev):
+    """Post-deploy tour failed on production -> the P0 bug issue to open. undo (an express revert of the last merge,
+    the /undo of .claude/commands/undo.md through the normal flow) only when the tour passed on the previous deploy
+    (prev = 'pass'); otherwise the bug was there before, a revert would not fix it. (#815: moved from oren2/ci/deploy_ci.py.)"""
+    undo = prev == "pass"
+    title = f"Live tour failed after deploy {sha[:7]}"
+    body = (f"The post-deploy regression tour (oren2/ci/tour.js) failed on https://oren-game.pages.dev after deploy {sha[:7]} ({merge_title}).\n\n"
+            f"Repro: {repro}\n\n")
+    if undo:
+        body += ("The tour passed on the previous deploy, so the last merge is undone (/undo):\n\n## Acceptance\n"
+                 f"- [ ] `git revert --no-edit {sha}` on a lane branch, PR to main with `Fixes` this issue, normal tests -> merge -> deploy\n"
+                 "- [ ] reopen the issue of that merge with a comment linking this one\n\nOut of scope: fixing the bug itself (the reopened issue does that).\n")
+    else:
+        body += "The tour also failed (or did not run) on the previous deploy, so no undo: fix forward.\n"
+    labels = ["P0", "bug"] + (["express", "ready-for-agent", "pack"] if undo else [])
+    return {"title": title, "body": body + "\n" + TESTER_MARK, "labels": labels, "undo": undo}
 
 LEVELS = ("T0", "T1", "T2", "T3")
 DEFAULT = "T2"

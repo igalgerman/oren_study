@@ -113,3 +113,48 @@ M.resume(); assert M.load()["paused"] == "" and "stopped" in M.stop()
 assert M.tick(infra, gw, run=fake_gh, say=alarms.append) == "stopped"
 print("ok restart + stop")
 print("test_mirror ok")
+
+# #815: the guarded deploy flip (deploy_flip.py) and the merge hold that expires by itself
+import deploy_flip as F, guards as G
+VARS, ORDER = {}, []
+def vgh(cmd, input=None):
+    path = next(x for x in cmd if x.startswith("repos/")); repo = "/".join(path.split("/")[1:3])
+    if "-X" in cmd:
+        val = next(x for x in cmd if x.startswith("value="))[6:]
+        if repo in FAIL: return 1, "HTTP 403"
+        if cmd[cmd.index("-X") + 1] == "PATCH" and repo not in VARS: return 1, "HTTP 404: Not Found"
+        ORDER.append((repo, val)); VARS[repo] = val; return 0, "{}"
+    if repo not in VARS: return 1, "HTTP 404: Not Found"
+    return 0, json.dumps({"name": "DEPLOY_ENABLED", "value": VARS[repo]})
+FAIL, R0 = set(), tmp / "flip-runs"
+rc, line = F.flip("o/i", "o/g", lag0=lambda: False, run=vgh, runs=R0); assert rc == 1 and "lag 0" in line and not ORDER, line          # refuse on lag
+VARS.update({"o/i": "1", "o/g": "1"})
+rc, line = F.flip("o/i", "o/g", run=vgh, runs=R0); assert rc == 1 and "both" in line and not ORDER, line                               # refuse when both are on
+VARS.clear(); VARS["o/i"] = "1"                                                                                                       # GAME has no variable yet
+held = []
+_sh = G.set_hold; G.set_hold = lambda on, runs=None, now=None: (held.append((on, G.load(runs)["hold"])), _sh(on, runs, now))[1]
+rc, line = F.flip("o/i", "o/g", run=vgh, runs=R0); assert rc == 0 and ORDER == [("o/i", "0"), ("o/g", "1")] and "flipped" in line, (line, ORDER)
+assert [h[0] for h in held] == [True, False] and not G.load(R0)["hold"]                                                              # held during, released after
+ORDER.clear(); FAIL.add("o/i"); held.clear()
+rc, line = F.flip("o/i", "o/g", back=True, lag0=lambda: False, run=vgh, runs=R0)                                                       # back: GAME off, INFRA on fails
+assert rc == 1 and VARS == {"o/i": "0", "o/g": "1"} and ORDER == [("o/g", "0"), ("o/g", "1")] and not G.load(R0)["hold"], (line, VARS, ORDER)   # GAME back on, hold released
+G.set_hold = _sh; FAIL.clear()
+G.set_hold(True, R0, now=1000.0)
+assert G.load(R0, now=1000 + 60)["hold"] and G.tree_refusal(["oren2/a.js"], state=G.load(R0, now=1060))                            # held for a few minutes
+assert not G.load(R0, now=1000 + 16 * 60)["hold"] and G.tree_refusal(["oren2/a.js"], state=G.load(R0, now=1000 + 16 * 60)) == ""   # expired by itself after 15 min
+(R0 / G.STATE).write_text(json.dumps({"hold": True}), encoding="utf-8"); assert not G.load(R0)["hold"]                               # a hold without its time never sticks
+print("ok deploy flip (#815): refuse on lag, refuse when both on, order, hold released + expires")
+
+# #815 RED 1: --init = the starting state before the switch is merged: INFRA on (created when missing), read back; never with GAME on
+VARS.clear(); ORDER.clear(); FAIL.clear(); filed = []
+todo = lambda repo: filed.append(repo) or "added"
+rc, line = F.init("o/i", "o/g", run=vgh, todo=todo); assert rc == 0 and VARS == {"o/i": "1"} and "ok" in line and "read back" in line and not filed, line
+rc, line = F.init("o/i", "o/g", run=vgh, todo=todo); assert rc == 0 and "nothing to do" in line and ORDER == [("o/i", "1")], line   # idempotent
+VARS.clear(); VARS["o/g"] = "1"; ORDER.clear()
+rc, line = F.init("o/i", "o/g", run=vgh, todo=todo); assert rc == 1 and "refused" in line and not ORDER and not filed, line           # GAME on: never both
+VARS.clear(); FAIL.add("o/i")
+rc, line = F.init("o/i", "o/g", run=vgh, todo=todo); assert rc == 1 and filed == ["o/i"] and "owner to-do item: added" in line and VARS == {}, line   # App cannot write: ONE item
+FAIL.clear(); filed.clear()
+rc, line = F.init("o/i", "o/g", run=lambda cmd, input=None: (1, "HTTP 502"), todo=todo); assert rc == 1 and "cannot read" in line and not filed, line
+rc, line = F.init("o/i", "", run=vgh, todo=todo); assert rc == 0 and VARS == {"o/i": "1"}, line                                       # one-repo mode
+print("ok deploy flip --init (#815)")
