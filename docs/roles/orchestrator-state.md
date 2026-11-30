@@ -4,7 +4,7 @@
 - 1 lane, ceiling 37% until Tue 05:30; weekwatch + lanes windows running; owner_hold removed, recover.py restored. "We need to work during the measurement."
 - MEASUREMENT baseline: 06:04 Israel, week 24%. Measure over >= 4 week points: work per 1% vs the old 5x week (method reports/executor-71.md); executor does it, cheap.
 - Login caveat: new herdr terminals inherit CLAUDE_CODE_OAUTH_TOKEN (setup-token); do not delete it. Cloud starts strip it (remote.py).
-- #1329 started (owner yes; #1331 keeps epic order). #744 answered yes -> #1343 (P1). Executor TASK 75 (board reinstall) still to do. #815 PR #1235: re-review/TEST, then merge-OK.
+- #1329 started (owner yes; #1331 keeps epic order). #744 answered yes -> #1343 (P1). Executor TASK 75 (board) + TASK 76 (measurement) are sent by .runs/refresh_after_login.py (window `relogin`: refreshes executor, inspector, orchestrator); check its output if a task never arrived. #815 PR #1235: re-review/TEST, then merge-OK.
 
 ## READ FIRST (saved 30 Nov ~05:51)
 - Owner (via inspector, 30 Nov): NO 24%/25% safety point. Daily allowance 14 week-points: ceiling 37% until Tue 1 Dec 05:30 Israel, then 51, 65, ... 1 lane until reset. `weekwatch` window enforces it (hc ls must show it; missing = hc run --bg --name weekwatch --cwd C:\work\Oren_study C:/Users/97254/miniforge3/python.exe C:/work/Oren_study/a/tools/runner/.runs/week_watch.py).
