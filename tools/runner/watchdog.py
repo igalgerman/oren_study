@@ -825,6 +825,7 @@ def tick():
         ts = step("windows", windows) or []
         step("check_windows", check_windows, ts)
         step("notes_flush", lambda: __import__("notes").flush(_send_orch))   # #1216
+        step("alarm_digest_flush", lambda: __import__("alerts").flush_digest(_send_orch))   # #1334
         step("answers_tick", OQ.answers_tick, tell)
         step("qwin_tick", qwin_tick, ts)
         step("console_tick", console_tick)
