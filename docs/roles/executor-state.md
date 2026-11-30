@@ -1,4 +1,4 @@
-# Executor state (handoff, 2026-11-30, HANDOFF NOW from orchestrator after TASK 81: context over 150k; stay idle until tasked)
+# Executor state (handoff, 2026-11-30 09:08, orchestrator usage alarm: saved and idle; no new sub-agents unless the owner asks)
 
 ## Rules in force
 - Role file: docs/roles/EXECUTOR.md. ONE PR PATH: no PRs, branches or pushes by the executor; code goes to the orchestrator as issues.
@@ -20,6 +20,12 @@
 eports\executor-79.md; report to inspector in short plain words (one line to orchestrator).
 - TASK 80 DONE 06:52: #1348 board installed (normal install restored after temporary test views); 5 breakages + differences posted on #1233; reported to orchestrator (watchdog restart is its call). Not confirmed by owner; #1233 open. A re-check follows only on a new orchestrator task.
 - TASK 81 DONE 07:16: after #1351 all 5 board faults fixed on the PC; remaining look differences on #1233; no watchdog restart; reported to orchestrator. #1233 open for the owner confirm.
+
+## After 08:00 (30 Nov)
+- NEW TASK 80 (inspector numbering) DONE: repo move check #796/#797/#813, report C:/work/Oren_study/reports/executor-80.md: NO-GO today; fixes 1 Dec, switch 3 Dec, rename 6-7 Dec. Reported to inspector + orchestrator.
+- TASK 82 DONE: board check after #1361: 5 pass; running tasks wrong, links partly; comment on #1233; reported to orchestrator.
+- Move plan (owner asked in my chat to be proactive): orchestrator owns it. #796 already manual; inbox files pre-flight issues (held manual until the OWNER'S YES), fixes #796 owner steps, gets #787/#790 plans. Orchestrator will send the numbers. PC steps (first import, switch) are mine when dispatched. I asked the owner in chat 'start the fix work?' (recommended yes): NOT answered yet. If yes, pass it to the orchestrator.
+- 09:08 orchestrator usage alarm: my sub-agents 13.1% of day (limit 10%). Both finished, none running or looping.
 
 ## Done 30 Nov
 - TASK 76 (inspector coverage check) DELIVERED to inspector: reports/executor-76.md.
