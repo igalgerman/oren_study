@@ -140,5 +140,14 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
    ok('#1408 a real edit bumps setT even before the first pull',await stT(F)>before);
    await F.evaluate(()=>dispatchEvent(new Event('online')));for(let i=0;i<80&&kv().set.lim.daily!==55;i++)await sleep(250);
    await B.evaluate(()=>window.OREN.famPull());await sleep(800);
-   const v=[kv().set.lim.daily,await B.evaluate(()=>window.TAL.S().set.lim.daily)];ok('#1408 the offline-start edit reaches the family copy and the other device',v[0]===55&&v[1]===55,JSON.stringify(v));}}
+   const v=[kv().set.lim.daily,await B.evaluate(()=>window.TAL.S().set.lim.daily)];ok('#1408 the offline-start edit reaches the family copy and the other device',v[0]===55&&v[1]===55,JSON.stringify(v));}
+  // 5: an edit TO 0 is a real edit (missing = on, 0 = off): the parent turns auto-read off / hi off, setT goes up and the other device takes it
+  {const o=kv();o.setT=1;KV.set(fid,JSON.stringify(o));await B.evaluate(()=>window.OREN.famPull());await sleep(500);
+   for(const pg of [E,B])await pg.evaluate(()=>{const s=window.TAL.S().set;delete s.autoRead;if(s.rh)delete s.rh.hi;else s.rh={ans:1};window.OREN.settleSet();window.OREN.save.setT=1;});
+   const t1=await stT(B);await B.evaluate(()=>{const s=window.TAL.S().set;s.autoRead=0;s.rh=s.rh||{};s.rh.hi=0;window.OREN.persist();});
+   ok('#1408 an edit to 0 (autoRead=0, rh.hi=0) bumps setT',await stT(B)>t1,t1+' -> '+await stT(B));
+   for(let i=0;i<200&&kv().set.autoRead!==0;i++)await sleep(100);
+   await E.evaluate(()=>window.OREN.famPull());await sleep(800);
+   const z=await E.evaluate(()=>({a:window.TAL.S().set.autoRead,h:(window.TAL.S().set.rh||{}).hi,r:window.OREN.readHelp().auto}));
+   ok('#1408 the other device takes autoRead=0 and rh.hi=0 (not overtaken by its own defaults)',z.a===0&&z.h===0&&!z.r,JSON.stringify(z));}}
  await b.close();srv.close();L.finish('family-sync',res);})();

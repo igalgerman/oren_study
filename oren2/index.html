@@ -1293,10 +1293,13 @@ function mergeIn(o){if(!o||typeof o!=='object')return;
 function hatsBack(){const P={helmet:20,crown:60,wizard:120};let g=0;for(const [k,v] of Object.entries(P))if(save.owned&&save.owned[k]&&!(save.hb&&save.hb[k])){save.hb=save.hb||{};save.hb[k]=1;g+=v;}
   if(g)save.gems=(save.gems|0)+g;if(save.av&&save.av.hat)delete save.av.hat;return g;}
 var lastSetJ='';
-/* #1408: what counts as an edit of save.set. Default keys the readers add (empty maps, zero/null fields, the untouched grad block) are not an edit,
-   so a device that only loaded never stamps a new setT over a parent's setting. Setting a value back to its default still differs from the old value. */
-const SET_GRAD0='{"on":0,"every":2,"base":0,"extra":0,"order":null,"seen":0}';
-function setJ(){return JSON.stringify(save.set||{},function(k,v){if(Array.isArray(this)||k==='')return v;if(v==null||v===0||v===''||v===false)return undefined;if(typeof v==='object'&&!Array.isArray(v)){if(!Object.keys(v).length)return undefined;if(k==='grad'&&JSON.stringify(v)===SET_GRAD0)return undefined;}return v;});}
+/* #1408: what counts as an edit of save.set. Only the default keys the readers add are left out (empty maps, the untouched grad block, lim with only
+   zero/null fields), so a device that only loaded never stamps a new setT over a parent's setting. Every other 0/false stays: autoRead=0 or rh.hi=0
+   is a real "off" (missing means on) and must bump setT. Setting a value back to its default still differs from the old value. */
+const SET_GRAD0={on:0,every:2,base:0,extra:0,order:null,seen:0};
+function setJ(){const lim=(save.set||{}).lim;return JSON.stringify(save.set||{},function(k,v){if(Array.isArray(this)||k==='')return v;
+  if(v&&typeof v==='object'&&!Array.isArray(v)){if(!Object.keys(v).length)return undefined;if(this===(save.set||{})&&k==='lim'&&Object.keys(v).every(x=>(x==='daily'||x==='bed'||x==='today')&&(v[x]===0||v[x]==null)))return undefined;if(k==='grad'&&Object.keys(SET_GRAD0).every(x=>v[x]===SET_GRAD0[x])&&Object.keys(v).length===6)return undefined;}
+  if(this===lim&&lim&&(k==='daily'||k==='bed')&&(v===0||v==null))return undefined;if(this===lim&&lim&&k==='today'&&v==null)return undefined;return v;});}
 function showJoin(a,b){const m=new Map();for(const c of [...(a||[]),...(b||[])])if(c&&c.i){const e=m.get(c.i);if(!e)m.set(c.i,c);else if(c.r&&!e.r)m.set(c.i,Object.assign({},e,{r:c.r}));}return [...m.values()].sort((x,y)=>(+x.t||0)-(+y.t||0)).slice(-5);}
 function pcJoin(a,b){const m=new Map();for(const c of [...(a||[]),...(b||[])])if(c&&c.i&&!m.has(c.i))m.set(c.i,c);return [...m.values()].sort((x,y)=>(+x.t||0)-(+y.t||0)).slice(-40);}
 /* problem log for the parent panel: one entry per kind per day with a count (synced with the family) */
