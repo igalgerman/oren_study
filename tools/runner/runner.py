@@ -1434,6 +1434,7 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
     for attempt in (1, 2):
         s = start(n, prefix + remote_worker_prompt(n, lane, bug, retry=attempt > 1 or bool(has_draft and has_draft())), cwd or CFG.get("main_checkout", "."))   # #793: cwd = the checkout of the issue's route
         if not s.get("ok"):
+            if s.get("limit"): raise starts.LimitHit(s.get("error", "?"))   # #1425: the issue's own start limit, never a cloud refusal (no pause for other issues)
             raise Refused(s.get("error", "?"))
         if on_start: on_start(s)
         urls.append(s.get("url", "") or "?")
@@ -1571,6 +1572,7 @@ def local_lanes_now(is_busy, local=None):
 
 def refusal_pauses(error, runs=None, now=None):
     """#293 (14:52): a cloud start that failed with no output while the PC is busy was the PC: it sets no cloud pause."""
+    if (error or "").startswith("LIMIT:"): return False   # #1425: one issue's start limit never pauses cloud starts for the others
     if "name_taken" in (error or ""): return False        # #1364: a same-named local window, not a cloud refusal
     pcload.local_failure(error, runs or RUNS, now)       # #1144
     return not pcload.pc_not_cloud(error, pcload.busy(runs or RUNS, now))
@@ -3348,9 +3350,11 @@ def process_locked(issue, where="local"):
         remove_worktree(wt, log)
         close_windows(n)
         stat(n, lane, "deployed")
+        starts.end_run(n)                       # #1425: a finished run: the next run of a rolling issue counts from 0
         return f"DONE {dep}"
     except Ended as e:                          # #234: closed / merged elsewhere: DONE, lane freed (locks: the caller's `with`)
         log_runner_fix(n, lane, issue["labels"], started)    # #1137: GitHub's auto-merge often ends the wait this way
+        starts.end_run(n)                       # #1425
         stat(n, lane, "ended")
         set_labels(n, remove=["in-progress"])
         remove_worktree(wt, log)
