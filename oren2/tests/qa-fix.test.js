@@ -251,6 +251,42 @@ let b = null;
   const binb = await p.evaluate(() => ({ b: window.TAL.ACT['bridge-measure'].b.id, pool: window.TAL.dailyPool().includes('bridge-measure') }));
   ok('#998 bridge: it is a mission of the thinking tower and can be picked for the day path', binb.b === 'think' && binb.pool, JSON.stringify(binb));
   await p.evaluate(snap => { const sv = window.OREN.save; document.querySelector('#ov').hidden = true; for (const k of Object.keys(sv)) delete sv[k]; Object.assign(sv, JSON.parse(snap)); window.OREN.persist(); }, brSnap);
+  // --- #999 the pizza party (slice 3 of #682): ONE story action, share a pizza evenly, the friends are happy and join the party ---
+  const pzSnap = await p.evaluate(() => JSON.stringify(window.OREN.save));
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; const LN = window.LEARN; LN.setLevel('a:pizza-share', 2); window.TAL.ACT['pizza-share'].run(() => {}); }); await sleep(250);
+  const pz0 = await p.evaluate(() => { const s = document.querySelector('#sTal .pizza'); if (!s) return null; const z = window.__pizza;
+    return { f: z.friends, e: z.each, t: z.total, wedges: s.querySelectorAll('.pzw').length, friends: s.querySelectorAll('.pzfriend').length, checks: s.querySelectorAll('.pzcheck').length,
+      btns: s.querySelectorAll('.pzminus,.pzplus').length, gone: s.querySelectorAll('.pzw.gone').length, party: s.querySelectorAll('.pzguest').length, lv: window.LEARN.state().k['a:pizza-share'].l }; });
+  ok('#999 pizza: a pizza cut in as many slices as the total, one plate per friend, a - / + counter, one check button, nothing eaten yet', pz0 && pz0.wedges === pz0.t && pz0.t === pz0.f * pz0.e && pz0.friends === pz0.f && pz0.checks === 1 && pz0.btns === 2 && pz0.gone === 0 && pz0.party === 0, JSON.stringify(pz0));
+  ok('#999 pizza: the numbers come from the skill model (level 2: 2 to 3 friends, 2 to 4 slices each)', pz0 && pz0.lv === 2 && pz0.f >= 2 && pz0.f <= 3 && pz0.e >= 2 && pz0.e <= 4, JSON.stringify(pz0));
+  const setP = n => p.evaluate(n => { const s = document.querySelector('#sTal .pizza'); let cur = +s.querySelector('.pznum').textContent; while (cur < n) { s.querySelector('.pzplus').click(); cur++; } while (cur > n) { s.querySelector('.pzminus').click(); cur--; } return cur; }, n);
+  const chkp = () => p.evaluate(() => document.querySelector('#sTal .pizza .pzcheck').click());
+  await setP(pz0.e - 1); const pzLive = await p.evaluate(() => ({ gone: document.querySelectorAll('#sTal .pizza .pzw.gone').length, minis: [...document.querySelectorAll('#sTal .pizza .pzplate')].map(x => x.querySelectorAll('.pzmini').length) }));
+  ok('#999 pizza: setting the number puts that many slices on every plate and takes them off the pizza', pzLive.gone === (pz0.e - 1) * pz0.f && pzLive.minis.length === pz0.f && pzLive.minis.every(n => n === pz0.e - 1), JSON.stringify(pzLive));
+  await chkp(); await sleep(200);
+  const pzBad = await p.evaluate(() => ({ happy: document.querySelectorAll('#sTal .pizza .pzfriend.happy').length, party: document.querySelectorAll('#sTal .pizza .pzguest').length, ov: !document.querySelector('#ov').hidden,
+    h: window.LEARN.state().k['a:pizza-share'].h, msg: document.querySelector('#sTal .pizza .pzsay').textContent.replace(/[֑-ׇ]/g, ''), n: document.querySelector('#sTal .pizza .pznum').textContent }));
+  ok('#999 pizza: too few slices builds nothing, says "slices are left, try again", keeps the number and is noted as a miss', pzBad.happy === 0 && pzBad.party === 0 && !pzBad.ov && /0$/.test(pzBad.h) && /נשארו פרוסות/.test(pzBad.msg) && /ננסה שוב/.test(pzBad.msg) && pzBad.n === String(pz0.e - 1), JSON.stringify(pzBad));
+  await setP(pz0.e + 1); await chkp(); await sleep(100);
+  const pzMore = await p.evaluate(() => document.querySelector('#sTal .pizza .pzsay').textContent.replace(/[֑-ׇ]/g, ''));
+  ok('#999 pizza: too many slices says "not enough slices"', /אין מספיק פרוסות/.test(pzMore), pzMore);
+  await setP(pz0.e);
+  const pzGood = await p.evaluate(() => { document.querySelector('#sTal .pizza .pzcheck').click(); return ({ happy: document.querySelectorAll('#sTal .pizza .pzfriend.happy').length, party: document.querySelectorAll('#sTal .pizza .pzguest').length, gone: document.querySelectorAll('#sTal .pizza .pzw.gone').length, wedges: document.querySelectorAll('#sTal .pizza .pzw').length, f: window.__pizza.friends }); });   // read in the same tick as the click (the fast mode cuts the 2.4 s pause)
+  ok('#999 pizza: the right number empties the pizza, every friend is happy and joins the party row (the world changes)', pzGood.happy === pzGood.f && pzGood.party === pzGood.f && pzGood.gone === pzGood.wedges, JSON.stringify(pzGood));
+  await sleep(2600);
+  const pz2 = await p.evaluate(() => { const z = window.__pizza; return { round: z.round, wedges: document.querySelectorAll('#sTal .pizza .pzw').length, t: z.total, gone: document.querySelectorAll('#sTal .pizza .pzw.gone').length, happy: document.querySelectorAll('#sTal .pizza .pzfriend.happy').length, n: document.querySelector('#sTal .pizza .pznum').textContent, party: document.querySelectorAll('#sTal .pizza .pzguest').length }; });
+  ok('#999 pizza: the next pizza is whole (counter back to 0), the party row keeps the first friends', pz2.round === 1 && pz2.wedges === pz2.t && pz2.gone === 0 && pz2.happy === 0 && pz2.n === '0' && pz2.party === pz0.f, JSON.stringify(pz2));
+  await L.shot(p, { path: L.SHOTDIR + '/pizza-' + L.variant + '.png' });
+  for (let k = 0; k < 2; k++) { const e = await p.evaluate(() => window.__pizza.each); await setP(e); await chkp(); await sleep(2700); }
+  const pzEnd = await p.evaluate(() => ({ ov: !document.querySelector('#ov').hidden, stars: (window.TAL.S().tl['pizza-share'] || {}).s | 0, h: window.LEARN.state().k['a:pizza-share'].h, r: window.LEARN.state().k['a:pizza-share'].r }));
+  ok('#999 pizza: after the 3rd pizza the result card opens; the round is closed in the skill model', pzEnd.ov && pzEnd.stars > 0 && pzEnd.r == null && pzEnd.h === '011', JSON.stringify(pzEnd));
+  const pzLv = await p.evaluate(() => { const LN = window.LEARN, out = []; for (let i = 0; i < 12; i++) { LN.setLevel('a:pizza-share', 5); document.querySelector('#ov').hidden = true; window.TAL.ACT['pizza-share'].run(() => {}); out.push(window.__pizza.pairs); } document.querySelector('#ov').hidden = true; return out; }); await sleep(100);
+  ok('#999 pizza: at level 5 there are 4 to 6 friends and 3 to 4 slices each, three different pairs per round', pzLv.every(r => r.length === 3 && new Set(r.map(x => x.f + 'x' + x.e)).size === 3 && r.every(x => x.f >= 4 && x.f <= 6 && x.e >= 3 && x.e <= 4)), JSON.stringify(pzLv[0]));
+  const pzSay = await p.evaluate(() => ({ say: window.PIZZA.says(), ch: window.TAL.choiceList() })); const NIKUD3 = /[ְ-ׇ]/;
+  ok('#999 pizza: every kid sentence (also with each possible number) is Hebrew with nikud and is in the pregen list', pzSay.say.length >= 20 && pzSay.say.every(t => NIKUD3.test(t)) && pzSay.say.every(t => pzSay.ch.includes(t)) && pzSay.ch.includes('בַּפִּיצָה יֵשׁ 24 פְּרוּסוֹת.') && pzSay.ch.includes('וְיֵשׁ 6 חֲבֵרִים.'), pzSay.say.filter(t => !NIKUD3.test(t) || !pzSay.ch.includes(t)).join(' | '));
+  const pzInb = await p.evaluate(() => ({ b: window.TAL.ACT['pizza-share'].b.id, pool: window.TAL.dailyPool().includes('pizza-share') }));
+  ok('#999 pizza: it is a mission of the thinking tower and can be picked for the day path', pzInb.b === 'think' && pzInb.pool, JSON.stringify(pzInb));
+  await p.evaluate(snap => { const sv = window.OREN.save; document.querySelector('#ov').hidden = true; for (const k of Object.keys(sv)) delete sv[k]; Object.assign(sv, JSON.parse(snap)); window.OREN.persist(); }, pzSnap);
   // --- #415 a wrong number: the hint is about that exact mistake (typed answer and a bubble choice); unknown → the usual hint ---
   const typed = async (q, lv, keys) => { await p.evaluate(([q, lv]) => { const O = window.__oren4; O.playLevel(O.ALLLV.find(l => l.id === lv), [q]); }, [q, lv]); await sleep(150);
     await p.keyboard.type(keys); await p.keyboard.press('Enter'); await sleep(60);
