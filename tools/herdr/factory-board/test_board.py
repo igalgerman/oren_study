@@ -116,19 +116,19 @@ class T(unittest.TestCase):
     def test_alarms_from_usage_alarms_json(self):
         sent = NOW - 3600
         b = B.build(mk({"usage_alarms.json": {"at": NOW - 20, "active": ["UNDERUSE", "IDLE"], "sent": {"UNDERUSE": sent, "IDLE": NOW - 60, "OLD": 1}}}), NOW)
-        self.assertEqual(b["alarms"], [{"name": "UNDERUSE", "since": time.strftime("%H:%M", time.localtime(sent))}, {"name": "IDLE", "since": time.strftime("%H:%M", time.localtime(NOW - 60))}])
+        self.assertEqual(b["alarms"], [{"name": "UNDERUSE", "since": time.strftime("%H:%M", time.localtime(sent)), "age_min": 60}, {"name": "IDLE", "since": time.strftime("%H:%M", time.localtime(NOW - 60)), "age_min": 1}])
         self.assertEqual(B.build(mk({"usage_alarms.json": {"at": NOW, "active": [], "sent": {}}}), NOW)["alarms"], [])
         self.assertIsNone(B.build(mk({"usage_alarms.json": {"at": NOW - 601, "active": ["IDLE"], "sent": {}}}), NOW)["alarms"])
-        self.assertEqual(B.build(mk({"usage_alarms.json": {"at": NOW, "active": ["IDLE"], "sent": {}}}), NOW)["alarms"], [{"name": "IDLE", "since": None}])   # no send time: no guess
+        self.assertEqual(B.build(mk({"usage_alarms.json": {"at": NOW, "active": ["IDLE"], "sent": {}}}), NOW)["alarms"], [{"name": "IDLE", "since": None, "age_min": None}])   # no send time: no guess
     def test_usage_resets_in_local_time(self):
         os.environ["TZ"] = "Asia/Jerusalem"; time.tzset()
         try:
             u = {"at": NOW, "five_h_pct": 12, "week_pct": 34, "five_h_reset": "2027-01-15T10:05:00Z", "week_reset": "2027-01-18T07:30:00+00:00"}
-            self.assertEqual(B.build(mk({"usage.json": u}), NOW)["usage"], {"five_h": 12, "week": 34, "five_h_reset": "12:05", "week_reset": "Mon 09:30"})
+            self.assertEqual(B.build(mk({"usage.json": u}), NOW)["usage"], {"five_h": 12, "week": 34, "five_h_reset": "12:05", "week_reset": "Mon 09:30", "read_at_local": None, "read_age_min": None})
             nul = B.build(mk({"usage.json": {"at": NOW, "five_h_pct": 1, "week_pct": 2, "five_h_reset": None, "week_reset": "garbage"}}), NOW)["usage"]
             self.assertEqual((nul["five_h_reset"], nul["week_reset"]), (None, None))
             bk = {"at": NOW, "buckets": [{"kind": "five_hour", "pct": 5, "reset": "2027-01-15T10:05:00Z"}, {"kind": "seven_day", "pct": 6, "reset": "2027-01-17T22:30:00Z"}]}
-            self.assertEqual(B.build(mk({"usage.json": bk}), NOW)["usage"], {"five_h": 5, "week": 6, "five_h_reset": "12:05", "week_reset": "Mon 00:30"})
+            self.assertEqual(B.build(mk({"usage.json": bk}), NOW)["usage"], {"five_h": 5, "week": 6, "five_h_reset": "12:05", "week_reset": "Mon 00:30", "read_at_local": None, "read_age_min": None})
         finally: os.environ.pop("TZ", None); time.tzset()
     def test_today_counts_by_local_calendar_day(self):
         os.environ["TZ"] = "Asia/Jerusalem"; time.tzset()
@@ -207,6 +207,7 @@ class T(unittest.TestCase):
         gh = {"ts": NOW, "open": [{"number": 5, "title": "Make it calm", "url": U + "/issues/5", "labels": []}], "closed": [{"number": 6, "title": "Closed one", "labels": []}],
               "prs": [{"number": 70, "state": "OPEN", "title": "pr", "url": U + "/pull/70", "labels": [], "headRefName": "lane/6", "statusCheckRollup": [{"state": "PENDING"}]}]}
         b = B.build(mk({"gh_cache.json": gh, "lanes.json": {"at": NOW - 5, "issues": [5, 6, 7]}}), NOW)
+        b["running"] = [{k: v for k, v in r.items() if k != "project"} for r in b["running"]]   # the project field has its own test
         self.assertEqual(b["running"], [
             {"n": 5, "title": "Make it calm", "url": U + "/issues/5", "state": "running", "pr": None},
             {"n": 6, "title": "Closed one", "url": U + "/issues/6", "state": "ci", "pr": {"n": 70, "url": U + "/pull/70"}},
@@ -222,6 +223,7 @@ class T(unittest.TestCase):
         alive = lambda pid: int(pid) == 111                                   # 222 = a dead pid: a stale lock is not running
         b = B.build(d, NOW, alive)
         self.assertEqual(b["lanes"], {"issues": [8]})
+        b["running"] = [{k: v for k, v in r.items() if k != "project"} for r in b["running"]]
         self.assertEqual(b["running"], [{"n": 8, "title": "Locked one", "url": U + "/issues/8", "state": "running", "pr": None}])
         (d / "lanes.json").write_text(json.dumps({"at": NOW - 5, "issues": [3, 8]}), encoding="utf-8")   # lanes + locks: each issue once, sorted
         self.assertEqual(B.build(d, NOW, alive)["lanes"], {"issues": [3, 8]})
@@ -273,6 +275,37 @@ class Install(unittest.TestCase):
         r = self.run_sh(e, "remove"); self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("factory-board", (home / "layouts" / "factory.json").read_text())
         self.assertFalse((home / "mods" / "factory-board").exists())
+
+    # ---- #1413: sync, lanes plan, project of running rows, alarm facts, history
+    def test_1413_usage_read_time_is_the_panels_not_the_files(self):
+        d = mk({"usage.json": {"at": NOW, "read_at": NOW - 5400, "five_hour_pct": 3, "week_pct": 29}})
+        u = B.build(d, NOW)["usage"]
+        self.assertEqual(u["read_age_min"], 90); self.assertEqual(u["read_at_local"], time.strftime("%H:%M", time.localtime(NOW - 5400)))
+        self.assertIsNone(B.build(mk({"usage.json": {"at": NOW, "week_pct": 29}}), NOW)["usage"]["read_age_min"])   # no read_at = no claim
+    def test_1413_plan_is_lanes_allowed_busy_and_the_governor_line(self):
+        d = mk({"governor.json": {"at": NOW - 30, "lanes": 2, "stop": False, "line": "2 lanes | rule: behind pace | week 29%", "week_projected": 66.4}, "lanes.json": {"at": NOW, "issues": [5]}})
+        p = B.build(d, NOW)["plan"]
+        self.assertEqual((p["allowed"], p["busy"], p["stop"], p["reason"], p["projected"]), (2, 1, False, "2 lanes | rule: behind pace | week 29%", 66))
+        self.assertIsNone(B.build(mk({}), NOW)["plan"])
+        self.assertIsNone(B.build(mk({"governor.json": {"at": NOW - 5000, "lanes": 2}}), NOW)["plan"], "an old governor file is unknown")
+    def test_1413_alarm_rows_carry_since_and_the_week_projection(self):
+        d = mk({"usage_alarms.json": {"at": NOW, "active": ["OVERUSE"], "sent": {"OVERUSE": NOW - 600}}, "governor.json": {"at": NOW, "lanes": 2, "week_projected": 66.0, "week_pct": 29}})
+        a = B.build(d, NOW)["alarms"][0]
+        self.assertEqual(a["name"], "OVERUSE"); self.assertEqual(a["age_min"], 10)
+    def test_1413_running_rows_name_their_project(self):
+        gh = {"ts": NOW, "open": [{"number": 7, "title": "g", "labels": [{"name": "core"}]}, {"number": 8, "title": "i", "labels": [{"name": "infra"}]}], "prs": []}
+        b = B.build(mk({"gh_cache.json": gh, "lanes.json": {"at": NOW, "issues": [7, 8]}}), NOW)
+        by = {r["n"]: r["project"] for r in b["running"]}
+        game = next((p["name"] for p in b["projects"] if p["kind"] == "game"), None)
+        if game: self.assertEqual(by[7], game)
+        self.assertEqual(by[8], b["projects"][0]["name"])
+    def test_1413_history_snapshots_are_kept_and_capped(self):
+        d = mk({"lanes.json": {"at": NOW + 10**7, "issues": [1]}})
+        for i in range(B.HIST_MAX + 5): B.write(d, d / "board.json", NOW + i * B.HIST_EVERY_S)
+        h = json.loads((d / "board.json").read_text())["history"]
+        self.assertEqual(len(h), B.HIST_MAX); self.assertEqual(h[-1]["running"], 1); self.assertLess(h[0]["at"], h[-1]["at"])
+        B.write(d, d / "board.json", NOW + (B.HIST_MAX + 5) * B.HIST_EVERY_S + 10)   # < HIST_EVERY_S later: no new point
+        self.assertEqual(len(json.loads((d / "board.json").read_text())["history"]), B.HIST_MAX)
 
     def test_no_working_python_changes_nothing(self):
         home, e = self.env(BOARD_PYTHON="")

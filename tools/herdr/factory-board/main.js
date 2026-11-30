@@ -30,6 +30,7 @@ export default class FactoryBoard extends View {
     this.board = null;
     this.ui = { open: {}, hidden: {} };
     this.menu = false;
+    this.hist = 0;   // history timeline position: points back from the newest (not saved)
     try {   // the open / hidden sections are remembered by herdr (UI state, not a file write)
       Promise.resolve(typeof H.shared === "function" ? H.shared(UI_KEY) : null).then((v) => {
         if (v && typeof v === "object") { this.ui = { open: v.open || {}, hidden: v.hidden || {} }; cx.notify(); }
@@ -50,6 +51,7 @@ export default class FactoryBoard extends View {
   }
   toggle(id, isOpen) { this.ui.open = { ...this.ui.open, [id]: !isOpen }; this.save(); }
   openFold(id) { if (id) { this.ui.open = { ...this.ui.open, [id]: true }; this.save(); } }
+  histMove(d) { this.hist = Math.max(0, (this.hist || 0) + d); this.cx.notify(); }   // layout() caps it at the oldest point
   toggleSection(id) { this.ui.hidden = { ...this.ui.hidden, [id]: !this.ui.hidden[id] }; this.save(); }
 
   render() {
@@ -57,7 +59,7 @@ export default class FactoryBoard extends View {
     const col = (tone) => C[tone] || t.foreground;
     let agents = null;
     try { agents = typeof H.agents === "function" ? H.agents() : null; } catch { agents = null; }   // live: render runs again when it changes
-    const L = layout(this.board, Date.now() / 1000, agents, this.ui);
+    const L = layout(this.board, Date.now() / 1000, agents, { ...this.ui, hist: this.hist });
 
     const text = (s, tone = "plain", o = {}) => S(div(), ["text_color", col(tone)], ["text_size", o.size || 13.5], ...(o.bold ? BOLD : []), ...(o.cut ? [["truncate"]] : []), ["child", s]);
     const pill = (p) => {
@@ -114,6 +116,7 @@ export default class FactoryBoard extends View {
 
     // running tasks (first screen): '#n title', state pill, link
     const runRow = (r) => linked(S(hflex(), ["w_full"], ["items_center"], ["gap", 8], ["py", 3], ["child", grow(text(r.text, "plain", { cut: true }))], ["child", pill(r.pill)]), r.url);
+    const lanes = L.lanes ? S(vflex(), ["w_full"], ["gap", 2], ["child", text(L.lanes.text, L.lanes.tone, { size: 13, bold: true })], ...(L.lanes.reason ? [["child", text(L.lanes.reason, "mute", { size: 12.5 })]] : [])) : null;
     const running = L.running ? S(vflex(), ["w_full"], ["gap", 2],
       ["child", text(L.running.title, "mute", { size: 13, bold: true })],
       ...(L.running.note ? [["child", text(L.running.note, L.running.tone, { size: 13 })]] : []),
@@ -139,7 +142,8 @@ export default class FactoryBoard extends View {
       if (b.kind === "line") return text(b.text, b.tone);
       if (b.kind === "question" || b.kind === "alarm") {
         const row = S(item(mark(b.mark), grow(text(b.text, b.kind === "alarm" ? "stuck" : "plain", { cut: false })), text(b.from || b.since || "", "mute", { size: 12.5 })), ["items_start"]);
-        return b.kind === "question" ? linked(row, b.url) : row;
+        if (b.kind === "alarm") return S(vflex(), ["child", row], ["children", [b.what, b.detail, b.todo].filter(Boolean).map((x) => S(text(x, "mute", { size: 12.5 }), ["pl", 28], ["pb", 3]))]);
+        return linked(row, b.url);
       }
       if (b.kind === "agent") {
         return linked(S(vflex(), ["p", 5], ["child", S(hflex(), ["items_center"], ["gap", 8], ["child", grow(text(b.name, "plain", { bold: true, cut: true }))], ["child", pill(b.pill)])],
@@ -148,6 +152,11 @@ export default class FactoryBoard extends View {
       if (b.kind === "prstate") return null;   // grouped below
       if (b.kind === "pr") return linked(item(grow(text(b.text, "plain", { cut: true })), pill(b.pill)), b.url);
       if (b.kind === "issue") return linked(item(text(String(b.rank), "dim"), grow(text(b.text, "plain", { cut: true })), text(b.p || "", "mute", { size: 12.5 })), b.url);
+      if (b.kind === "nav") {
+        const btn = (label, on, id, d) => (on ? clickable(S(div(), ["flex"], ["items_center"], ["justify_center"], ["h", 28], ["min_w", 36], ["rounded", 8], ["bg", t.hover], ["text_size", 16], ["child", label]), id, () => this.histMove(d))
+          : S(div(), ["flex"], ["items_center"], ["justify_center"], ["h", 28], ["min_w", 36], ["text_color", col("dim")], ["text_size", 16], ["child", label]));
+        return S(hflex(), ["items_center"], ["justify_between"], ["py", 4], ["child", btn("‹", b.back, "hist-back", 1)], ["child", text(b.text, "plain", { bold: true })], ["child", btn("›", b.fwd, "hist-fwd", -1)]);
+      }
       if (b.kind === "more") return text(b.text, "mute", { size: 13 });
       if (b.kind === "meter") {
         return S(vflex(), ["gap", 4], ["py", 4], ["child", S(hflex(), ["justify_between"], ["child", text(b.label, "plain")], ["child", text(b.text, b.tone, { bold: true })])],
@@ -177,7 +186,7 @@ export default class FactoryBoard extends View {
     const footer = S(hflex(), ["items_center"], ["gap", 6], ["pt", 12], ["child", icon("clock", "◷", L.footer.tone, 13)], ["child", text(L.footer.text, L.footer.tone, { size: 13 })]);
     const projects = L.projects.length ? S(vflex(), ["w_full"], ["border_t_1"], ["border_color", t.border], ["children", L.projects.map(project)]) : null;
     const content = S(vflex(), ["w_full"], ["p", PAD], ["gap", 10],
-      ["child", headline], ...(health ? [["child", health]] : []), ...(running ? [["child", running]] : []), ...(projects ? [["child", projects]] : []),
+      ["child", headline], ...(health ? [["child", health]] : []), ...(lanes ? [["child", lanes]] : []), ...(running ? [["child", running]] : []), ...(projects ? [["child", projects]] : []),
       ...(L.folds.length ? [["child", S(vflex(), ["w_full"], ["children", L.folds.map(fold)])]] : []), ["child", footer]);
     const scroll = S(content, ["id", "factory-scroll"], ["flex_1"], ["min_h", 0], ["overflow_y_scrollbar"]);
     return S(vflex(), ["size_full"], ["bg", t.surface], ["text_size", 13.5], ["text_color", t.foreground], ["child", header], ...(this.menu ? [["child", menu]] : []), ["child", scroll]);
