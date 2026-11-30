@@ -29,6 +29,26 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
  const ra=await A.evaluate(()=>({lim:(window.TAL.S().set.lim||{}).daily,pw:!!window.TAL.S().set.pw,g:window.OREN.save.gems}));
  ok('parent change on B reaches A and is not overwritten by A playing',ra.lim===45&&ra.pw&&ra.g===40,JSON.stringify(ra));
  await B.evaluate(()=>window.OREN.famPull());await sleep(800);ok('B sees A latest gems',await B.evaluate(()=>window.OREN.save.gems)===40);
+ // #683 words from his own life: typed on the parent's phone B, they reach the family copy and device A; delete removes them from the family copy and from A
+ {const W1='פלונמוס',W2='קישואונים';await B.evaluate(()=>window.TAL.parentPanel('words'));await sleep(200);
+  await B.evaluate(([a,c])=>{const d=document.querySelector('#sPar details[open]');const i=d.querySelectorAll('input');i[1].value=a;i[2].value=c;[...d.querySelectorAll('button')].find(x=>/שמירה/.test(x.textContent)).click();},[W1,W2]);await sleep(2500);
+  await A.evaluate(()=>window.OREN.famPull());await sleep(800);
+  ok('#683 words saved on B are in the family copy and reach A',(KV.get(fid)||'').includes(W1)&&await A.evaluate(w=>((window.TAL.S().set.words)||{}).p===w,W1));
+  ok('#683 a pull that brings words also writes them to A browser storage (it matches the family copy)',await A.evaluate(w=>(localStorage.getItem('oren4-v1')||'').includes(w),W1));
+  await A.evaluate(()=>localStorage.setItem('oren4-v1',JSON.stringify(window.OREN.save)));// A's storage holds the words as after any save on A, so the check below stands without the pull's own write
+  await B.evaluate(()=>{const b=[...document.querySelectorAll('#sPar details[open] button')].find(x=>/למחוק/.test(x.textContent));b.click();});await sleep(100);
+  await B.evaluate(()=>{const b=[...document.querySelectorAll('#sPar details[open] button')].find(x=>/בטוחים/.test(x.textContent));b.click();});await sleep(2500);
+  // tester T3: A stays idle on home; after the delete ONLY a family pull on A, no other action that would save
+  await A.evaluate(()=>window.OREN.famPull());await sleep(800);
+  const kvAfter=KV.get(fid)||'';
+  ok('#683 delete removes the words from the family copy',!kvAfter.includes(W1)&&!kvAfter.includes(W2),kvAfter.includes(W1)?'still there':'');
+  ok('#683 delete reaches device A by the pull alone (its save and its browser storage)',await A.evaluate(([a,c])=>!window.TAL.S().set.words&&!localStorage.getItem('oren4-v1').includes(a)&&!localStorage.getItem('oren4-v1').includes(c),[W1,W2]));}
+ // #683: the other merge path: A uploads its play, the upload first merges the family copy (a delete made meanwhile) and must clear A's browser storage too
+ {const W3='זיקוקונית',kv=()=>JSON.parse(KV.get(fid));let o=kv();o.set=Object.assign({},o.set,{words:{p:W3}});o.setT=Date.now();KV.set(fid,JSON.stringify(o));
+  await A.evaluate(()=>window.OREN.famPull());await A.evaluate(()=>localStorage.setItem('oren4-v1',JSON.stringify(window.OREN.save)));const had=await A.evaluate(w=>(localStorage.getItem('oren4-v1')||'').includes(w),W3);
+  o=kv();delete o.set.words;o.setT=Date.now()+60000;KV.set(fid,JSON.stringify(o));
+  await A.evaluate(()=>{const O=window.OREN;O.save.gems=41;O.persist();});for(let i=0;i<80&&kv().gems!==41;i++)await sleep(100);
+  ok('#683 a delete merged by A own upload also leaves A browser storage without the words',had&&kv().gems===41&&await A.evaluate(w=>!window.TAL.S().set.words&&!(localStorage.getItem('oren4-v1')||'').includes(w),W3),'had='+had);}
  // #41: play time reaches the parent's phone after ONE 15 s tick (not only every 60 s)
  await A.evaluate(()=>{document.querySelector('#hud').hidden=false;window.OREN.timeTick();});
  // #540: wait (up to ~10 s) until the upload has landed in the fake KV, not a fixed sleep that is too short under load
