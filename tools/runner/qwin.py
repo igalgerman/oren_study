@@ -23,7 +23,7 @@ worker/reviewer PURPLE/cloud QUESTION:/intake/orchestrator). The watchdog calls 
   - unanswered for 2 h -> one reminder push through the same session
   - #803 third channel, the chat with the inspector: `qwin.py chat-answer <key> "<answer>" --quote "<his exact words>"` runs only when
     its process tree goes back to the live inspector terminal (is_inspector); it writes a bot record `via=inspector-chat`, nothing
-    else. The watchdog confirms it on Telegram (undo `בטל` within 10 min, `אשר` = at once) and only then (final marker) it is in force
+    else, and it is in force at once (#1360: final marker right after the record, no undo wait; the tick only retries a missing marker)
     #907: the chain is walked by opening each process, so a shell that Git Bash replaced (exited, still held) does not end
     it; a parent created after its child (a reused pid) or one that cannot be opened ends it.
   - #894 a page that died (crash, kill, 24 h timeout) while its question is open is restarted by tick (backoff 1/2/5/10 min); a question
@@ -57,7 +57,6 @@ CONFIRM_S = 600                                       # #894: "answered" but sti
 STATE = R.RUNS / "qwin.json"
 DIR = R.RUNS / "questions"
 ASK = (HERE.parent / "ask" / "ask.py").as_posix()
-CHAT_WINDOW_S = 600                                  # #803: a chat answer comes into force 10 min after its Telegram confirmation
 CHAT_STATE = OQ.CHAT_STATE
 TG_STATE = R.RUNS / "telegram.json"                  # #440: the getUpdates offset
 
@@ -249,13 +248,12 @@ def tg_send(st, now):
 def tg_poll(st):
     """#440: read the owner's Telegram replies (getUpdates, offset in .runs) and record each one like a page answer."""
     wait = {k: e for k, e in st.items() if e.get("tg") and not e.get("answered") and not is_note(e)}
-    if not TG.config() or not (wait or load_chat()): return
+    if not TG.config() or not wait: return
     try: off = json.loads(TG_STATE.read_text(encoding="utf-8")).get("offset", 0)
     except Exception: off = 0
     new, msgs = TG.messages(off)
     if new != off: R.RUNS.mkdir(parents=True, exist_ok=True); TG_STATE.write_text(json.dumps({"offset": new}), encoding="utf-8")
     for m in msgs:
-        if chat_command(st, m): continue                  # #803: `בטל` / `אשר` for a pending inspector-chat answer
         wait = {k: e for k, e in st.items() if e.get("tg") and not e.get("answered") and not is_note(e)}
         key = next((k for k, e in st.items() if m["reply_to"] and m["reply_to"] in (e.get("tg"), e.get("tg_r"))), None)
         if key is None and not m["reply_to"]:            # #632: at most one question is out: a plain reply is its answer
@@ -400,7 +398,7 @@ def tick(ts, now=None):
             e["reminded"] = True; log(f"{e['name']}: 2 h reminder via {e['via']}")
     check_pushes(st, now)
     tg_poll(st); tg_send(st, now)                         # #440; #632 poll first: an answer sends the next one now
-    chat_tick(st, qs, now)                                # #803: confirm, undo, bring into force
+    chat_tick(st, qs, now)                                # #803/#1360: finish a chat answer whose final marker is missing
     save(st)
 
 def push_result(screen, key):
@@ -596,7 +594,7 @@ def chat_answer(key, text, quote):
     quote = R.redact((quote or "").strip())
     if not quote or len(quote) > 500: return 2, "--quote is required (1-500 characters: the owner's exact words)"
     if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return 1, "refused: not the inspector"
-    info = next(({"issue": issue_no(q), "gates": q.get("gates", []), "text": q.get("text", "")} for q in OQ.open_list() or [] if q["key"] == key), None)
+    info = next(({"issue": issue_no(q), "gates": q.get("gates", []), "text": q.get("text", ""), "window": q.get("window", "")} for q in OQ.open_list() or [] if q["key"] == key), None)
     if not info: return 1, f"no open question {key}"
     if is_merge_ok(info):                                # #1299: the answer is one of the two options; his own words stay in the quote
         import merge_ok as MOK
@@ -606,8 +604,12 @@ def chat_answer(key, text, quote):
     body = OQ.chat_answer_body(key, text, quote)
     for n in dict.fromkeys([info["issue"], *info["gates"]]):
         if n: _app_post(n, body)
-    log(f"chat answer recorded for {key} (waits for the Telegram confirmation)")
-    return 0, "recorded: waits for the Telegram confirmation (10 min to undo)"
+    cs = load_chat(); c = cs.setdefault(key, {"answer": text, "quote": quote, "seen": 0, "name": f"question-{info['issue']}" if info["issue"] else f"question-{key[:6]}", "issue": info["issue"],
+                                              "gates": info["gates"], "merge_ok": is_merge_ok(info)})   # #1360: in force at once, no waiting period
+    e = load().get(key) or {"name": c["name"], "issue": info["issue"], "gates": info["gates"], "text": info["text"]}
+    finalize(key, e, c, 0); save_chat(cs)
+    log(f"chat answer recorded for {key} (in force at once)")
+    return 0, "recorded: in force at once"
 
 def _issues_of(e): return [n for n in dict.fromkeys([e.get("issue", 0), *e.get("gates", [])]) if n]
 
@@ -615,12 +617,12 @@ def _post_all(e, text):
     for n in _issues_of(e): _app_post(n, text)
 
 def _find_chat(e):
-    """The chat answer on the question's issues (bot-written, #800) -> {'answer','final','undo'} or None, for the key found."""
+    """The chat answer on the question's issues (bot-written, #800) -> {key: {'answer','quote','final'}}."""
     out = {}
     for n in _issues_of(e):
         for k, v in OQ.chat_states(OQ.comments(n) or []).items():
-            o = out.setdefault(k, {"answer": v["answer"], "quote": v.get("quote", ""), "final": False, "undo": False})
-            o["final"] |= v["final"]; o["undo"] |= v["undo"]
+            o = out.setdefault(k, {"answer": v["answer"], "quote": v.get("quote", ""), "final": False})
+            o["final"] |= v["final"]
     return out
 
 def finalize(key, e, c, now):
@@ -632,11 +634,6 @@ def finalize(key, e, c, now):
     elif c.get("mid"): TG.send("✓ נכנסה לתוקף", reply_to=c["mid"])
     log(f"{e['name']}: chat answer in force for {key}")
 
-def card_required(merge_ok=False):
-    """#971: with `console_answers = true` a non-page answer needs the console card (shown + 10 min); false = the Telegram-only rules of #803.
-    #1299: a merge-OK answer (it opens the merge gate) always needs the card, whatever the setting says."""
-    return bool(merge_ok or R.CFG.get("console_answers", False))
-
 def _console_conf_ok():
     """#1221: is there a usable console.json (url + push_key)? Lazy import: console_mirror imports this module."""
     try:
@@ -644,50 +641,9 @@ def _console_conf_ok():
         return CM.conf() is not None
     except Exception: return False
 
-def chat_card_shown(key, now):
-    """#971: the mirror put the pending chat answer on the card: the 10 min window starts now. -> True when a pending chat answer exists."""
-    cs = load_chat(); c = cs.get(key)
-    if not c or c.get("final") or c.get("undo"): return False
-    c.setdefault("card", now); save_chat(cs); return True
-
-def _decide(st, cs, key, cmd, reply_to=0):
-    """Undo (`בטל`) or confirm (`אשר`) one pending chat answer, from Telegram or the card. -> True when it was a chat answer (handled)."""
-    c = cs[key]; e = st.get(key) or {"name": c.get("name", key), "issue": c.get("issue", 0), "gates": c.get("gates", [])}   # #1299: a merge-ok question has no entry
-    if c.get("final"): TG.send("מאוחר מדי: התשובה כבר בתוקף.", reply_to=reply_to) if reply_to else None; return True
-    if c.get("undo"): return True
-    if cmd == "בטל":
-        _post_all(e, f"<!-- owner-answer-undo:{key} -->"); c["undo"] = True
-        if reply_to: TG.send("בוטל. השאלה פתוחה שוב.", reply_to=reply_to)
-        log(f"chat answer for {key} undone by the owner")
-    elif card_required(c.get("merge_ok")) and not c.get("card"):         # #971: no card, no force: אשר cannot bypass the card
-        if reply_to: TG.send("התשובה עוד לא הוצגה בכרטיס הקונסולה: לא נכנסה לתוקף.", reply_to=reply_to)
-        return False if not reply_to else True
-    else:
-        finalize(key, e, c, 0)
-    save_chat(cs)
-    return True
-
-def chat_decide(key, decision):
-    """#971: the owner's tap on the card ('undo' | 'approve'). -> True when handled, False for an unknown answer or an approve before the card showed it."""
-    cs = load_chat()
-    if key not in cs or decision not in ("undo", "approve"): return False
-    return _decide(load(), cs, key, "בטל" if decision == "undo" else "אשר")
-
-def chat_command(st, m):
-    """#803: a Telegram `בטל` / `אשר` -> True when it was for a chat answer (reply to its confirmation, or the one pending)."""
-    cmd = (m.get("text") or "").strip()
-    if cmd not in ("בטל", "אשר"): return False
-    cs = load_chat()
-    key = next((k for k, c in cs.items() if m.get("reply_to") and c.get("mid") == m["reply_to"]), None)
-    if key is None and not m.get("reply_to"):
-        pend = [k for k, c in cs.items() if c.get("mid") and not c.get("final") and not c.get("undo")]
-        key = pend[0] if len(pend) == 1 else None
-    if key is None: return False
-    return _decide(st, cs, key, cmd, m["id"])
-
 def chat_tick(st, qs, now):
-    """#803 watchdog pass: confirm each new chat record on Telegram once, bring it into force 10 min after the confirmation,
-    one alarm when it cannot be confirmed; a question answered elsewhere never gets its chat answer in force."""
+    """#803/#1360 watchdog pass: a recorded chat answer is in force at once; this only finishes one whose final marker could not be written
+    when it was recorded (retry). A question answered elsewhere never gets its chat answer in force."""
     cs, open_keys = load_chat(), {q["key"] for q in qs}
     for k in [k for k in cs if k not in open_keys or (st.get(k) or {}).get("answered") and not cs[k].get("final")]: cs.pop(k)
     ents = dict(st)                                      # #1299: merge-ok questions are card only (no watchdog entry): walk them from the open list
@@ -697,41 +653,11 @@ def chat_tick(st, qs, now):
     for key, e in ents.items():
         if e.get("answered") or key not in open_keys or is_note(e): continue
         found = _find_chat(e).get(key)
-        if not found or found["undo"]: continue
-        mo = is_merge_ok(e)
+        if not found: continue
         c = cs.setdefault(key, {"answer": found["answer"], "quote": found.get("quote", ""), "seen": now, "name": e.get("name", key),
-                                "issue": e.get("issue", 0), "gates": e.get("gates", []), "merge_ok": mo})
-        if c.get("final") or c.get("undo"): continue
-        if found["final"] and not c.get("final"): finalize(key, e, c, now); continue
-        if card_required(mo) and not _console_conf_ok():   # #1221: no usable console.json: the card never shows it; say so at once
-            if not c.get("noconf"):
-                c["noconf"] = True
-                for who in ("inspector", "orchestrator"):
-                    _hc("send", who, f"chat answer {key} recorded but console_answers = true and ~/.oren/console.json is missing or unusable: "
-                        "it can never come into force; the owner answers on the question page (it still works), or fix the file", timeout=30)
-                log(f"chat answer {key}: console.json missing, it stays out of force (question page still works)")
-            continue
-        if card_required(mo):                            # #971: the card is the confirmation: shown + 10 min without undo; Telegram is only informative
-            if not c.get("mid") and not mo:              # #1299/#904: a merge-ok item has no Telegram message: the card is its only place
-                mid = TG.send(f"נרשמה תשובה מהצ'אט עם האינספקטור: {c.get('quote') or c['answer']} — מופיעה גם בכרטיס הקונסולה, שם אפשר לבטל תוך 10 דקות.", reply_to=e.get("tg", 0))
-                if mid: c["mid"] = mid
-            if c.get("card"):
-                if now - c["card"] >= CHAT_WINDOW_S: finalize(key, e, c, now)
-            elif now - c["seen"] >= CHAT_WINDOW_S and not c.get("alarm"):
-                c["alarm"] = True
-                for who in ("inspector", "orchestrator"):
-                    _hc("send", who, f"chat answer {key} not shown on the card: it stays out of force; check the console sync (console_mirror)", timeout=30)
-                log(f"chat answer {key} not shown on the console card (it never comes into force)")
-            continue
-        if not c.get("mid"):
-            mid = TG.send(f"נרשמה תשובה מהצ'אט עם האינספקטור: {c.get('quote') or c['answer']} — לביטול תוך 10 דקות: השב \"בטל\" להודעה הזו. \"אשר\" = בתוקף מיד.", reply_to=e.get("tg", 0))
-            if mid: c["mid"], c["sent_at"] = mid, now
-            elif now - c["seen"] >= CHAT_WINDOW_S and not c.get("alarm"):
-                c["alarm"] = True
-                for who in ("inspector", "orchestrator"):
-                    _hc("send", who, f"chat answer {key} not confirmed: ask the owner to answer on the page or in Telegram", timeout=30)
-                log(f"chat answer {key} not confirmed (Telegram off or failing)")
-        elif now - c["sent_at"] >= CHAT_WINDOW_S: finalize(key, e, c, now)
+                                "issue": e.get("issue", 0), "gates": e.get("gates", []), "merge_ok": is_merge_ok(e)})
+        if c.get("final"): continue
+        finalize(key, e, c, now)
     save_chat(cs)
 
 def main(argv):
