@@ -148,3 +148,22 @@ assert len(told) == 1 and labels == [(791, ("blocked", "manual"), ("in-progress"
 print("ok replay #791 stops at", LIM)
 starts.limit = real_limit
 print("ALL OK")
+
+# ---- #1425: a rolling issue (the canary) counts its own run only; a limit on one issue never pauses the cloud ----
+starts.ON_LIMIT = lambda *a: None
+starts.reset(653)
+for _ in range(LIM - 1): starts.take(653, "worker", lim=LIM)      # run 1 (finished) used most of the limit
+starts.end_run(653)
+assert starts.count(653) == 0, "a finished run resets the count"
+for _ in range(LIM): starts.take(653, "worker", lim=LIM)           # run 2 starts again
+try: starts.take(653, "worker", lim=LIM); raise SystemExit("a loop inside one run must still stop")
+except starts.LimitHit: pass
+starts.end_run(653); assert starts.hit(653) and starts.count(653) == LIM, "a parked issue is not reset by end_run"
+starts.reset(653)
+print("ok per-run count")
+fake = lambda *a, **k: {"ok": False, "session": "", "url": "", "error": "LIMIT: #653: 10 model starts", "limit": True}
+try: r.remote_worker(653, "pack", False, fake, None, None, None); raise SystemExit("limit must raise LimitHit")
+except starts.LimitHit: pass
+except r.Refused: raise SystemExit("a start limit must not be a cloud refusal")
+assert not r.refusal_pauses("LIMIT: #653: 10 model starts (limit 10); x not started"), "a start limit never pauses cloud starts"
+print("ok limit is no cloud refusal")

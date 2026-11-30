@@ -282,7 +282,12 @@ function teachCard(g){if(g.startsWith('L:')){const L=g.slice(2),x=LET[L];return 
 const SCENE=5;
 function scenePart(save,lv,d,n){if(n<=0)return [];const P=plan(save,lv,d);const tch=P.teach.slice(0,Math.max(0,n-1));const tt=new Set(tch.flatMap(g=>teachCard(g).items));
   const qs=P.qs.filter(q=>seen(save,q.k)||tt.has(q.k)).slice(0,n-tch.length);return [...tch.map(g=>({lv,g})),...qs.map(q=>({lv,q}))];}
-function dayScene(save,d){if(d==null)d=day();const w=levelOpen(save,0)?scenePart(save,0,d,2):[];return [...scenePart(save,1,d,SCENE-w.length),...w];}
+function dayScene(save,d){if(d==null)d=day();const w=levelOpen(save,0)?scenePart(save,0,d,2):[];const sc=[...scenePart(save,1,d,SCENE-w.length),...w];
+  /* an advanced save can have fewer than SCENE cards, or the same item twice: top up with review questions of the other open levels (#1412) */
+  const key=x=>x.q?x.q.k:x.g,out=[];for(const x of sc)if(!out.some(y=>key(y)===key(x)))out.push(x);
+  for(const lv of [1,2,3,0]){if(out.length>=SCENE)break;if(!levelOpen(save,lv))continue;
+    for(const x of scenePart(save,lv,d,SCENE)){if(out.length>=SCENE)break;if(x.q&&!out.some(y=>key(y)===key(x)))out.push(x);}}
+  return [...out.filter(x=>x.lv!==0),...out.filter(x=>x.lv===0)].slice(0,SCENE);}
 
 /* ---------- everything the game speaks in English (to make the voice in advance) ---------- */
 function speakList(){const out=[];const add=s=>out.push(s);
