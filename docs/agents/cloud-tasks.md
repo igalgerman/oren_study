@@ -75,3 +75,6 @@ HANDOFF-ORCHESTRATOR:
 
 ## Where things go (#956)
 File issues, PRs and questions with `python3 tools/file.py issue|pr|question` (the registry `projects.toml` decides the repo). Never raw `gh issue create -R`.
+
+## Usage review (#1483)
+Started by the watchdog (`tools/runner/usage_review.py`, no scheduled task to create): ONE Opus-medium cloud agent, first run 2026-12-03 09:00, then every 7 days (config `usage_review*`). It opens the issue `Usage review <date>` (SUMMARY lines, one COST line, at most one QUESTION); the watchdog relays it once. No issue after 6 h = an ALARM and a retry. Files nothing without the owner's yes.
