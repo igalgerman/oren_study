@@ -20,7 +20,7 @@
 const VOICE='he-IL-Chirp3-HD-Puck';
 /* #53 the recurring events: always the same sound and the same short line, so the kid knows them at once (max 5) */
 const snd=f=>()=>{try{if((O.save.snd|0)<1||!O.audio||!O.audio())return;f(O.A.ctx.currentTime);}catch(e){}};
-const HELPTAP='גַּע בַּכַּפְתּוֹר עֶזְרָה.';                 /* one wording for the help button (#408's hint and the wrong answer) */
+const HELPTAP='גַּע בְּכַפְתּוֹר הָעֶזְרָה.';                 /* one wording for the help button (#408's hint and the wrong answer) */
 const EVENTS={
   right:{line:'יֵשׁ! נָכוֹן!',sfx:snd(t=>{O.tone(O.NT(79),t,.09,{type:'sine',vol:.12});O.tone(O.NT(86),t+.09,.18,{type:'sine',vol:.12});})},
   wrong:{line:'אֲנִי כָּאן. '+HELPTAP,sfx:snd(t=>{O.tone(O.NT(67),t,.12,{type:'sine',vol:.1});O.tone(O.NT(64),t+.13,.2,{type:'sine',vol:.09});})},

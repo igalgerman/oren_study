@@ -1615,7 +1615,7 @@ const vmN=s=>String(s).replace(/[\u0591-\u05C7]/g,'').replace(/[^\p{L}\p{N}]+/gu
 function vmClear(){VM.list.forEach(x=>{x.el.classList.remove('vmiss');if(x.b)x.b.remove();});VM.list=[];VM.say=null;VM.k=null;$('#btnSay').classList.remove('vmiss');}
 function vmOff(t){const k=vmN(t);if(VM.list.some(x=>x.k===k)||VM.k===k)vmClear();}
 function vmMark(t,lang,slow){const k=vmN(t);let el=null;const again=()=>{vmClear();hush();say(t,lang,slow);};
-  if(k)for(const e of $('#screens').querySelectorAll('*')){if(/^(script|style|svg|canvas)$/i.test(e.tagName)||e.closest('svg')||!e.getClientRects().length)continue;const x=vmN(e.textContent);if(x.includes(k)&&x.length<=k.length*2+20)el=e;}
+  if(k)for(const e of [...$('#screens').querySelectorAll('.screen:not([hidden])')].flatMap(sc=>[sc,...sc.querySelectorAll('*')])){if(/^(script|style|svg|canvas)$/i.test(e.tagName)||e.closest('svg')||!e.getClientRects().length)continue;const x=vmN(e.textContent);if(x.includes(k)&&x.length<=k.length*2+20)el=e;}
   if(el&&!el.closest('button')&&el.querySelector('button[aria-label="הקראה"]')){el.classList.add('vmiss');VM.list.push({el,k});return;}
   if(el&&!el.closest('button')){const b=document.createElement('button');b.className='ibtn vmissb';b.setAttribute('aria-label','הקראה');b.innerHTML=ICON.say;b.onclick=e=>{e.stopPropagation();again();};el.classList.add('vmiss');el.append(b);VM.list.push({el,b,k});return;}
   if(el){const bt=el.closest('button');bt.classList.add('vmiss');VM.list.push({el:bt,k});}
@@ -2241,7 +2241,7 @@ function showQ(){hush();/* #398: the next question: nothing of the last one (pra
   $('#hint').hidden=true;$('#hint').innerHTML='';helpStart(q);helpBtn(q);
   if(q.k==='col')colPrep(q,p.col);
   setBubble(q.k==='word'?'קְרָא וְחַשֵּׁב':q.k==='col'?'מַתְחִילִים מִיָּמִין':q.k==='rem'?'כַּמָּה, וּמָה הַשְּׁאֵרִית?':q.k==='ch'?(q.hand?(q.hand.t==='clock'?'גְּרֹר אֶת הַמְּחוֹגִים':q.hand.t==='coins'?'הַקֵּשׁ עַל הַמַּטְבְּעוֹת':'הַקֵּשׁ עַל הַפְּרוּסוֹת'):'בְּחַר תְּשׁוּבָה'):'כַּמָּה זֶה?');
-  sayNow=qSpeech(q);hudPlay();if(p.qs[p.i+1])ttsPrefetch(qSpeech(p.qs[p.i+1]));/* #402 */
+  sayNow=qSpeech(q);hudPlay();if(p.qs[p.i+1])ttsPrefetch(qSpeech(p.qs[p.i+1]));/* #402; known cost (#583): a question that is never shown (early exit, re-queue) still got its audio fetched: a few quota calls, accepted */
   if(p.mode!=='speed'){let qj=null;try{qj=JSON.parse(JSON.stringify(p.qs));if(JSON.stringify(qj).length>60000)qj=null;}catch(e){qj=null;}
     hereProg(p.lv.type==='train'?'train':'lv:'+p.lv.id,{i:p.i,errors:p.errors,hints:p.hints,streak:p.streak,hp:p.hp,N:p.N,done:p.done,gemsEarned:p.gemsEarned,rq:[...p.requeued],qs:qj});}}
 function renderBoxes(){const p=play;p.boxes.forEach((b,i)=>{if(b.done)return;b.el.className='ans'+(b.val?'':' empty')+(i===p.bi&&p.boxes.length>1?' foc':'');b.el.textContent=b.val||'?';});}
