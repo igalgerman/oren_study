@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runner as R
 
 PARKED_ALERT_MIN = 1440
-PARK_H, POLISH_MAX, POLISH_H, EVERY_S = 2, 5, 24, 3600
+PARK_H, POLISH_MAX, POLISH_H, EVERY_S = 2, 8, 24, 3600   # #1478: a polish list is ready at 8 notes (was 5)
 AT_FILE = R.RUNS / "parked-at.json"   # #978: the once-per-hour limit is on disk: a watchdog reload must not run the promotion again
 MAX_BODY = 20000   # #1097: one polish list body/comment stays readable and far below the GitHub limit: longer note lists are split into more comments
 POLISH_PR = 8   # #978: a worker takes at most this many notes per PR; the rest stay listed
