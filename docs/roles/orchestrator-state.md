@@ -38,3 +38,9 @@ week 23%) — read first
 - Owner approved the usage epic (extend the governor, one step at a time); executor files it. START ONLY STEP 1 until its check passes; later steps stay blocked. Board reinstall renamed executor TASK 75 (after #1328).
 - Numbering: inspector TASK 76 = coverage check of all reports (must survive the executor refresh); measurement = TASK 77.
 - 30 Nov owner yes: usage epic #1332 reordered, #1337 (daily ceiling in governor) is step 2 after #1333; one step at a time (next gets ready-for-agent only after the previous is merged + 24 h check).
+
+## After restart (2026-11-30 06:18)
+- Restarted from handoff. Runner not frozen, 1 lane; weekwatch restarted. New terminal has no CLAUDE_CODE_OAUTH_TOKEN.
+- Executor told: go TASK 75 + 77. Inspector told: nothing to unfreeze.
+- run-669 re-attached (PR #1345, needs review/TEST). remote-815: new cloud re-review of PR #1235; on PASS + TEST ask merge-OK on that head.
+- Watchdog 06:15: console failing, backoff: check if it persists.
