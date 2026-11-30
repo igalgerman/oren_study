@@ -163,6 +163,17 @@ const PHONE = L.variant === 'phone';
   ok('#1007 a plain confirmation (sfx.yes) and a miss: no pop, no vibration', ppc2.conf === ppc1.conf && ppc2.vib === ppc1.vib && ppc2.n === ppc1.n, JSON.stringify({ ppc1, ppc2 }));
   await p.evaluate(() => { document.body.classList.add('inpar'); window.OREN.sfx.ok(0); document.body.classList.remove('inpar'); }); await sleep(30); let ppc3 = await ctr();
   ok('#1007 the parent panel never pops', ppc3.conf === ppc2.conf && ppc3.vib === ppc2.vib, JSON.stringify({ ppc2, ppc3 }));
+  // review of #1007: the effects canvas covers the whole screen (not the 300x150 default), and a burst lands where the tap was
+  const fxs = await p.evaluate(() => { const cv = document.querySelector('#fx'), a = document.querySelector('#app').getBoundingClientRect(), c = cv.getBoundingClientRect(), d = devicePixelRatio;
+    return { a: [a.left, a.top, a.width, a.height].map(Math.round), c: [c.left, c.top, c.width, c.height].map(Math.round), vw: innerWidth, vh: innerHeight, bw: cv.width, bh: cv.height, d }; });
+  ok('#1007 the effects canvas covers the whole app (' + fxs.vw + 'x' + fxs.vh + ')', fxs.c.join() === fxs.a.join() && fxs.c[2] >= fxs.vw * .9 && fxs.c[3] >= fxs.vh * .9
+    && Math.abs(fxs.bw - fxs.c[2] * fxs.d) <= 2 && Math.abs(fxs.bh - fxs.c[3] * fxs.d) <= 2, JSON.stringify(fxs));
+  const near = await p.evaluate(async () => { window.__fast = false; const cv = document.querySelector('#fx'), g = cv.getContext('2d'), c = cv.getBoundingClientRect(), d = devicePixelRatio;
+    const tx = c.left + c.width * .75, ty = c.top + c.height * .6; g.clearRect(0, 0, cv.width, cv.height); window.OREN.burst(tx - c.left, ty - c.top, 24, .5);
+    await new Promise(r => setTimeout(r, 150)); const im = g.getImageData(0, 0, cv.width, cv.height).data; let n = 0, sx = 0, sy = 0;
+    for (let i = 3; i < im.length; i += 4) if (im[i]) { const k = i >> 2; sx += k % cv.width; sy += (k / cv.width) | 0; n++; }
+    window.__fast = true; return { n, dx: n ? Math.abs(sx / n / d - (tx - c.left)) : -1, dy: n ? Math.abs(sy / n / d - (ty - c.top)) : -1, w: c.width, h: c.height }; });
+  ok('#1007 a burst is drawn around the tap point (same coordinates as the tap)', near.n > 20 && near.dx < near.w * .15 && near.dy < near.h * .25, JSON.stringify(near));
   const px = await p.evaluate(async () => { window.__fast = false; const cv = document.querySelector('#fx'), g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height); window.OREN.sfx.ok(0);
     await new Promise(r => setTimeout(r, 120)); const d = g.getImageData(0, 0, cv.width, cv.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; window.__fast = true; return n; });
   ok('#1007 the confetti is really drawn (some pixels on the effects canvas)', px > 20, 'px=' + px);
