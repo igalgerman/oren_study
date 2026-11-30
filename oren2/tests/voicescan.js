@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const DIR = path.join(__dirname, '..');                 // oren2/
 // a direct start of the browser voice: a new utterance, or .speak( on anything but the Claude voice (TTS.ns.speak)
-const BAD = [/SpeechSynthesisUtterance/, /(?<!TTS\.ns)\.speak\s*\(/];
+const BAD = [/SpeechSynthesisUtterance/, /(?<!TTS\.ns)\.speak\s*\(/, /\[\s*['"`]speak['"`]\s*\]\s*\(/];
 // the core of index.html = everything outside the injected parts (TALENTS and GAPSMATH come from the .js files)
 function core(html) {
   const cut = (s, a, b) => { const i = s.indexOf(a), j = s.indexOf(b); return i < 0 || j < 0 ? s : s.slice(0, i) + '\n'.repeat(s.slice(i, j).split('\n').length - 1) + s.slice(j); };
