@@ -6623,7 +6623,7 @@ H.showMeal=showMeal;
 const REM={toilet:{e:'🚽',p:'🚽 שירותים',t:'הִגִּיעַ הַזְּמַן לָלֶכֶת לַשֵּׁרוּתִים!'},water:{e:'💧',p:'💧 לשתות מים',t:'הִגִּיעַ הַזְּמַן לִשְׁתּוֹת מַיִם!'},eat:{e:'🍽️',p:'🍽️ לאכול',t:'הִגִּיעַ הַזְּמַן לֶאֱכֹל!'}};
 const REM_BY='אַבָּא אוֹ אִמָּא מַזְכִּירִים:',REM_WAIT=60000,REM_OLD=2*3600e3;
 H.remTexts=()=>Object.values(REM).map(x=>REM_BY+' '+x.t);
-let remSince=null;const remId=m=>[m.t,m.k,m.x||''].join('|'),remDone=m=>{try{return localStorage.getItem('hl-rem-done')===remId(m);}catch(e){return false;}};   /* #1434 one reminder = its time, kind and text */
+let remSince=null;
 const inAct=()=>vis('#sPlay')||(vis('#sTal')&&!!cur);
 /* #353: k:'msg' = a short text the parent typed (x); the friend says it as typed (on demand from /api/tts), s=1 once said */
 const MSG_MAX=120,msgOf=m=>m&&m.k==='msg'&&typeof m.x==='string'?m.x.trim().slice(0,MSG_MAX):'';
@@ -6634,12 +6634,12 @@ H.readyMsgs=()=>READY.slice();
 /* #679: the parent's one-tap answer to what the kid showed: ready message n (2 = heart, 3 = well done), now, only on his play device */
 H.reply=n=>{const x=READY[n];if(!x)return false;const t=now();T.S().set.rem={k:'msg',x,at:t,t,to:'kid',by:O.dev};O.persist();O.famNow&&O.famNow();sfx.ok&&sfx.ok(1);return true;};T.addSay&&T.addSay(READY);
 /* #617: only on the kid's play device (never on the parent's phone that sent it) */
-function remCheck(t){const m=(T.S().set||{}).rem;if(!m||m.ok||!remOk(m)||remDone(m)||t<m.at||t-m.at>REM_OLD||(O.kidDev&&!O.kidDev(m))){remSince=null;return false;}
+function remCheck(t){const m=(T.S().set||{}).rem;if(!m||m.ok||!remOk(m)||t<m.at||t-m.at>REM_OLD||(O.kidDev&&!O.kidDev(m))){remSince=null;return false;}
   if(!remSince||remSince.t!==m.t)remSince={t:m.t,at:t};
   if(inAct()&&!(pend&&pend.ready)&&t-remSince.at<REM_WAIT)return false;
   showRem(m);return true;}
-/* #1434 a sync swaps set for a newer copy: mark the CURRENT reminder done, and remember it on this device so it never comes back */
-function remOkNow(m,f){m.ok=1;if(f)m.f=f;const c=(T.S().set||{}).rem;if(c&&c.t===m.t){c.ok=1;if(f)c.f=f;}try{localStorage.setItem('hl-rem-done',remId(m));}catch(e){}O.persist();O.famNow&&O.famNow();}
+/* #1434 a sync swaps set for a newer copy: mark the CURRENT reminder done */
+function remOkNow(m,f){m.ok=1;if(f)m.f=f;const c=(T.S().set||{}).rem;if(c&&c.t===m.t){c.ok=1;if(f)c.f=f;}O.persist();O.famNow&&O.famNow();}
 function showMsg(m){const x=msgOf(m);
   const el=lock('hrem hmsg',`<div class="hfr"><span class="hav bob">${friend()}</span></div><h2></h2>`);el.querySelector('h2').textContent=x;
   const ag=h('button','hagain','🔊');ag.setAttribute('aria-label','שׁוּב');ag.onclick=()=>O.say(T.spk(x));el.firstChild.appendChild(ag);
