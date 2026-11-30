@@ -67,6 +67,7 @@ For each sentence the queue picks ONE voice, in this order:
 | `explore2.js` | 185, 189, 206, 209, 220, 438, 487 |
 | `friend.js` | 48, 59, 65, 67, 68, 71, 86, 138 |
 | `gaps.js` | 46, 86, 90, 92, 114, 149, 255, 261 |
+| `garden.js` | 46 (tap an item in the ship's garden: its name, #1009; through `SHIP.talk` or `O.say`) |
 | `health.js` | 106, 124, 132, 142 (parent message spoken from `/api/tts` on demand, #353), 151, 154, 159, 184 |
 | `help.js` | 43, 414, 433, 457, 458, 469, 474, 477, 510 |
 | `jump.js` | the rule line and fall / gold lines (#669) |
