@@ -296,6 +296,12 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   await p.evaluate(()=>{const T=window.TAL,d=T.S().daily;d.done[3]=1;d.d='2000-01-01';window.OREN.save.garden.d='2000-01-01';window.OREN.save.garden.c=window.OREN.save.garden.c.slice(0,3);/* the 4th step was finished before the day ended */T.dailyEnsure();});
   const roll=await p.evaluate(()=>window.GARDEN.get().n);
   ok('garden: a new day counts the old path\'s last finished step first',roll===4,String(roll));
+  // put aside is not finished (review of #1445): done=2 (the kid's skip, the parent's 'skip now' and 'new day') adds nothing; played later (1) it counts once
+  const sk=await p.evaluate(()=>{const T=window.TAL,O=window.OREN,n=()=>window.GARDEN.get().n;delete T.S().daily;T.chooseDay('math');O.showMap();const n0=n();
+    T.newDay();O.showMap();const d=T.S().daily,put=d.done.filter(x=>x===2).length,n1=n();   /* the parent's new day on a path with nothing played */
+    d.done[d.bs]=2;d.done[d.bs+1]=2;O.showMap();const n2=n();   /* skips on the new path */
+    d.done[0]=1;O.showMap();O.showMap();const n3=n();delete T.S().daily;T.dailyEnsure();O.showMap();/* a fresh path again: nothing finished leaks into the checks below */return {n0,put,n1,n2,n3};});
+  ok('garden: put-aside steps (done=2: a skip, the parent\'s new day) add nothing; one played later adds one',sk.put>=3&&sk.n1===sk.n0&&sk.n2===sk.n0&&sk.n3===sk.n0+1,JSON.stringify(sk));
   // tap an item: the friend says what it is (spoken + in the bubble)
   await p.evaluate(()=>{window.__said=[];window.OREN.showMap();});await sleep(200);
   const tp=await p.evaluate(()=>{const it=document.querySelector('#sHome .hship .gi[data-g="2"]'),r=it.getBoundingClientRect(),e=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);e.dispatchEvent(new MouseEvent('click',{bubbles:true}));

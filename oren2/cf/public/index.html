@@ -7488,10 +7488,11 @@ G.kind=i=>G.KINDS[((i|0)%NK+NK)%NK];
 G.say=i=>SAY(G.kind(i));
 G.get=()=>{let g=O.save.garden;if(!g||typeof g!=='object'||Array.isArray(g))g=O.save.garden={n:0,d:'',c:[],s:0};
   g.n=Math.max(0,Math.min(MAXN,+g.n|0));g.s=Math.max(0,Math.min(g.n,+g.s|0));if(typeof g.d!=='string')g.d='';if(!Array.isArray(g.c))g.c=[];g.c=g.c.filter(x=>typeof x==='string').slice(-200);return g;};
-/* count the finished steps of the daily path: a step is counted once (day + the mission id + its place among equal ids), also if the path later changes */
+/* count the finished steps of the daily path: a step is counted once (day + the mission id + its place among equal ids), also if the path later changes.
+   Only done===1 is finished; done=2 is put aside (the parent's 'new day' and 'skip now', the kid's skip) and adds nothing, until it is really played (then 1) */
 G.sync=()=>{const dl=T.S().daily;if(!dl||!Array.isArray(dl.t)||!Array.isArray(dl.done)||typeof dl.d!=='string')return 0;
   const g=G.get();if(dl.d<g.d)return 0;if(dl.d!==g.d){g.d=dl.d;g.c=[];}
-  const seen={};let add=0;dl.t.forEach((id,j)=>{const k=id+'#'+(seen[id]=(seen[id]||0)+1);if(dl.done[j]&&!g.c.includes(k)&&g.n+add<MAXN){g.c.push(k);add++;}});
+  const seen={};let add=0;dl.t.forEach((id,j)=>{const k=id+'#'+(seen[id]=(seen[id]||0)+1);if(dl.done[j]===1&&!g.c.includes(k)&&g.n+add<MAXN){g.c.push(k);add++;}});
   if(add){g.n+=add;O.persist();}return add;};
 /* the shore strip: the newest items (up to 24 in 8 columns, then smaller and more); the new ones (not yet seen) pop */
 G.H=(n)=>n?Math.ceil(n/G.cols(n))*G.cell(n)+6:0;
