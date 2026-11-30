@@ -16,7 +16,7 @@
 - TASK 77 RUNNING: baseline taken 06:18 at week 24% (step to 24 was 29 Nov-30 Nov 05:58). Measure from the usage_hist tick to 25 up to the tick to 29 (4 full points), method of reports/executor-71.md + notes, then send to orchestrator and inspector. Background watcher by087sh68 (this session only) exits when week_pct >= 29; after a restart start it again.
 - TASK 78 DONE (spec posted on #1233, reported): DESIGN SPEC comment on #1233 (Calm rows) + section listing every difference from the owner's 06:20 before-screenshot (private). Opus sub-agent writes the draft in the session scratchpad (design-spec-1233.md); I check privacy, then post, report to orchestrator.
 - TASK 78 LATER STEP (open, no automatic trigger; wait for the orchestrator): after the build is installed, new screenshot, compare side by side with the design, report differences to the orchestrator BEFORE the owner is asked to confirm.
-- TASK 79 (inspector, owner asked; Opus medium) RUNNING: monthly credits investigation, read-only; report C:\work\Oren_study
+- TASK 79 DONE, reported to inspector (nothing filed): monthly credits investigation, read-only; report C:\work\Oren_study
 eports\executor-79.md; report to inspector in short plain words (one line to orchestrator).
 
 ## Done 30 Nov
