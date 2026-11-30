@@ -17,7 +17,7 @@
 ## Done 30 Nov
 - TASK 68 (#1300 cause: Cloudflare 1010 on Python User-Agent; #1323 merged), 69, 70 (reports executor-68/69/70.md), 72 (executor-72.md; filed #1328, #1327), ORC-3 (orchestrator refreshed).
 - Filed on owner yes: #1331 (observer backup hourly / 3 h task silent). owner_q loop was already #1329 (evidence added). Nothing else from 69/70 may be filed without a new yes.
-- Next possible task: board reinstall after #1328 merges (comes from the orchestrator).
+- NEXT (orchestrator TASK 74 [check], do AFTER TASK 73, in the fresh context): #1328 merged and synced. Reinstall the factory board with `tools/herdr/factory-board/install.sh`, check on screen that it is docked (screenshot, never upload it; the owner does not see the board). Report to orchestrator AND inspector. If it works: 'LIVE:' line on #1233 but leave it open while #1327 is open. Background: reports/executor-72.md.
 
 ## Open (not mine unless tasked)
 - recover.py refresh can time out if the role saved just before without rewriting its state file.
