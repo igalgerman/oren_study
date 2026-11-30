@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common as C, export as E, guards as G
 
 NEUTRAL = C.neutral_email()
-OTHER = "someone" + "@" + "example.org"
+OTHER = "someone" + "@" + "mailbox-personal.com"
 
 def sh(cwd, *a, **kw):
     e = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": OTHER, "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": OTHER}   # a personal-looking identity on purpose
@@ -61,9 +61,30 @@ assert "a.js: private name (2)" in probs and "b/he.js: private name (1)" in prob
 assert "c.txt: e-mail address other than the neutral author (1)" in probs, probs
 assert any(p.startswith("playlog/day1.json: play-log pattern") for p in probs) and any(p.startswith("d/Zorro.txt: name in path") for p in probs)
 assert "docs/mine.md: on the personal list (1)" in probs
-assert not any(p.startswith(("ok.txt", "oren2/")) for p in probs), probs            # allowed technical identifiers pass
+assert not any(p.startswith(("ok.txt", "oren2/")) for p in probs), probs            # allowed technical identifiers pass (the list of the CI name check)
 assert "Zorro" not in joined.replace("d/Zorro.txt", "") and "זורו" not in joined and OTHER not in joined          # no matched text
 assert C.verify_tree(v, names=[], personal=[])[0].startswith("(names list)")          # no names configured: fail closed
+# #1369: ONE allow list. The verify step reads the list of the CI name check (oren2/ci/kidname_check.py), there is no second file,
+# and every entry of it passes the verify step (Latin names: the entry with the name filled in) while a bare occurrence still fails.
+sys.path.insert(0, str(C.ROOT / "oren2" / "ci")); import kidname_check as KC
+assert C._KC is KC and not (C.HERE / "allowed_identifiers.txt").exists() and not hasattr(C, "allowed_identifiers"), "a second allow list is back"
+al = tmp / "al"; al.mkdir()
+for i, e in enumerate(KC.ALLOW):
+    for ph, form in (("<n>", "zorro"), ("<U>", "ZORRO"), ("<N>", "Zorro")):
+        if ph in e: put(al, {f"f{i}{ph[1]}.txt": f"x {e.replace(ph, form)} y\n"})
+assert C.verify_tree(al, personal=[]) == [], C.verify_tree(al, personal=[])           # the CI list is accepted as it is
+bare = tmp / "bare"; bare.mkdir(); put(bare, {"a.txt": "my friend Zorro\n", "b.txt": "zorro-game and zorro here\n", "c.txt": "לזורו\n", "d.txt": "ZORRO2 ok but zorro5\n"})
+bp = C.verify_tree(bare, personal=[])
+assert bp == ["a.txt: private name (1)", "b.txt: private name (1)", "c.txt: private name (1)", "d.txt: private name (1)"], bp   # a new forbidden occurrence still fails
+ok_mail = tmp / "mail"; ok_mail.mkdir(); put(ok_mail, {"m.txt": "a@secret.example b@example.com c@x.test onboarding@resend.dev\n"})
+assert C.verify_tree(ok_mail, personal=[]) == []                                      # reserved test domains are not a person
+put(ok_mail, {"m.txt": "me@gmail.com\n"}); assert C.verify_tree(ok_mail, personal=[]) == ["m.txt: e-mail address other than the neutral author (1)"]
+# the CI job that runs the six game shards on a copy of the exported tree exists and uses the same shard count as tests.yml
+gw_yml = (C.ROOT / ".github/workflows/game-only.yml").read_text(encoding="utf-8"); tw_yml = (C.ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+assert "shard: [1, 2, 3, 4, 5, 6]" in gw_yml and "shard: [1, 2, 3, 4, 5, 6]" in tw_yml and "build_tree" in gw_yml and "SUITES_SHARD: ${{ matrix.shard }}/6" in gw_yml
+assert "import export" in gw_yml and "--dry-run" in gw_yml and "game-only.yml" not in "".join(C.GAME_FILES)
+print("ok one allow list")
+
 nik = tmp / "nik"; nik.mkdir(); put(nik, {"n.js": "זוֹרוֹ\n"}); assert C.verify_tree(nik, personal=[]) == ["n.js: private name (1)"]   # with nikud too
 print("ok verify")
 

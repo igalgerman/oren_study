@@ -1,6 +1,6 @@
 """#814: shared helpers of the split tools (export, port_pr, game_settings). Pure functions + thin git/gh wrappers; tests inject `run`.
 Nothing here pushes to main (the session guard of #800); nothing prints matched text, only paths and counts."""
-import fnmatch, os, re, subprocess, sys, unicodedata
+import fnmatch, os, re, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -128,31 +128,38 @@ def guard_branch(name):
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")
 PLAYLOG_RE = re.compile(r"(?:^|/)(?:playlog/|playlog[^/]*\.json$|diag\.key$|play[-_]?log[^/]*\.(?:json|jsonl|csv|ndjson)$)", re.I)
 
-def _fold(s):
-    """Lower-case, no Hebrew nikud / cantillation (so a name matches with or without nikud)."""
-    s = unicodedata.normalize("NFD", s)
-    return "".join(ch for ch in s if not ("֑" <= ch <= "ׇ")).casefold()
-
 def read_list(path):
     try: lines = Path(path).read_text(encoding="utf-8").splitlines()
     except OSError: return []
     return [l.strip() for l in lines if l.strip() and not l.strip().startswith("#")]
 
-def allowed_identifiers():
-    return read_list(os.environ.get("SPLIT_ALLOWED_IDENTIFIERS") or HERE / "allowed_identifiers.txt")
-
 def personal_patterns():
     return read_list(os.environ.get("SPLIT_PERSONAL_LIST") or HERE / "personal_paths.txt")
 
-def private_names():
-    import scrub
-    return [_fold(n) for n in scrub.names()]
+# #1369: the name rules (forms, word boundaries, the allowlist of technical identifiers) are the ones of the CI name check,
+# oren2/ci/kidname_check.py: ONE list (ALLOW) and ONE counter read by both. There is no second list here.
+sys.path.insert(0, str(ROOT / "oren2" / "ci")); sys.path.insert(0, str(ROOT / "oren2"))
+import kidname_check as _KC
 
-def verify_tree(root, names=None, allowed=None, personal=None, email=None):
+_HEB = re.compile("[\u0590-\u05FF]")
+_NIKUD = re.compile("[\u0591-\u05C7]")
+# e-mail addresses that are not a person: the reserved test domains (RFC 2606/6761) and the mail service's public test sender
+EMAIL_OK = re.compile(r"@(?:example\.(?:com|org|net)|[A-Za-z0-9.\-]+\.(?:example|test|invalid|localhost))$|^onboarding@resend\.dev$", re.I)
+
+def _scrub_names():
+    import scrub
+    return scrub.names()
+
+def _name_hits(text, names):
+    """Hits of the private names in `text` by the CI name check's rules (Hebrew with any nikud and prefix, Latin case-insensitive, allowlist)."""
+    names = [n for n in names if n]
+    return _KC.count_forms(text, [_NIKUD.sub("", n) for n in names if _HEB.search(n)], [n for n in names if not _HEB.search(n)])
+
+def verify_tree(root, names=None, personal=None, email=None):
     """Fails closed. -> list of problem lines `path: kind (count)`; never the matched text. No names configured = a problem too."""
     root = Path(root); problems = []
-    names = private_names() if names is None else [_fold(n) for n in names]
-    allowed = [_fold(a) for a in (allowed_identifiers() if allowed is None else allowed)]
+    names = _scrub_names() if names is None else names
+    names = [n.strip() for n in names if n and n.strip()]
     personal = personal_patterns() if personal is None else personal
     email = (email or neutral_email()).lower()
     if not names: problems.append("(names list): empty, cannot verify (set PRIVATE_NAMES or the private names file) (1)")
@@ -161,19 +168,13 @@ def verify_tree(root, names=None, allowed=None, personal=None, email=None):
         if any(fnmatch.fnmatch(rel, pat) or _under(rel, pat.rstrip("/")) for pat in personal):
             problems.append(f"{rel}: on the personal list (1)")
         if PLAYLOG_RE.search(rel): problems.append(f"{rel}: play-log pattern (1)")
-        for text, kind in ((rel, "name in path"),):
-            n = _name_hits(text, names, allowed)
-            if n: problems.append(f"{rel}: {kind} ({n})")
+        n = _name_hits(rel, names)
+        if n: problems.append(f"{rel}: name in path ({n})")
         data = (root / rel).read_bytes()
         if b"\0" in data[:4096]: continue                # binary: names and e-mails are looked for in text only
         text = data.decode("utf-8", "replace")
-        n = _name_hits(text, names, allowed)
+        n = _name_hits(text, names)
         if n: problems.append(f"{rel}: private name ({n})")
-        n = sum(1 for m in EMAIL_RE.findall(text) if m.lower() != email)
+        n = sum(1 for m in EMAIL_RE.findall(text) if m.lower() != email and not EMAIL_OK.search(m))
         if n: problems.append(f"{rel}: e-mail address other than the neutral author ({n})")
     return problems
-
-def _name_hits(text, names, allowed):
-    t = _fold(text)
-    for a in allowed: t = t.replace(a, " ")
-    return sum(t.count(n) for n in names if n)
