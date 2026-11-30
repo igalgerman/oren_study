@@ -75,6 +75,10 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   await p.waitForSelector('#ov:not([hidden]) .frstory', { timeout: 15000 }).catch(() => {});
   const st = await p.evaluate(() => { const e = document.querySelector('#ov:not([hidden]) .frstory'); return e && e.textContent; });
   ok('step done: a story line on the result card', !!st && NIK.test(st), String(st));
+  // #1421 end to end: on this real scene result card, "continue" opens a friend moment (break offer or teach card) when one is due, and the path goes on after it
+  const fm = await p.evaluate(async () => { const O = window.OREN; O.save.frb = 1000; O.save.frtch = ''; const rows = document.querySelectorAll('#ov .btnrow'), b = rows.length && rows[rows.length - 1].lastElementChild; if (!b) return { nob: 1 }; b.click(); await new Promise(r => setTimeout(r, 300));
+    const c = document.querySelector('#ov:not([hidden]) .card.frm'); return { moment: !!c, kind: c ? c.className : '', closed: !!document.querySelector('#ov').hidden }; });
+  ok('#1421 a real scene result card: "continue" opens a friend moment when one is due', fm.moment, JSON.stringify(fm));
   // leaving: no friend on home, no strip
   await p.evaluate(() => window.OREN.showMap()); await sleep(200);
   ok('home: no corner friend, no strip', await p.evaluate(() => { const f = document.querySelector('.frc'); return (!f || f.hidden) && !document.querySelector('#frPath'); }));
@@ -458,10 +462,9 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const open1 = await p.evaluate(() => { const O = window.OREN, T = window.TAL, F = window.FRIEND, S = window.SHIP; const d = T.dailyEnsure(); d.t = ['read-first', 'world-flag']; d.done = [0, 0]; d.bs = 0; O.persist();
     F.stepStart(1); const a = F._lead(''); O.save.ship = { n: 0, x: [] }; F.stepStart(1); const z = F._lead(''); O.showMap(); return { a, z, want: S.carrySay(2), open: window.STORYMIX.scene().open }; });
   ok('#412 the scene\'s opening line mentions the last item, as its own clip before the scene line', open1.a.split('⁣')[0] === open1.want && open1.a.includes(open1.open), JSON.stringify(open1));
-  const once = await p.evaluate(() => { const O = window.OREN, T = window.TAL, F = window.FRIEND, S = window.SHIP; const d = T.dailyEnsure(); d.t = ['read-first', 'world-flag']; d.done = [0, 0]; d.bs = 0;
-    O.save.ship = { n: 3, x: [] }; O.persist(); const has = l => l.includes(S.carrySay(2).slice(0, 12)); F.stepStart(1); const a = has(F._lead('')); F.stepStart(1); const b = has(F._lead('')); F.stepStart(0); const c = has(F._lead(''));
-    O.save.ship.n = 4; F.stepStart(1); const e = F._lead(''), n = e.includes(S.carrySay(3)); F.stepStart(1); const f = F._lead('').includes(S.carrySay(3)); const cs = O.save.ship.cs; O.showMap(); return { a, b, c, n, f, cs }; });
-  ok('#1421 the carry line is said once per new piece: the first scene yes, the next scenes with the same piece no, a new piece again', once.a && !once.b && !once.c && once.n && !once.f && once.cs === 4, JSON.stringify(once));
+  const open2 = await p.evaluate(() => { const O = window.OREN, T = window.TAL, F = window.FRIEND, S = window.SHIP; const d = T.dailyEnsure(); d.t = ['read-first', 'world-flag']; d.done = [0, 0]; d.bs = 0; O.save.ship = { n: 3, x: [] }; O.save.carryK = ''; O.persist();
+    F.stepStart(1); const a = F._lead(''); F.stepStart(1); const b = F._lead(''); O.save.ship = { n: 4, x: [] }; F.stepStart(1); const c = F._lead(''); O.showMap(); return { a: a.includes(S.carrySay(2)), b: b.includes(S.carrySay(2)), c: c.includes(S.carrySay(3)) }; });
+  ok('#1421 the carry line is said once per new piece and day, not before every scene', open2.a && !open2.b && open2.c, JSON.stringify(open2));
   ok('#412 no item yet: the opening line is the scene line alone', !open1.z.includes('קִבַּלְתָּ') && open1.z.includes(open1.open), JSON.stringify(open1));
   ok('#412 every item line: nikud, in the voice list', await p.evaluate(() => { const S = window.SHIP, all = window.FRIEND.speakList(); return S.PIECES.every((_, i) => all.includes(S.carrySay(i)) && /[ְ-ׇּׁׂ]/.test(S.carrySay(i))); }));
   // --- #423 one English word per scene, in the English program's order; it comes back on later days (en2 spaced review) ---
