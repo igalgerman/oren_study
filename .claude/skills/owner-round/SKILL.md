@@ -26,7 +26,7 @@ Say the count once ("5 items, first: ...") and start. No long list.
 - If AskUserQuestion is unavailable, ask the same single question as plain text with the recommended option first, and wait for his reply before the next item.
 
 ## 4. Record the answer (only this way)
-- Owner_q question: `python tools/runner/qwin.py chat-answer <key> "<answer>" --quote "<his exact words>"` (#803; only the inspector may run it). Telegram shows him a confirmation; he has 10 minutes to undo with `בטל`, `אשר` makes it final. Tell him that, and that the gate stays closed until the final marker (`python tools/runner/owner_q.py gate #n`).
+- Owner_q question: `python tools/runner/qwin.py chat-answer <key> "<answer>" --quote "<his exact words>"` (#803; only the inspector may run it). It counts at once; check with `python tools/runner/owner_q.py gate #n`.
 - NEVER write an `owner-answer` record, an `ANSWERED` line, "approved" or a reaction yourself. No session approves on his behalf (#608/#800); free comment text never counts.
 - A merge OK: only his own merge click or a gate answer. Never merge for him.
 - A manual step for him (secret, account, device): give at most 3 exact steps in Hebrew, then a check command that proves it is done without showing the value, e.g. `gh api repos/igalgerman/oren_study/actions/secrets/<NAME> --jq .name` (existence only). Run the check yourself after he says done.
@@ -35,6 +35,6 @@ Say the count once ("5 items, first: ...") and start. No long list.
 
 ## 5. Close the round
 - Answered: one line each (item, his answer, what it unlocks, link).
-- Still open: one line each with the link, and why (waiting for the Telegram `אשר`/undo window, not asked, he skipped it).
+- Still open: one line each with the link, and why (not asked, he skipped it).
 - Reminders: name the existing mechanism (the 2 h Telegram reminder of the open question). Say "no checkpoint exists" if none; never promise a manual check later.
 - Anything you can do now (unblock, rebase, file the follow-up issue) do it now.

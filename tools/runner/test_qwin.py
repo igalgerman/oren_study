@@ -396,7 +396,7 @@ print("ok qwin #696 alert is a notice, question has buttons")
 
 R.CFG["console_answers"] = False                                  # #971: the card safeguard is tested apart; here the Telegram-only #803 rules
 # #803 the third channel: the chat with the inspector. is_inspector (pure), chat-answer refusals, the bot record, the Telegram
-# confirmation with 10 min to undo, `אשר`, late `בטל`, Telegram off, a page answer that wins.
+# in force at once (#1360), late `בטל` = plain text, retry of a missing marker, a page answer that wins.
 INS = {"name": "inspector", "state": "live", "cwd": "C:/work/Oren_study", "foreground": {"argv": ["claude", "--remote-control", "oren-inspector"], "pid": 10}}
 other = {"name": "worker", "state": "live", "cwd": "C:/work/Oren_study/a", "foreground": {"argv": ["claude"], "pid": 20}}
 D = "C:/work/Oren_study"
@@ -495,59 +495,31 @@ QW._chain_info = real_ci
 for q in (None, "", "  ", "x" * 501): assert QW.chat_answer(key, "כן", q)[0] != 0 and not g3.calls
 assert QW.main(["chat-answer", key, "כן"]) != 0 and QW.main(["answer", key, "כן"]) == 2     # no --quote; the old `answer` CLI refuses
 assert not marked and not g3.calls
-# accepted: exactly one bot record per issue (asking issue + the gated one), redacted quote, no ANSWERED/relay/page stop
+# accepted: exactly one bot record + final marker per issue (asking issue + the gated one), redacted quote
 QW.R.SECRETS.append("SeCrEtToKeN"); killed0 = len(sp.killed)
 assert QW.chat_answer(key, "כן", "הוא אמר כן SeCrEtToKeN")[0] == 0
 for i in (61, 62):
-    assert len(BODY(i)) == 1 and "via=inspector-chat" in BODY(i)[0] and "הוא אמר כן ***" in BODY(i)[0] and "SeCrEtToKeN" not in BODY(i)[0], BODY(i)
+    assert len(BODY(i)) == 2 and "via=inspector-chat" in BODY(i)[0] and "הוא אמר כן ***" in BODY(i)[0] and "SeCrEtToKeN" not in BODY(i)[0], BODY(i)   # record + final marker (#1360)
     assert OQ.record_answer(BODY(i)[0]) is None                                              # never an old-style answer record
-assert not marked and not [s for s in h7.sent if "OWNER ANSWERED" in s[1]] and len(sp.killed) == killed0
-# the tick confirms it once, as a reply to the question's Telegram message, with the quote
-tgq = QW.load()[key]["tg"]; QW.tick(h7.ts(), now=t0 + 60)
-assert len(conf()) == 1 and conf()[0]["reply_to_message_id"] == tgq and "הוא אמר כן" in conf()[0]["text"] and 'בטל' in conf()[0]["text"], sent()
-QW.tick(h7.ts(), now=t0 + 120); assert len(conf()) == 1                                      # once
-assert not marked and not any("final" in b for b in BODY(61))                                # the gate stays closed in the window
-# 10 minutes without undo: final marker (both issues), ANSWERED, relay, ✓
-QW.tick(h7.ts(), now=t0 + 60 + 599); assert not marked
-QW.tick(h7.ts(), now=t0 + 60 + 600)
+# #1360: in force at once: final marker on both issues, ANSWERED, relay, page stopped, ✓ - no waiting period, no undo, no Telegram confirmation
 assert all(any(f"owner-answer-final:{key}" in b for b in BODY(i)) for i in (61, 62)), BODY(62)
 assert marked == [(key, "כן")] and [s for s in h7.sent if "OWNER ANSWERED" in s[1]] and len(sp.killed) > killed0, (marked, h7.sent)
-assert [p for p in sent() if p["text"] == "✓ נכנסה לתוקף"], sent()
+assert [p for p in sent() if p["text"] == "✓ נכנסה לתוקף"] and not conf(), sent()
 assert not any("OWNER ANSWER (question window" in b for i in (61, 62) for b in BODY(i))      # no second record: the chat record + final marker are it
-# a late בטל (a Reply to the confirmation) -> too late
-mid = QW.load_chat()[key]["mid"]; upd(101, "בטל", reply=mid); QW.tick(h7.ts(), now=t0 + 800)
-assert any(p["text"].startswith("מאוחר מדי") for p in sent()) and not any("undo" in b for b in BODY(61)), sent()
-# a Reply בטל inside the window: undo record, no final marker, the question stays open
-key, t0 = scenario(); QW.chat_answer(key, "לא", "לא")
-QW.tick(h7.ts(), now=t0 + 60); mid = QW.load_chat()[key]["mid"]; upd(102, "בטל", reply=mid)
-QW.tick(h7.ts(), now=t0 + 120)
-assert all(any(f"owner-answer-undo:{key}" in b for b in BODY(i)) for i in (61, 62)) and any(p["text"].startswith("בוטל") for p in sent())
-QW.tick(h7.ts(), now=t0 + 900); assert not marked and not any("final" in b for b in BODY(61)) and QW.load()[key].get("answered") is None
-# a plain בטל while one chat answer is pending
-key, t0 = scenario(); QW.chat_answer(key, "לא", "לא"); QW.tick(h7.ts(), now=t0 + 60)
-upd(103, "בטל", date=t0 + 70); QW.tick(h7.ts(), now=t0 + 120); QW.tick(h7.ts(), now=t0 + 900)
-assert any(f"owner-answer-undo:{key}" in b for b in BODY(61)) and not marked and not any("final" in b for b in BODY(61))
-# `אשר` = in force at once
-key, t0 = scenario(); QW.chat_answer(key, "כן", "כן"); QW.tick(h7.ts(), now=t0 + 60); mid = QW.load_chat()[key]["mid"]
-upd(104, "אשר", reply=mid); QW.tick(h7.ts(), now=t0 + 120)
-assert marked == [(key, "כן")] and any(f"owner-answer-final:{key}" in b for b in BODY(61)), marked
-# Telegram off / failing: no confirmation, no final marker, ONE alarm after 10 minutes to the inspector and the orchestrator
-key, t0 = scenario(); QW.chat_answer(key, "כן", "כן"); FakeTG.down[0] = True; FakeTG.calls.clear()
-QW.tick(h7.ts(), now=t0 + 60); QW.tick(h7.ts(), now=t0 + 400); assert not [s for s in h7.sent if "not confirmed" in s[1]]
-QW.tick(h7.ts(), now=t0 + 700); QW.tick(h7.ts(), now=t0 + 760); QW.tick(h7.ts(), now=t0 + 5000)
-assert sorted(s[0] for s in h7.sent if "not confirmed" in s[1]) == ["inspector", "orchestrator"], h7.sent
-assert not marked and not any("final" in b for b in BODY(61)); FakeTG.down[0] = False
-# a page answer inside the window wins: the chat record never comes into force
-key, t0 = scenario(); QW.chat_answer(key, "כן", "כן"); QW.tick(h7.ts(), now=t0 + 60)
-(QW.DIR / f"{key}.answers.json").write_text(json.dumps({"answers": {"a": "לא"}}, ensure_ascii=False), encoding="utf-8")
+n_final = sum(f"owner-answer-final:{key}" in b for b in BODY(61)); QW.tick(h7.ts(), now=t0 + 60); QW.tick(h7.ts(), now=t0 + 900)
+assert sum(f"owner-answer-final:{key}" in b for b in BODY(61)) == n_final == 1 and marked == [(key, "כן")], "the tick adds nothing"
+# a late `בטל` is just a plain message: no undo record, the answer stays
+upd(101, "בטל"); QW.tick(h7.ts(), now=t0 + 1000)
+assert not any("undo" in b for i in (61, 62) for b in BODY(i)) and marked == [(key, "כן")]
+# a recorded chat answer whose final marker could not be written is finished by the tick (retry)
+key, t0 = scenario(); _real_fin = QW.finalize; QW.finalize = lambda *a, **k: None
+QW.chat_answer(key, "כן", "כן"); QW.finalize = _real_fin
+assert not marked and not any("final" in b for b in BODY(61)); QW.tick(h7.ts(), now=t0 + 5)
+assert marked == [(key, "כן")] and any(f"owner-answer-final:{key}" in b for b in BODY(61))
+# a page answer wins when it came first: the question is answered, a chat answer for it is refused (no open question)
+key, t0 = scenario(); (QW.DIR / f"{key}.answers.json").write_text(json.dumps({"answers": {"a": "לא"}}, ensure_ascii=False), encoding="utf-8")
 QW.tick(h7.ts(), now=t0 + 120); assert marked == [(key, "לא")], marked
-opened.clear(); QW.tick(h7.ts(), now=t0 + 180); QW.tick(h7.ts(), now=t0 + 1000)
-assert marked == [(key, "לא")] and not any("final" in b for b in BODY(61)), (marked, BODY(61))
-# a Telegram answer inside the window wins too
-key, t0 = scenario(); QW.chat_answer(key, "כן", "כן"); QW.tick(h7.ts(), now=t0 + 60)
-upd(105, "2", reply=QW.load()[key]["tg"]); QW.tick(h7.ts(), now=t0 + 120)
-assert marked == [(key, "לא")], marked
-opened.clear(); QW.tick(h7.ts(), now=t0 + 1000); assert marked == [(key, "לא")] and not any("final" in b for b in BODY(61))
+opened.clear(); assert QW.chat_answer(key, "כן", "כן")[0] != 0 and marked == [(key, "לא")] and not any("final" in b for b in BODY(61))
 srv3.shutdown(); TG.ENV = tmp / "no-telegram.env"
 print("ok qwin #803 inspector chat channel")
 
@@ -677,7 +649,7 @@ net.fail = False; net.calls.clear(); assert CM.tick(now=2001, answers=False) is 
 assert any(c[3] and c[3].get("key") == "cccccccccccc" for c in net.calls)
 print("ok qwin console mirror")
 
-# ---------- #971: console sync (chat-card answer closes everywhere, one alarm) and the undo safeguard on the card ----------
+# ---------- #971: console sync (chat-card answer closes everywhere, one alarm) and the chat answer at once ----------
 QW.answer = REAL_ANSWER; QW.log = lambda m: None
 marked = []; OQ.mark_answered = lambda key, answer="", gh=None: (marked.append((key, answer)), True)[1]   # the #894 section re-defined it
 scenario.__globals__['marked'] = marked
@@ -710,43 +682,15 @@ assert OQ.gate(62, g3.c[62], [qc]) == ["כן"] and OQ.gate(61, g3.c[61], [qc]) =
 key, t0 = scenario(); FakeTG.calls.clear(); QW.answer(key, "לא")
 assert [p for p in sent() if p["text"].startswith("✓ נענתה במחשב")] and not [c for c in FakeTG.calls if c[1] == "editMessageText"]
 
-# b) safeguard (console_answers = true): a chat answer comes into force only when the card showed it and 10 min passed without undo
+# b) #1360: a chat answer is in force at once whatever console_answers says (no card, no console.json, no waiting period)
 R.CFG["console_answers"] = True
-# #1221: console_answers = true and no usable console.json -> ONE alarm at once, naming the file and the page that still works
 _conf_json = CM.CONF.read_text(); CM.CONF.unlink()
-key, t0 = scenario(); QW.chat_answer(key, "כן", "כן"); QW.tick(h7.ts(), now=t0 + 60); QW.tick(h7.ts(), now=t0 + 70)
-_nc = [s for s in h7.sent if "console.json" in s[1]]
-assert sorted(s[0] for s in _nc) == ["inspector", "orchestrator"], h7.sent
-assert all("question page" in s[1] for s in _nc) and not marked, "alarm names the way that works; no force"
-CM.CONF.write_text(_conf_json)
-key, t0 = scenario(); QW.chat_answer(key, "כן", "הוא אמר כן"); QW.tick(h7.ts(), now=t0 + 60)
-QW.tick(h7.ts(), now=t0 + 60 + 700); QW.tick(h7.ts(), now=t0 + 5000)
-assert not marked and not any("final" in b for b in BODY(61)), "the card never showed it: never in force"
-assert sorted(s[0] for s in h7.sent if "not shown on the card" in s[1]) == ["inspector", "orchestrator"], h7.sent    # ONE alarm
-mid = QW.load_chat()[key]["mid"]; upd(201, "אשר", reply=mid); QW.tick(h7.ts(), now=t0 + 5100)
-assert not marked and not any("final" in b for b in BODY(61)), "אשר in Telegram does not bypass the card"
-assert QW.chat_decide(key, "approve") is False and not marked, "approve without the card is refused"
-assert QW.chat_card_shown("nokey000000", t0) is False
-assert QW.chat_card_shown(key, t0 + 6000) is True
-QW.tick(h7.ts(), now=t0 + 6000 + 599); assert not marked
-QW.tick(h7.ts(), now=t0 + 6000 + 600)
+key, t0 = scenario(); QW.chat_answer(key, "כן", "הוא אמר כן")
 assert marked == [(key, "כן")] and all(any(f"owner-answer-final:{key}" in b for b in BODY(i)) for i in (61, 62)), (marked, BODY(61))
-# undo from the card: undo record on both issues, never in force
-key, t0 = scenario(); QW.chat_answer(key, "לא", "לא"); QW.tick(h7.ts(), now=t0 + 60); QW.chat_card_shown(key, t0 + 70)
-assert QW.chat_decide(key, "undo") is True and QW.chat_decide(key, "undo") is True
-assert all(any(f"owner-answer-undo:{key}" in b for b in BODY(i)) for i in (61, 62)) and sum(f"owner-answer-undo:{key}" in b for b in BODY(61)) == 1
-QW.tick(h7.ts(), now=t0 + 70 + 900); assert not marked and not any("final" in b for b in BODY(61)) and QW.load()[key].get("answered") is None
-# אשר from the card (card shown): in force at once
-key, t0 = scenario(); QW.chat_answer(key, "כן", "כן"); QW.tick(h7.ts(), now=t0 + 60); QW.chat_card_shown(key, t0 + 70)
-assert QW.chat_decide(key, "approve") is True and marked == [(key, "כן")] and any(f"owner-answer-final:{key}" in b for b in BODY(61))
-assert QW.chat_decide(key, "undo") is True and not any("undo" in b for b in BODY(61)), "too late: already in force"
-# console_answers = false: the way back, the Telegram-only rules of #803 (no card needed)
-R.CFG["console_answers"] = False
-key, t0 = scenario(); QW.chat_answer(key, "כן", "כן"); QW.tick(h7.ts(), now=t0 + 60); QW.tick(h7.ts(), now=t0 + 60 + 600)
-assert marked == [(key, "כן")], marked
-R.CFG["console_answers"] = True
+assert not [s for s in h7.sent if "console.json" in s[1] or "not shown on the card" in s[1]], h7.sent
+CM.CONF.write_text(_conf_json)
 
-# c) the mirror carries the pending chat answer to the card (scrubbed), pulls the owner's undo / אשר, retries on failure
+# c) the mirror no longer carries chat answers to the card (nothing pending, nothing pulled back); the question text is still scrubbed
 class FakeNet2:
     def __init__(self): self.calls, self.fail, self.prows, self.rows = [], False, [], []
     def __call__(self, method, url, key, body=None):
@@ -756,30 +700,10 @@ class FakeNet2:
         return 200, {"ok": True}
     posts = lambda self, path: [c for c in self.calls if c[0] == "POST" and c[1] == path]
 net2 = FakeNet2(); CM.http = net2; CM.STATE = tmp / "cm971.json"; CM.CONF.write_text(json.dumps({"url": "https://c.test", "push_key": "pk", "read_key": "rk"}))
-key, t0 = scenario(); QW.chat_answer(key, "כן", "Zorvak אמר כן"); QW.tick(h7.ts(), now=t0 + 60)
-opened[0]["text"] = "Zorvak רוצה? 1) כן 2) לא"
-net2.fail = True; assert CM.tick(now=t0 + 100, answers=True) is True and "card" not in QW.load_chat()[key], "no card, not in force"
-net2.fail = False; net2.calls.clear(); assert CM.tick(now=t0 + 110, answers=True) is False
-pp = net2.posts("/api/console/pending"); assert len(pp) == 1, net2.calls
-b = pp[0][3]; assert pp[0][2] == "pk" and b["repo"] == R.REPO and b["key"] == key and b["answer"] == "כן" and b["quote"] == "the kid אמר כן", b
-assert b["until"] == (t0 + 110 + QW.CHAT_WINDOW_S) * 1000 and b["state"] == "pending" and "Zorvak" not in json.dumps(b, ensure_ascii=False), b
-assert QW.load_chat()[key]["card"] == t0 + 110
-assert "Zorvak" not in json.dumps(net2.posts("/api/console/question")[0][3], ensure_ascii=False)         # the question text is scrubbed too
-net2.calls.clear(); CM.tick(now=t0 + 120, answers=True); assert not net2.posts("/api/console/pending"), "pushed once"
-# the owner taps בטל on the card: pulled once -> undo records, the card row is cleared (state undone)
-net2.prows = [{"repo": R.REPO, "key": key, "decision": "undo"}]; net2.calls.clear(); CM.tick(now=t0 + 130, answers=True)
-assert all(any(f"owner-answer-undo:{key}" in b for b in BODY(i)) for i in (61, 62)), BODY(61)
-assert [c[3]["state"] for c in net2.posts("/api/console/pending")] == ["undone"], net2.calls
-net2.calls.clear(); CM.tick(now=t0 + 140, answers=True); assert not net2.posts("/api/console/pending") and sum(f"owner-answer-undo:{key}" in b for b in BODY(61)) == 1
-# אשר on the card: in force at once, the card row is cleared (state final)
-key, t0 = scenario(); QW.chat_answer(key, "כן", "כן"); QW.tick(h7.ts(), now=t0 + 60); CM.STATE = tmp / "cm971c.json"
-net2.prows = []; CM.tick(now=t0 + 100, answers=True); net2.prows = [{"repo": R.REPO, "key": key, "decision": "approve"}]; net2.calls.clear()
-CM.tick(now=t0 + 130, answers=True)
-assert marked == [(key, "כן")] and [c[3]["state"] for c in net2.posts("/api/console/pending")] == ["final"], (marked, net2.calls)
-# a decision from another repo is ignored; a decision for an answer that is not pending is ignored
-key, t0 = scenario(); QW.chat_answer(key, "לא", "לא"); QW.tick(h7.ts(), now=t0 + 60); CM.STATE = tmp / "cm971d.json"; net2.prows = []
-CM.tick(now=t0 + 100, answers=True); net2.prows = [{"repo": "x/other", "key": key, "decision": "approve"}, {"repo": R.REPO, "key": "ffffffffffff", "decision": "approve"}]
-CM.tick(now=t0 + 130, answers=True); assert not marked and not any("final" in b for b in BODY(61)), marked
+key, t0 = scenario(); QW.chat_answer(key, "כן", "Zorvak אמר כן")
+opened[0]["text"] = "Zorvak רוצה? 1) כן 2) לא"; net2.calls.clear(); assert CM.tick(now=t0 + 110, answers=True) is False
+assert not net2.posts("/api/console/pending") and not [c for c in net2.calls if "/pending" in c[1]], net2.calls
+assert "Zorvak" not in json.dumps(net2.posts("/api/console/question")[0][3], ensure_ascii=False)         # the question text is scrubbed
 # the push is refused without a names list (#876): nothing is sent, the tick fails
 net2.prows = []; del os.environ["PRIVATE_NAMES"]; net2.calls.clear(); CM.STATE = tmp / "cm971e.json"
 assert CM.tick(now=t0 + 200, answers=True) is True and not [c for c in net2.calls if c[0] == "POST"], net2.calls
@@ -798,10 +722,10 @@ net2.fail = False; assert CM.tick(now=16000, answers=True) is False
 net2.fail = True; CM.tick(now=16100, answers=True); CM.tick(now=16000 + 1800, answers=True)
 assert len([s for s in h7.sent if s[0] == "orchestrator" and "console" in s[1].lower()]) == 2, h7.sent
 srv4.shutdown(); TG.ENV = tmp / "no-telegram.env"; R.CFG["console_answers"] = False
-print("ok qwin #971 console sync + undo safeguard")
+print("ok qwin #971 console sync + chat answer at once")
 
 # ---------- #1299: a chat OK on a merge-OK question comes into force and opens the gate for that PR head ----------
-# Real path: merge-ok question open (card only, no watchdog entry) -> qwin.chat_answer (inspector) -> card shows it -> 10 min -> final marker
+# Real path: merge-ok question open (card only, no watchdog entry) -> qwin.chat_answer (inspector) -> final marker at once (#1360)
 # -> owner_q.gate -> merge_ok.gate_state. Records are never hand-built.
 import merge_ok as MOK
 HEAD1, HEAD2 = "a" * 40, "b" * 40
@@ -827,54 +751,51 @@ def mo_gate(head, key_head=HEAD1, comments=None):
     qcs = [{"body": OQ.body(mo_question(h)[0], "#61", mo_question(h)[1], gates=(61, 62)), "author": {"login": "igalgerman"}, "reactionGroups": []} for h in (HEAD1, HEAD2)]   # the current scenario's questions
     ics = comments or g3.c
     return MOK.gate_state(7, head, [61, 62], read=lambda n: (ics.get(n, []), qcs))
-for cr in (False, True):                                  # a merge-ok chat answer needs the card whatever console_answers says
+for cr in (False, True):                                  # #1360: in force at once, whatever console_answers says
     R.CFG["console_answers"] = cr
-    # 1) a chat OK is recorded, shown on the card, in force 10 min after the card showed it: the gate opens for the head, not for another
-    key, t0 = mo_scenario(); assert (QW.load() == {} or key not in QW.load()) == cr, "merge-ok stays card only while the console answers (#1301: with answers off the PC page exists, nothing else)"
+    # 1) a chat OK opens the gate for exactly that head at once (no card, no waiting), not for another
+    key, t0 = mo_scenario()
+    assert mo_gate(HEAD1) == "closed", "before the answer: closed"
     assert QW.chat_answer(key, MOK.OK, "כן, תמזג")[0] == 0
-    assert mo_gate(HEAD1) == "closed", "recorded but pending: the gate is closed"
-    QW.tick(h7.ts(), now=t0 + 60); assert QW.load_chat()[key]["answer"] == MOK.OK, "the chat pass sees a merge-ok question"
-    assert not marked and mo_gate(HEAD1) == "closed" and not sent(), "no card yet: not in force, no Telegram for a merge-ok item"
-    assert QW.chat_card_shown(key, t0 + 70) is True
-    QW.tick(h7.ts(), now=t0 + 70 + 599); assert not marked and mo_gate(HEAD1) == "closed", "10 min not over"
-    QW.tick(h7.ts(), now=t0 + 70 + 600)
     assert marked == [(key, MOK.OK)] and all(any(f"owner-answer-final:{key}" in b for b in BODY(i)) for i in (61, 62)), (marked, BODY(61))
-    assert mo_gate(HEAD1) == "open", "a chat OK in force opens the gate for every issue of the PR head"
+    assert mo_gate(HEAD1) == "open", "a chat OK in force at once opens the gate for every issue of the PR head"
     assert mo_gate(HEAD2) == "closed", "an older/newer head is a different question: closed"
     assert OQ.main(["gate", "61"]) in (0, 1)              # CLI path still runs
-# 2) the 'not now' option comes into force but never opens the gate
+# 2) the 'not now' option is recorded but never opens the gate
 key, t0 = mo_scenario(); assert QW.chat_answer(key, MOK.LATER, "לא עכשיו")[0] == 0
-QW.tick(h7.ts(), now=t0 + 60); QW.chat_card_shown(key, t0 + 70); QW.tick(h7.ts(), now=t0 + 700)
 assert marked == [(key, MOK.LATER)] and mo_gate(HEAD1) == "closed"
-# 3) undone on the card: never in force, gate closed; approve tap = in force at once
-key, t0 = mo_scenario(); QW.chat_answer(key, MOK.OK, "כן"); QW.tick(h7.ts(), now=t0 + 60); QW.chat_card_shown(key, t0 + 70)
-assert QW.chat_decide(key, "undo") is True and mo_gate(HEAD1) == "closed"
-QW.tick(h7.ts(), now=t0 + 5000); assert not marked and mo_gate(HEAD1) == "closed"
-key, t0 = mo_scenario(); QW.chat_answer(key, MOK.OK, "כן"); QW.tick(h7.ts(), now=t0 + 60); QW.chat_card_shown(key, t0 + 70)
-assert QW.chat_decide(key, "approve") is True and mo_gate(HEAD1) == "open" and marked == [(key, MOK.OK)]
-# 4) a record not written by the App bot never opens it (the same comments, authored by the owner login)
+# 3) a record not written by the App bot never opens it (the same comments, authored by the owner login)
+key, t0 = mo_scenario(); QW.chat_answer(key, MOK.OK, "כן")
 forged = {n: [{**c, "author": {"login": "igalgerman"}} for c in g3.c[n]] for n in (61, 62)}
 assert mo_gate(HEAD1, comments=forged) == "closed", "records not written by the App bot"
-# 5) chat-answer for a merge-ok question accepts only the two option strings; anything else is refused naming both, nothing is written
+# a plain comment (any author) that says OK, or an agent's own text, is never an answer
+plain = {n: [{"body": MOK.OK, "author": {"login": a}, "reactionGroups": []} for a in ("igalgerman", "oren-study-bot")] for n in (61, 62)}
+assert mo_gate(HEAD1, comments=plain) == "closed", "free comment text never counts"
+# 4) chat-answer for a merge-ok question accepts only the two option strings; anything else is refused naming both, nothing is written
 key, t0 = mo_scenario()
 for bad in ("כן", "מאשר", "approved", MOK.OK + " ", "1", "מאשר מיזוג, אבל רק אחרי X"):
     g3.calls.clear(); rc, msg = QW.chat_answer(key, bad, "הוא אמר כן")
     if bad == MOK.OK + " ": assert rc == 0, "surrounding whitespace is trimmed to the exact option"; g3.c.clear(); continue
     assert rc != 0 and MOK.OK in msg and MOK.LATER in msg and not g3.calls and not g3.c, (bad, rc, msg)
-assert QW.chat_answer(key, MOK.LATER, "q")[0] == 0 and any("owner-answer:" in b and f"{MOK.LATER}" in b for b in BODY(61))
+key, t0 = mo_scenario(); assert QW.chat_answer(key, MOK.LATER, "q")[0] == 0 and any("owner-answer:" in b and f"{MOK.LATER}" in b for b in BODY(61))
 # a normal (non merge-ok) question still takes free text
 key, t0 = scenario(); assert QW.chat_answer(key, "בכל זאת כך", "q")[0] == 0
-# 6) card not available: the answer never comes into force (no console.json, or a card that never showed it)
-key, t0 = mo_scenario(); QW.chat_answer(key, MOK.OK, "כן")
-_cj = CM.CONF.read_text(); CM.CONF.unlink()
-QW.tick(h7.ts(), now=t0 + 60); QW.tick(h7.ts(), now=t0 + 9000)
-assert not marked and mo_gate(HEAD1) == "closed" and sorted(s[0] for s in h7.sent if "console.json" in s[1]) == ["inspector", "orchestrator"], h7.sent
-CM.CONF.write_text(_cj)
-key, t0 = mo_scenario(); QW.chat_answer(key, MOK.OK, "כן"); R.CFG["console_answers"] = False
-QW.tick(h7.ts(), now=t0 + 60); QW.tick(h7.ts(), now=t0 + 9000)
-assert not marked and mo_gate(HEAD1) == "closed" and any("not shown on the card" in s[1] for s in h7.sent), "an agent alone never opens the gate"
-# 7) Telegram `אשר` / `בטל` cannot stand in for the card on a merge-ok answer
-upd(301, "אשר"); QW.tick(h7.ts(), now=t0 + 9100); assert not marked and mo_gate(HEAD1) == "closed"
+# 5) a chat answer for a question that is not open (another head's, or one answered elsewhere) is refused: exact question only
+key, t0 = mo_scenario(); opened.clear(); g3.calls.clear()
+assert QW.chat_answer(key, MOK.OK, "כן")[0] != 0 and not g3.calls and mo_gate(HEAD1) == "closed"
+# 6) #1360 review: an answer the owner undid before #1360 stays undone; a new chat answer after it relays its own words
+bot = lambda b: {"body": b, "author": {"login": "oren-study-bot"}, "reactionGroups": []}
+for legacy in ("marker", "local"):                        # the undo on the issues (bot marker), or only in the local qwin_chat.json entry
+    key, t0 = mo_scenario()
+    for n in (61, 62):
+        g3.c.setdefault(n, []).append(bot(OQ.chat_answer_body(key, MOK.LATER, "לא עכשיו")))
+        if legacy == "marker": g3.c[n].append(bot(f"<!-- owner-answer-undo:{key} -->"))
+        OQ.touch(n)                                       # our own write: the 60 s comment cache must not hide it (#912)
+    if legacy == "local": QW.save_chat({key: {"answer": MOK.LATER, "quote": "לא עכשיו", "seen": t0, "name": "question-61", "issue": 61, "gates": [61, 62], "merge_ok": True, "undo": True}})
+    QW.tick(h7.ts(), now=t0 + 60); QW.tick(h7.ts(), now=t0 + 900)
+    assert not marked and not any("owner-answer-final" in b for i in (61, 62) for b in BODY(i)) and mo_gate(HEAD1) == "closed", (legacy, marked, BODY(61))
+    assert QW.chat_answer(key, MOK.OK, "כן, תמזג")[0] == 0
+    assert marked == [(key, MOK.OK)] and mo_gate(HEAD1) == "open" and QW.load_chat()[key]["answer"] == MOK.OK, (legacy, marked)
 R.CFG["console_answers"] = False
 print("ok qwin #1299 merge-ok chat answer")
 
@@ -938,13 +859,9 @@ R.CFG["console_answers"] = True; assert CM.tick(now=t0 + 100, answers=True) is F
 QW.tick(h7.ts(), now=t0 + 160); QW.tick(h7.ts(), now=t0 + 5000)
 assert asked() == [key] and len(opened) == 1 and not [c for c in g3.calls if "issue" in c and "comment" in c], (asked(), g3.calls)
 no_channels(key)
-# 4) a chat answer still never comes into force without the card, also with the page open (console.json missing, then answers off)
+# 4) a chat answer (inspector) is in force at once also with the page open: for exactly that head, nothing else
 key, t0 = mo4(); case_noconf(key, t0); QW.tick(h7.ts(), now=t0 + 60); assert QW.chat_answer(key, MOK.OK, "כן")[0] == 0
-QW.tick(h7.ts(), now=t0 + 70); QW.tick(h7.ts(), now=t0 + 9000)
-assert not marked and mo_gate(HEAD1) == "closed" and not [b for i in (61, 62) for b in BODY(i) if "owner-answer-final" in b], "no card: never in force"
-key, t0 = mo4(); case_off(key, t0); QW.tick(h7.ts(), now=t0 + 60); QW.chat_answer(key, MOK.OK, "כן")
-QW.tick(h7.ts(), now=t0 + 70); upd(401, "אשר"); QW.tick(h7.ts(), now=t0 + 9000)
-assert not marked and mo_gate(HEAD1) == "closed", "Telegram אשר never stands in for the card"
+assert marked == [(key, MOK.OK)] and mo_gate(HEAD1) == "open" and mo_gate(HEAD2) == "closed"
 # a normal (non merge-ok) question keeps its page + Telegram + free answer (unchanged)
 key, t0 = scenario(); assert QW.load()[key]["pid"] and QW.load()[key].get("tg") and json.loads((QW.DIR / f"{key}.json").read_text(encoding="utf-8"))["questions"][0]["other"] is True
 srv5.shutdown(); TG.ENV = tmp / "no-telegram.env"; R.CFG["console_answers"] = False; CM.CONF.write_text(CONF_OK)

@@ -294,7 +294,7 @@ assert OQ.open_questions([{"body": posts(g6)[-1]["body"], "url": "u"}])[0]["text
 OQ.TRANSLATE = None; OQ.TR_TIMEOUT_S = 15
 print("ok owner_q #699 translation bounded, Hebrew fallback")
 
-# #803 inspector-chat answers: CLOSED without the bot's final marker, OPEN with it, CLOSED again with an undo, CLOSED when not the App bot
+# #803 inspector-chat answers: CLOSED without the bot's final marker, OPEN with it, CLOSED when not the App bot
 CK = QK
 qcs = [{"body": OQ.body(QK, "remote-64", "QUESTION: design ok?"), "reactionGroups": []}, {"body": OQ.body("1" * 12, "remote-65", "QUESTION: other?"), "reactionGroups": []}]
 qcs2 = [qcs[0]]
@@ -305,13 +305,15 @@ und = {"body": f"<!-- owner-answer-undo:{CK} -->", "author": {"login": "oren-stu
 as_owner = lambda c: {**c, "author": {"login": "igalgerman"}}
 assert OQ.gate(64, [rec], qcs) == [], "chat record without the final marker = CLOSED"
 assert OQ.gate(64, [rec, fin], qcs) == ["כן (inspector chat)"], "with the final marker = OPEN"
-assert OQ.gate(64, [rec, fin, und], qcs) == [] and OQ.gate(64, [rec, und, fin], qcs) == [], "with an undo record = CLOSED"
+assert OQ.gate(64, [und, rec, fin], qcs) == ["כן (inspector chat)"], "an old undo record means nothing any more (#1360)"
 assert OQ.gate(64, [as_owner(rec), fin], qcs) == [] and OQ.gate(64, [rec, as_owner(fin)], qcs) == [], "not written by the App bot = CLOSED (#800)"
 assert OQ.gate(64, [{**rec, "author": {"login": "someone"}}, fin], qcs) == []
 assert OQ.gate(64, [fin], qcs) == [], "a final marker alone is nothing"
 assert OQ.gate(65, [rec, fin], qcs) == [], "a record for another issue's question does not count"
-assert OQ.merge_state(64, [rec], qcs2) == "closed" and OQ.merge_state(64, [rec, fin], qcs2) == "open" and OQ.merge_state(64, [rec, fin, und], qcs2) == "closed"
+assert OQ.merge_state(64, [rec], qcs2) == "closed" and OQ.merge_state(64, [rec, fin], qcs2) == "open" and OQ.merge_state(64, [rec, fin, und], qcs2) == "open"
 assert OQ.record_answer(rec["body"]) is None, "the old record pattern never matches a chat record"
+assert OQ.chat_states([rec, und])[CK]["undo"] and not OQ.chat_states([rec, und, rec])[CK]["undo"] and not OQ.chat_states([und, rec])[CK]["undo"], "#1360: a legacy undo counts only after the last record"
+assert not OQ.chat_states([rec, as_owner(und)])[CK]["undo"], "an undo marker not written by the App bot is nothing"
 print("ok owner_q #803 inspector chat gate")
 
 # #872: a record with `via` is still the same owner-answer record: the gate does not change

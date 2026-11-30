@@ -34,7 +34,7 @@ CACHE = R.RUNS / "owner_q_comments.json"
 ANSWER_RE = re.compile(r"<!-- owner-answer:([0-9a-f]{12}) -->")   # #608: the record qwin.answer writes on the asking issue
 CHAT_RE = re.compile(r"<!-- owner-answer:([0-9a-f]{12}) via=inspector-chat -->")   # #803: the chat answer record (never matches ANSWER_RE)
 FINAL_RE = re.compile(r"<!-- owner-answer-final:([0-9a-f]{12}) -->")              # #803: written by the watchdog when the chat answer is in force
-UNDO_RE = re.compile(r"<!-- owner-answer-undo:([0-9a-f]{12}) -->")                # #803: the owner's undo (Telegram)
+UNDO_RE = re.compile(r"<!-- owner-answer-undo:([0-9a-f]{12}) -->")                # #803: an undo from before #1360; read only, so an undone answer stays undone
 CHAT_STATE = R.RUNS / "qwin_chat.json"                                             # #803: Telegram confirmation state (qwin.py)
 GATES_RE = re.compile(r"<!-- gates: ([#\d ,]+) -->")   # #630: the issues this question gates (any window)
 ARCH_REACT_RE = re.compile(r"<!-- archived-reaction:(\S+) -->")   # #912: written by archive() when the owner had reacted to the moved question
@@ -140,13 +140,14 @@ def chat_record(body):
     return m[1], a[2].strip(), (a[3] or "").strip()
 
 def chat_states(issue_comments):
-    """Pure (#803): {key: {'answer', 'final', 'undo'}} of the bot-written chat records, markers and undo records on one issue."""
-    out = {}
+    """Pure (#803): {key: {'answer', 'final', 'undo'}} of the bot-written chat records and final markers on one issue, oldest first.
+    #1360: 'undo' = a legacy undo marker after the key's last chat record (a newer record clears it)."""
+    out, blank = {}, lambda: {"answer": "", "quote": "", "final": False, "undo": False}
     for c in trust.bots(issue_comments):
         b = c.get("body") or ""; r = chat_record(b)
-        if r: out.setdefault(r[0], {"answer": r[1], "quote": r[2], "final": False, "undo": False}).update(answer=r[1], quote=r[2])
-        for rx, f in ((FINAL_RE, "final"), (UNDO_RE, "undo")):
-            for k in rx.findall(b): out.setdefault(k, {"answer": "", "final": False, "undo": False})[f] = True
+        if r: out.setdefault(r[0], blank()).update(answer=r[1], quote=r[2], undo=False)
+        for k in FINAL_RE.findall(b): out.setdefault(k, blank())["final"] = True
+        for k in UNDO_RE.findall(b): out.setdefault(k, blank())["undo"] = True
     return {k: v for k, v in out.items() if v["answer"]}
 
 def record_answer(body):
@@ -168,8 +169,8 @@ def gate(n, issue_comments, question_comments):
         if not trust.answer_ok(c): continue
         r = record_answer(c.get("body"))
         if r and r[0] in keys: out.append(r[1])
-    for k, v in chat_states(issue_comments).items():   # #803: a chat answer counts only with the bot's final marker and no undo
-        if k in keys and v["final"] and not v["undo"]: out.append(f"{v['answer']} (inspector chat)")
+    for k, v in chat_states(issue_comments).items():   # #803/#1360: a chat answer counts with the bot's final marker (written at once, no undo wait)
+        if k in keys and v["final"]: out.append(f"{v['answer']} (inspector chat)")
     for c in keys.values():
         if trust.is_bot(c) and (m := ARCH_REACT_RE.search(c.get("body") or "")): out.append(f"reaction {m[1]}")   # #912: the owner's reaction, copied when the question moved to an archive issue
         out += [f"reaction {g.get('content', '')}" for g in c.get("reactionGroups") or [] if trust.OWNER in {u.get('login') for u in (g.get('users') or {}).get('nodes') or []}]   # #800: owner login only
@@ -616,11 +617,6 @@ def main(argv):
         ics, qcs = gate_read(n)                              # #908: retried with a longer timeout
         if qcs is None or ics is None: print("could not read GitHub (gh)"); return 2
         got = gate(n, ics, qcs)
-        wait = [k for k, v in chat_states(ics).items() if not v["final"] and not v["undo"] and k not in {x for x in answered_keys(qcs)}]
-        if not got and wait:
-            try: at = json.loads(CHAT_STATE.read_text(encoding="utf-8")).get(wait[0], {}).get("sent_at")
-            except Exception: at = None
-            print(f"CLOSED: chat answer for {wait[0]} waits" + (f" until {time.strftime('%H:%M', time.localtime(at + 600))}" if at else " for the Telegram confirmation")); return 1
         print(("OPEN: " + " | ".join(got)) if got else f"CLOSED: no owner_q answer for #{n} (free comments never count, #608)")
         return 0 if got else 1
     print(__doc__); return 2
