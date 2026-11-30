@@ -1,7 +1,14 @@
 # inspector state (rolling handoff, #923)
 Neutral public text only: issue and PR numbers, short decisions, no copies of issue text, no play data, no names. Private notes go to `~/.oren/roles/<role>-private.md`. At most 80 lines.
 
-## 2026-11-30 07:49 Israel (read this first)
+## 2026-11-30 ~09:00 Israel (read this first)
+- Owner answered: merge PR #1347 yes, PR #1357 yes (recorded; owner merges by hand, #1347 first); #1354: choose Auto mode (told how). No automatic merge check exists.
+- Owner: no undo wait on chat answers (comment on #1299; orchestrator filed follow-up).
+- Board: feedback on #1233 (fix round running); new #1362 (customize skill, topics, status watcher; repo list answered: all, no names in public), after #1233.
+- #1035 title names other projects: owner chose leave as is.
+- Owner: questions one at a time with NUMBERED choices; never a bare issue number or title (both added to global CLAUDE.md).
+
+## 2026-11-30 07:49 Israel
 - Owner got a phone approval prompt from the cloud tester of PR #1345 (jump world, #669). Filed express P1 #1354 (#778 not enough); orchestrator told. Cause unknown: runner already passes bypassPermissions; guard hook has no ask. Unverified guess: cloud sessions do not honor it; also unconfirmed that the runner started that session. Told owner: Allow once; more prompts may appear; may be a platform limit.
 - File issues with `python3 tools/file.py issue` (CLAUDE.md #956); #1354 was filed with raw gh, no need to redo.
 
