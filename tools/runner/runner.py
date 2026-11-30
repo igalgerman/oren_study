@@ -159,16 +159,17 @@ def reviewer_model(labels):
 # #1478: review savings. The canary's review runs on Sonnet (the one explicit exception to 'reviewer is Opus'); a docs-only PR gets a lighter
 # review (Sonnet, short checklist) EXCEPT rule files, Tier R and risky code, which keep the full Opus review; a polish PR posts no new polish notes.
 RULE_FILES = ("CLAUDE.md", "FLOW.md", "ORCHESTRATOR.md")
-RULE_DIRS = ("docs/roles/", "docs/agents/")
+RULE_DIRS = ("docs/roles/", "docs/agents/", ".claude/")       # .claude/: slash-command and skill prompts
 
 def diff_files(diff):
     """Pure (#1478): the changed paths of a unified diff (`gh pr diff`); [] when empty or unreadable."""
     return re.findall(r"^diff --git a/\S+ b/(\S+)", diff or "", re.M)
 
 def rule_file(path):
-    """Pure (#1478): rules the agents follow (CLAUDE.md, FLOW.md, docs/roles, docs/agents, prompts): a change there keeps the full review."""
+    """Pure (#1478): rules the agents follow (CLAUDE.md, FLOW.md, any *CLAUDE.md, docs/roles, docs/agents, .claude/, prompts): a change there keeps the full review."""
     p = (path or "").replace("\\", "/")
-    return p in RULE_FILES or p.startswith(RULE_DIRS) or "prompt" in p.lower()
+    return (p in RULE_FILES or p.startswith(RULE_DIRS) or p.rsplit("/", 1)[-1].endswith("CLAUDE.md")
+            or "prompt" in p.lower())
 
 def docs_only(files):
     """Pure (#1478): every changed file is a doc (.md/.txt), none a rule file or a Tier R path. [] -> False."""

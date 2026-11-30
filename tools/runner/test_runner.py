@@ -2346,8 +2346,11 @@ assert r.diff_files(_d("a/b.md") + _d("c.py")) == ["a/b.md", "c.py"] and r.diff_
 for _ok in (["docs/design/x.md"], ["README.md", "HOWTO.md"], ["docs/console/DESIGN.md", "GLOSSARY.md"]): assert r.docs_only(_ok), _ok
 for _no in ([], ["tools/a.py"], ["docs/a.md", "tools/a.py"], ["oren2/talents.js"],
             ["CLAUDE.md"], ["FLOW.md"], ["docs/roles/EXECUTOR.md"], ["docs/agents/skills/implement-spec.md"], ["docs/agents/x.md", "docs/a.md"],
-            ["tools/runner/prompts/a.md"], ["docs/prompts/review.md"], ["ORCHESTRATOR.md"], ["docs/setup-secrets.he.md"]):
-    assert not r.docs_only(_no), _no                      # code, rule files (CLAUDE.md, FLOW.md, docs/roles, docs/agents, prompts) and Tier R paths keep the full review
+            ["tools/runner/prompts/a.md"], ["docs/prompts/review.md"], ["ORCHESTRATOR.md"], ["docs/setup-secrets.he.md"],
+            [".claude/commands/go.md"], [".claude/skills/batch/SKILL.md"], [".claude/skills/owner-round/SKILL.md"],
+            ["tools/split/game_CLAUDE.md"], ["oren2/CLAUDE.md"], ["docs/a.md", ".claude/commands/go.md"]):
+    assert not r.docs_only(_no), _no                      # code, rule files (CLAUDE.md, *CLAUDE.md, FLOW.md, docs/roles, docs/agents, .claude/, prompts) and Tier R paths keep the full review
+assert not r.rule_file("docs/CLAUDE_notes.md") and r.rule_file(".claude\\commands\\go.md")   # the file NAME ends in CLAUDE.md; Windows paths too
 _docs, _code, _rule = _d("docs/design/x.md"), _d("tools/runner/runner.py"), _d("FLOW.md")
 _pl = lambda labels, diff, title="Fix x": r.review_plan(labels, title, diff)
 assert _pl(["canary", "express"], _d("tools/runner/.canary.md"))["model"] == "sonnet"                 # canary: the explicit exception to 'reviewer is Opus'
