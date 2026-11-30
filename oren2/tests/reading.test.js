@@ -302,6 +302,10 @@ async function ownWords(b) {
   await p.evaluate(w => { window.OREN.realSave.set = window.OREN.realSave.set || {}; window.OREN.realSave.set.words = w; window.OREN.persist(); }, W);
   await fresh(); const own = await rounds(3);
   ok('#1000 with words: still five questions, only the 2nd and 4th are the parent\'s words (different kinds), the rest are the bank', own.every(ks => ks.length === 5 && ks.every((k, i) => /^own-/.test(k) === (i === 1 || i === 3)) && new Set(ks).size === 5), JSON.stringify(own.find(ks => !(ks.length === 5 && ks.every((k, i) => /^own-/.test(k) === (i === 1 || i === 3)) && new Set(ks).size === 5))));
+  // second and third round of the same day (keys 'asked today' by now): the own questions are still there
+  await p.evaluate(() => { try { localStorage.removeItem('oren-dayq'); } catch (e) {} });
+  const two = []; for (let k = 0; k < 3; k++) { await p.evaluate(() => { window.__rb2run.sent(() => {}); }); await L.sleep(150); two.push(await p.evaluate(() => window.__quiz.keys.slice())); await p.evaluate(() => { const Q = window.__quiz; try { for (let j = 0; j < 5; j++) { Q.wrap.querySelector('.chs').children[Q.ans].click(); } } catch (e) {} }); await L.sleep(100); }
+  ok('#1000 several rounds on the same day (own questions already asked today): the 2nd and 4th are still the parent\'s words', two.every(ks => ks.length === 5 && ks.every((k, i) => /^own-/.test(k) === (i === 1 || i === 3))), JSON.stringify(two));
   // the question shows the word as typed (with its nikud) and the right answer is the word; the wrong ones are common words, never another private word
   await fresh(); await p.evaluate(() => { window.__rb2run.sent(() => {}); }); await L.sleep(250);
   await p.evaluate(() => { const Q = window.__quiz; Q.wrap.querySelector('.chs').children[Q.ans].click(); });
