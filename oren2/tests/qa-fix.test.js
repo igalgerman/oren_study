@@ -180,6 +180,43 @@ let b = null;
   ok('#418 tap a paid coin takes it back; 5 + 2 + 1 = 8 → correct', cbk === '7' && c4.sum === '8' && cr.lock, JSON.stringify({ cbk, c4, cr }));
   const cc = await p.evaluate(() => { const O = window.__oren4, q = O.GC.change(7, 10); O.playLevel(O.ALLLV.find(l => l.id === 'word-c2-1'), [q]); return { want: q.hand.want, t: q.pr.replace(/<div class="coins"[\s\S]*$/, '').replace(/<[^>]+>/g, '') }; });
   ok('#418 simple change: price 7, paid 10 → give 3 in coins', cc.want === 3 && /עֹדֶף/.test(cc.t), JSON.stringify(cc));
+  const shopSnap = await p.evaluate(() => JSON.stringify(window.OREN.save));
+  // --- #682 the harbor shop: ONE story action, pay with coins, the world changes (the item flies from the stall to the ship) ---
+  await p.evaluate(() => { const LN = window.LEARN; LN.setLevel('a:shop-coins', 1); window.TAL.ACT['shop-coins'].run(() => {}); }); await sleep(250);
+  const sh0 = await p.evaluate(() => { const s = document.querySelector('#sTal .shop'); if (!s) return null; const pr = window.__shop;
+    return { price: pr.price, tag: s.querySelector('.shtag').textContent.replace(/\D/g, ''), slots: s.querySelectorAll('.sslot').length, full: s.querySelectorAll('.sslot.full').length,
+      stall: s.querySelectorAll('.shstall .shitem').length, bank: [...s.querySelectorAll('.coins .cbank .coinb')].map(x => x.dataset.v).join(','), checks: s.querySelectorAll('.shcheck').length,
+      lv: window.LEARN.state().k['a:shop-coins'].l }; });
+  ok('#682 shop: a stall with one item and its price, an empty ship with 3 places, coins 1 2 5 10, one check button', sh0 && sh0.slots === 3 && sh0.full === 0 && sh0.stall === 1 && sh0.bank === '1,2,5,10' && sh0.checks === 1 && String(sh0.price) === sh0.tag, JSON.stringify(sh0));
+  ok('#682 shop: the price comes from the skill model (level 1: 2 to 5 shekels)', sh0 && sh0.lv === 1 && sh0.price >= 2 && sh0.price <= 5, JSON.stringify(sh0));
+  const pays = async () => p.evaluate(async () => { const s = document.querySelector('#sTal .shop'), want = window.__shop.price, put = v => s.querySelector(`.coins .cbank .coinb[data-v="${v}"]`).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    let n = want; for (const v of [5, 2, 1]) while (n >= v) { put(v); n -= v; } return want; });
+  const tray = () => p.evaluate(() => document.querySelector('#sTal .shop .coins .csum').textContent.replace(/\D/g, ''));
+  // a mistake: one coin too many → the check says no, nothing moves, the tray stays, and he can fix it and try again
+  const want1 = await pays(); await p.evaluate(() => document.querySelector('#sTal .shop .coins .cbank .coinb[data-v="1"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  await p.evaluate(() => document.querySelector('#sTal .shop .shcheck').click()); await sleep(200);
+  const bad = await p.evaluate(() => ({ full: document.querySelectorAll('#sTal .shop .sslot.full').length, stall: document.querySelectorAll('#sTal .shop .shstall .shitem').length, ov: !document.querySelector('#ov').hidden,
+    h: window.LEARN.state().k['a:shop-coins'].h, msg: document.querySelector('#sTal .shop .shsay').textContent }));
+  ok('#682 shop: a wrong payment moves nothing, says "try again" and is noted as a miss', bad.full === 0 && bad.stall === 1 && !bad.ov && /0$/.test(bad.h) && /ננסה שוב/.test(bad.msg.replace(/[\u0591-\u05C7]/g, '')), JSON.stringify(bad));
+  const tTake = await p.evaluate(() => { const t = document.querySelectorAll('#sTal .shop .coins .ctray .tc'); t[t.length - 1].dispatchEvent(new MouseEvent('click', { bubbles: true })); return document.querySelector('#sTal .shop .coins .csum').textContent.replace(/\D/g, ''); });
+  ok('#682 shop: a coin on the tray can be taken back (the tray shows the price again)', String(tTake) === String(want1), tTake + ' vs ' + want1);
+  await p.evaluate(() => document.querySelector('#sTal .shop .shcheck').click()); await sleep(250);
+  const good = await p.evaluate(() => ({ full: document.querySelectorAll('#sTal .shop .sslot.full').length, flying: document.querySelectorAll('#sTal .shop .shfly, #sTal .shop .sslot.full .shitem').length, h: window.LEARN.state().k['a:shop-coins'].h }));
+  ok('#682 shop: the right payment puts the item on the ship (the world changes) and notes a second-try answer as a miss', good.full === 1 && good.flying >= 1, JSON.stringify(good));
+  await sleep(2300);
+  const shr2 = await p.evaluate(() => ({ stall: document.querySelectorAll('#sTal .shop .shstall .shitem').length, full: document.querySelectorAll('#sTal .shop .sslot.full').length, tray: document.querySelectorAll('#sTal .shop .coins .ctray .tc').length, round: window.__shop.round }));
+  ok('#682 shop: the next item is on the stall, the ship keeps the first one, the tray is empty', shr2.stall === 1 && shr2.full === 1 && shr2.tray === 0 && shr2.round === 1, JSON.stringify(shr2));
+  await L.shot(p, { path: L.SHOTDIR + '/shop-' + L.variant + '.png' });
+  for (let k = 0; k < 2; k++) { await pays(); await p.evaluate(() => document.querySelector('#sTal .shop .shcheck').click()); await sleep(2400); }
+  const end = await p.evaluate(() => ({ ov: !document.querySelector('#ov').hidden, stars: (window.TAL.S().tl['shop-coins'] || {}).s | 0, h: window.LEARN.state().k['a:shop-coins'].h, r: window.LEARN.state().k['a:shop-coins'].r }));
+  ok('#682 shop: after the 3rd item the ship is full and the result card opens; the round is closed in the skill model', end.ov && end.stars > 0 && end.r == null && end.h === '011', JSON.stringify(end));
+  const lv4 = await p.evaluate(() => { const LN = window.LEARN, out = []; for (let i = 0; i < 12; i++) { LN.setLevel('a:shop-coins', 4); document.querySelector('#ov').hidden = true; window.TAL.ACT['shop-coins'].run(() => {}); out.push(window.__shop.price); } document.querySelector('#ov').hidden = true; return out; }); await sleep(100);
+  ok('#682 shop: at level 4 the prices are 8 to 20 shekels', lv4.every(x => x >= 8 && x <= 20) && new Set(lv4).size > 2, JSON.stringify(lv4));
+  const kt = await p.evaluate(() => ({ say: window.SHOP.says(), ch: window.TAL.choiceList() })); const NIKUD = /[ְ-ׇ]/;
+  ok('#682 shop: every kid sentence is Hebrew with nikud and is in the pregen list', kt.say.length > 20 && kt.say.every(t => NIKUD.test(t)) && kt.say.every(t => kt.ch.includes(t)), kt.say.filter(t => !NIKUD.test(t) || !kt.ch.includes(t)).join(' | '));
+  const inb = await p.evaluate(() => ({ b: window.TAL.ACT['shop-coins'].b.id, pool: window.TAL.dailyPool().includes('shop-coins') }));
+  ok('#682 shop: it is a mission of the thinking tower and can be picked for the day path', inb.b === 'think' && inb.pool, JSON.stringify(inb));
+  await p.evaluate(snap => { const sv = window.OREN.save; document.querySelector('#ov').hidden = true; for (const k of Object.keys(sv)) delete sv[k]; Object.assign(sv, JSON.parse(snap)); window.OREN.persist(); }, shopSnap);   // the shop's gems and stars do not leak into the kingdom checks below
   // --- #415 a wrong number: the hint is about that exact mistake (typed answer and a bubble choice); unknown → the usual hint ---
   const typed = async (q, lv, keys) => { await p.evaluate(([q, lv]) => { const O = window.__oren4; O.playLevel(O.ALLLV.find(l => l.id === lv), [q]); }, [q, lv]); await sleep(150);
     await p.keyboard.type(keys); await p.keyboard.press('Enter'); await sleep(60);
