@@ -67,3 +67,10 @@ week 23%) — read first
 - Context >150k: stopped for a refresh. Owner open: merge-OK PR #1347 (#1299, key 7adba34e061b); merge with merge.py once the gate is open.
 - #1233: fix round running (run-1233, 5 faults). After merge: reopen if closed, executor installs + screenshot compare, owner confirms look.
 - Running #669, #1333; #1337 after #1333 + 24 h. #1349 filed. Inspector told HANDOFF NOW.
+
+## HANDOFF (2026-11-30 09:13) — newest
+- Open owner question: none from me. Inspector holds privacy clean-up question. #787/#790 must not run before #1381.
+- #1233 fix round running: after merge reopen if closed, label manual, executor reinstalls + checks, then ask owner.
+- Repo move: pre-flight fixes released (owner yes verified); #796 manual; import/switch/settings/rename NOT approved.
+- Inbox files executor list (refresh, forecasts, AI summary, usage report, merge question after merge). #1364 express.
+- Lesson: before posting a merge question check the PR is open.
