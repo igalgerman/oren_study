@@ -217,6 +217,40 @@ let b = null;
   const inb = await p.evaluate(() => ({ b: window.TAL.ACT['shop-coins'].b.id, pool: window.TAL.dailyPool().includes('shop-coins') }));
   ok('#682 shop: it is a mission of the thinking tower and can be picked for the day path', inb.b === 'think' && inb.pool, JSON.stringify(inb));
   await p.evaluate(snap => { const sv = window.OREN.save; document.querySelector('#ov').hidden = true; for (const k of Object.keys(sv)) delete sv[k]; Object.assign(sv, JSON.parse(snap)); window.OREN.persist(); }, shopSnap);   // the shop's gems and stars do not leak into the kingdom checks below
+  // --- #998 the broken bridges (slice 2 of #682): ONE story action, measure the gap, the planks lay down and the hero crosses ---
+  const brSnap = await p.evaluate(() => JSON.stringify(window.OREN.save));
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; const LN = window.LEARN; LN.setLevel('a:bridge-measure', 1); window.TAL.ACT['bridge-measure'].run(() => {}); }); await sleep(250);
+  const br0 = await p.evaluate(() => { const s = document.querySelector('#sTal .bridge'); if (!s) return null; const b = window.__bridge;
+    return { w: b.width, cells: s.querySelectorAll('.brgap .brcell').length, marks: s.querySelectorAll('.brmark').length, built: s.querySelectorAll('.brmark.full').length, checks: s.querySelectorAll('.brcheck').length,
+      btns: s.querySelectorAll('.brminus,.brplus').length, planks: s.querySelectorAll('.brcell.plank').length, lv: window.LEARN.state().k['a:bridge-measure'].l }; });
+  ok('#998 bridge: a gap drawn as a ruler of squares, 3 road marks (none built), a - / + counter and one check button', br0 && br0.cells === br0.w && br0.marks === 3 && br0.built === 0 && br0.checks === 1 && br0.btns === 2 && br0.planks === 0, JSON.stringify(br0));
+  ok('#998 bridge: the width comes from the skill model (level 1: 2 to 5 squares)', br0 && br0.lv === 1 && br0.w >= 2 && br0.w <= 5, JSON.stringify(br0));
+  const setN = n => p.evaluate(n => { const s = document.querySelector('#sTal .bridge'); let cur = +s.querySelector('.brnum').textContent; while (cur < n) { s.querySelector('.brplus').click(); cur++; } while (cur > n) { s.querySelector('.brminus').click(); cur--; } return cur; }, n);
+  const chkb = () => p.evaluate(() => document.querySelector('#sTal .bridge .brcheck').click());
+  await setN(br0.w + 1); await chkb(); await sleep(200);
+  const bbad = await p.evaluate(() => ({ planks: document.querySelectorAll('#sTal .bridge .brcell.plank').length, built: document.querySelectorAll('#sTal .bridge .brmark.full').length, ov: !document.querySelector('#ov').hidden,
+    h: window.LEARN.state().k['a:bridge-measure'].h, msg: document.querySelector('#sTal .bridge .brsay').textContent.replace(/[֑-ׇ]/g, ''), n: document.querySelector('#sTal .bridge .brnum').textContent }));
+  ok('#998 bridge: a wrong number builds nothing, says "too long, try again", keeps the number and is noted as a miss', bbad.planks === 0 && bbad.built === 0 && !bbad.ov && /0$/.test(bbad.h) && /ארך מדי/.test(bbad.msg) && /ננסה שוב/.test(bbad.msg) && bbad.n === String(br0.w + 1), JSON.stringify(bbad));
+  await setN(br0.w - 1); await chkb(); await sleep(100);
+  const bshort = await p.evaluate(() => document.querySelector('#sTal .bridge .brsay').textContent.replace(/[֑-ׇ]/g, ''));
+  ok('#998 bridge: too few planks says "too short"', /קצר מדי/.test(bshort), bshort);
+  await setN(br0.w);
+  const bgood = await p.evaluate(() => { document.querySelector('#sTal .bridge .brcheck').click(); return ({ planks: document.querySelectorAll('#sTal .bridge .brcell.plank').length, built: document.querySelectorAll('#sTal .bridge .brmark.full').length, over: document.querySelectorAll('#sTal .bridge .brhero.over').length, w: window.__bridge.width }); });   // read in the same tick as the click (the fast mode cuts the 2.4 s pause)
+  ok('#998 bridge: the right number lays the planks across the gap, the hero crosses and the road mark is built (the world changes)', bgood.planks === bgood.w && bgood.built === 1 && bgood.over === 1, JSON.stringify(bgood));
+  await sleep(2600);
+  const br2 = await p.evaluate(() => ({ cells: document.querySelectorAll('#sTal .bridge .brgap .brcell').length, w: window.__bridge.width, planks: document.querySelectorAll('#sTal .bridge .brcell.plank').length, built: document.querySelectorAll('#sTal .bridge .brmark.full').length, n: document.querySelector('#sTal .bridge .brnum').textContent, round: window.__bridge.round, over: document.querySelectorAll('#sTal .bridge .brhero.over').length }));
+  ok('#998 bridge: the next gap is open (counter back to 0, hero back on the first bank), the road keeps the first built mark', br2.round === 1 && br2.cells === br2.w && br2.planks === 0 && br2.built === 1 && br2.n === '0' && br2.over === 0, JSON.stringify(br2));
+  await L.shot(p, { path: L.SHOTDIR + '/bridge-' + L.variant + '.png' });
+  for (let k = 0; k < 2; k++) { const w = await p.evaluate(() => window.__bridge.width); await setN(w); await chkb(); await sleep(2700); }
+  const bend = await p.evaluate(() => ({ ov: !document.querySelector('#ov').hidden, stars: (window.TAL.S().tl['bridge-measure'] || {}).s | 0, h: window.LEARN.state().k['a:bridge-measure'].h, r: window.LEARN.state().k['a:bridge-measure'].r }));
+  ok('#998 bridge: after the 3rd bridge the result card opens; the round is closed in the skill model', bend.ov && bend.stars > 0 && bend.r == null && bend.h === '011', JSON.stringify(bend));
+  const blv = await p.evaluate(() => { const LN = window.LEARN, out = []; for (let i = 0; i < 12; i++) { LN.setLevel('a:bridge-measure', 4); document.querySelector('#ov').hidden = true; window.TAL.ACT['bridge-measure'].run(() => {}); out.push(window.__bridge.width); } document.querySelector('#ov').hidden = true; return out; }); await sleep(100);
+  ok('#998 bridge: at level 4 the gaps are 8 to 16 squares', blv.every(x => x >= 8 && x <= 16) && new Set(blv).size > 2, JSON.stringify(blv));
+  const bkt = await p.evaluate(() => ({ say: window.BRIDGE.says(), ch: window.TAL.choiceList() })); const NIKUD2 = /[ְ-ׇ]/;
+  ok('#998 bridge: every kid sentence is Hebrew with nikud and is in the pregen list', bkt.say.length >= 11 && bkt.say.every(t => NIKUD2.test(t)) && bkt.say.every(t => bkt.ch.includes(t)), bkt.say.filter(t => !NIKUD2.test(t) || !bkt.ch.includes(t)).join(' | '));
+  const binb = await p.evaluate(() => ({ b: window.TAL.ACT['bridge-measure'].b.id, pool: window.TAL.dailyPool().includes('bridge-measure') }));
+  ok('#998 bridge: it is a mission of the thinking tower and can be picked for the day path', binb.b === 'think' && binb.pool, JSON.stringify(binb));
+  await p.evaluate(snap => { const sv = window.OREN.save; document.querySelector('#ov').hidden = true; for (const k of Object.keys(sv)) delete sv[k]; Object.assign(sv, JSON.parse(snap)); window.OREN.persist(); }, brSnap);
   // --- #415 a wrong number: the hint is about that exact mistake (typed answer and a bubble choice); unknown → the usual hint ---
   const typed = async (q, lv, keys) => { await p.evaluate(([q, lv]) => { const O = window.__oren4; O.playLevel(O.ALLLV.find(l => l.id === lv), [q]); }, [q, lv]); await sleep(150);
     await p.keyboard.type(keys); await p.keyboard.press('Enter'); await sleep(60);
