@@ -108,6 +108,17 @@ assert R.pass_choice([iss(3, "ready-for-agent", "pack", body="no list")], 0, 2, 
 assert R.pass_choice([iss(3, "ready-for-agent", "pack")], 0, 2, GV, 0, lambda n: n == 3) == []
 assert R.pass_choice([iss(3, "ready-for-agent", "pack")], 0, 2, {**GV, "stop": True}, 0, nolock) == []
 assert R.pass_choice([iss(3, "ready-for-agent", "core")], 0, 2, GV, R.MAX_CORE, nolock) == []
+# #1395: a run past review PASS (off lane) holds no lane: with 1 lane the next ready issue starts; a building run still blocks
+gv1 = {"lanes": 1, "stop": False, "pct": 10}
+done = [iss(1, "in-progress", "pack"), iss(3, "ready-for-agent", "pack")]
+got = R.pass_choice(done, 0, 1, gv1, 0, nolock, lambda n: "remote", off=lambda n: n == 1)
+assert [(i["number"], w) for i, w in got] == [(3, "remote")], got
+assert R.pass_choice(done, 0, 1, gv1, 0, nolock, lambda n: "remote", off=lambda n: False) == []
+# core limit: a passed core run frees its core slot, a building one keeps it
+cdone = [iss(10 + k, "in-progress", "core") for k in range(R.MAX_CORE)] + [iss(3, "ready-for-agent", "core")]
+GV9 = {**GV, "lanes": R.MAX_CORE + 2}
+assert R.pass_choice(cdone, 0, R.MAX_CORE + 2, GV9, 0, nolock, lambda n: "remote", off=lambda n: False) == []
+assert [i["number"] for i, _ in R.pass_choice(cdone, 0, R.MAX_CORE + 2, GV9, 0, nolock, lambda n: "remote", off=lambda n: n == 10)] == [3]
 # governor_now reads governor.json without a new sample; stale -> config the floor (#1220)
 import json as _j
 (R.RUNS / "governor.json").write_text(_j.dumps({"at": time.time(), "lanes": 5, "stop": False, "pct": 40}))
