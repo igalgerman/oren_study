@@ -143,11 +143,11 @@ const quest=()=>(T.quest&&T.quest())||{e:'⭐',k:'⭐'};
 /* a together / at-home step (tog:, rw:) is not a scene: no story line, the story does not move */
 const isScene=id=>!/:/.test(String(id));
 FR.stepStart=i=>{const d=daily();if(!d||i==null||i<0||i>=d.t.length){cur=null;return;}cur={i,d:d.d,id:d.t[i]};
-  const fits=SM()&&SM().fit&&isScene(cur.id)?SM().fit(cur.id):false;   /* #1326 the scene that plays is of the kind of this step; #1444 no match (art, music, the chapter's last scene): no story line and no English words on it */
+  const fits=SM()&&SM().fit&&isScene(cur.id)?SM().fit(cur.id):false;   /* #1326 the scene that plays is of the kind of this step; #1444 no match (art, music, the chapter's last scene): the scene's own line stays (#386/#387), but no English words on it */
   const dn=d.done.slice(d.bs|0),left=dn.filter(x=>!x).length,first=!dn.some(Boolean);
   /* #412 the latest piece he collected comes along: its own clip before the scene's opening line */
   const it=window.SHIP&&SHIP.latest&&SHIP.latest(),ck=it?it.i+':'+d.d:'',carry=it&&O.save&&O.save.carryK!==ck?SHIP.carrySay(it.i)+GSEP:'';/* #1421 the carry line once per piece and day */if(carry){O.save.carryK=ck;O.persist();}
-  lead=SM()&&isScene(cur.id)?carry+(first?FIRST+' ':left<=1?LAST+' ':'')+(!fits?'':SM().lead?SM().lead():SM().scene().open):'';if(lead&&!fits&&O.track)O.track('lead',{why:'nofit',st:String(cur.id).slice(0,20)});/* #1444 the log says a step started without a story line */PATHBAR.render();
+  lead=SM()&&isScene(cur.id)?carry+(first?FIRST+' ':left<=1?LAST+' ':'')+(!fits||!SM().lead?SM().scene().open:SM().lead()):'';if(lead&&!fits&&O.track)O.track('lead',{why:'nofit',st:String(cur.id).slice(0,20)});/* #1444 the log says a step started on a scene of another kind */PATHBAR.render();
   if(lead&&O.save&&!O.save.mixIntro&&(!navigator.webdriver||window.__mixIntro)){const l=lead;lead='';FR.mixIntro(()=>{if(cur&&cur.i===i){lead=l;leadOnScreen();}});}};
 /* #1421 true when the step that just finished closes a story chapter: the big celebration follows, so the calm chime is skipped */
 FR.chapterEnd=()=>{if(!cur||cur.done||!SM()||!isScene(cur.id))return false;const d=daily();return !!(d&&d.d===cur.d&&d.t[cur.i]===cur.id&&d.done[cur.i]&&(p=>SM().next(p).c!==p.c)(SM().pos()));};

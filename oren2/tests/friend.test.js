@@ -220,11 +220,11 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   // --- #1444 a step with no scene of its kind (art step, or the chapter's last scene) says no story line and no English word ---
   const W1444 = await p.evaluate(() => { const M = window.STORYMIX, O = window.OREN, F = window.FRIEND, T = window.TAL, out = []; const keep = O.save.mix;
     const run = (name, mix, id) => { O.save.mix = mix; T.S().daily = null; T.chooseDay('math', null, 1); const d = T.dailyEnsure(); d.t = [id, 'add-0']; d.done = [0, 0]; d.bs = 0; F.stepStart(0);
-      const l = String(F._lead() || ''), sc = M.scene(), w = M.word(); if (l.includes(sc.open.slice(0, 12)) || (w && l.includes(M.wordSay(w).slice(0, 8)))) out.push(name + ': ' + id + ' got the story line / English word'); };
+      const l = String(F._lead() || ''), sc = M.scene(), w = M.word(); if (w && l.includes(M.wordSay(w).slice(0, 8))) out.push(name + ': ' + id + ' got the English word of another subject\'s scene'); };
     run('art at 1.1', { c: 1, s: 1 }, 'art-mix'); run('last scene', { c: 1, s: 5 }, 'think-maze');
     const ok2 = (() => { O.save.mix = { c: 1, s: 1 }; const sc = M.scene(), k = M.kind(sc.topic), id = { math: 'add-0', read: 'read-wp', think: 'think-maze', eng: 'eng-voc' }[k]; T.S().daily = null; T.chooseDay('math', null, 1); const d = T.dailyEnsure(); d.t = [id, 'add-0']; d.done = [0, 0]; d.bs = 0; F.stepStart(0); return String(F._lead() || '').includes(M.scene().open.slice(0, 12)); })();
     O.save.mix = keep; return { out, ok2 }; });
-  ok('#1444 art step / the chapter\'s last scene: no story line and no English word on it', !W1444.out.length, W1444.out.join(' | '));
+  ok('#1444 art step / the chapter\'s last scene: the scene line stays but no English word is added', !W1444.out.length, W1444.out.join(' | '));
   ok('#1444 a step that matches the scene still starts with the story line', W1444.ok2);
   // --- #1326 the scene that plays has the kind of the path step that plays it: walk the day's path in every chapter and domain; fail with the list of steps that differ ---
   const W1326 = await p.evaluate(() => { const O = window.OREN, T = window.TAL, F = window.FRIEND, M = window.STORYMIX, K = M.kind; const wrong = [], seen = { n: 0, free: 0, nomore: 0 }, last5 = []; let order = true;
