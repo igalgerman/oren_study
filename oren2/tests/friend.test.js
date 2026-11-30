@@ -468,7 +468,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   s = await said(() => p.evaluate(() => document.querySelector('#sHome .hheld').click()), 300);
   const tapTxt = await p.evaluate(() => { const b = document.querySelector('#sHome .hbub2'), h = document.querySelector('#sHome .hheld'); return { b: b && b.textContent, want: window.SHIP.pieceSay(2), i: h && h.dataset.i }; });
   ok('#412 a tap on it: the friend says what it is (#392 line)', (tapTxt.b || '').replace(/🔊/g, '').trim() === tapTxt.want, JSON.stringify(tapTxt));
-  const open1 = await p.evaluate(() => { const O = window.OREN, T = window.TAL, F = window.FRIEND, S = window.SHIP; const d = T.dailyEnsure(); d.t = ['read-first', 'world-flag']; d.done = [0, 0]; d.bs = 0; O.persist();
+  const open1 = await p.evaluate(() => { const O = window.OREN, T = window.TAL, F = window.FRIEND, S = window.SHIP; const d = T.dailyEnsure(); d.t = ['read-first', 'eng-voc']; d.done = [0, 0]; d.bs = 0; O.persist();   /* #1444 the word comes with a step whose kind matches the scene (eng) */
     F.stepStart(1); const a = F._lead(''); O.save.ship = { n: 0, x: [] }; F.stepStart(1); const z = F._lead(''); O.showMap(); return { a, z, want: S.carrySay(2), open: window.STORYMIX.scene().open }; });
   ok('#412 the scene\'s opening line mentions the last item, as its own clip before the scene line', open1.a.split('⁣')[0] === open1.want && open1.a.includes(open1.open), JSON.stringify(open1));
   const open2 = await p.evaluate(() => { const O = window.OREN, T = window.TAL, F = window.FRIEND, S = window.SHIP; const d = T.dailyEnsure(); d.t = ['read-first', 'world-flag']; d.done = [0, 0]; d.bs = 0; O.save.ship = { n: 3, x: [] }; O.save.carryK = ''; O.persist();
@@ -504,7 +504,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('#423 a word taught today does not come back the same day', !EW.same.includes(EW.back0), EW.same);
   ok('#423 every word line: Hebrew with nikud, in the voice list (pregen)', EW.lines.length === 2 * EW.n && EW.lines.every(x => NIK.test(x) && EW.all.includes(x) && EW.fr.includes(x)),
     EW.lines.filter(x => !NIK.test(x) || !EW.fr.includes(x)).join(' | '));
-  const st423 = await p.evaluate(() => { const O = window.OREN, T = window.TAL, F = window.FRIEND; O.save.en2 = {}; delete O.save.mixs; O.save.mix = { c: 1, s: 1 }; const d = T.dailyEnsure(); d.t = ['read-first', 'world-flag']; d.done = [0, 0]; d.bs = 0; O.persist();
+  const st423 = await p.evaluate(() => { const O = window.OREN, T = window.TAL, F = window.FRIEND; O.save.en2 = {}; delete O.save.mixs; O.save.mix = { c: 1, s: 1 }; const d = T.dailyEnsure(); d.t = ['read-first', 'eng-voc']; d.done = [0, 0]; d.bs = 0; O.persist();   /* #1444 the word comes with a step whose kind matches the scene (eng) */
     F.stepStart(1); const a = F._lead(''); O.showMap(); return { a, want: window.STORYMIX.wordSay('red') }; });
   ok('#423 the path step: the friend says the scene word after the opening line', st423.a.split('⁣').includes(st423.want), JSON.stringify(st423));
   // --- #681 hero challenge: after 3 fast right answers in a row one offer per mission (yes / not now); a miss costs nothing; logged + parent row ---
