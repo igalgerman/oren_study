@@ -506,6 +506,36 @@ def _merge_ok_state(pr, head, issues):
     import merge_ok; return merge_ok.gate_state(pr, head, issues)
 MERGE_OK = _merge_ok_state          # tests swap in a fake (#904)
 
+# #1390: paths that make a PR Tier R (owner-merge) with no label at all: the merge gate, the owner questions, the workflows, secrets
+TIER_R_PATHS = (".github/workflows/", "tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/owner_q.py", "tools/runner/qwin.py",
+                "tools/runner/ghauth.py", "tools/split/guards.py",
+                "tools/runner/trust.py", "tools/runner/console_mirror.py", "oren2/cf/tools/console_part.js")
+
+def tier_r_path(path):
+    """Pure (#1390): True for a merge-gate / owner-question / workflow / secrets path (a change there needs the owner's merge-OK)."""
+    p = (path or "").replace("\\", "/")
+    return p.startswith(TIER_R_PATHS) or "secret" in p.lower()
+
+def effective_labels(d, issue_labels, log=None):
+    """Pure (#1390): the labels the merge guard judges = the PR's own + the Tier R labels of its issues + `owner-merge` for a Tier R path.
+    `issue_labels(n)` -> list of names, or None when unreadable. -> (labels as {name:} dicts, '' | why it cannot be judged)."""
+    labels = list(d.get("labels") or [])
+    have = {l.get("name") for l in labels}
+    def add(name):
+        if name not in have: have.add(name); labels.append({"name": name})
+    for n in pr_issues(d.get("body")):
+        names = issue_labels(n)
+        if names is None: return labels, f"cannot read the PR issue labels of #{n}"
+        for nm in names:
+            if nm in ("no-automerge", "owner-merge"): add(nm)
+    if any(tier_r_path(f.get("path", "")) for f in d.get("files") or []): add("owner-merge")
+    return labels, ""
+
+def _issue_labels(n, log=None):
+    try: return [l.get("name") for l in json.loads(gh("issue", "view", str(n), "--json", "labels", log=log)[1] or "")["labels"]]
+    except (ValueError, KeyError, TypeError, AttributeError): return None
+ISSUE_LABELS = _issue_labels          # tests swap in a fake (#1390)
+
 def merge_block(pr, log=None, repo=None, sha=""):
     """#636: the one guard before any merge (runner and tools/runner/merge.py): draft, blocked / no-automerge / owner-merge, owner gate.
     #814: a GAME PR (repo=) also needs neutral commit e-mails; an INFRA PR that changes the game tree is held during the flip and
@@ -524,6 +554,9 @@ def merge_block(pr, log=None, repo=None, sha=""):
     if not isinstance(d, dict):                                 # #932: a rate-limited / timed-out read is not an empty PR (it would skip the label and gate checks) and never BLOCKED
         return "cannot read PR body/labels (%s)" % ("GitHub rate limit" if ghcache.rate_limited(js) else "gh exit %s" % rc_)
     body = d.get("body") or ""
+    eff, bad = effective_labels(d, lambda n: ISSUE_LABELS(n, log), log)   # #1390: the issue's no-automerge / owner-merge and Tier R paths count without a PR label
+    if bad: return bad
+    d["labels"] = eff; js = json.dumps(d)
     allow = False
     if merge_ok_labels(d.get("labels")):                        # #904: Tier R: only the owner's merge-OK for THIS head lets it through
         head = sha or d.get("headRefOid") or ""
@@ -562,8 +595,10 @@ def merge_ok_wait(pr, sha, log=None):
     so the run waits (no BLOCKED, no nag). Open gate / other PRs: returns."""
     import merge_ok
     d = {}
-    try: d = json.loads(gh("pr", "view", str(pr), "--json", "labels,body,title", log=log)[1] or "{}")
+    try: d = json.loads(gh("pr", "view", str(pr), "--json", "labels,body,title,files", log=log)[1] or "{}")
     except ValueError: return
+    d["labels"], bad = effective_labels(d, lambda n: ISSUE_LABELS(n, log), log)   # #1390
+    if bad: raise GateUnreadable(bad)
     if not merge_ok.owner_labels(d.get("labels")): return
     issues = pr_issues(d.get("body"))
     st = MERGE_OK(pr, sha, issues)
