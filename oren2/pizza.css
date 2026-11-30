@@ -1,0 +1,25 @@
+/* #999 the pizza party: a pizza cut in slices, the hungry friends with plates, a - / + counter and one check button */
+.pizza{display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 10px 12px;width:100%;max-width:640px;box-sizing:border-box;margin:0 auto}
+.pizza .pzparty{display:flex;flex-wrap:wrap;justify-content:center;gap:2px;min-height:30px;direction:ltr}
+.pizza .pzguest .pzface{width:26px;height:26px;display:block;animation:pop .4s}
+.pizza .pztable{display:flex;align-items:center;justify-content:center;gap:14px;width:100%;direction:ltr}
+.pizza .pzpizzabox{flex:0 0 auto;width:min(34vw,150px)}
+.pizza .pzpizza{width:100%;height:auto;display:block}
+.pizza .pzw{transition:opacity .25s}
+.pizza .pzw.gone{opacity:.08}
+.pizza .pzfriends{flex:1 1 0;min-width:0;display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+.pizza .pzfriend{display:flex;flex-direction:column;align-items:center;width:58px}
+.pizza .pzface{width:36px;height:36px;display:block}
+.pizza .pzface .m2{display:none}
+.pizza .pzface.happy .m1,.pizza .happy .pzface .m1{display:none}
+.pizza .pzface.happy .m2,.pizza .happy .pzface .m2{display:block}
+.pizza .pzfriend.happy .pzface{animation:pop .5s}
+.pizza .pzplate{width:54px;height:54px;border-radius:50%;box-sizing:border-box;background:#fff;box-shadow:0 3px 0 rgba(0,0,0,.18),inset 0 0 0 3px #c9d6e8;display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:0;padding:6px;overflow:hidden;margin-top:-4px}
+.pizza .pzmini{width:15px;height:15px;display:block;animation:pop .25s}
+.pizza .pzsay{min-height:44px;font-weight:800;font-size:20px;text-align:center;line-height:1.3;background:#fff;border-radius:14px;padding:6px 14px;box-shadow:0 3px 0 rgba(0,0,0,.14);max-width:100%;box-sizing:border-box}
+.pizza .pzstep{display:flex;align-items:center;gap:16px;direction:ltr}
+.pizza .pzstep .bigbtn{min-width:56px;min-height:56px;font-size:30px;padding:0 14px}
+.pizza .pznum{min-width:64px;text-align:center;font-size:40px;font-weight:900;background:#ffe27a;border-radius:12px;padding:0 10px;box-shadow:inset 0 0 0 2px #b8860b}
+.pizza .pzcheck{min-width:140px;min-height:48px}
+@media (max-width:480px){.pizza .pztable{gap:8px}.pizza .pzsay{font-size:18px}.pizza .pzfriend{width:50px}.pizza .pzplate{width:46px;height:46px;padding:4px}.pizza .pzmini{width:13px;height:13px}.pizza .pzface{width:32px;height:32px}}
+@media (prefers-reduced-motion:reduce){.pizza .pzw,.pizza .pzmini,.pizza .pzguest .pzface,.pizza .pzfriend.happy .pzface{transition:none;animation:none}}

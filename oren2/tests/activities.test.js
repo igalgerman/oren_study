@@ -29,6 +29,7 @@ const URL=L.URL;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   'ln-math':LNM,'ln-paper':LNP,
   'shop-coins':async()=>{for(let k=0;k<400&&!(await ovOpen());k++){await p.evaluate(()=>{const w=document.querySelector('#sTal .shop'),s=window.__shop;if(!w||!s||w.querySelector('.coins').dataset.lock)return;let n=s.price;for(const v of [10,5,2,1])while(n>=v){w.querySelector(`.cbank .coinb[data-v="${v}"]`).dispatchEvent(new MouseEvent('click',{bubbles:true}));n-=v;}w.querySelector('.shcheck').click();});await sleep(100);}},
   'bridge-measure':async()=>{for(let k=0;k<400&&!(await ovOpen());k++){await p.evaluate(()=>{const w=document.querySelector('#sTal .bridge'),b=window.__bridge;if(!w||!b||w.querySelector('.brcheck').disabled)return;const n=w.querySelectorAll('.brgap .brcell').length;const cur=+w.querySelector('.brnum').textContent;for(let x=cur;x<n;x++)w.querySelector('.brplus').click();w.querySelector('.brcheck').click();});await sleep(100);}},
+  'pizza-share':async()=>{for(let k=0;k<400&&!(await ovOpen());k++){await p.evaluate(()=>{const w=document.querySelector('#sTal .pizza'),b=window.__pizza;if(!w||!b||w.querySelector('.pzcheck').disabled)return;const cur=+w.querySelector('.pznum').textContent;for(let x=cur;x<b.each;x++)w.querySelector('.pzplus').click();w.querySelector('.pzcheck').click();});await sleep(100);}},
   'write-mix':OPENED,
   'write-paper':OPENED,
   'read-nik':OPENED,
