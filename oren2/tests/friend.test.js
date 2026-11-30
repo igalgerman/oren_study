@@ -197,6 +197,15 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   await L.shot(p, { path: L.SHOTDIR + '/story-hint-' + L.variant + '.png' });
   ok('#386 family save: the device further on in the story wins', await p.evaluate(() => { const M = window.STORYMIX; return JSON.stringify(M.merge({ c: 1, s: 2 }, { c: 2, s: 1 })) === '{"c":2,"s":1}' && JSON.stringify(M.merge({ c: 3, s: 1 }, { c: 2, s: 4 })) === '{"c":3,"s":1}' && JSON.stringify(M.merge(undefined, { c: 1, s: 3 })) === '{"c":1,"s":3}'; }));
   ok('#1088 family save after the 12.5 -> 1.1 wrap: a stale device (chapter 12) does not pull the story back', await p.evaluate(() => { const M = window.STORYMIX, O = window.OREN; O.save.mix = { c: 12, s: 5 }; M.advance(); const w = O.save.mix, st = { c: 12, s: 4 }; return w.c === 1 && w.s === 1 && w.l === 1 && JSON.stringify(M.merge(w, st)) === JSON.stringify(w) && JSON.stringify(M.merge(st, w)) === JSON.stringify(w) && M.idx({ c: 12, s: 5 }) < M.idx(w); }));
+  // #1325 two devices: the family sync (mergeIn of the other device's save, as it comes through JSON) carries save.mix, the further device wins, a stale one never pulls it back
+  ok('#1325 family sync: story mixer progress of the other device arrives; a stale device does not pull it back (also across the 12.5 -> 1.1 lap)', await p.evaluate(() => { const O = window.OREN, keep = O.save.mix, J = x => JSON.parse(JSON.stringify(x)), r = [];
+    O.save.mix = { c: 1, s: 2 }; O.mergeIn(J({ mix: { c: 3, s: 4 }, t: 1 })); r.push(JSON.stringify(O.save.mix) === '{"c":3,"s":4}');
+    O.mergeIn(J({ mix: { c: 2, s: 5 }, t: 2 })); r.push(JSON.stringify(O.save.mix) === '{"c":3,"s":4}');
+    O.save.mix = { c: 12, s: 5 }; O.mergeIn(J({ mix: { c: 1, s: 1, l: 1 } })); r.push(JSON.stringify(O.save.mix) === '{"c":1,"s":1,"l":1}');
+    O.mergeIn(J({ mix: { c: 12, s: 4 } })); r.push(JSON.stringify(O.save.mix) === '{"c":1,"s":1,"l":1}');
+    delete O.save.mix; O.mergeIn(J({ mix: { c: 2, s: 2 } })); r.push(JSON.stringify(O.save.mix) === '{"c":2,"s":2}');
+    O.save.mix = { c: 2, s: 2 }; O.mergeIn(J({ mix: 'junk' })); O.mergeIn(J({ mix: { c: 99, s: 9 } })); r.push(JSON.stringify(O.save.mix) === '{"c":2,"s":2}');
+    if (keep === undefined) delete O.save.mix; else O.save.mix = keep; window.__r1325 = r; return r.every(Boolean); }), await p.evaluate(() => JSON.stringify(window.__r1325)));
   // --- #1326 the scene that plays has the kind of the path step that plays it: walk the day's path in every chapter and domain; fail with the list of steps that differ ---
   const W1326 = await p.evaluate(() => { const O = window.OREN, T = window.TAL, F = window.FRIEND, M = window.STORYMIX, K = M.kind; const wrong = [], seen = { n: 0, free: 0, nomore: 0 }, last5 = []; let order = true;
     for (let c = 1; c <= M.SCRIPT.length; c++) for (const dm of ['math', 'b:read', 'b:eng', 'b:think', 'b:art']) {
