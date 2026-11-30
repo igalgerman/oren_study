@@ -11,10 +11,9 @@
 - Orchestrator 30 Nov ~05:52: my sub-agents took 14% of today (limit 10%): no new sub-agents.
 - Freeze of ~06:02 was lifted 06:04 (owner, via orchestrator). Then HANDOFF NOW at 06:10 for a PC restart: start nothing until tasked after the restart.
 
-## Tasks open (orchestrator, 30 Nov 06:04)
-- TASK 75 [check] OPEN, not done: reinstall the factory board (tools/herdr/factory-board/install.sh, #1328 merged), check on screen that it is docked; 'LIVE:' line on #1233, leave it open while #1327 is open. Report to orchestrator AND inspector.
-  - First try 06:10: install.sh exit 1 "no working Python found (tried python3, python, py -3); nothing was changed". Next try: `BOARD_PYTHON=/c/Users/97254/miniforge3/python.exe sh tools/herdr/factory-board/install.sh`, then `herdr-app check ~/.config/herdr-app/mods/factory-board`, `herdr-app status` / `herdr-app shot` (shot shows terminals: never upload). Note: the layouts folder had main/oren/terminals/win98, no `factory` layout yet. Main checkout was in sync with origin/main at 06:10.
-- TASK 77 [cheap, Sonnet] OPEN, nothing measured: work per 1 week percent on new max_20x vs old max_5x week, method of reports/executor-71.md (section 3; weights = API list prices in executor-71-notes.md; de-duplicated local transcript scan; before: 21-27 Nov $5.5/pt). The 06:04 baseline (week 24%) is VOID after the restart: take a NEW baseline after it, wait until >= 4 week points passed (no busy waiting; no watcher exists yet), then send the result to the inspector and the orchestrator. Week % source: tools/runner/.runs/usage.json (week_pct), history usage_hist.jsonl. Caveat: cloud tokens are not in local data (#1285).
+## Tasks (orchestrator go, 30 Nov ~06:16, after the restart)
+- TASK 75 DONE 06:20: board reinstalled, docked, seen on screen, refreshing; LIVE line on #1233 (open while #1327 open). lanes row unknown (no lanes.json without a local lane).
+- TASK 77 RUNNING: baseline taken 06:18 at week 24% (step to 24 was 29 Nov-30 Nov 05:58). Measure from the usage_hist tick to 25 up to the tick to 29 (4 full points), method of reports/executor-71.md + notes, then send to orchestrator and inspector. Background watcher by087sh68 (this session only) exits when week_pct >= 29; after a restart start it again.
 
 ## Done 30 Nov
 - TASK 76 (inspector coverage check) DELIVERED to inspector: reports/executor-76.md.
