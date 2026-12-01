@@ -13,6 +13,7 @@
 - Owner replies: plain words, with the plan table; explain issue numbers; say they/them for unstated people.
 
 ## Open for me
+- Inspector TASK 1512 DONE (Sonnet): comment on #1512 about orchestrator token share; sent to inspector + orchestrator; nothing changed or filed.
 - Inspector TASK 1491 DONE 1 Dec ~07:15: night stop = governor night floor 0 (23:20-04:28), not pace; comment on #1491; sent to inspector + orchestrator; nothing changed or filed.
 - TASK 90 apply check 2026-12-01 03:04 (read-only, file hashes): 16/16 files match the proposed version, 0/16 still the old version; backups folder: True.
 - TASK 90 (orchestrator, #1335) DONE 2026-11-30 23:56: reports/executor-90/ (README, apply.py/--undo, build.py). Nothing applied; the OWNER runs apply.py. If a target file changed first, rerun build.py. Never run apply.py on the real files. Owner to-do item is the orchestrator's.
