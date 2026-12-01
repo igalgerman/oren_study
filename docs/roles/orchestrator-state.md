@@ -42,3 +42,6 @@
 
 ## 2026-12-01 20:02
 - 1379 starts reset ONCE (reason: conflict with #1575); no second reset. #1586 Blocked by #1379. 1552 card -> inspector at once when review PASS+green. HOLD asking PR 1589 (#977) until 1552 merged. #1594 express run started (run-1594).
+
+## 2026-12-01 20:05
+- PR 1543 merged, #1378 closed. Repo-move step 1 left: #1379 (PR 1552, resolving), #1576. #1594 and #1595 express runs started.
