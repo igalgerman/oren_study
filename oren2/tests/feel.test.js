@@ -275,6 +275,12 @@ const PHONE = L.variant === 'phone';
   await p.evaluate(() => { window.__oren4.finishLevel(); }); await sleep(700); const w5 = await winState();
   ok('#1010 a math level ends with the same moment (the card replaces nothing else, it is the end screen)', w5.win && w5.friend && w5.pic && w5.pieces === 6 && w5.buttons === 0 && w5.one === 1, JSON.stringify(w5));
   await closeOv(); await sleep(100);
+  // the daily training (אִמּוּן יוֹמִי) ends through its own branch of finishLevel: the same moment on its card
+  const nT = (await winState()).n;
+  await p.evaluate(() => { const X = window.__oren4, u = X.ALLU.find(x => !x.boss); X.save.s[u.id + '-0'] = X.save.s[u.id + '-0'] || 1; X.startTraining(); }); await sleep(300); // training draws from finished units
+  await p.evaluate(() => { window.__oren4.finishLevel(); }); await sleep(700); const w6 = await winState();
+  ok('#1010 the daily training ends with the same moment on its card', w6.win && w6.friend && w6.pic && w6.pieces === 6 && w6.buttons === 0 && w6.n === nT + 1, JSON.stringify(w6));
+  await closeOv(); await sleep(100);
   // the big chapter celebration (#427) stays: the last scene of a chapter still plays confetti + the win music once, with the small win on its card
   await p.evaluate(async () => { const O = window.OREN, T = window.TAL, d = T.dailyEnsure(); O.save.mix = { c: 1, s: 5 }; d.t = ['think-maze', 'think-mem']; d.done = [0, 0]; d.bs = 0; d.ch = 'think'; d.claimed = 0; O.persist();
     window.__celeb.big = 0; window.FRIEND.stepStart(0); d.done[0] = 1; O.persist(); T.finishAct('think-maze', 0, 1, 3, () => {}, null, 'יָצָאתָ!'); await new Promise(r => setTimeout(r, 300)); });
