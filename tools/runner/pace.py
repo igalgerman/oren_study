@@ -124,7 +124,8 @@ def apply(gv, st, now, override_active=False):
         why = f"pace ahead (+{st['diff']:.0f} points): {n} -> {out['lanes']} lanes, non-urgent work waits"
     out["pace"] = {"level": st["level"], "diff": st["diff"], "target": st["target"]}
     out["why"] = why + "; " + gv.get("why", "")
-    out["rule"] = "pace " + st["level"]
+    if not str(gv.get("rule") or "").startswith("night floor 0"):   # #1491: the night floor 0 keeps its real rule name (the pace is only noted in why/pace)
+        out["rule"] = "pace " + st["level"]
     return out
 
 def urgent(labels):

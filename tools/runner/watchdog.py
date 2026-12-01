@@ -168,6 +168,14 @@ def pass_decision(pass_held, key, last, now, backoff=PASS_BACKOFF_S):
         return False, f"back off: same ready issues {list(key)} as the pass started {int(now - float(last['ts']))}s ago"
     return True, ""
 
+def pass_failed(again, gov_zero):
+    """Pure (#1491): a pass that started nothing counts as failed (backoff, alert) only when the governor did NOT hold 0 lanes on purpose."""
+    return bool(again) and not gov_zero
+
+def _gov_file():
+    try: return json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+
 def last_pass_start():
     try: return json.loads((R.RUNS / "pass_start.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): return None
@@ -191,7 +199,7 @@ def check_lanes(ts):
     last = last_pass_start()
     again = bool(last and list(last.get("key") or []) == list(key))   # #842: same ready issues as the last start = that pass started nothing
     if again and not BO.due("run-pass", now): return
-    (BO.failed if again else BO.ok)("run-pass", now, tell)            # a new ready issue resets the wait
+    (BO.failed if pass_failed(again, R.night_zero_held(_gov_file(), now)) else BO.ok)("run-pass", now, tell)   # a new ready issue resets the wait; #1491: a pass held at 0 lanes is no failure
     note_pass_start(key, now)
     orch = R.hc_json("get", "orchestrator", "--json").get("address", "")
     name = f"run-pass-{int(time.time()) % 100000}"
@@ -1343,7 +1351,10 @@ _palarm = {"last": 0.0}
 def progress_signals(cache, busy, lanes):
     """#891: the facts cause() needs; read only when an alarm goes out (one gh call for main's checks, nothing else)."""
     import canary, freeze
-    now = time.time(); s = {"stop": canary.gov_stop(), "frozen": freeze.is_frozen(R.RUNS), "all_busy": lanes > 0 and busy >= lanes}
+    now = time.time()
+    try: hold = R.gov_hold(json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8")), now)   # #1491: 0 lanes on purpose -> the real rule + the expected resume time
+    except (OSError, ValueError): hold = None
+    s = {"gov_hold": hold, "stop": canary.gov_stop(), "frozen": freeze.is_frozen(R.RUNS), "all_busy": lanes > 0 and busy >= lanes}
     try: s["beat_age_s"] = now - int((R.RUNS / "watchdog.beat").read_text(encoding="utf-8"))
     except (OSError, ValueError): s["beat_age_s"] = None
     s["control_bad"] = any((R.hc_json("get", w, "--json") or {}).get("state") != "live" for w in ("orchestrator", "inspector"))

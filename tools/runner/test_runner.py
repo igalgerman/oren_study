@@ -2474,3 +2474,40 @@ r.CFG["credit_review"] = None; r.CFG.pop("credit_review"); r.RUNS = _saved[1]
 if _saved[0] is not None: r.CFG["credit_review"] = _saved[0]
 _os.environ.pop("OREN_API_KEY_FILE", None)
 print("ok #1465 API credit review is no plan lane")
+
+# #1491 night pause: old lane burn must not hold the night at 0; a stale night 0 stays 0; the hold has a name and a resume time
+import calendar as _cal7
+_n1491 = float(_cal7.timegm((2026, 11, 30, 23, 43, 0)))            # 01:43 Israel (UTC+2 in winter): inside the night window
+def _hist1491(nidle):                                               # lanes noisy, meter rose whatever they did, then the lanes stop: flat meter, wlanes 0
+    _wl = [[1, 18, 3, 12, 2, 9][i % 6] for i in range(24 - nidle)] + [0] * nidle
+    _h = []; _w = 34.0
+    for i in range(24):
+        _h.append({"at": _n1491 - (24 - i) * 900, "week": _w, "pct": None, "reset": "R", "wlanes": _wl[i], "busy": 0}); _w += max(0.0, 0.65 - 0.02 * _wl[i]) if i < 24 - nidle else 0.0
+    return _h
+_lg = []; _old_log = r.log_line; r.log_line = _lg.append
+_f0 = r.burn_fit(_hist1491(0), _n1491)                                # control: still busy in the whole window: the floor branch counts all the burn as base burn
+_f4 = r.burn_fit(_hist1491(4), _n1491)                                # lanes stopped 45+ min ago: only the idle passes tell the base burn
+r.log_line = _old_log
+assert _f0["b_meas"] == 0.0 and _f0["b0"] > 1.0, _f0
+assert _f4["b0"] == r.GOV["b0"] and not _f4["fit"], _f4              # idle passes show no burn: the prior base burn, not the old lane burn
+_u1491 = {"at": _iso(_n1491 - 60), "five_h_pct": None, "week_pct": 37, "week_reset": _iso(_n1491 + 110 * 3600)}
+_g1491 = r.governor(_u1491, _hist1491(4), _n1491, {"stale_s": 900}, busy=0, ready=5, prev=0)
+assert _g1491["need"] > 0 and _g1491["n_lo"] == 1 and _g1491["lanes"] >= 1, _g1491          # meter flat with plenty left: the night floor is not 0
+# a stale governor.json whose last value was a night 0 is still 0 at night (passes, alarm and the pass agree); by day or after 12 h it is the floor
+_gj = {"lanes": 0, "stop": False, "rule": "night floor 0 (over the week budget)", "at": _n1491 - 3600, "week_pct": 37}
+assert r.night_zero_held(_gj, _n1491) and not r.night_zero_held({**_gj, "lanes": 2}, _n1491) and not r.night_zero_held({**_gj, "rule": "week pace"}, _n1491)
+assert not r.night_zero_held(_gj, _n1491 + 8 * 3600) and not r.night_zero_held({**_gj, "at": _n1491 - 13 * 3600}, _n1491) and not r.night_zero_held({**_gj, "stop": True}, _n1491)
+_rt = r.time.time; _rr = r.RUNS
+r.time.time = lambda: _n1491
+try:
+    (r.RUNS).mkdir(exist_ok=True); (r.RUNS / "governor.json").write_text(_json.dumps(_gj))
+    assert r.total_lanes() == r.LOCAL_LANES and r.governor_now(_n1491)["lanes"] == 0                    # not the floor 1
+    (r.RUNS / "governor.json").write_text(_json.dumps({**_gj, "rule": "week pace", "lanes": 1}))
+    assert r.total_lanes() == r.LOCAL_LANES + r.GOV["floor"] and r.governor_now(_n1491)["lanes"] == r.GOV["floor"]   # any other stale value: unchanged
+finally:
+    r.time.time = _rt; (r.RUNS / "governor.json").unlink()
+# gov_hold: the real rule and the expected resume time (07:00 Israel) for the alarm
+_h1491 = r.gov_hold(_gj, _n1491)
+assert _h1491 == {"rule": "night floor 0 (over the week budget)", "resume": "07:00"}, _h1491
+assert r.gov_hold({"lanes": 3, "rule": "week pace", "at": _n1491}, _n1491) is None and r.gov_hold(None, _n1491) is None
+print("ok #1491 night pause")

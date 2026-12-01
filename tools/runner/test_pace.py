@@ -163,3 +163,9 @@ cfgtxt = (here / "tools/runner/config.toml").read_text(encoding="utf-8")
 assert re.search(r"^usage_pace_daily = 14\b", cfgtxt, re.M) and "usage_pace_far" in cfgtxt                  # the off switch is a config line
 wd = (here / "tools/runner/watchdog.py").read_text(encoding="utf-8"); assert '("pace_tick", pace_tick)' in wd
 print("ok #1337 daily pace target")
+# #1491 the night floor 0 keeps its real rule name when the pace is also ahead (the line and the alarm name the real reason)
+_g0 = {"lanes": 0, "stop": False, "rule": "night floor 0 (over the week budget)", "why": "week 37%", "need": -0.3}
+_o = P.apply(_g0, A(3), NOW)
+assert _o["rule"] == "night floor 0 (over the week budget)" and _o["lanes"] == 0 and _o["pace"]["level"] == "ahead" and "pace ahead" in _o["why"], _o
+assert P.apply({**_g0, "rule": "week pace", "lanes": 4}, A(3), NOW)["rule"] == "pace ahead"      # any other rule: unchanged
+print("ok #1491 pace keeps the night rule")

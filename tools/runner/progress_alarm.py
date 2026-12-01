@@ -65,6 +65,7 @@ def decide(now, last, ready, st, min_=MIN, quiet=False):
 def cause(s):
     """Pure: first matching cause (a key) from signals {beat_age_s, control_bad, main_red, lock_min, budget_pct, stop, frozen, all_busy}."""
     if s.get("beat_age_s") is None or s["beat_age_s"] > 300: return "watchdog"
+    if s.get("gov_hold"): return "hold"      # #1491: the governor holds 0 lanes on purpose (night floor 0, over the week budget): a known reason, not 'unknown'
     if s.get("stop"): return "quota"
     if s.get("frozen"): return "frozen"
     if s.get("control_bad"): return "control"
@@ -76,10 +77,17 @@ def cause(s):
 
 CAUSES = {"watchdog": "המשגיח לא פועל", "quota": "מגבלת שימוש (עצירה)", "frozen": "המערכת מוקפאת",
           "control": "המתאם או המפקח תקועים", "ci": "הבדיקות על main אדומות", "lock": "נעילת המיזוג תפוסה",
-          "github": "מכסת GitHub נמוכה", "lanes": "כל הנתיבים פעילים בלי שינוי", "unknown": "לא ידוע"}
+          "github": "מכסת GitHub נמוכה", "lanes": "כל הנתיבים פעילים בלי שינוי", "unknown": "לא ידוע",
+          "hold": "המנהל מחזיק 0 נתיבים בכוונה"}
 
-def message(kind, min_, ready, busy, why):
+def hold_text(h):
+    """#1491: the known reason in plain words: the real rule name and when it is expected to end ('' resume = no known time)."""
+    h = h or {}
+    return f"{CAUSES['hold']} ({h.get('rule') or 'governor'})" + (f", חזרה צפויה עד {h['resume']}" if h.get("resume") else ", ממשיך כשהתקציב מאפשר")
+
+def message(kind, min_, ready, busy, why, hold=None):
     if kind == "recovered": return "חזר לעבוד"
+    if why == "hold": return f"{'תזכורת: ' if kind == 'remind' else ''}אין התקדמות {int(min_)} דקות: {ready} משימות מוכנות, {busy} פעילות. סיבה: {hold_text(hold)}."
     pre = "תזכורת: " if kind == "remind" else ""
     return f"{pre}אין התקדמות {int(min_)} דקות: {ready} משימות מוכנות, {busy} פעילות. בדוק את המחשב. סיבה: {CAUSES[why]}."
 
@@ -119,8 +127,9 @@ def tick(now, cache, events, ready, busy, signals, send_owner, send_hc, log=prin
     act, st = decide(now, last, ready, st, MIN, q)
     msg = None
     if act != "no":
-        why = cause(signals()) if act != "recovered" else ""
-        msg = message(act, MIN, ready, busy, why)
+        sig = signals() if act != "recovered" else {}
+        why = cause(sig) if act != "recovered" else ""
+        msg = message(act, MIN, ready, busy, why, sig.get("gov_hold"))
         log(f"progress alarm {act}: {msg}")
         if act != "recovered": st["log"] = [x for x in st.get("log", []) if now - x < 7 * 86400] + [now]
         for f in (send_owner, send_hc):

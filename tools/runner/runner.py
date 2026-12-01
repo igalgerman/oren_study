@@ -3,7 +3,7 @@
 (worker -> reviewer -> integrate -> deploy -> close). Config: config.toml. Usage: runner.py [<issue>] [--dry-run]; no number = one pass over the ready queue."""
 import json, os, re, shutil, subprocess, sys, tempfile, threading, time, tomllib
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -700,8 +700,40 @@ def total_lanes():
         gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
         stop = gv["stop"] and not (gv.get("reset") and gv["reset"] <= time.time())   # #269: a stop from before the 5h reset is over
         if time.time() - gv["at"] < 15 * 60: return LOCAL_LANES + (0 if stop else int(gv["lanes"]))
+        if night_zero_held(gv, time.time()): return LOCAL_LANES      # #1491: a stale file whose last value was a night 0 is still 0, not the floor
     except Exception: pass
     return LOCAL_LANES + (GOV_FIX_FLOOR() if GOV["fix_inputs"] else REMOTE_LANES)
+
+def night_zero_held(gv, now, g=None):
+    """Pure (#1491): True when the last governor decision `gv` (governor.json) was the night floor 0 (0 lanes, no stop) and it is still inside the
+    night window (night_from-night_to Israel time), at most 12 h old. A stale file then still means 0, not the floor 1 (that made the watchdog start
+    empty passes and the alarm say '1 lanes')."""
+    g = {**GOV, **(g or {})}
+    try:
+        if int(gv.get("lanes", 1)) != 0 or gv.get("stop") or not str(gv.get("rule", "")).startswith("night floor 0"): return False
+        if not 0 <= now - float(gv["at"]) < 12 * 3600: return False
+        import israel_time
+        h = israel_time.now_il(now).hour
+        return h >= g["night_from"] or h < g["night_to"]
+    except Exception: return False
+
+def gov_hold(gv, now, g=None):
+    """Pure (#1491): why the governor holds 0 lanes, for the no-progress alarm -> None, or {"rule": the real rule name, "resume": 'HH:MM' Israel or ''}.
+    The night floor 0 ends at night_to at the latest (earlier when the budget allows); a usage stop has the 5h reset time when it has one."""
+    g = {**GOV, **(g or {})}
+    try:
+        if not gv or int(gv.get("lanes", 1)) != 0: return None
+        import israel_time
+        rule = str(gv.get("rule") or "")
+        if rule.startswith("night floor 0"):
+            if not night_zero_held(gv, now, g): return None
+            h = israel_time.now_il(now); t = h.replace(hour=g["night_to"], minute=0, second=0, microsecond=0)
+            if t <= h: t += timedelta(days=1)
+            return {"rule": rule, "resume": f"{t:%H:%M}"}
+        if gv.get("stop") and not (gv.get("reset") and gv["reset"] <= now):
+            return {"rule": rule or "stop", "resume": israel_time.fmt(gv["reset"])[-5:] if gv.get("reset") else ""}
+        return {"rule": rule, "resume": ""} if rule else None
+    except Exception: return None
 
 def GOV_FIX_FLOOR():
     """#1220: a gap in governor samples (no or old governor.json) plans the floor (#704: never remote_lanes), not the config's 6."""
@@ -785,7 +817,9 @@ def burn_fit(hist, now, g=None):
     b, b0 = (sxy * szz - szy * sxz) / det, (sxx * szy - sxz * sxy) / det
     if b <= BURN_B_FLOOR:                                       # #1116: lanes do not move the burn: b stays the prior (lane cost), b0 is refitted alone with b = 0
         key = "floor"
-        b0f = szy / szz if BURN_B0_DT_SQ else sum(r[2] for r in rows) / sum(r[0] for r in rows)   # #1256: sum(dw)/sum(dt); old dt^2 weighting only with burn_b0_dt_squared = true
+        idle = [r for r in rows if r[1] == 0]                   # #1491: passes with no busy lane measure the real base burn; once >= 45 min of them exist the
+        use = idle if sum(r[0] for r in idle) >= 0.75 else rows  # old lane burn still inside the 6 h window must not count as base burn (it held the night at 0)
+        b0f = szy / szz if BURN_B0_DT_SQ else sum(r[2] for r in use) / sum(r[0] for r in use)   # #1256: sum(dw)/sum(dt); old dt^2 weighting only with burn_b0_dt_squared = true
         if key not in _BURN_LOGGED:
             _BURN_LOGGED.add(key); log_line(f"burn_fit hit the {key} (b {b:.3f}): b stays the prior {out['b']}, b0 fitted alone {b0f:.2f}")
         if b0f > 0: out.update(b0=b0f, fit=True, b_meas=0.0)
@@ -1069,6 +1103,8 @@ def governor_now(now=None):
             return {"lanes": int(gv["lanes"]), "stop": bool(gv["stop"] and (gv.get("hard") or not (gv.get("reset") and gv["reset"] <= now))), "pct": gv.get("pct"),
                     "week_pct": gv.get("week_pct"), "limit_hit": bool(gv.get("limit_hit")), "shift": 1 if gv.get("shift") == 1 else 0,
                     "pace_far": bool(gv.get("pace_far"))}
+        if night_zero_held(gv, now):      # #1491: stale, but the last real value was a night 0 and it is still night: the pass computes 0 too
+            return {"lanes": 0, "stop": False, "pct": gv.get("pct"), "week_pct": gv.get("week_pct"), "limit_hit": False, "shift": 0, "pace_far": False}
     except Exception: pass
     return {"lanes": GOV_FIX_FLOOR() if GOV["fix_inputs"] else REMOTE_LANES, "stop": False, "pct": None, "week_pct": None, "limit_hit": False, "shift": 0, "pace_far": False}
 
