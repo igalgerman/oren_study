@@ -1161,6 +1161,7 @@ function mergeIn(o){if(!o||typeof o!=='object')return;
   for(const [k,v] of Object.entries(o.tl||{})){save.tl=save.tl||{};const c=save.tl[k]||{s:0,n:0};save.tl[k]={s:Math.max(c.s|0,v.s|0),n:Math.max(c.n|0,v.n|0),b:Math.max(c.b|0,v.b|0)};}
   for(const m of ['code','wr','m2','cz'])for(const [k,v] of Object.entries(o[m]||{})){save[m]=save[m]||{};save[m][k]=Math.max(save[m][k]|0,v|0);}
   if(o.en2&&window.ENGLISH2)window.ENGLISH2.merge(save,o);
+  if(o.trio&&typeof o.trio==='object'){const a=save.trio=(save.trio&&typeof save.trio==='object')?save.trio:{};if(o.trio.met)a.met=1;if((o.trio.n|0)>(a.n|0))a.n=o.trio.n|0;if(o.trio.day===a.day){a.used=[...new Set([...(a.used||[]),...(o.trio.used||[])])];}}/* #1558 the first meeting is once, on every device */
   if(o.mix&&window.STORYMIX){const m=window.STORYMIX.merge(save.mix,o.mix);if(m&&typeof m==='object')save.mix=m;}
   if(o.mixIntro)save.mixIntro=1;/* #1565 the Mixer's opening is shown once per family: a device that saw it tells the others (it was never merged, so every device/load showed it again) *//* #1325 the story mixer (chapter/scene/lap): the device further on wins, a stale one never pulls it back */
   if(window.THINK){if(o.th)save.th=window.THINK.mergeTh(save.th,o.th);if(o.alog)save.alog=window.THINK.mergeLog(save.alog,o.alog);}
