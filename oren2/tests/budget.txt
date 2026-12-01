@@ -52,10 +52,10 @@ learn 160                 # #634 path rounds are full length now: 122 s under fu
 unlock-desktop 60         # #403 first tap unlocks audio (Chrome policy mimicked) + blocked-audio hint: ~5 s
 unlock-tablet 60          # same on the Android tablet profile (Galaxy Tab S4, touch)
 oldsaves 60               # #432 opens the game on 20 old or damaged saves (4 browsers at once): start, home, world map: ~25 s
-simplicity-desktop 60     # #426 adds the rewards checks (no badges/hats/records, old-save hat refund) + 2 screenshots: ~10 s
+simplicity-desktop 60     # #1016 ambience checks (+9, one page, ~3 s); #426 adds the rewards checks (no badges/hats/records, old-save hat refund) + 2 screenshots: ~10 s
 simplicity-phone 60       # same file on the phone viewport: ~10 s
-feel-desktop 90           # batch #457: #393 hero-chases-the-Mixer strip, #427 calm / big celebration (2 s waits), #421 words lit; #1007 the right-answer pop (a real quiz, up to 8 questions x 2.8 s): ~55 s
-feel-phone 90             # same file on the phone viewport
+feel-desktop 150          # batch #457: #393 hero-chases-the-Mixer strip, #427 calm / big celebration (2 s waits), #421 words lit; #1007 the right-answer pop (a real quiz, up to 8 questions x 2.8 s) + #1008 the hidden picture (two more quiz missions, 5 questions each, ~30 s): 92 s under full load, ~75 s alone
+feel-phone 150            # same file on the phone viewport
 math-logic 60             # all generated math questions + #439 mistake classifier table, ten-frame logic, coin logic and price voice (< 1 s more) + #416 story-scene word problems for 34 scene things (~2 s): ~8 s alone
 voice-audit-1 150          # #406 voice audit, first half: home, every world and level start, arcade + every 2nd activity (each read, 5 answers) in a fake player; #610 a silent screen is opened again (up to 4 s): ~100 s with 2 suites at once + #602 שני/שתי numbers self-check (< 1 ms)
 voice-audit-2 150          # #406 the other half of the activities + #610 the explore question on the daily path (spoken, 🔊, sound button): ~70 s with 2 suites at once

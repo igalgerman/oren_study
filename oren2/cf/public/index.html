@@ -1520,10 +1520,11 @@ function buildGraph(ctx){const comp=ctx.createDynamicsCompressor();comp.threshol
   for(let ch=0;ch<2;ch++){const d=ib.getChannelData(ch);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.8);}rev.buffer=ib;
   const revG=ctx.createGain();revG.gain.value=.2;rev.connect(revG).connect(master);
   const musicBus=ctx.createGain();musicBus.gain.value=0;musicBus.connect(master);const mS=ctx.createGain();mS.gain.value=.3;musicBus.connect(mS).connect(rev);
+  const ambBus=ctx.createGain();ambBus.gain.value=0;ambBus.connect(master);const aS=ctx.createGain();aS.gain.value=.35;ambBus.connect(aS).connect(rev);/* #1016 quiet world ambience */
   const sfxBus=ctx.createGain();sfxBus.gain.value=1;sfxBus.connect(master);const sS=ctx.createGain();sS.gain.value=.22;sfxBus.connect(sS).connect(rev);
   const nb=ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate);const nd=nb.getChannelData(0);for(let i=0;i<nd.length;i++)nd[i]=Math.random()*2-1;
-  return {ctx,master,musicBus,sfxBus,noise:nb};}
-function audio(){if(!A){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;try{A=buildGraph(new C());}catch(e){return null;}}if(A.ctx.state==='suspended')A.ctx.resume();return A;}
+  return {ctx,master,musicBus,ambBus,sfxBus,noise:nb};}
+function audio(){if(!A){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;try{A=buildGraph(new C());}catch(e){return null;}setTimeout(ambSync,0);}if(A.ctx.state==='suspended')A.ctx.resume();return A;}
 const now=()=>A?A.ctx.currentTime:0;
 const NT=n=>440*Math.pow(2,(n-69)/12);
 function tone(f,t,dur,o={}){const a=A;if(!a)return;const c=a.ctx;const osc=c.createOscillator(),g=c.createGain();osc.type=o.type||'square';osc.frequency.setValueAtTime(f,t);
@@ -1602,9 +1603,35 @@ function setTheme(name){if(!THEMES[name])name='map';if(mus.name===name)return;mu
   if(!A||(save.snd|0)<2){swap();return;}A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.12);setTimeout(swap,D(450));}
 function musicStart(){if((save.snd|0)<2||!audio())return;clearInterval(mus.timer);mus.timer=setInterval(musicTick,50);A.musicBus.gain.setTargetAtTime(MV,A.ctx.currentTime,.4);}
 function musicStop(){clearInterval(mus.timer);mus.timer=0;if(A)A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.15);}
-function duck(on){if(A&&(save.snd|0)>=2)A.musicBus.gain.setTargetAtTime(on?MV*.35:MV,A.ctx.currentTime,.2);}
+function duck(on){amb.hushed=!!on;ambSync();/* #1016 the ambience is silent while anything speaks */if(A&&(save.snd|0)>=2)A.musicBus.gain.setTargetAtTime(on?MV*.35:MV,A.ctx.currentTime,.2);}
+/* #1016 quiet background sounds per world (idea 19 of #673): short, sparse, soft; birds in the forest, waves at sea.
+   They follow the existing sound button (quiet = off, no new button), stop when the kid leaves the world (start screen,
+   parent panel, another world) and are silent while anything speaks (duck). Original synthesis only, no samples. */
+const AMBW={meadow:'birds',valley:'crickets',forest:'birds',cave:'drip',mount:'wind',sea:'waves',city:'hum',clock:'tick',final:'wind'};
+const AMV=.5,amb={kind:'',on:false,hushed:false,n:0,next:0,timer:0,bus:null};
+const rnd2=(a,b)=>a+Math.random()*(b-a);
+function ambSwell(t,dur,o){const a=A,c=a.ctx,s=c.createBufferSource();s.buffer=a.noise;s.loop=true;const f=c.createBiquadFilter();f.type=o.ft||'lowpass';f.frequency.setValueAtTime(o.f,t);if(o.f2)f.frequency.linearRampToValueAtTime(o.f2,t+dur);f.Q.value=o.q||.7;
+  const g=c.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(o.vol,t+dur*.45);g.gain.linearRampToValueAtTime(0,t+dur);s.connect(f).connect(g).connect(o.bus);s.start(t,Math.random()*.5);s.stop(t+dur+.05);}
+const AMBS={/* each returns the gap (s) to the next sound */
+  birds(t,b){const f=rnd2(2300,3900),n=1+Math.floor(Math.random()*3);for(let k=0;k<n;k++)tone(f*(1+k*.06),t+k*.12,.08,{type:'sine',vol:.05,slide:f*1.22,at:.012,rel:.03,bus:b});return rnd2(1.8,4.2);},
+  crickets(t,b){for(let k=0;k<3;k++)tone(4300,t+k*.07,.035,{type:'sine',vol:.022,at:.008,rel:.02,bus:b});return rnd2(1.4,3);},
+  waves(t,b){const d=rnd2(4.5,6);ambSwell(t,d,{f:380,f2:620,q:.6,vol:.22,bus:b});return d*.85;},
+  wind(t,b){const d=rnd2(4,6);ambSwell(t,d,{ft:'bandpass',f:420,f2:760,q:1.4,vol:.16,bus:b});return d*.9;},
+  drip(t,b){const f=rnd2(1100,1600);tone(f,t,.09,{type:'sine',vol:.05,slide:f*.55,at:.004,rel:.05,bus:b});return rnd2(2,4.5);},
+  hum(t,b){const d=rnd2(5,7);ambSwell(t,d,{f:240,f2:300,q:.8,vol:.12,bus:b});return d*.9;},
+  tick(t,b){const k=Math.floor(t)%2;tone(k?1500:1900,t,.025,{type:'sine',vol:.03,at:.003,rel:.02,bus:b});return 1;}};
+function ambSync(){const want=!!amb.kind&&!!A&&(save.snd|0)>=1&&!amb.hushed&&!document.hidden;amb.on=want;
+  if(A)A.ambBus.gain.setTargetAtTime(want?AMV:0,A.ctx.currentTime,want?.3:.1);
+  if(want&&!amb.timer)amb.timer=setInterval(ambTick,250);if(!want&&amb.timer){clearInterval(amb.timer);amb.timer=0;}}
+function ambTick(){if(!A||!amb.on||!amb.kind)return;const c=A.ctx;if(!amb.bus||amb.bus.context!==c){amb.bus=c.createGain();amb.bus.connect(A.ambBus);amb.next=0;}
+  if(amb.next<c.currentTime)amb.next=c.currentTime+.3;
+  while(amb.next<c.currentTime+1.2){let gap=2;try{gap=AMBS[amb.kind](amb.next,amb.bus)||2;}catch(e){}amb.next+=gap;amb.n++;}}
+function ambSet(kind){if(kind===amb.kind)return;const old=amb.bus;amb.bus=null;if(old&&A){old.gain.setTargetAtTime(0,A.ctx.currentTime,.12);setTimeout(()=>{try{old.disconnect();}catch(e){}},900);}/* a sound still ringing from the world left fades at once */
+  amb.kind=kind;amb.next=0;ambSync();}
+document.addEventListener('visibilitychange',ambSync);
 async function renderAudio(kind,name,secs){const off=new OfflineAudioContext(2,Math.round(44100*secs),44100);const saved=A,sv={...mus};A=buildGraph(off);
   try{if(kind==='music'){A.musicBus.gain.value=MV;const th=THEMES[name];mus.th=th;mus.phrA=mkPhrase(th,1);mus.phrB=mkPhrase(th,2);const spb=60/th.bpm/4;let t=.05,st=0;while(t<secs-.4){schedStep(th,st,t,spb);st++;t+=spb;}}
+    else if(kind==='amb'){A.ambBus.gain.value=AMV;const b=A.ctx.createGain();b.connect(A.ambBus);let t=.3;while(t<secs-.5)t+=AMBS[name](t,b)||2;}
     else RAW[name](1);
     const buf=await off.startRendering();let peak=0,sum=0;for(let ch=0;ch<2;ch++){const d=buf.getChannelData(ch);for(let i=0;i<d.length;i++){const v=Math.abs(d[i]);if(v>peak)peak=v;sum+=v*v;}}
     return {peak:+peak.toFixed(3),rms:+Math.sqrt(sum/(buf.length*2)).toFixed(4)};}finally{A=saved;Object.assign(mus,sv);}}
@@ -1830,7 +1857,7 @@ setInterval(()=>{if(sayNow!==AUTO.cur||AUTO.gen!==AUTO.seen){AUTO.cur=sayNow;AUT
   if(window.__fast||window.__noAuto||(window.__autoSaid||0)>=AUTO.at||(save.set&&save.set.autoRead===0)||!$('#sPar').hidden||$('#hud').hidden)return;
   hush();const lt=leadTxt;leadTxt='';sayAs(lt&&sayNow.startsWith(lt)?'lead':'q',()=>say(sayNow));},100);
 let leadTxt='';/* #1444 the story lead friend.js put in front of the screen's line */
-const hush=()=>{vmClear();try{emit('vpart','');}catch(e){}const it=SQ.cur;SQ.list.forEach(x=>sqDrop(x,'hush'));SQ.list=[];SQ.cur=null;if(it){clearTimeout(it.wd);sqDrop(it,'hush','cut');}try{speechSynthesis.cancel();}catch(e){}try{if(GV.audio){GV.audio.pause();GV.audio=null;}}catch(e){}if(VO.k)vo(0,VO.k,1);if(TTS.ns&&!TTS.blocked)TTS.ns.stop().catch(()=>{});};
+const hush=()=>{duck(false);vmClear();try{emit('vpart','');}catch(e){}const it=SQ.cur;SQ.list.forEach(x=>sqDrop(x,'hush'));SQ.list=[];SQ.cur=null;if(it){clearTimeout(it.wd);sqDrop(it,'hush','cut');}try{speechSynthesis.cancel();}catch(e){}try{if(GV.audio){GV.audio.pause();GV.audio=null;}}catch(e){}if(VO.k)vo(0,VO.k,1);if(TTS.ns&&!TTS.blocked)TTS.ns.stop().catch(()=>{});};
 
 /* ---------- animated pixel background: cached static layer + live elements ---------- */
 const bg=$('#bg');let bx=bg.getContext('2d');let BW=192,BH=108,bgW='meadow',bgTimer=0,bgCache={key:'',cv:null};
@@ -1913,14 +1940,14 @@ function wipe(){if(window.__fast||RM())return;sfx.whoosh();wipeEl.hidden=false;[
 let QUIET=0;/* #1451 a redraw nobody asked for (a change from another device): no cut of the voice, no auto-read of the screen line */
 function quiet(fn){QUIET++;try{fn();}finally{QUIET--;AUTO.cur=sayNow;AUTO.seen=AUTO.gen;AUTO.wait=false;}}
 function setScreen(id,w,back){SQ.scr++;popReset();if(!QUIET)hush();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
-  if(app.dataset.w!==(w||'meadow')){app.dataset.w=w||'meadow';bgW=app.dataset.w;paintBG(performance.now());}setTheme(THEME_OF[app.dataset.w]||'map');
+  if(app.dataset.w!==(w||'meadow')){app.dataset.w=w||'meadow';bgW=app.dataset.w;paintBG(performance.now());}setTheme(THEME_OF[app.dataset.w]||'map');ambSet(id==='sStart'||id==='sPar'?'':AMBW[app.dataset.w]||'birds');/* #1016 the ambience belongs to the world on screen */
   if(!document.querySelector('.pzov.remote'))pauseOff();/* #659 the parent's pause stays over a screen change (a sync redraws home) */if(!ACTIVE_S.includes(id)&&id!=='sStart'&&id!=='sPar')herePut(null);backTo=back||null;$('#btnBack').style.visibility=back?'visible':'hidden';$('#btnBack').innerHTML=back===showMap||(back&&back.home)?ICON.home:ICON.back;$('#screens').scrollTop=0;play=null;stopSpeed();updateGems();wipe();evScreen(id);emit('screen',id,back);pzSync();}
 $('#btnSay').innerHTML=ICON.say;$('#btnMusic').innerHTML=ICON.music;$('#icoStart').innerHTML=ICON.play;
 if(!save.avOren){save.av=Object.assign({},save.av,OREN_LOOK);save.avOren=1;try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}}
 if(hatsBack())try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}
 if(save.snd==null)save.snd=1;
 const syncMusic=()=>{const b=$('#btnMusic');b.innerHTML=save.snd===2?ICON.music:save.snd===1?ICON.musicOff:ICON.mute;b.classList.toggle('off',save.snd===0);b.title=['שֶׁקֶט','רַק צְלִילִים','מוּזִיקָה וּצְלִילִים'][save.snd];b.setAttribute('aria-label',b.title);};syncMusic();
-$('#btnMusic').onclick=()=>{save.snd=((save.snd|0)+2)%3;persist();syncMusic();if(save.snd===2)musicStart();else musicStop();sfx.pop(2);};
+$('#btnMusic').onclick=()=>{save.snd=((save.snd|0)+2)%3;persist();syncMusic();ambSync();if(save.snd===2)musicStart();else musicStop();sfx.pop(2);};
 $('#btnSay').onclick=()=>VM.say?VM.say():say(sayNow);/* #404 lit: retry the missing line */
 /* #833: the ‹ button and the phone back gesture are "leave" (O.navBack is 1 while the screen's back runs); a path mission's own continue is not */
 let navBack=0;const navGo=()=>{navBack=1;try{backTo&&backTo();}finally{navBack=0;}};
@@ -2659,7 +2686,7 @@ updateGems();cloudInit();
 const BUS={};function emit(e,...a){(BUS[e]||[]).forEach(f=>{try{f(...a);}catch(x){console.error(x);}});}
 window.OREN={quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,evFlush,evBuf:()=>EV.buf.slice(),evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid};},famNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,say,hush,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famPull,dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
   get navBack(){return navBack;},set sayNow(v){sayNow=v;AUTO.gen++;},get sayNow(){return sayNow;},hud:html=>{$('#hudMid').innerHTML=html;document.body.classList.toggle('act',!document.body.classList.contains('inpar')&&/class="chip"/.test(html));},resetAll:keep=>{const snd=save.snd;save=blank();save.snd=snd;Object.assign(save,keep||{});persist();renderStart();},on:(e,f)=>{(BUS[e]=BUS[e]||[]).push(f);},emit,blank};
-window.__oren4={MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
+window.__oren4={amb,ambSync,MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
 /* #44 a finished task is not reopened */
 window.OREN.on('tlDone',()=>herePut(null));window.OREN.on('levelDone',()=>herePut(null));
 })();
@@ -2696,6 +2723,18 @@ window.OREN.on('tlDone',()=>herePut(null));window.OREN.on('levelDone',()=>herePu
 /* quiz */
 .tq{display:flex;flex-direction:column;align-items:center;gap:16px;width:min(880px,100%)}
 .tqc{max-width:100%;text-align:center}
+/* #1008 'What is hiding?': a small picture under shut pieces above the question; each right answer opens one piece (no button, not clickable) */
+.hid{position:relative;width:128px;height:96px;flex:none;pointer-events:none;background:#fff;box-shadow:0 0 0 3px var(--ink),0 4px 0 3px rgba(0,0,0,.2);overflow:hidden}
+.hid svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hid .hg{position:absolute;inset:0;display:grid;grid-template-columns:repeat(var(--c),1fr);grid-template-rows:repeat(var(--r),1fr);gap:0}
+.hid .hp{display:grid;place-items:center;font-style:normal;font-weight:900;font-size:22px;color:rgba(255,255,255,.85);background:linear-gradient(135deg,#8d7be0,#6a5acd);box-shadow:inset 0 0 0 2px var(--ink);transition:opacity .35s,transform .35s}
+.hid .hp.gone{opacity:0;transform:scale(.3) rotate(10deg)}
+.hid.whole{animation:hidwhole .6s ease-out}
+@keyframes hidwhole{0%{transform:scale(1)}40%{transform:scale(1.18)}100%{transform:scale(1)}}
+.hid.big{width:192px;height:144px;margin:10px auto 0}
+@media (max-width:500px){.hid{width:104px;height:78px}.hid .hp{font-size:18px}}
+@media (max-width:500px){.hid.big{width:156px;height:117px}}
+@media (prefers-reduced-motion:reduce){.hid .hp{transition:none}.hid.whole{animation:none}}
 .flashin{animation:flashin .35s ease-out}@keyframes flashin{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}
 .chb.tx{font-family:var(--read);font-size:28px;min-width:120px;height:auto;min-height:70px;padding:8px 18px;line-height:1.3}
 .chb.sw2{display:flex;gap:10px;align-items:center}
@@ -4469,7 +4508,7 @@ function result(o){const ov=$('#ov');ov.hidden=false;
   const row=h('div','btnrow');if(o.again){const a=h('button','bigbtn plain sm',ICON.redo+'<span>שׁוּב</span>');a.onclick=()=>{ov.hidden=true;o.again();};row.appendChild(a);}
   const b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.onclick=()=>{ov.hidden=true;o.back();};row.appendChild(b);ov.firstChild.appendChild(row);
   O.celebrate(ov.firstChild,!!(window.FRIEND&&FRIEND.chapterEnd&&FRIEND.chapterEnd()));/* #427 one fixed 2 s celebration; the big one only at a chapter end (story.js) */if(window.FRIEND)setTimeout(()=>window.FRIEND.stepCheck(),0);setTimeout(()=>b.focus(),300);}
-function finishAct(id,errors,n,gems,back,again,title){const st=errors<=Math.max(1,n*.1)?3:errors<=Math.max(3,n*.3)?2:1;const bonus=5+st*2;O.addGems(bonus);record(id,st);result({title,stars:st,gems:gems+bonus,back,again});}
+function finishAct(id,errors,n,gems,back,again,title,extra){const st=errors<=Math.max(1,n*.1)?3:errors<=Math.max(3,n*.3)?2:1;const bonus=5+st*2;O.addGems(bonus);record(id,st);result({title,stars:st,gems:gems+bonus,back,again,extra});}
 /* generic multiple-choice quiz: q = {pr, opts, ans, cls, ltr, play, auto, reveal(el), explain, key, bank, bkey}
    q.bank: the item comes from a finite bank — its first answer is recorded there (LEARN.seen, key q.bkey or q.key; #360).
    o.pool: the generator draws from a finite list — the quiz keeps its own bank 'tq-<id>' and lets the learning engine choose (wrong ones back on schedule).
@@ -4484,6 +4523,29 @@ const DAYQ={d:'',m:{}},DQK='oren-dayq';
 const dayQ=id=>{const d=today();if(DAYQ.d!==d){DAYQ.d=d;DAYQ.m={};try{const x=JSON.parse(localStorage.getItem(DQK)||'null');if(x&&x.d===d&&x.m)DAYQ.m=x.m;}catch(e){}}return DAYQ.m[id]=DAYQ.m[id]||[];};
 const dayQAdd=(id,k)=>{const a=dayQ(id);if(a.includes(k))return;a.push(k);if(a.length>300)a.shift();try{localStorage.setItem(DQK,JSON.stringify(DAYQ));}catch(e){}};
 const ADAPT={'world-flag':2,'world-ani':2,'world-il':2,'sci-body':2,'sci-animals':3};
+/* #1008 'What is hiding?': an original picture (own drawing, 120x90) under one cover piece per question; a right answer opens one piece, a miss changes nothing.
+   After the last question the pieces that are still shut open together, so the kid always sees the whole picture and hears what it is. */
+const HK='#2b2b3a',HID=[
+{n:'שׁוּעָל',s:`<path d="M92 62Q120 44 112 80Q100 82 90 72Z" fill="#f08a3c" stroke="${HK}" stroke-width="3" stroke-linejoin="round"/><path d="M110 70Q112 80 100 81Q106 76 110 70Z" fill="#fff"/><ellipse cx="62" cy="64" rx="32" ry="18" fill="#f08a3c" stroke="${HK}" stroke-width="3"/><rect x="40" y="72" width="8" height="12" fill="#8a4a1c" stroke="${HK}" stroke-width="2"/><rect x="74" y="72" width="8" height="12" fill="#8a4a1c" stroke="${HK}" stroke-width="2"/><path d="M22 34L20 8L38 24ZM44 24L58 8L56 36Z" fill="#f08a3c" stroke="${HK}" stroke-width="3" stroke-linejoin="round"/><path d="M26 28L25 16L33 25ZM48 25L54 16L53 31Z" fill="#8a4a1c"/><circle cx="40" cy="44" r="19" fill="#f08a3c" stroke="${HK}" stroke-width="3"/><ellipse cx="30" cy="52" rx="12" ry="8" fill="#fff" stroke="${HK}" stroke-width="2"/><circle cx="21" cy="51" r="3.5" fill="${HK}"/><circle cx="38" cy="40" r="3" fill="${HK}"/><circle cx="50" cy="42" r="3" fill="${HK}"/>`},
+{n:'לִוְיָתָן',s:`<path d="M10 70Q60 16 108 56L118 40L114 70Q112 82 96 80Q50 92 10 70Z" fill="#4a90c9" stroke="${HK}" stroke-width="3" stroke-linejoin="round"/><path d="M16 72Q60 88 100 78Q60 80 16 72Z" fill="#cfe8f7"/><circle cx="30" cy="58" r="3.5" fill="${HK}"/><path d="M20 66Q28 70 36 66" fill="none" stroke="${HK}" stroke-width="2.5" stroke-linecap="round"/><path d="M44 28Q42 18 36 14M44 28Q48 18 56 15" fill="none" stroke="#8ccbea" stroke-width="4" stroke-linecap="round"/><path d="M0 84Q10 78 20 84T40 84T60 84T80 84T100 84T120 84V90H0Z" fill="#2e6fa8" opacity=".85"/>`},
+{n:'סִירָה',s:`<path d="M60 8V66" stroke="${HK}" stroke-width="4" stroke-linecap="round"/><path d="M60 10L100 60H60Z" fill="#fff" stroke="${HK}" stroke-width="3" stroke-linejoin="round"/><path d="M56 22L26 60H56Z" fill="#ffd166" stroke="${HK}" stroke-width="3" stroke-linejoin="round"/><path d="M60 8L74 12L60 16Z" fill="#e4572e" stroke="${HK}" stroke-width="2"/><path d="M14 64H106L94 80H28Z" fill="#b5543c" stroke="${HK}" stroke-width="3" stroke-linejoin="round"/><circle cx="46" cy="72" r="3" fill="#ffd166"/><circle cx="62" cy="72" r="3" fill="#ffd166"/><circle cx="78" cy="72" r="3" fill="#ffd166"/><path d="M0 84Q10 78 20 84T40 84T60 84T80 84T100 84T120 84V90H0Z" fill="#3a8fc4" opacity=".9"/>`},
+{n:'יַנְשׁוּף',s:`<path d="M6 80H114" stroke="#6b4423" stroke-width="6" stroke-linecap="round"/><path d="M34 22L30 6L46 16ZM86 22L90 6L74 16Z" fill="#8a5a33" stroke="${HK}" stroke-width="3" stroke-linejoin="round"/><ellipse cx="60" cy="48" rx="32" ry="34" fill="#a8703d" stroke="${HK}" stroke-width="3"/><ellipse cx="60" cy="58" rx="18" ry="20" fill="#f0d9b0"/><path d="M52 52L56 56M60 56L64 60M68 52L64 56M54 64L58 68M62 66L66 70" stroke="#a8703d" stroke-width="2.5" stroke-linecap="round"/><circle cx="46" cy="34" r="12" fill="#fff" stroke="${HK}" stroke-width="3"/><circle cx="74" cy="34" r="12" fill="#fff" stroke="${HK}" stroke-width="3"/><circle cx="47" cy="35" r="5.5" fill="${HK}"/><circle cx="73" cy="35" r="5.5" fill="${HK}"/><path d="M54 42L66 42L60 52Z" fill="#f0a030" stroke="${HK}" stroke-width="2.5" stroke-linejoin="round"/><path d="M52 80V76M58 80V76M62 80V76M68 80V76" stroke="#f0a030" stroke-width="4" stroke-linecap="round"/>`},
+{n:'צָב',s:`<path d="M96 66L114 70L98 74Z" fill="#8bc34a" stroke="${HK}" stroke-width="3" stroke-linejoin="round"/><rect x="30" y="68" width="14" height="14" rx="4" fill="#8bc34a" stroke="${HK}" stroke-width="3"/><rect x="74" y="68" width="14" height="14" rx="4" fill="#8bc34a" stroke="${HK}" stroke-width="3"/><path d="M20 72Q20 20 62 20Q104 20 104 72Z" fill="#4f9d4a" stroke="${HK}" stroke-width="3" stroke-linejoin="round"/><path d="M62 22V72M40 34L50 50H74L84 34M34 58L50 50M90 58L74 50" fill="none" stroke="#2f6b34" stroke-width="3" stroke-linecap="round"/><ellipse cx="16" cy="56" rx="13" ry="12" fill="#8bc34a" stroke="${HK}" stroke-width="3"/><circle cx="11" cy="52" r="2.6" fill="${HK}"/><path d="M6 61Q11 64 16 61" fill="none" stroke="${HK}" stroke-width="2" stroke-linecap="round"/>`},
+{n:'פִּיל',s:`<rect x="30" y="64" width="14" height="22" rx="4" fill="#8f9bb3" stroke="${HK}" stroke-width="3"/><rect x="70" y="64" width="14" height="22" rx="4" fill="#8f9bb3" stroke="${HK}" stroke-width="3"/><ellipse cx="62" cy="52" rx="38" ry="26" fill="#a3aec6" stroke="${HK}" stroke-width="3"/><path d="M98 48Q112 52 108 66" fill="none" stroke="${HK}" stroke-width="3" stroke-linecap="round"/><circle cx="34" cy="38" r="20" fill="#a3aec6" stroke="${HK}" stroke-width="3"/><ellipse cx="50" cy="40" rx="13" ry="18" fill="#c3cbdc" stroke="${HK}" stroke-width="3"/><path d="M22 46Q10 52 12 68Q14 78 22 76" fill="none" stroke="${HK}" stroke-width="12" stroke-linecap="round"/><path d="M22 46Q10 52 12 68Q14 78 22 76" fill="none" stroke="#a3aec6" stroke-width="7" stroke-linecap="round"/><path d="M26 56Q32 62 38 58" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="30" cy="34" r="3" fill="${HK}"/>`}];
+let hidLast=-1;
+const hideList=()=>HID.map(x=>'זֶה '+x.n+'!');
+function hidePic(n,keep){const pi=keep&&HID[keep.p]?keep.p:(()=>{let k;do{k=Math.floor(Math.random()*HID.length);}while(k===hidLast&&HID.length>1);return k;})();hidLast=pi;
+  const P=HID[pi],rows=n<=3?1:2,cols=Math.ceil(n/rows),order=keep&&keep.o&&keep.o.length===n?keep.o.slice():shuffle(Array.from({length:n},(_,k)=>k));
+  const el=h('div','hid');el.setAttribute('aria-hidden','true');el.style.setProperty('--c',cols);el.style.setProperty('--r',rows);
+  el.innerHTML=`<svg viewBox="0 0 120 90" aria-hidden="true">${P.s}</svg><div class="hg">${Array.from({length:n},(_,k)=>`<i class="hp"${rows===2&&n%2&&k===n-1?' style="grid-column:span 2"':''}>?</i>`).join('')}</div>`;
+  const ps=el.querySelectorAll('.hp');let open=0;const shut=k=>ps[k].classList.add('gone');
+  for(let k=0;k<Math.min(keep&&keep.c|0,n);k++){shut(order[k]);open++;}
+  const o={el,total:n,say:'זֶה '+P.n+'!',get open(){return open;},get name(){return this.say;},
+    take(){if(open>=n)return;shut(order[open++]);if(open>=n)el.classList.add('whole');},
+    all(){while(open<n)shut(order[open++]);el.classList.add('whole');},
+    card(){return `<div class="hid whole big" aria-hidden="true"><svg viewBox="0 0 120 90">${P.s}</svg></div>`;},/* the whole picture again on the result card */
+    snap(){return {p:pi,o:order,c:open};}};
+  if(open>=n)el.classList.add('whole');return o;}
 function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESSONS.first(o.lesson,o.back,()=>quiz(o));}const qs=[],seen=new Set();let t=0;const LN=window.LEARN,pb=o.pool&&LN&&LN.pickItem?'tq-'+o.id:null;
   const ask=ADAPT[o.id]&&LN&&LN.state?'a:'+o.id:null;let lv=0,wr=0;
   /* the first adaptive round starts at the top: an older star level in the same skill (noteAct, 1..5) is ignored (q = adaptive since) */
@@ -4507,10 +4569,10 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
   const heroStart=()=>{hero=2;hLeft=Math.min(HR().LEN,qs.length-i);if(ask){lv0=lv;lv=ADAPT[o.id];for(let j=i;j<qs.length;j++)fit(qs[j]);}};
   const RA=o.readAns!=null?!!o.readAns:!READ_ACT.test(o.id);O.setScreen('sTal',o.bg||'valley',o.back);const onQ=O.sameScr();/* #1444 the kid left the quiz: its next question is not drawn (and not said) on the screen he went to */
   const bk=O.hereTake&&O.hereTake('tq:'+o.id);if(bk){i=Math.min(Math.max(0,bk.i|0),qs.length-1);err=bk.err|0;gems=bk.gems|0;}/* #44: reopened mid-quiz = the same place */
-  const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq');s.appendChild(wrap);if(o.lesson&&window.LESSONS)s.appendChild(window.LESSONS.againBtn(o.lesson,o.back,()=>quiz(o)));
-  const render=()=>{const q=qs[i];q._t=Date.now();wrap.classList.toggle('hero',hero===2);dayQAdd(o.id,q.key||(q.pr+'|'+q.ans));tries=0;lock=false;if(O.hereProg)O.hereProg('tq:'+o.id,{i,err,gems});if(O.evQ)O.evQ(q.key||(plainHe(String(q.pr))+'|'+q.ans),{m:o.id});hudT(o.title,progressBar(i,qs.length));const tOps=q.opts.map(x=>plainHe(String(x))).filter(x=>/[א-ת]/.test(x));const row=h('div','chs'+(q.ltr?' ltr':''));const ra=RA?ansSay(row,q.opts):'';
+  const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq');s.appendChild(wrap);const hd=hidePic(qs.length,bk&&bk.hd);window.__hide=hd;/* #1008 */if(o.lesson&&window.LESSONS)s.appendChild(window.LESSONS.againBtn(o.lesson,o.back,()=>quiz(o)));
+  const render=()=>{const q=qs[i];q._t=Date.now();wrap.classList.toggle('hero',hero===2);dayQAdd(o.id,q.key||(q.pr+'|'+q.ans));tries=0;lock=false;if(O.hereProg)O.hereProg('tq:'+o.id,{i,err,gems,hd:hd.snap()});if(O.evQ)O.evQ(q.key||(plainHe(String(q.pr))+'|'+q.ans),{m:o.id});hudT(o.title,progressBar(i,qs.length));const tOps=q.opts.map(x=>plainHe(String(x))).filter(x=>/[א-ת]/.test(x));const row=h('div','chs'+(q.ltr?' ltr':''));const ra=RA?ansSay(row,q.opts):'';
     O.sayNow=(q.say||spoken(q.pr))+(ra||(!q.say&&tOps.length===q.opts.length&&!(O.readHelp&&!O.readHelp().ans)?'. '+tOps.join(', '):''));
-    wrap.innerHTML='';const card=h('div','prq tqc',q.pr);if(q.play){const pb=h('button','hintbtn',ICON.say+`<span>${q.playLbl||'הַשְׁמַע'}</span>`);pb.onclick=q.play;card.appendChild(pb);}
+    wrap.innerHTML='';wrap.appendChild(hd.el);const card=h('div','prq tqc',q.pr);if(q.play){const pb=h('button','hintbtn',ICON.say+`<span>${q.playLbl||'הַשְׁמַע'}</span>`);pb.onclick=q.play;card.appendChild(pb);}
     wrap.appendChild(card);window.__noAuto=0;if(window.FRIEND)window.FRIEND.question(q,card,{id:o.id,i});if(window.TAL.rdQ)window.TAL.rdQ(q,card,{read:/^(read-|story-|rb2-)/.test(o.id)});q.opts.forEach((op,k)=>{const b=h('button','chb '+(q.cls||''),op);b.onclick=()=>{if(!(O.tapTooSoon&&O.tapTooSoon()))pickA(k,b);};row.appendChild(b);});wrap.appendChild(row);
     const ex=h('div','hintbox');ex.hidden=true;wrap.appendChild(ex);card.classList.add('flashin');
     /* #54 one help button: clue, then the answer with its explanation (the question ends like after two mistakes) */
@@ -4521,10 +4583,10 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
   function pickA(k,b){if(lock||b.disabled)return;const q=qs[i];if(O.evAns)O.evAns(k===q.ans,{m:o.id,tr:tries,x:k});if(!tries)fast=(k===q.ans&&Date.now()-q._t<(HR()?HR().FAST:8000))?fast+1:0;
     if(hero===2&&k!==q.ans){/* a miss in the hero round: no loss (no wrong count, no level note), the round ends, the answer is shown */hn++;lock=true;if(window.FRIEND)window.FRIEND.onWrong({final:true,m:o.id});b.classList.add('bad');sfx.no();wrap.querySelector('.chs').children[q.ans].classList.add('show');resolve(q);heroEnd();setTimeout(next,D(2600));return;}
     if(!tries){if(hero!==2)note(q,k===q.ans);O.emit('tq',o.id,k===q.ans);if(q.bank&&window.LEARN)try{window.LEARN.seen(q.bank,q.bkey!=null?q.bkey:q.key,k===q.ans,false);}catch(e){}}
-    if(k===q.ans){if(window.TAL.rdA)window.TAL.rdA(q,tries,b);lock=true;if(window.FRIEND)window.FRIEND.onCorrect({tries,m:o.id});b.classList.add('ok');sfx.ok(i);const g=hero===2?3:tries||(HB&&HB.step)?1:2;if(hero===2){hok++;hn++;if(--hLeft<=0)setTimeout(heroEnd,0);}gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);resolve(q);setTimeout(next,D(q.explain||q.reveal?2300:1000));return;}
+    if(k===q.ans){if(window.TAL.rdA)window.TAL.rdA(q,tries,b);lock=true;if(window.FRIEND)window.FRIEND.onCorrect({tries,m:o.id});b.classList.add('ok');sfx.ok(i);hd.take();const g=hero===2?3:tries||(HB&&HB.step)?1:2;if(hero===2){hok++;hn++;if(--hLeft<=0)setTimeout(heroEnd,0);}gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);resolve(q);setTimeout(next,D(q.explain||q.reveal?2300:1000));return;}
     tries++;err++;b.classList.add('bad');b.disabled=true;sfx.no();if(o.onWrong)o.onWrong();const fin=tries>=2||q.opts.length<=2;if(window.FRIEND)window.FRIEND.onWrong({final:fin,m:o.id});
     if(fin){lock=true;const c=wrap.querySelector('.chs').children[q.ans];c.classList.add('show');if(HB&&HB.el.isConnected){HB.answer();if(q.reveal)q.reveal(wrap.querySelector('.tqc'));}else resolve(q);setTimeout(next,D(HB?4200:2600));}}
-  function next(){if(!wrap.isConnected||!onQ())return;i++;if(i>=qs.length){heroEnd();KEY=null;if(ask)try{LN.done(ask);}catch(e){}if(o.end)try{o.end(err);}catch(e){}finishAct(o.id,err,qs.length,gems,o.back,()=>quiz(o),o.doneTitle);}else if(!hero&&fast>=(HR()?HR().STREAK:3)&&qs.length-i>=2&&HR()&&window.FRIEND.heroOffer){hero=1;lock=true;window.FRIEND.heroOffer(wrap,y=>{if(!wrap.isConnected)return;lock=false;if(y)heroStart();else heroLog(0);render();});}else render();}
+  function next(){if(!wrap.isConnected||!onQ())return;i++;if(i>=qs.length){heroEnd();KEY=null;if(ask)try{LN.done(ask);}catch(e){}if(o.end)try{o.end(err);}catch(e){}hd.all();sfx.gem();O.say(hd.say);finishAct(o.id,err,qs.length,gems,o.back,()=>quiz(o),o.doneTitle,hd.card());}else if(!hero&&fast>=(HR()?HR().STREAK:3)&&qs.length-i>=2&&HR()&&window.FRIEND.heroOffer){hero=1;lock=true;window.FRIEND.heroOffer(wrap,y=>{if(!wrap.isConnected)return;lock=false;if(y)heroStart();else heroLog(0);render();});}else render();}
   KEY=e=>{if(wrap.hidden)return;if(/^[1-9]$/.test(e.key)){const b=wrap.querySelector('.chs')&&wrap.querySelector('.chs').children[+e.key-1];if(b)b.click();}};
   window.__quiz={get keys(){return qs.map(q=>q.key||(q.pr+"|"+q.ans));},get ans(){return qs[i]&&qs[i].ans;},get i(){return i;},get wrap(){return wrap;}};
   render();}
@@ -4608,7 +4670,7 @@ O.timeTick=timeTick;setInterval(timeTick,15000);
 const breakTime=()=>window.HEALTH&&window.HEALTH.breakNow();
 
 /* exports for other chunks */
-window.TAL={fitPick,ADAPT,ansSay,READ_ACT,fits,vary,spk,orList,choiceSay,choiceList,addChoices,addSay,openGroup,GROUPS,bState,dailyPool,S,X,ALLSPR,FACES,quiz,result,record,finishAct,building,ACT,BUILD,openHub,openBuilding,hudT,progressBar,starsHTML,plainHe,L_,nb,dailyEnsure,setKey:f=>{KEY=f;},get key(){return KEY;},breakTime,artSVG:(...a)=>artSVG(...a)};
+window.TAL={hideList,fitPick,ADAPT,ansSay,READ_ACT,fits,vary,spk,orList,choiceSay,choiceList,addChoices,addSay,openGroup,GROUPS,bState,dailyPool,S,X,ALLSPR,FACES,quiz,result,record,finishAct,building,ACT,BUILD,openHub,openBuilding,hudT,progressBar,starsHTML,plainHe,L_,nb,dailyEnsure,setKey:f=>{KEY=f;},get key(){return KEY;},breakTime,artSVG:(...a)=>artSVG(...a)};
 function artSVG(str){return window.TAL_artSVG?window.TAL_artSVG(str):'';}
 
 })();
