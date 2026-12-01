@@ -1,9 +1,10 @@
 # Executor state (HANDOFF NOW 2026-12-01 07:16: no open task, no sub-agent or watcher running)
-## HANDOFF NOW 2026-12-01 20:41: no open task, no sub-agent or watcher running
+## HANDOFF NOW 2026-12-01 20:50: no open task, no sub-agent or watcher running
 - TASK 1332 DONE: filed 1591-1593; comments on 1472, 1340, 1587.
 - TASK 787 DONE (Opus, owner asked): reports/executor-787.md; summary to inspector. Later owner-approved: repo igalgerman/a made PRIVATE 20:20 (only that). Never write the name.
 - TASK 1566 DONE (Opus, owner asked): private C:/Users/97254/.oren/reports/executor-1566*.md; filed 1601-1604; comments on 1594, 1073, 1595. Play work files (private) in ~/.oren/tmp1566/.
 - TASK 1602 (PC play correction) DONE: report corrected, 1602 body+comment updated. Refetch done 20:38 (part recovered, rest lost); comments on 1602, 1601, 1073; reported.
+- TASK 1608 DONE (Sonnet): comment on 1608; private report ~/.oren/reports/executor-1608.md (read its top; reported to inspector).
 - PR 1596 (Fixes 1594) covers only the sync cause; the rest is 1601 (told orchestrator).
 ## Earlier handoff 2026-12-01 19:58: no open task, no sub-agent or watcher running
 - 1 Dec: inspector TASKS 1337 (old week watcher retired), 1568, 1567, 1512, 1332 all DONE and reported. Queue log is current.
