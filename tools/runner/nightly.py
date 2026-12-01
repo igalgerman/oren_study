@@ -7,7 +7,7 @@
      (proposals without evidence are dropped). Nothing is applied; the orchestrator turns accepted ones into tickets.
    - refreshes the UPDATE section of INSPECTOR_HANDOFF.md (config inspector_handoff, outside the repo)
    - refreshes the '## Handoff (nightly)' section of ORCHESTRATOR.md through a PR on branch nightly/handoff-<date> (never a direct push).
-2. Batch trigger: tells the inbox to run /batch once a day, and early when >= BATCH_MIN P2/P3 ready, unbatched issues share a lane.
+2. Batch trigger: tells the inbox to run /batch once a day, and early when >= BATCH_MIN P2/P3 ready, unbatched, groupable issues share a lane and one of them is new since the last request (#1507).
 3. Night report (#282): once a day at retro_hour, every open issue that is not ready-for-agent with its reason (parked.py); none = ALARM.
 4. Prune (#304): once a day removes .runs/<n> of issues closed > PRUNE_HOURS (stats.jsonl and other root files stay).
 #289: `retro_where = "cloud"` (default): step 1's Claude part runs as a nightly CLOUD scheduled task (docs/agents/cloud-tasks.md,
@@ -148,21 +148,30 @@ def retro_due(now_struct, hour, last_day):
     return hour > 0 and now_struct.tm_hour >= hour and time.strftime("%Y-%m-%d", now_struct) != last_day
 
 def batchable(issues):
-    """Pure: ready, unbatched P2/P3 issues by lane. issues: labels as names."""
+    """Pure: ready, unbatched P2/P3 issues by lane that the batch skill can actually group (#1507). issues: labels as names, body optional.
+    Left out: bugs/P0/P1/cloud/in-progress/blocked/manual, 'Batch:' and rolling 'Polish backlog (' issues, issues with an open 'Blocked by'
+    (a blocker counts as open when it is in this open list), issues another one is blocked by, owner-merge / no-automerge / express ones."""
+    open_n = {i["number"] for i in issues}
+    blocked_by = {i["number"]: [b for b in R.blockers(i.get("body")) if b in open_n and b != i["number"]] for i in issues}
+    blocking = {b for bs in blocked_by.values() for b in bs}
     by = {}
     for i in issues:
         L = set(i["labels"])
-        if "ready-for-agent" not in L or L & {"P0", "P1", "cloud", "in-progress", "blocked", "manual", "bug"}: continue
-        if (i.get("title") or "").startswith("Batch:"): continue
+        if "ready-for-agent" not in L or L & {"P0", "P1", "cloud", "in-progress", "blocked", "manual", "bug", "owner-merge", "no-automerge", "express"}: continue
+        t = i.get("title") or ""
+        if t.startswith("Batch:") or t.startswith(R.POLISH_TITLE): continue
+        if blocked_by[i["number"]] or i["number"] in blocking: continue
         lane = next((l for l in LANES if l in L), None)
         if lane: by.setdefault(lane, []).append(i["number"])
     return by
 
 def batch_due(by_lane, now, st):
-    """Pure -> the message for the inbox, or None. Once a day; early (after BATCH_EARLY_H) when one lane holds >= BATCH_MIN."""
+    """Pure -> the message for the inbox, or None. Once a day; early (after BATCH_EARLY_H) when one lane holds >= BATCH_MIN
+    AND a countable issue is new since the last request (#1507: st['batch_seen'])."""
     day = time.strftime("%Y-%m-%d", time.localtime(now))
     full = {l: ns for l, ns in by_lane.items() if len(ns) >= BATCH_MIN}
-    if st.get("batch_day") == day and not (full and now - st.get("batch_at", 0) >= BATCH_EARLY_H * 3600): return None
+    new = {n for ns in full.values() for n in ns} - set(st.get("batch_seen") or [])
+    if st.get("batch_day") == day and not (full and new and now - st.get("batch_at", 0) >= BATCH_EARLY_H * 3600): return None
     why = ("; ".join(f"{len(ns)} ready P2/P3 issues in lane {l}" for l, ns in full.items()) if full else "daily batch check")
     return f"WATCHDOG: run /batch ({why}). Follow .claude/skills/batch and docs/agents/skills/to-tickets.md."
 
@@ -406,15 +415,16 @@ def batch_tick(send, log, issues=None, now=None):
     if issues is None:
         if now - _batch_chk["at"] < BATCH_CHECK_MIN * 60: return None
         _batch_chk["at"] = now
-        rc, out = gh("issue", "list", "--state", "open", "--limit", "300", "--json", "number,title,labels")
+        rc, out = gh("issue", "list", "--state", "open", "--limit", "300", "--json", "number,title,labels,body")
         if rc: return None
         issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     st = load_state()
-    msg = batch_due(batchable(issues), now, st)
+    by = batchable(issues)
+    msg = batch_due(by, now, st)
     if not msg: return None
     rc = send(msg)
     if rc == 0:
-        st.update(batch_day=time.strftime("%Y-%m-%d", time.localtime(now)), batch_at=now); save_state(st)
+        st.update(batch_day=time.strftime("%Y-%m-%d", time.localtime(now)), batch_at=now, batch_seen=sorted(n for ns in by.values() for n in ns)); save_state(st)
     log(f"batch trigger -> inbox (rc {rc}): {msg[:150]}")
     return msg if rc == 0 else None
 

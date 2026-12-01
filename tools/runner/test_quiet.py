@@ -206,4 +206,29 @@ finally: R.NOTIFY = ""; R.hc_json = saved
 print("empty pass ok")
 # #1491 a pass that started nothing because the governor holds 0 lanes is no failed run-pass (no backoff growth)
 assert W.pass_failed(True, False) is True and W.pass_failed(True, True) is False and W.pass_failed(False, False) is False
+# #1504 a failing run-pass leaves its reason (exit code + last lines) in a log, and the watchdog alarm names it
+import backoff as _BO
+assert _BO.failed.__defaults__ is not None and "reason" in _BO.failed.__code__.co_varnames
+al = []; _BO.failed("jx", 1000.0, al.append, path=R.RUNS / "bo_test.json", reason="rc 7: boom"); assert al and "rc 7: boom" in al[0] and "started failing" in al[0], al
+al = []; _BO.failed("jy", 1000.0, al.append, path=R.RUNS / "bo_test.json"); assert al and "reason" not in al[0].lower(), al    # no reason: the old text
+assert "rc 1" in W.pass_reason({"ts": 1, "key": [3], "rc": 1, "tail": "hc: name_taken"}) and "name_taken" in W.pass_reason({"ts": 1, "key": [3], "rc": 1, "tail": "hc: name_taken"})
+assert "started nothing" in W.pass_reason({"ts": 1, "key": [3], "rc": 0, "tail": ""}) and "#3" in W.pass_reason({"ts": 1, "key": [3], "rc": 0, "tail": ""})
+assert W.pass_reason(None)                                                                         # never empty
+saved = (R.gh, R.run, R.hc_json, W.tell, W.pass_decision, W.log)
+told_f, logs_f, spawned = [], [], [(1, "line a\nline b\nhc: cannot start run-pass: boom")]
+R.gh = lambda *a, **k: (0, _j.dumps([{**i, "labels": [{"name": l} for l in i["labels"]]} for i in [iss(3, "ready-for-agent", "pack")]]))
+R.run = lambda cmd, **k: spawned[0]
+R.hc_json = lambda *a, **k: {"address": "orch1"}
+W.tell = told_f.append; W.pass_decision = lambda *a, **k: (True, ""); W.log = logs_f.append
+(R.RUNS / "pass_start.json").unlink(missing_ok=True); (R.RUNS / "backoff.json").unlink(missing_ok=True)
+try:
+    W.check_lanes([])                                                  # 1st start: fails to spawn (rc 1), no alarm yet
+    st1 = W.last_pass_start(); assert st1["rc"] == 1 and "boom" in st1["tail"] and not told_f, (st1, told_f)
+    assert any("rc 1" in l and "boom" in l for l in logs_f), logs_f    # the error is in the watchdog log
+    assert "rc 1" in (R.RUNS / "runner.log").read_text(encoding="utf-8") and "boom" in (R.RUNS / "runner.log").read_text(encoding="utf-8")
+    W.check_lanes([])                                                  # same ready issues again = the pass started nothing = failed -> alarm names why
+    assert told_f and "run-pass" in told_f[0] and "rc 1" in told_f[0] and "boom" in told_f[0], told_f
+finally:
+    R.gh, R.run, R.hc_json, W.tell, W.pass_decision, W.log = saved
+    (R.RUNS / "pass_start.json").unlink(missing_ok=True); (R.RUNS / "backoff.json").unlink(missing_ok=True)
 print("pass held at 0 lanes ok")

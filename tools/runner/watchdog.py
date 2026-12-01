@@ -193,9 +193,25 @@ def last_pass_start():
     try: return json.loads((R.RUNS / "pass_start.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): return None
 
-def note_pass_start(key, now):
+def note_pass_start(key, now, rc=None, tail=None):
+    """#1504: rc / tail (exit code and last lines of the `hc run` that started the pass) are added once the start returned."""
     R.RUNS.mkdir(parents=True, exist_ok=True)
-    (R.RUNS / "pass_start.json").write_text(json.dumps({"ts": now, "key": list(key)}), encoding="utf-8")
+    d = {"ts": now, "key": list(key)}
+    if rc is not None: d.update(rc=rc, tail=tail or "")
+    (R.RUNS / "pass_start.json").write_text(json.dumps(d), encoding="utf-8")
+
+def tail_lines(out, n=3, width=300):
+    """Pure (#1504): the last n non-empty lines of a command's output on one line, cut to `width` chars."""
+    return " | ".join([l.strip() for l in (out or "").splitlines() if l.strip()][-n:])[-width:]
+
+def pass_reason(last):
+    """Pure (#1504): why the run-pass counts as failed = what the last start of it returned. Never empty."""
+    if not last: return "no earlier pass start is recorded"
+    ready = ", ".join("#%s" % n for n in last.get("key") or []) or "none"
+    rc, tail = last.get("rc"), last.get("tail") or ""
+    if rc is None: return f"the last pass start for ready issues {ready} has no recorded result"
+    if rc != 0: return f"the last pass start for ready issues {ready} exited rc {rc}: {tail or 'no output'}"
+    return f"the last pass start for ready issues {ready} returned rc 0 but started nothing" + (f" (output: {tail})" if tail else "")
 
 def check_lanes(ts):
     import freeze
@@ -213,12 +229,17 @@ def check_lanes(ts):
     last = last_pass_start()
     again = bool(last and list(last.get("key") or []) == list(key))   # #842: same ready issues as the last start = that pass started nothing
     if again and not BO.due("run-pass", now): return
-    (BO.failed if pass_failed(again, R.night_zero_held(_gov_file(), now) or R.pace_brake_held(_gov_file(), now)) else BO.ok)("run-pass", now, tell)   # a new ready issue resets the wait; #1491: a pass held at 0 lanes is no failure
+    if pass_failed(again, R.night_zero_held(_gov_file(), now) or R.pace_brake_held(_gov_file(), now)):   # a new ready issue resets the wait; #1491: a pass held at 0 lanes is no failure
+        BO.failed("run-pass", now, tell, reason=pass_reason(last))                                      # #1504: the alarm names why
+    else: BO.ok("run-pass", now, tell)
     note_pass_start(key, now)
     orch = R.hc_json("get", "orchestrator", "--json").get("address", "")
     name = f"run-pass-{int(time.time()) % 100000}"
     rc, out = R.run(R.pass_cmd(name, orch), timeout=60)   # #279: notify off; the pass tells the orchestrator only when it started/blocked something
-    log(f"free lane + ready issue -> started {name} (rc {rc})")
+    tail = tail_lines(out)
+    note_pass_start(key, now, rc, tail)                   # #1504: the result is kept for the alarm of the next failed pass
+    log(f"free lane + ready issue -> started {name} (rc {rc})" + (f": {tail}" if rc else ""))
+    if rc: R.log_line(f"{R.now()} run-pass start {name} FAILED rc {rc}: {tail or 'no output'}")   # #1504: runner.log had no error line
 
 def pick_intake(issues, ts):
     """Pure: the OLDEST open needs-triage / needs-info issue, unless an intake-* window is live (never two). issues: labels as names."""
