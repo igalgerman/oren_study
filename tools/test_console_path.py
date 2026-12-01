@@ -32,21 +32,32 @@ assert {"saves", "evlog", "tts_audio", "diag", "meta"} <= have, "the game tables
 assert not any(m.name in MIGR for m in (GAME / "cf" / "migrations").glob("*.sql")), "a console migration is still in the game folder"
 
 # 4. the game build finds the console in INFRA: the worker holds the console api, page and github hook
-r = subprocess.run([sys.executable, "cf/tools/make_worker.py"], cwd=GAME, capture_output=True, text=True)
-assert r.returncode == 0, r.stdout + r.stderr
-w = (GAME / "cf" / "dist" / "_worker.js").read_text(encoding="utf-8")
+# (built into a temp file, WORKER_OUT: never over cf/dist/_worker.js, which a test run in the same checkout may be reading)
+tmp = Path(tempfile.mkdtemp(prefix="console-path-"))
+def build(out, **env):
+    r = subprocess.run([sys.executable, "cf/tools/make_worker.py"], cwd=GAME, capture_output=True, text=True, env={**os.environ, "WORKER_OUT": str(out), **env})
+    assert r.returncode == 0, r.stdout + r.stderr
+    return out.read_text(encoding="utf-8")
+w = build(tmp / "with.js")
 for needle in ("function consoleApi", "function ghHookApi", "const CON_PAGE=", "async function consoleMcp"):
     assert needle in w, "the built worker lacks " + needle
+assert w.count("function consoleApi") == 1
 # a game-only checkout has no console: the build still works (console routes answer 404, game tests run) ...
-gone = {**os.environ, "CONSOLE_DIR": tempfile.gettempdir() + "/no-console-here"}
-r = subprocess.run([sys.executable, "cf/tools/make_worker.py"], cwd=GAME, capture_output=True, text=True, env=gone)
-assert r.returncode == 0, r.stdout + r.stderr
-assert "function consoleApi" not in (GAME / "cf" / "dist" / "_worker.js").read_text(encoding="utf-8")
+gone = {"CONSOLE_DIR": str(tmp / "no-console-here")}
+assert "function consoleApi" not in build(tmp / "without.js", **gone)
 # ... but a deploy of such a build is refused (never a production site without its console)
-r = subprocess.run(["bash", "cf/tools/deploy.sh"], cwd=GAME, capture_output=True, text=True, env={**gone, "DEPLOY_ENABLED": "1", "DEPLOY_BRANCH": "main"})
+r = subprocess.run(["bash", "cf/tools/deploy.sh"], cwd=GAME, capture_output=True, text=True, env={**os.environ, **gone, "DEPLOY_ENABLED": "1", "DEPLOY_BRANCH": "main"})
 assert r.returncode == 1 and "console folder missing" in r.stdout, r.stdout + r.stderr
-subprocess.run([sys.executable, "cf/tools/make_worker.py"], cwd=GAME, check=True, capture_output=True)   # leave the real build in dist
-assert (GAME / "cf" / "dist" / "_worker.js").read_text(encoding="utf-8").count("function consoleApi") == 1
+
+# 4b. the console suites live with the console (INFRA CI runs them); the game suites need nothing from tools/ (the game-only tree, #1369)
+SUITES = CON / "tests"
+assert all((SUITES / f).is_file() for f in ("run.sh", "lib.js", "api.test.js", "console.test.js")), "console suites missing from tools/console/tests/"
+assert not (GAME / "tests" / "console.test.js").exists(), "console.test.js is still a game suite"
+run_sh = (GAME / "tests" / "run.sh").read_text(encoding="utf-8")
+assert '"console desktop"' not in run_sh and '"console phone"' not in run_sh, "the game run.sh still runs the console suites"
+game_tests = [f.name for f in sorted((GAME / "tests").glob("*.js")) if re.search(r"""['"]tools['"],\s*['"]console['"]|['"][^'"\n]*tools/console[^'"\n]*['"]""", f.read_text(encoding="utf-8"))]
+assert not game_tests, "game suites that read tools/console: " + ", ".join(game_tests)
+assert "bash tools/console/tests/run.sh" in (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8"), "tests.yml does not run the console suites"
 
 # 5. the deploy applies the console migrations from INFRA too, and the Tier R path list names the new place
 dep = (GAME / "cf" / "tools" / "deploy.sh").read_text(encoding="utf-8")

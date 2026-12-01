@@ -1,9 +1,10 @@
 // #873 the Hebrew console page (/console): the real page through the worker (fake D1), in a browser.
 // Lists open questions (most gates first, then oldest), answers by tap through the #869 API, a lost race says "כבר נענה", the answer shows under "נענו".
-// Run as `node tests/console.test.js desktop|phone`. Screenshots go to $SHOTDIR (default tests/.tmp/shots) when SHOTS=1.
+// #1379: lives with the console in INFRA (tools/console/tests/). Run: tools/console/tests/run.sh (or `node console.test.js desktop|phone` after it built the worker).
+// Screenshots go to $SHOTDIR (default tools/console/tests/.tmp/shots) when SHOTS=1.
 const L = require('./lib');
 const path = require('path'), http = require('http');
-const { chromium } = require('playwright');
+const { chromium } = L.playwright();
 const { DatabaseSync } = require('node:sqlite');
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
 function fakeD1() {
@@ -15,7 +16,7 @@ function fakeD1() {
   return { db, prepare: st, exec: async sql => { db.exec(sql); } };
 }
 (async () => {
-  const m = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href);
+  const m = await L.worker();
   const D1 = fakeD1(); const env = { DB: D1, CONSOLE_PUSH_KEY: 'push-k', CONSOLE_READ_KEY: 'read-k', CONSOLE_ANSWER_KEY: 'ans-k' };
   const srv = http.createServer((q, r) => { const b = []; q.on('data', c => b.push(c)); q.on('end', async () => {
     const x = await m.default.fetch(new Request('http://localhost' + q.url, { method: q.method, headers: q.headers, body: q.method === 'GET' || q.method === 'HEAD' ? undefined : Buffer.concat(b) }), env);
@@ -92,4 +93,4 @@ function fakeD1() {
   ok('nothing open: "הכול בסדר", no question, no button', /הכול בסדר/.test(await p.locator('#h').innerText()) && (await p.title()) === 'מחכה לך' && (await p.locator('.q').count()) === 0);
   await b.close(); srv.close();
   L.finish('console-' + L.variant, res);
-})().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT console-' + L.variant + ' 0 1'); process.exitCode = 1; });
+})().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT console-' + L.variant + ' 0 1'); process.exit(1); });   // exit: an open browser or server never holds a crashed run

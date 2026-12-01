@@ -5,7 +5,7 @@ name: preview
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-    paths: ['oren2/**']
+    paths: ['oren2/**', 'tools/console/**']   # #1379: the console is built into the same worker, so a console change gets a preview too
 permissions:
   contents: read
 concurrency:
