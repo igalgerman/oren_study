@@ -1253,7 +1253,7 @@ function timeTab(box){const l=LIM(),x=limNow(),left=T.limLeft(),t=todayL();
   const GM='oren4-gmin';let gm=5;try{gm=Math.min(60,Math.max(1,parseInt(localStorage.getItem(GM),10)||5));}catch(e){}
   const g=h('div','pbig');const stp=h('div','pstep');const mn=h('button','pchip big','−'),pl=h('button','pchip big','+'),nv=h('span','pnum','');
   const go=h('button','bigbtn sm','<span></span>');
-  const shw=()=>{nv.textContent=gm+' דק׳';go.firstChild.textContent='יֵשׁ לוֹ עוֹד '+gm+' דק׳';try{localStorage.setItem(GM,gm);}catch(e){}};
+  const shw=()=>{nv.textContent=gm+' דק׳';go.firstChild.textContent='יש לו עוד '+gm+' דק׳';try{localStorage.setItem(GM,gm);}catch(e){}};
   mn.setAttribute('aria-label','פחות');pl.setAttribute('aria-label','יותר');
   mn.onclick=()=>{gm=Math.max(1,gm-1);shw();};pl.onclick=()=>{gm=Math.min(60,gm+1);shw();};
   go.onclick=()=>{l.today=giveT(usedMin(),gm);pnow();sfx.yes&&sfx.yes(1);panel('time');};
