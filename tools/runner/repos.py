@@ -21,8 +21,9 @@ INFRA, GAME, DATA = _R["infra"], _R["game"], _R["data"]
 ROUTE_GAME = _R["route_game"]   # #1122: `route_to_game` in config.toml, default OFF; #796 part D turns it on at the cutover. GAME stays set for access checks and the mirror.
 
 def deploy_repo():
-    """#792: deployments, deploy runs, the voice-missing status and the suite times live in GAME (INFRA in one-repo mode)."""
-    return GAME or INFRA
+    """#792: deployments, deploy runs and the voice-missing status live in GAME (INFRA in one-repo mode).
+    #1375: GAME only once the cutover switch is on; before it GAME is an empty repo and INFRA still deploys."""
+    return (GAME if ROUTE_GAME else "") or INFRA
 
 def both(infra=None, game=None):
     """The repos a PR may live in, INFRA first ([INFRA] in one-repo mode)."""
