@@ -306,7 +306,7 @@ const path = require('path');
     const sh = await call('show_questions', {});
     const order = sh.structuredContent.questions.map(q => q.key);
     ok('console card: count in the title and text fallback "מחכה לך (5)"', sh.content[0].text === 'מחכה לך (5)' && sh.structuredContent.count === 5);
-    const srt = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conSortCollapse[\s\S]*?(?=\nfunction conRows)/.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'tools', 'console_part.js'), 'utf8'))[0]))).default;
+    const srt = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conSortCollapse[\s\S]*?(?=\nfunction conRows)/.exec(require('fs').readFileSync(path.join(L.ROOT, '..', 'tools', 'console', 'console_part.js'), 'utf8'))[0]))).default;
     const sv = srt(sh.structuredContent.questions, now); const keys = a => a.map(q => q.key).join();
     ok('console sort: most gated first, then oldest (one pure function)', keys(sv.open) === 'gate2,gate1,old,p3,new', keys(sv.open));
     ok('console sort: grouped by project with a count per group, project list for the filter', sv.groups.length === 2 && sv.groups[0].project === 'game' && sv.groups[0].count === 4 && sv.groups[1].project === 'learn' && sv.projects.join() === 'game,learn');
@@ -350,7 +350,7 @@ const path = require('path');
       ok('todo card: N counts questions AND to-dos, the title says so', v2.count === n0 + 4 && sh2.content[0].text === 'מחכה לך (' + (n0 + 4) + ')', v2.count);
       const wr = await rr();
       ok('todo card: groups by project incl. to-dos, filter chips, steps list and ONE button "עשיתי" are in the card script', /עשיתי/.test(wr.text) && /class="st"/.test(wr.text) && /tap_todo/.test(wr.text) && /conFilter/.test(wr.text));
-      const srt2 = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conSortCollapse[\s\S]*?(?=\nfunction conTodoRows)/.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'tools', 'console_part.js'), 'utf8'))[0]))).default;
+      const srt2 = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conSortCollapse[\s\S]*?(?=\nfunction conTodoRows)/.exec(require('fs').readFileSync(path.join(L.ROOT, '..', 'tools', 'console', 'console_part.js'), 'utf8'))[0]))).default;
       const gr = srt2(v2.questions, Date.now()); ok('todo card: grouped by project with a count per group, to-dos next to questions', gr.groups.find(g => g.project === 'learn').items.some(q => q.todo) && gr.groups.find(g => g.project === 'infra').items.some(q => q.todo));
       ok('todo card: a done to-do collapses to one "✓ title" line and leaves the count', (() => { const a = v2.questions.map(q => q.key === 't1' ? { ...q, answered_at: Date.now(), answer: q.text_he } : q); const x = srt2(a, Date.now()); return x.count === gr.count - 1 && x.answered.some(l => l.line === '✓ חדש'); })());
       const tl2 = (await (await mcp(T, 'tools/list')).json()).result.tools;
@@ -363,7 +363,7 @@ const path = require('path');
       ok('todo api: a done row is never reopened by a push', (await (await td('todo', row('t1', { title_he: 'שוב' }))).json()).created === false && sq.prepare("SELECT status s,title_he t FROM todos WHERE key='t1'").get().s === 'done' && sq.prepare("SELECT title_he t FROM todos WHERE key='t1'").get().t === 'חדש');
       ok('todo api: the check closes an item (done_by check), once', (await (await td('todo-done', { key: 't2', status: 'done', done_by: 'check' })).json()).changed === true && (await (await td('todo-done', { key: 't2', status: 'done', done_by: 'check' })).json()).changed === false && sq.prepare("SELECT done_by d FROM todos WHERE key='t2'").get().d === 'check');
       ok('todo api: a seeded-done row is created as done', (await td('todo', row('t3', { status: 'done', done_by: 'check' }))).status === 200 && sq.prepare("SELECT status s,done_by d FROM todos WHERE key='t3'").get().d === 'check');
-      const fresh = new DatabaseSync(':memory:'); const mig = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0004_todos.sql'), 'utf8'); fresh.exec('CREATE TABLE questions(repo,key,project);CREATE TABLE notices(repo,project);INSERT INTO questions VALUES(\'r\',\'k\',NULL)'); fresh.exec(mig); fresh.exec(mig);
+      const fresh = new DatabaseSync(':memory:'); const mig = require('fs').readFileSync(path.join(L.ROOT, '..', 'tools', 'console', 'migrations', '0004_todos.sql'), 'utf8'); fresh.exec('CREATE TABLE questions(repo,key,project);CREATE TABLE notices(repo,project);INSERT INTO questions VALUES(\'r\',\'k\',NULL)'); fresh.exec(mig); fresh.exec(mig);
       ok('todo migration 0004: runs twice, creates todos, old rows get the infra project', fresh.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='todos'").get().n === 1 && fresh.prepare('SELECT project p FROM questions').get().p === 'infra'); }
     // ----- #971 a chat answer that did not come from his own tap shows on the card with undo + אשר (the safeguard) -----
     { const tenv = { ...cenv, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
@@ -392,11 +392,11 @@ const path = require('path');
       ok('pending decide: a row that is no longer pending takes no decision', (await dec(await code0(), { decision: 'approve' })).isError && dcol() === 'undo');
       ok('pending api: a closed row is never re-opened by a push', (await pd(prow('p1', { state: 'pending' }))).status === 200 && (await (await pd(null, 'rk', 'GET')).json()).pending.length === 0);
       await pd(prow('p2', { until: Date.now() - 2 * 36e5 })); ok('pending card: a row long past its 10 minutes (a dead watchdog) drops off the card', (await call('show_questions', {})).structuredContent.pending.length === 0);
-      const fresh6 = new DatabaseSync(':memory:'), m6 = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0006_pending_answers.sql'), 'utf8'); fresh6.exec(m6); fresh6.exec(m6);
+      const fresh6 = new DatabaseSync(':memory:'), m6 = require('fs').readFileSync(path.join(L.ROOT, '..', 'tools', 'console', 'migrations', '0006_pending_answers.sql'), 'utf8'); fresh6.exec(m6); fresh6.exec(m6);
       ok('pending migration 0006: runs twice, creates pending_answers', fresh6.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='pending_answers'").get().n === 1); }
     ok('console /mcp: unknown tool and method are plain errors', (await (await mcp(T, 'tools/call', { name: 'x' })).json()).error.code === -32602 && (await (await mcp(T, 'nope')).json()).error.code === -32601);
     ok('console /api/mcp (#674) is untouched: a console token is not its token', (await w('/api/mcp', { method: 'POST', headers: { authorization: 'Bearer ' + T }, body: '{}' })).status === 401);
-    { const sq2 = sq.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'con_%'").get().n; await cenv.DB.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0003_console_auth.sql'), 'utf8')); await cenv.DB.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0002_console.sql'), 'utf8')); ok('console schema: the migrations are idempotent', sq.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'con_%'").get().n === sq2); }
+    { const sq2 = sq.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'con_%'").get().n; await cenv.DB.exec(require('fs').readFileSync(path.join(L.ROOT, '..', 'tools', 'console', 'migrations', '0003_console_auth.sql'), 'utf8')); await cenv.DB.exec(require('fs').readFileSync(path.join(L.ROOT, '..', 'tools', 'console', 'migrations', '0002_console.sql'), 'utf8')); ok('console schema: the migrations are idempotent', sq.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'con_%'").get().n === sq2); }
     // ----- #887 console messages: a draft, the owner's tap queues it, the watchdog delivers; never an answer -----
     { const menv = { ...cenv, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
       const api = (u, o, k) => w('/api/console/' + u, { method: o ? 'POST' : 'GET', headers: { 'x-console-key': k === undefined ? (o ? 'pk' : 'rk') : k }, ...(o ? { body: JSON.stringify(o) } : {}) }, menv);
@@ -452,7 +452,7 @@ const path = require('path');
       const ra = await (await api('msg-reply', { id: idi, reply: 'הכול בסדר' })).json(), rb = await (await api('msg-reply', { id: idi, reply: 'הכול בסדר' })).json();
       ok('msg reply: stored once; the same reply again is no change (one ring)', ra.changed === true && rb.changed === false && row(idi).reply === 'הכול בסדר' && row(idi).replied_at > 0);
       ok('msg reply: over 1500 chars is refused, an unknown id is 404', (await api('msg-reply', { id: idi, reply: 'a'.repeat(1501) })).status === 400 && (await api('msg-reply', { id: 99999, reply: 'x' })).status === 404);
-      const view = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conMsgView[\s\S]*?(?=\n\/\* end conMsgView)/.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'tools', 'console_part.js'), 'utf8'))[0]))).default;
+      const view = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conMsgView[\s\S]*?(?=\n\/\* end conMsgView)/.exec(require('fs').readFileSync(path.join(L.ROOT, '..', 'tools', 'console', 'console_part.js'), 'utf8'))[0]))).default;
       const t0 = Date.now(), V = o => view({ kind: 'task', status: 'sent', repo: 'o/two', sent_at: t0, issue: null, ...o }, t0).line;
       ok('msg card line: "נפתח repo#N: title"', V({ issue: 7, title: 'כפתור' }) === 'נפתח two#7: כפתור', V({ issue: 7, title: 'כפתור' }));
       ok('msg card line: no number 30 min after sending -> "ממתין ל-inbox", before that not', V({ sent_at: t0 - 31 * 6e4 }) === 'ממתין ל-inbox' && V({ sent_at: t0 - 29 * 6e4 }) !== 'ממתין ל-inbox');
@@ -460,7 +460,7 @@ const path = require('path');
       sq.exec('DELETE FROM console_msgs');
       let n20 = 0; for (let i = 0; i < 20; i++) if (!(await call(i % 2 ? 'propose_task' : 'message_inspector', { text_he: 'הודעה ' + i })).isError) n20++;
       ok('msg rate limit: at most 20 messages per hour', n20 === 20 && (await call('propose_task', { text_he: 'אחת יותר מדי' })).isError && sq.prepare('SELECT COUNT(*) n FROM console_msgs').get().n === 20);
-      const mf5 = new DatabaseSync(':memory:'), mig5 = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0005_console_msgs.sql'), 'utf8'); mf5.exec(mig5); mf5.exec(mig5);
+      const mf5 = new DatabaseSync(':memory:'), mig5 = require('fs').readFileSync(path.join(L.ROOT, '..', 'tools', 'console', 'migrations', '0005_console_msgs.sql'), 'utf8'); mf5.exec(mig5); mf5.exec(mig5);
       ok('msg migration 0005: runs twice, creates both tables', mf5.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name IN ('console_msgs','console_projects')").get().n === 2); }
     // ----- #949 topics table + range view: pushed by a plain script (push key), read by the card; no model, no write from the card -----
     { const tenv = { ...cenv, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
@@ -488,7 +488,7 @@ const path = require('path');
       ok('topics api: a bad window start (since, days) is refused', (await bad({ ...view, since: 'x' })) === 400 && (await bad({ ...view, since: -1 })) === 400 && (await bad({ ...view, days: 0 })) === 400 && (await bad({ ...view, days: 1.5 })) === 400);
       ok('topics api: only POST pushes, only GET reads', (await api(view, 'pk', 'PUT')).status === 405);
       await api(view, 'pk');
-      const tv = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conTopicsView[\s\S]*?(?=\n\/\* end conTopicsView)/.exec(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'tools', 'console_part.js'), 'utf8'))[0]))).default;
+      const tv = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conTopicsView[\s\S]*?(?=\n\/\* end conTopicsView)/.exec(require('fs').readFileSync(path.join(L.ROOT, '..', 'tools', 'console', 'console_part.js'), 'utf8'))[0]))).default;
       const D = await (await api(null, 'rk')).json(), nowMs = Date.now();
       const v1 = tv(D, nowMs - 3 * 36e5, nowMs, nowMs);
       ok('topics view: counts at the top follow the range (merged, closed, opened)', v1.counts.merged === 1 && v1.counts.closed === 1 && v1.counts.opened === 1, JSON.stringify(v1.counts));
@@ -525,7 +525,7 @@ const path = require('path');
         ok('topics card: a range inside the window has no such note', !el('#rg').innerHTML.includes('הימים האחרונים') && el('#rg').innerHTML.includes('value="' + dl(Date.now() - 3 * day * 1e3) + '"')); }
       const lr = (await (await mcp(T, 'resources/list')).json()).result.resources;
       ok('topics card: listed as a resource', lr.some(r => r.uri === 'ui://console/topics.html'));
-      const m6 = new DatabaseSync(':memory:'), mig6 = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0006_topics_view.sql'), 'utf8'); m6.exec(mig6); m6.exec(mig6);
+      const m6 = new DatabaseSync(':memory:'), mig6 = require('fs').readFileSync(path.join(L.ROOT, '..', 'tools', 'console', 'migrations', '0006_topics_view.sql'), 'utf8'); m6.exec(mig6); m6.exec(mig6);
       ok('topics migration 0006: runs twice, creates the table', m6.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='topics_view'").get().n === 1); }
     globalThis.fetch = keepFetch; }
   globalThis.fetch = realFetch;
