@@ -53,6 +53,10 @@ def record(ev, now=None):
             "context": context_size(tp) if tp else 0, "origin": origin(), "source": str(ev.get("source") or "")[:20]}
     RUNS.mkdir(parents=True, exist_ok=True)
     with open(RUNS / "usage_sessions.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps(line) + "\n")
+    if line["event"] in ("Stop", "SubagentStop") and tp:      # #1597: which skills did a worker/reviewer really load (names only)
+        try:
+            import skill_usage as SU; SU.record(SU.row_for(SU.read_rows(tp), sid, now), RUNS)
+        except Exception: pass
     return line
 
 if __name__ == "__main__":

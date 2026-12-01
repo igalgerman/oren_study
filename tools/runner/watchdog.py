@@ -530,7 +530,7 @@ def issues_stuck_tick():
     stuck.tick(tell=tell, log=log)
 def privacy_tick(now=None, cache=None, gh=None):
     """#783, every 10 min: no names file -> ONE warning a day; else issues/PRs touched in the last 30 min (ghcache read, no extra calls)
-    whose title or new comment holds the kid's name are rewritten through the scrub (cloud sessions write with their own gh)."""
+    whose title, body or new/edited comment holds the kid's name are rewritten through the scrub (cloud sessions write with their own gh)."""
     import scrub, ghcache
     now = now or time.time()
     try: scrub.require()
@@ -539,9 +539,10 @@ def privacy_tick(now=None, cache=None, gh=None):
     gh = gh or R.gh
     def title(kind, n, text): return gh(kind, "edit", str(n), "--title", text)[0] == 0
     def comment(cid, text): return gh("api", "-X", "PATCH", f"repos/{R.REPO}/issues/comments/{cid}", "-f", f"body={text}")[0] == 0
-    n = scrub.sweep(cache if cache is not None else ghcache.load(), title, comment, now)
+    def body(kind, n, text): return gh(kind, "edit", str(n), "--body", text)[0] == 0      # #1568
+    n = scrub.sweep(cache if cache is not None else ghcache.load(), title, comment, now, edit_body=body)
     scrub.add_fixes(n)
-    if n: log(f"privacy sweep: fixed {n} title/comment(s)")
+    if n: log(f"privacy sweep: fixed {n} title/body/comment(s)")
     return n
 
 def due_tick():
@@ -1362,6 +1363,7 @@ def usage_tick():
     _usage["last"] = time.time()
     import usage_entities; importlib.reload(usage_entities); usage_entities.tick(tell, log, alarm=alarm, terminals=windows())
     import usage_monitor; importlib.reload(usage_monitor); usage_monitor.tick(tell, log, alarm=alarm)      # #1227: hook records, daily page, red alarm
+    import skill_usage; importlib.reload(skill_usage); skill_usage.tick(alarm=alarm, log=log)      # #1597: a worker/reviewer ended without a required skill
     import usage_report; importlib.reload(usage_report); usage_report.tick(tell, enabled=bool(R.CFG.get("usage_report", True)))   # #1333: one daily line, report only (also while frozen)
 
 def live_idle_data():

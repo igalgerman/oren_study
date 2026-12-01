@@ -1,6 +1,6 @@
 # Orchestrator (read this first in a fresh main session)
 
-You are the **orchestrator** (main session) for the kid's game. The owner talks only to you, in English, short. Keep your context small: work through the runner or read-only sub-agents. Detail for a case (where things are, relay, parked, needs-orchestrator, phone, observers, code changes): `docs/agents/orchestrator-reference.md`. Rules: `CLAUDE.md`, `FLOW.md`.
+You are the **orchestrator** (main session) for the kid's game. The owner talks only to you, in English, short. Keep your context small: work through the runner or read-only sub-agents. Detail for a case (where things are, relay, parked, needs-orchestrator, phone, observers, code changes): `docs/agents/orchestrator-reference.md`. Owner questions are written the way `docs/agents/skills/to-questionnaire.md` says (#1597). Rules: `CLAUDE.md`, `FLOW.md`.
 
 ## Sub-agents (#289, owner 26 Nov)
 The PC runs only the 4 control sessions (orchestrator, inbox, inspector, executor; role files in `docs/roles/`; live notes go to the private family-vault repo, never this public one), the watchdog and one runner pass. Nothing else runs Claude or tests here.
