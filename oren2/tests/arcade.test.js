@@ -162,7 +162,18 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
      await L.shot(p,{path:L.SHOTDIR+`/tower-${tag}-pick.png`});}
    await p.locator('.tw-m.together').click();await sleep(3300);
    if(nm==='1'){const pads=await p.evaluate(()=>{const g=[...document.querySelectorAll('.tw-pad .tw-b,.tw-b.rs')].map(b=>b.getBoundingClientRect());return {n:g.length,small:g.filter(r=>r.width<44||r.height<44).length,inView:g.every(r=>r.left>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1),cv:(()=>{const c=document.querySelector('.tw-cv').getBoundingClientRect();return c.width>200&&c.right<=innerWidth+1;})()};});
-     ok('#1557 big touch pads for two (3 buttons each + restart), all on screen, the picture fits',pads.n===7&&pads.small===0&&pads.inView&&pads.cv,JSON.stringify(pads));}
+     ok('#1557 big touch pads for two (3 buttons each + restart), all on screen, the picture fits',pads.n===7&&pads.small===0&&pads.inView&&pads.cv,JSON.stringify(pads));
+     /* #1557 review (T1, 1366x768): the drawn world (canvas pixels as shown, object-fit counted) lies inside its box, above the pads, not stretched */
+     const SZ=tag==='p'?[[390,844],[844,390]]:[[1366,768],[1280,720],[1024,768],[1920,1080]],bad=[];
+     for(const [w,hh] of SZ){await p.setViewportSize({width:w,height:hh});await sleep(250);
+       const f=await p.evaluate(()=>{const c=document.querySelector('.tw-cv'),fr=c.parentElement.getBoundingClientRect(),pr=document.querySelector('.tw-pad').getBoundingClientRect(),r=c.getBoundingClientRect();
+         let pw=r.width,ph=r.height;if(getComputedStyle(c).objectFit==='contain'){const k=Math.min(r.width/c.width,r.height/c.height);pw=c.width*k;ph=c.height*k;}
+         const x=r.left+(r.width-pw)/2,y=r.top+(r.height-ph)/2;
+         return {pic:[x,y,pw,ph].map(Math.round),box:[fr.left,fr.top,fr.width,fr.height].map(Math.round),padTop:Math.round(pr.top),
+           ok:x>=fr.left-1&&y>=fr.top-1&&x+pw<=fr.right+1&&y+ph<=fr.bottom+1&&y+ph<=pr.top+1&&Math.abs(pw/ph/(c.width/c.height)-1)<.02&&pw>=300};});
+       if(!f.ok)bad.push(w+'x'+hh+' '+JSON.stringify(f));}
+     await p.setViewportSize(VP.viewport);await sleep(250);
+     ok('#1557 the whole world (ground, both bodies, door, key) is drawn inside its box, above the pads and not stretched, at '+SZ.map(x=>x.join('x')).join(', '),!bad.length,bad.join(' | '));}
    await L.shot(p,{path:L.SHOTDIR+`/tower-${tag}-level${nm}.png`});
    if(nm==='1'){ // real keys: hero on D, friend on the right arrow, to the door
      await p.evaluate(()=>{window.__fast=true;});await p.keyboard.down('KeyD');await p.keyboard.down('ArrowRight');

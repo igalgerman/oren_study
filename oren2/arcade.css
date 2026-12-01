@@ -163,7 +163,8 @@
 .rink .mallet.cpu{background:radial-gradient(circle at 35% 30%,#b48cff,#6a3ad8)}
 /* ===== friends tower (#1557) ===== */
 .field.twf{position:relative;height:auto;aspect-ratio:16/9;max-height:56vh;background:#2a1566;display:grid;place-items:center}
-.tw-cv{width:100%;height:100%;image-rendering:pixelated;display:block}
+/* the canvas fills its box and the 16:9 world is scaled to fit inside it (never taller than the box, never stretched; #1557 review, 1366x768) */
+.tw-cv{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;image-rendering:pixelated;display:block}
 .tw-pick{display:flex;gap:18px;justify-content:center;align-items:stretch;width:100%;height:100%;padding:12px;box-sizing:border-box}
 .tw-m{flex:1;max-width:340px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-family:inherit;color:#fff;background:linear-gradient(#3b1f86,#1d0e46);border:4px solid var(--nc);border-radius:18px;box-shadow:0 0 16px var(--nc)}
 .tw-m .te{font-size:clamp(40px,9vw,84px);line-height:1}.tw-m b{font-size:clamp(24px,5vw,40px)}.tw-m small{font-size:clamp(13px,2.4vw,18px);font-family:var(--read);opacity:.85}
