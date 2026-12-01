@@ -379,7 +379,7 @@ def stale_report(t0, t1):
     if not n: return ""
     return ", ".join(f"{k} {v}" for k, v in sorted(n.items())) + " | by reader: " + ", ".join(f"{k} {v}" for k, v in sorted(who.items()))
 
-_COMMENTS = "comments(last:20){totalCount nodes{body createdAt url author{login}}}"   # #911: no reaction users (owner_q.comments reads them itself), the last 20 only (more -> comments_cut -> real gh)
+_COMMENTS = "comments(last:20){totalCount nodes{body createdAt updatedAt url author{login}}}"   # #911: no reaction users (owner_q.comments reads them itself), the last 20 only (more -> comments_cut -> real gh)
 _PRS = (" prs:pullRequests(first:100,orderBy:{field:UPDATED_AT,direction:DESC})@include(if:$full){nodes{number url title headRefName body state isDraft"
       " mergedAt createdAt updatedAt closedAt labels(first:30){nodes{name}} mergeable mergeStateStatus autoMergeRequest{enabledAt} closingIssuesReferences(first:5){nodes{number}} headRefOid commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}} comments(last:20){totalCount nodes{body createdAt url author{login}}}}}"   # #911: headRefOid for the CI wait; slim comments
       " openPrs:pullRequests(states:OPEN)@include(if:$full){totalCount}"

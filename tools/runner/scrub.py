@@ -171,9 +171,9 @@ def _comment_id(url):
     m = re.search(r"issuecomment-(\d+)", url or "")
     return m[1] if m else None
 
-def sweep(cache, edit_title, edit_comment, now=None, ns=None):
+def sweep(cache, edit_title, edit_comment, now=None, ns=None, edit_body=None):
     """Issues/PRs touched in the last 30 min (from the ghcache read, no extra calls): a title or a new comment with a name is
-    rewritten through the scrub. edit_title(kind, number, text) / edit_comment(id, text) -> True when the edit worked; a failed edit is
+    rewritten through the scrub (#1568: also the issue/PR body, and a comment edited later; an edit bumps updatedAt, so it is in the window). edit_title(kind, number, text) / edit_comment(id, text) -> True when the edit worked; a failed edit is
     tried again at the next sweep (the text still holds the name). -> number of fixes."""
     now = time.time() if now is None else now
     ns = names() if ns is None else ns
@@ -186,8 +186,11 @@ def sweep(cache, edit_title, edit_comment, now=None, ns=None):
             t = it.get("title") or ""
             s = scrub(t, ns)
             if s != t and edit_title(kind, it["number"], s): fixes += 1
+            b = it.get("body") or ""
+            sb = scrub(b, ns)
+            if edit_body and sb != b and edit_body(kind, it["number"], sb): fixes += 1      # #1568: bodies, new or edited
             for c in it.get("comments") or []:
-                if now - _epoch(c.get("createdAt")) > SWEEP_WINDOW_S: continue
+                if now - max(_epoch(c.get("createdAt")), _epoch(c.get("updatedAt"))) > SWEEP_WINDOW_S: continue
                 b, cid = c.get("body") or "", _comment_id(c.get("url"))
                 sb = scrub(b, ns)
                 if sb != b and cid and edit_comment(cid, sb): fixes += 1
