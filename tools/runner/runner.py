@@ -575,6 +575,9 @@ def _issue_labels(n, log=None):
 ISSUE_LABELS = _issue_labels          # tests swap in a fake (#1390)
 
 def merge_block(pr, log=None, repo=None, sha=""):
+    with ghcache.merge_reads(): return _merge_block(pr, log, repo, sha)     # #1610: slow mode never holds the guard's reads
+
+def _merge_block(pr, log=None, repo=None, sha=""):
     """#636: the one guard before any merge (runner and tools/runner/merge.py): draft, blocked / no-automerge / owner-merge, owner gate.
     #814: a GAME PR (repo=) also needs neutral commit e-mails; an INFRA PR that changes the game tree is held during the flip and
     refused after it (tools/split/guards.py)."""
@@ -590,7 +593,7 @@ def merge_block(pr, log=None, repo=None, sha=""):
     try: d = json.loads(js) if (js or "").strip() else None
     except ValueError: d = None
     if not isinstance(d, dict):                                 # #932: a rate-limited / timed-out read is not an empty PR (it would skip the label and gate checks) and never BLOCKED
-        return "cannot read PR body/labels (%s)" % ("GitHub rate limit" if ghcache.rate_limited(js) else "gh exit %s" % rc_)
+        return "cannot read PR body/labels (%s)" % ("GitHub rate limit" if ghcache.rate_limited(js) else "budget wait: " + js.strip()[:160] if "budget guard" in (js or "") else "gh exit %s" % rc_)   # #1610
     body = d.get("body") or ""
     eff, bad = effective_labels(d, lambda n: ISSUE_LABELS(n, log), log)   # #1390: the issue's no-automerge / owner-merge and Tier R paths count without a PR label
     if bad: return bad

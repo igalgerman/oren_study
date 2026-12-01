@@ -911,3 +911,21 @@ B.STATE.unlink(missing_ok=True); G.LIMITED.unlink(missing_ok=True)
 print("ok #1247 guard reads the real GraphQL budget and reset")
 
 print("ALL ghcache tests passed")
+# #1610: the merge guard's reads are never held by slow mode; the refusal names the pool; the log line names it
+B.STATE.unlink(missing_ok=True); B.observe_rate({"core": [4500, 5000], "graphql": [1500, 5000]}, "app", now=NOW + 20000)
+assert B.level(now=NOW + 20000) == "slow" and B.pool("app", NOW + 20000) == "app:graphql", B.pool("app", NOW + 20000)
+assert B.allow("runner", "app", NOW + 20001)[0] and B.allow("runner", "app", NOW + 20002, merge_path=True)[0], "merge path passes in slow mode"
+ok, why = B.allow("runner", "app", NOW + 20003)
+assert not ok and "app:graphql" in why, why
+B.observe_rate({"core": [500, 5000]}, "app", now=NOW + 20010)
+assert not B.allow("runner", "app", NOW + 20011, merge_path=True)[0], "critical still stops the merge path"
+B.observe_rate({"core": [1500, 5000]}, "app", now=NOW + 20020); B.LOG.unlink(missing_ok=True)
+assert "pool=app:core" in B.log_line([], now=NOW + 20030)
+B.STATE.unlink(missing_ok=True); REM[0] = 1500; B.observe("app", 1500, 5000, now=NOW + 20100)
+Fake.got = 0
+r2, r3, r4 = (["gh", "api", f"repos/x/y/branches/b{i}"] for i in range(3)); G.CACHE.unlink(missing_ok=True)
+as_caller("runner", r2, NOW + 20101)
+with G.merge_reads(): assert as_caller("runner", r3, NOW + 20102)[0] == 0, "ghcache: merge_reads exempt in slow mode"
+assert as_caller("runner", r4, NOW + 20103)[0] == 1, "a plain runner read is still held"
+B.STATE.unlink(missing_ok=True)
+print("ok #1610 merge guard reads are never slowed")

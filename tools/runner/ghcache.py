@@ -505,6 +505,14 @@ def _rate(run):
         return {k: [res[k]["remaining"], res[k]["limit"]] for k in ("graphql", "core") if k in res}
     except (ValueError, KeyError, TypeError): return {}
 
+_merge_reads = 0        # #1610: >0 while the merge guard reads: slow mode never holds those reads
+from contextlib import contextmanager
+@contextmanager
+def merge_reads():
+    global _merge_reads
+    _merge_reads += 1
+    try: yield
+    finally: _merge_reads -= 1
 _refreshing = False     # #1104: refresh() is the only source of a fresh budget reading: the guard never refuses it
 
 def refresh(run, now=None, run_owner=None):
@@ -873,7 +881,7 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     caller = caller_of(cmd)
     if len(cmd) > 2 and cmd[1] == "pr" and not is_write(cmd): note_pr_miss(cmd, caller, now)   # #1248
     if not is_write(cmd) and not _refreshing and cmd[1:3] != ["api", "rate_limit"]:   # #1104: budget guard (slow < 40%, only merger/canary < 20%); writes, the cache refresh and the free rate_limit read are never slowed
-        ok, why = budget.allow(caller.split(":")[0], who, now)
+        ok, why = budget.allow(caller.split(":")[0], who, now, merge_path=_merge_reads > 0)
         if not ok: return 1, why
     counted, saved = _parse_calls()
     budget.log_line(counted, now, saved=saved)                   # #1104: one rate-log line per 5 min (#1102: 304 answers apart)

@@ -49,6 +49,12 @@ try:
     R.gh = lambda *a, **k: (0, '{"isDraft": false, "labels": [], "body": "Fixes #5", "files": [], "headRefName": "lane/5"}')
     R.GATE = lambda n: "error"
     assert R.unreadable_gate(R.merge_block(5))                       # an unreadable owner gate stays transient too
+    # #1610: the guard's reads run inside ghcache.merge_reads (slow mode never holds them); a budget refusal is a 'budget wait', still transient
+    seen = []
+    R.gh = lambda *a, **k: (seen.append(R.ghcache._merge_reads), (1, "GitHub budget guard: under 20% left (app:graphql), only the merger and canary read until the reset"))[1]
+    why = R.merge_block(5)
+    assert seen and all(seen) and R.unreadable_gate(why) and "budget wait" in why, (seen, why)
+    assert R.ghcache._merge_reads == 0
 finally:
     R.gh = _g
 assert R.unreadable_gate("cannot read PR draft/labels state") and R.unreadable_gate("cannot read the PR commits")
