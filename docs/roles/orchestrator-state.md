@@ -51,3 +51,8 @@
 - #1424 reopened as P1 (family-sync flake, 5 PRs). Filed #1504 (run-pass fails without cause). WATCHDOG 'PRs wait for review' on owner-merge PRs is false (#542, batch #1489).
 - Observer 'merge now' lines: never merge without TEST: PASS / owner OK. No PushNotification tool in this session.
 - Lanes limited by the governor (week ahead of pace): intended; never change or probe the safety stop.
+
+## 2026-12-01 06:12 after restart
+- Crons re-created (session-only): 3c98ad0c (1 Dec 06:27, PR 1494), 54623894 (2 Dec 00:13, #1335). Both from the list above.
+- Merge-OKs still unanswered (1462, 1490, 1499); asked the owner one by one, starting with 1462. No answer watcher.
+- #1485 auto-resumed at fix 06:06; do not start a second. PR 1505 (#1377) in the runner review. No new batch (free small ones are chained or no shared area).
