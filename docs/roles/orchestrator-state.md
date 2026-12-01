@@ -31,3 +31,7 @@
 
 ## 2026-12-01 05:38
 - #1007: the ONE allowed tester started 05:37 (session test-1007, T2, head 41c429a). Never start another. Result = TEST: line on PR 1443; PASS -> merge.py 1443. Check cron set for 06:23.
+
+## 2026-12-01 05:42
+- PR 1443 MERGED 05:40 (TEST: PASS), notes added to #1463. Cron e547ad81 06:08: deploy of a3a4f29 + the re-run on PR 1494.
+- #1424 reopened as P1 (family-sync flake, maybe time of day). Merge-OKs waiting: 1462, 1490, 1499 (newest cards), 1494 once green.
