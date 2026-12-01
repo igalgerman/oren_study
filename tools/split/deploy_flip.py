@@ -1,19 +1,26 @@
 #!/usr/bin/env python3
-"""#815: the deploy flip is ONE variable change with a guard. DEPLOY_ENABLED=1 may be set in GAME only when the mirror is at lag 0 (#854)
-and INFRA's switch is already off. In order: hold game-tree merges (guards.py; released at the end on success AND failure, and it expires
-by itself after 15 min) -> INFRA off -> read back -> GAME on -> read back -> release. `--back` is the reverse (GAME off, then INFRA on).
+"""#815: the deploy flip is ONE variable change with a guard. DEPLOY_ENABLED=1 may be set in GAME only when ALL preconditions hold (#796 part C,
+#1372; one refusal line names every failed one, nothing changed): the mirror is at lag 0 (#854), the newest `tests` run on main is green for the
+current main in BOTH repos, the last preview comparison (commit status `preview-compare`, posted by deploy.yml's preview-main job) is green for
+GAME's current main, and no deploy.yml run is queued or running in either repo; INFRA's switch is already off. In order: hold game-tree merges
+(guards.py; released at the end on success AND failure, and it expires by itself after 15 min; the wait below renews it) -> INFRA off -> read back
+-> GAME on -> read back -> start the GAME deploy (workflow_dispatch of deploy.yml: the newest main) and wait until its `deploy` job (build, deploy,
+live smoke check on the deployment URL and production) is green = live -> release. `--back` is the reverse (GAME off, then INFRA on), no checks.
 Never both on: on both on it refuses and changes nothing; a failed second step turns the first repo back on (deploy keeps running there).
+A failed GAME deploy (could not start, job red or skipped, timed out) returns to the state before the switch: GAME off, INFRA on, and the line says
+which one is on; if even that fails, exactly one stays on and the line says so.
   python3 tools/split/deploy_flip.py --game DIR [--src DIR] [--back]
   python3 tools/split/deploy_flip.py --init     the starting state, once, BEFORE the switch (#815) is merged: DEPLOY_ENABLED=1 in INFRA,
                                                 read back; the App cannot write it -> ONE owner to-do item (#895) with its done check
 Repo names come from config.toml (tools/runner/repos.py); gh runs through runner.run (App token, the #783 scrub)."""
-import argparse, json, sys, time
+import argparse, json, re, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common as C
 import guards as G
 
 VAR = "DEPLOY_ENABLED"
+DEPLOY_WAIT_S, POLL_S = 30 * 60, 20     # a deploy job has its own 20 min limit; plus the queue
 
 def default_run(cmd):
     import runner as R
@@ -62,11 +69,94 @@ def mirror_lag0(src, game):
     st = mirror.load()
     return not st["pr"] and not st["paused"] and mirror.tree_of(src, mirror.infra_head(src), True) == mirror.tree_of(game, "origin/main")
 
-def flip(infra, game, back=False, lag0=lambda: True, run=None, runs=None, now=None):
-    """-> (exit code, one line). frm is switched off first, then to is switched on."""
+def _api(run, path):
+    """-> parsed JSON or None (unreadable)."""
+    rc, out = run(["gh", "api", path])
+    if rc: return None
+    try: return json.loads(out)
+    except ValueError: return None
+
+def main_head(repo, run):
+    d = _api(run, f"repos/{repo}/commits/main")
+    return (d or {}).get("sha") if isinstance(d, dict) else None
+
+def tests_green(repo, run):
+    """#1372: the newest `tests` push run on main finished green AND is for main's current head. -> '' or why not."""
+    head = main_head(repo, run)
+    d = _api(run, f"repos/{repo}/actions/workflows/tests.yml/runs?branch=main&event=push&per_page=1")
+    if not head or d is None: return f"tests of {repo} could not be read"
+    runs = d.get("workflow_runs") or []
+    if not runs: return f"no tests run on main in {repo}"
+    r = runs[0]
+    if r.get("head_sha") != head: return f"tests of {repo} are not green for the current main yet"
+    if r.get("status") != "completed" or r.get("conclusion") != "success": return f"tests are not green in {repo} ({r.get('status')}/{r.get('conclusion')})"
+    return ""
+
+def preview_green(game, run):
+    """#1372: the last preview comparison = commit status `preview-compare` on GAME's current main (deploy.yml, job preview-main). -> '' or why not."""
+    head = main_head(game, run)
+    d = _api(run, f"repos/{game}/commits/{head}/status") if head else None
+    if d is None: return "the preview comparison could not be read"
+    st = [x for x in d.get("statuses") or [] if x.get("context") == "preview-compare"]
+    if not st: return "no preview comparison for the current main of " + game
+    if st[0].get("state") != "success": return f"the preview comparison is not green ({st[0].get('state')})"
+    return ""
+
+def deploy_running(repo, run):
+    """#1372: a deploy.yml run is queued, waiting or in progress. -> '' or why."""
+    for state in ("in_progress", "queued", "waiting"):
+        d = _api(run, f"repos/{repo}/actions/workflows/deploy.yml/runs?status={state}&per_page=1")
+        if d is None: return f"deploy runs of {repo} could not be read"
+        if d.get("total_count"): return f"a deploy is running in {repo} ({state})"
+    return ""
+
+def preconditions(infra, game, lag0, run):
+    """#1372 (#796 part C): every failed precondition, named. [] = the switch may start."""
+    bad = []
+    if not lag0(): bad.append("the mirror is not at lag 0 (#854)")
+    bad += [w for w in (tests_green(infra, run), tests_green(game, run), preview_green(game, run), deploy_running(infra, run), deploy_running(game, run)) if w]
+    return bad
+
+def game_deploy(game, run, runs=None, sleep=time.sleep, clock=time.time):
+    """#1372: start the GAME deploy (newest main) and wait until its `deploy` job is green = built, deployed and smoke-checked live.
+    Renews the merge hold on every poll (it expires by itself after 15 min). -> (ok, one line)."""
+    d = _api(run, f"repos/{game}/actions/workflows/deploy.yml/runs?event=workflow_dispatch&per_page=20")
+    if d is None: return False, "could not read the deploy runs of " + game
+    before = {r["id"] for r in d.get("workflow_runs") or []}
+    rc, out = run(["gh", "api", "-X", "POST", f"repos/{game}/actions/workflows/deploy.yml/dispatches", "-f", "ref=main"])
+    if rc: return False, f"the GAME deploy could not be started ({(out or '').strip()[:80]})"
+    t0, rid = clock(), None
+    while clock() - t0 < DEPLOY_WAIT_S:
+        G.set_hold(True, runs)
+        if rid is None:
+            d = _api(run, f"repos/{game}/actions/workflows/deploy.yml/runs?event=workflow_dispatch&per_page=20")
+            new = [r["id"] for r in (d or {}).get("workflow_runs") or [] if r["id"] not in before]
+            rid = max(new) if new else None
+        j = _api(run, f"repos/{game}/actions/runs/{rid}/jobs?per_page=100") if rid else None
+        job = next((x for x in (j or {}).get("jobs") or [] if x.get("name") == "deploy"), None)
+        if job and job.get("status") == "completed":
+            if job.get("conclusion") == "success": return True, f"the GAME deploy is live (run {rid}: build, deploy and live smoke check green)"
+            return False, f"the GAME deploy failed (run {rid}: {job.get('conclusion')})"
+        sleep(POLL_S)
+    return False, "the GAME deploy timed out (no result after %d min)" % (DEPLOY_WAIT_S // 60)
+
+def settle(infra, game, why, run):
+    """#1372: a failed GAME deploy -> the state before the switch: GAME off, INFRA on. Never leaves both or (when it can help it) none on.
+    -> (exit code, one line) that says which switch is on."""
+    if not set_switch(game, "0", run) or read_switch(game, run) is not False:
+        return 1, f"{why}; could not turn GAME off: the one switch on stays on in {game}"
+    if set_switch(infra, "1", run) and read_switch(infra, run) is True:
+        return 1, f"{why}; back to before the switch: deploy on in {infra} only"
+    set_switch(game, "1", run)
+    return 1, f"{why}; could not turn INFRA on: the one switch on stays on in {game}"
+
+def flip(infra, game, back=False, lag0=lambda: True, run=None, runs=None, now=None, sleep=time.sleep, clock=time.time):
+    """-> (exit code, one line). frm is switched off first, then to is switched on; forward = preconditions first, the GAME deploy last."""
     run = run or default_run
     frm, to = (game, infra) if back else (infra, game)
-    if not back and not lag0(): return 1, "refused: the mirror is not at lag 0 (#854); nothing changed"
+    if not back:
+        bad = preconditions(infra, game, lag0, run)
+        if bad: return 1, "refused: " + "; ".join(bad) + "; nothing changed"
     a, b = read_switch(frm, run), read_switch(to, run)
     if a is None or b is None: return 1, "refused: cannot read the deploy switch of both repos; nothing changed"
     if a and b: return 1, f"refused: {VAR} is on in both repos; turn one off by hand first; nothing changed"
@@ -80,7 +170,10 @@ def flip(infra, game, back=False, lag0=lambda: True, run=None, runs=None, now=No
             set_switch(to, "0", run)
             if a: set_switch(frm, "1", run)
             return 1, f"stopped: could not turn the switch on in {to}; {frm} is back as it was"
-        return 0, f"flipped: deploy on in {to}, off in {frm}"
+        if back: return 0, f"flipped: deploy on in {to}, off in {frm}"
+        ok, line = game_deploy(game, run, runs, sleep, clock)
+        if not ok: return settle(infra, game, line, run)
+        return 0, f"flipped: deploy on in {to}, off in {frm}; {line}"
     finally:
         G.set_hold(False, runs)
 
