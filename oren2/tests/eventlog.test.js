@@ -91,6 +91,15 @@ function fakeD1() {
     const n1 = await raw('n=2'), n2 = await raw('n=2&before=' + encodeURIComponent(n1.next || ''));
     ok('#641 raw without from: newest first, before= gives the older page', n1.ev.map(e => e.i).join() === '90000,6' && n2.ev.map(e => e.i).join() === '5,4', JSON.stringify({ n1, n2 }));
     D1.db.exec('DELETE FROM evlog'); }
+  // #1455 an automated session (auto:1 on its session start) stays in the raw log, marked, and the summary leaves it out unless all=1
+  { await post({ fam, sid: 'real0001', tz: 0, ev: [{ i: 1, t: t0, k: 'ss', dev: 'tablet', auto: 0 }, { i: 2, t: t0 + 1000, k: 'q', m: 'add-0', q: 'r1' }] });
+    await post({ fam, sid: 'auto0001', tz: 0, ev: [{ i: 1, t: t0, k: 'ss', dev: 'desktop', auto: 1 }, { i: 2, t: t0 + 1000, k: 'q', m: 'add-0', q: 'a1' }, { i: 3, t: t0 + 2000, k: 'q', m: 'add-0', q: 'a2' }] });
+    const d0 = ((await (await f('/api/log/summary?days=1', H)).json()).days || [])[0] || {}, d1 = ((await (await f('/api/log/summary?days=1&all=1', H)).json()).days || [])[0] || {};
+    const rw = await (await f('/api/log/raw?sid=auto0001', H)).json();
+    ok('#1455 summary skips the automated session by default (1 session, 1 question)', d0.sessions === 1 && d0.questions === 1, JSON.stringify([d0.sessions, d0.questions]));
+    ok('#1455 summary with all=1 counts it too', d1.sessions === 2 && d1.questions === 3, JSON.stringify([d1.sessions, d1.questions]));
+    ok('#1455 the raw log keeps the automated session, with its mark', (rw.ev || []).length === 3 && (rw.ev.find(e => e.k === 'ss') || {}).auto === 1, JSON.stringify(rw.ev));
+    D1.db.exec('DELETE FROM evlog'); }
   // #612: a save failure on the kid's device (sync, kid 1) comes back with the save (x-sync-fail), so the parent's panel can say "no update since"
   { await f('/api/save/' + fam, { method: 'PUT', body: JSON.stringify({ v: 4, upT: t0 }) });
     const h0 = (await f('/api/save/' + fam)).headers.get('x-sync-fail');
@@ -113,7 +122,7 @@ function fakeD1() {
     const x = await m.default.fetch(new Request('http://localhost' + q.url, { method: q.method, headers: q.headers, body: q.method === 'GET' || q.method === 'HEAD' ? undefined : body }), env);
     const hd = {}; x.headers.forEach((v, k) => { hd[k] = v; }); r.writeHead(x.status, hd); r.end(Buffer.from(await x.arrayBuffer())); }); }).listen(0);
   const BASE = 'http://localhost:' + srv.address().port;
-  const summary = async (raw) => (await fetch(BASE + '/api/log/summary?days=1' + (raw ? '&raw=' + raw : ''), H)).json();
+  const summary = async (raw) => (await fetch(BASE + '/api/log/summary?days=1&all=1' + (raw ? '&raw=' + raw : ''), H)).json();
   const b = await chromium.launch();
   const ctx = await b.newContext(L.VIEWPORT); await ctx.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; });
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
@@ -134,8 +143,13 @@ function fakeD1() {
   const raw = (await summary(400)).raw || [];
   const K = k => raw.filter(e => e.k === k);
   { const ss = K('ss')[0] || {};
-    ok('session start: device, host, version, viewport, browser, language, network', ss.dev === 'desktop' && !!ss.os && ss.sid.length === 10 && ss.host === 'localhost' && ss.ver > 0 && ss.vw === 1366 && /Chrom/.test(ss.br) && !!ss.lang && 'net' in ss, JSON.stringify(ss));
+    ok('session start: device, host, version, viewport, browser, language, network', ss.dev === 'desktop' && !!ss.os && ss.sid.length === 10 && ss.host === 'localhost' && /^[0-9a-f]{7}$/.test(ss.ver) && ss.auto === 1 && ss.vw === 1366 && /Chrom/.test(ss.br) && !!ss.lang && 'net' in ss, JSON.stringify(ss));
     ok('#641 session start is the first event of the session and has the screen size', raw[raw.length - 1] && raw[raw.length - 1].k === 'ss' && ss.scw > 0 && ss.sch > 0, JSON.stringify(ss)); }
+  // #1456 the build id: small and visible on the start screen, the same value in the session-start event and window.__BUILD, 7 hex of the built source
+  { const ss = K('ss')[0] || {}; const pg = await b.newPage(); await pg.goto(BASE + '/'); await pg.waitForFunction(() => window.OREN && document.getElementById('bver'), null, { timeout: 20000 });
+    const v = await pg.evaluate(() => { const e = document.getElementById('bver'), cs = getComputedStyle(e), r = e.getBoundingClientRect(); return { t: e.textContent, b: window.__BUILD, fs: parseFloat(cs.fontSize), op: parseFloat(cs.opacity), vis: !document.getElementById('sStart').hidden && r.width > 0 && r.bottom <= innerHeight && r.right <= innerWidth }; }); await pg.close();
+    ok('#1456 a small build id is visible on the start screen', /^[0-9a-f]{7}$/.test(v.t) && v.t === v.b && v.fs <= 12 && v.op < 1 && v.vis, JSON.stringify(v));
+    ok('#1456 the session-start event records the same build id', ss.ver === v.t, ss.ver + ' / ' + v.t); }
   { const ms = K('mis')[0] || {};
     ok('#641 mission start says why it was picked (the tap and screen that opened it, or auto)', ms.auto === 1 || (!!ms.tg && !!ms.via), JSON.stringify(ms)); }
   // #730 mission ends: mdone / mskip / mleft, each written once (DAYLOG end paths)

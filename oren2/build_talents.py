@@ -23,7 +23,9 @@ if (d/'gaps-math.js').exists():
 a,b='<!--TALENTS-->','<!--/TALENTS-->'
 i,j=idx.index(a),idx.index(b)
 idx=idx[:i+len(a)]+'\n<style>\n'+css+'</style>\n<script>\n'+js+'\n</script>\n'+idx[j:]
-idx=kidname.fill(idx.replace(chr(13),''),FORMS)
+# #1456 build id: 7 hex of the page source BEFORE the kid-name fill (so the dummy build and the deploy build get the same id, and the same sources always give the same files)
+BUILD=hashlib.sha256(idx.replace(chr(13),'').encode('utf-8')).hexdigest()[:7]
+idx=kidname.fill(idx.replace(chr(13),'').replace('@@BUILD@@',BUILD),FORMS)
 
 # #791 guard: index.html is an output. Unchanged since the last build (stamp) or since the commit = fine; else it was edited by hand.
 STAMP=d/'.build-stamp'

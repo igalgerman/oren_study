@@ -35,6 +35,11 @@ const srv = http.createServer((q, r) => { const m = /^\/api\/save\/([a-f0-9]{32}
   await used(20); await lim({}); ok('time left said at 10 minutes, as words', (await said()).includes('נִשְׁאֲרוּ לָנוּ עוֹד עֶשֶׂר דַּקּוֹת'), await said());
   await used(25); await lim({}); pl = await pill(); ok('last minutes: orange, and the gentle heads-up at 5', pl && pl.low && pl.t === '⏱️ 5 דַּקּוֹת' && (await said()).includes('עוֹד חָמֵשׁ דַּקּוֹת נִגְמֹר. בּוֹא נְסַיֵּם אֶת מָה שֶׁהִתְחַלְנוּ.'), JSON.stringify(pl) + ' ' + await said());
   ok('no digits in the spoken time lines', !/\d/.test((await p.evaluate(() => window.__said)).filter(x => /לָנוּ|נִגְמֹר/.test(x)).join(' ')), await said());
+  // #1452 a device on the parent screen inside the reminder window says nothing; the kid's screen says it (the line was not used up by the parent screen)
+  { const l20 = 'נִשְׁאֲרוּ לָנוּ עוֹד עֶשְׂרִים דַּקּוֹת'; await p.evaluate(() => { window.TAL.parentPanel('time'); window.__said = []; }); await sleep(200); await used(10); await lim({}); await sleep(100);
+    ok('#1452 parent screen inside the reminder window: no spoken time reminder', !(await said()).includes(l20) && !(await said()).includes('נִגְמֹר'), await said());
+    await p.evaluate(() => window.OREN.showMap()); await sleep(200); await p.evaluate(() => window.TAL.limCheck()); await sleep(100);
+    ok('#1452 the same reminder is said once the child screen is open', (await said()).includes(l20), await said()); await used(25); await lim({}); }
   await p.evaluate(() => window.TAL.openHub()); await sleep(100); ok('the pill is on every screen', !!(await pill()));
   if (process.env.HSHOTS) await p.screenshot({ path: path.join(process.env.HSHOTS, 'pill-' + L.variant + '.png') });
   // #361: the 1-minute heads-up waits for a safe point (after an answer), never mid-question

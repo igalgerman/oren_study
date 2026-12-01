@@ -126,5 +126,18 @@ ok("#839 summary: the path line with each step and its source", "path readg, 3 s
 ok("#839 summary: the via of a mission opened from inside another one", "mission story-3 " in t4 and "(via stories-list)" in t4 and "(via feel, tap #go)" in t4, t4)
 ok("#839 summary: no path event = no path line", " path " not in txt)
 
+# #1455 automated sessions: skipped by default, shown with include_auto / --all; the saved day file keeps them
+AE = [{"sid": "real", "i": 1, "t": T, "k": "ss", "dev": "tablet", "auto": 0}, {"sid": "real", "i": 2, "t": T + 1, "k": "q", "q": "r1"},
+      {"sid": "bot", "i": 1, "t": T, "k": "ss", "dev": "desktop", "auto": 1}, {"sid": "bot", "i": 2, "t": T + 1, "k": "q", "q": "b1"}, {"sid": "bot", "i": 3, "t": T + 2, "k": "q", "q": "b2"}]
+a0 = "\n".join(P.summary(AE)); a1 = "\n".join(P.summary(AE, include_auto=True))
+ok("#1455 summary skips an automated session by default and says so", "2 events, 1 sessions (1 automated skipped" in a0 and "session bot" not in a0 and "questions 1," in a0, a0)
+ok("#1455 include_auto brings it back", "5 events, 2 sessions" in a1 and "session bot" in a1 and "questions 3," in a1, a1)
+ok("#1455 a day with no automated session reads as before", "automated" not in "\n".join(P.summary(got)))
+fa = lambda q: {"ev": [e for e in AE if q["from"] <= e["t"] < q["to"]], "next": None}
+o1, o2 = io.StringIO(), io.StringIO()
+with contextlib.redirect_stdout(o1): P.main(["day", "2026-11-27"], get=fa)
+with contextlib.redirect_stdout(o2): P.main(["day", "2026-11-27", "--all"], get=fa)
+ok("#1455 main: default skips automated sessions, --all shows them, the day file keeps all", "1 automated skipped" in o1.getvalue() and "session bot" not in o1.getvalue() and "session bot" in o2.getvalue()
+   and any(e.get("sid") == "bot" for e in json.loads((Path(HOME) / "playlog" / "2026-11-27.json").read_text())), o1.getvalue() + o2.getvalue())
 print("RESULT playlog " + (f"{len(fails)} FAILED" if fails else "ok"))
 sys.exit(1 if fails else 0)
