@@ -159,6 +159,11 @@ f = Fake(); assert gd(f, "SYNC", "down", T0 + 950 * M, "SYNC: down", orch="gone"
 # the orchestrator's own usage alarm is dropped (the handoff/restart of #1087 does not need the message)
 f = Fake(); assert gd(f, "USAGE-ENTITY", "orchestrator", T0 + 960 * M, "ALARM (usage): orchestrator 20% of the day") == "dropped"
 assert gd(f, "USAGE-ENTITY", "inbox", T0 + 960 * M, "ALARM (usage): inbox 12% of the day") == "digested" and f.told == []
+# #1587: the OVERUSE alarm goes to the inspector only, never to the orchestrator (no digest either), still once per repeat window
+f = Fake(); assert gd(f, "USAGE-OVERUSE", "", T0 + 970 * M, "ALARM (usage): OVERUSE: week projected 150%") == "inspector"
+assert f.told == [] and f.tg == [] and len(f.ins) == 1 and "OVERUSE" in f.ins[0], (f.told, f.tg, f.ins)
+assert gd(f, "USAGE-OVERUSE", "", T0 + 975 * M, "ALARM (usage): OVERUSE again") == "suppressed" and len(f.ins) == 1
+assert A.flush_digest(f.tell, now=T0 + 2000 * M, path=P2, digest_h=3) == 0 or "OVERUSE" not in f.told[-1]
 print("test_alerts: ok (#1334 alarm digest)")
 # the watchdog wiring of the digest: W.alarm holds a non-urgent alarm, the tick step flush_digest sends them as one
 W.R.CFG["alarm_digest_h"] = 3; A.state_of = lambda n: "live"; W._send_orch = lambda t: (told.append(t), 0)[1]; told.clear(); A.R.RUNS = Path(tempfile.mkdtemp(prefix="runs-d-"))

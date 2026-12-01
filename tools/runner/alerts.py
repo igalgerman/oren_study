@@ -59,6 +59,8 @@ def own_usage(rule, subject):
     """The orchestrator's own usage alarm is dropped (#1334): the handoff/restart of #1087 does the work, the message only woke it."""
     return rule == "USAGE-ENTITY" and str(subject or "").startswith("orchestrator")
 
+INSPECTOR_ONLY = ("USAGE-OVERUSE",)    # #1587: the orchestrator cannot act on it (lanes already at the floor): digest / inspector only
+
 def flush_digest(tell, now=None, path=None, digest_h=None):
     """-> number of alarms sent. ONE message with every held alarm once `digest_h` hours passed since the first; a failed send keeps them."""
     h = digest_hours() if digest_h is None else digest_h
@@ -98,6 +100,11 @@ def raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_state
     items[key] = e
     if not send: _save(st, path); return "suppressed"
     suffix = f" x{count} since {hm(since)}" if count > 1 else ""
+    if rule in INSPECTOR_ONLY:     # #1587: never wakes the orchestrator
+        _save(st, path)
+        try: (inspector or (lambda t: R.hc("send", "inspector", t, timeout=30)[0]))(text + suffix)
+        except Exception: pass
+        return "inspector"
     tell = tell or (lambda t: R.hc("send", "orchestrator", t, timeout=30)[0])
     inspector = inspector or (lambda t: R.hc("send", "inspector", t, timeout=30)[0])
     push = push or _push
