@@ -299,7 +299,7 @@ def glass_ok(labels, glass):
     """#1261: True when an express issue may use the extra lane / start on a stop: glass None = every express issue (old rule), else it must carry a break-glass label from config; the canary always counts (its own lane, #450)."""
     return "express" in labels and (glass is None or "canary" in labels or bool(set(glass) & set(labels)))   # canary: always its own lane (#450); stop_filter still keeps it out on a stop
 
-def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None):
+def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None):
     """issues: [{number, labels:[names], createdAt, body}] -> issues to start now (express first, then oldest).
     An issue waits while any issue in its 'Blocked by:' line is still open (= in this list) and not 'later' (#465).
     #72: label 'express' = owner-approved. It gets its own extra lane (express_lanes), starts before any other ready issue,
@@ -308,7 +308,8 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     counts inside max_parallel (the governor's lane number), keeps the queue priority and does not start at 0 lanes.
     #1395: off = numbers of runs holding no lane (past review PASS, #1219): they count neither for lanes nor for the core limit.
     #277: core_held = core runs holding or waiting for a core slot; a core run counts even when its label says otherwise.
-    #1337: hold(labels) -> True = this ready issue waits now (far ahead of the daily pace: normal work); it takes no slot, so urgent work gets it."""
+    #1337: hold(labels) -> True = this ready issue waits now (far ahead of the daily pace: normal work); it takes no slot, so urgent work gets it.
+    #1624: tester(n) -> True = a reviewed PR (resume step merge) that only waits for its read-only tester: it takes no lane slot and starts even when all are busy."""
     open_nums = pending_nums(issues)   # #465: an open 'later' blocker is done
     active = [i for i in issues if "in-progress" in i["labels"] and "manual" not in i["labels"] and i["number"] not in off]   # #177: hand work (label manual) takes no lane; #1395: nor a run past review PASS
     core_running = max(core_held, sum(lane_of(i["labels"]) == "core" for i in active))
@@ -318,7 +319,9 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     ready = ready_issues(issues, open_nums)
     chosen = []
     if hold: ready = [i for i in ready if not hold(i["labels"])]
-    for i in split_order(ready, active, lanes=max_parallel):   # #437: express, P0, tier, bug, P1..P3, oldest; #1228: then about half game, half infra
+    free = [i for i in ready if tester and tester(i["number"])]       # #1624
+    chosen += free
+    for i in split_order([i for i in ready if i not in free], active, lanes=max_parallel):   # #437: express, P0, tier, bug, P1..P3, oldest; #1228: then about half game, half infra
         if glass_ok(i["labels"], glass) and exp_free > 0:
             exp_free -= 1; chosen.append(i); continue
         if slots <= 0:
@@ -1155,7 +1158,7 @@ def limit_requeue(res, limit_hit):
     """Pure (#703): a worker that died without a RESULT line while the limit was hit goes back to the queue, not BLOCKED."""
     return bool(limit_hit) and (not res or res.startswith("RESULT: STUCK cloud worker died"))
 
-def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, where=None, refuse=None, off=None):
+def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, where=None, refuse=None, off=None, tester=None):
     """#279: what a runner pass starts now -> [(issue, 'local'|'remote')] (before the open-PR lookup). The ONE lane check, shared by
     run_pass and the watchdog (which spawns a pass only when this is not empty): Acceptance gate, select(), issue locks, governor stop, free slots."""
     where = where or where_of
@@ -1170,18 +1173,25 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         hold = lambda labels: not pace.urgent(labels)
     for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
         pool = [i for i in issues if i["number"] not in dropped]
-        picks = select(pool, local_lanes + remote_lanes, MAX_CORE, EXPRESS, core_held_n, BREAK_GLASS, {i["number"] for i in issues if "in-progress" in i["labels"] and off(i["number"])}, hold)
+        picks = select(pool, local_lanes + remote_lanes, MAX_CORE, EXPRESS, core_held_n, BREAK_GLASS, {i["number"] for i in issues if "in-progress" in i["labels"] and off(i["number"])}, hold, tester)
         bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"]))}
         if not bad: out = picks; break
         dropped |= bad
     chosen = stop_filter(out, gv)
-    return assign_where(chosen, sum(where(b) != "remote" for b in busy), rbusy, local_lanes, remote_lanes, BREAK_GLASS)
+    free = [c for c in chosen if tester and tester(c["number"])]      # #1624: a tester wait holds no plan lane: it goes to the cloud at once (the governor stop above still applies)
+    rest = assign_where([c for c in chosen if c not in free], sum(where(b) != "remote" for b in busy), rbusy, local_lanes, remote_lanes, BREAK_GLASS)
+    return [(c, "remote") for c in free] + rest
 
 def pass_now(issues, gv=None, refuse=None):
     """#279: pass_choice with this PC's live inputs (governor, cloud refusal pause, PC load, core slots, issue locks)."""
     gv = gv or governor_now()
     return pass_choice(issues, local_lanes_now(pcload.busy(RUNS)), lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
-                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other(), refuse=refuse)
+                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other(), refuse=refuse, tester=tester_waits)
+
+def tester_waits(n):
+    """#1624: True when issue n's reviewed PR is stored to resume at merge (review PASS, the tester gate runs there): read-only and short, so it needs no plan lane."""
+    try: return _resume_file(n, "resume").read_text(encoding="utf-8").strip() == "merge"
+    except OSError: return False
 
 def stop_filter(chosen, gv, glass=None):
     """Pure (#269): on a governor stop only owner-approved 'express' issues still start, and only below 100%.

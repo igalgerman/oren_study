@@ -43,7 +43,7 @@ Test level (#618): just before the VERDICT line the reviewer writes one line `TE
 A missing (or unknown) TEST line counts as `T2` (`tools/runner/tester.py parse_level`).
 
 ## If you are a TESTER (cloud session `test-<n>`, #618)
-Runs after a review PASS (green, blue, or purple merge-safe) and **before merge**, for T1+ only (T0 goes straight to merge). Sonnet; Opus for T3. Started by the runner (`runner.remote_tester`, prompt `tester.prompt`). Changes no files.
+Runs after a review PASS (green, blue, or purple merge-safe) and **before merge**, for T1+ only (T0 goes straight to merge). Sonnet; Opus for T3. Started by the runner (`runner.remote_tester`, prompt `tester.prompt`). Changes no files. #1624: a reviewed PR waiting for its tester (stored resume step `merge`) takes no plan lane: `select(tester=...)` starts it even with every lane busy (the governor stop and the start limit still apply).
 - The site: the PR's Cloudflare Pages preview `https://pr-<pr>.oren-game.pages.dev` (`.github/workflows/preview.yml` deploys every same-repo PR that touches `oren2/`; same D1 as production, so only a throwaway test family code).
 - Plays the changed flows like the kid and like the parent in a real browser (Playwright) at desktop 1366x768 + phone 390x844; T3 with two browsers at once (laptop kid + phone parent).
 - Then the fixed **regression tour**: `node oren2/ci/tour.js <url>` (scripted) and by hand: the daily path (3 missions); voice on a question + help → read; the music/sound button; a story with questions; the parent panel live update; a parent message reaching the kid; the time limit and +minutes.

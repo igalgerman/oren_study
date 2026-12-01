@@ -167,3 +167,13 @@ except starts.LimitHit: pass
 except r.Refused: raise SystemExit("a start limit must not be a cloud refusal")
 assert not r.refusal_pauses("LIMIT: #653: 10 model starts (limit 10); x not started"), "a start limit never pauses cloud starts"
 print("ok limit is no cloud refusal")
+
+# ---- #1624: a reviewed PR that waits for its tester takes no plan lane ----
+_pool2 = [{"number": n, "labels": ["ready-for-agent", "pack"], "createdAt": str(n), "body": "## Acceptance\n- x", "title": "t"} for n in (1562, 1700)]
+_busy = {"number": 1600, "labels": ["in-progress", "pack"], "createdAt": "0", "body": "", "title": "t"}
+_gv = {"lanes": 1, "stop": False, "week_pct": None, "limit_hit": False}
+_pc2 = lambda tester, gv=_gv: [c["number"] for c, _ in r.pass_choice([_busy] + _pool2, 0, 1, gv, 0, lambda n: False, where=lambda n: "remote", tester=tester)]
+assert _pc2(None) == [], "1 lane busy and no tester wait: nothing starts"
+assert _pc2(lambda n: n == 1562) == [1562], "1 lane busy + a waiting tester = the tester starts, the other ready issue still waits"
+assert _pc2(lambda n: n == 1562, {**_gv, "stop": True}) == [], "the governor stop still holds the tester (counted in the governor)"
+print("ok tester holds no plan lane")
