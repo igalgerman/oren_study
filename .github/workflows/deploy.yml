@@ -97,6 +97,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KID_NAME: ${{ secrets.KID_NAME }}          # #791: the real name; the build stops without it (never the dummy in production)
           KID_NAME_REQUIRED: '1'
+          DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}   # #1377: deploy.sh refuses the production branch unless this is 1
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "no token: the owner adds the repo secret CLOUDFLARE_API_TOKEN" > "$RUNNER_TEMP/deploy.log"; exit 0; fi
           bash cf/tools/deploy.sh 2>&1 | tee "$RUNNER_TEMP/deploy.log" || true

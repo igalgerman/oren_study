@@ -189,6 +189,10 @@ async function gate1075(b) {
   const Q = await p.evaluate(() => { const S = window.READBANK2.stories, seq = new Set(), why = new Set(); S.forEach(s => s.q.forEach(q => { if (q[0] === 'seq') seq.add(q[1]); if (/^(לָמָּה|מַדּוּעַ) /.test(q[1])) why.add(q[1].split(' ')[0]); }));
     const al = S.every(s => s.q.every(q => q[1].split(' ').length === q[2].split(' ').length)); return { seq: seq.size, why: why.size, al }; });
   ok('#1075 "what happened first?" has 3 wordings and "why?" 2, plain twins aligned', Q.seq === 3 && Q.why === 2 && Q.al, JSON.stringify(Q));
+  /* #1457 the order question compares the three choices on screen ("which of these happened first?"): no wording says "the first thing in the story" or "before everyone" (the answer is often not the story's first line), and every wording is also in the voice list (spoken like the other questions) */
+  const Q2 = await p.evaluate(() => { const R = window.READBANK2, W = new Map(); R.stories.forEach(s => s.q.forEach(q => { if (q[0] === 'seq') W.set(q[1], q[2]); })); const sp = new Set(R.speakList ? R.speakList() : []);
+    return { ws: [...W.keys()], plain: [...W.values()], spoken: R.speakList ? [...W.keys()].every(x => sp.has(x)) : null }; });
+  ok('#1457 every "first" wording points at the shown choices ("these") and none says first-in-the-story / before-everyone, spoken like the others', Q2.ws.length === 3 && Q2.ws.every(x => /אֵלֶּה/.test(x) && !/בַּסִּפּוּר|כֻּלָּם|הַדָּבָר/.test(x)) && Q2.plain.every(x => /אלה/.test(x)) && Q2.spoken !== false, JSON.stringify(Q2));
   await ctx.close();
 }
 

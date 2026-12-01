@@ -122,8 +122,10 @@ def commits_bad(repo, rng):
     m = neutral_email()
     return sum(1 for _, a, c in commit_emails(repo, rng) if a != m or c != m)
 
-def guard_branch(name):
-    """The session guard (#800): the split tools never push main/master."""
+def guard_branch(name, first_import=False):
+    """The session guard (#800): the split tools never push main/master.
+    One exception (#1370): `first_import=True` lets the export create `main` in an EMPTY GAME (the caller checked the remote has no branch)."""
+    if first_import and name == "main": return
     if name in ("main", "master", "refs/heads/main", "refs/heads/master") or name.endswith(":main"):
         raise RuntimeError("refusing to push to main: the split tools only push branches (#800)")
 

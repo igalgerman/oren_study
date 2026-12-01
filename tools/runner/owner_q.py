@@ -69,6 +69,7 @@ def is_hebrew(t):
 def _claude_hebrew(text):
     """#696: one short plain Hebrew version of an English text (haiku, no tools); None when it fails or under tests."""
     if os.environ.get("OREN_TEST"): return None
+    import usage_entities as UE; UE.log_start("owner-q-hebrew", "haiku")   # #1482
     try:
         p = subprocess.run([shutil.which("claude") or "claude", "-p", "--model", "haiku", "--no-session-persistence", "--tools", ""],   # #1329: no tools loaded
                            input="Write this text for a parent in short, plain Hebrew (no nikud). Keep every option, number and #issue as is. "
@@ -175,6 +176,20 @@ def gate(n, issue_comments, question_comments):
         if trust.is_bot(c) and (m := ARCH_REACT_RE.search(c.get("body") or "")): out.append(f"reaction {m[1]}")   # #912: the owner's reaction, copied when the question moved to an archive issue
         out += [f"reaction {g.get('content', '')}" for g in c.get("reactionGroups") or [] if trust.OWNER in {u.get('login') for u in (g.get('users') or {}).get('nodes') or []}]   # #800: owner login only
     return out
+
+YES_RE = re.compile(r"^\s*(1(\W|$)|כן|yes\b)", re.I)
+NO_RE = re.compile(r"^\s*(2(\W|$)|לא|no\b)", re.I)
+
+def yes_in(out):
+    """Pure (#1381): True only for the `gate` output `OPEN: <answers>` where an answer is a yes and none is a no. A bare reaction is not a yes."""
+    if not (out or "").startswith("OPEN: "): return False
+    ans = [a.strip() for a in out[6:].splitlines()[0].split(" | ")]
+    return any(YES_RE.match(a) for a in ans) and not any(NO_RE.match(a) for a in ans)
+
+def yes_gate(n):
+    """#1381: the one gate for irreversible owner-approved tools (move_to_data, privacy_cleanup): open only on a real yes for issue n, not on any answer."""
+    r = subprocess.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{n}"], capture_output=True, text=True)
+    return r.returncode == 0 and yes_in(r.stdout)
 
 def merge_state(n, issue_comments, question_comments):
     """Pure (#636): the owner gate as the merge sees it -> 'none' (no owner question about #n: not owner-gated), 'open', 'closed',

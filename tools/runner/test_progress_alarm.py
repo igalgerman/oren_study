@@ -90,3 +90,12 @@ assert f.go(T0 + 1001 * M, cache(T0, T0 + 1001 * M)) is None and len(f.tg) == n 
 assert f.go(T0 + 1059 * M, cache(T0, T0 + 1059 * M)) is None
 assert f.go(T0 + 1062 * M, cache(T0, T0 + 1062 * M)) and len(f.tg) == n + 1       # still quiet 60 min after unfreeze: alarms again
 print("ok")
+# #1491 a governor hold at 0 lanes is a known reason: the alarm names the rule and the expected resume time; 'unknown' only without any known reason
+assert P.cause({"beat_age_s": 10, "gov_hold": {"rule": "night floor 0", "resume": "07:00"}}) == "hold" and P.cause({"beat_age_s": 10}) == "unknown"
+f = Fake(); at(f, 0)
+m = at(f, 61, sig={"beat_age_s": 10, "gov_hold": {"rule": "night floor 0 (over the week budget)", "resume": "07:00"}})
+assert m and "night floor 0" in m and "07:00" in m and "לא ידוע" not in m, m
+m2 = at(f, 61 + 6 * 60, sig={"beat_age_s": 10, "gov_hold": {"rule": "night floor 0", "resume": ""}})
+assert m2.startswith("תזכורת") and "night floor 0" in m2 and "לא ידוע" not in m2, m2
+f = Fake(); at(f, 0); assert "לא ידוע" in at(f, 61)                                             # no hold, no other cause: still unknown
+print("ok #1491 hold reason")

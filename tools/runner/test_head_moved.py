@@ -171,7 +171,7 @@ def flow(verdict, ci_rc=0, labels=("P0", "pack"), path="tools/runner/runner.py",
              "remote_worker": lambda *a, **k: "RESULT: DONE", "remote_review": lambda *a, **k: (seen.append("review") or (verdict, verdict)),
              "fresh_tester": Tester, "pr_diff": lambda pr: "", "find_pr": lambda n: 9, "live": lambda name: False, "ci_integrate": fake_ci,
              "block": lambda *a: seen.append("blocked"), "find_pr_merged": lambda n: True, "deploy_main": lambda log: "deployed",
-             "sync_main": lambda log: "", "finish_issue": lambda *a, **k: True, "live_proof": lambda: (None, ""), "merged_proof": lambda n: "",
+             "sync_main": lambda log: "", "finish_issue": lambda *a, **k: True, "live_proof": lambda: (None, ""), "live_proof_retry": lambda: (None, ""), "merged_proof": lambda n: "",
              "start_pregen": lambda log: "", "remove_worktree": lambda *a: None, "close_windows": lambda n: None}
     rfakes = {"checkout_for": lambda repo: (str(repo_dir), "", ""), "pr_where": lambda *a, **k: (9, f"lane/{n}", r.REPO),
               "find_pr": lambda *a, **k: {"number": 9, "files": [{"path": path}], "mergedAt": merged_at}}
@@ -224,7 +224,7 @@ def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",)):
              "remote_worker": lambda *a, **k: "RESULT: DONE", "remote_review": fake_review, "remote_fix": fake_fix, "remote_task": fake_resolve,
              "fresh_tester": Tester, "pr_diff": lambda pr: "", "find_pr": lambda n: 9, "live": lambda name: False, "ci_integrate": fake_ci,
              "block": lambda *a: seen.append(("blocked", None)), "find_pr_merged": lambda n: True, "deploy_main": lambda log: "deployed",
-             "sync_main": lambda log: "", "finish_issue": lambda *a, **k: True, "live_proof": lambda: (None, ""), "merged_proof": lambda n: "",
+             "sync_main": lambda log: "", "finish_issue": lambda *a, **k: True, "live_proof": lambda: (None, ""), "live_proof_retry": lambda: (None, ""), "merged_proof": lambda n: "",
              "start_pregen": lambda log: "", "remove_worktree": lambda *a: None, "close_windows": lambda n: None,
              "disable_auto": lambda *a, **k: None, "relay_report": lambda *a, **k: None, "record_refusal": lambda *a, **k: True}
     rfakes = {"checkout_for": lambda repo: (str(repo_dir), "", ""), "pr_where": lambda *a, **k: (9, f"lane/{n}", r.REPO),

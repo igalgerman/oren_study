@@ -71,6 +71,7 @@ svg.px{shape-rendering:crispEdges;display:block}
 .starcount svg{width:24px}
 
 .screens{flex:1;position:relative;z-index:1;min-height:0;display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
+.bver{position:fixed;bottom:30px;left:6px;font:10px/1 monospace;opacity:.4;pointer-events:none;user-select:none}
 .screen{flex:1 0 auto;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding-block:8px;padding-left:var(--gut);padding-right:var(--gut-r)}
 @keyframes fadein{from{opacity:0;transform:translateY(8px)}}
 @keyframes pop{40%{transform:scale(1.2)}}
@@ -446,7 +447,7 @@ body.act #gemc,body.act #btnHome,body.act .hud-mid .chip,body.act .tpill{display
 .final .cs svg{width:280px;max-width:100%}
 .final .fr{display:flex;gap:4px;align-items:flex-end;flex-wrap:wrap;justify-content:center;max-width:100%}.final .fr svg{width:36px}
 @media (max-width:500px){.final .fr svg{width:26px}}
-#fx{position:absolute;inset:0;pointer-events:none;z-index:6}
+#fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6}
 
 
 /* polish: pixel outlines, effects */
@@ -480,7 +481,7 @@ body.act #gemc,body.act #btnHome,body.act .hud-mid .chip,body.act .tpill{display
   .chip{font-size:14px;padding:4px 8px}.pb{width:11px;height:11px}
   .gemc{font-size:16px;padding:2px 8px}.gemc svg{width:18px}
   .streak{font-size:16px}.streak svg{width:16px}.starcount{font-size:16px}.starcount svg{width:18px}
-  .ground{flex-basis:12px}.screen{gap:10px;padding-block:6px}
+  .ground{flex-basis:12px}.bver{bottom:14px}.screen{gap:10px;padding-block:6px}
   .title{font-size:clamp(34px,9vw,60px)}
   .scene .s-castle svg{width:190px}.scene .s-mix svg{width:80px}.scene .s-av svg,.scene .s-pet svg{width:54px}
   .bigbtn{font-size:20px;padding:9px 20px}.bigbtn svg{width:22px;height:22px}
@@ -530,6 +531,7 @@ body.act #gemc,body.act #btnHome,body.act .hud-mid .chip,body.act .tpill{display
       <div class="scene" id="startScene"></div>
       <button class="bigbtn" id="btnStart"><span id="icoStart"></span>יוֹצְאִים לַדֶּרֶךְ</button>
       <div class="note" id="voiceNote" hidden>לא נמצא קול בעברית בדפדפן הזה. במחשב: פתחו ב-Edge</div>
+      <div class="bver" id="bver" dir="ltr" aria-hidden="true"></div>
     </section>
     <section class="screen" id="sHome" hidden></section>
         <section class="screen" id="sWorld" hidden></section>
@@ -674,7 +676,7 @@ const ICON={
   fwd:'<svg viewBox="0 0 24 24" fill="none" stroke="#23303b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   home:'<svg viewBox="0 0 24 24" fill="none" stroke="#23303b" stroke-width="2.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 3l9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>',
   homeW:'<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 3l9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>',
-  say:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
+  say:'<svg class="say-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
   music:'<svg viewBox="0 0 24 24" fill="#23303b" aria-hidden="true"><path d="M9 4v11.3A3.5 3.5 0 1 0 11 18V8h7V4H9z"/></svg>',
   musicOff:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v11.3A3.5 3.5 0 1 0 11 18V8h7V4H9z" fill="#23303b" opacity=".45"/><path d="M4 4l16 16" stroke="#e4572e" stroke-width="3" stroke-linecap="round"/></svg>',
   play:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17 4v16L4 12z"/></svg>',
@@ -1243,6 +1245,10 @@ addEventListener('keydown',e=>{if(!paused())return;e.stopImmediatePropagation();
    page hides. A failed send puts the batch back (the newest EV.max are kept on the device, oldest dropped) until the next send: no retry loop.
    EV.cap (20000) is only a runaway-loop guard (#1450: a long session is recorded to its end; the 600-event buffer cut is counted in EV.drop). A send that does not finish in 15 s is aborted (busy is cleared, the batch goes back, EV.fail counts it, the session-end event reports it). Parent play (sandbox) is not logged. Every event has an id (i): #462 links
    its screenshots (shots.js) to it; they ride in the same batch. */
+/* #1456 the build id: a short hash of the page source, filled in by build_talents.py (the same for the committed copy and the deploy), so it changes with every deploy that changes the game. Shown small on the start screen and written to the session-start event. */
+const B0='@@BUILD@@',BUILD=B0.includes('@')?'dev':B0;window.__BUILD=BUILD;{const bv=document.getElementById('bver');if(bv&&BUILD!=='dev')bv.textContent=BUILD;}/* #1456 'dev' = a build without the id (committed copies, tests) */
+/* #1455 an automated session (browser driven by a script: tour, tests, desktop checks; a PR preview; this PC) carries auto:1 on its session-start event; the play tools skip it unless asked for it */
+const isAuto=()=>!!(navigator.webdriver||window.__auto||/[?&]auto=1(&|$)/.test(location.search)||/^(localhost|127\.0\.0\.1|pr-\d+\.)/.test(location.hostname));
 const EV={k:'oren4-ev',tap:null,sid:(Math.random().toString(36).slice(2)+'0000000000').slice(0,10),n:0,cap:20000,fail:0,max:600,buf:[],last:0,busy:0,drop:0,dm:0,t0:Date.now(),s:'',sT:Date.now(),m:'',q:'',lv:'',qT:0,lf:0};window.__EV=EV;
 try{const o=JSON.parse(localStorage.getItem(EV.k)||'null');if(o&&Array.isArray(o.ev))EV.buf=o.ev.slice(-EV.max).map(e=>(e.osid||(e.osid=o.sid),e));EV.drop+=Math.max(0,o.ev.length-EV.buf.length);}catch(e){}
 /* #1072 the buffer never loses events silently: every event cut by the trim (new events or a failed send put back) is counted in EV.drop; a 'drp' marker
@@ -1279,7 +1285,7 @@ function evFlush(why){try{if(!FAM.on||kidSave||(!EV.buf.length&&EV.drop<=EV.dm))
 function evDevice(){const n=navigator,ua=n.userAgent||'',w=Math.min(screen.width||0,screen.height||0),touch=(n.maxTouchPoints|0)>0||'ontouchstart' in window;
   const br=(/Edg\/(\d+)/.exec(ua)&&'Edge '+RegExp.$1)||(/(?:Chrome|CriOS)\/(\d+)/.exec(ua)&&'Chrome '+RegExp.$1)||(/Firefox\/(\d+)/.exec(ua)&&'Firefox '+RegExp.$1)||(/Version\/(\d+).*Safari/.exec(ua)&&'Safari '+RegExp.$1)||'other';
   const os=/Android/.test(ua)?'Android':/iPhone|iPad|iPod/.test(ua)||(/Mac/.test(ua)&&touch)?'iOS':/Windows/.test(ua)?'Windows':/Mac/.test(ua)?'Mac':/CrOS/.test(ua)?'ChromeOS':/Linux/.test(ua)?'Linux':'other';
-  return {dev:!touch?'desktop':w&&w<600?'phone':'tablet',host:location.hostname||location.protocol.replace(':',''),art:window.claude?1:0,ver:document.documentElement.innerHTML.length,
+  return {dev:!touch?'desktop':w&&w<600?'phone':'tablet',host:location.hostname||location.protocol.replace(':',''),art:window.claude?1:0,ver:BUILD,auto:isAuto(),
     vw:innerWidth,vh:innerHeight,scw:screen.width||0,sch:screen.height||0,dpr:devicePixelRatio||1,br,os,lang:n.language||'',net:(n.connection&&n.connection.effectiveType)||''};}
 (()=>{const start=()=>track('ss',evDevice());if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
   addEventListener('load',()=>setTimeout(()=>{try{const nv=performance.getEntriesByType('navigation')[0];if(nv)track('perf',{load:Math.round(nv.loadEventStart||nv.duration),dcl:Math.round(nv.domContentLoadedEventEnd),ttfb:Math.round(nv.responseStart)});}catch(e){}},0));
@@ -1421,10 +1427,13 @@ function tone(f,t,dur,o={}){const a=A;if(!a)return;const c=a.ctx;const osc=c.cre
 function noise(t,dur,o={}){const a=A;if(!a)return;const c=a.ctx;const s=c.createBufferSource();s.buffer=a.noise;const f=c.createBiquadFilter();f.type=o.ft||'bandpass';f.frequency.setValueAtTime(o.f||1000,t);
   if(o.f2)f.frequency.exponentialRampToValueAtTime(o.f2,t+dur);f.Q.value=o.q||1;const g=c.createGain();const v=o.vol||.1;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.004);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
   s.connect(f).connect(g).connect(o.bus||a.sfxBus);s.start(t,Math.random()*.5);s.stop(t+dur+.05);}
+const POPN=[0,2,4,5,7,9,11,12];
 const RAW={
   key(){const t=now();tone(1500,t,.03,{vol:.06,lp:5000});noise(t,.03,{ft:'highpass',f:4000,vol:.08});},
   pop(i=1){const t=now();tone(360+i*28,t,.08,{type:'sine',vol:.22,slide:900+i*40});noise(t,.04,{ft:'highpass',f:3000,vol:.03});},
-  ok(s=0){const t=now(),b=72+Math.min(s,7);[0,4,7,12].forEach((d,k)=>tone(NT(b+d),t+k*.05,.16,{type:k%2?'triangle':'square',vol:.06,lp:4200}));tone(NT(b+19),t+.2,.35,{type:'sine',vol:.05,vib:1});},
+  yes(s=0){const t=now(),b=72+Math.min(s,7);[0,4,7,12].forEach((d,k)=>tone(NT(b+d),t+k*.05,.16,{type:k%2?'triangle':'square',vol:.06,lp:4200}));tone(NT(b+19),t+.2,.35,{type:'sine',vol:.05,vib:1});},
+  /* #1007 a right answer: one note of a major scale per answer in a row (i = 0..7, the top note stays) */
+  ok(i=0){const t=now(),b=72+POPN[Math.min(Math.max(i|0,0),7)];[0,4,7,12].forEach((d,k)=>tone(NT(b+d),t+k*.05,.16,{type:k%2?'triangle':'square',vol:.06,lp:4200}));tone(NT(b+19),t+.2,.35,{type:'sine',vol:.05,vib:1});},
   no(){const t=now();tone(NT(55),t,.12,{type:'triangle',vol:.2,lp:900});tone(NT(51),t+.12,.2,{type:'triangle',vol:.17,lp:700});noise(t,.08,{ft:'lowpass',f:500,vol:.08});},
   gem(){const t=now();[88,93,96,100].forEach((n,k)=>tone(NT(n),t+k*.04,.1,{type:'sine',vol:.07}));},
   hit(){const t=now();noise(t,.3,{ft:'lowpass',f:1200,f2:200,vol:.4});tone(150,t,.25,{type:'sine',vol:.35,slide:40});tone(NT(40),t+.02,.15,{type:'square',vol:.05,lp:600});},
@@ -1443,6 +1452,18 @@ const RAW={
   blip(p=520){const t=now();tone(p,t,.04,{vol:.12,lp:2600});}
 };
 const sfx={};for(const k of Object.keys(RAW))sfx[k]=(...a)=>{if((save.snd|0)<1||!audio())return;try{RAW[k](...a);}catch(e){}};
+/* #1007 a right answer = a small "pop" in every activity (all of them play sfx.ok): a short confetti burst where the kid tapped (unless the activity bursts itself), a light vibration,
+   and a note that rises with each right answer in a row; sfx.no or a new screen starts again. Plain confirmations (parent panel, starting a step) use sfx.yes. Nothing waits for it. */
+const POP={n:0,streak:0,conf:0,vib:0,note:0};window.__pop=POP;
+let popAt={x:-1,y:0,t:0},lastBurst=0;
+addEventListener('pointerdown',e=>{popAt={x:e.clientX,y:e.clientY,t:Date.now()};},true);
+const popReset=()=>{POP.streak=0;};
+const sfxNo=sfx.no;sfx.no=(...a)=>{popReset();return sfxNo(...a);};
+sfx.ok=(...a)=>{const i=Math.min(POP.streak,7);POP.n++;POP.streak++;POP.note=i;
+  if(!document.body.classList.contains('inpar')){
+    queueMicrotask(()=>{if(performance.now()-lastBurst<50)return;POP.conf++;try{const c=cv.getBoundingClientRect(),near=popAt.x>=0&&Date.now()-popAt.t<2500;burst(near?popAt.x-c.left:c.width/2,near?popAt.y-c.top:c.height*.45,10,.7);}catch(e){}});
+    if(!RM()&&navigator.vibrate)try{POP.vib++;navigator.vibrate(18);}catch(e){}}
+  if((save.snd|0)<1||!audio())return;try{RAW.ok(i);}catch(e){}};
 /* music: each world has its own key, chords, groove and a 4-bar melody that repeats (A A B A) */
 const SC={maj:[0,2,4,5,7,9,11],min:[0,2,3,5,7,8,10],dor:[0,2,3,5,7,9,10],lyd:[0,2,4,6,7,9,11]};
 const THEMES={map:{bpm:92,root:60,sc:'maj',prog:[0,5,3,4],lead:'square',dr:1},valley:{bpm:96,root:62,sc:'maj',prog:[0,3,4,0],lead:'triangle',dr:1},
@@ -1550,7 +1571,7 @@ const withNikud=s=>String(s).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
 const VS={n:{},ev:[],tm:0,own:null,wait:60000};
 const ARTIFACT=/claude\.ai|claudeusercontent/.test(location.host);
 const voiceWhy=()=>ARTIFACT?'artifact-host':/^https?:$/.test(location.protocol)&&!window.__noFamily?'status-failed':'no-site';
-function voiceLog(how,why,t,lang){track('voice',{src:how,why:String(why||''),lang:lang||''});try{const d=today(),n=VS.n[d]=VS.n[d]||{google:0,claude:0,browser:0};n[how]++;
+function voiceLog(how,why,t,lang){track('voice',Object.assign({src:how,why:String(why||''),lang:lang||''},why==='direct-call'?{}:sqTag(SQ.cur)));try{const d=today(),n=VS.n[d]=VS.n[d]||{google:0,claude:0,browser:0};n[how]++;
   if(how==='browser'){VS.ev.push({d,r:why,k:ownScrub(String(t||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim()).slice(0,60),ms:GV.ms,h:location.host||location.protocol,l:lang==='en'?'en':'he'});if(VS.ev.length>100)VS.ev.shift();}
   if(!VS.tm)VS.tm=setTimeout(voiceFlush,VS.wait);}catch(e){}}
 function voiceFlush(){clearTimeout(VS.tm);VS.tm=0;const days=VS.n,ev=VS.ev;if(!Object.keys(days).length)return;VS.n={};VS.ev=[];
@@ -1562,7 +1583,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 /* #389 voice events for 'listen first' (friend.js): emit('voice',true) when a sentence starts, false when it ends or fails.
    A sentence that was replaced by a newer one never reports its end (only the newest one counts). */
 const VO={k:null};function vo(on,k,cut){if(on)VO.k=k;else if(VO.k!==k)return;else VO.k=null;try{emit('voice',!!on,!!cut);}catch(e){}}/* #1400 cut=1: the voice was stopped (hush, error, drop, missing part), not ended: the question was not heard */
-function browserSay(t,lang,why,slow,done){done=done||(()=>{});if(!('speechSynthesis' in window)){vo(1,'none');vo(0,'none');done();return;}voiceLog('browser',why||voiceWhy(),t,lang);speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(lang==='en'?plain(t):fullSpell(t,ownKeep(done.it)));u.lang=lang==='en'?'en-US':'he-IL';const v=lang==='en'?enVoice:heVoice;if(v)u.voice=v;u.rate=lang==='en'?(slow?.65:.85):.92;u.pitch=1.05;u.onstart=()=>{duck(true);auHint(false);track('au',{ev:'play',src:'browser'});try{emit('vpart',t,null);}catch(e){}/* #1421 no clip length: the whole line lights while it is spoken */};u.onend=()=>{duck(false);try{emit('vpart','');}catch(e){}track('au',{ev:'end',src:'browser'});vo(0,u);done();};u.onerror=e=>{duck(false);if(e&&e.error==='not-allowed')auHint(true);track('au',{ev:'fail',src:'browser',why:String(e&&e.error||'')});vo(0,u);done();};VS.own=u;vo(1,u);sayGuard(t,done);speechSynthesis.speak(u);
+function browserSay(t,lang,why,slow,done){done=done||(()=>{});const qi=done.it;if(!('speechSynthesis' in window)){vo(1,'none');vo(0,'none');done();return;}voiceLog('browser',why||voiceWhy(),t,lang);speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(lang==='en'?plain(t):fullSpell(t,ownKeep(done.it)));u.lang=lang==='en'?'en-US':'he-IL';const v=lang==='en'?enVoice:heVoice;if(v)u.voice=v;u.rate=lang==='en'?(slow?.65:.85):.92;u.pitch=1.05;u.onstart=()=>{duck(true);auHint(false);track('au',Object.assign({ev:'play',src:'browser'},sqTag(qi)));try{emit('vpart',t,null);}catch(e){}/* #1421 no clip length: the whole line lights while it is spoken */};u.onend=()=>{duck(false);try{emit('vpart','');}catch(e){}track('au',{ev:'end',src:'browser'});vo(0,u);done();};u.onerror=e=>{duck(false);if(e&&e.error==='not-allowed')auHint(true);track('au',{ev:'fail',src:'browser',why:String(e&&e.error||'')});vo(0,u);done();};VS.own=u;vo(1,u);sayGuard(t,done);speechSynthesis.speak(u);
   /* #397 some browsers never fire onend: the sentence is over once the browser voice is no longer speaking */
   const t0=Date.now(),pl=setInterval(()=>{let sp=true;try{sp=speechSynthesis.speaking||speechSynthesis.pending;}catch(e){}if(!sp&&Date.now()-t0>150){clearInterval(pl);done();}},100);
   const d0=done;done=()=>{clearInterval(pl);d0();};}
@@ -1609,32 +1630,32 @@ const MISS=new Map();MISS.ms=60000;window.__miss=MISS;
 /* #1074 per clip: how it went (expected and real length, replays, wait before it started) and the last clip, for the parent's 'bad voice' button */
 const CLIP={rep:{},last:null};window.__clip=CLIP;
 addEventListener('pointerdown',e=>{const b=e.target&&e.target.closest&&e.target.closest('button');
-  if(b&&(b.id==='btnSay'||b.getAttribute('aria-label')==='הקראה'||b.querySelector('path[d^="M4 9v6h4l5 4V5"]')))MISS.clear();},true);
+  if(b&&(b.id==='btnSay'||b.getAttribute('aria-label')==='הקראה'||b.querySelector('.say-ico')))MISS.clear();},true);
 function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();done=done||(()=>{});const en=lang==='en';part=part|0;if(!part){try{if(GV.audio){GV.audio.pause();GV.audio=null;}}catch(e){}try{speechSynthesis.cancel();}catch(e){}}
   const parts=ttsParts(en?plain(t):fullSpell(t,ownKeep(done.it))),last=part>=parts.length-1,raw=ttsParts(t),rp=raw.length===parts.length?raw[part]:t;
   const url=ttsUrl(parts[part],en,slow,done.it&&done.it.voice);/* #53 a friend line carries the friend's own voice (friend.js), else the game voice */
   const sn=evHash(rp);/* #641 sentence id = hash of its text */
   const miss=(why,o)=>{/* #404 one rule: the browser voice only when the whole session is offline; online the text lights up with a 🔊 that tries again */
     if(navigator.onLine===false){browserSay(t,en?'en':'he',why,slow,done);if(why!=='blocked')logIssue('voice',why);return;}
-    if(why!=='blocked'){logIssue('voice',why+' (missing)');MISS.set(url,Date.now());}track('au',Object.assign({ev:'missing',src:'google',why,sn},o));vmMark(rp,lang,slow);
+    if(why!=='blocked'){logIssue('voice',why+' (missing)');MISS.set(url,Date.now());}track('au',Object.assign({ev:'missing',src:'google',why,sn},o,sqTag(done.it)));vmMark(rp,lang,slow);
     if(!last){googleSay(t,lang,0,part+1,slow,done);return;}if(VO.k)vo(0,VO.k,1);done();};
   /* #635 a line still missing a minute ago is not asked for again by itself (it was 2 failed requests on every re-say): it lights up at once; a 🔊 tap tries again */
-  if(!again&&MISS.has(url)&&Date.now()-MISS.get(url)<MISS.ms){track('au',{ev:'missing',src:'google',why:'known',sn});vmMark(rp,lang,slow);if(!last){googleSay(t,lang,0,part+1,slow,done);return;}if(VO.k)vo(0,VO.k,1);done();return;}
+  if(!again&&MISS.has(url)&&Date.now()-MISS.get(url)<MISS.ms){track('au',Object.assign({ev:'missing',src:'google',why:'known',sn},sqTag(done.it)));vmMark(rp,lang,slow);if(!last){googleSay(t,lang,0,part+1,slow,done);return;}if(VO.k)vo(0,VO.k,1);done();return;}
   const a=new Audio(url);GV.audio=a;let go=false;const t0=Date.now();if(!en&&readHelp().slow){try{a.defaultPlaybackRate=a.playbackRate=.8;}catch(e){}}/* #613 slow: the same recording, played at 0.8 */
-  const fall=why=>{clearTimeout(tm);duck(false);if(GV.audio!==a)return;if(sqOld(done.it))return drop();track('au',{ev:'fail',src:'google',why,sn,ms:Date.now()-t0});try{a.pause();}catch(e){}GV.audio=null;vo(0,a,1);
+  const fall=why=>{clearTimeout(tm);duck(false);if(GV.audio!==a)return;if(sqOld(done.it))return drop();track('au',Object.assign({ev:'fail',src:'google',why,sn,ms:Date.now()-t0},sqTag(done.it)));try{a.pause();}catch(e){}GV.audio=null;vo(0,a,1);
     /* #635 the one retry is a fetch that also reads why the server had no audio (status + its reason: 404 not made, 429 budget, 502 Google),
        so the log tells a missing line from a slow one (#641 'http' event = its status). A timeout is not retried: a second 8 s wait was
        16 s of silence. Then the 🔊. */
     if(again||why==='blocked'||why==='timeout')return miss(why,{});
     logIssue('voice',why+' (retry)');track('retry',{what:'voice',why});const tok={pause(){}};GV.audio=tok;const t1=Date.now();
-    const back=(st,sv)=>{if(st!==200)track('au',{ev:'http',src:'google',st:typeof st==='number'?st:200,sn});if(GV.audio!==tok)return;GV.audio=null;if(sqOld(done.it))return done();
-      if(st===200){googleSay(t,lang,1,part,slow,done);return;}miss(why,{st,sv:String(sv||'').slice(0,40),ms:Date.now()-t1});};
+    const back=(st,sv)=>{if(st!==200)track('au',st==='type'?{ev:'http',src:'google',ct:String(sv||'').slice(0,40),sn}:{ev:'http',src:'google',st:typeof st==='number'?st:200,sn});/* a 200 that is not audio logs its content-type (ct), not a fake st 200 */if(GV.audio!==tok)return;GV.audio=null;if(sqOld(done.it))return done();
+      if(st===200){googleSay(t,lang,1,part,slow,done);return;}/* known cost: the retry fetch and then the fresh Audio below are two requests (a third if the first was uncached); the browser/site cache normally answers the Audio */miss(why,{st,sv:String(sv||'').slice(0,40),ms:Date.now()-t1});};
     fetch(url).then(r=>{const ty=r.headers.get('content-type')||'';if(r.ok&&/audio/.test(ty))return back(200);
       return r.text().then(x=>{let sv=x;try{const j=JSON.parse(x);sv=j.why||j.error||'';}catch(e){}back(r.ok?'type':r.status,r.ok?ty:sv);},()=>back(r.status,''));},()=>back(0,'network'));};
   const tm=setTimeout(()=>{if(!go)fall('timeout');},GV.ms);/* the browser voice only after a retry and a long wait (#36) */
   /* #399 a slow fetch that arrives after the screen changed (or after hush) is not played: the line belongs to an old screen */
   const stale=()=>GV.audio!==a||sqOld(done.it);const drop=()=>{clearTimeout(tm);try{a.pause();}catch(e){}if(GV.audio===a)GV.audio=null;vo(0,a,1);done();};
-  a.onplaying=()=>{if(stale())return drop();auHint(false);if(!go){vmOff(rp);try{emit('vpart',rp,a);}catch(e){}if(!part)voiceLog('google','',t,lang);track('au',{ev:'play',src:'google',ms:Date.now()-t0,sn});if(Object.keys(CLIP.rep).length>500)CLIP.rep={};const n=CLIP.rep[sn]=(CLIP.rep[sn]|0)+1;
+  a.onplaying=()=>{if(stale())return drop();auHint(false);if(!go){vmOff(rp);try{emit('vpart',rp,a);}catch(e){}if(!part)voiceLog('google','',t,lang);track('au',Object.assign({ev:'play',src:'google',ms:Date.now()-t0,sn},sqTag(done.it)));if(Object.keys(CLIP.rep).length>500)CLIP.rep={};const n=CLIP.rep[sn]=(CLIP.rep[sn]|0)+1;
       CLIP.last={t:rp,sn,v:done.it&&done.it.voice||(en?GEN.v:GVOICE),r:en?GEN.r:GRATE};a.__c={sn,wait:Date.now()-t0,p0:Date.now(),rep:n-1,exp:isFinite(a.duration)?Math.round(a.duration*1000):-1};sayGuard(parts[part],done);}go=true;clearTimeout(tm);};a.onplay=()=>{if(stale())return drop();duck(true);vo(1,a);};a.onended=()=>{if(a.__c){const k=a.__c;a.__c=null;track('clip',{sn:k.sn,exp:k.exp,real:Date.now()-k.p0,wait:k.wait,rep:k.rep});}if(GV.audio===a&&!last){googleSay(t,lang,0,part+1,slow,done);return;}duck(false);track('au',{ev:'end',src:'google',ms:Date.now()-t0});if(GV.audio===a)GV.audio=null;vo(0,a);done();};/* the next part; stopped (hush) or replaced: the rest is not spoken */
   a.onerror=()=>fall(a.error&&a.error.code===4?'no-audio':'audio-error');/* 4: not audio, e.g. the server answered 429/502 (not made yet) */
   a.play().catch(e=>{if(e&&e.name==='NotAllowedError')auHint(true);fall(e&&e.name==='NotAllowedError'?'blocked':e&&e.name==='NotSupportedError'?'no-audio':'audio-error');});}
@@ -1659,13 +1680,20 @@ function vmMark(t,lang,slow){const k=vmN(t);let el=null;const again=()=>{vmClear
 const SQ={list:[],cur:null,max:3,scr:0};window.__sq=SQ;
 /* #399 each line carries the screen id (SQ.scr, +1 on every setScreen): a line of an older screen is dropped, never spoken on a newer one */
 const sqOld=it=>!!(it&&it.scr!==SQ.scr);
+/* #1444 every line says what kind it is (lead = story line, q = the screen's question or instruction, word = a word that plays by itself, choice = an answer read aloud, coach, help, now = said right away)
+   and the mission that asked for it (am); the voice and au events carry both. later(ms,fn,kind): a delayed line, dropped (and logged) once the kid left the screen it was asked on */
+function sayAs(k,fn,m){const pk=SQ.ctx;SQ.ctx={k,m:m==null?EV.m:m};try{fn();}finally{SQ.ctx=pk;}}
+function later(ms,fn,k){const s0=SQ.scr,m0=EV.m;k=k||'later';return setTimeout(()=>{if(SQ.scr!==s0){track('au',{ev:'drop',why:'left',lk:k,am:m0});return;}sayAs(k,fn,m0);},ms);}
+const sqTag=it=>it?{lk:it.k||'now',am:it.am||''}:{};
+/* a line that is not spoken is one 'au' event too: ev drop (why old = of an older screen, full = more than SQ.max waiting, hush = emptied, left = later() after the screen changed) or ev cut (stopped by hush while it was said) */
+function sqDrop(it,why,ev){if(it)track('au',Object.assign({ev:ev||'drop',why,sn:evHash(it.t)},sqTag(it)));}
 /* keep (#1000): words said exactly as typed, with their nikud (the parent's words panel 🔊; his saved words are kept always, ownKeep) */
 function say(t,lang,slow,voice,keep){if(!t||window.__fast)return;window.__autoSaid=Date.now();lang=lang||'he';slow=!!slow;voice=voice||'';
   const last=SQ.list.length?SQ.list[SQ.list.length-1]:SQ.cur;if(last&&last.t===t&&last.lang===lang&&last.slow===slow&&(last.voice||'')===voice)return;
-  SQ.list.push({t,lang,slow,voice,scr:SQ.scr,keep:Array.isArray(keep)&&keep.length?keep:undefined});if(SQ.list.length>SQ.max)SQ.list.shift();if(!SQ.cur)sayNext();}
-function sayNext(){while(SQ.list.length&&SQ.list[0].scr!==SQ.scr)SQ.list.shift();const it=SQ.cur=SQ.list.shift()||null;if(!it)return;let over=false;
+  SQ.list.push({t,lang,slow,voice,scr:SQ.scr,k:SQ.ctx?SQ.ctx.k:'now',am:SQ.ctx?SQ.ctx.m:EV.m,keep:Array.isArray(keep)&&keep.length?keep:undefined});if(SQ.list.length>SQ.max)sqDrop(SQ.list.shift(),'full');if(!SQ.cur)sayNext();}
+function sayNext(){while(SQ.list.length&&SQ.list[0].scr!==SQ.scr)sqDrop(SQ.list.shift(),'old');const it=SQ.cur=SQ.list.shift()||null;if(!it)return;let over=false;
   const done=()=>{if(over)return;over=true;clearTimeout(it.wd);if(SQ.cur===it){SQ.cur=null;sayNext();}};it.done=done;done.it=it;
-  if(GV.pending){GV.wait.then(()=>{if(SQ.cur!==it)return;if(sqOld(done.it))return done();sayOne(it,done);});return;}sayOne(it,done);}
+  if(GV.pending){GV.wait.then(()=>{if(SQ.cur!==it)return;if(sqOld(done.it)){sqDrop(done.it,'old');return done();}sayOne(it,done);});return;}sayOne(it,done);}
 /* a voice that never reports its end (a browser bug) must not hold the line for ever: move on after about twice its length */
 function sayGuard(t,done){const it=SQ.cur;if(!it||it.done!==done)return;clearTimeout(it.wd);it.wd=setTimeout(done,(3000+150*String(t).length)/(readHelp().slow?.8:1));}
 function sayOne(it,done){const {t,lang,slow}=it;
@@ -1692,8 +1720,9 @@ setInterval(()=>{if(sayNow!==AUTO.cur||AUTO.gen!==AUTO.seen){AUTO.cur=sayNow;AUT
   AUTO.wait=!!sayNow;return;}
   if(!AUTO.wait||Date.now()-AUTO.at<300)return;AUTO.wait=false;
   if(window.__fast||window.__noAuto||(window.__autoSaid||0)>=AUTO.at||(save.set&&save.set.autoRead===0)||!$('#sPar').hidden||$('#hud').hidden)return;
-  hush();say(sayNow);},100);
-const hush=()=>{vmClear();try{emit('vpart','');}catch(e){}const it=SQ.cur;SQ.list=[];SQ.cur=null;if(it)clearTimeout(it.wd);try{speechSynthesis.cancel();}catch(e){}try{if(GV.audio){GV.audio.pause();GV.audio=null;}}catch(e){}if(VO.k)vo(0,VO.k,1);if(TTS.ns&&!TTS.blocked)TTS.ns.stop().catch(()=>{});};
+  hush();const lt=leadTxt;leadTxt='';sayAs(lt&&sayNow.startsWith(lt)?'lead':'q',()=>say(sayNow));},100);
+let leadTxt='';/* #1444 the story lead friend.js put in front of the screen's line */
+const hush=()=>{vmClear();try{emit('vpart','');}catch(e){}const it=SQ.cur;SQ.list.forEach(x=>sqDrop(x,'hush'));SQ.list=[];SQ.cur=null;if(it){clearTimeout(it.wd);sqDrop(it,'hush','cut');}try{speechSynthesis.cancel();}catch(e){}try{if(GV.audio){GV.audio.pause();GV.audio=null;}}catch(e){}if(VO.k)vo(0,VO.k,1);if(TTS.ns&&!TTS.blocked)TTS.ns.stop().catch(()=>{});};
 
 /* ---------- animated pixel background: cached static layer + live elements ---------- */
 const bg=$('#bg');let bx=bg.getContext('2d');let BW=192,BH=108,bgW='meadow',bgTimer=0,bgCache={key:'',cv:null};
@@ -1750,7 +1779,7 @@ addEventListener('resize',()=>{bgSize();paintBG(performance.now());});bgSize();b
 const cv=$('#fx'),cx=cv.getContext('2d');let parts=[],raf=0;
 function fit(){cv.width=cv.clientWidth*devicePixelRatio;cv.height=cv.clientHeight*devicePixelRatio;}addEventListener('resize',fit);fit();
 const PC=['#ffcf4d','#4fbf63','#3cc8bb','#ff7eb6','#e4572e','#8ccbea','#ffffff'];
-function burst(x,y,n=24,sp=1,cols=PC){if(RM()||window.__fast)return;for(let i=0;i<n;i++){const a=Math.random()*Math.PI*2,s=(2+Math.random()*6)*sp;parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-4,sz:6+Math.random()*8,c:cols[i%cols.length],life:70+Math.random()*40,r:Math.random()*6,sp:i%4===0});}if(!raf)raf=requestAnimationFrame(tick);}
+function burst(x,y,n=24,sp=1,cols=PC){lastBurst=performance.now();if(RM()||window.__fast)return;for(let i=0;i<n;i++){const a=Math.random()*Math.PI*2,s=(2+Math.random()*6)*sp;parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-4,sz:6+Math.random()*8,c:cols[i%cols.length],life:70+Math.random()*40,r:Math.random()*6,sp:i%4===0});}if(!raf)raf=requestAnimationFrame(tick);}
 function rain(){CELEB.rain++;const w=cv.clientWidth;for(let i=0;i<5;i++)setTimeout(()=>burst(Math.random()*w,cv.clientHeight*.35,36,1.4),i*220);}
 /* #427 the end of a mission: one fixed 2 s celebration, always the same (the card glows, one short chime, the music steps back);
    the big one (confetti + the win music) is bigCelebration(), only at the end of a story chapter (story.js calls it) */
@@ -1773,7 +1802,9 @@ function addGems(n,fromEl){save.gems=(save.gems|0)+n;
 const app=$('#app');let backTo=null,curWorld=null;
 const wipeEl=$('#wipe');wipeEl.innerHTML='<i></i>'.repeat(70);
 function wipe(){if(window.__fast||RM())return;sfx.whoosh();wipeEl.hidden=false;[...wipeEl.children].forEach((c,i)=>{const r=i/10|0,col=i%10;c.style.animation='none';void c.offsetWidth;c.style.animation='';c.style.animationDelay=((r+col)*22)+'ms';});clearTimeout(wipe.t);wipe.t=setTimeout(()=>wipeEl.hidden=true,720);}
-function setScreen(id,w,back){SQ.scr++;hush();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
+let QUIET=0;/* #1451 a redraw nobody asked for (a change from another device): no cut of the voice, no auto-read of the screen line */
+function quiet(fn){QUIET++;try{fn();}finally{QUIET--;AUTO.cur=sayNow;AUTO.seen=AUTO.gen;AUTO.wait=false;}}
+function setScreen(id,w,back){SQ.scr++;popReset();if(!QUIET)hush();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
   if(app.dataset.w!==(w||'meadow')){app.dataset.w=w||'meadow';bgW=app.dataset.w;paintBG(performance.now());}setTheme(THEME_OF[app.dataset.w]||'map');
   if(!document.querySelector('.pzov.remote'))pauseOff();/* #659 the parent's pause stays over a screen change (a sync redraws home) */if(!ACTIVE_S.includes(id)&&id!=='sStart'&&id!=='sPar')herePut(null);backTo=back||null;$('#btnBack').style.visibility=back?'visible':'hidden';$('#btnBack').innerHTML=back===showMap||(back&&back.home)?ICON.home:ICON.back;$('#screens').scrollTop=0;play=null;stopSpeed();updateGems();wipe();evScreen(id);emit('screen',id,back);pzSync();}
 $('#btnSay').innerHTML=ICON.say;$('#btnMusic').innerHTML=ICON.music;$('#icoStart').innerHTML=ICON.play;
@@ -1788,7 +1819,9 @@ let navBack=0;const navGo=()=>{navBack=1;try{backTo&&backTo();}finally{navBack=0
 $('#btnBack').onclick=()=>{hush();herePut(null);navGo();};
 /* #356: forward ‹ beside back, always in the same place (its slot stays, like back's, so home never moves). It shows when the screen has its own next step ('▶ הַמְשֵׁךְ') and a tap does that step;
    none on a question (answering is the step), on a popup or a story dialog (they have their own button) */
-(()=>{const fb=$('#btnFwd'),GO='הַמְשֵׁךְ';fb.innerHTML=ICON.fwd;fb.title=GO;
+(()=>{/* forward matches only this exact text; a button with other wording gets no forward (give it this text, or add it here) */
+  const fb=$('#btnFwd'),GO='הַמְשֵׁךְ';fb.innerHTML=ICON.fwd;fb.title=GO;
+  /* find() reads layout (offsetParent) on every DOM change, but sync() runs at most once a frame (q); watch the cost on slow phones */
   const find=()=>{if($('#hud').hidden||!$('#ov').hidden||!$('#dlg').hidden)return null;const s=[...document.querySelectorAll('#screens>.screen')].find(x=>!x.hidden);if(!s)return null;
     for(const b of s.querySelectorAll('button'))if(!b.disabled&&b.offsetParent&&b.textContent.trim()===GO)return b;return null;};
   let q=0;const sync=()=>{q=0;fb.style.visibility=find()?'visible':'hidden';};
@@ -2516,7 +2549,7 @@ function showFinal(){setScreen('sFinal','final',showMap);$('#hudMid').innerHTML=
 
 updateGems();cloudInit();
 const BUS={};function emit(e,...a){(BUS[e]||[]).forEach(f=>{try{f(...a);}catch(x){console.error(x);}});}
-window.OREN={ownScrub,ownList,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,evFlush,evBuf:()=>EV.buf.slice(),evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid};},famNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,say,hush,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famPull,dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
+window.OREN={quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,evFlush,evBuf:()=>EV.buf.slice(),evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid};},famNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,say,hush,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famPull,dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
   get navBack(){return navBack;},set sayNow(v){sayNow=v;AUTO.gen++;},get sayNow(){return sayNow;},hud:html=>{$('#hudMid').innerHTML=html;document.body.classList.toggle('act',!document.body.classList.contains('inpar')&&/class="chip"/.test(html));},resetAll:keep=>{const snd=save.snd;save=blank();save.snd=snd;Object.assign(save,keep||{});persist();renderStart();},on:(e,f)=>{(BUS[e]=BUS[e]||[]).push(f);},emit,blank};
 window.__oren4={MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
 /* #44 a finished task is not reopened */

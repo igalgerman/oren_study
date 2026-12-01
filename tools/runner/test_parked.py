@@ -39,12 +39,15 @@ assert "pk75" in [k for k, _ in P.parked_alarms([I(75, ["later"], upd=5)], [], s
 assert al[0][1] == "parked without owner question: #61", al
 assert "date passed" in al[1][1], al
 
-# --- polish lists: ready at 5 notes OR oldest note 24 h old ---
+# --- polish lists: ready at 8 notes (#1478, was 5) OR oldest note 24 h old ---
 pol = I(278, ["core"], title="Polish backlog (core)", body="Rolling list...\n\n- a (PR #1)\n- b (PR #1)", c=3)
 cm = lambda h, body: {"created_at": iso(h), "body": body}
 assert P.polish_notes(pol, [cm(2, "- c (PR #2)\n- d (PR #2)")]) == [now - 3 * 3600] * 2 + [now - 2 * 3600] * 2
 assert not P.polish_due(pol, [cm(2, "- c (PR #2)\n- d (PR #2)")], now)                # 4 notes, oldest 3 h
-assert P.polish_due(pol, [cm(2, "- c (PR #2)\n- d (PR #2)\n- e (PR #3)")], now)       # 5 notes
+assert not P.polish_due(pol, [cm(2, "- c (PR #2)\n- d (PR #2)\n- e (PR #3)")], now)   # 5 notes: no longer due (#1478)
+assert P.POLISH_MAX == 8 and P.POLISH_H == 24                                          # #1478: 8 notes; the age rule stays
+assert not P.polish_due(pol, [cm(2, "- c\n- d\n- e\n- f\n- g\n")], now)             # 7 notes
+assert P.polish_due(pol, [cm(2, "- c\n- d\n- e\n- f\n- g\n- h")], now)              # 8 notes
 assert P.polish_due({**pol, "createdAt": iso(25)}, [], now)                           # oldest note 25 h
 assert not P.polish_due({**pol, "createdAt": iso(25), "body": "Rolling list..."}, [], now)   # no notes at all
 assert not P.polish_due({**pol, "labels": ["core", "ready-for-agent"], "createdAt": iso(25)}, [], now)   # already ready
@@ -90,6 +93,7 @@ calls.clear(); P.tick(lambda *a: (1, "boom"), told.append, lambda s: None, now=n
 assert told == []                                                                     # gh error: nothing done
 # --- #1028: alerts.py sends the same parked notice at most once per day (every=1440) ---
 import alerts
+import alerts as _AL; _AL.R.CFG['alarm_digest_h'] = 0   # #1334: these tests check the routing at once, the digest has its own tests in test_alerts.py
 sent = []
 for dt in (0, 3600 * 5, 3600 * 25):
     alerts.raise_alarm("parked", "#61", "x", now=now + dt, path=P.R.RUNS / "a1028.json", orch_state="live", health={}, every=1440, tell=lambda t: sent.append(t) or 0)
@@ -111,7 +115,7 @@ assert P.list_comments(1, lambda *a: (1, "unknown flag")) is None and P.list_com
 # --- #978: a list labelled `later` with many comments is promoted; a list over 8 notes hands 8 and keeps the rest ---
 many = I(247, ["pack", "later"], title="Polish backlog (pack)", body="Rolling list...\n\n- a0", c=2)
 cms = [cm(1, f"- a{k}") for k in range(1, 12)]            # 12 notes
-assert P.polish_due(many, cms, now) and P.polish_due(many, cms[:4], now) and not P.polish_due(many, cms[:3], now)
+assert P.polish_due(many, cms, now) and P.polish_due(many, cms[:7], now) and not P.polish_due(many, cms[:6], now)   # #1478: 8 notes
 head, rest = P.split_list(many, cms)
 assert head.count("\n- ") == 8 and rest == [f"- a{k}" for k in range(8, 12)], (head, rest)
 assert P.split_list(many, cms[:6]) == (None, [])

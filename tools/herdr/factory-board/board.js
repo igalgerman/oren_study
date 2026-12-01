@@ -10,7 +10,7 @@ const seg = (text, tone = 'plain', extra = {}) => ({ text, tone, ...extra })
 const unk = text => seg(text, 'unknown')
 const isN = x => typeof x === 'number' && Number.isFinite(x)
 const lowerFirst = s => String(s).toLowerCase()
-const FOLDS = [['needs', 'Needs you'], ['agents', 'Agents'], ['work', 'Work'], ['usage', 'Usage'], ['today', 'Today'], ['history', 'History']]
+const FOLDS = [['needs', 'Needs you'], ['agents', 'Agents'], ['work', 'Work'], ['usage', 'Usage'], ['today', 'Today'], ['credit', 'API credit'], ['history', 'History']]
 const DEFAULT_OPEN = { agents: true }
 const PR_PILL = { review: ['in review', 'run'], ci: ['in CI', 'run'], merging: ['merging', 'done'], owner: ['owner OK', 'need'], draft: ['draft', 'quiet'],
   blocked: ['blocked', 'stuck'], conflict: ['conflict', 'stuck'], 'ci-red': ['CI red', 'stuck'] }
@@ -178,6 +178,23 @@ function foldBodies(b, rows, now, hist) {
   const tBody = [head('Today, against yesterday'), stat('Merged PRs', 'merged'), stat('Runs started', 'started'), stat('Blocked', 'blocked'), stat('Tests failed', 'tests_failed')]
   const m = pair('merged')
   const todaySummary = m ? [seg(`${m[0]} merged`), seg(', ', 'mute'), seg(trend(m[0], m[1]), 'mute')] : [unk('no merge data')]
+  // API credit (#1464): lane state, estimated spend, estimated left per grant (expiry in Israel time, days left), next grant, unused warning. All numbers are local ESTIMATES.
+  const C = b.credit, LANE_TONE = { on: 'done', off: 'quiet', 'not built': 'quiet', 'credit used up': 'need', 'key problem': 'stuck' }
+  const cBody = []
+  let creditSummary
+  if (!C || typeof C !== 'object' || typeof C.lane !== 'string') { cBody.push({ kind: 'line', text: 'No API credit data.', tone: 'unknown' }); creditSummary = [unk('no credit data')] }
+  else {
+    cBody.push({ kind: 'line', text: `Review lane: ${C.lane}${C.why ? ` (${C.why})` : ''}`, tone: LANE_TONE[C.lane] || 'plain' })
+    cBody.push({ kind: 'line', text: `${pl(isN(C.reviews) ? C.reviews : 0, 'review')} done, about ${isN(C.spent) ? C.spent.toFixed(2) : '0.00'} USD spent (estimate)`, tone: 'plain' })
+    if (!Array.isArray(C.grants)) cBody.push({ kind: 'line', text: 'No grant data (local file ~/.oren/api_credit.json).', tone: 'unknown' })
+    else if (!C.grants.length) cBody.push(none('No grant is active.'))
+    else for (const g of C.grants) cBody.push({ kind: 'line', text: `About ${g.left.toFixed(2)} of ${g.usd.toFixed(0)} USD left (estimate), ends ${g.expires} Israel time, ${pl(g.days_left, 'day')} left`, tone: g.left > 0 ? 'plain' : 'need' })
+    if (Array.isArray(C.grants) && typeof C.next_grant === 'string') cBody.push({ kind: 'line', text: `Next grant: ${C.next_grant}${isN(C.next_in_days) ? ` (in ${pl(C.next_in_days, 'day')})` : ''}`, tone: 'plain' })
+    if (typeof C.warn === 'string' && C.warn) cBody.push({ kind: 'line', text: C.warn, tone: 'need' })
+    cBody.push({ kind: 'line', text: 'Estimates from local logs. The real balance is on the Console billing page (console.anthropic.com, Settings, Billing).', tone: 'mute' })
+    const left = Array.isArray(C.grants) ? C.grants.reduce((a, g) => a + g.left, 0) : null
+    creditSummary = [seg(C.lane, LANE_TONE[C.lane] === 'stuck' ? 'stuck' : 'plain'), ...(left == null ? [] : [seg(', ', 'mute'), seg(`~${left.toFixed(0)} USD left`)]), ...(C.warn ? [seg(', ', 'mute'), seg('may expire unused', 'need')] : [])]
+  }
   // History (#1413): closed by default; ‹ › buttons move back and forward by clicks; ui.hist = how many points back from the newest (0 = newest)
   const H = Array.isArray(b.history) ? b.history : null
   const hi = H && H.length ? Math.max(0, Math.min(H.length - 1, isN(hist) ? hist : 0)) : 0
@@ -190,7 +207,7 @@ function foldBodies(b, rows, now, hist) {
     f('Running', pt.running); f('Lanes allowed', pt.allowed); f('Open PRs', pt.prs); f('Week', pt.week, '%'); f('Alarms', pt.alarms); f('Merged that day', pt.merged_today)
   }
   const historySummary = H == null ? [unk('no history data')] : [seg(pl(H.length, 'point'), H.length ? 'plain' : 'dim')]
-  return { needs: [needsSummary, nBody], agents: [agentsSummary, aBody], work: [workSummary, wBody], usage: [usageSummary, uBody], today: [todaySummary, tBody], history: [historySummary, hBody] }
+  return { needs: [needsSummary, nBody], agents: [agentsSummary, aBody], work: [workSummary, wBody], usage: [usageSummary, uBody], today: [todaySummary, tBody], credit: [creditSummary, cBody], history: [historySummary, hBody] }
 }
 
 // #1233 owner round: the running tasks (cloud lanes) on the first screen: '#n title', a state pill, a link (the PR once there is one). Six rows, then 'N more running'.

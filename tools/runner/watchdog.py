@@ -12,7 +12,7 @@ Every minute it checks, deterministically:
   5c. every tick (#262): an open PR that conflicts with main and has auto-merge or a review PASS -> a cloud resolve session (#289, conflicts.py)
   5c. #219 nightly.py: once a day at retro_hour ONE read-only headless Sonnet retro, or the cloud task relay (#289), + handoff (issue 'Daily retro <date>', handoff PR);
       batch trigger: tells the inbox to run /batch once a day, and early when >= 8 ready P2/P3 issues share a lane
-  5d. #282 parked.py, once an hour: closed batch -> its open members get ready-for-agent back; a polish list at 5 notes or 24 h -> ready-for-agent P3;
+  5d. #282 parked.py, once an hour: closed batch -> its open members get ready-for-agent back; a polish list at 8 notes or 24 h -> ready-for-agent P3;
       later (not manual) 2 h+ with no owner question, run, PR or future date -> 'parked without owner question: #n' to the orchestrator; night report at retro_hour
   5d. #280 stuck.py, every 10 min: an open issue with no live state (ready-for-agent, run, PR, open batch, owner question) for 6 h
       -> ONE 'STUCK ISSUES' note to the orchestrator (it pushes the owner); an owner question 4 h old -> one more push,
@@ -168,6 +168,27 @@ def pass_decision(pass_held, key, last, now, backoff=PASS_BACKOFF_S):
         return False, f"back off: same ready issues {list(key)} as the pass started {int(now - float(last['ts']))}s ago"
     return True, ""
 
+def pass_failed(again, gov_zero):
+    """Pure (#1491): a pass that started nothing counts as failed (backoff, alert) only when the governor did NOT hold 0 lanes on purpose."""
+    return bool(again) and not gov_zero
+
+def _gov_file():
+    try: return json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+
+def gov_stale(gv, now):
+    """Pure (#1491): governor.json missing or older than 15 min (the age governor_now() trusts); #1516 review: or a pace brake whose end has passed."""
+    try: return now - float(gv["at"]) >= 15 * 60 or R.pace_brake_over(gv, now)
+    except (KeyError, TypeError, ValueError): return True
+
+def refresh_governor(issues, now=None):
+    """#1491: a 0-lane hold (night floor 0) starts no pass, and only a pass wrote governor.json, so the 0 held until 07:00 whatever the week
+    meter did. Stale -> recompute it here with the pass's own governor (local usage files, no gh call) so pass_now() reads a real value. -> gv or None."""
+    now = time.time() if now is None else now
+    if not gov_stale(_gov_file(), now): return None
+    busy = [i["number"] for i in issues if "in-progress" in i["labels"]]
+    return R.governor_pass(R.remote_busy(busy), now, ready=R.ready_count(issues), models=R.busy_models(issues))
+
 def last_pass_start():
     try: return json.loads((R.RUNS / "pass_start.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): return None
@@ -183,6 +204,7 @@ def check_lanes(ts):
     rc, out = R.gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
+    refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
     ready = [i for i, _ in R.pass_now(issues)]     # #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
     if not ready: return
     key, now = tuple(sorted(i["number"] for i in ready)), time.time()
@@ -191,7 +213,7 @@ def check_lanes(ts):
     last = last_pass_start()
     again = bool(last and list(last.get("key") or []) == list(key))   # #842: same ready issues as the last start = that pass started nothing
     if again and not BO.due("run-pass", now): return
-    (BO.failed if again else BO.ok)("run-pass", now, tell)            # a new ready issue resets the wait
+    (BO.failed if pass_failed(again, R.night_zero_held(_gov_file(), now) or R.pace_brake_held(_gov_file(), now)) else BO.ok)("run-pass", now, tell)   # a new ready issue resets the wait; #1491: a pass held at 0 lanes is no failure
     note_pass_start(key, now)
     orch = R.hc_json("get", "orchestrator", "--json").get("address", "")
     name = f"run-pass-{int(time.time()) % 100000}"
@@ -416,6 +438,7 @@ def handoff_tick(ts):
         return recover.busy_reason(role, state, q, screen, R.CFG.get("handoff_busy_patterns", recover.DEFAULT_BUSY_PATTERNS))
     def screen_of(addr): return R.hc("read", addr, "--lines", "40", timeout=30)[1]
     def tell_role(to, text): R.hc("send", to, text, timeout=30)
+    def send_enter(addr, text): R.hc("send", addr, text, timeout=30); R.hc("keys", addr, "enter", timeout=30)      # #1383: HANDOFF NOW to a busy role (by address)
     def logboth(m): log(m); handoff._log(R.RUNS, m)
     def red(role, text):          # #1213: a control session stays over the limit / unreadable: alarm + a Hebrew Telegram to the owner (hourly at most, handoff.py); the send result is logged, a failed send alarms loudly
         handoff.over_alarm(role, text, _tg, alarm, logboth)
@@ -423,6 +446,7 @@ def handoff_tick(ts):
         cwd=lambda role: recover.control_argv(role, mc, "", model_dir=None)[0], known=UE.known_prompts(), classify=UE.classify,
         get=lambda a: R.hc_json("get", a, "--json") or {}, read=screen_of, busy=busy, frozen=freeze.is_frozen(R.RUNS),
         locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False: recover.refresh_role(R, role, force=force), tell=tell_role, tg=_tg,
+        send=send_enter, handoff_now=lambda role: recover.handoff_now_text(role, str(R.HERE / "handoff.py"), str(R.RUNS / "roles")),   # #1383
         log=logboth, state_file=R.RUNS / "handoff.json", mem=_handoff_mem))
 
 def qwin_tick(ts):
@@ -471,6 +495,7 @@ def nightly_tick():
     nightly.playlog_if_due(log)   # #641: yesterday's play events -> ~/.oren/playlog/<day>.json (private)
     nightly.worktrees_if_due(log)   # #326: helper worktrees whose branch is pushed and merged/closed
     nightly.night_report_if_due(tell, log)   # #282
+    import usage_review; usage_review.tick(tell, log, alarm)   # #1483: weekly usage review (one Opus agent), first run 3 Dec
 
 def parked_tick():
     """#282, once an hour: orphaned batch members / due polish lists get ready-for-agent; parked later/manual -> the orchestrator."""
@@ -823,6 +848,7 @@ def tick():
         ts = step("windows", windows) or []
         step("check_windows", check_windows, ts)
         step("notes_flush", lambda: __import__("notes").flush(_send_orch))   # #1216
+        step("alarm_digest_flush", lambda: __import__("alerts").flush_digest(_send_orch))   # #1334
         step("answers_tick", OQ.answers_tick, tell)
         step("qwin_tick", qwin_tick, ts)
         step("console_tick", console_tick)
@@ -848,7 +874,7 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("orch_idle_tick", orch_idle_tick)):
             step(name, fn)
 
@@ -1273,6 +1299,19 @@ def frozen_sample_tick():
     """#1269: while frozen, one usage sample every 10 min (freeze.sample_usage); `freeze_usage_sample = false` in config.toml turns it off."""
     freeze.sample_usage(R.RUNS, time.time(), enabled=bool(R.CFG.get("freeze_usage_sample", True)))
 
+_pace = {"last": 0.0}
+def pace_tick():
+    """#1337: every minute the daily pace state (.runs/pace.json: behind / ahead / far ahead, the alert clock) from usage.json + usage_hist.jsonl; the runner's
+    governor_pass applies it. Owner push (Telegram) when the week is on course to pass its limit. Never freezes anything. Off: usage_pace_daily = 0."""
+    if time.time() - _pace["last"] < 60: return
+    _pace["last"] = time.time()
+    import pace, usage_monitor, telegram; importlib.reload(pace)
+    try: usage = json.loads((R.RUNS / "usage.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): usage = None
+    wk, reset = pace.week_of(usage)
+    now = time.time()
+    pace.tick(now, wk, reset, usage_monitor.jsonl("usage_hist.jsonl", now - 86400), R.CFG, telegram.send, runs=R.RUNS, log=log)
+
 _usage = {"last": 0.0}
 def usage_tick():
     """#708: every 30 min the per-entity usage table (.runs/usage_by_entity.json) + ENTITY alarms (watchdog tell + Telegram, once per entity per 3 h)."""
@@ -1326,7 +1365,10 @@ _palarm = {"last": 0.0}
 def progress_signals(cache, busy, lanes):
     """#891: the facts cause() needs; read only when an alarm goes out (one gh call for main's checks, nothing else)."""
     import canary, freeze
-    now = time.time(); s = {"stop": canary.gov_stop(), "frozen": freeze.is_frozen(R.RUNS), "all_busy": lanes > 0 and busy >= lanes}
+    now = time.time()
+    try: hold = R.gov_hold(json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8")), now)   # #1491: 0 lanes on purpose -> the real rule + the expected resume time
+    except (OSError, ValueError): hold = None
+    s = {"gov_hold": hold, "stop": canary.gov_stop(), "frozen": freeze.is_frozen(R.RUNS), "all_busy": lanes > 0 and busy >= lanes}
     try: s["beat_age_s"] = now - int((R.RUNS / "watchdog.beat").read_text(encoding="utf-8"))
     except (OSError, ValueError): s["beat_age_s"] = None
     s["control_bad"] = any((R.hc_json("get", w, "--json") or {}).get("state") != "live" for w in ("orchestrator", "inspector"))

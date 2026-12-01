@@ -124,7 +124,7 @@ import json as _j
 (R.RUNS / "governor.json").write_text(_j.dumps({"at": time.time(), "lanes": 5, "stop": False, "pct": 40}))
 assert R.governor_now()["lanes"] == 5 and not R.governor_now()["stop"]
 (R.RUNS / "governor.json").write_text(_j.dumps({"at": time.time() - 3600, "lanes": 5, "stop": True}))
-assert R.governor_now() == {"lanes": R.GOV["floor"], "stop": False, "pct": None, "week_pct": None, "limit_hit": False, "shift": 0}
+assert R.governor_now() == {"lanes": R.GOV["floor"], "stop": False, "pct": None, "week_pct": None, "limit_hit": False, "shift": 0, "pace_far": False}
 (R.RUNS / "governor.json").write_text(_j.dumps({"at": time.time(), "lanes": 2, "stop": False, "pct": 10}))
 # the watchdog: no free lane -> no `hc run` (no pass, no gh call of a pass); a free lane -> a pass with notify off
 calls, issues_now = [], []
@@ -164,3 +164,6 @@ R.NOTIFY = "orch1"; saved = R.hc_json; R.hc_json = lambda *a, **k: {}
 try: assert R.my_parent() == "orch1"
 finally: R.NOTIFY = ""; R.hc_json = saved
 print("empty pass ok")
+# #1491 a pass that started nothing because the governor holds 0 lanes is no failed run-pass (no backoff growth)
+assert W.pass_failed(True, False) is True and W.pass_failed(True, True) is False and W.pass_failed(False, False) is False
+print("pass held at 0 lanes ok")

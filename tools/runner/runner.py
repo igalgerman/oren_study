@@ -3,12 +3,12 @@
 (worker -> reviewer -> integrate -> deploy -> close). Config: config.toml. Usage: runner.py [<issue>] [--dry-run]; no number = one pass over the ready queue."""
 import json, os, re, shutil, subprocess, sys, tempfile, threading, time, tomllib
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts   # pcload: #293 PC load watch; tester: #618
+import mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane   # credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
@@ -156,6 +156,40 @@ def reviewer_model(labels):
     """Reviewer: always opus (#714, via floors)."""
     return floors("reviewer", None, None, labels)[0]
 
+# #1478: review savings. The canary's review runs on Sonnet (the one explicit exception to 'reviewer is Opus'); a docs-only PR gets a lighter
+# review (Sonnet, short checklist) EXCEPT rule files, Tier R and risky code, which keep the full Opus review; a polish PR posts no new polish notes.
+RULE_FILES = ("CLAUDE.md", "FLOW.md", "ORCHESTRATOR.md")
+RULE_DIRS = ("docs/roles/", "docs/agents/", ".claude/")       # .claude/: slash-command and skill prompts
+
+def diff_files(diff):
+    """Pure (#1478): the changed paths of a unified diff (`gh pr diff`); [] when empty or unreadable."""
+    return re.findall(r"^diff --git a/\S+ b/(\S+)", diff or "", re.M)
+
+def rule_file(path):
+    """Pure (#1478): rules the agents follow (CLAUDE.md, FLOW.md, any *CLAUDE.md, docs/roles, docs/agents, .claude/, prompts): a change there keeps the full review."""
+    p = (path or "").replace("\\", "/")
+    return (p in RULE_FILES or p.startswith(RULE_DIRS) or p.rsplit("/", 1)[-1].endswith("CLAUDE.md")
+            or "prompt" in p.lower())
+
+def docs_only(files):
+    """Pure (#1478): every changed file is a doc (.md/.txt), none a rule file or a Tier R path. [] -> False."""
+    return bool(files) and all(f.lower().endswith((".md", ".txt")) and not rule_file(f) and not tier_r_path(f) for f in files)
+
+POLISH_TITLE = "Polish backlog ("
+LIGHT_REVIEW = ("This is a lighter review (#1478): the PR only changes docs. Skip the code-review skill. Check only: it does what the issue's Acceptance list says, "
+                "facts and paths are right, no private data (no kid name, no play data), no unrelated changes. Keep the comment short.")
+NO_POLISH = ("This PR works off a 'Polish backlog' list: post no new polish notes (no `PASS-NOTES` except a `decided:` note); "
+             "RED only for a missed note or a broken build, everything else is `VERDICT: PASS`.")
+
+def review_plan(labels, title, diff, effort=None):
+    """#1478: how this PR is reviewed -> {model, effort, light, polish}. Opus (floors) except the canary and a docs-only PR (Sonnet medium);
+    an unreadable diff, a Tier R issue label and any rule/Tier R path keep the full review."""
+    model, effort = floors("reviewer", None, effort, labels)
+    tier_r = bool({"no-automerge", "owner-merge"} & set(labels))
+    light = "canary" not in labels and not tier_r and docs_only(diff_files(diff))
+    if "canary" in labels or light: model, effort = "sonnet", "medium"
+    return {"model": model, "effort": effort, "light": light, "polish": (title or "").startswith(POLISH_TITLE)}
+
 def blockers(body):
     """Issue numbers in 'Blocked by: #1, #2' lines."""
     out = []
@@ -264,7 +298,7 @@ def glass_ok(labels, glass):
     """#1261: True when an express issue may use the extra lane / start on a stop: glass None = every express issue (old rule), else it must carry a break-glass label from config; the canary always counts (its own lane, #450)."""
     return "express" in labels and (glass is None or "canary" in labels or bool(set(glass) & set(labels)))   # canary: always its own lane (#450); stop_filter still keeps it out on a stop
 
-def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=()):
+def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None):
     """issues: [{number, labels:[names], createdAt, body}] -> issues to start now (express first, then oldest).
     An issue waits while any issue in its 'Blocked by:' line is still open (= in this list) and not 'later' (#465).
     #72: label 'express' = owner-approved. It gets its own extra lane (express_lanes), starts before any other ready issue,
@@ -272,7 +306,8 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     #1261: with glass (config express_break_glass, labels) only those express issues get the extra lane; every other express issue
     counts inside max_parallel (the governor's lane number), keeps the queue priority and does not start at 0 lanes.
     #1395: off = numbers of runs holding no lane (past review PASS, #1219): they count neither for lanes nor for the core limit.
-    #277: core_held = core runs holding or waiting for a core slot; a core run counts even when its label says otherwise."""
+    #277: core_held = core runs holding or waiting for a core slot; a core run counts even when its label says otherwise.
+    #1337: hold(labels) -> True = this ready issue waits now (far ahead of the daily pace: normal work); it takes no slot, so urgent work gets it."""
     open_nums = pending_nums(issues)   # #465: an open 'later' blocker is done
     active = [i for i in issues if "in-progress" in i["labels"] and "manual" not in i["labels"] and i["number"] not in off]   # #177: hand work (label manual) takes no lane; #1395: nor a run past review PASS
     core_running = max(core_held, sum(lane_of(i["labels"]) == "core" for i in active))
@@ -281,6 +316,7 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     slots = max_parallel - (len(active) - min(exp_active, express_lanes))
     ready = ready_issues(issues, open_nums)
     chosen = []
+    if hold: ready = [i for i in ready if not hold(i["labels"])]
     for i in split_order(ready, active):   # #437: express, P0, tier, bug, P1..P3, oldest; #1228: then about half game, half infra
         if glass_ok(i["labels"], glass) and exp_free > 0:
             exp_free -= 1; chosen.append(i); continue
@@ -664,8 +700,59 @@ def total_lanes():
         gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
         stop = gv["stop"] and not (gv.get("reset") and gv["reset"] <= time.time())   # #269: a stop from before the 5h reset is over
         if time.time() - gv["at"] < 15 * 60: return LOCAL_LANES + (0 if stop else int(gv["lanes"]))
+        if night_zero_held(gv, time.time()): return LOCAL_LANES      # #1491: alarm text '(N lanes)' only: a stale night 0 is still 0, not the floor (the lane gate is governor_now)
     except Exception: pass
     return LOCAL_LANES + (GOV_FIX_FLOOR() if GOV["fix_inputs"] else REMOTE_LANES)
+
+def night_zero_held(gv, now, g=None):
+    """Pure (#1491): True when the last governor decision `gv` (governor.json) was the night floor 0 (0 lanes, no stop) and it is still inside the
+    night window (night_from-night_to Israel time), at most 12 h old. A stale file then still means 0, not the floor 1 (that made the watchdog start
+    empty passes and the alarm say '1 lanes')."""
+    g = {**GOV, **(g or {})}
+    try:
+        if int(gv.get("lanes", 1)) != 0 or gv.get("stop") or not str(gv.get("rule", "")).startswith("night floor 0"): return False
+        if not 0 <= now - float(gv["at"]) < 12 * 3600: return False
+        import israel_time
+        h = israel_time.now_il(now).hour
+        return h >= g["night_from"] or h < g["night_to"]
+    except Exception: return False
+
+def pace_brake_held(gv, now):
+    """Pure (#1516): True while the last governor decision is the pace brake (0 lanes, no stop) and its end `pace.brake_until` is still ahead."""
+    try: return bool(gv.get("pace_brake")) and int(gv.get("lanes", 1)) == 0 and not gv.get("stop") and float((gv.get("pace") or {}).get("brake_until") or 0) > now
+    except Exception: return False
+
+def pace_brake_over(gv, now):
+    """Pure (#1516 review): True when the governor decision is the pace brake and its end `pace.brake_until` has passed: that 0 is stale
+    whatever the file's age (governor_now and watchdog.gov_stale drop it), so the brake never lasts past 1 h."""
+    try: return bool(gv.get("pace_brake")) and float((gv.get("pace") or {}).get("brake_until") or 0) <= now
+    except Exception: return False
+
+def gov_hold(gv, now, g=None):
+    """Pure (#1491): why the governor holds 0 lanes, for the no-progress alarm -> None, or {"rule": the real rule name, "resume": 'HH:MM' Israel or ''}.
+    The night floor 0 ends at night_to at the latest (earlier when the budget allows); a week stop (hard / week_pct >= week_stop) has the weekly
+    reset as 'MM-DD HH:MM'; a plain 5h stop has the 5h reset time when it has one."""
+    g = {**GOV, **(g or {})}
+    try:
+        if not gv or int(gv.get("lanes", 1)) != 0: return None
+        import israel_time
+        rule = str(gv.get("rule") or "")
+        if rule.startswith("night floor 0"):
+            if not night_zero_held(gv, now, g): return None
+            h = israel_time.now_il(now); t = h.replace(hour=g["night_to"], minute=0, second=0, microsecond=0)
+            if t <= h: t += timedelta(days=1)
+            return {"rule": rule, "resume": f"{t:%H:%M}"}
+        if rule.startswith("pace brake"):     # #1516: the pace brake ends at pace.brake_until (1 h at most)
+            u = (gv.get("pace") or {}).get("brake_until")
+            return {"rule": rule, "resume": israel_time.fmt(u)[-5:] if u and u > now else ""}
+        W = gv.get("week_pct")
+        if gv.get("stop") and (gv.get("hard") or (W is not None and float(W) >= g["week_stop"])):   # #1516 review: a week stop ends at the WEEKLY reset (days away: date + time), never the 5h one
+            wr = gv.get("week_reset")
+            return {"rule": rule or "week stop", "resume": israel_time.fmt(wr)[5:] if wr and wr > now else ""}
+        if gv.get("stop") and not (gv.get("reset") and gv["reset"] <= now):
+            return {"rule": rule or "stop", "resume": israel_time.fmt(gv["reset"])[-5:] if gv.get("reset") else ""}
+        return {"rule": rule, "resume": ""} if rule else None
+    except Exception: return None
 
 def GOV_FIX_FLOOR():
     """#1220: a gap in governor samples (no or old governor.json) plans the floor (#704: never remote_lanes), not the config's 6."""
@@ -678,7 +765,7 @@ GOV = {"stop": float(CFG.get("governor_stop", 99)), "week_stop": float(CFG.get("
        "b": 0.20, "b0": 0.1, "k": 8.0,              # priors (709 fits them): week-% per busy lane-hour, base burn %/h, 5h-% per week-%
        "fix_inputs": bool(CFG.get("governor_inputs_fix", True)),   # #1220: one lane unit, local lanes counted, a stale file -> the floor, ai_ready.json written; false = the old inputs
        "floor": int(CFG.get("governor_floor", 1)),   # #1134/#1260: lanes never end below this while work is ready (floor_clamp); 1 by day
-       "night_zero": bool(CFG.get("governor_night_zero", True)), "night_from": 23, "night_to": 7,   # #1260: 23:00-07:00 Israel, over the week budget: floor 0
+       "night_from": 23, "night_to": 7,              # #1516: only for reading an old 'night floor 0' governor.json (night_zero_held); no night rule any more
        "tail_h": 0.5, "hyst": 0.6, "step": 2,       # in-flight tail; hysteresis; max lane change per pass
        "stale_s": 15 * 60, "frozen_s": 45 * 60, "hold_s": 30 * 60}    # #704: stale reading -> hold, then the floor (never remote_lanes)
 def _ts(iso):
@@ -749,7 +836,9 @@ def burn_fit(hist, now, g=None):
     b, b0 = (sxy * szz - szy * sxz) / det, (sxx * szy - sxz * sxy) / det
     if b <= BURN_B_FLOOR:                                       # #1116: lanes do not move the burn: b stays the prior (lane cost), b0 is refitted alone with b = 0
         key = "floor"
-        b0f = szy / szz if BURN_B0_DT_SQ else sum(r[2] for r in rows) / sum(r[0] for r in rows)   # #1256: sum(dw)/sum(dt); old dt^2 weighting only with burn_b0_dt_squared = true
+        idle = [r for r in rows if r[1] == 0]                   # #1491: passes with no busy lane measure the real base burn; once >= 45 min of them exist the
+        use = idle if sum(r[0] for r in idle) >= 0.75 else rows  # old lane burn still inside the 6 h window must not count as base burn (it held the night at 0)
+        b0f = szy / szz if BURN_B0_DT_SQ else sum(r[2] for r in use) / sum(r[0] for r in use)   # #1256: sum(dw)/sum(dt); old dt^2 weighting only with burn_b0_dt_squared = true
         if key not in _BURN_LOGGED:
             _BURN_LOGGED.add(key); log_line(f"burn_fit hit the {key} (b {b:.3f}): b stays the prior {out['b']}, b0 fitted alone {b0f:.2f}")
         if b0f > 0: out.update(b0=b0f, fit=True, b_meas=0.0)
@@ -829,12 +918,9 @@ def plan_change(prev_mode, mode):
     return f"plan changed: {prev_mode} -> {mode}" if prev_mode and mode and prev_mode != mode and "none" not in (prev_mode, mode) else None
 
 def floor_now(g, need, now=None):
-    """Pure (#1260): the floor now. g["floor"] (1) by day; 0 between night_from and night_to Israel time while the usage is over the weekly
-    budget (need <= 0). now None = day. Switch back: governor_night_zero = false (and governor_floor) in config.toml. Week hard stops are separate."""
-    if now is None or need is None or need > 0 or not g.get("night_zero", True): return g["floor"]
-    import israel_time
-    h = israel_time.now_il(now).hour
-    return 0 if (h >= g["night_from"] or h < g["night_to"]) else g["floor"]
+    """Pure (#1516): the floor is g["floor"] (1) day AND night. The night floor 0 of #1260 is gone; 0 lanes only as the pace brake (pace.py: more than
+    7 points ahead, at most 1 hour at a time) or at the safety stop (week hard stops are separate). need / now are kept for the callers."""
+    return g["floor"]
 
 def lane_plan(W, H, F, h5, L, Q, prev, g, now=None):
     """Pure (#705): -> (n, parts). W week %, H hours to the week reset, F/h5 5h % and hours to its reset (None = no 5h bucket), L busy lanes,
@@ -1029,11 +1115,12 @@ def governor_now(now=None):
     now = time.time() if now is None else now
     try:
         gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
-        if now - gv["at"] < 15 * 60:
+        if now - gv["at"] < 15 * 60 and not pace_brake_over(gv, now):     # #1516 review: a passed brake end makes the 0 stale at once
             return {"lanes": int(gv["lanes"]), "stop": bool(gv["stop"] and (gv.get("hard") or not (gv.get("reset") and gv["reset"] <= now))), "pct": gv.get("pct"),
-                    "week_pct": gv.get("week_pct"), "limit_hit": bool(gv.get("limit_hit")), "shift": 1 if gv.get("shift") == 1 else 0}
-    except Exception: pass
-    return {"lanes": GOV_FIX_FLOOR() if GOV["fix_inputs"] else REMOTE_LANES, "stop": False, "pct": None, "week_pct": None, "limit_hit": False, "shift": 0}
+                    "week_pct": gv.get("week_pct"), "limit_hit": bool(gv.get("limit_hit")), "shift": 1 if gv.get("shift") == 1 else 0,
+                    "pace_far": bool(gv.get("pace_far"))}
+    except Exception: pass      # #1491: a stale night 0 is NOT kept here (it would start no pass, so no new governor value until 07:00): watchdog.refresh_governor recomputes it
+    return {"lanes": GOV_FIX_FLOOR() if GOV["fix_inputs"] else REMOTE_LANES, "stop": False, "pct": None, "week_pct": None, "limit_hit": False, "shift": 0, "pace_far": False}
 
 def limit_requeue(res, limit_hit):
     """Pure (#703): a worker that died without a RESULT line while the limit was hit goes back to the queue, not BLOCKED."""
@@ -1048,9 +1135,13 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     busy = [i["number"] for i in issues if "in-progress" in i["labels"]]
     rbusy = sum(where(b) == "remote" and not off(b) for b in busy)     # same as remote_busy()
     out, dropped = [], set()
+    hold = None
+    if gv.get("pace_far"):                    # #1337: far ahead of the daily pace: normal ready work takes no slot, so P0 / express / main-red start
+        import pace
+        hold = lambda labels: not pace.urgent(labels)
     for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
         pool = [i for i in issues if i["number"] not in dropped]
-        picks = select(pool, local_lanes + remote_lanes, MAX_CORE, EXPRESS, core_held_n, BREAK_GLASS, {i["number"] for i in issues if "in-progress" in i["labels"] and off(i["number"])})
+        picks = select(pool, local_lanes + remote_lanes, MAX_CORE, EXPRESS, core_held_n, BREAK_GLASS, {i["number"] for i in issues if "in-progress" in i["labels"] and off(i["number"])}, hold)
         bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"]))}
         if not bad: out = picks; break
         dropped |= bad
@@ -1068,6 +1159,9 @@ def stop_filter(chosen, gv, glass=None):
     #450: the canary (express too, for its own lane) never starts on a stop."""
     W = gv.get("week_pct")
     if (W is not None and W >= 99) or gv.get("limit_hit"): return []          # #703: a used-up week / hit limit: nothing starts, express too
+    if gv.get("pace_far"):                                                       # #1337: far ahead of the daily pace: only P0 / express / main-red start (not a stop)
+        import pace
+        chosen = [c for c in chosen if pace.urgent(c.get("labels", []))]
     if not gv["stop"]: return chosen
     ok = lambda c: glass_ok(c.get("labels", []), BREAK_GLASS if glass is None else glass) and "canary" not in c.get("labels", [])
     return [c for c in chosen if ok(c)] if (gv.get("pct") or 0) < 100 and (W is None or W < 98) else []
@@ -1079,8 +1173,8 @@ def floor_clamp(gv, ready, now=None):
     ready None (unknown) or 0 = no floor. lanes_now() can still cut starts after this on a safety pause (refused / silent cloud, #841).
     #1138: when the budget cannot pay the floor (need < 0, or N_week under the floor) usage is lowered by model/effort, not by stopping:
     no budget shift +1 and no AI model/effort raises (workers run at their floor model/effort); the lanes stay at the floor."""
-    n = floor_now(GOV, gv.get("need"), now if now is not None else gv.get("now"))   # #1260: 0 at night over the week budget
-    if gv.get("stop") or not ready: return gv
+    n = floor_now(GOV, gv.get("need"), now if now is not None else gv.get("now"))
+    if gv.get("stop") or not ready or gv.get("pace_brake"): return gv      # #1516: the pace brake (0 lanes, at most 1 h) is the one 0 the floor does not lift
     out = gv
     tight = (gv.get("need") is not None and gv["need"] <= 0) or (gv.get("n_week") is not None and gv["n_week"] < n)
     if tight and (gv.get("shift") or (gv.get("ai") or {}).get("raise")):
@@ -1104,8 +1198,39 @@ def decision_line(gv, busy=0):
     ins.append(f"{busy} busy")
     if gv.get("ready") is not None: ins.append(f"{gv['ready']} ready")
     if gv.get("pct") is not None: ins.append(f"5h {gv['pct']:.0f}%")
+    if gv.get("credit_line"): ins.append(gv["credit_line"])     # #1465: the API credit review lane (reviewing / used up / key bad / bottleneck)
     if (gv.get("ai") or {}).get("lanes") is not None and gv["ai"]["lanes"] != n: ins.append(f"AI said {gv['ai']['lanes']}")
     return f"{n} lanes | rule: {rule} | " + ", ".join(ins)
+
+def override_on(now, wr=None):
+    """#1337: True while an owner override (fast / save / lanes N) is in force; the pace target then changes nothing (the owner always wins).
+    Same expiry as override_apply: `until` passed, or `until_reset` and the week reset `wr` passed."""
+    try: ov = json.loads((RUNS / "override.json").read_text(encoding="utf-8"))
+    except Exception: return False
+    if not isinstance(ov, dict) or ov.get("mode") not in ("fast", "save", "lanes"): return False
+    return not ((ov.get("until") is not None and ov["until"] <= now) or (ov.get("until_reset") and wr is not None and wr <= now))
+
+def pace_step(gv, now):
+    """#1337: apply .runs/pace.json (written by the watchdog's pace_tick) to this decision; never raises, never sets a stop."""
+    try:
+        import pace
+        return pace.apply(gv, pace.load(RUNS), now, override_on(now, gv.get("week_reset")))
+    except Exception: return gv
+
+def credit_step(gv, plan_busy, now):
+    """#1465: the API credit review lane (#1460) in the governor decision. `plan_busy` already leaves out the run whose review is on the credit
+    (off_lane), so the plan usage, the burn fit and the lane count never see it; here only the decision line says what the lane does, and the ONE
+    line `credit lane is the bottleneck` is logged at most once an hour when the single credit lane is busy nearly all the time while other runs
+    are in flight (their reviews run on the plan). Never raises, never changes the lane count."""
+    try:
+        info = credit_lane.sample(CFG, RUNS, now)
+        bn = credit_lane.bottleneck(CFG, info, plan_busy)
+        text = credit_lane.line(info, bn)
+        if bn and not DRY and now - float(credit_lane._json(RUNS / "credit_lane.json").get("bottleneck_at", 0)) >= 3600:
+            d = credit_lane._json(RUNS / "credit_lane.json"); d["bottleneck_at"] = now; (RUNS / "credit_lane.json").write_text(json.dumps(d), encoding="utf-8")
+            log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: {text}")
+        return {**gv, "credit": info, "credit_line": text}
+    except Exception: return gv
 
 def governor_pass(remote_busy, now=None, ready=None, models=None):
     """Read .runs/usage.json, keep a sample in .runs/usage_hist.jsonl, write .runs/governor.json. Returns the governor dict; never raises."""
@@ -1130,7 +1255,8 @@ def governor_pass(remote_busy, now=None, ready=None, models=None):
     try: prev_mode = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("mode")
     except Exception: prev_mode = None
     gv = governor(usage, hist, now, prev=prev, wins=wins, stale_since=stale_since, busy=remote_busy, ready=ready)
-    if DRY: return floor_clamp(override_step(gv, now), ready)
+    gv = credit_step(gv, remote_busy, now)
+    if DRY: return floor_clamp(override_step(pace_step(gv, now), now), ready)
     try:                                             # #707: the AI step decides inside the core's bounds; any failure -> the core alone
         if not CFG.get("ai_governor", True): AI_ORDER.clear()          # #1137: switched off: the core plan alone (no step, no order)
         elif gv.get("n_hi") is not None and not gv.get("stop"):
@@ -1139,7 +1265,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None):
             gv = AG.overlay(gv, now, lambda n: AI_LABELS.get(n, []))
             AI_ORDER.clear(); AI_ORDER.update({n: k for k, n in enumerate((gv.get("ai") or {}).get("order", []))})
     except Exception: pass
-    gv = override_step(gv, now)                      # #712/#1137: the owner's mode, AFTER the AI (it cannot replace it), inside the core's bounds
+    gv = override_step(pace_step(gv, now), now)      # #1337: the daily pace target first (fewer lanes / urgent only), then #712/#1137 the owner's mode (always wins), AFTER the AI (it cannot replace it), inside the core's bounds
     gv = floor_clamp(gv, ready)                      # #1134: nothing after this changes the lane count
     try:
         RUNS.mkdir(exist_ok=True)
@@ -1171,7 +1297,7 @@ def assign_where(chosen, local_busy, remote_busy, local_lanes, remote_lanes, gla
 ACCEPT = ("Build exactly the issue's `## Acceptance` list (every point, with the tests it names) and nothing in its `Out of scope` (#186). "
           "New tests: add the test to an existing suite unless a new one is clearly needed; give it a budget line in oren2/tests/budget.txt (#187).")
 
-LIVE_RE = re.compile(r"^\s*LIVE:\s*\S", re.M)
+LIVE_RE = re.compile(r"^\s*LIVE:\s*(?!(?i:not checked))\S", re.M)     # #1343: 'LIVE: not checked' is no proof
 LIVE_EXEMPT = {"docs", "tooling"}     # #744: docs and tooling issues close without a LIVE line
 
 def has_live_line(comments):
@@ -1180,15 +1306,28 @@ def has_live_line(comments):
 
 def live_proof(base="https://oren-game.pages.dev"):
     """#744: the automatic live check, run by the runner itself after the deploy (never the owner). -> (ok, line):
-    ok True = `LIVE: ...` seen on production; ok False = a check failed (the issue stays open); ok None = could not run (closes, line says so)."""
+    ok True = `LIVE: ...` seen on production; ok False = a check failed (the issue stays open, back to a worker);
+    ok None = could not run (#1343: the issue stays open; live_proof_retry tries again, then finish_issue alarms the orchestrator). The None line never starts with `LIVE:`."""
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     try:
         rc, out = run([sys.executable, str(ROOT / "oren2/ci/deploy_ci.py"), "smoke", base], timeout=300)
     except Exception as e:
-        return None, f"LIVE: not checked ({day}): the automatic check could not run: {str(e)[:120]}"
+        return None, f"LIVE check could not run ({day}): {str(e)[:120]}"
     if rc == 0: return True, f"LIVE: production smoke ok on {base} ({day}): page loads, save round trip, D1 bound, voice status"
     if "FAIL" in (out or ""): return False, f"LIVE check FAILED on {base} ({day}): " + (out or "").strip()[-300:]
-    return None, f"LIVE: not checked ({day}): the automatic check could not run (rc {rc})"
+    return None, f"LIVE check could not run ({day}): rc {rc}"
+
+def live_proof_retry(proof=None, tries=None, wait=None, sleep=time.sleep):
+    """#1343: run the live check again by itself when it could not run (ok None); a result of True/False is final. -> the last (ok, line)."""
+    proof = proof or live_proof
+    tries = int(CFG.get("live_tries", 3)) if tries is None else tries
+    wait = int(CFG.get("live_retry_s", 120)) if wait is None else wait
+    res = (None, "LIVE check could not run")
+    for i in range(max(1, tries)):
+        res = proof()
+        if res[0] is not None: return res
+        if i < tries - 1: sleep(wait)
+    return res
 
 def merged_proof(n):
     """#792: ' PR: <full URL>' when issue n's merged PR is in another repo (GAME). The INFRA issue is closed by the runner with this proof line;
@@ -1198,21 +1337,33 @@ def merged_proof(n):
 
 def finish_issue(n, text, live=None):
     """#652 + #744: the run's DONE step closes issue n after the merge + deploy, but only with a `LIVE: ...` line on the issue
-    (written by the runner's automatic check, `live` = (ok, line) from live_proof, or already there from the deploy tour / a tester).
-    No line and no proof: the issue stays open. A failed check keeps it open and sends it back to a worker. docs/tooling issues are exempt.
+    (written by the runner's automatic check, `live` = (ok, line) from live_proof_retry, or already there from the deploy tour / a tester).
+    No line and no proof: the issue stays open. A failed check keeps it open and sends it back to a worker. A check that could not run
+    (ok None, after the retries, #1343) keeps it open too, with ONE alarm to the orchestrator (never a question to the owner). docs/tooling issues are exempt.
+    The issue may already be closed by GitHub (`Fixes #n` in the PR body closes it at merge, #1343): with no proof it is reopened first;
+    with a True proof the LIVE line is posted as a comment (closing a closed issue does nothing).
     Returns True when closed."""
-    rc, out = gh("issue", "view", str(n), "--json", "labels,comments")
+    rc, out = gh("issue", "view", str(n), "--json", "labels,comments,state")
     try: d = json.loads(out); labels = {l["name"] for l in d["labels"]}; comments = [c.get("body", "") for c in trust.only(d.get("comments", []))]
     except (ValueError, KeyError, TypeError): return False
-    if labels & LIVE_EXEMPT: return gh("issue", "close", str(n), "--comment", text)[0] == 0
-    if not has_live_line(comments):
+    closed = str(d.get("state", "")).upper() == "CLOSED"
+    if labels & LIVE_EXEMPT or has_live_line(comments):
+        return True if closed else gh("issue", "close", str(n), "--comment", text)[0] == 0
+    if live is None or live[0] is not True:      # #1343: no proof -> a closed game issue is reopened before the comment + labels
+        if closed: gh("issue", "reopen", str(n))
         if live is None: return False
-        ok, line = live
-        if ok is False:
-            gh("issue", "comment", str(n), "--body", redact(line + "\nThe issue stays open: a worker fixes it."))
-            set_labels(n, add=["ready-for-agent"], remove=["in-progress"])
-            return False
-        text += "\n" + line
+    ok, line = live
+    if ok is False:
+        gh("issue", "comment", str(n), "--body", redact(line + "\nThe issue stays open: a worker fixes it."))
+        set_labels(n, add=["ready-for-agent"], remove=["in-progress"])
+        return False
+    if ok is None:                           # #1343: 'not checked' no longer closes a game issue
+        gh("issue", "comment", str(n), "--body", redact(line + "\nThe issue stays open: the live check did not run after the retries; the orchestrator handles it."))
+        set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"])
+        tell_orchestrator(f"#{n}: merged and deployed but the automatic live check could not run after retries; issue left open (blocked + needs-orchestrator). Re-run `python3 oren2/ci/deploy_ci.py smoke <url>`, post a `LIVE: <what was seen, date>` comment and close it. No owner question.")
+        return False
+    text += "\n" + line
+    if closed: return gh("issue", "comment", str(n), "--body", text)[0] == 0
     return gh("issue", "close", str(n), "--comment", text)[0] == 0
 
 def owner_gate(n):
@@ -1650,6 +1801,16 @@ def resume_of(info):
     t = info.get("test", "")
     if step == "merge" and tester.parse_result(t)[0] == "fail": return "fix", tester.fail_red(t)
     return step, info.get("verdict", "")
+
+def fix_resume(red0, info):
+    """#1467: a resume at 'fix' re-reads the PR's own VERDICT for the head. PASS / PASS-NOTES -> ('merge', that verdict, BLUE notes text to
+    post once); a fix with no FIX or TEST: FAIL line to work from -> ('review', '', ''); else ('fix', the red text, '')."""
+    v = (info or {}).get("verdict", "")
+    kind, text, _ = parse_verdict(v)
+    if kind in ("pass", "notes"): return "merge", v, (text if kind == "notes" else "")
+    if kind == "fix": return "fix", v, ""
+    if parse_verdict(red0)[0] == "fix" or tester.parse_result((red0 or "").splitlines()[0] if red0 else "")[0] == "fail": return "fix", red0, ""
+    return "review", "", ""
 
 def _resume_file(n, name):
     return RUNS / str(n) / name
@@ -2250,6 +2411,7 @@ def claude_hidden(prompt, cwd, tools, log, model=MODEL, effort=None):
     cmd = [shutil.which("claude") or "claude", "-p", "--model", model, *(["--effort", effort] if effort else []), "--permission-mode", "auto", "--output-format", "json",
            "--disallowedTools", *DENY_TOOLS, "--allowedTools", *tools]
     # prompt goes via stdin; "--allowedTools" is variadic so keep it last
+    import usage_entities as UE; UE.log_start("local-run", model)   # #1482
     rc, out = run(cmd, cwd=cwd, input=prompt, log=log, timeout=3 * 3600)
     import usage_entities as UE
     return UE.unwrap(out, "local-run", model)
@@ -2439,7 +2601,7 @@ def worker_prompt(n, lane, review_text=None, bug=False):
 TEST_LEVELS = ("Test level (#618): just before the VERDICT line, one line `TEST: T0|T1|T2|T3` by risk: "
                "T0 none (docs/tooling only); T1 smoke (one kid screen, no shared code); "
                "T2 flows (voice/sound, help, the mission picker, a screen used by many activities, or kid-facing text at scale); "
-               "T3 live two-device (sync/save, parent <-> kid commands, time limits, the parent panel). The highest that applies; "
+               "T3 live two-device (sync/save, parent <-> kid commands, time limits, the parent panel; NOT a mission or screen that only sets its own sentence or calls say/hush, #1482). The highest that applies; "
                "a missing TEST line counts as T2.")
 
 def review_colours(round1=""):
@@ -2466,21 +2628,57 @@ def review_prompt(n, pr, round1=""):
             "oren2/tests/.tmp/; this is the only file you may write, via the Bash echo/redirect). Print the same comment as your output. "
             + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + colours)
 
-def remote_review_prompt(n, pr, round1=""):
-    """#134: task for a cloud reviewer session. No terminal: the verdict is read from its PR comment."""
+def remote_review_prompt(n, pr, round1="", plan=None):
+    """#134: task for a cloud reviewer session. No terminal: the verdict is read from its PR comment. plan = review_plan (#1478)."""
+    plan = plan or {}
     return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}) in {REPO}, running unattended in a cloud session. Change NO files, "
             f"make no commits, push nothing, open nothing. Read CLAUDE.md, FLOW.md, the issue with its comments (`python3 tools/runner/view.py issue {n}` (trusted authors only)) "
             f"and the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files). Check: correctness vs the issue, simplicity (one main action "
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mattpocock-skills:code-review skill; if it cannot load, review the same way yourself "
             f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Then post ONE comment on the PR (`gh pr comment {pr} --repo {cur_repo()} --body-file <file>`, "
             "file in your scratch dir). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
-            + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1))
+            + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
+            + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else ""))
+
+def owner_push(text):
+    """#1460: ONE owner push (Telegram), e.g. 'the API key needs renewing'; a failed send never stops a review."""
+    try: import telegram; return telegram.send(text)
+    except Exception: return 0
+
+def api_review_prompt(n, pr, round1="", plan=None):
+    """#1460: the same reviewer task as remote_review_prompt, but the reviewer only PRINTS its comment: the runner posts it after a complete verdict
+    (a review cut off by an empty credit leaves nothing on the PR)."""
+    return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}) in {REPO}, running unattended. Change NO files, make no commits, push nothing, "
+            f"post nothing (the runner posts your comment). Read CLAUDE.md, FLOW.md, the issue with its comments (`python3 tools/runner/view.py issue {n}` (trusted authors only)) "
+            f"and the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files). Check: correctness vs the issue, simplicity (one main action "
+            "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mattpocock-skills:code-review skill; if it cannot load, review the same way yourself "
+            "(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Your final message IS the one PR comment: put the verdict on its own line starting with VERDICT: (no backticks). "
+            + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
+            + (" " + LIGHT_REVIEW if (plan or {}).get("light") else "") + (" " + NO_POLISH if (plan or {}).get("polish") else ""))
+
+def api_review(n, pr, round1, model, effort, d, log, query_fn=None, alert=None, plan=None):
+    """#1460: one review round on the API credit lane -> (comment, VERDICT line), or None = run the normal way on the plan (lane off, credit used up,
+    any incomplete run, another API review running: one at a time). The comment goes on the PR only here, after a complete verdict."""
+    try:
+        with FileLock("credit-review", note=f"#{n} API review"):        # lanes run in parallel (threads or terminals): one API reviewer at a time
+            got = credit_review.review(n, pr, api_review_prompt(n, pr, round1, plan), CFG.get("main_checkout", "."), model, effort, CFG, runs=RUNS,
+                                    query_fn=query_fn, log=lambda m: log_to(log, m), alert=alert or owner_push)
+    except Blocked:
+        log_to(log, f"[credit_review] #{n}: another API review runs (one at a time); this review runs the normal way on the plan"); return None
+    if got is None: return None
+    text, line = got
+    try:
+        f = Path(d) / "api_review_comment.md"; f.write_text(redact(text), encoding="utf-8")
+        rc = run(["gh", "pr", "comment", str(pr), "--repo", cur_repo(), "--body-file", str(f)], log=log)[0]
+    except OSError as e: log_to(log, f"[credit_review] #{n}: could not post the comment: {e!r}"); return None
+    if rc != 0: log_to(log, f"[credit_review] #{n}: `gh pr comment` failed (exit {rc}); this review runs the normal way on the plan"); return None
+    return text, line
 
 REVIEW_START_RETRY_S = (60, 300)                   # #322: waits before the 2nd and 3rd cloud reviewer start
 
-def rereview_prompt(n, pr, old, new):
+def rereview_prompt(n, pr, old, new, plan=None):
     """#344: one quick cloud re-review after the head moved past the PASS with more than merges of main."""
-    return (remote_review_prompt(n, pr) + f"\nThis is a quick re-review: the PR passed review at {old}; its head is now {new}. Check only the commits after "
+    return (remote_review_prompt(n, pr, "", plan) + f"\nThis is a quick re-review: the PR passed review at {old}; its head is now {new}. Check only the commits after "
             f"{old[:7]} (`gh api repos/{cur_repo()}/compare/{old}...{new}`), not the whole PR again: a RED only if those commits broke something or miss the issue.")
 
 POLL_S = 60
@@ -2662,7 +2860,7 @@ def post_polish(n, lane, pr, notes):
             gh("issue", "comment", str(num), "--body", body)
         else:
             rc3, out3 = gh("issue", "create", "--title", title, "--label", lane, "--body",
-                           "Rolling list of BLUE review notes (polish only). When 5-8 notes are here, ONE worker does them in one PR.\n\n" + body)
+                           "Rolling list of BLUE review notes (polish only). When 8 notes are here, ONE worker does them in one PR.\n\n" + body)
             m = re.search(r"/issues/(\d+)", out3 or "")
             if rc3 == 0 and m:
                 try: RUNS.mkdir(exist_ok=True); (RUNS / f"polish-{lane}.num").write_text(m[1])
@@ -2968,7 +3166,7 @@ def clear_pass(n):
 
 def off_lane(n):
     """#1219: True while issue n's run holds no lane: it waits for a core slot (#277) or sits past review PASS (CI, tester, merge, resolve)."""
-    return waiting_core(n) or (FREE_AT_PASS and remote.waiting_core(n, RUNS, "post_pass"))
+    return waiting_core(n) or (FREE_AT_PASS and remote.waiting_core(n, RUNS, "post_pass")) or credit_lane.reviewing(n, CFG, RUNS, alive=pid_alive)   # #1465: a review on the API credit burns no plan usage
 
 def core_held():
     """#277: core runs now = held core slot locks + runs waiting for one."""
@@ -3073,7 +3271,6 @@ def process_locked(issue, where="local"):
     write_rung(n, wm, eff)
     rstart = with_effort(remote.start, eff, wm if upgrade else None)           # #713
     rm, reff = floors("reviewer", None, reff0, issue["labels"])                   # #714: reviewer opus, medium (high for model:opus / effort:high)
-    rstart_rev = with_effort(remote.start, reff, rm)
     rstart_test = with_effort(remote.start, floors("tester", "sonnet")[1])      # #714: tester medium
     resolver = lambda k: floors("resolver", "opus" if k >= 2 else "sonnet")     # #714: sonnet medium; opus medium on the 2nd failure of the same conflict
     me = {"model": wm, "effort": eff}                  # #713: every step event says which model + effort ran
@@ -3121,6 +3318,12 @@ def process_locked(issue, where="local"):
         sha0 = take_resume_sha(n)
         if step == "resolve":                            # review of #273: skip the review only for a PASS head; integrate resolves the conflict
             step = {"pass": "merge", "notes": "merge", "fix": "fix"}.get(parse_verdict(red0)[0], "review")
+        polish0 = ""
+        if step == "fix":                                # #1467: the PR may hold a newer PASS / PASS-NOTES for its head; never an empty fix round
+            try: _pr = find_pr(n); _fi = pr_resume_info(json.loads(gh("pr", "view", str(_pr), "--json", "number,mergeable,headRefOid,commits,comments")[1])) if _pr else {}
+            except Exception: _fi = {}
+            step, red0, polish0 = fix_resume(red0, _fi)
+            if step == "merge": sha0 = _fi.get("sha", "")   # #1467: the PASS was read from this exact head; the stored sha0 is the head before the fix commit
         answer = take_answer(n) if where == "remote" and not step else None
         if step:
             out = res = f"RESULT: DONE (auto-resume at {step})"
@@ -3213,6 +3416,8 @@ def process_locked(issue, where="local"):
                 stat(n, lane, "test_pass" if go == "merge" and level != "T0" else "test_skip" if go == "merge" else "test_fail", level=level, **me)
                 if go == "fix": step, red0, tfail0 = "fix", ttext, True  # the #303 FIX loop below, round 1 = this fail
         reviews = []
+        plan = review_plan(issue["labels"], issue.get("title"), "", reff0)     # #1478: default (full review); the cloud review below re-plans from the diff
+        if step == "merge" and polish0 and not plan["polish"]: post_polish(n, lane, pr, polish0)   # #1467: BLUE notes of the newer PASS-NOTES, once
         for rnd in range(1, FIX_ROUNDS + 2):
             tfail = tfail0 and rnd == 1
             if step == "merge": break
@@ -3224,12 +3429,15 @@ def process_locked(issue, where="local"):
                     with in_repo(_repo): mech_update(pr, _br or branch_of(n), log)
                 except Exception as e: log_to(log, f"[runner] #840 #{pr}: mechanical sync skipped: {e!r}")
             reviewed["sha"] = head_oid(pr)   # #185: the head the reviewer sees; the merge must match it
+            if not (rnd == 1 and step == "fix"): plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
             if rnd == 1 and step == "fix":         # #264: the head's red VERDICT is known: fix first, then review
                 rv = verdict = red0 or f"VERDICT: FIX see the last VERDICT comment on PR #{pr}"
+            elif (api := api_review(n, pr, red, plan["model"], plan["effort"], d, log, plan=plan)) is not None:   # #1460: the API credit lane (None = credit used up / off: the normal way below)
+                rv, verdict = api
             elif where == "remote":                  # #134: the reviewer is a cloud session too; its VERDICT is a PR comment
                 since = utc()
-                rv, verdict = remote_review(n, pr, red, rstart_rev, lambda: fresh_remote().review_status(pr, since=since), poll_sleep, time.time, 3600, 60, ended=over,
-                                            task=remote_review_prompt(n, pr, red), backoff=time.sleep)
+                rv, verdict = remote_review(n, pr, red, with_effort(remote.start, plan["effort"], plan["model"]), lambda: fresh_remote().review_status(pr, since=since), poll_sleep, time.time, 3600, 60, ended=over,
+                                            task=remote_review_prompt(n, pr, red, plan), backoff=time.sleep)
             else:
                 rv, verdict = agent(f"review-{n}" + ("" if rnd == 1 else f"-{rnd}"), review_prompt(n, pr, red), wt, READ_TOOLS,
                                     d / f"review{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)
@@ -3239,7 +3447,9 @@ def process_locked(issue, where="local"):
             if kind == "pass":
                 stat(n, lane, "review_pass", **me)
             if kind == "notes":                    # BLUE: merge now, notes go to the rolling polish issue
-                stat(n, lane, "review_pass", **me, colour="blue"); post_polish(n, lane, pr, text); post_decided(n, pr, text)
+                stat(n, lane, "review_pass", **me, colour="blue")
+                if not plan["polish"]: post_polish(n, lane, pr, text)   # #1478: a polish PR posts no new polish notes
+                post_decided(n, pr, text)
             if kind == "purple":                   # PURPLE: owner question; merge-safe merges, hold parks
                 stat_purple(n, lane, extra, me)
                 ask_owner(n, pr, text, extra)
@@ -3314,11 +3524,14 @@ def process_locked(issue, where="local"):
             if not new: raise Blocked(integrate_failure(outcome[1], outcome[2]))
             stat(n, lane, "rereview")
             since = utc()
-            rv, verdict = remote_review(n, pr, "", rstart_rev, lambda: fresh_remote().review_status(pr, since=since), poll_sleep, time.time, 3600, 60,
-                                        ended=over, task=rereview_prompt(n, pr, reviewed["sha"], new), backoff=time.sleep)
+            plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478
+            rv, verdict = remote_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"]), lambda: fresh_remote().review_status(pr, since=since), poll_sleep, time.time, 3600, 60,
+                                        ended=over, task=rereview_prompt(n, pr, reviewed["sha"], new, plan), backoff=time.sleep)
             (d / "rereview.out").write_text(redact(rv), encoding="utf-8")
             kind_, text_, extra_ = parse_verdict(verdict)
-            if kind_ == "notes": post_polish(n, lane, pr, text_); post_decided(n, pr, text_)
+            if kind_ == "notes":
+                if not plan["polish"]: post_polish(n, lane, pr, text_)
+                post_decided(n, pr, text_)
             if kind_ == "purple":
                 ask_owner(n, pr, text_, extra_)
                 if extra_ != "merge-safe": raise Parked(f"owner question: {text_[:200]}")
@@ -3344,8 +3557,8 @@ def process_locked(issue, where="local"):
         pre = start_pregen(log) if dep.startswith("deployed") else ""    # #175: after the lock, in the background; #301: never blocks
         m = sync_main(log)                       # result logged (review of #47)
         if m: log_line(m)
-        if not finish_issue(n, f"Merged to {BRANCH}, tests green, {dep}.{pregen_note(pre)}{merged_proof(n)}", live=live_proof()):
-            log_line(f"#{n}: not closed (no LIVE line or the live check failed)")
+        if not finish_issue(n, f"Merged to {BRANCH}, tests green, {dep}.{pregen_note(pre)}{merged_proof(n)}", live=live_proof_retry()):
+            log_line(f"#{n}: not closed (no LIVE line, the live check failed, or it could not run: alarmed)")
         set_labels(n, remove=["in-progress"])
         remove_worktree(wt, log)
         close_windows(n)
@@ -3356,6 +3569,9 @@ def process_locked(issue, where="local"):
         log_runner_fix(n, lane, issue["labels"], started)    # #1137: GitHub's auto-merge often ends the wait this way
         starts.end_run(n)                       # #1425
         stat(n, lane, "ended")
+        if find_pr_merged(n):                   # #1343: GitHub closed it at merge (`Fixes #n`): the same LIVE gate as the DONE step
+            if not finish_issue(n, f"Merged to {BRANCH} (issue closed by GitHub at merge), {deploy_text(log)}.{merged_proof(n)}", live=live_proof_retry()):
+                log_line(f"#{n}: merged but not closed (no LIVE line, the live check failed, or it could not run: alarmed)")
         set_labels(n, remove=["in-progress"])
         remove_worktree(wt, log)
         close_windows(n)

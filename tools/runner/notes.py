@@ -28,6 +28,12 @@ def _save(path, d):
     try: path.parent.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(d), encoding="utf-8")
     except OSError: pass
 
+def _pace_factor(now):
+    """#1337: non-urgent control notes wait 2x ahead of the daily pace, 4x far ahead (urgent ones never wait); 1 on any error."""
+    try:
+        import pace; return pace.wake_factor(pace.load(), now)
+    except Exception: return 1
+
 def note(text, send, now=None, path=None, every_min=None, on=None):
     """send(text)->rc. Urgent or batching off -> send now, rc returned; else queued, returns 0."""
     on, every_min = _cfg(on, every_min)
@@ -43,7 +49,7 @@ def flush(send, now=None, path=None, every_min=None, on=None):
     p = _path(path); d = _load(p); items = d.get("items") or []
     now = time.time() if now is None else now
     if not items: return 0
-    if on and now - d.get("first", now) < every_min * 60: return 0
+    if on and now - d.get("first", now) < every_min * 60 * _pace_factor(now): return 0
     text = f"NOTES ({len(items)}, batched #1216):\n- " + "\n- ".join(items)
     if send(text) not in (0, None): return 0
     _save(p, {})

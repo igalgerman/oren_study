@@ -23,18 +23,9 @@ REFUSE_PATH = re.compile(r"(playlog|diag\.key|\.key$|family[-_ ]?codes?|private_
 REFUSE_TEXT = re.compile(r"(family[-_ ]?code\s*[:=]\s*\S+|(api[-_]?key|secret|token|LOG_READ_KEY)\s*[:=]\s*['\"]?[A-Za-z0-9_\-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY)", re.I)
 TEXT_EXT = {".md", ".txt", ".json", ".csv", ".html", ".js", ".py", ".toml", ".yml", ".yaml"}
 
-YES = re.compile(r"^\s*(1(\W|$)|כן|yes\b)", re.I)
-NO = re.compile(r"^\s*(2(\W|$)|לא|no\b)", re.I)
-
-def yes_in(out):
-    """Pure: True only for `OPEN: <answers>` where an answer is a yes and none is a no. A bare reaction is not a yes."""
-    if not (out or "").startswith("OPEN: "): return False
-    ans = [a.strip() for a in out[6:].splitlines()[0].split(" | ")]
-    return any(YES.match(a) for a in ans) and not any(NO.match(a) for a in ans)
-
-def GATE():
-    r = subprocess.run([sys.executable, str(HERE / "runner" / "owner_q.py"), "gate", f"#{ISSUE}"], capture_output=True, text=True)
-    return r.returncode == 0 and yes_in(r.stdout)
+import owner_q
+yes_in = owner_q.yes_in          # #1381: one shared rule (a real yes, no "no"; a bare reaction is not a yes)
+def GATE(): return owner_q.yes_gate(ISSUE)
 def ASK(text): subprocess.run([sys.executable, str(HERE / "runner" / "owner_q.py"), "ask", f"#{ISSUE}", text, "--gates", str(ISSUE)])
 
 def plan_path(): return scrub.HOME / "move_to_data_plan.txt"

@@ -431,7 +431,7 @@ function step(n){const st=S;if(!st)return;st.level=n;const ex=st.ex,d=st.d;if(n<
   if(n===1&&st.phase!=='solo'&&!st.key)st.key=recordStuck(st);
   if(ex.reading){
     if(n===1){const h=ex.hint(d);showPanel(1,`<div class="hlp-t">${h.t}</div>`,h.say);}
-    else if(n===2){const v=ex.visual(d);showPanel(2,`<div class="hlp-t">${v.cap}</div><div class="hlp-v">${v.html}</div>`);v.sayParts.forEach((s,i)=>setTimeout(()=>{if(S===st)say(s);},D(300+i*1000)));}
+    else if(n===2){const v=ex.visual(d);showPanel(2,`<div class="hlp-t">${v.cap}</div><div class="hlp-v">${v.html}</div>`);v.sayParts.forEach((s,i)=>O().later(D(300+i*1000),()=>{if(S===st)say(s);},'help'));}
     else if(n===3){const h=ex.whole(d);showPanel(3,`<div class="hlp-t">${h.t}</div>`,h.say);}
     else parents();
     arm();return;}
@@ -472,7 +472,7 @@ function teach(st){const ex=st.ex;if(!ex.teach)return false;const opts=shuffle(e
   const eq=st.d.l!=null&&st.d.op?E(eqFull(st.d)):'';const card=openOv(`<div class="hlp-h"><span class="hlp-f">${pet()}</span><h2>תַּסְבִּיר לִי, אֵיךְ עָשִׂיתָ?</h2></div>${eq?`<div class="hlp-q">${eq}</div>`:''}<div class="hlp-opts"></div>`,'hlp-tb');
   if(!card)return false;try{O().track&&O().track('pop',{p:'tb'});}catch(e){}xBtn(card,closeOv);const box=card.querySelector('.hlp-opts');DB().tday=today();persist();
   const done=pick_=>{const db=DB();db.tb.push({d:today(),type:st.d.type,ex:plain(ex.show?ex.show(st.d):''),pick:plain(pick_)});db.tb=db.tb.slice(-30);persist();
-    box.innerHTML=`<div class="hlp-thanks">אֵיזֶה הֶסְבֵּר יָפֶה!</div>`;card.querySelector('.hlp-aloud')&&card.querySelector('.hlp-aloud').remove();say('אֵיזֶה הֶסְבֵּר יָפֶה!');try{O().sfx.ok(3);}catch(e){}setTimeout(closeOv,D(1500));};
+    box.innerHTML=`<div class="hlp-thanks">אֵיזֶה הֶסְבֵּר יָפֶה!</div>`;card.querySelector('.hlp-aloud')&&card.querySelector('.hlp-aloud').remove();say('אֵיזֶה הֶסְבֵּר יָפֶה!');try{O().sfx.yes(3);}catch(e){}setTimeout(closeOv,D(1500));};
   opts.forEach(o=>box.appendChild(btn('chb tx hlp-opt',`<span>${o}</span>`,()=>done(o))));
   card.appendChild(btn('hlp-aloud','🗣️ <span>אָמַרְתִּי בְּקוֹל</span>',()=>done('אמר בקול')));
   say('תַּסְבִּיר לִי, אֵיךְ עָשִׂיתָ?');return true;}

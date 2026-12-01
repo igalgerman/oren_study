@@ -194,6 +194,15 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
     ok('a tap on the phone reaches the laptop (synced)', r.syn > 0, JSON.stringify(r));
     ok('the laptop does not speak because of a tap on the phone', !r.said, JSON.stringify(r));
     ok('the laptop does not stop its own speech or change screen because of a tap on the phone', !r.cancels && r.home && !r.kid.length, JSON.stringify(r)); }
+  // ---------- #1451: a change from another device redraws home, silently, with no console error (O.quiet was called but did not exist) ----------
+  { const ce = []; const lis = m => { if (m.type() === 'error') ce.push(m.text()); }; A.on('console', lis);
+    const r = await A.evaluate(async () => { const O = window.OREN; O.showMap(); await new Promise(r => setTimeout(r, 300));
+      const mk = document.createElement('i'); mk.id = 'mk1451'; document.querySelector('#sHome').appendChild(mk); window.__cancels = 0; const s0 = window.__autoSaid || 0;
+      O.emit('synced'); await new Promise(r => setTimeout(r, 400));
+      return { redrawn: !document.getElementById('mk1451'), home: !document.querySelector('#sHome').hidden, cancels: window.__cancels, said: (window.__autoSaid || 0) > s0, fn: typeof O.quiet }; });
+    A.off('console', lis);
+    ok('#1451 a synced event on home redraws it (no console error)', r.redrawn && r.home && r.fn === 'function' && !ce.some(t => /quiet/.test(t)), JSON.stringify(r) + ce.join('|'));
+    ok('#1451 the redraw is silent: no cut of the voice, no new line spoken', !r.cancels && !r.said, JSON.stringify(r)); }
   // ---------- #746: the same, with a mission done on the phone, while the laptop is on a mission screen (not home) ----------
   await A.evaluate(id => { window.__fast = true; window.TAL_step(window.TAL.S().daily.t.indexOf(id)); }, ids.e); await sleep(600);
   await A.evaluate(() => { window.__fast = false; window.__kidUI = []; window.__cancels = 0; window.__scr = document.querySelector('.screen:not([hidden])') && document.querySelector('.screen:not([hidden])').id; window.__syn = 0; });

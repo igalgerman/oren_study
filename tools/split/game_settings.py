@@ -3,7 +3,8 @@
 Checked (booleans and enum words only, a secret value is never read or printed): required check `tests`, no force push, no deletion,
 the rule holds for admins, auto-merge + squash allowed, head branches deleted after merge, Issues off, interaction limit,
 fork PR workflows need approval. `--check` prints OK/DIFF per line and exits 1 on any difference (or unreadable answer).
-`--apply` is run by the OWNER (GitHub settings are his): it asks to type the GAME repo name and nothing starts by itself."""
+`--apply` is run by the OWNER (GitHub settings are his): it asks to type the GAME repo name and nothing starts by itself.
+Order (#1370): branch protection with the required check first; auto-merge is turned on last and only if that call succeeded."""
 import argparse, json, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -71,11 +72,11 @@ def apply_commands(repo):
     prot = {"required_status_checks": {"strict": False, "contexts": ["tests"]}, "enforce_admins": True,
             "required_pull_request_reviews": None, "restrictions": None, "allow_force_pushes": False, "allow_deletions": False}
     return [
-        (["gh", "api", "-X", "PATCH", f"repos/{repo}", "-F", "has_issues=false", "-F", "allow_auto_merge=true", "-F", "allow_squash_merge=true",
-          "-F", "delete_branch_on_merge=true"], None),
-        (["gh", "api", "-X", "PUT", f"repos/{repo}/branches/main/protection", "--input", "-"], json.dumps(prot)),
+        (["gh", "api", "-X", "PUT", f"repos/{repo}/branches/main/protection", "--input", "-"], json.dumps(prot)),   # FIRST (#1370, #796 note of 29 Nov)
+        (["gh", "api", "-X", "PATCH", f"repos/{repo}", "-F", "has_issues=false", "-F", "allow_squash_merge=true", "-F", "delete_branch_on_merge=true"], None),
         (["gh", "api", "-X", "PUT", f"repos/{repo}/interaction-limits", "-f", "limit=collaborators_only", "-f", "expiry=six_months"], None),
         (["gh", "api", "-X", "PUT", f"repos/{repo}/actions/permissions/fork-pr-contributor-approval", "-f", "approval_policy=all_external_contributors"], None),
+        (["gh", "api", "-X", "PATCH", f"repos/{repo}", "-F", "allow_auto_merge=true"], None),                          # LAST, only after protection succeeded
     ]
 
 def run_cmd(cmd, body=None):
@@ -95,9 +96,12 @@ def apply(game=GAME, ask=input, out=print):
     for c, _ in cmds: out("  " + " ".join(c))
     if (ask(f"Type the repo name ({game}) to apply: ") or "").strip() != game:
         out("not confirmed, nothing changed"); return 2
-    fails = 0
+    fails, protected = 0, None
     for c, body in cmds:
+        if "allow_auto_merge=true" in c and not protected:         # #1370: auto-merge on only when the protection call succeeded
+            fails += 1; out("auto-merge not turned on: the branch protection call did not succeed (needs `main` to exist; run the first import)"); continue
         rc, o = EXEC(c, body)
+        if "branches/main/protection" in " ".join(c): protected = rc == 0
         if rc: fails += 1; out(f"FAILED rc {rc}: {c[3] if len(c) > 3 else c[0]} (no output shown)")
     out(f"applied with {fails} failure(s); run --check to verify")
     return 1 if fails else 0

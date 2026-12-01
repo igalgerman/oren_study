@@ -8,12 +8,16 @@ const srv=http.createServer(async(q,r)=>{const m=/^\/api\/save\/([a-f0-9]{32})$/
   if(q.url==='/api/diag'&&q.method==='POST'){let b='';q.on('data',c=>b+=c);q.on('end',()=>{DIAGS.push(JSON.parse(b));r.end('{"ok":true}');});return;}
   const f=path.join(PUB,q.url==='/'?'index.html':q.url.split('?')[0].split('#')[0]);if(fs.existsSync(f)){r.end(fs.readFileSync(f));}else{r.writeHead(404);r.end();}}).listen(0);const BASE=()=>'http://localhost:'+srv.address().port;
 const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''));
+// #1424: an injected setT must use the page clock (tests/mute.js starts it at 10:00), never node's real clock: the mix gave a ~7 h gap at night (#1492)
+{const bad=fs.readFileSync(__filename,'utf8').split('\n').filter(l=>new RegExp('setT\\s*=\\s*\\(?\\s*Date'+'\\.now').test(l));ok('every injected setT uses the page clock, not node Date.now()',!bad.length,bad.map(l=>l.trim().slice(0,80)).join(' | '));}
 const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcdef';
 (async()=>{const b=await chromium.launch();const init=()=>{window.__fast=true;window.__famGap=0;window.__famVerify=1e9;};
  const A=await (await b.newContext({viewport:{width:1366,height:768}})).newPage();await A.addInitScript(init);const errs=[];A.on('pageerror',e=>errs.push('A '+e.message));
  await A.goto(BASE()+'/');await A.waitForFunction(()=>window.OREN&&window.OREN.family,null,{timeout:20000});await sleep(500);
  const fid=await A.evaluate(()=>window.OREN.family);ok('device A uses the one fixed family save',fid===FIX,fid);ok('saved to server',KV.has(fid));
  await A.evaluate(()=>{const O=window.OREN,T=window.TAL;O.save.story.intro=1;O.save.gems=33;O.save.s['add-0-0']=3;T.S().prof={an:'owl',col:'#4fae4f',love:'music'};O.persist();});await sleep(2500);
+ // #1424: wait until no device uploads any more (no PUT for 2.5 s): two uploads that start together both read the old family copy and the older lands last (last write wins; the page's own re-check famVerify is off in tests)
+ const quiet=async()=>{let p=puts,t=Date.now();for(let i=0;i<200&&Date.now()-t<2500;i++){await sleep(100);if(puts!==p){p=puts;t=Date.now();}}};
  // device B (parent's phone, empty storage) just opens the site
  const B=await (await b.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true})).newPage();await B.addInitScript(init);B.on('pageerror',e=>errs.push('B '+e.message));
  await B.goto(BASE()+'/');await B.waitForFunction(()=>window.OREN&&window.OREN.family&&window.OREN.save.gems===33,null,{timeout:20000}).catch(()=>{});await sleep(300);
@@ -22,7 +26,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
  // parent on B: set password + time limit
  await L.noCoach(B);await B.evaluate(()=>window.OREN.showMap());await sleep(300);await B.click('#sHome .parbtn');await B.fill('#pw1','abcd');await B.fill('#pw2','abcd');await B.keyboard.press('Enter');await sleep(300);
  await B.evaluate(()=>window.TAL.parentPanel('set'));await sleep(200);{const t=await B.textContent('#sPar');ok('no family code or link in settings',!t.includes('#f=')&&!t.includes('מכשירים נוספים'));}
- await B.evaluate(()=>{window.TAL.parentPanel('time');});await sleep(200);await B.evaluate(()=>document.querySelectorAll('#sPar details').forEach(d=>d.open=true));await B.locator('#sPar .psec',{hasText:'הגבלה קבועה'}).locator('.pchip',{hasText:/^45$/}).click();await sleep(2500);
+ await B.evaluate(()=>{window.TAL.parentPanel('time');});await sleep(200);await B.evaluate(()=>document.querySelectorAll('#sPar details').forEach(d=>d.open=true));await B.locator('#sPar .psec',{hasText:'הגבלה קבועה'}).locator('.pchip',{hasText:/^45$/}).click();await sleep(2500);await quiet();
  // meanwhile A keeps playing (newer saves)
  await A.evaluate(()=>{const O=window.OREN;O.save.gems=40;O.persist();});await sleep(2500);
  await A.evaluate(()=>window.OREN.famPull());await sleep(800);
@@ -44,9 +48,9 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
   ok('#683 delete removes the words from the family copy',!kvAfter.includes(W1)&&!kvAfter.includes(W2),kvAfter.includes(W1)?'still there':'');
   ok('#683 delete reaches device A by the pull alone (its save and its browser storage)',await A.evaluate(([a,c])=>!window.TAL.S().set.words&&!localStorage.getItem('oren4-v1').includes(a)&&!localStorage.getItem('oren4-v1').includes(c),[W1,W2]));}
  // #683: the other merge path: A uploads its play, the upload first merges the family copy (a delete made meanwhile) and must clear A's browser storage too
- {const W3='זיקוקונית',kv=()=>JSON.parse(KV.get(fid));let o=kv();o.set=Object.assign({},o.set,{words:{p:W3}});o.setT=Date.now();KV.set(fid,JSON.stringify(o));
+ {const W3='זיקוקונית',kv=()=>JSON.parse(KV.get(fid));await quiet();let o=kv();o.set=Object.assign({},o.set,{words:{p:W3}});o.setT=await A.evaluate(()=>Date.now());/* the page clock (tests/mute.js starts it at 10:00), not the node clock */KV.set(fid,JSON.stringify(o));
   await A.evaluate(()=>window.OREN.famPull());await A.evaluate(()=>localStorage.setItem('oren4-v1',JSON.stringify(window.OREN.save)));const had=await A.evaluate(w=>(localStorage.getItem('oren4-v1')||'').includes(w),W3);
-  o=kv();delete o.set.words;o.setT=Date.now()+60000;KV.set(fid,JSON.stringify(o));
+  o=kv();delete o.set.words;o.setT=(await A.evaluate(()=>Date.now()))+60000;KV.set(fid,JSON.stringify(o));
   await A.evaluate(()=>{const O=window.OREN;O.save.gems=41;O.persist();});for(let i=0;i<80&&kv().gems!==41;i++)await sleep(100);
   ok('#683 a delete merged by A own upload also leaves A browser storage without the words',had&&kv().gems===41&&await A.evaluate(w=>!window.TAL.S().set.words&&!(localStorage.getItem('oren4-v1')||'').includes(w),W3),'had='+had);}
  // #41: play time reaches the parent's phone after ONE 15 s tick (not only every 60 s)
@@ -109,8 +113,6 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
  ok('migration happens once (old id forgotten)',await C.evaluate(()=>localStorage.getItem('oren4-family'))===FIX&&puts-p0<=2);
  ok('writes stay modest',puts<40,String(puts));ok('no errors',!errs.length,errs.join('|'));
 
- // #1424: wait until no device uploads any more (no PUT for 2.5 s): two uploads that start together both read the old family copy and the older lands last (last write wins)
- const quiet=async()=>{let p=puts,t=Date.now();for(let i=0;i<200&&Date.now()-t<2500;i++){await sleep(100);if(puts!==p){p=puts;t=Date.now();}}};
  // #1408: defaults added to save.set are not an edit: no new setT, so a parent setting made meanwhile is never overtaken
  {const mk=async(vp)=>{const pg=await (await b.newContext({viewport:vp})).newPage();await pg.addInitScript(init);pg.on('pageerror',e=>errs.push('X '+e.message));return pg;};
   const kv=()=>JSON.parse(KV.get(fid));const stT=pg=>pg.evaluate(()=>+window.OREN.save.setT||0);
@@ -135,7 +137,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
   const lims=[await E.evaluate(()=>window.TAL.S().set.lim.daily),await B.evaluate(()=>window.TAL.S().set.lim.daily),kv().set.lim.daily];
   ok('#1408 parent limit set right after a device loaded reaches it, stays on B and is in the family copy',lims.every(x=>x===37),JSON.stringify(lims));
   // 3: a set taken from the family copy that lacks default keys: persist keeps its setT
-  {const o=kv();const sset=JSON.parse(JSON.stringify(o.set));delete sset.offA;delete sset.offW;delete sset.grad;sset.lim={daily:41};o.set=sset;o.setT=Date.now()+90000;KV.set(fid,JSON.stringify(o));
+  {const o=kv();const sset=JSON.parse(JSON.stringify(o.set));delete sset.offA;delete sset.offW;delete sset.grad;sset.lim={daily:41};o.set=sset;o.setT=(await E.evaluate(()=>Date.now()))+90000;KV.set(fid,JSON.stringify(o));
    await E.evaluate(()=>window.OREN.famPull());await sleep(500);await E.evaluate(()=>{window.TAL.S().set.offA=window.TAL.S().set.offA||{};window.TAL.S().set.grad=window.TAL.S().set.grad||{on:0,every:2,base:0,extra:0,order:null,seen:0};window.OREN.persist();});
    ok('#1408 after taking a newer set that lacks defaults, persist keeps the family setT',await stT(E)===o.setT,await stT(E)+' vs '+o.setT);}
   // 4: a real edit made before the first successful pull (offline start) still bumps setT and reaches the other device

@@ -19,9 +19,13 @@ burn_b0_dt_squared = false      # #1256: true = old floor-branch base burn (gaps
 governor_inputs_fix = true       # #1220: false = the old governor inputs (weighted fit, remote-only busy, stale file -> remote_lanes, no ai_ready.json)
 burn_fit_min_points = 3         # #988: week-% the week must move after the reset before burn_fit fits (priors until then)
 freeze_usage_sample = true     # #1269: while frozen the watchdog adds a usage sample every 10 min (false = off)
-governor_floor = 1              # #1134/#1260: while work is ready the lane count never ends below this by day (last step); 0 at night 23-07 Israel when over the weekly budget (governor_night_zero = false turns that off); the week hard stops still apply
+governor_floor = 1              # #1134/#1516: while work is ready the lane count never ends below this, day and night; 0 only as the pace brake (more than 7 points ahead, 1 h at most, pace.py) or at the safety stop
 governor_week_stop = 97         # #698 owner 28 Nov: week at/above this %: no new run (runs in flight finish) until the weekly reset
 ai_governor = true              # #1137 break-glass: false = no AI overlay on the lane plan (the core plan + your --lanes-mode override alone)
+usage_pace_daily = 14           # #1337: THE daily pace target, points of the weekly meter per day, cumulative over the week; a pace, not a ceiling (ahead: fewer lanes, far ahead: only P0/express/main-red start, behind: speeds up again). 0 = off
+usage_pace_far = 7              # #1337: points ahead of the target = far ahead (half a day)
+usage_pace_limit = 100          # #1337: owner alert when the week is on course to end at/above this %
+usage_review = true             # #1483: weekly usage review by ONE Opus-medium cloud agent (usage_review.py), first run usage_review_first (2026-12-03), every usage_review_every_days (7) at usage_review_hour (9); false = off
 usage_report = true             # #1333: one daily usage line (week points vs 14, per busy hour, control share, start-up prompt, local per point); report only, false = off
 game_share = 50                # #1228: normal lanes about this % game work (labels core/game), the rest infra; soft, an empty side gives its slot away; P0/express first, not counted
 queue_split = true             # #1228: false = the old order (tier, bugs, priority, age)
@@ -82,14 +86,19 @@ handoff_overdue_idle_s = 20     # #1213: over the limit 30+ min (handoff_alarm_m
 handoff_owner_facing = ["inspector", "inbox"]   # #1213: the owner gets ONE Telegram line before one of these restarts fresh (over the limit 30+ min)
 handoff_hard_tokens = 250000    # #1262: at this size the refresh is forced at the next turn end (busy guesses and owner quiet do not hold it; the handoff is saved first)
 handoff_overdue_force = true    # #1262: false = turns the forcing back (over 30 min / hard size then wait for the busy and quiet checks again)
+handoff_hard_min_gap_min = 20   # #1383: over the hard size handoff_every_h does not hold the refresh; only this short gap since the last refresh does (no loop)
+handoff_hard_alarm_min = 45     # #1383: over the hard size and still not refreshed after this long = ONE alarm naming the role and the reason (a busy role got one HANDOFF NOW first)
 handoff_owner_quiet_min = 20    # #924: the owner wrote nothing to the session for this long
 handoff_every_h = 4             # #924: at most one refresh per role per this many hours
+handoff_request_min_tokens = 120000   # #1482: a usage alarm never refreshes a session smaller than this many tokens (0 = no minimum)
 inspector_handoff = "C:/work/Oren_study/INSPECTOR_HANDOFF.md"   # #219: the nightly run refreshes its UPDATE section
 pregen = false   # #325: voice pregen runs in GitHub Actions after each deploy (deploy_in_ci); the PC never starts it
 deploy_in_ci = true             # #192: deploy + voice pregen run in GitHub Actions (.github/workflows/deploy.yml); false = the runner deploys from the PC with .env
 code_mode_every = 3             # Code Mode trial (owner 26 Nov): issues # divisible by 3 run Claude with CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1; 0 = off
 ai_model = "haiku"              # #171: model for the dashboard AI assessment (hourly, watchdog); "" = off
 
+live_tries = 3                  # #1343: the post-deploy live check that could not run is tried again by itself this many times
+live_retry_s = 120              # ... waiting this many seconds between tries; still not run -> the issue stays open + one alarm to the orchestrator
 ci_merge = true                 # #74: merge on a green PR "tests" check (gh pr merge --squash) instead of the local full suite; false = old integrate.sh
 ci_timeout_minutes = 60
 
@@ -100,6 +109,7 @@ github_app_installation_id = 186191764
 github_app_key = "C:/Users/97254/.oren/app.pem"
 
 alert_repeat_minutes = 180      # #844: the same watchdog alarm (rule + subject) at most once per this many minutes; the next one carries a count
+alarm_digest_h = 3              # #1334: non-urgent alarms to the orchestrator in ONE message per this many hours (0 = off, each at once); P0, main red, owner answers, STUCK, WAITING stay instant
 gh_cache_alert_minutes = 10        # #1098: gh-cache failing is told only after this many minutes of failure (or backoff 8 min); recovered only after that
 
 # #710 usage alarms (usage_alarms.py): each rule fires at most once per usage_alarm_every_h hours
@@ -137,6 +147,17 @@ control_subagent_model = "sonnet"
 
 # #955 usage per entity: true = a control session is also found by its session id (.runs/control_sessions.json history) and meta lines are skipped; false = the old attribution only.
 usage_attribution = true
+
+# #1460 API credit review lane: ONE read-only Opus reviewer through the Agent SDK with the API key, until the credit is used up; no governor pacing.
+# Used up -> reviews go back to the plan by themselves; a later grant starts it again. Key file: %USERPROFILE%\.oren\anthropic_key (OREN_API_KEY_FILE), the same as #1352.
+# Its own table and module (tools/runner/credit_review.py): [api_credit] below is #1352's background jobs (direct API, no tools), a separate switch.
+[credit_review]
+enabled = false                    # owner switch; stays false until the owner has switched auto-reload off in the Anthropic console
+autoreload_off_confirmed = false   # owner's word that auto-reload is off; the lane never starts without it
+max_budget_usd = 3.0               # per review run (the SDK stops the run at this cost; an unfinished run goes back to the plan)
+max_turns = 60
+retry_minutes = 60                 # after "credit used up" one new try per this many minutes (a later grant starts the lane again)
+timeout_s = 3600
 
 # #1128 model + effort of each control session. EVERY restart path reads this when it starts one (recover.start_control: watchdog refresh,
 # closed or finished tab, recover.cmd, orchestrator.cmd). effort "" = no --effort flag (the session default). A change is logged in .runs/handoff.log.

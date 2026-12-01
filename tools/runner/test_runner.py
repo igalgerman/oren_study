@@ -1193,17 +1193,17 @@ for _f in ("usage.json", "governor.json", "stats.jsonl", "usage_hist.jsonl"): (r
 # #1134: the last step of the governor: ready work -> never under the floor (1 by day, #1260), also after the owner override and the AI overlay; a stop stays a stop
 assert r.GOV["floor"] == 1
 assert r.floor_clamp({"lanes": 0, "stop": False, "why": "w"}, 63) == {"lanes": 1, "stop": False, "rule": "floor 1 (ready work)", "why": "floor 1 (ready work): 0 -> 1 lanes; w"}
-# #1260: floor 1 by day; 0 between 23:00 and 07:00 Israel only when over the weekly budget (need <= 0); not with budget left; switch: night_zero
+# #1516: the floor is 1 day AND night (the night floor 0 of #1260 is gone), over the week budget too
 _day, _night = 1800000000, 1795901332.38       # 10:00 and 23:28 Israel
-assert r.floor_now(r.GOV, -1, _day) == 1 and r.floor_now(r.GOV, -1, _night) == 0 and r.floor_now(r.GOV, 0, _night) == 0
+assert r.floor_now(r.GOV, -1, _day) == 1 and r.floor_now(r.GOV, -1, _night) == 1 and r.floor_now(r.GOV, 0, _night) == 1
 assert r.floor_now(r.GOV, 2, _night) == 1 and r.floor_now(r.GOV, None, _night) == 1 and r.floor_now(r.GOV, -1) == 1
-assert r.floor_now({**r.GOV, "night_zero": False}, -1, _night) == 1
-for _h, _z in ((22, 1), (23, 0), (0, 0), (6, 0), (7, 1)):
-    assert r.floor_now(r.GOV, -1, 1800000000 + (_h - 10) * 3600) == _z, _h
-assert r.floor_clamp({"lanes": 0, "stop": False, "why": "w", "need": -1, "now": _night}, 63)["lanes"] == 0      # night, over budget: may be 0
+for _h in (22, 23, 0, 6, 7):
+    assert r.floor_now(r.GOV, -1, 1800000000 + (_h - 10) * 3600) == 1, _h
+assert r.floor_clamp({"lanes": 0, "stop": False, "why": "w", "need": -1, "now": _night}, 63)["lanes"] == 1      # night, over budget: still 1
 assert r.floor_clamp({"lanes": 0, "stop": False, "why": "w", "need": -1, "now": _day}, 63)["lanes"] == 1        # day: 1
 assert r.floor_clamp({"lanes": 0, "stop": False, "why": "w", "need": 3, "now": _night}, 63)["lanes"] == 1       # night with budget left: 1
-_gn = r.governor(_ux(93, 80), [], _night, _G, busy=3, ready=9); assert _gn["need"] < 0 and _gn["lanes"] == 0 and not _gn["stop"], _gn
+_pb = {"lanes": 0, "stop": False, "why": "w", "pace_brake": True}; assert r.floor_clamp(_pb, 63) == _pb           # the pace brake is the one 0 the floor keeps
+_gn = r.governor(_ux(93, 80), [], _night, _G, busy=3, ready=9); assert _gn["need"] < 0 and _gn["lanes"] == 1 and not _gn["stop"], _gn
 _gd = r.governor(_ux(93, 80), [], _day, _G, busy=3, ready=9); assert _gd["lanes"] == 1, _gd
 for _lanes, _stop, _ready in ((5, False, 63), (0, True, 63), (0, False, 0), (0, False, None)):
     _in = {"lanes": _lanes, "stop": _stop, "why": "w"}; assert r.floor_clamp(_in, _ready) == _in, (_lanes, _stop, _ready)
@@ -1230,13 +1230,13 @@ _rnow = 1795901332.38
 _ru = {"five_h_pct": 11, "five_h_reset": "2026-11-29T00:30:00.000Z", "week_pct": 9, "week_reset": "2026-12-05T15:00:00.000Z",
        "buckets": [{"kind": "five_hour", "pct": 11, "reset": "2026-11-29T00:30:00.000Z"}, {"kind": "seven_day", "pct": 9, "reset": "2026-12-05T15:00:00.000Z"}],
        "at": "2026-11-28T21:28:00.000Z"}
-_rn = r.governor(_ru, _rp[:-1], _rnow, prev=0, busy=1, ready=95)      # #1260: that very night (23:28 Israel, over the week budget): 0 lanes is allowed again
-assert _rn["n_lo"] == 0 and _rn["lanes"] == 0 and not _rn["stop"] and _rn["rule"].startswith("night floor 0"), _rn
-_rg = r.governor(_ru, _rp[:-1], _rnow, {"night_zero": False}, prev=0, busy=1, ready=95)     # the switch off: the day floor 1 at night too
+_rn = r.governor(_ru, _rp[:-1], _rnow, prev=0, busy=1, ready=95)      # #1516: that very night (23:28 Israel, over the week budget): the floor is 1, no night 0
+assert _rn["n_lo"] == 1 and _rn["lanes"] == 1 and not _rn["stop"], _rn
+_rg = r.governor(_ru, _rp[:-1], _rnow, prev=0, busy=1, ready=95)     # the switch off: the day floor 1 at night too
 assert _rg["fit"] and 1.3 < _rg["b0"] < 1.55 and _rg["need"] < 0, _rg            # #1256: the base burn = the measured history (week 1% -> 9% in 5.6 h = 1.42%/h; the old dt^2 weighting said ~0.8), above the week budget
 assert _rg["n_lo"] == 1 and _rg["lanes"] == 1 and not _rg["stop"], _rg           # the core itself: floor 1 while work is ready (was n_lo 0 -> 0 lanes)
 assert "need 0.0%/h" not in _rg["why"] and "base burn" in _rg["why"], _rg["why"]   # a negative need is said as what it is
-assert r.governor(_ru, _rp[:-1], _rnow, prev=0, busy=1, ready=95, g={"night_zero": False},
+assert r.governor(_ru, _rp[:-1], _rnow, prev=0, busy=1, ready=95,
                   wins=[{"done": True, "eff": 2.0, "lanes": 1}, {"done": True, "eff": 1.0, "lanes": 3}])["lanes"] == 1   # the efficiency hold never goes under the floor
 _ra, _ = _AG.apply_ai(_rg, {"lanes": 0, "mode": "hold", "at": _rnow - 60, "raise": [{"issue": 7, "model": "opus"}]}, _rnow)
 assert _ra["lanes"] == 1, _ra                                                      # the AI's 0 is refused: N_lo is 1
@@ -1485,6 +1485,21 @@ try:
     _res = r.process_locked({"number": 7, "labels": ["pack"]}, "remote")
     assert "agent" in _did and _wh[-1] == "local", (_res, _did, _wh)       # ran in the local lane (agent stub then stops it)
     assert any(c[0] == "gh" and "comment" in c and any("locally" in str(x) for x in c) for c in _did if isinstance(c, tuple))
+    # #1343: the wait ended because GitHub closed the issue at merge (`Fixes #n`): the Ended branch runs the LIVE gate (merged) or skips it (not merged)
+    _fin = []; _sv1343 = {k: getattr(r, k) for k in ("find_pr_merged", "finish_issue", "live_proof_retry", "log_runner_fix", "deploy_text", "merged_proof")}
+    def _ended(*a, **k): raise r.Ended("CI merge")
+    r.agent = _ended; r.log_runner_fix = lambda *a, **k: None; r.deploy_text = lambda log: "deploy runs in GitHub Actions"; r.merged_proof = lambda n: ""
+    r.live_proof_retry = lambda: (None, "LIVE check could not run (2026-12-01): rc 2")
+    r.finish_issue = lambda n, text, live=None: _fin.append((n, text, live)) and False
+    try:
+        r.find_pr_merged = lambda n: True
+        _res = r.process_locked({"number": 7, "labels": ["pack"]}, "remote")
+        assert _res.startswith("DONE closed or merged elsewhere") and len(_fin) == 1 and _fin[0][0] == 7 and _fin[0][2][0] is None and "Merged to" in _fin[0][1], (_res, _fin)
+        _fin.clear(); r.find_pr_merged = lambda n: False
+        _res = r.process_locked({"number": 7, "labels": ["pack"]}, "remote")
+        assert _res.startswith("DONE closed or merged elsewhere") and _fin == [], (_res, _fin)   # closed by hand, no merge: no gate
+    finally:
+        for k, v in _sv1343.items(): setattr(r, k, v)
 finally:
     for k, v in _saved.items(): setattr(r, k, v)
     r.remote.start = _saved_remote
@@ -1742,14 +1757,14 @@ for _p in (r.review_prompt(7, 9), r.remote_review_prompt(7, 9)):                
     assert "#453" not in _p and "Refs #" not in _p and "`later`" not in _p and "live check" not in _p, _p
 assert not hasattr(r, "live_hint") and not hasattr(r, "live_rule")
 assert r.remote.fixes("Fixes #7", 7) and not r.remote.fixes("Fixes #70", 7)
-_saved = {k: getattr(r, k) for k in ("gh",)}
+_saved = {k: getattr(r, k) for k in ("gh", "tell_orchestrator")}
 try:                                                                                   # the DONE step with a fake gh: always closes
     _calls = []
-    def _lab(names, comments=()):
+    def _lab(names, comments=(), state="OPEN"):
         _calls.clear()
         def g(*a, **k):
             _calls.append(a)
-            if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": x} for x in names], "comments": [{"body": c} for c in comments]})
+            if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": x} for x in names], "comments": [{"body": c} for c in comments], "state": state})
             return 0, ""
         return g
     closes = lambda: ("issue", "close", "7", "--comment", "Merged.") in _calls
@@ -1761,16 +1776,44 @@ try:                                                                            
     # automatic proof: ok -> LIVE line goes into the close comment; none (could not run) -> closes with the 'not checked' line; failed -> open + back to a worker
     r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: smoke ok")) is True
     assert ("issue", "close", "7", "--comment", "Merged.\nLIVE: smoke ok") in _calls, _calls
-    r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(None, "LIVE: not checked: no network")) is True
+    # #1343: 'LIVE: not checked' no longer closes a game issue: it stays open, one alarm to the orchestrator (never the owner), docs/tooling still exempt
+    _told1343 = []; r.tell_orchestrator = _told1343.append
+    r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(None, "LIVE check could not run (2026-12-01): no network")) is False
+    assert not any(a[:2] == ("issue", "close") for a in _calls) and any("needs-orchestrator" in a for a in _calls) and len(_told1343) == 1 and "#7" in _told1343[0], (_calls, _told1343)
+    r.gh = _lab(["tooling"]); assert r.finish_issue(7, "Merged.", live=(None, "x")) is True and closes(), _calls
+    r.gh = _lab(["pack"], ["LIVE: not checked (2026-11-30): the automatic check could not run"]); assert r.finish_issue(7, "Merged.") is False   # an old 'not checked' line is no proof
+    assert not r.has_live_line(["LIVE: not checked (2026-11-30)"]) and r.has_live_line(["LIVE: production smoke ok"])
+    # unavailable check retries, then alarms: proof() None twice then ok -> ok, no alarm; None every time -> None after `tries`
+    _seq = iter([(None, "a"), (None, "b"), (True, "LIVE: ok")]); _slept = []
+    assert r.live_proof_retry(lambda: next(_seq), tries=3, wait=5, sleep=_slept.append) == (True, "LIVE: ok") and _slept == [5, 5], _slept
+    _slept.clear(); _cnt = []
+    assert r.live_proof_retry(lambda: (_cnt.append(1), (None, "z"))[1], tries=3, wait=5, sleep=_slept.append) == (None, "z") and len(_cnt) == 3 and _slept == [5, 5]
+    _cnt.clear(); assert r.live_proof_retry(lambda: (_cnt.append(1), (False, "f"))[1], tries=3, wait=5, sleep=lambda s: None) == (False, "f") and len(_cnt) == 1   # a real failure is not retried here
+    assert not r.has_live_line(["LIVE: Not checked (2026-11-30)"])                  # case-insensitive
+    # #1343: GitHub already closed the issue at merge (`Fixes #n`): no proof -> reopened first, then blocked + needs-orchestrator + ONE alarm
+    _told1343.clear(); r.gh = _lab(["pack"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(None, "LIVE check could not run (2026-12-01): rc 2")) is False
+    _ix = lambda pred: next(i for i, a in enumerate(_calls) if pred(a))
+    _re = _ix(lambda a: a[:3] == ("issue", "reopen", "7"))
+    assert _re < _ix(lambda a: a[:2] == ("issue", "comment")) and _re < _ix(lambda a: "needs-orchestrator" in a), _calls
+    assert any("blocked" in a and "needs-orchestrator" in a for a in _calls) and len(_told1343) == 1 and not any(a[:2] == ("issue", "close") for a in _calls), (_calls, _told1343)
+    r.gh = _lab(["pack"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
+    assert _calls[1][:3] == ("issue", "reopen", "7") and any("ready-for-agent" in a for a in _calls), _calls
+    # closed + True proof -> the LIVE line is posted as a comment (no reopen, no close); closed + exempt or an existing LIVE line -> nothing to do
+    r.gh = _lab(["pack"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: smoke ok")) is True
+    assert ("issue", "comment", "7", "--body", "Merged.\nLIVE: smoke ok") in _calls and not any(a[1] in ("reopen", "close") for a in _calls), _calls
+    r.gh = _lab(["tooling"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(None, "x")) is True and _calls == [_calls[0]], _calls
+    r.gh = _lab(["pack"], ["LIVE: kid screen seen 2026-12-01"], state="CLOSED"); assert r.finish_issue(7, "Merged.") is True and len(_calls) == 1, _calls
     r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
     assert not any(a[:2] == ("issue", "close") for a in _calls) and any("ready-for-agent" in a for a in _calls), _calls
     assert r.has_live_line(["a", "LIVE: x"]) and not r.has_live_line(["live: x", "LIVE:"])
 finally:
     for k, v in _saved.items(): setattr(r, k, v)
 _src = open(r.__file__, encoding="utf-8").read()
-assert 'finish_issue(n, f"Merged to' in _src and 'gh("issue", "close", str(n), "--comment", f"Merged to' not in _src and "live=live_proof()" in _src   # the run's DONE step uses it
+assert 'finish_issue(n, f"Merged to' in _src and 'gh("issue", "close", str(n), "--comment", f"Merged to' not in _src and "live=live_proof_retry()" in _src   # the run's DONE step uses it
 _i = _src.index('finish_issue(n, f"Merged to')
 assert _src.rindex("deploy_main(log)", 0, _i) < _i                                     # closes only after the merge + deploy step
+_e = _src.index("    except Ended as e:", _i); _e2 = _src.index("    except Parked", _e)   # #1343: the Ended (GitHub closed it at merge) path runs the same gate
+assert "if find_pr_merged(n):" in _src[_e:_e2] and "finish_issue(n, " in _src[_e:_e2] and "live=live_proof_retry()" in _src[_e:_e2], _src[_e:_e2]
 print("ok #652 close on merge + deploy, #744 only with a LIVE line")
 assert _pregen_popens == [], _pregen_popens          # #325: no test path launched the real pregen.js
 print("ok #325 no real pregen under tests")
@@ -2339,3 +2382,196 @@ r.mark_pass(9101); r.FREE_AT_PASS = False                     # switch off = tod
 assert not r.off_lane(9101) and r.remote_busy([9101, 9102]) == 2
 r.FREE_AT_PASS = True; r.clear_pass(9101)
 print("ok #1219 free lane at PASS")
+
+# --- #1478: review savings: canary on Sonnet, lighter docs-only review (rule files excepted), polish PRs post no notes ---
+_d = lambda path: f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n+x\n"
+assert r.diff_files(_d("a/b.md") + _d("c.py")) == ["a/b.md", "c.py"] and r.diff_files("") == [] and r.diff_files(None) == []
+for _ok in (["docs/design/x.md"], ["README.md", "HOWTO.md"], ["docs/console/DESIGN.md", "GLOSSARY.md"]): assert r.docs_only(_ok), _ok
+for _no in ([], ["tools/a.py"], ["docs/a.md", "tools/a.py"], ["oren2/talents.js"],
+            ["CLAUDE.md"], ["FLOW.md"], ["docs/roles/EXECUTOR.md"], ["docs/agents/skills/implement-spec.md"], ["docs/agents/x.md", "docs/a.md"],
+            ["tools/runner/prompts/a.md"], ["docs/prompts/review.md"], ["ORCHESTRATOR.md"], ["docs/setup-secrets.he.md"],
+            [".claude/commands/go.md"], [".claude/skills/batch/SKILL.md"], [".claude/skills/owner-round/SKILL.md"],
+            ["tools/split/game_CLAUDE.md"], ["oren2/CLAUDE.md"], ["docs/a.md", ".claude/commands/go.md"]):
+    assert not r.docs_only(_no), _no                      # code, rule files (CLAUDE.md, *CLAUDE.md, FLOW.md, docs/roles, docs/agents, .claude/, prompts) and Tier R paths keep the full review
+assert not r.rule_file("docs/CLAUDE_notes.md") and r.rule_file(".claude\\commands\\go.md")   # the file NAME ends in CLAUDE.md; Windows paths too
+_docs, _code, _rule = _d("docs/design/x.md"), _d("tools/runner/runner.py"), _d("FLOW.md")
+_pl = lambda labels, diff, title="Fix x": r.review_plan(labels, title, diff)
+assert _pl(["canary", "express"], _d("tools/runner/.canary.md"))["model"] == "sonnet"                 # canary: the explicit exception to 'reviewer is Opus'
+assert _pl(["canary"], _code)["model"] == "sonnet" and _pl(["canary"], _code)["effort"] == "medium"
+assert _pl(["pack"], _docs)["model"] == "sonnet" and _pl(["pack"], _docs)["light"]                    # docs-only: lighter
+assert not _pl(["pack"], _rule)["light"] and _pl(["pack"], _rule)["model"] == "opus"                 # rule files keep the full Opus review
+assert r.review_plan(["effort:high"], "x", _code, None)["effort"] == "high" and r.review_plan([], "x", _code, "xhigh")["effort"] == "xhigh"
+assert _pl(["pack"], _code)["model"] == "opus" and not _pl(["pack"], _code)["light"]                 # code unchanged
+assert _pl(["core", "model:opus"], _d("oren2/talents.js"))["model"] == "opus"                        # game code unchanged
+assert _pl(["pack", "no-automerge"], _docs)["model"] == "opus" and _pl(["owner-merge"], _docs)["model"] == "opus"   # Tier R: unchanged
+assert _pl(["pack"], "")["model"] == "opus", "an unreadable diff is never light"
+assert _pl(["pack"], _docs + _d(".github/workflows/a.yml"))["model"] == "opus"
+assert _pl(["pack"], _code, "Polish backlog (pack)")["polish"] and not _pl(["pack"], _code)["polish"]
+assert "lighter review" in r.remote_review_prompt(7, 9, "", _pl(["pack"], _docs)) and "lighter review" not in r.remote_review_prompt(7, 9)
+assert "no new polish notes" in r.remote_review_prompt(7, 9, "", _pl([], _code, "Polish backlog (core)")) and "no new polish notes" not in r.remote_review_prompt(7, 9)
+assert r.remote_review_prompt(7, 9, "red1") .endswith("---") and r.remote_review_prompt(7, 9, "", None) == r.remote_review_prompt(7, 9)
+# the run loop takes the plan for every cloud review and never posts polish notes from a polish PR
+_proc2 = _src2 = Path(r.__file__).read_text(encoding="utf-8").split("def process_locked", 1)[1].split("def close_windows", 1)[0]
+assert _proc2.count("review_plan(") == 3 and "remote_review_prompt(n, pr, red, plan)" in _proc2 and "rereview_prompt(n, pr, reviewed[\"sha\"], new, plan)" in _proc2
+assert _proc2.count("post_polish(") == 3 and _proc2.count("not plan[\"polish\"]") >= 2, "polish PRs post no new polish notes"
+print("ok #1478 review plan")
+
+# --- #1465: a review on the API credit burns no plan usage: its run holds no lane; used up / key bad / off drop back by themselves; a later grant returns ---
+import credit_lane as _CL, json as _j, tempfile as _tf, os as _os
+_ck = _tf.mkdtemp(prefix="credit-lane-"); _runs = Path(_ck) / "runs"; _runs.mkdir()
+_key = Path(_ck) / "key"; _key.write_text("sk-test-not-real"); _os.environ["OREN_API_KEY_FILE"] = str(_key)
+_on = {"credit_review": {"enabled": True, "autoreload_off_confirmed": True, "retry_minutes": 60}}
+_NOW = 1_800_000_000.0; _alive = lambda pid: True
+def _lock(n, pid=4242): (_runs / "credit-review.lock").write_text(f"{pid}\n#{n} API review\n{_NOW:.0f}")
+def _clear(): [p.unlink() for p in _runs.glob("*") if p.is_file()]
+assert _CL.state(_on, _runs, _NOW, alive=_alive) == ("idle", None)                       # on, no review running
+_lock(7); assert _CL.state(_on, _runs, _NOW, alive=_alive) == ("reviewing", 7)
+assert _CL.reviewing(7, _on, _runs, _NOW, alive=_alive) and not _CL.reviewing(8, _on, _runs, _NOW, alive=_alive)        # only that issue holds no lane
+assert _CL.holder(_runs, alive=lambda p: False) is None, "a dead holder is no review"
+assert _CL.state({}, _runs, _NOW, alive=_alive)[0] == "off" and _CL.state({"credit_review": {**_on["credit_review"], "autoreload_off_confirmed": False}}, _runs, _NOW, alive=_alive)[0] == "off"
+assert not _CL.reviewing(7, {}, _runs, _NOW, alive=_alive), "lane off: the run counts as a plan lane"
+# credit used up: the lane marks it, the review runs on the plan; the run is a plan lane again; after retry_minutes the lane may try again (a later grant)
+(_runs / "credit_review.json").write_text(_j.dumps({"used_up_at": int(_NOW) - 60}))
+assert _CL.state(_on, _runs, _NOW, alive=_alive) == ("used up", None) and not _CL.reviewing(7, _on, _runs, _NOW, alive=_alive)
+assert _CL.reviewing(7, _on, _runs, _NOW + 3700, alive=_alive), "cool-down over: the lane tries again, a later grant frees the lane again"
+(_runs / "credit_review.json").write_text(_j.dumps({}))                                   # the lane cleared the mark after a good run
+assert _CL.reviewing(7, _on, _runs, _NOW, alive=_alive)
+# key expired / revoked / invalid: also back on the plan, until the key file changes
+assert _CL.state(_on, _runs, _NOW, today=__import__("datetime").date(2030, 1, 2), alive=_alive)[0] == "reviewing"
+_exp = {"credit_review": {**_on["credit_review"], "key_expires": "2030-01-01"}}
+assert _CL.state(_exp, _runs, _NOW, today=__import__("datetime").date(2030, 1, 1), alive=_alive)[0] == "reviewing", "the expiry day itself still works"
+assert _CL.state(_exp, _runs, _NOW, today=__import__("datetime").date(2030, 1, 2), alive=_alive) == ("key bad", None)
+(_runs / "credit_review.json").write_text(_j.dumps({"key_bad": _CL.key_mark()}))
+assert _CL.state(_on, _runs, _NOW, alive=_alive) == ("key bad", None) and not _CL.reviewing(7, _on, _runs, _NOW, alive=_alive)
+_key.write_text("sk-test-new-key-longer")                                                  # a new key file: the lane is back by itself
+assert _CL.reviewing(7, _on, _runs, _NOW, alive=_alive)
+# runner.off_lane: the run in API review holds no lane; remote_busy and the governor's models leave it out; the freed slot starts the next worker
+_saved = (r.CFG.get("credit_review"), r.RUNS)
+r.CFG["credit_review"] = _on["credit_review"]; r.RUNS = _runs; _clear()
+r.set_where(9201, "remote"); r.set_where(9202, "remote")
+_lock(9201, _os.getpid())
+assert r.off_lane(9201) and not r.off_lane(9202) and r.remote_busy([9201, 9202]) == 1
+_iss = [{"number": 9201, "labels": ["in-progress", "pack", "model:opus"]}, {"number": 9202, "labels": ["in-progress", "pack", "model:opus"]}]
+assert r.busy_models(_iss) == {"opus": 1}, "the burn fit and the plan usage never count the credit review"
+_free = [{"number": 9203, "labels": ["ready-for-agent", "pack"], "createdAt": "2026-01-01", "body": "## Acceptance\n- [ ] x"}]
+assert [i["number"] for i in r.select(_iss + _free, 2, 1, 0, 0, None, {9201})] == [9203], "the freed slot starts the next worker at once"
+assert r.select(_iss + _free, 2, 1, 0, 0, None, set()) == [], "without the credit review both lanes are plan lanes: no free slot"
+(_runs / "credit_review.json").write_text(_j.dumps({"used_up_at": int(time.time())}))      # credit used up in the middle: back to plan lanes, nothing to do for the owner
+assert not r.off_lane(9201) and r.remote_busy([9201, 9202]) == 2
+_clear(); assert not r.off_lane(9201), "review done (lock gone): a plan lane again"
+# the decision line and the one bottleneck line
+_info = _CL.sample(r.CFG, _runs, _NOW); assert _info["state"] == "idle" and _info["busy_share"] == 0.0
+_lock(9201, _os.getpid())
+for k in range(25): _info = _CL.sample(r.CFG, _runs, _NOW + 60 * k)
+assert _info["state"] == "reviewing" and _info["n"] == 9201 and _info["busy_share"] > 0.9 and _info["samples"] == 26
+assert _CL.bottleneck(r.CFG, _info, 2) and not _CL.bottleneck(r.CFG, _info, 0), "bottleneck only while other runs are in flight (their reviews run on the plan)"
+assert not _CL.bottleneck(r.CFG, {**_info, "samples": 5}, 2) and not _CL.bottleneck(r.CFG, {**_info, "busy_share": 0.5}, 2)
+assert "ONE credit lane is the bottleneck" in _CL.line(_info, True) and "bottleneck" not in _CL.line(_info) and _CL.line({"state": "off"}) == ""
+_g = r.credit_step({"lanes": 2, "stop": False, "why": "week 40%", "rule": "week pace"}, 2, _NOW + 3600)
+assert _g["credit"]["state"] == "reviewing" and "credit lane reviewing #9201" in r.decision_line(_g, 2) and _g["lanes"] == 2, "the lane count is never changed here"
+assert "credit lane" not in r.decision_line({"lanes": 2, "why": "w", "rule": "r"}, 1), "lane off or unknown: the line is as before"
+r.CFG["credit_review"] = None; r.CFG.pop("credit_review"); r.RUNS = _saved[1]
+if _saved[0] is not None: r.CFG["credit_review"] = _saved[0]
+_os.environ.pop("OREN_API_KEY_FILE", None)
+print("ok #1465 API credit review is no plan lane")
+
+# #1491 night pause: old lane burn must not hold the night at 0; a stale night 0 stays 0; the hold has a name and a resume time
+import calendar as _cal7
+_n1491 = float(_cal7.timegm((2026, 11, 30, 23, 43, 0)))            # 01:43 Israel (UTC+2 in winter): inside the night window
+def _hist1491(nidle):                                               # lanes noisy, meter rose whatever they did, then the lanes stop: flat meter, wlanes 0
+    _wl = [[1, 18, 3, 12, 2, 9][i % 6] for i in range(24 - nidle)] + [0] * nidle
+    _h = []; _w = 34.0
+    for i in range(24):
+        _h.append({"at": _n1491 - (24 - i) * 900, "week": _w, "pct": None, "reset": "R", "wlanes": _wl[i], "busy": 0}); _w += max(0.0, 0.65 - 0.02 * _wl[i]) if i < 24 - nidle else 0.0
+    return _h
+_lg = []; _old_log = r.log_line; r.log_line = _lg.append
+_f0 = r.burn_fit(_hist1491(0), _n1491)                                # control: still busy in the whole window: the floor branch counts all the burn as base burn
+_f4 = r.burn_fit(_hist1491(4), _n1491)                                # lanes stopped 45+ min ago: only the idle passes tell the base burn
+r.log_line = _old_log
+assert _f0["b_meas"] == 0.0 and _f0["b0"] > 1.0, _f0
+assert _f4["b0"] == r.GOV["b0"] and not _f4["fit"], _f4              # idle passes show no burn: the prior base burn, not the old lane burn
+_u1491 = {"at": _iso(_n1491 - 60), "five_h_pct": None, "week_pct": 37, "week_reset": _iso(_n1491 + 110 * 3600)}
+_g1491 = r.governor(_u1491, _hist1491(4), _n1491, {"stale_s": 900}, busy=0, ready=5, prev=0)
+assert _g1491["need"] > 0 and _g1491["n_lo"] == 1 and _g1491["lanes"] >= 1, _g1491          # meter flat with plenty left: the night floor is not 0
+# a stale governor.json whose last value was a night 0 is still 0 at night (passes, alarm and the pass agree); by day or after 12 h it is the floor
+_gj = {"lanes": 0, "stop": False, "rule": "night floor 0 (over the week budget)", "at": _n1491 - 3600, "week_pct": 37}
+assert r.night_zero_held(_gj, _n1491) and not r.night_zero_held({**_gj, "lanes": 2}, _n1491) and not r.night_zero_held({**_gj, "rule": "week pace"}, _n1491)
+assert not r.night_zero_held(_gj, _n1491 + 8 * 3600) and not r.night_zero_held({**_gj, "at": _n1491 - 13 * 3600}, _n1491) and not r.night_zero_held({**_gj, "stop": True}, _n1491)
+_rt = r.time.time; _rr = r.RUNS
+r.time.time = lambda: _n1491
+try:
+    (r.RUNS).mkdir(exist_ok=True); (r.RUNS / "governor.json").write_text(_json.dumps(_gj))
+    assert r.total_lanes() == r.LOCAL_LANES                         # alarm text '(N lanes)': not the floor 1
+    assert r.governor_now(_n1491)["lanes"] == r.GOV["floor"]        # the lane gate does NOT keep a stale night 0 (no pass would ever recompute it)
+    (r.RUNS / "governor.json").write_text(_json.dumps({**_gj, "rule": "week pace", "lanes": 1}))
+    assert r.total_lanes() == r.LOCAL_LANES + r.GOV["floor"] and r.governor_now(_n1491)["lanes"] == r.GOV["floor"]   # any other stale value: unchanged
+    # the watchdog refreshes a stale governor.json itself: stale night 0, then the meter is flat with 45+ min idle -> lanes >= 1 before 07:00
+    _dry1491, _ai1491 = r.DRY, r.CFG.get("ai_governor"); r.DRY = False; r.CFG["ai_governor"] = False
+    try:
+        (r.RUNS / "governor.json").write_text(_json.dumps(_gj))
+        (r.RUNS / "usage.json").write_text(_json.dumps(_u1491))
+        (r.RUNS / "usage_hist.jsonl").write_text("".join(_json.dumps(h) + "\n" for h in _hist1491(4)))
+        (r.RUNS / "stats.jsonl").write_text("")
+        _iss1491 = [{"number": 900 + k, "labels": ["ready-for-agent", "P1"]} for k in range(5)]
+        assert r.governor_now(_n1491 - 3000)["lanes"] == 0                                    # still fresh then: the night 0 holds
+        _gr = W.refresh_governor(_iss1491, _n1491)
+        _gf = _json.loads((r.RUNS / "governor.json").read_text())
+        assert _gr and _gr["lanes"] >= 1 and _gf["at"] == _n1491 and r.governor_now(_n1491)["lanes"] >= 1, (_gr, _gf)
+        assert W.refresh_governor(_iss1491, _n1491 + 60) is None                               # fresh: no second recompute
+        assert W.gov_stale({}, _n1491) and W.gov_stale(_gj, _n1491) and not W.gov_stale(_gf, _n1491 + 60)
+    finally:
+        r.DRY = _dry1491
+        if _ai1491 is None: r.CFG.pop("ai_governor", None)
+        else: r.CFG["ai_governor"] = _ai1491
+        for _f in ("usage.json", "usage_hist.jsonl", "stats.jsonl"): (r.RUNS / _f).unlink(missing_ok=True)
+finally:
+    r.time.time = _rt; (r.RUNS / "governor.json").unlink()
+# gov_hold: the real rule and the expected resume time (07:00 Israel) for the alarm
+_h1491 = r.gov_hold(_gj, _n1491)
+assert _h1491 == {"rule": "night floor 0 (over the week budget)", "resume": "07:00"}, _h1491
+assert r.gov_hold({"lanes": 3, "rule": "week pace", "at": _n1491}, _n1491) is None and r.gov_hold(None, _n1491) is None
+_st1491 = {"lanes": 0, "stop": True, "rule": "5h stop", "reset": _n1491 + 3600, "at": _n1491}       # usage stop: resume = the 5h reset (02:43 Israel)
+assert r.gov_hold(_st1491, _n1491) == {"rule": "5h stop", "resume": "02:43"}, r.gov_hold(_st1491, _n1491)
+assert r.gov_hold(_st1491, _n1491 + 7200) == {"rule": "5h stop", "resume": ""}                     # the reset is over: no stop time, only the rule
+print("ok #1491 night pause")
+
+# #1516: pace brake held / alarm hold text
+_n16 = 1800000000
+_pg = {"lanes": 0, "stop": False, "rule": "pace brake", "pace_brake": True, "pace": {"brake_until": _n16 + 1800}, "at": _n16}
+assert r.pace_brake_held(_pg, _n16) and not r.pace_brake_held(_pg, _n16 + 1801) and not r.pace_brake_held({**_pg, "lanes": 1}, _n16) and not r.pace_brake_held({**_pg, "stop": True}, _n16)
+_h16 = r.gov_hold(_pg, _n16); assert _h16["rule"] == "pace brake" and _h16["resume"] == __import__("israel_time").fmt(_n16 + 1800)[-5:], _h16
+print("ok #1516 pace brake hold")
+
+# #1516 review RED 1: a week stop's alarm resume is the WEEKLY reset (date + time), never the 5h reset (nor '' once the 5h reset is over)
+_it16 = __import__("israel_time")
+_ws16 = {"lanes": 0, "stop": True, "hard": True, "rule": "week stop", "week_pct": 97, "reset": _n16 + 7200, "week_reset": _n16 + 3 * 86400, "at": _n16}
+_wh16 = r.gov_hold(_ws16, _n16)
+assert _wh16 == {"rule": "week stop", "resume": _it16.fmt(_n16 + 3 * 86400)[5:]} and _wh16["resume"] != _it16.fmt(_n16 + 7200)[-5:], _wh16
+assert r.gov_hold(_ws16, _n16 + 3 * 3600)["resume"] == _it16.fmt(_n16 + 3 * 86400)[5:]          # after the 5h reset: still the weekly reset
+assert r.gov_hold({**_ws16, "hard": False}, _n16)["resume"] == _it16.fmt(_n16 + 3 * 86400)[5:]   # week_pct >= week_stop alone counts too
+assert r.gov_hold({**_ws16, "hard": False, "week_pct": 40, "rule": "5h stop"}, _n16) == {"rule": "5h stop", "resume": _it16.fmt(_n16 + 7200)[-5:]}   # plain 5h stop: the 5h reset
+print("ok #1516 week stop resume")
+
+# #1516 review RED 2: a brake file written just before brake_until is stale once brake_until passed (no 15 more minutes at 0): recompute -> 1 lane
+_bu16 = _n1491 + 30
+_bg16 = {"lanes": 0, "stop": False, "rule": "pace brake", "pace_brake": True, "pace": {"level": "far", "brake_until": _bu16}, "at": _bu16 - 60, "week_pct": 37}
+assert not W.gov_stale(_bg16, _bu16 - 1) and W.gov_stale(_bg16, _bu16 + 1) and not W.gov_stale({**_bg16, "pace_brake": False}, _bu16 + 1)
+_rt16, _dry16, _ai16 = r.time.time, r.DRY, r.CFG.get("ai_governor")
+r.time.time = lambda: _bu16 + 1; r.DRY = False; r.CFG["ai_governor"] = False
+try:
+    r.RUNS.mkdir(exist_ok=True)
+    (r.RUNS / "governor.json").write_text(_json.dumps(_bg16))
+    assert r.governor_now(_bu16 - 1)["lanes"] == 0 and r.governor_now(_bu16 + 1)["lanes"] == r.GOV["floor"]   # governor_now drops the passed brake too
+    (r.RUNS / "usage.json").write_text(_json.dumps(_u1491))
+    (r.RUNS / "usage_hist.jsonl").write_text("".join(_json.dumps(h) + "\n" for h in _hist1491(4)))
+    (r.RUNS / "stats.jsonl").write_text("")
+    (r.RUNS / "pace.json").write_text(_json.dumps({"level": "far", "at": _bu16 - 30, "diff": 9.0, "far": 7.0, "target": 28.0, "brake_since": _bu16 - 3600, "brake_until": _bu16}))
+    _gr16 = W.refresh_governor([{"number": 950 + k, "labels": ["ready-for-agent", "P1"]} for k in range(5)], _bu16 + 1)
+    assert _gr16 and _gr16["lanes"] == 1 and not _gr16.get("pace_brake"), _gr16
+    assert r.governor_now(_bu16 + 2)["lanes"] == 1
+finally:
+    r.time.time = _rt16; r.DRY = _dry16
+    if _ai16 is None: r.CFG.pop("ai_governor", None)
+    else: r.CFG["ai_governor"] = _ai16
+    for _f in ("usage.json", "usage_hist.jsonl", "stats.jsonl", "pace.json", "governor.json"): (r.RUNS / _f).unlink(missing_ok=True)
+print("ok #1516 passed brake is stale")
