@@ -128,7 +128,7 @@ function spell(back,L0){const L=L0||level('spell',3);const pool=shuffle(WD.filte
       setTimeout(()=>{if(!card.isConnected)return;i++;if(i<pool.length)run();else{T.setKey(null);T.finishAct('spell-'+L,err,lets,gems,back,()=>spell(back,L));}},D(g?1500:4200));}
     function wrong(b){err++;miss++;sfx.no();if(b){b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');
         if(k===need.length-1&&FINAL[need[k]]===b.dataset.c)fb.innerHTML=`בְּסוֹף מִלָּה כּוֹתְבִים <b>${need[k]}</b> (אוֹת סוֹפִית)`;}
-      if(miss>=2){if(HB&&!HB.step)HB.offer();else{const t=nextT();if(t)t.classList.add('show');}}}
+      if(miss>=2){if(HB&&!HB.step)HB.offer();else if(!HB||HB.step>=3){const t=nextT();if(t)t.classList.add('show');}}}
     /* #54 one help button: tap 1 = the next letter glows, tap 2 = the whole word letter by letter (a mistake, no gems) */
     if(window.HELP&&HELP.button){HB=HELP.button(s,{before:fb,get ans(){const t=nextT();return t?[...row.children].indexOf(t):-1;},
       topic:'read',exHead:HELP.BT.clue,example:()=>{const t=nextT();if(!t)return '';t.classList.add('show');return `${SPH.next}: <b>${need[k]}</b>`;},
