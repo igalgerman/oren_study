@@ -179,6 +179,26 @@ R.notify_run(0, "run-7: BLOCKED: tests red", "orch1", send, b.append); assert se
 R.notify_run(1, "run-7: x", "orch1", send, b.append); assert len(sent) == 2 and len(b) == 2
 R.notify_run(0, "run-7: STUCK no open PR", "orch1", send, b.append); assert len(sent) == 3
 R.notify_run(0, "run-7: DONE", "", send, b.append); assert len(sent) == 3 and len(b) == 2           # no target: herdr's own note
+# #1513: a run that crashes (process / issue_by_number raises) still wakes the orchestrator at once, never batched, and re-raises
+sent.clear(); b = []
+saved = (R.USE_HERDR, R.NOTIFY, R.hc, R.tell_orchestrator, R.issue_by_number, R.process, R.ensure_labels, R.DRY)
+R.USE_HERDR, R.TERM, R.NOTIFY, R.DRY = True, "run-7", "orch1", False
+R.hc = lambda *a, **k: sent.append(a); R.tell_orchestrator = b.append
+R.issue_by_number = lambda n: iss(n, "ready-for-agent", "pack"); R.ensure_labels = lambda: None
+def boom(*a, **k): raise RuntimeError("disk full")
+R.process = boom
+try:
+    try: R.guard_run(7, lambda: R.run_issue(7)); raise AssertionError("crash swallowed")
+    except RuntimeError: pass
+    assert sent == [("send", "orch1", "run-7: CRASHED RuntimeError: disk full")] and b == [], (sent, b)
+    def gone(n): raise SystemExit("gh: HTTP 500")       # issue_by_number raises a SystemExit that is no rate limit
+    R.issue_by_number = gone; sent.clear()
+    try: R.guard_run(7, lambda: R.run_issue(7)); raise AssertionError("crash swallowed")
+    except SystemExit: pass
+    assert len(sent) == 1 and "CRASHED SystemExit" in sent[0][2] and b == [], (sent, b)
+    sent.clear(); assert R.guard_run(7, lambda: 0) == 0 and sent == []      # a normal return sends nothing extra
+finally:
+    R.USE_HERDR, R.NOTIFY, R.hc, R.tell_orchestrator, R.issue_by_number, R.process, R.ensure_labels, R.DRY = saved; R.TERM = ""
 # a child run of a notify-off pass still reports to the orchestrator
 R.NOTIFY = "orch1"; saved = R.hc_json; R.hc_json = lambda *a, **k: {}
 try: assert R.my_parent() == "orch1"

@@ -3752,22 +3752,35 @@ def main():
         print(f"ISSUE {n}: {res}"); return 0
     if args:   # run.cmd <issue>: run that one issue now (ignores the queue label and the parallel cap)
         n = int(args[0].lstrip("#"))
-        try: issue = issue_by_number(n)
-        except SystemExit as e:
-            if not ghcache.rate_limited(str(e)): raise
-            set_labels(n, remove=["in-progress"])        # #329: GitHub rate limit at start: back to ready at once, never blocked
-            log_line(f"{now()} #{n}: not started (GitHub rate limit), back to ready"); return 0
-        if DRY:
-            print(f"[dry-run] would run #{n} ({lane_of(issue['labels'])}): {issue['title']}"
-                  + ("; core: waits for any running core issue" if lane_of(issue["labels"]) == "core" else "")); return 0
-        ensure_labels()
-        res = process(issue, "remote" if "--remote" in sys.argv else "local")
-        log_line(f"{now()} #{n}: {res}")
-        print(f"ISSUE {n}: {res}")
-        if USE_HERDR and TERM: tell_run_end(0, f"run-{n}: {res}"[:300])    # #1513: the run's end line (clean: batched, failure: at once)
-        if USE_HERDR and TERM: spawn([])        # keep the lanes full: a fresh pass picks the next ready issues
-        return 0
+        return guard_run(n, lambda: run_issue(n))
     return one_pass(run_pass)
+
+def guard_run(n, fn):
+    """#1513: a per-issue run starts with --no-parent (no herdr 'run exited' note), so a run that crashes must say so itself:
+    any exception out of the run sends 'run-<n>: CRASHED ...' at once (rc 1, never batched), then re-raises."""
+    try: return fn()
+    except BaseException as e:
+        if USE_HERDR and TERM:
+            try: tell_run_end(1, f"run-{n}: CRASHED {type(e).__name__}: {e}"[:300])
+            except Exception: pass                  # the crash itself is what matters: never hide it behind a failed note
+        raise
+
+def run_issue(n):
+    try: issue = issue_by_number(n)
+    except SystemExit as e:
+        if not ghcache.rate_limited(str(e)): raise
+        set_labels(n, remove=["in-progress"])        # #329: GitHub rate limit at start: back to ready at once, never blocked
+        log_line(f"{now()} #{n}: not started (GitHub rate limit), back to ready"); return 0
+    if DRY:
+        print(f"[dry-run] would run #{n} ({lane_of(issue['labels'])}): {issue['title']}"
+              + ("; core: waits for any running core issue" if lane_of(issue["labels"]) == "core" else "")); return 0
+    ensure_labels()
+    res = process(issue, "remote" if "--remote" in sys.argv else "local")
+    log_line(f"{now()} #{n}: {res}")
+    print(f"ISSUE {n}: {res}")
+    if USE_HERDR and TERM: tell_run_end(0, f"run-{n}: {res}"[:300])    # #1513: the run's end line (clean: batched, failure: at once)
+    if USE_HERDR and TERM: spawn([])        # keep the lanes full: a fresh pass picks the next ready issues
+    return 0
 
 def pass_exit_line(out, now_ts, reset_ts=None):
     """#357: the one runner.log text for a pass that exits early. A rate limit is SKIPPED (not a runner failure), with when to retry."""
