@@ -1,4 +1,4 @@
-# Executor state (2026-11-30 23:47: restarted from handoff; TASK 89 done; no open task, no sub-agent or watcher running)
+# Executor state (HANDOFF NOW 2026-12-01 03:04 from the orchestrator: no open task, no sub-agent or watcher running)
 - Since the 18:17 handoff: inspector TASK 84 (#1444 wrong audio; reports/executor-84.md, comment posted) and 85 (log review on Opus, owner named; reports/executor-85.md) done. Owner approved the 85 list; issues #1450-#1457 filed (TASK 86 note). TASK 86 noted and acknowledged. Nothing else since.
 
 ## Rules in force
@@ -13,6 +13,8 @@
 - Owner replies: plain words, with the plan table; explain issue numbers; say they/them for unstated people.
 
 ## Open for me
+- TASK 90 apply check 2026-12-01 03:04 (read-only, file hashes): 16/16 files match the proposed version, 0/16 still the old version; backups folder: True.
+- TASK 90 (orchestrator, #1335) DONE 2026-11-30 23:56: reports/executor-90/ (README, apply.py/--undo, build.py). Nothing applied; the OWNER runs apply.py. If a target file changed first, rerun build.py. Never run apply.py on the real files. Owner to-do item is the orchestrator's.
 - TASK 89 (inspector) DONE 2026-11-30 23:47: reports/executor-89.md (Opus medium, owner asked); sent to inspector and orchestrator. Nothing filed. New unfiled findings: T3 jump (32/35), governor base-burn figure, 640 zero-token background starts.
 - TASK 88 (inspector) DONE 30 Nov ~23:40: reports/executor-88.md (Opus medium, owner asked; the Sonnet pass was discarded). Sent to inspector and orchestrator (#1337 stale block). Nothing filed; owner decides items needing a rule change.
 - TASK 87 (inspector) DONE 30 Nov ~23:00: reports/executor-87.md (API credit $229: $100 ends 22 Dec 02:00, $129.22 ends 28 Dec 11:30). Proposes ONE Agent SDK review lane. Owner decided (30 Nov, via inspector): no pacing, governor does not limit it, runs until used up then stops, next grant restarts; report updated. No key, no paid call, nothing filed. Official pages disagree on `claude -p`. A bundled measurement command was DENIED by auto mode (Undermining Oversight); not retried, those items marked not measured.
