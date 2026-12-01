@@ -124,7 +124,7 @@ function soccer(){const F=frame('soccer');const cfg=tune('soccer');const N=8;let
   function kick(i){if(busy)return;busy=true;const ok=i===right;ball.className='sball to'+i;sfx.whoosh?sfx.whoosh():sfx.pop(2);
     const dive=ok?pick([0,1,2].filter(x=>x!==i)):i;setTimeout(()=>{keeper.className='keeper d'+dive;},D(120));
     setTimeout(()=>{if(!goal.isConnected)return;if(ok){goals++;F.score(goals);goal.classList.add('shake');msg.textContent='גּוֹל! 🎉';msg.className='kmsg win';sfx.win();setTimeout(()=>goal.classList.remove('shake'),D(500));}
-      else{msg.textContent='הַשּׁוֹעֵר תָּפַס! הַתְּשׁוּבָה: '+q.ans;msg.className='kmsg';corners[right].classList.add('show');sfx.no();}
+      else{msg.textContent='כִּמְעַט! הַתְּשׁוּבָה: '+q.ans;msg.className='kmsg';corners[right].classList.add('show');sfx.no();}
       setTimeout(()=>{if(!goal.isConnected)return;k++;if(k>=N)done();else round();},D(ok?1100:1700));},D(520));}
   function done(){const st=goals>=7?3:goals>=4?2:1;finish('soccer',goals,st,` מִתּוֹךְ ${N}`);}
   T.setKey(e=>{const n=+e.key;if(n>=1&&n<=3)kick(n-1);});

@@ -53,7 +53,7 @@ const srv = http.createServer((q, r) => { const m = /^\/api\/save\/([a-f0-9]{32}
   ok('time is up mid-activity: no lock, a gentle banner', !(await locked()) && await p.evaluate(() => { const g = document.querySelector('.tgrace'); return !!g && g.textContent.includes('זֶה הַתַּרְגִּיל הָאַחֲרוֹן, אַחֲרָיו נִפָּרֵד'); }));
   if (process.env.HSHOTS) await p.screenshot({ path: path.join(process.env.HSHOTS, 'grace-' + L.variant + '.png') });
   await endAct(); await p.evaluate(() => window.TAL.limCheck()); ok('not over the result window', !(await locked()));
-  await cont(); ok('when the activity ends: the lock', (await locked()) === 'הַזְּמַן שֶׁל הַיּוֹם נִגְמַר' && !(await p.locator('.tgrace').count()));
+  await cont(); ok('when the activity ends: the lock', (await locked()) === 'הַזְּמַן שֶׁל הַיּוֹם הִסְתַּיֵּם, עָשִׂיתָ הַרְבֵּה!' && !(await p.locator('.tgrace').count()));
   if (process.env.HSHOTS) await p.screenshot({ path: path.join(process.env.HSHOTS, 'lock-' + L.variant + '.png') });
   // a grant unlocks it with a happy note
   await p.evaluate(() => { const l = window.TAL.S().set.lim; l.today = { d: window.OREN.today(), min: 45 }; window.TAL.limCheck(); }); await sleep(100);

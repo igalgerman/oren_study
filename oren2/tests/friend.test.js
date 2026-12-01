@@ -68,7 +68,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('#53 wrong answer: the friend hands over to the help button (it says so, the button lights up)', last === FX.ev.wrong && await has(s, last) && await p.evaluate(() => !!document.querySelector('#sTal .helpq.offer')), last);
   ok('friend looks sad', await p.evaluate(() => document.querySelector('.frc').classList.contains('sad')));
   await pickAns(true); await sleep(100); last = await p.evaluate(() => window.FRIEND.last);
-  ok('fixed after a mistake: the same right-answer line', last === KN.first.ok, last);
+  ok('fixed after a mistake: the same right-answer line, or the once-a-session retry praise (#1560)', last === KN.first.ok || last === await p.evaluate(() => window.FRIEND.POSL.retry), last);
   await sleep(300); await settle();
   // end of the step: one story line on the result card (answer the rest of the round first)
   for (let k = 0; k < 12 && await p.evaluate(() => document.querySelector('#ov').hidden); k++) { await pickAns(true).catch(() => {}); await sleep(300); await settle(); }
@@ -141,7 +141,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('#634 the next path is a full one (3-5 new steps), none of today\'s missions again; play starts it at once (#677)', !bp.home && bp.n >= 3 && bp.n <= 5 && !bp.rep.length && bp.go, JSON.stringify(bp));
   await L.shot(p, { path: L.SHOTDIR + '/friend-' + L.variant + '.png' });
   // --- #433: an error in the middle of a mission: the friend says "oops, back to our path", home, progress kept, error logged ---
-  const OOPS = 'אוֹי, חוֹזְרִים לַמַּסָּע';
+  const OOPS = 'חוֹזְרִים לַמַּסָּע!';
   await p.evaluate(() => { const T = window.TAL, a = T.ACT['read-first'] || Object.values(T.ACT).find(x => !x.avail || x.avail()); a.run(() => {}); }); await sleep(400);
   const inAct = await p.evaluate(() => !document.querySelector('#sTal').hidden || !document.querySelector('#sPlay').hidden);
   const g0 = await p.evaluate(() => { const O = window.OREN; O.save.gems = (O.save.gems | 0) + 7; return O.save.gems; });   // not saved yet
@@ -564,6 +564,22 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   await p.evaluate(() => { window.OREN.save.mix = { c: 1, s: 1 }; });
   ok('#663 chapter start: nothing happened yet (no past lines)', st663.first && st663.first.past.length === 0);
   ok('#663 all opening/chase lines have nikud and are in the pregen list', st663.lines.filter(x => /[א-ת]/.test(x) && !NIK.test(x)).length === 0 && st663.lines.some(x => x.includes('מִשִּׂימָה')) && st663.all === 60);
+  // --- #1560 positive moments: three kinds, each at most once per session, at most one per 60 s in all ---
+  const pm = await p.evaluate(() => { const F = window.FRIEND, S = window.OREN.save, out = {}; F.posReset(); F._own(); S.fwk = null;
+    const go = c => { F.onCorrect(c); return F.last; };
+    out.plain = go({ tries: 0, m: 'math' });                        // an ordinary right answer: the usual line
+    out.hard = go({ tries: 0, m: 'math', hard: true });             // a hard one solved alone
+    out.gap = go({ tries: 1, m: 'math' });                          // 60 s rule: the retry praise waits
+    F.posReset(); F._own(); out.retry = go({ tries: 1, m: 'math' });
+    F._own(); out.retry2 = go({ tries: 2, m: 'math' });             // same kind again in this session: not again
+    F.posReset(); F._own(); S.fwk = { w: Math.floor(Date.now() / 6048e5), c: { math: [10, 9] }, p: { math: [10, 5] } }; out.up = go({ tries: 0, m: 'math' });
+    out.lines = Object.values(F.POSL); out.sp = F.speakList(); return out; });
+  ok('#1560 an ordinary right answer gets the usual line, no extra praise', pm.plain && !pm.lines.includes(pm.plain), pm.plain);
+  ok('#1560 a hard question solved alone: specific praise', pm.hard === 'פָּתַרְתָּ אֶת זֶה לְבַד, כָּל הַכָּבוֹד!', pm.hard);
+  ok('#1560 at most one positive line per 60 s: the retry praise right after waits', !pm.lines.includes(pm.gap), pm.gap);
+  ok('#1560 a retry that works: a small celebration; each kind once per session', pm.retry === pm.lines[2] && !pm.lines.includes(pm.retry2), JSON.stringify([pm.retry, pm.retry2]));
+  ok('#1560 accuracy up on a topic this week: "you improved" line', pm.up === pm.lines[1], pm.up);
+  ok('#1560 the three lines have nikud and are pre-generated (speak list)', pm.lines.length === 3 && pm.lines.every(t => NIK.test(t) && pm.sp.includes(t)));
   ok('#572 no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('friend', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT friend 0 1'); process.exitCode = 1; });
