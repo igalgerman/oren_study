@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, 'proof/**']   # PROOF BRANCH ONLY (#1378), never merged
 concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}   # #192 P0: never cancel a main run, or deploy.yml (needs a successful push run) never fires
