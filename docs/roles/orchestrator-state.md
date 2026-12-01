@@ -19,3 +19,6 @@
 - WATCHDOG 'PRs wait for review' on owner-merge PRs is false (#542, batch #1489). Held owner-merge PR with no card: post with runner.merge_ok_post_if_green (head reviewed and green only). Seen twice 1 Dec (1505, 1509).
 - No PushNotification tool in this session. Observer 'merge now' lines: never merge without TEST: PASS / owner OK.
 - Older history: orchestrator-state.full-20261201-0712.bak
+
+## 2026-12-01 07:17
+- #1485 parked at 10 starts. Cause found and commented; left: deploy.sh conflict + review + test. Decided: NO reset today; combined into new cron (2 Dec 00:13, replaces 54623894): #1335 check + one reset of #1485.
