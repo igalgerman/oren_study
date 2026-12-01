@@ -4,7 +4,8 @@ It is a pace, not a ceiling: the target grows linearly over the week, `target(no
 Day boundary (#1387 follows it): a day starts at the weekly reset's own time of day, i.e. at week_start + k * 24 h (day_bounds).
   behind / on pace  -> nothing changes; the governor speeds up again by itself
   ahead (0 < diff)  -> fewer lanes (a share of them, down to 1) and non-urgent work waits (`wake_factor`: control notes wait longer)
-  far ahead (diff >= usage_pace_far, default half a day) -> no new NORMAL work (lanes kept, normal work held); P0, express and main-red work start at once
+  far ahead (diff >= usage_pace_far, default 7 points = half a day) -> #1516 the BRAKE: 0 lanes for at most 1 hour (BRAKE_S), then 1 lane for a check
+    (CHECK_S), then the brake again while still far ahead; it ends when the pace is no longer far ahead. The brake is the only 0 besides the safety stop
   the owner's override always wins (apply() does nothing while one is active); a week on course to pass its limit alerts the owner
 The pace NEVER sets `stop`, never writes the `frozen` flag and never touches the week hard stops (governor_week_stop stays separate).
 The watchdog's `pace_tick` writes .runs/pace.json (so a restart keeps the level, its hysteresis and the alert clock); runner.governor_pass
@@ -19,6 +20,8 @@ DEFAULT_DAILY = 14              # THE daily target (points of the weekly meter p
 DEFAULT_FAR = 7.0               # points ahead of the target = "far ahead" (half a day)
 DEFAULT_LIMIT = 100.0           # a projected week at/above this alerts the owner
 ALERT_EVERY_S = 12 * 3600       # at most one owner alert per 12 h while the week stays on course to pass its limit
+BRAKE_S = 3600                  # #1516: the far-ahead brake holds 0 lanes for at most this long
+CHECK_S = 15 * 60               # then 1 lane for this long (a fresh usage reading), then the brake may start again
 FAR_OUT = 0.8                   # hysteresis: far ahead ends below FAR_OUT * far
 URGENT = ("P0", "express", "main-red")      # labels whose work still starts far ahead of pace
 
@@ -60,9 +63,15 @@ def evaluate(week_pct, week_reset, hist, now, daily_pts, far=DEFAULT_FAR, limit=
     tg = target(week_reset, now, daily_pts)
     diff = float(week_pct) - tg
     lv = level_of(diff, far, prev.get("level") if prev.get("week_reset") == week_reset else "behind")
+    pv = prev if prev.get("week_reset") == week_reset and prev.get("level") == "far" else {}
+    b0 = pv.get("brake_since")
+    out_b = {}
+    if lv == "far":     # #1516: a new brake starts when none is running or the check window after the last one is over
+        if b0 is None or now >= b0 + BRAKE_S + CHECK_S: b0 = now
+        out_b = {"brake_since": b0, "brake_until": b0 + BRAKE_S}
     proj = projected(hist, float(week_pct), week_reset, now)
     return {"level": lv, "diff": diff, "target": tg, "week_pct": float(week_pct), "week_reset": week_reset, "daily": daily_pts, "far": far,
-            "projected": proj, "over_limit": proj is not None and proj >= limit, "limit": limit, "at": now}
+            "projected": proj, "over_limit": proj is not None and proj >= limit, "limit": limit, "at": now, **out_b}
 
 def week_of(usage):
     """pure: usage.json dict -> (week %, week reset epoch), either None when missing (new `buckets` shape or the old week_pct / week_reset fields)."""
@@ -116,17 +125,26 @@ def apply(gv, st, now, override_active=False):
     if override_active or not fresh(st, now) or st["level"] == "behind" or gv.get("stop"): return gv
     n = int(gv.get("lanes") or 0)
     if st["level"] == "far":
-        out = {**gv, "pace_far": True}       # lanes kept: normal work takes no slot (runner.select hold) and does not start (stop_filter); urgent work starts at once
-        why = f"pace far ahead (+{st['diff']:.0f} points): no new normal work"
+        until = st.get("brake_until") or 0
+        if now < until:      # #1516: the brake: 0 lanes (not a stop); the floor clamp keeps it (pace_brake)
+            out = {**gv, "lanes": 0, "pace_brake": True}
+            why = f"pace brake: more than {st['far']:.0f} points ahead (+{st['diff']:.0f}), 0 lanes until {until_text(until)} (1 h at most)"
+        else:                # the check: back to 1 lane until the brake may start again
+            out = {**gv, "lanes": min(n, 1)}
+            why = f"pace far ahead (+{st['diff']:.0f} points): 1 lane for a check"
     else:
         keep = max(1, int(n * max(0.0, 1 - st["diff"] / st["far"]) + 0.999))     # a falling share of the lanes, never below 1
         out = {**gv, "lanes": min(n, keep)}
         why = f"pace ahead (+{st['diff']:.0f} points): {n} -> {out['lanes']} lanes, non-urgent work waits"
-    out["pace"] = {"level": st["level"], "diff": st["diff"], "target": st["target"]}
+    out["pace"] = {"level": st["level"], "diff": st["diff"], "target": st["target"], "brake_until": st.get("brake_until")}
     out["why"] = why + "; " + gv.get("why", "")
     if not str(gv.get("rule") or "").startswith("night floor 0"):   # #1491: the night floor 0 keeps its real rule name (the pace is only noted in why/pace)
-        out["rule"] = "pace " + st["level"]
+        out["rule"] = "pace brake" if out.get("pace_brake") else "pace " + st["level"]
     return out
+
+def until_text(t):
+    import israel_time
+    return israel_time.fmt(t)[-5:]
 
 def urgent(labels):
     """pure: work that starts even far ahead of pace: P0, express, main-red."""
