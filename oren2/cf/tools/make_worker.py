@@ -293,10 +293,15 @@ async function evRaw(req,env,u){if(!(await evAuth(req,u,env)))return J({error:'u
 async function evlog(req,env,u){const now=Date.now();
  if(req.method==='GET'&&!(await evAuth(req,u,env)))return J({error:'unauthorized'},401);/* #675 no read of the play log without a key */
  if(u.pathname==='/api/log'){if(req.method!=='POST')return J({error:'method'},405);const t=await req.text();if(t.length>600000)return J({error:'too big'},413);let o;
-  try{o=JSON.parse(t);if(!o||!isId(String(o.fam))||!/^[a-z0-9]{4,16}$/.test(String(o.sid))||!Array.isArray(o.ev)||!o.ev.length||o.ev.length>EVMAX)throw 0;}catch(e){return J({error:'bad request'},400);}
+  try{o=JSON.parse(t);if(!o||!isId(String(o.fam))||!/^[a-z0-9]{4,16}$/.test(String(o.sid))||!Array.isArray(o.ev)||(!o.ev.length&&!(Array.isArray(o.sh)&&o.sh.length))||o.ev.length>EVMAX)throw 0;}catch(e){return J({error:'bad request'},400);}
   if(JSON.stringify(o.ev).length>64000)return J({error:'too big'},413);const sh=shotClean(o.sh);/* #462 screenshots ride in this row */
-  const ev=o.ev.map(evClean).filter(Boolean);if(!ev.length)return J({error:'bad request'},400);
+  let ev=o.ev.map(evClean).filter(Boolean);if(!ev.length&&!sh.length)return J({error:'bad request'},400);/* #1602 a screenshot may come alone (ev:[]) */
   if(!env.DB)return J({error:'no db'},503);await evInit(env);
+  if(o.dup&&ev.length){/* #1602 dup:1 = some of these events may have been stored by a page-hide beacon: skip the ones already there (same session, same event id) */
+   const own=e=>String(e.osid||o.sid),want=new Set(ev.map(own)),have=new Set();
+   for(const sd of want){const R=((await env.DB.prepare(sd===String(o.sid)?'SELECT sid,ev FROM evlog WHERE at>=? AND sid=?':'SELECT sid,ev FROM evlog WHERE at>=? AND (sid=? OR ev LIKE ?)').bind(now-3*864e5,sd,...(sd===String(o.sid)?[]:['%%"osid":"'+sd+'"%%'])).all()).results)||[];/* only the last 3 days are looked at (the index on at) */
+    for(const r of R){let a=[];try{a=JSON.parse(r.ev);}catch(x){}for(const e of a)if((e.osid||r.sid)===sd)have.add(sd+':'+e.i);}}
+   ev=ev.filter(e=>!have.has(own(e)+':'+e.i));if(!ev.length&&!sh.length)return J({ok:true,n:0,dup:1});}
   const fam=(await sha(String(o.fam))).slice(0,6),tz=Math.max(-900,Math.min(900,Math.round(+o.tz||0)));/* only a short hash of the family id, as in /api/diag */
   await env.DB.prepare('INSERT INTO evlog(fam,sid,at,tz,n,ev,sh,si,ns) VALUES(?,?,?,?,?,?,?,?,?)').bind(fam,String(o.sid),now,tz,ev.length,JSON.stringify(ev),sh.length?JSON.stringify(sh):null,sh.length?sh.map(x=>x.i).join(','):null,sh.length).run();
   await sfPut(env,String(o.fam),ev);
@@ -350,12 +355,12 @@ async function tts(req,env,u){if(u.pathname==='/api/tts/stats')return vstats(req
   const gj=await g.json();const txt=((((gj.candidates||[])[0]||{}).content||{}).parts||[]).map(x=>x.text||'').join('');let res=null;try{res=JSON.parse(txt);}catch(e){}
   return new Response(JSON.stringify({ok:g.ok,status:g.status,res,err:gj.error&&gj.error.message}),{status:200,headers:JH});}
  if(u.pathname==='/api/tts/review'){if(req.method==='POST'){await kvPut(env,'ttsreview',await req.text());return new Response('{"ok":true}',{headers:JH});}
-  const d=await kvGet(env,'ttsreview','json')||[];
+  let d=[];try{const x=await kvGet(env,'ttsreview','json');if(Array.isArray(x))d=x.filter(y=>y&&typeof y==='object');}catch(e){}   /* the page shows the stored text as plain text */
   const html=`<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>בדיקת הגייה</title><style>body{font-family:system-ui,Arial;margin:0;padding:16px;background:#f6f2e8}main{max-width:640px;margin:auto}h1{font-size:22px}.c{background:#fff;border-radius:12px;padding:10px 12px;margin:8px 0;display:flex;gap:10px;align-items:flex-start}.c.bad{border-right:6px solid #e4572e}.c.fix{border-right:6px solid #4fbf63}.c b{display:block;font-size:17px}.c small{color:#666;display:block}button{font-size:18px;border:0;border-radius:10px;background:#3a8fc4;color:#fff;padding:8px 12px;cursor:pointer}.f{margin:8px 0}.f button{background:#888;font-size:14px;padding:6px 10px}.f button.on{background:#333}</style><main><h1>בדיקת הגייה של הקולות</h1><p id="s"></p><div class="f"><button class="on" onclick="f('all',this)">הכל</button><button onclick="f('bad',this)">בעייתיים</button><button onclick="f('fix',this)">תוקנו</button><button onclick="f('ok',this)">תקינים</button></div><div id="l"></div></main>
-<script>const D=${JSON.stringify(d)};let a,F='all';function draw(){const L=D.filter(x=>F==='all'||x.st===F);document.getElementById('s').textContent='נבדקו '+D.length+' · תקינים '+D.filter(x=>x.st==='ok').length+' · תוקנו '+D.filter(x=>x.st==='fix').length+' · בעייתיים '+D.filter(x=>x.st==='bad').length;
-document.getElementById('l').innerHTML=L.map((x,i)=>'<div class="c '+x.st+'"><button onclick="pl('+D.indexOf(x)+')">▶</button><div><b>'+x.n+'</b>'+(x.note?'<small>'+x.note+'</small>':'')+'</div></div>').join('');}
+<script>const D=${JSON.stringify(d).replace(/</g,'\\\\u003c')};let a,F='all';const E=s=>(typeof s==='string'||typeof s==='number'?String(s):'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),C=x=>['ok','fix','bad'].includes(x.st)?x.st:'';function draw(){const L=D.filter(x=>F==='all'||x.st===F);document.getElementById('s').textContent='נבדקו '+D.length+' · תקינים '+D.filter(x=>x.st==='ok').length+' · תוקנו '+D.filter(x=>x.st==='fix').length+' · בעייתיים '+D.filter(x=>x.st==='bad').length;
+document.getElementById('l').innerHTML=L.map((x,i)=>'<div class="c '+C(x)+'"><button onclick="pl('+D.indexOf(x)+')">▶</button><div><b>'+E(x.n)+'</b>'+(x.note?'<small>'+E(x.note)+'</small>':'')+'</div></div>').join('');}
 function f(k,b){F=k;document.querySelectorAll('.f button').forEach(x=>x.classList.toggle('on',x===b));draw();}
-function pl(i){const x=D[i];if(a)a.pause();a=new Audio('/api/tts?t='+encodeURIComponent(x.t)+'&v='+(x.v||'he-IL-Chirp3-HD-Kore')+'&r='+(x.r||0.9));a.play();}draw();</script></html>`;
+function pl(i){const x=D[i];if(a)a.pause();a=new Audio('/api/tts?t='+encodeURIComponent(x.t)+'&v='+encodeURIComponent(x.v||'he-IL-Chirp3-HD-Kore')+'&r='+encodeURIComponent(x.r||0.9));a.play();}draw();</script></html>`;
   return new Response(html,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});}
  if(u.pathname==='/api/tts/check'){/* diagnose: what the game sends vs with nikud vs browser voice, with timing */
   const S=[['בארץ הבלוקים, כל המספרים חיו בשלום.','בְּאֶרֶץ הַבְּלוֹקִים, כָּל הַמִּסְפָּרִים חָיוּ בְּשָׁלוֹם.'],['שלום {{KID_NAME}}! מה בא לך היום?','שָׁלוֹם {{KID_NAME_NIKUD}}! מָה בָּא לְךָ הַיּוֹם?'],['כל הכבוד! עשית את זה בעצמך.','כָּל הַכָּבוֹד! עָשִׂיתָ אֶת זֶה בְּעַצְמְךָ.'],['כמה זה שבע ועוד חמש?','כַּמָּה זֶה שֶׁבַע וְעוֹד חָמֵשׁ?']];
@@ -597,7 +602,8 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  if(ctx&&ctx.waitUntil&&(p==='/'||p==='/index.html'||p.startsWith('/api/save/')))ctx.waitUntil(qRun(env).catch(()=>{}));
  if(p==='/sw.js')return new Response(SW,{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-cache'}});
  if(p.startsWith('/api/tts'))return tts(req,env,u).catch(e=>J({ok:false,why:String(e&&e.message||e).slice(0,200)},503));/* a failing KV write (daily limit) used to be Cloudflare error 1101 */
- if(p==='/api/log'||p.startsWith('/api/log/'))return evlog(req,env,u).catch(e=>J({error:'log',why:String(e&&e.message||e).slice(0,200)},503));
+ if(p==='/api/log'&&req.method==='OPTIONS')return new Response(null,{status:204,headers:{'access-control-allow-origin':'*','access-control-allow-methods':'POST','access-control-allow-headers':'content-type','access-control-max-age':'86400'}});/* #1602 a copy of the game on another address (the Claude artifact, a local file) logs to the family site */
+ if(p==='/api/log'||p.startsWith('/api/log/')){const r=await evlog(req,env,u).catch(e=>J({error:'log',why:String(e&&e.message||e).slice(0,200)},503));if(p==='/api/log'&&req.method==='POST'){const h=new Headers(r.headers);h.set('access-control-allow-origin','*');return new Response(r.body,{status:r.status,headers:h});}return r;}
  if(p==='/mcp'||p.startsWith('/oauth/')||p.startsWith('/.well-known/oauth-'))return consoleMcp(req,env,u).catch(e=>J({error:'console'},503));/* #885 owner console in the Claude chat */
  if(p==='/api/gh-webhook'||p==='/api/gh-events')return ghHookApi(req,env,u).catch(e=>J({error:'ghhook'},503));/* #1110 */
  if(p.startsWith('/api/console/'))return consoleApi(req,env,u).catch(e=>J({error:'console'},503));

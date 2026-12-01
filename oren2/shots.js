@@ -62,7 +62,7 @@ function onEvent(e){const k=e.k;
   else if(k==='help'||k==='pop'||k==='err'||k==='idle')shoot(e,k==='err'?0:400);}
 W.SHOTS={on:e=>{try{onEvent(e);}catch(x){}},
   /* the batch takes the waiting shots (up to `room` characters); a failed send gives them back */
-  take:room=>{const out=[];let n=0;while(S.q.length&&n+S.q[0].d.length<=(room||1e9)){const s=S.q.shift();n+=s.d.length;out.push(s);}return out;},
+  take:(room,max,maxI)=>{const out=[];let n=0;while(S.q.length&&out.length<(max||1e9)&&(maxI==null||S.q[0].i<=maxI)&&n+S.q[0].d.length<=(room||1e9)){const s=S.q.shift();n+=s.d.length;out.push(s);}return out;},
   back:sh=>{S.q=sh.concat(S.q).slice(-S.max);},
   allowed,shoot,stat:()=>({n:S.n,q:S.q.length,pend:S.pend,skip:Object.assign({},S.skip),busy:busy()}),
   _set:o=>Object.assign(S,o)};
