@@ -14,6 +14,16 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 - Older owner step still open: #853 trial secrets (optional).
 - Pending after the tablet is used: T1 (#1434), T3 (#1444). Owner to-do: tablet zoom Ctrl+0.
 
+## Added 20:13 (newer than the block above)
+- No question of mine is open. PR 1543 approved again (card f06358b8dacb); merge not confirmed.
+- #1379 / PR 1552: starts reset once; when the orchestrator sends the new card key, ask the owner at once. PR 1589 (#977) only after 1552 merged.
+- TASK 1566 (executor, Opus medium, running): today's play analysis, repetition first (#1594, express, run started); well/bad/flow/improvements/log gaps; it files issues (conclusions only); full report private on the PC. Relay the summary.
+- TASK 787 (executor, now Opus medium): privacy cleanup plan; then one owner question.
+- New: #1595 play-review skill (express); until built, "play review" from the owner = executor TASK, Opus medium, same scope.
+- New: #1597 skills loading and usage check (P1, includes #1476).
+- Usage fixes filed: #1591 #1592 #1593; others already covered.
+- Not confirmed: Telegram removal (PR 1585) merged; log read script finished; key swap tested.
+
 ## Owner style
 - Owner writes English or Hebrew; reply in English, short, plain words, issue numbers explained.
 - A status reply lists EVERY merged item of the period, not a summary (owner, 1 Dec).
