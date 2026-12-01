@@ -35,5 +35,5 @@ step('health',()=>{if(W.HEALTH&&W.HEALTH.wrapRuns)W.HEALTH.wrapRuns();});
 step('daylog',()=>{const D=W.DAYLOG;if(!D)return;D.wrap();D.pathLeft();});
 
 /* event log (#348): every activity run is a 'mission opened' event (after all packs added or replaced their runs) */
-step('evlog',()=>{if(!O.evMission)return;Object.values(T.ACT).forEach(a=>{if(!a.run||a.run._ev)return;const r=a.run;const f=back=>{O.evMission(a.id);return r(back);};f._ev=1;a.run=f;});});
+step('evlog',()=>{if(!O.evMission)return;Object.values(T.ACT).forEach(a=>{if(!a.run||a.run._ev)return;const r=a.run;const f=back=>{O.evMission(a.id);try{const d=T.dailyEnsure();d.q=d.q||[];if(!d.q.includes(a.id))d.q.push(a.id);}catch(e){}/* #1601 opened = not offered again today (a path step stays in d.t, so continuing it still works) */return r(back);};f._ev=1;a.run=f;});});
 })();

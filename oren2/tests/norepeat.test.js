@@ -59,6 +59,39 @@ const { chromium } = require('playwright');
     return { n: pool.length, bad }; });
   ok(sw.n > 10 && !sw.bad.length, 'every home activity (' + sw.n + '): a played one is not offered again today; broken: ' + (sw.bad.join(',') || 'none'), sw.bad.join(','));
 
+  /* #1601 never-played first, also on the next day, through the real path builder pieces (engine plan + random fill): every group keeps 2 unplayed missions,
+     all others were finished on an earlier day (tl record, today's list cleared); a finished one offered while an unplayed one remains is listed */
+  const nx = await page.evaluate(() => { const T = window.TAL, S = T.S(), pool = T.dailyPool().filter(x => T.ACT[x]), bad = [], rnd = [];
+    const grp = id => (T.GROUPS.find(g => g.ids.includes(T.ACT[id].b.id)) || {}).id;
+    const keep = new Set(); T.GROUPS.forEach(g => pool.filter(x => grp(x) === g.id).slice(-2).forEach(x => keep.add(x)));
+    pool.filter(x => !keep.has(x)).forEach(x => { S.tl[x] = { s: 1, n: 1, b: 0 }; }); S.daily = null; /* the next day: nothing in today's list */
+    const out = [];
+    T.GROUPS.forEach(g => { const un = new Set(window.LEARN.cands(g.id).filter(c => !(c.ext && c.ext.n)).map(c => c.step)); if (!un.size) return; const n = Math.min(3, un.size);
+      for (let r = 0; r < 4; r++) T.stepsOf(g.id, n, new Set()).forEach(x => { if (x !== 'math' && !un.has(x) && !bad.includes(g.id + ':' + x)) bad.push(g.id + ':' + x + ' (engine/fill)'); }); });
+    return { n: pool.length, kept: keep.size, bad }; });
+  ok(nx.kept > 3 && !nx.bad.length, '#1601 next day: finished missions are not offered while unplayed ones remain (' + nx.n + ' missions); offered again: ' + (nx.bad.join(', ') || 'none'), nx.bad.join(', '));
+  /* the random fill alone (no engine) */
+  const rf = await page.evaluate(() => { const T = window.TAL, L = window.LEARN, S = T.S(), pool = T.dailyPool().filter(x => T.ACT[x]), bad = []; const was = L.plan; L.plan = () => [];
+    try { T.GROUPS.forEach(g => { const ids = pool.filter(x => (T.GROUPS.find(q => q.ids.includes(T.ACT[x].b.id)) || {}).id === g.id), un = ids.filter(x => !((S.tl[x] || {}).n | 0)); if (!un.length) return;
+      for (let r = 0; r < 6; r++) T.stepsOf(g.id, Math.min(3, un.length), new Set()).forEach(x => { if (((S.tl[x] || {}).n | 0) > 0) bad.push(g.id + ':' + x); }); }); } finally { L.plan = was; } return bad; });
+  ok(!rf.length, '#1601 random fill: a played mission never goes before an unplayed one; broken: ' + (rf.join(', ') || 'none'), rf.join(', '));
+  /* stories: an unread story before a read one */
+  const sy = await page.evaluate(() => { const T = window.TAL, S = T.S(); const C = (window.LEARN.cands('readg') || []).filter(c => /^a:story-/.test(c.skill)); if (C.length < 3) return { n: C.length, bad: [] };
+    const ids = C.map(c => c.skill.slice(2)); const un = ids[ids.length - 1]; ids.slice(0, -1).forEach(x => { S.tl[x] = { s: 3, n: 2, b: 0 }; }); delete S.tl[un]; window.LEARN.state().k = {};
+    const C2 = window.LEARN.cands('readg').filter(c => /^a:story-/.test(c.skill)); const bad = []; for (let r = 0; r < 6; r++) { const pick = window.LEARN.next('readg', { cands: C2 }); if (!pick || pick.skill !== 'a:' + un) bad.push(pick && pick.skill); } return { n: C.length, bad, ex: C2.map(c => (c.ext||{}).n + ':' + c.skill.slice(8)).join(), kk: Object.keys(window.LEARN.state().k).length }; });
+  ok(sy.n >= 3 && !sy.bad.length, '#1601 stories: the path picks an unread story before a read one (' + sy.n + ' stories)', JSON.stringify(sy));
+  /* opened = not offered again today */
+  const op = await page.evaluate(() => { const T = window.TAL, O = window.OREN, id = Object.keys(T.ACT).find(x => T.dailyPool().includes(x) && /^[a-z]/.test(x)); T.dailyEnsure().q = []; O.persist();
+    T.ACT[id].run(() => {}); const q = T.dailyEnsure().q || []; return { id, q: q.includes(id) }; });
+  ok(op.q, '#1601 a mission that was opened (and left) is in today\'s not-again list', JSON.stringify(op));
+  /* "again" on the result card: not on a fixed question set, yes where a new round draws other questions */
+  const ag = await page.evaluate(async () => { const T = window.TAL, fin = async fixed => { const st = fixed ? [['a1', 'x', ['y', 'z']], ['a2', 'x', ['y', 'z']]] : null; let n = 0;
+      T.quiz({ id: 'again-t' + (fixed ? 'f' : 'r'), title: 't', back: () => {}, n: 2, gen: i => { const q = fixed ? st[i] : ['r' + Math.random(), 'x', ['y', 'z']]; return { pr: q[0], opts: [q[1], ...q[2]], ans: 0, key: fixed ? q[0] : undefined }; } });
+      for (let j = 0; j < 2; j++) { await new Promise(r => setTimeout(r, 200)); window.__quiz.wrap.querySelectorAll('.chb')[window.__quiz.ans].click(); await new Promise(r => setTimeout(r, 1500)); }
+      await new Promise(r => setTimeout(r, 600)); return !!document.querySelector('#ov:not([hidden]) .btnrow .plain'); };
+    return { fixed: await fin(true), random: await fin(false) }; });
+  ok(ag.fixed === false && ag.random === true, '#1601 "again" is not offered on a fixed question set, and is offered where a new round draws other questions', JSON.stringify(ag));
+
   ok(errs.length === 0, 'no page errors', errs.join(' | '));
   await b.close();
   L.finish('norepeat', out);
