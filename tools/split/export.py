@@ -126,17 +126,48 @@ def sync(src, game, game_repo=GAME_REPO):
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
+def infra_blobs(src, ref):
+    """{GAME path: blob sha} of the exported part of INFRA at `ref`; None when INFRA does not have `ref`."""
+    rc, out = C.git(src, "ls-tree", "-r", ref, check=False)
+    if rc: return None
+    d = {}
+    for l in out.splitlines():
+        meta, _, p = l.partition("\t"); g = C.to_game(p)
+        if g: d[g] = meta.split()[2]
+    return d
+
+def game_blobs(game, ref="origin/main"):
+    """{path: blob sha} of GAME at `ref` without the mirror's state file."""
+    d = {}
+    for l in C.git(game, "ls-tree", "-r", ref)[1].splitlines():
+        meta, _, p = l.partition("\t")
+        if p != ".mirror-state": d[p] = meta.split()[2]
+    return d
+
 def back(src, game, infra_repo=INFRA_REPO):
+    """#1373: the baseline is the INFRA tree at the synced commit (what GAME was built from), not the newest sync/mirror commit:
+    a GAME-only commit made BEFORE a later mirrored commit is inside that commit's tree and would be left out by a plain diff.
+    Everything GAME has that INFRA-at-that-commit does not is carried; when INFRA changed the same file since, it fails and names the commits."""
     src, game = Path(src), Path(game)
     C.git(game, "fetch", "-q", "origin", check=False)
-    base, _ = last_sync(game)
+    base, isha = last_sync(game)
     if not base: print("back: GAME has no sync commit yet, nothing to bring back"); return 2
+    old = infra_blobs(src, isha)
+    if old is None: print(f"back: INFRA does not have the synced commit {isha[:12]} (GAME commit {base[:12]}): cannot tell what is GAME-only, nothing brought back"); return 2
+    new, now = game_blobs(game), infra_blobs(src, "main") or {}
     todo, skipped = {}, 0
-    for p, st in changed_since(game, base).items():
+    for p in sorted(set(old) | set(new)):
+        if old.get(p) == new.get(p): continue
         t = C.to_infra(p)
-        if t: todo[t] = (p, st)
-        else: skipped += 1
+        if not t: skipped += 1; continue
+        if now.get(p) != new.get(p): todo[t] = (p, "D" if p not in new else "M")      # INFRA main already equal = nothing to carry
     if not todo: print(f"back: no change since the last sync ({skipped} outside the list)"); return 0
+    clash = {}
+    for t, (p, st) in todo.items():
+        if now.get(p) != old.get(p) and now.get(p) != new.get(p): clash[p] = C.git(game, "log", "-1", "--format=%H", "origin/main", "--", p)[1].strip() or base
+    if clash:
+        for p, c in sorted(clash.items()): print(f"back: cannot carry {p} from GAME commit {c[:12]}: INFRA changed it after the synced commit {isha[:12]}")
+        print(f"back: {len(clash)} file(s) clash, nothing brought back (merge or mirror them first)"); return 3
     if C.git(src, "status", "--porcelain")[1].strip(): print("back: the INFRA checkout has local changes, commit or stash them first"); return 2
     gsha = C.git(game, "rev-parse", "origin/main")[1].strip()
     prev = C.git(src, "rev-parse", "--abbrev-ref", "HEAD")[1].strip()
@@ -153,7 +184,7 @@ def back(src, game, infra_repo=INFRA_REPO):
         C.commit(src, f"Bring back GAME changes up to {gsha[:12]}", config=False)
         push(src, br)
         url = open_pr(infra_repo, f"Bring back GAME changes up to {gsha[:12]}", br, "main",
-                      f"Way back (#814): {len(todo)} file(s) changed in GAME since the last sync. The merge guard allows this branch.")
+                      f"Way back (#814): {len(todo)} file(s) in GAME that INFRA at the synced commit {isha[:12]} does not have (#1373). The merge guard allows this branch.")
         print(f"back: {len(todo)} files, PR {url}")
         return 0
     finally:
