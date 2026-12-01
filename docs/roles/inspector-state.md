@@ -46,3 +46,4 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 - 21:00: 1602 and 1608 running as P0 express. 1614 P0 (owner yes 1 Dec): keep public text neutral; design note is local, ask the executor. Owner merge OK needed. Backup step done.
 - Owner may do the safety-copy steps 2 Dec (reports/safety-copy-steps.txt). No question open.
 - 1 Dec 21:30: owner picked Thu 3 Dec evening for the big save step (details are in the orchestrator private notes). Next owner question: merge OK for the first step after review.
+- 22:40: owner rotated the console read key (done, verified 200). 1589 merge OK recorded. 1607 express, its own merge OK will come (last of its kind). Save lock sitting Thu 3 Dec evening. Safety copy of PC progress optional (reports/safety-copy-steps.txt). Clean-up list approval due 2 Dec.
