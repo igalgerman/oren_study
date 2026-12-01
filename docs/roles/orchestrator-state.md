@@ -33,3 +33,17 @@
 - Restarted from handoff. Cron re-created: e0281043, 2 Dec 00:13 (#1335 check; PR 1498 merged, #1485 closed, nothing left there).
 - API credit compare: the auto mode classifier DENIED running it from this session; do not retry. Script for the owner: tools/runner/.runs/credit_compare.py (owner to-do added, #1460). After both lines come back SAME: switch on in config.toml.
 - Batch check: nothing groupable (runner issues chained 1472->1473->1474; #1507 fixes the repeat nudge).
+
+## HANDOFF 2026-12-01 13:49 (read this with the notes above)
+- OWNER, open, ask ONE at a time (cards posted in the questions list; 1 = approve, 2 = not now; recommended approve):
+  1) PR 1536 (#1372 repo-move switch safety checks; merging does not run the move; PASS-NOTES, 3 rare-case notes to handle before the move runs). ASKED in chat, no answer yet.
+  2) PR 1544 (#1540 live tour waits longer for voice clips; rerun on live passed twice).
+  3) PR 1543 (#1378 INFRA tools/CI stop depending on the game folder; PASS-NOTES).
+  4) credit compare: owner runs  ! /c/Users/97254/miniforge3/python.exe tools/runner/.runs/credit_compare.py  (classifier denied it to agents; do not retry). Both SAME -> switch [credit_review] on. Credit: notes say expires 22 Dec, owner screenshot shows only next credit 29 Dec: unverified.
+  Merge with tools/runner/merge.py only after his OK. WATCHDOG 'PRs wait for review' / idle escalation for these three is false (#542).
+- Cron (session-only, re-create if lost): e0281043, 2 Dec 00:13: #1335 24 h check (also Due line 00:15 in the #1335 body) -> close, unblock #1322.
+- 12:11 live tour fail: automatic undo reverted #1376 (tooling, not the cause); #1376 restarted. #1541 (undo blames wrong merge) running; #1540 live failure did not repeat.
+- Today also: #1531 queue split fix merged; filed #1523 (in batch #1546 with #1504, #1507); #1512 closed; parked dates on #1035/#1103/#1332.
+- Usage: orchestrator share ~65% (fix #1513 ready, not started); week 42%, governor 1 lane. Keep replies short, no needless checks.
+- Not verified: #1483 weekly usage review runs 3 Dec 09:00 (no check exists).
+- No PushNotification tool. Owner asked for plan table in replies; he opens /lanes himself.
