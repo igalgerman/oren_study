@@ -218,12 +218,16 @@ def mini(name):
 def game_commit(gm, files, msg, trailer=""):
     put(gm, files); C.git(gm, "add", "-A"); C.commit(gm, msg + (f"\n\n{E.TRAILER}{trailer}" if trailer else "")); C.git(gm, "push", "-q", "origin", "work:main")
 
-def mirror_commit(inf, gm, files):
-    """what mirror.py does: INFRA changes, the same delta + `.mirror-state` land in GAME with the Synced-From trailer of the new INFRA head"""
+def mirror_commit(inf, gm, files, trailer=True):
+    """what mirror.py does: INFRA changes, the same delta + `.mirror-state` land in GAME with the Synced-From trailer of the new INFRA head
+    (trailer=False: a squash that dropped the trailer, only `.mirror-state` records the head)"""
     put(inf, files); sh(inf, "commit", "-qam", "infra change"); sh(inf, "push", "-q", "origin", "main")
     head = sh(inf, "rev-parse", "HEAD")
-    game_commit(gm, {**{C.to_game(k): v for k, v in files.items()}, ".mirror-state": head + "\n"}, "Mirror INFRA", head)
+    game_commit(gm, {**{C.to_game(k): v for k, v in files.items()}, ".mirror-state": head + "\n"}, "Mirror INFRA", head if trailer else "")
     return head
+
+def back_branch(ib):
+    return [r for r in sh(ib, "for-each-ref", "--format=%(refname:short)").split() if r.startswith("back/")]
 
 inf, ib, gm, gb = mini("late")
 game_commit(gm, {"oren2/talents.js": "// game only\n", "oren2/only_game.js": "// new in game\n"}, "game only commit")
@@ -254,6 +258,34 @@ game_commit(gm4, {"oren2/talents.js": "// game edit\n"}, "game edit", "012345678
 prs.clear(); buf = io.StringIO()
 with contextlib.redirect_stdout(buf): rc = E.back(inf4, gm4, "o/infra")
 assert rc == 2 and "0123456789ab" in buf.getvalue() and not prs, (rc, buf.getvalue())
+# a file added to the allowlist after the import and never mirrored (unchanged, the mirror sends changed files only) was never in GAME:
+# --back must not delete it in INFRA; a file GAME really deleted is still carried as a delete
+inf5, ib5, gm5, gb5 = mini("grown")
+sh(gm5, "rm", "-q", "oren2/ci/tour.js"); game_commit(gm5, {"oren2/talents.js": "// game edit\n"}, "game edit and delete")
+mirror_commit(inf5, gm5, {"FLOW.md": "flow mirrored\n"})
+grown, was = "tools/runner/runner.py", C.is_game_path                                   # in INFRA since the start, listed only now
+assert not C.to_game(grown) and grown in sh(inf5, "ls-tree", "-r", "--name-only", "main").split("\n")
+C.is_game_path = lambda p, *a, **k: C.norm(p) == grown or was(p, *a, **k)
+try:
+    prs.clear(); buf = io.StringIO()
+    with contextlib.redirect_stdout(buf): assert E.back(inf5, gm5, "o/infra") == 0, buf.getvalue()
+finally: C.is_game_path = was
+bb = back_branch(ib5)[0]
+assert sh(ib5, "diff", "--name-status", "main", bb).split("\n") == ["D\toren2/ci/tour.js", "M\toren2/talents.js"], sh(ib5, "diff", "--name-status", "main", bb)
+assert sh(ib5, "show", f"{bb}:{grown}") == "infra" and "skipped 1 listed file(s) GAME never had" in buf.getvalue(), buf.getvalue()
+# the baseline is `.mirror-state` first (as mirror.last_mirrored): a mirror squash that dropped the trailer is no false clash
+inf6, ib6, gm6, gb6 = mini("squash")
+mirror_commit(inf6, gm6, {"oren2/talents.js": "// infra v2\n"}, trailer=False)
+game_commit(gm6, {"oren2/talents.js": "// game v3\n"}, "game edit after the mirror")
+prs.clear(); buf = io.StringIO()
+with contextlib.redirect_stdout(buf): assert E.back(inf6, gm6, "o/infra") == 0, buf.getvalue()
+assert len(prs) == 1 and sh(ib6, "show", f"{back_branch(ib6)[0]}:oren2/talents.js") == "// game v3"
+# INFRA main cannot be read: fail (exit 2), never treat every GAME difference as carryable
+inf7, ib7, gm7, gb7 = mini("nomain")
+game_commit(gm7, {"oren2/talents.js": "// game edit\n"}, "game edit"); sh(inf7, "branch", "-m", "main", "trunk")
+prs.clear(); buf = io.StringIO()
+with contextlib.redirect_stdout(buf): rc = E.back(inf7, gm7, "o/infra")
+assert rc == 2 and "INFRA main" in buf.getvalue() and not prs and not back_branch(ib7), (rc, buf.getvalue())
 print("ok way back carries GAME-only commits before a mirrored commit")
 
 # --identity and the main guard
