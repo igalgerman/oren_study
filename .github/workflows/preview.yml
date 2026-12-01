@@ -26,6 +26,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Deploy the preview
+        if: hashFiles('oren2/cf/tools/deploy.sh') != ''   # #1378: a PR that removes the game tree (the #797 clean-up) has nothing to preview
         working-directory: oren2
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -35,6 +36,7 @@ jobs:
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "no token: no preview"; exit 0; fi
           bash cf/tools/deploy.sh 2>&1 | tee "$RUNNER_TEMP/deploy.log"
       - name: Summary
+        if: hashFiles('oren2/cf/tools/deploy.sh') != ''
         run: |
           python3 oren2/ci/deploy_ci.py report "$RUNNER_TEMP/deploy.log" || true
           echo "Preview: https://pr-${{ github.event.pull_request.number }}.oren-game.pages.dev" >> "$GITHUB_STEP_SUMMARY"

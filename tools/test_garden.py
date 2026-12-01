@@ -13,11 +13,17 @@ import calendar, difflib, io, json, os, re, statistics, subprocess, sys, time, z
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OREN = ROOT / "oren2"
 import tomllib
 _CFG = tomllib.loads((Path(__file__).resolve().parent / "runner" / "config.toml").read_text(encoding="utf-8"))   # #792: the names live only in config
 REPO = _CFG["repo"]
 RUNS_REPO = _CFG.get("game_repo") or REPO   # suite times come from the GAME repo's tests workflow (INFRA in one-repo mode)
+
+def game_root():
+    """#1378: the checkout that holds the game tree: this one while oren2/ is here, else the GAME checkout (config `game_checkout`, #797), else None
+    (the gardener then has no suites to look at and says so; it never reads a folder that is not there)."""
+    if (ROOT / "oren2").is_dir(): return ROOT   # game-tree-ok (#1378): the existence check itself
+    gc = _CFG.get("game_checkout")
+    return Path(gc) if gc and (Path(gc) / "oren2").is_dir() else None
 DAY = 86400
 WINDOW_D, WEEK_D, SLOWER, QUAR_D, EVERY_D = 30, 7, 0.30, 2, 7
 TITLE = "Test trim proposal ("
@@ -161,19 +167,25 @@ def ci_rows(now, cache=ROOT / "tools" / "runner" / ".runs" / "garden", max_runs=
     return rows, used
 
 def suite_list():
-    p = subprocess.run(["bash", "tests/run.sh"], cwd=str(OREN), capture_output=True, text=True, env={**os.environ, "LIST_ONLY": "1", "FULL": "1"})
+    g = game_root()
+    if not g: return []
+    p = subprocess.run(["bash", "tests/run.sh"], cwd=str(g / "oren2"), capture_output=True, text=True, env={**os.environ, "LIST_ONLY": "1", "FULL": "1"})
     return [s for s in p.stdout.splitlines() if s.strip()]
 
 def quarantine_entries():
-    f = OREN / "tests" / "quarantine.txt"
+    g = game_root()
+    f = g / "oren2" / "tests" / "quarantine.txt" if g else Path(os.devnull) / "none"
     return [ln.strip() for ln in f.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")] if f.exists() else []
 
 def added_at(name):
-    p = subprocess.run(["git", "log", "-1", "--format=%ct", f"-S{name}", "--", "oren2/tests/quarantine.txt"], cwd=str(ROOT), capture_output=True, text=True)
+    g = game_root()
+    if not g: return None
+    p = subprocess.run(["git", "log", "-1", "--format=%ct", f"-S{name}", "--", "oren2/tests/quarantine.txt"], cwd=str(g), capture_output=True, text=True)
     return int(p.stdout.strip()) if p.stdout.strip().isdigit() else None
 
 def read_test(f):
-    p = OREN / "tests" / f"{f}.test.js"
+    g = game_root()
+    p = g / "oren2" / "tests" / f"{f}.test.js" if g else Path(os.devnull) / "none"
     return p.read_text(encoding="utf-8") if p.exists() else ""
 
 def main(argv):

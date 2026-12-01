@@ -815,6 +815,23 @@ finally: W.R.hc_json, W.R.gh, W.tell, W.windows, W.OQ.post = _saved
 assert _calls and all("#534" in c and "#531" not in c and "#532" not in c for c in _calls), _calls
 assert not _notes, _notes                                                          # #904: no nag for owner-merge PRs
 print("ok #542/#904 owner-merge PRs: no nudge, no 12 h note")
+# #542 (2nd round, 1 Dec): a PR with an open merge-OK question for its CURRENT head (owner-merge label or not) is not "waiting for review"
+_h1, _h2 = "a" * 40, "b" * 40
+_mq = lambda pr, head: {"key": "k", "text": f"אישור מיזוג: PR #{pr} - t. 1) מאשר מיזוג 2) לא עכשיו\nhttps://github.com/o/r/pull/{pr}\nmerge-ok PR #{pr} head {head}"}
+_mo = [dict(number=1536, labels=[], headRefOid=_h1), dict(number=1543, labels=[], headRefOid=_h2), dict(number=1600, labels=[], headRefOid=_h1)]
+assert W.merge_ok_open(_mo, [_mq(1536, _h1), _mq(1543, _h1), {"key": "x", "text": "other question"}]) == {1536}   # 1543: question is for an old head
+assert W.merge_ok_open(_mo, []) == set() and W.merge_ok_open(_mo, None) == set()
+_calls = []
+_saved = W.R.hc_json, W.R.gh, W.alarm, W.OQ.open_list
+W.R.hc_json = lambda *a, **k: {"state": "live", "status": "done"}
+W.R.gh = lambda *a, **k: (0, _json.dumps([dict(p, statusCheckRollup=_g, updatedAt="2026-11-26T09:00:00Z", headRefName="x", body="") for p in _mo])) if a[:2] == ("pr", "list") else (0, "[]")
+W.alarm = lambda rule, subj, text, info=False: _calls.append(text)
+W.OQ.open_list = lambda gh=None: [_mq(1536, _h1)]
+W._orch.update(nudged=0.0, first=0.0, escalated=0.0)
+try: W.orch_idle_tick(now=_n, ts=[])
+finally: W.R.hc_json, W.R.gh, W.alarm, W.OQ.open_list = _saved
+assert len(_calls) == 1 and "#1543" in _calls[0] and "#1600" in _calls[0] and "#1536" not in _calls[0], _calls
+print("ok #542 open merge-OK card: no review nudge")
 # #185: GitHub auto-merge after PASS. mark() = `gh pr merge --auto --squash` (or a direct merge when GitHub says 'clean status');
 # state() = merged|conflict|open from `gh pr view`. The runner only waits for MERGED, then deploys.
 assert r.auto_refused_clean("GraphQL: Pull request Pull request is in clean status (enablePullRequestAutoMerge)")
@@ -2583,3 +2600,18 @@ finally:
     else: r.CFG["ai_governor"] = _ai16
     for _f in ("usage.json", "usage_hist.jsonl", "stats.jsonl", "pace.json", "governor.json"): (r.RUNS / _f).unlink(missing_ok=True)
 print("ok #1516 passed brake is stale")
+
+# #1378: INFRA reads a game-tree file only through game_tree_file(): the checkout it is in, else `game_checkout`; never a missing folder
+import tempfile as _tf1378
+_t1378 = Path(_tf1378.mkdtemp(prefix="gt1378-"))
+(_t1378 / "oren2/ci").mkdir(parents=True); (_t1378 / "oren2/ci/deploy_ci.py").write_text("print('x')\n")
+_sv1378 = (r.ROOT, dict(r.CFG))
+try:
+    r.ROOT = _t1378 / "nogame"; r.CFG = {k: v for k, v in r.CFG.items() if k != "game_checkout"}
+    assert r.game_tree_file("oren2/ci/deploy_ci.py") is None
+    _ok, _line = r.live_proof(); assert _ok is None and not _line.startswith("LIVE:") and "game_checkout" in _line, (_ok, _line)   # no game tree anywhere: could not run, no crash
+    r.CFG["game_checkout"] = str(_t1378); assert r.game_tree_file("oren2/ci/deploy_ci.py") == _t1378 / "oren2/ci/deploy_ci.py"
+    r.ROOT = _t1378; r.CFG = {k: v for k, v in r.CFG.items() if k != "game_checkout"}; assert r.game_tree_file("oren2/ci/deploy_ci.py") == _t1378 / "oren2/ci/deploy_ci.py"   # game-tree-ok (#1378): fixture folder
+finally:
+    r.ROOT, r.CFG = _sv1378
+print("ok #1378 game_tree_file: own checkout, else game_checkout, else a one-line 'could not run'")

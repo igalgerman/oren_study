@@ -74,7 +74,7 @@ def sync(run, wt, remote, main, br, python=sys.executable, log=None):
         old = b.read_text(encoding="utf-8")
         if duplicates(old): b.write_text(dedupe_budget(old), encoding="utf-8", newline="\n")
     if (Path(wt) / "oren2" / "build_talents.py").exists():   # #594: a merge of main leaves index.html stale -> CI red (#503)
-        rc, out = run([python, "build_talents.py"], cwd=str(Path(wt) / "oren2"), log=log)
+        rc, out = run([python, "build_talents.py"], cwd=str(Path(wt) / "oren2"), log=log)   # game-tree-ok (#1378): inside the exists() check above
         if rc: return 7, "build_talents.py failed after merging main: " + out[-300:], ""
         run(["git", "add", "--", *BUILT], cwd=wt, log=log)
     if b.exists(): run(["git", "add", "--", BUDGET], cwd=wt, log=log)
