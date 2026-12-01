@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts   # pcload: #293 PC load watch; tester: #618
+import mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_lane   # credit_lane: #1465 API credit review is no plan lane;  pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
@@ -1148,6 +1148,7 @@ def decision_line(gv, busy=0):
     ins.append(f"{busy} busy")
     if gv.get("ready") is not None: ins.append(f"{gv['ready']} ready")
     if gv.get("pct") is not None: ins.append(f"5h {gv['pct']:.0f}%")
+    if gv.get("credit_line"): ins.append(gv["credit_line"])     # #1465: the API credit review lane (reviewing / used up / key bad / bottleneck)
     if (gv.get("ai") or {}).get("lanes") is not None and gv["ai"]["lanes"] != n: ins.append(f"AI said {gv['ai']['lanes']}")
     return f"{n} lanes | rule: {rule} | " + ", ".join(ins)
 
@@ -1164,6 +1165,21 @@ def pace_step(gv, now):
     try:
         import pace
         return pace.apply(gv, pace.load(RUNS), now, override_on(now, gv.get("week_reset")))
+    except Exception: return gv
+
+def credit_step(gv, plan_busy, now):
+    """#1465: the API credit review lane (#1460) in the governor decision. `plan_busy` already leaves out the run whose review is on the credit
+    (off_lane), so the plan usage, the burn fit and the lane count never see it; here only the decision line says what the lane does, and the ONE
+    line `credit lane is the bottleneck` is logged at most once an hour when the single credit lane is busy nearly all the time while other runs
+    are in flight (their reviews run on the plan). Never raises, never changes the lane count."""
+    try:
+        info = credit_lane.sample(CFG, RUNS, now)
+        bn = credit_lane.bottleneck(CFG, info, plan_busy)
+        text = credit_lane.line(info, bn)
+        if bn and not DRY and now - float(credit_lane._json(RUNS / "credit_lane.json").get("bottleneck_at", 0)) >= 3600:
+            d = credit_lane._json(RUNS / "credit_lane.json"); d["bottleneck_at"] = now; (RUNS / "credit_lane.json").write_text(json.dumps(d), encoding="utf-8")
+            log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: {text}")
+        return {**gv, "credit": info, "credit_line": text}
     except Exception: return gv
 
 def governor_pass(remote_busy, now=None, ready=None, models=None):
@@ -1189,6 +1205,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None):
     try: prev_mode = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("mode")
     except Exception: prev_mode = None
     gv = governor(usage, hist, now, prev=prev, wins=wins, stale_since=stale_since, busy=remote_busy, ready=ready)
+    gv = credit_step(gv, remote_busy, now)
     if DRY: return floor_clamp(override_step(pace_step(gv, now), now), ready)
     try:                                             # #707: the AI step decides inside the core's bounds; any failure -> the core alone
         if not CFG.get("ai_governor", True): AI_ORDER.clear()          # #1137: switched off: the core plan alone (no step, no order)
@@ -3029,7 +3046,7 @@ def clear_pass(n):
 
 def off_lane(n):
     """#1219: True while issue n's run holds no lane: it waits for a core slot (#277) or sits past review PASS (CI, tester, merge, resolve)."""
-    return waiting_core(n) or (FREE_AT_PASS and remote.waiting_core(n, RUNS, "post_pass"))
+    return waiting_core(n) or (FREE_AT_PASS and remote.waiting_core(n, RUNS, "post_pass")) or credit_lane.reviewing(n, CFG, RUNS, alive=pid_alive)   # #1465: a review on the API credit burns no plan usage
 
 def core_held():
     """#277: core runs now = held core slot locks + runs waiting for one."""
