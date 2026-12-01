@@ -103,11 +103,11 @@ const progressBar=(i,n)=>`<div class="progress">${Array.from({length:n},(_,k)=>`
 const starsHTML=st=>`<div class="stars">${[0,1,2].map(k=>`<span style="animation-delay:${.3+k*.35}s">${k<st?SPR.star:SPR.starOff}</span>`).join('')}</div>`;
 function record(id,st,extra){const s=S();const c=s.tl[id]||{s:0,n:0,b:0};c.s=Math.max(c.s|0,st|0);c.n=(c.n|0)+1;if(extra&&extra.b!=null)c.b=Math.max(c.b|0,extra.b|0);s.tl[id]=c;dailyMark(id);O.persist();O.emit('tlDone',id,st|0);}
 function result(o){const ov=$('#ov');ov.hidden=false;
-  ov.innerHTML=`<div class="card"><h2>${o.title||'כָּל הַכָּבוֹד!'}</h2>${o.sub?`<div class="sub">${o.sub}</div>`:''}${o.stars!=null?starsHTML(o.stars):''}${o.gems?`<div class="gain">+${o.gems} ${SPR.gem}</div>`:''}${o.extra||''}</div>`;
+  ov.innerHTML=`<div class="card">${winHTML(o.pic)}<h2>${o.title||'כָּל הַכָּבוֹד!'}</h2>${o.sub?`<div class="sub">${o.sub}</div>`:''}${o.stars!=null?starsHTML(o.stars):''}${o.gems?`<div class="gain">+${o.gems} ${SPR.gem}</div>`:''}${o.extra||''}</div>`;
   const row=h('div','btnrow');if(o.again){const a=h('button','bigbtn plain sm',ICON.redo+'<span>שׁוּב</span>');a.onclick=()=>{ov.hidden=true;o.again();};row.appendChild(a);}
   const b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.onclick=()=>{ov.hidden=true;o.back();};row.appendChild(b);ov.firstChild.appendChild(row);
-  O.celebrate(ov.firstChild,!!(window.FRIEND&&FRIEND.chapterEnd&&FRIEND.chapterEnd()));/* #427 one fixed 2 s celebration; the big one only at a chapter end (story.js) */if(window.FRIEND)setTimeout(()=>window.FRIEND.stepCheck(),0);setTimeout(()=>b.focus(),300);}
-function finishAct(id,errors,n,gems,back,again,title,extra){const st=errors<=Math.max(1,n*.1)?3:errors<=Math.max(3,n*.3)?2:1;const bonus=5+st*2;O.addGems(bonus);record(id,st);result({title,stars:st,gems:gems+bonus,back,again,extra});}
+  winRun(ov.firstChild);O.celebrate(ov.firstChild,!!(window.FRIEND&&FRIEND.chapterEnd&&FRIEND.chapterEnd()));/* #1010 the small win; #427 one fixed 2 s celebration; the big one only at a chapter end (story.js) */if(window.FRIEND)setTimeout(()=>window.FRIEND.stepCheck(),0);setTimeout(()=>b.focus(),300);}
+function finishAct(id,errors,n,gems,back,again,title,pic){const st=errors<=Math.max(1,n*.1)?3:errors<=Math.max(3,n*.3)?2:1;const bonus=5+st*2;O.addGems(bonus);record(id,st);result({title,stars:st,gems:gems+bonus,back,again,pic});}
 /* generic multiple-choice quiz: q = {pr, opts, ans, cls, ltr, play, auto, reveal(el), explain, key, bank, bkey}
    q.bank: the item comes from a finite bank — its first answer is recorded there (LEARN.seen, key q.bkey or q.key; #360).
    o.pool: the generator draws from a finite list — the quiz keeps its own bank 'tq-<id>' and lets the learning engine choose (wrong ones back on schedule).
@@ -142,9 +142,17 @@ function hidePic(n,keep){const pi=keep&&HID[keep.p]?keep.p:(()=>{let k;do{k=Math
   const o={el,total:n,say:'זֶה '+P.n+'!',get open(){return open;},get name(){return this.say;},
     take(){if(open>=n)return;shut(order[open++]);if(open>=n)el.classList.add('whole');},
     all(){while(open<n)shut(order[open++]);el.classList.add('whole');},
-    card(){return `<div class="hid whole big" aria-hidden="true"><svg viewBox="0 0 120 90">${P.s}</svg></div>`;},/* the whole picture again on the result card */
+    get pi(){return pi;},/* #1010 the result card shows this same picture */
     snap(){return {p:pi,o:order,c:open};}};
   if(open>=n)el.classList.add('whole');return o;}
+/* #1010 the small win: at the end of every mission the result card opens with the same 2 s moment (the friend dances, a picture is revealed),
+   then the kid goes on with the one 'continue' tap. It is the card itself, not a screen added before it. A quiz mission shows the picture it uncovered
+   (#1008, already whole: it only pops); any other mission opens a random original picture piece by piece. */
+const WIN={MS:2000,n:0,last:-1};window.__win=WIN;
+function winHTML(pi){const quiz=pi!=null&&HID[pi],i=quiz?pi:(()=>{let k;do{k=Math.floor(Math.random()*HID.length);}while(k===WIN.last&&HID.length>1);return k;})();WIN.last=i;WIN.pic=i;
+  return `<div class="win" aria-hidden="true"><span class="wf">${window.TAL&&window.TAL.friend?window.TAL.friend():O.PET().s()}</span><div class="hid win-pic${quiz?' whole':''}" style="--c:3;--r:2"><svg viewBox="0 0 120 90">${HID[i].s}</svg>${quiz?'':'<div class="hg">'+'<i class="hp">?</i>'.repeat(6)+'</div>'}</div></div>`;}
+function winRun(card){const w=card&&card.querySelector('.win');if(!w)return;WIN.n++;const pic=w.querySelector('.hid'),ps=shuffle([...w.querySelectorAll('.hp')]);
+  ps.forEach((p,k)=>setTimeout(()=>{if(!w.isConnected)return;p.classList.add('gone');if(k===ps.length-1)pic.classList.add('whole');},D(300+k*220)));}
 function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESSONS.first(o.lesson,o.back,()=>quiz(o));}const qs=[],seen=new Set();let t=0;const LN=window.LEARN,pb=o.pool&&LN&&LN.pickItem?'tq-'+o.id:null;
   const ask=ADAPT[o.id]&&LN&&LN.state?'a:'+o.id:null;let lv=0,wr=0;
   /* the first adaptive round starts at the top: an older star level in the same skill (noteAct, 1..5) is ignored (q = adaptive since) */
@@ -185,7 +193,7 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
     if(k===q.ans){if(window.TAL.rdA)window.TAL.rdA(q,tries,b);lock=true;if(window.FRIEND)window.FRIEND.onCorrect({tries,m:o.id});b.classList.add('ok');sfx.ok(i);hd.take();const g=hero===2?3:tries||(HB&&HB.step)?1:2;if(hero===2){hok++;hn++;if(--hLeft<=0)setTimeout(heroEnd,0);}gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);resolve(q);setTimeout(next,D(q.explain||q.reveal?2300:1000));return;}
     tries++;err++;b.classList.add('bad');b.disabled=true;sfx.no();if(o.onWrong)o.onWrong();const fin=tries>=2||q.opts.length<=2;if(window.FRIEND)window.FRIEND.onWrong({final:fin,m:o.id});
     if(fin){lock=true;const c=wrap.querySelector('.chs').children[q.ans];c.classList.add('show');if(HB&&HB.el.isConnected){HB.answer();if(q.reveal)q.reveal(wrap.querySelector('.tqc'));}else resolve(q);setTimeout(next,D(HB?4200:2600));}}
-  function next(){if(!wrap.isConnected||!onQ())return;i++;if(i>=qs.length){heroEnd();KEY=null;if(ask)try{LN.done(ask);}catch(e){}if(o.end)try{o.end(err);}catch(e){}hd.all();sfx.gem();O.say(hd.say);finishAct(o.id,err,qs.length,gems,o.back,()=>quiz(o),o.doneTitle,hd.card());}else if(!hero&&fast>=(HR()?HR().STREAK:3)&&qs.length-i>=2&&HR()&&window.FRIEND.heroOffer){hero=1;lock=true;window.FRIEND.heroOffer(wrap,y=>{if(!wrap.isConnected)return;lock=false;if(y)heroStart();else heroLog(0);render();});}else render();}
+  function next(){if(!wrap.isConnected||!onQ())return;i++;if(i>=qs.length){heroEnd();KEY=null;if(ask)try{LN.done(ask);}catch(e){}if(o.end)try{o.end(err);}catch(e){}hd.all();sfx.gem();O.say(hd.say);finishAct(o.id,err,qs.length,gems,o.back,()=>quiz(o),o.doneTitle,hd.pi);}else if(!hero&&fast>=(HR()?HR().STREAK:3)&&qs.length-i>=2&&HR()&&window.FRIEND.heroOffer){hero=1;lock=true;window.FRIEND.heroOffer(wrap,y=>{if(!wrap.isConnected)return;lock=false;if(y)heroStart();else heroLog(0);render();});}else render();}
   KEY=e=>{if(wrap.hidden)return;if(/^[1-9]$/.test(e.key)){const b=wrap.querySelector('.chs')&&wrap.querySelector('.chs').children[+e.key-1];if(b)b.click();}};
   window.__quiz={get keys(){return qs.map(q=>q.key||(q.pr+"|"+q.ans));},get ans(){return qs[i]&&qs[i].ans;},get i(){return i;},get wrap(){return wrap;}};
   render();}
@@ -269,7 +277,7 @@ O.timeTick=timeTick;setInterval(timeTick,15000);
 const breakTime=()=>window.HEALTH&&window.HEALTH.breakNow();
 
 /* exports for other chunks */
-window.TAL={hideList,fitPick,ADAPT,ansSay,READ_ACT,fits,vary,spk,orList,choiceSay,choiceList,addChoices,addSay,openGroup,GROUPS,bState,dailyPool,S,X,ALLSPR,FACES,quiz,result,record,finishAct,building,ACT,BUILD,openHub,openBuilding,hudT,progressBar,starsHTML,plainHe,L_,nb,dailyEnsure,setKey:f=>{KEY=f;},get key(){return KEY;},breakTime,artSVG:(...a)=>artSVG(...a)};
+window.TAL={hideList,winHTML,winRun,fitPick,ADAPT,ansSay,READ_ACT,fits,vary,spk,orList,choiceSay,choiceList,addChoices,addSay,openGroup,GROUPS,bState,dailyPool,S,X,ALLSPR,FACES,quiz,result,record,finishAct,building,ACT,BUILD,openHub,openBuilding,hudT,progressBar,starsHTML,plainHe,L_,nb,dailyEnsure,setKey:f=>{KEY=f;},get key(){return KEY;},breakTime,artSVG:(...a)=>artSVG(...a)};
 function artSVG(str){return window.TAL_artSVG?window.TAL_artSVG(str):'';}
 
 })();

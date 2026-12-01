@@ -239,7 +239,8 @@ const PHONE = L.variant === 'phone';
   ok('#1008 after the last right answer the whole picture shows and the voice names it', (fin.whole || h3.whole) && h3.gone === h3.tiles && sd.some(x => x === (fin.name || h3.name)) && !!(fin.name || h3.name), JSON.stringify({ fin, h3, sd }));
   await L.shot(p, { path: L.SHOTDIR + `/1008-whole-${L.variant}.png` });
   await sleep(3200);
-  ok('#1008 the mission ends as before (the result card, with the same whole picture on it, no new button)', await p.evaluate(() => !document.querySelector('#ov').hidden && !!document.querySelector('#ov .card .hid.whole svg') && !document.querySelector('#ov .card .hid button') && document.querySelectorAll('#ov .card .bigbtn').length <= 2));
+  ok('#1008 the mission ends as before (the result card, with the same whole picture on it, no new button)', await p.evaluate(() => !document.querySelector('#ov').hidden && !!document.querySelector('#ov .card .win .hid.whole svg') && !document.querySelector('#ov .card .hid button') && document.querySelectorAll('#ov .card .bigbtn').length <= 2));
+  ok('#1010 the quiz mission: the card shows the picture it uncovered (the same one, no second picture)', await p.evaluate(() => window.__win.pic === window.__hide.pi && document.querySelectorAll('#ov .card .hid').length === 1));
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); });
   // all wrong: no piece opens during the mission, and the kid still gets the whole picture and its name at the end (a miss never costs him the surprise)
   await open('sci-body'); await sleep(400); await said();
@@ -249,6 +250,36 @@ const PHONE = L.variant === 'phone';
     return { mx, n, whole: !!document.querySelector('#sTal .hid.whole') }; });
   ok('#1008 a mission of misses opens no piece (the pieces the kid did not open are shown together at the end)', miss.mx === 0 && miss.whole, JSON.stringify(miss));
   await sleep(3500); await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); });
+  // ================= #1010 the small win: every mission ends with the same 2 s moment (friend dances + a picture is revealed) =================
+  const winState = () => p.evaluate(() => { const c = document.querySelector('#ov:not([hidden]) .card'), w = c && c.querySelector('.win'), f = w && w.querySelector('.wf'), pic = w && w.querySelector('.hid');
+    const R = x => x && x.getBoundingClientRect(), cr = R(c), fr = R(f), pr = R(pic), btn = c && c.querySelectorAll('.btnrow .bigbtn');
+    return { card: !!c, win: !!w, friend: !!(f && f.querySelector('svg')), pic: !!(pic && pic.querySelector('svg')), pieces: pic ? pic.querySelectorAll('.hp').length : -1, gone: pic ? pic.querySelectorAll('.hp.gone').length : -1,
+      whole: !!(pic && pic.classList.contains('whole')), dance: f ? getComputedStyle(f).animationName : '', dur: f ? getComputedStyle(f).animationDuration : '', buttons: w ? w.querySelectorAll('button,a,input,[onclick]').length : -1,
+      one: btn ? btn.length : -1, inside: !!(cr && fr && pr && fr.left >= cr.left && pr.right <= cr.right && fr.top >= cr.top && pr.bottom <= cr.bottom), vh: innerHeight, bottom: cr ? cr.bottom : 0, n: window.__win.n }; });
+  const closeOv = () => p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); });
+  await closeOv(); await sleep(100);
+  // an activity mission that is not a quiz: a random original picture opens piece by piece
+  await p.evaluate(() => { window.__fast = false; window.TAL.finishAct('think-maze', 0, 1, 3, () => {}, null, 'יָצָאתָ מֵהַמָּבוֹךְ!'); });
+  await sleep(250); const w1 = await winState(); await sleep(900); const w2 = await winState(); await sleep(1200); const w3 = await winState();
+  ok('#1010 an activity mission ends with the small win inside the result card: the friend (dancing, 2 s) and a picture with all its pieces still shut at first', w1.win && w1.friend && w1.pic && w1.pieces === 6 && w1.gone < 6 && !w1.whole && w1.dance === 'windance' && w1.dur === '2s', JSON.stringify(w1));
+  ok('#1010 ...the picture opens piece by piece and is whole within the 2 s', w2.gone > w1.gone && w3.gone === 6 && w3.whole, JSON.stringify({ w1, w2, w3 }));
+  ok('#1010 ...it adds no button and no screen: the card still has its one continue tap, and all of it fits the screen', w3.buttons === 0 && w3.one <= 2 && w3.inside && w3.bottom <= w3.vh, JSON.stringify(w3));
+  await L.shot(p, { path: L.SHOTDIR + `/1010-win-${L.variant}.png` });
+  await p.evaluate(() => { window.__fast = true; }); await closeOv(); await sleep(100);
+  // the same moment on a result card that a game builds by itself (arcade, chess, reading...), and on a math level
+  const n0 = (await winState()).n;
+  await p.evaluate(() => { window.TAL.result({ title: 'כָּל הַכָּבוֹד!', stars: 2, gems: 0, back: () => {} }); }); await sleep(200);
+  const w4 = await winState(); ok('#1010 a game result card (arcade, chess, reading...) gets the same moment', w4.win && w4.friend && w4.pic && w4.n === n0 + 1, JSON.stringify(w4));
+  await closeOv(); await sleep(100);
+  await p.evaluate(() => { const X = window.__oren4, lv = X.ALLLV.find(l => l.type === 'game'); X.save.story[lv.w.id + '-in'] = 1; X.startLevel(lv); }); await sleep(300);
+  await p.evaluate(() => { window.__oren4.finishLevel(); }); await sleep(700); const w5 = await winState();
+  ok('#1010 a math level ends with the same moment (the card replaces nothing else, it is the end screen)', w5.win && w5.friend && w5.pic && w5.pieces === 6 && w5.buttons === 0 && w5.one === 1, JSON.stringify(w5));
+  await closeOv(); await sleep(100);
+  // the big chapter celebration (#427) stays: the last scene of a chapter still plays confetti + the win music once, with the small win on its card
+  await p.evaluate(async () => { const O = window.OREN, T = window.TAL, d = T.dailyEnsure(); O.save.mix = { c: 1, s: 5 }; d.t = ['think-maze', 'think-mem']; d.done = [0, 0]; d.bs = 0; d.ch = 'think'; d.claimed = 0; O.persist();
+    window.__celeb.big = 0; window.FRIEND.stepStart(0); d.done[0] = 1; O.persist(); T.finishAct('think-maze', 0, 1, 3, () => {}, null, 'יָצָאתָ!'); await new Promise(r => setTimeout(r, 300)); });
+  ok('#1010 the big chapter celebration (#427) stays, and its card has the small win too', await p.evaluate(() => window.__celeb.big === 1 && !!document.querySelector('#ov .card .win')));
+  await closeOv();
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('feel', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT feel 0 1'); process.exitCode = 1; });

@@ -1813,6 +1813,8 @@ function rain(){CELEB.rain++;const w=cv.clientWidth;for(let i=0;i<5;i++)setTimeo
 const CELEB={MS:2000,calm:0,big:0,rain:0,chime:0};window.__celeb=CELEB;
 function celebrate(card,noChime){CELEB.calm++;duck(true);setTimeout(()=>duck(false),D(CELEB.MS));if(!noChime){CELEB.chime++;sfx.calm();}/* #1421 chapter end: the big celebration plays its own music */
   if(card){card.classList.remove('celeb');void card.offsetWidth;card.classList.add('celeb');clearTimeout(card._celT);card._celT=setTimeout(()=>card.classList.remove('celeb'),CELEB.MS);}}
+/* #1010 the small win (talents.js): the friend dances + a picture opens inside the result card; the math level, speed and other mission ends use it too */
+const winHTML=()=>window.TAL&&TAL.winHTML?TAL.winHTML():'',winRun=c=>{if(window.TAL&&TAL.winRun)TAL.winRun(c);};
 function bigCelebration(){CELEB.big++;sfx.win();rain();}
 function tick(){const d=devicePixelRatio;cx.clearRect(0,0,cv.width,cv.height);parts=parts.filter(p=>p.life>0);parts.forEach(p=>{p.vy+=.25;p.vx*=.99;p.x+=p.vx;p.y+=p.vy;p.life--;p.r+=.1;cx.save();cx.translate(p.x*d,p.y*d);cx.rotate(p.r);cx.globalAlpha=Math.min(1,p.life/30);cx.fillStyle=p.c;if(p.sp){const u=p.sz*d/3;cx.rotate(-p.r);cx.fillRect(-u/2,-u*1.5,u,u*3);cx.fillRect(-u*1.5,-u/2,u*3,u);}else cx.fillRect(-p.sz*d/2,-p.sz*d/2,p.sz*d,p.sz*d);cx.restore();});raf=parts.length?requestAnimationFrame(tick):0;}
 function floatText(el,text,cls){if(RM()||window.__fast||!el)return;const a=app.getBoundingClientRect(),r=el.getBoundingClientRect();const f=h('div','ftxt '+(cls||''),text);f.style.left=(r.left+Math.min(r.width-24,r.width*.88)-a.left)+'px';f.style.top=(r.top-a.top+r.height*.35)+'px';app.appendChild(f);setTimeout(()=>f.remove(),1200);}
@@ -2460,7 +2462,7 @@ function finishLevel(){const p=play;if(!p||p.finished)return;p.finished=true;p.l
   if(lv.type==='boss'){const g=$('#giant');if(g)g.classList.add('down');}
   setTimeout(()=>{if(play!==p)return;const ov=$('#ov');ov.hidden=false;
     const title=u.final?'נִצַּחְתָּ אֶת הַמְּבַלְבֵּל!':lv.type==='boss'?'נִצַּחְתָּ אֶת הָעֲנָק!':'כָּל הַכָּבוֹד!';
-    ov.innerHTML=`<div class="card"><h2>${title}</h2>${lv.type==='boss'?'':`<div class="sub">${u.name} · ${({learn:'לִמּוּד',game:'מִשְׂחָק',chal:'אֶתְגָּר'})[lv.type]}</div>`}<div class="stars">${[0,1,2].map(k=>`<span style="animation-delay:${.3+k*.35}s">${k<st?SPR.star:SPR.starOff}</span>`).join('')}</div><div class="gain">+${p.gemsEarned+bonus} ${SPR.gem}</div>${r1>r0?`<div class="cs">${castle(r1,r0)}</div>`:''}</div>`;
+    ov.innerHTML=`<div class="card">${winHTML()}<h2>${title}</h2>${lv.type==='boss'?'':`<div class="sub">${u.name} · ${({learn:'לִמּוּד',game:'מִשְׂחָק',chal:'אֶתְגָּר'})[lv.type]}</div>`}<div class="stars">${[0,1,2].map(k=>`<span style="animation-delay:${.3+k*.35}s">${k<st?SPR.star:SPR.starOff}</span>`).join('')}</div><div class="gain">+${p.gemsEarned+bonus} ${SPR.gem}</div>${r1>r0?`<div class="cs">${castle(r1,r0)}</div>`:''}</div>`;
     const card=ov.firstChild;const row=h('div','btnrow');
     const nextLv=lv.w.levels[lv.i+1];
     const cont=()=>{walkFrom=lv.i;
@@ -2470,7 +2472,7 @@ function finishLevel(){const p=play;if(!p||p.finished)return;p.finished=true;p.l
     const pathCont=()=>{walkFrom=lv.i;if(lv.type==='boss'&&!save.story[lv.w.id+'-out']){story(lv.w.outro.map(t=>[lv.w.gd,t]),()=>{save.story[lv.w.id+'-out']=1;persist();TAL.nextStep();});return;}TAL.nextStep();};
     const n=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');n.onclick=viaPath?pathCont:nextLv?()=>{walkFrom=lv.i;startLevel(nextLv);}:cont;
     row.appendChild(n);card.appendChild(row);
-    celebrate(card);
+    winRun(card);celebrate(card);
     setTimeout(()=>{const b=row.lastChild;b&&b.focus();},300);},D(lv.type==='boss'?900:300));}
 
 /* ---------- SPEED challenge ---------- */
@@ -2484,9 +2486,9 @@ function playSpeed(Wd){const pool=speedPool(Wd);const lv={id:'speed-'+Wd.id,type
 function speedHud(){const p=play;const s=$('#score');if(s)s.textContent='★ '+(p.score|0);$('#hudMid').innerHTML=`<div class="chip">אֶתְגָּר מָהִיר</div>`;}
 function nextSpeedQ(){const p=play;if(Date.now()>=p.end)return finishSpeed();let q,t=0;do{q=p.lv.gen(0);}while(t++<20&&p.qs.slice(-5).some(x=>qkey(x)===qkey(q)));p.qs.push(q);showQ();speedHud();}
 function finishSpeed(){const p=play;if(!p||p.lock&&p.finished)return;p.lock=true;p.finished=true;const Wd=p.lv.w;/* #426: no record line */
-  const ov=$('#ov');ov.hidden=false;ov.innerHTML=`<div class="card"><h2>נִגְמַר הַזְּמַן!</h2><div class="gain">★ ${p.score}</div></div>`;
+  const ov=$('#ov');ov.hidden=false;ov.innerHTML=`<div class="card">${winHTML()}<h2>נִגְמַר הַזְּמַן!</h2><div class="gain">★ ${p.score}</div></div>`;
   const row=h('div','btnrow');const a=h('button','bigbtn purple sm',ICON.redo+'<span>עוֹד פַּעַם</span>');a.onclick=()=>playSpeed(Wd);const m=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');m.onclick=()=>showWorld(Wd);row.append(a,m);ov.firstChild.appendChild(row);
-  celebrate(ov.firstChild);}
+  winRun(ov.firstChild);celebrate(ov.firstChild);}
 
 /* ---------- KINGDOM (the kid builds) ---------- */
 /* the kingdom = the building world (#64, build.js): the scene is drawn by BW.render, then the screen's extras (my hero, badges, picture) */
