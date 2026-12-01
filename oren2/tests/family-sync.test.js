@@ -44,7 +44,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
   ok('#683 delete removes the words from the family copy',!kvAfter.includes(W1)&&!kvAfter.includes(W2),kvAfter.includes(W1)?'still there':'');
   ok('#683 delete reaches device A by the pull alone (its save and its browser storage)',await A.evaluate(([a,c])=>!window.TAL.S().set.words&&!localStorage.getItem('oren4-v1').includes(a)&&!localStorage.getItem('oren4-v1').includes(c),[W1,W2]));}
  // #683: the other merge path: A uploads its play, the upload first merges the family copy (a delete made meanwhile) and must clear A's browser storage too
- {const W3='זיקוקונית',kv=()=>JSON.parse(KV.get(fid));let o=kv();o.set=Object.assign({},o.set,{words:{p:W3}});o.setT=await A.evaluate(()=>Date.now());/* the page clock is shifted (mute.js), not Node's */KV.set(fid,JSON.stringify(o));
+ {const W3='זיקוקונית',kv=()=>JSON.parse(KV.get(fid));let o=kv();o.set=Object.assign({},o.set,{words:{p:W3}});o.setT=await A.evaluate(()=>Date.now());/* the page clock (tests/mute.js starts it at 10:00), not the node clock */KV.set(fid,JSON.stringify(o));
   await A.evaluate(()=>window.OREN.famPull());await A.evaluate(()=>localStorage.setItem('oren4-v1',JSON.stringify(window.OREN.save)));const had=await A.evaluate(w=>(localStorage.getItem('oren4-v1')||'').includes(w),W3);
   o=kv();delete o.set.words;o.setT=(await A.evaluate(()=>Date.now()))+60000;KV.set(fid,JSON.stringify(o));
   await A.evaluate(()=>{const O=window.OREN;O.save.gems=41;O.persist();});for(let i=0;i<80&&kv().gems!==41;i++)await sleep(100);
