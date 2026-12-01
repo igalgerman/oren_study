@@ -1255,13 +1255,14 @@ function migrateOld(o){if(!o||!o.s)return;const mapB={'add-16':'add-boss','sub-1
 const kindOf=x=>Array.isArray(x)?'a':x===null?'n':typeof x;
 function fixSave(v){const b=blank();if(kindOf(v.snd)!=='number')v.snd=1;/* #610 music is off by default: effects only; an old save with music moves to effects only once, then his own choice is kept */if(!v.sndMig610){if(v.snd===2)v.snd=1;v.sndMig610=1;}for(const k in b)if(kindOf(v[k])!==kindOf(b[k]))v[k]=b[k];return v;}
 /* #1613 a stored save that cannot be read (broken JSON, wrong shape) is copied aside (oren4-damaged-<time>, the last 3 are kept) and recorded in the problem log, never silently replaced by a blank one */
-let DAMAGED='';
-function keepAside(raw){const k='oren4-damaged-'+Date.now();try{localStorage.setItem(k,raw);Object.keys(localStorage).filter(x=>x.indexOf('oren4-damaged-')===0).sort().slice(0,-3).forEach(x=>localStorage.removeItem(x));}catch(e){}return k;}
+let DAMAGED=null;/* {m: the key of the copy aside, 'nokeep' when the store could not keep it} */
+function keepAside(raw){const k='oren4-damaged-'+Date.now();let kept=false;try{localStorage.setItem(k,raw);kept=true;}catch(e){}
+  try{Object.keys(localStorage).filter(x=>x.indexOf('oren4-damaged-')===0).sort().slice(0,-3).forEach(x=>localStorage.removeItem(x));}catch(e){}return {m:kept?k:'nokeep'};}
 let rawSave=null;try{rawSave=localStorage.getItem(KEY);}catch(e){}
 try{const v=JSON.parse(rawSave||'null');if(v&&typeof v==='object'&&v.v===4)save=fixSave(v);else{if(rawSave&&rawSave!=='null')DAMAGED=keepAside(rawSave);migrateOld(JSON.parse(localStorage.getItem('oren3-v1')||'null'));const o2=JSON.parse(localStorage.getItem('oren2-v1')||'null');if(o2&&o2.m)for(const [k,v2] of Object.entries(o2.m))save.m[k]=(save.m[k]|0)|(v2|0);}}catch(e){if(rawSave&&!DAMAGED)DAMAGED=keepAside(rawSave);}
 /* #1613 every save field has ONE merge rule (MERGE below; tests/savesafe.test.js fails on a field without one). Fields in FT are replaced as a whole by the
    device whose OWN change is newer: save.ft[k] = when this device last changed field k (stamped in persist, never before a pull; a missing stamp = save.t) */
-const FT=['gems','av','k','bw','tc','made','art','tunes','daily','typ','kpic','jar','mood','prof','arc','togL','ship','garden','bag'];
+const FT=['gems','av','k','bw','tc','made','art','tunes','daily','typ','kpic','jar','mood','prof','arc','togL','ship','garden','bag','frtch','carryK','last'];/* frtch, carryK: the friend's once-per-path / once-per-day marks, last: the last activity: the newest one wins (a 'once' moment does not repeat on the other device) */
 const ftBase={};
 function ftStamp(){if(kidSave)return;const f=save.ft=(save.ft&&typeof save.ft==='object')?save.ft:{};for(const k of FT){const j=JSON.stringify(save[k]===undefined?null:save[k]);if(j!==ftBase[k]){ftBase[k]=j;f[k]=Date.now();}}}
 const ftOf=(x,k)=>+((x.ft||{})[k])||+x.t||0;
@@ -1304,14 +1305,15 @@ function mergeIn(o){if(!o||typeof o!=='object')return;
   if(o.health&&window.HEALTH)save.health=window.HEALTH.merge(save.health||{},o.health);else if(o.health&&!save.health)save.health=o.health;
   const dFin=dailyFinished(save.daily,o.daily);/* #1594 finished today on either device */
   /* #1613 each field by its own change time (ft), so an old copy that only played a little never overwrites a newer value of another field */
-  for(const k of FT)if(o[k]!=null&&(save[k]==null||ftOf(o,k)>ftOf(save,k))){save[k]=o[k];save.ft[k]=ftOf(o,k);ftBase[k]=JSON.stringify(save[k]);}
+  const sft=save.ft=(save.ft&&typeof save.ft==='object')?save.ft:{};
+  for(const k of FT)if(o[k]!=null&&(save[k]==null||ftOf(o,k)>ftOf(save,k))){save[k]=o[k];sft[k]=ftOf(o,k);ftBase[k]=JSON.stringify(save[k]);}
   if((+o.t||0)>(+save.t||0)){if(o.set&&!(+o.setT||0)&&!(+save.setT||0))save.set=o.set;save.t=o.t;}
   mergeLoose(o);dailyApply(save.daily,dFin);hatsBack();ftStamp();}
 /* #1613 the small fields that had no merge rule (they never reached other devices and an upload could drop them) */
 function mergeLoose(o){
   for(const k of ['frt','wrT','petMig','avOren'])if(+o[k]>(+save[k]||0))save[k]=+o[k];
-  for(const k of ['frtch','carryK'])if(typeof o[k]==='string'&&o[k]&&!save[k])save[k]=o[k];
-  if(Array.isArray(o.askw)&&!Array.isArray(save.askw))save.askw=o.askw.slice(-40);
+  /* the words he tapped (newest last): both lists joined, each word once, the last 40 kept */
+  if(Array.isArray(o.askw)){const a=Array.isArray(save.askw)?save.askw:[];for(const w of o.askw)if(typeof w==='string'&&w&&!a.includes(w))a.push(w);save.askw=a.slice(-40);}
   if(o.lc&&typeof o.lc==='object'){const m=save.lc=save.lc||{};for(const k of Object.keys(o.lc))m[k]=1;}/* lessons already seen */
   if(o.mixw&&typeof o.mixw==='object'){const m=save.mixw=save.mixw||{};for(const [w,d] of Object.entries(o.mixw))if(m[w]==null||+d<+m[w])m[w]=d;}
   if(o.mixs&&typeof o.mixs==='object'&&(!save.mixs||(+o.mixs.i||0)>(+save.mixs.i||0)))save.mixs=o.mixs;
@@ -1320,12 +1322,12 @@ function mergeLoose(o){
     else if(o.jw.d===j.d){const n=x=>x.done.reduce((a,b)=>a+(b?1:0),0);if(JSON.stringify(o.jw.ids)===JSON.stringify(j.ids))j.done=j.done.map((v,i)=>v||o.jw.done[i]?1:0);else if(n(o.jw)>n(j))save.jw=o.jw;if(o.jw.fin)save.jw.fin=1;}}
   if(o.frh&&typeof o.frh==='object'){const h=save.frh=save.frh||{};for(const [m,x] of Object.entries(o.frh)){const c=h[m];if(!c||x.d>c.d)h[m]=x;else if(x.d===c.d){c.n=Math.max(c.n|0,x.n|0);if(x.y)c.y=1;}}}}
 /* #1613 THE merge rule of every top-level save field (the test fails on a field missing here): max = the larger number / union = both lists or maps /
-   ft = newest own change wins (FT) / newer = newer stamp or day wins / fill = taken only when this device has none / local = stays on its device */
+   ft = newest own change wins (FT) / newer = newer stamp or day wins / local = stays on its device */
 const MERGE={v:'local',snd:'local',sndMig610:'local',music:'local',t:'newer',ft:'ft',
   s:'max',m:'union',seen:'union',story:'union',rq:'union',days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
-  en2:'max',trio:'union',mix:'newer',mixIntro:'max',th:'union',alog:'union',now:'newer',time:'max',st:'max',set:'newer',setT:'newer',iss:'max',last:'fill',dom:'max',rw:'max',coach:'max',cnt:'max',tg:'max',pcA:'max',pcU:'max',pk:'max',pkx:'max',hb:'max',lrn:'union',kn:'union',help:'union',health:'union',
+  en2:'max',trio:'union',mix:'newer',mixIntro:'max',th:'union',alog:'union',now:'newer',time:'max',st:'max',set:'newer',setT:'newer',iss:'max',last:'ft',dom:'max',rw:'max',coach:'max',cnt:'max',tg:'max',pcA:'max',pcU:'max',pk:'max',pkx:'max',hb:'max',lrn:'union',kn:'union',help:'union',health:'union',
   gems:'ft',av:'ft',k:'ft',bw:'ft',tc:'ft',made:'ft',art:'ft',tunes:'ft',daily:'ft',typ:'ft',kpic:'ft',jar:'ft',mood:'ft',prof:'ft',arc:'ft',togL:'ft',ship:'ft',garden:'ft',bag:'ft',
-  frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'fill',carryK:'fill',askw:'fill',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union'};
+  frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',carryK:'ft',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union'};
 /* #1594 ROOT CAUSE: save.daily (the day path d.t/d.done and the not-again list d.q) is replaced as a whole by the newer device, so what the other device finished or quit today was forgotten and offered again. Same day: every finished mission (done mark or d.q) of either copy is marked done on the winner, and unknown ones go to d.q. */
 function dailyFinished(a,b){const ids=new Set();for(const d of [a,b])if(d&&d.d&&Array.isArray(d.t)&&Array.isArray(d.done)&&a&&b&&a.d===b.d){d.t.forEach((x,i)=>{if(d.done[i])ids.add(x);});(d.q||[]).forEach(x=>ids.add(x));}return ids;}
 function dailyApply(d,ids){if(!d||!ids.size||!Array.isArray(d.t)||!Array.isArray(d.done))return;ids.forEach(x=>{const i=d.t.findIndex((y,k)=>y===x&&!d.done[k]);if(i>=0)d.done[i]=1;d.q=d.q||[];if(!d.q.includes(x))d.q.push(x);});}
@@ -1565,7 +1567,7 @@ async function cloudInit(){
       const old=oldFamId();let moved=!old;if(old)try{const os=await famRef(old).get();if(os.exists)mergeIn(os.data());moved=true;}catch(e){}
       cloud.ref=ref;FAM.on=true;try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}cloud.dirty=true;FAM.force=true;await cloudFlush();FAM.force=false;
       if(moved&&!cloud.dirty)try{localStorage.setItem('oren4-family',FAMILY);}catch(e){}
-      setInterval(famPull,60000);addEventListener('online',()=>{cloud.next=0;cloud.dirty=true;cloudSave();});addEventListener('pagehide',()=>{ftStamp();famKeep();if(cloud.dirty){FAM.force=true;FAM.hide=true;cloud.next=0;cloudFlush().finally(()=>{FAM.force=false;FAM.hide=false;});}});/* #1613 closing the tab: the last change is in the browser copy (famKeep) and, if it can, goes up now; if not, the next visit pulls first and uploads it (its field stamp is newer, so an older value never wins) */
+      setInterval(famPull,60000);addEventListener('online',()=>{cloud.next=0;cloud.dirty=true;cloudSave();});addEventListener('pagehide',()=>{ftStamp();famKeep();if(cloud.dirty){FAM.force=true;FAM.hide=true;cloud.next=0;cloudFlush().finally(()=>{FAM.force=false;FAM.hide=false;});}});/* #1613 closing the tab: the last change is in the browser copy (famKeep). The upload here is a GET then a PUT and rarely finishes once the page unloads; the real guarantee is the next visit, which pulls first and then uploads the kept change (its field stamp is newer, so an older value never wins) */
       document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')famPull();else if(cloud.dirty){/* #1038: hiding the tab during a backoff skips the flush (cloud.next is reset, but a failed send waits for the next retry); the data is safe in localStorage and is sent later */FAM.force=true;FAM.hide=true;cloud.next=0;cloudFlush().finally(()=>{FAM.force=false;FAM.hide=false;});}});
       updateGems();emit('synced');return;}const db=await window.claude.use('db');const user=await window.claude.use('user');if(!db||!user)return;
     const id=await user.id();if(!id)return;const base='data/users/'+id+'/';const ref=db.doc(base+'progress4');
@@ -1586,7 +1588,7 @@ const unlocked=lv=>!!(save.set&&save.set.all)||(worldOpen(lv.w)&&(lv.i===0||star
 const markFact=(k,n,bit)=>{for(const key of [k+'x'+n,n+'x'+k])save.m[key]=(save.m[key]|0)|bit;};
 const masteredCount=()=>{let c=0;for(let a=1;a<=10;a++)for(let b=1;b<=10;b++)if((save.m[a+'x'+b]|0)&1)c++;return c;};
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
-if(DAMAGED){save.iss=save.iss||[];save.iss.push({d:today(),k:'damaged',n:1,m:DAMAGED});}/* #1613 recorded in the problem log (goes to the family save with the next save) */
+if(DAMAGED){save.iss=save.iss||[];save.iss.push({d:today(),k:'damaged',n:1,m:DAMAGED.m});}/* #1613 recorded in the problem log (goes to the family save with the next save) */
 function dayStreak(){const set=new Set(save.days);let n=0;const d=new Date();if(!set.has(today()))d.setDate(d.getDate()-1);
   for(;;){const k=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');if(!set.has(k))break;n++;d.setDate(d.getDate()-1);}return n;}
 
@@ -5723,8 +5725,8 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 const sec=(box,t,html)=>{const d=h('section','psec',`<h3>${t}</h3>`);if(html)d.insertAdjacentHTML('beforeend',html);box.appendChild(d);return d;};
 /* --- summary --- */
 /* problems in the last 14 days: one short line, details only on tap */
-const ISS={voice:'🔊 הקול של Google לא ענה בזמן — הושמע קול גיבוי',sync:'☁️ השמירה לענן לא הצליחה',err:'🐞 תקלה במשחק'};
-const WHY={off:'(המכשיר לא היה מחובר לאינטרנט)',full:'(השרת לא קיבל שמירות באותו זמן — המשחק ניסה שוב אחר כך)'};/* #129: the real reason, 'no internet' only when offline */
+const ISS={voice:'🔊 הקול של Google לא ענה בזמן — הושמע קול גיבוי',sync:'☁️ השמירה לענן לא הצליחה',err:'🐞 תקלה במשחק',damaged:'💾 נמצאה שמירה פגומה (עותק שלה נשמר בצד)'};
+const WHY={off:'(המכשיר לא היה מחובר לאינטרנט)',full:'(השרת לא קיבל שמירות באותו זמן — המשחק ניסה שוב אחר כך)',nokeep:'(לא היה מקום בדפדפן לשמור את העותק)'};/* #129: the real reason, 'no internet' only when offline */
 const issList=()=>{const from=lastDays(14)[0][0];return (O.realSave.iss||[]).filter(x=>x.d>=from).sort((a,b)=>a.d<b.d?1:-1);};
 function issues(box){const L=issList();box.appendChild(h('div','piss',`<div class="pnote">${L.length} תקלות בשבועיים האחרונים</div>`+L.map(x=>`<div class="prow"><span class="pn">${x.d.slice(8)}.${x.d.slice(5,7)} · ${ISS[x.k]||x.k}${WHY[x.m]?' '+WHY[x.m]:x.m?` <small dir="ltr">${String(x.m).replace(/[<>&]/g,'')}</small>`:''}${x.r?' · 📨 נשלח דיווח לבדיקה':''}</span><span class="pc">×${x.n}</span></div>`).join('')));}
 /* the two "not checked yet" notes stay at the top of the settings (#359: no longer on the day view) */
@@ -5976,7 +5978,7 @@ function setTab(box){const st=SET();
   const bk=sec(box,'גיבוי','<div class="pnote">ההתקדמות נשמרת אוטומטית בענן. אפשר גם להעתיק גיבוי ידני ולהדביק אותו במחשב אחר.</div>');
   const ta=h('textarea','pta');ta.setAttribute('aria-label','גיבוי');ta.rows=3;ta.onkeydown=e=>e.stopPropagation();const r=h('div','btnrow');
   const ex=h('button','bigbtn sm','<span>הצג גיבוי</span>');ex.onclick=()=>{ta.value=JSON.stringify(O.save);ta.select();try{navigator.clipboard&&navigator.clipboard.writeText(ta.value).then(()=>O.floatText(ex,'הועתק!'),()=>{});}catch(e){}};
-  const im=h('button','bigbtn plain sm','<span>שחזור מגיבוי</span>');im.onclick=()=>{try{const o=JSON.parse(ta.value);if(!o||typeof o!=='object'||!o.v)throw 0;o.t=Date.now()+1;O.mergeIn(o);O.persist();O.floatText(im,'שוחזר!');sfx.win();setTimeout(()=>panel('set'),600);}catch(e){O.floatText(im,'גיבוי לא תקין');sfx.no();}};
+  const im=h('button','bigbtn plain sm','<span>שחזור מגיבוי</span>');im.onclick=()=>{try{const o=JSON.parse(ta.value);if(!o||typeof o!=='object'||!o.v)throw 0;/* #1613 the backup wins every field: its own field stamps (o.ft) are dropped and its time is newer than every stamp here */const sv=O.save;o.t=Math.max(Date.now(),+sv.t||0,...Object.values(sv.ft||{}).map(x=>+x||0))+1;delete o.ft;O.mergeIn(o);O.persist();O.floatText(im,'שוחזר!');sfx.win();setTimeout(()=>panel('set'),600);}catch(e){O.floatText(im,'גיבוי לא תקין');sfx.no();}};
   r.append(ex,im);bk.append(ta,r);}
 })();
 
