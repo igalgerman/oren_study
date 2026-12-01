@@ -71,7 +71,7 @@ svg.px{shape-rendering:crispEdges;display:block}
 .starcount svg{width:24px}
 
 .screens{flex:1;position:relative;z-index:1;min-height:0;display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
-.bver{position:fixed;bottom:2px;left:6px;font:10px/1 monospace;opacity:.4;pointer-events:none;user-select:none}
+.bver{position:fixed;bottom:30px;left:6px;font:10px/1 monospace;opacity:.4;pointer-events:none;user-select:none}
 .screen{flex:1 0 auto;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding-block:8px;padding-left:var(--gut);padding-right:var(--gut-r)}
 @keyframes fadein{from{opacity:0;transform:translateY(8px)}}
 @keyframes pop{40%{transform:scale(1.2)}}
@@ -481,7 +481,7 @@ body.act #gemc,body.act #btnHome,body.act .hud-mid .chip,body.act .tpill{display
   .chip{font-size:14px;padding:4px 8px}.pb{width:11px;height:11px}
   .gemc{font-size:16px;padding:2px 8px}.gemc svg{width:18px}
   .streak{font-size:16px}.streak svg{width:16px}.starcount{font-size:16px}.starcount svg{width:18px}
-  .ground{flex-basis:12px}.screen{gap:10px;padding-block:6px}
+  .ground{flex-basis:12px}.bver{bottom:14px}.screen{gap:10px;padding-block:6px}
   .title{font-size:clamp(34px,9vw,60px)}
   .scene .s-castle svg{width:190px}.scene .s-mix svg{width:80px}.scene .s-av svg,.scene .s-pet svg{width:54px}
   .bigbtn{font-size:20px;padding:9px 20px}.bigbtn svg{width:22px;height:22px}
@@ -1354,7 +1354,7 @@ addEventListener('keydown',e=>{if(!paused())return;e.stopImmediatePropagation();
    EV.cap (20000) is only a runaway-loop guard (#1450: a long session is recorded to its end; the 600-event buffer cut is counted in EV.drop). A send that does not finish in 15 s is aborted (busy is cleared, the batch goes back, EV.fail counts it, the session-end event reports it). Parent play (sandbox) is not logged. Every event has an id (i): #462 links
    its screenshots (shots.js) to it; they ride in the same batch. */
 /* #1456 the build id: a short hash of the page source, filled in by build_talents.py (the same for the committed copy and the deploy), so it changes with every deploy that changes the game. Shown small on the start screen and written to the session-start event. */
-const BUILD='072ea91';window.__BUILD=BUILD;{const bv=document.getElementById('bver');if(bv&&!BUILD.includes('@'))bv.textContent=BUILD;}
+const BUILD='7f601aa';window.__BUILD=BUILD;{const bv=document.getElementById('bver');if(bv&&!BUILD.includes('@'))bv.textContent=BUILD;}
 /* #1455 an automated session (browser driven by a script: tour, tests, desktop checks; a PR preview; this PC) carries auto:1 on its session-start event; the play tools skip it unless asked for it */
 const isAuto=()=>!!(navigator.webdriver||window.__auto||/[?&]auto=1(&|$)/.test(location.search)||/^(localhost|127\.0\.0\.1|pr-\d+\.)/.test(location.hostname));
 const EV={k:'oren4-ev',tap:null,sid:(Math.random().toString(36).slice(2)+'0000000000').slice(0,10),n:0,cap:20000,fail:0,max:600,buf:[],last:0,busy:0,drop:0,dm:0,t0:Date.now(),s:'',sT:Date.now(),m:'',q:'',lv:'',qT:0,lf:0};window.__EV=EV;

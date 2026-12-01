@@ -146,9 +146,14 @@ function fakeD1() {
     ok('session start: device, host, version, viewport, browser, language, network', ss.dev === 'desktop' && !!ss.os && ss.sid.length === 10 && ss.host === 'localhost' && /^[0-9a-f]{7}$/.test(ss.ver) && ss.auto === 1 && ss.vw === 1366 && /Chrom/.test(ss.br) && !!ss.lang && 'net' in ss, JSON.stringify(ss));
     ok('#641 session start is the first event of the session and has the screen size', raw[raw.length - 1] && raw[raw.length - 1].k === 'ss' && ss.scw > 0 && ss.sch > 0, JSON.stringify(ss)); }
   // #1456 the build id: small and visible on the start screen, the same value in the session-start event and window.__BUILD, 7 hex of the built source
-  { const ss = K('ss')[0] || {}; const pg = await b.newPage(); await pg.goto(BASE + '/'); await pg.waitForFunction(() => window.OREN && document.getElementById('bver'), null, { timeout: 20000 });
-    const v = await pg.evaluate(() => { const e = document.getElementById('bver'), cs = getComputedStyle(e), r = e.getBoundingClientRect(); return { t: e.textContent, b: window.__BUILD, fs: parseFloat(cs.fontSize), op: parseFloat(cs.opacity), vis: !document.getElementById('sStart').hidden && r.width > 0 && r.bottom <= innerHeight && r.right <= innerWidth }; }); await pg.close();
+  // the grass strip (.ground, painted after .screens) must not cover it: the rects may not overlap, on a laptop, a phone and a short screen
+  { const ss = K('ss')[0] || {}; let v = {}; const bad = [];
+    for (const [w, h] of [[1366, 768], [390, 844], [740, 360]]) {
+      const pg = await b.newPage(); await pg.setViewportSize({ width: w, height: h }); await pg.goto(BASE + '/'); await pg.waitForFunction(() => window.OREN && document.getElementById('bver'), null, { timeout: 20000 });
+      const r1 = await pg.evaluate(() => { const e = document.getElementById('bver'), cs = getComputedStyle(e), r = e.getBoundingClientRect(), g = document.querySelector('.ground').getBoundingClientRect(); return { t: e.textContent, b: window.__BUILD, fs: parseFloat(cs.fontSize), op: parseFloat(cs.opacity), vis: !document.getElementById('sStart').hidden && r.width > 0 && r.bottom <= innerHeight && r.right <= innerWidth, free: r.bottom <= g.top || r.top >= g.bottom || r.right <= g.left || r.left >= g.right }; }); await pg.close();
+      if (w === 1366) v = r1; if (!r1.vis || !r1.free) bad.push(w + 'x' + h + ' ' + JSON.stringify(r1)); }
     ok('#1456 a small build id is visible on the start screen', /^[0-9a-f]{7}$/.test(v.t) && v.t === v.b && v.fs <= 12 && v.op < 1 && v.vis, JSON.stringify(v));
+    ok('#1456 the grass strip does not cover the build id (1366x768, 390x844, 740x360)', bad.length === 0, bad.join(' | '));
     ok('#1456 the session-start event records the same build id', ss.ver === v.t, ss.ver + ' / ' + v.t); }
   { const ms = K('mis')[0] || {};
     ok('#641 mission start says why it was picked (the tap and screen that opened it, or auto)', ms.auto === 1 || (!!ms.tg && !!ms.via), JSON.stringify(ms)); }
