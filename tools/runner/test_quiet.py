@@ -158,7 +158,12 @@ send = lambda to, text: sent.append((to, text))
 R.notify_pass(0, 0, "pass: started=0 stuck=0", "orch1", send); assert sent == []
 R.notify_pass(1, 0, "pass: started=1 stuck=0 #3:started", "orch1", send); assert sent == [("orch1", "pass: started=1 stuck=0 #3:started")]
 R.notify_pass(0, 2, "pass: started=0 stuck=2", "orch1", send); assert len(sent) == 2
-R.notify_pass(1, 0, "x", "", send); assert len(sent) == 2      # no target (started by hand): herdr's own exit note as before
+R.notify_pass(1, 0, "x", "", send); assert len(sent) == 2
+# #1513: a clean pass line is batched, a stuck or failed one still wakes at once
+sent.clear(); b = []
+R.notify_pass(1, 0, "pass: started=1 stuck=0 #3:started", "orch1", send, b.append); assert b == ["pass: started=1 stuck=0 #3:started"] and sent == []
+R.notify_pass(0, 2, "pass: started=0 stuck=2", "orch1", send, b.append); assert len(sent) == 1 and len(b) == 1
+R.notify_pass(1, 0, "pass: FAILED HTTP 502", "orch1", send, b.append); assert len(sent) == 2 and len(b) == 1      # no target (started by hand): herdr's own exit note as before
 # a child run of a notify-off pass still reports to the orchestrator
 R.NOTIFY = "orch1"; saved = R.hc_json; R.hc_json = lambda *a, **k: {}
 try: assert R.my_parent() == "orch1"

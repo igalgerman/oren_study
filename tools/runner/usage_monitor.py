@@ -61,13 +61,8 @@ def meter_check(t, week_burn):
     return True, f"{tot / 1000:.0f}k tokens, unknown {u:.1f}%{per}"
 
 def red_alarm(t, gv=None, limits=None):
-    """pure: -> ONE alarm text or None. First a consumer over its limit (share of the recorded tokens), else the week pace over sustainable."""
-    import usage_entities as UE
-    lim, tot = limits or UE.LIMITS, sum(t.values()) or 1
-    for role, tok in sorted(t.items(), key=lambda kv: -kv[1]):
-        key = "control" if role in UE.CONTROL and role not in lim else role
-        if key in lim and 100.0 * tok / tot > lim[key]:
-            return f"RED {role} uses {100.0 * tok / tot:.0f}% of the tokens (limit {lim[key]:.0f}%). Fix: {UE.FIX.get(key, FIX['consumer'])}"
+    """pure: -> ONE alarm text or None: the week pace over sustainable. #1513: the per-role share limits are NOT checked here (the recorded tokens
+    are the PC hooks only, so cloud runs were missing and the orchestrator looked like 60%); they live in usage_entities.alarms (cloud included, model weighted)."""
     wp = (gv or {}).get("week_projected")
     if wp is not None and wp >= 100: return f"RED the week is projected at {wp:.0f}% before the reset. Fix: {FIX['pace']}"
     return None

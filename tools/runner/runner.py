@@ -2479,9 +2479,12 @@ def pass_cmd(name, parent):
            sys.executable, str(HERE / "runner.py"), f"--term={name}"]
     return cmd + ([f"--notify={parent}"] if parent else [])
 
-def notify_pass(started, stuck, line, to, send):
-    """#279: a pass that started nothing and blocked nothing stays quiet; otherwise its pass line goes to `to`."""
-    if to and (started or stuck): send(to, line)
+def notify_pass(started, stuck, line, to, send, batch=None):
+    """#279: a pass that started nothing and blocked nothing stays quiet; otherwise its pass line goes to `to`.
+    #1513: a clean pass line (nothing stuck, no failure) goes into the batched note via `batch(line)`; a stuck or failed one wakes `to` at once."""
+    if not to or not (started or stuck): return
+    if batch and not stuck and not re.search(r"FAIL|ERROR|BLOCKED", line, re.I): batch(line)
+    else: send(to, line)
 
 def code_mode(n):
     """Code Mode trial (owner, 26 Nov): issues whose number is a multiple of code_mode_every run their Claude windows with
@@ -3900,7 +3903,7 @@ def run_pass():
     started = sum(r == 'started' for _, r in results) if results else len(chosen)
     line = f"pass: started={started} stuck={len(stuck)} " + " ".join(f"#{n}:{r}" for n, r in results)
     log_line(f"{now()} {line}")
-    notify_pass(started, len(stuck), line.strip(), NOTIFY, lambda to, t: hc("send", to, t, timeout=30) if USE_HERDR else None)   # #279
+    notify_pass(started, len(stuck), line.strip(), NOTIFY, lambda to, t: hc("send", to, t, timeout=30) if USE_HERDR else None, batch=tell_orchestrator)   # #279, #1513
     for n, r in results: print(f"ISSUE {n}: {r}")
     return 0
 

@@ -23,6 +23,7 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 - Every turn: green PRs to review/merge, `RESULT:` lines, blocked issues (CLAUDE.md 'Be proactive'). Per finished run: ONE line to the owner (done / live link, or blocked + why).
 - Guide the owner only when something needs HIM. Never ask him to run what you can run.
 - Stats: `python3 tools/runner/dashboard.py --text`.
+- Token saving (#1513): run independent reads together in one turn and get the time in the same command; leave to the watchdog the checks it already does.
 
 ## Owner questions: ONE place (#193)
 - Every owner question lives in the pinned issue 'Questions for the owner'; only KEEP kinds reach him (CLAUDE.md 'Owner load'). Your own: `python tools/runner/owner_q.py ask <#n|window> "<question in Hebrew, options>" [--gates <n>[,<m>]]` (a design/merge/release question about issues always gets `--gates <n>`, #630).
