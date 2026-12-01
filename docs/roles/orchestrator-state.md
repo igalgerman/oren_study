@@ -56,3 +56,8 @@
 - Crons re-created (session-only): 3c98ad0c (1 Dec 06:27, PR 1494), 54623894 (2 Dec 00:13, #1335). Both from the list above.
 - Merge-OKs still unanswered (1462, 1490, 1499); asked the owner one by one, starting with 1462. No answer watcher.
 - #1485 auto-resumed at fix 06:06; do not start a second. PR 1505 (#1377) in the runner review. No new batch (free small ones are chained or no shared area).
+
+## 2026-12-01 06:27
+- PR 1494 green + PASS-NOTES: card cc92a6ca3180 posted; cron 3c98ad0c done (deleted). PR 1505 (#1377) card c6de88718dd3 posted. Only cron left: 54623894.
+- Merge-OK queue for the owner, one by one: 1462, 1490, 1499, 1505, 1494. No answer watcher.
+- 06:25 alarm digest: old or already explained; nothing forced. #1485 fix not yet running (only #1424 building): check lanes next turn.
