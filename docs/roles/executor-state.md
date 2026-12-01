@@ -13,7 +13,7 @@
 - Owner replies: plain words, with the plan table; explain issue numbers; say they/them for unstated people.
 
 ## Open for me
-- 1 Dec ~19:50: TASK 1568 DONE (1564->1582, 1558->1583, 1559->1584; reports/executor-1568.md; name also widely elsewhere on the public repo; a key-looking FILE NAME in C:workOren_study - told inspector). TASK 1567 DONE (C:workOren_studyset-log-read-key.ps1, never run it). RUNNING sub-agents (Opus high, owner asked): TASK 1512 (reports/executor-1512-orchestrator-usage.md) and TASK 1332 (reports/executor-1332-usage-review.md); on each result: send inspector a short summary, FYI orchestrator, update queue.
+- 1 Dec ~19:50: TASK 1568 DONE (1564->1582, 1558->1583, 1559->1584; reports/executor-1568.md; name also widely elsewhere on the public repo; a key-looking FILE NAME in C:workOren_study - told inspector). TASK 1567 DONE (C:workOren_studyset-log-read-key.ps1, never run it). TASK 1512 and 1332 DONE and reported. No open task.
 - Inspector TASK 1337 DONE 1 Dec 08:38: old week watcher stopped and deleted (daily pace control confirmed on); comment on #1337; told inspector + orchestrator. No open task.
 - 2026-12-01 07:16: restarted from handoff, did inspector TASK 1491 and 1512 (both reported; comments on #1491 and #1512; nothing changed or filed). Scratch scripts are throwaway.
 - Inspector TASK 1512 DONE (Sonnet): comment on #1512 about orchestrator token share; sent to inspector + orchestrator; nothing changed or filed.
