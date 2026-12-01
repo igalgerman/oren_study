@@ -396,6 +396,12 @@ async function ui(variant) {
   await p.evaluate(() => window.__learn.type(window.__learn.ans)); await sleep(250); await shot(p, '10-paper-solution');
   ok(await p.evaluate(() => !!document.querySelector('.lnsol') && (window.TAL.S().tl['ln-paper'] || {}).n === 1 && !window.TAL.ACT['ln-paper'].avail()), V + 'paper: worked solution, recorded, not again today');
   ok(!(await p.evaluate(() => window.LEARN.plan('math', 3))).includes('ln-paper'), V + 'no second paper task today');
+  // #1506 the paper card as a path step: its "continue" goes on into the next step, not home
+  const cont = await p.evaluate(async () => { const O = window.OREN, T = window.TAL; const d = T.dailyEnsure(); const nx = T.dailyPool().find(x => x !== 'ln-paper' && x !== 'ln-math'); d.t = ['ln-paper', nx]; d.done = [0, 0]; O.save.lrn.pp = { d: 0, k: 'math' };
+    let home = 0; const sm = O.showMap; O.showMap = (...a) => { home++; return sm.apply(O, a); }; window.TAL_step(0); await new Promise(r => setTimeout(r, 300));
+    document.querySelector('#sTal .lnpaper .bigbtn').click(); await new Promise(r => setTimeout(r, 200)); window.__learn.type(window.__learn.ans); await new Promise(r => setTimeout(r, 300));
+    const h0 = home; document.querySelector('#sTal .lnpaper .btnrow .bigbtn').click(); await new Promise(r => setTimeout(r, 800)); const r = { h0, home, done0: d.done[0], nx }; O.showMap = sm; return r; });
+  ok(cont.done0 === 1 && cont.home === cont.h0, V + 'paper step: "continue" goes on to the next path step, not home (#1506)', JSON.stringify(cont));
   // writing variant
   await p.evaluate(() => { window.OREN.save.lrn.pp = { d: 0, k: 'math' }; window.LEARN.run('ln-paper', window.OREN.showMap); }); await sleep(300); await shot(p, '11-paper-write');
   await p.locator('#sTal .lnpaper .bigbtn').click(); await sleep(200); await shot(p, '12-selfcheck'); await p.locator('#sTal .lnpaper .btnrow .bigbtn').last().click(); await sleep(300);
