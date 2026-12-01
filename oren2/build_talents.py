@@ -3,7 +3,7 @@
 #791: the sources hold the kid-name tokens (kidname.py); this build fills them. KID_NAME unset -> the dummy name (the committed
 copies, tests, previews); the deploy and pregen jobs set the secret (and KID_NAME_REQUIRED=1: no secret -> the build stops).
 Edit core.html, never index.html: index.html is a build output (a hand edit there is caught below and never silently lost)."""
-import hashlib,pathlib,subprocess,sys
+import hashlib,os,pathlib,subprocess,sys
 import kidname
 d=pathlib.Path(__file__).parent
 try: FORMS,KIND=kidname.forms()
@@ -23,7 +23,12 @@ if (d/'gaps-math.js').exists():
 a,b='<!--TALENTS-->','<!--/TALENTS-->'
 i,j=idx.index(a),idx.index(b)
 idx=idx[:i+len(a)]+'\n<style>\n'+css+'</style>\n<script>\n'+js+'\n</script>\n'+idx[j:]
-idx=kidname.fill(idx.replace(chr(13),''),FORMS)
+# #1456 build id: 7 hex of the page source BEFORE the kid-name fill (a preview and the live site of the same sources get the same id).
+# Filled only in a deploy build: the real name, or BUILD_ID=1 (cf/tools/deploy.sh, also for PR previews). The committed dummy copies
+# keep @@BUILD@@ (the page then shows no id and logs ver 'dev'), else every merge of main into a lane conflicts on that line (#1447).
+idx=idx.replace(chr(13),'')
+if KIND=='real' or os.environ.get('BUILD_ID')=='1': idx=idx.replace('@@BUILD@@',hashlib.sha256(idx.encode('utf-8')).hexdigest()[:7])
+idx=kidname.fill(idx,FORMS)
 
 # #791 guard: index.html is an output. Unchanged since the last build (stamp) or since the commit = fine; else it was edited by hand.
 STAMP=d/'.build-stamp'

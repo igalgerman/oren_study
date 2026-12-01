@@ -726,6 +726,7 @@ let amb=null,timers=[];
 const clearT=()=>{timers.forEach(t=>{clearTimeout(t);clearInterval(t);});timers=[];};
 let guard=null;const later=(f,ms)=>{const g=guard;const t=setTimeout(()=>{if(g&&!g.isConnected)return;f();},ms);timers.push(t);return t;};
 function stopAmb(){if(amb){try{amb.stop();}catch(e){}amb=null;}}
+/* quiet() only stops music and speech (and the screen-cut side effects of those); it does not skip any other redraw work */
 const quiet=()=>{O.musicStop();O.hush&&O.hush();};
 const leave=back=>()=>{clearT();stopAmb();if((O.save.snd|0)>=2)O.musicStart();back();};
 function soft(f,dur,vol){const a=O.audio();if(!a||(O.save.snd|0)<1)return;O.tone(f,a.ctx.currentTime+.02,dur,{type:'sine',vol:vol||.12,rel:dur*.6,bus:a.sfxBus});}
@@ -1281,7 +1282,7 @@ const kidSide=()=>!(parentOn||O.isParentPlay||$('#hud').hidden||!$('#sPar').hidd
 const doneStop=()=>{const l=LIM();if(!l.stopDone||l.doneOff===O.today())return false;const d=T.S().daily;return !!(d&&d.d===O.today()&&d.t.length&&d.done.every(x=>x));};
 function limCheck(){const left=T.limLeft(),bed=bedNow();const timeOver=!!(left&&left.min<=0);const byTasks=!bed&&!timeOver&&doneStop();const over=bed||timeOver||byTasks;pill(left);
   if(lockEl&&lockEl.isConnected){if(!over){const k=lockKind;lockKind='';unlock(k!=='bed'||!bedNow());}return;}
-  if(!over){endGrace();graceDone=0;if(left)warn(left);return;}
+  if(!over){endGrace();graceDone=0;if(left&&kidSide())warn(left);return;}/* #1452 the spoken reminders are for the child side only, never a parent screen */
   if(!kidSide())return;
   if(bed){if($('#sPlay').hidden)timeUp('bed');return;}
   const ovOpen=!$('#ov').hidden||!$('#dlg').hidden;
@@ -1501,6 +1502,7 @@ function choose(dm,first,quiet){const d=T.dailyEnsure(),S0=T.S();const bonus=(d.
   /* #839 play log: one path event per built path: the domain and each step with the rule that put it there (p0, p1, ... = id:source) */
   if(O.track){const pe={dm:String(dm),n:st.length};st.slice(0,12).forEach((x,i)=>{pe['p'+i]=x+':'+(SRC[x]||'engine');});O.track('path',pe);}if(window.PDAY)window.PDAY.mark();
   if(dm!=='tog'){S0.dom=S0.dom||{};S0.dom[gid(dm)]=dayNum();}O.persist();if(quiet)return;sfx.yes(2);home();}
+/* note for any future whole-day counter: done=2 (put aside) is truthy, so test done===1, never just done[j] */
 /* #648 the parent's "new day": the open missions are put aside (done=2: they stay on today's record, so the new path never repeats them
    or anything he did today), and a new full path starts at once in a domain the quiet balancing picks; stars, gems and the ship stay */
 function newDay(){const d=T.dailyEnsure();d.done=d.done.map(x=>x||2);d.bs=d.t.length;d.ch=null;const dm=(wpick(doms(),1)[0]||{id:'math'}).id;choose(dm,null,1);}
