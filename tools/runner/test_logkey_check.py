@@ -12,4 +12,48 @@ assert L.run(lambda u: 401, ask, st, 1e6 + 3600)[0] == 1 and len(asked) == 1    
 assert L.run(lambda u: 401, ask, st, 1e6 + 86400 + 1)[0] == 1 and len(asked) == 2
 assert L.run(lambda u: 503, ask, st, 9e9) == (0, "log key not checked (status 503)") and len(asked) == 2   # not a key problem
 assert L.run(lambda u: 0, ask, st, 9e9)[0] == 0
+assert asked[0] != asked[1] and "תזכורת" in asked[0]       # the text differs per Israel day
+
+# the daily reminder through the REAL owner_q duplicate check (fake gh): a second post after 24 h, none within 24 h
+import owner_q as OQ, tempfile
+from pathlib import Path
+class FakeGH:
+    def __init__(self): self.comments, self.issue = [], {"state": "OPEN", "labels": []}; self.calls = []
+    def __call__(self, *a, **kw):
+        self.calls.append(a)
+        if a[:2] == ("issue", "list"): return 0, json.dumps([{"number": 900, "title": OQ.TITLE}])
+        if a[:2] == ("issue", "view") and a[2] == "1567":
+            return 0, json.dumps({"state": self.issue["state"], "labels": [{"name": l} for l in self.issue["labels"]]})
+        if a[:2] == ("issue", "view"): return 0, json.dumps({"comments": self.comments})
+        if a[:2] == ("api", "graphql"):
+            return 0, json.dumps({"data": {"repository": {"issue": {"comments": {"pageInfo": {"hasNextPage": False, "endCursor": ""}, "nodes": self.comments}}}}})
+        if a[:2] == ("issue", "comment") and a[2] == "900":
+            self.comments.append({"body": a[a.index("--body") + 1], "url": "https://x/y/issues/900#c", "reactionGroups": []}); return 0, "https://x/y/issues/900#c\n"
+        if a[:2] == ("issue", "reopen"): self.issue["state"] = "OPEN"
+        if a[:2] == ("issue", "close"): self.issue["state"] = "CLOSED"
+        if a[:2] == ("issue", "edit"):
+            if "--add-label" in a: self.issue["labels"].append(a[a.index("--add-label") + 1])
+            if "--remove-label" in a: self.issue["labels"].remove(a[a.index("--remove-label") + 1])
+        return 0, ""
+g = FakeGH(); OQ.GH = g; OQ.STATE = Path(tempfile.mkdtemp()) / "oq.json"; OQ.TRANSLATE = None
+real_ask = lambda q: OQ.post("#1567", q, gh=g)
+st2 = os.path.join(tempfile.mkdtemp(), "s2.json"); DAY = 86400; t0 = 1.7e9
+n_posts = lambda: sum(1 for c in g.comments if "owner-q:" in c["body"])
+L.run(lambda u: 401, real_ask, st2, t0, g);              assert n_posts() == 1
+L.run(lambda u: 401, real_ask, st2, t0 + 3600, g);       assert n_posts() == 1       # none within 24 h
+L.run(lambda u: 401, real_ask, st2, t0 + DAY + 1, g);    assert n_posts() == 2       # a fresh one after 24 h
+assert g.comments[0]["body"] != g.comments[1]["body"]
+
+# #1567 stays open with ready-for-human while the key is missing; closed when the check returns 200
+g = FakeGH(); g.issue = {"state": "CLOSED", "labels": []}                      # the merge closed it
+asked.clear(); st3 = os.path.join(tempfile.mkdtemp(), "s3.json")
+L.run(lambda u: 401, ask, st3, t0, g)
+assert g.issue == {"state": "OPEN", "labels": ["ready-for-human"]}, g.issue
+g.issue = {"state": "OPEN", "labels": ["ready-for-human"]}; g.calls.clear()
+L.run(lambda u: 401, ask, st3, t0 + DAY + 1, g)
+assert g.issue == {"state": "OPEN", "labels": ["ready-for-human"]} and not [c for c in g.calls if c[1] in ("edit", "reopen")]   # nothing to change
+assert L.run(lambda u: 200, ask, st3, t0, g) == (0, "log key ok")
+assert g.issue == {"state": "CLOSED", "labels": []}, g.issue
+g.calls.clear(); L.run(lambda u: 200, ask, st3, t0, g)
+assert not [c for c in g.calls if c[1] in ("close", "edit", "reopen")]          # a closed issue stays closed
 print("RESULT logkey_check ok")
