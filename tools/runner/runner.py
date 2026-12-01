@@ -1710,6 +1710,16 @@ def resume_of(info):
     if step == "merge" and tester.parse_result(t)[0] == "fail": return "fix", tester.fail_red(t)
     return step, info.get("verdict", "")
 
+def fix_resume(red0, info):
+    """#1467: a resume at 'fix' re-reads the PR's own VERDICT for the head. PASS / PASS-NOTES -> ('merge', that verdict, BLUE notes text to
+    post once); a fix with no FIX or TEST: FAIL line to work from -> ('review', '', ''); else ('fix', the red text, '')."""
+    v = (info or {}).get("verdict", "")
+    kind, text, _ = parse_verdict(v)
+    if kind in ("pass", "notes"): return "merge", v, (text if kind == "notes" else "")
+    if kind == "fix": return "fix", v, ""
+    if parse_verdict(red0)[0] == "fix" or tester.parse_result((red0 or "").splitlines()[0] if red0 else "")[0] == "fail": return "fix", red0, ""
+    return "review", "", ""
+
 def _resume_file(n, name):
     return RUNS / str(n) / name
 
@@ -3181,6 +3191,11 @@ def process_locked(issue, where="local"):
         sha0 = take_resume_sha(n)
         if step == "resolve":                            # review of #273: skip the review only for a PASS head; integrate resolves the conflict
             step = {"pass": "merge", "notes": "merge", "fix": "fix"}.get(parse_verdict(red0)[0], "review")
+        polish0 = ""
+        if step == "fix":                                # #1467: the PR may hold a newer PASS / PASS-NOTES for its head; never an empty fix round
+            try: _pr = find_pr(n); _fi = pr_resume_info(json.loads(gh("pr", "view", str(_pr), "--json", "number,mergeable,headRefOid,commits,comments")[1])) if _pr else {}
+            except Exception: _fi = {}
+            step, red0, polish0 = fix_resume(red0, _fi)
         answer = take_answer(n) if where == "remote" and not step else None
         if step:
             out = res = f"RESULT: DONE (auto-resume at {step})"
@@ -3274,6 +3289,7 @@ def process_locked(issue, where="local"):
                 if go == "fix": step, red0, tfail0 = "fix", ttext, True  # the #303 FIX loop below, round 1 = this fail
         reviews = []
         plan = review_plan(issue["labels"], issue.get("title"), "", reff0)     # #1478: default (full review); the cloud review below re-plans from the diff
+        if step == "merge" and polish0 and not plan["polish"]: post_polish(n, lane, pr, polish0)   # #1467: BLUE notes of the newer PASS-NOTES, once
         for rnd in range(1, FIX_ROUNDS + 2):
             tfail = tfail0 and rnd == 1
             if step == "merge": break

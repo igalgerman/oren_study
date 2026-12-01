@@ -143,7 +143,7 @@ def e2e(n, step, verdicts, integ, where="remote", stored="", real_review=False, 
 
 res, c = e2e(185, "review", ["VERDICT: PASS"], [(0, "")])
 assert res.startswith("DONE") and c["worker"] == 0 and c["review"] == 1, (res, c)                  # resume-at-review: no new worker
-res, c = e2e(186, "fix", ["VERDICT: PASS"], [(0, "")])
+res, c = e2e(186, "fix", ["VERDICT: PASS"], [(0, "")], stored="VERDICT: FIX add test")
 assert res.startswith("DONE") and c["worker"] == 0 and c["fix"] == 1 and c["review"] == 1, (res, c)  # resume-at-fix: fix first, then review
 res, c = e2e(187, "merge", [], [(0, "")])
 assert res.startswith("DONE") and c["worker"] == c["review"] == c["fix"] == 0, (res, c)
@@ -313,3 +313,12 @@ log, kw = fakes({278: {"pr": 1307, "mergeable": "MERGEABLE", "verdict": "VERDICT
 assert r.auto_resume([I(278, B)], **kw) == [(278, "merge")]
 assert r.take_resume_sha(278) == "abc1234" and r.take_resume(278) == "merge"; r.take_resume_verdict(278)
 print("ok #278 polish")
+
+# ---- #1467: a resume at 'fix' reads the PR's newer verdict; a fix never goes out without a FIX / TEST: FAIL line ----
+assert r.fix_resume("", {"verdict": "VERDICT: PASS-NOTES polish a; b"}) == ("merge", "VERDICT: PASS-NOTES polish a; b", "polish a; b")   # BLUE: merge, notes posted once
+assert r.fix_resume("VERDICT: FIX old", {"verdict": "VERDICT: PASS"}) == ("merge", "VERDICT: PASS", "")
+assert r.fix_resume("", {"verdict": "VERDICT: FIX add test"}) == ("fix", "VERDICT: FIX add test", "")                                  # still FIX: stays at fix
+assert r.fix_resume("VERDICT: FIX x", {"verdict": ""}) == ("fix", "VERDICT: FIX x", "")                                                # stored red, no newer review
+assert r.fix_resume("TEST: FAIL repro", {}) == ("fix", "TEST: FAIL repro", "")
+assert r.fix_resume("", {}) == ("review", "", "") and r.fix_resume("see the last VERDICT", {"verdict": ""}) == ("review", "", "")      # nothing to fix: re-review
+print("ok #1467 fix_resume")
