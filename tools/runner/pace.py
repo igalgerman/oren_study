@@ -91,13 +91,14 @@ def alert_due(st, prev, now):
 
 def alert_text(st):
     return (f"PACE: the week is on course to end at about {st['projected']:.0f}% (limit {st['limit']:.0f}%): week {st['week_pct']:.0f}% now, "
-            f"{st['diff']:+.0f} points against the daily target ({st['daily']:.0f}/day). The governor slows down by itself ({st['level']}); nothing is frozen.")
+            f"{st['diff']:+.0f} points against the daily target ({st['daily']:.0f}/day). The governor slows down by itself ({st['level']}); nothing is frozen."
+            + (f" {st['split']}." if st.get("split") else ""))
 
 def load(runs=None):
     try: d = json.loads((Path(runs or RUNS) / "pace.json").read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
     except (OSError, ValueError): return {}
 
-def tick(now, week_pct, week_reset, hist, cfg, alert, runs=None, log=print):
+def tick(now, week_pct, week_reset, hist, cfg, alert, runs=None, log=print, split=""):
     """Watchdog hook (every minute or so): evaluate, keep .runs/pace.json, alert the owner when due. alert(text) = the owner push.
     Never raises, never freezes, changes no lane itself. -> the state."""
     runs = Path(runs or RUNS)
@@ -106,6 +107,7 @@ def tick(now, week_pct, week_reset, hist, cfg, alert, runs=None, log=print):
         st = evaluate(week_pct, week_reset, hist, now, daily(cfg), float((cfg or {}).get("usage_pace_far", DEFAULT_FAR)),
                       float((cfg or {}).get("usage_pace_limit", DEFAULT_LIMIT)), prev)
         st["alert_at"] = prev.get("alert_at", 0)
+        if split: st["split"] = split              # #1306: how much of the burn is the system's own (usage_split.sentence)
         if alert_due(st, prev, now):
             try: alert(alert_text(st)); st["alert_at"] = now
             except Exception as e: log(f"pace alert failed: {e!r}")
@@ -136,6 +138,7 @@ def apply(gv, st, now, override_active=False):
         keep = max(1, int(n * max(0.0, 1 - st["diff"] / st["far"]) + 0.999))     # a falling share of the lanes, never below 1
         out = {**gv, "lanes": min(n, keep)}
         why = f"pace ahead (+{st['diff']:.0f} points): {n} -> {out['lanes']} lanes, non-urgent work waits"
+    if st.get("split"): why += f" [{st['split']}]"     # #1306
     out["pace"] = {"level": st["level"], "diff": st["diff"], "target": st["target"], "brake_until": st.get("brake_until")}
     out["why"] = why + "; " + gv.get("why", "")
     if not str(gv.get("rule") or "").startswith("night floor 0"):   # #1491: the night floor 0 keeps its real rule name (the pace is only noted in why/pace)

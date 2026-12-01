@@ -184,3 +184,13 @@ _o = P.apply(_g0, A(3), NOW)
 assert _o["rule"] == "night floor 0 (over the week budget)" and _o["lanes"] == 0 and _o["pace"]["level"] == "ahead" and "pace ahead" in _o["why"], _o
 assert P.apply({**_g0, "rule": "week pace", "lanes": 4}, A(3), NOW)["rule"] == "pace ahead"      # any other rule: unchanged
 print("ok #1491 pace keeps the night rule")
+# #1306 pace figures say how much of the burn is the system's own: the alert text and the governor line carry the split sentence
+_sp = "Split of the last 24 h (10.0 week points): system 6.0 (60%), owner's other sessions on this PC 2.0 (20%), outside this PC or not recorded 2.0 (20%, at least)"
+_st = {**A(3), "split": _sp}
+assert _sp in P.apply({"lanes": 4, "why": "x"}, _st, NOW)["why"] and _sp not in P.apply({"lanes": 4, "why": "x"}, A(3), NOW)["why"]
+_over = {"level": "ahead", "diff": 3, "projected": 120, "limit": 100, "week_pct": 50, "daily": 14, "over_limit": True, "split": _sp}
+assert _sp in P.alert_text(_over) and "outside this PC" not in P.alert_text({k: v for k, v in _over.items() if k != "split"})
+_runs = tempfile.mkdtemp(prefix="pace-split-"); _sent = []
+_s = P.tick(NOW, 80.0, NOW + 3 * 86400, [], {"usage_pace_daily": 14}, _sent.append, runs=_runs, split=_sp)
+assert _s.get("split") == _sp and json.loads((Path(_runs) / "pace.json").read_text())["split"] == _sp
+print("ok #1306 pace split")

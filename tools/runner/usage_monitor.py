@@ -96,8 +96,9 @@ def report(lines, cuts, now=None):
     else: out.append("Last cut: none recorded")
     return "\n".join(out)
 
-def screen(gv, hist, running, waiting, plan, now=None):
-    """pure: the one screen. gv = governor.json, hist = usage_hist samples, running = [names], waiting = int, plan = (x, y) or None."""
+def screen(gv, hist, running, waiting, plan, now=None, split=""):
+    """pure: the one screen. gv = governor.json, hist = usage_hist samples, running = [names], waiting = int, plan = (x, y) or None,
+    split = usage_split.sentence (#1306: system / owner's other sessions on this PC / unexplained; '' = none yet)."""
     now = now or time.time()
     W, reset = gv.get("week_pct"), gv.get("week_reset")
     rows = [h for h in hist if isinstance(h.get("week"), (int, float)) and now - h.get("at", 0) <= 3 * 3600]
@@ -112,7 +113,7 @@ def screen(gv, hist, running, waiting, plan, now=None):
     f = lambda v, u="": "-" if v is None else f"{v:.1f}{u}"
     return "\n".join([f"Week used: {f(W, '%')}", f"Use per hour: {f(rate, '%/h')} (the week allows {f(allowed, '%/h')})",
                       f"Runs out: {out_day}", f"Running now: {', '.join(running) if running else 'nothing'}",
-                      f"Waiting for the owner: {waiting}", f"Plan step: {f'{plan[0]}/{plan[1]}' if plan else '-'}"])
+                      f"Waiting for the owner: {waiting}", f"Plan step: {f'{plan[0]}/{plan[1]}' if plan else '-'}"] + ([split] if split else []))
 
 def tick(tell=print, log=print, now=None, alarm=None):
     """Watchdog hook (from usage_tick, every 30 min): the red alarm (once per 3 h), the daily page .runs/usage_daily.txt (once a day),
@@ -137,6 +138,11 @@ def _read(name, default):
     try: return json.loads((RUNS / name).read_text(encoding="utf-8"))
     except (OSError, ValueError): return default
 
+def _split_text():
+    try:
+        import usage_split; return usage_split.sentence(usage_split.load(RUNS))
+    except Exception: return ""
+
 def live_screen(now=None):
     """reads the local files only (governor.json, usage_hist, freeze.json for what runs, owner_todo.json, plan.json {step, total})."""
     gv, plan = _read("governor.json", {}), _read("plan.json", {})
@@ -144,7 +150,8 @@ def live_screen(now=None):
     items = todo.get("items", todo) if isinstance(todo, dict) else todo
     waiting = sum(1 for i in (items.values() if isinstance(items, dict) else items) if isinstance(i, dict) and i.get("status") == "open")
     running = sorted(f"#{k}" for k in _read("freeze.json", {}))
-    return screen(gv, jsonl("usage_hist.jsonl"), running, waiting, (plan["step"], plan["total"]) if "step" in plan and "total" in plan else None, now)
+    return screen(gv, jsonl("usage_hist.jsonl"), running, waiting, (plan["step"], plan["total"]) if "step" in plan and "total" in plan else None, now,
+                  split=_split_text())
 
 if __name__ == "__main__":
     cmd, now = (sys.argv[1] if len(sys.argv) > 1 else "screen"), time.time()
