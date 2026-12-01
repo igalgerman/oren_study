@@ -16,12 +16,21 @@ STATE = "deploy_watch.json"
 TITLE = "Deploy failed"
 BAD = ("FAILURE", "ERROR")
 
-def is_game_file(path): return path.startswith("oren2/") and not path.startswith("oren2/tests/")
+def _game_prefixes():
+    """The game's path prefixes from projects.toml (#926 survives); the old default when it cannot be read."""
+    try:
+        import sys; sys.path.insert(0, str(HERE.parent))
+        import projects as P
+        return tuple(x for pr in P.projects().values() if pr.get("kind") == "game" for x in pr.get("paths", [])) or ("oren2/", "oren/")
+    except Exception: return ("oren2/", "oren/")
+
+def is_game_file(path):
+    return any(path.startswith(x) for x in _game_prefixes()) and "/tests/" not in path
 
 def live_commit(commits):
-    """#1541: the merge of the build that is really live = the newest commit whose deploy job ran (it has a `deploy` status);
-    a tooling merge whose deploy job was skipped has none. None when no commit has one. commits: newest first."""
-    return next((c for c in commits or [] if (c.get("ctx") or {}).get("deploy")), None)
+    """#1541: the merge of the build that is really live = the first commit in `commits` whose `deploy` job SUCCEEDED
+    (a skipped or failed deploy never went live). None when there is none. commits: newest first, starting AT the failing commit."""
+    return next((c for c in commits or [] if str(((c.get("ctx") or {}).get("deploy") or {}).get("state", "")).upper() == "SUCCESS"), None)
 
 def files_changed(repo, sha):
     """The file names a commit changed (REST), or None when unreadable (then no undo)."""
@@ -54,7 +63,7 @@ def decide(deploys, seen, open_issues):
                     d = x.get("description", "")
                     prev, sep, repro = d.partition("; ")
                     prev = prev[len("prev="):] if sep and prev.startswith("prev=") else ""
-                    lv = live_commit(deploys[repo]) or c
+                    cs = deploys[repo]; lv = live_commit(cs[cs.index(c):]) or c
                     acts.append(("tour", lv["oid"], lv.get("title", ""), repro if sep else d, prev if prev in ("pass", "fail") else "", repo))
     return acts, keep
 
