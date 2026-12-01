@@ -539,9 +539,9 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('#681 the parent view shows the answer and the round; kid text has nikud and is in the pregen list', /אתגר גיבורים: 2 מתוך 3/.test(HV[0]) && /דחה אתגר גיבורים/.test(HV[1]) && HV[2] && [HV[3], HV[4], HV[5]].every(t => NIK.test(t)), HV.slice(0, 2).join(' | '));
   // --- #663 the story comes across: opening, chase strip, one-tap "what happened" ---
   const st663 = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, F = window.FRIEND, M = window.STORYMIX; window.__mixIntro = true; delete O.save.mixIntro;
-    const d = T.dailyEnsure(); d.t = ['read-first', 'math']; d.done = [0, 0]; O.save.mix = { c: 2, s: 3 }; O.showMap(); await new Promise(r => setTimeout(r, 500));   // the map's own screen event first, then ONE stepStart on a fresh strip
-    F.stepStart(0); const ic1 = (document.querySelector('#frPath .fpc') || {}).textContent; const ov = document.querySelector('.frintro'), txt = ov ? ov.textContent : '', btn = ov && ov.querySelector('button');
-    const held = F._lead(''); if (btn) btn.click(); const gone = !document.querySelector('.frintro'), seen = O.save.mixIntro;
+    const d = T.dailyEnsure(); d.t = ['read-first', 'math']; d.done = [0, 0]; O.save.mix = { c: 1, s: 1 }; O.showMap(); await new Promise(r => setTimeout(r, 500));   // the map's own screen event first, then ONE stepStart on a fresh strip
+    F.stepStart(0); let ic1; const ov = document.querySelector('.frintro'), txt = ov ? ov.textContent : '', btn = ov && ov.querySelector('button');
+    const held = F._lead(''); if (btn) btn.click(); O.save.mix = { c: 2, s: 3 }; window.PATHBAR && window.PATHBAR.render(); ic1 = (document.querySelector('#frPath .fpc') || {}).textContent; const gone = !document.querySelector('.frintro'), seen = O.save.mixIntro;
     const lines = F.speakList(), again = F.mixIntro();
     const strip = document.querySelector('#frPath'), ic = strip && strip.querySelector('.fpc');
     strip.click(); const cc = document.querySelector('.frchase'), ct = cc ? cc.textContent : '';
@@ -553,6 +553,15 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('#663 the button closes it (skip), it is not shown again', st663.gone && st663.seen === 1 && st663.again === false);
   ok('#663 the strip shows the chapter icon', st663.ic === '🕰️', st663.ic);
   ok('#663 a tap on the strip: the chase card with a picture, what happened (closing line of the last scene) and what is next', st663.pic && st663.ct.includes(st663.want) && st663.ct.includes(st663.nxt) && st663.closed, st663.ct);
+  // --- #1565 the opening once per family; each finished step moves the story one scene; the log and the parent line show it ---
+  const s1565 = await p.evaluate(() => { const O = window.OREN, F = window.FRIEND, M = window.STORYMIX; window.__mixIntro = true;
+    O.save.mix = { c: 1, s: 1 }; delete O.save.mixIntro; const a = F.mixIntro(); const b = F.mixIntro(), flag = O.save.mixIntro; document.querySelectorAll('.frintro').forEach(e => e.remove());
+    delete O.save.mixIntro; O.save.mix = { c: 4, s: 2 }; const old = F.mixIntro();   // an old save past 1.1 without the flag: no opening
+    O.save.mix = { c: 1, s: 1 }; M.advance(); M.advance(); M.advance(); const m3 = O.save.mix; window.__mixIntro = false;
+    return { a, b, old, m3, line: M.parentLine(), flag }; });
+  ok('#1565 the opening shows once, never for a save already past scene 1.1', s1565.a === true && s1565.b === false && s1565.old === false && s1565.flag === 1, JSON.stringify(s1565));
+  ok('#1565 three finished steps move the story three scenes; the parent line says where it is', s1565.m3.c === 1 && s1565.m3.s === 4 && /^הסיפור: פרק 1 \(.+\), סצנה 4$/.test(s1565.line), JSON.stringify([s1565.m3, s1565.line]));
+  await p.evaluate(() => { window.OREN.save.mix = { c: 1, s: 1 }; });
   ok('#663 chapter start: nothing happened yet (no past lines)', st663.first && st663.first.past.length === 0);
   ok('#663 all opening/chase lines have nikud and are in the pregen list', st663.lines.filter(x => /[א-ת]/.test(x) && !NIK.test(x)).length === 0 && st663.lines.some(x => x.includes('מִשִּׂימָה')) && st663.all === 60);
   ok('#572 no page errors', !errs.length, errs.join(' | '));
