@@ -37,3 +37,5 @@ Short control session contexts (#923): to give a control session a fresh start, 
 ## Console in the Claude chat (#885)
 Project 'קונסולה' instructions (claude.ai): "זו הקונסולה שלי. בפתיחת כל שיחה, וכל פעם שאני כותב 'שאלות', הפעל את הכלי show_questions והצג את הכרטיס. אל תענה על שאלה במקומי, אל תנחש תשובה ואל תקרא ל-answer_question. כתוב עברית קצרה."
 Secrets (Cloudflare Pages > oren-game): CONSOLE_OWNER_EMAIL, CONSOLE_MAIL_KEY (Resend API key), CONSOLE_SIGN_KEY (`openssl rand -hex 32`). Connector URL: https://oren-game.pages.dev/mcp
+
+Cloud log key (#1567): claude.ai/code > Settings > Environments > the runner environment > Network secrets > add `LOG_READ_KEY` (read-only), host `oren-game.pages.dev`, header `x-admin-key`.

@@ -66,7 +66,7 @@ const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], sp = s =>
   (T.WORDS || []).forEach(w => add(sp(w.w)));
   /* English words and letters (eng-word, eng-listen, eng-letter) in the English game voice */
   (T.WORDS || []).filter(w => w.en).forEach(w => [w.en, w.en[0].toUpperCase() + '. ' + w.en].forEach(t => window.__ttsParts(sp(t)).forEach(t => out.push({ t, v: 'en-US-Chirp3-HD-Despina', r: 0.85 }))));
-  [(D.NAMED || [])[1], (D.NAMED || [])[2], 'עוד דקה אחת לסיום היום', ...[2, 3, 4, 5].map(n => `עוד ${n} דקות לסיום היום`)].forEach(add);
+  [(D.NAMED || [])[1], (D.NAMED || [])[2], 'עוד דקה אחת לסיום היום', 'עָצַרְנוּ לְרֶגַע. אַבָּא אוֹ אִמָּא יַמְשִׁיכוּ אִתְּךָ.', ...[2, 3, 4, 5].map(n => `עוד ${n} דקות לסיום היום`)].forEach(add);
   (D.SENT || []).forEach(s => { add(s[0]); add(s[1]); });
   (D.STORIES || []).forEach(st => { add(st.t); st.s.forEach(add); st.q.forEach(q => add(q[0])); });
   /* the content packs: their own lists of what they say */
@@ -81,6 +81,7 @@ const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], sp = s =>
   tryf(() => W.OREN.WARD_SAY.forEach(s => add(sp(s))));   /* the wardrobe lines (#662) */
   tryf(() => (window.OREN.friendTexts()).forEach(s => add(sp(s))));   /* #661 the friend's names, ages and lock hints */
   tryf(() => window.OREN.FNAME.forEach(n => window.OREN.FAGE.forEach(a => add(sp(n + ', גִּיל ' + a[1])))));
+  tryf(() => W.TRIO.lines().forEach(({ t, v }) => { const s = sp(t); if (/[א-ת]/.test(s)) window.__ttsParts(window.__fullSpell(s)).forEach(x => out.push({ t: x, v, r: 0.9 })); }));   /* #1558 the block trio: each in its own voice */
   tryf(() => W.BW.speakList().forEach(s => add(sp(s))));   /* the building world (#64) */
   tryf(() => W.HELP.allTexts().forEach(s => add(sp(s))));
   tryf(() => W.LESSONS.speakList().forEach(s => add(sp(s))));

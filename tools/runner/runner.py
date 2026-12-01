@@ -679,18 +679,30 @@ def resolve_prompt(n, files, br=None):
             f"and `git push {REMOTE} {push_ref(n, br)}`. Never force-push, never rewrite {BRANCH}, never push to {BRANCH}. "
             "The very last line of your final message must be `RESULT: DONE` or `RESULT: STUCK <why>`.")
 
-def remote_resolve_prompt(n, files, br=None, ci=False):
-    """#289: the resolve (or red-CI fix) worker as a CLOUD session on the PR branch: no PC worktree, it reports on the issue."""
+def remote_resolve_prompt(n, files, br=None, ci=False, repo=None):
+    """#289: the resolve (or red-CI fix) worker as a CLOUD session on the PR branch: no PC worktree, it reports on the issue.
+    #1376: repo = the repo of the PR when it is not INFRA (GAME): the session starts in that repo's checkout, fetches and pushes there (the
+    rebuild of oren2/index.html runs in that tree), and still reports on the INFRA issue."""
     br = br or f"lane/{n}"
-    what = (f"the CI check(s) {', '.join(files) or '(see the PR)'} failed on {br} even after one rerun: use `gh run list --branch {br}` and "
-            "`gh run view <id> --log-failed` and fix the real cause" if ci else
+    game = bool(repo) and repo != REPO
+    rflag = f" --repo {repo}" if game else ""
+    what = (f"the CI check(s) {', '.join(files) or '(see the PR)'} failed on {br} even after one rerun: use `gh run list{rflag} --branch {br}` and "
+            f"`gh run view{rflag} <id> --log-failed` and fix the real cause" if ci else
             f"{br} conflicts with {BRANCH}" + (f" (files: {', '.join(files)})" if files else "") +
             f": run `git merge -X renormalize {REMOTE}/{BRANCH}`, resolve the conflicts keeping BOTH sides' intent, run `python3 build_talents.py` (in oren2/)")
-    return (f"You are an unattended resolve worker for GitHub issue #{n} in repo {REPO}. Read CLAUDE.md and FLOW.md. "
+    where = (f"for GitHub issue #{n} of {REPO}; the PR is in the game repo, in repo {repo}, and you start in its checkout (the game tree oren2/ is at its root)"
+             if game else f"for GitHub issue #{n} in repo {REPO}")
+    return (f"You are an unattended resolve worker {where}. Read CLAUDE.md and FLOW.md. "
             f"`git fetch {REMOTE} {br} {BRANCH} && git checkout {br}` (the PR's branch). Then {what}. " + REBUILD + "Run the tests you touched, commit "
             f"(after `python3 build_talents.py` in oren2/, WITH the rebuilt oren2/index.html and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503)) and `git push {REMOTE} {br}` (no new PR). Never force-push, never rewrite {BRANCH}, never push to {BRANCH}. "
             "You have no terminal the owner can see: report ONLY through an issue comment, that line on its own line. "
             f"LAST STEP (mandatory): `gh issue comment {n} --repo {REPO} --body \"RESULT: DONE <PR url>\"` (or `RESULT: STUCK <why>`).")
+
+def resolve_cwd(repo):
+    """#1376: the checkout a cloud resolve session starts in: the repo of the PR (GAME -> `game_checkout`, else `main_checkout`).
+    -> (cwd, error): error is ONE line when the GAME checkout is missing; the caller does not start then."""
+    cwd, _, err = remote.checkout_for(repo or REPO)
+    return cwd, err
 
 LOCAL_LANES = int(CFG.get("local_lanes", 1))
 REMOTE_LANES = int(CFG.get("remote_lanes", 0))
@@ -1874,6 +1886,7 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
         if "blocked" not in L or {"ready-for-human", "manual", "in-progress"} & set(L): continue
         info = lookup(n)
         if not info or not info.get("pr"): continue
+        if info.get("batch") or info.get("lane") not in (None, n): continue   # #1519: a batch member or a PR of another lane issue is never resumed through n; only the PR's own lane issue (a parked one stays parked)
         step, red = resume_of(info)
         if not step: continue
         k = _count(n, "resumes")
@@ -2476,9 +2489,29 @@ def pass_cmd(name, parent):
            sys.executable, str(HERE / "runner.py"), f"--term={name}"]
     return cmd + ([f"--notify={parent}"] if parent else [])
 
-def notify_pass(started, stuck, line, to, send):
-    """#279: a pass that started nothing and blocked nothing stays quiet; otherwise its pass line goes to `to`."""
-    if to and (started or stuck): send(to, line)
+def notify_pass(started, stuck, line, to, send, batch=None):
+    """#279: a pass that started nothing and blocked nothing stays quiet; otherwise its pass line goes to `to`.
+    #1513: a clean pass line (nothing stuck, no failure) goes into the batched note via `batch(line)`; a stuck or failed one wakes `to` at once."""
+    if not to or not (started or stuck): return
+    if batch and not stuck and not re.search(r"FAIL|ERROR|BLOCKED", line, re.I): batch(line)
+    else: send(to, line)
+
+def run_cmd(name, extra, parent):
+    """#1513: hc command for a per-issue run-<n> window. With a known parent: notify off (--no-parent: herdr sends no exit note);
+    the run tells --notify=<parent> itself at its end (notify_run), batched when clean. No parent known: herdr's default note as before."""
+    cmd = [HC, "run", "--bg", "--outlive-parent", *(["--no-parent"] if parent else []), "--name", name, "--cwd", str(ROOT), "--label", "role=runner",
+           sys.executable, str(HERE / "runner.py"), *extra, f"--term={name}"]
+    return cmd + ([f"--notify={parent}"] if parent else [])
+
+def notify_run(rc, line, to, send, batch=None):
+    """#1513: the end line of a per-issue run. A clean end (rc 0, DONE/merged/WAITING) goes into the batched note via `batch(line)`;
+    a failure (rc != 0, BLOCKED, STUCK, FAIL, ERROR, PARKED) wakes `to` at once."""
+    if not to: return
+    if batch and not rc and not re.search(r"BLOCKED|STUCK|FAIL|ERROR|PARKED", line, re.I): batch(line)
+    else: send(to, line)
+
+def tell_run_end(rc, line):
+    notify_run(rc, line, NOTIFY, lambda to, t: hc("send", to, t, timeout=30) if USE_HERDR else None, batch=tell_orchestrator)
 
 def code_mode(n):
     """Code Mode trial (owner, 26 Nov): issues whose number is a multiple of code_mode_every run their Claude windows with
@@ -2566,10 +2599,7 @@ def spawn_out(extra_args):
     name = f"run-{extra_args[0].lstrip('#')}" if extra_args else f"run-pass-{int(time.time()) % 100000}"
     parent = my_parent()
     if not extra_args: cmd = pass_cmd(name, parent)       # #279: a pass is notify-off
-    else:
-        cmd = [HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner"]
-        if parent: cmd += ["--parent", parent]
-        cmd += [sys.executable, str(HERE / "runner.py"), *extra_args, f"--term={name}"]
+    else: cmd = run_cmd(name, extra_args, parent)         # #1513: an issue run is notify-off too; its end line is batched when clean
     rc, out = run(cmd)
     print(out.strip() or f"started terminal {name}")
     return rc, out
@@ -2578,8 +2608,7 @@ def launch_self():
     """run.cmd entry: start this whole run as terminal run-<n> (its exit note goes to the main session) and return at once."""
     pos = [a for a in sys.argv[1:] if not a.startswith("--")]
     name = f"run-{pos[0].lstrip('#')}" if pos else "run-pass"
-    cmd = [HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner",
-           sys.executable, str(HERE / "runner.py"), *sys.argv[1:], f"--term={name}"]
+    cmd = run_cmd(name, sys.argv[1:], my_parent())         # #1513: notify off when a parent is known (no herdr exit note)
     rc, out = run(cmd)
     print(out.strip() or f"started terminal {name}")
     return rc
@@ -2704,9 +2733,10 @@ def lane_stopped(n):
     """#289: the watchdog asked the poller to end this lane (the #364 safety net on a virtual run-<n>)."""
     import lanes; return lanes.stopped(RUNS, n)
 
-def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=None):
-    """#289: one cloud session for a step of a cloud lane (resolve / red CI fix); waits for its RESULT line on the issue. -> marker line."""
-    s = start(n, text, CFG.get("main_checkout", "."))
+def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=None, cwd=None):
+    """#289: one cloud session for a step of a cloud lane (resolve / red CI fix); waits for its RESULT line on the issue. -> marker line.
+    cwd (#1376): the checkout it starts in (a GAME PR: the GAME checkout); default the INFRA main checkout."""
+    s = start(n, text, cwd or CFG.get("main_checkout", "."))
     if not s.get("ok"): return f"RESULT: STUCK cloud start failed: {s.get('error', '?')}"
     st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended)
     if st["state"] == "ended": raise Ended("cloud resolve")
@@ -2925,11 +2955,19 @@ def resume_lookup(n):
     """#264: pr_resume_info of issue n's open PR (lane/<n> or claude/*, #249 helper), or None."""
     pr = find_pr(n)
     if not pr: return None
-    rc, out = gh("pr", "view", str(pr), "--json", "number,state,isDraft,mergeable,headRefOid,commits,comments")
+    rc, out = gh("pr", "view", str(pr), "--json", "number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName")
     try: pj = json.loads(out) if rc == 0 else {}
     except ValueError: return None
     if pj.get("isDraft"): return None                 # #747: a draft PR has no RESULT yet: resume at worker (new session continues on the branch), never review
-    return pr_resume_info(pj) if pj.get("state", "OPEN") == "OPEN" else None
+    if pj.get("state", "OPEN") != "OPEN": return None
+    info = pr_resume_info(pj)
+    m = re.fullmatch(r"lane/(\d+)", pj.get("headRefName") or "")
+    info["lane"] = int(m[1]) if m else None            # #1519: the issue whose lane this PR is (None: a claude/* branch, unknown)
+    rc, out = gh("issue", "view", str(n), "--json", "comments")
+    try: cs = json.loads(out).get("comments", []) if rc == 0 else []
+    except ValueError: cs = []
+    info["batch"] = any(re.search(r"\bIn batch #\d+", c.get("body") or "") for c in cs)
+    return info
 
 def migrate_human():
     """#264: blocked + ready-for-human with no QUESTION (old runner failures, e.g. merge conflicts) -> needs-orchestrator. -> numbers."""
@@ -3040,13 +3078,26 @@ def update_lane(wt, br, log):
     if rc == 5: out = gitid.alarm(out, RUNS, tell_all) or "push failed"   # #889: GH007 -> its own reason + one alarm per hour
     return rc, out, new
 
+def mech_root():
+    """#1376: the checkout a PR's mechanical update runs in: the GAME checkout (`game_checkout`) for a GAME PR (its branch and its main are
+    there, not in the INFRA checkout), else the INFRA checkout. -> (path, error); error = one line when the GAME checkout is missing."""
+    if repos.GAME and cur_repo() == repos.GAME:
+        cwd, _, err = remote.checkout_for(repos.GAME)
+        return (cwd, err) if not err else (None, err)
+    return ROOT, ""
+
 def mech_update(pr, br, log=None):
     """#840: before a review and before a merge: a PR behind main or with a stale build gets main merged in + a rebuild, in a temp worktree (no model).
-    One runner.log line and one PR comment per push. -> (rc, text, new_sha) like update_lane; rc 2 (a conflict in another file) is left to the resolver."""
+    One runner.log line and one PR comment per push. -> (rc, text, new_sha) like update_lane; rc 2 (a conflict in another file) is left to the resolver.
+    #1376: for a GAME PR the worktree is made from the GAME checkout, so the rebuild (oren2/build_talents.py) runs inside the GAME tree."""
+    root, err = mech_root()
+    if not root:
+        log_to(log, f"[runner] #1376 #{pr}: {err}; no mechanical update")
+        return 0, err, ""
     tmp = Path(tempfile.mkdtemp(prefix=f"mech-{pr}-"))
     try:
-        run(["git", "fetch", "-q", REMOTE, br], cwd=ROOT, log=log)
-        if run(["git", "worktree", "add", "-q", "--detach", str(tmp / "wt"), f"{REMOTE}/{br}"], cwd=ROOT, log=log)[0]:
+        run(["git", "fetch", "-q", REMOTE, br], cwd=root, log=log)
+        if run(["git", "worktree", "add", "-q", "--detach", str(tmp / "wt"), f"{REMOTE}/{br}"], cwd=root, log=log)[0]:
             return 0, "no worktree", ""
         rc, out, new = update_lane(str(tmp / "wt"), br, log)
         line = f"#{pr}: " + ("merged main + rebuilt, pushed " + new[:7] if new else "conflict in another file, to the resolver" if rc == 2 else "up to date" if not rc else f"failed ({rc}): {out.splitlines()[0][:120] if out else ''}")
@@ -3054,7 +3105,7 @@ def mech_update(pr, br, log=None):
         if new: gh("pr", "comment", str(pr), "--body", "Runner: merged main + rebuilt (no model, #840).", log=log)
         return rc, out, new
     finally:
-        run(["git", "worktree", "remove", "--force", str(tmp / "wt")], cwd=ROOT)
+        run(["git", "worktree", "remove", "--force", str(tmp / "wt")], cwd=root)
         shutil.rmtree(tmp, ignore_errors=True)
 
 def ci_integrate(n, wt, log, over=None, sha=""):
@@ -3523,8 +3574,11 @@ def process_locked(issue, where="local"):
             stat(n, lane, "resolve", **me, where=where)
             if where == "remote":                        # #289: a cloud lane resolves in the cloud too (never a local worker)
                 since = utc()
-                r_ = remote_task(n, remote_resolve_prompt(n, files, branch_of(n), ci=kind["ci"]), with_effort(remote.start, resolver(rounds[0])[1], resolver(rounds[0])[0]),
-                                 lambda: fresh_remote().status(n, since=since), poll_sleep, time.time, 3 * 3600, 60, ended=over)
+                _, br_, prrepo = remote.pr_where(n, run=run)          # #1376: a GAME PR is resolved in its own repo and checkout
+                rcwd, rerr = resolve_cwd(prrepo if prrepo != REPO else "")
+                if rerr: return False
+                r_ = remote_task(n, remote_resolve_prompt(n, files, br_ or branch_of(n), ci=kind["ci"], repo=prrepo), with_effort(remote.start, resolver(rounds[0])[1], resolver(rounds[0])[0]),
+                                 lambda: fresh_remote().status(n, since=since), poll_sleep, time.time, 3 * 3600, 60, ended=over, cwd=rcwd)
                 return r_.startswith("RESULT: DONE")
             o, r_ = agent(f"issue-{n}-resolve{rounds[0]}", ci_fix_prompt(n, files, branch_of(n)) if kind["ci"] else resolve_prompt(n, files, branch_of(n)), wt, WORKER_TOOLS, d / f"resolve{rounds[0]}.log", "RESULT:", n, "worker", resolver(rounds[0])[0], over=over, effort=resolver(rounds[0])[1])
             return r_.startswith("RESULT: DONE")
@@ -3629,10 +3683,12 @@ def close_windows(n):
 def resolve_pr(n, k):
     """#262 by hand (`runner.py <n> --resolve-pr --round=<k>`): issue n's open PR conflicts with main. #289: one resolve round as a
     CLOUD session on the PR branch (never a local worker; the watchdog itself uses watchdog.resolve_start). -> a line for runner.log."""
-    pr, br = remote.pr_for(n, run=run)
+    pr, br, prrepo = remote.pr_where(n, run=run)                  # #1376: the PR may be in GAME
     if not pr: return "STUCK no open PR"
+    rcwd, rerr = resolve_cwd(prrepo if prrepo != REPO else "")
+    if rerr: return f"STUCK {rerr}"
     stat(n, "", "resolve", by="watchdog", round=k, where="remote")
-    s = remote.launch(n, remote_resolve_prompt(n, [], br), CFG.get("main_checkout", "."), name=f"resolve-{n}")
+    s = remote.launch(n, remote_resolve_prompt(n, [], br, repo=prrepo), rcwd, name=f"resolve-{n}")
     return f"cloud resolve session started for PR #{pr} ({br})" if s.get("ok") else f"STUCK cloud start failed: {s.get('error', '?')}"
 
 # ---------- main ----------
@@ -3706,21 +3762,35 @@ def main():
         print(f"ISSUE {n}: {res}"); return 0
     if args:   # run.cmd <issue>: run that one issue now (ignores the queue label and the parallel cap)
         n = int(args[0].lstrip("#"))
-        try: issue = issue_by_number(n)
-        except SystemExit as e:
-            if not ghcache.rate_limited(str(e)): raise
-            set_labels(n, remove=["in-progress"])        # #329: GitHub rate limit at start: back to ready at once, never blocked
-            log_line(f"{now()} #{n}: not started (GitHub rate limit), back to ready"); return 0
-        if DRY:
-            print(f"[dry-run] would run #{n} ({lane_of(issue['labels'])}): {issue['title']}"
-                  + ("; core: waits for any running core issue" if lane_of(issue["labels"]) == "core" else "")); return 0
-        ensure_labels()
-        res = process(issue, "remote" if "--remote" in sys.argv else "local")
-        log_line(f"{now()} #{n}: {res}")
-        print(f"ISSUE {n}: {res}")
-        if USE_HERDR and TERM: spawn([])        # keep the lanes full: a fresh pass picks the next ready issues
-        return 0
+        return guard_run(n, lambda: run_issue(n))
     return one_pass(run_pass)
+
+def guard_run(n, fn):
+    """#1513: a per-issue run starts with --no-parent (no herdr 'run exited' note), so a run that crashes must say so itself:
+    any exception out of the run sends 'run-<n>: CRASHED ...' at once (rc 1, never batched), then re-raises."""
+    try: return fn()
+    except BaseException as e:
+        if USE_HERDR and TERM:
+            try: tell_run_end(1, f"run-{n}: CRASHED {type(e).__name__}: {e}"[:300])
+            except Exception: pass                  # the crash itself is what matters: never hide it behind a failed note
+        raise
+
+def run_issue(n):
+    try: issue = issue_by_number(n)
+    except SystemExit as e:
+        if not ghcache.rate_limited(str(e)): raise
+        set_labels(n, remove=["in-progress"])        # #329: GitHub rate limit at start: back to ready at once, never blocked
+        log_line(f"{now()} #{n}: not started (GitHub rate limit), back to ready"); return 0
+    if DRY:
+        print(f"[dry-run] would run #{n} ({lane_of(issue['labels'])}): {issue['title']}"
+              + ("; core: waits for any running core issue" if lane_of(issue["labels"]) == "core" else "")); return 0
+    ensure_labels()
+    res = process(issue, "remote" if "--remote" in sys.argv else "local")
+    log_line(f"{now()} #{n}: {res}")
+    print(f"ISSUE {n}: {res}")
+    if USE_HERDR and TERM: tell_run_end(0, f"run-{n}: {res}"[:300])    # #1513: the run's end line (clean: batched, failure: at once)
+    if USE_HERDR and TERM: spawn([])        # keep the lanes full: a fresh pass picks the next ready issues
+    return 0
 
 def pass_exit_line(out, now_ts, reset_ts=None):
     """#357: the one runner.log text for a pass that exits early. A rate limit is SKIPPED (not a runner failure), with when to retry."""
@@ -3870,7 +3940,7 @@ def run_pass():
     started = sum(r == 'started' for _, r in results) if results else len(chosen)
     line = f"pass: started={started} stuck={len(stuck)} " + " ".join(f"#{n}:{r}" for n, r in results)
     log_line(f"{now()} {line}")
-    notify_pass(started, len(stuck), line.strip(), NOTIFY, lambda to, t: hc("send", to, t, timeout=30) if USE_HERDR else None)   # #279
+    notify_pass(started, len(stuck), line.strip(), NOTIFY, lambda to, t: hc("send", to, t, timeout=30) if USE_HERDR else None, batch=tell_orchestrator)   # #279, #1513
     for n, r in results: print(f"ISSUE {n}: {r}")
     return 0
 

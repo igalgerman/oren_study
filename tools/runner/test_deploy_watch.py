@@ -15,8 +15,9 @@ class GH:
     def __init__(self): self.calls = []
     def __call__(self, *a):
         self.calls.append(list(a)); return (0, "https://github.com/o/i/issues/77\n") if a[:2] == ("issue", "create") else (0, "")
-def run(deploys, open_issues=()):
-    g = GH(); W.tick({"deploys": deploys, "open": list(open_issues)}, gh=g, log=lambda *_: None, path=ST); return g.calls
+GAMEF = ["oren2/talents.js"]
+def run(deploys, open_issues=(), files=GAMEF):
+    g = GH(); W.tick({"deploys": deploys, "open": list(open_issues)}, gh=g, log=lambda *_: None, path=ST, files_of=lambda r, s: files); return g.calls
 
 # the first run only records what is already there: no old issues
 assert run({"o/g": [commit("a" * 40, "FAILURE")]}) == [] and ST.exists()
@@ -46,6 +47,24 @@ assert any("git revert --no-edit " + "h" * 40 in x for x in calls[0])
 assert run({"o/g": [commit("h" * 40, "SUCCESS", ("FAILURE", "prev=pass; story: open a story -> no question"))]}) == []
 calls = run({"o/g": [commit("i" * 40, "SUCCESS", ("FAILURE", "prev=fail; x"))]})
 assert "express" not in calls[0] and not any("git revert" in x for x in calls[0])     # broken before: fix forward, no undo
+# #1541: a tooling merge is the newest commit (its deploy job was skipped: no `deploy` status); the live build is the one before it
+T = ("FAILURE", "prev=pass; map: broken")
+calls = run({"o/g": [commit("t" * 40, None, T, "Tooling (#1)"), commit("l" * 40, "SUCCESS", None, "Game fix (#2)")]})
+assert len(calls) == 1 and "Live tour failed after deploy lllllll" in calls[0] and any("git revert --no-edit " + "l" * 40 in x for x in calls[0]), calls
+assert not any("t" * 40 in x for x in calls[0])
+# two deploys in one batch: the tour failed on the OLDER one; the newer good merge is never undone
+calls = run({"o/g": [commit("B" * 40, "SUCCESS", ("SUCCESS", "PASS"), "Newer good (#5)"), commit("A" * 40, "SUCCESS", T, "Older bad (#4)")]})
+assert len(calls) == 1 and any("git revert --no-edit " + "A" * 40 in x for x in calls[0]) and not any("B" * 40 in x for x in calls[0]), calls
+# a newer commit whose deploy FAILED never went live: the failing commit is its own live build
+calls = run({"o/g": [commit("F" * 40, "FAILURE", None, "Failed deploy (#7)"), commit("E" * 40, None, T, "Tour only (#6)")]})
+tour = [c for c in calls if "Live tour failed" in " ".join(c)]
+assert len(tour) == 1 and not any("F" * 40 in x for x in tour[0]), calls
+# the live build changed no game file: never undone, the orchestrator is told in the issue
+calls = run({"o/g": [commit("u" * 40, "SUCCESS", T, "Tooling (#3)")]}, files=["tools/runner/x.py", "FLOW.md"])
+assert len(calls) == 1 and "express" not in calls[0] and not any("git revert" in x for x in calls[0]) and any("Orchestrator" in x for x in calls[0]), calls
+calls = run({"o/g": [commit("v" * 40, "SUCCESS", T, "x")]}, files=None)      # files unreadable: no blind undo
+assert "express" not in calls[0], calls
+assert W.is_game_file("oren2/arcade.js") and not W.is_game_file("oren2/tests/a.js") and not W.is_game_file("FLOW.md") and W.is_game_file("oren/x.js")
 # a rerun that fails again with the issue open -> a comment, not a second issue
 calls = run({"o/g": [commit("i" * 40, "SUCCESS", ("SUCCESS", "PASS"))]}); assert calls == []
 calls = run({"o/g": [commit("i" * 40, "SUCCESS", ("FAILURE", "prev=fail; y"))]}, [{"number": 80, "title": "Live tour failed after deploy iiiiiii"}])

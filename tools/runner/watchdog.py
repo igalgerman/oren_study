@@ -874,17 +874,23 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("orch_idle_tick", orch_idle_tick)):
             step(name, fn)
 
 # ---------- #262: a green/approved PR that conflicts with main gets a resolve run by itself ----------
 def resolve_start(a, launch=None):
     """#289: one resolve round = a CLOUD session on the PR's branch (remote.launch: returns at once, no local worker or worktree).
-    Window resolve-<n> only lives while `claude --cloud` creates the session; conflicts.py waits RESOLVE_WAIT_MIN per round."""
+    Window resolve-<n> only lives while `claude --cloud` creates the session; conflicts.py waits RESOLVE_WAIT_MIN per round.
+    #1376: a GAME PR (a["repo"]) starts in the GAME checkout with a prompt for the GAME repo; no GAME checkout = no start (the round does not count)."""
     import remote
     launch = launch or remote.launch
-    s = launch(a["n"], R.remote_resolve_prompt(a["n"], [], a["branch"]), R.CFG.get("main_checkout", str(R.ROOT)), name=f"resolve-{a['n']}")
+    repo = a.get("repo") or ""
+    cwd, err = R.resolve_cwd(repo) if repo else (R.CFG.get("main_checkout", str(R.ROOT)), "")
+    if err:
+        log(f"#1376 PR #{a['pr']} ({repo}): {err}")
+        return False
+    s = launch(a["n"], R.remote_resolve_prompt(a["n"], [], a["branch"], repo=repo), cwd, name=f"resolve-{a['n']}")
     if s.get("ok"): R.stat(a["n"], "", "resolve", by="watchdog", round=a["round"], where="remote")
     return bool(s.get("ok"))
 
@@ -892,9 +898,9 @@ def conflicts_tick(ts):
     import conflicts
     def start(a):
         ok = resolve_start(a)
-        log(f"#262 PR #{a['pr']} conflicts with main: " + (f"cloud resolve round {a['round']} started" if ok else f"could not start the cloud resolve for #{a['n']}"))
+        log(f"#262 PR #{a['pr']}{' in ' + a['repo'] if a.get('repo') else ''} conflicts with main: " + (f"cloud resolve round {a['round']} started" if ok else f"could not start the cloud resolve for #{a['n']}"))
         return ok
-    conflicts.tick(conflicts.busy(ts), review_passed, R.gh, start, tell, R.RUNS / "conflicts.json")
+    conflicts.tick(conflicts.busy(ts), review_passed, R.gh, start, tell, R.RUNS / "conflicts.json", game=R.repos.GAME or None, in_repo=R.in_repo)   # #1376: GAME PRs too
 
 # ---------- #248: backstop: a lane is never held for a closed issue or a silent run ----------
 REAP_GRACE_MIN, STUCK_AGAIN_MIN = 10, 30
@@ -1310,7 +1316,9 @@ def pace_tick():
     except (OSError, ValueError): usage = None
     wk, reset = pace.week_of(usage)
     now = time.time()
-    pace.tick(now, wk, reset, usage_monitor.jsonl("usage_hist.jsonl", now - 86400), R.CFG, telegram.send, runs=R.RUNS, log=log)
+    import usage_split
+    pace.tick(now, wk, reset, usage_monitor.jsonl("usage_hist.jsonl", now - 86400), R.CFG, telegram.send, runs=R.RUNS, log=log,
+              split=usage_split.sentence(usage_split.load(R.RUNS)))      # #1306
 
 _usage = {"last": 0.0}
 def usage_tick():
@@ -1440,6 +1448,13 @@ def repo_access_tick():
     if time.time() - _racc["last"] < 3600: return
     _racc["last"] = time.time()
     import repo_access; importlib.reload(repo_access); repo_access.tick(tell, log)
+
+_cwatch = {"last": 0.0}
+def cutover_watch_tick():
+    """#1380: hourly, the 24 hour watch after the cutover (#797): a failed item restarts the 24 hours and sends ONE alarm; idle until the flip starts it."""
+    if time.time() - _cwatch["last"] < 3600: return
+    _cwatch["last"] = time.time()
+    import cutover_watch; importlib.reload(cutover_watch); cutover_watch.tick(tell, log)
 
 def trends_tick():
     """#155: hourly patterns over 24 h (repeated BLOCKED reasons, finish/fix rates); reloaded so merged fixes apply."""

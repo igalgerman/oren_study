@@ -150,7 +150,14 @@ R.TERM = "run-9"
 try:
     R.spawn_out([]); c = calls[0]
     assert "--no-parent" in c and "--parent" not in c and "--notify=orch2" in c, c
-    calls.clear(); R.spawn_out(["7"]); assert "--parent" in calls[0] and calls[0][calls[0].index("--parent") + 1] == "orch2", calls   # issue runs: as today
+    # #1513: an issue run is notify-off too (no herdr 'run exited' note); it tells --notify itself at its end
+    calls.clear(); R.spawn_out(["7"]); c = calls[0]
+    assert "--no-parent" in c and "--parent" not in c and "--notify=orch2" in c and "run-7" in c, c
+    R.hc_json = lambda *a, **k: {}                      # no parent known: herdr's default note as before
+    calls.clear(); R.spawn_out(["7"]); assert "--no-parent" not in calls[0] and not any(a.startswith("--notify") for a in calls[0]), calls
+    R.hc_json = lambda *a, **k: {"parent": "orch2"}
+    calls.clear(); sys.argv.append("8"); R.launch_self(); sys.argv.pop(); c = calls[0]     # launch_self (run.cmd entry) too
+    assert "--no-parent" in c and "--parent" not in c and "--notify=orch2" in c and "run-8" in c, c
 finally:
     R.run, R.hc_json = saved; R.TERM = ""
 # the pass itself tells its notify target only when it started or blocked something
@@ -159,7 +166,40 @@ send = lambda to, text: sent.append((to, text))
 R.notify_pass(0, 0, "pass: started=0 stuck=0", "orch1", send); assert sent == []
 R.notify_pass(1, 0, "pass: started=1 stuck=0 #3:started", "orch1", send); assert sent == [("orch1", "pass: started=1 stuck=0 #3:started")]
 R.notify_pass(0, 2, "pass: started=0 stuck=2", "orch1", send); assert len(sent) == 2
-R.notify_pass(1, 0, "x", "", send); assert len(sent) == 2      # no target (started by hand): herdr's own exit note as before
+R.notify_pass(1, 0, "x", "", send); assert len(sent) == 2     # no target (started by hand): herdr's own exit note as before
+# #1513: a clean pass line is batched, a stuck or failed one still wakes at once
+sent.clear(); b = []
+R.notify_pass(1, 0, "pass: started=1 stuck=0 #3:started", "orch1", send, b.append); assert b == ["pass: started=1 stuck=0 #3:started"] and sent == []
+R.notify_pass(0, 2, "pass: started=0 stuck=2", "orch1", send, b.append); assert len(sent) == 1 and len(b) == 1
+R.notify_pass(1, 0, "pass: FAILED HTTP 502", "orch1", send, b.append); assert len(sent) == 2 and len(b) == 1
+# #1513: the end line of an issue run: clean batched, failure at once
+sent.clear(); b = []
+R.notify_run(0, "run-7: DONE merged", "orch1", send, b.append); assert b == ["run-7: DONE merged"] and sent == []
+R.notify_run(0, "run-7: WAITING: limit hit, back in the queue", "orch1", send, b.append); assert len(b) == 2 and sent == []
+R.notify_run(0, "run-7: BLOCKED: tests red", "orch1", send, b.append); assert sent == [("orch1", "run-7: BLOCKED: tests red")] and len(b) == 2
+R.notify_run(1, "run-7: x", "orch1", send, b.append); assert len(sent) == 2 and len(b) == 2
+R.notify_run(0, "run-7: STUCK no open PR", "orch1", send, b.append); assert len(sent) == 3
+R.notify_run(0, "run-7: DONE", "", send, b.append); assert len(sent) == 3 and len(b) == 2           # no target: herdr's own note
+# #1513: a run that crashes (process / issue_by_number raises) still wakes the orchestrator at once, never batched, and re-raises
+sent.clear(); b = []
+saved = (R.USE_HERDR, R.NOTIFY, R.hc, R.tell_orchestrator, R.issue_by_number, R.process, R.ensure_labels, R.DRY)
+R.USE_HERDR, R.TERM, R.NOTIFY, R.DRY = True, "run-7", "orch1", False
+R.hc = lambda *a, **k: sent.append(a); R.tell_orchestrator = b.append
+R.issue_by_number = lambda n: iss(n, "ready-for-agent", "pack"); R.ensure_labels = lambda: None
+def boom(*a, **k): raise RuntimeError("disk full")
+R.process = boom
+try:
+    try: R.guard_run(7, lambda: R.run_issue(7)); raise AssertionError("crash swallowed")
+    except RuntimeError: pass
+    assert sent == [("send", "orch1", "run-7: CRASHED RuntimeError: disk full")] and b == [], (sent, b)
+    def gone(n): raise SystemExit("gh: HTTP 500")       # issue_by_number raises a SystemExit that is no rate limit
+    R.issue_by_number = gone; sent.clear()
+    try: R.guard_run(7, lambda: R.run_issue(7)); raise AssertionError("crash swallowed")
+    except SystemExit: pass
+    assert len(sent) == 1 and "CRASHED SystemExit" in sent[0][2] and b == [], (sent, b)
+    sent.clear(); assert R.guard_run(7, lambda: 0) == 0 and sent == []      # a normal return sends nothing extra
+finally:
+    R.USE_HERDR, R.NOTIFY, R.hc, R.tell_orchestrator, R.issue_by_number, R.process, R.ensure_labels, R.DRY = saved; R.TERM = ""
 # a child run of a notify-off pass still reports to the orchestrator
 R.NOTIFY = "orch1"; saved = R.hc_json; R.hc_json = lambda *a, **k: {}
 try: assert R.my_parent() == "orch1"

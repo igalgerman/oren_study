@@ -50,7 +50,7 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
   ok('stop uses the parent time mechanism ("he has" -> 0 left)', await B.evaluate(() => window.TAL.timeLeft() === 0), await B.evaluate(() => JSON.stringify(window.TAL.S().set.lim)));
   { const t = await top(); ok('after stop: no second stop button', !t.btn, JSON.stringify(t)); }
   await A.evaluate(() => window.OREN.timeTick());
-  const locked = await A.waitForFunction(() => { const e = document.querySelector('.tlock:not(.tyay)'); return !!e && /הַזְּמַן שֶׁל הַיּוֹם נִגְמַר/.test(e.textContent); }, null, { timeout: 10000 }).then(() => true).catch(() => false);
+  const locked = await A.waitForFunction(() => { const e = document.querySelector('.tlock:not(.tyay)'); return !!e && /הַזְּמַן שֶׁל הַיּוֹם הִסְתַּיֵּם/.test(e.textContent); }, null, { timeout: 10000 }).then(() => true).catch(() => false);
   ok('the kid\'s device shows the gentle stop screen on the next sync', locked, await A.evaluate(() => JSON.stringify(window.TAL.S().set.lim)));
   // the parent panel itself is not a heartbeat (only the kid's play is)
   { const t0 = await B.evaluate(() => (window.OREN.save.now || {}).t); await B.evaluate(() => window.OREN.timeTick()); ok('the parent panel does not send a heartbeat', await B.evaluate(() => (window.OREN.save.now || {}).t) === t0); }

@@ -10,11 +10,11 @@ import remote, trust
 
 TESTER_MARK = "<!-- found-by: tester -->"   # #618: in every bug the tester / the post-deploy tour opens (dashboard count)
 
-def tour_fail_actions(repro, sha, merge_title, prev):
+def tour_fail_actions(repro, sha, merge_title, prev, game=True):
     """Post-deploy tour failed on production -> the P0 bug issue to open. undo (an express revert of the last merge,
     the /undo of .claude/commands/undo.md through the normal flow) only when the tour passed on the previous deploy
-    (prev = 'pass'); otherwise the bug was there before, a revert would not fix it. (#815: moved from oren2/ci/deploy_ci.py.)"""
-    undo = prev == "pass"
+    (prev = 'pass') AND that merge changed a game file (game; #1541: a tooling-only merge shipped nothing, a revert cannot fix the site); otherwise the bug was there before, a revert would not fix it. (#815: moved from oren2/ci/deploy_ci.py.)"""
+    undo = prev == "pass" and bool(game)
     title = f"Live tour failed after deploy {sha[:7]}"
     body = (f"The post-deploy regression tour (oren2/ci/tour.js) failed on https://oren-game.pages.dev after deploy {sha[:7]} ({merge_title}).\n\n"
             f"Repro: {repro}\n\n")
@@ -22,6 +22,9 @@ def tour_fail_actions(repro, sha, merge_title, prev):
         body += ("The tour passed on the previous deploy, so the last merge is undone (/undo):\n\n## Acceptance\n"
                  f"- [ ] `git revert --no-edit {sha}` on a lane branch, PR to main with `Fixes` this issue, normal tests -> merge -> deploy\n"
                  "- [ ] reopen the issue of that merge with a comment linking this one\n\nOut of scope: fixing the bug itself (the reopened issue does that).\n")
+    elif not game:
+        body += (f"{sha[:7]} changed no game file (or its files could not be read), so it is NOT undone: a revert cannot fix the live site. "
+                 "Orchestrator: check which build is live and fix forward.\n")
     else:
         body += "The tour also failed (or did not run) on the previous deploy, so no undo: fix forward.\n"
     labels = ["P0", "bug"] + (["express", "ready-for-agent", "pack"] if undo else [])

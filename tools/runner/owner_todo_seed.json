@@ -83,7 +83,7 @@
   "title_he": "LOG_READ_KEY לסביבת הענן ול-Pages",
   "steps_he": [
    "Cloudflare Pages ← Settings ← Variables, להוסיף LOG_READ_KEY",
-   "להוסיף אותו גם לסביבת הענן (Environment)"
+   "claude.ai/code ← Environments ← Network secrets: host oren-game.pages.dev, header x-admin-key, הערך LOG_READ_KEY"
   ],
   "check": "pages-secret:LOG_READ_KEY",
   "kind": "step"

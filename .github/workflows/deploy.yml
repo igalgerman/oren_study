@@ -164,6 +164,9 @@ jobs:
     if: vars.PREVIEW_PROJECT != '' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: read
+      statuses: write             # #1372: the comparison result as the commit status `preview-compare` (the switch, tools/split/deploy_flip.py, reads it)
     concurrency:
       group: preview-main
       cancel-in-progress: true    # only the newest main matters
@@ -196,9 +199,22 @@ jobs:
         run: python3 oren2/ci/deploy_ci.py report "$RUNNER_TEMP/deploy.log"
       - if: steps.pv.outputs.ran == 'true'   # game-tree-ok (#1378): only after the guarded step pv ran
         name: Compare the preview with the live site (sentence list, voice-missing, smoke; fails only on a real difference)
+        id: cmp
+        shell: bash
         env:
           SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-        run: python3 oren2/ci/deploy_ci.py compare "${{ steps.report.outputs.url }}" https://oren-game.pages.dev
+        run: python3 oren2/ci/deploy_ci.py compare "${{ steps.report.outputs.url }}" https://oren-game.pages.dev | tee "$RUNNER_TEMP/compare.log"
+      - if: always() && steps.pv.outputs.ran == 'true'
+        name: Post the comparison as the commit status `preview-compare` (#1372; no comparison, or a failed one = not green)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          OUTCOME: ${{ steps.cmp.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          state=failure; [ "$OUTCOME" = success ] && state=success
+          desc=$(tail -n 1 "$RUNNER_TEMP/compare.log" 2>/dev/null | cut -c1-140); [ -n "$desc" ] || desc="preview comparison $OUTCOME"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context=preview-compare -f description="$desc" -f target_url="$RUN_URL"
 
   pregen:
     # voice pregen: its own job, own timeout and own queue, so it never blocks or delays a deploy

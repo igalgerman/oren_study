@@ -16,11 +16,34 @@ STATE = "deploy_watch.json"
 TITLE = "Deploy failed"
 BAD = ("FAILURE", "ERROR")
 
+def _game_prefixes():
+    """The game's path prefixes from projects.toml (#926 survives); the old default when it cannot be read."""
+    try:
+        import sys; sys.path.insert(0, str(HERE.parent))
+        import projects as P
+        return tuple(x for pr in P.projects().values() if pr.get("kind") == "game" for x in pr.get("paths", [])) or ("oren2/", "oren/")
+    except Exception: return ("oren2/", "oren/")
+
+def is_game_file(path):
+    return any(path.startswith(x) for x in _game_prefixes()) and "/tests/" not in path
+
+def live_commit(commits):
+    """#1541: the merge of the build that is really live = the first commit in `commits` whose `deploy` job SUCCEEDED
+    (a skipped or failed deploy never went live). None when there is none. commits: newest first, starting AT the failing commit."""
+    return next((c for c in commits or [] if str(((c.get("ctx") or {}).get("deploy") or {}).get("state", "")).upper() == "SUCCESS"), None)
+
+def files_changed(repo, sha):
+    """The file names a commit changed (REST), or None when unreadable (then no undo)."""
+    import subprocess
+    p = subprocess.run(["gh", "api", f"repos/{repo}/commits/{sha}", "--jq", "[.files[].filename]"], capture_output=True, text=True)
+    try: return json.loads(p.stdout) if p.returncode == 0 else None
+    except ValueError: return None
+
 def fail_body(sha, url): return f"Deploy of {sha} failed (deploy or live smoke check). Nothing new went live. Log: {url}"
 
 def decide(deploys, seen, open_issues):
     """Pure. deploys = {repo: [{oid, title, ctx}] newest first}; seen = set of handled keys. -> (actions, keys to keep).
-    actions: ('fail', body) | ('fixed', body) | ('tour', sha, merge title, repro, prev). 'fail'/'fixed' act on the one open `Deploy failed`."""
+    actions: ('fail', body) | ('fixed', body) | ('tour', sha, merge title, repro, prev, repo) (#1541: sha/title = the live build's merge). 'fail'/'fixed' act on the one open `Deploy failed`."""
     acts, keep = [], set()
     failing = any(i.get("title") == TITLE for i in open_issues or [])
     for repo in sorted(deploys or {}):
@@ -40,10 +63,11 @@ def decide(deploys, seen, open_issues):
                     d = x.get("description", "")
                     prev, sep, repro = d.partition("; ")
                     prev = prev[len("prev="):] if sep and prev.startswith("prev=") else ""
-                    acts.append(("tour", c["oid"], c.get("title", ""), repro if sep else d, prev if prev in ("pass", "fail") else ""))
+                    cs = deploys[repo]; lv = live_commit(cs[cs.index(c):]) or c
+                    acts.append(("tour", lv["oid"], lv.get("title", ""), repro if sep else d, prev if prev in ("pass", "fail") else "", repo))
     return acts, keep
 
-def apply(acts, open_issues, gh):
+def apply(acts, open_issues, gh, files_of=None):
     """Writes the actions in INFRA with gh(*args) -> (rc, out) (R.gh: --repo INFRA, App token, scrubbed). -> lines done."""
     import tester
     done = []
@@ -58,7 +82,8 @@ def apply(acts, open_issues, gh):
         elif a[0] == "fixed" and df:
             gh("issue", "close", df, "--comment", a[1]); done.append(f"fixed #{df}"); df = ""
         elif a[0] == "tour":
-            t = tester.tour_fail_actions(a[3], a[1], a[2], a[4])
+            fl = (files_of or files_changed)(a[5], a[1]) if a[4] == "pass" else None
+            t = tester.tour_fail_actions(a[3], a[1], a[2], a[4], game=bool(fl) and any(is_game_file(f) for f in fl))
             n = titles.get(t["title"])
             if n: gh("issue", "comment", n, "--body", "The tour failed again on a rerun: " + a[3]); done.append(f"commented on #{n}"); continue
             cmd = ["issue", "create", "--title", t["title"], "--body", t["body"]]
@@ -71,7 +96,7 @@ def _load(path):
     except FileNotFoundError: return None
     except (OSError, ValueError): return set()
 
-def tick(cache=None, gh=None, log=print, path=None):
+def tick(cache=None, gh=None, log=print, path=None, files_of=None):
     """One pass over the cached deploy results. -> lines done ([] on the first run: it only records)."""
     path = Path(path or RUNS / STATE)
     if cache is None:
@@ -83,7 +108,7 @@ def tick(cache=None, gh=None, log=print, path=None):
     if seen is not None and acts:
         if gh is None:
             import runner as R; gh = R.gh
-        done = apply(acts, cache.get("open") or [], gh)
+        done = apply(acts, cache.get("open") or [], gh, files_of)
         for d in done: log("deploy watch: " + d)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)

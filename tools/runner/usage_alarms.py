@@ -25,10 +25,11 @@ def burn_3h(hist, now, w, reset, cfg):
     if span < 0.85 * cfg["behind_h"] or w < first["week"]: return None    # too little data, or the week reset in between
     return (w - first["week"]) / span
 
-def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None):
+def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split=""):
     """Pure: -> ([(rule, text, info_only)], new idle/mode state). `st` = {idle_since, mode}. A rule's text names the number and one fix.
     live = (ready issues, busy lanes, lanes) read now from GitHub/lanes (#1067): IDLE uses ONLY this, never the governor file (a stuck pass leaves it stale); None = no IDLE."""
     out, st = [], dict(st or {})
+    sp = f" {split}." if split else ""          # #1306: how much of the burn is the system's own and how much is outside it
     mode = gv.get("mode")
     if mode and st.get("mode") and mode != st["mode"] and "none" not in (mode, st["mode"]):
         out.append(("PLAN CHANGED", f"The usage buckets changed: {st['mode']} -> {mode}. Fix: none needed, the governor re-plans by itself (info only)", True))
@@ -55,18 +56,18 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None):
     full = W + (b * n_hi + b0) * H
     if full < cfg["underuse"]:
         out.append(("UNDERUSE", f"Even at full speed the week ends at {full:.0f}% (< {cfg['underuse']:.0f}%): {cfg['underuse'] - full:.0f}% of the budget will be left over. "
-                                f"Fix: add ready issues (N_hi is {n_hi:.0f} now)", False))
+                                f"Fix: add ready issues (N_hi is {n_hi:.0f} now){sp}", False))
     wp = gv.get("week_projected")                          # #1116: the governor's projection from the measured burn
     if wp is not None: proj, used = wp, f"measured burn b {gv.get('burn_b') or 0:.2f} per lane + base {b0:.2f}%/h"
     else: proj, used = W + (b * busy + b0) * H, f"prior burn b {b:.2f} per lane + base {b0:.2f}%/h (no fit yet)"
     if proj >= cfg["overuse"]:
         out.append(("OVERUSE", f"The week is projected to reach {proj:.0f}% before the reset (now {W:.0f}%, {busy} busy lanes, {used}). " +
                                ("Fix: lanes are already at the floor; lanes cannot be lowered further, so lower the base burn (owner chats, control sessions) or the model/effort of the work"
-                                if lanes <= (gv.get("n_lo") or 0) else "Fix: lower governor_ceiling or park low-priority issues"), False))   # #1220
+                                if lanes <= (gv.get("n_lo") or 0) else "Fix: lower governor_ceiling or park low-priority issues") + sp, False))   # #1220
     bn = burn_3h(hist, now, W, reset, cfg)
     if need > 0 and bn is not None and bn < cfg["behind_ratio"] * need:
         out.append(("BEHIND", f"Burn over {cfg['behind_h']:.0f} h is {bn:.2f}%/h, below {cfg['behind_ratio'] * 100:.0f}% of the {need:.2f}%/h needed. "
-                              "Fix: add ready issues or more parallel lanes", False))
+                              "Fix: add ready issues or more parallel lanes" + sp, False))
     return out, st
 
 def due(found, sent, now, every_h=None):
@@ -100,7 +101,9 @@ def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm
     if busy is None: busy = int((hist[-1].get("busy") or 0)) if hist else 0
     try: d = json.loads((RUNS / STATE).read_text(encoding="utf-8"))
     except Exception: d = {}
-    found, st = evaluate(gv, busy, hist, now, d.get("state"), CFG, live=live)
+    try: import usage_split; split = usage_split.sentence(usage_split.load(RUNS))
+    except Exception: split = ""
+    found, st = evaluate(gv, busy, hist, now, d.get("state"), CFG, live=live, split=split)
     texts, sent = due(found, d.get("sent", {}), now)
     try:
         RUNS.mkdir(exist_ok=True)

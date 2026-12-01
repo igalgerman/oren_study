@@ -106,7 +106,7 @@ const P = t => String(t || '').replace(/[֑-ׇ]/g, '');
     o4.playLevel(lv); const wait = ms => new Promise(r => setTimeout(r, ms));
     for (let k = 0; k < 40 && !(o4.play && document.querySelector('#sPlay .skipbtn')); k++) { await wait(50); const g = [...document.querySelectorAll('#dlg .bigbtn,#ov .bigbtn')].find(x => x.offsetParent); if (g) g.click(); }
     const pl = o4.play; if (!pl) return { err: 'no play' };
-    /* help twice = the answer, the question ends: now on the 2nd question */ for (let k = 0; k < 2; k++) { const hb = document.querySelector('#sPlay .helpbtn'); if (hb) hb.click(); await wait(80); }
+    /* help 4 times (#1561 ladder) = the answer, the question ends: now on the 2nd question */ for (let k = 0; k < 4; k++) { const hb = document.querySelector('#sPlay .helpbtn'); if (hb) hb.click(); await wait(80); }
     for (let k = 0; k < 40 && o4.play.i < 1; k++) await wait(50);
     for (let k = 0; k < 60 && O.tapTooSoon && O.tapTooSoon(); k++) await wait(30); const sb = document.querySelector('#sPlay .skipbtn'); if (!sb) return { err: 'no button', i: pl.i };
     const i0 = pl.i, e0 = pl.errors, s0 = O.stars(lv.id); sb.click(); await wait(300); return { i0, i1: o4.play.i, e0, e1: o4.play.errors, s0, s1: O.stars(lv.id), ov: !!document.querySelector('.pdskip') }; });

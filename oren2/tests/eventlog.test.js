@@ -59,6 +59,11 @@ function fakeD1() {
       ok('#715 LOG_READ_KEY reads /api/log/summary (200)', (await f('/api/log/summary?days=7', RK)).status === 200);
       const bad = []; for (const mt of ['DELETE', 'PUT', 'PATCH']) for (const pth of ['/api/log', '/api/log/summary', '/api/log/raw']) { const r = await f(pth, { method: mt, headers: { 'x-admin-key': 'rd-key-675' } }); if (r.status < 400) bad.push(mt + ' ' + pth + ' ' + r.status); }
       ok('#715 LOG_READ_KEY is refused on any write (DELETE/PUT/PATCH on every log path fail, nothing stored or removed)', !bad.length && rows().length === n0, bad.join(', ') + ' ' + rows().length + '/' + n0); }
+    // #1567 the read key stays read-only: the admin endpoints (diag reports, tts admin writes) refuse it
+    { const RK = { headers: { 'x-admin-key': 'rd-key-675' } }; const bad = [];
+      for (const pth of ['/api/diag', '/api/diag?id=1']) { const r = await f(pth, RK); if (r.status !== 401) bad.push('GET ' + pth + ' ' + r.status); }
+      for (const pth of ['/api/tts/ver', '/api/tts/review']) { const r = await f(pth, { method: 'POST', body: '{}', headers: { 'x-admin-key': 'rd-key-675' } }); if (r.status < 400 && r.status !== 503) bad.push('POST ' + pth + ' ' + r.status); }
+      ok('#1567 LOG_READ_KEY is refused on the admin endpoints (/api/diag reads 401)', !bad.length, bad.join(', ')); }
     const s = await (await f('/api/log/summary?days=7', H)).json(); const d = s.days && s.days[0];
     ok('summary: one day with sessions, events and play minutes', s.days.length === 1 && d.sessions === 1 && d.events === 13 && d.min > 0.2 && d.min < 0.4, JSON.stringify(d));
     ok('summary: right/wrong per mission, questions and answer time', d.missions['add-0'] && d.missions['add-0'].open === 1 && d.missions['add-0'].q === 2 && d.missions['add-0'].right === 1 && d.missions['add-0'].wrong === 1 && d.missions['add-0'].ms === 3000 && d.right === 1 && d.wrong === 1, JSON.stringify(d.missions));
@@ -174,6 +179,12 @@ function fakeD1() {
       return { ids, ev: O.evBuf().slice(n0).filter(e => /^m(done|skip|left)$/.test(e.k)).map(e => [e.k, e.m, typeof e.sec]) }; });
     ok('#730 mdone, mskip, mleft: one event per mission end, with mission id and seconds; parent skip and break write none',
       JSON.stringify(r.ev) === JSON.stringify([['mdone', r.ids[0], 'number'], ['mskip', r.ids[1], 'number'], ['mleft', r.ids[2], 'number'], ['mleft', r.ids[3], 'number']]), JSON.stringify(r)); }
+  // #1528 x.sc is the time the tab was visible: 600 s in the mission, 500 s of it hidden -> about 100 s (not 600)
+  { const r = await p.evaluate(() => { const DL = window.DAYLOG, id = window.TAL.dailyPool()[0]; if (DL.cur()) DL.end('b');
+      const vis = v => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); };
+      DL.begin(id); const c = DL.cur(); c.t = Date.now() - 600000; vis('hidden'); c.h0 -= 500000; vis('visible'); const d = c.d; DL.end('c', 3); delete document.visibilityState;
+      const e = DL.rows(d).filter(x => x[1] === id && x[6] === 'c')[0]; return { sc: e && e[7] && e[7].sc, e }; });
+    ok('#1528 time in a mission leaves out the time the tab was hidden', r.sc >= 95 && r.sc <= 110, JSON.stringify(r)); }
   // #838 end screens: finale -> one pathend, time-up -> one timeup (each once per showing)
   { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); const cnt = k => O.evBuf().filter(e => e.k === k);
       T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; const d = T.dailyEnsure(); d.t = T.dailyPool().slice(0, 3); d.done = d.t.map(() => 1); d.claimed = 0; d.bs = 0; d.ch = 'math'; T.home(); await sl(300);

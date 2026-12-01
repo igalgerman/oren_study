@@ -17,7 +17,7 @@ def put(root, files):
         f = Path(root) / p; f.parent.mkdir(parents=True, exist_ok=True); f.write_text(t, encoding="utf-8", newline="\n")
 
 FILES = {"oren2/index.html": "".join(f"line {i}\n" for i in range(1, 21)), "oren2/talents.js": "// t\n", "tools/split/game_CLAUDE.md": "# game rules\n",
-         "FLOW.md": "flow\n", "tools/runner/x.py": "infra\n"}
+         "HOWTO.md": "flow\n", "tools/runner/x.py": "infra\n"}
 infra = tmp / "infra"; infra.mkdir(); put(infra, FILES)
 ibare, gbare, gw = tmp / "i.git", tmp / "g.git", tmp / "game"
 for b in (ibare, gbare): subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(b)], check=True)
@@ -48,12 +48,12 @@ def reset_gw(): sh(gw, "fetch", "-q", "origin"); sh(gw, "checkout", "-q", "--det
 # ---- no change: no PR, no gh call, and again
 assert "no allowlisted" in tick() and not prs
 # an INFRA commit outside the allowlist: no PR
-commit_infra({"FLOW.md": "flow2\n"}); assert "no allowlisted change" in tick() and not prs
+commit_infra({"HOWTO.md": "flow2\n"}); assert "no allowlisted change" in tick() and not prs
 n = len(calls); assert tick() == "nothing to mirror" and len(calls) == n          # idle tick: zero gh calls
 print("ok no change")
 
 # ---- one delta: PR, neutral author, label, auto-merge, range only in title/body, state file, patch not overwrite
-commit_infra({"oren2/talents.js": "// t2\n", "tools/split/game_CLAUDE.md": "# game rules v2\n", "FLOW.md": "flow3 SECRET-PR-TEXT\n"}, "do not leak this text")
+commit_infra({"oren2/talents.js": "// t2\n", "tools/split/game_CLAUDE.md": "# game rules v2\n", "HOWTO.md": "flow3 SECRET-PR-TEXT\n"}, "do not leak this text")
 r = tick(); assert r.startswith("mirror PR #1"), r
 assert len(prs) == 1 and "head=mirror/" + sh(infra, "rev-parse", "HEAD")[:12] in prs[0] and "base=main" in prs[0]
 joined = " ".join(prs[0]); assert "leak" not in joined and "SECRET" not in joined and "Mirror INFRA " in joined
@@ -61,7 +61,7 @@ assert any("labels[]=mirror" in " ".join(c) for c in calls) and any(c[:3] == ["g
 br = "mirror/" + sh(infra, "rev-parse", "HEAD")[:12]
 assert sh(gbare, "show", f"{br}:oren2/talents.js") == "// t2" and sh(gbare, "show", f"{br}:CLAUDE.md") == "# game rules v2"
 assert sh(gbare, "show", f"{br}:.mirror-state") == sh(infra, "rev-parse", "HEAD") and C.commits_bad(gbare, f"main..{br}") == 0
-assert sh(gbare, "show", f"{br}:FLOW.md", ok=True) == ""
+assert sh(gbare, "show", f"{br}:HOWTO.md", ok=True) == ""
 n = len(calls); assert "still open" in tick() and len(calls) == n + 1            # one call while a PR is open
 merge_pr(); assert "no allowlisted" in tick(); assert len(prs) == 1
 print("ok one delta")
@@ -120,8 +120,34 @@ print("test_mirror ok")
 # #815: the guarded deploy flip (deploy_flip.py) and the merge hold that expires by itself
 import deploy_flip as F, guards as G
 VARS, ORDER = {}, []
+# #1372: a fake GitHub for the switch's other preconditions (tests, preview comparison, running deploy) and the GAME deploy it starts
+import re as _re
+W = {}
+def world_reset():
+    W.clear(); W.update(head={"o/i": "i1", "o/g": "g1"}, tests={"o/i": ("completed", "success", "i1"), "o/g": ("completed", "success", "g1")},
+                        preview=("success", "g1"), running={}, dispatched=[], dispatch_rc=0, job=["in_progress", "completed"], conclusion="success", polls=0)
+world_reset()
+def world(cmd, path, repo):
+    if cmd[-1].endswith("/dispatches") or any(x.endswith("/dispatches") for x in cmd):
+        if W["dispatch_rc"]: return 1, "HTTP 403"
+        W["dispatched"].append(repo); return 0, ""
+    if path.endswith("/commits/main"): return 0, json.dumps({"sha": W["head"][repo]})
+    if "/workflows/tests.yml/runs" in path:
+        t = W["tests"].get(repo); return 0, json.dumps({"workflow_runs": [{"status": t[0], "conclusion": t[1], "head_sha": t[2]}] if t else []})
+    m = _re.search(r"/commits/(\w+)/status$", path)
+    if m: st, sha = W["preview"]; return 0, json.dumps({"statuses": [{"context": "preview-compare", "state": st}] if sha == m.group(1) and st else []})
+    m = _re.search(r"/workflows/deploy.yml/runs\?status=(\w+)", path)
+    if m: return 0, json.dumps({"total_count": 1 if m.group(1) in W["running"].get(repo, ()) else 0})
+    if "/workflows/deploy.yml/runs?event=workflow_dispatch" in path:
+        return 0, json.dumps({"workflow_runs": [{"id": 100, "status": "in_progress"}] if W["dispatched"] else []})
+    if path.endswith("/runs/100/jobs?per_page=100"):
+        W["polls"] += 1; i = min(W["polls"] - 1, len(W["job"]) - 1); stj = W["job"][i]
+        return 0, json.dumps({"jobs": [{"name": "plan", "status": "completed", "conclusion": "success"},
+                                       {"name": "deploy", "status": stj, "conclusion": W["conclusion"] if stj == "completed" else None}]})
+    return 1, "HTTP 404: Not Found " + path
 def vgh(cmd, input=None):
     path = next(x for x in cmd if x.startswith("repos/")); repo = "/".join(path.split("/")[1:3])
+    if "/actions/variables" not in path: return world(cmd, path, repo)
     if "-X" in cmd:
         val = next(x for x in cmd if x.startswith("value="))[6:]
         if repo in FAIL: return 1, "HTTP 403"
@@ -136,8 +162,8 @@ rc, line = F.flip("o/i", "o/g", run=vgh, runs=R0); assert rc == 1 and "both" in 
 VARS.clear(); VARS["o/i"] = "1"                                                                                                       # GAME has no variable yet
 held = []
 _sh = G.set_hold; G.set_hold = lambda on, runs=None, now=None: (held.append((on, G.load(runs)["hold"])), _sh(on, runs, now))[1]
-rc, line = F.flip("o/i", "o/g", run=vgh, runs=R0); assert rc == 0 and ORDER == [("o/i", "0"), ("o/g", "1")] and "flipped" in line, (line, ORDER)
-assert [h[0] for h in held] == [True, False] and not G.load(R0)["hold"]                                                              # held during, released after
+rc, line = F.flip("o/i", "o/g", run=vgh, runs=R0, sleep=lambda s: None); assert rc == 0 and ORDER == [("o/i", "0"), ("o/g", "1")] and "flipped" in line, (line, ORDER)
+assert held[0][0] is True and held[-1][0] is False and [h[0] for h in held].count(False) == 1 and not G.load(R0)["hold"]                                                              # held during, released after
 ORDER.clear(); FAIL.add("o/i"); held.clear()
 rc, line = F.flip("o/i", "o/g", back=True, lag0=lambda: False, run=vgh, runs=R0)                                                       # back: GAME off, INFRA on fails
 assert rc == 1 and VARS == {"o/i": "0", "o/g": "1"} and ORDER == [("o/g", "0"), ("o/g", "1")] and not G.load(R0)["hold"], (line, VARS, ORDER)   # GAME back on, hold released
@@ -146,6 +172,62 @@ G.set_hold(True, R0, now=1000.0)
 assert G.load(R0, now=1000 + 60)["hold"] and G.tree_refusal(["oren2/a.js"], state=G.load(R0, now=1060))                            # held for a few minutes
 assert not G.load(R0, now=1000 + 16 * 60)["hold"] and G.tree_refusal(["oren2/a.js"], state=G.load(R0, now=1000 + 16 * 60)) == ""   # expired by itself after 15 min
 (R0 / G.STATE).write_text(json.dumps({"hold": True}), encoding="utf-8"); assert not G.load(R0)["hold"]                               # a hold without its time never sticks
+
+# #1372 (#796 part C): one test per refusal (each names its precondition and changes nothing), the GAME deploy, a failed deploy
+NOSLEEP = dict(run=vgh, runs=R0, sleep=lambda s: None)
+def fresh(**kw):
+    world_reset(); VARS.clear(); VARS["o/i"] = "1"; ORDER.clear(); W.update(kw)
+fresh(); W["tests"]["o/g"] = ("completed", "failure", "g1")
+rc, line = F.flip("o/i", "o/g", **NOSLEEP); assert rc == 1 and "tests" in line and "o/g" in line and not ORDER and not W["dispatched"], line    # red tests in GAME
+fresh(); W["tests"]["o/i"] = ("completed", "failure", "i1")
+rc, line = F.flip("o/i", "o/g", **NOSLEEP); assert rc == 1 and "tests" in line and "o/i" in line and not ORDER, line                    # red tests in INFRA
+fresh(); W["tests"]["o/g"] = ("in_progress", None, "g1")
+rc, line = F.flip("o/i", "o/g", **NOSLEEP); assert rc == 1 and "tests" in line and not ORDER, line                                       # tests not finished = not green
+fresh(); W["tests"]["o/g"] = ("completed", "success", "old")
+rc, line = F.flip("o/i", "o/g", **NOSLEEP); assert rc == 1 and "tests" in line and not ORDER, line                                       # green, but for an older main
+fresh(); W["preview"] = (None, "g1")
+rc, line = F.flip("o/i", "o/g", **NOSLEEP); assert rc == 1 and "preview" in line and not ORDER, line                                     # no preview comparison
+fresh(); W["preview"] = ("failure", "g1")
+rc, line = F.flip("o/i", "o/g", **NOSLEEP); assert rc == 1 and "preview" in line and not ORDER, line                                     # red preview comparison
+fresh(); W["preview"] = ("success", "older")
+rc, line = F.flip("o/i", "o/g", **NOSLEEP); assert rc == 1 and "preview" in line and not ORDER, line                                     # green, but for an older main
+fresh(); W["running"] = {"o/g": ("in_progress",)}
+rc, line = F.flip("o/i", "o/g", **NOSLEEP); assert rc == 1 and "deploy is running" in line and "o/g" in line and not ORDER, line         # a running deploy in GAME
+fresh(); W["running"] = {"o/i": ("queued",)}
+rc, line = F.flip("o/i", "o/g", **NOSLEEP); assert rc == 1 and "deploy is running" in line and "o/i" in line and not ORDER, line         # a queued one in INFRA
+fresh(); W["tests"]["o/i"] = ("completed", "failure", "i1"); W["preview"] = (None, "g1")
+rc, line = F.flip("o/i", "o/g", lag0=lambda: False, **NOSLEEP); assert rc == 1 and "lag 0" in line and "tests" in line and "preview" in line, line   # all failures named at once
+# a read that fails is a refusal too
+def blind(cmd, input=None): return (1, "HTTP 502") if "/actions/variables" not in " ".join(cmd) else vgh(cmd)
+fresh(); rc, line = F.flip("o/i", "o/g", run=blind, runs=R0, sleep=lambda s: None); assert rc == 1 and not ORDER, line
+# all green: the switch, then the GAME deploy is started and confirmed BEFORE the hold is released
+fresh(); held = []; _sh = G.set_hold; G.set_hold = lambda on, runs=None, now=None: (held.append((on, len(W["dispatched"]), W["polls"])), _sh(on, runs, now))[1]
+rc, line = F.flip("o/i", "o/g", **NOSLEEP)
+assert rc == 0 and ORDER == [("o/i", "0"), ("o/g", "1")] and W["dispatched"] == ["o/g"] and "deploy" in line and "live" in line, (line, ORDER)
+rel = [h for h in held if h[0] is False]; assert len(rel) == 1 and rel[0][1] == 1 and rel[0][2] >= 2, held               # released after the dispatch and after the job completed
+assert [h[0] for h in held if h[0]] and all(h[0] is not None for h in held) and not G.load(R0)["hold"]
+G.set_hold = _sh
+# already on in GAME only and nothing running: nothing to do, no second deploy
+fresh(); VARS.clear(); VARS["o/g"] = "1"; rc, line = F.flip("o/i", "o/g", **NOSLEEP); assert rc == 0 and "nothing to do" in line and not W["dispatched"] and not ORDER, line
+# a failed GAME deploy: exactly ONE switch on, and the line says which (INFRA, as before the switch)
+for why, setup in (("job failed", lambda: W.update(conclusion="failure")), ("could not start", lambda: W.update(dispatch_rc=1)), ("job skipped", lambda: W.update(conclusion="skipped"))):
+    fresh(); setup(); rc, line = F.flip("o/i", "o/g", **NOSLEEP)
+    assert rc == 1 and VARS == {"o/i": "1", "o/g": "0"} and "o/i" in line and "deploy" in line and "on in" in line and not G.load(R0)["hold"], (why, line, VARS)
+fresh(); W.update(conclusion="failure"); _v = vgh                              # the rollback cannot turn GAME off: GAME stays the one that is on, and it says so
+def flaky(cmd, input=None):
+    if "-X" in cmd and "/actions/variables" in " ".join(cmd) and "o/g" in " ".join(cmd) and "value=0" in " ".join(cmd) and W["polls"] >= 2: return 1, "HTTP 403"
+    return _v(cmd)
+rc, line = F.flip("o/i", "o/g", run=flaky, runs=R0, sleep=lambda s: None)
+assert rc == 1 and VARS["o/g"] == "1" and VARS["o/i"] == "0" and "o/g" in line and "stays on" in line, (line, VARS)
+# the wait never lets the hold lapse: it is renewed on every poll
+fresh(); W.update(job=["queued"] * 4 + ["completed"]); stamps = []; _sh = G.set_hold
+G.set_hold = lambda on, runs=None, now=None: (stamps.append(on), _sh(on, runs, now))[1]
+rc, line = F.flip("o/i", "o/g", **NOSLEEP); G.set_hold = _sh; assert rc == 0 and stamps.count(True) >= 5 and stamps[-1] is False, stamps
+# a deploy that never ends is a failed deploy (timeout)
+fresh(); W.update(job=["in_progress"]); t = [0.0]
+rc, line = F.flip("o/i", "o/g", run=vgh, runs=R0, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0]); assert rc == 1 and VARS["o/i"] == "1" and "o/g" in VARS and VARS["o/g"] == "0" and "timed out" in line, (line, VARS)
+FAIL.clear(); VARS.clear(); ORDER.clear(); world_reset()
+print("ok deploy flip preconditions + GAME deploy (#1372)")
 print("ok deploy flip (#815): refuse on lag, refuse when both on, order, hold released + expires")
 
 # #815 RED 1: --init = the starting state before the switch is merged: INFRA on (created when missing), read back; never with GAME on

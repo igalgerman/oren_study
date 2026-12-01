@@ -60,14 +60,9 @@ def meter_check(t, week_burn):
     per = f", {tot / week_burn / 1000:.0f}k tokens per week-%" if week_burn and week_burn > 0 else ""
     return True, f"{tot / 1000:.0f}k tokens, unknown {u:.1f}%{per}"
 
-def red_alarm(t, gv=None, limits=None):
-    """pure: -> ONE alarm text or None. First a consumer over its limit (share of the recorded tokens), else the week pace over sustainable."""
-    import usage_entities as UE
-    lim, tot = limits or UE.LIMITS, sum(t.values()) or 1
-    for role, tok in sorted(t.items(), key=lambda kv: -kv[1]):
-        key = "control" if role in UE.CONTROL and role not in lim else role
-        if key in lim and 100.0 * tok / tot > lim[key]:
-            return f"RED {role} uses {100.0 * tok / tot:.0f}% of the tokens (limit {lim[key]:.0f}%). Fix: {UE.FIX.get(key, FIX['consumer'])}"
+def red_alarm(t, gv=None):
+    """pure: -> ONE alarm text or None: the week pace over sustainable. #1513: the per-role share limits are NOT checked here (the recorded tokens
+    are the PC hooks only, so cloud runs were missing and the orchestrator looked like 60%); they live in usage_entities.alarms (cloud included, model weighted)."""
     wp = (gv or {}).get("week_projected")
     if wp is not None and wp >= 100: return f"RED the week is projected at {wp:.0f}% before the reset. Fix: {FIX['pace']}"
     return None
@@ -89,7 +84,7 @@ def report(lines, cuts, now=None):
     today = totals([r for r in lines if r.get("ts", 0) >= now - DAY])
     before = totals([r for r in lines if now - 2 * DAY <= r.get("ts", 0) < now - DAY])
     st, sb = shares(today), shares(before)
-    out = ["USAGE DAILY (share of recorded tokens)", "Top 5:"]
+    out = ["USAGE DAILY (PC hooks only: cloud runs are not in these shares)", "Top 5:"]
     for role, p in sorted(st.items(), key=lambda kv: -kv[1])[:5]:
         out.append(f"  {role}: {p:.0f}% ({today[role] / 1000:.0f}k tok), change since yesterday {p - sb.get(role, 0):+.0f} pts")
     if not st: out.append("  no records")
@@ -101,8 +96,9 @@ def report(lines, cuts, now=None):
     else: out.append("Last cut: none recorded")
     return "\n".join(out)
 
-def screen(gv, hist, running, waiting, plan, now=None):
-    """pure: the one screen. gv = governor.json, hist = usage_hist samples, running = [names], waiting = int, plan = (x, y) or None."""
+def screen(gv, hist, running, waiting, plan, now=None, split=""):
+    """pure: the one screen. gv = governor.json, hist = usage_hist samples, running = [names], waiting = int, plan = (x, y) or None,
+    split = usage_split.sentence (#1306: system / owner's other sessions on this PC / unexplained; '' = none yet)."""
     now = now or time.time()
     W, reset = gv.get("week_pct"), gv.get("week_reset")
     rows = [h for h in hist if isinstance(h.get("week"), (int, float)) and now - h.get("at", 0) <= 3 * 3600]
@@ -117,7 +113,7 @@ def screen(gv, hist, running, waiting, plan, now=None):
     f = lambda v, u="": "-" if v is None else f"{v:.1f}{u}"
     return "\n".join([f"Week used: {f(W, '%')}", f"Use per hour: {f(rate, '%/h')} (the week allows {f(allowed, '%/h')})",
                       f"Runs out: {out_day}", f"Running now: {', '.join(running) if running else 'nothing'}",
-                      f"Waiting for the owner: {waiting}", f"Plan step: {f'{plan[0]}/{plan[1]}' if plan else '-'}"])
+                      f"Waiting for the owner: {waiting}", f"Plan step: {f'{plan[0]}/{plan[1]}' if plan else '-'}"] + ([split] if split else []))
 
 def tick(tell=print, log=print, now=None, alarm=None):
     """Watchdog hook (from usage_tick, every 30 min): the red alarm (once per 3 h), the daily page .runs/usage_daily.txt (once a day),
@@ -142,6 +138,11 @@ def _read(name, default):
     try: return json.loads((RUNS / name).read_text(encoding="utf-8"))
     except (OSError, ValueError): return default
 
+def _split_text():
+    try:
+        import usage_split; return usage_split.sentence(usage_split.load(RUNS))
+    except Exception: return ""
+
 def live_screen(now=None):
     """reads the local files only (governor.json, usage_hist, freeze.json for what runs, owner_todo.json, plan.json {step, total})."""
     gv, plan = _read("governor.json", {}), _read("plan.json", {})
@@ -149,7 +150,8 @@ def live_screen(now=None):
     items = todo.get("items", todo) if isinstance(todo, dict) else todo
     waiting = sum(1 for i in (items.values() if isinstance(items, dict) else items) if isinstance(i, dict) and i.get("status") == "open")
     running = sorted(f"#{k}" for k in _read("freeze.json", {}))
-    return screen(gv, jsonl("usage_hist.jsonl"), running, waiting, (plan["step"], plan["total"]) if "step" in plan and "total" in plan else None, now)
+    return screen(gv, jsonl("usage_hist.jsonl"), running, waiting, (plan["step"], plan["total"]) if "step" in plan and "total" in plan else None, now,
+                  split=_split_text())
 
 if __name__ == "__main__":
     cmd, now = (sys.argv[1] if len(sys.argv) > 1 else "screen"), time.time()

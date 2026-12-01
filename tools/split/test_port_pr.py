@@ -20,11 +20,11 @@ def mk(name, files):
     put(w, files); sh(w, "remote", "add", "origin", str(bare)); sh(w, "add", "-A"); sh(w, "commit", "-qm", "start"); sh(w, "push", "-q", "-u", "origin", "main")
     return bare, w
 
-BASE = {"oren2/a.js": "line1\nline2\nline3\n", "oren2/b.js": "b\n", "FLOW.md": "flow\n"}
+BASE = {"oren2/a.js": "line1\nline2\nline3\n", "oren2/b.js": "b\n", "HOWTO.md": "flow\n"}
 ibare, infra = mk("infra", BASE)
 gbare, game = mk("game", {"oren2/a.js": "line1\nline2\nline3\n", "oren2/b.js": "b\n"})
 # the old-repo PR: changes a game file, a new game file, an infra-only file
-sh(infra, "checkout", "-q", "-b", "lane/42"); put(infra, {"oren2/a.js": "line1\nline2 NEW\nline3\n", "oren2/c.js": "c\n", "FLOW.md": "flow2\n"})
+sh(infra, "checkout", "-q", "-b", "lane/42"); put(infra, {"oren2/a.js": "line1\nline2 NEW\nline3\n", "oren2/c.js": "c\n", "HOWTO.md": "flow2\n"})
 sh(infra, "add", "-A"); sh(infra, "commit", "-qm", "work"); sh(infra, "push", "-q", "origin", "lane/42"); sh(infra, "checkout", "-q", "main")
 
 calls = []
@@ -39,7 +39,7 @@ E.RUN = fake
 # clean port: lane/<issue> branch + PR in GAME, game files only, neutral commit
 assert P.port(7, infra, game, "o/game", "o/infra") == 0
 assert sh(gbare, "show", "lane/42:oren2/a.js") == "line1\nline2 NEW\nline3" and sh(gbare, "show", "lane/42:oren2/c.js") == "c"
-assert "FLOW.md" not in sh(gbare, "ls-tree", "-r", "--name-only", "lane/42")
+assert "HOWTO.md" not in sh(gbare, "ls-tree", "-r", "--name-only", "lane/42")
 assert sh(gbare, "log", "main..lane/42", "--format=%ae %ce") == f"{NEUTRAL} {NEUTRAL}"
 api = [c for c in calls if c[:2] == ["gh", "api"]]
 assert len(api) == 1 and "head=lane/42" in api[0] and "base=main" in api[0]
@@ -59,7 +59,7 @@ assert len(edits) == 1 and "ready-for-agent" in edits[0] and "in-progress" in ed
 print("ok conflict")
 
 # a PR that touches no game file; a closed PR
-sh(infra, "checkout", "-q", "-b", "lane/43"); put(infra, {"FLOW.md": "flow3\n"}); sh(infra, "commit", "-qam", "infra only"); sh(infra, "push", "-q", "origin", "lane/43"); sh(infra, "checkout", "-q", "main")
+sh(infra, "checkout", "-q", "-b", "lane/43"); put(infra, {"HOWTO.md": "flow3\n"}); sh(infra, "commit", "-qam", "infra only"); sh(infra, "push", "-q", "origin", "lane/43"); sh(infra, "checkout", "-q", "main")
 E.RUN = lambda cmd, input=None: (0, json.dumps({"number": 8, "state": "OPEN", "title": "t", "body": "Fixes #43", "headRefName": "lane/43", "baseRefName": "main"}))
 assert P.port(8, infra, game, "o/game", "o/infra") == 0
 E.RUN = lambda cmd, input=None: (0, json.dumps({"number": 9, "state": "MERGED", "title": "t", "body": "", "headRefName": "lane/43", "baseRefName": "main"}))
