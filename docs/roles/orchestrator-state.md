@@ -4,7 +4,8 @@
 - Cron (session-only, RE-CREATE if lost): e8162c6f, one-shot 2 Dec 00:13: #1332 step 5, 24 h check of #1335 (Due line in its body) -> close, unblock #1322.
 - INSPECTOR now asks the owner the remaining merge OKs one by one (1544 next, then 1543, 1551, 1552): do NOT ask them here. Merge only with tools/runner/merge.py after owner_q.py gate says OPEN. 1552 head changed (55d81e1f): check its review/card.
 - PR 1536 merged (owner OK on record); #1372 closed; review notes = #1576; #796 now Blocked by #1576.
-- Still for the owner after the merges: (a) runs  ! /c/Users/97254/miniforge3/python.exe tools/runner/.runs/credit_compare.py  (agents denied; do not retry; both SAME -> switch [credit_review] on; credit expiry date unverified, key in ~/.oren never print, amounts never on GitHub); (b) GitHub edit history of #1558/#1559/#1564 still holds the child name (gap filed #1568).
+- Still for the owner after the merges: GitHub edit history of #1558/#1559/#1564 still holds the child name (gap filed #1568).
+- Credit compare RUN 1 Dec: both DIFFERENT (api PASS-NOTES vs PASS), api lacked tools -> lane stays OFF; fix filed #1577; after it merges the owner re-runs a compare script. PR 1544 merged, #1540 closed.
 - #1563 (trio) merged ~18:00; deploy/LIVE not checked. #1562 waits for the T2 tester (1 lane only). #1558 starts reset once; no second reset without a new reason.
 - Usage: OVERUSE alarm (week 46%, projected 102%): one-line replies to routine notices, no extra checks.
 - Known false alarm: WATCHDOG 'PRs wait for review' / idle escalation for owner-merge PRs (#542).
