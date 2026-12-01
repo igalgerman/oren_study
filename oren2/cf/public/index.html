@@ -1269,7 +1269,8 @@ function mergeIn(o){if(!o||typeof o!=='object')return;
   for(const [k,v] of Object.entries(o.tl||{})){save.tl=save.tl||{};const c=save.tl[k]||{s:0,n:0};save.tl[k]={s:Math.max(c.s|0,v.s|0),n:Math.max(c.n|0,v.n|0),b:Math.max(c.b|0,v.b|0)};}
   for(const m of ['code','wr','m2','cz'])for(const [k,v] of Object.entries(o[m]||{})){save[m]=save[m]||{};save[m][k]=Math.max(save[m][k]|0,v|0);}
   if(o.en2&&window.ENGLISH2)window.ENGLISH2.merge(save,o);
-  if(o.mix&&window.STORYMIX){const m=window.STORYMIX.merge(save.mix,o.mix);if(m&&typeof m==='object')save.mix=m;}/* #1325 the story mixer (chapter/scene/lap): the device further on wins, a stale one never pulls it back */
+  if(o.mix&&window.STORYMIX){const m=window.STORYMIX.merge(save.mix,o.mix);if(m&&typeof m==='object')save.mix=m;}
+  if(o.mixIntro)save.mixIntro=1;/* #1565 the Mixer's opening is shown once per family: a device that saw it tells the others (it was never merged, so every device/load showed it again) *//* #1325 the story mixer (chapter/scene/lap): the device further on wins, a stale one never pulls it back */
   if(window.THINK){if(o.th)save.th=window.THINK.mergeTh(save.th,o.th);if(o.alog)save.alog=window.THINK.mergeLog(save.alog,o.alog);}
   if(window.DAYLOG&&(o.alog||o.now)){save.alog=save.alog||{};window.DAYLOG.merge(save,o);}/* the heartbeat (save.now) comes even without a day log (#352) */
   for(const [k,v] of Object.entries(o.time||{})){save.time=save.time||{};save.time[k]=Math.max(save.time[k]|0,v|0);}
@@ -7255,7 +7256,9 @@ M.thing=()=>{try{return M.scene().thing;}catch(e){return null;}};
 /* l = the lap: how many times the story wrapped from 12.5 to 1.1 (only written after the first wrap), so a stale device never pulls it back */
 M.next=p=>{p=p||M.pos();const l=p.l|0;return p.s<NS?{c:p.c,s:p.s+1,...(l?{l}:{}),...(ordOk(p.o)?{o:p.o}:{})}:p.c<NC?{c:p.c+1,s:1,...(l?{l}:{})}:{c:1,s:1,l:l+1};};
 /* #427 the last scene of a chapter ends with the big celebration (confetti + music); every other mission has the calm one */
-M.advance=()=>{const p=M.pos();O.save.mix=M.next(p);O.persist();if(p.s===NS&&O.bigCelebration)O.bigCelebration();return O.save.mix;};
+M.advance=()=>{const p=M.pos();O.save.mix=M.next(p);O.persist();O.track&&O.track('mix-advance',{c:O.save.mix.c,s:O.save.mix.s,l:O.save.mix.l|0});/* #1565 visible in the log */if(p.s===NS&&O.bigCelebration)O.bigCelebration();return O.save.mix;};
+/* #1565 the parent view's one line: where the story is (no nikud) */
+M.parentLine=()=>{const p=M.pos();return 'הסיפור: פרק '+p.c+' ('+String(SCRIPT[p.c-1].n).replace(/[\u0591-\u05C7]/g,'')+'), סצנה '+p.s;};
 /* said at the end of the day: the story is already at the scene of tomorrow */
 M.hint=()=>{const p=M.pos();return p.s===1?SAIL(p.c):STAY[p.c-1];};
 /* the family save: the device that is further on in the story wins */
@@ -7463,7 +7466,7 @@ FR.stepStart=i=>{const d=daily();if(!d||i==null||i<0||i>=d.t.length){cur=null;re
   /* #412 the latest piece he collected comes along: its own clip before the scene's opening line */
   const it=window.SHIP&&SHIP.latest&&SHIP.latest(),ck=it?it.i+':'+d.d:'',carry=it&&O.save&&O.save.carryK!==ck?SHIP.carrySay(it.i)+GSEP:'';/* #1421 the carry line once per piece and day */if(carry){O.save.carryK=ck;O.persist();}
   lead=SM()&&isScene(cur.id)?carry+(first?FIRST+' ':left<=1?LAST+' ':'')+(!fits||!SM().lead?SM().scene().open:SM().lead()):'';if(lead&&!fits&&O.track)O.track('lead',{why:'nofit',st:String(cur.id).slice(0,20)});/* #1444 the log says a step started on a scene of another kind */PATHBAR.render();
-  if(lead&&O.save&&!O.save.mixIntro&&(!navigator.webdriver||window.__mixIntro)){const l=lead;lead='';FR.mixIntro(()=>{if(cur&&cur.i===i){lead=l;leadOnScreen();}});}};
+  if(lead&&O.save&&!FR.introSeen(O.save)&&(!navigator.webdriver||window.__mixIntro)){const l=lead;lead='';FR.mixIntro(()=>{if(cur&&cur.i===i){lead=l;leadOnScreen();}});}};
 /* #1421 true when the step that just finished closes a story chapter: the big celebration follows, so the calm chime is skipped */
 FR.chapterEnd=()=>{if(!cur||cur.done||!SM()||!isScene(cur.id))return false;const d=daily();return !!(d&&d.d===cur.d&&d.t[cur.i]===cur.id&&d.done[cur.i]&&(p=>SM().next(p).c!==p.c)(SM().pos()));};
 FR.stepCheck=()=>{if(!cur)return;const d=daily();if(!d||d.d!==cur.d||d.t[cur.i]!==cur.id||!d.done[cur.i]||cur.done)return;cur.done=1;PATHBAR.render();
@@ -7563,7 +7566,8 @@ function chaseCard(say,box,btn){const e=overlayEl('frcc',box);const b=e.querySel
   last=say;voice(say);return e;}
 /* the opening: false when it was seen already (then go on at once) */
 /* a browser under automation (tests) skips it, unless window.__mixIntro asks for it: other suites click straight through the path */
-FR.mixIntro=go=>{const S=O.save;if(!S||S.mixIntro||(navigator.webdriver&&!window.__mixIntro)){go&&go();return false;}S.mixIntro=1;O.persist();
+FR.introSeen=S=>!!(S&&(S.mixIntro||(SM()&&SM().idx(S.mix)>1)));/* #1565 an old save with the story past 1.1 has seen the opening, even without the flag */
+FR.mixIntro=go=>{const S=O.save;if(!S||FR.introSeen(S)||(navigator.webdriver&&!window.__mixIntro)){go&&go();return false;}S.mixIntro=1;O.persist();O.track&&O.track('mix-intro',{c:(S.mix||{}).c|0,s:(S.mix||{}).s|0});
   const e=chaseCard(MIXI.join(' '),`<div class="frcard"><div class="frcm">${O.SPR.mixer}</div>`+MIXI.map(x=>`<p>${x}</p>`).join('')+`<button class="bigbtn">${MIXGO}</button></div>`,go);e.classList.add('frintro');return true;};
 FR.chase=q=>{const M=SM();if(!M)return null;const p=q||M.pos(),sc=M.scene(p),past=[];
   for(let i=1;i<p.s;i++)past.push(M.scene({c:p.c,s:i,o:p.o}).close);   /* #1326 the scenes in the order they played */
@@ -13919,7 +13923,7 @@ const stepLv=id=>{if(id==='math'){const lv=T.nextLevel&&T.nextLevel();return lv?
 function pendRowHTML(c){if(c.k==='new')return `<span class="pn"><b class="dli">🌅</b> יום חדש</span><span class="pc">נשלח…</span>`;const id=c.k==='off'?null:c.a;const nm=c.k==='now'?'מה שהוא משחק עכשיו':c.k==='off'?TOP[c.a]||c.a:T.stepName(id);
   return `<span class="pn"><b class="dli">⏭</b> ${nm}</span><span class="pc">דילג (הורה)${KIND[c.k]?' · '+KIND[c.k]:''} · נשלח…</span>`;}
 /* what he did on day d: his log lines, a "בטל" on a skip until the next mission starts, and the skips still on their way */
-function didSec(box,d,sec){const rows=DL.rows(d);const pend=d===today()?cmds().filter(c=>waiting(c)&&['now','drop','off','know','new'].includes(c.k)):[];
+function didSec(box,d,sec){const rows=DL.rows(d);if(d===today()&&window.STORYMIX&&STORYMIX.parentLine)box.appendChild(h('div','pnote pdstory',STORYMIX.parentLine()));/* #1565 where the story is */const pend=d===today()?cmds().filter(c=>waiting(c)&&['now','drop','off','know','new'].includes(c.k)):[];
   if(!rows.length&&!pend.length){if(d===today()&&DL.playing())return;/* #621 playing: the "playing now" line says it */box.appendChild(h('div','pnote pdnone',d===today()?'עוד לא שיחק היום':'לא שיחק ביום הזה'));return;}
   const s=sec(box,'מה הוא עשה','');const L=h('div','dllog');L.dataset.d=d;
   /* #660 a short summary on top; the lines are one tap away (open today, where the skip buttons are; closed on other days) */
