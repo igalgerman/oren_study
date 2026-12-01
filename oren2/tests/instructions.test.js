@@ -7,7 +7,7 @@ const {chromium}=require('playwright');
 (async()=>{const b=await chromium.launch();const ctx=await b.newContext(L.VIEWPORT);
  await ctx.addInitScript(()=>{try{localStorage.clear()}catch(e){};});
  const p=await ctx.newPage();await p.goto(L.URL);await L.noCoach(p);await L.sleep(400);
- await p.evaluate(()=>{const O=window.OREN;O.save.story.intro=1;O.save.set={brk:0,hide:{}};O.save.prof={an:'cat',col:'#3a8fc4',love:'art'};O.showMap();
+ await p.evaluate(()=>{const O=window.OREN;O.save.story.intro=1;O.save.set={brk:0,hide:{},noTrio:1/* #1558 the trio's first meeting would speak over the choice screens */};O.save.prof={an:'cat',col:'#3a8fc4',love:'art'};O.showMap();
    window.__said=[];O.say=function(t){window.__said.push(String(t||''));};window.__fast=true;});
  const spoken=()=>p.evaluate(()=>((window.OREN.sayNow||'')+' '+window.__said.join(' ')).trim());
  const reset=()=>p.evaluate(()=>{window.OREN.sayNow='';window.__said=[];});

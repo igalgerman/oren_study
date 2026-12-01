@@ -5,7 +5,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
 const heNik = t => HEB.test(t) && NIK.test(t);
 // activities that must reach a question screen (a sample from every pack; the walk below checks ALL that have one)
 const MUST = ['read-first', 'read-wp', 'read-sent', 'read-sound', 'read-build', 'read-rc', 'read-nik', 'write-mix', 'write-spell',
-  'world-flag', 'mus-notes', 'mus2-read', 'sci-float', 'sci-animals', 'think-pat', 'think-ana', 'ln-math', 'chess-board', 'chess-mate', 'chess-capture', 'chess-check',
+  'world-flag', 'mus-notes', 'mus2-read', 'mus2-melody', 'sci-float', 'sci-animals', 'think-pat', 'think-ana', 'ln-math', 'chess-board', 'chess-moves', 'chess-mate', 'chess-capture', 'chess-check',
   'eng-voc', 'eng-read', 'sky-sun', 'nat-home', 'map-read', 'his-then', 'yr-gk', 'blk-count'];
 
 // a test gives no right/wrong feedback (every pick goes to the next question): no 'after 2 wrong' there
@@ -19,7 +19,12 @@ const NOFEED = ['think-test'];
   await p.goto(L.URL); await L.noCoach(p);
   /* #409 the first clue is said by the friend in his bubble (or the math friend's own bubble), the help box stays closed */
   await p.evaluate(() => { window.__clue = () => { const F = window.FRIEND, box = [...document.querySelectorAll('.helpbox')].find(x => !x.hidden && x.offsetParent);
-    const t = F && F.hinted ? F.hinted.replace(/<[^>]+>/g, '').trim() : ''; return t && !box && F.log[F.log.length - 1] === F.hinted ? t : ''; }; });   /* the friend's last line = the hint (in __fast the bubble closes quickly) */
+    const t = F && F.hinted ? F.hinted.replace(/<[^>]+>/g, '').trim() : ''; return t && !box && F.log[F.log.length - 1] === F.hinted ? t : ''; };
+    /* #1561 tap 3 = the similar example: the help box is open with the step-3 header (the type's exHead, else HELP.BT.same) and the 'now you try' line;
+       sim = a similar question drawn in it (.hq-sim, math kinds whose registry type has a 'similar') */
+    window.__step3 = (box, exHead) => { const H = window.HELP.BT, hd = box && !box.hidden ? box.querySelector('b') : null, tr = box ? box.querySelector('.hq-x') : null;
+      const head = hd ? hd.textContent.replace(/:\s*$/, '').trim() : '', want = exHead || H.same, tryOn = !!tr && tr.textContent.trim() === H.try;
+      return { ok: !!hd && head === want && tryOn, head, want, tryOn, sim: !!(box && box.querySelector('.hq-sim')) }; }; });   /* the friend's last line = the hint (in __fast the bubble closes quickly) */
 
   /* 1. the fixed texts: Hebrew with nikud, and pregen collects them */
   const tx = await p.evaluate(() => window.HELP && window.HELP.allTexts ? window.HELP.allTexts() : []);
@@ -29,9 +34,9 @@ const NOFEED = ['think-test'];
 
   /* 2. every activity: get to its question screen (past lesson cards), then the help button */
   const state = () => p.evaluate(() => { const s = document.querySelector('#sTal'), vis = e => !!(e && e.offsetParent);
-    const chb = [...s.querySelectorAll('.chs .chb')].filter(vis).length, board = !!s.querySelector('.czb') && !!s.querySelector('.helpq,.prq');
+    const chb = [...s.querySelectorAll('.chs .chb')].filter(vis).length, board = !!s.querySelector('.czb') && !!s.querySelector('.helpq,.prq'), keys = !!s.querySelector('.mkb .mw');   /* #1561 piano keyboards too */
     const hb = [...document.querySelectorAll('.helpbtn')].filter(vis);
-    return { q: chb >= 2 || (board && !!s.querySelector('.helpq')), chb, help: hb.length, ov: !document.querySelector('#ov').hidden }; });
+    return { q: chb >= 2 || ((board || keys) && !!s.querySelector('.helpq')), chb, help: hb.length, ov: !document.querySelector('#ov').hidden }; });
   const open = async id => { await p.evaluate(id => { document.querySelector('#ov').hidden = true; window.TAL.ACT[id].run(() => {}); }, id); await L.sleep(60);
     for (let k = 0; k < 8; k++) { const st = await state(); if (st.q || st.ov) return st;
       const clicked = await p.evaluate(() => { const vis = x => x.offsetParent && !x.disabled && !x.closest('.helpq'), one = [...document.querySelectorAll('#sTal .chs .chb')].filter(vis);
@@ -48,21 +53,42 @@ const NOFEED = ['think-test'];
     if (!st.q) { bad.push(id + ': no question screen'); continue; }
     withQ.push(id);
     if (st.help !== 1) { bad.push(`${id}: ${st.help} help buttons`); continue; }
-    const t1 = await p.evaluate(() => { const b = document.querySelector('.helpbtn'); if (!b) return 'NO BUTTON'; window.FRIEND.hinted = ''; b.click(); return window.__clue(); });
-    await L.sleep(30);
-    const t2 = await p.evaluate(() => { const b = document.querySelector('.helpbtn'); if (!b) return { t: 'NO BUTTON ' + document.querySelector('#sTal').textContent.slice(0, 80) }; b.click(); const x = document.querySelector('.helpbox'); return { t: x && !x.hidden ? x.textContent : '', dis: b.disabled,
-      shown: !!document.querySelector('#sTal .show, #sTal .good, #sTal .ok, #sTal .hint'), n: document.querySelectorAll('.helpbtn').length }; });
-    if (!heNik(t1)) bad.push(`${id}: tap 1 clue "${t1.slice(0, 40)}"`);
-    else if (!heNik(t2.t) || t2.t === t1) bad.push(`${id}: tap 2 explanation "${t2.t.slice(0, 40)}"`);
-    else if (!t2.shown) bad.push(`${id}: tap 2 does not show the answer`);
-    else if (t2.n !== 1) bad.push(`${id}: ${t2.n} help buttons after tap 2`);
+    /* #1561 the ladder: 1 a thinking hint, 2 narrow it down, 3 a similar one solved together, 4 the answer; steps 1-2 never hold the answer */
+    const lad = await p.evaluate(async () => { const w = document.querySelector('.helpq'), h = w && w._help; if (!h) return { err: 'NO BUTTON' };
+      const bs = [...document.querySelectorAll('#sTal .chs .chb')], E = window.MUSIC2 && window.MUSIC2.ENG, kb = document.querySelector('#sTal .mkb'), key = kb && kb.children[h.ans];
+      const label = key ? E.SOL[E.SC.indexOf(+key.dataset.m % 12)] : bs[h.ans] && !bs[h.ans].querySelector('.pic') ? bs[h.ans].textContent : '';   /* a piano key: its note name */
+      /* #1561 the answer on screen: the right option or piano key, or the target squares of a board task */
+      const cz = document.querySelector('#sTal .czb') && window.CHESS && window.CHESS.cur, tg = cz && cz.target, sq = tg == null ? [] : tg instanceof Set ? [...tg] : [].concat(tg);
+      const ansEl = key ? [key] : sq.length ? sq.map(s => document.querySelector(`#sTal .czb .cq[data-s="${s}"]`)).filter(Boolean) : bs[h.ans] ? [bs[h.ans]] : [];
+      const txt = () => { const F = window.FRIEND, x = document.querySelector('.helpbox'), f = F && F.hinted ? F.hinted.replace(/<[^>]+>/g, '').trim() : ''; return x && !x.hidden ? x.textContent : f; };
+      const out = { label, t: [], lit: [], n: 0, kind: key ? 'keyboard' : sq.length ? 'board' : 'row' };
+      for (let k = 0; k < 4; k++) { window.FRIEND.hinted = ''; const b = document.querySelector('.helpbtn'); if (!b) { out.err = 'NO BUTTON at tap ' + (k + 1); break; } b.click();
+        out.t.push(txt()); out.lit.push(!!document.querySelector('#sTal .chs .chb.show')); out.n = document.querySelectorAll('.helpbtn').length;
+        if (k === 2) { out.s3 = window.__step3(h.box, h.o.exHead); out.lit3 = ansEl.some(e => /\b(show|hint|good)\b/.test(e.className)); } }
+      const need = (window.__rb2 && window.__rb2.need) || (window.__spell && window.__spell.need) || null, nk = x => x.replace(/[\u0591-\u05C7]/g, '');
+      out.own3 = need && need.length && nk(out.t[2]).includes(nk(need.join(' · '))) ? need.join(' · ') : '';
+      out.leak3 = !!key && window.HELP.leaks(out.t[2] || '', label);   /* a keyboard's step 3 never names this note (a row's letter tiles may share letters with the other word) */
+      out.leak = out.t.slice(0, 2).map(t => window.HELP.leaks(t, label)); return out; });
+    if (lad.err) bad.push(`${id}: ${lad.err}`);
+    else if (lad.t.some(t => !t || /undefined|null|NaN/.test(t))) bad.push(`${id}: a ladder step is empty or shows undefined "${lad.t.map(x => x.slice(0, 20)).join(' / ')}"`);
+    else if (lad.t.slice(0, 3).some(t => !heNik(t))) bad.push(`${id}: ladder steps 1-3 "${lad.t.slice(0, 3).map(x => x.slice(0, 20)).join(' / ')}"`);
+    else if (lad.leak.some(Boolean)) bad.push(`${id}: the answer "${lad.label.slice(0, 20)}" is in step ${lad.leak.indexOf(true) + 1}`);
+    else if (new Set(lad.t).size < 4) bad.push(`${id}: two ladder steps say the same`);
+    else if (lad.own3) bad.push(`${id}: tap 3 shows this question's own answer "${lad.own3}"`);
+    else if (lad.leak3) bad.push(`${id}: tap 3 names this question's answer "${lad.label}"`);
+    else if (lad.lit3) bad.push(`${id}: tap 3 lights this question's answer (${lad.kind})`);
+    else if (!lad.s3.ok) bad.push(`${id}: tap 3 is not the similar example ${JSON.stringify(lad.s3)}`);
+    else if (lad.lit[0] || lad.lit[1]) bad.push(`${id}: step 1-2 light the answer`);
+    else if (!heNik(lad.t[3])) bad.push(`${id}: tap 4 does not show the answer "${lad.t[3].slice(0, 40)}"`);
+    else if (lad.n !== 1) bad.push(`${id}: ${lad.n} help buttons after tap 4`);
     /* after 2 wrong answers the help is offered by itself */
     if (NOFEED.includes(id)) continue;
     const st2 = await open(id);
     if (!st2.q) { bad.push(id + ': no question on the second run'); continue; }
     await p.evaluate(() => { window.FRIEND.hinted = ''; });
     for (let k = 0; k < 2; k++) await p.evaluate(() => { const w = document.querySelector('.helpq'), h = w && w._help; if (h && h.wrong) { h.wrong(); return; }
-      const a = h ? h.ans : -1; const bs = [...document.querySelectorAll('#sTal .chs .chb')]; const x = bs.find((b, i) => i !== a && !b.disabled && b.offsetParent); if (x) x.click(); });
+      const a = h ? h.ans : -1, kb = document.querySelector('#sTal .mkb'), bs = kb ? [...kb.children] : [...document.querySelectorAll('#sTal .chs .chb')];   /* a piano: a wrong key */
+      const x = bs.find((b, i) => i !== a && !b.disabled && b.offsetParent); if (x) x.click(); });
     await L.sleep(60);
     const auto = await p.evaluate(() => { const x = document.querySelector('.helpbox'); return window.__clue() || (x && !x.hidden ? x.textContent : ''); });   /* a question that ends there shows the answer (step 2) */
     if (!heNik(auto)) bad.push(`${id}: no help after 2 wrong answers`);
@@ -71,29 +97,52 @@ const NOFEED = ['think-test'];
   ok(withQ.length >= 30 && !miss.length, `question screens found in ${withQ.length} activities` + (miss.length ? ' — missing ' + miss.join(',') : ''));
   ok(!bad.length, 'every question has one help button: clue (#409 in the friend\'s bubble, no box), then answer + explanation, offered after 2 wrong (' + bad.length + ') ' + bad.slice(0, +(process.env.HB_ALL || 12)).join(' | '));
 
+  /* #1561 the piano (see the note -> play it) is never the first question of its round, so the walk above never meets it: every note of both clefs here.
+     Tap 3 = ANOTHER note solved together on its own staff: it never names this note and never lights its key; tap 4 lights the key. */
+  const piano = await p.evaluate(async () => { const M = window.MUSIC2, out = []; let n = 0;
+    document.querySelector('#ov').hidden = true; window.TAL.ACT['mus2-read'].run(() => {}); await new Promise(r => setTimeout(r, 60));
+    const s = document.querySelector('#sTal');
+    for (const [clef, pool] of [['treble', [0, 1, 2, 3, 4, 5, 6, 7]], ['bass', [-7, -6, -5, -4, -3, -2, -1, 0]]]) for (const i of pool) {
+      s.innerHTML = ''; const wrap = document.createElement('div'); wrap.className = 'tq m2'; s.appendChild(wrap); M.KIND.piano({ k: 'piano', i, clef, names: 1 }, wrap, () => {}); n++;
+      const h = wrap.querySelector('.helpq')._help, key = wrap.querySelector('.mkb').children[h.ans], name = M.ENG.nameOf(i);
+      h.tap(); h.tap(); h.tap(); const s3 = window.__step3(h.box, h.o.exHead), t = h.box.textContent, lit3 = key.classList.contains('show');
+      if (!s3.ok || window.HELP.leaks(t, name) || lit3 || !h.box.querySelector('svg')) out.push(`${clef} ${name}: ${JSON.stringify(s3)} lit=${lit3} "${t.slice(0, 70)}"`);
+      h.tap(); if (!key.classList.contains('show')) out.push(`${clef} ${name}: tap 4 does not light the key`); }
+    s.innerHTML = ''; return { out, n }; });
+  ok(piano.n === 16 && !piano.out.length, `piano, every note of both clefs (${piano.n}): tap 3 is another note on its own staff (never this note's name or key), tap 4 lights the key (${piano.out.length}) ` + piano.out.slice(0, 4).join(' | '));
+
   /* #622 a picture answer (read-sent 'מה אבא בונה?' → 🪜): tap 2 must not send the emoji to the voice and must not say only 'the answer is:' */
   const pic = await p.evaluate(async () => { const EMO = /[\p{Extended_Pictographic}️‍]/u, NIK = /[֑-ׇ]/g;
     for (let k = 0; k < 30; k++) { document.querySelector('#ov').hidden = true; window.TAL.ACT['read-sent'].run(() => {}); await new Promise(r => setTimeout(r, 60));
       const w = document.querySelector('#sTal .helpq'), h = w && w._help, bs = [...document.querySelectorAll('#sTal .chs .chb')];
       if (!h || !bs.length || !bs[h.ans] || !bs[h.ans].querySelector('.pic') || /[א-ת]/.test(bs[h.ans].textContent)) continue;
-      h.tap(); h.tap(); const said = String(window.OREN.sayNow || ''), bare = said.replace(NIK, '').replace(/[\s:.]+/g, ' ').trim();
+      h.tap(); h.tap(); h.tap(); h.tap(); const said = String(window.OREN.sayNow || ''), bare = said.replace(NIK, '').replace(/[\s:.]+/g, ' ').trim();
       return { said, emoji: EMO.test(said), bare: bare === 'התשובה היא' || !bare, lit: bs[h.ans].classList.contains('show') }; }
     return null; });
   ok(pic && !pic.emoji && !pic.bare && pic.lit, '#622 read-sent picture answer: help tap 2 says no emoji, not just "the answer is:", the picture is lit ' + JSON.stringify(pic));
 
   /* 3. the math levels (#sPlay) */
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; document.querySelector('#sTal').innerHTML = ''; });   // #424: the last activity's round (its timers) ends here, before the math levels
-  const math = await p.evaluate(async () => { const O = window.OREN, G = window.__oren4, out = [], seen = new Set();
-    for (const lv of O.ALLLV) { if (lv.type === 'learn' || lv.type === 'boss') continue; const q0 = lv.gen(0); const k = q0.k + (q0.k === 'bin' ? q0.op : ''); if (seen.has(k)) continue; seen.add(k);
+  const math = await p.evaluate(async () => { const O = window.OREN, G = window.__oren4, out = [], seen = new Set(), sims = new Set();
+    for (const lv of O.ALLLV) { if (lv.type === 'learn' || lv.type === 'boss') continue; const q0 = lv.gen(0), ty = (window.HELP.classify(q0, { unit: lv.u && lv.u.id }) || {}).type;
+      const k = q0.k + (q0.k === 'bin' ? q0.op : '') + (ty ? '/' + ty : ''); if (seen.has(k)) continue; seen.add(k);   /* #1561 every help-registry type too (add-make10, sub-thru10, ...), not only the first of each kind */
       try { G.playLevel(lv); } catch (e) { out.push(lv.id + ' ERR ' + e.message); continue; } await new Promise(r => setTimeout(r, 40));
       const s = document.querySelector('#sPlay'), hb = [...s.querySelectorAll('.helpbtn')].filter(e => e.offsetParent);
       if (hb.length !== 1) { out.push(`${lv.id} (${k}): ${hb.length} help buttons`); continue; }
-      window.FRIEND.hinted = ''; hb[0].click(); const x = s.querySelector('.helpbox'); const t1 = window.__clue();
-      hb[0].click(); const t2 = x && !x.hidden ? x.textContent : '';
-      const shown = !!s.querySelector('.ans.show, .chb.show, .bubb.pop, .helpbox .hq-a');
-      if (!t1 || !t2 || t1 === t2 || !shown) out.push(`${lv.id} (${k}): clue "${t1.slice(0, 30)}" answer "${t2.slice(0, 30)}" shown=${shown}`); }
-    return { out, n: seen.size }; });
-  ok(math.n >= 5 && !math.out.length, `math questions (${math.n} kinds): one help button, clue then answer ` + math.out.slice(0, 6).join(' | '));
+      const x = s.querySelector('.helpbox'), ts = []; const txt = () => { const F = window.FRIEND, f = F && F.hinted ? F.hinted.replace(/<[^>]+>/g, '').trim() : ''; return x && !x.hidden ? x.textContent : f; };
+      const pl = G.play, e = window.HELP.explain(pl.qs[pl.i], { unit: pl.u && pl.u.id }), wantSim = !!(e && e.similar && e.ex && e.ex.example);   /* a registry type with a similar question */
+      let s3 = null;
+      for (let k = 0; k < 4; k++) { window.FRIEND.hinted = ''; const b = s.querySelector('.helpbtn'); if (!b) break; b.click(); ts.push(txt()); if (k === 2) s3 = window.__step3(x, null); }
+      const shown = !!s.querySelector('.ans.show, .chb.show, .bubb.pop, .helpbox .hq-a'), hq = s.querySelector('.helpbox .hq-a'), at = hq ? hq.textContent : '';
+      if (s3 && s3.sim && wantSim) sims.add(e.d.type);
+      if (ts.some(t => !t || /undefined|null|NaN/.test(t))) out.push(`${lv.id} (${k}): a ladder step is empty or shows undefined "${ts.map(t => t.slice(0, 24)).join(' / ')}"`);
+      else if (ts.length < 4 || ts.slice(0, 3).some(t => !t) || new Set(ts).size < 4 || !shown) out.push(`${lv.id} (${k}): ladder "${ts.map(t => t.slice(0, 14)).join(' / ')}" shown=${shown}`);
+      else if (ts.slice(0, 2).some(t => at && window.HELP.leaks(t, at))) out.push(`${lv.id} (${k}): the answer "${at}" is in step 1 or 2`);
+      else if (!s3.ok || (wantSim && !s3.sim)) out.push(`${lv.id} (${k}): tap 3 is not the similar example (registry similar=${wantSim}) ${JSON.stringify(s3)}`); }
+    return { out, n: seen.size, sims: [...sims] }; });
+  ok(math.n >= 5 && !math.out.length, `math questions (${math.n} kinds): one help button, 4-step ladder (hint, narrow, similar, answer) ` + math.out.slice(0, 6).join(' | '));
+  /* #1561 the check above can't pass empty: tap 3 draws a similar question (.hq-sim) for most help-registry types (8 runs met 11-16 of them: the questions are random) */
+  ok(math.sims.length >= 8, `math: tap 3 draws a similar question (.hq-sim) in ${math.sims.length} registry types (at least 8): ${math.sims.join(',')}`);
   const ans = await p.evaluate(async () => { const O = window.OREN, G = window.__oren4; const lv = O.ALLLV.find(l => l.type !== 'learn' && l.type !== 'boss' && l.gen(0).k === 'bin');
     G.playLevel(lv); await new Promise(r => setTimeout(r, 40)); const pl = G.play; window.HELP.stop(); pl.help = false;   // the ladder off: the button itself must offer the help
     const q = pl.qs[pl.i]; return q.ans != null ? q.ans : q.res; });
