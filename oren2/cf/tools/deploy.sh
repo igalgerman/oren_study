@@ -4,7 +4,7 @@
 # Needs network access to api.cloudflare.com with a token (Pages:Edit, Workers KV Storage:Edit, D1:Edit, Account Settings:Read).
 set -euo pipefail
 cd "$(dirname "$0")/../.."          # oren2/
-python3 build_talents.py            # index.html + cf/public/index.html
+BUILD_ID=1 python3 build_talents.py # index.html + cf/public/index.html, with the build id (#1456; the committed copies keep the placeholder)
 python3 cf/tools/make_worker.py     # cf/dist/_worker.js (site + save API in one file)
 ACC="${CLOUDFLARE_ACCOUNT_ID:-4c3b50ff49c164a76d735099e5d0e932}"
 # D1 (free plan): create the database "oren-game" once, make the tables, bind it as DB to the Pages project (idempotent).
