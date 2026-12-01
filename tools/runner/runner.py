@@ -1317,13 +1317,23 @@ def has_live_line(comments):
     """#744 (pure): True when one comment has a line `LIVE: <what was seen on production, with the date>`."""
     return any(LIVE_RE.search(c or "") for c in comments)
 
+def game_tree_file(rel):
+    """#1378: the path of a game-tree file (`oren2/...`): in this checkout while the game tree is here, else in the GAME checkout (config
+    `game_checkout`, #797). -> Path, or None when neither has it (the caller says so in one line and never reads a missing file)."""
+    for base in [ROOT] + ([Path(CFG["game_checkout"])] if CFG.get("game_checkout") else []):
+        p = base / rel
+        if p.is_file(): return p
+    return None
+
 def live_proof(base="https://oren-game.pages.dev"):
     """#744: the automatic live check, run by the runner itself after the deploy (never the owner). -> (ok, line):
     ok True = `LIVE: ...` seen on production; ok False = a check failed (the issue stays open, back to a worker);
     ok None = could not run (#1343: the issue stays open; live_proof_retry tries again, then finish_issue alarms the orchestrator). The None line never starts with `LIVE:`."""
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    smoke = game_tree_file("oren2/ci/deploy_ci.py")
+    if not smoke: return None, f"LIVE check could not run ({day}): the game tree is not in this checkout and `game_checkout` is not set"
     try:
-        rc, out = run([sys.executable, str(ROOT / "oren2/ci/deploy_ci.py"), "smoke", base], timeout=300)
+        rc, out = run([sys.executable, str(smoke), "smoke", base], timeout=300)
     except Exception as e:
         return None, f"LIVE check could not run ({day}): {str(e)[:120]}"
     if rc == 0: return True, f"LIVE: production smoke ok on {base} ({day}): page loads, save round trip, D1 bound, voice status"
@@ -1373,7 +1383,7 @@ def finish_issue(n, text, live=None):
     if ok is None:                           # #1343: 'not checked' no longer closes a game issue
         gh("issue", "comment", str(n), "--body", redact(line + "\nThe issue stays open: the live check did not run after the retries; the orchestrator handles it."))
         set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"])
-        tell_orchestrator(f"#{n}: merged and deployed but the automatic live check could not run after retries; issue left open (blocked + needs-orchestrator). Re-run `python3 oren2/ci/deploy_ci.py smoke <url>`, post a `LIVE: <what was seen, date>` comment and close it. No owner question.")
+        tell_orchestrator(f"#{n}: merged and deployed but the automatic live check could not run after retries; issue left open (blocked + needs-orchestrator). Re-run `python3 oren2/ci/deploy_ci.py smoke <url>`, post a `LIVE: <what was seen, date>` comment and close it. No owner question.")   # game-tree-ok (#1378): text only (a command to run in the GAME checkout)
         return False
     text += "\n" + line
     if closed: return gh("issue", "comment", str(n), "--body", text)[0] == 0
@@ -2251,7 +2261,7 @@ def remove_worktree(wt, log=None):
     """Remove a lane worktree. oren2/node_modules is a JUNCTION to the real modules: take the junction off alone first
     (rmdir, never /s, never rmtree: that would delete the real modules), then remove the worktree and any leftover folder (#82)."""
     wt = Path(wt)
-    nm = wt / "oren2" / "node_modules"
+    nm = wt / "oren2" / "node_modules"   # game-tree-ok (#1378): only takes a junction off when it exists
     if os.path.isjunction(nm):
         run(["cmd", "/c", "rmdir", str(nm)])
     elif nm.is_symlink():
@@ -2988,7 +2998,7 @@ def deploy_text(log):
     env = {"CLOUDFLARE_API_TOKEN": tok}
     for k, v in env_file().items():
         if k.startswith("CLOUDFLARE_"): env[k] = v
-    rc, out = run([BASH, "oren2/cf/tools/deploy.sh"], cwd=INTEG, env=env, log=log, timeout=900)
+    rc, out = run([BASH, "oren2/cf/tools/deploy.sh"], cwd=INTEG, env=env, log=log, timeout=900)   # game-tree-ok (#1378): legacy PC deploy, only with deploy_in_ci = false; runs in a checkout that has the game tree
     last = (out.strip().splitlines() or [""])[-1]           # deploy.sh prints progress lines first, "ok <url>" last (#50)
     d1 = "D1 not bound" not in out                           # deploy.sh warns when the save database is not bound (#109)
     if rc != 0 or not last.startswith("ok"):
@@ -3001,7 +3011,7 @@ def deploy_text(log):
     return f"deployed {url} (voice pregen runs in the background)"   # #175: started by process() after the merge lock is released
 
 def pregen_cmd():
-    return ["node", "oren2/cf/tools/pregen.js"]
+    return ["node", "oren2/cf/tools/pregen.js"]   # game-tree-ok (#1378): legacy PC pregen, off (pregen = false, CI pregens after each deploy)
 
 def start_pregen(log=None, popen=None):
     """#175: voice pregen in the background, OUTSIDE the merge lock (it can take 30 min); one at a time; never blocks an issue.

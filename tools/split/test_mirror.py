@@ -5,6 +5,8 @@ os.environ["PRIVATE_NAMES"] = "Zorro,זורו"; os.environ["PRIVATE_NAMES_FILE"]
 tmp = Path(tempfile.mkdtemp(prefix="mirror-test-")); os.environ["RUNNER_RUNS"] = str(tmp / "runs")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common as C, export as E, mirror as M
+if not C.name_check_available():   # game-tree-optional (#1378): the export's verify step runs the GAME's name check; with no game tree there is nothing to export (#797)
+    print("SKIP: no game tree in this checkout (the split tools retire with #797)"); sys.exit(0)
 
 NEUTRAL, OTHER = C.neutral_email(), "someone" + "@" + "example.org"
 def sh(cwd, *a, ok=False):

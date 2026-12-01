@@ -2583,3 +2583,18 @@ finally:
     else: r.CFG["ai_governor"] = _ai16
     for _f in ("usage.json", "usage_hist.jsonl", "stats.jsonl", "pace.json", "governor.json"): (r.RUNS / _f).unlink(missing_ok=True)
 print("ok #1516 passed brake is stale")
+
+# #1378: INFRA reads a game-tree file only through game_tree_file(): the checkout it is in, else `game_checkout`; never a missing folder
+import tempfile as _tf1378
+_t1378 = Path(_tf1378.mkdtemp(prefix="gt1378-"))
+(_t1378 / "oren2/ci").mkdir(parents=True); (_t1378 / "oren2/ci/deploy_ci.py").write_text("print('x')\n")
+_sv1378 = (r.ROOT, dict(r.CFG))
+try:
+    r.ROOT = _t1378 / "nogame"; r.CFG = {k: v for k, v in r.CFG.items() if k != "game_checkout"}
+    assert r.game_tree_file("oren2/ci/deploy_ci.py") is None
+    _ok, _line = r.live_proof(); assert _ok is None and not _line.startswith("LIVE:") and "game_checkout" in _line, (_ok, _line)   # no game tree anywhere: could not run, no crash
+    r.CFG["game_checkout"] = str(_t1378); assert r.game_tree_file("oren2/ci/deploy_ci.py") == _t1378 / "oren2/ci/deploy_ci.py"
+    r.ROOT = _t1378; r.CFG = {k: v for k, v in r.CFG.items() if k != "game_checkout"}; assert r.game_tree_file("oren2/ci/deploy_ci.py") == _t1378 / "oren2/ci/deploy_ci.py"   # game-tree-ok (#1378): fixture folder
+finally:
+    r.ROOT, r.CFG = _sv1378
+print("ok #1378 game_tree_file: own checkout, else game_checkout, else a one-line 'could not run'")

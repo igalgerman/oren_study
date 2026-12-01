@@ -113,7 +113,7 @@ print("ok park_issue labels")
 
 # ---- end to end: process() picks up the stored step ----
 _names = ("gh", "run", "set_labels", "stat", "set_where", "issue_over", "tell_orchestrator", "find_pr", "branch_of", "agent",
-          "ci_integrate", "remote_review", "remote_tester", "remote_fix", "remote_worker", "remote_task", "find_pr_merged", "deploy_main", "sync_main", "remove_worktree", "close_windows")
+          "ci_integrate", "remote_review", "remote_tester", "remote_fix", "remote_worker", "remote_task", "find_pr_merged", "deploy_main", "sync_main", "remove_worktree", "close_windows", "live_proof")
 _saved = {k: getattr(r, k) for k in _names}
 def e2e(n, step, verdicts, integ, where="remote", stored="", real_review=False, tests=None, sha="", prview=None):
     calls = {"agent": [], "cloud": [], "review": 0, "fix": 0, "worker": 0, "labels": [], "comments": [], "test": [], "fixtext": [], "ci": 0}
@@ -139,6 +139,7 @@ def e2e(n, step, verdicts, integ, where="remote", stored="", real_review=False, 
     r.ci_integrate = lambda *a, **k: calls.__setitem__("ci", calls["ci"] + 1) or ig.pop(0)
     r.find_pr_merged = lambda n: True; r.deploy_main = lambda log: "deployed"; r.sync_main = lambda log=None: ""
     r.remove_worktree = lambda *a, **k: None; r.close_windows = lambda n: None
+    r.live_proof = lambda *a, **k: (False, "LIVE check FAILED (test: never the real site, never a retry wait, #1378)")   # was a real smoke call into oren2/ci
     r.set_resume(n, step, stored, sha)
     try: res = r.process({"number": n, "labels": ["core", "ready-for-agent"]}, where)
     finally:

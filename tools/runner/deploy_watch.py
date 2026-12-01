@@ -1,5 +1,5 @@
 """#815: deploy failures reach the one backlog. The deploy workflow (INFRA or GAME) writes no issue and needs no `issues: write`: it posts
-the commit statuses `deploy` and `deploy-tour` on the deployed sha (oren2/ci/deploy_ci.py status). The watchdog's one batched read
+the commit statuses `deploy` and `deploy-tour` on the deployed sha (the game CI's deploy_ci.py status). The watchdog's one batched read
 (ghcache, #329) brings the last main commits of both repos with their statuses (cache['deploys'], no extra call); this tick opens in
 INFRA, through R.gh (App token, the #783 scrub):
  - `Deploy failed` (P0): ONE open issue, opened on the first failure, a comment on each new failed deploy; the next green deploy gets
