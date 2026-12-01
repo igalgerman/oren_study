@@ -574,6 +574,21 @@ def _issue_labels(n, log=None):
     except (ValueError, KeyError, TypeError, AttributeError): return None
 ISSUE_LABELS = _issue_labels          # tests swap in a fake (#1390)
 
+def _approver_ok(pr, head, d):
+    """#1607: True when tools/runner/approver.py lets an agent approval stand for this head (no owner-only reason, approved for EXACTLY this head).
+    Any unreadable input -> False (the owner decides). Reads the file patches and the PR comments itself."""
+    import approver
+    try:
+        rc, out = run(["gh", "api", f"repos/{REPO}/pulls/{pr}/files?per_page=100"])
+        files = json.loads(out) if rc == 0 else None
+        cs = json.loads(gh("pr", "view", str(pr), "--json", "comments")[1] or "{}").get("comments", [])
+        if not isinstance(files, list): return False
+        fl = [{"path": f.get("filename"), "status": f.get("status")} for f in files]
+        pt = {f.get("filename"): f.get("patch") for f in files}
+        return approver.allowed(pr, head, fl, d.get("labels"), pt, cs, lambda c: bool(trust.only([c])))
+    except (ValueError, AttributeError, TypeError, KeyError): return False
+APPROVER_OK = _approver_ok          # tests swap in a fake (#1607)
+
 def merge_block(pr, log=None, repo=None, sha=""):
     """#636: the one guard before any merge (runner and tools/runner/merge.py): draft, blocked / no-automerge / owner-merge, owner gate.
     #814: a GAME PR (repo=) also needs neutral commit e-mails; an INFRA PR that changes the game tree is held during the flip and
@@ -601,6 +616,8 @@ def merge_block(pr, log=None, repo=None, sha=""):
         st = MERGE_OK(pr, head, pr_issues(body))
         if st == "error": return "cannot read the owner gate of PR #%s (merge-OK)" % pr
         allow = st == "open"
+        if not allow and APPROVER_OK(pr, head, d):           # #1607: a separate Opus approver approved this exact head and no owner-only reason exists
+            allow = True
     why = merge_refusal(js, allow_owner=allow)
     if why: return merge_ok_hint(why) if merge_ok_labels(d.get("labels")) else why     # #1301: say where the owner answers
     why = _split_guards().tree_refusal([f.get("path", "") for f in d.get("files") or []], body, d.get("headRefName") or "")
@@ -625,6 +642,25 @@ def merge_ok_post_if_green(pr, sha, issues, title="", log=None):
     verdict = remote.verdict_from([c.get("body", "") for c in trust.only(cs)])[0] or "VERDICT: PASS"
     merge_ok.ensure_item(pr, issues, sha, title, verdict, REPO)
     return True
+def _approver_ask(pr, sha, issues, d, log=None):
+    """#1607: for a PR with no owner-only reason, start ONE separate Opus approver session per head (marker file; never raises). The owner's
+    merge-OK item is still posted after it: an approval that arrives opens the gate and the item is simply answered as moot."""
+    import approver
+    try:
+        rc, out = run(["gh", "api", f"repos/{REPO}/pulls/{pr}/files?per_page=100"], log=log)
+        files = json.loads(out) if rc == 0 else None
+        if not isinstance(files, list): return False
+        why = approver.needs_owner([{"path": f.get("filename"), "status": f.get("status")} for f in files], d.get("labels"), {f.get("filename"): f.get("patch") for f in files})
+        if why: return False
+        mark = _resume_file(issues[0] if issues else pr, f"approver_{sha[:12]}")
+        if mark.exists(): return False
+        mark.write_text(sha, encoding="utf-8")
+        remote.start(issues[0] if issues else pr, approver.prompt(issues[0] if issues else pr, pr, sha, REPO), str(MAIN_CHECKOUT),
+                     name=f"approver-{pr}", model="opus", effort="medium")
+        return True
+    except Exception: return False
+APPROVER_ASK = _approver_ask          # tests swap in a fake (#1607)
+
 MERGE_OK_POST = merge_ok_post_if_green     # tests swap in a fake (#1349)
 
 def merge_ok_wait(pr, sha, log=None):
@@ -642,6 +678,8 @@ def merge_ok_wait(pr, sha, log=None):
     st = MERGE_OK(pr, sha, issues)
     if st == "open": return
     if st == "error": raise MergeOkWaiting("cannot read the owner gate of PR #%s (merge-OK)" % pr, pr=pr, sha=sha, issues=issues, unreadable=True)
+    if APPROVER_OK(pr, sha, d): return                           # #1607: the separate Opus approver approved this exact head
+    APPROVER_ASK(pr, sha, issues, d, log)                        # #1607: no owner-only reason -> start the approver (once per head); else the owner's item below
     MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
     raise MergeOkWaiting(f"PR #{pr} waits for the owner's merge-OK (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
 
