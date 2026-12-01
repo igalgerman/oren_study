@@ -92,3 +92,12 @@ for lanes in (0, 4):
     f, st = evl((3, 1, lanes), st, T0 + 41 * 60); assert "STOPPED" not in names(f) and "stopped_since" not in st
 f, st = evl((0, 0, 4), {}, T0); f, st = evl((0, 0, 4), st, T0 + 60 * 60); assert "STOPPED" not in names(f)    # nothing ready
 print("ok #1137 stopped alarm")
+# #1306 the usage alarms say how much of the burn is the system's own and how much is outside it (the split sentence from usage_split)
+_sp = "Split of the last 24 h (10.0 week points): system 6.0 (60%), owner's other sessions on this PC 2.0 (20%), outside this PC or not recorded 2.0 (20%, at least)"
+for _kw in (dict(g=gv(n_hi=1), busy=4, h=hist(0.5), rule="UNDERUSE"), dict(g=gv(), busy=10, h=hist(0.5), rule="OVERUSE"),
+            dict(g=gv(need=2.0), busy=4, h=hist(0.1), rule="BEHIND")):
+    _f0, _ = U.evaluate(_kw["g"], _kw["busy"], _kw["h"], T0, {})
+    _f1, _ = U.evaluate(_kw["g"], _kw["busy"], _kw["h"], T0, {}, split=_sp)
+    _t0, _t1 = dict((r, t) for r, t, _ in _f0).get(_kw["rule"]), dict((r, t) for r, t, _ in _f1).get(_kw["rule"])
+    assert _t0 and _t1 and _sp in _t1 and _sp not in _t0, (_kw["rule"], names(_f0), _t1)
+print("ok #1306 alarms carry the split")

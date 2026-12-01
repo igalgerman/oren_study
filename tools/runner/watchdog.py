@@ -1316,7 +1316,9 @@ def pace_tick():
     except (OSError, ValueError): usage = None
     wk, reset = pace.week_of(usage)
     now = time.time()
-    pace.tick(now, wk, reset, usage_monitor.jsonl("usage_hist.jsonl", now - 86400), R.CFG, telegram.send, runs=R.RUNS, log=log)
+    import usage_split
+    pace.tick(now, wk, reset, usage_monitor.jsonl("usage_hist.jsonl", now - 86400), R.CFG, telegram.send, runs=R.RUNS, log=log,
+              split=usage_split.sentence(usage_split.load(R.RUNS)))      # #1306
 
 _usage = {"last": 0.0}
 def usage_tick():

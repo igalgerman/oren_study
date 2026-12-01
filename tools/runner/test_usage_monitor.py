@@ -89,4 +89,11 @@ assert abs(M.week_burn(H, now) - 4) < 1e-9 and M.week_burn(H[:1], now) is None a
 (Path(RUNS) / "usage_hist.jsonl").write_text("".join(json.dumps(h) + "\n" for h in H))
 out = []; M.tick(tell=out.append, now=now)
 assert len(out) == 1 and "RED hooks" in out[0] and "0 tokens" in out[0], out
+# #1306 the one usage screen carries the split line (no model call); nothing extra when there is no split yet
+_sp = "Split of the last 24 h (10.0 week points): system 6.0 (60%), owner's other sessions on this PC 2.0 (20%), outside this PC or not recorded 2.0 (20%, at least)"
+_g = {"week_pct": 40.0, "week_reset": now + 3 * 86400}
+assert M.screen(_g, [], [], 0, None, now, split=_sp).splitlines()[-1] == _sp and _sp not in M.screen(_g, [], [], 0, None, now)
+import usage_split as _S
+(Path(RUNS) / "usage_by_entity.json").write_text(json.dumps({"split": _S.compute([("orchestrator", 600, False), ("other", 200, False)], 8.0, 100.0, 4)}))
+assert "system 6.0 (75%)" in M.live_screen(now).splitlines()[-1] and "owner's other sessions on this PC 2.0" in M.live_screen(now), M.live_screen(now)
 print("ok")
