@@ -6,6 +6,8 @@ os.environ["PRIVATE_NAMES_FILE"] = os.devnull
 os.environ["SPLIT_PERSONAL_LIST"] = os.devnull
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common as C, export as E, guards as G
+if not C.name_check_available():   # game-tree-optional (#1378): the export's verify step runs the GAME's name check; with no game tree there is nothing to export (#797)
+    print("SKIP: no game tree in this checkout (the split tools retire with #797)"); sys.exit(0)
 
 NEUTRAL = C.neutral_email()
 OTHER = "someone" + "@" + "mailbox-personal.com"
@@ -76,8 +78,8 @@ assert "Zorro" not in joined.replace("d/Zorro.txt", "") and "זורו" not in jo
 assert C.verify_tree(v, names=[], personal=[])[0].startswith("(names list)")          # no names configured: fail closed
 # #1369: ONE allow list. The verify step reads the list of the CI name check (oren2/ci/kidname_check.py), there is no second file,
 # and every entry of it passes the verify step (Latin names: the entry with the name filled in) while a bare occurrence still fails.
-sys.path.insert(0, str(C.ROOT / "oren2" / "ci")); import kidname_check as KC
-assert C._KC is KC and not (C.HERE / "allowed_identifiers.txt").exists() and not hasattr(C, "allowed_identifiers"), "a second allow list is back"
+sys.path.insert(0, str(C.ROOT / "oren2" / "ci")); import kidname_check as KC   # game-tree-ok (#1378): the test skips itself without the game tree
+assert C._kc() is KC and not (C.HERE / "allowed_identifiers.txt").exists() and not hasattr(C, "allowed_identifiers"), "a second allow list is back"
 al = tmp / "al"; al.mkdir()
 for i, e in enumerate(KC.ALLOW):
     for ph, form in (("<n>", "zorro"), ("<U>", "ZORRO"), ("<N>", "Zorro")):

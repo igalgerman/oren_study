@@ -150,8 +150,19 @@ def personal_patterns():
 
 # #1369: the name rules (forms, word boundaries, the allowlist of technical identifiers) are the ones of the CI name check,
 # oren2/ci/kidname_check.py: ONE list (ALLOW) and ONE counter read by both. There is no second list here.
-sys.path.insert(0, str(ROOT / "oren2" / "ci")); sys.path.insert(0, str(ROOT / "oren2"))
-import kidname_check as _KC
+_KC_MOD = []
+def name_check_available():
+    """#1378: True while the game tree (with its CI name check) is in this checkout. The verify step of the export needs it; after the game
+    tree leaves INFRA (#797) there is nothing to export and the split tools' tests skip themselves."""
+    return (ROOT / "oren2" / "ci" / "kidname_check.py").exists()   # game-tree-ok (#1378): the existence check itself
+def _kc():
+    """#1378: kidname_check.py is a GAME file (oren2/ci). It is loaded when a name check really runs, not when this module is imported,
+    so INFRA tools (guards, runner) still import with the game tree removed (#797)."""
+    if not _KC_MOD:
+        sys.path.insert(0, str(ROOT / "oren2" / "ci")); sys.path.insert(0, str(ROOT / "oren2"))   # game-tree-ok (#1378): loaded only after name_check_available()
+        import kidname_check
+        _KC_MOD.append(kidname_check)
+    return _KC_MOD[0]
 
 _HEB = re.compile("[\u0590-\u05FF]")
 _NIKUD = re.compile("[\u0591-\u05C7]")
@@ -165,7 +176,7 @@ def _scrub_names():
 def _name_hits(text, names):
     """Hits of the private names in `text` by the CI name check's rules (Hebrew with any nikud and prefix, Latin case-insensitive, allowlist)."""
     names = [n for n in names if n]
-    return _KC.count_forms(text, [_NIKUD.sub("", n) for n in names if _HEB.search(n)], [n for n in names if not _HEB.search(n)])
+    return _kc().count_forms(text, [_NIKUD.sub("", n) for n in names if _HEB.search(n)], [n for n in names if not _HEB.search(n)])
 
 def verify_tree(root, names=None, personal=None, email=None):
     """Fails closed. -> list of problem lines `path: kind (count)`; never the matched text. No names configured = a problem too."""

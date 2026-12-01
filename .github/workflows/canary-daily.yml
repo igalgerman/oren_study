@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4   # game-tree-ok (#1378): a sparse checkout of folders that may be absent is empty, not an error
         with:
           sparse-checkout: |
             oren2/ci
@@ -21,11 +21,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # #1378: with no game tree here (INFRA after #797) the game canary has nothing to walk: the steps skip and the run is green
       - name: Install playwright
+        if: hashFiles('oren2/ci/canary.js') != ''
         run: npm i --no-save --no-package-lock playwright && npx playwright install --with-deps chromium && (command -v microsoft-edge >/dev/null || npx playwright install --with-deps msedge)
       - name: Canary (Edge + tablet, screens and clips)
+        if: hashFiles('oren2/ci/canary.js') != ''
         run: node oren2/ci/canary.js https://oren-game.pages.dev | tee "$RUNNER_TEMP/canary.log"; test "${PIPESTATUS[0]}" = 0
       - name: Summary
-        if: always()
+        if: always() && hashFiles('oren2/ci/canary.js') != ''
         run: |
           { echo '### Daily canary (#1083)'; echo '```'; cat "$RUNNER_TEMP/canary.log" 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
