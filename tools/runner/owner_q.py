@@ -5,11 +5,13 @@ A question is answered when its comment has a reaction, or a comment `ANSWERED o
 Usage:
   python tools/runner/owner_q.py ask <window|#n> "<question>" [--gates 64,65]   # the orchestrator's own question (prints the url);
                                                                 # #630: --gates = the issues whose owner gate this answer opens
+  python tools/runner/owner_q.py ask --repo <project> <window|#n> "<question>"   # #977: the same, in another console project's repo (name from [console.projects] / ~/.oren/console.json)
   python tools/runner/owner_q.py open                           # open questions: key, window, text, url
   python tools/runner/owner_q.py answered <KEY> "<answer>"       # mark answered (after relaying the answer)
   python tools/runner/owner_q.py drop <KEY> "<reason>"           # #1117: remove one pending (unposted) question and log why; flush_pending also drops those of closed issues
   python tools/runner/owner_q.py archive [--apply]               # #912: move answered questions older than a month out of the pinned issue (dry-run without --apply)
   python tools/runner/owner_q.py gate <#n>                      # #608: the owner's answers for issue n (exit 0 = gate open, 1 = closed)
+  python tools/runner/owner_q.py gate <project|owner/repo>#<n>  # #977: the same for issue n of another console project's repo
 A PR whose issue is owner-gated (an owner question about it exists) never merges while that gate is CLOSED (#636, merge_gate).
 """
 import hashlib, json, os, re, shutil, subprocess, sys, threading, time
@@ -41,8 +43,61 @@ ARCH_REACT_RE = re.compile(r"<!-- archived-reaction:(\S+) -->")   # #912: writte
 ARCH_TITLE = "Questions for the owner (archive "
 OPT_RE = re.compile(r"^\s*[❯>›]?\s*(\d+[.)]\s+\S.*)$")
 
-def key_of(window, question):
-    return hashlib.sha1(f"{window}|{question.strip()}".encode()).hexdigest()[:12]
+# ---------- #977: several repos (console projects) ----------
+# One tool, one questions issue per repo. `in_repo(repo)` points every function below at that repo's questions issue, state file and cache;
+# without it (or for R.REPO) nothing changes. The projects come from config.toml `[console.projects] name = "owner/repo"` and the owner-private
+# ~/.oren/console.json "projects" (same shape); the main repo is always there under `console_project`.
+_T = threading.local()
+CONSOLE_JSON = Path(os.environ.get("OREN_CONSOLE_JSON") or Path.home() / ".oren" / "console.json")
+REPO_RE = re.compile(r"^[\w.-]+/[\w.-]+$")
+
+def repo_now(): return getattr(_T, "repo", None) or R.REPO
+
+class in_repo:
+    """`with in_repo(r):` the owner-question functions of this thread work on repo r (a falsy r = the main repo)."""
+    def __init__(self, repo): self.repo = repo
+    def __enter__(self): self.prev = getattr(_T, "repo", None); _T.repo = self.repo or None
+    def __exit__(self, *a): _T.repo = self.prev
+
+def console_projects(conf=None):
+    """-> {project name: owner/repo}: the main repo first, then config.toml, then console.json (a later entry of the same name wins)."""
+    if conf is None:
+        try: conf = json.loads(CONSOLE_JSON.read_text(encoding="utf-8"))
+        except (OSError, ValueError): conf = {}
+    out = {str(R.CFG.get("console_project", "oren")): R.REPO}
+    for src in ((R.CFG.get("console") or {}).get("projects"), (conf or {}).get("projects")):
+        if isinstance(src, dict): out.update({str(k): v for k, v in src.items() if isinstance(v, str) and REPO_RE.match(v)})
+    return out
+
+def repo_of(name):
+    """A project name or a configured owner/repo -> the repo; '' = the main repo; None = unknown (never written to)."""
+    if not name: return R.REPO
+    ps = console_projects()
+    return ps[name] if name in ps else name if name in ps.values() else None
+
+def all_repos():
+    return list(dict.fromkeys(console_projects().values()))
+
+def _g(gh=None):
+    """The gh callable for the current repo: the given one, aimed at repo_now() (issue commands; graphql names its repo itself)."""
+    gh, repo = gh or GH, repo_now()
+    if repo == R.REPO: return gh
+    if _is_real_gh(gh): return lambda *a, **kw: R.run(["gh", *a, "--repo", repo], **kw)
+    return lambda *a, **kw: gh(*a, "--repo", repo, **kw)
+
+def _state_path():
+    r = repo_now()
+    return STATE if r == R.REPO else STATE.with_name(f"{STATE.stem}.{r.replace('/', '__')}{STATE.suffix}")
+
+def _ck(n):
+    """Cache / dirty-log key of issue n: bare for the main repo, `owner/repo#n` for another."""
+    return str(n) if repo_now() == R.REPO else f"{repo_now()}#{n}"
+
+def key_of(window, question, repo=None):
+    """sha1(window|question)[:12]; another repo mixes its name in: sha1(repo|window|question)[:12] (keys unique across repos).
+    The main repo keeps the old formula: the keys of every question already asked and answered stay valid."""
+    repo = repo_now() if repo is None else repo
+    return hashlib.sha1((f"{window}|{question.strip()}" if repo == R.REPO else f"{repo}|{window}|{question.strip()}").encode()).hexdigest()[:12]
 
 def options_of(question, tail=""):
     """Numbered menu lines on the screen (a permission menu), else none (a QUESTION: line carries its options itself)."""
@@ -104,7 +159,7 @@ def body(key, window, question, tail="", gates=(), he=None):
     orig = f"\n\n<details><summary>English original</summary>\n\n{q}\n\n</details>" if he else ""
     if he:
         n = ref[1:] if ref else _state().get("issue", "")
-        q = he if he != FALLBACK_HE else f"{FALLBACK_HE} https://github.com/{R.REPO}/issues/{n}"
+        q = he if he != FALLBACK_HE else f"{FALLBACK_HE} https://github.com/{repo_now()}/issues/{n}"
     g = f"<!-- gates: {' '.join(f'#{n}' for n in gates)} -->" if gates else ""
     return (f"{MARK}<!-- owner-q:{key} -->{g}\n{head}\n\n**שאלה:** {q}\n"
             + ("".join(f"\n- {o}" for o in opts) + "\n" if opts else "") + orig
@@ -249,16 +304,16 @@ def open_questions(comments):
 
 # ---------- GitHub side ----------
 def _state():
-    try: return json.loads(STATE.read_text(encoding="utf-8"))
+    try: return json.loads(_state_path().read_text(encoding="utf-8"))
     except Exception: return {"issue": 0, "posted": []}
 
 def _save(s):
     R.RUNS.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(json.dumps(s), encoding="utf-8")
+    _state_path().write_text(json.dumps(s), encoding="utf-8")
 
 def find_issue(gh=None):
     """Number of the open 'Questions for the owner' issue; created (assigned to the owner, pinned) when missing. 0 if gh fails."""
-    gh = gh or GH
+    gh = _g(gh)
     s = _state()
     if s.get("issue"): return s["issue"]
     rc, out = gh("issue", "list", "--state", "open", "--search", f'"{TITLE}" in:title', "--json", "number,title")
@@ -290,22 +345,22 @@ def _cache_load():
 
 def _cached(n, now=None):
     """#912: the cached comments of issue n when younger than CACHE_TTL and no write of ours touched n since; else None."""
-    e = _cache_load().get(str(n)); now = time.time() if now is None else now
+    e = _cache_load().get(_ck(n)); now = time.time() if now is None else now
     if not e or CACHE_TTL <= 0 or not (0 <= now - e["ts"] < CACHE_TTL): return None
-    if {str(n), "*"} & ghcache._dirty_since(e["ts"]): return None
+    if {_ck(n), "*"} & ghcache._dirty_since(e["ts"]): return None
     return e["comments"]
 
 def _store(n, cs, now=None):
     c = _cache_load(); ts = time.time() if now is None else now
-    c[str(n)] = {"ts": int(ts * 1000) / 1000, "comments": cs}        # ms floor: the dirty log has 3 decimals
+    c[_ck(n)] = {"ts": int(ts * 1000) / 1000, "comments": cs}        # ms floor: the dirty log has 3 decimals
     try: R.RUNS.mkdir(parents=True, exist_ok=True); CACHE.write_text(json.dumps(c), encoding="utf-8")
     except OSError: pass
 
 def touch(n):
     """#912: our own write to issue n (post, answer record, ANSWERED line, archive move): the next read of n is fresh (also in other processes)."""
-    ghcache.mark_dirty(str(n))
+    ghcache.mark_dirty(_ck(n))
     c = _cache_load()
-    if c.pop(str(n), None) is not None:
+    if c.pop(_ck(n), None) is not None:
         try: CACHE.write_text(json.dumps(c), encoding="utf-8")
         except OSError: pass
 
@@ -324,7 +379,7 @@ def comments(n, gh=None):
     if hit is not None: return hit                    # #912: 60 s cache (the App-token GraphQL query runs at most once a minute per issue)
     call = gh or GH
     if _is_real_gh(call): call = _api                 # the real gh wrapper appends --repo, which `gh api` does not know (#1329: also a reloaded runner's copy)
-    owner, name = R.REPO.split("/", 1)
+    owner, name = repo_now().split("/", 1)
     out, cur = [], ""
     for _ in range(MAX_PAGES):
         args = ["graphql", "-f", f"query={_CQ if n == _state().get('issue') else _CQ_PLAIN}", "-f", f"o={owner}", "-f", f"r={name}", "-F", f"n={int(n)}"] + (["-f", f"c={cur}"] if cur else [])
@@ -378,7 +433,7 @@ def post(window, question, tail="", gh=None, gates=()):
 def _issue_closed(n, gh=None):
     """#1117: True only when GitHub says issue n is CLOSED; a gh failure, rate limit or unreadable answer -> False (the entry stays)."""
     try:
-        rc, out = (gh or GH)("issue", "view", str(n), "--json", "state")
+        rc, out = _g(gh)("issue", "view", str(n), "--json", "state")
         return not rc and (json.loads(out) or {}).get("state") == "CLOSED"
     except Exception: return False
 
@@ -397,6 +452,10 @@ def drop_pending(key, reason):
 def flush_pending(gh=None):
     """#469: post the questions that could not be posted earlier (GitHub limited); each stays queued until it is posted.
     #1117: a question whose issue is closed is dropped (logged), never posted."""
+    for repo in all_repos():                                  # #977: each console project has its own queue
+        with in_repo(repo): _flush_one(gh)
+
+def _flush_one(gh=None):
     for p in list(_state().get("pending", [])):
         ref = issue_ref(p["window"])
         if ref and _issue_closed(ref[1:], gh): drop_pending(key_of(p["window"], p["question"]), f"issue {ref} is closed"); continue
@@ -406,13 +465,13 @@ def flush_pending(gh=None):
             s = _state(); s["pending_answers"] = [x for x in s.get("pending_answers", []) if x != p]; _save(s)
 
 def _post(window, question, tail="", gh=None, gates=(), he=_UNSET):
-    gh = gh or GH
+    raw = gh or GH; gh = _g(raw)                          # #977: gh aims at repo_now(); `raw` is for the graphql reads (they name their repo)
     key = key_of(window, question or tail[-600:])
     s = _state()
     if key in s.get("posted", []) or key in queued_keys(): return ""     # #897: answered, record queued: never asked again
-    n = find_issue(gh)
+    n = find_issue(raw)
     if not n: return None
-    cs = comments(n, gh)
+    cs = comments(n, raw)
     if cs is None: return None
     if any(KEY_RE.search(c.get("body") or "") and key in c["body"] for c in trust.only(cs)):
         s = _state(); s.setdefault("posted", []).append(key); _save(s); return ""
@@ -420,7 +479,7 @@ def _post(window, question, tail="", gh=None, gates=(), he=_UNSET):
     if rc: return None
     touch(n)
     s = _state(); s["posted"] = (s.get("posted", []) + [key])[-500:]; _save(s)
-    return (out or "").strip().splitlines()[-1] if (out or "").strip() else f"https://github.com/{R.REPO}/issues/{n}"
+    return (out or "").strip().splitlines()[-1] if (out or "").strip() else f"https://github.com/{repo_now()}/issues/{n}"
 
 def open_list(gh=None):
     gh = gh or GH
@@ -443,10 +502,10 @@ def post_app(n, text, gh=None):
     (no App token -> False, the caller queues it); a test passes a fake gh.
     #897: R.gh itself (a caller's `gh`) is NOT a fake: it falls back to the owner login on an App rate limit (#469), so it too goes the App-only way."""
     if gh is R.gh: gh = None
-    if gh is not None: ok = gh("issue", "comment", str(n), "--body", R.redact(text))[0] == 0
+    if gh is not None: ok = _g(gh)("issue", "comment", str(n), "--body", R.redact(text))[0] == 0
     else:
         env = {**os.environ, remote.APP_ONLY: "1"}
-        ok = remote.sh(["gh", "issue", "comment", str(n), "--repo", R.REPO, "--body", R.redact(text)], env=env)[0] == 0
+        ok = remote.sh(["gh", "issue", "comment", str(n), "--repo", repo_now(), "--body", R.redact(text)], env=env)[0] == 0
     if ok: touch(n)                                   # #912: the next read of n is fresh
     return ok
 
@@ -603,6 +662,14 @@ def answers_tick(tell, gh=None):
 
 def main(argv):
     sys.stdout.reconfigure(encoding="utf-8")
+    if argv[:1] == ["ask"] and "--repo" in argv[:-1]:          # #977: ask --repo <project> <window> "<question>": that project's own questions issue
+        i = argv.index("--repo"); repo = repo_of(argv[i + 1]); rest = argv[:i] + argv[i + 2:]
+        if not repo: print(f"unknown project '{argv[i + 1]}'; known: {', '.join(console_projects())}"); return 2
+        with in_repo(repo): return main(rest)
+    if len(argv) == 2 and argv[0] == "gate" and (m := re.match(r"^(.*)#(\d+)$", argv[1])) and m[1]:   # #977: gate <project|owner/repo>#n
+        repo = repo_of(m[1])
+        if not repo: print(f"unknown project '{m[1]}'; known: {', '.join(console_projects())}"); return 2
+        with in_repo(repo): return main(["gate", f"#{m[2]}"])
     gates = []
     if argv[:1] == ["ask"] and "--gates" in argv[:-1]:     # #630: ask ... --gates 64,65
         i = argv.index("--gates"); gates = [int(x) for x in re.findall(r"\d+", argv[i + 1])]; argv = argv[:i] + argv[i + 2:]

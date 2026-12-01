@@ -228,14 +228,17 @@ function pend1(p){const el=document.createElement('section');el.className='q pen
  el.querySelectorAll('button').forEach(b=>b.onclick=async()=>{if(busy)return;busy=true;el.classList.add('wait');const r=await call('decide_answer',{repo:p.repo,key:p.key,decision:b.dataset.d,code}),res=r.result,c=res&&res._meta&&res._meta.code;if(c)code=c;busy=false;
   if(!res||res.isError){el.classList.remove('wait');const m=res&&res.structuredContent&&res.structuredContent.error;let n=el.querySelector('.err');if(!n){n=document.createElement('p');n.className='err';el.appendChild(n);}n.textContent=m||'לא נשמר, נסה שוב';return;}
   await load();});return el;}
+function saveDrafts(L){const m={};L.querySelectorAll('textarea').forEach(t=>{const q=t.closest('.q'),k=q&&q.dataset.k;if(k&&t.value)m[k]=t.value;});return m;}
+function restoreDrafts(L,m,fk){L.querySelectorAll('textarea').forEach(t=>{const q=t.closest('.q'),k=q&&q.dataset.k;if(k&&m[k]!=null){t.value=m[k];if(k===fk){t.focus();try{t.setSelectionRange(t.value.length,t.value.length);}catch(e){}}}});}
 function draw(){const v=D.view,all=v.projects;if(filter!=='all'&&all.indexOf(filter)<0)filter='all';
  $('#t').textContent=v.title;
  $('#f').innerHTML=all.length>1?['all'].concat(all).map(p=>'<button class="chip'+(p===filter?' on':'')+'" data-p="'+esc(p)+'">'+(p==='all'?'הכל':esc(p))+'</button>').join(''):'';
  $('#f').querySelectorAll('button').forEach(b=>b.onclick=()=>{filter=b.dataset.p;try{localStorage.setItem('conFilter',filter);}catch(e){}draw();});
- const L=$('#l');L.innerHTML='';P.forEach(p=>L.appendChild(pend1(p)));
+ const L=$('#l');const ae=document.activeElement,fq=ae&&ae.tagName==='TEXTAREA'&&ae.closest('.q'),fk=fq?fq.dataset.k:null,dr=saveDrafts(L);L.innerHTML='';P.forEach(p=>L.appendChild(pend1(p)));
  v.groups.filter(g=>filter==='all'||g.project===filter).forEach(g=>{const h=document.createElement('h2');h.textContent=g.project+' ('+g.count+')';L.appendChild(h);g.items.forEach(q=>L.appendChild(q1(q)));});
  if(!v.count){const p=document.createElement('p');p.className='none';p.textContent='אין שאלות פתוחות';L.appendChild(p);}
- v.answered.filter(a=>filter==='all'||a.project===filter).forEach(a=>{const d=document.createElement('div');d.className='done';d.textContent=a.line;L.appendChild(d);});}
+ v.answered.filter(a=>filter==='all'||a.project===filter).forEach(a=>{const d=document.createElement('div');d.className='done';d.textContent=a.line;L.appendChild(d);});
+ restoreDrafts(L,dr,fk);}
 async function load(){const r=await call('refresh_questions',{});if(r.result&&r.result.structuredContent){D={view:sorted(r.result.structuredContent.questions,Date.now())};P=r.result.structuredContent.pending||[];const c=r.result._meta&&r.result._meta.code;if(c)code=c;draw();}else if(!D)$('#t').textContent='מחכה לך';}
 async function send(q,a,el){if(busy||!a)return;busy=true;el.classList.add('wait');
  const r=await call(q.todo?'tap_todo':'answer_question',q.todo?{repo:q.repo,key:q.key,code}:{repo:q.repo,key:q.key,answer:a,code});busy=false;

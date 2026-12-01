@@ -80,6 +80,19 @@ const path = require('path');
     const sh = await call('show_questions', {});
     const order = sh.structuredContent.questions.map(q => q.key);
     ok('console card: count in the title and text fallback "מחכה לך (5)"', sh.content[0].text === 'מחכה לך (5)' && sh.structuredContent.count === 5);
+    // #977: the 30 s auto-refresh redraws the list; a half-typed free answer survives it (and keeps the cursor), a drawn-away question drops its draft
+    {
+      const src = require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8');
+      const fn = /function saveDrafts[\s\S]*?\nfunction restoreDrafts[^\n]*/.exec(src)[0];
+      const { saveDrafts, restoreDrafts } = new Function(fn + '; return { saveDrafts, restoreDrafts };')();
+      const mk = (k, value) => { const t = { value, focused: false, focus() { this.focused = true; }, setSelectionRange(a, b) { this.sel = [a, b]; } }; t.closest = () => ({ dataset: { k } }); return t; };
+      const list = ts => ({ querySelectorAll: () => ts });
+      const d = saveDrafts(list([mk('r|a', 'חצי תשובה'), mk('r|b', '')]));
+      ok('console card: a half-typed free answer is saved before the redraw, an empty box is not', JSON.stringify(d) === '{"r|a":"חצי תשובה"}');
+      const fresh = [mk('r|a', ''), mk('r|c', '')]; restoreDrafts(list(fresh), d, 'r|a');
+      ok('console card: after the redraw the text is back, the box has the focus and the cursor at its end', fresh[0].value === 'חצי תשובה' && fresh[0].focused && fresh[0].sel[0] === 9 && fresh[1].value === '' && !fresh[1].focused);
+      ok('console card: draw() saves and restores the drafts around the rebuild', /dr=saveDrafts\(L\);L\.innerHTML=''/.test(src) && /restoreDrafts\(L,dr,fk\);\}/.test(src));
+    }
     const srt = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conSortCollapse[\s\S]*?(?=\nfunction conRows)/.exec(require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'))[0]))).default;
     const sv = srt(sh.structuredContent.questions, now); const keys = a => a.map(q => q.key).join();
     ok('console sort: most gated first, then oldest (one pure function)', keys(sv.open) === 'gate2,gate1,old,p3,new', keys(sv.open));
