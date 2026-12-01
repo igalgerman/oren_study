@@ -165,6 +165,11 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  const o=await p.evaluate(()=>({names:[...document.querySelectorAll('#sTal .dall .dcard b')].map(x=>x.textContent)}));
  const exp=await p.evaluate(()=>{const T=window.TAL;return new Set(T.GROUPS.filter(g=>g.ids.some(id=>T.dailyPool().some(a=>T.ACT[a].b.id===id))).map(g=>g.id==='calm'?'create':g.id)).size+3;});/* #1002: math + together + the arcade; the calm door sits inside the create tile */
  ok('something else: math, the doors with something in them + together + the arcade (no building list, #1002)',o.names.length===exp&&o.names.length<=6&&!o.names.some(n=>/מַעְבָּדָה|אָמָּנוּת/.test(n))&&o.names.some(n=>n.includes('אַבָּא')),JSON.stringify(o.names));
+ {/* #1528 (PR #750): no round doors on the something-else screen, a back arrow, and a sub-group screen says the same generic sentence (the group name is its title) */
+  const top=await p.evaluate(()=>({doors:document.querySelectorAll('#sTal .door,#sTal .doors2').length,back:getComputedStyle(document.querySelector('#btnBack')).visibility!=='hidden',sub:(document.querySelector('#sTal .sub')||{}).textContent}));
+  const gt=p.locator('#sTal .dall .dcard',{hasText:'יוֹצְרִים'});let sg={n:-1};
+  if(await gt.count()){await gt.first().click();await sleep(300);sg=await p.evaluate(()=>({n:document.querySelectorAll('#sTal .door,#sTal .doors2').length,h1:(document.querySelector('#sTal .whead h1')||{}).textContent,sub:(document.querySelector('#sTal .sub')||{}).textContent,back:getComputedStyle(document.querySelector('#btnBack')).visibility!=='hidden'}));await p.evaluate(()=>window.TAL.otherDay());await sleep(300);}
+  ok('#1528 something else: no round doors, a back arrow, and the sub-group screen says the same generic sentence under the group name',top.doors===0&&top.back&&sg.n===0&&sg.back&&sg.sub===top.sub&&/יוֹצְרִים/.test(sg.h1),JSON.stringify({top,sg}));}
  await p.locator('#sTal .dall .dcard',{hasText:'אַבָּא'}).click();await sleep(300);
  const d3=await p.evaluate(()=>{const d=window.TAL.S().daily;return {t:d.t,ch:d.ch,lead:window.TAL.TOG.find(a=>'tog:'+a.k===d.t[0]).lead};});
  ok('"together" from something else: a kid-led together step + 2 surprises + the English scene (#424)',d3.ch==='tog'&&/^tog:/.test(d3.t[0])&&d3.lead===1&&d3.t.length===4&&d3.t[3]==='en-day',JSON.stringify(d3));
