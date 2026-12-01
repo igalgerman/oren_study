@@ -609,3 +609,83 @@ OQ.CACHE_TTL = 0
 assert OQ.comments(205, old_gh) == [] and OQ.comments(205, R.gh) == [], cmds
 assert cmds and all("--repo" not in c and c[1] == "api" for c in cmds), cmds
 print("ok owner_q #1329 translation outside quick, once, alarm, no tools, graphql without --repo")
+
+# ---------- #977: several repos (console projects): ask --repo, gate <repo>#n, keys, qwin.answer on the question's own repo, mirror push/pull ----------
+import hashlib, console_mirror as CM, qwin as QW
+LEARN, MAIN = "igalgerman/learn-quest", R.REPO
+class MultiGH:
+    """#977: one FakeGH per repo. The repo is the last `--repo X` (stripped) or, for graphql, the `o=`/`r=` fields; none = the main repo."""
+    def __init__(self): self.repos, self.calls = {}, []
+    def of(self, r): return self.repos.setdefault(r, FakeGH())
+    def __call__(self, *a, **kw):
+        a = list(a); repo = MAIN
+        if "--repo" in a: i = a.index("--repo"); repo = a[i + 1]; del a[i:i + 2]
+        if a[:2] == ["api", "graphql"]:
+            repo = next(x[2:] for x in a if x.startswith("o=")) + "/" + next(x[2:] for x in a if x.startswith("r="))
+        self.calls.append((repo, tuple(a)))
+        return self.of(repo)(*a, **kw)
+mg = MultiGH(); OQ.GH = mg; QW._gh = mg
+OQ.STATE = tmp / "owner_q977.json"; OQ.CACHE_TTL = 0
+os.environ["PRIVATE_NAMES"] = "Zorvak"; os.environ["PRIVATE_NAMES_FILE"] = str(tmp / "none.txt")
+CONSOLE_JSON = tmp / "console977.json"; OQ.CONSOLE_JSON = CM.CONF = CONSOLE_JSON
+CONSOLE_JSON.write_text(json.dumps({"url": "https://c.test", "push_key": "pk", "read_key": "rk", "link": "https://c.test/console", "projects": {"vault": "igalgerman/family-vault"}}))
+R.CFG["console_project"] = "oren"; R.CFG["console"] = {"projects": {"learn": LEARN}}
+_sh = OQ.remote.sh                                                                     # the App-only write (ANSWERED) goes through remote.sh: route it to the fake
+OQ.remote.sh = lambda cmd, **k: mg(*cmd[1:]) if cmd[:3] == ["gh", "issue", "comment"] else _sh(cmd, **k)
+told977 = []; QW._hc = lambda *a, **k: (told977.append(a), (0, ""))[1]; QW.log = lambda m: None
+# the project list: the main repo (console_project), config.toml [console.projects], then console.json "projects"
+assert OQ.console_projects() == {"oren": MAIN, "learn": LEARN, "vault": "igalgerman/family-vault"}, OQ.console_projects()
+assert OQ.repo_of("learn") == LEARN and OQ.repo_of(LEARN) == LEARN and OQ.repo_of("oren") == MAIN and OQ.repo_of("") == MAIN
+assert OQ.repo_of("nope") is None and OQ.repo_of("someone/else") is None            # an unconfigured repo is never written to
+# keys: the main repo keeps its old keys (answered questions stay answered); any other repo mixes the repo name in, so the same window+text never collides
+assert OQ.key_of("#5", "QUESTION: x") == hashlib.sha1(b"#5|QUESTION: x").hexdigest()[:12]
+kl = OQ.key_of("#5", "QUESTION: x", LEARN)
+assert kl == hashlib.sha1(f"{LEARN}|#5|QUESTION: x".encode()).hexdigest()[:12] and kl != OQ.key_of("#5", "QUESTION: x") and kl != OQ.key_of("#5", "QUESTION: x", "igalgerman/family-vault")
+# ask --repo learn: the question lands in LEARN's own "Questions for the owner" issue, not in the main repo's
+OQ.TRANSLATE = lambda t: None
+assert OQ.main(["ask", "--repo", "learn", "#5", "אשר את הצבע? (כחול / ירוק)"]) == 0
+assert OQ.main(["ask", "--repo", "learn", "#5", "אשר את הצבע? (כחול / ירוק)"]) == 0         # twice: one comment
+assert OQ.main(["ask", "--repo", "nope", "#5", "x"]) == 2
+assert OQ.main(["ask", "#5", "אשר את הצבע? (כחול / ירוק)"]) == 0                        # same window + text, main repo
+lq, mq = posts(mg.of(LEARN)), posts(mg.of(MAIN))
+assert len(lq) == 1 and len(mq) == 1, (lq, mq)
+lkey, mkey = OQ.KEY_RE.search(lq[0]["body"])[1], OQ.KEY_RE.search(mq[0]["body"])[1]
+assert lkey == OQ.key_of("#5", "QUESTION: אשר את הצבע? (כחול / ירוק)", LEARN) and lkey != mkey, (lkey, mkey)
+assert all(t["title"] == OQ.TITLE for t in mg.of(LEARN).issues.values()) and len(mg.of(LEARN).issues) == 1
+with OQ.in_repo(LEARN): lopen = OQ.open_list()
+assert [q["key"] for q in lopen] == [lkey] and [q["key"] for q in OQ.open_list()] == [mkey], (lopen, OQ.open_list())
+for r_ in (LEARN, MAIN): mg.of(r_).issues.setdefault(5, {"title": "t", "comments": []})
+# the gate of LEARN's issue 5 is closed until LEARN's record is there; `gate #5` (main repo) is a different gate
+for who, code in (("learn#5", 1), ("#5", 1), (f"{LEARN}#5", 1), ("nope#5", 2)): assert OQ.main(["gate", who]) == code, who
+# an answer pulled for LEARN: the record goes on LEARN's issue 5 (the question's own repo), ANSWERED in LEARN's questions issue, nothing in the main repo
+told977.clear()
+res = QW.answer(lkey, "כחול", via="console", repo=LEARN)
+assert res.get("issue") is True and res.get("answered") is True, res
+rec = [c["body"] for c in mg.of(LEARN).issues[5]["comments"]]
+assert any(f"owner-answer:{lkey}" in b and "כחול" in b for b in rec), rec
+assert not any(f"owner-answer:{lkey}" in c["body"] for i in mg.of(MAIN).issues.values() for c in i["comments"]), "the record never goes to the main repo"
+assert any(f"ANSWERED owner-q:{lkey}" in c["body"] for i in mg.of(LEARN).issues.values() for c in i["comments"])
+assert all(not (c[0] == MAIN and c[1][:2] == ("issue", "comment") and c[1][2] == "5" and "owner-answer" in " ".join(map(str, c[1]))) for c in mg.calls)
+assert any("learn-quest" in str(t) or "learn" in str(t) for t in told977), told977          # the orchestrator is told which repo
+assert OQ.main(["gate", "learn#5"]) == 0 and OQ.main(["gate", "#5"]) == 1
+with OQ.in_repo(LEARN): assert OQ.open_list() == []
+assert [q["key"] for q in OQ.open_list()] == [mkey]                                         # the main question is still open
+# the console mirror: both repos pushed with their own repo + project; a pull takes the rows of every configured repo
+mg.of(LEARN).issues[900]["comments"].append(dict(mg.of(LEARN).issues[900]["comments"][0], body=mg.of(LEARN).issues[900]["comments"][0]["body"].replace(lkey, "123456789abc").replace("אשר את הצבע", "שאלה שנייה")))
+CM.STATE = tmp / "console_mirror977.json"; CM.log = lambda m: None
+class Net:
+    def __init__(self): self.calls, self.rows = [], []
+    def __call__(self, method, url, key, body=None):
+        self.calls.append((method, url.split("test")[1], key, body)); return 200, ({"questions": self.rows} if method == "GET" else {"ok": True})
+net = Net(); CM.http = net
+assert CM.tick(now=1000, answers=False) is False
+pq = [c[3] for c in net.calls if c[1] == "/api/console/question"]
+assert sorted((p["repo"], p["project"], p["key"]) for p in pq) == sorted([(MAIN, "oren", mkey), (LEARN, "learn", "123456789abc")]), pq
+# an answer row of LEARN for an open LEARN question -> qwin.answer(..., repo=LEARN) once; a row of an unconfigured repo or a closed question -> nothing
+got = []; CM.QW.answer = lambda k, t, **kw: got.append((k, t, kw)) or {}
+net.rows = [{"repo": LEARN, "key": "123456789abc", "answer": "ירוק", "via": "chat-card"}, {"repo": "x/other", "key": mkey, "answer": "כן", "via": "console"},
+            {"repo": LEARN, "key": lkey, "answer": "שוב", "via": "console"}, {"repo": MAIN, "key": mkey, "answer": "כן", "via": "console"}]
+CM.tick(now=1100, answers=True); CM.tick(now=1200, answers=True)
+assert got == [("123456789abc", "ירוק", {"via": "chat-card", "repo": LEARN}), (mkey, "כן", {"via": "console"})], got
+CM.QW.answer = QW.answer; OQ.remote.sh = _sh
+print("ok owner_q #977 several repos: ask --repo, gate repo#n, keys, answer on its own repo, mirror")
