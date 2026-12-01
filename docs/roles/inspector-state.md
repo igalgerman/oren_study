@@ -27,3 +27,4 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 - #1483 (from orchestrator): weekly usage review merged and on in config, first run 3 Dec 09:00. NOT confirmed that the running watchdog loaded the new code; do not tell the owner it is verified live.
 - 1 Dec 07:xx: owner approved in chat merges 1490 (merged), 1462 (lane stays off; fix its 2 review notes before turning on, queued), 1499, 1505, 1494. Night pause: executor comment on 1491; orchestrator asked to file the fix. #1491 alarm text still open.
 - 1 Dec 07:08: owner showed the API billing page in chat: auto-reload is off. Lane still waits for 1511 before it is turned on. Token check 1512 sent to executor.
+- 1 Dec: owner approved queueing the small fixes on 1512 plus the misleading alarm figure (sent to orchestrator). Group FYIs to orchestrator; skip no-action ones (25 percent of its wake-ups are inspector).
