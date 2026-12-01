@@ -38,3 +38,16 @@
 
 ## 2026-12-01 06:09
 - PR 1443 live (deploy 031ef62, production tour passed ~05:56). PR 1494: re-run red, branch updated from main; cron 06:27 checks it. #1485 auto-resumed (8/10 starts); if parked, decide by hand.
+
+## HANDOFF NOW (read this first; replaces earlier 1 Dec notes)
+- RE-CREATE one-shot crons (session-only, lost on restart):
+  a) 1 Dec 06:27: check PR 1494 once (updated from main 06:08). Green -> merge-OK card for the current head (runner.merge_ok_post_if_green only if reviewed, or later commits only merge main). Red on family-sync -> one line on #1424, start nothing.
+  b) 2 Dec 00:13: #1332 step 5 24 h check (#1335, applied 30 Nov 23:58; measured ~53.7k first call, commented). Pass (daily report line) -> close #1335, unblock #1322. Chain #1336..#1342, #1285 waits by rule.
+- Done: PR 1443 (#1007) merged and live (deploy 031ef62, production tour passed ~05:56). The one allowed tester for #1007 is used; never start another.
+- Owner merge-OKs waiting, ask ONE by one (answer only on the console card, NEWEST card per PR): 1) 1462 (API review lane, head 98ba994; recommend yes) 2) 1490 (usage savings, newer head 72e1ceb; recommend yes) 3) 1499 (#1381 cleanup needs a real yes) 4) 1494 once green. Old cards for 1462/1490 are stale (noted on #1389).
+- After 1462 merges: credit_review.py compare on a few PRs, then enable with a console balance check on the first real run. Key in ~/.oren, never print; amounts never on GitHub.
+- No answer watcher (stopped for low memory; do not restart unasked). When the owner says they answered: merge.py <pr>.
+- #1485 (PR 1498): runner auto-resumed at fix 06:06 (do not start a second fix). 8/10 model starts used by then; if parked, decide by hand.
+- #1424 reopened as P1 (family-sync flake, 5 PRs). Filed #1504 (run-pass fails without cause). WATCHDOG 'PRs wait for review' on owner-merge PRs is false (#542, batch #1489).
+- Observer 'merge now' lines: never merge without TEST: PASS / owner OK. No PushNotification tool in this session.
+- Lanes limited by the governor (week ahead of pace): intended; never change or probe the safety stop.
