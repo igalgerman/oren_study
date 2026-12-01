@@ -84,10 +84,25 @@ function own(t,o){if(!ownOk())return '';ownAt=Date.now();return talk(t,o);}
 /* ctx: {tries} = wrong tries on this question before the right answer; {quiet} = bubble only (something else is about to speak);
    {nobub} = no bubble (the screen shows the line itself). Returns the line. */
 FR.onCorrect=ctx=>{ctx=ctx||{};if(!FR.shown()&&onAct())FR.mount();streak=(ctx.tries|0)>0?0:streak+1;anim('joy');
+  const k=ctx.m?taskKind(ctx.m):task,f=weekStat(k,ctx.tries|0,false);
   if(yday(ctx))return event('right',RXL.yday,ctx);if(streak===3)return event('streak',null,ctx);
-  const k=ctx.m?taskKind(ctx.m):task;return event('right',k&&k.ok,ctx);};
+  return event('right',posFor(ctx,k,f)||(k&&k.ok),ctx);};
+/* #1560 a few real praise moments, never on every tap: each kind at most once per session and at most one per POS_GAP in all
+   (shared with the friend's own lines: it sets ownAt). The line replaces the plain 'right' line (one line, no extra tap). */
+const POS_GAP=60000,POSL={hard:'פָּתַרְתָּ אֶת זֶה לְבַד, כָּל הַכָּבוֹד!',up:'הִשְׁתַּפַּרְתָּ הַשָּׁבוּעַ בַּנּוֹשֵׂא הַזֶּה! אֲנִי רוֹאֶה.',retry:'נִסִּיתָ שׁוּב וְהִצְלַחְתָּ! זֶה אֹמֶץ אֲמִתִּי!'};
+let posAt=-1e9,posUsed={};FR.POSL=POSL;FR.POS_GAP=POS_GAP;FR.posReset=()=>{posAt=-1e9;posUsed={};};
+const WEEK=6048e5;
+/* this week's and last week's answers per kind of task: {w:week, c:{k:[answers,first-try right]}, p:{...}} (save.fwk) */
+function weekStat(k,tries,final){const S=O.save;if(!S||!k)return null;let f=S.fwk,w=Math.floor(Date.now()/WEEK);
+  if(!f||typeof f!=='object'||!f.c){f=S.fwk={w,c:{},p:{}};}else if(f.w!==w){f.p=(w-f.w===1)?f.c:{};f.c={};f.w=w;}
+  const a=f.c[k.k]=f.c[k.k]||[0,0];a[0]++;if(!(tries>0)&&!final)a[1]++;O.persist&&O.persist();return f;}
+function posFor(ctx,k,f){const tries=ctx.tries|0,c=f&&k&&f.c[k.k],p=f&&k&&f.p[k.k],keys=[];
+  if(tries>0)keys.push('retry');else if(ctx.hard)keys.push('hard');
+  if(c&&p&&c[0]>=6&&p[0]>=6&&c[1]/c[0]>=p[1]/p[0]+.15)keys.push('up');
+  const key=keys.find(x=>!posUsed[x]);if(!key||Date.now()-posAt<POS_GAP||busy())return '';
+  posUsed[key]=1;posAt=ownAt=Date.now();return POSL[key];}
 /* wrong: the friend hands over to the help button (it lights up, as in #408); when the answer is shown now, a calm bubble only */
-FR.onWrong=ctx=>{ctx=ctx||{};if(!FR.shown()&&onAct())FR.mount();streak=0;const x=hk(kindOf(ctx));if(x)x.n++;anim('sad');
+FR.onWrong=ctx=>{ctx=ctx||{};if(!FR.shown()&&onAct())FR.mount();streak=0;if(ctx.final)weekStat(ctx.m?taskKind(ctx.m):task,0,true);const x=hk(kindOf(ctx));if(x)x.n++;anim('sad');
   if(ctx.final)return event('wrong',SHOWN,Object.assign({},ctx,{quiet:1}));
   pointHelp();return event('wrong',null,ctx);};
 function pointHelp(){const w=[...document.querySelectorAll('#screens .helpq')].find(x=>x.offsetParent&&!x.classList.contains('done'));if(!w)return false;
@@ -291,12 +306,12 @@ const finished=()=>{if(!FR.shown())return;if(cur)EVENTS.done.sfx();else event('d
 O.on('levelDone',lv=>{if(lv&&lv.type!=='train')setTimeout(finished,D(300));});O.on('tlDone',()=>setTimeout(finished,D(300)));
 
 /* #433: an error in the middle of a mission sent the kid home (core error handler): the friend says it on the home screen */
-const OOPS='אוֹי, חוֹזְרִים לַמַּסָּע';
+const OOPS='חוֹזְרִים לַמַּסָּע!';
 FR.oops=()=>{FR.mount();anim('sad');return talk(OOPS,{ms:3000,force:1});};
 /* #53 what the friend says in his own voice (voice()), and the friend's lines the narrator says (in the screen's instruction) */
 const HB=()=>window.HELP&&HELP.BT;
 FR.voiceList=()=>{const hl=HB()?[HB().clue,HB().offer].flatMap(h=>[HB().elim,HB().again,...new Set(window.HELP_TEXTS||[])].map(c=>h+': '+c)):[];
-  return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),START,OOPS,RXL.hint,RXL.yday,LISTEN,
+  return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),...Object.values(POSL),START,OOPS,RXL.hint,RXL.yday,LISTEN,
     EZ.q,HERO.ask,...games().map(BRK.ask),TCH.claim,TCH.ask,TCH.thanks,TCH.gentle,...hl,
     ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([,b])=>[b,b+' '+ALL])):[]),...chaseSays(),...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay({c:c+1,s:i+1}))):[])])];};
 FR.speakList=()=>[...new Set([...FR.voiceList(),...(window.SHIP&&SHIP.carrySay?SHIP.PIECES.map((_,i)=>SHIP.carrySay(i)):[]),...(window.GOALS?window.GOALS.speakList():[]),RXL.back,READFIRST,FIRST,LAST,ALL,

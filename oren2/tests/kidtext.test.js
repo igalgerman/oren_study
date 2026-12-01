@@ -3,6 +3,7 @@
 //   nonikud  a Hebrew word (2+ letters) without nikud inside kid text
 //   one      the number 1 before a plural noun ("1 תַּפּוּחִים")
 //   vav      the vav "and" with shva before a letter with shva ("וְשְׁ..." must be "וּשְׁ...")
+//   tone     #1560 a negative / scolding word in kid text (BANNED below; list from the audit, rule in docs/kid-tone.md)
 //   gender   a feminine verb/address to the kid (the kid is a boy): "אַתְּ", "לַחֲצִי", "אַתָּה רוֹצָה"
 // A finding fails the suite unless it is in ALLOW (false positive, with the reason) or KNOWN (real, listed in the
 // findings issue, fixed there). A KNOWN entry that no longer shows up also fails, so the list stays short.
@@ -19,6 +20,9 @@ const words = t => t.match(/[א-ת][א-ת֑-ׇ]*/g) || [];
 const FEM = new Set(['לחצי', 'בחרי', 'גררי', 'הקשיבי', 'שמעי', 'מצאי', 'ספרי', 'נסי', 'קראי', 'כתבי', 'הסתכלי', 'בואי', 'געי', 'ציירי',
   'התאימי', 'הקישי', 'עני', 'שחקי', 'חשבי', 'זכרי', 'התחילי', 'המשיכי', 'תלחצי', 'תבחרי', 'תגררי', 'תמצאי', 'תספרי', 'תקראי', 'תכתבי',
   'שימי', 'קחי', 'תני', 'עשי', 'סדרי', 'צבעי', 'גלי', 'נגני', 'שירי', 'רקדי', 'קפצי', 'חפשי', 'אמרי', 'הראי', 'נחשי', 'פתרי', 'השלימי']);
+/* #1560 kid tone: words a kid line must not use (plain letters, matched on whole words; the list from the audit, docs/kid-tone.md) */
+const BANNED = ['לא נכון', 'טעית', 'טעיתם', 'נכשלת', 'נכשל', 'כישלון', 'אסור', 'מהר מדי', 'נגמר הזמן', 'הזמן של היום נגמר', 'הפסדת', 'הפסדנו', 'לא הצלחת', 'שגיאה', 'אוי', 'אוי לא'];
+const BANRE = BANNED.map(w => [w, new RegExp('(?<![א-ת])' + w.replace(/ /g, ' ') + '(?![א-ת])')]);
 /* the four rules on one kid text; returns [{rule, word, ctx}] */
 function check(raw, opts = {}) {
   const t = text(raw), out = [], ws = words(t);
@@ -28,6 +32,7 @@ function check(raw, opts = {}) {
   for (const m of t.matchAll(/(?:^|[^\d.,:/])1\s+([א-ת][א-ת֑-ׇ]*)/g)) { const w = m[1], s = strip(w);
     if (s.length >= 4 && (/ִים$|ִיּ?ִ?ים$/.test(w) || /וֹת$/.test(w) || (!NIK.test(w) && /(ים|ות)$/.test(s)))) out.push({ rule: 'one', word: '1 ' + w }); }
   for (const w of ws) { const m = w.match(/^\u05D5\u05B0[א-ת]([\u05B0\u05BC\u05C1\u05C2]*)/); if (m && m[1].includes('\u05B0')) out.push({ rule: 'vav', word: w }); }   // marks in either order
+  if (!opts.voice && NIK.test(t)) { const pl = strip(t); for (const [w, re] of BANRE) if (re.test(pl)) out.push({ rule: 'tone', word: w }); }   // parent text has no nikud: not checked
   for (let i = 0; i < ws.length; i++) { const w = ws[i], s = strip(w);
     if (w === 'אַתְּ' || FEM.has(s) && NIK.test(w) && /ִ?י$/.test(w)) out.push({ rule: 'gender', word: w });
     const nx = ws[i + 1] || '', femPast = /ְ[א-ת]ּ?ָה$/.test(nx), femNow = /(וֹ|ִי)[א-ת]ּ?ָה$/.test(nx);   // אָכְלָה / רוֹצָה, יְכוֹלָה
@@ -78,6 +83,7 @@ function sources() {
   ok(has('לַחֲצוּ עַל הכפתור', 'nonikud') && !has('לַחֲצוּ עַל הַכַּפְתּוֹר', 'nonikud') && !has('להורה: בלי ניקוד', 'nonikud') && !has('ניקוד: קמץ ופתח (אַ)', 'nonikud') && !has('באיזו אות מתחילה הַמִּלָּה', 'nonikud', { voice: true }), 'rule nonikud: a bare word in kid text, parent text skipped');
   ok(has('יֵשׁ 1 תַּפּוּחִים', 'one') && has('1 עֲשָׂרוֹת', 'one') && !has('יֵשׁ 1 תַּפּוּחַ', 'one') && !has('יֵשׁ 11 תַּפּוּחִים', 'one') && !has('1 חֲנוּת', 'one'), 'rule one: 1 + plural, not 11 / singular');
   ok(has('אֶחָד וְשְׁנַיִם', 'vav') && has('וְכְּלָבִים', 'vav') && has('וְכְ\u05BCלָבִים', 'vav') && !has('אֶחָד וּשְׁנַיִם', 'vav') && !has('וְעַכְשָׁו', 'vav'), 'rule vav: וְ before shva');
+  ok(has('לֹא נָכוֹן, נַסֵּה שׁוּב', 'tone') && has('אוֹי, טָעִיתָ', 'tone') && has('הַזְּמַן שֶׁל הַיּוֹם נִגְמַר', 'tone') && !has('כִּמְעַט! בּוֹא נְנַסֶּה שׁוּב', 'tone') && !has('אֲנִי טָעִיתִי 😄', 'tone') && !has('לא נכון', 'tone'), 'rule tone: banned negative words in kid text (not the friend\'s own "טָעִיתִי", not a nikud-less parent line)');
   ok(has('לַחֲצִי עַל הַכּוֹכָב', 'gender') && has('אַתְּ גִּבּוֹרָה', 'gender') && has('אַתָּה רוֹצָה', 'gender') && has('הוּא אָכְלָה', 'gender') && has('הִיא אָכַל', 'gender') && has('הִצְלַחְתְּ', 'gender') && !has('הִצְלַחְתָּ', 'gender') && !has('הִיא אָכְלָה', 'gender') && !has('הוּא רָאָה', 'gender') && !has('לְחַץ עַל הַכּוֹכָב', 'gender') && !has('אַתָּה רוֹצֶה', 'gender') && !has('חֲצִי עוּגָה', 'gender'), 'rule gender: feminine address to the kid');
 
   /* 2. collect: source strings with nikud + generators in the page */
@@ -110,7 +116,7 @@ function sources() {
   const isKnown = new Set(KNOWN), rows = [...found].filter(([k]) => !ALLOW[k] && !isKnown.has(k));
   if (process.env.KIDTEXT_DUMP) fs.writeFileSync(process.env.KIDTEXT_DUMP, JSON.stringify([...found].map(([k, v]) => [k, v.src, v.ctx]), null, 1));
   const byRule = r => rows.filter(([k]) => k.startsWith(r + '|'));
-  for (const r of ['nonikud', 'one', 'vav', 'gender']) { const x = byRule(r);
+  for (const r of ['nonikud', 'one', 'vav', 'gender', 'tone']) { const x = byRule(r);
     ok(!x.length, `${r}: no new findings (${x.length})` + (x.length ? ' — ' + x.slice(0, 12).map(([k, v]) => `${k.split('|')[1]} [${v.src}: ${v.ctx}]`).join(' | ') : '')); }
   const stale = KNOWN.filter(k => !found.has(k)), deadAllow = Object.keys(ALLOW).filter(k => !found.has(k));
   ok(!stale.length && !deadAllow.length, 'every KNOWN / ALLOW entry still shows up (remove fixed ones) ' + stale.concat(deadAllow).join(' | '));
