@@ -1,4 +1,4 @@
-# Executor state (HANDOFF NOW 2026-12-01 03:04 from the orchestrator: no open task, no sub-agent or watcher running)
+# Executor state (HANDOFF NOW 2026-12-01 07:16: no open task, no sub-agent or watcher running)
 - Since the 18:17 handoff: inspector TASK 84 (#1444 wrong audio; reports/executor-84.md, comment posted) and 85 (log review on Opus, owner named; reports/executor-85.md) done. Owner approved the 85 list; issues #1450-#1457 filed (TASK 86 note). TASK 86 noted and acknowledged. Nothing else since.
 
 ## Rules in force
@@ -13,6 +13,7 @@
 - Owner replies: plain words, with the plan table; explain issue numbers; say they/them for unstated people.
 
 ## Open for me
+- 2026-12-01 07:16: restarted from handoff, did inspector TASK 1491 and 1512 (both reported; comments on #1491 and #1512; nothing changed or filed). Scratch scripts are throwaway.
 - Inspector TASK 1512 DONE (Sonnet): comment on #1512 about orchestrator token share; sent to inspector + orchestrator; nothing changed or filed.
 - Inspector TASK 1491 DONE 1 Dec ~07:15: night stop = governor night floor 0 (23:20-04:28), not pace; comment on #1491; sent to inspector + orchestrator; nothing changed or filed.
 - TASK 90 apply check 2026-12-01 03:04 (read-only, file hashes): 16/16 files match the proposed version, 0/16 still the old version; backups folder: True.
