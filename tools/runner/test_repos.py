@@ -306,6 +306,12 @@ with contextlib.redirect_stdout(io.StringIO()): BF.main(["--apply"])
 assert any("label create game" in c for c in _sh) and any("label create infra" in c for c in _sh), _sh
 assert any("issue edit 2" in c and "--add-label game" in c for c in _sh) and not any("issue edit 9" in c for c in _sh), _sh
 BF.r.sh = _s0
+# the script imports on its own in a fresh process (no other module put tools/ on sys.path first)
+_imp = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, 'tools/runner'); import backfill_route"], cwd=ROOT, capture_output=True, text=True)
+assert _imp.returncode == 0, _imp.stderr
+# a dotted folder (.github/) is kept: only a leading ./ is removed
+assert BF.decide(iss(8, ["pack"], "edit .github/workflows/x.yml"), (["oren2/"], [".github/"])) == "infra"
+assert BF.decide(iss(8, ["pack"], "edit ./oren2/x.js"), (["oren2/"], [".github/"])) == "game"
 print("ok #1375 backfill routes every issue or lists it; pack+game files -> GAME")
 # ---- #1122: until the cutover switch (route_to_game, default off) every issue, core too, starts in INFRA
 repos.ROUTE_GAME = False

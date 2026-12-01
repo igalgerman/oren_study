@@ -3,6 +3,8 @@
 Rule: `core` -> game. Otherwise the files the title/body name decide (path prefixes of the projects in projects.toml: a game project's -> game, an infra project's -> infra).
 Only game files -> game, only infra files -> infra; mixed or none = "cannot decide": listed, left unlabelled (they stay in INFRA until a human or the orchestrator labels them)."""
 import json, re, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # tools/ (projects.py), like dashboard.py
 import remote as r, repos
 import projects as P
 
@@ -19,7 +21,7 @@ def decide(issue, prefixes=None):
     if {"game", "infra"} & labels: return None
     if "core" in labels: return "game"
     game, infra = prefixes or _prefixes()
-    paths = {t.lstrip("./") for t in re.findall(r"[\w./-]+", f"{issue.get('title') or ''}\n{issue.get('body') or ''}")}
+    paths = {re.sub(r"^\./", "", t) for t in re.findall(r"[\w./-]+", f"{issue.get('title') or ''}\n{issue.get('body') or ''}")}
     g = any(p.startswith(pre) for p in paths for pre in game)
     i = any(p.startswith(pre) for p in paths for pre in infra)
     return "game" if g and not i else "infra" if i and not g else None
