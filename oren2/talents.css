@@ -28,6 +28,18 @@
 /* quiz */
 .tq{display:flex;flex-direction:column;align-items:center;gap:16px;width:min(880px,100%)}
 .tqc{max-width:100%;text-align:center}
+/* #1008 'What is hiding?': a small picture under shut pieces above the question; each right answer opens one piece (no button, not clickable) */
+.hid{position:relative;width:128px;height:96px;flex:none;pointer-events:none;background:#fff;box-shadow:0 0 0 3px var(--ink),0 4px 0 3px rgba(0,0,0,.2);overflow:hidden}
+.hid svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hid .hg{position:absolute;inset:0;display:grid;grid-template-columns:repeat(var(--c),1fr);grid-template-rows:repeat(var(--r),1fr);gap:0}
+.hid .hp{display:grid;place-items:center;font-style:normal;font-weight:900;font-size:22px;color:rgba(255,255,255,.85);background:linear-gradient(135deg,#8d7be0,#6a5acd);box-shadow:inset 0 0 0 2px var(--ink);transition:opacity .35s,transform .35s}
+.hid .hp.gone{opacity:0;transform:scale(.3) rotate(10deg)}
+.hid.whole{animation:hidwhole .6s ease-out}
+@keyframes hidwhole{0%{transform:scale(1)}40%{transform:scale(1.18)}100%{transform:scale(1)}}
+.hid.big{width:192px;height:144px;margin:10px auto 0}
+@media (max-width:500px){.hid{width:104px;height:78px}.hid .hp{font-size:18px}}
+@media (max-width:500px){.hid.big{width:156px;height:117px}}
+@media (prefers-reduced-motion:reduce){.hid .hp{transition:none}.hid.whole{animation:none}}
 .flashin{animation:flashin .35s ease-out}@keyframes flashin{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}
 .chb.tx{font-family:var(--read);font-size:28px;min-width:120px;height:auto;min-height:70px;padding:8px 18px;line-height:1.3}
 .chb.sw2{display:flex;gap:10px;align-items:center}
