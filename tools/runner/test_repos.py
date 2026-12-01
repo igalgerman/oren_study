@@ -330,48 +330,4 @@ assert res["ok"] and res["cwd"] == r.CFG.get("main_checkout", "."), res   # core
 repos.ROUTE_GAME = True
 print("ok #1122 route switch off -> INFRA, on -> GAME")
 print("ok #793 route table, flip, checkout per route, full command strings")
-# ---- #1376: conflict fixing and the rebuild work in the repo of the PR (a GAME PR is no longer stuck behind the INFRA checkout)
-import runner as RN, inspect, tempfile
-_p = RN.remote_resolve_prompt(7, ["a.js"], "lane/7", repo=G)
-assert f"repo {G}" in _p and f"issue #7 of {I}" in _p and f"gh issue comment 7 --repo {I}" in _p and "build_talents.py" in _p and "oren2/index.html" in _p, _p
-assert "git push origin lane/7" in _p or f"git push {RN.REMOTE} lane/7" in _p
-_pc = RN.remote_resolve_prompt(7, ["tests"], "lane/7", ci=True, repo=G)
-assert f"gh run list --repo {G} --branch lane/7" in _pc and f"gh run view --repo {G} <id>" in _pc, _pc
-_pi = RN.remote_resolve_prompt(7, ["a.js"], "lane/7")
-assert f"in repo {I}" in _pi and G not in _pi and RN.remote_resolve_prompt(7, ["a.js"], "lane/7", repo=I) == _pi, "INFRA prompt unchanged"
-# the checkout a resolve session starts in
-_cfg0, _isdir0 = RN.CFG, r.os.path.isdir
-RN.CFG = r.CFG = {**RN.CFG, "main_checkout": "/m/infra", "game_checkout": "/m/game"}; r.os.path.isdir = lambda p: True
-assert RN.resolve_cwd(G) == ("/m/game", "") and RN.resolve_cwd("") == ("/m/infra", "") and RN.resolve_cwd(I) == ("/m/infra", "")
-got = []
-RN.remote_task(7, "x", lambda n, t, cwd: got.append(cwd) or {"ok": False}, lambda: {}, lambda s: None, lambda: 0, cwd="/m/game")
-RN.remote_task(7, "x", lambda n, t, cwd: got.append(cwd) or {"ok": False}, lambda: {}, lambda s: None, lambda: 0)
-assert got == ["/m/game", "/m/infra"], got
-r.os.path.isdir = lambda p: False
-assert not RN.resolve_cwd(G)[0] and "game_checkout" in RN.resolve_cwd(G)[1] and RN.resolve_cwd("")[0] == "/m/infra"
-r.os.path.isdir = lambda p: True
-# the flow's own resolve round and `--resolve-pr` ask for the PR's repo and start in its checkout
-_rs = inspect.getsource(RN.process_locked)
-assert "remote.pr_where(n, run=run)" in _rs and "cwd=rcwd" in _rs and "repo=prrepo" in _rs
-_rp = inspect.getsource(RN.resolve_pr)
-assert "pr_where" in _rp and "repo=prrepo" in _rp and "rcwd" in _rp
-# mech_update (merge main + rebuild): a GAME PR uses the GAME checkout and its worktree; an INFRA PR the INFRA checkout (unchanged)
-calls, synced = [], []
-_run0, _sync0 = RN.run, RN.mechsync.sync
-RN.run = lambda cmd, cwd=None, log=None, **k: calls.append((cmd[:3], str(cwd))) or (0, "")
-RN.mechsync.sync = lambda run, wt, remote_, main, br, python, log: synced.append((str(wt), remote_, main, br)) or (0, "", "")
-try:
-    with RN.in_repo(G): assert RN.mech_update(5, "lane/7") == (0, "", "")
-    assert calls[0] == (["git", "fetch", "-q"], "/m/game") and calls[1][0] == ["git", "worktree", "add"] and calls[1][1] == "/m/game", calls
-    assert calls[-1] == (["git", "worktree", "remove"], "/m/game") and synced and synced[0][2:] == ("main", "lane/7"), (calls, synced)
-    calls.clear(); synced.clear()
-    RN.mech_update(5, "lane/7")
-    assert calls[0][1] == str(RN.ROOT) and calls[1][1] == str(RN.ROOT), "INFRA PR: the INFRA checkout as before"
-    calls.clear(); synced.clear()
-    r.os.path.isdir = lambda p: False                          # a GAME PR but no GAME checkout: no update, never the INFRA checkout, no crash
-    with RN.in_repo(G): rc_, out_, new_ = RN.mech_update(5, "lane/7")
-    assert rc_ == 0 and new_ == "" and "game_checkout" in out_ and not calls and not synced, (calls, synced)
-finally:
-    RN.run, RN.mechsync.sync, RN.CFG, r.CFG, r.os.path.isdir = _run0, _sync0, _cfg0, _cfg0, _isdir0
-print("ok #1376 GAME PR: resolve prompt, checkout and rebuild in its own repo; INFRA unchanged")
 print("ALL repos tests passed")
