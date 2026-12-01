@@ -52,7 +52,7 @@ learn 160                 # #634 path rounds are full length now: 122 s under fu
 unlock-desktop 60         # #403 first tap unlocks audio (Chrome policy mimicked) + blocked-audio hint: ~5 s
 unlock-tablet 60          # same on the Android tablet profile (Galaxy Tab S4, touch)
 oldsaves 60               # #432 opens the game on 20 old or damaged saves (4 browsers at once): start, home, world map: ~25 s
-simplicity-desktop 60     # #426 adds the rewards checks (no badges/hats/records, old-save hat refund) + 2 screenshots: ~10 s
+simplicity-desktop 60     # #1016 ambience checks (+9, one page, ~3 s); #426 adds the rewards checks (no badges/hats/records, old-save hat refund) + 2 screenshots: ~10 s
 simplicity-phone 60       # same file on the phone viewport: ~10 s
 feel-desktop 90           # batch #457: #393 hero-chases-the-Mixer strip, #427 calm / big celebration (2 s waits), #421 words lit; #1007 the right-answer pop (a real quiz, up to 8 questions x 2.8 s): ~55 s
 feel-phone 90             # same file on the phone viewport
