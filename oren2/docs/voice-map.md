@@ -71,6 +71,7 @@ For each sentence the queue picks ONE voice, in this order:
 | `health.js` | 106, 124, 132, 142 (parent message spoken from `/api/tts` on demand, #353), 151, 154, 159, 184 |
 | `help.js` | 43, 414, 433, 457, 458, 469, 474, 477, 510 |
 | `jump.js` | the rule line and fall / gold lines (#669) |
+| `invent.js` | the rule line, the one-more-part line and each part's silly word (#1020) |
 | `learn.js` | 472, 541 |
 | `lessoncard.js` | 29, 33 |
 | `music2.js` | 109, 120, 138, 156 |

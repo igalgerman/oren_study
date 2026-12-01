@@ -7,7 +7,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>{if(m.type()==='error'&&!/fonts|ERR_|Failed to load/.test(m.text()))errs.push('console: '+m.text());});
  await p.goto(L.URL);await L.noCoach(p);await sleep(500);
  await p.evaluate(()=>{const O=window.OREN,T=window.TAL;O.save.story.intro=1;T.S().prof={an:'cat',col:'#3a8fc4',love:'art'};window.TAL_arcade(()=>O.showMap());});await sleep(400);
- ok('arcade hall with 11 cabinets (runner #666, air hockey #668, pinball #667, chase, jump world #1002)',await p.locator('.cab').count()===11);ok('no tickets or prize shop',await p.locator('.prize,.tkbig').count()===0&&!/🎟|פְּרָסִים/.test(await p.textContent('#sTal')));await L.shot(p,{path:L.SHOTDIR+`/arc-${tag}-hall.png`,fullPage:true});
+ ok('arcade hall with 12 cabinets (runner #666, air hockey #668, pinball #667, chase, jump world #1002, invention machine #1020)',await p.locator('.cab').count()===12);ok('no tickets or prize shop',await p.locator('.prize,.tkbig').count()===0&&!/🎟|פְּרָסִים/.test(await p.textContent('#sTal')));await L.shot(p,{path:L.SHOTDIR+`/arc-${tag}-hall.png`,fullPage:true});
  const ids=['balloon','soccer','basket','swim','mole','frog','hockey','pinball','chase','runner'];
  for(const id of ids){const e0=errs.length;
    await p.evaluate(id=>window.__arc.start(id),id);await sleep(700);await L.shot(p,{path:L.SHOTDIR+`/arc-${tag}-${id}.png`});
@@ -75,5 +75,35 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('chase: click and Space both move the chaser',x1>x0+4,x0+' -> '+x1);await p.evaluate(()=>window.__arc.finish());await sleep(200);await p.evaluate(()=>{document.querySelector('#ov').hidden=true;});
  const ch=await p.evaluate(()=>{const a=window.__arc.state();a.lv={chase:999};const top=window.__arc.tune('chase');a.lv={};return {top,base:window.__arc.tune('chase')};});
  ok('chase: runner speed hard-capped (>=13000 ms) and calm base slower',ch.top.chT>=13000&&ch.base.chT>ch.top.chT&&ch.base.chGap>=.25,JSON.stringify(ch));
+ // #1020 invention machine: a cabinet in the hall; 8 big parts; 2-3 parts make a creature that moves, makes its sound and says its words; saved with a cap; no score
+ await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.TAL_arcade();});await sleep(300);
+ await p.locator('#sTal .cab',{hasText:'מְכוֹנַת הַהַמְצָאוֹת'}).click();await sleep(400);
+ await L.shot(p,{path:L.SHOTDIR+`/invent-${tag}-start.png`});
+ const iv0=await p.evaluate(()=>{const bs=[...document.querySelectorAll('.iv-part')];return {n:bs.length,small:bs.filter(b=>{const r=b.getBoundingClientRect();return r.width<44||r.height<44;}).length,svg:bs.every(b=>!!b.querySelector('svg')),labels:bs.every(b=>/[ְ-ׇ]/.test(b.getAttribute('aria-label')||'')),hint:document.querySelector('.iv-hint').textContent,score:!!document.querySelector('.iv .sc,.iv .tm,.iv .stars'),inv:!!window.__invent};});
+ ok('#1020 invention machine: 8 big picture parts (all >= 44 px, each with a nikud label), a rule line with nikud, no score or timer',iv0.n===8&&iv0.small===0&&iv0.svg&&iv0.labels&&/[ְ-ׇ]/.test(iv0.hint)&&!iv0.score&&iv0.inv,JSON.stringify(iv0));
+ await p.evaluate(()=>{const O=window.OREN;O.save.snd=1;window.__tones=0;window.__said=[];const t0=O.tone;O.tone=(...a)=>{window.__tones++;return t0(...a);};const s0=O.say;O.say=(t,...r)=>{window.__said.push(t);return s0(t,...r);};});
+ await p.locator('.iv-part').nth(0).click();await sleep(100);
+ ok('one part: nothing saved yet, it says its own word',await p.evaluate(()=>window.__invent.mine.length===1&&window.__invent.saved.length===0&&window.__said.length===1));
+ await p.locator('.iv-part').nth(1).click();await sleep(250);
+ const iv2=await p.evaluate(()=>({n:document.querySelectorAll('.iv-p').length,play:document.querySelector('.iv-stage').classList.contains('play'),anim:getComputedStyle(document.querySelector('.iv-p')).animationName,saved:window.__invent.saved.length,tones:window.__tones,eyes:document.querySelectorAll('.iv-p circle[fill="#fff"]').length}));
+ ok('two parts: the creature stacks (eyes on the top part), moves, plays a sound per part and is saved',iv2.n===2&&iv2.play&&iv2.anim!=='none'&&iv2.saved===1&&iv2.tones>=2&&iv2.eyes===2,JSON.stringify(iv2));
+ await sleep(1300);
+ ok('it says the silly word of each part (one clip per word, after the sounds)',await p.evaluate(()=>window.__said.length===3),await p.evaluate(()=>JSON.stringify(window.__said)));
+ await p.locator('.iv-part').nth(2).click();await sleep(250);await L.shot(p,{path:L.SHOTDIR+`/invent-${tag}-play.png`});
+ ok('three parts: a creature of 3, saved as a second creation',await p.evaluate(()=>document.querySelectorAll('.iv-p').length===3&&window.__invent.saved.length===2&&!document.querySelector('.iv-empty')));
+ await p.locator('.iv-part').nth(3).click();await sleep(100);
+ ok('a fourth part replaces the oldest (never more than 3), no wrong answer or score text',await p.evaluate(()=>window.__invent.mine.length===3&&!/טָעוּת|נְקֻדּוֹת|נִצַּחְתָּ/.test(document.querySelector('.iv').textContent)));
+ await sleep(1500);await p.locator('.iv-mini').first().click();await sleep(150);
+ ok('a saved creation is a small picture: tapping it brings it back and plays it',await p.evaluate(()=>{const m=document.querySelector('.iv-mini');return !!m&&window.__invent.mine.length>=2&&document.querySelector('.iv-stage').classList.contains('play');}));
+ await p.locator('.iv-clear').click();await sleep(100);
+ ok('start over clears the stage but keeps the saved ones',await p.evaluate(()=>window.__invent.mine.length===0&&document.querySelectorAll('.iv-p').length===0&&window.__invent.saved.length>=3&&document.querySelector('.iv-clear').hidden));
+ // the size cap: 20 different creations keep only the last MAX; a broken save is cleaned, not a crash
+ const cap=await p.evaluate(()=>{const I=window.__invent,ids=I.PARTS.map(x=>x.id);let k=0;for(let a=0;a<ids.length&&k<20;a++)for(let b=0;b<ids.length&&k<20;b++){if(a===b)continue;I.add(ids[a]);I.add(ids[b]);k++;}
+   const T=window.TAL;const big=T.S().inv.list.length;T.S().inv.list=[['ball'],['nope','star','ball','box','tri'],'x',null,['ring','drop']];window.TAL_invent();return {big,max:I.MAX,after:window.__invent.saved,}});
+ await sleep(200);
+ ok('#1020 saved creations are capped (last 8, at most 3 parts each); a broken save is cleaned, nothing crashes',cap.big<=cap.max&&JSON.stringify(cap.after)===JSON.stringify([['star','ball','box'],['ring','drop']])&&await p.locator('.iv-part').count()===8,JSON.stringify(cap));
+ await p.evaluate(()=>window.TAL_arcade());await sleep(300);await p.locator('#sTal .cab',{hasText:'מְכוֹנַת הַהַמְצָאוֹת'}).click();await sleep(300);
+ await p.evaluate(()=>document.querySelector('#btnBack').click());await sleep(400);
+ ok('#1020 back from the machine comes to the arcade hall',await p.locator('#sTal .cab').count()===12);
  await p.evaluate(()=>window.OREN.showMap());await sleep(300);
  ok('no JS errors',!errs.length,errs.slice(0,5).join(' | '));await b.close();L.finish('arcade-'+L.variant,res);})();
