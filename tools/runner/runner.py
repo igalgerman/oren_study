@@ -1466,7 +1466,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False):
     base = (f"You are an unattended worker for GitHub issue #{n} in repo {REPO} (lane: {lane}). If its title starts with 'Batch:', follow "
             f"its 'How to work' section: independent members (different files) may go to sub-agents (Agent tool); you integrate, test once "
             f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. Read CLAUDE.md and FLOW.md, then the issue "
-            f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Implement ONLY what the issue asks. Use the mattpocock-skills:tdd skill (test first; if it cannot load, write the failing test first anyway). Write the PR body with the mattpocock-skills:pr shape (Summary, Evidence, Merge danger).\n"
+            f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Implement ONLY what the issue asks. Use the mattpocock-skills:tdd skill (test first; if it cannot load, write the failing test first anyway). A skill that fails to load is never silent: put the line `SKILL-LOAD-FAILED: <name>` in your comment (and still do the step by hand). Write the PR body with the mattpocock-skills:pr shape (Summary, Evidence, Merge danger).\n"
             f"{ACCEPT}\n" + owner_gate(n) + SPEC + REPORT)
     if bug:
         base += "This is a BUG: follow docs/agents/skills/diagnosing-bugs.md, then tdd: reproduce it with a failing test, then fix it; say the root cause in the PR body.\n"
@@ -2643,7 +2643,7 @@ def worker_prompt(n, lane, review_text=None, bug=False):
     base = (f"You are an unattended worker for GitHub issue #{n} in repo {REPO} (lane: {lane}). If its title starts with 'Batch:', follow "
             f"its 'How to work' section: independent members (different files) may go to sub-agents (Agent tool); you integrate, test once "
             f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. Read CLAUDE.md and FLOW.md, then the issue "
-            f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Work only inside this worktree (your cwd). Implement ONLY what the issue asks. Use the mattpocock-skills:tdd skill (test first).\n"
+            f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Work only inside this worktree (your cwd). Implement ONLY what the issue asks. Use the mattpocock-skills:tdd skill (test first). A skill that fails to load is never silent: put the line `SKILL-LOAD-FAILED: <name>` in your comment (and still do the step by hand).\n"
             f"{ACCEPT}\n" + owner_gate(n) + SPEC + REPORT)
     if lane == "review":
         return base + (f"This is a read-only review issue: change NO files, make no commits, open no PR. Post your report as ONE issue comment "
@@ -2701,7 +2701,7 @@ def remote_review_prompt(n, pr, round1="", plan=None):
             f"make no commits, push nothing, open nothing. Read CLAUDE.md, FLOW.md, the issue with its comments (`python3 tools/runner/view.py issue {n}` (trusted authors only)) "
             f"and the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files). Check: correctness vs the issue, simplicity (one main action "
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mattpocock-skills:code-review skill; if it cannot load, review the same way yourself "
-            f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Then post ONE comment on the PR (`gh pr comment {pr} --repo {cur_repo()} --body-file <file>`, "
+            f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment, with the line `SKILL-LOAD-FAILED: code-review`. Then post ONE comment on the PR (`gh pr comment {pr} --repo {cur_repo()} --body-file <file>`, "
             "file in your scratch dir). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
             + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
             + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else ""))
@@ -2718,7 +2718,7 @@ def api_review_prompt(n, pr, round1="", plan=None):
             f"post nothing (the runner posts your comment). Read CLAUDE.md, FLOW.md, the issue with its comments (`python3 tools/runner/view.py issue {n}` (trusted authors only)) "
             f"and the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files). Check: correctness vs the issue, simplicity (one main action "
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mattpocock-skills:code-review skill; if it cannot load, review the same way yourself "
-            "(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Your final message IS the one PR comment: put the verdict on its own line starting with VERDICT: (no backticks). "
+            "(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment, with the line `SKILL-LOAD-FAILED: code-review`. Your final message IS the one PR comment: put the verdict on its own line starting with VERDICT: (no backticks). "
             + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
             + (" " + LIGHT_REVIEW if (plan or {}).get("light") else "") + (" " + NO_POLISH if (plan or {}).get("polish") else ""))
 
