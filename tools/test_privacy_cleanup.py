@@ -10,6 +10,7 @@ os.environ["OREN_HOME"] = str(T / "home"); os.environ["PRIVATE_NAMES"] = "Zorvak
 sys.path.insert(0, str(ROOT / "tools")); sys.path.insert(0, str(ROOT / "tools" / "runner"))
 sys.argv.append("--dry-run")
 import privacy_cleanup as P
+REAL_GATE = P.GATE
 
 NAME, NUMS = "Zorvak", ["98765", "4417", "123456"]
 PLAY = {"first_comment": 7237624010, "issues": {670: "all", 734: "all", 205: "comments"}}
@@ -115,6 +116,22 @@ import io, contextlib
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf): P.main(["--apply"])
 ok("3: message says waiting for owner", "waiting for owner" in buf.getvalue())
+
+
+# ---------- #1381: a real yes opens the gate; "no", a bare reaction, no answer do not (zero write calls) ----------
+import subprocess, types
+_run = subprocess.run
+def with_gate_output(rc, out):
+    subprocess.run = lambda *a, **k: types.SimpleNamespace(returncode=rc, stdout=out) if "gate" in a[0] else _run(*a, **k)
+for label, rc_, out in (("answer 'no'", 0, "OPEN: 2. לא\n"), ("answer 'no' (en)", 0, "OPEN: no\n"), ("bare reaction", 0, "OPEN: reaction +1\n"),
+                        ("yes and no", 0, "OPEN: 1. כן | 2. לא\n"), ("no answer", 1, "CLOSED: no owner_q answer for #787\n")):
+    gh, asks = setup(); P.GATE = REAL_GATE; with_gate_output(rc_, out)
+    try: rc = P.main(["--apply"])
+    finally: subprocess.run = _run
+    ok(f"1381: {label} -> exit 3, zero write calls", rc == 3 and not gh.writes, f"rc={rc} writes={gh.writes}")
+gh, asks = setup(); P.GATE = REAL_GATE; with_gate_output(0, "OPEN: 1. כן, לנקות (מומלץ)\n")
+try: ok("1381: a real yes opens the gate", P.GATE() is True)
+finally: subprocess.run = _run
 
 # ---------- 3 + 4: open gate performs the plan; second apply is idempotent; changed item skipped ----------
 P.GATE = lambda: True

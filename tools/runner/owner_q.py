@@ -177,6 +177,20 @@ def gate(n, issue_comments, question_comments):
         out += [f"reaction {g.get('content', '')}" for g in c.get("reactionGroups") or [] if trust.OWNER in {u.get('login') for u in (g.get('users') or {}).get('nodes') or []}]   # #800: owner login only
     return out
 
+YES_RE = re.compile(r"^\s*(1(\W|$)|כן|yes\b)", re.I)
+NO_RE = re.compile(r"^\s*(2(\W|$)|לא|no\b)", re.I)
+
+def yes_in(out):
+    """Pure (#1381): True only for the `gate` output `OPEN: <answers>` where an answer is a yes and none is a no. A bare reaction is not a yes."""
+    if not (out or "").startswith("OPEN: "): return False
+    ans = [a.strip() for a in out[6:].splitlines()[0].split(" | ")]
+    return any(YES_RE.match(a) for a in ans) and not any(NO_RE.match(a) for a in ans)
+
+def yes_gate(n):
+    """#1381: the one gate for irreversible owner-approved tools (move_to_data, privacy_cleanup): open only on a real yes for issue n, not on any answer."""
+    r = subprocess.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{n}"], capture_output=True, text=True)
+    return r.returncode == 0 and yes_in(r.stdout)
+
 def merge_state(n, issue_comments, question_comments):
     """Pure (#636): the owner gate as the merge sees it -> 'none' (no owner question about #n: not owner-gated), 'open', 'closed',
     or 'error' (unreadable: the caller refuses). #739: only a question marked `--gates n` counts; a plain worker question (access, how-to) does not. Its own reviewer's PURPLE question (window review-<n>) is no merge gate:
