@@ -43,11 +43,13 @@ ITEMS = [
     ("fork PR workflows approval",  "actions/permissions/fork-pr-contributor-approval", lambda d: (d or {}).get("approval_policy") or "none", "all_external_contributors"),
 ]
 
-def read(repo):
-    """{name: value or None(unreadable)} for one repo."""
+def read(repo, items=None, no_rule_is_data=False):
+    """{name: value or None(unreadable)} for one repo. no_rule_is_data (INFRA mode): an HTTP 404 on the branch rule means 'no rule yet' = {} (a gap), not unreadable."""
     cache, out = {}, {}
-    for name, path, fn, _ in ITEMS:
-        if path not in cache: cache[path] = _j(RUN(f"repos/{repo}" + (f"/{path}" if path else "")))
+    for name, path, fn, _ in (items or ITEMS):
+        if path not in cache:
+            rc, o = RUN(f"repos/{repo}" + (f"/{path}" if path else ""))
+            cache[path] = {} if (no_rule_is_data and rc and path.endswith("protection") and "HTTP 404" in o) else _j((rc, o))
         d = cache[path]
         if d is None and path == "interaction-limits": d = {}      # an empty answer means no limit set
         try: out[name] = None if d is None else fn(d)
@@ -106,12 +108,63 @@ def apply(game=GAME, ask=input, out=print):
     out(f"applied with {fails} failure(s); run --check to verify")
     return 1 if fails else 0
 
+# ---- #1633: INFRA target (the fresh public `sw-factory`, plan section 4b) and the old-repo archive check. Read-only: GET calls only.
+REQUIRED_LABELS = ["core", "pack", "review", "game", "spec", "manual", "canary", "express", "blocked", "needs-orchestrator", "needs-triage", "needs-info",
+                   "ready-for-agent", "ready-for-human", "wontfix", "P0", "P1", "P2", "P3", "tier-2", "tier-3", "no-automerge", "owner-merge",
+                   "model:sonnet", "model:opus"]       # `in-progress` is not listed: the runner sets it itself
+INFRA_ITEMS = [(("issues on" if n == "issues off" else n), p, (lambda d: d.get("has_issues") is True) if n == "issues off" else f, w) for n, p, f, w in ITEMS]
+
+def _commit_email_ok(repo):
+    """e-mail privacy proof without a secret: the newest commit's author and committer e-mail is a GitHub noreply address. None = unreadable (empty repo too)."""
+    d = _j(RUN(f"repos/{repo}/commits?per_page=1"))
+    try: c = d[0]["commit"]; mails = [c["author"]["email"], c["committer"]["email"]]
+    except Exception: return None
+    return all(str(m).lower().endswith("@users.noreply.github.com") for m in mails)
+
+def _labels_missing(repo):
+    d = _j(RUN(f"repos/{repo}/labels?per_page=100"))
+    if not isinstance(d, list): return None
+    have = {x.get("name") for x in d if isinstance(x, dict)}
+    return [l for l in REQUIRED_LABELS if l not in have]
+
+def check_infra(repo, out=print):
+    """Prints OK / MISSING / UNREADABLE per item for the INFRA target repo; the MISSING lines are the owner-ready list. Exit 1 on any gap."""
+    vals = read(repo, INFRA_ITEMS, no_rule_is_data=True)
+    rows = [(n, vals.get(n), w, _s(vals.get(n)), _s(w)) for n, _, _, w in INFRA_ITEMS]
+    rows.append(("e-mail privacy", _commit_email_ok(repo), True, "", "noreply e-mail on the newest commit"))
+    lm = _labels_missing(repo)
+    rows.append(("labels present", None if lm is None else not lm, True, "" if not lm else "missing: " + ", ".join(lm), "all labels"))
+    bad = 0
+    for name, v, want, have, wanted in rows:
+        if v is None: st, bad = "UNREADABLE", bad + 1
+        elif v != want: st, bad = "MISSING", bad + 1
+        else: st = "OK"
+        out(f"{st:10} {name}: have={have or _s(v)} want={wanted}")
+    out(f"{bad} item(s) missing in {repo}: apply them (owner script, #1486), then run again" if bad else f"{repo} settings are complete")
+    return 1 if bad else 0
+
+def check_archive(old, out=print):
+    """The OLD repo must be archived, private, and no workflow can run (T5 uses this). Read-only."""
+    r = _j(RUN(f"repos/{old}")); a = _j(RUN(f"repos/{old}/actions/permissions"))
+    rows = [("archived", None if r is None else r.get("archived") is True), ("private", None if r is None else r.get("private") is True),
+            ("no workflow can run (actions off)", None if a is None else a.get("enabled") is False)]
+    bad = 0
+    for name, v in rows:
+        st = "UNREADABLE" if v is None else "OK" if v else "MISSING"
+        bad += st != "OK"; out(f"{st:10} {name}: {old}")
+    out(f"{bad} archive item(s) missing" if bad else f"{old} is a frozen private archive")
+    return 1 if bad else 0
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--check", action="store_true"); g.add_argument("--apply", action="store_true")
+    g.add_argument("--check-infra", metavar="REPO", help="#1633: settings of the INFRA target repo (read-only)")
+    g.add_argument("--check-archive", metavar="OLD_REPO", help="#1633: the old repo is archived + private + no workflow can run (read-only)")
     ap.add_argument("--game-repo", default=GAME); ap.add_argument("--infra-repo", default=INFRA)
     a = ap.parse_args(argv)
+    if a.check_infra: return check_infra(a.check_infra)
+    if a.check_archive: return check_archive(a.check_archive)
     return check(a.game_repo, a.infra_repo) if a.check else apply(a.game_repo)
 
 if __name__ == "__main__":
