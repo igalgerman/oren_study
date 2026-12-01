@@ -544,7 +544,7 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .pbld{flex-direction:row;flex-wrap:wrap;align-items:center}.pbn{flex:1;text-align:start;background:none;border:0;font:inherit;font-weight:800;font-size:16px;color:inherit;cursor:pointer;min-height:44px;padding:0}
 .pbn:disabled{cursor:default;opacity:.55}.pbld .pacts{display:none;width:100%}.pbld.open .pacts{display:flex}
 .prow .pmore{min-width:44px;min-height:36px;font-weight:900}.prow .practs{display:none;gap:6px;flex-wrap:wrap}.prow.open .practs{display:flex}.prow:has(.pmore){flex-wrap:wrap}
-.pbig{display:flex;gap:10px;flex-wrap:wrap}.pbig .bigbtn{font-size:20px;padding:10px 22px}
+.pbig{display:flex;flex-direction:column;align-items:flex-start;gap:14px}.pbig .bigbtn{font-size:20px;padding:10px 22px}
 .dnh{animation:pulse 1.6s infinite}
 
 /* G3 (#96): options in balanced rows, never 3+1 — four options on a phone are 2x2; letter tiles (read-bank2 tiles) use --c columns */
