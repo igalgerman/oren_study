@@ -1,4 +1,10 @@
 # Executor state (HANDOFF NOW 2026-12-01 07:16: no open task, no sub-agent or watcher running)
+## HANDOFF NOW 2026-12-01 19:58: no open task, no sub-agent or watcher running
+- 1 Dec: inspector TASKS 1337 (old week watcher retired), 1568, 1567, 1512, 1332 all DONE and reported. Queue log is current.
+- 1568: 1564->1582, 1558->1583, 1559->1584; private backup ~/.oren/deleted_issues_1568/; reports/executor-1568.md. The name is still widely elsewhere on the public repo (reported, changed nothing; never post this on GitHub).
+- 1567: owner runs C:\work\Oren_study\set-log-read-key.ps1 (never run it).
+- 1332: reports/executor-1332-usage-review.md (credit lane fix waits on #1577). 1512: reports/executor-1512-orchestrator-usage.md.
+- Waiting on the owner (told): revoke/delete the key-looking FILE NAME in C:\work\Oren_study (never open or print it); run the key script.
 - Since the 18:17 handoff: inspector TASK 84 (#1444 wrong audio; reports/executor-84.md, comment posted) and 85 (log review on Opus, owner named; reports/executor-85.md) done. Owner approved the 85 list; issues #1450-#1457 filed (TASK 86 note). TASK 86 noted and acknowledged. Nothing else since.
 
 ## Rules in force
@@ -13,8 +19,6 @@
 - Owner replies: plain words, with the plan table; explain issue numbers; say they/them for unstated people.
 
 ## Open for me
-- 1 Dec ~19:50: TASK 1568 DONE (1564->1582, 1558->1583, 1559->1584; reports/executor-1568.md; name also widely elsewhere on the public repo; a key-looking FILE NAME in C:workOren_study - told inspector). TASK 1567 DONE (C:workOren_studyset-log-read-key.ps1, never run it). TASK 1512 and 1332 DONE and reported. No open task.
-- Inspector TASK 1337 DONE 1 Dec 08:38: old week watcher stopped and deleted (daily pace control confirmed on); comment on #1337; told inspector + orchestrator. No open task.
 - 2026-12-01 07:16: restarted from handoff, did inspector TASK 1491 and 1512 (both reported; comments on #1491 and #1512; nothing changed or filed). Scratch scripts are throwaway.
 - Inspector TASK 1512 DONE (Sonnet): comment on #1512 about orchestrator token share; sent to inspector + orchestrator; nothing changed or filed.
 - Inspector TASK 1491 DONE 1 Dec ~07:15: night stop = governor night floor 0 (23:20-04:28), not pace; comment on #1491; sent to inspector + orchestrator; nothing changed or filed.
