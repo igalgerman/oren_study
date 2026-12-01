@@ -102,7 +102,7 @@ def prompt(n, pr, level, url, repo=None):
             "With Playwright (require('playwright'), chromium.launch()) in a real browser, at desktop 1366x768 AND phone 390x844: "
             "play the changed flows like the kid (6-7, taps, no reading) and like the parent. " + two +
             "Use a throwaway test family code, never a real family. Then the fixed regression tour of the core experience: first the scripted "
-            f"part, `node oren2/ci/tour.js {url}` (the same tour runs on production after deploy), then play it yourself:" + tour +
+            f"part, `node oren2/ci/tour.js {url}` (the same tour runs on production after deploy), then play it yourself:" + tour +   # game-tree-ok (#1378): prompt text for a session that starts in the GAME checkout
             "\nFit check (on the changed screens and the tour): " + "; ".join(FIT) + " (list the open PRs with "
             f"`gh pr list --repo {repo}` and look for one on the same screen). Fit issues are FAIL only for wrong behaviour; "
             "polish goes as a note to the rolling 'Polish backlog' issue of the lane. "

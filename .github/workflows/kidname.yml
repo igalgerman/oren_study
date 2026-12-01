@@ -24,10 +24,12 @@ jobs:
         with:
           python-version: '3.12'
       - name: Real name not in the game source
+        if: hashFiles('oren2/ci/kidname_check.py') != ''   # #1378: no game tree (INFRA after #797) = nothing to check
         env:
           KID_NAME: ${{ secrets.KID_NAME }}
         run: python3 oren2/ci/kidname_check.py
       - name: Sentence list of the real build = the recorded one
+        if: hashFiles('oren2/ci/kidname_check.py') != ''
         env:
           KID_NAME: ${{ secrets.KID_NAME }}
         run: python3 oren2/ci/kidname_gate.py

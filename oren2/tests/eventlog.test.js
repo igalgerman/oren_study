@@ -120,9 +120,16 @@ function fakeD1() {
     ok('#612 an older failure arriving later does not move it back', h3 === String(t0 + 60000), String(h3));
     D1.db.exec('DELETE FROM evlog'); }
   // ---------- part 2: the real page through the worker ----------
-  let FAIL = false, posts = 0;
+  let FAIL = false, posts = 0; const MODE = { fail: 0, hang: 0, slow: 0, shfail: 0 }, SEEN = {}, WIRE = [];   // #1602 per-request test modes: first `fail` posts 503, next `hang` posts hang, `slow` ms delay, `shfail` screenshot posts 503
   const srv = http.createServer(async (q, r) => { let b = []; q.on('data', c => b.push(c)); q.on('end', async () => {
-    if (q.url === '/api/log' && q.method === 'POST') { posts++; if (FAIL) { r.writeHead(503); return r.end('{}'); } }
+    if (q.url === '/api/log' && q.method === 'POST') { posts++; if (FAIL) { r.writeHead(503); return r.end('{}'); }
+      let j = null; try { j = JSON.parse(Buffer.concat(b).toString()); } catch (e) {}
+      if (j && j.sid && j.sid !== MODE.skip) { WIRE.push({ sid: j.sid, ev: (j.ev || []).length, sh: (j.sh || []).length, dup: j.dup || 0, len: Buffer.concat(b).length });
+        if (MODE.fail > 0) { MODE.fail--; r.writeHead(503); return r.end('{}'); }
+        if (MODE.hang > 0) { MODE.hang--; return; }
+        if (MODE.shfail > 0 && j.sh && j.sh.length) { MODE.shfail--; r.writeHead(503); return r.end('{}'); }
+        if (MODE.slow) await sleep(MODE.slow);
+        SEEN[j.sid] = (SEEN[j.sid] || 0) + 1; } }
     const body = b.length ? Buffer.concat(b) : undefined;
     const x = await m.default.fetch(new Request('http://localhost' + q.url, { method: q.method, headers: q.headers, body: q.method === 'GET' || q.method === 'HEAD' ? undefined : body }), env);
     const hd = {}; x.headers.forEach((v, k) => { hd[k] = v; }); r.writeHead(x.status, hd); r.end(Buffer.from(await x.arrayBuffer())); }); }).listen(0);
@@ -208,7 +215,7 @@ function fakeD1() {
       ok('#839 a built path -> one path event: domain, steps in order, each with a known source', r.n === 1 && r.dm === 'math' && r.cnt === r.len && r.ps.length === r.len && r.ps.every(x => SRCS.includes(x.split(':').pop())) && r.ps.some(x => /:(engine|random)$/.test(x)), JSON.stringify(r));
       ok('#839 a story opened from the list -> a mission begin with via stories-list', r.card && r.mis.length === 1 && /^story-/.test(r.mis[0][0]) && r.mis[0][1] === 'stories-list', JSON.stringify(r)); }
     await p.evaluate(() => { document.querySelectorAll('.tlock').forEach(e => e.remove()); document.body.classList.remove('tlocked'); window.TAL.S().set.lim.bedOff = window.OREN.today(); });   await p.evaluate(() => { const O = window.__oren4; O.playLevel(O.ALLLV[0]); }); await sleep(400); }
-  ok('session end on page hide', K('se').length === 1 && K('se')[0].dur >= 0);
+  ok('session end on page hide', K('se').length === 1 && K('se')[0].dur >= 0, '');
   ok('screen changes with time spent', K('scr').some(e => e.s === 'sPlay') && K('scr').every(e => typeof e.ms === 'number'), JSON.stringify(K('scr').slice(0, 3)));
   ok('answers carry the time to answer and the question id', K('ans').length === 3 && K('ans').every(e => e.ms >= 0 && e.q && e.m === q0.m), JSON.stringify(K('ans')));
   ok('every tap: screen + target id, no text', K('tap').length >= 3 && K('tap').every(e => e.s && e.tg && Object.keys(e).every(k => ['i', 't', 'k', 's', 'tg', 'm', 'x', 'sid'].includes(k))), JSON.stringify(K('tap').slice(0, 2)));
@@ -254,6 +261,97 @@ function fakeD1() {
     ok('#1450 hung send: busy is set while it hangs, then the timeout clears it and counts a failure', r.busy1 === 1 && r.busy2 === 0 && r.f1 === r.f0 + 1 && r.buf > 0, JSON.stringify(r));
     const n0 = posts; await p.evaluate(() => { window.OREN.evFlush('tick'); }); await sleep(600);
     ok('#1450 after a timeout the next batch is sent', posts > n0, String(posts - n0)); }
+  // #1602 a slow and a failing upload: a long session reaches the server whole, in order, with no gap; the counters match what the server saw
+  { const c2 = await b.newContext(L.VIEWPORT); await c2.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; window.__logTimeout = 400; window.__ssWait = 100; window.__logGap = 0; });
+    MODE.skip = await p.evaluate(() => window.OREN.evlog().sid); const p2 = await c2.newPage(); MODE.fail = 2; MODE.hang = 1; MODE.slow = 60;           // the session start fails twice (retried alone), then one send hangs past the timeout, then slow ok sends
+    await p2.goto(BASE + '/'); await p2.waitForFunction(() => window.OREN && window.OREN.family, null, { timeout: 20000 });
+    await p2.waitForFunction(() => window.OREN.evlog().ss === 1, null, { timeout: 15000 });
+    const sid = await p2.evaluate(() => window.OREN.evlog().sid);
+    for (let r = 0; r < 25; r++) { await p2.evaluate(r => { for (let k = 0; k < 40; k++) window.OREN.track('tap', { s: 'x', tg: '#r' + r + '_' + k }); window.OREN.evFlush('tick'); }, r); await sleep(120); }
+    for (let k = 0; k < 40 && (await p2.evaluate(() => window.OREN.evlog().buf)) > 0; k++) { await p2.evaluate(() => window.OREN.evFlush('tick')); await sleep(250); }
+    await sleep(700); const st = await p2.evaluate(() => ({ ...window.OREN.evlog(), n: window.OREN.evlog().n }));
+    const rw = (await (await fetch(BASE + '/api/log/raw?sid=' + sid + '&n=5000', H)).json()).ev.reverse();
+    const ids = rw.map(e => e.i), taps = rw.filter(e => e.k === 'tap').map(e => e.i);
+    ok('#1602 long session over a failing and a slow upload: every event arrives (no gap, none twice)', st.buf === 0 && JSON.stringify([...ids].sort((x, y) => x - y)) === JSON.stringify(Array.from({ length: st.n }, (_, k) => k + 1)) && taps.length === 1000, JSON.stringify({ n: st.n, got: ids.length, taps: taps.length, buf: st.buf, drop: st.drop }));
+    ok('#1602 the events arrive in order', taps.every((x, k) => !k || x > taps[k - 1]) && rw[0].k === 'ss', JSON.stringify(taps.slice(0, 5)));
+    const snd = rw.filter(e => e.k === 'snd').pop() || {};
+    ok('#1602 the counters match what happened: the 2 failed starts (5xx), the aborted send, and the ok sends the server saw', st.st.srv === 2 && st.st.abt === 1 && st.st.ok === SEEN[sid] && st.st.mxb > 0, JSON.stringify({ st: st.st, seen: SEEN[sid] }));
+    ok('#1602 the counters reach the server in the log itself (a snd event), with the failures counted', snd.srv === 2 && snd.abt === 1 && snd.ok > 0 && snd.mxb > 0 && snd.lst === 200, JSON.stringify(snd));
+    // the session start went alone, first, after the retries
+    const wire = WIRE.filter(w => w.sid === sid); const firstOk = rw[0];
+    ok('#1602 the session start is sent alone (one event in its request) and retried until it lands', wire[0].ev === 1 && wire[1].ev === 1 && wire[2].ev === 1 && firstOk.k === 'ss', JSON.stringify(wire.slice(0, 4)));
+    // session end carries the counters
+    await p2.evaluate(() => dispatchEvent(new Event('pagehide'))); await sleep(500);
+    const se = ((await (await fetch(BASE + '/api/log/raw?sid=' + sid + '&k=se&n=10', H)).json()).ev || [])[0] || {};
+    ok('#1602 the session-end event carries the send counters', se.k === 'se' && se.srv === 2 && se.abt === 1 && se.ok > 0 && 'bcn' in se && 'shd' in se, JSON.stringify(se));
+    // screenshots: own request, one at a time, after their event landed; one that fails twice is dropped and counted
+    MODE.slow = 0; const w0 = WIRE.length;
+    const r2 = await p2.evaluate(async () => { const O = window.OREN, S = window.SHOTS, J = 'data:image/jpeg;base64,' + btoa('x'.repeat(900)); O.track('help', { h: 'tip' }); const i1 = O.evBuf().pop().i; O.track('help', { h: 'tip2' }); const i2 = O.evBuf().pop().i;
+      S.back([{ i: i1, d: J }, { i: i2, d: J }]); return { i1, i2 }; });
+    MODE.shfail = 2; await p2.evaluate(() => window.OREN.evFlush('tick')); await sleep(900); await p2.evaluate(() => window.OREN.evFlush('tick')); await sleep(900); await p2.evaluate(() => window.OREN.evFlush('tick')); await sleep(900);
+    const ws = WIRE.slice(w0), st2 = await p2.evaluate(() => window.OREN.evlog().st);
+    ok('#1602 events never carry screenshots: a request has events or one screenshot, never both', ws.every(w => !(w.ev && w.sh)) && ws.every(w => w.sh <= 1) && ws.some(w => w.sh === 1), JSON.stringify(ws));
+    ok('#1602 the screenshots come after the events they belong to, one per request; one that fails twice is dropped and counted', ws.findIndex(w => w.ev) < ws.findIndex(w => w.sh) && st2.shd === 1 && st2.shs === 1, JSON.stringify({ ws, st2, r2 }));
+    await c2.close(); }
+  // #1602 the page-hide batch is a beacon that fits 64 KB and stays on the device; a reload delivers the stored events (the beacon's copies are not doubled) and the new page's first batch
+  { MODE.skip = null; const c3 = await b.newContext(L.VIEWPORT); await c3.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; window.__ssWait = 100; window.__logGap = 0; });
+    const p3 = await c3.newPage(); await p3.goto(BASE + '/'); await p3.waitForFunction(() => window.OREN && window.OREN.family && window.OREN.evlog().ss === 1, null, { timeout: 20000 });
+    const sid3 = await p3.evaluate(() => window.OREN.evlog().sid);
+    await p3.evaluate(() => { for (let k = 0; k < 150; k++) window.OREN.track('tap', { s: 'x', tg: '#h' + k + 'x'.repeat(100) }); });
+    const w1 = WIRE.length; MODE.fail = 0;
+    await p3.evaluate(() => { window.__bc = []; const o = navigator.sendBeacon.bind(navigator); navigator.sendBeacon = (u, d) => { window.__bc.push(d.size); return o(u, d); }; dispatchEvent(new Event('pagehide')); }); await sleep(700);
+    const bc = await p3.evaluate(() => window.__bc), kept = await p3.evaluate(() => window.OREN.evlog().kept);
+    ok('#1602 the page-hide beacon fits the 64 KB limit and its events stay on the device', bc.length === 1 && bc[0] < 64000 && kept >= 150, JSON.stringify({ bc, kept }));
+    const got1 = ((await (await fetch(BASE + '/api/log/raw?sid=' + sid3 + '&n=5000', H)).json()).ev || []).filter(e => e.k === 'tap').length;
+    // reload the same page (same storage): the stored events are sent again (dup:1) and the server keeps one copy; the new page's session start lands
+    await p3.reload(); await p3.waitForFunction(() => window.OREN && window.OREN.family && window.OREN.evlog().ss === 1, null, { timeout: 20000 });
+    await p3.waitForFunction(() => window.OREN.evlog().kept === 0 || window.OREN.evlog().buf < 5, null, { timeout: 8000 }); await sleep(800);
+    const sid4 = await p3.evaluate(() => window.OREN.evlog().sid);
+    const old = ((await (await fetch(BASE + '/api/log/raw?sid=' + sid3 + '&n=5000', H)).json()).ev || []), nw = ((await (await fetch(BASE + '/api/log/raw?sid=' + sid4 + '&n=5000', H)).json()).ev || []);
+    const tapsOld = old.filter(e => e.k === 'tap'), uniq = new Set(old.map(e => e.i));
+    ok('#1602 a reload delivers the stored events once (the beacon copies are not doubled) and the new page\'s own first batch', got1 > 0 && tapsOld.length === 150 && uniq.size === old.length && nw.some(e => e.k === 'ss'), JSON.stringify({ got1, old: old.length, uniq: uniq.size, taps: tapsOld.length, nw: nw.length, dups: old.map(e => e.i).filter((x, k, a) => a.indexOf(x) !== k).map(x => old.filter(e => e.i === x).map(e => e.k + '/' + (e.osid || 'own'))), wire: WIRE.slice(w1).map(w => [w.ev, w.dup]) }));
+    // a desktop browser logs too (this run is a desktop viewport, no touch): its session start says so; a page with no family id counts the missing send
+    ok('#1602 a desktop browser logs its session (the start event says desktop) ', nw.some(e => e.k === 'ss' && e.dev === 'desktop'), JSON.stringify(nw.filter(e => e.k === 'ss')));
+    const nf = await p3.evaluate(() => { const O = window.OREN; const was = window.__noFamily; return O.evlog().st.nof; });
+    ok('#1602 logging does not wait for the family save (a web page uses its fixed family id)', nf === 0, String(nf));
+    // a tablet (touch) browser logs its session too, and a page that cannot send at all (no family id, like the Claude artifact) counts the missing send instead of staying silent
+    { const c5 = await b.newContext({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' }); await c5.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; });
+      const p5 = await c5.newPage(); await p5.goto(BASE + '/'); await p5.waitForFunction(() => window.OREN && window.OREN.family && window.OREN.evlog().ss === 1, null, { timeout: 20000 }); const s5 = await p5.evaluate(() => window.OREN.evlog().sid); await sleep(300);
+      const t5 = ((await (await fetch(BASE + '/api/log/raw?sid=' + s5 + '&k=ss', H)).json()).ev || [])[0] || {};
+      ok('#1602 a tablet logs its session too (session start lands, device tablet)', t5.k === 'ss' && t5.dev === 'tablet', JSON.stringify(t5));
+      ok('#1602 the device field separates a touch computer from a tablet: an Android tablet is not a touch computer (tpc 0)', t5.k === 'ss' && t5.dev === 'tablet' && t5.tpc === 0, JSON.stringify(t5));
+      // a touch computer (Windows laptop with a touch screen): touch, but tpc 1
+      const c9 = await b.newContext({ viewport: { width: 1366, height: 768 }, screen: { width: 1366, height: 768 }, hasTouch: true, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' }); await c9.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; });
+      const p9 = await c9.newPage(); await p9.goto(BASE + '/'); await p9.waitForFunction(() => window.OREN && window.OREN.family && window.OREN.evlog().ss === 1, null, { timeout: 20000 }); const s9 = await p9.evaluate(() => window.OREN.evlog().sid); await sleep(300);
+      const t9 = ((await (await fetch(BASE + '/api/log/raw?sid=' + s9 + '&k=ss', H)).json()).ev || [])[0] || {};
+      ok('#1602 the device field separates a touch computer from a tablet: a touch Windows computer says tpc 1', t9.k === 'ss' && t9.tpc === 1, JSON.stringify(t9));
+      await c9.close();
+      const c6 = await b.newContext(L.VIEWPORT); await c6.addInitScript(() => { window.__fast = true; window.__noFamily = true; window.TAL_noHome = true; window.__ssWait = 100; });
+      const p6 = await c6.newPage(); await p6.goto(BASE + '/'); await p6.waitForFunction(() => window.OREN, null, { timeout: 20000 }); await sleep(1200);
+      const e6 = await p6.evaluate(() => window.OREN.evlog());
+      ok('#1602 a page that cannot send (no family id) counts the missing send, not silent', e6.st.nof === 1 && e6.ss === 0 && e6.buf >= 1, JSON.stringify(e6));
+      await c5.close(); await c6.close(); }
+    // #1602 the stored state of an affected browser (a full store of old events, the page before never sent): the new page's start and the old events still land, and the failed page's counts go first
+    { const c7 = await b.newContext(L.VIEWPORT); await c7.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; window.__ssWait = 100; window.__logGap = 0;
+        if (!localStorage.getItem('seeded')) { localStorage.setItem('seeded', '1'); const T = Date.now(); localStorage.setItem('oren4-ev', JSON.stringify({ sid: 'oldsess001', ev: Array.from({ length: 600 }, (_, k) => ({ i: k + 1, t: T - 9e5 + k, k: 'tap', s: 'x', tg: '#o' + k })) }));
+          localStorage.setItem('oren4-evst', JSON.stringify({ sid: 'oldsess001', st: { ok: 0, cli: 0, srv: 0, abt: 7, net: 3, mxb: 99, szb: 99, lst: 0, shs: 0, shd: 2, bcn: 0, nof: 0 } })); } });
+      const p7 = await c7.newPage(); await p7.goto(BASE + '/'); await p7.waitForFunction(() => window.OREN && window.OREN.evlog().ss === 1, null, { timeout: 20000 }); const s7 = await p7.evaluate(() => window.OREN.evlog().sid);
+      for (let k = 0; k < 20 && (await p7.evaluate(() => window.OREN.evlog().buf)) > 5; k++) { await p7.evaluate(() => window.OREN.evFlush('tick')); await sleep(300); } await sleep(500);
+      const n7 = ((await (await fetch(BASE + '/api/log/raw?sid=' + s7 + '&n=5000', H)).json()).ev || []), o7 = ((await (await fetch(BASE + '/api/log/raw?sid=oldsess001&n=5000', H)).json()).ev || []);
+      const prv = n7.concat(o7).find(e => e.k === 'prv') || {}, ss7 = n7.find(e => e.k === 'ss');
+      ok('#1602 a full store: the new page\'s session start lands first, the failed page\'s counts with it, and the stored old events arrive', !!ss7 && prv.abt === 7 && prv.net === 3 && prv.shd === 2 && o7.filter(e => e.k === 'tap').length >= 590, JSON.stringify({ prv, ss: !!ss7, old: o7.length }));
+      ok('#1602 a non-touch desktop is neither a tablet nor a touch computer (dev desktop, tpc 0)', ss7 && ss7.tpc === 0 && ss7.dev === 'desktop', JSON.stringify(ss7));
+      await c7.close(); }
+    // #1602 a copy on another address (the Claude artifact) logs to the family site with an absolute address (the worker answers the preflight)
+    { const c8 = await b.newContext(L.VIEWPORT); await c8.addInitScript(() => { window.__fast = true; window.TAL_noHome = true; window.__ssWait = 100; });
+      const seen8 = []; await c8.route('https://claude.ai/**', async r => { const x = await fetch(BASE + '/'); await r.fulfill({ status: 200, contentType: 'text/html', body: await x.text() }); });
+      await c8.route('https://oren-game.pages.dev/**', async r => { const q = r.request(); seen8.push(q.method() + ' ' + new URL(q.url()).pathname); if (q.method() === 'OPTIONS') { const x = await fetch(BASE + '/api/log', { method: 'OPTIONS' }); const h = {}; x.headers.forEach((v, k) => { h[k] = v; }); return r.fulfill({ status: x.status, headers: h }); }
+        const x = await fetch(BASE + new URL(q.url()).pathname, { method: q.method(), body: q.postData() || undefined, headers: { 'content-type': 'application/json' } }); const h = {}; x.headers.forEach((v, k) => { h[k] = v; }); await r.fulfill({ status: x.status, headers: h, body: Buffer.from(await x.arrayBuffer()) }); });
+      const p8 = await c8.newPage(); await p8.goto('https://claude.ai/x'); await p8.waitForFunction(() => window.OREN && window.OREN.evlog().ss === 1, null, { timeout: 20000 });
+      const o8 = await fetch(BASE + '/api/log', { method: 'OPTIONS' });
+      ok('#1602 an artifact copy logs its session start to the family site (absolute address, CORS allowed)', seen8.includes('POST /api/log') && o8.status === 204 && o8.headers.get('access-control-allow-origin') === '*', JSON.stringify(seen8.slice(0, 4)));
+      await c8.close(); }
+    await c3.close(); }
   // parent play (sandbox) is not logged
   { const st = await p.evaluate(() => { const O = window.OREN; const n = O.evlog().drop; O.parentPlay(true); O.track('tap', { s: 'x', tg: '#d' }); const r = O.evlog().drop === n + 0; O.parentPlay(false); return r; });
     ok('parent sandbox is not logged', st); }

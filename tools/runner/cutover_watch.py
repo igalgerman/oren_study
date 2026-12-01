@@ -15,7 +15,7 @@ Nine items, each a pure function over what it reads (status ok / pending / FAIL 
 `unknown` = a reader failed (rate limit): never a failure and never a pass, the day cannot finish while an item is unknown.
 Clock: .runs/cutover_watch.json {start, restarts, failing, done}. It starts at the flip (deploy_flip.py calls start; `start` by hand too)
 and stops at the way back (`--back`). Any FAIL restarts the 24 hours (start = now, held while it still fails) and sends ONE alarm
-for each newly failing item (tell + Telegram, one Hebrew line); recovery is quiet; 24 hours green = ONE message and the clock stops.
+for each newly failing item (tell + owner push, one Hebrew line); recovery is quiet; 24 hours green = ONE message and the clock stops.
   python3 tools/runner/cutover_watch.py            the check by hand: prints every item, changes nothing (exit 1 if an item fails)
   python3 tools/runner/cutover_watch.py tick       one watchdog step (hourly): checks, restarts, alarms
   python3 tools/runner/cutover_watch.py start|stop [epoch|YYYY-MM-DDTHH:MM:SSZ]
@@ -230,7 +230,7 @@ def tick(tell=print, log=print, now=None, send=None, check=None):
     _save(st)
     for x in texts:
         tell("ALARM (24h watch): " + x)
-        try: (send or __import__("telegram").send)(x)
+        try: (send or __import__("owner_push").send)(x)
         except Exception: pass
     return texts
 

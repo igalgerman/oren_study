@@ -1,0 +1,31 @@
+---
+name: play-review
+description: On-demand review of the play log for today (default), one day or a range; writes the full report privately, files bugs and improvements as issues, gives the owner a short summary. Use when the owner asks for a play review (via the inspector, run by the executor, Opus medium).
+---
+# Play review (#1595)
+
+The owner tells the inspector; the inspector sends it to the executor (Opus, medium). Argument: none = today, `YYYY-MM-DD`, or `YYYY-MM-DD..YYYY-MM-DD`.
+
+**Play data never goes to GitHub.** The play log, play numbers, the kid's answers or words, session recordings and per-day summaries are written ONLY to the private data folder of `tools/playlog.py` (its `HOME`, normally `~/.oren/`), never to an issue, PR, comment, label, commit or file in this repo. Never write the kid's name. A finding posted to GitHub is a conclusion about the game ('make mission X easier'), with no raw numbers, answers, minutes per day or quoted words. CI: `tools/test_no_playdata_to_github.py`.
+
+No second pipeline: reuse `tools/playlog.py` for the data and the daily retro / observer outputs (`docs/agents/skills/retro.md`, `.runs/ai_observer.last`, the `Daily retro <date>` issues) for context.
+
+## Steps
+1. Get the data per day: `python3 tools/playlog.py day <date>` (it saves the events under `<HOME>/playlog/<date>.json`; add `--all` only to look at automated sessions). Read the saved file for detail.
+2. Read the previous review in `<HOME>/play-review/` (latest file) for the comparison.
+3. Write the full report to `<HOME>/play-review/<from>[_<to>].md` (private, outside the repo). Sections:
+   - **Sessions and flow**: sessions, paths, where the kid went next, how a session ended.
+   - **What went well** and **what went badly**.
+   - **Repetition**: missions or screens repeated, and whether it was wanted.
+   - **New features** used or not.
+   - **Bugs**: each with the screen and the likely cause.
+   - **Ranked improvements**: most valuable first, each tied to evidence.
+   - **Comparison with the last review**: better / worse / same, per section.
+   - **Log quality**: which questions the log could NOT answer, and which events are missing. Each real gap becomes a task (a new event or field), not a note.
+4. File the bugs, improvements and log gaps as issues. For each: **duplicate check first** (open and closed): `gh issue list -R igalgerman/oren_study --state all --limit 200 --json number,title,state,labels`; already there = comment on it or reopen it, do not file again. Overlap with an open issue = `Blocked by: #n`. File with `python3 tools/file.py issue --title ... --body ... --path oren2/...`. Every issue has an `## Acceptance` list and a P-level, and states a conclusion only (CLAUDE.md, Estimates and Privacy rules).
+5. Give the owner a **short summary** in plain Hebrew (a few lines, no numbers, no kid words) plus the list of issues filed or commented (#n and title). Send it via `hc send inspector '<summary>'`; cloud session without `hc`: say so in the RESULT line.
+
+## Never
+- Post the report or any number from it to GitHub.
+- File without the duplicate check.
+- Add a pipeline of your own: if a tool is missing, file an issue for it.

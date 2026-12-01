@@ -2,7 +2,7 @@
 - line(): 'GitHub 35% slow' for the governor line (panel + dashboard + console).
 - Events, one message each, no flapping: a level ENTERED (slow / critical) = one owner push; going back to normal needs
   RECOVER_PCT (hysteresis), a bounce between slow and critical re-pushes only when it goes DOWN to critical. A STALL (critical for
-  STALL_MIN minutes) = one push; its end is logged (minutes lost). Telegram only; never GitHub text with play data.
+  STALL_MIN minutes) = one push; its end is logged (minutes lost). Owner push only; never GitHub text with play data.
 - After fixes 1-6 of epic #1103 are all merged (their epic issue numbers are closed), a new stall files ONE P1 issue
   for the next unbuilt fix with the numbers (tools/file.py), once per stall.
 - week_line(): 'GitHub week: calls/day N, stalls N, minutes lost N' from gh_rate.log + the stall history (14 days kept).
@@ -100,7 +100,7 @@ def _rate_lines(runs):
     except OSError: return []
 
 def tick(now, push, file_issue, closed_nums, log=print, runs=None, raw=None, pct_=None):
-    """Watchdog hook. push(text) = the owner push (Telegram); file_issue(title, body) opens the P1 issue. -> list of events.
+    """Watchdog hook. push(text) = the owner push; file_issue(title, body) opens the P1 issue. -> list of events.
     raw/pct_ are read from budget.py unless given."""
     runs = Path(runs or RUNS)
     if raw is None or pct_ is None:

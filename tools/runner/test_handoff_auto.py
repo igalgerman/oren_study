@@ -156,7 +156,7 @@ with tempfile.TemporaryDirectory() as t:
     e.run(NOW); e.run(NOW + 50 * 60); assert len(e.alarms) == 1 and "backoff after a failed handoff" in e.alarms[0][1], e.alarms
     e = h1383(state="working"); e.run(NOW); e.state = "done"; e.run(NOW + 60); e.state = "working"; e.run(NOW + 46 * 60)
     assert not e.alarms, "refreshed in time: no alarm"
-    # ---- #1213: an owner-facing role over the limit 30+ min: ONE Telegram line first, the refresh at a later tick; other roles are not announced
+    # ---- #1213: an owner-facing role over the limit 30+ min: ONE owner push line first, the refresh at a later tick; other roles are not announced
     def owner_env(role, tg_ret=7):
         e = Env(setup(owner_min_ago=25, roles=(role,)), ms=60000, roles=(role,)); e.tgs = []; e.sf = runs / f"own-{role}-{tg_ret}.json"
         def tg(text): e.tgs.append((text, len(e.refreshed))); return tg_ret
@@ -176,18 +176,18 @@ with tempfile.TemporaryDirectory() as t:
     e = owner_env("inspector", tg_ret=0); assert len(e.tgs) == 1 and any("NOT sent" in l for l in e.logs), "a failed send is logged, not retried every tick"
     e = owner_env("executor"); assert not e.tgs and set(e.refreshed) == {"executor"}, "not owner-facing: refreshed, no owner line"
 
-    # ---- #1213: the CONTEXT-OVER alarm reaches the owner: the Telegram result is logged; not sent -> a loud second alarm
+    # ---- #1213: the CONTEXT-OVER alarm reaches the owner: the owner push result is logged; not sent -> a loud second alarm
     def over(tg):
         al, lg = [], []
         r = H.over_alarm("inspector", "inspector context over 150k for 31 min, not refreshed", tg, lambda rule, subj, text, info=False: al.append((rule, subj, text, info)), lg.append)
         return r, al, lg
     r, al, lg = over(lambda text: 42)
-    assert r == 42 and lg == ["handoff: CONTEXT-OVER inspector telegram sent id=42"] and [a[0] for a in al] == ["CONTEXT-OVER"], "sent: id logged, one alarm"
+    assert r == 42 and lg == ["handoff: CONTEXT-OVER inspector owner push sent id=42"] and [a[0] for a in al] == ["CONTEXT-OVER"], "sent: id logged, one alarm"
     r, al, lg = over(lambda text: 0)
-    assert r == 0 and lg == ["handoff: CONTEXT-OVER inspector telegram NOT sent"], "not sent is logged"
+    assert r == 0 and lg == ["handoff: CONTEXT-OVER inspector owner push NOT sent"], "not sent is logged"
     assert [a[0] for a in al] == ["CONTEXT-OVER", "CONTEXT-OVER-NOT-SENT"] and "NOT sent" in al[1][2] and al[1][3] is False, "not sent: loud fallback alarm that says so"
     def boom(text): raise OSError("x")
-    r, al, lg = over(boom); assert r == 0 and len(al) == 2, "a Telegram exception counts as not sent"
+    r, al, lg = over(boom); assert r == 0 and len(al) == 2, "a owner push exception counts as not sent"
 
     e = Env(setup())
     d = e.d(NOW); d["cfg"] = {"handoff_auto": False}; assert H.tick(d) == "" and not e.refreshed, "handoff_auto=false"

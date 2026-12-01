@@ -64,7 +64,7 @@ observer_minutes = 10   # 0 = off
 ai_observer_minutes = 60   # #203: AI observer (ai_observer.py, headless Sonnet, read-only), findings to the orchestrator; 0 = off
 ai_observer_period_h = 3   # #1265: the cloud observer task runs every N hours; silence note, owner item and PC fallback fire only after 1.5 x N h
 ai_observer_where = "cloud"     # #289: "cloud" = an hourly cloud scheduled task posts on the ai-observer issue, the watchdog relays it (no claude on the PC); "local" = headless run here
-progress_alarm_min = 60          # #891: ready work + no merge/PR/commit/close/RESULT this many minutes -> Telegram to the owner (progress_alarm.py)
+progress_alarm_min = 60          # #891: ready work + no merge/PR/commit/close/RESULT this many minutes -> an owner push (owner_push.py, #896) (progress_alarm.py)
 # progress_quiet_hours = "23-7"   # #891: local hours with no no-progress alarm (default: none)
 canary_minutes = 360             # #538: at most one canary run (canary.py) per this many minutes (#1218: 60 -> 360)
 usage_cuts_3 = true             # #1218 break-glass: false = the old canary 60 min, desk ping 12 h and governor steps on any trigger
@@ -83,7 +83,7 @@ handoff_auto = true             # #924: the watchdog refreshes a control session
 handoff_context_tokens = 150000 # #924, #1213 (was 300000): refresh at this many tokens in context (newest assistant line of the transcript)
 handoff_idle_s = 180            # #924: hc status done/idle and the screen unchanged this long
 handoff_overdue_idle_s = 20     # #1213: over the limit 30+ min (handoff_alarm_min): status done/idle this long is enough (screen redraws and owner chat <2 min ago aside); never mid-turn
-handoff_owner_facing = ["inspector", "inbox"]   # #1213: the owner gets ONE Telegram line before one of these restarts fresh (over the limit 30+ min)
+handoff_owner_facing = ["inspector", "inbox"]   # #1213: the owner gets ONE owner push line before one of these restarts fresh (over the limit 30+ min)
 handoff_hard_tokens = 250000    # #1262: at this size the refresh is forced at the next turn end (busy guesses and owner quiet do not hold it; the handoff is saved first)
 handoff_overdue_force = true    # #1262: false = turns the forcing back (over 30 min / hard size then wait for the busy and quiet checks again)
 handoff_hard_min_gap_min = 20   # #1383: over the hard size handoff_every_h does not hold the refresh; only this short gap since the last refresh does (no loop)
@@ -128,7 +128,7 @@ owner_q_alarm_min = 10          # #912: a queued owner-answer record still stuck
 owner_q_archive_max = 100       # #912: more than this many comments in the pinned questions issue -> every answered question moves to the archive issue (also: answered and older than 30 days)
 trust_since = "2026-11-28T12:28:45Z"
 
-# #890 control-session heartbeat (control_health.py): error screen / approval prompt / frozen session -> Telegram + inspector note
+# #890 control-session heartbeat (control_health.py): error screen / approval prompt / frozen session -> owner push + inspector note
 control_health = true           # false = off
 control_approval_min = 3        # a blocked status or a permission dialog held this long
 control_frozen_min = 30         # status working AND the screen unchanged this long
@@ -178,6 +178,12 @@ inbox = "inbox"
 repos = ["igalgerman/learn-quest"]
 [projects.data]
 repos = ["igalgerman/family-vault"]
+
+# #977 console projects: more repos whose owner questions go to the chat card and the owner to-do list. The main repo is always there (name = console_project above).
+# One line per extra project: name = "owner/repo". Its questions live in ITS OWN "Questions for the owner" issue: `owner_q.py ask --repo <name> ...`, `owner_q.py gate <name>#n`.
+# Owner-private extras (no repo name in git) can also go in ~/.oren/console.json as "projects": {"name": "owner/repo"}.
+[console.projects]
+# learn = "igalgerman/learn-quest"
 
 # #1352 monthly API credit for small background model jobs. OFF by default. The key lives in ~/.oren/anthropic_key (outside the repo; owner step) and is
 # used only in the request header of a listed job's direct API call (never `claude -p`). Spend is logged in .runs/api_credit.json; jobs use the key until the API refuses, then the subscription path again.

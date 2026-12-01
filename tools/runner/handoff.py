@@ -45,9 +45,23 @@ def push(role, text, gh, repo, base, runs, now=None):
                  "-f", "content=" + base64.b64encode(text.encode("utf-8")).decode(), "-f", f"branch={STATE_BRANCH}", *args)
     return (rc == 0), ("pushed" if rc == 0 else "push failed")
 
-def save(role, d):
-    """d: runs, gh, repo, base, max_lines, scrub (module with require/scrub). -> (rc, line). rc 2 = refused. A failed push keeps the live file."""
+def piped_text(stream=None):
+    """#1488: text piped to `save` on stdin ('' for a terminal, no stdin or nothing waiting). Read only when data is ready, so an open stdin that never closes cannot hang the call."""
+    stream = sys.stdin if stream is None else stream
+    try:
+        if stream is None or stream.isatty(): return ""
+        try:
+            import select
+            if not select.select([stream], [], [], 0.2)[0]: return ""
+        except (ImportError, OSError, ValueError, TypeError): pass         # StringIO / Windows: read directly
+        return stream.read() or ""
+    except (OSError, ValueError): return ""
+
+def save(role, d, piped=""):
+    """d: runs, gh, repo, base, max_lines, scrub (module with require/scrub). -> (rc, line). rc 2 = refused. A failed push keeps the live file.
+    piped = text that was piped to the command (#1488): save pushes only the live file, so piped text is refused, never dropped."""
     runs = d["runs"]; p = live_path(role, runs)
+    if (piped or "").strip(): return 2, f"handoff save refused: text was piped to save, which only pushes the live file; write it to {p} first, then run save again (#1488)"
     try: text = p.read_text(encoding="utf-8")
     except OSError: return 2, f"handoff save refused: no live file {p.name}"
     if len(text.splitlines()) > d["max_lines"]:
@@ -213,19 +227,19 @@ def request_refresh(state_file, role, now):
     req[role] = now
     sf.parent.mkdir(parents=True, exist_ok=True); sf.write_text(json.dumps(st), encoding="utf-8")
 
-OWNER_FACING = ("inspector", "inbox")     # #1213: the roles the owner talks to: told on Telegram before an overdue refresh (cfg handoff_owner_facing)
+OWNER_FACING = ("inspector", "inbox")     # #1213: the roles the owner talks to: told by owner push before an overdue refresh (cfg handoff_owner_facing)
 TG_OVER = "\U0001F534 \u05d4\u05d4\u05e7\u05e9\u05e8 \u05e9\u05dc {role} \u05d2\u05d3\u05d5\u05dc \u05de\u05d3\u05d9 \u05d0\u05d5 \u05dc\u05d0 \u05e0\u05d9\u05ea\u05df \u05dc\u05e7\u05e8\u05d5\u05d0, \u05d5\u05d4\u05e8\u05d9\u05e2\u05e0\u05d5\u05df \u05d4\u05d0\u05d5\u05d8\u05d5\u05de\u05d8\u05d9 \u05dc\u05d0 \u05e2\u05d1\u05d3 \u05d1\u05d7\u05e6\u05d9 \u05d4\u05e9\u05e2\u05d4 \u05d4\u05d0\u05d7\u05e8\u05d5\u05e0\u05d4"
 TG_RESTART = "\U0001F7E1 {role}: \u05d4\u05d4\u05e7\u05e9\u05e8 \u05d2\u05d3\u05d5\u05dc \u05de\u05d3\u05d9. \u05d4\u05d5\u05d0 \u05d9\u05ea\u05d7\u05d9\u05dc \u05de\u05d7\u05d3\u05e9 \u05d1\u05e8\u05d2\u05e2 \u05d4\u05e9\u05e7\u05d8 \u05d4\u05d1\u05d0"   # "<role>: the context is too big. It restarts fresh at the next quiet moment"
 
 def over_alarm(role, text, tg, alarm, log):
-    """#1213: the red alarm AND the Hebrew Telegram to the owner, with the send RESULT logged (telegram.send returns the message id, 0 = not sent).
+    """#1213: the red alarm AND the Hebrew owner push, with the send RESULT logged (owner_push.send returns 1 when sent, 0 = not sent).
     Not sent -> a second, loud alarm says so (the owner has not been told)."""
     alarm("CONTEXT-OVER", role, "NEEDS-ATTENTION: " + text)
     try: sent = tg(TG_OVER.format(role=role))
     except Exception: sent = 0
-    if sent: log(f"handoff: CONTEXT-OVER {role} telegram sent id={sent}"); return sent
-    log(f"handoff: CONTEXT-OVER {role} telegram NOT sent")
-    alarm("CONTEXT-OVER-NOT-SENT", role, f"NEEDS-ATTENTION: CONTEXT-OVER {role}: the Telegram to the OWNER was NOT sent (telegram not set up or failing); the owner does not know. {text}", info=False)
+    if sent: log(f"handoff: CONTEXT-OVER {role} owner push sent id={sent}"); return sent
+    log(f"handoff: CONTEXT-OVER {role} owner push NOT sent")
+    alarm("CONTEXT-OVER-NOT-SENT", role, f"NEEDS-ATTENTION: CONTEXT-OVER {role}: the owner push was NOT sent (no console card and no phone push); the owner does not know. {text}", info=False)
     return 0
 
 HANDOFF_NOW = "HANDOFF NOW: update your state file, run `python tools/runner/handoff.py save {role}`, reply HANDOFF SAVED, start nothing new."     # #1383 fallback; the watchdog passes the absolute-path text (recover.handoff_now_text)
@@ -343,7 +357,7 @@ def _tick(d):
             sent = d["tg"](TG_RESTART.format(role=role))      # #1213: ONE line to the owner before an owner-facing role restarts; the refresh follows at a later tick
             told_now = True
             (st.setdefault("_watch", {}).setdefault(role, dict(w)))["told_at"] = now
-            d["log"](f"handoff: told the owner {role} restarts fresh at the next quiet moment (telegram " + (f"sent id={sent})" if sent else "NOT sent)"))
+            d["log"](f"handoff: told the owner {role} restarts fresh at the next quiet moment (owner push " + (f"sent id={sent})" if sent else "NOT sent)"))
             try: sf.write_text(json.dumps(st), encoding="utf-8")
             except OSError: pass
         if told_now and not why: why = "owner told just now, refresh at the next tick"
@@ -406,6 +420,6 @@ def main(argv):
     if len(argv) != 2 or argv[0] not in ("save", "show"): print("usage: handoff.py save|show <role>"); return 2
     d = _deps()
     if argv[0] == "show": print(show(argv[1], d)); return 0
-    rc, line = save(argv[1], d); print(line); return rc
+    rc, line = save(argv[1], d, piped_text()); print(line); return rc
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

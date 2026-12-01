@@ -1,7 +1,6 @@
 """#220/#368/#390 owner questions with fakes: page + phone push together (through an idle inbox/orchestrator), no duplicates, max 3, 2 h reminder, push result logged, answer relayed.
 Run: python3 tools/runner/test_qwin.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # #229: tests never write to the live .runs
-os.environ["OREN_TELEGRAM_ENV"] = os.path.join(os.environ["RUNNER_RUNS"], "no-telegram.env")   # #440: off unless a test sets it up
 os.environ["OREN_TEST"] = "1"   # #325: start_pregen never launches a real pregen.js under tests
 import fakegh; fakegh.install()   # #1161: never the real gh
 import json, re, sys, tempfile
@@ -90,7 +89,7 @@ QW.tick(h.ts(), now=1180); assert sum("owner-q:k3" in s[1] for s in h.sent) == 1
 d = QW.page_data({"key": "x", "text": "איזה צבע? 1) ירוק (מומלץ) 2) כחול"})["questions"][0]
 assert d["text"] == "איזה צבע?" and d["options"] == ["ירוק (מומלץ)", "כחול"] and d["other"], d
 assert "1. ירוק" in QW.push_text({"text": "איזה צבע? 1) ירוק 2) כחול"})
-# #699: one Hebrew line, options as buttons, details under 'עוד' (page); Telegram: line + options + page link, no details
+# #699: one Hebrew line, options as buttons, details under 'עוד' (page)
 lq = {"key": "d1", "text": "לשחרר את הגרסה? 1) כן 2) לא\nפירוט ארוך: הרבה הקשר כאן"}
 d = QW.page_data(lq)["questions"][0]
 assert d["text"] == "לשחרר את הגרסה?" and d["options"] == ["כן", "לא"] and "פירוט ארוך" in d["details"], d
@@ -99,8 +98,8 @@ _sp = _iu.spec_from_file_location("ask_page", str(QW.ASK)); _am = _iu.module_fro
 _h = _am.page(QW.page_data(lq))
 assert "<summary>עוד</summary>" in _h and _h.index("לשחרר") < _h.index("<summary>"), "details collapsed after the line"
 (QW.DIR / "d1.log").write_text("http://127.0.0.1:1/p\n", encoding="utf-8")
-tg = QW.tg_text(lq)
-assert "פירוט ארוך" not in tg and "1. כן" in tg and "2. לא" in tg and "http://127.0.0.1:1/p" in tg, tg
+pt = QW.push_text(lq)
+assert "פירוט ארוך" not in pt and "1. כן" in pt and "2. לא" in pt, pt
 nf = QW.page_data({"key": "d2", "text": "מה לעשות?"})["questions"][0]
 assert nf["text"] == "מה לעשות?" and nf.get("free") and "details" not in nf, nf          # no options: line + answer box
 pm = QW.push_message({"key": "z", "text": "איזה צבע? 1) ירוק 2) כחול"})
@@ -204,7 +203,7 @@ assert OQ._state()["pending_answers"] == [] and any(a[:3] == ("issue", "comment"
 print("ok qwin #897 App rate limited: answer queued, then posted by the flush")
 
 # #390: the push's result is checked on the pushing session's screen and logged once: Claude Code's 'Not sent' (or the
-# session's own PUSH-RESULT line) -> watchdog.log says so (second channel: Telegram, #440, once set up); ok -> logged too
+# session's own PUSH-RESULT line) -> watchdog.log says so ok -> logged too
 logged = []
 QW.log = logged.append
 h4 = FakeHerdr(); QW._hc, QW._run = h4.hc, h4.run
@@ -217,7 +216,7 @@ h4.screen = {"inbox": "old: PushNotification Not sent because you're active\n> P
              "orchestrator": "> PHONE PUSH (owner-q:n2, #390) ... write PUSH-RESULT <key> ok or PUSH-RESULT <key> failed <reason>\n"}
 QW.check_pushes(st, now=60); QW.check_pushes(st, now=120)
 assert st["n1"]["not_sent"] and not st["n3"].get("not_sent") and st["n3"]["push_ok"], st
-assert len([l for l in logged if "n1" in l or "question-1" in l]) == 1 and "#440" in logged[0] and "not sent" in logged[0].lower(), logged
+assert len([l for l in logged if "n1" in l or "question-1" in l]) == 1 and "console card" in logged[0] and "not sent" in logged[0].lower(), logged
 assert any("question-3" in l and "sent" in l for l in logged), logged
 assert not st["n2"].get("not_sent") and not st["n2"].get("push_ok")                 # its own request text is not a result
 QW.check_pushes(st, now=QW.RESULT_S + 10)                                            # no result line in 10 min: said once
@@ -250,131 +249,26 @@ assert "question-cb326d" not in h3.t and ("wx", "false") in h3.pins and "questio
 assert "k7" in QW.load()                                                             # its question is still open
 print("ok qwin leftovers closed")
 
-# #440 Telegram, the second channel, with a fake Telegram API (a local HTTP server): every owner question goes to the page
-# AND Telegram at the same time (numbered options); a Telegram reply (number or text) is recorded like a page answer and
-# closes the page; a PC answer posts a short 'answered' note in Telegram; one reminder after 2 h; token never logged.
+# #896 Telegram is removed: no message channel records an answer or is called by qwin; the page + phone push still work.
 import threading, http.server
-import telegram as TG
-class FakeTG(http.server.BaseHTTPRequestHandler):
-    calls, updates, n, down = [], [], [100], [False]
-    def log_message(self, *a): pass
-    def do_POST(self):
-        if FakeTG.down[0]: self.send_response(502); self.end_headers(); return
-        tok, method = self.path.split("/")[1], self.path.split("/")[2]
-        p = json.loads(self.rfile.read(int(self.headers["Content-Length"])).decode("utf-8"))
-        FakeTG.calls.append((tok, method, p))
-        if method == "sendMessage": FakeTG.n[0] += 1; res = {"message_id": FakeTG.n[0], "text": p["text"]}
-        elif method == "editMessageText": res = {"message_id": p["message_id"], "text": p["text"]}   # #971
-        else: res = [u for u in FakeTG.updates if u["update_id"] >= p.get("offset", 0)]
-        b = json.dumps({"ok": True, "result": res}).encode(); self.send_response(200); self.end_headers(); self.wfile.write(b)
-srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeTG); threading.Thread(target=srv.serve_forever, daemon=True).start()
-TG.API = f"http://127.0.0.1:{srv.server_port}"
-sent = lambda: [c[2] for c in FakeTG.calls if c[1] == "sendMessage"]
-upd = lambda uid, text, chat=777, reply=0, date=50000: FakeTG.updates.append(
-    {"update_id": uid, "message": {"message_id": 900 + uid, "date": date, "chat": {"id": chat}, "text": text,
-                                   **({"reply_to_message": {"message_id": reply}} if reply else {})}})
 logged = []; QW.log = logged.append
 h6 = FakeHerdr(); h6.status = {"inbox": "working", "orchestrator": "working"}; QW._hc, QW._run = h6.hc, h6.run
 QW.STATE = tmp / "qwin6.json"
 marked.clear(); n_kill = len(sp.killed)
-# not set up (no telegram.env): nothing is called, the page still works
-opened[:] = [{"key": "t0", "window": "#20", "source": "issue-20", "text": "בלי טלגרם?", "url": "u"}]
-QW.tick(h6.ts(), now=49000); assert not FakeTG.calls and QW.load()["t0"].get("pid"), FakeTG.calls
-QW.STATE = tmp / "qwin7.json"
-TG.ENV = tmp / "telegram.env"; TG.ENV.write_text('TELEGRAM_BOT_TOKEN=SECRET123:abc\nTELEGRAM_CHAT_ID="777"\n', encoding="utf-8")
 opened[:] = [{"key": "t1", "window": "#21", "source": "issue-21", "text": "איזה צבע? 1) ירוק 2) כחול", "url": "u"},
              {"key": "t2", "window": "#22", "source": "issue-22", "text": "שם לדמות?", "url": "u"}]
-QW.tick(h6.ts(), now=50000)                                   # the pages and the first Telegram message at the same tick
-assert asked()[-2:] == ["t1", "t2"], asked()
-assert [(p["chat_id"], p["text"].split("\n")[0]) for p in sent()] == [("777", "איזה צבע?")], sent()   # #632: one at a time
-assert "1. ירוק" in sent()[0]["text"] and "2. כחול" in sent()[0]["text"], sent()
-assert all(c[0] == "botSECRET123:abc" for c in FakeTG.calls)
-QW.tick(h6.ts(), now=50060); assert len(sent()) == 1           # no repeat
-t1 = QW.load()["t1"]["tg"]
-# a message from another chat is ignored; a reply '2' to t1's message = option 2, recorded like a page answer
-upd(1, "1", chat=555); upd(2, "2", reply=t1)
-QW.tick(h6.ts(), now=50120)
-assert marked == [("t1", "כחול")], marked
-t2 = QW.load()["t2"]["tg"]; assert sent()[-1]["text"].startswith("שם לדמות?"), sent()     # #632: t1 answered -> t2 sent now
-assert QW.load()["t1"]["answered"] and 4000 + asked().index("t1") + 1 in sp.killed        # the page closes
-assert json.loads((R.RUNS / "telegram.json").read_text())["offset"] == 3                  # offset kept in .runs
-gu = [c[2] for c in FakeTG.calls if c[1] == "getUpdates"]; assert gu[0]["offset"] == 0 and gu[-1]["offset"] == 0, gu
-QW.tick(h6.ts(), now=50180); assert marked == [("t1", "כחול")]                              # recorded once
-assert [c[2] for c in FakeTG.calls if c[1] == "getUpdates"][-1]["offset"] == 3
-assert not any(p.get("reply_to_message_id") == t1 for p in sent()), sent()                # no 'answered' note for its own answer
-# t2: answered on the PC page -> a short 'answered' note in Telegram (a reply to its message); a late Telegram text is ignored
+QW.tick(h6.ts(), now=50000)
+assert asked()[-2:] == ["t1", "t2"], asked()                                              # both get their page
+assert not any("tg" in e or "tg_at" in e for e in QW.load().values()), QW.load()          # no Telegram state in an entry
+# the PC page answers one; the other stays open; nothing else records an answer
 (QW.DIR / "t2.answers.json").write_text(json.dumps({"answers": {"a": "בּוֹבּוֹ"}}, ensure_ascii=False), encoding="utf-8")
 QW.tick(h6.ts(), now=50240)
-assert marked[-1] == ("t2", "בּוֹבּוֹ"), marked
-note = [p for p in sent() if p.get("reply_to_message_id") == t2]
-assert len(note) == 1 and "בּוֹבּוֹ" in note[0]["text"], sent()
-upd(3, "טוטו", reply=t2); QW.tick(h6.ts(), now=50300); assert marked[-1] == ("t2", "בּוֹבּוֹ") and len(marked) == 2
-# free text (not a reply) with ONE open question = its answer; 2 h unanswered = one reminder in Telegram
-opened[:] = [{"key": "t3", "window": "#23", "source": "issue-23", "text": "מתי? 1) עכשיו 2) מחר", "url": "u"}]
-QW.tick(h6.ts(), now=60000); t3 = QW.load()["t3"]["tg"]
-QW.tick(h6.ts(), now=60000 + 7200); QW.tick(h6.ts(), now=60000 + 7300)
-rem = [p for p in sent() if p.get("reply_to_message_id") == t3]; assert len(rem) == 1, sent()
-upd(4, "בעוד שעה", date=60000 + 7400); QW.tick(h6.ts(), now=60000 + 7460)
-assert marked[-1] == ("t3", "בעוד שעה"), marked
-# Telegram down: the page still has the question, 'NOT sent' logged once, sent on a later tick
-FakeTG.down[0] = True
-opened[:] = [{"key": "t4", "window": "#24", "source": "issue-24", "text": "עוד?", "url": "u"}]
-QW.tick(h6.ts(), now=70000); QW.tick(h6.ts(), now=70060)
-assert QW.load()["t4"].get("pid") and not QW.load()["t4"].get("tg")
-assert sum("telegram" in l.lower() and "not sent" in l.lower() for l in logged) == 1, logged
-FakeTG.down[0] = False; QW.tick(h6.ts(), now=70120); assert QW.load()["t4"]["tg"]
-assert not any("SECRET123" in l for l in logged), logged                                  # the token never in watchdog.log
-print("ok qwin telegram second channel")
+assert marked[-1] == ("t2", "בּוֹבּוֹ") and len(marked) == 1 and not QW.load()["t1"].get("answered"), marked
+assert not any("telegram" in l.lower() for l in logged), logged
+print("ok qwin #896 no telegram state, page answers still work")
 
-# #632 ONE Telegram question at a time (live 27 Nov: 3 out at once, his plain reply matched all 3 and was lost): 3 open
-# questions -> 1 message; a plain reply is recorded for it; then the next one is sent. A note (ai-observer, 'PR waits for
-# your merge') goes out as a plain note that waits for nothing and never takes a plain reply.
-QW.STATE = tmp / "qwin8.json"; FakeTG.calls.clear(); FakeTG.updates.clear(); marked.clear()
-opened[:] = [{"key": "n1", "window": "#531", "source": "#531", "text": "PR #531 waits for your merge: x", "url": "u"},
-             {"key": "o1", "window": "#31", "source": "issue-31", "text": "ראשונה? 1) כן 2) לא", "url": "u"},
-             {"key": "o2", "window": "#32", "source": "issue-32", "text": "שנייה?", "url": "u"},
-             {"key": "o3", "window": "#33", "source": "issue-33", "text": "שלישית?", "url": "u"}]
-QW.tick(h6.ts(), now=80000); QW.tick(h6.ts(), now=80060)
-qs_out = [p for p in sent() if "ענה" in p["text"]]
-assert [p["text"].split("\n")[0] for p in qs_out] == ["ראשונה?"], sent()                  # only ONE question out
-notes = [p for p in sent() if p["text"].startswith("PR #531")]
-assert len(notes) == 1 and "ענה" not in notes[0]["text"], sent()                         # the note: once, asks nothing
-upd(10, "1", date=80100)                                                                 # a plain message, not a Reply
-QW.tick(h6.ts(), now=80120)
-assert marked == [("o1", "כן")], marked                                                  # recorded for the current one
-assert [p["text"].split("\n")[0] for p in sent() if "ענה" in p["text"]] == ["ראשונה?", "שנייה?"], sent()   # next one sent
-upd(11, "בסדר", date=80150); QW.tick(h6.ts(), now=80180)
-assert marked[-1] == ("o2", "בסדר") and not any(k == "n1" for k, _ in marked), marked   # the note never takes a reply
-assert sent()[-1]["text"].startswith("שלישית?"), sent()
-assert not any("כמה שאלות" in p["text"] for p in sent()), sent()                         # never 'several open, use Reply'
-print("ok qwin telegram one question at a time")
-
-# #632 review: state from before the deploy (2 questions + a note, all with 'tg', no 'tg_at'): a plain reply is never
-# recorded silently for one of them (gets the 'use Reply' hint), the note never takes it; Reply still works
-QW.STATE = tmp / "qwin9.json"; FakeTG.calls.clear(); FakeTG.updates.clear(); marked.clear()
-old = [{"key": "p1", "window": "#53", "source": "issue-53", "text": "ישנה?", "url": "u"},
-       {"key": "p2", "window": "#392", "source": "issue-392", "text": "חדשה?", "url": "u"},
-       {"key": "pn", "window": "ai-observer", "source": "ai-observer", "text": "QUESTION: note", "url": "u"}]
-opened[:] = [dict(q) for q in old]
-QW.save({q["key"]: {"name": f"question-{i}", "since": 90000, "source": q["source"], "text": q["text"], "pid": 0, "tg": 500 + i}
-         for i, q in enumerate(old)})
-upd(20, "כן", date=90100); QW.tick(h6.ts(), now=90120)
-assert marked == [], marked                                                               # not recorded for the wrong one
-hint = [p for p in sent() if p.get("reply_to_message_id") == 920]
-assert len(hint) == 1 and "Reply" in hint[0]["text"], sent()                             # the 'use Reply' hint, as before
-upd(21, "כן", reply=501, date=90150); QW.tick(h6.ts(), now=90180)
-assert marked == [("p2", "כן")], marked                                                  # a Reply goes to its question
-upd(22, "אוקיי", date=90200); QW.tick(h6.ts(), now=90240)
-assert marked[-1] == ("p1", "אוקיי") and len(marked) == 2, marked                        # one left: a plain reply is its answer
-srv.shutdown(); TG.ENV = tmp / "no-telegram.env"; QW.log = lambda m: None
-print("ok qwin telegram old state after deploy")
-
-# #696 an alert note (ai-observer) is a NOTICE: Telegram message with the whole text, no page, no push, no waiting.
-# A real question still gets its page with option buttons and the Telegram text with numbered options.
-QW.STATE = tmp / "qwin10.json"; sp.cmds.clear(); h6.sent.clear(); FakeTG.calls.clear(); FakeTG.updates.clear()
-TG.ENV = tmp / "telegram.env"
-srv2 = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeTG); threading.Thread(target=srv2.serve_forever, daemon=True).start()
-TG.API = f"http://127.0.0.1:{srv2.server_port}"
+# #696 an alert note (ai-observer) is a NOTICE: no page, no push, no waiting. A real question still gets its page with option buttons.
+QW.STATE = tmp / "qwin10.json"; sp.cmds.clear(); h6.sent.clear()
 alert = "התראה: המשימה השעתית לא רצה.\nהתחבר מחדש ל-claude.ai/code ואז Scheduled, ההמשך ממשיך בינתיים."
 h6.status = {"inbox": "idle", "orchestrator": "idle"}
 opened[:] = [{"key": "a1", "window": "ai-observer-5", "source": "ai-observer-5", "text": alert, "url": "u"},
@@ -382,20 +276,16 @@ opened[:] = [{"key": "a1", "window": "ai-observer-5", "source": "ai-observer-5",
 QW.tick(h6.ts(), now=100000)
 assert asked() == ["q1"], asked()                                                        # no page for the alert
 assert not any("owner-q:a1" in s[1] for s in h6.sent), h6.sent                           # no phone push for it either
-al = [p for p in sent() if p["text"].startswith("התראה")]
-assert len(al) == 1 and al[0]["text"] == alert, sent()                                    # one notice, the whole text, asks nothing
 qd = json.loads((QW.DIR / "q1.json").read_text(encoding="utf-8"))["questions"][0]
 assert qd["options"] == ["ירוק", "כחול"], qd                                              # real question: option buttons on the page
-assert [p["text"] for p in sent() if "1. ירוק" in p["text"] and "2. כחול" in p["text"]], sent()   # and numbered in Telegram
-QW.tick(h6.ts(), now=100060); assert len([p for p in sent() if p["text"].startswith("התראה")]) == 1   # once
 # a notice never fills the 3 page slots
 opened[:] += [{"key": f"z{i}", "window": f"#5{i}", "source": f"issue-5{i}", "text": f"שאלה {i}?", "url": "u"} for i in range(3)]
 QW.tick(h6.ts(), now=100120); assert {"z0", "z1"} <= set(asked()), asked()
-srv2.shutdown()
 print("ok qwin #696 alert is a notice, question has buttons")
 
-R.CFG["console_answers"] = False                                  # #971: the card safeguard is tested apart; here the Telegram-only #803 rules
-# #803 the third channel: the chat with the inspector. is_inspector (pure), chat-answer refusals, the bot record, the Telegram
+R.CFG["console_answers"] = False                                  # #971: the card safeguard is tested apart; here the #803 rules
+pushes = []; QW.OP.send = lambda t, silent=False: pushes.append(t) or 1; sent = lambda: [{"text": t} for t in pushes]   # #896: owner pushes (console notice / phone), never Telegram
+# #803 the third channel: the chat with the inspector. is_inspector (pure), chat-answer refusals, the bot record, the owner push
 # in force at once (#1360), late `בטל` = plain text, retry of a missing marker, a page answer that wins.
 INS = {"name": "inspector", "state": "live", "cwd": "C:/work/Oren_study", "foreground": {"argv": ["claude", "--remote-control", "oren-inspector"], "pid": 10}}
 other = {"name": "worker", "state": "live", "cwd": "C:/work/Oren_study/a", "foreground": {"argv": ["claude"], "pid": 20}}
@@ -458,8 +348,6 @@ class GH3:
             return 0, json.dumps({"data": {"repository": {"issue": {"comments": {"nodes": self.c.get(n, []), "pageInfo": {"hasNextPage": False}}}}}})
         return 0, ""
 g3 = GH3(); QW._gh = g3; OQ.GH = g3
-srv3 = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeTG); threading.Thread(target=srv3.serve_forever, daemon=True).start()
-TG.API = f"http://127.0.0.1:{srv3.server_port}"; FakeTG.down[0] = False
 h7 = FakeHerdr(); h7.status = {"inbox": "working", "orchestrator": "working"}; QW._hc, QW._run = h7.hc, h7.run
 QW.is_inspector_real = QW.is_inspector
 chain = [[10]]
@@ -468,21 +356,21 @@ chat_log = []; QW.log = chat_log.append
 BODY = lambda i: [c["body"] for c in g3.c.get(i, [])]
 N = [0]
 def scenario(text="כן או לא? 1) כן 2) לא"):
-    """a fresh open question (61, gates 62) with its page + Telegram question sent; -> key, t0"""
+    """a fresh open question (61, gates 62) with its page; -> key, t0"""
     N[0] += 1; key = f"c0ffee00000{N[0]}"; t0 = 300000 + N[0] * 10000
     QW.STATE, QW.CHAT_STATE = tmp / f"qw-chat{N[0]}.json", tmp / f"chat{N[0]}.json"; OQ.CHAT_STATE = QW.CHAT_STATE
-    g3.c.clear(); g3.calls.clear(); FakeTG.calls.clear(); marked.clear(); h7.sent.clear(); chat_log.clear()
+    g3.c.clear(); g3.calls.clear(); pushes.clear(); marked.clear(); h7.sent.clear(); chat_log.clear()
     opened[:] = [{"key": key, "window": "#61", "source": "issue-61", "text": text, "gates": [62], "url": "u"}]
     QW.tick(h7.ts(), now=t0); g3.calls.clear(); return key, t0
 conf = lambda: [p for p in sent() if "נרשמה תשובה מהצ'אט" in p["text"]]
-# a refused chat-answer (another session): no gh call, non-zero, one log line, one Telegram note
+# a refused chat-answer (another session): no gh call, non-zero, one log line, one owner push
 key, t0 = scenario(); chain[0] = [5, 20, 1]
 rc, msg = QW.chat_answer(key, "כן", "הוא אמר כן")
 assert rc != 0 and not g3.calls, g3.calls
 assert len([l for l in chat_log if "REFUSED" in l]) == 1 and len([p for p in sent() if "נדחתה" in p["text"]]) == 1, (chat_log, sent())
 chain[0] = [10]
 # #907 whoami: the chain, the inspector terminal, the verdict; it posts, sends and logs nothing (both verdicts)
-g3.calls.clear(); FakeTG.calls.clear(); chat_log.clear(); real_ci = QW._chain_info
+g3.calls.clear(); pushes.clear(); chat_log.clear(); real_ci = QW._chain_info
 for ch, want in (([(5, {"ppid": 10, "name": "python.exe"}), (10, {"ppid": 1, "name": "claude.exe"})], 0),
                  ([(5, {"ppid": 20, "name": "python.exe"}), (20, {"ppid": 1, "name": "claude.exe", "alive": False})], 1)):
     QW._chain_info = lambda ch=ch: ch
@@ -501,15 +389,15 @@ assert QW.chat_answer(key, "כן", "הוא אמר כן SeCrEtToKeN")[0] == 0
 for i in (61, 62):
     assert len(BODY(i)) == 2 and "via=inspector-chat" in BODY(i)[0] and "הוא אמר כן ***" in BODY(i)[0] and "SeCrEtToKeN" not in BODY(i)[0], BODY(i)   # record + final marker (#1360)
     assert OQ.record_answer(BODY(i)[0]) is None                                              # never an old-style answer record
-# #1360: in force at once: final marker on both issues, ANSWERED, relay, page stopped, ✓ - no waiting period, no undo, no Telegram confirmation
+# #1360: in force at once: final marker on both issues, ANSWERED, relay, page stopped, ✓ - no waiting period, no undo, no confirmation message
 assert all(any(f"owner-answer-final:{key}" in b for b in BODY(i)) for i in (61, 62)), BODY(62)
 assert marked == [(key, "כן")] and [s for s in h7.sent if "OWNER ANSWERED" in s[1]] and len(sp.killed) > killed0, (marked, h7.sent)
-assert [p for p in sent() if p["text"] == "✓ נכנסה לתוקף"] and not conf(), sent()
+assert not sent() and not conf(), sent()                  # #896: no confirmation message of any kind
 assert not any("OWNER ANSWER (question window" in b for i in (61, 62) for b in BODY(i))      # no second record: the chat record + final marker are it
 n_final = sum(f"owner-answer-final:{key}" in b for b in BODY(61)); QW.tick(h7.ts(), now=t0 + 60); QW.tick(h7.ts(), now=t0 + 900)
 assert sum(f"owner-answer-final:{key}" in b for b in BODY(61)) == n_final == 1 and marked == [(key, "כן")], "the tick adds nothing"
 # a late `בטל` is just a plain message: no undo record, the answer stays
-upd(101, "בטל"); QW.tick(h7.ts(), now=t0 + 1000)
+QW.tick(h7.ts(), now=t0 + 1000)
 assert not any("undo" in b for i in (61, 62) for b in BODY(i)) and marked == [(key, "כן")]
 # a recorded chat answer whose final marker could not be written is finished by the tick (retry)
 key, t0 = scenario(); _real_fin = QW.finalize; QW.finalize = lambda *a, **k: None
@@ -520,7 +408,6 @@ assert marked == [(key, "כן")] and any(f"owner-answer-final:{key}" in b for b 
 key, t0 = scenario(); (QW.DIR / f"{key}.answers.json").write_text(json.dumps({"answers": {"a": "לא"}}, ensure_ascii=False), encoding="utf-8")
 QW.tick(h7.ts(), now=t0 + 120); assert marked == [(key, "לא")], marked
 opened.clear(); assert QW.chat_answer(key, "כן", "כן")[0] != 0 and marked == [(key, "לא")] and not any("final" in b for b in BODY(61))
-srv3.shutdown(); TG.ENV = tmp / "no-telegram.env"
 print("ok qwin #803 inspector chat channel")
 
 # ---------- #894: a page never dies while its question is open ----------
@@ -560,7 +447,7 @@ fresh(); [T(i * 60) for i in range(5)]; assert len(sp.cmds) == 1
 (QW.DIR / "p0.log").write_text("http://127.0.0.1:7/\n"); assert QW.page_cmd("p0", now=500) == (0, "http://127.0.0.1:7/") and len(sp.cmds) == 1
 sp.live.clear(); QW.page_cmd("p0", now=501); assert len(sp.cmds) == 2
 assert QW.page_cmd("nope")[0] == 1
-assert "qwin.py page p0" in QW.push_text(opened[0]) and "qwin.py page p0" in QW.tg_text(opened[0])
+assert "qwin.py page p0" in QW.push_text(opened[0])
 fresh(); sp.live.clear(); assert QW.page_cmd("p0", now=5)[0] == 0 and asked() == ["p0"]       # no entry yet: created
 # the last question-back rule: Hebrew and English, no option -> no record, gate stays closed, question and page stay open
 posted = []; QW._app_post = lambda n, t: posted.append((n, t)) or True
@@ -658,29 +545,24 @@ _scenario = scenario
 def scenario(text="כן או לא? 1) כן 2) לא"):             # the #803 one numbers its keys 'c0ffee00000<N>': 13 characters from N = 10
     N[0] += 1; key = f"c0ffee{N[0]:06d}"; t0 = 300000 + N[0] * 10000
     QW.STATE, QW.CHAT_STATE = tmp / f"qw-chat{N[0]}.json", tmp / f"chat{N[0]}.json"; OQ.CHAT_STATE = QW.CHAT_STATE
-    g3.c.clear(); g3.calls.clear(); FakeTG.calls.clear(); marked.clear(); h7.sent.clear(); chat_log.clear()
+    g3.c.clear(); g3.calls.clear(); pushes.clear(); marked.clear(); h7.sent.clear(); chat_log.clear()
     opened[:] = [{"key": key, "window": "#61", "source": "issue-61", "text": text, "gates": [62], "url": "u"}]
     QW.tick(h7.ts(), now=t0); g3.calls.clear(); return key, t0
 QW.is_inspector = QW.is_inspector_real; chain[0] = [10]; QW._chain = lambda: chain[0]; QW.live_terminals = lambda: [INS, other]; QW._inspector_dir = lambda: Path(D)
 OQ.open_list = lambda gh=None: [dict(q) for q in opened]
 QW._gh = g3; OQ.GH = g3; QW._hc, QW._run = h7.hc, h7.run
-srv4 = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeTG); threading.Thread(target=srv4.serve_forever, daemon=True).start()
-TG.API = f"http://127.0.0.1:{srv4.server_port}"; TG.ENV = tmp / "telegram.env"; FakeTG.down[0] = False
 
-# a) an answer tapped on the chat card: the Telegram question message is EDITED (no second message), the page stops,
-#    one App record per issue (via chat-card), the gate opens
-key, t0 = scenario(); tgq = QW.load()[key]["tg"]; killed0 = len(sp.killed); FakeTG.calls.clear()
+# a) an answer tapped on the chat card: the page stops, one App record per issue (via chat-card), the gate opens; no message of any kind (#896)
+key, t0 = scenario(); killed0 = len(sp.killed); pushes.clear()
 done = QW.answer(key, "כן", via="chat-card")
-edits = [c[2] for c in FakeTG.calls if c[1] == "editMessageText"]
-assert edits == [{"chat_id": "777", "message_id": tgq, "text": "✓ נענה בצ'אט: כן"}], FakeTG.calls
-assert not sent(), sent()                                                      # no second message
-assert done.get("telegram") is True and done.get("stopped") and len(sp.killed) > killed0 and marked == [(key, "כן")], (done, marked)
+assert not sent(), sent()
+assert "telegram" not in done and done.get("stopped") and len(sp.killed) > killed0 and marked == [(key, "כן")], (done, marked)
 for i in (61, 62): assert len(BODY(i)) == 1 and "via chat-card" in BODY(i)[0] and f"<!-- owner-answer:{key} -->" in BODY(i)[0], BODY(i)
 qc = {"body": OQ.body(key, "#61", "כן או לא?", gates=(62,), he="כן או לא?"), "author": {"login": "igalgerman"}, "reactionGroups": []}
 assert OQ.gate(62, g3.c[62], [qc]) == ["כן"] and OQ.gate(61, g3.c[61], [qc]) == ["כן"], "owner_q gate opens (exit 0) on the asking and the gated issue"
-# the same question answered by the PC page/Telegram: the old 'answered on the PC' note stays a new message (unchanged)
-key, t0 = scenario(); FakeTG.calls.clear(); QW.answer(key, "לא")
-assert [p for p in sent() if p["text"].startswith("✓ נענתה במחשב")] and not [c for c in FakeTG.calls if c[1] == "editMessageText"]
+# the same question answered on the PC page: still no message anywhere (#896)
+key, t0 = scenario(); pushes.clear(); QW.answer(key, "לא")
+assert not sent(), sent()
 
 # b) #1360: a chat answer is in force at once whatever console_answers says (no card, no console.json, no waiting period)
 R.CFG["console_answers"] = True
@@ -721,7 +603,7 @@ al = [s for s in h7.sent if s[0] == "orchestrator" and "console" in s[1].lower()
 net2.fail = False; assert CM.tick(now=16000, answers=True) is False
 net2.fail = True; CM.tick(now=16100, answers=True); CM.tick(now=16000 + 1800, answers=True)
 assert len([s for s in h7.sent if s[0] == "orchestrator" and "console" in s[1].lower()]) == 2, h7.sent
-srv4.shutdown(); TG.ENV = tmp / "no-telegram.env"; R.CFG["console_answers"] = False
+R.CFG["console_answers"] = False
 print("ok qwin #971 console sync + chat answer at once")
 
 # ---------- #1299: a chat OK on a merge-OK question comes into force and opens the gate for that PR head ----------
@@ -743,7 +625,7 @@ def mo_scenario(head=HEAD1):
     N[0] += 1; t0 = 300000 + N[0] * 10000
     key, text = mo_question(head)
     QW.STATE, QW.CHAT_STATE = tmp / f"qw-mo{N[0]}.json", tmp / f"mo{N[0]}.json"; OQ.CHAT_STATE = QW.CHAT_STATE
-    g3.c.clear(); g3.calls.clear(); FakeTG.calls.clear(); marked.clear(); h7.sent.clear()
+    g3.c.clear(); g3.calls.clear(); pushes.clear(); marked.clear(); h7.sent.clear()
     opened[:] = [{"key": key, "window": "#61", "source": "#61", "text": text, "gates": [61, 62], "url": "u"}]
     QW.tick(h7.ts(), now=t0); g3.calls.clear(); return key, t0
 def mo_gate(head, key_head=HEAD1, comments=None):
@@ -799,12 +681,10 @@ for legacy in ("marker", "local"):                        # the undo on the issu
 R.CFG["console_answers"] = False
 print("ok qwin #1299 merge-ok chat answer")
 
-# ---------- #1301: console unavailable -> the merge-OK question also gets the local Hebrew question page (no Telegram, no push, no reminder) ----------
+# ---------- #1301: console unavailable -> the merge-OK question also gets the local Hebrew question page (no push, no reminder) ----------
 # Real path: merge-ok question open -> qwin.tick (page) -> the owner's tap (ask.py answers file) -> qwin.answer -> owner_q.gate -> merge_ok.gate_state.
 import time as _t
 iso = lambda t: _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime(t))
-srv5 = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeTG); threading.Thread(target=srv5.serve_forever, daemon=True).start()
-TG.API = f"http://127.0.0.1:{srv5.server_port}"; TG.ENV = tmp / "telegram.env"; FakeTG.down[0] = False   # Telegram is ON: nothing may reach it
 CONF_OK = json.dumps({"url": "https://c.test", "push_key": "pk", "read_key": "rk"})
 CM.CONF.write_text(CONF_OK); CM.http = net2; net2.fail = False; net2.prows = []; net2.rows = []
 def mo4(head=HEAD1):
@@ -812,7 +692,7 @@ def mo4(head=HEAD1):
     N[0] += 1; t0 = 1_800_000_000 + N[0] * 100_000
     key, text = mo_question(head)
     QW.STATE, QW.CHAT_STATE = tmp / f"qw-m4{N[0]}.json", tmp / f"m4{N[0]}.json"; OQ.CHAT_STATE = QW.CHAT_STATE; CM.STATE = tmp / f"cm4{N[0]}.json"
-    QW.DIR = tmp / f"q4{N[0]}"; g3.c.clear(); g3.calls.clear(); FakeTG.calls.clear(); marked.clear(); h7.sent.clear(); sp.cmds.clear(); net2.calls.clear()
+    QW.DIR = tmp / f"q4{N[0]}"; g3.c.clear(); g3.calls.clear(); pushes.clear(); marked.clear(); h7.sent.clear(); sp.cmds.clear(); net2.calls.clear()
     CM.CONF.write_text(CONF_OK); R.CFG["console_answers"] = True; net2.fail = False
     opened[:] = [{"key": key, "window": "#61", "source": "#61", "text": text, "gates": [61, 62], "url": "u", "at": iso(t0)}]
     return key, t0
@@ -820,10 +700,10 @@ def tap(key, a):
     """the owner taps `a` on the PC page: what ask.py writes"""
     (QW.DIR / f"{key}.answers.json").write_text(json.dumps({"answers": {"a": a}}, ensure_ascii=False), encoding="utf-8")
 def no_channels(key):
-    """no Telegram message, no phone push, no reminder for the question"""
-    assert not sent() and not [c for c in FakeTG.calls if c[1] == "sendMessage"], FakeTG.calls
+    """no message, no phone push, no reminder for the question"""
+    assert not sent(), sent()
     assert not [s for s in h7.sent if s[0] in QW.PUSHERS and key in s[1]], h7.sent
-    assert not (QW.load().get(key) or {}).get("via") and not (QW.load().get(key) or {}).get("tg"), QW.load()
+    assert not (QW.load().get(key) or {}).get("via"), QW.load()
 # 1) each of the three "unavailable" cases -> exactly one page with exactly the two options (more ticks add none)
 def case_noconf(key, t0): CM.CONF.unlink(); return t0 + 60
 def case_off(key, t0): R.CFG["console_answers"] = False; return t0 + 60
@@ -862,7 +742,7 @@ no_channels(key)
 # 4) a chat answer (inspector) is in force at once also with the page open: for exactly that head, nothing else
 key, t0 = mo4(); case_noconf(key, t0); QW.tick(h7.ts(), now=t0 + 60); assert QW.chat_answer(key, MOK.OK, "כן")[0] == 0
 assert marked == [(key, MOK.OK)] and mo_gate(HEAD1) == "open" and mo_gate(HEAD2) == "closed"
-# a normal (non merge-ok) question keeps its page + Telegram + free answer (unchanged)
-key, t0 = scenario(); assert QW.load()[key]["pid"] and QW.load()[key].get("tg") and json.loads((QW.DIR / f"{key}.json").read_text(encoding="utf-8"))["questions"][0]["other"] is True
-srv5.shutdown(); TG.ENV = tmp / "no-telegram.env"; R.CFG["console_answers"] = False; CM.CONF.write_text(CONF_OK)
+# a normal (non merge-ok) question keeps its page + free answer (unchanged)
+key, t0 = scenario(); assert QW.load()[key]["pid"] and json.loads((QW.DIR / f"{key}.json").read_text(encoding="utf-8"))["questions"][0]["other"] is True
+R.CFG["console_answers"] = False; CM.CONF.write_text(CONF_OK)
 print("ok qwin #1301 merge-ok PC page when the console is unavailable")

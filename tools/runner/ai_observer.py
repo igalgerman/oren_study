@@ -1,14 +1,13 @@
 """#203 AI observer: every ai_observer_minutes (config.toml, default 60, 0 = off) the watchdog starts ONE short headless
 `claude -p --model sonnet` in a background thread (never two at once, hard timeout 10 min) with read-only tools.
 It reads issues/PRs/cloud lanes/logs/the merge lock and reports at most 5 lines `OBSERVER: <what is wrong, #n> -> <fix, who>`
-(or 'no problems'). Python then: writes .runs/ai_observer.last, sends NEW findings to the orchestrator (the same issue + text start
-not again within 6 h), and never posts to the owner questions (#899): findings go to the orchestrator only.
+(or 'no problems'). Python then: writes .runs/ai_observer.last, sends NEW findings to the orchestrator (the same item, first #n, not again within 6 h), and never posts to the owner questions (#899): findings go to the orchestrator only.
 The AI observer never edits, merges, labels or comments by itself.
 #289: `ai_observer_where = "cloud"` (default): the check runs as an hourly CLOUD scheduled task (docs/agents/cloud-tasks.md, the
 subscription, no claude on the PC). It posts its lines as a comment on the open issue labelled `ai-observer` ('AI observer (cloud)');
 the watchdog only relays the newest comment (REST `gh api .../comments?since=`) when unseen, through the same path (.last file, 6 h repeat filter, orchestrator, #193).
 Silent for SILENT_H h -> one note to the orchestrator.
-#525: no trigger-made comment for 3 h -> one owner to-do item (Telegram notice once per 24 h until the list exists, #899) unless a known reason explains it; until one is seen the watchdog
+#525: no trigger-made comment for 3 h -> one owner to-do item (owner push notice once per 24 h until the list exists, #899) unless a known reason explains it; until one is seen the watchdog
 starts the observer prompt itself as a cloud job (at most once per ai_observer_period_h, #1331) (remote.launch, window cloud-observer; its comment starts FALLBACK_MARK). "local" = the old headless run on the PC.
 Usage: python tools/runner/ai_observer.py   (one local run now, prints the findings)
 """
@@ -91,10 +90,11 @@ def parse(out):
     return [] if re.search(r"no problems", out or "", re.I) else None
 
 def key(finding):
-    """Same issue (first #n) + same text start = the same finding."""
+    """#1454: the same item = the same finding, however it is worded: the key is the first #n of the text. A finding with no #n
+    falls back to the normalised start of its problem part (before ->)."""
     t = re.sub(r"^OBSERVER:\s*", "", finding).lower()
     m = re.search(r"#(\d+)", t)
-    return f"{m[1] if m else '-'}|{re.sub(r'[^a-z0-9א-ת]+', ' ', t).strip()[:40]}"
+    return f"#{m[1]}" if m else f"-|{re.sub(r'[^a-z0-9א-ת]+', ' ', t.split('->')[0]).strip()[:40]}"   # no #n: the problem part (before ->)
 
 def fresh(findings, sent, now):
     """Pure: -> (findings not sent within REPEAT_H, updated sent map key -> time)."""
@@ -232,7 +232,7 @@ FALLBACK_MIN = PERIOD_H * 60   # #1331: the PC backup starts at most once per pe
 FALLBACK_SILENT_H = LIMIT_H   # #857: the PC fallback runs only when no observer line (trigger or Actions clock) was posted on #528 for LIMIT_H h (#1265: 1.5 x ai_observer_period_h)
 FALLBACK_PROMPT = ("Follow docs/agents/cloud-tasks.md, section AI observer, in {repo}. This is the runner's fallback "
                    f"run (#525: the scheduled task does not run): make the first line of your comment exactly {FALLBACK_MARK}")
-TELEGRAM = None     # text -> Telegram message; tests swap in a fake (None = telegram.send)
+PUSH = None     # text -> owner push; tests swap in a fake (None = owner_push.send)
 TODO_ADD = None     # (**item) -> owner to-do list (#895); None until the list exists
 WEEK_STOP = None    # () -> governor week stop is on; tests swap in a fake
 LAUNCH = None       # remote.launch; tests swap in a fake
@@ -253,7 +253,7 @@ def known_reason(st, now):
 
 def owner_note(now):
     """#899: no trigger-made comment for OWNER_SILENT_H h (or none since the watchdog started relaying) AND no known reason (week stop,
-    the #525 fallback ran) -> ONE owner to-do item (kind step, check trigger-seen); until the to-do list exists, one Telegram notice,
+    the #525 fallback ran) -> ONE owner to-do item (kind step, check trigger-seen); until the to-do list exists, one owner push notice,
     at most every NOTICE_H h. Never owner_q (#205), never a new key per tick."""
     st = load_state()
     since = _epoch(st.get("trigger_seen")) or st.get("relay_since", now)
@@ -266,9 +266,9 @@ def owner_note(now):
         st = load_state(); st["todo_for"] = st.get("trigger_seen", "")
     else:
         if now - st.get("owner_told", 0) < NOTICE_H * 3600: return False
-        send = TELEGRAM
+        send = PUSH
         if not send:
-            import telegram; send = telegram.send
+            import owner_push; send = owner_push.send
         if not send(text): return False                             # not sent: the next tick tries again
         st = load_state(); st["owner_told"] = now
     save_state(st)
