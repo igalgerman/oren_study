@@ -53,7 +53,7 @@ assert M.meter_check({}, None)[0]
 assert M.totals([{"session": "a", "role": "inbox", "tokens": 5}, {"session": "a", "role": "inbox", "tokens": 9}, {"session": "b", "role": "inbox", "tokens": 1}]) == {"inbox": 10}
 
 # red alarm: one consumer over its limit (orchestrator 15%), else week pace; always one fix; none when fine
-a = M.red_alarm({"orchestrator": 40, "#1 local": 60}); assert a.startswith("RED orchestrator") and a.count("Fix:") == 1, a
+assert M.red_alarm({"orchestrator": 40, "#1 local": 60}) is None      # #1513: PC-hook tokens only: no per-role share alarm here (usage_entities.alarms has it)
 a = M.red_alarm({"#1 local": 100}, {"week_projected": 120}); assert "week" in a and a.count("Fix:") == 1
 assert M.red_alarm({"orchestrator": 10, "#1 local": 90}, {"week_projected": 90}) is None
 
@@ -78,7 +78,9 @@ assert "Plan step: -" in M.screen({}, [], [], 0, None, now)
 out = []
 (Path(RUNS) / "usage_sessions.jsonl").write_text("".join(json.dumps({"ts": now - 10, "session": f"s{i}", "role": r, "tokens": 100}) + "\n" for i, r in enumerate(["orchestrator", "#1 local"])))
 M.tick(tell=out.append, now=now); M.tick(tell=out.append, now=now + 60)
-assert len(out) == 1 and out[0].startswith("ALARM (usage): RED orchestrator"), out
+assert out == [], out      # #1513: no per-role share alarm from PC-hook tokens
+gv = RUNS + "/governor.json"; Path(gv).write_text(json.dumps({"week_projected": 120})); M.tick(tell=out.append, now=now + 4 * 3600)
+assert len(out) == 1 and "week is projected" in out[0], out; Path(gv).unlink()
 assert (Path(RUNS) / "usage_daily.txt").exists()
 # RED hooks: the week meter moved 4 points in 24 h and the hooks wrote no lines -> one alarm from tick()
 H = [{"at": now - 3600 * (20 - 5 * i), "week": 10 + i} for i in range(5)]
