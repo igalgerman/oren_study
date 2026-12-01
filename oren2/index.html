@@ -224,7 +224,7 @@ body:has(#dlg:not([hidden])) .hud{z-index:8}/* #356: back/home stay visible abov
 .ans.empty{color:rgba(0,0,0,.25)}
 .ans.foc{outline:4px solid var(--blue);outline-offset:2px}
 .ans.ok{background:var(--ok);color:#fff;box-shadow:none}
-.ans.bad{background:var(--bad);color:#fff;box-shadow:none}
+.ans.bad{background:#f6d5cc;color:#7a4b40;box-shadow:none;opacity:.55;transition:opacity .6s,background .3s}/* #1560 a wrong choice is soft: a pale peach that fades, never a strong red */
 .ans.show{background:var(--blue);color:#fff;box-shadow:none}
 .praise{position:absolute;left:50%;top:-18px;transform:translateX(-50%);font-size:27px;font-weight:900;color:var(--ok-d);background:#fff;padding:2px 16px;white-space:nowrap;direction:rtl;box-shadow:0 4px 0 rgba(0,0,0,.2);animation:praise 1s forwards;pointer-events:none;z-index:2}
 @keyframes praise{0%{opacity:0;transform:translate(-50%,10px) scale(.6)}25%{opacity:1;transform:translate(-50%,-10px) scale(1.1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-30px)}}
@@ -255,7 +255,7 @@ body:has(#dlg:not([hidden])) .hud{z-index:8}/* #356: back/home stay visible abov
 .chb.tx{font-family:var(--read);font-size:30px}
 .chb.sym{font-size:46px;min-width:90px}
 .chb.ok{background:var(--ok);color:#fff}
-.chb.bad{background:var(--bad);color:#fff;opacity:.6}
+.chb.bad{background:#f6d5cc;color:#7a4b40;opacity:.5;transition:opacity .6s,background .3s}
 .chb.show{background:var(--blue);color:#fff}
 .bubs{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;direction:ltr;padding:6px}
 .bubb{width:96px;height:96px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:32px;color:var(--ink);
@@ -283,7 +283,7 @@ body:has(#dlg:not([hidden])) .hud{z-index:8}/* #356: back/home stay visible abov
 @keyframes blink{50%{outline-color:transparent}}
 .cb.ok{background:#d9f2dd;box-shadow:inset 0 -5px 0 var(--ok)}
 .cb.show{background:#d5e8f5;box-shadow:inset 0 -5px 0 var(--blue)}
-.cb.bad{background:var(--bad);color:#fff}
+.cb.bad{background:#f6d5cc;color:#7a4b40;opacity:.6;transition:opacity .6s}
 .cempty{width:var(--cw)}
 .hintrow{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 .hintbox{width:100%;max-width:740px;display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px;background:rgba(255,255,255,.82);box-shadow:0 5px 0 rgba(0,0,0,.12);animation:fadein .35s}
@@ -1219,7 +1219,7 @@ const WORLDS=[
   {id:'time-q2',lbl:'¼ 12',name:'רֶבַע שֶׁל מִסְפָּר',lesson:'רֶבַע שֶׁל 12 ← מְחַלְּקִים לְאַרְבַּע קְבוּצוֹת שָׁווֹת: 3.',gen:GT.q2},
   {boss:true,id:'time-boss',gen:mix([GT.half,GT.q,GT.add,GT.frac,GT.half2,GT.q2])}]},
  {id:'fin',in:'בְּטִירַת הָאַלּוּפִים',name:'טִירַת הָאַלּוּפִים',say:'טירת האלופים',bg:'final',color:'#8e6fd1',op:'★',icon:()=>SPR.mixer,gd:'mixer',gname:'הַמְּבַלְבֵּל',
-  intro:['אָז הִגַּעְתָּ עַד אֵלַי? בּוֹא נִרְאֶה אִם אַתָּה יוֹדֵעַ הַכֹּל!'],outro:['אוֹי! נִצַּחְתָּ אוֹתִי... אֲנִי מַבְטִיחַ לֹא לְבַלְבֵּל יוֹתֵר.'],units:[
+  intro:['אָז הִגַּעְתָּ עַד אֵלַי? בּוֹא נִרְאֶה אִם אַתָּה יוֹדֵעַ הַכֹּל!'],outro:['וַאוּ! נִצַּחְתָּ אוֹתִי... אֲנִי מַבְטִיחַ לֹא לְבַלְבֵּל יוֹתֵר.'],units:[
   {boss:true,final:true,id:'fin-boss',gen:mix([GA.a22c,GA.c100,GS.s22b,GS.from100,mulG([3,4,6,7,8,9],.25,2),GM.m21,divG([3,4,6,7,8,9]),GD.rem,WP.two,WP.unk(20,99),GN.cmp(1000),GT.q]),n:10}]}
 ];
 /* math gaps (gaps-math.js): graphs, shapes, length and weight join the word and time worlds */
@@ -1544,7 +1544,8 @@ const RAW={
   yes(s=0){const t=now(),b=72+Math.min(s,7);[0,4,7,12].forEach((d,k)=>tone(NT(b+d),t+k*.05,.16,{type:k%2?'triangle':'square',vol:.06,lp:4200}));tone(NT(b+19),t+.2,.35,{type:'sine',vol:.05,vib:1});},
   /* #1007 a right answer: one note of a major scale per answer in a row (i = 0..7, the top note stays) */
   ok(i=0){const t=now(),b=72+POPN[Math.min(Math.max(i|0,0),7)];[0,4,7,12].forEach((d,k)=>tone(NT(b+d),t+k*.05,.16,{type:k%2?'triangle':'square',vol:.06,lp:4200}));tone(NT(b+19),t+.2,.35,{type:'sine',vol:.05,vib:1});},
-  no(){const t=now();tone(NT(55),t,.12,{type:'triangle',vol:.2,lp:900});tone(NT(51),t+.12,.2,{type:'triangle',vol:.17,lp:700});noise(t,.08,{ft:'lowpass',f:500,vol:.08});},
+  /* #1560 a wrong answer: two soft high sine notes, a gentle 'hmm, try again' (no low buzz, no noise) */
+  no(){const t=now();tone(NT(72),t,.14,{type:'sine',vol:.06,lp:2000});tone(NT(69),t+.14,.24,{type:'sine',vol:.05,lp:1600});},
   gem(){const t=now();[88,93,96,100].forEach((n,k)=>tone(NT(n),t+k*.04,.1,{type:'sine',vol:.07}));},
   hit(){const t=now();noise(t,.3,{ft:'lowpass',f:1200,f2:200,vol:.4});tone(150,t,.25,{type:'sine',vol:.35,slide:40});tone(NT(40),t+.02,.15,{type:'square',vol:.05,lp:600});},
   calm(){const t=now();[[76,0],[79,.14],[84,.28]].forEach(([n,d])=>{tone(NT(n),t+d,.22,{type:'sine',vol:.07,vib:1});tone(NT(n-12),t+d,.22,{type:'triangle',vol:.03});});},
@@ -2534,7 +2535,7 @@ function choose(i,btn){const p=play;if(!p||p.lock||!p.choice||btn.disabled||(win
   if(!window.FRIEND)setBubble('כִּמְעַט! נַסֵּה שׁוּב');if(!p.help)helpAuto();}
 /* #415 a wrong number answer: which mistake? op = added instead of subtracted, swap = the two digits swapped, ten = off by ten, one = off by one.
    A known mistake: its own line in the hint box (said aloud), and the clue of the help button starts with it. Unknown → the usual hints. */
-const MK={one:'כִּמְעַט! טָעִיתָ רַק בְּאֶחָד. סְפֹר שׁוּב לְאַט.',ten:'הָאֲחָדוֹת נְכוֹנוֹת! בְּדֹק שׁוּב אֶת הָעֲשָׂרוֹת.',
+const MK={one:'כִּמְעַט! עוֹד צַעַד אֶחָד, סְפֹר שׁוּב לְאַט.',ten:'הָאֲחָדוֹת נְכוֹנוֹת! בְּדֹק שׁוּב אֶת הָעֲשָׂרוֹת.',
   swap:'הַסְּפָרוֹת הִתְהַפְּכוּ! קֹדֶם הָעֲשָׂרוֹת, וְאַחֲרֵיהֶן הָאֲחָדוֹת.',op:'חִבַּרְתָּ, אֲבָל זֶה תַּרְגִּיל חִסּוּר: צָרִיךְ לְהוֹרִיד.'};
 window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat(Object.values(MK),Object.values(TFC));   /* pregen says them in advance */
 function mistakeKind(q,g,a){g=+g;a=a==null?q&&q.ans:+a;if(!Number.isInteger(g)||!Number.isInteger(a)||g===a)return null;
@@ -2595,7 +2596,7 @@ function playSpeed(Wd){const pool=speedPool(Wd);const lv={id:'speed-'+Wd.id,type
 function speedHud(){const p=play;const s=$('#score');if(s)s.textContent='★ '+(p.score|0);$('#hudMid').innerHTML=`<div class="chip">אֶתְגָּר מָהִיר</div>`;}
 function nextSpeedQ(){const p=play;if(Date.now()>=p.end)return finishSpeed();let q,t=0;do{q=p.lv.gen(0);}while(t++<20&&p.qs.slice(-5).some(x=>qkey(x)===qkey(q)));p.qs.push(q);showQ();speedHud();}
 function finishSpeed(){const p=play;if(!p||p.lock&&p.finished)return;p.lock=true;p.finished=true;const Wd=p.lv.w;/* #426: no record line */
-  const ov=$('#ov');ov.hidden=false;ov.innerHTML=`<div class="card">${winHTML()}<h2>נִגְמַר הַזְּמַן!</h2><div class="gain">★ ${p.score}</div></div>`;
+  const ov=$('#ov');ov.hidden=false;ov.innerHTML=`<div class="card">${winHTML()}<h2>הַזְּמַן הִסְתַּיֵּם, כָּל הַכָּבוֹד!</h2><div class="gain">★ ${p.score}</div></div>`;
   const row=h('div','btnrow');const a=h('button','bigbtn purple sm',ICON.redo+'<span>עוֹד פַּעַם</span>');a.onclick=()=>playSpeed(Wd);const m=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');m.onclick=()=>showWorld(Wd);row.append(a,m);ov.firstChild.appendChild(row);
   winRun(ov.firstChild);celebrate(ov.firstChild);}
 
@@ -2668,7 +2669,7 @@ function familySolve(i){const c=save.tc[i];setScreen('sTeach','city',()=>teacher
   let val='';const pad=h('div','pad');
   ['1','2','3','4','5','6','7','8','9','del','0','go'].forEach(k=>{const bt=h('button','key'+(k==='go'?' go':''),k==='del'?ICON.del:k==='go'?ICON.check:k);bt.onclick=()=>{
     if(k==='del')val=val.slice(0,-1);else if(k==='go'){if(!val)return;if(+val===c.ans){c.solved=1;persist();sfx.win();rain();res.innerHTML='נָכוֹן! 🎉 נוֹעַם, הַחִידָה שֶׁלְּךָ עָבְדָה!';box.className='ans ok';box.textContent=val;return;}
-      sfx.no();res.innerHTML=`לֹא נָכוֹן... נוֹעַם, תַּסְבִּיר? <button class="hintbtn" id="showAns">${ICON.bulb}<span>הַרְאֵה תְּשׁוּבָה</span></button>`;$('#showAns').onclick=()=>{box.className='ans show';box.textContent=c.ans;};val='';}
+      sfx.no();res.innerHTML=`כִּמְעַט! בּוֹא נִרְאֶה יַחַד. <button class="hintbtn" id="showAns">${ICON.bulb}<span>הַרְאֵה תְּשׁוּבָה</span></button>`;$('#showAns').onclick=()=>{box.className='ans show';box.textContent=c.ans;};val='';}
     else if(val.length<4){if(val==='0')val='';val+=k;}if(!box.classList.contains('ok')&&!box.classList.contains('show')){box.textContent=val||'?';box.className='ans'+(val?'':' empty');}};pad.appendChild(bt);});
   wrap.appendChild(pad);}
 
@@ -2747,7 +2748,7 @@ window.OREN.on('tlDone',()=>herePut(null));window.OREN.on('levelDone',()=>herePu
 .chb.tx{font-family:var(--read);font-size:28px;min-width:120px;height:auto;min-height:70px;padding:8px 18px;line-height:1.3}
 .chb.sw2{display:flex;gap:10px;align-items:center}
 .chb.pc{min-width:90px;height:90px}.chb.num{font-size:34px;min-width:90px}
-.chb.ok{background:#bfeab0}.chb.bad{background:#f6c2b6;opacity:.65}.chb.show{outline:5px solid var(--ok);outline-offset:3px;animation:pulse .7s 2}
+.chb.ok{background:#bfeab0}.chb.bad{background:#f6d5cc;color:#7a4b40;opacity:.5;transition:opacity .6s}.chb.show{outline:5px solid var(--ok);outline-offset:3px;animation:pulse .7s 2}
 .pic{display:inline-grid;place-items:center}.pic svg{width:110px;height:110px}.pic.sm svg{width:52px;height:52px}
 .sent{font-family:var(--read);font-size:30px;line-height:1.6;font-weight:700;text-align:center}
 .big2{font-size:34px!important}
@@ -2840,7 +2841,7 @@ window.OREN.on('tlDone',()=>herePut(null));window.OREN.on('levelDone',()=>herePu
 .swc{display:inline-block;width:30px;height:30px;background:var(--c);box-shadow:inset 0 0 0 2px rgba(0,0,0,.3)}
 .symg{--n:8;display:grid;grid-template-columns:repeat(var(--n),1fr);width:min(400px,86vw);aspect-ratio:1;gap:3px;background:#c9b48a;padding:4px;direction:ltr;position:relative}
 .sc{background:#fff;min-width:0;aspect-ratio:1}.sc.given{background-color:#efe6d0}.sc.edge{box-shadow:4px 0 0 var(--ink)}
-.sc.bad{animation:shake .4s;outline:3px solid var(--bad);outline-offset:-3px}.symg.done,.cbn.done{animation:pulse .6s 2}
+.sc.bad{animation:shake .4s;outline:3px solid #f6d5cc;outline-offset:-3px}.symg.done,.cbn.done{animation:pulse .6s 2}
 .cleg{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 .lg{display:flex;align-items:center;gap:8px;padding:6px 12px;background:var(--birch);font-size:26px;font-weight:900;box-shadow:0 4px 0 rgba(0,0,0,.22)}
 .lg.on{outline:4px solid var(--ink);transform:translateY(-3px)}
@@ -4614,7 +4615,7 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
   function pickA(k,b){if(lock||b.disabled)return;const q=qs[i];if(O.evAns)O.evAns(k===q.ans,{m:o.id,tr:tries,x:k});if(!tries)fast=(k===q.ans&&Date.now()-q._t<(HR()?HR().FAST:8000))?fast+1:0;
     if(hero===2&&k!==q.ans){/* a miss in the hero round: no loss (no wrong count, no level note), the round ends, the answer is shown */hn++;lock=true;if(window.FRIEND)window.FRIEND.onWrong({final:true,m:o.id});b.classList.add('bad');sfx.no();wrap.querySelector('.chs').children[q.ans].classList.add('show');resolve(q);heroEnd();setTimeout(next,D(2600));return;}
     if(!tries){if(hero!==2)note(q,k===q.ans);O.emit('tq',o.id,k===q.ans);if(q.bank&&window.LEARN)try{window.LEARN.seen(q.bank,q.bkey!=null?q.bkey:q.key,k===q.ans,false);}catch(e){}}
-    if(k===q.ans){if(window.TAL.rdA)window.TAL.rdA(q,tries,b);lock=true;if(window.FRIEND)window.FRIEND.onCorrect({tries,m:o.id});b.classList.add('ok');sfx.ok(i);hd.take();const g=hero===2?3:tries||(HB&&HB.step)?1:2;if(hero===2){hok++;hn++;if(--hLeft<=0)setTimeout(heroEnd,0);}gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);resolve(q);setTimeout(next,D(q.explain||q.reveal?2300:1000));return;}
+    if(k===q.ans){if(window.TAL.rdA)window.TAL.rdA(q,tries,b);lock=true;if(window.FRIEND)window.FRIEND.onCorrect({tries,m:o.id,hard:!tries&&!(HB&&HB.step)&&Date.now()-q._t>=10000});b.classList.add('ok');sfx.ok(i);hd.take();const g=hero===2?3:tries||(HB&&HB.step)?1:2;if(hero===2){hok++;hn++;if(--hLeft<=0)setTimeout(heroEnd,0);}gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);resolve(q);setTimeout(next,D(q.explain||q.reveal?2300:1000));return;}
     tries++;err++;b.classList.add('bad');b.disabled=true;sfx.no();if(o.onWrong)o.onWrong();const fin=tries>=2||q.opts.length<=2;if(window.FRIEND)window.FRIEND.onWrong({final:fin,m:o.id});
     if(fin){lock=true;const c=wrap.querySelector('.chs').children[q.ans];c.classList.add('show');if(HB&&HB.el.isConnected){HB.answer();if(q.reveal)q.reveal(wrap.querySelector('.tqc'));}else resolve(q);setTimeout(next,D(HB?4200:2600));}}
   function next(){if(!wrap.isConnected||!onQ())return;i++;if(i>=qs.length){heroEnd();KEY=null;if(ask)try{LN.done(ask);}catch(e){}if(o.end)try{o.end(err);}catch(e){}hd.all();sfx.gem();O.say(hd.say);finishAct(o.id,err,qs.length,gems,o.back,()=>quiz(o),o.doneTitle,hd.pi);}else if(!hero&&fast>=(HR()?HR().STREAK:3)&&qs.length-i>=2&&HR()&&window.FRIEND.heroOffer){hero=1;lock=true;window.FRIEND.heroOffer(wrap,y=>{if(!wrap.isConnected)return;lock=false;if(y)heroStart();else heroLog(0);render();});}else render();}
@@ -4905,7 +4906,7 @@ function rainGame(back){const ty=T.S().typ;let top=0;Object.keys(ty.best).forEac
   const mk=()=>{const ch=pick(al);const b=h('div','rb',ch);b.style.left=rand(4,90)+'%';field.appendChild(b);blocks.push({b,ch,y:-40});};
   const loop=now=>{if(!alive||$('#sTal').hidden||!field.isConnected){alive=false;return;}if(O.paused){end+=now-last;last=now;requestAnimationFrame(loop);return;}/* #44 paused: the clock and the letters stand still */const dt=now-last;last=now;const sp=(28+score*1.2)/1000;spawn-=dt;if(spawn<=0){mk();spawn=Math.max(500,1500-score*25);}
     blocks.forEach(o=>{o.y+=sp*dt;o.b.style.top=o.y+'px';});const fallen=blocks.filter(o=>o.y>H()-30);fallen.forEach(o=>{o.b.remove();sfx.no();});blocks=blocks.filter(o=>o.y<=H()-30);
-    if(now>=end){alive=false;T.setKey(null);const st=score>=40?3:score>=20?2:1;const g=Math.min(25,Math.floor(score/2));O.addGems(g);T.record('type-rain',st,{b:score});T.result({title:'נִגְמַר הַזְּמַן!',sub:`פּוֹצַצְתָּ ${score} אוֹתִיּוֹת`,stars:st,gems:g,back,again:()=>rainGame(back)});return;}
+    if(now>=end){alive=false;T.setKey(null);const st=score>=40?3:score>=20?2:1;const g=Math.min(25,Math.floor(score/2));O.addGems(g);T.record('type-rain',st,{b:score});T.result({title:'הַזְּמַן הִסְתַּיֵּם, כָּל הַכָּבוֹד!',sub:`פּוֹצַצְתָּ ${score} אוֹתִיּוֹת`,stars:st,gems:g,back,again:()=>rainGame(back)});return;}
     sc.textContent=`⭐ ${score}   ⏱️ ${Math.ceil((end-now)/1000)}`;requestAnimationFrame(loop);};
   T.setKey(e=>{const k=keyOf(e);if(!k||k===' ')return;e.preventDefault();const o=blocks.filter(x=>x.ch===k).sort((a,b)=>b.y-a.y)[0];if(o){o.b.classList.add('boom');setTimeout(()=>o.b.remove(),250);blocks=blocks.filter(x=>x!==o);score++;sfx.pop(score%10);}else sfx.no();});
   window.__rain={get blocks(){return blocks;},hit:k=>{const o=blocks.find(x=>x.ch===k);if(o){blocks=blocks.filter(x=>x!==o);o.b.remove();score++;}},finish:()=>{end=0;}};
@@ -5408,7 +5409,7 @@ function trace(i0,back,queue){let qi=0,err=0,gems=0;const mback=()=>menu(back);O
     clr.onclick=()=>{ink.fill(0);inkN=0;bg();sfx.pop(1);fb.textContent='';};
     ok.onclick=()=>{const {cov,out}=score();if(cov>=.62&&out<=.3){const st=tries===0&&cov>.75?3:tries<=1?2:1;const w=W();w[l]=Math.max(w[l]|0,st);T.S().wrT=Date.now();const g=tries?1:3;gems+=g;O.addGems(g,ok);sfx.ok(qi);
         box.classList.add('done');O.say&&O.say(name);fb.innerHTML='מְצֻיָּן! ✨';setTimeout(()=>{if(!box.isConnected)return;qi++;if(qi>=queue.length){T.finishAct('write-trace',err,queue.length*2,gems,mback,()=>trace(i0,back,queue));}else run();},D(1100));}
-      else{tries++;err++;sfx.no();if(out>.3)clr.click();fb.innerHTML=cov<.62&&out<=.3?'עוֹד קְצָת! עִבְרוּ עַל כָּל הָאוֹת.':'יָצָאתָ מִחוּץ לָאוֹת. נְנַסֶּה שׁוּב?';}};
+      else{tries++;err++;sfx.no();if(out>.3)clr.click();fb.innerHTML=cov<.62&&out<=.3?'עוֹד קְצָת! עִבְרוּ עַל כָּל הָאוֹת.':'כִּמְעַט בְּתוֹךְ הָאוֹת! נְנַסֶּה שׁוּב?';}};
     window.__wr={fill:()=>{for(let k=0;k<1e4;k++)if(guide[k]){ink[k]=1;}inkN=ink.reduce((a,v)=>a+v,0);},score,ok:()=>ok.click(),scribble:()=>{for(let k=0;k<1e4;k+=3)ink[k]=1;inkN=ink.reduce((a,v)=>a+v,0);}};};
   run();}
 building({id:'write',name:'בֵּית הַכְּתִיבָה',color:'#c27c4e',bg:'meadow',icon:()=>X.pen,blurb:'לוֹמְדִים לִכְתֹּב אֶת כָּל הָאוֹתִיּוֹת.',acts:[
@@ -5715,7 +5716,7 @@ let warned={},lockEl=null,lockKind='',tEnd=0,grace=0,graceEl=null,lastPull=0;
 const unlockMsg='אַבָּא אוֹ אִמָּא נָתְנוּ לְךָ עוֹד זְמַן! 🎉';
 function unlock(happy){if(lockEl){lockEl.remove();lockEl=null;}document.body.classList.remove('tlocked');if(happy){const pr=T.S().prof||{};const c=h('div','tlock tyay',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${unlockMsg}</h2></div>`);document.body.appendChild(c);sfx.win();O.rain&&O.rain();O.say(T.spk(unlockMsg));setTimeout(()=>c.remove(),3500);c.onclick=()=>c.remove();}if((O.save.snd|0)>=2)O.musicStart();}
 function timeUp(kind){if(lockEl&&lockEl.isConnected)return;endGrace();/* #838 play log: today's time is over (kind: bed, done, time), once per showing */O.track&&O.track('timeup',{kind});O.hush&&O.hush();O.musicStop();const n=doneN();lockKind=kind;const pr=T.S().prof||{};
-  const head=kind==='bed'?'זְמַן לָנוּחַ':kind==='done'?'סִיַּמְתָּ אֶת הַמְּשִׂימוֹת שֶׁל הַיּוֹם!':'הַזְּמַן שֶׁל הַיּוֹם נִגְמַר';
+  const head=kind==='bed'?'זְמַן לָנוּחַ':kind==='done'?'סִיַּמְתָּ אֶת הַמְּשִׂימוֹת שֶׁל הַיּוֹם!':'הַזְּמַן שֶׁל הַיּוֹם הִסְתַּיֵּם, עָשִׂיתָ הַרְבֵּה!';
   lockEl=h('div','tlock',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${head}</h2><div class="sub">כָּל הַכָּבוֹד הַיּוֹם, נוֹעַם!${n?` סִיַּמְתָּ ${n===1?'מְשִׂימָה אַחַת':`${n} מְשִׂימוֹת`}.`:''}<br>הַמֹּחַ וְהַגּוּף צְרִיכִים גַּם לָנוּחַ וּלְשַׂחֵק בַּחוּץ.<br>הַכֹּל שָׁמוּר. נִתְרָאֶה מָחָר 👋</div></div>`);
   const row=h('div','btnrow');const pb=h('button','bigbtn plain sm tpb','🔒 <span>להורים</span>');/* #8: a small parent button, not a kid button */pb.onclick=()=>login(()=>{const ov=$('#ov');ov.hidden=false;ov.innerHTML=kind==='done'?'<div class="card"><h2>להמשיך לשחק היום?</h2></div>':'<div class="card"><h2>כמה להוסיף להיום?</h2></div>';const r=h('div','btnrow');
       const give=f=>{f();if(kind==='bed')LIM().bedOff=O.today();if(kind==='done')LIM().doneOff=O.today();pnow();ov.hidden=true;parentOn=false;unlock(false);};
@@ -6282,7 +6283,7 @@ function soccer(){const F=frame('soccer');const cfg=tune('soccer');const N=8;let
   function kick(i){if(busy)return;busy=true;const ok=i===right;ball.className='sball to'+i;sfx.whoosh?sfx.whoosh():sfx.pop(2);
     const dive=ok?pick([0,1,2].filter(x=>x!==i)):i;setTimeout(()=>{keeper.className='keeper d'+dive;},D(120));
     setTimeout(()=>{if(!goal.isConnected)return;if(ok){goals++;F.score(goals);goal.classList.add('shake');msg.textContent='גּוֹל! 🎉';msg.className='kmsg win';sfx.win();setTimeout(()=>goal.classList.remove('shake'),D(500));}
-      else{msg.textContent='הַשּׁוֹעֵר תָּפַס! הַתְּשׁוּבָה: '+q.ans;msg.className='kmsg';corners[right].classList.add('show');sfx.no();}
+      else{msg.textContent='כִּמְעַט! הַתְּשׁוּבָה: '+q.ans;msg.className='kmsg';corners[right].classList.add('show');sfx.no();}
       setTimeout(()=>{if(!goal.isConnected)return;k++;if(k>=N)done();else round();},D(ok?1100:1700));},D(520));}
   function done(){const st=goals>=7?3:goals>=4?2:1;finish('soccer',goals,st,` מִתּוֹךְ ${N}`);}
   T.setKey(e=>{const n=+e.key;if(n>=1&&n<=3)kick(n-1);});
@@ -7397,10 +7398,25 @@ function own(t,o){if(!ownOk())return '';ownAt=Date.now();return talk(t,o);}
 /* ctx: {tries} = wrong tries on this question before the right answer; {quiet} = bubble only (something else is about to speak);
    {nobub} = no bubble (the screen shows the line itself). Returns the line. */
 FR.onCorrect=ctx=>{ctx=ctx||{};if(!FR.shown()&&onAct())FR.mount();streak=(ctx.tries|0)>0?0:streak+1;anim('joy');
+  const k=ctx.m?taskKind(ctx.m):task,pl=posFor(ctx,k);
   if(yday(ctx))return event('right',RXL.yday,ctx);if(streak===3)return event('streak',null,ctx);
-  const k=ctx.m?taskKind(ctx.m):task;return event('right',k&&k.ok,ctx);};
+  return event('right',pl||(k&&k.ok),ctx);};
+/* #1560 a few real praise moments, never on every tap: each kind at most once per session and at most one per POS_GAP in all
+   (shared with the friend's own lines: it sets ownAt). The line replaces the plain 'right' line (one line, no extra tap). */
+const POS_GAP=60000,POSL={hard:'פָּתַרְתָּ אֶת זֶה לְבַד, כָּל הַכָּבוֹד!',up:'הִשְׁתַּפַּרְתָּ הַשָּׁבוּעַ בַּנּוֹשֵׂא הַזֶּה! אֲנִי רוֹאֶה.',retry:'נִסִּיתָ שׁוּב וְהִצְלַחְתָּ! זֶה בְּדִיּוּק הָאֹמֶץ.'};
+let posAt=-1e9,posUsed={};FR.POSL=POSL;FR.POS_GAP=POS_GAP;FR.posReset=()=>{posAt=-1e9;posUsed={};};
+const WEEK=6048e5;
+/* this week's and last week's answers per kind of task: {w:week, c:{k:[answers,first-try right]}, p:{...}} (save.fwk) */
+function weekStat(k,tries,final){const S=O.save;if(!S||!k)return null;let f=S.fwk,w=Math.floor(Date.now()/WEEK);
+  if(!f||typeof f!=='object'||!f.c){f=S.fwk={w,c:{},p:{}};}else if(f.w!==w){f.p=(w-f.w===1)?f.c:{};f.c={};f.w=w;}
+  const a=f.c[k.k]=f.c[k.k]||[0,0];a[0]++;if(!(tries>0)&&!final)a[1]++;O.persist&&O.persist();return f;}
+function posFor(ctx,k){const tries=ctx.tries|0,f=weekStat(k,tries,false),c=f&&k&&f.c[k.k],p=f&&k&&f.p[k.k],keys=[];
+  if(tries>0)keys.push('retry');else if(ctx.hard)keys.push('hard');
+  if(c&&p&&c[0]>=6&&p[0]>=6&&c[1]/c[0]>=p[1]/p[0]+.15)keys.push('up');
+  const key=keys.find(x=>!posUsed[x]);if(!key||Date.now()-posAt<POS_GAP||busy())return '';
+  posUsed[key]=1;posAt=ownAt=Date.now();return POSL[key];}
 /* wrong: the friend hands over to the help button (it lights up, as in #408); when the answer is shown now, a calm bubble only */
-FR.onWrong=ctx=>{ctx=ctx||{};if(!FR.shown()&&onAct())FR.mount();streak=0;const x=hk(kindOf(ctx));if(x)x.n++;anim('sad');
+FR.onWrong=ctx=>{ctx=ctx||{};if(!FR.shown()&&onAct())FR.mount();streak=0;if(ctx.final)weekStat(ctx.m?taskKind(ctx.m):task,0,true);const x=hk(kindOf(ctx));if(x)x.n++;anim('sad');
   if(ctx.final)return event('wrong',SHOWN,Object.assign({},ctx,{quiet:1}));
   pointHelp();return event('wrong',null,ctx);};
 function pointHelp(){const w=[...document.querySelectorAll('#screens .helpq')].find(x=>x.offsetParent&&!x.classList.contains('done'));if(!w)return false;
@@ -7604,12 +7620,12 @@ const finished=()=>{if(!FR.shown())return;if(cur)EVENTS.done.sfx();else event('d
 O.on('levelDone',lv=>{if(lv&&lv.type!=='train')setTimeout(finished,D(300));});O.on('tlDone',()=>setTimeout(finished,D(300)));
 
 /* #433: an error in the middle of a mission sent the kid home (core error handler): the friend says it on the home screen */
-const OOPS='אוֹי, חוֹזְרִים לַמַּסָּע';
+const OOPS='חוֹזְרִים לַמַּסָּע!';
 FR.oops=()=>{FR.mount();anim('sad');return talk(OOPS,{ms:3000,force:1});};
 /* #53 what the friend says in his own voice (voice()), and the friend's lines the narrator says (in the screen's instruction) */
 const HB=()=>window.HELP&&HELP.BT;
 FR.voiceList=()=>{const hl=HB()?[HB().clue,HB().offer].flatMap(h=>[HB().elim,HB().again,...new Set(window.HELP_TEXTS||[])].map(c=>h+': '+c)):[];
-  return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),START,OOPS,RXL.hint,RXL.yday,LISTEN,
+  return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),...Object.values(POSL),START,OOPS,RXL.hint,RXL.yday,LISTEN,
     EZ.q,HERO.ask,...games().map(BRK.ask),TCH.claim,TCH.ask,TCH.thanks,TCH.gentle,...hl,
     ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([,b])=>[b,b+' '+ALL])):[]),...chaseSays(),...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay({c:c+1,s:i+1}))):[])])];};
 FR.speakList=()=>[...new Set([...FR.voiceList(),...(window.SHIP&&SHIP.carrySay?SHIP.PIECES.map((_,i)=>SHIP.carrySay(i)):[]),...(window.GOALS?window.GOALS.speakList():[]),RXL.back,READFIRST,FIRST,LAST,ALL,
@@ -9209,15 +9225,15 @@ ST(5,'הָרוֹבּוֹט שֶׁמְּסַדֵּר','הרובוט שמסדר',[
   ['les','לָמָּה נוֹעַם אָמַר שֶׁהוּא "הָרוֹבּוֹט הֲכִי טוֹב"?','למה נועם אמר שהוא "הרובוט הכי טוב"?','כִּי הוּא סִדֵּר אֶת הַחֶדֶר בְּעַצְמוֹ',['כִּי הוּא בָּנָה רוֹבּוֹט גָּדוֹל','כִּי הוּא הָלַךְ לִישֹׁן']]],
  ['value','אחריות: מסדרים את החדר בעצמנו']),
 ST(5,'הַדּוֹלְפִין בָּרֶשֶׁת','הדולפין ברשת',['🐬','wave'],
- ['בַּבֹּקֶר נוֹעַם וְאַבָּא הָלְכוּ לְטַיֵּל עַל שְׂפַת הַיָּם.','פִּתְאוֹם הֵם רָאוּ דּוֹלְפִין קָטָן לְיַד הַחוֹף.','הַדּוֹלְפִין הִסְתַּבֵּךְ בְּרֶשֶׁת דַּיָּגִים יְשָׁנָה.','אַבָּא אָמַר: "אָסוּר לָנוּ לִמְשֹׁךְ אוֹתוֹ. צָרִיךְ לִקְרֹא לְעֶזְרָה."','הוּא הִתְקַשֵּׁר לְמַצִּילִים.','אַחֲרֵי זְמַן קָצָר הִגִּיעוּ שְׁנֵי מַצִּילִים בְּסִירָה.','הֵם חָתְכוּ אֶת הָרֶשֶׁת בִּזְהִירוּת.','הַדּוֹלְפִין שָׂחָה לַמַּיִם הָעֲמֻקִּים וְקָפַץ גָּבוֹהַּ.','נוֹעַם אָמַר: "זֹאת הָיְתָה הַתּוֹדָה שֶׁלּוֹ!"'],
- ['בבוקר נועם ואבא הלכו לטייל על שפת הים.','פתאום הם ראו דולפין קטן ליד החוף.','הדולפין הסתבך ברשת דייגים ישנה.','אבא אמר: "אסור לנו למשוך אותו. צריך לקרוא לעזרה."','הוא התקשר למצילים.','אחרי זמן קצר הגיעו שני מצילים בסירה.','הם חתכו את הרשת בזהירות.','הדולפין שחה למים העמוקים וקפץ גבוה.','נועם אמר: "זאת הייתה התודה שלו!"'],
+ ['בַּבֹּקֶר נוֹעַם וְאַבָּא הָלְכוּ לְטַיֵּל עַל שְׂפַת הַיָּם.','פִּתְאוֹם הֵם רָאוּ דּוֹלְפִין קָטָן לְיַד הַחוֹף.','הַדּוֹלְפִין הִסְתַּבֵּךְ בְּרֶשֶׁת דַּיָּגִים יְשָׁנָה.','אַבָּא אָמַר: "לֹא מוֹשְׁכִים אוֹתוֹ בְּעַצְמֵנוּ. צָרִיךְ לִקְרֹא לְעֶזְרָה."','הוּא הִתְקַשֵּׁר לְמַצִּילִים.','אַחֲרֵי זְמַן קָצָר הִגִּיעוּ שְׁנֵי מַצִּילִים בְּסִירָה.','הֵם חָתְכוּ אֶת הָרֶשֶׁת בִּזְהִירוּת.','הַדּוֹלְפִין שָׂחָה לַמַּיִם הָעֲמֻקִּים וְקָפַץ גָּבוֹהַּ.','נוֹעַם אָמַר: "זֹאת הָיְתָה הַתּוֹדָה שֶׁלּוֹ!"'],
+ ['בבוקר נועם ואבא הלכו לטייל על שפת הים.','פתאום הם ראו דולפין קטן ליד החוף.','הדולפין הסתבך ברשת דייגים ישנה.','אבא אמר: "לא מושכים אותו בעצמנו. צריך לקרוא לעזרה."','הוא התקשר למצילים.','אחרי זמן קצר הגיעו שני מצילים בסירה.','הם חתכו את הרשת בזהירות.','הדולפין שחה למים העמוקים וקפץ גבוה.','נועם אמר: "זאת הייתה התודה שלו!"'],
  [['lit','בַּמֶּה הִסְתַּבֵּךְ הַדּוֹלְפִין?','במה הסתבך הדולפין?','בְּרֶשֶׁת',['בְּחֶבֶל','בִּשְׂמִיכָה']],['seq','אַבָּא הִתְקַשֵּׁר לְמַצִּילִים',['הַמַּצִּילִים חָתְכוּ אֶת הָרֶשֶׁת','הַדּוֹלְפִין קָפַץ']],
   ['les','לָמָּה אַבָּא לֹא מָשַׁךְ אֶת הַדּוֹלְפִין בְּעַצְמוֹ?','למה אבא לא משך את הדולפין בעצמו?','כְּדֵי לֹא לִפְגֹּעַ בּוֹ',['כִּי הוּא פָּחַד מִמַּיִם','כִּי הוּא רָצָה לָלֶכֶת הַבַּיְתָה']]],
  ['value','חיה שנתקעה: לא מושכים, קוראים לעזרה']),
 ST(5,'הַתִּזְמֹרֶת שֶׁל הַכִּתָּה','התזמורת של הכיתה',['🥁','🎸'],
- ['הַכִּתָּה שֶׁל נוֹעַם הֵכִינָה הוֹפָעָה לַהוֹרִים.','כָּל יֶלֶד קִבֵּל כְּלִי נְגִינָה.','נוֹעָה קִבְּלָה חָלִיל, אִיתַי קִבֵּל גִּיטָרָה, וְנוֹעַם קִבֵּל תֹּף.','הַמּוֹרָה אָמְרָה: "הַתֹּף שׁוֹמֵר עַל הַקֶּצֶב שֶׁל כֻּלָּם."','בַּהוֹפָעָה נוֹעַם הִתְרַגֵּשׁ וְתוֹפֵף מַהֵר מִדַּי.','כָּל הַתִּזְמֹרֶת הִתְבַּלְבְּלָה.','נוֹעַם נָשַׁם עָמֹק וְהִקְשִׁיב לַגִּיטָרָה.','הוּא חָזַר לְתוֹפֵף לְאַט, וְכֻלָּם נִגְּנוּ שׁוּב יַחַד.','בַּסּוֹף הַהוֹרִים מָחֲאוּ כַּפַּיִם חָזָק.'],
- ['הכיתה של נועם הכינה הופעה להורים.','כל ילד קיבל כלי נגינה.','נועה קיבלה חליל, איתי קיבל גיטרה, ונועם קיבל תוף.','המורה אמרה: "התוף שומר על הקצב של כולם."','בהופעה נועם התרגש ותופף מהר מדי.','כל התזמורת התבלבלה.','נועם נשם עמוק והקשיב לגיטרה.','הוא חזר לתופף לאט, וכולם ניגנו שוב יחד.','בסוף ההורים מחאו כפיים חזק.'],
- [['lit','אֵיזֶה כְּלִי קִבֵּל נוֹעַם?','איזה כלי קיבל נועם?','תֹּף',['חָלִיל','גִּיטָרָה']],['seq','נוֹעַם תּוֹפֵף מַהֵר מִדַּי',['נוֹעַם הִקְשִׁיב לַגִּיטָרָה','הַהוֹרִים מָחֲאוּ כַּפַּיִם']],
+ ['הַכִּתָּה שֶׁל נוֹעַם הֵכִינָה הוֹפָעָה לַהוֹרִים.','כָּל יֶלֶד קִבֵּל כְּלִי נְגִינָה.','נוֹעָה קִבְּלָה חָלִיל, אִיתַי קִבֵּל גִּיטָרָה, וְנוֹעַם קִבֵּל תֹּף.','הַמּוֹרָה אָמְרָה: "הַתֹּף שׁוֹמֵר עַל הַקֶּצֶב שֶׁל כֻּלָּם."','בַּהוֹפָעָה נוֹעַם הִתְרַגֵּשׁ וְתוֹפֵף מַהֵר מְאֹד.','כָּל הַתִּזְמֹרֶת הִתְבַּלְבְּלָה.','נוֹעַם נָשַׁם עָמֹק וְהִקְשִׁיב לַגִּיטָרָה.','הוּא חָזַר לְתוֹפֵף לְאַט, וְכֻלָּם נִגְּנוּ שׁוּב יַחַד.','בַּסּוֹף הַהוֹרִים מָחֲאוּ כַּפַּיִם חָזָק.'],
+ ['הכיתה של נועם הכינה הופעה להורים.','כל ילד קיבל כלי נגינה.','נועה קיבלה חליל, איתי קיבל גיטרה, ונועם קיבל תוף.','המורה אמרה: "התוף שומר על הקצב של כולם."','בהופעה נועם התרגש ותופף מהר מאוד.','כל התזמורת התבלבלה.','נועם נשם עמוק והקשיב לגיטרה.','הוא חזר לתופף לאט, וכולם ניגנו שוב יחד.','בסוף ההורים מחאו כפיים חזק.'],
+ [['lit','אֵיזֶה כְּלִי קִבֵּל נוֹעַם?','איזה כלי קיבל נועם?','תֹּף',['חָלִיל','גִּיטָרָה']],['seq','נוֹעַם תּוֹפֵף מַהֵר מְאֹד',['נוֹעַם הִקְשִׁיב לַגִּיטָרָה','הַהוֹרִים מָחֲאוּ כַּפַּיִם']],
   ['les','לָמָּה כָּל הַתִּזְמֹרֶת הִתְבַּלְבְּלָה?','למה כל התזמורת התבלבלה?','כִּי הַתֹּף הָיָה מָהִיר מִדַּי',['כִּי הֶחָלִיל נִשְׁבַּר','כִּי הַהוֹרִים דִּבְּרוּ']]],
  ['word','קצב = כמה מהר מנגנים יחד; התוף שומר עליו']),
 ST(5,'הַיָּרֵחַ מִשְׁתַּנֶּה','הירח משתנה',['moon','📓'],
@@ -10450,7 +10466,7 @@ const SKY_SUN=lessonAct({id:'sky-sun',name:'שֶׁמֶשׁ וְיָרֵחַ',ico
   {lv:1,art:EARTH_DN,t:'כַּדּוּר הָאָרֶץ מִסְתּוֹבֵב. הַצַּד שֶׁמּוּל הַשֶּׁמֶשׁ – יוֹם. הַצַּד הַשֵּׁנִי – לַיְלָה.'},{lv:1,art:MOONF,t:'הַיָּרֵחַ מִסְתּוֹבֵב סְבִיב כַּדּוּר הָאָרֶץ. הוּא לֹא מֵאִיר בְּעַצְמוֹ – הַשֶּׁמֶשׁ מְאִירָה אוֹתוֹ.'},
   {lv:2,art:MOONS,t:'בְּכָל לַיְלָה הַיָּרֵחַ נִרְאֶה קְצָת אַחֶרֶת. פַּעַם הוּא דַּק כְּמוֹ בָּנָנָה, וּפַעַם הוּא עִגּוּל מָלֵא.'},{lv:2,art:MOONF,t:'בְּעֵרֶךְ פַּעַם בְּחֹדֶשׁ רוֹאִים יָרֵחַ מָלֵא.'},
   {lv:2,art:SUN,t:'הַשֶּׁמֶשׁ הִיא הַכּוֹכָב הֲכִי קָרוֹב אֵלֵינוּ. אֶת הַכּוֹכָבִים הָאֲחֵרִים רוֹאִים בַּלַּיְלָה.'},
-  {lv:3,art:planetRow(['earth']),t:'כַּדּוּר הָאָרֶץ מַקִּיף אֶת הַשֶּׁמֶשׁ. סִבּוּב אֶחָד שָׁלֵם לוֹקֵחַ שָׁנָה.'},{lv:3,art:SUN,t:'אָסוּר לְהִסְתַּכֵּל יָשָׁר אֶל הַשֶּׁמֶשׁ – זֶה מַזִּיק לָעֵינַיִם!'}],
+  {lv:3,art:planetRow(['earth']),t:'כַּדּוּר הָאָרֶץ מַקִּיף אֶת הַשֶּׁמֶשׁ. סִבּוּב אֶחָד שָׁלֵם לוֹקֵחַ שָׁנָה.'},{lv:3,art:SUN,t:'מִסְתַּכְּלִים עַל הַשֶּׁמֶשׁ רַק בִּמְשֻׁקְפַיִם מְיֻחָדִים – זֶה שׁוֹמֵר עַל הָעֵינַיִם!'}],
  bank:[Q(1,'מָה נוֹתֵן לָנוּ אוֹר וְחֹם בַּיּוֹם?','הַשֶּׁמֶשׁ',['הַיָּרֵחַ','הָעֲנָנִים']),Q(1,'הַשֶּׁמֶשׁ הִיא...','כּוֹכָב',['כּוֹכַב לֶכֶת','יָרֵחַ']),Q(1,'מִי הֲכִי גָּדוֹל?','הַשֶּׁמֶשׁ',['כַּדּוּר הָאָרֶץ','הַיָּרֵחַ']),
   Q(1,'לָמָּה יֵשׁ יוֹם וְלַיְלָה?','כַּדּוּר הָאָרֶץ מִסְתּוֹבֵב',['הַשֶּׁמֶשׁ הוֹלֶכֶת לִישֹׁן','הַיָּרֵחַ מַסְתִּיר אֶת הַשֶּׁמֶשׁ'],{art:EARTH_DN}),Q(1,'מִי מִסְתּוֹבֵב סְבִיב כַּדּוּר הָאָרֶץ?','הַיָּרֵחַ',['הַשֶּׁמֶשׁ','כָּל הַכּוֹכָבִים']),
   Q(1,'הַאִם הַיָּרֵחַ מֵאִיר בְּעַצְמוֹ?','לֹא, הַשֶּׁמֶשׁ מְאִירָה אוֹתוֹ',['כֵּן, יֵשׁ בּוֹ מְנוֹרָה','כֵּן, הוּא בּוֹעֵר']),
@@ -11390,7 +11406,7 @@ const RC=[
  ['מָה עָשָׂה אֶת הָרַעַשׁ?','מה עשה את הרעש?','עָנָף שֶׁדָּפַק עַל הַחַלּוֹן',['מִישֶׁהוּ שֶׁדָּפַק בַּדֶּלֶת','גֶּשֶׁם עַל הַגַּג','חָתוּל בַּמִּטְבָּח']],
  ['מָה רוֹנִי הִדְלִיקָה?','מה רוני הדליקה?','פָּנָס',['נֵר','טֶלֶוִיזְיָה','מַחְשֵׁב']],
  ['מָה רוֹנִי עָשְׂתָה אַחֲרֵי שֶׁהִדְלִיקָה פָּנָס?','מה רוני עשתה אחרי שהדליקה פנס?','הָלְכָה אֶל הַחַלּוֹן',['נִרְדְּמָה','הִתְעוֹרְרָה','קָרְאָה לְאִמָּא']],
- ['מָה רוֹנִי לָמְדָה?','מה רוני למדה?','כְּדַאי לִבְדֹּק מָה עוֹשֶׂה אֶת הָרַעַשׁ',['צָרִיךְ לִבְרֹחַ מִכָּל רַעַשׁ','אָסוּר לְהַדְלִיק פָּנָס','רוּחַ הִיא מִפְלֶצֶת']]]},
+ ['מָה רוֹנִי לָמְדָה?','מה רוני למדה?','כְּדַאי לִבְדֹּק מָה עוֹשֶׂה אֶת הָרַעַשׁ',['צָרִיךְ לִבְרֹחַ מִכָּל רַעַשׁ','כָּל פָּנָס מַפְחִיד','רוּחַ הִיא מִפְלֶצֶת']]]},
 {lv:4,gk:'sci',goal:'השמש היא כוכב, הכי קרוב אלינו',les:3,t:'בַּסִּפְרִיָּה מָצָא נוֹעַם סֵפֶר עַל הֶחָלָל. בַּסֵּפֶר הָיוּ תְּמוּנוֹת שֶׁל כּוֹכָבִים וְשֶׁל יְרֵחִים. נוֹעַם לָמַד שֶׁהַשֶּׁמֶשׁ הִיא כּוֹכָב. הִיא נִרְאֵית גְּדוֹלָה כִּי הִיא הַכּוֹכָב הֲכִי קָרוֹב אֵלֵינוּ. בָּעֶרֶב הוּא יָצָא עִם אַבָּא לַמִּרְפֶּסֶת. הֵם הִסְתַּכְּלוּ עַל הַיָּרֵחַ וְסָפְרוּ כּוֹכָבִים. נוֹעַם אָמַר: "כְּשֶׁאֶגְדַּל, אֶטּוּס לֶחָלָל!"',
  p:'בספרייה מצא נועם ספר על החלל. בספר היו תמונות של כוכבים ושל ירחים. נועם למד שהשמש היא כוכב. היא נראית גדולה כי היא הכוכב הכי קרוב אלינו. בערב הוא יצא עם אבא למרפסת. הם הסתכלו על הירח וספרו כוכבים. נועם אמר: "כשאגדל, אטוס לחלל!"',q:[
  ['עַל מָה הָיָה הַסֵּפֶר?','על מה היה הספר?','עַל הֶחָלָל',['עַל חַיּוֹת','עַל הַיָּם','עַל מְכוֹנִיּוֹת']],
@@ -11415,13 +11431,13 @@ const RC=[
  ['מִמָּה פָּחַד הָאַרְנָבוֹן?','ממה פחד הארנבון?','מֵהַחֹשֶׁךְ',['מֵהַשּׁוּעָל','מֵהַגֶּשֶׁם','מֵהָעֵץ']],
  ['מָה הָאַרְנָבוֹן רָאָה בַּחוּץ?','מה הארנבון ראה בחוץ?','גַּחֲלִילִיּוֹת',['כּוֹכָבִים','פָּנָס','יָרֵחַ']],
  ['אֵיךְ הִשְׁתַּנָּה הָאַרְנָבוֹן?','איך השתנה הארנבון?','הוּא פָּחוֹת מְפַחֵד מֵהַחֹשֶׁךְ',['הוּא מְפַחֵד יוֹתֵר','הוּא עָבַר לְבַיִת אַחֵר','הוּא יָשֵׁן כָּל הַיּוֹם']],
- ['מָה אֶפְשָׁר לִלְמֹד מֵהַסִּפּוּר?','מה אפשר ללמוד מהסיפור?','כְּשֶׁמִּסְתַּכְּלִים טוֹב, הַפַּחַד קָטֵן',['אַרְנָבִים אוֹהֲבִים גֶּזֶר','צָרִיךְ לִישֹׁן מֻקְדָּם','בַּלַּיְלָה אָסוּר לָצֵאת']]]},
+ ['מָה אֶפְשָׁר לִלְמֹד מֵהַסִּפּוּר?','מה אפשר ללמוד מהסיפור?','כְּשֶׁמִּסְתַּכְּלִים טוֹב, הַפַּחַד קָטֵן',['אַרְנָבִים אוֹהֲבִים גֶּזֶר','צָרִיךְ לִישֹׁן מֻקְדָּם','בַּלַּיְלָה נִשְׁאָרִים בַּבַּיִת']]]},
 {lv:5,gk:'value',goal:'מתנה מהלב שווה יותר מכסף',les:3,t:'אֵלָה רָצְתָה לָתֵת לְאִמָּא מַתָּנָה לְיוֹם הַהֻלֶּדֶת, אֲבָל לֹא הָיָה לָהּ כֶּסֶף. הִיא חָשְׁבָה וְחָשְׁבָה, וּפִתְאוֹם הָיָה לָהּ רַעְיוֹן. הִיא אָסְפָה צְדָפִים עַל שְׂפַת הַיָּם, צָבְעָה אוֹתָם וְהִדְבִּיקָה אוֹתָם עַל מִסְגֶּרֶת. בְּתוֹךְ הַמִּסְגֶּרֶת הִיא שָׂמָה צִיּוּר שֶׁל כָּל הַמִּשְׁפָּחָה. כְּשֶׁאִמָּא פָּתְחָה אֶת הַמַּתָּנָה, הָיוּ לָהּ דְּמָעוֹת בָּעֵינַיִם. הִיא חִבְּקָה אֶת אֵלָה חָזָק וְאָמְרָה: "זֹאת הַמַּתָּנָה הֲכִי יָפָה שֶׁקִּבַּלְתִּי."',
  p:'אלה רצתה לתת לאמא מתנה ליום ההולדת, אבל לא היה לה כסף. היא חשבה וחשבה, ופתאום היה לה רעיון. היא אספה צדפים על שפת הים, צבעה אותם והדביקה אותם על מסגרת. בתוך המסגרת היא שמה ציור של כל המשפחה. כשאמא פתחה את המתנה, היו לה דמעות בעיניים. היא חיבקה את אלה חזק ואמרה: "זאת המתנה הכי יפה שקיבלתי."',q:[
  ['מָה הָיְתָה הַבְּעָיָה שֶׁל אֵלָה?','מה הייתה הבעיה של אלה?','לֹא הָיָה לָהּ כֶּסֶף',['הִיא שָׁכְחָה אֶת יוֹם הַהֻלֶּדֶת','הִיא הָיְתָה חוֹלָה','אִמָּא לֹא הָיְתָה בַּבַּיִת']],
  ['מָה אֵלָה עָשְׂתָה אַחֲרֵי שֶׁאָסְפָה צְדָפִים?','מה אלה עשתה אחרי שאספה צדפים?','צָבְעָה אוֹתָם',['נָתְנָה אֶת הַמַּתָּנָה','חָשְׁבָה עַל רַעְיוֹן','הָלְכָה לַחֲנוּת']],
  ['לָמָּה הָיוּ לְאִמָּא דְּמָעוֹת בָּעֵינַיִם?','למה היו לאמא דמעות בעיניים?','הִיא הִתְרַגְּשָׁה מֵהַמַּתָּנָה',['הַמַּתָּנָה לֹא מָצְאָה חֵן בְּעֵינֶיהָ','הָיָה לָהּ קַר','הִיא נִפְגְּעָה']],
- ['מָה אֶפְשָׁר לִלְמֹד מֵהַסִּפּוּר?','מה אפשר ללמוד מהסיפור?','מַתָּנָה מֵהַלֵּב שָׁוָה יוֹתֵר מִכֶּסֶף',['צְדָפִים הֵם הֲכִי יָפִים','צָרִיךְ לַחְסֹךְ כֶּסֶף','אָסוּר לִבְכּוֹת']]]},
+ ['מָה אֶפְשָׁר לִלְמֹד מֵהַסִּפּוּר?','מה אפשר ללמוד מהסיפור?','מַתָּנָה מֵהַלֵּב שָׁוָה יוֹתֵר מִכֶּסֶף',['צְדָפִים הֵם הֲכִי יָפִים','צָרִיךְ לַחְסֹךְ כֶּסֶף','מוּטָב לְהַסְתִּיר אֶת הַדְּמָעוֹת']]]},
 {lv:5,gk:'sci',goal:'דבורים מכינות דבש מצוף ומספרות בריקוד איפה הפרחים',les:2,t:'הַדְּבוֹרִים חַיּוֹת יַחַד בְּכַוֶּרֶת. בְּכָל כַּוֶּרֶת יֵשׁ מַלְכָּה אַחַת וְהַרְבֵּה דְּבוֹרִים פּוֹעֲלוֹת. הַפּוֹעֲלוֹת עָפוֹת מִפֶּרַח לְפֶרַח וְאוֹסְפוֹת צוּף. מֵהַצּוּף הֵן מְכִינוֹת דְּבַשׁ. כְּשֶׁדְּבוֹרָה מוֹצֵאת שָׂדֶה מָלֵא פְּרָחִים, הִיא חוֹזֶרֶת לַכַּוֶּרֶת וְרוֹקֶדֶת. הָרִקּוּד מְסַפֵּר לַדְּבוֹרִים הָאֲחֵרוֹת לְאָן לָעוּף.',
  p:'הדבורים חיות יחד בכוורת. בכל כוורת יש מלכה אחת והרבה דבורים פועלות. הפועלות עפות מפרח לפרח ואוספות צוף. מהצוף הן מכינות דבש. כשדבורה מוצאת שדה מלא פרחים, היא חוזרת לכוורת ורוקדת. הריקוד מספר לדבורים האחרות לאן לעוף.',q:[
  ['אֵיפֹה חַיּוֹת הַדְּבוֹרִים?','איפה חיות הדבורים?','בְּכַוֶּרֶת',['בָּאֲדָמָה','בַּמַּיִם','בִּמְעָרָה']],
@@ -11439,7 +11455,7 @@ const RC=[
  ['עַל מָה גַּיְא הִתְאַמֵּן?','על מה גיא התאמן?','שִׁיר בַּפְּסַנְתֵּר',['רִקּוּד','שִׁיר בַּגִּיטָרָה','הַצָּגָה']],
  ['לָמָּה הַיָּדַיִם שֶׁל גַּיְא רָעֲדוּ?','למה הידיים של גיא רעדו?','כִּי הוּא הִתְרַגֵּשׁ',['כִּי הָיָה לוֹ קַר','כִּי הוּא הָיָה רָעֵב','כִּי הַפְּסַנְתֵּר הָיָה כָּבֵד']],
  ['מָה גַּיְא עָשָׂה כְּשֶׁטָּעָה?','מה גיא עשה כשטעה?','הִמְשִׁיךְ לְנַגֵּן',['הִפְסִיק וּבָכָה','הִתְחִיל מֵהַהַתְחָלָה','יָרַד מֵהַבָּמָה']],
- ['מָה אֶפְשָׁר לִלְמֹד מֵהַסִּפּוּר?','מה אפשר ללמוד מהסיפור?','גַּם אַחֲרֵי טָעוּת אֶפְשָׁר לְהַמְשִׁיךְ',['אָסוּר לִטְעוֹת אַף פַּעַם','פְּסַנְתֵּר זֶה קָשֶׁה מִדַּי','צָרִיךְ לְנַגֵּן מַהֵר']]]}
+ ['מָה אֶפְשָׁר לִלְמֹד מֵהַסִּפּוּר?','מה אפשר ללמוד מהסיפור?','גַּם אַחֲרֵי טָעוּת אֶפְשָׁר לְהַמְשִׁיךְ',['מוּטָב לְוַתֵּר אַחֲרֵי טָעוּת','פְּסַנְתֵּר זֶה קָשֶׁה מִדַּי','צָרִיךְ לְנַגֵּן מַהֵר']]]}
 ];
 /* common words (plain form) that lose their nikud first, at the "partial nikud" stage */
 const EASY=['של','את','על','עם','הוא','היא','הם','הן','לא','כן','יש','אין','גם','כי','אבל','אז','זה','זאת','מאוד','כל','הרבה','אני','לו','לה','להם','היה','הייתה','היו','רק','אחד','אחת','יום','בית','אמא','אבא','סבא','ילד','ילדים','מה','מי','איפה','למה','כמה','אחרי','לפני','ליד','מעל','קטן','גדול','חדש','הביתה','יחד','בוקר','ערב','לילה','היום','מים','עץ','דג','כלב','חתול','אל','איך','מתי','לאן','ממה'];

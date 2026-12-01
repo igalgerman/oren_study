@@ -224,7 +224,7 @@ body:has(#dlg:not([hidden])) .hud{z-index:8}/* #356: back/home stay visible abov
 .ans.empty{color:rgba(0,0,0,.25)}
 .ans.foc{outline:4px solid var(--blue);outline-offset:2px}
 .ans.ok{background:var(--ok);color:#fff;box-shadow:none}
-.ans.bad{background:var(--bad);color:#fff;box-shadow:none}
+.ans.bad{background:#f6d5cc;color:#7a4b40;box-shadow:none;opacity:.55;transition:opacity .6s,background .3s}/* #1560 a wrong choice is soft: a pale peach that fades, never a strong red */
 .ans.show{background:var(--blue);color:#fff;box-shadow:none}
 .praise{position:absolute;left:50%;top:-18px;transform:translateX(-50%);font-size:27px;font-weight:900;color:var(--ok-d);background:#fff;padding:2px 16px;white-space:nowrap;direction:rtl;box-shadow:0 4px 0 rgba(0,0,0,.2);animation:praise 1s forwards;pointer-events:none;z-index:2}
 @keyframes praise{0%{opacity:0;transform:translate(-50%,10px) scale(.6)}25%{opacity:1;transform:translate(-50%,-10px) scale(1.1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-30px)}}
@@ -255,7 +255,7 @@ body:has(#dlg:not([hidden])) .hud{z-index:8}/* #356: back/home stay visible abov
 .chb.tx{font-family:var(--read);font-size:30px}
 .chb.sym{font-size:46px;min-width:90px}
 .chb.ok{background:var(--ok);color:#fff}
-.chb.bad{background:var(--bad);color:#fff;opacity:.6}
+.chb.bad{background:#f6d5cc;color:#7a4b40;opacity:.5;transition:opacity .6s,background .3s}
 .chb.show{background:var(--blue);color:#fff}
 .bubs{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;direction:ltr;padding:6px}
 .bubb{width:96px;height:96px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:32px;color:var(--ink);
@@ -283,7 +283,7 @@ body:has(#dlg:not([hidden])) .hud{z-index:8}/* #356: back/home stay visible abov
 @keyframes blink{50%{outline-color:transparent}}
 .cb.ok{background:#d9f2dd;box-shadow:inset 0 -5px 0 var(--ok)}
 .cb.show{background:#d5e8f5;box-shadow:inset 0 -5px 0 var(--blue)}
-.cb.bad{background:var(--bad);color:#fff}
+.cb.bad{background:#f6d5cc;color:#7a4b40;opacity:.6;transition:opacity .6s}
 .cempty{width:var(--cw)}
 .hintrow{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 .hintbox{width:100%;max-width:740px;display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px;background:rgba(255,255,255,.82);box-shadow:0 5px 0 rgba(0,0,0,.12);animation:fadein .35s}
@@ -1111,7 +1111,7 @@ const WORLDS=[
   {id:'time-q2',lbl:'¼ 12',name:'רֶבַע שֶׁל מִסְפָּר',lesson:'רֶבַע שֶׁל 12 ← מְחַלְּקִים לְאַרְבַּע קְבוּצוֹת שָׁווֹת: 3.',gen:GT.q2},
   {boss:true,id:'time-boss',gen:mix([GT.half,GT.q,GT.add,GT.frac,GT.half2,GT.q2])}]},
  {id:'fin',in:'בְּטִירַת הָאַלּוּפִים',name:'טִירַת הָאַלּוּפִים',say:'טירת האלופים',bg:'final',color:'#8e6fd1',op:'★',icon:()=>SPR.mixer,gd:'mixer',gname:'הַמְּבַלְבֵּל',
-  intro:['אָז הִגַּעְתָּ עַד אֵלַי? בּוֹא נִרְאֶה אִם אַתָּה יוֹדֵעַ הַכֹּל!'],outro:['אוֹי! נִצַּחְתָּ אוֹתִי... אֲנִי מַבְטִיחַ לֹא לְבַלְבֵּל יוֹתֵר.'],units:[
+  intro:['אָז הִגַּעְתָּ עַד אֵלַי? בּוֹא נִרְאֶה אִם אַתָּה יוֹדֵעַ הַכֹּל!'],outro:['וַאוּ! נִצַּחְתָּ אוֹתִי... אֲנִי מַבְטִיחַ לֹא לְבַלְבֵּל יוֹתֵר.'],units:[
   {boss:true,final:true,id:'fin-boss',gen:mix([GA.a22c,GA.c100,GS.s22b,GS.from100,mulG([3,4,6,7,8,9],.25,2),GM.m21,divG([3,4,6,7,8,9]),GD.rem,WP.two,WP.unk(20,99),GN.cmp(1000),GT.q]),n:10}]}
 ];
 /* math gaps (gaps-math.js): graphs, shapes, length and weight join the word and time worlds */
@@ -1436,7 +1436,8 @@ const RAW={
   yes(s=0){const t=now(),b=72+Math.min(s,7);[0,4,7,12].forEach((d,k)=>tone(NT(b+d),t+k*.05,.16,{type:k%2?'triangle':'square',vol:.06,lp:4200}));tone(NT(b+19),t+.2,.35,{type:'sine',vol:.05,vib:1});},
   /* #1007 a right answer: one note of a major scale per answer in a row (i = 0..7, the top note stays) */
   ok(i=0){const t=now(),b=72+POPN[Math.min(Math.max(i|0,0),7)];[0,4,7,12].forEach((d,k)=>tone(NT(b+d),t+k*.05,.16,{type:k%2?'triangle':'square',vol:.06,lp:4200}));tone(NT(b+19),t+.2,.35,{type:'sine',vol:.05,vib:1});},
-  no(){const t=now();tone(NT(55),t,.12,{type:'triangle',vol:.2,lp:900});tone(NT(51),t+.12,.2,{type:'triangle',vol:.17,lp:700});noise(t,.08,{ft:'lowpass',f:500,vol:.08});},
+  /* #1560 a wrong answer: two soft high sine notes, a gentle 'hmm, try again' (no low buzz, no noise) */
+  no(){const t=now();tone(NT(72),t,.14,{type:'sine',vol:.06,lp:2000});tone(NT(69),t+.14,.24,{type:'sine',vol:.05,lp:1600});},
   gem(){const t=now();[88,93,96,100].forEach((n,k)=>tone(NT(n),t+k*.04,.1,{type:'sine',vol:.07}));},
   hit(){const t=now();noise(t,.3,{ft:'lowpass',f:1200,f2:200,vol:.4});tone(150,t,.25,{type:'sine',vol:.35,slide:40});tone(NT(40),t+.02,.15,{type:'square',vol:.05,lp:600});},
   calm(){const t=now();[[76,0],[79,.14],[84,.28]].forEach(([n,d])=>{tone(NT(n),t+d,.22,{type:'sine',vol:.07,vib:1});tone(NT(n-12),t+d,.22,{type:'triangle',vol:.03});});},
@@ -2426,7 +2427,7 @@ function choose(i,btn){const p=play;if(!p||p.lock||!p.choice||btn.disabled||(win
   if(!window.FRIEND)setBubble('כִּמְעַט! נַסֵּה שׁוּב');if(!p.help)helpAuto();}
 /* #415 a wrong number answer: which mistake? op = added instead of subtracted, swap = the two digits swapped, ten = off by ten, one = off by one.
    A known mistake: its own line in the hint box (said aloud), and the clue of the help button starts with it. Unknown → the usual hints. */
-const MK={one:'כִּמְעַט! טָעִיתָ רַק בְּאֶחָד. סְפֹר שׁוּב לְאַט.',ten:'הָאֲחָדוֹת נְכוֹנוֹת! בְּדֹק שׁוּב אֶת הָעֲשָׂרוֹת.',
+const MK={one:'כִּמְעַט! עוֹד צַעַד אֶחָד, סְפֹר שׁוּב לְאַט.',ten:'הָאֲחָדוֹת נְכוֹנוֹת! בְּדֹק שׁוּב אֶת הָעֲשָׂרוֹת.',
   swap:'הַסְּפָרוֹת הִתְהַפְּכוּ! קֹדֶם הָעֲשָׂרוֹת, וְאַחֲרֵיהֶן הָאֲחָדוֹת.',op:'חִבַּרְתָּ, אֲבָל זֶה תַּרְגִּיל חִסּוּר: צָרִיךְ לְהוֹרִיד.'};
 window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat(Object.values(MK),Object.values(TFC));   /* pregen says them in advance */
 function mistakeKind(q,g,a){g=+g;a=a==null?q&&q.ans:+a;if(!Number.isInteger(g)||!Number.isInteger(a)||g===a)return null;
@@ -2487,7 +2488,7 @@ function playSpeed(Wd){const pool=speedPool(Wd);const lv={id:'speed-'+Wd.id,type
 function speedHud(){const p=play;const s=$('#score');if(s)s.textContent='★ '+(p.score|0);$('#hudMid').innerHTML=`<div class="chip">אֶתְגָּר מָהִיר</div>`;}
 function nextSpeedQ(){const p=play;if(Date.now()>=p.end)return finishSpeed();let q,t=0;do{q=p.lv.gen(0);}while(t++<20&&p.qs.slice(-5).some(x=>qkey(x)===qkey(q)));p.qs.push(q);showQ();speedHud();}
 function finishSpeed(){const p=play;if(!p||p.lock&&p.finished)return;p.lock=true;p.finished=true;const Wd=p.lv.w;/* #426: no record line */
-  const ov=$('#ov');ov.hidden=false;ov.innerHTML=`<div class="card">${winHTML()}<h2>נִגְמַר הַזְּמַן!</h2><div class="gain">★ ${p.score}</div></div>`;
+  const ov=$('#ov');ov.hidden=false;ov.innerHTML=`<div class="card">${winHTML()}<h2>הַזְּמַן הִסְתַּיֵּם, כָּל הַכָּבוֹד!</h2><div class="gain">★ ${p.score}</div></div>`;
   const row=h('div','btnrow');const a=h('button','bigbtn purple sm',ICON.redo+'<span>עוֹד פַּעַם</span>');a.onclick=()=>playSpeed(Wd);const m=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');m.onclick=()=>showWorld(Wd);row.append(a,m);ov.firstChild.appendChild(row);
   winRun(ov.firstChild);celebrate(ov.firstChild);}
 
@@ -2560,7 +2561,7 @@ function familySolve(i){const c=save.tc[i];setScreen('sTeach','city',()=>teacher
   let val='';const pad=h('div','pad');
   ['1','2','3','4','5','6','7','8','9','del','0','go'].forEach(k=>{const bt=h('button','key'+(k==='go'?' go':''),k==='del'?ICON.del:k==='go'?ICON.check:k);bt.onclick=()=>{
     if(k==='del')val=val.slice(0,-1);else if(k==='go'){if(!val)return;if(+val===c.ans){c.solved=1;persist();sfx.win();rain();res.innerHTML='נָכוֹן! 🎉 {{KID_NAME_NIKUD}}, הַחִידָה שֶׁלְּךָ עָבְדָה!';box.className='ans ok';box.textContent=val;return;}
-      sfx.no();res.innerHTML=`לֹא נָכוֹן... {{KID_NAME_NIKUD}}, תַּסְבִּיר? <button class="hintbtn" id="showAns">${ICON.bulb}<span>הַרְאֵה תְּשׁוּבָה</span></button>`;$('#showAns').onclick=()=>{box.className='ans show';box.textContent=c.ans;};val='';}
+      sfx.no();res.innerHTML=`כִּמְעַט! בּוֹא נִרְאֶה יַחַד. <button class="hintbtn" id="showAns">${ICON.bulb}<span>הַרְאֵה תְּשׁוּבָה</span></button>`;$('#showAns').onclick=()=>{box.className='ans show';box.textContent=c.ans;};val='';}
     else if(val.length<4){if(val==='0')val='';val+=k;}if(!box.classList.contains('ok')&&!box.classList.contains('show')){box.textContent=val||'?';box.className='ans'+(val?'':' empty');}};pad.appendChild(bt);});
   wrap.appendChild(pad);}
 
