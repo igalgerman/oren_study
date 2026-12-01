@@ -28,3 +28,6 @@
 
 ## 2026-12-01 ~05:20
 - PR 1462 head now 98ba994 (PASS-NOTES, 11 checks pass). New merge-OK question 9ed43bbf8750; the old de0d1f1df84d is stale (noted on #1389). PR 1490 question a56768e510f1 unchanged. No answer watcher (stopped for low memory).
+
+## 2026-12-01 05:38
+- #1007: the ONE allowed tester started 05:37 (session test-1007, T2, head 41c429a). Never start another. Result = TEST: line on PR 1443; PASS -> merge.py 1443. Check cron set for 06:23.
