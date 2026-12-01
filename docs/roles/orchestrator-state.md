@@ -22,3 +22,5 @@
 
 ## 2026-12-01 07:17
 - #1485 parked at 10 starts. Cause found and commented; left: deploy.sh conflict + review + test. Decided: NO reset today; combined into new cron (2 Dec 00:13, replaces 54623894): #1335 check + one reset of #1485.
+
+- #1516 (express, owner lane-floor rule) set ready, P1, Blocked by #1491 (PR 1515, building): same governor code, run one after the other.
