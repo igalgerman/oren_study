@@ -8,6 +8,8 @@ const srv=http.createServer(async(q,r)=>{const m=/^\/api\/save\/([a-f0-9]{32})$/
   if(q.url==='/api/diag'&&q.method==='POST'){let b='';q.on('data',c=>b+=c);q.on('end',()=>{DIAGS.push(JSON.parse(b));r.end('{"ok":true}');});return;}
   const f=path.join(PUB,q.url==='/'?'index.html':q.url.split('?')[0].split('#')[0]);if(fs.existsSync(f)){r.end(fs.readFileSync(f));}else{r.writeHead(404);r.end();}}).listen(0);const BASE=()=>'http://localhost:'+srv.address().port;
 const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''));
+// #1424: an injected setT must use the page clock (tests/mute.js starts it at 10:00), never node's real clock: the mix gave a ~7 h gap at night (#1492)
+{const bad=fs.readFileSync(__filename,'utf8').split('\n').filter(l=>new RegExp('setT\\s*=\\s*\\(?\\s*Date'+'\\.now').test(l));ok('every injected setT uses the page clock, not node Date.now()',!bad.length,bad.map(l=>l.trim().slice(0,80)).join(' | '));}
 const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcdef';
 (async()=>{const b=await chromium.launch();const init=()=>{window.__fast=true;window.__famGap=0;window.__famVerify=1e9;};
  const A=await (await b.newContext({viewport:{width:1366,height:768}})).newPage();await A.addInitScript(init);const errs=[];A.on('pageerror',e=>errs.push('A '+e.message));
@@ -111,7 +113,6 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
  ok('migration happens once (old id forgotten)',await C.evaluate(()=>localStorage.getItem('oren4-family'))===FIX&&puts-p0<=2);
  ok('writes stay modest',puts<40,String(puts));ok('no errors',!errs.length,errs.join('|'));
 
- // #1424: wait until no device uploads any more (no PUT for 2.5 s): two uploads that start together both read the old family copy and the older lands last (last write wins)
  // #1408: defaults added to save.set are not an edit: no new setT, so a parent setting made meanwhile is never overtaken
  {const mk=async(vp)=>{const pg=await (await b.newContext({viewport:vp})).newPage();await pg.addInitScript(init);pg.on('pageerror',e=>errs.push('X '+e.message));return pg;};
   const kv=()=>JSON.parse(KV.get(fid));const stT=pg=>pg.evaluate(()=>+window.OREN.save.setT||0);

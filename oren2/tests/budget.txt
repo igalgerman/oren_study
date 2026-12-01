@@ -3,7 +3,7 @@
 default 60
 activities 180            # opens and finishes all ~47 Talents City activities one by one: 128 s even alone
 explore2-desktop 90       # 99 checks over every explore world: ~70 s under load
-family-sync 115           # several devices, real waits for the family upload; ~60 s, +5 s for the #1433 crossing-uploads check
+family-sync 115           # several devices, real waits for the family upload; ~85-90 s incl. the #1424 quiet waits
 explore2-phone 90         # same file on the phone viewport: ~70 s
 edge-cases 90             # real-speed level transitions and timers: ~68 s
 help-desktop 90           # every generated question's explainer: ~68 s
