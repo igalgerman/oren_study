@@ -36,3 +36,6 @@
 
 ## 2026-12-01 19:58
 - PR 1575 merged; #1586 (two push keys script, P1): send owner the script via inspector once merged. PR 1585 card 34dc161e0d00 with inspector. Repo-move dates approved, on #796. 1567: owner added the cloud secret; check runs at cloud session start (401 reopens #1567), not verified.
+
+## 2026-12-01 19:59
+- HOLD the #787 yes/no until executor TASK 787 plan (child name in public INFRA) is in (inspector). It may move the 2 Dec repo-move step. PR 1585 merged.
