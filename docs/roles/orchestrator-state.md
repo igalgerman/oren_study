@@ -1,5 +1,18 @@
 # orchestrator state (rolling handoff, #923)
 
+## Update 2026-12-01 20:16 (after restart)
+- Cron 00:13 re-created (95f58f39, session-only).
+- PR 1552 head 1ec8f215 CI red (budget names moved console suites; infra-no-game-tree test; shards). Cloud fix started 20:1x. All #1379 merge cards so far are stale; inspector told not to ask them.
+- P0 #1588 started 20:13. Inbox asked to batch small ready issues.
+
+- Owner (via inspector, 1 Dec): #1601 + #1602 express. #1602 started (run-1602); #1601 after #1594/PR 1596 merges. Batches #1599, #1605 (owner-merge) filed.
+
+- Owner (via inspector, 1 Dec): #787 text clean-up 2 Dec, owner approves the list before any change; executor makes old repo 'a' private; fresh-INFRA-repo question still unanswered.
+
+- Owner (1 Dec): end of move = FRESH public tools/backlog repo, old INFRA private archive, NO rename. Filed #1606 (plan+tasks); notes on #796/#797; #797 Blocked by #1606. Old repo 'a' is private now.
+
+- 20:34 PR 1552 MERGED on owner OK, #1379 closed. Next: #1586 script (send owner when merged), #1576 (blocks #796), then PR 1589 (#977) may be asked.
+
 ## HANDOFF 2026-12-01 20:11 (read this first)
 - Cron (session-only, RE-CREATE): was e8162c6f, one-shot 2 Dec 00:13: #1332 step 5, 24 h check of #1335 (Due line in its body) -> close, unblock #1322.
 - INSPECTOR asks the owner all merge OKs one at a time; send it the card key. Merge only with merge.py after owner_q.py gate = OPEN. A new head needs review + a new card; no card for a held green PR -> runner.merge_ok_post_if_green.
