@@ -33,3 +33,6 @@
 ## 2026-12-01 19:44 (context over 150k: refresh is fine now)
 - Open for the owner via inspector: PR 1575 card fcbe77777278; 1552 (review started 19:5x for new head, card after green+PASS); 1543 (cloud-fix running, then review + card). 1567 script written, owner runs it. Usage fixes: #1587, #542 in #1489 (P1). Filed #1586.
 - Usage RED 116%: lanes at floor, non-urgent already waits; did NOT switch lanes-mode save. No new monitors (report 1512).
+
+## 2026-12-01 19:58
+- PR 1575 merged; #1586 (two push keys script, P1): send owner the script via inspector once merged. PR 1585 card 34dc161e0d00 with inspector. Repo-move dates approved, on #796. 1567: owner added the cloud secret; check runs at cloud session start (401 reopens #1567), not verified.
