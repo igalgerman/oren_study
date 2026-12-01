@@ -84,10 +84,10 @@ t('fresh board: header, headline with Answer, health line, project rows, five fo
   const l = L()
   assert.equal(l.view, 'fresh'); assert.equal(l.header.title, 'Factory')
   assert.equal(l.headline.text, '1 question waits for you'); assert.equal(l.headline.tone, 'need'); assert.equal(l.headline.answer, 'https://github.com/x/y/issues/1#c1')
-  assert.deepEqual(l.folds.map(f => f.title), ['Needs you', 'Agents', 'Work', 'Usage', 'Today', 'History'])
-  assert.deepEqual(l.folds.map(f => f.open), [false, true, false, false, false, false], 'Agents open by default; History closed')
+  assert.deepEqual(l.folds.map(f => f.title), ['Needs you', 'Agents', 'Work', 'Usage', 'Today', 'API credit', 'History'])
+  assert.deepEqual(l.folds.map(f => f.open), [false, true, false, false, false, false, false], 'Agents open by default; History closed')
   assert.equal(l.projects.length, 2); assert.equal(l.footer.text, 'Data from 14:05, 0 min ago, local files'); assert.equal(l.footer.tone, 'mute')
-  assert.deepEqual(l.sections.map(s => [s.id, s.shown]), [['needs', true], ['agents', true], ['work', true], ['usage', true], ['today', true], ['history', true]])
+  assert.deepEqual(l.sections.map(s => [s.id, s.shown]), [['needs', true], ['agents', true], ['work', true], ['usage', true], ['today', true], ['credit', true], ['history', true]])
 })
 t('needs-you question is one short English line: no raw message, link, hash line or reversed Hebrew', () => {
   const raw = 'QUESTION: Which colour for the toy? שאלה בעברית\nhttps://github.com/x/y/issues/1#c1\nMerge OK code: 1a2b3c4d5e6f7a8b9c0d\nsecond paragraph'
@@ -231,9 +231,9 @@ t('Today fold: merged up / down / same, four rows with trend words, ? for unknow
 })
 t('folding: click state opens/closes, hidden sections disappear but stay in the menu, sections menu texts', () => {
   const l = L(full, agentsLive, { open: { agents: false, work: true }, hidden: { usage: true } })
-  assert.deepEqual(l.folds.map(f => [f.id, f.open]), [['needs', false], ['agents', false], ['work', true], ['today', false], ['history', false]])
-  assert.deepEqual(l.sections.map(s => [s.title, s.shown]), [['Needs you', true], ['Agents', true], ['Work', true], ['Usage', false], ['Today', true], ['History', true]])
-  assert.deepEqual(L(full, [], { open: null, hidden: 'junk' }).folds.map(f => f.id), ['needs', 'agents', 'work', 'usage', 'today', 'history'], 'a bad saved state falls back to the defaults')
+  assert.deepEqual(l.folds.map(f => [f.id, f.open]), [['needs', false], ['agents', false], ['work', true], ['today', false], ['credit', false], ['history', false]])
+  assert.deepEqual(l.sections.map(s => [s.title, s.shown]), [['Needs you', true], ['Agents', true], ['Work', true], ['Usage', false], ['Today', true], ['API credit', true], ['History', true]])
+  assert.deepEqual(L(full, [], { open: null, hidden: 'junk' }).folds.map(f => f.id), ['needs', 'agents', 'work', 'usage', 'today', 'credit', 'history'], 'a bad saved state falls back to the defaults')
 })
 t('stale board: only the stale view, no old numbers, amber footer with the age', () => {
   const l = L({ ...full, at: now - 601 })
@@ -545,5 +545,22 @@ t('install without a layout to clone says so and exits non-zero (mod still insta
   let code = 0
   try { sh([], { HERDR_APP_HOME: home, HERDR_OLD_MODS: path.join(home, 'old'), RUNNER_RUNS: home, BOARD_PATH_FORM: 'C:/x/runs', HERDR_APP_BIN: '/nonexistent/herdr-app' }) } catch (e) { code = e.status }
   assert.notEqual(code, 0); assert.ok(existsSync(path.join(home, 'mods', 'factory-board', 'main.js')))
+})
+t('1464: API credit fold shows lane state, estimates, grants in Israel time, next grant, warning, console pointer', () => {
+  const credit = { lane: 'on', why: '', reviews: 3, spent: 4.5, grants: [{ usd: 20, left: 15.5, expires: '2026-12-31 23:59', days_left: 12 }, { usd: 20, left: 20, expires: '2027-01-31 23:59', days_left: 43 }],
+    next_grant: '2027-01-01', next_in_days: 13, warn: 'About 16 USD (estimate) of the grant that ends 2026-12-31 will likely expire unused at the recent pace' }
+  const f = fold(L({ ...full, credit }), 'credit'), body = flat(f.body)
+  assert.equal(sum(f), 'on, ~36 USD left, may expire unused')
+  for (const x of ['Review lane: on', '3 reviews done', '4.50 USD spent (estimate)', 'About 15.50 of 20 USD left (estimate), ends 2026-12-31 23:59 Israel time, 12 days left', 'Next grant: 2027-01-01 (in 13 days)', 'likely expire unused', 'real balance is on the Console billing page']) assert.ok(body.includes(x), x)
+  assert.equal(f.open, false)
+  for (const lane of ['not built', 'off', 'credit used up', 'key problem']) assert.ok(flat(fold(L({ ...full, credit: { ...credit, lane, why: 'because', warn: null } }), 'credit').body).includes(`Review lane: ${lane} (because)`))
+  assert.equal(fold(L({ ...full, credit: { ...credit, lane: 'key problem' } }), 'credit').summary[0].tone, 'stuck')
+})
+t('1464: missing credit data says so in words; no grant file is unknown, not zero', () => {
+  assert.ok(flat(fold(L(full), 'credit').body).includes('No API credit data'))
+  assert.equal(sum(fold(L(full), 'credit')), 'no credit data')
+  const f = fold(L({ ...full, credit: { lane: 'off', why: '', reviews: 0, spent: 0, grants: null, next_grant: null, next_in_days: null, warn: null } }), 'credit')
+  assert.ok(flat(f.body).includes('No grant data')); assert.equal(sum(f), 'off')
+  assert.ok(flat(fold(L({ ...full, credit: { lane: 'off', why: '', reviews: 0, spent: 0, grants: [], warn: null } }), 'credit').body).includes('No grant is active'))
 })
 console.log(`${n} board tests passed`)

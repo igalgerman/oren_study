@@ -8,6 +8,9 @@ import board as B
 from ghcache import main_ci_of   # #1327: the tests build main_ci.json with the writer's own function
 
 NOW = 1_800_000_000
+os.environ["OREN_API_CREDIT_FILE"] = os.path.join(tempfile.gettempdir(), "no-such-api-credit.json")   # #1464: tests never read the real ~/.oren
+os.environ["OREN_API_KEY_FILE"] = os.path.join(tempfile.gettempdir(), "no-such-key")
+os.environ["OREN_CREDIT_CONFIG"] = os.path.join(tempfile.gettempdir(), "no-such-config.toml")
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import projects as P
 U = "https://github.com/" + P.repo_for("infra")   # the registry's default project repo (the one place that names a repo, #956)
@@ -340,5 +343,93 @@ class Install(unittest.TestCase):
         r = self.run_sh(e)
         if r.returncode == 0: self.assertIn("factory-board", (home / "layouts" / "factory.json").read_text())
         else: self.assertFalse((home / "mods").exists())
+
+class Credit(unittest.TestCase):
+    """#1464: the API credit block of board.json."""
+    DAY = 86400
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp()); self.env = dict(os.environ)
+        self.grants = self.d / "grants.json"; self.key = self.d / "key"; os.environ["OREN_API_CREDIT_FILE"] = str(self.grants); os.environ["OREN_API_KEY_FILE"] = str(self.key)
+        self.runs = self.d / "runs"; self.runs.mkdir()
+    def tearDown(self): os.environ.clear(); os.environ.update(self.env)
+    def day(self, n): return time.strftime("%Y-%m-%d", time.gmtime(NOW + n * self.DAY))
+    def put(self, f): self.grants.write_text(json.dumps(f), encoding="utf-8")
+    def ledger(self, rows): (self.runs / "credit_review_ledger.jsonl").write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+    def credit(self, cfg=None): return B._credit(self.runs, NOW, cfg if cfg is not None else {})
+    def test_no_file_is_unknown_not_zero(self):
+        c = self.credit(); self.assertIsNone(c["grants"]); self.assertIsNone(c["next_grant"]); self.assertEqual(c["lane"], "not built")
+    def test_estimate_per_grant_israel_time_and_days_left(self):
+        self.put({"grants": [{"usd": 20, "expires": self.day(5), "from": self.day(-25)}, {"usd": 20, "expires": self.day(36), "from": self.day(6)}], "next_grant": self.day(6)})
+        self.ledger([{"ts": NOW - 3600, "status": "ok", "cost_usd": 1.5}, {"ts": NOW - 7200, "status": "ok", "cost_usd": 2.0}, {"ts": NOW - 60, "status": "credit", "cost_usd": 0.5, "compare": True}])
+        c = self.credit()
+        self.assertEqual((c["reviews"], c["spent"]), (2, 4.0))
+        g = c["grants"]; self.assertEqual([x["left"] for x in g], [16.0, 20.0]); self.assertEqual([x["days_left"] for x in g], [6, 37])
+        self.assertRegex(g[0]["expires"], r"^\d{4}-\d\d-\d\d \d\d:\d\d$")
+        self.assertEqual(c["next_in_days"], 6)
+    def test_israel_offset_for_a_date(self):
+        self.put({"grants": [{"usd": 5, "expires": "2027-01-15"}]})
+        self.assertEqual(B._credit(self.runs, B._day_epoch("2027-01-10"), {})["grants"][0]["expires"], "2027-01-15 23:59")   # winter = UTC+2; end of that Israel day
+    def test_console_correction_replaces_the_estimate(self):
+        self.put({"grants": [{"usd": 20, "expires": self.day(5), "left_usd": 10, "left_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 7200))}]})
+        self.ledger([{"ts": NOW - 3600, "status": "ok", "cost_usd": 1.5}, {"ts": NOW - 9000, "status": "ok", "cost_usd": 3.0}])
+        self.assertEqual(self.credit()["grants"][0]["left"], 8.5)   # only spend after left_at comes off
+        B.credit_set(7, NOW); self.assertEqual(json.loads(self.grants.read_text())["grants"][0]["left_usd"], 7.0)
+        self.assertEqual(self.credit()["grants"][0]["left"], 7.0)   # the new Console figure; older spend is already inside it
+    def test_new_cycle_starts_by_itself_and_leftover_drops(self):
+        self.put({"monthly_usd": 20, "next_grant": self.day(-1), "grants": [{"usd": 20, "expires": self.day(-2)}]})
+        c = self.credit(); self.assertEqual(len(c["grants"]), 1); self.assertEqual(c["grants"][0]["usd"], 20.0)   # the expired one is gone, the new one is there
+        self.assertGreater(c["grants"][0]["days_left"], 25); self.assertGreater(c["next_in_days"], 25)
+    def test_credit_set_after_the_first_automatic_cycle(self):
+        """#1464 review: an expired grant + a past next_grant (the board shows the automatic one): credit-set must roll the file forward, not stop."""
+        self.put({"monthly_usd": 20, "next_grant": self.day(-1), "grants": [{"usd": 20, "expires": self.day(-2)}]})
+        self.assertEqual(self.credit()["grants"][0]["left"], 20.0)
+        B.credit_set(12, NOW)
+        f = json.loads(self.grants.read_text()); self.assertEqual(len(f["grants"]), 2); self.assertGreater(B._day_epoch(f["next_grant"]), NOW)
+        c = self.credit(); self.assertEqual(len(c["grants"]), 1); self.assertEqual(c["grants"][0]["left"], 12.0)   # the Console figure
+        self.assertGreater(c["next_in_days"], 25)
+        B.credit_set(9, NOW); self.assertEqual(len(json.loads(self.grants.read_text())["grants"]), 2)             # a second run does not add another
+        self.assertEqual(self.credit()["grants"][0]["left"], 9.0)
+    def test_credit_set_with_no_grant_at_all_still_stops(self):
+        self.put({"grants": [{"usd": 20, "expires": self.day(-2)}]})
+        with self.assertRaises(SystemExit): B.credit_set(5, NOW)
+    def test_automatic_grant_ends_at_2359_like_a_hand_entered_one(self):
+        self.put({"monthly_usd": 20, "next_grant": "2026-12-15"})
+        c = B._credit(self.runs, B._day_epoch("2026-12-20"), {}); self.assertEqual(c["grants"][0]["expires"], "2027-01-14 23:59")
+    def test_each_spend_counts_once_against_the_grant_that_expires_first(self):
+        self.put({"grants": [{"usd": 20, "expires": self.day(5), "from": self.day(-25)}, {"usd": 20, "expires": self.day(36), "from": self.day(-2)}]})
+        self.ledger([{"ts": NOW - 3600, "status": "ok", "cost_usd": 4.0}])
+        self.assertEqual([x["left"] for x in self.credit()["grants"]], [16.0, 20.0])
+    def test_unused_warning(self):
+        self.put({"grants": [{"usd": 20, "expires": self.day(4), "from": self.day(-26)}]})
+        self.assertIn("likely expire unused", self.credit()["warn"])
+        self.put({"grants": [{"usd": 40, "expires": self.day(4), "from": self.day(-26)}]})
+        self.ledger([{"ts": NOW - self.DAY, "status": "ok", "cost_usd": 28.0}])   # left 12, pace 4 a day -> 16 over 4 days: it will be used
+        self.assertIsNone(self.credit()["warn"])
+    def test_no_warning_far_from_expiry(self):
+        self.put({"grants": [{"usd": 20, "expires": self.day(25)}]}); self.assertIsNone(self.credit()["warn"])
+    def test_lane_states(self):
+        self.put({"grants": [{"usd": 20, "expires": self.day(25)}]})
+        on = {"credit_review": {"enabled": True, "autoreload_off_confirmed": True}}
+        self.assertEqual(self.credit({})["lane"], "not built")
+        self.assertEqual(self.credit({"credit_review": {"enabled": False}})["lane"], "off")
+        self.assertEqual(self.credit({"credit_review": {"enabled": True, "autoreload_off_confirmed": False}})["lane"], "off")
+        self.assertEqual(self.credit(on)["lane"], "key problem")                      # no key file
+        self.key.write_text("SECRET-KEY-TEXT", encoding="utf-8"); self.assertEqual(self.credit(on)["lane"], "on")
+        (self.runs / "credit_review.json").write_text(json.dumps({"key_bad": "1:2"}), encoding="utf-8"); self.assertEqual(self.credit(on)["lane"], "key problem")
+        (self.runs / "credit_review.json").write_text(json.dumps({"used_up_at": NOW - 5}), encoding="utf-8"); self.assertEqual(self.credit(on)["lane"], "credit used up")
+        (self.runs / "credit_review.json").unlink()
+        self.assertEqual(self.credit({"credit_review": {**on["credit_review"], "key_expires": self.day(-1)}})["lane"], "key problem")
+        self.ledger([{"ts": NOW - 60, "status": "ok", "cost_usd": 25.0}]); self.assertEqual(self.credit(on)["lane"], "credit used up")   # estimated left is 0
+    def test_key_is_never_read_or_exposed(self):
+        self.key.write_text("SECRET-KEY-TEXT", encoding="utf-8"); self.put({"grants": [{"usd": 20, "expires": self.day(25)}]})
+        reads = []; orig = Path.read_text
+        def spy(p, *a, **k):
+            reads.append(str(p)); return orig(p, *a, **k)
+        Path.read_text = spy
+        try: out = json.dumps(B.build(self.runs, NOW))
+        finally: Path.read_text = orig
+        self.assertNotIn(str(self.key), reads); self.assertNotIn("SECRET-KEY-TEXT", out)
+    def test_build_carries_credit(self):
+        self.assertIn("credit", B.build(self.runs, NOW))
 
 if __name__ == "__main__": unittest.main()
