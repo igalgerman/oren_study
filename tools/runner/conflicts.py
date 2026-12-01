@@ -4,6 +4,8 @@ resolve worker: merge origin/main in, resolve, tests, normal push), lane/* and c
 #289: the resolve run is a cloud session on the PR branch (watchdog.resolve_start), never a local worker; a round counts as
 running for RESOLVE_WAIT_MIN while the head has not moved.
 Two failed rounds (still dirty, head not moved) -> blocked + needs-orchestrator (never ready-for-human: the owner never resolves).
+#1376: a GAME PR (listed with `game=`) gets its resolve run in its own repo and checkout: its action carries `repo`, its state key is
+`game:<pr>` (a GAME PR 5 and an INFRA PR 5 coexist), its issue is the INFRA issue (lane/<n>, or a full `Closes owner/repo#n` in the body).
 State: .runs/conflicts.json {pr: {n, rounds, head, told}}; dashboard count: .runs/pr_conflicts.json [pr numbers]."""
 import json, re, time
 import trust
@@ -11,10 +13,14 @@ from pathlib import Path
 
 MAX_ROUNDS = 2
 RESOLVE_WAIT_MIN = 40     # #289: a cloud resolve round has no local window: it counts as running this long (head unchanged)
-FIXES = re.compile(r"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s+#(\d+)\b", re.I)
+FIXES = re.compile(r"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s+(?:[\w.-]+/[\w.-]+)?#(\d+)\b", re.I)   # #1376: also the full ref a GAME PR body carries
 VERDICT = re.compile(r"^\s*VERDICT:\s*(\S+)", re.M)
 BUSY = re.compile(r"^(?:run|resolve)-(\d+)$|^issue-(\d+)-resolve\d+$")
 FIELDS = "number,headRefName,headRefOid,mergeable,mergeStateStatus,autoMergeRequest,isDraft,body,comments"
+
+def key_of(p):
+    """State key of a PR: its number for INFRA, `game:<number>` for a GAME PR (#1376)."""
+    return ("game:" if p.get("repo") else "") + str(p["number"])
 
 def issue_of(p):
     """Issue number of a PR: lane/<n>, else the first Fixes/Closes/Resolves #n in its body; None when neither."""
@@ -45,10 +51,10 @@ def busy(ts):
 def decide(prs, busy, passed, state, max_rounds=MAX_ROUNDS, now=None, wait_min=RESOLVE_WAIT_MIN):
     """Pure: -> [{do: start|escalate, pr, n, branch, round}]. state is changed in place (str(pr) -> {n, rounds, head, told, at}).
     now (#289): a round started less than wait_min ago on the same head is still running (cloud session): wait."""
-    acts, open_ = [], {str(p["number"]) for p in prs}
+    acts, open_ = [], {key_of(p) for p in prs}
     for k in [k for k in state if k not in open_]: state.pop(k)            # merged / closed
     for p in prs:
-        k, n = str(p["number"]), issue_of(p)
+        k, n = key_of(p), issue_of(p)
         if not is_dirty(p):
             if (p.get("mergeable") or "").upper() == "MERGEABLE": state.pop(k, None)   # resolved; UNKNOWN = GitHub still computing
             continue
@@ -59,24 +65,33 @@ def decide(prs, busy, passed, state, max_rounds=MAX_ROUNDS, now=None, wait_min=R
         if s and s["rounds"] >= max_rounds:
             if not s.get("told"):
                 s["told"] = True
-                acts.append({"do": "escalate", "pr": p["number"], "n": n, "branch": p.get("headRefName"), "round": s["rounds"]})
+                acts.append({"do": "escalate", "pr": p["number"], "n": n, "branch": p.get("headRefName"), "round": s["rounds"], "repo": p.get("repo") or ""})
             continue
         rnd = (s["rounds"] if s else 0) + 1
         state[k] = {"n": n, "rounds": rnd, "head": p.get("headRefOid"), "told": False, **({"at": now} if now is not None else {})}
-        acts.append({"do": "start", "pr": p["number"], "n": n, "branch": p.get("headRefName"), "round": rnd})
+        acts.append({"do": "start", "pr": p["number"], "n": n, "branch": p.get("headRefName"), "round": rnd, "repo": p.get("repo") or ""})
     return acts
 
 def _load(path):
     try: return json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
 
-def tick(busy_issues, passed_of, gh, start, say, path, now=None):
-    """One pass. passed_of(issue numbers) -> set with a review PASS; start(action) -> True when the resolve run started;
-    say(text) tells the orchestrator. A gh error does nothing."""
+def _list(gh):
     rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", FIELDS)
-    if rc: return []
-    try: prs = json.loads(out)
-    except ValueError: return []
+    if rc: return None
+    try: return json.loads(out)
+    except ValueError: return None
+
+def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_repo=None):
+    """One pass. passed_of(issue numbers) -> set with a review PASS; start(action) -> True when the resolve run started;
+    say(text) tells the orchestrator. A gh error does nothing.
+    #1376: game = the GAME repo name and in_repo(repo) = the context that sends `gh pr ...` to it: its open PRs are listed too
+    (marked with `repo`), a GAME list that fails leaves the INFRA PRs alone."""
+    prs = _list(gh)
+    if prs is None: return []
+    if game and in_repo:
+        with in_repo(game): gp = _list(gh)
+        prs += [{**p, "repo": game} for p in gp or []]
     path = Path(path)
     try: (path.parent / "pr_conflicts.json").write_text(json.dumps(sorted(p["number"] for p in prs if is_dirty(p))), encoding="utf-8")
     except OSError: pass
@@ -84,12 +99,14 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None):
     nums = {n for p in prs for n in [issue_of(p)] if n}
     acts = decide(prs, busy_issues, passed_of(nums), state, now=time.time() if now is None else now)
     for a in acts:
+        k = ("game:" if a.get("repo") else "") + str(a["pr"])
         if a["do"] == "start" and not start(a):
-            st = state.get(str(a["pr"]), {})                                   # not started: this round does not count
+            st = state.get(k, {})                                              # not started: this round does not count
             st["rounds"] -= 1
-            if st["rounds"] <= 0: state.pop(str(a["pr"]), None)
+            if st["rounds"] <= 0: state.pop(k, None)
         elif a["do"] == "escalate":
-            why = (f"PR #{a['pr']} ({a['branch']}) still conflicts with main after {a['round']} automatic resolve rounds (watchdog #262).")
+            where = f" in {a['repo']}" if a.get("repo") else ""
+            why = (f"PR #{a['pr']}{where} ({a['branch']}) still conflicts with main after {a['round']} automatic resolve rounds (watchdog #262).")
             gh("issue", "edit", str(a["n"]), "--add-label", "blocked", "--add-label", "needs-orchestrator", "--remove-label", "in-progress")
             gh("issue", "comment", str(a["n"]), "--body", "Runner: " + why + " Orchestrator: resolve it by hand or send it back to the lane.")
             say(f"CONFLICT (watchdog #262): {why} Issue #{a['n']} is blocked + needs-orchestrator.")

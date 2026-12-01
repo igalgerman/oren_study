@@ -881,10 +881,16 @@ def tick():
 # ---------- #262: a green/approved PR that conflicts with main gets a resolve run by itself ----------
 def resolve_start(a, launch=None):
     """#289: one resolve round = a CLOUD session on the PR's branch (remote.launch: returns at once, no local worker or worktree).
-    Window resolve-<n> only lives while `claude --cloud` creates the session; conflicts.py waits RESOLVE_WAIT_MIN per round."""
+    Window resolve-<n> only lives while `claude --cloud` creates the session; conflicts.py waits RESOLVE_WAIT_MIN per round.
+    #1376: a GAME PR (a["repo"]) starts in the GAME checkout with a prompt for the GAME repo; no GAME checkout = no start (the round does not count)."""
     import remote
     launch = launch or remote.launch
-    s = launch(a["n"], R.remote_resolve_prompt(a["n"], [], a["branch"]), R.CFG.get("main_checkout", str(R.ROOT)), name=f"resolve-{a['n']}")
+    repo = a.get("repo") or ""
+    cwd, err = R.resolve_cwd(repo) if repo else (R.CFG.get("main_checkout", str(R.ROOT)), "")
+    if err:
+        log(f"#1376 PR #{a['pr']} ({repo}): {err}")
+        return False
+    s = launch(a["n"], R.remote_resolve_prompt(a["n"], [], a["branch"], repo=repo), cwd, name=f"resolve-{a['n']}")
     if s.get("ok"): R.stat(a["n"], "", "resolve", by="watchdog", round=a["round"], where="remote")
     return bool(s.get("ok"))
 
@@ -892,9 +898,9 @@ def conflicts_tick(ts):
     import conflicts
     def start(a):
         ok = resolve_start(a)
-        log(f"#262 PR #{a['pr']} conflicts with main: " + (f"cloud resolve round {a['round']} started" if ok else f"could not start the cloud resolve for #{a['n']}"))
+        log(f"#262 PR #{a['pr']}{' in ' + a['repo'] if a.get('repo') else ''} conflicts with main: " + (f"cloud resolve round {a['round']} started" if ok else f"could not start the cloud resolve for #{a['n']}"))
         return ok
-    conflicts.tick(conflicts.busy(ts), review_passed, R.gh, start, tell, R.RUNS / "conflicts.json")
+    conflicts.tick(conflicts.busy(ts), review_passed, R.gh, start, tell, R.RUNS / "conflicts.json", game=R.repos.GAME or None, in_repo=R.in_repo)   # #1376: GAME PRs too
 
 # ---------- #248: backstop: a lane is never held for a closed issue or a silent run ----------
 REAP_GRACE_MIN, STUCK_AGAIN_MIN = 10, 30
