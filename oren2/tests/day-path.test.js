@@ -138,6 +138,12 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.locator('#sTal .dall .dcard').nth(0).click();await sleep(400);
  const op=await p.evaluate(()=>{const d=window.TAL.S().daily,i=d.done.findIndex(x=>!x);return {home:!document.querySelector("#sHome").hidden,len:d.t.length,first:d.t[i]};});
  ok('#657 pick -> that topic is open at once (not home), its mission is the first open one',!op.home&&op.len>t0&&!!op.first,JSON.stringify(op));
+ // #1506 (PR #750) the math tile: its pick puts the math step first among the open steps
+ await home();await sleep(200);await p.evaluate(()=>{window.TAL.S().daily.t=['math'];window.TAL.S().daily.done=[0];});await p.evaluate(()=>window.TAL.otherDay());await sleep(300);
+ const mt=p.locator('#sTal .dall .dcard',{hasText:'מַסַּע הַחֶשְׁבּוֹן'});
+ ok('#1506 something else: the math tile is there',await mt.count()===1);{const m0=await p.evaluate(()=>window.TAL.S().daily.t.length);await mt.click();await sleep(400);
+  const mo=await p.evaluate(()=>{const d=window.TAL.S().daily,i=d.done.findIndex(x=>!x);return {home:!document.querySelector('#sHome').hidden,len:d.t.length,first:d.t[i]};});
+  ok('#1506 something else: the math tile opens a math step at once (not home)',!mo.home&&mo.first==='math'&&mo.len>=m0,JSON.stringify(mo));}
  await home();await sleep(300);
  const cl=await p.evaluate(()=>{const d=window.TAL.S().daily,i=d.done.findIndex(x=>!x);return {home:!document.querySelector('#sHome').hidden,first:d.t[i]};});
  ok('#657 pick -> close -> it stays the first mission of the path',cl.home&&cl.first===op.first,JSON.stringify({cl,op}));

@@ -320,6 +320,33 @@ const { chromium } = require('playwright');
     ok('#610 after the migration his own choice (music, 2) is kept after a reload', want === 2 && got[0] === 2 && got[2] === 'מוּזִיקָה וּצְלִילִים', want + ' ' + JSON.stringify(got));
     const w0 = await tap(x.q, 2); x = await reload(x); const g0 = await st(x.q);   // 2 -> 1 -> 0
     ok('#610 the sound choice made on an activity screen is kept after a reload (quiet, 0)', w0 === 0 && g0[0] === 0 && g0[2] === 'שֶׁקֶט', JSON.stringify([w0, g0])); await x.c.close(); }
+
+  // #1016 quiet background sounds per world: birds in the forest, waves at sea. No new button: the existing sound button mutes them;
+  // they stop on leaving a world and never play over speech. The rule 'ambience follows the screen' is walked over EVERY screen (#745).
+  { const W = require('./walk.js');
+    const q = await (async () => { const c = await b.newContext(L.VIEWPORT); await c.addInitScript(() => { window.__fast = true; try { localStorage.clear(); } catch (e) {} }); const pg = await c.newPage(); await pg.goto(L.URL); await L.noCoach(pg); return pg; })();
+    const worlds = ['meadow', 'valley', 'forest', 'cave', 'mount', 'sea', 'city', 'clock', 'final'];
+    const amb = () => q.evaluate(() => { const a = window.__oren4.amb; return { kind: a.kind, on: a.on, n: a.n, hushed: a.hushed }; });
+    const open = id => q.evaluate(id => { const O = window.OREN; O.audio(); if (id === 'start') O.setScreen('sStart'); else if (id === 'par') O.setScreen('sPar'); else if (id === 'map') O.showMap(); else O.setScreen('sWorld', id, () => {}); }, id);
+    const kinds = {};
+    const w1 = await W.walkScreens(worlds, open, async id => { const a = await amb(); kinds[id] = a.kind; return !!a.kind && a.on === true ? true : 'no ambience (' + JSON.stringify(a) + ')'; });
+    ok('#1016 every world has its own quiet ambience while the sound is on', w1.broken.length === 0 && new Set(Object.values(kinds)).size >= 6 && kinds.forest !== kinds.sea, JSON.stringify(w1.broken) + JSON.stringify(kinds));
+    ok('#1016 forest = birds, sea = waves', kinds.forest === 'birds' && kinds.sea === 'waves', JSON.stringify(kinds));
+    const w2 = await W.walkScreens(['start', 'par'], open, async id => { const a = await amb(); return !a.kind && !a.on ? true : 'still playing ' + JSON.stringify(a); });
+    ok('#1016 the ambience stops on the start screen and the parent panel', w2.broken.length === 0, JSON.stringify(w2.broken));
+    await open('sea'); await q.waitForTimeout(700); const run = await amb();
+    ok('#1016 the ambience schedules sounds while a world is open', run.n > 0, JSON.stringify(run));
+    await open('start'); const n0 = (await amb()).n; await q.waitForTimeout(500);
+    ok('#1016 after leaving, nothing more is scheduled', (await amb()).n === n0, n0 + ' -> ' + (await amb()).n);
+    await open('forest'); await q.evaluate(() => window.OREN.duck(true)); const sp = await amb(); await q.evaluate(() => window.OREN.duck(false)); const sp2 = await amb();
+    ok('#1016 never over speech: silent while the voice speaks, back after', sp.hushed === true && sp.on === false && sp2.hushed === false && sp2.on === true, JSON.stringify([sp, sp2]));
+    const st = []; for (const sn of [0, 1, 2]) { await q.evaluate(sn => { window.OREN.save.snd = sn; window.OREN.setScreen('sWorld', 'forest', () => {}); window.__oren4.ambSync(); }, sn); st.push((await amb()).on); }
+    ok('#1016 the existing sound button mutes it: quiet = off, effects and music = on', JSON.stringify(st) === '[false,true,true]', JSON.stringify(st));
+    const btns = await q.evaluate(() => [...document.querySelectorAll('#hud .hud-side button')].map(e => e.id).join());
+    ok('#1016 no new button: the top bar keeps back, repeat and the one sound button', /btnSay,btnMusic$/.test(btns) && !/amb/i.test(btns), btns);
+    const rn = await q.evaluate(async k => { const o = {}; for (const x of k) o[x] = await window.__oren4.renderAudio('amb', x, 8); return o; }, ['birds', 'waves', 'wind', 'drip', 'crickets', 'hum', 'tick']);
+    ok('#1016 every ambience sound is real but quiet (not silent, peak below 0.12)', Object.values(rn).every(r => r.rms > 0.0003 && r.peak < 0.12), JSON.stringify(rn));
+    await q.context().close(); }
   await b.close();
   L.finish('simplicity', res);
 })();

@@ -1520,10 +1520,11 @@ function buildGraph(ctx){const comp=ctx.createDynamicsCompressor();comp.threshol
   for(let ch=0;ch<2;ch++){const d=ib.getChannelData(ch);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.8);}rev.buffer=ib;
   const revG=ctx.createGain();revG.gain.value=.2;rev.connect(revG).connect(master);
   const musicBus=ctx.createGain();musicBus.gain.value=0;musicBus.connect(master);const mS=ctx.createGain();mS.gain.value=.3;musicBus.connect(mS).connect(rev);
+  const ambBus=ctx.createGain();ambBus.gain.value=0;ambBus.connect(master);const aS=ctx.createGain();aS.gain.value=.35;ambBus.connect(aS).connect(rev);/* #1016 quiet world ambience */
   const sfxBus=ctx.createGain();sfxBus.gain.value=1;sfxBus.connect(master);const sS=ctx.createGain();sS.gain.value=.22;sfxBus.connect(sS).connect(rev);
   const nb=ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate);const nd=nb.getChannelData(0);for(let i=0;i<nd.length;i++)nd[i]=Math.random()*2-1;
-  return {ctx,master,musicBus,sfxBus,noise:nb};}
-function audio(){if(!A){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;try{A=buildGraph(new C());}catch(e){return null;}}if(A.ctx.state==='suspended')A.ctx.resume();return A;}
+  return {ctx,master,musicBus,ambBus,sfxBus,noise:nb};}
+function audio(){if(!A){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;try{A=buildGraph(new C());}catch(e){return null;}setTimeout(ambSync,0);}if(A.ctx.state==='suspended')A.ctx.resume();return A;}
 const now=()=>A?A.ctx.currentTime:0;
 const NT=n=>440*Math.pow(2,(n-69)/12);
 function tone(f,t,dur,o={}){const a=A;if(!a)return;const c=a.ctx;const osc=c.createOscillator(),g=c.createGain();osc.type=o.type||'square';osc.frequency.setValueAtTime(f,t);
@@ -1602,9 +1603,35 @@ function setTheme(name){if(!THEMES[name])name='map';if(mus.name===name)return;mu
   if(!A||(save.snd|0)<2){swap();return;}A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.12);setTimeout(swap,D(450));}
 function musicStart(){if((save.snd|0)<2||!audio())return;clearInterval(mus.timer);mus.timer=setInterval(musicTick,50);A.musicBus.gain.setTargetAtTime(MV,A.ctx.currentTime,.4);}
 function musicStop(){clearInterval(mus.timer);mus.timer=0;if(A)A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.15);}
-function duck(on){if(A&&(save.snd|0)>=2)A.musicBus.gain.setTargetAtTime(on?MV*.35:MV,A.ctx.currentTime,.2);}
+function duck(on){amb.hushed=!!on;ambSync();/* #1016 the ambience is silent while anything speaks */if(A&&(save.snd|0)>=2)A.musicBus.gain.setTargetAtTime(on?MV*.35:MV,A.ctx.currentTime,.2);}
+/* #1016 quiet background sounds per world (idea 19 of #673): short, sparse, soft; birds in the forest, waves at sea.
+   They follow the existing sound button (quiet = off, no new button), stop when the kid leaves the world (start screen,
+   parent panel, another world) and are silent while anything speaks (duck). Original synthesis only, no samples. */
+const AMBW={meadow:'birds',valley:'crickets',forest:'birds',cave:'drip',mount:'wind',sea:'waves',city:'hum',clock:'tick',final:'wind'};
+const AMV=.5,amb={kind:'',on:false,hushed:false,n:0,next:0,timer:0,bus:null};
+const rnd2=(a,b)=>a+Math.random()*(b-a);
+function ambSwell(t,dur,o){const a=A,c=a.ctx,s=c.createBufferSource();s.buffer=a.noise;s.loop=true;const f=c.createBiquadFilter();f.type=o.ft||'lowpass';f.frequency.setValueAtTime(o.f,t);if(o.f2)f.frequency.linearRampToValueAtTime(o.f2,t+dur);f.Q.value=o.q||.7;
+  const g=c.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(o.vol,t+dur*.45);g.gain.linearRampToValueAtTime(0,t+dur);s.connect(f).connect(g).connect(o.bus);s.start(t,Math.random()*.5);s.stop(t+dur+.05);}
+const AMBS={/* each returns the gap (s) to the next sound */
+  birds(t,b){const f=rnd2(2300,3900),n=1+Math.floor(Math.random()*3);for(let k=0;k<n;k++)tone(f*(1+k*.06),t+k*.12,.08,{type:'sine',vol:.05,slide:f*1.22,at:.012,rel:.03,bus:b});return rnd2(1.8,4.2);},
+  crickets(t,b){for(let k=0;k<3;k++)tone(4300,t+k*.07,.035,{type:'sine',vol:.022,at:.008,rel:.02,bus:b});return rnd2(1.4,3);},
+  waves(t,b){const d=rnd2(4.5,6);ambSwell(t,d,{f:380,f2:620,q:.6,vol:.22,bus:b});return d*.85;},
+  wind(t,b){const d=rnd2(4,6);ambSwell(t,d,{ft:'bandpass',f:420,f2:760,q:1.4,vol:.16,bus:b});return d*.9;},
+  drip(t,b){const f=rnd2(1100,1600);tone(f,t,.09,{type:'sine',vol:.05,slide:f*.55,at:.004,rel:.05,bus:b});return rnd2(2,4.5);},
+  hum(t,b){const d=rnd2(5,7);ambSwell(t,d,{f:240,f2:300,q:.8,vol:.12,bus:b});return d*.9;},
+  tick(t,b){const k=Math.floor(t)%2;tone(k?1500:1900,t,.025,{type:'sine',vol:.03,at:.003,rel:.02,bus:b});return 1;}};
+function ambSync(){const want=!!amb.kind&&!!A&&(save.snd|0)>=1&&!amb.hushed&&!document.hidden;amb.on=want;
+  if(A)A.ambBus.gain.setTargetAtTime(want?AMV:0,A.ctx.currentTime,want?.3:.1);
+  if(want&&!amb.timer)amb.timer=setInterval(ambTick,250);if(!want&&amb.timer){clearInterval(amb.timer);amb.timer=0;}}
+function ambTick(){if(!A||!amb.on||!amb.kind)return;const c=A.ctx;if(!amb.bus||amb.bus.context!==c){amb.bus=c.createGain();amb.bus.connect(A.ambBus);amb.next=0;}
+  if(amb.next<c.currentTime)amb.next=c.currentTime+.3;
+  while(amb.next<c.currentTime+1.2){let gap=2;try{gap=AMBS[amb.kind](amb.next,amb.bus)||2;}catch(e){}amb.next+=gap;amb.n++;}}
+function ambSet(kind){if(kind===amb.kind)return;const old=amb.bus;amb.bus=null;if(old&&A){old.gain.setTargetAtTime(0,A.ctx.currentTime,.12);setTimeout(()=>{try{old.disconnect();}catch(e){}},900);}/* a sound still ringing from the world left fades at once */
+  amb.kind=kind;amb.next=0;ambSync();}
+document.addEventListener('visibilitychange',ambSync);
 async function renderAudio(kind,name,secs){const off=new OfflineAudioContext(2,Math.round(44100*secs),44100);const saved=A,sv={...mus};A=buildGraph(off);
   try{if(kind==='music'){A.musicBus.gain.value=MV;const th=THEMES[name];mus.th=th;mus.phrA=mkPhrase(th,1);mus.phrB=mkPhrase(th,2);const spb=60/th.bpm/4;let t=.05,st=0;while(t<secs-.4){schedStep(th,st,t,spb);st++;t+=spb;}}
+    else if(kind==='amb'){A.ambBus.gain.value=AMV;const b=A.ctx.createGain();b.connect(A.ambBus);let t=.3;while(t<secs-.5)t+=AMBS[name](t,b)||2;}
     else RAW[name](1);
     const buf=await off.startRendering();let peak=0,sum=0;for(let ch=0;ch<2;ch++){const d=buf.getChannelData(ch);for(let i=0;i<d.length;i++){const v=Math.abs(d[i]);if(v>peak)peak=v;sum+=v*v;}}
     return {peak:+peak.toFixed(3),rms:+Math.sqrt(sum/(buf.length*2)).toFixed(4)};}finally{A=saved;Object.assign(mus,sv);}}
@@ -1830,7 +1857,7 @@ setInterval(()=>{if(sayNow!==AUTO.cur||AUTO.gen!==AUTO.seen){AUTO.cur=sayNow;AUT
   if(window.__fast||window.__noAuto||(window.__autoSaid||0)>=AUTO.at||(save.set&&save.set.autoRead===0)||!$('#sPar').hidden||$('#hud').hidden)return;
   hush();const lt=leadTxt;leadTxt='';sayAs(lt&&sayNow.startsWith(lt)?'lead':'q',()=>say(sayNow));},100);
 let leadTxt='';/* #1444 the story lead friend.js put in front of the screen's line */
-const hush=()=>{vmClear();try{emit('vpart','');}catch(e){}const it=SQ.cur;SQ.list.forEach(x=>sqDrop(x,'hush'));SQ.list=[];SQ.cur=null;if(it){clearTimeout(it.wd);sqDrop(it,'hush','cut');}try{speechSynthesis.cancel();}catch(e){}try{if(GV.audio){GV.audio.pause();GV.audio=null;}}catch(e){}if(VO.k)vo(0,VO.k,1);if(TTS.ns&&!TTS.blocked)TTS.ns.stop().catch(()=>{});};
+const hush=()=>{duck(false);vmClear();try{emit('vpart','');}catch(e){}const it=SQ.cur;SQ.list.forEach(x=>sqDrop(x,'hush'));SQ.list=[];SQ.cur=null;if(it){clearTimeout(it.wd);sqDrop(it,'hush','cut');}try{speechSynthesis.cancel();}catch(e){}try{if(GV.audio){GV.audio.pause();GV.audio=null;}}catch(e){}if(VO.k)vo(0,VO.k,1);if(TTS.ns&&!TTS.blocked)TTS.ns.stop().catch(()=>{});};
 
 /* ---------- animated pixel background: cached static layer + live elements ---------- */
 const bg=$('#bg');let bx=bg.getContext('2d');let BW=192,BH=108,bgW='meadow',bgTimer=0,bgCache={key:'',cv:null};
@@ -1913,14 +1940,14 @@ function wipe(){if(window.__fast||RM())return;sfx.whoosh();wipeEl.hidden=false;[
 let QUIET=0;/* #1451 a redraw nobody asked for (a change from another device): no cut of the voice, no auto-read of the screen line */
 function quiet(fn){QUIET++;try{fn();}finally{QUIET--;AUTO.cur=sayNow;AUTO.seen=AUTO.gen;AUTO.wait=false;}}
 function setScreen(id,w,back){SQ.scr++;popReset();if(!QUIET)hush();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
-  if(app.dataset.w!==(w||'meadow')){app.dataset.w=w||'meadow';bgW=app.dataset.w;paintBG(performance.now());}setTheme(THEME_OF[app.dataset.w]||'map');
+  if(app.dataset.w!==(w||'meadow')){app.dataset.w=w||'meadow';bgW=app.dataset.w;paintBG(performance.now());}setTheme(THEME_OF[app.dataset.w]||'map');ambSet(id==='sStart'||id==='sPar'?'':AMBW[app.dataset.w]||'birds');/* #1016 the ambience belongs to the world on screen */
   if(!document.querySelector('.pzov.remote'))pauseOff();/* #659 the parent's pause stays over a screen change (a sync redraws home) */if(!ACTIVE_S.includes(id)&&id!=='sStart'&&id!=='sPar')herePut(null);backTo=back||null;$('#btnBack').style.visibility=back?'visible':'hidden';$('#btnBack').innerHTML=back===showMap||(back&&back.home)?ICON.home:ICON.back;$('#screens').scrollTop=0;play=null;stopSpeed();updateGems();wipe();evScreen(id);emit('screen',id,back);pzSync();}
 $('#btnSay').innerHTML=ICON.say;$('#btnMusic').innerHTML=ICON.music;$('#icoStart').innerHTML=ICON.play;
 if(!save.avOren){save.av=Object.assign({},save.av,OREN_LOOK);save.avOren=1;try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}}
 if(hatsBack())try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}
 if(save.snd==null)save.snd=1;
 const syncMusic=()=>{const b=$('#btnMusic');b.innerHTML=save.snd===2?ICON.music:save.snd===1?ICON.musicOff:ICON.mute;b.classList.toggle('off',save.snd===0);b.title=['שֶׁקֶט','רַק צְלִילִים','מוּזִיקָה וּצְלִילִים'][save.snd];b.setAttribute('aria-label',b.title);};syncMusic();
-$('#btnMusic').onclick=()=>{save.snd=((save.snd|0)+2)%3;persist();syncMusic();if(save.snd===2)musicStart();else musicStop();sfx.pop(2);};
+$('#btnMusic').onclick=()=>{save.snd=((save.snd|0)+2)%3;persist();syncMusic();ambSync();if(save.snd===2)musicStart();else musicStop();sfx.pop(2);};
 $('#btnSay').onclick=()=>VM.say?VM.say():say(sayNow);/* #404 lit: retry the missing line */
 /* #833: the ‹ button and the phone back gesture are "leave" (O.navBack is 1 while the screen's back runs); a path mission's own continue is not */
 let navBack=0;const navGo=()=>{navBack=1;try{backTo&&backTo();}finally{navBack=0;}};
@@ -2659,7 +2686,7 @@ updateGems();cloudInit();
 const BUS={};function emit(e,...a){(BUS[e]||[]).forEach(f=>{try{f(...a);}catch(x){console.error(x);}});}
 window.OREN={quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,evFlush,evBuf:()=>EV.buf.slice(),evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid};},famNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,say,hush,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famPull,dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
   get navBack(){return navBack;},set sayNow(v){sayNow=v;AUTO.gen++;},get sayNow(){return sayNow;},hud:html=>{$('#hudMid').innerHTML=html;document.body.classList.toggle('act',!document.body.classList.contains('inpar')&&/class="chip"/.test(html));},resetAll:keep=>{const snd=save.snd;save=blank();save.snd=snd;Object.assign(save,keep||{});persist();renderStart();},on:(e,f)=>{(BUS[e]=BUS[e]||[]).push(f);},emit,blank};
-window.__oren4={MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
+window.__oren4={amb,ambSync,MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
 /* #44 a finished task is not reopened */
 window.OREN.on('tlDone',()=>herePut(null));window.OREN.on('levelDone',()=>herePut(null));
 })();
@@ -4866,10 +4893,10 @@ const SONGS=[['נַצְנְצִי כּוֹכָב',[60,60,67,67,69,69,67,65,65,64
  ['יוֹנָתָן הַקָּטָן',[67,64,64,65,62,62,60,62,64,65,67,67,67,67,64,64,65,62,62,60,64,67,67,60]],
  ['אָחִי יַעֲקֹב',[67,69,71,67,67,69,71,67,71,72,74,71,72,74,74,76,74,72,71,67,74,76,74,72,71,67,67,62,67,67,62,67]]];
 /* first a choice: 🎹 free play or 🎵 a song (the next one in turn) */
-function pianoMenu(back){O.setScreen('sTal','final',back);T.hudT('פְּסַנְתֵּר');O.sayNow='נְגִינָה חָפְשִׁית, אוֹ שִׁיר?';const s=$('#sTal');s.innerHTML='';
+function pianoMenu(back){O.setScreen('sTal','final',back);T.hudT('פְּסַנְתֵּר');O.sayNow='מָה נְנַגֵּן?';const s=$('#sTal');s.innerHTML='';
   const me=()=>pianoMenu(back);const k=((T.S().tl['mus-piano']||{}).n|0)%SONGS.length;const row=h('div','pmodes');
   const f=h('button','bigbtn pmode','<span class="pme">🎹</span><span>נְגִינָה חָפְשִׁית</span>');f.onclick=()=>piano(me);
-  const g=h('button','bigbtn blue pmode','<span class="pme">🎵</span><span>שִׁיר</span>');g.onclick=()=>piano(me,k);row.append(f,g);s.appendChild(row);O.sayNow='נְגִינָה חָפְשִׁית, אוֹ שִׁיר?'+T.choiceSay(row,'.pmode span:last-child');}
+  const g=h('button','bigbtn blue pmode','<span class="pme">🎵</span><span>שִׁיר</span>');g.onclick=()=>piano(me,k);row.append(f,g);s.appendChild(row);O.sayNow='מָה נְנַגֵּן?'+T.choiceSay(row,'.pmode span:last-child');}
 function piano(back,songIdx){O.setScreen('sTal','final',back);const s=$('#sTal');s.innerHTML='';const song=songIdx!=null?SONGS[songIdx]:null;
   T.hudT(song?song[0]:'פְּסַנְתֵּר',song?T.progressBar(0,song[1].length):'');O.sayNow=song?'לְחַץ עַל הַמַּקָּשׁ שֶׁדּוֹלֵק.':'נַגֵּן עַל הַפְּסַנְתֵּר מָה שֶׁבָּא לְךָ.';let pos=0,err=0;
   const kb=h('div','piano');s.append(kb);
@@ -5116,7 +5143,7 @@ function feel(back){clearT();O.setScreen('sTal','forest',back);T.hudT('אֵיך�
 /* --- gratitude jar --- */
 const THX=[['🏠','הַמִּשְׁפָּחָה שֶׁלִּי'],['🧑‍🤝‍🧑','חֲבֵרִים'],['🐱','חַיּוֹת'],['🍎','אֹכֶל טָעִים'],['☀️','מֶזֶג אֲוִיר יָפֶה'],['⚽','מִשְׂחָק בַּחוּץ'],['📚','סִפּוּר טוֹב'],['🎨','צִיּוּר'],['🛏️','מִטָּה חַמָּה'],['🎵','מוּזִיקָה'],['🤗','חִבּוּק'],['🏫','מַשֶּׁהוּ שֶׁלָּמַדְתִּי']];
 /* the kid sees 6 of them (saved days keep the index into THX) */
-const JAR6=[0,1,2,3,5,10];T.addChoices(Object.values(FACES).map(f=>f.n).concat(JAR6.map(k=>THX[k][1]),Object.values(AMB).map(a=>a[0]),['נְגִינָה חָפְשִׁית','שִׁיר']));T.addSay(Object.values(REPLY).map(r=>r[0]).concat(Object.values(OFFER)));T.addSay(['נְגִינָה חָפְשִׁית, אוֹ שִׁיר?','בַּחֲרוּ שְׁנֵי צְבָעִים וְעַרְבְּבוּ.','בְּחַר צְלִיל, עֲצֹם עֵינַיִם וְהַקְשֵׁב.','אֵיךְ אַתָּה מַרְגִּישׁ הַיּוֹם?','עַל מָה אַתָּה מוֹדֶה הַיּוֹם? בְּחַר שְׁלוֹשָׁה דְּבָרִים.']);
+const JAR6=[0,1,2,3,5,10];T.addChoices(Object.values(FACES).map(f=>f.n).concat(JAR6.map(k=>THX[k][1]),Object.values(AMB).map(a=>a[0]),['נְגִינָה חָפְשִׁית','שִׁיר']));T.addSay(Object.values(REPLY).map(r=>r[0]).concat(Object.values(OFFER)));T.addSay(['מָה נְנַגֵּן?','בַּחֲרוּ שְׁנֵי צְבָעִים וְעַרְבְּבוּ.','בְּחַר צְלִיל, עֲצֹם עֵינַיִם וְהַקְשֵׁב.','אֵיךְ אַתָּה מַרְגִּישׁ הַיּוֹם?','עַל מָה אַתָּה מוֹדֶה הַיּוֹם? בְּחַר שְׁלוֹשָׁה דְּבָרִים.']);
 const BALL=['#e63946','#ffd166','#4fae4f','#3a8fc4','#8e6fd1','#ff9cc2','#ff8a3d','#7fd6f5'];
 function jarSVG(n){const k=Math.min(n,40);let b='';for(let i=0;i<k;i++){const x=24+((i*37)%5)*14+(i%2)*5,y=150-Math.floor(i/5)*12;b+=`<circle cx="${x}" cy="${y}" r="7" fill="${BALL[i%BALL.length]}"/>`;}
   return `<svg viewBox="0 0 120 170" class="jarsvg" aria-hidden="true"><rect x="30" y="4" width="60" height="14" rx="4" fill="#c8925a"/><path d="M28 20 H92 Q100 24 100 34 V156 Q100 166 90 166 H30 Q20 166 20 156 V34 Q20 24 28 20Z" fill="rgba(200,235,255,.35)" stroke="#5a7f9a" stroke-width="3"/>${b}<path d="M30 34 V150" stroke="#fff" stroke-opacity=".6" stroke-width="4" stroke-linecap="round"/></svg>`;}

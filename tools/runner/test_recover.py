@@ -465,3 +465,12 @@ assert "owner-opus" in _ex, "#1482: the marker the guard hook looks for is in th
 assert "the task says the owner asked for Opus" in _ex and "otherwise run it on Sonnet" in _ex and "Never Fable" in _ex  # #1264: executor Opus only when the owner names it
 assert "unless the task names Opus" in _or and "never Fable" in _or
 print("ok #1215 control sub-agents on Sonnet")
+
+# #1514: a control session restart opens no claude.ai tab (artifact auto-open off in every role, as start_control launches), the phone link stays
+assert rc.NO_TAB_ENV == {"CLAUDE_CODE_ARTIFACT_AUTO_OPEN": "1"}
+for _r in ("orchestrator", "inbox", "inspector", "executor"):
+    _a = rc.control_argv(_r, "C:/m", "P", subagent_model="sonnet", no_tab=True)[1]
+    assert _env(_a)["CLAUDE_CODE_ARTIFACT_AUTO_OPEN"] == "1" and _a[_a.index("--remote-control") + 1] == f"oren-{_r}", _r
+assert "--settings" not in rc.control_argv("watchdog", "C:/m", "P", no_tab=True)[1]
+assert "no_tab=True" in (Path(__file__).resolve().parent / "recover.py").read_text(encoding="utf-8"), "start_control passes it"
+print("ok #1514 no browser tab on control restart")

@@ -57,6 +57,9 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
   }
   await p.evaluate(() => { const O = window.OREN; O.save.story.intro = 1; O.save.snd = 2; window.MUSIC2.register(window.TAL.building); window.MUSIC2.register(window.TAL.building); });
   ok('registered once inside the music hall', await p.evaluate(() => { const m = window.TAL.BUILD.find(b => b.id === 'music'); return ['mus2-read', 'mus2-ear', 'mus2-rhythm', 'mus2-melody'].every(id => m.acts.filter(a => a.id === id).length === 1 && window.TAL.ACT[id].b === m); }));
+  // #1506 the piano menu says its two choices once (the choiceSay list), not in the opening line as well
+  { const ps = await p.evaluate(() => { window.TAL.MUSIC.pianoMenu(window.OREN.showMap); return window.OREN.sayNow; }); const nm = (ps.match(/נְגִינָה חָפְשִׁית/g) || []).length, so = (ps.match(/שִׁיר/g) || []).length;
+    ok('piano menu: each choice is named once in the spoken line', nm === 1 && so === 1, ps); await p.evaluate(() => window.OREN.showMap()); }
   // record every pitch the game plays
   await p.evaluate(() => { window.__freqs = []; const O = window.OREN; const t = O.tone; O.tone = (f, ...a) => { window.__freqs.push(f); return t(f, ...a); }; O.audio(); });
   const ovOpen = () => p.evaluate(() => !document.querySelector('#ov').hidden);

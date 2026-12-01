@@ -48,7 +48,12 @@ def control_models(R):
     try: return tomllib.loads((Path(R.HERE) / "config.toml").read_text(encoding="utf-8"))["control_models"]
     except (OSError, ValueError, KeyError): return R.CFG.get("control_models", {})
 
-def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None, models=None, subagent_model=""):
+# #1514: cause = the Claude CLI opens an Artifact it publishes in the owner's browser (a control session republishing a page after its
+# restart: the executor's pages/reports); remote-control sessions skip only the first open. The env switch turns every auto-open off.
+# `--remote-control` itself (phone access) opens nothing and stays.
+NO_TAB_ENV = {"CLAUDE_CODE_ARTIFACT_AUTO_OPEN": "1"}
+
+def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None, models=None, subagent_model="", no_tab=False):
     """-> (cwd, argv) of the program for orchestrator / inbox / inspector / executor / watchdog. models = [control_models]. #1215: subagent_model (config control_subagent_model, "" = off) sets CLAUDE_CODE_SUBAGENT_MODEL for the
     orchestrator/inbox/inspector (not the executor: its Opus tasks name Opus, see docs/roles/EXECUTOR.md)."""
     mc = str(main_checkout)
@@ -58,10 +63,13 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
     sid = ["--session-id", session_id] if session_id else []   # #924: we know the transcript file of this session
     def cl(role, *rest):
         model, effort = role_model(role, models)
-        sa = ["--settings", json.dumps({"env": {"CLAUDE_CODE_SUBAGENT_MODEL": subagent_model}})] if subagent_model and role != "executor" else []
+        env = dict(NO_TAB_ENV) if no_tab else {}        # #1514: no claude.ai tab / focus steal on the owner PC when a control session (re)starts
+        if subagent_model and role != "executor": env["CLAUDE_CODE_SUBAGENT_MODEL"] = subagent_model
+        st = {"env": env} if env else {}
         if role == "executor":     # #1482: its sub-agents run on Sonnet unless the task carries `owner-opus` (the hook denies the rest; docs/roles/EXECUTOR.md)
             guard = str(Path(mc) / "tools" / "runner" / "executor_guard.py")
-            sa = ["--settings", json.dumps({"hooks": {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": f'"{python}" "{guard}"'}]}]}})]
+            st["hooks"] = {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": f'"{python}" "{guard}"'}]}]}
+        sa = ["--settings", json.dumps(st)] if st else []
         return [claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), "--remote-control", f"oren-{role}", *rest]
     return {"orchestrator": (mc, cl("orchestrator", "--plugin-dir", str(plugin_dir), hl("orchestrator", ORCH_PROMPT))),
             "inbox": (mc, cl("inbox", *pd, hl("inbox", INBOX_PROMPT))),
@@ -300,7 +308,7 @@ def start_control(R, name, space_id=None):
     models = control_models(R)
     cwd, argv = control_argv(name, mc, Path(mc) / "tools" / "mods" / "oren-lanes", shutil.which("claude") or "claude",
                              sys.executable, R.HERE / "watchdog.py", Path(mc) / "tools" / "mods" / "oren-model", session_id=sid, models=models,
-                             subagent_model=str(R.CFG.get("control_subagent_model", "") or ""))
+                             subagent_model=str(R.CFG.get("control_subagent_model", "") or ""), no_tab=True)
     if sid:
         changed = record_session(R.RUNS, name, sid, cwd, model=role_model(name, models))
         if changed:                                   # #1128: a role's model never changes silently

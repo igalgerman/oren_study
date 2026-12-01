@@ -228,6 +228,7 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   ok('the panel has one pause button', (await pzSec.locator('.bigbtn').count()) === 1 && /עצור את המשחק/.test(await pzSec.textContent()));
   await A.evaluate(() => { window.__kidUI = []; window.OREN.persist(); });
   const saveT0 = await A.evaluate(() => JSON.stringify(window.OREN.save).length);
+  await A.evaluate(() => window.OREN.pauseOn()); await sleep(200);   // #1506 the kid's own pause is on when the parent's arrives: it must become the parent's (resume works)
   await sentArm(); await pzSec.locator('.bigbtn').click(); await sleep(300);
   { const r = await B.evaluate(() => ({ m: window.TAL.S().set.pz, me: window.OREN.dev })); ok('the pause command is for the kid\'s device and carries the sender', r.m && r.m.on === 1 && r.m.to === 'kid' && r.m.by === r.me && !r.m.ok, JSON.stringify(r)); }
   ok('the panel says "נשלח…", not "עצור", before the device confirmed', await sentSeen(/נשלח…/));
@@ -236,6 +237,9 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   ok('the kid\'s laptop shows the calm pause screen with the friend', await until(A, () => window.OREN.paused && !!document.querySelector('.pzov.remote .hav svg') && !document.querySelector('.pzov.remote button'), null, 4000));
   ok('progress was saved before the pause (save kept, local copy written)', await A.evaluate(n => !!localStorage.getItem(Object.keys(localStorage).find(k => /oren4-save|oren4-s$/.test(k)) || 'x') || JSON.stringify(window.OREN.save).length >= n * 0.9, saveT0));
   await shot(A, 'pause-laptop-1366x768');
+  { const vp = A.viewportSize(); await A.setViewportSize({ width: 390, height: 844 }); await sleep(300);   // #1506 the pause screen on a phone
+    ok('the pause screen fills a phone screen, calm (friend, no button)', await A.evaluate(() => { const o = document.querySelector('.pzov.remote'), r = o && o.getBoundingClientRect(); return !!r && r.width >= innerWidth - 1 && r.height >= innerHeight - 1 && !!o.querySelector('.hav svg') && !o.querySelector('button'); }));
+    await shot(A, 'pause-phone-390x844'); await A.setViewportSize(vp); await sleep(200); }
   await sleep(500); await A.evaluate(() => window.OREN.famNow()); await sleep(600);
   await A.evaluate(() => { window.OREN.showMap(); window.__pzSeen = 0; const f = () => { if (!window.OREN.paused || !document.querySelector('.pzov.remote')) window.__pzSeen++; }; window.__pzIv = setInterval(f, 20); window.OREN.emit && window.OREN.emit('synced'); });
   await sleep(1500);
