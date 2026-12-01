@@ -42,3 +42,6 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 - Owner: 1601 and 1602 express; 1602 widened to all devices (see its comment), running. 1601 after PR 1596.
 - Owner (787): clean-up 2 Dec after he approves the list; old repo a is private (done, confirmed 20:20); fresh public tools repo at move end, old INFRA private frozen (orchestrator told).
 - TASK 1602 (executor): recheck of TASK 1566 with the owner correction. Not reported yet.
+- Owner approved PR 1552 (recorded). Owner chose agent approval for Tier R merges: issue 1607, orchestrator told; old rule until merged. Executor refetches the log (TASK 1602) now.
+- 21:00: 1602 and 1608 running as P0 express. 1614 P0 (owner yes 1 Dec): keep public text neutral; design note is local, ask the executor. Owner merge OK needed. Backup step done.
+- Owner may do the safety-copy steps 2 Dec (reports/safety-copy-steps.txt). No question open.
