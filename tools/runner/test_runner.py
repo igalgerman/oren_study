@@ -28,7 +28,15 @@ assert sp(q, share=50, active=[I(9,["in-progress",G])]) == [1,4,2,5,3,6], "runni
 assert sp(q + [I(7,[R,N,"P0"]), I(8,[R,G,"express"])], share=50)[:2] == [8,7] or sp(q + [I(7,[R,N,"P0"]), I(8,[R,G,"express"])], share=50)[:2] == [7,8], "P0/express first"
 assert sp(q + [I(7,[R,N,"P0"])], share=50, active=[I(9,["in-progress",N,"P0"])])[0] == 7, "P0 not counted in the share"
 assert sp(q, share=0) == nums(sorted(q, key=r.queue_key)), "share 0 = old order"
+# #1531: 1 lane, nothing running: a P1 infra issue is not passed by a P3 game issue
+q1 = [I(1,[R,N,"P1"]), I(2,[R,N,"P1"]), I(4,[R,G,"P3"]), I(5,[R,G,"P3"])]
+assert sp(q1, share=50, lanes=2)[0] == 4, "2+ lanes keep the split"
+assert sp(q1, share=50, lanes=1) == nums(sorted(q1, key=r.queue_key)), "1 lane: priority order, P1 before P3"
+assert nums(r.select(q1, 1, 5)) == [1], "select with 1 lane and nothing running picks the P1 infra issue"
+for k in range(3): assert nums(r.select(q1, 1, 5))[0] == 1, "several picks with an empty active list"
+assert nums(r.select(q1, 2, 5))[0] == 4, "2 lanes: split as before"
 r.QUEUE_SPLIT = False
+assert sp(q1, share=50, lanes=1) == nums(sorted(q1, key=r.queue_key)), "queue_split false: old order"
 assert sp(q, share=50) == nums(sorted(q, key=r.queue_key)), "switch off = today's order"
 r.QUEUE_SPLIT = True
 assert nums(r.select(q, 2, 5)) == [4,1], "select takes one of each"

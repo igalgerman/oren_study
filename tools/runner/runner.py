@@ -261,13 +261,14 @@ def side_of(labels):
     l = set(labels or ())
     return "game" if "infra" not in l and ({"core", "game"} & l) else "infra"
 
-def split_order(ready, active=(), share=None):
+def split_order(ready, active=(), share=None, lanes=None):
     """#1228: queue_key order, then express/P0 first (not counted), then the rest taken so normal lanes run about `share` % game, the rest infra.
     Soft: each pick goes to the side below its share (counting the running lanes); an empty side gives its slot to the other.
-    Inside a side the queue_key order is unchanged. share None = config game_share; queue_split = false or share outside 1..99 = today's order."""
+    Inside a side the queue_key order is unchanged. share None = config game_share; queue_split = false or share outside 1..99 = today's order.
+    #1531: lanes < 2 = today's order too: with one lane both sides count 0 at every pick, the tie went to game and a P3 game issue passed a P1 infra one."""
     share = GAME_SHARE if share is None else share
     out = sorted(ready, key=queue_key)
-    if not QUEUE_SPLIT or not 0 < share < 100:
+    if not QUEUE_SPLIT or not 0 < share < 100 or (lanes is not None and lanes < 2):
         return out
     first = [i for i in out if "express" in i["labels"] or priority_of(i["labels"]) == 0]
     rest = [i for i in out if i not in first]
@@ -317,7 +318,7 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     ready = ready_issues(issues, open_nums)
     chosen = []
     if hold: ready = [i for i in ready if not hold(i["labels"])]
-    for i in split_order(ready, active):   # #437: express, P0, tier, bug, P1..P3, oldest; #1228: then about half game, half infra
+    for i in split_order(ready, active, lanes=max_parallel):   # #437: express, P0, tier, bug, P1..P3, oldest; #1228: then about half game, half infra
         if glass_ok(i["labels"], glass) and exp_free > 0:
             exp_free -= 1; chosen.append(i); continue
         if slots <= 0:
