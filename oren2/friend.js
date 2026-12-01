@@ -343,7 +343,7 @@ const rest=(r,ms)=>{r.classList.add('lsn');r._ls.until=Date.now()+ms;};
 const reread=s=>{if(!s.re)return;s.re=0;if(O.sayNow)O.say(FR.noGoal(O.sayNow));};
 function free(r){r.classList.remove('lsn');const s=r._ls;s.until=0;s.wait=0;reread(s);}
 function gate(r){if(r._ls)return r._ls;const s=r._ls={t0:Date.now(),w:0,until:0,wait:0,re:0};
-  if(!lsOff()&&!noVoice()&&!speedy(r)){s.wait=1;rest(r,LS.MAX);}return s;}
+  if(!lsOff()&&!noVoice()&&!speedy(r)&&!r.querySelector(HD.SEL)){s.wait=1;rest(r,LS.MAX);}return s;}   /* #1559 a lesson card's continue has its own gentle stop (HD), not the listen-first rest */
 FR.held=b=>{const r=b&&b.closest&&b.closest('.chs');return !!(r&&r.classList.contains('lsn'));};
 /* the right button when the screen tells it (quiz, math training, math play): a right tap is never held */
 function right(r){try{const q=window.__quiz,l=window.__learn,p=P4();let a=null;
@@ -364,29 +364,21 @@ O.on('voice',(on,cut)=>{const t=Date.now();vOn=!!on;if(on){vS=t;return;}vE=t;if(
 setInterval(()=>{const t=Date.now();quiet(t);document.querySelectorAll('.chs.lsn').forEach(r=>{if(r._ls&&r._ls.until<=t)free(r);});},100);
 new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes){if(n.nodeType!==1)continue;
   const rs=n.matches('.chs')?[n]:n.querySelectorAll('.chs');rs.forEach(r=>{if(!r.querySelector('.chb'))return;if(!r._q)onRow(r);if(!lsOff())gate(r);});}}).observe(document.body,{childList:true,subtree:true});
-/* #1559 one rule for every "continue" button of a content screen: it rests (soft fill) until the voice has read the screen.
-   No voice (offline, muted, auto-read off): ~1 s per 4 words. Never blocks: 8 s at most. A tap while it rests = a gentle shake and
-   the friend's line, once per session. Parent setting "לחכות לסוף ההקראה לפני המשך" (readHelp().hold) off = never rests. */
-const HD={CAP:8000,NOVOICE:1500,said:false,LINE:'רֶגַע, בּוֹא נִשְׁמַע עַד הַסּוֹף 🙂'};FR.hold=HD;HD.isCont=b=>!!b&&b.matches('button.bigbtn')&&HWORDS.test(hnorm(b.textContent));HD.free=b=>hFree(b);
-const HWORDS=/^(המשך|לשאלות|הבנתי|הבא|קיבלתי|הלאה|הלאה לשאלות|בוא נתחיל|יאללה)$/;
-const hnorm=t=>String(t||'').replace(/[֑-ׇ]/g,'').replace(/[^֐-׿a-z\s]/gi,' ').replace(/\s+/g,' ').trim();
-const hOn=()=>(window.__listen!==false||window.__holdAudit)&&!(O.readHelp&&O.readHelp().hold===false);
-const hText=b=>{const sc=b.closest('.screen,#sTal,#sPlay,section')||document.body;return O.sayNow||sc.textContent||'';};
-function hMs(b){const w=hnorm(hText(b)).split(' ').filter(Boolean).length;return Math.min(HD.CAP,Math.max(1000,Math.ceil(w/4)*1000));}
-function hFree(b){const s=b._hd;if(!s)return;b.classList.remove('hold');b.removeAttribute('aria-disabled');b.style.removeProperty('--hold');s.done=1;}
-function hAdd(b){if(b._hd||!b.matches('button.bigbtn')||b.closest('#sPar,.paused,[data-nohold]'))return;
-  if(!HWORDS.test(hnorm(b.textContent)))return;if(!hOn())return;
-  const ms=hMs(b),s=b._hd={t0:Date.now(),ms,done:0};b.classList.add('hold');b.setAttribute('aria-disabled','true');b.style.setProperty('--hold',ms+'ms');}
-function hTick(){const t=Date.now();document.querySelectorAll('button.hold').forEach(b=>{const s=b._hd;if(!s||!b.isConnected){return;}
-  if(!hOn()||t-s.t0>=HD.CAP){hFree(b);return;}
-  const heard=vE>=s.t0&&vS>=s.t0&&!vOn,quiet=!vOn&&vS<s.t0&&t-s.t0>=HD.NOVOICE;   /* quiet: no voice began on this screen */
-  if(heard||(noVoice()&&t-s.t0>=s.ms)||(quiet&&t-s.t0>=s.ms))hFree(b);});}
-setInterval(hTick,100);
-document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.target.closest('button.hold');if(!b||window.__holdAudit)return;   /* the audit only checks that every continue button is gated, it never blocks the walk */
+/* #1559 one gentle stop for the "continue" button of a content screen (lesson card, story page, help worked example): a tap while the voice
+   still reads = a small shake (+ the friend's line: once per screen, 3 a day), and the button opens 2 s after that tap. Voice done = no stop.
+   Result cards, menus and celebrations are not in HD.SEL. Parent setting "עצירה עדינה לפני המשך" (readHelp().hold) off = never. */
+const HD={WAIT:2000,DAY:3,SEL:'button.lcgo,button.stgo,button.hlp-go',LINE:'רֶגַע, בּוֹא נִשְׁמַע עַד הַסּוֹף 🙂'};FR.hold=HD;
+const hOn=()=>(window.__listen!==false||window.__holdAudit)&&!(O.readHelp&&!O.readHelp().hold);
+const hReading=s=>vOn||(!noVoice()&&vS<s.t0&&Date.now()-s.t0<1500);   /* voice on now, or about to start on this screen */
+function hLine(s){if(s.said||!O.save)return;const d=O.today?O.today():new Date().toDateString(),h=O.save.hold&&O.save.hold.d===d?O.save.hold:(O.save.hold={d,n:0});
+  if(h.n>=HD.DAY)return;s.said=1;h.n++;if(O.persist)O.persist();talk(HD.LINE,{ms:3500});}
+document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.target.closest(HD.SEL);if(!b||!hOn())return;
+  const s=b._hd||(b._hd={t0:Date.now()-5000,open:0,said:0});if(s.open)return;
+  if(!hReading(s))return;
   e.stopImmediatePropagation();e.preventDefault();b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');setTimeout(()=>b.classList.remove('shake'),600);
-  if(!HD.said){HD.said=true;talk(HD.LINE,{ms:3500});}},true);
-function hScan(n){if(n.nodeType!==1)return;if(n.matches('button'))hAdd(n);n.querySelectorAll('button.bigbtn').forEach(hAdd);}
-new MutationObserver(ms=>{for(const m of ms)m.addedNodes.forEach(hScan);}).observe(document.body,{childList:true,subtree:true});
+  if(!s.at){s.at=Date.now();b.classList.add('hold');hLine(s);setTimeout(()=>{s.open=1;b.classList.remove('hold');},HD.WAIT);}},true);
+const hStamp=n=>{if(n.nodeType!==1)return;(n.matches(HD.SEL)?[n]:[...n.querySelectorAll(HD.SEL)]).forEach(b=>{if(!b._hd)b._hd={t0:Date.now(),open:0,said:0};});};
+new MutationObserver(ms=>{for(const m of ms)m.addedNodes.forEach(hStamp);}).observe(document.body,{childList:true,subtree:true});   /* t0 = when the button appeared */
 FR._cur=()=>cur;
 window.FRIEND=FR;window.PATHBAR=PATHBAR;
 })();

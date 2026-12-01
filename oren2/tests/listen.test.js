@@ -249,7 +249,7 @@ const ACT = 'sci-animals';                                   /* a quiz with 4 op
   ok('#1400 hush, then silence: the hint comes once, after QUIET (not before)', early === '' && hintLog === 'hint', JSON.stringify({ early, hintLog }));
   await c3.close();
 
-  // --- #1559 continue buttons rest until the screen was read (one helper, friend.js): voice end, muted timing, 8 s cap, the setting ---
+  // --- #1559 the gentle stop on content screens (friend.js FRIEND.hold): lesson card, early tap, after the voice, result card, line limit, setting ---
   const c4 = await b.newContext(L.VIEWPORT);
   await c4.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__noFamily = true; window.__listen = true;
     const fake = { log: [], last: null, speaking: false, speak(u) { this.log.push(u.text); this.last = u; }, cancel() {}, getVoices() { return []; }, onvoiceschanged: null, addEventListener() {} };
@@ -257,30 +257,31 @@ const ACT = 'sci-animals';                                   /* a quiz with 4 op
   const h4 = await c4.newPage(); await h4.goto(L.URL); await L.noCoach(h4);
   await h4.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.save.frk = Object.fromEntries(window.FRIEND.KINDS.map(k => [k.k, 1])); O.showMap(); });
   await sleep(300);
-  const addGo = words => h4.evaluate(w => { document.querySelectorAll('#hgo').forEach(x => x.remove()); window.__clicked = 0; const O = window.OREN; O.sayNow = Array(w).fill('שלום').join(' ');
-    const bt = document.createElement('button'); bt.id = 'hgo'; bt.className = 'bigbtn'; bt.innerHTML = '<span>הַמְשֵׁךְ</span>'; bt.onclick = () => { window.__clicked++; }; document.querySelector('#sTal').appendChild(bt); }, words);
-  const hs = () => h4.evaluate(() => { const bt = document.getElementById('hgo'); return { held: bt.classList.contains('hold') && bt.getAttribute('aria-disabled') === 'true', clicked: window.__clicked, said: window.FRIEND.hold.said }; });
-  await h4.evaluate(() => { document.querySelector('#sTal').hidden = false; });
-  await addGo(20); let g = await hs();
-  ok('#1559 a continue button rests while the screen is not yet read', g.held, JSON.stringify(g));
-  await h4.evaluate(() => { const O = window.OREN; O.hush && 0; window.__vsay = O.say(O.sayNow); }); await sleep(300);
-  await h4.evaluate(() => document.getElementById('hgo').click()); await h4.evaluate(() => document.getElementById('hgo').click()); g = await hs();
-  ok('#1559 a tap while it rests does nothing, shakes, and the friend line comes once', g.held && g.clicked === 0 && g.said === true, JSON.stringify(g));
-  const sh = await h4.evaluate(() => speechSynthesis.log.filter(t => /נִשְׁמַע|נשמע/.test(t)).length);
-  ok('#1559 the friend line is said only once per session', sh <= 1, String(sh));
-  for (let k = 0; k < 4 && (await hs()).held; k++) { await h4.evaluate(() => { const u = speechSynthesis.last; if (u && u.onend) u.onend({}); }); await sleep(300); }   /* the question, the friend's line, the question again: the last one to end opens it */
-  g = await hs(); ok('#1559 the voice ended: the button is active and works', !g.held, JSON.stringify(g));
-  await h4.evaluate(() => document.getElementById('hgo').click()); ok('#1559 the unlocked button is clickable', (await hs()).clicked === 1);
-  // muted (auto-read off): ~1 s per 4 words (8 words = 2 s)
-  await h4.evaluate(() => { window.OREN.save.set.autoRead = 0; });
-  await addGo(8); await sleep(900); const m1 = await hs(); await sleep(1900); const m2 = await hs();
-  ok('#1559 muted: waits ~1 s per 4 words, then opens', m1.held && !m2.held, JSON.stringify([m1, m2]));
-  // never blocks: a long text still opens by 8 s
-  await addGo(200); await sleep(6000); const l1 = await hs(); await sleep(2800); const l2 = await hs();
-  ok('#1559 a long text: still resting at 6 s, open by 8 s at the latest', l1.held && !l2.held, JSON.stringify([l1, l2]));
-  // the parent setting off: never rests
+  const lesson = async () => { await h4.evaluate(() => { window.__lessons = true; window.__n = 0; window.LESSONS.show(['sci-groups'], () => {}, () => {}); }); await sleep(250); };
+  const infL = () => h4.evaluate(() => { const bt = document.querySelector('button.lcgo'); return { dim: !!bt && bt.classList.contains('hold'), shake: !!bt && bt.classList.contains('shake'), card: window.__quiz ? window.__quiz.i : -1, said: window.FRIEND.log.filter(t => /נִשְׁמַע/.test(t)).length }; });
+  const tapL = () => h4.evaluate(() => document.querySelector('button.lcgo').click());
+  const voiceOn = () => h4.evaluate(() => window.OREN.emit ? window.OREN.emit('voice', true) : 0);
+  await lesson(); await sleep(450); await h4.evaluate(() => { const u = speechSynthesis.last; if (u && u.onstart) u.onstart({}); }); await sleep(100);
+  await tapL(); let g = await infL();
+  ok('#1559 lesson card, the voice reads: an early tap does not continue, the button shakes and rests, the friend line is said', g.card === 0 && g.shake && g.dim && g.said === 1, JSON.stringify(g));
+  await tapL(); await sleep(300); g = await infL(); ok('#1559 a second tap during the wait still does not continue and the line is not repeated', g.card === 0 && g.said === 1, JSON.stringify(g));
+  await sleep(2000); await tapL(); g = await infL(); ok('#1559 2 s after the first tap the button is open: continue works', g.card === 1, JSON.stringify(g));
+  // after the voice has ended: at once, no shake, no line
+  await h4.evaluate(() => { const u = speechSynthesis.last; if (u && u.onend) u.onend({}); }); await sleep(300);
+  for (let k = 0; k < 3; k++) { await h4.evaluate(() => { const u = speechSynthesis.last; if (u && u.onend) u.onend({}); }); await sleep(150); }
+  await tapL(); g = await infL(); ok('#1559 the voice ended: continue works at once, no shake, no line', g.card === 2 && !g.shake && g.said === 1, JSON.stringify(g));
+  // the line limit: at most 3 a day, then only the shake + 2 s
+  await h4.evaluate(() => { window.OREN.save.hold = { d: window.OREN.today(), n: 3 }; });
+  await lesson(); await sleep(450); await h4.evaluate(() => { const u = speechSynthesis.last; if (u && u.onstart) u.onstart({}); }); await sleep(100); const before = (await infL()).said; await tapL(); g = await infL();
+  ok('#1559 after the daily limit: shake + 2 s only, no friend line', g.shake && g.dim && g.card === 0 && g.said === before, JSON.stringify(g));
+  // a result card is never held
+  const rc = await h4.evaluate(async () => { const T = window.TAL; let hit = 0; T.result({ title: 'x', sub: '', stars: 1, gems: 0, back: () => { hit++; } }); await new Promise(r => setTimeout(r, 300));
+    const bt = [...document.querySelectorAll('#ov button.bigbtn')].find(x => x.offsetParent); if (bt) { window.OREN.say('שלום'); bt.click(); } return { has: !!bt, hit, held: !!bt && (bt.matches(window.FRIEND.hold.SEL) || bt.classList.contains('hold')) }; });
+  ok('#1559 a result card has a normal, instant continue', rc.has && rc.hit === 1 && !rc.held, JSON.stringify(rc));
+  // the parent setting off: instant everywhere
   await h4.evaluate(() => { const st = window.OREN.save.set; st.rh = Object.assign(st.rh || {}, { hold: 0 }); });
-  await addGo(20); const off = await hs(); ok('#1559 the setting "לא": the button is active at once', !off.held, JSON.stringify(off));
+  await lesson(); await sleep(450); await h4.evaluate(() => { const u = speechSynthesis.last; if (u && u.onstart) u.onstart({}); }); await sleep(100); await tapL(); g = await infL();
+  ok('#1559 the setting "לא": the lesson card continues at once', g.card === 1 && !g.shake, JSON.stringify(g));
   await c4.close();
 
   ok('no page errors', !errs.length, errs.join(' | '));

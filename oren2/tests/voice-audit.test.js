@@ -16,7 +16,6 @@ const { chromium } = require('playwright');
 const sleep = L.sleep;
 // two halves run in parallel (CI time budget, #187): 'voice-audit 1' = home, worlds, levels, arcade + every 2nd activity; 'voice-audit 2' = the other activities
 const HALF = process.argv[2] === '2' ? 2 : 1;
-const holdBad = [];
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
 const HTML = fs.readFileSync(L.PAGE, 'utf8');
 const ORIGIN = 'https://oren.test';
@@ -32,7 +31,6 @@ const LITS = [...new Set([fs.readFileSync(path.join(L.ROOT, 'index.html'), 'utf8
 
 // the fake player: every Audio() of the game voice reports (url, the line being spoken) to node, then plays at once
 const INIT = () => {
-  window.__holdAudit = true;   // #1559: the continue-button rule runs even though the suites mute the listen gate
   try { localStorage.clear(); } catch (e) {}
   let seed = 406; Math.random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };   // the same walk every run
   window.__clips = [];
@@ -96,8 +94,7 @@ const INIT = () => {
     const ran = await p.evaluate(id => { window.OREN.hush(); document.querySelector('#ov').hidden = true; const a = window.TAL.ACT[id];
       try { a.run(() => {}); return 'ok'; } catch (e) { return e.message; } }, id).catch(e => e.message);   // locked ones too (avail = progress)
     if (ran === 'ok') nAct++; else notRun.push(id + ': ' + ran);
-    await sleep(450);   // the screen's own line
-    { const inst = await p.evaluate(() => [...document.querySelectorAll('#sTal button.bigbtn')].filter(x => x.offsetParent && window.FRIEND.hold.isCont(x) && !x.classList.contains('hold') && !(x._hd && x._hd.done)).map(x => x.textContent.trim())).catch(() => []); if (inst.length) holdBad.push(id + ': ' + inst.join(',')); }   // #1559 no content screen has an instantly active continue button is read after it settles (auto-read, 300 ms)
+    await sleep(450);   // the screen's own line is read after it settles (auto-read, 300 ms)
     { const bt = await btns(); if (!bt.say || !bt.snd) noBtn.push(id + (bt.say ? '' : ' no 🔊') + (bt.snd ? '' : ' no sound button')); }
     for (let k2 = 0; k2 < 5; k2++) {
       await ev(`(()=>{const q=window.__quiz;if(q&&q.wrap.isConnected){const c=q.wrap.querySelector('.chs');if(c&&c.children[q.ans]){c.children[q.ans].click();}return;}
@@ -185,7 +182,6 @@ const INIT = () => {
     .concat(uniq(missing).map(x => 'missing\t' + x), uniq(wrongLine).map(x => 'line\t' + x), uniq(badHash).map(x => 'hash\t' + x)).join('\n') + '\n');
   console.log('clips', clips.length, 'lines', lines.size, 'activities', nAct + '/' + nWant, 'silent', silent.join(' ') || '-', '·', counts, '·', Math.round((Date.now() - T0) / 1000) + 's');
   ok('the fake player heard every screen: every activity of this half opened, the game spoke', nAct === nWant && nAct >= 50 && clips.length >= 80, `activities=${nAct}/${nWant} clips=${clips.length} lines=${lines.size} ` + notRun.slice(0, 5).join(' | '));
-  ok('#1559 no content screen has an instantly active continue button (the helper rests every one)', !holdBad.length, holdBad.slice(0, 6).join(' | '));
   ok('#610 every activity screen has the 🔊 replay and the sound button', !noBtn.length, noBtn.slice(0, 6).join(' | '));
   const RA = new RegExp(await p.evaluate(() => window.TAL.READ_ACT.source)), mute = silent.filter(id => !RA.test(id));
   ok('#610 every activity screen says something when it opens (opened again alone first; reading practice where the kid reads first excepted)', !mute.length, mute.join(' '));
