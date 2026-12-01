@@ -84,7 +84,8 @@ def gap(reader):
     return SLOW_GAP / SHARES.get(reader, 1)
 
 def pool(who=None, now=None):
-    """#1610: name of the pool (token + REST resource / graphql) with the lowest percent left, e.g. 'app:graphql'; '' when unknown."""
+    """#1610: name of the pool with the lowest percent left: token + resource of the `gh api rate_limit` / header reading ('app:core',
+    'app:graphql') or 'app:graphql-answer' for the rateLimit of a real GraphQL answer (#1247); '' when unknown."""
     now = time.time() if now is None else now
     d = _load(); best = None
     for k, v in _readings(d).items():
@@ -93,7 +94,7 @@ def pool(who=None, now=None):
             if best is None or p < best[0]: best = (p, f"{k}:{(d.get('_pool') or {}).get(k) or 'rest'}")
     for k, v in _gql(d, who, now).items():
         p = 100 * v[0] / v[1]
-        if best is None or p < best[0]: best = (p, f"{k}:graphql")
+        if best is None or p < best[0]: best = (p, f"{k}:graphql-answer")    # the real GraphQL answer's rateLimit (#1247), apart from rate_limit's graphql
     return best[1] if best else ""
 
 def allow(reader, who=None, now=None, merge_path=False):

@@ -922,6 +922,9 @@ B.observe_rate({"core": [4500, 5000], "graphql": [1500, 5000]}, "app", now=NOW +
 assert B.pool("app", NOW + 20014) == "app:core", "a later REST header reading is core, not the old graphql name"
 B.observe_rate({"core": [1500, 5000]}, "app", now=NOW + 20020); B.LOG.unlink(missing_ok=True)
 assert "pool=app:core" in B.log_line([], now=NOW + 20030)
+B.observe_gql("app", 1000, 5000, None, now=NOW + 20031)                              # the real GraphQL answer is the low one: named apart
+B.allow("lanes", "app", NOW + 20032)
+assert B.pool("app", NOW + 20032) == "app:graphql-answer" and "app:graphql-answer" in B.allow("lanes", "app", NOW + 20033)[1], B.pool("app", NOW + 20032)
 B.STATE.unlink(missing_ok=True); REM[0] = 1500; B.observe("app", 1500, 5000, now=NOW + 20100)
 Fake.got = 0
 r2, r3, r4 = (["gh", "api", f"repos/x/y/branches/b{i}"] for i in range(3)); G.CACHE.unlink(missing_ok=True)
