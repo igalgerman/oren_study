@@ -8,7 +8,7 @@ never the paid API, never `claude -p` on the PC). Config: `ai_observer_where = "
 - `nightly.cloud_retro`: from `retro_hour` on it looks for the issue `Daily retro <date>` and writes the inspector handoff
   (`inspector_handoff`, outside the repo) and the ORCHESTRATOR.md handoff PR. None 2 h after `retro_hour` -> one note.
 - #525 (the triggers never ran, 27 Nov): no trigger-made observer comment for 3 h -> nothing for the owner when the reason is known
-  (governor week stop, the fallback ran). Else ONE owner to-do item (#895) and, until that list exists, a Telegram notice:
+  (governor week stop, the fallback ran). Else ONE owner to-do item (#895) and, until that list exists, an owner push notice:
   'cloud AI observer silent since HH:MM - log in again (/login) or check claude.ai/code -> Scheduled', at most every 24 h,
   never through `owner_q` (#899). Until one trigger-made comment is seen, the watchdog itself starts the AI observer prompt below every hour as a
   cloud job (`remote.launch`, window `cloud-observer`, no runner lane), and the retro prompt once a day when no

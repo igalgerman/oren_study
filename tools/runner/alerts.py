@@ -1,8 +1,8 @@
 """#844 watchdog alarms: ONE function for every alarm. The same rule + subject is sent at most once per `alert_repeat_minutes`
 (config, 180); the next one carries a count ('x5 since HH:MM'). Routing: orchestrator live and healthy -> tell it; not running,
-not reachable (hc send fails) or state error/approval/frozen in .runs/control_health.json (#890) -> a short Hebrew Telegram
-message (silent for info) + the inspector (hc send, when it is up) and the alarm stays in the NEEDS-ATTENTION list.
-The Telegram text names only the rule and a sanitised subject, never issue titles or screen text. State: .runs/alerts.json."""
+not reachable (hc send fails) or state error/approval/frozen in .runs/control_health.json (#890) -> a short Hebrew owner push
+(owner_push.py: console notice, else the phone push; silent for info, #896) + the inspector (hc send, when it is up) and the alarm stays in the NEEDS-ATTENTION list.
+The push text names only the rule and a sanitised subject, never issue titles or screen text. State: .runs/alerts.json."""
 import json, re, time
 import runner as R
 
@@ -22,7 +22,7 @@ def _save(st, path=None):
     except OSError: pass
 
 def clean(s, n=30):
-    """Subject/rule for Telegram: only a short id-like token (window name, #n); no titles, no screen text."""
+    """Subject/rule for the owner push: only a short id-like token (window name, #n); no titles, no screen text."""
     return re.sub(r"[^A-Za-z0-9#_.:\-]", "", str(s or "").replace(" ", "-"))[:n]
 
 def state_of(name):
@@ -80,14 +80,14 @@ def decide(st, key, now, every=None):
     e.setdefault("first", now)
     return False, 0, 0, e
 
-def telegram_text(rule, subject, count, since):
+def push_text(rule, subject, count, since):
     t = f"⚠️ התראה: {clean(rule)}" + (f" · {clean(subject)}" if subject else "")
     return t + (f" ×{count} מאז {hm(since)}" if count > 1 else "")
 
 # ---------- side effects ----------
 def raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_state=None, health=None,
-                tell=None, inspector=None, telegram=None, inspector_state=None, every=None, console=None, phone=None, digest_h=None):
-    """-> 'told' | 'suppressed' | 'fallback' | 'digested' (held for the 3 h digest, #1334) | 'dropped'. tell(text)->rc, inspector(text)->rc, telegram(text, silent) are injectable (tests)."""
+                tell=None, inspector=None, push=None, inspector_state=None, every=None, console=None, phone=None, digest_h=None):
+    """-> 'told' | 'suppressed' | 'fallback' | 'digested' (held for the 3 h digest, #1334) | 'dropped'. tell(text)->rc, inspector(text)->rc, push(text, silent) are injectable (tests)."""
     now = time.time() if now is None else now
     key = f"{rule}|{subject}"
     if own_usage(rule, subject): return "dropped"
@@ -100,10 +100,10 @@ def raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_state
     suffix = f" x{count} since {hm(since)}" if count > 1 else ""
     tell = tell or (lambda t: R.hc("send", "orchestrator", t, timeout=30)[0])
     inspector = inspector or (lambda t: R.hc("send", "inspector", t, timeout=30)[0])
-    telegram = telegram or _telegram
+    push = push or _push
     if orch_state is None: orch_state = state_of("orchestrator")
     if health is None: health = load(R.RUNS / "control_health.json")
-    if rule in NOTICE_RULES:       # #1067: console notice (Telegram is deprecated); no console yet -> the existing phone push path
+    if rule in NOTICE_RULES:       # #1067: console notice; no console yet -> the existing phone push path
         out = "notice"
         try: ok = (console or _console_notice)(text + suffix)
         except Exception: ok = False
@@ -130,7 +130,7 @@ def raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_state
         if ins_ok:
             try: inspector(text + suffix)
             except Exception: pass
-        try: telegram(telegram_text(rule, subject, count, since), info)
+        try: push(push_text(rule, subject, count, since), info)
         except Exception: pass
     _save(st, path)
     return out
@@ -138,24 +138,16 @@ def raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_state
 NOTICE_RULES = ("USAGE-IDLE", "PASS-LOCK")   # #1067
 
 def _console_notice(text):
-    """POST one notice to the console (console_mirror.conf); False when the console is not set up or refuses."""
-    import console_mirror as CM
-    c = CM.conf()
-    if not c: return False
-    code, _ = CM.http("POST", c["url"].rstrip("/") + "/api/console/notice", c["push_key"],
-                      {"repo": R.REPO, "project": R.CFG.get("console_project", "oren"), "text_he": text})
-    return code == 200
+    """POST one notice to the console (owner_push.py); False when the console is not set up or refuses."""
+    import owner_push; return owner_push.console_notice(text)
 
 def _phone_push(text):
-    """The existing phone push path (qwin.py, #390): one hc line to an idle inbox/orchestrator session that sends the PushNotification."""
-    msg = R.one_line(f"PHONE PUSH (watchdog alarm, #1067): send ONE PushNotification with exactly this text: {R.one_line(text)} Then go on with your own work.")
-    for n in ("inbox", "orchestrator"):
-        if R.hc("send", n, msg, timeout=30)[0] == 0: return True
-    return False
+    """The existing phone push path (qwin.py, #390), see owner_push.py."""
+    import owner_push; return owner_push.phone_push(text)
 
-def _telegram(text, silent=False):
-    import telegram
-    return telegram.send(text, silent=silent)
+def _push(text, silent=False):
+    import owner_push
+    return owner_push.send(text, silent=silent)
 
 def attention(now=None, path=None):
     """Alarms that went to the fallback and are still within their repeat window -> ['STUCK run-3', ...]."""
