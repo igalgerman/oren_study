@@ -240,7 +240,7 @@ async function diag(req,env,u){
    #675 EVERY GET under /api/log needs a key (x-admin-key header, ?key= or the review cookie): the parent key DIAG_KEY or the read token
    LOG_READ_KEY (Pages secret, for the automated readers: tools/playlog.py, inbox, inspector, dashboard); no key = 401 and no data.
    GET /api/log/summary?days=7 = a daily summary (play minutes, missions with right/wrong, help, popups, errors, voice Google/browser share);
-   &raw=N adds the newest N raw events. Raw batches older than 365 days are pruned
+   &raw=N adds the newest N raw events; automated sessions (auto:1 on the session start, #1455) are left out unless &all=1. Raw batches older than 365 days are pruned
    (#641; on a summary read, and on a batch at most once an hour).
    #641 GET /api/log/raw (a key): every raw event, paged. from/to (ms, event time), sid, k (kind), n (per page, max 5000).
    With from: oldest first, the next page is &after=<next>; without: newest first, the next page is &before=<next>. next = null on the last page. */
@@ -253,11 +253,13 @@ async function evInit(env){if(env.DB.exec)await env.DB.exec("CREATE TABLE IF NOT
  if(!evCols){evCols=true;for(const c of ['sh TEXT','si TEXT','ns INTEGER DEFAULT 0'])try{await env.DB.prepare('ALTER TABLE evlog ADD COLUMN '+c).run();}catch(e){}}}
 async function evPrune(env,now){evPruneAt=now;try{await env.DB.prepare('DELETE FROM evlog WHERE at<?').bind(now-EVKEEP*864e5).run();}catch(e){}try{await shotPrune(env,now);}catch(e){}}
 const evDay=(t,tz)=>new Date(t-tz*6e4).toISOString().slice(0,10);
-function evSummary(rows,days,now){const tz0=rows.length?+rows[rows.length-1].tz||0:0,from=evDay(now-(days-1)*864e5,tz0),D={},S={};
+function evSummary(rows,days,now,all){const tz0=rows.length?+rows[rows.length-1].tz||0:0,from=evDay(now-(days-1)*864e5,tz0),D={},S={};
  const day=k=>D[k]||(D[k]={day:k,sessions:0,min:0,events:0,taps:0,screens:0,questions:0,right:0,wrong:0,missions:{},help:{},popups:{},errors:0,warnings:0,syncFail:0,retries:0,audioFail:0,longFrames:0,dropped:0,voice:{google:0,browser:0,claude:0,share:null},_s:{}});
  const inc=(o,k)=>{o[k]=(o[k]|0)+1;};
+ /* #1455 sessions whose session-start event carries auto:1 (tour, preview, desktop checks) are left out unless all=1 */
+ const AUTO={};if(!all)for(const r of rows){let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}for(const e of L)if(e.k==='ss'&&e.auto)AUTO[e.osid||r.sid]=1;}
  for(const r of rows){let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}
-  for(const e of L){const t=+e.t||r.at,k=evDay(t,+r.tz||0);if(k<from)continue;const d=day(k),sid=e.osid||r.sid;d.events++;d._s[sid]=1;(S[sid]=S[sid]||[]).push(t);
+  for(const e of L){const t=+e.t||r.at,k=evDay(t,+r.tz||0);if(k<from)continue;if(AUTO[e.osid||r.sid])continue;const d=day(k),sid=e.osid||r.sid;d.events++;d._s[sid]=1;(S[sid]=S[sid]||[]).push(t);
    const mi=()=>{const id=String(e.m||'?');return d.missions[id]||(d.missions[id]={open:0,q:0,right:0,wrong:0,ms:0,_ms:0,_n:0});};
    if(e.k==='tap')d.taps++;else if(e.k==='scr')d.screens++;else if(e.k==='mis')mi().open++;else if(e.k==='q'){d.questions++;mi().q++;}
    else if(e.k==='ans'){const x=mi();if(e.ok)x.right++,d.right++;else x.wrong++,d.wrong++;if(e.ms>=0){x._ms+=+e.ms;x._n++;}}
@@ -304,7 +306,7 @@ async function evlog(req,env,u){const now=Date.now();
   const days=Math.max(1,Math.min(30,Math.round(+u.searchParams.get('days')||7))),raw=Math.max(0,Math.min(500,Math.round(+u.searchParams.get('raw')||0)));
   if(!env.DB)return J({error:'no db'},503);await evInit(env);await evPrune(env,now);
   const rows=((await env.DB.prepare('SELECT sid,at,tz,ev FROM evlog WHERE at>=? ORDER BY id').bind(now-(days+1)*864e5).all()).results)||[];
-  const out={days:evSummary(rows,days,now)};
+  const out={days:evSummary(rows,days,now,u.searchParams.get('all')==='1')};
   if(raw){const R=[];for(let i=rows.length-1;i>=0&&R.length<raw;i--){let L=[];try{L=JSON.parse(rows[i].ev)||[];}catch(e){}for(let j=L.length-1;j>=0&&R.length<raw;j--)R.push(Object.assign({sid:L[j].osid||rows[i].sid},L[j]));}out.raw=R;}
   return J(out);}
  if(u.pathname==='/api/log/raw'){if(req.method!=='GET')return J({error:'method'},405);return evRaw(req,env,u);}

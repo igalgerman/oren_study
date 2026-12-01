@@ -22,4 +22,17 @@ assert not D.marker(DAY).exists()
 assert D.run(DAY, getter(PLAY), lambda t: 0) == "failed" and not D.marker(DAY).exists()   # channel down: retry later
 assert D.run(DAY, getter(PLAY), send) == "sent" and len(sent) == 1 and sent[0].count("\n") == 2
 assert D.run(DAY, getter(PLAY), send) == "already" and len(sent) == 1                # once per day
+
+# #1455 automated sessions (session-start with auto:1) are left out of the parent's message
+DAY2, DAY3 = "2026-11-28", "2026-11-29"
+BOT = [{"sid": "b", "k": "ss", "auto": 1}, {"sid": "b", "k": "mis", "m": "maze"}, {"sid": "b", "k": "mdone", "m": "maze"},
+       {"sid": "b", "k": "mis", "m": "maze"}, {"sid": "b", "k": "mdone", "m": "maze"}, {"sid": "b", "k": "mis", "m": "maze"},
+       {"sid": "b", "k": "mdone", "m": "maze"}, {"sid": "b", "k": "q"}, {"sid": "b", "k": "ans", "ok": False},
+       {"sid": "b", "k": "ans", "ok": False}]
+sent.clear()
+assert D.run(DAY2, getter(BOT), send) == "no-play" and not sent                     # only an automated session -> no message
+KID = [{"sid": "k", "k": "ss"}, {"sid": "k", "k": "mis", "m": "chess"}, {"sid": "k", "k": "mdone", "m": "chess"},
+       {"sid": "k", "k": "q"}, {"sid": "k", "k": "ans", "ok": True}, {"sid": "k", "k": "ans", "ok": False}]
+assert D.run(DAY3, getter(BOT + KID), send) == "sent" and len(sent) == 1
+assert sent[0] == "\n".join(D.digest(KID)) and "maze" not in sent[0] and "1 " in sent[0].split("\n")[0], sent[0]  # real session only
 print("ok")
