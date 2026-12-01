@@ -20,7 +20,7 @@
 
 ## Flow details
 - Bugs: label `bug`, no grilling, first in the queue, worker writes a failing test first. Clear tasks skip grilling; fuzzy ideas get `/grill-me` in the `intake` window, not in your context.
-- Close on merge + deploy (#652, #744): the run closes the issue after the merge and a good deploy, also a `later` one, only with a `LIVE: <what was seen, date>` comment (the runner writes it from its smoke check; docs/tooling issues exempt; a check that cannot run -> `LIVE: not checked`; a failed check keeps the issue open and sends it to a worker). The owner is never asked for a live check.
+- Close on merge + deploy (#652, #744): the run closes the issue after the merge and a good deploy, also a `later` one, only with a `LIVE: <what was seen, date>` comment (the runner writes it from its smoke check; docs/tooling issues exempt; a check that cannot run is retried by itself (`live_tries`, `live_retry_s`), then the issue stays open (`blocked` + `needs-orchestrator`) with ONE alarm to you (#1343; `LIVE: not checked` never closes a game issue); a failed check keeps the issue open and sends it to a worker). The owner is never asked for a live check.
 - Owner writes `approve #n` or `express #n`: add label `express` at once (`gh issue edit n --repo igalgerman/oren_study --add-label express`), answer in one line. Express issues get their own lane (`express_lanes`), start first and may exceed max_core (#72).
 - Hand work (yours) never carries `in-progress` and tooling never gets `core`; label it `manual` (the runner ignores it) and link the PR.
 - Do not split work into many tiny issues: a problem found while working goes into the existing issue as a comment unless it is a separate real defect.
