@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review   # credit_review: #1460 API credit review lane; pcload: #293 PC load watch; tester: #618
+import mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane   # credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
@@ -298,7 +298,7 @@ def glass_ok(labels, glass):
     """#1261: True when an express issue may use the extra lane / start on a stop: glass None = every express issue (old rule), else it must carry a break-glass label from config; the canary always counts (its own lane, #450)."""
     return "express" in labels and (glass is None or "canary" in labels or bool(set(glass) & set(labels)))   # canary: always its own lane (#450); stop_filter still keeps it out on a stop
 
-def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=()):
+def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None):
     """issues: [{number, labels:[names], createdAt, body}] -> issues to start now (express first, then oldest).
     An issue waits while any issue in its 'Blocked by:' line is still open (= in this list) and not 'later' (#465).
     #72: label 'express' = owner-approved. It gets its own extra lane (express_lanes), starts before any other ready issue,
@@ -306,7 +306,8 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     #1261: with glass (config express_break_glass, labels) only those express issues get the extra lane; every other express issue
     counts inside max_parallel (the governor's lane number), keeps the queue priority and does not start at 0 lanes.
     #1395: off = numbers of runs holding no lane (past review PASS, #1219): they count neither for lanes nor for the core limit.
-    #277: core_held = core runs holding or waiting for a core slot; a core run counts even when its label says otherwise."""
+    #277: core_held = core runs holding or waiting for a core slot; a core run counts even when its label says otherwise.
+    #1337: hold(labels) -> True = this ready issue waits now (far ahead of the daily pace: normal work); it takes no slot, so urgent work gets it."""
     open_nums = pending_nums(issues)   # #465: an open 'later' blocker is done
     active = [i for i in issues if "in-progress" in i["labels"] and "manual" not in i["labels"] and i["number"] not in off]   # #177: hand work (label manual) takes no lane; #1395: nor a run past review PASS
     core_running = max(core_held, sum(lane_of(i["labels"]) == "core" for i in active))
@@ -315,6 +316,7 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     slots = max_parallel - (len(active) - min(exp_active, express_lanes))
     ready = ready_issues(issues, open_nums)
     chosen = []
+    if hold: ready = [i for i in ready if not hold(i["labels"])]
     for i in split_order(ready, active):   # #437: express, P0, tier, bug, P1..P3, oldest; #1228: then about half game, half infra
         if glass_ok(i["labels"], glass) and exp_free > 0:
             exp_free -= 1; chosen.append(i); continue
@@ -1065,9 +1067,10 @@ def governor_now(now=None):
         gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
         if now - gv["at"] < 15 * 60:
             return {"lanes": int(gv["lanes"]), "stop": bool(gv["stop"] and (gv.get("hard") or not (gv.get("reset") and gv["reset"] <= now))), "pct": gv.get("pct"),
-                    "week_pct": gv.get("week_pct"), "limit_hit": bool(gv.get("limit_hit")), "shift": 1 if gv.get("shift") == 1 else 0}
+                    "week_pct": gv.get("week_pct"), "limit_hit": bool(gv.get("limit_hit")), "shift": 1 if gv.get("shift") == 1 else 0,
+                    "pace_far": bool(gv.get("pace_far"))}
     except Exception: pass
-    return {"lanes": GOV_FIX_FLOOR() if GOV["fix_inputs"] else REMOTE_LANES, "stop": False, "pct": None, "week_pct": None, "limit_hit": False, "shift": 0}
+    return {"lanes": GOV_FIX_FLOOR() if GOV["fix_inputs"] else REMOTE_LANES, "stop": False, "pct": None, "week_pct": None, "limit_hit": False, "shift": 0, "pace_far": False}
 
 def limit_requeue(res, limit_hit):
     """Pure (#703): a worker that died without a RESULT line while the limit was hit goes back to the queue, not BLOCKED."""
@@ -1082,9 +1085,13 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     busy = [i["number"] for i in issues if "in-progress" in i["labels"]]
     rbusy = sum(where(b) == "remote" and not off(b) for b in busy)     # same as remote_busy()
     out, dropped = [], set()
+    hold = None
+    if gv.get("pace_far"):                    # #1337: far ahead of the daily pace: normal ready work takes no slot, so P0 / express / main-red start
+        import pace
+        hold = lambda labels: not pace.urgent(labels)
     for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
         pool = [i for i in issues if i["number"] not in dropped]
-        picks = select(pool, local_lanes + remote_lanes, MAX_CORE, EXPRESS, core_held_n, BREAK_GLASS, {i["number"] for i in issues if "in-progress" in i["labels"] and off(i["number"])})
+        picks = select(pool, local_lanes + remote_lanes, MAX_CORE, EXPRESS, core_held_n, BREAK_GLASS, {i["number"] for i in issues if "in-progress" in i["labels"] and off(i["number"])}, hold)
         bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"]))}
         if not bad: out = picks; break
         dropped |= bad
@@ -1102,6 +1109,9 @@ def stop_filter(chosen, gv, glass=None):
     #450: the canary (express too, for its own lane) never starts on a stop."""
     W = gv.get("week_pct")
     if (W is not None and W >= 99) or gv.get("limit_hit"): return []          # #703: a used-up week / hit limit: nothing starts, express too
+    if gv.get("pace_far"):                                                       # #1337: far ahead of the daily pace: only P0 / express / main-red start (not a stop)
+        import pace
+        chosen = [c for c in chosen if pace.urgent(c.get("labels", []))]
     if not gv["stop"]: return chosen
     ok = lambda c: glass_ok(c.get("labels", []), BREAK_GLASS if glass is None else glass) and "canary" not in c.get("labels", [])
     return [c for c in chosen if ok(c)] if (gv.get("pct") or 0) < 100 and (W is None or W < 98) else []
@@ -1138,8 +1148,39 @@ def decision_line(gv, busy=0):
     ins.append(f"{busy} busy")
     if gv.get("ready") is not None: ins.append(f"{gv['ready']} ready")
     if gv.get("pct") is not None: ins.append(f"5h {gv['pct']:.0f}%")
+    if gv.get("credit_line"): ins.append(gv["credit_line"])     # #1465: the API credit review lane (reviewing / used up / key bad / bottleneck)
     if (gv.get("ai") or {}).get("lanes") is not None and gv["ai"]["lanes"] != n: ins.append(f"AI said {gv['ai']['lanes']}")
     return f"{n} lanes | rule: {rule} | " + ", ".join(ins)
+
+def override_on(now, wr=None):
+    """#1337: True while an owner override (fast / save / lanes N) is in force; the pace target then changes nothing (the owner always wins).
+    Same expiry as override_apply: `until` passed, or `until_reset` and the week reset `wr` passed."""
+    try: ov = json.loads((RUNS / "override.json").read_text(encoding="utf-8"))
+    except Exception: return False
+    if not isinstance(ov, dict) or ov.get("mode") not in ("fast", "save", "lanes"): return False
+    return not ((ov.get("until") is not None and ov["until"] <= now) or (ov.get("until_reset") and wr is not None and wr <= now))
+
+def pace_step(gv, now):
+    """#1337: apply .runs/pace.json (written by the watchdog's pace_tick) to this decision; never raises, never sets a stop."""
+    try:
+        import pace
+        return pace.apply(gv, pace.load(RUNS), now, override_on(now, gv.get("week_reset")))
+    except Exception: return gv
+
+def credit_step(gv, plan_busy, now):
+    """#1465: the API credit review lane (#1460) in the governor decision. `plan_busy` already leaves out the run whose review is on the credit
+    (off_lane), so the plan usage, the burn fit and the lane count never see it; here only the decision line says what the lane does, and the ONE
+    line `credit lane is the bottleneck` is logged at most once an hour when the single credit lane is busy nearly all the time while other runs
+    are in flight (their reviews run on the plan). Never raises, never changes the lane count."""
+    try:
+        info = credit_lane.sample(CFG, RUNS, now)
+        bn = credit_lane.bottleneck(CFG, info, plan_busy)
+        text = credit_lane.line(info, bn)
+        if bn and not DRY and now - float(credit_lane._json(RUNS / "credit_lane.json").get("bottleneck_at", 0)) >= 3600:
+            d = credit_lane._json(RUNS / "credit_lane.json"); d["bottleneck_at"] = now; (RUNS / "credit_lane.json").write_text(json.dumps(d), encoding="utf-8")
+            log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: {text}")
+        return {**gv, "credit": info, "credit_line": text}
+    except Exception: return gv
 
 def governor_pass(remote_busy, now=None, ready=None, models=None):
     """Read .runs/usage.json, keep a sample in .runs/usage_hist.jsonl, write .runs/governor.json. Returns the governor dict; never raises."""
@@ -1164,7 +1205,8 @@ def governor_pass(remote_busy, now=None, ready=None, models=None):
     try: prev_mode = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("mode")
     except Exception: prev_mode = None
     gv = governor(usage, hist, now, prev=prev, wins=wins, stale_since=stale_since, busy=remote_busy, ready=ready)
-    if DRY: return floor_clamp(override_step(gv, now), ready)
+    gv = credit_step(gv, remote_busy, now)
+    if DRY: return floor_clamp(override_step(pace_step(gv, now), now), ready)
     try:                                             # #707: the AI step decides inside the core's bounds; any failure -> the core alone
         if not CFG.get("ai_governor", True): AI_ORDER.clear()          # #1137: switched off: the core plan alone (no step, no order)
         elif gv.get("n_hi") is not None and not gv.get("stop"):
@@ -1173,7 +1215,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None):
             gv = AG.overlay(gv, now, lambda n: AI_LABELS.get(n, []))
             AI_ORDER.clear(); AI_ORDER.update({n: k for k, n in enumerate((gv.get("ai") or {}).get("order", []))})
     except Exception: pass
-    gv = override_step(gv, now)                      # #712/#1137: the owner's mode, AFTER the AI (it cannot replace it), inside the core's bounds
+    gv = override_step(pace_step(gv, now), now)      # #1337: the daily pace target first (fewer lanes / urgent only), then #712/#1137 the owner's mode (always wins), AFTER the AI (it cannot replace it), inside the core's bounds
     gv = floor_clamp(gv, ready)                      # #1134: nothing after this changes the lane count
     try:
         RUNS.mkdir(exist_ok=True)
@@ -3036,7 +3078,7 @@ def clear_pass(n):
 
 def off_lane(n):
     """#1219: True while issue n's run holds no lane: it waits for a core slot (#277) or sits past review PASS (CI, tester, merge, resolve)."""
-    return waiting_core(n) or (FREE_AT_PASS and remote.waiting_core(n, RUNS, "post_pass"))
+    return waiting_core(n) or (FREE_AT_PASS and remote.waiting_core(n, RUNS, "post_pass")) or credit_lane.reviewing(n, CFG, RUNS, alive=pid_alive)   # #1465: a review on the API credit burns no plan usage
 
 def core_held():
     """#277: core runs now = held core slot locks + runs waiting for one."""

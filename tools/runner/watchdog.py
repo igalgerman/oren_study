@@ -852,7 +852,7 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("orch_idle_tick", orch_idle_tick)):
             step(name, fn)
 
@@ -1276,6 +1276,19 @@ def garden_tick():
 def frozen_sample_tick():
     """#1269: while frozen, one usage sample every 10 min (freeze.sample_usage); `freeze_usage_sample = false` in config.toml turns it off."""
     freeze.sample_usage(R.RUNS, time.time(), enabled=bool(R.CFG.get("freeze_usage_sample", True)))
+
+_pace = {"last": 0.0}
+def pace_tick():
+    """#1337: every minute the daily pace state (.runs/pace.json: behind / ahead / far ahead, the alert clock) from usage.json + usage_hist.jsonl; the runner's
+    governor_pass applies it. Owner push (Telegram) when the week is on course to pass its limit. Never freezes anything. Off: usage_pace_daily = 0."""
+    if time.time() - _pace["last"] < 60: return
+    _pace["last"] = time.time()
+    import pace, usage_monitor, telegram; importlib.reload(pace)
+    try: usage = json.loads((R.RUNS / "usage.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): usage = None
+    wk, reset = pace.week_of(usage)
+    now = time.time()
+    pace.tick(now, wk, reset, usage_monitor.jsonl("usage_hist.jsonl", now - 86400), R.CFG, telegram.send, runs=R.RUNS, log=log)
 
 _usage = {"last": 0.0}
 def usage_tick():
