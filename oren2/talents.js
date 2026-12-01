@@ -1643,6 +1643,9 @@ function levelMap(d){const M=window.STORYMIX,m=h('div','lmap');if(!M)return m;co
   const tap=(el,fn)=>{el.setAttribute('role','button');el.tabIndex=0;el.onclick=()=>{el.classList.remove('lwob');void el.offsetWidth;el.classList.add('lwob');fn();};el.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();el.click();}};};
   if(gl){const g=put(h('span','tgoal lgoal',`<span>🏰</span><small>${M.SCRIPT[NC-1].n}</small>`),r0++);g.setAttribute('aria-label',T.plainHe(M.SCRIPT[NC-1].n));tap(g,()=>talk(M.goalSay()));}
   if(lk){const el=put(h('div','lvl lock','🔒'),r0++);el.dataset.ch=lk;el.setAttribute('aria-label','נעול: '+T.plainHe(M.SCRIPT[lk-1].n));tap(el,()=>talk(M.lockSay(lk)));}
+  /* #1021 the weekly trip: one round node on the left of the glowing level (same row, off the road), this week's place; a tap opens the trip (trip.js) */
+  const tp=T.tripNow&&T.trip?T.tripNow():null;
+  if(tp){const el=h('div','lnode ltrip',`<span aria-hidden="true">${tp.e}</span>`);el.style.left='14%';el.style.setProperty('--r',top);el.setAttribute('aria-label','טיול השבוע: '+T.plainHe(tp.n));tap(el,()=>{sfx.pop(3);T.trip(O.showMap);});m.appendChild(el);}
   if(dk){const g=put(h('span','tgoal sdoor',`<span>🚪</span><small>${dk.n}</small>`),r0++);g.setAttribute('role','button');g.onclick=()=>{sfx.pop(2);window.SHIP.talk(dk.say);};}
   lv.slice().reverse().forEach((ch,j)=>{const cur=ch===c,el=h('div','lvl'+(cur?' cur':' done'),cur?ICON.play:SPR.star);el.setAttribute('role',cur?'img':'button');el.dataset.ch=ch;
     el.setAttribute('aria-label',T.plainHe(M.SCRIPT[ch-1].n));if(cur)el.setAttribute('aria-current','step');

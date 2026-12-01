@@ -1,0 +1,10 @@
+/* ===== the weekly trip (#1021): own art (inline SVG scenes) ===== */
+.lmap .ltrip{width:50px;height:50px;border-radius:50%;display:grid;place-items:center;box-sizing:border-box;background:#fff;border:4px solid #4fc3f7;box-shadow:0 4px 0 rgba(0,0,0,.2);font-size:26px;line-height:1;cursor:pointer;z-index:1}
+.lmap .ltrip:active{transform:translate(-50%,-50%) scale(.92)}.lmap .ltrip:focus-visible{outline:4px solid #ff9f1c;outline-offset:3px}
+.tr-card{display:flex;flex-direction:column;align-items:center;gap:8px;width:min(560px,100%);margin:0 auto}
+.tr-scene{width:100%}.tr-svg{width:min(460px,86vw);max-height:36vh;border-radius:20px;display:block;margin:0 auto}
+.tr-name{font-size:34px;font-weight:900;color:#1a0b3d}
+.tr-emoji{font-size:min(22vh,120px);line-height:1.1}
+.tr-art{font-size:min(14vh,72px);line-height:1.1;text-align:center}
+.tr-next{margin:10px auto 0;display:flex}
+@media (max-width:480px){.tr-name{font-size:28px}}

@@ -261,13 +261,14 @@ def side_of(labels):
     l = set(labels or ())
     return "game" if "infra" not in l and ({"core", "game"} & l) else "infra"
 
-def split_order(ready, active=(), share=None):
+def split_order(ready, active=(), share=None, lanes=None):
     """#1228: queue_key order, then express/P0 first (not counted), then the rest taken so normal lanes run about `share` % game, the rest infra.
     Soft: each pick goes to the side below its share (counting the running lanes); an empty side gives its slot to the other.
-    Inside a side the queue_key order is unchanged. share None = config game_share; queue_split = false or share outside 1..99 = today's order."""
+    Inside a side the queue_key order is unchanged. share None = config game_share; queue_split = false or share outside 1..99 = today's order.
+    #1531: lanes < 2 = today's order too: with one lane both sides count 0 at every pick, the tie went to game and a P3 game issue passed a P1 infra one."""
     share = GAME_SHARE if share is None else share
     out = sorted(ready, key=queue_key)
-    if not QUEUE_SPLIT or not 0 < share < 100:
+    if not QUEUE_SPLIT or not 0 < share < 100 or (lanes is not None and lanes < 2):
         return out
     first = [i for i in out if "express" in i["labels"] or priority_of(i["labels"]) == 0]
     rest = [i for i in out if i not in first]
@@ -317,7 +318,7 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     ready = ready_issues(issues, open_nums)
     chosen = []
     if hold: ready = [i for i in ready if not hold(i["labels"])]
-    for i in split_order(ready, active):   # #437: express, P0, tier, bug, P1..P3, oldest; #1228: then about half game, half infra
+    for i in split_order(ready, active, lanes=max_parallel):   # #437: express, P0, tier, bug, P1..P3, oldest; #1228: then about half game, half infra
         if glass_ok(i["labels"], glass) and exp_free > 0:
             exp_free -= 1; chosen.append(i); continue
         if slots <= 0:
@@ -678,18 +679,30 @@ def resolve_prompt(n, files, br=None):
             f"and `git push {REMOTE} {push_ref(n, br)}`. Never force-push, never rewrite {BRANCH}, never push to {BRANCH}. "
             "The very last line of your final message must be `RESULT: DONE` or `RESULT: STUCK <why>`.")
 
-def remote_resolve_prompt(n, files, br=None, ci=False):
-    """#289: the resolve (or red-CI fix) worker as a CLOUD session on the PR branch: no PC worktree, it reports on the issue."""
+def remote_resolve_prompt(n, files, br=None, ci=False, repo=None):
+    """#289: the resolve (or red-CI fix) worker as a CLOUD session on the PR branch: no PC worktree, it reports on the issue.
+    #1376: repo = the repo of the PR when it is not INFRA (GAME): the session starts in that repo's checkout, fetches and pushes there (the
+    rebuild of oren2/index.html runs in that tree), and still reports on the INFRA issue."""
     br = br or f"lane/{n}"
-    what = (f"the CI check(s) {', '.join(files) or '(see the PR)'} failed on {br} even after one rerun: use `gh run list --branch {br}` and "
-            "`gh run view <id> --log-failed` and fix the real cause" if ci else
+    game = bool(repo) and repo != REPO
+    rflag = f" --repo {repo}" if game else ""
+    what = (f"the CI check(s) {', '.join(files) or '(see the PR)'} failed on {br} even after one rerun: use `gh run list{rflag} --branch {br}` and "
+            f"`gh run view{rflag} <id> --log-failed` and fix the real cause" if ci else
             f"{br} conflicts with {BRANCH}" + (f" (files: {', '.join(files)})" if files else "") +
             f": run `git merge -X renormalize {REMOTE}/{BRANCH}`, resolve the conflicts keeping BOTH sides' intent, run `python3 build_talents.py` (in oren2/)")
-    return (f"You are an unattended resolve worker for GitHub issue #{n} in repo {REPO}. Read CLAUDE.md and FLOW.md. "
+    where = (f"for GitHub issue #{n} of {REPO}; the PR is in the game repo, in repo {repo}, and you start in its checkout (the game tree oren2/ is at its root)"
+             if game else f"for GitHub issue #{n} in repo {REPO}")
+    return (f"You are an unattended resolve worker {where}. Read CLAUDE.md and FLOW.md. "
             f"`git fetch {REMOTE} {br} {BRANCH} && git checkout {br}` (the PR's branch). Then {what}. " + REBUILD + "Run the tests you touched, commit "
             f"(after `python3 build_talents.py` in oren2/, WITH the rebuilt oren2/index.html and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503)) and `git push {REMOTE} {br}` (no new PR). Never force-push, never rewrite {BRANCH}, never push to {BRANCH}. "
             "You have no terminal the owner can see: report ONLY through an issue comment, that line on its own line. "
             f"LAST STEP (mandatory): `gh issue comment {n} --repo {REPO} --body \"RESULT: DONE <PR url>\"` (or `RESULT: STUCK <why>`).")
+
+def resolve_cwd(repo):
+    """#1376: the checkout a cloud resolve session starts in: the repo of the PR (GAME -> `game_checkout`, else `main_checkout`).
+    -> (cwd, error): error is ONE line when the GAME checkout is missing; the caller does not start then."""
+    cwd, _, err = remote.checkout_for(repo or REPO)
+    return cwd, err
 
 LOCAL_LANES = int(CFG.get("local_lanes", 1))
 REMOTE_LANES = int(CFG.get("remote_lanes", 0))
@@ -2693,9 +2706,10 @@ def lane_stopped(n):
     """#289: the watchdog asked the poller to end this lane (the #364 safety net on a virtual run-<n>)."""
     import lanes; return lanes.stopped(RUNS, n)
 
-def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=None):
-    """#289: one cloud session for a step of a cloud lane (resolve / red CI fix); waits for its RESULT line on the issue. -> marker line."""
-    s = start(n, text, CFG.get("main_checkout", "."))
+def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=None, cwd=None):
+    """#289: one cloud session for a step of a cloud lane (resolve / red CI fix); waits for its RESULT line on the issue. -> marker line.
+    cwd (#1376): the checkout it starts in (a GAME PR: the GAME checkout); default the INFRA main checkout."""
+    s = start(n, text, cwd or CFG.get("main_checkout", "."))
     if not s.get("ok"): return f"RESULT: STUCK cloud start failed: {s.get('error', '?')}"
     st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended)
     if st["state"] == "ended": raise Ended("cloud resolve")
@@ -3029,13 +3043,26 @@ def update_lane(wt, br, log):
     if rc == 5: out = gitid.alarm(out, RUNS, tell_all) or "push failed"   # #889: GH007 -> its own reason + one alarm per hour
     return rc, out, new
 
+def mech_root():
+    """#1376: the checkout a PR's mechanical update runs in: the GAME checkout (`game_checkout`) for a GAME PR (its branch and its main are
+    there, not in the INFRA checkout), else the INFRA checkout. -> (path, error); error = one line when the GAME checkout is missing."""
+    if repos.GAME and cur_repo() == repos.GAME:
+        cwd, _, err = remote.checkout_for(repos.GAME)
+        return (cwd, err) if not err else (None, err)
+    return ROOT, ""
+
 def mech_update(pr, br, log=None):
     """#840: before a review and before a merge: a PR behind main or with a stale build gets main merged in + a rebuild, in a temp worktree (no model).
-    One runner.log line and one PR comment per push. -> (rc, text, new_sha) like update_lane; rc 2 (a conflict in another file) is left to the resolver."""
+    One runner.log line and one PR comment per push. -> (rc, text, new_sha) like update_lane; rc 2 (a conflict in another file) is left to the resolver.
+    #1376: for a GAME PR the worktree is made from the GAME checkout, so the rebuild (oren2/build_talents.py) runs inside the GAME tree."""
+    root, err = mech_root()
+    if not root:
+        log_to(log, f"[runner] #1376 #{pr}: {err}; no mechanical update")
+        return 0, err, ""
     tmp = Path(tempfile.mkdtemp(prefix=f"mech-{pr}-"))
     try:
-        run(["git", "fetch", "-q", REMOTE, br], cwd=ROOT, log=log)
-        if run(["git", "worktree", "add", "-q", "--detach", str(tmp / "wt"), f"{REMOTE}/{br}"], cwd=ROOT, log=log)[0]:
+        run(["git", "fetch", "-q", REMOTE, br], cwd=root, log=log)
+        if run(["git", "worktree", "add", "-q", "--detach", str(tmp / "wt"), f"{REMOTE}/{br}"], cwd=root, log=log)[0]:
             return 0, "no worktree", ""
         rc, out, new = update_lane(str(tmp / "wt"), br, log)
         line = f"#{pr}: " + ("merged main + rebuilt, pushed " + new[:7] if new else "conflict in another file, to the resolver" if rc == 2 else "up to date" if not rc else f"failed ({rc}): {out.splitlines()[0][:120] if out else ''}")
@@ -3043,7 +3070,7 @@ def mech_update(pr, br, log=None):
         if new: gh("pr", "comment", str(pr), "--body", "Runner: merged main + rebuilt (no model, #840).", log=log)
         return rc, out, new
     finally:
-        run(["git", "worktree", "remove", "--force", str(tmp / "wt")], cwd=ROOT)
+        run(["git", "worktree", "remove", "--force", str(tmp / "wt")], cwd=root)
         shutil.rmtree(tmp, ignore_errors=True)
 
 def ci_integrate(n, wt, log, over=None, sha=""):
@@ -3512,8 +3539,11 @@ def process_locked(issue, where="local"):
             stat(n, lane, "resolve", **me, where=where)
             if where == "remote":                        # #289: a cloud lane resolves in the cloud too (never a local worker)
                 since = utc()
-                r_ = remote_task(n, remote_resolve_prompt(n, files, branch_of(n), ci=kind["ci"]), with_effort(remote.start, resolver(rounds[0])[1], resolver(rounds[0])[0]),
-                                 lambda: fresh_remote().status(n, since=since), poll_sleep, time.time, 3 * 3600, 60, ended=over)
+                _, br_, prrepo = remote.pr_where(n, run=run)          # #1376: a GAME PR is resolved in its own repo and checkout
+                rcwd, rerr = resolve_cwd(prrepo if prrepo != REPO else "")
+                if rerr: return False
+                r_ = remote_task(n, remote_resolve_prompt(n, files, br_ or branch_of(n), ci=kind["ci"], repo=prrepo), with_effort(remote.start, resolver(rounds[0])[1], resolver(rounds[0])[0]),
+                                 lambda: fresh_remote().status(n, since=since), poll_sleep, time.time, 3 * 3600, 60, ended=over, cwd=rcwd)
                 return r_.startswith("RESULT: DONE")
             o, r_ = agent(f"issue-{n}-resolve{rounds[0]}", ci_fix_prompt(n, files, branch_of(n)) if kind["ci"] else resolve_prompt(n, files, branch_of(n)), wt, WORKER_TOOLS, d / f"resolve{rounds[0]}.log", "RESULT:", n, "worker", resolver(rounds[0])[0], over=over, effort=resolver(rounds[0])[1])
             return r_.startswith("RESULT: DONE")
@@ -3618,10 +3648,12 @@ def close_windows(n):
 def resolve_pr(n, k):
     """#262 by hand (`runner.py <n> --resolve-pr --round=<k>`): issue n's open PR conflicts with main. #289: one resolve round as a
     CLOUD session on the PR branch (never a local worker; the watchdog itself uses watchdog.resolve_start). -> a line for runner.log."""
-    pr, br = remote.pr_for(n, run=run)
+    pr, br, prrepo = remote.pr_where(n, run=run)                  # #1376: the PR may be in GAME
     if not pr: return "STUCK no open PR"
+    rcwd, rerr = resolve_cwd(prrepo if prrepo != REPO else "")
+    if rerr: return f"STUCK {rerr}"
     stat(n, "", "resolve", by="watchdog", round=k, where="remote")
-    s = remote.launch(n, remote_resolve_prompt(n, [], br), CFG.get("main_checkout", "."), name=f"resolve-{n}")
+    s = remote.launch(n, remote_resolve_prompt(n, [], br, repo=prrepo), rcwd, name=f"resolve-{n}")
     return f"cloud resolve session started for PR #{pr} ({br})" if s.get("ok") else f"STUCK cloud start failed: {s.get('error', '?')}"
 
 # ---------- main ----------
