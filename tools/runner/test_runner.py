@@ -1193,17 +1193,17 @@ for _f in ("usage.json", "governor.json", "stats.jsonl", "usage_hist.jsonl"): (r
 # #1134: the last step of the governor: ready work -> never under the floor (1 by day, #1260), also after the owner override and the AI overlay; a stop stays a stop
 assert r.GOV["floor"] == 1
 assert r.floor_clamp({"lanes": 0, "stop": False, "why": "w"}, 63) == {"lanes": 1, "stop": False, "rule": "floor 1 (ready work)", "why": "floor 1 (ready work): 0 -> 1 lanes; w"}
-# #1260: floor 1 by day; 0 between 23:00 and 07:00 Israel only when over the weekly budget (need <= 0); not with budget left; switch: night_zero
+# #1516: the floor is 1 day AND night (the night floor 0 of #1260 is gone), over the week budget too
 _day, _night = 1800000000, 1795901332.38       # 10:00 and 23:28 Israel
-assert r.floor_now(r.GOV, -1, _day) == 1 and r.floor_now(r.GOV, -1, _night) == 0 and r.floor_now(r.GOV, 0, _night) == 0
+assert r.floor_now(r.GOV, -1, _day) == 1 and r.floor_now(r.GOV, -1, _night) == 1 and r.floor_now(r.GOV, 0, _night) == 1
 assert r.floor_now(r.GOV, 2, _night) == 1 and r.floor_now(r.GOV, None, _night) == 1 and r.floor_now(r.GOV, -1) == 1
-assert r.floor_now({**r.GOV, "night_zero": False}, -1, _night) == 1
-for _h, _z in ((22, 1), (23, 0), (0, 0), (6, 0), (7, 1)):
-    assert r.floor_now(r.GOV, -1, 1800000000 + (_h - 10) * 3600) == _z, _h
-assert r.floor_clamp({"lanes": 0, "stop": False, "why": "w", "need": -1, "now": _night}, 63)["lanes"] == 0      # night, over budget: may be 0
+for _h in (22, 23, 0, 6, 7):
+    assert r.floor_now(r.GOV, -1, 1800000000 + (_h - 10) * 3600) == 1, _h
+assert r.floor_clamp({"lanes": 0, "stop": False, "why": "w", "need": -1, "now": _night}, 63)["lanes"] == 1      # night, over budget: still 1
 assert r.floor_clamp({"lanes": 0, "stop": False, "why": "w", "need": -1, "now": _day}, 63)["lanes"] == 1        # day: 1
 assert r.floor_clamp({"lanes": 0, "stop": False, "why": "w", "need": 3, "now": _night}, 63)["lanes"] == 1       # night with budget left: 1
-_gn = r.governor(_ux(93, 80), [], _night, _G, busy=3, ready=9); assert _gn["need"] < 0 and _gn["lanes"] == 0 and not _gn["stop"], _gn
+_pb = {"lanes": 0, "stop": False, "why": "w", "pace_brake": True}; assert r.floor_clamp(_pb, 63) == _pb           # the pace brake is the one 0 the floor keeps
+_gn = r.governor(_ux(93, 80), [], _night, _G, busy=3, ready=9); assert _gn["need"] < 0 and _gn["lanes"] == 1 and not _gn["stop"], _gn
 _gd = r.governor(_ux(93, 80), [], _day, _G, busy=3, ready=9); assert _gd["lanes"] == 1, _gd
 for _lanes, _stop, _ready in ((5, False, 63), (0, True, 63), (0, False, 0), (0, False, None)):
     _in = {"lanes": _lanes, "stop": _stop, "why": "w"}; assert r.floor_clamp(_in, _ready) == _in, (_lanes, _stop, _ready)
@@ -1230,13 +1230,13 @@ _rnow = 1795901332.38
 _ru = {"five_h_pct": 11, "five_h_reset": "2026-11-29T00:30:00.000Z", "week_pct": 9, "week_reset": "2026-12-05T15:00:00.000Z",
        "buckets": [{"kind": "five_hour", "pct": 11, "reset": "2026-11-29T00:30:00.000Z"}, {"kind": "seven_day", "pct": 9, "reset": "2026-12-05T15:00:00.000Z"}],
        "at": "2026-11-28T21:28:00.000Z"}
-_rn = r.governor(_ru, _rp[:-1], _rnow, prev=0, busy=1, ready=95)      # #1260: that very night (23:28 Israel, over the week budget): 0 lanes is allowed again
-assert _rn["n_lo"] == 0 and _rn["lanes"] == 0 and not _rn["stop"] and _rn["rule"].startswith("night floor 0"), _rn
-_rg = r.governor(_ru, _rp[:-1], _rnow, {"night_zero": False}, prev=0, busy=1, ready=95)     # the switch off: the day floor 1 at night too
+_rn = r.governor(_ru, _rp[:-1], _rnow, prev=0, busy=1, ready=95)      # #1516: that very night (23:28 Israel, over the week budget): the floor is 1, no night 0
+assert _rn["n_lo"] == 1 and _rn["lanes"] == 1 and not _rn["stop"], _rn
+_rg = r.governor(_ru, _rp[:-1], _rnow, prev=0, busy=1, ready=95)     # the switch off: the day floor 1 at night too
 assert _rg["fit"] and 1.3 < _rg["b0"] < 1.55 and _rg["need"] < 0, _rg            # #1256: the base burn = the measured history (week 1% -> 9% in 5.6 h = 1.42%/h; the old dt^2 weighting said ~0.8), above the week budget
 assert _rg["n_lo"] == 1 and _rg["lanes"] == 1 and not _rg["stop"], _rg           # the core itself: floor 1 while work is ready (was n_lo 0 -> 0 lanes)
 assert "need 0.0%/h" not in _rg["why"] and "base burn" in _rg["why"], _rg["why"]   # a negative need is said as what it is
-assert r.governor(_ru, _rp[:-1], _rnow, prev=0, busy=1, ready=95, g={"night_zero": False},
+assert r.governor(_ru, _rp[:-1], _rnow, prev=0, busy=1, ready=95,
                   wins=[{"done": True, "eff": 2.0, "lanes": 1}, {"done": True, "eff": 1.0, "lanes": 3}])["lanes"] == 1   # the efficiency hold never goes under the floor
 _ra, _ = _AG.apply_ai(_rg, {"lanes": 0, "mode": "hold", "at": _rnow - 60, "raise": [{"issue": 7, "model": "opus"}]}, _rnow)
 assert _ra["lanes"] == 1, _ra                                                      # the AI's 0 is refused: N_lo is 1
@@ -2534,3 +2534,10 @@ _st1491 = {"lanes": 0, "stop": True, "rule": "5h stop", "reset": _n1491 + 3600, 
 assert r.gov_hold(_st1491, _n1491) == {"rule": "5h stop", "resume": "02:43"}, r.gov_hold(_st1491, _n1491)
 assert r.gov_hold(_st1491, _n1491 + 7200) == {"rule": "5h stop", "resume": ""}                     # the reset is over: no stop time, only the rule
 print("ok #1491 night pause")
+
+# #1516: pace brake held / alarm hold text
+_n16 = 1800000000
+_pg = {"lanes": 0, "stop": False, "rule": "pace brake", "pace_brake": True, "pace": {"brake_until": _n16 + 1800}, "at": _n16}
+assert r.pace_brake_held(_pg, _n16) and not r.pace_brake_held(_pg, _n16 + 1801) and not r.pace_brake_held({**_pg, "lanes": 1}, _n16) and not r.pace_brake_held({**_pg, "stop": True}, _n16)
+_h16 = r.gov_hold(_pg, _n16); assert _h16["rule"] == "pace brake" and _h16["resume"] == __import__("israel_time").fmt(_n16 + 1800)[-5:], _h16
+print("ok #1516 pace brake hold")

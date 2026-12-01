@@ -213,7 +213,7 @@ def check_lanes(ts):
     last = last_pass_start()
     again = bool(last and list(last.get("key") or []) == list(key))   # #842: same ready issues as the last start = that pass started nothing
     if again and not BO.due("run-pass", now): return
-    (BO.failed if pass_failed(again, R.night_zero_held(_gov_file(), now)) else BO.ok)("run-pass", now, tell)   # a new ready issue resets the wait; #1491: a pass held at 0 lanes is no failure
+    (BO.failed if pass_failed(again, R.night_zero_held(_gov_file(), now) or R.pace_brake_held(_gov_file(), now)) else BO.ok)("run-pass", now, tell)   # a new ready issue resets the wait; #1491: a pass held at 0 lanes is no failure
     note_pass_start(key, now)
     orch = R.hc_json("get", "orchestrator", "--json").get("address", "")
     name = f"run-pass-{int(time.time()) % 100000}"

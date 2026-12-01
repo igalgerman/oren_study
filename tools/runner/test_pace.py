@@ -86,9 +86,21 @@ assert notes.note("OWNER answered", lambda t: out.append(t) or 0, now=NOW, path=
 (Path(RUNS) / "pace.json").unlink()
 
 # --- far ahead: no new normal work; P0, express and main-red work still start; it is not a stop
-F = {"level": "far", "diff": 11, "target": 49, "far": 7, "at": NOW}
-f1 = P.apply(G, F, NOW); assert f1["lanes"] == G["lanes"] and f1["pace_far"] and not f1["stop"] and f1["rule"] == "pace far", f1
-assert P.apply({**G, "lanes": 0}, F, NOW)["lanes"] == 0
+# #1516: far ahead = the BRAKE (0 lanes, at most 1 h), then 1 lane for a check; the old "only urgent work" hold (pace_far) is no longer set by apply()
+F = {"level": "far", "diff": 11, "target": 49, "far": 7, "at": NOW, "brake_since": NOW - 600, "brake_until": NOW - 600 + P.BRAKE_S}
+fb = P.apply(G, F, NOW); assert fb["lanes"] == 0 and fb["pace_brake"] and not fb["stop"] and fb["rule"] == "pace brake" and "until" in fb["why"], fb
+assert fb["pace"]["brake_until"] == F["brake_until"] and P.until_text(F["brake_until"]) in fb["why"]
+assert r.floor_clamp(fb, 20) == fb                                                           # the floor does not lift the brake
+_T = F["brake_until"]; fc = P.apply(G, {**F, "at": _T}, _T); assert fc["lanes"] == 1 and not fc.get("pace_brake") and not fc["stop"], fc   # the hour is over: back to 1 lane
+assert P.apply({**G, "lanes": 0}, {**F, "at": _T}, _T)["lanes"] == 0
+f1 = {**G, "pace_far": True}       # the runner's urgent-only hold still exists for a governor value that carries the flag
+# the brake clock (evaluate): 1 h of brake, 15 min check, then a new brake while still far; ends when no longer far
+e0 = ev(60); assert e0["brake_until"] == e0["at"] + P.BRAKE_S and e0["brake_since"] == e0["at"]
+pv0 = {**e0, "week_reset": RESET}
+e1 = P.evaluate(60, RESET, [], NOW + 1800, 14, 7, 100, pv0); assert e1["brake_since"] == e0["brake_since"], "same brake inside the hour"
+e2 = P.evaluate(60, RESET, [], e0["brake_since"] + P.BRAKE_S + 60, 14, 7, 100, pv0); assert e2["brake_since"] == e0["brake_since"] and e2["brake_until"] < e2["at"]   # check window
+e3 = P.evaluate(60, RESET, [], e0["brake_since"] + P.BRAKE_S + P.CHECK_S, 14, 7, 100, pv0); assert e3["brake_since"] == e3["at"], "check over, still far: brake again (it may pause again)"
+e4 = P.evaluate(50, RESET, [], NOW + 1800, 14, 7, 100, pv0); assert e4["level"] != "far" and "brake_until" not in e4      # no longer far: brake gone
 # slots, not only the filter: a normal run in flight + a ready P0 / main-red under far ahead -> the urgent one starts now (no wait for a free lane),
 # and older normal ready work takes no slot ahead of it
 ACC = "## Acceptance\n- [ ] x\n"
@@ -117,25 +129,28 @@ now_t = time.time()
 (Path(RUNS) / "governor.json").write_text(json.dumps({"lanes": 6, "stop": False, "at": now_t}))
 put(base); n_behind = r.governor_pass(0, now=now_t, ready=20)["lanes"]
 put({**base, "level": "ahead", "diff": 5.6}); g_ahead = r.governor_pass(0, now=now_t, ready=20)
-put({**base, "level": "far", "diff": 12}); g_far = r.governor_pass(0, now=now_t, ready=20)
+put({**base, "level": "far", "diff": 12, "brake_until": now_t + 1800}); g_far = r.governor_pass(0, now=now_t, ready=20)
 put(base); g_back = r.governor_pass(0, now=now_t, ready=20)
 assert n_behind >= 4, n_behind                                                              # plenty of budget, 20 ready: several lanes
 assert g_ahead["lanes"] < n_behind and g_ahead["lanes"] >= 1 and g_ahead["rule"] == "pace ahead" and not g_ahead["stop"], (n_behind, g_ahead)
-assert g_far["lanes"] == n_behind and g_far["pace_far"] and not g_far["stop"], g_far
-assert g_back["lanes"] == n_behind and not g_back.get("pace_far") and "pace" not in g_back, (g_back, n_behind)    # back behind: lanes rise again, no manual step
+assert g_far["lanes"] == 0 and g_far["pace_brake"] and not g_far["stop"] and g_far["rule"] == "pace brake", g_far     # #1516 the brake survives the floor clamp
+assert r.gov_hold({**g_far, "at": now_t}, now_t)["rule"] == "pace brake" and r.gov_hold({**g_far, "at": now_t}, now_t)["resume"], "the alarm names the brake and its end"
+put({**base, "level": "far", "diff": 12, "brake_until": now_t - 1}); g_chk = r.governor_pass(0, now=now_t, ready=20)
+assert g_chk["lanes"] == 1 and not g_chk.get("pace_brake") and not g_chk["stop"], g_chk                       # after the hour: 1 lane
+assert g_back["lanes"] == n_behind and not g_back.get("pace_brake") and "pace" not in g_back, (g_back, n_behind)    # back behind: lanes rise again, no manual step
 
 # --- the owner's override beats the pace target
-put({**base, "level": "far", "diff": 12})
+put({**base, "level": "far", "diff": 12, "brake_until": now_t + 1800})
 (Path(RUNS) / "override.json").write_text(json.dumps(r.override_make("4", now_t)))
 assert r.override_on(now_t) and not r.override_on(now_t + 4 * H)
 (Path(RUNS) / "override.json").write_text(json.dumps(r.override_make("fast", now_t, until_reset=True)))
 assert r.override_on(now_t, now_t + H) and not r.override_on(now_t + 2 * H, now_t + H)        # until_reset: ends at the week reset, same as override_apply
 (Path(RUNS) / "override.json").write_text(json.dumps(r.override_make("4", now_t)))
 g_ov = r.governor_pass(0, now=now_t, ready=20)
-assert not g_ov.get("pace_far") and "pace" not in g_ov and g_ov["lanes"] == min(4, int(g_ov["n_hi"])), g_ov           # override lanes 4, the pace did not cut them
+assert not g_ov.get("pace_brake") and "pace" not in g_ov and g_ov["lanes"] == min(4, int(g_ov["n_hi"])), g_ov           # override lanes 4, the pace did not cut them
 (Path(RUNS) / "override.json").write_text(json.dumps(r.override_make("normal", now_t)))
 assert not r.override_on(now_t)                                                             # 'normal' = no owner mode: the pace applies again
-assert r.governor_pass(0, now=now_t, ready=20).get("pace_far")
+assert r.governor_pass(0, now=now_t, ready=20).get("pace_brake")
 (Path(RUNS) / "override.json").unlink()
 
 # --- the governor never freezes the runner by itself: no stop from the pace, no frozen flag, no freeze.json
