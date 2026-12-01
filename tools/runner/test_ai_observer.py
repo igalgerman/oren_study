@@ -45,6 +45,12 @@ assert A.fresh([b], sent, 1000 + 3600)[0] == []                         # same i
 assert A.fresh(["OBSERVER: #142 ready-for-human but still Blocked by #140 -> x"], sent, 1000 + 60)[0] != []   # other issue
 assert A.fresh([a], sent, 1000 + 6 * 3600 + 1)[0] == [a]                 # after 6 h: again
 assert A.fresh([a, a], {}, 0)[0] == [a]                                  # twice in one run: once
+# #1454: the same item reworded (different words, different second #n) is the same finding; no #n: the text start decides
+c = "OBSERVER: PR #145 has been green for hours and nobody reviews it, see #140 -> orchestrator: review it"
+assert A.fresh([c], A.fresh(["OBSERVER: #145 is PASS but not merging -> orchestrator: merge it"], {}, 1000)[1], 1000 + 60)[0] == []
+assert A.key("OBSERVER: #145 a -> x") == A.key("OBSERVER: totally different words about #145 -> y") != A.key("OBSERVER: #146 a -> x")
+n1, s1 = A.fresh(["OBSERVER: lock held long -> orchestrator"], {}, 1000)
+assert A.fresh(["OBSERVER: lock held long -> orchestrator, again"], s1, 1100)[0] == [] and A.fresh(["OBSERVER: runner log red -> x"], s1, 1100)[0] != []
 print("ok repeat filter")
 
 # ---- one run: command line, .last file, tell only new, owner finding -> #193 when it exists ----

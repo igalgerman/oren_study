@@ -45,9 +45,23 @@ def push(role, text, gh, repo, base, runs, now=None):
                  "-f", "content=" + base64.b64encode(text.encode("utf-8")).decode(), "-f", f"branch={STATE_BRANCH}", *args)
     return (rc == 0), ("pushed" if rc == 0 else "push failed")
 
-def save(role, d):
-    """d: runs, gh, repo, base, max_lines, scrub (module with require/scrub). -> (rc, line). rc 2 = refused. A failed push keeps the live file."""
+def piped_text(stream=None):
+    """#1488: text piped to `save` on stdin ('' for a terminal, no stdin or nothing waiting). Read only when data is ready, so an open stdin that never closes cannot hang the call."""
+    stream = sys.stdin if stream is None else stream
+    try:
+        if stream is None or stream.isatty(): return ""
+        try:
+            import select
+            if not select.select([stream], [], [], 0.2)[0]: return ""
+        except (ImportError, OSError, ValueError, TypeError): pass         # StringIO / Windows: read directly
+        return stream.read() or ""
+    except (OSError, ValueError): return ""
+
+def save(role, d, piped=""):
+    """d: runs, gh, repo, base, max_lines, scrub (module with require/scrub). -> (rc, line). rc 2 = refused. A failed push keeps the live file.
+    piped = text that was piped to the command (#1488): save pushes only the live file, so piped text is refused, never dropped."""
     runs = d["runs"]; p = live_path(role, runs)
+    if (piped or "").strip(): return 2, f"handoff save refused: text was piped to save, which only pushes the live file; write it to {p} first, then run save again (#1488)"
     try: text = p.read_text(encoding="utf-8")
     except OSError: return 2, f"handoff save refused: no live file {p.name}"
     if len(text.splitlines()) > d["max_lines"]:
@@ -406,6 +420,6 @@ def main(argv):
     if len(argv) != 2 or argv[0] not in ("save", "show"): print("usage: handoff.py save|show <role>"); return 2
     d = _deps()
     if argv[0] == "show": print(show(argv[1], d)); return 0
-    rc, line = save(argv[1], d); print(line); return rc
+    rc, line = save(argv[1], d, piped_text()); print(line); return rc
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

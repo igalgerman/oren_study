@@ -50,6 +50,15 @@ with tempfile.TemporaryDirectory() as t:
     live(t, "inbox", "x\n" * 5); assert H.save("inbox", deps(t, max_lines=3))[0] == 2
     live(t, "inbox", "see playlog numbers\n"); r = H.save("inbox", deps(t)); assert r[0] == 2 and "play data" in r[1]
     assert H.save("executor", deps(t))[0] == 2
+    # #1488: text piped to save is never dropped silently: refused (rc 2, names the live file), nothing pushed; no piped text = as before
+    live(t, "inbox", "## Now\nok\n"); gh = GH(); r = H.save("inbox", deps(t, gh), piped="new notes\n")
+    assert r[0] == 2 and "piped" in r[1] and "inbox-state.md" in r[1] and "pushed" not in r[1] and not gh.calls, r
+    assert H.save("inbox", deps(t), piped="  \n")[0] == 0 and H.save("inbox", deps(t), piped="")[0] == 0
+    import io
+    assert H.piped_text(io.StringIO("abc")) == "abc" and H.piped_text(None) == ""
+    class _Tty(io.StringIO):
+        def isatty(self): return True
+    assert H.piped_text(_Tty("typed")) == ""                                    # a terminal is never read (it would wait)
     # a failed push keeps the live file and logs; the next save retries
     live(t, "inbox", "## Now\nok\n"); r = H.save("inbox", deps(t, GH(fail_put=True)))
     assert r[0] == 1 and H.live_path("inbox", Path(t) / "runs").exists() and "push failed" in (Path(t) / "runs" / "handoff.log").read_text()
