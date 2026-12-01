@@ -35,12 +35,14 @@ DL.beat=()=>{const par=document.querySelector('#sPar');if(par&&!par.hidden)retur
 const lvOf=id=>{const k=((O.save.lrn||{}).k||{})['a:'+id];return k&&k.n?k.l|0:0;};
 function begin(id){if(O.isParentPlay)return;if(O.hereBegin)O.hereBegin(id);/* #44 the place the kid is in */if(cur&&!cur.end)end(cur.brk?'b':'q');cur={id,t:Date.now(),d:day(),ok:0,n:0,help:0,ra:0,lv:lvOf(id)};now();O.emit('dlBegin',id);}
 function end(o,st){const c=cur;if(!c||c.end)return;c.end=1;evEnd(c.id,o,c.t);if(o!=='c'&&o!=='p'&&o!=='k'&&!c.n&&Date.now()-c.t<15000)o='x';   /* opened and closed at once: 'x' — kept for the kid's "again" list, not shown to the parent */
-  const x=Object.assign({},c.x||{});if(c.lv&&x.lv==null)x.lv=c.lv;if(c.ra)x.ra=c.ra;{const sc=Math.round((Date.now()-c.t)/1000);if(sc>=30)x.sc=Math.min(sc,7200);}/* #660 seconds in the mission */if(o==='c'){const g=lgOf(c.id,x);if(g)x.lg=g;}
+  const x=Object.assign({},c.x||{});if(c.lv&&x.lv==null)x.lv=c.lv;if(c.ra)x.ra=c.ra;{const sc=Math.round((Date.now()-c.t-(c.hid||0)-(c.h0?Date.now()-c.h0:0))/1000);/* #1528 not the time the tab was hidden */if(sc>=30)x.sc=Math.min(sc,7200);}/* #660 seconds in the mission */if(o==='c'){const g=lgOf(c.id,x);if(g)x.lg=g;}
   add(c.d,[minOf(c.t),c.id,st|0,c.ok,c.n,c.help,o].concat(Object.keys(x).length?[x]:[]));now();cur=null;O.persist();}
 /* #414 a finished mission keeps what he learned (parent text): a story's own goal, else the mission's goal (goals.js) */
 /* #730 play log: how a mission ended, once per line: mdone (finished) · mskip (the kid skipped it, #616/#647) · mleft (he went back early, also opened and closed at once); m = mission id, sec = seconds. Break/parent skip/path step are not events. Kinds are a-z only (the log server's rule). */
 function evEnd(id,o,t){const k=o==='c'?'mdone':o==='k'?'mskip':o==='q'||o==='x'?'mleft':'';if(k&&O.track)O.track(k,{m:id,sec:Math.round((Date.now()-t)/1000)});}
 function lgOf(id,x){const G=window.GOALS;return (x&&x.g)||(G?G.plain(id):'');}
+/* #1528 x.sc counts only the time the tab was visible: an idle hidden tab does not add minutes */
+document.addEventListener('visibilitychange',()=>{const c=cur;if(!c||c.end)return;if(document.visibilityState==='hidden'){if(!c.h0)c.h0=Date.now();}else if(c.h0){c.hid=(c.hid||0)+Date.now()-c.h0;c.h0=0;}});
 DL.begin=begin;DL.end=end;DL.cur=()=>cur;
 /* a story adds its details to its line (#355): x = {t: title, g: goal, lv: story level, r: 'a' read alone · 'l' listened}; the object is filled in while he plays */
 DL.note=(id,x)=>{if(O.isParentPlay)return;if(!cur||cur.end||cur.id!==id||cur.x)begin(id);if(cur.x&&cur.x.sk&&x)x.sk=cur.x.sk;cur.x=x;};

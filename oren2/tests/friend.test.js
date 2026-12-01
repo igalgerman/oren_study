@@ -34,7 +34,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const V = t => p.evaluate(t => (window.__fullSpell ? window.__fullSpell(t) : t).replace(/[\u0591-\u05C7]/g, ''), t);   // how a line sounds in the voice log
   const has = async (s, t) => { const v = await V(t); return s.some(x => x.replace(/[\u0591-\u05C7]/g, '').includes(v)); };
   let claimed = false;   /* #767 the friend claims the screen's auto-read at once, so a slow machine cannot say the question before him and again after */
-  let s = await said(() => p.evaluate(() => { window.__claim = false; let v = window.__autoSaid; Object.defineProperty(window, '__autoSaid', { configurable: true, get: () => v, set: x => { if (x > Date.now() + 1000) window.__claim = true; v = x; } }); window.TAL_step(1); }), 900);
+  let s = await said(() => p.evaluate(() => { window.__claim = false; const iv = setInterval(() => { if ((window.__autoSaid || 0) > Date.now() + 1000) window.__claim = true; }, 5); setTimeout(() => clearInterval(iv), 3000); window.TAL_step(1); /* #1528 poll the claim (no property hook) */ }), 900);
   const w = await p.evaluate(() => window.FRIEND.word || '');
   ok('"first letter": the picture\'s word is said', !!w && await has(s, w), JSON.stringify({ w, s }));
   const ii = await V(KN.first.intro), nq = x => x.replace(/[\u0591-\u05C7]/g, '');

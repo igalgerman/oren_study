@@ -174,6 +174,12 @@ function fakeD1() {
       return { ids, ev: O.evBuf().slice(n0).filter(e => /^m(done|skip|left)$/.test(e.k)).map(e => [e.k, e.m, typeof e.sec]) }; });
     ok('#730 mdone, mskip, mleft: one event per mission end, with mission id and seconds; parent skip and break write none',
       JSON.stringify(r.ev) === JSON.stringify([['mdone', r.ids[0], 'number'], ['mskip', r.ids[1], 'number'], ['mleft', r.ids[2], 'number'], ['mleft', r.ids[3], 'number']]), JSON.stringify(r)); }
+  // #1528 x.sc is the time the tab was visible: 600 s in the mission, 500 s of it hidden -> about 100 s (not 600)
+  { const r = await p.evaluate(() => { const DL = window.DAYLOG, id = window.TAL.dailyPool()[0]; if (DL.cur()) DL.end('b');
+      const vis = v => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); };
+      DL.begin(id); const c = DL.cur(); c.t = Date.now() - 600000; vis('hidden'); c.h0 -= 500000; vis('visible'); const d = c.d; DL.end('c', 3); delete document.visibilityState;
+      const e = DL.rows(d).filter(x => x[1] === id && x[6] === 'c')[0]; return { sc: e && e[7] && e[7].sc, e }; });
+    ok('#1528 time in a mission leaves out the time the tab was hidden', r.sc >= 95 && r.sc <= 110, JSON.stringify(r)); }
   // #838 end screens: finale -> one pathend, time-up -> one timeup (each once per showing)
   { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); const cnt = k => O.evBuf().filter(e => e.k === k);
       T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; const d = T.dailyEnsure(); d.t = T.dailyPool().slice(0, 3); d.done = d.t.map(() => 1); d.claimed = 0; d.bs = 0; d.ch = 'math'; T.home(); await sl(300);
