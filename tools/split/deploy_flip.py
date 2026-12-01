@@ -84,6 +84,14 @@ def flip(infra, game, back=False, lag0=lambda: True, run=None, runs=None, now=No
     finally:
         G.set_hold(False, runs)
 
+def note_watch(back, rc, line):
+    """#1380: a real flip starts the 24 hour watch (cutover_watch.py); the way back stops it. Never fails the flip."""
+    if rc != 0 or not line.startswith("flipped"): return
+    try:
+        import cutover_watch as W
+        W.stop() if back else W.start()
+    except Exception as e: print(f"24h watch not updated: {e!r}")
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--src", default=str(C.ROOT)); ap.add_argument("--game"); ap.add_argument("--back", action="store_true")
@@ -96,7 +104,7 @@ def main(argv=None):
     if not repos.GAME or repos.GAME == repos.INFRA: print("refused: no GAME repo in config.toml"); return 1
     t0 = time.time()
     rc, line = flip(repos.INFRA, repos.GAME, a.back, lambda: mirror_lag0(Path(a.src), Path(a.game)))
-    print(f"{line} ({int(time.time() - t0)} s)"); return rc
+    print(f"{line} ({int(time.time() - t0)} s)"); note_watch(a.back, rc, line); return rc
 
 if __name__ == "__main__":
     sys.exit(main())
