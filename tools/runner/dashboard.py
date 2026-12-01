@@ -734,6 +734,7 @@ def ai_refresh(numbers, model=None):
     """Ask Claude (no tools, no saved session) for the assessment; store it with time and model. -> dict or None."""
     model, effort = R.floors("dashboard_ai", model or R.CFG.get("ai_model", "haiku"))   # #714: Haiku allowed (status summary), effort medium
     claude = shutil.which("claude") or "claude"
+    UE.log_start("dashboard-ai", model)   # #1482
     try:
         # the prompt goes on stdin: --tools takes a list and would swallow a prompt argument after it
         p = subprocess.run([claude, "-p", "--model", model, "--effort", effort, "--no-session-persistence", "--output-format", "json", "--tools", ""], input=AI_PROMPT + numbers,

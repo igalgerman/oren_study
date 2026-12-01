@@ -44,11 +44,22 @@ print("ok check")
 ran = []; S.EXEC = lambda c, body=None: (ran.append((c, body)), (0, ""))[1]
 lines = []
 assert S.apply("o/learn-quest", ask=lambda p: "yes", out=lines.append) == 2 and not ran            # wrong confirmation: nothing changes
-assert S.apply("o/learn-quest", ask=lambda p: "o/learn-quest", out=lines.append) == 0 and len(ran) == 4
+assert S.apply("o/learn-quest", ask=lambda p: "o/learn-quest", out=lines.append) == 0 and len(ran) == 5
+# #1370: protection with the required check is set FIRST; auto-merge is turned on only after it, in its own call
+names = [" ".join(c) for c, _ in ran]
+prot_i = next(i for i, n in enumerate(names) if "branches/main/protection" in n)
+auto_i = [i for i, n in enumerate(names) if "allow_auto_merge" in n]
+assert prot_i == 0 and auto_i == [len(ran) - 1] and prot_i < auto_i[0], names
 joined = " ".join(" ".join(c) for c, _ in ran) + " ".join(b or "" for _, b in ran)
 assert "has_issues=false" in joined and "allow_auto_merge=true" in joined and "delete_branch_on_merge=true" in joined and "collaborators_only" in joined
 body = json.loads([b for _, b in ran if b][0]); assert body["enforce_admins"] is True and body["allow_force_pushes"] is False and body["required_status_checks"]["contexts"] == ["tests"]
 assert all("o/learn-quest" in " ".join(c) for c, _ in ran) and not any("oren_study" in " ".join(c) for c, _ in ran)   # only ever GAME
+# a failed protection call leaves auto-merge off: that call is never made
+ran.clear()
+S.EXEC = lambda c, body=None: (ran.append((c, body)), (1, "HTTP 404 no main") if "protection" in " ".join(c) else (0, ""))[1]
+lines = []; assert S.apply("o/learn-quest", ask=lambda p: "o/learn-quest", out=lines.append) == 1
+assert ran and not any("allow_auto_merge" in " ".join(c) for c, _ in ran), ran
+assert any("auto-merge" in l and "not turned on" in l for l in lines), lines
 S.EXEC = lambda c, body=None: (1, "boom SECRET")
 lines = []; assert S.apply("o/learn-quest", ask=lambda p: "o/learn-quest", out=lines.append) == 1 and "SECRET" not in "\n".join(lines)
 print("test_game_settings ok")

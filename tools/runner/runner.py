@@ -3,12 +3,12 @@
 (worker -> reviewer -> integrate -> deploy -> close). Config: config.toml. Usage: runner.py [<issue>] [--dry-run]; no number = one pass over the ready queue."""
 import json, os, re, shutil, subprocess, sys, tempfile, threading, time, tomllib
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_lane   # credit_lane: #1465 API credit review is no plan lane;  pcload: #293 PC load watch; tester: #618
+import mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane   # credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
@@ -700,8 +700,40 @@ def total_lanes():
         gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
         stop = gv["stop"] and not (gv.get("reset") and gv["reset"] <= time.time())   # #269: a stop from before the 5h reset is over
         if time.time() - gv["at"] < 15 * 60: return LOCAL_LANES + (0 if stop else int(gv["lanes"]))
+        if night_zero_held(gv, time.time()): return LOCAL_LANES      # #1491: alarm text '(N lanes)' only: a stale night 0 is still 0, not the floor (the lane gate is governor_now)
     except Exception: pass
     return LOCAL_LANES + (GOV_FIX_FLOOR() if GOV["fix_inputs"] else REMOTE_LANES)
+
+def night_zero_held(gv, now, g=None):
+    """Pure (#1491): True when the last governor decision `gv` (governor.json) was the night floor 0 (0 lanes, no stop) and it is still inside the
+    night window (night_from-night_to Israel time), at most 12 h old. A stale file then still means 0, not the floor 1 (that made the watchdog start
+    empty passes and the alarm say '1 lanes')."""
+    g = {**GOV, **(g or {})}
+    try:
+        if int(gv.get("lanes", 1)) != 0 or gv.get("stop") or not str(gv.get("rule", "")).startswith("night floor 0"): return False
+        if not 0 <= now - float(gv["at"]) < 12 * 3600: return False
+        import israel_time
+        h = israel_time.now_il(now).hour
+        return h >= g["night_from"] or h < g["night_to"]
+    except Exception: return False
+
+def gov_hold(gv, now, g=None):
+    """Pure (#1491): why the governor holds 0 lanes, for the no-progress alarm -> None, or {"rule": the real rule name, "resume": 'HH:MM' Israel or ''}.
+    The night floor 0 ends at night_to at the latest (earlier when the budget allows); a usage stop has the 5h reset time when it has one."""
+    g = {**GOV, **(g or {})}
+    try:
+        if not gv or int(gv.get("lanes", 1)) != 0: return None
+        import israel_time
+        rule = str(gv.get("rule") or "")
+        if rule.startswith("night floor 0"):
+            if not night_zero_held(gv, now, g): return None
+            h = israel_time.now_il(now); t = h.replace(hour=g["night_to"], minute=0, second=0, microsecond=0)
+            if t <= h: t += timedelta(days=1)
+            return {"rule": rule, "resume": f"{t:%H:%M}"}
+        if gv.get("stop") and not (gv.get("reset") and gv["reset"] <= now):
+            return {"rule": rule or "stop", "resume": israel_time.fmt(gv["reset"])[-5:] if gv.get("reset") else ""}
+        return {"rule": rule, "resume": ""} if rule else None
+    except Exception: return None
 
 def GOV_FIX_FLOOR():
     """#1220: a gap in governor samples (no or old governor.json) plans the floor (#704: never remote_lanes), not the config's 6."""
@@ -785,7 +817,9 @@ def burn_fit(hist, now, g=None):
     b, b0 = (sxy * szz - szy * sxz) / det, (sxx * szy - sxz * sxy) / det
     if b <= BURN_B_FLOOR:                                       # #1116: lanes do not move the burn: b stays the prior (lane cost), b0 is refitted alone with b = 0
         key = "floor"
-        b0f = szy / szz if BURN_B0_DT_SQ else sum(r[2] for r in rows) / sum(r[0] for r in rows)   # #1256: sum(dw)/sum(dt); old dt^2 weighting only with burn_b0_dt_squared = true
+        idle = [r for r in rows if r[1] == 0]                   # #1491: passes with no busy lane measure the real base burn; once >= 45 min of them exist the
+        use = idle if sum(r[0] for r in idle) >= 0.75 else rows  # old lane burn still inside the 6 h window must not count as base burn (it held the night at 0)
+        b0f = szy / szz if BURN_B0_DT_SQ else sum(r[2] for r in use) / sum(r[0] for r in use)   # #1256: sum(dw)/sum(dt); old dt^2 weighting only with burn_b0_dt_squared = true
         if key not in _BURN_LOGGED:
             _BURN_LOGGED.add(key); log_line(f"burn_fit hit the {key} (b {b:.3f}): b stays the prior {out['b']}, b0 fitted alone {b0f:.2f}")
         if b0f > 0: out.update(b0=b0f, fit=True, b_meas=0.0)
@@ -1069,7 +1103,7 @@ def governor_now(now=None):
             return {"lanes": int(gv["lanes"]), "stop": bool(gv["stop"] and (gv.get("hard") or not (gv.get("reset") and gv["reset"] <= now))), "pct": gv.get("pct"),
                     "week_pct": gv.get("week_pct"), "limit_hit": bool(gv.get("limit_hit")), "shift": 1 if gv.get("shift") == 1 else 0,
                     "pace_far": bool(gv.get("pace_far"))}
-    except Exception: pass
+    except Exception: pass      # #1491: a stale night 0 is NOT kept here (it would start no pass, so no new governor value until 07:00): watchdog.refresh_governor recomputes it
     return {"lanes": GOV_FIX_FLOOR() if GOV["fix_inputs"] else REMOTE_LANES, "stop": False, "pct": None, "week_pct": None, "limit_hit": False, "shift": 0, "pace_far": False}
 
 def limit_requeue(res, limit_hit):
@@ -2361,6 +2395,7 @@ def claude_hidden(prompt, cwd, tools, log, model=MODEL, effort=None):
     cmd = [shutil.which("claude") or "claude", "-p", "--model", model, *(["--effort", effort] if effort else []), "--permission-mode", "auto", "--output-format", "json",
            "--disallowedTools", *DENY_TOOLS, "--allowedTools", *tools]
     # prompt goes via stdin; "--allowedTools" is variadic so keep it last
+    import usage_entities as UE; UE.log_start("local-run", model)   # #1482
     rc, out = run(cmd, cwd=cwd, input=prompt, log=log, timeout=3 * 3600)
     import usage_entities as UE
     return UE.unwrap(out, "local-run", model)
@@ -2550,7 +2585,7 @@ def worker_prompt(n, lane, review_text=None, bug=False):
 TEST_LEVELS = ("Test level (#618): just before the VERDICT line, one line `TEST: T0|T1|T2|T3` by risk: "
                "T0 none (docs/tooling only); T1 smoke (one kid screen, no shared code); "
                "T2 flows (voice/sound, help, the mission picker, a screen used by many activities, or kid-facing text at scale); "
-               "T3 live two-device (sync/save, parent <-> kid commands, time limits, the parent panel). The highest that applies; "
+               "T3 live two-device (sync/save, parent <-> kid commands, time limits, the parent panel; NOT a mission or screen that only sets its own sentence or calls say/hush, #1482). The highest that applies; "
                "a missing TEST line counts as T2.")
 
 def review_colours(round1=""):
@@ -2588,6 +2623,38 @@ def remote_review_prompt(n, pr, round1="", plan=None):
             "file in your scratch dir). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
             + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
             + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else ""))
+
+def owner_push(text):
+    """#1460: ONE owner push (Telegram), e.g. 'the API key needs renewing'; a failed send never stops a review."""
+    try: import telegram; return telegram.send(text)
+    except Exception: return 0
+
+def api_review_prompt(n, pr, round1=""):
+    """#1460: the same reviewer task as remote_review_prompt, but the reviewer only PRINTS its comment: the runner posts it after a complete verdict
+    (a review cut off by an empty credit leaves nothing on the PR)."""
+    return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}) in {REPO}, running unattended. Change NO files, make no commits, push nothing, "
+            f"post nothing (the runner posts your comment). Read CLAUDE.md, FLOW.md, the issue with its comments (`python3 tools/runner/view.py issue {n}` (trusted authors only)) "
+            f"and the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files). Check: correctness vs the issue, simplicity (one main action "
+            "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mattpocock-skills:code-review skill; if it cannot load, review the same way yourself "
+            "(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Your final message IS the one PR comment: put the verdict on its own line starting with VERDICT: (no backticks). "
+            + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1))
+
+def api_review(n, pr, round1, model, effort, d, log, query_fn=None, alert=None):
+    """#1460: one review round on the API credit lane -> (comment, VERDICT line), or None = run the normal way on the plan (lane off, credit used up,
+    any incomplete run, another API review running: one at a time). The comment goes on the PR only here, after a complete verdict."""
+    try:
+        with FileLock("credit-review", note=f"#{n} API review"):        # lanes run in parallel (threads or terminals): one API reviewer at a time
+            got = credit_review.review(n, pr, api_review_prompt(n, pr, round1), CFG.get("main_checkout", "."), model, effort, CFG, runs=RUNS,
+                                    query_fn=query_fn, log=lambda m: log_to(log, m), alert=alert or owner_push)
+    except Blocked:
+        log_to(log, f"[credit_review] #{n}: another API review runs (one at a time); this review runs the normal way on the plan"); return None
+    if got is None: return None
+    text, line = got
+    try:
+        f = Path(d) / "api_review_comment.md"; f.write_text(redact(text), encoding="utf-8")
+        run(["gh", "pr", "comment", str(pr), "--repo", cur_repo(), "--body-file", str(f)], log=log)
+    except OSError as e: log_to(log, f"[credit_review] #{n}: could not post the comment: {e!r}")
+    return text, line
 
 REVIEW_START_RETRY_S = (60, 300)                   # #322: waits before the 2nd and 3rd cloud reviewer start
 
@@ -3346,6 +3413,8 @@ def process_locked(issue, where="local"):
             reviewed["sha"] = head_oid(pr)   # #185: the head the reviewer sees; the merge must match it
             if rnd == 1 and step == "fix":         # #264: the head's red VERDICT is known: fix first, then review
                 rv = verdict = red0 or f"VERDICT: FIX see the last VERDICT comment on PR #{pr}"
+            elif (api := api_review(n, pr, red, rm, reff, d, log)) is not None:   # #1460: the API credit lane (None = credit used up / off: the normal way below)
+                rv, verdict = api
             elif where == "remote":                  # #134: the reviewer is a cloud session too; its VERDICT is a PR comment
                 since = utc()
                 plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)     # #1478: canary / docs-only on Sonnet, polish PR posts no notes

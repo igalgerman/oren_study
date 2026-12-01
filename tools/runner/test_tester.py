@@ -73,13 +73,16 @@ print("ok gate")
 # #746: sync / speech / home-redraw code in the diff raises the level to T3, whatever the reviewer wrote
 def d(path, line, sign="+"): return f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n{sign}{line}\n"
 for line in ("O.on('synced',()=>limCheck());", "if(x)emit('synced');", "async function famPull(){", "function say(t,lang){", "function hush(){",
-             "O.hush&&O.hush();", "O.quiet(home);", "window.OREN.famNow()", "mergeIn(snap.data());"):
+             "const hush=()=>{vmClear();", "O.quiet(home);", "window.OREN.famNow()", "mergeIn(snap.data());"):
     assert T.touches_t3(d("oren2/talents.js", line)), line
-assert T.touches_t3(d("oren2/talents.js", "O.hush();", "-")), "a removed line counts"
+assert T.touches_t3(d("oren2/talents.js", "function say(t){", "-")), "a removed line counts"
+# #1482: ordinary uses of the speech helpers (a mission setting its sentence, a screen calling hush) are NOT T3 any more
+for line in ("O.sayNow=q.say||spoken(q.pr);", "O.hush();", "O.hush&&O.hush();", "hush();say(t,lang,slow);", "sayAs('q',()=>say(sayNow));", "// hush() empties the line"):
+    assert not T.touches_t3(d("oren2/talents.js", line)), line
 assert T.touches_t3(d("oren2/cf/functions/api/save/[id].js", "x"))
 assert not T.touches_t3(d("oren2/talents.js", "const a = 1;")) and not T.touches_t3("") and not T.touches_t3(None)
 assert not T.touches_t3(d("oren2/cf/public/index.html", "function say(t){")), "the built copy alone does not count"
-assert T.raise_level("T0", d("oren2/talents.js", "O.hush();")) == "T3" and T.raise_level("T1", "") == "T1"
+assert T.raise_level("T0", d("oren2/talents.js", "function hush(){")) == "T3" and T.raise_level("T1", d("oren2/talents.js", "O.sayNow='x';")) == "T1" and T.raise_level("T1", "") == "T1"
 ran = []
 def tester2(l): ran.append(l); return ("ok", "TEST: PASS")
 assert T.gate("TEST: T0\nVERDICT: PASS", tester2, d("oren2/index.html", "emit('synced');"))[:2] == ("merge", "T3") and ran == ["T3"]

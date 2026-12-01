@@ -150,10 +150,39 @@ for val, want in (("1", "on=true"), ("", "on=false"), ("0", "on=false")):
     os.environ["DEPLOY_ENABLED"] = val; open(outp, "w").close()
     assert d.main(["switch"]) == 0 and want in open(outp).read(), val
 assert "deploy off in this repo" not in d.switch("1")[1]
-for wf in ("deploy.yml", "preview.yml"):     # both workflows read the variable and skip the work when off
-    t = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".github", "workflows", wf)).read()
-    assert "vars.DEPLOY_ENABLED" in t and "deploy_ci.py switch" in t and "steps.switch.outputs.on == 'true'" in t, wf
+WFDIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".github", "workflows")
+t = open(os.path.join(WFDIR, "deploy.yml")).read()     # the production deploy reads the variable and skips the work when off
+assert "vars.DEPLOY_ENABLED" in t and "deploy_ci.py switch" in t and "steps.switch.outputs.on == 'true'" in t
 print("ok switch")
+
+# #1377: PR previews do NOT depend on the switch (INFRA keeps testing its open game PRs with the production deploy off), and no
+# production deploy can run while it is off: deploy.sh refuses the production branch (main / empty) unless the switch is on or it is the
+# separate PREVIEW project; a pr-<n> branch deploy is always allowed.
+assert d.branch_guard("pr-5", "", False)[0] and d.branch_guard("pr-5", "0", False)[0] and d.branch_guard("pr-5", "1", False)[0]
+for br in ("main", "", None):
+    assert not d.branch_guard(br, "", False)[0] and not d.branch_guard(br, "0", False)[0] and not d.branch_guard(br, "off", False)[0], br
+    assert d.branch_guard(br, "1", False)[0]                       # switch on: production deploy as before
+    assert d.branch_guard(br, "", True)[0]                         # PREVIEW=1: its own project, never production (dbguard refuses that)
+assert "deploy off" in d.branch_guard("main", "", False)[1]
+for val, rc in (("", 1), ("0", 1), ("1", 0)):
+    os.environ.update(DEPLOY_ENABLED=val, DEPLOY_BRANCH="main"); os.environ.pop("PREVIEW", None)
+    assert d.main(["branchguard"]) == rc, val
+os.environ.update(DEPLOY_ENABLED="", DEPLOY_BRANCH="pr-7"); assert d.main(["branchguard"]) == 0
+del os.environ["DEPLOY_BRANCH"], os.environ["DEPLOY_ENABLED"]
+pv = "\n".join(l for l in open(os.path.join(WFDIR, "preview.yml")).read().splitlines() if not l.lstrip().startswith("#"))
+assert "DEPLOY_ENABLED" not in pv.replace("DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}", "") and "deploy_ci.py switch" not in pv and "steps.switch" not in pv, "preview.yml must not depend on the switch (#1377)"
+assert "DEPLOY_BRANCH: pr-${{ github.event.pull_request.number }}" in pv and "DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}" in pv
+assert "head.repo.full_name == github.repository" in pv, "same-repo PRs only"
+dsh = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cf", "tools", "deploy.sh")).read()
+assert "deploy_ci.py branchguard" in dsh and dsh.index("deploy_ci.py branchguard") < dsh.index("build_talents.py"), "deploy.sh guards before it builds"
+assert "DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}" in t.split("- name: Deploy (build + deploy.sh)")[1].split("- name: Summary")[0], "deploy.yml passes the switch to deploy.sh"
+# the proof run: deploy.sh itself, switch off, production branch -> stops at once (no build, no network), nothing deployed
+import subprocess
+sh = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cf", "tools", "deploy.sh")
+for env_extra in ({"DEPLOY_BRANCH": "main"}, {}):
+    r = subprocess.run(["bash", sh], capture_output=True, text=True, env={k: v for k, v in dict(os.environ, DEPLOY_ENABLED="0", **env_extra).items() if k != "DEPLOY_BRANCH" or env_extra})
+    assert r.returncode == 1 and "STOPPED" in r.stdout and "deploy off" in r.stdout, (env_extra, r.stdout[-300:], r.stderr[-300:])
+print("ok preview without the switch, no production deploy while off (#1377)")
 
 assert d.db_decision("id1", "id1")[0] == "ok"                                  # found + same id = deploy
 for f, b in (("", "id1"), ("id2", "id1"), ("id1", "")):                       # not found / different id / nothing bound = stop

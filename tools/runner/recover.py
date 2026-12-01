@@ -59,6 +59,9 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
     def cl(role, *rest):
         model, effort = role_model(role, models)
         sa = ["--settings", json.dumps({"env": {"CLAUDE_CODE_SUBAGENT_MODEL": subagent_model}})] if subagent_model and role != "executor" else []
+        if role == "executor":     # #1482: its sub-agents run on Sonnet unless the task carries `owner-opus` (the hook denies the rest; docs/roles/EXECUTOR.md)
+            guard = str(Path(mc) / "tools" / "runner" / "executor_guard.py")
+            sa = ["--settings", json.dumps({"hooks": {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": f'"{python}" "{guard}"'}]}]}})]
         return [claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), "--remote-control", f"oren-{role}", *rest]
     return {"orchestrator": (mc, cl("orchestrator", "--plugin-dir", str(plugin_dir), hl("orchestrator", ORCH_PROMPT))),
             "inbox": (mc, cl("inbox", *pd, hl("inbox", INBOX_PROMPT))),

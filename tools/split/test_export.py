@@ -116,17 +116,17 @@ def fake_gh(cmd, input=None):
     return 0, ""
 E.RUN = fake_gh
 
-# first import into the empty GAME: pushed branch, neutral author + committer, no PR, no push to main
+# first import into the empty GAME (#1370): it creates `main` itself (the first branch of an empty repo = the default branch), no owner step,
+# neutral author + committer, no PR
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf): assert E.sync(infra, gw, "o/game") == 0
-assert "first import" in buf.getvalue() and "--default-branch import/" in buf.getvalue() and not prs
+assert "first import" in buf.getvalue() and "--default-branch" not in buf.getvalue() and "Owner" not in buf.getvalue() and not prs
 heads = sh(gbare, "for-each-ref", "--format=%(refname)").split()
-assert len(heads) == 1 and heads[0].startswith("refs/heads/import/"), heads
-imp = heads[0].split("refs/heads/")[1]
+assert heads == ["refs/heads/main"], heads
+imp = "main"
 assert C.commits_bad(gbare, imp) == 0 and len(C.commit_emails(gbare, imp)) == 1
 assert sh(gbare, "ls-tree", "-r", "--name-only", imp).split("\n") == GAME_PATHS
 assert sh(gw, "config", "user.email") == NEUTRAL                                  # the checkout got the neutral identity
-sh(gbare, "branch", "-m", imp, "main")                                            # the owner's one command: the branch becomes the default branch
 sh(gw, "fetch", "-q", "origin"); sh(gw, "checkout", "-q", "--detach", "origin/main")
 print("ok first import")
 
@@ -169,6 +169,16 @@ for t in ("main", "refs/heads/main", "x:main"):
     try: C.guard_branch(t); assert False, t
     except RuntimeError: pass
 C.guard_branch("lane/7")
+C.guard_branch("main", first_import=True)                                          # #1370: only the first import into an empty GAME may create main
+for t in ("master", "x:main", "refs/heads/master"):
+    try: C.guard_branch(t, first_import=True); assert False, t
+    except RuntimeError: pass
+# a GAME that already has main never gets an import pushed to it (no force, no second root)
+nonempty = tmp / "game-ne"; subprocess.run(["git", "clone", "-q", str(gbare), str(nonempty)], check=True, capture_output=True)
+before = sh(gbare, "rev-parse", "main")
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf): E.sync(infra, nonempty, "o/game")
+assert sh(gbare, "rev-parse", "main") == before and not [r for r in sh(gbare, "for-each-ref", "--format=%(refname:short)").split() if r.startswith("import/")]
 print("ok identity + main guard")
 
 # ---- guards: the commit e-mail check of a GAME PR (count only)

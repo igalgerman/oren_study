@@ -164,3 +164,6 @@ R.NOTIFY = "orch1"; saved = R.hc_json; R.hc_json = lambda *a, **k: {}
 try: assert R.my_parent() == "orch1"
 finally: R.NOTIFY = ""; R.hc_json = saved
 print("empty pass ok")
+# #1491 a pass that started nothing because the governor holds 0 lanes is no failed run-pass (no backoff growth)
+assert W.pass_failed(True, False) is True and W.pass_failed(True, True) is False and W.pass_failed(False, False) is False
+print("pass held at 0 lanes ok")

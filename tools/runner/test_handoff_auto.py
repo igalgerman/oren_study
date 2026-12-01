@@ -229,12 +229,12 @@ with tempfile.TemporaryDirectory() as t:
     sfr = runs / "req.json"
     H.request_refresh(sfr, "inspector", NOW - 300); H.request_refresh(sfr, "inspector", NOW - 200)
     assert json.loads(sfr.read_text())["_req"]["inspector"] == NOW - 300, "a pending request is kept, not renewed"
-    def req_env(tokens=1000, owner_min_ago=3, request=True, **k):
+    def req_env(tokens=130000, owner_min_ago=3, request=True, **k):
         sess = setup(tokens=tokens, owner_min_ago=owner_min_ago)
         e = Env(sess, **k); e.sf = runs / f"h-{id(e)}.json"
         if request: H.request_refresh(e.sf, "inspector", NOW - 500)
         e.run(NOW - 400); return e
-    e = req_env(); e.run(NOW); assert e.refreshed == ["inspector"], "alarm -> request -> refresh although the context is short and the owner wrote 3 min ago"
+    e = req_env(); e.run(NOW); assert e.refreshed == ["inspector"], "alarm -> request -> refresh although the context is below the 150k limit and the owner wrote 3 min ago"
     assert "_req" not in json.loads(e.sf.read_text()) or "inspector" not in json.loads(e.sf.read_text()).get("_req", {}), "request cleared after the refresh"
     e.run(NOW + 10); assert e.refreshed == ["inspector"], "no double refresh"
     e = req_env(request=False); e.run(NOW); assert not e.refreshed, "no request, short context: nothing"
@@ -244,6 +244,10 @@ with tempfile.TemporaryDirectory() as t:
     e.run(NOW + 60); assert len(e.refreshed) == 1, "backoff after a failed handoff"
     e = req_env(); e.sf.write_text(json.dumps({"inspector": NOW - 100, "_req": {"inspector": NOW - 500}})); e.run(NOW)
     assert not e.refreshed, "a request older than the last refresh is stale"
+    # ---- #1482: a usage alarm never refreshes a session smaller than handoff_request_min_tokens (120k); it counts once the context has grown
+    e = req_env(tokens=100000); e.run(NOW); assert not e.refreshed, "alarm on a 100k session: no refresh"
+    assert json.loads(e.sf.read_text())["_req"]["inspector"], "the request stays for later"
+    e = req_env(tokens=1000); e.run(NOW); assert not e.refreshed, "alarm on a tiny session: no refresh"
     # ---- #1087: the inspector's cwd is the parent folder: every command in the messages is an absolute path
     cwd_i, argv_i = RC.control_argv("inspector", "/work/repo", "/pd", session_id="u")
     assert cwd_i == "/work" and "/work/repo/tools/runner/handoff.py" in argv_i[-1] and "restarted" in argv_i[-1], "fresh prompt: absolute handoff path + say you restarted"
