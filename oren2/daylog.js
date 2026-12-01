@@ -83,7 +83,7 @@ DL.rows=d=>{const L=((O.realSave.alog||{})[d]||{}).e||[];return L.filter(e=>e[6]
 DL.hard=e=>{const x=e[7]&&typeof e[7]==='object'?e[7]:null;return (!!x&&x.ez==='h')||(e[6]!=='f'&&e[6]!=='p'&&e[6]!=='k'&&e[6]!=='s'&&e[6]!=='b'&&e[4]>=3&&e[3]*2<e[4]);};
 /* #660 the day in one line, from the same rows as the list (so the two never disagree): done · left in the middle · skipped · right of questions · help · what was hard */
 DL.sum=rows=>{const r={done:0,left:0,skip:0,q:0,ok:0,help:0,hard:[]};
-  rows.forEach(e=>{const o=e[6];if(o==='c')r.done++;else if(o==='q')r.left++;else if(o==='p'||o==='k')r.skip++;
+  rows.forEach(e=>{const o=e[6];if(o==='c')r.done++;else if(o==='q')r.left++;else if(o==='p'||o==='k'||o==='s')r.skip++;
     if(o!=='f'&&o!=='p'&&o!=='s'&&o!=='b'&&o!=='newday'){r.q+=e[4]|0;r.ok+=e[3]|0;r.help+=e[5]|0;}
     if(e[1]!=='newday'&&DL.hard(e)){const n=DL.nameOf(e[1]);if(!r.hard.includes(n))r.hard.push(n);}});return r;};
 DL.sumHTML=rows=>{const r=DL.sum(rows);const a=[];if(r.done)a.push(r.done===1?'משימה אחת הושלמה':`${r.done} משימות הושלמו`);if(r.left)a.push(`${r.left} יצא באמצע`);if(r.skip)a.push(`דילג על ${r.skip}`);
