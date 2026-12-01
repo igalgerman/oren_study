@@ -192,6 +192,16 @@ def record_headless(entity, model, usage=None, cost=None, now=None):
                                 "cost": _num(cost)}) + "\n")
     except Exception: pass
 
+def log_start(entity, model="", now=None):
+    """#1482: every headless `claude -p` start logs its caller: one line {ts, entity, model, by} in .runs/headless_starts.jsonl
+    (`by` = the program that made the call, e.g. watchdog.py). So a background start that shows up in the usage report is traced
+    to who started it, also when the call has no JSON usage to record. Never raises; no prompt text is stored."""
+    try:
+        RUNS.mkdir(exist_ok=True)
+        with open(RUNS / "headless_starts.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"ts": int(now or time.time()), "entity": entity, "model": model or "", "by": os.path.basename(sys.argv[0] or "")}) + "\n")
+    except Exception: pass
+
 def unwrap(stdout, entity, model="", now=None):
     """For a `claude -p --output-format json` call: record its numeric usage / total_cost_usd for `entity` and return the reply
     text. Output that is not that JSON (an older claude, a fake in a test) comes back unchanged. Never raises."""

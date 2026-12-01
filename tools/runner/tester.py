@@ -49,9 +49,13 @@ def parse_level(text):
 
 # #746: a PR that touches sync, speech or the home redraw is always T3 (two devices at once), whatever the reviewer wrote.
 # The one list: files (the save server) and patterns on the changed lines (the game code in oren2/*.js, index.html).
+# #1482: only the shared code itself counts (the sync events and calls, the DEFINITIONS of say/sayNext/sayOne/hush, the home redraw).
+# Ordinary uses did match before: `O.sayNow=...` sets what a question says (every mission has it) and `hush()` is called on every
+# screen change, so nearly every game PR was raised to T3 (two browsers, Opus). A mission that only sets its own sentence is T1/T2.
 T3_FILES = re.compile(r"(^|/)cf/functions/api/save/")
-T3_CODE = re.compile(r"emit\(\s*['\"]synced['\"]|on\(\s*['\"]synced['\"]|\bfamPull\b|\bfamNow\b|\bmergeIn\b|\bfunction\s+(say|sayNext|sayOne|hush)\b|"
-                     r"\bhush\s*\(|\bsayNow\b|\bO\.quiet\s*\(\s*home\b|\bfunction\s+home\b")
+T3_CODE = re.compile(r"emit\(\s*['\"]synced['\"]|on\(\s*['\"]synced['\"]|\bfamPull\b|\bfamNow\b|\bmergeIn\b|"
+                     r"\bfunction\s+(say|sayNext|sayOne|hush)\b|\b(?:const|let|var)\s+(say|sayNext|sayOne|hush)\s*=|"
+                     r"\bO\.quiet\s*\(\s*home\b|\bfunction\s+home\b")
 
 def touches_t3(diff):
     """Pure: a unified diff (`gh pr diff`) -> True when a file in T3_FILES changes or an added/removed line matches T3_CODE.
