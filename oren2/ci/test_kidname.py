@@ -70,6 +70,49 @@ try:
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
+# 4b. #1447: in a merge of main into a lane, main's built copy (MERGE_HEAD) is accepted; a real hand edit still stops.
+# A temporary git repo: base commit, a lane commit (core.html), a main commit (talents.css), `git merge --no-commit`,
+# then main's built copy in place (what `git checkout --theirs` leaves). No stamp (a fresh cloud clone).
+tmp = pathlib.Path(tempfile.mkdtemp(prefix="kidname-merge-"))
+try:
+    R = tmp / "repo"; d = R / "oren2"
+    shutil.copytree(G, d, ignore=shutil.ignore_patterns("node_modules", "tests", "docs", "ci", ".build-stamp", "dist", "__pycache__"))
+    genv = {k: v for k, v in os.environ.items() if not k.startswith("KID_NAME")}
+    def git(*a):
+        r = subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", *a], cwd=R, env=genv, capture_output=True, text=True, encoding="utf-8")
+        assert r.returncode == 0, " ".join(a) + ": " + r.stdout + r.stderr
+        return r.stdout
+    def build(*a):
+        return subprocess.run([sys.executable, "build_talents.py", *a], cwd=d, env=genv, capture_output=True, text=True, encoding="utf-8")
+    def edit(name, add):
+        with open(d / name, "a", encoding="utf-8") as f: f.write(add)
+    git("init", "-q", "-b", "base"); assert build("--force").returncode == 0
+    (R / ".gitignore").write_text("oren2/.build-stamp\n")             # as the real repo
+    git("add", "-A"); git("commit", "-qm", "base")
+    git("checkout", "-qb", "main"); edit("talents.css", "\n/* main change */\n")
+    assert build().returncode == 0; git("commit", "-qam", "main")
+    git("checkout", "-qb", "lane", "base"); edit("core.html", "\n<!-- lane change -->\n")
+    assert build().returncode == 0; git("commit", "-qam", "lane")
+    git("merge", "--no-commit", "--no-ff", "main")                  # clean for the sources: a merge is in progress (MERGE_HEAD)
+    assert (R / ".git" / "MERGE_HEAD").exists()
+    git("checkout", "main", "--", "oren2/index.html", "oren2/cf/public/index.html")   # main's built copy in the tree
+    (d / ".build-stamp").unlink(missing_ok=True)
+    r = build(); assert r.returncode == 0, "in a merge, main's built copy must be accepted: " + r.stdout + r.stderr
+    built = (d / "index.html").read_text(encoding="utf-8")
+    assert "main change" in built and "lane change" in built, "the build did not rebuild from the merged sources"
+    # a real hand edit in the merge still stops, and the message names the command that works in a merge
+    mine = (d / "index.html").read_text(encoding="utf-8")
+    main_copy = git("show", "main:oren2/index.html")
+    (d / "index.html").write_text(main_copy + "<!-- hand edit -->", encoding="utf-8"); (d / ".build-stamp").unlink(missing_ok=True)
+    r = build(); out = r.stdout + r.stderr
+    assert r.returncode != 0 and "edited by hand" in out, out
+    assert "git checkout HEAD -- oren2/index.html oren2/cf/public/index.html" in out and "--theirs" not in out, out
+    # that command, run as the message says, makes the build pass again
+    git("checkout", "HEAD", "--", "oren2/index.html", "oren2/cf/public/index.html")
+    r = build(); assert r.returncode == 0, r.stdout + r.stderr
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+
 # 5. the committed copies hold the dummy build (buildcheck.py proves they equal a fresh one)
 for f in ("index.html", "cf/public/index.html"):
     t = (G / f).read_text(encoding="utf-8")
