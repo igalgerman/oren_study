@@ -24,5 +24,8 @@
 
 ## 2026-12-01 19:22
 - Merged on owner OK: 1536, 1544, 1551. 1543: refused (new commit 3ea6e67a after review + verify check failing): needs fix/review/new card. 1552: head 8106aa9a = merge main only; when green, post card (runner.merge_ok_post_if_green), close old cards, send inspector the key. Monitor by04s61fa (30 min).
-- TASK 1568 (executor): delete+refile #1558/#1559/#1564. I added label manual to #1559/#1564; copies come manual; on its report: relink Blocked by (#1571 etc.), PR 1562 new number, remove manual. If NOT deleted, remove manual again.
+- TASK 1568 DONE: 1564->1582, 1558->1583 (closed), 1559->1584 (PR 1562 Fixes #1584, branch lane/1559). 1571/1579 relinked, 1582+1584 released.
 - Filed #1576 (#796 blocked by it), #1577, #1578.
+
+## 2026-12-01 19:36
+- 1543: cloud-fix sent (private-name word on FLOW.md line 111); needs review + new owner card. 1552: cancelled shard rerun; when green post card. Sent inspector the repo-move dated table. Trio rename #1580; lost-question bug #1579.
