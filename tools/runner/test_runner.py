@@ -1485,6 +1485,21 @@ try:
     _res = r.process_locked({"number": 7, "labels": ["pack"]}, "remote")
     assert "agent" in _did and _wh[-1] == "local", (_res, _did, _wh)       # ran in the local lane (agent stub then stops it)
     assert any(c[0] == "gh" and "comment" in c and any("locally" in str(x) for x in c) for c in _did if isinstance(c, tuple))
+    # #1343: the wait ended because GitHub closed the issue at merge (`Fixes #n`): the Ended branch runs the LIVE gate (merged) or skips it (not merged)
+    _fin = []; _sv1343 = {k: getattr(r, k) for k in ("find_pr_merged", "finish_issue", "live_proof_retry", "log_runner_fix", "deploy_text", "merged_proof")}
+    def _ended(*a, **k): raise r.Ended("CI merge")
+    r.agent = _ended; r.log_runner_fix = lambda *a, **k: None; r.deploy_text = lambda log: "deploy runs in GitHub Actions"; r.merged_proof = lambda n: ""
+    r.live_proof_retry = lambda: (None, "LIVE check could not run (2026-12-01): rc 2")
+    r.finish_issue = lambda n, text, live=None: _fin.append((n, text, live)) and False
+    try:
+        r.find_pr_merged = lambda n: True
+        _res = r.process_locked({"number": 7, "labels": ["pack"]}, "remote")
+        assert _res.startswith("DONE closed or merged elsewhere") and len(_fin) == 1 and _fin[0][0] == 7 and _fin[0][2][0] is None and "Merged to" in _fin[0][1], (_res, _fin)
+        _fin.clear(); r.find_pr_merged = lambda n: False
+        _res = r.process_locked({"number": 7, "labels": ["pack"]}, "remote")
+        assert _res.startswith("DONE closed or merged elsewhere") and _fin == [], (_res, _fin)   # closed by hand, no merge: no gate
+    finally:
+        for k, v in _sv1343.items(): setattr(r, k, v)
 finally:
     for k, v in _saved.items(): setattr(r, k, v)
     r.remote.start = _saved_remote
@@ -1742,14 +1757,14 @@ for _p in (r.review_prompt(7, 9), r.remote_review_prompt(7, 9)):                
     assert "#453" not in _p and "Refs #" not in _p and "`later`" not in _p and "live check" not in _p, _p
 assert not hasattr(r, "live_hint") and not hasattr(r, "live_rule")
 assert r.remote.fixes("Fixes #7", 7) and not r.remote.fixes("Fixes #70", 7)
-_saved = {k: getattr(r, k) for k in ("gh",)}
+_saved = {k: getattr(r, k) for k in ("gh", "tell_orchestrator")}
 try:                                                                                   # the DONE step with a fake gh: always closes
     _calls = []
-    def _lab(names, comments=()):
+    def _lab(names, comments=(), state="OPEN"):
         _calls.clear()
         def g(*a, **k):
             _calls.append(a)
-            if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": x} for x in names], "comments": [{"body": c} for c in comments]})
+            if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": x} for x in names], "comments": [{"body": c} for c in comments], "state": state})
             return 0, ""
         return g
     closes = lambda: ("issue", "close", "7", "--comment", "Merged.") in _calls
@@ -1761,16 +1776,44 @@ try:                                                                            
     # automatic proof: ok -> LIVE line goes into the close comment; none (could not run) -> closes with the 'not checked' line; failed -> open + back to a worker
     r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: smoke ok")) is True
     assert ("issue", "close", "7", "--comment", "Merged.\nLIVE: smoke ok") in _calls, _calls
-    r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(None, "LIVE: not checked: no network")) is True
+    # #1343: 'LIVE: not checked' no longer closes a game issue: it stays open, one alarm to the orchestrator (never the owner), docs/tooling still exempt
+    _told1343 = []; r.tell_orchestrator = _told1343.append
+    r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(None, "LIVE check could not run (2026-12-01): no network")) is False
+    assert not any(a[:2] == ("issue", "close") for a in _calls) and any("needs-orchestrator" in a for a in _calls) and len(_told1343) == 1 and "#7" in _told1343[0], (_calls, _told1343)
+    r.gh = _lab(["tooling"]); assert r.finish_issue(7, "Merged.", live=(None, "x")) is True and closes(), _calls
+    r.gh = _lab(["pack"], ["LIVE: not checked (2026-11-30): the automatic check could not run"]); assert r.finish_issue(7, "Merged.") is False   # an old 'not checked' line is no proof
+    assert not r.has_live_line(["LIVE: not checked (2026-11-30)"]) and r.has_live_line(["LIVE: production smoke ok"])
+    # unavailable check retries, then alarms: proof() None twice then ok -> ok, no alarm; None every time -> None after `tries`
+    _seq = iter([(None, "a"), (None, "b"), (True, "LIVE: ok")]); _slept = []
+    assert r.live_proof_retry(lambda: next(_seq), tries=3, wait=5, sleep=_slept.append) == (True, "LIVE: ok") and _slept == [5, 5], _slept
+    _slept.clear(); _cnt = []
+    assert r.live_proof_retry(lambda: (_cnt.append(1), (None, "z"))[1], tries=3, wait=5, sleep=_slept.append) == (None, "z") and len(_cnt) == 3 and _slept == [5, 5]
+    _cnt.clear(); assert r.live_proof_retry(lambda: (_cnt.append(1), (False, "f"))[1], tries=3, wait=5, sleep=lambda s: None) == (False, "f") and len(_cnt) == 1   # a real failure is not retried here
+    assert not r.has_live_line(["LIVE: Not checked (2026-11-30)"])                  # case-insensitive
+    # #1343: GitHub already closed the issue at merge (`Fixes #n`): no proof -> reopened first, then blocked + needs-orchestrator + ONE alarm
+    _told1343.clear(); r.gh = _lab(["pack"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(None, "LIVE check could not run (2026-12-01): rc 2")) is False
+    _ix = lambda pred: next(i for i, a in enumerate(_calls) if pred(a))
+    _re = _ix(lambda a: a[:3] == ("issue", "reopen", "7"))
+    assert _re < _ix(lambda a: a[:2] == ("issue", "comment")) and _re < _ix(lambda a: "needs-orchestrator" in a), _calls
+    assert any("blocked" in a and "needs-orchestrator" in a for a in _calls) and len(_told1343) == 1 and not any(a[:2] == ("issue", "close") for a in _calls), (_calls, _told1343)
+    r.gh = _lab(["pack"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
+    assert _calls[1][:3] == ("issue", "reopen", "7") and any("ready-for-agent" in a for a in _calls), _calls
+    # closed + True proof -> the LIVE line is posted as a comment (no reopen, no close); closed + exempt or an existing LIVE line -> nothing to do
+    r.gh = _lab(["pack"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: smoke ok")) is True
+    assert ("issue", "comment", "7", "--body", "Merged.\nLIVE: smoke ok") in _calls and not any(a[1] in ("reopen", "close") for a in _calls), _calls
+    r.gh = _lab(["tooling"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(None, "x")) is True and _calls == [_calls[0]], _calls
+    r.gh = _lab(["pack"], ["LIVE: kid screen seen 2026-12-01"], state="CLOSED"); assert r.finish_issue(7, "Merged.") is True and len(_calls) == 1, _calls
     r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
     assert not any(a[:2] == ("issue", "close") for a in _calls) and any("ready-for-agent" in a for a in _calls), _calls
     assert r.has_live_line(["a", "LIVE: x"]) and not r.has_live_line(["live: x", "LIVE:"])
 finally:
     for k, v in _saved.items(): setattr(r, k, v)
 _src = open(r.__file__, encoding="utf-8").read()
-assert 'finish_issue(n, f"Merged to' in _src and 'gh("issue", "close", str(n), "--comment", f"Merged to' not in _src and "live=live_proof()" in _src   # the run's DONE step uses it
+assert 'finish_issue(n, f"Merged to' in _src and 'gh("issue", "close", str(n), "--comment", f"Merged to' not in _src and "live=live_proof_retry()" in _src   # the run's DONE step uses it
 _i = _src.index('finish_issue(n, f"Merged to')
 assert _src.rindex("deploy_main(log)", 0, _i) < _i                                     # closes only after the merge + deploy step
+_e = _src.index("    except Ended as e:", _i); _e2 = _src.index("    except Parked", _e)   # #1343: the Ended (GitHub closed it at merge) path runs the same gate
+assert "if find_pr_merged(n):" in _src[_e:_e2] and "finish_issue(n, " in _src[_e:_e2] and "live=live_proof_retry()" in _src[_e:_e2], _src[_e:_e2]
 print("ok #652 close on merge + deploy, #744 only with a LIVE line")
 assert _pregen_popens == [], _pregen_popens          # #325: no test path launched the real pregen.js
 print("ok #325 no real pregen under tests")
@@ -2370,5 +2413,64 @@ assert r.remote_review_prompt(7, 9, "red1") .endswith("---") and r.remote_review
 # the run loop takes the plan for every cloud review and never posts polish notes from a polish PR
 _proc2 = _src2 = Path(r.__file__).read_text(encoding="utf-8").split("def process_locked", 1)[1].split("def close_windows", 1)[0]
 assert _proc2.count("review_plan(") == 3 and "remote_review_prompt(n, pr, red, plan)" in _proc2 and "rereview_prompt(n, pr, reviewed[\"sha\"], new, plan)" in _proc2
-assert _proc2.count("post_polish(") == 2 and _proc2.count("not plan[\"polish\"]") >= 2, "polish PRs post no new polish notes"
+assert _proc2.count("post_polish(") == 3 and _proc2.count("not plan[\"polish\"]") >= 2, "polish PRs post no new polish notes"
 print("ok #1478 review plan")
+
+# --- #1465: a review on the API credit burns no plan usage: its run holds no lane; used up / key bad / off drop back by themselves; a later grant returns ---
+import credit_lane as _CL, json as _j, tempfile as _tf, os as _os
+_ck = _tf.mkdtemp(prefix="credit-lane-"); _runs = Path(_ck) / "runs"; _runs.mkdir()
+_key = Path(_ck) / "key"; _key.write_text("sk-test-not-real"); _os.environ["OREN_API_KEY_FILE"] = str(_key)
+_on = {"credit_review": {"enabled": True, "autoreload_off_confirmed": True, "retry_minutes": 60}}
+_NOW = 1_800_000_000.0; _alive = lambda pid: True
+def _lock(n, pid=4242): (_runs / "credit-review.lock").write_text(f"{pid}\n#{n} API review\n{_NOW:.0f}")
+def _clear(): [p.unlink() for p in _runs.glob("*") if p.is_file()]
+assert _CL.state(_on, _runs, _NOW, alive=_alive) == ("idle", None)                       # on, no review running
+_lock(7); assert _CL.state(_on, _runs, _NOW, alive=_alive) == ("reviewing", 7)
+assert _CL.reviewing(7, _on, _runs, _NOW, alive=_alive) and not _CL.reviewing(8, _on, _runs, _NOW, alive=_alive)        # only that issue holds no lane
+assert _CL.holder(_runs, alive=lambda p: False) is None, "a dead holder is no review"
+assert _CL.state({}, _runs, _NOW, alive=_alive)[0] == "off" and _CL.state({"credit_review": {**_on["credit_review"], "autoreload_off_confirmed": False}}, _runs, _NOW, alive=_alive)[0] == "off"
+assert not _CL.reviewing(7, {}, _runs, _NOW, alive=_alive), "lane off: the run counts as a plan lane"
+# credit used up: the lane marks it, the review runs on the plan; the run is a plan lane again; after retry_minutes the lane may try again (a later grant)
+(_runs / "credit_review.json").write_text(_j.dumps({"used_up_at": int(_NOW) - 60}))
+assert _CL.state(_on, _runs, _NOW, alive=_alive) == ("used up", None) and not _CL.reviewing(7, _on, _runs, _NOW, alive=_alive)
+assert _CL.reviewing(7, _on, _runs, _NOW + 3700, alive=_alive), "cool-down over: the lane tries again, a later grant frees the lane again"
+(_runs / "credit_review.json").write_text(_j.dumps({}))                                   # the lane cleared the mark after a good run
+assert _CL.reviewing(7, _on, _runs, _NOW, alive=_alive)
+# key expired / revoked / invalid: also back on the plan, until the key file changes
+assert _CL.state(_on, _runs, _NOW, today=__import__("datetime").date(2030, 1, 2), alive=_alive)[0] == "reviewing"
+_exp = {"credit_review": {**_on["credit_review"], "key_expires": "2030-01-01"}}
+assert _CL.state(_exp, _runs, _NOW, today=__import__("datetime").date(2030, 1, 1), alive=_alive)[0] == "reviewing", "the expiry day itself still works"
+assert _CL.state(_exp, _runs, _NOW, today=__import__("datetime").date(2030, 1, 2), alive=_alive) == ("key bad", None)
+(_runs / "credit_review.json").write_text(_j.dumps({"key_bad": _CL.key_mark()}))
+assert _CL.state(_on, _runs, _NOW, alive=_alive) == ("key bad", None) and not _CL.reviewing(7, _on, _runs, _NOW, alive=_alive)
+_key.write_text("sk-test-new-key-longer")                                                  # a new key file: the lane is back by itself
+assert _CL.reviewing(7, _on, _runs, _NOW, alive=_alive)
+# runner.off_lane: the run in API review holds no lane; remote_busy and the governor's models leave it out; the freed slot starts the next worker
+_saved = (r.CFG.get("credit_review"), r.RUNS)
+r.CFG["credit_review"] = _on["credit_review"]; r.RUNS = _runs; _clear()
+r.set_where(9201, "remote"); r.set_where(9202, "remote")
+_lock(9201, _os.getpid())
+assert r.off_lane(9201) and not r.off_lane(9202) and r.remote_busy([9201, 9202]) == 1
+_iss = [{"number": 9201, "labels": ["in-progress", "pack", "model:opus"]}, {"number": 9202, "labels": ["in-progress", "pack", "model:opus"]}]
+assert r.busy_models(_iss) == {"opus": 1}, "the burn fit and the plan usage never count the credit review"
+_free = [{"number": 9203, "labels": ["ready-for-agent", "pack"], "createdAt": "2026-01-01", "body": "## Acceptance\n- [ ] x"}]
+assert [i["number"] for i in r.select(_iss + _free, 2, 1, 0, 0, None, {9201})] == [9203], "the freed slot starts the next worker at once"
+assert r.select(_iss + _free, 2, 1, 0, 0, None, set()) == [], "without the credit review both lanes are plan lanes: no free slot"
+(_runs / "credit_review.json").write_text(_j.dumps({"used_up_at": int(time.time())}))      # credit used up in the middle: back to plan lanes, nothing to do for the owner
+assert not r.off_lane(9201) and r.remote_busy([9201, 9202]) == 2
+_clear(); assert not r.off_lane(9201), "review done (lock gone): a plan lane again"
+# the decision line and the one bottleneck line
+_info = _CL.sample(r.CFG, _runs, _NOW); assert _info["state"] == "idle" and _info["busy_share"] == 0.0
+_lock(9201, _os.getpid())
+for k in range(25): _info = _CL.sample(r.CFG, _runs, _NOW + 60 * k)
+assert _info["state"] == "reviewing" and _info["n"] == 9201 and _info["busy_share"] > 0.9 and _info["samples"] == 26
+assert _CL.bottleneck(r.CFG, _info, 2) and not _CL.bottleneck(r.CFG, _info, 0), "bottleneck only while other runs are in flight (their reviews run on the plan)"
+assert not _CL.bottleneck(r.CFG, {**_info, "samples": 5}, 2) and not _CL.bottleneck(r.CFG, {**_info, "busy_share": 0.5}, 2)
+assert "ONE credit lane is the bottleneck" in _CL.line(_info, True) and "bottleneck" not in _CL.line(_info) and _CL.line({"state": "off"}) == ""
+_g = r.credit_step({"lanes": 2, "stop": False, "why": "week 40%", "rule": "week pace"}, 2, _NOW + 3600)
+assert _g["credit"]["state"] == "reviewing" and "credit lane reviewing #9201" in r.decision_line(_g, 2) and _g["lanes"] == 2, "the lane count is never changed here"
+assert "credit lane" not in r.decision_line({"lanes": 2, "why": "w", "rule": "r"}, 1), "lane off or unknown: the line is as before"
+r.CFG["credit_review"] = None; r.CFG.pop("credit_review"); r.RUNS = _saved[1]
+if _saved[0] is not None: r.CFG["credit_review"] = _saved[0]
+_os.environ.pop("OREN_API_KEY_FILE", None)
+print("ok #1465 API credit review is no plan lane")

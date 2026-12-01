@@ -446,7 +446,7 @@ body.act #gemc,body.act #btnHome,body.act .hud-mid .chip,body.act .tpill{display
 .final .cs svg{width:280px;max-width:100%}
 .final .fr{display:flex;gap:4px;align-items:flex-end;flex-wrap:wrap;justify-content:center;max-width:100%}.final .fr svg{width:36px}
 @media (max-width:500px){.final .fr svg{width:26px}}
-#fx{position:absolute;inset:0;pointer-events:none;z-index:6}
+#fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6}
 
 
 /* polish: pixel outlines, effects */
@@ -674,7 +674,7 @@ const ICON={
   fwd:'<svg viewBox="0 0 24 24" fill="none" stroke="#23303b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   home:'<svg viewBox="0 0 24 24" fill="none" stroke="#23303b" stroke-width="2.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 3l9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>',
   homeW:'<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 3l9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>',
-  say:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
+  say:'<svg class="say-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
   music:'<svg viewBox="0 0 24 24" fill="#23303b" aria-hidden="true"><path d="M9 4v11.3A3.5 3.5 0 1 0 11 18V8h7V4H9z"/></svg>',
   musicOff:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v11.3A3.5 3.5 0 1 0 11 18V8h7V4H9z" fill="#23303b" opacity=".45"/><path d="M4 4l16 16" stroke="#e4572e" stroke-width="3" stroke-linecap="round"/></svg>',
   play:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17 4v16L4 12z"/></svg>',
@@ -1421,10 +1421,13 @@ function tone(f,t,dur,o={}){const a=A;if(!a)return;const c=a.ctx;const osc=c.cre
 function noise(t,dur,o={}){const a=A;if(!a)return;const c=a.ctx;const s=c.createBufferSource();s.buffer=a.noise;const f=c.createBiquadFilter();f.type=o.ft||'bandpass';f.frequency.setValueAtTime(o.f||1000,t);
   if(o.f2)f.frequency.exponentialRampToValueAtTime(o.f2,t+dur);f.Q.value=o.q||1;const g=c.createGain();const v=o.vol||.1;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.004);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
   s.connect(f).connect(g).connect(o.bus||a.sfxBus);s.start(t,Math.random()*.5);s.stop(t+dur+.05);}
+const POPN=[0,2,4,5,7,9,11,12];
 const RAW={
   key(){const t=now();tone(1500,t,.03,{vol:.06,lp:5000});noise(t,.03,{ft:'highpass',f:4000,vol:.08});},
   pop(i=1){const t=now();tone(360+i*28,t,.08,{type:'sine',vol:.22,slide:900+i*40});noise(t,.04,{ft:'highpass',f:3000,vol:.03});},
-  ok(s=0){const t=now(),b=72+Math.min(s,7);[0,4,7,12].forEach((d,k)=>tone(NT(b+d),t+k*.05,.16,{type:k%2?'triangle':'square',vol:.06,lp:4200}));tone(NT(b+19),t+.2,.35,{type:'sine',vol:.05,vib:1});},
+  yes(s=0){const t=now(),b=72+Math.min(s,7);[0,4,7,12].forEach((d,k)=>tone(NT(b+d),t+k*.05,.16,{type:k%2?'triangle':'square',vol:.06,lp:4200}));tone(NT(b+19),t+.2,.35,{type:'sine',vol:.05,vib:1});},
+  /* #1007 a right answer: one note of a major scale per answer in a row (i = 0..7, the top note stays) */
+  ok(i=0){const t=now(),b=72+POPN[Math.min(Math.max(i|0,0),7)];[0,4,7,12].forEach((d,k)=>tone(NT(b+d),t+k*.05,.16,{type:k%2?'triangle':'square',vol:.06,lp:4200}));tone(NT(b+19),t+.2,.35,{type:'sine',vol:.05,vib:1});},
   no(){const t=now();tone(NT(55),t,.12,{type:'triangle',vol:.2,lp:900});tone(NT(51),t+.12,.2,{type:'triangle',vol:.17,lp:700});noise(t,.08,{ft:'lowpass',f:500,vol:.08});},
   gem(){const t=now();[88,93,96,100].forEach((n,k)=>tone(NT(n),t+k*.04,.1,{type:'sine',vol:.07}));},
   hit(){const t=now();noise(t,.3,{ft:'lowpass',f:1200,f2:200,vol:.4});tone(150,t,.25,{type:'sine',vol:.35,slide:40});tone(NT(40),t+.02,.15,{type:'square',vol:.05,lp:600});},
@@ -1443,6 +1446,18 @@ const RAW={
   blip(p=520){const t=now();tone(p,t,.04,{vol:.12,lp:2600});}
 };
 const sfx={};for(const k of Object.keys(RAW))sfx[k]=(...a)=>{if((save.snd|0)<1||!audio())return;try{RAW[k](...a);}catch(e){}};
+/* #1007 a right answer = a small "pop" in every activity (all of them play sfx.ok): a short confetti burst where the kid tapped (unless the activity bursts itself), a light vibration,
+   and a note that rises with each right answer in a row; sfx.no or a new screen starts again. Plain confirmations (parent panel, starting a step) use sfx.yes. Nothing waits for it. */
+const POP={n:0,streak:0,conf:0,vib:0,note:0};window.__pop=POP;
+let popAt={x:-1,y:0,t:0},lastBurst=0;
+addEventListener('pointerdown',e=>{popAt={x:e.clientX,y:e.clientY,t:Date.now()};},true);
+const popReset=()=>{POP.streak=0;};
+const sfxNo=sfx.no;sfx.no=(...a)=>{popReset();return sfxNo(...a);};
+sfx.ok=(...a)=>{const i=Math.min(POP.streak,7);POP.n++;POP.streak++;POP.note=i;
+  if(!document.body.classList.contains('inpar')){
+    queueMicrotask(()=>{if(performance.now()-lastBurst<50)return;POP.conf++;try{const c=cv.getBoundingClientRect(),near=popAt.x>=0&&Date.now()-popAt.t<2500;burst(near?popAt.x-c.left:c.width/2,near?popAt.y-c.top:c.height*.45,10,.7);}catch(e){}});
+    if(!RM()&&navigator.vibrate)try{POP.vib++;navigator.vibrate(18);}catch(e){}}
+  if((save.snd|0)<1||!audio())return;try{RAW.ok(i);}catch(e){}};
 /* music: each world has its own key, chords, groove and a 4-bar melody that repeats (A A B A) */
 const SC={maj:[0,2,4,5,7,9,11],min:[0,2,3,5,7,8,10],dor:[0,2,3,5,7,9,10],lyd:[0,2,4,6,7,9,11]};
 const THEMES={map:{bpm:92,root:60,sc:'maj',prog:[0,5,3,4],lead:'square',dr:1},valley:{bpm:96,root:62,sc:'maj',prog:[0,3,4,0],lead:'triangle',dr:1},
@@ -1609,7 +1624,7 @@ const MISS=new Map();MISS.ms=60000;window.__miss=MISS;
 /* #1074 per clip: how it went (expected and real length, replays, wait before it started) and the last clip, for the parent's 'bad voice' button */
 const CLIP={rep:{},last:null};window.__clip=CLIP;
 addEventListener('pointerdown',e=>{const b=e.target&&e.target.closest&&e.target.closest('button');
-  if(b&&(b.id==='btnSay'||b.getAttribute('aria-label')==='הקראה'||b.querySelector('path[d^="M4 9v6h4l5 4V5"]')))MISS.clear();},true);
+  if(b&&(b.id==='btnSay'||b.getAttribute('aria-label')==='הקראה'||b.querySelector('.say-ico')))MISS.clear();},true);
 function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();done=done||(()=>{});const en=lang==='en';part=part|0;if(!part){try{if(GV.audio){GV.audio.pause();GV.audio=null;}}catch(e){}try{speechSynthesis.cancel();}catch(e){}}
   const parts=ttsParts(en?plain(t):fullSpell(t,ownKeep(done.it))),last=part>=parts.length-1,raw=ttsParts(t),rp=raw.length===parts.length?raw[part]:t;
   const url=ttsUrl(parts[part],en,slow,done.it&&done.it.voice);/* #53 a friend line carries the friend's own voice (friend.js), else the game voice */
@@ -1627,8 +1642,8 @@ function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();do
        16 s of silence. Then the 🔊. */
     if(again||why==='blocked'||why==='timeout')return miss(why,{});
     logIssue('voice',why+' (retry)');track('retry',{what:'voice',why});const tok={pause(){}};GV.audio=tok;const t1=Date.now();
-    const back=(st,sv)=>{if(st!==200)track('au',{ev:'http',src:'google',st:typeof st==='number'?st:200,sn});if(GV.audio!==tok)return;GV.audio=null;if(sqOld(done.it))return done();
-      if(st===200){googleSay(t,lang,1,part,slow,done);return;}miss(why,{st,sv:String(sv||'').slice(0,40),ms:Date.now()-t1});};
+    const back=(st,sv)=>{if(st!==200)track('au',st==='type'?{ev:'http',src:'google',ct:String(sv||'').slice(0,40),sn}:{ev:'http',src:'google',st:typeof st==='number'?st:200,sn});/* a 200 that is not audio logs its content-type (ct), not a fake st 200 */if(GV.audio!==tok)return;GV.audio=null;if(sqOld(done.it))return done();
+      if(st===200){googleSay(t,lang,1,part,slow,done);return;}/* known cost: the retry fetch and then the fresh Audio below are two requests (a third if the first was uncached); the browser/site cache normally answers the Audio */miss(why,{st,sv:String(sv||'').slice(0,40),ms:Date.now()-t1});};
     fetch(url).then(r=>{const ty=r.headers.get('content-type')||'';if(r.ok&&/audio/.test(ty))return back(200);
       return r.text().then(x=>{let sv=x;try{const j=JSON.parse(x);sv=j.why||j.error||'';}catch(e){}back(r.ok?'type':r.status,r.ok?ty:sv);},()=>back(r.status,''));},()=>back(0,'network'));};
   const tm=setTimeout(()=>{if(!go)fall('timeout');},GV.ms);/* the browser voice only after a retry and a long wait (#36) */
@@ -1758,7 +1773,7 @@ addEventListener('resize',()=>{bgSize();paintBG(performance.now());});bgSize();b
 const cv=$('#fx'),cx=cv.getContext('2d');let parts=[],raf=0;
 function fit(){cv.width=cv.clientWidth*devicePixelRatio;cv.height=cv.clientHeight*devicePixelRatio;}addEventListener('resize',fit);fit();
 const PC=['#ffcf4d','#4fbf63','#3cc8bb','#ff7eb6','#e4572e','#8ccbea','#ffffff'];
-function burst(x,y,n=24,sp=1,cols=PC){if(RM()||window.__fast)return;for(let i=0;i<n;i++){const a=Math.random()*Math.PI*2,s=(2+Math.random()*6)*sp;parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-4,sz:6+Math.random()*8,c:cols[i%cols.length],life:70+Math.random()*40,r:Math.random()*6,sp:i%4===0});}if(!raf)raf=requestAnimationFrame(tick);}
+function burst(x,y,n=24,sp=1,cols=PC){lastBurst=performance.now();if(RM()||window.__fast)return;for(let i=0;i<n;i++){const a=Math.random()*Math.PI*2,s=(2+Math.random()*6)*sp;parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-4,sz:6+Math.random()*8,c:cols[i%cols.length],life:70+Math.random()*40,r:Math.random()*6,sp:i%4===0});}if(!raf)raf=requestAnimationFrame(tick);}
 function rain(){CELEB.rain++;const w=cv.clientWidth;for(let i=0;i<5;i++)setTimeout(()=>burst(Math.random()*w,cv.clientHeight*.35,36,1.4),i*220);}
 /* #427 the end of a mission: one fixed 2 s celebration, always the same (the card glows, one short chime, the music steps back);
    the big one (confetti + the win music) is bigCelebration(), only at the end of a story chapter (story.js calls it) */
@@ -1781,7 +1796,7 @@ function addGems(n,fromEl){save.gems=(save.gems|0)+n;
 const app=$('#app');let backTo=null,curWorld=null;
 const wipeEl=$('#wipe');wipeEl.innerHTML='<i></i>'.repeat(70);
 function wipe(){if(window.__fast||RM())return;sfx.whoosh();wipeEl.hidden=false;[...wipeEl.children].forEach((c,i)=>{const r=i/10|0,col=i%10;c.style.animation='none';void c.offsetWidth;c.style.animation='';c.style.animationDelay=((r+col)*22)+'ms';});clearTimeout(wipe.t);wipe.t=setTimeout(()=>wipeEl.hidden=true,720);}
-function setScreen(id,w,back){SQ.scr++;hush();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
+function setScreen(id,w,back){SQ.scr++;popReset();hush();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
   if(app.dataset.w!==(w||'meadow')){app.dataset.w=w||'meadow';bgW=app.dataset.w;paintBG(performance.now());}setTheme(THEME_OF[app.dataset.w]||'map');
   if(!document.querySelector('.pzov.remote'))pauseOff();/* #659 the parent's pause stays over a screen change (a sync redraws home) */if(!ACTIVE_S.includes(id)&&id!=='sStart'&&id!=='sPar')herePut(null);backTo=back||null;$('#btnBack').style.visibility=back?'visible':'hidden';$('#btnBack').innerHTML=back===showMap||(back&&back.home)?ICON.home:ICON.back;$('#screens').scrollTop=0;play=null;stopSpeed();updateGems();wipe();evScreen(id);emit('screen',id,back);pzSync();}
 $('#btnSay').innerHTML=ICON.say;$('#btnMusic').innerHTML=ICON.music;$('#icoStart').innerHTML=ICON.play;

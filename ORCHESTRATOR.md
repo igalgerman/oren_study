@@ -14,7 +14,7 @@ Every review ends with `TEST: T0|T1|T2|T3` (FLOW.md, Reviewer; none = T2). For T
 
 ## The flow
 idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lanes -> review -> merge -> tests -> deploy -> one line to the owner.
-- Deploy after every green merge. Never force-push. No secrets in chat. Close-on-merge needs a `LIVE:` line (#652).
+- Deploy after every green merge. Never force-push. No secrets in chat. Close-on-merge needs a `LIVE: <what was seen, date>` line written by the deploy tour or a tester run; `LIVE: not checked` never closes a game issue (retried by itself, then one alarm to you; docs/tooling exempt) (#652, #1343).
 - Merge by hand ONLY with `python tools/runner/merge.py <pr>` (#636), never `gh pr merge`: it refuses a draft, a `blocked` PR, a `no-automerge`/`owner-merge` PR without the owner's merge-OK for its head (#904) and a CLOSED owner gate. Never tell a cloud session to merge.
 - `approve #n` / `express #n` from the owner: add label `express` at once, answer in one line.
 - Hand work carries `manual`, never `in-progress`; tooling never gets `core`. Do not split work into tiny issues.
