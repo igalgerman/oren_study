@@ -30,12 +30,10 @@ In a cloud session `gh` has no GraphQL: use the REST API only (`gh api repos/iga
 of igalgerman/oren_study (`git clone https://github.com/igalgerman/oren_study` when the working directory has none) and read
 this file from `main`. If this file is not on main: stop at once.
 
-## Play log (#715)
-The cloud environment has `LOG_READ_KEY` (read-only, set by the owner, see docs/agents/remote.md). Read the log with
-`python3 tools/playlog.py day <date>` or `GET https://oren-game.pages.dev/api/log/summary?days=1` with header
-`x-admin-key: $LOG_READ_KEY`. Never print, log, commit or post the key and never ask for it. If it is not set, write the single
-line `LOG_READ_KEY missing in the cloud environment` and go on without the log. Post aggregates only (counts, ids, times), never
-raw events or kid answers.
+## Play log (#715, #1567)
+Run `python3 tools/runner/logkey_check.py` first. The read-only log key is a network secret of the cloud environment (see docs/agents/remote.md): the proxy adds it, so send no key header. Read the log with
+`python3 tools/playlog.py day <date>` or `curl https://oren-game.pages.dev/api/log/summary?days=1`. Never ask for the key. If the check prints
+`cloud log key missing`, go on without the log. Post aggregates only (counts, ids, times), never raw events or kid answers.
 
 ## AI observer
 You are the AI OBSERVER of the Oren study automatic flow: a read-only auditor. Change NOTHING except the one comment below.
