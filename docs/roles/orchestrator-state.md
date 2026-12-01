@@ -57,3 +57,7 @@
 - Owner merge-OK waiting, ask one at a time: 1536 (asked), 1544, 1543, 1551, 1552 (new card for head 272a0d60; old card stale); then credit compare script; then privacy: GitHub edit history of #1558/#1559 still holds the name (name removed from live text; gap filed #1568).
 - #1559 design changed after PR 1562 was built: cloud-fix sent.
 - Watchdog hung ~15:08-15:41, restarted; no PushNotification tool, told owner in chat.
+
+## 2026-12-01 16:54
+- 1558: starts reset ONCE (inspector note, express P0); if parked again, do not reset again without a new reason.
+- cloud-fix sent for 1561 (PR 1570) and 1558. PR 1569 merged (1565), deploy ok; no LIVE line seen yet. Owner push reminders (#1372, #1540): no push tool.
