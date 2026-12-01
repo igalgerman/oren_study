@@ -13,6 +13,8 @@
 
 - 20:34 PR 1552 MERGED on owner OK, #1379 closed. Next: #1586 script (send owner when merged), #1576 (blocks #796), then PR 1589 (#977) may be asked.
 
+- 20:44 Owner URGENT: log (#1602 P0) and save (#1608 P0), both express, both running (run-1602, run-1608). PR 1596 merged, #1594 closed; #1601 left to the runner (express). #1607 queued (no-automerge). #1609 filed (handoff push fails). #1557 tester session waits on a human; requeued.
+
 ## HANDOFF 2026-12-01 20:11 (read this first)
 - Cron (session-only, RE-CREATE): was e8162c6f, one-shot 2 Dec 00:13: #1332 step 5, 24 h check of #1335 (Due line in its body) -> close, unblock #1322.
 - INSPECTOR asks the owner all merge OKs one at a time; send it the card key. Merge only with merge.py after owner_q.py gate = OPEN. A new head needs review + a new card; no card for a held green PR -> runner.merge_ok_post_if_green.
