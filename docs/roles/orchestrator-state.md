@@ -21,3 +21,8 @@
 - Owner (30 Nov): usage savings first; limit only SELF-STARTED work; owner-applied changes come as a ready script.
 - Observer 'merge now' lines: never merge without TEST: PASS / owner OK.
 - Older history: orchestrator-state.full-20261201-0712.bak, orchestrator-state.full-20261201-1925.bak
+
+## 2026-12-01 19:22
+- Merged on owner OK: 1536, 1544, 1551. 1543: refused (new commit 3ea6e67a after review + verify check failing): needs fix/review/new card. 1552: head 8106aa9a = merge main only; when green, post card (runner.merge_ok_post_if_green), close old cards, send inspector the key. Monitor by04s61fa (30 min).
+- TASK 1568 (executor): delete+refile #1558/#1559/#1564. I added label manual to #1559/#1564; copies come manual; on its report: relink Blocked by (#1571 etc.), PR 1562 new number, remove manual. If NOT deleted, remove manual again.
+- Filed #1576 (#796 blocked by it), #1577, #1578.
