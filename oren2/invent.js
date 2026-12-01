@@ -16,12 +16,12 @@ const PARTS=[
  {id:'tri',w:'פִּיפּ',c:'#3cd070',mv:'wiggle',sh:'<polygon points="40,6 75,70 5,70" stroke-linejoin="round"/>',snd:[{f:79,d:.07,t:'triangle',v:.14},{f:84,d:.12,t:'triangle',v:.14}]},
  {id:'cloud',w:'הוּ',c:'#b48cff',mv:'float',sh:'<g><circle cx="24" cy="48" r="18"/><circle cx="42" cy="34" r="22"/><circle cx="58" cy="48" r="17"/><rect x="24" y="48" width="34" height="17"/></g>',snd:[{f:64,d:.4,t:'sine',v:.16,vib:1}]},
  {id:'spike',w:'קְרַק',c:'#ff8a3d',mv:'pulse',sh:`<polygon points="${NS(8,38,22)}"/>`,snd:[{f:52,s:36,d:.22,t:'sawtooth',v:.1,lp:1400}]},
- {id:'ring',w:'לָה',c:'#ff4fd8',mv:'flip',sh:'<circle cx="40" cy="40" r="27" fill="none" stroke-width="14"/>',snd:[{f:72,s:77,d:.4,t:'sine',v:.16,vib:1}]},
+ {id:'ring',w:'לָה',c:'#ff4fd8',mv:'flip',sh:'<circle cx="40" cy="40" r="27" fill="none" stroke-width="{W}"/>',snd:[{f:72,s:77,d:.4,t:'sine',v:.16,vib:1}]},
  {id:'drop',w:'בְּלוּפּ',c:'#36d6ff',mv:'wobble',sh:'<path d="M40 5C58 28 71 43 71 54A31 31 0 0 1 9 54C9 43 22 28 40 5Z"/>',snd:[{f:70,s:86,d:.14,t:'sine',v:.2},{f:62,s:55,d:.14,t:'sine',v:.14}]}];
 const P=id=>PARTS.find(p=>p.id===id);
 T.addSay&&T.addSay([RULE,MORE,TITLE+'.'].concat(PARTS.map(p=>p.w)));T.addChoices&&T.addChoices([TITLE]);   /* #266 for pregen */
 /* one part as a picture; the top one of a creature gets eyes */
-const svg=(p,eyes)=>`<svg viewBox="0 0 80 80" aria-hidden="true"><g fill="${p.c}" stroke="rgba(0,0,0,.3)" stroke-width="3">${p.sh}</g>${eyes?'<g><circle cx="29" cy="34" r="8" fill="#fff"/><circle cx="51" cy="34" r="8" fill="#fff"/><circle cx="31" cy="35" r="4" fill="#1a0b3d"/><circle cx="53" cy="35" r="4" fill="#1a0b3d"/></g>':''}</svg>`;
+const svg=(p,eyes)=>`<svg viewBox="0 0 80 80" aria-hidden="true"><g fill="#4a3a6a" stroke="#4a3a6a" stroke-width="6" stroke-linejoin="round">${p.sh.replace('{W}',20)}</g><g fill="${p.c}" stroke="${p.c}" stroke-width="0" stroke-linejoin="round">${p.sh.replace('{W}',14)}</g>${eyes?'<g><circle cx="29" cy="34" r="8" fill="#fff"/><circle cx="51" cy="34" r="8" fill="#fff"/><circle cx="31" cy="35" r="4" fill="#1a0b3d"/><circle cx="53" cy="35" r="4" fill="#1a0b3d"/></g>':''}</svg>`;
 /* the saved creations: plain id lists, cleaned and capped on every read (an old or broken save never breaks the screen) */
 const clean=l=>(Array.isArray(l)?l:[]).map(a=>(Array.isArray(a)?a:[]).filter(id=>P(id)).slice(0,MAXP)).filter(a=>a.length>=2).slice(-MAX);
 const store=()=>{const s=T.S();s.inv=s.inv||{};s.inv.list=clean(s.inv.list);return s.inv;};
