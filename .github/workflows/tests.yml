@@ -25,15 +25,20 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      # #1378: every step that runs in the game tree skips when there is none (INFRA after #797): the job stays green and bills ~nothing
       - name: Install playwright
+        if: hashFiles('oren2/tests/run.sh') != ''
         uses: ./.github/actions/playwright
       - name: Shard split check
+        if: hashFiles('oren2/tests/run.sh') != ''
         working-directory: oren2
         run: bash tests/shard.test.sh
       - name: Time budget check
+        if: hashFiles('oren2/tests/run.sh') != ''
         working-directory: oren2
         run: bash tests/budget.test.sh
       - name: Run suites (shard ${{ matrix.shard }}/6)
+        if: hashFiles('oren2/tests/run.sh') != ''
         working-directory: oren2
         env:
           SUITES_SHARD: ${{ matrix.shard }}/6
@@ -42,7 +47,7 @@ jobs:
           RUN_BUDGET: '480'     # #187: the whole shard over 8 min fails (per-suite budgets: tests/budget.txt; table in the step summary)
         run: bash tests/run.sh
       - name: Keep suite times for the test gardener (tools/test_garden.py)
-        if: always()
+        if: always() && hashFiles('oren2/tests/run.sh') != ''
         uses: actions/upload-artifact@v4
         with:
           name: times-${{ matrix.shard }}
@@ -59,8 +64,10 @@ jobs:
         with:
           python-version: '3.12'
       - name: Build check (a fresh build_talents.py on the merged tree changes no built file, #503)
+        if: hashFiles('oren2/ci/buildcheck.py') != ''
         run: python3 oren2/ci/buildcheck.py
       - name: Game CI tests
+        if: hashFiles('oren2/ci/buildcheck.py') != ''
         run: |
           fail=0
           for t in oren2/ci/test_*.py; do
@@ -86,6 +93,16 @@ jobs:
           fail=0
           for t in tools/runner/test_*.py tools/split/test_*.py tools/test_*.py tools/ask/test/*_test.py; do
             echo "== $t"; python3 "$t" || { echo "FAILED: $t"; fail=1; }
+          done
+          exit $fail
+      - name: Python tool tests again with the game tree removed (#1378, #797)
+        # game-tree-ok: this step DELETES the game tree. INFRA must not read from the game tree: delete it and run every INFRA test once more (tools/test_infra_no_game_tree.py lists the files that read it)
+        if: hashFiles('tools/runner/runner.py') != ''
+        run: |
+          rm -rf oren2
+          fail=0
+          for t in tools/runner/test_*.py tools/split/test_*.py tools/test_*.py tools/ask/test/*_test.py; do
+            echo "== $t"; python3 "$t" || { echo "FAILED without the game tree: $t"; fail=1; }
           done
           exit $fail
       - name: Panel tests

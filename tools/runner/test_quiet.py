@@ -76,8 +76,9 @@ W.note_pass_start(key, 1234.0)
 assert W.last_pass_start() == {"ts": 1234.0, "key": [5, 7]}
 
 # 4. the game suites refuse to run on the PC (oren2/tests/localguard.test.sh: run.sh + lib.js guard)
-p = subprocess.run(["bash", "tests/localguard.test.sh"], cwd=str(HERE.parent.parent / "oren2"), capture_output=True, text=True, timeout=120)
-assert p.returncode == 0 and "PASS localguard" in p.stdout, (p.stdout, p.stderr)
+if (HERE.parent.parent / "oren2" / "tests" / "localguard.test.sh").exists():   # game-tree-optional (#1378): a GAME test, runs only while the game tree is in this checkout
+    p = subprocess.run(["bash", "tests/localguard.test.sh"], cwd=str(HERE.parent.parent / "oren2"), capture_output=True, text=True, timeout=120)   # game-tree-ok (#1378): inside the exists() check
+    assert p.returncode == 0 and "PASS localguard" in p.stdout, (p.stdout, p.stderr)
 
 print("ok")
 

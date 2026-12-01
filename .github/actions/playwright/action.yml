@@ -1,5 +1,6 @@
 name: Install playwright
 description: 'One shared step (tests, deploy, game-only) - playwright + chromium, retried because the browser download sometimes fails with a TLS error (#614, #1430)'
+# game-tree-ok (#1378): only called from steps guarded with hashFiles('oren2/...'), so it never runs without the game tree
 runs:
   using: composite
   steps:
