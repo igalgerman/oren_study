@@ -1286,7 +1286,7 @@ function evKeep(){try{if(EV.buf.length)localStorage.setItem(EV.k,JSON.stringify(
    so the server skips the ones the beacon already stored. The website logs even before the family save has loaded (the family id is fixed there); with no id (the Claude artifact)
    the send is impossible and counted (nof). */
 EV.st={ok:0,cli:0,srv:0,abt:0,net:0,mxb:0,szb:0,lst:0,shs:0,shd:0,bcn:0,nof:0};EV.stV=0;EV.stS=0;EV.landed=0;EV.bset=new WeakSet();EV.ssOk=0;EV.ssB=0;EV.ssN=0;EV.ssE=null;EV.shBusy=0;
-const evBase=()=>/claude\.ai|claudeusercontent/.test(location.host)||location.protocol==='file:'?'https://oren-game.pages.dev':'';/* #1602 a copy on another address logs to the family site (the worker allows it) */
+const evBase=()=>/claude\.ai|claudeusercontent/.test(location.host)||(location.protocol==='file:'&&!isAuto())?'https://oren-game.pages.dev':'';/* #1602 a copy on another address logs to the family site (the worker allows it) */
 const evFam=()=>FAM.on?FAM.id:(window.__noFamily?null:/^https?:$/.test(location.protocol)||evBase()?FAMILY:null);
 function evPost(o){let ab=0,tm=0;const st=EV.st;try{const body=JSON.stringify(o),ac=typeof AbortController==='function'?new AbortController():null;st.szb=body.length;st.mxb=Math.max(st.mxb,body.length);EV.stV++;
   if(ac)tm=setTimeout(()=>{ab=1;try{ac.abort();}catch(x){}},window.__logTimeout||15000);
