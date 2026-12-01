@@ -285,9 +285,9 @@ def test_tour_voice_check_waits_for_slow_clips():
     import os
     src = open(os.path.join(os.path.dirname(__file__), 'tour.js'), encoding='utf-8').read()
     v = src[src.index("check('voice-question'"):src.index("check('sound-button'")]
-    assert 'null, 20000)) return \'question not spoken\'' in v
+    assert 'null, 45000)) return \'question not spoken\'' in v   # #1588: 20 s was too short right after a deploy
     assert v.count("helpbtn:visible').first().click()") == 2
-    assert 'sleep(90000)' in src
+    assert 'sleep(180000)' in src   # the whole check may take longer than its waits
 
 
 test_tour_voice_check_waits_for_slow_clips()
