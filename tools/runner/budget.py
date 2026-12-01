@@ -37,14 +37,17 @@ def _save(d):
         tmp = STATE.with_suffix(f".{os.getpid()}.tmp"); tmp.write_text(json.dumps(d), encoding="utf-8"); os.replace(tmp, STATE)
     except OSError: pass
 
-def observe(who, remaining, limit, now=None):
-    """Store the newest reading of one token."""
-    d = _load(); d[who] = [int(remaining), int(limit), time.time() if now is None else now]; _save(d)
+def observe(who, remaining, limit, now=None, pool="core"):
+    """Store the newest reading of one token. #1610: `pool` = the resource it is from (a `gh api -i` REST header: core)."""
+    d = _load(); d[who] = [int(remaining), int(limit), time.time() if now is None else now]
+    d["_pool"] = {**(d.get("_pool") or {}), who: pool}; _save(d)
 
 def observe_rate(rate, who="app", now=None):
     """The cache refresh's {'graphql': [rem, lim], 'core': [rem, lim]}: the lower of the two counts."""
-    pairs = [v for v in (rate or {}).values() if v and v[1]]
-    if pairs: observe(who, *min(pairs, key=lambda v: v[0] / v[1]), now=now)
+    items = [(k, v) for k, v in (rate or {}).items() if v and v[1]]
+    if items:
+        k, v = min(items, key=lambda kv: kv[1][0] / kv[1][1])
+        observe(who, *v, now=now, pool=k)                                      # #1610: which resource (core / graphql) is the low one
 
 def _readings(d):
     return {k: v for k, v in d.items() if not k.startswith("_")}
@@ -80,15 +83,31 @@ def gap(reader):
     """#1109: seconds between two real reads of this reader while slow: the shared SLOW_GAP split by the reader's weight."""
     return SLOW_GAP / SHARES.get(reader, 1)
 
-def allow(reader, who=None, now=None):
+def pool(who=None, now=None):
+    """#1610: name of the pool with the lowest percent left: token + resource of the `gh api rate_limit` / header reading ('app:core',
+    'app:graphql') or 'app:graphql-answer' for the rateLimit of a real GraphQL answer (#1247); '' when unknown."""
+    now = time.time() if now is None else now
+    d = _load(); best = None
+    for k, v in _readings(d).items():
+        if (who is None or k == who) and v[1] and now - v[2] <= STALE_S:
+            p = 100 * v[0] / v[1]
+            if best is None or p < best[0]: best = (p, f"{k}:{(d.get('_pool') or {}).get(k) or 'rest'}")
+    for k, v in _gql(d, who, now).items():
+        p = 100 * v[0] / v[1]
+        if best is None or p < best[0]: best = (p, f"{k}:graphql-answer")    # the real GraphQL answer's rateLimit (#1247), apart from rate_limit's graphql
+    return best[1] if best else ""
+
+def allow(reader, who=None, now=None, merge_path=False):
     """May this reader make a real GitHub READ now? (True, '') or (False, why). Records the read when allowed.
+    #1610: merge_path=True (the merge guard's reads) is never held by slow mode, only the critical rule can stop it.
     The time of a reader's last slow-mode read is kept in gh_budget.json (`_last`), so one-shot scripts share the gap."""
     now = time.time() if now is None else now
     lv = level(who, now)
-    if lv == "normal" or reader in CRITICAL_OK: return True, ""
-    if lv == "critical": return False, f"GitHub budget guard: under {CRITICAL_PCT}% left, only the merger and canary read until the reset"
+    if lv == "normal" or reader in CRITICAL_OK or (merge_path and lv == "slow"): return True, ""
+    pl = pool(who, now)
+    if lv == "critical": return False, f"GitHub budget guard: under {CRITICAL_PCT}% left ({pl}), only the merger and canary read until the reset"
     d = _load(); last = d.get("_last") or {}
-    if now - last.get(reader, 0) < gap(reader): return False, f"GitHub budget guard: under {SLOW_PCT}% left, {reader} reads at most every {gap(reader):g} s"
+    if now - last.get(reader, 0) < gap(reader): return False, f"GitHub budget guard: under {SLOW_PCT}% left ({pl}), {reader} reads at most every {gap(reader):g} s"
     d["_last"] = {**last, reader: now}; _save(d)
     return True, ""
 
@@ -108,7 +127,7 @@ def log_line(calls, now=None, who=None, saved=None):
     sv = {}
     for t, _w, caller, _e in saved or ():
         if now - LOG_EVERY <= t <= now + 1: sv[caller] = sv.get(caller, 0) + 1
-    line = (f"{now:.0f} {level(who, now)} {'?' if p is None else p}% " + ",".join(f"{k}={v[0]}/{v[1]}" for k, v in sorted(d.items()))
+    line = (f"{now:.0f} {level(who, now)} {'?' if p is None else p}% pool={pool(who, now) or '?'} " + ",".join(f"{k}={v[0]}/{v[1]}" for k, v in sorted(d.items()))
             + " readers: " + (" ".join(f"{k}={n}" for k, n in sorted(per.items())) or "none")
             + (" 304: " + " ".join(f"{k}={n}" for k, n in sorted(sv.items())) if sv else ""))
     try:
