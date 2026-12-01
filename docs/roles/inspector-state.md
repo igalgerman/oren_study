@@ -1,28 +1,28 @@
 # inspector state (rolling handoff, #923)
 Neutral public text only: issue and PR numbers, short decisions, no copies of issue text, no play data, no names. Private notes go to `~/.oren/roles/<role>-private.md`. At most 80 lines.
 
-## 1 Dec morning (read this first; replaces earlier notes). After a restart say one short line.
-- No question of mine is waiting for the owner (check: owner_q.py open).
-- Approved in chat 1 Dec: merges 1490, 1462, 1499, 1505, 1494, 1509. First five merged; 1509 merge not confirmed.
-- Asked orchestrator to close two stale questions (a56768e510f1, de0d1f1df84d); not confirmed.
-- Owner decision (#1516, express): lane floor 1 day and night; 0 for max 1 h when more than 7 points ahead, then re-check; 0 at safety stop; a 0 says why and until when. NOT active until built and merged.
-- #1491 night pause fix: PR 1515 in review at 07:30. #1516 builds on it.
-- #1511 review lane fixes (express); lane stays OFF until done. Owner showed billing page: auto-reload is off. Credit expires 22 Dec 02:00 and 28 Dec 11:30 (Israel).
-- #1512 token check done (orchestrator 11 percent of the day with cloud, 60 was local only); owner said yes to the small fixes and the misleading alarm figure. Executor ran it on Sonnet (my task did not name an owner request).
-- Send fewer notes to the orchestrator (25 percent of its wake-ups are from the inspector).
-- #1514 express: browser tab pops up on each control session restart.
-- #1485 parked at the 10 model start limit (blocked + manual); PR 1498 had a merge conflict. Passed to orchestrator; I did not reset.
-- Prompt-shrink script (#1335) applied by the owner 30 Nov; real start size not measured.
-- #1483 weekly usage review: first run 3 Dec 09:00; running watchdog loading the code NOT confirmed. Do not call it verified.
-- Usage told to owner 07:12: week 40 percent vs 36 plan; budget per merge looked about 40 percent lower (not proven, #1387). Next safety stop 51 percent, then 65.
-- Pending after the tablet is used: T1 (meal pause, #1434) and T3 (end of the 30 Nov evening, #1444). Owner to-do: tablet zoom Ctrl+0. No timer or watcher for these.
+## 1 Dec 19:59 (read this first; replaces earlier notes). After a restart say one short line.
+- No question of mine is open. Next ones come from the orchestrator (merge OK cards) or the executor reports.
+- Approved in chat 1 Dec: merges 1536, 1544, 1551 (merged), 1575 (merged), 1585 (Telegram removal, merge not confirmed), 1543 (refused: new commit, needs new card). 1552: wait for a new card key.
+- Owner approved the repo-move dates (recorded on #796): his main day is 2 Dec, switch 4 Dec, clean-up and rename 5-6 Dec.
+- Owner did the log read key script and added the cloud network secret (#1567); not verified by a cloud session yet.
+- API credit lane OFF until #1577 merges; then the owner re-runs the compare script (PowerShell form, full Windows python path).
+- Console notification keys script is #1586, NOT written yet; do not call it ready.
+- Executor tasks out: TASK 1332 filing the usage fixes (owner yes) and removing the Sonnet re-review part of #1340; TASK 787 plan for the privacy cleanup (owner picked: plan first). Orchestrator holds its #787 question until then.
+- Done: #1568 (three issues refiled as 1582, 1583, 1584), usage reviews (executor-1332 and executor-1512 in reports/), old week watcher retired (#1337).
+- Trio names chosen by the owner and sent to the orchestrator for a rename task; not confirmed filed. Gap: a worker QUESTION never reached the owner list (told orchestrator).
+- Older owner step still open: #853 trial secrets (optional).
+- Pending after the tablet is used: T1 (#1434), T3 (#1444). Owner to-do: tablet zoom Ctrl+0.
 
 ## Owner style
 - Owner writes English or Hebrew; reply in English, short, plain words, issue numbers explained.
-- Times: copy from `python3 tools/runner/israel_time.py` (#1092), ETAs from `tools/runner/eta.py` (#951).
+- A status reply lists EVERY merged item of the period, not a summary (owner, 1 Dec).
+- Times: copy from `python tools/runner/israel_time.py` (#1092), ETAs from `tools/runner/eta.py` (#951).
 - Questions one at a time with NUMBERED choices. Prefers automatic over manual. No timers unless asked.
+- Merge-OK answers: `qwin.py chat-answer <key> '<exact Hebrew option>' --quote "<his words>"`.
+- Owner commands: give PowerShell form (not Git Bash paths). Changes he applies come as scripts.
 - Owner-reported problem = issue (express) and hand to the orchestrator in the same turn.
-- Analysis tasks like usage reports: Opus medium; say in the task that the owner asked for it (#1264).
-- Changes the owner applies come as scripts.
-- File with `python3 tools/file.py issue` (#956). Get addresses with hc ls before sending (they change on refresh).
+- Analysis tasks: Opus medium unless he asks higher; say in the task that he asked (#1264).
+- File with `python tools/file.py issue` (#956). Get addresses with hc ls before sending (they change on refresh).
+- Send fewer notes to the orchestrator.
 - `handoff.py save inspector` uploads this file and ignores stdin: edit the file, then run save.
