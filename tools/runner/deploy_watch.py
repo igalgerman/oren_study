@@ -1,5 +1,5 @@
 """#815: deploy failures reach the one backlog. The deploy workflow (INFRA or GAME) writes no issue and needs no `issues: write`: it posts
-the commit statuses `deploy` and `deploy-tour` on the deployed sha (oren2/ci/deploy_ci.py status). The watchdog's one batched read
+the commit statuses `deploy` and `deploy-tour` on the deployed sha (the game CI's deploy_ci.py status). The watchdog's one batched read
 (ghcache, #329) brings the last main commits of both repos with their statuses (cache['deploys'], no extra call); this tick opens in
 INFRA, through R.gh (App token, the #783 scrub):
  - `Deploy failed` (P0): ONE open issue, opened on the first failure, a comment on each new failed deploy; the next green deploy gets
@@ -21,8 +21,8 @@ def _game_prefixes():
     try:
         import sys; sys.path.insert(0, str(HERE.parent))
         import projects as P
-        return tuple(x for pr in P.projects().values() if pr.get("kind") == "game" for x in pr.get("paths", [])) or ("oren2/", "oren/")
-    except Exception: return ("oren2/", "oren/")
+        return tuple(x for pr in P.projects().values() if pr.get("kind") == "game" for x in pr.get("paths", [])) or ("oren2/", "oren/")  # game-tree-ok: path prefixes only, no read
+    except Exception: return ("oren2/", "oren/")  # game-tree-ok: path prefixes only, no read
 
 def is_game_file(path):
     return any(path.startswith(x) for x in _game_prefixes()) and "/tests/" not in path

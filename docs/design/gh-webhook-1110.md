@@ -8,7 +8,7 @@ Cloudflare free plan limits (Workers/Pages Functions: 100,000 requests/day; D1: 
 If a day ever gets near a limit the receiver answers 503, GitHub redelivers later, and the PC falls back to polling: nothing breaks.
 
 ## How it works
-- `POST /api/gh-webhook` (`oren2/cf/tools/ghhook_part.js`): checks `X-Hub-Signature-256` (HMAC-SHA256 of the raw body with the Pages secret `GH_WEBHOOK_SECRET`, constant-time compare); no secret configured -> 503, bad/missing signature -> 401, nothing stored. Stores ONE small row per delivery in D1 `gh_events` (event, repo, action, number, time; never the payload), a redelivery (same delivery id) is stored once, the table keeps the newest ~1000 rows.
+- `POST /api/gh-webhook` (`tools/console/ghhook_part.js`): checks `X-Hub-Signature-256` (HMAC-SHA256 of the raw body with the Pages secret `GH_WEBHOOK_SECRET`, constant-time compare); no secret configured -> 503, bad/missing signature -> 401, nothing stored. Stores ONE small row per delivery in D1 `gh_events` (event, repo, action, number, time; never the payload), a redelivery (same delivery id) is stored once, the table keeps the newest ~1000 rows.
 - `GET /api/gh-events?since=<id>`: the console read key (`x-console-key`, same as the owner console) returns newer rows.
 - PC (`tools/runner/ghwebhook.py`, called inside `watchdog.ghcache_tick`): pulls new rows from our own site (not GitHub). The feed is "live" only while the last pull worked and an event came within 24 h. Live: the GitHub cache refresh runs when an event arrived, else at most every 120 s (the cache is unusable after 180 s). Not live: the old once-a-minute poll. So polling stays the fallback and a broken webhook costs nothing.
 

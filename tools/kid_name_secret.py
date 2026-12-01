@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#791 set the GitHub Actions secret KID_NAME from the private names file, so nobody types the name and nothing prints it.
 The forms (byte-exact, the first of each kind in file order): Latin -> "en", Hebrew without nikud -> "he", Hebrew with nikud
--> "he_nikud"; the secret is their JSON (oren2/kidname.py reads it). The names file is the privacy scrub's one
+-> "he_nikud"; the secret is their JSON (the game's kidname.py reads it). The names file is the privacy scrub's one
 (`private_names.txt` in OREN_HOME, default ~/.oren; env PRIVATE_NAMES_FILE), outside the repo.
 Usage: python tools/kid_name_secret.py --check            what would be set (keys only, never a form)
        python tools/kid_name_secret.py --set [--game]      gh secret set KID_NAME (value from stdin) on the repo that deploys now

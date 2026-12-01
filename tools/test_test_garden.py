@@ -84,6 +84,9 @@ assert G.run_if_due(m, now + 7 * DAY + 1, spawn=lambda: spawned.append(1)) is Tr
 
 # --- the real repo: run.sh's suite list and quarantine.txt parse ---
 real = G.suite_list()
-assert "help desktop" in real and "playthrough phone" in real, real[:5]
+if G.game_root():   # game-tree-optional (#1378): the real suite list exists only where the game tree is
+    assert "help desktop" in real and "playthrough phone" in real, real[:5]
+else:
+    assert real == [] and G.quarantine_entries() == [] and G.read_test("help") == "", "no game tree: nothing to read"
 assert isinstance(G.quarantine_entries(), list)
 print("PASS test_garden")

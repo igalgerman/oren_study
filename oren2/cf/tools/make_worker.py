@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bundle the website (index.html, manifest, icons) and the save API into one Pages _worker.js.
 Used for deploys where the asset-upload step is not available."""
-import base64,json,pathlib,sys
+import base64,json,os,pathlib,sys
 d=pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0,str(d.parent))
 import kidname   # #791: the worker's own texts hold the kid-name tokens; filled like build_talents.py
@@ -611,9 +611,18 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  return new Response('Not found',{status:404});}};
 '''%(json.dumps(html,ensure_ascii=False),json.dumps(LISTEN,ensure_ascii=False),NUMJS,SHOTSJS,json.dumps(man,ensure_ascii=False),json.dumps(sw,ensure_ascii=False),i192,i512)
 js=js.replace('/*MCP_PART*/',(d/'tools'/'mcp_part.js').read_text(encoding='utf-8'))
-js=js.replace('/*CONSOLE_PART*/',(d/'tools'/'console_part.js').read_text(encoding='utf-8').replace('/*CONSOLE_PAGE*/','const CON_PAGE='+json.dumps((d/'tools'/'console_page.html').read_text(encoding='utf-8'),ensure_ascii=False)+';'))
-js=js.replace('/*GHHOOK_PART*/',(d/'tools'/'ghhook_part.js').read_text(encoding='utf-8'))
+# #1379 the owner console (page, api, github hook) lives in INFRA, tools/console/ (CONSOLE_DIR overrides). A game-only checkout has none: its worker
+# answers the console routes with 404 (tests and previews of the game); deploy.sh refuses to deploy such a build to production.
+CON=pathlib.Path(os.environ.get('CONSOLE_DIR') or d.parent.parent/'tools'/'console')
+if (CON/'console_part.js').is_file():
+  js=js.replace('/*CONSOLE_PART*/',(CON/'console_part.js').read_text(encoding='utf-8').replace('/*CONSOLE_PAGE*/','const CON_PAGE='+json.dumps((CON/'console_page.html').read_text(encoding='utf-8'),ensure_ascii=False)+';'))
+  js=js.replace('/*GHHOOK_PART*/',(CON/'ghhook_part.js').read_text(encoding='utf-8'))
+else:
+  print('worker: no console folder ('+str(CON)+'): console routes answer 404',file=sys.stderr)
+  js=js.replace('/*CONSOLE_PART*/',"const consoleMcp=async()=>J({error:'no console in this build'},404),consoleApi=consoleMcp,conPage=()=>new Response('Not found',{status:404});")
+  js=js.replace('/*GHHOOK_PART*/',"const ghHookApi=async()=>J({error:'no console in this build'},404);")
 js=kidname.fill(js,FORMS)
-out=d/'dist';out.mkdir(exist_ok=True)
-(out/'_worker.js').write_text(js,encoding='utf-8')
+# WORKER_OUT=<file>: write the bundle there instead of cf/dist/_worker.js (#1379: test builds never overwrite the build another run reads)
+out=pathlib.Path(os.environ.get('WORKER_OUT') or d/'dist'/'_worker.js');out.parent.mkdir(parents=True,exist_ok=True)
+out.write_text(js,encoding='utf-8')
 print('worker',len(js.encode()))
