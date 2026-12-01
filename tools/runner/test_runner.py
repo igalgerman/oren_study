@@ -2372,3 +2372,62 @@ _proc2 = _src2 = Path(r.__file__).read_text(encoding="utf-8").split("def process
 assert _proc2.count("review_plan(") == 3 and "remote_review_prompt(n, pr, red, plan)" in _proc2 and "rereview_prompt(n, pr, reviewed[\"sha\"], new, plan)" in _proc2
 assert _proc2.count("post_polish(") == 2 and _proc2.count("not plan[\"polish\"]") >= 2, "polish PRs post no new polish notes"
 print("ok #1478 review plan")
+
+# --- #1465: a review on the API credit burns no plan usage: its run holds no lane; used up / key bad / off drop back by themselves; a later grant returns ---
+import credit_lane as _CL, json as _j, tempfile as _tf, os as _os
+_ck = _tf.mkdtemp(prefix="credit-lane-"); _runs = Path(_ck) / "runs"; _runs.mkdir()
+_key = Path(_ck) / "key"; _key.write_text("sk-test-not-real"); _os.environ["OREN_API_KEY_FILE"] = str(_key)
+_on = {"credit_review": {"enabled": True, "autoreload_off_confirmed": True, "retry_minutes": 60}}
+_NOW = 1_800_000_000.0; _alive = lambda pid: True
+def _lock(n, pid=4242): (_runs / "credit-review.lock").write_text(f"{pid}\n#{n} API review\n{_NOW:.0f}")
+def _clear(): [p.unlink() for p in _runs.glob("*") if p.is_file()]
+assert _CL.state(_on, _runs, _NOW, alive=_alive) == ("idle", None)                       # on, no review running
+_lock(7); assert _CL.state(_on, _runs, _NOW, alive=_alive) == ("reviewing", 7)
+assert _CL.reviewing(7, _on, _runs, _NOW, alive=_alive) and not _CL.reviewing(8, _on, _runs, _NOW, alive=_alive)        # only that issue holds no lane
+assert _CL.holder(_runs, alive=lambda p: False) is None, "a dead holder is no review"
+assert _CL.state({}, _runs, _NOW, alive=_alive)[0] == "off" and _CL.state({"credit_review": {**_on["credit_review"], "autoreload_off_confirmed": False}}, _runs, _NOW, alive=_alive)[0] == "off"
+assert not _CL.reviewing(7, {}, _runs, _NOW, alive=_alive), "lane off: the run counts as a plan lane"
+# credit used up: the lane marks it, the review runs on the plan; the run is a plan lane again; after retry_minutes the lane may try again (a later grant)
+(_runs / "credit_review.json").write_text(_j.dumps({"used_up_at": int(_NOW) - 60}))
+assert _CL.state(_on, _runs, _NOW, alive=_alive) == ("used up", None) and not _CL.reviewing(7, _on, _runs, _NOW, alive=_alive)
+assert _CL.reviewing(7, _on, _runs, _NOW + 3700, alive=_alive), "cool-down over: the lane tries again, a later grant frees the lane again"
+(_runs / "credit_review.json").write_text(_j.dumps({}))                                   # the lane cleared the mark after a good run
+assert _CL.reviewing(7, _on, _runs, _NOW, alive=_alive)
+# key expired / revoked / invalid: also back on the plan, until the key file changes
+assert _CL.state(_on, _runs, _NOW, today=__import__("datetime").date(2030, 1, 2), alive=_alive)[0] == "reviewing"
+_exp = {"credit_review": {**_on["credit_review"], "key_expires": "2030-01-01"}}
+assert _CL.state(_exp, _runs, _NOW, today=__import__("datetime").date(2030, 1, 1), alive=_alive)[0] == "reviewing", "the expiry day itself still works"
+assert _CL.state(_exp, _runs, _NOW, today=__import__("datetime").date(2030, 1, 2), alive=_alive) == ("key bad", None)
+(_runs / "credit_review.json").write_text(_j.dumps({"key_bad": _CL.key_mark()}))
+assert _CL.state(_on, _runs, _NOW, alive=_alive) == ("key bad", None) and not _CL.reviewing(7, _on, _runs, _NOW, alive=_alive)
+_key.write_text("sk-test-new-key-longer")                                                  # a new key file: the lane is back by itself
+assert _CL.reviewing(7, _on, _runs, _NOW, alive=_alive)
+# runner.off_lane: the run in API review holds no lane; remote_busy and the governor's models leave it out; the freed slot starts the next worker
+_saved = (r.CFG.get("credit_review"), r.RUNS)
+r.CFG["credit_review"] = _on["credit_review"]; r.RUNS = _runs; _clear()
+r.set_where(9201, "remote"); r.set_where(9202, "remote")
+_lock(9201, _os.getpid())
+assert r.off_lane(9201) and not r.off_lane(9202) and r.remote_busy([9201, 9202]) == 1
+_iss = [{"number": 9201, "labels": ["in-progress", "pack", "model:opus"]}, {"number": 9202, "labels": ["in-progress", "pack", "model:opus"]}]
+assert r.busy_models(_iss) == {"opus": 1}, "the burn fit and the plan usage never count the credit review"
+_free = [{"number": 9203, "labels": ["ready-for-agent", "pack"], "createdAt": "2026-01-01", "body": "## Acceptance\n- [ ] x"}]
+assert [i["number"] for i in r.select(_iss + _free, 2, 1, 0, 0, None, {9201})] == [9203], "the freed slot starts the next worker at once"
+assert r.select(_iss + _free, 2, 1, 0, 0, None, set()) == [], "without the credit review both lanes are plan lanes: no free slot"
+(_runs / "credit_review.json").write_text(_j.dumps({"used_up_at": int(time.time())}))      # credit used up in the middle: back to plan lanes, nothing to do for the owner
+assert not r.off_lane(9201) and r.remote_busy([9201, 9202]) == 2
+_clear(); assert not r.off_lane(9201), "review done (lock gone): a plan lane again"
+# the decision line and the one bottleneck line
+_info = _CL.sample(r.CFG, _runs, _NOW); assert _info["state"] == "idle" and _info["busy_share"] == 0.0
+_lock(9201, _os.getpid())
+for k in range(25): _info = _CL.sample(r.CFG, _runs, _NOW + 60 * k)
+assert _info["state"] == "reviewing" and _info["n"] == 9201 and _info["busy_share"] > 0.9 and _info["samples"] == 26
+assert _CL.bottleneck(r.CFG, _info, 2) and not _CL.bottleneck(r.CFG, _info, 0), "bottleneck only while other runs are in flight (their reviews run on the plan)"
+assert not _CL.bottleneck(r.CFG, {**_info, "samples": 5}, 2) and not _CL.bottleneck(r.CFG, {**_info, "busy_share": 0.5}, 2)
+assert "ONE credit lane is the bottleneck" in _CL.line(_info, True) and "bottleneck" not in _CL.line(_info) and _CL.line({"state": "off"}) == ""
+_g = r.credit_step({"lanes": 2, "stop": False, "why": "week 40%", "rule": "week pace"}, 2, _NOW + 3600)
+assert _g["credit"]["state"] == "reviewing" and "credit lane reviewing #9201" in r.decision_line(_g, 2) and _g["lanes"] == 2, "the lane count is never changed here"
+assert "credit lane" not in r.decision_line({"lanes": 2, "why": "w", "rule": "r"}, 1), "lane off or unknown: the line is as before"
+r.CFG["credit_review"] = None; r.CFG.pop("credit_review"); r.RUNS = _saved[1]
+if _saved[0] is not None: r.CFG["credit_review"] = _saved[0]
+_os.environ.pop("OREN_API_KEY_FILE", None)
+print("ok #1465 API credit review is no plan lane")
