@@ -52,3 +52,8 @@
 - Restarted from handoff. Cron re-created: 405e2870, 2 Dec 00:13 (#1335 check; replaces e0281043).
 - Owner gates for 1372/1540/1378 (PRs 1536/1544/1543) still CLOSED; asking one at a time, 1536 first.
 - PRs 1551 (PASS T0) and 1552 are with the runner; no manual review needed. Batch check: nothing groupable.
+
+## 2026-12-01 15:44
+- Owner merge-OK waiting, ask one at a time: 1536 (asked), 1544, 1543, 1551, 1552 (new card for head 272a0d60; old card stale); then credit compare script; then privacy: GitHub edit history of #1558/#1559 still holds the name (name removed from live text; gap filed #1568).
+- #1559 design changed after PR 1562 was built: cloud-fix sent.
+- Watchdog hung ~15:08-15:41, restarted; no PushNotification tool, told owner in chat.
