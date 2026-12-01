@@ -13,6 +13,7 @@ on the other. Both limited -> a short BOTH_WAIT, then retry. quick(s): every wai
 identity in .runs/gh_etag/, the next read sends If-None-Match, and a 304 (free: it does not count against the rate limit) returns the stored answer. Anything
 that is not a clean 200 or a valid 304 is read again without the condition. `python ghcache.py saved [minutes]` = counted and saved (304) calls per reader."""
 import datetime, hashlib, json, os, re, sys, threading, time
+from contextlib import contextmanager
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -505,6 +506,21 @@ def _rate(run):
         return {k: [res[k]["remaining"], res[k]["limit"]] for k in ("graphql", "core") if k in res}
     except (ValueError, KeyError, TypeError): return {}
 
+# #1610: >0 while this thread is on the merge path (ci_integrate, merge_block): slow mode never holds those reads (per thread:
+# a lane thread waiting for CI must not lift slow mode for the other threads; survives a module reload)
+_MERGE = globals().get("_MERGE") or threading.local()
+def in_merge_reads(): return getattr(_MERGE, "n", 0) > 0
+@contextmanager
+def merge_reads():
+    _MERGE.n = getattr(_MERGE, "n", 0) + 1
+    try: yield
+    finally: _MERGE.n -= 1
+
+def read_allowed(cmd, who="app", now=None):
+    """#1104/#1610: the budget guard of one gh call: (True, '') or (False, why). Writes, the cache refresh and the free rate_limit
+    read are never slowed; a merge-path read (merge_reads) only by the critical rule."""
+    if is_write(cmd) or _refreshing or cmd[1:3] == ["api", "rate_limit"]: return True, ""
+    return budget.allow(caller_of(cmd).split(":")[0], who, now, merge_path=in_merge_reads())
 _refreshing = False     # #1104: refresh() is the only source of a fresh budget reading: the guard never refuses it
 
 def refresh(run, now=None, run_owner=None):
@@ -872,9 +888,8 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
         if not ids: return 1, "API rate limit exceeded: limited until the reset, the pass does not wait (#911)"
     caller = caller_of(cmd)
     if len(cmd) > 2 and cmd[1] == "pr" and not is_write(cmd): note_pr_miss(cmd, caller, now)   # #1248
-    if not is_write(cmd) and not _refreshing and cmd[1:3] != ["api", "rate_limit"]:   # #1104: budget guard (slow < 40%, only merger/canary < 20%); writes, the cache refresh and the free rate_limit read are never slowed
-        ok, why = budget.allow(caller.split(":")[0], who, now)
-        if not ok: return 1, why
+    ok, why = read_allowed(cmd, who, now)                        # #1104: budget guard (slow < 40%, only merger/canary < 20%)
+    if not ok: return 1, why
     counted, saved = _parse_calls()
     budget.log_line(counted, now, saved=saved)                   # #1104: one rate-log line per 5 min (#1102: 304 answers apart)
     plan = cond_plan(cmd) if cmd[1:3] != ["api", "rate_limit"] else None   # #1102: a plain REST read is a conditional request
