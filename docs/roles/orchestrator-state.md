@@ -39,3 +39,6 @@
 
 ## 2026-12-01 19:59
 - HOLD the #787 yes/no until executor TASK 787 plan (child name in public INFRA) is in (inspector). It may move the 2 Dec repo-move step. PR 1585 merged.
+
+## 2026-12-01 20:02
+- 1379 starts reset ONCE (reason: conflict with #1575); no second reset. #1586 Blocked by #1379. 1552 card -> inspector at once when review PASS+green. HOLD asking PR 1589 (#977) until 1552 merged. #1594 express run started (run-1594).
