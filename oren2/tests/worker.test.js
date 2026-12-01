@@ -343,6 +343,15 @@ const path = require('path');
     const envJ = { ...env, SAVES: { ...env.SAVES, get: async (k, t) => { const v = kv.get(k); return v == null ? null : t === 'json' ? JSON.parse(v) : v; } } }, fj = (u, o) => m.default.fetch(new Request('https://oren.test' + u, o), envJ);   // a KV that reads json
     await fj('/api/tts/review', { method: 'POST', body: JSON.stringify(rv) }); const back = vc.reviewData(await (await fj('/api/tts/review')).text());
     ok('voicecheck #815: the review page on the site is read back', back.length === 3 && back[1].st === 'fix', JSON.stringify(back));
+    // the voice review page shows the stored text as plain text: markup in a sentence, a note or a mark stays text, and the tools still read it back
+    { const odd = [{ t: 'x', n: '</script><i>a</i>', st: 'ok" class="y', note: '<b class="x">n</b>', v: K, r: 0.9 }, null, 5];
+      await fj('/api/tts/review', { method: 'POST', body: JSON.stringify(odd) }); const h = await (await fj('/api/tts/review')).text();
+      const el = {}, doc = { getElementById: id => (el[id] = el[id] || {}), querySelectorAll: () => [] };
+      new Function('document', 'Audio', /<script>([\s\S]*)<\/script>/.exec(h)[1])(doc, function () {});
+      const back2 = vc.reviewData(h), L2 = (el.l && el.l.innerHTML) || '';
+      ok('voice review page: markup in the stored text shows as plain text', h.split('</script>').length === 2 && !/<i>|<b /.test(L2) && /&#60;i&#62;/.test(L2) && /class="c "/.test(L2) && back2.length === 1 && back2[0].n === odd[0].n, L2);
+      await fj('/api/tts/review', { method: 'POST', body: '{"x":1}' }); const e2 = await fj('/api/tts/review');
+      ok('voice review page: stored text that is not a list shows an empty page', e2.status === 200 && /const D=\[\];let a,/.test(await e2.text())); }
     const votes = { 'רבע': { v: 'רעבע', at: 7 }, 'ספר#1': 'סֵפֶר', 'שמה': { v: '', half: [], note: 'x', at: 9 } };
     const said = ['שלום', 'יש 3 עפרונות', 'רבע', 'חדש 5'].map(t => ({ t, v: K, r: 0.9 })), st = { items: {}, applied: {}, queue: [] };
     vc.seed(st, { votes, choose: [{ id: 'רבע', w: 'רבע' }], review: back }, said, { 'שלום': 1, 'יש 3 עפרונות': 1, 'רבע': 1 });
