@@ -275,4 +275,6 @@ wf = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "
 pm = "\n".join(l for l in wf.split("\n  preview-main:")[1].split("\n  pregen:")[0].splitlines() if not l.lstrip().startswith("#"))
 assert "vars.PREVIEW_PROJECT != ''" in pm and "DEPLOY_ENABLED" not in pm and "needs:" not in pm.split("steps:")[0], "preview of main runs with the switch off"
 assert "PREVIEW: '1'" in pm and "PAGES_PROJECT: ${{ vars.PREVIEW_PROJECT }}" in pm and "deploy_ci.py compare" in pm and "oren-game\n" not in pm
+assert "statuses: write" in pm and "context=preview-compare" in pm and "steps.cmp.outcome" in pm and "always() && steps.pv.outputs.ran == 'true'" in pm   # #1372: the switch reads this status
+assert "state=success" in pm and "state=failure" in pm and "$OUTCOME\" = success" in pm                                    # only a green compare is success
 print("ok preview of main + compare (#815)")
