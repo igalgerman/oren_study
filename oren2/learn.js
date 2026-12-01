@@ -82,11 +82,14 @@ const dueOf=(st,c,t)=>isDue(view(st,c,t),t)||!!(c.ext&&c.ext.dueNow);
 function pick(st,cands,o){st=ensure(st);o=o||{};const t=o.t==null?today():o.t;const ex=o.exclude||new Set();
   let pool=cands.filter(c=>!ex.has(c.skill));if(!pool.length)return null;
   const lastC=cands.find(c=>c.skill===st.rc[0]);const lastTopic=lastC&&lastC.topic;
-  const anyDue=pool.some(c=>dueOf(st,c,t));const wantReview=o.review!=null?!!o.review:anyDue&&rnd()<.2;
+  const anyDue=pool.some(c=>dueOf(st,c,t));let wantReview=o.review!=null?!!o.review:anyDue&&rnd()<.2;
+  /* #1601 a review comes back with other questions: a fixed question set (c.fixed: a story's questions, a fixed lesson list) is never a review pick;
+     nothing else due -> a normal pick (so a review slot never brings back a played mission that is not due) */
+  if(wantReview){if(pool.some(c=>!c.fixed&&dueOf(st,c,t)))pool=pool.filter(c=>!c.fixed);else wantReview=false;}
   /* #1601 a finished mission never goes ahead of a never-played one (one finish only records a few answers, so it ranked "learning" above "new");
      the journey step 'math' always plays the next level, so it stays; a review pick (a due one on purpose) is the only way back to a played one */
-  if(!wantReview&&o.review!==true){const fresh=pool.filter(c=>c.step==='math'||!played(st,c,t));if(fresh.some(c=>c.step!=='math'))pool=fresh;}
-  let best=null;for(const c of pool){const v=score(st,c,t,wantReview,lastTopic);if(o.review===true&&!v.due)v.s-=20;if(!best||v.s>best.v.s)best={c,v};}
+  if(!wantReview){const fresh=pool.filter(c=>c.step==='math'||!played(st,c,t));if(fresh.some(c=>c.step!=='math'))pool=fresh;}
+  let best=null;for(const c of pool){const v=score(st,c,t,wantReview,lastTopic);if(wantReview&&o.review===true&&!v.due)v.s-=20;if(!best||v.s>best.v.s)best={c,v};}
   const {c,v}=best;return {skill:c.skill,step:c.step,dom:c.dom,lv:v.lv,why:v.why,zone:v.z,name:c.name};}
 /* a day path of n steps: ~20% reviews (at least one when something is due), topics interleaved, each skill and each
    activity once (the journey step 'math' may repeat: it always plays the next level) */
@@ -431,7 +434,7 @@ function actExt(id){const r=T.S().tl[id];const TH=window.THINK;let n=r?r.n|0:0,a
   const sk=THK[id];if(sk&&TH&&TH.skillStat){const x=TH.skillStat(O.save,sk);if(x.n>=4){n=x.n;a=x.acc;}}return {n,acc:a,lv:1};}
 const grpOf=id=>T.GROUPS.find(g=>g.ids.includes(T.ACT[id].b.id));
 function actCands(dom){return T.dailyPool().filter(id=>!/^ln-/.test(id)&&(!dom||(grpOf(id)||{}).id===dom))
-  .map(id=>({skill:'a:'+id,step:id,dom:(grpOf(id)||{id:'other'}).id,topic:T.ACT[id].b.id,frontier:!((T.S().tl[id]||{}).n),ext:actExt(id),name:plain(T.ACT[id].b.name)+' — '+plain(T.ACT[id].name)}));}
+  .map(id=>({skill:'a:'+id,step:id,dom:(grpOf(id)||{id:'other'}).id,topic:T.ACT[id].b.id,frontier:!((T.S().tl[id]||{}).n),fixed:!!(T.fixedSet&&T.fixedSet(id)),ext:actExt(id),name:plain(T.ACT[id].b.name)+' — '+plain(T.ACT[id].name)}));}
 function cands(dom){if(dom==='math')return mathCands();if(dom)return actCands(dom);return [...mathCands(),...actCands()];}
 const nameOf=sk=>{if(PAR[sk])return PAR[sk];if(/^u:/.test(sk)){const u=O.ALLU.find(x=>x.id===sk.slice(2));return u?plain(u.name):sk;}if(/^a:/.test(sk)){const a=T.ACT[sk.slice(2)];return a?plain(a.name):sk;}return sk;};
 const paperToday=()=>{const p=ST().pp;return !!(p&&p.d===C.dayNum());};
