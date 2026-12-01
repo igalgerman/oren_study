@@ -168,6 +168,27 @@ def pass_decision(pass_held, key, last, now, backoff=PASS_BACKOFF_S):
         return False, f"back off: same ready issues {list(key)} as the pass started {int(now - float(last['ts']))}s ago"
     return True, ""
 
+def pass_failed(again, gov_zero):
+    """Pure (#1491): a pass that started nothing counts as failed (backoff, alert) only when the governor did NOT hold 0 lanes on purpose."""
+    return bool(again) and not gov_zero
+
+def _gov_file():
+    try: return json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+
+def gov_stale(gv, now):
+    """Pure (#1491): governor.json missing or older than 15 min (the age governor_now() trusts)."""
+    try: return now - float(gv["at"]) >= 15 * 60
+    except (KeyError, TypeError, ValueError): return True
+
+def refresh_governor(issues, now=None):
+    """#1491: a 0-lane hold (night floor 0) starts no pass, and only a pass wrote governor.json, so the 0 held until 07:00 whatever the week
+    meter did. Stale -> recompute it here with the pass's own governor (local usage files, no gh call) so pass_now() reads a real value. -> gv or None."""
+    now = time.time() if now is None else now
+    if not gov_stale(_gov_file(), now): return None
+    busy = [i["number"] for i in issues if "in-progress" in i["labels"]]
+    return R.governor_pass(R.remote_busy(busy), now, ready=R.ready_count(issues), models=R.busy_models(issues))
+
 def last_pass_start():
     try: return json.loads((R.RUNS / "pass_start.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): return None
@@ -183,6 +204,7 @@ def check_lanes(ts):
     rc, out = R.gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
+    refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
     ready = [i for i, _ in R.pass_now(issues)]     # #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
     if not ready: return
     key, now = tuple(sorted(i["number"] for i in ready)), time.time()
@@ -191,7 +213,7 @@ def check_lanes(ts):
     last = last_pass_start()
     again = bool(last and list(last.get("key") or []) == list(key))   # #842: same ready issues as the last start = that pass started nothing
     if again and not BO.due("run-pass", now): return
-    (BO.failed if again else BO.ok)("run-pass", now, tell)            # a new ready issue resets the wait
+    (BO.failed if pass_failed(again, R.night_zero_held(_gov_file(), now)) else BO.ok)("run-pass", now, tell)   # a new ready issue resets the wait; #1491: a pass held at 0 lanes is no failure
     note_pass_start(key, now)
     orch = R.hc_json("get", "orchestrator", "--json").get("address", "")
     name = f"run-pass-{int(time.time()) % 100000}"
@@ -1343,7 +1365,10 @@ _palarm = {"last": 0.0}
 def progress_signals(cache, busy, lanes):
     """#891: the facts cause() needs; read only when an alarm goes out (one gh call for main's checks, nothing else)."""
     import canary, freeze
-    now = time.time(); s = {"stop": canary.gov_stop(), "frozen": freeze.is_frozen(R.RUNS), "all_busy": lanes > 0 and busy >= lanes}
+    now = time.time()
+    try: hold = R.gov_hold(json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8")), now)   # #1491: 0 lanes on purpose -> the real rule + the expected resume time
+    except (OSError, ValueError): hold = None
+    s = {"gov_hold": hold, "stop": canary.gov_stop(), "frozen": freeze.is_frozen(R.RUNS), "all_busy": lanes > 0 and busy >= lanes}
     try: s["beat_age_s"] = now - int((R.RUNS / "watchdog.beat").read_text(encoding="utf-8"))
     except (OSError, ValueError): s["beat_age_s"] = None
     s["control_bad"] = any((R.hc_json("get", w, "--json") or {}).get("state") != "live" for w in ("orchestrator", "inspector"))
