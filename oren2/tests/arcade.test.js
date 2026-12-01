@@ -7,7 +7,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>{if(m.type()==='error'&&!/fonts|ERR_|Failed to load/.test(m.text()))errs.push('console: '+m.text());});
  await p.goto(L.URL);await L.noCoach(p);await sleep(500);
  await p.evaluate(()=>{const O=window.OREN,T=window.TAL;O.save.story.intro=1;T.S().prof={an:'cat',col:'#3a8fc4',love:'art'};window.TAL_arcade(()=>O.showMap());});await sleep(400);
- ok('arcade hall with 12 cabinets (runner #666, air hockey #668, pinball #667, chase, jump world #1002, invention machine #1020)',await p.locator('.cab').count()===12);ok('no tickets or prize shop',await p.locator('.prize,.tkbig').count()===0&&!/🎟|פְּרָסִים/.test(await p.textContent('#sTal')));await L.shot(p,{path:L.SHOTDIR+`/arc-${tag}-hall.png`,fullPage:true});
+ ok('arcade hall with 13 cabinets (friends tower #1557, runner #666, air hockey #668, pinball #667, chase, jump world #1002, invention machine #1020)',await p.locator('.cab').count()===13);ok('no tickets or prize shop',await p.locator('.prize,.tkbig').count()===0&&!/🎟|פְּרָסִים/.test(await p.textContent('#sTal')));await L.shot(p,{path:L.SHOTDIR+`/arc-${tag}-hall.png`,fullPage:true});
  const ids=['balloon','soccer','basket','swim','mole','frog','hockey','pinball','chase','runner'];
  for(const id of ids){const e0=errs.length;
    await p.evaluate(id=>window.__arc.start(id),id);await sleep(700);await L.shot(p,{path:L.SHOTDIR+`/arc-${tag}-${id}.png`});
@@ -107,6 +107,71 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('#1020 a save where inv is not an object (a string) is reset, the screen still opens',!bad.err&&JSON.stringify(bad.saved)==='[]'&&bad.inv==='object'&&await p.locator('.iv-part').count()===8,JSON.stringify(bad));
  await p.evaluate(()=>window.TAL_arcade());await sleep(300);await p.locator('#sTal .cab',{hasText:'מְכוֹנַת הַהַמְצָאוֹת'}).click();await sleep(300);
  await p.evaluate(()=>document.querySelector('#btnBack').click());await sleep(400);
- ok('#1020 back from the machine comes to the arcade hall',await p.locator('#sTal .cab').count()===12);
+ ok('#1020 back from the machine comes to the arcade hall',await p.locator('#sTal .cab').count()===13);
+
+ // #1557 friends tower: the engine (head lift, key + door, friend stop), every level solved by a script, real keys + touch pads, screenshots
+ await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.TAL_arcade();});await sleep(300);
+ ok('#1557 the arcade hall has its own tile "מִגְדַּל חֲבֵרִים"',await p.locator('#sTal .cab',{hasText:'מִגְדַּל חֲבֵרִים'}).count()===1);
+ const TWSOL=[
+ [{a:'go:14.5',b:'go:14.5'}],
+ [{a:'hop:14.5',b:'hop:14.5'}],
+ [{a:'go:6.8',b:'go:7.6'},{a:'jr',u:'Aon'},{a:'jr',u:'Af:6'},{a:'go:10.5',u:'held'},{a:'go:14.2',b:'go:14.8'}],
+ [{a:'go:9.4',b:'go:8.4'},{a:'jl',u:'Aon'},{a:'jl',u:'Af:6'},{a:'go:6.5',u:'held'},{a:'go:14.5',b:'go:14.5'}],
+ [{a:'go:12.5',b:'go:5'},{a:'go:8.5'},{b:'go:8.5'}],
+ [{a:'go:6.4',b:'go:5.4'},{a:'jl',u:'Aon'},{a:'jl',u:'Af:6'},{a:'go:2.4'},{a:'jl',u:'Af:5'},{a:'go:1.5',u:'held'},{a:'hop:12.5'},{a:'go:13.3'},{b:'hop:12.5'},{b:'go:14'}],
+ [{a:'go:5.4',b:'go:4.4'},{a:'jl',u:'Aon'},{a:'jl',u:'Af:6'},{a:'go:2.5',u:'held'},{a:'hop:12.4'},{a:'hop:14.95'},{b:'hop:12.4'},{b:'hop:14.5'}],
+ [{a:'hop:14.8',b:'go:5'},{a:'go:15.5',u:'held'},{a:'hop:10'},{b:'hop:10.65'}]];
+ const eng=await p.evaluate(sols=>{const M=window.__tower,out={};
+   const jump=(s,k)=>{let top=99;for(let n=0;n<80;n++){M.twStep(s,[k===0?{j:true}:{},k===1?{j:true}:{}]);top=Math.min(top,s.p[k].f);}return top;};
+   const s1=M.twMake(0);for(let n=0;n<30;n++)M.twStep(s1,[{},{}]);const solo=8-jump(s1,0);   /* how high a lone jump goes */
+   const s2=M.twMake(0);s2.p[1].x=5;s2.p[1].px=5;s2.p[0].x=5;s2.p[0].f=7.1;s2.p[0].pf=7.1;s2.p[0].g=false;for(let n=0;n<10;n++)M.twStep(s2,[{},{}]);const onHead=s2.p[0].on===s2.p[1]&&Math.abs(s2.p[0].f-7.1)<.01;
+   let top=99;for(let n=0;n<80;n++){M.twStep(s2,[{j:true},{}]);top=Math.min(top,s2.p[0].f);}const lifted=8-top;
+   /* the door: not without the key, not with only one inside */
+   const d=M.twMake(0);d.p.forEach(p=>{p.x=d.door.c+.5;p.px=p.x;});M.twStep(d,[{},{}]);const noKey=d.won;
+   d.held=0;d.p[1].x=3;d.p[1].px=3;M.twStep(d,[{},{}]);const oneIn=d.won;d.p[1].x=d.door.c+.5;M.twStep(d,[{},{}]);const both=d.won;
+   /* every level: a script reaches the door */
+   const cmd=(s,k,c)=>{if(!c)return {};const p=s.p[k],[n,v]=c.split(':');if(n==='go'||n==='hop'){const dd=+v-p.x;if(Math.abs(dd)<.09)return {};const i={};i[dd>0?'r':'l']=true;if(n==='hop')i.j=true;return i;}if(n==='jr')return {j:true,r:true};if(n==='jl')return {j:true,l:true};return {};};
+   const reached=(s,k,c)=>{if(!c)return true;const [n,v]=c.split(':');return (n==='go'||n==='hop')?Math.abs(+v-s.p[k].x)<.09:true;};
+   const cond=(s,u)=>{const [n,v]=u.split(':'),A=s.p[0];if(n==='won')return s.won;if(n==='Aon')return A.on===s.p[1]&&A.g;if(n==='held')return s.held>=0;if(n==='Af')return A.g&&!A.on&&A.f<=+v+.001;return false;};
+   const lv=sols.map((sol,i)=>{const s=M.twMake(i);let fr=0;sol.forEach((st,si)=>{if(si===sol.length-1)st.u='won';let n=0;while(!s.won&&n++<2400){const dn=st.u?cond(s,st.u):[0,1].every(k=>reached(s,k,k?st.b:st.a));if(dn)break;M.twStep(s,[cmd(s,0,st.a),cmd(s,1,st.b)]);fr++;}});return {won:s.won,sec:Math.round(fr/60)};});
+   /* the key is needed: the same walk without it never wins; a gate shuts without a plate */
+   const g=M.twMake(4);const closed=!g.gateOpen;for(let n=0;n<20;n++)M.twStep(g,[{},{}]);
+   const w=M.twMake(1);for(let n=0;n<400;n++)M.twStep(w,[{r:true},{r:true}]);
+   return {solo,lifted,onHead,noKey,oneIn,both,lv,closed:closed&&!g.gateOpen,noKeyWalk:w.won,n:M.TWL.length};},TWSOL);
+ ok('#1557 a lone jump rises about 1.4 tiles; standing on a friend\'s head lifts it by the head (jump height from the floor > 2)',eng.onHead&&eng.solo>1&&eng.solo<1.6&&eng.lifted>eng.solo+.8&&eng.lifted>2,JSON.stringify({solo:eng.solo,lifted:eng.lifted,onHead:eng.onHead}));
+ ok('#1557 the door opens only with the key AND both characters inside',!eng.noKey&&!eng.oneIn&&eng.both&&!eng.noKeyWalk,JSON.stringify({noKey:eng.noKey,oneIn:eng.oneIn,both:eng.both,walk:eng.noKeyWalk}));
+ ok('#1557 8 levels, every one solved by a scripted solution that reaches the door, each in 60 s or less',eng.n===8&&eng.lv.length===8&&eng.lv.every(x=>x.won&&x.sec<=60)&&eng.closed,JSON.stringify(eng.lv));
+ // real play, together: two pads (big buttons), keys WASD + arrows, the screenshot of level 1 and 5
+ for(const [lvIdx,nm] of [[0,'1'],[4,'5']]){
+   await p.evaluate(i=>{document.querySelector('#ov').hidden=true;window.__fast=false;const a=window.__arc.state();a.tw={next:i,said:1};window.__arc.start('tower');},lvIdx);await sleep(500);
+   if(nm==='1'){ok('#1557 the start is one big picture each: יַחַד / לְבַד (two big buttons, nikud, voice line)',await p.evaluate(()=>{const b=[...document.querySelectorAll('.tw-m')];return b.length===2&&b.every(x=>{const r=x.getBoundingClientRect();return r.width>=100&&r.height>=100;})&&/יַחַד/.test(b[0].textContent)&&/לְבַד/.test(b[1].textContent);}));
+     await L.shot(p,{path:L.SHOTDIR+`/tower-${tag}-pick.png`});}
+   await p.locator('.tw-m.together').click();await sleep(3300);
+   if(nm==='1'){const pads=await p.evaluate(()=>{const g=[...document.querySelectorAll('.tw-pad .tw-b,.tw-b.rs')].map(b=>b.getBoundingClientRect());return {n:g.length,small:g.filter(r=>r.width<44||r.height<44).length,inView:g.every(r=>r.left>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1),cv:(()=>{const c=document.querySelector('.tw-cv').getBoundingClientRect();return c.width>200&&c.right<=innerWidth+1;})()};});
+     ok('#1557 big touch pads for two (3 buttons each + restart), all on screen, the picture fits',pads.n===7&&pads.small===0&&pads.inView&&pads.cv,JSON.stringify(pads));}
+   await L.shot(p,{path:L.SHOTDIR+`/tower-${tag}-level${nm}.png`});
+   if(nm==='1'){ // real keys: hero on D, friend on the right arrow, to the door
+     await p.evaluate(()=>{window.__fast=true;});await p.keyboard.down('KeyD');await p.keyboard.down('ArrowRight');
+     for(let k=0;k<40&&!(await p.evaluate(()=>window.__tw.done>=1));k++)await sleep(150);await p.keyboard.up('KeyD');await p.keyboard.up('ArrowRight');
+     ok('#1557 level 1 played with real keys (WASD + arrows): both reach the door, 2/2, next level follows',await p.evaluate(()=>window.__tw.done===1));await sleep(1200);
+     ok('#1557 the next level starts by itself (level 2), no timer, no lives',await p.evaluate(()=>window.__tw.lvl===1&&!window.__tw.s.won&&!/⏱|❤/.test(document.querySelector('.arc.game').textContent)));
+     await p.evaluate(()=>window.__tw.restart());ok('#1557 one restart button resets the level',await p.evaluate(()=>window.__tw.s.t<.2&&window.__tw.lvl===1)&&await p.locator('.tw-b.rs').count()===1);}
+   await p.evaluate(()=>window.__arc.finish());await sleep(200);}
+ // alone: the friend follows and stops on "עֲמֹד!" (a real tap), the hero keeps going
+ await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.__fast=true;window.__arc.state().tw={next:0,said:1};window.__arc.start('tower');});await sleep(400);
+ await p.locator('.tw-m.solo').click();await sleep(1600);
+ ok('#1557 alone: one pad (◀ ▶ ⬆) and a big "עֲמֹד!" button',await p.evaluate(()=>{const st=document.querySelector('.tw-b.stay');return !!st&&/עֲמֹד/.test(st.textContent)&&document.querySelectorAll('.tw-pad .tw-b,.tw-b.rs').length===5&&st.getBoundingClientRect().height>=44;}));
+ await p.evaluate(()=>{const s=window.__tw.s;s.p[0].x=s.p[1].x=6;s.p[0].px=s.p[1].px=6;});await p.keyboard.down('ArrowRight');await sleep(400);
+ const fl=await p.evaluate(()=>{const s=window.__tw.s;return {a:s.p[0].x,b:s.p[1].x};});await p.keyboard.up('ArrowRight');
+ ok('#1557 alone: the friend follows the hero',fl.b>6.8&&fl.a>fl.b-.2,JSON.stringify(fl));
+ await p.locator('.tw-b.stay').click();await sleep(150);const tx0=await p.evaluate(()=>window.__tw.s.p[1].x);
+ await p.keyboard.down('ArrowLeft');await sleep(300);await p.keyboard.up('ArrowLeft');await p.keyboard.down('ArrowRight');await sleep(500);await p.keyboard.up('ArrowRight');
+ const st2=await p.evaluate(()=>({b:window.__tw.s.p[1].x,a:window.__tw.s.p[0].x,stay:window.__tw.stay}));
+ ok('#1557 alone: tapping "עֲמֹד!" the friend stops where it is (the hero walks on and can climb on it)',st2.stay&&Math.abs(st2.b-tx0)<.02&&Math.abs(st2.a-tx0)>1.5,JSON.stringify({tx0,st2}));
+ await p.locator('.tw-b.stay').click();await sleep(300);ok('#1557 tapping again lets the friend follow again',await p.evaluate(()=>!window.__tw.stay));
+ await p.evaluate(()=>window.__arc.finish(3));await sleep(300);
+ const rs=await p.evaluate(()=>({ov:!document.querySelector('#ov').hidden,rec:(window.TAL.S().tl['arc-tower']||{}),next:window.__arc.state().tw.next}));
+ ok('#1557 a round saves the stars and the levels done like the other arcade games, the next round goes on with level 5',rs.ov&&JSON.stringify(rs.rec).length>2&&rs.next===4,JSON.stringify(rs));
+ await p.evaluate(()=>{document.querySelector('#ov').hidden=true;});
  await p.evaluate(()=>window.OREN.showMap());await sleep(300);
  ok('no JS errors',!errs.length,errs.slice(0,5).join(' | '));await b.close();L.finish('arcade-'+L.variant,res);})();
