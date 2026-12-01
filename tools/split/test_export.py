@@ -202,6 +202,92 @@ with contextlib.redirect_stdout(buf): assert E.sync(infra, gw, "o/game") == 3
 assert "run --back first" in buf.getvalue() and sh(gw, "status", "--porcelain") == ""
 print("ok way back")
 
+# #1373: a GAME-only commit BEFORE a later mirrored commit is carried by --back (the baseline is INFRA at the synced sha, not the newest sync commit)
+def mini(name):
+    """fresh INFRA + GAME fixture pair after the first import -> (infra, ibare, game, gbare)"""
+    ib = tmp / f"{name}-ib.git"; gb = tmp / f"{name}-gb.git"
+    for b in (ib, gb): subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(b)], check=True)
+    inf = tmp / f"{name}-infra"; inf.mkdir(); put(inf, INFRA_FILES)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(inf)], check=True)
+    sh(inf, "remote", "add", "origin", str(ib)); sh(inf, "add", "-A"); sh(inf, "commit", "-q", "-m", "start"); sh(inf, "push", "-q", "-u", "origin", "main")
+    gm = tmp / f"{name}-game"; subprocess.run(["git", "clone", "-q", str(gb), str(gm)], check=True, capture_output=True)
+    with contextlib.redirect_stdout(io.StringIO()): assert E.sync(inf, gm, "o/game") == 0
+    sh(gm, "fetch", "-q", "origin"); sh(gm, "checkout", "-q", "-B", "work", "origin/main")
+    return inf, ib, gm, gb
+
+def game_commit(gm, files, msg, trailer=""):
+    put(gm, files); C.git(gm, "add", "-A"); C.commit(gm, msg + (f"\n\n{E.TRAILER}{trailer}" if trailer else "")); C.git(gm, "push", "-q", "origin", "work:main")
+
+def mirror_commit(inf, gm, files, trailer=True):
+    """what mirror.py does: INFRA changes, the same delta + `.mirror-state` land in GAME with the Synced-From trailer of the new INFRA head
+    (trailer=False: a squash that dropped the trailer, only `.mirror-state` records the head)"""
+    put(inf, files); sh(inf, "commit", "-qam", "infra change"); sh(inf, "push", "-q", "origin", "main")
+    head = sh(inf, "rev-parse", "HEAD")
+    game_commit(gm, {**{C.to_game(k): v for k, v in files.items()}, ".mirror-state": head + "\n"}, "Mirror INFRA", head if trailer else "")
+    return head
+
+def back_branch(ib):
+    return [r for r in sh(ib, "for-each-ref", "--format=%(refname:short)").split() if r.startswith("back/")]
+
+inf, ib, gm, gb = mini("late")
+game_commit(gm, {"oren2/talents.js": "// game only\n", "oren2/only_game.js": "// new in game\n"}, "game only commit")
+head = mirror_commit(inf, gm, {"FLOW.md": "flow mirrored\n"})
+prs.clear(); buf = io.StringIO()
+with contextlib.redirect_stdout(buf): assert E.back(inf, gm, "o/infra") == 0, buf.getvalue()
+bb = [r for r in sh(ib, "for-each-ref", "--format=%(refname:short)").split() if r.startswith("back/")][0]
+assert len(prs) == 1 and sh(ib, "show", f"{bb}:oren2/talents.js") == "// game only" and sh(ib, "show", f"{bb}:oren2/only_game.js") == "// new in game", "the GAME-only commit was left out"
+assert sh(ib, "show", f"{bb}:FLOW.md") == "flow mirrored" and ".mirror-state" not in sh(ib, "ls-tree", "-r", "--name-only", bb), "back touched what was already mirrored"
+assert sh(ib, "diff", "--name-only", "main", bb).split("\n") == ["oren2/only_game.js", "oren2/talents.js"], sh(ib, "diff", "--name-only", "main", bb)
+# nothing GAME-only = no PR (the mirrored commit alone is not a change to bring back)
+inf2, ib2, gm2, gb2 = mini("quiet"); mirror_commit(inf2, gm2, {"FLOW.md": "flow mirrored\n"}); prs.clear(); buf = io.StringIO()
+with contextlib.redirect_stdout(buf): assert E.back(inf2, gm2, "o/infra") == 0
+assert not prs and "no change" in buf.getvalue()
+# it cannot carry a change when INFRA changed the same file since the synced commit: it fails and names the GAME commit and the INFRA commit
+inf3, ib3, gm3, gb3 = mini("clash")
+game_commit(gm3, {"oren2/talents.js": "// game edit\n"}, "game edit")
+gcommit = sh(gm3, "rev-parse", "HEAD")
+mirror_commit(inf3, gm3, {"FLOW.md": "flow mirrored\n"})
+put(inf3, {"oren2/talents.js": "// infra edit\n"}); sh(inf3, "commit", "-qam", "infra edits the same file")        # not mirrored yet
+prs.clear(); buf = io.StringIO()
+with contextlib.redirect_stdout(buf): rc = E.back(inf3, gm3, "o/infra")
+assert rc == 3 and gcommit[:12] in buf.getvalue() and "oren2/talents.js" in buf.getvalue() and not prs, (rc, buf.getvalue())
+assert not [r for r in sh(ib3, "for-each-ref", "--format=%(refname:short)").split() if r.startswith("back/")] and sh(inf3, "status", "--porcelain") == ""
+# the synced INFRA commit is unknown to the INFRA checkout: fail and name it
+inf4, ib4, gm4, gb4 = mini("lost")
+game_commit(gm4, {"oren2/talents.js": "// game edit\n"}, "game edit", "0123456789abcdef0123456789abcdef01234567")
+prs.clear(); buf = io.StringIO()
+with contextlib.redirect_stdout(buf): rc = E.back(inf4, gm4, "o/infra")
+assert rc == 2 and "0123456789ab" in buf.getvalue() and not prs, (rc, buf.getvalue())
+# a file added to the allowlist after the import and never mirrored (unchanged, the mirror sends changed files only) was never in GAME:
+# --back must not delete it in INFRA; a file GAME really deleted is still carried as a delete
+inf5, ib5, gm5, gb5 = mini("grown")
+sh(gm5, "rm", "-q", "oren2/ci/tour.js"); game_commit(gm5, {"oren2/talents.js": "// game edit\n"}, "game edit and delete")
+mirror_commit(inf5, gm5, {"FLOW.md": "flow mirrored\n"})
+grown, was = "tools/runner/runner.py", C.is_game_path                                   # in INFRA since the start, listed only now
+assert not C.to_game(grown) and grown in sh(inf5, "ls-tree", "-r", "--name-only", "main").split("\n")
+C.is_game_path = lambda p, *a, **k: C.norm(p) == grown or was(p, *a, **k)
+try:
+    prs.clear(); buf = io.StringIO()
+    with contextlib.redirect_stdout(buf): assert E.back(inf5, gm5, "o/infra") == 0, buf.getvalue()
+finally: C.is_game_path = was
+bb = back_branch(ib5)[0]
+assert sh(ib5, "diff", "--name-status", "main", bb).split("\n") == ["D\toren2/ci/tour.js", "M\toren2/talents.js"], sh(ib5, "diff", "--name-status", "main", bb)
+assert sh(ib5, "show", f"{bb}:{grown}") == "infra" and "skipped 1 listed file(s) GAME never had" in buf.getvalue(), buf.getvalue()
+# the baseline is `.mirror-state` first (as mirror.last_mirrored): a mirror squash that dropped the trailer is no false clash
+inf6, ib6, gm6, gb6 = mini("squash")
+mirror_commit(inf6, gm6, {"oren2/talents.js": "// infra v2\n"}, trailer=False)
+game_commit(gm6, {"oren2/talents.js": "// game v3\n"}, "game edit after the mirror")
+prs.clear(); buf = io.StringIO()
+with contextlib.redirect_stdout(buf): assert E.back(inf6, gm6, "o/infra") == 0, buf.getvalue()
+assert len(prs) == 1 and sh(ib6, "show", f"{back_branch(ib6)[0]}:oren2/talents.js") == "// game v3"
+# INFRA main cannot be read: fail (exit 2), never treat every GAME difference as carryable
+inf7, ib7, gm7, gb7 = mini("nomain")
+game_commit(gm7, {"oren2/talents.js": "// game edit\n"}, "game edit"); sh(inf7, "branch", "-m", "main", "trunk")
+prs.clear(); buf = io.StringIO()
+with contextlib.redirect_stdout(buf): rc = E.back(inf7, gm7, "o/infra")
+assert rc == 2 and "INFRA main" in buf.getvalue() and not prs and not back_branch(ib7), (rc, buf.getvalue())
+print("ok way back carries GAME-only commits before a mirrored commit")
+
 # --identity and the main guard
 sh(gw, "config", "--unset", "user.email"); C.set_identity(gw); assert sh(gw, "config", "user.email") == NEUTRAL and sh(gw, "config", "user.name") == C.NEUTRAL_NAME
 for t in ("main", "refs/heads/main", "x:main"):
