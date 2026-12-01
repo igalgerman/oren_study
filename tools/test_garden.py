@@ -17,7 +17,7 @@ OREN = ROOT / "oren2"
 import tomllib
 _CFG = tomllib.loads((Path(__file__).resolve().parent / "runner" / "config.toml").read_text(encoding="utf-8"))   # #792: the names live only in config
 REPO = _CFG["repo"]
-RUNS_REPO = (_CFG.get("game_repo") if _CFG.get("route_to_game") is True else "") or REPO   # suite times come from the GAME repo's tests workflow once route_to_game is on (#1375; INFRA before and in one-repo mode)
+RUNS_REPO = _CFG.get("game_repo") or REPO   # suite times come from the GAME repo's tests workflow (INFRA in one-repo mode)
 DAY = 86400
 WINDOW_D, WEEK_D, SLOWER, QUAR_D, EVERY_D = 30, 7, 0.30, 2, 7
 TITLE = "Test trim proposal ("
