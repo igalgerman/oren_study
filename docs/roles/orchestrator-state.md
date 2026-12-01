@@ -21,3 +21,7 @@
 ## 2026-12-01 ~01:50 after restart
 - Done: #1007 tester cron re-created (558fde06, 1 Dec 05:37, session-only). Merge-OK questions on the card: PR 1490 (a56768e510f1), PR 1462 (de0d1f1df84d, posted now). Background watcher booax12mu waits for an answer; then merge with merge.py.
 - Batch check: no new batch (the free small ones are chained #1472 -> #1473 or share no area).
+
+## 2026-12-01 ~03:05
+- #1335: measured ~53.7k first call (commented). 24 h check due after 1 Dec 23:58; cron a6537488 (2 Dec 00:13, session-only): pass -> close #1335, unblock #1322. Chain #1336..#1342, #1285 waits by the #1332 rule, not stuck.
+- Executor refreshed by recover.py refresh (was 173k).
