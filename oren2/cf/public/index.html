@@ -3423,11 +3423,11 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .iv-parts{max-width:520px;display:grid;grid-template-columns:repeat(4,1fr);gap:10px;width:100%}
 .iv-part{background:#fff;border:4px solid #ffd23f;border-radius:20px;padding:6px;aspect-ratio:1;min-height:64px;cursor:pointer;touch-action:manipulation}
 .iv-part:active{transform:scale(.94)}
-.iv-part svg{width:100%;height:100%;display:block}
+.iv-part svg{width:100%;height:100%;display:block;overflow:visible}
 .iv-saved{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
 .iv-mini{display:flex;flex-direction:column;align-items:center;background:#fff;border:3px solid #ffd23f;border-radius:14px;padding:4px;min-width:48px;min-height:48px;cursor:pointer}
 .iv-m{display:block;width:26px;height:26px}.iv-m svg{width:100%;height:100%;display:block}
-.iv-clear{min-height:56px}
+.iv-stage{position:relative}.iv-clear{position:absolute;top:8px;inset-inline-start:8px;width:52px;height:52px;border-radius:50%;border:3px solid #ffd23f;background:#fff;font-size:24px;cursor:pointer}.iv-clear[hidden]{display:none}
 /* the creature moves while it plays: each part its own way, one after the other */
 .iv-stage.play .iv-p{animation-duration:.7s;animation-iteration-count:2;animation-delay:var(--d,0s);animation-timing-function:ease-in-out}
 .iv-stage.play .mv-bounce{animation-name:ivBounce}.iv-stage.play .mv-spin{animation-name:ivSpin}.iv-stage.play .mv-squash{animation-name:ivSquash}
@@ -6399,8 +6399,8 @@ function open(back){const back0=back||O.showMap;T.setKey(null);O.setScreen('sTal
   const hint=h('div','iv-hint',RULE);
   const saved=h('div','iv-saved');
   const grid=h('div','iv-parts');
-  const clear=h('button','bigbtn blue iv-clear','<span class="icon">🔄</span><span>מַתְחִילִים מֵחָדָשׁ</span>');clear.hidden=true;
-  box.append(stage,hint,grid,saved,clear);s.appendChild(box);
+  const clear=h('button','iv-clear','🔄');clear.setAttribute('aria-label','מַתְחִילִים מֵחָדָשׁ');clear.hidden=true;stage.appendChild(clear);
+  box.append(stage,hint,grid,saved);s.appendChild(box);
   let mine=[],alive=true,tmr=[];
   const stop=()=>{alive=false;tmr.forEach(clearTimeout);tmr=[];if(cur===stop)cur=null;};
   const later=(ms,f)=>{const t=setTimeout(()=>{if(alive&&box.isConnected)f();},ms);tmr.push(t);};

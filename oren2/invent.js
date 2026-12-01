@@ -36,8 +36,8 @@ function open(back){const back0=back||O.showMap;T.setKey(null);O.setScreen('sTal
   const hint=h('div','iv-hint',RULE);
   const saved=h('div','iv-saved');
   const grid=h('div','iv-parts');
-  const clear=h('button','bigbtn blue iv-clear','<span class="icon">🔄</span><span>מַתְחִילִים מֵחָדָשׁ</span>');clear.hidden=true;
-  box.append(stage,hint,grid,saved,clear);s.appendChild(box);
+  const clear=h('button','iv-clear','🔄');clear.setAttribute('aria-label','מַתְחִילִים מֵחָדָשׁ');clear.hidden=true;stage.appendChild(clear);
+  box.append(stage,hint,grid,saved);s.appendChild(box);
   let mine=[],alive=true,tmr=[];
   const stop=()=>{alive=false;tmr.forEach(clearTimeout);tmr=[];if(cur===stop)cur=null;};
   const later=(ms,f)=>{const t=setTimeout(()=>{if(alive&&box.isConnected)f();},ms);tmr.push(t);};
