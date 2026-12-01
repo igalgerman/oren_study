@@ -131,7 +131,7 @@ function spell(back,L0){const L=L0||level('spell',3);const pool=shuffle(WD.filte
       if(miss>=2){if(HB&&!HB.step)HB.offer();else if(!HB||HB.step>=3){const t=nextT();if(t)t.classList.add('show');}}}
     /* #1561 the help ladder: 1-2 the generic hints, 3 the next letter glows, 4 the whole word letter by letter (a mistake, no gems) */
     if(window.HELP&&HELP.button){HB=HELP.button(s,{before:fb,get ans(){const t=nextT();return t?[...row.children].indexOf(t):-1;},
-      topic:'read',exHead:HELP.BT.clue,example:()=>{const t=nextT();if(!t)return '';t.classList.add('show');return `${SPH.next}: <b>${need[k]}</b>`;},
+      topic:'read',example:()=>{/* #1561 step 3: ANOTHER word solved together, never a letter of this one */const ex=[['ד','ל','ת'],['י','ד'],['ש','ו','ל','ח','ן']].find(x=>x.join('')!==need.join(''));return ex?`${SPH.by} <b>${ex.join(' · ')}</b>`:'';},
       answer:()=>{if(k<need.length){err++;while(k<need.length){const t=nextT();if(t){t.disabled=true;t.classList.add('ok');}k++;}fb.textContent='';complete(0);}
         const fin=FINAL[need[need.length-1]]?`<div>${SPH.fin}: <b>${need[need.length-1]}</b></div>`:'';
         return `<div>${HELP.BT.ans}: <b class="hq-a">${w.w}</b></div><div class="hq-x">${SPH.by} ${need.join(' · ')}${fin}</div>`;}});

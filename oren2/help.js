@@ -525,7 +525,7 @@ function button(host,o){if(!host)return null;o=o||{};(host.isConnected?document:
   const PD=window.PDAY,sk=PD&&PD.skipBtn?PD.skipBtn({skip:o.skip,first:o.first}):null;if(sk)w.insertBefore(sk,box);if(o.before&&o.before.parentNode===host)host.insertBefore(w,o.before);else host.appendChild(w);
   let n=0;const show=(html,voice)=>{box.hidden=false;box.innerHTML=html;box.classList.remove('in');void box.offsetWidth;box.classList.add('in');say(voice||html);};
   const lbl=()=>{try{return o.ansText?o.ansText():'';}catch(e){return '';}};
-  const safe=(f,g,free)=>{let c='';try{c=f?f():'';}catch(e){}return c&&(free||!leaks(c,lbl()))?c:g;};/* a step never shows the answer: fall back to the generic one */
+  const safe=(f,g,free)=>{let c='';try{c=f?f():'';}catch(e){}return c&&!/undefined|null|NaN/.test(plain(c))&&(free||!leaks(c,lbl()))?c:g;};/* a step never shows the answer: fall back to the generic one */
   function tap(auto){if(n>=4||!w.isConnected)return;n++;track({h:'btn',n,auto:auto?1:0});
     const F=window.FRIEND;
     if(n===1){const c=safe(o.clue,gen(o,'think')),head=auto?BT.offer:BT.clue,t=`<b>${head}:</b> ${c}`;

@@ -1000,7 +1000,7 @@ function tiles(s,o,done){let k=0,err=0,miss=0,HB=null;s.innerHTML='';if(o.tip)O.
     if(o.fin&&k===o.need.length-1&&b&&R.FINAL[o.need[k]]===b.dataset.t)fb.innerHTML=`${UI.finHint}: <b>${o.need[k]}</b>`;
     if(miss>=2){if(HB&&!HB.step)HB.offer();else if(!HB||HB.step>=3){const t=nextT();if(t)t.classList.add('show');}}}
   if(window.HELP&&HELP.button){HB=HELP.button(s,{before:fb,get ans(){const t=nextT();return t?[...row.children].indexOf(t):-1;},
-    topic:'read',exHead:HELP.BT.clue,example:()=>{const t=nextT();if(!t)return '';t.classList.add('show');return `${UI['hNext'+unit]}: <b>${o.need[k]}</b>`;},
+    topic:'read',example:()=>{/* #1561 step 3: ANOTHER one solved together, never a piece of this question */const P={syl:[['שֻׁלְ','חָן'],['דֶּ','לֶת']],let:[['ד','ל','ת'],['י','ד']],word:[['אֲנִי','אוֹהֵב','גְּלִידָה'],['הַיֶּלֶד','קוֹרֵא']]},ex=(P[unit]||P.let).find(x=>x.join(' ')!==o.need.join(' '));return ex?`${UI['hBy'+unit]} <b>${ex.join(' · ')}</b>`:'';},
     answer:()=>{if(k<o.need.length){err++;while(k<o.need.length){const t=nextT();if(t){t.disabled=true;t.classList.add('ok');}fill(k,o.need[k]);k++;}fb.textContent='';complete(0);}
       const last=o.need[o.need.length-1],fin=o.fin&&R.FINAL[last]?`<div>${UI.finHint}: <b>${last}</b></div>`:'';
       return `<div>${HELP.BT.ans}: <b class="hq-a">${o.whole||o.need.join(unit==='word'?' ':'')}</b></div><div class="hq-x">${UI['hBy'+unit]} ${o.need.join(' · ')}${fin}</div>`;}});

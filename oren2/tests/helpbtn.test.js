@@ -61,11 +61,15 @@ const NOFEED = ['think-test'];
       for (let k = 0; k < 4; k++) { window.FRIEND.hinted = ''; const b = document.querySelector('.helpbtn'); if (!b) { out.err = 'NO BUTTON at tap ' + (k + 1); break; } b.click();
         out.t.push(txt()); out.lit.push(!!document.querySelector('#sTal .chs .chb.show')); out.n = document.querySelectorAll('.helpbtn').length;
         if (k === 2) out.s3 = window.__step3(h.box, h.o.exHead); }
+      const need = (window.__rb2 && window.__rb2.need) || (window.__spell && window.__spell.need) || null, nk = x => x.replace(/[\u0591-\u05C7]/g, '');
+      out.own3 = need && need.length && nk(out.t[2]).includes(nk(need.join(' · '))) ? need.join(' · ') : '';
       out.leak = out.t.slice(0, 2).map(t => window.HELP.leaks(t, label)); return out; });
     if (lad.err) bad.push(`${id}: ${lad.err}`);
+    else if (lad.t.some(t => !t || /undefined|null|NaN/.test(t))) bad.push(`${id}: a ladder step is empty or shows undefined "${lad.t.map(x => x.slice(0, 20)).join(' / ')}"`);
     else if (lad.t.slice(0, 3).some(t => !heNik(t))) bad.push(`${id}: ladder steps 1-3 "${lad.t.slice(0, 3).map(x => x.slice(0, 20)).join(' / ')}"`);
     else if (lad.leak.some(Boolean)) bad.push(`${id}: the answer "${lad.label.slice(0, 20)}" is in step ${lad.leak.indexOf(true) + 1}`);
     else if (new Set(lad.t).size < 4) bad.push(`${id}: two ladder steps say the same`);
+    else if (lad.own3) bad.push(`${id}: tap 3 shows this question's own answer "${lad.own3}"`);
     else if (!lad.s3.ok) bad.push(`${id}: tap 3 is not the similar example ${JSON.stringify(lad.s3)}`);
     else if (lad.lit[0] || lad.lit[1]) bad.push(`${id}: step 1-2 light the answer`);
     else if (!heNik(lad.t[3])) bad.push(`${id}: tap 4 does not show the answer "${lad.t[3].slice(0, 40)}"`);
@@ -109,7 +113,8 @@ const NOFEED = ['think-test'];
       for (let k = 0; k < 4; k++) { window.FRIEND.hinted = ''; const b = s.querySelector('.helpbtn'); if (!b) break; b.click(); ts.push(txt()); if (k === 2) s3 = window.__step3(x, null); }
       const shown = !!s.querySelector('.ans.show, .chb.show, .bubb.pop, .helpbox .hq-a'), hq = s.querySelector('.helpbox .hq-a'), at = hq ? hq.textContent : '';
       if (s3 && s3.sim && wantSim) sims.add(e.d.type);
-      if (ts.length < 4 || ts.slice(0, 3).some(t => !t) || new Set(ts).size < 4 || !shown) out.push(`${lv.id} (${k}): ladder "${ts.map(t => t.slice(0, 14)).join(' / ')}" shown=${shown}`);
+      if (ts.some(t => !t || /undefined|null|NaN/.test(t))) out.push(`${lv.id} (${k}): a ladder step is empty or shows undefined "${ts.map(t => t.slice(0, 24)).join(' / ')}"`);
+      else if (ts.length < 4 || ts.slice(0, 3).some(t => !t) || new Set(ts).size < 4 || !shown) out.push(`${lv.id} (${k}): ladder "${ts.map(t => t.slice(0, 14)).join(' / ')}" shown=${shown}`);
       else if (ts.slice(0, 2).some(t => at && window.HELP.leaks(t, at))) out.push(`${lv.id} (${k}): the answer "${at}" is in step 1 or 2`);
       else if (!s3.ok || (wantSim && !s3.sim)) out.push(`${lv.id} (${k}): tap 3 is not the similar example (registry similar=${wantSim}) ${JSON.stringify(s3)}`); }
     return { out, n: seen.size, sims: [...sims] }; });
