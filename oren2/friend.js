@@ -84,19 +84,19 @@ function own(t,o){if(!ownOk())return '';ownAt=Date.now();return talk(t,o);}
 /* ctx: {tries} = wrong tries on this question before the right answer; {quiet} = bubble only (something else is about to speak);
    {nobub} = no bubble (the screen shows the line itself). Returns the line. */
 FR.onCorrect=ctx=>{ctx=ctx||{};if(!FR.shown()&&onAct())FR.mount();streak=(ctx.tries|0)>0?0:streak+1;anim('joy');
-  const k=ctx.m?taskKind(ctx.m):task,pl=posFor(ctx,k);
+  const k=ctx.m?taskKind(ctx.m):task,f=weekStat(k,ctx.tries|0,false);
   if(yday(ctx))return event('right',RXL.yday,ctx);if(streak===3)return event('streak',null,ctx);
-  return event('right',pl||(k&&k.ok),ctx);};
+  return event('right',posFor(ctx,k,f)||(k&&k.ok),ctx);};
 /* #1560 a few real praise moments, never on every tap: each kind at most once per session and at most one per POS_GAP in all
    (shared with the friend's own lines: it sets ownAt). The line replaces the plain 'right' line (one line, no extra tap). */
-const POS_GAP=60000,POSL={hard:'פָּתַרְתָּ אֶת זֶה לְבַד, כָּל הַכָּבוֹד!',up:'הִשְׁתַּפַּרְתָּ הַשָּׁבוּעַ בַּנּוֹשֵׂא הַזֶּה! אֲנִי רוֹאֶה.',retry:'נִסִּיתָ שׁוּב וְהִצְלַחְתָּ! זֶה בְּדִיּוּק הָאֹמֶץ.'};
+const POS_GAP=60000,POSL={hard:'פָּתַרְתָּ אֶת זֶה לְבַד, כָּל הַכָּבוֹד!',up:'הִשְׁתַּפַּרְתָּ הַשָּׁבוּעַ בַּנּוֹשֵׂא הַזֶּה! אֲנִי רוֹאֶה.',retry:'נִסִּיתָ שׁוּב וְהִצְלַחְתָּ! זֶה אֹמֶץ אֲמִתִּי!'};
 let posAt=-1e9,posUsed={};FR.POSL=POSL;FR.POS_GAP=POS_GAP;FR.posReset=()=>{posAt=-1e9;posUsed={};};
 const WEEK=6048e5;
 /* this week's and last week's answers per kind of task: {w:week, c:{k:[answers,first-try right]}, p:{...}} (save.fwk) */
 function weekStat(k,tries,final){const S=O.save;if(!S||!k)return null;let f=S.fwk,w=Math.floor(Date.now()/WEEK);
   if(!f||typeof f!=='object'||!f.c){f=S.fwk={w,c:{},p:{}};}else if(f.w!==w){f.p=(w-f.w===1)?f.c:{};f.c={};f.w=w;}
   const a=f.c[k.k]=f.c[k.k]||[0,0];a[0]++;if(!(tries>0)&&!final)a[1]++;O.persist&&O.persist();return f;}
-function posFor(ctx,k){const tries=ctx.tries|0,f=weekStat(k,tries,false),c=f&&k&&f.c[k.k],p=f&&k&&f.p[k.k],keys=[];
+function posFor(ctx,k,f){const tries=ctx.tries|0,c=f&&k&&f.c[k.k],p=f&&k&&f.p[k.k],keys=[];
   if(tries>0)keys.push('retry');else if(ctx.hard)keys.push('hard');
   if(c&&p&&c[0]>=6&&p[0]>=6&&c[1]/c[0]>=p[1]/p[0]+.15)keys.push('up');
   const key=keys.find(x=>!posUsed[x]);if(!key||Date.now()-posAt<POS_GAP||busy())return '';

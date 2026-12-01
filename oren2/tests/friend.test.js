@@ -68,7 +68,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('#53 wrong answer: the friend hands over to the help button (it says so, the button lights up)', last === FX.ev.wrong && await has(s, last) && await p.evaluate(() => !!document.querySelector('#sTal .helpq.offer')), last);
   ok('friend looks sad', await p.evaluate(() => document.querySelector('.frc').classList.contains('sad')));
   await pickAns(true); await sleep(100); last = await p.evaluate(() => window.FRIEND.last);
-  ok('fixed after a mistake: the same right-answer line', last === KN.first.ok, last);
+  ok('fixed after a mistake: the same right-answer line, or the once-a-session retry praise (#1560)', last === KN.first.ok || last === await p.evaluate(() => window.FRIEND.POSL.retry), last);
   await sleep(300); await settle();
   // end of the step: one story line on the result card (answer the rest of the round first)
   for (let k = 0; k < 12 && await p.evaluate(() => document.querySelector('#ov').hidden); k++) { await pickAns(true).catch(() => {}); await sleep(300); await settle(); }
