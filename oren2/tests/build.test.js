@@ -118,9 +118,10 @@ const shots = !!process.env.SHOTS;
     await p.evaluate(() => window.BW.tick()); const s1 = sx((await W(p)).a.meadow);
     ok('the sheep steps one cell left or right on its ground', s1.length === 1 && s1[0][1] === 5 && Math.abs(s1[0][0] - s0[0][0]) === 1, JSON.stringify([s0, s1]));
     // mergeIn: newer copy wins, an older one does not overwrite
-    const m = await p.evaluate(() => { const O = window.OREN; O.save.t = 1000; O.save.bw = { a: { meadow: { '0,0': 'wood' } }, seen: [], first: 1 };
-      O.mergeIn({ t: 500, bw: { a: { meadow: { '1,1': 'stone' } }, seen: [], first: 1 } }); const older = JSON.stringify(O.save.bw.a);
-      O.mergeIn({ t: 2000, bw: { a: { meadow: { '2,2': 'glass' } }, seen: ['glass'], first: 1 } }); return { older, newer: JSON.stringify(O.save.bw.a) }; });
+    // #1613 each field has its own change stamp (save.ft): this device's change is saved first, the other copies are older / newer than it
+    const m = await p.evaluate(() => { const O = window.OREN; O.save.bw = { a: { meadow: { '0,0': 'wood' } }, seen: [], first: 1 }; O.persist(); const T0 = +O.save.ft.bw;
+      O.mergeIn({ t: T0 - 1e6, bw: { a: { meadow: { '1,1': 'stone' } }, seen: [], first: 1 } }); const older = JSON.stringify(O.save.bw.a);
+      O.mergeIn({ t: T0 + 1e6, bw: { a: { meadow: { '2,2': 'glass' } }, seen: ['glass'], first: 1 } }); return { older, newer: JSON.stringify(O.save.bw.a) }; });
     ok('bw: an older copy does not overwrite, a newer copy wins (mergeIn)', /0,0/.test(m.older) && !/1,1/.test(m.older) && /2,2/.test(m.newer) && !/0,0/.test(m.newer), JSON.stringify(m));
     // kid text: every spoken line has nikud
     const sl = await p.evaluate(() => window.BW.speakList());
