@@ -201,6 +201,52 @@ const PHONE = L.variant === 'phone';
     O.showMap(); return { picked, notes: window.__notes.slice() }; });
   ppc1 = await ctr();
   ok('#1007 tapping a face in the feelings check-in causes no pop (no confetti, no vibration, no streak note)', ppc1.conf === ppc0.conf && ppc1.vib === ppc0.vib && ppc1.n === ppc0.n && faces.picked.includes('עָצוּב') && !faces.notes.some(x => x.startsWith('ok')), JSON.stringify({ ppc0, ppc1, faces }));
+  // ================= #1008 'What is hiding?': each right answer uncovers a piece of a hidden original picture =================
+  const hid = () => p.evaluate(() => { const h = document.querySelector('#sTal .hid'), R = x => x && x.getBoundingClientRect(), hr = R(h), card = R(document.querySelector('#sTal .tqc')), row = R(document.querySelector('#sTal .chs'));
+    const hs = window.__hide; return { has: !!h, total: hs && hs.total, open: hs && hs.open, whole: !!(h && h.classList.contains('whole')), tiles: h ? h.querySelectorAll('.hp').length : -1, gone: h ? h.querySelectorAll('.hp.gone').length : -1,
+      btn: h ? h.querySelectorAll('button,a,input,[onclick]').length : -1, svg: !!(h && h.querySelector('svg')), name: hs && hs.name,
+      hw: hr && hr.width, hh: hr && hr.height, ca: card ? card.width * card.height : 0, ha: hr ? hr.width * hr.height : 0,
+      overlap: !!(hr && ((card && hr.bottom > card.top + 1 && hr.top < card.bottom - 1 && hr.right > card.left + 1 && hr.left < card.right - 1) || (row && hr.bottom > row.top + 1 && hr.top < row.bottom - 1 && hr.right > row.left + 1 && hr.left < row.right - 1))),
+      inView: !!(hr && hr.left >= 0 && hr.right <= innerWidth && hr.top >= 0), vh: innerHeight, rowBottom: row ? row.bottom : 0 }; });
+  const clickQ = good => p.evaluate(good => { const q = window.__quiz, ch = [...document.querySelector('#sTal .chs').children], right = ch[q.ans];
+    const b = good ? right : ch.find(x => x !== right && !x.disabled); b.click(); return true; }, good);
+  const said = () => p.evaluate(() => window.__said.splice(0));
+  await p.evaluate(() => { const O = window.OREN; window.__said = []; if (!window.__sayWrapped) { window.__sayWrapped = 1; const f = O.say; O.say = (...a) => { window.__said.push(String(a[0])); return f(...a); }; } });
+  await open('sci-body'); await sleep(400);
+  let h0 = await hid(); const names = await p.evaluate(() => window.TAL.hideList ? window.TAL.hideList() : []);
+  ok('#1008 a hidden picture (inline art, no button) opens with the mission: one piece per question, none open yet', h0.has && h0.svg && h0.btn === 0 && h0.total >= 3 && h0.tiles === h0.total && h0.open === 0 && h0.gone === 0 && !h0.whole, JSON.stringify(h0));
+  ok('#1008 at least 6 original pictures, each with a Hebrew name with nikud that the voice says (pregen list)', names.length >= 6 && names.every(x => /[ְ-ׇ]/.test(x)), JSON.stringify(names));
+  ok('#1008 the question stays the main thing: the picture is small, apart from the question and the answers, inside the screen', !h0.overlap && h0.inView && h0.ha < h0.ca * .6 && h0.hh <= (PHONE ? 110 : 140) && h0.rowBottom < h0.vh, JSON.stringify(h0));
+  await L.shot(p, { path: L.SHOTDIR + `/1008-start-${L.variant}.png` });
+  await clickQ(false); await sleep(100); let h1 = await hid();
+  ok('#1008 a miss removes nothing and takes nothing away', h1.open === 0 && h1.gone === 0 && h1.tiles === h0.total, JSON.stringify(h1));
+  await clickQ(true); await sleep(100); h1 = await hid();
+  ok('#1008 a right answer (also after a miss) removes exactly one piece', h1.open === 1 && h1.gone === 1 && !h1.whole, JSON.stringify(h1));
+  await sleep(1500); await clickQ(false); await sleep(100); let h2 = await hid();
+  ok('#1008 the next question: the picture is still there with its piece open, a miss again changes nothing', h2.has && h2.open === 1 && h2.gone === 1, JSON.stringify(h2));
+  await clickQ(true); await sleep(100); h2 = await hid();
+  ok('#1008 the second right answer: two pieces open', h2.open === 2 && h2.gone === 2, JSON.stringify(h2));
+  await L.shot(p, { path: L.SHOTDIR + `/1008-mid-${L.variant}.png` });
+  await said();
+  const fin = await p.evaluate(async total => { const tick = ms => new Promise(r => setTimeout(r, ms)); let seenWhole = false, opens = [];
+    for (let k = 0; k < 12; k++) { await tick(1300); const w = document.querySelector('#sTal .chs'); if (!w) break; const q = window.__quiz;
+      if (document.querySelector('#sTal .hid.whole')) seenWhole = true; opens.push(window.__hide && window.__hide.open);
+      const b = w.children[q.ans]; if (!b || b.disabled) continue; b.click(); if (window.__hide && window.__hide.open >= total) break; }
+    await tick(300); return { seenWhole, opens, open: window.__hide && window.__hide.open, whole: !!document.querySelector('#sTal .hid.whole'), name: window.__hide && window.__hide.name }; }, h0.total);
+  await sleep(1300); const h3 = await hid(); const sd = await said();
+  ok('#1008 after the last right answer the whole picture shows and the voice names it', (fin.whole || h3.whole) && h3.gone === h3.tiles && sd.some(x => x === (fin.name || h3.name)) && !!(fin.name || h3.name), JSON.stringify({ fin, h3, sd }));
+  await L.shot(p, { path: L.SHOTDIR + `/1008-whole-${L.variant}.png` });
+  await sleep(3200);
+  ok('#1008 then the mission ends as before (the result card)', await p.evaluate(() => !document.querySelector('#ov').hidden && !!document.querySelector('#ov .card')));
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); });
+  // all wrong: no piece opens during the mission, and the kid still gets the whole picture and its name at the end (a miss never costs him the surprise)
+  await open('sci-body'); await sleep(400); await said();
+  const miss = await p.evaluate(async () => { const tick = ms => new Promise(r => setTimeout(r, ms)); let mx = 0, n = 0;
+    for (let k = 0; k < 8; k++) { const w = document.querySelector('#sTal .chs'); if (!w) break; const q = window.__quiz, right = w.children[q.ans];
+      for (const b of [...w.children].filter(x => x !== right).slice(0, 2)) { b.click(); await tick(60); } mx = Math.max(mx, window.__hide ? window.__hide.open : 0); n++; await tick(2900); if (document.querySelector('#sTal .hid.whole')) break; }
+    return { mx, n, whole: !!document.querySelector('#sTal .hid.whole') }; });
+  ok('#1008 a mission of misses opens no piece (the pieces the kid did not open are shown together at the end)', miss.mx === 0 && miss.whole, JSON.stringify(miss));
+  await sleep(3500); await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); });
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('feel', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT feel 0 1'); process.exitCode = 1; });
