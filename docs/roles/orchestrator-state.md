@@ -61,3 +61,11 @@
 ## 2026-12-01 16:54
 - 1558: starts reset ONCE (inspector note, express P0); if parked again, do not reset again without a new reason.
 - cloud-fix sent for 1561 (PR 1570) and 1558. PR 1569 merged (1565), deploy ok; no LIVE line seen yet. Owner push reminders (#1372, #1540): no push tool.
+
+## HANDOFF 2026-12-01 17:37 (read this first)
+- Cron (session-only, RE-CREATE): was 405e2870, one-shot 2 Dec 00:13: #1332 step 5, 24 h check of #1335 (Due line in its body) -> close, unblock #1322.
+- OWNER, ask ONE at a time (7): 1) PR 1536 (asked, unanswered) 2) PR 1544 3) PR 1543 4) PR 1551 5) PR 1552 (use the NEW card, head 272a0d60) 6) he runs  ! /c/Users/97254/miniforge3/python.exe tools/runner/.runs/credit_compare.py  (agents denied; do not retry) 7) GitHub edit history of #1558/#1559 still holds the child name (live text cleaned; gap filed #1568). Merge only with merge.py after his OK. WATCHDOG PR/idle alarms for these are false (#542).
+- Open: PR 1562 (1559, redesigned) waits for T2 tester; PR 1563 (1558, express P0) conflicting, starts reset ONCE, in queue (no second reset without new reason); PR 1570 (1561) tester fix sent to cloud, needs re-review/test.
+- Merged: 1569 (#1565, deploy ok, no LIVE line seen), 1572 (#1567, merge ok, deploy not checked).
+- Watchdog hung ~15:08-15:41, restarted, console sync recovered. No PushNotification tool (owner push reminders #1372/#1540/#1378 not sent).
+- Usage: OVERUSE alarm, base burn; keep replies short. Owner asked for a plan table in replies; he opens /lanes himself.
