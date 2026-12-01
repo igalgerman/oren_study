@@ -43,6 +43,22 @@ const { chromium } = require('playwright');
     const rounds = Math.floor(tot / 6); const seenQ = []; for (let r = 0; r < rounds; r++) X.gen.pickQs(banks[id], 3, 6, id).forEach(q => seenQ.push(q.q)); return { id, tot, rounds, seenQ }; });
   ok(x2.id && x2.rounds >= 2 && new Set(x2.seenQ).size === x2.seenQ.length, 'explore2 ' + x2.id + ': ' + x2.rounds + ' rounds of 6, no question twice', x2.seenQ.length + ' shown, ' + new Set(x2.seenQ).size + ' different');
 
+  /* #1594: two synced devices on the same day: what the other device finished (done mark or quit-fast list) is never offered again, whichever copy is newer */
+  const dm = await page.evaluate(() => { const O = window.OREN, T = window.TAL, d0 = T.dailyEnsure().d;
+    const run = (mineNewer) => { const mine = { d: d0, t: ['math', 'aa', 'bb'], done: [0, 0, 0], q: [] }, other = { d: d0, t: ['math', 'aa', 'cc'], done: [1, 1, 0], q: ['zz'] };
+      O.save.daily = JSON.parse(JSON.stringify(mine)); O.save.t = 100; O.mergeIn({ t: mineNewer ? 50 : 200, daily: other }); const r = O.save.daily; return { done: r.t.filter((x, i) => r.done[i]), q: r.q }; };
+    return { newer: run(true), older: run(false) }; });
+  for (const k of ['newer', 'older']) ok(dm[k].done.includes('math') && dm[k].done.includes('aa') && dm[k].q.includes('zz') && dm[k].q.includes('aa'), 'synced device (' + k + ' copy wins): finished missions of the other device stay finished and are in the not-again list', JSON.stringify(dm[k]));
+
+  /* #1594: every activity reachable from home (the day pool): once played today, the planner and the 'fit' picker never offer it again while unplayed ones remain */
+  const sw = await page.evaluate(() => { const T = window.TAL, LN = window.LEARN, pool = T.dailyPool().filter(x => T.ACT[x]), keep = pool.slice(-4), bad = [];
+    pool.filter(x => !keep.includes(x)).forEach(x => T.record(x, 1)); const d = T.dailyEnsure(), used = new Set([...d.t, ...(d.q || [])]);
+    const played = new Set(d.q || []); const offer = []; [undefined, ...new Set(pool.map(x => (LN.groupOf ? LN.groupOf(x) : null)).filter(Boolean))].forEach(dm => { try { (LN.plan(dm, 6, used) || []).forEach(x => offer.push(x)); } catch (e) {} });
+    offer.forEach(x => { if (x !== 'math' && played.has(x) && !bad.includes(x)) bad.push(x); });
+    const alt = pool.filter(x => !d.t.includes(x) && !played.has(x)); const fp = alt.length ? T.fitPick(d.t.slice(0, 1), alt) : null; if (fp && played.has(fp)) bad.push(fp);
+    return { n: pool.length, bad }; });
+  ok(sw.n > 10 && !sw.bad.length, 'every home activity (' + sw.n + '): a played one is not offered again today; broken: ' + (sw.bad.join(',') || 'none'), sw.bad.join(','));
+
   ok(errs.length === 0, 'no page errors', errs.join(' | '));
   await b.close();
   L.finish('norepeat', out);

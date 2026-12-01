@@ -157,7 +157,7 @@ R.MERGE_OK = lambda *a: "closed"
 ISSUE_L[5] = ["bug"]; assert block("closed") == "", "an issue with no Tier R label does not hold"
 # a Tier R path holds with no label on the PR and none on the issue
 for path in (".github/workflows/ci.yml", "tools/runner/merge_ok.py", "tools/runner/owner_q.py", "oren2/cf/secrets.json", "tools/runner/qwin.py",
-             "tools/runner/trust.py", "tools/runner/console_mirror.py", "oren2/cf/tools/console_part.js"):
+             "tools/runner/trust.py", "tools/runner/console_mirror.py", "tools/console/console_part.js"):
     PR["files"] = [{"path": path}]; assert "owner-merge" in block("closed"), path
 PR["files"] = [{"path": "oren2/talents.js"}]; assert block("closed") == ""
 assert R.tier_r_path(".github\\workflows\\x.yml") and not R.tier_r_path("oren2/arcade.js")

@@ -26,10 +26,15 @@ async function open(b, vp, tid, parent) {
     return r.continue(o); });
   await ctx.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.__pullGap = 500; window.__parPull = 1000; window.__pcGap = 1000; window.__moments = false;
     navigator.sendBeacon = () => false;   // beacons could skip the routes above; the game then uses fetch
-    // every line the game's speech queue takes, for the voice check
-    window.__spk = []; setInterval(() => { const q = window.__sq; if (!q) return; [q.cur, ...q.list].forEach(x => { if (x && !window.__spk.includes(x.t)) window.__spk.push(x.t); }); }, 30); });
+    // every line the game's speech queue takes, for the voice check. #1588: a line whose clip the server refuses at once (429/502)
+    // or whose play() is blocked is SQ.cur for only a few ms, so a 30 ms sample missed it: catch each line the moment it becomes SQ.cur
+    window.__spk = []; const rec = x => { if (x && x.t && !window.__spk.includes(x.t)) window.__spk.push(x.t); }; let sq = null;
+    Object.defineProperty(window, '__sq', { configurable: true, get: () => sq, set: q => { sq = q; let cur = q.cur;
+      Object.defineProperty(q, 'cur', { configurable: true, enumerable: true, get: () => cur, set: v => { cur = v; rec(v); } }); } });
+    setInterval(() => { if (sq) sq.list.forEach(rec); }, 30); });
   const p = await ctx.newPage(); p.setDefaultTimeout(8000); p.errs = []; p.on('pageerror', e => p.errs.push(e.message));
   p.tts = []; p.on('request', q => { if (/\/api\/tts\?t=/.test(q.url())) p.tts.push(decodeURIComponent((/[?&]t=([^&]*)/.exec(q.url()) || [])[1] || '')); });
+  p.ttsBad = []; p.on('response', r => { if (/\/api\/tts\?t=/.test(r.url()) && r.status() >= 400) p.ttsBad.push(r.status()); });   // #1588 a clip the server did not give
   await p.goto(BASE + '/'); await p.waitForFunction(() => window.OREN && window.OREN.family && window.TAL && window.TAL.S, null, { timeout: 20000 });
   await p.evaluate(() => { window.TAL.S().coach = { home: 99, hub: 99, group: 99, map: 99, tour: 1, 'i-city': 1, 'i-map': 1, 'i-king': 1, 'i-arc': 1 };
     window.TAL.S().set.noTrio = 1; });   // #1558 the block trio's first meeting would cover the fresh family's home (as tests/lib.js noCoach)
@@ -60,12 +65,15 @@ async function tour(b, vp) {
     return await until(K, () => window.TAL.S().daily.t.length >= 3) || 'no path'; });
 
   await check('voice-question', vp, K, 'open a reading question (read-first), hear it, tap help, hear the help', async () => {
-    await home(K); await K.evaluate(() => { window.__fast = false; window.__spk = []; window.TAL.ACT['read-first'].run(() => {}); }); K.tts.length = 0;
+    await home(K); await K.evaluate(() => { window.__fast = false; window.__spk = []; window.TAL.ACT['read-first'].run(() => {}); }); K.tts.length = 0; K.ttsBad.length = 0;
     if (!await until(K, () => [...document.querySelectorAll('#sTal .chs .chb')].filter(x => x.offsetParent).length >= 2)) return 'no question';
     const q = await K.evaluate(() => window.TAL.plainHe(document.querySelector('#sTal .qq').textContent).replace(/🔊/g, '').trim());
-    if (!await until(K, () => window.__spk.length > 0, null, 20000)) return 'question not spoken';
+    if (!await until(K, () => window.__spk.length > 0, null, 20000)) return 'question not spoken ' + await K.evaluate(() => { const O = window.OREN, q = window.__sq, st = O.save.set || {};   /* #1588 name the cause */
+      return JSON.stringify({ sayNow: String(O.sayNow || '').slice(0, 30), noAuto: window.__noAuto || 0, hud: document.querySelector('#hud').hidden ? 'hidden' : 'shown', autoRead: st.autoRead === 0 ? 0 : 1, fast: !!window.__fast,
+        autoSaid: window.__autoSaid ? Date.now() - window.__autoSaid : null, sq: q ? (q.cur ? 1 : 0) + q.list.length : -1, gv: window.__gv ? window.__gv.ok + '/' + window.__gv.pending : '' }); });
     for (let i = 0; i < 100 && !K.tts.length; i++) await sleep(200);   /* #1540: just after a deploy the clips may still be generating on demand: wait for them */
     if (!K.tts.length) return 'no /api/tts request for the question';
+    if (K.ttsBad.length) console.log(`note voice-question ${vp}: the site gave no clip (HTTP ${[...new Set(K.ttsBad)].join(',')}): the game asked for it, so not a game fail`);
     const n = await K.evaluate(() => window.__spk.length);
     await K.locator('.helpbtn:visible').first().click();
     let ok = await until(K, n => window.__spk.length > n, n, 20000);
