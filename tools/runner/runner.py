@@ -176,6 +176,11 @@ def docs_only(files):
     return bool(files) and all(f.lower().endswith((".md", ".txt")) and not rule_file(f) and not tier_r_path(f) for f in files)
 
 POLISH_TITLE = "Polish backlog ("
+# #1597: how every worker/reviewer handles skills: plugin first, the project copy `.claude/skills/mp-<name>` second, by hand last; always visible.
+# `SKILLS-USED:` is the self-report the runner turns into a usage row for CLOUD sessions (their transcripts never reach this machine).
+SKILL_NOTE = (" Skills (#1597): load each skill by its plugin name (mattpocock-skills:<name>); if that cannot load, load the project copy `mp-<name>` "
+              "(.claude/skills/mp-<name>/SKILL.md). If neither loads, put the line `SKILL-LOAD-FAILED: <name>` in your comment and do the step by hand. "
+              "As its own line just before your final RESULT:/VERDICT: line put `SKILLS-USED: <short names of the skills you really loaded, comma separated>` (names only). ")
 LIGHT_REVIEW = ("This is a lighter review (#1478): the PR only changes docs. Skip the code-review skill. Check only: it does what the issue's Acceptance list says, "
                 "facts and paths are right, no private data (no kid name, no play data), no unrelated changes. Keep the comment short.")
 NO_POLISH = ("This PR works off a 'Polish backlog' list: post no new polish notes (no `PASS-NOTES` except a `decided:` note); "
@@ -1466,7 +1471,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False):
     base = (f"You are an unattended worker for GitHub issue #{n} in repo {REPO} (lane: {lane}). If its title starts with 'Batch:', follow "
             f"its 'How to work' section: independent members (different files) may go to sub-agents (Agent tool); you integrate, test once "
             f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. Read CLAUDE.md and FLOW.md, then the issue "
-            f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Implement ONLY what the issue asks. Use the mattpocock-skills:tdd skill (test first; if it cannot load, write the failing test first anyway). Write the PR body with the mattpocock-skills:pr shape (Summary, Evidence, Merge danger).\n"
+            f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Implement ONLY what the issue asks. Use the mattpocock-skills:tdd skill (test first; if it cannot load, write the failing test first anyway). {SKILL_NOTE} Write the PR body with the mattpocock-skills:pr shape (Summary, Evidence, Merge danger).\n"
             f"{ACCEPT}\n" + owner_gate(n) + SPEC + REPORT)
     if bug:
         base += "This is a BUG: follow docs/agents/skills/diagnosing-bugs.md, then tdd: reproduce it with a failing test, then fix it; say the root cause in the PR body.\n"
@@ -1625,6 +1630,12 @@ class Dead(Exception):
     """#841: the cloud session showed no sign of life for `minutes`: the caller puts the issue back in the queue."""
     def __init__(self, url, minutes): super().__init__(f"{url} silent {minutes} min"); self.url, self.minutes = url, minutes
 
+def note_skills(task, bodies, session):
+    """#1597: cloud sessions never leave a transcript here; their comment is the evidence. Records the row, never raises, no play data."""
+    try:
+        import skill_usage; skill_usage.note_comments(task, bodies, session)
+    except Exception as e: log_line(f"skill usage note: {e!r}")
+
 def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, comment=None, has_draft=None, life=None, dead_s=None, cwd=None, prefix="", nudge=None, nudge_s=None):
     """Start the cloud worker and wait for its comment. Returns the marker line (`RESULT: ...` / `QUESTION: ...`) like agent() does.
     on_start(start result) keeps the session id (#134: FIX points are sent back to this session).
@@ -1632,7 +1643,8 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
     #137: a refused start raises Refused; a session silent for timeout_s (died without RESULT) -> comment() + ONE new session, then STUCK."""
     urls = []
     for attempt in (1, 2):
-        s = start(n, prefix + remote_worker_prompt(n, lane, bug, retry=attempt > 1 or bool(has_draft and has_draft())), cwd or CFG.get("main_checkout", "."))   # #793: cwd = the checkout of the issue's route
+        task = remote_worker_prompt(n, lane, bug, retry=attempt > 1 or bool(has_draft and has_draft()))
+        s = start(n, prefix + task, cwd or CFG.get("main_checkout", "."))   # #793: cwd = the checkout of the issue's route
         if not s.get("ok"):
             if s.get("limit"): raise starts.LimitHit(s.get("error", "?"))   # #1425: the issue's own start limit, never a cloud refusal (no pause for other issues)
             raise Refused(s.get("error", "?"))
@@ -1644,6 +1656,7 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
             if comment: comment(f"Runner: the cloud session {urls[-1]} showed no sign of life for {st['minutes']} min (no comment, commit, branch or status change); back in the queue.")
             raise Dead(urls[-1], st["minutes"])
         if st["state"] != "timeout":
+            note_skills(task, st.get("comments") or [], urls[-1])      # #1597: the cloud worker's own SKILLS-USED line -> a usage row here
             return st["line"]
         if attempt == 1 and comment:
             comment(f"Runner: the cloud session {urls[0]} ended without a RESULT line (silent for {timeout_s // 60} min); retrying once in a new cloud session.")
@@ -2643,7 +2656,7 @@ def worker_prompt(n, lane, review_text=None, bug=False):
     base = (f"You are an unattended worker for GitHub issue #{n} in repo {REPO} (lane: {lane}). If its title starts with 'Batch:', follow "
             f"its 'How to work' section: independent members (different files) may go to sub-agents (Agent tool); you integrate, test once "
             f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. Read CLAUDE.md and FLOW.md, then the issue "
-            f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Work only inside this worktree (your cwd). Implement ONLY what the issue asks. Use the mattpocock-skills:tdd skill (test first).\n"
+            f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Work only inside this worktree (your cwd). Implement ONLY what the issue asks. Use the mattpocock-skills:tdd skill (test first). {SKILL_NOTE}\n"
             f"{ACCEPT}\n" + owner_gate(n) + SPEC + REPORT)
     if lane == "review":
         return base + (f"This is a read-only review issue: change NO files, make no commits, open no PR. Post your report as ONE issue comment "
@@ -2692,7 +2705,7 @@ def review_prompt(n, pr, round1=""):
             f"C:/work/Oren_study/shots/{n}/ (look at them; none expected when no oren2/ file changed). Check: correctness vs the issue, simplicity (one main action per screen), Hebrew with correct "
             "nikud, facts correct, no unrelated changes. Use the mattpocock-skills:code-review skill (Standards = CLAUDE.md + FLOW.md, Spec = the issue), then post ONE comment with `gh pr comment " + f"{pr} --repo {cur_repo()} --body-file <file>` (write the file under "
             "oren2/tests/.tmp/; this is the only file you may write, via the Bash echo/redirect). Print the same comment as your output. "
-            + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + colours)
+            + SKILL_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + colours)
 
 def remote_review_prompt(n, pr, round1="", plan=None):
     """#134: task for a cloud reviewer session. No terminal: the verdict is read from its PR comment. plan = review_plan (#1478)."""
@@ -2703,7 +2716,7 @@ def remote_review_prompt(n, pr, round1="", plan=None):
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mattpocock-skills:code-review skill; if it cannot load, review the same way yourself "
             f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Then post ONE comment on the PR (`gh pr comment {pr} --repo {cur_repo()} --body-file <file>`, "
             "file in your scratch dir). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
-            + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
+            + SKILL_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
             + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else ""))
 
 def owner_push(text):
@@ -2719,7 +2732,7 @@ def api_review_prompt(n, pr, round1="", plan=None):
             f"and the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files). Check: correctness vs the issue, simplicity (one main action "
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mattpocock-skills:code-review skill; if it cannot load, review the same way yourself "
             "(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Your final message IS the one PR comment: put the verdict on its own line starting with VERDICT: (no backticks). "
-            + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
+            + SKILL_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
             + (" " + LIGHT_REVIEW if (plan or {}).get("light") else "") + (" " + NO_POLISH if (plan or {}).get("polish") else ""))
 
 def api_review(n, pr, round1, model, effort, d, log, query_fn=None, alert=None, plan=None):
@@ -2794,6 +2807,7 @@ def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=360
     if st["state"] == "ended": raise Ended("cloud review")
     if st["state"] == "timeout":
         return f"remote reviewer posted no VERDICT in {timeout_s // 60} min ({s.get('url', '')})", ""
+    note_skills(task, [st.get("body") or ""], s.get("url") or f"pr{pr}")      # #1597: the cloud reviewer's SKILLS-USED / SKILL-LOAD-FAILED lines -> a usage row here
     return st.get("body") or st["line"], st["line"]
 
 def fresh_tester():
