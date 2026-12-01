@@ -77,6 +77,23 @@ assert T.add(C, it, ctx(sec("KID_NAME") and {"repos/o/g/actions/secrets?per_page
 assert T.add(C, it, ctx({"repos/o/g/actions/secrets?per_page=100": (0, {"secrets": []})})) == "added" and len(fk.rows) == 1
 assert T.add(C, it, ctx()) == "exists" and len(fk.rows) == 1
 
+# ---- #1523: two different titles never share a key (Hebrew letters were dropped from the slug) ----
+t1, t2 = "להגדיר גישת API לשרת", "לחדש את מפתח ה-API של הענן"
+b1, b2 = T.build("infra", "o/i", 1, t1, "a"), T.build("infra", "o/i", 2, t2, "b")
+assert b1["key"] != b2["key"] and re.fullmatch(r"[\w.:#-]+", b1["key"]) and re.fullmatch(r"[\w.:#-]+", b2["key"]), (b1["key"], b2["key"])
+assert T.build("infra", "o/i", 1, t1, "a")["key"] == b1["key"]                    # the same title = the same key
+assert T.build("infra", "o/i", 9, "  " + t1 + " ", "x")["key"] == b1["key"]       # stray spaces do not make a new item
+fk.rows.clear()
+assert T.add(C, b1, ctx()) == "added" and T.add(C, b2, ctx()) == "added" and len(fk.rows) == 2   # the second is NOT dropped as 'exists'
+assert T.add(C, b1, ctx()) == "exists" and len(fk.rows) == 2                      # the same title again = exists
+assert T.build("p", "o/a", 1, "t", "", slug="fixed")["key"] == "p:o.a:fixed"      # an explicit slug (seed, deploy_flip) keeps its key
+# an item stored under the OLD key (slug of the ASCII words only) keeps it, and its own title is still 'exists'
+fk.rows.clear(); old = dict(b1, key=T.make_key("infra", "o/i", T.slugify(t1)))
+T.push(C, old)
+assert T.add(C, b1, ctx()) == "exists" and len(fk.rows) == 1 and old["key"] in fk.rows and old["key"] != b1["key"]
+assert T.add(C, b2, ctx()) == "added" and len(fk.rows) == 2                       # but a different title with that old slug is added
+fk.rows.clear()
+
 # ---- tick: passing check closes ONE '✓ title'; failing stays; error stays; new item pings once ----
 fk.rows.clear(); T._save({})
 a = T.build("game", "o/g", 1, "אחד", "x", "secret:A"); b = T.build("infra", "o/i", 2, "שניים", "y", "secret:B"); c3 = T.build("infra", "o/i", 3, "שלוש", "z", "")

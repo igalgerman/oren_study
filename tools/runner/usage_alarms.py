@@ -1,7 +1,7 @@
 """#710 usage alarms: the owner hears early when the week budget is wasted or about to run out, one fix per alarm.
 Rules (pure, evaluate()): UNDERUSE, STOPPED, IDLE, BEHIND, OVERUSE, STALE, PLAN CHANGED (info only). Inputs: the governor dict
 (.runs/governor.json: week_pct, week_reset, need, n_hi, lanes, b, b0, mode, stale_since), the last busy-lane count and the
-usage_hist samples. Sent by the watchdog's usage_tick (watchdog tell + Telegram), each rule at most once per `every_h` hours;
+usage_hist samples. Sent by the watchdog's usage_tick (watchdog tell + owner push), each rule at most once per `every_h` hours;
 active alarms are kept in .runs/usage_alarms.json and appended to the governor line (panel + dashboard). Never fixes anything."""
 import json, os, time, tomllib
 from pathlib import Path
@@ -112,6 +112,6 @@ def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm
     for x in texts:
         if alarm: alarm("USAGE-" + x.split(":")[0].replace(" ", "-"), "", "ALARM (usage): " + x, info=x.startswith("PLAN CHANGED")); continue   # #844: one alarm function
         tell("ALARM (usage): " + x)
-        try: (send or __import__("telegram").send)("ALARM (usage): " + x)
+        try: (send or __import__("owner_push").send)("ALARM (usage): " + x)
         except Exception: pass
     return texts

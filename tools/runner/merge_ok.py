@@ -6,7 +6,7 @@ answer 'מאשר מיזוג' exists for a merge-ok question of THIS head sha; a 
 The labels never come off by any other path. Review and CI stay required: this only changes where the owner clicks.
 Pure functions here; runner.py wires them in (merge_block, ci_integrate); qwin.py keeps these questions off pages / pushes / reminders.
 #1301: ONE exception: while the owner console is unavailable (`console_down`) the question gets the local question page on the PC, with exactly the two
-options; his tap there is the normal owner-answer record (the exact OK string) and opens the gate. Still no phone push, no Telegram, no reminder."""
+options; his tap there is the normal owner-answer record (the exact OK string) and opens the gate. Still no phone push, no reminder."""
 import re, sys
 from pathlib import Path
 

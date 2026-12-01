@@ -38,4 +38,6 @@ Short control session contexts (#923): to give a control session a fresh start, 
 Project 'קונסולה' instructions (claude.ai): "זו הקונסולה שלי. בפתיחת כל שיחה, וכל פעם שאני כותב 'שאלות', הפעל את הכלי show_questions והצג את הכרטיס. אל תענה על שאלה במקומי, אל תנחש תשובה ואל תקרא ל-answer_question. כתוב עברית קצרה."
 Secrets (Cloudflare Pages > oren-game): CONSOLE_OWNER_EMAIL, CONSOLE_MAIL_KEY (Resend API key), CONSOLE_SIGN_KEY (`openssl rand -hex 32`). Connector URL: https://oren-game.pages.dev/mcp
 
+Console notifications (#879): the console page (/console) has one button "הפעלת התראות על שאלות חדשות"; tap it once per device (it is never asked on page load). One push per new question, none for updates or answered ones. The icon badge shows the open count where the system supports it (iPhone home-screen app 16.4+, Windows PWA); Android shows only a dot or the notification. On iPhone the badge refreshes when the console is opened. Needs two secrets (Cloudflare Pages > oren-game): run `node oren2/cf/tools/vapid_keys.js` and save VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY (undo: delete them; the button then disappears).
+
 Cloud log key (#1567): claude.ai/code > Settings > Environments > the runner environment > Network secrets > add `LOG_READ_KEY` (read-only), host `oren-game.pages.dev`, header `x-admin-key`.

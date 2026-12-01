@@ -9,7 +9,7 @@ Names come only from config.toml via repos.py (no literal: a rename #796 just wo
 Also reported per repo (never a secret value): visibility, branch rule (required check `tests`, admins included; 404 = rule removed = MISSING, other errors = unverified), auto-merge, interaction
 limit days left (alarm < 14), secret NAMES (GAME: CLOUDFLARE_API_TOKEN, KID_NAME), and once (#815): DEPLOY_ENABLED on in exactly one of INFRA and
 GAME; both or none = ONE alarm line (on INFRA's list; an unreadable switch is unknown, never an alarm).
-Alarm: one Hebrew line (tell + Telegram) per repo when its missing set is new or changed (not per tick); recovery clears it.
+Alarm: one Hebrew line (tell + owner push) per repo when its missing set is new or changed (not per tick); recovery clears it.
 A repo with a missing ACCESS item is `blocked(repo)`: the runner starts no cloud session for that repo only (never a popup, never an approval ask).
 State: .runs/repo_access.json {missing: {repo: [items]}, at}. Never changes anything on GitHub."""
 import json, os, sys, time
@@ -151,7 +151,7 @@ def tick(tell=print, log=print, now=None, send=None, gh=None, installation=None,
     except OSError as e: log(f"repo access state not saved: {e!r}")
     for x in texts:
         tell("ALARM (repo access): " + x)
-        try: (send or __import__("telegram").send)(x)
+        try: (send or __import__("owner_push").send)(x)
         except Exception: pass
     return texts
 

@@ -6,7 +6,7 @@ TMP = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = TMP; os
 os.environ["OREN_HOME"] = TMP; os.environ["PRIVATE_NAMES_FILE"] = os.path.join(TMP, "none.txt"); os.environ["PRIVATE_NAMES"] = "Zzkidname"
 import json, re, tomllib
 from pathlib import Path
-import console as C, console_mirror as CM, owner_q as OQ, qwin as QW, telegram as TG
+import console as C, console_mirror as CM, owner_q as OQ, qwin as QW, owner_push as OP
 
 NOW = 1_800_000_000
 CONF = {"url": "https://x.test", "push_key": "pk", "read_key": "rk", "link": "https://claude.test/project/1",
@@ -160,8 +160,8 @@ src = Path(C.__file__).read_text(encoding="utf-8")
 assert not re.search(r"^\s*(import|from)\s.*\b(qwin|owner_q)\b", src, re.M) and "QW." not in src and "OQ." not in src, "no code path to an answer"
 assert not re.search(r"igalgerman/\w", src), "repo name hard-coded in console.py"
 
-# ---------- reply: written to D1, ONE Telegram ring ----------
-pings = []; TG.send = lambda t, **k: pings.append(t) or 1
+# ---------- reply: written to D1, ONE owner push ----------
+pings = []; OP.send = lambda t, **k: pings.append(t) or 1
 d, h, g, al, tick = world(); d.add(15, kind="inspector", status="sent")
 assert C.reply(15, "הכול בסדר עם Zzkidname", c=CONF)[0] == 0
 assert d.rows[15]["reply"] == "הכול בסדר עם the kid" and d.calls[-1][1] == "pk" and pings == ["תשובה בקונסולה\nhttps://claude.test/project/1"], (d.rows[15], pings)

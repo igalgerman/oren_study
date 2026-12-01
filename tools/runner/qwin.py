@@ -9,13 +9,9 @@ worker/reviewer PURPLE/cloud QUESTION:/intake/orchestrator). The watchdog calls 
     inbox, else orchestrator): send this exact push and write a PUSH-RESULT line (#803: no session records an answer). Busy sessions get nothing; the push waits for the next tick with an idle one.
   - its result is read from that session's screen and logged once in watchdog.log: sent / NOT sent / no result line in
     10 min / no idle session for 10 min (Claude Code skips the push while the owner is active on this PC)
-  - #440 Telegram, also at the SAME time (telegram.py; token + chat id only in ~/.oren/telegram.env, never logged): the
-    question with numbered options; getUpdates polled every tick (offset in .runs/telegram.json); a reply (a number = that
-    option, other text = his own answer; Reply or plain text) is
-    recorded with answer(); a PC/chat answer posts a short 'answered' note there; 2 h reminder there too
-  - #632 Telegram has ONE open question at a time (the next after an answer), so a plain reply is never ambiguous;
-    notes (ai-observer, 'PR waits for your merge') go there once as plain notes that wait for nothing
-  - first answer wins (page, chat or Telegram); the other side closes (answer() stops ask.py)
+  - #896 the old messenger channel (Telegram) is removed: no reply or button in any message records an answer; the answer channels are the console card, the
+    PC page and the chat with the inspector. Alarms use owner_push.py (console notice, else the phone push).
+  - first answer wins (page, console card or chat); the other side closes (answer() stops ask.py)
   - never two pages for the same question; at most MAX_WINDOWS questions at once, the rest wait (oldest first)
   - answered elsewhere (gone from the open list) -> ask.py stopped
   - question-* windows are not used any more: a live one (old) is unpinned and closed (#310)
@@ -30,7 +26,7 @@ worker/reviewer PURPLE/cloud QUESTION:/intake/orchestrator). The watchdog calls 
     "answered" but still open 10 min later gets its page again; `qwin.py page <key>` starts / prints the page (the ping says so);
     a reply that is a question back (ends with '?', names no option) is never an answer: relayed, the question stays open
   - #1301 a merge-ok question (Tier R PR) is card only, EXCEPT while the console is unavailable (merge_ok.console_down: no console.json, console_answers
-    off, or 30 min not on the card): then it also gets the page, with exactly its two options; still no phone push, no Telegram, no reminder
+    off, or 30 min not on the card): then it also gets the page, with exactly its two options; still no phone push, no reminder
 Usage: python tools/runner/qwin.py page <key>   (start or show the page of an open question)
 Usage: python tools/runner/qwin.py chat-answer <key> "<answer>" --quote "<quote>"   (the old `answer` CLI is gone, #803)
        python tools/runner/qwin.py whoami   (#907 read-only self-test: the chain and the verdict, posts nothing)
@@ -43,7 +39,7 @@ sys.path.insert(0, str(HERE))
 import runner as R
 import owner_q as OQ
 import trust
-import telegram as TG
+import owner_push as OP
 import recover
 
 MAX_WINDOWS = 3
@@ -58,7 +54,6 @@ STATE = R.RUNS / "qwin.json"
 DIR = R.RUNS / "questions"
 ASK = (HERE.parent / "ask" / "ask.py").as_posix()
 CHAT_STATE = OQ.CHAT_STATE
-TG_STATE = R.RUNS / "telegram.json"                  # #440: the getUpdates offset
 
 # swapped by the tests
 def _hc(*a, **kw): return R.hc(*a, **kw)
@@ -178,14 +173,6 @@ def push_text(q):
     return text + "".join(f"\n{i}. {o}" for i, o in enumerate(opts, 1)) + (
         "\nענה במספר בצ'אט, או בדף שנפתח בדפדפן" if opts else "\nענה בצ'אט, או בדף שנפתח בדפדפן") + reopen_hint(q)
 
-def tg_text(q):
-    """#440: the Telegram message: the question line, numbered options, how to answer; #699: no details, the page link instead."""
-    text, opts, rest = headline(q)
-    link = page_url(q["key"]) if q.get("key") else ""
-    return text + "".join(f"\n{i}. {o}" for i, o in enumerate(opts, 1)) + (
-        "\nענה במספר או במילים (Reply להודעה הזו), או בדף שנפתח במחשב" if opts else "\nענה כאן (Reply להודעה הזו), או בדף שנפתח במחשב") + (
-        f"\nפרטים: {link}" if rest and link else "") + reopen_hint(q)
-
 def question_back(text, q_text):
     """#894: a reply that is a question back (ends with '?' and names no option) is never an answer."""
     t = (text or "").strip()
@@ -202,13 +189,8 @@ def relay_question_back(key, q_text, text, src=""):
             f"{(q_text or '')[:200]} -> owner asks back: {text}"), timeout=30)
     log(f"{key}: the reply is a question back, not an answer (relayed, question stays open)")
 
-def tg_answer(q_text, reply):
-    """#440: '2' -> the 2nd option's text; anything else is his own answer."""
-    opts = split_options(q_text)[1]
-    return opts[int(reply) - 1] if reply.isdigit() and 1 <= int(reply) <= len(opts) else reply
-
 def is_merge_ok(e):
-    """#904: a merge-ok question (Tier R PR): the owner card only - no page, no phone push, no Telegram, no reminder (the daily to-do reminder counts it)."""
+    """#904: a merge-ok question (Tier R PR): the owner card only - no page, no phone push, no reminder (the daily to-do reminder counts it)."""
     import merge_ok; return merge_ok.is_merge_ok(e.get("text"))
 
 def merge_ok_console_down(q, now):
@@ -224,55 +206,12 @@ def is_note(e):
     """#632: not a question (nothing to answer): ai-observer notes, 'PR #n waits for your merge'."""
     return (e.get("source") or "").startswith("ai-observer") or bool(re.match(r"PR #\d+ waits for your merge", e.get("text") or ""))
 
-def tg_send(st, now):
-    """#440/#632: open questions go to Telegram ONE at a time (oldest first): the next one only after the current one is
-    answered (page, chat or Telegram), so a plain reply always has one question. Notes go once as plain notes, waiting for
-    nothing. A failure is logged once and retried next tick."""
-    if not TG.config(): return
-    for key, e in st.items():
-        if e.get("answered") or e.get("tg") or e.get("tg_note") or not is_note(e): continue
-        mid = TG.send(e.get("text", ""))     # #696: the whole text
-        if mid: e["tg_note"] = mid; log(f"{e['name']}: telegram note sent for {key}")
-    if not any(e.get("tg") and not e.get("answered") and not is_note(e) for e in st.values()):   # an old-state note never blocks
-        nxt = sorted(((e["since"], i, k) for i, (k, e) in enumerate(st.items())
-                      if not e.get("answered") and not e.get("tg") and not is_note(e) and not is_merge_ok(e)), key=lambda x: x[:2])   # #1301: a merge-ok page never goes to Telegram
-        for _, _, key in nxt[:1]:
-            e = st[key]; mid = TG.send(tg_text(e))
-            if mid: e["tg"], e["tg_at"] = mid, now; log(f"{e['name']}: telegram message sent for {key}")
-            elif not e.get("tg_fail"): e["tg_fail"] = True; log(f"{e['name']}: telegram NOT sent for {key} (retried every tick)")
-    for key, e in st.items():                             # 2 h unanswered: one reminder there, as a reply to the question
-        if e.get("tg") and not e.get("answered") and not e.get("tg_reminded") and now - e.get("tg_at", e["since"]) >= REMIND_S:
-            r = TG.send("תזכורת: שעתיים בלי תשובה.\n" + tg_text(e), reply_to=e["tg"])
-            if r: e["tg_reminded"], e["tg_r"] = True, r; log(f"{e['name']}: 2 h reminder in telegram")
-
-def tg_poll(st):
-    """#440: read the owner's Telegram replies (getUpdates, offset in .runs) and record each one like a page answer."""
-    wait = {k: e for k, e in st.items() if e.get("tg") and not e.get("answered") and not is_note(e)}
-    if not TG.config() or not wait: return
-    try: off = json.loads(TG_STATE.read_text(encoding="utf-8")).get("offset", 0)
-    except Exception: off = 0
-    new, msgs = TG.messages(off)
-    if new != off: R.RUNS.mkdir(parents=True, exist_ok=True); TG_STATE.write_text(json.dumps({"offset": new}), encoding="utf-8")
-    for m in msgs:
-        wait = {k: e for k, e in st.items() if e.get("tg") and not e.get("answered") and not is_note(e)}
-        key = next((k for k, e in st.items() if m["reply_to"] and m["reply_to"] in (e.get("tg"), e.get("tg_r"))), None)
-        if key is None and not m["reply_to"]:            # #632: at most one question is out: a plain reply is its answer
-            fresh = [k for k, e in wait.items() if m["date"] >= e.get("tg_at", e["since"]) - 60]   # never an old message
-            if len(fresh) == 1: key = fresh[0]
-            elif len(fresh) > 1: TG.send("יש כמה שאלות פתוחות: ענה ב-Reply להודעה של השאלה.", reply_to=m["id"]); continue   # old state only (before #632)
-        if key not in wait: continue                      # answered already (first answer wins) or not a question
-        e = wait[key]
-        if answer(key, tg_answer(e.get("text", ""), m["text"]), from_tg=True).get("question_back"):
-            TG.send("זו שאלה חזרה, לא תשובה: הועברה הלאה. השאלה נשארת פתוחה.", reply_to=m["id"]); continue
-        e["answered"] = True; e["answered_at"] = time.time()
-        log(f"{e['name']}: answered in telegram")
-
 def push_message(q):
     """#390: the ONE line a long-lived idle session gets (hc send): push this text, report. #803: no session records an answer."""
     return R.one_line(
         f"PHONE PUSH (owner-q:{q['key']}, #390): send ONE PushNotification with exactly this text: {R.one_line(push_text(q))} "
         f"-- Right after it, write one line: PUSH-RESULT <key> ok, or PUSH-RESULT <key> failed <the reason the tool gave>. "
-        "The owner answers on the page, in Telegram, or in the chat with the inspector (never record an answer yourself). "
+        "The owner answers on the console card, on the page, or in the chat with the inspector (never record an answer yourself). "
         "Never ask him inside the terminal (no AskUserQuestion: Hebrew shows reversed there). Then go on with your own work.")
 
 OPEN_FAILS = [0]   # #842: count of pages that could not open; the watchdog backs off while it grows
@@ -357,7 +296,6 @@ def tick(ts, now=None):
     for k in close:
         e = st.pop(k)
         if e.get("pid") and _alive(e["pid"]): _kill(e["pid"])               # answered (confirmed closed) or elsewhere: the page goes too
-        if e.get("tg") and not e.get("answered"): TG.send("✓ השאלה נענתה", reply_to=e["tg"])   # #440
         log(f"{e['name']}: answered, closed")
     for q in start:                                       # #368: the page, started by python itself
         name, key = win_name(q), q["key"]
@@ -374,7 +312,7 @@ def tick(ts, now=None):
         if not e.get("page") and page_url(key): e["page"] = page_url(key); log(f"{e['name']}: page at {e['page']}")
         a = page_answer(key)
         if a is not None:                                 # #368: the page answered: relay it ourselves
-            if answer(key, a, from_page=True, tg=e.get("tg", 0)).get("question_back"):
+            if answer(key, a, from_page=True).get("question_back"):
                 e["restarts"] = -1                          # a question back: the page (it exited) comes back at once, backoff over
                 if not _alive(e.get("pid")): restart_page(key, e, now, "question back, not an answer")
                 else: (DIR / f"{key}.answers.json").unlink(missing_ok=True)
@@ -397,7 +335,6 @@ def tick(ts, now=None):
         if _hc("send", e["via"], "WATCHDOG REMINDER: 2 hours without an answer. " + push_message({"key": k, "text": e.get("text", "")}), timeout=30)[0] == 0:
             e["reminded"] = True; log(f"{e['name']}: 2 h reminder via {e['via']}")
     check_pushes(st, now)
-    tg_poll(st); tg_send(st, now)                         # #440; #632 poll first: an answer sends the next one now
     chat_tick(st, qs, now)                                # #803/#1360: finish a chat answer whose final marker is missing
     save(st)
 
@@ -417,7 +354,7 @@ def check_pushes(st, now=None):
         if r == "failed":
             e["not_sent"] = True
             log(f"{e['name']}: phone push NOT sent by {e['via']} (Claude Code: owner active in that terminal); the browser page "
-                "and Telegram (#440) have the question")
+                "and the console card have the question")
         elif r == "ok":
             e["push_ok"] = True; log(f"{e['name']}: phone push sent by {e['via']}")
         elif now - e.get("pushed", now) >= RESULT_S and not e.get("no_result"):
@@ -431,7 +368,7 @@ def session_of(n):
     except ValueError: bodies = []
     return next((m[0].rsplit("/", 1)[-1] for b in reversed(bodies) for m in [re.search(r"https://claude\.ai/code/session_\w+", b or "")] if m), "")
 
-def answer(key, text, from_page=False, from_tg=False, tg=0, records=True, via=""):
+def answer(key, text, from_page=False, records=True, via=""):
     """Relay the owner's answer: comment on the source issue, ANSWERED in the questions issue, tell the orchestrator,
     and a cloud worker (remote-<n>) gets it in its session. -> dict of what was done."""
     st = load()
@@ -455,10 +392,6 @@ def answer(key, text, from_page=False, from_tg=False, tg=0, records=True, via=""
         + "Unpark the issue if it was parked.", timeout=30)
     if info.get("pid") and not from_page and not info.get("answered"):
         _kill(info["pid"]); done["stopped"] = True            # #368: the chat won: the page (ask.py) goes
-    tg = tg or info.get("tg", 0)
-    if tg and not from_tg and not info.get("answered"):
-        if via == "chat-card": done["telegram"] = TG.edit(tg, f"✓ נענה בצ'אט: {text}")   # #971: the question message is EDITED, no second message
-        else: done["telegram"] = bool(TG.send(f"✓ נענתה במחשב: {text}", reply_to=tg))   # #440: the PC answer, a short note there
     if key in st: st[key]["answered"] = True; save(st)
     return done
 
@@ -586,7 +519,7 @@ def whoami():
 
 def refuse(why):
     log(f"chat-answer REFUSED: {why}")
-    TG.send("תשובה מהצ'אט נדחתה: ניסיון מסשן אחר (לא האינספקטור). לא נרשם כלום.")
+    OP.send("תשובה מהצ'אט נדחתה: ניסיון מסשן אחר (לא האינספקטור). לא נרשם כלום.")   # #896: console notice, else the phone push
     return 1
 
 def chat_answer(key, text, quote):
@@ -628,10 +561,8 @@ def _find_chat(e):
 def finalize(key, e, c, now):
     """The chat answer is in force: final marker, then what answer() does (ANSWERED, relay, page stopped), `✓ נכנסה לתוקף`."""
     _post_all(e, f"<!-- owner-answer-final:{key} -->")
-    answer(key, c["answer"], from_tg=True, records=False); e["answered"] = True
+    answer(key, c["answer"], records=False); e["answered"] = True
     c["final"] = True
-    if e.get("tg"): TG.send("✓ נכנסה לתוקף", reply_to=e["tg"])
-    elif c.get("mid"): TG.send("✓ נכנסה לתוקף", reply_to=c["mid"])
     log(f"{e['name']}: chat answer in force for {key}")
 
 def _console_conf_ok():
@@ -663,7 +594,7 @@ def chat_tick(st, qs, now):
 def main(argv):
     sys.stdout.reconfigure(encoding="utf-8")
     if len(argv) >= 1 and argv[0] == "answer":
-        print("refused: the owner's answer is recorded on the page, in Telegram, or with `chat-answer` by the inspector (#803)"); return 2
+        print("refused: the owner's answer is recorded on the console card, on the page, or with `chat-answer` by the inspector (#803)"); return 2
     if len(argv) >= 3 and argv[0] == "chat-answer":
         quote = argv[argv.index("--quote") + 1] if "--quote" in argv[:-1] else ""
         rc, msg = chat_answer(argv[1], argv[2], quote); print(msg); return rc

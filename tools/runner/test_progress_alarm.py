@@ -1,4 +1,4 @@
-"""#891 no-progress alarm: fake clock, fake cache, fake Telegram. Run: python3 tools/runner/test_progress_alarm.py"""
+"""#891 no-progress alarm: fake clock, fake cache, fake owner push. Run: python3 tools/runner/test_progress_alarm.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 os.environ["OREN_TEST"] = "1"
 import time

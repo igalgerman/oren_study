@@ -110,6 +110,22 @@ assert N.batch_tick(send, logs.append, many, bnow + 3600) is None               
 assert "8 ready P2/P3 issues in lane pack" in N.batch_tick(send, logs.append, many, bnow + 7 * 3600) and len(sent) == 2
 assert N.batch_tick(lambda t: 1, logs.append, iss, bnow + 2 * 86400) is None                        # inbox not reachable: retried next tick
 assert N.batch_tick(send, logs.append, iss, bnow + 2 * 86400) and len(sent) == 3
+# #1507: batchable() counts only issues the batch skill can group (one test per kind it leaves out)
+B = lambda n, *L, title="x", body="": {"number": n, "title": title, "labels": ["ready-for-agent", "pack", *L], "body": body}
+assert N.batchable([B(1), B(2, title="Polish backlog (pack)")]) == {"pack": [1]}                       # rolling Polish backlog list
+assert N.batchable([B(1), B(4), B(2, body="Blocked by: #4"), B(3, body="x\n- Blocked by: #4, #99")]) == {"pack": [1]}   # an open 'Blocked by' (2, 3); #4 is blocked-by of them -> out too
+assert N.batchable([B(2, body="Blocked by: #1"), B(1)]) == {}                                            # an issue another one is blocked by (and #2 waits itself)
+assert N.batchable([B(1, body="Blocked by: #500"), B(5)]) == {"pack": [1, 5]}                           # blocker not in the open list (closed) = no block
+for lab in ("owner-merge", "no-automerge", "express"): assert N.batchable([B(1), B(2, lab)]) == {"pack": [1]}, lab
+# an early repeat is sent only when a countable issue is new since the last request; the daily check stays
+many = [I(n, "pack") for n in range(10, 18)]
+N.STATE.unlink(missing_ok=True); sent.clear()
+assert N.batch_tick(send, logs.append, many, bnow) and len(sent) == 1
+assert N.batch_tick(send, logs.append, many, bnow + 7 * 3600) is None and len(sent) == 1               # same 8, 7 h later: nothing new
+many2 = many + [I(18, "pack")]
+assert N.batch_tick(send, logs.append, many2, bnow + 7 * 3600) and len(sent) == 2                       # one new countable issue: early repeat
+assert N.batch_tick(send, logs.append, many2, bnow + 14 * 3600) is None and len(sent) == 2
+assert N.batch_tick(send, logs.append, many2, bnow + 86400) and len(sent) == 3                          # next day: the daily check still sends
 N.GH = FakeGH(); N._batch_chk["at"] = 0
 N.batch_tick(send, logs.append, None, bnow + 3 * 86400); N.batch_tick(send, logs.append, None, bnow + 3 * 86400 + 60)
 assert len([c for c in N.GH.calls if c[:2] == ["issue", "list"]]) == 1                              # issue list read at most every 30 min

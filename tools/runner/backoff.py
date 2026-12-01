@@ -23,9 +23,10 @@ def due(job, now=None, path=None):
     now = time.time() if now is None else now
     return now >= float(load(path).get(job, {}).get("next", 0))
 
-def failed(job, now=None, alert=None, path=None, quiet_min=None):
+def failed(job, now=None, alert=None, path=None, quiet_min=None, reason=""):
     """A try failed: wait longer next time. Default: alert only on the first failure. #1098 quiet_min: alert ONCE, only when the
-    job has been failing for quiet_min minutes or its wait reached 8 min; the text names the real next retry time."""
+    job has been failing for quiet_min minutes or its wait reached 8 min; the text names the real next retry time.
+    #1504 reason: the alert names why (the caller's exit code / last lines), never a bare 'started failing'."""
     now = time.time() if now is None else now
     st = load(path); e = st.get(job) or {"fails": 0}
     e["fails"] = int(e.get("fails", 0)) + 1
@@ -36,8 +37,8 @@ def failed(job, now=None, alert=None, path=None, quiet_min=None):
     if send: e["alerted"] = True
     st[job] = e; _save(st, path)
     if send and alert:
-        if quiet_min is None: alert(f"WATCHDOG: {job} started failing; retrying with backoff (2, 4, 8 ... 60 min)")
-        else: alert(f"WATCHDOG: {job} failing since {time.strftime('%H:%M', time.localtime(e['since']))}; next retry {time.strftime('%H:%M', time.localtime(e['next']))}")
+        if quiet_min is None: alert(f"WATCHDOG: {job} started failing; retrying with backoff (2, 4, 8 ... 60 min)" + (f". Reason: {reason}" if reason else ""))
+        else: alert(f"WATCHDOG: {job} failing since {time.strftime('%H:%M', time.localtime(e['since']))}; next retry {time.strftime('%H:%M', time.localtime(e['next']))}" + (f". Reason: {reason}" if reason else ""))
 
 def ok(job, now=None, alert=None, path=None, quiet_min=None):
     """A try worked: reset; one alert only if the job was failing (#1098 quiet_min: only if the failing alert was sent)."""

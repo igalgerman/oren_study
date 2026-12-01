@@ -38,6 +38,7 @@ a{color:var(--ac)}
 .none{text-align:center;color:var(--ok);padding:24px 0;font-size:20px}
 .ans{font-weight:600;color:var(--ok)}
 select{font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10px;background:var(--card);color:var(--tx);padding:0 8px;margin-bottom:6px;max-width:100%}
+#pn{margin-top:18px}
 #st{margin-top:18px;font-size:14px;color:var(--mut)}#st.old{color:var(--need);font-weight:600}
 form#setup label{display:block;margin:10px 0 4px}
 form#setup input{width:100%;font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10px;padding:8px;background:var(--card);color:var(--tx)}
@@ -47,6 +48,7 @@ form#setup input{width:100%;font:inherit;min-height:44px;border:1px solid var(--
 <main>
 <h1 id="h">מחכה לך</h1>
 <div id="app"></div>
+<div id="pn"></div>
 <div id="st"></div>
 </main>
 <script>
@@ -54,7 +56,7 @@ const sorted=/*SORT*/;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}},del(k){try{localStorage.removeItem(k);}catch(e){}}};
-let tab='open',rows=[],notices=[],at=0,showAll=false,issueFilter='',busy=false,loadErr='';
+let pushDone=false,pushKey=null,tab='open',rows=[],notices=[],at=0,showAll=false,issueFilter='',busy=false,loadErr='';
 const FIRST=5;
 function ago(ms){const m=Math.max(0,Math.round(ms/6e4));return m<1?'פחות מדקה':m<60?m+' דק׳':m<1440?Math.round(m/60)+' שע׳':Math.round(m/1440)+' ימים';}
 const hm=t=>new Date(t).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
@@ -74,6 +76,7 @@ async function load(){
  if(r.s===403){LS.del('conRead');setup('המפתח לא נכון');return;}
  if(r.s!==200){loadErr='שגיאה';draw();return;}
  loadErr='';rows=r.j.questions||[];
+ if(!pushDone){pushDone=true;pushInit();}
  const n=await api('notices',rk).catch(()=>null);if(n&&n.s===200)notices=n.j.notices||[];
  at=Date.now();draw();
 }
@@ -128,6 +131,7 @@ function draw(){
  const v=sorted(rows,Date.now());
  $('#h').textContent=v.count?v.count===1?'דבר אחד מחכה לך':v.count+' דברים מחכים לך':'הכול בסדר';
  document.title=v.count?'('+v.count+') מחכה לך':'מחכה לך';
+ badge(v.count);
  const app=$('#app');app.innerHTML='';
  const nav=document.createElement('nav');nav.setAttribute('role','tablist');
  [['open','מחכה לך'],['done','נענו'],['notes','עדכונים']].forEach(([k,t])=>{const b=document.createElement('button');b.textContent=t;b.dataset.t=k;b.setAttribute('role','tab');b.setAttribute('aria-selected',tab===k?'true':'false');b.onclick=()=>{tab=k;draw();};nav.appendChild(b);});
@@ -135,6 +139,31 @@ function draw(){
  if(loadErr){const p=document.createElement('p');p.className='err';p.textContent=loadErr;app.appendChild(p);}
  if(tab==='open')drawOpen(app,v);else if(tab==='done')drawDone(app);else drawNotices(app);
  drawStamp();
+}
+/* #879 app-icon badge = the open count (iPhone home-screen app 16.4+, Windows PWA; Android shows only a dot) */
+function badge(n){try{if(!navigator.setAppBadge)return;Promise.resolve(n?navigator.setAppBadge(n):navigator.clearAppBadge&&navigator.clearAppBadge()).catch(()=>{});}catch(e){}}
+/* #879 notifications: asked once, from this button only (never on load). One push per new question; the subscription goes to the site with the read key. */
+const PUSHOK='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const b64u=t=>{t=t.replace(/-/g,'+').replace(/_/g,'/');while(t.length%4)t+='=';const r=atob(t),a=new Uint8Array(r.length);for(let i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a;};
+const sendSub=sub=>{const j=sub.toJSON();return api('push-subscribe',LS.get('conRead'),{method:'POST',body:JSON.stringify({endpoint:j.endpoint,keys:j.keys})});};
+async function pushInit(){
+ const el=$('#pn');el.innerHTML='';if(!PUSHOK)return;
+ const r=await api('vapid-key',LS.get('conRead')).catch(()=>null);
+ if(!r||r.s!==200||!r.j.key)return;pushKey=r.j.key;
+ if(Notification.permission==='denied'){el.innerHTML='<p class="sm">ההתראות חסומות בדפדפן</p>';return;}
+ if(Notification.permission==='granted'){try{const reg=await navigator.serviceWorker.getRegistration();const sub=reg&&await reg.pushManager.getSubscription();if(sub){await sendSub(sub);el.innerHTML='<p class="sm">התראות פועלות ✓</p>';return;}}catch(e){}}
+ el.innerHTML='<button class="o" id="pb">🔔 הפעלת התראות על שאלות חדשות</button>';$('#pb').onclick=pushOn;
+}
+async function pushOn(){
+ $('#pb').disabled=true;
+ try{
+  if(await Notification.requestPermission()!=='granted'){pushInit();return;}
+  await navigator.serviceWorker.register('/sw.js');
+  const reg=await navigator.serviceWorker.ready;
+  const sub=(await reg.pushManager.getSubscription())||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(pushKey)});
+  const r=await sendSub(sub);if(r.s!==200)throw 0;
+  $('#pn').innerHTML='<p class="sm">התראות פועלות ✓</p>';
+ }catch(e){$('#pn').innerHTML='<p class="err">לא הצלחתי להפעיל התראות</p>';}
 }
 function drawStamp(){const s=$('#st');if(!at){s.textContent='';return;}const old=Date.now()-at>6e5;s.className=old?'old':'';s.textContent=old?'הנתונים ישנים':'נתונים מ-'+hm(at);}
 load();
