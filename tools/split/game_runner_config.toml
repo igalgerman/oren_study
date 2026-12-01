@@ -1,0 +1,7 @@
+# #1371: the config of a GAME checkout (exported as tools/runner/config.toml, see tools/split/common.py RENAMED).
+# It holds ONLY what the issue reader (tools/runner/view.py + trust.py + repos.py) needs: the repo that holds the backlog and who may write
+# control lines. The real tools/runner/config.toml stays in INFRA. test_export.py fails when these values differ from it.
+repo = "igalgerman/oren_study"   # INFRA: the issues of a game session live here (the game repo has Issues off); #796 part F renames it: change this line with config.toml
+owner_login = "igalgerman"
+bot_logins = ["oren-study-bot", "oren-study-bot[bot]"]
+trust_since = "2026-11-28T12:28:45Z"

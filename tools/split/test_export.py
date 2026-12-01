@@ -1,5 +1,5 @@
 # #814: python tools/split/test_export.py  (fixture trees and two fixture repos with local remotes; no network, a fake gh)
-import io, json, os, subprocess, sys, tempfile, contextlib
+import io, json, os, re, subprocess, sys, tempfile, tomllib, contextlib
 from pathlib import Path
 os.environ["PRIVATE_NAMES"] = "Zorro,זורו"          # fake kid name for the verify step; never a real one
 os.environ["PRIVATE_NAMES_FILE"] = os.devnull
@@ -30,7 +30,7 @@ INFRA_FILES = {
     "tools/split/game_CLAUDE.md": "# game rules\n",
 }
 GAME_PATHS = sorted(["oren2/docs/story-mixer.md", "oren2/docs/voice-map.md", "oren2/index.html", "oren2/talents.js", "oren2/ci/tour.js", ".github/workflows/tests.yml", ".github/workflows/deploy.yml",
-                     ".github/workflows/preview.yml", ".github/actions/playwright/action.yml", "GLOSSARY.md", ".gitattributes", ".claude/settings.json", ".claude/hooks/guard.py", "CLAUDE.md"])
+                     ".github/workflows/preview.yml", ".github/actions/playwright/action.yml", "GLOSSARY.md", ".gitattributes", ".claude/settings.json", ".claude/hooks/guard.py", "CLAUDE.md", "FLOW.md"])
 
 # ---- allowlist: only listed paths, game CLAUDE.md renamed, docs and infra never
 tmp = Path(tempfile.mkdtemp(prefix="split-test-"))
@@ -38,7 +38,7 @@ infra = tmp / "infra"; infra.mkdir(); put(infra, INFRA_FILES)
 out = tmp / "out"; out.mkdir()
 assert C.build_tree(infra, out) == GAME_PATHS, C.build_tree(infra, tmp / "o2")
 assert (out / "CLAUDE.md").read_text() == "# game rules\n"
-for bad in ("oren2/docs/STATUS.md", ".claude/commands/go.md", "FLOW.md", "tools/runner/runner.py", ".github/workflows/cloud-trigger.yml", "oren2/node_modules/x/y.js"):
+for bad in ("oren2/docs/STATUS.md", ".claude/commands/go.md", "tools/runner/runner.py", ".github/workflows/cloud-trigger.yml", "oren2/node_modules/x/y.js"):
     assert not (out / bad).exists(), bad
 assert not C.is_game_path("oren2/docs/x.md") and not C.is_game_path("other/x") and C.is_game_path("oren2/ci/a.js")
 assert C.to_game("tools/split/game_CLAUDE.md") == "CLAUDE.md" and C.to_infra("CLAUDE.md") == "tools/split/game_CLAUDE.md" and C.to_game("CLAUDE.md") == ""
@@ -58,7 +58,7 @@ if os.name != "nt":
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf): rc = E.dry_run(infra)
 txt = buf.getvalue()
-assert rc == 0 and "14 paths" in txt and "verify: ok" in txt and "talents" not in txt and "game rules" not in txt, txt
+assert rc == 0 and "15 paths" in txt and "verify: ok" in txt and "talents" not in txt and "game rules" not in txt, txt
 print("ok dry run")
 
 # ---- verify: fails closed, prints path + count, never the matched text
@@ -95,6 +95,45 @@ assert "shard: [1, 2, 3, 4, 5, 6]" in gw_yml and "shard: [1, 2, 3, 4, 5, 6]" in 
 assert "tar -cf" in gw_yml and "tar -xf" in gw_yml        # artifacts drop file modes: the tree travels as a tar
 assert "import export" in gw_yml and "--dry-run" in gw_yml and "game-only.yml" not in "".join(C.GAME_FILES)
 print("ok one allow list")
+
+# ---- #1371: the REAL exported tree holds what a game session and its CI need (no fixture: this is the allowlist itself)
+real = tmp / "real"; real.mkdir(); real_paths = set(C.build_tree(C.ROOT, real))
+need = {".github/workflows/kidname.yml", "FLOW.md", "tools/runner/view.py", "tools/runner/trust.py", "tools/runner/repos.py", "tools/runner/config.toml",
+        ".claude/hooks/guard.py", ".claude/hooks/usage_record.py", "CLAUDE.md", "oren2/core.html", "oren2/build_talents.py"}
+assert not need - real_paths, sorted(need - real_paths)
+# the name check workflow runs on GAME PRs and pushes to main (same-repo PRs only: it needs the secret)
+kn = (real / ".github/workflows/kidname.yml").read_text(encoding="utf-8")
+assert "pull_request:" in kn and "push:" in kn and kn.count("branches: [main]") == 2 and "oren2/ci/kidname_check.py" in kn and "KID_NAME" in kn
+assert {"oren2/ci/kidname_check.py", "oren2/ci/kidname_gate.py"} <= real_paths
+# every script the exported hook settings call exists in the export (the test lists the missing ones)
+def hook_scripts(tree):
+    cfg = json.loads((Path(tree) / ".claude/settings.json").read_text(encoding="utf-8")); out = set()
+    for groups in cfg.get("hooks", {}).values():
+        for g in groups:
+            for h in g.get("hooks", []): out |= set(re.findall(r"\$CLAUDE_PROJECT_DIR/([\w./\-]+)", h.get("command", "")))
+    return out
+hs = hook_scripts(real); assert hs >= {".claude/hooks/guard.py", ".claude/hooks/usage_record.py"}, hs
+missing = sorted(h for h in hs if h not in real_paths)
+assert not missing, "hook scripts named in .claude/settings.json but missing from the export: " + ", ".join(missing)
+miss_fix = tmp / "miss"; miss_fix.mkdir(); put(miss_fix, {".claude/settings.json": json.dumps({"hooks": {"Stop": [{"hooks": [{"command": "py \"$CLAUDE_PROJECT_DIR/.claude/hooks/nope.py\""}]}]}})})
+assert hook_scripts(miss_fix) == {".claude/hooks/nope.py"}                           # the checker itself sees a script that is not there
+# the game CLAUDE.md names the real source files and every path it names exists in the export
+gc = (real / "CLAUDE.md").read_text(encoding="utf-8")
+assert "`core.html`" in gc and "build output" in gc and "the core in `index.html`" not in gc
+named = {x.rstrip("/") for x in re.findall(r"`((?:oren2|tools|\.claude|\.github)/[\w./\-]*|[A-Z]+\.md)`", gc)}
+named |= {"oren2/" + x for x in re.findall(r"`((?:core\.html|talents\.js|talents\.css|arcade\.js|arcade\.css|build_talents\.py|kidname\.json))`", gc)}
+bad = sorted(x for x in named if x not in real_paths and not any(r.startswith(x + "/") for r in real_paths)); assert not bad, "CLAUDE.md names files that are not in the export: " + ", ".join(bad)
+# a game session reads its issue from its checkout: view.py runs in the exported tree (fake gh), the repo comes from the exported config
+rc_cfg = tomllib.loads((real / "tools/runner/config.toml").read_text(encoding="utf-8")); src_cfg = tomllib.loads((C.ROOT / "tools/runner/config.toml").read_text(encoding="utf-8"))
+assert all(rc_cfg[k] == src_cfg[k] for k in ("repo", "owner_login", "bot_logins", "trust_since")), "game config.toml drifted from tools/runner/config.toml"
+fb = tmp / "fakebin"; fb.mkdir()
+(fb / "gh").write_text("#!/bin/sh\necho \"$@\" > \"$FAKE_GH_LOG\"\ncat <<'EOF'\n" + json.dumps({"number": 5, "title": "T", "body": "the body", "author": {"login": rc_cfg["owner_login"]},
+    "comments": [{"author": {"login": "stranger"}, "body": "bad", "createdAt": "x"}]}) + "\nEOF\n", encoding="utf-8"); os.chmod(fb / "gh", 0o755)
+vr = subprocess.run([sys.executable, "tools/runner/view.py", "issue", "5"], cwd=real, capture_output=True, text=True, env={**os.environ, "PATH": f"{fb}{os.pathsep}{os.environ['PATH']}", "FAKE_GH_LOG": str(tmp / "gh.log")})
+assert vr.returncode == 0 and "issue #5: T" in vr.stdout and "the body" in vr.stdout and "bad" not in vr.stdout and "1 comment(s) from untrusted" in vr.stdout, (vr.stdout, vr.stderr)
+assert "--repo " + rc_cfg["repo"] in (tmp / "gh.log").read_text(), (tmp / "gh.log").read_text()
+assert C.verify_tree(real, personal=[]) == [], C.verify_tree(real, personal=[])      # the real export passes the verify step (fake name here; CI uses the real one)
+print("ok #1371 real tree: name check, issue reader, flow rules, hook scripts, CLAUDE.md")
 
 nik = tmp / "nik"; nik.mkdir(); put(nik, {"n.js": "זוֹרוֹ\n"}); assert C.verify_tree(nik, personal=[]) == ["n.js: private name (1)"]   # with nikud too
 print("ok verify")

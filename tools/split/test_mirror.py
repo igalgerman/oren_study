@@ -15,7 +15,7 @@ def put(root, files):
         f = Path(root) / p; f.parent.mkdir(parents=True, exist_ok=True); f.write_text(t, encoding="utf-8", newline="\n")
 
 FILES = {"oren2/index.html": "".join(f"line {i}\n" for i in range(1, 21)), "oren2/talents.js": "// t\n", "tools/split/game_CLAUDE.md": "# game rules\n",
-         "FLOW.md": "flow\n", "tools/runner/x.py": "infra\n"}
+         "HOWTO.md": "flow\n", "tools/runner/x.py": "infra\n"}
 infra = tmp / "infra"; infra.mkdir(); put(infra, FILES)
 ibare, gbare, gw = tmp / "i.git", tmp / "g.git", tmp / "game"
 for b in (ibare, gbare): subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(b)], check=True)
@@ -46,12 +46,12 @@ def reset_gw(): sh(gw, "fetch", "-q", "origin"); sh(gw, "checkout", "-q", "--det
 # ---- no change: no PR, no gh call, and again
 assert "no allowlisted" in tick() and not prs
 # an INFRA commit outside the allowlist: no PR
-commit_infra({"FLOW.md": "flow2\n"}); assert "no allowlisted change" in tick() and not prs
+commit_infra({"HOWTO.md": "flow2\n"}); assert "no allowlisted change" in tick() and not prs
 n = len(calls); assert tick() == "nothing to mirror" and len(calls) == n          # idle tick: zero gh calls
 print("ok no change")
 
 # ---- one delta: PR, neutral author, label, auto-merge, range only in title/body, state file, patch not overwrite
-commit_infra({"oren2/talents.js": "// t2\n", "tools/split/game_CLAUDE.md": "# game rules v2\n", "FLOW.md": "flow3 SECRET-PR-TEXT\n"}, "do not leak this text")
+commit_infra({"oren2/talents.js": "// t2\n", "tools/split/game_CLAUDE.md": "# game rules v2\n", "HOWTO.md": "flow3 SECRET-PR-TEXT\n"}, "do not leak this text")
 r = tick(); assert r.startswith("mirror PR #1"), r
 assert len(prs) == 1 and "head=mirror/" + sh(infra, "rev-parse", "HEAD")[:12] in prs[0] and "base=main" in prs[0]
 joined = " ".join(prs[0]); assert "leak" not in joined and "SECRET" not in joined and "Mirror INFRA " in joined
@@ -59,7 +59,7 @@ assert any("labels[]=mirror" in " ".join(c) for c in calls) and any(c[:3] == ["g
 br = "mirror/" + sh(infra, "rev-parse", "HEAD")[:12]
 assert sh(gbare, "show", f"{br}:oren2/talents.js") == "// t2" and sh(gbare, "show", f"{br}:CLAUDE.md") == "# game rules v2"
 assert sh(gbare, "show", f"{br}:.mirror-state") == sh(infra, "rev-parse", "HEAD") and C.commits_bad(gbare, f"main..{br}") == 0
-assert sh(gbare, "show", f"{br}:FLOW.md", ok=True) == ""
+assert sh(gbare, "show", f"{br}:HOWTO.md", ok=True) == ""
 n = len(calls); assert "still open" in tick() and len(calls) == n + 1            # one call while a PR is open
 merge_pr(); assert "no allowlisted" in tick(); assert len(prs) == 1
 print("ok one delta")
