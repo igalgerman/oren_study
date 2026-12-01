@@ -910,4 +910,74 @@ G.mark_limited("owner", "retry-after: 42", now=NOW); assert G._limits()["until"]
 B.STATE.unlink(missing_ok=True); G.LIMITED.unlink(missing_ok=True)
 print("ok #1247 guard reads the real GraphQL budget and reset")
 
+# #1610: the merge guard's reads are never held by slow mode; the refusal names the pool; the log line names it
+B.STATE.unlink(missing_ok=True); B.observe_rate({"core": [4500, 5000], "graphql": [1500, 5000]}, "app", now=NOW + 20000)
+assert B.level(now=NOW + 20000) == "slow" and B.pool("app", NOW + 20000) == "app:graphql", B.pool("app", NOW + 20000)
+assert B.allow("runner", "app", NOW + 20001)[0] and B.allow("runner", "app", NOW + 20002, merge_path=True)[0], "merge path passes in slow mode"
+ok, why = B.allow("runner", "app", NOW + 20003)
+assert not ok and "app:graphql" in why, why
+B.observe_rate({"core": [500, 5000]}, "app", now=NOW + 20010)
+assert not B.allow("runner", "app", NOW + 20011, merge_path=True)[0], "critical still stops the merge path"
+B.observe_rate({"core": [4500, 5000], "graphql": [1500, 5000]}, "app", now=NOW + 20012); B.observe("app", 1500, 5000, now=NOW + 20013)
+assert B.pool("app", NOW + 20014) == "app:core", "a later REST header reading is core, not the old graphql name"
+B.observe_rate({"core": [1500, 5000]}, "app", now=NOW + 20020); B.LOG.unlink(missing_ok=True)
+assert "pool=app:core" in B.log_line([], now=NOW + 20030)
+B.observe_gql("app", 1000, 5000, None, now=NOW + 20031)                              # the real GraphQL answer is the low one: named apart
+B.allow("lanes", "app", NOW + 20032)
+assert B.pool("app", NOW + 20032) == "app:graphql-answer" and "app:graphql-answer" in B.allow("lanes", "app", NOW + 20033)[1], B.pool("app", NOW + 20032)
+B.STATE.unlink(missing_ok=True); REM[0] = 1500; B.observe("app", 1500, 5000, now=NOW + 20100)
+Fake.got = 0
+r2, r3, r4 = (["gh", "api", f"repos/x/y/branches/b{i}"] for i in range(3)); G.CACHE.unlink(missing_ok=True)
+as_caller("runner", r2, NOW + 20101)
+with G.merge_reads(): assert as_caller("runner", r3, NOW + 20102)[0] == 0, "ghcache: merge_reads exempt in slow mode"
+assert as_caller("runner", r4, NOW + 20103)[0] == 1, "a plain runner read is still held"
+B.STATE.unlink(missing_ok=True)
+print("ok #1610 merge guard reads are never slowed")
+# #1610 Acceptance: in slow mode (a fresh runner read just made, so every plain runner read is inside its gap) a ready PR still
+# merges in the same run, and a Tier R PR waits for the owner's merge-OK (MergeOkWaiting), never rc 7 / BLOCKED.
+# The fake gh applies the real guard (G.read_allowed, the one ghcache.call uses) before it answers.
+import contextlib
+def _slow_ci(labels, exempt=True):
+    B.STATE.unlink(missing_ok=True); B.observe("app", 1500, 5000)                     # 30% left: slow
+    d = B._load(); d["_last"] = {"runner": time.time()}; B._save(d)                   # the runner read a moment ago
+    assert B.level() == "slow"
+    calls, posted = [], []
+    pr_json = json.dumps({"isDraft": False, "labels": [{"name": l} for l in labels], "body": "Fixes #5", "title": "t", "files": [], "headRefName": "lane/5", "headRefOid": "a" * 40})
+    def g(*a, **k):
+        ok, why = G.read_allowed(["gh", *map(str, a)], "app")
+        if not ok: calls.append(("refused",) + a); return 1, why
+        calls.append(a)
+        if a[:2] == ("pr", "view"):
+            if "state,mergeable" in a: return 0, '{"state":"OPEN","mergeable":"MERGEABLE"}'
+            if "headRefOid" in a: return 0, '{"headRefOid":"%s"}' % ("a" * 40)
+            return 0, pr_json
+        if a[:2] == ("issue", "view"): return 0, '{"labels":[]}'
+        if a[:2] == ("pr", "checks"): return 0, '[{"name":"tools","bucket":"pass"}]'
+        if a[:2] == ("pr", "merge") and "--auto" in a: return 0, "ok"
+        return 0, ""
+    saved = (RN.gh, RN.run, RN.remote.pr_where, RN.time.sleep, RN.MERGE_OK, RN.MERGE_OK_POST, RN.GATE, G.merge_reads, sys.argv[0])
+    RN.gh, RN.run, RN.time.sleep = g, (lambda *a, **k: (0, "")), (lambda s: None)
+    RN.remote.pr_where = lambda n, run=None, state="open", repo=None: (251, "lane/5", RN.REPO)
+    RN.MERGE_OK = lambda pr, head, issues: "none"
+    RN.MERGE_OK_POST = lambda pr, sha, issues, title, log: posted.append(pr)
+    RN.GATE = lambda n: "none"
+    if not exempt: G.merge_reads = contextlib.nullcontext                             # control: without the exemption the test must fail
+    sys.argv[0] = "runner.py"                                                         # the reader is the runner (caller_of)
+    try: return RN.ci_integrate(5, "wt", None, None, "a" * 40), calls, posted
+    except RN.GateUnreadable as e: return e, calls, posted
+    finally: RN.gh, RN.run, RN.remote.pr_where, RN.time.sleep, RN.MERGE_OK, RN.MERGE_OK_POST, RN.GATE, G.merge_reads, sys.argv[0] = saved
+res, calls, _ = _slow_ci([])
+assert res == (0, "merged PR #251") and ("pr", "merge", "251", "--auto", "--squash", "--match-head-commit", "a" * 40) in [c[:7] for c in calls], (res, calls)
+assert not any(c[0] == "refused" for c in calls), calls
+res, calls, posted = _slow_ci(["owner-merge"])
+assert isinstance(res, RN.MergeOkWaiting) and not res.unreadable and posted == [251], (res, calls)
+assert not any(c[:2] == ("pr", "merge") and "--disable-auto" in c for c in calls), "a Tier R PR waits, it is not refused (rc 7)"
+res, calls, posted = _slow_ci(["owner-merge"], exempt=False)                          # control: the merge-OK read is refused...
+assert isinstance(res, RN.GateUnreadable) and not isinstance(res, RN.MergeOkWaiting) and "budget wait" in str(res), res
+assert not posted and not any(c[:2] == ("pr", "merge") for c in calls), calls          # ...it waits (GateUnreadable), never rc 7
+res, calls, _ = _slow_ci([], exempt=False)
+assert res != (0, "merged PR #251"), "without the exemption the ready PR is held: the test bites"
+B.STATE.unlink(missing_ok=True)
+print("ok #1610 slow mode: a ready PR merges in the same run, a Tier R PR waits for the merge-OK")
+
 print("ALL ghcache tests passed")

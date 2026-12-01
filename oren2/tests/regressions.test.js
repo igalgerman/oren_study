@@ -120,7 +120,11 @@ const { chromium } = require('playwright');
       'sci-states': () => { const g = [...document.querySelectorAll('#sTal .bigbtn')].pop(); g.hidden = false; g.click(); },
       'sci-plant': () => { for (let d = 0; d < 4; d++) { window.__plant.water(); window.__plant.next(); } },
       'sci-circ': () => document.querySelectorAll('#sTal .btnrow button').forEach(x => x.click()),
+      /* #1601 pooled quizzes: a new round draws other questions, so they keep "again" (the #350 restart check runs on them) */
+      'world-flag': () => {},
+      'sci-float': () => {},
     };
+    const FIXED = new Set(['story-1', 'story-new', 'sci-day', 'sci-states', 'sci-plant', 'sci-circ']);   /* #1601 fixed question sets: no "again" (it would replay the same questions) */
     for (const id of Object.keys(toQuiz)) {
       const n0 = errs.length;
       await p.evaluate(([id, f]) => { document.querySelector('#ov').hidden = true; window.TAL.ACT[id].run(() => {}); (0, eval)('(' + f + ')')(); }, [id, toQuiz[id].toString()]);
@@ -133,7 +137,10 @@ const { chromium } = require('playwright');
         await L.sleep(400);
       }
       const again = p.locator('#ov .btnrow .bigbtn.plain');
-      const hasAgain = await again.count() === 1; if (hasAgain) await again.click(); await L.sleep(150);
+      const card = await p.evaluate(() => !document.querySelector('#ov').hidden);
+      const hasAgain = await again.count() === 1;
+      if (FIXED.has(id)) { ok(`${id}: a fixed question set ends on the result card with no "again" (#1601), no crash`, card && !hasAgain && first && errs.length === n0, JSON.stringify({ card, hasAgain, first: !!first, errs: errs.slice(n0) })); continue; }
+      if (hasAgain) await again.click(); await L.sleep(150);
       const r = await p.evaluate(() => ({ i: window.__quiz && window.__quiz.i, q: document.querySelector('#sTal .tq .prq') && document.querySelector('#sTal .tq .prq').textContent }));
       ok(`${id}: "again" after the last question restarts at question 1, no crash`, hasAgain && first && r.i === 0 && !!r.q && errs.length === n0, JSON.stringify({ hasAgain, first: !!first, r: { i: r.i, q: !!r.q }, errs: errs.slice(n0) }));
     }

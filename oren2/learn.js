@@ -77,18 +77,25 @@ function score(st,c,t,wantReview,lastTopic){const k=view(st,c,t);const z=zone(k,
   s+=(c.boost||0)+rnd()*2;
   let lv=(k&&k.l)||1;const mx=c.max||maxLv(c.skill);if(z==='mastered'&&!due&&!(k&&k.lk))lv=Math.min(mx,lv+1);
   return {s,why,lv,due,z};}
+const played=(st,c,t)=>{const k=view(st,c,t);return !!(k&&k.n>0);};
 const dueOf=(st,c,t)=>isDue(view(st,c,t),t)||!!(c.ext&&c.ext.dueNow);
 function pick(st,cands,o){st=ensure(st);o=o||{};const t=o.t==null?today():o.t;const ex=o.exclude||new Set();
-  const pool=cands.filter(c=>!ex.has(c.skill));if(!pool.length)return null;
+  let pool=cands.filter(c=>!ex.has(c.skill));if(!pool.length)return null;
   const lastC=cands.find(c=>c.skill===st.rc[0]);const lastTopic=lastC&&lastC.topic;
-  const anyDue=pool.some(c=>dueOf(st,c,t));const wantReview=o.review!=null?!!o.review:anyDue&&rnd()<.2;
-  let best=null;for(const c of pool){const v=score(st,c,t,wantReview,lastTopic);if(o.review===true&&!v.due)v.s-=20;if(!best||v.s>best.v.s)best={c,v};}
+  const anyDue=pool.some(c=>dueOf(st,c,t));let wantReview=o.review!=null?!!o.review:anyDue&&rnd()<.2;
+  /* #1601 a review comes back with other questions: a fixed question set (c.fixed: a story's questions, a fixed lesson list) is never a review pick;
+     nothing else due -> a normal pick (so a review slot never brings back a played mission that is not due) */
+  if(wantReview){if(pool.some(c=>!c.fixed&&dueOf(st,c,t)))pool=pool.filter(c=>!c.fixed);else wantReview=false;}
+  /* #1601 a finished mission never goes ahead of a never-played one (one finish only records a few answers, so it ranked "learning" above "new");
+     the journey step 'math' always plays the next level, so it stays; a review pick (a due one on purpose) is the only way back to a played one */
+  if(!wantReview){const fresh=pool.filter(c=>c.step==='math'||!played(st,c,t));if(fresh.some(c=>c.step!=='math'))pool=fresh;}
+  let best=null;for(const c of pool){const v=score(st,c,t,wantReview,lastTopic);if(wantReview&&o.review===true&&!v.due)v.s-=20;if(!best||v.s>best.v.s)best={c,v};}
   const {c,v}=best;return {skill:c.skill,step:c.step,dom:c.dom,lv:v.lv,why:v.why,zone:v.z,name:c.name};}
 /* a day path of n steps: ~20% reviews (at least one when something is due), topics interleaved, each skill and each
    activity once (the journey step 'math' may repeat: it always plays the next level) */
 function plan(st,cands,n,o){st=ensure(st);o=o||{};const t=o.t==null?today():o.t;const sim=Object.assign({},st,{rc:st.rc.slice()});
   const dueN=cands.filter(c=>dueOf(st,c,t)).length;
-  const nRev=dueN?Math.min(dueN,Math.max(1,Math.round(n*.2))):0;const revAt=new Set();for(let j=0;j<nRev;j++)revAt.add(Math.min(n-1,1+j*5));
+  const nRev=dueN&&!o.noReview?Math.min(1,dueN):0;/* #1601 at most one review repeat per path */const revAt=new Set();for(let j=0;j<nRev;j++)revAt.add(Math.min(n-1,1+j*5));
   const out=[],used=new Set(o.used||[]),usedSteps=new Set(o.usedSteps||[]);
   for(let i=0;i<n;i++){const avail=cands.filter(c=>c.step==='math'||(!used.has(c.skill)&&!usedSteps.has(c.step)));
     const p=pick(sim,avail,{t,review:revAt.has(i)});if(!p)break;out.push(p);if(p.step!=='math'){used.add(p.skill);usedSteps.add(p.step);}sim.rc=[p.skill,...sim.rc.filter(x=>x!==p.skill)].slice(0,6);}
@@ -383,7 +390,7 @@ return {core,
   /* "what next?" for a domain ('math', a group id, or nothing for anything) */
   next:(dom,o)=>pick(S(),o&&o.cands||candsOf(dom),o),
   /* the day path: step ids (the game adds at most one paper task a day) */
-  plan:(dom,n,used)=>BIND.planSteps?BIND.planSteps(dom,n,used):plan(S(),candsOf(dom),n,{used}).map(x=>x.step),
+  plan:(dom,n,used,o)=>BIND.planSteps?BIND.planSteps(dom,n,used,o):plan(S(),candsOf(dom),n,{used}).map(x=>x.step),
   planDetail:(dom,n,o)=>plan(S(),candsOf(dom),n,o),
   record:(sk,correct,firstTry,ms)=>{const k=record(S(),sk,correct,firstTry,ms);BIND.after&&BIND.after();return k;},
   done:sk=>{const r=done(S(),sk);BIND.after&&BIND.after();return r;},
@@ -427,12 +434,12 @@ function actExt(id){const r=T.S().tl[id];const TH=window.THINK;let n=r?r.n|0:0,a
   const sk=THK[id];if(sk&&TH&&TH.skillStat){const x=TH.skillStat(O.save,sk);if(x.n>=4){n=x.n;a=x.acc;}}return {n,acc:a,lv:1};}
 const grpOf=id=>T.GROUPS.find(g=>g.ids.includes(T.ACT[id].b.id));
 function actCands(dom){return T.dailyPool().filter(id=>!/^ln-/.test(id)&&(!dom||(grpOf(id)||{}).id===dom))
-  .map(id=>({skill:'a:'+id,step:id,dom:(grpOf(id)||{id:'other'}).id,topic:T.ACT[id].b.id,frontier:!((T.S().tl[id]||{}).n),ext:actExt(id),name:plain(T.ACT[id].b.name)+' — '+plain(T.ACT[id].name)}));}
+  .map(id=>({skill:'a:'+id,step:id,dom:(grpOf(id)||{id:'other'}).id,topic:T.ACT[id].b.id,frontier:!((T.S().tl[id]||{}).n),fixed:!!(T.fixedSet&&T.fixedSet(id)),ext:actExt(id),name:plain(T.ACT[id].b.name)+' — '+plain(T.ACT[id].name)}));}
 function cands(dom){if(dom==='math')return mathCands();if(dom)return actCands(dom);return [...mathCands(),...actCands()];}
 const nameOf=sk=>{if(PAR[sk])return PAR[sk];if(/^u:/.test(sk)){const u=O.ALLU.find(x=>x.id===sk.slice(2));return u?plain(u.name):sk;}if(/^a:/.test(sk)){const a=T.ACT[sk.slice(2)];return a?plain(a.name):sk;}return sk;};
 const paperToday=()=>{const p=ST().pp;return !!(p&&p.d===C.dayNum());};
 /* the day path: n step ids for a domain — 'math' (journey), 'ln-math', activity ids, and at most one 'ln-paper' a day (math / reading domains) */
-function planSteps(dom,n,used){const u=new Set(used||[]);const steps=K.plan(ST(),cands(dom),n,{usedSteps:new Set([...u].filter(x=>x!=='math'))}).map(x=>x.step);
+function planSteps(dom,n,used,o){const u=new Set(used||[]);const det=K.plan(ST(),cands(dom),n,{usedSteps:new Set([...u].filter(x=>x!=='math')),noReview:!!(o&&o.noReview)});C.lastReviews=det.filter(x=>x.why==='review').length;const steps=det.map(x=>x.step);
   if(dom==='math'&&journeyNext()&&!steps.includes('math'))steps[steps.length?steps.length-1:0]='math';
   if(n>=3&&!paperToday()&&(!dom||dom==='math'||dom==='readg')&&!u.has('ln-paper')&&T.ACT['ln-paper']&&!T.S().set.noPaper)steps.splice(1,steps.length>=n?1:0,'ln-paper');
   return steps.slice(0,n);}
