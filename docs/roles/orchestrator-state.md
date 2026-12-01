@@ -64,3 +64,8 @@
 
 ## 2026-12-01 07:04
 - Owner OK for PR 1490 (relayed by inspector): merged 07:04 with merge.py, #1482 closed. NOT verified that the running watchdog/runner loaded it. Queue left: 1462, 1499, 1505, 1494.
+
+## 2026-12-01 07:1x
+- Owner OKs relayed by inspector: 1462, 1499, 1505 merged ~07:05. Only 1494 waits (card cc92a6ca3180).
+- 1462 lane stays OFF until #1511 (review notes, filed) is merged, then compare run + owner to-do (compare + auto-reload flags, #895) + console balance check on the first real run.
+- Night pause cause: night floor 0 (see #1491, extended into the express fix, ready-for-agent P1).
