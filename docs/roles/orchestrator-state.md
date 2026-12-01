@@ -61,3 +61,6 @@
 - PR 1494 green + PASS-NOTES: card cc92a6ca3180 posted; cron 3c98ad0c done (deleted). PR 1505 (#1377) card c6de88718dd3 posted. Only cron left: 54623894.
 - Merge-OK queue for the owner, one by one: 1462, 1490, 1499, 1505, 1494. No answer watcher.
 - 06:25 alarm digest: old or already explained; nothing forced. #1485 fix not yet running (only #1424 building): check lanes next turn.
+
+## 2026-12-01 07:04
+- Owner OK for PR 1490 (relayed by inspector): merged 07:04 with merge.py, #1482 closed. NOT verified that the running watchdog/runner loaded it. Queue left: 1462, 1499, 1505, 1494.
