@@ -1,5 +1,15 @@
 # orchestrator state (rolling handoff, #923)
 
+## HANDOFF 2026-12-01 21:40 (read this first)
+- PRIVATE item: read C:/Users/97254/.oren/reports/orchestrator-private-1614.md first (local file; it holds the open work and the pending one-shot reminders, re-create them if lost). Nothing about it goes into this file.
+- Other crons (session-only, RE-CREATE if lost): 2 Dec 00:13 one-shot: #1332 step 5, 24 h check of #1335 -> close, unblock #1322.
+- Merged today: PR 1552 (#1379 closed), 1596 (#1594 closed), 1600 (#1588 P0); #1602 DONE 21:35 (deploy running; close needs a LIVE line). Express/P0: #1608 (PR 1612 in a FIX round, CI red, runner handles), #1613 (rest of save, Blocked by #1608), #1601 started.
+- Filed: #1606 (fresh public repo plan replaces the rename; notes on #796/#797, #797 Blocked by #1606), #1609 (handoff save fails), #1610 (slow mode stalls merges; 1596/1600 merged by hand), #1607 (agent approves Tier R; needs the owner's OK itself), batches #1599/#1605.
+- PR 1589 (#977): cloud review started (head 49c9eb49, T1 PASS). After a PASS: card via runner.merge_ok_post_if_green, send the inspector the key.
+- PR 1574 (#1557) tester session 'waiting on a human'; PR 1562 waits for the T2 tester; the watchdog 'PRs wait for review' for them is the known false alarm #542.
+- Still open: #1576 then #796 step 1; #1586 owner script (send to the owner when merged). #787 text clean-up 2 Dec (owner approves the list first); old repo 'a' is private.
+- Usage: RED, 1 lane, express items ignore it. Not verified: #1483 weekly usage review 3 Dec 09:00 (no check exists).
+
 ## Update 2026-12-01 20:16 (after restart)
 - Cron 00:13 re-created (95f58f39, session-only).
 - PR 1552 head 1ec8f215 CI red (budget names moved console suites; infra-no-game-tree test; shards). Cloud fix started 20:1x. All #1379 merge cards so far are stale; inspector told not to ask them.
@@ -14,6 +24,12 @@
 - 20:34 PR 1552 MERGED on owner OK, #1379 closed. Next: #1586 script (send owner when merged), #1576 (blocks #796), then PR 1589 (#977) may be asked.
 
 - 20:44 Owner URGENT: log (#1602 P0) and save (#1608 P0), both express, both running (run-1602, run-1608). PR 1596 merged, #1594 closed; #1601 left to the runner (express). #1607 queued (no-automerge). #1609 filed (handoff push fails). #1557 tester session waits on a human; requeued.
+
+- 20:52 PR 1600 (#1588 P0) merged. #1610 filed (slow mode stalls merges). PR 1612 (#1608) covers part only; rest = #1613 (P0 express, Blocked by #1608). PR 1611 (#1602) in review. Executor 1608 report has a private finding the inspector handles; never put it on GitHub.
+
+
+
+
 
 ## HANDOFF 2026-12-01 20:11 (read this first)
 - Cron (session-only, RE-CREATE): was e8162c6f, one-shot 2 Dec 00:13: #1332 step 5, 24 h check of #1335 (Due line in its body) -> close, unblock #1322.
