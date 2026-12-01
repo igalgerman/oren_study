@@ -28,3 +28,8 @@
 ## 2026-12-01 07:4x
 - MY MISTAKE: `blocked` on batch members -> auto-resume started a sonnet resolve of PR 1498 under #1451 (07:40, left running: start already spent). Members back to no ready-for-agent/blocked (never label members blocked). Bug filed. New cron 00:13 2 Dec replaces 47f6a5be (#1335 check + PR 1498).
 - #1491 merged 07:36; #1516 started.
+
+## 2026-12-01 08:34
+- Restarted from handoff. Cron re-created: e0281043, 2 Dec 00:13 (#1335 check; PR 1498 merged, #1485 closed, nothing left there).
+- API credit compare: the auto mode classifier DENIED running it from this session; do not retry. Script for the owner: tools/runner/.runs/credit_compare.py (owner to-do added, #1460). After both lines come back SAME: switch on in config.toml.
+- Batch check: nothing groupable (runner issues chained 1472->1473->1474; #1507 fixes the repeat nudge).
