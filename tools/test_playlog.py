@@ -1,5 +1,5 @@
 """#641 tools/playlog.py: paging, the day file, the summary. Run: python3 tools/test_playlog.py"""
-import io, json, os, sys, tempfile, contextlib
+import urllib.error, io, json, os, sys, tempfile, contextlib
 from pathlib import Path
 HOME = tempfile.mkdtemp(prefix="oren-home-"); os.environ["OREN_HOME"] = HOME
 os.environ["OREN_ENV"] = os.path.join(HOME, "no.env")   # #675: off unless a test writes it
@@ -68,8 +68,13 @@ f = Path(HOME) / "playlog" / "2026-11-27.json"
 ok("main: the day file has every event", rc == 0 and f.is_file() and len(json.loads(f.read_text())) == 10, out.getvalue())
 ok("main: says how many were saved", "saved 10 events to" in out.getvalue())
 out = io.StringIO()
+def _401(key):
+    def g(q): raise urllib.error.HTTPError("u", 401, "unauthorized", {}, None)
+    return g
+_hg = P.http_get; P.http_get = _401
 with contextlib.redirect_stdout(out): rc = P.main(["day", "2026-11-27"])
-ok("main: no key file = a clear message, rc 2", rc == 2 and "diag.key" in out.getvalue(), out.getvalue())
+ok("main: no key file and a 401 = a clear message, rc 2", rc == 2 and "diag.key" in out.getvalue(), out.getvalue())
+P.http_get = _hg
 (Path(HOME) / "diag.key").write_text("sekret-641\n")
 seen = {}
 P.http_get = lambda key: (seen.setdefault("key", key), fake)[1]
@@ -92,8 +97,13 @@ with contextlib.redirect_stdout(out): rc = P.main(["day", "2026-11-27"])
 ok("#715 main: LOG_READ_KEY from the environment is sent first and never printed", rc == 0 and seen.get("key") == "env-715-secret" and "env-715" not in out.getvalue(), str(seen))
 del os.environ["LOG_READ_KEY"]; (Path(HOME) / "diag.key").unlink(); seen.clear(); out = io.StringIO()
 with contextlib.redirect_stdout(out): rc = P.main(["day", "2026-11-27"])
-ok("#715 main: no key at all in the cloud = ONE line 'LOG_READ_KEY missing in the cloud environment', rc 2, no request",
-   rc == 2 and out.getvalue().startswith("LOG_READ_KEY missing in the cloud environment") and len(out.getvalue().strip().splitlines()) == 1 and not seen, out.getvalue())
+ok("#1567 main: no local key = the request is sent with NO key header (the proxy adds it) and works",
+   rc == 0 and seen.get("key") == "", out.getvalue())
+seen.clear(); out = io.StringIO(); P.http_get = _401
+with contextlib.redirect_stdout(out): rc = P.main(["day", "2026-11-27"])
+ok("#1567 main: no key and 401 = ONE line 'cloud log key missing', rc 2",
+   rc == 2 and out.getvalue().startswith("cloud log key missing") and len(out.getvalue().strip().splitlines()) == 1, out.getvalue())
+P.http_get = lambda key: (seen.setdefault("key", key), fake)[1]
 
 # #1059 a non-empty local day file is never replaced by an empty or smaller fetch (merge by sid+i)
 def run_day(day, evs):

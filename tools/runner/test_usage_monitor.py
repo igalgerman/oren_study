@@ -53,7 +53,7 @@ assert M.meter_check({}, None)[0]
 assert M.totals([{"session": "a", "role": "inbox", "tokens": 5}, {"session": "a", "role": "inbox", "tokens": 9}, {"session": "b", "role": "inbox", "tokens": 1}]) == {"inbox": 10}
 
 # red alarm: one consumer over its limit (orchestrator 15%), else week pace; always one fix; none when fine
-a = M.red_alarm({"orchestrator": 40, "#1 local": 60}); assert a.startswith("RED orchestrator") and a.count("Fix:") == 1, a
+assert M.red_alarm({"orchestrator": 40, "#1 local": 60}) is None      # #1513: PC-hook tokens only: no per-role share alarm here (usage_entities.alarms has it)
 a = M.red_alarm({"#1 local": 100}, {"week_projected": 120}); assert "week" in a and a.count("Fix:") == 1
 assert M.red_alarm({"orchestrator": 10, "#1 local": 90}, {"week_projected": 90}) is None
 
@@ -78,7 +78,9 @@ assert "Plan step: -" in M.screen({}, [], [], 0, None, now)
 out = []
 (Path(RUNS) / "usage_sessions.jsonl").write_text("".join(json.dumps({"ts": now - 10, "session": f"s{i}", "role": r, "tokens": 100}) + "\n" for i, r in enumerate(["orchestrator", "#1 local"])))
 M.tick(tell=out.append, now=now); M.tick(tell=out.append, now=now + 60)
-assert len(out) == 1 and out[0].startswith("ALARM (usage): RED orchestrator"), out
+assert out == [], out      # #1513: no per-role share alarm from PC-hook tokens
+gv = RUNS + "/governor.json"; Path(gv).write_text(json.dumps({"week_projected": 120})); M.tick(tell=out.append, now=now + 4 * 3600)
+assert len(out) == 1 and "week is projected" in out[0], out; Path(gv).unlink()
 assert (Path(RUNS) / "usage_daily.txt").exists()
 # RED hooks: the week meter moved 4 points in 24 h and the hooks wrote no lines -> one alarm from tick()
 H = [{"at": now - 3600 * (20 - 5 * i), "week": 10 + i} for i in range(5)]
@@ -87,4 +89,11 @@ assert abs(M.week_burn(H, now) - 4) < 1e-9 and M.week_burn(H[:1], now) is None a
 (Path(RUNS) / "usage_hist.jsonl").write_text("".join(json.dumps(h) + "\n" for h in H))
 out = []; M.tick(tell=out.append, now=now)
 assert len(out) == 1 and "RED hooks" in out[0] and "0 tokens" in out[0], out
+# #1306 the one usage screen carries the split line (no model call); nothing extra when there is no split yet
+_sp = "Split of the last 24 h (10.0 week points): system 6.0 (60%), owner's other sessions on this PC 2.0 (20%), outside this PC or not recorded 2.0 (20%, at least)"
+_g = {"week_pct": 40.0, "week_reset": now + 3 * 86400}
+assert M.screen(_g, [], [], 0, None, now, split=_sp).splitlines()[-1] == _sp and _sp not in M.screen(_g, [], [], 0, None, now)
+import usage_split as _S
+(Path(RUNS) / "usage_by_entity.json").write_text(json.dumps({"split": _S.compute([("orchestrator", 600, False), ("other", 200, False)], 8.0, 100.0, 4)}))
+assert "system 6.0 (75%)" in M.live_screen(now).splitlines()[-1] and "owner's other sessions on this PC 2.0" in M.live_screen(now), M.live_screen(now)
 print("ok")

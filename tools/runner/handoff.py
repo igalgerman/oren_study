@@ -282,6 +282,7 @@ def _tick(d):
     ctx = d.setdefault("_ctx", {})
     thr, idle_s = int(cfg.get("handoff_context_tokens", 150000)), float(cfg.get("handoff_idle_s", 180))
     quiet, every = float(cfg.get("handoff_owner_quiet_min", 20)), float(cfg.get("handoff_every_h", 4))
+    every_by_role = cfg.get("handoff_every_h_role") or {}      # #1513: per-role gap (the orchestrator is refreshed after 1.5 h when over the limit)
     req_min = int(cfg.get("handoff_request_min_tokens", 120000))      # #1482
     req_quiet = float(cfg.get("handoff_request_quiet_min", 2))      # #1087: owner quiet for a usage-alarm refresh
     sf = Path(d["state_file"])
@@ -336,7 +337,7 @@ def _tick(d):
             ep = hard_st.get(role)
             if not ep: ep = hard_st[role] = {"since": now}; hard_dirty = True      # #1383: the hard-size episode starts here
         why = refresh_due(tokens if not pending else max(tokens or 0, thr), thr, stt.get("state") or "", stt.get("status_ms"), overdue_idle if overdue else idle_s, now - m["since"], None if oa is None else (now - oa) / 60, req_quiet if (pending or overdue) else quiet,
-                          busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, every, max(0, a.get("retry_at", 0) - now), disabled, overdue, force, hard, hard_gap_h)
+                          busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, float(every_by_role.get(role, every)), max(0, a.get("retry_at", 0) - now), disabled, overdue, force, hard, hard_gap_h)
         told_now = False
         if overdue and role in tuple(cfg.get("handoff_owner_facing", OWNER_FACING)) and d.get("tg") and not w.get("told_at"):
             sent = d["tg"](TG_RESTART.format(role=role))      # #1213: ONE line to the owner before an owner-facing role restarts; the refresh follows at a later tick

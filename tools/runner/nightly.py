@@ -391,6 +391,9 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data):
     vl = voice_line()
     if vl: text += "\n" + vl
     try:
+        import cutover_watch; text += "\n" + cutover_watch.night_line()      # #1380: the 24 hour watch after the cutover (#797)
+    except Exception as e: text += f"\n24h watch: unavailable ({e!r})"
+    try:
         import progress_alarm; k = progress_alarm.count(now=now)
         if k: text += f"\nNo-progress alarms in 24 h: {k} (#891)"
     except Exception: pass

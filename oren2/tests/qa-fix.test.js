@@ -304,7 +304,7 @@ let b = null;
   await sleep(150);
   const k5b = await p.evaluate(() => { const O = window.__oren4, P = O.play; if (!P.choice) return { noChoice: true }; const i = P.choice.opts.findIndex(o => Math.abs(+o - 12) === 1); P.choice.row.children[i].click();
     const h = document.querySelector('#hint'); return { mk: P.mk, hint: h.hidden ? '' : h.textContent, tries: P.tries }; });
-  ok('#415 a bubble choice one away from the answer: "off by one"', k5b.tries === 1 && k5b.mk === 'one' && /טָעִיתָ רַק בְּאֶחָד/.test(k5b.hint), JSON.stringify(k5b));
+  ok('#415 a bubble choice one away from the answer: "off by one"', k5b.tries === 1 && k5b.mk === 'one' && /עוֹד צַעַד אֶחָד/.test(k5b.hint), JSON.stringify(k5b));
   // --- world: one big continue button, path from the right ---
   await p.evaluate(() => { const O = window.OREN; O.save.story['num-in'] = 1; O.save.s = {}; O.showWorld(O.WORLDS[0]); }); await sleep(200);
   const w = await p.evaluate(() => { const n = [...document.querySelectorAll('#sWorld .pnode')]; return { big: document.querySelectorAll('#sWorld .bigbtn').length, cur: n.findIndex(x => x.classList.contains('cur')),

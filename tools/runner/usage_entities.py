@@ -357,6 +357,10 @@ def text(table, n=8):
         wk = "-" if r["week_pct"] is None else f"{r['week_pct']:.2f}%"
         lines.append(f"  {r['entity'][:34]:34} {r['model'][:8]:8} {r['effort'][:6]:6} {amt:>14} · day {r['day_pct']:.1f}% · week {wk} · runs {r['runs']}")
     if table.get("attention"): lines.append("NEEDS-ATTENTION: " + " · ".join(table["attention"]))
+    try:
+        import usage_split; sp = usage_split.sentence(table.get("split"))
+        if sp: lines.append(sp)
+    except Exception: pass
     return "\n".join(lines)
 
 def load():
@@ -377,7 +381,24 @@ def compute(now=None, root=None, known=None, terminals=None):
     raw += headless_rows(since) + [r for r in cloud_rows(_jsonl("stats.jsonl", since - 86400), since) if r["issue"] not in local]
     wk = week_burn(_jsonl("usage_hist.jsonl"), now)
     rows = build(raw, wk, now=now)
-    return {"day": time.strftime("%Y-%m-%d", time.localtime(now)), "rows": rows, "sessions": by_session(raw, wk), "attention": [], "at": now}
+    day = time.strftime("%Y-%m-%d", time.localtime(now))
+    return {"day": day, "rows": rows, "sessions": by_session(raw, wk), "split": split_of(raw, wk, day), "attention": [], "at": now}
+
+def split_of(raw, burn, day, runs=None):
+    """#1306 the week meter split (system / owner's other sessions on this PC / unexplained) of the last 24 h: see usage_split. Reads the
+    saved calibration days, adds today's in memory (tick() saves it); no model call."""
+    import usage_split as SP
+    parts = [(r["entity"], r["tokens"] * (1.0 if r.get("proxy") else weight(r["model"])), bool(r.get("proxy"))) for r in raw]
+    try:
+        import tomllib; ov = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8")).get("usage_units_per_pct")
+    except Exception: ov = None
+    try: saved = json.loads((Path(runs or RUNS) / "usage_calib.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): saved = {}
+    samples = SP.add_sample(saved if isinstance(saved, dict) else {}, day, sum(u for _, u, _ in parts), burn)
+    k, days = SP.units_per_pct(samples, ov)
+    sp = SP.compute(parts, burn, k, days, set(control_session_map(runs).values()))
+    sp["units_today"] = round(sum(u for _, u, _ in parts))
+    return sp
 
 def tick(tell=print, log=print, now=None, send=None, alarm=None, **kw):
     """Watchdog hook: write the table, send the due alarms (watchdog tell + Telegram) and keep them as NEEDS-ATTENTION."""
@@ -392,6 +413,10 @@ def tick(tell=print, log=print, now=None, send=None, alarm=None, **kw):
             if any(x.startswith(f"ENTITY {r}") for x in texts): handoff.request_refresh(RUNS / "handoff.json", r, now)
     except Exception as e: log(f"refresh request not saved: {e!r}")
     t["attention"] = [k for k, v in sent.items() if now - v < ALARM_EVERY_H * 3600]
+    try:
+        import usage_split; sp = t.get("split") or {}
+        usage_split.calibrate_file(t["day"], sp.get("units_today", 0), sp.get("burn"), RUNS)      # #1306: today's calibration sample
+    except Exception as e: log(f"usage calibration not saved: {e!r}")
     try:
         RUNS.mkdir(exist_ok=True)
         (RUNS / OUT_NAME).write_text(json.dumps(t), encoding="utf-8")

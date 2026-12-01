@@ -75,7 +75,7 @@ tb = U.tick(tell=tolds.append, log=print, now=T0 + 10, send=tgs.append, root=roo
 assert tolds and tolds == tgs and "orchestrator" in tolds[0], tolds           # 100% of the day is the orchestrator (> 15%)
 n_told = len(tolds); U.tick(tell=tolds.append, log=print, now=T0 + 20, send=tgs.append, root=root, known=KNOWN); assert len(tolds) == n_told   # not again within 3 h
 out = (U.RUNS / U.OUT_NAME).read_text(encoding="utf-8"); d = json.loads(out)
-assert set(d) == {"day", "rows", "sessions", "attention", "at"} and d["rows"] and d["attention"]
+assert set(d) == {"day", "rows", "sessions", "split", "attention", "at"} and d["rows"] and d["attention"]
 assert SECRET not in out and "ORCHESTRATOR.md" not in out and SECRET not in "".join(tolds) and "content" not in out
 U.record_headless("governor", "haiku", {"input_tokens": 5, "output_tokens": 1}, 0.01, now=T0)
 assert SECRET not in (U.RUNS / "usage_headless.jsonl").read_text() and U.headless_rows(0)[0]["entity"] == "governor"
@@ -156,4 +156,39 @@ c4 = U.transcript_rows(root4, 0, real, sessions={"sid-old": "inspector"})
 assert sorted({r["entity"] for r in c4}) == ["inspector", "inspector/sub:agent", "orchestrator"], c4
 c4off = U.transcript_rows(root4, 0, real, sessions={"sid-old": "inspector"}, attribution=False)
 assert "inspector" not in {r["entity"] for r in c4off}, c4off
+# --- #1306 the week meter split: system / owner's other sessions on this PC / unexplained (lower bound), calibrated, with its coverage ---
+import usage_split as SP
+clean = {f"2026-11-{20 + i}": [1000.0, 5.0] for i in range(4)}                 # four days with no outside use: 200 units per week point
+assert SP.units_per_pct(clean) == (200.0, 4) and SP.units_per_pct({"a": [1000, 1.0]}) == (None, 0)          # a day under MIN_BURN teaches nothing
+assert SP.units_per_pct({"a": [1000, 5.0], "b": [500, 5.0]}) == (200.0, 2)                                 # the day with MOST units per point wins (least outside use)
+assert SP.units_per_pct({}, override=123) == (123.0, None) and SP.units_per_pct({"a": [1000, 5.0]}, override=0) == (200.0, 1)
+parts = [("orchestrator", 1000, False), ("orchestrator/sub:Explore", 200, False), ("#7 local", 100, False), ("#9 worker", 200, True), ("other", 400, False), ("other/sub:agent", 100, False)]
+sp = SP.compute(parts, 15.0, 200.0, 4, {"orchestrator", "inspector"})
+assert sp["calibrated"] and (sp["system"], sp["owner_pc"], sp["unexplained"]) == (7.5, 2.5, 5.0), sp           # 1500 / 200, 500 / 200, 15 - 10
+assert sp["system_share"] == 75.0 and sp["owner_pc_share"] == 25.0 and sp["burn"] == 15.0
+assert sp["coverage"] == {"control_missing": ["inspector"], "subagents": True, "cloud": True, "local": True}, sp["coverage"]    # the inspector has no use recorded
+sent = SP.sentence(sp)
+assert "system 7.5 (50%)" in sent and "owner's other sessions on this PC 2.5 (17%)" in sent and "outside this PC or not recorded 5.0 (33%, at least)" in sent and "NOT RECORDED: inspector" in sent, sent
+cal = SP.compute(parts, 15.0, 200.0, 2); assert cal["calibrated"] is False and "calibrating (2/3 days)" in SP.sentence(cal) and "system 75%" in SP.sentence(cal) and "outside use not known yet" in SP.sentence(cal)
+# too few points for the tokens (K too low today): both parts are scaled to the meter, the unexplained part is never negative
+low = SP.compute(parts, 5.0, 200.0, 4); assert low["system"] + low["owner_pc"] == 5.0 and low["unexplained"] == 0.0, low
+unk = SP.compute(parts, None, None, 0); assert unk["burn"] is None and unk["system"] is None and "week meter unknown" in SP.sentence(unk)
+assert SP.sentence(None) == "" and SP.suffix(Path(tempfile.mkdtemp())) == ""
+sm = {}
+for i in range(30): sm = SP.add_sample(sm, f"2026-10-{i + 1:02d}", 100.0, 2.0)
+assert len(sm) == SP.KEEP_DAYS and "2026-10-01" not in sm and SP.add_sample(sm, "2026-10-30", 7.0, 3.0)["2026-10-30"] == [7.0, 3.0]      # same day: the newest sample
+assert SP.add_sample(sm, "2026-11-01", 100.0, None) == sm                                                  # no meter reading = no sample
+# real-run shape: a day when the account was also used outside the system (the meter moved 12 points, the recorded use explains 6)
+runs5 = Path(tempfile.mkdtemp(prefix="runs5-")); (runs5 / "usage_calib.json").write_text(json.dumps(clean))
+raw5 = [{"entity": "orchestrator", "model": "sonnet", "tokens": 800, "ts": T0}, {"entity": "other", "model": "sonnet", "tokens": 400, "ts": T0}]
+s5 = U.split_of(raw5, 12.0, "2026-11-25", runs5)
+assert s5["calibrated"] and (s5["system"], s5["owner_pc"], s5["unexplained"]) == (4.0, 2.0, 6.0) and s5["units_today"] == 1200, s5   # 800/200, 400/200, 12 - 6
+assert SECRET not in json.dumps(s5)
+assert U.split_of(raw5, None, "2026-11-25", runs5)["system"] is None                                       # unknown meter: shares only
+# the table, the screen text and the calibration file
+c5 = U.compute(now=T0 + 10, root=root, known=KNOWN); assert c5["split"]["burn"] == 20.0 and "coverage" in c5["split"]
+(U.RUNS / "usage_calib.json").unlink() if (U.RUNS / "usage_calib.json").exists() else None
+U.tick(tell=lambda *_: None, log=print, now=T0 + 30, send=lambda *_: None, root=root, known=KNOWN)
+saved = json.loads((U.RUNS / "usage_calib.json").read_text()); assert len(saved) == 1 and list(saved.values())[0][1] == 20.0, saved
+assert "Split of the last 24 h" in U.text(json.loads((U.RUNS / U.OUT_NAME).read_text())) and SP.load(U.RUNS)["burn"] == 20.0 and SP.suffix(U.RUNS).startswith(" [Split")
 print("test_usage_entities: ok")
