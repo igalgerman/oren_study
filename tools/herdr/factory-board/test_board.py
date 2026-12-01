@@ -379,6 +379,26 @@ class Credit(unittest.TestCase):
         self.put({"monthly_usd": 20, "next_grant": self.day(-1), "grants": [{"usd": 20, "expires": self.day(-2)}]})
         c = self.credit(); self.assertEqual(len(c["grants"]), 1); self.assertEqual(c["grants"][0]["usd"], 20.0)   # the expired one is gone, the new one is there
         self.assertGreater(c["grants"][0]["days_left"], 25); self.assertGreater(c["next_in_days"], 25)
+    def test_credit_set_after_the_first_automatic_cycle(self):
+        """#1464 review: an expired grant + a past next_grant (the board shows the automatic one): credit-set must roll the file forward, not stop."""
+        self.put({"monthly_usd": 20, "next_grant": self.day(-1), "grants": [{"usd": 20, "expires": self.day(-2)}]})
+        self.assertEqual(self.credit()["grants"][0]["left"], 20.0)
+        B.credit_set(12, NOW)
+        f = json.loads(self.grants.read_text()); self.assertEqual(len(f["grants"]), 2); self.assertGreater(B._day_epoch(f["next_grant"]), NOW)
+        c = self.credit(); self.assertEqual(len(c["grants"]), 1); self.assertEqual(c["grants"][0]["left"], 12.0)   # the Console figure
+        self.assertGreater(c["next_in_days"], 25)
+        B.credit_set(9, NOW); self.assertEqual(len(json.loads(self.grants.read_text())["grants"]), 2)             # a second run does not add another
+        self.assertEqual(self.credit()["grants"][0]["left"], 9.0)
+    def test_credit_set_with_no_grant_at_all_still_stops(self):
+        self.put({"grants": [{"usd": 20, "expires": self.day(-2)}]})
+        with self.assertRaises(SystemExit): B.credit_set(5, NOW)
+    def test_automatic_grant_ends_at_2359_like_a_hand_entered_one(self):
+        self.put({"monthly_usd": 20, "next_grant": "2026-12-15"})
+        c = B._credit(self.runs, B._day_epoch("2026-12-20"), {}); self.assertEqual(c["grants"][0]["expires"], "2027-01-14 23:59")
+    def test_each_spend_counts_once_against_the_grant_that_expires_first(self):
+        self.put({"grants": [{"usd": 20, "expires": self.day(5), "from": self.day(-25)}, {"usd": 20, "expires": self.day(36), "from": self.day(-2)}]})
+        self.ledger([{"ts": NOW - 3600, "status": "ok", "cost_usd": 4.0}])
+        self.assertEqual([x["left"] for x in self.credit()["grants"]], [16.0, 20.0])
     def test_unused_warning(self):
         self.put({"grants": [{"usd": 20, "expires": self.day(4), "from": self.day(-26)}]})
         self.assertIn("likely expire unused", self.credit()["warn"])

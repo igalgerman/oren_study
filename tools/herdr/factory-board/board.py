@@ -313,6 +313,16 @@ def _add_month(t):
     u = calendar.timegm((y, m, min(d.day, 28), d.hour, d.minute, 0))
     return u - il.offset_hours(u) * 3600
 
+def _roll(f, now):
+    """The automatic monthly grants due by `now` (a new one starts on `next_grant`, ends at 23:59 the day before the next start, like a hand-entered one).
+    -> ([{usd, from, expires}] as dates, the epoch of the next start or None). Pure: the file dict is not changed."""
+    monthly = f.get("monthly_usd") if isinstance(f.get("monthly_usd"), (int, float)) and not isinstance(f.get("monthly_usd"), bool) else None
+    nx = _day_epoch(f.get("next_grant")); auto = []; n = 0; il = _il()
+    while monthly and nx is not None and nx <= now and n < 24:
+        end = _add_month(nx)
+        auto.append({"usd": float(monthly), "from": il.fmt(nx)[:10], "expires": il.fmt(end - 60)[:10]}); nx = end; n += 1
+    return auto, nx
+
 def _config_table():
     try:
         import tomllib
@@ -361,21 +371,25 @@ def _credit(runs, now, cfg=None):
     try: f = json.loads(_credit_path().read_text(encoding="utf-8")); f = f if isinstance(f, dict) else None
     except Exception: f = None
     if f is not None:
-        il = _il(); monthly = f.get("monthly_usd") if isinstance(f.get("monthly_usd"), (int, float)) else None
+        il = _il()
         gl = []
         for g in f.get("grants") or []:
             e = _day_epoch(g.get("expires"), True) if isinstance(g, dict) and isinstance(g.get("usd"), (int, float)) else None
             if e is not None: gl.append({"usd": float(g["usd"]), "exp": e, "from": _day_epoch(g.get("from")), "src": g})
-        nx = _day_epoch(f.get("next_grant")); n = 0
-        while monthly and nx is not None and nx <= now and n < 24:      # a new cycle starts by itself on the grant date
-            gl.append({"usd": float(monthly), "exp": _add_month(nx), "from": nx, "src": {}}); nx = _add_month(nx); n += 1
-        grants = []
+        auto, nx = _roll(f, now)                                        # a new cycle starts by itself on the grant date
+        for a in auto: gl.append({"usd": a["usd"], "exp": _day_epoch(a["expires"], True), "from": _day_epoch(a["from"]), "src": {}})
+        grants = []; live = []
         for g in sorted(gl, key=lambda x: x["exp"]):
             if g["exp"] <= now: continue                                # expired leftovers drop to zero, no carry-over
-            start = g["from"] if g["from"] is not None else g["exp"] - 31 * 86400
+            g["start"] = g["from"] if g["from"] is not None else g["exp"] - 31 * 86400; live.append(g)
+        own = {id(g): 0.0 for g in live}                                # each spend counts once: against the live grant that expires first
+        for t, u in pts:
+            g = next((g for g in live if g["start"] <= t < g["exp"]), None)
+            if g is not None: own[id(g)] += u
+        for g in live:
             s = g["src"]; la = _day_epoch(s.get("left_at")) if isinstance(s.get("left_usd"), (int, float)) else None
             if la is not None: left = float(s["left_usd"]) - sum(u for t, u in pts if t >= la)
-            else: left = g["usd"] - sum(u for t, u in pts if start <= t < g["exp"])
+            else: left = g["usd"] - own[id(g)]
             grants.append({"usd": round(g["usd"], 2), "left": round(max(0.0, left), 2), "expires": il.fmt(g["exp"]), "days_left": max(0, int((g["exp"] - now + 86399) // 86400))})
         out["grants"] = grants
         if nx is not None: out["next_grant"] = il.fmt(nx)[:10]; out["next_in_days"] = max(0, int((nx - now + 86399) // 86400))
@@ -387,12 +401,18 @@ def _credit(runs, now, cfg=None):
     return out
 
 def credit_set(usd, now=None):
-    """The one-line correction: `python3 board.py credit-set <usd>` stores what the Console shows now on the current grant of the local file."""
+    """The one-line correction: `python3 board.py credit-set <usd>` stores what the Console shows now on the current grant of the local file.
+    Automatic monthly grants live only in memory, so when none in the file is live the file is rolled forward first (grants appended, next_grant moved)."""
     now = time.time() if now is None else now; p = _credit_path()
     f = json.loads(p.read_text(encoding="utf-8"))
-    live = [g for g in f.get("grants") or [] if isinstance(g, dict) and (_day_epoch(g.get("expires"), True) or 0) > now]
+    def live_of(f): return [g for g in f.get("grants") or [] if isinstance(g, dict) and (_day_epoch(g.get("expires"), True) or 0) > now]
+    auto, nx = _roll(f, now)
+    if auto:
+        f["grants"] = [g for g in f.get("grants") or [] if isinstance(g, dict)] + auto
+        f["next_grant"] = _il().fmt(nx)[:10]
+    live = live_of(f)
     if not live: raise SystemExit("credit-set: no current grant in " + str(p))
-    cur = min(live, key=lambda g: _day_epoch(g.get("expires"), True))
+    cur = min(live, key=lambda g: _day_epoch(g.get("expires"), True))   # the Console shows the total balance; it is stored on the grant that expires first
     cur["left_usd"] = float(usd); cur["left_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
     tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(f, indent=1), encoding="utf-8"); os.replace(tmp, p)
 
