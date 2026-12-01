@@ -20,6 +20,7 @@ ALLOW = [
     "<n>.test", "<n>\\.test",   # the fake origin of the tests (also inside a regex)
     "<N>_study", "<n>_study",  # the PC folder C:\\work\\<N>_study and the repo name in docs
     "<n>-lanes", "<n>-model", "space `<n>`",   # the INFRA tool folders tools/mods/<n>-lanes, <n>-model (named in tests.yml) and the Herdr space name in GLOSSARY.md
+    "<n>-study-bot", "~/.<n>/", "`<N> beatcheck`",   # #1371: the runner's bot login (trust.py, the GAME config stub), the private folder ~/.<n>/ and the Windows task name in FLOW.md
     "pushState({<n>:", "history.state.<n>",   # the back-button history marker
 ]
 TEXT = re.compile(r"\.(js|mjs|py|sh|html|css|md|txt|json|toml|yml|yaml|webmanifest|svg|sql|csv)$", re.I)

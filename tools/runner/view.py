@@ -17,12 +17,20 @@ def render(d, kind="issue"):
     out += ["", f"[{trust.hidden(cs)} comment(s) from untrusted authors hidden]"]
     return "\n".join(out)
 
+def _plain_sh(cmd):
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    return r.returncode, (r.stdout if r.returncode == 0 else r.stderr or r.stdout)
+
 def main(argv, run=None):
     if len(argv) != 2 or argv[0] not in ("issue", "pr") or not argv[1].isdigit():
         print("usage: view.py issue|pr <n>"); return 2
-    import remote
-    sh = run or remote.sh
-    p = sh(["gh", argv[0], "view", argv[1], "--repo", remote.REPO, "--json", "number,title,body,author,comments"])
+    try:
+        import remote                       # INFRA: the runner's gh wrapper (App token, cache) and its repo
+        sh, repo = run or remote.sh, remote.REPO
+    except ImportError:                     # #1371: a GAME checkout has no runner: plain gh, the repo from its small config.toml (repos.py)
+        import repos
+        sh, repo = run or _plain_sh, repos.INFRA
+    p = sh(["gh", argv[0], "view", argv[1], "--repo", repo, "--json", "number,title,body,author,comments"])
     if p[0]: print(p[1]); return 1
     print(render(json.loads(p[1]), argv[0])); return 0
 

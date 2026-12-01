@@ -12,11 +12,17 @@ GAME_DIRS = ("oren2",)                                   # the game folder ...
 EXCLUDE = ("oren2/docs", "oren2/node_modules", "oren2/tests/.tmp")   # ... without its docs/ and build leftovers
 GAME_FILES = (".github/workflows/tests.yml", ".github/workflows/deploy.yml", ".github/workflows/preview.yml",   # the three game workflows
               ".github/actions/playwright/action.yml",                 # #1430: shared playwright step used by tests, deploy and game-only
+              ".github/workflows/kidname.yml",                         # #1371: the name check (real name not in the game source); runs on GAME PRs and pushes
               "GLOSSARY.md", ".gitattributes",
               ".claude/settings.json", ".claude/hooks/guard.py",       # the session settings + guard hook of #800
+              ".claude/hooks/usage_record.py",                         # #1371: the other hook script the settings call (fails open: it only records where the runner is)
+              "FLOW.md", "tools/runner/view.py", "tools/runner/trust.py", "tools/runner/repos.py",   # #1371: the flow rules and the issue reader (view.py needs trust.py + repos.py); config.toml is the renamed stub below
               "oren2/docs/story-mixer.md", "oren2/docs/voice-map.md")  # #1369: two docs that game tests read (day-path, voice-stats); the rest of docs/ stays in INFRA
 GAME_CLAUDE_SRC = "tools/split/game_CLAUDE.md"           # INFRA path of the game CLAUDE.md; it is `CLAUDE.md` in GAME
 GAME_CLAUDE_DST = "CLAUDE.md"
+# INFRA path -> GAME path for files that are written for GAME (#1371: the stub config of the issue reader holds ONLY the repo name and who is trusted;
+# the real tools/runner/config.toml never leaves INFRA; test_export.py fails when the stub drifts from it)
+RENAMED = {GAME_CLAUDE_SRC: GAME_CLAUDE_DST, "tools/split/game_runner_config.toml": "tools/runner/config.toml"}
 # GAME-only paths: after the flip a NEW INFRA PR may not change them (they belong in GAME) (#814, runner.merge_block)
 GAME_ONLY_DIRS, GAME_ONLY_FILES = GAME_DIRS, ("GLOSSARY.md",)
 GAME_ONLY_EXCLUDE = EXCLUDE
@@ -40,13 +46,14 @@ def is_game_only(p):
 def to_game(p):
     """INFRA path -> GAME path ('' when it is not exported)."""
     p = norm(p)
-    if p == GAME_CLAUDE_SRC: return GAME_CLAUDE_DST
+    if p in RENAMED: return RENAMED[p]
     return p if is_game_path(p) else ""
 
 def to_infra(p):
     """GAME path -> INFRA path ('' when it has no INFRA home)."""
     p = norm(p)
-    if p == GAME_CLAUDE_DST: return GAME_CLAUDE_SRC
+    back = {v: k for k, v in RENAMED.items()}
+    if p in back: return back[p]
     return p if is_game_path(p) else ""
 
 def list_tree(src):
