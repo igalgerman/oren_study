@@ -1811,7 +1811,9 @@ let navBack=0;const navGo=()=>{navBack=1;try{backTo&&backTo();}finally{navBack=0
 $('#btnBack').onclick=()=>{hush();herePut(null);navGo();};
 /* #356: forward ‹ beside back, always in the same place (its slot stays, like back's, so home never moves). It shows when the screen has its own next step ('▶ הַמְשֵׁךְ') and a tap does that step;
    none on a question (answering is the step), on a popup or a story dialog (they have their own button) */
-(()=>{const fb=$('#btnFwd'),GO='הַמְשֵׁךְ';fb.innerHTML=ICON.fwd;fb.title=GO;
+(()=>{/* forward matches only this exact text; a button with other wording gets no forward (give it this text, or add it here) */
+  const fb=$('#btnFwd'),GO='הַמְשֵׁךְ';fb.innerHTML=ICON.fwd;fb.title=GO;
+  /* find() reads layout (offsetParent) on every DOM change, but sync() runs at most once a frame (q); watch the cost on slow phones */
   const find=()=>{if($('#hud').hidden||!$('#ov').hidden||!$('#dlg').hidden)return null;const s=[...document.querySelectorAll('#screens>.screen')].find(x=>!x.hidden);if(!s)return null;
     for(const b of s.querySelectorAll('button'))if(!b.disabled&&b.offsetParent&&b.textContent.trim()===GO)return b;return null;};
   let q=0;const sync=()=>{q=0;fb.style.visibility=find()?'visible':'hidden';};

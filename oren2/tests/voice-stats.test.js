@@ -297,6 +297,12 @@ const INIT = () => {
     ok('#724 Edge UA: every question plays its recording', r.played === qs.length && /Edg\//.test(r.ua), JSON.stringify(r));
     ok('#724 Edge UA: 0 no-audio retries or fails, no browser voice', r.retry === 0 && r.browser === 0, JSON.stringify(r));
     ok('#724 Edge UA: no silent wait over 5 s', lag.every(x => x < 5000), lag.join(','));
+    // #724 note: a recording the server has not made yet (429, JSON 'google 429') in Edge: one retry, then the line is marked missing (#404: the browser voice is only for offline), never a hang
+    { const T = 'MISSING עוֹד לֹא נַעֲשָׂה', t0 = Date.now(); await p.evaluate(() => { window.__fx.length = 0; });
+      await p.evaluate(t => { window.__fast = false; window.OREN.hush(); window.OREN.say(t); }, T);
+      const done = await p.waitForFunction(() => window.__fx.length > 0 && !!document.querySelector('.vmiss'), null, { timeout: 5000 }).then(() => true, () => false);
+      const r2 = await p.evaluate(() => ({ fx: window.__fx.length, browser: speechSynthesis.log.length }));
+      ok('#724 Edge UA: a recording the server has not made (429): one retry, the line is marked missing within 5 s, no browser voice online', done && r2.fx === 1 && r2.browser === 0 && Date.now() - t0 < 5000, JSON.stringify(r2) + ' ' + (Date.now() - t0)); }
     await ctx.close(); }
 
   // 6. source check: no screen makes its own browser utterance (only browserSay does), so one screen never mixes two voices
