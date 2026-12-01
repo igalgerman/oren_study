@@ -45,9 +45,63 @@ for p in (R.remote_worker_prompt(1, "pack"), R.worker_prompt(1, "pack"), R.remot
 # inventory: every copy in docs/agents/skills is in the README table, and the table names no missing file
 readme = (ROOT / "docs/agents/skills/README.md").read_text(encoding="utf-8")
 files = {f.name for f in (ROOT / "docs/agents/skills").glob("*.md") if f.name != "README.md"}
-named = set(re.findall(r"`([\w-]+\.md)`", readme))
+named = {m for row in readme.splitlines() if row.startswith("| `") for m in re.findall(r"`([\w-]+\.md)`", row.split("|")[2])}   # the Source column only
 assert files <= named, f"skill copies not wired in README: {sorted(files - named)}"
 assert named <= files, f"README names missing files: {sorted(named - files)}"
 for sk in S.REQUIRED["worker"] + S.REQUIRED["reviewer"] + S.REQUIRED["worker-bug"]:
     assert sk in readme, f"required skill {sk} missing in the inventory"
+# #1597 round 2: every copy is referenced outside the README, and the plugin skills have a loadable project copy
+import subprocess
+for f in sorted(files):
+    stem = f[:-3]
+    hit = subprocess.run(["git", "grep", "-l", "-e", f"skills/{stem}", "-e", f, "--", ".", ":!docs/agents/skills/README.md", ":!tools/runner/test_skill_usage.py", f":!docs/agents/skills/{f}"],
+                         cwd=ROOT, capture_output=True, text=True).stdout.split()
+    assert hit, f"skill copy {f} is in the README but no file outside it names it"
+for sk in ("tdd", "pr", "code-review", "triage"):
+    md = (ROOT / f".claude/skills/mp-{sk}/SKILL.md").read_text(encoding="utf-8")
+    assert md.startswith("---\nname: mp-" + sk + "\n"), sk
+    assert f"mp-{sk}" in readme
+assert "mattpocock-skills@claude-plugins-official" in json.loads((ROOT / ".claude/settings.json").read_text())["enabledPlugins"]
+# the prompts name the fallback order and the self-report line
+for p in (R.remote_worker_prompt(1, "pack"), R.worker_prompt(1, "pack"), R.review_prompt(1, 2), R.remote_review_prompt(1, 2), R.api_review_prompt(1, 2)):
+    assert "mp-<name>" in p and "SKILLS-USED:" in p and "SKILL-LOAD-FAILED" in p, p[:80]
+
+# short names: the project copy counts like the plugin
+assert S.short("mp-code-review") == "code-review" and S.short("mattpocock-skills:pr") == "pr"
+# a read-only review worker needs no skill (no false alarm)
+assert S.role_of(R.worker_prompt(1, "review")) == "worker-review"   # review-lane issues run as local workers
+assert S.row_for([start(R.worker_prompt(1, "review"))])["missing"] == []
+
+# one row per session: the last Stop wins, an early 'missing' row is replaced
+runs2 = Path(tempfile.mkdtemp())
+S.record(S.row_for([start(R.remote_review_prompt(1, 2))], "sX", 10**7), runs2)
+S.record(S.row_for([start(R.remote_review_prompt(1, 2)), use("a", "code-review"), res("a")], "sX", 10**7 + 5), runs2)
+rows2 = [json.loads(l) for l in (runs2 / "skill_usage.jsonl").read_text().splitlines()]
+assert len(rows2) == 1 and rows2[0]["missing"] == [], rows2
+
+# CLOUD: the session's comment is the evidence (its transcript never reaches this machine)
+rv = R.remote_review_prompt(1, 2)
+ok = S.row_from_comments("reviewer", ["...\nSKILLS-USED: mattpocock-skills:code-review\nVERDICT: PASS"], "https://claude.ai/code/session_a", 10**7)
+assert ok["used"] == ["code-review"] and ok["missing"] == [] and ok["src"] == "comment", ok
+none = S.row_from_comments("reviewer", ["Reviewed by hand.\nVERDICT: PASS"], "s", 10**7)
+assert none["missing"] == ["code-review"], none                      # no self-report = used nothing
+bad = S.row_from_comments("reviewer", ["SKILL-LOAD-FAILED: code-review\nSKILLS-USED: code-review\nVERDICT: PASS"], "s", 10**7)
+assert bad["failed"] == ["code-review"] and bad["missing"] == ["code-review"], bad
+assert S.row_from_comments("worker", ["SKILLS-USED: mp-tdd, mattpocock-skills:pr"], "s")["missing"] == []
+assert S.row_from_comments("nobody", ["x"]) is None
+# the runner hook records it (role from the task prompt) and the alarm sees it
+runs3 = Path(tempfile.mkdtemp())
+S.note_comments(rv, ["VERDICT: PASS"], "https://claude.ai/code/session_b", runs3, now=10**7)
+S.note_comments(rv, ["VERDICT: PASS"], "https://claude.ai/code/session_b", runs3, now=10**7 + 1)      # same session twice = one row
+got3 = []; txt3 = S.tick(lambda rule, subj, t_: got3.append(t_), now=10**7 + 10, runs=runs3)
+assert "reviewer without code-review x1" in txt3 and len(got3) == 1, txt3
+assert S.note_comments("some other prompt", ["x"], "s", runs3) is None
+# a cloud-event-shaped transcript (assistant tool_use Skill + tool_result) goes through the same row_for
+ev = [start(rv), use("e1", "mattpocock-skills:code-review"), res("e1")]
+assert S.row_for(ev, "session_c")["missing"] == []
+# the runner wiring: cloud reviewer and cloud worker both record a row
+import remote as RM
+seen = []; R.note_skills = lambda task, bodies, session: seen.append((S.role_of(task), bodies, session))
+R.remote_review(1, 2, "", lambda *a, **k: {"ok": True, "url": "u"}, lambda: {"state": "done", "line": "VERDICT: PASS", "body": "SKILLS-USED: code-review\nVERDICT: PASS"}, lambda s_: None, lambda: 0)
+assert seen and seen[0][0] == "reviewer" and "SKILLS-USED" in seen[0][1][0], seen
 print("OK skill usage")

@@ -221,6 +221,7 @@ def status(n, run=sh, since=None, now=None):
     cur = current_run(json.loads(out).get("comments", [])) if rc == 0 else []
     comments = [c.get("body", "") for c in cur if not since or c.get("createdAt", "") >= since]
     st = state_from(comments, None)
+    st["comments"] = comments                        # #1597: the run's own comment bodies (the cloud worker's SKILLS-USED line)
     if not since and cur and (cur[0].get("body") or "").startswith(STARTED): since = cur[0].get("createdAt", "")
     st["pr"] = find_pr(n, run, "all", st["line"], "number,url,isDraft,state,commits", since=since)   # #246: also a claude/* head; #264: this run's PR only
     if st["state"] == "working" and pr_quiet(st["pr"], time.time() if now is None else now):
