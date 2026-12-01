@@ -29,3 +29,7 @@
 
 ## 2026-12-01 19:36
 - 1543: cloud-fix sent (private-name word on FLOW.md line 111); needs review + new owner card. 1552: cancelled shard rerun; when green post card. Sent inspector the repo-move dated table. Trio rename #1580; lost-question bug #1579.
+
+## 2026-12-01 19:44 (context over 150k: refresh is fine now)
+- Open for the owner via inspector: PR 1575 card fcbe77777278; 1552 (review started 19:5x for new head, card after green+PASS); 1543 (cloud-fix running, then review + card). 1567 script written, owner runs it. Usage fixes: #1587, #542 in #1489 (P1). Filed #1586.
+- Usage RED 116%: lanes at floor, non-urgent already waits; did NOT switch lanes-mode save. No new monitors (report 1512).
