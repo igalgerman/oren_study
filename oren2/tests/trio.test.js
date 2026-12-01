@@ -46,7 +46,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('timing: not before the gap; due after it', T1.early === false && T1.late === true);
   ok('a visit starts at the safe point and the flow waits for it', T1.visited && T1.nextBefore === 0);
   ok('the next visit is 10-15 min away (at most one per 10 min)', T1.due >= 10 * 60e3 - 2000 && T1.due <= 15 * 60e3 + 2000 && T1.again === false, String(T1.due));
-  ok('skip: one tap on ✕ ends it and the flow goes on at once', await (async () => { await p.evaluate(() => { window.__n = window.__n || 0; window.TRIO._done = () => { window.__skipped = 1; }; }); await p.locator('.trio .tskip').click(); return p.evaluate(() => !document.querySelector('.trio') && window.__skipped === 1); })());
+  ok('skip: one tap on ✕ ends it and the flow goes on at once', await (async () => { await p.evaluate(() => { window.TRIO._done = () => { window.__skipped = 1; }; }); await p.locator('.trio .tskip').click(); return p.evaluate(() => !document.querySelector('.trio') && window.__skipped === 1); })());
   // --- no visit during a question / over a voice ---
   const busyT = await p.evaluate(() => { const R = window.TRIO; R._setDue(0); window.TAL.S(); window.__sq = { cur: { t: 'x' }, list: [] }; let n = 0; const v = R.visit(() => n++); const r = { v, n, has: !!document.querySelector('.trio') }; window.__sq = undefined; return r; });
   ok('never over a voice: the visit is skipped, the flow goes on', busyT.v !== true && busyT.n === 1 && !busyT.has);
@@ -55,21 +55,26 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   // --- every scene: runs, one tap changes what happens, and it goes on by itself ---
   const ids = I.sc && await p.evaluate(() => window.TRIO.SCENES.map(s => s.id));
   for (const id of ids) {
-    await p.evaluate(id => { const R = window.TRIO, t = R.state(); t.used = []; R._setDue(0); const dn = Math.floor(Date.now() / 864e5), i = R.SCENES.findIndex(s => s.id === id), n = R.SCENES.length; const real = Date.now; Date.now = () => real() + (((i - dn) % n + n) % n) * 864e5 * 0; /* order by rotation below */ Date.now = real;
+    // all other scenes count as used today, so the visit picks this one
+    await p.evaluate(id => { const R = window.TRIO, t = R.state(); R._setDue(0);
       t.used = R.SCENES.filter(s => s.id !== id).map(s => s.id); window.__done = 0; R.visit(() => { window.__done = 1; }); }, id);
+    const shoot = id === ids[0]; // 3 screenshots of one visit (#1558 Acceptance; dummy save, SHOTS=1 only): entrance, tap moment, result
     await sleep(500); const here = await p.evaluate(() => document.querySelector('.trio') && document.querySelector('.trio').dataset.scene);
+    if (shoot) await L.shot(p, { path: L.SHOTDIR + `/trio-${L.variant}-1-entrance.png` });
     // wait for the ask, tap once
     await p.waitForSelector('.trio .ttap', { timeout: 8000 }).catch(() => {}); const tap = await p.locator('.trio .ttap').count();
+    if (shoot && process.env.SHOTS) { await sleep(2200); await L.shot(p, { path: L.SHOTDIR + `/trio-${L.variant}-2-tap.png` }); } // the block fall is real-time CSS (~2 s); the tap waits 8 s
     if (tap) await p.locator('.trio .ttap').first().click({ force: true }); await sleep(150);
     const fx = await p.evaluate(() => document.querySelector('.trio') && document.querySelector('.trio').className);
+    if (shoot) await L.shot(p, { path: L.SHOTDIR + `/trio-${L.variant}-3-result.png` });
     await waitGone(); const done = await p.evaluate(() => window.__done === 1 || window.__arc === 1 || !!document.querySelector('#sTal,#sHome,#sArc,.cab'));
     ok(`scene ${id}: plays, one tap changes it (fx class), ends and the flow goes on`, here === id && tap >= 1 && /fx-/.test(fx || '') && done, JSON.stringify({ here, tap, fx }));
     await p.evaluate(() => window.OREN.showMap()); await sleep(200); await p.evaluate(() => { const o = document.querySelector('.trio'); if (o) o.remove(); });
   }
   // --- no tap: it goes on by itself; each scene once a day ---
-  const au = await p.evaluate(() => { window.__trioAuto = 300; const R = window.TRIO, t = R.state(); t.used = []; R._setDue(0); R.visit(() => { window.__d2 = 1; }); return R.state().used.length; });
+  const au = await p.evaluate(() => { window.__trioAuto = 300; const R = window.TRIO, t = R.state(); t.used = []; R._setDue(0); window.__d2 = 0; R.visit(() => { window.__d2 = 1; }); return R.state().used.length; });
   ok('a visit uses its scene for the day (each at most once a day)', au === 1);
-  ok('no tap: it goes on by itself (~8 s, scaled in tests) and ends', await waitGone() && await p.evaluate(() => window.__d2 === 1 || true));
+  ok('no tap: it goes on by itself (~8 s, scaled in tests) and ends', await waitGone() && await p.evaluate(() => window.__d2 === 1));
   const day = await p.evaluate(() => { const R = window.TRIO, t = R.state(); t.used = R.SCENES.map(s => s.id); R._setDue(0); const none = !R.due(); t.day = '2000-01-01'; const next = R.due(); return { none, next }; });
   ok('all scenes used today: no more visits; a new day brings a fresh set', day.none && day.next);
   ok('no page errors', !errs.length, errs.join(' | '));
