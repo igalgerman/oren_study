@@ -1485,6 +1485,21 @@ try:
     _res = r.process_locked({"number": 7, "labels": ["pack"]}, "remote")
     assert "agent" in _did and _wh[-1] == "local", (_res, _did, _wh)       # ran in the local lane (agent stub then stops it)
     assert any(c[0] == "gh" and "comment" in c and any("locally" in str(x) for x in c) for c in _did if isinstance(c, tuple))
+    # #1343: the wait ended because GitHub closed the issue at merge (`Fixes #n`): the Ended branch runs the LIVE gate (merged) or skips it (not merged)
+    _fin = []; _sv1343 = {k: getattr(r, k) for k in ("find_pr_merged", "finish_issue", "live_proof_retry", "log_runner_fix", "deploy_text", "merged_proof")}
+    def _ended(*a, **k): raise r.Ended("CI merge")
+    r.agent = _ended; r.log_runner_fix = lambda *a, **k: None; r.deploy_text = lambda log: "deploy runs in GitHub Actions"; r.merged_proof = lambda n: ""
+    r.live_proof_retry = lambda: (None, "LIVE check could not run (2026-12-01): rc 2")
+    r.finish_issue = lambda n, text, live=None: _fin.append((n, text, live)) and False
+    try:
+        r.find_pr_merged = lambda n: True
+        _res = r.process_locked({"number": 7, "labels": ["pack"]}, "remote")
+        assert _res.startswith("DONE closed or merged elsewhere") and len(_fin) == 1 and _fin[0][0] == 7 and _fin[0][2][0] is None and "Merged to" in _fin[0][1], (_res, _fin)
+        _fin.clear(); r.find_pr_merged = lambda n: False
+        _res = r.process_locked({"number": 7, "labels": ["pack"]}, "remote")
+        assert _res.startswith("DONE closed or merged elsewhere") and _fin == [], (_res, _fin)   # closed by hand, no merge: no gate
+    finally:
+        for k, v in _sv1343.items(): setattr(r, k, v)
 finally:
     for k, v in _saved.items(): setattr(r, k, v)
     r.remote.start = _saved_remote
@@ -1742,14 +1757,14 @@ for _p in (r.review_prompt(7, 9), r.remote_review_prompt(7, 9)):                
     assert "#453" not in _p and "Refs #" not in _p and "`later`" not in _p and "live check" not in _p, _p
 assert not hasattr(r, "live_hint") and not hasattr(r, "live_rule")
 assert r.remote.fixes("Fixes #7", 7) and not r.remote.fixes("Fixes #70", 7)
-_saved = {k: getattr(r, k) for k in ("gh",)}
+_saved = {k: getattr(r, k) for k in ("gh", "tell_orchestrator")}
 try:                                                                                   # the DONE step with a fake gh: always closes
     _calls = []
-    def _lab(names, comments=()):
+    def _lab(names, comments=(), state="OPEN"):
         _calls.clear()
         def g(*a, **k):
             _calls.append(a)
-            if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": x} for x in names], "comments": [{"body": c} for c in comments]})
+            if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": x} for x in names], "comments": [{"body": c} for c in comments], "state": state})
             return 0, ""
         return g
     closes = lambda: ("issue", "close", "7", "--comment", "Merged.") in _calls
@@ -1761,16 +1776,44 @@ try:                                                                            
     # automatic proof: ok -> LIVE line goes into the close comment; none (could not run) -> closes with the 'not checked' line; failed -> open + back to a worker
     r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: smoke ok")) is True
     assert ("issue", "close", "7", "--comment", "Merged.\nLIVE: smoke ok") in _calls, _calls
-    r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(None, "LIVE: not checked: no network")) is True
+    # #1343: 'LIVE: not checked' no longer closes a game issue: it stays open, one alarm to the orchestrator (never the owner), docs/tooling still exempt
+    _told1343 = []; r.tell_orchestrator = _told1343.append
+    r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(None, "LIVE check could not run (2026-12-01): no network")) is False
+    assert not any(a[:2] == ("issue", "close") for a in _calls) and any("needs-orchestrator" in a for a in _calls) and len(_told1343) == 1 and "#7" in _told1343[0], (_calls, _told1343)
+    r.gh = _lab(["tooling"]); assert r.finish_issue(7, "Merged.", live=(None, "x")) is True and closes(), _calls
+    r.gh = _lab(["pack"], ["LIVE: not checked (2026-11-30): the automatic check could not run"]); assert r.finish_issue(7, "Merged.") is False   # an old 'not checked' line is no proof
+    assert not r.has_live_line(["LIVE: not checked (2026-11-30)"]) and r.has_live_line(["LIVE: production smoke ok"])
+    # unavailable check retries, then alarms: proof() None twice then ok -> ok, no alarm; None every time -> None after `tries`
+    _seq = iter([(None, "a"), (None, "b"), (True, "LIVE: ok")]); _slept = []
+    assert r.live_proof_retry(lambda: next(_seq), tries=3, wait=5, sleep=_slept.append) == (True, "LIVE: ok") and _slept == [5, 5], _slept
+    _slept.clear(); _cnt = []
+    assert r.live_proof_retry(lambda: (_cnt.append(1), (None, "z"))[1], tries=3, wait=5, sleep=_slept.append) == (None, "z") and len(_cnt) == 3 and _slept == [5, 5]
+    _cnt.clear(); assert r.live_proof_retry(lambda: (_cnt.append(1), (False, "f"))[1], tries=3, wait=5, sleep=lambda s: None) == (False, "f") and len(_cnt) == 1   # a real failure is not retried here
+    assert not r.has_live_line(["LIVE: Not checked (2026-11-30)"])                  # case-insensitive
+    # #1343: GitHub already closed the issue at merge (`Fixes #n`): no proof -> reopened first, then blocked + needs-orchestrator + ONE alarm
+    _told1343.clear(); r.gh = _lab(["pack"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(None, "LIVE check could not run (2026-12-01): rc 2")) is False
+    _ix = lambda pred: next(i for i, a in enumerate(_calls) if pred(a))
+    _re = _ix(lambda a: a[:3] == ("issue", "reopen", "7"))
+    assert _re < _ix(lambda a: a[:2] == ("issue", "comment")) and _re < _ix(lambda a: "needs-orchestrator" in a), _calls
+    assert any("blocked" in a and "needs-orchestrator" in a for a in _calls) and len(_told1343) == 1 and not any(a[:2] == ("issue", "close") for a in _calls), (_calls, _told1343)
+    r.gh = _lab(["pack"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
+    assert _calls[1][:3] == ("issue", "reopen", "7") and any("ready-for-agent" in a for a in _calls), _calls
+    # closed + True proof -> the LIVE line is posted as a comment (no reopen, no close); closed + exempt or an existing LIVE line -> nothing to do
+    r.gh = _lab(["pack"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: smoke ok")) is True
+    assert ("issue", "comment", "7", "--body", "Merged.\nLIVE: smoke ok") in _calls and not any(a[1] in ("reopen", "close") for a in _calls), _calls
+    r.gh = _lab(["tooling"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(None, "x")) is True and _calls == [_calls[0]], _calls
+    r.gh = _lab(["pack"], ["LIVE: kid screen seen 2026-12-01"], state="CLOSED"); assert r.finish_issue(7, "Merged.") is True and len(_calls) == 1, _calls
     r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
     assert not any(a[:2] == ("issue", "close") for a in _calls) and any("ready-for-agent" in a for a in _calls), _calls
     assert r.has_live_line(["a", "LIVE: x"]) and not r.has_live_line(["live: x", "LIVE:"])
 finally:
     for k, v in _saved.items(): setattr(r, k, v)
 _src = open(r.__file__, encoding="utf-8").read()
-assert 'finish_issue(n, f"Merged to' in _src and 'gh("issue", "close", str(n), "--comment", f"Merged to' not in _src and "live=live_proof()" in _src   # the run's DONE step uses it
+assert 'finish_issue(n, f"Merged to' in _src and 'gh("issue", "close", str(n), "--comment", f"Merged to' not in _src and "live=live_proof_retry()" in _src   # the run's DONE step uses it
 _i = _src.index('finish_issue(n, f"Merged to')
 assert _src.rindex("deploy_main(log)", 0, _i) < _i                                     # closes only after the merge + deploy step
+_e = _src.index("    except Ended as e:", _i); _e2 = _src.index("    except Parked", _e)   # #1343: the Ended (GitHub closed it at merge) path runs the same gate
+assert "if find_pr_merged(n):" in _src[_e:_e2] and "finish_issue(n, " in _src[_e:_e2] and "live=live_proof_retry()" in _src[_e:_e2], _src[_e:_e2]
 print("ok #652 close on merge + deploy, #744 only with a LIVE line")
 assert _pregen_popens == [], _pregen_popens          # #325: no test path launched the real pregen.js
 print("ok #325 no real pregen under tests")

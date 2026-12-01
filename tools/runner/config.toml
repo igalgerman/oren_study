@@ -96,6 +96,8 @@ deploy_in_ci = true             # #192: deploy + voice pregen run in GitHub Acti
 code_mode_every = 3             # Code Mode trial (owner 26 Nov): issues # divisible by 3 run Claude with CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1; 0 = off
 ai_model = "haiku"              # #171: model for the dashboard AI assessment (hourly, watchdog); "" = off
 
+live_tries = 3                  # #1343: the post-deploy live check that could not run is tried again by itself this many times
+live_retry_s = 120              # ... waiting this many seconds between tries; still not run -> the issue stays open + one alarm to the orchestrator
 ci_merge = true                 # #74: merge on a green PR "tests" check (gh pr merge --squash) instead of the local full suite; false = old integrate.sh
 ci_timeout_minutes = 60
 
