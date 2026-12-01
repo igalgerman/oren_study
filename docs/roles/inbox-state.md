@@ -8,6 +8,7 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 - /batch 1 Dec: #1489 (pack: #542 #1454 #1488); nothing new for core.
 - Third /batch request: nothing to group; root cause filed as #1507 (watchdog counts unbatchable issues).
 - 2026-12-01 12:53: /batch made #1546 (pack: #1504 #1507 #1523).
+- 2026-12-01 19:05: /batch: nothing to group; fixed labels and a name in the body of #1564.
 - HANDOFF NOW received: saved. Nothing started after it.
 - Owner question 20cdd5a5e906 (where the API-credit checker runs, #1460): push failed here; the orchestrator was told.
 - Idle, nothing in progress or pending.
