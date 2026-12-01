@@ -2486,6 +2486,23 @@ def notify_pass(started, stuck, line, to, send, batch=None):
     if batch and not stuck and not re.search(r"FAIL|ERROR|BLOCKED", line, re.I): batch(line)
     else: send(to, line)
 
+def run_cmd(name, extra, parent):
+    """#1513: hc command for a per-issue run-<n> window. With a known parent: notify off (--no-parent: herdr sends no exit note);
+    the run tells --notify=<parent> itself at its end (notify_run), batched when clean. No parent known: herdr's default note as before."""
+    cmd = [HC, "run", "--bg", "--outlive-parent", *(["--no-parent"] if parent else []), "--name", name, "--cwd", str(ROOT), "--label", "role=runner",
+           sys.executable, str(HERE / "runner.py"), *extra, f"--term={name}"]
+    return cmd + ([f"--notify={parent}"] if parent else [])
+
+def notify_run(rc, line, to, send, batch=None):
+    """#1513: the end line of a per-issue run. A clean end (rc 0, DONE/merged/WAITING) goes into the batched note via `batch(line)`;
+    a failure (rc != 0, BLOCKED, STUCK, FAIL, ERROR, PARKED) wakes `to` at once."""
+    if not to: return
+    if batch and not rc and not re.search(r"BLOCKED|STUCK|FAIL|ERROR|PARKED", line, re.I): batch(line)
+    else: send(to, line)
+
+def tell_run_end(rc, line):
+    notify_run(rc, line, NOTIFY, lambda to, t: hc("send", to, t, timeout=30) if USE_HERDR else None, batch=tell_orchestrator)
+
 def code_mode(n):
     """Code Mode trial (owner, 26 Nov): issues whose number is a multiple of code_mode_every run their Claude windows with
     CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 (interactive sessions only; 0 = off). Recorded in the 'start' stat for comparison."""
@@ -2572,10 +2589,7 @@ def spawn_out(extra_args):
     name = f"run-{extra_args[0].lstrip('#')}" if extra_args else f"run-pass-{int(time.time()) % 100000}"
     parent = my_parent()
     if not extra_args: cmd = pass_cmd(name, parent)       # #279: a pass is notify-off
-    else:
-        cmd = [HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner"]
-        if parent: cmd += ["--parent", parent]
-        cmd += [sys.executable, str(HERE / "runner.py"), *extra_args, f"--term={name}"]
+    else: cmd = run_cmd(name, extra_args, parent)         # #1513: an issue run is notify-off too; its end line is batched when clean
     rc, out = run(cmd)
     print(out.strip() or f"started terminal {name}")
     return rc, out
@@ -2584,8 +2598,7 @@ def launch_self():
     """run.cmd entry: start this whole run as terminal run-<n> (its exit note goes to the main session) and return at once."""
     pos = [a for a in sys.argv[1:] if not a.startswith("--")]
     name = f"run-{pos[0].lstrip('#')}" if pos else "run-pass"
-    cmd = [HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner",
-           sys.executable, str(HERE / "runner.py"), *sys.argv[1:], f"--term={name}"]
+    cmd = run_cmd(name, sys.argv[1:], my_parent())         # #1513: notify off when a parent is known (no herdr exit note)
     rc, out = run(cmd)
     print(out.strip() or f"started terminal {name}")
     return rc
@@ -3751,6 +3764,7 @@ def main():
         res = process(issue, "remote" if "--remote" in sys.argv else "local")
         log_line(f"{now()} #{n}: {res}")
         print(f"ISSUE {n}: {res}")
+        if USE_HERDR and TERM: tell_run_end(0, f"run-{n}: {res}"[:300])    # #1513: the run's end line (clean: batched, failure: at once)
         if USE_HERDR and TERM: spawn([])        # keep the lanes full: a fresh pass picks the next ready issues
         return 0
     return one_pass(run_pass)

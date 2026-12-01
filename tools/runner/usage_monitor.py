@@ -60,7 +60,7 @@ def meter_check(t, week_burn):
     per = f", {tot / week_burn / 1000:.0f}k tokens per week-%" if week_burn and week_burn > 0 else ""
     return True, f"{tot / 1000:.0f}k tokens, unknown {u:.1f}%{per}"
 
-def red_alarm(t, gv=None, limits=None):
+def red_alarm(t, gv=None):
     """pure: -> ONE alarm text or None: the week pace over sustainable. #1513: the per-role share limits are NOT checked here (the recorded tokens
     are the PC hooks only, so cloud runs were missing and the orchestrator looked like 60%); they live in usage_entities.alarms (cloud included, model weighted)."""
     wp = (gv or {}).get("week_projected")
@@ -84,7 +84,7 @@ def report(lines, cuts, now=None):
     today = totals([r for r in lines if r.get("ts", 0) >= now - DAY])
     before = totals([r for r in lines if now - 2 * DAY <= r.get("ts", 0) < now - DAY])
     st, sb = shares(today), shares(before)
-    out = ["USAGE DAILY (share of recorded tokens)", "Top 5:"]
+    out = ["USAGE DAILY (PC hooks only: cloud runs are not in these shares)", "Top 5:"]
     for role, p in sorted(st.items(), key=lambda kv: -kv[1])[:5]:
         out.append(f"  {role}: {p:.0f}% ({today[role] / 1000:.0f}k tok), change since yesterday {p - sb.get(role, 0):+.0f} pts")
     if not st: out.append("  no records")
