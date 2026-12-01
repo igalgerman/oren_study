@@ -145,11 +145,49 @@ const { chromium } = require('playwright');
   ok('P2.4 piano: a choice screen with two big buttons 🎹 / 🎵', r.modes.length === 2 && r.modes[0].includes('🎹') && r.modes[1].includes('🎵') && r.keys === 0 && r.all === 2, JSON.stringify(r));
   r = await p.evaluate(() => { document.querySelectorAll('#sTal .pmode')[0]?.click(); const s = document.querySelector('#sTal');
     return { keys: s.querySelectorAll('.piano .pw').length, rec: /הַקְלָטָה|הַשְׁמָעָה/.test(s.textContent), songs: s.querySelectorAll('.acts .actc').length, extra: [...s.querySelectorAll('button')].filter(b => !b.closest('.piano') && b.textContent.trim() !== '🔊').length }; });
-  ok('P2.4 piano free play: keys only, no recording, no song list', r.keys >= 8 && !r.rec && !r.songs && r.extra === 0, JSON.stringify(r));
+  ok('P2.4 piano free play: keys + one save button (#1022), no recording, no song list', r.keys >= 8 && !r.rec && !r.songs && r.extra === 1, JSON.stringify(r));
   r = await p.evaluate(() => { window.TAL.ACT['mus-piano'].run(() => window.OREN.showMap()); document.querySelectorAll('#sTal .pmode')[1]?.click(); const s = document.querySelector('#sTal'); const P = window.__piano;
     const lit = [...s.querySelectorAll('.piano .next')].map(k => +k.dataset.m); const names = ['דּוֹ', 'רֶה', 'מִי', 'פָה', 'סוֹל', 'לָה', 'סִי']; return { song: !!P.song, lit, want: P.song && P.song[1][P.pos], noteText: names.filter(n => s.textContent.includes(n)) }; });
   ok('P2.4 piano song: the key to press is lit', r.song && r.lit.length === 1 && r.lit[0] === r.want, JSON.stringify(r));
   ok('P2.4 piano song: no note-name text', !r.noteText.length, JSON.stringify(r.noteText));
+
+  // #1022 a small studio: drawings and short piano tunes are kept; one gallery shows and plays them again
+  {
+    r = await p.evaluate(() => { const T = window.TAL, s = T.S(); s.art = []; s.tunes = []; delete s.kpic; T.ACT['art-draw'].run(() => window.OREN.showMap());
+      window.__art.paint(0, 2); window.__art.paint(17, 5); window.__art.save();
+      T.ACT['mus-piano'].run(() => window.OREN.showMap()); document.querySelectorAll('#sTal .pmode')[0].click();
+      const sv = [...document.querySelectorAll('#sTal button')].filter(b => !b.closest('.piano') && b.textContent.trim() !== '🔊');
+      sv[0].click(); const empty = s.tunes.length;   // nothing played yet: nothing saved
+      [60, 62, 64, 60].forEach(m => window.__piano.press(m)); sv[0].click();
+      return { saveBtns: sv.length, empty, tunes: JSON.parse(JSON.stringify(s.tunes)), art: s.art.length }; });
+    ok('#1022 piano free play: nothing played = nothing saved; one tap saves the tune (the notes in order)', r.saveBtns === 1 && r.empty === 0 && r.tunes.length === 1 && JSON.stringify(r.tunes[0]) === '[60,62,64,60]', JSON.stringify(r));
+    ok('#1022 the drawing was saved by the existing button', r.art === 1, JSON.stringify(r));
+    r = await p.evaluate(() => { const T = window.TAL, s = T.S(); s.tunes = []; T.ACT['mus-piano'].run(() => window.OREN.showMap()); document.querySelectorAll('#sTal .pmode')[0].click();
+      const sv = [...document.querySelectorAll('#sTal button')].filter(b => !b.closest('.piano') && b.textContent.trim() !== '🔊')[0];
+      for (let i = 0; i < 40; i++) window.__piano.press(60 + (i % 5)); sv.click(); const n = s.tunes[0].length;
+      for (let k = 0; k < 9; k++) { window.TAL.ACT['mus-piano'].run(() => window.OREN.showMap()); document.querySelectorAll('#sTal .pmode')[0].click();
+        const b2 = [...document.querySelectorAll('#sTal button')].filter(b => !b.closest('.piano') && b.textContent.trim() !== '🔊')[0]; window.__piano.press(60 + k % 3); window.__piano.press(62); b2.click(); }
+      return { n, count: s.tunes.length, last: s.tunes[s.tunes.length - 1].length, bytes: JSON.stringify(s.tunes).length }; });
+    ok('#1022 caps: a tune keeps at most 24 notes, at most 6 tunes (the oldest goes)', r.n === 24 && r.count === 6 && r.last === 2 && r.bytes < 800, JSON.stringify(r));
+    r = await p.evaluate(() => { const T = window.TAL, s = T.S(); for (let k = 0; k < 14; k++) { window.TAL.ACT['art-draw'].run(() => window.OREN.showMap()); window.__art.paint(k, 2 + k % 6); window.__art.save(); } return { art: s.art.length, max: Math.max(...s.art.map(x => x.length)) }; });
+    ok('#1022 caps: at most 12 drawings of 256 cells', r.art === 12 && r.max === 256, JSON.stringify(r));
+    // the gallery: one place, drawings + tunes
+    r = await p.evaluate(() => { const T = window.TAL, s = T.S(); s.tunes = [[60, 62, 64], [67, 65]]; T.ACT['art-gal'].run(() => window.OREN.showMap());
+      const g = document.querySelector('#sTal');
+      return { pics: g.querySelectorAll('.glpic svg').length, tunes: g.querySelectorAll('.gltune').length, inArt: T.BUILD.find(b => b.id === 'art').acts.some(a => a.id === 'art-gal'), long: !!T.ACT['art-gal'].long, pool: T.dailyPool().includes('art-gal'), said: window.OREN.sayNow }; });
+    ok('#1022 the gallery shows every saved drawing and every saved tune; it lives in the art studio, never on the daily path', r.pics === 12 && r.tunes === 2 && r.inArt && r.long && !r.pool && /\S/.test(r.said), JSON.stringify(r));
+    await L.shot(p, { path: require('path').join(L.SHOTDIR, `1022-gallery-${L.variant}.png`) });
+    r = await p.evaluate(async () => { const T = window.TAL; window.__heard = []; const pm = T.playMidi; T.playMidi = (m, ...a) => { window.__heard.push(m); return pm(m, ...a); };
+      document.querySelectorAll('#sTal .gltune')[0].click(); await new Promise(r => setTimeout(r, 1500)); T.playMidi = pm; return window.__heard; });
+    ok('#1022 tapping a tune plays its notes again, in order', JSON.stringify(r) === '[60,62,64]', JSON.stringify(r));
+    r = await p.evaluate(() => { const T = window.TAL, s = T.S(); s.art = []; s.tunes = []; T.ACT['art-gal'].run(() => window.OREN.showMap()); const g = document.querySelector('#sTal'); return { pics: g.querySelectorAll('.glpic').length, tunes: g.querySelectorAll('.gltune').length, text: g.textContent.trim().length > 5, imp: g.textContent.includes('וּשְׁמֹר') && !g.textContent.includes('וְשָׁמֹר') }; });
+    ok('#1022 an empty gallery says so (no empty boxes), with the imperative וּשְׁמֹר', r.pics === 0 && r.tunes === 0 && r.text && r.imp, JSON.stringify(r));
+    r = await p.evaluate(() => { const O = window.OREN, s = O.save; s.tunes = 'junk'; s.art = [3, 'x', '.'.repeat(255) + 'a']; const T = window.TAL; const t = T.S(); T.ACT['art-gal'].run(() => O.showMap()); return { tunes: Array.isArray(t.tunes), pics: document.querySelectorAll('#sTal .glpic').length }; });
+    ok('#1022 a broken or foreign save does not break the gallery (bad items are skipped)', r.tunes && r.pics === 1, JSON.stringify(r));
+    r = await p.evaluate(() => { const src = [...document.scripts].map(x => x.textContent).join('\n'); const i = src.indexOf("'gems','av'"); return i > 0 && /'tunes'/.test(src.slice(i, i + 200)); });
+    ok('#1022 tunes travel with the family save (same merge list as drawings)', r);
+    await p.evaluate(() => { const s = window.TAL.S(); s.art = []; s.tunes = []; window.OREN.showMap(); });
+  }
   // P2.5 gratitude jar: 6 options
   r = await p.evaluate(() => { window.TAL.ACT['mind-jar'].run(() => window.OREN.showMap()); return document.querySelectorAll('#sTal .thb').length; });
   ok('P2.5 jar: 6 options', r === 6, String(r));

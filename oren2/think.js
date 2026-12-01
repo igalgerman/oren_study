@@ -467,7 +467,7 @@ const DESC={'read-first':'זיהוי הצליל הראשון במילה','read-p
   'eng-letter':'אותיות באנגלית וצליליהן','eng-word':'מילים ראשונות באנגלית','eng-listen':'הבנת הנשמע באנגלית','world-flag':'דגלי מדינות','world-ani':'בעלי חיים ובתי הגידול שלהם','world-il':'מקומות בארץ',
   'type-lessons':'הקלדה עיוורת בעשר אצבעות','type-rain':'מהירות הקלדה','mus-notes':'שמות התווים','mus-dur':'אורך התווים','mus-ear':'שמיעה מוזיקלית','mus-rhythm':'קצב','mus-piano':'נגינת שירים',
   'sci-float':'צף ושוקע — ניבוי ובדיקה','sci-mag':'מגנטים','sci-animals':'מיון בעלי חיים','sci-body':'גוף האדם','sci-plant':'מה צריך צמח','sci-states':'מצבי צבירה','sci-day':'יום ולילה','sci-circ':'מעגל חשמלי',
-  'art-draw':'ציור חופשי','art-cbn':'צביעה לפי מספרים','art-mix':'ערבוב צבעים','art-sym':'סימטריה','mind-breath':'נשימה מרגיעה','mind-feel':'זיהוי רגשות','mind-jar':'הכרת תודה','mind-sounds':'הקשבה ורוגע','mind-scan':'מודעות לגוף',
+  'art-draw':'ציור חופשי','art-cbn':'צביעה לפי מספרים','art-gal':'גלריה: ציורים ושירים שנשמרו','art-mix':'ערבוב צבעים','art-sym':'סימטריה','mind-breath':'נשימה מרגיעה','mind-feel':'זיהוי רגשות','mind-jar':'הכרת תודה','mind-sounds':'הקשבה ורוגע','mind-scan':'מודעות לגוף',
   'code-maze':'תכנות: רצף פקודות ולולאות','think-sudoku':'סודוקו — היגיון','think-maze':'מבוך — תכנון דרך','think-mem':'זיכרון חזותי','write-trace':'כתיבת אותיות'};
 const packs=()=>Object.keys(window).map(k=>{try{return window[k];}catch(e){return null;}}).filter(x=>x&&typeof x==='object'&&x.SKILLS&&typeof x.register==='function');
 const descOf=a=>{if(a.desc)return a.desc;for(const p of packs())if(p.SKILLS[a.id])return p.SKILLS[a.id];if(/^story-/.test(a.id))return 'סיפור קצר עם שאלות הבנה';return DESC[a.id]||'';};
