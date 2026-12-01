@@ -665,7 +665,7 @@ function editor(back){let cells='.'.repeat(N*N).split('');let col=2,tool='brush'
 /* --- #1022 the gallery: every saved drawing is seen, every saved tune is heard again (one screen; sending to the parent stays the #679 button in the building game) --- */
 function gallery(back){O.setScreen('sTal','valley',back);T.hudT('הַגָּלֶרְיָה שֶׁלִּי');const s=$('#sTal');s.innerHTML='';const st=T.S();
   const pics=st.art.filter(okArt),tunes=st.tunes.filter(t=>Array.isArray(t)&&t.length>0&&t.length<=T.TUNE_NOTES&&t.every(m=>Number.isInteger(m)&&m>=48&&m<=96)).slice(-T.TUNE_MAX);
-  if(!pics.length&&!tunes.length){O.sayNow='עוֹד אֵין כְּלוּם. צַיֵּר אוֹ נַגֵּן, וְשָׁמֹר.';s.appendChild(h('div','lsent','עוֹד אֵין כְּלוּם. צַיֵּר אוֹ נַגֵּן, וְשָׁמֹר.'));window.__gal={pics:0,tunes:0};return;}
+  if(!pics.length&&!tunes.length){O.sayNow='עוֹד אֵין כְּלוּם. צַיֵּר אוֹ נַגֵּן, וּשְׁמֹר.';s.appendChild(h('div','lsent','עוֹד אֵין כְּלוּם. צַיֵּר אוֹ נַגֵּן, וּשְׁמֹר.'));window.__gal={pics:0,tunes:0};return;}
   O.sayNow='אֵלֶּה הַצִּיּוּרִים וְהַשִּׁירִים שֶׁלְּךָ.'+(tunes.length?' לְחַץ עַל שִׁיר כְּדֵי לִשְׁמֹעַ אוֹתוֹ.':'');
   if(pics.length){s.appendChild(h('div','lcap','הַצִּיּוּרִים שֶׁלִּי'));const g=h('div','glrow');pics.forEach(a=>g.appendChild(h('div','glpic',artSVG(a))));s.appendChild(g);}
   let tok=0;
