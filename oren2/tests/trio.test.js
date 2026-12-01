@@ -23,6 +23,9 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const off = await p.evaluate(() => { let called = 0; const f = window.TRIO.first(); window.TRIO.visit(() => called++); return { f, called, on: window.TRIO.on(), has: !!document.querySelector('.trio') }; });
   ok('setting off: no first meeting, no visit, the flow goes on', off.f === false && off.called === 1 && !off.on && !off.has);
   await p.evaluate(() => { delete window.TAL.S().set.noTrio; });
+  // --- time-up lock on screen: no meeting, met stays unset; it comes on the next home after the lock ---
+  const lk = await p.evaluate(async () => { const lock = document.createElement('div'); lock.className = 'tlock'; document.body.appendChild(lock); const O = window.OREN; O.showMap(); await new Promise(r => setTimeout(r, 1000)); let n = 0; window.TRIO.first(); const v = window.TRIO.visit(() => n++); const r = { has: !!document.querySelector('.trio'), met: O.save.trio.met, n, v }; lock.remove(); return r; });
+  ok('lock on screen: no trio, met still unset, visit just goes on', !lk.has && !lk.met && lk.n === 1 && lk.v !== true, JSON.stringify(lk));
   // --- first meeting: on home, once, each greets by name, he gives each a block ---
   await p.evaluate(() => window.OREN.showMap()); await sleep(900);
   ok('first meeting: the trio arrives on home at once', await has());

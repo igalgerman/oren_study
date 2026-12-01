@@ -83,13 +83,14 @@ function play(sc,next){TR._done=next;ov=build(['g','b','r']);ov.dataset.scene=sc
 const sceneNow=()=>{const t=st(),dn=Math.floor(NOW()/864e5),n=SCENES.length;for(let k=0;k<n;k++){const s=SCENES[(dn+k)%n];if(!(t.used||[]).includes(s.id))return s;}return null;};
 TR.pick=null;TR.sceneNow=sceneNow;
 TR.due=()=>{const t=st();return on()&&!TR.active()&&!!t.met&&NOW()>=(t.due||0)&&!!sceneNow();};
+TR.locked=()=>!!document.querySelector('.tlock,.hlock,.tour');   /* time-up lock / tour on screen: no meeting, no voices over it */
 TR.visit=next=>{next=typeof next==='function'?next:()=>{};
-  if(!TR.due()||busy()||(!$('#dlg').hidden)){return next();}
+  if(TR.locked()||!TR.due()||busy()||(!$('#dlg').hidden)){return next();}
   const sc=sceneNow(),t=st();t.used.push(sc.id);t.n=(t.n|0)+1;t.due=NOW()+GAPMIN+Math.random()*(GAPMAX-GAPMIN);O.persist();
   TR.went=false;   /* the arcade invite: when he taps the joystick himself, the visit ends in the arcade */
   play(sc,()=>{if(TR.went&&window.TAL_arcade){TR.went=false;window.TAL_arcade(O.showMap);}else next();});
   return true;};
-TR.first=()=>{const t=st();if(t.met||!on()||TR.active()||!T.S().prof)return false;
+TR.first=()=>{const t=st();if(TR.locked()||t.met||!on()||TR.active()||!T.S().prof)return false;
   t.met=1;t.due=NOW()+GAPMIN+Math.random()*(GAPMAX-GAPMIN);O.persist();
   const cast=['g','b','r'];ov=build(cast);ov.dataset.scene='first';TR._done=null;
   enter(cast,()=>{let k=0;const hello=()=>{if(k>=3){return after(500,fin);}const c=cast[k];say(c,HELLO[c]);after(2800,()=>{k++;hello();});};
