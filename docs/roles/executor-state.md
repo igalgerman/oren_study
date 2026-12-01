@@ -13,6 +13,7 @@
 - Owner replies: plain words, with the plan table; explain issue numbers; say they/them for unstated people.
 
 ## Open for me
+- Inspector TASK 1337 DONE 1 Dec 08:38: old week watcher stopped and deleted (daily pace control confirmed on); comment on #1337; told inspector + orchestrator. No open task.
 - 2026-12-01 07:16: restarted from handoff, did inspector TASK 1491 and 1512 (both reported; comments on #1491 and #1512; nothing changed or filed). Scratch scripts are throwaway.
 - Inspector TASK 1512 DONE (Sonnet): comment on #1512 about orchestrator token share; sent to inspector + orchestrator; nothing changed or filed.
 - Inspector TASK 1491 DONE 1 Dec ~07:15: night stop = governor night floor 0 (23:20-04:28), not pace; comment on #1491; sent to inspector + orchestrator; nothing changed or filed.
