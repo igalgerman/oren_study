@@ -63,3 +63,42 @@ assert any("auto-merge" in l and "not turned on" in l for l in lines), lines
 S.EXEC = lambda c, body=None: (1, "boom SECRET")
 lines = []; assert S.apply("o/learn-quest", ask=lambda p: "o/learn-quest", out=lines.append) == 1 and "SECRET" not in "\n".join(lines)
 print("test_game_settings ok")
+
+# ---- #1633: INFRA target mode (fresh sw-factory) + old-repo archive check, read-only
+LABELS = list(S.REQUIRED_LABELS)
+def infra_fake(prot=True, issues=True, limit="collaborators_only", fork="all_external_contributors", auto=True, squash=True, delb=True,
+               force=False, delete=False, admins=True, email="1+x@users.noreply.github.com", labels=None, empty=False):
+    base = answers(prot=prot, issues=issues, limit=limit, fork=fork, auto=auto, squash=squash, delb=delb, force=force, delete=delete, admins=admins)
+    def fake(path):
+        if path.endswith("/commits?per_page=1"):
+            return (1, "HTTP 409 Git Repository is empty") if empty else (0, json.dumps([{"commit": {"author": {"email": email}, "committer": {"email": email}}}]))
+        if "/labels?" in path: return 0, json.dumps([{"name": n} for n in (LABELS if labels is None else labels)])
+        return base(path)
+    return fake
+def run_infra(fake):
+    S.RUN = fake; buf = []; rc = S.check_infra("o/sw-factory", out=buf.append); return rc, "\n".join(buf)
+rc, out = run_infra(infra_fake()); assert rc == 0 and "MISSING" not in out and SECRET not in out and out.count("OK ") >= 12, out
+rc, out = run_infra(infra_fake(prot=False, issues=False, limit=None, fork="none", auto=False, squash=False, delb=False, email="me@example.com", labels=["core"]))
+assert rc == 1 and SECRET not in out
+for name in ("required check tests", "no force push", "no deletion", "rule holds for admins", "auto-merge allowed", "squash merge allowed", "head branches deleted",
+             "issues on", "interaction limit", "fork PR workflows approval", "e-mail privacy", "labels present"):
+    assert any(l.startswith("MISSING") for l in out.splitlines() if f" {name}:" in l), (name, out)
+assert "P1" in out and "ready-for-agent" in out            # the exact missing labels are named
+rc, out = run_infra(infra_fake(force=True, admins=False)); assert rc == 1 and out.count("MISSING") == 2, out
+rc, out = run_infra(infra_fake(labels=[l for l in LABELS if l != "P2"])); assert rc == 1 and "P2" in out and out.count("MISSING") == 1, out
+rc, out = run_infra(infra_fake(empty=True)); assert rc == 1 and "e-mail privacy" in out        # an empty repo: the commit e-mail cannot be read
+S.RUN = lambda p: (1, "HTTP 500"); buf = []; assert S.check_infra("o/sw-factory", out=buf.append) == 1 and "UNREADABLE" in "\n".join(buf)
+
+def archive_fake(archived=True, private=True, actions=False, readable=True):
+    def fake(path):
+        if not readable: return 1, "HTTP 500"
+        if path.endswith("/actions/permissions"): return 0, json.dumps({"enabled": actions})
+        return 0, json.dumps({"archived": archived, "private": private})
+    return fake
+def run_arch(fake):
+    S.RUN = fake; buf = []; rc = S.check_archive("o/old", out=buf.append); return rc, "\n".join(buf)
+rc, out = run_arch(archive_fake()); assert rc == 0 and "MISSING" not in out and out.count("OK ") == 3, out
+rc, out = run_arch(archive_fake(archived=False, private=False, actions=True)); assert rc == 1 and out.count("MISSING") == 3, out
+rc, out = run_arch(archive_fake(actions=True)); assert rc == 1 and out.count("MISSING") == 1 and "no workflow can run" in out, out
+rc, out = run_arch(archive_fake(readable=False)); assert rc == 1 and out.count("UNREADABLE") == 3, out
+print("test_game_settings infra ok")
