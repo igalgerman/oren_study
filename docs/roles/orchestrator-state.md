@@ -75,3 +75,6 @@
 
 ## 2026-12-01 07:1x
 - #1511 now express (credit expires 22 Dec). Owner showed the billing page 07:08 (via inspector): auto-reload is OFF, so autoreload_off_confirmed may be set when the lane is turned on after #1511 (no separate ask). Then compare run first, console balance check on first real run.
+
+## 2026-12-01 07:2x
+- #1512 findings queued as #1513 (owner yes, via inspector). Meanwhile: batch reads, get time in the same command, fewer self-made crons.
