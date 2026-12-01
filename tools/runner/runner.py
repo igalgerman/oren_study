@@ -717,9 +717,21 @@ def night_zero_held(gv, now, g=None):
         return h >= g["night_from"] or h < g["night_to"]
     except Exception: return False
 
+def pace_brake_held(gv, now):
+    """Pure (#1516): True while the last governor decision is the pace brake (0 lanes, no stop) and its end `pace.brake_until` is still ahead."""
+    try: return bool(gv.get("pace_brake")) and int(gv.get("lanes", 1)) == 0 and not gv.get("stop") and float((gv.get("pace") or {}).get("brake_until") or 0) > now
+    except Exception: return False
+
+def pace_brake_over(gv, now):
+    """Pure (#1516 review): True when the governor decision is the pace brake and its end `pace.brake_until` has passed: that 0 is stale
+    whatever the file's age (governor_now and watchdog.gov_stale drop it), so the brake never lasts past 1 h."""
+    try: return bool(gv.get("pace_brake")) and float((gv.get("pace") or {}).get("brake_until") or 0) <= now
+    except Exception: return False
+
 def gov_hold(gv, now, g=None):
     """Pure (#1491): why the governor holds 0 lanes, for the no-progress alarm -> None, or {"rule": the real rule name, "resume": 'HH:MM' Israel or ''}.
-    The night floor 0 ends at night_to at the latest (earlier when the budget allows); a usage stop has the 5h reset time when it has one."""
+    The night floor 0 ends at night_to at the latest (earlier when the budget allows); a week stop (hard / week_pct >= week_stop) has the weekly
+    reset as 'MM-DD HH:MM'; a plain 5h stop has the 5h reset time when it has one."""
     g = {**GOV, **(g or {})}
     try:
         if not gv or int(gv.get("lanes", 1)) != 0: return None
@@ -730,6 +742,13 @@ def gov_hold(gv, now, g=None):
             h = israel_time.now_il(now); t = h.replace(hour=g["night_to"], minute=0, second=0, microsecond=0)
             if t <= h: t += timedelta(days=1)
             return {"rule": rule, "resume": f"{t:%H:%M}"}
+        if rule.startswith("pace brake"):     # #1516: the pace brake ends at pace.brake_until (1 h at most)
+            u = (gv.get("pace") or {}).get("brake_until")
+            return {"rule": rule, "resume": israel_time.fmt(u)[-5:] if u and u > now else ""}
+        W = gv.get("week_pct")
+        if gv.get("stop") and (gv.get("hard") or (W is not None and float(W) >= g["week_stop"])):   # #1516 review: a week stop ends at the WEEKLY reset (days away: date + time), never the 5h one
+            wr = gv.get("week_reset")
+            return {"rule": rule or "week stop", "resume": israel_time.fmt(wr)[5:] if wr and wr > now else ""}
         if gv.get("stop") and not (gv.get("reset") and gv["reset"] <= now):
             return {"rule": rule or "stop", "resume": israel_time.fmt(gv["reset"])[-5:] if gv.get("reset") else ""}
         return {"rule": rule, "resume": ""} if rule else None
@@ -746,7 +765,7 @@ GOV = {"stop": float(CFG.get("governor_stop", 99)), "week_stop": float(CFG.get("
        "b": 0.20, "b0": 0.1, "k": 8.0,              # priors (709 fits them): week-% per busy lane-hour, base burn %/h, 5h-% per week-%
        "fix_inputs": bool(CFG.get("governor_inputs_fix", True)),   # #1220: one lane unit, local lanes counted, a stale file -> the floor, ai_ready.json written; false = the old inputs
        "floor": int(CFG.get("governor_floor", 1)),   # #1134/#1260: lanes never end below this while work is ready (floor_clamp); 1 by day
-       "night_zero": bool(CFG.get("governor_night_zero", True)), "night_from": 23, "night_to": 7,   # #1260: 23:00-07:00 Israel, over the week budget: floor 0
+       "night_from": 23, "night_to": 7,              # #1516: only for reading an old 'night floor 0' governor.json (night_zero_held); no night rule any more
        "tail_h": 0.5, "hyst": 0.6, "step": 2,       # in-flight tail; hysteresis; max lane change per pass
        "stale_s": 15 * 60, "frozen_s": 45 * 60, "hold_s": 30 * 60}    # #704: stale reading -> hold, then the floor (never remote_lanes)
 def _ts(iso):
@@ -899,12 +918,9 @@ def plan_change(prev_mode, mode):
     return f"plan changed: {prev_mode} -> {mode}" if prev_mode and mode and prev_mode != mode and "none" not in (prev_mode, mode) else None
 
 def floor_now(g, need, now=None):
-    """Pure (#1260): the floor now. g["floor"] (1) by day; 0 between night_from and night_to Israel time while the usage is over the weekly
-    budget (need <= 0). now None = day. Switch back: governor_night_zero = false (and governor_floor) in config.toml. Week hard stops are separate."""
-    if now is None or need is None or need > 0 or not g.get("night_zero", True): return g["floor"]
-    import israel_time
-    h = israel_time.now_il(now).hour
-    return 0 if (h >= g["night_from"] or h < g["night_to"]) else g["floor"]
+    """Pure (#1516): the floor is g["floor"] (1) day AND night. The night floor 0 of #1260 is gone; 0 lanes only as the pace brake (pace.py: more than
+    7 points ahead, at most 1 hour at a time) or at the safety stop (week hard stops are separate). need / now are kept for the callers."""
+    return g["floor"]
 
 def lane_plan(W, H, F, h5, L, Q, prev, g, now=None):
     """Pure (#705): -> (n, parts). W week %, H hours to the week reset, F/h5 5h % and hours to its reset (None = no 5h bucket), L busy lanes,
@@ -1099,7 +1115,7 @@ def governor_now(now=None):
     now = time.time() if now is None else now
     try:
         gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
-        if now - gv["at"] < 15 * 60:
+        if now - gv["at"] < 15 * 60 and not pace_brake_over(gv, now):     # #1516 review: a passed brake end makes the 0 stale at once
             return {"lanes": int(gv["lanes"]), "stop": bool(gv["stop"] and (gv.get("hard") or not (gv.get("reset") and gv["reset"] <= now))), "pct": gv.get("pct"),
                     "week_pct": gv.get("week_pct"), "limit_hit": bool(gv.get("limit_hit")), "shift": 1 if gv.get("shift") == 1 else 0,
                     "pace_far": bool(gv.get("pace_far"))}
@@ -1157,8 +1173,8 @@ def floor_clamp(gv, ready, now=None):
     ready None (unknown) or 0 = no floor. lanes_now() can still cut starts after this on a safety pause (refused / silent cloud, #841).
     #1138: when the budget cannot pay the floor (need < 0, or N_week under the floor) usage is lowered by model/effort, not by stopping:
     no budget shift +1 and no AI model/effort raises (workers run at their floor model/effort); the lanes stay at the floor."""
-    n = floor_now(GOV, gv.get("need"), now if now is not None else gv.get("now"))   # #1260: 0 at night over the week budget
-    if gv.get("stop") or not ready: return gv
+    n = floor_now(GOV, gv.get("need"), now if now is not None else gv.get("now"))
+    if gv.get("stop") or not ready or gv.get("pace_brake"): return gv      # #1516: the pace brake (0 lanes, at most 1 h) is the one 0 the floor does not lift
     out = gv
     tight = (gv.get("need") is not None and gv["need"] <= 0) or (gv.get("n_week") is not None and gv["n_week"] < n)
     if tight and (gv.get("shift") or (gv.get("ai") or {}).get("raise")):
