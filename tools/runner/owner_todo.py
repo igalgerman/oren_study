@@ -3,6 +3,7 @@ rows, #869). Rows live in the console D1 table `todos` (API: /api/console/todo*,
 Projects come from config.toml [projects.<name>] repos = [...] (plus the registry repo of the same name in projects.toml): no repo name here.
 Done checks run in the watchdog tick, with the App token on THAT repo, and say only present / missing (never a value):
   secret:<NAME>  app-all  branch-rule  interaction-limit  pages-secret:<NAME>  repo-exists  trigger-seen  variable:<NAME>=<VALUE>
+  main-has:<PATH>=<TEXT> (#1607: the file on main contains TEXT, e.g. an owner script's change has merged)
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
 CLI: python tools/runner/owner_todo.py add --project P --repo R --issue N --title "..." --steps "a|b|c" [--check secret:NAME]
      python tools/runner/owner_todo.py list | seed | tick"""
@@ -104,6 +105,14 @@ def run_check(check, repo, ctx):
             n, _, want = arg.partition("=")
             rc, d = ctx.gh(f"repos/{repo}/actions/variables/{n}")
             return None if rc or not isinstance(d, dict) else str(d.get("value", "")).strip() == want
+        if name == "main-has":      # #1607: the file on main contains this text; unreadable = stays open, no file / no text = missing
+            path, _, want = arg.partition("=")
+            rc, d = ctx.gh(f"repos/{repo}/contents/{path}?ref=main")
+            if rc or not isinstance(d, dict): return None
+            import base64
+            try: text = base64.b64decode(d.get("content") or "").decode("utf-8")
+            except ValueError: return None
+            return bool(want) and want in text
         if name == "repo-exists":
             rc, d = ctx.gh(f"repos/{repo}")
             return True if not rc and isinstance(d, dict) else None if rc and d is not None else False
