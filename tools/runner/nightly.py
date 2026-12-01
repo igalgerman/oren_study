@@ -213,6 +213,7 @@ def command():
             "--tools", "Read,Grep,Glob,Bash", "--allowedTools", *TOOLS]
 
 def ask_claude(prompt):
+    import usage_entities as UE; UE.log_start("retro", MODEL)   # #1482
     try:
         p = RUN(command(), input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S, cwd=str(R.ROOT), creationflags=R.no_window())
     except subprocess.TimeoutExpired: return False, f"timeout after {TIMEOUT_S // 60} min"

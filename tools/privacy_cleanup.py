@@ -1,7 +1,7 @@
 """#787 Privacy step 0: one-time cleanup of the text that is ALREADY public (names in titles/bodies/comments/edit history, play data).
 Two steps, one script:
   python3 tools/privacy_cleanup.py --dry-run                # default: writes NOTHING to GitHub; plan file + counts, asks the owner ONE question (owner_q, gate #787)
-  python3 tools/privacy_cleanup.py --apply [--recreate 12,13]  # real edits, only when `owner_q.py gate #787` is OPEN, else 'waiting for owner'
+  python3 tools/privacy_cleanup.py --apply [--recreate 12,13]  # real edits, only when `owner_q.py gate #787` is OPEN with a real yes (#1381), else 'waiting for owner'
 The plan, its JSON twin and the result live in the private data folder (OREN_HOME, default ~/.oren), never in the repo, never on GitHub.
 Names come from the #783 private names file (scrub.names()); play data is a fixed list of ids (PLAY). All writes go through R.run (#783 scrub, App token).
 Limits: a renamed title stays in the issue timeline ('renamed this from ...'); body edit history has no API (listed as `manual`: GitHub UI, 'Delete revision history');
@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "runner"))
 import runner as R
 import scrub
+import owner_q
 
 ISSUE = 787                      # the gate: owner_q.py gate #787
 SKIP_TITLES = {317}              # #785 owns #317's title; its old versions are handled here
@@ -21,7 +22,7 @@ NEUTRAL = "removed: play data"
 PLAY = {"first_comment": 7237624010, "issues": {670: "all", 734: "all", 205: "comments"}}   # "all" = body + comments, "comments" = comments only
 WRITE_GAP = 1.0                  # at most 1 write per second
 GH = lambda *a: R.run(["gh", *a])
-GATE = lambda: subprocess.run([sys.executable, str(HERE / "runner" / "owner_q.py"), "gate", f"#{ISSUE}"], capture_output=True).returncode == 0
+GATE = lambda: owner_q.yes_gate(ISSUE)         # #1381: a real yes (same rule as move_to_data), not any answer
 def ASK(text): subprocess.run([sys.executable, str(HERE / "runner" / "owner_q.py"), "ask", f"#{ISSUE}", text, "--gates", str(ISSUE)])
 
 def plan_path(): return scrub.HOME / "privacy_cleanup_plan.txt"

@@ -282,6 +282,7 @@ def _tick(d):
     ctx = d.setdefault("_ctx", {})
     thr, idle_s = int(cfg.get("handoff_context_tokens", 150000)), float(cfg.get("handoff_idle_s", 180))
     quiet, every = float(cfg.get("handoff_owner_quiet_min", 20)), float(cfg.get("handoff_every_h", 4))
+    req_min = int(cfg.get("handoff_request_min_tokens", 120000))      # #1482
     req_quiet = float(cfg.get("handoff_request_quiet_min", 2))      # #1087: owner quiet for a usage-alarm refresh
     sf = Path(d["state_file"])
     try: st = json.loads(sf.read_text(encoding="utf-8"))
@@ -309,6 +310,7 @@ def _tick(d):
         tokens = context_tokens(tp); ctx[role] = tokens
         lastr = st.get(role) if isinstance(st.get(role), (int, float)) else None
         pending = (st.get("_req") or {}).get(role, 0) > (lastr or 0)      # #1087: usage alarm asked for it (older than the last refresh = stale)
+        if pending and not (tokens is not None and tokens >= req_min): pending = False      # #1482: a usage alarm never refreshes a session smaller than this (a fresh session costs more than it saves); the request stays and counts once the context has grown
         if role in hard_st and not (bool(tokens) and tokens >= hard_thr > 0): hard_st.pop(role); hard_dirty = True      # #1383: back under the hard size: the episode is over
         if not pending and (tokens is None or tokens < thr): mem.pop(role, None); continue
         g = d["get"](addr) or {}

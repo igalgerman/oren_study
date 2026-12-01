@@ -8,6 +8,8 @@
                                                       REPRO, PREV, RUN_URL); the watchdog on the PC files `Deploy failed` / the tour bug in INFRA
   python3 oren2/ci/deploy_ci.py compare <preview> <live>  #815: the preview of main vs the live site: sentence list, voice-missing, smoke -> one line
   python3 oren2/ci/deploy_ci.py switch                #1 #815: env DEPLOY_ENABLED; not '1' -> output on=false + one summary line 'deploy off in this repo'
+  python3 oren2/ci/deploy_ci.py branchguard           #1377: deploy.sh's first step (env DEPLOY_BRANCH, DEPLOY_ENABLED, PREVIEW): the production branch (main / empty)
+                                                      only with the switch on or in the separate PREVIEW project; pr-<n> branch previews always; exit 1 = stop
   python3 oren2/ci/deploy_ci.py dbguard               #3 #815: deploy.sh's database check; prints '<ok|create|rebind> <id>' or one line (no id) and exit 1
   python3 oren2/ci/deploy_ci.py bind <db id>          #815: deploy.sh's Pages binding PATCH: DB; PREVIEW=1 also its own KV '<project>-saves' as SAVES
                                                       (found by exact title or created, never production's); one line (no id), exit 1 on a failure
@@ -99,6 +101,15 @@ def switch(enabled):
     """#815: the one on/off switch (repo Actions variable DEPLOY_ENABLED). -> (on?, summary line). Off = a green no-op, never a failure."""
     on = (enabled or "").strip() == "1"
     return on, "deploy on in this repo" if on else "deploy off in this repo"
+
+def branch_guard(branch, enabled, preview=False):
+    """#1377: -> (allowed?, one line). A pr-<n> branch deploy (a Pages preview of the same project) never needs the switch, so INFRA keeps
+    testing its open game PRs with the production deploy off. The production branch (main or empty) deploys only with the switch on
+    (DEPLOY_ENABLED=1) or in the separate PREVIEW project (its own project, never production: dbguard/bind refuse that)."""
+    if (branch or "main") != "main": return True, "branch preview"
+    if preview: return True, "separate preview project"
+    on = switch(enabled)[0]
+    return on, "deploy on in this repo" if on else "deploy off in this repo: no production deploy"
 
 def db_decision(found, bound, prod_id="", preview=False, allow_create=False):
     """#815: the save database is never created or rebound by itself. found = id of the database found by name ('' = none), bound = id the Pages
@@ -292,6 +303,9 @@ def main(argv, attempted=attempted_cache):
     if argv == ["switch"]:
         on, line = switch(os.environ.get("DEPLOY_ENABLED", ""))
         _append("GITHUB_OUTPUT", f"on={str(on).lower()}\n"); _append("GITHUB_STEP_SUMMARY", line + "\n"); print(line); return 0
+    if argv == ["branchguard"]:
+        ok, line = branch_guard(os.environ.get("DEPLOY_BRANCH", ""), os.environ.get("DEPLOY_ENABLED", ""), os.environ.get("PREVIEW") == "1"); print(line, file=sys.stderr if ok else sys.stdout)
+        return 0 if ok else 1
     if argv == ["dbguard"]:
         a, i, line = dbguard(os.environ); print(line, file=sys.stderr)
         if a == "stop": return 1
