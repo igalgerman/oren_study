@@ -129,7 +129,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install playwright
+      - name: Install playwright  # game-tree-ok: skipped unless tools/console is there; run.sh itself skips without the game tree
         if: hashFiles('tools/console/tests/run.sh') != ''
         uses: ./.github/actions/playwright
       - name: Console suites

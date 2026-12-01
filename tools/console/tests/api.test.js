@@ -1,5 +1,5 @@
-// #1379 the owner console's routes in the worker bundle, moved here from oren2/tests/worker.test.js: the console lives in INFRA (tools/console/),
-// the game tree has none (its worker answers these routes with 404; oren2/tests/worker.test.js checks that).
+// #1379 the owner console's routes in the worker bundle, moved here from the game's worker test: the console lives in INFRA (tools/console/),
+// the game tree has none (its worker answers these routes with 404; the game's worker test checks that).
 // /api/console (#869), the /console page (#873), /mcp + OAuth and the card (#885), to-dos (#895), pending answers (#971), messages (#887),
 // topics (#949) and the GitHub webhook (#1110); fake D1 = node:sqlite. Run: tools/console/tests/run.sh (or `node api.test.js` after it built the worker).
 const L = require('./lib');

@@ -4,7 +4,7 @@ import os, re, sqlite3, subprocess, sys, tempfile
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CON = ROOT / "tools" / "console"
-GAME = ROOT / "oren2"
+GAME = ROOT / "oren2"  # game-tree-ok: only asserts the console is NOT in the game folder (a missing folder passes)
 
 # 1. the console source (page, api, github hook, its migrations) is under tools/console/
 PARTS = ["console_part.js", "console_page.html", "ghhook_part.js"]
