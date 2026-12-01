@@ -8335,7 +8335,7 @@ function spell(back,L0){const L=L0||level('spell',3);const pool=shuffle(WD.filte
     function wrong(b){err++;miss++;sfx.no();if(b){b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');
         if(k===need.length-1&&FINAL[need[k]]===b.dataset.c)fb.innerHTML=`בְּסוֹף מִלָּה כּוֹתְבִים <b>${need[k]}</b> (אוֹת סוֹפִית)`;}
       if(miss>=2){if(HB&&!HB.step)HB.offer();else{const t=nextT();if(t)t.classList.add('show');}}}
-    /* #54 one help button: tap 1 = the next letter glows, tap 2 = the whole word letter by letter (a mistake, no gems) */
+    /* #1561 the help ladder: 1-2 the generic hints, 3 the next letter glows, 4 the whole word letter by letter (a mistake, no gems) */
     if(window.HELP&&HELP.button){HB=HELP.button(s,{before:fb,get ans(){const t=nextT();return t?[...row.children].indexOf(t):-1;},
       topic:'read',exHead:HELP.BT.clue,example:()=>{const t=nextT();if(!t)return '';t.classList.add('show');return `${SPH.next}: <b>${need[k]}</b>`;},
       answer:()=>{if(k<need.length){err++;while(k<need.length){const t=nextT();if(t){t.disabled=true;t.classList.add('ok');}k++;}fb.textContent='';complete(0);}
@@ -9472,7 +9472,7 @@ function wp(back){const L=level('word');T.quiz({id:'rb2-wp-'+L,title:'אֵיזו
   for(const x of shuffle(withPic)){if(ds.length>=3)break;if(x!==w&&x.pic!==w.pic&&!R.near(x,w)&&!ds.some(d=>R.near(d,x)))ds.push(x);}const opts=shuffle([w,...ds]);
   return {pr:`<div class="bigw">${w.w}</div><div class="qq">${UI.wp}</div>`,opts:opts.map(x=>pic(x.pic)),ans:opts.indexOf(w),cls:'picb',reveal:()=>say(w.w),key:w.w,bank:'rb-word'};})});}
 /* tap tiles in order (syllables, letters or words); calls done(errors, gems). o.unit = 'syl'|'let'|'word', o.whole = the word/sentence.
-   #54 one help button: tap 1 = the next tile glows, tap 2 = the whole answer with a short explanation (counts as a mistake, no gems). */
+   #1561 the help ladder: 1-2 the generic hints, 3 the next tile glows, 4 the whole answer with a short explanation (counts as a mistake, no gems). */
 /* G4: o.tip = one short instruction line at the top of the card, spoken with the word (no 🔊 of its own); G3: letter tiles in balanced rows (4 = 2x2, 7 = 4+3) */
 function tiles(s,o,done){let k=0,err=0,miss=0,HB=null;s.innerHTML='';if(o.tip)O.sayNow=T.spk(o.tip)+'. '+(O.sayNow||'');const card=h('div','prq tqc',`${o.tip?`<div class="qq tqi">${o.tip}</div>`:''}${o.head||''}<div class="slots">${o.need.map(()=>'<span class="slot2"></span>').join('')}</div>`);
   if(o.play){const pb=h('button','hintbtn',ICON.say+'<span>הַשְׁמַע</span>');pb.onclick=o.play;card.appendChild(pb);}s.appendChild(card);
@@ -9543,7 +9543,7 @@ function mix(back){const L=level('mix');const plan=mixPlan(L);let i=0,err=0,gems
       ops.forEach(c=>{const b=h('button','chb tx big2',c);b.onclick=()=>{if(b.disabled||lock)return;
         if(c===it.ans){b.classList.add('ok');sfx.ok(1);const g=tries||(HB&&HB.step)?1:2;O.addGems(g,b);O.floatText(b,'+'+g);win(g);}
         else{tries++;b.classList.add('bad');b.disabled=true;sfx.no();if(R.FINAL[it.ans]===c)fb.innerHTML=`${UI.finHint}: <b>${it.ans}</b>`;if(tries>=2&&HB)HB.offer();}};row.appendChild(b);});
-      /* #54 one help button: tap 1 = two options go away, tap 2 = the letter and the whole word */
+      /* #1561 the help ladder: 1 the generic hint, 2 one option goes away, 3 the generic similar one, 4 the letter and the whole word */
       s.appendChild(row);s.appendChild(fb);
       if(window.HELP&&HELP.mc)HB=HELP.mc(s,{topic:'read',row,ans:ops.indexOf(it.ans),before:fb,explain:`<span class="bigw">${it.w}</span>`+(R.FINAL[it.ans]?`<div>${UI.finHint}</div>`:''),reveal:()=>{if(lock)return;tries++;win(0);}});
       window.__rb2={miss:it,row};}};
@@ -9713,7 +9713,7 @@ const KIND={
     wrap.appendChild(card);O.sayNow=q.say||T.plainHe(q.pr);if(T.rdQ&&!q.play)T.rdQ(q,card);
     const row=h('div','chs'+(q.opts.length===4?' g4':''));q.opts.forEach((op,k)=>{const b=h('button','chb tx '+(q.cls||''),op);b.onclick=()=>pickA(k,b);row.appendChild(b);});wrap.appendChild(row);
     if(q.play&&q.auto)O.later(D(400),()=>{if(card.isConnected)q.play();},'word');
-    /* #54 one help button: tap 1 = a clue (or two options go away), tap 2 = the answer with a short explanation; the question ends there */
+    /* #1561 the help ladder: 1 a clue, 2 one option goes away, 3 a similar one, 4 the answer with a short explanation; the question ends there */
     const HB=window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,clue:q.clue,explain:q.explain,reveal:()=>{if(lock)return;lock=true;if(q.after)q.after();done(2,false,null);}}):null;
     function pickA(k,b){if(lock||b.disabled)return;
       if(k===q.ans){if(T.rdA&&!q.play)T.rdA(q,tries,b);lock=true;b.classList.add('ok');sfx.ok(tries);if(q.after)q.after();done(tries,!tries&&!(HB&&HB.step),b);return;}
@@ -9727,7 +9727,7 @@ const KIND={
       tries++;flash(k,'bad');if(tries>=2)end();});
     const end=()=>{lock=true;const c=kb.children[kb.idx(target)];c.classList.add('show');setTimeout(()=>play(target),D(500));if(HB)HB.answer();done(2,false,null);};
     wrap.appendChild(kb);keyMap(kb);
-    /* #54 one help button: tap 1 = the note's name, tap 2 = its key glows, counted up from דּוֹ */
+    /* #1561 the help ladder: 1-2 the generic hints, 3 the note's name, 4 its key glows, counted up from דּוֹ */
     if(window.HELP&&HELP.button)HB=HELP.button(wrap,{topic:'know',exHead:HELP.BT.clue,get ans(){return kb.idx(target);},example:()=>`${HM.note} <b>${nameOf(q.i)}</b>. ${HM.find}`,
       answer:()=>{if(!lock)end();return `<div>${HELP.BT.ans}: <b class="hq-a">${nameOf(q.i)}</b></div><div class="hq-x">${countUp(q.i)}</div>`;}});
     return {ans:()=>kb.idx(target),solve:()=>kb.children[kb.idx(target)].click()};},
@@ -9746,9 +9746,9 @@ const KIND={
         if(pos>=notes.length){lock=true;draw();sfx.ok(2);tune();done(err,!err&&!(HB&&HB.step),k);return;}draw();return;}
       err++;miss++;flash(k,'bad');if(miss>=2){if(HB&&!HB.step)HB.offer();else kb.children[kb.idx(t)].classList.add('show');}});
     wrap.appendChild(kb);keyMap(kb);
-    /* #54 one help button: tap 1 = the next key glows, tap 2 = the whole tune plays by itself with the note names */
+    /* #1561 the help ladder: 1 look at the blue (current) note, 2 the generic narrow-down, 3 the next key glows with its name, 4 the whole tune plays by itself with the note names */
     if(window.HELP&&HELP.button)HB=HELP.button(wrap,{get ans(){return pos<notes.length?kb.idx(midiOf(notes[pos].i)):-1;},
-      topic:'know',exHead:HELP.BT.clue,example:()=>{if(pos>=notes.length)return '';kb.children[kb.idx(midiOf(notes[pos].i))].classList.add('show');return `${HM.next} <b>${nameOf(notes[pos].i)}</b>`;},
+      topic:'know',clue:()=>HM.mel,exHead:HELP.BT.clue,example:()=>{if(pos>=notes.length)return '';kb.children[kb.idx(midiOf(notes[pos].i))].classList.add('show');return `${HM.next} <b>${nameOf(notes[pos].i)}</b>`;},
       answer:()=>{if(!lock){lock=true;pos=notes.length;draw();kb.children[kb.idx(midiOf(notes[notes.length-1].i))].classList.add('show');tune();done(Math.max(err,2),false,null);}
         return `<div class="hq-x">${HM.tune} <b class="hq-a">${notes.map(n=>nameOf(n.i)).join(' ')}</b></div>`;}});
     return {ans:()=>pos<notes.length?kb.idx(midiOf(notes[pos].i)):undefined,solve:()=>{while(!lock)kb.children[kb.idx(midiOf(notes[pos].i))].click();}};},
@@ -9823,7 +9823,7 @@ const KIND={
 function keyMap(kb){const ws=[...kb.querySelectorAll('.mw')];T.setKey(e=>{const k='ASDFGHJK'.indexOf((e.code||'').replace('Key',''));if(k>=0&&ws[k]&&!e.repeat){e.preventDefault();ws[k].click();}});}
 
 /* #54 the help button texts (kid-facing) */
-const HM={note:'הַתָּו הוּא',find:'חַפֵּשׂ אוֹתוֹ בַּפְּסַנְתֵּר.',next:'הַתָּו הַבָּא:',tune:'כָּךְ מְנַגְּנִים:',up:'סוֹפְרִים מִדּוֹ לְמַעְלָה:',down:'סוֹפְרִים מִדּוֹ לְמַטָּה:',
+const HM={mel:'אֵיזֶה תָּו בָּא עַכְשָׁיו? הִסְתַּכֵּל עַל הַתָּו הַכָּחֹל.',note:'הַתָּו הוּא',find:'חַפֵּשׂ אוֹתוֹ בַּפְּסַנְתֵּר.',next:'הַתָּו הַבָּא:',tune:'כָּךְ מְנַגְּנִים:',up:'סוֹפְרִים מִדּוֹ לְמַעְלָה:',down:'סוֹפְרִים מִדּוֹ לְמַטָּה:',
   hi:'הַצְּלִיל הַשֵּׁנִי גָּבוֹהַּ יוֹתֵר, כְּמוֹ לַעֲלוֹת בְּמַדְרֵגוֹת.',lo:'הַצְּלִיל הַשֵּׁנִי נָמוּךְ יוֹתֵר, כְּמוֹ לָרֶדֶת בְּמַדְרֵגוֹת.',
   hlClue:'הַקְשֵׁב שׁוּב: הַצְּלִיל הַשֵּׁנִי עוֹלֶה אוֹ יוֹרֵד?',same:'שְׁנֵי הַצְּלִילִים שָׁוִים בְּדִיּוּק.',diff:'הַצְּלִיל הַשֵּׁנִי שׁוֹנֶה מֵהָרִאשׁוֹן.',
   sameClue:'הַקְשֵׁב שׁוּב: הַאִם שְׁנֵי הַצְּלִילִים שָׁוִים?',whClue:'הַקְשֵׁב שׁוּב: כַּמָּה רָחוֹק הוּא מִדּוֹ?',
@@ -10037,7 +10037,7 @@ function lesson(id,title,tasks,back,opts={}){let i=0,err=0,gems=0;O.setScreen('s
 const prompt=(wrap,html,sub)=>{const c=h('div','prq tqc czq',`<div class="qq">${html}</div>${sub?`<div class="czsub">${sub}</div>`:''}`);wrap.appendChild(c);say(html+(sub?' '+sub:''));return c;};
 const note=(wrap)=>{const n=h('div','lcap czmsg','');wrap.appendChild(n);return n;};
 /* multiple choice (same look as the game's quizzes; .chs children so the shared test loop can answer) */
-/* #54 hp = {clue, explain} for the one help button: tap 1 = clue (or wrong options go away), tap 2 = the answer; after(card,quiet) */
+/* #54 hp = {clue, explain} for the one help button (#1561 ladder: 1 clue, 2 one wrong option goes away, 3 a similar one, 4 the answer); after(card,quiet) */
 function choiceTask(pr,opts,ans,after,hp={}){return (wrap,done)=>{let tries=0,lock=false;const card=h('div','prq tqc',pr);wrap.appendChild(card);say(T.plainHe(pr));if(T.rdQ)T.rdQ({pr},card);
   const row=h('div','chs');opts.forEach((op,k)=>{const b=h('button','chb tx',op);b.onclick=()=>{if(lock||b.disabled)return;
     if(k===ans){lock=true;b.classList.add('ok');sfx.ok(tries);if(after)after(card);done(Math.max(tries,HB&&HB.step?1:0),b);return;}
@@ -10046,7 +10046,7 @@ function choiceTask(pr,opts,ans,after,hp={}){return (wrap,done)=>{let tries=0,lo
   const HB=window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans,clue:hp.clue,explain:hp.explain,reveal:()=>{if(lock)return;lock=true;if(after)after(card,true);done(2,null);}}):null;
   return {ans:()=>ans,solve:()=>row.children[ans].click()};};}
 
-/* #54 the one help button on a board: clue() marks the piece and returns the text, answer() shows the move and ends the task */
+/* #1561 the help ladder on a board: 1-2 the generic hints, 3 o.clue() marks the piece and returns the text, 4 answer() shows the move and ends the task */
 const boardHelp=(wrap,o)=>{const a=window.HELP&&HELP.button?HELP.button(wrap,{topic:'know',exHead:HELP.BT.clue,example:o.clue,answer:o.answer}):null;if(a)a.wrong=o.wrong;return a;};
 /* after a wrong try: the 2nd one offers the help by itself, the last one shows the answer */
 const helpAfter=(hb,errs,max,end)=>{if(errs>=max){if(hb&&hb.el.isConnected)hb.answer();else end();}else if(errs===2&&hb)hb.offer();};
@@ -13426,9 +13426,10 @@ function later(){if(!S||!S.d||!S.ex)return false;try{recordStuck(S);}catch(e){re
 function stop(keepPend){if(S){clearTimeout(S.idleT);clearTimeout(S.exT);hidePanel();if(ovOwn&&!ov().querySelector('.hlp-tb'))closeOv();}S=null;if(!keepPend)pend=null;}
 
 /* ---------- #54 the help button: ONE big button on every question.
-   tap 1 = a small clue, tap 2 = the answer with a short explanation. After 2 wrong answers the host calls offer() (clue by itself)
-   or answer() (when its question ends there). button(host,o): o = {clue()→html|'' , answer()→html, before, skip() (#616: to the next question; none = the skip ends the activity), first() (the activity's first question)}; mc(host,o) for choice rows:
-   o = {row, ans, clue (text), explain (html), reveal()} — clue without text: wrong options go away until two are left. ---------- */
+   #1561 four taps: 1 a thinking hint (clue), 2 narrow it down (narrow), 3 a similar one solved together (example, header exHead), 4 the answer with a short explanation.
+   After 2 wrong answers the host calls offer() (step 1 by itself) or answer() (when its question ends there). button(host,o): o = {topic ('math'|'read'|'know': the generic steps),
+   clue()/narrow()/example()→html|'' , ansText() (a step holding it is swapped for the generic one), exHead, answer()→html, before, skip() (#616: to the next question; none = the skip ends the activity), first() (the activity's first question)};
+   mc(host,o) for choice rows: o = {row, ans, clue (text), example, explain (html), reveal()} — step 2 fades one wrong option. ---------- */
 const BT={lbl:'עֶזְרָה',clue:'רֶמֶז',offer:'צָרִיךְ עֶזְרָה? הִנֵּה רֶמֶז',elim:'הוֹרַדְתִּי תְּשׁוּבָה אַחַת שֶׁלֹּא מַתְאִימָה.',again:'הַקְשֵׁב שׁוּב לַשְּׁאֵלָה וְחַשֵּׁב.',ans:'הַתְּשׁוּבָה הִיא',here:'הִנֵּה הַתְּשׁוּבָה',
   narrow:'מְצַמְצְמִים',same:'נִפְתֹּר יַחַד שְׁאֵלָה דּוֹמָה',try:'וְעַכְשָׁיו נַסֵּה אַתָּה שׁוּב!'};
 /* #1561 the ladder: 1 a thinking hint → 2 narrow it down → 3 a similar one solved together → 4 the answer (never before step 4).
@@ -13436,7 +13437,7 @@ const BT={lbl:'עֶזְרָה',clue:'רֶמֶז',offer:'צָרִיךְ עֶזְ�
 const GEN={
   math:{think:'כַּמָּה יֵשׁ בְּכָל חֵלֶק? מָה הַשְּׁאֵלָה שׁוֹאֶלֶת?',narrow:'צַיֵּר אֶת הַשְּׁאֵלָה אוֹ סְפֹר עַל הָאֶצְבָּעוֹת, צַעַד אַחַר צַעַד.',same:'פּוֹתְרִים יַחַד תַּרְגִּיל דּוֹמֶה: מְצַיְּרִים אוֹתוֹ, סוֹפְרִים לְאַט, וְרוֹאִים מָה יָצָא.'},
   read:{think:'מָה הַצְּלִיל הָרִאשׁוֹן שֶׁאַתָּה שׁוֹמֵעַ?',narrow:'אֱמֹר אֶת הַמִּלָּה לְאַט, צְלִיל אַחַר צְלִיל, וְהַקְשֵׁב לְכָל צְלִיל.',same:'קוֹרְאִים יַחַד מִלָּה דּוֹמָה: צְלִיל אַחַר צְלִיל, וְאָז מְחַבְּרִים אֶת כֻּלָּם.'},
-  know:{think:'מָה אַתָּה כְּבָר יוֹדֵעַ עַל זֶה? קְרָא שׁוּב אֶת הַשְּׁאֵלָה לְאַט.',narrow:'נַסֵּה לְהִזָּכֵר בִּתְמוּנָה שֶׁרָאִיתָ, וְחַשֵּׁב מָה מַתְאִים.',same:'חוֹשְׁבִים יַחַד עַל שְׁאֵלָה דּוֹמָה: מָה אֲנִי יוֹדֵעַ? מָה מַתְאִים לַתְּמוּנָה?'}};
+  know:{think:'מָה אַתָּה כְּבָר יוֹדֵעַ עַל זֶה? קְרָא שׁוּב אֶת הַשְּׁאֵלָה לְאַט.',narrow:'נַסֵּה לְהִזָּכֵר בִּתְמוּנָה שֶׁרָאִיתָ, וְחַשֵּׁב מָה מַתְאִים.',same:'חוֹשְׁבִים יַחַד עַל שְׁאֵלָה דּוֹמָה: מָה אֲנִי יוֹדֵעַ? מָה הֲכִי מַתְאִים?'}};
 const gen=(o,k)=>(GEN[o&&o.topic]||GEN.know)[k];
 const escRe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 /* does this help html show the correct answer text? (whole token, no nikud) */
@@ -13470,7 +13471,7 @@ function mc(host,o){o=o||{};const rowOf=()=>typeof o.row==='function'?o.row():o.
       const x=typeof o.explain==='function'?o.explain():o.explain;const pic=!/[\p{L}\d]/u.test(strip(lbl).replace(EMO,''));/* #622 a picture answer: 'here is the answer' + the lit picture */
       return `<div>${pic?BT.here:BT.ans}: <b class="hq-a">${lbl}</b></div>${x?`<div class="hq-x">${x}</div>`:''}`;}});}
 /* packs (loaded before this file) put their fixed help texts in window.HELP_TEXTS, so pregen has them */
-const allTexts=()=>Object.values(BT).concat([BT.clue+': '+BT.elim,BT.clue+': '+BT.again,BT.offer+': '+BT.elim,BT.offer+': '+BT.again],...Object.values(GEN).map(g=>[BT.clue+': '+g.think,BT.offer+': '+g.think,BT.narrow+': '+g.narrow,BT.same+': '+g.same]),[...new Set(window.HELP_TEXTS||[])]);
+const allTexts=()=>Object.values(BT).concat([BT.clue+': '+BT.elim,BT.clue+': '+BT.again,BT.offer+': '+BT.elim,BT.offer+': '+BT.again],...Object.values(GEN).map(g=>[BT.clue+': '+g.think,BT.offer+': '+g.think,BT.narrow+': '+g.narrow,BT.same+': '+g.same,BT.same+': '+g.same+' '+BT.try]),[BT.narrow+': '+BT.elim],[...new Set(window.HELP_TEXTS||[])]);
 
 const HELP=window.HELP={leaks,GEN,register,classify,start,wrong,right,stop,later,due,stuckList,parentHTML,cfg,button,mc,allTexts,BT,
   explain:(q,ctx)=>{const d=q&&q.type&&REG[q.type]?q:classify(q,ctx);if(!d)return null;const ex=REG[d.type];return {d,ex,topic:ex.topic(d,ctx),tip:ex.tip&&ex.tip(d),hint:ex.hint(d,ctx),visual:ex.visual&&ex.visual(d,ctx),

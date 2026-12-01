@@ -241,9 +241,14 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
     await p.evaluate(lv => { document.querySelector('#ov').hidden = true; window.MUSIC2.setLevel('mel', lv); window.TAL.ACT['mus2-melody'].run(() => {}); }, lv); await L.sleep(150);
     if (lv === 1 || lv === 3 || lv === 4) await shot('melody-' + lv);
     if (lv === 1) {
-      // wrong key twice -> the right key glows
-      await p.evaluate(() => { const q = window.__quiz; const kb = q.wrap.querySelector('.mkb'); const k = [...kb.children].findIndex((x, j) => j !== q.ans && x.classList.contains('mw')); kb.children[k].click(); kb.children[k].click(); });
-      ok('melody: two misses -> the right key glows', await p.evaluate(() => { const q = window.__quiz; return q.wrap.querySelector('.mkb').children[q.ans].classList.contains('show'); }));
+      // #1561 wrong key twice -> the help offers its first step (the melody's own hint, in the friend's bubble); two more misses -> the right key glows
+      const miss2 = () => p.evaluate(() => { const q = window.__quiz; const kb = q.wrap.querySelector('.mkb'); const k = [...kb.children].findIndex((x, j) => j !== q.ans && x.classList.contains('mw')); kb.children[k].click(); kb.children[k].click(); });
+      await p.evaluate(() => { if (window.FRIEND) window.FRIEND.hinted = ''; }); await miss2();
+      const off = await p.evaluate(() => { const q = window.__quiz, w = q.wrap.querySelector('.helpq'), h = w && w._help, F = window.FRIEND;
+        return { step: h ? h.step : -1, hint: F && F.hinted ? F.hinted.replace(/<[^>]+>/g, '') : '', glow: q.wrap.querySelector('.mkb').children[q.ans].classList.contains('show') }; });
+      ok('melody: two misses -> help step 1 offered (the melody\'s own hint in the friend\'s bubble), the key does not glow yet', off.step === 1 && off.hint.includes('הַתָּו הַכָּחֹל') && !off.glow, JSON.stringify(off));
+      await miss2();
+      ok('melody: two more misses -> the right key glows', await p.evaluate(() => { const q = window.__quiz; return q.wrap.querySelector('.mkb').children[q.ans].classList.contains('show'); }));
     }
     ok(`melody level ${lv} plays through`, await playThrough('mel', 'mus2-melody', () => { const q = window.__quiz; if (!q || !q.wrap.isConnected || q.ans == null) return; q.wrap.querySelector('.mkb').children[q.ans].click(); }));
     if (lv === 3) await shot('melody-result');

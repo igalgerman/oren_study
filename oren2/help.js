@@ -503,9 +503,10 @@ function later(){if(!S||!S.d||!S.ex)return false;try{recordStuck(S);}catch(e){re
 function stop(keepPend){if(S){clearTimeout(S.idleT);clearTimeout(S.exT);hidePanel();if(ovOwn&&!ov().querySelector('.hlp-tb'))closeOv();}S=null;if(!keepPend)pend=null;}
 
 /* ---------- #54 the help button: ONE big button on every question.
-   tap 1 = a small clue, tap 2 = the answer with a short explanation. After 2 wrong answers the host calls offer() (clue by itself)
-   or answer() (when its question ends there). button(host,o): o = {clue()→html|'' , answer()→html, before, skip() (#616: to the next question; none = the skip ends the activity), first() (the activity's first question)}; mc(host,o) for choice rows:
-   o = {row, ans, clue (text), explain (html), reveal()} — clue without text: wrong options go away until two are left. ---------- */
+   #1561 four taps: 1 a thinking hint (clue), 2 narrow it down (narrow), 3 a similar one solved together (example, header exHead), 4 the answer with a short explanation.
+   After 2 wrong answers the host calls offer() (step 1 by itself) or answer() (when its question ends there). button(host,o): o = {topic ('math'|'read'|'know': the generic steps),
+   clue()/narrow()/example()→html|'' , ansText() (a step holding it is swapped for the generic one), exHead, answer()→html, before, skip() (#616: to the next question; none = the skip ends the activity), first() (the activity's first question)};
+   mc(host,o) for choice rows: o = {row, ans, clue (text), example, explain (html), reveal()} — step 2 fades one wrong option. ---------- */
 const BT={lbl:'עֶזְרָה',clue:'רֶמֶז',offer:'צָרִיךְ עֶזְרָה? הִנֵּה רֶמֶז',elim:'הוֹרַדְתִּי תְּשׁוּבָה אַחַת שֶׁלֹּא מַתְאִימָה.',again:'הַקְשֵׁב שׁוּב לַשְּׁאֵלָה וְחַשֵּׁב.',ans:'הַתְּשׁוּבָה הִיא',here:'הִנֵּה הַתְּשׁוּבָה',
   narrow:'מְצַמְצְמִים',same:'נִפְתֹּר יַחַד שְׁאֵלָה דּוֹמָה',try:'וְעַכְשָׁיו נַסֵּה אַתָּה שׁוּב!'};
 /* #1561 the ladder: 1 a thinking hint → 2 narrow it down → 3 a similar one solved together → 4 the answer (never before step 4).
@@ -513,7 +514,7 @@ const BT={lbl:'עֶזְרָה',clue:'רֶמֶז',offer:'צָרִיךְ עֶזְ�
 const GEN={
   math:{think:'כַּמָּה יֵשׁ בְּכָל חֵלֶק? מָה הַשְּׁאֵלָה שׁוֹאֶלֶת?',narrow:'צַיֵּר אֶת הַשְּׁאֵלָה אוֹ סְפֹר עַל הָאֶצְבָּעוֹת, צַעַד אַחַר צַעַד.',same:'פּוֹתְרִים יַחַד תַּרְגִּיל דּוֹמֶה: מְצַיְּרִים אוֹתוֹ, סוֹפְרִים לְאַט, וְרוֹאִים מָה יָצָא.'},
   read:{think:'מָה הַצְּלִיל הָרִאשׁוֹן שֶׁאַתָּה שׁוֹמֵעַ?',narrow:'אֱמֹר אֶת הַמִּלָּה לְאַט, צְלִיל אַחַר צְלִיל, וְהַקְשֵׁב לְכָל צְלִיל.',same:'קוֹרְאִים יַחַד מִלָּה דּוֹמָה: צְלִיל אַחַר צְלִיל, וְאָז מְחַבְּרִים אֶת כֻּלָּם.'},
-  know:{think:'מָה אַתָּה כְּבָר יוֹדֵעַ עַל זֶה? קְרָא שׁוּב אֶת הַשְּׁאֵלָה לְאַט.',narrow:'נַסֵּה לְהִזָּכֵר בִּתְמוּנָה שֶׁרָאִיתָ, וְחַשֵּׁב מָה מַתְאִים.',same:'חוֹשְׁבִים יַחַד עַל שְׁאֵלָה דּוֹמָה: מָה אֲנִי יוֹדֵעַ? מָה מַתְאִים לַתְּמוּנָה?'}};
+  know:{think:'מָה אַתָּה כְּבָר יוֹדֵעַ עַל זֶה? קְרָא שׁוּב אֶת הַשְּׁאֵלָה לְאַט.',narrow:'נַסֵּה לְהִזָּכֵר בִּתְמוּנָה שֶׁרָאִיתָ, וְחַשֵּׁב מָה מַתְאִים.',same:'חוֹשְׁבִים יַחַד עַל שְׁאֵלָה דּוֹמָה: מָה אֲנִי יוֹדֵעַ? מָה הֲכִי מַתְאִים?'}};
 const gen=(o,k)=>(GEN[o&&o.topic]||GEN.know)[k];
 const escRe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 /* does this help html show the correct answer text? (whole token, no nikud) */
@@ -547,7 +548,7 @@ function mc(host,o){o=o||{};const rowOf=()=>typeof o.row==='function'?o.row():o.
       const x=typeof o.explain==='function'?o.explain():o.explain;const pic=!/[\p{L}\d]/u.test(strip(lbl).replace(EMO,''));/* #622 a picture answer: 'here is the answer' + the lit picture */
       return `<div>${pic?BT.here:BT.ans}: <b class="hq-a">${lbl}</b></div>${x?`<div class="hq-x">${x}</div>`:''}`;}});}
 /* packs (loaded before this file) put their fixed help texts in window.HELP_TEXTS, so pregen has them */
-const allTexts=()=>Object.values(BT).concat([BT.clue+': '+BT.elim,BT.clue+': '+BT.again,BT.offer+': '+BT.elim,BT.offer+': '+BT.again],...Object.values(GEN).map(g=>[BT.clue+': '+g.think,BT.offer+': '+g.think,BT.narrow+': '+g.narrow,BT.same+': '+g.same]),[...new Set(window.HELP_TEXTS||[])]);
+const allTexts=()=>Object.values(BT).concat([BT.clue+': '+BT.elim,BT.clue+': '+BT.again,BT.offer+': '+BT.elim,BT.offer+': '+BT.again],...Object.values(GEN).map(g=>[BT.clue+': '+g.think,BT.offer+': '+g.think,BT.narrow+': '+g.narrow,BT.same+': '+g.same,BT.same+': '+g.same+' '+BT.try]),[BT.narrow+': '+BT.elim],[...new Set(window.HELP_TEXTS||[])]);
 
 const HELP=window.HELP={leaks,GEN,register,classify,start,wrong,right,stop,later,due,stuckList,parentHTML,cfg,button,mc,allTexts,BT,
   explain:(q,ctx)=>{const d=q&&q.type&&REG[q.type]?q:classify(q,ctx);if(!d)return null;const ex=REG[d.type];return {d,ex,topic:ex.topic(d,ctx),tip:ex.tip&&ex.tip(d),hint:ex.hint(d,ctx),visual:ex.visual&&ex.visual(d,ctx),

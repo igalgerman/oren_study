@@ -980,7 +980,7 @@ function wp(back){const L=level('word');T.quiz({id:'rb2-wp-'+L,title:'אֵיזו
   for(const x of shuffle(withPic)){if(ds.length>=3)break;if(x!==w&&x.pic!==w.pic&&!R.near(x,w)&&!ds.some(d=>R.near(d,x)))ds.push(x);}const opts=shuffle([w,...ds]);
   return {pr:`<div class="bigw">${w.w}</div><div class="qq">${UI.wp}</div>`,opts:opts.map(x=>pic(x.pic)),ans:opts.indexOf(w),cls:'picb',reveal:()=>say(w.w),key:w.w,bank:'rb-word'};})});}
 /* tap tiles in order (syllables, letters or words); calls done(errors, gems). o.unit = 'syl'|'let'|'word', o.whole = the word/sentence.
-   #54 one help button: tap 1 = the next tile glows, tap 2 = the whole answer with a short explanation (counts as a mistake, no gems). */
+   #1561 the help ladder: 1-2 the generic hints, 3 the next tile glows, 4 the whole answer with a short explanation (counts as a mistake, no gems). */
 /* G4: o.tip = one short instruction line at the top of the card, spoken with the word (no 🔊 of its own); G3: letter tiles in balanced rows (4 = 2x2, 7 = 4+3) */
 function tiles(s,o,done){let k=0,err=0,miss=0,HB=null;s.innerHTML='';if(o.tip)O.sayNow=T.spk(o.tip)+'. '+(O.sayNow||'');const card=h('div','prq tqc',`${o.tip?`<div class="qq tqi">${o.tip}</div>`:''}${o.head||''}<div class="slots">${o.need.map(()=>'<span class="slot2"></span>').join('')}</div>`);
   if(o.play){const pb=h('button','hintbtn',ICON.say+'<span>הַשְׁמַע</span>');pb.onclick=o.play;card.appendChild(pb);}s.appendChild(card);
@@ -1051,7 +1051,7 @@ function mix(back){const L=level('mix');const plan=mixPlan(L);let i=0,err=0,gems
       ops.forEach(c=>{const b=h('button','chb tx big2',c);b.onclick=()=>{if(b.disabled||lock)return;
         if(c===it.ans){b.classList.add('ok');sfx.ok(1);const g=tries||(HB&&HB.step)?1:2;O.addGems(g,b);O.floatText(b,'+'+g);win(g);}
         else{tries++;b.classList.add('bad');b.disabled=true;sfx.no();if(R.FINAL[it.ans]===c)fb.innerHTML=`${UI.finHint}: <b>${it.ans}</b>`;if(tries>=2&&HB)HB.offer();}};row.appendChild(b);});
-      /* #54 one help button: tap 1 = two options go away, tap 2 = the letter and the whole word */
+      /* #1561 the help ladder: 1 the generic hint, 2 one option goes away, 3 the generic similar one, 4 the letter and the whole word */
       s.appendChild(row);s.appendChild(fb);
       if(window.HELP&&HELP.mc)HB=HELP.mc(s,{topic:'read',row,ans:ops.indexOf(it.ans),before:fb,explain:`<span class="bigw">${it.w}</span>`+(R.FINAL[it.ans]?`<div>${UI.finHint}</div>`:''),reveal:()=>{if(lock)return;tries++;win(0);}});
       window.__rb2={miss:it,row};}};
