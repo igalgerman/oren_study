@@ -73,3 +73,6 @@
 ## 2026-12-01 17:38
 - Restarted from the 17:37 handoff. Cron re-created: e8162c6f, 2 Dec 00:13 (#1335 check; replaces 405e2870).
 - Batch check: nothing groupable (only 1564, 1542, 247 unblocked, different areas). Owner asked about PR 1536 again (1 of 7).
+
+## 2026-12-01 19:05
+- Owner question 7 (edit history holds the name) now also covers #1564 (inbox cleaned live text). #1563 merged; deploy/LIVE not checked. #1562 waits T2 tester; #1552 new head 55d81e1f (check card/review before asking). Question 1 (PR 1536) still unanswered.
