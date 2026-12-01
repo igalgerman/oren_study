@@ -72,6 +72,7 @@ For each sentence the queue picks ONE voice, in this order:
 | `help.js` | 43, 414, 433, 457, 458, 469, 474, 477, 510 |
 | `jump.js` | the rule line and fall / gold lines (#669) |
 | `invent.js` | the rule line, the one-more-part line and each part's silly word (#1020) |
+| `trip.js` | each weekly place's intro line, its 3 facts, and its 3 game questions with their answers (#1021) |
 | `learn.js` | 472, 541 |
 | `lessoncard.js` | 29, 33 |
 | `music2.js` | 109, 120, 138, 156 |
