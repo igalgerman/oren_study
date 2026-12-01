@@ -94,7 +94,7 @@ def key_mark(env=None):
     except OSError: return ""
 
 ALERT = ("API credit review lane: the API key is expired, revoked or invalid. Reviews run on the plan meanwhile. "
-         "Renew it in the Anthropic console and save it in the key file ({path}); the lane starts again by itself. "
+         "Renew it in the Anthropic console and save it in the key file ({path}) AND change key_expires in config.toml to the new date (a new key file alone does not restart the lane while the old date is past). "
          "(מפתח ה-API של סבב הביקורת פג, בוטל או לא תקין. הביקורות רצות על התוכנית. צריך לחדש את המפתח ולשמור אותו בקובץ.)")
 
 def ledger(row, runs=None):
