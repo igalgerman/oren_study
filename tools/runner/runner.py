@@ -700,7 +700,7 @@ def total_lanes():
         gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
         stop = gv["stop"] and not (gv.get("reset") and gv["reset"] <= time.time())   # #269: a stop from before the 5h reset is over
         if time.time() - gv["at"] < 15 * 60: return LOCAL_LANES + (0 if stop else int(gv["lanes"]))
-        if night_zero_held(gv, time.time()): return LOCAL_LANES      # #1491: a stale file whose last value was a night 0 is still 0, not the floor
+        if night_zero_held(gv, time.time()): return LOCAL_LANES      # #1491: alarm text '(N lanes)' only: a stale night 0 is still 0, not the floor (the lane gate is governor_now)
     except Exception: pass
     return LOCAL_LANES + (GOV_FIX_FLOOR() if GOV["fix_inputs"] else REMOTE_LANES)
 
@@ -1103,9 +1103,7 @@ def governor_now(now=None):
             return {"lanes": int(gv["lanes"]), "stop": bool(gv["stop"] and (gv.get("hard") or not (gv.get("reset") and gv["reset"] <= now))), "pct": gv.get("pct"),
                     "week_pct": gv.get("week_pct"), "limit_hit": bool(gv.get("limit_hit")), "shift": 1 if gv.get("shift") == 1 else 0,
                     "pace_far": bool(gv.get("pace_far"))}
-        if night_zero_held(gv, now):      # #1491: stale, but the last real value was a night 0 and it is still night: the pass computes 0 too
-            return {"lanes": 0, "stop": False, "pct": gv.get("pct"), "week_pct": gv.get("week_pct"), "limit_hit": False, "shift": 0, "pace_far": False}
-    except Exception: pass
+    except Exception: pass      # #1491: a stale night 0 is NOT kept here (it would start no pass, so no new governor value until 07:00): watchdog.refresh_governor recomputes it
     return {"lanes": GOV_FIX_FLOOR() if GOV["fix_inputs"] else REMOTE_LANES, "stop": False, "pct": None, "week_pct": None, "limit_hit": False, "shift": 0, "pace_far": False}
 
 def limit_requeue(res, limit_hit):

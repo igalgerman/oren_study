@@ -176,6 +176,19 @@ def _gov_file():
     try: return json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
 
+def gov_stale(gv, now):
+    """Pure (#1491): governor.json missing or older than 15 min (the age governor_now() trusts)."""
+    try: return now - float(gv["at"]) >= 15 * 60
+    except (KeyError, TypeError, ValueError): return True
+
+def refresh_governor(issues, now=None):
+    """#1491: a 0-lane hold (night floor 0) starts no pass, and only a pass wrote governor.json, so the 0 held until 07:00 whatever the week
+    meter did. Stale -> recompute it here with the pass's own governor (local usage files, no gh call) so pass_now() reads a real value. -> gv or None."""
+    now = time.time() if now is None else now
+    if not gov_stale(_gov_file(), now): return None
+    busy = [i["number"] for i in issues if "in-progress" in i["labels"]]
+    return R.governor_pass(R.remote_busy(busy), now, ready=R.ready_count(issues), models=R.busy_models(issues))
+
 def last_pass_start():
     try: return json.loads((R.RUNS / "pass_start.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): return None
@@ -191,6 +204,7 @@ def check_lanes(ts):
     rc, out = R.gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
+    refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
     ready = [i for i, _ in R.pass_now(issues)]     # #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
     if not ready: return
     key, now = tuple(sorted(i["number"] for i in ready)), time.time()

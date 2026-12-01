@@ -2501,13 +2501,36 @@ _rt = r.time.time; _rr = r.RUNS
 r.time.time = lambda: _n1491
 try:
     (r.RUNS).mkdir(exist_ok=True); (r.RUNS / "governor.json").write_text(_json.dumps(_gj))
-    assert r.total_lanes() == r.LOCAL_LANES and r.governor_now(_n1491)["lanes"] == 0                    # not the floor 1
+    assert r.total_lanes() == r.LOCAL_LANES                         # alarm text '(N lanes)': not the floor 1
+    assert r.governor_now(_n1491)["lanes"] == r.GOV["floor"]        # the lane gate does NOT keep a stale night 0 (no pass would ever recompute it)
     (r.RUNS / "governor.json").write_text(_json.dumps({**_gj, "rule": "week pace", "lanes": 1}))
     assert r.total_lanes() == r.LOCAL_LANES + r.GOV["floor"] and r.governor_now(_n1491)["lanes"] == r.GOV["floor"]   # any other stale value: unchanged
+    # the watchdog refreshes a stale governor.json itself: stale night 0, then the meter is flat with 45+ min idle -> lanes >= 1 before 07:00
+    _dry1491, _ai1491 = r.DRY, r.CFG.get("ai_governor"); r.DRY = False; r.CFG["ai_governor"] = False
+    try:
+        (r.RUNS / "governor.json").write_text(_json.dumps(_gj))
+        (r.RUNS / "usage.json").write_text(_json.dumps(_u1491))
+        (r.RUNS / "usage_hist.jsonl").write_text("".join(_json.dumps(h) + "\n" for h in _hist1491(4)))
+        (r.RUNS / "stats.jsonl").write_text("")
+        _iss1491 = [{"number": 900 + k, "labels": ["ready-for-agent", "P1"]} for k in range(5)]
+        assert r.governor_now(_n1491 - 3000)["lanes"] == 0                                    # still fresh then: the night 0 holds
+        _gr = W.refresh_governor(_iss1491, _n1491)
+        _gf = _json.loads((r.RUNS / "governor.json").read_text())
+        assert _gr and _gr["lanes"] >= 1 and _gf["at"] == _n1491 and r.governor_now(_n1491)["lanes"] >= 1, (_gr, _gf)
+        assert W.refresh_governor(_iss1491, _n1491 + 60) is None                               # fresh: no second recompute
+        assert W.gov_stale({}, _n1491) and W.gov_stale(_gj, _n1491) and not W.gov_stale(_gf, _n1491 + 60)
+    finally:
+        r.DRY = _dry1491
+        if _ai1491 is None: r.CFG.pop("ai_governor", None)
+        else: r.CFG["ai_governor"] = _ai1491
+        for _f in ("usage.json", "usage_hist.jsonl", "stats.jsonl"): (r.RUNS / _f).unlink(missing_ok=True)
 finally:
     r.time.time = _rt; (r.RUNS / "governor.json").unlink()
 # gov_hold: the real rule and the expected resume time (07:00 Israel) for the alarm
 _h1491 = r.gov_hold(_gj, _n1491)
 assert _h1491 == {"rule": "night floor 0 (over the week budget)", "resume": "07:00"}, _h1491
 assert r.gov_hold({"lanes": 3, "rule": "week pace", "at": _n1491}, _n1491) is None and r.gov_hold(None, _n1491) is None
+_st1491 = {"lanes": 0, "stop": True, "rule": "5h stop", "reset": _n1491 + 3600, "at": _n1491}       # usage stop: resume = the 5h reset (02:43 Israel)
+assert r.gov_hold(_st1491, _n1491) == {"rule": "5h stop", "resume": "02:43"}, r.gov_hold(_st1491, _n1491)
+assert r.gov_hold(_st1491, _n1491 + 7200) == {"rule": "5h stop", "resume": ""}                     # the reset is over: no stop time, only the rule
 print("ok #1491 night pause")
