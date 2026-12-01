@@ -5,8 +5,8 @@
   export.py --back --game DIR       ONE PR in INFRA with what changed in GAME since the last sync (the way back)
   export.py --identity DIR          set the neutral git identity (repo level) of a GAME checkout
 The last sync is the newest commit on GAME main whose message holds `Synced-From: <INFRA sha>` (the sync PR title/body carry it too).
-Never pushes to main (#800). An empty GAME (first import) gets a pushed branch `import/<sha>` that the owner makes the default branch
-with the one command the tool prints. Prints paths and counts only, never matched text."""
+Never pushes to an existing main (#800). The one exception (#1370): the first import into an EMPTY GAME (the remote has no branch at all)
+creates `main` itself (the first branch of an empty repo is its default branch), so mirror, tests and deploy find `main` with no owner step. Prints paths and counts only, never matched text."""
 import argparse, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -65,8 +65,8 @@ def open_pr(repo, title, head, base, body):
     try: return json.loads(out).get("html_url") or out.strip()
     except ValueError: return out.strip()
 
-def push(repo, branch):
-    C.guard_branch(branch)
+def push(repo, branch, first_import=False):
+    C.guard_branch(branch, first_import)
     C.git(repo, "push", "-q", "-u", "origin", branch)
 
 def fill(game, tree):
@@ -91,15 +91,16 @@ def sync(src, game, game_repo=GAME_REPO):
         if verify_dir(tmp): print("sync: verify failed, nothing committed"); return 1
         C.git(game, "fetch", "-q", "origin", check=False)
         have_main = C.git(game, "rev-parse", "--verify", "-q", "origin/main", check=False)[0] == 0
-        if not have_main:                                           # first import into the empty GAME
-            br = f"import/{sha[:12]}"
-            C.guard_branch(br)
-            C.git(game, "checkout", "-q", "--orphan", br)
+        if not have_main:                                           # first import into the empty GAME (#1370: it creates main)
+            rc, heads = C.git(game, "ls-remote", "--heads", "origin", check=False)
+            if rc: print("sync: cannot read the GAME remote, nothing pushed"); return 2
+            if heads.strip(): print("sync: GAME has branches but no main, nothing pushed (not an empty GAME)"); return 2
+            C.guard_branch("main", first_import=True)
+            C.git(game, "checkout", "-q", "--orphan", "main")
             fill(game, tmp)
             C.git(game, "add", "-A"); C.commit(game, f"Import from INFRA {sha[:12]}\n\n{TRAILER}{sha}")
-            push(game, br)
-            print(f"sync: first import, branch {br} pushed ({len(paths)} paths). Owner, one command: "
-                  f"gh repo edit {game_repo} --default-branch {br}")
+            push(game, "main", first_import=True)
+            print(f"sync: first import, main created ({len(paths)} paths); next: game_settings.py --apply (protection first)")
             return 0
         base, _ = last_sync(game)
         br = f"sync/{sha[:12]}"

@@ -32,7 +32,8 @@ def fake_gh(cmd, input=None):
 prs, pr_state, alarms = [], ["OPEN"], []
 E.RUN = fake_gh
 with contextlib.redirect_stdout(io.StringIO()): assert E.sync(infra, gw, "o/g") == 0          # first import
-imp = sh(gbare, "for-each-ref", "--format=%(refname:short)").split()[0]; sh(gbare, "branch", "-m", imp, "main")
+assert sh(gbare, "for-each-ref", "--format=%(refname:short)").split() == ["main"]             # #1370: the first import IS main, no rename step
+sh(gw, "fetch", "-q", "origin"); assert M.last_mirrored(gw) == sh(infra, "rev-parse", "HEAD")    # the mirror starts from the import's Synced-From trailer
 def tick(now=1000.0):
     sh(gw, "fetch", "-q", "origin"); return M.tick(infra, gw, run=fake_gh, say=alarms.append, now=now)
 def merge_pr():                                       # the mirror PR is merged (squash = the branch tip becomes main here)
