@@ -1,5 +1,5 @@
 """#829: the repo interaction limit (collaborators only) ends after at most 6 months; the owner must renew it.
-Deterministic (no AI): for each public repo read `gh api repos/<repo>/interaction-limits` -> expires_at. One alarm (watchdog tell + Telegram)
+Deterministic (no AI): for each public repo read `gh api repos/<repo>/interaction-limits` -> expires_at. One alarm (watchdog tell + owner push)
 14 days before the expiry, repeated once a day until renewed; a limit already gone (empty answer) is an immediate alarm.
 State: .runs/interaction_limit.json {sent: {repo: last alarm}}. Never renews anything itself."""
 import json, os, time, tomllib
@@ -58,6 +58,6 @@ def tick(tell=print, log=print, now=None, send=None, fetch=None, repos=None):
     except OSError as e: log(f"interaction limit state not saved: {e!r}")
     for x in texts:
         tell(x)
-        try: (send or __import__("telegram").send)(x)
+        try: (send or __import__("owner_push").send)(x)
         except Exception: pass
     return texts

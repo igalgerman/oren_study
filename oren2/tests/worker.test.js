@@ -675,7 +675,7 @@ const path = require('path');
     const open = (await (await c('/questions', 'read-k')).json()).questions.find(x => x.repo === Q.repo);
     ok('console: list open with gates as repo#n strings', open.text_he === 'שאלה חדשה?' && open.gates.join() === '869,igalgerman/b#5' && open.options.length === 2 && open.answer === null);
     const a1 = await c('/answer', 'ans-k', { repo: Q.repo, key: 'q1', answer: 'כן', via: 'web' }); ok('console: first answer wins', a1.status === 200);
-    const a2 = await c('/answer', 'ans-k', { repo: Q.repo, key: 'q1', answer: 'לא', via: 'telegram' }); const j2 = await a2.json();
+    const a2 = await c('/answer', 'ans-k', { repo: Q.repo, key: 'q1', answer: 'לא', via: 'phone' }); const j2 = await a2.json();
     ok('console: second answer gets already answered (via, time)', a2.status === 409 && /^already answered \(web, /.test(j2.error), JSON.stringify(j2));
     await c('/question', 'push-k', { ...Q, text_he: 'שוב' });
     const done = (await (await c('/questions?state=answered', 'read-k')).json()).questions;

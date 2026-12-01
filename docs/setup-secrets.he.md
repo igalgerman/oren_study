@@ -9,7 +9,6 @@
 | פריט | מה זה | איך משיגים שוב | לאן שמים |
 |---|---|---|---|
 | `app.pem` | מפתח פרטי של ה-GitHub App | הגדרות ה-App ב-GitHub, "Generate a new private key" | `%USERPROFILE%\.oren\app.pem` (המפתח `github_app_key` ב-config) |
-| `telegram.env` | טוקן הבוט ומספר הצ'אט | BotFather או הבוט הקיים: טוקן; מספר הצ'אט מהבוט | `%USERPROFILE%\.oren\telegram.env`, שתי שורות: `TELEGRAM_BOT_TOKEN=...` ו-`TELEGRAM_CHAT_ID=...` |
 | `diag.key` | מפתח קריאה ליומן המשחק | הסוד של Pages או הסביבה בענן (אותו מפתח קריאה) | `%USERPROFILE%\.oren\diag.key` |
 | `private_names.txt` | רשימת השמות שמוסתרים מ-GitHub | הגיבוי הפרטי שלך (לא ב-repo) | `%USERPROFILE%\.oren\private_names.txt` |
 | `playlog` | תיקיית יומן המשחק הפרטי (אופציונלי) | הגיבוי הפרטי שלך; בלי גיבוי היא נבנית מחדש מאפס | `%USERPROFILE%\.oren\playlog\` |

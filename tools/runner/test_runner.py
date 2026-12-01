@@ -2140,7 +2140,7 @@ assert r.parse_verdict(f"VERDICT: PASS-NOTES {_dn}; rename x") == ("notes", f"{_
 assert r.decided_notes(f"rename x; {_dn}") == [_dn] and r.decided_notes("rename x") == []
 assert r.polish_lines(f"{_dn}; rename x", 9) == ["- rename x (PR #9)"]                 # a decided note is no polish line
 _calls = []; _g0 = r.gh; r.gh = lambda *a, **k: (_calls.append(a), (0, ""))[1]
-import telegram as _tg; _t0 = _tg.send; _sent = []; _tg.send = lambda t, reply_to=0: _sent.append(t)
+import owner_push as _tg; _t0 = _tg.send; _sent = []; _tg.send = lambda t, silent=False: _sent.append(t)
 try:
     assert len(r.post_decided(7, 9, f"{_dn}; rename x")) == 1 and len(_calls) == 1 and len(_sent) == 1   # one decided: line -> one notice
     assert "voice B" in _sent[0] and "other options: A, C" in _sent[0] and "#7" in _sent[0]
@@ -2213,11 +2213,11 @@ assert r.wait_remote(lambda: {"state": "working"}, _ns, lambda: _nt[0], 3600, 60
 _nt[0] = 0                                                                # a failing nudge never kills the wait
 def _nboom(): raise OSError("send failed")
 assert r.wait_remote(lambda: {"state": "working"}, _ns, lambda: _nt[0], 3000, 60, life=lambda: "s", dead_s=10 ** 6, nudge=_nboom, nudge_s=1800)["state"] == "timeout"
-# nudge text goes to the session through remote.send; the owner push names the issue and goes to Telegram; QUESTION lines are untouched
+# nudge text goes to the session through remote.send; the owner push names the issue and goes out as an owner push; QUESTION lines are untouched
 _sent = []; _rs = _rm.send; _rm.send = lambda s, t, run=None: (_sent.append((s, t)), {"ok": True})[1]
 try: r.send_nudge("session_9"); assert _sent == [("session_9", r.NUDGE_TEXT)], _sent
 finally: _rm.send = _rs
-import telegram as _tg2; _t2 = _tg2.send; _pushed = []; _tg2.send = lambda t, reply_to=0: _pushed.append(t)
+import owner_push as _tg2; _t2 = _tg2.send; _pushed = []; _tg2.send = lambda t, silent=False: _pushed.append(t)
 try: r.push_silent(77, "https://x/s", 45); assert len(_pushed) == 1 and "#77" in _pushed[0]
 finally: _tg2.send = _t2
 # restart once, then the owner push: first silence (resumes 0) -> restart; second (resumes >= 1) -> push

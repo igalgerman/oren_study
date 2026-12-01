@@ -1,4 +1,4 @@
-"""#890 control-session heartbeat: fake hc, fake clock, fake Telegram, fake screens. Run: python3 tools/runner/test_control_health.py"""
+"""#890 control-session heartbeat: fake hc, fake clock, fake owner push, fake screens. Run: python3 tools/runner/test_control_health.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 os.environ["OREN_TEST"] = "1"
 import json
@@ -26,7 +26,7 @@ LIMIT = "work work\n● done\n5-hour limit reached ∙ resets 3pm\n"
 def run(f, ts, mins, st, start=0, every=1, cfg=None):
     for m in range(start, mins + 1, every): C.tick(ts, io_of(f), T0 + m * M, cfg or {}, st)
 
-# usage-limit screen -> 1 Telegram (Hebrew, no screen text) + 1 inspector note with the last lines
+# usage-limit screen -> 1 owner push (Hebrew, no screen text) + 1 inspector note with the last lines
 f, st = Fake(), {}; f.state, f.screen = "idle", LIMIT
 ts = [ROW("orchestrator")]
 run(f, ts, 5, st)
@@ -84,7 +84,7 @@ for m in range(1, 4): f.screen = LIMIT + "x" * m + "\n"; C.tick(ts, io_of(f), T0
 assert f.tg_out == [], f.tg_out
 run(f, ts, 8, st, start=4); assert len(f.tg_out) == 1
 
-# Telegram off -> logged only, the inspector note still goes
+# owner push off -> logged only, the inspector note still goes
 f, st = Fake(), {}; f.tg_on = False; f.state, f.screen = "idle", LIMIT
 run(f, ts, 3, st); assert f.tg_out == [] and len(f.notes) == 1
 

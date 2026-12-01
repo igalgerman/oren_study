@@ -203,7 +203,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None):
     if not c: return False
     try:
         if send is None:
-            import telegram; send = telegram.send
+            import owner_push; send = owner_push.send
         ctx = ctx or Ctx(now=now)
         items = fetch(c, "open")
         if items is None: return True
