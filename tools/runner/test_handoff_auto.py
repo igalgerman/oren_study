@@ -78,6 +78,10 @@ with tempfile.TemporaryDirectory() as t:
     e = due_env(); sub = H.transcript_path(root, cwd["inspector"], "s-inspector").with_suffix("") / "subagents" / "a.jsonl"; write(sub, [asst(1)])
     os.utime(sub, (time.time() - 120, time.time() - 120)); e.run(time.time()); assert not e.refreshed, "subagent transcript changed 2 min ago"
     e = due_env(); e.sf.write_text(json.dumps({"inspector": NOW - 3600}), encoding="utf-8"); e.run(NOW); assert not e.refreshed, "refreshed 1 h ago"
+    # #1513: a per-role gap (config handoff_every_h_role): refreshed 2 h ago -> due for that role at 1.5 h, other roles still wait for the 4 h default
+    e = due_env(); e.sf.write_text(json.dumps({"inspector": NOW - 7200}), encoding="utf-8"); e.cfg["handoff_every_h_role"] = {"orchestrator": 1.5}; e.run(NOW)
+    assert not e.refreshed, "other roles unchanged: 2 h < 4 h"
+    e.cfg["handoff_every_h_role"] = {"inspector": 1.5}; e.run(NOW + 1); assert e.refreshed == ["inspector"], "per-role gap 1.5 h: refreshed after 2 h"
     e = due_env(); e.sf.write_text("{}", encoding="utf-8"); e.frozen = True; e.run(NOW); assert e.refreshed == ["inspector"], "#1279: frozen does not block the refresh"
     e = due_env(); e.sf.write_text("{}", encoding="utf-8"); e.locked = True; e.run(NOW); assert not e.refreshed, "recover lock blocks"
     e = due_env(ms=60000); e.sf.write_text("{}", encoding="utf-8"); e.run(NOW); assert not e.refreshed, "#1279: status changed 60 s ago (epoch -> age) blocks"
