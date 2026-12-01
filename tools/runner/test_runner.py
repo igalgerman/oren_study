@@ -2370,7 +2370,7 @@ assert r.remote_review_prompt(7, 9, "red1") .endswith("---") and r.remote_review
 # the run loop takes the plan for every cloud review and never posts polish notes from a polish PR
 _proc2 = _src2 = Path(r.__file__).read_text(encoding="utf-8").split("def process_locked", 1)[1].split("def close_windows", 1)[0]
 assert _proc2.count("review_plan(") == 3 and "remote_review_prompt(n, pr, red, plan)" in _proc2 and "rereview_prompt(n, pr, reviewed[\"sha\"], new, plan)" in _proc2
-assert _proc2.count("post_polish(") == 2 and _proc2.count("not plan[\"polish\"]") >= 2, "polish PRs post no new polish notes"
+assert _proc2.count("post_polish(") == 3 and _proc2.count("not plan[\"polish\"]") >= 2, "polish PRs post no new polish notes"
 print("ok #1478 review plan")
 
 # --- #1465: a review on the API credit burns no plan usage: its run holds no lane; used up / key bad / off drop back by themselves; a later grant returns ---
