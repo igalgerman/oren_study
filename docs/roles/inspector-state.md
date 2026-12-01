@@ -45,3 +45,4 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 - Owner approved PR 1552 (recorded). Owner chose agent approval for Tier R merges: issue 1607, orchestrator told; old rule until merged. Executor refetches the log (TASK 1602) now.
 - 21:00: 1602 and 1608 running as P0 express. 1614 P0 (owner yes 1 Dec): keep public text neutral; design note is local, ask the executor. Owner merge OK needed. Backup step done.
 - Owner may do the safety-copy steps 2 Dec (reports/safety-copy-steps.txt). No question open.
+- 1 Dec 21:30: owner picked Thu 3 Dec evening for the big save step (details are in the orchestrator private notes). Next owner question: merge OK for the first step after review.
