@@ -1742,7 +1742,7 @@ for _p in (r.review_prompt(7, 9), r.remote_review_prompt(7, 9)):                
     assert "#453" not in _p and "Refs #" not in _p and "`later`" not in _p and "live check" not in _p, _p
 assert not hasattr(r, "live_hint") and not hasattr(r, "live_rule")
 assert r.remote.fixes("Fixes #7", 7) and not r.remote.fixes("Fixes #70", 7)
-_saved = {k: getattr(r, k) for k in ("gh",)}
+_saved = {k: getattr(r, k) for k in ("gh", "tell_orchestrator")}
 try:                                                                                   # the DONE step with a fake gh: always closes
     _calls = []
     def _lab(names, comments=()):
@@ -1761,14 +1761,26 @@ try:                                                                            
     # automatic proof: ok -> LIVE line goes into the close comment; none (could not run) -> closes with the 'not checked' line; failed -> open + back to a worker
     r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: smoke ok")) is True
     assert ("issue", "close", "7", "--comment", "Merged.\nLIVE: smoke ok") in _calls, _calls
-    r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(None, "LIVE: not checked: no network")) is True
+    # #1343: 'LIVE: not checked' no longer closes a game issue: it stays open, one alarm to the orchestrator (never the owner), docs/tooling still exempt
+    _told1343 = []; r.tell_orchestrator = _told1343.append
+    r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(None, "LIVE check could not run (2026-12-01): no network")) is False
+    assert not any(a[:2] == ("issue", "close") for a in _calls) and any("needs-orchestrator" in a for a in _calls) and len(_told1343) == 1 and "#7" in _told1343[0], (_calls, _told1343)
+    r.gh = _lab(["tooling"]); assert r.finish_issue(7, "Merged.", live=(None, "x")) is True and closes(), _calls
+    r.gh = _lab(["pack"], ["LIVE: not checked (2026-11-30): the automatic check could not run"]); assert r.finish_issue(7, "Merged.") is False   # an old 'not checked' line is no proof
+    assert not r.has_live_line(["LIVE: not checked (2026-11-30)"]) and r.has_live_line(["LIVE: production smoke ok"])
+    # unavailable check retries, then alarms: proof() None twice then ok -> ok, no alarm; None every time -> None after `tries`
+    _seq = iter([(None, "a"), (None, "b"), (True, "LIVE: ok")]); _slept = []
+    assert r.live_proof_retry(lambda: next(_seq), tries=3, wait=5, sleep=_slept.append) == (True, "LIVE: ok") and _slept == [5, 5], _slept
+    _slept.clear(); _cnt = []
+    assert r.live_proof_retry(lambda: (_cnt.append(1), (None, "z"))[1], tries=3, wait=5, sleep=_slept.append) == (None, "z") and len(_cnt) == 3 and _slept == [5, 5]
+    _cnt.clear(); assert r.live_proof_retry(lambda: (_cnt.append(1), (False, "f"))[1], tries=3, wait=5, sleep=lambda s: None) == (False, "f") and len(_cnt) == 1   # a real failure is not retried here
     r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
     assert not any(a[:2] == ("issue", "close") for a in _calls) and any("ready-for-agent" in a for a in _calls), _calls
     assert r.has_live_line(["a", "LIVE: x"]) and not r.has_live_line(["live: x", "LIVE:"])
 finally:
     for k, v in _saved.items(): setattr(r, k, v)
 _src = open(r.__file__, encoding="utf-8").read()
-assert 'finish_issue(n, f"Merged to' in _src and 'gh("issue", "close", str(n), "--comment", f"Merged to' not in _src and "live=live_proof()" in _src   # the run's DONE step uses it
+assert 'finish_issue(n, f"Merged to' in _src and 'gh("issue", "close", str(n), "--comment", f"Merged to' not in _src and "live=live_proof_retry()" in _src   # the run's DONE step uses it
 _i = _src.index('finish_issue(n, f"Merged to')
 assert _src.rindex("deploy_main(log)", 0, _i) < _i                                     # closes only after the merge + deploy step
 print("ok #652 close on merge + deploy, #744 only with a LIVE line")

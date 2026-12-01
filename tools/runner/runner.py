@@ -1230,7 +1230,7 @@ def assign_where(chosen, local_busy, remote_busy, local_lanes, remote_lanes, gla
 ACCEPT = ("Build exactly the issue's `## Acceptance` list (every point, with the tests it names) and nothing in its `Out of scope` (#186). "
           "New tests: add the test to an existing suite unless a new one is clearly needed; give it a budget line in oren2/tests/budget.txt (#187).")
 
-LIVE_RE = re.compile(r"^\s*LIVE:\s*\S", re.M)
+LIVE_RE = re.compile(r"^\s*LIVE:\s*(?!not checked)\S", re.M)     # #1343: 'LIVE: not checked' is no proof
 LIVE_EXEMPT = {"docs", "tooling"}     # #744: docs and tooling issues close without a LIVE line
 
 def has_live_line(comments):
@@ -1239,15 +1239,28 @@ def has_live_line(comments):
 
 def live_proof(base="https://oren-game.pages.dev"):
     """#744: the automatic live check, run by the runner itself after the deploy (never the owner). -> (ok, line):
-    ok True = `LIVE: ...` seen on production; ok False = a check failed (the issue stays open); ok None = could not run (closes, line says so)."""
+    ok True = `LIVE: ...` seen on production; ok False = a check failed (the issue stays open, back to a worker);
+    ok None = could not run (#1343: the issue stays open; live_proof_retry tries again, then finish_issue alarms the orchestrator). The None line never starts with `LIVE:`."""
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     try:
         rc, out = run([sys.executable, str(ROOT / "oren2/ci/deploy_ci.py"), "smoke", base], timeout=300)
     except Exception as e:
-        return None, f"LIVE: not checked ({day}): the automatic check could not run: {str(e)[:120]}"
+        return None, f"LIVE check could not run ({day}): {str(e)[:120]}"
     if rc == 0: return True, f"LIVE: production smoke ok on {base} ({day}): page loads, save round trip, D1 bound, voice status"
     if "FAIL" in (out or ""): return False, f"LIVE check FAILED on {base} ({day}): " + (out or "").strip()[-300:]
-    return None, f"LIVE: not checked ({day}): the automatic check could not run (rc {rc})"
+    return None, f"LIVE check could not run ({day}): rc {rc}"
+
+def live_proof_retry(proof=None, tries=None, wait=None, sleep=time.sleep):
+    """#1343: run the live check again by itself when it could not run (ok None); a result of True/False is final. -> the last (ok, line)."""
+    proof = proof or live_proof
+    tries = int(CFG.get("live_tries", 3)) if tries is None else tries
+    wait = int(CFG.get("live_retry_s", 120)) if wait is None else wait
+    res = (None, "LIVE check could not run")
+    for i in range(max(1, tries)):
+        res = proof()
+        if res[0] is not None: return res
+        if i < tries - 1: sleep(wait)
+    return res
 
 def merged_proof(n):
     """#792: ' PR: <full URL>' when issue n's merged PR is in another repo (GAME). The INFRA issue is closed by the runner with this proof line;
@@ -1257,8 +1270,9 @@ def merged_proof(n):
 
 def finish_issue(n, text, live=None):
     """#652 + #744: the run's DONE step closes issue n after the merge + deploy, but only with a `LIVE: ...` line on the issue
-    (written by the runner's automatic check, `live` = (ok, line) from live_proof, or already there from the deploy tour / a tester).
-    No line and no proof: the issue stays open. A failed check keeps it open and sends it back to a worker. docs/tooling issues are exempt.
+    (written by the runner's automatic check, `live` = (ok, line) from live_proof_retry, or already there from the deploy tour / a tester).
+    No line and no proof: the issue stays open. A failed check keeps it open and sends it back to a worker. A check that could not run
+    (ok None, after the retries, #1343) keeps it open too, with ONE alarm to the orchestrator (never a question to the owner). docs/tooling issues are exempt.
     Returns True when closed."""
     rc, out = gh("issue", "view", str(n), "--json", "labels,comments")
     try: d = json.loads(out); labels = {l["name"] for l in d["labels"]}; comments = [c.get("body", "") for c in trust.only(d.get("comments", []))]
@@ -1270,6 +1284,11 @@ def finish_issue(n, text, live=None):
         if ok is False:
             gh("issue", "comment", str(n), "--body", redact(line + "\nThe issue stays open: a worker fixes it."))
             set_labels(n, add=["ready-for-agent"], remove=["in-progress"])
+            return False
+        if ok is None:                           # #1343: 'not checked' no longer closes a game issue
+            gh("issue", "comment", str(n), "--body", redact(line + "\nThe issue stays open: the live check did not run after the retries; the orchestrator handles it."))
+            set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"])
+            tell_orchestrator(f"#{n}: merged and deployed but the automatic live check could not run after retries; issue left open (blocked + needs-orchestrator). Re-run `python3 oren2/ci/deploy_ci.py smoke <url>`, post a `LIVE: <what was seen, date>` comment and close it. No owner question.")
             return False
         text += "\n" + line
     return gh("issue", "close", str(n), "--comment", text)[0] == 0
@@ -3411,7 +3430,7 @@ def process_locked(issue, where="local"):
         pre = start_pregen(log) if dep.startswith("deployed") else ""    # #175: after the lock, in the background; #301: never blocks
         m = sync_main(log)                       # result logged (review of #47)
         if m: log_line(m)
-        if not finish_issue(n, f"Merged to {BRANCH}, tests green, {dep}.{pregen_note(pre)}{merged_proof(n)}", live=live_proof()):
+        if not finish_issue(n, f"Merged to {BRANCH}, tests green, {dep}.{pregen_note(pre)}{merged_proof(n)}", live=live_proof_retry()):
             log_line(f"#{n}: not closed (no LIVE line or the live check failed)")
         set_labels(n, remove=["in-progress"])
         remove_worktree(wt, log)
