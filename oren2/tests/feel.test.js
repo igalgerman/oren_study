@@ -237,7 +237,7 @@ const PHONE = L.variant === 'phone';
   ok('#1008 after the last right answer the whole picture shows and the voice names it', (fin.whole || h3.whole) && h3.gone === h3.tiles && sd.some(x => x === (fin.name || h3.name)) && !!(fin.name || h3.name), JSON.stringify({ fin, h3, sd }));
   await L.shot(p, { path: L.SHOTDIR + `/1008-whole-${L.variant}.png` });
   await sleep(3200);
-  ok('#1008 then the mission ends as before (the result card)', await p.evaluate(() => !document.querySelector('#ov').hidden && !!document.querySelector('#ov .card')));
+  ok('#1008 the mission ends as before (the result card, with the same whole picture on it, no new button)', await p.evaluate(() => !document.querySelector('#ov').hidden && !!document.querySelector('#ov .card .hid.whole svg') && !document.querySelector('#ov .card .hid button') && document.querySelectorAll('#ov .card .bigbtn').length <= 2));
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); });
   // all wrong: no piece opens during the mission, and the kid still gets the whole picture and its name at the end (a miss never costs him the surprise)
   await open('sci-body'); await sleep(400); await said();
