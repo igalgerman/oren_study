@@ -154,8 +154,8 @@ const KIND={
       tries++;flash(k,'bad');if(tries>=2)end();});
     const end=()=>{lock=true;const c=kb.children[kb.idx(target)];c.classList.add('show');setTimeout(()=>play(target),D(500));if(HB)HB.answer();done(2,false,null);};
     wrap.appendChild(kb);keyMap(kb);
-    /* #1561 the help ladder: 1-2 the generic hints, 3 the note's name, 4 its key glows, counted up from דּוֹ */
-    if(window.HELP&&HELP.button)HB=HELP.button(wrap,{topic:'know',exHead:HELP.BT.clue,get ans(){return kb.idx(target);},example:()=>`${HM.note} <b>${nameOf(q.i)}</b>. ${HM.find}`,
+    /* #1561 the help ladder: 1-2 the generic hints, 3 ANOTHER note solved together (never this one), 4 its key glows, counted up from דּוֹ */
+    if(window.HELP&&HELP.button)HB=HELP.button(wrap,{topic:'know',get ans(){return kb.idx(target);},example:()=>simNote(q.i,q.clef),
       answer:()=>{if(!lock)end();return `<div>${HELP.BT.ans}: <b class="hq-a">${nameOf(q.i)}</b></div><div class="hq-x">${countUp(q.i)}</div>`;}});
     return {ans:()=>kb.idx(target),solve:()=>kb.children[kb.idx(target)].click()};},
   /* a short melody on the staff, played note by note */
@@ -171,12 +171,13 @@ const KIND={
     const kb=keyboard(60,q.names,(m,k)=>{play(m,.45);if(lock)return;const t=midiOf(notes[pos].i);
       if(m===t){flash(k,'ok');pos++;miss=0;kb.querySelectorAll('.show').forEach(x=>x.classList.remove('show'));
         if(pos>=notes.length){lock=true;draw();sfx.ok(2);tune();done(err,!err&&!(HB&&HB.step),k);return;}draw();return;}
-      err++;miss++;flash(k,'bad');if(miss>=2){if(HB&&!HB.step)HB.offer();else if(!HB||HB.step>=3)kb.children[kb.idx(t)].classList.add('show');}});
+      err++;miss++;flash(k,'bad');if(miss>=2){if(HB&&!HB.step)HB.offer();else if(!HB||HB.step>=4)kb.children[kb.idx(t)].classList.add('show');}});
     wrap.appendChild(kb);keyMap(kb);
-    /* #1561 the help ladder: 1 look at the blue (current) note, 2 the generic narrow-down, 3 the next key glows with its name, 4 the whole tune plays by itself with the note names */
+    /* #1561 the help ladder: 1 look at the blue (current) note, 2 the generic narrow-down, 3 ANOTHER note solved together (never this one, no key glows),
+       4 the key he was stuck on glows and the whole tune plays by itself with the note names */
     if(window.HELP&&HELP.button)HB=HELP.button(wrap,{get ans(){return pos<notes.length?kb.idx(midiOf(notes[pos].i)):-1;},
-      topic:'know',clue:()=>HM.mel,exHead:HELP.BT.clue,example:()=>{if(pos>=notes.length)return '';kb.children[kb.idx(midiOf(notes[pos].i))].classList.add('show');return `${HM.next} <b>${nameOf(notes[pos].i)}</b>`;},
-      answer:()=>{if(!lock){lock=true;pos=notes.length;draw();kb.children[kb.idx(midiOf(notes[notes.length-1].i))].classList.add('show');tune();done(Math.max(err,2),false,null);}
+      topic:'know',clue:()=>HM.mel,example:()=>pos<notes.length?simNote(notes[pos].i,'treble'):'',
+      answer:()=>{if(!lock){const c=kb.idx(midiOf(notes[pos].i));lock=true;pos=notes.length;draw();kb.children[c].classList.add('show');tune();done(Math.max(err,2),false,null);}
         return `<div class="hq-x">${HM.tune} <b class="hq-a">${notes.map(n=>nameOf(n.i)).join(' ')}</b></div>`;}});
     return {ans:()=>pos<notes.length?kb.idx(midiOf(notes[pos].i)):undefined,solve:()=>{while(!lock)kb.children[kb.idx(midiOf(notes[pos].i))].click();}};},
   /* listen to the rhythm, then tap it on the drum */
@@ -250,7 +251,7 @@ const KIND={
 function keyMap(kb){const ws=[...kb.querySelectorAll('.mw')];T.setKey(e=>{const k='ASDFGHJK'.indexOf((e.code||'').replace('Key',''));if(k>=0&&ws[k]&&!e.repeat){e.preventDefault();ws[k].click();}});}
 
 /* #54 the help button texts (kid-facing) */
-const HM={mel:'אֵיזֶה תָּו בָּא עַכְשָׁיו? הִסְתַּכֵּל עַל הַתָּו הַכָּחֹל.',note:'הַתָּו הוּא',find:'חַפֵּשׂ אוֹתוֹ בַּפְּסַנְתֵּר.',next:'הַתָּו הַבָּא:',tune:'כָּךְ מְנַגְּנִים:',up:'סוֹפְרִים מִדּוֹ לְמַעְלָה:',down:'סוֹפְרִים מִדּוֹ לְמַטָּה:',
+const HM={mel:'אֵיזֶה תָּו בָּא עַכְשָׁיו? הִסְתַּכֵּל עַל הַתָּו הַכָּחֹל.',ex:'בַּדֻּגְמָה הַזֹּאת הַתָּו הוּא',tune:'כָּךְ מְנַגְּנִים:',up:'סוֹפְרִים מִדּוֹ לְמַעְלָה:',down:'סוֹפְרִים מִדּוֹ לְמַטָּה:',
   hi:'הַצְּלִיל הַשֵּׁנִי גָּבוֹהַּ יוֹתֵר, כְּמוֹ לַעֲלוֹת בְּמַדְרֵגוֹת.',lo:'הַצְּלִיל הַשֵּׁנִי נָמוּךְ יוֹתֵר, כְּמוֹ לָרֶדֶת בְּמַדְרֵגוֹת.',
   hlClue:'הַקְשֵׁב שׁוּב: הַצְּלִיל הַשֵּׁנִי עוֹלֶה אוֹ יוֹרֵד?',same:'שְׁנֵי הַצְּלִילִים שָׁוִים בְּדִיּוּק.',diff:'הַצְּלִיל הַשֵּׁנִי שׁוֹנֶה מֵהָרִאשׁוֹן.',
   sameClue:'הַקְשֵׁב שׁוּב: הַאִם שְׁנֵי הַצְּלִילִים שָׁוִים?',whClue:'הַקְשֵׁב שׁוּב: כַּמָּה רָחוֹק הוּא מִדּוֹ?',
@@ -259,6 +260,10 @@ const HM={mel:'אֵיזֶה תָּו בָּא עַכְשָׁיו? הִסְתַּ
 window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat(Object.values(HM));
 /* "count up from do": דּוֹ · רֶה · מִי (or down for the bass notes) */
 const countUp=i=>{const st=i>=0?1:-1,out=[];for(let k=0;k!==i+st;k+=st)out.push(nameOf(k));return `${i>=0?HM.up:HM.down} ${out.join(' · ')}`;};
+/* #1561 help step 3 for piano and melody: ANOTHER note solved together, never this one: its neighbour one step nearer to דּוֹ, on its own staff,
+   counted from דּוֹ only when the count does not pass this note's name (so never for a דּוֹ) */
+const simNote=(i,clef)=>{const j=i>0?i-1:i<0?i+1:clef==='bass'?-1:1,st=j>=0?1:-1;let pass=j===0;for(let k=0;k!==j+st;k+=st)if(mod7(k)===mod7(i))pass=true;
+  return `${staffSVG([{i:j,d:'q',col:colOf(j)}],{clef,minW:120,cls:'mini'})}<div>${HM.ex} <b>${nameOf(j)}</b>.${pass?'':' '+countUp(j)}</div>`;};
 
 /* ---------- question sets per level ---------- */
 const noteBtn=(i,clef)=>`<span class="m2opt">${staffSVG([{i,d:'q'}],{clef,minW:120,cls:'mini'})}<b>${nameOf(i)}</b></span>`;
@@ -347,6 +352,6 @@ function register(building){if(reg)return;reg=true;const acts=actList();const ha
 function skills(){const tl=T.S().tl,m2=ST();const lv={'קריאת תווים':m2.read,'שמיעה':m2.ear,'קצב':m2.rhy};
   return Object.entries(SKILLS).map(([name,ids])=>({name,ids,stars:ids.reduce((a,id)=>a+((tl[id]||{}).s|0),0),max:ids.length*3,plays:ids.reduce((a,id)=>a+((tl[id]||{}).n|0),0),level:lv[name]}));}
 Object.assign(window.MUSIC2,{register,skills,SKILLS,START,ST,READ,EAR,RHY,MEL,play,rhyQs,readQs,PLAY,THEORY,theoryOpen,
-  setLevel:(k,n)=>{ST()[k]=n;O.persist();},solve:()=>CUR&&CUR.solve&&CUR.solve()});
+  KIND,setLevel:(k,n)=>{ST()[k]=n;O.persist();},solve:()=>CUR&&CUR.solve&&CUR.solve()});
 Object.defineProperty(window.MUSIC2,'cur',{get:()=>CUR});
 })();
