@@ -13,23 +13,25 @@ if [ ! -e "$wt/.git" ]; then
   git -C "$root" worktree prune
   git -C "$root" worktree add -B integrate "$wt" "$remote/$into" >/dev/null || exit 1
   git -C "$wt" config core.autocrlf false
-  printf 'oren2/node_modules\noren2/package.json\noren2/package-lock.json\noren2/tests/.tmp/\n' >> "$(git -C "$wt" rev-parse --git-common-dir)/info/exclude"
+  printf 'oren2/node_modules\noren2/package.json\noren2/package-lock.json\noren2/tests/.tmp/\n' >> "$(git -C "$wt" rev-parse --git-common-dir)/info/exclude"   # game-tree-ok (#1378): ignore patterns only, nothing is read
 fi
-if [ -d "$root/oren2/node_modules" ] && [ ! -e "$wt/oren2/node_modules" ]; then
-  if command -v cmd >/dev/null 2>&1; then MSYS2_ARG_CONV_EXCL="*" cmd /c mklink /J "$(cygpath -w "$wt/oren2/node_modules")" "$(cygpath -w "$root/oren2/node_modules")" >/dev/null
-  else ln -s "$root/oren2/node_modules" "$wt/oren2/node_modules"; fi
+if [ -d "$root/oren2/node_modules" ] && [ ! -e "$wt/oren2/node_modules" ]; then   # game-tree-ok (#1378): only when the game tree is here
+  if command -v cmd >/dev/null 2>&1; then MSYS2_ARG_CONV_EXCL="*" cmd /c mklink /J "$(cygpath -w "$wt/oren2/node_modules")" "$(cygpath -w "$root/oren2/node_modules")" >/dev/null   # game-tree-ok (#1378): inside the guard above (only when oren2/node_modules exists)
+  else ln -s "$root/oren2/node_modules" "$wt/oren2/node_modules"; fi   # game-tree-ok (#1378): inside the guard above
 fi
 cd "$wt" || exit 1
 git merge --abort 2>/dev/null; git reset -q --hard && git checkout -q -B integrate "$remote/$into" || { echo "cannot reset integration checkout"; exit 1; }
-BUILT="oren2/index.html oren2/cf/public/index.html"
+BUILT="oren2/index.html oren2/cf/public/index.html"   # game-tree-ok (#1378): names used only when a merge conflicts in them
 if ! git merge --no-ff --no-commit "$remote/$lane"; then
   [ -n "$(git diff --name-only --diff-filter=U)" ] || { echo "merge failed (no conflicts listed; is $remote/$lane there?)"; exit 2; }
-  left=$(git diff --name-only --diff-filter=U | grep -vxF -e oren2/index.html -e oren2/cf/public/index.html)
+  left=$(git diff --name-only --diff-filter=U | grep -vxF -e oren2/index.html -e oren2/cf/public/index.html)   # game-tree-ok (#1378): conflict names, nothing is read
   if [ -n "$left" ]; then echo "CONFLICTS (fix by hand, or send back to the lane):"; echo "$left"; exit 2; fi
   git checkout --ours -- $BUILT
 fi
-(cd oren2 && python3 build_talents.py >/dev/null) || { echo "build failed"; exit 3; }
-git add $BUILT
+if [ -f oren2/build_talents.py ]; then   # game-tree-ok (#1378): a checkout without the game tree (INFRA after #797) has nothing to rebuild
+  (cd oren2 && python3 build_talents.py >/dev/null) || { echo "build failed"; exit 3; }   # game-tree-ok (#1378): inside the `[ -f oren2/build_talents.py ]` guard
+  git add $BUILT
+fi
 echo "game suites: not on this PC (#284); CI runs them on the push to $into and deploys only when they are green"
 git commit -qm "Integrate $lane
 

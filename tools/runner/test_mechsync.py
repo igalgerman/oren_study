@@ -11,10 +11,11 @@ d = m.dedupe_budget(t)
 assert d == "default 60\nactivities 180  # why\nx 150\ny 5\n", repr(d)
 assert m.duplicates(t) == ["activities", "x"] and m.duplicates(d) == []
 assert m.split_conflicts(["oren2/index.html", "oren2/tests/budget.txt", "a.js"]) == (["oren2/index.html", "oren2/tests/budget.txt"], ["a.js"])
-# the real budget.txt names every suite once; .gitattributes has the union driver
+# the real budget.txt names every suite once; .gitattributes has the union driver (game-tree-optional, #1378: GAME files, checked only while they are here)
 root = Path(__file__).resolve().parents[2]
-assert m.duplicates((root / "oren2/tests/budget.txt").read_text(encoding="utf-8")) == [], "budget.txt names a suite twice"
-assert "oren2/tests/budget.txt merge=union" in (root / ".gitattributes").read_text(encoding="utf-8")
+if (root / "oren2/tests/budget.txt").exists():   # game-tree-ok (#1378): checked only while the game tree is here
+    assert m.duplicates((root / "oren2/tests/budget.txt").read_text(encoding="utf-8")) == [], "budget.txt names a suite twice"   # game-tree-ok (#1378): inside the exists() check
+    assert "oren2/tests/budget.txt merge=union" in (root / ".gitattributes").read_text(encoding="utf-8")
 print("ok #840 pure + budget.txt")
 
 base = Path(tempfile.mkdtemp(prefix="mech-"))
