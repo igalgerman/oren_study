@@ -46,6 +46,7 @@ SRC_HASH = hashlib.md5(Path(__file__).read_bytes()).hexdigest()   # #127: the co
 sys.path.insert(0, str(HERE))
 import ghauth     # #363: GitHub App token for the bots
 import runner as R   # config, gh(), select(), hc paths
+import merge_ok as MO  # #542
 import owner_q as OQ # #193: the pinned 'Questions for the owner' issue
 import backoff as BO # #842: exponential backoff + one alert for a job that keeps failing
 import freeze   # #1268: the frozen flag gates tick steps and alarms
@@ -1101,6 +1102,17 @@ def waiting_reviews(prs, now):
         if t >= ORCH_WAIT_MIN: out.append(p["number"])
     return sorted(out)
 
+def merge_ok_open(prs, questions):
+    """Pure (#542, 1 Dec): -> {PR numbers} that have an OPEN merge-OK question for exactly their current head (headRefOid).
+    Reviewed and tested, only the owner's answer moves it: not 'waiting for review', no #225 nudge (owner-merge label or not)."""
+    heads = {p["number"]: p.get("headRefOid") for p in prs}
+    out = set()
+    for q in questions or []:
+        for txt in (q.get("text"), q.get("en")):
+            for m in MO.MARK_RE.finditer(txt or ""):
+                if heads.get(int(m[1])) == m[2]: out.add(int(m[1]))
+    return out
+
 def held_prs(prs, parked, passed):
     """Pure (#1165): -> {PR numbers} held on a gate: the PR or its issue is labelled blocked, and the issue's current run has a review PASS.
     Reviewed and tested, only the owner can move it: not 'waiting for review', no #225 nudge. The dashboard lists it as Blocked."""
@@ -1146,7 +1158,7 @@ def orch_idle_tick(now=None, ts=None):
     d = R.hc_json("get", "orchestrator", "--json") or {}
     stt = d.get("status") or {}
     state = stt.get("state") if isinstance(stt, dict) else stt
-    rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,title,labels,isDraft,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,body")
+    rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,title,labels,isDraft,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body")
     if rc: return
     prs = json.loads(out)
     # #904: no 12 h 'PR waits for your merge' note any more: the merge-ok card item + the daily to-do reminder replace it
@@ -1158,7 +1170,9 @@ def orch_idle_tick(now=None, ts=None):
     nums = {n for n in map(_gap_issue, prs) if n is not None}
     try: held = held_prs(prs, parked, review_passed(nums, ever=True))   # #1165: auto-resume starts a new run: an earlier PASS still counts
     except Exception: held = set()
-    waiting = [n for n in waiting_reviews(prs, now) if n not in owned and n not in held]
+    try: carded = merge_ok_open(prs, OQ.open_list())                    # #542: an open merge-OK question = waits for the owner, not for a review
+    except Exception: carded = set()
+    waiting = [n for n in waiting_reviews(prs, now) if n not in owned and n not in held and n not in carded]
     act = orch_decision(state, waiting, _orch, now)
     if act == "reset":
         _orch.update(nudged=0.0, first=0.0); return
