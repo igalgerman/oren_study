@@ -315,10 +315,17 @@ function fakeD1() {
     const nf = await p3.evaluate(() => { const O = window.OREN; const was = window.__noFamily; return O.evlog().st.nof; });
     ok('#1602 logging does not wait for the family save (a web page uses its fixed family id)', nf === 0, String(nf));
     // a tablet (touch) browser logs its session too, and a page that cannot send at all (no family id, like the Claude artifact) counts the missing send instead of staying silent
-    { const c5 = await b.newContext({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true }); await c5.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; });
+    { const c5 = await b.newContext({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' }); await c5.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; });
       const p5 = await c5.newPage(); await p5.goto(BASE + '/'); await p5.waitForFunction(() => window.OREN && window.OREN.family && window.OREN.evlog().ss === 1, null, { timeout: 20000 }); const s5 = await p5.evaluate(() => window.OREN.evlog().sid); await sleep(300);
       const t5 = ((await (await fetch(BASE + '/api/log/raw?sid=' + s5 + '&k=ss', H)).json()).ev || [])[0] || {};
       ok('#1602 a tablet logs its session too (session start lands, device tablet)', t5.k === 'ss' && t5.dev === 'tablet', JSON.stringify(t5));
+      ok('#1602 the device field separates a touch computer from a tablet: an Android tablet is not a touch computer (tpc 0)', t5.k === 'ss' && t5.dev === 'tablet' && t5.tpc === 0, JSON.stringify(t5));
+      // a touch computer (Windows laptop with a touch screen): touch, but tpc 1
+      const c9 = await b.newContext({ viewport: { width: 1366, height: 768 }, screen: { width: 1366, height: 768 }, hasTouch: true, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' }); await c9.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; });
+      const p9 = await c9.newPage(); await p9.goto(BASE + '/'); await p9.waitForFunction(() => window.OREN && window.OREN.family && window.OREN.evlog().ss === 1, null, { timeout: 20000 }); const s9 = await p9.evaluate(() => window.OREN.evlog().sid); await sleep(300);
+      const t9 = ((await (await fetch(BASE + '/api/log/raw?sid=' + s9 + '&k=ss', H)).json()).ev || [])[0] || {};
+      ok('#1602 the device field separates a touch computer from a tablet: a touch Windows computer says tpc 1', t9.k === 'ss' && t9.tpc === 1, JSON.stringify(t9));
+      await c9.close();
       const c6 = await b.newContext(L.VIEWPORT); await c6.addInitScript(() => { window.__fast = true; window.__noFamily = true; window.TAL_noHome = true; window.__ssWait = 100; });
       const p6 = await c6.newPage(); await p6.goto(BASE + '/'); await p6.waitForFunction(() => window.OREN, null, { timeout: 20000 }); await sleep(1200);
       const e6 = await p6.evaluate(() => window.OREN.evlog());
@@ -333,7 +340,7 @@ function fakeD1() {
       const n7 = ((await (await fetch(BASE + '/api/log/raw?sid=' + s7 + '&n=5000', H)).json()).ev || []), o7 = ((await (await fetch(BASE + '/api/log/raw?sid=oldsess001&n=5000', H)).json()).ev || []);
       const prv = n7.concat(o7).find(e => e.k === 'prv') || {}, ss7 = n7.find(e => e.k === 'ss');
       ok('#1602 a full store: the new page\'s session start lands first, the failed page\'s counts with it, and the stored old events arrive', !!ss7 && prv.abt === 7 && prv.net === 3 && prv.shd === 2 && o7.filter(e => e.k === 'tap').length >= 590, JSON.stringify({ prv, ss: !!ss7, old: o7.length }));
-      ok('#1602 the device field separates a touch computer from a tablet (tpc: 0 here, a desktop Linux tablet-sized touch screen is a touch computer)', ss7 && ss7.tpc === 0 && ss7.dev === 'desktop', JSON.stringify(ss7));
+      ok('#1602 a non-touch desktop is neither a tablet nor a touch computer (dev desktop, tpc 0)', ss7 && ss7.tpc === 0 && ss7.dev === 'desktop', JSON.stringify(ss7));
       await c7.close(); }
     // #1602 a copy on another address (the Claude artifact) logs to the family site with an absolute address (the worker answers the preflight)
     { const c8 = await b.newContext(L.VIEWPORT); await c8.addInitScript(() => { window.__fast = true; window.TAL_noHome = true; window.__ssWait = 100; });
