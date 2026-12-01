@@ -203,13 +203,15 @@ function twStep(s,inp,dt){dt=dt||TW.DT;if(s.won)return;s.t+=dt;const P=s.p,W2=TW
   P.forEach((p,k)=>{if(s.held<0&&s.key&&Math.abs(p.x-s.key.x)<.6&&s.key.y>p.f-H-.3&&s.key.y<p.f+.2){s.held=k;s.ev.push('key');}});
   if(s.held>=0){const h=P[s.held];s.key.x=h.x;s.key.y=h.f-H-.35;}
   if(s.held>=0&&P.every(p=>Math.abs(p.x-(s.door.c+.5))<.55&&p.f>s.door.r+.5&&p.f<=s.door.r+1.001)){s.won=true;s.ev.push('win');}}
-/* the friend of the solo game: follows the hero, jumps small blocks, stops while "עֲמֹד!" is on */
-function twFriend(s,stay){const a=s.p[0],b=s.p[1];if(stay)return {};const d=a.x-b.x,i={};
-  if(Math.abs(d)>1.15){i[d>0?'r':'l']=true;const c=Math.floor(b.x+(d>0?.7:-.7)),r=Math.floor(b.f-.1);if(twSolid(s,c,r,b))i.j=true;}return i;}
+/* the friend of the solo game: follows the hero, jumps small blocks, stops while "עֲמֹד!" is on;
+   when the hero holds the key at the door, the friend walks into the door too (#1557 review) */
+function twFriend(s,stay){const a=s.p[0],b=s.p[1];if(stay)return {};
+  const dc=s.door.c+.5,atDoor=s.held>=0&&Math.abs(a.x-dc)<.55,d=(atDoor?dc:a.x)-b.x,i={};
+  if(Math.abs(d)>(atDoor?.1:1.15)){i[d>0?'r':'l']=true;const c=Math.floor(b.x+(d>0?.7:-.7)),r=Math.floor(b.f-.1);if(twSolid(s,c,r,b))i.j=true;}return i;}
 const TW_RULE='🔑 עִמְדוּ אֶחָד עַל הָרֹאשׁ שֶׁל הַשֵּׁנִי, קְחוּ אֶת הַמַּפְתֵּחַ, וְהַגִּיעוּ יַחַד לַדֶּלֶת!';
 const TW_SAY='עִמְדוּ אֶחָד עַל הָרֹאשׁ שֶׁל הַשֵּׁנִי, קְחוּ אֶת הַמַּפְתֵּחַ, וְהַגִּיעוּ יַחַד לַדֶּלֶת';
 const TW_PICK='בַּחֲרוּ אֵיךְ לְשַׂחֵק: יַחַד אוֹ לְבַד.';
-T.addSay&&T.addSay([TW_SAY+'.',TW_PICK,'עֲמֹד!']);   /* #266 for pregen */
+T.addSay&&T.addSay([TW_SAY+'.',TW_PICK]);   /* #266 for pregen */
 const TWN=4;   /* levels in one round; the next round goes on with the next four (8 levels in all) */
 function tower(){const F=frame('tower');const a=A();a.tw=a.tw||{next:0,said:0};const K={countdown,finish,setCur:c=>{cur=c;}};
   let alive=true,mode=null,s=null,r=0,done=0,restarts=0,stay=false,last=0,acc=0,ft=0,cv=null,cx=null,wonAt=0,pads=null;

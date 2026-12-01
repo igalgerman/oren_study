@@ -141,6 +141,20 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('#1557 a lone jump rises about 1.4 tiles; standing on a friend\'s head lifts it by the head (jump height from the floor > 2)',eng.onHead&&eng.solo>1&&eng.solo<1.6&&eng.lifted>eng.solo+.8&&eng.lifted>2,JSON.stringify({solo:eng.solo,lifted:eng.lifted,onHead:eng.onHead}));
  ok('#1557 the door opens only with the key AND both characters inside',!eng.noKey&&!eng.oneIn&&eng.both&&!eng.noKeyWalk,JSON.stringify({noKey:eng.noKey,oneIn:eng.oneIn,both:eng.both,walk:eng.noKeyWalk}));
  ok('#1557 8 levels, every one solved by a scripted solution that reaches the door, each in 60 s or less',eng.n===8&&eng.lv.length===8&&eng.lv.every(x=>x.won&&x.sec<=60)&&eng.closed,JSON.stringify(eng.lv));
+ // alone mode is solvable: hero inputs + twFriend + the עֲמֹד/בּוֹא toggle, ending with 'walk the hero to the door and stop' (#1557 review)
+ const solo=await p.evaluate(()=>{const M=window.__tower;
+   const SOLO={0:[{a:'go:14.5'}],
+     4:[{a:'go:5.6',u:'Bplate'},{stay:1,a:'go:12.5',u:'held'},{a:'go:8.5'},{stay:0}],
+     7:[{a:'go:6.4',u:'Bplate'},{stay:1,a:'hop:14.8'},{a:'go:15.5',u:'held'},{a:'hop:10.5'},{a:'go:10.5'},{stay:0}]};
+   const cmd=(s,c)=>{if(!c)return {};const [n,v]=c.split(':'),dd=+v-s.p[0].x;if(Math.abs(dd)<.09)return {};const i={};i[dd>0?'r':'l']=true;if(n==='hop')i.j=true;return i;};
+   const onPlate=s=>{const b=s.p[1];return b.g&&Math.abs(b.dx)<1e-6&&s.plates.some(q=>b.x+.35>q.c&&b.x-.35<q.c+1);};
+   const cond=(s,u)=>u==='won'?s.won:u==='held'?s.held>=0:u==='Bplate'?onPlate(s):false;
+   const out={};for(const i of Object.keys(SOLO)){const s=M.twMake(+i),sol=SOLO[i];let stay=false,fr=0;
+     sol.forEach((st,si)=>{if('stay' in st)stay=!!st.stay;const u=si===sol.length-1?'won':st.u;let n=0;
+       while(!s.won&&n++<2400){if(u?cond(s,u):Math.abs(+st.a.split(':')[1]-s.p[0].x)<.09&&s.p[0].g)break;M.twStep(s,[cmd(s,st.a),M.twFriend(s,stay)]);fr++;}});
+     out[+i+1]={won:s.won,sec:Math.round(fr/60)};}
+   return out;});
+ ok('#1557 alone: levels 1, 5 and 8 are won by the hero alone (friend follows, עֲמֹד/בּוֹא), the last step is just walking to the door and stopping',[1,5,8].every(n=>solo[n]&&solo[n].won&&solo[n].sec<=60),JSON.stringify(solo));
  // real play, together: two pads (big buttons), keys WASD + arrows, the screenshot of level 1 and 5
  for(const [lvIdx,nm] of [[0,'1'],[4,'5']]){
    await p.evaluate(i=>{document.querySelector('#ov').hidden=true;window.__fast=false;const a=window.__arc.state();a.tw={next:i,said:1};window.__arc.start('tower');},lvIdx);await sleep(500);
