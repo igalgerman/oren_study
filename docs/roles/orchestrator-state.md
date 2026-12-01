@@ -72,3 +72,6 @@
 
 ## 2026-12-01 07:07
 - PR 1494 merged 07:06. No owner merge-OK waiting. Open: #1485 (PR 1498) fix, #1511, #1491 express. Verify later that the PC checkout/watchdog run the merged code (not verified).
+
+## 2026-12-01 07:1x
+- #1511 now express (credit expires 22 Dec). Owner showed the billing page 07:08 (via inspector): auto-reload is OFF, so autoreload_off_confirmed may be set when the lane is turned on after #1511 (no separate ask). Then compare run first, console balance check on first real run.
