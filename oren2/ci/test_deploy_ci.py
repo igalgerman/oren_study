@@ -276,3 +276,13 @@ pm = "\n".join(l for l in wf.split("\n  preview-main:")[1].split("\n  pregen:")[
 assert "vars.PREVIEW_PROJECT != ''" in pm and "DEPLOY_ENABLED" not in pm and "needs:" not in pm.split("steps:")[0], "preview of main runs with the switch off"
 assert "PREVIEW: '1'" in pm and "PAGES_PROJECT: ${{ vars.PREVIEW_PROJECT }}" in pm and "deploy_ci.py compare" in pm and "oren-game\n" not in pm
 print("ok preview of main + compare (#815)")
+
+
+def test_tour_voice_check_waits_for_slow_clips():
+    """#1540: the voice-question check must wait for on-demand clips right after a deploy and retry the help tap once."""
+    import os
+    src = open(os.path.join(os.path.dirname(__file__), 'tour.js'), encoding='utf-8').read()
+    v = src[src.index("check('voice-question'"):src.index("check('sound-button'")]
+    assert 'null, 20000)) return \'question not spoken\'' in v
+    assert v.count("helpbtn:visible') .first().click()".replace("') .", "').")) == 2
+    assert 'sleep(90000)' in src

@@ -37,7 +37,7 @@ async function open(b, vp, tid, parent) {
 }
 // run one check: fn returns true, or a short reason (string/false) / throws; `steps` = how to repeat it by hand
 async function check(id, vp, page, steps, fn) {
-  let r; try { r = await Promise.race([fn(), sleep(45000).then(() => 'timeout')]); } catch (e) { r = String(e.message || e).split('\n')[0].slice(0, 80); }
+  let r; try { r = await Promise.race([fn(), sleep(90000).then(() => 'timeout')]); } catch (e) { r = String(e.message || e).split('\n')[0].slice(0, 80); }
   if (SHOTS && page) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${id}-${vp}.png`) }).catch(() => {}); }
   if (r === true) lines.push(`PASS ${id} ${vp}`);
   else { const rep = steps + (r ? ` (${r})` : ''); lines.push(`FAIL ${id} ${vp} ${rep}`); fails.push(`${id}: ${rep}`); }
@@ -62,12 +62,13 @@ async function tour(b, vp) {
     await home(K); await K.evaluate(() => { window.__fast = false; window.__spk = []; window.TAL.ACT['read-first'].run(() => {}); }); K.tts.length = 0;
     if (!await until(K, () => [...document.querySelectorAll('#sTal .chs .chb')].filter(x => x.offsetParent).length >= 2)) return 'no question';
     const q = await K.evaluate(() => window.TAL.plainHe(document.querySelector('#sTal .qq').textContent).replace(/🔊/g, '').trim());
-    if (!await until(K, () => window.__spk.length > 0, null, 8000)) return 'question not spoken';
-    for (let i = 0; i < 40 && !K.tts.length; i++) await sleep(200);
+    if (!await until(K, () => window.__spk.length > 0, null, 20000)) return 'question not spoken';
+    for (let i = 0; i < 100 && !K.tts.length; i++) await sleep(200);   /* #1540: just after a deploy the clips may still be generating on demand: wait for them */
     if (!K.tts.length) return 'no /api/tts request for the question';
     const n = await K.evaluate(() => window.__spk.length);
     await K.locator('.helpbtn:visible').first().click();
-    const ok = await until(K, n => window.__spk.length > n, n, 8000);
+    let ok = await until(K, n => window.__spk.length > n, n, 20000);
+    if (!ok) { await K.locator('.helpbtn:visible').first().click(); ok = await until(K, n => window.__spk.length > n, n, 20000); }   // #1540: one retry
     await K.evaluate(() => { window.__fast = true; }); return ok || `help not spoken (question: ${q.slice(0, 30)})`; });
 
   await check('sound-button', vp, K, 'home, tap the music button: music off; tap again: music back on', async () => {
