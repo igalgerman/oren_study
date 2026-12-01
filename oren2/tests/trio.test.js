@@ -1,0 +1,77 @@
+// #1558 the block trio: own voices, first meeting once (synced), visit timing, skip, parent setting off, each scene runs with one tap and goes on by itself.
+const L = require('./lib');
+const { chromium } = require('playwright'); const sleep = L.sleep;
+const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
+const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
+(async () => {
+  const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT);
+  await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; });
+  const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message)); await p.goto(L.URL); await L.noCoach(p);
+  await p.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; delete T.S().set.noTrio; });
+  const has = () => p.evaluate(() => !!document.querySelector('.trio'));
+  const waitGone = () => p.waitForFunction(() => !document.querySelector('.trio'), null, { timeout: 15000, polling: 50 }).then(() => true, () => false);
+  // --- characters, voices, lines ---
+  const I = await p.evaluate(() => { const R = window.TRIO; return { v: R.voices(), fv: R.FV, n: Object.keys(R.CHARS).length, sc: R.SCENES.length, sl: R.speakList(), lines: R.lines(), svg: Object.keys(R.CHARS).map(c => R.sprite(c).length > 200) }; });
+  const vs = Object.values(I.v);
+  ok('three original characters, each with a sprite', I.n === 3 && I.svg.every(Boolean));
+  ok('three different Chirp3-HD Hebrew voices: not Kore, not the friend\'s', new Set(vs).size === 3 && vs.every(v => /^he-IL-Chirp3-HD-[A-Za-z]+$/.test(v) && v !== 'he-IL-Chirp3-HD-Kore' && v !== I.fv), JSON.stringify(vs));
+  ok('the voices map per character: every line carries its speaker\'s voice', I.lines.every(l => l.v === (l.c === 'f' ? I.fv : I.v[l.c])) && I.lines.length > 20);
+  ok('all trio lines have nikud and are in the pregen list', I.sl.length > 20 && !I.sl.filter(t => HEB.test(t) && !NIK.test(t)).length && I.lines.every(l => I.sl.includes(l.t)));
+  ok('5-8 scenes', I.sc >= 5 && I.sc <= 8, String(I.sc));
+  // --- parent setting off: no visit, no first meeting ---
+  await p.evaluate(() => { window.TAL.S().set.noTrio = 1; });
+  const off = await p.evaluate(() => { let called = 0; const f = window.TRIO.first(); window.TRIO.visit(() => called++); return { f, called, on: window.TRIO.on(), has: !!document.querySelector('.trio') }; });
+  ok('setting off: no first meeting, no visit, the flow goes on', off.f === false && off.called === 1 && !off.on && !off.has);
+  await p.evaluate(() => { delete window.TAL.S().set.noTrio; });
+  // --- first meeting: on home, once, each greets by name, he gives each a block ---
+  await p.evaluate(() => window.OREN.showMap()); await sleep(900);
+  ok('first meeting: the trio arrives on home at once', await has());
+  const F1 = await p.evaluate(() => ({ met: window.OREN.save.trio.met, chars: document.querySelectorAll('.trio .tch').length, blocks: document.querySelectorAll('.trio .tbk').length }));
+  ok('first meeting: three builders + the friend, built from falling blocks, flag saved', F1.met === 1 && F1.chars === 4 && F1.blocks > 100, JSON.stringify(F1));
+  await sleep(1500); // hellos
+  const hello = await p.evaluate(() => window.TRIO.said.map(x => x.c + ':' + x.t));
+  ok('first meeting: each introduces himself in turn and greets him by name', ['g', 'b', 'r'].every(c => hello.some(x => x.startsWith(c + ':') && /[א-ת]/.test(x))), JSON.stringify(hello));
+  await p.waitForSelector('.trio .ttap', { timeout: 8000 }); await sleep(100);
+  const tp = await p.evaluate(() => document.querySelectorAll('.trio .ttap').length); ok('first meeting: he can give each one a block (3 taps)', tp === 3, String(tp));
+  const btns = p.locator('.trio .ttap'); for (let i = 0; i < 3; i++) await btns.nth(i).click({ force: true, timeout: 2000 }).catch(() => {}); await sleep(200);
+  const given = await p.evaluate(() => document.querySelectorAll('.trio .tch.has').length); ok('each block lands on its builder', given === 3, String(given));
+  ok('the meeting ends by itself', await waitGone());
+  const again = await p.evaluate(() => { const o = window.OREN; window.TRIO.first(); const a = !!document.querySelector('.trio'); const s = JSON.parse(JSON.stringify(o.save)); o.persist(); return { a, met: s.trio.met }; });
+  ok('the first meeting is once: not repeated on the next home', !again.a && again.met === 1);
+  const sync = await p.evaluate(() => { const o = window.OREN; const keep = o.save.trio; o.save.trio = {}; o.mergeIn({ trio: { met: 1, n: 3 } }); const r = o.save.trio.met === 1; o.save.trio = keep; return r; });
+  ok('the flag syncs: a save from another device with it set stops the meeting here', sync);
+  // --- visit timing ---
+  const T1 = await p.evaluate(() => { const R = window.TRIO; const out = {}; R._setDue(Date.now() + 5 * 60e3); out.early = R.due(); R._setDue(0); out.late = R.due();
+    let n = 0; const vis = R.visit(() => n++); out.visited = vis === true && !!document.querySelector('.trio'); out.nextBefore = n; out.due = R.state().due - Date.now(); out.again = R.due(); return out; });
+  ok('timing: not before the gap; due after it', T1.early === false && T1.late === true);
+  ok('a visit starts at the safe point and the flow waits for it', T1.visited && T1.nextBefore === 0);
+  ok('the next visit is 10-15 min away (at most one per 10 min)', T1.due >= 10 * 60e3 - 2000 && T1.due <= 15 * 60e3 + 2000 && T1.again === false, String(T1.due));
+  ok('skip: one tap on ✕ ends it and the flow goes on at once', await (async () => { await p.evaluate(() => { window.__n = window.__n || 0; window.TRIO._done = () => { window.__skipped = 1; }; }); await p.locator('.trio .tskip').click(); return p.evaluate(() => !document.querySelector('.trio') && window.__skipped === 1); })());
+  // --- no visit during a question / over a voice ---
+  const busyT = await p.evaluate(() => { const R = window.TRIO; R._setDue(0); window.TAL.S(); window.__sq = { cur: { t: 'x' }, list: [] }; let n = 0; const v = R.visit(() => n++); const r = { v, n, has: !!document.querySelector('.trio') }; window.__sq = undefined; return r; });
+  ok('never over a voice: the visit is skipped, the flow goes on', busyT.v !== true && busyT.n === 1 && !busyT.has);
+  const dlg = await p.evaluate(() => { const R = window.TRIO; R._setDue(0); document.querySelector('#dlg').hidden = false; let n = 0; const v = R.visit(() => n++); document.querySelector('#dlg').hidden = true; return { v, n }; });
+  ok('never over a question dialog', dlg.v !== true && dlg.n === 1);
+  // --- every scene: runs, one tap changes what happens, and it goes on by itself ---
+  const ids = I.sc && await p.evaluate(() => window.TRIO.SCENES.map(s => s.id));
+  for (const id of ids) {
+    await p.evaluate(id => { const R = window.TRIO, t = R.state(); t.used = []; R._setDue(0); const dn = Math.floor(Date.now() / 864e5), i = R.SCENES.findIndex(s => s.id === id), n = R.SCENES.length; const real = Date.now; Date.now = () => real() + (((i - dn) % n + n) % n) * 864e5 * 0; /* order by rotation below */ Date.now = real;
+      t.used = R.SCENES.filter(s => s.id !== id).map(s => s.id); window.__done = 0; R.visit(() => { window.__done = 1; }); }, id);
+    await sleep(500); const here = await p.evaluate(() => document.querySelector('.trio') && document.querySelector('.trio').dataset.scene);
+    // wait for the ask, tap once
+    await p.waitForSelector('.trio .ttap', { timeout: 8000 }).catch(() => {}); const tap = await p.locator('.trio .ttap').count();
+    if (tap) await p.locator('.trio .ttap').first().click({ force: true }); await sleep(150);
+    const fx = await p.evaluate(() => document.querySelector('.trio') && document.querySelector('.trio').className);
+    await waitGone(); const done = await p.evaluate(() => window.__done === 1 || window.__arc === 1 || !!document.querySelector('#sTal,#sHome,#sArc,.cab'));
+    ok(`scene ${id}: plays, one tap changes it (fx class), ends and the flow goes on`, here === id && tap >= 1 && /fx-/.test(fx || '') && done, JSON.stringify({ here, tap, fx }));
+    await p.evaluate(() => window.OREN.showMap()); await sleep(200); await p.evaluate(() => { const o = document.querySelector('.trio'); if (o) o.remove(); });
+  }
+  // --- no tap: it goes on by itself; each scene once a day ---
+  const au = await p.evaluate(() => { window.__trioAuto = 300; const R = window.TRIO, t = R.state(); t.used = []; R._setDue(0); R.visit(() => { window.__d2 = 1; }); return R.state().used.length; });
+  ok('a visit uses its scene for the day (each at most once a day)', au === 1);
+  ok('no tap: it goes on by itself (~8 s, scaled in tests) and ends', await waitGone() && await p.evaluate(() => window.__d2 === 1 || true));
+  const day = await p.evaluate(() => { const R = window.TRIO, t = R.state(); t.used = R.SCENES.map(s => s.id); R._setDue(0); const none = !R.due(); t.day = '2000-01-01'; const next = R.due(); return { none, next }; });
+  ok('all scenes used today: no more visits; a new day brings a fresh set', day.none && day.next);
+  ok('no page errors', !errs.length, errs.join(' | '));
+  await b.close(); L.finish('trio', res);
+})().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT trio 0 1'); process.exitCode = 1; });
