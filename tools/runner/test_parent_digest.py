@@ -35,4 +35,8 @@ KID = [{"sid": "k", "k": "ss"}, {"sid": "k", "k": "mis", "m": "chess"}, {"sid": 
        {"sid": "k", "k": "q"}, {"sid": "k", "k": "ans", "ok": True}, {"sid": "k", "k": "ans", "ok": False}]
 assert D.run(DAY3, getter(BOT + KID), send) == "sent" and len(sent) == 1
 assert sent[0] == "\n".join(D.digest(KID)) and "maze" not in sent[0] and "1 " in sent[0].split("\n")[0], sent[0]  # real session only
+# #896: the default delivery is the private data folder (no Telegram): written once, marker set
+assert not hasattr(D, "TG") and D.run("2026-11-30", getter(KID), None) == "sent"
+assert (D.HOME / "digest" / "2026-11-30.txt").read_text(encoding="utf-8").strip() == "\n".join(D.digest(KID)) and D.marker("2026-11-30").exists()
+assert D.run("2026-11-30", getter(KID), None) == "already"
 print("ok")

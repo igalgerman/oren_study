@@ -36,5 +36,5 @@ Say the count once ("5 items, first: ...") and start. No long list.
 ## 5. Close the round
 - Answered: one line each (item, his answer, what it unlocks, link).
 - Still open: one line each with the link, and why (not asked, he skipped it).
-- Reminders: name the existing mechanism (the 2 h Telegram reminder of the open question). Say "no checkpoint exists" if none; never promise a manual check later.
+- Reminders: name the existing mechanism (the daily owner to-do reminder; the old 2 h Telegram reminder is gone, #896). Say "no checkpoint exists" if none; never promise a manual check later.
 - Anything you can do now (unblock, rebase, file the follow-up issue) do it now.

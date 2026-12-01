@@ -107,7 +107,7 @@ print("ok cloud lanes")
 
 # ---------- #289: the AI observer runs as a cloud scheduled task; the PC only relays its comment (no claude -p here) ----------
 A.STATE = tmp / "ai_observer.cloud.json"
-A.LAUNCH = lambda *a, **kw: {"ok": True}; A.TELEGRAM = lambda t: 1; A.WEEK_STOP = lambda: False   # #525: never a real cloud start / owner post here
+A.LAUNCH = lambda *a, **kw: {"ok": True}; A.PUSH = lambda t: 1; A.WEEK_STOP = lambda: False   # #525: never a real cloud start / owner post here
 OQ.GH = lambda *a, **kw: (0, GQL([]) if a[:2] == ("api", "graphql") else "[]")   # #603: the once-cleanup reads #193
 claude = FakeClaude(out="OBSERVER: never used")
 A.RUN = claude
@@ -178,11 +178,11 @@ A.run_if_due(told150.append, lambda s: None, now=t30, where="cloud", gh=GH(), ap
 assert len(told150) == 1 and "#150 the newest" in told150[0], told150
 print("ok #289 cloud AI observer relay")
 
-# ---------- #525: the triggers never ran. Silence -> ONE owner note (owner_q, also Telegram), at most every 12 h; until a
+# ---------- #525: the triggers never ran. Silence -> ONE owner note (owner_q, also owner push), at most every 12 h; until a
 # trigger-made comment is seen the watchdog starts the observer prompt itself as a cloud job every hour (remote.launch) ----------
 A.STATE = tmp / "ai_observer.525.json"
 posts, starts = [], []
-A.TELEGRAM = lambda text: posts.append(("tg", "QUESTION: " + text)) or 1; A.WEEK_STOP = lambda: False   # #899: Telegram notice, no owner_q
+A.PUSH = lambda text: posts.append(("tg", "QUESTION: " + text)) or 1; A.WEEK_STOP = lambda: False   # #899: owner push notice, no owner_q
 def LAUNCH(ok=True):
     def launch(n, task, cwd, name=None, model=None, desk=False):
         starts.append({"task": task, "name": name, "desk": desk, "model": model}); return {"ok": ok}
@@ -322,13 +322,13 @@ assert len(told899) == 1 and "click the login" in told899[0] and "rebase" in tol
 assert "merge #531" not in told899[0], told899                                   # 'owner: merge #n' is the watchdog's (#542)
 # silence: known reason (week stop) -> nothing for the owner
 tg = []; todo = []
-A.TELEGRAM = lambda text: tg.append(text) or 1
+A.PUSH = lambda text: tg.append(text) or 1
 A.TODO_ADD = None
 A.WEEK_STOP = lambda: True
 A.STATE = tmp / "ai_observer.899b.json"
 s0 = {"relay_since": 0}; A.save_state(s0)
 assert A.owner_note(100 * 3600) is False and tg == [] and oq_posts == []
-# silence, no reason, no to-do list yet: ONE Telegram notice per 24 h, never owner_q
+# silence, no reason, no to-do list yet: ONE owner push notice per 24 h, never owner_q
 A.WEEK_STOP = lambda: False
 assert A.owner_note(100 * 3600) is True and len(tg) == 1
 assert A.owner_note(101 * 3600) is False and A.owner_note(123 * 3600) is False and len(tg) == 1   # < 24 h: nothing more
@@ -342,11 +342,11 @@ A.TODO_ADD = lambda **kw: todo.append(kw) or True
 assert A.owner_note(100 * 3600) is True and len(todo) == 1 and todo[0]["kind"] == "step" and todo[0]["check"] == "trigger-seen"
 assert A.owner_note(100 * 3600 + 13 * 3600) is False and A.owner_note(100 * 3600 + 60) is False and len(todo) == 1 and len(tg) == 2
 assert oq_posts == []
-# a Telegram send that fails (0) is no notice: tried again on the next tick, not 24 h later
+# a owner push send that fails (0) is no notice: tried again on the next tick, not 24 h later
 A.TODO_ADD = None; A.STATE = tmp / "ai_observer.899e.json"; A.save_state({"relay_since": 0})
-A.TELEGRAM = lambda text: 0
+A.PUSH = lambda text: 0
 assert A.owner_note(100 * 3600) is False
-A.TELEGRAM = lambda text: tg.append(text) or 1
+A.PUSH = lambda text: tg.append(text) or 1
 assert A.owner_note(100 * 3600 + 60) is True and len(tg) == 3
 OQ.post = _orig_post
 print("ok 899")

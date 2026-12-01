@@ -1659,7 +1659,7 @@ def silent_action(resumes):
 
 def push_silent(n, url, minutes):
     try:
-        import telegram; telegram.send(f"cloud worker for #{n} silent {minutes} min after a nudge and a restart ({url}); needs a look")
+        import owner_push; owner_push.send(f"cloud worker for #{n} silent {minutes} min after a nudge and a restart ({url}); needs a look")
     except Exception: pass
 
 def record_silence(n, minutes, now=None):
@@ -1702,7 +1702,7 @@ def note_dead(state, now):
     return new, len(times), alert
 
 def record_dead(n, now=None):
-    """Remember a dead session; at 2 in 30 min pause starts (the pass logs `dead lanes: N`) and tell Telegram + the orchestrator once per 3 h."""
+    """Remember a dead session; at 2 in 30 min pause starts (the pass logs `dead lanes: N`) and tell owner push + the orchestrator once per 3 h."""
     now = time.time() if now is None else now
     st, count, alert = note_dead(dead_state(), now)
     RUNS.mkdir(parents=True, exist_ok=True)
@@ -1710,7 +1710,7 @@ def record_dead(n, now=None):
     if alert:
         msg = f"dead lanes: {count} cloud sessions silent {DEAD_MINUTES}+ min within 30 min (last #{n}); no new cloud starts for 30 min"
         try:
-            import telegram; telegram.send(msg)
+            import owner_push; owner_push.send(msg)
         except Exception: pass
         tell_orchestrator(msg)
     return count
@@ -2058,13 +2058,13 @@ def notice_text(n, pr, note):
     return f"Owner notice (#901, decided by rule, issue #{n}, PR #{pr}): {note} - override = a new issue (the old choice stays until it lands; /undo for a quick revert)."
 
 def post_decided(n, pr, notes):
-    """#901: every `decided:` note -> one notice line on the issue + one Telegram line (the weekly round list; kind `notice` once #895 exists)."""
+    """#901: every `decided:` note -> one notice line on the issue + one owner push line (the weekly round list; kind `notice` once #895 exists)."""
     out = []
     for note in decided_notes(notes):
         t = redact(notice_text(n, pr, note)); out.append(t)
         gh("issue", "comment", str(n), "--body", t)
         try:
-            import telegram; telegram.send(t)
+            import owner_push; owner_push.send(t)
         except Exception: pass
     return out
 
@@ -2671,8 +2671,8 @@ def remote_review_prompt(n, pr, round1="", plan=None):
             + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else ""))
 
 def owner_push(text):
-    """#1460: ONE owner push (Telegram), e.g. 'the API key needs renewing'; a failed send never stops a review."""
-    try: import telegram; return telegram.send(text)
+    """#1460: ONE owner push, e.g. 'the API key needs renewing'; a failed send never stops a review."""
+    try: import owner_push; return owner_push.send(text)
     except Exception: return 0
 
 def api_review_prompt(n, pr, round1="", plan=None):
