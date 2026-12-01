@@ -51,6 +51,27 @@ assert any("auto-resume 1/2" in b and "review" in b for n, b in log["comments"] 
 assert {i["number"] for i in r.select(issues, 5, 3)} == {6, 185, 186}
 print("ok auto_resume review/fix")
 
+# #1519: a batch member or a PR whose lane is another issue is never resumed through that issue; the lane issue is
+for extra in ({"lane": 1485}, {"batch": True}):
+    log, kw = fakes({1451: {"pr": 9, "mergeable": "MERGEABLE", "verdict": "", **extra}}.get)
+    assert r.auto_resume([I(1451, B)], **kw) == [] and not log["labels"] and not log["comments"], (extra, log)
+log, kw = fakes({1485: {"pr": 9, "mergeable": "MERGEABLE", "verdict": "", "lane": 1485}}.get)
+assert r.auto_resume([I(1485, B)], **kw) == [(1485, "review")]
+# the parked lane issue (blocked + manual) stays parked, and its members cannot start the PR either
+log, kw = fakes({1485: {"pr": 9, "mergeable": "MERGEABLE", "verdict": "", "lane": 1485}, 1451: {"pr": 9, "mergeable": "MERGEABLE", "verdict": "", "lane": 1485}}.get)
+assert r.auto_resume([I(1485, ["blocked", "manual"]), I(1451, B)], **kw) == [] and not log["labels"]
+# resume_lookup: lane from the branch, batch from the issue's "In batch #N" comment
+_s = (r.find_pr, r.gh)
+r.find_pr = lambda n: 9
+def _g(*a, **k):
+    if a[:2] == ("pr", "view"): return 0, json.dumps({"number": 9, "state": "OPEN", "isDraft": False, "mergeable": "MERGEABLE", "headRefOid": "x", "commits": [], "comments": [], "headRefName": "lane/1485"})
+    return 0, json.dumps({"comments": [{"body": "In batch #1485"}]})
+r.gh = _g
+try: i2 = r.resume_lookup(1451)
+finally: r.find_pr, r.gh = _s
+assert i2["lane"] == 1485 and i2["batch"] is True, i2
+print("ok #1519 batch members never auto-resumed")
+
 # cap of 2: the third time it stays blocked + needs-orchestrator, one note to the orchestrator
 for k in (2, 3):
     iss = [I(185, B)]
