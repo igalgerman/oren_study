@@ -4,8 +4,11 @@
 # Needs network access to api.cloudflare.com with a token (Pages:Edit, Workers KV Storage:Edit, D1:Edit, Account Settings:Read).
 set -euo pipefail
 cd "$(dirname "$0")/../.."          # oren2/
+# #1379: the owner console (page, api, github hook, its migrations) lives in INFRA, tools/console/; make_worker.py reads the same folder. Without it a production deploy would drop the console: stop.
+export CONSOLE_DIR="${CONSOLE_DIR:-../tools/console}"
 # #1377: no production deploy (branch main) while the repo switch DEPLOY_ENABLED is off; pr-<n> previews and the PREVIEW project are always allowed
 python3 ci/deploy_ci.py branchguard >/dev/null 2>&1 || { echo "STOPPED: deploy off in this repo (DEPLOY_ENABLED is not 1), no production deploy"; exit 1; }
+[ "${PREVIEW:-}" = 1 ] || [ "${DEPLOY_BRANCH:-main}" != main ] || [ -d "$CONSOLE_DIR/migrations" ] || { echo "STOPPED: console folder missing ($CONSOLE_DIR), no production deploy"; exit 1; }   # previews of a game-only checkout may go without it
 BUILD_ID=1 python3 build_talents.py # index.html + cf/public/index.html, with the build id (#1456; the committed copies keep the placeholder)
 python3 cf/tools/make_worker.py     # cf/dist/_worker.js (site + save API in one file)
 ACC="${CLOUDFLARE_ACCOUNT_ID:-4c3b50ff49c164a76d735099e5d0e932}"
@@ -24,7 +27,8 @@ if [ "$ACTION" = create ]; then
   DBID=$(curl -sS -X POST "${AUTH[@]}" -H 'content-type: application/json' -d "{\"name\":\"${DB_NAME:-oren-game}\"}" "$API/d1/database" | python3 -c "import sys,json;d=json.load(sys.stdin);print((d.get('result') or {}).get('uuid') or '')") || true
   [ -z "$DBID" ] && { echo "STOPPED: database create failed"; exit 1; }
 fi
-for M in cf/migrations/*.sql; do   # every migration is CREATE ... IF NOT EXISTS: safe to apply on each deploy (#869)
+for M in cf/migrations/*.sql "$CONSOLE_DIR"/migrations/*.sql; do
+  [ -f "$M" ] || continue   # every migration is CREATE ... IF NOT EXISTS: safe to apply on each deploy (#869)
   curl -sS -X POST "${AUTH[@]}" -H 'content-type: application/json' -d "$(python3 -c "import json,sys;print(json.dumps({'sql':open(sys.argv[1]).read()}))" "$M")" "$API/d1/database/$DBID/query" >/dev/null || true
 done
 if [ "$ACTION" != ok ] || [ "${PREVIEW:-}" = 1 ]; then   # binding changes only on an explicit create/rebind (or the separate preview project)
