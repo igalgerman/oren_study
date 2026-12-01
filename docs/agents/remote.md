@@ -92,15 +92,11 @@ qwin does not send the answer itself for these issues (no double send); a cloud 
   cloud lane's flow (`runner.remote_task`). Local `run-<n>` lanes (`local_lanes`) keep their local worker.
 - The orchestrator's reviews and fixes: `runner.py <n> --cloud-review` / `runner.py <n> --cloud-fix="<points>"` (ORCHESTRATOR.md).
 
-## Play log key for cloud sessions (#715)
-- Cloud sessions (runner lanes, reviews, scheduled tasks) read the play log with the environment variable `LOG_READ_KEY`: set it in
-  the Claude Code cloud environment (claude.ai/code > the environment > edit > environment variables), same value as the Cloudflare
-  Pages secret `LOG_READ_KEY` (project oren-game) and the PC's `.env`. The owner sets it; no session ever sees or writes the value.
-- It is **read-only**: `oren2/cf/tools/make_worker.py` accepts it for GET under `/api/log` only; every write is refused
-  (`oren2/tests/eventlog.test.js`).
-- Use `python3 tools/playlog.py day YYYY-MM-DD` (reads the variable first, then `.env`) or `GET /api/log/summary` with header
-  `x-admin-key: $LOG_READ_KEY`. Never print, log, commit or post the key. Not set: `playlog.py` prints the single line
-  `LOG_READ_KEY missing in the cloud environment` and stops (no 401 loop); report that line, do not ask for the key.
+## Play log key for cloud sessions (#715, #1567)
+- Cloud sessions read logs with `curl https://oren-game.pages.dev/api/log/summary?days=N` (the proxy adds the key); also `/api/log/raw`, `/api/log/review?day=`, `/api/log/digest?days=`, or `python3 tools/playlog.py day YYYY-MM-DD`. Send no key header yourself, never ask for the key.
+- The key is the **read-only** `LOG_READ_KEY` saved by the owner as a **network secret** of the cloud environment (host `oren-game.pages.dev`, header `x-admin-key`). Never in the repo, an environment variable or a setup script; never the parent `DIAG_KEY`. Same value as the Cloudflare Pages secret `LOG_READ_KEY` (project oren-game). No session ever sees or writes the value.
+- It is **read-only**: `oren2/cf/tools/make_worker.py` accepts it for GET under `/api/log` only; every write and every admin endpoint refuses it (`oren2/tests/eventlog.test.js`).
+- Start check: `python3 tools/runner/logkey_check.py` (inbox, ask and workers run it first) requests `/api/log/summary?days=1`; 200 = ok, 401 = prints `cloud log key missing` and asks the owner once a day (Hebrew, with the steps) through the owner channel. Test: `tools/runner/test_logkey_check.py`.
 - Comments and issues get aggregates only (counts, ids, times), never raw events or kid answers.
 
 ## Renew the repo interaction limit (#829, owner steps)
