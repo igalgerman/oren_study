@@ -32,12 +32,16 @@ if out.exists() and '--force' not in sys.argv:
     have=out.read_bytes(); h=hashlib.sha256(have).hexdigest()
     try: last=STAMP.read_text().split()[0]
     except (OSError,IndexError): last=''
-    try: head=subprocess.run(['git','show','HEAD:./index.html'],cwd=d,capture_output=True,timeout=30).stdout
-    except (OSError,subprocess.SubprocessError): head=None
-    if head is not None and h!=last and have!=head and have!=idx.encode('utf-8'):
+    def committed(ref):
+        try: return subprocess.run(['git','show',ref+':./index.html'],cwd=d,capture_output=True,timeout=30).stdout
+        except (OSError,subprocess.SubprocessError): return None
+    head=committed('HEAD')
+    # #1447: in a merge, main's built copy (MERGE_HEAD) is a legit copy too (git checkout --theirs leaves it)
+    merge=committed('MERGE_HEAD')   # no merge in progress: git fails, empty output, never equal to a built copy
+    if head is not None and h!=last and have!=head and have!=merge and have!=idx.encode('utf-8'):
         sys.exit('build stopped: oren2/index.html was edited by hand (it is a build output since #791). Move the change into '
-                 'core.html (or a part .js), take the committed copy back (git checkout -- oren2/index.html; in a merge: '
-                 'git checkout --theirs oren2/index.html), then build again. --force overwrites it.')
+                 'core.html (or a part .js), take the committed copy back (git checkout HEAD -- oren2/index.html oren2/cf/public/index.html; '
+                 'works in a merge too), then build again. --force overwrites it.')
 out.write_bytes(idx.encode('utf-8'))
 STAMP.write_text(hashlib.sha256(idx.encode('utf-8')).hexdigest()+' '+KIND+'\n')
 print('injected',len(css),len(js),'name:',KIND)
