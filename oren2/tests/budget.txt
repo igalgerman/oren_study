@@ -74,3 +74,4 @@ arcade-desktop 90          # #668 air hockey round added (~15 s: countdown + mou
 arcade-phone 90            # #668 same on the phone viewport
 walk 100                  # #100 speaker buttons >= 44 px measured inside the activity walk + home + story (~1 s) ; #745 example walker + #356 back arrow (~15 s) + #1083 canary self-test (clip rule, Edge + tablet walk of 2 screens, good and broken clips: ~25 s)
 mcp 60                    # #674 MCP server on the worker: auth/revoke, every tool, writes logged, rate limits (worker + fake KV/D1, no browser): ~2 s
+savesafe 60               # #1608 reload, full store, retry of the first family read, two devices: ~15 s

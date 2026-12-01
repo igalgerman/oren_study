@@ -1213,7 +1213,15 @@ window.addEventListener('error',e=>{const w=e?errWhere(e):'';logIssue('err',Stri
 let oopsT=0;
 function oopsHome(){try{if(!['sTal','sPlay','sLearn'].some(id=>{const x=$('#'+id);return x&&!x.hidden;}))return;if(Date.now()-oopsT<3000)return;oopsT=Date.now();
   try{persist();}catch(x){}showMap();setTimeout(()=>{try{if(window.FRIEND&&FRIEND.oops)FRIEND.oops();}catch(x){}},0);}catch(x){}}
-function persist(keepT){if(!keepT)save.t=Date.now();if(!kidSave){const j=setJ();if(j!==lastSetJ){if(lastSetJ)save.setT=Date.now();lastSetJ=j;}}if(kidSave){try{localStorage.setItem(KEY+'-parent',JSON.stringify(save));}catch(e){}return;}try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}cloudSave();evFlush('save');}
+/* #1608: the main save writes (persist, famKeep) go through lsPut; the small one-off writes (logIssue, diagSend, cloudInit, avatar fixes) keep a plain, silent setItem. A failed or full store is no longer silent: the failure is counted in the problem log
+   (save.iss kind 'store', in memory, no storage write, so no loop), room is made by dropping the sync diagnostics once, and the progress stays in memory
+   and goes to the family save (cloudSave) so nothing is lost; the next successful write stores everything again. */
+/* the same counting as logIssue() above, inline because logIssue skips on a failed store by design and has its own storage write */
+function lsPut(k,v){try{localStorage.setItem(k,v);return true;}catch(e){}
+  try{localStorage.removeItem(DIAG.k);localStorage.setItem(k,v);return true;}catch(e2){}
+  try{if(!kidSave){const d=today();save.iss=save.iss||[];let x=save.iss.find(y=>y.d===d&&y.k==='store');if(!x){x={d,k:'store',n:0};save.iss.push(x);save.iss=save.iss.slice(-30);}x.n++;x.m=String(e2&&e2.name||'store').slice(0,60);}
+    if(!kidSave){cloud.dirty=true;setTimeout(cloudSave,0);}}catch(e3){}return false;}
+function persist(keepT){if(!keepT)save.t=Date.now();if(!kidSave){const j=setJ();if(j!==lastSetJ){if(lastSetJ)save.setT=Date.now();lastSetJ=j;}}if(kidSave){try{localStorage.setItem(KEY+'-parent',JSON.stringify(save));}catch(e){}return;}lsPut(KEY,JSON.stringify(save));cloudSave();evFlush('save');}
 /* parent play: a separate sandbox user with everything open; never touches the kid's save or the cloud */
 let kidSave=null;
 /* #44 autosave of the place + pause. HERE = the task the kid is in, on THIS device only (localStorage 'oren4-here', never in the family save: no extra
@@ -1404,12 +1412,13 @@ async function diagSend(retry){if(DIAG.sent||!FAM.on||kidSave)return;DIAG.sent=1
 async function famNow(){if(!FAM.on||kidSave)return;cloud.dirty=true;cloud.next=0;FAM.force=true;try{await cloudFlush();}finally{FAM.force=false;}}
 /* #683: a merge from the family copy (a pull, or the merge before an upload) changed memory only; the browser copy is written too, so a delete
    on another device (the words from his life) leaves nothing behind here. Not in the parent's sandbox (save is the sandbox copy then). */
-function famKeep(){if(kidSave)return;try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}}
+function famKeep(){if(kidSave)return;lsPut(KEY,JSON.stringify(save));}
 async function famPull(){if(!FAM.on||kidSave)return;try{const snap=await cloud.ref.get();if(snap.exists){FAM.sf=snap.sf||0;FAM.upT=+snap.data().upT||0;const before=JSON.stringify([save.set,save.gems,save.time]);mergeIn(snap.data());updateGems();if(before!==JSON.stringify([save.set,save.gems,save.time])){famKeep();emit('synced');}}}catch(e){}}
 async function cloudInit(){
+  if(cloudInit.busy)return;cloudInit.busy=1;/* #1608: one run at a time (the 'online' event can fire while a retry timer waits) */
   try{for(let i=0;i<40&&!window.__site&&!(window.claude&&window.claude.use);i++)await new Promise(r=>setTimeout(r,100));
     if(!window.claude||!window.claude.use){if(!/^https?:$/.test(location.protocol)||window.__noFamily)return;
-      FAM.id=FAMILY;const ref=famRef(FAMILY);try{const snap=await ref.get();if(snap.exists){FAM.sf=snap.sf||0;FAM.upT=+snap.data().upT||0;mergeIn(snap.data());}}catch(e){addEventListener('online',()=>cloudInit(),{once:true});return;}
+      FAM.id=FAMILY;const ref=famRef(FAMILY);try{const snap=await ref.get();if(snap.exists){FAM.sf=snap.sf||0;FAM.upT=+snap.data().upT||0;mergeIn(snap.data());}}catch(e){/* #1608 any failed first read (server error, timeout) is retried with a growing wait, not only 'offline'; before this a PC browser stayed unsynced for the whole session */const n=cloudInit.n=(cloudInit.n|0)+1;if(!cloudInit.on){cloudInit.on=1;addEventListener('online',()=>{if(!FAM.on)cloudInit();});}setTimeout(()=>{if(!FAM.on)cloudInit();},(window.__famRetry!=null?window.__famRetry:5000)*Math.min(12,Math.pow(2,n)));return;}
       const old=oldFamId();let moved=!old;if(old)try{const os=await famRef(old).get();if(os.exists)mergeIn(os.data());moved=true;}catch(e){}
       cloud.ref=ref;FAM.on=true;try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}cloud.dirty=true;FAM.force=true;await cloudFlush();FAM.force=false;
       if(moved&&!cloud.dirty)try{localStorage.setItem('oren4-family',FAMILY);}catch(e){}
@@ -1419,7 +1428,7 @@ async function cloudInit(){
     const snap=await ref.get();if(snap.exists)mergeIn(snap.data());else{const old=await db.doc(base+'progress').get();if(old.exists)migrateOld(old.data());}
     cloud.ref=ref;try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}cloud.dirty=true;cloudFlush();
     updateGems();if($('#dlg').hidden){if(!$('#sWorld').hidden&&curWorld)showWorld(curWorld);}
-  }catch(e){}
+  }catch(e){}finally{cloudInit.busy=0;}
 }
 const stars=id=>save.s[id]|0;
 const totalStars=()=>ALLLV.reduce((s,l)=>s+stars(l.id),0);
