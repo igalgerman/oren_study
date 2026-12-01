@@ -364,6 +364,29 @@ O.on('voice',(on,cut)=>{const t=Date.now();vOn=!!on;if(on){vS=t;return;}vE=t;if(
 setInterval(()=>{const t=Date.now();quiet(t);document.querySelectorAll('.chs.lsn').forEach(r=>{if(r._ls&&r._ls.until<=t)free(r);});},100);
 new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes){if(n.nodeType!==1)continue;
   const rs=n.matches('.chs')?[n]:n.querySelectorAll('.chs');rs.forEach(r=>{if(!r.querySelector('.chb'))return;if(!r._q)onRow(r);if(!lsOff())gate(r);});}}).observe(document.body,{childList:true,subtree:true});
+/* #1559 one rule for every "continue" button of a content screen: it rests (soft fill) until the voice has read the screen.
+   No voice (offline, muted, auto-read off): ~1 s per 4 words. Never blocks: 8 s at most. A tap while it rests = a gentle shake and
+   the friend's line, once per session. Parent setting "לחכות לסוף ההקראה לפני המשך" (readHelp().hold) off = never rests. */
+const HD={CAP:8000,NOVOICE:1500,said:false,LINE:'רֶגַע, בּוֹא נִשְׁמַע עַד הַסּוֹף 🙂'};FR.hold=HD;HD.isCont=b=>!!b&&b.matches('button.bigbtn')&&HWORDS.test(hnorm(b.textContent));HD.free=b=>hFree(b);
+const HWORDS=/^(המשך|לשאלות|הבנתי|הבא|קיבלתי|הלאה|הלאה לשאלות|בוא נתחיל|יאללה)$/;
+const hnorm=t=>String(t||'').replace(/[֑-ׇ]/g,'').replace(/[^֐-׿a-z\s]/gi,' ').replace(/\s+/g,' ').trim();
+const hOn=()=>(window.__listen!==false||window.__holdAudit)&&!(O.readHelp&&O.readHelp().hold===false);
+const hText=b=>{const sc=b.closest('.screen,#sTal,#sPlay,section')||document.body;return O.sayNow||sc.textContent||'';};
+function hMs(b){const w=hnorm(hText(b)).split(' ').filter(Boolean).length;return Math.min(HD.CAP,Math.max(1000,Math.ceil(w/4)*1000));}
+function hFree(b){const s=b._hd;if(!s)return;b.classList.remove('hold');b.removeAttribute('aria-disabled');b.style.removeProperty('--hold');s.done=1;}
+function hAdd(b){if(b._hd||!b.matches('button.bigbtn')||b.closest('#sPar,.paused,[data-nohold]'))return;
+  if(!HWORDS.test(hnorm(b.textContent)))return;if(!hOn())return;
+  const ms=hMs(b),s=b._hd={t0:Date.now(),ms,done:0};b.classList.add('hold');b.setAttribute('aria-disabled','true');b.style.setProperty('--hold',ms+'ms');}
+function hTick(){const t=Date.now();document.querySelectorAll('button.hold').forEach(b=>{const s=b._hd;if(!s||!b.isConnected){return;}
+  if(!hOn()||t-s.t0>=HD.CAP){hFree(b);return;}
+  const heard=vE>=s.t0&&vS>=s.t0&&!vOn,quiet=!vOn&&vS<s.t0&&t-s.t0>=HD.NOVOICE;   /* quiet: no voice began on this screen */
+  if(heard||(noVoice()&&t-s.t0>=s.ms)||(quiet&&t-s.t0>=s.ms))hFree(b);});}
+setInterval(hTick,100);
+document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.target.closest('button.hold');if(!b||window.__holdAudit)return;   /* the audit only checks that every continue button is gated, it never blocks the walk */
+  e.stopImmediatePropagation();e.preventDefault();b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');setTimeout(()=>b.classList.remove('shake'),600);
+  if(!HD.said){HD.said=true;talk(HD.LINE,{ms:3500});}},true);
+function hScan(n){if(n.nodeType!==1)return;if(n.matches('button'))hAdd(n);n.querySelectorAll('button.bigbtn').forEach(hAdd);}
+new MutationObserver(ms=>{for(const m of ms)m.addedNodes.forEach(hScan);}).observe(document.body,{childList:true,subtree:true});
 FR._cur=()=>cur;
 window.FRIEND=FR;window.PATHBAR=PATHBAR;
 })();

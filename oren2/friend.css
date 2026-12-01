@@ -80,3 +80,9 @@ body.fron #screens{padding-bottom:84px}
 .frcard .bigbtn{margin-top:10px}
 .frnext{background:#fff6d6;border-radius:12px;padding:6px 10px}
 @media (max-width:520px){.frcard{font-size:18px}.frcm svg{width:72px;height:72px}}
+/* #1559 a continue button rests (soft fill) until the screen was read; --hold = how long */
+button.bigbtn.hold{opacity:.6;cursor:default;background-image:linear-gradient(90deg,rgba(255,255,255,.55),rgba(255,255,255,.55));background-repeat:no-repeat;background-position:right;background-size:100% 100%;animation:holdfill var(--hold,3s) linear forwards}
+@keyframes holdfill{from{background-size:100% 100%}to{background-size:0 100%}}
+button.bigbtn.hold.shake{animation:holdshake .5s}
+@keyframes holdshake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+@media (prefers-reduced-motion:reduce){button.bigbtn.hold{animation:none}}

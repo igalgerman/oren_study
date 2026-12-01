@@ -117,6 +117,7 @@ T.rdSettings=(body,sec,refresh)=>{const st=T.S().set,r=RD(),cur=RH();
   row(din,'להקריא אוטומטית',[[1,'כן'],[0,'רק בלחיצה על 🔊']],cur.auto?1:0,v=>{st.autoRead=v;O.persist();refresh();}).dataset.k='auto';
   row(din,'להקריא גם את התשובות',[[1,'כן'],[0,'לא']],cur.ans?1:0,v=>put('ans',v)).dataset.k='ans';
   row(din,'להדגיש מילה בזמן ההקראה',[[1,'כן'],[0,'לא']],cur.hi?1:0,v=>put('hi',v)).dataset.k='hi';
+  row(din,'לחכות לסוף ההקראה לפני המשך',[[1,'כן'],[0,'לא']],cur.hold?1:0,v=>put('hold',v)).dataset.k='hold';   /* #1559 */
   din.appendChild(h('div','pnote',`"כמה לחכות" חל על "קודם מנסה לבד" (בשלב הסיפורים הנמוך: כמחצית). שלב קריאה במשפטים: <b>${level()}</b> · ענה נכון בלי הקראה: <b>${r.solo|0}</b> פעמים${UP[r.lvl]?` · לשלב הבא: ${UP[r.lvl]}`:''}`));};
 window.__rd={level,RH,RD,decorateAll,get cur(){return cur;}};
 })();
