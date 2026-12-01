@@ -57,7 +57,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}},del(k){try{localStorage.removeItem(k);}catch(e){}}};
 let pushDone=false,pushKey=null,tab='open',rows=[],notices=[],at=0,showAll=false,issueFilter='',busy=false,loadErr='';
-const FIRST=5;
+const FIRST=5,NOANS='את התשובה אפשר לתת בכרטיס של Claude';
 function ago(ms){const m=Math.max(0,Math.round(ms/6e4));return m<1?'פחות מדקה':m<60?m+' דק׳':m<1440?Math.round(m/60)+' שע׳':Math.round(m/1440)+' ימים';}
 const hm=t=>new Date(t).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
 const dt=t=>new Date(t).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -66,11 +66,11 @@ const gh=q=>q.issue?'https://github.com/'+q.repo+'/issues/'+q.issue:'';
 async function api(path,key,o){const r=await fetch('/api/console/'+path,{...(o||{}),headers:{'x-console-key':key,'content-type':'application/json'}});let j={};try{j=await r.json();}catch(e){}return {s:r.status,j};}
 function setup(msg){
  $('#h').textContent='מחכה לך';document.title='מחכה לך';
- $('#app').innerHTML='<form id="setup"><p class="sm">פעם אחת: שני המפתחות של הקונסולה (נשמרים רק בדפדפן הזה)</p><label for="rk">מפתח קריאה</label><input id="rk" type="password" autocomplete="off" required><label for="ak">מפתח תשובות</label><input id="ak" type="password" autocomplete="off" required>'+(msg?'<p class="err">'+esc(msg)+'</p>':'')+'<div class="bt"><button class="o main" type="submit">שמירה</button></div></form>';
- $('#setup').onsubmit=e=>{e.preventDefault();LS.set('conRead',$('#rk').value.trim());LS.set('conAns',$('#ak').value.trim());load();};
+ $('#app').innerHTML='<form id="setup"><p class="sm">פעם אחת: מפתחות הקונסולה (נשמרים רק בדפדפן הזה)</p><label for="rk">מפתח קריאה</label><input id="rk" type="password" autocomplete="off" required><label for="ak">מפתח תשובות (לא חובה)</label><input id="ak" type="password" autocomplete="off">'+(msg?'<p class="err">'+esc(msg)+'</p>':'')+'<div class="bt"><button class="o main" type="submit">שמירה</button></div></form>';
+ $('#setup').onsubmit=e=>{e.preventDefault();LS.set('conRead',$('#rk').value.trim());const ak=$('#ak').value.trim();if(ak)LS.set('conAns',ak);load();};
 }
 async function load(){
- const rk=LS.get('conRead');if(!rk||!LS.get('conAns')){setup();return;}
+ const rk=LS.get('conRead');if(!rk){setup();return;}
  const r=await api('questions?state=all',rk).catch(()=>null);
  if(!r){loadErr='אין חיבור';draw();return;}
  if(r.s===403){LS.del('conRead');setup('המפתח לא נכון');return;}
@@ -83,17 +83,17 @@ async function load(){
 function openCard(q){
  const rec=q.recommended,opts=(q.options||[]).slice().sort((a,b)=>(a===rec?-1:0)-(b===rec?-1:0));
  const gates=(q.gates||[]).map(g=>String(g).includes('#')?g:'#'+g);
- const gate=gates.length>0;
+ const gate=gates.length>0,hasAns=!!LS.get('conAns');
  const el=document.createElement('section');el.className='q';el.dataset.k=q.key;
  el.innerHTML=(gate?'<span class="gate">שער מיזוג</span>':'')+'<p class="tx">'+esc(short(q.text_he))+'</p>'+
-  '<div class="bt">'+opts.map(o=>'<button class="o'+(o===rec?' main':'')+'" data-a="'+esc(o)+'">'+(o===rec?'⭐ מומלץ: ':'')+esc(o)+'</button>').join('')+'<button class="o" data-other="1">תשובה אחרת</button></div>'+
-  '<div class="free" hidden><textarea rows="2" maxlength="2000" aria-label="תשובה אחרת"></textarea><button class="o send main" data-free="1">שליחה</button></div>'+
+  (hasAns?'<div class="bt">'+opts.map(o=>'<button class="o'+(o===rec?' main':'')+'" data-a="'+esc(o)+'">'+(o===rec?'⭐ מומלץ: ':'')+esc(o)+'</button>').join('')+'<button class="o" data-other="1">תשובה אחרת</button></div>'+
+  '<div class="free" hidden><textarea rows="2" maxlength="2000" aria-label="תשובה אחרת"></textarea><button class="o send main" data-free="1">שליחה</button></div>':'<p class="err">'+NOANS+'</p>')+
   '<details><summary>פרטים נוספים</summary><p class="full">'+esc(q.text_he)+'</p>'+(gh(q)?'<a href="'+esc(gh(q))+'" target="_blank" rel="noopener"><bdi>'+esc(q.repo)+'#'+q.issue+'</bdi></a>':'')+'</details>'+
   '<div class="sm">'+(gate?'חוסם: <bdi>'+gates.map(esc).join(', ')+'</bdi> · ':'')+'מחכה '+ago(Date.now()-q.asked_at)+'</div>';
- const free=el.querySelector('.free');
+ if(hasAns){const free=el.querySelector('.free');
  el.querySelector('[data-other]').onclick=()=>{free.hidden=false;free.querySelector('textarea').focus();};
  el.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>answer(q,b.dataset.a,el));
- el.querySelector('[data-free]').onclick=()=>{const v=free.querySelector('textarea').value.trim();if(v)answer(q,v,el);};
+ el.querySelector('[data-free]').onclick=()=>{const v=free.querySelector('textarea').value.trim();if(v)answer(q,v,el);};}
  return el;
 }
 async function answer(q,a,el){
@@ -104,7 +104,7 @@ async function answer(q,a,el){
  if(r&&r.s===200){await load();return;}
  el.classList.remove('wait');
  if(r&&r.s===409){m.textContent='כבר נענה ('+(r.j.via||'')+', '+(r.j.answered_at?hm(r.j.answered_at):'')+')';setTimeout(load,2500);}
- else if(r&&r.s===403){LS.del('conAns');setup('מפתח התשובות לא נכון');}
+ else if(r&&r.s===403){LS.del('conAns');draw();}
  else m.textContent='לא נשמר, נסו שוב';
 }
 function drawOpen(app,v){

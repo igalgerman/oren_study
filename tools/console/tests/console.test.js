@@ -110,6 +110,14 @@ function fakeD1() {
   await p.click('button.more'); ok('"עוד N" shows the rest', (await p.locator('.q').count()) === 7);
   ok('data time line "נתונים מ-…" is visible', /^נתונים מ-/.test(await p.locator('#st').innerText()));
   ok('no page errors', errs.length === 0, errs.join(';'));
+  // #1617 the error path: a wrong/missing answer key never wipes the read key nor sends the page back to setup
+  await p.evaluate(() => localStorage.setItem('conAns', 'bad-key')); await p.reload(); await p.waitForSelector('.q');
+  await p.locator('.q').first().locator('button[data-a]').first().click(); await p.waitForSelector('.q .err');
+  ok('#1617 a refused answer key: no setup form, the read key is kept, the cards stay', (await p.locator('#setup').count()) === 0 && await p.evaluate(() => localStorage.getItem('conRead') === 'read-k') && (await p.locator('.q').count()) > 0);
+  ok('#1617 after a refused answer key the answer buttons are hidden and the page says where to answer', (await p.locator('.q button[data-a]').count()) === 0 && /כרטיס/.test(await p.locator('.q').first().innerText()));
+  await p.evaluate(() => localStorage.removeItem('conAns')); await p.reload(); await p.waitForSelector('.q');
+  ok('#1617 no answer key saved: cards load with the read key, no answer buttons, a note says to answer on the Claude card', (await p.locator('#setup').count()) === 0 && (await p.locator('.q button[data-a]').count()) === 0 && /כרטיס/.test(await p.locator('.q').first().innerText()));
+  await p.evaluate(() => localStorage.setItem('conAns', 'ans-k')); await p.reload(); await p.waitForSelector('.q');
   // empty state
   D1.db.exec("UPDATE questions SET answer='x',answered_at=1,via='t' WHERE answered_at IS NULL"); await p.reload(); await p.waitForSelector('.none');
   ok('app badge cleared when nothing is open', await lastBadge() === 0, String(await lastBadge()));
