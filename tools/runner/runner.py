@@ -722,9 +722,16 @@ def pace_brake_held(gv, now):
     try: return bool(gv.get("pace_brake")) and int(gv.get("lanes", 1)) == 0 and not gv.get("stop") and float((gv.get("pace") or {}).get("brake_until") or 0) > now
     except Exception: return False
 
+def pace_brake_over(gv, now):
+    """Pure (#1516 review): True when the governor decision is the pace brake and its end `pace.brake_until` has passed: that 0 is stale
+    whatever the file's age (governor_now and watchdog.gov_stale drop it), so the brake never lasts past 1 h."""
+    try: return bool(gv.get("pace_brake")) and float((gv.get("pace") or {}).get("brake_until") or 0) <= now
+    except Exception: return False
+
 def gov_hold(gv, now, g=None):
     """Pure (#1491): why the governor holds 0 lanes, for the no-progress alarm -> None, or {"rule": the real rule name, "resume": 'HH:MM' Israel or ''}.
-    The night floor 0 ends at night_to at the latest (earlier when the budget allows); a usage stop has the 5h reset time when it has one."""
+    The night floor 0 ends at night_to at the latest (earlier when the budget allows); a week stop (hard / week_pct >= week_stop) has the weekly
+    reset as 'MM-DD HH:MM'; a plain 5h stop has the 5h reset time when it has one."""
     g = {**GOV, **(g or {})}
     try:
         if not gv or int(gv.get("lanes", 1)) != 0: return None
@@ -738,6 +745,10 @@ def gov_hold(gv, now, g=None):
         if rule.startswith("pace brake"):     # #1516: the pace brake ends at pace.brake_until (1 h at most)
             u = (gv.get("pace") or {}).get("brake_until")
             return {"rule": rule, "resume": israel_time.fmt(u)[-5:] if u and u > now else ""}
+        W = gv.get("week_pct")
+        if gv.get("stop") and (gv.get("hard") or (W is not None and float(W) >= g["week_stop"])):   # #1516 review: a week stop ends at the WEEKLY reset (days away: date + time), never the 5h one
+            wr = gv.get("week_reset")
+            return {"rule": rule or "week stop", "resume": israel_time.fmt(wr)[5:] if wr and wr > now else ""}
         if gv.get("stop") and not (gv.get("reset") and gv["reset"] <= now):
             return {"rule": rule or "stop", "resume": israel_time.fmt(gv["reset"])[-5:] if gv.get("reset") else ""}
         return {"rule": rule, "resume": ""} if rule else None
@@ -1104,7 +1115,7 @@ def governor_now(now=None):
     now = time.time() if now is None else now
     try:
         gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
-        if now - gv["at"] < 15 * 60:
+        if now - gv["at"] < 15 * 60 and not pace_brake_over(gv, now):     # #1516 review: a passed brake end makes the 0 stale at once
             return {"lanes": int(gv["lanes"]), "stop": bool(gv["stop"] and (gv.get("hard") or not (gv.get("reset") and gv["reset"] <= now))), "pct": gv.get("pct"),
                     "week_pct": gv.get("week_pct"), "limit_hit": bool(gv.get("limit_hit")), "shift": 1 if gv.get("shift") == 1 else 0,
                     "pace_far": bool(gv.get("pace_far"))}

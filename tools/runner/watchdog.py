@@ -177,8 +177,8 @@ def _gov_file():
     except (OSError, ValueError): return {}
 
 def gov_stale(gv, now):
-    """Pure (#1491): governor.json missing or older than 15 min (the age governor_now() trusts)."""
-    try: return now - float(gv["at"]) >= 15 * 60
+    """Pure (#1491): governor.json missing or older than 15 min (the age governor_now() trusts); #1516 review: or a pace brake whose end has passed."""
+    try: return now - float(gv["at"]) >= 15 * 60 or R.pace_brake_over(gv, now)
     except (KeyError, TypeError, ValueError): return True
 
 def refresh_governor(issues, now=None):

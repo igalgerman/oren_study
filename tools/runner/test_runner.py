@@ -2541,3 +2541,37 @@ _pg = {"lanes": 0, "stop": False, "rule": "pace brake", "pace_brake": True, "pac
 assert r.pace_brake_held(_pg, _n16) and not r.pace_brake_held(_pg, _n16 + 1801) and not r.pace_brake_held({**_pg, "lanes": 1}, _n16) and not r.pace_brake_held({**_pg, "stop": True}, _n16)
 _h16 = r.gov_hold(_pg, _n16); assert _h16["rule"] == "pace brake" and _h16["resume"] == __import__("israel_time").fmt(_n16 + 1800)[-5:], _h16
 print("ok #1516 pace brake hold")
+
+# #1516 review RED 1: a week stop's alarm resume is the WEEKLY reset (date + time), never the 5h reset (nor '' once the 5h reset is over)
+_it16 = __import__("israel_time")
+_ws16 = {"lanes": 0, "stop": True, "hard": True, "rule": "week stop", "week_pct": 97, "reset": _n16 + 7200, "week_reset": _n16 + 3 * 86400, "at": _n16}
+_wh16 = r.gov_hold(_ws16, _n16)
+assert _wh16 == {"rule": "week stop", "resume": _it16.fmt(_n16 + 3 * 86400)[5:]} and _wh16["resume"] != _it16.fmt(_n16 + 7200)[-5:], _wh16
+assert r.gov_hold(_ws16, _n16 + 3 * 3600)["resume"] == _it16.fmt(_n16 + 3 * 86400)[5:]          # after the 5h reset: still the weekly reset
+assert r.gov_hold({**_ws16, "hard": False}, _n16)["resume"] == _it16.fmt(_n16 + 3 * 86400)[5:]   # week_pct >= week_stop alone counts too
+assert r.gov_hold({**_ws16, "hard": False, "week_pct": 40, "rule": "5h stop"}, _n16) == {"rule": "5h stop", "resume": _it16.fmt(_n16 + 7200)[-5:]}   # plain 5h stop: the 5h reset
+print("ok #1516 week stop resume")
+
+# #1516 review RED 2: a brake file written just before brake_until is stale once brake_until passed (no 15 more minutes at 0): recompute -> 1 lane
+_bu16 = _n1491 + 30
+_bg16 = {"lanes": 0, "stop": False, "rule": "pace brake", "pace_brake": True, "pace": {"level": "far", "brake_until": _bu16}, "at": _bu16 - 60, "week_pct": 37}
+assert not W.gov_stale(_bg16, _bu16 - 1) and W.gov_stale(_bg16, _bu16 + 1) and not W.gov_stale({**_bg16, "pace_brake": False}, _bu16 + 1)
+_rt16, _dry16, _ai16 = r.time.time, r.DRY, r.CFG.get("ai_governor")
+r.time.time = lambda: _bu16 + 1; r.DRY = False; r.CFG["ai_governor"] = False
+try:
+    r.RUNS.mkdir(exist_ok=True)
+    (r.RUNS / "governor.json").write_text(_json.dumps(_bg16))
+    assert r.governor_now(_bu16 - 1)["lanes"] == 0 and r.governor_now(_bu16 + 1)["lanes"] == r.GOV["floor"]   # governor_now drops the passed brake too
+    (r.RUNS / "usage.json").write_text(_json.dumps(_u1491))
+    (r.RUNS / "usage_hist.jsonl").write_text("".join(_json.dumps(h) + "\n" for h in _hist1491(4)))
+    (r.RUNS / "stats.jsonl").write_text("")
+    (r.RUNS / "pace.json").write_text(_json.dumps({"level": "far", "at": _bu16 - 30, "diff": 9.0, "far": 7.0, "target": 28.0, "brake_since": _bu16 - 3600, "brake_until": _bu16}))
+    _gr16 = W.refresh_governor([{"number": 950 + k, "labels": ["ready-for-agent", "P1"]} for k in range(5)], _bu16 + 1)
+    assert _gr16 and _gr16["lanes"] == 1 and not _gr16.get("pace_brake"), _gr16
+    assert r.governor_now(_bu16 + 2)["lanes"] == 1
+finally:
+    r.time.time = _rt16; r.DRY = _dry16
+    if _ai16 is None: r.CFG.pop("ai_governor", None)
+    else: r.CFG["ai_governor"] = _ai16
+    for _f in ("usage.json", "usage_hist.jsonl", "stats.jsonl", "pace.json", "governor.json"): (r.RUNS / _f).unlink(missing_ok=True)
+print("ok #1516 passed brake is stale")
