@@ -1,0 +1,9 @@
+# Path: no finished mission before a new one (#1601)
+
+Rules (engine `oren2/learn.js` pick/plan, random fill `stepsOfRnd` and `choose` in `talents.js`):
+
+1. While never-played missions remain in a group, a finished one is not offered ahead of them: engine and random fill, also on a later day, after a reload and after a synced device's save. Stories count one by one (an unread story before a read one). The journey step `math` and the drill / paper steps (`ln-math`, `ln-paper`) are exempt (they always play the next level).
+2. A mission opened outside the path is in today's not-again list (`daily.q`), left early or late. A path step is not put there: it is already in `daily.t` (never picked again), and a synced device reads `daily.q` as finished (#1594), which would close a step the kid can still continue or the parent can still skip.
+3. "Again" on the result card is offered only where a new round draws other questions. A fixed set (a story's questions, a fixed lesson list) gets no "again".
+4. Intended review repeats: at most one per path (the main group's engine plan; surprise picks and the variety swap never review; the "rested yesterday" review is skipped when the engine already gave one). A review always comes back with other questions: a mission with a fixed question set is never a review pick (stories, and any quiz whose last round could draw no other question: `tl[id].fx`, kept by the sync merge). When only fixed sets are due, the slot is a normal pick.
+5. Test: `tests/norepeat.test.js` (#1601 lines) builds the state a real finish leaves (answers per question through the learning engine, the round closed, the tl record, dated yesterday), walks every group through the real path builder `choose`, again after a reload and after a synced second device's save, and fails with the list of finished missions offered while unplayed ones remain; it also checks the random fill alone (`stepsOfRnd`), one review per path and no fixed set as a review.

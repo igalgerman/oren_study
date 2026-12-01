@@ -1266,7 +1266,7 @@ function mergeIn(o){if(!o||typeof o!=='object')return;
   for(const [k,v] of Object.entries(o.sp||{}))save.sp[k]=Math.max(save.sp[k]|0,v|0);
   for(const k of Object.keys(o.owned||{}))save.owned[k]=1;
   if(o.av&&typeof o.av==='object'&&(+o.avT||0)>(+save.avT||0)){save.av=Object.assign({},save.av,o.av);save.avT=+o.avT;}/* #662 the look syncs, newest change wins */
-  for(const [k,v] of Object.entries(o.tl||{})){save.tl=save.tl||{};const c=save.tl[k]||{s:0,n:0};save.tl[k]={s:Math.max(c.s|0,v.s|0),n:Math.max(c.n|0,v.n|0),b:Math.max(c.b|0,v.b|0)};}
+  for(const [k,v] of Object.entries(o.tl||{})){save.tl=save.tl||{};const c=save.tl[k]||{s:0,n:0};save.tl[k]={s:Math.max(c.s|0,v.s|0),n:Math.max(c.n|0,v.n|0),b:Math.max(c.b|0,v.b|0)};if(c.fx||v.fx)save.tl[k].fx=1;/* #1601 */}
   for(const m of ['code','wr','m2','cz'])for(const [k,v] of Object.entries(o[m]||{})){save[m]=save[m]||{};save[m][k]=Math.max(save[m][k]|0,v|0);}
   if(o.en2&&window.ENGLISH2)window.ENGLISH2.merge(save,o);
   if(o.trio&&typeof o.trio==='object'){const a=save.trio=(save.trio&&typeof save.trio==='object')?save.trio:{};if(o.trio.met)a.met=1;if((o.trio.n|0)>(a.n|0))a.n=o.trio.n|0;if(o.trio.day===a.day){a.used=[...new Set([...(a.used||[]),...(o.trio.used||[])])];}}/* #1558 the first meeting is once, on every device */
@@ -4677,6 +4677,9 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
     try{const fr=c.filter(x=>!seen.has(x.key)),nw=fr.filter(x=>!asked.has(x.key));const r=LN.pickItem(pb,(nw.length?nw:fr).map(x=>({k:x.key})));const x=r&&c.find(y=>y.key===r.item.k);if(x)return Object.assign(x,{bank:pb});}catch(e){}return q;};
   /* #1000 the parent's-words questions (keys own-*) come back every round: they are never skipped as 'asked today', so they do not use up the tries of the others */
   const nQ=o.n;while(qs.length<nQ&&t++<400){const q=gen();const k=q.key||(q.pr+'|'+q.ans);if(seen.has(k)||(asked.has(k)&&t<300&&!/^own-/.test(k)))continue;seen.add(k);qs.push(fit(q));}
+  /* #1601 "again" only when a new round would draw other questions: a probe draw of the whole round; a fixed set (a story's questions, a lesson's list) gives the same ones, so no "again" is offered on it */
+  const qkey=q=>q.key!=null?String(q.key):plainHe(String(q.pr));
+  const otherQs=()=>{try{const mine=new Set(qs.map(qkey));for(let j=0;j<o.n;j++){const q=o.gen(j);if(q&&!mine.has(qkey(q)))return true;}return false;}catch(e){return true;}};
   let i=0,err=0,gems=0,lock=false,tries=0,HB=null;
   /* #681 hero challenge (friend.js HERO): fast = right answers in a row on the first try in under 8 s; hero 0 not yet, 1 asked, 2 playing, 3 over; once per mission */
   let fast=0,hero=0,hLeft=0,hok=0,hn=0,lv0=lv;const HR=()=>window.FRIEND&&window.FRIEND.HERO&&(window.__hero===true||(window.__hero!==false&&!navigator.webdriver))?window.FRIEND.HERO:null;/* off in automated browsers (suites answer fast) unless a test sets __hero=true */
@@ -4702,7 +4705,7 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
     if(k===q.ans){if(window.TAL.rdA)window.TAL.rdA(q,tries,b);lock=true;if(window.FRIEND)window.FRIEND.onCorrect({tries,m:o.id,hard:!tries&&!(HB&&HB.step)&&Date.now()-q._t>=10000});b.classList.add('ok');sfx.ok(i);hd.take();const g=hero===2?3:tries||(HB&&HB.step)?1:2;if(hero===2){hok++;hn++;if(--hLeft<=0)setTimeout(heroEnd,0);}gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);resolve(q);setTimeout(next,D(q.explain||q.reveal?2300:1000));return;}
     tries++;err++;b.classList.add('bad');b.disabled=true;sfx.no();if(o.onWrong)o.onWrong();const fin=tries>=2||q.opts.length<=2;if(window.FRIEND)window.FRIEND.onWrong({final:fin,m:o.id});
     if(fin){lock=true;const c=wrap.querySelector('.chs').children[q.ans];c.classList.add('show');if(HB&&HB.el.isConnected){HB.answer();if(q.reveal)q.reveal(wrap.querySelector('.tqc'));}else resolve(q);setTimeout(next,D(HB?4200:2600));}}
-  function next(){if(!wrap.isConnected||!onQ())return;i++;if(i>=qs.length){heroEnd();KEY=null;if(ask)try{LN.done(ask);}catch(e){}if(o.end)try{o.end(err);}catch(e){}hd.all();sfx.gem();O.say(hd.say);finishAct(o.id,err,qs.length,gems,o.back,()=>quiz(o),o.doneTitle,hd.pi);}else if(!hero&&fast>=(HR()?HR().STREAK:3)&&qs.length-i>=2&&HR()&&window.FRIEND.heroOffer){hero=1;lock=true;window.FRIEND.heroOffer(wrap,y=>{if(!wrap.isConnected)return;lock=false;if(y)heroStart();else heroLog(0);render();});}else render();}
+  function next(){if(!wrap.isConnected||!onQ())return;i++;if(i>=qs.length){heroEnd();KEY=null;if(ask)try{LN.done(ask);}catch(e){}if(o.end)try{o.end(err);}catch(e){}hd.all();sfx.gem();O.say(hd.say);const oq=otherQs();{const tl=S().tl,r=tl[o.id]||(tl[o.id]={s:0,n:0,b:0});if(oq)delete r.fx;else r.fx=1;}/* #1601 fx: a fixed set, never a review pick */finishAct(o.id,err,qs.length,gems,o.back,oq?()=>quiz(o):null,o.doneTitle,hd.pi);}else if(!hero&&fast>=(HR()?HR().STREAK:3)&&qs.length-i>=2&&HR()&&window.FRIEND.heroOffer){hero=1;lock=true;window.FRIEND.heroOffer(wrap,y=>{if(!wrap.isConnected)return;lock=false;if(y)heroStart();else heroLog(0);render();});}else render();}
   KEY=e=>{if(wrap.hidden)return;if(/^[1-9]$/.test(e.key)){const b=wrap.querySelector('.chs')&&wrap.querySelector('.chs').children[+e.key-1];if(b)b.click();}};
   window.__quiz={get keys(){return qs.map(q=>q.key||(q.pr+"|"+q.ans));},get ans(){return qs[i]&&qs[i].ans;},get i(){return i;},get wrap(){return wrap;}};
   render();}
@@ -6009,30 +6012,37 @@ function doms(){const out=[];if(nextLevel()&&!rest('math'))out.push(MATH);T.GROU
 /* "what next?": the learning engine (learn.js) picks the steps of a domain by his level, due reviews and what he has not seen; the old random pick fills what it leaves */
 /* #839 PSRC: which rule gave each pick (engine = the learning engine, random = the old random fill), read by choose() for the path event */
 let PSRC={};
-function stepsOf(dm,n,used){let out=[];if(window.LEARN&&LEARN.plan&&!String(dm).startsWith('b:')&&dm!=='tog'){try{out=(LEARN.plan(dm,n,used)||[]).filter(x=>x&&(ACT[x]||x==='math')).slice(0,n);}catch(e){out=[];}}
+function stepsOf(dm,n,used,noRev){let out=[];if(window.LEARN&&LEARN.plan&&!String(dm).startsWith('b:')&&dm!=='tog'){try{out=(LEARN.plan(dm,n,used,{noReview:!!noRev})||[]).filter(x=>x&&(ACT[x]||x==='math')).slice(0,n);}catch(e){out=[];}}
   out.forEach(x=>{PSRC[x]='engine';});
   if(out.length>=n)return out;const rest=stepsOfRnd(dm,n-out.length,new Set([...used,...out.filter(x=>x!=='math')]));rest.forEach(x=>{PSRC[x]=PSRC[x]||'random';});return out.concat(rest);}
 function stepsOfRnd(dm,n,used){if(dm==='math')return Array(n).fill('math');const bid=String(dm).startsWith('b:')?dm.slice(2):null;
-  let pool=shuffle(poolOf(bid?[bid]:(T.GROUPS.find(g=>g.id===dm)||{ids:[]}).ids).filter(x=>!used.has(x)));
-  if(bid&&pool.length<n)pool=pool.concat(shuffle(poolOf(grpOf(bid).ids||[]).filter(x=>!used.has(x)&&!pool.includes(x))));return pool.slice(0,n);}
+  /* #1601 the random fill too: a mission never played goes before one finished on an earlier day (stable: the shuffle order holds inside each part) */
+  const pl=id=>((T.S().tl[id]||{}).n|0)>0,fresh1st=a=>a.filter(x=>!pl(x)).concat(a.filter(pl));
+  let pool=fresh1st(shuffle(poolOf(bid?[bid]:(T.GROUPS.find(g=>g.id===dm)||{ids:[]}).ids).filter(x=>!used.has(x))));
+  if(bid&&pool.length<n)pool=pool.concat(fresh1st(shuffle(poolOf(grpOf(bid).ids||[]).filter(x=>!used.has(x)&&!pool.includes(x)))));return pool.slice(0,n);}
+T.stepsOf=stepsOf;T.stepsOfRnd=stepsOfRnd;
+/* #1601 a mission whose questions are a fixed set (a story's questions; tl fx = its last round could draw no other question): a review would repeat it word for word */
+T.fixedSet=id=>/^story-/.test(id)||!!((T.S().tl[id]||{}).fx);
 /* quiet balancing: a domain not chosen for a while weighs more */
 const age=id=>{const v=(T.S().dom||{})[id];return v==null?15:Math.min(14,Math.max(0,dayNum()-v))+1;};
 function wpick(arr,n){const a=arr.slice(),out=[];while(out.length<n&&a.length){let r=Math.random()*a.reduce((x,y)=>x+age(y.id),0),k=0;for(;k<a.length-1;k++){r-=age(a[k].id);if(r<=0)break;}out.push(a.splice(k,1)[0]);}return out;}
 /* 3 steps in the chosen domain + 1 surprise from another one ("together" = 1 together step + 2 surprises) */
 function choose(dm,first,quiet){const d=T.dailyEnsure(),S0=T.S();const bonus=(d.bs|0)>0;/* bonus = a path after the first one today: it only turns off the parent's real-world missions (d.cr) and the review step */PSRC={};const SRC={};let st=dm==='tog'?[togStep(true)]:first?[first]:[];st.forEach(x=>{SRC[x]='first';});
   /* #634 every path of the day is a full one (3 + a surprise), the next one too */
+  let mainRev=0;if(window.LEARN)LEARN.lastReviews=0;
   if(dm!=='tog')st=st.concat(stepsOf(dm,3-st.length,new Set([...d.t,...(d.q||[]),...st])).map(x=>{SRC[x]=SRC[x]||PSRC[x]||'random';return x;}));
+  if(window.LEARN)mainRev=LEARN.lastReviews|0;
   /* #424 at most one English a day: English the path picks by itself goes (the English scene comes instead, below); English the kid picked himself (the building, "continue") stays */
   const isEn=x=>!!(ACT[x]&&ACT[x].b&&ACT[x].b.id==='eng'),noEn=a=>dm==='b:eng'?a:a.filter(x=>!isEn(x)||x===first);
   /* #1558 a surprise from the reading group is never an English mission (it would be dropped below and the path would be one step short) */
-  wpick(doms().filter(x=>x.id!==gid(dm)),dm==='tog'?2:1).forEach(o=>{st=st.concat(noEn(stepsOf(o.id,3,new Set([...d.t,...(d.q||[]),...st]))).slice(0,1).map(x=>{SRC[x]=SRC[x]||'surprise';return x;}));});
+  wpick(doms().filter(x=>x.id!==gid(dm)),dm==='tog'?2:1).forEach(o=>{st=st.concat(noEn(stepsOf(o.id,3,new Set([...d.t,...(d.q||[]),...st]),1)).slice(0,1).map(x=>{SRC[x]=SRC[x]||'surprise';return x;}));});
   st=noEn(st);
   if(!st.length)st=['math'];
   /* a domain that rested yesterday: the path starts with it, where the kid stopped (once a day) */
-  if(!bonus&&!d.rv&&!first&&window.HEALTH){d.rv=1;const rv=window.HEALTH.review().find(x=>!d.t.includes(x)&&!(d.q||[]).includes(x)&&!st.includes(x));if(rv&&!isEn(rv)){st=[rv].concat(st);SRC[rv]='review';}}
+  if(!bonus&&!d.rv&&!first&&window.HEALTH&&!mainRev){d.rv=1;const rv=window.HEALTH.review().find(x=>!d.t.includes(x)&&!(d.q||[]).includes(x)&&!st.includes(x)&&!T.fixedSet(x));if(rv&&!isEn(rv)){st=[rv].concat(st);SRC[rv]='review';}}
   /* #358 variety: a mission that would repeat the kind is swapped for the engine's next pick in this domain, then in the others */
   const crs=bonus?[]:noEn(d.cr||[]);st=st.concat(crs);   /* the parent's real-world missions go through vary() too, so two never sit side by side */
-  const st0=st.slice();const f0=first&&st[0]===first&&T.fits(d.t,first)?[first]:[];const vs=T.vary(d.t.concat(f0),f0.length?st.slice(1):st,()=>{let ex=[];[dm,...wpick(doms().filter(x=>x.id!==gid(dm)),9).map(o=>o.id)].forEach(id=>{if(id!=='tog')ex=ex.concat(noEn(stepsOf(id,3,new Set([...d.t,...(d.q||[]),...st,...ex]))).filter(x=>!ex.includes(x)));});return ex;});st=f0.concat(vs);crs.forEach(x=>{if(st.includes(x))return;let at=st.length;for(let i=f0.length;i<=st.length;i++){const pre=d.t.concat(st.slice(0,i));if(T.fits(pre,x)&&(i===st.length||T.fits(pre.concat(x),st[i]))){at=i;break;}}st.splice(at,0,x);});   /* the card says continue: the path starts there; a parent mission is never dropped by a swap */
+  const st0=st.slice();const f0=first&&st[0]===first&&T.fits(d.t,first)?[first]:[];const vs=T.vary(d.t.concat(f0),f0.length?st.slice(1):st,()=>{let ex=[];[dm,...wpick(doms().filter(x=>x.id!==gid(dm)),9).map(o=>o.id)].forEach(id=>{if(id!=='tog')ex=ex.concat(noEn(stepsOf(id,3,new Set([...d.t,...(d.q||[]),...st,...ex]),1)).filter(x=>!ex.includes(x)));});return ex;});st=f0.concat(vs);crs.forEach(x=>{if(st.includes(x))return;let at=st.length;for(let i=f0.length;i<=st.length;i++){const pre=d.t.concat(st.slice(0,i));if(T.fits(pre,x)&&(i===st.length||T.fits(pre.concat(x),st[i]))){at=i;break;}}st.splice(at,0,x);});   /* the card says continue: the path starts there; a parent mission is never dropped by a swap */
   /* #424 one short English scene per path, once a day, while English is on for him */
   const sc=ACT['en-day'];st=noEn(st);
   st.forEach(x=>{if(!st0.includes(x))SRC[x]='vary';});if(!d.en&&!st.some(isEn)&&sc&&sc.inPath()){st.push('en-day');SRC['en-day']='english';}if(st.some(isEn))d.en=1;
@@ -12394,18 +12404,25 @@ function score(st,c,t,wantReview,lastTopic){const k=view(st,c,t);const z=zone(k,
   s+=(c.boost||0)+rnd()*2;
   let lv=(k&&k.l)||1;const mx=c.max||maxLv(c.skill);if(z==='mastered'&&!due&&!(k&&k.lk))lv=Math.min(mx,lv+1);
   return {s,why,lv,due,z};}
+const played=(st,c,t)=>{const k=view(st,c,t);return !!(k&&k.n>0);};
 const dueOf=(st,c,t)=>isDue(view(st,c,t),t)||!!(c.ext&&c.ext.dueNow);
 function pick(st,cands,o){st=ensure(st);o=o||{};const t=o.t==null?today():o.t;const ex=o.exclude||new Set();
-  const pool=cands.filter(c=>!ex.has(c.skill));if(!pool.length)return null;
+  let pool=cands.filter(c=>!ex.has(c.skill));if(!pool.length)return null;
   const lastC=cands.find(c=>c.skill===st.rc[0]);const lastTopic=lastC&&lastC.topic;
-  const anyDue=pool.some(c=>dueOf(st,c,t));const wantReview=o.review!=null?!!o.review:anyDue&&rnd()<.2;
-  let best=null;for(const c of pool){const v=score(st,c,t,wantReview,lastTopic);if(o.review===true&&!v.due)v.s-=20;if(!best||v.s>best.v.s)best={c,v};}
+  const anyDue=pool.some(c=>dueOf(st,c,t));let wantReview=o.review!=null?!!o.review:anyDue&&rnd()<.2;
+  /* #1601 a review comes back with other questions: a fixed question set (c.fixed: a story's questions, a fixed lesson list) is never a review pick;
+     nothing else due -> a normal pick (so a review slot never brings back a played mission that is not due) */
+  if(wantReview){if(pool.some(c=>!c.fixed&&dueOf(st,c,t)))pool=pool.filter(c=>!c.fixed);else wantReview=false;}
+  /* #1601 a finished mission never goes ahead of a never-played one (one finish only records a few answers, so it ranked "learning" above "new");
+     the journey step 'math' always plays the next level, so it stays; a review pick (a due one on purpose) is the only way back to a played one */
+  if(!wantReview){const fresh=pool.filter(c=>c.step==='math'||!played(st,c,t));if(fresh.some(c=>c.step!=='math'))pool=fresh;}
+  let best=null;for(const c of pool){const v=score(st,c,t,wantReview,lastTopic);if(wantReview&&o.review===true&&!v.due)v.s-=20;if(!best||v.s>best.v.s)best={c,v};}
   const {c,v}=best;return {skill:c.skill,step:c.step,dom:c.dom,lv:v.lv,why:v.why,zone:v.z,name:c.name};}
 /* a day path of n steps: ~20% reviews (at least one when something is due), topics interleaved, each skill and each
    activity once (the journey step 'math' may repeat: it always plays the next level) */
 function plan(st,cands,n,o){st=ensure(st);o=o||{};const t=o.t==null?today():o.t;const sim=Object.assign({},st,{rc:st.rc.slice()});
   const dueN=cands.filter(c=>dueOf(st,c,t)).length;
-  const nRev=dueN?Math.min(dueN,Math.max(1,Math.round(n*.2))):0;const revAt=new Set();for(let j=0;j<nRev;j++)revAt.add(Math.min(n-1,1+j*5));
+  const nRev=dueN&&!o.noReview?Math.min(1,dueN):0;/* #1601 at most one review repeat per path */const revAt=new Set();for(let j=0;j<nRev;j++)revAt.add(Math.min(n-1,1+j*5));
   const out=[],used=new Set(o.used||[]),usedSteps=new Set(o.usedSteps||[]);
   for(let i=0;i<n;i++){const avail=cands.filter(c=>c.step==='math'||(!used.has(c.skill)&&!usedSteps.has(c.step)));
     const p=pick(sim,avail,{t,review:revAt.has(i)});if(!p)break;out.push(p);if(p.step!=='math'){used.add(p.skill);usedSteps.add(p.step);}sim.rc=[p.skill,...sim.rc.filter(x=>x!==p.skill)].slice(0,6);}
@@ -12700,7 +12717,7 @@ return {core,
   /* "what next?" for a domain ('math', a group id, or nothing for anything) */
   next:(dom,o)=>pick(S(),o&&o.cands||candsOf(dom),o),
   /* the day path: step ids (the game adds at most one paper task a day) */
-  plan:(dom,n,used)=>BIND.planSteps?BIND.planSteps(dom,n,used):plan(S(),candsOf(dom),n,{used}).map(x=>x.step),
+  plan:(dom,n,used,o)=>BIND.planSteps?BIND.planSteps(dom,n,used,o):plan(S(),candsOf(dom),n,{used}).map(x=>x.step),
   planDetail:(dom,n,o)=>plan(S(),candsOf(dom),n,o),
   record:(sk,correct,firstTry,ms)=>{const k=record(S(),sk,correct,firstTry,ms);BIND.after&&BIND.after();return k;},
   done:sk=>{const r=done(S(),sk);BIND.after&&BIND.after();return r;},
@@ -12744,12 +12761,12 @@ function actExt(id){const r=T.S().tl[id];const TH=window.THINK;let n=r?r.n|0:0,a
   const sk=THK[id];if(sk&&TH&&TH.skillStat){const x=TH.skillStat(O.save,sk);if(x.n>=4){n=x.n;a=x.acc;}}return {n,acc:a,lv:1};}
 const grpOf=id=>T.GROUPS.find(g=>g.ids.includes(T.ACT[id].b.id));
 function actCands(dom){return T.dailyPool().filter(id=>!/^ln-/.test(id)&&(!dom||(grpOf(id)||{}).id===dom))
-  .map(id=>({skill:'a:'+id,step:id,dom:(grpOf(id)||{id:'other'}).id,topic:T.ACT[id].b.id,frontier:!((T.S().tl[id]||{}).n),ext:actExt(id),name:plain(T.ACT[id].b.name)+' — '+plain(T.ACT[id].name)}));}
+  .map(id=>({skill:'a:'+id,step:id,dom:(grpOf(id)||{id:'other'}).id,topic:T.ACT[id].b.id,frontier:!((T.S().tl[id]||{}).n),fixed:!!(T.fixedSet&&T.fixedSet(id)),ext:actExt(id),name:plain(T.ACT[id].b.name)+' — '+plain(T.ACT[id].name)}));}
 function cands(dom){if(dom==='math')return mathCands();if(dom)return actCands(dom);return [...mathCands(),...actCands()];}
 const nameOf=sk=>{if(PAR[sk])return PAR[sk];if(/^u:/.test(sk)){const u=O.ALLU.find(x=>x.id===sk.slice(2));return u?plain(u.name):sk;}if(/^a:/.test(sk)){const a=T.ACT[sk.slice(2)];return a?plain(a.name):sk;}return sk;};
 const paperToday=()=>{const p=ST().pp;return !!(p&&p.d===C.dayNum());};
 /* the day path: n step ids for a domain — 'math' (journey), 'ln-math', activity ids, and at most one 'ln-paper' a day (math / reading domains) */
-function planSteps(dom,n,used){const u=new Set(used||[]);const steps=K.plan(ST(),cands(dom),n,{usedSteps:new Set([...u].filter(x=>x!=='math'))}).map(x=>x.step);
+function planSteps(dom,n,used,o){const u=new Set(used||[]);const det=K.plan(ST(),cands(dom),n,{usedSteps:new Set([...u].filter(x=>x!=='math')),noReview:!!(o&&o.noReview)});C.lastReviews=det.filter(x=>x.why==='review').length;const steps=det.map(x=>x.step);
   if(dom==='math'&&journeyNext()&&!steps.includes('math'))steps[steps.length?steps.length-1:0]='math';
   if(n>=3&&!paperToday()&&(!dom||dom==='math'||dom==='readg')&&!u.has('ln-paper')&&T.ACT['ln-paper']&&!T.S().set.noPaper)steps.splice(1,steps.length>=n?1:0,'ln-paper');
   return steps.slice(0,n);}
@@ -14377,7 +14394,7 @@ step('health',()=>{if(W.HEALTH&&W.HEALTH.wrapRuns)W.HEALTH.wrapRuns();});
 step('daylog',()=>{const D=W.DAYLOG;if(!D)return;D.wrap();D.pathLeft();});
 
 /* event log (#348): every activity run is a 'mission opened' event (after all packs added or replaced their runs) */
-step('evlog',()=>{if(!O.evMission)return;Object.values(T.ACT).forEach(a=>{if(!a.run||a.run._ev)return;const r=a.run;const f=back=>{O.evMission(a.id);return r(back);};f._ev=1;a.run=f;});});
+step('evlog',()=>{if(!O.evMission)return;Object.values(T.ACT).forEach(a=>{if(!a.run||a.run._ev)return;const r=a.run;const f=back=>{O.evMission(a.id);try{const d=T.dailyEnsure();if(!d.t.includes(a.id)){d.q=d.q||[];if(!d.q.includes(a.id)){d.q.push(a.id);O.persist();}}}catch(e){}/* #1601 opened outside the path = not offered again today. A path step is not marked here: d.t already keeps it out of new picks, and a device sync (#1594) reads d.q as finished, which would close a step he can still continue or the parent can still skip */return r(back);};f._ev=1;a.run=f;});});
 })();
 
 </script>
