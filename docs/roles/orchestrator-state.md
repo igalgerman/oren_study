@@ -24,3 +24,7 @@
 - #1485 parked at 10 starts. Cause found and commented; left: deploy.sh conflict + review + test. Decided: NO reset today; combined into new cron (2 Dec 00:13, replaces 54623894): #1335 check + one reset of #1485.
 
 - #1516 (express, owner lane-floor rule) set ready, P1, Blocked by #1491 (PR 1515, building): same governor code, run one after the other.
+
+## 2026-12-01 07:4x
+- MY MISTAKE: `blocked` on batch members -> auto-resume started a sonnet resolve of PR 1498 under #1451 (07:40, left running: start already spent). Members back to no ready-for-agent/blocked (never label members blocked). Bug filed. New cron 00:13 2 Dec replaces 47f6a5be (#1335 check + PR 1498).
+- #1491 merged 07:36; #1516 started.
