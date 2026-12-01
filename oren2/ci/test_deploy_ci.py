@@ -285,9 +285,10 @@ def test_tour_voice_check_waits_for_slow_clips():
     import os
     src = open(os.path.join(os.path.dirname(__file__), 'tour.js'), encoding='utf-8').read()
     v = src[src.index("check('voice-question'"):src.index("check('sound-button'")]
-    assert 'null, 45000)) return \'question not spoken\'' in v   # #1588: 20 s was too short right after a deploy
+    assert 'null, 20000)) return \'question not spoken \' + await K.evaluate(' in v and 'noAuto:' in v and 'autoRead:' in v   # #1588: the fail names its cause
     assert v.count("helpbtn:visible').first().click()") == 2
-    assert 'sleep(180000)' in src   # the whole check may take longer than its waits
+    assert 'sleep(90000)' in src and 'sleep(180000)' not in src   # 12 checks x 90 s stay under the tour step's 20 min
+    assert "Object.defineProperty(q, 'cur'" in src   # #1588: every line is caught when it becomes SQ.cur, not sampled every 30 ms
 
 
 test_tour_voice_check_waits_for_slow_clips()
