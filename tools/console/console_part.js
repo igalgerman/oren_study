@@ -46,6 +46,14 @@ async function consoleApi(req,env,u){
   const W=st==='open'?' WHERE answered_at IS NULL':st==='answered'?' WHERE answered_at IS NOT NULL':'';
   const rows=((await env.DB.prepare('SELECT repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via FROM questions'+W+' ORDER BY asked_at DESC LIMIT 200').all()).results)||[];
   return J({questions:rows.map(r=>({...r,gates:JSON.parse(r.gates||'[]'),options:JSON.parse(r.options||'[]')}))});}
+ /* #1619 a question closed on the owner's side (answered another way, merged or closed PR, stale): the push key takes it off the waiting list.
+    It is NOT an owner answer: answer stays empty, via='closed-local'; the pull and the page's answered list skip it. Only an open row changes. */
+ if(p==='/api/console/question-close'){
+  if(!post)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
+  if(!conRepo(o.repo)||!conKey(o.key))return J({error:'bad request'},400);
+  const r=await env.DB.prepare("UPDATE questions SET answer='',answered_at=?,via='closed-local' WHERE repo=? AND key=? AND answered_at IS NULL").bind(Date.now(),o.repo,o.key).run();
+  return J({ok:true,changed:!!(r&&r.meta&&r.meta.changes)});}
  /* #895 owner to-do list: push key writes (upsert; a done row is never reopened), read key lists, same key closes */
  if(p==='/api/console/todo'||p==='/api/console/todo-done'){
   if(!post)return J({error:'method'},405);
@@ -183,7 +191,7 @@ function conSortCollapse(qs,now,keepMs){
  keepMs=keepMs||864e5;now=now||Date.now();
  const gl=q=>(q.gates||[]).length;
  const open=qs.filter(q=>q.answered_at==null).sort((a,b)=>(gl(b)-gl(a))||((a.asked_at||0)-(b.asked_at||0)));
- const answered=qs.filter(q=>q.answered_at!=null&&now-q.answered_at<=keepMs).sort((a,b)=>b.answered_at-a.answered_at).map(q=>({repo:q.repo,key:q.key,project:q.project,line:(q.todo?'✓ ':'✓ נענה: ')+q.answer,via:q.via,answered_at:q.answered_at}));
+ const answered=qs.filter(q=>q.answered_at!=null&&q.via!=='closed-local'&&now-q.answered_at<=keepMs).sort((a,b)=>b.answered_at-a.answered_at).map(q=>({repo:q.repo,key:q.key,project:q.project,line:(q.todo?'✓ ':'✓ נענה: ')+q.answer,via:q.via,answered_at:q.answered_at}));
  const groups=[];
  for(const q of open){const p=q.project||q.repo||'';let g=groups.find(x=>x.project===p);if(!g){g={project:p,count:0,items:[]};groups.push(g);}g.count++;g.items.push(q);}
  return {count:open.length,title:'מחכה לך ('+open.length+')',open,answered,groups,projects:groups.map(g=>g.project)};}

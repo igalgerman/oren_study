@@ -114,6 +114,21 @@ def pull(opens, c, st):
     st["pulled"] = sorted(done)[-500:]
     return False
 
+def close_gone(opens, c, st):
+    """#1619: a D1 row still OPEN whose question is no longer open locally (answered another way, PR merged or closed, stale) -> POST question-close
+    (push key; not an owner answer). Runs every tick, so the rows that piled up before this existed are cleared once, the first time. -> failed?"""
+    rk = c.get("read_key")
+    if not rk: log("no read_key in console.json: nothing closed"); return False
+    code, d = http("GET", c["url"].rstrip("/") + "/api/console/questions?state=open", rk)
+    if code != 200: log(f"open rows not read (HTTP {code}); retried next tick"); return True
+    for r in d.get("questions", []):
+        repo, k = r.get("repo"), r.get("key")
+        if repo not in opens or k in opens[repo] or not k or r.get("answered_at") is not None: continue
+        code, _ = http("POST", c["url"].rstrip("/") + "/api/console/question-close", c["push_key"], {"repo": repo, "key": k})
+        if code != 200: log(f"question {k} not closed (HTTP {code}); retried next tick"); return True
+        log(f"closed {repo}|{k}" + (f" (#{r['issue']})" if r.get("issue") else "") + ": no longer open locally")
+    return False
+
 def alarm_if_stuck(st, failed, now):
     """#971: ONE alarm to the orchestrator after SYNC_ALARM_S without a good sync; a good sync re-arms it."""
     if not failed: st["ok_at"], st["alarmed"] = now, False; return
@@ -139,6 +154,7 @@ def tick(now=None, answers=None):
             sub = st if repo == R.REPO else st.setdefault("repos", {}).setdefault(repo, {})   # the main repo's state stays where it was
             failed = push(qs, c, sub, project, now, repo) or failed
             opens[repo] = {q["key"] for q in qs if not QW.is_note(q)}
+        if not failed: failed = close_gone(opens, c, st)       # #1619: D1 never keeps a question that is closed locally
         if (R.CFG.get("console_answers", False) if answers is None else answers) and not failed:
             failed = pull(opens, c, st)
     except Exception as e:

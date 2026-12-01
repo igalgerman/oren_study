@@ -114,7 +114,7 @@ function drawOpen(app,v){
  if(v.open.length>FIRST&&!showAll){const b=document.createElement('button');b.className='more';b.textContent='עוד '+(v.open.length-FIRST);b.onclick=()=>{showAll=true;draw();};app.appendChild(b);}
 }
 function drawDone(app){
- const done=rows.filter(q=>q.answered_at!=null).sort((a,b)=>b.answered_at-a.answered_at);
+ const done=rows.filter(q=>q.answered_at!=null&&q.via!=='closed-local').sort((a,b)=>b.answered_at-a.answered_at);
  const issues=[...new Set(done.map(q=>q.issue).filter(x=>x!=null))].sort((a,b)=>a-b);
  if(issues.length){const s=document.createElement('select');s.setAttribute('aria-label','סינון לפי נושא');s.innerHTML='<option value="">הכול</option>'+issues.map(i=>'<option value="'+i+'"'+(String(i)===issueFilter?' selected':'')+'>#'+i+'</option>').join('');s.onchange=()=>{issueFilter=s.value;draw();};app.appendChild(s);}
  const list=done.filter(q=>!issueFilter||String(q.issue)===issueFilter);
