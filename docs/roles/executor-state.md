@@ -1,7 +1,7 @@
 # Executor state (HANDOFF NOW 2026-12-01 07:16: no open task, no sub-agent or watcher running)
 ## HANDOFF NOW 2026-12-01 20:02: two sub-agents running
 - TASK 1332 DONE and reported: filed 1591, 1592, 1593; comments on 1472, 1340, 1587.
-- TASK 787 running (Sonnet medium): reports/executor-787.md (name plan; never write the name); summary to inspector.
+- TASK 787 running (Opus medium, owner asked; the Sonnet run was stopped): reports/executor-787.md (name plan; never write the name); summary to inspector.
 - TASK 1566 running (Opus medium, owner asked; the Sonnet run was stopped): private report C:/Users/97254/.oren/reports/executor-1566.md; repetition (issue 1594) first; I check and post ONLY conclusion lines on 1594; summary to inspector.
 ## Earlier handoff 2026-12-01 19:58: no open task, no sub-agent or watcher running
 - 1 Dec: inspector TASKS 1337 (old week watcher retired), 1568, 1567, 1512, 1332 all DONE and reported. Queue log is current.
