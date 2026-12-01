@@ -148,7 +148,7 @@ FR.stepStart=i=>{const d=daily();if(!d||i==null||i<0||i>=d.t.length){cur=null;re
   /* #412 the latest piece he collected comes along: its own clip before the scene's opening line */
   const it=window.SHIP&&SHIP.latest&&SHIP.latest(),ck=it?it.i+':'+d.d:'',carry=it&&O.save&&O.save.carryK!==ck?SHIP.carrySay(it.i)+GSEP:'';/* #1421 the carry line once per piece and day */if(carry){O.save.carryK=ck;O.persist();}
   lead=SM()&&isScene(cur.id)?carry+(first?FIRST+' ':left<=1?LAST+' ':'')+(!fits||!SM().lead?SM().scene().open:SM().lead()):'';if(lead&&!fits&&O.track)O.track('lead',{why:'nofit',st:String(cur.id).slice(0,20)});/* #1444 the log says a step started on a scene of another kind */PATHBAR.render();
-  if(lead&&O.save&&!O.save.mixIntro&&(!navigator.webdriver||window.__mixIntro)){const l=lead;lead='';FR.mixIntro(()=>{if(cur&&cur.i===i){lead=l;leadOnScreen();}});}};
+  if(lead&&O.save&&!FR.introSeen(O.save)&&(!navigator.webdriver||window.__mixIntro)){const l=lead;lead='';FR.mixIntro(()=>{if(cur&&cur.i===i){lead=l;leadOnScreen();}});}};
 /* #1421 true when the step that just finished closes a story chapter: the big celebration follows, so the calm chime is skipped */
 FR.chapterEnd=()=>{if(!cur||cur.done||!SM()||!isScene(cur.id))return false;const d=daily();return !!(d&&d.d===cur.d&&d.t[cur.i]===cur.id&&d.done[cur.i]&&(p=>SM().next(p).c!==p.c)(SM().pos()));};
 FR.stepCheck=()=>{if(!cur)return;const d=daily();if(!d||d.d!==cur.d||d.t[cur.i]!==cur.id||!d.done[cur.i]||cur.done)return;cur.done=1;PATHBAR.render();
@@ -248,7 +248,8 @@ function chaseCard(say,box,btn){const e=overlayEl('frcc',box);const b=e.querySel
   last=say;voice(say);return e;}
 /* the opening: false when it was seen already (then go on at once) */
 /* a browser under automation (tests) skips it, unless window.__mixIntro asks for it: other suites click straight through the path */
-FR.mixIntro=go=>{const S=O.save;if(!S||S.mixIntro||(navigator.webdriver&&!window.__mixIntro)){go&&go();return false;}S.mixIntro=1;O.persist();
+FR.introSeen=S=>!!(S&&(S.mixIntro||(SM()&&SM().idx(S.mix)>1)));/* #1565 an old save with the story past 1.1 has seen the opening, even without the flag */
+FR.mixIntro=go=>{const S=O.save;if(!S||FR.introSeen(S)||(navigator.webdriver&&!window.__mixIntro)){go&&go();return false;}S.mixIntro=1;O.persist();O.track&&O.track('mix-intro',{c:(S.mix||{}).c|0,s:(S.mix||{}).s|0});
   const e=chaseCard(MIXI.join(' '),`<div class="frcard"><div class="frcm">${O.SPR.mixer}</div>`+MIXI.map(x=>`<p>${x}</p>`).join('')+`<button class="bigbtn">${MIXGO}</button></div>`,go);e.classList.add('frintro');return true;};
 FR.chase=q=>{const M=SM();if(!M)return null;const p=q||M.pos(),sc=M.scene(p),past=[];
   for(let i=1;i<p.s;i++)past.push(M.scene({c:p.c,s:i,o:p.o}).close);   /* #1326 the scenes in the order they played */

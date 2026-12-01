@@ -123,7 +123,9 @@ M.thing=()=>{try{return M.scene().thing;}catch(e){return null;}};
 /* l = the lap: how many times the story wrapped from 12.5 to 1.1 (only written after the first wrap), so a stale device never pulls it back */
 M.next=p=>{p=p||M.pos();const l=p.l|0;return p.s<NS?{c:p.c,s:p.s+1,...(l?{l}:{}),...(ordOk(p.o)?{o:p.o}:{})}:p.c<NC?{c:p.c+1,s:1,...(l?{l}:{})}:{c:1,s:1,l:l+1};};
 /* #427 the last scene of a chapter ends with the big celebration (confetti + music); every other mission has the calm one */
-M.advance=()=>{const p=M.pos();O.save.mix=M.next(p);O.persist();if(p.s===NS&&O.bigCelebration)O.bigCelebration();return O.save.mix;};
+M.advance=()=>{const p=M.pos();O.save.mix=M.next(p);O.persist();O.track&&O.track('mix-advance',{c:O.save.mix.c,s:O.save.mix.s,l:O.save.mix.l|0});/* #1565 visible in the log */if(p.s===NS&&O.bigCelebration)O.bigCelebration();return O.save.mix;};
+/* #1565 the parent view's one line: where the story is (no nikud) */
+M.parentLine=()=>{const p=M.pos();return 'הסיפור: פרק '+p.c+' ('+String(SCRIPT[p.c-1].n).replace(/[\u0591-\u05C7]/g,'')+'), סצנה '+p.s;};
 /* said at the end of the day: the story is already at the scene of tomorrow */
 M.hint=()=>{const p=M.pos();return p.s===1?SAIL(p.c):STAY[p.c-1];};
 /* the family save: the device that is further on in the story wins */

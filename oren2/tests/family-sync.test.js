@@ -15,13 +15,14 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
  const A=await (await b.newContext({viewport:{width:1366,height:768}})).newPage();await A.addInitScript(init);const errs=[];A.on('pageerror',e=>errs.push('A '+e.message));
  await A.goto(BASE()+'/');await A.waitForFunction(()=>window.OREN&&window.OREN.family,null,{timeout:20000});await sleep(500);
  const fid=await A.evaluate(()=>window.OREN.family);ok('device A uses the one fixed family save',fid===FIX,fid);ok('saved to server',KV.has(fid));
- await A.evaluate(()=>{const O=window.OREN,T=window.TAL;O.save.story.intro=1;O.save.gems=33;O.save.s['add-0-0']=3;T.S().prof={an:'owl',col:'#4fae4f',love:'music'};O.persist();});await sleep(2500);
+ await A.evaluate(()=>{const O=window.OREN,T=window.TAL;O.save.story.intro=1;O.save.mixIntro=1;O.save.mix={c:3,s:2};O.save.gems=33;O.save.s['add-0-0']=3;T.S().prof={an:'owl',col:'#4fae4f',love:'music'};O.persist();});await sleep(2500);
  // #1424: wait until no device uploads any more (no PUT for 2.5 s): two uploads that start together both read the old family copy and the older lands last (last write wins; the page's own re-check famVerify is off in tests)
  const quiet=async()=>{let p=puts,t=Date.now();for(let i=0;i<200&&Date.now()-t<2500;i++){await sleep(100);if(puts!==p){p=puts;t=Date.now();}}};
  // device B (parent's phone, empty storage) just opens the site
  const B=await (await b.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true})).newPage();await B.addInitScript(init);B.on('pageerror',e=>errs.push('B '+e.message));
  await B.goto(BASE()+'/');await B.waitForFunction(()=>window.OREN&&window.OREN.family&&window.OREN.save.gems===33,null,{timeout:20000}).catch(()=>{});await sleep(300);
- const rb=await B.evaluate(()=>({f:window.OREN.family,g:window.OREN.save.gems,s:window.OREN.save.s['add-0-0'],p:window.TAL.S().prof&&window.TAL.S().prof.an,hash:location.hash}));
+ const rb=await B.evaluate(()=>({f:window.OREN.family,g:window.OREN.save.gems,s:window.OREN.save.s['add-0-0'],p:window.TAL.S().prof&&window.TAL.S().prof.an,mi:window.OREN.save.mixIntro,mix:window.OREN.save.mix,hash:location.hash}));
+ ok('#1565 device B gets the Mixer opening flag (shown once per family) and the story position',rb.mi===1&&rb.mix&&rb.mix.c===3&&rb.mix.s===2,JSON.stringify([rb.mi,rb.mix]));
  ok('device B joined same family and sees the kid progress',rb.f===fid&&rb.g===33&&rb.s===3&&rb.p==='owl',JSON.stringify(rb));
  // parent on B: set password + time limit
  await L.noCoach(B);await B.evaluate(()=>window.OREN.showMap());await sleep(300);await B.click('#sHome .parbtn');await B.fill('#pw1','abcd');await B.fill('#pw2','abcd');await B.keyboard.press('Enter');await sleep(300);
