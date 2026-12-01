@@ -21,8 +21,8 @@ def _game_prefixes():
     try:
         import sys; sys.path.insert(0, str(HERE.parent))
         import projects as P
-        return tuple(x for pr in P.projects().values() if pr.get("kind") == "game" for x in pr.get("paths", [])) or ("oren2/", "oren/")
-    except Exception: return ("oren2/", "oren/")
+        return tuple(x for pr in P.projects().values() if pr.get("kind") == "game" for x in pr.get("paths", [])) or ("oren2/", "oren/")  # game-tree-ok: path prefixes only, no read
+    except Exception: return ("oren2/", "oren/")  # game-tree-ok: path prefixes only, no read
 
 def is_game_file(path):
     return any(path.startswith(x) for x in _game_prefixes()) and "/tests/" not in path
