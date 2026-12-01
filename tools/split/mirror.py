@@ -55,12 +55,13 @@ def delta_paths(src, base, head):
     return sorted(p for p in out if C.to_game(p))
 
 def delta_patch(src, base, head, paths):
-    """The delta as a patch with GAME paths (the game CLAUDE.md comes from tools/split/game_CLAUDE.md)."""
+    """The delta as a patch with GAME paths (the files of C.RENAMED, e.g. the game CLAUDE.md, come from their INFRA source)."""
     raw = subprocess.run(["git", "-C", str(src), "diff", "--binary", "--no-renames", base, head, "--", *paths], capture_output=True, check=True).stdout
-    if C.GAME_CLAUDE_SRC.encode() not in raw: return raw
+    if not any(k.encode() in raw for k in C.RENAMED): return raw
     out = []
     for line in raw.split(b"\n"):
-        if line.startswith((b"diff --git ", b"--- ", b"+++ ")): line = line.replace(C.GAME_CLAUDE_SRC.encode(), C.GAME_CLAUDE_DST.encode())
+        if line.startswith((b"diff --git ", b"--- ", b"+++ ")):
+            for k, v in C.RENAMED.items(): line = line.replace(k.encode(), v.encode())
         out.append(line)
     return b"\n".join(out)
 
