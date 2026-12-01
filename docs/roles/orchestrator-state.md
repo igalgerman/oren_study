@@ -25,3 +25,6 @@
 ## 2026-12-01 ~03:05
 - #1335: measured ~53.7k first call (commented). 24 h check due after 1 Dec 23:58; cron a6537488 (2 Dec 00:13, session-only): pass -> close #1335, unblock #1322. Chain #1336..#1342, #1285 waits by the #1332 rule, not stuck.
 - Executor refreshed by recover.py refresh (was 173k).
+
+## 2026-12-01 ~05:20
+- PR 1462 head now 98ba994 (PASS-NOTES, 11 checks pass). New merge-OK question 9ed43bbf8750; the old de0d1f1df84d is stale (noted on #1389). PR 1490 question a56768e510f1 unchanged. No answer watcher (stopped for low memory).
