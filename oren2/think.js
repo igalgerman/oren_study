@@ -449,7 +449,7 @@ T.thinkSummary=(box,sec)=>{const L=skillList().filter(x=>x.n>=6);
   const t0=days[0],L0=log[t0]||{a:{}},m0=Math.round((s0.time[t0]|0)/60),a0=[...new Set(Object.keys(L0.a||{}).map(actName))];
   const nt=+((O.realSave||O.save).now||{}).t||0,playedT=nt&&new Date(nt).toDateString()===new Date().toDateString();
   sec(box,'היום',`<div class="pnote">${m0} דק׳${a0.length?' · '+a0.slice(0,3).join(', '):m0||playedT?'':' · עוד לא שיחק'}${L0.s?' · ⭐ '+L0.s:''}</div>
-    <details class="pdet"><summary>📅 7 ימים אחרונים</summary><div class="pdin">${rows}<div class="pnote thavg">ממוצע ${avg} דק׳ ביום משחק · דיוק השבוע ${a1?pct(o1/a1):'—'}${a2?` (שבוע קודם ${pct(o2/a2)})`:''}</div></div></details>`);};
+    <details class="pdet"><summary>📅 7 ימים אחרונים</summary><div class="pdin">${rows}<div class="pnote thavg">ממוצע ${avg} דק׳ ביום משחק · דיוק השבוע ${a1?pct(o1/a1):'—'}${a2?` (שבוע קודם ${pct(o2/a2)})`:''}</div></div></details>`);const d7=[...box.querySelectorAll('details.pdet')].find(d=>d.firstChild&&/7 ימים/.test(d.firstChild.textContent));if(d7)T.keepOpen(d7,'th7');};
 /* inside "full details": every skill in one table */
 T.thinkSkills=(box,sec,BAR)=>{const L=skillList().filter(x=>x.n||x.k==='nk'&&(TH().nk|0));if(!L.length)return;
   sec(box,'כל המיומנויות',`${L.map(x=>`<div class="prow"><span class="pn">${x.name} <small>${x.lvTxt}</small></span>${BAR(x.acc||0,1,x.acc==null?'#ccc':x.acc<.6?'#e4572e':x.acc<.8?'#e9b949':'#4fae4f')}<span class="pc">${pct(x.acc)}${arrow(x.tr)} <small>(${x.n})</small></span></div>`).join('')}
