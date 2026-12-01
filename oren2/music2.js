@@ -155,7 +155,7 @@ const KIND={
     const end=()=>{lock=true;const c=kb.children[kb.idx(target)];c.classList.add('show');setTimeout(()=>play(target),D(500));if(HB)HB.answer();done(2,false,null);};
     wrap.appendChild(kb);keyMap(kb);
     /* #54 one help button: tap 1 = the note's name, tap 2 = its key glows, counted up from דּוֹ */
-    if(window.HELP&&HELP.button)HB=HELP.button(wrap,{get ans(){return kb.idx(target);},clue:()=>`${HM.note} <b>${nameOf(q.i)}</b>. ${HM.find}`,
+    if(window.HELP&&HELP.button)HB=HELP.button(wrap,{topic:'know',exHead:HELP.BT.clue,get ans(){return kb.idx(target);},example:()=>`${HM.note} <b>${nameOf(q.i)}</b>. ${HM.find}`,
       answer:()=>{if(!lock)end();return `<div>${HELP.BT.ans}: <b class="hq-a">${nameOf(q.i)}</b></div><div class="hq-x">${countUp(q.i)}</div>`;}});
     return {ans:()=>kb.idx(target),solve:()=>kb.children[kb.idx(target)].click()};},
   /* a short melody on the staff, played note by note */
@@ -175,7 +175,7 @@ const KIND={
     wrap.appendChild(kb);keyMap(kb);
     /* #54 one help button: tap 1 = the next key glows, tap 2 = the whole tune plays by itself with the note names */
     if(window.HELP&&HELP.button)HB=HELP.button(wrap,{get ans(){return pos<notes.length?kb.idx(midiOf(notes[pos].i)):-1;},
-      clue:()=>{if(pos>=notes.length)return '';kb.children[kb.idx(midiOf(notes[pos].i))].classList.add('show');return `${HM.next} <b>${nameOf(notes[pos].i)}</b>`;},
+      topic:'know',exHead:HELP.BT.clue,example:()=>{if(pos>=notes.length)return '';kb.children[kb.idx(midiOf(notes[pos].i))].classList.add('show');return `${HM.next} <b>${nameOf(notes[pos].i)}</b>`;},
       answer:()=>{if(!lock){lock=true;pos=notes.length;draw();kb.children[kb.idx(midiOf(notes[notes.length-1].i))].classList.add('show');tune();done(Math.max(err,2),false,null);}
         return `<div class="hq-x">${HM.tune} <b class="hq-a">${notes.map(n=>nameOf(n.i)).join(' ')}</b></div>`;}});
     return {ans:()=>pos<notes.length?kb.idx(midiOf(notes[pos].i)):undefined,solve:()=>{while(!lock)kb.children[kb.idx(midiOf(notes[pos].i))].click();}};},

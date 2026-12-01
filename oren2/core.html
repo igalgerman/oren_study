@@ -2356,7 +2356,12 @@ function helpBtn(q){const p=play;HB=null;if(p.mode==='speed'||!window.HELP||!HEL
   HB=HELP.button($('#sPlay .left'),{before:$('#hint'),first:()=>p.i===0,
     /* #616 the kid skipped it: no error, no stars, no requeue today; the help layer has it due again tomorrow (else the review list) */
     skip:()=>{if(p.lock||play!==p||p.qs[p.i]!==q)return false;p.lock=true;if(!(window.HELP&&HELP.later&&HELP.later()))addRq(q);p.help=false;persist();p.i++;if(p.i>=p.qs.length)finishLevel();else showQ();},
+    topic:'math',ansText:()=>ansText(q),
     clue:()=>{if(p.hint<1)p.hint=1;p.hints++;return q.k==='col'?colHint(q,p.col):hintHTML(q,1);},
+    /* #1561 step 2: one wrong choice fades, or the picture of the question; step 3: a similar question solved together (never this one) */
+    narrow:()=>{const ch=p.choice;if(ch&&ch.row){const bs=[...ch.row.children].filter((x,k)=>k!==ch.ans&&!x.disabled);if(ch.row.children.length>2&&bs.length){const x=bs[Math.floor(Math.random()*bs.length)];x.disabled=true;x.classList.add('gone');return 'הוֹרַדְתִּי תְּשׁוּבָה אַחַת שֶׁלֹּא מַתְאִימָה.';}}
+      try{const e=HELP.explain(q,{unit:p.u&&p.u.id});return e&&e.visual?`<div>${e.visual.cap||''}</div>${e.visual.svg}`:'';}catch(x){return '';}},
+    example:()=>{try{const e=HELP.explain(q,{unit:p.u&&p.u.id}),q2=e&&e.similar,ex=q2&&e.ex&&e.ex.example&&e.ex.example(q2);if(!ex)return '';const sh=e.ex.show?e.ex.show(q2):'';return `<div class="hq-sim">${sh}</div><ol class="hq-st">${(ex.steps||[]).map(x=>`<li>${x}</li>`).join('')}</ol>`;}catch(x){return "";}},
     answer:()=>{const a=`<div>הַתְּשׁוּבָה הִיא: <b class="hq-a ltr">${ansText(q)}</b></div>`,ex=q.k==='col'?'':`<div class="hq-x">${hintHTML(q,2)}</div>`;
       if(!p.lock&&play===p&&p.qs[p.i]===q){p.hint=2;if(p.help&&window.HELP)HELP.stop();p.help=false;
         if(q.k==='col'){const st=p.col;p.lock=true;p.revealed=true;while(st.c<st.R.length)colAdvance(q,st,st.R[st.c],true);renderCol(q,st);

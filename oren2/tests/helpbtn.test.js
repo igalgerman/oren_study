@@ -48,14 +48,21 @@ const NOFEED = ['think-test'];
     if (!st.q) { bad.push(id + ': no question screen'); continue; }
     withQ.push(id);
     if (st.help !== 1) { bad.push(`${id}: ${st.help} help buttons`); continue; }
-    const t1 = await p.evaluate(() => { const b = document.querySelector('.helpbtn'); if (!b) return 'NO BUTTON'; window.FRIEND.hinted = ''; b.click(); return window.__clue(); });
-    await L.sleep(30);
-    const t2 = await p.evaluate(() => { const b = document.querySelector('.helpbtn'); if (!b) return { t: 'NO BUTTON ' + document.querySelector('#sTal').textContent.slice(0, 80) }; b.click(); const x = document.querySelector('.helpbox'); return { t: x && !x.hidden ? x.textContent : '', dis: b.disabled,
-      shown: !!document.querySelector('#sTal .show, #sTal .good, #sTal .ok, #sTal .hint'), n: document.querySelectorAll('.helpbtn').length }; });
-    if (!heNik(t1)) bad.push(`${id}: tap 1 clue "${t1.slice(0, 40)}"`);
-    else if (!heNik(t2.t) || t2.t === t1) bad.push(`${id}: tap 2 explanation "${t2.t.slice(0, 40)}"`);
-    else if (!t2.shown) bad.push(`${id}: tap 2 does not show the answer`);
-    else if (t2.n !== 1) bad.push(`${id}: ${t2.n} help buttons after tap 2`);
+    /* #1561 the ladder: 1 a thinking hint, 2 narrow it down, 3 a similar one solved together, 4 the answer; steps 1-2 never hold the answer */
+    const lad = await p.evaluate(async () => { const w = document.querySelector('.helpq'), h = w && w._help; if (!h) return { err: 'NO BUTTON' };
+      const bs = [...document.querySelectorAll('#sTal .chs .chb')], label = bs[h.ans] && !bs[h.ans].querySelector('.pic') ? bs[h.ans].textContent : '';
+      const txt = () => { const F = window.FRIEND, x = document.querySelector('.helpbox'), f = F && F.hinted ? F.hinted.replace(/<[^>]+>/g, '').trim() : ''; return x && !x.hidden ? x.textContent : f; };
+      const out = { label, t: [], lit: [], n: 0 };
+      for (let k = 0; k < 4; k++) { window.FRIEND.hinted = ''; const b = document.querySelector('.helpbtn'); if (!b) { out.err = 'NO BUTTON at tap ' + (k + 1); break; } b.click();
+        out.t.push(txt()); out.lit.push(!!document.querySelector('#sTal .chs .chb.show')); out.n = document.querySelectorAll('.helpbtn').length; }
+      out.leak = out.t.slice(0, 2).map(t => window.HELP.leaks(t, label)); return out; });
+    if (lad.err) bad.push(`${id}: ${lad.err}`);
+    else if (lad.t.slice(0, 3).some(t => !heNik(t))) bad.push(`${id}: ladder steps 1-3 "${lad.t.slice(0, 3).map(x => x.slice(0, 20)).join(' / ')}"`);
+    else if (lad.leak.some(Boolean)) bad.push(`${id}: the answer "${lad.label.slice(0, 20)}" is in step ${lad.leak.indexOf(true) + 1}`);
+    else if (new Set(lad.t).size < 4) bad.push(`${id}: two ladder steps say the same`);
+    else if (lad.lit[0] || lad.lit[1]) bad.push(`${id}: step 1-2 light the answer`);
+    else if (!heNik(lad.t[3])) bad.push(`${id}: tap 4 does not show the answer "${lad.t[3].slice(0, 40)}"`);
+    else if (lad.n !== 1) bad.push(`${id}: ${lad.n} help buttons after tap 4`);
     /* after 2 wrong answers the help is offered by itself */
     if (NOFEED.includes(id)) continue;
     const st2 = await open(id);
@@ -76,7 +83,7 @@ const NOFEED = ['think-test'];
     for (let k = 0; k < 30; k++) { document.querySelector('#ov').hidden = true; window.TAL.ACT['read-sent'].run(() => {}); await new Promise(r => setTimeout(r, 60));
       const w = document.querySelector('#sTal .helpq'), h = w && w._help, bs = [...document.querySelectorAll('#sTal .chs .chb')];
       if (!h || !bs.length || !bs[h.ans] || !bs[h.ans].querySelector('.pic') || /[א-ת]/.test(bs[h.ans].textContent)) continue;
-      h.tap(); h.tap(); const said = String(window.OREN.sayNow || ''), bare = said.replace(NIK, '').replace(/[\s:.]+/g, ' ').trim();
+      h.tap(); h.tap(); h.tap(); h.tap(); const said = String(window.OREN.sayNow || ''), bare = said.replace(NIK, '').replace(/[\s:.]+/g, ' ').trim();
       return { said, emoji: EMO.test(said), bare: bare === 'התשובה היא' || !bare, lit: bs[h.ans].classList.contains('show') }; }
     return null; });
   ok(pic && !pic.emoji && !pic.bare && pic.lit, '#622 read-sent picture answer: help tap 2 says no emoji, not just "the answer is:", the picture is lit ' + JSON.stringify(pic));
@@ -88,12 +95,13 @@ const NOFEED = ['think-test'];
       try { G.playLevel(lv); } catch (e) { out.push(lv.id + ' ERR ' + e.message); continue; } await new Promise(r => setTimeout(r, 40));
       const s = document.querySelector('#sPlay'), hb = [...s.querySelectorAll('.helpbtn')].filter(e => e.offsetParent);
       if (hb.length !== 1) { out.push(`${lv.id} (${k}): ${hb.length} help buttons`); continue; }
-      window.FRIEND.hinted = ''; hb[0].click(); const x = s.querySelector('.helpbox'); const t1 = window.__clue();
-      hb[0].click(); const t2 = x && !x.hidden ? x.textContent : '';
-      const shown = !!s.querySelector('.ans.show, .chb.show, .bubb.pop, .helpbox .hq-a');
-      if (!t1 || !t2 || t1 === t2 || !shown) out.push(`${lv.id} (${k}): clue "${t1.slice(0, 30)}" answer "${t2.slice(0, 30)}" shown=${shown}`); }
+      const x = s.querySelector('.helpbox'), ts = []; const txt = () => { const F = window.FRIEND, f = F && F.hinted ? F.hinted.replace(/<[^>]+>/g, '').trim() : ''; return x && !x.hidden ? x.textContent : f; };
+      for (let k = 0; k < 4; k++) { window.FRIEND.hinted = ''; const b = s.querySelector('.helpbtn'); if (!b) break; b.click(); ts.push(txt()); }
+      const shown = !!s.querySelector('.ans.show, .chb.show, .bubb.pop, .helpbox .hq-a'), hq = s.querySelector('.helpbox .hq-a'), at = hq ? hq.textContent : '';
+      if (ts.length < 4 || ts.slice(0, 3).some(t => !t) || new Set(ts).size < 4 || !shown) out.push(`${lv.id} (${k}): ladder "${ts.map(t => t.slice(0, 14)).join(' / ')}" shown=${shown}`);
+      else if (ts.slice(0, 2).some(t => at && window.HELP.leaks(t, at))) out.push(`${lv.id} (${k}): the answer "${at}" is in step 1 or 2`); }
     return { out, n: seen.size }; });
-  ok(math.n >= 5 && !math.out.length, `math questions (${math.n} kinds): one help button, clue then answer ` + math.out.slice(0, 6).join(' | '));
+  ok(math.n >= 5 && !math.out.length, `math questions (${math.n} kinds): one help button, 4-step ladder (hint, narrow, similar, answer) ` + math.out.slice(0, 6).join(' | '));
   const ans = await p.evaluate(async () => { const O = window.OREN, G = window.__oren4; const lv = O.ALLLV.find(l => l.type !== 'learn' && l.type !== 'boss' && l.gen(0).k === 'bin');
     G.playLevel(lv); await new Promise(r => setTimeout(r, 40)); const pl = G.play; window.HELP.stop(); pl.help = false;   // the ladder off: the button itself must offer the help
     const q = pl.qs[pl.i]; return q.ans != null ? q.ans : q.res; });
