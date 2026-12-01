@@ -57,3 +57,24 @@
 - Owner (30 Nov): usage savings first; limit only SELF-STARTED work; owner-applied changes come as a ready script.
 - Observer 'merge now' lines: never merge without TEST: PASS / owner OK.
 - Older history: orchestrator-state.full-*.bak
+
+## Update 2026-12-01 21:50
+- PR 1616 (#1614 part 1) MERGED 21:45 (PR body needed 'Refs #1614' for the card gate). local-1614 (t584) writes the key-rotation script; tell inspector when ready. PR 2/3 only on my go.
+- Open PRs: 1612 (#1608), 1615 (#1601), 1589 (#977 cloud review), 1574/1562 (tester). #1568 labelled ready-for-agent,P1,pack.
+- Usage OVERUSE alarm 125%: lanes at floor; orchestrator context 196k (biggest control burn): keep replies short, no own polling, restart fresh.
+- Crons: 00:13 #1335 check (verify exists), 3 Dec 16:07 reminder, #1483 3 Dec 09:00 has no check.
+
+## Update 2026-12-02 00:51 (2 Dec, read first)
+- Merged tonight: 1616 (#1614 part 1), 1612 (#1608), 1615 (#1601), 1589 (#977), 1622, 1627 (#1610). Rotate-keys to-do closed. #1335 closed, #1322 unblocked.
+- Waiting for owner merge OK (inspector asks one round): PR 1623 (#1607, ask card 528dd77905d7 only), PR 1628 (#1577, card 670bab1b4cd7), #1619 card 88fdb2cdcd13. After OK: merge.py N, then #1618 unblocks after #1601 LIVE check.
+- Running: #1619, #1617 (PR 1631), #1613 (PR 1620 fix round), #1577. Testers wait (1 lane): PR 1562, 1574 (#1624 fixes). #1610 merged.
+- PRIVATE 1614: see C:/Users/97254/.oren/reports/orchestrator-private-1614.md. PR 2/3 only on my go to t584 (save sitting Thu 3 Dec evening).
+- Filed: #1624 (tester without lane), #1625, #1626, batch #1629; #1568, #1593 ready. Retro 1621 processed.
+- Usage RED/OVERUSE (140%, base burn 1%/h, 0 lanes): orchestrator context huge, asked for restart. Not verified: #1483 usage review 3 Dec 09:00; crons session-only (3 Dec 16:07 reminder: re-create).
+
+## HANDOFF 2026-12-02 01:16 (final, read this first)
+- Everything in the "2 Dec, read first" block above still holds. Since then: runner started #1606, #1557 (tester for PR 1574), #1597, #1624; #1607 started again (PR 1623 head b3e126a4).
+- Owner cards waiting (inspector asks one round): #1607 PR 1623 card 528dd77905d7 (ignore ea3263dcfe10, d580dffe2161), #1577 PR 1628 card 670bab1b4cd7, #1619 card 88fdb2cdcd13. After each OK: merge.py N (PR body needs 'Refs #n' for the gate).
+- PR 1562 / 1574 wait for T2 tester TEST: PASS for the current head; merge only then.
+- Check LIVE of #1601 (merged 1615) then #1618 unblocks. Console fixes #1617 (PR 1631) / #1619 in flight.
+- Usage OVERUSE 140%: orchestrator context huge; this restart is the fix.
