@@ -1876,6 +1876,7 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
         if "blocked" not in L or {"ready-for-human", "manual", "in-progress"} & set(L): continue
         info = lookup(n)
         if not info or not info.get("pr"): continue
+        if info.get("batch") or info.get("lane") not in (None, n): continue   # #1519: a batch member or a PR of another lane issue is never resumed through n; only the PR's own lane issue (a parked one stays parked)
         step, red = resume_of(info)
         if not step: continue
         k = _count(n, "resumes")
@@ -2928,11 +2929,19 @@ def resume_lookup(n):
     """#264: pr_resume_info of issue n's open PR (lane/<n> or claude/*, #249 helper), or None."""
     pr = find_pr(n)
     if not pr: return None
-    rc, out = gh("pr", "view", str(pr), "--json", "number,state,isDraft,mergeable,headRefOid,commits,comments")
+    rc, out = gh("pr", "view", str(pr), "--json", "number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName")
     try: pj = json.loads(out) if rc == 0 else {}
     except ValueError: return None
     if pj.get("isDraft"): return None                 # #747: a draft PR has no RESULT yet: resume at worker (new session continues on the branch), never review
-    return pr_resume_info(pj) if pj.get("state", "OPEN") == "OPEN" else None
+    if pj.get("state", "OPEN") != "OPEN": return None
+    info = pr_resume_info(pj)
+    m = re.fullmatch(r"lane/(\d+)", pj.get("headRefName") or "")
+    info["lane"] = int(m[1]) if m else None            # #1519: the issue whose lane this PR is (None: a claude/* branch, unknown)
+    rc, out = gh("issue", "view", str(n), "--json", "comments")
+    try: cs = json.loads(out).get("comments", []) if rc == 0 else []
+    except ValueError: cs = []
+    info["batch"] = any(re.search(r"\bIn batch #\d+", c.get("body") or "") for c in cs)
+    return info
 
 def migrate_human():
     """#264: blocked + ready-for-human with no QUESTION (old runner failures, e.g. merge conflicts) -> needs-orchestrator. -> numbers."""
