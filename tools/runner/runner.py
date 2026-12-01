@@ -640,7 +640,7 @@ def merge_ok_post_if_green(pr, sha, issues, title="", log=None):
         cs = json.loads(gh("pr", "view", str(pr), "--json", "comments", log=log)[1] or "{}").get("comments", [])
     except (ValueError, AttributeError, TypeError): return False
     verdict = remote.verdict_from([c.get("body", "") for c in trust.only(cs)])[0] or "VERDICT: PASS"
-    merge_ok.ensure_item(pr, issues, sha, title, verdict, REPO)
+    merge_ok.ensure_item(pr, issues, sha, title, verdict, cur_repo(), live=lambda: merge_ok.pr_live(pr))   # #1389: open PR at this head, read now; #1252: one per head
     return True
 MERGE_OK_POST = merge_ok_post_if_green     # tests swap in a fake (#1349)
 
@@ -649,7 +649,11 @@ def guard_wait_line(pr, why, reset_s):
     head = f"[runner] #1610: budget wait for PR #{pr}" if "budget wait" in why else f"[runner] #932: merge guard unreadable for PR #{pr}"
     return f"{head}: {why}" + (f"; GitHub limit reset in {reset_s} s" if reset_s else "")
 
-def merge_ok_wait(pr, sha, log=None):
+class MergeOkUpdated(Exception):
+    """#1252: a Tier R PR was updated with main (or has a conflict) BEFORE its merge-OK question: rc/out like mech_update, new = the new head ('' = none)."""
+    def __init__(self, rc, out, new): super().__init__(out); self.rc, self.out, self.new = rc, out, new
+
+def merge_ok_wait(pr, sha, log=None, update=None):
     """#904: Tier R PR (labels no-automerge / owner-merge) whose owner merge-OK for the reviewed head `sha` is not open yet: with green
     checks, post ONE owner-card item (merge-ok; the review PASS is a precondition of calling ci_integrate at all), then raise MergeOkWaiting
     so the run waits (no BLOCKED, no nag). Open gate / other PRs: returns."""
@@ -666,6 +670,9 @@ def merge_ok_wait(pr, sha, log=None):
     st = MERGE_OK(pr, sha, issues)
     if st == "open": return
     if st == "error": raise MergeOkWaiting("cannot read the owner gate of PR #%s (merge-OK)" % pr, pr=pr, sha=sha, issues=issues, unreadable=True)
+    if update:                                                  # #1252: a conflict is resolved (and the new head reviewed + tested) BEFORE the question, never after
+        rc, out, new = update()
+        if rc or new: raise MergeOkUpdated(rc, out, new)
     MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
     raise MergeOkWaiting(f"PR #{pr} waits for the owner's merge-OK (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
 
@@ -3162,7 +3169,11 @@ def ci_integrate(n, wt, log, over=None, sha=""):
 
 def _ci_integrate(n, wt, log, over, sha, pr, br):
     if not sha: return 7, f"PR #{pr}: no reviewed head sha, refusing to merge"
-    merge_ok_wait(pr, sha, log)                                  # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
+    try: merge_ok_wait(pr, sha, log, update=lambda: mech_update(pr, br, log))   # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
+    except MergeOkUpdated as u:                                  # #1252: main merged in / a conflict BEFORE the question
+        if u.rc: return u.rc, u.out                              # 2 = conflict: integrate_with_resolve sends it to the resolver; the question comes after
+        sha = u.new; time.sleep(20)                              # the runner's own merge-main commit is the head to ask about; let GitHub start the run
+        merge_ok_wait(pr, sha, log)
     why = merge_block(pr, log, sha=sha)
     if unreadable_gate(why):                                     # #908: wait, retry on the next pass; never BLOCKED
         log_to(log, guard_wait_line(pr, why, ghcache.reset_wait())); raise GateUnreadable(why)

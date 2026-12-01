@@ -11,6 +11,7 @@ import re, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+import trust
 
 PREFIX = "אישור מיזוג"                      # the first words of every merge-ok question (qwin.is_merge_ok keys on it)
 OK = "מאשר מיזוג"
@@ -75,9 +76,65 @@ def gate_state(pr, head, issues, read=None):
         ics[n], qcs = i, q
     return "open" if gate_open(pr, head, issues, ics, qcs, OQ.gate) else "closed"
 
-def ensure_item(pr, issues, head, title, verdict, repo, post=None):
-    """Post the merge-ok question once per (issue, head). The caller calls this ONLY with a review PASS on `head` and green tests.
-    owner_q.post de-duplicates by window+question and the head is in the question, so a second call adds nothing."""
+def mark_of(text):
+    """Pure (#1252): (pr, head) of the machine marker of a merge-ok question text, else None. The marker, not the wording, says which head it asks about."""
+    m = MARK_RE.search(text or "")
+    return (int(m[1]), m[2]) if m else None
+
+URL_RE = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
+
+def pr_live(pr, repo=None):
+    """(state, head) of PR `pr` read from GitHub now: ('OPEN'|'MERGED'|'CLOSED', head sha), or None when it cannot be read (never a guess).
+    `repo` names the PR's repo; None = the runner's current PR repo (`gh pr view`)."""
+    import json, runner as R
+    try:
+        rc, out = (R.run(["gh", "api", f"repos/{repo}/pulls/{pr}"]) if repo else R.gh("pr", "view", str(pr), "--json", "state,headRefOid"))
+        d = json.loads(out) if rc == 0 and (out or "").strip() else None
+    except (ValueError, OSError): return None
+    if not isinstance(d, dict): return None
+    if repo: state = "MERGED" if d.get("merged") else (d.get("state") or "").upper(); head = (d.get("head") or {}).get("sha") or ""
+    else: state, head = (d.get("state") or "").upper(), d.get("headRefOid") or ""
+    return (state, head) if state and head else None
+
+def stale_reason(live, head):
+    """Pure (#1389): why a merge-ok question for `head` must not be asked / stay open: '' = still valid, None = the PR was unreadable (decide nothing, retry)."""
+    if not live: return None
+    state, now = live
+    if state != "OPEN": return f"PR is {state.lower()}"
+    return "" if now == head else f"PR head moved to {now[:7]}"
+
+def pending_stale(question, live=None):
+    """(#1389) a queued merge-ok question: -> '' (post it), a reason (drop it) or None (unreadable: keep it queued). Not a merge-ok question -> ''."""
+    mk = mark_of(question) if is_merge_ok(question) else None
+    if not mk: return ""
+    u = URL_RE.search(question or "")
+    return stale_reason((live or pr_live)(mk[0], u[1] if u else None), mk[1])
+
+def retire_stale(open_qs, live, mark):
+    """(#1389) each OPEN merge-ok question whose PR is merged/closed, or whose head is no longer the PR head, is marked done with `mark(key, text)`
+    (the ANSWERED line only: no answer is recorded for the owner, the gate is untouched) and leaves the owner's list. An unreadable PR leaves it.
+    live(pr, repo) -> (state, head)|None. -> the retired keys."""
+    out = []
+    for q in open_qs or []:
+        mk = mark_of(q.get("text")) if is_merge_ok(q.get("text")) else None
+        if not mk: continue
+        u = URL_RE.search(q.get("text") or "")
+        why = stale_reason(live(mk[0], u[1] if u else None), mk[1])
+        if why and mark(q["key"], f"retired: {why}"): out.append(q["key"])
+    return out
+
+def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, existing=None):
+    """Post the merge-ok question once per (PR, head). The caller calls this ONLY with a review PASS on `head` and green tests.
+    #1252: nothing is posted when a question with the same PR and head marker already exists (open or answered, posted or queued), whatever its wording.
+    #1389: nothing is posted unless the PR is open and its head is `head`, read now (`live`: () -> (state, head)|None; default reads GitHub).
+    -> the comment url when posted, '' when nothing is to be posted, None when something could not be read (retried by the caller's next pass)."""
     import owner_q as OQ
     if not issues: return None
+    why = stale_reason((live or (lambda: pr_live(pr, repo)))(), head)
+    if why is None: return None
+    if why: OQ._log(f"merge-OK question for PR #{pr} head {head[:7]} not posted: {why}"); return ""
+    cs = existing() if callable(existing) else (OQ.question_comments() if existing is None else existing)
+    if cs is None: return None
+    mine = (pr, head)
+    if any(mark_of(c.get("body")) == mine for c in trust.only(cs)) or any(mark_of(p.get("question")) == mine for p in OQ._state().get("pending", [])): return ""
     return (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo), gates=tuple(issues))
