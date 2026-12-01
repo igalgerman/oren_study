@@ -136,8 +136,22 @@ def selftest():
         assert p.is_file(), f"MENTION_ONLY lists {f}, which is gone: remove the entry"
         assert MENTION.search(p.read_text(encoding="utf-8", errors="replace")), f"MENTION_ONLY lists {f}, which no longer names the game tree: remove the entry"
 
+def yaml_problems(files):
+    """The guards are edits of workflow text: a broken file stops the whole workflow (GitHub shows a failed run with no jobs). Checked where PyYAML is installed."""
+    try: import yaml
+    except ImportError: return []
+    bad = []
+    for f in files:
+        if f.startswith(".github/") and f.endswith((".yml", ".yaml")):
+            try: yaml.safe_load((ROOT / f).read_text(encoding="utf-8"))
+            except yaml.YAMLError as e: bad.append(f"{f}: not valid YAML ({str(e).splitlines()[0]})")
+    return bad
+
 def main():
     selftest()
+    bad = yaml_problems(tracked())
+    if bad:
+        print("FAIL: a workflow file is not valid YAML"); [print("  " + b) for b in bad]; return 1
     hits = scan(tracked())
     if hits:
         print(f"FAIL: {len(hits)} place(s) in {len({h.split(':')[0] for h in hits})} INFRA file(s) read from the game tree (oren2/, oren/): "

@@ -57,7 +57,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Is the game tree here? (#1378: without it the export, the shards and the CI job below skip)
+      - name: 'Is the game tree here? (#1378, without it the export, the shards and the CI job below skip)'
         id: tree
         run: if [ -f oren2/tests/run.sh ]; then echo "has=true" >> "$GITHUB_OUTPUT"; else echo "has=false" >> "$GITHUB_OUTPUT"; fi   # game-tree-ok: the existence check itself
       - name: Build the exported tree (nothing but the game allowlist)
