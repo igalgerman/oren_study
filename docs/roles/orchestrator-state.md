@@ -69,3 +69,6 @@
 - Owner OKs relayed by inspector: 1462, 1499, 1505 merged ~07:05. Only 1494 waits (card cc92a6ca3180).
 - 1462 lane stays OFF until #1511 (review notes, filed) is merged, then compare run + owner to-do (compare + auto-reload flags, #895) + console balance check on the first real run.
 - Night pause cause: night floor 0 (see #1491, extended into the express fix, ready-for-agent P1).
+
+## 2026-12-01 07:07
+- PR 1494 merged 07:06. No owner merge-OK waiting. Open: #1485 (PR 1498) fix, #1511, #1491 express. Verify later that the PC checkout/watchdog run the merged code (not verified).
