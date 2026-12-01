@@ -431,10 +431,15 @@ def session_of(n):
     except ValueError: bodies = []
     return next((m[0].rsplit("/", 1)[-1] for b in reversed(bodies) for m in [re.search(r"https://claude\.ai/code/session_\w+", b or "")] if m), "")
 
-def answer(key, text, from_page=False, from_tg=False, tg=0, records=True, via=""):
+def answer(key, text, from_page=False, from_tg=False, tg=0, records=True, via="", repo=""):
     """Relay the owner's answer: comment on the source issue, ANSWERED in the questions issue, tell the orchestrator,
-    and a cloud worker (remote-<n>) gets it in its session. -> dict of what was done."""
-    st = load()
+    and a cloud worker (remote-<n>) gets it in its session. -> dict of what was done.
+    #977: `repo` = the question's own repo (a console project): the record, the gates and ANSWERED go there, nowhere else."""
+    with OQ.in_repo(repo): return _answer(key, text, from_page, from_tg, tg, records, via)
+
+def _answer(key, text, from_page, from_tg, tg, records, via):
+    other = OQ.repo_now() != R.REPO                      # #977: no window, page, Telegram or cloud session belongs to another repo's question
+    st = {} if other else load()
     qt = (st.get(key) or {}).get("text") or next((q.get("text", "") for q in OQ.open_list() or [] if q["key"] == key), "")
     if question_back(text, qt):                          # #894: never an answer: no record, no ANSWERED, no gate
         relay_question_back(key, qt, text, (st.get(key) or {}).get("source", "")); return {"question_back": True}
@@ -446,16 +451,16 @@ def answer(key, text, from_page=False, from_tg=False, tg=0, records=True, via=""
     for g in [g for g in info.get("gates", []) if g != n and records]:     # #630: the record also on each issue the question gates
         done.setdefault("gates", {})[g] = _app_post(g, OQ.answer_body(key, text, via))
     done["answered"] = OQ.mark_answered(key, text)
-    resumes = src.startswith("remote-") and n and R.where_of(n) == "remote"   # #135: runner-managed: the watchdog resumes the session from the issue comment
-    if src.startswith("remote-") and n and not resumes:
+    resumes = not other and src.startswith("remote-") and n and R.where_of(n) == "remote"   # #135: runner-managed: the watchdog resumes the session from the issue comment
+    if not other and src.startswith("remote-") and n and not resumes:
         s = session_of(n)
         done["remote"] = bool(s) and _send_remote(s, f"OWNER ANSWER to your QUESTION on #{n}: {text}\nContinue the issue with this answer.").get("ok", False)
-    _hc("send", "orchestrator", f"OWNER ANSWERED (question window, {src or key}): {info.get('text', '')[:200]} -> {text}\n"
+    _hc("send", "orchestrator", f"OWNER ANSWERED (question window, {src or key}{', repo ' + OQ.repo_now() if other else ''}): {info.get('text', '')[:200]} -> {text}\n"
         + ("The runner resumes the cloud session with it (#135). " if resumes else "The cloud session got it (remote.py send). " if done.get("remote") else f"Relay it to {src or 'the asker'} (hc send / the menu option). ")
         + "Unpark the issue if it was parked.", timeout=30)
-    if info.get("pid") and not from_page and not info.get("answered"):
+    if not other and info.get("pid") and not from_page and not info.get("answered"):
         _kill(info["pid"]); done["stopped"] = True            # #368: the chat won: the page (ask.py) goes
-    tg = tg or info.get("tg", 0)
+    tg = 0 if other else tg or info.get("tg", 0)
     if tg and not from_tg and not info.get("answered"):
         if via == "chat-card": done["telegram"] = TG.edit(tg, f"✓ נענה בצ'אט: {text}")   # #971: the question message is EDITED, no second message
         else: done["telegram"] = bool(TG.send(f"✓ נענתה במחשב: {text}", reply_to=tg))   # #440: the PC answer, a short note there
