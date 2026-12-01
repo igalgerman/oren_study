@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """#641 play log for debugging: download every game event of one day and print a short summary.
 
-  python3 tools/playlog.py day 2026-11-27
+  python3 tools/playlog.py day 2026-11-27 [--all]
+
+#1455 automated sessions (session start has auto:1: tour, preview, desktop checks) are left out of the summary unless --all; the day file keeps every event.
 
 #730 the summary ends with one line per mission: done / skip / left (events mdone, mskip, mleft).
 #839 the path line (how the path was built, each step with its source) and the via of a mission opened from inside another one.
@@ -68,13 +70,21 @@ VIA = ('stories-list', 'feel', 'topic-card')   # #839 missions opened from insid
 def hm(t): return time.strftime("%H:%M:%S", time.localtime(t / 1000))
 
 
-def summary(ev):
+def automated(ev):
+    """#1455 the session ids whose session-start event carries auto:1 (tour, PR preview, desktop checks, tests)."""
+    return {e.get("sid", "?") for e in ev if e.get("k") == "ss" and e.get("auto")}
+
+
+def summary(ev, include_auto=False):
     """Pure: the events of a day -> summary lines (sessions, missions in order with time on screen, questions,
-    silent voice waits, repeats). Counts and ids only."""
+    silent voice waits, repeats). Counts and ids only. #1455 automated sessions are left out (one line says how many) unless include_auto."""
+    skip = set() if include_auto else automated(ev)
+    n_skip = len(skip)
+    if skip: ev = [e for e in ev if e.get("sid", "?") not in skip]
     S = {}
     for e in ev: S.setdefault(e.get("sid", "?"), []).append(e)
     for L in S.values(): L.sort(key=lambda e: (e.get("t", 0), e.get("i", 0)))
-    lines = [f"{len(ev)} events, {len(S)} sessions"]
+    lines = [f"{len(ev)} events, {len(S)} sessions" + (f" ({n_skip} automated skipped, --all shows them)" if n_skip else "")]
     waits, qn, right, wrong = [], 0, 0, 0
     for sid, L in sorted(S.items(), key=lambda x: x[1][0].get("t", 0)):
         ss = next((e for e in L if e.get("k") == "ss"), None)
@@ -155,8 +165,9 @@ def save(day, ev):
 
 
 def main(argv, get=None):
+    inc = "--all" in argv; argv = [a for a in argv if a != "--all"]
     if len(argv) != 2 or argv[0] != "day":
-        print("usage: playlog.py day YYYY-MM-DD"); return 2
+        print("usage: playlog.py day YYYY-MM-DD [--all]   (--all: also the automated sessions, #1455)"); return 2
     day = argv[1]
     try: frm, to = day_range(day)
     except ValueError: print("bad day, use YYYY-MM-DD"); return 2
@@ -169,7 +180,7 @@ def main(argv, get=None):
     except (OSError, ValueError, RuntimeError) as e:   # HTTPError/URLError are OSErrors; the URL and key are not printed
         print(f"download failed: {getattr(e, 'code', '') or type(e).__name__}"); return 1
     p, merged, n_old = save(day, ev)
-    for line in summary(merged): print(line)
+    for line in summary(merged, inc): print(line)
     if len(ev) < n_old:
         print(f"server returned {len(ev)} events, local copy has {n_old}: kept the local events (merged by id)")
     print(f"saved {len(merged)} events to {p}")
