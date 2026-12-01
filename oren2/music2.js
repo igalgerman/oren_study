@@ -171,7 +171,7 @@ const KIND={
     const kb=keyboard(60,q.names,(m,k)=>{play(m,.45);if(lock)return;const t=midiOf(notes[pos].i);
       if(m===t){flash(k,'ok');pos++;miss=0;kb.querySelectorAll('.show').forEach(x=>x.classList.remove('show'));
         if(pos>=notes.length){lock=true;draw();sfx.ok(2);tune();done(err,!err&&!(HB&&HB.step),k);return;}draw();return;}
-      err++;miss++;flash(k,'bad');if(miss>=2){if(HB&&!HB.step)HB.offer();else kb.children[kb.idx(t)].classList.add('show');}});
+      err++;miss++;flash(k,'bad');if(miss>=2){if(HB&&!HB.step)HB.offer();else if(!HB||HB.step>=3)kb.children[kb.idx(t)].classList.add('show');}});
     wrap.appendChild(kb);keyMap(kb);
     /* #1561 the help ladder: 1 look at the blue (current) note, 2 the generic narrow-down, 3 the next key glows with its name, 4 the whole tune plays by itself with the note names */
     if(window.HELP&&HELP.button)HB=HELP.button(wrap,{get ans(){return pos<notes.length?kb.idx(midiOf(notes[pos].i)):-1;},

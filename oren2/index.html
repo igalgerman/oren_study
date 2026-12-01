@@ -8334,7 +8334,7 @@ function spell(back,L0){const L=L0||level('spell',3);const pool=shuffle(WD.filte
       setTimeout(()=>{if(!card.isConnected)return;i++;if(i<pool.length)run();else{T.setKey(null);T.finishAct('spell-'+L,err,lets,gems,back,()=>spell(back,L));}},D(g?1500:4200));}
     function wrong(b){err++;miss++;sfx.no();if(b){b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');
         if(k===need.length-1&&FINAL[need[k]]===b.dataset.c)fb.innerHTML=`בְּסוֹף מִלָּה כּוֹתְבִים <b>${need[k]}</b> (אוֹת סוֹפִית)`;}
-      if(miss>=2){if(HB&&!HB.step)HB.offer();else{const t=nextT();if(t)t.classList.add('show');}}}
+      if(miss>=2){if(HB&&!HB.step)HB.offer();else if(!HB||HB.step>=3){const t=nextT();if(t)t.classList.add('show');}}}
     /* #1561 the help ladder: 1-2 the generic hints, 3 the next letter glows, 4 the whole word letter by letter (a mistake, no gems) */
     if(window.HELP&&HELP.button){HB=HELP.button(s,{before:fb,get ans(){const t=nextT();return t?[...row.children].indexOf(t):-1;},
       topic:'read',exHead:HELP.BT.clue,example:()=>{const t=nextT();if(!t)return '';t.classList.add('show');return `${SPH.next}: <b>${need[k]}</b>`;},
@@ -9490,7 +9490,7 @@ function tiles(s,o,done){let k=0,err=0,miss=0,HB=null;s.innerHTML='';if(o.tip)O.
     else wrong(b);}
   function wrong(b){err++;miss++;sfx.no();if(b){b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');}
     if(o.fin&&k===o.need.length-1&&b&&R.FINAL[o.need[k]]===b.dataset.t)fb.innerHTML=`${UI.finHint}: <b>${o.need[k]}</b>`;
-    if(miss>=2){if(HB&&!HB.step)HB.offer();else{const t=nextT();if(t)t.classList.add('show');}}}
+    if(miss>=2){if(HB&&!HB.step)HB.offer();else if(!HB||HB.step>=3){const t=nextT();if(t)t.classList.add('show');}}}
   if(window.HELP&&HELP.button){HB=HELP.button(s,{before:fb,get ans(){const t=nextT();return t?[...row.children].indexOf(t):-1;},
     topic:'read',exHead:HELP.BT.clue,example:()=>{const t=nextT();if(!t)return '';t.classList.add('show');return `${UI['hNext'+unit]}: <b>${o.need[k]}</b>`;},
     answer:()=>{if(k<o.need.length){err++;while(k<o.need.length){const t=nextT();if(t){t.disabled=true;t.classList.add('ok');}fill(k,o.need[k]);k++;}fb.textContent='';complete(0);}
@@ -9744,7 +9744,7 @@ const KIND={
     const kb=keyboard(60,q.names,(m,k)=>{play(m,.45);if(lock)return;const t=midiOf(notes[pos].i);
       if(m===t){flash(k,'ok');pos++;miss=0;kb.querySelectorAll('.show').forEach(x=>x.classList.remove('show'));
         if(pos>=notes.length){lock=true;draw();sfx.ok(2);tune();done(err,!err&&!(HB&&HB.step),k);return;}draw();return;}
-      err++;miss++;flash(k,'bad');if(miss>=2){if(HB&&!HB.step)HB.offer();else kb.children[kb.idx(t)].classList.add('show');}});
+      err++;miss++;flash(k,'bad');if(miss>=2){if(HB&&!HB.step)HB.offer();else if(!HB||HB.step>=3)kb.children[kb.idx(t)].classList.add('show');}});
     wrap.appendChild(kb);keyMap(kb);
     /* #1561 the help ladder: 1 look at the blue (current) note, 2 the generic narrow-down, 3 the next key glows with its name, 4 the whole tune plays by itself with the note names */
     if(window.HELP&&HELP.button)HB=HELP.button(wrap,{get ans(){return pos<notes.length?kb.idx(midiOf(notes[pos].i)):-1;},
