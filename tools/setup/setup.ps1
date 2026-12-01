@@ -79,7 +79,6 @@ function Get-Plan([bool]$Install, [string[]]$RepoPlan = @('3 repo: clone the che
 # Kind: file = a file with content; keys = key=value file, Keys must all be set; dir = a folder; gh / claude = login state; appids = config.toml keys.
 $SecretItems = @(
   @{ Id = 'app.pem';          Kind = 'file';   Path = '.oren/app.pem';           Required = $true  },
-  @{ Id = 'telegram.env';     Kind = 'keys';   Path = '.oren/telegram.env';      Required = $true;  KeyNames = @('TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID') },
   @{ Id = 'diag.key';         Kind = 'file';   Path = '.oren/diag.key';          Required = $true  },
   @{ Id = 'private_names.txt'; Kind = 'file';  Path = '.oren/private_names.txt'; Required = $true  },
   @{ Id = 'playlog';          Kind = 'dir';    Path = '.oren/playlog';           Required = $false },

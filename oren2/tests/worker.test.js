@@ -688,7 +688,7 @@ const path = require('path');
     const open = (await (await c('/questions', 'read-k')).json()).questions.find(x => x.repo === Q.repo);
     ok('console: list open with gates as repo#n strings', open.text_he === 'שאלה חדשה?' && open.gates.join() === '869,igalgerman/b#5' && open.options.length === 2 && open.answer === null);
     const a1 = await c('/answer', 'ans-k', { repo: Q.repo, key: 'q1', answer: 'כן', via: 'web' }); ok('console: first answer wins', a1.status === 200);
-    const a2 = await c('/answer', 'ans-k', { repo: Q.repo, key: 'q1', answer: 'לא', via: 'telegram' }); const j2 = await a2.json();
+    const a2 = await c('/answer', 'ans-k', { repo: Q.repo, key: 'q1', answer: 'לא', via: 'phone' }); const j2 = await a2.json();
     ok('console: second answer gets already answered (via, time)', a2.status === 409 && /^already answered \(web, /.test(j2.error), JSON.stringify(j2));
     await c('/question', 'push-k', { ...Q, text_he: 'שוב' });
     const done = (await (await c('/questions?state=answered', 'read-k')).json()).questions;
@@ -706,6 +706,62 @@ const path = require('path');
       ok('console page: /console/ also works, no extra panels (one page, no external scripts)', (await m.default.fetch(new Request('https://oren.test/console/'), cenv)).status === 200 && !/<script[^>]+src=/.test(h));
       const mn = await m.default.fetch(new Request('https://oren.test/console.webmanifest'), cenv), mj = JSON.parse(await mn.text());
       ok('console manifest: installs (name, start_url /console, standalone, icons, RTL)', mn.status === 200 && /manifest\+json/.test(mn.headers.get('content-type')) && mj.start_url === '/console' && mj.display === 'standalone' && mj.dir === 'rtl' && mj.icons.length === 2 && mj.name.length > 0); } }
+  // #879 Web Push for new owner questions: subscription stored, one push per new question (no payload, VAPID), none for notices / updates / answered ones, dead endpoints dropped
+  { const { DatabaseSync } = require('node:sqlite'); const sq = new DatabaseSync(':memory:'); const cr = require('crypto');
+    const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = sq.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: sq.prepare(sql).all(...a) }; }, async first() { return sq.prepare(sql).get(...a) || null; } }; };
+    const kp = cr.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }), jwk = kp.privateKey.export({ format: 'jwk' });
+    const b64u = b => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const PUB = b64u(Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]));
+    const penv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_PUSH_KEY: 'push-k', CONSOLE_READ_KEY: 'read-k', CONSOLE_ANSWER_KEY: 'ans-k', VAPID_PUBLIC_KEY: PUB, VAPID_PRIVATE_KEY: jwk.d, VAPID_SUBJECT: 'mailto:ops@example.test' };
+    const c = (u, key, body, method, e) => m.default.fetch(new Request('https://oren.test/api/console' + u, { method: method || (body ? 'POST' : 'GET'), headers: key ? { 'x-console-key': key } : {}, body: body ? JSON.stringify(body) : undefined }), e || penv);
+    const sent = []; let pushStatus = 201; const keepFetch = globalThis.fetch;
+    globalThis.fetch = async (u, o) => { sent.push({ u: String(u), o: o || {} }); return new Response('', { status: pushStatus }); };
+    const SUB = n => ({ endpoint: 'https://push.example.test/send/' + n, keys: { p256dh: 'BP' + n, auth: 'au' + n } });
+    const Q = { repo: 'igalgerman/a', key: 'p1', project: 'game', issue: 879, text_he: 'שאלה?', options: ['כן', 'לא'] };
+    ok('push: the page asks the public VAPID key with the read key; a wrong key is refused', (await (await c('/vapid-key', 'read-k')).json()).key === PUB && (await c('/vapid-key', 'bad')).status === 403 && (await c('/vapid-key', 'push-k')).status === 403);
+    ok('push: no VAPID secret configured -> key null (the page shows no button), no subscribe', (await (await c('/vapid-key', 'read-k', null, null, { ...penv, VAPID_PRIVATE_KEY: undefined })).json()).key === null);
+    ok('push: subscribe stores the subscription (read key); a bad or missing key is refused', (await c('/push-subscribe', 'read-k', SUB(1))).status === 200 && (await c('/push-subscribe', 'bad', SUB(2))).status === 403 && (await c('/push-subscribe', 'push-k', SUB(2))).status === 403 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 1);
+    await c('/push-subscribe', 'read-k', SUB(1)); await c('/push-subscribe', 'read-k', SUB(2));
+    ok('push: the same endpoint is one row; a second device is a second row', sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 2);
+    ok('push: a bad subscription (http endpoint, missing keys) is refused', (await c('/push-subscribe', 'read-k', { endpoint: 'http://push.example.test/x', keys: { p256dh: 'a', auth: 'b' } })).status === 400 && (await c('/push-subscribe', 'read-k', { endpoint: 'https://push.example.test/x' })).status === 400 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 2);
+    sent.length = 0;
+    ok('push: a new question is created', (await (await c('/question', 'push-k', Q)).json()).created === true);
+    ok('push: one push per subscription for the new question, to its endpoint, no body', sent.length === 2 && sent.map(x => x.u).sort().join() === SUB(1).endpoint + ',' + SUB(2).endpoint && sent.every(x => x.o.method === 'POST' && !x.o.body), JSON.stringify(sent.map(x => x.u)));
+    { const h = sent[0].o.headers, hv = k => h[k] || h[k.toLowerCase()] || (h.get && h.get(k)), au = hv('authorization') || hv('Authorization');
+      const mm = /^vapid t=([\w-]+)\.([\w-]+)\.([\w-]+), k=([\w-]+)$/.exec(au || ''), claims = mm ? JSON.parse(Buffer.from(mm[2], 'base64url')) : {};
+      ok('push: VAPID header: k is the public key, the JWT is ES256 signed by the private key, aud = the push service, exp within a day', !!mm && mm[4] === PUB && JSON.parse(Buffer.from(mm[1], 'base64url')).alg === 'ES256' && claims.aud === 'https://push.example.test' && claims.exp > Date.now() / 1000 && claims.exp <= Date.now() / 1000 + 86400 && claims.sub === 'mailto:ops@example.test' && cr.verify('sha256', Buffer.from(mm[1] + '.' + mm[2]), { key: kp.publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(mm[3], 'base64url')), au);
+      ok('push: asks for a short life (TTL) so an old question is not delivered days later', Number(hv('TTL') || hv('ttl')) > 0 && Number(hv('TTL') || hv('ttl')) <= 86400); }
+    sent.length = 0;
+    await c('/question', 'push-k', { ...Q, text_he: 'שאלה מעודכנת?' });
+    ok('push: the same question pushed again (an update) sends nothing', sent.length === 0);
+    await c('/notice', 'push-k', { repo: Q.repo, project: 'game', text_he: 'עדכון' });
+    ok('push: a notice sends nothing', sent.length === 0);
+    await c('/answer', 'ans-k', { repo: Q.repo, key: 'p1', answer: 'כן', via: 'console' });
+    await c('/question', 'push-k', { ...Q, text_he: 'שוב' });
+    ok('push: nothing after the question was answered', sent.length === 0);
+    sent.length = 0; pushStatus = 410;
+    await c('/question', 'push-k', { ...Q, key: 'p2' });
+    ok('push: a dead endpoint (410) is dropped from the list', sent.length === 2 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 0);
+    sent.length = 0; pushStatus = 201; await c('/question', 'push-k', { ...Q, key: 'p3' });
+    ok('push: no subscription left -> no call, the question is still created', sent.length === 0 && sq.prepare("SELECT COUNT(*) n FROM questions WHERE key='p3'").get().n === 1);
+    await c('/push-subscribe', 'read-k', SUB(3)); sent.length = 0; pushStatus = 500;
+    ok('push: a failing push service never fails the question', (await c('/question', 'push-k', { ...Q, key: 'p4' })).status === 200 && sent.length === 1 && sq.prepare('SELECT COUNT(*) n FROM push_subs').get().n === 1);
+    sent.length = 0; const noKeys = { ...penv, VAPID_PRIVATE_KEY: undefined }; await c('/question', 'push-k', { ...Q, key: 'p5' }, null, noKeys);
+    ok('push: no VAPID secret -> no push, the question is still created', sent.length === 0 && sq.prepare("SELECT COUNT(*) n FROM questions WHERE key='p5'").get().n === 1);
+    ok('push: the migration file creates the table and is idempotent', (() => { const f = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0008_push_subs.sql'), 'utf8'); sq.exec(f); sq.exec(f); return /push_subs/.test(f); })());
+    // the service worker: one visible notification per push (browsers require it), tapping it opens the console
+    { const vm = require('vm'), ev = {}, shown = [], opened = [], focused = [];
+      const self = { addEventListener: (t, fn) => { ev[t] = fn; }, registration: { showNotification: async (t, o) => { shown.push({ t, o }); } }, clients: { matchAll: async () => [], openWindow: async u => { opened.push(u); } }, location: { origin: 'https://oren.test' }, skipWaiting() {}, navigator: {} };
+      vm.runInNewContext(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'public', 'sw.js'), 'utf8'), { self, caches: {}, fetch: async () => {}, URL, Response, setTimeout, location: self.location });
+      let waited; ev.push && ev.push({ waitUntil: p => { waited = p; } }); await waited;
+      ok('push: sw.js shows one Hebrew notification for a push (tag, no personal text)', !!ev.push && shown.length === 1 && /[֐-׿]/.test(shown[0].t) && !!shown[0].o.tag && shown[0].o.data && shown[0].o.data.url === '/console');
+      let closed = 0, w2; ev.notificationclick && ev.notificationclick({ notification: { close: () => { closed++; }, data: { url: '/console' } }, waitUntil: p => { w2 = p; } }); await w2;
+      ok('push: tapping the notification closes it and opens /console', closed === 1 && opened[0] === '/console'); }
+    { const o = require('child_process').execFileSync('node', [path.join(L.ROOT, 'cf', 'tools', 'vapid_keys.js')], { encoding: 'utf8' }), kv2 = Object.fromEntries(o.trim().split('\n').map(l => l.split('=')));
+      const e2 = { ...penv, VAPID_PUBLIC_KEY: kv2.VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY: kv2.VAPID_PRIVATE_KEY }; sent.length = 0; pushStatus = 201; await c('/push-subscribe', 'read-k', SUB(4), null, e2);
+      await c('/question', 'push-k', { ...Q, key: 'p6' }, null, e2);
+      ok('push: tools/vapid_keys.js prints a pair the worker signs with (65-byte public, 32-byte private)', Buffer.from(kv2.VAPID_PUBLIC_KEY, 'base64url').length === 65 && Buffer.from(kv2.VAPID_PRIVATE_KEY, 'base64url').length === 32 && sent.some(x => /^vapid t=/.test(String((x.o.headers || {}).authorization))) ); }
+    globalThis.fetch = keepFetch; }
   // #994: the daily 400 go to what the kid meets first (home + daily path, journey, city, static); each text once, earliest tier wins
   { const PG = require('../cf/tools/pregen.js'); const o = PG.prioritise([['דַּף הַבַּיִת', 'מִשִׂימָה'], ['עוֹלָם', 'מִשִׂימָה'], [{ t: 'hello', v: 'en-US-Chirp3-HD-Despina', r: 0.85 }], ['סוֹף']]).map(PG.txt);
     ok('pregen order: daily path first, then journey, city, static; no duplicates', o.join('|') === 'דַּף הַבַּיִת|מִשִׂימָה|עוֹלָם|hello|סוֹף', o.join('|')); }

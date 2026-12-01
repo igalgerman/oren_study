@@ -1,5 +1,7 @@
 # #1121 Board answer buttons: design note (Tier R, review first, nothing built)
 
+**#896 (Telegram removed): the Telegram confirmation in §2 no longer exists. Before this design is built it needs a new proof of the owner (for example the console card), decided in its own issue; the design below is history.**
+
 Status: DESIGN ONLY. The code is built after the independent Opus security review and the owner's merge OK (Tier R, `owner-merge`). This PR changes no code.
 
 ## 1. What is asked

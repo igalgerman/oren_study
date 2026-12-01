@@ -66,7 +66,7 @@ t2, sent2 = U.alarms(rows_a, sent, T0 + 3 * 3600 - 1); assert t2 == [] and sent2
 t3, _ = U.alarms(rows_a, sent, T0 + 3 * 3600); assert len(t3) == 4
 assert U.alarms([{"entity": "orchestrator", "day_pct": 15.0, "week_pct": None, "issue": None}], {}, T0)[0] == []     # not above the limit
 
-# --- (5) tick: writes the file, tells + Telegram once, and no message content anywhere in the output ---
+# --- (5) tick: writes the file, tells + owner push once, and no message content anywhere in the output ---
 tolds, tgs = [], []
 for f in root.rglob('*.jsonl'): os.utime(f, (T0, T0))
 (U.RUNS).mkdir(exist_ok=True)

@@ -88,7 +88,6 @@ $th = Join-Path ([IO.Path]::GetTempPath()) ("home-" + [guid]::NewGuid()); $tc = 
 New-Item -ItemType Directory -Force -Path (Join-Path $th '.oren'), $tc | Out-Null
 $fake = 'FAKE-SECRET-' + [guid]::NewGuid()
 Set-Content (Join-Path $th '.oren/app.pem') $fake
-Set-Content (Join-Path $th '.oren/telegram.env') "TELEGRAM_BOT_TOKEN=$fake`nTELEGRAM_CHAT_ID="
 New-Item -ItemType File (Join-Path $th '.oren/diag.key') | Out-Null
 Set-Content (Join-Path $tc '.env') "CLOUDFLARE_API_TOKEN=$fake"
 $cfgf = Join-Path $th 'c.toml'; Set-Content $cfgf "github_app_id = 1"
@@ -97,9 +96,11 @@ $cf = Read-Config $cfgf
 Eq 'item present' (Get-ItemState $it['app.pem'] $th $tc $cf).Status 'present'
 Eq 'item empty' (Get-ItemState $it['diag.key'] $th $tc $cf).Status 'empty'
 Eq 'item missing' (Get-ItemState $it['private_names.txt'] $th $tc $cf).Status 'missing'
-$tg = Get-ItemState $it['telegram.env'] $th $tc $cf
-Eq 'keys status' $tg.Status 'missing'; Eq 'keys missing names' ($tg.Missing -join ',') 'TELEGRAM_CHAT_ID'
 Eq 'checkout env' (Get-ItemState $it['.env'] $th $tc $cf).Status 'present'
+Set-Content (Join-Path $tc '.env') "OTHER_KEY=$fake"        # a keys file without its key
+$ce = Get-ItemState $it['.env'] $th $tc $cf
+Eq 'keys status' $ce.Status 'missing'; Eq 'keys missing names' ($ce.Missing -join ',') 'CLOUDFLARE_API_TOKEN'
+Set-Content (Join-Path $tc '.env') "CLOUDFLARE_API_TOKEN=$fake"
 Eq 'dir missing' (Get-ItemState $it['playlog'] $th $tc $cf).Status 'missing'
 New-Item -ItemType Directory (Join-Path $th '.oren/playlog') | Out-Null
 Eq 'dir empty' (Get-ItemState $it['playlog'] $th $tc $cf).Status 'empty'
@@ -110,7 +111,7 @@ Eq 'check exit 1 when missing' $LASTEXITCODE 1
 if ($out -match 'not recognized') { $fail += '-Check run printed a PowerShell error: ' + $out }
 if ($out.Contains($fake)) { $fail += 'a secret value appears in the -Check output' }
 foreach ($i in $SecretItems) { if ($out -notmatch [regex]::Escape($i.Id)) { $fail += "-Check output misses item $($i.Id)" } }
-if ($out -notmatch 'TELEGRAM_CHAT_ID') { $fail += '-Check does not name the missing key' }
+if ($out -notmatch 'github_app_installation_id') { $fail += '-Check does not name the missing key' }
 
 # gh / claude logged in: fake shims that exit 0 / 1 (Windows .cmd) -> present / missing
 if ($env:OS -eq 'Windows_NT') {

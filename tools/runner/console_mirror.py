@@ -107,7 +107,7 @@ def pull(opens, c, st):
         k, repo = r.get("key"), r.get("repo")
         dk = k if repo == R.REPO else f"{repo}|{k}"       # the main repo keeps its old bare keys in `pulled`
         if repo not in opens or dk in done or k not in opens[repo] or not r.get("answer"): continue
-        via = r.get("via") if r.get("via") in ("console", "telegram", "chat-card") else "console"
+        via = r.get("via") if r.get("via") in ("console", "chat-card") else "console"
         res = QW.answer(k, r["answer"], via=via, **({} if repo == R.REPO else {"repo": repo}))
         if not res.get("question_back"): done.add(dk)      # a question back is no answer: it stays open
         log(f"answer for {k} pulled from the console (via {via})")

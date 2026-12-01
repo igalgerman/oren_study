@@ -154,7 +154,7 @@ assert not OQ._state().get("pending") and any("כחול או ירוק?" in c["bo
 print("ok owner_q #469 a limited GitHub never blocks a question > 10 s, and it is posted later")
 
 # #608: an owner gate (design approved, merge OK, release OK) counts only through the owner channel = an owner_q answer record
-# (question page / Telegram via qwin.answer, or a reaction on the question in #205), never a free comment text
+# (question page via qwin.answer, or a reaction on the question in #205), never a free comment text
 QK = OQ.key_of("remote-64", "QUESTION: design ok?")
 qcs = [{"body": OQ.body(QK, "remote-64", "QUESTION: design ok?"), "reactionGroups": []},
        {"body": OQ.body("1" * 12, "remote-65", "QUESTION: other?"), "reactionGroups": []}]

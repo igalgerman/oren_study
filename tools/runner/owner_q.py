@@ -37,7 +37,7 @@ ANSWER_RE = re.compile(r"<!-- owner-answer:([0-9a-f]{12}) -->")   # #608: the re
 CHAT_RE = re.compile(r"<!-- owner-answer:([0-9a-f]{12}) via=inspector-chat -->")   # #803: the chat answer record (never matches ANSWER_RE)
 FINAL_RE = re.compile(r"<!-- owner-answer-final:([0-9a-f]{12}) -->")              # #803: written by the watchdog when the chat answer is in force
 UNDO_RE = re.compile(r"<!-- owner-answer-undo:([0-9a-f]{12}) -->")                # #803: an undo from before #1360; read only, so an undone answer stays undone
-CHAT_STATE = R.RUNS / "qwin_chat.json"                                             # #803: Telegram confirmation state (qwin.py)
+CHAT_STATE = R.RUNS / "qwin_chat.json"                                             # #803: chat-answer state (qwin.py)
 GATES_RE = re.compile(r"<!-- gates: ([#\d ,]+) -->")   # #630: the issues this question gates (any window)
 ARCH_REACT_RE = re.compile(r"<!-- archived-reaction:(\S+) -->")   # #912: written by archive() when the owner had reacted to the moved question
 ARCH_TITLE = "Questions for the owner (archive "
@@ -180,7 +180,7 @@ def answered_keys(comments):
 
 def answer_body(key, text, via=""):
     """#608: the owner's answer as recorded on the asking issue (only qwin.answer writes it): the one thing that counts as him.
-    #872: `via` (console|telegram) is named in the visible line only; the marker, and so the gate, stay the same."""
+    #872: `via` (console|chat-card) is named in the visible line only; the marker, and so the gate, stay the same."""
     v = f" via {via}" if via else ""
     return f"OWNER ANSWER (question window, owner-q:{key}{v}): {text}\n<!-- owner-answer:{key} -->"
 

@@ -401,7 +401,7 @@ def split_of(raw, burn, day, runs=None):
     return sp
 
 def tick(tell=print, log=print, now=None, send=None, alarm=None, **kw):
-    """Watchdog hook: write the table, send the due alarms (watchdog tell + Telegram) and keep them as NEEDS-ATTENTION."""
+    """Watchdog hook: write the table, send the due alarms (watchdog tell + owner push) and keep them as NEEDS-ATTENTION."""
     now = now or time.time()
     t = compute(now, **kw)
     try: sent = json.loads((RUNS / "usage_alarm.json").read_text(encoding="utf-8"))
@@ -426,7 +426,7 @@ def tick(tell=print, log=print, now=None, send=None, alarm=None, **kw):
         if alarm: alarm("USAGE-ENTITY", re.sub(r"[^A-Za-z0-9#_.\-]", "", x.split(":")[0].replace(" ", "-"))[:30], "ALARM (usage): " + x); continue   # #844
         tell("ALARM (usage): " + x)
         try:
-            (send or __import__("telegram").send)("ALARM (usage): " + x)
+            (send or __import__("owner_push").send)("ALARM (usage): " + x)
         except Exception: pass
     return t
 

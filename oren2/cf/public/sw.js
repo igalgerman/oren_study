@@ -77,3 +77,14 @@ self.addEventListener('message', e => {
     await trim();
   })());
 });
+
+/* #879 owner console: a push (no body) = one new question waits. The browser requires one visible notification per push; a tap opens the console. */
+self.addEventListener('push', e => e.waitUntil(self.registration.showNotification('מחכה לך שאלה', { body: 'יש שאלה חדשה בקונסולה', tag: 'oren-console', renotify: true, icon: '/icon-192.png', data: { url: '/console' } })));
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || '/console';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(ws => {
+    const w = ws.find(x => new URL(x.url).pathname === url);
+    return w && w.focus ? w.focus() : self.clients.openWindow(url);
+  }));
+});
