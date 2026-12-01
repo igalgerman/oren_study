@@ -31,6 +31,12 @@ for M in cf/migrations/*.sql "$CONSOLE_DIR"/migrations/*.sql; do
   [ -f "$M" ] || continue   # every migration is CREATE ... IF NOT EXISTS: safe to apply on each deploy (#869)
   curl -sS -X POST "${AUTH[@]}" -H 'content-type: application/json' -d "$(python3 -c "import json,sys;print(json.dumps({'sql':open(sys.argv[1]).read()}))" "$M")" "$API/d1/database/$DBID/query" >/dev/null || true
 done
+# the save history (0009) is in place: one line, no data (the loop above does not show SQL errors)
+curl -sS --max-time 30 -X POST "${AUTH[@]}" -H 'content-type: application/json' -d "$(python3 -c "import json;print(json.dumps({'sql':\"SELECT count(*) AS n FROM sqlite_master WHERE name IN ('save_hist','saves_hist_u','saves_hist_d')\"}))")" "$API/d1/database/$DBID/query" \
+  | python3 -c "import sys,json
+try: n=json.load(sys.stdin)['result'][0]['results'][0]['n']
+except Exception: n='?'
+print('save history:', n, 'of 3 parts')" || true
 if [ "$ACTION" != ok ] || [ "${PREVIEW:-}" = 1 ]; then   # binding changes only on an explicit create/rebind (or the separate preview project)
   # #815: PREVIEW=1 also binds its own KV '<project>-saves' as SAVES (the worker's save DELETE needs it), never production's KV or DB
   python3 ci/deploy_ci.py bind "$DBID" || { echo "STOPPED: binding failed, nothing deployed"; exit 1; }
