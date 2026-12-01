@@ -103,6 +103,50 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN;delete T.S().daily;O.WORLDS.forEach(w=>T.S().set.offW[w.id]=1);});await home();await sleep(200);
  await p.locator('#sHome .bigbtn.huge').click({force:true});await sleep(300);
  const d2=await p.evaluate(()=>window.TAL.S().daily.t);ok('#677 play builds no math when the worlds are off',d2.length>=3&&!d2.includes('math'),JSON.stringify(d2));
+ // --- #1021 the weekly trip: one place a week (a fixed list of 6+), 3 spoken facts, one short game (the quiz); reached from the level map, no new home button ---
+ {const NIK=/[ְ-ׇ]/,words=t=>String(t).replace(/<[^>]+>/g,' ').match(/[א-ת][א-ת֑-ׇ]*/g)||[];
+  const trip=await p.evaluate(()=>{const R=window.TRIP;if(!R)return null;return {n:R.PLACES.length,ids:R.PLACES.map(x=>x.id),facts:R.PLACES.map(x=>x.facts.length),
+    texts:R.PLACES.flatMap(x=>[x.n,x.hi,...x.facts.flatMap(f=>[f.t,f.q,f.a,...f.ds])]),dsOk:R.PLACES.every(x=>x.facts.every(f=>f.ds.length===2&&!f.ds.includes(f.a)))};});
+  ok('#1021 a fixed list of at least 6 places with exactly 3 facts each, every fact has a question with 1 right + 2 wrong answers',!!trip&&trip.n>=6&&new Set(trip.ids).size===trip.n&&trip.facts.every(n=>n===3)&&trip.dsOk,JSON.stringify(trip&&{n:trip.n,facts:trip.facts}));
+  ok('#1021 the list holds the desert, the forest and the poles',!!trip&&['desert','forest','poles'].every(x=>trip.ids.includes(x)),JSON.stringify(trip&&trip.ids));
+  const bare=trip?trip.texts.flatMap(words).filter(w=>(w.match(/[א-ת]/g)||[]).length>=2&&!NIK.test(w)):['no TRIP'];
+  ok('#1021 all kid text of the trip has nikud',!!trip&&!bare.length,bare.slice(0,5).join(','));
+  const wk=await p.evaluate(()=>{const R=window.TRIP;if(!R)return null;const id=d=>R.at(d).id;/* 2026-12-06 is a Sunday: the week runs Sunday to Saturday */
+    return {sun:id('2026-12-06'),sat:id('2026-12-12'),next:id('2026-12-13'),back:id('2026-12-05'),n:R.PLACES.length,cycle:Array.from({length:R.PLACES.length},(_,i)=>R.at(new Date(Date.UTC(2026,11,6+7*i)).toISOString().slice(0,10)).id)};});
+  ok('#1021 one place per week (Sunday to Saturday), a new one every Sunday, all places in turn',!!wk&&wk.sun===wk.sat&&wk.next!==wk.sat&&wk.back!==wk.sun&&new Set(wk.cycle).size===wk.n,JSON.stringify(wk));
+  await p.evaluate(()=>{const O=window.OREN,T=window.TAL;O.save.mix={c:4,s:2};delete T.S().daily;T.S().set.offW={};window.__st=undefined;});await home();await sleep(400);
+  const m0=await p.evaluate(()=>{if(!window.TRIP)return {n:0};const q=s=>[...document.querySelectorAll('#sHome '+s)],e=q('.lmap .ltrip')[0],r=e&&e.getBoundingClientRect(),m=q('.lmap')[0].getBoundingClientRect();
+    const hit=r?q('.lmap .lnode').filter(x=>x!==e).filter(x=>{const b=x.getBoundingClientRect();return !(b.right<=r.left||b.left>=r.right||b.bottom<=r.top||b.top>=r.bottom);}).length:-1;
+    return {n:q('.lmap .ltrip').length,role:e&&e.getAttribute('role'),tab:e&&e.tabIndex,label:e&&e.getAttribute('aria-label'),w:r&&r.width,h:r&&r.height,inside:!!r&&r.left>=m.left-1&&r.right<=m.right+1,hit,
+      btns:q('.lmap button:not(.sdoor)').length,home:q('.hbub2,.bigbtn.huge,.dmore,.dpick button').length,doors:q('.doors2 .door').length,cur:q('.lmap .lvl.cur').length,place:window.TRIP&&window.TRIP.at(window.OREN.today()).n};});
+  ok('#1021 the level map has one trip node: a big (44+ px) round-ish button for screen readers, named, inside the map, touching no other node, no new <button> and no new home door',m0.n===1&&m0.role==='button'&&m0.tab===0&&/^טיול השבוע/.test(m0.label||'')&&m0.w>=44&&m0.h>=44&&m0.inside&&m0.hit===0&&m0.btns===0&&m0.doors===0&&m0.cur===1,JSON.stringify(m0));
+  ok('#1021 the trip node says this week\'s place for screen readers',!!m0.place&&(m0.label||'').includes(String(m0.place).replace(/[֑-ׇ]/g,'')),JSON.stringify(m0));
+  await L.shot(p,{path:L.SHOTDIR+`/trip-${L.variant}-map.png`});
+  // tap it: the trip opens (intro, 3 fact cards, the game); every screen has a back control, a voice line and no picture files
+  await p.evaluate(()=>{const O=window.OREN;window.__said=[];const s0=O.say;O.say=(t,...r)=>{window.__said.push(String(t));return s0.call(O,t,...r);};});
+  await p.locator('#sHome .lmap .ltrip').click({timeout:5000});await sleep(500);
+  const scr=()=>p.evaluate(()=>{const e=document.getElementById('btnBack'),r=e&&e.getBoundingClientRect(),t=r&&r.width?document.elementFromPoint(r.x+r.width/2,r.y+r.height/2):null;
+    return {home:!document.querySelector('#sHome').hidden,tal:!document.querySelector('#sTal').hidden,back:!!t&&(t===e||e.contains(t)),say:window.OREN.sayNow||'',imgs:document.querySelectorAll('#sTal img,#sTal [style*="url("]').length,
+      txt:(document.querySelector('#sTal').textContent||'').replace(/\s+/g,' ').trim(),sent:(document.querySelector('#sTal .sent')||{}).textContent||'',next:!!document.querySelector('#sTal .tr-next')};});
+  const seen=[];for(let i=0;i<5;i++){const c=await scr();seen.push(c);await L.shot(p,{path:L.SHOTDIR+`/trip-${L.variant}-${i}.png`});if(!c.next)break;
+    await p.locator('#sTal .tr-next').click();await sleep(450);}
+  const place=await p.evaluate(()=>window.TRIP.at(window.OREN.today()));
+  ok('#1021 a tap on the node leaves home and opens the trip: an intro with the place name, then 3 fact cards, each with a continue button',seen.length===5&&seen.slice(0,4).every(c=>!c.home&&c.tal&&c.next)&&seen[0].txt.includes(place.n)&&!seen[4].next&&seen[4].tal,JSON.stringify(seen.map(c=>c.txt.slice(0,40))));
+  ok('#1021 every trip screen has a visible back control, says its line (voice) and shows no picture file (original inline art only)',seen.length>=5&&seen.every(c=>c.back&&/[א-ת]/.test(c.say)&&c.imgs===0),JSON.stringify(seen.map(c=>[c.back,c.say.slice(0,12),c.imgs])));
+  ok('#1021 the 3 fact cards show and say the 3 checked facts of this week\'s place, in order',seen.slice(1,4).every((c,i)=>c.say.replace(/\s+/g,' ').includes(place.facts[i].t.replace(/\s+/g,' '))&&c.sent.length>0),JSON.stringify(seen.slice(1,4).map(c=>c.say.slice(0,30))));
+  const said=await p.evaluate(()=>window.__said);ok('#1021 the facts are spoken aloud (each fact card says its fact)',place.facts.every(f=>said.some(x=>x.replace(/\s+/g,' ').includes(f.t.replace(/\s+/g,' ')))),JSON.stringify(said.map(x=>x.slice(0,20))));
+  // the game: the quiz engine, 3 questions made from the 3 facts; right answers; the result card; back to home
+  await sleep(300);const g0=await p.evaluate(()=>{const q=window.__quiz;return {n:q&&q.keys.length,wrap:!!document.querySelector('#sTal .tq'),opts:document.querySelectorAll('#sTal .chb').length,q:(document.querySelector('#sTal .qq,#sTal .tqc')||{}).textContent};});
+  ok('#1021 the game is the quiz engine with 3 questions of 3 answers each, one per fact',g0.n===3&&g0.wrap&&g0.opts===3&&place.facts.some(f=>(g0.q||'').includes(f.q)),JSON.stringify(g0));
+  const gs=await p.evaluate(async()=>{const out=[];for(let k=0;k<3;k++){const q=window.__quiz,w=q.wrap;out.push((w.querySelector('.qq')||{}).textContent||'');w.querySelectorAll('.chs button')[q.ans].click();await new Promise(r=>setTimeout(r,1300));}return out;});
+  ok('#1021 the 3 questions are the 3 facts\' questions (each answered right)',place.facts.every(f=>gs.some(x=>x&&x.includes(f.q)))&&gs.length===3,JSON.stringify(gs));
+  await sleep(500);const fin=await p.evaluate(()=>({tl:window.TAL.S().tl.trip,res:!!document.querySelector('#sTal .result,#sTal .rescard,#sTal .tres,#ov:not([hidden])')||/כָּל הַכָּבוֹד|כל הכבוד|⭐/.test(document.querySelector('#sTal').textContent+document.querySelector('#ov').textContent)}));
+  ok('#1021 the finished game ends on the result card and counts as played',!!fin.tl&&fin.tl.s>=1&&fin.res,JSON.stringify(fin));
+  await p.evaluate(()=>{document.querySelector('#ov').hidden=true;});await home();await sleep(300);
+  // pregen: the facts, questions and answers are in the voice lists
+  const pg=await p.evaluate(()=>{const L=window.TAL.choiceList(),sp=window.TAL.spk;return window.TRIP.PLACES.flatMap(x=>[x.hi,...x.facts.flatMap(f=>[f.t,f.q,f.a,...f.ds])]).filter(t=>!L.includes(sp(t))&&!L.includes(sp(t)+'.'));});
+  ok('#1021 every sentence, question and answer of the trip is in the pregen voice list',pg.length===0,pg.slice(0,3).join('|'));
+  ok('#1021 back from the trip comes home to the level map',await p.evaluate(async()=>{const O=window.OREN;window.TRIP.open(O.showMap);await new Promise(r=>setTimeout(r,300));document.getElementById('btnBack').click();await new Promise(r=>setTimeout(r,500));return !document.querySelector('#sHome').hidden&&!!document.querySelector('#sHome .lmap .ltrip');}));}
  // --- #677 an old save (made before the map: the story chapter + today's path half done) keeps its progress ---
  {const sv=await p.evaluate(()=>{const O=window.OREN,T=window.TAL;T.S().set.offW={};const ids=T.dailyPool().filter(x=>!/^(en-|read-pw)/.test(x)).slice(0,3);
     O.persist();const s=JSON.parse(localStorage.getItem('oren4-v1'));s.mix={c:5,s:3};s.daily={d:O.today(),t:ids,done:[1,1,0],claimed:0,ch:'plan',cr:[]};delete s.dom;return s;});
