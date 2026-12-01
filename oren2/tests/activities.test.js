@@ -72,6 +72,7 @@ const URL=L.URL;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   'sci-states':async()=>{await click('#sTal > .bigbtn');await quizLoop();},'sci-day':async()=>{await click('#sTal > .bigbtn');await quizLoop();},
   'sci-circ':async()=>{const bs=await p.$$('#sTal .btnrow button');await bs[0].click();await bs[1].click();await sleep(500);await quizLoop();},
   'art-draw':async()=>{await p.evaluate(()=>{window.__art.paint(0,2);window.__art.paint(17,5);window.__art.fill(100,8);window.__art.save();});},
+  'art-gal':async()=>{const n=await p.evaluate(()=>{window.TAL.S().tunes=[[60,62]];window.TAL.ACT['art-gal'].run(()=>{});return document.querySelectorAll('#sTal .gltune').length;});return n===1?'skip':'NO TUNE';},   // #1022
   'art-cbn':async()=>{await p.evaluate(()=>window.__cbn.solve());await sleep(500);},
   'art-mix':async()=>{await p.evaluate(()=>{const b=document.querySelectorAll('#sTal .mixb');b[0].click();b[1].click();});await click('#sTal .btnrow .bigbtn');await quizLoop();},
   'art-sym':async()=>{for(let k=0;k<5;k++){await p.evaluate(()=>window.__sym.solve());await sleep(300);}},

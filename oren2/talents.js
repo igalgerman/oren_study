@@ -5,7 +5,7 @@ const {h,$,pick,shuffle,ICON,SPR,sprite}=O;
 const sfx=O.sfx;const D=O.D;
 /* #432 a missing field or one of the wrong type (an old or damaged save) gets its blank value */
 const isObj=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
-const S=()=>{const s=O.save;for(const k of ['tl','time'])if(!isObj(s[k]))s[k]={};for(const k of ['mood','jar','art'])if(!Array.isArray(s[k]))s[k]=[];if(!isObj(s.set))s.set={hide:{}};if(!isObj(s.set.hide))s.set.hide={};if(!isObj(s.typ))s.typ={best:{},wpm:0};return s;};
+const S=()=>{const s=O.save;for(const k of ['tl','time'])if(!isObj(s[k]))s[k]={};for(const k of ['mood','jar','art','tunes'])if(!Array.isArray(s[k]))s[k]=[];if(!isObj(s.set))s.set={hide:{}};if(!isObj(s.set.hide))s.set.hide={};if(!isObj(s.typ))s.typ={best:{},wpm:0};return s;};
 const today=O.today;
 /* #634 a path mission has its full length (the #394 short scenes of 4 questions are gone: "too short") */
 const L_=t=>`<span class="ltr">${t}</span>`;
@@ -540,10 +540,14 @@ function pianoMenu(back){O.setScreen('sTal','final',back);T.hudT('פְּסַנְ
 function piano(back,songIdx){O.setScreen('sTal','final',back);const s=$('#sTal');s.innerHTML='';const song=songIdx!=null?SONGS[songIdx]:null;
   T.hudT(song?song[0]:'פְּסַנְתֵּר',song?T.progressBar(0,song[1].length):'');O.sayNow=song?'לְחַץ עַל הַמַּקָּשׁ שֶׁדּוֹלֵק.':'נַגֵּן עַל הַפְּסַנְתֵּר מָה שֶׁבָּא לְךָ.';let pos=0,err=0;
   const kb=h('div','piano');s.append(kb);
+  /* #1022 free play: the first TUNE_NOTES notes are kept; one tap on שְׁמֹר puts them in the gallery (at most TUNE_MAX tunes, the oldest goes) */
+  const rec=[];let sv=null;
+  if(!song){const row=h('div','btnrow');sv=h('button','bigbtn','<span>שְׁמֹר</span>');row.append(sv);s.append(row);
+    sv.onclick=()=>{if(rec.length<2){O.floatText(sv,'עוֹד רֵיק!');sfx.no();return;}const L=T.S().tunes;L.push(rec.splice(0));while(L.length>T.TUNE_MAX)L.shift();O.persist();sfx.build&&sfx.build();O.floatText(sv,'נִשְׁמַר!');};}
   WHITE.forEach(m=>{const k=h('button','pw','');k.dataset.m=m;k.onpointerdown=e=>{e.preventDefault();press(m);};kb.appendChild(k);});
   Object.entries(BLACK).forEach(([m,i])=>{const k=h('button','pb2','');k.dataset.m=m;k.style.left=`calc(${(i+1)*10}% - 3%)`;k.onpointerdown=e=>{e.preventDefault();press(+m);};kb.appendChild(k);});
   const glow=()=>{kb.querySelectorAll('[data-m]').forEach(k=>k.classList.toggle('next',!!song&&+k.dataset.m===song[1][pos]));if(song)T.hudT(song[0],T.progressBar(pos,song[1].length));};
-  function press(m){playMidi(m);const k=kb.querySelector(`[data-m="${m}"]`);if(k){k.classList.add('dn');setTimeout(()=>k.classList.remove('dn'),180);}
+  function press(m){playMidi(m);if(!song&&rec.length<T.TUNE_NOTES)rec.push(m);const k=kb.querySelector(`[data-m="${m}"]`);if(k){k.classList.add('dn');setTimeout(()=>k.classList.remove('dn'),180);}
     if(song){if(m===song[1][pos]){pos++;if(pos>=song[1].length){T.setKey(null);const st=err<=2?3:err<=6?2:1;O.addGems(5+st*2);T.record('mus-piano',st);setTimeout(()=>T.result({title:'נִגַּנְתָּ אֶת הַשִּׁיר!',sub:song[0],stars:st,gems:5+st*2,back,again:()=>piano(back,songIdx)}),D(700));return;}}else err++;glow();}}
   T.setKey(e=>{const m=KMAP[e.code];if(m&&!e.repeat){e.preventDefault();press(m);}});
   glow();window.__piano={press,get pos(){return pos;},song};}
@@ -557,6 +561,7 @@ building({id:'music',name:'אוּלַם הַמּוּזִיקָה',color:'#b8860b
   {id:'mus-rhythm',name:'קֶצֶב',icon:()=>'<span style="font-size:34px">🥁</span>',run:rhythm},
   {id:'mus-piano',name:'פְּסַנְתֵּר',icon:()=>X.keys,run:pianoMenu}]});
 T.MUSIC={SONGS,staff,midiOf,piano,pianoMenu};
+T.TUNE_NOTES=24;T.TUNE_MAX=6;/* #1022 caps of the saved piano tunes */
 })();
 
 /* ===== SCIENCE LAB ===== */
@@ -631,6 +636,7 @@ const HEX='0123456789abcdef';const N=16;
 function artSVG(str,cls){if(!str)return '';let r='';for(let i=0;i<N*N;i++){const c=str[i];if(c&&c!=='.')r+=`<rect x="${i%N}" y="${(i/N)|0}" width="1.05" height="1.05" fill="${PAL[HEX.indexOf(c)]}"/>`;}
   return `<svg class="${cls||'artsvg'}" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"><rect width="16" height="16" fill="#fffaf0"/>${r}</svg>`;}
 window.TAL_artSVG=s=>artSVG(s,'artsvg framed');
+const okArt=a=>typeof a==='string'&&/^[0-9a-f.]{256}$/.test(a);
 /* --- pixel editor: 8 colours, 3 tools, one save (the saved picture hangs in the kingdom) --- */
 const EDPAL=[0,2,3,4,5,8,10,12];
 function editor(back){let cells='.'.repeat(N*N).split('');let col=2,tool='brush',editing=null;
@@ -656,6 +662,17 @@ function editor(back){let cells='.'.repeat(N*N).split('');let col=2,tool='brush'
   wrap.append(grid,h('div','pxside'));wrap.lastChild.append(pal,tools);s.append(wrap,row);draw();
   T.setKey(null);
   window.__art={paint:(i,c)=>{col=c;tool='brush';paint(i);},fill:(i,c)=>{col=c;tool='fill';paint(i);setTool('brush');},save:()=>sv.click(),get cells(){return cells.join('');}};}
+/* --- #1022 the gallery: every saved drawing is seen, every saved tune is heard again (one screen; sending to the parent stays the #679 button in the building game) --- */
+function gallery(back){O.setScreen('sTal','valley',back);T.hudT('הַגָּלֶרְיָה שֶׁלִּי');const s=$('#sTal');s.innerHTML='';const st=T.S();
+  const pics=st.art.filter(okArt),tunes=st.tunes.filter(t=>Array.isArray(t)&&t.length>0&&t.length<=T.TUNE_NOTES&&t.every(m=>Number.isInteger(m)&&m>=48&&m<=96)).slice(-T.TUNE_MAX);
+  if(!pics.length&&!tunes.length){O.sayNow='עוֹד אֵין כְּלוּם. צַיֵּר אוֹ נַגֵּן, וּשְׁמֹר.';s.appendChild(h('div','lsent','עוֹד אֵין כְּלוּם. צַיֵּר אוֹ נַגֵּן, וּשְׁמֹר.'));window.__gal={pics:0,tunes:0};return;}
+  O.sayNow='אֵלֶּה הַצִּיּוּרִים וְהַשִּׁירִים שֶׁלְּךָ.'+(tunes.length?' לְחַץ עַל שִׁיר כְּדֵי לִשְׁמֹעַ אוֹתוֹ.':'');
+  if(pics.length){s.appendChild(h('div','lcap','הַצִּיּוּרִים שֶׁלִּי'));const g=h('div','glrow');pics.forEach(a=>g.appendChild(h('div','glpic',artSVG(a))));s.appendChild(g);}
+  let tok=0;
+  if(tunes.length){s.appendChild(h('div','lcap','הַשִּׁירִים שֶׁלִּי'));const g=h('div','glrow');
+    tunes.forEach((t,i)=>{const w=96/t.length,b=h('button','gltune',`<span class="gln">🎵 ${i+1}</span><svg viewBox="0 0 96 30" aria-hidden="true">${t.map((m,k)=>`<rect x="${(k*w).toFixed(1)}" y="${(28-(m-48)*.55).toFixed(1)}" width="${Math.min(w*.8,5).toFixed(1)}" height="2.5" fill="#23303b"/>`).join('')}</svg>`);
+      b.onclick=()=>{const my=++tok;g.querySelectorAll('.gltune').forEach(x=>x.classList.remove('on'));b.classList.add('on');t.forEach((m,k)=>setTimeout(()=>{if(my!==tok||!b.isConnected)return;T.playMidi(m,.5);if(k===t.length-1)setTimeout(()=>b.classList.remove('on'),D(500));},D(k*380)));};g.appendChild(b);});s.appendChild(g);}
+  T.setKey(null);window.__gal={pics:pics.length,tunes:tunes.length};}
 /* --- colour mixing --- */
 const CN={red:['אָדֹם','#e63946'],yellow:['צָהֹב','#ffd166'],blue:['כָּחֹל','#3a8fc4'],white:['לָבָן','#ffffff'],black:['שָׁחֹר','#1d2631'],orange:['כָּתֹם','#ff8a3d'],green:['יָרֹק','#4fae4f'],purple:['סָגֹל','#8e6fd1'],pink:['וָרֹד','#ff9cc2'],sky:['תְּכֵלֶת','#9ad8f5'],gray:['אָפֹר','#8d939a'],brown:['חוּם','#94613a']};
 T.addChoices(Object.values(CN).map(c=>c[0]));const MIX=[['red','yellow','orange'],['blue','yellow','green'],['blue','red','purple'],['red','white','pink'],['blue','white','sky'],['black','white','gray']];
@@ -723,6 +740,7 @@ function colorByNum(back,pi){const lvl=Math.min(2,((T.S().tl['art-cbn']||{}).n|0
   window.__cbn={solve:()=>{[...g.children].forEach(c=>{if(c.dataset.k&&!c.classList.contains('done')){sel=keys.indexOf(c.dataset.k);c.click();}});},ans:ansOf,get left(){return left;}};}
 building({id:'art',name:'סְטוּדְיוֹ הָאָמָּנוּת',color:'#ff7eb6',bg:'valley',icon:()=>X.palette,blurb:'מְצַיְּרִים, מְעַרְבְּבִים צְבָעִים וּמְגַלִּים תְּמוּנוֹת.',acts:[
   {id:'art-draw',name:'סְטוּדְיוֹ פִּיקְסֶלִים',icon:()=>X.pencil,long:1,run:back=>editor(back)},
+  {id:'art-gal',name:'הַגָּלֶרְיָה שֶׁלִּי',icon:()=>X.palette,long:1,run:back=>gallery(back)},
   {id:'art-cbn',name:'צְבִיעָה לְפִי מִסְפָּרִים',icon:()=>X.palette,run:back=>colorByNum(back)},
   {id:'art-mix',name:'מְעַרְבְּבִים צְבָעִים',icon:()=>X.flask,run:mixLab},
   {id:'art-sym',name:'סִימֶטְרִיָּה',icon:()=>'<span style="font-size:34px">🦋</span>',run:back=>window.LESSONS?window.LESSONS.first('art-sym',back,()=>symmetry(back)):symmetry(back)}]});
