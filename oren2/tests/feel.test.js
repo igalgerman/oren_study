@@ -208,22 +208,24 @@ const PHONE = L.variant === 'phone';
       hw: hr && hr.width, hh: hr && hr.height, ca: card ? card.width * card.height : 0, ha: hr ? hr.width * hr.height : 0,
       overlap: !!(hr && ((card && hr.bottom > card.top + 1 && hr.top < card.bottom - 1 && hr.right > card.left + 1 && hr.left < card.right - 1) || (row && hr.bottom > row.top + 1 && hr.top < row.bottom - 1 && hr.right > row.left + 1 && hr.left < row.right - 1))),
       inView: !!(hr && hr.left >= 0 && hr.right <= innerWidth && hr.top >= 0), vh: innerHeight, rowBottom: row ? row.bottom : 0 }; });
+  // returns how many answers the question had: a planned miss needs 3+, or the miss ends the question (q.opts.length<=2) and the next right click is ignored
   const clickQ = good => p.evaluate(good => { const q = window.__quiz, ch = [...document.querySelector('#sTal .chs').children], right = ch[q.ans];
-    const b = good ? right : ch.find(x => x !== right && !x.disabled); b.click(); return true; }, good);
+    const b = good ? right : ch.find(x => x !== right && !x.disabled); b.click(); return ch.length; }, good);
   const said = () => p.evaluate(() => window.__said.splice(0));
   await p.evaluate(() => { const O = window.OREN; window.__said = []; if (!window.__sayWrapped) { window.__sayWrapped = 1; const f = O.say; O.say = (...a) => { window.__said.push(String(a[0])); return f(...a); }; } });
-  await open('sci-body'); await sleep(400);
+  // review of #1522: 'read-pw' always has 3 answers and is not adaptive (not in TAL.ADAPT); the adaptive 'sci-body' can drop to 2 answers after earlier misses in this suite
+  await open('read-pw'); await sleep(400);
   let h0 = await hid(); const names = await p.evaluate(() => window.TAL.hideList ? window.TAL.hideList() : []);
   ok('#1008 a hidden picture (inline art, no button) opens with the mission: one piece per question, none open yet', h0.has && h0.svg && h0.btn === 0 && h0.total >= 3 && h0.tiles === h0.total && h0.open === 0 && h0.gone === 0 && !h0.whole, JSON.stringify(h0));
   ok('#1008 at least 6 original pictures, each with a Hebrew name with nikud that the voice says (pregen list)', names.length >= 6 && names.every(x => /[ְ-ׇ]/.test(x)), JSON.stringify(names));
   ok('#1008 the question stays the main thing: the picture is small, apart from the question and the answers, inside the screen', !h0.overlap && h0.inView && h0.ha < h0.ca * .6 && h0.hh <= (PHONE ? 110 : 140) && h0.rowBottom < h0.vh, JSON.stringify(h0));
   await L.shot(p, { path: L.SHOTDIR + `/1008-start-${L.variant}.png` });
-  await clickQ(false); await sleep(100); let h1 = await hid();
-  ok('#1008 a miss removes nothing and takes nothing away', h1.open === 0 && h1.gone === 0 && h1.tiles === h0.total, JSON.stringify(h1));
+  const n1 = await clickQ(false); await sleep(100); let h1 = await hid();
+  ok('#1008 a miss removes nothing and takes nothing away', n1 >= 3 && h1.open === 0 && h1.gone === 0 && h1.tiles === h0.total, JSON.stringify({ answers: n1, ...h1 }));
   await clickQ(true); await sleep(100); h1 = await hid();
   ok('#1008 a right answer (also after a miss) removes exactly one piece', h1.open === 1 && h1.gone === 1 && !h1.whole, JSON.stringify(h1));
-  await sleep(1500); await clickQ(false); await sleep(100); let h2 = await hid();
-  ok('#1008 the next question: the picture is still there with its piece open, a miss again changes nothing', h2.has && h2.open === 1 && h2.gone === 1, JSON.stringify(h2));
+  await sleep(1500); const n2 = await clickQ(false); await sleep(100); let h2 = await hid();
+  ok('#1008 the next question: the picture is still there with its piece open, a miss again changes nothing', n2 >= 3 && h2.has && h2.open === 1 && h2.gone === 1, JSON.stringify({ answers: n2, ...h2 }));
   await clickQ(true); await sleep(100); h2 = await hid();
   ok('#1008 the second right answer: two pieces open', h2.open === 2 && h2.gone === 2, JSON.stringify(h2));
   await L.shot(p, { path: L.SHOTDIR + `/1008-mid-${L.variant}.png` });
