@@ -48,7 +48,10 @@ const GAPMIN=10*6e4,GAPMAX=15*6e4;
 TR.on=on;TR.state=()=>st();TR._setDue=t=>{st().due=t;};
 let ov=null,run=0,timers=[];
 TR.active=()=>!!(ov&&ov.isConnected);
-const after=(ms,fn,raw)=>{const r=run;timers.push(setTimeout(()=>{if(r===run)fn();},raw?ms:D(ms)));};
+/* a lock (time is up, a rest), the home tour or a question is on top: no trio now, and a running one stops (the same guard coach() uses) */
+const blocked=()=>!!document.querySelector('.tlock,.hlock,.tour')||document.body.classList.contains('tlocked')||!!($('#dlg')&&!$('#dlg').hidden);
+TR.blocked=blocked;
+const after=(ms,fn,raw)=>{const r=run;timers.push(setTimeout(()=>{if(r!==run)return;if(blocked())return close();fn();},raw?ms:D(ms)));};
 const AUTO=()=>window.__trioAuto||8000;   /* ~8 s without a tap: it goes on by itself (not sped up by the test clock; a test sets __trioAuto) */
 /* the sound follows the sound setting */
 const snd=f=>{try{if((O.save.snd|0)<1||!O.audio||!O.audio())return;f(O.A.ctx.currentTime);}catch(e){}};
@@ -58,7 +61,7 @@ const sfxBoom=()=>snd(t=>[84,88,91,96].forEach((n,k)=>O.tone(O.NT(n),t+k*.06,.12
 /* a voice (or a bubble) is speaking or waiting: no visit now */
 const busy=()=>{const q=window.__sq;return !!(q&&(q.cur||q.list.length));};
 const said=[];TR.said=said;
-function say(c,t){said.push({c,t});if(said.length>60)said.shift();const v=c==='f'?FV:CH[c].voice;O.say(T.spk(t),'he',0,v);
+function say(c,t){if(blocked())return;said.push({c,t});if(said.length>60)said.shift();const v=c==='f'?FV:CH[c].voice;O.say(T.spk(t),'he',0,v);
   if(ov){const b=ov.querySelector('.tbub');if(b){b.innerHTML=t;b.className='tbub pop '+c;b.hidden=false;}}}
 /* ---------- the overlay ---------- */
 function build(cast){close(true);ov=h('div','trio');ov.setAttribute('role','dialog');ov.setAttribute('aria-label','חֲבֵרִים בָּאִים לְבַקֵּר');
@@ -83,15 +86,14 @@ function play(sc,next){TR._done=next;ov=build(['g','b','r']);ov.dataset.scene=sc
 const sceneNow=()=>{const t=st(),dn=Math.floor(NOW()/864e5),n=SCENES.length;for(let k=0;k<n;k++){const s=SCENES[(dn+k)%n];if(!(t.used||[]).includes(s.id))return s;}return null;};
 TR.pick=null;TR.sceneNow=sceneNow;
 TR.due=()=>{const t=st();return on()&&!TR.active()&&!!t.met&&NOW()>=(t.due||0)&&!!sceneNow();};
-TR.locked=()=>!!document.querySelector('.tlock,.hlock,.tour');   /* time-up lock / tour on screen: no meeting, no voices over it */
 TR.visit=next=>{next=typeof next==='function'?next:()=>{};
-  if(TR.locked()||!TR.due()||busy()||(!$('#dlg').hidden)){return next();}
+  if(!TR.due()||busy()||blocked()){return next();}
   const sc=sceneNow(),t=st();t.used.push(sc.id);t.n=(t.n|0)+1;t.due=NOW()+GAPMIN+Math.random()*(GAPMAX-GAPMIN);O.persist();
   TR.went=false;   /* the arcade invite: when he taps the joystick himself, the visit ends in the arcade */
   play(sc,()=>{if(TR.went&&window.TAL_arcade){TR.went=false;window.TAL_arcade(O.showMap);}else next();});
   return true;};
-TR.first=()=>{const t=st();if(TR.locked()||t.met||!on()||TR.active()||!T.S().prof)return false;
-  t.met=1;t.due=NOW()+GAPMIN+Math.random()*(GAPMAX-GAPMIN);O.persist();
+TR.first=()=>{const t=st();if(t.met||!on()||TR.active()||!T.S().prof||blocked())return false;
+  t.met=1;   /* only now that it shows: behind a lock it waits for the next home */t.due=NOW()+GAPMIN+Math.random()*(GAPMAX-GAPMIN);O.persist();
   const cast=['g','b','r'];ov=build(cast);ov.dataset.scene='first';TR._done=null;
   enter(cast,()=>{let k=0;const hello=()=>{if(k>=3){return after(500,fin);}const c=cast[k];say(c,HELLO[c]);after(2800,()=>{k++;hello();});};
     const fin=()=>{say('f',FIRST.open);after(2200,()=>{say('g',FIRST.ask);ov.classList.add('ask');gave();});};

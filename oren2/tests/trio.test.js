@@ -23,9 +23,15 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const off = await p.evaluate(() => { let called = 0; const f = window.TRIO.first(); window.TRIO.visit(() => called++); return { f, called, on: window.TRIO.on(), has: !!document.querySelector('.trio') }; });
   ok('setting off: no first meeting, no visit, the flow goes on', off.f === false && off.called === 1 && !off.on && !off.has);
   await p.evaluate(() => { delete window.TAL.S().set.noTrio; });
-  // --- time-up lock on screen: no meeting, met stays unset; it comes on the next home after the lock ---
-  const lk = await p.evaluate(async () => { const lock = document.createElement('div'); lock.className = 'tlock'; document.body.appendChild(lock); const O = window.OREN; O.showMap(); await new Promise(r => setTimeout(r, 1000)); let n = 0; window.TRIO.first(); const v = window.TRIO.visit(() => n++); const r = { has: !!document.querySelector('.trio'), met: O.save.trio.met, n, v }; lock.remove(); return r; });
-  ok('lock on screen: no trio, met still unset, visit just goes on', !lk.has && !lk.met && lk.n === 1 && lk.v !== true, JSON.stringify(lk));
+  // the day's time lock on and off (the real limit: 5 min allowed, 10 played), for the lock checks below
+  await p.evaluate(() => { window.__lockOn = () => { const O = window.OREN, T = window.TAL, st = T.S().set; T.S().time[O.today()] = 600; st.lim = Object.assign({}, st.lim, { daily: 5 }); T.limCheck(); }; });
+  const lockOff = () => p.evaluate(() => { const O = window.OREN, T = window.TAL; T.S().set.lim.daily = 0; T.S().set.lim.today = null; T.S().time[O.today()] = 0; T.limCheck(); document.querySelectorAll('.tlock').forEach(e => e.remove()); document.body.classList.remove('tlocked'); O.hush && O.hush(); });
+  // --- the time is up on his first entry: no first meeting behind the lock, no voice over it; it waits for the next home (#1558 T3) ---
+  // the real flow: today's limit used up, then home; nothing calls limCheck here (its own tick is every 2 s, later than the trio's 700 ms)
+  await p.evaluate(() => { const O = window.OREN, T = window.TAL, st = T.S().set; st.lim = Object.assign({}, st.lim, { today: { d: O.today(), min: 5 } }); T.S().time[O.today()] = 600; O.showMap(); }); await sleep(1000);
+  const LK = await p.evaluate(() => ({ lock: !!document.querySelector('.tlock:not(.tyay)'), trio: !!document.querySelector('.trio'), met: !!(window.OREN.save.trio || {}).met, said: window.TRIO.said.length, first: window.TRIO.first() }));
+  ok('time is up: no first meeting behind the lock, no trio voice, the meeting is not used up', LK.lock && !LK.trio && !LK.met && !LK.said && LK.first === false, JSON.stringify(LK));
+  await lockOff();
   // --- first meeting: on home, once, each greets by name, he gives each a block ---
   await p.evaluate(() => window.OREN.showMap()); await sleep(900);
   ok('first meeting: the trio arrives on home at once', await has());
@@ -55,6 +61,15 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('never over a voice: the visit is skipped, the flow goes on', busyT.v !== true && busyT.n === 1 && !busyT.has);
   const dlg = await p.evaluate(() => { const R = window.TRIO; R._setDue(0); document.querySelector('#dlg').hidden = false; let n = 0; const v = R.visit(() => n++); document.querySelector('#dlg').hidden = true; return { v, n }; });
   ok('never over a question dialog', dlg.v !== true && dlg.n === 1);
+  const lockT = await p.evaluate(() => { const R = window.TRIO; R._setDue(0); document.body.appendChild(Object.assign(document.createElement('div'), { className: 'hlock' })); let n = 0; const v = R.visit(() => n++); document.querySelectorAll('.hlock').forEach(e => e.remove()); return { v, n, has: !!document.querySelector('.trio') }; });
+  ok('never over a rest lock: the visit is skipped, the flow goes on', lockT.v !== true && lockT.n === 1 && !lockT.has);
+  // a lock that comes up during a visit stops it: no more trio lines, the flow goes on behind the lock
+  const ML0 = await p.evaluate(() => { const R = window.TRIO; R._setDue(0); R.state().used = []; window.__ml = 0; R.visit(() => { window.__ml = 1; });
+    const r = { started: !!document.querySelector('.trio'), n: R.said.length }; window.__lockOn(); return r; });
+  await sleep(600);
+  const ML = await p.evaluate(n0 => ({ lock: !!document.querySelector('.tlock:not(.tyay)'), trio: !!document.querySelector('.trio'), more: window.TRIO.said.length - n0, next: window.__ml }), ML0.n);
+  ok('a lock that comes up during a visit stops it: no more trio voices, the flow goes on', ML0.started && ML.lock && !ML.trio && !ML.more && ML.next === 1, JSON.stringify({ ...ML0, ...ML }));
+  await lockOff(); await p.evaluate(() => window.OREN.showMap()); await sleep(200);
   // --- every scene: runs, one tap changes what happens, and it goes on by itself ---
   const ids = I.sc && await p.evaluate(() => window.TRIO.SCENES.map(s => s.id));
   for (const id of ids) {
