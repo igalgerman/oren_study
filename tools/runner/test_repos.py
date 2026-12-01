@@ -228,6 +228,9 @@ f = Fake(("pr view 5", {"comments": []}))
 r.review_status(5, f); assert f"--repo {G}" in f.calls[0]; repos.set_pr_repo(None)    # default = the lane's PR repo
 
 # ---- deploy readers read GAME (INFRA in one-repo mode)
+repos.ROUTE_GAME = False
+assert repos.deploy_repo() == I, "#1375: before the switch the repo that deploys is INFRA, not the empty GAME"
+repos.ROUTE_GAME = True
 assert repos.deploy_repo() == G
 import dashboard as DB
 seen = []
@@ -235,6 +238,12 @@ saved_dr = DB.R.run; DB.R.run = lambda cmd, **k: (seen.append(" ".join(cmd)), (0
 DB.ci_voice(); DB.R.run = saved_dr
 assert seen and all(f"repos/{G}/" in x for x in seen) and not any(f"repos/{I}/" in x for x in seen), seen
 g0 = repos.GAME; repos.GAME = ""; assert repos.deploy_repo() == I; repos.GAME = g0
+# #1375: the dashboard panel itself, switch off -> INFRA
+repos.ROUTE_GAME = False; seen = []
+DB.R.run = lambda cmd, **k: (seen.append(" ".join(cmd)), (0, '["abc"]' if "deployments" in " ".join(cmd) else "[]"))[1]
+DB.ci_voice(); DB.ci_deploys(); DB.R.run = saved_dr
+assert seen and all(f"repos/{I}/" in x for x in seen if "deployments" in x or "commits" in x) and not any(f"repos/{G}/" in x for x in seen), seen
+repos.ROUTE_GAME = True
 src = (ROOT / "tools" / "test_garden.py").read_text(encoding="utf-8")
 assert "actions/workflows/tests.yml" in src and "repos/{RUNS_REPO}/actions" in src and "repos/{REPO}/actions" not in src   # suite times: GAME
 print("ok #792 same-number refs, trusted authors on GAME, deploy readers")
@@ -274,7 +283,36 @@ for model, eff, want in [(None, None, T + P + '--cloud "$1"'), ("sonnet", None, 
                          ("opus", "high", T + "--model opus --effort high " + P + '--cloud "$1"'), (None, "medium", T + "--effort medium " + P + '--cloud "$1"')]:
     assert r.start_command(model, eff) == want, (model, eff, r.start_command(model, eff))
 import backfill_route as BF
-assert BF.plan([{"number": 1, "labels": ["core"]}, {"number": 2, "labels": ["pack"]}, {"number": 3, "labels": ["game"]}, {"number": 4, "labels": ["infra", "core"]}]) == [(1, "game"), (2, "infra")]
+# ---- #1375: the backfill decides a route for every open issue (core -> game; pack/other by the files the text names) and lists the rest
+iss = lambda n, labels, body="", title="": {"number": n, "labels": labels, "title": title, "body": body}
+assert BF.plan([iss(1, ["core"]), iss(2, ["pack"], "edit `oren2/talents.js`"), iss(3, ["game"]), iss(4, ["infra", "core"]),
+                iss(5, ["pack"], "fix tools/runner/stats.py and docs/FLOW.md"), iss(6, ["pack"], "change oren2/arcade.js", "also tools/runner/x.py")]) == [(1, "game"), (2, "game"), (5, "infra")]
+assert BF.undecided([iss(2, ["pack"], "edit oren2/talents.js"), iss(7, ["pack"], "no files named"), iss(6, ["pack"], "oren2/a.js and tools/b.py"), iss(3, ["game"])]) == [7, 6], "mixed or no paths = cannot decide"
+# A pack issue about game files routes to GAME after the switch (the label the backfill gives is the one route() reads)
+_lab = dict(BF.plan([iss(2, ["pack"], "edit oren2/talents.js")]))[2]
+repos.ROUTE_GAME = True
+assert repos.route(["pack", _lab]) == G and repos.route(["pack", dict(BF.plan([iss(5, ["pack"], "tools/runner/stats.py")]))[5]]) == I
+# applying creates the two labels first, then labels the decided issues; the dry run changes nothing
+_sh = []
+_fake = lambda cmd, **k: (_sh.append(" ".join(map(str, cmd))), (0, json.dumps([{"number": 2, "title": "", "body": "oren2/x.js", "labels": [{"name": "pack"}]}, {"number": 9, "title": "", "body": "", "labels": [{"name": "pack"}]}])))[1]
+_s0 = BF.r.sh; BF.r.sh = _fake
+import io, contextlib
+_o = io.StringIO()
+with contextlib.redirect_stdout(_o): BF.main([])
+assert not any("label create" in c or "--add-label" in c for c in _sh), _sh
+assert "#2 -> game" in _o.getvalue() and "#9" in _o.getvalue() and "cannot decide" in _o.getvalue(), _o.getvalue()
+_sh.clear()
+with contextlib.redirect_stdout(io.StringIO()): BF.main(["--apply"])
+assert any("label create game" in c for c in _sh) and any("label create infra" in c for c in _sh), _sh
+assert any("issue edit 2" in c and "--add-label game" in c for c in _sh) and not any("issue edit 9" in c for c in _sh), _sh
+BF.r.sh = _s0
+# the script imports on its own in a fresh process (no other module put tools/ on sys.path first)
+_imp = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, 'tools/runner'); import backfill_route"], cwd=ROOT, capture_output=True, text=True)
+assert _imp.returncode == 0, _imp.stderr
+# a dotted folder (.github/) is kept: only a leading ./ is removed
+assert BF.decide(iss(8, ["pack"], "edit .github/workflows/x.yml"), (["oren2/"], [".github/"])) == "infra"
+assert BF.decide(iss(8, ["pack"], "edit ./oren2/x.js"), (["oren2/"], [".github/"])) == "game"
+print("ok #1375 backfill routes every issue or lists it; pack+game files -> GAME")
 # ---- #1122: until the cutover switch (route_to_game, default off) every issue, core too, starts in INFRA
 repos.ROUTE_GAME = False
 for labels in ([], ["pack"], ["core"], ["game"], ["core", "infra"], ["pack", "game"]): assert repos.route(labels) == I, labels
