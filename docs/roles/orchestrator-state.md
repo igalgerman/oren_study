@@ -47,3 +47,8 @@
 - Usage: orchestrator share ~65% (fix #1513 ready, not started); week 42%, governor 1 lane. Keep replies short, no needless checks.
 - Not verified: #1483 weekly usage review runs 3 Dec 09:00 (no check exists).
 - No PushNotification tool. Owner asked for plan table in replies; he opens /lanes himself.
+
+## 2026-12-01 13:51
+- Restarted from handoff. Cron re-created: 405e2870, 2 Dec 00:13 (#1335 check; replaces e0281043).
+- Owner gates for 1372/1540/1378 (PRs 1536/1544/1543) still CLOSED; asking one at a time, 1536 first.
+- PRs 1551 (PASS T0) and 1552 are with the runner; no manual review needed. Batch check: nothing groupable.
