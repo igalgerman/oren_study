@@ -44,7 +44,7 @@ const {chromium}=require('playwright');
   ['mind: calm sounds',()=>window.TAL.ACT['mind-sounds'].run(()=>window.OREN.showMap()),'#sTal','.ambb span:last-child'],
   ['art: mix colours',()=>window.TAL.ACT['art-mix'].run(()=>window.OREN.showMap()),'#sTal','.mixb span'],
   ['music: piano (free or song)',()=>window.TAL.ACT['mus-piano'].run(()=>window.OREN.showMap()),'#sTal','.pmode span:last-child'],
- ['rest: something else now',()=>window.HEALTH.showTopic('read'),'.hlock','.hcards b,.hone span:last-child'],
+  ['rest: something else now',()=>window.HEALTH.showTopic('read'),'.hlock','.hcards b,.hone span:last-child'],
  ];
  for(const [name,go,root,sel] of CH){
    await p.evaluate(()=>{const O=window.OREN;document.querySelectorAll('.hlock').forEach(x=>x.remove());document.body.classList.remove('hlocked');document.querySelector('#ov').hidden=true;O.showMap();});await reset();

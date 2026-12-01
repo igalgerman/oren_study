@@ -244,6 +244,7 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
     const r = await B.evaluate(() => { const v = document.querySelector('#sPar .pday'), sm = v.querySelector('.dlsum'), dt = v.querySelector('details.dldet');
       return { sum: sm ? sm.textContent : '', open: dt ? dt.open : null, rows: [...v.querySelectorAll('.dllog .dlrow')].map(x => x.textContent), top: !!sm && !!dt && (sm.compareDocumentPosition(dt) & 4) > 0 }; });
     ok('#660 the day has a short summary above the details', r.top && /2 משימות הושלמו/.test(r.sum) && /1 יצא באמצע/.test(r.sum) && /דילג על 1/.test(r.sum), r.sum);
+    { const sk = await B.evaluate(() => window.DAYLOG.sum([[600,'x',0,0,0,0,'s'],[610,'y',0,0,0,0,'k']]).skip); ok('#1521 the summary counts a path step he did not reach (s) like the list shows it', sk === 2, String(sk)); }
     ok('#660 the summary numbers match the lines: 8 of 12 right (4+1+3 of 4+5+3), help ×3', /8 מתוך 12 נכון/.test(r.sum) && /עזרה ×3/.test(r.sum), r.sum);
     ok('#660 what was hard: the half-right mission and the one he said was hard', r.sum.includes(fx.hard) && r.sum.includes(fx.hard2) && /קשה לו/.test(r.sum), r.sum);
     ok('#660 details on tap: closed on another day, the lines in time order with minutes, left-in-the-middle and what he skipped',
