@@ -36,3 +36,9 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 - File with `python tools/file.py issue` (#956). Get addresses with hc ls before sending (they change on refresh).
 - Send fewer notes to the orchestrator.
 - `handoff.py save inspector` uploads this file and ignores stdin: edit the file, then run save.
+
+## Added after restart, 1 Dec evening (newer than above)
+- No question of mine is open.
+- Owner: 1601 and 1602 express; 1602 widened to all devices (see its comment), running. 1601 after PR 1596.
+- Owner (787): clean-up 2 Dec after he approves the list; old repo a is private (done, confirmed 20:20); fresh public tools repo at move end, old INFRA private frozen (orchestrator told).
+- TASK 1602 (executor): recheck of TASK 1566 with the owner correction. Not reported yet.
