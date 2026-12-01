@@ -5,7 +5,7 @@
 (()=>{'use strict';const O=window.OREN,T=window.TAL;if(!O||!T)return;const {h,$}=O;const sfx=O.sfx,D=O.D||(x=>x);
 const TITLE='מְכוֹנַת הַהַמְצָאוֹת';
 const RULE='בְּחַר שְׁנַיִם אוֹ שְׁלוֹשָׁה חֲלָקִים, וְנִרְאֶה מָה יָצָא!';
-const MORE='עוֹד חֵלֶק אֶחָד, וְהַיְּצוּר יִזְוַז!';
+const MORE='עוֹד חֵלֶק אֶחָד, וְהַיְּצוּר יָזוּז!';
 const MAX=8,MAXP=3;   /* the size cap: at most MAX saved creations of at most MAXP parts */
 /* 8 parts: a shape, a colour, a sound (midi notes + a wave; tone(f,t,dur,{type,slide,vol,vib})), a silly word the creature says, a way to move */
 const NS=(n,ro,ri)=>{const p=[];for(let i=0;i<n*2;i++){const a=Math.PI*i/n-Math.PI/2,r=i%2?ri:ro;p.push((40+Math.cos(a)*r).toFixed(1)+','+(40+Math.sin(a)*r).toFixed(1));}return p.join(' ');};
@@ -24,7 +24,7 @@ T.addSay&&T.addSay([RULE,MORE,TITLE+'.'].concat(PARTS.map(p=>p.w)));T.addChoices
 const svg=(p,eyes)=>`<svg viewBox="0 0 80 80" aria-hidden="true"><g fill="#4a3a6a" stroke="#4a3a6a" stroke-width="6" stroke-linejoin="round">${p.sh.replace('{W}',20)}</g><g fill="${p.c}" stroke="${p.c}" stroke-width="0" stroke-linejoin="round">${p.sh.replace('{W}',14)}</g>${eyes?'<g><circle cx="29" cy="34" r="8" fill="#fff"/><circle cx="51" cy="34" r="8" fill="#fff"/><circle cx="31" cy="35" r="4" fill="#1a0b3d"/><circle cx="53" cy="35" r="4" fill="#1a0b3d"/></g>':''}</svg>`;
 /* the saved creations: plain id lists, cleaned and capped on every read (an old or broken save never breaks the screen) */
 const clean=l=>(Array.isArray(l)?l:[]).map(a=>(Array.isArray(a)?a:[]).filter(id=>P(id)).slice(0,MAXP)).filter(a=>a.length>=2).slice(-MAX);
-const store=()=>{const s=T.S();s.inv=s.inv||{};s.inv.list=clean(s.inv.list);return s.inv;};
+const store=()=>{const s=T.S();if(!s.inv||typeof s.inv!=='object'||Array.isArray(s.inv))s.inv={};s.inv.list=clean(s.inv.list);return s.inv;};
 const keep=ids=>{const v=store(),k=ids.join();v.list=v.list.filter(a=>a.join()!==k);v.list.push(ids.slice());v.list=v.list.slice(-MAX);O.persist();};
 const snd=()=>(O.save.snd|0)>=1&&O.audio&&O.audio();
 const playSound=(ids)=>{if(!snd())return;const NT=O.NT,t0=O.A?O.A.ctx.currentTime:0;ids.forEach((id,i)=>{let t=t0+i*.4;P(id).snd.forEach(n=>{try{O.tone(NT(n.f),t,n.d,{type:n.t,vol:n.v,slide:n.s?NT(n.s):0,vib:n.vib,lp:n.lp});}catch(e){}t+=n.d+.03;});});};

@@ -83,7 +83,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('#1020 invention machine: 8 big picture parts (all >= 44 px, each with a nikud label), a rule line with nikud, no score or timer',iv0.n===8&&iv0.small===0&&iv0.svg&&iv0.labels&&/[ְ-ׇ]/.test(iv0.hint)&&!iv0.score&&iv0.inv,JSON.stringify(iv0));
  await p.evaluate(()=>{const O=window.OREN;O.save.snd=1;window.__tones=0;window.__said=[];const t0=O.tone;O.tone=(...a)=>{window.__tones++;return t0(...a);};const s0=O.say;O.say=(t,...r)=>{window.__said.push(t);return s0(t,...r);};});
  await p.locator('.iv-part').nth(0).click();await sleep(100);
- ok('one part: nothing saved yet, it says its own word',await p.evaluate(()=>window.__invent.mine.length===1&&window.__invent.saved.length===0&&window.__said.length===1));
+ ok('one part: nothing saved yet, it says its own word, the hint asks for one more part (יָזוּז)',await p.evaluate(()=>window.__invent.mine.length===1&&window.__invent.saved.length===0&&window.__said.length===1&&document.querySelector('.iv-hint').textContent==='עוֹד חֵלֶק אֶחָד, וְהַיְּצוּר יָזוּז!'));
  await p.locator('.iv-part').nth(1).click();await sleep(250);
  const iv2=await p.evaluate(()=>({n:document.querySelectorAll('.iv-p').length,play:document.querySelector('.iv-stage').classList.contains('play'),anim:getComputedStyle(document.querySelector('.iv-p')).animationName,saved:window.__invent.saved.length,tones:window.__tones,eyes:document.querySelectorAll('.iv-p circle[fill="#fff"]').length}));
  ok('two parts: the creature stacks (eyes on the top part), moves, plays a sound per part and is saved',iv2.n===2&&iv2.play&&iv2.anim!=='none'&&iv2.saved===1&&iv2.tones>=2&&iv2.eyes===2,JSON.stringify(iv2));
@@ -102,6 +102,9 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    const T=window.TAL;const big=T.S().inv.list.length;T.S().inv.list=[['ball'],['nope','star','ball','box','tri'],'x',null,['ring','drop']];window.TAL_invent();return {big,max:I.MAX,after:window.__invent.saved,}});
  await sleep(200);
  ok('#1020 saved creations are capped (last 8, at most 3 parts each); a broken save is cleaned, nothing crashes',cap.big<=cap.max&&JSON.stringify(cap.after)===JSON.stringify([['star','ball','box'],['ring','drop']])&&await p.locator('.iv-part').count()===8,JSON.stringify(cap));
+ const bad=await p.evaluate(()=>{const T=window.TAL;T.S().inv='x';let err='';try{window.TAL_invent();}catch(e){err=String(e);}return {err,saved:window.__invent.saved,inv:typeof T.S().inv};});
+ await sleep(200);
+ ok('#1020 a save where inv is not an object (a string) is reset, the screen still opens',!bad.err&&JSON.stringify(bad.saved)==='[]'&&bad.inv==='object'&&await p.locator('.iv-part').count()===8,JSON.stringify(bad));
  await p.evaluate(()=>window.TAL_arcade());await sleep(300);await p.locator('#sTal .cab',{hasText:'מְכוֹנַת הַהַמְצָאוֹת'}).click();await sleep(300);
  await p.evaluate(()=>document.querySelector('#btnBack').click());await sleep(400);
  ok('#1020 back from the machine comes to the arcade hall',await p.locator('#sTal .cab').count()===12);
