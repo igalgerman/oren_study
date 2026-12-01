@@ -115,11 +115,15 @@ print("ok park_issue labels")
 _names = ("gh", "run", "set_labels", "stat", "set_where", "issue_over", "tell_orchestrator", "find_pr", "branch_of", "agent",
           "ci_integrate", "remote_review", "remote_tester", "remote_fix", "remote_worker", "remote_task", "find_pr_merged", "deploy_main", "sync_main", "remove_worktree", "close_windows")
 _saved = {k: getattr(r, k) for k in _names}
-def e2e(n, step, verdicts, integ, where="remote", stored="", real_review=False, tests=None):
+def e2e(n, step, verdicts, integ, where="remote", stored="", real_review=False, tests=None, sha="", prview=None):
     calls = {"agent": [], "cloud": [], "review": 0, "fix": 0, "worker": 0, "labels": [], "comments": [], "test": [], "fixtext": [], "ci": 0}
     ts = list(tests or [])
     r.remote_tester = lambda n, pr, level, *a, **k: calls["test"].append(level) or ("shots", ts.pop(0) if ts else "TEST: PASS")   # #618
-    r.gh = lambda *a, **k: (calls["comments"].append(a[3]) if a[:2] == ("issue", "comment") else None) or (0, "sha1")
+    def _gh(*a, **k):
+        if a[:2] == ("issue", "comment"): calls["comments"].append(a[3])
+        if prview and a[:2] == ("pr", "view"): return 0, json.dumps({k_: v_ for k_, v_ in prview.items() if k_ in a[a.index("--json") + 1].split(",")})
+        return 0, "sha1"
+    r.gh = _gh
     r.run = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
     r.issue_over = lambda n, since: False; r.tell_orchestrator = lambda t: None
     r.set_labels = lambda n, add=(), remove=(): calls["labels"].append((tuple(add), tuple(remove)))
@@ -135,7 +139,7 @@ def e2e(n, step, verdicts, integ, where="remote", stored="", real_review=False, 
     r.ci_integrate = lambda *a, **k: calls.__setitem__("ci", calls["ci"] + 1) or ig.pop(0)
     r.find_pr_merged = lambda n: True; r.deploy_main = lambda log: "deployed"; r.sync_main = lambda log=None: ""
     r.remove_worktree = lambda *a, **k: None; r.close_windows = lambda n: None
-    r.set_resume(n, step, stored)
+    r.set_resume(n, step, stored, sha)
     try: res = r.process({"number": n, "labels": ["core", "ready-for-agent"]}, where)
     finally:
         for k, v in _saved.items(): setattr(r, k, v)
@@ -322,3 +326,20 @@ assert r.fix_resume("VERDICT: FIX x", {"verdict": ""}) == ("fix", "VERDICT: FIX 
 assert r.fix_resume("TEST: FAIL repro", {}) == ("fix", "TEST: FAIL repro", "")
 assert r.fix_resume("", {}) == ("review", "", "") and r.fix_resume("see the last VERDICT", {"verdict": ""}) == ("review", "", "")      # nothing to fix: re-review
 print("ok #1467 fix_resume")
+
+# e2e (review of PR #1493): stored fix + old sha, the PR's NEW head carries PASS-NOTES -> merge, no fix, no review, notes posted once
+_pp = []
+_saved_pp = r.post_polish
+r.post_polish = lambda n, lane, pr, notes: _pp.append(notes)
+_pj = {"number": 99, "mergeable": "MERGEABLE", "headRefOid": "newsha",
+       "commits": [{"committedDate": "2026-11-26T10:00:00Z"}],
+       "comments": [{"body": "TEST: T0\nVERDICT: PASS-NOTES a; b", "createdAt": "2026-11-26T12:00:00Z"}]}
+def _e2e_1467():
+    res, c = e2e(1467, "fix", [], [(0, "")], stored="VERDICT: FIX old", sha="oldsha", prview=_pj)
+    return res, c
+try: res, c = _e2e_1467()
+finally: r.post_polish = _saved_pp
+assert res.startswith("DONE") and c["fix"] == 0 and c["review"] == 0 and c["worker"] == 0 and c["ci"] == 1, (res, c)
+assert _pp == ["a; b"], _pp
+assert not any("head moved" in b for b in c["comments"]), c["comments"]
+print("ok #1467 e2e resume-at-fix with PASS-NOTES on a moved head")
