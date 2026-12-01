@@ -35,3 +35,6 @@
 ## 2026-12-01 05:42
 - PR 1443 MERGED 05:40 (TEST: PASS), notes added to #1463. Cron e547ad81 06:08: deploy of a3a4f29 + the re-run on PR 1494.
 - #1424 reopened as P1 (family-sync flake, maybe time of day). Merge-OKs waiting: 1462, 1490, 1499 (newest cards), 1494 once green.
+
+## 2026-12-01 06:09
+- PR 1443 live (deploy 031ef62, production tour passed ~05:56). PR 1494: re-run red, branch updated from main; cron 06:27 checks it. #1485 auto-resumed (8/10 starts); if parked, decide by hand.
