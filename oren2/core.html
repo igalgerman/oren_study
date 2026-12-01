@@ -1153,14 +1153,15 @@ function keepAside(raw){const k='oren4-damaged-'+Date.now();let kept=false;try{l
 let rawSave=null;try{rawSave=localStorage.getItem(KEY);}catch(e){}
 try{const v=JSON.parse(rawSave||'null');if(v&&typeof v==='object'&&v.v===4)save=fixSave(v);else{if(rawSave&&rawSave!=='null')DAMAGED=keepAside(rawSave);migrateOld(JSON.parse(localStorage.getItem('oren3-v1')||'null'));const o2=JSON.parse(localStorage.getItem('oren2-v1')||'null');if(o2&&o2.m)for(const [k,v2] of Object.entries(o2.m))save.m[k]=(save.m[k]|0)|(v2|0);}}catch(e){if(rawSave&&!DAMAGED)DAMAGED=keepAside(rawSave);}
 /* #1613 every save field has ONE merge rule (MERGE below; tests/savesafe.test.js fails on a field without one). Fields in FT are replaced as a whole by the
-   device whose OWN change is newer: save.ft[k] = when this device last changed field k (stamped in persist, never before a pull; a missing stamp = save.t) */
+   device whose OWN change is newer: save.ft[k] = when this device last changed field k (stamped in persist and at the start of every merge; 0 = this device never changed it, so it never wins over a real value).
+   Only a save with no ft at all (from before #1613) counts its whole-save time t for every field: a device that never touched a field must not win it just because it saved something else (a settings change) later */
 const FT=['gems','av','k','bw','tc','made','art','tunes','daily','typ','kpic','jar','mood','prof','arc','togL','ship','garden','bag','frtch','carryK','last'];/* frtch, carryK: the friend's once-per-path / once-per-day marks, last: the last activity: the newest one wins (a 'once' moment does not repeat on the other device) */
 const ftBase={};
 function ftStamp(){if(kidSave)return;const f=save.ft=(save.ft&&typeof save.ft==='object')?save.ft:{};for(const k of FT){const j=JSON.stringify(save[k]===undefined?null:save[k]);if(j!==ftBase[k]){ftBase[k]=j;f[k]=Date.now();}}}
-const ftOf=(x,k)=>+((x.ft||{})[k])||+x.t||0;
-(function ftInit(){const f=save.ft=(save.ft&&typeof save.ft==='object')?save.ft:{};for(const k of FT){ftBase[k]=JSON.stringify(save[k]===undefined?null:save[k]);if(!f[k])f[k]=+save.t||0;}})();
+const ftOf=(x,k)=>x.ft&&typeof x.ft==='object'?(+x.ft[k]||0):(+x.t||0);
+(function ftInit(){const had=!!(save.ft&&typeof save.ft==='object'),f=save.ft=had?save.ft:{};for(const k of FT){ftBase[k]=JSON.stringify(save[k]===undefined?null:save[k]);if(!had)f[k]=+save.t||0;}})();/* an old save (no ft): its time t for every field; a blank save: t=0, so 0 */
 let cloud={ref:null,busy:false,dirty:false,timer:0};
-function mergeIn(o){if(!o||typeof o!=='object')return;
+function mergeIn(o){if(!o||typeof o!=='object')return;ftStamp();/* #1613 a change made in memory and not saved yet (addGems per answer, before the end-of-mission persist) is stamped before the other copy is compared with it */
   for(const [k,v] of Object.entries(o.s||{}))if((v|0)>(save.s[k]|0))save.s[k]=v|0;
   for(const [k,v] of Object.entries(o.m||{}))save.m[k]=(save.m[k]|0)|(v|0);
   for(const k of Object.keys(o.seen||{}))save.seen[k]=1;for(const k of Object.keys(o.story||{}))save.story[k]=1;
@@ -1388,7 +1389,7 @@ async function cloudFlush(){if(!cloud.ref||cloud.busy||!cloud.dirty)return;if(Da
   try{const body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;if(JSON.stringify(body).length>200000){save.rq=save.rq.slice(-15);body.rq=save.rq;}if(await cloud.ref.set(body)!=='later'){cloud.fail=0;cloud.next=0;clearTimeout(cloud.rt);}}catch(e){if(FAM.on){const f=cloud.fail|0;track('sync',Object.assign({why:String(e&&e.why||''),n:f,kid:kidHere()?1:0},evSnap()));evFlush('sync');if(!f)logIssue('sync',e&&e.why);/* #1038: logIssue counts per day (d), so an outage that runs past midnight is not counted again on the new day: the parent log shows one problem, by design */if(e&&e.code!=='invalid_argument'){if(f>=4)diagSend();const d=(window.__famRetry!=null?window.__famRetry:5000)*Math.min(12,Math.pow(3,f));cloud.fail=f+1;track('retry',{what:'save',n:f+1,ms:d});cloud.next=Date.now()+d;clearTimeout(cloud.rt);cloud.rt=setTimeout(()=>{cloud.next=0;cloud.dirty=true;FAM.force=true;cloudFlush().finally(()=>{FAM.force=false;});},d);}}if(e&&e.code==='invalid_argument'){if(!cloud.retried&&save.rq.length>10){cloud.retried=1;save.rq=save.rq.slice(-10);cloud.dirty=true;}else cloud.ref=null;}}
   cloud.busy=false;if(cloud.dirty)cloudSave();}
 /* ---------- own-website mode: one private family save at /api/save (no codes or links: every device sees the same progress) ---------- */
-const FAM={id:null,on:false,last:0,sf:0,upT:0,hide:false};
+const FAM={id:null,on:false,last:0,sf:0,upT:0,hide:false,upFt:null};
 /* The kid's own device today (pday.js sets the flag when he plays here; the parent's phone never has it) */
 const kidHere=()=>{try{return localStorage.getItem('oren4-played')===today();}catch(e){return false;}};
 /* #617: the parent's commands to the kid (message, reminder, skip, time) are taken only on the kid's play device = the one with the latest play
@@ -1418,11 +1419,13 @@ function famRef(id){const url='/api/save/'+id;return {
        the server's value, so its own saves never hide the "no update since" line (#612 review); keepalive only while the page hides (#612: the
        browser allows 64 KB of keepalive requests at once, shared with the event log, so an everyday save could fail at random) */
     FAM.last=Date.now();body.upT=kidHere()?FAM.last:upT;if(!body.upT)delete body.upT;const bs=JSON.stringify(body);let r;try{r=await famFetch(url,{method:'PUT',headers:{'content-type':'application/json'},body:bs,keepalive:FAM.hide&&bs.length<60000});}catch(e){const x=new Error(e&&e.message||'network');x.why=syncWhy(0);diagLog('PUT /api/save',0,x.message);throw x;}
-    if(!r.ok){let j=null;try{j=await r.json();}catch(e){}const x=new Error('http '+r.status+(j&&j.error?' '+j.error:''));x.why=syncWhy(r.status,j);diagLog('PUT /api/save',r.status,x.message+(j&&j.why?': '+j.why:''));throw x;}diagLog('PUT /api/save',r.status,'');famVerify();}};}
+    if(!r.ok){let j=null;try{j=await r.json();}catch(e){}const x=new Error('http '+r.status+(j&&j.error?' '+j.error:''));x.why=syncWhy(r.status,j);diagLog('PUT /api/save',r.status,x.message+(j&&j.why?': '+j.why:''));throw x;}diagLog('PUT /api/save',r.status,'');FAM.upFt=body.ft&&typeof body.ft==='object'?Object.assign({},body.ft):null;famVerify();}};}
 /* #1433: two devices that upload at the same moment both read the same old family copy and the older upload can land last (last write wins), so the
    newer parent setting is gone and nothing uploads it again. A few seconds after an upload the copy is read again: an older setT means ours is newer, so it is
-   uploaded again (a newer setT is the other device's: the normal pull takes it). */
-function famVerify(){clearTimeout(FAM.vt);FAM.vt=setTimeout(async()=>{if(!FAM.on||kidSave||cloud.busy)return;try{const r=await famFetch('/api/save/'+FAM.id,{cache:'no-store'});if(!r.ok)return;const j=await r.json();const c=+(j&&j.setT)||0,m=+save.setT||0;if(c<m)await famNow();}catch(e){}},window.__famVerify!=null?window.__famVerify:5000);}
+   uploaded again (a newer setT is the other device's: the normal pull takes it). #1613: the same for every field with a change stamp (gems...): a field whose stamp in
+   the copy is older than the one this device just uploaded (FAM.upFt) was overwritten by the other upload, so it is uploaded again (the merge before it keeps the other
+   device's newer fields). Compared with what was uploaded, not with memory: a change waiting for the 25 s gap is not a reason for an extra upload. */
+function famVerify(){clearTimeout(FAM.vt);FAM.vt=setTimeout(async()=>{if(!FAM.on||kidSave||cloud.busy)return;try{const r=await famFetch('/api/save/'+FAM.id,{cache:'no-store'});if(!r.ok)return;const j=await r.json();const c=+(j&&j.setT)||0,m=+save.setT||0;const u=FAM.upFt;if(c<m||(u&&j&&typeof j==='object'&&FT.some(k=>(+u[k]||0)>ftOf(j,k))))await famNow();}catch(e){}},window.__famVerify!=null?window.__famVerify:5000);}
 /* sync diagnostics (#129): a short rolling log of save attempts on this device (time, endpoint, status, retry, error);
    when all retries fail it is sent once (with a snapshot of the visible screen) to /api/diag for the orchestrator */
 /* #1000 the parent's own words (set.words, #683) are private: wherever page or sentence text leaves the device for a log (the problem report, the voice stats, the

@@ -127,4 +127,26 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
   ok('restore from backup brings back every newest-change field',used.length>=10&&!notBack.length,notBack.join(',')+' (of '+used.length+')');
   for(let i=0;i<60&&JSON.parse(KV.get(FIX)).gems!==B0.gems;i++)await sleep(100);
   ok('the restored values reach the family copy',JSON.parse(KV.get(FIX)).gems===B0.gems);await P.context().close();}
+ // 11 a device that never changed a field never wins it because it saved something else later (T3: the parent's limit wiped the kid's gems)
+ {const kvG=()=>{try{return JSON.parse(KV.get(FIX)).gems;}catch(e){return null;}};const lost=[];
+  for(let run=0;run<3;run++){KV.delete(FIX);/* a fresh family: two blank devices, the kid's laptop and the parent's phone */
+   const K=await mk(),Pp=await mk();for(const p of [K,Pp]){await p.goto(BASE()+'/');await p.waitForFunction(()=>window.OREN&&window.OREN.family,null,{timeout:20000});await p.evaluate(()=>{window.__famVerify=400;});}await sleep(300);/* the check after an upload is on here (as live): both uploads read the empty copy, the later one lands last */
+   await K.evaluate(()=>{const O=window.OREN;O.addGems(5);O.persist();});
+   await Pp.evaluate(()=>{const O=window.OREN;O.save.set=Object.assign({},O.save.set,{zzLim:30});O.persist();});/* a settings change (the daily limit) right after */
+   await sleep(3500);await Pp.evaluate(()=>window.OREN.famPull());await K.evaluate(()=>window.OREN.famPull());await sleep(300);
+   const g=await K.evaluate(()=>window.OREN.save.gems),pg=await Pp.evaluate(()=>window.OREN.save.gems);if(g!==5||kvG()!==5||pg!==5)lost.push([run,g,kvG(),pg]);
+   await K.context().close();await Pp.context().close();}
+  ok('kid addGems(5)+persist while the other device saves a settings change: kid, family copy and the other device keep 5 (3 fresh families)',!lost.length,JSON.stringify(lost));
+  const Q=await mk();await Q.goto(BASE()+'/');await Q.waitForFunction(()=>window.OREN&&window.OREN.family,null,{timeout:20000});
+  const r=await Q.evaluate(async()=>{const O=window.OREN,s=O.save;O.famPull=()=>{};s.gems=21;O.persist();const T1=+s.ft.gems;await new Promise(r=>setTimeout(r,30));
+   O.mergeIn({gems:0,ft:{},t:Date.now()+1e6});const never=s.gems;/* the other copy never changed gems: its stamp is 0, its newer save time does not count */
+   O.addGems(5);/* in memory only, not saved yet */O.mergeIn({gems:0,ft:{gems:T1+5},t:T1+5});/* a copy changed after the last save, but before this unsaved change */
+   return {never,unsaved:s.gems,old:(O.mergeIn({gems:3,t:T1+10}),s.gems)};});
+  ok('a copy with a stamp of 0 for a field does not win it, however new its save time',r.never===21,JSON.stringify(r));
+  ok('a change made in memory and not saved yet is stamped before a pull compares it',r.unsaved===26,JSON.stringify(r));
+  ok('an old save with no stamps still counts its save time (older than the change here: kept)',r.old===26,JSON.stringify(r));
+  /* the check after an upload re-uploads only what another upload overwrote: a change waiting for the 25 s gap is not sent early */
+  await Q.evaluate(async()=>{window.__famGap=60000;window.__famVerify=300;await window.OREN.famNow();});let puts=0;const old=KV.set.bind(KV);KV.set=(k,v)=>{puts++;return old(k,v);};
+  await Q.evaluate(()=>{const O=window.OREN;O.save.gems+=1;O.persist();});await sleep(2500);KV.set=old;
+  ok('a change waiting for the upload gap makes no extra upload after the check',puts===0,'puts '+puts);await Q.context().close();}
  await b.close();srv.close();L.finish('savesafe',res);})();
