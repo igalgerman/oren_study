@@ -269,6 +269,133 @@ def pr_why(p):
     if p.get("autoMergeRequest"): return "merging"
     return "review"
 
+# ---- #1464 API credit panel: lane state, estimated spend, estimated amount left per grant, expiry in Israel time, unused warning.
+# Grants come from the LOCAL file ~/.oren/api_credit.json (env OREN_API_CREDIT_FILE; never committed):
+#   {"monthly_usd": 20, "next_grant": "2026-12-15", "grants": [{"usd": 20, "expires": "2026-12-31", "from": "2026-12-01", "left_usd": 14.5, "left_at": "2026-12-03T10:00:00Z"}]}
+# `expires` / `next_grant` = a date (Israel time: the day it ends / starts) or an ISO time with an offset. `from` is optional (default: 31 days before expiry).
+# `left_usd` + `left_at` = the amount the Console showed at that time (set by `python3 board.py credit-set <usd>`); spend after `left_at` is taken off it.
+# After `next_grant` passes a new grant of `monthly_usd` starts by itself, one month long; expired leftovers drop to zero (no carry-over).
+# The key file is never read here: only whether it exists (stat). Spend is an ESTIMATE from the local ledgers, never the real balance.
+CREDIT_FILE_ENV = "OREN_API_CREDIT_FILE"
+UNUSED_DAYS = 10         # warn when <= this many days are left and the estimated leftover will not be used at the recent pace
+
+def _il():
+    p = str(Path(__file__).resolve().parents[2] / "runner")
+    if p not in sys.path: sys.path.insert(0, p)
+    import israel_time
+    return israel_time
+
+def _home(): return Path(os.environ.get("USERPROFILE") or Path.home()) / ".oren"
+
+def _credit_path():
+    p = os.environ.get(CREDIT_FILE_ENV)
+    return Path(p) if p else _home() / "api_credit.json"
+
+def _key_path():
+    p = os.environ.get("OREN_API_KEY_FILE")
+    return Path(p) if p else _home() / "anthropic_key"
+
+def _day_epoch(v, end_of_day=False):
+    """'YYYY-MM-DD' = that Israel calendar day (its start, or its end); an ISO time with an offset = that instant. -> epoch or None."""
+    try:
+        s = str(v).strip()
+        if len(s) == 10:
+            u = calendar.timegm(datetime.fromisoformat(s).timetuple()) + (86400 - 60 if end_of_day else 0)
+            return u - _il().offset_hours(u) * 3600
+        t = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        return t.timestamp() if t.tzinfo else None
+    except Exception: return None
+
+def _add_month(t):
+    """Epoch one calendar month later, same Israel day-of-month and time (day clamped to 28)."""
+    il = _il(); d = il.now_il(t)
+    y, m = (d.year + 1, 1) if d.month == 12 else (d.year, d.month + 1)
+    u = calendar.timegm((y, m, min(d.day, 28), d.hour, d.minute, 0))
+    return u - il.offset_hours(u) * 3600
+
+def _config_table():
+    try:
+        import tomllib
+        p = os.environ.get("OREN_CREDIT_CONFIG") or str(Path(__file__).resolve().parents[2] / "runner" / "config.toml")
+        return tomllib.loads(Path(p).read_text(encoding="utf-8"))
+    except Exception: return {}
+
+def _jsonl(p):
+    out = []
+    try:
+        for line in Path(p).read_text(encoding="utf-8").splitlines():
+            try:
+                e = json.loads(line)
+                if isinstance(e, dict): out.append(e)
+            except ValueError: pass
+    except OSError: pass
+    return out
+
+def _credit_spend(runs):
+    """(reviews done, [(epoch, usd)]) from the lane's ledger (#1460) and #1352's call log: local estimates only."""
+    led = [e for e in _jsonl(Path(runs) / "credit_review_ledger.jsonl") if isinstance(e.get("ts"), (int, float))]
+    pts = [(e["ts"], float(e["cost_usd"])) for e in led if isinstance(e.get("cost_usd"), (int, float))]
+    reviews = sum(1 for e in led if e.get("status") == "ok" and not e.get("compare"))
+    try: calls = json.loads((Path(runs) / "api_credit.json").read_text(encoding="utf-8")).get("calls") or []
+    except Exception: calls = []
+    pts += [(c["at"], float(c["usd"])) for c in calls if isinstance(c, dict) and isinstance(c.get("at"), (int, float)) and isinstance(c.get("usd"), (int, float))]
+    return reviews, pts
+
+def _lane_state(runs, cfg, grants, now):
+    """-> (state, why): not built (no [credit_review] table) | off | key problem | credit used up | on. The key file is only stat-ed, never read."""
+    t = (cfg or {}).get("credit_review")
+    if not isinstance(t, dict): return "not built", "the review lane (#1460) is not in the runner yet"
+    if not (t.get("enabled") and t.get("autoreload_off_confirmed")): return "off", "switched off in config, or auto-reload not confirmed off"
+    try: st = json.loads((Path(runs) / "credit_review.json").read_text(encoding="utf-8"))
+    except Exception: st = {}
+    kx = _day_epoch(t.get("key_expires"), True) if t.get("key_expires") else None
+    if not _key_path().is_file() or st.get("key_bad") or (kx is not None and now > kx): return "key problem", "the key file is missing, expired, revoked or invalid"
+    if st.get("used_up_at") or (grants and all(g["left"] <= 0 for g in grants)): return "credit used up", "reviews run on the plan until the next grant"
+    return "on", ""
+
+def _credit(runs, now, cfg=None):
+    """#1464: the API credit block of board.json. grants None = no readable local file (unknown, said in words)."""
+    cfg = _config_table() if cfg is None else cfg
+    reviews, pts = _credit_spend(runs)
+    out = {"lane": "", "why": "", "reviews": reviews, "spent": round(sum(u for _, u in pts), 2), "grants": None, "next_grant": None, "next_in_days": None, "warn": None}
+    try: f = json.loads(_credit_path().read_text(encoding="utf-8")); f = f if isinstance(f, dict) else None
+    except Exception: f = None
+    if f is not None:
+        il = _il(); monthly = f.get("monthly_usd") if isinstance(f.get("monthly_usd"), (int, float)) else None
+        gl = []
+        for g in f.get("grants") or []:
+            e = _day_epoch(g.get("expires"), True) if isinstance(g, dict) and isinstance(g.get("usd"), (int, float)) else None
+            if e is not None: gl.append({"usd": float(g["usd"]), "exp": e, "from": _day_epoch(g.get("from")), "src": g})
+        nx = _day_epoch(f.get("next_grant")); n = 0
+        while monthly and nx is not None and nx <= now and n < 24:      # a new cycle starts by itself on the grant date
+            gl.append({"usd": float(monthly), "exp": _add_month(nx), "from": nx, "src": {}}); nx = _add_month(nx); n += 1
+        grants = []
+        for g in sorted(gl, key=lambda x: x["exp"]):
+            if g["exp"] <= now: continue                                # expired leftovers drop to zero, no carry-over
+            start = g["from"] if g["from"] is not None else g["exp"] - 31 * 86400
+            s = g["src"]; la = _day_epoch(s.get("left_at")) if isinstance(s.get("left_usd"), (int, float)) else None
+            if la is not None: left = float(s["left_usd"]) - sum(u for t, u in pts if t >= la)
+            else: left = g["usd"] - sum(u for t, u in pts if start <= t < g["exp"])
+            grants.append({"usd": round(g["usd"], 2), "left": round(max(0.0, left), 2), "expires": il.fmt(g["exp"]), "days_left": max(0, int((g["exp"] - now + 86399) // 86400))})
+        out["grants"] = grants
+        if nx is not None: out["next_grant"] = il.fmt(nx)[:10]; out["next_in_days"] = max(0, int((nx - now + 86399) // 86400))
+        cur = next((g for g in grants if g["left"] > 0), None)
+        rate = sum(u for t, u in pts if now - 7 * 86400 <= t <= now) / 7.0
+        if cur and cur["days_left"] <= UNUSED_DAYS and cur["left"] > rate * cur["days_left"]:
+            out["warn"] = f"About {cur['left']:.0f} USD (estimate) of the grant that ends {cur['expires'][:10]} will likely expire unused at the recent pace"
+    out["lane"], out["why"] = _lane_state(runs, cfg, out["grants"], now)
+    return out
+
+def credit_set(usd, now=None):
+    """The one-line correction: `python3 board.py credit-set <usd>` stores what the Console shows now on the current grant of the local file."""
+    now = time.time() if now is None else now; p = _credit_path()
+    f = json.loads(p.read_text(encoding="utf-8"))
+    live = [g for g in f.get("grants") or [] if isinstance(g, dict) and (_day_epoch(g.get("expires"), True) or 0) > now]
+    if not live: raise SystemExit("credit-set: no current grant in " + str(p))
+    cur = min(live, key=lambda g: _day_epoch(g.get("expires"), True))
+    cur["left_usd"] = float(usd); cur["left_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+    tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(f, indent=1), encoding="utf-8"); os.replace(tmp, p)
+
 def build(runs, now=None, alive=None):
     now = time.time() if now is None else now
     gh = _src(runs, "gh_cache.json", now)
@@ -313,7 +440,8 @@ def build(runs, now=None, alive=None):
             "main_ci": None if ci is None else _ci_state(ci),
             "usage": u,
             "projects": _projects(gh, reg),
-            "today": _today(runs, merged_ts, now)}
+            "today": _today(runs, merged_ts, now),
+            "credit": _credit(runs, now)}
 
 def _history(out, b):
     """#1413: the kept history points of the last board.json plus this one when the last is HIST_EVERY_S old; small facts only, no play data."""
@@ -333,6 +461,7 @@ def write(runs, out, now=None, alive=None):
     tmp.write_text(json.dumps(_history(out, build(runs, now, alive)), ensure_ascii=False), encoding="utf-8"); os.replace(tmp, out)
 
 def main(argv):
+    if len(argv) == 3 and argv[1] == "credit-set": credit_set(float(argv[2])); print("credit-set: saved"); return
     runs = Path(argv[1]) if len(argv) > 1 else Path(__file__).resolve().parents[2] / "runner" / ".runs"
     out = Path(argv[2]) if len(argv) > 2 else runs / "board.json"
     try:
