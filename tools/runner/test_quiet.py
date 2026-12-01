@@ -51,10 +51,26 @@ try:
     assert R.unreadable_gate(R.merge_block(5))                       # an unreadable owner gate stays transient too
     # #1610: the guard's reads run inside ghcache.merge_reads (slow mode never holds them); a budget refusal is a 'budget wait', still transient
     seen = []
-    R.gh = lambda *a, **k: (seen.append(R.ghcache._merge_reads), (1, "GitHub budget guard: under 20% left (app:graphql), only the merger and canary read until the reset"))[1]
+    R.gh = lambda *a, **k: (seen.append(R.ghcache.in_merge_reads()), (1, "GitHub budget guard: under 20% left (app:graphql), only the merger and canary read until the reset"))[1]
     why = R.merge_block(5)
     assert seen and all(seen) and R.unreadable_gate(why) and "budget wait" in why, (seen, why)
-    assert R.ghcache._merge_reads == 0
+    assert not R.ghcache.in_merge_reads()
+    # #1610: the log line says 'budget wait' and drops the reset when none is known; a real rate limit keeps it
+    assert R.guard_wait_line(5, why, 0) == "[runner] #1610: budget wait for PR #5: " + why, R.guard_wait_line(5, why, 0)
+    assert "reset in" not in R.guard_wait_line(5, why, 0) and "merge guard unreadable" not in R.guard_wait_line(5, why, 0)
+    assert R.guard_wait_line(5, "cannot read PR body/labels (GitHub rate limit)", 120).endswith("; GitHub limit reset in 120 s")
+    # #1610: an unread merge-OK label read waits (GateUnreadable), never skips to the guard as 'no Tier R label'
+    for out in ("GitHub budget guard: under 40% left (app:graphql), runner reads at most every 15 s", ""):
+        R.gh = lambda *a, _o=out, **k: (1, _o)
+        try: R.merge_ok_wait(5, "a" * 40); raise AssertionError("merge_ok_wait must wait on an unread label set")
+        except R.GateUnreadable as e: assert R.unreadable_gate(str(e)) and ("budget wait" in str(e) or "gh exit 1" in str(e)), e
+    # #1610: merge_reads is per thread: another thread's reads stay slowed while one thread is on the merge path
+    import threading
+    other = []
+    with R.ghcache.merge_reads():
+        t = threading.Thread(target=lambda: other.append(R.ghcache.in_merge_reads())); t.start(); t.join()
+        assert R.ghcache.in_merge_reads()
+    assert other == [False], other
 finally:
     R.gh = _g
 assert R.unreadable_gate("cannot read PR draft/labels state") and R.unreadable_gate("cannot read the PR commits")

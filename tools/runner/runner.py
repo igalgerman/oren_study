@@ -574,6 +574,12 @@ def _issue_labels(n, log=None):
     except (ValueError, KeyError, TypeError, AttributeError): return None
 ISSUE_LABELS = _issue_labels          # tests swap in a fake (#1390)
 
+def unreadable_cause(out, rc):
+    """Pure (#932, #1610): why a merge-path read gave no answer: a GitHub rate limit, a budget wait (ghcache's slow / critical guard), or the gh exit."""
+    if ghcache.rate_limited(out): return "GitHub rate limit"
+    if "budget guard" in (out or ""): return "budget wait: " + out.strip()[:160]
+    return "gh exit %s" % rc
+
 def merge_block(pr, log=None, repo=None, sha=""):
     with ghcache.merge_reads(): return _merge_block(pr, log, repo, sha)     # #1610: slow mode never holds the guard's reads
 
@@ -593,7 +599,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
     try: d = json.loads(js) if (js or "").strip() else None
     except ValueError: d = None
     if not isinstance(d, dict):                                 # #932: a rate-limited / timed-out read is not an empty PR (it would skip the label and gate checks) and never BLOCKED
-        return "cannot read PR body/labels (%s)" % ("GitHub rate limit" if ghcache.rate_limited(js) else "budget wait: " + js.strip()[:160] if "budget guard" in (js or "") else "gh exit %s" % rc_)   # #1610
+        return "cannot read PR body/labels (%s)" % unreadable_cause(js, rc_)   # #1610: a budget refusal says budget wait
     body = d.get("body") or ""
     eff, bad = effective_labels(d, lambda n: ISSUE_LABELS(n, log), log)   # #1390: the issue's no-automerge / owner-merge and Tier R paths count without a PR label
     if bad: return bad
@@ -630,14 +636,21 @@ def merge_ok_post_if_green(pr, sha, issues, title="", log=None):
     return True
 MERGE_OK_POST = merge_ok_post_if_green     # tests swap in a fake (#1349)
 
+def guard_wait_line(pr, why, reset_s):
+    """Pure (#932, #1610): the log line when the merge guard could not be read: a budget wait says so; the reset time only when one is known."""
+    head = f"[runner] #1610: budget wait for PR #{pr}" if "budget wait" in why else f"[runner] #932: merge guard unreadable for PR #{pr}"
+    return f"{head}: {why}" + (f"; GitHub limit reset in {reset_s} s" if reset_s else "")
+
 def merge_ok_wait(pr, sha, log=None):
     """#904: Tier R PR (labels no-automerge / owner-merge) whose owner merge-OK for the reviewed head `sha` is not open yet: with green
     checks, post ONE owner-card item (merge-ok; the review PASS is a precondition of calling ci_integrate at all), then raise MergeOkWaiting
     so the run waits (no BLOCKED, no nag). Open gate / other PRs: returns."""
     import merge_ok
-    d = {}
-    try: d = json.loads(gh("pr", "view", str(pr), "--json", "labels,body,title,files", log=log)[1] or "{}")
-    except ValueError: return
+    rc, out = gh("pr", "view", str(pr), "--json", "labels,body,title,files", log=log)
+    try: d = json.loads(out) if rc == 0 and (out or "").strip() else None
+    except ValueError: d = None
+    if not isinstance(d, dict):                                 # #1610: an unread label set is not 'no Tier R label': wait, never skip to the guard
+        raise GateUnreadable("cannot read PR labels for the merge-OK (%s)" % unreadable_cause(out, rc))
     d["labels"], bad = effective_labels(d, lambda n: ISSUE_LABELS(n, log), log)   # #1390
     if bad: raise GateUnreadable(bad)
     if not merge_ok.owner_labels(d.get("labels")): return
@@ -3120,15 +3133,15 @@ def ci_integrate(n, wt, log, over=None, sha=""):
         mpr, _ = remote.pr_for(n, run=run, state="merged")       # #344: already merged (by hand / auto-merge) = done, not blocked
         if mpr: return 0, "PR #%s already merged" % mpr
         return 4, "no open PR for issue #%d" % n
-    with in_repo(prrepo):                                        # #792: every PR call below (view, checks, merge, runs) goes to the PR's repo
-        return _ci_integrate(n, wt, log, over, sha, pr, br)
+    with in_repo(prrepo), ghcache.merge_reads():                 # #792: every PR call below (view, checks, merge, runs) goes to the PR's repo
+        return _ci_integrate(n, wt, log, over, sha, pr, br)      # #1610: the whole merge path (merge-OK, guard, head, checks, state) is never held by slow mode
 
 def _ci_integrate(n, wt, log, over, sha, pr, br):
     if not sha: return 7, f"PR #{pr}: no reviewed head sha, refusing to merge"
     merge_ok_wait(pr, sha, log)                                  # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
     why = merge_block(pr, log, sha=sha)
     if unreadable_gate(why):                                     # #908: wait, retry on the next pass; never BLOCKED
-        log_to(log, f"[runner] #932: merge guard unreadable for PR #{pr}: {why}; GitHub limit reset in {ghcache.reset_wait()} s"); raise GateUnreadable(why)
+        log_to(log, guard_wait_line(pr, why, ghcache.reset_wait())); raise GateUnreadable(why)
     if why:                                                      # #185/#636: never a draft / no-automerge / blocked / owner-merge PR, nor a CLOSED owner gate
         disable_auto(pr, log); return 7, f"PR #{pr}: {why}"
     rc, out, new = mech_update(pr, br, log)                      # #840 (+#991): behind main or a stale build -> main merged + rebuilt, no model; CI then runs on the combined code

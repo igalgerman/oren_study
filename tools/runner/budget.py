@@ -37,17 +37,17 @@ def _save(d):
         tmp = STATE.with_suffix(f".{os.getpid()}.tmp"); tmp.write_text(json.dumps(d), encoding="utf-8"); os.replace(tmp, STATE)
     except OSError: pass
 
-def observe(who, remaining, limit, now=None):
-    """Store the newest reading of one token."""
-    d = _load(); d[who] = [int(remaining), int(limit), time.time() if now is None else now]; _save(d)
+def observe(who, remaining, limit, now=None, pool="core"):
+    """Store the newest reading of one token. #1610: `pool` = the resource it is from (a `gh api -i` REST header: core)."""
+    d = _load(); d[who] = [int(remaining), int(limit), time.time() if now is None else now]
+    d["_pool"] = {**(d.get("_pool") or {}), who: pool}; _save(d)
 
 def observe_rate(rate, who="app", now=None):
     """The cache refresh's {'graphql': [rem, lim], 'core': [rem, lim]}: the lower of the two counts."""
     items = [(k, v) for k, v in (rate or {}).items() if v and v[1]]
     if items:
         k, v = min(items, key=lambda kv: kv[1][0] / kv[1][1])
-        observe(who, *v, now=now)
-        d = _load(); d["_pool"] = {**(d.get("_pool") or {}), who: k}; _save(d)     # #1610: which resource (core / graphql) is the low one
+        observe(who, *v, now=now, pool=k)                                      # #1610: which resource (core / graphql) is the low one
 
 def _readings(d):
     return {k: v for k, v in d.items() if not k.startswith("_")}

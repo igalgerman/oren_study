@@ -173,6 +173,7 @@ def ci_run(prrepo):
     def fake(cmd, **k):
         sent.append(cmd); line = " ".join(cmd)
         if "isDraft,labels" in line: return 0, '{"isDraft":false,"labels":[]}'
+        if "labels,body,title,files" in line: return 0, '{"labels":[]}'      # #1610: the merge-OK read (an empty answer now waits)
         if "mergeable" in cmd and "-q" in cmd: return 0, "MERGEABLE"
         if "state,mergeable" in line: return 0, '{"state":"OPEN","mergeable":"MERGEABLE"}'
         if cmd[:3] == ["gh", "pr", "checks"]: return 0, json.dumps([{"name": "tests", "bucket": "pass"}, {"name": "other", "bucket": "fail"}] if prrepo == G else only_tools)
