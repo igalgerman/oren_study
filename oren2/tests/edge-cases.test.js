@@ -37,9 +37,9 @@ async function finishLevel(p,maxMs=60000){const t0=Date.now();while(Date.now()-t
   const unl=await p.evaluate(()=>{const O=window.__oren4;const W=O.WORLDS.find(w=>w.id==='add');return W.levels.filter(l=>O.save.s[l.id]).length;});ok('migrated levels count',unl>=7,String(unl));
   await p.context().close();}
  // 4. mergeIn rules
- {const p=await page(b,{},()=>{try{localStorage.clear()}catch(e){}});const r=await p.evaluate(()=>{const O=window.__oren4,s=O.save;s.gems=100;s.t=1000;s.s={'add-0-0':2};s.k={'1,1':'tree'};
-    O.mergeIn({t:500,gems:5,s:{'add-0-0':1,'add-0-1':3},k:{},m:{'2x2':1}});const a={g:s.gems,s0:s.s['add-0-0'],s1:s.s['add-0-1'],k:Object.keys(s.k).length,m:s.m['2x2']};
-    O.mergeIn({t:2000,gems:7,k:{'2,2':'flower','3,3':'tree'}});a.g2=s.gems;a.k2=Object.keys(s.k).length;return a;});
+ {const p=await page(b,{},()=>{try{localStorage.clear()}catch(e){}});const r=await p.evaluate(()=>{const O=window.__oren4,s=O.save;s.gems=100;s.s={'add-0-0':2};s.k={'1,1':'tree'};window.OREN.persist();const T0=+s.ft.gems;/* #1613 each field has its own change stamp: the change is saved first, the copies are older / newer than it */
+    O.mergeIn({t:T0-1e6,gems:5,s:{'add-0-0':1,'add-0-1':3},k:{},m:{'2x2':1}});const a={g:s.gems,s0:s.s['add-0-0'],s1:s.s['add-0-1'],k:Object.keys(s.k).length,m:s.m['2x2']};
+    O.mergeIn({t:T0+1e6,gems:7,k:{'2,2':'flower','3,3':'tree'}});a.g2=s.gems;a.k2=Object.keys(s.k).length;return a;});
   ok('merge: older cloud copy does not overwrite gems/kingdom',r.g===100&&r.k===1);ok('merge: stars take max, table OR',r.s0===2&&r.s1===3&&r.m===1);ok('merge: newer copy wins for gems/kingdom',r.g2===7&&r.k2===2);await p.context().close();}
  // 5. double submit / spam + leaving mid-delay + speed timer stop
  {const p=await page(b,{},()=>{try{localStorage.clear()}catch(e){}});await p.evaluate(()=>{const O=window.__oren4;O.save.story.intro=1;O.save.story['add-in']=1;O.save.seen['add-0']=1;});
