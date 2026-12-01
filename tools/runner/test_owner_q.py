@@ -717,3 +717,25 @@ closes = [c for c in d1.calls if c[0] == "question-close"]
 assert len(closes) == 3 and all(c[1] == "pk" for c in closes), closes                    # the push key, once per stale row
 d1.calls.clear(); assert CM.tick(now=2200, answers=False) is False and not [c for c in d1.calls if c[0] == "question-close"]   # nothing left: nothing sent
 print("ok owner_q #1619 console count equals the owner_q open list; locally closed questions are closed in D1")
+
+# ---------- #1619 acceptance 2: a merge-OK card goes away when its PR merges or closes, or its head changes ----------
+import merge_ok as MOK
+H1, H2 = "a" * 40, "b" * 40
+def mo(pr, head, key): return {"key": key, "window": "#1", "text": MOK.question(pr, head, "t", "PASS", MAIN), "en": "", "gates": [1], "issue": 205, "source": "", "url": "", "at": ""}
+assert MOK.stale_why(mo(7, H1, "k")["text"], "OPEN", H1) == "" and MOK.stale_why("not a merge-ok", "MERGED", H1) == ""
+assert "merged" in MOK.stale_why(mo(7, H1, "k")["text"], "MERGED", H1) and "closed" in MOK.stale_why(mo(7, H1, "k")["text"], "CLOSED", H1)
+assert "new head" in MOK.stale_why(mo(7, H1, "k")["text"], "OPEN", H2)
+local1619 = [mo(10, H1, "oldhead00001"), mo(10, H2, "curhead00002"), mo(11, H1, "merged000003"), mo(12, H1, "closed000004"), mo(13, H1, "gherr0000005")]
+prs1619 = {(MAIN, 10): ("OPEN", H2), (MAIN, 11): ("MERGED", H1), (MAIN, 12): ("CLOSED", H1), (MAIN, 13): None}   # 13: gh failed
+marked = []
+def _mark(key, answer="", gh=None): marked.append((key, answer)); local1619[:] = [q for q in local1619 if q["key"] != key]; return True
+_ol, _ma, _pn, _http = OQ.open_list, OQ.mark_answered, CM.pr_now, CM.http
+OQ.open_list = lambda gh=None: [dict(q) for q in local1619]; OQ.mark_answered = _mark; CM.pr_now = lambda repo, n: prs1619[(repo, n)]
+d1 = D1Open({(MAIN, q["key"]) for q in local1619}); CM.http = d1
+assert CM.tick(now=3000, answers=False) is False
+assert sorted(k for k, _ in marked) == ["closed000004", "merged000003", "oldhead00001"], marked        # old head, merged PR, closed PR
+assert all("closed by the runner" in a and a != "" for _, a in marked), marked                          # an App close note, never an owner answer
+assert d1.open_keys() == [(MAIN, "curhead00002"), (MAIN, "gherr0000005")], d1.open_keys()               # current head stays; gh error closes nothing
+marked.clear(); assert CM.tick(now=3100, answers=False) is False and not marked                          # idempotent: nothing more to close
+OQ.open_list, OQ.mark_answered, CM.pr_now, CM.http = _ol, _ma, _pn, _http
+print("ok owner_q #1619 merge-OK questions of an old head, a merged PR or a closed PR are closed locally and in D1")

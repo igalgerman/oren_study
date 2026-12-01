@@ -114,11 +114,38 @@ def pull(opens, c, st):
     st["pulled"] = sorted(done)[-500:]
     return False
 
+def pr_now(repo, n):
+    """-> (state, headRefOid) of PR n now, None when gh failed (then nothing is closed). Replaced by a fake in tests."""
+    rc, out = R.run(["gh", "pr", "view", str(n), "--repo", repo, "--json", "state,headRefOid"], timeout=60)
+    try: d = json.loads(out) if rc == 0 else None
+    except ValueError: d = None
+    return (d.get("state") or "", d.get("headRefOid") or "") if isinstance(d, dict) else None
+
+def close_stale_merge_ok(qs, repo):
+    """#1619: a merge-OK question whose PR is merged or closed, or whose head moved on (ensure_item asks a NEW question per head and nothing
+    closed the old one), is marked answered by the App bot as 'closed by the runner' - never an owner answer. Removes the closed ones from `qs`
+    in place, so the push no longer sends them and close_gone then clears their D1 rows. A gh failure closes nothing (retried next tick)."""
+    import merge_ok as MOK
+    seen = {}
+    for q in list(qs):
+        text = q.get("text") or ""
+        m = MOK.MARK_RE.search(text)
+        if not (MOK.is_merge_ok(text) and m): continue
+        u = MOK.PR_URL_RE.search(text)
+        pr = (u[1] if u else repo, int(m[1]))
+        if pr not in seen: seen[pr] = pr_now(*pr)
+        now = seen[pr]
+        why = MOK.stale_why(text, *now) if now else ""
+        if not why: continue
+        with OQ.in_repo(repo): ok = OQ.mark_answered(q["key"], MOK.CLOSED_BY_RUNNER)
+        if ok: qs.remove(q); log(f"closed merge-OK {repo}|{q['key']}: {why}")
+        else: log(f"merge-OK {repo}|{q['key']} ({why}) not closed yet; retried next tick")
+
 def close_gone(opens, c, st):
     """#1619: a D1 row still OPEN whose question is no longer open locally (answered another way, PR merged or closed, stale) -> POST question-close
     (push key; not an owner answer). Runs every tick, so the rows that piled up before this existed are cleared once, the first time. -> failed?"""
     rk = c.get("read_key")
-    if not rk: log("no read_key in console.json: nothing closed"); return False
+    if not rk: log("no read_key in console.json: nothing closed"); return False      # no way to list D1 rows: not a failure here, unlike pull() which reports it; the log line is the trace
     code, d = http("GET", c["url"].rstrip("/") + "/api/console/questions?state=open", rk)
     if code != 200: log(f"open rows not read (HTTP {code}); retried next tick"); return True
     for r in d.get("questions", []):
@@ -151,6 +178,8 @@ def tick(now=None, answers=None):
         for project, repo in OQ.console_projects(c).items():      # #977: every console project, each with its own repo's questions
             with OQ.in_repo(repo): qs = OQ.open_list()
             if qs is None: failed = True; continue
+            try: close_stale_merge_ok(qs, repo)             # #1619: before the push, so a moot merge-OK card is never sent again
+            except Exception as e: log(f"merge-OK close failed: {type(e).__name__}: {e}")
             sub = st if repo == R.REPO else st.setdefault("repos", {}).setdefault(repo, {})   # the main repo's state stays where it was
             failed = push(qs, c, sub, project, now, repo) or failed
             opens[repo] = {q["key"] for q in qs if not QW.is_note(q)}

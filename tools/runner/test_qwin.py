@@ -500,6 +500,7 @@ NOTE = {"key": "bbbbbbbbbbbb", "window": "ai-observer", "source": "ai-observer",
 class FakeNet:
     def __init__(self): self.calls, self.fail, self.rows = [], False, []
     def __call__(self, method, url, key, body=None):
+        if url.endswith("/api/console/questions?state=open"): return 200, {"questions": []}   # #1619: the every-tick open-rows read of close_gone is not a push
         self.calls.append((method, url.split("test")[1], key, body))
         if self.fail: return 0, {}
         return 200, ({"questions": self.rows} if method == "GET" else {"ok": True})
