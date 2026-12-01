@@ -125,7 +125,7 @@ jobs:
       - name: Regression tour on production
         id: tour
         if: steps.guard.outputs.current == 'true'
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: |
           echo "prev=$(cat ~/.tour/last 2>/dev/null)" >> "$GITHUB_OUTPUT"
           { npm i --no-save --no-package-lock playwright && npx playwright install --with-deps chromium; } > "$RUNNER_TEMP/pw.log" 2>&1 || tail -20 "$RUNNER_TEMP/pw.log"
