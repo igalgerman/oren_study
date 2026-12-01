@@ -31,7 +31,8 @@ async function open(b, vp, tid, parent) {
   const p = await ctx.newPage(); p.setDefaultTimeout(8000); p.errs = []; p.on('pageerror', e => p.errs.push(e.message));
   p.tts = []; p.on('request', q => { if (/\/api\/tts\?t=/.test(q.url())) p.tts.push(decodeURIComponent((/[?&]t=([^&]*)/.exec(q.url()) || [])[1] || '')); });
   await p.goto(BASE + '/'); await p.waitForFunction(() => window.OREN && window.OREN.family && window.TAL && window.TAL.S, null, { timeout: 20000 });
-  await p.evaluate(() => { window.TAL.S().coach = { home: 99, hub: 99, group: 99, map: 99, tour: 1, 'i-city': 1, 'i-map': 1, 'i-king': 1, 'i-arc': 1 }; });
+  await p.evaluate(() => { window.TAL.S().coach = { home: 99, hub: 99, group: 99, map: 99, tour: 1, 'i-city': 1, 'i-map': 1, 'i-king': 1, 'i-arc': 1 };
+    window.TAL.S().set.noTrio = 1; });   // #1558 the block trio's first meeting would cover the fresh family's home (as tests/lib.js noCoach)
   if (!parent) await p.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.persist(); O.showMap(); });
   return p;
 }

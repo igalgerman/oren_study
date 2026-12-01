@@ -44,7 +44,7 @@
 .mole .ey{position:absolute;top:22px;left:22px;width:10px;height:12px;background:#111;border-radius:50%}.mole .ey.r{left:auto;right:22px}
 .mole .ns{position:absolute;top:38px;left:50%;width:16px;height:12px;margin-left:-8px;background:#ff9cc2;border-radius:50%}
 .mole .tag{position:absolute;top:-2px;left:50%;transform:translate(-50%,-100%);background:#fff;color:#1a0b3d;font-size:22px;font-weight:900;padding:2px 8px;white-space:nowrap;direction:ltr;box-shadow:0 3px 0 rgba(0,0,0,.35)}
-.hole.up{overflow:visible}.hole.bonk .mole{transform:scaleY(.7)}.hole.wrong::before{content:"✖";position:absolute;top:10px;font-size:40px;color:#ff4b5c;z-index:3}
+.hole.up{overflow:visible}.hole.bonk .mole{transform:scaleY(.7)}.hole .mole{transition:opacity .4s}.hole.wrong .mole{opacity:.5}
 /* frog */
 .field.ff{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:26px;background:linear-gradient(#1d0e46 0 45%,#14446b 45%)}
 .nline{position:relative;width:90%;height:90px;direction:ltr;border-bottom:6px solid #8fe3ff;margin-top:40px}
