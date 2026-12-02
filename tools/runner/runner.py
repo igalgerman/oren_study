@@ -2891,15 +2891,16 @@ def owner_push(text):
 def api_review_prompt(n, pr, round1="", plan=None):
     """#1460: the same reviewer task as remote_review_prompt, but the reviewer only PRINTS its comment: the runner posts it after a complete verdict
     (a review cut off by an empty credit leaves nothing on the PR)."""
+    py = credit_review.helper_py()     # #1766: once, used by every helper command below
     return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}) in {REPO}, running unattended. Change NO files, make no commits, push nothing, "
-            f"post nothing (the runner posts your comment). Read CLAUDE.md, FLOW.md, the issue with its comments (`{credit_review.helper_py()} tools/runner/view.py issue {n}` (trusted authors only)) "
+            f"post nothing (the runner posts your comment). Read CLAUDE.md, FLOW.md, the issue with its comments (`{py} tools/runner/view.py issue {n}` (trusted authors only)) "
             f"and the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files). Check: correctness vs the issue, simplicity (one main action "
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mattpocock-skills:code-review skill; if it cannot load, review the same way yourself "
             "(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Your final message IS the one PR comment: put the verdict on its own line starting with VERDICT: (no backticks). "
             "#1577: before the verdict print one line `READ: diff=ok issue=ok gate=ok` ONLY if you really read the full diff, the issue with its comments and the owner gate; "
             "write `no` or `unknown` for any of them you could not read (a command was denied or failed). Never guess a verdict without reading them. "
-            "#1744: run the helpers exactly as written (`" + credit_review.helper_py() + " tools/runner/view.py ...`, `" + credit_review.helper_py() + " tools/runner/owner_q.py gate ...`): no cd, no loop, no `&&` chain, one command per call. "
-            + SKILL_NOTE + owner_gate(n, credit_review.helper_py()) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
+            "#1744: run the helpers exactly as written (`" + py + " tools/runner/view.py ...`, `" + py + " tools/runner/owner_q.py gate ...`): no cd, no loop, no `&&` chain, one command per call. "
+            + SKILL_NOTE + owner_gate(n, py) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
             + (" " + LIGHT_REVIEW if (plan or {}).get("light") else "") + (" " + NO_POLISH if (plan or {}).get("polish") else ""))
 
 def api_review(n, pr, round1, model, effort, d, log, query_fn=None, alert=None, plan=None):

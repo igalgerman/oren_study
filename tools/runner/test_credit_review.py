@@ -143,6 +143,8 @@ pr = _r.api_review_prompt(7, 5, "")
 # 3b2. #1744: every command the prompt tells the reviewer to run is allowed (exact `python3 tools/runner/...`, no full interpreter path, no loop or chain)
 cmds = [c for c in re.findall(r"`((?:python3|gh|git|python|py) [^`]*?)`", pr) if not re.match(r"gh pr (merge|comment|review)|gh api", c)]    # the prohibitions (NO_MERGE) are not commands to run
 PYX = A.helper_py()
+import shutil
+assert shutil.which(PYX) or Path(PYX).exists(), PYX    # #1766: the interpreter the prompt names must exist (a dead python3 Store alias was the bug)
 cmds = [c for c in re.findall(r"`((?:" + re.escape(PYX) + r"|gh|git) [^`]*?)`", pr) if not re.match(r"gh pr (merge|comment|review)|gh api", c)]
 assert any(c.startswith(PYX + " tools/runner/view.py issue 7") for c in cmds) and any(c.startswith(PYX + " tools/runner/owner_q.py gate #7") for c in cmds), cmds
 for c in cmds: assert _allowed(c, A.TOOLS) and not _allowed(c, A.DENY), c
@@ -151,6 +153,8 @@ assert "exactly as written" in pr
 _real = os.name
 try:
     A.os.name = "nt"; assert A.helper_py() == A.PY_FWD and "\\" not in A.PY_FWD
+    assert shutil.which(A.PY_FWD) or Path(A.PY_FWD).exists(), A.PY_FWD      # #1766: the named interpreter exists
+    assert " " not in A.PY_FWD, A.PY_FWD                                    # an unquoted path with a space would break in bash
     pr_pc = _r.api_review_prompt(7, 5, ""); assert "python3" not in pr_pc.replace(A.PY_FWD, "") and A.PY_FWD + " tools/runner/view.py issue 7" in pr_pc
     pc_cmds = re.findall(r"`(" + re.escape(A.PY_FWD) + r" [^`]*?)`", pr_pc); assert len(pc_cmds) >= 2, pc_cmds
     for c in pc_cmds: assert _allowed(c, A.TOOLS) and not _allowed(c, A.DENY), c
