@@ -251,7 +251,8 @@ function fakeD1() {
   // offline: capped buffer, oldest dropped, no retry loop
   { FAIL = true; const p0 = posts; await p.evaluate(() => { window.__logGap = 0; for (let k = 0; k < 700; k++) window.OREN.track('tap', { s: 'x', tg: '#b' + k }); window.OREN.evFlush('tick'); });
     for (let k = 0; k < 50 && posts === p0; k++) await sleep(100);   // wait for the first (failing) send to reach the server: under load a fixed sleep counted it as a retry
-    await sleep(300); const n0 = posts; await sleep(1500);
+    // #1736 the page's own 60 s tick (setInterval) also sends when the gap is 0: under load it can land in this window and look like a retry, so from here the normal gap holds (a retry loop that ignores it, like 'sync', is still caught)
+    await p.evaluate(() => { window.__logGap = 60000; }); await sleep(300); const n0 = posts; await sleep(1500);
     const st = await p.evaluate(() => window.OREN.evlog());
     ok('offline: the buffer is capped (oldest dropped) and kept on the device', st.buf === 600 && st.last === '#b699' && st.first !== '#b0' && st.kept === 600, JSON.stringify(st));
     ok('offline: no retry loop (no new sends while nothing happens)', posts === n0, String(posts - n0));
@@ -261,7 +262,7 @@ function fakeD1() {
     // a failed send puts the batch back: when the buffer is full again the cut events are counted too
     const d0 = st.drop; await p.evaluate(() => { for (let k = 0; k < 50; k++) window.OREN.track('tap', { s: 'x', tg: '#e' + k }); }); const d1 = (await p.evaluate(() => window.OREN.evlog())).drop;
     ok('#1072 failed-send re-queue: events cut when the batch goes back are counted', d1 >= d0 + 50, d0 + ' -> ' + d1);
-    FAIL = false; await p.evaluate(() => window.OREN.evFlush('tick')); await sleep(600);
+    FAIL = false; await p.evaluate(() => { window.__logGap = 0; window.OREN.evFlush('tick'); }); await sleep(600);
     ok('back online: the next send carries the kept events', (await p.evaluate(() => window.OREN.evlog().buf)) <= 400, JSON.stringify(await p.evaluate(() => window.OREN.evlog())));
     { const tot = (await p.evaluate(() => window.OREN.evlog())).drop; const mk = ((await (await fetch(BASE + '/api/log/raw?k=drp&sid=' + (await p.evaluate(() => window.OREN.evlog().sid)) + '&n=5000', H)).json()).ev || []).sort((a, b) => a.i - b.i);   // #1728 asked by kind: the backlog now lands in one go, so the marker is no longer among the newest 500
       ok('#1072 the drop count reaches the server as a marker event (no session-end event needed)', mk.length >= 1 && mk.reduce((a, e) => a + e.n, 0) === tot && mk[mk.length - 1].tot === tot, JSON.stringify(mk) + ' tot=' + tot); } }
