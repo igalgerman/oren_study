@@ -18,7 +18,7 @@ APPROVAL_PATHS = ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/ru
                   "tools/runner/test_merge_ok.py", "tools/runner/owner_q.py", "tools/runner/qwin.py", "tools/runner/trust.py",
                   "tools/runner/console_mirror.py", "tools/console/console_part.js", "tools/runner/runner.py", "tools/runner/ghauth.py",
                   "tools/runner/config.toml", "tools/split/game_runner_config.toml", "tools/test_no_gh_bypass.py",
-                  "tools/split/guards.py", "CLAUDE.md", "FLOW.md", ".claude/hooks/")
+                  "tools/split/guards.py", "CLAUDE.md", ".claude/hooks/")  # FLOW.md left the list (#1753)
 KEEP_WORDS = ("secret", "token", "credential", "login", "password", "api_credit", "credit_", "budget", "paid", "billing",
               "playlog", "playdata", "scrub", "privacy", "kid_name", "kidname")
 WORKFLOW_SENSITIVE = re.compile(r"secrets\.|permissions\s*:|pull_request_target|id-token|GITHUB_TOKEN|gh\s+pr\s+merge|auto_merge|automerge|branch.protection|merge", re.I)
