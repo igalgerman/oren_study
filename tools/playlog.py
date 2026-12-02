@@ -121,8 +121,8 @@ def clip_report(ev):
         wait, exp, real = e.get("wait"), e.get("exp"), e.get("real")
         if isinstance(wait, (int, float)) and wait >= LATE_WAIT_MS: g[1] += 1
         if isinstance(exp, (int, float)) and isinstance(real, (int, float)) and exp > 0 and real < SHORT_RATIO * exp: g[2] += 1
+    if not any(g[0] for g in G.values()): return ["clips: no clip events"]
     G = {b: g for b, g in G.items() if g[0] or g[3]}
-    if not G: return ["clips: no clip events"]
     return [f"clips by browser (late = wait over {LATE_WAIT_MS // 1000} s, short = real under {round(SHORT_RATIO * 100)}% of expected)"] + \
            [f"  {b}: {g[0]} clips, {g[1]} late, {g[2]} short, {g[3]} voice fail" for b, g in sorted(G.items())]
 
