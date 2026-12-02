@@ -489,13 +489,15 @@ class TopicsT(unittest.TestCase):
         t = self.conf([{"id": "a", "title": "A", "source": "push"}])
         (self.runs / "topics").mkdir(); (self.runs / "topics" / "a.json").write_text("{broken", encoding="utf-8")
         self.assertEqual(self.rows(t)["a"]["status"], "status file unreadable")
-    def test_project_topic_from_board_counts_link_and_stuck_alarm(self):
+    def test_project_topic_from_board_counts_link_and_stuck_colour_never_pushes_the_owner(self):
         t = self.conf([{"id": "game", "title": "Game", "source": "project:toy"}])
         proj = [{"name": "toy", "kind": "game", "issues": 4, "prs": 2}]
         r = self.rows(t, projects=proj)["game"]
         self.assertEqual((r["status"], r["tone"], r["url"], r["needs_owner"]), ("2 PRs and 4 issues open", "plain", "https://example.test/r", False))
         r = self.rows(t, projects=proj, moving="red")["game"]
-        self.assertEqual((r["tone"], r["needs_owner"]), ("stuck", True)); self.assertIn("stuck", r["status"])
+        self.assertEqual((r["tone"], r["needs_owner"]), ("stuck", False)); self.assertIn("stuck", r["status"])   # #891 progress alarm tells the owner, not the board
+        sent = []
+        self.assertEqual(TP.notify_changes(self.runs, [r], lambda m: sent.append(m) or 1), 0); self.assertEqual(sent, [])
     def test_project_topic_without_data_or_registry_row_says_why(self):
         t = self.conf([{"id": "game", "title": "Game", "source": "project:toy"}])
         self.assertEqual(self.rows(t, projects=[{"name": "toy", "kind": "game", "issues": None, "prs": None}])["game"]["status"], "no GitHub data: the cache is old")
@@ -535,6 +537,31 @@ class TopicsT(unittest.TestCase):
         self.assertEqual(TP.notify_changes(self.runs, TP.build(self.runs, NOW, t, [], "ok", ""), send), 0)
         TP.push(self.runs, "a", "merge stuck for #6", tone="bad", owner=True, now=NOW)
         self.assertEqual(TP.notify_changes(self.runs, TP.build(self.runs, NOW, t, [], "ok", ""), send), 1)   # went back to fine, then stuck again
+    def test_stale_or_no_data_gap_does_not_tell_the_owner_the_same_thing_twice(self):
+        t = self.conf([{"id": "a", "title": "A", "source": "push"}], stale=15)
+        sent = []
+        def send(m): sent.append(m); return 1
+        TP.push(self.runs, "a", "merge stuck", tone="bad", owner=True, now=NOW)
+        self.assertEqual(TP.notify_changes(self.runs, TP.build(self.runs, NOW, t, [], "ok", ""), send), 1)
+        stale = TP.build(self.runs, NOW + 20 * 60, t, [], "ok", ""); self.assertTrue(stale[0]["stale"])
+        self.assertEqual(TP.notify_changes(self.runs, stale, send), 0)          # the feed went stale: nothing new, state kept
+        TP.push(self.runs, "a", "merge stuck", tone="bad", owner=True, now=NOW + 21 * 60)
+        self.assertEqual(TP.notify_changes(self.runs, TP.build(self.runs, NOW + 21 * 60, t, [], "ok", ""), send), 0)   # same words after the gap
+        (self.runs / "topics" / "a.json").unlink()
+        nod = TP.build(self.runs, NOW + 22 * 60, t, [], "ok", ""); self.assertTrue(nod[0]["no_data"])
+        self.assertEqual(TP.notify_changes(self.runs, nod, send), 0)
+        TP.push(self.runs, "a", "merge stuck", tone="bad", owner=True, now=NOW + 23 * 60)
+        self.assertEqual(TP.notify_changes(self.runs, TP.build(self.runs, NOW + 23 * 60, t, [], "ok", ""), send), 0)   # same words after a no-data gap
+        self.assertEqual(len(sent), 1)
+        TP.push(self.runs, "a", "fine", tone="ok", now=NOW + 24 * 60)                # a fresh row that no longer needs him: forgotten
+        self.assertEqual(TP.notify_changes(self.runs, TP.build(self.runs, NOW + 24 * 60, t, [], "ok", ""), send), 0)
+        TP.push(self.runs, "a", "merge stuck", tone="bad", owner=True, now=NOW + 25 * 60)
+        self.assertEqual(TP.notify_changes(self.runs, TP.build(self.runs, NOW + 25 * 60, t, [], "ok", ""), send), 1)
+    def test_project_no_data_gap_keeps_the_told_state(self):
+        t = self.conf([{"id": "g", "title": "G", "source": "project:toy"}])
+        r = self.rows(t, projects=[{"name": "toy", "kind": "game", "issues": None, "prs": None}])["g"]
+        self.assertTrue(r["no_data"]); self.assertFalse(r["needs_owner"])
+        self.assertFalse(self.rows(t, projects=[{"name": "toy", "kind": "game", "issues": 1, "prs": 1}])["g"]["no_data"])
     def test_failed_send_is_retried_next_tick(self):
         t = self.conf([{"id": "a", "title": "A", "source": "push"}])
         TP.push(self.runs, "a", "x", tone="bad", owner=True, now=NOW); rows = TP.build(self.runs, NOW, t, [], "ok", "")
@@ -546,6 +573,14 @@ class TopicsT(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr); self.assertTrue((self.runs / "topics" / "console.json").is_file())
         bad = subprocess.run([sys.executable, str(Path(__file__).with_name("board_topics.py")), "push", "console", "x", "--bogus"], env=env, capture_output=True, text=True)
         self.assertEqual(bad.returncode, 2)
+    def test_cli_list_shows_shipped_project_topics_from_the_registry(self):
+        runs = mk({"gh_cache.json": {"ts": NOW, "open": [], "prs": [], "open_complete": True}})
+        rows = {r["id"]: r["status"] for r in TP.list_rows(runs, NOW)}
+        self.assertEqual(list(rows), ["game", "factory", "console"])
+        self.assertNotIn("no such project", rows["game"]); self.assertNotIn("no such project", rows["factory"])
+        env = {**os.environ, "OREN_BOARD_RUNS": str(runs), "OREN_BOARD_TOPICS_LOCAL": str(runs / "none.json")}
+        out = subprocess.run([sys.executable, str(Path(__file__).with_name("board_topics.py")), "list"], env=env, capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stderr); self.assertNotIn("no such project", out.stdout); self.assertIn("factory:", out.stdout)
     def test_board_json_carries_topics_and_never_crashes_the_writer(self):
         runs = mk({"gh_cache.json": {"ts": NOW, "open": [], "prs": [], "open_complete": True}})
         b = B.build(runs, NOW)

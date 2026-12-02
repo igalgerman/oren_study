@@ -97,28 +97,31 @@ def watch(runs, topics, now=None, run=subprocess.run, isdir=os.path.isdir, min_a
 
 def _plural(n, one, many=None): return f"{n} {one if n == 1 else many or one + 's'}"
 
-def _project_row(t, projects, moving, base, first_name):
+def _project_row(t, projects, moving, first_name):
+    """-> (status, tone, has_data). A project row never needs the owner: a stalled merge is the orchestrator's job and the #891 progress alarm
+    (config.toml progress_alarm_min) already tells him; here 'stuck' is only a board colour. Owner pushes come only from explicit `--owner` feeds."""
     name = t["source"].split(":", 1)[1]
     r = next((p for p in projects or [] if p.get("name") == name), None)
     if r is None: return "no such project in the registry", "unknown", False
     if r.get("prs") is None or r.get("issues") is None: return "no GitHub data: the cache is old", "unknown", False
     if moving == "red" and name == first_name:
-        return "stuck: pull requests wait and nothing merged for a while", "stuck", True   # no counts in it: the owner is told once per change, not on every new PR
-    return f"{_plural(r['prs'], 'PR')} and {_plural(r['issues'], 'issue')} open", "plain", False
+        return "stuck: pull requests wait and nothing merged for a while", "stuck", True   # no counts in it: the text stays the same while it is stuck
+    return f"{_plural(r['prs'], 'PR')} and {_plural(r['issues'], 'issue')} open", "plain", True
 
 def build(runs, now, topics, projects, moving, base_url):
-    """-> one row per topic: {id, title, status, tone, url, stale, age_min, needs_owner}. A topic with no data says why in words; a stale feed says so."""
+    """-> one row per topic: {id, title, status, tone, url, stale, no_data, age_min, needs_owner}. A topic with no data says why in words (no_data=True);
+    a stale feed says so (stale=True)."""
     first = (projects or [{}])[0].get("name") if projects else None
     rows = []
     for t in topics:
-        row = {"id": t["id"], "title": t["title"], "url": t["url"], "stale": False, "age_min": None, "needs_owner": False}
+        row = {"id": t["id"], "title": t["title"], "url": t["url"], "stale": False, "no_data": False, "age_min": None, "needs_owner": False}
         if t["source"].startswith("project:"):
-            row["status"], row["tone"], row["needs_owner"] = _project_row(t, projects, moving, base_url, first)
+            row["status"], row["tone"], has = _project_row(t, projects, moving, first); row["no_data"] = not has
             row["url"] = row["url"] or (base_url if isinstance(base_url, str) and base_url.startswith("https://") else "")
         else:
             f, why = _feed(runs, t["id"])
             if f is None:
-                row["status"], row["tone"] = ("no status pushed yet" if why == "missing" else "status file unreadable"), "unknown"
+                row["status"], row["tone"], row["no_data"] = ("no status pushed yet" if why == "missing" else "status file unreadable"), "unknown", True
             else:
                 age = max(0, round((now - f["at"]) / 60)); row["age_min"] = age
                 row["url"] = f["url"] or row["url"]
@@ -130,13 +133,16 @@ def build(runs, now, topics, projects, moving, base_url):
 
 def notify_changes(runs, rows, send):
     """Tell the owner (without him asking) once per CHANGE of a row that needs him. `send(text)` returns truthy when delivered; a failed send is retried next tick.
-    A row that no longer needs him is forgotten, so the same problem coming back is told again. -> number of messages sent."""
+    A FRESH row with data that no longer needs him is forgotten, so the same problem coming back is told again. A stale row or one with no data
+    says nothing new (a slow feed, a gh-cache gap), so the told state is kept and the same words after the gap are not told twice. -> messages sent."""
     p = Path(runs) / "topics_notified.json"
     try: st = json.loads(p.read_text(encoding="utf-8")); st = st if isinstance(st, dict) else {}
     except Exception: st = {}
     n = 0
     for r in rows:
-        if not r["needs_owner"]: st.pop(r["id"], None); continue
+        if not r["needs_owner"]:
+            if not (r.get("stale") or r.get("no_data")): st.pop(r["id"], None)
+            continue
         if st.get(r["id"]) == r["status"]: continue
         try: ok = send(f"לוח המפעל, {r['title']}: {r['status']}")
         except Exception: ok = False
@@ -160,7 +166,14 @@ def main(argv):
         if a.id not in {t["id"] for t in topics}: print(f"unknown topic {a.id!r}; known: {', '.join(t['id'] for t in topics)}", file=sys.stderr); return 2
         push(_runs(), a.id, a.status, a.tone, a.url, a.owner); print("pushed"); return 0
     if a.cmd == "watch": watch(_runs(), topics); print("watched"); return 0
-    for r in build(_runs(), time.time(), topics, [], None, ""): print(f"{r['id']}: {r['status']}")
+    for r in list_rows(_runs()): print(f"{r['id']}: {r['status']}")
     return 0
+
+def list_rows(runs, now=None):
+    """The `list` check: the rows exactly as the board builds them (registry + gh cache + feeds), so shipped project topics are not 'no such project'."""
+    import board
+    rows = board.build(runs, now).get("topics")
+    if rows is None: raise SystemExit("board could not build the topics (see board_topics.load_config)")
+    return rows
 
 if __name__ == "__main__": sys.exit(main(sys.argv))

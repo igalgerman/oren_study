@@ -489,7 +489,8 @@ def console_tick():
 def topic_push(tid, status, tone="plain", owner=False):
     """#1362: feed one board topic (tools/herdr/factory-board/board_topics.py). Never raises; a feed that stops arriving shows as stale on the board."""
     try:
-        sys.path.insert(0, str(R.ROOT / "tools" / "herdr" / "factory-board"))
+        d = str(R.ROOT / "tools" / "herdr" / "factory-board")
+        if d not in sys.path: sys.path.insert(0, d)
         import board_topics; board_topics.push(R.RUNS, tid, status, tone, owner=owner)
     except Exception: pass
 
@@ -1483,7 +1484,7 @@ def board_tick():
     sys.path.insert(0, str(R.ROOT / "tools" / "herdr" / "factory-board"))
     import board, importlib; importlib.reload(board)   # #1233: a watchdog started before a board.py update runs the new writer (reload_all covers tools/runner only)
     import owner_push
-    board.write(R.RUNS, R.RUNS / "board.json", None, R.pid_alive, owner_push.send)   # #1362: a topic that needs the owner (merge stuck) reaches him once per change, without asking. # #1233: held issue locks count as running tasks (cloud work has no lanes.json)
+    board.write(R.RUNS, R.RUNS / "board.json", None, R.pid_alive, owner_push.send)   # #1362: a topic fed with --owner reaches him once per change, without asking. # #1233: held issue locks count as running tasks (cloud work has no lanes.json)
 
 _merges = {"last": 0.0}
 def merges_tick():

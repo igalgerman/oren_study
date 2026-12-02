@@ -17,9 +17,9 @@ Shape (both files): `{"stale_min": 15, "topics": [{"id": "x", "title": "Short ti
 
 ## Add a topic
 
-Pick the source, add one entry, then check with `python3 tools/herdr/factory-board/board_topics.py list`:
+Pick the source, add one entry, then check with `python3 tools/herdr/factory-board/board_topics.py list` (it prints the rows exactly as the board builds them, from the registry, the gh cache and the feeds):
 
-- `"source": "project:<registry name>"` shows the open PR and issue counts of a project in `projects.toml`, and goes red and tells the owner when merging is stuck.
+- `"source": "project:<registry name>"` shows the open PR and issue counts of a project in `projects.toml`, and goes red when merging is stuck. It never pushes the owner: a stalled merge is the orchestrator's job and the #891 progress alarm already tells him. The 'stuck' colour shows on the registry default project (Factory) even when the waiting PR is a game one: game and infra share one repo.
 - `"source": "push"` is fed by the agent or script that owns the topic: `python3 tools/herdr/factory-board/board_topics.py push <id> "short status" --tone ok|warn|bad|plain [--url https://...] [--owner]`. `--owner` means the owner must know: he is told once per change, without asking. A script that owns a topic calls this on every run.
 - `"source": "folder", "path": "<local folder>"` is for another project folder on the PC. The watcher (a plain script, no model, run by the watchdog every minute and at most every 5 min per folder) reads `git status` and the last commit, READ ONLY, and pushes the result. Put these only in the local file.
 
