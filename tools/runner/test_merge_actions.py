@@ -6,11 +6,16 @@ import trust
 _login = trust.login
 trust.login = lambda c: _login(c) or ("igalgerman" if isinstance(c, dict) else "")      # fixtures without an author: the owner
 sys.argv.append("--dry-run")
+import tester
 import runner as R, merge as MG, merge_rules as MR, mergegap
 
-H, H2 = "a" * 40, "b" * 40
+H = "a" * 40
+T0DIFF = "diff --git a/oren2/x.js b/oren2/x.js\n+++ b/oren2/x.js\n+let a = 1\n"
+T3DIFF = "diff --git a/oren2/x.js b/oren2/x.js\n+++ b/oren2/x.js\n+function say(t) { return t }\n"
+TOOLDIFF = "diff --git a/tools/x.py b/tools/x.py\n+x = 1\n"
 def iso(h): return f"2030-01-01T{h:02d}:00:00Z"
 
+def rr(p, diff=T0DIFF): return MR.review_refusal(p, diff)
 def pj(verdict="VERDICT: PASS", test=None, level="T0", checks=None, labels=(), draft=False, files=("tools/x.py",), head=H, body="Fixes #5", extra=()):
     cs = []
     if verdict: cs.append({"body": f"ok\nTEST: {level}\n{verdict}", "createdAt": iso(10), "author": {"login": "igalgerman"}})
@@ -21,35 +26,44 @@ def pj(verdict="VERDICT: PASS", test=None, level="T0", checks=None, labels=(), d
             "statusCheckRollup": checks if checks is not None else [{"name": "tests", "workflowName": "tests", "conclusion": "SUCCESS", "status": "COMPLETED"}]}
 
 # ---- review_refusal (pure): verdict for the head, TEST: PASS for T1+, tests green ----
-assert MR.review_refusal(pj()) == ""
-assert MR.review_refusal(pj(verdict="VERDICT: PASS-NOTES polish")) == ""                  # blue merges too
-assert "review" in MR.review_refusal(pj(verdict=None))                                    # no VERDICT
-assert "review" in MR.review_refusal(pj(verdict="VERDICT: FIX x")) and "review" in MR.review_refusal(pj(verdict="VERDICT: RED x"))
+assert rr(pj()) == ""
+assert rr(pj(verdict="VERDICT: PASS-NOTES polish")) == ""                  # blue merges too
+assert "review" in rr(pj(verdict=None))                                    # no VERDICT
+assert "review" in rr(pj(verdict="VERDICT: FIX x")) and "review" in rr(pj(verdict="VERDICT: RED x"))
 old = pj(); old["commits"] = [{"committedDate": iso(20)}]                                  # review is older than the head commit
-assert "review" in MR.review_refusal(old)
+assert "review" in rr(old)
 untrusted = pj(verdict=None, extra=[{"body": "VERDICT: PASS", "createdAt": iso(10), "author": {"login": "stranger"}}])
 trust.login = lambda c: (c.get("author") or {}).get("login", "") if isinstance(c, dict) else ""
-assert "review" in MR.review_refusal(untrusted), "an untrusted author's VERDICT never counts (#800)"
+assert "review" in rr(untrusted), "an untrusted author's VERDICT never counts (#800)"
 trust.login = lambda c: _login(c) or ("igalgerman" if isinstance(c, dict) else "")
-assert "tester" in MR.review_refusal(pj(level="T1", files=("oren2/talents.js",)))          # T1+ without TEST: PASS
-assert MR.review_refusal(pj(level="T1", files=("oren2/talents.js",), test="TEST: PASS")) == ""
-assert "tester" in MR.review_refusal(pj(level="T2", files=("oren2/talents.js",), test="TEST: FAIL repro"))
-assert MR.review_refusal(pj(level="T2", files=("tools/x.py",))) == ""                      # no game file = T0 (as the runner does, #1478)
-assert "draft" in MR.review_refusal(pj(draft=True))
+assert "tester" in rr(pj(level="T1", files=("oren2/talents.js",)))          # T1+ without TEST: PASS
+assert rr(pj(level="T1", files=("oren2/talents.js",), test="TEST: PASS")) == ""
+assert "tester" in rr(pj(level="T2", files=("oren2/talents.js",), test="TEST: FAIL repro"))
+assert rr(pj(level="T2", files=("tools/x.py",)), TOOLDIFF) == ""                      # no game file = T0 (as the runner does, #1478)
+assert "draft" in rr(pj(draft=True))
 red = [{"name": "tests", "workflowName": "tests", "conclusion": "FAILURE", "status": "COMPLETED"}]
 pend = [{"name": "tests", "workflowName": "tests", "conclusion": "", "status": "IN_PROGRESS"}]
-assert "tests" in MR.review_refusal(pj(checks=red)) and "tests" in MR.review_refusal(pj(checks=pend)) and "tests" in MR.review_refusal(pj(checks=[]))
+assert "tests" in rr(pj(checks=red)) and "tests" in rr(pj(checks=pend)) and "tests" in rr(pj(checks=[]))
 mine = {"name": "merge", "workflowName": "merge", "conclusion": "", "status": "IN_PROGRESS"}   # the merge job itself is running: it never counts
-assert MR.review_refusal(pj(checks=[pj()["statusCheckRollup"][0], mine])) == ""
-assert "tests" in MR.review_refusal(pj(checks=[mine]))                                      # only itself = no tests yet
+assert rr(pj(checks=[pj()["statusCheckRollup"][0], mine])) == ""
+assert "tests" in rr(pj(checks=[mine]))                                      # only itself = no tests yet
 assert MR.green is mergegap.green and MR.level_of is mergegap.level_of, "mergegap uses the same rule functions (no copy)"
 assert MR.where({}) == "pc" and MR.where({"merge_where": "actions"}) == "actions" and MR.where({"merge_where": "x"}) == "pc"
 
+# #746 (review of PR #1696): the level is the runner's tester.gate level = reviewer level raised to T3 by sync/speech code in the DIFF, lowered to T0 with no oren2/ file
+g3 = pj(level="T0", files=("oren2/x.js",))
+assert "tester" in rr(g3, T3DIFF) and "T3" in rr(g3, T3DIFF), "a T0 review of a PR that defines say() still needs the T3 tester"
+assert rr(pj(level="T0", files=("oren2/x.js",), test="TEST: PASS"), T3DIFF) == ""
+assert rr(g3, T0DIFF) == "" and rr(pj(level="T2", files=("oren2/x.js",)), TOOLDIFF) == "", "T0 stays T0; no game file in the diff = T0"
+assert "diff" in MR.review_refusal(g3, ""), "an unreadable diff is refused"
+assert tester.effective_level("TEST: T0", T3DIFF) == "T3" and tester.effective_level("TEST: T2", TOOLDIFF) == "T0" and tester.effective_level("TEST: T1", "") == "T1"
+
 # ---- merge.py --pr: every block -> no merge; all green -> merge with --match-head-commit ----
-calls, PR, ISSUE_L = [], {}, {}
+calls, PR, ISSUE_L, DIFF = [], {}, {}, [T0DIFF]
 def fake_gh(*a, **k):
     calls.append(a)
     if a[:2] == ("pr", "view"): return 0, json.dumps(PR)
+    if a[:2] == ("pr", "diff"): return (0, DIFF[0]) if DIFF[0] is not None else (1, "boom")
     if a[:2] == ("pr", "merge"): return 0, ""
     if a[:2] == ("pr", "list"): return 0, json.dumps([PR])
     if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": x} for x in ISSUE_L.get(int(a[2]), [])]})
@@ -61,8 +75,8 @@ R.MERGE_OK = lambda pr, head, issues: "closed"
 R.APPROVER_OK = lambda *a, **k: False
 MG.merge_where = lambda: "actions"
 merges = lambda: [a for a in calls if a[:2] == ("pr", "merge")]
-def go(p, **kw):
-    PR.clear(); PR.update(p); calls.clear(); return MG.main(["--pr", "7"])
+def go(p, diff=T0DIFF, argv=("--pr", "7")):
+    PR.clear(); PR.update(p); DIFF[0] = diff; calls.clear(); return MG.main(list(argv))
 
 assert go(pj()) == 0
 m = merges(); assert len(m) == 1 and m[0][m[0].index("--match-head-commit") + 1] == H and "--squash" in m[0] and "--auto" not in m[0], m
@@ -70,6 +84,9 @@ for bad in (pj(labels=("blocked",)), pj(labels=("no-automerge",)), pj(labels=("o
             pj(draft=True), pj(verdict=None), pj(checks=red), pj(checks=pend),
             pj(level="T1", files=("oren2/talents.js",)), pj(files=(".github/workflows/merge.yml",))):  # Tier R path with no label
     assert go(bad) == 1 and not merges(), bad
+assert go(pj(level="T0", files=("oren2/x.js",)), diff=T3DIFF) == 1 and not merges(), "T0 review + T3 diff + no TEST: PASS: the tester gate holds"
+assert go(pj(), diff=None) == 1 and not merges(), "unreadable diff: no merge"
+done = pj(); done["state"] = "MERGED"; assert go(done) == 0 and not merges(), "already merged (a second run): nothing to do, no error"
 R.GATE = lambda n: "closed"; assert go(pj()) == 1 and not merges(), "owner gate closed"
 R.GATE = lambda n: "error"; assert go(pj()) == 1 and not merges(), "owner gate unreadable"
 R.GATE = lambda n: "open"; assert go(pj()) == 0 and len(merges()) == 1
@@ -77,20 +94,25 @@ ISSUE_L[5] = ["no-automerge"]; assert go(pj()) == 1 and not merges(), "the issue
 R.MERGE_OK = lambda pr, head, issues: "open"; assert go(pj(labels=("no-automerge",))) == 0 and len(merges()) == 1, "Tier R with the owner's merge-OK for this head"
 R.MERGE_OK = lambda pr, head, issues: "closed"
 # the guard reads the head it merges: a head that moved after the checks is not merged with the old sha
-heads = iter([pj(head=H), pj(head=H)])
-# a merge refused by GitHub (head moved / conflict) -> exit 1, says why
-def refusing(*a, **k):
-    calls.append(a)
-    if a[:2] == ("pr", "view"): return 0, json.dumps(PR)
-    if a[:2] == ("pr", "merge"): return 1, "Head branch was modified"
-    return 0, ""
-R.gh = refusing; assert go(pj()) == 3; R.gh = fake_gh   # the merge itself failed: exit 3
+# a merge refused by GitHub: a head that moved / a conflict / already merged is a normal race (exit 1, not ready); anything else is exit 3
+def refusing(text):
+    def f(*a, **k):
+        calls.append(a)
+        if a[:2] == ("pr", "view"): return 0, json.dumps(PR)
+        if a[:2] == ("pr", "diff"): return 0, T0DIFF
+        if a[:2] == ("pr", "merge"): return 1, text
+        return 0, ""
+    return f
+for text, want in (("Head branch was modified. Review and try the merge again.", 1), ("Pull request is not mergeable: the merge commit cannot be cleanly created", 1),
+                   ("Pull request was already merged", 1), ("HTTP 500 boom", 3)):
+    R.gh = refusing(text); assert go(pj()) == want, (text, want)
+R.gh = fake_gh   # the merge itself failed: exit 3
 
 # ---- merge_where = "pc" keeps today's runner merge: the workflow merges nothing ----
 MG.merge_where = lambda: "pc"
 assert go(pj()) == 0 and not merges() and not [a for a in calls if a[0] == "pr" and a[1] != "view"], "pc: nothing is merged, no gh write"
 # unknown flags and missing numbers: exit 2, nothing runs
-for argv in (["--pr"], ["--pr", "x"], ["--pr", "7", "--force"], ["--bogus"], [], ["7", "8"]):
+for argv in (["--pr"], ["--pr", "x"], ["--pr", "7", "--force"], ["--bogus"], [], ["7", "8"], ["--all", "7"]):
     calls.clear(); assert MG.main(argv) == 2 and not calls, argv
 # the old way (orchestrator `merge.py N`, auto-merge armed) is unchanged whatever merge_where says
 MG.merge_where = lambda: "actions"; PR.clear(); PR.update(pj()); calls.clear()
@@ -101,16 +123,26 @@ MG.merge_where = lambda: "actions"; PR.clear(); PR.update(pj()); calls.clear()
 assert MG.main(["--issue", "5"]) == 0 and len(merges()) == 1
 calls.clear(); PR["body"] = "Fixes #9"; assert MG.main(["--issue", "5"]) == 0 and not merges(), "a PR of another issue is left alone"
 
+# ---- --all (the schedule backstop): every open, non-draft PR is tried; pc mode: nothing ----
+def two(*a, **k):
+    if a[:2] == ("pr", "list"): calls.append(a); return 0, json.dumps([{"number": 7, "isDraft": False}, {"number": 8, "isDraft": True}, {"number": 9, "isDraft": False}])
+    return fake_gh(*a, **k)
+R.gh = two; MG.merge_where = lambda: "actions"; PR.clear(); PR.update(pj()); DIFF[0] = T0DIFF; calls.clear()
+assert MG.main(["--all"]) == 0 and len(merges()) == 2, "7 and 9 tried (the draft 8 is not)"
+MG.merge_where = lambda: "pc"; calls.clear(); assert MG.main(["--all"]) == 0 and not calls
+R.gh = fake_gh; MG.merge_where = lambda: "actions"
+
 # ---- runner side: merge_where = actions -> the runner arms nothing and waits for the workflow's merge; mergegap does nothing ----
-assert R.merge_grace("pc", 3600, 30) == 4 and R.merge_grace("actions", 3600, 30) == 121
+assert R.merge_grace(False, 3600, 30) == 4 and R.merge_grace(True, 3600, 30) == 121
 st = iter(["open", "open", "merged"])
 assert R.ci_merge(lambda: [{"name": "tests", "bucket": "pass"}], None, lambda: False, lambda s: None, mark=lambda: "auto", state=lambda: next(st),
-                  grace=R.merge_grace("actions", 3600, 30)) == ("merged",), "the runner waits while the workflow merges"
+                  grace=R.merge_grace(True, 3600, 30)) == ("merged",), "the runner waits while the workflow merges"
 assert mergegap.tick(fake_gh, lambda pr: 1 / 0, lambda *a: 1 / 0, os.path.join(os.environ["RUNNER_RUNS"], "mg.json"), where="actions") == []
 
 # ---- the workflow file: right triggers, the App token, main's code only, the same script ----
 from pathlib import Path
 wf = (Path(__file__).resolve().parents[2] / ".github/workflows/merge.yml").read_text(encoding="utf-8")
+assert "schedule:" in wf and "--all" in wf, "a backstop trigger: a check that finishes after `tests` (kidname, preview, game-only) or a gate that opens later re-runs the sweep"
 for need in ("workflow_run:", "workflows: [tests]", "issue_comment:", "actions/create-github-app-token@v1.11.0", "MERGE_APP_ID", "MERGE_APP_KEY",
              "tools/runner/merge.py", "default_branch", "merge_where", "OREN_NO_APP_MINT"):
     assert need in wf, need

@@ -249,5 +249,5 @@
   "check": "main-has:CLAUDE.md=approver.py",
   "kind": "step"
  },
-  {"slug": "merge-app-secrets", "project": "infra", "issue": 862, "title_he": "להפעיל מיזוג אוטומטי ב-GitHub Actions (סודות האפליקציה)", "steps_he": ["GitHub ← Settings ← Secrets and variables ← Actions", "להוסיף MERGE_APP_ID (מספר האפליקציה של הבוט)", "להוסיף MERGE_APP_KEY (המפתח הפרטי .pem של הבוט)"], "check": "secret:MERGE_APP_KEY", "kind": "step"}
+  {"slug": "merge-app-secrets", "project": "infra", "issue": 862, "title_he": "להפעיל מיזוג אוטומטי ב-GitHub Actions (סודות האפליקציה)", "steps_he": ["להריץ במחשב: python3 tools/owner_scripts/862_merge_secrets.py", "הסקריפט שם את MERGE_APP_ID ו-MERGE_APP_KEY בסודות של הריפו (לא מדפיס אותם)"], "check": "secret:MERGE_APP_KEY", "kind": "step"}
 ]

@@ -12,15 +12,18 @@ on:
     types: [completed]
   issue_comment:
     types: [created]
+  schedule:
+    - cron: '7,22,37,52 * * * *'   # backstop (review of PR #1696): a check that finishes after `tests` (kidname, preview, game-only), a gate that opens later or a missed event: every open PR is tried again (merge.py --all)
 permissions:
   contents: read
 concurrency:
-  group: merge-${{ github.event.workflow_run.pull_requests[0].number || github.event.issue.number || github.run_id }}
+  group: merge-${{ github.event.workflow_run.pull_requests[0].number || github.event.issue.number || 'sweep' }}
   cancel-in-progress: false      # a queued run still sees the newest state; never cancel a run that is merging
 jobs:
   merge:
     if: >-
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request')
+      github.event_name == 'schedule'
+      || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request')
       || (github.event_name == 'issue_comment'
           && (github.event.comment.user.type == 'Bot' || github.event.comment.author_association == 'OWNER')
           && (contains(github.event.comment.body, 'VERDICT:') || contains(github.event.comment.body, 'TEST: PASS') || contains(github.event.comment.body, 'owner-answer:')))
@@ -56,7 +59,8 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           ISSUE_IS_PR: ${{ github.event.issue.pull_request != null }}
         run: |
-          if [ "$EVENT" = workflow_run ]; then
+          if [ "$EVENT" = schedule ]; then args="--all"
+          elif [ "$EVENT" = workflow_run ]; then
             args=$(python3 -c "import json,os;print(' '.join('--pr %d' % n for n in json.loads(os.environ['WR_PRS'])))")
           elif [ "$ISSUE_IS_PR" = true ]; then args="--pr $ISSUE_NUMBER"
           else args="--issue $ISSUE_NUMBER"; fi
@@ -64,9 +68,10 @@ jobs:
           fail=0
           set -- $args
           while [ $# -gt 0 ]; do
-            rc=0; python3 tools/runner/merge.py "$1" "$2" || rc=$?
-            if [ "$rc" = 1 ]; then echo "::notice::not merged yet ($1 $2): see the REFUSED line above"
-            elif [ "$rc" != 0 ]; then echo "::error::merge.py $1 $2 failed (exit $rc)"; fail=1; fi
-            shift 2
+            n=2; [ "$1" = --all ] && n=1
+            rc=0; python3 tools/runner/merge.py "${@:1:$n}" || rc=$?
+            if [ "$rc" = 1 ]; then echo "::notice::not merged yet (${*:1:$n}): see the REFUSED line above"
+            elif [ "$rc" != 0 ]; then echo "::error::merge.py ${*:1:$n} failed (exit $rc)"; fail=1; fi
+            shift $n
           done
           exit $fail
