@@ -288,9 +288,9 @@ const { chromium } = require('playwright');
   // a building with one activity opens it straight away
   r = await p.evaluate(() => { const T = window.TAL, O = window.OREN; O.save.set.all = 0; O.save.en2 = {}; const b = T.BUILD.find(x => x.id === 'eng'); const n = b.acts.filter(a => (!a.avail || a.avail())).length; T.openBuilding(b); return { n, menu: !!document.querySelector('#sTal .acts') }; });
   ok('#8 one-activity building: no menu, the activity opens', r.n === 1 && !r.menu, JSON.stringify(r));
-  // "one more" on a resting door is a real button with an icon
-  r = await p.evaluate(() => { window.HEALTH.showRest('read', document.body); const o = document.querySelector('.hlock .hone'); const out = o ? { t: o.textContent, h: o.getBoundingClientRect().height, u: getComputedStyle(o).textDecorationLine } : null; document.querySelectorAll('.hlock').forEach(e => e.remove()); return out; });
-  ok('#8 rest: "one more" is an icon button, not an underlined link', r && /⏭️/.test(r.t) && r.h >= 43.5 && r.u !== 'underline', JSON.stringify(r));
+  // the topic suggestion's "continue playing" is a real button
+  r = await p.evaluate(() => { window.HEALTH.day().sug = {}; window.HEALTH.showTopic('read'); const o = document.querySelector('.hlock .hcont'); const cs = o && getComputedStyle(o), chip = document.querySelector('.hlock .hcards .dcard'); const out = o ? { t: o.textContent, h: o.getBoundingClientRect().height, w: o.getBoundingClientRect().width, u: cs.textDecorationLine, bg: cs.backgroundColor, fs: parseFloat(cs.fontSize), ok: getComputedStyle(document.documentElement).getPropertyValue('--ok').trim() } : null; document.querySelectorAll('.hlock').forEach(e => e.remove()); return out; });
+  ok('#8 #1725 topic suggestion: "continue playing" is a BIG green main button (>= 60 px tall, >= 24 px text, not the white chip), not a link', r && /לְהַמְשִׁיךְ לְשַׂחֵק/.test(r.t) && r.h >= 60 && r.fs >= 24 && r.w >= 200 && r.bg !== 'rgb(255, 255, 255)' && r.u !== 'underline', JSON.stringify(r));
   /* ---------- #426 rewards: only stars + gems (gems build the kingdom); badges, hats and records are gone ---------- */
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; const O = window.OREN; O.save.story.intro = 1; O.kingdom(); }); await L.sleep(200);
   r = await p.evaluate(() => ({ btn: [...document.querySelectorAll('.kmine .tool')].map(x => x.textContent), wall: typeof window.TAL.badges }));
