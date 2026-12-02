@@ -667,7 +667,7 @@ def idle_alarms(issues, prs, now, free_since, max_parallel, finish=(0, 0)):
         if m >= PR_QUIET_MIN: out.append((f"pr{p['number']}", f"PR #{p['number']} has not moved for {int(m)} min ({p.get('title', '')[:50]})"))
     for i in issues:
         h = _age_min(i.get("updatedAt"), now) / 60
-        if "blocked" in i["labels"] and h >= BLOCKED_HOURS:
+        if "blocked" in i["labels"] and "later" not in i["labels"] and h >= BLOCKED_HOURS:   # #1410: parked on purpose
             out.append((f"bl{i['number']}", f"#{i['number']} blocked for {h:.1f} h" + (" (waits for the owner)" if "ready-for-human" in i["labels"] else "")))
     return out
 
