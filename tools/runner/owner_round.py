@@ -1,0 +1,47 @@
+"""#1079 owner round: what only the owner can judge (voice, story/text, screen design, the weekly report) is ONE round in the console, one item at a time,
+each with a recommendation first, under a weekly time cap (config.toml owner_round_week_min, minutes). Oldest first; the first item that does not fit
+stops the round and it and the rest wait for next week. Pure planning: it reads/writes only the minutes counter (RUNS/owner_round.json), never an answer.
+Item = {key, kind, text_he, options, recommended, minutes, asked_at}. Kinds are listed in KINDS; everything else (money, secrets...) has its own path."""
+import json, sys
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
+import console_mirror as CM
+
+KINDS = ("voice", "story", "screen", "weekly-report")
+STATE = CM.R.RUNS / "owner_round.json"
+DEFAULT_CAP = 30
+
+def week_of(now):
+    import israel_time
+    return israel_time.now_il(now).strftime("%G-%V")      # #1092: no tz database needed
+
+def _st():
+    try: return json.loads(STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+
+def spent(now):
+    """Minutes the owner already spent in rounds this (Israel ISO) week."""
+    s = _st(); return s.get("min", 0) if s.get("week") == week_of(now) else 0
+
+def record(minutes, now):
+    s = _st(); w = week_of(now); s = {"week": w, "min": (s.get("min", 0) if s.get("week") == w else 0) + minutes}
+    STATE.parent.mkdir(parents=True, exist_ok=True); STATE.write_text(json.dumps(s), encoding="utf-8")
+
+def plan(items, spent_min, cfg=None):
+    """-> {round, waiting, no_recommendation, minutes, cap}. round = items that fit in the cap left, oldest first, recommended option first."""
+    cfg = CM.R.CFG if cfg is None else cfg
+    cap = cfg.get("owner_round_week_min", DEFAULT_CAP)
+    mine = sorted((i for i in items if i.get("kind") in KINDS), key=lambda i: i.get("asked_at") or 0)
+    no_rec = [i for i in mine if not i.get("recommended")]
+    ok = [i for i in mine if i.get("recommended")]
+    room, rnd, wait = max(0, cap - spent_min), [], []
+    for i in ok:
+        m = i.get("minutes") or 0
+        if not wait and m <= room - sum(x["minutes"] for x in rnd): rnd.append(dict(i, options=[i["recommended"]] + [o for o in i.get("options", []) if o != i["recommended"]]))
+        else: wait.append(i)
+    return {"round": rnd, "waiting": wait, "no_recommendation": no_rec, "minutes": sum(x["minutes"] for x in rnd), "cap": cap}
+
+def next_item(p):
+    """One item at a time: the first of the round, or None."""
+    return p["round"][0] if p.get("round") else None
