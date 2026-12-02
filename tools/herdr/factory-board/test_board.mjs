@@ -573,9 +573,12 @@ t('1464: API credit fold shows lane state, estimates, grants in Israel time, nex
 const glanceText = l => l.glance.map(r => r.map(x => x.text).join(' | '))
 t('1772: glance shows lanes busy/allowed, PRs open/merged today, week % and reset, freeze, credit lane, open questions', () => {
   const b = { ...full, plan: { allowed: 3, busy: 2, stop: false, reason: '', projected: null }, frozen: false, credit: { lane: 'on', why: '', reviews: 0, spent: 0, grants: [] } }
-  assert.deepEqual(glanceText(L(b)), ['Lanes 2/3 busy | PRs 9 open / 9 merged today', 'Week 34% of limit, resets Mon 09:30', 'Freeze off | Credit lane on | 1 open question'])
+  assert.deepEqual(glanceText(L(b)), ['Lanes 2/3 busy | PRs 9 open / 9 merged today', 'Week 34% of limit, resets Mon 09:30', 'Freeze off | Credit lane on, spent 0.00 USD, left unknown | 1 open question'])
+  const bal = glanceText(L({ ...b, credit: { ...b.credit, spent: 11.25, balance: 28.75 } }))[2]
+  assert.equal(bal, 'Freeze off | Credit lane on, spent 11.25 USD, left about 28.75 USD | 1 open question')
+  assert.equal(glanceText(L({ ...b, credit: { ...b.credit, spent: 11.25, balance: null } }))[2], 'Freeze off | Credit lane on, spent 11.25 USD, left unknown | 1 open question')
   const bad = glanceText(L({ ...b, frozen: true, owner_q: 0, credit: { ...b.credit, lane: 'off' } }))[2]
-  assert.equal(bad, 'Freeze ON | Credit lane off | 0 open questions')
+  assert.equal(bad, 'Freeze ON | Credit lane off, spent 0.00 USD, left unknown | 0 open questions')
   assert.equal(L({ ...b, frozen: true }).glance[2][0].tone, 'need')
 })
 t('1772: glance says unknown in words, never a bare ? or a made-up number', () => {

@@ -271,7 +271,7 @@ function glanceOf(b) {
   const prs = Array.isArray(b.prs) ? (merged != null ? seg(`PRs ${b.prs.length} open / ${merged} merged today`) : unk(`PRs ${b.prs.length} open / merged today unknown`)) : unk('PRs no data')
   const week = u && isN(u.week) ? seg(`Week ${u.week}% of limit${u.week_reset ? `, resets ${u.week_reset}` : ''}`) : unk('Week no data')
   const freeze = typeof b.frozen === 'boolean' ? seg(b.frozen ? 'Freeze ON' : 'Freeze off', b.frozen ? 'need' : 'plain') : unk('Freeze unknown')
-  const cl = C && typeof C.lane === 'string' ? seg(`Credit lane ${C.lane === 'on' ? 'on' : C.lane === 'off' ? 'off' : C.lane}`, C.lane === 'on' ? 'done' : 'plain') : unk('Credit lane unknown')
+  const cl = C && typeof C.lane === 'string' ? seg(`Credit lane ${C.lane}${isN(C.spent) ? `, spent ${C.spent.toFixed(2)} USD, left ${isN(C.balance) ? `about ${C.balance.toFixed(2)} USD` : 'unknown'}` : ''}`, C.lane === 'on' ? 'done' : 'plain') : unk('Credit lane unknown')
   const qs = isN(q) ? seg(pl(q, 'open question'), q > 0 ? 'need' : 'plain') : unk('questions unknown')
   return [[lanes, prs], [week], [freeze, cl, qs]]
 }
