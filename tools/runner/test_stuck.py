@@ -27,8 +27,10 @@ issues = [batch,
           I(16, ["later"]),                        # later, nobody asked -> leftover
           I(17, []),                               # no label, fresh -> leftover, not yet stuck
           I(18, ["P2"]),                           # its batch is closed -> leftover
+          I(19, ["ai-observer"]),                  # #1287: the standing observer feed issue, never worked: never a leftover
           I(301, ["P2"], title="Batch: old (#18)", st="CLOSED")]
 issues[9]["updatedAt"] = iso(8); issues[8]["updatedAt"] = iso(1)
+issues[10]["updatedAt"] = iso(99)                     # #19: very old, still not stuck
 prs = [{"number": 400, "headRefName": "lane/13", "title": "x", "body": ""}]
 qs = {14}
 by = {i["number"]: i for i in issues}
@@ -39,6 +41,7 @@ assert S.live(by[12], issues, prs, qs, bm, now) == "running"
 assert S.live(by[13], issues, prs, qs, bm, now) == "PR #400"
 assert "owner question" in S.live(by[14], issues, prs, qs, bm, now)
 for n in (15, 16, 17, 18): assert S.live(by[n], issues, prs, qs, bm, now) is None, n
+assert S.live(by[19], issues, prs, qs, bm, now) == "standing feed", "#1287: an open ai-observer issue is never 'not triaged'"
 assert [i["number"] for i in S.leftovers(issues, prs, qs, now)] == [15, 16, 17, 18]
 
 st = S.stuck(issues, prs, qs, now)                       # > 6 h without a live state; #17 is only 1 h old
@@ -82,7 +85,9 @@ owned = []
 mem = {}
 S.tick(gh=gh, tell=told.append, log=lambda *_: None, now=now, questions=lambda: qlist, st=mem,
        mark=lambda k, t: marked.append(k) or True, push=lambda q, t: False, owner=lambda t, silent=False: owned.append((t, silent)) or 1)
-assert any(t.startswith("STUCK ISSUES (watchdog, #280)") and "#15" in t and "PushNotification" in t for t in told), told
+assert any(t.startswith("STUCK ISSUES (watchdog, #280)") and "#15" in t for t in told), told
+assert not any("STUCK ISSUES" in t and "push" in t.lower() for t in told), \
+    "#1287: the stuck note goes to the orchestrator alone: no owner push (owner rule: the orchestrator handles watchdog findings)"
 assert marked == ["c" * 12], marked
 assert any(c[:3] == ("issue", "comment", "20") and "red" in c[-1] for c in calls), calls
 assert not any("REMINDER" in t for t in told), told                # #1587: never to the orchestrator (it has no push tool) ...

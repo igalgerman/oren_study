@@ -15,7 +15,7 @@ Every minute it checks, deterministically:
   5d. #282 parked.py, once an hour: closed batch -> its open members get ready-for-agent back; a polish list at 8 notes or 24 h -> ready-for-agent P3;
       later (not manual) 2 h+ with no owner question, run, PR or future date -> 'parked without owner question: #n' to the orchestrator; night report at retro_hour
   5d. #280 stuck.py, every 10 min: an open issue with no live state (ready-for-agent, run, PR, open batch, owner question) for 6 h
-      -> ONE 'STUCK ISSUES' note to the orchestrator (it pushes the owner); an owner question 4 h old -> one more push,
+      -> ONE 'STUCK ISSUES' note to the orchestrator (#1287: no owner push); an owner question 4 h old -> one more push,
       24 h old -> its recommended option when it says 'skip is safe', else 'waiting for owner Nh' on the dashboard
   5e. #241 due.py, every 10 min: an open issue's 'Due: YYYY-MM-DD HH:MM' passed -> one 'Due reached' comment, the orchestrator told,
       label owner -> an owner question (popup)
