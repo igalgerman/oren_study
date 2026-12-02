@@ -57,6 +57,17 @@ with tempfile.TemporaryDirectory() as d:
     assert not f.is_frozen(Path(d)); (Path(d) / "frozen").write_text("x")
     assert f.is_frozen(Path(d)); f.unfreeze(Path(d)); assert not f.is_frozen(Path(d))
 
+# #1288: frozen seconds inside a window (finished spans + the current freeze); timers leave them out
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d); assert f.frozen_seconds(d, 0, 10**10) == 0
+    fl = d / "frozen"; fl.write_text("x"); os.utime(fl, (1000, 1000))
+    assert f.frozen_seconds(d, 900, 1500) == 500 and f.frozen_seconds(d, 0, 500) == 0, "the current freeze counts up to the end of the window"
+    f.unfreeze(d)                                                    # records the span (flag time .. now)
+    sp = json.loads((d / f.SPANS).read_text())
+    assert len(sp) == 1 and sp[0][0] == 1000 and sp[0][1] > 1000
+    sp[0][1] = 4000; (d / f.SPANS).write_text(json.dumps(sp))
+    assert f.frozen_seconds(d, 0, 10**6) == 3000 and f.frozen_seconds(d, 2000, 3000) == 1000 and f.frozen_seconds(d, 5000, 6000) == 0
+
 # #1269: while frozen a usage sample is added every 10 minutes; the config switch turns it off
 with tempfile.TemporaryDirectory() as d:
     d = Path(d); (d / "usage.json").write_text(json.dumps({"five_h_pct": 40, "five_h_reset": 9, "week_pct": 30}))

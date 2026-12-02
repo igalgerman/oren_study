@@ -89,7 +89,9 @@ def read_plan():
 
 def apply(root=ROOT, data_dir=None):
     root = Path(root)
-    if not GATE(): print("waiting for owner: the owner_q gate is CLOSED, nothing changed"); return 3
+    try: gate_open = GATE()
+    except owner_q.GateUnreadable as e: print(f"{e}, nothing changed"); return 4     # #1679: unreadable is not CLOSED
+    if not gate_open: print("waiting for owner: the owner_q gate is CLOSED, nothing changed"); return 3
     try: items = read_plan()
     except OSError: print("no plan: run --dry-run first"); return 2
     data_dir = Path(data_dir or scrub.HOME / "family-vault")

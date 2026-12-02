@@ -1,6 +1,6 @@
 """#280 no issue sits stuck. Every open issue needs a live state: ready-for-agent, running, an open PR, a member of an open
 batch, an open owner question (#193), or one of the other reasons of parked.reason (#282). The watchdog checks every 10 min:
-- no live state for STUCK_H+ (since its last update) -> ONE 'STUCK ISSUES' note to the orchestrator (it pushes the owner's phone),
+- no live state for STUCK_H+ (since its last update) -> ONE 'STUCK ISSUES' note to the orchestrator (#1287: no owner push; the orchestrator handles it),
   with the missing label; again only after the issue was live in between.
 - an owner question unanswered REPUSH_H -> pushed again once (its question window sends one more push; else the orchestrator);
   at AUTO_H: the recommended option is applied when the question says 'skip is safe', else it is listed as 'waiting for owner Nh'.
@@ -36,6 +36,11 @@ def stuck(issues, prs, qs, now, hours=STUCK_H):
         h = int((now - (PK.epoch(i.get("updatedAt")) or now)) // 3600)
         if h >= hours: out.append((i["number"], h, missing(i)))
     return out
+
+def alarm_text(rows):
+    """The STUCK note for the orchestrator, rows = [(n, h, missing)] (the PC and cloud-watch say the same)."""
+    return ("STUCK ISSUES (watchdog, #280): " + " · ".join(f"#{n} ({h} h, missing: {m})" for n, h, m in rows) + ". Give each a live "
+            "state (label, owner question, batch). Owner rule (#906): you handle watchdog findings yourself.")
 
 def new_alarms(rows, mem):
     """One alarm per issue: -> [(n, text)] for issues not alarmed yet; issues no longer stuck are forgotten (mem['alarmed'])."""
@@ -94,8 +99,11 @@ def _save(d):
     R.RUNS.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
 
-def tick(gh=None, tell=print, log=print, now=None, questions=open_qs, st=None, mark=mark, push=push, owner=None):
-    """Watchdog, every EVERY_S: STUCK alarm (once per issue), owner question re-push and 24 h rule. Any gh error: nothing is done."""
+def tick(gh=None, tell=print, log=print, now=None, questions=open_qs, st=None, mark=mark, push=push, owner=None, alarm=True, claim=None):
+    """Watchdog, every EVERY_S: STUCK alarm (once per issue), owner question re-push and 24 h rule. Any gh error: nothing is done.
+    #860: alarm=False = cloud-watch raises the STUCK alarm now: the memory ('alarmed') is still kept, only the note is not sent, so
+    a later cloud gap does not alarm the same issues again. claim(n, h, missing) (cloudwatch.claim_stuck, cloud_watch on): the
+    GitHub marker of the stuck episode; False = cloud-watch already alarmed it."""
     gh, now = gh or R.gh, now or time.time()
     if owner is None: import owner_push; owner = owner_push.send
     st = _st if st is None else st
@@ -107,10 +115,11 @@ def tick(gh=None, tell=print, log=print, now=None, questions=open_qs, st=None, m
     issues, prs = got
     qnums = {int(r[1:]) for r in (PK.owner_q_ref(q) for q in ql) if r}
     rows = stuck(issues, prs, qnums, now)
-    al = new_alarms(rows, st)
+    al = new_alarms(rows, st)                              # always: the memory stays current while cloud-watch alarms (#860)
+    by = {n: (n, h, m) for n, h, m in rows}
+    al = [] if not alarm else [a for a in al if claim is None or claim(*by[a[0]])]
     if al:
-        tell("STUCK ISSUES (watchdog, #280): " + " · ".join(t for _, t in al) + ". Give each a live state (label, owner question, "
-             "batch) and send ONE PushNotification to the owner with this line.")
+        tell(alarm_text([by[n] for n, _ in al]))
         log("stuck: " + " · ".join(t for _, t in al))
     for kind, q, opt in question_actions(ql, now, st):
         ref = q.get("window") or q.get("source") or q["key"]

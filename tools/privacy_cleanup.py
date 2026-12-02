@@ -153,7 +153,9 @@ def _do(x, cur):
     return 1, "unknown action " + a
 
 def apply(recreate=(), skip_deletes=False):
-    if not GATE(): print("waiting for owner: the owner_q gate is CLOSED, nothing changed"); return 3
+    try: gate_open = GATE()
+    except owner_q.GateUnreadable as e: print(f"{e}, nothing changed"); return 4     # #1679: unreadable is not CLOSED
+    if not gate_open: print("waiting for owner: the owner_q gate is CLOSED, nothing changed"); return 3
     try: items = json.loads(plan_json_path().read_text(encoding="utf-8"))
     except (OSError, ValueError): print("no plan: run --dry-run first"); return 2
     res, tally = [], {"done": 0, "already clean": 0, "changed since the plan": 0, "manual": 0, "held": 0, "failed": 0}

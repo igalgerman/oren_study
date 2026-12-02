@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane   # credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import merge_rules, mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane   # credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
@@ -401,6 +401,11 @@ def ci_verdict(checks):
 
 def failed_checks(checks):
     return [c.get("name", "?") for c in checks or [] if c.get("bucket") in ("fail", "cancel")]
+
+def merge_grace(by_workflow, timeout_s, poll_s):
+    """Pure (#862): the polls ci_merge waits for GitHub's / the workflow's own merge before the runner merges directly. Runner merge: 4 (as before);
+    by_workflow (merge_where = actions): the merge workflow merges and the runner never does, so it waits for the whole CI timeout."""
+    return int(timeout_s // poll_s) + 1 if by_workflow else 4
 
 def ci_merge(get_checks, rerun, merge, sleep, timeout_s=3600, poll_s=30, max_reruns=1, stamp=None, max_stale=10, ended=None, mark=None, state=None, grace=4, pending_poll_s=None):
     """Pure decision loop (#74): wait for the PR checks, then merge. Red -> rerun the failed jobs once (flaky), still red -> send back to the worker.
@@ -2978,16 +2983,52 @@ def fresh_tester():
     """#618 (#364): tester.py as it is on disk now."""
     return fresh(tester, log_line)
 
-def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400, poll_s=60, ended=None):
+def _tester_file(n): return RUNS / str(n) / "tester_wait"
+
+def tester_hooks(n, pr):
+    """#1396: what a waiting tester needs from the runner: the issue comment, its signs of life (the issue's and the PR's comment counts: the tester
+    posts a STATUS line on the PR), the silence after which it is dead and the one nudge before that (same numbers as the cloud worker, #1057)."""
+    return {"comment": lambda b: gh("issue", "comment", str(n), "--body", b), "life": lambda: tester_life(n, pr), "dead_s": silent_dead_s(),
+            "nudge": send_nudge, "nudge_s": NUDGE_MINUTES * 60 if NUDGE_MINUTES > 0 else None}
+
+def tester_life(n, pr):
+    """#1396: signature of the tester's signs of life: comment counts of the issue and the PR. Raises when GitHub cannot be read (no news, never death)."""
+    sig = []
+    for kind, num in (("issue", n), ("pr", pr)):
+        rc, out = gh(kind, "view", str(num), "--json", "comments")
+        if rc != 0: raise OSError(f"gh {kind} view: {(out or '')[:100]}")
+        sig.append(len(json.loads(out).get("comments", [])))
+    return json.dumps(sig)
+
+def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400, poll_s=60, ended=None, comment=None, life=None, dead_s=None, nudge=None, nudge_s=None):
     """#618: the Tester as a cloud session `test-<n>` (Sonnet; Opus for T3) on the PR's preview; its result is a
-    `TEST: PASS|FAIL` PR comment (get_status = tester.status of this round). -> (comment, TEST line); '' line = none."""
-    s = start(n, tester.prompt(n, pr, level, tester.preview_url(pr)), CFG.get("main_checkout", "."),
-              name=tester.session_name(n), model=tester.model_for(level))
-    if not s.get("ok"): return f"tester start failed: {s.get('error', '?')}", ""
-    st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended)
-    if st["state"] == "ended": raise Ended("cloud test")
-    if st["state"] == "timeout": return f"tester posted no TEST line in {timeout_s // 60} min ({s.get('url', '')})", ""
-    return st.get("body") or st["line"], st["line"]
+    `TEST: PASS|FAIL` PR comment (get_status = tester.status of this round). -> (comment, TEST line); '' line = none.
+    #1396: a start is logged (run.log) and commented on the issue with the session link; the wait leaves `.runs/<n>/tester_wait` (the no-progress alarm names
+    the run); a session that shows no sign of life (life() unchanged for dead_s, one nudge before) is dead: ONE new tester, the second dead = no TEST line."""
+    urls = []
+    for attempt in (1, 2):
+        s = start(n, tester.prompt(n, pr, level, tester.preview_url(pr)), CFG.get("main_checkout", "."),
+                  name=tester.session_name(n), model=tester.model_for(level))
+        if not s.get("ok"): return f"tester start failed: {s.get('error', '?')}", ""
+        urls.append(s.get("url", "") or "?")
+        log_line(f"{now()} #{n}: tester ({level}) started for PR #{pr}: {urls[-1]}")
+        if comment:
+            try: comment(f"Runner: tester started ({level}, PR #{pr}): {urls[-1]}")
+            except Exception as e: log_line(f"{now()} #{n}: tester start comment failed: {e!r}")
+        try: _tester_file(n).parent.mkdir(parents=True, exist_ok=True); _tester_file(n).write_text(str(os.getpid()))
+        except OSError: pass
+        try: st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s, (lambda: nudge(s.get("session"))) if nudge and s.get("session") else None, nudge_s)
+        finally: _tester_file(n).unlink(missing_ok=True)
+        if st["state"] == "ended": raise Ended("cloud test")
+        if st["state"] == "timeout": return f"tester posted no TEST line in {timeout_s // 60} min ({urls[-1]})", ""
+        if st["state"] == "dead":
+            log_line(f"{now()} #{n}: tester {urls[-1]} showed no sign of life for {st['minutes']} min")
+            if attempt == 2: return f"tester session dead twice, no TEST line ({', '.join(urls)})", ""
+            if comment:
+                try: comment(f"Runner: the tester session {urls[-1]} showed no sign of life for {st['minutes']} min; starting a new tester (once).")
+                except Exception as e: log_line(f"{now()} #{n}: tester dead comment failed: {e!r}")
+            continue
+        return st.get("body") or st["line"], st["line"]
 
 def remote_fix_prompt(n, review_text, br=None):
     br = br or f"lane/{n}"
@@ -3374,14 +3415,17 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         w = merge_block(pr, log, sha=sha)
         if unreadable_gate(w): raise GateUnreadable(w)           # #908: no merge now, no BLOCKED; the issue is retried next pass
         return w
+    actions = merge_rules.where(CFG) == "actions" and cur_repo() == REPO   # #862: the merge workflow (INFRA repo only) merges with the App token; the runner only waits for it. A GAME PR keeps the runner merge
     def merge():                                                 # #185: no lock: GitHub merges atomically; the deploy keeps its own lock
         if refused(): return False
+        if actions: why["merge"] = "merge_where = actions: the merge workflow has not merged it"; return False
         rc_, o_ = gh("pr", "merge", str(pr), "--squash", "--match-head-commit", sha, log=log)
         if rc_ == 0 or state() == "merged": return True          # #302: GitHub's auto-merge may have merged it a moment earlier
         why["merge"] = " ".join(o_.split())[:160]
         return "moved" if head_modified(o_) else "conflict" if merge_conflict(o_) else False
     def mark():                                                  # #185: only reached after VERDICT PASS (process() calls us after the review loop)
         if refused(): return False
+        if actions: return "auto"                                # #862: no gh pr merge here; the workflow merges once review, tests and gates are in
         rc_, o_ = gh("pr", "merge", str(pr), "--auto", "--squash", "--match-head-commit", sha, log=log)
         if rc_ == 0: return "auto"
         if auto_refused_clean(o_):                               # already green and clean: GitHub refuses --auto -> merge directly
@@ -3399,7 +3443,9 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
                 return 8, f"HEAD MOVED after the review: {cur[:7]} has new commits since the reviewed {sha[:7]} that are not only merges of main; re-review"
             log_to(log, f"[runner] #344: head {sha[:7]} -> {cur[:7]} is only a merge of main: counts as reviewed, waiting for CI on it")
             sha = cur
-        res = ci_merge(get_checks, rerun, merge, time.sleep, int(CFG.get("ci_timeout_minutes", 60)) * 60, stamp=stamp, ended=over, mark=mark, state=state, pending_poll_s=60)
+        timeout_s = int(CFG.get("ci_timeout_minutes", 60)) * 60
+        res = ci_merge(get_checks, rerun, merge, time.sleep, timeout_s, stamp=stamp, ended=over, mark=mark, state=state, pending_poll_s=60,
+                       grace=merge_grace(actions, timeout_s, 30))
         if res[0] != "moved": break
     if res[0] == "ended": raise Ended("CI merge")
     if res[0] == "merged":
@@ -3709,7 +3755,7 @@ def process_locked(issue, where="local"):
             if tester.parse_result(hi.get("test", ""))[0] != "pass":   # #618: never merge a T1+ head without a TEST: PASS (auto-resume, #295)
                 since = utc()
                 go, level, ttext = fresh_tester().gate(hi.get("review") or red0 or "", lambda lv: remote_tester(
-                    n, pr, lv, rstart_test, lambda: fresh_tester().status(pr, since=since), poll_sleep, time.time, 5400, 60, ended=over),
+                    n, pr, lv, rstart_test, lambda: fresh_tester().status(pr, since=since), poll_sleep, time.time, 5400, 60, ended=over, **tester_hooks(n, pr)),
                     diff=pr_diff(pr))
                 if go == "blocked": raise Blocked(f"tester ({level}): {ttext[:300]}")
                 stat(n, lane, "test_pass" if go == "merge" and level != "T0" else "test_skip" if go == "merge" else "test_fail", level=level, tester_model=tester.model_for(level), **me)
@@ -3756,7 +3802,7 @@ def process_locked(issue, where="local"):
             if kind in ("pass", "notes", "purple"):  # #618: review -> test (T1+, cloud tester on the preview) -> merge
                 since = utc()
                 go, level, ttext = fresh_tester().gate(rv or verdict, lambda lv: remote_tester(
-                    n, pr, lv, rstart_test, lambda: fresh_tester().status(pr, since=since), poll_sleep, time.time, 5400, 60, ended=over),
+                    n, pr, lv, rstart_test, lambda: fresh_tester().status(pr, since=since), poll_sleep, time.time, 5400, 60, ended=over, **tester_hooks(n, pr)),
                     diff=pr_diff(pr))
                 if go == "merge":
                     stat(n, lane, "test_pass" if level != "T0" else "test_skip", level=level, tester_model=tester.model_for(level), **me); break

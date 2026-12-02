@@ -1,7 +1,7 @@
 """#891 No-progress alarm: the owner hears on his phone when work is ready but nothing has moved for `progress_alarm_min` (60) minutes.
 One number, time since the last real progress, read from the GitHub cache (.runs/gh_cache.json, no new gh calls). Progress = the newest of:
 a PR merged, a PR opened, a commit on a PR / lane branch, an issue closed, a RESULT or VERDICT comment, an issue moving to in-progress (stats 'start').
-decide() is ONE pure function (timestamps and counts -> send / remind / recovered / no) that the cloud job of #866 can reuse.
+decide() is ONE pure function (timestamps and counts -> send / remind / recovered / no) that the cloud job of #866 (cloud_idle.py) reuses with its own min_ and remind_h.
 cause() picks ONE probable cause by rules. State (.runs/progress_alarm.json) survives a restart; its 'text' is the NEEDS-ATTENTION line
 for the panel and dashboard. Never fixes anything. Quiet hours (config progress_quiet_hours = "23-7", default none) and 'nothing startable' are skipped."""
 import calendar, json, os, re, time, tomllib
@@ -44,7 +44,7 @@ def quiet_now(spec, hour):
     a, b = int(m[1]), int(m[2])
     return a <= hour < b if a < b else (hour >= a or hour < b)
 
-def decide(now, last, ready, st, min_=MIN, quiet=False):
+def decide(now, last, ready, st, min_=MIN, quiet=False, remind_h=REMIND_H):
     """Pure. now/last: epoch, ready: startable issues, st: {since, alarm_at, sent_at}. -> ('send'|'remind'|'recovered'|'no', new st).
     last = 0 (nothing seen) counts from st['since'] (first look), so a restart never alarms at once."""
     st = dict(st or {})
@@ -55,7 +55,7 @@ def decide(now, last, ready, st, min_=MIN, quiet=False):
             for k in ("alarm_at", "sent_at", "alarm_last"): st.pop(k, None)
             return "recovered", st
         if quiet or ready <= 0: return "no", st
-        if now - st.get("sent_at", 0) >= REMIND_H * 3600:
+        if now - st.get("sent_at", 0) >= remind_h * 3600:
             st["sent_at"] = now; return "remind", st
         return "no", st
     if quiet or ready <= 0 or quiet_for < min_ * 60: return "no", st
@@ -72,23 +72,33 @@ def cause(s):
     if s.get("main_red"): return "ci"
     if (s.get("lock_min") or 0) > 20: return "lock"
     if s.get("budget_pct") is not None and s["budget_pct"] < 20: return "github"
+    if s.get("tester_wait"): return "tester"     # #1396: a run waits for its tester (the preview is being played): named, not 'all lanes active'
     if s.get("all_busy"): return "lanes"
     return "unknown"
 
 CAUSES = {"watchdog": "המשגיח לא פועל", "quota": "מגבלת שימוש (עצירה)", "frozen": "המערכת מוקפאת",
           "control": "המתאם או המפקח תקועים", "ci": "הבדיקות על main אדומות", "lock": "נעילת המיזוג תפוסה",
           "github": "מכסת GitHub נמוכה", "lanes": "כל הנתיבים פעילים בלי שינוי", "unknown": "לא ידוע",
-          "hold": "המנהל מחזיק 0 נתיבים בכוונה"}
+          "hold": "המנהל מחזיק 0 נתיבים בכוונה", "tester": "ממתין לבודק"}
 
 def hold_text(h):
     """#1491: the known reason in plain words: the real rule name and when it is expected to end ('' resume = no known time)."""
     h = h or {}
     return f"{CAUSES['hold']} ({h.get('rule') or 'governor'})" + (f", חזרה צפויה עד {h['resume']}" if h.get("resume") else ", ממשיך כשהתקציב מאפשר")
 
-def message(kind, min_, ready, busy, why, hold=None):
+def waiting_testers(runs=None):
+    """#1396: the issue numbers whose run waits for its tester now: `.runs/<n>/tester_wait` holds a live pid (remote.waiting_core)."""
+    import remote
+    runs = Path(runs or RUNS)
+    try: nums = sorted(int(d.name) for d in runs.iterdir() if d.is_dir() and d.name.isdigit())
+    except OSError: return []
+    return [n for n in nums if remote.waiting_core(n, runs, "tester_wait")]
+
+def message(kind, min_, ready, busy, why, hold=None, tester=None):
     if kind == "recovered": return "חזר לעבוד"
     if why == "hold": return f"{'תזכורת: ' if kind == 'remind' else ''}אין התקדמות {int(min_)} דקות: {ready} משימות מוכנות, {busy} פעילות. סיבה: {hold_text(hold)}."
     pre = "תזכורת: " if kind == "remind" else ""
+    if why == "tester": return f"{pre}אין התקדמות {int(min_)} דקות: {ready} משימות מוכנות, {busy} פעילות. סיבה: {CAUSES['tester']}: " + ", ".join(f"#{n}" for n in tester or []) + "."
     return f"{pre}אין התקדמות {int(min_)} דקות: {ready} משימות מוכנות, {busy} פעילות. בדוק את המחשב. סיבה: {CAUSES[why]}."
 
 def line(st):
@@ -129,7 +139,7 @@ def tick(now, cache, events, ready, busy, signals, send_owner, send_hc, log=prin
     if act != "no":
         sig = signals() if act != "recovered" else {}
         why = cause(sig) if act != "recovered" else ""
-        msg = message(act, MIN, ready, busy, why, sig.get("gov_hold"))
+        msg = message(act, MIN, ready, busy, why, sig.get("gov_hold"), sig.get("tester_wait"))
         log(f"progress alarm {act}: {msg}")
         if act != "recovered": st["log"] = [x for x in st.get("log", []) if now - x < 7 * 86400] + [now]
         for f in (send_owner, send_hc):

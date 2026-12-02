@@ -1,7 +1,9 @@
 """#829: the repo interaction limit (collaborators only) ends after at most 6 months; the owner must renew it.
 Deterministic (no AI): for each public repo read `gh api repos/<repo>/interaction-limits` -> expires_at. One alarm (watchdog tell + owner push)
 14 days before the expiry, repeated once a day until renewed; a limit already gone (empty answer) is an immediate alarm.
-State: .runs/interaction_limit.json {sent: {repo: last alarm}}. Never renews anything itself."""
+#1388: each repo is read with the App first and, when the App is refused, with the owner login (the same read the owner can do); a repo that stays
+unreadable for 24 hours gives ONE alarm to the orchestrator (never the owner) naming the repo and the last error; a read that works clears it.
+State: .runs/interaction_limit.json {sent: {repo: last alarm}, unreadable: {repo: {since, err, alarmed}}}. Never renews anything or changes any permission itself."""
 import json, os, time, tomllib
 import repos
 from pathlib import Path
@@ -12,6 +14,8 @@ try: _C = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
 except Exception: _C = {}
 REPOS = list(_C.get("interaction_limit_repos", repos.both() + ([repos.DATA] if repos.DATA else [])))   # #792: INFRA, GAME and DATA from config
 WARN_DAYS, EVERY_H, STATE = 14, 24, "interaction_limit.json"
+UNREADABLE_H = 24      # #1388: unreadable this long = one alarm to the orchestrator
+LOGINS = ("app", "owner")
 
 def command(repo):
     return f"gh api -X PUT repos/{repo}/interaction-limits -f limit=collaborators_only -f expiry=six_months"
@@ -34,28 +38,50 @@ def alarm(repo, exp, now):
     date = time.strftime("%Y-%m-%d", time.gmtime(exp))
     return f"The interaction limit (collaborators only) of {repo} expires on {date}. {cmd}"
 
-def _fetch(repo):
-    import runner as R
-    rc, out = R.run(["gh", "api", f"repos/{repo}/interaction-limits"], timeout=60)
-    return out if rc == 0 else None
+def _fetch(repo, login="app"):
+    """#1388: -> (rc, output) of the read as `login`: 'app' = the bots' GitHub App token, 'owner' = the owner's login."""
+    import runner as R, ghauth
+    return R.run(["gh", "api", f"repos/{repo}/interaction-limits"], env={ghauth.OWNER: "1"} if login == "owner" else None, timeout=60)
+
+def read(repo, fetch):
+    """#1388: -> (expiry or None, error text): the first login that answers wins (the owner login is asked only when the App is refused)."""
+    err = "no answer"
+    for login in LOGINS:
+        rc, out = fetch(repo, login)
+        if rc == 0:
+            e = expiry(out)
+            if e is not None: return e, ""
+            err = f"{login}: unparsable answer"
+        else: err = f"{login}: {(out or '').strip().splitlines()[0][:120] if (out or '').strip() else 'rc ' + str(rc)}"
+    return None, err
 
 def tick(tell=print, log=print, now=None, send=None, fetch=None, repos=None):
     now = now or time.time()
     try: d = json.loads((RUNS / STATE).read_text(encoding="utf-8"))
     except Exception: d = {}
-    sent, texts = dict(d.get("sent", {})), []
+    sent, texts, orch = dict(d.get("sent", {})), [], []
+    unread = {r: dict(v) for r, v in (d.get("unreadable") or {}).items()}
+    keep = {}
     for repo in repos or REPOS:
-        ans = (fetch or _fetch)(repo)
-        e = expiry(ans) if ans is not None else None
-        if e is None: log(f"interaction limit of {repo} unreadable"); continue
+        e, err = read(repo, fetch or _fetch)
+        if e is None:
+            log(f"interaction limit of {repo} unreadable ({err})")
+            u = unread.get(repo) or {"since": now, "alarmed": False}
+            u["err"] = err
+            if not u.get("alarmed") and now - u["since"] >= UNREADABLE_H * 3600 - 300:
+                u["alarmed"] = True
+                orch.append(f"The interaction limit of {repo} has been unreadable for {UNREADABLE_H} hours (last error: {err}), so an expiring limit would go unnoticed. "
+                            f"Orchestrator: check the read `gh api repos/{repo}/interaction-limits` with the App and the owner login; if a permission is missing, it is ONE owner to-do item (#895).")
+            keep[repo] = u; continue
         text = alarm(repo, e, now)
         if not text: sent.pop(repo, None); continue            # fine or renewed: cleared
         if now - sent.get(repo, 0) < EVERY_H * 3600 - 300: continue
         sent[repo] = now; texts.append("ALARM (interaction limit): " + text)
     try:
         RUNS.mkdir(exist_ok=True)
-        (RUNS / STATE).write_text(json.dumps({"sent": sent, "at": now}), encoding="utf-8")
+        (RUNS / STATE).write_text(json.dumps({"sent": sent, "unreadable": keep, "at": now}), encoding="utf-8")
     except OSError as e: log(f"interaction limit state not saved: {e!r}")
+    for x in orch: tell("ALARM (interaction limit unreadable): " + x)      # #1388: the orchestrator only; an observer finding is no owner push
     for x in texts:
         tell(x)
         try: (send or __import__("owner_push").send)(x)

@@ -739,3 +739,31 @@ assert d1.open_keys() == [(MAIN, "curhead00002"), (MAIN, "gherr0000005")], d1.op
 marked.clear(); assert CM.tick(now=3100, answers=False) is False and not marked                          # idempotent: nothing more to close
 OQ.open_list, OQ.mark_answered, CM.pr_now, CM.http = _ol, _ma, _pn, _http
 print("ok owner_q #1619 merge-OK questions of an old head, a merged PR or a closed PR are closed locally and in D1")
+
+# ---------- #1679: yes_gate reads the child as UTF-8 (cp1255 PC), and an unreadable gate is not "CLOSED" ----------
+import subprocess as _sp, types as _types
+_rg = _sp.run
+_cmd = OQ.gate_child_cmd
+try:
+    child = tmp / "hebrew_child.py"
+    child.write_text('import sys; sys.stdout.buffer.write("OPEN: 1. \\u05db\\u05df\\n".encode("utf-8"))', encoding="utf-8")   # a Hebrew yes as raw UTF-8 bytes
+    OQ.gate_child_cmd = lambda n: [sys.executable, str(child)]
+    real_run = _sp.run
+    def cp1255_run(cmd, **k):       # the PC code page: a caller that does not say encoding= decodes with cp1255 (the Hebrew bytes of UTF-8 are not valid there)
+        k.setdefault("encoding", "cp1255"); k.setdefault("errors", "strict")
+        return real_run(cmd, **k)
+    _sp.run = cp1255_run
+    assert OQ.yes_gate(1679) is True, "Hebrew yes under cp1255 must open the gate"
+    child.write_text('import sys; sys.stdout.buffer.write("OPEN: 2. \\u05dc\\u05d0\\n".encode("utf-8"))', encoding="utf-8")
+    assert OQ.yes_gate(1679) is False                                   # a Hebrew no stays closed
+    child.write_text('import sys; sys.stderr.write("boom"); sys.exit(2)', encoding="utf-8")
+    try: OQ.yes_gate(1679); raise AssertionError("a crashed child must raise GateUnreadable")
+    except OQ.GateUnreadable as e: assert "could not be read" in str(e) and "boom" in str(e), str(e)
+    child.write_text('import sys; sys.stdout.buffer.write(b"\\xff\\xfe junk")', encoding="utf-8")
+    try: OQ.yes_gate(1679); raise AssertionError("undecodable output must raise GateUnreadable")
+    except OQ.GateUnreadable: pass
+    child.write_text('import sys; sys.stdout.write("CLOSED: no owner_q answer\\n"); sys.exit(1)', encoding="utf-8")
+    assert OQ.yes_gate(1679) is False                                   # a real closed gate is still plain False
+finally:
+    _sp.run = _rg; OQ.gate_child_cmd = _cmd
+print("ok owner_q #1679 yes_gate reads UTF-8 under cp1255, unreadable raises")

@@ -84,6 +84,11 @@ def lower_level(level, diff):
     An unreadable or empty diff keeps the level."""
     return level if "diff --git" not in (diff or "") or touches_game(diff) else "T0"
 
+def effective_level(review, diff):
+    """The one rule for the level a PR is tested at (#746, #1478): the reviewer's `TEST: Tn` raised to T3 by sync/speech/home-redraw code in the diff, then
+    lowered to T0 when a readable diff changes no oren2/ file. Used by gate() (the runner) and by merge_rules (the merge workflow, #862)."""
+    return lower_level(raise_level(parse_level(review), diff), diff)
+
 def needs_test(level): return level != "T0"
 def model_for(level):
     """T1/T2 Sonnet, T3 Opus; effort medium (#714: runner.floors, via with_effort in the runner)."""
@@ -106,7 +111,8 @@ def prompt(n, pr, level, url, repo=None):
             "\nFit check (on the changed screens and the tour): " + "; ".join(FIT) + " (list the open PRs with "
             f"`gh pr list --repo {repo}` and look for one on the same screen). Fit issues are FAIL only for wrong behaviour; "
             "polish goes as a note to the rolling 'Polish backlog' issue of the lane. "
-            f"Post ONE comment on the PR (`gh pr comment {pr} --repo {repo} --body-file <file>`, file in your scratch dir) with the "
+            f"Right when you start playing, post a one-line PR comment `STATUS: <what you are testing>` (`gh pr comment {pr} --repo {repo} --body \"STATUS: ...\"`), and another if the runner asks for one: it is how the runner sees you are alive (#1396). "
+            f"Post ONE result comment on the PR (`gh pr comment {pr} --repo {repo} --body-file <file>`, file in your scratch dir) with the "
             "screenshots (attach or link them) and, on its own last line, `TEST: PASS` or `TEST: FAIL <exact repro steps>` (no backticks). "
             + remote.NO_MERGE)
 
@@ -136,7 +142,7 @@ def fail_red(line, body="", level=""):
 def gate(review, run_tester, diff=""):
     """Pure order after a review PASS: T0 -> merge; T1+ -> run_tester(level) -> (body, line); PASS -> merge,
     FAIL -> fix (the red text for the #303 loop), no line -> blocked. -> (step, level, text)."""
-    level = lower_level(raise_level(parse_level(review), diff), diff)   # #1478: no oren2/ file in the diff -> T0
+    level = effective_level(review, diff)   # #746 + #1478: no oren2/ file in the diff -> T0
     if not needs_test(level): return ("merge", level, "")
     body, line = run_tester(level)
     kind, repro = parse_result(line)

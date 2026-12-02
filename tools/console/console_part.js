@@ -1,6 +1,6 @@
 /* #869 owner console: questions + notices in D1, first answer wins. Three separate keys (Pages secrets, never in the repo):
    CONSOLE_PUSH_KEY creates/updates, CONSOLE_READ_KEY lists, CONSOLE_ANSWER_KEY answers. One key opens only its own door. */
-const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);";
+const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);";
 const conDbs=new WeakSet();/* tables created once per DB binding */
 async function conAuth(req,secret){const k=req.headers.get('x-console-key')||'';if(!k||!secret)return false;return (await sha(k))===(await sha(secret));}
 const conStr=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n;
@@ -133,6 +133,17 @@ async function consoleApi(req,env,u){
   const v=conTopicsClean(o);if(!v)return J({error:'bad request'},400);
   await env.DB.prepare('INSERT OR REPLACE INTO topics_view(id,at,body) VALUES(1,?,?)').bind(Date.now(),JSON.stringify(v)).run();
   return J({ok:true,topics:v.topics.length});}
+ /* #888 per-project status ('מה קורה'): the watchdog pushes ONE small json per project (push key, at most 10 KB), the card reads them (read key).
+    Shared with #880 (one table, one push). Only counts and scrubbed issue titles; never play data (#786). `at` = the push time (the card's 'ישן' test). */
+ if(p==='/api/console/state'){
+  if(!(post||get))return J({error:'method'},405);
+  if(!(await conAuth(req,post?env.CONSOLE_PUSH_KEY:env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  if(get){const pj=u.searchParams.get('project');if(pj!=null&&!conStr(pj,60))return J({error:'bad request'},400);return J({states:await conStates(env,pj)});}
+  if(!conStr(o.project,60)||!conRepo(o.repo))return J({error:'bad request'},400);
+  if(new TextEncoder().encode(JSON.stringify(o.state==null?null:o.state)).length>CON_STATE_MAX)return J({error:'too big (max '+CON_STATE_MAX+' bytes)'},413);
+  const v=conStateClean(o.state);if(!v)return J({error:'bad request'},400);
+  await env.DB.prepare('INSERT OR REPLACE INTO console_state(project,repo,json,at) VALUES(?,?,?,?)').bind(o.project,o.repo,JSON.stringify(v),Date.now()).run();
+  return J({ok:true});}
  return J({error:'not found'},404);}
 /* #879 Web Push without a payload (nothing to encrypt, no text leaves the site): the service worker shows a fixed Hebrew line. VAPID: ES256 JWT from two Pages secrets
    (VAPID_PUBLIC_KEY = base64url of the 65-byte public point, VAPID_PRIVATE_KEY = base64url of the 32-byte private d, VAPID_SUBJECT optional mailto:/https: contact). */
@@ -394,12 +405,83 @@ const CON_TOPICS_CSS=`#sub{margin:-4px 0 12px;color:var(--mut)}#rg{display:flex;
 .tt{font-size:17px;overflow-wrap:anywhere}.mt{grid-column:2;font-size:14px;color:var(--mut)}.s{font-size:14px;font-weight:600;white-space:nowrap}.s-need{color:#9a6200}.s-run{color:var(--ac)}.s-done{color:var(--ok)}.s-wait{color:var(--mut)}
 .dt{padding:0 12px 12px;font-size:14px;color:var(--mut)}.it{margin:6px 0;padding-inline-start:18px}.lk{display:inline-block;min-height:44px;line-height:44px;color:var(--ac)}.more{width:100%;text-align:center}.mut.old,#fresh.old{color:#9a6200}`;
 function conTopicsHtml(){return '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>נושאים</title><style>'+CON_CARD_CSS+CON_TOPICS_CSS+'</style></head><body><h1 id="t">נושאים</h1><p id="sub"></p><div id="rg"></div><div id="l"><p class="none">טוען…</p></div><p id="fresh" class="mut"></p><script>'+(CON_RPC_JS+CON_TOPICS_JS).replace(/<\//g,'<\\/')+'</script></body></html>';}
+/* ---- #888 the status card 'מה קורה': per project what is open, what waits, the last deploy ---- */
+const CON_STATE_MAX=10240;/* bytes of one project's json */
+/* the pushed state, checked and cut to the known fields (counts, short issue titles, one governor line); anything else is dropped */
+function conStateClean(o){
+ const nn=x=>Number.isInteger(x)&&x>=0&&x<=100000,sx=(x,n)=>typeof x==='string'&&x.length<=n;
+ if(!o||typeof o!=='object'||Array.isArray(o))return null;
+ const p=o.open||{},pr=o.prs||{},out={open:{}};
+ for(const k of ['P0','P1','P2','P3','none']){const v=p[k]==null?0:p[k];if(!nn(v))return null;out.open[k]=v;}
+ for(const k of ['blocked','human']){const v=o[k]==null?0:o[k];if(!nn(v))return null;out[k]=v;}
+ out.prs={};for(const k of ['green','red','wait']){const v=pr[k]==null?0:pr[k];if(!nn(v))return null;out.prs[k]=v;}
+ if(o.deploy!=null){if(typeof o.deploy!=='object'||!Number.isFinite(o.deploy.at)||typeof o.deploy.ok!=='boolean')return null;out.deploy={at:Math.floor(o.deploy.at),ok:o.deploy.ok};}else out.deploy=null;
+ if(o.lanes!=null&&!sx(o.lanes,300))return null;out.lanes=o.lanes||null;
+ const ts=o.titles==null?[]:o.titles;if(!Array.isArray(ts)||ts.length>8)return null;out.titles=[];
+ for(const t of ts){if(!t||!Number.isInteger(t.n)||!sx(t.t,120))return null;out.titles.push({n:t.n,t:t.t});}
+ return out;}
+async function conStates(env,project){
+ const rows=((await env.DB.prepare('SELECT project,repo,json,at FROM console_state'+(project?' WHERE project=?':'')+' ORDER BY project LIMIT 100').bind(...(project?[project]:[])).all()).results)||[];
+ return rows.map(r=>{let s={};try{s=JSON.parse(r.json);}catch(e){}return {project:r.project,repo:r.repo,at:r.at,state:s};});}
+/* ONE pure function (also run by the card, and tested alone): the pushed rows + the chosen project (or none = all) + now (ms) -> what the card draws.
+   A card is stale ('ישן: אולי המחשב כבוי') when its push is older than 30 min; the watchdog pushes at least every 10 min while the PC is on. */
+function conStatusView(rows,project,now){
+ now=now||Date.now();
+ const all=(rows||[]).slice().sort((a,b)=>a.project<b.project?-1:a.project>b.project?1:0),names=all.map(r=>r.project);
+ const sel=project&&names.indexOf(project)>=0?project:null;
+ const ago=m=>m<1?'עכשיו':m===1?'לפני דקה':m<60?'לפני '+m+' דקות':m<120?'לפני שעה':m<1440?'לפני '+Math.floor(m/60)+' שעות':'לפני '+Math.floor(m/1440)+' ימים';
+ const cards=(sel?all.filter(r=>r.project===sel):all).map(r=>{
+  const s=r.state||{},o=s.open||{},pr=s.prs||{},age=Math.max(0,Math.floor((now-r.at)/6e4)),d=s.deploy||null;
+  const n=k=>o[k]||0;
+  return {project:r.project,repo:r.repo,at:r.at,age_min:age,ago:ago(age),stale:age>30,
+   open:{P0:n('P0'),P1:n('P1'),P2:n('P2'),P3:n('P3'),none:n('none')},total:n('P0')+n('P1')+n('P2')+n('P3')+n('none'),
+   blocked:s.blocked||0,human:s.human||0,prs:{green:pr.green||0,red:pr.red||0,wait:pr.wait||0},
+   deploy:d?{ok:d.ok,at:d.at,ago:ago(Math.max(0,Math.floor((now-d.at*1e3)/6e4)))}:null,lanes:s.lanes||null,titles:s.titles||[]};});
+ return {projects:names,selected:sel,cards,stale:cards.some(c=>c.stale),empty:!all.length};}
+/* end conStatusView */
+const CON_STATUS_URI='ui://console/status.html';
+async function conStatus(env,project){
+ const rows=await conStates(env);
+ const v=conStatusView(rows,project,Date.now());
+ const text=v.empty?'עוד אין נתונים':v.cards.length+' פרויקטים'+(v.stale?' · ישן: אולי המחשב כבוי':'');
+ return {text,sc:{rows,selected:v.selected,now:Date.now()}};}
+const CON_STATUS_JS=`
+const view=${conStatusView.toString()};
+let D=null,sel=null,fresh=0;
+function line(c){const o=c.open;
+ return '<section class="pc'+(c.stale?' old':'')+'"><h2><bdi>'+esc(c.project)+'</bdi></h2>'+
+  (c.stale?'<p class="warn">ישן: אולי המחשב כבוי</p>':'')+
+  '<p class="ag">עודכן '+esc(c.ago)+'</p>'+
+  '<dl><dt>פתוחות</dt><dd>'+c.total+' · <bdi>P0 '+o.P0+'</bdi> · <bdi>P1 '+o.P1+'</bdi> · <bdi>P2 '+o.P2+'</bdi> · <bdi>P3 '+o.P3+'</bdi></dd>'+
+  '<dt>חסומות</dt><dd>'+c.blocked+'</dd><dt>מחכות לך</dt><dd>'+c.human+'</dd>'+
+  '<dt><bdi>PR</bdi> ממתינים</dt><dd>ירוקים '+c.prs.green+' · אדומים '+c.prs.red+' · בבדיקה '+c.prs.wait+'</dd>'+
+  '<dt>פריסה אחרונה</dt><dd>'+(c.deploy?(c.deploy.ok?'הצליחה':'נכשלה')+' · '+esc(c.deploy.ago):'אין נתון')+'</dd>'+
+  (c.lanes?'<dt>מסלולים</dt><dd>'+esc(c.lanes)+'</dd>':'')+'</dl>'+
+  (c.titles.length?'<ul class="it">'+c.titles.map(t=>'<li><bdi>#'+t.n+'</bdi> '+esc(t.t)+'</li>').join('')+'</ul>':'')+'</section>';}
+function draw(){if(!D)return;const v=view(D.rows,sel,Date.now());
+ $('#t').textContent=v.empty?'עוד אין נתונים':'מה קורה';
+ $('#sub').textContent=v.stale?'ישן: אולי המחשב כבוי':'';$('#sub').className=v.stale?'warn':'';
+ $('#ch').innerHTML=v.projects.length>1?'<button class="chip'+(sel?'':' on')+'" data-p="">הכול</button>'+v.projects.map(p=>'<button class="chip'+(sel===p?' on':'')+'" data-p="'+esc(p)+'"><bdi>'+esc(p)+'</bdi></button>').join(''):'';
+ [].forEach.call(document.querySelectorAll('.chip'),b=>{b.onclick=()=>{sel=b.dataset.p||null;draw();};});
+ $('#l').innerHTML=v.cards.map(line).join('');}
+async function load(){const r=await call('refresh_status',{}),s=r.result&&!r.result.isError&&r.result.structuredContent;if(s){D=s;if(sel===null&&s.selected&&!picked)sel=s.selected;draw();}else if(!D)$('#t').textContent='לא הצלחתי לטעון';}
+let picked=false;
+addEventListener('message',e=>{const m=e.data;if(m&&m.jsonrpc==='2.0'&&m.method==='ui/notifications/tool-input'){const a=(m.params&&m.params.arguments)||{};if(typeof a.project==='string'&&a.project){sel=a.project;picked=true;draw();}}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});
+(async()=>{await rpc('ui/initialize',{appInfo:{name:'console-status',version:'1'},appCapabilities:{},protocolVersion:'2025-11-21'});parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized'},'*');
+ load();setInterval(()=>{if(!document.hidden)load();},60000);})();`;
+const CON_STATUS_CSS=`#sub{margin:-4px 0 12px;color:var(--mut)}.warn{color:#9a6200;font-weight:600;margin:4px 0}#ch{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.chip{min-height:44px;padding:0 16px;border-radius:22px}.chip.on{font-weight:600}
+.pc{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:12px;margin:8px 0}.pc.old{opacity:.75}.pc h2{margin:0 0 4px;font-size:18px;color:var(--tx)}.ag{margin:0 0 8px;font-size:14px;color:var(--mut)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0}dt{color:var(--mut);font-size:14px}dd{margin:0;overflow-wrap:anywhere}.it{margin:8px 0 0;padding-inline-start:18px;font-size:14px;color:var(--mut)}`;
+function conStatusHtml(){return '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>מה קורה</title><style>'+CON_CARD_CSS+CON_STATUS_CSS+'</style></head><body><h1 id="t">מה קורה</h1><p id="sub"></p><div id="ch"></div><div id="l"><p class="none">טוען…</p></div><script>'+(CON_RPC_JS+CON_STATUS_JS).replace(/<\//g,'<\\/')+'</script></body></html>';}
 /* ---- MCP tools ---- */
 const CON_URI='ui://console/questions.html';
 const CON_TOOLS=[
  {name:'show_questions',description:'Show the owner the card of questions that wait for him. Takes no input. Never answer a question for him.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_URI,visibility:['model','app']}}},
  {name:'refresh_questions',description:'App only: the current questions for the card.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_URI,visibility:['app']}}},
  {name:'show_topics',description:'Show the owner the table of topics (what is open, what is done, with status and ETA) and the from-to view of what got done. Takes no input. Read-only.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_TOPICS_URI,visibility:['model','app']}}},
+ {name:'show_status',description:'Show the owner the card "מה קורה": per project what is open (by P-level), blocked and waiting-for-him counts, PRs waiting (green / red), the last deploy and the lanes line. Optional project = the one to start on (default: all projects in one list). Read-only; changes nothing.',inputSchema:{type:'object',properties:{project:{type:'string'}}},_meta:{ui:{resourceUri:CON_STATUS_URI,visibility:['model','app']}}},
+ {name:'refresh_status',description:'App only: the current status rows for the card.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_STATUS_URI,visibility:['app']}}},
  {name:'refresh_topics',description:'App only: the current topics view for the card.',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:CON_TOPICS_URI,visibility:['app']}}},
  {name:'answer_question',description:'App only: the owner taps an option on the card.',inputSchema:{type:'object',properties:{repo:{type:'string'},key:{type:'string'},answer:{type:'string'},code:{type:'string'}},required:['repo','key','answer','code']},_meta:{ui:{resourceUri:CON_URI,visibility:['app']}}},
  {name:'decide_answer',description:'App only: the owner taps בטל or אשר on a recorded answer that waits on the card.',inputSchema:{type:'object',properties:{repo:{type:'string'},key:{type:'string'},decision:{type:'string',enum:['undo','approve']},code:{type:'string'}},required:['repo','key','decision','code']},_meta:{ui:{resourceUri:CON_URI,visibility:['app']}}},
@@ -414,6 +496,7 @@ async function conTool(name,a,env){
  if(!env.DB)return conMcpT('no database',null,null,1);
  if(name==='show_questions'){const v=await conQuestions(env);return conMcpT(v.title,{count:v.count,questions:v.raw,pending:v.pending});}
  if(name==='refresh_questions'){const v=await conQuestions(env);return conMcpT(v.title,{count:v.count,questions:v.raw,pending:v.pending},{code:await conNewOtc(env)});}
+ if(name==='show_status'||name==='refresh_status'){const pj=a&&typeof a.project==='string'&&a.project.length<=60?a.project:null;const v=await conStatus(env,pj);return conMcpT(v.text,v.sc);}
  if(name==='show_topics'||name==='refresh_topics'){const v=await conTopics(env);return conMcpT(v.text,v.sc);}
  if(name==='decide_answer'){
   const fail=(m,meta)=>conMcpT(m,{error:m},meta||null,1);
@@ -536,10 +619,10 @@ async function conMcp(req,env,u){
  if(m==='initialize')return conRpcR(id,{protocolVersion:'2025-06-18',capabilities:{tools:{},resources:{}},serverInfo:{name:'oren-console',version:'1'}});
  if(m==='ping')return conRpcR(id,{});
  if(m==='tools/list')return conRpcR(id,{tools:CON_TOOLS});
- if(m==='resources/list')return conRpcR(id,{resources:[{uri:CON_URI,name:'questions',mimeType:'text/html;profile=mcp-app'},{uri:CON_MSG_URI,name:'message',mimeType:'text/html;profile=mcp-app'},{uri:CON_TOPICS_URI,name:'topics',mimeType:'text/html;profile=mcp-app'}]});
- if(m==='resources/read'){const uri=b.params&&b.params.uri;if(uri!==CON_URI&&uri!==CON_MSG_URI&&uri!==CON_TOPICS_URI)return conRpcE(id,-32002,'resource not found');
+ if(m==='resources/list')return conRpcR(id,{resources:[{uri:CON_URI,name:'questions',mimeType:'text/html;profile=mcp-app'},{uri:CON_MSG_URI,name:'message',mimeType:'text/html;profile=mcp-app'},{uri:CON_TOPICS_URI,name:'topics',mimeType:'text/html;profile=mcp-app'},{uri:CON_STATUS_URI,name:'status',mimeType:'text/html;profile=mcp-app'}]});
+ if(m==='resources/read'){const uri=b.params&&b.params.uri;if(uri!==CON_URI&&uri!==CON_MSG_URI&&uri!==CON_TOPICS_URI&&uri!==CON_STATUS_URI)return conRpcE(id,-32002,'resource not found');
   const code=await conNewOtc(env);
-  return conRpcR(id,{contents:[{uri,mimeType:'text/html;profile=mcp-app',text:uri===CON_URI?conCardHtml(code):uri===CON_TOPICS_URI?conTopicsHtml():conMsgHtml(code),_meta:{ui:{prefersBorder:false}}}]});}
+  return conRpcR(id,{contents:[{uri,mimeType:'text/html;profile=mcp-app',text:uri===CON_URI?conCardHtml(code):uri===CON_TOPICS_URI?conTopicsHtml():uri===CON_STATUS_URI?conStatusHtml():conMsgHtml(code),_meta:{ui:{prefersBorder:false}}}]});}
  if(m==='tools/call'){const n=b.params&&b.params.name;if(!CON_TOOLS.some(t=>t.name===n))return conRpcE(id,-32602,'unknown tool');
   return conRpcR(id,await conTool(n,b.params.arguments||{},env));}
  return conRpcE(id,-32601,'method not found');}

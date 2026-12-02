@@ -1,0 +1,30 @@
+# #866: idle alarm that works with the PC off. Moves into the cloud-watch workflow when #860 lands.
+name: cloud-idle
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+jobs:
+  idle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: idle_state.json
+          key: idle-state-${{ github.run_id }}
+          restore-keys: idle-state-
+      - name: Idle alarm
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CONSOLE_URL: ${{ secrets.CONSOLE_URL }}
+          CONSOLE_PUSH_KEY: ${{ secrets.CONSOLE_PUSH_KEY }}
+          PC_BEAT_TS: ${{ vars.PC_BEAT_TS }}
+        run: |
+          echo "::add-mask::$CONSOLE_PUSH_KEY"
+          cd tools/runner && python3 cloud_idle.py "$GITHUB_WORKSPACE/idle_state.json"

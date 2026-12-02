@@ -946,8 +946,16 @@ def status_line(c, calls, now=None, by=None):
     if alarm: parts.append(alarm)
     return " · ".join(parts)
 
+def console_reads(now=None):
+    """#888: the batched reads of foreign repos (console_state.py, ONE per repo per 10 min, its own budget) of the last hour: 'console state reads N/h', '' when none were ever made."""
+    now = time.time() if now is None else now
+    try: st = json.loads((RUNS / "console_state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return ""
+    return f"console state reads {len([t for t in st.get('reads', []) if now - t < 3600])}/h" if st.get("other") else ""
+
 def dashboard_line(now=None):
-    return status_line(load(), calls_per_min(now), now, calls_by(now))
+    extra = console_reads(now)
+    return status_line(load(), calls_per_min(now), now, calls_by(now)) + (" · " + extra if extra else "")
 
 if __name__ == "__main__":     # python tools/runner/ghcache.py top [minutes]: gh calls per minute per identity and caller (#469)
     if sys.argv[1:2] == ["top"]:

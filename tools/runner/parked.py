@@ -150,6 +150,7 @@ def reason(i, issues, prs, qs, bm, now):
     L, n = set(i["labels"]), i["number"]
     open_nums = {x["number"] for x in _open(issues)}
     if "in-progress" in L: return "running"
+    if "ai-observer" in L: return "standing feed"       # #1287: the observer's feed issue is never worked, so it is never 'not triaged'
     p = pr_of(n, prs)
     if p: return f"PR #{p}"
     if batch_safe(bm.get(n)): return f"batch #{bm[n]['number']}"
@@ -246,9 +247,9 @@ def _carry(gh, i, rest, collecting, api=None):
     except Exception: undo(); raise
     return undo
 
-def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=None, api=None, alarm=None):
+def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=None, api=None, alarm=None, act=True):
     """Watchdog, once an hour: orphaned batch members and ONE due polish list per lane get ready-for-agent; parked issues -> ONE note
-    to the orchestrator. Any gh error: nothing is done."""
+    to the orchestrator. Any gh error: nothing is done. act=False (#860): cloud-watch did the actions; only the alarms run."""
     disk = st is None                                      # tests inject their own state and never touch the file
     gh, now, st = gh or R.gh, now or time.time(), _st if st is None else st
     if now - _last_at(st, disk) < EVERY_S: return None
@@ -258,11 +259,11 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
     issues, prs = got
     notes = []
     bm = batch_map(issues)
-    for n, b in orphans(issues, bm):
+    for n, b in orphans(issues, bm) if act else []:
         gh("issue", "edit", str(n), "--add-label", "ready-for-agent")
         gh("issue", "comment", str(n), "--body", f"Batch #{b} closed while this issue stayed open: ready-for-agent is back (#282).")
         notes.append(f"#{n} back to ready-for-agent (batch #{b} closed)")
-    polish = sorted((i for i in _open(issues) if is_polish(i)), key=lambda i: i["number"])
+    polish = sorted((i for i in _open(issues) if is_polish(i)), key=lambda i: i["number"]) if act else []
     busy = {_lane(i) for i in polish if _BUSY & set(i["labels"])}          # #978: one promoted batch per lane at a time
     for i in polish:
         lane = _lane(i)

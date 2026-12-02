@@ -63,8 +63,8 @@ const URL=L.URL;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   'blk-view':OPENED,
   'blk-free':OPENED,
   'read-build':async()=>{for(let k=0;k<200&&!(await ovOpen());k++){await p.evaluate(()=>{const b=[...document.querySelectorAll('#sTal .chs .chb')].filter(x=>!x.disabled);if(b.length)b[Math.floor(Math.random()*b.length)].click();});await sleep(60);}},
-  'type-lessons':async()=>{await click('#sTal .lvgo');await sleep(200);const inv=await p.evaluate(()=>{const C=window.TAL.TYPE.CODE;const o={};for(const k in C)o[C[k]]=k;return o;});
-    for(let k=0;k<400&&!(await ovOpen());k++){const ch=await p.evaluate(()=>{const c=document.querySelector('#sTal .tc.cur');return c?c.textContent:null;});if(ch==null){await sleep(100);continue;}const code=ch.trim()===''?'Space':inv[ch];if(!code){console.log('no code for',JSON.stringify(ch));break;}await p.keyboard.press(code);await sleep(20);}},
+  'type-lessons':async()=>{await click('#sTal .lvgo');await sleep(200);const inv=await p.evaluate(()=>{const C=window.TAL.TYPE.CODE;const o={Enter:'Enter',Backspace:'Backspace'};for(const k in C)o[C[k]]=k;return o;});
+    for(let k=0;k<400&&!(await ovOpen());k++){const ch=await p.evaluate(()=>window.__type?window.__type.cur:null);if(ch==null){await sleep(100);continue;}const code=ch===' '?'Space':inv[ch];if(!code){console.log('no code for',JSON.stringify(ch));break;}await p.keyboard.press(code);await sleep(20);}},
   'type-rain':async()=>{await sleep(500);await p.evaluate(()=>{window.__rain.blocks.slice().forEach(o=>window.__rain.hit(o.ch));window.__rain.finish();});await sleep(500);},
   'mus-rhythm':async()=>{for(let k=0;k<12&&!(await ovOpen());k++){await click('#sTal .bigbtn');await sleep(30);await p.evaluate(()=>{const on=window.__rhythm.onsets();on.forEach(t=>setTimeout(()=>window.__rhythm.tap(),Math.max(0,t-performance.now())));});await sleep(1500);}},
   'mus-piano':async()=>{await click('#sTal .pmode:nth-child(2)');await sleep(200);for(let k=0;k<200&&!(await ovOpen());k++){await p.evaluate(()=>{const P=window.__piano;if(P.song&&P.pos<P.song[1].length)P.press(P.song[1][P.pos]);});await sleep(40);}},

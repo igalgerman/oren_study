@@ -179,7 +179,7 @@ def tick(ts, log, notify, now=None, sample=None, runs=None, collect=collect, st=
     alarm = since is not None and now - since > RAM_LOW_S and at >= since and now - at <= RAM_LOW_S
     runs.mkdir(parents=True, exist_ok=True)
     (runs / "pc.json").write_text(json.dumps({"text": line(s), "busy": bool(found), "causes": keys, "alarm": alarm, "ram_since": since,
-                                              "at": now, "counts": counts(s.get("procs") or [])}), encoding="utf-8")
+                                              "at": now, "counts": counts(s.get("procs") or []), "cpu": s.get("cpu"), "ram_free": s.get("ram_free")}), encoding="utf-8")   # #1222: cpu + ram_free are read by health I4
     if not alarm or now - float(_read(runs / "pc_alarm.json").get("at", -ALARM_EVERY_S)) < ALARM_EVERY_S: return False
     try: (runs / "pc_alarm.json").write_text(json.dumps({"at": now}), encoding="utf-8")
     except OSError: pass
