@@ -227,6 +227,8 @@ def headless_rows(since):
     return [{"entity": str(d.get("entity")), "model": d.get("model", ""), "effort": "", "tokens": _num(d.get("tokens")), "ts": d["ts"]}
             for d in _jsonl("usage_headless.jsonl", since)]
 
+RESOLVE_CAP_MIN = 40      # #1654: = conflicts.RESOLVE_WAIT_MIN, the most a resolve round counts as running
+
 def cloud_rows(events, since):
     """Pure: stats.jsonl events -> proxy rows by run-minutes. start->worker_done = worker, worker_done->review_* = reviewer,
     review_fix->worker_done = fix, review_pass->test_* = tester (Sonnet, Opus at T3), resolve->next event = resolve. A row: {entity '#n worker|reviewer|fix', issue, model, minutes, tokens, proxy, merged}."""
@@ -238,17 +240,18 @@ def cloud_rows(events, since):
         def close(role, model=None):
             if st["at"] is not None and ts >= since and ts > st["at"]:
                 mins = (ts - st["at"]) / 60; m = model or mdl
+                if role == "resolve": mins = min(mins, RESOLVE_CAP_MIN)      # #1654: no resolve run is booked as a long block (a watchdog round has no end event: capped at its wait)
                 out.append({"entity": f"#{n} {role}", "issue": n, "model": m, "effort": "", "minutes": round(mins, 2),
                             "tokens": mins * PROXY_TOK_PER_MIN * weight(m), "proxy": True, "ts": ts})
             st["at"] = None
-        if st["role"] == "resolve" and st["at"] is not None and ev not in ("start", "resolve"): close("resolve")   # #1220: a resolve round ends at the next event
+        if st["role"] == "resolve" and st["at"] is not None and ev not in ("start", "resolve"): close("resolve")   # #1220: a resolve round ends at its resolve_done (#1654) or the next event
         if ev == "start": st.update(at=ts, role="worker", model=mdl)
         elif ev == "resolve": st.update(at=ts, role="resolve")
         elif ev == "worker_done": close(st["role"] or "worker"); st.update(at=ts, role="reviewer")
         elif ev in ("review_pass", "review_fix"):
             close("reviewer", "opus")            # #1220: the reviewer is always Opus; named in the row
             st.update(at=ts, role="fix" if ev == "review_fix" else "tester")     # a PASS is followed by the tester (T1+) until test_pass/test_fail
-        elif ev in ("test_pass", "test_fail"): close("tester", "opus" if e.get("level") == "T3" else "sonnet"); st.update(role=None)
+        elif ev in ("test_pass", "test_fail"): close("tester", e.get("tester_model") or ("opus" if e.get("level") == "T3" else "sonnet"))   # #1654: the tester's own model, never the worker's; st.update(role=None)
         elif ev in ("merged", "parked", "blocked", "test_skip"): st["at"] = None
         if ev == "merged" and ts >= since: out.append({"entity": f"#{n} merged", "issue": n, "model": mdl, "effort": "", "minutes": 0, "tokens": 0, "proxy": True, "ts": ts, "merged": 1})
     return out

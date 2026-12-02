@@ -115,11 +115,23 @@ def next_rung(model, effort):
     if model == MODEL_IDS["fable"] or effort == "max": return model, effort
     return LADDER[min(_rung_index(model, effort) + 1, len(LADDER) - 1)]
 
-def fix_rung(rnd, model, effort):
-    """#716: the rung of fix round rnd (1, 2): rnd steps up from the worker's rung; the last round (FIX_ROUNDS) is at least opus-high."""
+def concrete_fix(review_text):
+    """Pure (#1654): True when a FIX review already gives the concrete fix (every RED comes with it, CLAUDE.md): a `VERDICT: FIX` line with at least
+    CONCRETE_MIN characters of points after it. A bare or missing verdict, a tester FAIL (a repro, not a fix) or no review text is not concrete."""
+    for l in reversed((review_text or "").splitlines()):
+        l = l.strip()
+        if l.upper().startswith("VERDICT: FIX"): return len(l[len("VERDICT: FIX"):].strip()) >= CONCRETE_MIN
+    return False
+
+CONCRETE_MIN = 20
+
+def fix_rung(rnd, model, effort, concrete=False):
+    """#716: the rung of fix round rnd (1, 2): rnd steps up from the worker's rung; the last round (FIX_ROUNDS) is at least opus-high.
+    #1654 concrete: the review already named the fix, so the round runs at most at the normal high effort (opus-high), not xhigh; a review-less or unclear case keeps its rung."""
     cur = (model, effort)
     for _ in range(rnd): cur = next_rung(*cur)
     if rnd >= FIX_ROUNDS and cur[0] != MODEL_IDS["fable"] and _rung_index(*cur) < 3 and cur[1] != "max": cur = LADDER[3]
+    if concrete and cur[0] == "opus" and cur[1] == "xhigh": cur = LADDER[3]
     return cur
 
 def apply_shift(shift, model, effort, lane):
@@ -3527,7 +3539,7 @@ def process_locked(issue, where="local"):
                     n, pr, lv, rstart_test, lambda: fresh_tester().status(pr, since=since), poll_sleep, time.time, 5400, 60, ended=over),
                     diff=pr_diff(pr))
                 if go == "blocked": raise Blocked(f"tester ({level}): {ttext[:300]}")
-                stat(n, lane, "test_pass" if go == "merge" and level != "T0" else "test_skip" if go == "merge" else "test_fail", level=level, **me)
+                stat(n, lane, "test_pass" if go == "merge" and level != "T0" else "test_skip" if go == "merge" else "test_fail", level=level, tester_model=tester.model_for(level), **me)
                 if go == "fix": step, red0, tfail0 = "fix", ttext, True  # the #303 FIX loop below, round 1 = this fail
         reviews = []
         plan = review_plan(issue["labels"], issue.get("title"), "", reff0)     # #1478: default (full review); the cloud review below re-plans from the diff
@@ -3574,9 +3586,9 @@ def process_locked(issue, where="local"):
                     n, pr, lv, rstart_test, lambda: fresh_tester().status(pr, since=since), poll_sleep, time.time, 5400, 60, ended=over),
                     diff=pr_diff(pr))
                 if go == "merge":
-                    stat(n, lane, "test_pass" if level != "T0" else "test_skip", level=level, **me); break
+                    stat(n, lane, "test_pass" if level != "T0" else "test_skip", level=level, tester_model=tester.model_for(level), **me); break
                 if go == "blocked": raise Blocked(f"tester ({level}): {ttext[:300]}")
-                stat(n, lane, "test_fail", level=level, **me); tfail = True
+                stat(n, lane, "test_fail", level=level, tester_model=tester.model_for(level), **me); tfail = True
                 (d / f"test{rnd}.out").write_text(redact(ttext), encoding="utf-8")
                 kind, rv, verdict, text = "fix", ttext, ttext.splitlines()[0], ttext.splitlines()[0][len("VERDICT: FIX "):]
             if kind != "fix":
@@ -3584,7 +3596,7 @@ def process_locked(issue, where="local"):
             clear_pass(n)                          # #1219: a fix is worker time again
             disable_auto(pr, log)                  # #185: FIX after a (hand) auto-merge mark: never merge the unfixed PR
             stat(n, lane, "review_fix", **me)
-            fm, fe = fix_rung(rnd, wm, eff); up = (fm, fe) != (wm, eff)         # #716: one rung up per failed review/test
+            fm, fe = fix_rung(rnd, wm, eff, concrete=not tfail and concrete_fix(rv)); up = (fm, fe) != (wm, eff)     # #1654         # #716: one rung up per failed review/test
             if up:
                 write_rung(n, fm, fe)
                 gh("issue", "comment", str(n), "--body", f"Runner: upgraded to {rung_name(fm, fe)} ({'TEST: FAIL' if tfail else 'review FIX'}, fix round {rnd}).")
@@ -3622,6 +3634,9 @@ def process_locked(issue, where="local"):
                 return rc, out
         rounds = [0]
         def resolve(files):
+            try: return resolve_round(files)
+            finally: stat(n, lane, "resolve_done", where=where)      # #1654: the real end of a resolve run (the usage rows were booked until the next event)
+        def resolve_round(files):
             rounds[0] += 1
             stat(n, lane, "resolve", **me, where=where)
             if where == "remote":                        # #289: a cloud lane resolves in the cloud too (never a local worker)
