@@ -1324,7 +1324,7 @@ function mergeLoose(o){
   if(o.frh&&typeof o.frh==='object'){const h=save.frh=save.frh||{};for(const [m,x] of Object.entries(o.frh)){const c=h[m];if(!c||x.d>c.d)h[m]=x;else if(x.d===c.d){c.n=Math.max(c.n|0,x.n|0);if(x.y)c.y=1;}}}}
 /* #1613 THE merge rule of every top-level save field (the test fails on a field missing here): max = the larger number / union = both lists or maps /
    ft = newest own change wins (FT) / newer = newer stamp or day wins / local = stays on its device */
-const MERGE={v:'local',snd:'local',sndMig610:'local',music:'local',t:'newer',ft:'ft',
+const MERGE={v:'local',snd:'local',sndMig610:'local',music:'local',hold:'local',t:'newer',ft:'ft',
   s:'max',m:'union',seen:'union',story:'union',rq:'union',days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
   en2:'max',trio:'union',mix:'newer',mixIntro:'max',th:'union',alog:'union',now:'newer',time:'max',st:'max',set:'newer',setT:'newer',iss:'max',last:'ft',dom:'max',rw:'max',coach:'max',cnt:'max',tg:'max',pcA:'max',pcU:'max',pk:'max',pkx:'max',hb:'max',lrn:'union',kn:'union',help:'union',health:'union',
   gems:'ft',av:'ft',k:'ft',bw:'ft',tc:'ft',made:'ft',art:'ft',tunes:'ft',daily:'ft',typ:'ft',kpic:'ft',jar:'ft',mood:'ft',prof:'ft',arc:'ft',togL:'ft',ship:'ft',garden:'ft',bag:'ft',
@@ -1932,7 +1932,7 @@ if('speechSynthesis' in window){pickVoice();speechSynthesis.onvoiceschanged=pick
    w = seconds before help when he tries first (10/25/45); slow = the same recording at 0.8; ans = read the answers one by one (#435);
    hi = light each word as it is read (#421); auto = say the screen's line by itself (set.autoRead, 0 = only on 🔊). */
 const RH_M=['read','try','alone'],RH_W=[10,25,45];
-function readHelp(){const st=save.set||{},r=st.rh&&typeof st.rh==='object'?st.rh:{};return {m:RH_M.includes(r.m)?r.m:'try',w:RH_W.includes(+r.w)?+r.w:25,slow:r.slow===1,ans:r.ans!==0,hi:r.hi!==0,auto:st.autoRead!==0};}
+function readHelp(){const st=save.set||{},r=st.rh&&typeof st.rh==='object'?st.rh:{};return {m:RH_M.includes(r.m)?r.m:'try',w:RH_W.includes(+r.w)?+r.w:25,slow:r.slow===1,ans:r.ans!==0,hi:r.hi!==0,hold:r.hold!==0,auto:st.autoRead!==0};}
 const AUTO={cur:'',gen:0,seen:-1,at:0,scr:0,wait:false};
 setInterval(()=>{if(sayNow!==AUTO.cur||AUTO.gen!==AUTO.seen){AUTO.cur=sayNow;AUTO.seen=AUTO.gen;AUTO.at=Date.now();if(AUTO.at-AUTO.scr<200)AUTO.at=AUTO.scr;
   /* #398: a line the new screen said itself right after the switch counts, it is not cut */
@@ -3752,6 +3752,11 @@ body.fron #screens{padding-bottom:84px}
 .frcard .bigbtn{margin-top:10px}
 .frnext{background:#fff6d6;border-radius:12px;padding:6px 10px}
 @media (max-width:520px){.frcard{font-size:18px}.frcm svg{width:72px;height:72px}}
+/* #1559 the gentle stop: a tap while the voice reads shakes the continue button; it rests (a little dimmer) for 2 s */
+button.hold{opacity:.75}
+button.shake{animation:holdshake .5s}
+@keyframes holdshake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+@media (prefers-reduced-motion:reduce){button.shake{animation:none}}
 
 /* ===== the block trio (#1558) ===== */
 .trio{position:fixed;inset:0;z-index:60;background:linear-gradient(#8ccbea,#cfeef7 60%,#7fcf6a 60%);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:0 10px 18px;overflow:hidden;direction:ltr}
@@ -7116,6 +7121,7 @@ T.rdSettings=(body,sec,refresh)=>{const st=T.S().set,r=RD(),cur=RH();
   row(din,'להקריא אוטומטית',[[1,'כן'],[0,'רק בלחיצה על 🔊']],cur.auto?1:0,v=>{st.autoRead=v;O.persist();refresh();}).dataset.k='auto';
   row(din,'להקריא גם את התשובות',[[1,'כן'],[0,'לא']],cur.ans?1:0,v=>put('ans',v)).dataset.k='ans';
   row(din,'להדגיש מילה בזמן ההקראה',[[1,'כן'],[0,'לא']],cur.hi?1:0,v=>put('hi',v)).dataset.k='hi';
+  row(din,'עצירה עדינה לפני המשך',[[1,'כן'],[0,'לא']],cur.hold?1:0,v=>put('hold',v)).dataset.k='hold';   /* #1559 */
   din.appendChild(h('div','pnote',`"כמה לחכות" חל על "קודם מנסה לבד" (בשלב הסיפורים הנמוך: כמחצית). שלב קריאה במשפטים: <b>${level()}</b> · ענה נכון בלי הקראה: <b>${r.solo|0}</b> פעמים${UP[r.lvl]?` · לשלב הבא: ${UP[r.lvl]}`:''}`));};
 window.__rd={level,RH,RD,decorateAll,get cur(){return cur;}};
 })();
@@ -7945,7 +7951,7 @@ const rest=(r,ms)=>{r.classList.add('lsn');r._ls.until=Date.now()+ms;};
 const reread=s=>{if(!s.re)return;s.re=0;if(O.sayNow)O.say(FR.noGoal(O.sayNow));};
 function free(r){r.classList.remove('lsn');const s=r._ls;s.until=0;s.wait=0;reread(s);}
 function gate(r){if(r._ls)return r._ls;const s=r._ls={t0:Date.now(),w:0,until:0,wait:0,re:0};
-  if(!lsOff()&&!noVoice()&&!speedy(r)){s.wait=1;rest(r,LS.MAX);}return s;}
+  if(!lsOff()&&!noVoice()&&!speedy(r)&&!r.querySelector(HD.SEL)){s.wait=1;rest(r,LS.MAX);}return s;}   /* #1559 a lesson card's continue has its own gentle stop (HD), not the listen-first rest */
 FR.held=b=>{const r=b&&b.closest&&b.closest('.chs');return !!(r&&r.classList.contains('lsn'));};
 /* the right button when the screen tells it (quiz, math training, math play): a right tap is never held */
 function right(r){try{const q=window.__quiz,l=window.__learn,p=P4();let a=null;
@@ -7966,6 +7972,21 @@ O.on('voice',(on,cut)=>{const t=Date.now();vOn=!!on;if(on){vS=t;return;}vE=t;if(
 setInterval(()=>{const t=Date.now();quiet(t);document.querySelectorAll('.chs.lsn').forEach(r=>{if(r._ls&&r._ls.until<=t)free(r);});},100);
 new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes){if(n.nodeType!==1)continue;
   const rs=n.matches('.chs')?[n]:n.querySelectorAll('.chs');rs.forEach(r=>{if(!r.querySelector('.chb'))return;if(!r._q)onRow(r);if(!lsOff())gate(r);});}}).observe(document.body,{childList:true,subtree:true});
+/* #1559 one gentle stop for the "continue" button of a content screen (lesson card, story page, help worked example): a tap while the voice
+   still reads = a small shake (+ the friend's line: once per screen, 3 a day), and the button opens 2 s after that tap. Voice done = no stop.
+   Result cards, menus and celebrations are not in HD.SEL. Parent setting "עצירה עדינה לפני המשך" (readHelp().hold) off = never. */
+const HD={WAIT:2000,DAY:3,SEL:'button.lcgo,button.stgo,button.hlp-go',LINE:'רֶגַע, בּוֹא נִשְׁמַע עַד הַסּוֹף 🙂'};FR.hold=HD;
+const hOn=()=>(window.__listen!==false||window.__holdAudit)&&!(O.readHelp&&!O.readHelp().hold);
+const hReading=s=>vOn||(!noVoice()&&vS<s.t0&&Date.now()-s.t0<1500);   /* voice on now, or about to start on this screen */
+function hLine(s){if(s.said||!O.save)return;const d=O.today?O.today():new Date().toDateString(),h=O.save.hold&&O.save.hold.d===d?O.save.hold:(O.save.hold={d,n:0});
+  if(h.n>=HD.DAY)return;s.said=1;h.n++;if(O.persist)O.persist();talk(HD.LINE,{ms:3500});}
+document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.target.closest(HD.SEL);if(!b||!hOn())return;
+  const s=b._hd||(b._hd={t0:Date.now()-5000,open:0,said:0});if(s.open)return;
+  if(!hReading(s))return;
+  e.stopImmediatePropagation();e.preventDefault();b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');setTimeout(()=>b.classList.remove('shake'),600);
+  if(!s.at){s.at=Date.now();b.classList.add('hold');hLine(s);setTimeout(()=>{s.open=1;b.classList.remove('hold');},HD.WAIT);}},true);
+const hStamp=n=>{if(n.nodeType!==1)return;(n.matches(HD.SEL)?[n]:[...n.querySelectorAll(HD.SEL)]).forEach(b=>{if(!b._hd)b._hd={t0:Date.now(),open:0,said:0};});};
+new MutationObserver(ms=>{for(const m of ms)m.addedNodes.forEach(hStamp);}).observe(document.body,{childList:true,subtree:true});   /* t0 = when the button appeared */
 FR._cur=()=>cur;
 window.FRIEND=FR;window.PATHBAR=PATHBAR;
 })();

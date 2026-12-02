@@ -185,6 +185,19 @@ def state_from(comments, pr):
             return {"state": state, "line": line, "pr": pr}
     return {"state": "working", "line": "", "pr": pr}
 
+def dropped_questions(comments):
+    """#1579: QUESTION: lines (first line of each, de-duplicated) that sit BEFORE the last RESULT:/QUESTION: marker when that last marker is a
+    RESULT. state_from lets the later RESULT win, so these would never reach the owner questions. A last marker that is a QUESTION is the
+    normal parked question (park_remote), not dropped."""
+    marks = [m[0].strip() for b in comments if (m := MARK.search(b or ""))]
+    if not marks or marks[-1].startswith("QUESTION:"): return []
+    out = []
+    for b in comments:
+        for m in MARK.finditer(b or ""):
+            q = m[0].strip()
+            if q.startswith("QUESTION:") and q not in out: out.append(q)
+    return out
+
 STARTED = "Runner: started ("
 
 def current_run(comments):
@@ -221,6 +234,11 @@ def status(n, run=sh, since=None, now=None):
     cur = current_run(json.loads(out).get("comments", [])) if rc == 0 else []
     comments = [c.get("body", "") for c in cur if not since or c.get("createdAt", "") >= since]
     st = state_from(comments, None)
+    if st["state"] in ("done", "stuck"):             # #1579: a QUESTION the worker posted before its RESULT still goes to the owner questions (owner_q.post posts once, never again after it was answered)
+        try:
+            import owner_q
+            for q in dropped_questions(comments): owner_q.post(f"remote-{n}", q)
+        except Exception as e: log_line(f"#{n} dropped QUESTION not posted: {e}")
     st["comments"] = comments                        # #1597: the run's own comment bodies (the cloud worker's SKILLS-USED line)
     if not since and cur and (cur[0].get("body") or "").startswith(STARTED): since = cur[0].get("createdAt", "")
     st["pr"] = find_pr(n, run, "all", st["line"], "number,url,isDraft,state,commits", since=since)   # #246: also a claude/* head; #264: this run's PR only
