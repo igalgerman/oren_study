@@ -70,6 +70,22 @@ def take(n, what, head="", runs=None, lim=None, now=None):
     d["log"] = d["log"][-50:]
     _write(k, d, runs)
 
+def refund(n, base, runs=None, why="waiting"):
+    """#1662: a run that only WAITED (an open PR waits for the owner's merge OK, a review, a tester or a running fix round) did no
+    work: the starts it took go back, the count is `base` (the count when the run began) again. Never above the current count,
+    never for a parked issue (a look by hand resets it), never below 0. -> how many starts were given back."""
+    k = issue_of(n)
+    if k is None or hit(k, runs): return 0
+    d = _read(k, runs)
+    c = int(d.get("count", 0) or 0)
+    b = max(0, min(int(base or 0), c))
+    if b >= c: return 0
+    d["count"] = b
+    d.setdefault("log", []).append({"ts": int(time.time()), "what": f"refund:{why}", "head": "", "back": c - b})
+    d["log"] = d["log"][-50:]
+    _write(k, d, runs)
+    return c - b
+
 def end_run(n, runs=None):
     """#1425: a run is DONE: the count of the next run starts at 0 (a rolling issue such as the canary #653 must not add up its
     runs). A parked issue keeps its count (only a look by hand resets it). A real loop inside one run still hits the limit."""
