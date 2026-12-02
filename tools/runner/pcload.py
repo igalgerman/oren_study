@@ -74,8 +74,15 @@ def control_count(ts):
     return sum(t.get("state") == "live" and recover.control_role(t, CONTROL) is not None for t in ts or [])
 
 def top3(procs, terms):
+    """#1095: only a claude process gets a role ('claude session executor'); every other process is named by its own name
+    (a parent-pid walk labelled MsMpEng.exe as a claude session). A claude process inside a herdr terminal still names that terminal."""
     big = sorted(procs, key=lambda p: -(p.get("rss") or 0))[:3]
-    return [f"{p.get('name')} {(p.get('rss') or 0) / 1024 ** 3:.1f} GB ({owner(p['pid'], procs, terms)})" for p in big]
+    out = []
+    for p in big:
+        gb = f"{p.get('name')} {(p.get('rss') or 0) / 1024 ** 3:.1f} GB"
+        if kind(p.get("name")) != "claude": out.append(gb); continue
+        out.append(f"{gb} ({owner(p['pid'], [q for q in procs if q is p or kind(q.get('name')) != 'claude' or q.get('pid') == p['pid']], terms)})")
+    return out
 
 def causes(sample, st, now, control):
     """Pure but for st['cpu_since'] (first time CPU was seen > CPU_MAX). -> [(cause, text)]."""

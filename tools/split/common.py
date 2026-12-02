@@ -16,7 +16,7 @@ GAME_FILES = (".github/workflows/tests.yml", ".github/workflows/deploy.yml", ".g
               "GLOSSARY.md", ".gitattributes",
               ".claude/settings.json", ".claude/hooks/guard.py",       # the session settings + guard hook of #800
               ".claude/hooks/usage_record.py",                         # #1371: the other hook script the settings call (fails open: it only records where the runner is)
-              "FLOW.md", "tools/runner/view.py", "tools/runner/trust.py", "tools/runner/repos.py",   # #1371: the flow rules and the issue reader (view.py needs trust.py + repos.py); config.toml is the renamed stub below
+              "FLOW.md", "tools/runner/view.py", "tools/runner/trust.py", "tools/runner/repos.py", "tools/utf8run.py",   # #1111: view.py reads gh as UTF-8 through utf8run. #1371: the flow rules and the issue reader (view.py needs trust.py + repos.py); config.toml is the renamed stub below
               "oren2/docs/story-mixer.md", "oren2/docs/voice-map.md")  # #1369: two docs that game tests read (day-path, voice-stats); the rest of docs/ stays in INFRA
 GAME_CLAUDE_SRC = "tools/split/game_CLAUDE.md"           # INFRA path of the game CLAUDE.md; it is `CLAUDE.md` in GAME
 GAME_CLAUDE_DST = "CLAUDE.md"

@@ -21,6 +21,7 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import runner as R
 import ghcache, ghauth, trust, remote
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 TITLE = "Questions for the owner"
 OWNER = R.REPO.split("/")[0]
@@ -243,7 +244,7 @@ def yes_in(out):
 
 def yes_gate(n):
     """#1381: the one gate for irreversible owner-approved tools (move_to_data, privacy_cleanup): open only on a real yes for issue n, not on any answer."""
-    r = subprocess.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{n}"], capture_output=True, text=True)
+    r = utf8run.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{n}"], capture_output=True)
     return r.returncode == 0 and yes_in(r.stdout)
 
 def merge_state(n, issue_comments, question_comments):

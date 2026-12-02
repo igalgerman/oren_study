@@ -22,6 +22,7 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import runner as R
 import trust
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 EVERY_H = 6
 def gap_minutes(cfg):
@@ -142,8 +143,8 @@ def _log(msg):
 def last_tool_change():
     """Commit time of the newest change to tools/runner or tools/mods in the main checkout (synced by the watchdog), 0 = unknown."""
     try:
-        p = subprocess.run(["git", "-C", str(R.ROOT), "log", "-1", "--format=%ct", "HEAD", "--", *WATCH],
-                           capture_output=True, text=True, timeout=30)
+        p = utf8run.run(["git", "-C", str(R.ROOT), "log", "-1", "--format=%ct", "HEAD", "--", *WATCH],
+                           capture_output=True, timeout=30)
         return int(p.stdout.strip() or 0) if p.returncode == 0 else 0
     except (OSError, ValueError, subprocess.SubprocessError): return 0
 

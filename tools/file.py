@@ -6,6 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import projects as P
 sys.path.insert(0, str(Path(__file__).resolve().parent / "runner"))
 import scrub
+import utf8run   # #1111: one UTF-8 helper
 
 def gh(args, **kw):
     """Every gh call goes through the privacy scrub (#783)."""
@@ -38,7 +39,7 @@ def plan(kind, project, title, body, labels=(), head=None, reg=None):
     return {"repo": repo, "project": project, "labels": lab, "cmd": cmd}
 
 def current_branch():
-    r = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True)
+    r = utf8run.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True)
     return r.stdout.strip()
 
 def label_args(repo, number, labels):

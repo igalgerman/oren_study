@@ -24,6 +24,7 @@ REFUSE_TEXT = re.compile(r"(family[-_ ]?code\s*[:=]\s*\S+|(api[-_]?key|secret|to
 TEXT_EXT = {".md", ".txt", ".json", ".csv", ".html", ".js", ".py", ".toml", ".yml", ".yaml"}
 
 import owner_q
+import utf8run   # #1111: one UTF-8 helper
 yes_in = owner_q.yes_in          # #1381: one shared rule (a real yes, no "no"; a bare reaction is not a yes)
 def GATE(): return owner_q.yes_gate(ISSUE)
 def ASK(text): subprocess.run([sys.executable, str(HERE / "runner" / "owner_q.py"), "ask", f"#{ISSUE}", text, "--gates", str(ISSUE)])
@@ -32,7 +33,7 @@ def plan_path(): return scrub.HOME / "move_to_data_plan.txt"
 def result_path(): return scrub.HOME / "move_to_data_result.txt"
 
 def tracked(root):
-    out = subprocess.run(["git", "-C", str(root), "ls-files"], capture_output=True, text=True).stdout
+    out = utf8run.run(["git", "-C", str(root), "ls-files"], capture_output=True).stdout
     return [l for l in out.splitlines() if l]
 
 def refused(root, rel):

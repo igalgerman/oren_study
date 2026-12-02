@@ -8,6 +8,7 @@ closed ('log key ok'). Other errors (offline, 5xx) are not a missing key: rc 0, 
 The key itself is never read, printed or posted."""
 import json, os, sys, time, urllib.error, urllib.request
 from pathlib import Path
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
@@ -43,7 +44,7 @@ def _plain_gh(*args):
     import subprocess, repos, scrub
     try:
         cmd, _ = scrub.scrub_cmd(["gh", *args, "--repo", repos.INFRA])       # #783: the privacy scrub also covers this path
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        p = utf8run.run(cmd, capture_output=True, timeout=60)
         return p.returncode, (p.stdout or "") + (p.stderr or "")
     except (OSError, subprocess.SubprocessError) as e: return 1, str(e)
 
