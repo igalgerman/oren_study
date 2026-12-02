@@ -459,6 +459,10 @@ def _flush_one(gh=None):
     for p in list(_state().get("pending", [])):
         ref = issue_ref(p["window"])
         if ref and _issue_closed(ref[1:], gh): drop_pending(key_of(p["window"], p["question"]), f"issue {ref} is closed"); continue
+        import merge_ok as MO                                 # #1389: a queued merge-OK question is checked again now: PR open and head unchanged, else dropped (unreadable: stays queued)
+        why = MO.pending_stale(p["question"])
+        if why is None: continue
+        if why: drop_pending(key_of(p["window"], p["question"]), f"merge-OK question is stale: {why}"); continue
         post(p["window"], p["question"], p.get("tail", ""), gh, p.get("gates", ()))
     for p in list(_state().get("pending_answers", [])):      # #800: answer records waiting for the App token
         if post_app(p["n"], p["text"], gh):
@@ -627,9 +631,22 @@ def new_answers(cs, seen):
     tool = lambda b: MARK in b or KEY_RE.search(b) or b.lstrip().startswith("ANSWERED")
     return [c for c in trust.only(cs[seen:]) if not tool(c.get("body") or "")]    # #800: only the owner's own account
 
+def retire_merge_ok(gh=None):
+    """#1389: every project's OPEN merge-OK question whose PR is merged/closed or whose head moved is marked done (ANSWERED line only: no answer
+    for the owner, the gate is untouched) and leaves the owner's list. Never raises; an unreadable list or PR leaves the question. -> retired keys."""
+    import merge_ok as MO
+    out = []
+    for repo in all_repos():
+        try:
+            with in_repo(repo):
+                out += MO.retire_stale(open_list(gh) or [], MO.pr_live, lambda key, text="": mark_answered(key, text, gh))
+        except Exception as e: _log(f"retire_merge_ok {repo}: {type(e).__name__}: {e}")
+    return out
+
 def answers_tick(tell, gh=None):
     """Watchdog: the owner replied in the questions issue -> tell the orchestrator (reply + open questions) so it relays the answer."""
     flush_pending(gh)                                # gh=None here: queued answer records go out as the App only (#800), never via R.gh's owner fallback
+    retire_merge_ok(gh)                              # #1389
     gh = gh or GH
     try: archive_tick(gh)                            # #912: no-op until the owner's OK for the first move
     except Exception: pass
