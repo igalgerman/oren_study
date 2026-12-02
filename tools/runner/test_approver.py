@@ -44,6 +44,14 @@ assert A.needs_owner(F(wf), patches={wf: "+      - run: echo hi"}) == ""
 for bad in ("+        env: ${{ secrets.X }}", "+permissions: write-all", "+      - run: gh pr merge 1", "-  pull_request_target:"):
     assert "workflow" in A.needs_owner(F(wf), patches={wf: bad}), bad
 assert "workflow" in A.needs_owner(F(wf)) and "workflow" in A.needs_owner(F(wf), patches={wf: ""})
+# #1722: read-only permissions, bare "merge", a known or removed secret do not need the owner; write permissions, a NEW secret, gh pr merge, pull_request_target, GITHUB_TOKEN do
+for ok in ("+permissions:\n+  contents: read", "+permissions: {}", "+permissions:\n+  actions: read", "+      - run: echo merge the results",
+           "+  merge_group:", "-        env: ${{ secrets.X }}", " e: ${{ secrets.X }}\n+        env: ${{ secrets.X }}"):
+    assert A.needs_owner(F(wf), patches={wf: ok}) == "", ok
+for bad in ("+permissions:\n+  contents: write", "+permissions:\n+  pull-requests: write", "+permissions: write-all", "+permissions: contents: write",
+            " e: ${{ secrets.X }}\n+        env: ${{ secrets.Y }}", "+  run: gh pr merge 2", "+  pull_request_target:", "+  t: ${{ github.token }} GITHUB_TOKEN",
+            "+permissions:\n+  contents: read\n+  id-token: write", "+  automerge: 1"):
+    assert "workflow" in A.needs_owner(F(wf), patches={wf: bad}), bad
 # the approval: from the runner's own approver run (its one-time code), bound to the exact head; any new commit voids it
 ap = lambda pr, h, v="APPROVE", k=K, **kw: {"body": f"זה מתקן משהו קטן.\nאין שינוי במשחק.\napprover PR #{pr} head {h} {v} {k}", "author": {"login": "x"}, **kw}
 assert A.approval_state(7, H1, [ap(7, H1)], K) == "approved"
