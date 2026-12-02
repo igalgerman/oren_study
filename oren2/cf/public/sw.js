@@ -5,7 +5,10 @@
    - /api/tts?... audio: saved copy first (these URLs never change), at most MAX sentences, oldest used dropped first
    - /api/save and everything else: never cached
    - postMessage({type:'prefetch', urls?:[...]}) saves a list of sentences (default: the server's list of all game
-     sentences, /api/tts/list); progress is posted back as {type:'prefetch', left, ok, fail}. */
+     sentences, /api/tts/list); progress is posted back as {type:'prefetch', left, ok, fail}.
+   - owner console push (#879, #1586): the 'push' handler shows one notification per new question; 'notificationclick' opens or focuses /console.
+     The /console page registers this same worker (navigator.serviceWorker.register('/sw.js')) when the owner taps its notifications button;
+     the worker needs the Pages secrets VAPID_PUBLIC_KEY + VAPID_PRIVATE_KEY (owner script: tools/vapid_secrets.py). */
 const PAGE = 'oren-page-v1', AUDIO = 'oren-audio-v2', MAX = 1500;
 const SHELL = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(PAGE).then(c => c.addAll(SHELL).then(() => c.add('/api/tts/status').catch(() => {}))).then(() => self.skipWaiting())));
