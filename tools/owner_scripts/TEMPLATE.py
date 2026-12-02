@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""TEMPLATE for a new owner script (#1486, #1673). Copy it to tools/owner_scripts/<issue>_<name>.py. Agents never run it.
+Rules: backup first (outside the repo, print the path); change nothing if something is unexpected; print the undo.
+  --check  = dry run: changes NOTHING (no file, PR, setting, backup) and prints what it would do.
+  any other flag stops with an error and exit code 2 BEFORE any change (strict argparse below).
+  no flags = the owner's real run.
+Run from the repo root: python3 tools/owner_scripts/<name>.py [--check]"""
+import argparse, sys
+
+def main(check=False):
+    """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
+    # 1. read-only checks; if something is unexpected: print why, "Nothing changed.", return 1
+    if check:
+        print("CHECK: would back up X, change Y. Nothing changed."); return 0
+    # 2. backup first, print its path; 3. the change; 4. print "Undo: ..."
+    print("Done. Undo: ...")
+    return 0
+
+def parse(argv):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
+    ap.add_argument("--check", action="store_true", help="dry run: change nothing, print what would be done")
+    return ap.parse_args(argv)
+
+if __name__ == "__main__": sys.exit(main(check=parse(sys.argv[1:]).check))
