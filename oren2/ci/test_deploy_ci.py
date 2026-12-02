@@ -251,7 +251,7 @@ CF["kv"] = []; assert d.bind(pv, "id1")[0] is False and len(CF["patch"]) == n   
 assert d.bind(dict(pv, PAGES_PROJECT="oren-game"), "id9")[0] is False and len(CF["patch"]) == n                        # production project: refused
 assert d.bind(dict(pv, CF_API="http://127.0.0.1:1/x"), "id9")[0] is False                                              # unreadable API: stop
 ok_, line = d.bind(env, "id1"); assert ok_ and "SAVES" not in line                                                     # production create/rebind
-assert CF["patch"][-1] == ("oren-game", {"deployment_configs": {"production": {"d1_databases": {"DB": {"id": "id1"}}}, "preview": {"d1_databases": {"DB": {"id": "id1"}}}}})
+assert CF["patch"][-1] == ("oren-game", {"deployment_configs": {"production": {"d1_databases": {"DB": {"id": "id1"}}}}})   # #1682: production binds production only; the preview config is the branch previews' own
 assert d.main(["bind", ""]) == 1
 assert 'ci/deploy_ci.py bind "$DBID"' in sh and "-X PATCH" not in sh, "deploy.sh binds only through deploy_ci.py bind"
 print("ok preview binding DB + own SAVES KV (#815)")
@@ -293,3 +293,87 @@ def test_tour_voice_check_waits_for_slow_clips():
 
 test_tour_voice_check_waits_for_slow_clips()
 print('ok tour voice-question waits (#1540)')
+
+
+# ---- #1682: pr-N branch previews use their OWN database + KV, never the live family save / play log ----
+BR = dict(env, DEPLOY_BRANCH="pr-5", PAGES_PROJECT="oren-game")          # a branch preview of the production Pages project (no PREVIEW=1)
+assert d.branch_mode(BR) and not d.branch_mode(dict(BR, DEPLOY_BRANCH="main")) and not d.branch_mode(dict(BR, DEPLOY_BRANCH="")) \
+    and not d.branch_mode(dict(BR, PREVIEW="1")) and not d.branch_mode(env)
+assert d.db_decision("prod", "", "prod", branch=True)[0] == "stop"                     # the production database as a preview database: refused
+assert d.db_decision("pv", "", "prod", branch=True)[0] == "ok" and d.db_decision("", "", "prod", branch=True)[0] == "create"   # its own: found, or created (a new empty database, nothing live)
+CF.update(dbs=[{"name": "oren-game", "uuid": "id1"}, {"name": "oren-game-pr-preview", "uuid": "idB"}], patch=[], kvpost=0,
+          kv=[{"id": "kvprod", "title": "oren-game-saves"}], projects={"oren-game": prodcfg("id1", "kvprod")})
+assert d.dbguard(BR)[:2] == ("ok", "idB"), d.dbguard(BR)                               # the branch database is found by its own name
+CF["dbs"][1]["uuid"] = "id1"; assert d.dbguard(BR)[0] == "stop"                         # ... and refused if it is the production id
+CF["dbs"] = [{"name": "oren-game", "uuid": "id1"}]; assert d.dbguard(BR)[0] == "create"  # none yet: created without ALLOW_DB_CREATE (it is a new, separate database)
+n = len(CF["patch"])
+ok_, line = d.bind(BR, "idB"); assert ok_ and "idB" not in line and "kv-new" not in line, line
+(proj, body), = CF["patch"][n:]
+assert proj == "oren-game" and list(body["deployment_configs"]) == ["preview"], body   # ONLY the preview config: the production config is never PATCHed
+c = body["deployment_configs"]["preview"]
+assert c["d1_databases"]["DB"]["id"] == "idB" and c["kv_namespaces"]["SAVES"]["namespace_id"] == "kv-new-1", body
+assert "kvprod" not in json.dumps(body) and '"id1"' not in json.dumps(body) and CF["kv"][-1]["title"] == "oren-game-pr-saves"
+n = len(CF["patch"])
+assert d.bind(BR, "id1")[0] is False and len(CF["patch"]) == n                         # production's database: refused
+CF["kv"] = [{"id": "kvprod", "title": "oren-game-pr-saves"}]; assert d.bind(BR, "idB")[0] is False and len(CF["patch"]) == n   # production's KV: refused
+# the deploy guard right before the deployment: the project's preview config must not be the production database / KV (a failed PATCH, an old binding)
+def cfg(pdb, pkv, vdb, vkv):
+    return {"deployment_configs": {"production": {"d1_databases": {"DB": {"id": pdb}}, "kv_namespaces": {"SAVES": {"namespace_id": pkv}}},
+                                   "preview": {"d1_databases": ({"DB": {"id": vdb}} if vdb else {}), "kv_namespaces": ({"SAVES": {"namespace_id": vkv}} if vkv else {})}}}
+assert d.preview_bound(cfg("id1", "kvprod", "idB", "kvB").get("deployment_configs"))[0]
+for bad_cfg in (cfg("id1", "kvprod", "id1", "kvB"), cfg("id1", "kvprod", "idB", "kvprod"), cfg("id1", "kvprod", "", "kvB"), cfg("id1", "kvprod", "idB", "")):
+    ok_, line = d.preview_bound(bad_cfg["deployment_configs"]); assert not ok_ and "id1" not in line and "kvprod" not in line, (bad_cfg, line)
+os.environ.update(BR); os.environ.pop("PREVIEW", None)
+CF["projects"] = {"oren-game": cfg("id1", "kvprod", "idB", "kvB")}; assert d.main(["previewguard"]) == 0
+CF["projects"] = {"oren-game": cfg("id1", "kvprod", "id1", "kvprod")}; assert d.main(["previewguard"]) == 1          # preview bound to production: refused
+CF["projects"] = {}; assert d.main(["previewguard"]) == 1                                                            # unreadable / empty: refused (never deploys on a guess)
+for k in BR:
+    if k not in env: os.environ.pop(k, None)
+os.environ.pop("DEPLOY_BRANCH", None)
+# deploy.sh: a branch preview always binds its own database, and the guard runs right before the deployment
+dsh = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cf", "tools", "deploy.sh")).read()
+assert "previewguard" in dsh and dsh.index("previewguard") < dsh.index("/pages/projects/$PROJECT/deployments"), "deploy.sh: the preview guard runs before the deployment"
+assert '"$BRANCH" = 1 ]' in dsh.split("python3 ci/deploy_ci.py bind")[0].split('"$ACTION" != ok')[-1], "a pr-<n> deploy always binds"
+assert 'BRANCH_DB_NAME:-%s}' % d.BRANCH_DB in dsh, "deploy.sh and deploy_ci.py name the same branch database"
+
+# the check after a preview deploy: a save and a log write from the preview must not show up on the live site
+LIVE, PREV = {"saves": {}, "logs": []}, {"saves": {}, "logs": []}
+SHARE = {"same": False}
+class S(BaseHTTPRequestHandler):
+    side = None
+    def log_message(self, *a): pass
+    def _send(self, code, body, hd=None):
+        b = body.encode(); self.send_response(code); self.send_header("content-length", str(len(b)))
+        for k, v in (hd or {}).items(): self.send_header(k, v)
+        self.end_headers(); self.wfile.write(b)
+    def st(self): return LIVE if (SHARE["same"] or self.server.name == "live") else PREV
+    def do_GET(self):
+        st = self.st()
+        if self.path.startswith("/api/save/"): return self._send(200, st["saves"][self.path], {}) if self.path in st["saves"] else self._send(404, "{}")
+        if self.path.startswith("/api/log/raw"):
+            if self.headers.get("x-admin-key") != "rk": return self._send(401, '{"error":"unauthorized"}')
+            sid = self.path.split("sid=")[1].split("&")[0]; return self._send(200, json.dumps({"rows": [r for r in st["logs"] if r["sid"] == sid]}))
+        self._send(404, "{}")
+    def do_PUT(self): self.st()["saves"][self.path] = self.rfile.read(int(self.headers["content-length"])).decode(); self._send(200, '{"ok":true}')
+    def do_DELETE(self):
+        st = self.st(); st["saves"].pop(self.path, None); self._send(200, '{"ok":true}')
+    def do_POST(self):
+        o = json.loads(self.rfile.read(int(self.headers["content-length"]))); self.st()["logs"].append({"sid": o["sid"]}); self._send(200, '{"ok":true}')
+def site(name):
+    x = ThreadingHTTPServer(("127.0.0.1", 0), S); x.name = name; threading.Thread(target=x.serve_forever, daemon=True).start(); return "http://127.0.0.1:%d" % x.server_address[1]
+LU, PU = site("live"), site("prev")
+ok_, lines = d.isolation(PU, LU, "rk"); assert ok_ and all("FAIL" not in l for l in lines), lines
+assert not LIVE["saves"] and not PREV["saves"], "the test save is removed again from the preview"
+assert not LIVE["logs"] and PREV["logs"], "the log write reached only the preview"
+SHARE["same"] = True                                                         # the preview wrote to the live database
+ok_, lines = d.isolation(PU, LU, "rk"); assert not ok_ and any("save" in l and "FAIL" in l for l in lines) and any("log" in l and "FAIL" in l for l in lines), lines
+SHARE["same"] = False; LIVE["logs"].clear(); PREV["logs"].clear()
+ok_, lines = d.isolation(PU, LU, ""); assert ok_ and any("log" in l and "skipped" in l for l in lines), lines   # no read key: the log leg says it was skipped, the save leg still decides
+ok_, lines = d.isolation("http://127.0.0.1:1", LU, "rk"); assert not ok_, lines   # a preview that cannot be reached proves nothing: fail
+os.environ["LOG_READ_KEY"] = "rk"
+assert d.main(["isolation", PU, LU]) == 0
+SHARE["same"] = True; assert d.main(["isolation", PU, LU]) == 1; SHARE["same"] = False
+os.environ.pop("LOG_READ_KEY")
+pvw = open(os.path.join(WFDIR, "preview.yml")).read()
+assert "deploy_ci.py isolation" in pvw and "https://oren-game.pages.dev" in pvw.split("deploy_ci.py isolation")[1].split("\n")[0] and "LOG_READ_KEY" in pvw, "preview.yml runs the isolation check after the deploy"
+print("ok pr previews use their own database, guard + isolation check (#1682)")

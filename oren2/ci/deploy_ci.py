@@ -13,6 +13,10 @@
   python3 oren2/ci/deploy_ci.py dbguard               #3 #815: deploy.sh's database check; prints '<ok|create|rebind> <id>' or one line (no id) and exit 1
   python3 oren2/ci/deploy_ci.py bind <db id>          #815: deploy.sh's Pages binding PATCH: DB; PREVIEW=1 also its own KV '<project>-saves' as SAVES
                                                       (found by exact title or created, never production's); one line (no id), exit 1 on a failure
+  python3 oren2/ci/deploy_ci.py previewguard          #1682: deploy.sh's last check before a pr-<n> deployment: the Pages project's PREVIEW config has its own
+                                                      database + KV, never the production ones (empty / unreadable = refused); exit 1 = stop
+  python3 oren2/ci/deploy_ci.py isolation <preview> <live>  #1682: after a preview deploy: a save (then deleted) and a log write made on the preview must not
+                                                      appear on the live site (env LOG_READ_KEY reads the live log; without it the log leg says skipped); exit 1 = leak
   python3 oren2/ci/deploy_ci.py plan                  which sha to deploy (env EVENT, RUN_SHA, MAIN_SHA, GREEN_SHA) -> output sha ("" = skip)"""
 import json, os, secrets, subprocess, sys, time, urllib.error, urllib.request
 
@@ -36,9 +40,9 @@ def summary(r):
     return (f"## Deploy: {'ok' if r['ok'] else 'FAILED'}\n\n"
             f"- deployment URL: {r['url'] or '-'}\n- D1 bound: {'yes' if r['d1'] else 'no'}\n")
 
-def _req(method, url, body=None):
+def _req(method, url, body=None, headers=None):
     data = body.encode() if body is not None else None
-    h = dict(UA, **({"content-type": "application/json"} if data else {}))
+    h = dict(UA, **({"content-type": "application/json"} if data else {}), **(headers or {}))
     try:
         with urllib.request.urlopen(urllib.request.Request(url, data=data, method=method, headers=h), timeout=30) as r:
             return r.status, r.read().decode("utf-8", "replace")
@@ -111,10 +115,20 @@ def branch_guard(branch, enabled, preview=False):
     on = switch(enabled)[0]
     return on, "deploy on in this repo" if on else "deploy off in this repo: no production deploy"
 
-def db_decision(found, bound, prod_id="", preview=False, allow_create=False):
+def branch_mode(env):
+    """#1682: a pr-<n> branch preview of the production Pages project (DEPLOY_BRANCH set and not main, not the separate PREVIEW project).
+    It runs on the project's `preview` config, which gets its own database + KV; the production config is never touched."""
+    return (env.get("DEPLOY_BRANCH") or "main") != "main" and env.get("PREVIEW") != "1"
+
+BRANCH_DB = "oren-game-pr-preview"      # the one database of all pr-<n> previews (never the production one)
+
+def db_decision(found, bound, prod_id="", preview=False, allow_create=False, branch=False):
     """#815: the save database is never created or rebound by itself. found = id of the database found by name ('' = none), bound = id the Pages
     project has bound today. -> (action ok|create|rebind|stop, one line; never an id). Preview mode (own project + own database) refuses the
-    production id (prod_id)."""
+    production id (prod_id). branch (#1682, a pr-<n> preview): the same refusal, but a missing database is created (a new empty one, nothing live)."""
+    if branch:
+        if found and found == prod_id: return "stop", "branch preview database is the production database: refused"
+        return ("ok", "branch preview database found") if found else ("create", "branch preview database not found: creating")
     if preview:
         if found and found == prod_id: return "stop", "preview database is the production database: refused"
         if not found: return ("create", "preview database not found: creating (ALLOW_DB_CREATE=1)") if allow_create else ("stop", "preview database not found: stopping")
@@ -140,7 +154,8 @@ def _prod_config(env, tok):
 def dbguard(env):
     """Reads the Cloudflare API (env CLOUDFLARE_API_TOKEN, CF_API, PAGES_PROJECT, DB_NAME, PREVIEW=1, PROD_PROJECT, ALLOW_DB_CREATE) -> (action, id, line)."""
     tok, name, proj = env.get("CLOUDFLARE_API_TOKEN", ""), env.get("DB_NAME", "oren-game"), env.get("PAGES_PROJECT", "oren-game")
-    preview = env.get("PREVIEW") == "1"
+    preview, branch = env.get("PREVIEW") == "1", branch_mode(env)
+    if branch: name = env.get("BRANCH_DB_NAME", BRANCH_DB)         # #1682: a pr-<n> preview looks for its OWN database by name
     if preview and proj == env.get("PROD_PROJECT", "oren-game"): return "stop", "", "preview project is the production project: refused, no deploy"
     try:
         r = _cf("/d1/database?name=" + name, tok, env=env).get("result") or []
@@ -148,24 +163,26 @@ def dbguard(env):
         def bound_of(pr):
             c = (_cf("/pages/projects/" + pr, tok, env=env).get("result") or {}).get("deployment_configs", {}).get("production", {})
             return ((c.get("d1_databases") or {}).get("DB") or {}).get("id", "")
-        bound = "" if preview else bound_of(proj)
-        prod_id = bound_of(env.get("PROD_PROJECT", "oren-game")) if preview else ""
+        bound = "" if preview or branch else bound_of(proj)
+        prod_id = bound_of(env.get("PROD_PROJECT", "oren-game")) if preview or branch else ""
     except Exception as e:
         return "stop", "", "Cloudflare API unreadable (%s): stopping, no deploy" % type(e).__name__
-    a, line = db_decision(found, bound, prod_id, preview, env.get("ALLOW_DB_CREATE") == "1")
+    a, line = db_decision(found, bound, prod_id, preview, env.get("ALLOW_DB_CREATE") == "1", branch)
     return a, found, line
 
-def bind_body(db_id, kv_id=""):
-    """Pure: the Pages PATCH body. DB on production + preview; kv_id (the preview project only) adds its own KV as SAVES (the worker's
-    save DELETE and a GET of a missing key use env.SAVES). The production project's SAVES binding is never touched (no kv_id there)."""
+def bind_body(db_id, kv_id="", only=""):
+    """Pure: the Pages PATCH body. DB on production + preview (the separate PREVIEW project, where both are its own); kv_id (the preview
+    project only) adds its own KV as SAVES (the worker's save DELETE and a GET of a missing key use env.SAVES). The production project's
+    SAVES binding is never touched (no kv_id there). #1682: the production project binds `production` ONLY (only="production"), and a pr-<n>
+    branch preview binds `preview` ONLY (only="preview"): a preview config is never the production database."""
     b = {"d1_databases": {"DB": {"id": db_id}}}
     if kv_id: b["kv_namespaces"] = {"SAVES": {"namespace_id": kv_id}}
-    return {"deployment_configs": {"production": b, "preview": b}}
+    return {"deployment_configs": {only: b}} if only else {"deployment_configs": {"production": b, "preview": b}}
 
-def preview_kv(env, tok, prod_kv):
+def preview_kv(env, tok, prod_kv, suffix="-saves"):
     """PREVIEW=1: -> the id of the preview project's own KV namespace '<PAGES_PROJECT>-saves' (exact title, else created) or '' when it
-    would be the production KV (prod_kv)."""
-    title = env.get("PAGES_PROJECT", "") + "-saves"
+    would be the production KV (prod_kv). #1682: a pr-<n> preview uses '<PAGES_PROJECT>-pr-saves'."""
+    title = env.get("PAGES_PROJECT", "") + suffix
     kv = ""
     for page in range(1, 21):
         r = _cf(f"/storage/kv/namespaces?per_page=100&page={page}", tok, env=env).get("result") or []
@@ -178,20 +195,77 @@ def bind(env, db_id):
     """#815: deploy.sh's binding PATCH (only on create/rebind, or every run of the separate PREVIEW project). -> (ok, one line; never an id).
     PREVIEW=1: DB + its own KV as SAVES, both refused when equal to production's ids; the production project itself is refused."""
     tok, proj, preview = env.get("CLOUDFLARE_API_TOKEN", ""), env.get("PAGES_PROJECT", "oren-game"), env.get("PREVIEW") == "1"
+    branch = branch_mode(env)
     if not db_id: return False, "no database id: binding refused, no deploy"
     try:
         kv = ""
-        if preview:
+        if branch:                                          # #1682: only the project's `preview` config, its own DB + KV, never production's
+            prod = _prod_config(env, tok)
+            if db_id == ((prod.get("d1_databases") or {}).get("DB") or {}).get("id"): return False, "branch preview database is the production database: refused"
+            kv = preview_kv(env, tok, ((prod.get("kv_namespaces") or {}).get("SAVES") or {}).get("namespace_id", ""), "-pr-saves")
+            if not kv: return False, "branch preview KV (SAVES) not found, not created or the production one: refused, no deploy"
+        elif preview:
             if proj == env.get("PROD_PROJECT", "oren-game"): return False, "preview project is the production project: refused, no deploy"
             prod = _prod_config(env, tok)
             if db_id == ((prod.get("d1_databases") or {}).get("DB") or {}).get("id"): return False, "preview database is the production database: refused"
             kv = preview_kv(env, tok, ((prod.get("kv_namespaces") or {}).get("SAVES") or {}).get("namespace_id", ""))
             if not kv: return False, "preview KV (SAVES) not found, not created or the production one: refused, no deploy"
-        d = _cf("/pages/projects/" + proj, tok, "PATCH", bind_body(db_id, kv), env)
+        d = _cf("/pages/projects/" + proj, tok, "PATCH", bind_body(db_id, kv, "preview" if branch else "" if preview else "production"), env)
     except Exception as e:
         return False, "Cloudflare API unreadable (%s): binding failed, no deploy" % type(e).__name__
     if not d.get("success"): return False, "binding PATCH refused by Cloudflare: no deploy"
-    return True, "bound: DB" + (" + its own KV as SAVES (preview)" if kv else "")
+    return True, "bound: DB" + (" + its own KV as SAVES (" + ("pr preview config only" if branch else "preview") + ")" if kv else "")
+
+def preview_bound(cfgs):
+    """#1682: pure -> (ok, one line; never an id). cfgs = the Pages project's deployment_configs. A pr-<n> preview runs on the `preview` config:
+    it must have its own DB and its own KV (SAVES), neither the production one. Missing or equal = refused (a failed PATCH never deploys on a guess)."""
+    def ids(c): return (((c.get("d1_databases") or {}).get("DB") or {}).get("id", ""), ((c.get("kv_namespaces") or {}).get("SAVES") or {}).get("namespace_id", ""))
+    pdb, pkv = ids((cfgs or {}).get("production") or {}); vdb, vkv = ids((cfgs or {}).get("preview") or {})
+    if not vdb: return False, "preview config has no database: refused, no deploy"
+    if not vkv: return False, "preview config has no KV (SAVES): refused, no deploy"
+    if vdb == pdb: return False, "preview config is bound to the production database: refused, no deploy"
+    if vkv == pkv: return False, "preview config is bound to the production KV: refused, no deploy"
+    return True, "preview config has its own database + KV"
+
+def previewguard(env):
+    """#1682: deploy.sh's check right before a deployment (env CLOUDFLARE_API_TOKEN, CF_API, PAGES_PROJECT). -> (ok, line)."""
+    try: cfgs = (_cf("/pages/projects/" + env.get("PAGES_PROJECT", "oren-game"), env.get("CLOUDFLARE_API_TOKEN", ""), env=env).get("result") or {}).get("deployment_configs")
+    except Exception as e: return False, "Cloudflare API unreadable (%s): no deploy" % type(e).__name__
+    return preview_bound(cfgs)
+
+def isolation(preview, live, key="", tries=3, wait=2):
+    """#1682: the check after a preview deploy -> (ok, lines). A save (random id, marked smoke) and a one-event log batch (random session, auto:1) are
+    written on the PREVIEW address; neither may be readable on the LIVE address. The save leg also proves the preview took the write (else it proves
+    nothing = fail) and removes it again. The log leg reads the live log with `key` (LOG_READ_KEY); no key = it says skipped. No play data is used."""
+    preview, live = preview.rstrip("/"), live.rstrip("/"); lines, ok = [], True
+    sid, fam, mark = "iso" + secrets.token_hex(6), secrets.token_hex(16), str(time.time())
+    u = "/api/save/" + secrets.token_hex(16)
+    try:
+        put = _req("PUT", preview + u, json.dumps({"v": 4, "smoke": mark}))[0]
+        back = _req("GET", preview + u)
+        if put != 200 or back[0] != 200 or json.loads(back[1]).get("smoke") != mark: ok = False; lines.append("FAIL save: the preview did not take its own test save")
+        else:
+            s = _req("GET", live + u)[0]
+            if s == 200: ok = False; lines.append("FAIL save: a save written on the preview is readable on the live site")
+            elif s != 404: ok = False; lines.append("FAIL save: the live site answered %s (expected 404)" % s)
+            else: lines.append("ok save: not on the live site")
+    except Exception as e: ok = False; lines.append("FAIL save: check could not run (%s)" % type(e).__name__)
+    finally:
+        try: _req("DELETE", preview + u)
+        except Exception: pass
+    try:
+        w = _req("POST", preview + "/api/log", json.dumps({"fam": fam, "sid": sid, "tz": 0, "ev": [{"i": 1, "t": 0, "k": "start", "auto": 1}]}))[0]
+        if w != 200: ok = False; lines.append("FAIL log: the preview did not take its own test log batch (%s)" % w)
+        elif not key: lines.append("skipped log: no read key (LOG_READ_KEY), the live log was not read")
+        else:
+            for i in range(tries):                                  # the live read is retried: a newly written row may take a moment
+                s, t = _req("GET", live + "/api/log/raw?n=5&sid=" + sid, headers={"x-admin-key": key})   # the key goes in a header, never a URL
+                if s != 200: ok = False; lines.append("FAIL log: the live log could not be read (%s)" % s); break
+                if sid in t: ok = False; lines.append("FAIL log: a log batch written on the preview is in the live log"); break
+                if i < tries - 1: time.sleep(wait)
+            else: lines.append("ok log: not in the live log")
+    except Exception as e: ok = False; lines.append("FAIL log: check could not run (%s)" % type(e).__name__)
+    return ok, lines
 
 def attempted_cache(sha):
     """A deploy of `sha` was tried: the deploy job saves the Actions cache key deploy-attempt-<sha> before deploy.sh (needs actions: read)."""
@@ -306,6 +380,11 @@ def main(argv, attempted=attempted_cache):
     if argv == ["branchguard"]:
         ok, line = branch_guard(os.environ.get("DEPLOY_BRANCH", ""), os.environ.get("DEPLOY_ENABLED", ""), os.environ.get("PREVIEW") == "1"); print(line, file=sys.stderr if ok else sys.stdout)
         return 0 if ok else 1
+    if argv == ["previewguard"]:
+        ok, line = previewguard(os.environ); print(line, file=sys.stderr if ok else sys.stdout); return 0 if ok else 1
+    if len(argv) == 3 and argv[0] == "isolation":
+        ok, lines = isolation(argv[1], argv[2], os.environ.get("LOG_READ_KEY", ""), tries=int(os.environ.get("ISOLATION_TRIES", "3")), wait=int(os.environ.get("ISOLATION_WAIT", "2")))
+        text = "\n## Preview isolation (#1682)\n\n" + "".join("- %s\n" % l for l in lines); _append("GITHUB_STEP_SUMMARY", text); print(text); return 0 if ok else 1
     if argv == ["dbguard"]:
         a, i, line = dbguard(os.environ); print(line, file=sys.stderr)
         if a == "stop": return 1
