@@ -31,7 +31,11 @@ DEFAULTS = {"enabled": False, "autoreload_off_confirmed": False, "max_budget_usd
 TOOLS = ["Read", "Glob", "Grep", "Skill", "Bash(gh pr view:*)", "Bash(gh pr diff:*)", "Bash(gh issue view:*)", "Bash(python3 tools/runner/view.py:*)", "Bash(python3 tools/runner/owner_q.py gate:*)",
          "Bash(python tools/runner/view.py:*)", "Bash(python tools/runner/owner_q.py gate:*)", "Bash(py tools/runner/view.py:*)", "Bash(py tools/runner/owner_q.py gate:*)",
          "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)"]
-for _py in {sys.executable}:      # #1744: the reviewer may also call the helpers with the full interpreter path of this runner
+PY_FWD = sys.executable.replace("\\", "/")     # #1766: the interpreter of this runner, forward slashes
+def helper_py():
+    """#1766: the interpreter the reviewer prompt names: this runner's own (forward slashes) on the PC, where `python3` is only the broken Store alias; `python3` elsewhere."""
+    return PY_FWD if os.name == "nt" and sys.executable else "python3"
+for _py in dict.fromkeys([sys.executable, PY_FWD]):      # #1766: allow BOTH the backslash and the forward-slash form
     TOOLS += [f"Bash({_py} tools/runner/view.py:*)", f"Bash({_py} tools/runner/owner_q.py gate:*)"]
 DENY = ["Bash(gh pr merge:*)", "Bash(gh pr comment:*)", "Bash(gh pr review:*)", "Bash(gh issue comment:*)", "Bash(gh api:*)", "Edit", "Write"]
 CREDIT_RE = re.compile(r"credit balance is too low|billing[_ ]error|insufficient[_ ]credit|out of credit|purchase credits", re.I)
