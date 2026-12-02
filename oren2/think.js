@@ -309,7 +309,7 @@ function round(o){/* o: {id, sk, title, bg, back, n, next(i) → q, again} */
       if(k===q.ans){lock=true;done(tries===0);if(T.rdA)T.rdA(q,tries,b);b.classList.add('ok');sfx.ok(i);const g=tries||(HB&&HB.step)?1:2;gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);
         if(tries)explain();else setTimeout(next,D(900));return;}
       tries++;err++;done(false);b.classList.add('bad');b.disabled=true;sfx.no();
-      if(tries>=2||q.opts.length<=2){lock=true;row.children[q.ans].classList.add('show');if(HB&&HB.el.isConnected){HB.answer();explain(true);}else explain();}}
+      if(tries>=2||q.opts.length<=2){lock=true;row.children[q.ans].classList.add('show');if(HB&&HB.el.isConnected&&tries>=2){HB.answer();explain(true);}else explain();/* #1734 the help pops up by itself only after 2 wrong answers */}}
     T.setKey(e=>{if(/^[1-9]$/.test(e.key)){const b=row.children[+e.key-1];if(b)b.click();}});
     window.__think={q,get ans(){return q.ans;},wrap,i};};
   function next(){if(!wrap.isConnected)return;i++;if(i>=o.n){T.setKey(null);T.finishAct(o.id,err,o.n,gems,o.back,o.again);}else render();}

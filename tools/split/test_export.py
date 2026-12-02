@@ -100,7 +100,7 @@ print("ok one allow list")
 
 # ---- #1371: the REAL exported tree holds what a game session and its CI need (no fixture: this is the allowlist itself)
 real = tmp / "real"; real.mkdir(); real_paths = set(C.build_tree(C.ROOT, real))
-need = {".github/workflows/kidname.yml", "FLOW.md", "tools/runner/view.py", "tools/runner/trust.py", "tools/runner/repos.py", "tools/runner/config.toml",
+need = {".github/workflows/kidname.yml", "FLOW.md", "tools/runner/view.py", "tools/runner/trust.py", "tools/runner/repos.py", "tools/utf8run.py", "tools/runner/config.toml",
         ".claude/hooks/guard.py", ".claude/hooks/usage_record.py", "CLAUDE.md", "oren2/core.html", "oren2/build_talents.py"}
 assert not need - real_paths, sorted(need - real_paths)
 # the name check workflow runs on GAME PRs and pushes to main (same-repo PRs only: it needs the secret)

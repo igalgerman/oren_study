@@ -8,9 +8,10 @@ exists with another URL. A path already switched is reported and skipped. Every 
 undo line is printed. No fetch happens here: run `git fetch origin` yourself after."""
 import argparse, shutil, subprocess, sys, time
 from pathlib import Path
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 def git(path, *args):
-    r = subprocess.run(["git", "-C", str(path), *args], capture_output=True, text=True)
+    r = utf8run.run(["git", "-C", str(path), *args], capture_output=True)
     return r.returncode, r.stdout.strip()
 
 def slug_url(url, old, new):

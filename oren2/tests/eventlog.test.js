@@ -134,13 +134,14 @@ function fakeD1() {
     ok('#612 an older failure arriving later does not move it back', h3 === String(t0 + 60000), String(h3));
     D1.db.exec('DELETE FROM evlog'); }
   // ---------- part 2: the real page through the worker ----------
-  let FAIL = false, posts = 0; const MODE = { fail: 0, hang: 0, slow: 0, shfail: 0 }, SEEN = {}, WIRE = [];   // #1602 per-request test modes: first `fail` posts 503, next `hang` posts hang, `slow` ms delay, `shfail` screenshot posts 503
+  let FAIL = false, posts = 0; const MODE = { fail: 0, hang: 0, slow: 0, shfail: 0, poison: 0 }, SEEN = {}, WIRE = [];   // #1602 per-request test modes: first `fail` posts 503, next `hang` posts hang, `slow` ms delay, `shfail` screenshot posts 503
   const srv = http.createServer(async (q, r) => { let b = []; q.on('data', c => b.push(c)); q.on('end', async () => {
     if (q.url === '/api/log' && q.method === 'POST') { posts++; if (FAIL) { r.writeHead(503); return r.end('{}'); }
       let j = null; try { j = JSON.parse(Buffer.concat(b).toString()); } catch (e) {}
       if (j && j.sid && j.sid !== MODE.skip) { WIRE.push({ sid: j.sid, ver: j.ver, ev: (j.ev || []).length, sh: (j.sh || []).length, dup: j.dup || 0, len: Buffer.concat(b).length });
         if (MODE.fail > 0) { MODE.fail--; r.writeHead(503); return r.end('{}'); }
         if (MODE.hang > 0) { MODE.hang--; return; }
+        if (MODE.poison && (j.ev || []).some(e => e.k === 'pzn')) { r.writeHead(400); return r.end('{"error":"bad request"}'); }   // #1728 a batch the server refuses for good
         if (MODE.shfail > 0 && j.sh && j.sh.length) { MODE.shfail--; r.writeHead(503); return r.end('{}'); }
         if (MODE.slow) await sleep(MODE.slow);
         SEEN[j.sid] = (SEEN[j.sid] || 0) + 1; } }
@@ -259,7 +260,7 @@ function fakeD1() {
     ok('#1072 failed-send re-queue: events cut when the batch goes back are counted', d1 >= d0 + 50, d0 + ' -> ' + d1);
     FAIL = false; await p.evaluate(() => window.OREN.evFlush('tick')); await sleep(600);
     ok('back online: the next send carries the kept events', (await p.evaluate(() => window.OREN.evlog().buf)) <= 400, JSON.stringify(await p.evaluate(() => window.OREN.evlog())));
-    { const tot = (await p.evaluate(() => window.OREN.evlog())).drop; const mk = ((await summary(5000)).raw || []).filter(e => e.k === 'drp');
+    { const tot = (await p.evaluate(() => window.OREN.evlog())).drop; const mk = ((await (await fetch(BASE + '/api/log/raw?k=drp&sid=' + (await p.evaluate(() => window.OREN.evlog().sid)) + '&n=5000', H)).json()).ev || []).sort((a, b) => a.i - b.i);   // #1728 asked by kind: the backlog now lands in one go, so the marker is no longer among the newest 500
       ok('#1072 the drop count reaches the server as a marker event (no session-end event needed)', mk.length >= 1 && mk.reduce((a, e) => a + e.n, 0) === tot && mk[mk.length - 1].tot === tot, JSON.stringify(mk) + ' tot=' + tot); } }
   // #1072 a failed send of a full batch: the re-queue overflows the buffer, the cut events are counted
   { FAIL = true; const r = await p.evaluate(async () => { const O = window.OREN; window.__logGap = 0; O.evFlush('tick'); await new Promise(r => setTimeout(r, 300)); const d0 = O.evlog().drop;
@@ -277,6 +278,29 @@ function fakeD1() {
     ok('#1450 hung send: busy is set while it hangs, then the timeout clears it and counts a failure', r.busy1 === 1 && r.busy2 === 0 && r.f1 === r.f0 + 1 && r.buf > 0, JSON.stringify(r));
     const n0 = posts; await p.evaluate(() => { window.OREN.evFlush('tick'); }); await sleep(600);
     ok('#1450 after a timeout the next batch is sent', posts > n0, String(posts - n0)); }
+  // #1728 a batch the server refuses for good (4xx) never blocks the log: it is split, the one bad event is cut and counted, everything else goes on
+  { MODE.poison = 1; const r = await p.evaluate(async () => { const O = window.OREN, sl = ms => new Promise(r => setTimeout(r, ms)); window.__logGap = 0; for (let k = 0; k < 6 && O.evlog().buf; k++) { O.evFlush('tick'); await sl(250); } const d0 = O.evlog().drop;
+      O.track('tap', { s: 'x', tg: '#p0' }); O.track('pzn', {}); for (let k = 0; k < 300; k++) O.track('tap', { s: 'x', tg: '#p1_' + k });
+      for (let k = 0; k < 30 && O.evlog().buf; k++) { O.evFlush('tick'); await sl(200); } return { d0, ...O.evlog() }; });
+    MODE.poison = 0;
+    ok('#1728 a refused (4xx) batch is split and its bad event cut and counted: the buffer drains, the rest arrives (drop +1)', r.buf === 0 && r.drop - r.d0 === 1, JSON.stringify({ buf: r.buf, d0: r.d0, drop: r.drop })); }
+  // #1728 a session open for 12 h with a steady event rate: every batch goes out, nothing is dropped while online
+  { const r = await p.evaluate(async () => { const O = window.OREN, sl = ms => new Promise(r => setTimeout(r, ms)); window.__logGap = 0; for (let k = 0; k < 6 && O.evlog().buf; k++) { O.evFlush('tick'); await sl(250); } const d0 = O.evlog().drop;
+      for (let t = 0; t < 720; t++) { for (let k = 0; k < 8; k++) O.track(k % 4 ? 'tap' : 'ans', { s: 'x', tg: '#h' + t + '_' + k }); O.evFlush('tick'); await sl(4); }
+      for (let k = 0; k < 40 && O.evlog().buf; k++) { O.evFlush('tick'); await sl(150); } return { d0, ...O.evlog() }; });
+    ok('#1728 a fake 12 h session (720 ticks, 5760 events) online: drop stays 0 and the buffer is empty at the end', r.drop === r.d0 && r.buf === 0, JSON.stringify({ d0: r.d0, drop: r.drop, buf: r.buf, fail: r.fail })); }
+  // #1728 offline overflow cuts the low-value kinds first (tap, au, clip ...), the answers, missions and errors stay
+  { FAIL = true; const r = await p.evaluate(() => { const O = window.OREN; window.__logGap = 0; const n0 = O.evlog().drop;
+      for (let k = 0; k < 120; k++) { O.track('ans', { q: 'a' + k, ok: 1 }); O.track('mdone', { m: 'm' + k, sec: 5 }); O.track('err', { msg: 'e' + k }); }
+      for (let k = 0; k < 800; k++) { O.track(k % 3 ? 'tap' : 'au', { s: 'x', tg: '#o' + k }); }
+      const c = {}; for (const e of O.evBuf()) c[e.k] = (c[e.k] || 0) + 1; return { c, drop: O.evlog().drop - n0, buf: O.evlog().buf }; });
+    FAIL = false; await p.evaluate(async () => { for (let k = 0; k < 10 && window.OREN.evlog().buf; k++) { window.OREN.evFlush('tick'); await new Promise(r => setTimeout(r, 250)); } });
+    ok('#1728 offline overflow: the buffer stays at 600, all 360 answers, mission ends and errors are kept, only taps and audio are cut', r.buf === 600 && r.c.ans === 120 && r.c.mdone === 120 && r.c.err === 120 && r.drop >= 800 - 240, JSON.stringify(r)); }
+  // #1728 an arcade round sends a real mdone.sec (time from start to the end of the round) and its score
+  { const r = await p.evaluate(async () => { const O = window.OREN, sl = ms => new Promise(r => setTimeout(r, ms)); const n0 = O.evBuf().length; window.__arc.start('mole'); await sl(300);
+      const o = Date.now; Date.now = () => o.call(Date) + 90000; try { window.__arc.finish(9); } finally { Date.now = o; } await sl(200);
+      return O.evBuf().slice(n0).filter(e => e.k === 'mdone' && /arc-mole/.test(e.m)); });
+    ok('#1728 an arcade round: one mdone with m arc-mole, sec >= 90 (not 0) and the score', r.length === 1 && r[0].sec >= 90 && r[0].sec < 200 && r[0].sc === 9, JSON.stringify(r)); }
   // #1602 a slow and a failing upload: a long session reaches the server whole, in order, with no gap; the counters match what the server saw
   { const c2 = await b.newContext(L.VIEWPORT); await c2.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; window.__logTimeout = 400; window.__ssWait = 100; window.__logGap = 0; });
     MODE.skip = await p.evaluate(() => window.OREN.evlog().sid); const p2 = await c2.newPage(); MODE.fail = 2; MODE.hang = 1; MODE.slow = 60;           // the session start fails twice (retried alone), then one send hangs past the timeout, then slow ok sends
