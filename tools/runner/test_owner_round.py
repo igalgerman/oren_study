@@ -32,6 +32,22 @@ O.STATE = O.Path(tempfile.mkdtemp()) / "round.json"
 d1, d2 = 1_800_000_000, 1_800_000_000 + 7 * 86400
 assert O.spent(d1) == 0
 O.record(7, d1); O.record(3, d1 + 60); assert O.spent(d1 + 120) == 10 and O.spent(d2) == 0
+# collection from open questions (marker in the text), one at a time, held ones stay off the console
+qs = [{"key": f"q{n}", "text": f"שאלה? 1) כן (מומלץ) 2) לא <!-- round:{k} min:{m} -->", "at": a} for n, k, m, a in [(1, "voice", 5, "2026-01-01T00:00:00Z"), (2, "story", 10, "2026-01-02T00:00:00Z")]] + [{"key": "q3", "text": "money"}]
+pay = lambda q, project, repo: {"text_he": q["text"], "options": ["כן", "לא"], "recommended": "כן", "asked_at": int(q["key"][1:])}   # fake payload (the real one is console_mirror.question_payload)
+assert O.kind_of(qs[0]) == ("voice", 5) and O.kind_of(qs[2]) == (None, 0)
+assert [i["key"] for i in O.collect(qs, pay)] == ["q1", "q2"]
+O.STATE = O.Path(tempfile.mkdtemp()) / "r2.json"
+assert O.held(qs, pay, d1, cfg=cfg) == {"q2"}                                   # only q1 (oldest) is on the console, q3 is not a round item
+O.note_shown("q1", 5); assert O.answered("q1", d1) == 5 and O.spent(d1) == 5 and O.answered("q1", d1) == 0   # counted once
+assert O.held(qs, pay, d1, cfg=cfg) == {"q2"}                              # q1 still open: still the current one
+assert O.held(qs, pay, d1, cfg={"owner_round_week_min": 0}) == {"q1", "q2"}     # cap used up: nothing shown this week
+# the console mirror pushes only the current round item; the held one stays off until the first is answered
+import console_mirror as CM
+sent = []; CM.http = lambda m, u, k, b=None: (sent.append(b["key"]), (200, {}))[1]
+O.STATE = O.Path(tempfile.mkdtemp()) / "r3.json"; CM.R.CFG["owner_round_week_min"] = 20
+CM.push(qs, {"url": "http://x", "push_key": "k"}, {}, "game", d1)
+assert sorted(sent) == ["q1", "q3"], sent                                       # q2 held; the plain question q3 goes as always
 # the cap comes from config.toml, and the repo's own config sets it
 import tomllib
 assert tomllib.loads(O.Path(O.__file__).with_name("config.toml").read_text(encoding="utf-8"))["owner_round_week_min"] > 0
