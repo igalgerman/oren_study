@@ -24,6 +24,23 @@ ENV = Path(os.environ.get("OREN_ENV") or Path(__file__).resolve().parents[1] / "
 PAGE, MAX_PAGES = 5000, 400
 
 
+LABEL_FROM = "2026-12-02"   # #1677 rows before this date keep their old stored label; the class below is computed on read, no row is rewritten
+
+def device_class(ss):
+    """#1677 one rule for the device kind of a session-start row: automated | PC | phone | tablet | unknown."""
+    if not ss: return "unknown"
+    if ss.get("auto"): return "automated"
+    os_ = ss.get("os", "")
+    sc = [x for x in (ss.get("scw"), ss.get("sch")) if isinstance(x, (int, float)) and x > 0]
+    short = min(sc) if sc else 0
+    dpr = ss.get("dpr") or 1
+    if os_ in ("Android", "iOS"):
+        if short and short < 600 and dpr >= 2: return "phone"
+        if short >= 600: return "tablet"
+        return "unknown"
+    if os_ in ("Windows", "Linux", "ChromeOS", "Mac"): return "PC"
+    return "unknown"
+
 def read_token():
     """#715 LOG_READ_KEY from the environment (cloud sessions), else #675 from the local .env, or '' when neither has it."""
     k = os.environ.get("LOG_READ_KEY", "").strip()
@@ -91,7 +108,7 @@ def summary(ev, include_auto=False):
     waits, qn, right, wrong = [], 0, 0, 0
     for sid, L in sorted(S.items(), key=lambda x: x[1][0].get("t", 0)):
         ss = next((e for e in L if e.get("k") == "ss"), None)
-        dev = (f"{ss.get('dev', '?')} {ss.get('os', '?')} {ss.get('br', '?')} screen {ss.get('scw', '?')}x{ss.get('sch', '?')} "
+        dev = (f"{device_class(ss)} {ss.get('os', '?')} {ss.get('br', '?')} screen {ss.get('scw', '?')}x{ss.get('sch', '?')} "
                f"view {ss.get('vw', '?')}x{ss.get('vh', '?')}") if ss else "no device event"
         lines.append(f"session {sid} {hm(L[0]['t'])}-{hm(L[-1]['t'])}, {len(L)} events, {dev}")
         mis = [x for x, e in enumerate(L) if e.get("k") == "mis"]
@@ -135,6 +152,7 @@ def summary(ev, include_auto=False):
         for e in ends2:
             lines.append(f"  {hm(e['t'])} path finished, {e.get('n', '?')} of {e.get('len', '?')} missions done" if e["k"] == "pathend"
                          else f"  {hm(e['t'])} time is up ({e.get('kind', '?')})")
+    lines.append(f"device label: one rule since {LABEL_FROM}, computed when read, stored rows unchanged")
     lines.append(f"silent voice waits {len(waits)}")
     for sid, e, ms in waits:
         lines.append(f"  {hm(e['t'])} {sid} {e.get('why', e.get('ev'))} sentence {e.get('sn', '?')}: "
