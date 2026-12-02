@@ -26,6 +26,19 @@ EV += [{"sid": "s1", "i": 7, "t": T + 8000, "k": "ans", "q": "x1", "ok": 1},
        {"sid": "s1", "i": 9, "t": T + 61000, "k": "mis", "m": "add-0", "auto": 1},
        {"sid": "s1", "i": 10, "t": T + 91000, "k": "tap"}]
 
+# #1677 device class from a session-start row: PC, phone, tablet, automated
+def row(**k): return dict({"k": "ss", "dpr": 1, "auto": 0}, **k)
+ok("#1677 desktop Windows, no touch -> PC", P.device_class(row(os="Windows", dev="desktop", scw=1920, sch=1080)) == "PC")
+ok("#1677 touch Windows laptop (tpc) -> PC, not tablet", P.device_class(row(os="Windows", dev="tablet", tpc=1, scw=1366, sch=768)) == "PC")
+ok("#1677 old row: wide touch Linux, no flag -> PC", P.device_class(row(os="Linux", dev="tablet", scw=1280, sch=800)) == "PC")
+ok("#1677 Android phone -> phone", P.device_class(row(os="Android", dev="phone", scw=412, sch=915, dpr=2.6)) == "phone")
+ok("#1677 iPhone -> phone", P.device_class(row(os="iOS", dev="phone", scw=390, sch=844, dpr=3)) == "phone")
+ok("#1677 Android tablet -> tablet", P.device_class(row(os="Android", dev="tablet", scw=800, sch=1280, dpr=2)) == "tablet")
+ok("#1677 iPad -> tablet", P.device_class(row(os="iOS", dev="tablet", scw=820, sch=1180, dpr=2)) == "tablet")
+ok("#1677 automated session is dropped even with a phone-sized screen", P.device_class(row(os="Linux", dev="phone", scw=390, sch=844, dpr=3, auto=1)) == "automated")
+ok("#1677 phone-sized with ratio 1 is not a phone", P.device_class(row(os="Android", dev="phone", scw=400, sch=800, dpr=1)) != "phone")
+ok("#1677 no row -> unknown", P.device_class(None) == "unknown")
+
 # a fake /api/log/raw: pages of 3, oldest first, cursor = index of the last event sent
 calls = []
 def fake(q, page=3):

@@ -325,6 +325,7 @@ function fakeD1() {
       const p9 = await c9.newPage(); await p9.goto(BASE + '/'); await p9.waitForFunction(() => window.OREN && window.OREN.family && window.OREN.evlog().ss === 1, null, { timeout: 20000 }); const s9 = await p9.evaluate(() => window.OREN.evlog().sid); await sleep(300);
       const t9 = ((await (await fetch(BASE + '/api/log/raw?sid=' + s9 + '&k=ss', H)).json()).ev || [])[0] || {};
       ok('#1602 the device field separates a touch computer from a tablet: a touch Windows computer says tpc 1', t9.k === 'ss' && t9.tpc === 1, JSON.stringify(t9));
+      ok('#1677 a touch Windows computer is never a tablet or phone (dev desktop) and the start row carries maxTouchPoints, userAgentData.mobile and platform', t9.dev === 'desktop' && t9.mtp >= 1 && 'um' in t9 && typeof t9.plat === 'string', JSON.stringify(t9));
       await c9.close();
       const c6 = await b.newContext(L.VIEWPORT); await c6.addInitScript(() => { window.__fast = true; window.__noFamily = true; window.TAL_noHome = true; window.__ssWait = 100; });
       const p6 = await c6.newPage(); await p6.goto(BASE + '/'); await p6.waitForFunction(() => window.OREN, null, { timeout: 20000 }); await sleep(1200);
