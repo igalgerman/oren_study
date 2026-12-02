@@ -214,3 +214,6 @@ owner_confirmed_no_autoreload = false   # the owner sets this true only after he
 cycle_day = 1            # day of the month the credit renews
 
 [health]
+# #1730: T3 = slope of open P0-P2 over 7 days. The 0/5 per day numbers came from the quiet 26-28 Nov record. Since 1 Dec the factory itself files ~100 issues/day
+# (batches, splits, health findings), ~60% closed the same day, so the 7-day line steps up ~19/d without the backlog being stuck. Real stall = open count keeps climbing: red at 30/d.
+T3 = [10, 30]
