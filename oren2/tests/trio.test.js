@@ -11,13 +11,16 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const has = () => p.evaluate(() => !!document.querySelector('.trio'));
   const waitGone = () => p.waitForFunction(() => !document.querySelector('.trio'), null, { timeout: 15000, polling: 50 }).then(() => true, () => false);
   // --- characters, voices, lines ---
-  const I = await p.evaluate(() => { const R = window.TRIO; return { v: R.voices(), fv: R.FV, n: Object.keys(R.CHARS).length, sc: R.SCENES.length, sl: R.speakList(), lines: R.lines(), svg: Object.keys(R.CHARS).map(c => R.sprite(c).length > 200) }; });
+  const I = await p.evaluate(() => { const R = window.TRIO; return { v: R.voices(), fv: R.FV, n: Object.keys(R.CHARS).length, names: Object.fromEntries(Object.entries(R.CHARS).map(([k, c]) => [k, c.n])), sc: R.SCENES.length, sl: R.speakList(), lines: R.lines(), svg: Object.keys(R.CHARS).map(c => R.sprite(c).length > 200) }; });
   const vs = Object.values(I.v);
   ok('three original characters, each with a sprite', I.n === 3 && I.svg.every(Boolean));
   ok('three different Chirp3-HD Hebrew voices: not Kore, not the friend\'s', new Set(vs).size === 3 && vs.every(v => /^he-IL-Chirp3-HD-[A-Za-z]+$/.test(v) && v !== 'he-IL-Chirp3-HD-Kore' && v !== I.fv), JSON.stringify(vs));
   ok('the voices map per character: every line carries its speaker\'s voice', I.lines.every(l => l.v === (l.c === 'f' ? I.fv : I.v[l.c])) && I.lines.length > 20);
   ok('all trio lines have nikud and are in the pregen list', I.sl.length > 20 && !I.sl.filter(t => HEB.test(t) && !NIK.test(t)).length && I.lines.every(l => I.sl.includes(l.t)));
-  ok('5-8 scenes', I.sc >= 5 && I.sc <= 8, String(I.sc));
+  // #1580 the owner's names: בּוֹנִי (builder) and גַּלִּי (brave one); no placeholder in any line, any scene, or the names
+  const PLACE = /בַּנַּאי|אַמִּיץ|בנאי|אמיץ/, strip = s => s.replace(/[ְ-ׇ]/g, '');
+  ok('#1580 names are בּוֹנִי and גַּלִּי, and every trio line (all scenes) is free of the placeholders', I.names.b === 'בּוֹנִי' && I.names.r === 'גַּלִּי' && !Object.values(I.names).concat(I.sl).filter(t => PLACE.test(t) || PLACE.test(strip(t))).length && I.sl.some(t => t.includes('אֲנִי בּוֹנִי')) && I.sl.some(t => t.includes('אֲנִי גַּלִּי')), JSON.stringify(I.names));
+  ok('5-8 scenes',I.sc >= 5 && I.sc <= 8, String(I.sc));
   // --- parent setting off: no visit, no first meeting ---
   await p.evaluate(() => { window.TAL.S().set.noTrio = 1; });
   const off = await p.evaluate(() => { let called = 0; const f = window.TRIO.first(); window.TRIO.visit(() => called++); return { f, called, on: window.TRIO.on(), has: !!document.querySelector('.trio') }; });
