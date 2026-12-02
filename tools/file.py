@@ -65,7 +65,13 @@ def main(argv=None):
     a.add_argument("--project"); a.add_argument("--path", action="append", default=[])
     a.add_argument("--title", required=True); a.add_argument("--body", default=""); a.add_argument("--label", action="append", default=[])
     a.add_argument("--head"); a.add_argument("--dry-run", action="store_true")
+    a.add_argument("--round", help="question only (#1079): voice|story|screen|weekly-report, a judgment item for the owner round"); a.add_argument("--min", type=int, help="with --round: minutes it takes")
     o = a.parse_args(argv)
+    if o.round or o.min is not None:
+        if o.kind != "question" or not o.round: print("--round KIND [--min N] is only for `question`", file=sys.stderr); return 2
+        import owner_round
+        try: o.body = (o.body + "\n\n" + owner_round.marker(o.round, o.min)).strip()
+        except ValueError as e: print(e, file=sys.stderr); return 2
     proj, warn = resolve(o.project, o.path)
     if warn: print(warn, file=sys.stderr)
     pl = plan(o.kind, proj, o.title, o.body, o.label, o.head)

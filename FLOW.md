@@ -44,7 +44,7 @@ A missing (or unknown) TEST line counts as `T2` (`tools/runner/tester.py parse_l
 
 ## If you are a TESTER (cloud session `test-<n>`, #618)
 Runs after a review PASS (green, blue, or purple merge-safe) and **before merge**, for T1+ only (T0 goes straight to merge). Sonnet; Opus for T3. Started by the runner (`runner.remote_tester`, prompt `tester.prompt`). Changes no files. #1624: a reviewed PR waiting for its tester (stored resume step `merge`) takes no plan lane: `select(tester=...)` starts it even with every lane busy (the governor stop and the start limit still apply).
-- The site: the PR's Cloudflare Pages preview `https://pr-<pr>.oren-game.pages.dev` (`.github/workflows/preview.yml` deploys every same-repo PR that touches `oren2/`; same D1 as production, so only a throwaway test family code).
+- The site: the PR's Cloudflare Pages preview `https://pr-<pr>.oren-game.pages.dev` (`.github/workflows/preview.yml` deploys every same-repo PR that touches `oren2/`; its own D1 + KV, never the live save or log (#1682)).
 - Plays the changed flows like the kid and like the parent in a real browser (Playwright) at desktop 1366x768 + phone 390x844; T3 with two browsers at once (laptop kid + phone parent).
 - Then the fixed **regression tour**: `node oren2/ci/tour.js <url>` (scripted) and by hand: the daily path (3 missions); voice on a question + help → read; the music/sound button; a story with questions; the parent panel live update; a parent message reaching the kid; the time limit and +minutes.
 - **Fit check** on the changed screens: no duplicate or competing buttons, one main action per screen, the same back/sound/help controls, consistent voice and Hebrew nikud, no conflict with an open PR on the same screen. FAIL only for wrong behaviour; polish goes to the lane's Polish backlog issue.
@@ -69,7 +69,7 @@ Known: `worker` suite fails only on Windows (ESM c:\ path); `reading`/`activitie
 Details (observer rules, GitHub reader, GitHub App, canary, watchdog): `docs/agents/flow-observer.md`. Read it only when your job touches them.
 
 ## Owner questions and gates
-Details: `docs/agents/flow-owner-questions.md`. Read it BEFORE you ask the owner anything or write a `QUESTION:` line (Hebrew, one decision = one question, #906 owner load) and before you read or open any owner gate (merge OK, design approved, release OK: #608, #1299, #1301). Rules that always hold: an owner answer counts ONLY as an owner_q answer record (check it with `python tools/runner/owner_q.py gate #n`); no session ever writes 'approved' on his behalf; free comment text never counts.
+Details: `docs/agents/flow-owner-questions.md`. Read it BEFORE you ask the owner anything or write a `QUESTION:` line (Hebrew, one decision = one question, #906 owner load) and before you read or open any owner gate (merge OK, design approved, release OK: #608, #1299, #1301). Rules that always hold: an owner answer counts ONLY as an owner_q answer record (check it with `python tools/runner/owner_q.py gate #n`); no session ever writes 'approved' on his behalf; free comment text never counts. Voice/story/screen/report judgments: `--round <kind>` (#1079).
 
 ## Control sessions and models
 Details: `docs/agents/flow-control.md`. Read it when you hand off, restart or refresh a role (#923) or change a role's model (#1128). Rule that always holds: hand off with `python tools/runner/handoff.py save <role>`; a `/model` switch by hand lasts only until the next restart (change `[control_models]` in config.toml).

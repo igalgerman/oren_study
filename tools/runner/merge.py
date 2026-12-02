@@ -2,25 +2,41 @@
 owner-merge, and a PR whose issue is owner-gated with its gate CLOSED (owner_q.py gate #n) - the same guard as the runner.
 Otherwise it marks `gh pr merge <pr> --auto --squash` (GitHub merges when the checks are green); a PR that is already clean is squash-merged directly (#1036). Head pinned.
 Usage: python tools/runner/merge.py <pr>
+#862 the merge workflow (.github/workflows/merge.yml) runs `merge.py --pr <n>` (or `--issue <n>`: every open PR that names the issue, after an
+owner answer): with config `merge_where = "actions"` it applies the runner's rules (merge_rules.review_refusal: VERDICT PASS for the head, TEST: PASS
+for T1+, tests green, not draft; then runner.merge_block: no-automerge / blocked / owner-merge unless the owner's merge-OK, owner gate, trusted
+authors) and squash-merges with --match-head-commit (the workflow's App token, so the push workflows start). `merge_where = "pc"` (default): does nothing.
+`--all` (the 15-minute schedule backstop) tries every open, non-draft PR. Exit: 0 merged / nothing to do, 1 not ready (REFUSED line, no merge; also a head
+that moved or a PR merged a moment earlier), 2 bad usage, 3 the merge itself failed.
 """
-import re, sys
+import json, re, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import runner as R
+import merge_rules as MR
 
-def merge_pr(pr, gh=None, block=None):
+PR_FIELDS = "number,state,isDraft,mergeable,headRefOid,commits,comments,files,statusCheckRollup"
+def merge_where(): return MR.where(R.CFG)
+
+def merge_pr(pr, gh=None, block=None, direct=False, sha=None):
     """#1036: returns (rc, line). Head pinned (--match-head-commit); GitHub refuses --auto for a PR already clean -> merge directly."""
     gh = gh or R.gh
     if block and (why := block(pr)):          # injected guard: refuse before any gh call
         return 1, f"REFUSED: PR #{pr}: {why}"
-    sha = R.pr_field(gh("pr", "view", pr, "--json", "headRefOid")[1], "headRefOid")   # #904: merge exactly the head the gate was checked for
+    sha = sha or R.pr_field(gh("pr", "view", pr, "--json", "headRefOid")[1], "headRefOid")   # #904: merge exactly the head the gate was checked for
     if not re.fullmatch(r"[0-9a-f]{40}", sha or ""):
         return 1, f"REFUSED: PR #{pr}: cannot read the head commit"
     why = "" if block else R.merge_block(pr, sha=sha)
     if why:
         return 1, f"REFUSED: PR #{pr}: {why}"
     pin = ["--match-head-commit", sha]
+    if direct:                                # #862: the workflow checked everything just now: merge, no auto-merge arming
+        rc, out = gh("pr", "merge", pr, "--squash", *pin)
+        if rc == 0: return 0, f"PR #{pr}: merged (squash, head {sha[:7]})"
+        out = out.strip() or f"gh pr merge failed (exit {rc})"
+        race = R.head_modified(out) or R.merge_conflict(out) or "already merged" in out.lower()     # a normal race with another run / a push: not ready, not an error
+        return (1, f"REFUSED: PR #{pr}: {out}") if race else (3, out)
     rc, out = gh("pr", "merge", pr, "--auto", "--squash", *pin)
     if rc == 0:
         return 0, f"PR #{pr}: auto-merge armed (not merged yet; GitHub merges when the checks are green)"
@@ -30,8 +46,47 @@ def merge_pr(pr, gh=None, block=None):
             return 0, f"PR #{pr}: merged (squash; it was already clean, auto-merge not needed)"
     return 1, out.strip() or f"gh pr merge failed (exit {rc})"
 
+def merge_in_actions(pr, gh=None):
+    """#862: (rc, line) for one PR in the merge workflow. 'pc' mode: nothing (the runner on the PC merges)."""
+    if merge_where() != "actions": return 0, f"PR #{pr}: merge_where is pc, the runner on the PC merges; nothing to do"
+    gh = gh or R.gh
+    rc, out = gh("pr", "view", pr, "--json", PR_FIELDS)
+    try: p = json.loads(out)
+    except (ValueError, TypeError): return 1, f"REFUSED: PR #{pr}: cannot read the PR"
+    if rc or not isinstance(p, dict): return 1, f"REFUSED: PR #{pr}: cannot read the PR"
+    if (p.get("state") or "OPEN").upper() != "OPEN": return 0, f"PR #{pr}: already {p['state'].lower()}; nothing to do"
+    drc, diff = gh("pr", "diff", pr)
+    why = MR.review_refusal(p, diff if drc == 0 else "")
+    if why: return 1, f"REFUSED: PR #{pr}: {why}"
+    rc, line = merge_pr(pr, gh, direct=True, sha=p.get("headRefOid"))
+    return (1 if line.startswith("REFUSED") else rc), line
+
+def issue_prs(n, gh=None):
+    """Open PR numbers whose body names issue n (Fixes / Closes / ...)."""
+    rc, out = (gh or R.gh)("pr", "list", "--state", "open", "--limit", "100", "--json", "number,body")
+    try: rows = json.loads(out) if rc == 0 else []
+    except ValueError: rows = []
+    return [str(r["number"]) for r in rows if n in R.pr_issues(r.get("body"))]
+
+def open_prs(gh=None):
+    """Open, non-draft PR numbers (the schedule backstop of the merge workflow)."""
+    rc, out = (gh or R.gh)("pr", "list", "--state", "open", "--limit", "100", "--json", "number,isDraft")
+    try: rows = json.loads(out) if rc == 0 else []
+    except ValueError: rows = []
+    return [str(r["number"]) for r in rows if not r.get("isDraft")]
+
 def main(argv):
-    if len(argv) != 1 or not argv[0].lstrip("#").isdigit():
+    num = lambda x: x.lstrip("#").isdigit()
+    if argv == ["--all"] or (len(argv) == 2 and argv[0] in ("--pr", "--issue") and num(argv[1])):
+        if argv[0] == "--all": prs = open_prs() if merge_where() == "actions" else []
+        elif argv[0] == "--pr": prs = [argv[1].lstrip("#")]
+        else: prs = issue_prs(int(argv[1].lstrip("#"))) if merge_where() == "actions" else []
+        if not prs: print(f"no open PR to merge ({' '.join(argv)}, merge_where={merge_where()})"); return 0
+        rcs = []
+        for pr in prs:
+            rc, line = merge_in_actions(pr); print(line); rcs.append(rc)
+        return max(rcs)
+    if len(argv) != 1 or not num(argv[0]):
         print(__doc__); return 2
     rc, line = merge_pr(argv[0].lstrip("#"))
     print(line)

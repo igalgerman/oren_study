@@ -76,7 +76,7 @@ def _load(path):
     try: return json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
 
-def _list(gh):
+def list_prs(gh):
     rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", FIELDS)
     if rc: return None
     try: return json.loads(out)
@@ -87,10 +87,10 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
     say(text) tells the orchestrator. A gh error does nothing.
     #1376: game = the GAME repo name and in_repo(repo) = the context that sends `gh pr ...` to it: its open PRs are listed too
     (marked with `repo`), a GAME list that fails leaves the INFRA PRs alone."""
-    prs = _list(gh)
+    prs = list_prs(gh)
     if prs is None: return []
     if game and in_repo:
-        with in_repo(game): gp = _list(gh)
+        with in_repo(game): gp = list_prs(gh)
         prs += [{**p, "repo": game} for p in gp or []]
     path = Path(path)
     try: (path.parent / "pr_conflicts.json").write_text(json.dumps(sorted(p["number"] for p in prs if is_dirty(p))), encoding="utf-8")

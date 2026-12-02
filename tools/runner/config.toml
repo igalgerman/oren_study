@@ -4,6 +4,7 @@ game_repo = "igalgerman/learn-quest"    # #792: GAME repo, game PRs open here; u
 route_to_game = false   # #1122: issues route to GAME only when true (#796 part D turns it on at the cutover); false = all issues start in INFRA
 data_repo = "igalgerman/family-vault"   # #792: DATA repo (private)
 remote = "origin"
+merge_where = "pc"              # #862: who merges a reviewed, green PR: "pc" = the runner on the PC (as before); "actions" = .github/workflows/merge.yml (App token), the runner only waits. Switch to "actions" only after the repo secrets MERGE_APP_ID / MERGE_APP_KEY exist (owner to-do)
 branch = "main"
 model = "sonnet"
 git_email = "4981680+igalgerman@users.noreply.github.com"   # #889: the only address sessions commit with (GitHub e-mail privacy push-block)
@@ -59,6 +60,7 @@ control_space = "sw-factory"           # #140/#25: the ONE main space: tabs orch
 herdr_space_old = ["oren-workers", "Oren workers"]   # #1211: names tried when the space above is not found (renamed spaces)
 control_space_old = ["oren", "Oren control"]
 recover_issue = 138              # #140: recover reports what it did in one comment on this issue (freeze/recover epic)
+cloud_watch = false             # #860: the GitHub-only checks (conflict list, stuck, parked actions, Due reminders) also run in GitHub Actions every 10 min (cloudwatch.py); the PC skips what ran in the last 15 min. Off until the owner OKs the Actions minutes (money, KEEP); on = this true AND the repo variable CLOUD_WATCH = true (the job runs only then)
 
 # acting observer (observer.py, rules only), run by the watchdog every N minutes
 observer_minutes = 10   # 0 = off
@@ -66,6 +68,9 @@ ai_observer_minutes = 60   # #203: AI observer (ai_observer.py, headless Sonnet,
 ai_observer_period_h = 3   # #1265: the cloud observer task runs every N hours; silence note, owner item and PC fallback fire only after 1.5 x N h
 ai_observer_where = "cloud"     # #289: "cloud" = an hourly cloud scheduled task posts on the ai-observer issue, the watchdog relays it (no claude on the PC); "local" = headless run here
 progress_alarm_min = 60          # #891: ready work + no merge/PR/commit/close/RESULT this many minutes -> an owner push (owner_push.py, #896) (progress_alarm.py)
+cloud_idle_min = 30               # #866: cloud idle alarm (cloud_idle.py, workflow every 15 min): ready work + no progress this many minutes -> ONE console push
+cloud_idle_again_h = 3           # #866: reminder at most this often while it lasts
+cloud_idle_beat_fresh_s = 600    # #866: PC watchdog beat (repo variable PC_BEAT_TS) younger than this, or never published = this job stays silent (#891 speaks)
 # progress_quiet_hours = "23-7"   # #891: local hours with no no-progress alarm (default: none)
 canary_minutes = 360             # #538: at most one canary run (canary.py) per this many minutes (#1218: 60 -> 360)
 usage_cuts_3 = true             # #1218 break-glass: false = the old canary 60 min, desk ping 12 h and governor steps on any trigger
