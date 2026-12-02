@@ -57,9 +57,14 @@ def plan(items, spent_min, cfg=None):
 
 MARK_RE = re.compile(r"<!--\s*round:(" + "|".join(KINDS) + r")(?:\s+min:(\d+))?\s*-->")
 
+def marker(kind, minutes=None):
+    """The marker a producer appends to a judgment question (owner_q.py ask --round, file.py question --round). ValueError for an unknown kind."""
+    if kind not in KINDS: raise ValueError(f"unknown round kind '{kind}'; one of: {', '.join(KINDS)}")
+    return f"<!-- round:{kind}" + (f" min:{int(minutes)}" if minutes is not None else "") + " -->"
+
 def kind_of(q):
-    """(kind, minutes) of an open question that asks for a judgment, from its marker `<!-- round:<kind> min:<n> -->`; (None, 0) for any other question."""
-    m = MARK_RE.search(q.get("text") or "")
+    """(kind, minutes) of an open question that asks for a judgment, from its marker `<!-- round:<kind> min:<n> -->` (owner_q keeps it in q["round"], the text is translated); (None, 0) for any other question."""
+    m = MARK_RE.search((q.get("round") or "") + (q.get("text") or ""))
     return (m[1], int(m[2]) if m[2] else DEFAULT_MIN) if m else (None, 0)
 
 def collect(qs, payload, project="", repo=None):
