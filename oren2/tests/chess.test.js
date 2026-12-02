@@ -245,6 +245,7 @@ E.PUZ.forEach((f, i) => {
   const hn = await p.evaluate(() => { const C = window.CHESS; const before = JSON.stringify(C.cur.pos); const m = C.cur.hint(); const F = window.FRIEND; return { same: JSON.stringify(C.cur.pos) === before, turn: C.cur.pos.t, piece: !!m, marked: document.querySelectorAll('#sTal .cq.hint').length, line: C.COACHED.slice(-1)[0], said: F ? F.said.slice(-1)[0] : '', hints: C.cur.hints, line2: C.hintLine('N') }; });
   ok('hint: the board is unchanged and it is still the kid\'s turn (the hint never makes a move)', hn.same && hn.turn === 'w' && hn.piece, JSON.stringify(hn));
   ok('hint: one piece is marked and the friend says "maybe look at your knight?" style line', hn.marked === 1 && hn.line2 === 'אוּלַי תִּסְתַּכֵּל עַל הַפָּרָשׁ שֶׁלְּךָ?' && hn.hints === 1, JSON.stringify(hn));
+  if (SHOTS) await L.sleep(450);   // the marked piece pulses: shoot it lit
   await shot('game-hint');
   ok('hint: the "רֶמֶז" button is on the game screen', await p.evaluate(() => [...document.querySelectorAll('#sTal .czhint')].some(b => b.textContent.includes('רֶמֶז'))));
   ok('game: the level starts at 1 and the bot at that level is legal (browser engine)', await p.evaluate(() => { const C = window.CHESS, E = C.ENG; if (C.cur.lvl !== 1) return false; for (const lvl of [1, 2, 3]) { const pos = E.fromFEN(E.START); for (let k = 0; k < 20; k++) { const m = C.botMove(pos, lvl); if (!E.legal(pos).some(x => x.f === m.f && x.t === m.t)) return false; } } return true; }));
@@ -255,7 +256,7 @@ E.PUZ.forEach((f, i) => {
     let moves = 0, illegal = 0;
     for (let k = 0; k < 400; k++) {
       if (!document.querySelector('#ov').hidden) break;
-      const cur = C.cur; if (!cur) break; const pos = cur.pos;
+      const cur = C.cur; if (!cur || !cur.pos) break; const pos = cur.pos;   // the game is over (the best-move screen has no position)
       if (pos.t !== 'w') { await sleep(60); continue; }
       const ms = E.legal(pos); if (!ms.length) { await sleep(60); continue; }
       // a simple attacker for the test: mate if possible, else take the biggest piece, else random

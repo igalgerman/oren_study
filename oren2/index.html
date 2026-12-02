@@ -10657,8 +10657,8 @@ function colorTask(){return (wrap,done)=>{const b=empty();const s=Math.floor(Mat
   const t=choiceTask('<div class="qq">הַמֶּלֶךְ עוֹמֵד עַל מִשְׁבֶּצֶת בְּהִירָה אוֹ כֵּהָה?</div>',['בְּהִירָה','כֵּהָה'],dark?1:0,null,
     {clue:()=>'הִסְתַּכֵּל עַל הַצֶּבַע מִסָּבִיב לַמֶּלֶךְ.',explain:`הַמִּשְׁבֶּצֶת שֶׁל הַמֶּלֶךְ ${dark?'כֵּהָה':'בְּהִירָה'}.`})(wrap,done);
   wrap.insertBefore(el,wrap.querySelector('.chs'));t.el=el;t.sq=s;t.dark=dark;return t;};}
-function runBoard(back){const kinds=shuffle(ORDER.slice()).slice(0,2);const finds=shuffle(['K','Q','R','B','N','P','k','q','r','n']).slice(0,2);   /* #59 short tasks: row, light/dark, 2 x (name, find), column */
-  const tasks=[lineTask(0),colorTask()];for(let k=0;k<2;k++){tasks.push(nameTask(kinds[k]));tasks.push(findTask(finds[k]));}tasks.push(lineTask(1));
+function runBoard(back){const finds=shuffle(['K','Q','R','B','N','P','k','q','r','n']).slice(0,2);   /* #59 at most 6 tasks: row, light/dark, name, 2 x find, column */
+  const tasks=[lineTask(0),colorTask(),nameTask(pick(ORDER)),findTask(finds[0]),findTask(finds[1]),lineTask(1)];
   lesson('chess-board','הַלּוּחַ וְהַכֵּלִים',tasks,back,{coach:COACH.board,done:'מַכִּיר אֶת הַכֵּלִים!',again:()=>runBoard(back)});}
 
 /* ---------- 2. how each piece moves: tap every square it can reach ---------- */
