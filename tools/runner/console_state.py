@@ -154,6 +154,10 @@ def payload(project, repo, state):
         if s["titles"]: s = {**s, "titles": s["titles"][:-1]}
         else: s = {**s, "lanes": None}
 
+def post(c, body, http=None):
+    """THE one writer of the console state push (#880/#888): POST body with the push key. -> (code, data)."""
+    return (http or CM.http)("POST", c["url"].rstrip("/") + "/api/console/state", c["push_key"], body)
+
 def tick(now=None, run=None, c=None, cache=None, reg=None, gov=None, own=None):
     """One watchdog pass (cheap: cache + local math). -> True when something failed. Never raises, never calls a model."""
     now = time.time() if now is None else now
@@ -175,7 +179,7 @@ def tick(now=None, run=None, c=None, cache=None, reg=None, gov=None, own=None):
             digest = hashlib.sha1(json.dumps(body, sort_keys=True).encode()).hexdigest()
             last = pushed.get(name) or {}
             if digest == last.get("digest") and now - last.get("at", 0) < PUSH_EVERY_S: continue
-            code, _ = CM.http("POST", c["url"].rstrip("/") + "/api/console/state", c["push_key"], body)
+            code, _ = post(c, body)
             if code != 200: log(f"state of {name} not pushed (HTTP {code}); retried next tick"); failed = True; continue
             pushed[name] = {"digest": digest, "at": now, "bytes": n}
         _save(st)
