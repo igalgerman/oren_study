@@ -203,7 +203,9 @@ const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 async function api(req,env,id){if(!/^[a-f0-9]{32}$/.test(id))return new Response('{"error":"bad id"}',{status:400,headers:JH});
  if(req.method==='GET'){const v=await kvGet(env,id);const sf=await sfGet(env,id);const hd=sf?Object.assign({'x-sync-fail':String(sf)},JH):JH;return v?new Response(v,{headers:hd}):new Response('{}',{status:404,headers:hd});}
  if(req.method==='PUT'){const t=await req.text();if(t.length>300000)return new Response('{"error":"too big"}',{status:413,headers:JH});
-  try{const o=JSON.parse(t);if(!o||typeof o!=='object'||o.v!==4)throw 0;}catch(e){return new Response('{"error":"bad json"}',{status:400,headers:JH});}
+  let o;try{o=JSON.parse(t);if(!o||typeof o!=='object'||o.v!==4)throw 0;}catch(e){return new Response('{"error":"bad json"}',{status:400,headers:JH});}
+  /* #1681 an old page (no per-field stamps ft) never replaces a copy that has them: its change stays on its device and is merged after it reloads */
+  if(!(o.ft&&typeof o.ft==='object')){let cur=null;try{cur=JSON.parse(await kvGet(env,id));}catch(e){}if(cur&&cur.ft&&typeof cur.ft==='object')return J({error:'old build',why:'upload without field stamps over a copy with them'},409);}
   try{await kvPut(env,id,t);}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}/* e.g. the daily write limit: the game shows the real reason (#129) */
   return new Response('{"ok":true}',{headers:JH});}
  if(req.method==='DELETE'){/* live smoke check (#150) cleans up its test save; only a save marked smoke can be deleted, never a family save */

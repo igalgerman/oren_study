@@ -16,6 +16,15 @@ const path = require('path');
   ok('missing save is 404', (await f('/api/save/' + id)).status === 404);
   const put = await f('/api/save/' + id, { method: 'PUT', body: JSON.stringify({ v: 4, gems: 7 }) });
   ok('save stored', put.status === 200 && JSON.parse(kv.get(id)).gems === 7);
+  // #1681 an old page (no per-field stamps ft) can never replace a copy that has them: refused (409), the copy is untouched, a page with ft still works
+  { const sid = 'c3'.repeat(16);
+    ok('#1681 first upload without ft is stored (no copy yet)', (await f('/api/save/' + sid, { method: 'PUT', body: JSON.stringify({ v: 4, gems: 1 }) })).status === 200);
+    ok('#1681 a copy with ft is stored', (await f('/api/save/' + sid, { method: 'PUT', body: JSON.stringify({ v: 4, gems: 2, ft: { gems: 5 } }) })).status === 200);
+    const r = await f('/api/save/' + sid, { method: 'PUT', body: JSON.stringify({ v: 4, gems: 9 }) }); const j = await r.json();
+    ok('#1681 an upload without ft over a copy with ft is refused (409) and loses nothing', r.status === 409 && j.error === 'old build' && JSON.parse(kv.get(sid)).gems === 2 && JSON.parse(kv.get(sid)).ft.gems === 5, r.status + JSON.stringify(j));
+    ok('#1681 an upload with ft over a copy with ft is stored', (await f('/api/save/' + sid, { method: 'PUT', body: JSON.stringify({ v: 4, gems: 3, ft: { gems: 6 } }) })).status === 200 && JSON.parse(kv.get(sid)).gems === 3);
+    const sid2 = 'd4'.repeat(16); await f('/api/save/' + sid2, { method: 'PUT', body: JSON.stringify({ v: 4, gems: 1 }) });
+    ok('#1681 without ft on both sides (a copy from before #1613) still stores', (await f('/api/save/' + sid2, { method: 'PUT', body: JSON.stringify({ v: 4, gems: 4 }) })).status === 200 && JSON.parse(kv.get(sid2)).gems === 4); }
   const get = await f('/api/save/' + id); ok('save read back', get.status === 200 && (await get.json()).gems === 7 && get.headers.get('cache-control') === 'no-store');
   ok('non-game json rejected', (await f('/api/save/' + id, { method: 'PUT', body: '{"hello":1}' })).status === 400);
   ok('oversized save rejected', (await f('/api/save/' + id, { method: 'PUT', body: JSON.stringify({ v: 4, x: 'a'.repeat(310000) }) })).status === 413);

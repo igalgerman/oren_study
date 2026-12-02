@@ -1299,6 +1299,16 @@ addEventListener('keydown',e=>{if(!paused())return;e.stopImmediatePropagation();
    its screenshots (shots.js) to it; they ride in the same batch. */
 /* #1456 the build id: a short hash of the page source, filled in by build_talents.py (the same for the committed copy and the deploy), so it changes with every deploy that changes the game. Shown small on the start screen and written to the session-start event. */
 const B0='@@BUILD@@',BUILD=B0.includes('@')?'dev':B0;window.__BUILD=BUILD;{const bv=document.getElementById('bver');if(bv&&BUILD!=='dev')bv.textContent=BUILD;}/* #1456 'dev' = a build without the id (committed copies, tests) */
+/* #1681 a page left open across a deploy keeps the old build: when it becomes visible and every few minutes it asks the site for the page, reads the build id in it and, on a
+   different one, reloads at a safe moment (the home screen, nothing open over it, not paused). The save is on the device and uploads again after the reload (the merge keeps every field). */
+const NB={id:'',busy:0};
+function buildSafe(){const h=document.getElementById('sHome');return !!h&&!h.hidden&&document.getElementById('ov').hidden&&document.getElementById('dlg').hidden&&!document.querySelector('.pzov')&&!kidSave;}
+function buildGo(){if(!NB.id||!buildSafe())return;try{evFlush('hide');}catch(e){}setTimeout(()=>location.reload(),200);}
+async function buildCheck(){try{if(BUILD==='dev'||NB.busy||kidSave||!/^https?:$/.test(location.protocol)||evBase())return;NB.busy=1;
+  const r=await fetch('/',{cache:'no-store'});if(r.ok){const m=/const B0='([0-9a-f]{7})'/.exec(await r.text());if(m&&m[1]!==BUILD)NB.id=m[1];}}catch(e){}NB.busy=0;buildGo();}
+setInterval(()=>{if(document.visibilityState==='visible')buildCheck();},window.__buildEvery||300000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')buildCheck();});
+window.__buildCheck=buildCheck;
 /* #1455 an automated session (browser driven by a script: tour, tests, desktop checks; a PR preview; this PC) carries auto:1 on its session-start event; the play tools skip it unless asked for it */
 const isAuto=()=>!!(navigator.webdriver||window.__auto||/[?&]auto=1(&|$)/.test(location.search)||/^(localhost|127\.0\.0\.1|pr-\d+\.)/.test(location.hostname));
 const EV={k:'oren4-ev',tap:null,sid:(Math.random().toString(36).slice(2)+'0000000000').slice(0,10),n:0,cap:20000,fail:0,max:600,buf:[],last:0,busy:0,drop:0,dm:0,t0:Date.now(),s:'',sT:Date.now(),m:'',q:'',lv:'',qT:0,lf:0};window.__EV=EV;
@@ -1344,15 +1354,15 @@ function evMarks(){let n=0;if(EV.drop>EV.dm){EV.buf.unshift({i:++EV.n,t:Date.now
 function evStart(){try{if(EV.ssOk||EV.ssB)return;const e=EV.ssE;if(!e||EV.buf.indexOf(e)<0){EV.ssOk=1;return;}
   const later=()=>setTimeout(evStart,Math.min(30000,(window.__ssWait||2000)*Math.pow(2,Math.min(EV.ssN,5))));
   const fam=evFam();if(!fam||kidSave){if(!fam&&!kidSave&&!EV.nfc){EV.nfc=1;EV.st.nof++;EV.stV++;}EV.ssN++;later();return;}
-  EV.ssB=1;const pv=EV.prvE&&EV.buf.indexOf(EV.prvE)>=0?EV.prvE:null;const o={fam,sid:EV.sid,tz:new Date().getTimezoneOffset(),ev:pv?[pv,e]:[e]};if(EV.bset.has(e)||(pv&&EV.bset.has(pv)))o.dup=1;
+  EV.ssB=1;const pv=EV.prvE&&EV.buf.indexOf(EV.prvE)>=0?EV.prvE:null;const o={fam,sid:EV.sid,ver:BUILD,tz:new Date().getTimezoneOffset(),ev:pv?[pv,e]:[e]};if(EV.bset.has(e)||(pv&&EV.bset.has(pv)))o.dup=1;
   evPost(o).then(ok=>{EV.ssB=0;if(ok){EV.ssOk=1;EV.landed=Math.max(EV.landed,e.i);for(const x of o.ev){const k=EV.buf.indexOf(x);if(k>=0)EV.buf.splice(k,1);}evKeep();evShots();if(EV.buf.some(x=>x.osid))evFlush('sync');}else{EV.fail++;EV.ssN++;if(o.maybe)for(const x of o.ev)EV.bset.add(x);later();}});}catch(x){EV.ssB=0;}}
 function evShots(){try{const fam=evFam();if(!fam||kidSave||EV.shBusy||EV.busy||!window.SHOTS)return;const s=SHOTS.take(6e5,1,EV.landed)[0];if(!s)return;
-  EV.shBusy=1;evPost({fam,sid:EV.sid,tz:new Date().getTimezoneOffset(),ev:[],sh:[s]}).then(ok=>{EV.shBusy=0;if(ok){EV.st.shs++;evShots();}else{s.tr=(s.tr|0)+1;EV.stV++;if(s.tr>=2)EV.st.shd++;else SHOTS.back([s]);}});}catch(x){EV.shBusy=0;}}
+  EV.shBusy=1;evPost({fam,sid:EV.sid,ver:BUILD,tz:new Date().getTimezoneOffset(),ev:[],sh:[s]}).then(ok=>{EV.shBusy=0;if(ok){EV.st.shs++;evShots();}else{s.tr=(s.tr|0)+1;EV.stV++;if(s.tr>=2)EV.st.shd++;else SHOTS.back([s]);}});}catch(x){EV.shBusy=0;}}
 function evFlush(why){try{const fam=evFam();if(kidSave)return;if(!fam){if(EV.buf.length&&!EV.nfc){EV.nfc=1;EV.st.nof++;EV.stV++;}return;}const hide=why==='hide';
   if(!EV.ssOk&&!hide){evStart();return;}
   if(!EV.buf.length&&EV.drop<=EV.dm){if(!hide)evShots();return;}
   if(!hide&&(EV.busy||(why!=='sync'&&Date.now()-EV.last<(window.__logGap!=null?window.__logGap:60000))))return;
-  EV.last=Date.now();const nm=evMarks();const mk=(n,fresh)=>{const ev=(fresh?EV.buf.filter(e=>!EV.bset.has(e)):EV.buf).slice(0,n),o={fam,sid:EV.sid,tz:new Date().getTimezoneOffset(),ev};if(ev.some(e=>e.osid||EV.bset.has(e)||(EV.ssB&&(e===EV.ssE||e===EV.prvE))))o.dup=1;return o;};/* #1683 the start row (and prv) still in flight in evStart may already be stored: the beacon carries them with dup:1 */
+  EV.last=Date.now();const nm=evMarks();const mk=(n,fresh)=>{const ev=(fresh?EV.buf.filter(e=>!EV.bset.has(e)):EV.buf).slice(0,n),o={fam,sid:EV.sid,ver:BUILD,tz:new Date().getTimezoneOffset(),ev};if(ev.some(e=>e.osid||EV.bset.has(e)||(EV.ssB&&(e===EV.ssE||e===EV.prvE))))o.dup=1;return o;};/* #1683 the start row (and prv) still in flight in evStart may already be stored: the beacon carries them with dup:1 */
   if(hide){let n=Math.min(EV.buf.length,200+nm),o=mk(n,1);if(!o.ev.length){evKeep();return;}/* only what no beacon carried yet: the visibility change and the page hide come together */
     while(n>1&&JSON.stringify(o).length>58000){n=n>>1;o=mk(n,1);}
     let sent=false;try{sent=!!(navigator.sendBeacon&&navigator.sendBeacon(evBase()+'/api/log',new Blob([JSON.stringify(o)],{type:'application/json'})));}catch(x){}
@@ -1923,7 +1933,7 @@ let QUIET=0;/* #1451 a redraw nobody asked for (a change from another device): n
 function quiet(fn){QUIET++;try{fn();}finally{QUIET--;AUTO.cur=sayNow;AUTO.seen=AUTO.gen;AUTO.wait=false;}}
 function setScreen(id,w,back){SQ.scr++;popReset();if(!QUIET)hush();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
   if(app.dataset.w!==(w||'meadow')){app.dataset.w=w||'meadow';bgW=app.dataset.w;paintBG(performance.now());}setTheme(THEME_OF[app.dataset.w]||'map');ambSet(id==='sStart'||id==='sPar'?'':AMBW[app.dataset.w]||'birds');/* #1016 the ambience belongs to the world on screen */
-  if(!document.querySelector('.pzov.remote'))pauseOff();/* #659 the parent's pause stays over a screen change (a sync redraws home) */if(!ACTIVE_S.includes(id)&&id!=='sStart'&&id!=='sPar')herePut(null);backTo=back||null;$('#btnBack').style.visibility=back?'visible':'hidden';$('#btnBack').innerHTML=back===showMap||(back&&back.home)?ICON.home:ICON.back;$('#screens').scrollTop=0;play=null;stopSpeed();updateGems();wipe();evScreen(id);emit('screen',id,back);pzSync();}
+  if(!document.querySelector('.pzov.remote'))pauseOff();/* #659 the parent's pause stays over a screen change (a sync redraws home) */if(!ACTIVE_S.includes(id)&&id!=='sStart'&&id!=='sPar')herePut(null);backTo=back||null;$('#btnBack').style.visibility=back?'visible':'hidden';$('#btnBack').innerHTML=back===showMap||(back&&back.home)?ICON.home:ICON.back;$('#screens').scrollTop=0;play=null;stopSpeed();updateGems();wipe();evScreen(id);emit('screen',id,back);pzSync();if(NB.id)setTimeout(buildGo,600);}
 $('#btnSay').innerHTML=ICON.say;$('#btnMusic').innerHTML=ICON.music;$('#icoStart').innerHTML=ICON.play;
 if(!save.avOren){save.av=Object.assign({},save.av,OREN_LOOK);save.avOren=1;try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}}
 if(hatsBack())try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}
