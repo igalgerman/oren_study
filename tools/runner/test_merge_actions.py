@@ -1,0 +1,122 @@
+"""#862 merge in GitHub Actions: the one rule module (merge_rules.py) + merge.py --pr/--issue + merge_where. Fake gh, fake gates.
+Run: python3 tools/runner/test_merge_actions.py"""
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+import json, sys
+import trust
+_login = trust.login
+trust.login = lambda c: _login(c) or ("igalgerman" if isinstance(c, dict) else "")      # fixtures without an author: the owner
+sys.argv.append("--dry-run")
+import runner as R, merge as MG, merge_rules as MR, mergegap
+
+H, H2 = "a" * 40, "b" * 40
+def iso(h): return f"2030-01-01T{h:02d}:00:00Z"
+
+def pj(verdict="VERDICT: PASS", test=None, level="T0", checks=None, labels=(), draft=False, files=("tools/x.py",), head=H, body="Fixes #5", extra=()):
+    cs = []
+    if verdict: cs.append({"body": f"ok\nTEST: {level}\n{verdict}", "createdAt": iso(10), "author": {"login": "igalgerman"}})
+    if test: cs.append({"body": test, "createdAt": iso(11), "author": {"login": "igalgerman"}})
+    cs += list(extra)
+    return {"number": 7, "isDraft": draft, "labels": [{"name": l} for l in labels], "headRefOid": head, "headRefName": "lane/5", "body": body,
+            "mergeable": "MERGEABLE", "commits": [{"committedDate": iso(1)}], "comments": cs, "files": [{"path": f} for f in files],
+            "statusCheckRollup": checks if checks is not None else [{"name": "tests", "workflowName": "tests", "conclusion": "SUCCESS", "status": "COMPLETED"}]}
+
+# ---- review_refusal (pure): verdict for the head, TEST: PASS for T1+, tests green ----
+assert MR.review_refusal(pj()) == ""
+assert MR.review_refusal(pj(verdict="VERDICT: PASS-NOTES polish")) == ""                  # blue merges too
+assert "review" in MR.review_refusal(pj(verdict=None))                                    # no VERDICT
+assert "review" in MR.review_refusal(pj(verdict="VERDICT: FIX x")) and "review" in MR.review_refusal(pj(verdict="VERDICT: RED x"))
+old = pj(); old["commits"] = [{"committedDate": iso(20)}]                                  # review is older than the head commit
+assert "review" in MR.review_refusal(old)
+untrusted = pj(verdict=None, extra=[{"body": "VERDICT: PASS", "createdAt": iso(10), "author": {"login": "stranger"}}])
+trust.login = lambda c: (c.get("author") or {}).get("login", "") if isinstance(c, dict) else ""
+assert "review" in MR.review_refusal(untrusted), "an untrusted author's VERDICT never counts (#800)"
+trust.login = lambda c: _login(c) or ("igalgerman" if isinstance(c, dict) else "")
+assert "tester" in MR.review_refusal(pj(level="T1", files=("oren2/talents.js",)))          # T1+ without TEST: PASS
+assert MR.review_refusal(pj(level="T1", files=("oren2/talents.js",), test="TEST: PASS")) == ""
+assert "tester" in MR.review_refusal(pj(level="T2", files=("oren2/talents.js",), test="TEST: FAIL repro"))
+assert MR.review_refusal(pj(level="T2", files=("tools/x.py",))) == ""                      # no game file = T0 (as the runner does, #1478)
+assert "draft" in MR.review_refusal(pj(draft=True))
+red = [{"name": "tests", "workflowName": "tests", "conclusion": "FAILURE", "status": "COMPLETED"}]
+pend = [{"name": "tests", "workflowName": "tests", "conclusion": "", "status": "IN_PROGRESS"}]
+assert "tests" in MR.review_refusal(pj(checks=red)) and "tests" in MR.review_refusal(pj(checks=pend)) and "tests" in MR.review_refusal(pj(checks=[]))
+mine = {"name": "merge", "workflowName": "merge", "conclusion": "", "status": "IN_PROGRESS"}   # the merge job itself is running: it never counts
+assert MR.review_refusal(pj(checks=[pj()["statusCheckRollup"][0], mine])) == ""
+assert "tests" in MR.review_refusal(pj(checks=[mine]))                                      # only itself = no tests yet
+assert MR.green is mergegap.green and MR.level_of is mergegap.level_of, "mergegap uses the same rule functions (no copy)"
+assert MR.where({}) == "pc" and MR.where({"merge_where": "actions"}) == "actions" and MR.where({"merge_where": "x"}) == "pc"
+
+# ---- merge.py --pr: every block -> no merge; all green -> merge with --match-head-commit ----
+calls, PR, ISSUE_L = [], {}, {}
+def fake_gh(*a, **k):
+    calls.append(a)
+    if a[:2] == ("pr", "view"): return 0, json.dumps(PR)
+    if a[:2] == ("pr", "merge"): return 0, ""
+    if a[:2] == ("pr", "list"): return 0, json.dumps([PR])
+    if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": x} for x in ISSUE_L.get(int(a[2]), [])]})
+    return 0, ""
+R.gh = fake_gh
+R.ISSUE_LABELS = lambda n, log=None: ISSUE_L.get(n, [])
+R.GATE = lambda n: "none"
+R.MERGE_OK = lambda pr, head, issues: "closed"
+R.APPROVER_OK = lambda *a, **k: False
+MG.merge_where = lambda: "actions"
+merges = lambda: [a for a in calls if a[:2] == ("pr", "merge")]
+def go(p, **kw):
+    PR.clear(); PR.update(p); calls.clear(); return MG.main(["--pr", "7"])
+
+assert go(pj()) == 0
+m = merges(); assert len(m) == 1 and m[0][m[0].index("--match-head-commit") + 1] == H and "--squash" in m[0] and "--auto" not in m[0], m
+for bad in (pj(labels=("blocked",)), pj(labels=("no-automerge",)), pj(labels=("owner-merge",)),     # labels (Tier R gate is closed)
+            pj(draft=True), pj(verdict=None), pj(checks=red), pj(checks=pend),
+            pj(level="T1", files=("oren2/talents.js",)), pj(files=(".github/workflows/merge.yml",))):  # Tier R path with no label
+    assert go(bad) == 1 and not merges(), bad
+R.GATE = lambda n: "closed"; assert go(pj()) == 1 and not merges(), "owner gate closed"
+R.GATE = lambda n: "error"; assert go(pj()) == 1 and not merges(), "owner gate unreadable"
+R.GATE = lambda n: "open"; assert go(pj()) == 0 and len(merges()) == 1
+ISSUE_L[5] = ["no-automerge"]; assert go(pj()) == 1 and not merges(), "the issue's Tier R label"; ISSUE_L.clear()
+R.MERGE_OK = lambda pr, head, issues: "open"; assert go(pj(labels=("no-automerge",))) == 0 and len(merges()) == 1, "Tier R with the owner's merge-OK for this head"
+R.MERGE_OK = lambda pr, head, issues: "closed"
+# the guard reads the head it merges: a head that moved after the checks is not merged with the old sha
+heads = iter([pj(head=H), pj(head=H)])
+# a merge refused by GitHub (head moved / conflict) -> exit 1, says why
+def refusing(*a, **k):
+    calls.append(a)
+    if a[:2] == ("pr", "view"): return 0, json.dumps(PR)
+    if a[:2] == ("pr", "merge"): return 1, "Head branch was modified"
+    return 0, ""
+R.gh = refusing; assert go(pj()) == 3; R.gh = fake_gh   # the merge itself failed: exit 3
+
+# ---- merge_where = "pc" keeps today's runner merge: the workflow merges nothing ----
+MG.merge_where = lambda: "pc"
+assert go(pj()) == 0 and not merges() and not [a for a in calls if a[0] == "pr" and a[1] != "view"], "pc: nothing is merged, no gh write"
+# unknown flags and missing numbers: exit 2, nothing runs
+for argv in (["--pr"], ["--pr", "x"], ["--pr", "7", "--force"], ["--bogus"], [], ["7", "8"]):
+    calls.clear(); assert MG.main(argv) == 2 and not calls, argv
+# the old way (orchestrator `merge.py N`, auto-merge armed) is unchanged whatever merge_where says
+MG.merge_where = lambda: "actions"; PR.clear(); PR.update(pj()); calls.clear()
+assert MG.main(["7"]) == 0 and "--auto" in merges()[0]
+
+# ---- --issue N (an owner answer opens a gate): every open PR that names the issue is tried ----
+MG.merge_where = lambda: "actions"; PR.clear(); PR.update(pj()); calls.clear()
+assert MG.main(["--issue", "5"]) == 0 and len(merges()) == 1
+calls.clear(); PR["body"] = "Fixes #9"; assert MG.main(["--issue", "5"]) == 0 and not merges(), "a PR of another issue is left alone"
+
+# ---- runner side: merge_where = actions -> the runner arms nothing and waits for the workflow's merge; mergegap does nothing ----
+assert R.merge_grace("pc", 3600, 30) == 4 and R.merge_grace("actions", 3600, 30) == 121
+st = iter(["open", "open", "merged"])
+assert R.ci_merge(lambda: [{"name": "tests", "bucket": "pass"}], None, lambda: False, lambda s: None, mark=lambda: "auto", state=lambda: next(st),
+                  grace=R.merge_grace("actions", 3600, 30)) == ("merged",), "the runner waits while the workflow merges"
+assert mergegap.tick(fake_gh, lambda pr: 1 / 0, lambda *a: 1 / 0, os.path.join(os.environ["RUNNER_RUNS"], "mg.json"), where="actions") == []
+
+# ---- the workflow file: right triggers, the App token, main's code only, the same script ----
+from pathlib import Path
+wf = (Path(__file__).resolve().parents[2] / ".github/workflows/merge.yml").read_text(encoding="utf-8")
+for need in ("workflow_run:", "workflows: [tests]", "issue_comment:", "actions/create-github-app-token@v1.11.0", "MERGE_APP_ID", "MERGE_APP_KEY",
+             "tools/runner/merge.py", "default_branch", "merge_where", "OREN_NO_APP_MINT"):
+    assert need in wf, need
+assert "github.event.pull_request.head" not in wf and "pull_request_target" not in wf, "never runs the PR's own code"
+assert "GH_TOKEN: ${{ steps.app.outputs.token }}" in wf and "secrets.GITHUB_TOKEN" not in wf, "the merge uses the App token, not GITHUB_TOKEN"
+import tomllib
+cfg = tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8"))
+assert cfg.get("merge_where") == "pc", "the shipped default keeps today's runner merge"
+print("test_merge_actions: ok")

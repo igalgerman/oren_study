@@ -1257,8 +1257,8 @@ def mergegap_tick(now=None):
     now = now or time.time()
     if now - _mergegap["last"] < 300: return
     _mergegap["last"] = now
-    import mergegap, merge; importlib.reload(mergegap)
-    rows = mergegap.tick(R.gh, merge.merge_pr, alarm, R.RUNS / "mergegap.json", now=now)
+    import mergegap, merge, merge_rules; importlib.reload(mergegap)
+    rows = mergegap.tick(R.gh, merge.merge_pr, alarm, R.RUNS / "mergegap.json", now=now, where=merge_rules.where(R.CFG))   # #862
     if rows: log(f"#1472 merge gap: {len(rows)} PR(s) due: " + ", ".join(f"#{r['pr']}{' P0' if r['p0'] else ''}{' held:' + r['held'] if r['held'] else ''}" for r in rows))
 
 def lock_tick(now=None):

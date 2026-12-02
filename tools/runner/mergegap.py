@@ -12,6 +12,7 @@ import json, re, time
 from pathlib import Path
 
 import conflicts, tester, trust
+import merge_rules as MR
 import runner as R
 
 MERGE_AFTER_MIN = 30
@@ -26,15 +27,7 @@ def _ts(iso):
     try: return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
     except (AttributeError, ValueError): return 0.0
 
-def green(p):
-    c = p.get("statusCheckRollup") or []
-    return bool(c) and all((x.get("conclusion") or x.get("status")) in ("SUCCESS", "SKIPPED", "NEUTRAL") for x in c)
-
-def level_of(p, review):
-    """The tester level of the head's review; #1478: a readable file list with no game-tree file = T0 (the runner skips the tester too)."""
-    level = tester.parse_level(review)
-    files = [f.get("path", "") for f in p.get("files") or []]
-    return "T0" if files and not any(f.startswith("oren2/") for f in files) else level  # game-tree-ok: path prefix only, no read
+green, level_of = MR.green, MR.level_of      # #862: the rule functions live in merge_rules.py (the merge workflow uses the same)
 
 def _head_comments(p):
     """Comments (trusted authors only, #800) that belong to the head commit: (time, body)."""
@@ -73,8 +66,10 @@ def _load(path):
     try: return json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
 
-def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN):
-    """One pass: merge what is due (P0 first) or name the blocker once per head. -> the list of rows acted on. A gh error does nothing."""
+def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc"):
+    """One pass: merge what is due (P0 first) or name the blocker once per head. -> the list of rows acted on. A gh error does nothing.
+    #862: where == "actions" (config merge_where): the merge workflow merges, this pass does nothing."""
+    if where == "actions": return []
     now = time.time() if now is None else now
     rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", FIELDS)
     if rc: return []
