@@ -2084,6 +2084,36 @@ def merge_ok_hold(n, e):
     _resume_file(n, "merge_ok_hold").write_text(json.dumps({"pr": e.pr, "sha": e.sha, "issues": e.issues or [n]}), encoding="utf-8")
     return True
 
+def settle_waiting(n, base, resumed, fixed, why="waiting"):
+    """#1662: a run that ends WAITING on an open PR (the owner's merge OK, a review, a tester, a running fix round) gives its model
+    starts back: waiting is not work and must not use up the starts limit (#1259). Only a RESUME run (an open PR step, no new
+    worker) that did not start a fix round of its own is settled; a worker start, a fix round and a crash always count. -> starts given back."""
+    if not resumed or fixed: return 0
+    k = starts.refund(n, base, why=why)
+    if k: log_line(f"{now()} #{n}: waiting run, {k} model start(s) not counted (#1662, {why})")
+    return k
+
+def drop_over(chosen, state=None):
+    """#1662: never start an issue that is already over (the open list a pass reads can be a few minutes old, 2 Dec: runs for #1577,
+    #1576, #1586, #1392 started after their PRs had merged and the issues were closed). A LIVE read of each chosen issue's state:
+    CLOSED -> no run. Only the live state counts, never an old merged lane/<n> PR: a reopened issue (the rolling canary #653, a
+    tester reopen, the 'reopen it' rule) reuses lane/<n> and must still run. Unreadable is 'not over' (never block on a gh error)."""
+    state = state or issue_state_live
+    keep = []
+    for c in chosen:
+        n = c["number"]
+        try: over = state(n) == "CLOSED"
+        except Exception: over = False
+        if over: log_line(f"{now()} #{n}: not started: the issue is closed (#1662)"); continue
+        keep.append(c)
+    return keep
+
+def issue_state_live(n):
+    """OPEN / CLOSED of issue n from a plain `gh issue view` (not the conditional REST cache), '' when unreadable."""
+    rc, out = gh("issue", "view", str(n), "--json", "state")
+    try: return (json.loads(out).get("state") or "") if rc == 0 else ""
+    except (ValueError, TypeError, AttributeError): return ""
+
 def held_merge_ok(n, info, gate=None):
     """#1259: True while issue n waits for the owner's merge-OK on the same head and the gate is still closed (no new run).
     Head moved / gate open -> the hold is dropped; gate unreadable -> not held this pass (retry)."""
@@ -3527,6 +3557,7 @@ def process_locked(issue, where="local"):
     resolver = lambda k: floors("resolver", "opus" if k >= 2 else "sonnet")     # #714: sonnet medium; opus medium on the 2nd failure of the same conflict
     me = {"model": wm, "effort": eff}                  # #713: every step event says which model + effort ran
     started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")      # remote: only issue comments after this count as the cloud worker's report
+    base0, resumed, fixed = starts.count(n), [False], [False]               # #1662: a resume run that only waits gives its starts back (settle_waiting)
     try:
         stat(n, lane, "start", model=wm, effort=eff, where=where, code_mode=code_mode(n), shift=shift)
         set_labels(n, add=["in-progress"]); gh("issue", "comment", str(n), "--body", f"Runner: started ({lane} lane, {where}, worker {wm}, effort {eff}, reviewer {rm}" + (", shift +1" if shift else "") + ").")
@@ -3568,6 +3599,7 @@ def process_locked(issue, where="local"):
         step = take_resume(n)                            # #264: auto-resume of a blocked issue with an open PR: skip what is done
         red0 = take_resume_verdict(n)
         sha0 = take_resume_sha(n)
+        resumed[0] = bool(step)
         if step == "resolve":                            # review of #273: skip the review only for a PASS head; integrate resolves the conflict
             step = {"pass": "merge", "notes": "merge", "fix": "fix"}.get(parse_verdict(red0)[0], "review")
         polish0 = ""
@@ -3733,6 +3765,7 @@ def process_locked(issue, where="local"):
                 why = f"reviewer still RED after {FIX_ROUNDS} fix rounds; to the orchestrator"
                 block(n, why, log); return f"BLOCKED: {why}"
             red = text or rv[-1500:]
+            fixed[0] = True                        # #1662: a real fix round: its starts always count
             if where == "remote":                  # #134: FIX goes back to the cloud worker session (or a new cloud fix session)
                 since = utc()
                 res = remote_fix(n, saved_session(), rv, lambda s_, t_: remote.send(s_, t_, n=n), with_effort(remote.start, fe) if up else rstart, lambda: fresh_remote().status(n, since=since), poll_sleep, time.time,
@@ -3835,6 +3868,7 @@ def process_locked(issue, where="local"):
         close_windows(n)
         return f"DONE closed or merged elsewhere (seen in {e})"
     except Parked as e:                         # waiting for the owner: windows stay open, locks are released by the caller's `with`
+        settle_waiting(n, base0, resumed[0], fixed[0], "parked")   # #1662
         stat(n, lane, "parked")
         return f"PARKED: waiting for the owner in {e}"
     except starts.LimitHit as e:                # #1259: model start limit: already parked (blocked + manual) with its one alarm
@@ -3847,12 +3881,15 @@ def process_locked(issue, where="local"):
         block(n, str(e), log); return f"BLOCKED: {e}"
     except Exception as e:                      # any crash: never leave the issue in-progress
         pcload.local_failure(repr(e), RUNS)     # #1144
+        if isinstance(e, MergeOkWaiting):
+            settle_waiting(n, base0, resumed[0], fixed[0], "merge-OK")   # #1662: held or not (unreadable gate = retry), waiting is not work
         if isinstance(e, MergeOkWaiting) and merge_ok_hold(n, e):   # #1259: held for this head, never the 40 s retry loop
             stat(n, lane, "waiting", why="merge-OK")
             set_labels(n, remove=["in-progress"])
             log_to(log, f"[runner] {e}: held until the head moves or the owner taps")
             return f"WAITING: {e} (held for this head)"
         if is_transient(e):                     # #284: gh timed out under load: not blocked, the next pass starts it again
+            settle_waiting(n, base0, resumed[0], fixed[0], "retry")   # #1662 (a long gh outage could repeat paid review starts here; the starts limit does not catch that loop)
             stat(n, lane, "retry")
             set_labels(n, remove=["in-progress"])
             log_to(log, f"[runner] transient {e!r}: retry next pass")
@@ -4102,6 +4139,7 @@ def run_pass():
     wmap = {c["number"]: w for c, w in pairs}
     chosen = [c for c, _ in pairs]
     if not DRY:
+        chosen = drop_over(chosen)                           # #1662: closed issue / merged PR: no run
         chosen = open_pr_resumes(chosen, resume_lookup)     # #295: an issue with an open PR resumes; never a second worker
         chosen = hold_fresh(chosen)                          # #843: nor on a fresh lane/<n> or claude/github-issue-<n>-* branch, nor on a live cloud session
         dedupe_open_prs()                                    # #843: two PRs for one issue: keep one, draft the other
