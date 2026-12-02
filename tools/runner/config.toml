@@ -58,7 +58,7 @@ control_space = "sw-factory"           # #140/#25: the ONE main space: tabs orch
 herdr_space_old = ["oren-workers", "Oren workers"]   # #1211: names tried when the space above is not found (renamed spaces)
 control_space_old = ["oren", "Oren control"]
 recover_issue = 138              # #140: recover reports what it did in one comment on this issue (freeze/recover epic)
-cloud_watch = true              # #860: the GitHub-only checks (conflict list, stuck, parked actions, Due reminders) also run in GitHub Actions every 10 min (cloudwatch.py); the PC skips what ran in the last 15 min. false = the PC runs everything itself, as before
+cloud_watch = false             # #860: the GitHub-only checks (conflict list, stuck, parked actions, Due reminders) also run in GitHub Actions every 10 min (cloudwatch.py); the PC skips what ran in the last 15 min. Off until the owner OKs the Actions minutes (money, KEEP); on = this true AND the repo variable CLOUD_WATCH = true (the job runs only then)
 
 # acting observer (observer.py, rules only), run by the watchdog every N minutes
 observer_minutes = 10   # 0 = off

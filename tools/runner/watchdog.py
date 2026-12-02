@@ -523,10 +523,11 @@ def nightly_tick():
 
 _cw = {"at": 0, "v": False}
 def cloud_ran(now=None):
-    """#860: True when cloud-watch (GitHub Actions) ran in the last 15 min: the PC skips what it did. Asked at most every 2 min; config cloud_watch = false: never."""
+    """#860: True when cloud-watch (GitHub Actions) really ran the checks in the last 15 min: the PC skips what it did. Asked at most
+    every 2 min; each new run's notes for the orchestrator are relayed here once (cloudwatch.sync). Config cloud_watch = false: never."""
     import cloudwatch
     now = now or time.time()
-    if now - _cw["at"] >= 120: _cw.update(at=now, v=cloudwatch.fresh(R.gh, now))
+    if now - _cw["at"] >= 120: _cw.update(at=now, v=cloudwatch.sync(R.gh, tell, now))
     return _cw["v"]
 
 def parked_tick():
@@ -536,8 +537,9 @@ def parked_tick():
 
 def issues_stuck_tick():
     """#280: no issue sits without a live state; owner questions re-pushed at 4 h, the 24 h rule."""
-    import stuck
-    stuck.tick(tell=tell, log=log, alarm=not cloud_ran())     # #860: cloud-watch raises the STUCK alarm
+    import stuck, cloudwatch
+    claim = (lambda n, h, m: cloudwatch.claim_stuck(R.gh, n, h, m)) if cloudwatch.enabled() else None   # #860: one alarm per episode, PC or cloud
+    stuck.tick(tell=tell, log=log, alarm=not cloud_ran(), claim=claim)
 def privacy_tick(now=None, cache=None, gh=None):
     """#783, every 10 min: no names file -> ONE warning a day; else issues/PRs touched in the last 30 min (ghcache read, no extra calls)
     whose title, body or new/edited comment holds the kid's name are rewritten through the scrub (cloud sessions write with their own gh)."""
