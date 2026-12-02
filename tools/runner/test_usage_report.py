@@ -51,7 +51,8 @@ runs = Path(RUNS); (runs / "usage_hist.jsonl").write_text("".join(json.dumps(h) 
 sent = []
 assert U.tick(sent.append, now=NOW, enabled=False) is None and not sent and not (runs / "usage_report.txt").exists()
 (runs / "governor.json").write_text(json.dumps({"lanes": 3, "week_reset": WR})); before = (runs / "governor.json").read_text()
-assert U.tick(sent.append, now=NOW) and len(sent) == 1 and "week points since " in sent[0] and "5.5/14" in sent[0], sent       # the tick reads the weekly reset from governor.json and (runs / "usage_report.txt").read_text().strip().endswith(sent[0].split("\n")[-1])
+assert U.tick(sent.append, now=NOW) and len(sent) == 1 and "week points since " in sent[0] and "5.5/14" in sent[0], sent       # the tick reads the weekly reset from governor.json
+assert (runs / "usage_report.txt").read_text().strip().endswith(sent[0].split("\n")[-1])
 assert U.tick(sent.append, now=NOW + H) is None and len(sent) == 1       # once a day
 assert U.tick(sent.append, now=NOW + 25 * H) and len(sent) == 2
 assert (runs / "governor.json").read_text() == before and {p.name for p in runs.iterdir()} >= {"usage_report.txt", "usage_report.json"}
