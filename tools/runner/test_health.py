@@ -1,0 +1,408 @@
+"""#1222 System health build 1 (H1-H4 of docs/design/1068-system-health.md): core store + the collectors. Fake clock, fake events, fake gh / HTTP.
+Run: python3 tools/runner/test_health.py"""
+import json, os, re, tempfile
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+os.environ["OREN_TEST"] = "1"
+from pathlib import Path
+import health as H
+
+T0 = 1_800_000_000; M = 60; HR = 3600
+iso = lambda t: __import__("time").strftime("%Y-%m-%dT%H:%M:%SZ", __import__("time").gmtime(t))
+def val(id, ctx):
+    """-> (value, colour) of one collector on a ctx (the same path tick() uses)."""
+    spec = H.SPECS[id]
+    r = spec["fn"](ctx)
+    return H.norm(spec, r, ctx.get("cfg"))
+
+# ---------- H1: registry + colours ----------
+assert {"F1","F2","F3","F4","F5","F6","F7","F8","T1","T2","T3","Q1","Q2","Q3","Q4","Q5","Q6","Q7","Q8","O1","O2","G1","G2","G3",
+        "C1","C2","C3","C4","C5","C6","S1","S2","S3","S4","I1","I2","I3","I4","I5"} <= set(H.SPECS), "every metric of sections 3 is registered"
+# boundaries of EVERY metric from its own table row: just below the green line, on it, on the red line
+def cols(id, *vs): return [H.colour(H.SPECS[id], v) for v in vs]
+assert cols("F1", 59, 60, 179, 180) == ["g", "y", "y", "r"]            # < 60 / < 180 / >= 180
+assert cols("F6", .25, .26, .40, .41) == ["g", "y", "y", "r"]          # <= .25 / <= .40 / > .40
+assert cols("T1", 2, 1.5, 1, .9) == ["g", "y", "y", "r"]               # >= 2 / >= 1 / < 1
+assert cols("T2", -3, -4, -9, -10) == ["g", "y", "y", "y"]   # never red (info only)
+assert cols("Q4", 0, 1, 2) == ["g", "y", "r"]
+assert cols("Q5", 1, 3, 4) == ["g", "y", "r"]
+assert cols("I1", 1.9, 2, 5) == ["g", "y", "r"]
+assert cols("I5", 9, 10, 15) == ["g", "y", "r"]
+assert cols("C3", 3, 4, 10, 11) == ["g", "y", "y", "r"]
+assert cols("S3", 0, 5, 29, 30) == ["g", "y", "y", "r"]
+assert cols("F1", None) == ["n"]                                       # no data = grey, never red
+assert cols("T2", -50) == ["y"]                                        # T2 is info only: never red
+assert H.colour(H.SPECS["F1"], 100, th=[10, 20]) == "r"                # config [health] override
+assert H.overall(["g", "n", "y", "g"]) == "y" and H.overall(["g", "r", "y"]) == "r" and H.overall(["n", "g"]) == "g" and H.overall(["n"]) == "n"
+
+# ---------- H1: store, rollup, retention ----------
+d = Path(tempfile.mkdtemp(prefix="hd-"))
+rows = [{"ts": T0 + i * 300, "id": "F1", "v": float(i), "c": "g"} for i in range(24)] + [{"ts": T0 + 5, "id": "F2", "v": 7.0, "c": "g"}]
+H.append_rows(d, rows)
+assert len(H.read_rows(d / "metrics.jsonl")) == 25
+H.rollup(d, T0 + 2 * HR)                                               # hour T0.. is complete
+r = {(x["hour"], x["id"]): x for x in H.read_rows(d / "rollup.jsonl")}
+h0 = T0 - T0 % HR
+f1 = [x for x in H.read_rows(d / "rollup.jsonl") if x["id"] == "F1"]
+assert sum(x["n"] for x in f1) == 24 and min(x["min"] for x in f1) == 0 and max(x["max"] for x in f1) == 23, f1
+assert all(x["min"] <= x["p50"] <= x["p95"] <= x["max"] for x in f1)
+H.rollup(d, T0 + 2 * HR); assert len(H.read_rows(d / "rollup.jsonl")) == len(f1) + 1, "a second rollup adds nothing"
+# the current (incomplete) hour is not rolled up
+H.append_rows(d, [{"ts": T0 + 10 * HR + 5, "id": "F1", "v": 1.0, "c": "g"}]); H.rollup(d, T0 + 10 * HR + 60)
+assert not [x for x in H.read_rows(d / "rollup.jsonl") if x["hour"] >= T0 + 10 * HR - (T0 + 10 * HR) % HR]
+# raw rows older than 7 days go, rolled-up rows stay; rollup older than 120 days goes
+H.append_rows(d, [{"ts": T0 + 30 * HR * 24, "id": "F1", "v": 1.0, "c": "g"}])
+H.prune(d, T0 + 8 * 86400); assert all(x["ts"] >= T0 + 86400 for x in H.read_rows(d / "metrics.jsonl"))
+assert H.read_rows(d / "rollup.jsonl")
+H.prune(d, T0 + 130 * 86400); assert not H.read_rows(d / "rollup.jsonl")
+# a bad line in a file is skipped, never fatal
+(d / "metrics.jsonl").write_text('not json\n{"ts": 1, "id": "X", "v": 1, "c": "g"}\n', encoding="utf-8"); assert len(H.read_rows(d / "metrics.jsonl")) == 1
+
+# ---------- H1: one failing collector never stops the others ----------
+H.SPECS["ZZ"] = {"group": "TEST", "label": "boom", "dir": "low", "th": (1, 2), "incl": False, "unit": "", "cap": None, "fn": lambda c: 1 / 0}
+rows, errs = H.collect({"now": T0, "events": [], "cache": {}})
+assert "ZZ" in errs and "F1" in {r["id"] for r in rows} and "ZZ" not in {r["id"] for r in rows}
+del H.SPECS["ZZ"]
+assert all(set(r) >= {"ts", "id", "v", "c"} and r["c"] in "gyrn" for r in rows)
+
+# ---------- H1: backfill from stats.jsonl so baselines exist after day 1 ----------
+def ev(t, issue, event, **k): return {"ts": int(t), "issue": issue, "lane": "pack", "event": event, **k}
+evs = []
+for i in range(30):                                                    # 30 issues over 2 days: start, +20 min worker_done, +30 min merged
+    s = T0 - 2 * 86400 + i * 5000
+    evs += [ev(s, i, "start", model="sonnet"), ev(s + 1200, i, "worker_done"), ev(s + 3000, i, "merged")]
+bf = H.backfill_rows(evs, [], T0)
+ids = {b["id"] for b in bf}
+assert {"F2", "F3", "T1"} <= ids and not ids & {"F1", "I1", "G1"}, ids
+assert all(b["hour"] % HR == 0 and b["n"] == 1 and b["p50"] == b["p95"] for b in bf)
+f2 = [b["p50"] for b in bf if b["id"] == "F2"]; assert f2 and all(abs(x - 20) < .01 for x in f2), f2     # 20 min start to PR
+f3 = [b["p50"] for b in bf if b["id"] == "F3"]; assert f3 and all(abs(x - 30) < .01 for x in f3), f3     # 30 min PR to merge
+
+# ---------- H2: FLOW ----------
+base = {"now": T0, "events": [], "cache": {}, "ready": [], "ready_seen": {}}
+assert val("F1", {**base, "ready": [1, 2], "ready_seen": {1: T0 - 30 * M, 2: T0 - 200 * M}}) == (200.0, "r")
+assert val("F1", {**base, "ready": [1], "ready_seen": {1: T0 - 59 * M}})[1] == "g"
+assert val("F1", base) == (0.0, "g"), "nothing ready = no wait"
+def runs(n, build_min, review_min, start0=T0 - 20 * HR, model="sonnet", i0=100):
+    out = []
+    for i in range(n):
+        s = start0 + i * 600
+        out += [ev(s, i0 + i, "start", model=model), ev(s + build_min * M, i0 + i, "worker_done", model=model), ev(s + (build_min + review_min) * M, i0 + i, "merged")]
+    return out
+e5 = runs(5, 50, 30)
+assert val("F2", {**base, "events": e5}) == (50.0, "y")                # 45-90 -> yellow
+assert val("F2", {**base, "events": runs(4, 50, 30)})[1] == "n"        # n < 5 -> grey
+assert val("F2", {**base, "events": runs(5, 95, 10)})[1] == "r"
+assert val("F3", {**base, "events": e5}) == (30.0, "g")
+assert val("F3", {**base, "events": runs(5, 10, 100)})[1] == "r"
+assert val("F4", {**base, "events": e5, "ready_seen": {100 + i: T0 - 20 * HR + i * 600 - 60 * M for i in range(5)}}) == (140.0, "g")   # 60 wait + 50 build + 30 review
+assert val("F4", {**base, "events": runs(5, 200, 200)})[1] == "r"      # 400 min >= 6 h
+# F5 / S4: oldest blocked issue without ready-for-human; the per-state counts ride along
+lab = lambda *n: [{"name": x} for x in n]
+c5 = {"open": [{"number": 1, "labels": lab("blocked")}, {"number": 2, "labels": lab("blocked", "ready-for-human")}, {"number": 3, "labels": lab("in-progress")}, {"number": 4, "labels": lab("ready-for-agent")}]}
+assert val("F5", {**base, "cache": c5, "blocked_seen": {1: T0 - 30 * HR, 2: T0 - 90 * HR}})[1] == "r"
+assert val("F5", {**base, "cache": c5, "blocked_seen": {1: T0 - 3 * HR}}) == (180.0, "g")
+assert val("F5", {**base, "cache": {"open": []}}) == (0.0, "g")
+assert H.state_counts(c5, ready=[4]) == {"ready": 1, "running": 1, "blocked": 1, "waiting-owner": 1, "review": 0}
+assert val("S4", {**base, "cache": c5, "blocked_seen": {1: T0 - 7 * HR}})[1] == "y"
+# F6 review fix rate
+def revs(p, f): return [ev(T0 - 3600 - i, i, "review_pass") for i in range(p)] + [ev(T0 - 3600 - 100 - i, 50 + i, "review_fix") for i in range(f)]
+assert val("F6", {**base, "events": revs(8, 2)}) == (0.2, "g")
+assert val("F6", {**base, "events": revs(6, 4)})[1] == "y" and val("F6", {**base, "events": revs(5, 5)})[1] == "r"
+assert val("F6", {**base, "events": revs(3, 1)})[1] == "n"
+assert val("Q1", {**base, "events": revs(8, 2)}) == (0.8, "g"), "Q1 = 1 - F6, shown only"
+# F7 CI duration of the `tests` workflow on PRs: from the Actions runs in their real slim shape (health.SLIM), never the cached PR rollup
+def prrun(dur_min, end=T0 - HR, name="tests"):
+    r = {k: None for k in H.SLIM}
+    r.update(name=name, head_branch="lane/1", event="pull_request", status="completed", conclusion="success", run_attempt=1,
+             created_at=iso(end - dur_min * M - 30), run_started_at=iso(end - dur_min * M), updated_at=iso(end))
+    return r
+F7 = lambda dur, n=5, **k: {**base, "runs": [prrun(dur, **k) for _ in range(n)]}
+assert val("F7", F7(12)) == (12.0, "y")
+assert val("F7", F7(20))[1] == "r" and val("F7", F7(5))[1] == "g"
+assert val("F7", F7(12, n=4))[1] == "n" and val("F7", base)[1] == "n"
+assert val("F7", F7(30, name="kidname"))[1] == "n", "only the tests workflow"
+assert val("F7", F7(12, end=T0 - 25 * HR))[1] == "n", "only the last 24 h"
+assert val("F7", {**base, "cache": {"prs": [{"statusCheckRollup": [{"state": "SUCCESS", "conclusion": "SUCCESS"}]}] * 5}})[1] == "n", "the cached rollup is not read"
+# F8 worker time per model
+assert val("F8", {**base, "events": runs(5, 100, 5, model="opus") + runs(5, 20, 5, start0=T0 - 10 * HR, i0=200)})[1] == "r"
+assert val("F8", {**base, "events": runs(5, 20, 5)})[1] == "g" and val("F8", {**base, "events": runs(3, 100, 5)})[1] == "n"
+# T1 merges per hour, judged only with >= 3 ready
+mer = lambda n: [ev(T0 - 3600 * 5 + i * 60, i, "merged") for i in range(n)]
+assert val("T1", {**base, "events": mer(12), "ready": [1, 2, 3]}) == (2.0, "g")
+assert val("T1", {**base, "events": mer(3), "ready": [1, 2, 3]})[1] == "r"
+assert val("T1", {**base, "events": mer(3), "ready": [1]})[1] == "g", "not judged without ready work"
+# T2 closed minus created, 3 days; never red
+iss = lambda **k: {"number": 1, "labels": lab("P1"), **k}
+c2 = {"open": [iss(createdAt=iso(T0 - HR)) for _ in range(5)], "closed": [iss(createdAt=iso(T0 - 20 * 86400), closedAt=iso(T0 - HR)) for _ in range(1)]}
+assert val("T2", {**base, "cache": c2}) == (-4.0, "y")
+assert val("T2", {**base, "cache": {"open": [iss(createdAt=iso(T0 - HR)) for _ in range(30)], "closed": []}})[1] == "y"
+# T3 slope of open P0-P2 over 7 days
+grow = {"open": [iss(createdAt=iso(T0 - 7 * 86400 + i * 3600 * 4)) for i in range(40)], "closed": []}   # 6 per day
+assert val("T3", {**base, "cache": grow})[1] == "r"
+flat = {"open": [iss(createdAt=iso(T0 - 20 * 86400)) for _ in range(10)], "closed": []}
+assert val("T3", {**base, "cache": flat}) == (0.0, "g")
+assert val("T3", {**base, "cache": {"open": [{"number": 1, "labels": lab("P3"), "createdAt": iso(T0 - 5 * 86400)}], "closed": []}}) == (0.0, "g"), "P3 is not counted"
+
+# ---------- H3: QUALITY + OWNER + GAME ----------
+def run(name="tests", branch="main", event="push", conc="success", end=T0 - HR, att=1, sha="a", status="completed", dur=600):
+    return {"id": 1, "name": name, "head_branch": branch, "event": event, "status": status, "conclusion": conc, "run_attempt": att, "head_sha": sha,
+            "created_at": iso(end - dur), "run_started_at": iso(end - dur), "updated_at": iso(end)}
+prs = lambda f, ok: [run(event="pull_request", branch="b", conc="failure", sha=f"f{i}") for i in range(f)] + [run(event="pull_request", branch="b", sha=f"s{i}") for i in range(ok)]
+assert val("Q2", {**base, "runs": prs(1, 9)}) == (0.1, "g") and val("Q2", {**base, "runs": prs(2, 8)})[1] == "y" and val("Q2", {**base, "runs": prs(4, 6)})[1] == "r"
+assert val("Q2", {**base, "runs": prs(1, 3)})[1] == "n"
+assert val("Q2", {**base, "runs": prs(5, 5) + [run(name="deploy", event="pull_request", conc="failure")]})[0] == 0.5, "only the tests workflow"
+assert val("Q3", {**base, "runs": [run()]}) == (0.0, "g")
+assert val("Q3", {**base, "runs": [run(conc="failure", end=T0 - 10 * M)]}) == (10.0, "y")
+assert val("Q3", {**base, "runs": [run(conc="failure", end=T0 - 20 * M), run(end=T0 - 3 * HR)]})[1] == "r"
+assert val("Q3", {**base, "runs": [run(conc="failure", end=T0 - 3 * HR), run(end=T0 - 10 * M)]}) == (0.0, "g"), "the newest main run decides"
+assert val("Q3", base)[1] == "n"
+cm = lambda *s: [{"ts": T0 - 86400, "subject": x} for x in s]
+assert val("Q4", {**base, "main_commits": cm("a", "b")}) == (0.0, "g") and val("Q4", {**base, "main_commits": cm("Revert x")})[1] == "y" and val("Q4", {**base, "main_commits": cm("Revert x", "Revert \"y\"")})[1] == "r"
+assert val("Q4", {**base, "main_commits": [{"ts": T0 - 9 * 86400, "subject": "Revert old"}]})[0] == 0.0, "older than 7 days"
+assert val("Q5", {**base, "reopened": [T0 - HR]}) == (1.0, "g") and val("Q5", {**base, "reopened": [T0 - HR] * 5})[1] == "r" and val("Q5", {**base, "reopened": [T0 - 9 * 86400]})[0] == 0.0
+assert val("Q6", {**base, "flaky": {}}) == (0.0, "g") and val("Q6", {**base, "flaky": {"a": T0 - HR, "b": T0 - HR}})[1] == "y" and val("Q6", {**base, "flaky": {x: T0 for x in "abc"}})[1] == "r"
+assert val("Q6", {**base, "flaky": {"old": T0 - 9 * 86400}})[0] == 0.0
+# Q7 canary: last 3 runs
+ch = lambda *ok: [(T0 - (len(ok) - i) * 30 * M, o) for i, o in enumerate(ok)]
+assert val("Q7", {**base, "canary_hist": ch(True, True, True)})[1] == "g"
+assert val("Q7", {**base, "canary_hist": ch(True, False, True)})[1] == "y"
+assert val("Q7", {**base, "canary_hist": ch(True, True, False)})[1] == "r"
+assert val("Q7", {**base, "canary_hist": [(T0 - 4 * HR, True)]})[1] == "r", "no canary for 3 h"
+assert val("Q7", {**base, "canary_hist": []})[1] == "n"
+# Q8 deploy success: the `deploy` commit statuses in gh_cache `deploys` (#815), newest first; commits without a deploy status are skipped
+def dep(*states, voice=None, repo="o/game"):
+    cs = [{"oid": f"s{i}", "title": "t", "ctx": ({"deploy": {"state": st}} if st else {}) | ({"voice-missing": {"description": voice}} if voice and i == 0 else {})} for i, st in enumerate(states)]
+    return {repo: cs}
+assert H.deploy_states(dep("SUCCESS", None, "FAILURE")) == ["SUCCESS", "FAILURE"]
+assert H.deploy_states({**dep("FAILURE", repo="o/infra"), **dep("SUCCESS")}, "o/game") == ["SUCCESS"], "the game repo's deploys"
+Q8 = lambda *st: {**base, "deploy_states": H.deploy_states(dep(*st))}
+assert val("Q8", Q8("SUCCESS", "SUCCESS")) == (0.0, "g") and val("Q8", Q8("success")) == (0.0, "g")
+assert val("Q8", Q8("SUCCESS", None, "FAILURE")) == (1.0, "y"), "ok after a failed deploy"
+assert val("Q8", Q8("FAILURE", "SUCCESS")) == (2.0, "r") and val("Q8", Q8("ERROR"))[1] == "r"
+assert val("Q8", Q8(None, None))[1] == "n" and val("Q8", base)[1] == "n"
+# O1 / O2
+assert val("O1", {**base, "owner_open": [30 * M, 2 * HR]})[1] == "g"
+assert val("O1", {**base, "owner_open": [30 * M] * 4})[1] == "y", "more than 3 open"
+assert val("O1", {**base, "owner_open": [13 * HR]})[1] == "y" and val("O1", {**base, "owner_open": [37 * HR]})[1] == "r" and val("O1", {**base, "owner_open": []}) == (0.0, "g")
+assert val("O2", {**base, "owner_answers": [HR] * 5})[1] == "g" and val("O2", {**base, "owner_answers": [9 * HR] * 5})[1] == "r" and val("O2", {**base, "owner_answers": [HR] * 2})[1] == "n"
+# G1 live site up: last 3 probes
+pb = lambda *ok: [{"t": T0 - (len(ok) - i) * 300, "ok": o} for i, o in enumerate(ok)]
+assert val("G1", {**base, "probes": pb(True, True, True)})[1] == "g" and val("G1", {**base, "probes": pb(True, False, True)})[1] == "y" and val("G1", {**base, "probes": pb(False, False, False)})[1] == "r"
+assert val("G1", {**base, "probes": pb(True, True)})[1] == "n"
+# G2 deploy age: game commits on main after the sha that really went live (deploy status SUCCESS, else the newest green deploy run)
+G2 = lambda *mins: {**base, "game_pending": [T0 - m * M for m in mins]}
+assert val("G2", G2(20, 5)) == (20.0, "g") and val("G2", G2()) == (0.0, "g")
+assert val("G2", G2(29.9))[1] == "g" and val("G2", G2(30))[1] == "y" and val("G2", G2(59.9))[1] == "y" and val("G2", G2(60))[1] == "r"
+assert val("G2", base)[1] == "n" and val("G2", {**base, "game_pending": None})[1] == "n"
+assert H.deployed_sha(dep("FAILURE", None, "SUCCESS", "SUCCESS"), []) == "s2", "the newest SUCCESS, not a failed one"
+drun = lambda sha, conc="success", end=T0 - HR, branch="main": {"name": "deploy", "head_branch": branch, "head_sha": sha, "conclusion": conc, "status": "completed", "updated_at": iso(end)}
+assert H.deployed_sha({}, [drun("a", end=T0 - 2 * HR), drun("b"), drun("c", conc="failure", end=T0 - 5 * M), drun("d", branch="x", end=T0)]) == "b", "fallback: the newest green deploy run on main"
+assert H.deployed_sha({}, []) is None
+gl = []
+def fgit(a):
+    gl.append(a)
+    if a[0] == "rev-parse": return "" if "zz" in a[-1] else "abc\n"
+    return f"{T0 - 40 * 60}\tgame b\n{T0 - 70 * 60}\tgame a\n"
+assert H.undeployed(fgit, "s2", ["g1/", "g2/"]) == [T0 - 40 * 60, T0 - 70 * 60] and gl[-1][-4:] == ["s2..main", "--", "g1/", "g2/"], gl
+assert H.undeployed(fgit, "zz", ["g1/"]) is None, "a sha not in the local history = unknown (grey), not 0"
+assert H._game_paths() and all(x.endswith("/") for x in H._game_paths()), "the game paths come from projects.toml"
+# G3 audio coverage from the voice-missing status line the deploy workflow already posts
+assert H.parse_voice_missing("voice missing: 0 of 700 sentences") == 100.0
+assert H.parse_voice_missing("voice missing: 14 of 700 sentences (first 20)") == 98.0
+assert H.parse_voice_missing("garbage") is None
+assert H.voice_line(dep(None, "SUCCESS", voice="3 of 300 kid sentences")) == "3 of 300 kid sentences" and H.voice_line(dep("SUCCESS")) is None
+assert val("G3", {**base, "audio_pct": 100.0})[1] == "g" and val("G3", {**base, "audio_pct": 98.0})[1] == "y" and val("G3", {**base, "audio_pct": 97.9})[1] == "r" and val("G3", base)[1] == "n"
+
+# external reads: Actions runs, once per 10 min, only with the budget guard; site probe
+calls = []
+def fake_gh(path): calls.append(path); return json.dumps({"workflow_runs": [run(), run(conc="failure", att=2, sha="z")] * 3})
+st = {}
+a = H.fetch_runs(st, T0, "o/r", fake_gh, lambda r: (True, "")); assert len(calls) == 1 and a and "o/r" in calls[0]
+H.fetch_runs(st, T0 + 5 * M, "o/r", fake_gh, lambda r: (True, "")); assert len(calls) == 1, "one call per 10 min"
+H.fetch_runs(st, T0 + 11 * M, "o/r", fake_gh, lambda r: (True, "")); assert len(calls) == 2
+lowb = []
+st2 = {}; out = H.fetch_runs(st2, T0, "o/r", fake_gh, lambda r: lowb.append(r) or (False, "budget under 40%")); assert len(calls) == 2 and out == [] and lowb == ["health"], "no call when the budget is low"
+assert "budget" in st2["runs_skip"]
+st3 = {}; assert H.fetch_runs(st3, T0, "o/r", lambda p: (_ for _ in ()).throw(OSError("net")), lambda r: (True, "")) == [], "a failing read is no data, not a crash"
+st4 = {}; assert H.flaky_update(st4, [run(att=2, sha="x"), run(att=1, sha="y"), run(att=2, sha="w", conc="failure")], T0) == {"x": T0}
+pr_ = H.probe_site(st5 := {}, T0, "http://x/", lambda u: 200); assert pr_ and st5["probes"][-1]["ok"]
+H.probe_site(st5, T0 + 60, "http://x/", lambda u: 200); assert len(st5["probes"]) == 1, "one probe per 5 min"
+H.probe_site(st5, T0 + 301, "http://x/", lambda u: (_ for _ in ()).throw(OSError("down"))); assert st5["probes"][-1]["ok"] is False
+for i in range(5): H.probe_site(st5, T0 + 700 + i * 301, "http://x/", lambda u: 503)
+assert len(st5["probes"]) == 3 and not any(p["ok"] for p in st5["probes"]), "only the last 3 kept; 503 is down"
+
+# ---------- H4: CAPACITY + STUCK + INFRA ----------
+# C1: the colour is the #1067 IDLE decision READ from usage_alarms.json; busy/allowed is only the shown value (no second computation)
+cb = lambda busy, ua, allowed=5: {**base, "lanes_allowed": allowed, "lanes_busy": busy, "ready": [1, 2, 3, 4, 5, 6], "usage_alarms": ua, "sust": {}}
+assert val("C1", cb(5, {"active": [], "state": {}})) == (1.0, "g")
+assert val("C1", cb(1, {"active": [], "state": {}})) == (0.2, "g"), "low use alone is not red: IDLE has not fired"
+assert val("C1", cb(1, {"active": [], "state": {"idle_since": T0 - 5 * M}})) == (0.2, "y"), "the IDLE clock runs = yellow"
+assert val("C1", cb(1, {"active": ["IDLE"], "state": {"idle_since": T0 - 30 * M}})) == (0.2, "r"), "IDLE active = red"
+assert val("C1", cb(5, {"active": ["IDLE", "UNDERUSE"]}))[1] == "r", "the decision wins over the shown value"
+assert val("C1", cb(1, None)) == (0.2, "n") and val("C1", cb(None, None, allowed=None)) == (None, "n"), "no decision file = grey"
+assert val("C1", cb(None, {"active": ["IDLE"]}, allowed=None)) == (0.0, "r")
+assert "total_lanes" not in __import__("inspect").getsource(H.c1), "C1 never recomputes IDLE"
+assert val("C2", {**base, "idle_ticks": [T0 - i * 300 for i in range(10)]}) == (50.0, "g") and val("C2", {**base, "idle_ticks": [T0 - i * 300 for i in range(30)]})[1] == "y"
+assert val("C2", {**base, "idle_ticks": [T0 - i * 300 for i in range(40)] + [T0 - 2 * 86400]})[0] == 200.0, "only the last 24 h"
+assert val("C3", {**base, "lock_min": 2}) == (2.0, "g") and val("C3", {**base, "lock_min": 12})[1] == "r" and val("C3", base) == (0.0, "g")
+import runner as R0
+class FR:                                                              # the real FileLock / pid_alive; records which lock is read
+    names = []
+    REPO = "o/r"
+    @staticmethod
+    def FileLock(name): FR.names.append(name); return R0.FileLock(name)
+    pid_alive = staticmethod(R0.pid_alive)
+R0.RUNS.mkdir(parents=True, exist_ok=True)
+(R0.RUNS / "pass.lock").write_text(f"{os.getpid()}\npass\n{T0 - 12 * M}", encoding="utf-8")
+(R0.RUNS / "integrate.lock").write_text(f"{os.getpid()}\nmerge\n{T0 - 2 * M}", encoding="utf-8")
+cl = H.snapshot(T0, tempfile.mkdtemp(prefix="hlock-"), {}, cache={}, gh=lambda p: "{}", http=lambda u: 200, allow=lambda r: (True, ""), git=lambda a: "", conf={}, R=FR)
+assert FR.names == ["pass"] and cl["lock_min"] == 12.0 and val("C3", cl) == (12.0, "r"), (FR.names, cl.get("lock_min"))
+(R0.RUNS / "pass.lock").write_text(f"{os.getpid()}\npass\n{T0 - 3 * M}", encoding="utf-8")
+assert val("C3", H.snapshot(T0, tempfile.mkdtemp(prefix="hlock-"), {}, cache={}, gh=lambda p: "{}", allow=lambda r: (True, ""), git=lambda a: "", conf={}, R=FR)) == (3.0, "g")
+(R0.RUNS / "pass.lock").unlink(); (R0.RUNS / "integrate.lock").unlink()
+assert val("C3", H.snapshot(T0, tempfile.mkdtemp(prefix="hlock-"), {}, cache={}, gh=lambda p: "{}", allow=lambda r: (True, ""), git=lambda a: "", conf={}, R=FR)) == (0.0, "g"), "no lock = 0"
+assert val("C4", {**base, "budget_level": "normal", "crit_ticks": []}) == (0.0, "g")
+assert val("C4", {**base, "budget_level": "slow", "crit_ticks": []})[1] == "y"
+assert val("C4", {**base, "budget_level": "critical", "crit_ticks": [T0 - i * 300 for i in range(2)]})[1] == "y"
+assert val("C4", {**base, "budget_level": "critical", "crit_ticks": [T0 - i * 300 for i in range(4)]}) == (20.0, "r")
+al = lambda *a: {**base, "usage_alarms": {"active": list(a)}, "sust": {}}
+assert val("C5", al())[1] == "g" and val("C5", al("UNDERUSE"))[1] == "y" and val("C5", al("BEHIND", "IDLE"))[1] == "y" and val("C5", al("OVERUSE"))[1] == "r"
+assert val("C5", al("IDLE"))[1] == "g", "IDLE belongs to C1: no second alarm"
+s5 = al("STALE"); assert val("C5", s5)[1] == "y"; s5["now"] = T0 + 61 * M; assert val("C5", s5)[1] == "r"
+assert val("C5", base)[1] == "n"
+wk = lambda **k: {"now": T0, "events": mer(10), "hist": [{"at": T0 - 24 * HR + i * 3600, "week": 10 + i * k.get("rate", 1.0)} for i in range(25)], "baseline": k.get("baseline", {})}
+assert val("C6", wk())[1] == "g", "no baseline yet: shown only"
+assert val("C6", {**wk(), "baseline": {"C6": 2.4}})[1] == "g"            # 24 pts / 10 merges = 2.4 = baseline
+assert val("C6", {**wk(rate=1.6), "baseline": {"C6": 2.4}})[1] == "r" and val("C6", {**wk(rate=1.3), "baseline": {"C6": 2.4}})[1] == "y"
+assert val("C6", {**wk(), "events": mer(3), "baseline": {"C6": 2.4}})[1] == "n"
+# S1 silent cloud runs (minutes since the last comment/commit of an in-progress issue)
+sc = lambda quiet: {"open": [{"number": 7, "labels": lab("in-progress"), "comments": [{"createdAt": iso(T0 - quiet * M), "body": "x"}]}], "prs": []}
+assert val("S1", {**base, "cache": sc(10)})[1] == "g" and val("S1", {**base, "cache": sc(30)})[1] == "y" and val("S1", {**base, "cache": sc(50)})[1] == "r"
+assert val("S1", {**base, "cache": {"open": [{"number": 7, "labels": lab("in-progress", "manual"), "comments": []}], "prs": []}}) == (0.0, "g")
+prc = {"open": [{"number": 7, "labels": lab("in-progress"), "comments": [{"createdAt": iso(T0 - 90 * M), "body": "x"}]}],
+       "prs": [{"number": 70, "headRefName": "lane/7", "state": "OPEN", "commits": [{"committedDate": iso(T0 - 5 * M)}]}]}
+assert val("S1", {**base, "cache": prc})[1] == "g", "a commit on the lane branch is a sign of life"
+# S2 oldest PR not held for the owner
+pp = lambda age, *l, draft=False: {"number": 1, "state": "OPEN", "isDraft": draft, "createdAt": iso(T0 - age * M), "labels": lab(*l)}
+assert val("S2", {**base, "cache": {"prs": [pp(30)]}}) == (30.0, "g") and val("S2", {**base, "cache": {"prs": [pp(300)]}})[1] == "y" and val("S2", {**base, "cache": {"prs": [pp(800)]}})[1] == "r"
+assert val("S2", {**base, "cache": {"prs": [pp(800, "owner-merge"), pp(800, "no-automerge"), pp(800, draft=True), {**pp(800), "state": "MERGED"}]}}) == (0.0, "g")
+# S3 conflicting PRs, minutes since first seen
+dirty = {"prs": [{"number": 5, "state": "OPEN", "mergeable": "CONFLICTING"}]}
+assert val("S3", {**base, "cache": dirty, "dirty_seen": {5: T0 - 10 * M}}) == (10.0, "y") and val("S3", {**base, "cache": dirty, "dirty_seen": {5: T0 - 40 * M}})[1] == "r"
+assert val("S3", {**base, "cache": {"prs": [{"number": 5, "state": "OPEN", "mergeable": "MERGEABLE"}]}}) == (0.0, "g")
+assert val("S3", {**base, "cache": dirty, "dirty_seen": {5: T0}}) == (0.0, "y"), "a conflict seen this tick is yellow, not green"
+# I1-I5
+assert val("I1", {**base, "beat_age": {"watchdog": 60.0}}) == (1.0, "g") and val("I1", {**base, "beat_age": {"watchdog": 400.0}})[1] == "r" and val("I1", base)[1] == "n"
+assert val("I2", {**base, "pass_age_min": 40, "ready": [1], "rate_limited": False})[1] == "r" and val("I2", {**base, "pass_age_min": 10, "ready": [1], "rate_limited": False})[1] == "g"
+assert val("I2", {**base, "pass_age_min": 40, "ready": [], "rate_limited": False})[1] == "g" and val("I2", {**base, "pass_age_min": 40, "ready": [1], "rate_limited": True})[1] == "g", "judged only with ready work and no rate-limit skip"
+assert val("I3", {**base, "control_alive": 4, "control_expected": 4, "ctx_tokens": {"orchestrator": 100000}, "ctx_limit": 150000}) [1] == "g"
+assert val("I3", {**base, "control_alive": 3, "control_expected": 4})[1] == "r"
+assert val("I3", {**base, "control_alive": 4, "control_expected": 4, "ctx_tokens": {"inbox": 140000}, "ctx_limit": 150000})[1] == "y"
+assert val("I3", {**base, "control_alive": 4, "control_expected": 4, "ctx_tokens": {"inbox": 160000}, "ctx_limit": 150000})[1] == "r"
+pc = lambda ram, cpu: {**base, "pc": {"ram_free": 100 - ram, "cpu": cpu}, "sust": {}}
+assert val("I4", pc(50, 20))[1] == "g" and val("I4", pc(80, 20))[1] == "y" and val("I4", pc(50, 90))[1] == "y"
+p4 = pc(92, 20); assert val("I4", p4)[1] == "y"; p4["now"] = T0 + 11 * M; assert val("I4", p4)[1] == "r", "red only after 10 min"
+assert val("I4", base)[1] == "n"
+assert val("I5", {**base, "beat_age": {"health": 120.0}})[1] == "g" and val("I5", {**base, "beat_age": {"health": 1000.0}})[1] == "r"
+
+# ---------- H2-H4 boundaries: one table per metric, through the real collector (just below the line, on it, every band, grey) ----------
+def table(id, build, cases, grey, bands=True):
+    """cases = [(x, colour)]: build(x) -> ctx; grey = ctxs that must give 'n' (no data is grey, never red)."""
+    bad = [(x, c, val(id, build(x))) for x, c in cases if val(id, build(x))[1] != c] + [("grey", g, val(id, g)) for g in grey if val(id, g)[1] != "n"]
+    assert not bad, f"{id}: {bad}"
+    assert not bands or {c for _, c in cases} >= {"g", "y"}, f"{id}: every band"
+table("F2", lambda x: {**base, "events": runs(5, x, 5)}, [(44, "g"), (45, "y"), (89, "y"), (90, "r")], [base, {**base, "events": runs(4, 50, 5)}])
+table("F3", lambda x: {**base, "events": runs(5, 10, x)}, [(39, "g"), (40, "y"), (89, "y"), (90, "r")], [base, {**base, "events": runs(4, 10, 50)}])
+table("F4", lambda x: {**base, "events": runs(5, 100, x - 100)}, [(179, "g"), (180, "y"), (359, "y"), (360, "r")], [base, {**base, "events": runs(4, 100, 100)}])
+blk = {"open": [{"number": 1, "labels": lab("blocked")}]}
+for id in ("F5", "S4"):
+    table(id, lambda x: {**base, "cache": blk, "blocked_seen": {1: T0 - x * M}}, [(359, "g"), (360, "y"), (1439, "y"), (1440, "r")], [base, {**base, "cache": None}])
+table("F7", lambda x: F7(x), [(9, "g"), (10, "y"), (17, "y"), (18, "r")], [base, F7(12, n=4)])
+table("F8", lambda x: {**base, "events": runs(5, x, 5)}, [(44, "g"), (45, "y"), (89, "y"), (90, "r")], [base, {**base, "events": runs(4, 50, 5)}])
+table("T2", lambda x: {**base, "cache": {"open": [iss(createdAt=iso(T0 - HR))] * x, "closed": []}}, [(3, "g"), (4, "y"), (9, "y"), (10, "y")], [base])
+def slope(x):
+    """open P0-P2 that change by exactly x per day over the 7 days (x < 0: one closed per day)"""
+    if x >= 0: return {"open": [iss(createdAt=iso(T0 - (7 - k) * DAY_)) for k in range(1, 8) for _ in range(x)] + [iss(createdAt=iso(T0 - 20 * DAY_))], "closed": []}
+    return {"open": [iss(createdAt=iso(T0 - 20 * DAY_))], "closed": [iss(createdAt=iso(T0 - 20 * DAY_), closedAt=iso(T0 - (7 - k) * DAY_)) for k in range(1, 8) for _ in range(-x)]}
+DAY_ = 86400
+table("T3", lambda x: {**base, "cache": slope(x)}, [(-1, "g"), (0, "g"), (1, "y"), (5, "y"), (6, "r")], [base])
+assert val("T3", {**base, "cache": slope(5)})[0] == 5.0 and val("T3", {**base, "cache": slope(-1)})[0] == -1.0
+table("Q2", lambda x: {**base, "runs": prs(x, 20 - x)}, [(3, "g"), (4, "y"), (6, "y"), (7, "r")], [base, {**base, "runs": prs(1, 3)}])
+table("Q3", lambda x: {**base, "runs": [run(conc="failure" if x else "success", end=T0 - x * M)]}, [(0, "g"), (1, "y"), (15, "y"), (16, "r")], [base, {**base, "runs": [run(event="pull_request")]}])
+table("Q6", lambda x: {**base, "flaky": {f"s{i}": T0 - HR for i in range(x)}}, [(0, "g"), (1, "y"), (2, "y"), (3, "r")], [base])
+table("O1", lambda x: {**base, "owner_open": [x]}, [(12 * HR - 60, "g"), (12 * HR, "y"), (36 * HR - 60, "y"), (36 * HR, "r")], [base])
+table("O2", lambda x: {**base, "owner_answers": [x] * 5}, [(2 * HR - 60, "g"), (2 * HR, "y"), (8 * HR - 60, "y"), (8 * HR, "r")], [base, {**base, "owner_answers": [HR] * 4}])
+table("C2", lambda x: {**base, "idle_ticks": [T0 - i * 300 for i in range(x)]}, [(12, "g"), (13, "y"), (36, "y"), (37, "r")], [base])
+table("C4", lambda x: {**base, "budget_level": x[0], "crit_ticks": [T0 - i * 300 for i in range(x[1])]},
+      [(("normal", 0), "g"), (("normal", 1), "y"), (("slow", 0), "y"), (("critical", 2), "y"), (("critical", 3), "r")], [base])
+st5 = lambda x: {**base, "usage_alarms": {"active": ["STALE"]}, "sust": {"C5:STALE": T0 - x * M}}
+table("C5", st5, [(0, "y"), (59, "y"), (60, "r")], [base], bands=False)     # STALE: red after 60 min
+table("C5", lambda x: {**base, "usage_alarms": {"active": x}, "sust": {}}, [([], "g"), (["IDLE", "STOPPED"], "g"), (["BEHIND"], "y"), (["PLAN CHANGED"], "y"), (["OVERUSE"], "r")], [base])
+c6 = lambda x: {"now": T0, "events": mer(12), "hist": [{"at": T0 - 24 * HR + i * 3600, "week": 10 + i * x} for i in range(25)], "baseline": {"C6": 2.0}}   # v = 2 * x
+table("C6", c6, [(1.0, "g"), (1.25, "g"), (1.3, "y"), (1.5, "y"), (1.6, "r")], [base, {**c6(1.0), "events": mer(4)}, {**c6(1.0), "hist": []}])
+table("S1", lambda x: {**base, "cache": sc(x)}, [(19, "g"), (20, "y"), (44, "y"), (45, "r")], [base, {**base, "cache": None}])
+table("S2", lambda x: {**base, "cache": {"prs": [pp(x)]}}, [(239, "g"), (240, "y"), (719, "y"), (720, "r")], [base, {**base, "cache": None}])
+table("S3", lambda x: {**base, "cache": dirty if x is not None else {"prs": []}, "dirty_seen": {5: T0 - (x or 0) * M}}, [(None, "g"), (0, "y"), (29, "y"), (30, "r")], [base, {**base, "cache": None}])
+table("I2", lambda x: {**base, "pass_age_min": x, "ready": [1], "rate_limited": False}, [(14, "g"), (15, "y"), (29, "y"), (30, "r")], [base])
+i3 = lambda x: {**base, "control_alive": 4, "control_expected": 4, "ctx_tokens": {"inbox": x * 1000}, "ctx_limit": 1000}
+table("I3", i3, [(0.79, "g"), (0.8, "y"), (0.99, "y"), (1.0, "r")], [base, {**base, "control_expected": 4}, {**base, "control_alive": 4, "control_expected": 0}])
+i4 = lambda x: {**base, "pc": {"ram_free": 100 - x[0], "cpu": x[1]}, "sust": {"I4": T0 - x[2] * M} if x[2] is not None else {}}
+table("I4", i4, [((74, 0, None), "g"), ((75, 0, None), "y"), ((89, 0, None), "y"), ((90, 0, None), "y"), ((90, 0, 9.9), "y"), ((90, 0, 10), "r"),
+                 ((0, 79, None), "g"), ((0, 80, None), "y"), ((0, 94, None), "y"), ((0, 95, 10), "r")], [base, {**base, "pc": {}}])
+# no control_health file / no roles = grey (not "0 alive" red)
+assert "control_alive" not in H.snapshot(T0, tempfile.mkdtemp(prefix="hci-"), {}, cache={}, gh=lambda p: "{}", allow=lambda r: (True, ""), git=lambda a: "", conf={})
+
+# collectors never alarm, push or write to GitHub: they only return numbers (the existing alarms stay the only ones)
+src = Path(H.__file__).read_text(encoding="utf-8")
+for bad in ("owner_push", "alarm(", "notes.add", "hc send", "gh issue", "gh pr", "merge("):
+    assert bad not in src, f"health.py must not contain {bad!r}: H1-H4 only measure"
+
+# ---------- H1: tick end to end on a fake runs dir; the step is wired into the watchdog ----------
+runs_d = Path(tempfile.mkdtemp(prefix="hrun-"))
+(runs_d / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in runs(6, 20, 10, start0=T0 - 5 * HR)), encoding="utf-8")
+(runs_d / "watchdog.beat").write_text(str(T0 - 30), encoding="utf-8")
+snap = lambda now, runs_, st, **k: {**base, "now": now, "events": H.stats.read_events(Path(runs_) / "stats.jsonl"), "beat_age": {"watchdog": 30.0}}
+out = H.tick(T0, runs=runs_d, snap=snap)
+assert out and {r["id"] for r in out} >= {"F2", "I1"} and (runs_d / "health" / "metrics.jsonl").exists() and (runs_d / "health" / "health.beat").exists()
+assert (runs_d / "health" / "state.json").exists() and json.loads((runs_d / "health" / "state.json").read_text())["metrics"]["F2"]["c"] in "gyrn"
+assert H.tick(T0 + 60, runs=runs_d, snap=snap) is None, "one tick per 5 min"
+assert H.tick(T0 + 301, runs=runs_d, snap=snap)
+rows1 = len(H.read_rows(runs_d / "health" / "metrics.jsonl"))
+bad_snap = lambda *a, **k: 1 / 0
+assert H.tick(T0 + 700, runs=runs_d, snap=bad_snap) is None and len(H.read_rows(runs_d / "health" / "metrics.jsonl")) == rows1
+assert int((runs_d / "health" / "health.beat").read_text()) == T0 + 301, "the beat is written only at the END of a successful tick"
+txt = H.text(runs_d)
+assert "F2" in txt and "overall" in txt.lower(), txt
+wd = Path(__file__).with_name("watchdog.py").read_text(encoding="utf-8")
+assert re.search(r"def health_tick\(", wd) and '("health_tick", health_tick)' in wd, "health_tick is one step of watchdog.tick()"
+# the first tick backfills the rollup from stats.jsonl
+assert (runs_d / "health" / "rollup.jsonl").exists() and any(x["id"] == "F2" for x in H.read_rows(runs_d / "health" / "rollup.jsonl"))
+# the real snapshot on a fake runs dir: every source part is isolated; no source = grey, never a crash
+sd = Path(tempfile.mkdtemp(prefix="hsnap-"))
+cache_ = {"deploys": {H._game_repo() or "o/game": [{"oid": "head", "ctx": {}}, {"oid": "dep1", "ctx": {"deploy": {"state": "SUCCESS"}, "voice-missing": {"description": "7 of 700 kid sentences have no recording yet"}}}]},
+          "open": [{"number": 9, "body": "## Acceptance\n- x", "labels": lab("ready-for-agent", "pack", "P2"), "createdAt": iso(T0 - HR), "comments": []},
+                   {"number": 8, "labels": lab("in-progress"), "createdAt": iso(T0 - HR), "comments": [{"createdAt": iso(T0 - 5 * M), "body": "x"}]}], "closed": [], "prs": []}
+(sd / "watchdog.beat").write_text(str(T0 - 20), encoding="utf-8"); (sd / "pass_start.json").write_text(json.dumps({"ts": T0 - 600}), encoding="utf-8")
+(sd / "usage_alarms.json").write_text(json.dumps({"active": ["UNDERUSE"]}), encoding="utf-8")
+(sd / "pc.json").write_text(json.dumps({"ram_free": 60.0, "cpu": 20.0}), encoding="utf-8")
+gh_calls = []
+def gh_(path):
+    gh_calls.append(path)
+    return json.dumps({"workflow_runs": [run()]})
+trk = {}
+cx = H.snapshot(T0, sd, trk, cache=cache_, gh=gh_, http=lambda u: 200, allow=lambda r: (True, ""), git=lambda a: "dep1\n" if a[0] == "rev-parse" else f"{T0 - 100}\tfix\n{T0 - 200}\tRevert x\n", conf={"health_site_url": "http://site/"})
+assert cx["ready"] == [9] and cx["beat_age"]["watchdog"] == 20 and cx["pass_age_min"] == 10 and cx["usage_alarms"]["active"] == ["UNDERUSE"], {k: cx.get(k) for k in ("ready", "beat_age", "_errors")}
+assert cx["audio_pct"] == 99.0 and cx["main_commits"] and len(cx["runs"]) == 1 and len(gh_calls) == 1 and "status" not in gh_calls[0], gh_calls
+assert cx["deploy_states"] == ["SUCCESS"] and cx["game_pending"] == [T0 - 100, T0 - 200], cx.get("_errors")
+assert len(cx["probes"]) == 1 and cx["ready_seen"] == {9: T0}
+rows_, errs_ = H.collect(cx)
+assert {r["id"]: r["c"] for r in rows_}["I1"] == "g" and {r["id"]: r["c"] for r in rows_}["Q4"] == "y" and {r["id"]: r["c"] for r in rows_}["C5"] == "y"
+# a second snapshot a minute later: no second read of runs or the status (10 min / 1 h limits), no second probe (5 min)
+H.snapshot(T0 + 60, sd, trk, cache=cache_, gh=gh_, http=lambda u: 200, allow=lambda r: (True, ""), git=lambda a: "", conf={"health_site_url": "http://site/"})
+assert len(gh_calls) == 1, gh_calls
+# nothing on disk at all: the snapshot still returns a ctx and the parts that failed are listed
+cx0 = H.snapshot(T0, tempfile.mkdtemp(prefix="hnone-"), {}, cache={}, gh=lambda p: 1 / 0, http=lambda u: 500, allow=lambda r: (True, ""), git=lambda a: "")
+assert cx0["now"] == T0 and H.collect(cx0)[0]
+# config [health] thresholds are read
+assert H.load_cfg({"health": {"F1": [10, 20]}}) == {"F1": [10, 20]}
+print("test_health ok")
