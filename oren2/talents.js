@@ -1070,7 +1070,7 @@ function login(then){if(O.isParentPlay){parentOn=true;then&&then();return;}const
     <input id="pw1" type="password" class="pgin" autocomplete="off" placeholder="סיסמה" aria-label="סיסמה">${first?'<input id="pw2" type="password" class="pgin" autocomplete="off" placeholder="שוב את הסיסמה" aria-label="אימות סיסמה">':''}<div class="pgerr" id="pgErr"></div></div>`;
   const row=h('div','btnrow');const no=h('button','bigbtn plain sm','<span>ביטול</span>');no.onclick=()=>{ov.hidden=true;};const ok=h('button','bigbtn sm','<span>'+(first?'שמירה וכניסה':'כניסה')+'</span>');row.append(no,ok);
   if(!first){const fg=h('button','plink','שכחתי סיסמה');fg.onclick=()=>forgot(then);ov.firstChild.append(row,fg);}else ov.firstChild.appendChild(row);
-  const p1=$('#pw1'),p2=$('#pw2');setTimeout(()=>p1.focus(),60);const err=t=>{$('#pgErr').textContent=t;sfx.no();};
+  const p1=$('#pw1'),p2=$('#pw2');setTimeout(()=>{if(!ov.contains(document.activeElement)||document.activeElement===ov)p1.focus();},60);/* #1736 only when nothing in the form has focus yet: it used to pull the focus back from the second field a person (or a fast test) had already started to fill */const err=t=>{$('#pgErr').textContent=t;sfx.no();};
   const go=async()=>{const a=p1.value;if(first){if(a.length<4)return err('לפחות 4 תווים');if(a!==p2.value)return err('הסיסמאות לא זהות');st.pw=await hash(a);st.pwT=Date.now();O.persist();}
     else if(await hash(a)!==st.pw){p1.value='';return err('סיסמה שגויה');}
     parentOn=true;ov.hidden=true;sfx.yes(2);then&&then();};

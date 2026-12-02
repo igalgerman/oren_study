@@ -92,9 +92,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     return { keys, all, early }; });
   ok(fl.keys.length >= 10 && fl.all >= 5 && !fl.early, '#634 world-flag opened 3 times today: no flag twice before every flag was asked', fl.keys.join(' '));
   /* #1736 (flaky above: 24 draws can miss a flag of a 10+ bank) a pool quiz probes its bank until nothing new turns up: a generator of 50 different keys is drawn at least 50 times for the first question */
-  { await p.evaluate(() => { window.__g1736 = 0; window.TAL.quiz({ id: 't1736', pool: 1, title: 't', bg: 'sea', back: () => {}, n: 3, gen: () => ({ pr: 'x', opts: ['a', 'b'], ans: 0, cls: 'tx', key: 'k' + (window.__g1736++ % 50) }) }); }); await sleep(300);
+  { await p.evaluate(() => { window.__g1736 = 0; window.TAL.quiz({ id: 't1736', pool: 1, title: 't', bg: 'sea', back: () => {}, n: 1, gen: () => ({ pr: 'x', opts: ['a', 'b'], ans: 0, cls: 'tx', key: 'k' + (window.__g1736++ % 50) }) }); }); await sleep(300);
     const g = await p.evaluate(() => { const n = window.__g1736; window.OREN.showMap(); return n; });
-    ok(g >= 50, '#1736 a pool quiz draws until the whole bank of 50 was seen (not a fixed 24 draws)', String(g)); }
+    ok(g >= 50, '#1736 a pool quiz draws until the whole bank of 50 was seen (not a fixed 24 draws)', 'draws ' + g); }
 
   ok(!errs.length, 'no page errors', errs.join(' | '));
   await b.close(); L.finish('fullday', out);
