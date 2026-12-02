@@ -21,7 +21,9 @@ APPROVAL_PATHS = ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/ru
                   "tools/split/guards.py", "CLAUDE.md", ".claude/hooks/")  # FLOW.md left the list (#1753)
 KEEP_WORDS = ("secret", "token", "credential", "login", "password", "api_credit", "credit_", "budget", "paid", "billing",
               "playlog", "playdata", "scrub", "privacy", "kid_name", "kidname")
-WORKFLOW_SENSITIVE = re.compile(r"secrets\.|permissions\s*:|pull_request_target|id-token|GITHUB_TOKEN|gh\s+pr\s+merge|auto_merge|automerge|branch.protection|merge", re.I)
+WORKFLOW_SENSITIVE = re.compile(r"secrets\.|permissions\s*:|pull_request_target|id-token|GITHUB_TOKEN|github\.token|gh\s+pr\s+merge|pulls/[^\n]*?/merge\b|/merges\b|git\s+merge\b|git\s+push\b[^\n]*\b(main|master)\b|auto_merge|automerge|branch.protection|:\s*write\b|write-all", re.I)   # #1722: bare `merge` and added read-only permissions lines no longer count; REST merge, git merge and a push to main stay sensitive
+RE_SECRET = re.compile(r"secrets\.\w+", re.I)
+RE_PERM_OK = re.compile(r"^\s*(permissions\s*:\s*(\{\s*\}|read-all)?|(contents|actions)\s*:\s*read)\s*(#.*)?$", re.I)   # the header or a read-only line
 RE_APPROVE = re.compile(r"approver PR #(\d+) head ([0-9a-f]{40}) (APPROVE|REJECT) ([0-9a-f]{16})\b")
 PAGE = 100            # GitHub's page size for pulls/<n>/files
 
@@ -34,9 +36,21 @@ def keep_word_path(path):
     p = _p(path).lower(); return any(w in p for w in KEEP_WORDS)
 
 def workflow_sensitive(patch):
-    """Pure: a workflow patch (None / '' = unreadable) that touches secrets, permissions or the merge gate."""
+    """Pure: a workflow patch (None / '' = unreadable) that touches secrets, permissions or the merge gate.
+    #1722: a read-only permissions line, a secret the workflow already used (seen on a context or removed line) and a removed secret do not count."""
     if not patch: return True
-    return any(WORKFLOW_SENSITIVE.search(l[1:]) for l in patch.splitlines() if l[:1] in "+-" and l[:3] not in ("+++", "---"))
+    lines = [l for l in patch.splitlines() if l[:1] in "+- " and l[:3] not in ("+++", "---")]
+    known = {m.lower() for l in lines if l[:1] != "+" for m in RE_SECRET.findall(l)}
+    for l in lines:
+        if l[:1] == " ": continue
+        t = l[1:]
+        if RE_PERM_OK.match(t):
+            if l[:1] == "+": continue
+            return True                      # a removed permissions / read-only line may widen the token to the repo default
+        if l[:1] == "+" and any(m.lower() not in known for m in RE_SECRET.findall(t)): return True
+        if re.search(r"permissions\s*:\s*\S", t, re.I): return True
+        if WORKFLOW_SENSITIVE.search(RE_SECRET.sub("", t)): return True
+    return False
 
 def file_list(raw, changed_files):
     """Pure: REST pulls/<n>/files rows (all pages) -> [{path, previous, status}] | None. None (-> the owner) when the rows are not a list
