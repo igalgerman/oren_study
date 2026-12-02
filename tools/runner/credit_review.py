@@ -34,7 +34,7 @@ TOOLS = ["Read", "Glob", "Grep", "Skill", "Bash(gh pr view:*)", "Bash(gh pr diff
 DENY = ["Bash(gh pr merge:*)", "Bash(gh pr comment:*)", "Bash(gh pr review:*)", "Bash(gh issue comment:*)", "Bash(gh api:*)", "Edit", "Write"]
 CREDIT_RE = re.compile(r"credit balance is too low|billing[_ ]error|insufficient[_ ]credit|out of credit|purchase credits", re.I)
 KEY_RE = re.compile(r"invalid[ _]x-api-key|invalid api[ _-]?key|authentication[_ ](error|failed)|api key[^.\n]{0,30}(expired|revoked|disabled)|(expired|revoked) api key|\b401\b", re.I)
-READ_RE = re.compile(r"^[\s>*`_\-]*READ:?[\s*`_]*diff=ok\s+issue=ok\s+gate=ok[\s*`_.]*$", re.M)    # #1672: tolerant of `backticks`, **bold**, a list dash      # #1577: the reviewer says it read the diff, the issue WITH comments and the owner gate
+READ_RE = re.compile(r"^[\s>*`_\-]*READ:?[\s*`_]*diff=ok\s+issue=ok\s+gate=ok[\s*`_.]*$", re.M)    # #1577: the reviewer says it read the diff, the issue WITH comments and the owner gate; #1672: also in `backticks`, **bold** or a list dash
 VERDICT_RE = re.compile(r"^\s*VERDICT:\s*\S+.*$", re.M)
 READ_ANY_RE = re.compile(r"^[\s>*`_\-]*READ:?.*$", re.M)
 

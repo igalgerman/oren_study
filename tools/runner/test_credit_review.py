@@ -153,10 +153,10 @@ for fmt in ["`READ: diff=ok issue=ok gate=ok`", "**READ: diff=ok issue=ok gate=o
     t = f"Fine.\n{fmt}\nVERDICT: PASS"; r = runs()
     assert go(stream(AssistantMessage(t), ResultMessage(t)), r) == (t, "VERDICT: PASS"), fmt
 r = runs(); bad = "x\nREAD: diff=no issue=ok gate=ok\nVERDICT: PASS"
-class ResultMessage(ResultMessage):          # same class name as the SDK's (the collector matches on it)
-    permission_denials = [{"tool_name": "Bash", "tool_input": {"command": f"cd x && python3 tools/runner/view.py issue 5 {KEY}"}}]
-assert go(stream(AssistantMessage(bad), ResultMessage(bad)), r) is None
-ResultMessage = ResultMessage.__bases__[0]
+def result_with_denials(text, denials):      # a ResultMessage (the collector matches on the class name) that also carries permission_denials
+    m = ResultMessage(text); m.permission_denials = denials; return m
+DENIED = [{"tool_name": "Bash", "tool_input": {"command": f"cd x && python3 tools/runner/view.py issue 5 {KEY}"}}]
+assert go(stream(AssistantMessage(bad), result_with_denials(bad, DENIED)), r) is None
 row = rows(r)[0]; assert row["status"] == "unread" and row["read_line"] == "READ: diff=no issue=ok gate=ok", row
 assert row["denied"] and row["denied"][0].startswith("Bash: cd x && python3") and KEY not in json.dumps(row), row
 
