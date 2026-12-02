@@ -1,0 +1,72 @@
+"""#1667: merged PR with an owner-action marker -> one console card + one notice; no marker no card; duplicate merge event no second card.
+Run: python3 tools/runner/test_owner_action.py"""
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+import re
+from pathlib import Path
+import owner_action as A, owner_todo as T, console_mirror as CM
+assert not re.search(r"igalgerman/\w", Path(A.__file__).read_text(encoding="utf-8")), "repo name hard-coded"
+NOW = 1_800_000_000
+rows = {}
+def http(method, url, key, body=None):
+    p = url.split("/api/console")[1].split("?")[0]
+    if p == "/todo": rows.setdefault(body["key"], dict(body, status="open", created_at=NOW * 1000)); return 200, {}
+    if p == "/todos": return 200, {"todos": list(rows.values())}
+    return 404, {}
+CM.http = http
+C = {"url": "https://x.test", "push_key": "p", "read_key": "r"}
+calls = []
+OWN = {"login": "igalgerman"}
+def gh_for(prs, issues):
+    def gh(path):
+        calls.append(path)
+        if path.startswith("search/issues"): return 0, {"items": prs}
+        m = re.fullmatch(r"repos/o/g/issues/(\d+)(/comments.*)?", path)
+        if m: return (0, issues[int(m.group(1))].get("comments", [])) if m.group(2) else (0, issues[int(m.group(1))])
+        return 1, None
+    return gh
+pr = lambda n, body, user=OWN: {"number": n, "title": "fix", "body": body, "labels": [], "user": user, "updated_at": "t1"}
+issues = {10: {"title": "credit lane", "body": "x\nOWNER-ACTION: להפעיל את נתיב הקרדיט\nOWNER-SCRIPT: tools/owner_scripts/x.py", "labels": [], "user": OWN, "updated_at": "u1"},
+          11: {"title": "plain", "body": "nothing", "labels": [], "user": OWN, "updated_at": "u1"},
+          12: {"title": "label one", "body": "", "labels": [{"name": "owner-action"}], "user": OWN, "updated_at": "u1"},
+          13: {"title": "c", "body": "", "labels": [], "user": OWN, "updated_at": "u1", "comments": [{"body": "OWNER-ACTION: לאשר מפתח", "user": OWN}]}}
+sent = []
+# marker present -> one card + one notice (script linked as a step)
+g = gh_for([pr(100, "Fixes #10")], issues)
+assert A.scan(C, "o/g", "game", g, send=sent.append, now=NOW) == {"added": 1, "exists": 0, "none": 0}
+assert len(rows) == 1 and len(sent) == 1 and "נתיב הקרדיט" in sent[0]
+card = next(iter(rows.values())); assert card["steps_he"][0] == "להפעיל את נתיב הקרדיט" and "x.py" in card["steps_he"][1] and card["issue"] == 10
+# duplicate merge event / re-scan / second PR for the same issue -> no second card, no second notice
+assert A.scan(C, "o/g", "game", g, send=sent.append, now=NOW)["added"] == 0
+g2 = gh_for([pr(100, "Fixes #10"), pr(101, "Closes #10")], issues)
+assert A.scan(C, "o/g", "game", g2, send=sent.append, now=NOW)["added"] == 0 and len(rows) == 1 and len(sent) == 1
+# marker absent -> no card
+assert A.scan(C, "o/g", "game", gh_for([pr(102, "Fixes #11")], issues), send=sent.append, now=NOW) == {"added": 0, "exists": 0, "none": 1}
+assert len(rows) == 1
+# label, comment and PR-body markers
+assert A.scan(C, "o/g", "game", gh_for([pr(103, "Fixes #12"), pr(104, "Fixes #13"), pr(105, "OWNER-ACTION: צעד בגוף ה-PR")], issues), send=sent.append, now=NOW)["added"] == 3
+assert len(rows) == 4 and len(sent) == 4
+# #1667 fix 2: a marker from an untrusted author (public repo) makes no card and no notice: comment, issue body, PR body
+BAD = {"login": "stranger"}
+bad = {20: {"title": "t", "body": "", "labels": [], "user": OWN, "updated_at": "u1", "comments": [{"body": "OWNER-ACTION: להריץ משהו\nOWNER-SCRIPT: x.sh", "user": BAD}]},
+       21: {"title": "t", "body": "OWNER-ACTION: מהזר", "labels": [], "user": BAD, "updated_at": "u1"}}
+rows_n, sent_n = len(rows), len(sent)
+r = A.scan(C, "o/g", "game", gh_for([pr(200, "Fixes #20"), pr(201, "Fixes #21"), pr(202, "OWNER-ACTION: גוף של זר", BAD)], bad), send=sent.append, now=NOW)
+assert r == {"added": 0, "exists": 0, "none": 3} and len(rows) == rows_n and len(sent) == sent_n, r
+# #1667 fix 1: a scan with memory (seen) reads an unchanged PR/issue again with NO issue and NO comment call; a changed issue is read again
+g = gh_for([pr(100, "Fixes #10"), pr(102, "Fixes #11")], issues); seen = {}
+calls.clear(); A.scan(C, "o/g", "game", g, send=sent.append, now=NOW, seen=seen)
+assert sum(c.endswith("/comments?per_page=100") for c in calls) == 2 and len(seen) == 2, calls
+calls.clear(); r = A.scan(C, "o/g", "game", g, send=sent.append, now=NOW, seen=seen)
+assert [c for c in calls if "comments" in c] == [] and r["exists"] == 2 and r["added"] == 0, (calls, r)
+issues[11]["updated_at"] = "u2"; issues[11]["comments"] = [{"body": "OWNER-ACTION: צעד חדש", "user": OWN}]   # a new comment later: noticed
+calls.clear(); r = A.scan(C, "o/g", "game", g, send=sent.append, now=NOW, seen=seen)
+assert len([c for c in calls if "comments" in c]) == 1 and r["added"] == 1, (calls, r)
+# tick: two ticks inside EVERY make ONE search; a tick after EVERY scans again
+g = gh_for([pr(100, "Fixes #10")], issues); A.OT._gh = g; A.STATE = Path(os.environ["RUNNER_RUNS"]) / "owner_action_test.json"
+calls.clear()
+assert A.tick(C, send=sent.append, now=NOW) is False and A.tick(C, send=sent.append, now=NOW + 60) is False
+assert sum(c.startswith("search/issues") for c in calls) == len(A.OT.projects()) and calls, calls
+n1 = sum(c.startswith("search/issues") for c in calls)
+A.tick(C, send=sent.append, now=NOW + A.EVERY + 1)
+assert sum(c.startswith("search/issues") for c in calls) == 2 * n1, calls
+print("ok")
