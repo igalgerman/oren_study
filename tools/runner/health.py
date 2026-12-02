@@ -5,7 +5,8 @@ rollup (p50, p95, min, max, n) is kept 120 days and is what baselines read later
 that need a memory), health.beat = written at the END of a successful tick.
 This build measures only: no alarm, no card, no auto-fix, no issue is filed (H5-H8 come later; the existing alarms stay the only ones).
 Thresholds: config.toml [health] `F1 = [yellow_at, red_at]` overrides the numbers below (section 2 of the design).
-GitHub: at most one `actions/runs` read per 10 min and one status read per hour, both behind budget.allow("health") (no call when the budget is low).
+GitHub: at most one `actions/runs` read per 10 min, behind budget.allow("health") (no call when the budget is low). Deploy results and the
+voice-missing line come from gh_cache.json `deploys` (#815, the watchdog's one batched read): no extra call.
 Usage: python3 tools/runner/health.py --text      (prints the latest value and colour of every metric)"""
 import calendar, json, os, re, statistics, subprocess, sys, time, tomllib, urllib.request
 from pathlib import Path
@@ -19,8 +20,8 @@ STEP_S = 300                    # one tick per 5 min
 RAW_KEEP_S, ROLL_KEEP_S = 7 * 86400, 120 * 86400
 MIN_N = 5                       # a median over fewer than 5 samples is "no data" (grey), never red
 HOUR, DAY = 3600, 86400
-RUNS_EVERY_S, STATUS_EVERY_S, PROBE_EVERY_S = 600, 3600, 300
-TEST_WORKFLOW, CI_CHECK = "tests", "tests"          # the workflow / the aggregate check of .github/workflows/tests.yml
+RUNS_EVERY_S, PROBE_EVERY_S = 600, 300
+TEST_WORKFLOW, DEPLOY_WORKFLOW = "tests", "deploy"  # .github/workflows/tests.yml / deploy.yml (by their `name:`)
 OWNER_ONLY = {"owner-merge", "no-automerge"}
 GROUPS = ["FLOW", "THROUGHPUT", "QUALITY", "CAPACITY", "STUCK", "INFRA", "OWNER", "GAME"]
 
@@ -182,8 +183,9 @@ def f4(c):
     return _med(xs)
 
 def _blocked_age(c):
+    if "open" not in (c.get("cache") or {}): return None          # no issue list = no data (grey), not "nothing blocked"
     seen, ages = c.get("blocked_seen") or {}, []
-    for i in (c.get("cache") or {}).get("open") or []:
+    for i in c["cache"]["open"] or []:
         l = labels(i)
         if "blocked" in l and "ready-for-human" not in l: ages.append((c["now"] - seen.get(i["number"], c["now"])) / 60)
     return max(ages) if ages else 0.0
@@ -197,13 +199,13 @@ def f6(c):
     p, f = sum(e.get("event") == "review_pass" for e in ev), sum(e.get("event") == "review_fix" for e in ev)
     return f / (p + f) if p + f >= MIN_N else None
 
-@metric("F7", "FLOW", "CI duration of the tests check, median 24 h (min)", th=(10, 18))
+@metric("F7", "FLOW", "CI duration of the tests workflow on PRs, median 24 h (min)", th=(10, 18))
 def f7(c):
+    """From the Actions runs this job already reads (the cached PR rollup has no names or times): run_started_at to updated_at."""
     xs = []
-    for p in (c.get("cache") or {}).get("prs") or []:
-        for k in p.get("statusCheckRollup") or []:
-            a, b = iso(k.get("startedAt")), iso(k.get("completedAt"))
-            if (k.get("name") or k.get("workflowName")) == CI_CHECK and a and b > a and c["now"] - DAY < b <= c["now"]: xs.append((b - a) / 60)
+    for r in _done(c, event="pull_request"):
+        a, b = iso(r.get("run_started_at")), iso(r.get("updated_at"))
+        if a and b > a and c["now"] - DAY < b <= c["now"]: xs.append((b - a) / 60)
     return _med(xs)
 
 @metric("F8", "FLOW", "worker time, slowest model median 24 h (min)", th=(45, 90))
@@ -292,13 +294,13 @@ def q7(c):
     if not last3[-1][1] or c["now"] - last_ok > 3 * HOUR: return fails, "r"
     return fails, "y" if fails else "g"
 
-@metric("Q8", "QUALITY", "deploy: 0 ok, 1 ok after a retry, 2 failed", unit="")
+@metric("Q8", "QUALITY", "deploy: 0 ok, 1 ok after a failed one, 2 failed", unit="")
 def q8(c):
-    d = [e for e in sorted(c.get("events") or [], key=lambda e: e.get("ts", 0)) if e.get("event") == "deploy"]
+    """The `deploy` commit statuses of the last main commits (gh_cache `deploys`, #815; posted by every real deploy, also with deploy_in_ci)."""
+    d = c.get("deploy_states")
     if not d: return None
-    if not d[-1].get("ok"): return 2, "r"
-    retry = len(d) > 1 and not d[-2].get("ok") and d[-1]["ts"] - d[-2]["ts"] <= 2 * HOUR
-    return (1, "y") if retry else (0, "g")
+    if d[0] != "SUCCESS": return 2, "r"
+    return (1, "y") if len(d) > 1 and d[1] != "SUCCESS" else (0, "g")
 
 @metric("O1", "OWNER", "open owner questions: oldest (h)", th=(12, 36), unit="h")
 def o1(c):
@@ -322,10 +324,37 @@ def g1(c):
 
 @metric("G2", "GAME", "deploy age: oldest game commit not deployed (min)", th=(30, 60))
 def g2(c):
-    if c.get("game_commits") is None: return None
-    last = max((e.get("ts", 0) for e in c.get("events") or [] if e.get("event") == "deployed"), default=0)
-    pend = [m["ts"] for m in c["game_commits"] if m["ts"] > last]
+    """game_pending = commit times of the game commits on main after the last really deployed sha (see deployed_sha); None = unknown."""
+    pend = c.get("game_pending")
+    if pend is None: return None
     return (c["now"] - min(pend)) / 60 if pend else 0.0
+
+def deploy_states(deploys, repo=None):
+    """gh_cache `deploys` -> the `deploy` status states (upper case) of the last main commits, newest first (repo None = every repo)."""
+    out = []
+    for r, cs in (deploys or {}).items():
+        if repo and r != repo: continue
+        out += [str(((x.get("ctx") or {}).get("deploy") or {}).get("state", "")).upper() for x in cs or [] if (x.get("ctx") or {}).get("deploy")]
+        if repo or out: break
+    return out
+
+def deployed_sha(deploys, runs, repo=None):
+    """The newest main sha that really went live: the newest commit whose `deploy` status is SUCCESS (#815, #1541); else the head_sha
+    of the newest successful deploy-workflow run on main. None = unknown."""
+    for r, cs in (deploys or {}).items():
+        if repo and r != repo: continue
+        for x in cs or []:
+            if str(((x.get("ctx") or {}).get("deploy") or {}).get("state", "")).upper() == "SUCCESS": return x.get("oid")
+    rs = [r for r in runs or [] if r.get("name") == DEPLOY_WORKFLOW and r.get("head_branch") == "main" and r.get("conclusion") == "success"]
+    return max(rs, key=lambda r: iso(r.get("updated_at"))).get("head_sha") if rs else None
+
+def voice_line(deploys):
+    """The voice-missing description of the newest main commit that has one (the deploy workflow posts it on the deployed sha)."""
+    for cs in (deploys or {}).values():
+        for x in cs or []:
+            v = (x.get("ctx") or {}).get("voice-missing")
+            if v: return v.get("description")
+    return None
 
 def parse_voice_missing(text):
     """The voice-missing status line of the deploy workflow ('N of M kid sentences have no recording yet ...') -> % with audio, None = unreadable."""
@@ -342,24 +371,22 @@ def _sustained(c, key, bad):
     if not bad: s.pop(key, None); return 0.0
     return (c["now"] - s.setdefault(key, c["now"])) / 60
 
-@metric("C1", "CAPACITY", "lanes busy / allowed while work waits", dir="high", th=(0.8, 0.5), unit="")
+@metric("C1", "CAPACITY", "lanes busy / allowed (colour = the #1067 IDLE decision)", dir="high", unit="")
 def c1(c):
-    allowed, busy, ready = c.get("lanes_allowed"), c.get("lanes_busy"), c.get("ready") or []
-    if not allowed or busy is None: return None
-    v = busy / allowed
-    judged = len(ready) >= allowed
-    low = judged and v < 0.5
-    held = _sustained(c, "C1", low)
-    if not judged: return v, "g"
-    col = colour(SPECS["C1"], v, (c.get("cfg") or {}).get("C1"))
-    return v, ("y" if col == "r" and held < 20 else col)
+    """The colour is READ from .runs/usage_alarms.json (#710/#1067, no second computation): IDLE active = red, its idle clock running
+    (state.idle_since) = yellow, else green; no file = grey. busy / allowed is only the shown value."""
+    allowed, busy, ua = c.get("lanes_allowed"), c.get("lanes_busy"), c.get("usage_alarms")
+    v = busy / allowed if allowed and busy is not None else None
+    if ua is None: return None if v is None else (v, "n")
+    col = "r" if "IDLE" in (ua.get("active") or []) else "y" if (ua.get("state") or {}).get("idle_since") else "g"
+    return (0.0 if v is None else v), col
 
 @metric("C2", "CAPACITY", "idle minutes in 24 h (lanes free, work ready)", th=(60, 180), incl=True)
 def c2(c):
     if c.get("idle_ticks") is None: return None
     return float(sum(1 for t in c["idle_ticks"] if c["now"] - DAY < t <= c["now"]) * STEP_S / 60)
 
-@metric("C3", "CAPACITY", "pass.lock held (min)", th=(3, 10), incl=True)
+@metric("C3", "CAPACITY", "pass.lock held (min)", th=(3, 10), incl=True)        # FileLock('pass'), the lock pass_lock_tick reads
 def c3(c): return float(c.get("lock_min") or 0)
 
 @metric("C4", "CAPACITY", "GitHub budget: minutes in critical, 24 h", unit="min")
@@ -392,7 +419,7 @@ def c6(c):
     if not base: return v, "g"
     return v, "r" if v > 1.5 * base else "y" if v > 1.25 * base else "g"
 
-def _issue_signs(i, prs, now):
+def _issue_signs(i, prs):
     """Newest sign of life (epoch) of an in-progress issue: a comment on it or a commit on its lane branch."""
     t = [iso(x.get("createdAt")) for x in i.get("comments") or []]
     for p in prs:
@@ -402,30 +429,32 @@ def _issue_signs(i, prs, now):
 @metric("S1", "STUCK", "silent cloud run: minutes since the last comment or commit (worst)", th=(20, 45))
 def s1(c):
     ca, worst = c.get("cache"), 0.0
-    if ca is None: return None
+    if not ca or "open" not in ca: return None          # no list = no data (grey)
     for i in ca.get("open") or []:
         l = labels(i)
         if "in-progress" not in l or "manual" in l: continue
-        t = _issue_signs(i, ca.get("prs") or [], c["now"])
+        t = _issue_signs(i, ca.get("prs") or [])
         if t: worst = max(worst, (c["now"] - t) / 60)
     return worst
 
 @metric("S2", "STUCK", "oldest open PR not held for the owner (min)", th=(240, 720))
 def s2(c):
     ca = c.get("cache")
-    if ca is None: return None
+    if not ca or "prs" not in ca: return None          # no list = no data (grey)
     ages = [(c["now"] - iso(p.get("createdAt"))) / 60 for p in ca.get("prs") or [] if _open_pr(p) and not p.get("isDraft") and not labels(p) & OWNER_ONLY and iso(p.get("createdAt"))]
     return max(ages) if ages else 0.0
 
 @metric("S3", "STUCK", "conflicting PR: minutes since first seen (worst)", th=(0.001, 30))
 def s3(c):
     ca = c.get("cache")
-    if ca is None: return None
+    if not ca or "prs" not in ca: return None          # no list = no data (grey)
     seen, ages = c.get("dirty_seen") or {}, []
     for p in ca.get("prs") or []:
         if _open_pr(p) and (p.get("mergeable") == "CONFLICTING" or p.get("mergeStateStatus") == "DIRTY"):
             ages.append((c["now"] - seen.get(p["number"], c["now"])) / 60)
-    return max(ages) if ages else 0.0
+    if not ages: return 0.0
+    v = max(ages)
+    return v, colour(SPECS["S3"], v, (c.get("cfg") or {}).get("S3")) if v >= 30 else "y"     # a conflict seen now is yellow, not green
 
 @metric("S4", "STUCK", "oldest blocked issue without ready-for-human (min)", th=(360, 1440))
 def s4(c): return _blocked_age(c)
@@ -547,6 +576,22 @@ def _commits(out):
         if t.isdigit(): res.append({"ts": int(t), "subject": s})
     return res
 
+def _game_paths():
+    """The game's path prefixes from projects.toml (#956: no project data in tools), as deploy_watch reads them."""
+    import deploy_watch
+    return list(deploy_watch._game_prefixes())
+
+def _game_repo():
+    try:
+        sys.path.insert(0, str(HERE.parent)); import projects as P
+        return next((p.get("repo") for p in P.projects().values() if p.get("kind") == "game"), None)
+    except Exception: return None
+
+def undeployed(git, sha, paths):
+    """Commit times of the game commits on main after `sha` (newest last); None when `sha` is not in the local history (unknown)."""
+    if not git(["rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"]).strip(): return None
+    return [m["ts"] for m in _commits(git(["log", "--format=%ct%x09%s", f"{sha}..main", "--", *paths]))]   # game-tree-ok: git pathspec only, reads no file
+
 def ready_numbers(cache, R=None):
     """Startable issues: the runner's own gate and ready rule when it can be loaded, else the plain label rule."""
     open_ = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in (cache or {}).get("open") or []]
@@ -607,14 +652,15 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
     def p_files():
         ctx["usage_alarms"] = _json(runs / "usage_alarms.json")
         ctx["pc"] = _json(runs / "pc.json")
-        ch = _json(runs / "control_health.json") or {}
-        ctx["control_alive"], ctx["control_expected"] = len(ch.get("roles") or {}), int(((conf or {}).get("health_control_roles")) or 4)
+        ch = _json(runs / "control_health.json")                       # no file / no roles = no data (grey), not "0 alive"
+        if ch and ch.get("roles"): ctx["control_alive"] = len(ch["roles"])
+        ctx["control_expected"] = int(((conf or {}).get("health_control_roles")) or 4)
         beats = {"watchdog": _beat(runs / "watchdog.beat"), "health": _beat(runs / "health" / "health.beat")}
         ctx["beat_age"] = {k: now - v for k, v in beats.items() if v is not None}
         ps = _json(runs / "pass_start.json")
         if ps and ps.get("ts"): ctx["pass_age_min"] = (now - ps["ts"]) / 60
     def p_lock():
-        R_ = R or __import__("runner"); info = R_.FileLock("integrate").info()
+        R_ = R or __import__("runner"); info = R_.FileLock("pass").info()      # pass.lock (#1067 pass_lock_tick), not the merge lock
         ctx["lock_min"] = (now - info[2]) / 60 if info and R_.pid_alive(info[0]) else 0.0
     def p_budget():
         import budget
@@ -647,7 +693,6 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
     def p_git():
         g = git or _git
         ctx["main_commits"] = _commits(g(["log", "-n", "400", "--since=8.days.ago", "--format=%ct%x09%s", "main"]) or g(["log", "-n", "400", "--since=8.days.ago", "--format=%ct%x09%s"]))
-        ctx["game_commits"] = _commits(g(["log", "-n", "50", "--since=3.days.ago", "--format=%ct%x09%s", "main", "--", "oren2/"]))
     def p_gh():
         R_ = R or __import__("runner")
         if allow is None: import budget as B; al = B.allow
@@ -655,20 +700,22 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         gh_ = gh or (lambda path: (lambda rc_out: rc_out[1] if rc_out[0] == 0 else (_ for _ in ()).throw(RuntimeError(rc_out[1][:120])))(R_.run(["gh", "api", path])))
         ctx["runs"] = fetch_runs(st, now, R_.REPO, gh_, al)
         ctx["flaky"] = flaky_update(st, ctx["runs"], now)
-        if now - st.get("audio_at", 0) >= STATUS_EVERY_S:
-            ok, _why = al("health")
-            if ok:
-                st["audio_at"] = now
-                s = json.loads(gh_(f"repos/{R_.REPO}/commits/main/status"))
-                line = next((x.get("description") for x in s.get("statuses") or [] if x.get("context") == "voice-missing"), None)
-                st["audio_pct"] = parse_voice_missing(line)
+    def p_deploy():
+        """Q8, G2, G3 from gh_cache `deploys` (no extra call) + the deploy-workflow runs; G2 = game commits after the deployed sha (git)."""
+        deps = (ctx.get("cache") or {}).get("deploys") or {}
+        game = _game_repo()
+        ctx["deploy_states"] = deploy_states(deps, game if game in deps else None)
+        pct = parse_voice_missing(voice_line(deps))
+        if pct is not None: st["audio_pct"] = pct                         # a commit without the line keeps the last good value
         ctx["audio_pct"] = st.get("audio_pct")
+        sha = deployed_sha(deps, ctx.get("runs"), game if game in deps else None)
+        ctx["game_pending"] = undeployed(git or _git, sha, _game_paths()) if sha else None
     def p_site():
         url = conf.get("health_site_url")
         if url: probe_site(st, now, url, http or _http)
         ctx["probes"] = st.get("probes") or []
     for name, fn in (("events", p_events), ("cache", p_cache), ("lanes", p_lanes), ("hist", p_hist), ("files", p_files), ("lock", p_lock), ("budget", p_budget),
-                     ("canary", p_canary), ("owner", p_owner), ("git", p_git), ("gh", p_gh), ("site", p_site)):
+                     ("canary", p_canary), ("owner", p_owner), ("git", p_git), ("gh", p_gh), ("deploy", p_deploy), ("site", p_site)):
         part(name, fn)
     ctx["sust"] = {k: v for k, v in (st.get("sust") or {}).items()}
     ctx["_errors"] = errs
