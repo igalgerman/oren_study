@@ -1,4 +1,12 @@
-# Executor state (HANDOFF NOW 2026-12-02 08:43: no open task, no sub-agent or watcher running)
+# Executor state (HANDOFF NOW 2026-12-02 18:48: no open task, no sub-agent or watcher running)
+## HANDOFF NOW 2026-12-02 18:48: all tasks of the day done and reported
+- 1685/1685b: 3 privacy edit-history originals deleted in the GitHub UI (1561, 971, 276; list shows 'Deleted'); 971 still has 2 middle versions (not asked). Playwright browser was signed in by the owner. Click path: revision row -> Delete revision -> Remove.
+- 1686: PC start rows OK (ver b4e82e2); per-field stamps not checked (no stamp field found).
+- 1693: export 280/280 in ~/.oren/privacy_export_787 (keep); apply: 630 done, 83 already clean, 0 failed; counts commented on 787 and 1693.
+- 1718: approver is ON, no bug; 6 of 10 PRs by the owner's own rule, 4 workflow PRs by an over-broad regex; filed issue 1722 (needs owner OK, loosens a rule).
+- 1724: credit lane OFF; retest after fix 1672 NOT run (2 runs at ~07:35, both before the fix, 1.10 USD); issue 1669 open; no switch-on card found; PRs 1687, 1695, 1696 merged.
+- No checkpoint exists for any open item; each waits for a TASK message.
+## Earlier today (08:43 handoff), kept below
 ## HANDOFF NOW 2026-12-02 08:43: all 2 Dec tasks done and reported
 - 1660 night usage: reports/executor-1660.md (3.9 pts, 28 PRs merged). 1651 timelines: reports/timeline-2dec.md. 1653 owner items: reports/owner-open-2dec.md (20 items, 15 KEEP). MISTAKE: my sub-agent ran owner script 1607_owner_load.py with a guessed flag -> branch owner/1607-claude-md + PR 1670 opened (open, owner/inspector decides close or merge). Rule: sub-agents never run a script they have not read.
 - 1652/1652b/1669 credit lane script: reports/credit-lane-check.ps1 (fixed: temp .py file, Set-Location repo, last 15 lines). NOT run end to end; the stub PowerShell test was DENIED by auto mode (not retried). Owner re-run is the first real test. Ledger: no new spend.
@@ -7,7 +15,6 @@
 - 1678 deep dive (Opus, owner asked): reports/log-save-deep-dive-2dec.md; filed 1680-1683, comments on 1677, 1073, PR 1678. Owner-only privacy note (family save id fixed + no key on /api/save; 1614 is the fix) told to inspector, not on GitHub.
 - No checkpoint exists for any open item above; each waits for a TASK message.
 ## HANDOFF NOW 2026-12-02 04:43: no open task, no sub-agent or watcher running (state confirmed, nothing new started)
-- TASK 1631 DONE (Sonnet): reports/executor-1631.md; filed #1654 (alarm 131% vs real ~106%; base burn counts review/test/resolve); comment #1384. 1614 follow-ups (rotate script, console.json fix command) done and reported, private.
 ## HANDOFF NOW 2026-12-01 20:58: no open task, no sub-agent or watcher running
 - TASK 1332 DONE: filed 1591-1593; comments on 1472, 1340, 1587.
 - TASK 787 DONE (Opus, owner asked): reports/executor-787.md; summary to inspector. Later owner-approved: repo igalgerman/a made PRIVATE 20:20 (only that). Never write the name.
