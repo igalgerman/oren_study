@@ -289,7 +289,7 @@ E.PUZ.forEach((f, i) => {
   ok('daily path: after the opening ideas and the game the next lesson to offer is the first tactics chapter (the long game is never on the path)', dp.a === 'chess-fork', JSON.stringify(dp));
   const dp2 = await p.evaluate(() => { const C = window.CHESS; const S = window.TAL.S(); const keep = JSON.parse(JSON.stringify(S.tl)); S.tl['chess-mini'].s = 1; const a = C.dayStep(); const pr = C.progress(); S.tl = keep; return { a, step: pr.step }; });
   ok('daily path: offers the first lesson with under 2 stars (here the mini games), parent step = 3', dp2.a === 'chess-mini' && dp2.step === 3, JSON.stringify(dp2));
-  ok('parent day view: shows the chess step reached', await p.evaluate(() => { const O = window.OREN; const box = document.createElement('div'); const secs = []; window.PDAY.view(box, { sec: (b, t, html) => { secs.push(t + '|' + (html || '')); const d = document.createElement('div'); d.innerHTML = html || ''; b.appendChild(d); return d; } }); return secs.some(x => x.startsWith('שחמט|') && /שלב \d+ מתוך 14/.test(x)) || secs.some(x => x.startsWith('שחמט|') && x.includes('סיים')); }));
+  ok('parent day view: shows the chess step reached', await p.evaluate(() => { const O = window.OREN; const box = document.createElement('div'); const secs = []; window.PDAY.view(box, { sec: (b, t, html) => { secs.push(t + '|' + (html || '')); const d = document.createElement('div'); d.innerHTML = html || ''; b.appendChild(d); return d; } }); return secs.some(x => x.startsWith('שחמט|') && /שלב \d+ מתוך 20/.test(x)) || secs.some(x => x.startsWith('שחמט|') && x.includes('סיים')); }));
   ok('no JS errors', errs.length === 0, errs.slice(0, 5).join(' | '));
   await b.close(); L.finish('chess', res);
 })();
