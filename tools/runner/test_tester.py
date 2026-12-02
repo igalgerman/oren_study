@@ -28,6 +28,7 @@ print("ok roles")
 
 # the tester's prompt: preview URL, both viewports, the regression tour, the fit check, the result line
 p = T.prompt(618, 640, "T2", T.preview_url(640))
+assert "https://pr-640.oren-game.pages.dev/?auto=1" in p   # #1604 the tester opens the game with auto=1
 for s in ("https://pr-640.oren-game.pages.dev", "1366x768", "390x844", "TEST: PASS", "TEST: FAIL",
           "3 missions", "help", "music", "story", "parent panel", "parent message", "time limit", "+minutes",
           "duplicate", "one main action", "node oren2/ci/tour.js https://pr-640.oren-game.pages.dev", "nikud", "open PR", "Polish backlog", "gh pr comment 640"):
