@@ -467,7 +467,7 @@ def handoff_tick(ts):
     handoff.tick(dict(alarm=red, roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
         cwd=lambda role: recover.control_argv(role, mc, "", model_dir=None)[0], known=UE.known_prompts(), classify=UE.classify,
         get=lambda a: R.hc_json("get", a, "--json") or {}, read=screen_of, busy=busy, frozen=freeze.is_frozen(R.RUNS),
-        locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False: recover.refresh_role(R, role, force=force), tell=tell_role, tg=_tg,
+        locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False, **kw: recover.refresh_role(R, role, force=force, **kw), tell=tell_role, tg=_tg,
         send=send_enter, handoff_now=lambda role: recover.handoff_now_text(role, str(R.HERE / "handoff.py"), str(R.RUNS / "roles")),   # #1383
         log=logboth, state_file=R.RUNS / "handoff.json", mem=_handoff_mem))
 
@@ -1364,6 +1364,7 @@ def usage_tick():
     import usage_entities; importlib.reload(usage_entities); usage_entities.tick(tell, log, alarm=alarm, terminals=windows())
     import usage_monitor; importlib.reload(usage_monitor); usage_monitor.tick(tell, log, alarm=alarm)      # #1227: hook records, daily page, red alarm
     import skill_usage; importlib.reload(skill_usage); skill_usage.tick(alarm=alarm, log=log)      # #1597: a worker/reviewer ended without a required skill
+    import startup; importlib.reload(startup); startup.tick(alarm, log)      # #1322: start-up file over its cap = alarm; closed-issue notes -> archive
     import usage_report; importlib.reload(usage_report); usage_report.tick(tell, enabled=bool(R.CFG.get("usage_report", True)))   # #1333: one daily line, report only (also while frozen)
 
 def live_idle_data():

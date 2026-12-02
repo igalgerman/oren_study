@@ -76,6 +76,18 @@ def gate_state(pr, head, issues, read=None):
         ics[n], qcs = i, q
     return "open" if gate_open(pr, head, issues, ics, qcs, OQ.gate) else "closed"
 
+PR_URL_RE = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
+CLOSED_BY_RUNNER = "closed by the runner: PR merged/closed/new head (#1619)"   # the ANSWERED text: never an owner answer
+
+def stale_why(text, pr_state, pr_head):
+    """Pure (#1619): why a merge-OK question is moot, '' while it is live. `text` = the question; pr_state/pr_head = the PR now
+    (state OPEN|MERGED|CLOSED, headRefOid). Moot = the PR is merged or closed, or its head is no longer the head in the question's marker."""
+    m = MARK_RE.search(text or "")
+    if not m: return ""
+    if (pr_state or "").upper() in ("MERGED", "CLOSED"): return f"PR #{m[1]} is {pr_state.lower()}"
+    if pr_head and pr_head != m[2]: return f"PR #{m[1]} has a new head"
+    return ""
+
 def mark_of(text):
     """Pure (#1252): (pr, head) of the machine marker of a merge-ok question text, else None. The marker, not the wording, says which head it asks about."""
     m = MARK_RE.search(text or "")

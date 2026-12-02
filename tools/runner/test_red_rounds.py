@@ -22,6 +22,13 @@ assert r.fix_rung(1, "sonnet", "medium") == ("sonnet", "high")
 assert r.fix_rung(2, "sonnet", "medium") == ("opus", "high")               # round 2 is at least opus-high
 assert r.fix_rung(2, "opus", "medium") == ("opus", "xhigh") and r.fix_rung(2, "opus", "xhigh") == ("opus", "xhigh")
 assert r.fix_rung(2, "claude-fable-5-2", "medium") == ("claude-fable-5-2", "medium")
+# #1654: a review that already gave the concrete fix never runs the round at xhigh; no concrete fix keeps the rung; reviewer rules are untouched
+assert r.fix_rung(2, "opus", "medium", concrete=True) == ("opus", "high") and r.fix_rung(2, "opus", "xhigh", concrete=True) == ("opus", "high")
+assert r.fix_rung(2, "opus", "medium", concrete=False) == ("opus", "xhigh")
+assert r.fix_rung(1, "sonnet", "medium", concrete=True) == ("sonnet", "high") and r.fix_rung(2, "sonnet", "medium", concrete=True) == ("opus", "high")
+assert r.concrete_fix("review text\nTEST: T1\nVERDICT: FIX add the missing test in test_x.py for the empty list") is True
+assert r.concrete_fix("VERDICT: FIX stuff") is False and r.concrete_fix("") is False and r.concrete_fix("TEST: FAIL open the home screen, tap play, nothing happens") is False
+assert r.floors("reviewer", "sonnet", "low")[0] == "opus"      # the reviewer model is unchanged
 # a blocked restart starts one rung above its last run
 n_ = 716001
 assert r.read_rung(n_) is None
@@ -30,7 +37,7 @@ r.write_rung(n_, "sonnet", "high"); assert r.read_rung(n_) is None          # no
 assert r.next_rung(*r.read_rung(n_)) == ("opus", "medium")
 # the runner's words: comment + upgraded in fix_done
 src = inspect.getsource(r.process_locked)
-assert "Runner: upgraded to" in src and "upgraded=up" in src and "fix_rung(rnd, wm, eff)" in src and "fix_model" not in src
+assert "Runner: upgraded to" in src and "upgraded=up" in src and "fix_rung(rnd, wm, eff, concrete=" in src and "fix_model" not in src
 assert r.rung_name("opus", "high") == "opus-high" and r.rung_name("claude-fable-5-2", "high") == "fable-high"
 print("ok ladder")
 

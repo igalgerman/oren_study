@@ -44,6 +44,12 @@ assert T.run_check("pages-secret:K", "o/a", ctx(cf=cf("K"))) is True and T.run_c
 assert T.run_check("pages-secret:K", "o/a", ctx()) is None
 assert T.run_check("repo-exists", "o/a", ctx({"repos/o/a": (0, {"id": 1})})) is True
 assert T.run_check("nonsense:1", "o/a", ctx()) == "unknown"
+import base64   # #1607: main-has:<path>=<text> (an owner script's change reached main)
+mh = lambda t: {"repos/o/a/contents/CLAUDE.md?ref=main": (0, {"content": base64.b64encode(t.encode("utf-8")).decode() + "\n"})}
+assert T.run_check("main-has:CLAUDE.md=approver.py", "o/a", ctx(mh("rule ... `tools/runner/approver.py` ..."))) is True
+assert T.run_check("main-has:CLAUDE.md=approver.py", "o/a", ctx(mh("old rule"))) is False
+assert T.run_check("main-has:CLAUDE.md=approver.py", "o/a", ctx()) is None                      # unreadable = stays open
+assert T.run_check("main-has:CLAUDE.md=", "o/a", ctx(mh("x"))) is False
 var = lambda v: {"repos/o/a/actions/variables/DEPLOY_ENABLED": (0, {"name": "DEPLOY_ENABLED", "value": v})}   # #815
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("1"))) is True and T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("true"))) is False
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx()) is None                                         # not set / unreadable = stays open

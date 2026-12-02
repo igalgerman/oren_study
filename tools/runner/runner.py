@@ -115,11 +115,23 @@ def next_rung(model, effort):
     if model == MODEL_IDS["fable"] or effort == "max": return model, effort
     return LADDER[min(_rung_index(model, effort) + 1, len(LADDER) - 1)]
 
-def fix_rung(rnd, model, effort):
-    """#716: the rung of fix round rnd (1, 2): rnd steps up from the worker's rung; the last round (FIX_ROUNDS) is at least opus-high."""
+def concrete_fix(review_text):
+    """Pure (#1654): True when a FIX review already gives the concrete fix (every RED comes with it, CLAUDE.md): a `VERDICT: FIX` line with at least
+    CONCRETE_MIN characters of points after it. A bare or missing verdict, a tester FAIL (a repro, not a fix) or no review text is not concrete."""
+    for l in reversed((review_text or "").splitlines()):
+        l = l.strip()
+        if l.upper().startswith("VERDICT: FIX"): return len(l[len("VERDICT: FIX"):].strip()) >= CONCRETE_MIN
+    return False
+
+CONCRETE_MIN = 20
+
+def fix_rung(rnd, model, effort, concrete=False):
+    """#716: the rung of fix round rnd (1, 2): rnd steps up from the worker's rung; the last round (FIX_ROUNDS) is at least opus-high.
+    #1654 concrete: the review already named the fix, so the round runs at most at the normal high effort (opus-high), not xhigh; a review-less or unclear case keeps its rung."""
     cur = (model, effort)
     for _ in range(rnd): cur = next_rung(*cur)
     if rnd >= FIX_ROUNDS and cur[0] != MODEL_IDS["fable"] and _rung_index(*cur) < 3 and cur[1] != "max": cur = LADDER[3]
+    if concrete and cur[0] == "opus" and cur[1] == "xhigh": cur = LADDER[3]
     return cur
 
 def apply_shift(shift, model, effort, lane):
@@ -582,6 +594,45 @@ def _issue_labels(n, log=None):
     except (ValueError, KeyError, TypeError, AttributeError): return None
 ISSUE_LABELS = _issue_labels          # tests swap in a fake (#1390)
 
+def _approver_files(pr, log=None):
+    """#1607: ALL files of the PR (paged, renames with their old path) + their patches. Files None (-> the owner decides) when a read fails
+    or the count differs from the PR's changed_files."""
+    import approver
+    rc, out = run(["gh", "api", f"repos/{REPO}/pulls/{pr}"], log=log)
+    if rc: return None, {}
+    total, raw = json.loads(out).get("changed_files"), []
+    for page in range(1, 31):                                   # GitHub lists at most 3000 files
+        rc, out = run(["gh", "api", f"repos/{REPO}/pulls/{pr}/files?per_page={approver.PAGE}&page={page}"], log=log)
+        js = json.loads(out) if rc == 0 else None
+        if not isinstance(js, list): return None, {}
+        raw += js
+        if len(js) < approver.PAGE: break
+    return approver.file_list(raw, total), {f.get("filename"): f.get("patch") for f in raw if isinstance(f, dict)}
+
+def _approver_mark(pr, head, issues):
+    """#1607: .runs/<n>/approver_<sha12> holds the one-time code of the approver run THIS runner started for this head (never on GitHub)."""
+    return _resume_file(issues[0] if issues else pr, f"approver_{(head or '')[:12]}")
+
+def _approver_code(pr, head, issues):
+    try: return _approver_mark(pr, head, issues).read_text(encoding="utf-8").strip()
+    except OSError: return ""
+
+def _trusted(c): return bool(trust.only([c]))
+
+def _approver_ok(pr, head, d):
+    """#1607: True when tools/runner/approver.py lets an agent approval stand for this head (no owner-only reason, approved for EXACTLY this
+    head by the approver run this runner started: its one-time code). Any unreadable input or no started run -> False (the owner decides)."""
+    import approver
+    try:
+        code = _approver_code(pr, head, pr_issues(d.get("body")))
+        if not code: return False
+        files, pt = _approver_files(pr)
+        if files is None: return False
+        cs = json.loads(gh("pr", "view", str(pr), "--json", "comments")[1] or "{}").get("comments", [])
+        return approver.allowed(pr, head, files, d.get("labels"), pt, cs, code, _trusted)
+    except (ValueError, AttributeError, TypeError, KeyError): return False
+APPROVER_OK = _approver_ok          # tests swap in a fake (#1607)
+
 def unreadable_cause(out, rc):
     """Pure (#932, #1610): why a merge-path read gave no answer: a GitHub rate limit, a budget wait (ghcache's slow / critical guard), or the gh exit."""
     if ghcache.rate_limited(out): return "GitHub rate limit"
@@ -618,6 +669,8 @@ def _merge_block(pr, log=None, repo=None, sha=""):
         st = MERGE_OK(pr, head, pr_issues(body))
         if st == "error": return "cannot read the owner gate of PR #%s (merge-OK)" % pr
         allow = st == "open"
+        if not allow and APPROVER_OK(pr, head, d):           # #1607: a separate Opus approver approved this exact head and no owner-only reason exists
+            allow = True
     why = merge_refusal(js, allow_owner=allow)
     if why: return merge_ok_hint(why) if merge_ok_labels(d.get("labels")) else why     # #1301: say where the owner answers
     why = _split_guards().tree_refusal([f.get("path", "") for f in d.get("files") or []], body, d.get("headRefName") or "")
@@ -642,7 +695,50 @@ def merge_ok_post_if_green(pr, sha, issues, title="", log=None):
     verdict = remote.verdict_from([c.get("body", "") for c in trust.only(cs)])[0] or "VERDICT: PASS"
     merge_ok.ensure_item(pr, issues, sha, title, verdict, cur_repo(), live=lambda: merge_ok.pr_live(pr))   # #1389: open PR at this head, read now; #1252: one per head
     return True
+def _approver_ask(pr, sha, issues, d, log=None):
+    """#1607: for a PR with no owner-only reason, start ONE separate Opus approver session per head with a one-time code only it sees
+    (marker file; never raises, a failure is logged). The owner's merge-OK item is still posted after it: an approval that arrives opens the
+    gate and the item is simply answered as moot."""
+    import approver, secrets
+    n = issues[0] if issues else pr
+    try:
+        mark = _approver_mark(pr, sha, issues)
+        if mark.exists(): return False                          # once per head (no reads on later passes)
+        files, pt = _approver_files(pr, log)
+        why = approver.needs_owner(files, d.get("labels"), pt)
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        if why:                                                 # an empty marker = this head stays with the owner (logged once)
+            if files is not None: mark.write_text("", encoding="utf-8")
+            log_to(log, f"[runner] #1607: PR #{pr} stays with the owner: {why}"); return False
+        code = secrets.token_hex(8)
+        mark.write_text(code, encoding="utf-8")
+        res = remote.start(n, approver.prompt(n, pr, sha, REPO, code, remote.NO_MERGE), str(MAIN_CHECKOUT),
+                           name=f"approver-{pr}", model="opus", effort="medium")
+        if not res.get("ok"): log_to(log, f"[runner] #1607: approver start for PR #{pr} failed: {res.get('error', '')[:160]}")
+        return bool(res.get("ok"))
+    except Exception as e:
+        log_to(log, f"[runner] #1607: approver for PR #{pr} not started: {type(e).__name__}: {e}"); return False
+APPROVER_ASK = _approver_ask          # tests swap in a fake (#1607)
+
 MERGE_OK_POST = merge_ok_post_if_green     # tests swap in a fake (#1349)
+
+def _approver_notice(pr, sha, log=None):
+    """#1607 Acceptance 4: a PR the approver approved has merged -> ONE console notice for the owner with the approver's plain sentences
+    (the Sunday round lists it as a decision he can override). Not when the owner tapped the merge-OK himself. Once per head; never raises."""
+    import approver, owner_push
+    try:
+        if not re.fullmatch(r"[0-9a-f]{40}", sha or "") or not any(RUNS.glob(f"*/approver_{sha[:12]}")): return False   # no approver run: no read
+        d = json.loads(gh("pr", "view", str(pr), "--json", "body,comments", log=log)[1] or "{}")
+        issues, cs = pr_issues(d.get("body")), d.get("comments") or []
+        code = _approver_code(pr, sha, issues)
+        if approver.approval_state(pr, sha, cs, code, _trusted) != "approved": return False
+        sent = _approver_mark(pr, sha, issues).with_name(f"approver_notice_{sha[:12]}")
+        if sent.exists() or MERGE_OK(pr, sha, issues) == "open": return False
+        sent.write_text("sent", encoding="utf-8")
+        return bool(owner_push.send(approver.notice_text(pr, approver.approver_comment(code, cs, _trusted)), silent=True))
+    except Exception as e:
+        log_to(log, f"[runner] #1607: approver notice for PR #{pr} not sent: {type(e).__name__}: {e}"); return False
+APPROVER_NOTICE = _approver_notice          # tests swap in a fake (#1607)
 
 def guard_wait_line(pr, why, reset_s):
     """Pure (#932, #1610): the log line when the merge guard could not be read: a budget wait says so; the reset time only when one is known."""
@@ -673,6 +769,8 @@ def merge_ok_wait(pr, sha, log=None, update=None):
     if update:                                                  # #1252: a conflict is resolved (and the new head reviewed + tested) BEFORE the question, never after
         rc, out, new = update()
         if rc or new: raise MergeOkUpdated(rc, out, new)
+    if APPROVER_OK(pr, sha, d): return                           # #1607: the separate Opus approver approved this exact head
+    APPROVER_ASK(pr, sha, issues, d, log)                        # #1607: no owner-only reason -> start the approver (once per head); else the owner's item below
     MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
     raise MergeOkWaiting(f"PR #{pr} waits for the owner's merge-OK (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
 
@@ -870,7 +968,7 @@ def burn_fit(hist, now, g=None):
     for a, c in zip(s, s[1:]):
         dt = (c["at"] - a["at"]) / 3600; dw = _wk(c) - _wk(a)
         if dt <= 0 or dt > 1 or dw < 0: continue                # a gap, or the weekly reset
-        wl = a.get("wlanes", 0)                                  # the lanes busy after sample a drive the burn until c
+        wl = a.get("wlanes", 0) + (a.get("stages") or 0)         # the lanes busy after sample a drive the burn until c; #1654: a running review/test/resolve run is busy too (base burn = chats and control only)
         d5 = (c["pct"] - a["pct"]) if a.get("pct") is not None and c.get("pct") is not None and a.get("reset") == c.get("reset") else None
         rows.append((dt, wl * dt, dw, d5))
     sxx, sxz, szz = sum(r[1] ** 2 for r in rows), sum(r[1] * r[0] for r in rows), sum(r[0] ** 2 for r in rows)
@@ -1046,7 +1144,12 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
           "reserve": parts["reserve"], "c": parts["c"], "ready": ready, "b": g["b"], "b0": g["b0"], "k": g["k"], "fit": g["fit"] if "fit" in g else False, "target": g["cap_5h"], "week_pct": wk, "week_reset": wreset, "why": why, "now": now,
           "burn_b": g.get("b_meas"),
           "projected": None if pct is None else pct + g["k"] * g["b"] * max(lanes, busy) * h5,
-          "week_projected": (wk + (g["b_meas"] * max(lanes, busy) + g["b0"]) * H) if g.get("fit") and g.get("b_meas") is not None else None}
+          "week_projected": None, "week_slope": None}
+    try:
+        import pace as _pace
+        gv["week_projected"], gv["week_slope"] = _pace.slope_projection(hist, wk, wreset, now)      # #1654: a slope over 24 h, never the 6 h fit; None = no slope yet
+        gv["week_slope"] = gv["week_slope"] or None
+    except Exception: pass
     return week_gate(gv, g, stalled_5h(usage, hist) if mode == "5h+week" else False)
 
 def parse_for(txt):
@@ -1134,7 +1237,7 @@ def governor_text(gv):
     if gv.get("need") is None: return f"governor: {n} lanes ({gv['why']})" + (" · STOP" if gv["stop"] else "")
     s = f"governor: {n} lanes: {gv['why']}"
     if gv.get("b") is not None: s += f" · b̂ {gv['b']:.2f}%/h" + ("" if gv.get("fit") else " (prior)")
-    if gv.get("week_projected") is not None: s += f" · week -> {gv['week_projected']:.0f}% (b0 {gv['b0']:.2f}%/h)"
+    if gv.get("week_projected") is not None: s += f" · week -> {gv['week_projected']:.0f}% ({gv.get('week_slope') or 'slope'}, b0 {gv['b0']:.2f}%/h)"
     if gv.get("pct") is not None: s += f" · 5h {gv['pct']:.0f}% (cap {gv.get('target', GOV['cap_5h']):.0f}%)"
     if gv.get("override"): s += " · mode " + override_text(gv["override"])
     if gv.get("p") is not None: s += f" · p {gv['p']:.2f} budget: " + ("behind, shift +1" if gv.get("shift") else "tight, fewer lanes")
@@ -1283,7 +1386,7 @@ def credit_step(gv, plan_busy, now):
         return {**gv, "credit": info, "credit_line": text}
     except Exception: return gv
 
-def governor_pass(remote_busy, now=None, ready=None, models=None):
+def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0):
     """Read .runs/usage.json, keep a sample in .runs/usage_hist.jsonl, write .runs/governor.json. Returns the governor dict; never raises."""
     now = now or time.time()
     try: usage = json.loads((RUNS / "usage.json").read_text(encoding="utf-8"))
@@ -1324,7 +1427,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None):
         wsp = gv.get("week_pct")
         if sp is not None or wsp is not None:        # #709: 8 days of samples, all buckets + busy lanes per model (#245: the 5h windows read the last 16 h)
             hist = [h for h in hist if now - h.get("at", 0) < HIST_KEEP_S] + [{"at": now, "pct": None if sp is None else float(sp), "reset": (usage or {}).get("five_h_reset"),
-                    "week": wsp, "buckets": (usage or {}).get("buckets"), "busy": remote_busy, "lanes": gv["lanes"],
+                    "week": wsp, "buckets": (usage or {}).get("buckets"), "busy": remote_busy, "stages": stages, "lanes": gv["lanes"],
                     "models": models or {}, "wlanes": weighted_lanes(models) if models and not GOV["fix_inputs"] else remote_busy}]     # #1220: n_week divides by b with PLAIN busy lanes: the fit's lane column is plain too (old: weighted)
             (RUNS / "usage_hist.jsonl").write_text("".join(json.dumps(h) + "\n" for h in hist), encoding="utf-8")
             wins = gov_windows([h for h in hist if now - h.get("at", 0) < 16 * 3600], events, now)
@@ -2699,6 +2802,7 @@ def review_colours(round1=""):
                "and write `VERDICT: PASS-NOTES decided: <option taken> (rule), other options: <a>, <b>` (use commas inside an option list); it merges as usual and goes to the owner's weekly round as a notice; "
                "`VERDICT: FIX <points>` (RED). Judge against the issue's `## Acceptance` list (#186). RED ONLY for: a missed Acceptance point, wrong behaviour for the kid or the parent, "
                "a failing or missing test for the change, security, data loss, a broken build. "
+               "A flaky check seen in the PR (a note like 'flaky 2 of 3') is `VERDICT: FIX` (#1475), unless it is fixed in the PR, or an issue for it exists AND the check then passed 3 of 3 runs. "
                "Justify each RED point in one line. Everything else is a BLUE note, never FIX.\n" + TEST_LEVELS)
     if round1:
         colours += ("\nThis is a re-review: check ONLY whether these round-1 RED points are fixed, raise NO new nits and no new points "
@@ -2739,6 +2843,8 @@ def api_review_prompt(n, pr, round1="", plan=None):
             f"and the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files). Check: correctness vs the issue, simplicity (one main action "
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mattpocock-skills:code-review skill; if it cannot load, review the same way yourself "
             "(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Your final message IS the one PR comment: put the verdict on its own line starting with VERDICT: (no backticks). "
+            "#1577: before the verdict print one line `READ: diff=ok issue=ok gate=ok` ONLY if you really read the full diff, the issue with its comments and the owner gate; "
+            "write `no` or `unknown` for any of them you could not read (a command was denied or failed). Never guess a verdict without reading them. "
             + SKILL_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
             + (" " + LIGHT_REVIEW if (plan or {}).get("light") else "") + (" " + NO_POLISH if (plan or {}).get("polish") else ""))
 
@@ -3226,7 +3332,9 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         res = ci_merge(get_checks, rerun, merge, time.sleep, int(CFG.get("ci_timeout_minutes", 60)) * 60, stamp=stamp, ended=over, mark=mark, state=state, pending_poll_s=60)
         if res[0] != "moved": break
     if res[0] == "ended": raise Ended("CI merge")
-    if res[0] == "merged": return 0, "merged PR #%d" % pr
+    if res[0] == "merged":
+        APPROVER_NOTICE(pr, sha, log)                            # #1607: the owner hears what an agent approved for him
+        return 0, "merged PR #%d" % pr
     disable_auto(pr, log)                                        # #185: not merged -> a later (unreviewed) push must not auto-merge
     if res[0] == "red": return 6, "CI RED\n" + "\n".join(res[1])
     if res[0] == "conflict": return 2, "CONFLICT: main moved after green CI (gh pr merge reports merge conflicts)"
@@ -3304,6 +3412,12 @@ def busy_models(issues):
         n = i["number"]
         if "in-progress" in i["labels"] and (where_of(n) == "remote" or GOV["fix_inputs"]) and not off_lane(n): out[model_name(i["labels"])] = out.get(model_name(i["labels"]), 0) + 1
     return out
+
+def stage_runs(issues):
+    """#1654: in-progress issues past their review PASS (tester, resolve, CI, merge wait): no worker lane (#1219), but their cloud runs burn usage.
+    The burn fit counts them as busy so the base burn means owner chats and control sessions only."""
+    try: return sum("in-progress" in i["labels"] and remote.waiting_core(i["number"], RUNS, "post_pass") for i in issues) if FREE_AT_PASS else 0
+    except Exception: return 0
 
 def remote_busy(busy):
     """#277: in-progress issues that really use a cloud lane (a run still waiting for a core slot does not).
@@ -3526,7 +3640,7 @@ def process_locked(issue, where="local"):
                     n, pr, lv, rstart_test, lambda: fresh_tester().status(pr, since=since), poll_sleep, time.time, 5400, 60, ended=over),
                     diff=pr_diff(pr))
                 if go == "blocked": raise Blocked(f"tester ({level}): {ttext[:300]}")
-                stat(n, lane, "test_pass" if go == "merge" and level != "T0" else "test_skip" if go == "merge" else "test_fail", level=level, **me)
+                stat(n, lane, "test_pass" if go == "merge" and level != "T0" else "test_skip" if go == "merge" else "test_fail", level=level, tester_model=tester.model_for(level), **me)
                 if go == "fix": step, red0, tfail0 = "fix", ttext, True  # the #303 FIX loop below, round 1 = this fail
         reviews = []
         plan = review_plan(issue["labels"], issue.get("title"), "", reff0)     # #1478: default (full review); the cloud review below re-plans from the diff
@@ -3573,9 +3687,9 @@ def process_locked(issue, where="local"):
                     n, pr, lv, rstart_test, lambda: fresh_tester().status(pr, since=since), poll_sleep, time.time, 5400, 60, ended=over),
                     diff=pr_diff(pr))
                 if go == "merge":
-                    stat(n, lane, "test_pass" if level != "T0" else "test_skip", level=level, **me); break
+                    stat(n, lane, "test_pass" if level != "T0" else "test_skip", level=level, tester_model=tester.model_for(level), **me); break
                 if go == "blocked": raise Blocked(f"tester ({level}): {ttext[:300]}")
-                stat(n, lane, "test_fail", level=level, **me); tfail = True
+                stat(n, lane, "test_fail", level=level, tester_model=tester.model_for(level), **me); tfail = True
                 (d / f"test{rnd}.out").write_text(redact(ttext), encoding="utf-8")
                 kind, rv, verdict, text = "fix", ttext, ttext.splitlines()[0], ttext.splitlines()[0][len("VERDICT: FIX "):]
             if kind != "fix":
@@ -3583,7 +3697,7 @@ def process_locked(issue, where="local"):
             clear_pass(n)                          # #1219: a fix is worker time again
             disable_auto(pr, log)                  # #185: FIX after a (hand) auto-merge mark: never merge the unfixed PR
             stat(n, lane, "review_fix", **me)
-            fm, fe = fix_rung(rnd, wm, eff); up = (fm, fe) != (wm, eff)         # #716: one rung up per failed review/test
+            fm, fe = fix_rung(rnd, wm, eff, concrete=not tfail and concrete_fix(rv)); up = (fm, fe) != (wm, eff)     # #1654         # #716: one rung up per failed review/test
             if up:
                 write_rung(n, fm, fe)
                 gh("issue", "comment", str(n), "--body", f"Runner: upgraded to {rung_name(fm, fe)} ({'TEST: FAIL' if tfail else 'review FIX'}, fix round {rnd}).")
@@ -3621,6 +3735,9 @@ def process_locked(issue, where="local"):
                 return rc, out
         rounds = [0]
         def resolve(files):
+            try: return resolve_round(files)
+            finally: stat(n, lane, "resolve_done", where=where)      # #1654: the real end of a resolve run (the usage rows were booked until the next event)
+        def resolve_round(files):
             rounds[0] += 1
             stat(n, lane, "resolve", **me, where=where)
             if where == "remote":                        # #289: a cloud lane resolves in the cloud too (never a local worker)
@@ -3947,7 +4064,7 @@ def run_pass():
     if GOV["fix_inputs"] and not DRY:
         try: (RUNS / "ai_ready.json").write_text(json.dumps(ai_ready_list(issues)), encoding="utf-8")
         except Exception: pass
-    gv = governor_pass(remote_busy(busy), ready=ready_count(issues), models=busy_models(issues))         # #239: remote lane count from the 5h usage (#277: a run waiting for a core slot holds no cloud lane)
+    gv = governor_pass(remote_busy(busy), ready=ready_count(issues), models=busy_models(issues), stages=stage_runs(issues))         # #239: remote lane count from the 5h usage (#277: a run waiting for a core slot holds no cloud lane)
     for r in (gv.get("ai") or {}).get("raise", []):          # #707: raises only add model:/effort: labels above the inbox ones
         for i in issues:
             if i["number"] == r["issue"]: i["labels"] += [f"model:{r['model']}"] * bool(r.get("model")) + [f"effort:{r['effort']}"] * bool(r.get("effort"))

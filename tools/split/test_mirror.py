@@ -131,6 +131,7 @@ def world(cmd, path, repo):
     if cmd[-1].endswith("/dispatches") or any(x.endswith("/dispatches") for x in cmd):
         if W["dispatch_rc"]: return 1, "HTTP 403"
         W["dispatched"].append(repo); return 0, ""
+    if path.endswith("/cancel"): ORDER.append(("cancel", path.split("/")[-2])); return 0, "{}"
     if path.endswith("/commits/main"): return 0, json.dumps({"sha": W["head"][repo]})
     if "/workflows/tests.yml/runs" in path:
         t = W["tests"].get(repo); return 0, json.dumps({"workflow_runs": [{"status": t[0], "conclusion": t[1], "head_sha": t[2]}] if t else []})
@@ -192,9 +193,9 @@ rc, line = F.flip("o/i", "o/g", **NOSLEEP); assert rc == 1 and "preview" in line
 fresh(); W["preview"] = ("success", "older")
 rc, line = F.flip("o/i", "o/g", **NOSLEEP); assert rc == 1 and "preview" in line and not ORDER, line                                     # green, but for an older main
 fresh(); W["running"] = {"o/g": ("in_progress",)}
-rc, line = F.flip("o/i", "o/g", **NOSLEEP); assert rc == 1 and "deploy is running" in line and "o/g" in line and not ORDER, line         # a running deploy in GAME
+rc, line = F.flip("o/i", "o/g", **NOSLEEP); assert rc == 1 and "deploy.yml run is active" in line and "o/g" in line and not ORDER, line         # a running deploy in GAME
 fresh(); W["running"] = {"o/i": ("queued",)}
-rc, line = F.flip("o/i", "o/g", **NOSLEEP); assert rc == 1 and "deploy is running" in line and "o/i" in line and not ORDER, line         # a queued one in INFRA
+rc, line = F.flip("o/i", "o/g", **NOSLEEP); assert rc == 1 and "deploy.yml run is active" in line and "o/i" in line and not ORDER, line         # a queued one in INFRA
 fresh(); W["tests"]["o/i"] = ("completed", "failure", "i1"); W["preview"] = (None, "g1")
 rc, line = F.flip("o/i", "o/g", lag0=lambda: False, **NOSLEEP); assert rc == 1 and "lag 0" in line and "tests" in line and "preview" in line, line   # all failures named at once
 # a read that fails is a refusal too
@@ -226,6 +227,16 @@ rc, line = F.flip("o/i", "o/g", **NOSLEEP); G.set_hold = _sh; assert rc == 0 and
 # a deploy that never ends is a failed deploy (timeout)
 fresh(); W.update(job=["in_progress"]); t = [0.0]
 rc, line = F.flip("o/i", "o/g", run=vgh, runs=R0, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0]); assert rc == 1 and VARS["o/i"] == "1" and "o/g" in VARS and VARS["o/g"] == "0" and "timed out" in line, (line, VARS)
+# #1576: the timed-out run is cancelled BEFORE the switch is turned back
+assert "run 100 cancelled" in line and ORDER.index(("cancel", "100")) < ORDER.index(("o/g", "0")) and ORDER.count(("cancel", "100")) == 1, (line, ORDER)
+# #1576: a failed re-on of GAME (INFRA on also fails) is 'no switch on', not a guess
+fresh(); W.update(conclusion="failure"); _v = vgh
+def noon(cmd, input=None):
+    j = " ".join(cmd)
+    if "-X" in cmd and "/actions/variables" in j and "value=1" in j and W["polls"] >= 2: return 1, "HTTP 403"
+    return _v(cmd)
+rc, line = F.flip("o/i", "o/g", run=noon, runs=R0, sleep=lambda s: None)
+assert rc == 1 and VARS == {"o/i": "0", "o/g": "0"} and "no switch on" in line, (line, VARS)
 FAIL.clear(); VARS.clear(); ORDER.clear(); world_reset()
 print("ok deploy flip preconditions + GAME deploy (#1372)")
 print("ok deploy flip (#815): refuse on lag, refuse when both on, order, hold released + expires")
