@@ -10,7 +10,29 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  changes:
+    # #845: does this PR touch game files? (oren2/ci/changes.py: oren2/, .gitattributes, the shared actions, the game workflows.)
+    # A tools-only or docs-only PR skips the 6 shards; a push to main always runs them. An empty or failed diff counts as game.
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      game: ${{ steps.classify.outputs.game || steps.nogame.outputs.game }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: classify
+        if: hashFiles('oren2/ci/changes.py') != ''
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 oren2/ci/changes.py
+      - id: nogame
+        if: hashFiles('oren2/ci/changes.py') == ''      # no game tree (INFRA after #797): nothing to test, shards skip and `tests` stays green
+        run: echo game=false >> "$GITHUB_OUTPUT"
   shard:
+    needs: changes
+    if: needs.changes.outputs.game == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 12      # #187: a shard takes ~2-4 min; RUN_BUDGET below fails it at 8
     strategy:
@@ -161,11 +183,15 @@ jobs:
   tests:
     # The one required check: a PR is mergeable when this is green.
     if: always()
-    needs: [shard, ci, tools, console, setup]
+    needs: [changes, shard, ci, tools, console, setup]
     runs-on: ubuntu-latest
     steps:
       - run: |
-          [ "${{ needs.shard.result }}" = success ] || { echo "a test shard failed: ${{ needs.shard.result }}"; exit 1; }
+          [ "${{ needs.changes.result }}" = success ] || { echo "the changes job failed: ${{ needs.changes.result }}"; exit 1; }
+          # #845: a skipped shard is success only when `changes` said no game files; failed or cancelled always fails
+          shard="${{ needs.shard.result }}"
+          [ "$shard" = skipped ] && [ "${{ needs.changes.outputs.game }}" = false ] && shard=success
+          [ "$shard" = success ] || { echo "a test shard failed: ${{ needs.shard.result }} (game files changed: ${{ needs.changes.outputs.game }})"; exit 1; }
           [ "${{ needs.ci.result }}" = success ] || { echo "the game CI tests failed: ${{ needs.ci.result }}"; exit 1; }
           [ "${{ needs.tools.result }}" = success ] || { echo "the tools tests failed: ${{ needs.tools.result }}"; exit 1; }
           [ "${{ needs.console.result }}" = success ] || { echo "the console suites failed: ${{ needs.console.result }}"; exit 1; }
