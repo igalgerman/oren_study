@@ -12,9 +12,13 @@ assert A.needs_owner(F("tools/runner/watchdog.py", "tools/runner/test_watchdog.p
 # the approval rules themselves: always the owner (merge guard, approver, merge-OK, owner questions, Tier R list in runner.py, the rule files,
 # the trust config that decides whose answer records count)
 for p in ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/owner_q.py", "tools/runner/qwin.py",
-          "tools/runner/runner.py", "tools/runner/trust.py", "CLAUDE.md", "FLOW.md", "tools/runner/test_approver.py",
+          "tools/runner/runner.py", "tools/runner/trust.py", "CLAUDE.md", "tools/runner/test_approver.py",
           "tools/runner/config.toml", "tools/split/game_runner_config.toml", "tools/test_no_gh_bypass.py"):
     assert "approval rules" in A.needs_owner(F("tools/runner/watchdog.py", p)), p
+# #1753: FLOW.md alone is no longer owner-only; CLAUDE.md and .claude/hooks/ still are
+assert A.needs_owner(F("FLOW.md")) == ""
+assert A.needs_owner(F("FLOW.md", "tools/runner/watchdog.py")) == ""
+assert "approval rules" in A.needs_owner(F("FLOW.md", "CLAUDE.md")) and "approval rules" in A.needs_owner(F("FLOW.md", ".claude/hooks/x.py"))
 # secrets / money / privacy (incl. the privacy scrub and the play-data guard) / deletes / unknown -> owner
 for p in ("tools/kid_name_secret.py", "tools/runner/api_credit.py", "tools/playlog.py", "tools/runner/scrub.py", "tools/runner/test_scrub.py",
           "tools/test_no_playdata_to_github.py"):
