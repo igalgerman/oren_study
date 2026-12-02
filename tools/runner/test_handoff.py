@@ -31,7 +31,7 @@ class GH:
 
 def deps(tmp, gh=None, scrub=None, max_lines=80):
     return dict(runs=Path(tmp) / "runs", gh=gh or GH(), repo="o/r", base="main", scrub=scrub or Scrub(), max_lines=max_lines,
-                template=Path(tmp) / "tpl.md", home=Path(tmp) / "home")
+                template=Path(tmp) / "tpl.md", home=Path(tmp) / "home", sleep=lambda s: None)
 
 def live(tmp, role, text):
     p = H.live_path(role, Path(tmp) / "runs"); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8")
@@ -63,6 +63,37 @@ with tempfile.TemporaryDirectory() as t:
     live(t, "inbox", "## Now\nok\n"); r = H.save("inbox", deps(t, GH(fail_put=True)))
     assert r[0] == 1 and H.live_path("inbox", Path(t) / "runs").exists() and "push failed" in (Path(t) / "runs" / "handoff.log").read_text()
     assert H.save("inbox", deps(t))[0] == 0
+    # #1609: a failed call is logged with the call, its exit code and gh's error text (a token is never logged); transient failures are retried
+    class Flaky:
+        """fails the first `n` calls whose args contain `key` with rc 1 and `err`; everything else as GH."""
+        def __init__(self, key, n, err="HTTP 502 Bad Gateway", owner=False):
+            self.g, self.key, self.n, self.err, self.owner, self.calls = GH(), key, n, err, owner, 0
+        def __call__(self, *a):
+            if any(self.key in str(x) for x in a) and self.calls < self.n: self.calls += 1; return 1, self.err
+            return self.g(*a)
+    logp = Path(t) / "runs" / "handoff.log"
+    live(t, "inbox", "## Now\nok\n"); logp.write_text("")
+    f = Flaky("-X", 2); r = H.save("inbox", deps(t, f))          # the write fails twice, then works: retried, ok
+    assert r[0] == 0 and f.calls == 2, (r, f.calls)
+    log = logp.read_text(); assert "exit 1" in log and "502 Bad Gateway" in log and "PUT" in log and "contents/docs/roles/inbox-state.md" in log, log
+    logp.write_text(""); f = Flaky("git/ref/heads/state/roles", 9, err="HTTP 403 rate limit ghs_SECRET123abc Bearer abc.def")   # a failing read, never recovers
+    r = H.save("inbox", deps(t, f)); assert r[0] == 1
+    log = logp.read_text(); assert "git/ref/heads/state/roles" in log and "exit 1" in log and "rate limit" in log, log
+    assert "ghs_SECRET123abc" not in log and "abc.def" not in log, log      # no token in the log
+    assert f.calls == 3, f.calls                                            # tried 3 times, then gave up
+    # no main sha: the branch is missing (404) and the failing read of main is logged too
+    logp.write_text(""); f = Flaky("git/ref/heads/main", 99, err="HTTP 500"); g = GH(branch=False); f.g = g
+    r = H.save("inbox", deps(t, f)); assert r[0] == 1 and "no main sha" in r[1] and "HTTP 500" in logp.read_text()
+    # a missing state branch (404) is expected: no retry, no failure line
+    logp.write_text(""); g = GH(branch=False); r = H.save("inbox", deps(t, g)); assert r[0] == 0 and "exit" not in logp.read_text(), logp.read_text()
+    # an App token problem falls back to the owner login (gh_owner), once, and says so
+    logp.write_text(""); seen = []
+    app = lambda *a: (1, "HTTP 401 Bad credentials")
+    owner = lambda *a: (seen.append(a), GH()(*a))[1]
+    r = H.save("inbox", {**deps(t, app), "gh_owner": owner}); assert r[0] == 0 and seen, r
+    assert "owner login" in logp.read_text() and "Bad credentials" in logp.read_text(), logp.read_text()
+    # retry waits are 1 s then 3 s (injected sleep)
+    waits = []; f = Flaky("-X", 2); H.save("inbox", {**deps(t, f), "sleep": waits.append}); assert waits == [1, 3], waits
     # show: live, then branch copy, then template, then private notes
     live(t, "inbox", "LIVE\n")
     assert H.show("inbox", deps(t, GH(copy="BRANCH"))).strip() == "LIVE"
