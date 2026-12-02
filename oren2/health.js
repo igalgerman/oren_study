@@ -36,20 +36,19 @@ const MEALS=[['b','אֲרוּחַת בֹּקֶר','בוקר','07:30'],['l','אֲ
 H.MEAL_WIN=60;H.MEAL_MIN=10;
 /* read with defaults; nothing is written until a parent changes something (so the kid's device never makes the family settings look newer) */
 function cfg(){const c=T.S().set.hl||{};const m={};MEALS.forEach(([k])=>{const v=(c.mt||{})[k];if(/^\d\d:\d\d$/.test(v||''))m[k]=v;});   /* #1434 meal pauses only at times a parent typed (set.hl.mt); the old defaults in set.hl.meals are ignored */
-  return {off:Object.assign({},c.off||{}),meals:m,brk:[15,20,30].includes(c.brk)?c.brk:20,thr:[10,15,20].includes(c.thr)?c.thr:15};}
+  return {off:Object.assign({},c.off||{}),meals:m,brk:[15,20,30].includes(c.brk)?c.brk:20,thr:[0,15,30].includes(c.thr)?c.thr:15};}   /* #1725 topic suggestion: 0 = off, 15 (default), 30 minutes */
 H.setCfg=(k,v)=>{const st=T.S().set;const c=st.hl=st.hl||{};if(k==='meals'){c.mt=Object.assign({},c.mt||{},v);for(const x of Object.keys(c.mt))if(!c.mt[x])delete c.mt[x];if(c.off&&c.off.meal&&Object.values(v).some(Boolean))delete c.off.meal;}   /* #1434 typing a time turns meals on: an old off.meal (its chip is gone) never hides it */else if(k==='off')c[k]=Object.assign({},cfg()[k],v);else c[k]=v;if(k==='off')for(const x of Object.keys(c.off))if(!c.off[x])delete c.off[x];O.persist();};
 H.cfg=cfg;
 function day(t){const s=T.S();s.health=s.health||{};const d=dayOf(t==null?now():t);let r=s.health[d];
   if(!r){r=s.health[d]={};const ks=Object.keys(s.health).sort();ks.slice(0,Math.max(0,ks.length-60)).forEach(k=>delete s.health[k]);}
-  r.on=r.on|0;r.ba=r.ba|0;r.breaks=r.breaks||[];['dom','act','lt','rest','one','ov','meals'].forEach(k=>r[k]=r[k]||{});return r;}
+  r.on=r.on|0;r.ba=r.ba|0;r.breaks=r.breaks||[];['dom','act','lt','rest','one','ov','meals','sug'].forEach(k=>r[k]=r[k]||{});return r;}
 H.day=day;
-H.resting=dm=>{const r=day();return !!(dm&&r.rest[dm]&&!r.ov[dm]);};
+/* #1725 no domain ever rests until tomorrow: a saved rest/one is ignored; topic variety is only a once-a-day suggestion */
+H.resting=dm=>false;
 /* the parent lets a resting domain go on today */
 H.allow=dm=>{const r=day();r.ov[dm]=1;O.persist();decorate();};
 /* yesterday's (last play day's) resting domains: the path starts with them ("we continue where we stopped") */
-H.review=()=>{const s=T.S(),hs=s.health||{},td=dayOf(now());const k=Object.keys(hs).filter(x=>x<td&&Object.keys((hs[x]||{}).rest||{}).length).sort().pop();
-  if(!k)return [];const prev=Object.keys(hs).filter(x=>x<td&&(hs[x].on|0)>0).sort().pop();if(prev&&prev!==k)return [];
-  return Object.entries(hs[k].rest).filter(([dm])=>!(hs[k].ov||{})[dm]).map(([dm,id])=>{if(dm==='math')return 'math';return T.ACT[id]&&T.dailyPool().includes(id)?id:null;}).filter(Boolean);};
+H.review=()=>[];   /* #1725 nothing rested yesterday, so the path has nothing to start with */
 /* compact daily log for the parent / skills agent */
 H.log=d=>{const r=(T.S().health||{})[d||dayOf(now())];if(!r)return null;return {min:Math.round((r.on|0)/60),breaks:r.breaks||[],dom:r.dom||{},act:r.act||{},rest:Object.keys(r.rest||{}),meals:r.meals||{}};};
 
@@ -81,7 +80,7 @@ const enKinds=()=>{const c=cfg();return KINDS.filter(k=>!c.off[k]);};
 const mealAt=(k,t)=>{const [hh,mm]=cfg().meals[k].split(':').map(Number);const d=new Date(t);d.setHours(hh,mm,0,0);return +d;};
 function mealDue(){if(cfg().off.meal)return null;const t=now(),r=day(),mt=cfg().meals;const m=MEALS.find(([k])=>mt[k]&&!r.meals[k]&&t>=mealAt(k,t)&&t<mealAt(k,t)+H.MEAL_WIN*60000);return m?m[0]:null;}
 function breakDue(){if(!enKinds().length)return 0;const r=day(),iv=cfg().brk*60,since=r.on-r.ba;return since>=iv?since-iv+1:0;}
-function topicDue(dm){const d=DOM(dm);if(!d||d.free)return false;const r=day();if(r.ov[dm])return false;if(r.rest[dm])return true;return (r.dom[dm]|0)>=cfg().thr*60;}   /* #634 only the minutes: the old 4-activities count closed a domain after ~5 min of short scenes */
+function topicDue(dm){const d=DOM(dm);if(!d||d.free)return false;const r=day(),th=cfg().thr;if(!th||r.ov[dm]||r.sug[dm])return false;return (r.dom[dm]|0)>=th*60;}   /* #1725 a gentle suggestion: off by setting, and at most once per domain per day */   /* #634 only the minutes: the old 4-activities count closed a domain after ~5 min of short scenes */
 const vis=id=>{const e=$(id);return e&&!e.hidden;};
 const safeBase=()=>!vis('#ov')&&!vis('#dlg')&&vis('#hud')&&!vis('#sPar')&&!document.querySelector('.tlock,.tour');
 H.blocking=()=>!!document.querySelector('.hlock');
@@ -217,42 +216,31 @@ function goDom(dm){close();sfx.pop&&sfx.pop(3);
   if(id&&onPath){T.pathFirst(id);return;}   /* #834 a path step: first among the open ones, so "continue" after it stays on the path */
   if(id){const d=T.dailyEnsure();(d.q=d.q||[]).includes(id)||d.q.push(id);O.persist();}if(id)T.ACT[id].run(O.showMap);else O.showMap();}
 H.goDom=goDom;
-function chooser(cls,dm,head,sub,oneMore){const r=day();const el=lock('htopic '+cls,`<div class="hfr"><span class="hav bob">${friend()}</span><span class="hk">🌙</span></div><h2>${head}</h2><div class="sub">${sub}</div>`);
+function chooser(cls,dm,head,sub){const el=lock('htopic '+cls,`<div class="hfr"><span class="hav bob">${friend()}</span></div><h2>${head}</h2><div class="sub">${sub}</div>`);
   const row=h('div','hcards');cards(dm).forEach(d=>{const b=h('button','dcard',`<span class="dic"><span>${d.e}</span></span><b>${d.n}</b>`);b.style.setProperty('--dc',d.c);b.onclick=()=>{O.evVia&&O.evVia('topic-card');goDom(d.id);};row.appendChild(b);});el.firstChild.appendChild(row);
-  if(!r.one[dm]){const o=h('button','hone','<span aria-hidden="true">⏭️</span><span>עוֹד אֶחָד קָטָן</span>');o.onclick=()=>{r.one[dm]=1;O.persist();sfx.pop&&sfx.pop(1);close();oneMore&&oneMore();};el.firstChild.appendChild(o);}
+  const o=h('button','hone bigbtn','<span>לְהַמְשִׁיךְ לְשַׂחֵק</span>');o.onclick=()=>{sfx.pop&&sfx.pop(1);close();after();};el.firstChild.appendChild(o);   /* #1725 straight back to what he was doing */
   sfx.star&&sfx.star(0);say(head+' '+sub+T.choiceSay(el,'.hcards b,.hone span:last-child'));return el;}
-function showTopic(dm){const r=day(),d=DOM(dm);if(!r.rest[dm]){r.rest[dm]=r.lt[dm]||dm;O.persist();}
-  return chooser('',dm,topicHead(d),TOPSUB,after);}
-const TOPSUB='נַמְשִׁיךְ מָחָר. מָה בָּא לְךָ עַכְשָׁו?',RESTH='זֶה נָח עַד מָחָר 🌙',RESTSUB='מָחָר נַמְשִׁיךְ מֵאֵיפֹה שֶׁעָצַרְנוּ. מָה בָּא לְךָ עַכְשָׁו?';
+/* #1725 once per domain per day, never a lock: the friend asks, the big button goes on */
+function showTopic(dm){const r=day(),d=DOM(dm);r.sug[dm]=1;O.persist();
+  return chooser('',dm,topicHead(d),TOPSUB);}
+const TOPSUB='רוֹצֶה לְנַסּוֹת גַּם מַשֶּׁהוּ אַחֵר?';
 function topicHead(d){return d.id==='arcade'?'שִׂחַקְנוּ הַמּוֹן בָּאַרְקֵייד הַיּוֹם!':`עָשִׂינוּ הַמּוֹן ${d.w} הַיּוֹם!`;}
 /* #266 the chooser's fixed clips, for pregen */
-T.addChoices&&T.addChoices(DOMS.map(d=>d.n).concat(['עוֹד אֶחָד קָטָן']));T.addSay&&T.addSay(DOMS.map(d=>topicHead(d)+' '+TOPSUB).concat([RESTH+' '+RESTSUB]));
+T.addChoices&&T.addChoices(DOMS.map(d=>d.n).concat(['לְהַמְשִׁיךְ לְשַׂחֵק']));T.addSay&&T.addSay(DOMS.map(d=>topicHead(d)+' '+TOPSUB));
 H.showTopic=showTopic;
-/* a resting door was tapped: the friend gently suggests something else ("one more" opens it anyway, once a day) */
-function showRest(dm,el){return chooser('hrestc',dm,RESTH,RESTSUB,()=>{bypass=1;try{el.click();}finally{bypass=0;}});}
-H.showRest=showRest;
-
-/* ---------- resting doors: a small moon, and a gentle suggestion when tapped ---------- */
-let bypass=0;
-function domOfEl(el){if(el.matches('.door.journey'))return 'math';if(el.matches('.door.arcade'))return 'arcade';
-  const txt=((el.querySelector('b,.nm')||{}).textContent||'').trim();if(!txt)return null;
-  const b=T.BUILD.find(x=>x.name===txt);if(b)return bdom(b.id);
-  const g=T.GROUPS.find(x=>x.n===txt);if(g){const ds=[...new Set(g.ids.filter(id=>T.BUILD.some(x=>x.id===id)).map(bdom))];return ds.length&&ds.every(H.resting)?ds[0]:null;}
-  const d=DOMS.find(x=>x.n===txt);return d?d.id:null;}
-function decorate(){if(off())return;document.querySelectorAll('.door,.gdoor,.bld,.dcard').forEach(el=>{if(el.closest('.hlock'))return;const dm=domOfEl(el),rs=dm&&H.resting(dm);
-  el.classList.toggle('hrest',!!rs);const m=el.querySelector('.hmoon');if(rs){el.dataset.hrest=dm;if(!m)el.appendChild(h('span','hmoon','🌙 נָח עַד מָחָר'));}else{delete el.dataset.hrest;if(m)m.remove();}});}
+/* #1725 no resting doors any more: nothing to decorate, no tap blocker (kept as a no-op for callers) */
+function decorate(){document.querySelectorAll('.hmoon').forEach(m=>m.remove());document.querySelectorAll('.hrest,[data-hrest]').forEach(el=>{el.classList.remove('hrest');delete el.dataset.hrest;});}
 H.decorate=decorate;
-document.addEventListener('click',e=>{if(bypass||off())return;const el=e.target.closest&&e.target.closest('[data-hrest]');if(!el||el.closest('.hlock')||!H.resting(el.dataset.hrest))return;e.stopPropagation();e.preventDefault();sfx.pop&&sfx.pop(1);showRest(el.dataset.hrest,el);},true);
 
 /* ---------- parent panel (no nikud) ---------- */
 /* part: 'today' = the reminder + today's log (day tab), 'set' = the settings (settings tab), none = all */
 H.panel=(box,sec,re,part)=>{const c=cfg(),r=day();if(part!=='set'){pzPanel(box,sec,re);remPanel(box,sec,re);}
-  const s1=part==='today'?null:sec(box,'הפסקות, ארוחות והחלפת נושא','<div class="pnote">בסוף פעילות (אף פעם לא באמצע שאלה): כל כמה דקות פעילות — הפסקה של כחצי דקה עם החבר, בסבב: מים, שירותים, תנועה, מנוחת עיניים. ארוחות: רק בשעה שהקלדתם כאן (ברירת מחדל: בלי). בזמן ארוחה המשחק עוצר עד "אכלתי" (לפחות 10 דקות, או סיסמת הורה). אחרי הרבה זמן באותו תחום — החבר מציע תחום אחר, והתחום נח עד מחר.</div>');
+  const s1=part==='today'?null:sec(box,'הפסקות, ארוחות והחלפת נושא','<div class="pnote">בסוף פעילות (אף פעם לא באמצע שאלה): כל כמה דקות פעילות — הפסקה של כחצי דקה עם החבר, בסבב: מים, שירותים, תנועה, מנוחת עיניים. ארוחות: רק בשעה שהקלדתם כאן (ברירת מחדל: בלי). בזמן ארוחה המשחק עוצר עד "אכלתי" (לפחות 10 דקות, או סיסמת הורה). אחרי הרבה זמן באותו תחום — החבר מציע תחום אחר (פעם ביום לכל היותר), וכפתור גדול ממשיך לשחק. אף פעם לא נעילה.</div>');
   if(s1){const tg=h('div','popt','<span>תזכורות:</span>');[['water','💧 מים'],['toilet','🚽 שירותים'],['move','🤸 תנועה'],['eyes','👀 עיניים']].forEach(([k,n])=>{const b=h('button','pchip'+(c.off[k]?'':' on'),n);b.onclick=()=>{H.setCfg('off',{[k]:c.off[k]?0:1});re&&re();};tg.appendChild(b);});s1.appendChild(tg);
   const iv=h('div','popt','<span>הפסקה כל:</span>');[15,20,30].forEach(v=>{const b=h('button','pchip'+(c.brk===v?' on':''),v+' דק׳');b.onclick=()=>{H.setCfg('brk',v);re&&re();};iv.appendChild(b);});s1.appendChild(iv);
   const ml=h('div','popt','<span>ארוחות:</span>');MEALS.forEach(([k,,n])=>{const l=h('label','hml',n+' ');const i=document.createElement('input');i.type='time';i.className='pgin sm';i.value=c.meals[k]||'';i.setAttribute('aria-label','ארוחת '+n);
     i.onkeydown=e=>e.stopPropagation();i.onchange=()=>{if(/^\d\d:\d\d$/.test(i.value))H.setCfg('meals',{[k]:i.value});else if(!i.value)H.setCfg('meals',{[k]:0});};l.appendChild(i);ml.appendChild(l);});s1.appendChild(ml);
-  const th=h('div','popt','<span>החלפת נושא אחרי:</span>');[10,15,20].forEach(v=>{const b=h('button','pchip'+(c.thr===v?' on':''),v+' דק׳');b.onclick=()=>{H.setCfg('thr',v);re&&re();};th.appendChild(b);});s1.appendChild(th);}
+  const th=h('div','popt','<span>הצעה להחליף נושא:</span>');[[0,'כבוי'],[15,'אחרי 15 דק׳'],[30,'אחרי 30 דק׳']].forEach(([v,n])=>{const b=h('button','pchip'+(c.thr===v?' on':''),n);b.onclick=()=>{H.setCfg('thr',v);re&&re();};th.appendChild(b);});s1.appendChild(th);}
   if(part==='set')return s1;
   /* today's log */
   const BI={water:'💧',toilet:'🚽',move:'🤸',eyes:'👀'};
@@ -262,7 +250,7 @@ H.panel=(box,sec,re,part)=>{const c=cfg(),r=day();if(part!=='set'){pzPanel(box,s
   const ds=DOMS.filter(d=>(r.dom[d.id]|0)>=30||r.act[d.id]);/* #621 not while he plays, nor once today has any minutes */
   if(!ds.length&&!(window.DAYLOG&&window.DAYLOG.playing())&&!Object.values(r.dom).some(v=>v>0))s2.appendChild(h('div','pnote','עוד לא שיחק היום'));
   ds.forEach(d=>{const row=h('div','prow',`<span class="pn">${d.e} ${d.p}</span><span class="pc">${Math.round((r.dom[d.id]|0)/60)} דק׳ · ${r.act[d.id]|0} פעילויות</span>`);
-    if(H.resting(d.id)){row.appendChild(h('span','hrs','🌙 נח עד מחר'));const b=h('button','pchip','לאפשר שוב היום');b.onclick=()=>{H.allow(d.id);re&&re();};row.appendChild(b);}s2.appendChild(row);});
+    s2.appendChild(row);});
   return s1;};
 
 /* family sync: merge two saves' health maps (per day: max per field, union of lists) */
@@ -270,7 +258,7 @@ H.merge=(dst,src)=>{if(!src||typeof src!=='object')return dst;dst=dst||{};
   for(const [d,v] of Object.entries(src)){if(!v||typeof v!=='object')continue;const c=dst[d]=dst[d]||{};
     for(const k of ['on','ba'])c[k]=Math.max(+c[k]||0,+v[k]||0);
     for(const k of ['dom','act','one','ov']){c[k]=c[k]||{};for(const [x,n] of Object.entries(v[k]||{}))c[k][x]=Math.max(+c[k][x]||0,+n||0);}
-    for(const k of ['lt','rest']){c[k]=c[k]||{};for(const [x,n] of Object.entries(v[k]||{}))if(!c[k][x])c[k][x]=n;}
+    for(const k of ['lt','rest','sug']){c[k]=c[k]||{};for(const [x,n] of Object.entries(v[k]||{}))if(!c[k][x])c[k][x]=n;}
     c.meals=c.meals||{};for(const [x,m] of Object.entries(v.meals||{})){if(!m)continue;const e=c.meals[x]||{};const ms=Math.min(+e.s||Infinity,+m.s||Infinity);c.meals[x]={s:isFinite(ms)?ms:0,e:Math.max(+e.e||0,+m.e||0)};if(!c.meals[x].e)delete c.meals[x].e;if(e.p||m.p)c.meals[x].p=1;}
     const seen=new Map();for(const b of [...(c.breaks||[]),...(v.breaks||[])]){if(!b||!b.k)continue;const key=b.k+b.t;const e=seen.get(key);if(e){if(b.ok)e.ok=1;}else seen.set(key,Object.assign({},b));}
     c.breaks=[...seen.values()].sort((a,b)=>a.t<b.t?-1:1);}
