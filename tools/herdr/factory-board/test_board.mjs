@@ -579,6 +579,22 @@ t('1772/1782: glance is PRs open/merged today and freeze + credit (spent, left);
   assert.equal(bad, 'Freeze ON | Credit lane off, spent 0.00 USD, left unknown')
   assert.equal(L({ ...b, frozen: true }).glance[1][0].tone, 'need')
 })
+t('1782: freeze ON + credit lane off + idle agents together: glance says so, agents wait, nothing is invented', () => {
+  const b = { ...full, running: [], lanes: { issues: [] }, prs: [], owner_q: 0, owner_qs: [], alarms: [], plan: { allowed: 3, busy: 0, stop: false, reason: '', projected: null }, frozen: true, credit: { lane: 'off', why: '', reviews: 0, spent: 0, grants: [] } }
+  const idle = [{ pane_name: 'desk-1', status: 'idle' }, { pane_name: 'desk-2', status: 'idle' }]
+  const l = L(b, idle)
+  assert.equal(glanceText(l)[1], 'Freeze ON | Credit lane off, spent 0.00 USD, left unknown')
+  assert.equal(l.glance[1][0].tone, 'need', 'freeze ON is amber')
+  assert.equal(l.glance[1][1].tone, 'plain', 'credit lane off is not an alarm')
+  assert.ok(!/unknown/i.test(l.glance[1][0].text), 'freeze is on, not unknown')
+  assert.equal(l.lanes.text, 'Lanes: 0 working of 3 allowed')
+  const a = fold(l, 'agents')
+  assert.equal(a.summary.map(x => x.text).join(''), '0 running, 2 in all')
+  const rows = a.body.filter(r => r.kind === 'agent')
+  assert.equal(rows.length, 2)
+  assert.ok(rows.every(r => r.pill.text === 'waiting'), 'idle agents show waiting')
+  assert.equal(l.headline.text, 'Nothing needs you')
+})
 t('1782: each fact shows once on the first screen (lanes, week, open questions, alarm, PR/agent counts) and an empty Needs you is hidden', () => {
   const l = L({ ...full, plan: { allowed: 3, busy: 2, stop: false, reason: '', projected: null } })
   const first = flat([l.headline, l.health, l.lanes, l.glance, l.projects])
