@@ -1,0 +1,8 @@
+{
+  "stale_min": 15,
+  "topics": [
+    {"id": "game", "title": "Game", "source": "project:game"},
+    {"id": "factory", "title": "Factory", "source": "project:infra"},
+    {"id": "console", "title": "Console", "source": "push"}
+  ]
+}
