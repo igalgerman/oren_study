@@ -1,0 +1,90 @@
+/* #1614 Family devices. A parent connects each device once on /pair with the family code (secret FAMILY_CODE); the device then carries a
+   signed cookie __Host-fam=v1.<device>.<HMAC(FAMILY_SIGN, v1.<device>)> (HttpOnly: page script never sees it), sent with every family save.
+   The family save lives in its own table famsave (it follows saves until the switch is on). meta fam_enforce: '1' = only connected devices read or write the
+   family save, the play log and the sync reports; otherwise every device works as before and the save is also written to saves (the way back).
+   Tables famsave(id,data,updated), famdev(dev,label,paired,seen), famtry(k,at) (pairing tries, for the hourly limit); meta fam_enforce, fam_enforce_at,
+   fam_anon (last family write from a device that is not connected), fam_copy (size of the last copy from saves). */
+const FAM_AGE=34560000;let famReady=false;
+async function famInit(env){if(famReady||!env.DB||!env.DB.exec)return;await dbInit(env);
+ await env.DB.exec("CREATE TABLE IF NOT EXISTS famsave(id TEXT PRIMARY KEY,data TEXT,updated INTEGER);CREATE TABLE IF NOT EXISTS famdev(dev TEXT PRIMARY KEY,label TEXT,paired INTEGER,seen INTEGER);CREATE TABLE IF NOT EXISTS famtry(k TEXT,at INTEGER);");famReady=true;}
+const famHex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+async function famSig(env,dev){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(String(env.FAMILY_SIGN)),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ return famHex(await crypto.subtle.sign('HMAC',k,new TextEncoder().encode('v1.'+dev)));}
+async function famCookie(env,dev){return '__Host-fam=v1.'+dev+'.'+(await famSig(env,dev))+'; Max-Age='+FAM_AGE+'; Path=/; Secure; HttpOnly; SameSite=Strict';}
+/* -> the device id of a connected device (valid signature and still in famdev), else null */
+async function famDev(req,env){if(!env.FAMILY_SIGN||!env.DB)return null;
+ const m=/(?:^|;\s*)__Host-fam=v1\.([a-f0-9]{32})\.([a-f0-9]{64})(?:;|$)/.exec(req.headers.get('cookie')||'');if(!m)return null;
+ if((await sha(await famSig(env,m[1])))!==(await sha(m[2])))return null;
+ try{await famInit(env);const r=await env.DB.prepare('SELECT seen FROM famdev WHERE dev=?').bind(m[1]).first();if(!r)return null;
+  const now=Date.now();if(now-(+r.seen||0)>36e5)await env.DB.prepare('UPDATE famdev SET seen=? WHERE dev=?').bind(now,m[1]).run();return m[1];}catch(e){return null;}}
+/* a database error counts as enforced: nothing is served to a device that is not connected when the switch cannot be read */
+async function famEnforced(env){if(!env.DB)return false;try{await dbInit(env);const r=await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind('fam_enforce').first();return !!r&&r.v==='1';}catch(e){return true;}}
+async function famEver(env){try{const r=await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind('fam_enforce_at').first();return !!(r&&r.v);}catch(e){return true;}}
+async function famOk(req,env){return !(await famEnforced(env))||!!(await famDev(req,env));}
+/* The family save. Until the switch was first turned on (meta fam_enforce_at, written by the owner's script): saves stays the family save
+   (old deployments still write there) and famsave follows it (a differing famsave is replaced; the history trigger keeps the replaced
+   version). From then on famsave is the family save, also when the switch is turned off again. Switch off: writes go to saves, then famsave;
+   switch on: famsave only. */
+async function famRead(env,enf){if(!env.DB)return kvGet(env,MCP_FAM);await famInit(env);
+ const r=await env.DB.prepare('SELECT data FROM famsave WHERE id=?').bind(MCP_FAM).first(),cur=r?r.data:null;
+ if(cur!=null&&(enf||await famEver(env)))return cur;
+ const old=await kvGet(env,MCP_FAM);if(old==null)return cur;
+ if(old!==cur){await env.DB.prepare('INSERT INTO famsave(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated').bind(MCP_FAM,old,Date.now()).run();
+  try{await dbPut(env,'fam_copy','ok '+old.length);}catch(e){}}
+ return old;}
+async function famWrite(env,t,enf){if(!env.DB)return kvPut(env,MCP_FAM,t);await famInit(env);if(!enf)await dbPut(env,MCP_FAM,t);
+ await env.DB.prepare('INSERT INTO famsave(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated').bind(MCP_FAM,t,Date.now()).run();}
+/* #1681 an old page (no per-field stamps ft) never replaces a copy that has them: its change stays on its device and is merged after it reloads */
+function famStale(o,cur){if(o.ft&&typeof o.ft==='object')return false;let c=null;try{c=JSON.parse(cur);}catch(e){}return !!(c&&c.ft&&typeof c.ft==='object');}
+const famOld=()=>J({error:'old build',why:'upload without field stamps over a copy with them'},409);
+function famBody(t){if(t.length>300000)return J({error:'too big'},413);try{const o=JSON.parse(t);if(!o||typeof o!=='object'||o.v!==4)throw 0;return o;}catch(e){return J({error:'bad json'},400);}}
+/* /api/save/<id>: the family save (MCP_FAM) by the rules above; any other id is a test save of the live checks and the tour (marked smoke),
+   or an old per-device save that a device reads once to merge it */
+async function api(req,env,id,u){if(!/^[a-f0-9]{32}$/.test(id))return J({error:'bad id'},400);
+ const enf=await famEnforced(env),dev=await famDev(req,env);
+ if(id===MCP_FAM){if(enf&&!dev)return J({error:'device'},401);
+  const hd=Object.assign({},JH);if(env.FAMILY_SIGN&&env.DB)hd['x-fam-dev']=dev?'1':'0';if(dev)hd['set-cookie']=await famCookie(env,dev);
+  if(req.method==='GET'){const v=await famRead(env,enf);const sf=await sfGet(env,MCP_FAM);if(sf)hd['x-sync-fail']=String(sf);return new Response(v||'{}',{status:v?200:404,headers:hd});}
+  if(req.method==='PUT'){if(req.headers.get('origin')!==u.origin)return J({error:'origin'},403);
+   const t=await req.text(),o=famBody(t);if(o instanceof Response)return o;
+   try{if(famStale(o,await famRead(env,enf)))return famOld();await famWrite(env,t,enf);}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}/* e.g. the daily write limit: the game shows the real reason (#129) */
+   if(!dev&&env.DB)try{await dbPut(env,'fam_anon',Date.now());}catch(e){}
+   return new Response('{"ok":true}',{headers:hd});}
+  if(req.method==='DELETE')return J({error:'only smoke saves'},403);
+  return J({error:'method'},405);}
+ if(req.method==='GET'){const v=await kvGet(env,id);let o=null;try{o=JSON.parse(v);}catch(e){}
+  if(v!=null&&enf&&!dev&&!(o&&o.smoke))return J({error:'device'},401);return new Response(v||'{}',{status:v!=null?200:404,headers:JH});}
+ if(req.method==='PUT'){const t=await req.text(),o=famBody(t);if(o instanceof Response)return o;if(!o.smoke)return J({error:'only smoke saves'},403);
+  try{if(famStale(o,await kvGet(env,id)))return famOld();await kvPut(env,id,t);}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}return new Response('{"ok":true}',{headers:JH});}
+ if(req.method==='DELETE'){/* live smoke check (#150) cleans up its test save; only a save marked smoke can be removed */
+  let o=null;try{o=JSON.parse(await kvGet(env,id));}catch(e){}if(!o||!o.smoke)return J({error:'only smoke saves'},403);
+  if(env.DB){await dbInit(env);await env.DB.prepare('DELETE FROM saves WHERE id=?').bind(id).run();}if(env.SAVES.delete)await env.SAVES.delete(id);
+  return J({ok:true});}
+ return J({error:'method'},405);}
+/* POST /api/pair {code,label}: the right family code connects this browser (new device row + cookie). At most 10 wrong codes an hour per
+   caller and 100 an hour in all; the limit only stops new connections, never a connected device. */
+async function famPair(req,env,u){if(req.method!=='POST')return J({error:'method'},405);
+ if(req.headers.get('origin')!==u.origin)return J({error:'origin'},403);
+ if(!env.DB||!env.FAMILY_CODE||!env.FAMILY_SIGN)return J({error:'not ready'},503);
+ let o=null;try{o=await req.json();}catch(e){}
+ const code=String(o&&o.code||'').replace(/\D/g,''),label=String(o&&o.label||'').replace(/[\u0000-\u001f<>&"']/g,'').trim().slice(0,24)||'device';
+ await famInit(env);const now=Date.now(),who=(await sha('pair|'+(req.headers.get('cf-connecting-ip')||''))).slice(0,16);
+ const tries=async k=>{const r=await env.DB.prepare('SELECT count(*) AS n FROM famtry WHERE at>?'+(k?' AND k=?':'')).bind(...(k?[now-36e5,k]:[now-36e5])).first();return r?+r.n||0:0;};
+ if((await tries(who))>=10||(await tries(''))>=100)return J({error:'later'},429);
+ if(!code||(await sha(code))!==(await sha(String(env.FAMILY_CODE).replace(/\D/g,'')))){
+  await env.DB.prepare('INSERT INTO famtry(k,at) VALUES(?,?)').bind(who,now).run();await env.DB.prepare('DELETE FROM famtry WHERE at<?').bind(now-36e5).run();
+  return J({error:'code'},403);}
+ const dev=famHex(crypto.getRandomValues(new Uint8Array(16)));
+ await env.DB.prepare('INSERT INTO famdev(dev,label,paired,seen) VALUES(?,?,?,?)').bind(dev,label,now,now).run();
+ return new Response('{"ok":true}',{headers:Object.assign({'set-cookie':await famCookie(env,dev)},JH)});}
+/* GET /pair: the parent's page (once per device). Parent-facing Hebrew, no kid screen links here. */
+const PAIR=`<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>חיבור מכשיר</title>
+<style>body{font-family:system-ui,Arial;margin:0;padding:16px;background:#f6f2e8;color:#222}main{max-width:420px;margin:auto}h1{font-size:22px}label{display:block;margin:14px 0 4px;font-size:17px}input,select{width:100%;box-sizing:border-box;font-size:20px;padding:10px;border:1px solid #bbb;border-radius:10px;background:#fff}input{letter-spacing:3px;direction:ltr;text-align:center}button{margin-top:18px;width:100%;font-size:20px;border:0;border-radius:12px;background:#3a8fc4;color:#fff;padding:12px;cursor:pointer}#m{min-height:24px;font-size:17px}</style>
+<main><h1>חיבור המכשיר למשחק</h1><p>פעם אחת בכל מכשיר: מקלידים את קוד המשפחה ובוחרים שם למכשיר.</p>
+<form id="f"><label for="c">קוד המשפחה</label><input id="c" inputmode="numeric" autocomplete="off" required>
+<label for="n">שם המכשיר</label><select id="n"><option>טאבלט</option><option>מחשב</option><option>טלפון</option><option>מכשיר אחר</option></select>
+<button>חיבור</button></form><p id="m" role="status"></p></main>
+<script>document.getElementById('f').onsubmit=async e=>{e.preventDefault();const m=document.getElementById('m');m.textContent='מתחבר...';let r=null;
+try{r=await fetch('/api/pair',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:document.getElementById('c').value,label:document.getElementById('n').value})});}catch(x){}
+if(r&&r.ok){m.textContent='המכשיר מחובר. המשחק נפתח...';setTimeout(()=>{location.href='/';},1200);}
+else m.textContent=!r?'אין חיבור לאינטרנט. נסו שוב.':r.status===403?'הקוד לא נכון.':r.status===429?'יותר מדי ניסיונות. נסו שוב בעוד שעה.':'החיבור עוד לא זמין.';};</script></html>`;
