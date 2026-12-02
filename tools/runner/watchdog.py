@@ -925,7 +925,7 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("health_tick", health_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick)):
             step(name, fn)
 
@@ -1548,6 +1548,17 @@ def cutover_watch_tick():
     if time.time() - _cwatch["last"] < 3600: return
     _cwatch["last"] = time.time()
     import cutover_watch; importlib.reload(cutover_watch); cutover_watch.tick(tell, log)
+
+_cw = {"last": 0.0}
+def credit_watch_tick():
+    """#1773: every 10 min, the credit review lane (#1460): two unread live reviews in a row, or no live review for 24 h while PRs were reviewed -> ONE owner alarm each. No model call."""
+    if time.time() - _cw["last"] < 600: return
+    _cw["last"] = time.time()
+    import credit_watch, ghcache, owner_push, calendar; importlib.reload(credit_watch)
+    def reviewed(since):
+        closed = (ghcache.load() or {}).get("closed") or []
+        return sum(1 for i in closed if (i.get("closedAt") or "")[:19] >= time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(since)))
+    credit_watch.tick(time.time(), owner_push.send, R.CFG, runs=R.RUNS, reviewed=reviewed, log=log)
 
 def trends_tick():
     """#155: hourly patterns over 24 h (repeated BLOCKED reasons, finish/fix rates); reloaded so merged fixes apply."""
