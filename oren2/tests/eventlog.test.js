@@ -124,15 +124,17 @@ function fakeD1() {
   const srv = http.createServer(async (q, r) => { let b = []; q.on('data', c => b.push(c)); q.on('end', async () => {
     if (q.url === '/api/log' && q.method === 'POST') { posts++; if (FAIL) { r.writeHead(503); return r.end('{}'); }
       let j = null; try { j = JSON.parse(Buffer.concat(b).toString()); } catch (e) {}
-      if (j && j.sid && j.sid !== MODE.skip) { WIRE.push({ sid: j.sid, ev: (j.ev || []).length, sh: (j.sh || []).length, dup: j.dup || 0, len: Buffer.concat(b).length });
+      if (j && j.sid && j.sid !== MODE.skip) { WIRE.push({ sid: j.sid, ver: j.ver, ev: (j.ev || []).length, sh: (j.sh || []).length, dup: j.dup || 0, len: Buffer.concat(b).length });
         if (MODE.fail > 0) { MODE.fail--; r.writeHead(503); return r.end('{}'); }
         if (MODE.hang > 0) { MODE.hang--; return; }
         if (MODE.shfail > 0 && j.sh && j.sh.length) { MODE.shfail--; r.writeHead(503); return r.end('{}'); }
         if (MODE.slow) await sleep(MODE.slow);
         SEEN[j.sid] = (SEEN[j.sid] || 0) + 1; } }
     const body = b.length ? Buffer.concat(b) : undefined;
-    const x = await m.default.fetch(new Request('http://localhost' + q.url, { method: q.method, headers: q.headers, body: q.method === 'GET' || q.method === 'HEAD' ? undefined : body }), env);
-    const hd = {}; x.headers.forEach((v, k) => { hd[k] = v; }); r.writeHead(x.status, hd); r.end(Buffer.from(await x.arrayBuffer())); }); }).listen(0);
+    let x = await m.default.fetch(new Request('http://localhost' + q.url, { method: q.method, headers: q.headers, body: q.method === 'GET' || q.method === 'HEAD' ? undefined : body }), env);
+    const hd = {}; x.headers.forEach((v, k) => { hd[k] = v; }); let ab = Buffer.from(await x.arrayBuffer());
+    if (MODE.build && q.method === 'GET' && (q.url === '/' || q.url.startsWith('/?'))) { ab = Buffer.from(ab.toString('utf8').replace('@@BUILD@@', MODE.build)); hd['content-length'] = String(ab.length); delete hd['content-encoding']; }   // #1681 a deploy build id on the served page
+    r.writeHead(x.status, hd); r.end(ab); }); }).listen(0);
   const BASE = 'http://localhost:' + srv.address().port;
   const summary = async (raw) => (await fetch(BASE + '/api/log/summary?days=1&all=1' + (raw ? '&raw=' + raw : ''), H)).json();
   const b = await chromium.launch();
@@ -357,6 +359,19 @@ function fakeD1() {
   { const r = await p.evaluate(() => { const O = window.OREN; O.track('tap', { s: 'x', tg: '#bot' }); const B = O.evBuf(); return { n: B.length, all: B.every(e => e.bot === 1), ss: B.some(e => e.k === 'ss') }; });
     ok('#1604 every buffered event of an automated page carries bot:1 (session start or not)', r.n >= 1 && r.all, JSON.stringify(r));
   }
+  // #1681 a page open across a deploy notices the new build and reloads at home (never during a mission); every log batch carries its build id
+  { MODE.build = 'aaaaaaa'; const c6 = await b.newContext(L.VIEWPORT); await c6.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.__logGap = 0; });
+    const p6 = await c6.newPage(); await p6.goto(BASE + '/'); await p6.waitForFunction(() => window.OREN && window.OREN.family && window.__BUILD === 'aaaaaaa' && window.__buildCheck, null, { timeout: 20000 }); await L.noCoach(p6);
+    await p6.evaluate(() => { window.__marker1681 = 1; const O = window.__oren4; O.save.story.intro = 1; O.save.frt = 77; window.OREN.persist(); O.playLevel(O.ALLLV[0]); }); await sleep(500);
+    const sid6 = await p6.evaluate(() => window.OREN.evlog().sid);
+    await p6.evaluate(() => window.OREN.track('tap', { s: 'x', tg: '#b1681' })); await p6.evaluate(() => window.OREN.flush && window.OREN.flush('sync')); await sleep(300);
+    MODE.build = 'bbbbbbb'; await p6.evaluate(() => window.__buildCheck()); await sleep(1500);
+    ok('#1681 the new build is seen, but a running mission is never interrupted', await p6.evaluate(() => window.__marker1681 === 1 && window.__BUILD === 'aaaaaaa' && !document.getElementById('sPlay').hidden));
+    const nav = p6.waitForFunction(() => window.__BUILD === 'bbbbbbb' && window.OREN && window.OREN.family, null, { timeout: 20000 });
+    await p6.evaluate(() => { window.__oren4.showMap(); }); await nav;
+    const rl = await p6.evaluate(() => ({ m: window.__marker1681, g: window.OREN.save.frt, b: window.__BUILD })); ok('#1681 back at home the page reloads onto the new build, and the progress is still there', rl.m === undefined && rl.g === 77 && rl.b === 'bbbbbbb', JSON.stringify(rl));
+    const seen = WIRE.filter(w => w.sid === sid6); ok('#1681 every log batch of the old page carries its build id', seen.length > 0 && seen.every(w => w.ver === 'aaaaaaa'), JSON.stringify(seen));
+    await c6.close(); MODE.build = ''; }
   // #1604 the test setup stubs the production log address: a page on an artifact host that posts there lands on the stub (never the network), and the suite would fail at exit
   { const c9 = await b.newContext(L.VIEWPORT); await c9.addInitScript(() => { window.__fast = true; window.TAL_noHome = true; window.__ssWait = 100; }); await c9.route('https://claude.ai/**', async r => { const x = await fetch(BASE + '/'); await r.fulfill({ status: 200, contentType: 'text/html', body: await x.text() }); });
     const p9 = await c9.newPage(); L.prodLogClear(); await p9.goto('https://claude.ai/guard1604');
