@@ -9,9 +9,30 @@ WIN = re.compile(r"^(issue-(\d+)(-fix|-resolve\d+)?|review-(\d+)(-2)?)$")
 
 def is_frozen(runs): return (Path(runs) / "frozen").exists()
 
+SPANS = "freeze_spans.json"
+
+def _spans(runs):
+    try: return [(float(a), float(b)) for a, b in json.loads((Path(runs) / SPANS).read_text(encoding="utf-8"))]
+    except Exception: return []
+
 def unfreeze(runs):
+    """Removes the flag. #1288: the frozen span (flag time .. now) is kept (last 50) so timers can leave frozen time out (frozen_seconds)."""
     p = Path(runs) / "frozen"
-    if p.exists(): p.unlink()
+    if p.exists():
+        try:
+            sp = _spans(runs) + [(p.stat().st_mtime, time.time())]
+            (Path(runs) / SPANS).write_text(json.dumps(sp[-50:]), encoding="utf-8")
+        except OSError: pass
+        p.unlink()
+
+def frozen_seconds(runs, t0, t1):
+    """#1288: seconds of [t0, t1] the runner was frozen (finished spans + the current freeze, if any). A timer that waits for work
+    must not count them: move its start forward by this."""
+    sp, p = _spans(runs), Path(runs) / "frozen"
+    if p.exists():
+        try: sp.append((p.stat().st_mtime, max(t1, p.stat().st_mtime)))
+        except OSError: pass
+    return sum(max(0.0, min(b, t1) - max(a, t0)) for a, b in sp)
 
 SAMPLE_EVERY_S = 600
 

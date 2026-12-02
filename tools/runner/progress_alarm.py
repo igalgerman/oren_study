@@ -72,23 +72,33 @@ def cause(s):
     if s.get("main_red"): return "ci"
     if (s.get("lock_min") or 0) > 20: return "lock"
     if s.get("budget_pct") is not None and s["budget_pct"] < 20: return "github"
+    if s.get("tester_wait"): return "tester"     # #1396: a run waits for its tester (the preview is being played): named, not 'all lanes active'
     if s.get("all_busy"): return "lanes"
     return "unknown"
 
 CAUSES = {"watchdog": "המשגיח לא פועל", "quota": "מגבלת שימוש (עצירה)", "frozen": "המערכת מוקפאת",
           "control": "המתאם או המפקח תקועים", "ci": "הבדיקות על main אדומות", "lock": "נעילת המיזוג תפוסה",
           "github": "מכסת GitHub נמוכה", "lanes": "כל הנתיבים פעילים בלי שינוי", "unknown": "לא ידוע",
-          "hold": "המנהל מחזיק 0 נתיבים בכוונה"}
+          "hold": "המנהל מחזיק 0 נתיבים בכוונה", "tester": "ממתין לבודק"}
 
 def hold_text(h):
     """#1491: the known reason in plain words: the real rule name and when it is expected to end ('' resume = no known time)."""
     h = h or {}
     return f"{CAUSES['hold']} ({h.get('rule') or 'governor'})" + (f", חזרה צפויה עד {h['resume']}" if h.get("resume") else ", ממשיך כשהתקציב מאפשר")
 
-def message(kind, min_, ready, busy, why, hold=None):
+def waiting_testers(runs=None):
+    """#1396: the issue numbers whose run waits for its tester now: `.runs/<n>/tester_wait` holds a live pid (remote.waiting_core)."""
+    import remote
+    runs = Path(runs or RUNS)
+    try: nums = sorted(int(d.name) for d in runs.iterdir() if d.is_dir() and d.name.isdigit())
+    except OSError: return []
+    return [n for n in nums if remote.waiting_core(n, runs, "tester_wait")]
+
+def message(kind, min_, ready, busy, why, hold=None, tester=None):
     if kind == "recovered": return "חזר לעבוד"
     if why == "hold": return f"{'תזכורת: ' if kind == 'remind' else ''}אין התקדמות {int(min_)} דקות: {ready} משימות מוכנות, {busy} פעילות. סיבה: {hold_text(hold)}."
     pre = "תזכורת: " if kind == "remind" else ""
+    if why == "tester": return f"{pre}אין התקדמות {int(min_)} דקות: {ready} משימות מוכנות, {busy} פעילות. סיבה: {CAUSES['tester']}: " + ", ".join(f"#{n}" for n in tester or []) + "."
     return f"{pre}אין התקדמות {int(min_)} דקות: {ready} משימות מוכנות, {busy} פעילות. בדוק את המחשב. סיבה: {CAUSES[why]}."
 
 def line(st):
@@ -129,7 +139,7 @@ def tick(now, cache, events, ready, busy, signals, send_owner, send_hc, log=prin
     if act != "no":
         sig = signals() if act != "recovered" else {}
         why = cause(sig) if act != "recovered" else ""
-        msg = message(act, MIN, ready, busy, why, sig.get("gov_hold"))
+        msg = message(act, MIN, ready, busy, why, sig.get("gov_hold"), sig.get("tester_wait"))
         log(f"progress alarm {act}: {msg}")
         if act != "recovered": st["log"] = [x for x in st.get("log", []) if now - x < 7 * 86400] + [now]
         for f in (send_owner, send_hc):

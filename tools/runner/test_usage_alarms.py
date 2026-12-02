@@ -74,6 +74,29 @@ assert len(tk(T0 + 3 * H + 5)) == 1
 tk(T0 + 3 * H + 10); assert U.line() == "", U.line()
 print("usage_alarms ok")
 
+# #1288: frozen time never counts for the STOPPED and IDLE clocks, and nothing is sent while frozen
+def tkz(now, live, frozen=False, span=None, h=None):
+    fs = lambda a, b: (b - a) if frozen else (max(0, min(b, span[1]) - max(a, span[0])) if span else 0)
+    return U.tick(tell=snd, send=snd, now=now, hist=hist(0.5, now), live=live, frozen=frozen, frozen_s=fs)
+(R / "governor.json").write_text(json.dumps(gv(week_pct=53.0)), encoding="utf-8")
+(R / U.STATE).unlink(missing_ok=True); sent_msgs[:] = []
+T1 = T0 + 100 * H
+for live, rule in (((3, 0, 4), "STOPPED"), ((3, 2, 4), "IDLE")):
+    (R / U.STATE).unlink(missing_ok=True); sent_msgs[:] = []
+    tkz(T1, live); tkz(T1 + 5 * 60, live)                                  # 5 min of 'nothing runs' / 'lanes idle'
+    for m in range(10, 5 * 60, 5): tkz(T1 + m * 60, live, frozen=True)     # frozen 5 h, the tick still called: no alarm
+    assert not [x for x in sent_msgs if rule in x], (rule, sent_msgs)
+    tkz(T1 + 5 * 3600 + 60, live)                                          # first tick after unfreeze: the clock restarts (only ~6 min counted)
+    assert not [x for x in sent_msgs if rule in x], (rule, "alarm right after unfreeze", sent_msgs)
+    tkz(T1 + 5 * 3600 + 30 * 60, live)                                     # still nothing runs 30 min later: a real alarm
+    assert [x for x in sent_msgs if rule in x], (rule, "a real stop still alarms", sent_msgs)
+    # the watchdog skipped the ticks (frozen, no tick at all): the span given to the next tick is left out as well
+    (R / U.STATE).unlink(missing_ok=True); sent_msgs[:] = []
+    tkz(T1, live); tkz(T1 + 5 * 60, live)
+    tkz(T1 + 5 * 3600, live, span=(T1 + 10 * 60, T1 + 5 * 3600 - 60))
+    assert not [x for x in sent_msgs if rule in x], (rule, "skipped ticks", sent_msgs)
+print("ok #1288 usage alarms leave frozen time out")
+
 # #1116 (as changed by #1654/#1384): OVERUSE uses the governor's week_projected only together with its slope name; a number without one (an older file, a 6 h fit) and the prior burn raise nothing
 f, _ = ev(gv(week_pct=7.0, b0=0.5, week_projected=40.0, burn_b=0.0), busy=4); assert "OVERUSE" not in names(f), f   # 4 busy lanes, measured burn: no false alarm
 f, _ = ev(gv(week_projected=212.0, b0=1.22, burn_b=0.0, week_slope="24 h slope"), busy=4); t = dict((r, t) for r, t, _ in f)["OVERUSE"]

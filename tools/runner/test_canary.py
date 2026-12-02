@@ -72,7 +72,8 @@ class GH:
         if cmd[:3] == ["gh", "issue", "view"]:
             return 0, json.dumps({**self.issue, "comments": []})
         if cmd[:3] == ["gh", "pr", "list"]:
-            if "--head" in cmd and self.pr: return 0, json.dumps([{"number": 77, "headRefName": "lane/401", "state": self.pr, "createdAt": self.pr_at}])
+            if "--head" in cmd and self.pr and (cmd[cmd.index("--state") + 1] == "all" or self.pr == cmd[cmd.index("--state") + 1].upper()):
+                return 0, json.dumps([{"number": 77, "headRefName": "lane/401", "state": self.pr, "createdAt": self.pr_at}])
             return 0, "[]"
         if cmd[:3] == ["gh", "pr", "view"]:
             return 0, json.dumps({"comments": [{"body": self.verdict}] if self.verdict else []})
@@ -81,9 +82,11 @@ class GH:
     def writes(self, *head): return [c for c in self.calls if c[:len(head)] == list(head)]
 
 said = []
-def tick(gh, st, now, changed=0, side=None, stopped=False):
+def tick(gh, st, now, changed=0, side=None, stopped=False, frozen=False, span=None):
+    """frozen: the runner is frozen now (the whole time since the last tick counts); span=(a, b): it was frozen from a to b (unfrozen since)."""
+    fs = lambda a, b: (b - a) if frozen else (max(0, min(b, span[1]) - max(a, span[0])) if span else 0)
     return C.tick(run=gh, say=said.append, log=lambda m: None, now=now, st=st, changed=lambda: changed,
-                  side=side or (lambda st, now: []), stopped=lambda: stopped)
+                  side=side or (lambda st, now: []), stopped=lambda: stopped, frozen=lambda: frozen, frozen_s=fs)
 
 # a green canary: issue opened -> started -> PR -> review -> merge -> closed; panel 'flow ok HH:MM'
 gh, st = GH(), {}
@@ -224,6 +227,54 @@ tick(gh, st, T0 + 38 * M)
 assert said == [], said
 tick(gh, st, T0 + 41 * M)
 assert len(said) == 1 and "'start'" in said[0], "10 min after the stop ended it is late again"
+
+# #1288: a frozen runner = the canary posts no run and raises no alarm; its timers do not count frozen time
+gh, st, said[:] = GH(), {}, []
+tick(gh, st, T0)                                     # run opened
+gh.issue["labels"] = [{"name": "in-progress"}]; tick(gh, st, T0 + 2 * M)
+for m in range(3, 8 * 60, 3):                        # frozen for 8 h, the watchdog still ticking (frozen=True)
+    tick(gh, st, T0 + m * M, frozen=True)
+assert said == [] and not gh.writes("gh", "issue", "edit")[1:] and len(gh.writes("gh", "issue", "create")) == 1, "frozen: no alarm, no P0, no new run"
+assert not [c for c in gh.writes("gh", "issue", "create") if "P0" in c[c.index("--label") + 1]]
+tick(gh, st, T0 + 8 * 60 * M + M)                    # unfrozen: the 'pr' deadline (30 min from start) restarts here, no alarm
+assert said == [], said
+tick(gh, st, T0 + 8 * 60 * M + 20 * M)
+assert said == [], "the 30 min 'pr' clock restarted at unfreeze"
+tick(gh, st, T0 + 8 * 60 * M + 35 * M)
+assert len(said) == 1 and "'pr'" in said[0], said   # a real late step still alarms after the freeze
+
+# #1288: no run is posted while frozen, even when one is due
+gh, st, said[:] = GH(), {}, []
+tick(gh, st, T0, frozen=True)
+assert not gh.writes("gh", "issue", "create") and st.get("run") is None, "frozen: no canary opens"
+tick(gh, st, T0 + M)
+assert gh.writes("gh", "issue", "create") and st["run"]["n"] == 401
+
+# #1288: the watchdog skips canary_tick while frozen (no ticks at all): the gap is not counted either ('stuck at start for 3 h')
+gh, st, said[:] = GH(), {}, []
+tick(gh, st, T0)
+tick(gh, st, T0 + M)
+tick(gh, st, T0 + 5 * 3600, span=(T0 + M, T0 + 5 * 3600 - M))   # frozen ~5 h with no tick, then the first one after unfreeze
+assert said == [] and st["run"] is not None and not gh.writes("gh", "issue", "close"), "not given up, no alarm"
+assert not [c for c in gh.writes("gh", "issue", "create") if "P0" in c[c.index("--label") + 1]]
+tick(gh, st, T0 + 5 * 3600 + 11 * M)
+assert len(said) == 1 and "'start'" in said[0], "the clocks run again after the gap"
+# a canary left open when the freeze began: started 08:27, frozen, unfrozen 3 h+ later: the 3 h give-up restarts too
+gh, st, said[:] = GH(), {}, []
+tick(gh, st, T0); gh.issue["labels"] = [{"name": "in-progress"}]; gh.pr = "OPEN"; tick(gh, st, T0 + M)
+tick(gh, st, T0 + 4 * 3600, span=(T0 + 2 * M, T0 + 4 * 3600 - M))
+tick(gh, st, T0 + 4 * 3600 + 2 * M)
+assert not gh.writes("gh", "pr", "close") and st["run"] is not None and said == [], (said, st.get("run"))
+
+# #1296/#1304: a PR of the previous run that is still open when the next run would open: the run waits (queued), no false 'pr' alarm
+gh, st, said[:] = GH(), {}, []
+gh.issue = {"number": 401, "state": "OPEN", "labels": []}
+gh.pr, gh.pr_at = "OPEN", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(T0 - M))
+tick(gh, st, T0)
+assert not gh.writes("gh", "issue", "reopen") and not gh.writes("gh", "issue", "edit") and st.get("run") is None and st.get("queued"), "open PR in flight: queued"
+gh.pr = "MERGED"
+tick(gh, st, T0 + 3 * M)
+assert gh.writes("gh", "issue", "edit") and st["run"]["n"] == 401 and not st.get("queued"), "opens when the PR is gone"
 
 # leftover canary issues (state lost, watchdog restart) are closed before a new canary opens
 gh, st, said[:] = GH(), {}, []

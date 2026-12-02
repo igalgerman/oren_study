@@ -57,4 +57,9 @@ assert U.tick(sent.append, now=NOW + H) is None and len(sent) == 1       # once 
 assert U.tick(sent.append, now=NOW + 25 * H) and len(sent) == 2
 assert (runs / "governor.json").read_text() == before and {p.name for p in runs.iterdir()} >= {"usage_report.txt", "usage_report.json"}
 (runs / "usage_hist.jsonl").write_text("garbage\n{bad"); (runs / "usage_report.json").unlink(); U.tick(sent.append, now=NOW + 60 * H)   # no raise
+# #1336: the rule "no usage deep dives, only the daily report line" is written in FLOW.md and the role files
+_root = Path(__file__).resolve().parents[2]
+for _f in ("FLOW.md", "ORCHESTRATOR.md", "docs/roles/EXECUTOR.md"):
+    _t = (_root / _f).read_text(encoding="utf-8")
+    assert "#1336" in _t and "daily report line" in _t and "Sonnet" in _t, f"{_f}: usage deep-dive rule (#1336) missing"
 print("ok")

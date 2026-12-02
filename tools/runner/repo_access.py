@@ -28,12 +28,13 @@ def plan():
 
 EMPTY = "409"  # HTTP 409 'Git Repository is empty' (no commits yet, #1236)
 NF = "404"     # what a gh reader returns for HTTP 404 (kept apart from other errors, which return None = unverified)
+FORBIDDEN = "403"   # #1346: HTTP 403 (kept apart too: the DEPLOY_ENABLED read says 'cannot read', the App token has no access to Actions variables)
 
 def _gh(path, owner=False):
     """gh api -> parsed JSON | NF (HTTP 404) | None (any other error). owner=True: the call runs as the owner, not as the App (#363)."""
     import runner as R, ghauth
     rc, out = R.run(["gh", "api", path], env={ghauth.OWNER: "1"} if owner else None, timeout=60)
-    if rc: return NF if "HTTP 404" in out else EMPTY if "HTTP 409" in out else None
+    if rc: return NF if "HTTP 404" in out else EMPTY if "HTTP 409" in out else FORBIDDEN if "HTTP 403" in out else None
     try: return json.loads(out)
     except ValueError: return None
 
@@ -99,6 +100,7 @@ def check_repo(kind, repo, gh, claude, cloud, mode):
         if have is not None: miss += [f"secret: {n} missing" for n in need if n not in have]
     v = raw(f"repos/{repo}/actions/variables/DEPLOY_ENABLED")   # not set (404) = off; any other failed read = unknown (None)
     rep["deploy"] = (str(v.get("value", "")).strip() == "1") if isinstance(v, dict) else (False if v == NF else None)   # the workflow's rule (deploy_ci.switch): only '1' is on
+    if v == FORBIDDEN: rep["deploy_read"] = "cannot read"      # #1346: reported by name, never as fine (and never as off or on)
     rep["ok"] = not miss
     return miss, rep
 
@@ -173,7 +175,8 @@ def report(res):
     lines = []
     for repo, v in res.items():
         unv = [n for k, n in (("app_read", "app-read"), ("claude_app", "claude-app"), ("cloud_env", "cloud-env"), ("app_write", "app-write"), ("branch_rule", "branch-rule")) if v["report"].get(k) == "unverified"]
-        lines.append(f"{repo}: " + ("OK" if not v["missing"] else "MISSING " + "; ".join(v["missing"])) + ("  (" + ", ".join(f"{n}: unverified" for n in unv) + ")" if unv else "") + "  " + json.dumps(v["report"], ensure_ascii=False))
+        unv = [f"{n}: unverified" for n in unv] + (["deploy-switch: cannot read"] if v["report"].get("deploy_read") == "cannot read" else [])   # #1346
+        lines.append(f"{repo}: " + ("OK" if not v["missing"] else "MISSING " + "; ".join(v["missing"])) + ("  (" + ", ".join(unv) + ")" if unv else "") + "  " + json.dumps(v["report"], ensure_ascii=False))
     return "\n".join(lines)
 
 def record(line):
