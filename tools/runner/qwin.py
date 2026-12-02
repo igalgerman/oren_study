@@ -51,6 +51,7 @@ IDLE = ("idle", "done")
 BACKOFF_S = (60, 120, 300, 600)                       # #894: a dead page is restarted after 1, 2, 5, 10 min (max 1 per question per tick)
 CONFIRM_S = 600                                       # #894: "answered" but still open after 10 min (relay not confirmed) -> the page again
 STATE = R.RUNS / "qwin.json"
+NOPUSH = R.RUNS / "qwin_nopush.json"                  # #1419: sessions that reported the PushNotification tool missing: never chosen for a push
 DIR = R.RUNS / "questions"
 ASK = (HERE.parent / "ask" / "ask.py").as_posix()
 CHAT_STATE = OQ.CHAT_STATE
@@ -107,6 +108,27 @@ def load():
 def save(s):
     R.RUNS.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(s, ensure_ascii=False), encoding="utf-8")
+
+def nopush():
+    """#1419: names of the sessions that reported the PushNotification tool missing."""
+    try: return set(json.loads(NOPUSH.read_text(encoding="utf-8")))
+    except Exception: return set()
+
+def mark_nopush(name, on=True):
+    cur = nopush(); cur.add(name) if on else cur.discard(name)
+    R.RUNS.mkdir(parents=True, exist_ok=True)
+    NOPUSH.write_text(json.dumps(sorted(cur)), encoding="utf-8")
+
+_FLAGS = R.RUNS / "qwin_flags.json"
+def st_flag(k):
+    try: return bool(json.loads(_FLAGS.read_text(encoding="utf-8")).get(k))
+    except Exception: return False
+def set_flag(k, v):
+    try: d = json.loads(_FLAGS.read_text(encoding="utf-8"))
+    except Exception: d = {}
+    d[k] = v; R.RUNS.mkdir(parents=True, exist_ok=True); _FLAGS.write_text(json.dumps(d), encoding="utf-8")
+
+TOOL_MISSING = re.compile(r"(?i)no such tool|tool (?:is )?(?:not (?:available|found)|missing|unavailable)|not available in this session|unknown tool|PushNotification (?:is )?(?:not (?:available|found)|missing|unavailable)")
 
 def issue_no(q):
     m = re.match(r"#(\d+)$", OQ.issue_ref(q.get("source") or "") or OQ.issue_ref(q.get("window") or "") or "")
@@ -309,7 +331,15 @@ def tick(ts, now=None):
         name, key = win_name(q), q["key"]
         st[key] = new_entry(q, now)
         log(f"{name}: page started for {key} (pid {st[key]['pid']})")
-    idle = [t["name"] for n in PUSHERS for t in ts if t.get("name") == n and t.get("state") == "live" and t.get("status") in IDLE]
+    skip = nopush()                                   # #1419: a session without the PushNotification tool is not chosen again
+    idle = [t["name"] for n in PUSHERS if n not in skip for t in ts if t.get("name") == n and t.get("state") == "live" and t.get("status") in IDLE]
+    if all(n in skip for n in PUSHERS):               # #1419: nobody can push: said once; the page and the console card still carry the question
+        if not st_flag("no_pusher"):
+            set_flag("no_pusher", True)
+            log("no session can send a phone push (" + "/".join(PUSHERS) + " report the PushNotification tool missing): the owner question page and console card carry the question")
+            _hc("send", "orchestrator", "ALARM (phone push, #1419): no control session has the PushNotification tool, so owner questions get no phone push. "
+                "Check why the tool is missing in the Remote Control sessions; the question page and console card still work.", timeout=30)
+    elif st_flag("no_pusher"): set_flag("no_pusher", False)
     for key, e in st.items():
         if is_note(e): continue
         if e.get("answered") and "answered_at" not in e: e["answered_at"] = now
@@ -359,11 +389,16 @@ def check_pushes(st, now=None):
     for e in st.values():
         if not e.get("via") or e.get("answered") or e.get("not_sent") or e.get("push_ok"): continue
         r = push_result(_hc("read", e["via"], "--lines", "80", timeout=30)[1], next(k for k, v in st.items() if v is e))
-        if r == "failed":
+        if r == "failed" and TOOL_MISSING.search(_hc("read", e["via"], "--lines", "80", timeout=30)[1] or ""):   # #1419: not a busy session: it cannot push at all
+            key, via = next(k for k, v in st.items() if v is e), e.pop("via"); e.pop("pushed", None)
+            mark_nopush(via)
+            log(f"{e['name']}: {via} has no PushNotification tool: not chosen for phone pushes again; the question goes to another session")
+        elif r == "failed":
             e["not_sent"] = True
             log(f"{e['name']}: phone push NOT sent by {e['via']} (Claude Code: owner active in that terminal); the browser page "
                 "and the console card have the question")
         elif r == "ok":
+            mark_nopush(e["via"], False) if e["via"] in nopush() else None
             e["push_ok"] = True; log(f"{e['name']}: phone push sent by {e['via']}")
         elif now - e.get("pushed", now) >= RESULT_S and not e.get("no_result"):
             e["no_result"] = True; log(f"{e['name']}: no push result from {e['via']} in {RESULT_S // 60} min")
