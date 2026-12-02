@@ -8,3 +8,4 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 - Usage: week 62-63%, projected 106%, reset Sat 5 Dec 17:00; lanes at floor 1. Orchestrator share fell 68% to 43-50% after 1643/1653/1684. Video tips checked: nothing big. Gmail connector denied (done). Skill denies tried, no gain, undone. Short-reply rule and FLOW.md split: owner chose HOLD (report reports/usage-short-and-split-2dec.md).
 - Owner steps: Thu 3 Dec 19:00-22:00 sitting (1614). Orchestrator told to pause 1614 work that can wait until then; not confirmed.
 - Notes: owner asked me to restart at 158k context (should refresh near 100k; no automatic trigger exists for the inspector, ask orchestrator for a refresh rule). Owner `!` commands in Git Bash need forward slashes. Executor address changes: use hc ls by name.
+- 2026-12-02 20:46 re-saved on orchestrator request (refresh bug 1760): nothing new; no owner question open.
