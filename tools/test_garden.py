@@ -174,8 +174,8 @@ def suite_list():
 
 def quarantine_entries():
     g = game_root()
-    f = g / "oren2" / "tests" / "quarantine.txt" if g else Path(os.devnull) / "none"
-    return [ln.strip() for ln in f.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")] if f.exists() else []
+    f = g / "oren2" / "tests" / "quarantine.txt" if g else None
+    return [ln.strip() for ln in f.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")] if f and f.exists() else []
 
 def added_at(name):
     g = game_root()
@@ -185,8 +185,8 @@ def added_at(name):
 
 def read_test(f):
     g = game_root()
-    p = g / "oren2" / "tests" / f"{f}.test.js" if g else Path(os.devnull) / "none"
-    return p.read_text(encoding="utf-8") if p.exists() else ""
+    p = g / "oren2" / "tests" / f"{f}.test.js" if g else None
+    return p.read_text(encoding="utf-8") if p and p.exists() else ""
 
 def main(argv):
     now = time.time()
