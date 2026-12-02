@@ -26,23 +26,45 @@ def _log(runs, msg):
         with open(runs / "handoff.log", "a", encoding="utf-8", newline="\n") as f: f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
     except OSError: pass
 
-def push(role, text, gh, repo, base, runs, now=None):
+TOKEN_RE = re.compile(r"(gh[pousr]_\w+|github_pat_\w+|(?i:bearer|token)\s+\S+)")
+RETRY_WAITS = (1, 3)       # #1609: a failed gh call is tried 3 times (waits between), then once as the owner login
+
+def _call(gh, args, runs, sleep=None, gh_owner=None):
+    """#1609: one gh call that is retried (transient failure, budget-guard slowdown) and, when it still fails, tried once as the owner login
+    (an App token problem). Every failed call logs the call, its exit code and gh's error text (no token) to handoff.log. A 404 is an answer
+    (the branch or file is not there yet): returned at once, not logged. -> (rc, out)"""
+    shown = " ".join(str(a)[:60] for a in args if not str(a).startswith("content="))[:160]
+    def fail(who, rc, out): _log(runs, f"gh {shown} [{who}] exit {rc}: " + TOKEN_RE.sub("<token>", (out or "").strip().replace("\n", " "))[:200])
+    for i in range(len(RETRY_WAITS) + 1):
+        rc, out = gh(*args)
+        if rc == 0 or "404" in (out or "") or "Not Found" in (out or ""): return rc, out
+        fail("app" if gh_owner else "gh", rc, out)
+        if i < len(RETRY_WAITS): (sleep or time.sleep)(RETRY_WAITS[i])
+    if gh_owner:
+        rc, out = gh_owner(*args)
+        if rc: fail("owner login", rc, out)
+        else: _log(runs, f"gh {shown}: worked with the owner login after the App calls failed")
+    return rc, out
+
+def push(role, text, gh, repo, base, runs, now=None, sleep=None, gh_owner=None):
     """Write the public copy to state/roles with the contents API. gh(*args) -> (rc, out). -> (ok, msg)"""
     api = f"repos/{repo}"; path = public_name(role)
-    rc, out = gh("api", f"{api}/git/ref/heads/{STATE_BRANCH}")
+    g = lambda *a: _call(gh, a, runs, sleep, gh_owner)
+    rc, out = g("api", f"{api}/git/ref/heads/{STATE_BRANCH}")
     if rc:
-        rc, out = gh("api", f"{api}/git/ref/heads/{base}")
+        if "404" not in out and "Not Found" not in out: return False, f"cannot read {STATE_BRANCH}"   # #1609: a failed read is not a missing branch
+        rc, out = g("api", f"{api}/git/ref/heads/{base}")
         if rc: return False, f"no {base} sha"
         sha = json.loads(out)["object"]["sha"]
-        rc, out = gh("api", "-X", "POST", f"{api}/git/refs", "-f", f"ref=refs/heads/{STATE_BRANCH}", "-f", f"sha={sha}")
+        rc, out = g("api", "-X", "POST", f"{api}/git/refs", "-f", f"ref=refs/heads/{STATE_BRANCH}", "-f", f"sha={sha}")
         if rc: return False, f"cannot create {STATE_BRANCH}"
-    rc, out = gh("api", f"{api}/contents/{path}?ref={STATE_BRANCH}")
+    rc, out = g("api", f"{api}/contents/{path}?ref={STATE_BRANCH}")
     args = []
     if rc == 0:
         try: args = ["-f", f"sha={json.loads(out)['sha']}"]
         except (ValueError, KeyError): pass
-    rc, out = gh("api", "-X", "PUT", f"{api}/contents/{path}", "-f", f"message=Handoff {role} state (#923)",
-                 "-f", "content=" + base64.b64encode(text.encode("utf-8")).decode(), "-f", f"branch={STATE_BRANCH}", *args)
+    rc, out = g("api", "-X", "PUT", f"{api}/contents/{path}", "-f", f"message=Handoff {role} state (#923)",
+                "-f", "content=" + base64.b64encode(text.encode("utf-8")).decode(), "-f", f"branch={STATE_BRANCH}", *args)
     return (rc == 0), ("pushed" if rc == 0 else "push failed")
 
 def piped_text(stream=None):
@@ -71,7 +93,7 @@ def save(role, d, piped=""):
     n = playdata_flag(text)
     if n: return 2, f"handoff save refused: line {n} looks like play data (#786)"
     clean = d["scrub"].scrub(text)
-    ok, msg = push(role, clean, d["gh"], d["repo"], d["base"], runs)
+    ok, msg = push(role, clean, d["gh"], d["repo"], d["base"], runs, sleep=d.get("sleep"), gh_owner=d.get("gh_owner"))
     _log(runs, f"save {role}: {msg}")
     return (0 if ok else 1), f"handoff save {role}: {msg}" + ("" if ok else " (live file kept, the next save retries)")
 
@@ -431,7 +453,8 @@ def _tick(d):
 
 def _deps():
     import runner as R, scrub
-    return dict(runs=R.RUNS, gh=lambda *a: R.run(["gh", *a]), repo=R.REPO, base=R.BRANCH, scrub=scrub,
+    import ghauth
+    return dict(runs=R.RUNS, gh=lambda *a: R.run(["gh", *a]), gh_owner=lambda *a: R.run(["gh", *a], env={ghauth.OWNER: "1"}), repo=R.REPO, base=R.BRANCH, scrub=scrub,
                 max_lines=int(R.CFG.get("handoff_max_lines", 80)), template=template_path(R.CFG.get("main_checkout", R.ROOT)))
 
 def main(argv):
