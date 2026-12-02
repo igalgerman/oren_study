@@ -11,6 +11,7 @@ OK_CALLEES = {"run", "gh", "GH", "_gh", "sh", "_sh", "scrub_cmd", "R.run", "R.gh
 # file -> reason; a write list in these files may bypass the wrapper
 ALLOW = {
     "tools/split/game_settings.py": "owner-run repo settings (PATCH/PUT settings, no issue/PR text)",
+    "tools/split/owner_create_repo.py": "owner-run: creates the fresh repo and its settings/labels (no issue/PR text)",
     "tools/runner/ghauth.py": "mints the App installation token (POST access_tokens): no issue/PR text",
 }
 
