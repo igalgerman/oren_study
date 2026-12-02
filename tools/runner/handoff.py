@@ -250,6 +250,25 @@ def request_refresh(state_file, role, now):
     req[role] = now
     sf.parent.mkdir(parents=True, exist_ok=True); sf.write_text(json.dumps(st), encoding="utf-8")
 
+def event(runs, now, role, kind, **kw):
+    """#1353: one line per refresh / deferred refresh in refreshes.jsonl (numbers and a short reason only), for the daily report line. Never raises."""
+    try:
+        with open(Path(runs) / "refreshes.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps({"ts": int(now), "role": role, "kind": kind, **kw}) + "\n")
+    except OSError: pass
+
+def refresh_line(events, now):
+    """#1353 pure: the daily report line: refreshes of the last 24 h per role (with the time each role was away) and the refreshes that were
+    deferred (the owner wrote after the handoff, or the role was busy) = the work they delayed."""
+    ev = [e for e in events if isinstance(e, dict) and now - 86400 <= e.get("ts", 0) <= now]
+    if not ev: return "REFRESH: none in the last 24 h"
+    ref, dfr = {}, {}
+    for e in ev:
+        (ref if e.get("kind") == "refreshed" else dfr).setdefault(e.get("role", "?"), []).append(e)
+    parts = [f"{r} {len(v)} (away {sum(x.get('secs', 0) for x in v) // 60} min)" for r, v in sorted(ref.items())]
+    out = "REFRESH: " + (", ".join(parts) if parts else "none")
+    if dfr: out += " · deferred " + ", ".join(f"{r} {len(v)}" for r, v in sorted(dfr.items())) + f" (last: {list(dfr.values())[-1][-1].get('why', 'busy')})"
+    return out
+
 OWNER_FACING = ("inspector", "inbox")     # #1213: the roles the owner talks to: told by owner push before an overdue refresh (cfg handoff_owner_facing)
 TG_OVER = "\U0001F534 \u05d4\u05d4\u05e7\u05e9\u05e8 \u05e9\u05dc {role} \u05d2\u05d3\u05d5\u05dc \u05de\u05d3\u05d9 \u05d0\u05d5 \u05dc\u05d0 \u05e0\u05d9\u05ea\u05df \u05dc\u05e7\u05e8\u05d5\u05d0, \u05d5\u05d4\u05e8\u05d9\u05e2\u05e0\u05d5\u05df \u05d4\u05d0\u05d5\u05d8\u05d5\u05de\u05d8\u05d9 \u05dc\u05d0 \u05e2\u05d1\u05d3 \u05d1\u05d7\u05e6\u05d9 \u05d4\u05e9\u05e2\u05d4 \u05d4\u05d0\u05d7\u05e8\u05d5\u05e0\u05d4"
 TG_RESTART = "\U0001F7E1 {role}: \u05d4\u05d4\u05e7\u05e9\u05e8 \u05d2\u05d3\u05d5\u05dc \u05de\u05d3\u05d9. \u05d4\u05d5\u05d0 \u05d9\u05ea\u05d7\u05d9\u05dc \u05de\u05d7\u05d3\u05e9 \u05d1\u05e8\u05d2\u05e2 \u05d4\u05e9\u05e7\u05d8 \u05d4\u05d1\u05d0"   # "<role>: the context is too big. It restarts fresh at the next quiet moment"
@@ -265,7 +284,7 @@ def over_alarm(role, text, tg, alarm, log):
     alarm("CONTEXT-OVER-NOT-SENT", role, f"NEEDS-ATTENTION: CONTEXT-OVER {role}: the owner push was NOT sent (no console card and no phone push); the owner does not know. {text}", info=False)
     return 0
 
-HANDOFF_NOW = "HANDOFF NOW: update your state file, run `python tools/runner/handoff.py save {role}`, reply HANDOFF SAVED, start nothing new."     # #1383 fallback; the watchdog passes the absolute-path text (recover.handoff_now_text)
+HANDOFF_NOW = "HANDOFF NOW: update your state file, run `python tools/runner/handoff.py save {role}`, reply HANDOFF SAVED. Finish the owner's current request first, start no side work; you are restarted at the next quiet moment."     # #1383 fallback; the watchdog passes the absolute-path text (recover.handoff_now_text)
 
 ALARM_AFTER_MIN, ALARM_EVERY_H = 30, 1     # #1213: over the limit (or unreadable) this long = a red alarm; repeated at most hourly
 
@@ -415,7 +434,7 @@ def _tick(d):
             if now - ep["since"] >= hard_alarm_s and not ep.get("alarm_at") and d.get("alarm"):
                 d["alarm"](role, f"{role} context {int((tokens or 0) / 1000)}k, over the hard size ({hard_thr // 1000}k) for {int((now - ep['since']) / 60)} min, still not refreshed: {why}")
                 ep["alarm_at"] = now; hard_dirty = True
-        if not why: cands.append((role, tokens, force, nev_st[role].get("sent_at") if never_idle and role in nev_st else None))
+        if not why: cands.append((role, tokens, force, nev_st[role].get("sent_at") if never_idle and role in nev_st else None, tp))
     if hard_dirty and not cands:
         try: cur = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
         except (OSError, ValueError): cur = {}
@@ -423,9 +442,10 @@ def _tick(d):
         try: sf.write_text(json.dumps(cur), encoding="utf-8")
         except OSError: pass
     if not cands: return ""
-    role, tokens, force, sent_at = cands[0]
+    role, tokens, force, sent_at, tp = cands[0]
+    t_start = time.time()
     # #1262: the real refresh skips its own busy-by-screen check when forced; #1654: a never-idle role is refreshed mid-turn, after its handoff file is newer than sent_at
-    rc, line = d["refresh"](role, force=force, **({"mid_turn": True, "sent_at": sent_at} if sent_at is not None else {}))
+    rc, line = d["refresh"](role, force=force, owner_last=lambda: owner_last(tp), **({"mid_turn": True, "sent_at": sent_at} if sent_at is not None else {}))   # #1353: owner_last = checked again before the kill
     a = auto.setdefault(role, {})
     if rc == 3:           # the handoff was not written in time: nothing was killed
         a["fails"] = a.get("fails", 0) + 1
@@ -436,8 +456,10 @@ def _tick(d):
         msg = f"handoff: auto refresh of {role} failed ({line}); retry in {BACKOFF_H[min(a['fails'] - 1, len(BACKOFF_H) - 1)]} h"
     elif rc == 4:         # busy at the last moment: just try again next tick
         msg = f"handoff: {role} busy at refresh time, retry next tick"
+        event(sf.parent, now, role, "deferred", why=(line or "busy")[:80])
     else:
         a.pop("fails", None); a.pop("retry_at", None); a.pop("disabled", None); a.pop("disabled_at", None)
+        event(sf.parent, now, role, "refreshed", secs=round(time.time() - t_start), usage=bool((st.get("_req") or {}).get(role)))
         mem.pop(role, None); hard_st.pop(role, None); nev_st.pop(role, None)
         msg = f"handoff: refreshed {role} at {int((tokens or 0) / 1000)}k tokens" + (" (usage alarm)" if (st.get("_req") or {}).get(role) else "")   # refresh() already told the inspector (the orchestrator for the inspector)
     try:
