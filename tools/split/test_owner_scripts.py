@@ -59,6 +59,13 @@ assert rc == 0 and url(a, "origin") == "https://github.com/me/newrepo.git" and u
 assert url(a, "old") == "https://github.com/me/oldrepo.git" and url(a, "push:old") == "DISABLED"   # old kept, read-only
 baks = list((Path(a) / ".git").glob("config.bak-*")); assert baks and baks[0].read_text() == before and "UNDO" in txt     # backup = the config as it was
 rc, txt = sw("--old", OLD, "--new", NEW, "--path", a); assert rc == 0 and "skipped" in txt                                 # second run changes nothing
+# a checkout plus its worktree share one .git/config: switched and backed up once, the original backup survives
+w = mk("https://github.com/me/oldrepo.git"); wt = w + "-wt"
+subprocess.run(["git", "-C", w, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"], check=True, capture_output=True)
+subprocess.run(["git", "-C", w, "worktree", "add", "-q", "-b", "wtb", wt], check=True, capture_output=True)
+wbefore = (Path(w) / ".git" / "config").read_text()
+rc, txt = sw("--old", OLD, "--new", NEW, "--path", w, "--path", wt)
+wb = list((Path(w) / ".git").glob("config.bak-*")); assert rc == 0 and len(wb) == 1 and wb[0].read_text() == wbefore, txt
 # unexpected state: one bad path -> nothing changes anywhere
 c, d, e = mk("https://github.com/someone/else.git"), mk("https://github.com/me/oldrepo.git"), mk("https://github.com/me/oldrepo.git", "https://x/y.git")
 f = tempfile.mkdtemp(prefix="nogit-")
@@ -67,7 +74,7 @@ for bad in (c, e, f):
     assert rc == 2 and "REFUSED" in txt and url(d, "origin") == "https://github.com/me/oldrepo.git", (bad, txt)
 # owner to-do items (#895): one per script, <= 3 Hebrew steps, each step names the script
 seed = {x["slug"]: x for x in json.loads((Path(__file__).resolve().parents[1] / "runner" / "owner_todo_seed.json").read_text(encoding="utf-8"))}
-for slug, script in (("infra-repo-create", "owner_create_repo.py"), ("infra-remote-switch", "owner_switch_remote.py")):
+for slug, script in (("infra-repo-create", "owner_create_repo.py"), ("infra-repo-settings", "owner_create_repo.py"), ("infra-remote-switch", "owner_switch_remote.py")):
     it = seed[slug]; assert it["issue"] == 1635 and len(it["steps_he"]) <= 3 and any(script in st for st in it["steps_he"]), slug
     assert any("\u05d0" <= ch <= "\u05ea" for ch in it["title_he"] + "".join(it["steps_he"]))
 print("ok")

@@ -22,11 +22,13 @@ def slug_url(url, old, new):
 
 def plan(paths, old, new):
     """-> (steps, refusals). step = (path, 'switch'|'skip', origin_url, new_url, config_path, old_remote_exists)."""
-    steps, bad = [], []
+    steps, bad, seen = [], [], set()
     for p in paths:
         rc, common = git(p, "rev-parse", "--git-common-dir")
         if rc: bad.append(f"{p}: not a git checkout"); continue
         cfg = (Path(p) / common).resolve() / "config"
+        if cfg in seen: continue          # a worktree shares its checkout's .git/config: switch and back it up once
+        seen.add(cfg)
         rc, url = git(p, "config", "--get", "remote.origin.url")
         if rc: bad.append(f"{p}: no `origin` remote"); continue
         if slug_url(url, new, new):
