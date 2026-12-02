@@ -379,8 +379,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert r == 3 and any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev), ev
     # the owner-wrote-after-handoff guard stays: a fresh file older than the owner's last message is not accepted, HANDOFF NOW goes out
     d, ev = fake("inspector", tmp=tmp, write=False); os.utime(d["live_file"], (990, 990)); saved(d); d["owner_last"] = lambda: 995.0
-    r, _ = rc.refresh("inspector", d)
-    assert r == 3 and any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev) and not [e for e in ev if e[0] in ("kill", "rm", "keep", "start")], ev
+    r, _ = rc.refresh("inspector", d)      # #1311: the recent save on screen ends the wait, then the owner guard holds it (rc 4)
+    assert r == 4 and any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev) and not [e for e in ev if e[0] in ("kill", "rm", "keep", "start")], ev
+    # the HANDOFF NOW instruction line ('reply HANDOFF SAVED') on screen is not a saved reply: no fast path
+    d, ev = fake("inspector", tmp=tmp); os.utime(d["live_file"], (990, 990)); h = d["hc"]
+    d["hc"] = lambda *a: (0, "HANDOFF NOW: ... reply HANDOFF SAVED. Finish ...") if a[0] == "read" else h(*a); r, _ = rc.refresh("inspector", d)
+    assert any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev), ev
     d, ev = fake("inbox", write=False, tmp=tmp); r, _ = rc.refresh("inbox", d)
     assert r == 3 and not [e for e in ev if e[0] in ("kill", "rm", "keep", "start")] and any(e[0] == "tell" and e[1] == "inspector" for e in ev), ev
     # #1311: the role saved its handoff just before and answers HANDOFF SAVED without rewriting the file: restart at once, no timeout
