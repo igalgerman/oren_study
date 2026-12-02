@@ -145,6 +145,36 @@ function fakeD1() {
   D1.db.exec("UPDATE questions SET answer='x',answered_at=1,via='t' WHERE answered_at IS NULL"); await p.reload(); await p.waitForSelector('.none');
   ok('app badge cleared when nothing is open', await lastBadge() === 0, String(await lastBadge()));
   ok('nothing open: "הכול בסדר", no question, no button', /הכול בסדר/.test(await p.locator('#h').innerText()) && (await p.title()) === 'מחכה לך' && (await p.locator('.q').count()) === 0);
+  // #888 the status card 'מה קורה' in a real browser at this suite's viewport (phone 390x844, desktop 1366x768): RTL, no sideways scroll, the project chips switch the list,
+  // the stale line shows, nothing on it changes anything. The card html is built from the source (the same pieces the worker serves); a fake host answers its one tool call.
+  { const src = require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8');
+    const grab = n => new RegExp('const ' + n + '=`[\\s\\S]*?`;').exec(src)[0];
+    const view = /function conStatusView[\s\S]*?\/\* end conStatusView \*\//.exec(src)[0];
+    const blk = /const CON_STATUS_JS=[\s\S]*?function conStatusHtml\(\)\{[^\n]*\n/.exec(src)[0];
+    const html = new Function(view + grab('CON_CARD_CSS') + grab('CON_RPC_JS') + blk + '; return conStatusHtml();')();
+    const min = 6e4,   /* ages, not times: the page's own clock (shifted by mute.js) turns them into times, see the init script below */ st = (o, h, extra = {}) => ({ open: { P0: o[0], P1: o[1], P2: o[2], P3: o[3], none: 0 }, blocked: 1, human: h, prs: { green: 2, red: 1, wait: 1 }, deploy: { agoS: 7200, ok: true }, lanes: '3 lanes: week 40%', titles: [{ n: 12, t: 'שאלה ארוכה מאוד שמחכה לבעלים של המערכת ' + 'ארוכה '.repeat(8) }], ...extra });
+    const DATA = { rows: [{ project: 'game', repo: 'o/r', ago: min, state: st([1, 2, 5, 1], 1) }, { project: 'infra', repo: 'o/r', ago: min, state: st([0, 3, 9, 4], 0, { titles: [] }) },
+      { project: 'app-with-a-long-project-name', repo: 'o/app', ago: 45 * min, state: st([0, 0, 1, 0], 0, { lanes: null, deploy: { agoS: 600, ok: false } }) }], selected: null };
+    const p2 = await ctx.newPage(); const errs2 = []; p2.on('pageerror', e => errs2.push(e.message));
+    await p2.addInitScript(d => { const n = Date.now(); d.rows.forEach(r => { r.at = n - r.ago; if (r.state.deploy) r.state.deploy.at = Math.floor(n / 1000) - r.state.deploy.agoS; }); window.__DATA = d; const real = window.postMessage.bind(window);
+      window.postMessage = (m, o) => { if (m && m.jsonrpc && m.id != null) setTimeout(() => real({ jsonrpc: '2.0', id: m.id, result: m.method === 'tools/call' ? { structuredContent: window.__DATA } : {} }, '*'), 0); }; }, DATA);
+    await p2.route('http://card.test/', r => r.fulfill({ contentType: 'text/html', body: html })); await p2.goto('http://card.test/'); await p2.waitForSelector('.pc');
+    const fits = () => p2.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+    ok('#888 status card: RTL Hebrew, one section per project, no sideways scroll', (await p2.evaluate(() => document.documentElement.dir)) === 'rtl' && (await p2.locator('.pc').count()) === 3 && await fits());
+    ok('#888 status card: the stale project says "ישן: אולי המחשב כבוי" (once), the fresh ones do not, and the top line repeats it', (await p2.locator('.pc.old').count()) === 1 && (await p2.locator('.pc .warn').count()) === 1 && /ישן: אולי המחשב כבוי/.test(await p2.locator('#sub').innerText()) && /עודכן לפני 45 דקות/.test(await p2.locator('.pc').first().innerText()) && /עודכן לפני דקה/.test(await p2.locator('.pc').nth(1).innerText()));
+    const t0 = await p2.locator('.pc').nth(1).innerText();   // sorted by name: app (stale), game, infra
+    ok('#888 status card: counts by P-level, blocked, waiting for him, PRs green / red, last deploy', /פתוחות\s+9 · P0 1 · P1 2 · P2 5 · P3 1/.test(t0) && /חסומות\s+1/.test(t0) && /מחכות לך\s+1/.test(t0) && /ירוקים 2 · אדומים 1/.test(t0) && /הצליחה · לפני 2 שעות/.test(t0) && /3 lanes: week 40%/.test(t0), t0);
+    ok('#888 status card: a failed deploy says so in words', /נכשלה/.test(await p2.locator('.pc').first().innerText()));
+    const chips = p2.locator('.chip'); ok('#888 status card: chips = הכול + one per project, "הכול" is on, each tall enough to tap (44 px)', (await chips.count()) === 4 && /הכול/.test(await chips.first().innerText()) && (await chips.first().getAttribute('class')).includes('on') && (await chips.evaluateAll(a => a.every(x => x.getBoundingClientRect().height >= 44))));
+    await chips.nth(3).click();
+    ok('#888 status card: tapping a project chip shows only that project; no sideways scroll', (await p2.locator('.pc').count()) === 1 && /infra/.test(await p2.locator('.pc h2').innerText()) && (await p2.locator('.chip.on').count()) === 1 && await fits());
+    await p2.locator('.chip').first().click();
+    ok('#888 status card: "הכול" brings every project back', (await p2.locator('.pc').count()) === 3);
+    ok('#888 status card: nothing on it changes anything (chips only; no form, no input, no link)', (await p2.locator('input, textarea, form, a').count()) === 0 && (await p2.locator('button:not(.chip)').count()) === 0);
+    await p2.locator('.chip').nth(1).click(); ok('#888 status card: a long project name and a long title wrap inside the screen', await fits());
+    await L.shot(p2, { path: path.join(shotDir, 'console-status-' + L.variant + '.png') });
+    ok('#888 status card: no page error', errs2.length === 0, errs2.join('|'));
+    await p2.close(); }
   await b.close(); srv.close();
   L.finish('console-' + L.variant, res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT console-' + L.variant + ' 0 1'); process.exit(1); });   // exit: an open browser or server never holds a crashed run

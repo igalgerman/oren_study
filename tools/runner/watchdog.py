@@ -504,6 +504,11 @@ def topics_tick():
     import topics; importlib.reload(topics)
     (BO.failed if topics.tick() else BO.ok)("topics", alert=tell)
 
+def console_state_tick():
+    """#888: the status card 'מה קורה': one small json per project from the gh cache pushed to the console (a plain script, no model)."""
+    import console_state; importlib.reload(console_state)
+    (BO.failed if console_state.tick() else BO.ok)("console_state", alert=tell)
+
 def todo_tick():
     """#895: owner to-do list: done checks per repo, 'עשיתי' taps, daily reminder, Sunday round. Bounded like every tick call."""
     if not BO.due("todo"): return
@@ -889,6 +894,7 @@ def tick():
         step("console_tick", console_tick)
         step("console_msgs_tick", console_msgs_tick)  # #887
         step("topics_tick", topics_tick)  # #949
+        step("console_state_tick", console_state_tick)  # #888
         step("resume_tick", resume_tick)
         step("check_lanes", check_lanes, ts)
         step("check_intake", check_intake, ts)
