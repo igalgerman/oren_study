@@ -40,9 +40,10 @@ def question(now=None):
 
 def _plain_gh(*args):
     """#1625: gh with the plain login (no GitHub App token, no runner import) in the INFRA repo. -> (rc, out)"""
-    import subprocess, repos
+    import subprocess, repos, scrub
     try:
-        p = subprocess.run(["gh", *args, "--repo", repos.INFRA], capture_output=True, text=True, timeout=60)
+        cmd, _ = scrub.scrub_cmd(["gh", *args, "--repo", repos.INFRA])       # #783: the privacy scrub also covers this path
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         return p.returncode, (p.stdout or "") + (p.stderr or "")
     except (OSError, subprocess.SubprocessError) as e: return 1, str(e)
 
