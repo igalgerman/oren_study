@@ -499,6 +499,8 @@ def todo_tick():
     if not BO.due("todo"): return
     import owner_todo; importlib.reload(owner_todo)
     (BO.failed if owner_todo.tick() else BO.ok)("todo", alert=tell)
+    import owner_action; importlib.reload(owner_action)   # #1667: a merged PR that leaves an owner step -> a card + one notice
+    (BO.failed if owner_action.tick() else BO.ok)("owner_action", alert=tell)
 
 def resume_tick():
     for n in R.resume_answered(): log(f"#{n}: owner answered the cloud question -> unparked, the next pass resumes its session (#135)")
