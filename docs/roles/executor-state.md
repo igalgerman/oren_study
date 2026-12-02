@@ -1,4 +1,10 @@
-# Executor state (HANDOFF NOW 2026-12-02 22:57: no open task, no sub-agent or watcher running)
+# Executor state (HANDOFF NOW 2026-12-02 23:07: no open task, no sub-agent or watcher running)
+## HANDOFF NOW 2026-12-02 23:07: also done after the 23:00 save, all reported
+- board-reload-fix: board-reload.py status parse fixed (raw porcelain), --check run by me OK; owner reruns.
+- starts-1605: 10 starts = 2 worker launches, 4 resolves, 4 reviews (rebase churn on a docs batch waiting for owner merge-OK while main moves); not reset; advice: reset once only when the owner can tap at once; PR 1690 head c70b99ab DIRTY, last verdict FIX (flow-runner.md tester line stale).
+- Reminder: single-quote hc send text, no backticks.
+- No checkpoint exists for any open item; each waits for a TASK message.
+## Earlier (kept below)
 ## HANDOFF NOW 2026-12-02 22:57: also done after 22:25, all reported to inspector/orchestrator
 - pregen-dryrun: 4433 of 9055 sentences missing (G3 51.04), about 99k new chars (estimate), month used 34161 of 250000, 12 daily runs at 400/day; source = last pregen job log, no audio made.
 - pc-load-1732: I4 steady 82-93 percent, RAM-driven (claude 7, node 12); per-process list DENIED; fix = restart executor (260k context) and refresh orchestrator.
