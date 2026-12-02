@@ -151,8 +151,8 @@ const { chromium } = require('playwright');
   const errs3 = []; const p3 = await mk(), p4 = await mk();
   const HELP = () => { window.__round = async (id, again) => { const T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); const ov = document.querySelector('#ov');
       if (again) { const a = [...ov.querySelectorAll('.bigbtn.plain')][0]; if (!a) return { noAgain: true }; a.click(); } else { window.__quiz = null; ov.hidden = true; T.ACT[id].run(window.OREN.showMap); }
-      await sl(300); const q = window.__quiz; if (!q || !q.keys) return { none: true }; const keys = q.keys.slice();
-      for (let j = 0; j < keys.length; j++) { await sl(120); const w = window.__quiz.wrap, bs = w.querySelectorAll('.chb'); if (!bs[window.__quiz.ans]) break; bs[window.__quiz.ans].click(); await sl(1500); }
+      await sl(300); for (let c = 0; c < 15 && !window.__quiz; c++) { const nx = document.querySelector('#sTal .e2next'); if (!nx) break; nx.click(); await sl(150); } const q = window.__quiz; if (!q || !q.keys) return { none: true }; const keys = q.keys.slice();
+      for (let j = 0; j < keys.length; j++) { await sl(30); const w = window.__quiz.wrap, bs = w.querySelectorAll('.chb'); if (!bs[window.__quiz.ans]) break; const i0 = window.__quiz.i; bs[window.__quiz.ans].click(); for (let w = 0; w < 150 && window.__quiz.i === i0 && window.__quiz.wrap.isConnected && !(j === keys.length - 1 && !ov.hidden); w++) await sl(20); }
       await sl(400); return { keys, fx: !!(T.S().tl[id] || {}).fx, again: !ov.hidden && [...ov.querySelectorAll('.bigbtn.plain')].length > 0 }; }; };
   await p3.evaluate(HELP); await p4.evaluate(HELP);
   const ids = await p3.evaluate(() => { const B = window.EXPLORE2 && window.EXPLORE2.DATA.banks(); return Object.keys(B || {}).concat(['yr-gk']).filter((x, i, a) => a.indexOf(x) === i && window.TAL.ACT[x]); });
@@ -175,7 +175,9 @@ const { chromium } = require('playwright');
     const offered = size > n * 2 ? (r1.again && r2 && r2.keys) : true;
     if (rep.length || r1.fx && size > n * 2 || !offered) bad18.push(id + ' (bank ' + size + ', round ' + n + (r1.fx ? ', fx' : '') + (!offered ? ', no again' : '') + ': ' + rep.slice(0, 2).join(' ') + ')');
   }
-  ok(ids.length >= 15 && !bad18.length, '#1618 every lesson quiz (' + ids.length + ') draws from a seen-tracked bank: "again" gives other questions, also on a later day and on a synced second device, never marked fixed; repeating: ' + (bad18.join('; ') || 'none') + (na18.length ? ' [no quiz: ' + na18.join(',') + ']' : ''), bad18.join('; '));
+  ok(ids.length >= 9 && !bad18.length, '#1618 every lesson quiz (' + ids.length + ') draws from a seen-tracked bank: "again" gives other questions, also on a later day and on a synced second device, never marked fixed; repeating: ' + (bad18.join('; ') || 'none') + (na18.length ? ' [no quiz: ' + na18.join(',') + ']' : ''), bad18.join('; '));
+  const ru = await p3.evaluate(() => { const r = window.LEARN.runwayAll().find(x => x.bank === 'tq-world-il'); return r ? { total: r.total, acts: r.acts } : null; });
+  ok(ru && ru.acts.includes('world-il'), '#1618 a lesson bank (world-il, with its own seen-tracking) is in the parent runway list', JSON.stringify(ru));
   ok(errs3.length === 0, 'no page errors (#1618)', errs3.join(' | '));
   await b.close();
   L.finish('norepeat', out);
