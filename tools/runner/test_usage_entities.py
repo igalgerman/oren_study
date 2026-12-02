@@ -2,7 +2,7 @@
 Run: python3 tools/runner/test_usage_entities.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 os.environ["OREN_TEST"] = "1"
-import json, sys
+import json, sys, re
 from pathlib import Path
 import usage_entities as U
 
@@ -81,6 +81,11 @@ t2, sent2 = U.alarms(rows_a, sent, T0 + 3 * 3600 - 1); assert t2 == [] and sent2
 t3, _ = U.alarms(rows_a, sent, T0 + 3 * 3600); assert len(t3) == 4
 assert U.alarms([{"entity": "orchestrator", "day_pct": 15.0, "week_pct": None, "issue": None}], {}, T0)[0] == []     # not above the limit
 
+# --- #1353: the alarm is soft: it asks for a handoff + restart at a quiet moment, never to stop serving the owner
+for x in U.alarms(rows_a, {}, T0)[0]:
+    if x.startswith(("ENTITY orchestrator", "ENTITY inbox")):
+        assert "quiet moment" in x and "serving the owner" in x and "automatic" in x, x
+        assert not re.search(r"\b(stop|idle|no extra)\b", x, re.I), x
 # --- (5) tick: writes the file, tells + owner push once, and no message content anywhere in the output ---
 tolds, tgs = [], []
 for f in root.rglob('*.jsonl'): os.utime(f, (T0, T0))

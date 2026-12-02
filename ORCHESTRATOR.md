@@ -37,7 +37,7 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 - Exception (#1096): the inspector sends non-code tasks (checks, reports, investigations) straight to the executor and gives you a one-line FYI to the orchestrator. You do not re-route them; the executor still reports to you.
 
 ## Rolling handoff (#923)
-At a milestone (a task done, an owner decision, before a long wait; a later check is a `Due:` line, not a cron) update `tools/runner/.runs/roles/orchestrator-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save orchestrator`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, start nothing new. A fresh start reads `python tools/runner/handoff.py show orchestrator`.
+At a milestone (a task done, an owner decision, before a long wait; a later check is a `Due:` line, not a cron) update `tools/runner/.runs/roles/orchestrator-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save orchestrator`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, finish the owner's current request first, start no side work. A fresh start reads `python tools/runner/handoff.py show orchestrator`.
 
 ## Handoff (nightly)
 Open PRs: #1620 (#1613 P0 save sync, new), #1615 (#1601 P1, re-reviewed 20:41 UTC), #1574 (#1557, needs a new tester run after the canvas fix), #1562 (#1559/#1584, review passed, waits for T2 tester since 15:12 UTC). Do first: merge or test the green ones (#1615, #1562), then #1613/#1620, then #1610 so merges stop waiting. Also open: #1617/#1619 console bugs (P1), #1577 credit reviewer lacks tools (P1), #1606/#1576 repo move end. Suggested skills: batch, status.
