@@ -1,7 +1,8 @@
 """#787 Privacy step 0: one-time cleanup of the text that is ALREADY public (names in titles/bodies/comments/edit history, play data).
 Two steps, one script:
   python3 tools/privacy_cleanup.py --dry-run                # default: writes NOTHING to GitHub; plan file + counts, asks the owner ONE question (owner_q, gate #787)
-  python3 tools/privacy_cleanup.py --apply [--recreate 12,13]  # real edits, only when `owner_q.py gate #787` is OPEN with a real yes (#1381), else 'waiting for owner'
+  python3 tools/privacy_cleanup.py --apply [--skip-deletes] [--recreate 12,13]  # real edits, only when `owner_q.py gate #787` is OPEN with a real yes (#1381), else 'waiting for owner'
+--skip-deletes (#1674): every action except those starting with 'delete' (reported as 'held', counted in the tally). Unknown flags: exit 2.
 The plan, its JSON twin and the result live in the private data folder (OREN_HOME, default ~/.oren), never in the repo, never on GitHub.
 Names come from the #783 private names file (scrub.names()); play data is a fixed list of ids (PLAY). All writes go through R.run (#783 scrub, App token).
 Limits: a renamed title stays in the issue timeline ('renamed this from ...'); body edit history has no API (listed as `manual`: GitHub UI, 'Delete revision history');
@@ -151,15 +152,16 @@ def _do(x, cur):
         return (rc, out) if rc else _w("api", "-X", "DELETE", f"repos/{R.REPO}/issues/comments/{cid}")
     return 1, "unknown action " + a
 
-def apply(recreate=()):
+def apply(recreate=(), skip_deletes=False):
     if not GATE(): print("waiting for owner: the owner_q gate is CLOSED, nothing changed"); return 3
     try: items = json.loads(plan_json_path().read_text(encoding="utf-8"))
     except (OSError, ValueError): print("no plan: run --dry-run first"); return 2
-    res, tally = [], {"done": 0, "already clean": 0, "changed since the plan": 0, "manual": 0, "failed": 0}
+    res, tally = [], {"done": 0, "already clean": 0, "changed since the plan": 0, "manual": 0, "held": 0, "failed": 0}
     def note(x, k, extra=""):
         tally[k] += 1; res.append(f"#{x['n']} {x['where']} {x['cid']} {x['action'].split(' |')[0]}: {k}{(' ' + extra) if extra else ''}")
     for x in items:
         if x["manual"]: note(x, "manual", "(GitHub UI: Delete revision history)"); continue
+        if skip_deletes and x["action"].startswith("delete"): note(x, "held", "(--skip-deletes)"); continue
         cur = _read(x)
         if cur is None: note(x, "already clean", "(gone)"); continue
         if _h(cur) != x["hash"]:
@@ -182,11 +184,16 @@ def apply(recreate=()):
     print(f"result: {result_path()}\n{head}")
     return 1 if tally["failed"] else 0
 
+FLAGS = {"--dry-run", "--apply", "--recreate", "--skip-deletes"}
+
 def main(argv):
+    rec_val = argv[argv.index("--recreate") + 1] if "--recreate" in argv and argv.index("--recreate") + 1 < len(argv) else None
+    bad = [a for a in argv if a not in FLAGS and a != rec_val]
+    if bad:                                                   # #1674: never fall through to the dry run (it posts an owner card)
+        print(f"unknown flag: {' '.join(bad)}\nusage: privacy_cleanup.py [--dry-run] | --apply [--skip-deletes] [--recreate 12,13]", file=sys.stderr); return 2
     if "--apply" in argv:
-        rec = []
-        if "--recreate" in argv: rec = [int(v) for v in re.findall(r"\d+", argv[argv.index("--recreate") + 1])]
-        return apply(rec)
+        rec = [int(v) for v in re.findall(r"\d+", rec_val or "")]
+        return apply(rec, "--skip-deletes" in argv)
     return dry_run()
 
 if __name__ == "__main__":

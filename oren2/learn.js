@@ -474,6 +474,9 @@ function autoBanks(){const W=window;
   const G=W.GAPS;if(G&&Array.isArray(G.STORIES)&&!BANKS['gaps-story'])C.bank('gaps-story',{name:'סיפורי הספרייה',acts:G.STORIES.map((_,i)=>'story-'+i),items:()=>G.STORIES.map(x=>({k:x.t})),perWeek:2});
   const E=W.ENGLISH2;if(E&&Array.isArray(E.THEMES)&&!BANKS['eng-words'])C.bank('eng-words',{name:'מילים באנגלית',acts:['eng-voc'],items:()=>E.THEMES.flatMap(th=>(th.words||th.w||th.items||[]).map(w=>({k:Array.isArray(w)?w[0]:typeof w==='object'?(w.en||w.k||JSON.stringify(w)):w}))),perWeek:12});
   const X=W.EXPLORE2;if(X&&typeof X.kidTexts==='function'&&!BANKS['explore-facts'])C.bank('explore-facts',{name:'עובדות בחוקרים',acts:tryv(()=>X.ids())||[],items:()=>X.kidTexts().map(k=>({k})),perWeek:15});
+  /* #1618 the lesson quizzes: each own bank (seen items tracked); a bank no bigger than one round shows in the parent's content runway as nearly used up */
+  if(X&&X.DATA&&X.DATA.banks){const bs=tryv(()=>X.DATA.banks())||{};Object.keys(bs).forEach(id=>{const bid='x2-'+id;if(!BANKS[bid])C.bank(bid,{name:plain(((T.ACT||{})[id]||{}).name||id),acts:[id],items:()=>bs[id].map(q=>({k:q.q,lv:q.lv})),level:()=>tryv(()=>X.level(id)),upto:true,perWeek:3});});}
+  if(T.ISR&&!BANKS['tq-world-il'])C.bank('tq-world-il',{name:'הארץ שלנו',acts:['world-il'],items:()=>T.ISR.map(x=>({k:x[0]})),perWeek:3});
   if(T.TOG&&!BANKS.together)C.bank('together',{name:'משחקים ביחד',acts:[],items:()=>T.TOG.map(a=>({k:a.k})),perWeek:2});
   if(T.RW&&!BANKS.realworld)C.bank('realworld',{name:'משימות בבית',acts:[],items:()=>Object.keys(T.RW).map(k=>({k})),perWeek:1});
   if(!BANKS['pp-write'])C.bank('pp-write',{name:'משימות כתיבה על דף',acts:['ln-paper'],items:()=>C.PW.map(x=>({k:x.k})),perWeek:2});}

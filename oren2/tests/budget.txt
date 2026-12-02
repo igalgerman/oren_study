@@ -76,3 +76,4 @@ walk 100                  # #100 speaker buttons >= 44 px measured inside the ac
 mcp 60                    # #674 MCP server on the worker: auth/revoke, every tool, writes logged, rate limits (worker + fake KV/D1, no browser): ~2 s
 savesafe 120              # #1613 reload, full store, first-read retry, per-field merge round trip, tab close, damaged save: ~50 s
 typekeys 60               # #1666 real key presses (CDP) in the rain game and a lesson, English + Hebrew layout, 27 letters, odd keyboards, focus, overlay freeze, wrong key: ~12 s
+norepeat-desktop 140              # #1618 plays each of the 12 lesson quizzes 4 rounds (again, synced second device, later day): ~70 s

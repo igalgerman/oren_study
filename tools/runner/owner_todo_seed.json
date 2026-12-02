@@ -185,6 +185,44 @@
   "kind": "step"
  },
  {
+  "slug": "infra-repo-create",
+  "project": "infra",
+  "issue": 1635,
+  "title_he": "ליצור את מאגר התשתית החדש (שלב 1)",
+  "steps_he": [
+   "לפתוח PowerShell בתיקיית הפרויקט",
+   "להריץ: python tools/split/owner_create_repo.py --repo igalgerman/sw-factory --dry-run, ואם הכול תקין להריץ שוב בלי --dry-run"
+  ],
+  "check": "repo-exists",
+  "kind": "step"
+ },
+ {
+  "slug": "infra-repo-settings",
+  "project": "infra",
+  "issue": 1635,
+  "title_he": "להחיל על מאגר התשתית את ההגדרות (שלב 2, אחרי הייבוא הראשון)",
+  "steps_he": [
+   "להריץ: python tools/split/owner_create_repo.py --repo igalgerman/sw-factory --settings-only --dry-run",
+   "אם הכול תקין להריץ שוב בלי --dry-run",
+   "להריץ: python tools/split/game_settings.py --check-infra igalgerman/sw-factory ולראות OK"
+  ],
+  "check": "branch-rule",
+  "kind": "step"
+ },
+ {
+  "slug": "infra-remote-switch",
+  "project": "infra",
+  "issue": 1635,
+  "title_he": "להעביר את ה-origin של התיקיות במחשב למאגר החדש",
+  "steps_he": [
+   "לפתוח PowerShell בתיקיית הפרויקט",
+   "להריץ: python tools/split/owner_switch_remote.py --old igalgerman/oren_study --new igalgerman/sw-factory --dry-run, ואז שוב בלי --dry-run",
+   "להריץ: git remote -v ולראות origin חדש ו-old"
+  ],
+  "check": "",
+  "kind": "step"
+ },
+ {
   "slug": "console-push-keys",
   "project": "game",
   "issue": 1586,
