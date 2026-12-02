@@ -97,6 +97,15 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('a saved creation is a small picture: tapping it brings it back and plays it',await p.evaluate(()=>{const m=document.querySelector('.iv-mini');return !!m&&window.__invent.mine.length>=2&&document.querySelector('.iv-stage').classList.contains('play');}));
  await p.locator('.iv-clear').click();await sleep(100);
  ok('start over clears the stage but keeps the saved ones',await p.evaluate(()=>window.__invent.mine.length===0&&document.querySelectorAll('.iv-p').length===0&&window.__invent.saved.length>=3&&document.querySelector('.iv-clear').hidden));
+ // #1603 fast taps: the latest part word replaces the waiting one, nothing queues up, nothing is dropped for "queue full", the page stays small
+ await p.evaluate(()=>{window.__invent&&0;window.TAL_invent();});await sleep(300);
+ const fb=await p.evaluate(async()=>{const O=window.OREN,I=window.__invent,E=window.__EV,SQ=window.__sq;const sl=ms=>new Promise(r=>setTimeout(r,ms));const bs=[...document.querySelectorAll('.iv-part')],bs0=bs;
+   for(let i=0;i<30;i++){bs0[i%8].click();await sl(15);}await sl(2500);const full0=E.buf.filter(e=>e.k==='au'&&e.why==='full').length,n0=document.getElementsByTagName('*').length;
+   let maxq=0,maxp=0,said=[];const s0=O.say;O.say=(t,...r)=>{said.push(t);return s0(t,...r);};
+   for(let r=0;r<10;r++){for(let i=0;i<60;i++){bs[i%bs.length].click();maxq=Math.max(maxq,SQ.list.length);maxp=Math.max(maxp,document.querySelectorAll('.iv-p').length);await sl(15);}await sl(300);}
+   await sl(2500);O.say=s0;
+   return {full:E.buf.filter(e=>e.k==='au'&&e.why==='full').length-full0,nodes:document.getElementsByTagName('*').length-n0,maxq,maxp,said:said.length,mine:I.mine.length,saved:I.saved.length,alive:!!document.querySelector('.iv-part')};});
+ ok('#1603 600 fast taps: no voice line dropped for "queue full", at most 3 parts on the stage, page nodes flat, the screen still answers',fb.full===0&&fb.maxp<=3&&fb.nodes<=2&&fb.alive&&fb.said<120,JSON.stringify(fb));
  // the size cap: 20 different creations keep only the last MAX; a broken save is cleaned, not a crash
  const cap=await p.evaluate(()=>{const I=window.__invent,ids=I.PARTS.map(x=>x.id);let k=0;for(let a=0;a<ids.length&&k<20;a++)for(let b=0;b<ids.length&&k<20;b++){if(a===b)continue;I.add(ids[a]);I.add(ids[b]);k++;}
    const T=window.TAL;const big=T.S().inv.list.length;T.S().inv.list=[['ball'],['nope','star','ball','box','tri'],'x',null,['ring','drop']];window.TAL_invent();return {big,max:I.MAX,after:window.__invent.saved,}});

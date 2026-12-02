@@ -40,17 +40,18 @@ function open(back){const back0=back||O.showMap;T.setKey(null);O.setScreen('sTal
   box.append(stage,hint,grid,saved);s.appendChild(box);
   let mine=[],alive=true,tmr=[];
   const stop=()=>{alive=false;tmr.forEach(clearTimeout);tmr=[];if(cur===stop)cur=null;};
-  const later=(ms,f)=>{const t=setTimeout(()=>{if(alive&&box.isConnected)f();},ms);tmr.push(t);};
   const draw=()=>{slots.innerHTML='';mine.forEach((id,i)=>{const p=P(id),el=h('div','iv-p mv-'+p.mv,svg(p,i===0));el.style.setProperty('--d',(i*.3)+'s');slots.appendChild(el);});
     for(let i=mine.length;i<MAXP;i++)slots.appendChild(h('div','iv-empty'));
     stage.classList.toggle('has',mine.length>0);clear.hidden=!mine.length;hint.textContent=mine.length===1?MORE:mine.length?'':RULE;hint.hidden=mine.length>1;};
   const showSaved=()=>{saved.innerHTML='';const l=store().list;saved.hidden=!l.length;l.slice().reverse().forEach(ids=>{const b=h('button','iv-mini');b.setAttribute('aria-label','הַמְצָאָה');
     b.innerHTML=ids.map((id,i)=>`<span class="iv-m">${svg(P(id),i===0)}</span>`).join('');b.onclick=()=>{if(locked())return;mine=ids.slice();draw();perform();};saved.appendChild(b);});};
   /* the creature moves, makes its sounds and says its silly words (each word its own clip, after the sounds) */
+  /* #1603 one waiting voice: a new tap replaces the word (or words) still waiting, so fast taps never fill the voice line; the page keeps one timer, not one per tap */
+  let vt=null,pt=null;const spk=(ids,ms)=>{clearTimeout(vt);vt=setTimeout(()=>{if(alive&&box.isConnected)ids.forEach(id=>O.say(T.spk?T.spk(P(id).w):P(id).w));},ms);tmr.push(vt);if(tmr.length>12)tmr=tmr.filter(t=>t===vt||t===pt);};
   const perform=()=>{stage.classList.remove('play');void stage.offsetWidth;stage.classList.add('play');playSound(mine);const ms=mine.length*400+250;
-    later(ms,()=>{stage.classList.remove('play');});later(ms-150,()=>{mine.forEach(id=>O.say(T.spk?T.spk(P(id).w):P(id).w));});};
+    clearTimeout(pt);pt=setTimeout(()=>{stage.classList.remove('play');},ms);tmr.push(pt);spk(mine.slice(),ms-150);};
   const add=id=>{if(locked())return;if(mine.length>=MAXP)mine.shift();mine.push(id);draw();
-    if(mine.length>=2){keep(mine);showSaved();perform();}else{sfx.pop(3);O.say(T.spk?T.spk(P(id).w):P(id).w);}};
+    if(mine.length>=2){keep(mine);showSaved();perform();}else{sfx.pop(3);spk([id],60);}};
   PARTS.forEach(p=>{const b=h('button','iv-part',svg(p));b.setAttribute('aria-label',p.w);b.onclick=()=>add(p.id);grid.appendChild(b);});
   stage.onclick=()=>{if(mine.length>=2&&!locked())perform();};
   clear.onclick=()=>{mine=[];draw();sfx.pop(1);};
