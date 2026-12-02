@@ -155,10 +155,12 @@ const { chromium } = require('playwright');
       for (let j = 0; j < keys.length; j++) { await sl(30); const w = window.__quiz.wrap, bs = w.querySelectorAll('.chb'); if (!bs[window.__quiz.ans]) break; const i0 = window.__quiz.i; bs[window.__quiz.ans].click(); for (let w = 0; w < 150 && window.__quiz.i === i0 && window.__quiz.wrap.isConnected && !(j === keys.length - 1 && !ov.hidden); w++) await sl(20); }
       await sl(400); return { keys, fx: !!(T.S().tl[id] || {}).fx, again: !ov.hidden && [...ov.querySelectorAll('.bigbtn.plain')].length > 0 }; }; };
   await p3.evaluate(HELP); await p4.evaluate(HELP);
-  const ids = await p3.evaluate(() => { const B = window.EXPLORE2 && window.EXPLORE2.DATA.banks(); return Object.keys(B || {}).concat(['yr-gk']).filter((x, i, a) => a.indexOf(x) === i && window.TAL.ACT[x]); });
+  const ids = await p3.evaluate(() => { const B = window.EXPLORE2 && window.EXPLORE2.DATA.banks(); return Object.keys(B || {}).concat(['yr-gk'], window.EXPLORE2.ids().filter(x => window.TAL.ACT[x] && window.TAL.ACT[x].gen)).filter((x, i, a) => a.indexOf(x) === i && window.TAL.ACT[x]); });
   const bad18 = [], na18 = [];
+  /* a generator lesson (no finite bank) draws fresh random questions each round: only 'again' offered and not fixed is checked */
+  const gen18 = new Set(await p3.evaluate(() => window.EXPLORE2.ids().filter(x => window.TAL.ACT[x] && window.TAL.ACT[x].gen)));
   for (const id of ids) {
-    const size = await p3.evaluate(id => { const a = window.TAL.ACT[id], bk = (window.EXPLORE2.DATA.banks()[id]) || a.bank || []; const L = window.EXPLORE2.level(id); return bk.filter(q => q.lv <= L).length; }, id);
+    const size = await p3.evaluate(id => { const a = window.TAL.ACT[id], bk = (window.EXPLORE2.DATA.banks()[id]) || a.bank || []; const L = window.EXPLORE2.level(id); return a.gen ? 1e9 : bk.filter(q => q.lv <= L).length; }, id);
     const r1 = await p3.evaluate(id => window.__round(id, false), id); if (r1.none) { na18.push(id); continue; }
     const n = r1.keys.length;
     /* a synced second device gets the first device's save (tl + learning records), then plays its own round */
@@ -171,13 +173,18 @@ const { chromium } = require('playwright');
     await p3.evaluate(() => { window.__off += 864e5; });
     const r3 = await p3.evaluate(id => window.__round(id, false), id);
     const seenSoFar = new Set(r1.keys), rep = [];
-    [['again', r2], ['synced device', rd], ['next day', r3]].forEach(([nm, r]) => { if (!r || !r.keys) return; r.keys.forEach(k => { if (seenSoFar.has(k) && seenSoFar.size < size) rep.push(nm + ':' + k.slice(0, 20)); seenSoFar.add(k); }); });
+    [['again', r2], ['synced device', rd], ['next day', r3]].forEach(([nm, r]) => { if (!r || !r.keys) return; r.keys.forEach(k => { if (!gen18.has(id) && seenSoFar.has(k) && seenSoFar.size < size) rep.push(nm + ':' + k.slice(0, 20)); seenSoFar.add(k); }); });
     const offered = size > n * 2 ? (r1.again && r2 && r2.keys) : true;
     if (rep.length || r1.fx && size > n * 2 || !offered) bad18.push(id + ' (bank ' + size + ', round ' + n + (r1.fx ? ', fx' : '') + (!offered ? ', no again' : '') + ': ' + rep.slice(0, 2).join(' ') + ')');
   }
-  ok(ids.length >= 9 && !bad18.length, '#1618 every lesson quiz (' + ids.length + ') draws from a seen-tracked bank: "again" gives other questions, also on a later day and on a synced second device, never marked fixed; repeating: ' + (bad18.join('; ') || 'none') + (na18.length ? ' [no quiz: ' + na18.join(',') + ']' : ''), bad18.join('; '));
+  ok(ids.length >= 12 && !bad18.length && !na18.length, '#1618 every lesson quiz (' + ids.length + ') draws from a seen-tracked bank: "again" gives other questions, also on a later day and on a synced second device, never marked fixed; repeating: ' + (bad18.join('; ') || 'none') + (na18.length ? ' [no quiz: ' + na18.join(',') + ']' : ''), bad18.join('; ') + na18.join(','));
   const ru = await p3.evaluate(() => { const r = window.LEARN.runwayAll().find(x => x.bank === 'tq-world-il'); return r ? { total: r.total, acts: r.acts } : null; });
   ok(ru && ru.acts.includes('world-il'), '#1618 a lesson bank (world-il, with its own seen-tracking) is in the parent runway list', JSON.stringify(ru));
+  /* every lesson bank is in the parent's runway; a bank played to its end (one round or less) is listed as running out */
+  const rw = await p3.evaluate(() => { const lb = window.EXPLORE2.DATA.banks(), have = new Set(window.LEARN.runwayAll().map(r => r.bank)), miss = Object.keys(lb).filter(id => !have.has('x2-' + id));
+    const id = Object.keys(lb).sort((a, b) => lb[a].length - lb[b].length)[0]; lb[id].forEach(q => window.LEARN.seen('x2-' + id, q.q, true, false));
+    return { miss, endLow: window.LEARN.runway().some(r => r.bank === 'x2-' + id), id }; });
+  ok(!rw.miss.length && rw.endLow, '#1618 every lesson bank is in the parent runway; one played to its end is listed as running out', JSON.stringify(rw));
   ok(errs3.length === 0, 'no page errors (#1618)', errs3.join(' | '));
   await b.close();
   L.finish('norepeat', out);
