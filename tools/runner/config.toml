@@ -4,6 +4,7 @@ game_repo = "igalgerman/learn-quest"    # #792: GAME repo, game PRs open here; u
 route_to_game = false   # #1122: issues route to GAME only when true (#796 part D turns it on at the cutover); false = all issues start in INFRA
 data_repo = "igalgerman/family-vault"   # #792: DATA repo (private)
 remote = "origin"
+merge_where = "pc"              # #862: who merges a reviewed, green PR: "pc" = the runner on the PC (as before); "actions" = .github/workflows/merge.yml (App token), the runner only waits. Switch to "actions" only after the repo secrets MERGE_APP_ID / MERGE_APP_KEY exist (owner to-do)
 branch = "main"
 model = "sonnet"
 git_email = "4981680+igalgerman@users.noreply.github.com"   # #889: the only address sessions commit with (GitHub e-mail privacy push-block)
