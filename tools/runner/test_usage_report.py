@@ -17,6 +17,15 @@ assert m["week_pts"] == 12 and m["pts_per_busy_h"] == 0.25 and m["control_share"
 l = U.line(m, NOW)
 assert "12.0/14" in l and "0.25" in l and "30%" in l and "15k" in l and "unknown" not in l, l
 
+# #1338: the inspector's own share of the recorded tokens is in the line (target <= 10%); unknown without records, never 0
+assert m["inspector_share"] == 0.0 and "inspector 0%" in l, (m, l)
+si = sess + [{"ts": NOW - H, "event": "Stop", "session": "i", "role": "inspector", "tokens": 100, "context": 5, "origin": "local"}]
+mi = U.measures(hist, si, NOW); assert round(mi["inspector_share"], 1) == 9.1 and "inspector 9%" in U.line(mi, NOW), mi
+assert U.measures(hist, [], NOW)["inspector_share"] is None
+# the role text says which events start an inspector check
+doc = (Path(__file__).resolve().parents[2] / "docs" / "roles" / "INSPECTOR_HANDOFF.template.md").read_text(encoding="utf-8")
+assert "## EVENTS (#1338)" in doc and "no event = no check round" in doc and "owner" in doc.split("## EVENTS (#1338)")[1].split("\n## ")[0], "inspector role file lacks the events rule"
+
 # missing sources: unknown, never zero
 m0 = U.measures([], [], NOW); l0 = U.line(m0, NOW)
 assert all(v is None for k, v in m0.items() if k != "window") and l0.count("unknown") == 5 and " 0" not in l0.replace("0:00", ""), l0
