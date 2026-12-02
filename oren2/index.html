@@ -1263,7 +1263,7 @@ try{const v=JSON.parse(rawSave||'null');if(v&&typeof v==='object'&&v.v===4)save=
 /* #1613 every save field has ONE merge rule (MERGE below; tests/savesafe.test.js fails on a field without one). Fields in FT are replaced as a whole by the
    device whose OWN change is newer: save.ft[k] = when this device last changed field k (stamped in persist and at the start of every merge; 0 = this device never changed it, so it never wins over a real value).
    Only a save with no ft at all (from before #1613) counts its whole-save time t for every field: a device that never touched a field must not win it just because it saved something else (a settings change) later */
-const FT=['gems','av','k','bw','tc','made','art','tunes','daily','typ','kpic','jar','mood','prof','arc','togL','ship','garden','bag','frtch','carryK','last'];/* frtch, carryK: the friend's once-per-path / once-per-day marks, last: the last activity: the newest one wins (a 'once' moment does not repeat on the other device) */
+const FT=['gems','av','k','bw','tc','made','art','tunes','daily','typ','kpic','jar','mood','prof','arc','togL','ship','garden','bag','frtch','carryK','last','fwk','frk','frb','ez','inv','rd'];/* #1680 the friend's week/marks/streak, the friend's easy-mode mark, the inventor and the reading level: newest own change wins *//* frtch, carryK: the friend's once-per-path / once-per-day marks, last: the last activity: the newest one wins (a 'once' moment does not repeat on the other device) */
 const ftBase={};
 function ftStamp(){if(kidSave)return;const f=save.ft=(save.ft&&typeof save.ft==='object')?save.ft:{};for(const k of FT){const j=JSON.stringify(save[k]===undefined?null:save[k]);if(j!==ftBase[k]){ftBase[k]=j;f[k]=Date.now();}}}
 const ftOf=(x,k)=>x.ft&&typeof x.ft==='object'?(+x.ft[k]||0):(+x.t||0);
@@ -1312,7 +1312,7 @@ function mergeIn(o){if(!o||typeof o!=='object')return;ftStamp();/* #1613 a chang
   mergeLoose(o);dailyApply(save.daily,dFin);hatsBack();ftStamp();}
 /* #1613 the small fields that had no merge rule (they never reached other devices and an upload could drop them) */
 function mergeLoose(o){
-  for(const k of ['frt','wrT','petMig','avOren'])if(+o[k]>(+save[k]||0))save[k]=+o[k];
+  for(const k of ['frt','wrT','petMig','avOren','artT','kpicT','moodT','profT','jarT'])if(+o[k]>(+save[k]||0))save[k]=+o[k];
   /* the words he tapped (newest last): both lists joined, each word once, the last 40 kept */
   if(Array.isArray(o.askw)){const a=Array.isArray(save.askw)?save.askw:[];for(const w of o.askw)if(typeof w==='string'&&w&&!a.includes(w))a.push(w);save.askw=a.slice(-40);}
   if(o.lc&&typeof o.lc==='object'){const m=save.lc=save.lc||{};for(const k of Object.keys(o.lc))m[k]=1;}/* lessons already seen */
@@ -1321,14 +1321,16 @@ function mergeLoose(o){
   if(o.gls&&typeof o.gls==='object'){const g=save.gls;if(!g||o.gls.d>g.d)save.gls=o.gls;else if(o.gls.d===g.d)g.i=[...new Set([...(g.i||[]),...(o.gls.i||[])])];}
   if(o.jw&&typeof o.jw==='object'&&Array.isArray(o.jw.done)){const j=save.jw;if(!j||!Array.isArray(j.done)||o.jw.d>j.d)save.jw=o.jw;
     else if(o.jw.d===j.d){const n=x=>x.done.reduce((a,b)=>a+(b?1:0),0);if(JSON.stringify(o.jw.ids)===JSON.stringify(j.ids))j.done=j.done.map((v,i)=>v||o.jw.done[i]?1:0);else if(n(o.jw)>n(j))save.jw=o.jw;if(o.jw.fin)save.jw.fin=1;}}
-  if(o.frh&&typeof o.frh==='object'){const h=save.frh=save.frh||{};for(const [m,x] of Object.entries(o.frh)){const c=h[m];if(!c||x.d>c.d)h[m]=x;else if(x.d===c.d){c.n=Math.max(c.n|0,x.n|0);if(x.y)c.y=1;}}}}
+  if(o.frh&&typeof o.frh==='object'){const h=save.frh=save.frh||{};for(const [m,x] of Object.entries(o.frh)){const c=h[m];if(!c||x.d>c.d)h[m]=x;else if(x.d===c.d){c.n=Math.max(c.n|0,x.n|0);if(x.y)c.y=1;}}}
+  /* #1680 a field this device has no rule for (or never wrote) is kept as the other copy has it: an upload can never drop it */
+  for(const k of Object.keys(o))if(save[k]===undefined&&o[k]!==undefined&&MERGE[k]!=='local')save[k]=JSON.parse(JSON.stringify(o[k]));}
 /* #1613 THE merge rule of every top-level save field (the test fails on a field missing here): max = the larger number / union = both lists or maps /
    ft = newest own change wins (FT) / newer = newer stamp or day wins / local = stays on its device */
 const MERGE={v:'local',snd:'local',sndMig610:'local',music:'local',hold:'local',t:'newer',ft:'ft',
   s:'max',m:'union',seen:'union',story:'union',rq:'union',days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
   en2:'max',trio:'union',mix:'newer',mixIntro:'max',th:'union',alog:'union',now:'newer',time:'max',st:'max',set:'newer',setT:'newer',iss:'max',last:'ft',dom:'max',rw:'max',coach:'max',cnt:'max',tg:'max',pcA:'max',pcU:'max',pk:'max',pkx:'max',hb:'max',lrn:'union',kn:'union',help:'union',health:'union',
   gems:'ft',av:'ft',k:'ft',bw:'ft',tc:'ft',made:'ft',art:'ft',tunes:'ft',daily:'ft',typ:'ft',kpic:'ft',jar:'ft',mood:'ft',prof:'ft',arc:'ft',togL:'ft',ship:'ft',garden:'ft',bag:'ft',
-  frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',carryK:'ft',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union'};
+  frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',carryK:'ft',fwk:'ft',frk:'ft',frb:'ft',ez:'ft',inv:'ft',rd:'ft',artT:'max',kpicT:'max',moodT:'max',profT:'max',jarT:'max',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union'};
 /* #1594 ROOT CAUSE: save.daily (the day path d.t/d.done and the not-again list d.q) is replaced as a whole by the newer device, so what the other device finished or quit today was forgotten and offered again. Same day: every finished mission (done mark or d.q) of either copy is marked done on the winner, and unknown ones go to d.q. */
 function dailyFinished(a,b){const ids=new Set();for(const d of [a,b])if(d&&d.d&&Array.isArray(d.t)&&Array.isArray(d.done)&&a&&b&&a.d===b.d){d.t.forEach((x,i)=>{if(d.done[i])ids.add(x);});(d.q||[]).forEach(x=>ids.add(x));}return ids;}
 function dailyApply(d,ids){if(!d||!ids.size||!Array.isArray(d.t)||!Array.isArray(d.done))return;ids.forEach(x=>{const i=d.t.findIndex((y,k)=>y===x&&!d.done[k]);if(i>=0)d.done[i]=1;d.q=d.q||[];if(!d.q.includes(x))d.q.push(x);});}
