@@ -9,7 +9,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('no path before the kid plays (#677: the level map and one big play)',await p.evaluate(()=>window.TAL.S().daily.t.length===0&&!!document.querySelector('#sHome .lmap')&&!!document.querySelector('#sHome .bigbtn.huge')));
  await p.evaluate(()=>window.TAL.chooseDay('math'));await sleep(200);
  // create parent
- await p.click('#sHome .parbtn');await p.fill('#pw1','abcd');await p.fill('#pw2','abcd');await p.keyboard.press('Enter');await sleep(300);
+ await L.parentLogin(p,()=>p.click('#sHome .parbtn'),'#sPar,.pchoice');   /* #1736 wait for the screen, not a fixed sleep */
  // missions tab: today controls
  await p.evaluate(()=>window.TAL.parentPanel('plan'));await sleep(200);
  const t0=await p.evaluate(()=>window.TAL.S().daily.t.slice());
@@ -34,7 +34,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN;T.S().time[O.today()]=31*60;});await sleep(5600);ok('time-up lock shown',await p.locator('.tlock').count()===1);ok('#8 time lock: the parent button is small and plain ("להורים", no nikud)',await p.evaluate(()=>{const b=document.querySelector('.tlock .bigbtn.tpb');return !!b&&b.textContent.includes('להורים')&&parseFloat(getComputedStyle(b).fontSize)<18;}));
  await L.shot(p,{path:L.SHOTDIR+'/timeup.png'});
  await p.evaluate(()=>{window.OREN.showMap();document.querySelector('#ov').hidden=true;});await sleep(5600);ok('lock persists (kid cannot dismiss)',await p.locator('.tlock').count()===1);
- await p.locator('.tlock .bigbtn').click();await sleep(150);await p.locator('#pw1').click();await p.keyboard.type('abcd');await p.keyboard.press('Enter');await sleep(200);await p.locator('#ov .bigbtn',{hasText:'+20'}).click();await sleep(300);
+ await L.parentLogin(p,()=>p.locator('.tlock .bigbtn').click(),'#ov .bigbtn:has-text("+20")');await p.locator('#ov .bigbtn',{hasText:'+20'}).click();await sleep(300);
  ok('parent adds time → unlocked',await p.locator('.tlock').count()===0&&await p.evaluate(()=>window.TAL.S().set.lim.today.min===51));
  await sleep(5600);ok('stays unlocked after adding time',await p.locator('.tlock').count()===0);
  // bedtime

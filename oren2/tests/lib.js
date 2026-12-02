@@ -65,3 +65,17 @@ module.exports.doLesson = async page => { for (let k = 0; k < 40; k++) { if (awa
 /* #791: a part source holds kid-name tokens; load it (node, global window) with the dummy name filled in, like the build does. Returns its module.exports. */
 module.exports.loadSrc = f => { const KN = require('../cf/tools/kidname.js'), m = { exports: {} };
   new Function('window', 'module', 'exports', KN.fill(fs.readFileSync(path.join(ROOT, f), 'utf8'), KN.dummy()))(global.window, m, m.exports); return m.exports; };
+
+/* #1736 the parent login, waiting for the screen that follows instead of a fixed sleep. `open` opens the login (skipped when it is already open); the password is 'abcd'
+   (created when the form asks twice). One retry; if the next screen still does not come, the page state is printed so the failure says why. */
+module.exports.parentLogin = async (page, open, after) => {
+  for (let t = 0; t < 2; t++) {
+    if (!(await page.locator('#pw1').count())) await open();
+    await page.waitForSelector('#pw1', { timeout: 15000 });
+    await page.fill('#pw1', 'abcd'); if (await page.locator('#pw2').count()) await page.fill('#pw2', 'abcd');
+    await page.keyboard.press('Enter');
+    try { await page.waitForSelector(after, { timeout: 8000 }); return; }
+    catch (e) { console.log('parentLogin: "' + after + '" did not appear (try ' + (t + 1) + '): ' + JSON.stringify(await page.evaluate(() => { const o = document.querySelector('#ov'); return { hidden: o && o.hidden, ov: o && o.textContent.slice(0, 80), pw1: !!document.querySelector('#pw1'), screen: (document.querySelector('.screen:not([hidden])') || {}).id }; }))); }
+  }
+  await page.waitForSelector(after, { timeout: 5000 });
+};

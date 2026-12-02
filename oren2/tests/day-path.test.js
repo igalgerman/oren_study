@@ -197,7 +197,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  const cl=await p.evaluate(()=>{const d=window.TAL.S().daily,i=d.done.findIndex(x=>!x);return {home:!document.querySelector('#sHome').hidden,first:d.t[i]};});
  ok('#657 pick -> close -> it stays the first mission of the path',cl.home&&cl.first===op.first,JSON.stringify({cl,op}));
  // --- parent: "I have time now" ---
- await p.click('#sHome .parbtn');await p.fill('#pw1','abcd');await p.fill('#pw2','abcd');await p.keyboard.press('Enter');await sleep(300);
+ await L.parentLogin(p,()=>p.click('#sHome .parbtn'),'.pchoice .ucard.tog');   /* #1736 wait for the screen, not a fixed sleep */
  await p.locator('.pchoice .ucard.tog').click();await sleep(200);
  const chips=await p.locator('#ov .togp .pchip').count();ok('parent sees ~10 joint activities + surprise',chips>=11,String(chips));
  const nx0=await p.evaluate(()=>window.TAL.S().daily.done.findIndex(x=>!x));
