@@ -175,13 +175,17 @@ def tick(now=None, run=None, c=None, cache=None, reg=None, gov=None, own=None):
             digest = hashlib.sha1(json.dumps(body, sort_keys=True).encode()).hexdigest()
             last = pushed.get(name) or {}
             if digest == last.get("digest") and now - last.get("at", 0) < PUSH_EVERY_S: continue
-            code, _ = CM.http("POST", c["url"].rstrip("/") + "/api/console/state", c["push_key"], body)
+            code, _ = CM.http("POST", state_url(c["url"]), c["push_key"], body)
             if code != 200: log(f"state of {name} not pushed (HTTP {code}); retried next tick"); failed = True; continue
             pushed[name] = {"digest": digest, "at": now, "bytes": n}
         _save(st)
         return failed
     except Exception as e:
         log(f"tick failed: {type(e).__name__}: {e}"); return True
+
+def state_url(base):
+    """The one place that names the state push endpoint (#880, #888 reuse it)."""
+    return base.rstrip("/") + "/api/console/state"
 
 if __name__ == "__main__":
     print(ghcache.console_reads() or "no foreign repo is read")
