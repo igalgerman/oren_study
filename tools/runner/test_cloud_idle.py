@@ -36,7 +36,8 @@ def boom(_): raise OSError("no url")
 m, st3 = C.tick(T0 + 31 * M, cache(T0), 3, 1200, {"since": T0}, boom); assert m is None and st3.get("alarm_at")
 # no secrets -> 'no secrets', exit 0, nothing sent
 import subprocess, sys
-r = subprocess.run([sys.executable, "cloud_idle.py", os.path.join(tempfile.mkdtemp(), "s.json")], capture_output=True, text=True, env={**os.environ, "CONSOLE_URL": "", "CONSOLE_PUSH_KEY": ""})
+HERE = os.path.dirname(os.path.abspath(__file__))  # CI runs from the repo root; cwd=HERE so 'import progress_alarm' works
+r = subprocess.run([sys.executable, os.path.join(HERE, "cloud_idle.py"), os.path.join(tempfile.mkdtemp(), "s.json")], cwd=HERE, capture_output=True, text=True, env={**os.environ, "CONSOLE_URL": "", "CONSOLE_PUSH_KEY": ""})
 assert r.returncode == 0 and "no secrets" in r.stdout, (r.returncode, r.stdout, r.stderr)
 # progress from a branch past the 20th still counts (no [:20] cap)
 names = [f"lane/{i}" for i in range(30)]
