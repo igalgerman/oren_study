@@ -36,7 +36,7 @@ CREDIT_RE = re.compile(r"credit balance is too low|billing[_ ]error|insufficient
 KEY_RE = re.compile(r"invalid[ _]x-api-key|invalid api[ _-]?key|authentication[_ ](error|failed)|api key[^.\n]{0,30}(expired|revoked|disabled)|(expired|revoked) api key|\b401\b", re.I)
 READ_RE = re.compile(r"^[\s>*`_\-]*READ:?[\s*`_]*diff=ok\s+issue=ok\s+gate=ok[\s*`_.]*$", re.M)    # #1577: the reviewer says it read the diff, the issue WITH comments and the owner gate; #1672: also in `backticks`, **bold** or a list dash
 VERDICT_RE = re.compile(r"^\s*VERDICT:\s*\S+.*$", re.M)
-READ_ANY_RE = re.compile(r"^[\s>*`_\-]*READ:?.*$", re.M)
+READ_ANY_RE = re.compile(r"^[\s>*`_\-]*READ\b:?.*$", re.M)        # READ\b: never a README line
 
 def _denied(res, key=""):
     """#1672: the tool calls the SDK refused (tool + first 80 chars of the command), so a failed run says WHY it read nothing. Never the key."""
@@ -44,7 +44,7 @@ def _denied(res, key=""):
     for d in (getattr(res, "permission_denials", None) or [])[:8]:
         d = d if isinstance(d, dict) else getattr(d, "__dict__", {})
         inp = d.get("tool_input") or {}
-        out.append(mask(f"{d.get('tool_name', '?')}: {inp.get('command') or inp.get('file_path') or inp.get('pattern') or ''}"[:80], key))
+        out.append(mask(f"{d.get('tool_name', '?')}: {inp.get('command') or inp.get('file_path') or inp.get('pattern') or ''}", key)[:80])     # mask first, then cut: a cut key is never masked
     return out
 
 def settings(cfg):
@@ -160,7 +160,7 @@ async def _collect(stream, key=""):
     if not VERDICT_RE.search(text): return {"status": "incomplete", "text": "", "cost": cost, "turns": turns, "denied": denied}   # budget / turn limit: no verdict
     if not READ_RE.search(text):
         m = READ_ANY_RE.findall(text)
-        return {"status": "unread", "text": "", "cost": cost, "turns": turns, "denied": denied, "read_line": mask(m[-1].strip(" *`>-_")[:80], key) if m else "(no READ line)"}         # #1577: it could not read everything: no verdict
+        return {"status": "unread", "text": "", "cost": cost, "turns": turns, "denied": denied, "read_line": mask(m[-1].strip(" *`>-_"), key)[:80] if m else "(no READ line)"}         # #1577: it could not read everything: no verdict
     return {"status": "ok", "text": text, "cost": cost, "turns": turns, "denied": denied}
 
 def run_once(prompt, cwd, model, effort, key, s, query_fn=None, env=None):

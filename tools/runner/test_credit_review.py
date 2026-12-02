@@ -159,6 +159,16 @@ DENIED = [{"tool_name": "Bash", "tool_input": {"command": f"cd x && python3 tool
 assert go(stream(AssistantMessage(bad), result_with_denials(bad, DENIED)), r) is None
 row = rows(r)[0]; assert row["status"] == "unread" and row["read_line"] == "READ: diff=no issue=ok gate=ok", row
 assert row["denied"] and row["denied"][0].startswith("Bash: cd x && python3") and KEY not in json.dumps(row), row
+# 3c3. #1672 review: the key straddles char 80 of a denied command and of the READ line: no piece of it reaches the ledger (mask first, then cut)
+def no_key_piece(row):
+    j = json.dumps(row); return KEY not in j and not any(KEY[i:i + 6] in j for i in range(len(KEY) - 5))
+pre = "curl -s https://api.example/v1 -H x-api-key:"; cmd = pre + "a" * (70 - len("Bash: ") - len(pre)) + KEY + " -d @body.json"
+assert len("Bash: " + cmd.split(KEY)[0]) == 70
+bad2 = "x\nREAD: diff=no issue=ok gate=ok " + "n" * (70 - len("READ: diff=no issue=ok gate=ok ")) + KEY + " tail\nVERDICT: PASS"
+r = runs(); assert go(stream(AssistantMessage(bad2), result_with_denials(bad2, [{"tool_name": "Bash", "tool_input": {"command": cmd}}])), r) is None
+row = rows(r)[0]; assert row["status"] == "unread" and no_key_piece(row) and "***" in row["denied"][0] and "***" in row["read_line"], row
+# a README line is never taken for the READ line
+r = runs(); t3 = "x\nREADME says hi\nVERDICT: PASS"; assert go(stream(AssistantMessage(t3), ResultMessage(t3)), r) is None and rows(r)[0]["read_line"] == "(no READ line)", rows(r)[0]
 
 # 3d. #1577: the owner's compare script is read-only (no gh writes, no key text) and backs up first
 sh = (Path(__file__).parent / "compare_api_review.sh").read_text(encoding="utf-8")
