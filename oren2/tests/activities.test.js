@@ -79,7 +79,12 @@ const URL=L.URL;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   'mind-breath':async()=>{await p.evaluate(()=>window.__breath.finish());await click('#sTal .face');},
   'mind-feel':async()=>{await click('#sTal .face');await sleep(100);},
   'mind-jar':async()=>{await p.evaluate(()=>{const b=document.querySelectorAll('#sTal .thb');[0,3,5].forEach(i=>b[i].click());});await click('#sTal .btnrow .bigbtn');},
-  'mind-sounds':async()=>{await click('#sTal .ambb');await sleep(300);await click('#sTal .ambb:nth-child(2)');await sleep(300);return 'skip';},
+  'mind-sounds':async()=>{   // #1582: 60 s timer, 4 choices (no night in the field), done flow after the minute
+    const pre=await p.evaluate(()=>({n:[...document.querySelectorAll('#sTal .ambb span:last-child')].map(x=>x.textContent),sec:window.__sounds.sec,txt:window.__sounds.text}));
+    if(pre.n.length!==4||pre.n.some(x=>x.includes('בַּשָּׂדֶה'))||pre.sec!==60||!pre.txt.endsWith('1:00'))return 'BAD '+JSON.stringify(pre);
+    await click('#sTal .ambb');await sleep(300);await click('#sTal .ambb:nth-child(2)');await sleep(300);
+    await p.evaluate(()=>window.__sounds.finish());await sleep(200);
+    return await p.evaluate(()=>document.querySelectorAll('#sTal .face').length===4&&!document.querySelector('#sTal .ambb')?'skip':'NO DONE FLOW');},
   'mind-scan':async()=>{for(let k=0;k<9&&!(await ovOpen());k++){await click('#sTal .btnrow .bigbtn');await sleep(50);}},
   'code-maze':async()=>{let ok=0;for(let i=0;i<15;i++){await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.TAL.ACT['code-maze'].run(()=>{});});await sleep(100);await p.locator('#sTal .lvgo').click();await sleep(100);
       const L=await p.evaluate(()=>({n:window.__code.L.n,opt:window.__code.L.opt,len:window.__code.L.len,rep:window.__code.L.rep}));await p.evaluate(()=>window.__code.solve());for(let k=0;k<150&&!(await ovOpen());k++)await sleep(50);if(await ovOpen())ok++;console.log('  code lvl',i+1,JSON.stringify(L));}
