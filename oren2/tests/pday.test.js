@@ -32,7 +32,8 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
   await P.evaluate(() => window.TAL.parentPanel('rem')); await sleep(300);
   { const t = await txt(); ok('#621 health part while he plays: no "עוד לא שיחק היום"', !/עוד לא שיחק היום/.test(t), t.slice(0, 200)); }
   /* he stops: no heartbeat for 10 min (stale now.t), still no finished rows -> the line is back */
-  await K.close(); const stale = await P.evaluate(() => Date.now() - 10 * 60000); const sv = JSON.parse(KV2.get(FAM)); sv.now = Object.assign(sv.now || {}, { t: stale, s: stale }); KV2.set(FAM, JSON.stringify(sv));
+  await K.close(); { let last = null; for (let k = 0; k < 30; k++) { const cur = KV2.get(FAM); if (cur === last) break; last = cur; await sleep(300); } }   /* #1736 his last save may still be on its way: let the server copy settle before it is made stale by hand */
+  const stale = await P.evaluate(() => Date.now() - 10 * 60000); const sv = JSON.parse(KV2.get(FAM)); sv.now = Object.assign(sv.now || {}, { t: stale, s: stale }); KV2.set(FAM, JSON.stringify(sv));
   await P.evaluate(t => { const O = window.OREN; O.realSave.now = Object.assign(O.realSave.now || {}, { t, s: t }); const T = window.TAL; T.S().time && delete T.S().time[O.today()];
     const hd = (O.realSave.health || {})[O.today()]; if (hd) hd.dom = {}; window.TAL.parentPanel('day'); }, stale); await until(P, () => /עוד לא שיחק היום/.test(document.querySelector('#sPar').textContent) && !/משחק עכשיו/.test(document.querySelector('#sPar').textContent), null, 8000);   // #1736
   { const t = await txt(); ok('#621 stale heartbeat, no rows: "עוד לא שיחק היום" again', /עוד לא שיחק היום/.test(t) && !/משחק עכשיו/.test(t), t.slice(0, 200)); }
@@ -166,7 +167,8 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
     ok('#614 (the skip is on the server)', ((JSON.parse(KV.values().next().value).set || {}).pc || []).some(c => c.i === nid));
     /* each test page has its own fake clock from its load, so C's write gets a later time by hand (like a device whose clock runs ahead) */
     await C.evaluate(() => { const O = window.OREN, s = window.TAL.S().set; s.brk = 30; O.persist(); O.save.setT = Date.now() + 600000; return O.famNow(); });
-    for (let k = 0; k < 50 && JSON.parse(KV.values().next().value).set.brk !== 30; k++) await sleep(100);   // wait for C's save to land (a fixed sleep was too short under load)
+    /* famNow() does nothing while another sync of that page is still in flight (it only marks the save dirty), so ask again until C's save is on the server (a fixed sleep was too short under load) */
+    for (let k = 0; k < 80 && JSON.parse(KV.values().next().value).set.brk !== 30; k++) { await sleep(100); await C.evaluate(() => window.OREN.famNow()); }
     const srvPc = (JSON.parse(KV.values().next().value).set || {}).pc || [];
     ok('#614 a later save from another parent copy keeps the skip on the server', srvPc.some(c => c.i === nid) && JSON.parse(KV.values().next().value).set.brk === 30, JSON.stringify({ k: srvPc.map(c => c.k), skip: srvPc.some(c => c.i === nid), brk: JSON.parse(KV.values().next().value).set.brk }));
     await C.context().close();

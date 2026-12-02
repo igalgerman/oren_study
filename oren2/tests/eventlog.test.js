@@ -134,8 +134,9 @@ function fakeD1() {
     ok('#612 an older failure arriving later does not move it back', h3 === String(t0 + 60000), String(h3));
     D1.db.exec('DELETE FROM evlog'); }
   // ---------- part 2: the real page through the worker ----------
-  let FAIL = false, posts = 0; const MODE = { fail: 0, hang: 0, slow: 0, shfail: 0, poison: 0 }, SEEN = {}, WIRE = [];   // #1602 per-request test modes: first `fail` posts 503, next `hang` posts hang, `slow` ms delay, `shfail` screenshot posts 503
+  let FAIL = false, posts = 0; const CHAIN = {}; const MODE = { chain: 0, fail: 0, hang: 0, slow: 0, shfail: 0, poison: 0 }, SEEN = {}, WIRE = [];   // #1602 per-request test modes: first `fail` posts 503, next `hang` posts hang, `slow` ms delay, `shfail` screenshot posts 503
   const srv = http.createServer(async (q, r) => { let b = []; q.on('data', c => b.push(c)); q.on('end', async () => {
+    let release = null;
     if (q.url === '/api/log' && q.method === 'POST') { posts++; if (FAIL) { r.writeHead(503); return r.end('{}'); }
       let j = null; try { j = JSON.parse(Buffer.concat(b).toString()); } catch (e) {}
       if (j && j.sid && j.sid !== MODE.skip) { WIRE.push({ sid: j.sid, ver: j.ver, ev: (j.ev || []).length, sh: (j.sh || []).length, dup: j.dup || 0, len: Buffer.concat(b).length });
@@ -143,13 +144,14 @@ function fakeD1() {
         if (MODE.hang > 0) { MODE.hang--; return; }
         if (MODE.poison && (j.ev || []).some(e => e.k === 'pzn')) { r.writeHead(400); return r.end('{"error":"bad request"}'); }   // #1728 a batch the server refuses for good
         if (MODE.shfail > 0 && j.sh && j.sh.length) { MODE.shfail--; r.writeHead(503); return r.end('{}'); }
+        if (MODE.chain) { const prev = CHAIN[j.sid] || Promise.resolve(); CHAIN[j.sid] = new Promise(r => { release = r; }); await prev; }   // #1736 MODE.chain: one request of a session at a time, in arrival order (two slow requests used to be handled at once under load, so the dup check of the second could run before the first stored)
         if (MODE.slow) await sleep(MODE.slow);
         SEEN[j.sid] = (SEEN[j.sid] || 0) + 1; } }
     const body = b.length ? Buffer.concat(b) : undefined;
     let x = await m.default.fetch(new Request('http://localhost' + q.url, { method: q.method, headers: q.headers, body: q.method === 'GET' || q.method === 'HEAD' ? undefined : body }), env);
     const hd = {}; x.headers.forEach((v, k) => { hd[k] = v; }); let ab = Buffer.from(await x.arrayBuffer());
     if (MODE.build && q.method === 'GET' && (q.url === '/' || q.url.startsWith('/?'))) { ab = Buffer.from(ab.toString('utf8').replace('@@BUILD@@', MODE.build)); hd['content-length'] = String(ab.length); delete hd['content-encoding']; }   // #1681 a deploy build id on the served page
-    r.writeHead(x.status, hd); r.end(ab); }); }).listen(0);
+    r.writeHead(x.status, hd); r.end(ab); if (release) release(); }); }).listen(0);
   const BASE = 'http://localhost:' + srv.address().port;
   const summary = async (raw) => (await fetch(BASE + '/api/log/summary?days=1&all=1' + (raw ? '&raw=' + raw : ''), H)).json();
   const b = await chromium.launch();
@@ -398,9 +400,9 @@ function fakeD1() {
       await c10.close();
       // the session-start row still in flight when the page hides: the beacon carries it with dup:1, one copy
       const c11 = await b.newContext(L.VIEWPORT); await c11.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; window.__ssWait = 100; window.__logGap = 0; });
-      MODE.slow = 1000; const w11 = WIRE.length; const p11 = await c11.newPage(); await p11.goto(BASE + '/'); await p11.waitForFunction(() => window.OREN && window.OREN.evlog().sid, null, { timeout: 20000 }); const s11 = await p11.evaluate(() => window.OREN.evlog().sid);
+      MODE.slow = 1000; MODE.chain = 1; const w11 = WIRE.length; const p11 = await c11.newPage(); await p11.goto(BASE + '/'); await p11.waitForFunction(() => window.OREN && window.OREN.evlog().sid, null, { timeout: 20000 }); const s11 = await p11.evaluate(() => window.OREN.evlog().sid);
       for (let k = 0; k < 50 && !WIRE.slice(w11).some(x => x.sid === s11); k++) await sleep(100);
-      await p11.evaluate(() => dispatchEvent(new Event('pagehide'))); await sleep(3000); MODE.slow = 0;
+      await p11.evaluate(() => dispatchEvent(new Event('pagehide'))); await sleep(3000); MODE.slow = 0; MODE.chain = 0;
       const ss11 = ((await (await fetch(BASE + '/api/log/raw?sid=' + s11 + '&k=ss&n=5000', H)).json()).ev || []), w11s = WIRE.slice(w11).filter(x => x.sid === s11);
       ok('#1683 a start row in flight plus the page-hide beacon gives one stored copy (the beacon carries dup:1)', ss11.length === 1 && w11s.length >= 2 && w11s.slice(1).some(x => x.dup === 1), JSON.stringify({ n: ss11.length, w: w11s }));
       await c11.close(); }
