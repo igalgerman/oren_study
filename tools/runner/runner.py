@@ -700,6 +700,30 @@ def merge_ok_post_if_green(pr, sha, issues, title="", log=None):
     verdict = remote.verdict_from([c.get("body", "") for c in trust.only(cs)])[0] or "VERDICT: PASS"
     merge_ok.ensure_item(pr, issues, sha, title, verdict, cur_repo(), live=lambda: merge_ok.pr_live(pr))   # #1389: open PR at this head, read now; #1252: one per head
     return True
+def merge_ok_sweep(prs, post=None, issue_labels=None):
+    """#1769: post the merge-OK card for the CURRENT head of every open Tier R PR (label no-automerge / owner-merge, own, issue or path) that is
+    not a draft, not conflicting, has green checks, a review PASS (or PASS-NOTES) on exactly this head and, when its level needs one, `TEST: PASS`.
+    No live lane hold is needed: a head that moved (main merged in) gets its card here. Once per head: `post` (default merge_ok.ensure_item) de-dups.
+    `prs` = `gh pr list --json number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files`. -> the PR numbers asked."""
+    import merge_ok
+    post = post or (lambda pr, sha, issues, title, verdict: merge_ok.ensure_item(pr, issues, sha, title, verdict, cur_repo(), live=lambda: merge_ok.pr_live(pr)))
+    out = []
+    for p in prs or []:
+        if p.get("isDraft") or (p.get("mergeable") or "").upper() == "CONFLICTING": continue
+        labels, bad = effective_labels(p, issue_labels or ISSUE_LABELS)
+        if bad or not merge_ok.owner_labels(labels): continue
+        checks = [{"bucket": "pass" if (c.get("conclusion") or c.get("status")) in ("SUCCESS", "SKIPPED", "NEUTRAL") else "fail"} for c in p.get("statusCheckRollup") or []]
+        if not checks_green(checks): continue
+        info = pr_resume_info(p)
+        if resume_of(info)[0] != "merge": continue
+        level = tester.parse_level(info.get("review"))
+        if not any((f.get("path") or "").startswith("oren2/") for f in p.get("files") or []): level = "T0"
+        if tester.needs_test(level) and tester.parse_result(info.get("test"))[0] != "pass": continue
+        issues = pr_issues(p.get("body"))
+        if not issues: continue
+        if post(p["number"], info["sha"], issues, p.get("title") or "", info["verdict"]) not in (None, ""): out.append(p["number"])
+    return out
+
 def _approver_ask(pr, sha, issues, d, log=None):
     """#1607: for a PR with no owner-only reason, start ONE separate Opus approver session per head with a one-time code only it sees
     (marker file; never raises, a failure is logged). The owner's merge-OK item is still posted after it: an approval that arrives opens the

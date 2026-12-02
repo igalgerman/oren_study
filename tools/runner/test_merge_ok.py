@@ -277,3 +277,28 @@ OQ.open_list = lambda: [{"key": "k", "text": q, "at": "2027-01-15T00:00:00Z", "g
 mi = T.merge_ok_items("oren"); assert len(mi) == 1 and mi[0]["kind"] == "merge-ok" and mi[0]["project"] == "oren", mi
 assert "oren 1" in T.daily_text(mi, NOW + 5 * 86400)
 print("ok #904 merge-OK for Tier R PRs")
+
+# ---- #1769: a moved head of a green, reviewed Tier R PR gets its card from the sweep, no lane hold needed ----
+def sweep_pr(head, **kw):
+    pj = {"number": 1690, "title": "t", "labels": [{"name": "owner-merge"}], "isDraft": False, "mergeable": "MERGEABLE", "headRefOid": head,
+          "body": "Fixes #5", "statusCheckRollup": [{"conclusion": "SUCCESS"}], "files": [{"path": "tools/x.py"}],
+          "commits": [{"committedDate": "2030-01-01T00:00:00Z"}],
+          "comments": [{"body": f"review head {head[:7]}\nTEST: T0\nVERDICT: PASS", "createdAt": "2030-01-02T00:00:00Z", "author": {"login": "igalgerman"}}]}
+    pj.update(kw); return pj
+asked = []
+def fake_post(pr, sha, issues, title, verdict):
+    key = (pr, sha)
+    if key in [(a[0], a[1]) for a in asked]: return ""          # ensure_item de-dup: same head twice -> nothing new
+    asked.append((pr, sha, issues, verdict)); return "url"
+nolab = lambda n: []
+assert R.merge_ok_sweep([sweep_pr(H2)], post=fake_post, issue_labels=nolab) == [1690] and asked == [(1690, H2, [5], "VERDICT: PASS")], asked
+assert R.merge_ok_sweep([sweep_pr(H2)], post=fake_post, issue_labels=nolab) == [] and len(asked) == 1     # same head twice -> one card
+assert R.merge_ok_sweep([sweep_pr(H1)], post=fake_post, issue_labels=nolab) == [1690] and len(asked) == 2  # a new head -> a new card
+n0 = len(asked)
+for bad in (sweep_pr("c" * 40, isDraft=True), sweep_pr("c" * 40, mergeable="CONFLICTING"), sweep_pr("c" * 40, labels=[]),
+            sweep_pr("c" * 40, statusCheckRollup=[{"conclusion": "FAILURE"}]), sweep_pr("c" * 40, comments=[]),
+            sweep_pr("c" * 40, comments=[{"body": "VERDICT: FIX x", "createdAt": "2030-01-02T00:00:00Z", "author": {"login": "igalgerman"}}]),
+            sweep_pr("c" * 40, files=[{"path": "oren2/talents.js"}], comments=[{"body": "TEST: T1\nVERDICT: PASS", "createdAt": "2030-01-02T00:00:00Z", "author": {"login": "igalgerman"}}])):
+    assert R.merge_ok_sweep([bad], post=fake_post, issue_labels=nolab) == [], bad
+assert len(asked) == n0, "not reviewed / red / draft / conflicting / untested -> no card"
+print("ok #1769 merge-OK sweep: a moved head gets one card without a lane hold")
