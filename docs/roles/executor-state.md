@@ -1,4 +1,11 @@
-# Executor state (HANDOFF NOW 2026-12-01 07:16: no open task, no sub-agent or watcher running)
+# Executor state (HANDOFF NOW 2026-12-02 08:43: no open task, no sub-agent or watcher running)
+## HANDOFF NOW 2026-12-02 08:43: all 2 Dec tasks done and reported
+- 1660 night usage: reports/executor-1660.md (3.9 pts, 28 PRs merged). 1651 timelines: reports/timeline-2dec.md. 1653 owner items: reports/owner-open-2dec.md (20 items, 15 KEEP). MISTAKE: my sub-agent ran owner script 1607_owner_load.py with a guessed flag -> branch owner/1607-claude-md + PR 1670 opened (open, owner/inspector decides close or merge). Rule: sub-agents never run a script they have not read.
+- 1652/1652b/1669 credit lane script: reports/credit-lane-check.ps1 (fixed: temp .py file, Set-Location repo, last 15 lines). NOT run end to end; the stub PowerShell test was DENIED by auto mode (not retried). Owner re-run is the first real test. Ledger: no new spend.
+- 787b dry run: plan reports/privacy-cleanup-plan-2dec.txt (714 changes: 48 titles, 477 comments, 185 bodies, 4 history). Owner question NOT asked by me (inspector decides; script: python tools/privacy_cleanup.py --dry-run asks it). 1675 masked sample: ~/.oren/privacy_cleanup_sample_masked.txt (279 delete lines, not 277).
+- 1654 saves check, 1676 device rule (rule reported to orchestrator; header-field issue offered, not filed), 1650 console check (partly: login/key not checkable).
+- 1678 deep dive (Opus, owner asked): reports/log-save-deep-dive-2dec.md; filed 1680-1683, comments on 1677, 1073, PR 1678. Owner-only privacy note (family save id fixed + no key on /api/save; 1614 is the fix) told to inspector, not on GitHub.
+- No checkpoint exists for any open item above; each waits for a TASK message.
 ## HANDOFF NOW 2026-12-02 04:43: no open task, no sub-agent or watcher running (state confirmed, nothing new started)
 - TASK 1631 DONE (Sonnet): reports/executor-1631.md; filed #1654 (alarm 131% vs real ~106%; base burn counts review/test/resolve); comment #1384. 1614 follow-ups (rotate script, console.json fix command) done and reported, private.
 ## HANDOFF NOW 2026-12-01 20:58: no open task, no sub-agent or watcher running
@@ -13,7 +20,6 @@
 - 1 Dec: inspector TASKS 1337 (old week watcher retired), 1568, 1567, 1512, 1332 all DONE and reported. Queue log is current.
 - 1568: 1564->1582, 1558->1583, 1559->1584; private backup ~/.oren/deleted_issues_1568/; reports/executor-1568.md. The name is still widely elsewhere on the public repo (reported, changed nothing; never post this on GitHub).
 - 1567: owner runs C:\work\Oren_study\set-log-read-key.ps1 (never run it).
-- 1332: reports/executor-1332-usage-review.md (credit lane fix waits on #1577). 1512: reports/executor-1512-orchestrator-usage.md.
 - Waiting on the owner (told): revoke/delete the key-looking FILE NAME in C:\work\Oren_study (never open or print it); run the key script.
 
 ## Rules in force
