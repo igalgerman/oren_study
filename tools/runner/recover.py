@@ -58,7 +58,7 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
     orchestrator/inbox/inspector (not the executor: its Opus tasks name Opus, see docs/roles/EXECUTOR.md)."""
     mc = str(main_checkout)
     hpy = str(Path(mc) / "tools" / "runner" / "handoff.py")     # #1087: absolute: the inspector's cwd is the parent folder, not the repo
-    hl = lambda r, p: HANDOFF_LINE.format(role=r, handoff=hpy) + " " + p + (f" The repo is {mc}: run its repo-relative paths from there." if r == "inspector" else "")
+    hl = lambda r, p: HANDOFF_LINE.format(role=r, handoff=hpy) + " " + p + " Live state (open PRs, freeze, governor) comes from a script, not notes: `python tools/runner/startup.py state` (#1322)." + (f" The repo is {mc}: run its repo-relative paths from there." if r == "inspector" else "")
     pd = ["--plugin-dir", str(model_dir)] if model_dir else []   # #850: the model + usage status line (not the orchestrator: it has oren-lanes)
     sid = ["--session-id", session_id] if session_id else []   # #924: we know the transcript file of this session
     def cl(role, *rest):
