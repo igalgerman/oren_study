@@ -161,5 +161,23 @@ gh, asks = setup(True); P.main(["--dry-run"]); P.main(["--apply", "--recreate", 
 new = [n for n in gh.issues if n > 9000]
 ok("recreate: new issue without the name, old closed as not planned", len(new) == 1 and NAME not in gh.issues[new[0]]["title"] and NAME not in gh.issues[new[0]]["body"] and gh.issues[3].get("state") == "closed")
 
+# ---------- #1674: --apply --skip-deletes holds every delete*, does the edits/renames/blanks; unknown flags exit 2 ----------
+gh, asks = setup(True); P.main(["--dry-run"]); gh.writes.clear(); asks.clear()
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf): rc = P.main(["--apply", "--skip-deletes"])
+res = P.result_path().read_text(encoding="utf-8")
+ok("1674: skip-deletes exits 0", rc == 0, str(rc))
+ok("1674: no DELETE call is sent", not any(m == "DELETE" for m, _, _ in gh.writes), str(gh.writes))
+ok("1674: no clean-text repost either (history recreate is a delete action)", not any(m == "POST" for m, _, _ in gh.writes), str(gh.writes))
+ok("1674: the delete items are still there", 7237624010 in gh.comments and 11 in gh.comments and 16 in gh.comments)
+ok("1674: edits, renames and blank-parts are sent", NAME not in gh.issues[1]["title"] and gh.issues[670]["body"] == "removed: play data" and NAME not in gh.issues[3]["body"] and NAME not in gh.comments[14]["body"])
+ok("1674: result file reports the deletes as held and the tally counts them", "held" in res.splitlines()[0] and re.search(r"[1-9]\d* held", res) and any(l.endswith(": held") or ": held " in l for l in res.splitlines()[1:]), res[:300])
+ok("1674: held lines have no name/numbers", not any(n in res for n in NUMS) and NAME not in res)
+for bad in (["--help"], ["--bogus"], ["--apply", "--nope"], ["--dry-run", "--skip-delete"]):
+    gh, asks = setup(True)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf): rc = P.main(bad)
+    ok(f"1674: {bad} -> exit 2, no write, no owner card", rc == 2 and not gh.writes and not asks and not gh.calls, f"rc={rc} asks={asks}")
+
 print("FAILED: " + ", ".join(fails) if fails else "ok: all privacy_cleanup checks passed")
 sys.exit(1 if fails else 0)
