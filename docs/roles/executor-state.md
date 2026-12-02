@@ -75,3 +75,4 @@
 - TASK 81 (inspector, done 11:08): reports/executor-81.md. #1341/PR #1394 waited on cloud tester test-1341 (runner timeout ~11:35); select() counts review-passed runs against lanes. Fixes A (P1) and B (P2) sent to orchestrator to file.
 - Screenshots (terminal text; never upload) remain in session scratchpads; public issue text copy in this session's scratchpad\gh (cleanup was denied).
 - TASK 64: setting console secrets was DENIED by the permission check; do not retry without the owner's direct permission. TASK 72 and 82: process lookups were DENIED; not worked around.
+- refresh requested 2026-12-02 23:23 (orchestrator): nothing new, no open task
