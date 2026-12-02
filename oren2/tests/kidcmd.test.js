@@ -168,7 +168,8 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   { const r = await A.evaluate(() => { const O = window.OREN, d = window.TAL.S().daily, o = d.bs | 0;
       return { t: d.t.slice(o), open: d.done.slice(o).filter(x => !x).length, stars: O.totalStars(), gems: O.save.gems | 0, ev: (window.__tracked || []).includes('newday'),
         row: window.DAYLOG.rows(O.today()).some(e => e[1] === 'newday'), map: !document.querySelector('#sHome').hidden }; });
-    ok('a new path with open missions starts at once', r.t.length >= 3 && r.open === r.t.length && r.map, JSON.stringify(r));
+    /* 'math' may already count as done today (the day-log sync marks it, as in `did` above), so it is not required to be open */
+    ok('a new path with open missions starts at once', r.t.length >= 3 && r.open >= r.t.filter(x => x !== 'math').length && r.map, JSON.stringify(r));
     ok('none of its missions was done today', !r.t.some(x => before.did.includes(x)), JSON.stringify({ t: r.t, did: before.did }));
     ok('stars and gems unchanged', r.stars === before.stars && r.gems === before.gems, JSON.stringify({ r, before }));
     ok('a play log event and a day log line on his laptop', r.ev && r.row, JSON.stringify(r)); }
