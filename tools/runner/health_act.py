@@ -12,6 +12,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import console_state as CS
 import health as H
 import israel_time as IT
 
@@ -231,7 +232,7 @@ def push_card(card, now, cs, conf, http, enabled=False, repo=""):
     if not enabled or not conf or not conf.get("url") or not conf.get("push_key"): return None
     digest = hashlib.sha1(json.dumps({k: v for k, v in card.items() if k != "at"}, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
     if digest == cs.get("digest") and now - cs.get("pushed_at", 0) < PUSH_EVERY_S: return None
-    code, _ = http("POST", conf["url"].rstrip("/") + "/api/console/state", conf["push_key"], {"project": "health", "repo": repo, "json": card, "at": int(now) * 1000})
+    code, _ = CS.post(conf, {"project": "health", "repo": repo, "json": card, "at": int(now) * 1000}, http)
     if code != 200: return False
     cs["digest"], cs["pushed_at"] = digest, now
     return True

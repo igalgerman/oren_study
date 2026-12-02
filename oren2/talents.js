@@ -1588,6 +1588,8 @@ function choose(dm,first,quiet){const d=T.dailyEnsure(),S0=T.S();const bonus=(d.
   /* #1558 a surprise from the reading group is never an English mission (it would be dropped below and the path would be one step short) */
   wpick(doms().filter(x=>x.id!==gid(dm)),dm==='tog'?2:1).forEach(o=>{st=st.concat(noEn(stepsOf(o.id,3,new Set([...d.t,...(d.q||[]),...st]),1)).slice(0,1).map(x=>{SRC[x]=SRC[x]||'surprise';return x;}));});
   st=noEn(st);
+  /* #1742 one chess lesson a day while the chess course is not finished (the next open step; never the long game) */
+  if(!bonus&&dm!=='tog'&&window.CHESS&&CHESS.dayStep){const cs=CHESS.dayStep();if(cs&&ACT[cs]&&!d.t.includes(cs)&&!st.includes(cs))st.push(cs);}
   if(!st.length)st=['math'];
   /* #358 variety: a mission that would repeat the kind is swapped for the engine's next pick in this domain, then in the others */
   const crs=bonus?[]:noEn(d.cr||[]);st=st.concat(crs);   /* the parent's real-world missions go through vary() too, so two never sit side by side */
