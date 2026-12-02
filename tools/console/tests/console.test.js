@@ -112,11 +112,18 @@ function fakeD1() {
   ok('no page errors', errs.length === 0, errs.join(';'));
   // #1617 the error path: a wrong/missing answer key never wipes the read key nor sends the page back to setup
   await p.evaluate(() => localStorage.setItem('conAns', 'bad-key')); await p.reload(); await p.waitForSelector('.q');
-  await p.locator('.q').first().locator('button[data-a]').first().click(); await p.waitForSelector('.q .err');
-  ok('#1617 a refused answer key: no setup form, the read key is kept, the cards stay', (await p.locator('#setup').count()) === 0 && await p.evaluate(() => localStorage.getItem('conRead') === 'read-k') && (await p.locator('.q').count()) > 0);
-  ok('#1617 after a refused answer key the answer buttons are hidden and the page says where to answer', (await p.locator('.q button[data-a]').count()) === 0 && /כרטיס/.test(await p.locator('.q').first().innerText()));
+  await p.locator('.q').first().locator('button[data-a]').first().click(); await p.waitForSelector('.q .keyask');
+  ok('#1617 a refused answer key: no setup form, the read key is kept, the cards stay, the key is asked again', (await p.locator('#setup').count()) === 0 && await p.evaluate(() => localStorage.getItem('conRead') === 'read-k' && !localStorage.getItem('conAns')) && (await p.locator('.q').count()) > 0 && (await p.locator('.q .keyask input').count()) === 1);
   await p.evaluate(() => localStorage.removeItem('conAns')); await p.reload(); await p.waitForSelector('.q');
-  ok('#1617 no answer key saved: cards load with the read key, no answer buttons, a note says to answer on the Claude card', (await p.locator('#setup').count()) === 0 && (await p.locator('.q button[data-a]').count()) === 0 && /כרטיס/.test(await p.locator('.q').first().innerText()));
+  ok('#1752 no answer key saved: answer buttons ARE shown and the red card-only line is gone', (await p.locator('#setup').count()) === 0 && (await p.locator('.q button[data-a]').count()) > 0 && !/בכרטיס של Claude/.test(await p.locator('#app').innerText()));
+  // #1752 a merge-OK question (Tier R PR): the two options are buttons on the page; the first tap asks the answer key once, then the answer is stored via 'console'
+  { await push('mok', { text_he: 'אישור מיזוג: PR #9 - x. בדיקה עצמאית: PASS. 1) מאשר מיזוג 2) לא עכשיו\nhttps://github.com/test-owner/test-repo/pull/9\nmerge-ok PR #9 head ' + 'a'.repeat(40), options: ['מאשר מיזוג', 'לא עכשיו'], recommended: null, issue: undefined }); set('mok', 9 * H); }
+  await p.reload(); await p.waitForSelector('.q[data-k="mok"]');
+  const mk = p.locator('.q[data-k="mok"]');
+  ok('#1752 merge-OK: both options are working buttons on the page, no card-only line', (await mk.locator('button[data-a]').count()) === 2 && !/בכרטיס של Claude/.test(await mk.innerText()));
+  await mk.locator('button[data-a="מאשר מיזוג"]').click(); await p.waitForSelector('.q[data-k="mok"] .keyask input');
+  await p.fill('.q[data-k="mok"] .keyask input', 'ans-k'); await p.click('.q[data-k="mok"] .keyask button'); await p.waitForFunction(() => !document.querySelector('.q[data-k="mok"]'));
+  ok('#1752 merge-OK: the page answer is recorded like any answer (answer + via console), the key is saved, a second answer is refused (first wins)', JSON.stringify(D1.db.prepare("SELECT answer,via FROM questions WHERE key='mok'").get()) === '{"answer":"מאשר מיזוג","via":"console"}' && await p.evaluate(() => localStorage.getItem('conAns') === 'ans-k') && (await apiAnswer('mok', 'לא עכשיו', 'chat-card')).status === 409);
   await p.evaluate(() => localStorage.setItem('conAns', 'ans-k')); await p.reload(); await p.waitForSelector('.q');
   // #1238 a half-typed free answer survives a refresh (text, focus, cursor); a project filter
   await p.click('.q >> nth=0 >> button[data-other]');
