@@ -118,6 +118,29 @@ function fakeD1() {
   await p.evaluate(() => localStorage.removeItem('conAns')); await p.reload(); await p.waitForSelector('.q');
   ok('#1617 no answer key saved: cards load with the read key, no answer buttons, a note says to answer on the Claude card', (await p.locator('#setup').count()) === 0 && (await p.locator('.q button[data-a]').count()) === 0 && /כרטיס/.test(await p.locator('.q').first().innerText()));
   await p.evaluate(() => localStorage.setItem('conAns', 'ans-k')); await p.reload(); await p.waitForSelector('.q');
+  // #1238 a half-typed free answer survives a refresh (text, focus, cursor); a project filter
+  await p.click('.q >> nth=0 >> button[data-other]');
+  const ta = p.locator('.q textarea:visible').first(); await ta.fill('חצי תשובה'); await ta.evaluate(e => e.setSelectionRange(2, 4));
+  const dk = await p.evaluate(() => document.activeElement.closest('.q').dataset.k);
+  await p.evaluate(() => load()); await p.waitForTimeout(300);
+  const st = await p.evaluate(k => { const t = document.querySelector('.q[data-k="' + k + '"] textarea'); return { v: t.value, f: document.activeElement === t, s: t.selectionStart, e: t.selectionEnd, vis: !t.closest('.free').hidden }; }, dk);
+  ok('#1238 auto-refresh keeps a half-typed free answer: text, open box, focus and cursor', st.v === 'חצי תשובה' && st.f && st.s === 2 && st.e === 4 && st.vis, JSON.stringify(st));
+  await p.evaluate(() => document.activeElement.blur()); await p.click('nav button[data-t=notes]'); await p.click('nav button[data-t=open]');
+  ok('#1238 the draft also survives a tab change', await p.evaluate(k => document.querySelector('.q[data-k="' + k + '"] textarea').value, dk) === 'חצי תשובה');
+  await push('other1', { project: 'infra' });
+  await p.evaluate(() => load()); await p.waitForSelector('#pf');
+  ok('#1238 open questions can be filtered by project (one choice per project)', (await p.locator('#pf option').allInnerTexts()).join('|') === 'כל הפרויקטים|game|infra');
+  await p.selectOption('#pf', 'infra');
+  ok('#1238 filtering by project shows only that project', (await keys()) === 'other1', await keys());
+  await p.selectOption('#pf', '');
+  // #1238 the same key in two repos keeps two separate drafts
+  await push('samekey', { repo: 'test-owner/repo-a', project: 'a' }); await push('samekey', { repo: 'test-owner/repo-b', project: 'b' });
+  await p.evaluate(() => load()); await p.waitForTimeout(300);
+  await p.evaluate(() => { showAll = true; draw(); });
+  const sk = p.locator('.q[data-k="samekey"]'); ok('#1238 same key in two repos: two cards', (await sk.count()) === 2);
+  await sk.nth(0).locator('button[data-other]').click(); await sk.nth(0).locator('textarea').fill('draft A');
+  await p.evaluate(() => load()); await p.waitForTimeout(300);
+  ok('#1238 a draft of one repo does not leak into the same key of another repo', await p.evaluate(() => [...document.querySelectorAll('.q[data-k="samekey"]')].map(e => e.querySelector('textarea').value).sort().join('|')) === '|draft A');
   // empty state
   D1.db.exec("UPDATE questions SET answer='x',answered_at=1,via='t' WHERE answered_at IS NULL"); await p.reload(); await p.waitForSelector('.none');
   ok('app badge cleared when nothing is open', await lastBadge() === 0, String(await lastBadge()));
