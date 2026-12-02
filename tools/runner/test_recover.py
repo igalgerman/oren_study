@@ -504,3 +504,20 @@ for _r in ("orchestrator", "inbox", "inspector", "executor"):
 assert "--settings" not in rc.control_argv("watchdog", "C:/m", "P", no_tab=True)[1]
 assert "no_tab=True" in (Path(__file__).resolve().parent / "recover.py").read_text(encoding="utf-8"), "start_control passes it"
 print("ok #1514 no browser tab on control restart")
+
+# #1592: the orchestrator starts no own watcher / cron; a later check is a Due: line; no role or handoff text tells it to create one
+import re
+_root = Path(__file__).resolve().parents[2]
+_or = (_root / "ORCHESTRATOR.md").read_text(encoding="utf-8")
+assert "No own watcher (#1592)" in _or and "Due: YYYY-MM-DD HH:MM" in _or and "never a session cron" in _or, "#1592 rule in ORCHESTRATOR.md"
+assert "Every turn: green PRs to review/merge" in _or, "#1592 keeps the green-PR scan"
+assert "What the watchdog already watches (#1592)" in (_root / "docs/agents/orchestrator-reference.md").read_text(encoding="utf-8")
+_bad = re.compile(r"(?i)\b(set up|create|start|re-?create|add)\b[^.\n]{0,40}\b(cron|monitor|watcher|CronCreate|ScheduleWakeup)\b|check again in")
+_files = [_root / "ORCHESTRATOR.md", _root / "tools/runner/handoff.py", *(_root / "docs/roles").glob("*.md"), *(_root / "docs/agents").glob("*.md")]
+for _f in _files:
+    for _l in _f.read_text(encoding="utf-8").splitlines():
+        if _f.name == "ORCHESTRATOR.md" and ("never" in _l.lower() or "#1592" in _l): continue    # the rule itself names what is forbidden
+        if _f.name == "INSPECTOR_HANDOFF.template.md" and "creates no recurring cron" in _l: continue
+        if _f.name == "orchestrator-reference.md" and ("NO own watcher" in _l or "re-created" in _l): continue
+        assert not _bad.search(_l), (_f.name, _l[:120])
+print("ok #1592 orchestrator: no own watchers or crons")

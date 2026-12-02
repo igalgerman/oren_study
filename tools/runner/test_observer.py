@@ -1,0 +1,92 @@
+"""#1474 observer label check: ready-for-agent + blocked, two P labels, no P label, two model:/effort: labels. No network (fake gh).
+Run: python3 tools/runner/test_observer.py   (pytest works too)"""
+import os, sys, tempfile
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # #229: tests never write to the live .runs
+os.environ["OREN_TEST"] = "1"
+from pathlib import Path
+sys.argv.append("--dry-run"); sys.path.insert(0, str(Path(__file__).resolve().parent))
+import runner as R
+import observer as ob
+
+NOW = 1_000_000.0
+
+def issue(n, *labels, body=""):
+    return {"number": n, "title": f"t{n}", "labels": list(labels), "body": body, "createdAt": "", "updatedAt": "", "touched_min_ago": 0, "no_run_min": 0}
+
+def snap(*issues):
+    return {"issues": list(issues), "orchestrator": "busy", "orchestrator_idle_min": 0, "open_prs": [], "integrating": False, "terminals": []}
+
+def label_acts(*issues):
+    return ob.label_rules(snap(*issues))
+
+class Fake:
+    """Records set_labels / gh comment / tell_orchestrator calls instead of touching GitHub."""
+    def __enter__(self):
+        self.labels, self.gh, self.told = [], [], []
+        self.o = (R.set_labels, R.gh, R.tell_orchestrator, ob.STATE, ob.LOG, ob.LAST, ob.snapshot)
+        R.set_labels = lambda n, add=(), remove=(): self.labels.append((n, list(add), list(remove)))
+        R.gh = lambda *a, **k: (self.gh.append(a), (0, ""))[1]
+        R.tell_orchestrator = lambda t: self.told.append(t)
+        tmp = Path(tempfile.mkdtemp()); ob.STATE, ob.LOG, ob.LAST = tmp / "s.json", tmp / "l.log", tmp / "last"
+        return self
+    def __exit__(self, *e): R.set_labels, R.gh, R.tell_orchestrator, ob.STATE, ob.LOG, ob.LAST, ob.snapshot = self.o
+
+def test_ready_and_blocked():
+    assert ob.label_check(["P2", "ready-for-agent", "blocked"])[:2] == ([], ["ready-for-agent"])
+    assert label_acts(issue(1, "P2", "ready-for-agent", "blocked"))[0][:2] == ("fix_labels", 1)
+    assert not label_acts(issue(1, "P2", "ready-for-agent")) and not label_acts(issue(1, "P2", "blocked"))
+    with Fake() as f:                       # executed: blocked wins, the fix is logged as a comment
+        s = snap(issue(7, "P2", "ready-for-agent", "blocked"))
+        assert ob.execute("fix_labels", 7, "x", s) is True
+        assert f.labels == [(7, [], ["ready-for-agent"])] and any(g[:2] == ("issue", "comment") for g in f.gh)
+
+def test_two_p_labels():
+    assert ob.label_check(["P3", "P1"])[:2] == ([], ["P3"])           # clear: keep the more urgent
+    assert ob.label_check(["P2", "P3", "P1"])[:2] == ([], ["P2", "P3"])
+    assert label_acts(issue(2, "P1", "P3"))
+    u = ob.label_check(["P0", "P2"])                                  # unclear: never escalate to P0 by guessing
+    assert u[:2] == ([], []) and u[3][0][0] == "two-p"
+    assert not label_acts(issue(2, "P0", "P2"))
+
+def test_no_p_label():
+    assert ob.label_check(["ready-for-agent"])[:2] == (["P2"], [])
+    assert label_acts(issue(3, "core"))[0][:2] == ("fix_labels", 3)
+    with Fake() as f:
+        assert ob.execute("fix_labels", 3, "x", snap(issue(3, "core"))) is True and f.labels == [(3, ["P2"], [])]
+
+def test_two_model_or_effort_labels():
+    assert ob.label_check(["P2", "model:opus", "model:sonnet"])[3][0][0] == "two-model"
+    assert ob.label_check(["P2", "effort:high", "effort:low"])[3][0][0] == "two-effort"
+    assert not ob.label_check(["P2", "model:opus", "effort:high"])[3]
+    assert not label_acts(issue(4, "P2", "model:opus", "model:sonnet"))      # unclear: not edited
+    s0 = snap(issue(4, "P2", "model:opus", "model:sonnet"))
+    st = {}
+    (key, n, text), = ob.label_unclear(s0, st, NOW)
+    assert n == 4 and key == "two-model:4" and text.startswith("OBSERVER: #4") and "orchestrator" in text
+    with Fake() as f:                       # told once, not again for 6 h, again after
+        ob.snapshot = lambda now=None, st=None: s0
+        ob.run_once(now=NOW); assert len(f.told) == 1
+        ob.run_once(now=NOW + 5 * 3600); assert len(f.told) == 1
+        ob.run_once(now=NOW + 6 * 3600 + 60); assert len(f.told) == 2
+
+def test_skips_and_limits():
+    assert not label_acts(issue(5, "ready-for-human"), issue(6, "manual"))
+    assert not ob.label_unclear(snap(issue(5, "ready-for-human", "model:opus", "model:low")), {}, NOW)
+    sel = lambda s, st={}: ob.select_actions(ob.label_rules(s), s, st, NOW)
+    s = snap(*[issue(n) for n in range(10, 20)])                      # ten fixes: the existing MAX_ACTIONS limit applies
+    assert len(sel(s)) == ob.MAX_ACTIONS
+    s = snap(issue(8))
+    assert len(sel(s)) == 1 and sel(s, {"acted": {"fix_labels:8": NOW - 60}}) == []     # REPEAT_MIN
+    s = {**snap(issue(9)), "open_prs": [{"headRefName": "lane/9"}]}
+    assert sel(s) == []                                               # open lane PR: not touched
+    # make_ready on P0+blocked+ready-for-agent is not undone by the label fix in the same run
+    s = {**snap(issue(11, "P0", "blocked", "ready-for-agent", "needs-orchestrator")), "orchestrator": "idle", "orchestrator_idle_min": 99}
+    s["issues"][0]["touched_min_ago"] = 99
+    base = ob.rules(s)
+    assert [a[0] for a in base] == ["make_ready"] and ob.label_rules(s, base) == []
+    s["issues"][0]["labels"].remove("needs-orchestrator"); s["issues"][0]["labels"].remove("P0"); s["issues"][0]["labels"].append("P1")
+    assert [a[0] for a in ob.label_rules(s, [])] == ["fix_labels"]
+
+if __name__ == "__main__":
+    for k, v in list(globals().items()):
+        if k.startswith("test_"): v(); print("ok", k)

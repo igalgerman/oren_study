@@ -547,6 +547,15 @@ assert "implement-spec.md" in r.remote_worker_prompt(7, "core") and "Batch:" in 
 assert "implement-spec.md" in r.worker_prompt(7, "core")
 for p in (r.worker_prompt(7, "pack"), r.remote_worker_prompt(7, "pack")):   # #187: new tests go into an existing suite, a new suite gets a budget line
     assert "existing suite unless a new one is clearly needed" in p and "oren2/tests/budget.txt" in p
+# #1591: before RESULT: DONE the worker lists every Acceptance point with its proof in the PR body and checks that CI calls each new test; an unmet point is said plainly
+for p in (r.worker_prompt(7, "pack"), r.remote_worker_prompt(7, "pack")):
+    assert "Before RESULT: DONE" in p and "every Acceptance point" in p and "its proof" in p and "in the PR body" in p, p
+    assert "each new test is really called by CI" in p and "tools/runner/test_*.py" in p and "oren2/tests/run.sh" in p
+    assert "never report an unmet point as met" in p
+assert r.ACCEPT in r.worker_prompt(7, "pack") and r.ACCEPT in r.remote_worker_prompt(7, "pack")
+# #1591: reviewer prompt unchanged (no new worker rule leaks into it)
+for p in (r.review_prompt(7, 9), r.remote_review_prompt(7, 9)):
+    assert "Before RESULT: DONE" not in p and "really called by CI" not in p
 assert "docs/agents/skills/diagnosing-bugs.md" in r.remote_worker_prompt(7, "core", bug=True) and "docs/agents/skills/diagnosing-bugs.md" in r.worker_prompt(7, "core", bug=True)
 import recover as _rc; assert "docs/agents/skills/writing-for-agents.md" in _rc.INBOX_PROMPT
 print("ok #219 skill docs")
