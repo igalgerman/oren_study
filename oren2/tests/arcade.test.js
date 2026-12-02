@@ -99,13 +99,19 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('start over clears the stage but keeps the saved ones',await p.evaluate(()=>window.__invent.mine.length===0&&document.querySelectorAll('.iv-p').length===0&&window.__invent.saved.length>=3&&document.querySelector('.iv-clear').hidden));
  // #1603 fast taps: the latest part word replaces the waiting one, nothing queues up, nothing is dropped for "queue full", the page stays small
  await p.evaluate(()=>{window.__invent&&0;window.TAL_invent();});await sleep(300);
- const fb=await p.evaluate(async()=>{const O=window.OREN,I=window.__invent,E=window.__EV,SQ=window.__sq;const sl=ms=>new Promise(r=>setTimeout(r,ms));const bs=[...document.querySelectorAll('.iv-part')],bs0=bs;
+ const fb=await p.evaluate(async()=>{window.__fast=false;/* #1603 say() returns at once while __fast is on, so the voice line could never fill */const O=window.OREN,I=window.__invent,E=window.__EV,SQ=window.__sq;const sl=ms=>new Promise(r=>setTimeout(r,ms));const bs=[...document.querySelectorAll('.iv-part')],bs0=bs;
    for(let i=0;i<30;i++){bs0[i%8].click();await sl(15);}await sl(2500);const full0=E.buf.filter(e=>e.k==='au'&&e.why==='full').length,n0=document.getElementsByTagName('*').length;
    let maxq=0,maxp=0,said=[];const s0=O.say;O.say=(t,...r)=>{said.push(t);return s0(t,...r);};
    for(let r=0;r<10;r++){for(let i=0;i<60;i++){bs[i%bs.length].click();maxq=Math.max(maxq,SQ.list.length);maxp=Math.max(maxp,document.querySelectorAll('.iv-p').length);await sl(15);}await sl(300);}
-   await sl(2500);O.say=s0;
-   return {full:E.buf.filter(e=>e.k==='au'&&e.why==='full').length-full0,nodes:document.getElementsByTagName('*').length-n0,maxq,maxp,said:said.length,mine:I.mine.length,saved:I.saved.length,alive:!!document.querySelector('.iv-part')};});
+   await sl(2500);
+   /* paced taps (~1.5 s apart, the wait timer fires between taps): 3 parts = 3 words each round; the old creature's words must be replaced, never piled up */
+   const Au0=window.Audio;window.Audio=function(u){return {play(){return new Promise(()=>{});},pause(){},addEventListener(){},load(){}};};/* a voice clip that never ends, so the line really holds its words */const F0=window.fetch;window.fetch=(u,...r)=>/api\/tts/.test(String(u))?new Promise(()=>{}):F0(u,...r);const G0=window.__gv?{ok:window.__gv.ok,pending:window.__gv.pending}:null;if(G0){window.__gv.ok=true;window.__gv.pending=false;}
+   const fullP0=E.buf.filter(e=>e.k==='au'&&e.why==='full').length;let maxqP=0;const spoke=[];O.say=(t,...r)=>{spoke.push(t);return s0(t,...r);};
+   for(let r=0;r<6;r++){document.querySelector('.iv-clear').click();for(let k=0;k<3;k++)bs[(r*3+k)%bs.length].click();for(let w=0;w<15;w++){await sl(100);maxqP=Math.max(maxqP,SQ.list.length);}}
+   await sl(1000);O.say=s0;window.Audio=Au0;window.fetch=F0;if(G0)Object.assign(window.__gv,G0);O.hush();const paced={full:E.buf.filter(e=>e.k==='au'&&e.why==='full').length-fullP0,maxq:maxqP,spoke:spoke.length};window.__fast=true;
+   return {paced,full:E.buf.filter(e=>e.k==='au'&&e.why==='full').length-full0-paced.full,nodes:document.getElementsByTagName('*').length-n0,maxq,maxp,said:said.length,mine:I.mine.length,saved:I.saved.length,alive:!!document.querySelector('.iv-part')};});
  ok('#1603 600 fast taps: no voice line dropped for "queue full", at most 3 parts on the stage, page nodes flat, the screen still answers',fb.full===0&&fb.maxp<=3&&fb.nodes<=2&&fb.alive&&fb.said<120,JSON.stringify(fb));
+ ok('#1603 paced taps (3 parts every ~1.5 s, real voice line): the old creature\'s waiting words are replaced, no "queue full" drop, the line never holds more than SQ.max',fb.paced.full===0&&fb.paced.maxq<=3&&fb.paced.spoke>=3,JSON.stringify(fb.paced));
  // the size cap: 20 different creations keep only the last MAX; a broken save is cleaned, not a crash
  const cap=await p.evaluate(()=>{const I=window.__invent,ids=I.PARTS.map(x=>x.id);let k=0;for(let a=0;a<ids.length&&k<20;a++)for(let b=0;b<ids.length&&k<20;b++){if(a===b)continue;I.add(ids[a]);I.add(ids[b]);k++;}
    const T=window.TAL;const big=T.S().inv.list.length;T.S().inv.list=[['ball'],['nope','star','ball','box','tri'],'x',null,['ring','drop']];window.TAL_invent();return {big,max:I.MAX,after:window.__invent.saved,}});
