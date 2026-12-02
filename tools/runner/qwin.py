@@ -145,11 +145,13 @@ def plan(open_qs, ts, st, now, down=()):
     keys = {q["key"] for q in open_qs}
     close = [k for k in st if k not in keys]
     remind = [k for k in st if k in keys and st[k].get("via") and now - st[k]["since"] >= REMIND_S and not st[k].get("reminded")]
-    busy = {st[k]["name"] for k in st if k in keys and not st[k].get("answered") and not is_note(st[k])}   # #368: its page is waiting
+    busy = {st[k]["name"] for k in st if k in keys and not st[k].get("answered") and not is_note(st[k]) and not is_merge_ok(st[k])}   # #368: its page is waiting
     start = []
     for q in open_qs:
         if q["key"] in st: continue                     # one window per question, ever (no duplicates after a restart either)
-        if is_merge_ok(q) and q["key"] not in down: continue   # #904: card only; #1301: the PC page only while the console is unavailable
+        if is_merge_ok(q):                              # #904: card only; #1301: the PC page only while the console is unavailable
+            if q["key"] in down: start.append(q)        # #1363: it neither takes nor waits for a regular window slot
+            continue
         if is_note(q): start.append(q); continue        # #696: a notice has no page and takes no slot
         name = win_name(q)
         if name in busy or len(busy) >= MAX_WINDOWS: continue   # waits: same issue's earlier question, or 3 windows open
@@ -181,6 +183,7 @@ def page_data(q):
     """#368: the Hebrew page (tools/ask) for one question: the options as buttons (+ own answer), else a free answer.
     #699: one line first, the details collapsed under 'עוד'."""
     text, opts, rest = headline(q)
+    if is_merge_ok(q): import merge_ok as MOK; opts = [MOK.OK, MOK.LATER]    # #1363: always exactly the two options, even when the text does not parse
     item = {"id": "a", "text": text, "options": opts, "other": not is_merge_ok(q)} if opts else {"id": "a", "text": text, "free": True}   # #1301: a merge-OK page has exactly its two options
     if rest: item["details"] = rest
     return {"title": "שאלה ממערכת המשחק", "intro": "בחר תשובה ולחץ שלח.", "questions": [item]}
@@ -220,8 +223,10 @@ def merge_ok_console_down(q, now):
     import merge_ok as MOK
     try:
         import console_mirror as CM
-        carded, asked = q["key"] in (CM._load().get("carded") or []), CM._ms(q.get("at"))
-    except Exception: carded, asked = False, None
+        cm = CM._load()
+        carded, asked = q["key"] in (cm.get("carded") or []), CM._ms(q.get("at"))
+        if asked is not None and cm.get("pushed_at"): asked = max(asked, cm["pushed_at"] * 1000)   # #1363: the 30 min count from the last good mirror
+    except Exception as ex: log(f"merge_ok_console_down({q.get('key')}): {ex!r}: counted as not carded"); carded, asked = False, None
     return MOK.console_down(_console_conf_ok(), bool(R.CFG.get("console_answers", False)), carded, None if asked is None else asked / 1000, now)
 
 def is_note(e):
@@ -313,6 +318,9 @@ def tick(ts, now=None):
     st = load()
     down = {q["key"] for q in qs if is_merge_ok(q) and merge_ok_console_down(q, now)}      # #1301
     start, close, remind = plan(qs, ts, st, now, down)
+    for k, e in list(st.items()):                                           # #1363: console back: the PC page goes, unless the owner already tapped it
+        if k in {q["key"] for q in qs} and is_merge_ok(e) and k not in down and not e.get("answered") and page_answer(k) is None and k not in close:
+            close.append(k)
     for name in leftovers(ts):
         close_window(name); log(f"{name}: old question window closed (#390: the push goes through {'/'.join(PUSHERS)})")
     for k in close:

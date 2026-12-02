@@ -142,7 +142,7 @@ def raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_state
     _save(st, path)
     return out
 
-NOTICE_RULES = ("USAGE-IDLE", "PASS-LOCK")   # #1067
+NOTICE_RULES = ("USAGE-IDLE", "PASS-LOCK", "HEALTH")   # #1067; #1223: a health red is ONE console notice
 
 def _console_notice(text):
     """POST one notice to the console (owner_push.py); False when the console is not set up or refuses."""

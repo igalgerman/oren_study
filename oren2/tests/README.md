@@ -37,7 +37,7 @@ Needs Node and the `playwright` package with Chromium (no npm install inside the
 | day-path (desktop/phone) | #677 home level map (story chapters, one big play, an old save keeps its progress), the day's path from enabled parts, something else, together time (parent "I have time now" and kid-led), real-world missions, no tickets / prize / badge toasts, first-time tour, family merge of the new keys |
 | arcade (desktop/phone) | all arcade cabinets, records, real clicks (no tickets or prize shop) |
 | family-sync | website mode: fresh devices share one fixed family save (no codes or links), old per-device id merged once, settings/progress sync through a fake `/api/save` |
-| health | body breaks (water, toilet, movement, eyes) at the end of an activity, meal pauses by the clock, topic switching and resting doors, parent settings and log, family merge |
+| health | body breaks (water, toilet, movement, eyes) at the end of an activity, meal pauses by the clock, the once-a-day topic suggestion, parent settings and log, family merge |
 | timelimit | what is left in the top bar, spoken reminders, finish-the-current-activity grace, count-based limits, the parent's "⏱️ היום" block, a grant from the parent's phone unlocking the kid's device |
 | helpbtn (desktop/phone) | #54 one help button on every question of every pack and the math levels: tap 1 = clue, tap 2 = answer + explanation, offered by itself after 2 wrong; texts with nikud and in pregen |
 | worker | the Cloudflare `_worker.js` bundle: page, icons, manifest, save API (GET/PUT/400/404/405/413), Google voice cache and `/api/tts/pregen` (fake Google) |

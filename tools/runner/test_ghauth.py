@@ -62,6 +62,9 @@ assert A.token(CFG, now=t0 + 60, post=fake_post, sign=fake_sign) == "ghs_tok1" a
 assert json.loads(A.TOKEN_FILE.read_text())["token"] == "ghs_tok1", "shared by runner/watchdog/panel processes"
 assert A.token(CFG, now=EXP - 300, post=fake_post, sign=fake_sign) == "ghs_tok2" and len(posts) == 2, "refresh before the 1 h expiry"
 assert A.token({}, now=t0, post=fake_post, sign=fake_sign) == "" and len(posts) == 2, "no App set up -> '' (owner login), no mint"
+os.environ["OREN_NO_APP_MINT"] = "1"                                       # #862: the merge workflow brings its own App token: never mint, never touch a key file
+assert A.token(CFG, now=t0 + 99999, post=fake_post, sign=fake_sign) == "" and len(posts) == 2, "OREN_NO_APP_MINT -> no mint"
+del os.environ["OREN_NO_APP_MINT"]
 
 A.TOKEN_FILE.unlink()
 def bad_post(url, jwt): raise OSError("HTTP 401 Bad credentials")

@@ -44,6 +44,13 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
   const miss=[...found].filter(k=>!T.includes(k)&&k.length>1&&!M[k]&&!/^(on|inner|text)/.test(k));
   const need=['frh','jw','gls','mixw','mixs','askw','frt','wrT','frtch','carryK','petMig','avOren','gems','bag','garden','daily'];
   ok('every save field the sources write has a merge rule (MERGE)',!miss.filter(k=>!['t'].includes(k)).length,miss.join(','));
+  /* #1680 fields written through a local alias (const s=S(), S0=T.S(), ...): the alias is found per file; names that are not save fields (DOM props, local state objects) are listed in NOT_SAVE */
+  {const NOT_SAVE=new Set(['innerHTML','key','door','gateOpen','held','won','e2','re','until','wait','w','said','at','open','rc','id','hw','scrollTop','offA','offW','grad','onclick','pw','pwT','words','plan','lim','voiceOk','noDaily','noTrio','all','textContent','value','hidden','style']);
+   const al={};for(const f of ['core.html',...fs.readdirSync(L.ROOT).filter(f=>/\.js$/.test(f))]){const t=fs.readFileSync(path.join(L.ROOT,f),'utf8');const names=new Set(['save']);
+    for(const a of t.matchAll(/[,;{(\s](?:const|let|var)\s+(\w+)\s*=\s*(?:\w+\.)?(?:S\(\)|save|O\.save|OREN\.save|T\.S\(\))\s*[,;)]/g))names.add(a[1]);
+    for(const a of t.matchAll(/[,\s](?:const|let|var)\s+\w+\s*=[^;]*?,\s*(\w+)\s*=\s*(?:T\.)?S\(\)/g))names.add(a[1]);
+    for(const n of names)for(const x of t.matchAll(new RegExp('\\b'+n+'\\.([A-Za-z][A-Za-z0-9_]*)\\s*(?:=[^=>]|\\|\\|=|\\+=|-=)','g')))if(!NOT_SAVE.has(x[1])&&!M[x[1]]&&x[1]!=='t')(al[x[1]]=al[x[1]]||new Set()).add(f);}
+   ok('every save field written through an alias has a merge rule (or is local)',!Object.keys(al).length,Object.entries(al).map(([k,v])=>k+' ('+[...v].join(',')+')').join('; '));}
   ok('every field of a live save has a merge rule',!live.filter(k=>!M[k]).length,live.filter(k=>!M[k]).join(','));
   ok('the formerly unmerged fields have a rule',need.every(k=>M[k]),need.filter(k=>!M[k]).join(','));}
  // 6 a two-device round trip of EVERY field of MERGE (driven from MERGE: a field added there later fails here until it has a sample):
@@ -56,7 +63,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
    lrn:{k:{zz:{n:99,d:99999,l:2}},pl:{zz:3}},kn:{k:{zz:{ok:1}},pl:{zz:1},t:5e12},help:{items:{zz:{n:3,last:'2099-01-01'}},tb:Array.from({length:30},(_,i)=>'zz'+i),t:5},health:{'2099-01-01':{on:5,ba:1,dom:{zz:2}}},
    gems:777,av:{hair:'black',skin:'light',shirt:'blue',pants:'olive',pet:'cat'},k:{x:1},bw:{x:1},tc:[1],made:{x:1},art:[{x:1}],tunes:[{x:1}],daily:{d:'2099-01-01',t:['a'],done:[0]},typ:{x:1},kpic:{x:1},
    jar:[{x:1}],mood:[{x:1}],prof:{an:'owl',col:'#4fae4f',love:'music'},arc:{x:1},togL:{x:1},ship:{x:1},garden:{x:1},bag:{x:1},frtch:'p1',carryK:'c1',
-   frt:5e12,wrT:5e12,petMig:1,avOren:1,askw:['מילה'],mixw:{dog:3},mixs:{i:40,w:'dog'},gls:{d:'2099-01-01',i:['m1']},jw:{d:'2099-01-01',ids:['a','b'],done:[1,0],fin:0},frh:{read:{d:'2099-01-01',n:2,pd:'',pn:0}},lc:{zz:1}};
+   frt:5e12,wrT:5e12,petMig:1,avOren:1,askw:['מילה'],mixw:{dog:3},mixs:{i:40,w:'dog'},gls:{d:'2099-01-01',i:['m1']},jw:{d:'2099-01-01',ids:['a','b'],done:[1,0],fin:0},frh:{read:{d:'2099-01-01',n:2,pd:'',pn:0}},lc:{zz:1},fwk:{w:1,c:{x:1},p:{}},frk:{x:1},frb:3,ez:{rep:'zz'},inv:{list:[]},rd:{lvl:2,solo:1},artT:5e12,kpicT:5e12,moodT:5e12,profT:5e12,jarT:5e12};
   const keys=Object.keys(M).filter(k=>M[k]!=='local'&&k!=='t'&&k!=='ft');
   ok('every MERGE field has a round-trip sample',keys.every(k=>k in SAMPLE),keys.filter(k=>!(k in SAMPLE)).join(','));
   /* x is contained in a: every key / list item of x is there; a number equal (ft: the newest own value) or at least it (max, union, newer) */
@@ -83,6 +90,15 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
   const R=await Cc.evaluate(()=>{const O=window.OREN,sv=O.save;O.mergeIn({gls:{d:'2099-01-01',i:['m2']},jw:{d:'2099-01-01',ids:['a','b'],done:[0,1],fin:1},mixw:{dog:2,cat:1},frh:{read:{d:'2099-01-01',n:5,y:1}}});return {g:sv.gls.i.slice().sort(),j:sv.jw.done,jf:sv.jw.fin,w:sv.mixw,f:sv.frh.read.n};});
   ok('lists of a same-day field are joined, not replaced',R.g.join()==='m1,m2'&&R.j.join()==='1,1'&&R.jf===1&&R.w.dog===2&&R.w.cat===1&&R.f===5,JSON.stringify(R));
   await Bc.context().close();await Cc.context().close();}
+ // 6b #1680 a field the uploading device does not know is kept in the family copy (it is not dropped by the upload)
+ {const Bd=await mk();await Bd.goto(BASE()+'/');await Bd.waitForFunction(()=>window.OREN&&window.OREN.family,null,{timeout:20000});await sleep(400);
+  await Bd.evaluate(()=>{window.OREN.famPull=()=>{};});/* B is stale: it does not see A's change by a pull */
+  {const o=JSON.parse(KV.get(FIX));o.zzOnlyA={n:42,list:['a']};o.fwk={w:99999,c:{zz:1},p:{}};o.ez={rep:'zz'};o.frb=4;o.rd={lvl:3,solo:2};o.artT=9e12;o.ft=Object.assign({},o.ft,{fwk:9e15,ez:9e15,frb:9e15,rd:9e15});KV.set(FIX,JSON.stringify(o));}
+  await Bd.evaluate(()=>{const O=window.OREN;O.save.gems+=1;O.persist();});await sleep(3000);
+  const k=JSON.parse(KV.get(FIX));
+  ok('an upload from another device keeps a field it never wrote (unknown field)',!!k.zzOnlyA&&k.zzOnlyA.n===42,JSON.stringify(k.zzOnlyA));
+  ok('an upload from another device keeps the fields A wrote with a rule (fwk, ez, frb, rd, artT)',!!k.fwk&&k.fwk.w===99999&&k.ez&&k.ez.rep==='zz'&&k.frb===4&&k.rd&&k.rd.lvl===3&&k.artT===9e12,JSON.stringify([k.fwk,k.ez,k.frb,k.rd,k.artT]));
+  await Bd.context().close();}
  // 7 never upload before a successful pull: while the family read fails, no PUT is sent and the family copy stays as it was
  {const before=KV.get(FIX);let puts=0;const old=KV.set.bind(KV);KV.set=(k,v)=>{puts++;return old(k,v);};GETFAIL=1000;
   await A.evaluate(()=>{const O=window.OREN;O.save.gems=555;O.persist();});await sleep(2500);GETFAIL=0;

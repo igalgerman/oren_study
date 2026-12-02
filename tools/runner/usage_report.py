@@ -44,6 +44,7 @@ def measures(hist, sess, now, week_reset=None):
     return {"week_pts": pts, "window": label,
             "pts_per_busy_h": pts / hours if pts is not None and hours > 0 else None,
             "control_share": 100.0 * sum(t for r, t in by.values() if r in CONTROL) / total if total else None,
+            "inspector_share": 100.0 * sum(t for r, t in by.values() if r == "inspector") / total if total else None,   # #1338: target <= 10%
             "prompt_size": sum(ctx) / len(ctx) if ctx else None,
             "local_per_pt": local / pts if pts and pts > 0 and total else None}
 
@@ -52,6 +53,7 @@ def line(m, now):
     return (f"USAGE {time.strftime('%Y-%m-%d', time.localtime(now))}: week points " + m.get("window", "last 24 h") + " " + f("week_pts", lambda v: f"{v:.1f}/{DAILY_BUDGET:g}")
             + " | per busy agent-hour " + f("pts_per_busy_h", lambda v: f"{v:.2f}")
             + " | control share " + f("control_share", lambda v: f"{v:.0f}% of recorded sessions (cloud runs are not recorded)")      # #1387/#1285
+            + ("" if m.get("control_share") is None or m.get("inspector_share") is None else f" (inspector {m['inspector_share']:.0f}%)")   # #1338
             + " | start-up prompt " + f("prompt_size", lambda v: f"{v / 1000:.0f}k")
             + " | local tokens per point " + f("local_per_pt", lambda v: f"{v:.0f}"))
 

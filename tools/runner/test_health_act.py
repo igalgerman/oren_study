@@ -1,0 +1,222 @@
+"""#1223 System health build 2 (H5-H8 of docs/design/1068-system-health.md): red alarm + dead-man, healing ladder, the missing A actions,
+the 'system OK' card and the daily line. Fake clock, fake gh, fake alarm, fake HTTP. Run: python3 tools/runner/test_health_act.py"""
+import json, os, re, tempfile
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+os.environ["OREN_TEST"] = "1"
+from pathlib import Path
+import health as H
+import health_act as A
+import beatcheck as B
+
+T0 = 1_800_000_000; M = 60; HR = 3600
+def ms_(**kw):
+    """{id: colour or (colour, value)} -> the `metrics` table of state.json."""
+    return {k: {"c": (v[0] if isinstance(v, tuple) else v), "v": (v[1] if isinstance(v, tuple) else 1.0), "since": T0} for k, v in kw.items()}
+
+# ================= H5: red alarm =================
+sent = []
+alarm = lambda rule, subject, text, **kw: sent.append((rule, subject, text))
+st = {}
+A.alarm_reds(st, ms_(F2=("r", 120), F1="g", Q4="y"), T0, alarm)
+assert [s[1] for s in sent] == ["F2"] and sent[0][0] == "HEALTH", sent                     # only red alarms; yellow and green never
+A.alarm_reds(st, ms_(F2=("r", 120)), T0 + 5 * M, alarm)
+assert len(sent) == 1, "one notice per red episode"
+for t in (181 * M, 6 * HR, 23 * HR): A.alarm_reds(st, ms_(F2=("r", 120)), T0 + t, alarm)
+assert len(sent) == 1, "silent for 24 h while it stays red (design 6.3)"
+A.alarm_reds(st, ms_(F2=("r", 120)), T0 + 24 * HR + M, alarm)
+assert len(sent) == 2 and "24 h" in sent[1][2], "still red after 24 h: one reminder"
+A.alarm_reds(st, ms_(F2="g"), T0 + 25 * HR, alarm); A.alarm_reds(st, ms_(F2="r"), T0 + 25 * HR + M, alarm)
+assert len(sent) == 3, "green then red again = a new episode"
+sent.clear(); st = {"ladder": {k: {"stage": "failed", "tries": [{"action": "x", "result": "y"}] * 2} for k in A.OBSERVERS}}
+A.alarm_reds(st, ms_(**{k: "r" for k in A.OBSERVERS}), T0, alarm)
+assert sent == [], "observer metrics (own mechanism, own alarm) never get a HEALTH notice, even failed (design section 10)"
+sent.clear(); st = {}
+A.alarm_reds(st, ms_(C4="r", C5="r", Q7="r", O1="r", I5="r", F2="n"), T0, alarm)
+assert sent == [], "metrics that have their own alarm (or are shown only) never get a second one; grey is never red"
+sent.clear(); st = {"ladder": {"F2": {"stage": "acted"}, "F3": {"stage": "filed"}, "F4": {"stage": "failed"}, "F5": {"stage": "unfiled"}}}
+A.alarm_reds(st, ms_(F2="r", F3="r", F4="r", F5="r"), T0, alarm)
+assert sorted(s[1] for s in sent) == ["F4", "F5"], "no notice while an action is working or an issue is filed; only failed-twice / unfiled"
+A.alarm_reds(st, ms_(F2="r", F3="r", F4="r", F5="r"), T0 + 3 * HR, alarm); assert len(sent) == 2, "failed / unfiled: one notice, not every 3 h"
+
+# ================= H5: dead-man (beatcheck reads health.beat) =================
+assert B.decide_health(None, T0, T0, {}) == ([], {}), "no health beat yet = nothing"
+assert B.decide_health(T0 - 14 * M, T0 - 10, T0, {})[0] == [], "fresh enough (< 15 min)"
+acts, hs = B.decide_health(T0 - 16 * M, T0 - 10, T0, {})
+assert acts == ["alarm"] and hs["beat"] == T0 - 16 * M, "health silent 15 min while the watchdog is fresh = ONE alarm"
+assert B.decide_health(T0 - 16 * M, T0 - 10, T0 + 5 * M, hs)[0] == [], "one alarm per stale beat"
+assert B.decide_health(T0 - 16 * M, T0 - 20 * M, T0, {})[0] == [], "a dead watchdog explains a silent health job: the #365 path runs first"
+assert B.decide_health(T0 - 16 * M, None, T0, {})[0] == [], "no watchdog beat: not this alarm either"
+assert B.decide_health(T0 - 1, T0, T0 + 1, hs) == ([], {}), "a fresh beat resets"
+told, st_ = [], {}
+base = dict(beat=lambda: T0 - 10, now=lambda: T0, state=st_, terminals=lambda: [], kill=lambda a: 0, rm=lambda a: 0, lock_pid=lambda: None,
+            stop_pid=lambda p: 0, start=lambda: 0, tell=lambda t: told.append(t) or 0, comment=lambda t: told.append("C:" + t), log=lambda m: None)
+assert B.check({**base, "health_beat": lambda: T0 - 16 * M}) == [] and len(told) == 1 and "health" in told[0].lower(), told
+B.check({**base, "health_beat": lambda: T0 - 16 * M}); assert len(told) == 1, "beatcheck state keeps the one-alarm rule between runs"
+told.clear(); st2 = {}
+B.check({**base, "state": st2, "beat": lambda: T0 - 20 * M, "health_beat": lambda: T0 - 16 * M})
+assert len(told) == 1 and "WATCHDOG STALE" in told[0], "stale watchdog: only the restart path"
+assert "health_beat" in Path(B.__file__).read_text(encoding="utf-8") and "health.beat" in Path(B.__file__).read_text(encoding="utf-8")
+
+# ================= H6: ladder =================
+calls, issues = [], []
+def mk_actions(results):
+    it = iter(results)
+    def f(env): calls.append(env["now"]); return next(it)
+    return {"Q3": f}
+def filer(id, title, body):
+    if len(issues) >= 99: raise RuntimeError("down")
+    issues.append((id, title, body)); return "created", 1000 + len(issues)
+def step(st, ms, now, actions, **kw):
+    return A.ladder(st, ms, now, actions, filer, env={"now": now}, log=lambda *a: None, **kw)
+
+# success: act once, verify after 10 min, green = counted as fixed by itself
+st = {}; acts = mk_actions([(True, "rerun 7")])
+step(st, ms_(Q3="r"), T0, acts)
+assert calls == [T0] and st["ladder"]["Q3"]["stage"] == "acted"
+step(st, ms_(Q3="r"), T0 + 5 * M, acts); assert calls == [T0], "verify waits verify_min (10 min)"
+step(st, ms_(Q3="g"), T0 + 11 * M, acts)
+assert "Q3" not in st["ladder"] and st["fixed"][-1]["id"] == "Q3" and st["fixed"][-1]["ts"] == T0 + 11 * M, st
+st = {}; calls.clear(); acts = mk_actions([(True, "rerun 7")])
+step(st, ms_(Q3="r"), T0, acts); step(st, ms_(Q3="y"), T0 + 11 * M, acts)
+assert "Q3" not in st["ladder"] and not st.get("fixed"), "yellow ends the episode but is not counted as fixed (green = done)"
+calls.clear()
+# retry: still red after verify -> ONE retry after 1 hour; failed again = failed twice (one notice, silent after)
+st = {}; calls.clear(); acts = mk_actions([(True, "a1"), (True, "a2")])
+step(st, ms_(Q3="r"), T0, acts); step(st, ms_(Q3="r"), T0 + 11 * M, acts)
+assert st["ladder"]["Q3"]["stage"] == "retry_wait" and len(calls) == 1
+step(st, ms_(Q3="r"), T0 + 59 * M, acts); assert len(calls) == 1, "the retry is 1 hour after the first attempt"
+step(st, ms_(Q3="r"), T0 + 61 * M, acts); assert len(calls) == 2 and st["ladder"]["Q3"]["stage"] == "retried"
+step(st, ms_(Q3="r"), T0 + 72 * M, acts)
+l = st["ladder"]["Q3"]; assert l["stage"] == "failed" and len(l["tries"]) == 2, l
+sent.clear(); A.alarm_reds(st, ms_(Q3="r"), T0 + 72 * M, alarm)
+assert len(sent) == 1 and "a1" in sent[0][2] and "a2" in sent[0][2], "ONE owner notice naming the metric and both attempts"
+n = len(calls); step(st, ms_(Q3="r"), T0 + 30 * HR, acts); assert len(calls) == n and st["ladder"]["Q3"]["stage"] == "failed", "silent until green"
+step(st, ms_(Q3="g"), T0 + 31 * HR, acts); step(st, ms_(Q3="r"), T0 + 32 * HR, mk_actions([(True, "x")]))
+assert st["ladder"]["Q3"]["stage"] == "acted", "green and red again starts the ladder again"
+# one auto-fix per rule per hour (hard limit): two metrics with the same action name
+st = {}; calls.clear()
+same = lambda env: (calls.append(1), (True, "r"))[1]
+two = {"Q3": same, "Q2": same}; A.ACTION_NAME.update({"Q3": "rerun-tests", "Q2": "rerun-tests"})
+step(st, ms_(Q3="r", Q2="r"), T0, two)
+assert len(calls) == 1 and "Q2" not in st.get("ladder", {}), "the second metric of the same rule waits (1 per rule per hour)"
+step(st, ms_(Q3="r", Q2="r"), T0 + 61 * M, two); assert len(calls) == 2
+# no A -> ONE express issue (title key, body without play data), cap 3 new per day, then 'unfiled' = notice
+st = {}; issues.clear()
+step(st, ms_(F2=("r", 120.5)), T0, {})
+assert len(issues) == 1 and issues[0][1].startswith("Health: F2 ") and "120.5" in issues[0][2] and st["ladder"]["F2"]["stage"] == "filed"
+step(st, ms_(F2=("r", 120.5)), T0 + 20 * M, {}); assert len(issues) == 1, "filed once while red"
+step(st, ms_(F3="r", F4="r", F6="r"), T0 + 30 * M, {})
+assert len(issues) == 3 and st["ladder"]["F6"]["stage"] == "unfiled", "at most 3 new health issues a day"
+sent.clear(); A.alarm_reds(st, ms_(F6="r"), T0 + 31 * M, alarm); assert len(sent) == 1, "cannot be filed = the owner side is told"
+step(st, ms_(F6="r"), T0 + 25 * HR, {}); assert st["ladder"]["F6"]["stage"] in ("filed", "unfiled") and len(issues) in (3, 4)
+# an action that has no path here (False) goes to the express issue; a broken action never stops the others
+st = {}; issues.clear()
+def boom(env): raise RuntimeError("x")
+step(st, ms_(Q3="r", Q2="r", F2="r"), T0, {"Q3": lambda env: (False, "skip: tier R"), "Q2": boom})
+assert st["ladder"]["Q3"]["stage"] == "filed" and "F2" in st["ladder"], st
+st = {}; issues.clear(); step(st, ms_(O1="r", C4="r", I5="r", Q7="r"), T0, {}); assert issues == [] and not st.get("ladder"), "owner-only and own-alarm metrics are not laddered"
+# the finder: open -> comment, closed -> reopen, none -> create (search open AND closed first), never play data
+rest = []
+def fake_gh(path, method="GET", fields=None):
+    rest.append((method, path, fields))
+    if path.startswith("search/issues"): return {"items": fake_gh.items}
+    return {"number": 77, "html_url": "u"}
+fake_gh.items = []
+assert A.file_express("F2", "Health: F2 start to PR", "body", fake_gh, "o/r")[0] == "created"
+fake_gh.items = [{"number": 5, "title": "Health: F2 start to PR", "state": "closed"}]; rest.clear()
+assert A.file_express("F2", "Health: F2 start to PR", "body", fake_gh, "o/r") == ("reopened", 5)
+assert any(m == "PATCH" and p.endswith("/issues/5") for m, p, f in rest) and any(p.endswith("/issues/5/comments") for m, p, f in rest)
+fake_gh.items = [{"number": 5, "title": "Health: F2 start to PR", "state": "open"}]; rest.clear()
+assert A.file_express("F2", "Health: F2 start to PR", "body", fake_gh, "o/r") == ("commented", 5)
+# never-list (static): the module has no forbidden call
+src = Path(A.__file__).read_text(encoding="utf-8")
+for bad in ("push --force", "--force", "push -f", "pr merge", "/merge", "auto_merge", "taskkill", "pkill", "killall", "settings.json", "--admin", "--no-verify", "git push", "refs/heads/main\""):
+    assert bad not in src, f"forbidden call in health_act.py: {bad}"
+
+# ================= H7: the missing A actions =================
+class FakeGH:
+    def __init__(s, data=None): s.data, s.log = data or {}, []
+    def __call__(s, path, method="GET", fields=None):
+        s.log.append((method, path, fields))
+        for k, v in s.data.items():
+            if path.startswith(k): return v
+        return {}
+def run_(id, name, branch, event, concl, attempt=1, sha="s1"):
+    return {"id": id, "name": name, "head_branch": branch, "event": event, "conclusion": concl, "run_attempt": attempt, "head_sha": sha, "status": "completed"}
+def env_(runs, gh, st=None, cache=None, now=T0):
+    return {"now": now, "gh": gh, "runs": runs, "cache": cache or {}, "st": st if st is not None else {}, "repo": "o/r", "start_pass": lambda: "started"}
+ACT = A.default_actions()
+# Q3 main red: rerun-failed-jobs once
+g = FakeGH(); e = env_([run_(11, "tests", "main", "push", "failure")], g)
+ok, txt = ACT["Q3"](e); assert ok and g.log == [("POST", "repos/o/r/actions/runs/11/rerun-failed-jobs", None)], g.log
+ok, txt = ACT["Q3"](e); assert not ok and len(g.log) == 1, "a run is re-run only once (state)"
+g = FakeGH(); assert ACT["Q3"](env_([run_(11, "tests", "main", "push", "failure", attempt=2)], g))[0] is False and g.log == [], "an attempt-2 failure is not re-run again"
+# Q2 PR failures: once per PR, never on a Tier R PR
+runs = [run_(21, "tests", "lane/5", "pull_request", "failure"), run_(22, "tests", "lane/6", "pull_request", "failure")]
+cache = {"prs": [{"number": 5, "headRefName": "lane/5", "labels": [{"name": "owner-merge"}]}, {"number": 6, "headRefName": "lane/6", "labels": []}]}
+g = FakeGH(); ok, _ = ACT["Q2"](env_(runs, g, cache=cache)); assert ok and [x[1] for x in g.log] == ["repos/o/r/actions/runs/22/rerun-failed-jobs"], g.log
+g = FakeGH(); assert ACT["Q2"](env_(runs[:1], g, cache=cache))[0] is False and g.log == [], "never on a Tier R path"
+# Q8 / G1 deploy rerun once; G2 / G3 dispatch the deploy workflow (pregen is a job of it)
+g = FakeGH(); ok, _ = ACT["Q8"](env_([run_(31, "deploy", "main", "workflow_run", "failure")], g)); assert ok and g.log[0][1] == "repos/o/r/actions/runs/31/rerun", g.log
+g = FakeGH(); ok, _ = ACT["G1"](env_([run_(32, "deploy", "main", "workflow_run", "failure"), run_(33, "deploy", "main", "schedule", "success", sha="s0")], g)); assert ok and g.log[0][1] == "repos/o/r/actions/runs/33/rerun", g.log
+for id in ("G2", "G3"):
+    g = FakeGH(); s_ = {}; e = env_([], g, st=s_); ok, _ = ACT[id](e)
+    assert ok and g.log == [("POST", "repos/o/r/actions/workflows/deploy.yml/dispatches", {"ref": "main"})], g.log
+    assert ACT[id](e)[0] is False and len(g.log) == 1, "dispatch once"
+# I2: one runner pass through the normal entry
+sp = []; e = env_([], FakeGH()); e["start_pass"] = lambda: sp.append(1) or "started"; assert ACT["I2"](e)[0] and sp == [1]
+assert "Q6" not in ACT, "Q6 has no A action: it takes the express-issue path"
+# every A action is logged to actions.log by the ladder; existing mechanisms are wired as observers (they act by themselves)
+for id in ("C3", "S1", "S2", "S3", "I1", "I3"): assert id in ACT and ACT[id](env_([], FakeGH()))[0] is True, id
+d = Path(tempfile.mkdtemp(prefix="hact-")); A.actions_log(d, T0, "Q3", "rerun-tests", "ok rerun 7")
+assert re.match(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d Q3 rerun-tests ok rerun 7$", (d / "actions.log").read_text().strip()), (d / "actions.log").read_text()
+
+# ================= H8: card + daily line =================
+ms = {f"F{i}": {"c": "g", "v": 1.0, "since": T0} for i in range(1, 9)}
+ms.update({"Q3": {"c": "r", "v": 40.0, "since": T0}, "Q4": {"c": "y", "v": 1.0, "since": T0}, "G3": {"c": "n", "v": None, "since": T0}, "Q6": {"c": "r", "v": 3.0, "since": T0}, "F9": {"c": "r", "v": 2.0, "since": T0}})
+astate = {"ladder": {"Q3": {"stage": "acted"}, "Q6": {"stage": "filed"}, "F9": {"stage": "failed"}}, "fixed": [{"id": "I2", "ts": T0 - HR, "action": "start-pass"}, {"id": "Q8", "ts": T0 - 30 * HR, "action": "rerun-deploy"}]}
+c = A.build_card(ms, astate, T0)
+assert c["word"] == "יש בעיות" and c["counts"] == "8 מתוך 12 תקינים" and c["fixes_24h"] == 1 and c["at"] == T0, c
+assert {r["id"]: r["state"] for r in c["reds"]} == {"Q3": "מתקן", "Q6": "נפתחה משימה", "F9": "צריך אותך"}, c["reds"]
+assert A.build_card({k: v for k, v in ms.items() if v["c"] == "g"}, {}, T0)["word"] == "הכל תקין"
+assert len(json.dumps(A.build_card({f"X{i}": {"c": "r", "v": 1.0, "since": T0} for i in range(400)}, {}, T0), ensure_ascii=False).encode("utf-8")) <= 10 * 1024, "card <= 10 KB"
+assert A.stale_line(T0, T0 + 29 * M) is None and A.stale_line(T0, T0 + 31 * M) == "ישן: אולי המחשב כבוי"
+assert A.ago_he(0) == "פחות מדקה" and A.ago_he(5 * M) == "5 דקות" and A.ago_he(3 * HR) == "3 שעות" and A.ago_he(M) == "דקה"
+# push: only when the card changed (or 10 min), with the push key, never a failing push stops the tick; off unless the config says so
+posts = []
+def fake_http(method, url, key, body=None): posts.append((method, url, key, body)); return 200, {}
+cs = {}; conf = {"url": "https://x.example", "push_key": "K"}
+assert A.push_card(c, T0, cs, conf, fake_http, enabled=False) is None and posts == [], "off by default (the Worker side is #888 part A)"
+assert A.push_card(c, T0, cs, conf, fake_http, enabled=True) is True and posts[0][1] == "https://x.example/api/console/state" and posts[0][2] == "K"
+assert posts[0][3]["project"] == "health" and posts[0][3]["json"]["word"] == c["word"] and len(json.dumps(posts[0][3], ensure_ascii=False).encode("utf-8")) <= 11 * 1024
+A.push_card({**c, "at": T0 + 60}, T0 + 60, cs, conf, fake_http, enabled=True); assert len(posts) == 1, "unchanged = no push (the time field is not a change)"
+A.push_card({**c, "at": T0 + 601}, T0 + 601, cs, conf, fake_http, enabled=True); assert len(posts) == 2, "at least every 10 min"
+A.push_card({**c, "word": "הכל תקין", "at": T0 + 700}, T0 + 700, cs, conf, lambda *a, **k: (500, {}), enabled=True)
+assert A.push_card({**c, "word": "הכל תקין", "at": T0 + 701}, T0 + 701, cs, conf, fake_http, enabled=True) is True and len(posts) == 3, "a failed push is retried"
+assert A.push_card(c, T0, {}, None, fake_http, enabled=True) is None, "no console config = nothing"
+# daily line (08:00 Israel), once a day; the text on fixtures
+rd = Path(tempfile.mkdtemp(prefix="hdl-"))
+roll = [{"hour": T0 - 30 * HR - i * HR, "id": "T1", "p50": 2.0, "p95": 2.0, "min": 2, "max": 2, "n": 12} for i in range(5)] + [{"hour": T0 - i * HR, "id": "T1", "p50": 3.0, "p95": 3.0, "min": 3, "max": 3, "n": 12} for i in range(5)]
+H.append_rows(rd, roll, "rollup.jsonl")
+line = A.daily_line(ms, astate, T0, rd)
+assert line.startswith("בריאות המערכת: יש בעיות") and "תוקנו לבד: 1" in line and "I2" in line and "Q3" in line and "T1" in line, line
+assert "\n" not in line and not re.search(r"https?://|play", line), "one paragraph, no play data"
+day0 = (T0 // 86400) * 86400                                                                  # a UTC midnight
+def at_il(h, m=0, base=day0): return base + (h - A.IT.offset_hours(base)) * HR + m * M
+assert A.daily_due(at_il(7, 59), {}) is False and A.daily_due(at_il(8, 0), {}) is True and A.daily_due(at_il(8, 0), {"daily_day": A.il_day(at_il(8, 0))}) is False
+assert A.daily_due(at_il(8, 0, day0 + 86400), {"daily_day": A.il_day(at_il(8, 0))}) is True, "next day again"
+# run(): the whole thing on fakes; a failing card push or alarm never stops the rest; the watchdog calls it
+runs_d = Path(tempfile.mkdtemp(prefix="hrun-")); hd = H.hdir(runs_d)
+(hd / "state.json").write_text(json.dumps({"last": T0, "metrics": {"Q3": {"c": "r", "v": 40.0, "since": T0}, "F1": {"c": "g", "v": 1.0, "since": T0}}, "track": {"runs": [run_(11, "tests", "main", "push", "failure")]}}))
+g = FakeGH(); evs = []
+r = A.run(T0 + 1, runs=runs_d, gh=g, alarm=lambda *a, **k: evs.append(a), http=fake_http, conf={}, cache={}, start_pass=lambda: "started", filer=filer, daily=lambda t: evs.append(("daily", t)))
+assert any("rerun-failed-jobs" in p for m, p, f in g.log), g.log
+assert (hd / "card.json").exists() and json.loads((hd / "card.json").read_text(encoding="utf-8"))["word"] == "יש בעיות"
+assert "Q3 " in (hd / "actions.log").read_text() and (hd / "act.json").exists()
+n0 = len(g.log); A.run(T0 + 2, runs=runs_d, gh=g, alarm=lambda *a, **k: None, http=fake_http, conf={}, cache={}, start_pass=lambda: "", filer=filer, daily=lambda t: None)
+assert len(g.log) == n0, "the ladder works once per health tick (state.json `last` unchanged = nothing new)"
+bad = A.run(T0 + 3, runs=Path(tempfile.mkdtemp(prefix="hnone-")), gh=g, alarm=lambda *a, **k: 1 / 0, http=fake_http, conf={}, cache={}, start_pass=lambda: "", filer=filer, daily=lambda t: None)
+wd = Path(__file__).with_name("watchdog.py").read_text(encoding="utf-8")
+assert "health_act" in wd[wd.index("def health_tick("):wd.index("_imod = ")], "health_tick calls the ladder after the health pass"
+assert "HEALTH" in re.search(r"NOTICE_RULES = \(([^)]*)\)", Path(__file__).with_name("alerts.py").read_text(encoding="utf-8"))[1], "a health red is ONE console notice (#872 path)"
+print("test_health_act ok")

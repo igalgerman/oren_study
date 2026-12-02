@@ -504,6 +504,11 @@ def topics_tick():
     import topics; importlib.reload(topics)
     (BO.failed if topics.tick() else BO.ok)("topics", alert=tell)
 
+def console_state_tick():
+    """#888: the status card 'מה קורה': one small json per project from the gh cache pushed to the console (a plain script, no model)."""
+    import console_state; importlib.reload(console_state)
+    (BO.failed if console_state.tick() else BO.ok)("console_state", alert=tell)
+
 def todo_tick():
     """#895: owner to-do list: done checks per repo, 'עשיתי' taps, daily reminder, Sunday round. Bounded like every tick call."""
     if not BO.due("todo"): return
@@ -889,6 +894,7 @@ def tick():
         step("console_tick", console_tick)
         step("console_msgs_tick", console_msgs_tick)  # #887
         step("topics_tick", topics_tick)  # #949
+        step("console_state_tick", console_state_tick)  # #888
         step("resume_tick", resume_tick)
         step("check_lanes", check_lanes, ts)
         step("check_intake", check_intake, ts)
@@ -1267,8 +1273,8 @@ def mergegap_tick(now=None):
     now = now or time.time()
     if now - _mergegap["last"] < 300: return
     _mergegap["last"] = now
-    import mergegap, merge; importlib.reload(mergegap)
-    rows = mergegap.tick(R.gh, merge.merge_pr, alarm, R.RUNS / "mergegap.json", now=now)
+    import mergegap, merge, merge_rules; importlib.reload(mergegap)
+    rows = mergegap.tick(R.gh, merge.merge_pr, alarm, R.RUNS / "mergegap.json", now=now, where=merge_rules.where(R.CFG))   # #862
     if rows: log(f"#1472 merge gap: {len(rows)} PR(s) due: " + ", ".join(f"#{r['pr']}{' P0' if r['p0'] else ''}{' held:' + r['held'] if r['held'] else ''}" for r in rows))
 
 def lock_tick(now=None):
@@ -1467,6 +1473,8 @@ def health_tick():
     """#1222 (H1, #1068): one health pass (metrics only, 5 min gate inside). Own step so a failing health pass never skips the others (#445)."""
     import health; importlib.reload(health)
     health.tick()
+    import health_act; importlib.reload(health_act)       # #1223 (H5-H8): red alarm, healing ladder, card, daily line; works on the state health.tick just wrote
+    health_act.run(alarm=alarm)
 
 _imod = {"last": 0.0}
 def inspector_mod_tick():

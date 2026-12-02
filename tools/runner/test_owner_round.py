@@ -32,6 +32,41 @@ O.STATE = O.Path(tempfile.mkdtemp()) / "round.json"
 d1, d2 = 1_800_000_000, 1_800_000_000 + 7 * 86400
 assert O.spent(d1) == 0
 O.record(7, d1); O.record(3, d1 + 60); assert O.spent(d1 + 120) == 10 and O.spent(d2) == 0
+# collection from open questions (marker in the text), one at a time, held ones stay off the console
+qs = [{"key": f"q{n}", "text": f"שאלה? 1) כן (מומלץ) 2) לא <!-- round:{k} min:{m} -->", "at": a} for n, k, m, a in [(1, "voice", 5, "2026-01-01T00:00:00Z"), (2, "story", 10, "2026-01-02T00:00:00Z")]] + [{"key": "q3", "text": "money"}]
+pay = lambda q, project, repo: {"text_he": q["text"], "options": ["כן", "לא"], "recommended": "כן", "asked_at": int(q["key"][1:])}   # fake payload (the real one is console_mirror.question_payload)
+assert O.kind_of(qs[0]) == ("voice", 5) and O.kind_of(qs[2]) == (None, 0)
+assert [i["key"] for i in O.collect(qs, pay)] == ["q1", "q2"]
+O.STATE = O.Path(tempfile.mkdtemp()) / "r2.json"
+assert O.held(qs, pay, d1, cfg=cfg) == {"q2"}                                   # only q1 (oldest) is on the console, q3 is not a round item
+O.note_shown("q1", 5); assert O.answered("q1", d1) == 5 and O.spent(d1) == 5 and O.answered("q1", d1) == 0   # counted once
+assert O.held(qs, pay, d1, cfg=cfg) == {"q2"}                              # q1 still open: still the current one
+assert O.held(qs, pay, d1, cfg={"owner_round_week_min": 0}) == {"q1", "q2"}     # cap used up: nothing shown this week
+# the console mirror pushes only the current round item; the held one stays off until the first is answered
+import console_mirror as CM
+sent = []; CM.http = lambda m, u, k, b=None: (sent.append(b["key"]), (200, {}))[1]
+O.STATE = O.Path(tempfile.mkdtemp()) / "r3.json"; CM.R.CFG["owner_round_week_min"] = 20
+CM.push(qs, {"url": "http://x", "push_key": "k"}, {}, "game", d1)
+assert sorted(sent) == ["q1", "q3"], sent                                       # q2 held; the plain question q3 goes as always
+# the producer (#1079): a question filed with --round carries the marker through body() -> open_questions() -> collect()
+import owner_q as Q
+assert O.marker("voice", 5) == "<!-- round:voice min:5 -->" and O.marker("story") == "<!-- round:story -->"
+try: O.marker("money"); assert False
+except ValueError: pass
+Q.TRANSLATE = lambda t: "תרגום: " + t
+b = Q.body("abcdef012345", "#7", "QUESTION: Which voice? 1) A (recommended) 2) B " + O.marker("voice", 5), he="תרגום: Which voice?")
+assert "round:voice min:5" in b.split("**שאלה:**")[0] and "round:" not in b.split("**שאלה:**")[1], b      # in the header, not in the question or its English original
+oq = Q.open_questions([{"body": b, "createdAt": "2026-01-01T00:00:00Z", "author": {"login": Q.trust.OWNER}, "authorAssociation": "OWNER"}]) or Q.open_questions([{"body": b}])
+assert oq and O.kind_of(oq[0]) == ("voice", 5), oq
+assert [i["key"] for i in O.collect(oq, lambda q, pr, rp: {"text_he": q["text"], "options": ["A", "B"], "recommended": "A", "asked_at": 1})] == [oq[0]["key"]]                 # comes out of collect
+plain = Q.body("abcdef012346", "#7", "QUESTION: money?"); assert "round:" not in plain
+assert Q.split_round("x? " + O.marker("screen")) == ("x?", "<!-- round:screen -->") and Q.split_round("x?") == ("x?", "")
+# file.py question --round appends the marker to the issue body (dry run); a bad kind or a non-question is refused (exit 2)
+import sys, json, io, contextlib; sys.path.insert(0, str(O.HERE.parent)); import file as F
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf): rc = F.main(["question", "--title", "t", "--body", "b", "--round", "story", "--min", "7", "--dry-run"])
+assert rc == 0 and "round:story min:7" in buf.getvalue(), buf.getvalue()
+with contextlib.redirect_stderr(io.StringIO()): assert F.main(["question", "--title", "t", "--round", "money", "--dry-run"]) == 2 and F.main(["issue", "--title", "t", "--round", "voice", "--dry-run"]) == 2
 # the cap comes from config.toml, and the repo's own config sets it
 import tomllib
 assert tomllib.loads(O.Path(O.__file__).with_name("config.toml").read_text(encoding="utf-8"))["owner_round_week_min"] > 0

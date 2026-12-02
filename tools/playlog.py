@@ -8,6 +8,7 @@
 #730 the summary ends with one line per mission: done / skip / left (events mdone, mskip, mleft).
 #839 the path line (how the path was built, each step with its source) and the via of a mission opened from inside another one.
 #838 then the day's end screens in time order: path finished (pathend), time is up (timeup).
+#1187 the summary ends with the clip report: the clip events (wait = time before the clip started, exp = expected length, real = played length) grouped by browser, with the late and the short ones and the voice failures counted (counts only, read-only).
 
 #1567 cloud sessions: the read key is a network secret of the cloud environment (host oren-game.pages.dev, header x-admin-key); the proxy adds it, so no local key is needed there.
 The key: #715 the environment variable LOG_READ_KEY first (cloud sessions: set in the cloud environment, docs/agents/remote.md), then #675 the read token LOG_READ_KEY from the local .env at the repo root (the automated readers' key, also a Cloudflare
@@ -95,6 +96,38 @@ def automated(ev):
     return {e.get("sid", "?") for e in ev if (e.get("k") == "ss" and e.get("auto")) or e.get("bot")}
 
 
+LATE_WAIT_MS = 2000    # #1187 a clip that started this long (or longer) after it was asked for is late
+SHORT_RATIO = 0.75     # #1187 a clip whose real length is under this share of the expected length was cut short (exp -1 = unknown, never short)
+
+
+def clip_report(ev, include_auto=False):
+    """#1187 Pure: clip events of the day -> lines, one per browser family (Edge, Chrome, ... from the session-start row):
+    clips, late (wait >= LATE_WAIT_MS), short (real < SHORT_RATIO x exp) and voice failures (au fail/missing). Counts only, no ids.
+    Automated sessions are left out unless include_auto (like summary). No clip event at all -> no lines.
+    Note: a clip event is written only when the clip plays to its end; a hushed, failed or timed-out clip writes none (see the cut-clip issue)."""
+    skip = set() if include_auto else automated(ev)
+    ev = [e for e in ev if e.get("sid", "?") not in skip]
+    br = {}
+    for e in ev:
+        if e.get("k") == "ss": br[e.get("sid", "?")] = (str(e.get("br") or "").split() or ["other"])[0]
+    G = {}
+    for e in ev:
+        k = e.get("k")
+        if k not in ("clip", "au"): continue
+        g = G.setdefault(br.get(e.get("sid", "?"), "unknown"), {"clips": 0, "late": 0, "short": 0, "fail": 0})
+        if k == "au":
+            if e.get("ev") in ("fail", "missing"): g["fail"] += 1
+            continue
+        g["clips"] += 1
+        wait, exp, real = e.get("wait"), e.get("exp"), e.get("real")
+        if isinstance(wait, (int, float)) and wait >= LATE_WAIT_MS: g["late"] += 1
+        if isinstance(exp, (int, float)) and isinstance(real, (int, float)) and exp > 0 and real < SHORT_RATIO * exp: g["short"] += 1
+    if not any(g["clips"] for g in G.values()): return []
+    G = {b: g for b, g in G.items() if g["clips"] or g["fail"]}
+    return [f"clips by browser (late = wait {LATE_WAIT_MS // 1000} s or more, short = real under {round(SHORT_RATIO * 100)}% of expected)"] + \
+           [f"  {b}: {g['clips']} clips, {g['late']} late, {g['short']} short, {g['fail']} voice fail" for b, g in sorted(G.items())]
+
+
 def summary(ev, include_auto=False):
     """Pure: the events of a day -> summary lines (sessions, missions in order with time on screen, questions,
     silent voice waits, repeats). Counts and ids only. #1455 automated sessions are left out (one line says how many) unless include_auto."""
@@ -157,6 +190,7 @@ def summary(ev, include_auto=False):
     for sid, e, ms in waits:
         lines.append(f"  {hm(e['t'])} {sid} {e.get('why', e.get('ev'))} sentence {e.get('sn', '?')}: "
                      + (f"{ms / 1000:.1f} s until the next voice" if ms is not None else "no voice after it"))
+    lines += clip_report(ev, include_auto)   # #1187
     return lines
 
 
