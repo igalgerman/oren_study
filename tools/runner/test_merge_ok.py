@@ -181,7 +181,8 @@ print("ok #1390 issue labels and Tier R paths hold the merge")
 seen2, OKL = [], lambda: ("OPEN", H1)
 fp2 = lambda w, qn, tail="", gh=None, gates=(): seen2.append((w, qn)) or "u"
 def ens(existing, live=OKL, head=H1):
-    seen2.clear(); return M.ensure_item(7, [5], head, "t", "VERDICT: PASS", REPO, post=fp2, live=live, existing=existing)
+    seen2.clear(); s0 = OQ._state(); s0.pop("merge_ok", None); OQ._save(s0)   # these cases test the GitHub-side checks: no local record
+    return M.ensure_item(7, [5], head, "t", "VERDICT: PASS", REPO, post=fp2, live=live, existing=existing)
 def qc(text, who="igalgerman"): return {"body": OQ.body(OQ.key_of("#9", text), "#9", text), "author": {"login": who}}
 assert ens([]) == "u" and len(seen2) == 1, "nothing there: the question is posted"
 hand = qc(f"האם למזג? merge-ok PR #7 head {H1}")                          # posted by hand, other window and other wording
@@ -236,6 +237,15 @@ retired = []; OQ.retire_merge_ok = lambda gh=None: retired.append(1) or []
 OQ.flush_pending = lambda gh=None: None; OQ.archive_tick = lambda gh=None: None; OQ.find_issue = lambda gh=None: None
 OQ.answers_tick(lambda *_: None, gh=fake_gh); assert retired == [1], "answers_tick (the watchdog) retires stale merge-OK questions"
 OQ.retire_merge_ok = oq_retire
+# #1664: the local per-(PR, head) record: a second post with other title/verdict/issue, even when GitHub does not yet show the first comment, posts nothing and returns the first card
+s_ = OQ._state(); s_["pending"] = []; s_.pop("merge_ok", None); OQ._save(s_)
+seen3 = []
+fp3 = lambda w, qn, tail="", gh=None, gates=(): seen3.append((w, qn)) or "card-1"
+a1 = M.ensure_item(7, [5], H1, "first title", "VERDICT: PASS", REPO, post=fp3, live=OKL, existing=[])
+a2 = M.ensure_item(7, [6, 5], H1, "other title", "VERDICT: PASS-NOTES x", REPO, post=fp3, live=OKL, existing=[])
+assert a1 == "card-1" and a2 == "card-1" and len(seen3) == 1, (a1, a2, seen3)             # ONE card, the second call returns the first card key
+assert M.ensure_item(7, [5], H2, "t", "VERDICT: PASS", REPO, post=fp3, live=lambda: ("OPEN", H2), existing=[]) == "card-1" and len(seen3) == 2   # a new head is a new card
+s_ = OQ._state(); s_.pop("merge_ok", None); OQ._save(s_)
 print("ok #1252 #1389 one question per head, only for an open PR at its head, stale ones retired")
 
 # ---- #1252: a conflicting / behind PR is updated (conflict to the resolver) BEFORE the merge-OK question ----

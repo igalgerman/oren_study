@@ -148,5 +148,11 @@ def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, ex
     cs = existing() if callable(existing) else (OQ.question_comments() if existing is None else existing)
     if cs is None: return None
     mine = (pr, head)
+    rec = f"{pr}:{head}"
+    known = (OQ._state().get("merge_ok") or {}).get(rec)            # #1664: the local record of this head: a second post (other title, verdict or caller) returns the first card
+    if known: return known
     if any(mark_of(c.get("body")) == mine for c in trust.only(cs)) or any(mark_of(p.get("question")) == mine for p in OQ._state().get("pending", [])): return ""
-    return (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo), gates=tuple(issues))
+    r = (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo), gates=tuple(issues))
+    if r is not None:                                               # posted or queued: remember it so no other wording or caller asks again
+        s = OQ._state(); s.setdefault("merge_ok", {})[rec] = r or "posted"; s["merge_ok"] = dict(list(s["merge_ok"].items())[-200:]); OQ._save(s)
+    return r
