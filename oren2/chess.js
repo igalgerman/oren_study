@@ -333,7 +333,7 @@ function miniTask(sp){return (wrap,done)=>{const u=sp.u;const wk=sp.min2?sp.min2
   const bd=()=>{const b=empty();b[cur]=u;return b;};
   const draw=()=>{paint(el,bd(),{dots:reach(bd(),cur),sel:cur,hint:hs});markT(el,left(),sp.ch);};
   const end=()=>{if(lock)return;lock=true;paint(el,bd(),{good:new Set(left()),sel:cur});markT(el,left(),sp.ch);msg.textContent='הִנֵּה הַכּוֹכָבִים. נְנַסֶּה שׁוּב בַּפַּעַם הַבָּאָה!';done(2,null);};
-  const miss=t=>{sfx.no();flashSq(el,t);};
+  let errs=0;const miss=t=>{errs++;sfx.no();flashSq(el,t);helpAfter(hb,errs,5,end);};
   const el=boardEl(t=>{if(lock||t===cur)return;if(!reach(bd(),cur).has(t)){miss(t);return;}
     cur=t;moves++;hs=null;if(tg.includes(t)&&!got.has(t)){got.add(t);sfx.ok(0);}else sfx.pop(2);draw();
     if(!left().length){lock=true;const e=moves>min?1:0;msg.textContent=e?'מְצֻיָּן! אֶפְשָׁר אֲפִלּוּ בְּפָחוֹת מַהֲלָכִים.':'מְצֻיָּן! הַכִּי מְעַט מַהֲלָכִים!';done(Math.max(e,helped(hb)),el);}});
