@@ -1,0 +1,95 @@
+# Tests for mergegap (#1472: a reviewed, green PR is merged within 30 min or its blocker is named): python3 tools/runner/test_mergegap.py
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # #229: tests never write to the live .runs
+os.environ["OREN_TEST"] = "1"
+import re, trust
+_login = trust.login
+trust.login = lambda c: _login(c) or ("igalgerman" if isinstance(c, dict) else "")   # fixtures have no author: the owner
+import json
+from pathlib import Path
+import mergegap as MG
+
+NOW = 1_800_000_000.0
+def iso(min_ago): return time_iso(NOW - min_ago * 60)
+def time_iso(t):
+    import time; return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+def pr(num, n=None, ago=45, verdict="VERDICT: PASS", test=None, level="T0", green=True, labels=(), mergeable="MERGEABLE", draft=False,
+       auto=False, files=("tools/x.py",), head="a" * 40):
+    """A `gh pr list` row: head commit 120 min ago, the review `ago` min ago, the tester one minute after the review."""
+    cs = []
+    if verdict: cs.append({"body": f"ok\nTEST: {level}\n{verdict}", "createdAt": iso(ago), "author": {"login": "igalgerman"}})
+    if test: cs.append({"body": f"shots\n{test}", "createdAt": iso(ago - 1 if ago > 1 else 0), "author": {"login": "igalgerman"}})
+    return {"number": num, "headRefName": f"lane/{n or num}", "headRefOid": head, "isDraft": draft, "mergeable": mergeable,
+            "autoMergeRequest": {"mergeMethod": "SQUASH"} if auto else None, "labels": [{"name": l} for l in labels],
+            "statusCheckRollup": [{"conclusion": "SUCCESS" if green else "FAILURE", "status": "COMPLETED"}],
+            "commits": [{"committedDate": iso(120)}], "comments": cs, "files": [{"path": f} for f in files], "body": "", "updatedAt": iso(ago)}
+
+def ids(rows): return [(r["pr"], r["held"]) for r in rows]
+
+# mergeable: PASS + green + clean + not Tier R, 30+ min -> due, no hold
+assert ids(MG.stalled([pr(1)], NOW)) == [(1, "")], MG.stalled([pr(1)], NOW)
+assert ids(MG.stalled([pr(1, verdict="VERDICT: PASS-NOTES polish")], NOW)) == [(1, "")]      # blue merges too
+# younger than 30 min: the runner is still on it
+assert MG.stalled([pr(1, ago=20)], NOW) == []
+# not eligible at all: draft, red, pending, no review, FIX, conflict (conflicts.py owns that)
+assert MG.stalled([pr(1, draft=True), pr(2, green=False), pr(3, verdict=""), pr(4, verdict="VERDICT: FIX x"), pr(5, mergeable="CONFLICTING")], NOW) == []
+p6 = pr(6); p6["statusCheckRollup"] = [{"conclusion": "", "status": "IN_PROGRESS"}]
+assert MG.stalled([p6], NOW) == []
+# a review of an older head does not count (a newer commit)
+p7 = pr(7, ago=45); p7["commits"] = [{"committedDate": iso(10)}]
+assert MG.stalled([p7], NOW) == []
+# held: Tier R / owner-merge / no-automerge, blocked (usage hold or a parked issue), tester not done -> named, never merged by the sweep
+assert ids(MG.stalled([pr(1, labels=["owner-merge"])], NOW)) == [(1, "tier-r")]
+assert ids(MG.stalled([pr(1, labels=["no-automerge"])], NOW)) == [(1, "tier-r")]
+assert ids(MG.stalled([pr(1)], NOW, issue_labels={1: {"owner-merge"}})) == [(1, "tier-r")]
+assert ids(MG.stalled([pr(1)], NOW, issue_labels={1: {"blocked", "manual"}})) == [(1, "blocked")]       # usage / start-limit hold (limit_park)
+assert ids(MG.stalled([pr(1, labels=["blocked"])], NOW)) == [(1, "blocked")]
+assert ids(MG.stalled([pr(1, level="T2", files=("oren2/talents.js",))], NOW)) == [(1, "tester")]
+assert ids(MG.stalled([pr(1, level="T2", files=("oren2/talents.js",), test="TEST: PASS")], NOW)) == [(1, "")]
+assert ids(MG.stalled([pr(1, level="T2", files=("oren2/talents.js",), test="TEST: FAIL x")], NOW)) == [(1, "tester")]
+assert ids(MG.stalled([pr(1, level="T3", files=("docs/a.md",))], NOW)) == [(1, "")]      # #1478: no oren2/ file = T0, the runner skips the tester too
+assert ids(MG.stalled([pr(1, level="T2", files=())], NOW)) == [(1, "tester")]            # files unknown: keep the reviewer's level
+# P0 first (PR label or issue label), then the oldest wait
+rows = MG.stalled([pr(1, ago=90), pr(2, ago=40, labels=["P0"]), pr(3, ago=50), pr(4, ago=35)], NOW, issue_labels={4: {"P0"}})
+assert [r["pr"] for r in rows] == [2, 4, 1, 3] and [r["p0"] for r in rows] == [True, True, False, False], rows
+assert [r["pr"] for r in MG.stalled([pr(1, ago=90), pr(2, ago=40, labels=["P0"])], NOW)] == [2, 1]
+
+# tick with fake gh / merge / alarm: merges in P0-first order, names the blocker once per head, no gate loosened
+def run_tick(prs, merge_rc=None, issues=(), state=None):
+    calls, alarms = [], []
+    def gh(*a, **k):
+        if a[:2] == ("pr", "list"): return 0, json.dumps(prs)
+        if a[:2] == ("issue", "list"): return 0, json.dumps([{"number": n, "labels": [{"name": l} for l in ls]} for n, ls in issues])
+        return 1, ""
+    def merge(pr_, **k):
+        calls.append(pr_)
+        return (merge_rc or {}).get(int(pr_), (0, f"PR #{pr_}: merged"))
+    path = Path(os.environ["RUNNER_RUNS"]) / "mergegap.json"
+    if state is None and path.exists(): path.unlink()
+    acts = MG.tick(gh, merge, lambda *a, **k: alarms.append(a), path, now=NOW)
+    return acts, calls, alarms, path
+
+acts, calls, alarms, path = run_tick([pr(1, ago=90), pr(2, ago=40, labels=["P0"])])
+assert calls == ["2", "1"] and alarms == [], (calls, alarms)                            # P0 first, nothing to say
+# the merge guard refuses (Tier R path, closed owner gate): the refusal is the blocker, named ONCE for the head
+acts, calls, alarms, path = run_tick([pr(1)], merge_rc={1: (1, "REFUSED: PR #1: touches a merge-gate path")})
+assert calls == ["1"] and len(alarms) == 1 and "#1" in alarms[0][2] and "merge-gate path" in alarms[0][2], alarms
+acts, calls, alarms, _ = run_tick([pr(1)], merge_rc={1: (1, "REFUSED: PR #1: touches a merge-gate path")}, state=True)
+assert alarms == [] and calls == [], (calls, alarms)                                      # same head: not asked again, no repeat
+acts, calls, alarms, _ = run_tick([pr(1, head="b" * 40)], merge_rc={1: (1, "REFUSED: again")}, state=True)
+assert len(alarms) == 1                                                                   # a new head is a new alarm
+# held PRs: named, never merged by the sweep (tier-r, tester, usage/blocked)
+acts, calls, alarms, _ = run_tick([pr(1, labels=["owner-merge"]), pr(2, level="T2", files=("oren2/a.js",))], issues=[(3, ["blocked"])])
+assert calls == [] and len(alarms) == 2, (calls, alarms)
+assert any("owner" in a[2] for a in alarms) and any("tester" in a[2] for a in alarms), alarms
+# auto-merge armed 30+ min ago and still open: no second arming, the blocker is named
+acts, calls, alarms, _ = run_tick([pr(1, auto=True)])
+assert calls == [] and len(alarms) == 1 and "auto-merge" in alarms[0][2], (calls, alarms)
+# a gh error does nothing
+assert MG.tick(lambda *a, **k: (1, ""), lambda *a, **k: (0, ""), lambda *a, **k: None, Path(os.environ["RUNNER_RUNS"]) / "x.json", now=NOW) == []
+# the watchdog runs it every tick and never a gate in its place: runner.merge_block still decides inside merge.merge_pr
+import merge as M, inspect
+assert "R.merge_block" in inspect.getsource(M.merge_pr)
+src = Path(__file__).with_name("watchdog.py").read_text(encoding="utf-8")
+assert "mergegap_tick" in src and src.count("mergegap_tick") >= 3
+print("ok #1472 merge gap")
