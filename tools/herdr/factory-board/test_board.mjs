@@ -569,6 +569,28 @@ t('1464: API credit fold shows lane state, estimates, grants in Israel time, nex
   for (const lane of ['not built', 'off', 'credit used up', 'key problem']) assert.ok(flat(fold(L({ ...full, credit: { ...credit, lane, why: 'because', warn: null } }), 'credit').body).includes(`Review lane: ${lane} (because)`))
   assert.equal(fold(L({ ...full, credit: { ...credit, lane: 'key problem' } }), 'credit').summary[0].tone, 'stuck')
 })
+// ---- #1772 x/y glance + credit block
+const glanceText = l => l.glance.map(r => r.map(x => x.text).join(' | '))
+t('1772: glance shows lanes busy/allowed, PRs open/merged today, week % and reset, freeze, credit lane, open questions', () => {
+  const b = { ...full, plan: { allowed: 3, busy: 2, stop: false, reason: '', projected: null }, frozen: false, credit: { lane: 'on', why: '', reviews: 0, spent: 0, grants: [] } }
+  assert.deepEqual(glanceText(L(b)), ['Lanes 2/3 busy | PRs 9 open / 9 merged today', 'Week 34% of limit, resets Mon 09:30', 'Freeze off | Credit lane on | 1 open question'])
+  const bad = glanceText(L({ ...b, frozen: true, owner_q: 0, credit: { ...b.credit, lane: 'off' } }))[2]
+  assert.equal(bad, 'Freeze ON | Credit lane off | 0 open questions')
+  assert.equal(L({ ...b, frozen: true }).glance[2][0].tone, 'need')
+})
+t('1772: glance says unknown in words, never a bare ? or a made-up number', () => {
+  const g = glanceText(L({ ...full, plan: undefined, usage: null, today: null, owner_q: null, credit: undefined }))
+  assert.deepEqual(g, ['Lanes no governor data | PRs 9 open / merged today unknown', 'Week no data', 'Freeze unknown | Credit lane unknown | questions unknown'])
+})
+t('1772: credit fold has spend x/y, today, reviews ok/unread, last review, balance', () => {
+  const credit = { lane: 'on', why: '', reviews: 3, spent: 11.25, cap: 40, spent_of_cap: 11.25, balance: 28.75, today_usd: 2.25, today_ok: 2, today_unread: 1, last: { status: 'unread', at_local: '13:51', today: true },
+    grants: [{ usd: 20, left: 8.75, expires: '2026-12-31 23:59', days_left: 12 }], next_grant: null, next_in_days: null, warn: null }
+  const body = flat(fold(L({ ...full, credit }), 'credit').body)
+  for (const x of ['Credit spent 11.25 / 40 USD', 'Today 2.25 USD, 3 reviews (2 ok, 1 unread)', 'Last review: unread at 13:51', 'Balance left: about 28.75 USD (estimate)']) assert.ok(body.includes(x), x)
+  const none = flat(fold(L({ ...full, credit: { ...credit, cap: null, spent_of_cap: null, balance: null, grants: null, last: null, today_usd: 0, today_ok: 0, today_unread: 0 } }), 'credit').body)
+  for (const x of ['Credit spent 11.25 USD (cap unknown)', 'Today 0.00 USD, 0 reviews (0 ok, 0 unread)', 'Last review: none yet', 'Balance left: unknown']) assert.ok(none.includes(x), x)
+  assert.ok(flat(fold(L({ ...full, credit: { ...credit, last: { status: 'ok', at_local: '09:00', today: false } } }), 'credit').body).includes('Last review: ok at 09:00 (earlier day)'))
+})
 t('1362: Topics fold: one row per topic with status in words, tone and an https link only; summary counts stale and owner topics', () => {
   const f = fold(L({ ...full, topics }), 'topics')
   assert.equal(f.open, true)

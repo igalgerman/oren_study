@@ -214,3 +214,7 @@ owner_confirmed_no_autoreload = false   # the owner sets this true only after he
 cycle_day = 1            # day of the month the credit renews
 
 [health]
+# #1730: T3 = slope of the OPEN P0-P2 count over 7 daily points (same-day open+close never shows). The red was real: open P0-P2 rose from ~30-50 (26-28 Nov)
+# to ~120-130 (30 Nov - 1 Dec) after a burst of P0-P2 filings on 29-30 Nov, and is draining now (~80). Not a wrong threshold; tuned only moderately so
+# a short burst of factory filing is not red for a week, while a real stall still is: red at 15/d = about +105 open P0-P2 a week.
+T3 = [5, 15]

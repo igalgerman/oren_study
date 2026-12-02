@@ -364,6 +364,27 @@ with tempfile.TemporaryDirectory() as tmp:
     assert json.loads(Path(tmp, "handoff.json").read_text())["inbox"] == 1000.0
     d, ev = fake("inspector", tmp=tmp); rc.refresh("inspector", d)
     assert ("tell", "orchestrator", "REFRESH: inspector restarted fresh from its handoff") in ev
+    # #1760: a handoff file that is already fresh (idle role) restarts at once: no second HANDOFF NOW, no wait
+    def saved(d):      # the role confirmed HANDOFF SAVED on its screen
+        h = d["hc"]; d["hc"] = lambda *a: (0, "HANDOFF SAVED") if a[0] == "read" else h(*a)
+    d, ev = fake("inspector", tmp=tmp, write=False); os.utime(d["live_file"], (990, 990)); saved(d); r, _ = rc.refresh("inspector", d)
+    assert r == 0 and not [e for e in ev if e[0] == "send"] and ("kill", "t:9") in ev and ("start", "inspector") in ev, ev
+    # fresh file but no HANDOFF SAVED on screen: not trusted, HANDOFF NOW goes out
+    d, ev = fake("inspector", tmp=tmp); os.utime(d["live_file"], (990, 990)); r, _ = rc.refresh("inspector", d)
+    assert any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev), ev
+    # stale (old) or missing file: old behaviour (HANDOFF NOW, wait)
+    d, ev = fake("inspector", tmp=tmp); r, _ = rc.refresh("inspector", d)
+    assert r == 0 and any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev), ev
+    d, ev = fake("inspector", tmp=tmp, write=False); d["live_file"].unlink(); r, _ = rc.refresh("inspector", d)
+    assert r == 3 and any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev), ev
+    # the owner-wrote-after-handoff guard stays: a fresh file older than the owner's last message is not accepted, HANDOFF NOW goes out
+    d, ev = fake("inspector", tmp=tmp, write=False); os.utime(d["live_file"], (990, 990)); saved(d); d["owner_last"] = lambda: 995.0
+    r, _ = rc.refresh("inspector", d)      # #1311: the recent save on screen ends the wait, then the owner guard holds it (rc 4)
+    assert r == 4 and any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev) and not [e for e in ev if e[0] in ("kill", "rm", "keep", "start")], ev
+    # the HANDOFF NOW instruction line ('reply HANDOFF SAVED') on screen is not a saved reply: no fast path
+    d, ev = fake("inspector", tmp=tmp); os.utime(d["live_file"], (990, 990)); h = d["hc"]
+    d["hc"] = lambda *a: (0, "HANDOFF NOW: ... reply HANDOFF SAVED. Finish ...") if a[0] == "read" else h(*a); r, _ = rc.refresh("inspector", d)
+    assert any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev), ev
     d, ev = fake("inbox", write=False, tmp=tmp); r, _ = rc.refresh("inbox", d)
     assert r == 3 and not [e for e in ev if e[0] in ("kill", "rm", "keep", "start")] and any(e[0] == "tell" and e[1] == "inspector" for e in ev), ev
     # #1311: the role saved its handoff just before and answers HANDOFF SAVED without rewriting the file: restart at once, no timeout

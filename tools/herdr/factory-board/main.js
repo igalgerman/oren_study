@@ -117,6 +117,7 @@ export default class FactoryBoard extends View {
     // running tasks (first screen): '#n title', state pill, link
     const runRow = (r) => linked(S(hflex(), ["w_full"], ["items_center"], ["gap", 8], ["py", 3], ["child", grow(text(r.text, "plain", { cut: true }))], ["child", pill(r.pill)]), r.url);
     const lanes = L.lanes ? S(vflex(), ["w_full"], ["gap", 2], ["child", text(L.lanes.text, L.lanes.tone, { size: 13, bold: true })], ...(L.lanes.reason ? [["child", text(L.lanes.reason, "mute", { size: 12.5 })]] : [])) : null;
+    const glance = L.glance && L.glance.length ? S(vflex(), ["w_full"], ["gap", 2], ["children", L.glance.map(row => S(hflex(), ["flex_wrap"], ["gap_x", 12], ["children", row.map(x => text(x.text, x.tone === "plain" ? "mute" : x.tone, { size: 13 }))]))]) : null;
     const running = L.running ? S(vflex(), ["w_full"], ["gap", 2],
       ["child", text(L.running.title, "mute", { size: 13, bold: true })],
       ...(L.running.note ? [["child", text(L.running.note, L.running.tone, { size: 13 })]] : []),
@@ -187,7 +188,7 @@ export default class FactoryBoard extends View {
     const footer = S(hflex(), ["items_center"], ["gap", 6], ["pt", 12], ["child", icon("clock", "◷", L.footer.tone, 13)], ["child", text(L.footer.text, L.footer.tone, { size: 13 })]);
     const projects = L.projects.length ? S(vflex(), ["w_full"], ["border_t_1"], ["border_color", t.border], ["children", L.projects.map(project)]) : null;
     const content = S(vflex(), ["w_full"], ["p", PAD], ["gap", 10],
-      ["child", headline], ...(health ? [["child", health]] : []), ...(lanes ? [["child", lanes]] : []), ...(running ? [["child", running]] : []), ...(projects ? [["child", projects]] : []),
+      ["child", headline], ...(health ? [["child", health]] : []), ...(lanes ? [["child", lanes]] : []), ...(glance ? [["child", glance]] : []), ...(running ? [["child", running]] : []), ...(projects ? [["child", projects]] : []),
       ...(L.folds.length ? [["child", S(vflex(), ["w_full"], ["children", L.folds.map(fold)])]] : []), ["child", footer]);
     const scroll = S(content, ["id", "factory-scroll"], ["flex_1"], ["min_h", 0], ["overflow_y_scrollbar"]);
     return S(vflex(), ["size_full"], ["bg", t.surface], ["text_size", 13.5], ["text_color", t.foreground], ["child", header], ...(this.menu ? [["child", menu]] : []), ["child", scroll]);
