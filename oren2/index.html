@@ -6793,19 +6793,20 @@ function open(back){const back0=back||O.showMap;T.setKey(null);O.setScreen('sTal
   const grid=h('div','iv-parts');
   const clear=h('button','iv-clear','🔄');clear.setAttribute('aria-label','מַתְחִילִים מֵחָדָשׁ');clear.hidden=true;stage.appendChild(clear);
   box.append(stage,hint,grid,saved);s.appendChild(box);
-  let mine=[],alive=true,tmr=[];
-  const stop=()=>{alive=false;tmr.forEach(clearTimeout);tmr=[];if(cur===stop)cur=null;};
-  const later=(ms,f)=>{const t=setTimeout(()=>{if(alive&&box.isConnected)f();},ms);tmr.push(t);};
+  let mine=[],alive=true,vt=null,pt=null;
+  const stop=()=>{alive=false;clearTimeout(vt);clearTimeout(pt);if(cur===stop)cur=null;};
   const draw=()=>{slots.innerHTML='';mine.forEach((id,i)=>{const p=P(id),el=h('div','iv-p mv-'+p.mv,svg(p,i===0));el.style.setProperty('--d',(i*.3)+'s');slots.appendChild(el);});
     for(let i=mine.length;i<MAXP;i++)slots.appendChild(h('div','iv-empty'));
     stage.classList.toggle('has',mine.length>0);clear.hidden=!mine.length;hint.textContent=mine.length===1?MORE:mine.length?'':RULE;hint.hidden=mine.length>1;};
   const showSaved=()=>{saved.innerHTML='';const l=store().list;saved.hidden=!l.length;l.slice().reverse().forEach(ids=>{const b=h('button','iv-mini');b.setAttribute('aria-label','הַמְצָאָה');
     b.innerHTML=ids.map((id,i)=>`<span class="iv-m">${svg(P(id),i===0)}</span>`).join('');b.onclick=()=>{if(locked())return;mine=ids.slice();draw();perform();};saved.appendChild(b);});};
   /* the creature moves, makes its sounds and says its silly words (each word its own clip, after the sounds) */
+  /* #1603 one waiting voice: a new tap replaces the word (or words) still waiting, so fast taps never fill the voice line; the page keeps one timer, not one per tap */
+  const spk=(ids,ms)=>{clearTimeout(vt);vt=O.later(ms,()=>{if(!alive||!box.isConnected)return;O.hush();ids.forEach(id=>O.say(T.spk?T.spk(P(id).w):P(id).w));},'word');};
   const perform=()=>{stage.classList.remove('play');void stage.offsetWidth;stage.classList.add('play');playSound(mine);const ms=mine.length*400+250;
-    later(ms,()=>{stage.classList.remove('play');});later(ms-150,()=>{mine.forEach(id=>O.say(T.spk?T.spk(P(id).w):P(id).w));});};
+    clearTimeout(pt);pt=setTimeout(()=>{if(alive)stage.classList.remove('play');},ms);spk(mine.slice(),ms-150);};
   const add=id=>{if(locked())return;if(mine.length>=MAXP)mine.shift();mine.push(id);draw();
-    if(mine.length>=2){keep(mine);showSaved();perform();}else{sfx.pop(3);O.say(T.spk?T.spk(P(id).w):P(id).w);}};
+    if(mine.length>=2){keep(mine);showSaved();perform();}else{sfx.pop(3);spk([id],60);}};
   PARTS.forEach(p=>{const b=h('button','iv-part',svg(p));b.setAttribute('aria-label',p.w);b.onclick=()=>add(p.id);grid.appendChild(b);});
   stage.onclick=()=>{if(mine.length>=2&&!locked())perform();};
   clear.onclick=()=>{mine=[];draw();sfx.pop(1);};
@@ -7996,14 +7997,14 @@ window.FRIEND=FR;window.PATHBAR=PATHBAR;
    TRIO.visit(next)  at a safe point (a result card's "continue"): a visit if one is due (about 10-15 min apart, never over a voice, never when the parent turned it off), then next()
    TRIO.SCENES       6 animated mini-movies; each needs one tap by him (8 s of nothing: it goes on by itself); each at most once a day, a new one on a new day
    TRIO.speakList() / voiceList()  every line with its voice (for the voice pregen)
-   Parent setting: T.S().set.noTrio (on by default). Names of the last two are placeholders until the owner picks (#1558 QUESTION). */
+   Parent setting: T.S().set.noTrio (on by default). Names: בּוֹנִי and גַּלִּי (owner's pick, #1580). */
 (()=>{'use strict';const O=window.OREN,T=window.TAL;if(!O||!T)return;const {h,$}=O;const D=O.D||(x=>x);
 const TR=window.TRIO={};
-/* ---------- the three (names: the last two are placeholders) ---------- */
+/* ---------- the three (names picked by the owner, #1580) ---------- */
 const CH={
   g:{n:'גִּ׳ינְגִ׳י',voice:'he-IL-Chirp3-HD-Fenrir',hair:'#e0402a',skin:'#f2c9a0',top:'#3fae5a',legs:'#35507a',cap:null},
-  b:{n:'הַבַּנַּאי',voice:'he-IL-Chirp3-HD-Charon',hair:'#6b4a2b',skin:'#e8b88a',top:'#f0902a',legs:'#5b5b6e',cap:'#ffd23f'},
-  r:{n:'הָאַמִּיץ',voice:'he-IL-Chirp3-HD-Zephyr',hair:'#2b2b3a',skin:'#d9a273',top:'#3a8fc4',legs:'#7a5a33',cap:'#8a5a2b'}};
+  b:{n:'בּוֹנִי',voice:'he-IL-Chirp3-HD-Charon',hair:'#6b4a2b',skin:'#e8b88a',top:'#f0902a',legs:'#5b5b6e',cap:'#ffd23f'},
+  r:{n:'גַּלִּי',voice:'he-IL-Chirp3-HD-Zephyr',hair:'#2b2b3a',skin:'#d9a273',top:'#3a8fc4',legs:'#7a5a33',cap:'#8a5a2b'}};
 const FV='he-IL-Chirp3-HD-Puck';                        /* the friend's own voice (#53), for his lines here */
 /* a 8x10 block sprite: H hair/cap, S skin, K eyes, M mouth, T top, L legs */
 const GRID=['.HHHHHH.','HHHHHHHH','HSSSSSSH','.SKSSKS.','.SSSSSS.','.SSMMSS.','.TTTTTT.','STTTTTTS','..LLLL..','..L..L..'];
@@ -8014,7 +8015,7 @@ function sprite(id,fall){const c=CH[id],P={H:c.cap||c.hair,S:c.skin,K:'#222',M:'
   return `<svg viewBox="0 0 8 10" shape-rendering="crispEdges" aria-hidden="true">${r}</svg>`;}
 /* ---------- the lines (kid text, full nikud; KID_NAME is the build's token) ---------- */
 const KN='נוֹעַם';
-const HELLO={g:'הֵי '+KN+'! אֲנִי גִּ׳ינְגִ׳י, וַאֲנִי אוֹהֵב בְּדִיחוֹת!',b:'שָׁלוֹם '+KN+'! אֲנִי הַבַּנַּאי. בּוֹאוּ נִבְנֶה!',r:'הַיי '+KN+'! אֲנִי הָאַמִּיץ, אוֹהֵב גְּבָהִים וְאוֹצָרוֹת!'};
+const HELLO={g:'הֵי '+KN+'! אֲנִי גִּ׳ינְגִ׳י, וַאֲנִי אוֹהֵב בְּדִיחוֹת!',b:'שָׁלוֹם '+KN+'! אֲנִי בּוֹנִי. בּוֹאוּ נִבְנֶה!',r:'הַיי '+KN+'! אֲנִי גַּלִּי, אוֹהֵב גְּבָהִים וְאוֹצָרוֹת!'};
 const FIRST={open:'הַחֲבֵרִים הַחֲדָשִׁים הִגִּיעוּ!',ask:'תֵּן לְכָל אֶחָד קֻבִּיָּה!',thx:{g:'תּוֹדָה! הֶהֶה!',b:'קֻבִּיָּה מְצֻיֶּנֶת!',r:'וָאוּ, תּוֹדָה!'},fr:'אֵיזֶה כֵּיף! עַכְשָׁו כֻּלָּנוּ יַחַד!',bye:'נִתְרָאֶה בְּקָרוֹב!'};
 /* a scene: cast speaks, he taps one of the choices (e = what is on the button), the result plays; def = the choice used when he does not tap */
 const SCENES=[
