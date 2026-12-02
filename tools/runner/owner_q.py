@@ -95,7 +95,8 @@ def _ck(n):
 
 def key_of(window, question, repo=None):
     """sha1(window|question)[:12]; another repo mixes its name in: sha1(repo|window|question)[:12] (keys unique across repos).
-    The main repo keeps the old formula: the keys of every question already asked and answered stay valid."""
+    The main repo keeps the old repo-prefix formula, but #902 now hashes the issue number instead of the window for review-<n>/issue-<n>/intake-<n>/remote-<n>:
+    those keys CHANGED (an already answered question still on screen after the deploy may be asked once more); other windows keep their keys."""
     repo = repo_now() if repo is None else repo
     w = issue_ref(window) or window                    # #902: the issue number, not the window: review-5, issue-5 and #5 ask ONE decision
     k = hashlib.sha1((f"{w}|{question.strip()}" if repo == R.REPO else f"{repo}|{w}|{question.strip()}").encode()).hexdigest()[:12]
@@ -491,10 +492,11 @@ def answered_elsewhere(key):
     return bool((st.get(key) or {}).get("answered") or (chat.get(key) or {}).get("answer"))
 
 def alarm(msg):
-    """#902: one line to the orchestrator and the inspector (tests swap this)."""
-    for who in ("orchestrator", "inspector"):
-        try: R.hc("send", who, msg, timeout=30)
-        except Exception: pass
+    """#902: one alarm through alerts.py (#844: the orchestrator and the inspector, repeat rules, digest). Tests swap this."""
+    import alerts
+    k = re.search(r"owner question ([0-9a-f]{12})", msg)
+    try: alerts.raise_alarm("owner-q-no-record", k[1] if k else "", msg)
+    except Exception as e: _log(f"alarm failed: {type(e).__name__}: {e}")
 
 def _same_decision(window, question, cs):
     """#902: the open question of the SAME issue (any window, English or Hebrew), else None. A merge-OK question is per PR head: never merged."""
@@ -532,7 +534,7 @@ def _post(window, question, tail="", gh=None, gates=(), he=_UNSET):
         s = _state(); s.setdefault("posted", []).append(key); _save(s); return ""
     same = _same_decision(window, question, cs)
     if same:                                              # #902: one decision = one question: nothing new, print the existing url
-        s = _state(); s["posted"] = (s.get("posted", []) + [key])[-500:]; _save(s); return same["url"]
+        return same["url"]                                # the suppressed key is NOT recorded: once `same` is answered, this question is asked normally
     he = hebrew_of(question) if he is _UNSET else he
     rc, out = gh("issue", "comment", str(n), "--body", R.redact(body(key, window, question, tail, gates, he)))
     if rc: return None
@@ -728,7 +730,8 @@ def answers_tick(tell, gh=None):
     s = _state(); seen = s.get("seen", len(cs))
     new = new_answers(cs, seen)
     if new:
-        qs = "; ".join(f"{q['key']} {q['window']}: {q['text'][:120]}" for q in open_questions(cs)) or "none"
+        tx = _state().get("texts", {})                    # #877: the text is in the private local store, not on GitHub
+        qs = "; ".join(f"{q['key']} {q['window']}: {(tx.get(q['key'], {}).get('text') or q['text'])[:120]}" for q in open_questions(cs)) or "none"
         tell("OWNER ANSWERED in 'Questions for the owner' (#%d): %s\nOpen questions: %s\nRelay it to the waiting window/issue, then "
              "python tools/runner/owner_q.py answered <key> \"<answer>\"." % (n, " | ".join((c.get("body") or "")[:300] for c in new), qs))
     if seen != len(cs) or "seen" not in s:

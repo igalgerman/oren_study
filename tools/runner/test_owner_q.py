@@ -759,6 +759,14 @@ assert OQ.open_list(g9)[0]["en"] == "Is X right? (yes / no)" and OQ.open_list(g9
 # once it is answered, a new question on the same issue is a new decision
 assert OQ.mark_answered(OQ.open_list(g9)[0]["key"], "כן", gh=g9)
 assert OQ.post("#31", "QUESTION: שאלה חדשה?") and len(posts(g9)) == 2
+# a DIFFERENT second question on the same issue: suppressed while the first is open (existing url), asked once the first is answered
+g9b = FakeGH(); OQ.STATE = tmp / "owner_q_902c.json"; OQ.GH = g9b
+a1 = OQ.post("#40", "QUESTION: צבע כחול או ירוק?"); a2 = OQ.post("#40", "QUESTION: כמה שלבים, 3 או 5?")
+assert a1 and a2 == a1 and len(posts(g9b)) == 1
+assert OQ.mark_answered(OQ.open_list(g9b)[0]["key"], "כחול", gh=g9b)
+a3 = OQ.post("#40", "QUESTION: כמה שלבים, 3 או 5?")
+assert a3 and a3 != "" and len(posts(g9b)) == 2 and len(OQ.open_list(g9b)) == 1, "the second question is asked after the first is answered"
+OQ.STATE = tmp / "owner_q_902.json"; OQ.GH = g9
 # a merge-OK question is per PR head: never merged into another open question of the issue
 OQ.post("#33", "QUESTION: first?"); n_before = len(posts(g9))
 OQ.post("#33", "QUESTION: אישור מיזוג: PR #7 - t. 1) מאשר מיזוג 2) לא עכשיו\nmerge-ok PR #7 head " + "a" * 40, gates=(33,)); assert len(posts(g9)) == n_before + 1
@@ -789,7 +797,6 @@ OQ.post("#51", "QUESTION: " + secret + "\n" + mark, gates=(51, 52)); c = posts(g
 assert secret not in c and OQ.MARK in c and "<!-- gates: #51 #52 -->" in c and mark in c and "**#51**" in c, c
 k51 = OQ.KEY_RE.search(c)[1]
 assert OQ.open_list(g12)[0]["text"].startswith("אישור מיזוג: סוד גדול"), OQ.open_list(g12); assert OQ.gates_of(c) == [51, 52], c              # the text is in the private store (-> D1)
-OQ.queue_answer = OQ.queue_answer
 ics = [{"body": OQ.answer_body(k51, "כן"), "author": {"login": "oren-study-bot"}}]
 assert OQ.gate(51, ics, g12.issues[next(iter(g12.issues))]["comments"]) == ["כן"], "gate and answer records keep working"
 assert OQ.mark_answered(k51, "כן", gh=g12) and OQ.open_list(g12) == []
