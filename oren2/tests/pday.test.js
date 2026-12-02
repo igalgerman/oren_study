@@ -168,7 +168,7 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
     await C.evaluate(() => { const O = window.OREN, s = window.TAL.S().set; s.brk = 30; O.persist(); O.save.setT = Date.now() + 600000; return O.famNow(); });
     for (let k = 0; k < 50 && JSON.parse(KV.values().next().value).set.brk !== 30; k++) await sleep(100);   // wait for C's save to land (a fixed sleep was too short under load)
     const srvPc = (JSON.parse(KV.values().next().value).set || {}).pc || [];
-    ok('#614 a later save from another parent copy keeps the skip on the server', srvPc.some(c => c.i === nid) && JSON.parse(KV.values().next().value).set.brk === 30, JSON.stringify(srvPc.map(c => c.k)));
+    ok('#614 a later save from another parent copy keeps the skip on the server', srvPc.some(c => c.i === nid) && JSON.parse(KV.values().next().value).set.brk === 30, JSON.stringify({ k: srvPc.map(c => c.k), skip: srvPc.some(c => c.i === nid), brk: JSON.parse(KV.values().next().value).set.brk }));
     await C.context().close();
     ok('#614 his device is offline: after 30 s the parent sees "המשחק לא קיבל עדיין"', await until(B, () => /המשחק לא קיבל עדיין/.test((document.querySelector('#sPar .pnow') || {}).textContent || ''), null, 6000), await nowTxt());
     await A.unroute('**/api/save/**');
