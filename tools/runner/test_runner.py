@@ -1993,6 +1993,50 @@ rv, v = r.remote_tester(7, 9, "T1", lambda *a, **k: {"ok": False, "error": "403"
 assert v == "" and "403" in rv
 rv, v = r.remote_tester(7, 9, "T2", _tstart, lambda: {"state": "working"}, lambda s: None, iter(range(0, 10**6, 60)).__next__, 120, 60)
 assert v == "" and "no TEST line" in rv, rv
+# #1396: a started tester is visible (run.log line + issue comment with the session link); a silent one is nudged and then found dead (ONE new tester, then blocked);
+# a waiting tester leaves a marker the no-progress alarm reads
+_lg, _cm, _nd, _ts2 = [], [], [], []
+_old_log = r.log_line; r.log_line = lambda l: _lg.append(l)
+def _tstart2(n, t, c, name=None, model=None): _ts2.append((n, name, model)); return {"ok": True, "url": f"https://x/session_{len(_ts2)}", "session": f"session_{len(_ts2)}"}
+_seen = []
+def _poll():                                  # called every poll: the waiting marker must exist while the tester runs
+    _seen.append(r.remote.waiting_core(7, r.RUNS, "tester_wait")); return {"state": "done", "line": "TEST: PASS", "body": "TEST: PASS"} if len(_seen) > 2 else {"state": "working"}
+rv, v = r.remote_tester(7, 9, "T2", _tstart2, _poll, lambda s: None, lambda: 0, 60, 30, comment=_cm.append)
+assert v == "TEST: PASS" and len(_seen) == 3 and all(_seen), _seen
+assert not r.remote.waiting_core(7, r.RUNS, "tester_wait"), "the marker is removed when the wait ends"
+assert any("#7" in l and "tester" in l and "session_1" in l and "T2" in l for l in _lg), _lg                                  # run.log line
+assert len(_cm) == 1 and _cm[0].startswith("Runner: tester started") and "https://x/session_1" in _cm[0] and "PR #9" in _cm[0] and "T2" in _cm[0], _cm   # issue comment with the link
+# a dead tester: no sign of life (life() unchanged) -> nudged ONCE, then dead; a new tester starts once and its PASS counts
+_ts2.clear(); _cm.clear(); _lg.clear(); _nd.clear(); t_ = [0]
+def _sl(s): t_[0] += s
+_dead_first = lambda: {"state": "done", "line": "TEST: PASS", "body": "TEST: PASS"} if len(_ts2) > 1 else {"state": "working"}
+rv, v = r.remote_tester(7, 9, "T1", _tstart2, _dead_first, _sl, lambda: t_[0], 5400, 60, comment=_cm.append, life=lambda: "same", dead_s=600, nudge=_nd.append, nudge_s=300)
+assert v == "TEST: PASS" and len(_ts2) == 2 and _nd == ["session_1"], (v, _ts2, _nd)
+assert any("session_1" in c and "no sign of life" in c and "new tester" in c for c in _cm) and any("session_2" in c and "started" in c for c in _cm), _cm
+assert any("dead" in l.lower() or "no sign of life" in l for l in _lg), _lg
+# dead twice: no TEST line, the reason says so (the gate then blocks the issue for the orchestrator, never a silent wait)
+_ts2.clear(); _cm.clear(); t_[0] = 0
+rv, v = r.remote_tester(7, 9, "T1", _tstart2, lambda: {"state": "working"}, _sl, lambda: t_[0], 5400, 60, comment=_cm.append, life=lambda: "same", dead_s=600)
+assert v == "" and len(_ts2) == 2 and "dead" in rv and "session_1" in rv and "session_2" in rv, (rv, _ts2)
+assert not r.remote.waiting_core(7, r.RUNS, "tester_wait")
+# a tester that shows life (its PR comment count changes) is not dead
+_ts2.clear(); t_[0] = 0; _n = [0]
+def _alive(): _n[0] += 1; return str(_n[0])
+_ps = iter([{"state": "working"}] * 40 + [{"state": "done", "line": "TEST: FAIL x", "body": "b"}])
+rv, v = r.remote_tester(7, 9, "T1", _tstart2, lambda: next(_ps), _sl, lambda: t_[0], 5400, 60, life=_alive, dead_s=600)
+assert v == "TEST: FAIL x" and len(_ts2) == 1, (v, _ts2)
+# a failing issue comment never stops the tester
+_ts2.clear()
+def _boom(b): raise OSError("gh down")
+rv, v = r.remote_tester(7, 9, "T1", _tstart2, lambda: {"state": "done", "line": "TEST: PASS", "body": "x"}, _sl, lambda: t_[0], 5400, 60, comment=_boom)
+assert v == "TEST: PASS", (rv, v)
+r.log_line = _old_log
+# both runner call sites pass the same hooks (comment, life, dead_s, nudge): one helper
+assert callable(r.tester_hooks) and set(r.tester_hooks(7, 9)) >= {"comment", "life", "dead_s", "nudge", "nudge_s"}
+_src = open(r.__file__, encoding="utf-8").read()
+assert _src.count("**tester_hooks(n, pr)") == 2, "the resume-at-merge call and the normal call both use the hooks"
+# the tester prompt asks for a STATUS line on the PR (its sign of life)
+import tester as _tm; assert "STATUS:" in _tm.prompt(7, 9, "T1", "https://pr-9.oren-game.pages.dev"), "the tester posts a STATUS line on the PR: its sign of life"
 print("ok #618 tester: level line in the review prompts, cloud tester session test-<n> with the level's model")
 
 # #703: the week is a hard bound; a hit limit stops everything and puts died runs back in the queue

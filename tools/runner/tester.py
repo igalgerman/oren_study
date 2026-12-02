@@ -106,7 +106,8 @@ def prompt(n, pr, level, url, repo=None):
             "\nFit check (on the changed screens and the tour): " + "; ".join(FIT) + " (list the open PRs with "
             f"`gh pr list --repo {repo}` and look for one on the same screen). Fit issues are FAIL only for wrong behaviour; "
             "polish goes as a note to the rolling 'Polish backlog' issue of the lane. "
-            f"Post ONE comment on the PR (`gh pr comment {pr} --repo {repo} --body-file <file>`, file in your scratch dir) with the "
+            f"Right when you start playing, post a one-line PR comment `STATUS: <what you are testing>` (`gh pr comment {pr} --repo {repo} --body \"STATUS: ...\"`), and another if the runner asks for one: it is how the runner sees you are alive (#1396). "
+            f"Post ONE result comment on the PR (`gh pr comment {pr} --repo {repo} --body-file <file>`, file in your scratch dir) with the "
             "screenshots (attach or link them) and, on its own last line, `TEST: PASS` or `TEST: FAIL <exact repro steps>` (no backticks). "
             + remote.NO_MERGE)
 

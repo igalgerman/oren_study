@@ -154,9 +154,10 @@ def vgh(cmd, input=None):
         if repo in FAIL: return 1, "HTTP 403"
         if cmd[cmd.index("-X") + 1] == "PATCH" and repo not in VARS: return 1, "HTTP 404: Not Found"
         ORDER.append((repo, val)); VARS[repo] = val; return 0, "{}"
+    if repo in READ403: return 1, "HTTP 403: Resource not accessible by integration"      # #1346: the App cannot read Actions variables
     if repo not in VARS: return 1, "HTTP 404: Not Found"
     return 0, json.dumps({"name": "DEPLOY_ENABLED", "value": VARS[repo]})
-FAIL, R0 = set(), tmp / "flip-runs"
+FAIL, READ403, R0 = set(), set(), tmp / "flip-runs"
 rc, line = F.flip("o/i", "o/g", lag0=lambda: False, run=vgh, runs=R0); assert rc == 1 and "lag 0" in line and not ORDER, line          # refuse on lag
 VARS.update({"o/i": "1", "o/g": "1"})
 rc, line = F.flip("o/i", "o/g", run=vgh, runs=R0); assert rc == 1 and "both" in line and not ORDER, line                               # refuse when both are on
@@ -254,3 +255,16 @@ FAIL.clear(); filed.clear()
 rc, line = F.init("o/i", "o/g", run=lambda cmd, input=None: (1, "HTTP 502"), todo=todo); assert rc == 1 and "cannot read" in line and not filed, line
 rc, line = F.init("o/i", "", run=vgh, todo=todo); assert rc == 0 and VARS == {"o/i": "1"}, line                                       # one-repo mode
 print("ok deploy flip --init (#815)")
+
+# #1346: a 403 on READING the switch is 'cannot read' (never unset, never set): --init files the owner to-do item (once) and says so, writes nothing
+VARS.clear(); ORDER.clear(); FAIL.clear(); filed.clear(); READ403.add("o/i")
+assert F.read_switch("o/i", vgh) is None and F.read_switch_why("o/i", vgh) == (None, "forbidden"), "403 is unreadable, not unset"
+VARS["o/g"] = "0"
+rc, line = F.init("o/i", "o/g", run=vgh, todo=todo)
+assert rc == 1 and filed == ["o/i"] and "owner to-do item: added" in line and "cannot read" in line and "403" in line and ORDER == [], (line, ORDER)
+rc, line = F.init("o/i", "o/g", run=vgh, todo=lambda repo: "exists"); assert rc == 1 and "owner to-do item: exists" in line and ORDER == [], line   # asked again: the to-do list itself de-duplicates
+READ403.clear(); READ403.add("o/g"); VARS.clear(); filed.clear()
+rc, line = F.init("o/i", "o/g", run=vgh, todo=todo); assert rc == 1 and filed == ["o/i"] and "cannot read the deploy switch of o/g" in line and ORDER == [], (line, ORDER, filed)   # GAME's switch unreadable: the same item (INFRA's switch is what the owner sets, never GAME's)
+READ403.clear(); FAIL.clear(); filed.clear(); VARS.clear(); ORDER.clear()
+rc, line = F.init("o/i", "o/g", run=lambda cmd, input=None: (1, "HTTP 502"), todo=todo); assert rc == 1 and "cannot read" in line and not filed, line   # a transient error is not an owner item
+print("ok deploy flip --init on an unreadable switch (#1346)")
