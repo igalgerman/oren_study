@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """#845: does this PR touch game files? tests.yml runs the 6 game test shards only when it does (a tools-only or docs-only PR skips them).
-Game = everything under oren2/, .gitattributes, the shared actions (.github/actions/) and every workflow except the INFRA ones below
+Game = everything under oren2/, tools/console/ (bundled into the worker by make_worker.py), .gitattributes, the shared actions (.github/actions/) and every workflow except the INFRA ones below
 (deploy.yml is read by a shard suite; tests.yml, game-only.yml, preview.yml, kidname.yml drive the shards). Safe by default: a new
 workflow counts as game, an empty or failed diff counts as game, and a push to main always runs everything.
 Usage (tests.yml `changes` job): EVENT=<github.event_name> BASE_REF=<github.base_ref> GITHUB_OUTPUT=<file> python3 oren2/ci/changes.py
@@ -8,7 +8,7 @@ Stdlib only; lives in the game tree so a game-only checkout (#794) has it too.""
 import os, subprocess
 
 INFRA_WORKFLOWS = {".github/workflows/cloud-trigger.yml"}   # fires the cloud sessions, no game file
-GAME_PREFIXES = ("oren2/", ".github/actions/", ".github/workflows/")
+GAME_PREFIXES = ("oren2/", "tools/console/", ".github/actions/", ".github/workflows/")   # tools/console/: make_worker.py bundles it into the worker the shards test
 GAME_FILES = {".gitattributes"}
 
 def is_game(path):

@@ -5,7 +5,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import changes as c
 
 # 1. the file classifier: game = shards must run; everything else may skip them
-GAME = ["oren2/talents.js", "oren2/core.html", "oren2/tests/run.sh", "oren2/cf/public/index.html", "oren2/kidname.json",
+GAME = ["tools/console/console_part.js", "oren2/talents.js", "oren2/core.html", "oren2/tests/run.sh", "oren2/cf/public/index.html", "oren2/kidname.json",
         ".gitattributes", ".github/workflows/tests.yml", ".github/workflows/deploy.yml", ".github/workflows/game-only.yml",
         ".github/workflows/preview.yml", ".github/actions/playwright/action.yml", ".github/workflows/some-new-one.yml"]
 OTHER = ["tools/runner/runner.py", "FLOW.md", "CLAUDE.md", "docs/agents/flow-ci.md", "reports/10-owner-load.md",
@@ -63,7 +63,7 @@ def gate(**res):
     for k, v in res.items(): s = s.replace("${{ needs.%s.result }}" % k.replace("__", "."), v).replace("${{ needs.%s }}" % k, v)
     s = s.replace("${{ needs.changes.outputs.game }}", res.get("game", "true"))
     assert "${{" not in s, s
-    return subprocess.run(["bash", "-c", s], capture_output=True, text=True).returncode
+    return subprocess.run(["bash", "-e", "-c", s], capture_output=True, text=True).returncode
 ok = dict(changes="success", shard="success", ci="success", tools="success", console="success", setup="success", game="true")
 assert gate(**ok) == 0, "all green passes"
 assert gate(**{**ok, "game": "false", "shard": "skipped"}) == 0, "skipped shard + no game files = success"
