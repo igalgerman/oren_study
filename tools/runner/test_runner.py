@@ -1128,7 +1128,7 @@ _fx = [{"at": _now - (40 - i * 5) * 60, "week": float(i // 6), "pct": None, "res
 _gx = r.governor(_ux(1, 165), _fx, _now, {"stale_s": 900}, busy=11, ready=30)
 assert _gx["b"] == r.GOV["b"] and not _gx["fit"] and _gx["need"] > 0, _gx                    # priors, never the floor 0.02 / b0 2.52 -> need not negative
 _al = [n for n, _, _ in _UA.evaluate({**_gx, "week_reset": _now + 165 * 3600}, 11, _fx, _now, {})[0]]
-assert ("OVERUSE" in _al) == ("ahead of pace" in _gx["why"]), (_al, _gx["why"])              # the same verdict from both
+assert "OVERUSE" not in _al and "ahead of pace" in _gx["why"], (_al, _gx["why"])     # #1384: 40 min of samples is no slope: the governor still plans lanes by the priors, but the alarm waits for a 24 h slope
 print("ok #988 burn fit priors after reset")
 print("ok #709 burn fit recovered", {k: round(v, 3) for k, v in _ft.items() if k != "fit"})
 print("ok #705 governor: even pacing, bounds, reserve release, week-only, kind change, replay ends", round(_W, 1))
@@ -2419,8 +2419,9 @@ assert r.ai_ready_list([I(5, ["ready-for-agent", "P1"]), I(6, ["ready-for-agent"
 # OVERUSE does not advise lowering the ceiling at the floor
 import usage_alarms as _UA
 _g = {"week_pct": 50.0, "week_reset": _T + 50 * 3600, "need": -0.5, "n_hi": 1, "n_lo": 1, "lanes": 1, "b": 0.2, "b0": 3.0, "mode": "week-only"}
-_f, _ = _UA.evaluate(_g, 1, [], _T, {}); _o = dict((a, b) for a, b, _ in _f)["OVERUSE"]; assert "already at the floor" in _o and "governor_ceiling" not in _o, _o
-_f, _ = _UA.evaluate({**_g, "n_lo": 0, "lanes": 5}, 5, [], _T, {}); assert "governor_ceiling" in dict((a, b) for a, b, _ in _f)["OVERUSE"]
+_hs = [{"at": _T - (26 * 4 - i) * 900, "week": 50.0 - (26 * 4 - i) * 1.2 / 4, "busy": 1} for i in range(26 * 4 + 1)]      # #1384: OVERUSE needs a 24 h slope (here 1.2 %/h over 26 h -> 50 + 1.2 * 50 = 110%)
+_f, _ = _UA.evaluate(_g, 1, _hs, _T, {}); _o = dict((a, b) for a, b, _ in _f)["OVERUSE"]; assert "already at the floor" in _o and "governor_ceiling" not in _o, _o
+_f, _ = _UA.evaluate({**_g, "n_lo": 0, "lanes": 5}, 5, _hs, _T, {}); assert "governor_ceiling" in dict((a, b) for a, b, _ in _f)["OVERUSE"]
 # cloud rows: tester (Sonnet; Opus at T3), resolve round, reviewer named Opus
 import usage_entities as _UE
 _ev = [{"ts": 1000, "issue": 7, "event": "start", "model": "sonnet"}, {"ts": 1600, "issue": 7, "event": "worker_done"}, {"ts": 1900, "issue": 7, "event": "review_pass"},
