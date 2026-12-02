@@ -407,12 +407,16 @@ def refresh(role, d):
     live = Path(d["live_file"])
     before = live.stat().st_mtime if live.exists() else None
     sent_at = d.get("sent_at") if mid else None
-    if sent_at is None:      # #1654: mid_turn = the HANDOFF NOW went out already (handoff.tick): never a second one
+    ol = d.get("owner_last"); ot = ol() if callable(ol) else None      # #1353: read once
+    fresh = (not mid and before is not None and d["now"]() - before <= float(d.get("fresh_min", 10)) * 60
+             and (ot is None or before >= ot) and saved_reply(screen))      # #1760: an idle role confirmed HANDOFF SAVED on a fresh file (newer than the owner's last message): use it, no second HANDOFF NOW
+    if fresh: sent_at = None
+    elif sent_at is None:      # #1654: mid_turn = the HANDOFF NOW went out already (handoff.tick): never a second one
         hpy = d.get("handoff_py") or "tools/runner/handoff.py"; sd = d.get("state_dir")      # #1087: absolute paths (the inspector does not run in the repo)
         d["hc"]("send", addr, handoff_now_text(role, hpy, sd))
         d["hc"]("keys", addr, "enter")
     deadline = d["now"]() + d["wait_min"] * 60
-    while True:
+    while not fresh:
         cur = live.stat().st_mtime if live.exists() else None
         if sent_at is not None and cur is not None and cur > sent_at: break      # #1654: kill only once the handoff file is newer than the HANDOFF NOW
         if sent_at is None and cur != before: break
@@ -422,8 +426,7 @@ def refresh(role, d):
             d["log"](line); d["tell"]("inspector" if role != "inspector" else "orchestrator", f"REFRESH FAILED: {role} wrote no handoff, left running")
             return 3, line
         d["sleep"](5)
-    ol = d.get("owner_last")      # #1353: the owner wrote after the handoff was saved: it is stale, nothing is killed (retry next tick)
-    ot = ol() if callable(ol) else None
+    if not fresh: ot = ol() if callable(ol) else None      # #1353: the owner wrote after the handoff was saved: it is stale, nothing is killed (retry next tick)
     if ot is not None and live.exists() and live.stat().st_mtime < ot:
         line = f"refresh {role}: the owner wrote after the handoff, nothing killed"
         d["log"](line); return 4, line
