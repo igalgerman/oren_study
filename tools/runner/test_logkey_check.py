@@ -56,4 +56,24 @@ assert L.run(lambda u: 200, ask, st3, t0, g) == (0, "log key ok")
 assert g.issue == {"state": "CLOSED", "labels": []}, g.issue
 g.calls.clear(); L.run(lambda u: 200, ask, st3, t0, g)
 assert not [c for c in g.calls if c[1] in ("close", "edit", "reopen")]          # a closed issue stays closed
+
+# #1625: in a cloud session the GitHub App JWT path can crash (the cryptography module fails to load; a pyo3 panic is a BaseException, not an
+# Exception). The check falls back to the plain gh login, or skips only the issue part, exits 0 and says which.
+class Panic(BaseException): pass
+def jwt_boom(*a, **kw): raise Panic("cryptography failed to load")
+g = FakeGH(); g.issue = {"state": "OPEN", "labels": ["ready-for-human"]}
+rc, line = L.run(lambda u: 200, ask, st3, t0, jwt_boom, plain=g)            # App path dies, plain gh login works: issue still closed
+assert rc == 0 and line.startswith("log key ok") and "plain gh login" in line, (rc, line)
+assert g.issue == {"state": "CLOSED", "labels": []}, g.issue
+dead = lambda *a, **kw: (1, "gh: not logged in")
+g = FakeGH(); g.issue = {"state": "OPEN", "labels": ["ready-for-human"]}
+rc, line = L.run(lambda u: 200, ask, st3, t0, jwt_boom, plain=dead)         # both fail: only the issue-close part is skipped
+assert rc == 0 and line.startswith("log key ok") and "skipped" in line and "issue" in line, (rc, line)
+rc, line = L.run(lambda u: 200, ask, st3, t0, lambda *a, **kw: (1, "boom"), plain=dead); assert rc == 0 and line.startswith("log key ok")   # a plain gh error never crashes it
+asked.clear(); rc, line = L.run(lambda u: 401, ask, os.path.join(tempfile.mkdtemp(), "s9.json"), t0, jwt_boom, plain=dead)
+assert rc == 1 and line.startswith(L.MSG) and len(asked) == 1, (rc, line)     # a missing key still says so and asks (the issue part is skipped)
+for ex in (KeyboardInterrupt, SystemExit):                                  # a real stop is never swallowed
+    def stop(*a, **kw): raise ex()
+    try: L.run(lambda u: 200, ask, st3, t0, stop, plain=dead); raise AssertionError("swallowed " + ex.__name__)
+    except ex: pass
 print("RESULT logkey_check ok")
