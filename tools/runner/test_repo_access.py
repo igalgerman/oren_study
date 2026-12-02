@@ -144,3 +144,17 @@ r = A.run_check(empty_fake, installation="all", probe="all")
 assert not r[G]["missing"] and r[G]["report"]["branch_rule"] == "not set up yet" and r[G]["report"]["auto_merge"] == "not set up yet", r[G]
 t, s = run(empty_fake); assert t == [] and s == [], t
 print("repo_access tests ok")
+
+# #1633: target mode for the fresh INFRA repo: any repo name, the three access paths + settings, owner-ready list, read-only
+NEW = "o/sw-factory"
+m, rep = A.check_target(NEW, fake([NEW]), installation="all", probe="all"); assert m == [] and rep["repo"] == NEW, (m, rep)
+assert "OK" in A.target_report(NEW, m, rep)
+m, rep = A.check_target(NEW, fake([I]), installation="all", probe="all"); assert m and "app-read" in m[0], m                       # repo not there yet
+m, rep = A.check_target(NEW, fake([NEW]), installation={"o/other"}, probe=["o/other"])
+assert any(x.startswith("claude-app") for x in m) and any(x.startswith("cloud-env") for x in m), m                                 # selected-repos App/env without the new repo
+txt = A.target_report(NEW, m, rep); assert txt.startswith("MISSING") and txt.count("\n") >= 1 and NEW in txt
+m, rep = A.check_target(NEW, fake([NEW]), installation=None, probe=None)
+assert m == [] and rep["claude_app"] == "unverified" and rep["cloud_env"] == "unverified", rep                                   # cannot read = unverified, never missing
+seen = []; g = fake([NEW]); A.check_target(NEW, lambda p: (seen.append(p), g(p))[1], installation="all", probe="all")
+assert seen and not any(x.startswith("-") for x in seen)
+print("repo_access target tests ok")

@@ -105,7 +105,7 @@ function record(id,st,extra){const s=S();const c=s.tl[id]||{s:0,n:0,b:0};c.s=Mat
 function result(o){const ov=$('#ov');ov.hidden=false;
   ov.innerHTML=`<div class="card">${winHTML(o.pic)}<h2>${o.title||'כָּל הַכָּבוֹד!'}</h2>${o.sub?`<div class="sub">${o.sub}</div>`:''}${o.stars!=null?starsHTML(o.stars):''}${o.gems?`<div class="gain">+${o.gems} ${SPR.gem}</div>`:''}${o.extra||''}</div>`;
   const row=h('div','btnrow');if(o.again){const a=h('button','bigbtn plain sm',ICON.redo+'<span>שׁוּב</span>');a.onclick=()=>{ov.hidden=true;o.again();};row.appendChild(a);}
-  const b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.onclick=()=>{ov.hidden=true;o.back();};row.appendChild(b);ov.firstChild.appendChild(row);
+  const b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.onclick=()=>{ov.hidden=true;if(window.TRIO)TRIO.visit(o.back);else o.back();};row.appendChild(b);ov.firstChild.appendChild(row);/* #1558 the trio may visit here */
   winRun(ov.firstChild);O.celebrate(ov.firstChild,!!(window.FRIEND&&FRIEND.chapterEnd&&FRIEND.chapterEnd()));/* #1010 the small win; #427 one fixed 2 s celebration; the big one only at a chapter end (story.js) */if(window.FRIEND)setTimeout(()=>window.FRIEND.stepCheck(),0);setTimeout(()=>b.focus(),300);}
 function finishAct(id,errors,n,gems,back,again,title,pic){const st=errors<=Math.max(1,n*.1)?3:errors<=Math.max(3,n*.3)?2:1;const bonus=5+st*2;O.addGems(bonus);record(id,st);result({title,stars:st,gems:gems+bonus,back,again,pic});}
 /* generic multiple-choice quiz: q = {pr, opts, ans, cls, ltr, play, auto, reveal(el), explain, key, bank, bkey}
@@ -168,6 +168,9 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
     try{const fr=c.filter(x=>!seen.has(x.key)),nw=fr.filter(x=>!asked.has(x.key));const r=LN.pickItem(pb,(nw.length?nw:fr).map(x=>({k:x.key})));const x=r&&c.find(y=>y.key===r.item.k);if(x)return Object.assign(x,{bank:pb});}catch(e){}return q;};
   /* #1000 the parent's-words questions (keys own-*) come back every round: they are never skipped as 'asked today', so they do not use up the tries of the others */
   const nQ=o.n;while(qs.length<nQ&&t++<400){const q=gen();const k=q.key||(q.pr+'|'+q.ans);if(seen.has(k)||(asked.has(k)&&t<300&&!/^own-/.test(k)))continue;seen.add(k);qs.push(fit(q));}
+  /* #1601 "again" only when a new round would draw other questions: a probe draw of the whole round; a fixed set (a story's questions, a lesson's list) gives the same ones, so no "again" is offered on it */
+  const qkey=q=>q.key!=null?String(q.key):plainHe(String(q.pr));
+  const otherQs=()=>{try{const mine=new Set(qs.map(qkey));for(let j=0;j<o.n;j++){const q=o.gen(j);if(q&&!mine.has(qkey(q)))return true;}return false;}catch(e){return true;}};
   let i=0,err=0,gems=0,lock=false,tries=0,HB=null;
   /* #681 hero challenge (friend.js HERO): fast = right answers in a row on the first try in under 8 s; hero 0 not yet, 1 asked, 2 playing, 3 over; once per mission */
   let fast=0,hero=0,hLeft=0,hok=0,hn=0,lv0=lv;const HR=()=>window.FRIEND&&window.FRIEND.HERO&&(window.__hero===true||(window.__hero!==false&&!navigator.webdriver))?window.FRIEND.HERO:null;/* off in automated browsers (suites answer fast) unless a test sets __hero=true */
@@ -190,10 +193,10 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
   function pickA(k,b){if(lock||b.disabled)return;const q=qs[i];if(O.evAns)O.evAns(k===q.ans,{m:o.id,tr:tries,x:k});if(!tries)fast=(k===q.ans&&Date.now()-q._t<(HR()?HR().FAST:8000))?fast+1:0;
     if(hero===2&&k!==q.ans){/* a miss in the hero round: no loss (no wrong count, no level note), the round ends, the answer is shown */hn++;lock=true;if(window.FRIEND)window.FRIEND.onWrong({final:true,m:o.id});b.classList.add('bad');sfx.no();wrap.querySelector('.chs').children[q.ans].classList.add('show');resolve(q);heroEnd();setTimeout(next,D(2600));return;}
     if(!tries){if(hero!==2)note(q,k===q.ans);O.emit('tq',o.id,k===q.ans);if(q.bank&&window.LEARN)try{window.LEARN.seen(q.bank,q.bkey!=null?q.bkey:q.key,k===q.ans,false);}catch(e){}}
-    if(k===q.ans){if(window.TAL.rdA)window.TAL.rdA(q,tries,b);lock=true;if(window.FRIEND)window.FRIEND.onCorrect({tries,m:o.id});b.classList.add('ok');sfx.ok(i);hd.take();const g=hero===2?3:tries||(HB&&HB.step)?1:2;if(hero===2){hok++;hn++;if(--hLeft<=0)setTimeout(heroEnd,0);}gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);resolve(q);setTimeout(next,D(q.explain||q.reveal?2300:1000));return;}
+    if(k===q.ans){if(window.TAL.rdA)window.TAL.rdA(q,tries,b);lock=true;if(window.FRIEND)window.FRIEND.onCorrect({tries,m:o.id,hard:!tries&&!(HB&&HB.step)&&Date.now()-q._t>=10000});b.classList.add('ok');sfx.ok(i);hd.take();const g=hero===2?3:tries||(HB&&HB.step)?1:2;if(hero===2){hok++;hn++;if(--hLeft<=0)setTimeout(heroEnd,0);}gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);resolve(q);setTimeout(next,D(q.explain||q.reveal?2300:1000));return;}
     tries++;err++;b.classList.add('bad');b.disabled=true;sfx.no();if(o.onWrong)o.onWrong();const fin=tries>=2||q.opts.length<=2;if(window.FRIEND)window.FRIEND.onWrong({final:fin,m:o.id});
     if(fin){lock=true;const c=wrap.querySelector('.chs').children[q.ans];c.classList.add('show');if(HB&&HB.el.isConnected){HB.answer();if(q.reveal)q.reveal(wrap.querySelector('.tqc'));}else resolve(q);setTimeout(next,D(HB?4200:2600));}}
-  function next(){if(!wrap.isConnected||!onQ())return;i++;if(i>=qs.length){heroEnd();KEY=null;if(ask)try{LN.done(ask);}catch(e){}if(o.end)try{o.end(err);}catch(e){}hd.all();sfx.gem();O.say(hd.say);finishAct(o.id,err,qs.length,gems,o.back,()=>quiz(o),o.doneTitle,hd.pi);}else if(!hero&&fast>=(HR()?HR().STREAK:3)&&qs.length-i>=2&&HR()&&window.FRIEND.heroOffer){hero=1;lock=true;window.FRIEND.heroOffer(wrap,y=>{if(!wrap.isConnected)return;lock=false;if(y)heroStart();else heroLog(0);render();});}else render();}
+  function next(){if(!wrap.isConnected||!onQ())return;i++;if(i>=qs.length){heroEnd();KEY=null;if(ask)try{LN.done(ask);}catch(e){}if(o.end)try{o.end(err);}catch(e){}hd.all();sfx.gem();O.say(hd.say);const oq=otherQs();{const tl=S().tl,r=tl[o.id]||(tl[o.id]={s:0,n:0,b:0});if(oq)delete r.fx;else r.fx=1;}/* #1601 fx: a fixed set, never a review pick */finishAct(o.id,err,qs.length,gems,o.back,oq?()=>quiz(o):null,o.doneTitle,hd.pi);}else if(!hero&&fast>=(HR()?HR().STREAK:3)&&qs.length-i>=2&&HR()&&window.FRIEND.heroOffer){hero=1;lock=true;window.FRIEND.heroOffer(wrap,y=>{if(!wrap.isConnected)return;lock=false;if(y)heroStart();else heroLog(0);render();});}else render();}
   KEY=e=>{if(wrap.hidden)return;if(/^[1-9]$/.test(e.key)){const b=wrap.querySelector('.chs')&&wrap.querySelector('.chs').children[+e.key-1];if(b)b.click();}};
   window.__quiz={get keys(){return qs.map(q=>q.key||(q.pr+"|"+q.ans));},get ans(){return qs[i]&&qs[i].ans;},get i(){return i;},get wrap(){return wrap;}};
   render();}
@@ -481,7 +484,7 @@ function rainGame(back){const ty=T.S().typ;let top=0;Object.keys(ty.best).forEac
   const mk=()=>{const ch=pick(al);const b=h('div','rb',ch);b.style.left=rand(4,90)+'%';field.appendChild(b);blocks.push({b,ch,y:-40});};
   const loop=now=>{if(!alive||$('#sTal').hidden||!field.isConnected){alive=false;return;}if(O.paused){end+=now-last;last=now;requestAnimationFrame(loop);return;}/* #44 paused: the clock and the letters stand still */const dt=now-last;last=now;const sp=(28+score*1.2)/1000;spawn-=dt;if(spawn<=0){mk();spawn=Math.max(500,1500-score*25);}
     blocks.forEach(o=>{o.y+=sp*dt;o.b.style.top=o.y+'px';});const fallen=blocks.filter(o=>o.y>H()-30);fallen.forEach(o=>{o.b.remove();sfx.no();});blocks=blocks.filter(o=>o.y<=H()-30);
-    if(now>=end){alive=false;T.setKey(null);const st=score>=40?3:score>=20?2:1;const g=Math.min(25,Math.floor(score/2));O.addGems(g);T.record('type-rain',st,{b:score});T.result({title:'נִגְמַר הַזְּמַן!',sub:`פּוֹצַצְתָּ ${score} אוֹתִיּוֹת`,stars:st,gems:g,back,again:()=>rainGame(back)});return;}
+    if(now>=end){alive=false;T.setKey(null);const st=score>=40?3:score>=20?2:1;const g=Math.min(25,Math.floor(score/2));O.addGems(g);T.record('type-rain',st,{b:score});T.result({title:'הַזְּמַן הִסְתַּיֵּם, כָּל הַכָּבוֹד!',sub:`פּוֹצַצְתָּ ${score} אוֹתִיּוֹת`,stars:st,gems:g,back,again:()=>rainGame(back)});return;}
     sc.textContent=`⭐ ${score}   ⏱️ ${Math.ceil((end-now)/1000)}`;requestAnimationFrame(loop);};
   T.setKey(e=>{const k=keyOf(e);if(!k||k===' ')return;e.preventDefault();const o=blocks.filter(x=>x.ch===k).sort((a,b)=>b.y-a.y)[0];if(o){o.b.classList.add('boom');setTimeout(()=>o.b.remove(),250);blocks=blocks.filter(x=>x!==o);score++;sfx.pop(score%10);}else sfx.no();});
   window.__rain={get blocks(){return blocks;},hit:k=>{const o=blocks.find(x=>x.ch===k);if(o){blocks=blocks.filter(x=>x!==o);o.b.remove();score++;}},finish:()=>{end=0;}};
@@ -984,7 +987,7 @@ function trace(i0,back,queue){let qi=0,err=0,gems=0;const mback=()=>menu(back);O
     clr.onclick=()=>{ink.fill(0);inkN=0;bg();sfx.pop(1);fb.textContent='';};
     ok.onclick=()=>{const {cov,out}=score();if(cov>=.62&&out<=.3){const st=tries===0&&cov>.75?3:tries<=1?2:1;const w=W();w[l]=Math.max(w[l]|0,st);T.S().wrT=Date.now();const g=tries?1:3;gems+=g;O.addGems(g,ok);sfx.ok(qi);
         box.classList.add('done');O.say&&O.say(name);fb.innerHTML='מְצֻיָּן! ✨';setTimeout(()=>{if(!box.isConnected)return;qi++;if(qi>=queue.length){T.finishAct('write-trace',err,queue.length*2,gems,mback,()=>trace(i0,back,queue));}else run();},D(1100));}
-      else{tries++;err++;sfx.no();if(out>.3)clr.click();fb.innerHTML=cov<.62&&out<=.3?'עוֹד קְצָת! עִבְרוּ עַל כָּל הָאוֹת.':'יָצָאתָ מִחוּץ לָאוֹת. נְנַסֶּה שׁוּב?';}};
+      else{tries++;err++;sfx.no();if(out>.3)clr.click();fb.innerHTML=cov<.62&&out<=.3?'עוֹד קְצָת! עִבְרוּ עַל כָּל הָאוֹת.':'כִּמְעַט בְּתוֹךְ הָאוֹת! נְנַסֶּה שׁוּב?';}};
     window.__wr={fill:()=>{for(let k=0;k<1e4;k++)if(guide[k]){ink[k]=1;}inkN=ink.reduce((a,v)=>a+v,0);},score,ok:()=>ok.click(),scribble:()=>{for(let k=0;k<1e4;k+=3)ink[k]=1;inkN=ink.reduce((a,v)=>a+v,0);}};};
   run();}
 building({id:'write',name:'בֵּית הַכְּתִיבָה',color:'#c27c4e',bg:'meadow',icon:()=>X.pen,blurb:'לוֹמְדִים לִכְתֹּב אֶת כָּל הָאוֹתִיּוֹת.',acts:[
@@ -1177,8 +1180,8 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 const sec=(box,t,html)=>{const d=h('section','psec',`<h3>${t}</h3>`);if(html)d.insertAdjacentHTML('beforeend',html);box.appendChild(d);return d;};
 /* --- summary --- */
 /* problems in the last 14 days: one short line, details only on tap */
-const ISS={voice:'🔊 הקול של Google לא ענה בזמן — הושמע קול גיבוי',sync:'☁️ השמירה לענן לא הצליחה',err:'🐞 תקלה במשחק'};
-const WHY={off:'(המכשיר לא היה מחובר לאינטרנט)',full:'(השרת לא קיבל שמירות באותו זמן — המשחק ניסה שוב אחר כך)'};/* #129: the real reason, 'no internet' only when offline */
+const ISS={voice:'🔊 הקול של Google לא ענה בזמן — הושמע קול גיבוי',sync:'☁️ השמירה לענן לא הצליחה',err:'🐞 תקלה במשחק',damaged:'💾 נמצאה שמירה פגומה (עותק שלה נשמר בצד)'};
+const WHY={off:'(המכשיר לא היה מחובר לאינטרנט)',full:'(השרת לא קיבל שמירות באותו זמן — המשחק ניסה שוב אחר כך)',nokeep:'(לא היה מקום בדפדפן לשמור את העותק)'};/* #129: the real reason, 'no internet' only when offline */
 const issList=()=>{const from=lastDays(14)[0][0];return (O.realSave.iss||[]).filter(x=>x.d>=from).sort((a,b)=>a.d<b.d?1:-1);};
 function issues(box){const L=issList();box.appendChild(h('div','piss',`<div class="pnote">${L.length} תקלות בשבועיים האחרונים</div>`+L.map(x=>`<div class="prow"><span class="pn">${x.d.slice(8)}.${x.d.slice(5,7)} · ${ISS[x.k]||x.k}${WHY[x.m]?' '+WHY[x.m]:x.m?` <small dir="ltr">${String(x.m).replace(/[<>&]/g,'')}</small>`:''}${x.r?' · 📨 נשלח דיווח לבדיקה':''}</span><span class="pc">×${x.n}</span></div>`).join('')));}
 /* the two "not checked yet" notes stay at the top of the settings (#359: no longer on the day view) */
@@ -1291,7 +1294,7 @@ let warned={},lockEl=null,lockKind='',tEnd=0,grace=0,graceEl=null,lastPull=0;
 const unlockMsg='אַבָּא אוֹ אִמָּא נָתְנוּ לְךָ עוֹד זְמַן! 🎉';
 function unlock(happy){if(lockEl){lockEl.remove();lockEl=null;}document.body.classList.remove('tlocked');if(happy){const pr=T.S().prof||{};const c=h('div','tlock tyay',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${unlockMsg}</h2></div>`);document.body.appendChild(c);sfx.win();O.rain&&O.rain();O.say(T.spk(unlockMsg));setTimeout(()=>c.remove(),3500);c.onclick=()=>c.remove();}if((O.save.snd|0)>=2)O.musicStart();}
 function timeUp(kind){if(lockEl&&lockEl.isConnected)return;endGrace();/* #838 play log: today's time is over (kind: bed, done, time), once per showing */O.track&&O.track('timeup',{kind});O.hush&&O.hush();O.musicStop();const n=doneN();lockKind=kind;const pr=T.S().prof||{};
-  const head=kind==='bed'?'זְמַן לָנוּחַ':kind==='done'?'סִיַּמְתָּ אֶת הַמְּשִׂימוֹת שֶׁל הַיּוֹם!':'הַזְּמַן שֶׁל הַיּוֹם נִגְמַר';
+  const head=kind==='bed'?'זְמַן לָנוּחַ':kind==='done'?'סִיַּמְתָּ אֶת הַמְּשִׂימוֹת שֶׁל הַיּוֹם!':'הַזְּמַן שֶׁל הַיּוֹם הִסְתַּיֵּם, עָשִׂיתָ הַרְבֵּה!';
   lockEl=h('div','tlock',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${head}</h2><div class="sub">כָּל הַכָּבוֹד הַיּוֹם, {{KID_NAME_NIKUD}}!${n?` סִיַּמְתָּ ${n===1?'מְשִׂימָה אַחַת':`${n} מְשִׂימוֹת`}.`:''}<br>הַמֹּחַ וְהַגּוּף צְרִיכִים גַּם לָנוּחַ וּלְשַׂחֵק בַּחוּץ.<br>הַכֹּל שָׁמוּר. נִתְרָאֶה מָחָר 👋</div></div>`);
   const row=h('div','btnrow');const pb=h('button','bigbtn plain sm tpb','🔒 <span>להורים</span>');/* #8: a small parent button, not a kid button */pb.onclick=()=>login(()=>{const ov=$('#ov');ov.hidden=false;ov.innerHTML=kind==='done'?'<div class="card"><h2>להמשיך לשחק היום?</h2></div>':'<div class="card"><h2>כמה להוסיף להיום?</h2></div>';const r=h('div','btnrow');
       const give=f=>{f();if(kind==='bed')LIM().bedOff=O.today();if(kind==='done')LIM().doneOff=O.today();pnow();ov.hidden=true;parentOn=false;unlock(false);};
@@ -1401,7 +1404,7 @@ function partsTab(box){const st=SET();const g=st.grad;
       nb.onclick=()=>{partsOpen=partsOpen===b.id?null:b.id;bs.querySelectorAll('.pbld.open').forEach(x=>{if(x!==row)x.classList.remove('open');});row.classList.toggle('open',partsOpen===b.id);};}bs.appendChild(row);});
   const ws=sec(box,'עולמות החשבון','<div class="pnote">עולם כבוי לא מופיע במפה, וגם לא נדרש כדי להגיע לקרב האחרון.</div>');const wr=h('div','popt');
   O.WORLDS.filter(w=>w.id!=='fin').forEach(w=>{const on=!st.offW[w.id];wr.appendChild(toggle(on,w.name,()=>{if(on)st.offW[w.id]=1;else delete st.offW[w.id];}));});ws.appendChild(wr);
-  const os=sec(box,'עוד');const r4=h('div','popt','<span>משימות היום:</span>');r4.appendChild(toggle(!st.noDaily,st.noDaily?'כבוי':'פועל',()=>{st.noDaily=st.noDaily?0:1;}));os.appendChild(r4);
+  const os=sec(box,'עוד');const r4=h('div','popt','<span>משימות היום:</span>');r4.appendChild(toggle(!st.noDaily,st.noDaily?'כבוי':'פועל',()=>{st.noDaily=st.noDaily?0:1;}));os.appendChild(r4);const r4b=h('div','popt','<span>ביקורים של החברים:</span>');r4b.appendChild(toggle(!st.noTrio,st.noTrio?'כבוי':'פועל',()=>{st.noTrio=st.noTrio?0:1;}));os.appendChild(r4b);/* #1558 */
   const r5=h('div','popt','<span>כל השלבים פתוחים (בלי לחכות לכוכבים):</span>');r5.appendChild(toggle(!!st.all,st.all?'פתוח':'כבוי',()=>{st.all=!st.all;}));os.appendChild(r5);}
 /* --- progress: skip / reset / gems --- */
 function armBtn(lbl,cls,fn){const b=h('button','pchip '+(cls||''),lbl);let arm=0;b.onclick=()=>{if(Date.now()-arm>3000){arm=Date.now();b.textContent='בטוחים? לחצו שוב';b.classList.add('arm');return;}fn();O.persist();sfx.ok(1);panel('prog');};return b;}
@@ -1430,7 +1433,7 @@ function setTab(box){const st=SET();
   const bk=sec(box,'גיבוי','<div class="pnote">ההתקדמות נשמרת אוטומטית בענן. אפשר גם להעתיק גיבוי ידני ולהדביק אותו במחשב אחר.</div>');
   const ta=h('textarea','pta');ta.setAttribute('aria-label','גיבוי');ta.rows=3;ta.onkeydown=e=>e.stopPropagation();const r=h('div','btnrow');
   const ex=h('button','bigbtn sm','<span>הצג גיבוי</span>');ex.onclick=()=>{ta.value=JSON.stringify(O.save);ta.select();try{navigator.clipboard&&navigator.clipboard.writeText(ta.value).then(()=>O.floatText(ex,'הועתק!'),()=>{});}catch(e){}};
-  const im=h('button','bigbtn plain sm','<span>שחזור מגיבוי</span>');im.onclick=()=>{try{const o=JSON.parse(ta.value);if(!o||typeof o!=='object'||!o.v)throw 0;o.t=Date.now()+1;O.mergeIn(o);O.persist();O.floatText(im,'שוחזר!');sfx.win();setTimeout(()=>panel('set'),600);}catch(e){O.floatText(im,'גיבוי לא תקין');sfx.no();}};
+  const im=h('button','bigbtn plain sm','<span>שחזור מגיבוי</span>');im.onclick=()=>{try{const o=JSON.parse(ta.value);if(!o||typeof o!=='object'||!o.v)throw 0;/* #1613 the backup wins every field: its own field stamps (o.ft) are dropped and its time is newer than every stamp here */const sv=O.save;o.t=Math.max(Date.now(),+sv.t||0,...Object.values(sv.ft||{}).map(x=>+x||0))+1;delete o.ft;O.mergeIn(o);O.persist();O.floatText(im,'שוחזר!');sfx.win();setTimeout(()=>panel('set'),600);}catch(e){O.floatText(im,'גיבוי לא תקין');sfx.no();}};
   r.append(ex,im);bk.append(ta,r);}
 })();
 
@@ -1500,28 +1503,37 @@ function doms(){const out=[];if(nextLevel()&&!rest('math'))out.push(MATH);T.GROU
 /* "what next?": the learning engine (learn.js) picks the steps of a domain by his level, due reviews and what he has not seen; the old random pick fills what it leaves */
 /* #839 PSRC: which rule gave each pick (engine = the learning engine, random = the old random fill), read by choose() for the path event */
 let PSRC={};
-function stepsOf(dm,n,used){let out=[];if(window.LEARN&&LEARN.plan&&!String(dm).startsWith('b:')&&dm!=='tog'){try{out=(LEARN.plan(dm,n,used)||[]).filter(x=>x&&(ACT[x]||x==='math')).slice(0,n);}catch(e){out=[];}}
+function stepsOf(dm,n,used,noRev){let out=[];if(window.LEARN&&LEARN.plan&&!String(dm).startsWith('b:')&&dm!=='tog'){try{out=(LEARN.plan(dm,n,used,{noReview:!!noRev})||[]).filter(x=>x&&(ACT[x]||x==='math')).slice(0,n);}catch(e){out=[];}}
   out.forEach(x=>{PSRC[x]='engine';});
   if(out.length>=n)return out;const rest=stepsOfRnd(dm,n-out.length,new Set([...used,...out.filter(x=>x!=='math')]));rest.forEach(x=>{PSRC[x]=PSRC[x]||'random';});return out.concat(rest);}
 function stepsOfRnd(dm,n,used){if(dm==='math')return Array(n).fill('math');const bid=String(dm).startsWith('b:')?dm.slice(2):null;
-  let pool=shuffle(poolOf(bid?[bid]:(T.GROUPS.find(g=>g.id===dm)||{ids:[]}).ids).filter(x=>!used.has(x)));
-  if(bid&&pool.length<n)pool=pool.concat(shuffle(poolOf(grpOf(bid).ids||[]).filter(x=>!used.has(x)&&!pool.includes(x))));return pool.slice(0,n);}
+  /* #1601 the random fill too: a mission never played goes before one finished on an earlier day (stable: the shuffle order holds inside each part) */
+  const pl=id=>((T.S().tl[id]||{}).n|0)>0,fresh1st=a=>a.filter(x=>!pl(x)).concat(a.filter(pl));
+  let pool=fresh1st(shuffle(poolOf(bid?[bid]:(T.GROUPS.find(g=>g.id===dm)||{ids:[]}).ids).filter(x=>!used.has(x))));
+  if(bid&&pool.length<n)pool=pool.concat(fresh1st(shuffle(poolOf(grpOf(bid).ids||[]).filter(x=>!used.has(x)&&!pool.includes(x)))));return pool.slice(0,n);}
+T.stepsOf=stepsOf;T.stepsOfRnd=stepsOfRnd;
+/* #1601 a mission whose questions are a fixed set (a story's questions; tl fx = its last round could draw no other question): a review would repeat it word for word */
+T.fixedSet=id=>/^story-/.test(id)||!!((T.S().tl[id]||{}).fx);
 /* quiet balancing: a domain not chosen for a while weighs more */
 const age=id=>{const v=(T.S().dom||{})[id];return v==null?15:Math.min(14,Math.max(0,dayNum()-v))+1;};
 function wpick(arr,n){const a=arr.slice(),out=[];while(out.length<n&&a.length){let r=Math.random()*a.reduce((x,y)=>x+age(y.id),0),k=0;for(;k<a.length-1;k++){r-=age(a[k].id);if(r<=0)break;}out.push(a.splice(k,1)[0]);}return out;}
 /* 3 steps in the chosen domain + 1 surprise from another one ("together" = 1 together step + 2 surprises) */
 function choose(dm,first,quiet){const d=T.dailyEnsure(),S0=T.S();const bonus=(d.bs|0)>0;/* bonus = a path after the first one today: it only turns off the parent's real-world missions (d.cr) and the review step */PSRC={};const SRC={};let st=dm==='tog'?[togStep(true)]:first?[first]:[];st.forEach(x=>{SRC[x]='first';});
   /* #634 every path of the day is a full one (3 + a surprise), the next one too */
+  let mainRev=0;if(window.LEARN)LEARN.lastReviews=0;
   if(dm!=='tog')st=st.concat(stepsOf(dm,3-st.length,new Set([...d.t,...(d.q||[]),...st])).map(x=>{SRC[x]=SRC[x]||PSRC[x]||'random';return x;}));
-  wpick(doms().filter(x=>x.id!==gid(dm)),dm==='tog'?2:1).forEach(o=>{st=st.concat(stepsOf(o.id,1,new Set([...d.t,...(d.q||[]),...st])).map(x=>{SRC[x]=SRC[x]||'surprise';return x;}));});
+  if(window.LEARN)mainRev=LEARN.lastReviews|0;
   /* #424 at most one English a day: English the path picks by itself goes (the English scene comes instead, below); English the kid picked himself (the building, "continue") stays */
-  const isEn=x=>!!(ACT[x]&&ACT[x].b&&ACT[x].b.id==='eng'),noEn=a=>dm==='b:eng'?a:a.filter(x=>!isEn(x)||x===first);st=noEn(st);
+  const isEn=x=>!!(ACT[x]&&ACT[x].b&&ACT[x].b.id==='eng'),noEn=a=>dm==='b:eng'?a:a.filter(x=>!isEn(x)||x===first);
+  /* #1558 a surprise from the reading group is never an English mission (it would be dropped below and the path would be one step short) */
+  wpick(doms().filter(x=>x.id!==gid(dm)),dm==='tog'?2:1).forEach(o=>{st=st.concat(noEn(stepsOf(o.id,3,new Set([...d.t,...(d.q||[]),...st]),1)).slice(0,1).map(x=>{SRC[x]=SRC[x]||'surprise';return x;}));});
+  st=noEn(st);
   if(!st.length)st=['math'];
   /* a domain that rested yesterday: the path starts with it, where the kid stopped (once a day) */
-  if(!bonus&&!d.rv&&!first&&window.HEALTH){d.rv=1;const rv=window.HEALTH.review().find(x=>!d.t.includes(x)&&!(d.q||[]).includes(x)&&!st.includes(x));if(rv&&!isEn(rv)){st=[rv].concat(st);SRC[rv]='review';}}
+  if(!bonus&&!d.rv&&!first&&window.HEALTH&&!mainRev){d.rv=1;const rv=window.HEALTH.review().find(x=>!d.t.includes(x)&&!(d.q||[]).includes(x)&&!st.includes(x)&&!T.fixedSet(x));if(rv&&!isEn(rv)){st=[rv].concat(st);SRC[rv]='review';}}
   /* #358 variety: a mission that would repeat the kind is swapped for the engine's next pick in this domain, then in the others */
   const crs=bonus?[]:noEn(d.cr||[]);st=st.concat(crs);   /* the parent's real-world missions go through vary() too, so two never sit side by side */
-  const st0=st.slice();const f0=first&&st[0]===first&&T.fits(d.t,first)?[first]:[];const vs=T.vary(d.t.concat(f0),f0.length?st.slice(1):st,()=>{let ex=[];[dm,...wpick(doms().filter(x=>x.id!==gid(dm)),9).map(o=>o.id)].forEach(id=>{if(id!=='tog')ex=ex.concat(noEn(stepsOf(id,3,new Set([...d.t,...(d.q||[]),...st,...ex]))).filter(x=>!ex.includes(x)));});return ex;});st=f0.concat(vs);crs.forEach(x=>{if(st.includes(x))return;let at=st.length;for(let i=f0.length;i<=st.length;i++){const pre=d.t.concat(st.slice(0,i));if(T.fits(pre,x)&&(i===st.length||T.fits(pre.concat(x),st[i]))){at=i;break;}}st.splice(at,0,x);});   /* the card says continue: the path starts there; a parent mission is never dropped by a swap */
+  const st0=st.slice();const f0=first&&st[0]===first&&T.fits(d.t,first)?[first]:[];const vs=T.vary(d.t.concat(f0),f0.length?st.slice(1):st,()=>{let ex=[];[dm,...wpick(doms().filter(x=>x.id!==gid(dm)),9).map(o=>o.id)].forEach(id=>{if(id!=='tog')ex=ex.concat(noEn(stepsOf(id,3,new Set([...d.t,...(d.q||[]),...st,...ex]),1)).filter(x=>!ex.includes(x)));});return ex;});st=f0.concat(vs);crs.forEach(x=>{if(st.includes(x))return;let at=st.length;for(let i=f0.length;i<=st.length;i++){const pre=d.t.concat(st.slice(0,i));if(T.fits(pre,x)&&(i===st.length||T.fits(pre.concat(x),st[i]))){at=i;break;}}st.splice(at,0,x);});   /* the card says continue: the path starts there; a parent mission is never dropped by a swap */
   /* #424 one short English scene per path, once a day, while English is on for him */
   const sc=ACT['en-day'];st=noEn(st);
   st.forEach(x=>{if(!st0.includes(x))SRC[x]='vary';});if(!d.en&&!st.some(isEn)&&sc&&sc.inPath()){st.push('en-day');SRC['en-day']='english';}if(st.some(isEn))d.en=1;
@@ -1688,7 +1700,7 @@ function doorsEl(){const doors=h('div','doors2');
   if(window.TAL_jump)DOORS.push(['jump','עוֹלָם הַקְּפִיצוֹת','<span style="font-size:46px;line-height:1">🌳</span>','#4fae4f',()=>window.TAL_jump(O.showMap)]);   /* #669 */
   DOORS.forEach(([k,n,ic,c,fn])=>{const b=h('button','door '+k,`<span class="dico">${ic}</span><b>${n}</b>`);b.style.setProperty('--dc',c);b.onclick=()=>{sfx.pop(2);fn();};doors.appendChild(b);});
   return doors;}
-window.TAL_home=home;T.home=home;T.chooseDay=choose;T.newDay=newDay;T.otherDay=other;
+window.TAL_home=function(g){const r=home(g);if(window.TRIO)setTimeout(()=>{T.limCheck&&T.limCheck();/* time already up: the lock shows now, not on the next 2 s tick */if(O.save.story.intro&&T.S().prof&&!$('#sHome').hidden&&$('#ov').hidden&&!TRIO.blocked())TRIO.first();},D(700));/* #1558 the first meeting (never behind a lock or the tour) */return r;};T.home=window.TAL_home;T.chooseDay=choose;T.newDay=newDay;T.otherDay=other;
 /* the guide: points at the one thing to press, says it, then gets out of the way */
 let coachEl=null;
 function coach(target,text,key,times){if(!target||!target.isConnected||!$('#ov').hidden||!$('#dlg').hidden||document.querySelector('.tlock,.tour,.hlock'))return;const S0=T.S();S0.coach=S0.coach||{};const n=S0.coach[key]|0;if(n>=(times||1))return;S0.coach[key]=n+1;O.persist();

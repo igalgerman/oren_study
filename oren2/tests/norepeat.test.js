@@ -43,7 +43,108 @@ const { chromium } = require('playwright');
     const rounds = Math.floor(tot / 6); const seenQ = []; for (let r = 0; r < rounds; r++) X.gen.pickQs(banks[id], 3, 6, id).forEach(q => seenQ.push(q.q)); return { id, tot, rounds, seenQ }; });
   ok(x2.id && x2.rounds >= 2 && new Set(x2.seenQ).size === x2.seenQ.length, 'explore2 ' + x2.id + ': ' + x2.rounds + ' rounds of 6, no question twice', x2.seenQ.length + ' shown, ' + new Set(x2.seenQ).size + ' different');
 
+  /* #1594: two synced devices on the same day: what the other device finished (done mark or quit-fast list) is never offered again, whichever copy is newer */
+  const dm = await page.evaluate(() => { const O = window.OREN, T = window.TAL, d0 = T.dailyEnsure().d;
+    const run = (mineNewer) => { const mine = { d: d0, t: ['math', 'aa', 'bb'], done: [0, 0, 0], q: [] }, other = { d: d0, t: ['math', 'aa', 'cc'], done: [1, 1, 0], q: ['zz'] };
+      O.save.daily = JSON.parse(JSON.stringify(mine)); O.save.t = 100; O.mergeIn({ t: mineNewer ? 50 : 200, daily: other }); const r = O.save.daily; return { done: r.t.filter((x, i) => r.done[i]), q: r.q }; };
+    return { newer: run(true), older: run(false) }; });
+  for (const k of ['newer', 'older']) ok(dm[k].done.includes('math') && dm[k].done.includes('aa') && dm[k].q.includes('zz') && dm[k].q.includes('aa'), 'synced device (' + k + ' copy wins): finished missions of the other device stay finished and are in the not-again list', JSON.stringify(dm[k]));
+
+  /* #1594: every activity reachable from home (the day pool): once played today, the planner and the 'fit' picker never offer it again while unplayed ones remain */
+  const sw = await page.evaluate(() => { const T = window.TAL, LN = window.LEARN, pool = T.dailyPool().filter(x => T.ACT[x]), keep = pool.slice(-4), bad = [];
+    pool.filter(x => !keep.includes(x)).forEach(x => T.record(x, 1)); const d = T.dailyEnsure(), used = new Set([...d.t, ...(d.q || [])]);
+    const played = new Set(d.q || []); const offer = []; [undefined, ...new Set(pool.map(x => (LN.groupOf ? LN.groupOf(x) : null)).filter(Boolean))].forEach(dm => { try { (LN.plan(dm, 6, used) || []).forEach(x => offer.push(x)); } catch (e) {} });
+    offer.forEach(x => { if (x !== 'math' && played.has(x) && !bad.includes(x)) bad.push(x); });
+    const alt = pool.filter(x => !d.t.includes(x) && !played.has(x)); const fp = alt.length ? T.fitPick(d.t.slice(0, 1), alt) : null; if (fp && played.has(fp)) bad.push(fp);
+    return { n: pool.length, bad }; });
+  ok(sw.n > 10 && !sw.bad.length, 'every home activity (' + sw.n + '): a played one is not offered again today; broken: ' + (sw.bad.join(',') || 'none'), sw.bad.join(','));
+
+  /* #1601 the random fill alone (stepsOfRnd, no engine): in every group a played mission never goes before an unplayed one */
+  const rf = await page.evaluate(() => { const T = window.TAL, S = T.S(), pool = T.dailyPool().filter(x => T.ACT[x]), bad = [];
+    const grp = id => (T.GROUPS.find(g => g.ids.includes(T.ACT[id].b.id)) || {}).id;
+    T.GROUPS.forEach(g => { const ids = pool.filter(x => grp(x) === g.id); if (ids.length < 4) return; ids.slice(0, -2).forEach(x => { S.tl[x] = { s: 2, n: 1, b: 0 }; }); ids.slice(-2).forEach(x => { delete S.tl[x]; });
+      for (let r = 0; r < 8; r++) T.stepsOfRnd(g.id, 2, new Set()).forEach(x => { if ((S.tl[x] || {}).n && !bad.includes(g.id + ':' + x)) bad.push(g.id + ':' + x); }); });
+    return bad; });
+  ok(!rf.length, '#1601 random fill (stepsOfRnd alone): a played mission never goes before an unplayed one; broken: ' + (rf.join(', ') || 'none'), rf.join(', '));
+  /* stories: an unread story before a read one */
+  const sy = await page.evaluate(() => { const T = window.TAL, S = T.S(); const C = (window.LEARN.cands('readg') || []).filter(c => /^a:story-/.test(c.skill)); if (C.length < 3) return { n: C.length, bad: [] };
+    const ids = C.map(c => c.skill.slice(2)); const un = ids[ids.length - 1]; ids.slice(0, -1).forEach(x => { S.tl[x] = { s: 3, n: 2, b: 0 }; }); delete S.tl[un]; window.LEARN.state().k = {};
+    const C2 = window.LEARN.cands('readg').filter(c => /^a:story-/.test(c.skill)); const bad = []; for (let r = 0; r < 6; r++) { const pick = window.LEARN.next('readg', { cands: C2 }); if (!pick || pick.skill !== 'a:' + un) bad.push(pick && pick.skill); } return { n: C.length, bad, ex: C2.map(c => (c.ext||{}).n + ':' + c.skill.slice(8)).join(), kk: Object.keys(window.LEARN.state().k).length }; });
+  ok(sy.n >= 3 && !sy.bad.length, '#1601 stories: the path picks an unread story before a read one (' + sy.n + ' stories)', JSON.stringify(sy));
+  /* opened = not offered again today (outside the path); a path step stays an open step (continue, parent skip) */
+  const op = await page.evaluate(() => { const T = window.TAL, O = window.OREN, d = T.dailyEnsure(); d.q = [];
+    const ids = Object.keys(T.ACT).filter(x => T.dailyPool().includes(x) && /^[a-z]/.test(x) && !d.t.includes(x)); const id = ids[0], ps = ids[1];
+    T.ACT[id].run(() => {}); const inQ = (T.dailyEnsure().q || []).includes(id);
+    d.t.push(ps); d.done.push(0); T.ACT[ps].run(() => {}); const dd = T.dailyEnsure(), j = dd.t.indexOf(ps);
+    return { id, q: inQ, step: ps, stepQ: (dd.q || []).includes(ps), stepOpen: j >= 0 && !dd.done[j] }; });
+  ok(op.q && !op.stepQ && op.stepOpen, '#1601 a mission opened outside the path is in today\'s not-again list; an opened path step stays open (continue / parent skip)', JSON.stringify(op));
+  /* "again" on the result card: not on a fixed question set, yes where a new round draws other questions */
+  const ag = await page.evaluate(async () => { const T = window.TAL, fin = async fixed => { const st = fixed ? [['a1', 'x', ['y', 'z']], ['a2', 'x', ['y', 'z']]] : null; let n = 0;
+      T.quiz({ id: 'again-t' + (fixed ? 'f' : 'r'), title: 't', back: () => {}, n: 2, gen: i => { const q = fixed ? st[i] : ['r' + Math.random(), 'x', ['y', 'z']]; return { pr: q[0], opts: [q[1], ...q[2]], ans: 0, key: fixed ? q[0] : undefined }; } });
+      for (let j = 0; j < 2; j++) { await new Promise(r => setTimeout(r, 200)); window.__quiz.wrap.querySelectorAll('.chb')[window.__quiz.ans].click(); await new Promise(r => setTimeout(r, 1500)); }
+      await new Promise(r => setTimeout(r, 600)); return !!document.querySelector('#ov:not([hidden]) .btnrow .plain'); };
+    return { fixed: await fin(true), random: await fin(false) }; });
+  ok(ag.fixed === false && ag.random === true, '#1601 "again" is not offered on a fixed question set, and is offered where a new round draws other questions', JSON.stringify(ag));
+
   ok(errs.length === 0, 'no page errors', errs.join(' | '));
+
+  /* #1601 Acceptance 6: the real path builder (choose: engine, random fill, surprise, HEALTH review, variety swap, English scene) on the next day,
+     after a reload and after a synced second device's save. The played missions carry the state a real finish leaves (answers recorded per question
+     through LEARN, the round closed, the result card's tl record), dated yesterday. Every group keeps 2 unplayed missions (English aside: one a day).
+     A finished mission offered while an unplayed one of its group is left out of the path is listed; reviews (the engine's review slot and the
+     HEALTH review) are allowed, at most one per path, and never a fixed question set. */
+  const ctx2 = await b.newContext(L.VIEWPORT);
+  await ctx2.addInitScript(() => { window.__fast = true; window.__noFamily = true; });   /* a new context starts empty; no clear, so the save survives the reload */
+  const p2 = await ctx2.newPage(); const errs2 = []; p2.on('pageerror', e => errs2.push(e.message));
+  await p2.goto(L.URL); await L.noCoach(p2);
+  const SETUP = () => { window.__fin = (ids, daysAgo) => { const T = window.TAL, LN = window.LEARN, S = T.S(), t0 = Date.now() - daysAgo * 864e5;
+      LN.setNow(() => t0); try { ids.forEach(id => { const sk = 'a:' + id; LN.start(sk, 1); [1, 1, 0, 1].forEach(g => LN.record(sk, !!g, true, 4000)); LN.done(sk); const c = S.tl[id] || { s: 0, n: 0, b: 0 }; c.s = Math.max(c.s | 0, 2); c.n = (c.n | 0) + 1; S.tl[id] = c; }); } finally { LN.setNow(null); } };
+    window.__walk = rounds => { const T = window.TAL, O = window.OREN, LN = window.LEARN, S = T.S(), pool = T.dailyPool().filter(x => T.ACT[x]);
+      const grp = id => (T.GROUPS.find(g => g.ids.includes(T.ACT[id].b.id)) || {}).id, isEn = id => T.ACT[id].b.id === 'eng', pl = id => ((S.tl[id] || {}).n | 0) > 0;
+      const bad = [], revBad = [], fixRev = []; let paths = 0; const tr = O.track; const C = LN.core, cp = C.plan; let ev = null, revs = [];
+      O.track = (k, o) => { if (k === 'path') ev = o; return tr && tr.apply(O, [k, o]); };
+      C.plan = function () { const r = cp.apply(C, arguments); r.forEach(x => { if (x.why === 'review') revs.push(x.step); }); return r; };
+      try { for (const g of T.GROUPS) for (let r = 0; r < rounds; r++) { S.daily = null; ev = null; revs = []; T.chooseDay(g.id, null, 1); const d = T.dailyEnsure(); if (!ev) continue; paths++;
+        const src = {}; Object.keys(ev).filter(k => /^p\d+$/.test(k)).forEach(k => { const [x, w] = ev[k].split(':'); src[x] = w; });
+        const rv = d.t.filter(x => src[x] === 'review' || revs.includes(x)); if (rv.length > 1) revBad.push(g.id + ': ' + rv.join('+'));
+        rv.forEach(x => { if (T.fixedSet(x)) fixRev.push(g.id + ':' + x); });
+        d.t.forEach(x => { if (!T.ACT[x] || !pool.includes(x) || /^ln-/.test(x) || !grp(x) || !pl(x) || rv.includes(x)) return;   /* ln-math / ln-paper: the drill and paper steps always play the next level, like 'math' */
+          const left = pool.filter(y => grp(y) === grp(x) && !isEn(y) && !pl(y) && !d.t.includes(y)); if (left.length) bad.push(g.id + ' path: ' + x + ' (' + (src[x] || '?') + ') while unplayed ' + left.slice(0, 3).join('/')); }); } }
+      finally { O.track = tr; C.plan = cp; }
+      return { paths, bad: [...new Set(bad)], revBad, fixRev }; };
+    window.__keep = () => { const T = window.TAL, pool = T.dailyPool().filter(x => T.ACT[x]), keep = [];
+      const grp = id => (T.GROUPS.find(g => g.ids.includes(T.ACT[id].b.id)) || {}).id;
+      T.GROUPS.forEach(g => pool.filter(x => grp(x) === g.id && T.ACT[x].b.id !== 'eng' && !/^ln-/.test(x)).slice(-2).forEach(x => keep.push(x))); return { pool, keep }; }; };
+  await p2.evaluate(SETUP);
+  const st0 = await p2.evaluate(() => { const T = window.TAL, O = window.OREN, { pool, keep } = window.__keep(); window.__fin(pool.filter(x => !keep.includes(x)), 1); O.persist(); return { n: pool.length, keep }; });
+  const w1 = await p2.evaluate(() => window.__walk(6));
+  ok(st0.keep.length >= 6 && w1.paths >= 12 && !w1.bad.length, '#1601 next day, real path builder: no finished mission while unplayed ones remain (' + st0.n + ' missions, ' + w1.paths + ' paths); offered again: ' + (w1.bad.join('; ') || 'none'), w1.bad.join('; '));
+  ok(!w1.revBad.length && !w1.fixRev.length, '#1601 at most one review per path, never a fixed question set', JSON.stringify(w1));
+  await p2.reload(); await L.noCoach(p2); await p2.evaluate(SETUP);
+  const w2 = await p2.evaluate(() => ({ kept: Object.keys(window.TAL.S().tl).length, ...window.__walk(4) }));
+  ok(w2.kept > 10 && w2.paths >= 8 && !w2.bad.length && !w2.revBad.length && !w2.fixRev.length, '#1601 after a reload: no finished mission while unplayed ones remain; offered again: ' + (w2.bad.join('; ') || 'none'), JSON.stringify(w2));
+  /* a synced second device finished one more mission of every group (its own save: tl + learning records, newer copy) */
+  const w3 = await p2.evaluate(() => { const T = window.TAL, O = window.OREN, LN = window.LEARN, { keep } = window.__keep(); const other = []; const grp = id => (T.GROUPS.find(g => g.ids.includes(T.ACT[id].b.id)) || {}).id;
+    T.GROUPS.forEach(g => { const k = keep.find(x => grp(x) === g.id); if (k) other.push(k); });
+    const mine = JSON.parse(JSON.stringify({ tl: T.S().tl, lrn: O.save.lrn }));
+    window.__fin(other, 1); const theirs = JSON.parse(JSON.stringify({ tl: T.S().tl, lrn: O.save.lrn }));
+    O.save.tl = mine.tl; O.save.lrn = mine.lrn; const before = other.filter(x => (T.S().tl[x] || {}).n).length;
+    O.mergeIn({ t: Date.now() + 6e5, tl: theirs.tl, lrn: theirs.lrn }); const after = other.filter(x => (T.S().tl[x] || {}).n && ((LN.state().k['a:' + x] || {}).n)).length;
+    return { other, before, after, ...window.__walk(4) }; });
+  ok(w3.before === 0 && w3.after === w3.other.length && w3.paths >= 8 && !w3.bad.length && !w3.revBad.length && !w3.fixRev.length, '#1601 after a synced second device finished other missions: none of them (nor any other finished one) is offered while unplayed ones remain; offered again: ' + (w3.bad.join('; ') || 'none'), JSON.stringify(w3));
+  /* Acceptance 5: a review comes back with other questions: with read stories (fixed sets) and one pooled quiz all due, the review slot never takes a story */
+  const fx = await p2.evaluate(() => { const T = window.TAL, LN = window.LEARN; const ids = T.dailyPool().filter(x => /^story-/.test(x)); const other = T.dailyPool().find(x => /^world-flag$/.test(x)) || T.dailyPool().find(x => T.ACT[x] && !T.fixedSet(x) && T.ACT[x].b.id === 'world');
+    window.__fin(ids.concat(other), 3); const revs = []; for (let r = 0; r < 12; r++) { (LN.planDetail(undefined, 4) || []).forEach(x => { if (x.why === 'review') revs.push(x.step); }); (LN.planDetail('readg', 3) || []).forEach(x => { if (x.why === 'review') revs.push(x.step); }); }
+    return { stories: ids.length, other, revs: [...new Set(revs)], fixed: [...new Set(revs.filter(x => T.fixedSet(x)))] }; });
+  ok(fx.stories >= 3 && fx.revs.length && !fx.fixed.length, '#1601 a due review never brings back a fixed question set (story): reviews were ' + (fx.revs.join(', ') || 'none'), JSON.stringify(fx));
+  /* a fixed set is known from its own round: a quiz whose next round could draw no other question is marked, a pooled one is not */
+  const fm = await p2.evaluate(async () => { const T = window.TAL; const run = async (id, fixed) => { const st = [['f1', 'x'], ['f2', 'x']];
+      T.quiz({ id, title: 't', back: () => {}, n: 2, gen: i => { const q = fixed ? st[i] : ['r' + Math.random(), 'x']; return { pr: q[0], opts: [q[1], 'y', 'z'], ans: 0, key: fixed ? q[0] : undefined }; } });
+      for (let j = 0; j < 2; j++) { await new Promise(r => setTimeout(r, 200)); window.__quiz.wrap.querySelectorAll('.chb')[window.__quiz.ans].click(); await new Promise(r => setTimeout(r, 1500)); }
+      await new Promise(r => setTimeout(r, 400)); document.querySelector('#ov').hidden = true; return T.fixedSet(id); };
+    return { fixed: await run('fx-t1', true), pooled: await run('fx-t2', false) }; });
+  ok(fm.fixed === true && fm.pooled === false, '#1601 a fixed question set is marked by its own round (no review, no "again"); a drawn one is not', JSON.stringify(fm));
+  ok(errs2.length === 0, 'no page errors (#1601 walk)', errs2.join(' | '));
   await b.close();
   L.finish('norepeat', out);
 })();

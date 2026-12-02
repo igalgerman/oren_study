@@ -1,5 +1,5 @@
 """#890 control-session heartbeat. Every watchdog tick, for each live control role (orchestrator, inbox, inspector, executor):
-read `hc get` (status, status_ms) and, when needed, the screen; detect error / approval / frozen; tell the owner on Telegram (Hebrew,
+read `hc get` (status, status_ms) and, when needed, the screen; detect error / approval / frozen; tell the owner on the owner push (Hebrew,
 short, no screen text) and the inspector (the orchestrator when the inspector is the stuck one) ONCE, with backoff; one message on recovery.
 Read-only: never sends keys to the stuck session. State lives in .runs/control_health.json (survives a watchdog restart).
 Also: restart_gate = the #140 finished-session restart gets a backoff (3 restarts in 30 min -> one message, pause 30 min)."""
@@ -106,13 +106,13 @@ def _one(role, addr, io, now, r, sent, pats, dlg, appr_s, frozen_s):
 
 def _alert(role, bad, ep, tail, io, now, sent, suffix):
     ep.update(alerted=True, last=now); sent[f"{role}|{bad}"] = now
-    if not io.tg(f"{WHO[role]} ({role}) נתקע: {WHAT[bad]}. צריך לבדוק.{suffix}"): io.log(f"control_health: Telegram not sent ({role} {bad})")
+    if not io.tg(f"{WHO[role]} ({role}) נתקע: {WHAT[bad]}. צריך לבדוק.{suffix}"): io.log(f"control_health: owner push not sent ({role} {bad})")
     to = "orchestrator" if role == "inspector" else "inspector"
     io.tell(to, f"WATCHDOG (#890): control session {role} is stuck: {bad}{suffix}. Last screen lines:\n" + "\n".join(tail[-3:]))
     io.log(f"control_health: {role} {bad}{suffix}")
 
 def restart_gate(role, now, tg, st=None):
-    """#140 backoff: True = restart now. A role restarted RESTART_N times in 30 min: ONE Telegram message, no restart for 30 min."""
+    """#140 backoff: True = restart now. A role restarted RESTART_N times in 30 min: ONE owner push, no restart for 30 min."""
     disk = st is None
     st = load() if disk else st
     rs = st.setdefault("restarts", {}); pause = st.setdefault("pause", {})

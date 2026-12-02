@@ -718,15 +718,15 @@ ST(5,'הָרוֹבּוֹט שֶׁמְּסַדֵּר','הרובוט שמסדר',[
   ['les','לָמָּה {{KID_NAME_NIKUD}} אָמַר שֶׁהוּא "הָרוֹבּוֹט הֲכִי טוֹב"?','למה {{KID_NAME}} אמר שהוא "הרובוט הכי טוב"?','כִּי הוּא סִדֵּר אֶת הַחֶדֶר בְּעַצְמוֹ',['כִּי הוּא בָּנָה רוֹבּוֹט גָּדוֹל','כִּי הוּא הָלַךְ לִישֹׁן']]],
  ['value','אחריות: מסדרים את החדר בעצמנו']),
 ST(5,'הַדּוֹלְפִין בָּרֶשֶׁת','הדולפין ברשת',['🐬','wave'],
- ['בַּבֹּקֶר {{KID_NAME_NIKUD}} וְאַבָּא הָלְכוּ לְטַיֵּל עַל שְׂפַת הַיָּם.','פִּתְאוֹם הֵם רָאוּ דּוֹלְפִין קָטָן לְיַד הַחוֹף.','הַדּוֹלְפִין הִסְתַּבֵּךְ בְּרֶשֶׁת דַּיָּגִים יְשָׁנָה.','אַבָּא אָמַר: "אָסוּר לָנוּ לִמְשֹׁךְ אוֹתוֹ. צָרִיךְ לִקְרֹא לְעֶזְרָה."','הוּא הִתְקַשֵּׁר לְמַצִּילִים.','אַחֲרֵי זְמַן קָצָר הִגִּיעוּ שְׁנֵי מַצִּילִים בְּסִירָה.','הֵם חָתְכוּ אֶת הָרֶשֶׁת בִּזְהִירוּת.','הַדּוֹלְפִין שָׂחָה לַמַּיִם הָעֲמֻקִּים וְקָפַץ גָּבוֹהַּ.','{{KID_NAME_NIKUD}} אָמַר: "זֹאת הָיְתָה הַתּוֹדָה שֶׁלּוֹ!"'],
- ['בבוקר {{KID_NAME}} ואבא הלכו לטייל על שפת הים.','פתאום הם ראו דולפין קטן ליד החוף.','הדולפין הסתבך ברשת דייגים ישנה.','אבא אמר: "אסור לנו למשוך אותו. צריך לקרוא לעזרה."','הוא התקשר למצילים.','אחרי זמן קצר הגיעו שני מצילים בסירה.','הם חתכו את הרשת בזהירות.','הדולפין שחה למים העמוקים וקפץ גבוה.','{{KID_NAME}} אמר: "זאת הייתה התודה שלו!"'],
+ ['בַּבֹּקֶר {{KID_NAME_NIKUD}} וְאַבָּא הָלְכוּ לְטַיֵּל עַל שְׂפַת הַיָּם.','פִּתְאוֹם הֵם רָאוּ דּוֹלְפִין קָטָן לְיַד הַחוֹף.','הַדּוֹלְפִין הִסְתַּבֵּךְ בְּרֶשֶׁת דַּיָּגִים יְשָׁנָה.','אַבָּא אָמַר: "לֹא מוֹשְׁכִים אוֹתוֹ בְּעַצְמֵנוּ. צָרִיךְ לִקְרֹא לְעֶזְרָה."','הוּא הִתְקַשֵּׁר לְמַצִּילִים.','אַחֲרֵי זְמַן קָצָר הִגִּיעוּ שְׁנֵי מַצִּילִים בְּסִירָה.','הֵם חָתְכוּ אֶת הָרֶשֶׁת בִּזְהִירוּת.','הַדּוֹלְפִין שָׂחָה לַמַּיִם הָעֲמֻקִּים וְקָפַץ גָּבוֹהַּ.','{{KID_NAME_NIKUD}} אָמַר: "זֹאת הָיְתָה הַתּוֹדָה שֶׁלּוֹ!"'],
+ ['בבוקר {{KID_NAME}} ואבא הלכו לטייל על שפת הים.','פתאום הם ראו דולפין קטן ליד החוף.','הדולפין הסתבך ברשת דייגים ישנה.','אבא אמר: "לא מושכים אותו בעצמנו. צריך לקרוא לעזרה."','הוא התקשר למצילים.','אחרי זמן קצר הגיעו שני מצילים בסירה.','הם חתכו את הרשת בזהירות.','הדולפין שחה למים העמוקים וקפץ גבוה.','{{KID_NAME}} אמר: "זאת הייתה התודה שלו!"'],
  [['lit','בַּמֶּה הִסְתַּבֵּךְ הַדּוֹלְפִין?','במה הסתבך הדולפין?','בְּרֶשֶׁת',['בְּחֶבֶל','בִּשְׂמִיכָה']],['seq','אַבָּא הִתְקַשֵּׁר לְמַצִּילִים',['הַמַּצִּילִים חָתְכוּ אֶת הָרֶשֶׁת','הַדּוֹלְפִין קָפַץ']],
   ['les','לָמָּה אַבָּא לֹא מָשַׁךְ אֶת הַדּוֹלְפִין בְּעַצְמוֹ?','למה אבא לא משך את הדולפין בעצמו?','כְּדֵי לֹא לִפְגֹּעַ בּוֹ',['כִּי הוּא פָּחַד מִמַּיִם','כִּי הוּא רָצָה לָלֶכֶת הַבַּיְתָה']]],
  ['value','חיה שנתקעה: לא מושכים, קוראים לעזרה']),
 ST(5,'הַתִּזְמֹרֶת שֶׁל הַכִּתָּה','התזמורת של הכיתה',['🥁','🎸'],
- ['הַכִּתָּה שֶׁל {{KID_NAME_NIKUD}} הֵכִינָה הוֹפָעָה לַהוֹרִים.','כָּל יֶלֶד קִבֵּל כְּלִי נְגִינָה.','נוֹעָה קִבְּלָה חָלִיל, אִיתַי קִבֵּל גִּיטָרָה, {{KID_NAME_NIKUD|וְ}} קִבֵּל תֹּף.','הַמּוֹרָה אָמְרָה: "הַתֹּף שׁוֹמֵר עַל הַקֶּצֶב שֶׁל כֻּלָּם."','בַּהוֹפָעָה {{KID_NAME_NIKUD}} הִתְרַגֵּשׁ וְתוֹפֵף מַהֵר מִדַּי.','כָּל הַתִּזְמֹרֶת הִתְבַּלְבְּלָה.','{{KID_NAME_NIKUD}} נָשַׁם עָמֹק וְהִקְשִׁיב לַגִּיטָרָה.','הוּא חָזַר לְתוֹפֵף לְאַט, וְכֻלָּם נִגְּנוּ שׁוּב יַחַד.','בַּסּוֹף הַהוֹרִים מָחֲאוּ כַּפַּיִם חָזָק.'],
- ['הכיתה של {{KID_NAME}} הכינה הופעה להורים.','כל ילד קיבל כלי נגינה.','נועה קיבלה חליל, איתי קיבל גיטרה, {{KID_NAME|ו}} קיבל תוף.','המורה אמרה: "התוף שומר על הקצב של כולם."','בהופעה {{KID_NAME}} התרגש ותופף מהר מדי.','כל התזמורת התבלבלה.','{{KID_NAME}} נשם עמוק והקשיב לגיטרה.','הוא חזר לתופף לאט, וכולם ניגנו שוב יחד.','בסוף ההורים מחאו כפיים חזק.'],
- [['lit','אֵיזֶה כְּלִי קִבֵּל {{KID_NAME_NIKUD}}?','איזה כלי קיבל {{KID_NAME}}?','תֹּף',['חָלִיל','גִּיטָרָה']],['seq','{{KID_NAME_NIKUD}} תּוֹפֵף מַהֵר מִדַּי',['{{KID_NAME_NIKUD}} הִקְשִׁיב לַגִּיטָרָה','הַהוֹרִים מָחֲאוּ כַּפַּיִם']],
+ ['הַכִּתָּה שֶׁל {{KID_NAME_NIKUD}} הֵכִינָה הוֹפָעָה לַהוֹרִים.','כָּל יֶלֶד קִבֵּל כְּלִי נְגִינָה.','נוֹעָה קִבְּלָה חָלִיל, אִיתַי קִבֵּל גִּיטָרָה, {{KID_NAME_NIKUD|וְ}} קִבֵּל תֹּף.','הַמּוֹרָה אָמְרָה: "הַתֹּף שׁוֹמֵר עַל הַקֶּצֶב שֶׁל כֻּלָּם."','בַּהוֹפָעָה {{KID_NAME_NIKUD}} הִתְרַגֵּשׁ וְתוֹפֵף מַהֵר יוֹתֵר מִכֻּלָּם.','כָּל הַתִּזְמֹרֶת הִתְבַּלְבְּלָה.','{{KID_NAME_NIKUD}} נָשַׁם עָמֹק וְהִקְשִׁיב לַגִּיטָרָה.','הוּא חָזַר לְתוֹפֵף לְאַט, וְכֻלָּם נִגְּנוּ שׁוּב יַחַד.','בַּסּוֹף הַהוֹרִים מָחֲאוּ כַּפַּיִם חָזָק.'],
+ ['הכיתה של {{KID_NAME}} הכינה הופעה להורים.','כל ילד קיבל כלי נגינה.','נועה קיבלה חליל, איתי קיבל גיטרה, {{KID_NAME|ו}} קיבל תוף.','המורה אמרה: "התוף שומר על הקצב של כולם."','בהופעה {{KID_NAME}} התרגש ותופף מהר יותר מכולם.','כל התזמורת התבלבלה.','{{KID_NAME}} נשם עמוק והקשיב לגיטרה.','הוא חזר לתופף לאט, וכולם ניגנו שוב יחד.','בסוף ההורים מחאו כפיים חזק.'],
+ [['lit','אֵיזֶה כְּלִי קִבֵּל {{KID_NAME_NIKUD}}?','איזה כלי קיבל {{KID_NAME}}?','תֹּף',['חָלִיל','גִּיטָרָה']],['seq','{{KID_NAME_NIKUD}} תּוֹפֵף מַהֵר יוֹתֵר מִכֻּלָּם',['{{KID_NAME_NIKUD}} הִקְשִׁיב לַגִּיטָרָה','הַהוֹרִים מָחֲאוּ כַּפַּיִם']],
   ['les','לָמָּה כָּל הַתִּזְמֹרֶת הִתְבַּלְבְּלָה?','למה כל התזמורת התבלבלה?','כִּי הַתֹּף הָיָה מָהִיר מִדַּי',['כִּי הֶחָלִיל נִשְׁבַּר','כִּי הַהוֹרִים דִּבְּרוּ']]],
  ['word','קצב = כמה מהר מנגנים יחד; התוף שומר עליו']),
 ST(5,'הַיָּרֵחַ מִשְׁתַּנֶּה','הירח משתנה',['moon','📓'],
@@ -980,7 +980,7 @@ function wp(back){const L=level('word');T.quiz({id:'rb2-wp-'+L,title:'אֵיזו
   for(const x of shuffle(withPic)){if(ds.length>=3)break;if(x!==w&&x.pic!==w.pic&&!R.near(x,w)&&!ds.some(d=>R.near(d,x)))ds.push(x);}const opts=shuffle([w,...ds]);
   return {pr:`<div class="bigw">${w.w}</div><div class="qq">${UI.wp}</div>`,opts:opts.map(x=>pic(x.pic)),ans:opts.indexOf(w),cls:'picb',reveal:()=>say(w.w),key:w.w,bank:'rb-word'};})});}
 /* tap tiles in order (syllables, letters or words); calls done(errors, gems). o.unit = 'syl'|'let'|'word', o.whole = the word/sentence.
-   #54 one help button: tap 1 = the next tile glows, tap 2 = the whole answer with a short explanation (counts as a mistake, no gems). */
+   #1561 the help ladder: 1-2 the generic hints, 3 the next tile glows, 4 the whole answer with a short explanation (counts as a mistake, no gems). */
 /* G4: o.tip = one short instruction line at the top of the card, spoken with the word (no 🔊 of its own); G3: letter tiles in balanced rows (4 = 2x2, 7 = 4+3) */
 function tiles(s,o,done){let k=0,err=0,miss=0,HB=null;s.innerHTML='';if(o.tip)O.sayNow=T.spk(o.tip)+'. '+(O.sayNow||'');const card=h('div','prq tqc',`${o.tip?`<div class="qq tqi">${o.tip}</div>`:''}${o.head||''}<div class="slots">${o.need.map(()=>'<span class="slot2"></span>').join('')}</div>`);
   if(o.play){const pb=h('button','hintbtn',ICON.say+'<span>הַשְׁמַע</span>');pb.onclick=o.play;card.appendChild(pb);}s.appendChild(card);
@@ -998,9 +998,9 @@ function tiles(s,o,done){let k=0,err=0,miss=0,HB=null;s.innerHTML='';if(o.tip)O.
     else wrong(b);}
   function wrong(b){err++;miss++;sfx.no();if(b){b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');}
     if(o.fin&&k===o.need.length-1&&b&&R.FINAL[o.need[k]]===b.dataset.t)fb.innerHTML=`${UI.finHint}: <b>${o.need[k]}</b>`;
-    if(miss>=2){if(HB&&!HB.step)HB.offer();else{const t=nextT();if(t)t.classList.add('show');}}}
+    if(miss>=2){if(HB&&!HB.step)HB.offer();else if(!HB||HB.step>=3){const t=nextT();if(t)t.classList.add('show');}}}
   if(window.HELP&&HELP.button){HB=HELP.button(s,{before:fb,get ans(){const t=nextT();return t?[...row.children].indexOf(t):-1;},
-    clue:()=>{const t=nextT();if(!t)return '';t.classList.add('show');return `${UI['hNext'+unit]}: <b>${o.need[k]}</b>`;},
+    topic:'read',example:()=>{/* #1561 step 3: ANOTHER one solved together, never a piece of this question */const P={syl:[['שֻׁלְ','חָן'],['דֶּ','לֶת']],let:[['ד','ל','ת'],['י','ד']],word:[['אֲנִי','אוֹהֵב','גְּלִידָה'],['הַיֶּלֶד','קוֹרֵא']]},ex=(P[unit]||P.let).find(x=>x.join(' ')!==o.need.join(' '));return ex?`${UI['hBy'+unit]} <b>${ex.join(' · ')}</b>`:'';},
     answer:()=>{if(k<o.need.length){err++;while(k<o.need.length){const t=nextT();if(t){t.disabled=true;t.classList.add('ok');}fill(k,o.need[k]);k++;}fb.textContent='';complete(0);}
       const last=o.need[o.need.length-1],fin=o.fin&&R.FINAL[last]?`<div>${UI.finHint}: <b>${last}</b></div>`:'';
       return `<div>${HELP.BT.ans}: <b class="hq-a">${o.whole||o.need.join(unit==='word'?' ':'')}</b></div><div class="hq-x">${UI['hBy'+unit]} ${o.need.join(' · ')}${fin}</div>`;}});
@@ -1051,9 +1051,9 @@ function mix(back){const L=level('mix');const plan=mixPlan(L);let i=0,err=0,gems
       ops.forEach(c=>{const b=h('button','chb tx big2',c);b.onclick=()=>{if(b.disabled||lock)return;
         if(c===it.ans){b.classList.add('ok');sfx.ok(1);const g=tries||(HB&&HB.step)?1:2;O.addGems(g,b);O.floatText(b,'+'+g);win(g);}
         else{tries++;b.classList.add('bad');b.disabled=true;sfx.no();if(R.FINAL[it.ans]===c)fb.innerHTML=`${UI.finHint}: <b>${it.ans}</b>`;if(tries>=2&&HB)HB.offer();}};row.appendChild(b);});
-      /* #54 one help button: tap 1 = two options go away, tap 2 = the letter and the whole word */
+      /* #1561 the help ladder: 1 the generic hint, 2 one option goes away, 3 the generic similar one, 4 the letter and the whole word */
       s.appendChild(row);s.appendChild(fb);
-      if(window.HELP&&HELP.mc)HB=HELP.mc(s,{row,ans:ops.indexOf(it.ans),before:fb,explain:`<span class="bigw">${it.w}</span>`+(R.FINAL[it.ans]?`<div>${UI.finHint}</div>`:''),reveal:()=>{if(lock)return;tries++;win(0);}});
+      if(window.HELP&&HELP.mc)HB=HELP.mc(s,{topic:'read',row,ans:ops.indexOf(it.ans),before:fb,explain:`<span class="bigw">${it.w}</span>`+(R.FINAL[it.ans]?`<div>${UI.finHint}</div>`:''),reveal:()=>{if(lock)return;tries++;win(0);}});
       window.__rb2={miss:it,row};}};
   run();}
 /* ---- writing on paper: the task, then a check screen ---- */

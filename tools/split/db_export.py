@@ -11,8 +11,17 @@ Restoring or changing the database is not done here."""
 import json, os, sys, time, urllib.request
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "oren2" / "ci"))
-import deploy_ci as D
+UA = {"user-agent": "oren-deploy-smoke"}                 # #1378: own copy of the game CI's call, INFRA never imports the game's deploy_ci.py (#797)
+
+def _cf(path, token, method="GET", body=None, env=None):
+    """The Cloudflare account API (env CF_API, CLOUDFLARE_ACCOUNT_ID of the env given, else os.environ); same call as the game's deploy_ci._cf."""
+    env = os.environ if env is None else env
+    h = dict(UA, **({"authorization": "Bearer " + token} if token else {}), **({"content-type": "application/json"} if body is not None else {}))
+    base = env.get("CF_API", "https://api.cloudflare.com/client/v4")
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(f"{base}/accounts/{env.get('CLOUDFLARE_ACCOUNT_ID', '4c3b50ff49c164a76d735099e5d0e932')}{path}", data=data, headers=h, method=method)
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read().decode())
 
 DB_NAME, PROJECT = "oren-game", "oren-game"
 
@@ -20,13 +29,13 @@ class Failed(Exception):
     """A failure with the one word to print."""
 
 def default_cf(env):
-    """-> cf(method, path, body): the Cloudflare account API (deploy_ci._cf: token, account id, 30 s timeout)."""
+    """-> cf(method, path, body): the Cloudflare account API (_cf: token, account id, 30 s timeout)."""
     def cf(method, path, body=None):
-        return D._cf(path, env.get("CLOUDFLARE_API_TOKEN", ""), method=method, body=body, env=env)
+        return _cf(path, env.get("CLOUDFLARE_API_TOKEN", ""), method=method, body=body, env=env)
     return cf
 
 def default_fetch(url):
-    with urllib.request.urlopen(urllib.request.Request(url, headers=D.UA), timeout=300) as r: return r.read()
+    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=300) as r: return r.read()
 
 def private_dir(home):
     """<home>/dbexport; refused when it would be inside a git checkout (any existing parent holds a .git)."""

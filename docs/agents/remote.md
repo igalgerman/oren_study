@@ -92,20 +92,16 @@ qwin does not send the answer itself for these issues (no double send); a cloud 
   cloud lane's flow (`runner.remote_task`). Local `run-<n>` lanes (`local_lanes`) keep their local worker.
 - The orchestrator's reviews and fixes: `runner.py <n> --cloud-review` / `runner.py <n> --cloud-fix="<points>"` (ORCHESTRATOR.md).
 
-## Play log key for cloud sessions (#715)
-- Cloud sessions (runner lanes, reviews, scheduled tasks) read the play log with the environment variable `LOG_READ_KEY`: set it in
-  the Claude Code cloud environment (claude.ai/code > the environment > edit > environment variables), same value as the Cloudflare
-  Pages secret `LOG_READ_KEY` (project oren-game) and the PC's `.env`. The owner sets it; no session ever sees or writes the value.
-- It is **read-only**: `oren2/cf/tools/make_worker.py` accepts it for GET under `/api/log` only; every write is refused
-  (`oren2/tests/eventlog.test.js`).
-- Use `python3 tools/playlog.py day YYYY-MM-DD` (reads the variable first, then `.env`) or `GET /api/log/summary` with header
-  `x-admin-key: $LOG_READ_KEY`. Never print, log, commit or post the key. Not set: `playlog.py` prints the single line
-  `LOG_READ_KEY missing in the cloud environment` and stops (no 401 loop); report that line, do not ask for the key.
+## Play log key for cloud sessions (#715, #1567)
+- Cloud sessions read logs with `curl https://oren-game.pages.dev/api/log/summary?days=N` (the proxy adds the key); also `/api/log/raw`, `/api/log/review?day=`, `/api/log/digest?days=`, or `python3 tools/playlog.py day YYYY-MM-DD`. Send no key header yourself, never ask for the key.
+- The key is the **read-only** `LOG_READ_KEY` saved by the owner as a **network secret** of the cloud environment (host `oren-game.pages.dev`, header `x-admin-key`). Never in the repo, an environment variable or a setup script; never the parent `DIAG_KEY`. Same value as the Cloudflare Pages secret `LOG_READ_KEY` (project oren-game). No session ever sees or writes the value.
+- It is **read-only**: `oren2/cf/tools/make_worker.py` accepts it for GET under `/api/log` only; every write and every admin endpoint refuses it (`oren2/tests/eventlog.test.js`).
+- Start check: `python3 tools/runner/logkey_check.py` (inbox, ask and workers run it first) requests `/api/log/summary?days=1`; 200 = ok, 401 = prints `cloud log key missing` and asks the owner once a day (Hebrew, with the steps) through the owner channel. Test: `tools/runner/test_logkey_check.py`.
 - Comments and issues get aggregates only (counts, ids, times), never raw events or kid answers.
 
 ## Renew the repo interaction limit (#829, owner steps)
 The public repos (INFRA, and GAME once it exists) use the interaction limit "collaborators only"; GitHub ends it after at most 6 months (set 2026-11-28, so it ends by 2027-05-28).
-The watchdog (`tools/runner/interaction_limit.py`) reads `expires_at` hourly and alarms the owner (orchestrator + Telegram) 14 days before, daily until renewed, at once if the limit is gone. Add the GAME repo to `interaction_limit_repos` in `tools/runner/config.toml` when it exists.
+The watchdog (`tools/runner/interaction_limit.py`) reads `expires_at` hourly and alarms the owner (orchestrator + owner push) 14 days before, daily until renewed, at once if the limit is gone. Add the GAME repo to `interaction_limit_repos` in `tools/runner/config.toml` when it exists.
 1. When the alarm arrives, run in a terminal, once per public repo (renews for 6 months):
    `gh api -X PUT repos/<owner>/<repo>/interaction-limits -f limit=collaborators_only -f expiry=six_months`
 2. Write in the chat "חודש".
@@ -119,6 +115,6 @@ Repo names live ONLY in `tools/runner/config.toml` (`repo` = INFRA/backlog, `gam
 Owner decision 28 Nov: the GitHub App installation and the Claude app have **All repositories** (the agents manage all his projects); the check reports the mode (`all` / `selected`) and needs at least the 3 plan repos.
 Three paths, each checked alone: (1) the bots' App token (read + push; an answer without `permissions` = `app-write: unverified`, never a block), (2) the Claude GitHub app (installation mode or repo list, read as the owner because `user/installations` needs a user token; if GitHub refuses it the line says `claude-app: unverified`, mode `unknown`, no alarm, and path (2) rests on (3)), (3) the GitHub token inside the cloud environment: a cloud session runs `python3 tools/runner/repo_access.py probe` (a WRITE check per repo, `git push --dry-run` of a throwaway ref, because public repos pass a read check with no token; prints `CLOUD_PROBE {...}` with the writable repos, names only) and the orchestrator stores that line with `python3 tools/runner/repo_access.py record "<line>"`; no probe younger than 48 h = "unverified" (reported, no alarm), a probe without the repo = MISSING.
 Per repo it also reports (never a secret value): visibility, branch rule (required check `tests`, admins included; HTTP 404 = rule removed = MISSING, the proof #797 needs; other errors = unverified), auto-merge, interaction-limit days left (alarm under 14), `DEPLOY_ENABLED` on in exactly one repo, and secret NAMES in GAME (`CLOUDFLARE_API_TOKEN`, `KID_NAME`). `LOG_READ_KEY` is a Pages secret and a cloud-environment variable, not a GitHub secret: it is covered by the existing "missing in the cloud environment" path above.
-A miss = one Hebrew line (orchestrator + Telegram) naming the repo and the exact item, once per change (not per tick; recovery clears it). A missing ACCESS item stops cloud starts for that repo only (state `.runs/repo_access.json`, `repo_access.blocked`). No popup, no approval ask.
+A miss = one Hebrew line (orchestrator + owner push) naming the repo and the exact item, once per change (not per tick; recovery clears it). A missing ACCESS item stops cloud starts for that repo only (state `.runs/repo_access.json`, `repo_access.blocked`). No popup, no approval ask.
 Cloud environment checklist (owner part, one to-do item in #895): claude.ai/code > Settings > Environments > the runner's environment: (a) its GitHub token / repository access covers All repositories (or at least INFRA, GAME, DATA by name); (b) environment variables: `LOG_READ_KEY` present; (c) Network access unchanged; Save. Then the next check turns green by itself.
 Tests: `tools/runner/test_repo_access.py`.

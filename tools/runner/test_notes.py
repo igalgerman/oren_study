@@ -39,4 +39,9 @@ sent, send = mk(); assert N.flush(send, now=T0 + 32 * M, path=P, every_min=30, o
 # switch off: every note goes at once
 P = fresh(); sent, send = mk()
 N.note("TREND: a", send, now=T0, path=P, every_min=30, on=False); assert sent == ["TREND: a"]
+# #1587: a clean pass line (stuck=0) is batched through the real note(); stuck>0 and uppercase STUCK still go at once
+P = fresh(); sent, send = mk()
+N.note("pass: started=1 stuck=0 #3:started", send, now=T0, path=P, every_min=30, on=True); assert sent == [], sent
+N.note("pass: started=0 stuck=2", send, now=T0, path=P, every_min=30, on=True); assert sent == ["pass: started=0 stuck=2"], sent
+N.note("STUCK #7: no QUESTION", send, now=T0, path=P, every_min=30, on=True); assert len(sent) == 2, sent
 print("test_notes: ok")

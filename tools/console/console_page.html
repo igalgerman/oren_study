@@ -38,6 +38,7 @@ a{color:var(--ac)}
 .none{text-align:center;color:var(--ok);padding:24px 0;font-size:20px}
 .ans{font-weight:600;color:var(--ok)}
 select{font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10px;background:var(--card);color:var(--tx);padding:0 8px;margin-bottom:6px;max-width:100%}
+#pn{margin-top:18px}
 #st{margin-top:18px;font-size:14px;color:var(--mut)}#st.old{color:var(--need);font-weight:600}
 form#setup label{display:block;margin:10px 0 4px}
 form#setup input{width:100%;font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10px;padding:8px;background:var(--card);color:var(--tx)}
@@ -47,6 +48,7 @@ form#setup input{width:100%;font:inherit;min-height:44px;border:1px solid var(--
 <main>
 <h1 id="h">מחכה לך</h1>
 <div id="app"></div>
+<div id="pn"></div>
 <div id="st"></div>
 </main>
 <script>
@@ -54,8 +56,8 @@ const sorted=/*SORT*/;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}},del(k){try{localStorage.removeItem(k);}catch(e){}}};
-let tab='open',rows=[],notices=[],at=0,showAll=false,issueFilter='',busy=false,loadErr='';
-const FIRST=5;
+let pushDone=false,pushKey=null,tab='open',rows=[],notices=[],at=0,showAll=false,issueFilter='',busy=false,loadErr='';
+const FIRST=5,NOANS='את התשובה אפשר לתת בכרטיס של Claude';
 function ago(ms){const m=Math.max(0,Math.round(ms/6e4));return m<1?'פחות מדקה':m<60?m+' דק׳':m<1440?Math.round(m/60)+' שע׳':Math.round(m/1440)+' ימים';}
 const hm=t=>new Date(t).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
 const dt=t=>new Date(t).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -64,33 +66,34 @@ const gh=q=>q.issue?'https://github.com/'+q.repo+'/issues/'+q.issue:'';
 async function api(path,key,o){const r=await fetch('/api/console/'+path,{...(o||{}),headers:{'x-console-key':key,'content-type':'application/json'}});let j={};try{j=await r.json();}catch(e){}return {s:r.status,j};}
 function setup(msg){
  $('#h').textContent='מחכה לך';document.title='מחכה לך';
- $('#app').innerHTML='<form id="setup"><p class="sm">פעם אחת: שני המפתחות של הקונסולה (נשמרים רק בדפדפן הזה)</p><label for="rk">מפתח קריאה</label><input id="rk" type="password" autocomplete="off" required><label for="ak">מפתח תשובות</label><input id="ak" type="password" autocomplete="off" required>'+(msg?'<p class="err">'+esc(msg)+'</p>':'')+'<div class="bt"><button class="o main" type="submit">שמירה</button></div></form>';
- $('#setup').onsubmit=e=>{e.preventDefault();LS.set('conRead',$('#rk').value.trim());LS.set('conAns',$('#ak').value.trim());load();};
+ $('#app').innerHTML='<form id="setup"><p class="sm">פעם אחת: מפתחות הקונסולה (נשמרים רק בדפדפן הזה)</p><label for="rk">מפתח קריאה</label><input id="rk" type="password" autocomplete="off" required><label for="ak">מפתח תשובות (לא חובה)</label><input id="ak" type="password" autocomplete="off">'+(msg?'<p class="err">'+esc(msg)+'</p>':'')+'<div class="bt"><button class="o main" type="submit">שמירה</button></div></form>';
+ $('#setup').onsubmit=e=>{e.preventDefault();LS.set('conRead',$('#rk').value.trim());const ak=$('#ak').value.trim();if(ak)LS.set('conAns',ak);load();};
 }
 async function load(){
- const rk=LS.get('conRead');if(!rk||!LS.get('conAns')){setup();return;}
+ const rk=LS.get('conRead');if(!rk){setup();return;}
  const r=await api('questions?state=all',rk).catch(()=>null);
  if(!r){loadErr='אין חיבור';draw();return;}
  if(r.s===403){LS.del('conRead');setup('המפתח לא נכון');return;}
  if(r.s!==200){loadErr='שגיאה';draw();return;}
  loadErr='';rows=r.j.questions||[];
+ if(!pushDone){pushDone=true;pushInit();}
  const n=await api('notices',rk).catch(()=>null);if(n&&n.s===200)notices=n.j.notices||[];
  at=Date.now();draw();
 }
 function openCard(q){
  const rec=q.recommended,opts=(q.options||[]).slice().sort((a,b)=>(a===rec?-1:0)-(b===rec?-1:0));
  const gates=(q.gates||[]).map(g=>String(g).includes('#')?g:'#'+g);
- const gate=gates.length>0;
+ const gate=gates.length>0,hasAns=!!LS.get('conAns');
  const el=document.createElement('section');el.className='q';el.dataset.k=q.key;
  el.innerHTML=(gate?'<span class="gate">שער מיזוג</span>':'')+'<p class="tx">'+esc(short(q.text_he))+'</p>'+
-  '<div class="bt">'+opts.map(o=>'<button class="o'+(o===rec?' main':'')+'" data-a="'+esc(o)+'">'+(o===rec?'⭐ מומלץ: ':'')+esc(o)+'</button>').join('')+'<button class="o" data-other="1">תשובה אחרת</button></div>'+
-  '<div class="free" hidden><textarea rows="2" maxlength="2000" aria-label="תשובה אחרת"></textarea><button class="o send main" data-free="1">שליחה</button></div>'+
+  (hasAns?'<div class="bt">'+opts.map(o=>'<button class="o'+(o===rec?' main':'')+'" data-a="'+esc(o)+'">'+(o===rec?'⭐ מומלץ: ':'')+esc(o)+'</button>').join('')+'<button class="o" data-other="1">תשובה אחרת</button></div>'+
+  '<div class="free" hidden><textarea rows="2" maxlength="2000" aria-label="תשובה אחרת"></textarea><button class="o send main" data-free="1">שליחה</button></div>':'<p class="err">'+NOANS+'</p>')+
   '<details><summary>פרטים נוספים</summary><p class="full">'+esc(q.text_he)+'</p>'+(gh(q)?'<a href="'+esc(gh(q))+'" target="_blank" rel="noopener"><bdi>'+esc(q.repo)+'#'+q.issue+'</bdi></a>':'')+'</details>'+
   '<div class="sm">'+(gate?'חוסם: <bdi>'+gates.map(esc).join(', ')+'</bdi> · ':'')+'מחכה '+ago(Date.now()-q.asked_at)+'</div>';
- const free=el.querySelector('.free');
+ if(hasAns){const free=el.querySelector('.free');
  el.querySelector('[data-other]').onclick=()=>{free.hidden=false;free.querySelector('textarea').focus();};
  el.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>answer(q,b.dataset.a,el));
- el.querySelector('[data-free]').onclick=()=>{const v=free.querySelector('textarea').value.trim();if(v)answer(q,v,el);};
+ el.querySelector('[data-free]').onclick=()=>{const v=free.querySelector('textarea').value.trim();if(v)answer(q,v,el);};}
  return el;
 }
 async function answer(q,a,el){
@@ -101,7 +104,7 @@ async function answer(q,a,el){
  if(r&&r.s===200){await load();return;}
  el.classList.remove('wait');
  if(r&&r.s===409){m.textContent='כבר נענה ('+(r.j.via||'')+', '+(r.j.answered_at?hm(r.j.answered_at):'')+')';setTimeout(load,2500);}
- else if(r&&r.s===403){LS.del('conAns');setup('מפתח התשובות לא נכון');}
+ else if(r&&r.s===403){LS.del('conAns');draw();}
  else m.textContent='לא נשמר, נסו שוב';
 }
 function drawOpen(app,v){
@@ -128,6 +131,7 @@ function draw(){
  const v=sorted(rows,Date.now());
  $('#h').textContent=v.count?v.count===1?'דבר אחד מחכה לך':v.count+' דברים מחכים לך':'הכול בסדר';
  document.title=v.count?'('+v.count+') מחכה לך':'מחכה לך';
+ badge(v.count);
  const app=$('#app');app.innerHTML='';
  const nav=document.createElement('nav');nav.setAttribute('role','tablist');
  [['open','מחכה לך'],['done','נענו'],['notes','עדכונים']].forEach(([k,t])=>{const b=document.createElement('button');b.textContent=t;b.dataset.t=k;b.setAttribute('role','tab');b.setAttribute('aria-selected',tab===k?'true':'false');b.onclick=()=>{tab=k;draw();};nav.appendChild(b);});
@@ -135,6 +139,31 @@ function draw(){
  if(loadErr){const p=document.createElement('p');p.className='err';p.textContent=loadErr;app.appendChild(p);}
  if(tab==='open')drawOpen(app,v);else if(tab==='done')drawDone(app);else drawNotices(app);
  drawStamp();
+}
+/* #879 app-icon badge = the open count (iPhone home-screen app 16.4+, Windows PWA; Android shows only a dot) */
+function badge(n){try{if(!navigator.setAppBadge)return;Promise.resolve(n?navigator.setAppBadge(n):navigator.clearAppBadge&&navigator.clearAppBadge()).catch(()=>{});}catch(e){}}
+/* #879 notifications: asked once, from this button only (never on load). One push per new question; the subscription goes to the site with the read key. */
+const PUSHOK='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const b64u=t=>{t=t.replace(/-/g,'+').replace(/_/g,'/');while(t.length%4)t+='=';const r=atob(t),a=new Uint8Array(r.length);for(let i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a;};
+const sendSub=sub=>{const j=sub.toJSON();return api('push-subscribe',LS.get('conRead'),{method:'POST',body:JSON.stringify({endpoint:j.endpoint,keys:j.keys})});};
+async function pushInit(){
+ const el=$('#pn');el.innerHTML='';if(!PUSHOK)return;
+ const r=await api('vapid-key',LS.get('conRead')).catch(()=>null);
+ if(!r||r.s!==200||!r.j.key)return;pushKey=r.j.key;
+ if(Notification.permission==='denied'){el.innerHTML='<p class="sm">ההתראות חסומות בדפדפן</p>';return;}
+ if(Notification.permission==='granted'){try{const reg=await navigator.serviceWorker.getRegistration();const sub=reg&&await reg.pushManager.getSubscription();if(sub){await sendSub(sub);el.innerHTML='<p class="sm">התראות פועלות ✓</p>';return;}}catch(e){}}
+ el.innerHTML='<button class="o" id="pb">🔔 הפעלת התראות על שאלות חדשות</button>';$('#pb').onclick=pushOn;
+}
+async function pushOn(){
+ $('#pb').disabled=true;
+ try{
+  if(await Notification.requestPermission()!=='granted'){pushInit();return;}
+  await navigator.serviceWorker.register('/sw.js');
+  const reg=await navigator.serviceWorker.ready;
+  const sub=(await reg.pushManager.getSubscription())||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(pushKey)});
+  const r=await sendSub(sub);if(r.s!==200)throw 0;
+  $('#pn').innerHTML='<p class="sm">התראות פועלות ✓</p>';
+ }catch(e){$('#pn').innerHTML='<p class="err">לא הצלחתי להפעיל התראות</p>';}
 }
 function drawStamp(){const s=$('#st');if(!at){s.textContent='';return;}const old=Date.now()-at>6e5;s.className=old?'old':'';s.textContent=old?'הנתונים ישנים':'נתונים מ-'+hm(at);}
 load();

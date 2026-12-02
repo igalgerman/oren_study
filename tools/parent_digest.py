@@ -2,20 +2,19 @@
 """#684 daily message to the parent's phone: three short Hebrew lines after a play day.
 
   python3 tools/parent_digest.py day 2026-11-27     # send the day's message (once; nothing on a day without play)
-  python3 tools/parent_digest.py test                # send one test message first, to prove the channel arrives
 
-Channel: the owner's Telegram chat (tools/runner/telegram.py, #440; token + chat id only in ~/.oren/telegram.env).
+Delivery (#896: Telegram is removed): the three lines are written to the private data folder (~/.oren/digest/<day>.txt, outside the
+repo) and printed; no message channel carries the kid's play. Which channel (if any) takes them next is the owner's decision.
 Built from the play log by fixed rules (no paid API, no model). The log is read with tools/playlog.py (own site API).
-Only the three lines go to Telegram: counts and mission ids, no raw events, no kid answers, no names. Sent once per day
+Only the three lines: counts and mission ids, no raw events, no kid answers, no names. Kept once per day
 (marker ~/.oren/digest/<day>.sent). Hebrew for the parent, so no nikud.
 """
-# Play data never goes to GitHub (#786): this digest goes to Telegram only, never to an issue, PR or file in the repo.
+# Play data never goes to GitHub (#786): this digest stays in the private data folder, never in an issue, PR or file in the repo.
 import os, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "runner"))
 import playlog as PL
-import telegram as TG
 
 HOME = Path(os.environ.get("OREN_HOME") or Path.home() / ".oren")
 
@@ -44,8 +43,17 @@ def digest(ev):
 def marker(day): return HOME / "digest" / f"{day}.sent"
 
 
-def run(day, get=None, send=TG.send):
-    """-> 'sent' | 'no-play' | 'already' | 'failed'. The marker is written only after Telegram accepted the message."""
+def keep(day, text):
+    """The default delivery: the message in the private data folder + stdout. -> 1 when written, 0 when not."""
+    try:
+        out = HOME / "digest" / f"{day}.txt"; out.parent.mkdir(parents=True, exist_ok=True); out.write_text(text + "\n", encoding="utf-8")
+    except OSError: return 0
+    print(text); return 1
+
+
+def run(day, get=None, send=None):
+    """-> 'sent' | 'no-play' | 'already' | 'failed'. The marker is written only after the delivery took the message."""
+    send = send or (lambda t: keep(day, t))
     if marker(day).exists(): return "already"
     frm, to = PL.day_range(day)
     if get is None:
@@ -64,12 +72,9 @@ def run(day, get=None, send=TG.send):
 
 
 def main(argv):
-    if argv == ["test"]:
-        ok = TG.send("בדיקה: ההודעה היומית על הילד תגיע לכאן")
-        print("test message sent" if ok else "test message NOT sent (is ~/.oren/telegram.env set up?)"); return 0 if ok else 1
     if len(argv) == 2 and argv[0] == "day":
         r = run(argv[1]); print(r); return 0 if r != "failed" else 1
-    print("usage: parent_digest.py day YYYY-MM-DD | test"); return 2
+    print("usage: parent_digest.py day YYYY-MM-DD"); return 2
 
 
 if __name__ == "__main__":

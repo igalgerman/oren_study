@@ -44,6 +44,13 @@ def repo_of(project, cfg=None, reg=None):
 def slugify(s):
     return (re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-") or hashlib.sha1(s.encode()).hexdigest()[:8])[:60]
 
+def title_slug(title):
+    """#1523: the key slug of a title = its ASCII words + a short hash of the WHOLE title, so two Hebrew titles that share one Latin word
+    ('API') never share a key. The same title (stray spaces ignored) always gives the same slug."""
+    t = " ".join((title or "").split())
+    base = re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-")[:45].strip("-")
+    return (base + "-" if base else "") + hashlib.sha1(t.encode("utf-8")).hexdigest()[:8]
+
 def make_key(project, repo, slug):
     """Unique across repos: the same slug in two repos is two keys. Charset of the console's key rule ([\\w.:#-])."""
     return f"{project}:{repo.replace('/', '.')}:{slug}"
@@ -135,13 +142,15 @@ def build(project, repo, issue, title, steps, check="", kind="step", slug=None):
     steps = [s.strip() for s in (steps if isinstance(steps, list) else str(steps or "").split("|")) if s.strip()]
     if len(steps) > 3: raise ValueError("at most 3 short steps")
     if kind not in KINDS: raise ValueError(f"kind must be one of {KINDS}")
-    return {"key": make_key(project, repo, slug or slugify(title)), "project": project, "repo": repo, "issue": issue, "kind": kind,
+    return {"key": make_key(project, repo, slug or title_slug(title)), "project": project, "repo": repo, "issue": issue, "kind": kind,
             "title_he": title, "steps_he": steps, "check": check or ""}
 
 def add(c, it, ctx, record_done=False):
     """Run the check once: already done -> not added (record_done: added as done, for the seed). -> 'added' | 'done' | 'exists' | 'failed'."""
     have = {x["key"]: x for x in (fetch(c, "all") or [])}
     if it["key"] in have: return "exists"
+    old = have.get(make_key(it["project"], it["repo"], slugify(it["title_he"])))   # #1523: an item made before the hash keeps its old key; the same title is still 'exists'
+    if old and old.get("title_he") == it["title_he"]: return "exists"
     r = run_item(dict(it, created_at=0), ctx) if it["check"] else None
     if r is True:
         if not record_done: return "done"
@@ -203,7 +212,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None):
     if not c: return False
     try:
         if send is None:
-            import telegram; send = telegram.send
+            import owner_push; send = owner_push.send
         ctx = ctx or Ctx(now=now)
         items = fetch(c, "open")
         if items is None: return True

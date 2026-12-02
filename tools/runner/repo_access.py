@@ -9,7 +9,7 @@ Names come only from config.toml via repos.py (no literal: a rename #796 just wo
 Also reported per repo (never a secret value): visibility, branch rule (required check `tests`, admins included; 404 = rule removed = MISSING, other errors = unverified), auto-merge, interaction
 limit days left (alarm < 14), secret NAMES (GAME: CLOUDFLARE_API_TOKEN, KID_NAME), and once (#815): DEPLOY_ENABLED on in exactly one of INFRA and
 GAME; both or none = ONE alarm line (on INFRA's list; an unreadable switch is unknown, never an alarm).
-Alarm: one Hebrew line (tell + Telegram) per repo when its missing set is new or changed (not per tick); recovery clears it.
+Alarm: one Hebrew line (tell + owner push) per repo when its missing set is new or changed (not per tick); recovery clears it.
 A repo with a missing ACCESS item is `blocked(repo)`: the runner starts no cloud session for that repo only (never a popup, never an approval ask).
 State: .runs/repo_access.json {missing: {repo: [items]}, at}. Never changes anything on GitHub."""
 import json, os, sys, time
@@ -117,6 +117,20 @@ def run_check(gh=None, now=None, installation=None, probe=None, gh_owner=None):
     if item: out[repos.INFRA]["missing"].append(item)
     return out
 
+def check_target(repo, gh=None, installation=None, probe=None, now=None, gh_owner=None):
+    """#1633: the same access paths + settings as the plan repos, for ANY repo name (the fresh INFRA repo before the switch). Read-only.
+    -> (missing [items], report dict). A path that cannot be read is 'unverified', never missing."""
+    now = now or time.time()
+    owner_reader = gh_owner or gh or (lambda p: _gh(p, owner=True))
+    claude = installation if installation is not None else _installation_repos(owner_reader)
+    cloud = probe if probe is not None else _probe(now)
+    return check_repo("infra", repo, gh or _gh, claude, cloud, "all" if claude == "all" else ("selected" if isinstance(claude, set) else "unknown"))
+
+def target_report(repo, missing, rep):
+    """The owner-ready text: OK, or one line per missing item."""
+    if not missing: return f"{repo}: OK (all access paths and settings found)"
+    return f"MISSING in {repo}:\n" + "\n".join(f"  - {m}" for m in missing)
+
 def switch_alarm(state):
     """#815, pure: {repo: on True | off False | unknown None} of INFRA and GAME -> '' or the one alarm item (exactly one must be on)."""
     if len(state) != 2 or None in state.values(): return ""   # one-repo mode, or a switch could not be read
@@ -151,7 +165,7 @@ def tick(tell=print, log=print, now=None, send=None, gh=None, installation=None,
     except OSError as e: log(f"repo access state not saved: {e!r}")
     for x in texts:
         tell("ALARM (repo access): " + x)
-        try: (send or __import__("telegram").send)(x)
+        try: (send or __import__("owner_push").send)(x)
         except Exception: pass
     return texts
 
@@ -180,4 +194,6 @@ def probe_cloud(run=None):
 if __name__ == "__main__":
     if "probe" in sys.argv[1:]: print(probe_cloud()); sys.exit(0)
     if "record" in sys.argv[1:]: record(sys.argv[-1]); sys.exit(0)
+    if "target" in sys.argv[1:]:       # #1633: python3 repo_access.py target <owner/repo>
+        t = sys.argv[-1]; m, r = check_target(t); print(target_report(t, m, r)); sys.exit(1 if m else 0)
     res = run_check(); print(report(res)); sys.exit(0 if all(not v["missing"] for v in res.values()) else 1)

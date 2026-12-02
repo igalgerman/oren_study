@@ -241,9 +241,12 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
     await p.evaluate(lv => { document.querySelector('#ov').hidden = true; window.MUSIC2.setLevel('mel', lv); window.TAL.ACT['mus2-melody'].run(() => {}); }, lv); await L.sleep(150);
     if (lv === 1 || lv === 3 || lv === 4) await shot('melody-' + lv);
     if (lv === 1) {
-      // wrong key twice -> the right key glows
+      // wrong key twice -> the help is offered; the right key glows only with the answer (#1561 hint ladder: step 4)
       await p.evaluate(() => { const q = window.__quiz; const kb = q.wrap.querySelector('.mkb'); const k = [...kb.children].findIndex((x, j) => j !== q.ans && x.classList.contains('mw')); kb.children[k].click(); kb.children[k].click(); });
-      ok('melody: two misses -> the right key glows', await p.evaluate(() => { const q = window.__quiz; return q.wrap.querySelector('.mkb').children[q.ans].classList.contains('show'); }));
+      ok('melody: two misses -> the right key does NOT glow yet (#1561 hint ladder: only at step 4)', await p.evaluate(() => { const q = window.__quiz; return !q.wrap.querySelector('.mkb').children[q.ans].classList.contains('show'); }));
+      const g = await p.evaluate(() => { const q = window.__quiz, a = q.ans, kb = q.wrap.querySelector('.mkb'), h = document.querySelector('.helpq')._help; while (h.step < 3) h.tap();
+        const at3 = kb.children[a].classList.contains('show'); h.tap(); return { at3, at4: kb.children[a].classList.contains('show') }; });
+      ok('melody: help step 3 (another note) -> the right key does NOT glow; step 4 -> it glows ' + JSON.stringify(g), !g.at3 && g.at4);
     }
     ok(`melody level ${lv} plays through`, await playThrough('mel', 'mus2-melody', () => { const q = window.__quiz; if (!q || !q.wrap.isConnected || q.ans == null) return; q.wrap.querySelector('.mkb').children[q.ans].click(); }));
     if (lv === 3) await shot('melody-result');

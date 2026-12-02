@@ -8,7 +8,7 @@ never the paid API, never `claude -p` on the PC). Config: `ai_observer_where = "
 - `nightly.cloud_retro`: from `retro_hour` on it looks for the issue `Daily retro <date>` and writes the inspector handoff
   (`inspector_handoff`, outside the repo) and the ORCHESTRATOR.md handoff PR. None 2 h after `retro_hour` -> one note.
 - #525 (the triggers never ran, 27 Nov): no trigger-made observer comment for 3 h -> nothing for the owner when the reason is known
-  (governor week stop, the fallback ran). Else ONE owner to-do item (#895) and, until that list exists, a Telegram notice:
+  (governor week stop, the fallback ran). Else ONE owner to-do item (#895) and, until that list exists, an owner push notice:
   'cloud AI observer silent since HH:MM - log in again (/login) or check claude.ai/code -> Scheduled', at most every 24 h,
   never through `owner_q` (#899). Until one trigger-made comment is seen, the watchdog itself starts the AI observer prompt below every hour as a
   cloud job (`remote.launch`, window `cloud-observer`, no runner lane), and the retro prompt once a day when no
@@ -30,12 +30,10 @@ In a cloud session `gh` has no GraphQL: use the REST API only (`gh api repos/iga
 of igalgerman/oren_study (`git clone https://github.com/igalgerman/oren_study` when the working directory has none) and read
 this file from `main`. If this file is not on main: stop at once.
 
-## Play log (#715)
-The cloud environment has `LOG_READ_KEY` (read-only, set by the owner, see docs/agents/remote.md). Read the log with
-`python3 tools/playlog.py day <date>` or `GET https://oren-game.pages.dev/api/log/summary?days=1` with header
-`x-admin-key: $LOG_READ_KEY`. Never print, log, commit or post the key and never ask for it. If it is not set, write the single
-line `LOG_READ_KEY missing in the cloud environment` and go on without the log. Post aggregates only (counts, ids, times), never
-raw events or kid answers.
+## Play log (#715, #1567)
+Run `python3 tools/runner/logkey_check.py` first. The read-only log key is a network secret of the cloud environment (see docs/agents/remote.md): the proxy adds it, so send no key header. Read the log with
+`python3 tools/playlog.py day <date>` or `curl https://oren-game.pages.dev/api/log/summary?days=1`. Never ask for the key. If the check prints
+`cloud log key missing`, go on without the log. Post aggregates only (counts, ids, times), never raw events or kid answers.
 
 ## AI observer
 You are the AI OBSERVER of the Oren study automatic flow: a read-only auditor. Change NOTHING except the one comment below.

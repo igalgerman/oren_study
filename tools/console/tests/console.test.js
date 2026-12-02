@@ -1,9 +1,10 @@
 // #873 the Hebrew console page (/console): the real page through the worker (fake D1), in a browser.
 // Lists open questions (most gates first, then oldest), answers by tap through the #869 API, a lost race says "כבר נענה", the answer shows under "נענו".
-// Run as `node tests/console.test.js desktop|phone`. Screenshots go to $SHOTDIR (default tests/.tmp/shots) when SHOTS=1.
+// #1379: lives with the console in INFRA (tools/console/tests/). Run: tools/console/tests/run.sh (or `node console.test.js desktop|phone` after it built the worker).
+// Screenshots go to $SHOTDIR (default tools/console/tests/.tmp/shots) when SHOTS=1.
 const L = require('./lib');
 const path = require('path'), http = require('http');
-const { chromium } = require('playwright');
+const { chromium } = L.playwright();
 const { DatabaseSync } = require('node:sqlite');
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
 function fakeD1() {
@@ -15,8 +16,8 @@ function fakeD1() {
   return { db, prepare: st, exec: async sql => { db.exec(sql); } };
 }
 (async () => {
-  const m = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href);
-  const D1 = fakeD1(); const env = { DB: D1, CONSOLE_PUSH_KEY: 'push-k', CONSOLE_READ_KEY: 'read-k', CONSOLE_ANSWER_KEY: 'ans-k' };
+  const m = await L.worker();
+  const D1 = fakeD1(); const env = { DB: D1, CONSOLE_PUSH_KEY: 'push-k', CONSOLE_READ_KEY: 'read-k', CONSOLE_ANSWER_KEY: 'ans-k', VAPID_PUBLIC_KEY: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 7)]).toString('base64url'), VAPID_PRIVATE_KEY: 'x' };
   const srv = http.createServer((q, r) => { const b = []; q.on('data', c => b.push(c)); q.on('end', async () => {
     const x = await m.default.fetch(new Request('http://localhost' + q.url, { method: q.method, headers: q.headers, body: q.method === 'GET' || q.method === 'HEAD' ? undefined : Buffer.concat(b) }), env);
     const hd = {}; x.headers.forEach((v, k) => { hd[k] = v; }); r.writeHead(x.status, hd); r.end(Buffer.from(await x.arrayBuffer())); }); }).listen(0);
@@ -26,6 +27,15 @@ function fakeD1() {
   const set = (key, ms) => D1.db.prepare('UPDATE questions SET asked_at=? WHERE key=?').run(Date.now() - skew - ms, key);
   const H = 36e5;
   const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT); const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+  // #879 stubs: the app badge calls, the notification permission prompt and the push subscription are recorded (no real push service in a test)
+  await ctx.addInitScript(() => {
+    window.__badge = []; navigator.setAppBadge = n => { window.__badge.push(n); return Promise.resolve(); }; navigator.clearAppBadge = () => { window.__badge.push(0); return Promise.resolve(); };
+    window.__perm = 0; window.__reg = null; let perm = 'default', sub = null;
+    Object.defineProperty(Notification, 'permission', { get: () => perm });
+    Notification.requestPermission = async () => { window.__perm++; perm = 'granted'; return 'granted'; };
+    const reg = { pushManager: { getSubscription: async () => sub, subscribe: async o => { window.__appKey = Array.from(o.applicationServerKey); sub = { toJSON: () => ({ endpoint: 'https://push.example.test/e1', keys: { p256dh: 'P1', auth: 'A1' } }) }; return sub; } } };
+    Object.defineProperty(navigator, 'serviceWorker', { value: { register: async u => { window.__reg = u; return reg; }, ready: Promise.resolve(reg), getRegistration: async () => reg } });
+  });
   const skew = Date.now() - await p.evaluate(() => Date.now());
   await push('old', {}); await push('new', {}); await push('gated', { gates: ['873', 'test-owner/test-repo#5'] }); await push('free', { options: [], recommended: null });
   set('old', 5 * H); set('new', 1 * H); set('gated', 2 * H); set('free', 3 * H);
@@ -37,6 +47,18 @@ function fakeD1() {
   await p.fill('#rk', 'wrong'); await p.fill('#ak', 'ans-k'); await p.click('#setup button'); await p.waitForSelector('.err');
   ok('a wrong read key is refused and asked again', /המפתח לא נכון/.test(await p.locator('.err').innerText()) && await p.locator('#rk').isVisible());
   await p.fill('#rk', 'read-k'); await p.fill('#ak', 'ans-k'); await p.click('#setup button'); await p.waitForSelector('.q');
+  // #879 badge + notifications
+  const lastBadge = () => p.evaluate(() => window.__badge[window.__badge.length - 1]);
+  ok('app badge: setAppBadge got the open count (4)', await lastBadge() === 4, String(await lastBadge()));
+  await p.waitForSelector('#pb');
+  ok('notifications: a button, and the permission is NOT asked on load', await p.locator('#pb').isVisible() && await p.evaluate(() => window.__perm === 0 && window.__reg === null));
+  await p.click('#pb'); await p.waitForFunction(() => /פועלות/.test(document.querySelector('#pn').innerText));
+  ok('notifications: one tap asks the permission once, subscribes with the 65-byte public key and stores the subscription', await p.evaluate(() => window.__perm === 1 && window.__reg === '/sw.js' && window.__appKey.length === 65 && window.__appKey[0] === 4) && D1.db.prepare("SELECT endpoint,p256dh,auth FROM push_subs").all().map(r => r.endpoint + r.p256dh + r.auth).join() === 'https://push.example.test/e1P1A1');
+  await snap('push');
+  { const VP = env.VAPID_PRIVATE_KEY; env.VAPID_PRIVATE_KEY = undefined;
+    await Promise.all([p.waitForResponse(r => /vapid-key/.test(r.url())), p.reload()]); await p.waitForSelector('.q'); await p.waitForTimeout(150);
+    ok('notifications: the site has no VAPID secret -> no button at all', (await p.locator('#pb').count()) === 0 && (await p.locator('#pn').innerText()) === '');
+    env.VAPID_PRIVATE_KEY = VP; await Promise.all([p.waitForResponse(r => /vapid-key/.test(r.url())), p.reload()]); await p.waitForSelector('.q'); }
   const keys = async () => p.$$eval('.q', e => e.map(x => x.dataset.k).join());
   ok('open questions: most gates first, then oldest', await keys() === 'gated,old,free,new', await keys());
   ok('the page title carries the open count', (await p.title()) === '(4) מחכה לך' && /4/.test(await p.locator('#h').innerText()), await p.title());
@@ -52,9 +74,9 @@ function fakeD1() {
   ok('no horizontal scroll at ' + L.VIEWPORT.viewport.width + 'px', !overflow);
   ok('touch targets are at least 44px high', (await p.$$eval('.q .bt button.o', e => e.every(x => x.getBoundingClientRect().height >= 43))));
   // a lost race: the question is answered elsewhere while the page still shows it
-  await apiAnswer('new', 'כן', 'telegram');
+  await apiAnswer('new', 'כן', 'phone');
   await p.locator('.q[data-k=new] .bt button.o').first().click(); await p.waitForSelector('.q[data-k=new] .err');
-  ok('a lost race shows "כבר נענה (via, time)"', /^כבר נענה \(telegram, .+\)$/.test(await p.locator('.q[data-k=new] .err').innerText()), await p.locator('.q[data-k=new] .err').innerText());
+  ok('a lost race shows "כבר נענה (via, time)"', /^כבר נענה \(phone, .+\)$/.test(await p.locator('.q[data-k=new] .err').innerText()), await p.locator('.q[data-k=new] .err').innerText());
   // a real tap answers through the API
   await p.locator('.q[data-k=old] .bt button.o').first().click();
   await p.waitForFunction(() => !document.querySelector('.q[data-k=old]'));
@@ -65,13 +87,14 @@ function fakeD1() {
   await p.waitForFunction(() => !document.querySelector('.q[data-k=free]'));
   ok('"תשובה אחרת" sends the typed text', D1.db.prepare("SELECT answer FROM questions WHERE key='free'").get().answer === 'תשובה חופשית');
   ok('the count in the title follows the answers', (await p.title()) === '(1) מחכה לך', await p.title());
+  ok('app badge follows the open count (1)', await lastBadge() === 1, String(await lastBadge()));
   // answered tab
   // the page's clock is shifted by tests/mute.js (starts at 10:00) but the worker stamps answered_at with the real clock: move answers onto the page clock, as set() does for asked_at
   D1.db.prepare('UPDATE questions SET answered_at=answered_at-? WHERE answered_at IS NOT NULL').run(skew);
   await p.reload(); await p.waitForSelector('nav button[data-t=done]');
   await p.click('nav button[data-t=done]'); await p.waitForSelector('.row');
   const t = await p.locator('#app').innerText();
-  ok('נענו: what was asked, the answer, where it came from, how long it waited', /שאלה old/.test(t) && /תשובה: לא/.test(t) && /דרך console/.test(t) && /חיכתה \d+ שע/.test(t) && /נענתה/.test(t) && /דרך telegram/.test(t), t.replace(/\n/g, ' | '));
+  ok('נענו: what was asked, the answer, where it came from, how long it waited', /שאלה old/.test(t) && /תשובה: לא/.test(t) && /דרך console/.test(t) && /חיכתה \d+ שע/.test(t) && /נענתה/.test(t) && /דרך phone/.test(t), t.replace(/\n/g, ' | '));
   ok('נענו: the fake question just answered is listed under נענו', (await p.locator('.row').count()) === 3);
   await snap('answered');
   await p.selectOption('select', '7');
@@ -87,9 +110,18 @@ function fakeD1() {
   await p.click('button.more'); ok('"עוד N" shows the rest', (await p.locator('.q').count()) === 7);
   ok('data time line "נתונים מ-…" is visible', /^נתונים מ-/.test(await p.locator('#st').innerText()));
   ok('no page errors', errs.length === 0, errs.join(';'));
+  // #1617 the error path: a wrong/missing answer key never wipes the read key nor sends the page back to setup
+  await p.evaluate(() => localStorage.setItem('conAns', 'bad-key')); await p.reload(); await p.waitForSelector('.q');
+  await p.locator('.q').first().locator('button[data-a]').first().click(); await p.waitForSelector('.q .err');
+  ok('#1617 a refused answer key: no setup form, the read key is kept, the cards stay', (await p.locator('#setup').count()) === 0 && await p.evaluate(() => localStorage.getItem('conRead') === 'read-k') && (await p.locator('.q').count()) > 0);
+  ok('#1617 after a refused answer key the answer buttons are hidden and the page says where to answer', (await p.locator('.q button[data-a]').count()) === 0 && /כרטיס/.test(await p.locator('.q').first().innerText()));
+  await p.evaluate(() => localStorage.removeItem('conAns')); await p.reload(); await p.waitForSelector('.q');
+  ok('#1617 no answer key saved: cards load with the read key, no answer buttons, a note says to answer on the Claude card', (await p.locator('#setup').count()) === 0 && (await p.locator('.q button[data-a]').count()) === 0 && /כרטיס/.test(await p.locator('.q').first().innerText()));
+  await p.evaluate(() => localStorage.setItem('conAns', 'ans-k')); await p.reload(); await p.waitForSelector('.q');
   // empty state
   D1.db.exec("UPDATE questions SET answer='x',answered_at=1,via='t' WHERE answered_at IS NULL"); await p.reload(); await p.waitForSelector('.none');
+  ok('app badge cleared when nothing is open', await lastBadge() === 0, String(await lastBadge()));
   ok('nothing open: "הכול בסדר", no question, no button', /הכול בסדר/.test(await p.locator('#h').innerText()) && (await p.title()) === 'מחכה לך' && (await p.locator('.q').count()) === 0);
   await b.close(); srv.close();
   L.finish('console-' + L.variant, res);
-})().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT console-' + L.variant + ' 0 1'); process.exitCode = 1; });
+})().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT console-' + L.variant + ' 0 1'); process.exit(1); });   // exit: an open browser or server never holds a crashed run

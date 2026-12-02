@@ -52,3 +52,8 @@ Needs Node and the `playwright` package with Chromium (no npm install inside the
 ## Voice in advance
 
 `node oren2/cf/tools/pregen.js` (after each deploy that changes kid text) plays the built game headless, collects every sentence the game would send to the Google voice (plus worlds, quests, words, sentences and stories), and creates the missing ones on the site through `POST /api/tts/pregen`. Paced to 15 a minute, stops at 700 new sentences a day (KV free tier); run it again the next day to continue. State: `~/.cache/oren-pregen/`.
+
+## No-repeat rule (#1594)
+- A finished or quit mission (path done mark, `daily.q`) is not offered again the same day, on any synced device: sync joins both copies' finished missions.
+- A finite bank item is not shown again until its bank is used up (`LEARN.pickItem`). Wrong items come back on schedule (1, 2, 4, 8 days): that is the only intended repeat, plus the math drill (`math`), which repeats by design as spaced practice.
+- Tests: `norepeat.test.js` (sync join + a sweep over every home activity).

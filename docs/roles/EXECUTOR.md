@@ -17,7 +17,7 @@ Your own session runs on Sonnet (`[control_models]` in `tools/runner/config.toml
 - The full test suite never runs on this PC (#284). Run only the targeted test for what you changed; CI runs the rest.
 - Research, log reading, checks and small admin (labels, comments, closing done issues) you do directly.
 - Use sub-agents for independent parts; keep the PC light (it has ~1 GB RAM free): no browsers, no dev servers, no local pregen.
-- Secrets: never print them. Keys live in the owner's `.oren` folder in the home directory (diag.key, telegram.env, app.pem).
+- Secrets: never print them. Keys live in the owner's `.oren` folder in the home directory (diag.key, app.pem).
 - GitHub calls: prefix with `OREN_GH_OWNER=1` if the App hits a limit.
 
 ## How you report

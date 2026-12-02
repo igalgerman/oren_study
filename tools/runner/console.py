@@ -3,7 +3,7 @@ only after the owner's tap; the watchdog tick here delivers it (shadow switch `c
 the issue number back. A project without an inbox gets its issue created directly (App bot, `needs-triage`, no worker).
 A console message is a message, never an answer: nothing in this file reaches an owner question, an answer record or a gate.
 Projects: projects.toml + config.toml [projects.<name>] (repos, inbox) + `projects` in ~/.oren/console.json; no repo name here.
-CLI (inspector or inbox): python tools/runner/console.py reply <id> "<text>"   -> the reply shows on the card, Telegram rings once."""
+CLI (inspector or inbox): python tools/runner/console.py reply <id> "<text>"   -> the reply shows on the card, ONE owner push (owner_push.py)."""
 import hashlib, json, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -12,7 +12,7 @@ import console_mirror as CM
 import owner_todo as OT
 import runner as R
 import scrub as SC
-import telegram as TG
+import owner_push as OP
 import trust
 
 STATE = R.RUNS / "console_msgs.json"
@@ -171,7 +171,7 @@ def tick(now=None, alarm=None, hc=None, run=None, c=None, cfg=None, reg=None):
 
 # ---------- the reply ----------
 def reply(msg_id, text, c=None):
-    """Write the reply to the card (push key, no gh) and ring Telegram once. -> (exit code, message)."""
+    """Write the reply to the card (push key, no gh) and send ONE owner push. -> (exit code, message)."""
     c = c or CM.conf()
     if not c: return 1, "no ~/.oren/console.json: nothing written"
     try: SC.require()
@@ -181,8 +181,8 @@ def reply(msg_id, text, c=None):
     code, d = CM.http("POST", _u(c, "msg-reply"), c["push_key"], {"id": msg_id, "reply": t})
     if code != 200: return 1, f"not written (HTTP {code}): is console:{msg_id} a sent message?"
     if not d.get("changed"): return 0, "the card already shows this reply"
-    rang = TG.send("תשובה בקונסולה" + (f"\n{c['link']}" if c.get("link") else ""))
-    return 0, "reply on the card" + ("" if rang else " (Telegram did not ring)")
+    rang = OP.send("תשובה בקונסולה" + (f"\n{c['link']}" if c.get("link") else ""))
+    return 0, "reply on the card" + ("" if rang else " (owner push not sent)")
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv

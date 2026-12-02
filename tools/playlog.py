@@ -9,6 +9,7 @@
 #839 the path line (how the path was built, each step with its source) and the via of a mission opened from inside another one.
 #838 then the day's end screens in time order: path finished (pathend), time is up (timeup).
 
+#1567 cloud sessions: the read key is a network secret of the cloud environment (host oren-game.pages.dev, header x-admin-key); the proxy adds it, so no local key is needed there.
 The key: #715 the environment variable LOG_READ_KEY first (cloud sessions: set in the cloud environment, docs/agents/remote.md), then #675 the read token LOG_READ_KEY from the local .env at the repo root (the automated readers' key, also a Cloudflare
 Pages secret; never committed, printed or posted), else the parent key from ~/.oren/diag.key (never printed). The events go to ~/.oren/playlog/<day>.json: private, outside
 the repo (the repo is public, never commit or post raw events). The day is the PC's local day. Paging: /api/log/raw,
@@ -59,7 +60,7 @@ def fetch_all(get, frm, to):
 def http_get(key):
     def get(q):
         req = urllib.request.Request(SITE + "/api/log/raw?" + urllib.parse.urlencode(q),
-                                     headers={"x-admin-key": key, "user-agent": "oren-playlog"})
+                                     headers=({"x-admin-key": key} if key else {}) | {"user-agent": "oren-playlog"})   # #1567 no key: the cloud proxy adds the network-secret header
         with urllib.request.urlopen(req, timeout=60) as r: return json.loads(r.read().decode("utf-8"))
     return get
 
@@ -173,11 +174,13 @@ def main(argv, get=None):
     except ValueError: print("bad day, use YYYY-MM-DD"); return 2
     if get is None:
         key, kf = read_token(), HOME / "diag.key"
-        if not key and not kf.is_file():
-            print(f"LOG_READ_KEY missing in the cloud environment (on the PC: put it in {ENV} or the admin key in {kf})"); return 2
-        get = http_get(key or kf.read_text(encoding="utf-8").strip())
+        if not key and kf.is_file(): key = kf.read_text(encoding="utf-8").strip()
+        get = http_get(key)   # #1567 no local key: send none, the cloud proxy adds the read key (network secret for oren-game.pages.dev)
+    else: key = "x"
     try: ev = fetch_all(get, frm, to)
     except (OSError, ValueError, RuntimeError) as e:   # HTTPError/URLError are OSErrors; the URL and key are not printed
+        if getattr(e, "code", 0) == 401 and not key:
+            print(f"cloud log key missing (no network secret for oren-game.pages.dev; on the PC: put LOG_READ_KEY in {ENV} or the admin key in {kf})"); return 2
         print(f"download failed: {getattr(e, 'code', '') or type(e).__name__}"); return 1
     p, merged, n_old = save(day, ev)
     for line in summary(merged, inc): print(line)

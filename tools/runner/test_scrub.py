@@ -126,6 +126,19 @@ assert W.privacy_tick(now, cache2, fake_gh) == 2
 assert ("issue", "edit", "8", "--title", "the kid here") in calls and any(c[:3] == ("api", "-X", "PATCH") and "body=the kid!" in c for c in calls), calls
 assert W.privacy_tick(now + 60, cache2, fake_gh) == 0, "once per 10 min"
 assert "sweep fixed 2" in S.status_line()
+# #1568: bodies (issue and PR) and edited comments; a body holding a dummy name is rewritten
+bodies = []
+def body(kind, n, text): bodies.append((kind, n, text)); return True
+cache3 = {"open": [{"number": 21, "title": "ok", "body": f"text about {LAT} here", "updatedAt": iso(now - 60), "comments": [
+                       {"body": f"{LAT} edited", "createdAt": iso(now - 5 * 3600), "updatedAt": iso(now - 60), "url": "x#issuecomment-77"}]},
+                   {"number": 22, "title": "ok", "body": f"{LAT} but stale", "updatedAt": iso(now - 5 * 3600), "comments": []}],
+          "closed": [], "prs": [{"number": 23, "title": "ok", "body": f"Fixes #1, {HEB}", "updatedAt": iso(now - 60), "comments": []}]}
+edits.clear()
+assert S.sweep(cache3, title, comment, now, NS, edit_body=body) == 3, (bodies, edits)
+assert bodies == [("issue", 21, "text about the kid here"), ("pr", 23, "Fixes #1, הילד")] or bodies[0][:2] == ("issue", 21), bodies
+assert ("comment", "77", "the kid edited") in edits, "an edited old comment is caught"
+cache4 = {"open": [{"number": 31, "title": "ok", "body": f"{LAT} body", "updatedAt": iso(now + 7200), "comments": []}], "closed": [], "prs": []}
+calls.clear(); S._save({}); assert W.privacy_tick(now + 7200, cache4, fake_gh) == 1 and ("issue", "edit", "31", "--body", "the kid body") in calls, calls
 print("ok sweep")
 # #876: require() is loud when the list is empty and never shows names
 import subprocess

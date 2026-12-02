@@ -32,7 +32,7 @@ Every minute it checks, deterministically:
   7. #304: a network error (sync, or a tick that raised a network/timeout error) is retried next tick and only logged + told to the
      orchestrator on the NET_ALARM-th in a row; nightly.prune_if_due removes .runs/<n> of issues closed > 24 h once a day
   4. the orchestrator window is gone                                           -> writes it in the log (the owner sees it in /status)
-  4a. #890 control_health.py: orchestrator/inbox/inspector/executor error screen, approval prompt or frozen session -> Telegram + inspector note (backoff), read-only
+  4a. #890 control_health.py: orchestrator/inbox/inspector/executor error screen, approval prompt or frozen session -> owner push + inspector note (backoff), read-only
   4b. orchestrator / inbox / inspector terminal finished (#140)                -> removed by address and started again (recover.py commands)
   4c. #492 a finished run-/run-pass-/issue-/review-/resolve-/question- terminal 5+ min old -> removed by address (sweep_tick, no gh needed; first-seen times in .runs/sweep_seen.json survive a reload)
 It never answers questions or presses keys in other windows; it only tells the orchestrator and starts the runner.
@@ -46,6 +46,7 @@ SRC_HASH = hashlib.md5(Path(__file__).read_bytes()).hexdigest()   # #127: the co
 sys.path.insert(0, str(HERE))
 import ghauth     # #363: GitHub App token for the bots
 import runner as R   # config, gh(), select(), hc paths
+import merge_ok as MO  # #542
 import owner_q as OQ # #193: the pinned 'Questions for the owner' issue
 import backoff as BO # #842: exponential backoff + one alert for a job that keeps failing
 import freeze   # #1268: the frozen flag gates tick steps and alarms
@@ -83,7 +84,7 @@ def tell(text):
 
 def alarm(rule, subject, text, info=False, every=None):
     """#844: the ONE way every watchdog alarm leaves (same rule+subject once per alert_repeat_minutes with a count; orchestrator
-    live -> tell, else Hebrew Telegram + inspector, see alerts.py)."""
+    live -> tell, else Hebrew owner push + inspector, see alerts.py)."""
     import alerts
     out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: _send_orch(t), every=every)   # #1216: alarms never wait in the notes batch (alerts.py dedupes them and needs the send result for its inspector fallback)
     log(f"alarm {rule} {subject}: {out}: " + text[:160])
@@ -193,9 +194,25 @@ def last_pass_start():
     try: return json.loads((R.RUNS / "pass_start.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): return None
 
-def note_pass_start(key, now):
+def note_pass_start(key, now, rc=None, tail=None):
+    """#1504: rc / tail (exit code and last lines of the `hc run` that started the pass) are added once the start returned."""
     R.RUNS.mkdir(parents=True, exist_ok=True)
-    (R.RUNS / "pass_start.json").write_text(json.dumps({"ts": now, "key": list(key)}), encoding="utf-8")
+    d = {"ts": now, "key": list(key)}
+    if rc is not None: d.update(rc=rc, tail=tail or "")
+    (R.RUNS / "pass_start.json").write_text(json.dumps(d), encoding="utf-8")
+
+def tail_lines(out, n=3, width=300):
+    """Pure (#1504): the last n non-empty lines of a command's output on one line, cut to `width` chars."""
+    return " | ".join([l.strip() for l in (out or "").splitlines() if l.strip()][-n:])[-width:]
+
+def pass_reason(last):
+    """Pure (#1504): why the run-pass counts as failed = what the last start of it returned. Never empty."""
+    if not last: return "no earlier pass start is recorded"
+    ready = ", ".join("#%s" % n for n in last.get("key") or []) or "none"
+    rc, tail = last.get("rc"), last.get("tail") or ""
+    if rc is None: return f"the last pass start for ready issues {ready} has no recorded result"
+    if rc != 0: return f"the last pass start for ready issues {ready} exited rc {rc}: {tail or 'no output'}"
+    return f"the last pass start for ready issues {ready} returned rc 0 but started nothing" + (f" (output: {tail})" if tail else "")
 
 def check_lanes(ts):
     import freeze
@@ -213,12 +230,17 @@ def check_lanes(ts):
     last = last_pass_start()
     again = bool(last and list(last.get("key") or []) == list(key))   # #842: same ready issues as the last start = that pass started nothing
     if again and not BO.due("run-pass", now): return
-    (BO.failed if pass_failed(again, R.night_zero_held(_gov_file(), now) or R.pace_brake_held(_gov_file(), now)) else BO.ok)("run-pass", now, tell)   # a new ready issue resets the wait; #1491: a pass held at 0 lanes is no failure
+    if pass_failed(again, R.night_zero_held(_gov_file(), now) or R.pace_brake_held(_gov_file(), now)):   # a new ready issue resets the wait; #1491: a pass held at 0 lanes is no failure
+        BO.failed("run-pass", now, tell, reason=pass_reason(last))                                      # #1504: the alarm names why
+    else: BO.ok("run-pass", now, tell)
     note_pass_start(key, now)
     orch = R.hc_json("get", "orchestrator", "--json").get("address", "")
     name = f"run-pass-{int(time.time()) % 100000}"
     rc, out = R.run(R.pass_cmd(name, orch), timeout=60)   # #279: notify off; the pass tells the orchestrator only when it started/blocked something
-    log(f"free lane + ready issue -> started {name} (rc {rc})")
+    tail = tail_lines(out)
+    note_pass_start(key, now, rc, tail)                   # #1504: the result is kept for the alarm of the next failed pass
+    log(f"free lane + ready issue -> started {name} (rc {rc})" + (f": {tail}" if rc else ""))
+    if rc: R.log_line(f"{R.now()} run-pass start {name} FAILED rc {rc}: {tail or 'no output'}")   # #1504: runner.log had no error line
 
 def pick_intake(issues, ts):
     """Pure: the OLDEST open needs-triage / needs-info issue, unless an intake-* window is live (never two). issues: labels as names."""
@@ -410,10 +432,10 @@ def check_control(ts, now=None, sleep=None, reread=None, recheck=False):
         if rc == 0 and name != "orchestrator": alarm("RESTARTED", name, f"WATCHDOG: {name} {word}; restarted it", info=True)
 
 def _tg(text):
-    import telegram; return telegram.send(text)
+    import owner_push; return owner_push.send(text)
 
 def control_tick(ts):
-    """#890: heartbeat on the live control sessions (orchestrator/inbox/inspector/executor): error, approval, frozen -> Telegram + a note. Read-only."""
+    """#890: heartbeat on the live control sessions (orchestrator/inbox/inspector/executor): error, approval, frozen -> owner push + a note. Read-only."""
     import control_health as CH
     def get(addr): return R.hc_json("get", addr, "--json") or {}
     def note(role, text): R.hc("send", role, text, timeout=30)
@@ -440,7 +462,7 @@ def handoff_tick(ts):
     def tell_role(to, text): R.hc("send", to, text, timeout=30)
     def send_enter(addr, text): R.hc("send", addr, text, timeout=30); R.hc("keys", addr, "enter", timeout=30)      # #1383: HANDOFF NOW to a busy role (by address)
     def logboth(m): log(m); handoff._log(R.RUNS, m)
-    def red(role, text):          # #1213: a control session stays over the limit / unreadable: alarm + a Hebrew Telegram to the owner (hourly at most, handoff.py); the send result is logged, a failed send alarms loudly
+    def red(role, text):          # #1213: a control session stays over the limit / unreadable: alarm + a Hebrew owner push (hourly at most, handoff.py); the send result is logged, a failed send alarms loudly
         handoff.over_alarm(role, text, _tg, alarm, logboth)
     handoff.tick(dict(alarm=red, roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
         cwd=lambda role: recover.control_argv(role, mc, "", model_dir=None)[0], known=UE.known_prompts(), classify=UE.classify,
@@ -508,7 +530,7 @@ def issues_stuck_tick():
     stuck.tick(tell=tell, log=log)
 def privacy_tick(now=None, cache=None, gh=None):
     """#783, every 10 min: no names file -> ONE warning a day; else issues/PRs touched in the last 30 min (ghcache read, no extra calls)
-    whose title or new comment holds the kid's name are rewritten through the scrub (cloud sessions write with their own gh)."""
+    whose title, body or new/edited comment holds the kid's name are rewritten through the scrub (cloud sessions write with their own gh)."""
     import scrub, ghcache
     now = now or time.time()
     try: scrub.require()
@@ -517,9 +539,10 @@ def privacy_tick(now=None, cache=None, gh=None):
     gh = gh or R.gh
     def title(kind, n, text): return gh(kind, "edit", str(n), "--title", text)[0] == 0
     def comment(cid, text): return gh("api", "-X", "PATCH", f"repos/{R.REPO}/issues/comments/{cid}", "-f", f"body={text}")[0] == 0
-    n = scrub.sweep(cache if cache is not None else ghcache.load(), title, comment, now)
+    def body(kind, n, text): return gh(kind, "edit", str(n), "--body", text)[0] == 0      # #1568
+    n = scrub.sweep(cache if cache is not None else ghcache.load(), title, comment, now, edit_body=body)
     scrub.add_fixes(n)
-    if n: log(f"privacy sweep: fixed {n} title/comment(s)")
+    if n: log(f"privacy sweep: fixed {n} title/body/comment(s)")
     return n
 
 def due_tick():
@@ -1080,6 +1103,17 @@ def waiting_reviews(prs, now):
         if t >= ORCH_WAIT_MIN: out.append(p["number"])
     return sorted(out)
 
+def merge_ok_open(prs, questions):
+    """Pure (#542, 1 Dec): -> {PR numbers} that have an OPEN merge-OK question for exactly their current head (headRefOid).
+    Reviewed and tested, only the owner's answer moves it: not 'waiting for review', no #225 nudge (owner-merge label or not)."""
+    heads = {p["number"]: p.get("headRefOid") for p in prs}
+    out = set()
+    for q in questions or []:
+        for txt in (q.get("text"), q.get("en")):
+            for m in MO.MARK_RE.finditer(txt or ""):
+                if heads.get(int(m[1])) == m[2]: out.add(int(m[1]))
+    return out
+
 def held_prs(prs, parked, passed):
     """Pure (#1165): -> {PR numbers} held on a gate: the PR or its issue is labelled blocked, and the issue's current run has a review PASS.
     Reviewed and tested, only the owner can move it: not 'waiting for review', no #225 nudge. The dashboard lists it as Blocked."""
@@ -1125,7 +1159,7 @@ def orch_idle_tick(now=None, ts=None):
     d = R.hc_json("get", "orchestrator", "--json") or {}
     stt = d.get("status") or {}
     state = stt.get("state") if isinstance(stt, dict) else stt
-    rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,title,labels,isDraft,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,body")
+    rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,title,labels,isDraft,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body")
     if rc: return
     prs = json.loads(out)
     # #904: no 12 h 'PR waits for your merge' note any more: the merge-ok card item + the daily to-do reminder replace it
@@ -1137,7 +1171,9 @@ def orch_idle_tick(now=None, ts=None):
     nums = {n for n in map(_gap_issue, prs) if n is not None}
     try: held = held_prs(prs, parked, review_passed(nums, ever=True))   # #1165: auto-resume starts a new run: an earlier PASS still counts
     except Exception: held = set()
-    waiting = [n for n in waiting_reviews(prs, now) if n not in owned and n not in held]
+    try: carded = merge_ok_open(prs, OQ.open_list())                    # #542: an open merge-OK question = waits for the owner, not for a review
+    except Exception: carded = set()
+    waiting = [n for n in waiting_reviews(prs, now) if n not in owned and n not in held and n not in carded]
     act = orch_decision(state, waiting, _orch, now)
     if act == "reset":
         _orch.update(nudged=0.0, first=0.0); return
@@ -1308,25 +1344,26 @@ def frozen_sample_tick():
 _pace = {"last": 0.0}
 def pace_tick():
     """#1337: every minute the daily pace state (.runs/pace.json: behind / ahead / far ahead, the alert clock) from usage.json + usage_hist.jsonl; the runner's
-    governor_pass applies it. Owner push (Telegram) when the week is on course to pass its limit. Never freezes anything. Off: usage_pace_daily = 0."""
+    governor_pass applies it. Owner push when the week is on course to pass its limit. Never freezes anything. Off: usage_pace_daily = 0."""
     if time.time() - _pace["last"] < 60: return
     _pace["last"] = time.time()
-    import pace, usage_monitor, telegram; importlib.reload(pace)
+    import pace, usage_monitor, owner_push; importlib.reload(pace)
     try: usage = json.loads((R.RUNS / "usage.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): usage = None
     wk, reset = pace.week_of(usage)
     now = time.time()
     import usage_split
-    pace.tick(now, wk, reset, usage_monitor.jsonl("usage_hist.jsonl", now - 86400), R.CFG, telegram.send, runs=R.RUNS, log=log,
+    pace.tick(now, wk, reset, usage_monitor.jsonl("usage_hist.jsonl", now - 86400), R.CFG, owner_push.send, runs=R.RUNS, log=log,
               split=usage_split.sentence(usage_split.load(R.RUNS)))      # #1306
 
 _usage = {"last": 0.0}
 def usage_tick():
-    """#708: every 30 min the per-entity usage table (.runs/usage_by_entity.json) + ENTITY alarms (watchdog tell + Telegram, once per entity per 3 h)."""
+    """#708: every 30 min the per-entity usage table (.runs/usage_by_entity.json) + ENTITY alarms (watchdog tell + owner push, once per entity per 3 h)."""
     if time.time() - _usage["last"] < 1800: return
     _usage["last"] = time.time()
     import usage_entities; importlib.reload(usage_entities); usage_entities.tick(tell, log, alarm=alarm, terminals=windows())
     import usage_monitor; importlib.reload(usage_monitor); usage_monitor.tick(tell, log, alarm=alarm)      # #1227: hook records, daily page, red alarm
+    import skill_usage; importlib.reload(skill_usage); skill_usage.tick(alarm=alarm, log=log)      # #1597: a worker/reviewer ended without a required skill
     import usage_report; importlib.reload(usage_report); usage_report.tick(tell, enabled=bool(R.CFG.get("usage_report", True)))   # #1333: one daily line, report only (also while frozen)
 
 def live_idle_data():
@@ -1343,7 +1380,7 @@ def live_idle_data():
 
 _ualarm = {"last": 0.0}
 def usage_alarm_tick():
-    """#710: every 5 min the usage alarms (UNDERUSE, IDLE, BEHIND, OVERUSE, STALE, PLAN CHANGED): watchdog tell + Telegram, once per rule per 3 h."""
+    """#710: every 5 min the usage alarms (UNDERUSE, IDLE, BEHIND, OVERUSE, STALE, PLAN CHANGED): watchdog tell + owner push, once per rule per 3 h."""
     if time.time() - _ualarm["last"] < 300: return
     _ualarm["last"] = time.time()
     import usage_alarms; importlib.reload(usage_alarms); usage_alarms.tick(tell, log, alarm=alarm, live=live_idle_data())
@@ -1354,17 +1391,17 @@ def budget_watch_tick():
     unbuilt fix when a stall repeats after fixes 1-6, and the weekly health line (silent push, once per 7 days)."""
     if time.time() - _bwatch["last"] < 300: return
     _bwatch["last"] = time.time()
-    import ghcache, budget_watch as BW, telegram; importlib.reload(BW)
+    import ghcache, budget_watch as BW, owner_push; importlib.reload(BW)
     c = ghcache.load() or {}
     def file_issue(title, body):
         rc, out = R.run([sys.executable, str(Path(R.__file__).resolve().parents[1] / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body,
                          "--label", "P1", "--label", "ready-for-agent"], timeout=120)
         log(f"gh budget issue filed rc={rc}: {out[-200:]}")
     now = time.time()
-    BW.tick(now, telegram.send, file_issue, [i.get("number") for i in c.get("closed") or []], log)
+    BW.tick(now, owner_push.send, file_issue, [i.get("number") for i in c.get("closed") or []], log)
     st = BW._load(R.RUNS)
     if now - st.get("week_at", 0) >= 7 * 86400:
-        if st.get("week_at"): telegram.send(BW.week_line(st, BW._rate_lines(R.RUNS), now), silent=True)
+        if st.get("week_at"): owner_push.send(BW.week_line(st, BW._rate_lines(R.RUNS), now), silent=True)
         st = BW._load(R.RUNS); st["week_at"] = now
         try: (R.RUNS / BW.STATE).write_text(json.dumps(st), encoding="utf-8")
         except OSError: pass
@@ -1389,16 +1426,16 @@ def progress_signals(cache, busy, lanes):
     return s
 
 def progress_alarm_tick():
-    """#891: every 5 min, from the gh cache: no merge/PR/commit/close/RESULT for progress_alarm_min while work is ready -> Telegram (Hebrew) + inspector + orchestrator."""
+    """#891: every 5 min, from the gh cache: no merge/PR/commit/close/RESULT for progress_alarm_min while work is ready -> owner push (Hebrew) + inspector + orchestrator."""
     if time.time() - _palarm["last"] < 300: return
     _palarm["last"] = time.time()
-    import ghcache, progress_alarm as PA, stats, telegram; importlib.reload(PA)
+    import ghcache, progress_alarm as PA, stats, owner_push; importlib.reload(PA)
     c = ghcache.load()
     if not c: return
     issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
     ready, busy = len(R.select(issues, 99, max_core=99)), sum("in-progress" in i["labels"] and "manual" not in i["labels"] for i in issues)
     PA.tick(time.time(), c, stats.read_events(R.RUNS / "stats.jsonl"), ready, busy, lambda: progress_signals(c, busy, R.total_lanes()),
-            telegram.send, lambda m: [R.hc("send", w, m, timeout=30) for w in ("inspector", "orchestrator")], log, frozen=freeze.is_frozen(R.RUNS))   # #1278
+            owner_push.send, lambda m: [R.hc("send", w, m, timeout=30) for w in ("inspector", "orchestrator")], log, frozen=freeze.is_frozen(R.RUNS))   # #1278
 
 _imod = {"last": 0.0}
 def inspector_mod_tick():
