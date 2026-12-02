@@ -2,12 +2,18 @@
 Marker (any one): a line `OWNER-ACTION: <plain words>` in the PR body or the linked issue body/comments (optional line `OWNER-SCRIPT: <path>`),
 or the label `owner-action` (title = the issue title). No marker = no card. The key is per issue (`oa-<issue>`), so a second merge event,
 a re-scan or a duplicate PR for the same step never makes a second card or a second notice (#1664).
-CLI: python tools/runner/owner_action.py scan [--days N]   (N=2 back-checks the last two days)"""
-import json, re, sys, time
+Only TRUSTED authors count (trust.py, #800, like view.py): the repo is public, so a marker in a stranger's comment, issue body or PR body is ignored.
+Budget (#1103): tick() runs at most once per EVERY seconds; a PR is read again only when its issue's updated_at (or the PR's) changed (state file `owner_action.json`).
+CLI: python tools/runner/owner_action.py scan [--days N]   (N=2 back-checks the last two days; no notice is sent from the CLI, only the cards are made)"""
+import json, os, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
-import owner_todo as OT, console_mirror as CM
+import owner_todo as OT, console_mirror as CM, trust
+RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
+STATE = RUNS / "owner_action.json"   # {"last": ts, "seen": {"<repo>#<pr>": "<issue updated_at>|<pr updated_at>"}}
+EVERY = 300                          # s between two scans (the watchdog ticks every 60 s)
+KEEP_SEEN = 500
 
 MARK = re.compile(r"^\s*OWNER-ACTION:\s*(.+?)\s*$", re.M)
 SCRIPT = re.compile(r"^\s*OWNER-SCRIPT:\s*(\S+)\s*$", re.M)
@@ -29,8 +35,9 @@ def card(project, repo, issue, words, script=None):
     steps = [words] + ([f"להריץ את הסקריפט: {script}"] if script else [])
     return OT.build(project, repo, issue, words, steps, kind="step", slug=f"oa-{issue}")
 
-def scan(c, repo, project, ctx_gh, since_days=1, send=None, now=None):
-    """Merged PRs of the last since_days -> cards. -> {'added': n, 'exists': n, 'none': n}. One notice per NEW card."""
+def scan(c, repo, project, ctx_gh, since_days=1, send=None, now=None, seen=None):
+    """Merged PRs of the last since_days -> cards. -> {'added': n, 'exists': n, 'none': n}. One notice per NEW card.
+    seen = {key: stamp} (mutated): a PR whose issue and PR updated_at did not change since the last scan is skipped without comment calls."""
     now = time.time() if now is None else now
     day = time.strftime("%Y-%m-%d", time.gmtime(now - since_days * 86400))
     rc, d = ctx_gh(f"search/issues?q=repo:{repo}+is:pr+is:merged+merged:>={day}&per_page=100")
@@ -38,32 +45,57 @@ def scan(c, repo, project, ctx_gh, since_days=1, send=None, now=None):
     if rc or not isinstance(d, dict): return n
     for pr in d.get("items", []):
         issues = {int(x) for x in REF.findall(pr.get("body") or "")}
-        texts, labels, title, issue = [pr.get("body") or ""], [l.get("name") for l in pr.get("labels") or []], pr.get("title") or "", None
-        for i in sorted(issues)[:1]:
+        texts = [pr.get("body") or ""] if trust.ok(pr) else []   # only a trusted author's PR body counts
+        labels, title, issue, stamp = [l.get("name") for l in pr.get("labels") or []], pr.get("title") or "", None, str(pr.get("updated_at") or "")
+        i, skip = next(iter(sorted(issues)), None), False
+        if i is not None:
             rc2, iss = ctx_gh(f"repos/{repo}/issues/{i}")
             if not rc2 and isinstance(iss, dict):
-                issue = i; texts.append(iss.get("body") or ""); labels += [l.get("name") for l in iss.get("labels") or []]; title = iss.get("title") or title
-                rc3, cm = ctx_gh(f"repos/{repo}/issues/{i}/comments?per_page=100")
-                if not rc3 and isinstance(cm, list): texts += [x.get("body") or "" for x in cm]
+                issue = i; stamp = f"{iss.get('updated_at') or ''}|{stamp}"
+                if trust.ok(iss): texts.append(iss.get("body") or "")
+                labels += [l.get("name") for l in iss.get("labels") or []]; title = iss.get("title") or title
+                skip = seen is not None and bool(iss.get("updated_at")) and seen.get(f"{repo}#{pr.get('number')}") == stamp
+                if not skip:
+                    rc3, cm = ctx_gh(f"repos/{repo}/issues/{i}/comments?per_page=100")
+                    if not rc3 and isinstance(cm, list): texts += [x.get("body") or "" for x in trust.only(cm)]
+        if skip: n["exists"] += 1; continue   # issue and PR unchanged since the last scan: nothing to read again
+        if issue is None and seen is not None and stamp and seen.get(f"{repo}#{pr.get('number')}") == stamp: n["exists"] += 1; continue   # no linked issue: the PR's own updated_at decides
         mk = marker(texts, labels, title)
-        if not mk: n["none"] += 1; continue
+        if not mk:
+            n["none"] += 1
+            if seen is not None and stamp: seen[f"{repo}#{pr.get('number')}"] = stamp
+            continue
         it = card(project, repo, issue or pr.get("number"), *mk)
         r = OT.add(c, it, OT.Ctx(gh=ctx_gh))
+        if r == "failed": continue   # not remembered: tried again at the next scan
+        if seen is not None and stamp: seen[f"{repo}#{pr.get('number')}"] = stamp
         if r == "added":
             n["added"] += 1
             if send: send("➕ צעד שמחכה לך אחרי מיזוג: " + it["title_he"])
         else: n["exists"] += 1
     return n
 
+def _state():
+    try: return json.loads(STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+
 def tick(c=None, send=None, now=None):
     """Watchdog hook. -> True when something failed. Never raises."""
     try:
         c = c or CM.conf()
         if not c: return False
+        now = time.time() if now is None else now
+        st = _state()
+        if now - float(st.get("last") or 0) < EVERY: return False   # #1103: at most one scan per EVERY s
+        seen = st.get("seen") if isinstance(st.get("seen"), dict) else {}
+        st["last"] = now
         if send is None:
             import owner_push; send = owner_push.send
         for project, repos in OT.projects().items():
-            for repo in repos[:1]: scan(c, repo, project, OT._gh, send=send, now=now)
+            for repo in repos[:1]: scan(c, repo, project, OT._gh, send=send, now=now, seen=seen)
+        st["seen"] = dict(list(seen.items())[-KEEP_SEEN:])
+        try: RUNS.mkdir(parents=True, exist_ok=True); STATE.write_text(json.dumps(st), encoding="utf-8")
+        except OSError: pass
         return False
     except Exception as e:
         CM.log(f"owner_action failed: {type(e).__name__}: {e}"); return True
