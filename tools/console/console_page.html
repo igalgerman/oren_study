@@ -56,7 +56,7 @@ const sorted=/*SORT*/;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}},del(k){try{localStorage.removeItem(k);}catch(e){}}};
-let pushDone=false,pushKey=null,tab='open',rows=[],notices=[],at=0,showAll=false,issueFilter='',busy=false,loadErr='';
+let pushDone=false,pushKey=null,tab='open',rows=[],notices=[],at=0,showAll=false,issueFilter='',projFilter='',drafts={},busy=false,loadErr='';
 const FIRST=5,NOANS='את התשובה אפשר לתת בכרטיס של Claude';
 function ago(ms){const m=Math.max(0,Math.round(ms/6e4));return m<1?'פחות מדקה':m<60?m+' דק׳':m<1440?Math.round(m/60)+' שע׳':Math.round(m/1440)+' ימים';}
 const hm=t=>new Date(t).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
@@ -84,7 +84,7 @@ function openCard(q){
  const rec=q.recommended,opts=(q.options||[]).slice().sort((a,b)=>(a===rec?-1:0)-(b===rec?-1:0));
  const gates=(q.gates||[]).map(g=>String(g).includes('#')?g:'#'+g);
  const gate=gates.length>0,hasAns=!!LS.get('conAns');
- const el=document.createElement('section');el.className='q';el.dataset.k=q.key;
+ const el=document.createElement('section');el.className='q';el.dataset.k=q.key;el.dataset.d=(q.repo||'')+'|'+q.key;
  el.innerHTML=(gate?'<span class="gate">שער מיזוג</span>':'')+'<p class="tx">'+esc(short(q.text_he))+'</p>'+
   (hasAns?'<div class="bt">'+opts.map(o=>'<button class="o'+(o===rec?' main':'')+'" data-a="'+esc(o)+'">'+(o===rec?'⭐ מומלץ: ':'')+esc(o)+'</button>').join('')+'<button class="o" data-other="1">תשובה אחרת</button></div>'+
   '<div class="free" hidden><textarea rows="2" maxlength="2000" aria-label="תשובה אחרת"></textarea><button class="o send main" data-free="1">שליחה</button></div>':'<p class="err">'+NOANS+'</p>')+
@@ -96,12 +96,16 @@ function openCard(q){
  el.querySelector('[data-free]').onclick=()=>{const v=free.querySelector('textarea').value.trim();if(v)answer(q,v,el);};}
  return el;
 }
+/* #1238 a half-typed free answer survives every redraw (auto-refresh, tab change): text, open box, focus and cursor are kept per question */
+function saveDrafts(){document.querySelectorAll('.q').forEach(el=>{const t=el.querySelector('textarea');if(!t)return;const k=el.dataset.d;
+ if(t.value||!el.querySelector('.free').hidden)drafts[k]={v:t.value,s:t.selectionStart,e:t.selectionEnd,f:document.activeElement===t};else delete drafts[k];});}
+function restoreDraft(el,k){const d=drafts[k],t=el.querySelector('textarea');if(!d||!t)return;el.querySelector('.free').hidden=false;t.value=d.v;if(d.f){t.focus();try{t.setSelectionRange(d.s,d.e);}catch(e){}}}
 async function answer(q,a,el){
  if(busy)return;busy=true;el.classList.add('wait');
  const r=await api('answer',LS.get('conAns'),{method:'POST',body:JSON.stringify({repo:q.repo,key:q.key,answer:a,via:'console'})}).catch(()=>null);
  busy=false;
  let m=el.querySelector('.err');if(!m){m=document.createElement('p');m.className='err';el.appendChild(m);}
- if(r&&r.s===200){await load();return;}
+ if(r&&r.s===200){delete drafts[(q.repo||'')+'|'+q.key];await load();return;}
  el.classList.remove('wait');
  if(r&&r.s===409){m.textContent='כבר נענה ('+(r.j.via||'')+', '+(r.j.answered_at?hm(r.j.answered_at):'')+')';setTimeout(load,2500);}
  else if(r&&r.s===403){LS.del('conAns');draw();}
@@ -109,9 +113,11 @@ async function answer(q,a,el){
 }
 function drawOpen(app,v){
  if(!v.count){app.innerHTML='<p class="none">אין מה לעשות ✓</p>';return;}
- const list=showAll?v.open:v.open.slice(0,FIRST);
- list.forEach(q=>app.appendChild(openCard(q)));
- if(v.open.length>FIRST&&!showAll){const b=document.createElement('button');b.className='more';b.textContent='עוד '+(v.open.length-FIRST);b.onclick=()=>{showAll=true;draw();};app.appendChild(b);}
+ if(v.projects.length>1){const s=document.createElement('select');s.id='pf';s.setAttribute('aria-label','סינון לפי פרויקט');s.innerHTML='<option value="">כל הפרויקטים</option>'+v.projects.map(p=>'<option value="'+esc(p)+'"'+(p===projFilter?' selected':'')+'>'+esc(p)+'</option>').join('');s.onchange=()=>{projFilter=s.value;showAll=false;draw();};app.appendChild(s);}
+ const all=projFilter?v.open.filter(q=>(q.project||q.repo||'')===projFilter):v.open;
+ const list=showAll?all:all.slice(0,FIRST);
+ list.forEach(q=>{const el=openCard(q);app.appendChild(el);restoreDraft(el,el.dataset.d);});
+ if(all.length>FIRST&&!showAll){const b=document.createElement('button');b.className='more';b.textContent='עוד '+(all.length-FIRST);b.onclick=()=>{showAll=true;draw();};app.appendChild(b);}
 }
 function drawDone(app){
  const done=rows.filter(q=>q.answered_at!=null&&q.via!=='closed-local').sort((a,b)=>b.answered_at-a.answered_at);
@@ -132,7 +138,7 @@ function draw(){
  $('#h').textContent=v.count?v.count===1?'דבר אחד מחכה לך':v.count+' דברים מחכים לך':'הכול בסדר';
  document.title=v.count?'('+v.count+') מחכה לך':'מחכה לך';
  badge(v.count);
- const app=$('#app');app.innerHTML='';
+ saveDrafts();const app=$('#app');app.innerHTML='';
  const nav=document.createElement('nav');nav.setAttribute('role','tablist');
  [['open','מחכה לך'],['done','נענו'],['notes','עדכונים']].forEach(([k,t])=>{const b=document.createElement('button');b.textContent=t;b.dataset.t=k;b.setAttribute('role','tab');b.setAttribute('aria-selected',tab===k?'true':'false');b.onclick=()=>{tab=k;draw();};nav.appendChild(b);});
  app.appendChild(nav);
