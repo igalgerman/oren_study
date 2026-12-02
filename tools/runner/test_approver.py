@@ -52,7 +52,8 @@ for bad in ("+permissions:\n+  contents: write", "+permissions:\n+  pull-request
             " e: ${{ secrets.X }}\n+        env: ${{ secrets.Y }}", "+  run: gh pr merge 2", "+  pull_request_target:", "+  t: ${{ github.token }} GITHUB_TOKEN",
             "+permissions:\n+  contents: read\n+  id-token: write", "+  automerge: 1",
             "+  run: gh api -X PUT repos/$R/pulls/$N/merge", " e: ${{ secrets.X }}\n+  run: gh api -X PUT repos/$R/pulls/$N/merge -H ${{ secrets.X }}",
-            "+  run: git merge lane/x && git push origin main", "-permissions:\n-  contents: read", "-  contents: read", "+  t: ${{ github.token }}"):
+            "+  run: git merge lane/x && git push origin main", "-permissions:\n-  contents: read", "-  contents: read", "+  t: ${{ github.token }}",
+            "+  run: gh api -X PUT repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/merge"):
     assert "workflow" in A.needs_owner(F(wf), patches={wf: bad}), bad
 # the approval: from the runner's own approver run (its one-time code), bound to the exact head; any new commit voids it
 ap = lambda pr, h, v="APPROVE", k=K, **kw: {"body": f"זה מתקן משהו קטן.\nאין שינוי במשחק.\napprover PR #{pr} head {h} {v} {k}", "author": {"login": "x"}, **kw}

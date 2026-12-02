@@ -21,7 +21,7 @@ APPROVAL_PATHS = ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/ru
                   "tools/split/guards.py", "CLAUDE.md", "FLOW.md", ".claude/hooks/")
 KEEP_WORDS = ("secret", "token", "credential", "login", "password", "api_credit", "credit_", "budget", "paid", "billing",
               "playlog", "playdata", "scrub", "privacy", "kid_name", "kidname")
-WORKFLOW_SENSITIVE = re.compile(r"secrets\.|permissions\s*:|pull_request_target|id-token|GITHUB_TOKEN|github\.token|gh\s+pr\s+merge|pulls/\S*/merge\b|/merges\b|git\s+merge\b|git\s+push\b[^\n]*\b(main|master)\b|auto_merge|automerge|branch.protection|:\s*write\b|write-all", re.I)   # #1722: bare `merge` and added read-only permissions lines no longer count; REST merge, git merge and a push to main stay sensitive
+WORKFLOW_SENSITIVE = re.compile(r"secrets\.|permissions\s*:|pull_request_target|id-token|GITHUB_TOKEN|github\.token|gh\s+pr\s+merge|pulls/[^\n]*?/merge\b|/merges\b|git\s+merge\b|git\s+push\b[^\n]*\b(main|master)\b|auto_merge|automerge|branch.protection|:\s*write\b|write-all", re.I)   # #1722: bare `merge` and added read-only permissions lines no longer count; REST merge, git merge and a push to main stay sensitive
 RE_SECRET = re.compile(r"secrets\.\w+", re.I)
 RE_PERM_OK = re.compile(r"^\s*(permissions\s*:\s*(\{\s*\}|read-all)?|(contents|actions)\s*:\s*read)\s*(#.*)?$", re.I)   # the header or a read-only line
 RE_APPROVE = re.compile(r"approver PR #(\d+) head ([0-9a-f]{40}) (APPROVE|REJECT) ([0-9a-f]{16})\b")
