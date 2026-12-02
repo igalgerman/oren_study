@@ -58,18 +58,18 @@ assert count(n) == 0
 ch = r.open_pr_resumes([{"number": n}], lambda k: info, gate=lambda *a: "open")  # the owner tapped: it goes on
 assert ch and not r._resume_file(n, "merge_ok_hold").exists()
 
-# --- acceptance 4: closed issue / merged PR: no run in a pass
-chosen = [{"number": 1577}, {"number": 1576}, {"number": 1586}, {"number": 1392}, {"number": 1600}, {"number": 1601}]
-state = {1577: "CLOSED", 1576: "OPEN", 1586: "CLOSED", 1392: "OPEN", 1600: "OPEN", 1601: ""}
-merged = {1576: True, 1392: True}
-kept = r.drop_over(chosen, state=lambda k: state[k], merged=lambda k: merged.get(k, False))
-assert [c["number"] for c in kept] == [1600, 1601], kept        # unreadable state ('') is "not over", never blocks a start
+# --- acceptance 4: closed issue: no run in a pass; an OPEN issue with an older merged lane/<n> PR (reopened, the canary #653) still runs
+chosen = [{"number": 1577}, {"number": 1576}, {"number": 1586}, {"number": 653}, {"number": 1600}, {"number": 1601}]
+state = {1577: "CLOSED", 1576: "OPEN", 1586: "CLOSED", 653: "OPEN", 1600: "OPEN", 1601: ""}
+kept = r.drop_over(chosen, state=lambda k: state[k])
+assert [c["number"] for c in kept] == [1576, 653, 1600, 1601], kept   # reopened issues with merged PRs kept; unreadable ('') never blocks
+assert "merged" not in inspect.signature(r.drop_over).parameters, "an old merged PR must never drop an open issue"
 def boom(k): raise OSError("gh down")
-assert [c["number"] for c in r.drop_over([{"number": 5}], state=boom, merged=boom)] == [5], "an error never drops an issue"
+assert [c["number"] for c in r.drop_over([{"number": 5}], state=boom)] == [5], "an error never drops an issue"
 assert "drop_over(chosen)" in inspect.getsource(r.run_pass)
 
 # --- the handlers in process_locked really settle (waiting exits) and a real fix round is marked
 src = inspect.getsource(r.process_locked)
 for why in ("parked", "merge-OK", "retry"): assert f'"{why}")' in src, why
 assert "fixed[0] = True" in src and "resumed[0] = bool(step)" in src
-print("ok #1662 waiting runs do not use up the starts limit; closed/merged issues get no run")
+print("ok #1662 waiting runs do not use up the starts limit; closed issues get no run, reopened ones still run")

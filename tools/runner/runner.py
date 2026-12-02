@@ -2093,18 +2093,18 @@ def settle_waiting(n, base, resumed, fixed, why="waiting"):
     if k: log_line(f"{now()} #{n}: waiting run, {k} model start(s) not counted (#1662, {why})")
     return k
 
-def drop_over(chosen, state=None, merged=None):
+def drop_over(chosen, state=None):
     """#1662: never start an issue that is already over (the open list a pass reads can be a few minutes old, 2 Dec: runs for #1577,
-    #1576, #1586, #1392 started after their PRs had merged and the issues were closed). A LIVE read of the issue state and of the
-    merged PR of each chosen issue; an unreadable answer is 'not over' (never block a start on a gh error). -> the issues to start."""
+    #1576, #1586, #1392 started after their PRs had merged and the issues were closed). A LIVE read of each chosen issue's state:
+    CLOSED -> no run. Only the live state counts, never an old merged lane/<n> PR: a reopened issue (the rolling canary #653, a
+    tester reopen, the 'reopen it' rule) reuses lane/<n> and must still run. Unreadable is 'not over' (never block on a gh error)."""
     state = state or issue_state_live
-    merged = merged or find_pr_merged
     keep = []
     for c in chosen:
         n = c["number"]
-        try: over = state(n) == "CLOSED" or bool(merged(n))
+        try: over = state(n) == "CLOSED"
         except Exception: over = False
-        if over: log_line(f"{now()} #{n}: not started: the issue is closed or its PR is merged (#1662)"); continue
+        if over: log_line(f"{now()} #{n}: not started: the issue is closed (#1662)"); continue
         keep.append(c)
     return keep
 
@@ -3889,7 +3889,7 @@ def process_locked(issue, where="local"):
             log_to(log, f"[runner] {e}: held until the head moves or the owner taps")
             return f"WAITING: {e} (held for this head)"
         if is_transient(e):                     # #284: gh timed out under load: not blocked, the next pass starts it again
-            settle_waiting(n, base0, resumed[0], fixed[0], "retry")   # #1662
+            settle_waiting(n, base0, resumed[0], fixed[0], "retry")   # #1662 (a long gh outage could repeat paid review starts here; the starts limit does not catch that loop)
             stat(n, lane, "retry")
             set_labels(n, remove=["in-progress"])
             log_to(log, f"[runner] transient {e!r}: retry next pass")
