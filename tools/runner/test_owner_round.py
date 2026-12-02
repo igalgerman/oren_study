@@ -23,6 +23,8 @@ r3 = O.plan(items, spent_min=10, cfg=cfg); assert [x["key"] for x in r3["round"]
 r4 = O.plan(items, spent_min=2, cfg=cfg); assert [x["key"] for x in r4["round"]] == ["k2", "k3"] and r4["minutes"] == 18
 assert O.plan(items, 0, {"owner_round_week_min": 0})["round"] == []              # cap 0 = nothing this week
 assert O.plan([], 0, cfg)["round"] == []
+# an item with minutes None counts as 0 and is stored as 0 (no TypeError when summing)
+rn = O.plan([it(9, "voice", None)], 0, cfg); assert rn["round"][0]["minutes"] == 0 and rn["minutes"] == 0, rn
 # one item at a time
 assert O.next_item(r)["key"] == "k2" and O.next_item({"round": []}) is None
 # the weekly counter: minutes are added per Israel ISO week and start again on the next week

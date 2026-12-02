@@ -38,7 +38,7 @@ def plan(items, spent_min, cfg=None):
     room, rnd, wait = max(0, cap - spent_min), [], []
     for i in ok:
         m = i.get("minutes") or 0
-        if not wait and m <= room - sum(x["minutes"] for x in rnd): rnd.append(dict(i, options=[i["recommended"]] + [o for o in i.get("options", []) if o != i["recommended"]]))
+        if not wait and m <= room - sum(x["minutes"] for x in rnd): rnd.append(dict(i, minutes=m, options=[i["recommended"]] + [o for o in i.get("options", []) if o != i["recommended"]]))
         else: wait.append(i)
     return {"round": rnd, "waiting": wait, "no_recommendation": no_rec, "minutes": sum(x["minutes"] for x in rnd), "cap": cap}
 

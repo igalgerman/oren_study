@@ -133,6 +133,14 @@ function fakeD1() {
   await p.selectOption('#pf', 'infra');
   ok('#1238 filtering by project shows only that project', (await keys()) === 'other1', await keys());
   await p.selectOption('#pf', '');
+  // #1238 the same key in two repos keeps two separate drafts
+  await push('samekey', { repo: 'test-owner/repo-a', project: 'a' }); await push('samekey', { repo: 'test-owner/repo-b', project: 'b' });
+  await p.evaluate(() => load()); await p.waitForTimeout(300);
+  await p.evaluate(() => { showAll = true; draw(); });
+  const sk = p.locator('.q[data-k="samekey"]'); ok('#1238 same key in two repos: two cards', (await sk.count()) === 2);
+  await sk.nth(0).locator('button[data-other]').click(); await sk.nth(0).locator('textarea').fill('draft A');
+  await p.evaluate(() => load()); await p.waitForTimeout(300);
+  ok('#1238 a draft of one repo does not leak into the same key of another repo', await p.evaluate(() => [...document.querySelectorAll('.q[data-k="samekey"]')].map(e => e.querySelector('textarea').value).sort().join('|')) === '|draft A');
   // empty state
   D1.db.exec("UPDATE questions SET answer='x',answered_at=1,via='t' WHERE answered_at IS NULL"); await p.reload(); await p.waitForSelector('.none');
   ok('app badge cleared when nothing is open', await lastBadge() === 0, String(await lastBadge()));
