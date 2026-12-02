@@ -20,17 +20,23 @@ st = {}
 A.alarm_reds(st, ms_(F2=("r", 120), F1="g", Q4="y"), T0, alarm)
 assert [s[1] for s in sent] == ["F2"] and sent[0][0] == "HEALTH", sent                     # only red alarms; yellow and green never
 A.alarm_reds(st, ms_(F2=("r", 120)), T0 + 5 * M, alarm)
-assert len(sent) == 1, "one alarm per red per alert_repeat_minutes"
-A.alarm_reds(st, ms_(F2=("r", 120)), T0 + 181 * M, alarm)
-assert len(sent) == 2 and "x" in sent[1][2], "after alert_repeat_minutes the next one is sent and carries a count"
-A.alarm_reds(st, ms_(F2="g"), T0 + 200 * M, alarm); A.alarm_reds(st, ms_(F2="r"), T0 + 201 * M, alarm)
+assert len(sent) == 1, "one notice per red episode"
+for t in (181 * M, 6 * HR, 23 * HR): A.alarm_reds(st, ms_(F2=("r", 120)), T0 + t, alarm)
+assert len(sent) == 1, "silent for 24 h while it stays red (design 6.3)"
+A.alarm_reds(st, ms_(F2=("r", 120)), T0 + 24 * HR + M, alarm)
+assert len(sent) == 2 and "24 h" in sent[1][2], "still red after 24 h: one reminder"
+A.alarm_reds(st, ms_(F2="g"), T0 + 25 * HR, alarm); A.alarm_reds(st, ms_(F2="r"), T0 + 25 * HR + M, alarm)
 assert len(sent) == 3, "green then red again = a new episode"
+sent.clear(); st = {"ladder": {k: {"stage": "failed", "tries": [{"action": "x", "result": "y"}] * 2} for k in A.OBSERVERS}}
+A.alarm_reds(st, ms_(**{k: "r" for k in A.OBSERVERS}), T0, alarm)
+assert sent == [], "observer metrics (own mechanism, own alarm) never get a HEALTH notice, even failed (design section 10)"
 sent.clear(); st = {}
 A.alarm_reds(st, ms_(C4="r", C5="r", Q7="r", O1="r", I5="r", F2="n"), T0, alarm)
 assert sent == [], "metrics that have their own alarm (or are shown only) never get a second one; grey is never red"
 sent.clear(); st = {"ladder": {"F2": {"stage": "acted"}, "F3": {"stage": "filed"}, "F4": {"stage": "failed"}, "F5": {"stage": "unfiled"}}}
 A.alarm_reds(st, ms_(F2="r", F3="r", F4="r", F5="r"), T0, alarm)
 assert sorted(s[1] for s in sent) == ["F4", "F5"], "no notice while an action is working or an issue is filed; only failed-twice / unfiled"
+A.alarm_reds(st, ms_(F2="r", F3="r", F4="r", F5="r"), T0 + 3 * HR, alarm); assert len(sent) == 2, "failed / unfiled: one notice, not every 3 h"
 
 # ================= H5: dead-man (beatcheck reads health.beat) =================
 assert B.decide_health(None, T0, T0, {}) == ([], {}), "no health beat yet = nothing"
@@ -70,6 +76,10 @@ assert calls == [T0] and st["ladder"]["Q3"]["stage"] == "acted"
 step(st, ms_(Q3="r"), T0 + 5 * M, acts); assert calls == [T0], "verify waits verify_min (10 min)"
 step(st, ms_(Q3="g"), T0 + 11 * M, acts)
 assert "Q3" not in st["ladder"] and st["fixed"][-1]["id"] == "Q3" and st["fixed"][-1]["ts"] == T0 + 11 * M, st
+st = {}; calls.clear(); acts = mk_actions([(True, "rerun 7")])
+step(st, ms_(Q3="r"), T0, acts); step(st, ms_(Q3="y"), T0 + 11 * M, acts)
+assert "Q3" not in st["ladder"] and not st.get("fixed"), "yellow ends the episode but is not counted as fixed (green = done)"
+calls.clear()
 # retry: still red after verify -> ONE retry after 1 hour; failed again = failed twice (one notice, silent after)
 st = {}; calls.clear(); acts = mk_actions([(True, "a1"), (True, "a2")])
 step(st, ms_(Q3="r"), T0, acts); step(st, ms_(Q3="r"), T0 + 11 * M, acts)
@@ -155,18 +165,7 @@ for id in ("G2", "G3"):
     assert ACT[id](e)[0] is False and len(g.log) == 1, "dispatch once"
 # I2: one runner pass through the normal entry
 sp = []; e = env_([], FakeGH()); e["start_pass"] = lambda: sp.append(1) or "started"; assert ACT["I2"](e)[0] and sp == [1]
-# Q6 quarantine PR: 1 per day, only quarantine.txt, never edits the test, with a showstopper issue
-qd = {"repos/o/r/actions/runs/41/attempts/1/jobs": {"jobs": [{"name": "suite: flaky_one", "conclusion": "failure"}, {"name": "build", "conclusion": "success"}]},
-      "repos/o/r/contents/oren2/tests/quarantine.txt": {"sha": "fsha", "content": __import__("base64").b64encode(b"# Suites\n").decode()},
-      "repos/o/r/git/ref/heads/main": {"object": {"sha": "m1"}}}
-g = FakeGH(qd); s_ = {"flaky_runs": [41]}
-e = env_([run_(41, "tests", "main", "push", "success", attempt=2)], g, st=s_)
-ok, txt = ACT["Q6"](e); assert ok, txt
-paths = [(m, p) for m, p, f in g.log if m != "GET"]
-assert ("POST", "repos/o/r/git/refs") in paths and ("PUT", "repos/o/r/contents/oren2/tests/quarantine.txt") in paths and ("POST", "repos/o/r/pulls") in paths and ("POST", "repos/o/r/issues") in paths, paths
-assert all(("oren2/" not in p) or p.endswith("quarantine.txt") for m, p in paths), "touches only quarantine.txt"
-put = next(f for m, p, f in g.log if m == "PUT"); assert __import__("base64").b64decode(put["content"]).decode().endswith("flaky_one\n"), put
-assert ACT["Q6"](env_([run_(41, "tests", "main", "push", "success", attempt=2)], g, st=s_, now=T0 + HR))[0] is False, "1 per day"
+assert "Q6" not in ACT, "Q6 has no A action: it takes the express-issue path"
 # every A action is logged to actions.log by the ladder; existing mechanisms are wired as observers (they act by themselves)
 for id in ("C3", "S1", "S2", "S3", "I1", "I3"): assert id in ACT and ACT[id](env_([], FakeGH()))[0] is True, id
 d = Path(tempfile.mkdtemp(prefix="hact-")); A.actions_log(d, T0, "Q3", "rerun-tests", "ok rerun 7")
@@ -203,7 +202,7 @@ line = A.daily_line(ms, astate, T0, rd)
 assert line.startswith("בריאות המערכת: יש בעיות") and "תוקנו לבד: 1" in line and "I2" in line and "Q3" in line and "T1" in line, line
 assert "\n" not in line and not re.search(r"https?://|play", line), "one paragraph, no play data"
 day0 = (T0 // 86400) * 86400                                                                  # a UTC midnight
-def at_il(h, m=0, base=day0): return base + (h - A.il_offset(base)) * HR + m * M
+def at_il(h, m=0, base=day0): return base + (h - A.IT.offset_hours(base)) * HR + m * M
 assert A.daily_due(at_il(7, 59), {}) is False and A.daily_due(at_il(8, 0), {}) is True and A.daily_due(at_il(8, 0), {"daily_day": A.il_day(at_il(8, 0))}) is False
 assert A.daily_due(at_il(8, 0, day0 + 86400), {"daily_day": A.il_day(at_il(8, 0))}) is True, "next day again"
 # run(): the whole thing on fakes; a failing card push or alarm never stops the rest; the watchdog calls it

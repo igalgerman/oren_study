@@ -7,7 +7,7 @@
 Never: bypass a check, kill a process by pattern, edit permissions, merge anything (only the runner merges, #636), touch game code.
 State: .runs/health/act.json (ladder, last actions, self-fixes, caps); .runs/health/actions.log (`time metric action result`);
 .runs/health/card.json (<= 10 KB, the Hebrew card); .runs/health/daily.txt (the 08:00 Israel line). Called by watchdog `health_tick` after each health pass."""
-import base64, hashlib, json, re, statistics, subprocess, sys, time, urllib.parse
+import hashlib, json, statistics, subprocess, sys, time, urllib.parse
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -23,13 +23,12 @@ LADDER_SKIP = {"O1", "O2", "C4", "C5", "Q7", "I5", "T2"}    # owner-only, shown-
 QUIET = ("acted", "retry_wait", "retried", "filed")         # an action is working or an issue is filed: no notice
 PUSH_EVERY_S, STALE_S, CARD_MAX = 600, 1800, 10 * 1024
 STALE_TEXT = "ישן: אולי המחשב כבוי"
-QUARANTINE_FILE, GENERIC_JOBS = "oren2/tests/quarantine.txt", {"tests", "test", "build", "tools", "plan", "deploy"}
+OBSERVERS = ("C3", "S1", "S2", "S3", "I1", "I3")          # their own mechanism acts and alarms (#1067, #1057, #365, #890 ...): never a HEALTH notice (design section 10)
+NOTICE_SILENT_S = DAY                                     # one notice per ladder episode, then silent 24 h unless green and red again (design 6.3)
 
 ACTION_NAME = {"Q3": "rerun-tests", "Q2": "rerun-tests", "Q8": "rerun-deploy", "G1": "rerun-deploy", "G2": "dispatch-deploy", "G3": "dispatch-deploy",
-               "Q6": "quarantine", "I2": "start-pass", "C3": "pass_lock_tick", "S1": "cloud-nudge", "S2": "review_gap_tick",
+               "I2": "start-pass", "C3": "pass_lock_tick", "S1": "cloud-nudge", "S2": "review_gap_tick",
                "S3": "conflicts_tick", "I1": "beatcheck", "I3": "control_health"}
-
-def adir(runs=None): return H.hdir(runs)
 
 def load_act(d):
     try: a = json.loads((Path(d) / "act.json").read_text(encoding="utf-8")); return a if isinstance(a, dict) else {}
@@ -45,26 +44,27 @@ def actions_log(d, now, id, name, result):
 def _label(id): return (H.SPECS.get(id) or {}).get("label", "")
 def _unit(id): return (H.SPECS.get(id) or {}).get("unit", "")
 
-# ---------- H5: the red alarm (one console notice, de-duplicated) ----------
-def alarm_reds(st, ms, now, alarm, repeat_min=180):
+# ---------- H5: the red alarm (one console notice per episode) ----------
+def alarm_reds(st, ms, now, alarm):
     """Red metrics only (yellow is on the card, grey never). No notice while a ladder action is working or an issue is filed; only when the
-    ladder ended (failed twice, or could not file). The same red is sent at most once per `repeat_min`, the next one carries a count.
-    Back to green is not an alarm. `alarm(rule, subject, text)` = watchdog.alarm (rule HEALTH goes the console-notice path, #872)."""
+    ladder ended (failed twice, or could not file). ONE notice per red episode, then silent for 24 h (design 6.3); green (or yellow) and red
+    again is a new episode. Never for metrics with their own alarm (LADDER_SKIP) or own mechanism (OBSERVERS, design section 10).
+    `alarm(rule, subject, text)` = watchdog.alarm (rule HEALTH goes the console-notice path, #872)."""
     al = st.setdefault("alarmed", {})
     for id, m in ms.items():
         if m.get("c") != "r":
             if m.get("c") in ("g", "y"): al.pop(id, None)
             continue
-        if id in LADDER_SKIP: continue
+        if id in LADDER_SKIP or id in OBSERVERS: continue
         l = (st.get("ladder") or {}).get(id) or {}
         if l.get("stage") in QUIET: continue
-        e = al.setdefault(id, {"at": 0, "n": 0}); e["n"] += 1
-        if e["at"] and now - e["at"] < repeat_min * 60: continue
+        e = al.setdefault(id, {"at": 0})
+        if e["at"] and now - e["at"] < NOTICE_SILENT_S: continue
         what = ""
         if l.get("tries"): what = "; the automatic fix failed twice: " + " / ".join(f"{t.get('action')}: {t.get('result')}" for t in l["tries"])
         elif l.get("stage") == "unfiled": what = "; the express issue could not be filed"
-        alarm("HEALTH", id, f"HEALTH RED {id} {_label(id)}: {m.get('v')} {_unit(id)}{what}" + (f" (x{e['n']})" if e["n"] > 1 else ""))
-        e["at"], e["n"] = now, 0
+        alarm("HEALTH", id, f"HEALTH RED {id} {_label(id)}: {m.get('v')} {_unit(id)}{what}" + ("; still red after 24 h" if e["at"] else ""))
+        e["at"] = now
 
 # ---------- H6: the healing ladder ----------
 def file_express(id, title, body, gh, repo):
@@ -100,19 +100,18 @@ def _try(st, id, actions, env, now, log):
     if ok: log(id, rule, text)
     return "ran", (ok, text)
 
-def ladder(st, ms, now, actions, filer, env=None, log=lambda *a: None, **_):
+def ladder(st, ms, now, actions, filer, env=None, log=lambda *a: None):
     """One pass over the metrics. st = act.json; ms = state.json `metrics`; actions = {id: fn(env) -> (ok, text)}; filer(id, title, body) -> (how, n)."""
     env = env or {}; L = st.setdefault("ladder", {}); st["issues_new"] = [t for t in st.get("issues_new") or [] if now - t < DAY]
-    def logger(id, rule, text): log(id, rule, text)
     for id, m in ms.items():
         l = L.get(id); c = m.get("c")
-        if c in ("g", "y"):
-            if l and l.get("stage") in ("acted", "retry_wait", "retried") and l.get("tries"):
+        if c in ("g", "y"):                                          # green = done (design 6.2); only green counts as fixed by itself
+            if c == "g" and l and l.get("stage") in ("acted", "retry_wait", "retried") and l.get("tries"):
                 st.setdefault("fixed", []).append({"id": id, "ts": now, "action": l["tries"][-1].get("action")}); st["fixed"] = [f for f in st["fixed"] if now - f["ts"] < 7 * DAY]
             L.pop(id, None); continue
         if c != "r" or id in LADDER_SKIP: continue
         if l is None:
-            kind, res = _try(st, id, actions, env, now, logger)
+            kind, res = _try(st, id, actions, env, now, log)
             if kind == "wait": continue
             if kind == "ran" and res[0]:
                 L[id] = {"stage": "acted", "tries": [{"at": now, "action": ACTION_NAME.get(id, id), "result": res[1]}], "verify_at": now + _verify_s(id)}; continue
@@ -121,7 +120,7 @@ def ladder(st, ms, now, actions, filer, env=None, log=lambda *a: None, **_):
         elif l["stage"] == "acted" and now >= l["verify_at"]:
             l["stage"], l["retry_at"] = "retry_wait", l["tries"][0]["at"] + RETRY_S; continue
         elif l["stage"] == "retry_wait" and now >= l["retry_at"]:
-            kind, res = _try(st, id, actions, env, now, logger)
+            kind, res = _try(st, id, actions, env, now, log)
             if kind == "ran":
                 l["tries"].append({"at": now, "action": ACTION_NAME.get(id, id), "result": res[1]})
                 l["stage"], l["verify_at"] = ("retried", now + _verify_s(id)) if res[0] else ("failed", now)
@@ -141,7 +140,7 @@ def ladder(st, ms, now, actions, filer, env=None, log=lambda *a: None, **_):
 def _runs(env, name, **want):
     return [r for r in env.get("runs") or [] if r.get("name") == name and all(r.get(k) == v for k, v in want.items())]
 
-def _once(env, key, now_s=None):
+def _once(env, key):
     done = env["st"].setdefault("reran", {})
     if key in done: return False
     done[key] = env["now"]; env["st"]["reran"] = dict(list(done.items())[-200:]); return True
@@ -188,31 +187,6 @@ def _start_pass():
     subprocess.Popen([sys.executable, str(HERE / "runner.py")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
     return "started"
 
-def a_quarantine(env):
-    """Q6: a flaky suite (failed on attempt 1, passed on attempt 2) -> ONE PR (1 per day) that adds its name to quarantine.txt, with a showstopper
-    issue. Touches only that file; never edits the test."""
-    if env["now"] - env["st"].get("quarantine_at", 0) < DAY: return False, "1 quarantine PR per day"
-    gh, repo = env["gh"], env["repo"]
-    run = next((r for r in _runs(env, H.TEST_WORKFLOW) if (r.get("run_attempt") or 1) >= 2 and r.get("conclusion") == "success"), None)
-    if not run: return False, "no flaky run found"
-    jobs = (gh(f"repos/{repo}/actions/runs/{run['id']}/attempts/1/jobs") or {}).get("jobs") or []
-    names = [re.sub(r"^.*: ", "", j.get("name", "")).strip() for j in jobs if j.get("conclusion") == "failure"]
-    suite = next((n for n in names if n and n.lower() not in GENERIC_JOBS and re.fullmatch(r"[\w.\-]+", n)), None)
-    if not suite: return False, "the flaky suite cannot be named from the failed jobs"
-    cur = gh(f"repos/{repo}/contents/{QUARANTINE_FILE}") or {}
-    text = base64.b64decode(cur.get("content", "") or "").decode("utf-8")
-    if suite in text.split(): return False, f"{suite} is already quarantined"
-    sha = ((gh(f"repos/{repo}/git/ref/heads/main") or {}).get("object") or {}).get("sha")
-    br = "health/quarantine-" + re.sub(r"[^\w\-]", "-", suite)
-    iss = gh(f"repos/{repo}/issues", "POST", {"title": f"Flaky suite {suite}: quarantined by system health (Q6)", "labels[]": ["P1", "pack"],
-             "body": f"Suite {suite} failed on attempt 1 and passed on attempt 2 of the same commit. System health proposes to quarantine it (it then does not block a merge) until this issue is fixed. The test itself is not edited."}) or {}
-    gh(f"repos/{repo}/git/refs", "POST", {"ref": f"refs/heads/{br}", "sha": sha})
-    gh(f"repos/{repo}/contents/{QUARANTINE_FILE}", "PUT", {"message": f"Quarantine flaky suite {suite} (health Q6)", "branch": br, "sha": cur.get("sha", ""),
-       "content": base64.b64encode((text + ("" if text.endswith("\n") or not text else "\n") + suite + "\n").encode("utf-8")).decode("ascii")})
-    gh(f"repos/{repo}/pulls", "POST", {"title": f"Quarantine flaky suite {suite} (health Q6)", "head": br, "base": "main",
-       "body": f"Adds `{suite}` to {QUARANTINE_FILE} (only that file).\n\nFixes #{iss.get('number', 0)}"})
-    env["st"]["quarantine_at"] = env["now"]; return True, f"quarantine PR for {suite}"
-
 def _observe(name):
     return lambda env: (True, f"handled by its own mechanism ({name})")
 
@@ -220,8 +194,8 @@ def default_actions():
     """{metric: fn(env) -> (ok, text)}. The ones that already exist act by themselves (#1067, #1057, #365, #890, `conflicts_tick`, `review_gap_tick`):
     here they are only wired into the ladder as observers, so a fix that does not work is retried once and then reported."""
     a = {"Q3": a_rerun_main, "Q2": a_rerun_pr, "Q8": a_rerun_deploy, "G1": lambda e: a_rerun_deploy(e, green=True), "G2": a_dispatch_deploy,
-         "G3": a_dispatch_deploy, "Q6": a_quarantine, "I2": a_start_pass}
-    for id in ("C3", "S1", "S2", "S3", "I1", "I3"): a[id] = _observe(ACTION_NAME[id])
+         "G3": a_dispatch_deploy, "I2": a_start_pass}           # Q6 (flaky suite) has no A here: it takes the express-issue path
+    for id in OBSERVERS: a[id] = _observe(ACTION_NAME[id])
     return a
 
 # ---------- H8: the card ----------
@@ -263,7 +237,6 @@ def push_card(card, now, cs, conf, http, enabled=False, repo=""):
     return True
 
 # ---------- H8: the daily line (08:00 Israel) ----------
-def il_offset(t): return IT.offset_hours(t)
 def il_day(t): return IT.now_il(t).strftime("%Y-%m-%d")
 def daily_due(now, st):
     n = IT.now_il(now)
@@ -301,7 +274,7 @@ def _gh_rest(path, method="GET", fields=None):
 def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=None, start_pass=None, filer=None, daily=None, push_enabled=None, repo=None):
     """One pass after a health tick. Never raises; each part is isolated (a failing alarm or push never stops the ladder or the card)."""
     now = int(time.time() if now is None else now)
-    d = adir(runs); hs = H.load_state(d); ms = hs.get("metrics") or {}
+    d = H.hdir(runs); hs = H.load_state(d); ms = hs.get("metrics") or {}
     if not ms: return None
     st = load_act(d); out = {}
     def part(name, fn):
