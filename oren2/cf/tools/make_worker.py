@@ -288,7 +288,7 @@ async function evRaw(req,env,u){if(!(await evAuth(req,u,env)))return J({error:'u
   for(const r of rows){scanned++;last=r.id;let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}
    for(let x=0;x<L.length;x++){const j=asc?x:L.length-1-x;if(r.id===cr&&(asc?j<=cj:j>=cj))continue;const e=L[j]||{},t=+e.t||r.at,s=e.osid||r.sid;
     if((from!=null&&t<from)||(to!=null&&t>=to)||(sid&&s!==sid)||(kk&&e.k!==kk))continue;
-    if(R.length>=n){full=true;break;}R.push(Object.assign({sid:s},e));next=r.id+'.'+j;}
+    if(R.length>=n){full=true;break;}R.push(Object.assign({sid:s},e,{at:r.at,bsid:r.sid}));/* #1683 arrival time of the batch and the session that sent it */next=r.id+'.'+j;}
    if(full)break;}}
  if(!full&&scanned<3000)next=null;else if(!full)next=last+'.'+(asc?999999:0);/* scan cap: go on after the last row read */
  return J({ev:R,next});}
