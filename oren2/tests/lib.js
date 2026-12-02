@@ -73,9 +73,9 @@ module.exports.parentLogin = async (page, open, after) => {
     if (!(await page.locator('#pw1').count())) await open();
     await page.waitForSelector('#pw1', { timeout: 15000 });
     await page.fill('#pw1', 'abcd'); if (await page.locator('#pw2').count()) await page.fill('#pw2', 'abcd');
-    await page.keyboard.press('Enter');
+    await page.press((await page.locator('#pw2').count()) ? '#pw2' : '#pw1', 'Enter');   // press on the field itself: a keyboard press goes to whatever has focus, and under load the focus can have moved
     try { await page.waitForSelector(after, { timeout: 8000 }); return; }
-    catch (e) { console.log('parentLogin: "' + after + '" did not appear (try ' + (t + 1) + '): ' + JSON.stringify(await page.evaluate(() => { const o = document.querySelector('#ov'); return { hidden: o && o.hidden, ov: o && o.textContent.slice(0, 80), pw1: !!document.querySelector('#pw1'), screen: (document.querySelector('.screen:not([hidden])') || {}).id }; }))); }
+    catch (e) { console.log('parentLogin: "' + after + '" did not appear (try ' + (t + 1) + '): ' + JSON.stringify(await page.evaluate(() => { const o = document.querySelector('#ov'); return { hidden: o && o.hidden, ov: o && o.textContent.slice(0, 80), pw1: !!document.querySelector('#pw1'), err: (document.querySelector('#pgErr') || {}).textContent, v: [...document.querySelectorAll('#pw1,#pw2')].map(x => x.value.length), focus: (document.activeElement || {}).id, screen: (document.querySelector('.screen:not([hidden])') || {}).id }; }))); }
   }
   await page.waitForSelector(after, { timeout: 5000 });
 };
