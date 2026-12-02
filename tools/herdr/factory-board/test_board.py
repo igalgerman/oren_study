@@ -10,6 +10,7 @@ from ghcache import main_ci_of   # #1327: the tests build main_ci.json with the 
 NOW = 1_800_000_000
 os.environ["OREN_API_CREDIT_FILE"] = os.path.join(tempfile.gettempdir(), "no-such-api-credit.json")   # #1464: tests never read the real ~/.oren
 os.environ["OREN_API_KEY_FILE"] = os.path.join(tempfile.gettempdir(), "no-such-key")
+os.environ["OREN_BOARD_TOPICS_LOCAL"] = os.path.join(tempfile.gettempdir(), "no-such-board-topics.json")   # #1362: tests never read the real ~/.oren
 os.environ["OREN_CREDIT_CONFIG"] = os.path.join(tempfile.gettempdir(), "no-such-config.toml")
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import projects as P
@@ -431,5 +432,151 @@ class Credit(unittest.TestCase):
         self.assertNotIn(str(self.key), reads); self.assertNotIn("SECRET-KEY-TEXT", out)
     def test_build_carries_credit(self):
         self.assertIn("credit", B.build(self.runs, NOW))
+
+# ---- #1362 board topics: one small config, fed by push or a watcher, stale feeds say so. Synthetic names only.
+import board_topics as TP
+
+class TopicsT(unittest.TestCase):
+    def setUp(self):
+        self.runs = Path(tempfile.mkdtemp()); self.cfgdir = Path(tempfile.mkdtemp())
+        self.cfg = self.cfgdir / "topics.json"; self.local = self.cfgdir / "local.json"
+    def conf(self, topics, local=None, stale=15):
+        self.cfg.write_text(json.dumps({"stale_min": stale, "topics": topics}), encoding="utf-8")
+        if local is not None: self.local.write_text(json.dumps({"topics": local}), encoding="utf-8")
+        return TP.load_config(self.cfg, self.local)
+    def rows(self, topics, now=NOW, projects=None, moving="ok", **kw):
+        return {r["id"]: r for r in TP.build(self.runs, now, topics, projects or [], moving, "https://example.test/r", **kw)}
+
+    def test_shipped_config_has_game_factory_console_and_no_private_names(self):
+        t = TP.load_config(Path(__file__).with_name("topics.json"), self.local)
+        self.assertEqual([x["id"] for x in t], ["game", "factory", "console"])
+        self.assertTrue(all(x.get("title") for x in t))
+    def test_local_config_adds_and_replaces_topics(self):
+        t = self.conf([{"id": "a", "title": "A", "source": "push"}, {"id": "b", "title": "B", "source": "push"}],
+                      local=[{"id": "b", "title": "B2", "source": "push"}, {"id": "c", "title": "C", "source": "push"}])
+        self.assertEqual([(x["id"], x["title"]) for x in t], [("a", "A"), ("b", "B2"), ("c", "C")])
+        self.local.write_text(json.dumps({"topics": [{"id": "a", "remove": True}]}), encoding="utf-8")
+        self.assertEqual([x["id"] for x in TP.load_config(self.cfg, self.local)], ["b"])
+    def test_bad_entries_are_skipped_and_a_broken_local_file_is_ignored(self):
+        t = self.conf([{"id": "ok", "title": "Ok", "source": "push"}, {"id": "Bad Id", "title": "x", "source": "push"}, {"id": "n", "source": "push"},
+                       {"id": "w", "title": "W", "source": "nonsense"}])
+        self.assertEqual([x["id"] for x in t], ["ok"])
+        self.local.write_text("{not json", encoding="utf-8"); self.assertEqual([x["id"] for x in TP.load_config(self.cfg, self.local)], ["ok"])
+    def test_push_then_row_shows_status_in_words_and_link(self):
+        t = self.conf([{"id": "console", "title": "Console", "source": "push", "url": "https://example.test/console"}])
+        TP.push(self.runs, "console", "mirror ok", tone="ok", now=NOW - 60)
+        r = self.rows(t)["console"]
+        self.assertEqual((r["status"], r["tone"], r["url"], r["stale"]), ("mirror ok", "done", "https://example.test/console", False))
+    def test_push_can_set_its_own_link_and_rejects_non_https(self):
+        t = self.conf([{"id": "a", "title": "A", "source": "push"}])
+        TP.push(self.runs, "a", "fine", url="http://x.test", now=NOW); self.assertEqual(self.rows(t)["a"]["url"], "")
+        TP.push(self.runs, "a", "fine", url="https://x.test/y", now=NOW); self.assertEqual(self.rows(t)["a"]["url"], "https://x.test/y")
+    def test_topic_with_no_data_says_why_never_a_question_mark(self):
+        t = self.conf([{"id": "a", "title": "A", "source": "push"}])
+        r = self.rows(t)["a"]
+        self.assertEqual((r["status"], r["tone"]), ("no status pushed yet", "unknown")); self.assertNotIn("?", r["status"])
+    def test_stale_feed_says_so_and_keeps_last_words(self):
+        t = self.conf([{"id": "a", "title": "A", "source": "push"}], stale=15)
+        TP.push(self.runs, "a", "all quiet", tone="ok", now=NOW - 20 * 60)
+        r = self.rows(t)["a"]
+        self.assertTrue(r["stale"]); self.assertEqual(r["tone"], "unknown")
+        self.assertEqual(r["status"], "stale: no update for 20 min (last: all quiet)")
+        TP.push(self.runs, "a", "all quiet", tone="ok", now=NOW - 14 * 60); self.assertFalse(self.rows(t)["a"]["stale"])
+    def test_per_topic_stale_limit(self):
+        t = self.conf([{"id": "a", "title": "A", "source": "push", "stale_min": 120}], stale=15)
+        TP.push(self.runs, "a", "slow feed", now=NOW - 60 * 60); self.assertFalse(self.rows(t)["a"]["stale"])
+    def test_unreadable_feed_file_is_unknown_not_a_crash(self):
+        t = self.conf([{"id": "a", "title": "A", "source": "push"}])
+        (self.runs / "topics").mkdir(); (self.runs / "topics" / "a.json").write_text("{broken", encoding="utf-8")
+        self.assertEqual(self.rows(t)["a"]["status"], "status file unreadable")
+    def test_project_topic_from_board_counts_link_and_stuck_alarm(self):
+        t = self.conf([{"id": "game", "title": "Game", "source": "project:toy"}])
+        proj = [{"name": "toy", "kind": "game", "issues": 4, "prs": 2}]
+        r = self.rows(t, projects=proj)["game"]
+        self.assertEqual((r["status"], r["tone"], r["url"], r["needs_owner"]), ("2 PRs and 4 issues open", "plain", "https://example.test/r", False))
+        r = self.rows(t, projects=proj, moving="red")["game"]
+        self.assertEqual((r["tone"], r["needs_owner"]), ("stuck", True)); self.assertIn("stuck", r["status"])
+    def test_project_topic_without_data_or_registry_row_says_why(self):
+        t = self.conf([{"id": "game", "title": "Game", "source": "project:toy"}])
+        self.assertEqual(self.rows(t, projects=[{"name": "toy", "kind": "game", "issues": None, "prs": None}])["game"]["status"], "no GitHub data: the cache is old")
+        self.assertEqual(self.rows(t, projects=[])["game"]["status"], "no such project in the registry")
+    def test_folder_watcher_is_read_only_and_pushes_feed(self):
+        t = self.conf([{"id": "other", "title": "Other", "source": "folder", "path": "/synthetic/dir"}])
+        calls = []
+        def run(cmd, **k):
+            calls.append(cmd)
+            out = " M a.txt\n?? b.txt\n" if "status" in cmd else "2 hours ago"
+            return subprocess.CompletedProcess(cmd, 0, out, "")
+        TP.watch(self.runs, t, NOW, run=run, isdir=lambda p: True)
+        r = self.rows(t)["other"]
+        self.assertEqual((r["status"], r["tone"]), ("2 changed files, last commit 2 hours ago", "plain"))
+        self.assertTrue(all(c[0] == "git" and ("status" in c or "log" in c) for c in calls), calls)   # only read commands
+        self.assertFalse(any(x in c for c in calls for x in ("add", "commit", "checkout", "reset", "pull", "fetch", "push")))
+    def test_folder_watcher_missing_folder_and_git_failure_say_why(self):
+        t = self.conf([{"id": "other", "title": "Other", "source": "folder", "path": "/synthetic/dir"}])
+        TP.watch(self.runs, t, NOW, isdir=lambda p: False); self.assertEqual(self.rows(t)["other"]["status"], "folder not found on this PC")
+        TP.watch(self.runs, t, NOW, isdir=lambda p: True, run=lambda c, **k: subprocess.CompletedProcess(c, 128, "", "fatal")); self.assertEqual(self.rows(t)["other"]["status"], "git could not read the folder")
+    def test_watcher_feed_goes_stale_when_the_watcher_stops(self):
+        t = self.conf([{"id": "other", "title": "Other", "source": "folder", "path": "/synthetic/dir"}])
+        TP.watch(self.runs, t, NOW - 30 * 60, isdir=lambda p: True, run=lambda c, **k: subprocess.CompletedProcess(c, 0, "", ""))
+        self.assertTrue(self.rows(t)["other"]["stale"])
+    def test_owner_is_told_once_per_change_without_asking(self):
+        t = self.conf([{"id": "a", "title": "A", "source": "push"}])
+        sent = []
+        def send(m): sent.append(m); return 1
+        TP.push(self.runs, "a", "merge stuck for #5", tone="bad", owner=True, now=NOW)
+        rows = TP.build(self.runs, NOW, t, [], "ok", "")
+        self.assertEqual(TP.notify_changes(self.runs, rows, send), 1)
+        self.assertEqual(TP.notify_changes(self.runs, rows, send), 0)             # same state: no second message
+        self.assertEqual(len(sent), 1); self.assertIn("A", sent[0]); self.assertIn("merge stuck for #5", sent[0])
+        TP.push(self.runs, "a", "merge stuck for #6", tone="bad", owner=True, now=NOW)
+        self.assertEqual(TP.notify_changes(self.runs, TP.build(self.runs, NOW, t, [], "ok", ""), send), 1)   # a new change: told again
+        TP.push(self.runs, "a", "fine", tone="ok", now=NOW)
+        self.assertEqual(TP.notify_changes(self.runs, TP.build(self.runs, NOW, t, [], "ok", ""), send), 0)
+        TP.push(self.runs, "a", "merge stuck for #6", tone="bad", owner=True, now=NOW)
+        self.assertEqual(TP.notify_changes(self.runs, TP.build(self.runs, NOW, t, [], "ok", ""), send), 1)   # went back to fine, then stuck again
+    def test_failed_send_is_retried_next_tick(self):
+        t = self.conf([{"id": "a", "title": "A", "source": "push"}])
+        TP.push(self.runs, "a", "x", tone="bad", owner=True, now=NOW); rows = TP.build(self.runs, NOW, t, [], "ok", "")
+        self.assertEqual(TP.notify_changes(self.runs, rows, lambda m: 0), 0)
+        self.assertEqual(TP.notify_changes(self.runs, rows, lambda m: 1), 1)
+    def test_cli_push_and_check(self):
+        env = {**os.environ, "OREN_BOARD_RUNS": str(self.runs)}
+        out = subprocess.run([sys.executable, str(Path(__file__).with_name("board_topics.py")), "push", "console", "mirror ok", "--tone", "ok"], env=env, capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stderr); self.assertTrue((self.runs / "topics" / "console.json").is_file())
+        bad = subprocess.run([sys.executable, str(Path(__file__).with_name("board_topics.py")), "push", "console", "x", "--bogus"], env=env, capture_output=True, text=True)
+        self.assertEqual(bad.returncode, 2)
+    def test_board_json_carries_topics_and_never_crashes_the_writer(self):
+        runs = mk({"gh_cache.json": {"ts": NOW, "open": [], "prs": [], "open_complete": True}})
+        b = B.build(runs, NOW)
+        self.assertEqual([x["id"] for x in b["topics"]], ["game", "factory", "console"])
+        self.assertEqual(b["topics"][2]["status"], "no status pushed yet")
+    def test_writer_tells_the_owner_once_and_only_when_a_notify_is_given(self):
+        runs = mk({}); out = runs / "board.json"; sent = []
+        def send(m): sent.append(m); return 1
+        TP.push(runs, "console", "mirror broken", tone="bad", owner=True, now=NOW)
+        B.write(runs, out, NOW); self.assertEqual(sent, [])                      # the one-off CLI tells nobody
+        B.write(runs, out, NOW, None, send); B.write(runs, out, NOW + 60, None, send)
+        self.assertEqual(len(sent), 1); self.assertIn("mirror broken", sent[0])
+        self.assertEqual({t["id"]: t["needs_owner"] for t in json.loads(out.read_text(encoding="utf-8"))["topics"]}["console"], True)
+    def test_stuck_text_has_no_counts_so_the_owner_is_not_told_again_for_every_new_pr(self):
+        t = self.conf([{"id": "factory", "title": "F", "source": "project:infra"}])
+        a = self.rows(t, projects=[{"name": "infra", "kind": "infra", "issues": 4, "prs": 2}], moving="red")["factory"]["status"]
+        b = self.rows(t, projects=[{"name": "infra", "kind": "infra", "issues": 9, "prs": 3}], moving="red")["factory"]["status"]
+        self.assertEqual(a, b)
+    def test_watchdog_feeds_the_console_topic_and_passes_the_owner_push(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner"))
+        import watchdog as W
+        old = W.R.RUNS; W.R.RUNS = self.runs
+        try: W.topic_push("console", "mirror working", "ok")
+        finally: W.R.RUNS = old
+        self.assertEqual(json.loads((self.runs / "topics" / "console.json").read_text(encoding="utf-8"))["status"], "mirror working")
+        src = (Path(__file__).resolve().parents[2] / "runner" / "watchdog.py").read_text(encoding="utf-8")
+        self.assertIn("board.write(R.RUNS, R.RUNS / \"board.json\", None, R.pid_alive, owner_push.send)", src)
+    def test_skill_explains_add_change_remove(self):
+        s = (Path(__file__).resolve().parents[2].parent / ".claude" / "skills" / "board-topics" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertTrue(s.startswith("---\nname: board-topics"))
+        for w in ("topics.json", "board_topics.json", "Add a topic", "Change a topic", "Remove a topic", "Reorder", "board_topics.py push", "folder", "stale"): self.assertIn(w, s, w)
+
 
 if __name__ == "__main__": unittest.main()

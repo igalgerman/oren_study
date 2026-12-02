@@ -10,8 +10,8 @@ const seg = (text, tone = 'plain', extra = {}) => ({ text, tone, ...extra })
 const unk = text => seg(text, 'unknown')
 const isN = x => typeof x === 'number' && Number.isFinite(x)
 const lowerFirst = s => String(s).toLowerCase()
-const FOLDS = [['needs', 'Needs you'], ['agents', 'Agents'], ['work', 'Work'], ['usage', 'Usage'], ['today', 'Today'], ['credit', 'API credit'], ['history', 'History']]
-const DEFAULT_OPEN = { agents: true }
+const FOLDS = [['needs', 'Needs you'], ['agents', 'Agents'], ['topics', 'Topics'], ['work', 'Work'], ['usage', 'Usage'], ['today', 'Today'], ['credit', 'API credit'], ['history', 'History']]
+const DEFAULT_OPEN = { agents: true, topics: true }
 const PR_PILL = { review: ['in review', 'run'], ci: ['in CI', 'run'], merging: ['merging', 'done'], owner: ['owner OK', 'need'], draft: ['draft', 'quiet'],
   blocked: ['blocked', 'stuck'], conflict: ['conflict', 'stuck'], 'ci-red': ['CI red', 'stuck'] }
 const AGENT_PILL = { working: ['running', 'run', 0], blocked: ['needs you', 'need', 1], idle: ['waiting', 'quiet', 2], done: ['done', 'done', 3] }
@@ -146,6 +146,11 @@ function foldBodies(b, rows, now, hist) {
   const R = rows ? rows.filter(r => r.pill.tone === 'run').length : null
   const aBody = rows == null ? [{ kind: 'line', text: 'No agent data.', tone: 'unknown' }] : rows.length ? rows : [none('No agents.')]
   const agentsSummary = rows == null ? [unk('no agent data')] : [seg(`${R} running`, R === 0 ? 'dim' : 'plain'), seg(', ', 'mute'), seg(`${rows.length} in all`)]
+  // Topics (#1362): the owner-chosen rows: a status in words + a link; a stale or empty topic says so (board_topics.py builds the text and tone)
+  const T_ = Array.isArray(b.topics) ? b.topics.filter(x => x && typeof x === 'object' && typeof x.title === 'string') : null
+  const tBody_ = T_ == null ? [{ kind: 'line', text: 'No topic data.', tone: 'unknown' }] : T_.length ? T_.map(x => ({ kind: 'topic', title: x.title, status: String(x.status || 'no status'), tone: x.stale || !x.status ? 'unknown' : x.tone || 'plain', url: link(x.url) })) : [none('No topics in the board config.')]
+  const stale_ = T_ ? T_.filter(x => x.stale).length : 0, need_ = T_ ? T_.filter(x => x.needs_owner).length : 0
+  const topicsSummary = T_ == null ? [unk('no topic data')] : [seg(pl(T_.length, 'topic'), T_.length ? 'plain' : 'dim'), ...(stale_ ? [seg(', ', 'mute'), seg(`${stale_} stale`, 'unknown')] : []), ...(need_ ? [seg(', ', 'mute'), seg(`${need_} ${need_ === 1 ? 'needs' : 'need'} you`, 'need')] : [])]
   // Work
   const prs = b.prs, Q = b.queue
   const wBody = [head('Pull requests')]
@@ -207,7 +212,7 @@ function foldBodies(b, rows, now, hist) {
     f('Running', pt.running); f('Lanes allowed', pt.allowed); f('Open PRs', pt.prs); f('Week', pt.week, '%'); f('Alarms', pt.alarms); f('Merged that day', pt.merged_today)
   }
   const historySummary = H == null ? [unk('no history data')] : [seg(pl(H.length, 'point'), H.length ? 'plain' : 'dim')]
-  return { needs: [needsSummary, nBody], agents: [agentsSummary, aBody], work: [workSummary, wBody], usage: [usageSummary, uBody], today: [todaySummary, tBody], credit: [creditSummary, cBody], history: [historySummary, hBody] }
+  return { needs: [needsSummary, nBody], agents: [agentsSummary, aBody], topics: [topicsSummary, tBody_], work: [workSummary, wBody], usage: [usageSummary, uBody], today: [todaySummary, tBody], credit: [creditSummary, cBody], history: [historySummary, hBody] }
 }
 
 // #1233 owner round: the running tasks (cloud lanes) on the first screen: '#n title', a state pill, a link (the PR once there is one). Six rows, then 'N more running'.

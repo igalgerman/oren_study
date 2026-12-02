@@ -482,7 +482,16 @@ def console_tick():
     """#872: mirror owner questions/notices to the console (D1); shadow unless console_answers = true."""
     if not BO.due("console"): return
     import console_mirror; importlib.reload(console_mirror)
-    (BO.failed if console_mirror.tick() else BO.ok)("console", alert=tell)
+    failed = console_mirror.tick()
+    (BO.failed if failed else BO.ok)("console", alert=tell)
+    topic_push("console", "mirror failing, will retry" if failed else "mirror working", "warn" if failed else "ok")   # #1362: the board's Console topic
+
+def topic_push(tid, status, tone="plain", owner=False):
+    """#1362: feed one board topic (tools/herdr/factory-board/board_topics.py). Never raises; a feed that stops arriving shows as stale on the board."""
+    try:
+        sys.path.insert(0, str(R.ROOT / "tools" / "herdr" / "factory-board"))
+        import board_topics; board_topics.push(R.RUNS, tid, status, tone, owner=owner)
+    except Exception: pass
 
 def console_msgs_tick():
     """#887: console messages the owner confirmed -> inbox / inspector (shadow unless console_msgs = true), issue numbers back, projects list."""
@@ -1473,7 +1482,8 @@ def board_tick():
     _bd["last"] = time.time()
     sys.path.insert(0, str(R.ROOT / "tools" / "herdr" / "factory-board"))
     import board, importlib; importlib.reload(board)   # #1233: a watchdog started before a board.py update runs the new writer (reload_all covers tools/runner only)
-    board.write(R.RUNS, R.RUNS / "board.json", None, R.pid_alive)   # #1233: held issue locks count as running tasks (cloud work has no lanes.json)
+    import owner_push
+    board.write(R.RUNS, R.RUNS / "board.json", None, R.pid_alive, owner_push.send)   # #1362: a topic that needs the owner (merge stuck) reaches him once per change, without asking. # #1233: held issue locks count as running tasks (cloud work has no lanes.json)
 
 _merges = {"last": 0.0}
 def merges_tick():

@@ -416,6 +416,13 @@ def credit_set(usd, now=None):
     cur["left_usd"] = float(usd); cur["left_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
     tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(f, indent=1), encoding="utf-8"); os.replace(tmp, p)
 
+def _topics(runs, now, projects, moving, base):
+    """#1362: the owner-chosen topics (board_topics.py: config + feeds). A broken config or module never stops the writer: None = no topic data."""
+    try:
+        import board_topics as BT
+        return BT.build(runs, now, BT.load_config(), projects, moving, base)
+    except Exception: return None
+
 def build(runs, now=None, alive=None):
     now = time.time() if now is None else now
     gh = _src(runs, "gh_cache.json", now)
@@ -449,6 +456,7 @@ def build(runs, now=None, alive=None):
         u["read_age_min"] = max(0, round((now - ra) / 60)) if ra is not None else None
     oq = (insp.get("data") or insp).get("owner_q") if insp is not None else None
     lanes = _lanes(runs, now, alive)
+    proj_rows = _projects(gh, reg)
     return {"at": int(now), "at_local": _hhmm(now), "repo_url": base,
             "lanes": lanes, "running": _running(lanes, gh, base, (gh or {}).get("prs"), reg), "plan": _plan(runs, now, lanes),
             "prs": prs, "merged": merged, "moving": moving,
@@ -459,9 +467,10 @@ def build(runs, now=None, alive=None):
             "gh_pct": gh_pct,
             "main_ci": None if ci is None else _ci_state(ci),
             "usage": u,
-            "projects": _projects(gh, reg),
+            "projects": proj_rows,
             "today": _today(runs, merged_ts, now),
-            "credit": _credit(runs, now)}
+            "credit": _credit(runs, now),
+            "topics": _topics(runs, now, proj_rows, moving, base)}
 
 def _history(out, b):
     """#1413: the kept history points of the last board.json plus this one when the last is HIST_EVERY_S old; small facts only, no play data."""
@@ -476,9 +485,20 @@ def _history(out, b):
     b["history"] = h[-HIST_MAX:]
     return b
 
-def write(runs, out, now=None, alive=None):
+def write(runs, out, now=None, alive=None, notify=None):
+    """notify(text) -> truthy: the owner push (#1362); a topic that needs him is told once per change. None = the one-off CLI tells nobody."""
     out = Path(out); tmp = out.with_suffix(".tmp")
-    tmp.write_text(json.dumps(_history(out, build(runs, now, alive)), ensure_ascii=False), encoding="utf-8"); os.replace(tmp, out)
+    try:   # #1362: the watcher step: folder topics are read (read only) and pushed as feeds before the board is built
+        import board_topics as BT
+        BT.watch(runs, BT.load_config(), now, min_age_s=BT.WATCH_EVERY_S)
+    except Exception: pass
+    b = build(runs, now, alive)
+    tmp.write_text(json.dumps(_history(out, b), ensure_ascii=False), encoding="utf-8"); os.replace(tmp, out)
+    if notify is not None and b.get("topics"):
+        try:
+            import board_topics as BT
+            BT.notify_changes(runs, b["topics"], notify)
+        except Exception: pass
 
 def main(argv):
     if len(argv) == 3 and argv[1] == "credit-set": credit_set(float(argv[2])); print("credit-set: saved"); return

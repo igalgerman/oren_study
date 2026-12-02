@@ -149,6 +149,7 @@ export default class FactoryBoard extends View {
         return linked(S(vflex(), ["p", 5], ["child", S(hflex(), ["items_center"], ["gap", 8], ["child", grow(text(b.name, "plain", { bold: true, cut: true }))], ["child", pill(b.pill)])],
           ["child", S(div(), ["pl", 0], ["child", text(b.title ? `${b.where}: ${b.title}` : b.nolink ? `${b.where}: ${b.nolink}` : b.where, "mute", { size: 12.5, cut: true })])]), b.url);
       }
+      if (b.kind === "topic") return linked(S(vflex(), ["p", 5], ["child", text(b.title, "plain", { bold: true, cut: true })], ["child", text(b.status, b.tone === "plain" ? "mute" : b.tone, { size: 12.5, cut: false })]), b.url);   // #1362
       if (b.kind === "prstate") return null;   // grouped below
       if (b.kind === "pr") return linked(item(grow(text(b.text, "plain", { cut: true })), pill(b.pill)), b.url);
       if (b.kind === "issue") return linked(item(text(String(b.rank), "dim"), grow(text(b.text, "plain", { cut: true })), text(b.p || "", "mute", { size: 12.5 })), b.url);
