@@ -18,7 +18,7 @@ Rules (issue #1460 Acceptance):
   way on the plan, the lane stays off until the key file changes, and ONE owner alert says the key needs renewing (a different text from "credit used up", which sends none).
 - Budget limit per run (`max_budget_usd`); one ledger line per run in `.runs/credit_review_ledger.jsonl`.
 Run the tests: python3 tools/runner/test_credit_review.py"""
-import asyncio, json, os, re, time
+import asyncio, json, os, re, sys, time
 from datetime import date
 from pathlib import Path
 
@@ -31,6 +31,8 @@ DEFAULTS = {"enabled": False, "autoreload_off_confirmed": False, "max_budget_usd
 TOOLS = ["Read", "Glob", "Grep", "Skill", "Bash(gh pr view:*)", "Bash(gh pr diff:*)", "Bash(gh issue view:*)", "Bash(python3 tools/runner/view.py:*)", "Bash(python3 tools/runner/owner_q.py gate:*)",
          "Bash(python tools/runner/view.py:*)", "Bash(python tools/runner/owner_q.py gate:*)", "Bash(py tools/runner/view.py:*)", "Bash(py tools/runner/owner_q.py gate:*)",
          "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)"]
+for _py in {sys.executable}:      # #1744: the reviewer may also call the helpers with the full interpreter path of this runner
+    TOOLS += [f"Bash({_py} tools/runner/view.py:*)", f"Bash({_py} tools/runner/owner_q.py gate:*)"]
 DENY = ["Bash(gh pr merge:*)", "Bash(gh pr comment:*)", "Bash(gh pr review:*)", "Bash(gh issue comment:*)", "Bash(gh api:*)", "Edit", "Write"]
 CREDIT_RE = re.compile(r"credit balance is too low|billing[_ ]error|insufficient[_ ]credit|out of credit|purchase credits", re.I)
 KEY_RE = re.compile(r"invalid[ _]x-api-key|invalid api[ _-]?key|authentication[_ ](error|failed)|api key[^.\n]{0,30}(expired|revoked|disabled)|(expired|revoked) api key|\b401\b", re.I)
