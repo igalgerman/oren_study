@@ -107,7 +107,7 @@ export default class FactoryBoard extends View {
 
     // health line
     const healthItem = (i) => {
-      const inner = i.key === "five_h"
+      const inner = i.key === "five_h" || i.key === "week"
         ? S(hflex(), ["items_center"], ["gap", 6], ["child", text(i.label, "mute", { size: 13 })], ["child", bar(i.pct, 44, 6)], ["child", text(i.text, i.tone, { size: 13 })])
         : text(i.text, i.tone === "plain" ? "mute" : i.tone, { size: 13 });
       return i.opens ? clickable(inner, "health-" + i.key, () => this.openFold(i.opens)) : inner;

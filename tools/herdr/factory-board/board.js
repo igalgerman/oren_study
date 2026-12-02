@@ -79,10 +79,11 @@ function agentRows(agents, lanes, b) {
 function trend(today, yest) { return today > yest ? `up from ${yest}` : today < yest ? `down from ${yest}` : 'same as yesterday' }
 
 function headlineOf(b) {
-  const q = b.owner_q
-  if (!isN(q)) return { text: 'No question data', tone: 'unknown', answer: null }
+  const q = b.owner_q, A = Array.isArray(b.alarms) ? b.alarms.length : 0
+  if (!isN(q)) return A ? { text: pl(A, 'alarm') + ' open', tone: 'stuck', answer: null } : { text: 'No question data', tone: 'unknown', answer: null }
   const first = Array.isArray(b.owner_qs) && b.owner_qs[0] && typeof b.owner_qs[0].url === 'string' ? b.owner_qs[0].url : ''
-  return { text: q === 0 ? 'Nothing needs you' : q === 1 ? '1 question waits for you' : `${q} questions wait for you`, tone: q > 0 ? 'need' : 'plain',
+  const qt = q === 1 ? '1 question waits for you' : `${q} questions wait for you`, at = pl(A, 'alarm') + ' open'
+  return { text: q === 0 && !A ? 'Nothing needs you' : q === 0 ? `Needs you: ${at}` : A ? `${qt}, ${at}` : qt, tone: q > 0 ? 'need' : A ? 'stuck' : 'plain',
     answer: q > 0 && first.startsWith('https://') ? first : null }
 }
 
@@ -90,9 +91,7 @@ function healthOf(b) {
   const u = b.usage, out = []
   const five = u && isN(u.five_h) ? u.five_h : null, week = u && isN(u.week) ? u.week : null
   out.push({ key: 'five_h', label: '5h', pct: five, text: five == null ? 'no data' : `${five}%`, tone: five == null ? 'unknown' : 'plain', opens: 'usage' })   // usage is never red (#1116)
-  out.push({ key: 'week', text: week == null ? 'week no data' : `week ${week}%`, tone: week == null ? 'unknown' : 'plain', opens: 'usage' })
-  if (b.alarms != null && b.alarms.length)   // an unknown alarm count hides this item: the Needs you fold says in words that there is no alarm data
-    out.push({ key: 'alarms', text: `! ${pl(b.alarms.length, 'alarm')}`, tone: 'stuck', opens: 'needs' })
+  out.push({ key: 'week', label: 'Week', pct: week, text: week == null ? 'no data' : `${week}%${u.week_reset ? `, resets ${u.week_reset}` : ''}`, tone: week == null ? 'unknown' : 'plain', opens: 'usage' })   // #1782: the one place the week shows on the first screen
   out.push(b.main_ci === 'pass' ? { key: 'ci', text: 'main CI pass', tone: 'done' } : b.main_ci === 'fail' ? { key: 'ci', text: 'main CI fail', tone: 'stuck' } : { key: 'ci', text: 'main CI: no result yet', tone: 'unknown' })
   return out
 }
@@ -106,9 +105,7 @@ function projectsOf(b, rows) {
     const R = mine ? mine.filter(r => r.pill.tone === 'run').length : null
     if (p.issues != null) meta.push(count(p.issues, 'issue'))
     else if (first) meta.push(unk('no issue data'))
-    meta.push(count(p.prs ?? null, 'PR'))
-    if (rows == null) meta.push(unk('no agent data'))
-    else meta.push(seg(`${pl(mine.length, 'agent')}, ${R} running`, mine.length === 0 ? 'dim' : 'plain'))
+    // #1782: no PR or agent count here: the glance row, Work fold and Running now show them once
     let pillv, tip = null
     if (first) {
       const q = b.owner_q
@@ -132,14 +129,13 @@ function foldBodies(b, rows, now, hist) {
   const none = text => ({ kind: 'none', text })
   // Needs you
   const q = b.owner_q, M = b.alarms
-  const nBody = [head('Questions for you')]
-  if (q === 0) nBody.push(none('None.'))
-  else if (q == null || !Array.isArray(b.owner_qs)) nBody.push({ kind: 'line', text: 'No question data.', tone: 'unknown' })
-  else for (const x of b.owner_qs) nBody.push(questionRow(x))
-  nBody.push(head('Alarms'))
-  if (M == null) nBody.push({ kind: 'line', text: 'No alarm data.', tone: 'unknown' })
-  else if (!M.length) nBody.push(none('No alarms.'))
-  else for (const a of M) nBody.push(alarmRow(a, b))
+  const nBody = []   // #1782: an empty part is not drawn (no 'None.')
+  if (q !== 0) { nBody.push(head('Questions for you'))
+    if (q == null || !Array.isArray(b.owner_qs)) nBody.push({ kind: 'line', text: 'No question data.', tone: 'unknown' })
+    else for (const x of b.owner_qs) nBody.push(questionRow(x)) }
+  if (M == null || M.length) { nBody.push(head('Alarms'))
+    if (M == null) nBody.push({ kind: 'line', text: 'No alarm data.', tone: 'unknown' })
+    else for (const a of M) nBody.push(alarmRow(a, b)) }
   const needsSummary = [q == null ? unk('no question data') : seg(pl(q, 'question'), q === 0 ? 'dim' : 'need'), seg(', ', 'mute'),
     M == null ? unk('no alarm data') : seg(pl(M.length, 'alarm'), M.length ? 'stuck' : 'dim')]
   // Agents
@@ -267,13 +263,10 @@ function lanesOf(b) {
 function glanceOf(b) {
   const p = b.plan, u = b.usage, T = b.today, q = b.owner_q, C = b.credit
   const merged = T && Array.isArray(T.merged) && isN(T.merged[0]) ? T.merged[0] : null
-  const lanes = p && isN(p.busy) ? seg(`Lanes ${p.busy}/${p.allowed} busy`) : p ? unk(`Lanes unknown/${p.allowed} busy`) : unk('Lanes no governor data')
   const prs = Array.isArray(b.prs) ? (merged != null ? seg(`PRs ${b.prs.length} open / ${merged} merged today`) : unk(`PRs ${b.prs.length} open / merged today unknown`)) : unk('PRs no data')
-  const week = u && isN(u.week) ? seg(`Week ${u.week}% of limit${u.week_reset ? `, resets ${u.week_reset}` : ''}`) : unk('Week no data')
   const freeze = typeof b.frozen === 'boolean' ? seg(b.frozen ? 'Freeze ON' : 'Freeze off', b.frozen ? 'need' : 'plain') : unk('Freeze unknown')
   const cl = C && typeof C.lane === 'string' ? seg(`Credit lane ${C.lane}${isN(C.spent) ? `, spent ${C.spent.toFixed(2)} USD, left ${isN(C.balance) ? `about ${C.balance.toFixed(2)} USD` : 'unknown'}` : ''}`, C.lane === 'on' ? 'done' : 'plain') : unk('Credit lane unknown')
-  const qs = isN(q) ? seg(pl(q, 'open question'), q > 0 ? 'need' : 'plain') : unk('questions unknown')
-  return [[lanes, prs], [week], [freeze, cl, qs]]
+  return [[prs], [freeze, cl]]
 }
 
 const ageMin = (now, at) => Math.round((now - at) / 60)
@@ -292,7 +285,7 @@ export function layout(board, now = Date.now() / 1000, agents = null, ui = null)
   }
   const rows = agentRows(agents, b.lanes, b)
   const bodies = foldBodies(b, rows, now, ui && ui.hist)
-  const folds = FOLDS.filter(([id]) => !hidden[id]).map(([id, title]) => ({ id, title, summary: bodies[id][0], body: bodies[id][1], open: id in openUi ? !!openUi[id] : !!DEFAULT_OPEN[id] }))
+  const folds = FOLDS.filter(([id]) => !hidden[id] && !(id === 'needs' && !bodies.needs[1].length)).map(([id, title]) => ({ id, title, summary: bodies[id][0], body: bodies[id][1], open: id in openUi ? !!openUi[id] : !!DEFAULT_OPEN[id] }))
   return { ...base, view: 'fresh', headline: headlineOf(b), health: healthOf(b), lanes: lanesOf(b), glance: glanceOf(b), running: runningOf(b), projects: projectsOf(b, rows), folds,
     footer: { text: `${typeof b.at_local === 'string' ? `Data from ${b.at_local}` : 'Data time unknown'}, ${Math.max(0, ageMin(now, b.at))} min ago, local files`, tone: 'mute', icon: 'clock' } }
 }
