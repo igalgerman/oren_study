@@ -14,7 +14,7 @@ assert n == reg["default"] == "infra" and "warning" in w, (n, w)
 assert F.resolve(None, ["oren2/index.html"], reg)[0] == "game" and F.resolve(None, [], reg)[0] == "infra"
 assert F.resolve(None, ["zzz/x"], reg)[0] == "infra" and F.resolve(None, ["zzz/x"], reg)[1]
 assert F.plan("issue", "game", "t", "b", reg=reg)["repo"] == P.repo_for("game", reg)
-assert "--label" in F.plan("question", "game", "t", "b", reg=reg)["cmd"]
+assert "labels[]=question" in F.plan("question", "game", "t", "b", reg=reg)["cmd"]
 
 # 2. CI grep: no hard-coded repo name outside projects.toml (existing ones are the #926 baseline: the list may only shrink)
 BASELINE = {   # file -> max count of 'igalgerman/oren_study' (#926/#792 removes these)

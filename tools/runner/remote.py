@@ -141,13 +141,13 @@ def read_start(name, run=sh, sleep=None, wait_s=None):
 def start(n, task, cwd, run=sh, name=None, model=None, effort=None, sleep=None):
     """cwd must be a checkout whose current commit is on GitHub (e.g. the main checkout): the session starts there.
     name (#306): a session that is not an issue's worker (the cloud desks) -> window <name>, label role=desk.
-    effort (#713): `--effort <level>`; a start refused with it is tried once more without it (logged)."""
+    effort (#713): `--effort <level>`; a start refused because of that flag is tried once more without it (logged); other errors are not retried (#1453)."""
     s = launch(n, task, cwd, run, name, model, desk=bool(name), effort=effort)
     if not s["ok"]: return s
     name = s["name"]
     run([HC, "wait", name, "--timeout", "180", "--json"])
     res = read_start(name, run, sleep)
-    if not res["ok"] and effort:
+    if not res["ok"] and effort and "effort" in res["error"].lower():   # #1453: only an effort-flag error; any other error keeps the effort and is reported
         log_line(f"#{n}: cloud start refused with --effort {effort} ({res['error'][:120]}); retrying without it")
         return start(n, task, cwd, run, name if name != f"remote-{n}" else None, model)
     return res

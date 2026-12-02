@@ -24,25 +24,39 @@ def resolve(project, paths, reg=None):
     warns = [w for _, w in found if w]
     return (names[0] if len(names) == 1 else reg["default"]), "; ".join(warns + ([f"paths span {names}: filed to default"] if len(names) > 1 else []))
 
+def _fields(**kv): return [x for k, v in kv.items() for x in ("-f", f"{k}={v}")]
+
 def plan(kind, project, title, body, labels=(), head=None, reg=None):
+    """#1448: REST only (`gh api`): a cloud session has no GraphQL, so no `gh issue create` / `gh pr create` porcelain.
+    cmd creates the issue/PR; a PR takes its labels through the issues API afterwards (label_args)."""
     pr = P.get(project, reg); repo = pr["repo"]
     lab = list(dict.fromkeys([*pr.get("labels", []), *labels, *(["question"] if kind == "question" else [])]))
     if kind == "pr":
-        cmd = ["pr", "create", "--repo", repo, "--base", "main", "--title", title, "--body", body] + (["--head", head] if head else [])
+        cmd = ["api", "-X", "POST", f"repos/{repo}/pulls", *_fields(title=title, body=body, base="main", head=head or current_branch())]
     else:
-        cmd = ["issue", "create", "--repo", repo, "--title", title, "--body", body]
-    for l in lab: cmd += ["--label", l]
+        cmd = ["api", "-X", "POST", f"repos/{repo}/issues", *_fields(title=title, body=body), *[x for l in lab for x in ("-f", f"labels[]={l}")]]
     return {"repo": repo, "project": project, "labels": lab, "cmd": cmd}
+
+def current_branch():
+    r = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True)
+    return r.stdout.strip()
+
+def label_args(repo, number, labels):
+    return ["api", "-X", "POST", f"repos/{repo}/issues/{number}/labels", *[x for l in labels for x in ("-f", f"labels[]={l}")]]
 
 class DuplicateCheckError(Exception): pass
 
 def duplicates(repo, title, run=None):
-    """Open or closed issues in `repo` whose title equals ours (case-insensitive). An unreadable check raises DuplicateCheckError (#981)."""
-    r = (run or gh)(["issue", "list", "-R", repo, "--state", "all", "--limit", "200", "--json", "number,title,state"], capture_output=True, text=True)
-    if r.returncode: raise DuplicateCheckError(f"gh issue list failed (exit {r.returncode}): {(r.stderr or '').strip()[:200]}")
-    try: items = json.loads(r.stdout or "")
-    except (ValueError, TypeError): raise DuplicateCheckError("gh issue list gave empty or unreadable output")
-    if not isinstance(items, list): raise DuplicateCheckError("gh issue list gave unexpected output")
+    """Open or closed issues in `repo` whose title equals ours (case-insensitive), last 200 by REST (#1448). An unreadable check raises DuplicateCheckError (#981)."""
+    items = []
+    for page in (1, 2):
+        r = (run or gh)(["api", f"repos/{repo}/issues?state=all&per_page=100&page={page}"], capture_output=True, text=True)
+        if r.returncode: raise DuplicateCheckError(f"gh api issues failed (exit {r.returncode}): {(r.stderr or '').strip()[:200]}")
+        try: got = json.loads(r.stdout or "")
+        except (ValueError, TypeError): raise DuplicateCheckError("gh api issues gave empty or unreadable output")
+        if not isinstance(got, list): raise DuplicateCheckError("gh api issues gave unexpected output")
+        items += [{"number": i["number"], "title": i["title"], "state": str(i.get("state", "")).upper()} for i in got if "pull_request" not in i]
+        if len(got) < 100: break
     return [i for i in items if i["title"].strip().lower() == title.strip().lower()]
 
 def main(argv=None):
@@ -60,6 +74,16 @@ def main(argv=None):
         except DuplicateCheckError as e: print(f"duplicate check failed, nothing filed: {e}", file=sys.stderr); return 3
         if d: print(f"duplicate of #{d[0]['number']} ({d[0]['state']}) in {pl['repo']}: comment there instead", file=sys.stderr); return 2
     if o.dry_run: print(json.dumps(pl)); return 0
-    return gh(pl["cmd"]).returncode
+    r = gh(pl["cmd"], capture_output=True, text=True)
+    if r.stdout: print(_url(r.stdout))
+    if r.stderr: print(r.stderr, file=sys.stderr, end="")
+    if r.returncode or o.kind != "pr" or not pl["labels"]: return r.returncode
+    try: n = json.loads(r.stdout)["number"]
+    except (ValueError, KeyError, TypeError): print("PR created but its number is unreadable: labels not added", file=sys.stderr); return 4
+    return gh(label_args(pl["repo"], n, pl["labels"]), capture_output=True, text=True).returncode
+
+def _url(out):
+    try: return json.loads(out).get("html_url") or out.strip()
+    except (ValueError, AttributeError): return out.strip()
 
 if __name__ == "__main__": sys.exit(main())
