@@ -90,3 +90,6 @@ Console topics table (#949, `tools/runner/topics.py`, watchdog `topics_tick`): o
 
 ## Owner step after a merge (#1667)
 A merged PR whose issue leaves a step only the owner can do needs one line `OWNER-ACTION: <step in plain words>` (optional `OWNER-SCRIPT: <path>`) in the PR body, the issue body or a comment, or the label `owner-action`. The watchdog (`tools/runner/owner_action.py`) turns it into ONE card in the owner to-do list plus one notice (key per issue, so no duplicates). No marker = no card.
+
+## Usage deep dives (#1336)
+Usage deep dives (#1336, epic #1332): no session starts a usage report or usage analysis on its own; the one usage report is the daily report line (`tools/runner/usage_report.py`, one cheap Sonnet report a day). A deeper look happens only on an issue the governor files, and runs on Sonnet. Work the owner asks for is never limited by this rule. Off switch: revert this text.

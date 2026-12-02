@@ -27,3 +27,6 @@ When a task is done or stuck, send ONE line back to the orchestrator:
 
 ## Rolling handoff (#923)
 At a milestone (a task done, an owner decision received, before a long wait) update your state file `tools/runner/.runs/roles/executor-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save executor`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, finish the owner's current request first, start no side work.
+
+## Usage deep dives (#1336)
+Usage deep dives (#1336, epic #1332): no session starts a usage report or usage analysis on its own; the one usage report is the daily report line (`tools/runner/usage_report.py`, one cheap Sonnet report a day). A deeper look happens only on an issue the governor files, and runs on Sonnet. Work the owner asks for is never limited by this rule. Off switch: revert this text.
