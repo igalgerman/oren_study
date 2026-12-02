@@ -147,11 +147,13 @@ function fakeD1() {
         if (MODE.chain) { const prev = CHAIN[j.sid] || Promise.resolve(); CHAIN[j.sid] = new Promise(r => { release = r; }); await prev; }   // #1736 MODE.chain: one request of a session at a time, in arrival order (two slow requests used to be handled at once under load, so the dup check of the second could run before the first stored)
         if (MODE.slow) await sleep(MODE.slow);
         SEEN[j.sid] = (SEEN[j.sid] || 0) + 1; } }
+    try {   // #1736 review: release the MODE.chain slot in finally, so a throwing worker fetch never hangs the session's later requests
     const body = b.length ? Buffer.concat(b) : undefined;
     let x = await m.default.fetch(new Request('http://localhost' + q.url, { method: q.method, headers: q.headers, body: q.method === 'GET' || q.method === 'HEAD' ? undefined : body }), env);
     const hd = {}; x.headers.forEach((v, k) => { hd[k] = v; }); let ab = Buffer.from(await x.arrayBuffer());
     if (MODE.build && q.method === 'GET' && (q.url === '/' || q.url.startsWith('/?'))) { ab = Buffer.from(ab.toString('utf8').replace('@@BUILD@@', MODE.build)); hd['content-length'] = String(ab.length); delete hd['content-encoding']; }   // #1681 a deploy build id on the served page
-    r.writeHead(x.status, hd); r.end(ab); if (release) release(); }); }).listen(0);
+    r.writeHead(x.status, hd); r.end(ab);
+    } finally { if (release) release(); } }); }).listen(0);
   const BASE = 'http://localhost:' + srv.address().port;
   const summary = async (raw) => (await fetch(BASE + '/api/log/summary?days=1&all=1' + (raw ? '&raw=' + raw : ''), H)).json();
   const b = await chromium.launch();
