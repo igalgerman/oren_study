@@ -180,9 +180,9 @@ function didSec(box,d,sec){const rows=DL.rows(d);if(d===today()&&window.STORYMIX
     if(d===today()&&e[6]==='p'&&x.pc&&(x.k==='now'||e[1]==='newday'))r.querySelector('.pc').insertAdjacentHTML('beforeend',' · <b class="pdheard">{{KID_NAME}} שמע ✓</b>');   /* #617 */
     if(d===today()&&e[6]==='p'&&x.pc&&x.k!=='now'&&x.k!=='new'&&e[0]>=lastReal&&!cmds().some(c=>c.k==='undo'&&c.a===x.pc)){const b=h('button','pchip','בטל');b.onclick=()=>{P.undo(x.pc);P.refresh();};r.appendChild(b);}});
   pend.forEach(c=>{const r=h('div','prow dlrow dl-p pdpend',pendRowHTML(c));const b=h('button','pchip','בטל');b.onclick=()=>{P.undo(c.i);P.refresh();};r.appendChild(b);L.appendChild(r);});}
-/* the plan ahead: the missions still open today, in order; per row one ✕, a tap on the row shows the rest */
 /* #1729 the typing level he played that day and its accuracy (no play numbers beyond the level and the accuracy shown to the parent) */
 function typSec(box,d,sec){const ty=(T.S().typ||{}).days||{},x=ty[d];if(!x)return;sec(box,'הקלדה',`<div class="prow"><span class="pn">שלב ${x.l} מתוך ${T.TYPE.COURSE.length}</span><span class="pc">דיוק ${x.a}%</span></div>`);}
+/* the plan ahead: the missions still open today, in order; per row one ✕, a tap on the row shows the rest */
 let rowOpen=null;
 function planSec(box,sec){const d=planView();if(!d)return;const left=d.t.map((id,n)=>({id,n})).filter(x=>!d.done[x.n]);
   const s=sec(box,'התוכנית להמשך','');

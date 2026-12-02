@@ -3,6 +3,7 @@
 const L = require('./lib');
 const {chromium}=require('playwright');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const NAME=require('../cf/tools/kidname.js').dummy().he_nikud;   /* #791 the page has the dummy name */
 (async()=>{const b=await chromium.launch();const ctx=await b.newContext({viewport:{width:1366,height:768}});
  await ctx.addInitScript(()=>{try{localStorage.clear()}catch(e){};window.__fast=true;});
  const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));
@@ -124,15 +125,26 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  await p.evaluate(()=>document.querySelector('#btnBack').click());await sleep(100);
  const twice=await p.evaluate(()=>{window.__typeInvite=1;return {n:window.TAL.S().typ.lv.n,off:window.TAL.TYPE.leftTwice(),due:window.TAL.typeInviteDue(),pool:window.TAL.dailyPool().includes('type-lessons')};});
  ok(once.n===1&&!once.off&&twice.n===2&&twice.off&&!twice.due&&!twice.pool,'left a level early twice today: no invite and not on the path again today '+JSON.stringify({once,twice}));
+ const menu=await p.evaluate(()=>{const T=window.TAL;T.openBuilding(T.ACT['type-lessons'].b);return [...document.querySelectorAll('#sTal .actc .an')].map(e=>e.textContent).includes('לוֹמְדִים לְהַקְלִיד')||!!document.querySelector('#sTal .lvgo');});
+ ok(menu,'left twice: the keyboard tower still lists the typing lessons, so he can choose it himself');
  await p.evaluate(()=>{window.__typeInvite=1;const T=window.TAL;delete T.S().typ.lv;delete T.S().typ.inv;T.S().typ.c={};window.__onw=0;T.typeInvite(()=>{window.__onw++;});});await sleep(100);
  const invS=await p.evaluate(()=>({kb:!!document.querySelector('#sTal .tinv .kb'),btns:[...document.querySelectorAll('#sTal button')].map(b=>b.textContent.trim()),h:document.querySelector('#sTal h1').textContent}));
- ok(invS.kb&&invS.btns.length===1&&invS.btns[0]==='לֹא עַכְשָׁו'&&/בּוֹא נִלְמַד לְהַקְלִיד/.test(invS.h),'invite: the friend line, a big keyboard, one small "not now" and no continue button '+JSON.stringify(invS));
+ ok(invS.kb&&invS.btns.length===1&&invS.btns[0]==='לֹא עַכְשָׁו'&&invS.h===NAME+', בּוֹא נִלְמַד לְהַקְלִיד!','invite: the friend line, a big keyboard, one small "not now" and no continue button '+JSON.stringify(invS));
  await sleep(2600);
  ok(await p.evaluate(()=>document.querySelector('#sTal .tblk')!==null),'invite: the typing level starts by itself after ~2 s');
  await p.evaluate(()=>{document.querySelector('#ov').hidden=true;const T=window.TAL;delete T.S().typ.lv;window.__onw=0;T.typeInvite(()=>{window.__onw++;});document.querySelector('#sTal .tinv button').click();});await sleep(2600);
  ok(await p.evaluate(()=>window.__onw===1&&document.querySelector('#sTal .tblk')===null),'invite: "not now" goes on and the level does not start');
  await p.evaluate(()=>{const T=window.TAL;T.S().typ.inv={d:window.OREN.today(),n:3,t:0};delete T.S().typ.lv;});
  ok(await p.evaluate(()=>!window.TAL.typeInviteDue()),'invite: at most 3 times a day');
+ /* the start of a session: a fresh day, the big home 'הַמְשֵׁךְ' opens with the invite; 'not now' goes on to the first mission */
+ await p.evaluate(()=>{const T=window.TAL,O=window.OREN;document.querySelector('#ov').hidden=true;window.__typeInvite=1;delete T.S().typ.lv;delete T.S().typ.inv;T.S().typ.c={};delete T.S().daily;O.showMap();});await sleep(400);
+ const due0=await p.evaluate(()=>window.TAL.typeInviteDue());
+ /* one evaluate: the invite is drawn at once on the tap (its ~2 s auto-start is shortened in test mode), then 'not now' */
+ const st0=await p.evaluate(()=>{const q=s=>document.querySelector(s);q('#sHome .bigbtn.huge').click();const inv=q('#sTal .tinv'),h=(q('#sTal .tinv h1')||{}).textContent||'';const no=q('#sTal .tinv button');if(no)no.click();return {inv:!!inv,h};});
+ ok(due0&&st0.inv&&st0.h.startsWith(NAME),'session start: a fresh day, the home start shows the typing invite first '+JSON.stringify({due0,st0}));
+ await sleep(300);
+ const st1=await p.evaluate(()=>({inv:!!document.querySelector('#sTal .tinv'),blk:!!document.querySelector('#sTal .tblk'),t:(window.TAL.S().daily||{t:[]}).t,home:!document.querySelector('#sHome').hidden}));
+ ok(!st1.inv&&!st1.blk&&(st1.t.length>0||st1.home),'session start: "not now" goes on (the day\'s first mission, or home when startDay finds none) '+JSON.stringify(st1));
  await p.evaluate(()=>{const T=window.TAL;T.S().typ.days={};T.S().typ.days[window.OREN.today()]={l:2,a:92,n:1};});
  const par=await p.evaluate(()=>{const box=document.createElement('div');window.PDAY.view(box,{sec:(b,t,html)=>{const d=document.createElement('section');d.innerHTML='<h3>'+t+'</h3>'+(html||'');b.appendChild(d);return d;},nowTop:()=>{},more:()=>{}});return box.textContent;});
  ok(/הקלדה/.test(par)&&/92%/.test(par),'parent day view shows the typing level and the accuracy');
