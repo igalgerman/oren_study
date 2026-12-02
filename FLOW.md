@@ -69,7 +69,7 @@ Known: `worker` suite fails only on Windows (ESM c:\ path); `reading`/`activitie
 Details (observer rules, GitHub reader, GitHub App, canary, watchdog): `docs/agents/flow-observer.md`. Read it only when your job touches them.
 
 ## Owner questions and gates
-Details: `docs/agents/flow-owner-questions.md`. Read it BEFORE you ask the owner anything or write a `QUESTION:` line (Hebrew, one decision = one question, #906 owner load) and before you read or open any owner gate (merge OK, design approved, release OK: #608, #1299, #1301). Rules that always hold: an owner answer counts ONLY as an owner_q answer record (check it with `python tools/runner/owner_q.py gate #n`); no session ever writes 'approved' on his behalf; free comment text never counts.
+Details: `docs/agents/flow-owner-questions.md`. Read it BEFORE you ask the owner anything or write a `QUESTION:` line (Hebrew, one decision = one question, #906 owner load) and before you read or open any owner gate (merge OK, design approved, release OK: #608, #1299, #1301). Rules that always hold: an owner answer counts ONLY as an owner_q answer record (check it with `python tools/runner/owner_q.py gate #n`); no session ever writes 'approved' on his behalf; free comment text never counts. Voice/story/screen/report judgments: `--round <kind>` (#1079).
 
 ## Control sessions and models
 Details: `docs/agents/flow-control.md`. Read it when you hand off, restart or refresh a role (#923) or change a role's model (#1128). Rule that always holds: hand off with `python tools/runner/handoff.py save <role>`; a `/model` switch by hand lasts only until the next restart (change `[control_models]` in config.toml).

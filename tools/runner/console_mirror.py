@@ -74,6 +74,11 @@ def notice_payload(q, project, repo=None):
 def push(qs, c, st, project, now, repo=None):
     """Mirror open questions (all of them when the set changed or EVERY_S passed) and each new notice once. -> failed?"""
     items = [q for q in qs if not QW.is_note(q)]
+    import owner_round as ORD                           # #1079: judgment questions go to the console ONE at a time, within the weekly time cap
+    hold = ORD.held(items, question_payload, now, project, repo)
+    for q in items:
+        if q["key"] not in hold and ORD.kind_of(q)[0]: ORD.note_shown(q["key"], ORD.kind_of(q)[1])
+    items = [q for q in items if q["key"] not in hold]
     digest = hashlib.sha1(json.dumps([question_payload(q, project, repo) for q in items], sort_keys=True).encode()).hexdigest()
     failed = False
     if digest != st.get("digest") or now - st.get("pushed_at", 0) >= EVERY_S:
@@ -109,7 +114,9 @@ def pull(opens, c, st):
         if repo not in opens or dk in done or k not in opens[repo] or not r.get("answer"): continue
         via = r.get("via") if r.get("via") in ("console", "chat-card") else "console"
         res = QW.answer(k, r["answer"], via=via, **({} if repo == R.REPO else {"repo": repo}))
-        if not res.get("question_back"): done.add(dk)      # a question back is no answer: it stays open
+        if not res.get("question_back"):                   # a question back is no answer: it stays open
+            done.add(dk)
+            import owner_round as ORD; ORD.answered(k, time.time())      # #1079: a judgment answer uses up its minutes of the weekly cap
         log(f"answer for {k} pulled from the console (via {via})")
     st["pulled"] = sorted(done)[-500:]
     return False
