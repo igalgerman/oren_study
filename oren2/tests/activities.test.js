@@ -103,5 +103,5 @@ const URL=L.URL;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    else if(id!=='code-maze')await p.evaluate(id=>window.TAL.ACT[id].run(()=>{}),id);
    await sleep(150);let extra='';
    if(S[id])extra=await S[id]()||'';else if(!(await quizLoop()))extra='QUIZ NOT DONE';
-   await sleep(200);const st=await tl(id);res.push(`${st>0||extra==='skip'?'PASS':'FAIL'} ${id}: stars ${st} ${extra} errs ${errs.length-e0}`);}
+   await sleep(200);const st=await tl(id);res.push(`${(st>0||extra==='skip')&&!/^(BAD|NO DONE)/.test(String(extra))?'PASS':'FAIL'} ${id}: stars ${st} ${extra} errs ${errs.length-e0}`);}
  res.push((errs.length?'FAIL':'PASS')+' no JS errors '+errs.slice(0,8).join(' | '));await b.close();L.finish('activities',res);})();
