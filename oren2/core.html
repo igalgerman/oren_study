@@ -1334,7 +1334,7 @@ const evBase=()=>/claude\.ai|claudeusercontent/.test(location.host)||(location.p
 const evFam=()=>FAM.on?FAM.id:(window.__noFamily?null:/^https?:$/.test(location.protocol)||evBase()?FAMILY:null);
 function evPost(o){let ab=0,tm=0;const st=EV.st;try{const body=JSON.stringify(o),ac=typeof AbortController==='function'?new AbortController():null;st.szb=body.length;st.mxb=Math.max(st.mxb,body.length);EV.stV++;
   if(ac)tm=setTimeout(()=>{ab=1;try{ac.abort();}catch(x){}},window.__logTimeout||15000);
-  return fetch(evBase()+'/api/log',{method:'POST',headers:{'content-type':'application/json'},body,signal:ac?ac.signal:undefined}).then(r=>{st.lst=r.status;if(r.ok){st.ok++;return true;}if(r.status>=500)st.srv++;else st.cli++;return false;},e=>{if(ab)st.abt++;else{st.net++;EV.err=String(e&&e.message||e).slice(0,100);}return false;}).then(x=>{clearTimeout(tm);EV.stV++;evStKeep();return x;});
+  return fetch(evBase()+'/api/log',{method:'POST',headers:{'content-type':'application/json'},body,signal:ac?ac.signal:undefined}).then(r=>{st.lst=r.status;if(r.ok){st.ok++;return true;}if(r.status>=500){st.srv++;o.maybe=1;}else st.cli++;return false;},e=>{o.maybe=1;if(ab)st.abt++;else{st.net++;EV.err=String(e&&e.message||e).slice(0,100);}return false;}).then(x=>{clearTimeout(tm);EV.stV++;evStKeep();return x;});
  }catch(e){clearTimeout(tm);st.net++;EV.stV++;return Promise.resolve(false);}}
 const evStat=()=>Object.assign({},EV.st);
 function evMarks(){let n=0;if(EV.drop>EV.dm){EV.buf.unshift({i:++EV.n,t:Date.now(),k:'drp',n:EV.drop-EV.dm,tot:EV.drop});EV.dm=EV.drop;n++;}
@@ -1342,21 +1342,21 @@ function evMarks(){let n=0;if(EV.drop>EV.dm){EV.buf.unshift({i:++EV.n,t:Date.now
 function evStart(){try{if(EV.ssOk||EV.ssB)return;const e=EV.ssE;if(!e||EV.buf.indexOf(e)<0){EV.ssOk=1;return;}
   const later=()=>setTimeout(evStart,Math.min(30000,(window.__ssWait||2000)*Math.pow(2,Math.min(EV.ssN,5))));
   const fam=evFam();if(!fam||kidSave){if(!fam&&!kidSave&&!EV.nfc){EV.nfc=1;EV.st.nof++;EV.stV++;}EV.ssN++;later();return;}
-  EV.ssB=1;const pv=EV.prvE&&EV.buf.indexOf(EV.prvE)>=0?EV.prvE:null;const o={fam,sid:EV.sid,tz:new Date().getTimezoneOffset(),ev:pv?[pv,e]:[e]};if(EV.bset.has(e))o.dup=1;
-  evPost(o).then(ok=>{EV.ssB=0;if(ok){EV.ssOk=1;EV.landed=Math.max(EV.landed,e.i);for(const x of o.ev){const k=EV.buf.indexOf(x);if(k>=0)EV.buf.splice(k,1);}evKeep();evShots();if(EV.buf.some(x=>x.osid))evFlush('sync');}else{EV.fail++;EV.ssN++;later();}});}catch(x){EV.ssB=0;}}
+  EV.ssB=1;const pv=EV.prvE&&EV.buf.indexOf(EV.prvE)>=0?EV.prvE:null;const o={fam,sid:EV.sid,tz:new Date().getTimezoneOffset(),ev:pv?[pv,e]:[e]};if(EV.bset.has(e)||(pv&&EV.bset.has(pv)))o.dup=1;
+  evPost(o).then(ok=>{EV.ssB=0;if(ok){EV.ssOk=1;EV.landed=Math.max(EV.landed,e.i);for(const x of o.ev){const k=EV.buf.indexOf(x);if(k>=0)EV.buf.splice(k,1);}evKeep();evShots();if(EV.buf.some(x=>x.osid))evFlush('sync');}else{EV.fail++;EV.ssN++;if(o.maybe)for(const x of o.ev)EV.bset.add(x);later();}});}catch(x){EV.ssB=0;}}
 function evShots(){try{const fam=evFam();if(!fam||kidSave||EV.shBusy||EV.busy||!window.SHOTS)return;const s=SHOTS.take(6e5,1,EV.landed)[0];if(!s)return;
   EV.shBusy=1;evPost({fam,sid:EV.sid,tz:new Date().getTimezoneOffset(),ev:[],sh:[s]}).then(ok=>{EV.shBusy=0;if(ok){EV.st.shs++;evShots();}else{s.tr=(s.tr|0)+1;EV.stV++;if(s.tr>=2)EV.st.shd++;else SHOTS.back([s]);}});}catch(x){EV.shBusy=0;}}
 function evFlush(why){try{const fam=evFam();if(kidSave)return;if(!fam){if(EV.buf.length&&!EV.nfc){EV.nfc=1;EV.st.nof++;EV.stV++;}return;}const hide=why==='hide';
   if(!EV.ssOk&&!hide){evStart();return;}
   if(!EV.buf.length&&EV.drop<=EV.dm){if(!hide)evShots();return;}
   if(!hide&&(EV.busy||(why!=='sync'&&Date.now()-EV.last<(window.__logGap!=null?window.__logGap:60000))))return;
-  EV.last=Date.now();const nm=evMarks();const mk=(n,fresh)=>{const ev=(fresh?EV.buf.filter(e=>!EV.bset.has(e)):EV.buf).slice(0,n),o={fam,sid:EV.sid,tz:new Date().getTimezoneOffset(),ev};if(ev.some(e=>e.osid||EV.bset.has(e)))o.dup=1;return o;};
+  EV.last=Date.now();const nm=evMarks();const mk=(n,fresh)=>{const ev=(fresh?EV.buf.filter(e=>!EV.bset.has(e)):EV.buf).slice(0,n),o={fam,sid:EV.sid,tz:new Date().getTimezoneOffset(),ev};if(ev.some(e=>e.osid||EV.bset.has(e)||(EV.ssB&&(e===EV.ssE||e===EV.prvE))))o.dup=1;return o;};/* #1683 the start row (and prv) still in flight in evStart may already be stored: the beacon carries them with dup:1 */
   if(hide){let n=Math.min(EV.buf.length,200+nm),o=mk(n,1);if(!o.ev.length){evKeep();return;}/* only what no beacon carried yet: the visibility change and the page hide come together */
     while(n>1&&JSON.stringify(o).length>58000){n=n>>1;o=mk(n,1);}
     let sent=false;try{sent=!!(navigator.sendBeacon&&navigator.sendBeacon(evBase()+'/api/log',new Blob([JSON.stringify(o)],{type:'application/json'})));}catch(x){}
     for(const e of o.ev)EV.bset.add(e);if(sent)EV.st.bcn++;else EV.st.net++;EV.stV++;evKeep();return;}/* the events stay: a later send (dup:1) or load confirms them */
   const o=mk(200+nm),ev=EV.buf.splice(0,o.ev.length);EV.busy=1;
-  evPost(o).then(ok=>{EV.busy=0;if(ok){for(const e of ev)if(!e.osid&&e.i>EV.landed)EV.landed=e.i;evKeep();evShots();}else{EV.fail++;EV.buf=ev.concat(EV.buf);evTrim();evKeep();}});}catch(x){EV.busy=0;EV.err=String(x&&x.stack||x).slice(0,300);}}
+  evPost(o).then(ok=>{EV.busy=0;if(ok){for(const e of ev)if(!e.osid&&e.i>EV.landed)EV.landed=e.i;evKeep();evShots();}else{EV.fail++;if(o.maybe)for(const e of ev)EV.bset.add(e);EV.buf=ev.concat(EV.buf);evTrim();evKeep();}});}catch(x){EV.busy=0;EV.err=String(x&&x.stack||x).slice(0,300);}}
 function evDevice(){const n=navigator,ua=n.userAgent||'',w=Math.min(screen.width||0,screen.height||0),touch=(n.maxTouchPoints|0)>0||'ontouchstart' in window;
   const br=(/Edg\/(\d+)/.exec(ua)&&'Edge '+RegExp.$1)||(/(?:Chrome|CriOS)\/(\d+)/.exec(ua)&&'Chrome '+RegExp.$1)||(/Firefox\/(\d+)/.exec(ua)&&'Firefox '+RegExp.$1)||(/Version\/(\d+).*Safari/.exec(ua)&&'Safari '+RegExp.$1)||'other';
   const os=/Android/.test(ua)?'Android':/iPhone|iPad|iPod/.test(ua)||(/Mac/.test(ua)&&touch)?'iOS':/Windows/.test(ua)?'Windows':/Mac/.test(ua)?'Mac':/CrOS/.test(ua)?'ChromeOS':/Linux/.test(ua)?'Linux':'other';
@@ -1364,7 +1364,7 @@ function evDevice(){const n=navigator,ua=n.userAgent||'',w=Math.min(screen.width
   const dev=!touch?'desktop':pc?'desktop':w&&w<600&&(devicePixelRatio||1)>=2?'phone':w&&w<600?'desktop':'tablet';
   return {dev,tpc,mtp:n.maxTouchPoints|0,um:n.userAgentData&&n.userAgentData.mobile!=null?(n.userAgentData.mobile?1:0):-1,plat:String(n.platform||'').slice(0,20),/* #1602 1 = a touch computer, not a tablet */host:location.hostname||location.protocol.replace(':',''),art:window.claude?1:0,ver:BUILD,auto:isAuto(),
     vw:innerWidth,vh:innerHeight,scw:screen.width||0,sch:screen.height||0,dpr:devicePixelRatio||1,br,os,lang:n.language||'',net:(n.connection&&n.connection.effectiveType)||''};}
-(()=>{const start=()=>{try{const o=JSON.parse(localStorage.getItem('oren4-evst')||'null');if(o&&o.st&&o.sid!==EV.sid&&(o.st.net+o.st.abt+o.st.srv+o.st.cli+o.st.nof+o.st.shd>0)){const {ok,cli,srv,abt,net,nof,shd}=o.st;track('prv',{ok,cli,srv,abt,net,nof,shd});const pe=EV.buf[EV.buf.length-1];if(pe&&pe.k==='prv'){pe.osid=o.sid;EV.prvE=pe;}}}catch(x){}/* #1602 the send counts of the page before (it may never have sent) go first */
+(()=>{const start=()=>{try{const o=JSON.parse(localStorage.getItem('oren4-evst')||'null');if(o&&o.st&&o.sid!==EV.sid&&(o.st.net+o.st.abt+o.st.srv+o.st.cli+o.st.nof+o.st.shd>0)){const {ok,cli,srv,abt,net,nof,shd}=o.st;track('prv',{ok,cli,srv,abt,net,nof,shd});const pe=EV.buf[EV.buf.length-1];if(pe&&pe.k==='prv'){pe.psid=String(o.sid).slice(0,16);EV.prvE=pe;}/* #1683 the row belongs to THIS session (its own event number i), the page before is named in psid: it can never share (session, i) with a row of the old session */}}catch(x){}/* #1602 the send counts of the page before (it may never have sent) go first */
   track('ss',evDevice());const l=EV.buf[EV.buf.length-1];if(l&&l.k==='ss'){EV.ssE=l;setTimeout(evStart,300);}};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
   addEventListener('load',()=>setTimeout(()=>{try{const nv=performance.getEntriesByType('navigation')[0];if(nv)track('perf',{load:Math.round(nv.loadEventStart||nv.duration),dcl:Math.round(nv.domContentLoadedEventEnd),ttfb:Math.round(nv.responseStart)});}catch(e){}},0));
   try{new PerformanceObserver(l=>{for(const x of l.getEntries())if(x.duration>200&&EV.lf<50){EV.lf++;track('lf',{ms:Math.round(x.duration)});}}).observe({type:'longtask',buffered:true});}catch(e){}
