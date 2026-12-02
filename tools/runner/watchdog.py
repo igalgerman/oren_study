@@ -1364,6 +1364,7 @@ def usage_tick():
     import usage_entities; importlib.reload(usage_entities); usage_entities.tick(tell, log, alarm=alarm, terminals=windows())
     import usage_monitor; importlib.reload(usage_monitor); usage_monitor.tick(tell, log, alarm=alarm)      # #1227: hook records, daily page, red alarm
     import skill_usage; importlib.reload(skill_usage); skill_usage.tick(alarm=alarm, log=log)      # #1597: a worker/reviewer ended without a required skill
+    import startup; importlib.reload(startup); startup.tick(alarm, log)      # #1322: start-up file over its cap = alarm; closed-issue notes -> archive
     import usage_report; importlib.reload(usage_report); usage_report.tick(tell, enabled=bool(R.CFG.get("usage_report", True)))   # #1333: one daily line, report only (also while frozen)
 
 def live_idle_data():
