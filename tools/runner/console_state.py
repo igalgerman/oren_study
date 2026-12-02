@@ -188,5 +188,9 @@ def tick(now=None, run=None, c=None, cache=None, reg=None, gov=None, own=None):
     except Exception as e:
         log(f"tick failed: {type(e).__name__}: {e}"); return True
 
+def state_url(base):
+    """The one place that names the state push endpoint (#880, #888 reuse it)."""
+    return base.rstrip("/") + STATE_PATH
+
 if __name__ == "__main__":
     print(ghcache.console_reads() or "no foreign repo is read")

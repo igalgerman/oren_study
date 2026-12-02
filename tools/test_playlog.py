@@ -67,6 +67,14 @@ t2 = "\n".join(P.summary(E2))
 ok("#730 summary: done/skip/left per mission", "add-0: done 1, skip 0, left 0" in t2 and "add-1: done 0, skip 1, left 1" in t2, t2)
 ok("#730 summary: no end events = no ends block", "mission ends" not in txt)
 
+# #1728 arcade minutes per game (two tower rounds of 17 and 3 min, one mole round): minutes, rounds, best score; a normal mission is not listed
+E3 = E2 + [{"sid": "s1", "i": 14, "t": T + 98000, "k": "mdone", "m": "arc-tower", "sec": 1020, "sc": 4},
+           {"sid": "s1", "i": 15, "t": T + 99000, "k": "mdone", "m": "arc-tower", "sec": 180, "sc": 6},
+           {"sid": "s1", "i": 16, "t": T + 99500, "k": "mdone", "m": "arc-mole", "sec": 60, "sc": 9}]
+t3 = "\n".join(P.summary(E3))
+ok("#1728 summary: arcade minutes per game", "arcade minutes per game" in t3 and "arc-tower: 2 rounds, 20 min (1200 s), best score 6" in t3 and "arc-mole: 1 rounds, 1 min (60 s), best score 9" in t3 and "add-0: 1 rounds" not in t3, t3)
+ok("#1728 summary: no arcade rounds = no arcade block", "arcade minutes" not in t2)
+
 # #838 end screens in the timeline
 E3 = EV + [{"sid": "s1", "i": 14, "t": T + 98000, "k": "pathend", "n": 3, "len": 4},
            {"sid": "s1", "i": 15, "t": T + 99000, "k": "timeup", "kind": "time"}]

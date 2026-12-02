@@ -1316,7 +1316,12 @@ try{const o=JSON.parse(localStorage.getItem(EV.k)||'null');if(o&&Array.isArray(o
 /* #1072 the buffer never loses events silently: every event cut by the trim (new events or a failed send put back) is counted in EV.drop; a 'drp' marker
    {n:new drops,tot:all drops} rides at the front of the next batch (EV.dm = drops already marked), so the count reaches the server without a session-end event.
    A marker that is itself cut is not a drop: its n is un-marked and goes out again. */
-function evTrim(){const x=EV.buf.length-EV.max;if(x<=0)return;for(const e of EV.buf.splice(0,x)){if(e.k==='drp')EV.dm=Math.max(0,EV.dm-(e.n|0));else EV.drop++;}}
+/* #1728 when the buffer is over EV.max (offline for long) the LOW-value kinds go first, oldest first: tier 0 = tap, au, clip and other noise, tier 1 = the rest, tier 2 (cut last) = answers,
+   missions and their ends, errors, session start/end, the drop marker. */
+const EV_T0=new Set(['tap','au','clip','lf','vis','perf','cwarn','snd','scr']),EV_T2=new Set(['ans','mis','mdone','mskip','mleft','err','cerr','ss','se','drp','path','pathend','timeup']);
+const evTier=k=>EV_T0.has(k)?0:EV_T2.has(k)?2:1;
+function evCut(e){if(e.k==='drp')EV.dm=Math.max(0,EV.dm-(e.n|0));else EV.drop++;}
+function evTrim(){let x=EV.buf.length-EV.max;if(x<=0)return;for(let t=0;t<3&&x>0;t++){const keep=[];for(const e of EV.buf){if(x>0&&evTier(e.k)===t){evCut(e);x--;}else keep.push(e);}EV.buf=keep;}}
 function evSan(d){const o={};if(d&&typeof d==='object')for(const k in d){const v=d[k];if(typeof v==='number'&&isFinite(v))o[k]=Math.round(v*100)/100;else if(typeof v==='boolean')o[k]=v?1:0;else if(typeof v==='string'&&v)o[k]=v.slice(0,120);}return o;}
 function track(k,d,force){try{if(kidSave)return;if(EV.n>=EV.cap&&!force){EV.drop++;return;}EV.n++;
   const e=Object.assign({s:EV.s,m:EV.m},evSan(d),{i:EV.n,t:Date.now(),k});if(!e.s)delete e.s;if(!e.m)delete e.m;if(isAuto())e.bot=1;/* #1604 every event of an automated page says so, a lost session start cannot unmark it */if(k==='tap')EV.tap={s:e.s,tg:e.tg,t:e.t};EV.buf.push(e);evTrim();if(window.SHOTS)SHOTS.on(e);}catch(x){}}
@@ -1346,7 +1351,7 @@ const evBase=()=>/claude\.ai|claudeusercontent/.test(location.host)||(location.p
 const evFam=()=>FAM.on?FAM.id:(window.__noFamily?null:/^https?:$/.test(location.protocol)||evBase()?FAMILY:null);
 function evPost(o){let ab=0,tm=0;const st=EV.st;try{const body=JSON.stringify(o),ac=typeof AbortController==='function'?new AbortController():null;st.szb=body.length;st.mxb=Math.max(st.mxb,body.length);EV.stV++;
   if(ac)tm=setTimeout(()=>{ab=1;try{ac.abort();}catch(x){}},window.__logTimeout||15000);
-  return fetch(evBase()+'/api/log',{method:'POST',headers:{'content-type':'application/json'},body,signal:ac?ac.signal:undefined}).then(r=>{st.lst=r.status;if(r.ok){st.ok++;return true;}if(r.status>=500){st.srv++;o.maybe=1;}else st.cli++;return false;},e=>{o.maybe=1;if(ab)st.abt++;else{st.net++;EV.err=String(e&&e.message||e).slice(0,100);}return false;}).then(x=>{clearTimeout(tm);EV.stV++;evStKeep();return x;});
+  return fetch(evBase()+'/api/log',{method:'POST',headers:{'content-type':'application/json'},body,signal:ac?ac.signal:undefined}).then(r=>{st.lst=r.status;if(r.ok){st.ok++;return true;}if(r.status>=500){st.srv++;o.maybe=1;}else{st.cli++;if(r.status!==408&&r.status!==429)o.rej=1;/* #1728 the server refuses this batch for good */}return false;},e=>{o.maybe=1;if(ab)st.abt++;else{st.net++;EV.err=String(e&&e.message||e).slice(0,100);}return false;}).then(x=>{clearTimeout(tm);EV.stV++;evStKeep();return x;});
  }catch(e){clearTimeout(tm);st.net++;EV.stV++;return Promise.resolve(false);}}
 const evStat=()=>Object.assign({},EV.st);
 function evMarks(){let n=0;if(EV.drop>EV.dm){EV.buf.unshift({i:++EV.n,t:Date.now(),k:'drp',n:EV.drop-EV.dm,tot:EV.drop});EV.dm=EV.drop;n++;}
@@ -1355,7 +1360,7 @@ function evStart(){try{if(EV.ssOk||EV.ssB)return;const e=EV.ssE;if(!e||EV.buf.in
   const later=()=>setTimeout(evStart,Math.min(30000,(window.__ssWait||2000)*Math.pow(2,Math.min(EV.ssN,5))));
   const fam=evFam();if(!fam||kidSave){if(!fam&&!kidSave&&!EV.nfc){EV.nfc=1;EV.st.nof++;EV.stV++;}EV.ssN++;later();return;}
   EV.ssB=1;const pv=EV.prvE&&EV.buf.indexOf(EV.prvE)>=0?EV.prvE:null;const o={fam,sid:EV.sid,ver:BUILD,tz:new Date().getTimezoneOffset(),ev:pv?[pv,e]:[e]};if(EV.bset.has(e)||(pv&&EV.bset.has(pv)))o.dup=1;
-  evPost(o).then(ok=>{EV.ssB=0;if(ok){EV.ssOk=1;EV.landed=Math.max(EV.landed,e.i);for(const x of o.ev){const k=EV.buf.indexOf(x);if(k>=0)EV.buf.splice(k,1);}evKeep();evShots();if(EV.buf.some(x=>x.osid))evFlush('sync');}else{EV.fail++;EV.ssN++;if(o.maybe)for(const x of o.ev)EV.bset.add(x);later();}});}catch(x){EV.ssB=0;}}
+  evPost(o).then(ok=>{EV.ssB=0;if(ok){EV.ssOk=1;EV.landed=Math.max(EV.landed,e.i);for(const x of o.ev){const k=EV.buf.indexOf(x);if(k>=0)EV.buf.splice(k,1);}evKeep();evShots();if(EV.buf.some(x=>x.osid))evFlush('sync');}else{EV.fail++;EV.ssN++;if(o.maybe)for(const x of o.ev)EV.bset.add(x);if(o.rej){EV.ssOk=1;evFlush('sync');return;}/* #1728 refused for good: the start no longer holds the other batches back (it goes in a normal batch, where a bad event is cut) */later();}});}catch(x){EV.ssB=0;}}
 function evShots(){try{const fam=evFam();if(!fam||kidSave||EV.shBusy||EV.busy||!window.SHOTS)return;const s=SHOTS.take(6e5,1,EV.landed)[0];if(!s)return;
   EV.shBusy=1;evPost({fam,sid:EV.sid,ver:BUILD,tz:new Date().getTimezoneOffset(),ev:[],sh:[s]}).then(ok=>{EV.shBusy=0;if(ok){EV.st.shs++;evShots();}else{s.tr=(s.tr|0)+1;EV.stV++;if(s.tr>=2)EV.st.shd++;else SHOTS.back([s]);}});}catch(x){EV.shBusy=0;}}
 function evFlush(why){try{const fam=evFam();if(kidSave)return;if(!fam){if(EV.buf.length&&!EV.nfc){EV.nfc=1;EV.st.nof++;EV.stV++;}return;}const hide=why==='hide';
@@ -1367,8 +1372,15 @@ function evFlush(why){try{const fam=evFam();if(kidSave)return;if(!fam){if(EV.buf
     while(n>1&&JSON.stringify(o).length>58000){n=n>>1;o=mk(n,1);}
     let sent=false;try{sent=!!(navigator.sendBeacon&&navigator.sendBeacon(evBase()+'/api/log',new Blob([JSON.stringify(o)],{type:'application/json'})));}catch(x){}
     for(const e of o.ev)EV.bset.add(e);if(sent)EV.st.bcn++;else EV.st.net++;EV.stV++;evKeep();return;}/* the events stay: a later send (dup:1) or load confirms them */
-  const o=mk(200+nm),ev=EV.buf.splice(0,o.ev.length);EV.busy=1;
-  evPost(o).then(ok=>{EV.busy=0;if(ok){for(const e of ev)if(!e.osid&&e.i>EV.landed)EV.landed=e.i;evKeep();evShots();}else{EV.fail++;if(o.maybe)for(const e of ev)EV.bset.add(e);EV.buf=ev.concat(EV.buf);evTrim();evKeep();}});}catch(x){EV.busy=0;EV.err=String(x&&x.stack||x).slice(0,300);}}
+  const o=mk((EV.bn||200)+nm),ev=EV.buf.splice(0,o.ev.length);EV.busy=1;
+  evPost(o).then(ok=>{EV.busy=0;if(ok){EV.bn=EV.bn&&EV.bn<100?EV.bn*2:0;/* #1728 after a hunt for a refused event the batch size grows back (doubling) */for(const e of ev)if(!e.osid&&e.i>EV.landed)EV.landed=e.i;evKeep();evShots();if(EV.buf.length>=200||(EV.bn&&EV.buf.length))setTimeout(()=>evFlush('sync'),0);/* #1728 a backlog goes out in a row, not one batch a minute */}
+    else{EV.fail++;if(o.maybe)for(const e of ev)EV.bset.add(e);
+      /* #1728 a refused (4xx) batch is never put back whole: it is halved (retried at once) until the one bad event is found, that event is cut and counted; the rest goes on (a poison batch used to block the log for hours until the buffer overflowed) */
+      if(o.rej){const real=ev.filter(e=>e.k!=='snd'&&e.k!=='drp');/* the markers (snd, drp) ride in front of every batch: they do not count */
+        if(real.length<=1){for(const e of real)evCut(e);EV.bn=1;/* the one refused event (or a refused marker) is gone */}
+        else{EV.bn=Math.max(1,real.length>>1);EV.buf=ev.filter(e=>e.k!=='snd').concat(EV.buf);evTrim();}
+        evKeep();setTimeout(()=>evFlush('sync'),0);return;}
+      EV.buf=ev.concat(EV.buf);evTrim();evKeep();}});}catch(x){EV.busy=0;EV.err=String(x&&x.stack||x).slice(0,300);}}
 function evDevice(){const n=navigator,ua=n.userAgent||'',w=Math.min(screen.width||0,screen.height||0),touch=(n.maxTouchPoints|0)>0||'ontouchstart' in window;
   const br=(/Edg\/(\d+)/.exec(ua)&&'Edge '+RegExp.$1)||(/(?:Chrome|CriOS)\/(\d+)/.exec(ua)&&'Chrome '+RegExp.$1)||(/Firefox\/(\d+)/.exec(ua)&&'Firefox '+RegExp.$1)||(/Version\/(\d+).*Safari/.exec(ua)&&'Safari '+RegExp.$1)||'other';
   const os=/Android/.test(ua)?'Android':/iPhone|iPad|iPod/.test(ua)||(/Mac/.test(ua)&&touch)?'iOS':/Windows/.test(ua)?'Windows':/Mac/.test(ua)?'Mac':/CrOS/.test(ua)?'ChromeOS':/Linux/.test(ua)?'Linux':'other';
