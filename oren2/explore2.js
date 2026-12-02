@@ -196,10 +196,12 @@ function pickQs(bank,L,n,id){const ok=bank.filter(q=>q.lv<=L),LN=window.LEARN;
     if(got.length===n)return got.sort((a,b)=>a.lv-b.lv);}catch(e){}
   const pool=shuffle(ok);pool.sort((a,b)=>(b.lv===L)-(a.lv===L));return pool.slice(0,Math.min(n,pool.length)).sort((a,b)=>a.lv-b.lv);}
 const mkQ=q=>{const opts=shuffle([q.a,...q.ds]);return {pr:`${q.art?`<div class="e2art sm">${q.art}</div>`:''}<div class="qq">${q.q}</div>`,opts:opts.map(x=>q.fmt?q.fmt(x):x),ans:opts.indexOf(q.a),cls:(q.cls||'tx')+' e2o',key:q.q+'|'+q.a,explain:q.ex||'',bank:q.bank,bkey:q.q};};
-function runQuiz(o,list){STEP=null;T.quiz({id:o.id,title:o.title,bg:o.bg,back:o.back,n:list.length,gen:i=>typeof list[i]==='function'?list[i]():mkQ(list[i])});}
+function runQuiz(o,list,redo){STEP=null;T.quiz({id:o.id,title:o.title,bg:o.bg,back:o.back,n:list.length,redo,gen:i=>typeof list[i]==='function'?list[i]():mkQ(list[i])});}
 /* a lesson + quiz activity: def = {id,name,icon,bg,title,cards:[{lv,art,t}],bank:[Q...],n} */
-function lessonAct(def){return Object.assign({},def,{run:back=>{const L=lvl(def.id),o={id:def.id,title:def.title||def.name,bg:def.bg,back};
-  const cards=def.cards.filter(c=>c.lv===L);lesson({...o,cards,then:()=>{const qs=def.gen?def.gen(L):pickQs(def.bank,L,def.n||6,def.id);runQuiz(o,qs);}});}});}
+function lessonAct(def){let o;return Object.assign({},def,{run:back=>{const L=lvl(def.id);o={id:def.id,title:def.title||def.name,bg:def.bg,back};
+  const cards=def.cards.filter(c=>c.lv===L);lesson({...o,cards,then:()=>go(L)});}});
+  /* #1618 one round; "again" draws the next one from the bank (seen items tracked), only while the bank holds more than one round */
+  function go(L){const n=def.n||6,qs=def.gen?def.gen(L):pickQs(def.bank,L,n,def.id);runQuiz(o,qs,def.gen||def.bank.filter(q=>q.lv<=L).length>n?()=>go(L):null);}}
 
 /* tap things in the right order. rounds = [{q, items:[{html,lbl}] in order, start, ex}] */
 function orderGame(o){let r=0,err=0,gems=0;O.setScreen('sTal',o.bg,o.back);const s=$('#sTal');
@@ -424,7 +426,7 @@ const YR_GK={id:'yr-gk',name:'יֶדַע כְּלָלִי',icon:()=>em('💡'),s
   Q(2,'מָה טָס בַּשָּׁמַיִם?','מָטוֹס',['אוֹטוֹבּוּס','רַכֶּבֶת']),
   Q(3,'כַּמָּה פְּעָמִים בַּיּוֹם כְּדַאי לְצַחְצֵחַ שִׁנַּיִם?','פַּעֲמַיִם',['אַף פַּעַם','פַּעַם בְּשָׁבוּעַ'],{art:em('🪥')}),Q(3,'מִי עוֹזֵר לְחַיּוֹת חוֹלוֹת?','וֵטֶרִינָר',['טַיָּס','סַפָּר'],{art:em('🐶')}),
   Q(3,'אָדֹם וְצָהֹב מְעֹרְבָּבִים יַחַד נוֹתְנִים...','כָּתֹם',['כָּחֹל','יָרֹק'],{art:em('🔴 + 🟡')}),Q(3,'מָה חוֹבְשִׁים עַל הָרֹאשׁ כְּשֶׁרוֹכְבִים עַל אוֹפַנַּיִם?','קַסְדָּה',['כּוֹבַע גֶּרֶב','מִשְׁקְפֵי שֶׁמֶשׁ'],{art:em('🚲')})],
- run:back=>{const L=lvl('yr-gk');runQuiz({id:'yr-gk',title:'יֶדַע כְּלָלִי',bg:'meadow',back},pickQs(YR_GK.bank,L,7,'yr-gk'));}};
+ run:back=>{const L=lvl('yr-gk'),o={id:'yr-gk',title:'יֶדַע כְּלָלִי',bg:'meadow',back},go=()=>runQuiz(o,pickQs(YR_GK.bank,L,7,'yr-gk'),YR_GK.bank.filter(q=>q.lv<=L).length>7?go:null);go();}};
 
 /* ================= 🧱 BLOCK BUILDING ================= */
 const PLANS={1:[['RRR','R.R','RRR'],['.R.','RRR','.R.'],['R..','RR.','RRR'],['RRR','.R.','.R.']],
