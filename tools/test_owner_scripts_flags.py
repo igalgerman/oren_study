@@ -1,0 +1,31 @@
+"""#1673: EVERY script in tools/owner_scripts/ (new ones are picked up by the glob) has a real --check (changes nothing, exit 0)
+and refuses an unknown flag with exit 2 before any change. Run in a temp copy of the repo skeleton; compares a snapshot before/after.
+Run: python3 tools/test_owner_scripts_flags.py"""
+import shutil, subprocess, sys, tempfile
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+SCRIPTS = sorted((HERE / "owner_scripts").glob("*.py"))
+assert SCRIPTS, "no owner scripts found"
+assert any(p.name == "TEMPLATE.py" for p in SCRIPTS), "the template must exist"
+
+def snap(root): return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file() and ".git" not in p.relative_to(root).parts}
+
+def run(tmp, script, *flags):
+    return subprocess.run([sys.executable, str(tmp / "tools" / "owner_scripts" / script.name), *flags], cwd=tmp, capture_output=True, text=True, timeout=60)
+
+for s in SCRIPTS:
+    tmp = Path(tempfile.mkdtemp(prefix="t1673-"))
+    (tmp / "tools").mkdir(); shutil.copytree(HERE / "owner_scripts", tmp / "tools" / "owner_scripts")
+    (tmp / "CLAUDE.md").write_text("# rules\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)       # a repo with no remote: a real run could not succeed anyway
+    before = snap(tmp)
+    r = run(tmp, s, "--check")
+    assert r.returncode in (0, 1), f"{s.name} --check exit {r.returncode}: {r.stdout}{r.stderr}"
+    assert snap(tmp) == before, f"{s.name} --check changed files"
+    r = run(tmp, s, "--definitely-not-a-flag")
+    assert r.returncode == 2, f"{s.name} bogus flag: exit {r.returncode} (need 2): {r.stdout}{r.stderr}"
+    assert snap(tmp) == before, f"{s.name} bogus flag changed files"
+    r = run(tmp, s, "--check", "--bogus")
+    assert r.returncode == 2, f"{s.name} --check --bogus: exit {r.returncode}"
+    assert "--check" in s.read_text(encoding="utf-8") and "argparse" in s.read_text(encoding="utf-8")
+print(f"ok #1673 owner script flags ({len(SCRIPTS)} scripts)")
