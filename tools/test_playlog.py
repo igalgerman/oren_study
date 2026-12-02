@@ -182,12 +182,18 @@ ok("#1187 clip report: one line per browser with clips, late, short and voice fa
    "Edge: 3 clips, 1 late, 1 short, 1 voice fail" in ct and "Chrome: 3 clips, 0 late, 0 short, 0 voice fail" in ct, ct)
 ok("#1187 clip report: an unknown expected length (-1) is never 'short'", "Chrome: 3 clips, 0 late, 0 short" in ct, ct)
 ok("#1187 clip report: counts only, no sentence ids or session ids", "s2" not in ct and "sid" not in ct and " e " not in ct, ct)
-ok("#1187 clip report: no clip events = one line saying so", P.clip_report(EV) == ["clips: no clip events"], str(P.clip_report(EV)))
+ok("#1187 clip report: no clip events = no lines", P.clip_report(EV) == [], str(P.clip_report(EV)))
+ok("#1187 clip report: --all (include_auto) keeps the automated sessions",
+   "Edge: 3 clips" in "\n".join(P.clip_report([dict(ssr("e", "Edge 130"), auto=1)] + CE[2:5], True)), "\n".join(P.clip_report([dict(ssr("e", "Edge 130"), auto=1)] + CE[2:5], True)))
+ok("#1187 clip report: a blank browser name does not crash and is grouped as other",
+   "other: 1 clips" in "\n".join(P.clip_report([ssr("b", "  "), clip("b", 2, 10, 1000, 1000)])), "\n".join(P.clip_report([ssr("b", "  "), clip("b", 2, 10, 1000, 1000)])))
+ok("#1187 clip report: a wait of exactly 2 s is late", "1 late" in "\n".join(P.clip_report([ssr("x", "Chrome 1"), clip("x", 2, 2000, 1000, 1000)])), "\n".join(P.clip_report([ssr("x", "Chrome 1"), clip("x", 2, 2000, 1000, 1000)])))
 ok("#1187 clip report: automated sessions are left out like in the summary",
    "Edge" not in "\n".join(P.clip_report([dict(ssr("e", "Edge 130"), auto=1)] + CE[2:5])), "\n".join(P.clip_report([dict(ssr("e", "Edge 130"), auto=1)] + CE[2:5])))
 ok("#1187 clip report: a session with no session-start row is grouped as unknown", "unknown: 1 clips" in "\n".join(P.clip_report([clip("z", 2, 10, 1000, 1000)])), "\n".join(P.clip_report([clip("z", 2, 10, 1000, 1000)])))
 st = "\n".join(P.summary(CE))
 ok("#1187 summary ends with the clip report", "clips by browser" in st and "Edge: 3 clips" in st, st)
+ok("#1187 a day with no clip events has no clip lines in the summary", "clips" not in "\n".join(P.summary(EV)), "\n".join(P.summary(EV)))
 
 print("RESULT playlog " + (f"{len(fails)} FAILED" if fails else "ok"))
 sys.exit(1 if fails else 0)
