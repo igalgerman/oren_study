@@ -594,6 +594,45 @@ def _issue_labels(n, log=None):
     except (ValueError, KeyError, TypeError, AttributeError): return None
 ISSUE_LABELS = _issue_labels          # tests swap in a fake (#1390)
 
+def _approver_files(pr, log=None):
+    """#1607: ALL files of the PR (paged, renames with their old path) + their patches. Files None (-> the owner decides) when a read fails
+    or the count differs from the PR's changed_files."""
+    import approver
+    rc, out = run(["gh", "api", f"repos/{REPO}/pulls/{pr}"], log=log)
+    if rc: return None, {}
+    total, raw = json.loads(out).get("changed_files"), []
+    for page in range(1, 31):                                   # GitHub lists at most 3000 files
+        rc, out = run(["gh", "api", f"repos/{REPO}/pulls/{pr}/files?per_page={approver.PAGE}&page={page}"], log=log)
+        js = json.loads(out) if rc == 0 else None
+        if not isinstance(js, list): return None, {}
+        raw += js
+        if len(js) < approver.PAGE: break
+    return approver.file_list(raw, total), {f.get("filename"): f.get("patch") for f in raw if isinstance(f, dict)}
+
+def _approver_mark(pr, head, issues):
+    """#1607: .runs/<n>/approver_<sha12> holds the one-time code of the approver run THIS runner started for this head (never on GitHub)."""
+    return _resume_file(issues[0] if issues else pr, f"approver_{(head or '')[:12]}")
+
+def _approver_code(pr, head, issues):
+    try: return _approver_mark(pr, head, issues).read_text(encoding="utf-8").strip()
+    except OSError: return ""
+
+def _trusted(c): return bool(trust.only([c]))
+
+def _approver_ok(pr, head, d):
+    """#1607: True when tools/runner/approver.py lets an agent approval stand for this head (no owner-only reason, approved for EXACTLY this
+    head by the approver run this runner started: its one-time code). Any unreadable input or no started run -> False (the owner decides)."""
+    import approver
+    try:
+        code = _approver_code(pr, head, pr_issues(d.get("body")))
+        if not code: return False
+        files, pt = _approver_files(pr)
+        if files is None: return False
+        cs = json.loads(gh("pr", "view", str(pr), "--json", "comments")[1] or "{}").get("comments", [])
+        return approver.allowed(pr, head, files, d.get("labels"), pt, cs, code, _trusted)
+    except (ValueError, AttributeError, TypeError, KeyError): return False
+APPROVER_OK = _approver_ok          # tests swap in a fake (#1607)
+
 def unreadable_cause(out, rc):
     """Pure (#932, #1610): why a merge-path read gave no answer: a GitHub rate limit, a budget wait (ghcache's slow / critical guard), or the gh exit."""
     if ghcache.rate_limited(out): return "GitHub rate limit"
@@ -630,6 +669,8 @@ def _merge_block(pr, log=None, repo=None, sha=""):
         st = MERGE_OK(pr, head, pr_issues(body))
         if st == "error": return "cannot read the owner gate of PR #%s (merge-OK)" % pr
         allow = st == "open"
+        if not allow and APPROVER_OK(pr, head, d):           # #1607: a separate Opus approver approved this exact head and no owner-only reason exists
+            allow = True
     why = merge_refusal(js, allow_owner=allow)
     if why: return merge_ok_hint(why) if merge_ok_labels(d.get("labels")) else why     # #1301: say where the owner answers
     why = _split_guards().tree_refusal([f.get("path", "") for f in d.get("files") or []], body, d.get("headRefName") or "")
@@ -654,7 +695,50 @@ def merge_ok_post_if_green(pr, sha, issues, title="", log=None):
     verdict = remote.verdict_from([c.get("body", "") for c in trust.only(cs)])[0] or "VERDICT: PASS"
     merge_ok.ensure_item(pr, issues, sha, title, verdict, REPO)
     return True
+def _approver_ask(pr, sha, issues, d, log=None):
+    """#1607: for a PR with no owner-only reason, start ONE separate Opus approver session per head with a one-time code only it sees
+    (marker file; never raises, a failure is logged). The owner's merge-OK item is still posted after it: an approval that arrives opens the
+    gate and the item is simply answered as moot."""
+    import approver, secrets
+    n = issues[0] if issues else pr
+    try:
+        mark = _approver_mark(pr, sha, issues)
+        if mark.exists(): return False                          # once per head (no reads on later passes)
+        files, pt = _approver_files(pr, log)
+        why = approver.needs_owner(files, d.get("labels"), pt)
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        if why:                                                 # an empty marker = this head stays with the owner (logged once)
+            if files is not None: mark.write_text("", encoding="utf-8")
+            log_to(log, f"[runner] #1607: PR #{pr} stays with the owner: {why}"); return False
+        code = secrets.token_hex(8)
+        mark.write_text(code, encoding="utf-8")
+        res = remote.start(n, approver.prompt(n, pr, sha, REPO, code, remote.NO_MERGE), str(MAIN_CHECKOUT),
+                           name=f"approver-{pr}", model="opus", effort="medium")
+        if not res.get("ok"): log_to(log, f"[runner] #1607: approver start for PR #{pr} failed: {res.get('error', '')[:160]}")
+        return bool(res.get("ok"))
+    except Exception as e:
+        log_to(log, f"[runner] #1607: approver for PR #{pr} not started: {type(e).__name__}: {e}"); return False
+APPROVER_ASK = _approver_ask          # tests swap in a fake (#1607)
+
 MERGE_OK_POST = merge_ok_post_if_green     # tests swap in a fake (#1349)
+
+def _approver_notice(pr, sha, log=None):
+    """#1607 Acceptance 4: a PR the approver approved has merged -> ONE console notice for the owner with the approver's plain sentences
+    (the Sunday round lists it as a decision he can override). Not when the owner tapped the merge-OK himself. Once per head; never raises."""
+    import approver, owner_push
+    try:
+        if not re.fullmatch(r"[0-9a-f]{40}", sha or "") or not any(RUNS.glob(f"*/approver_{sha[:12]}")): return False   # no approver run: no read
+        d = json.loads(gh("pr", "view", str(pr), "--json", "body,comments", log=log)[1] or "{}")
+        issues, cs = pr_issues(d.get("body")), d.get("comments") or []
+        code = _approver_code(pr, sha, issues)
+        if approver.approval_state(pr, sha, cs, code, _trusted) != "approved": return False
+        sent = _approver_mark(pr, sha, issues).with_name(f"approver_notice_{sha[:12]}")
+        if sent.exists() or MERGE_OK(pr, sha, issues) == "open": return False
+        sent.write_text("sent", encoding="utf-8")
+        return bool(owner_push.send(approver.notice_text(pr, approver.approver_comment(code, cs, _trusted)), silent=True))
+    except Exception as e:
+        log_to(log, f"[runner] #1607: approver notice for PR #{pr} not sent: {type(e).__name__}: {e}"); return False
+APPROVER_NOTICE = _approver_notice          # tests swap in a fake (#1607)
 
 def guard_wait_line(pr, why, reset_s):
     """Pure (#932, #1610): the log line when the merge guard could not be read: a budget wait says so; the reset time only when one is known."""
@@ -678,6 +762,8 @@ def merge_ok_wait(pr, sha, log=None):
     st = MERGE_OK(pr, sha, issues)
     if st == "open": return
     if st == "error": raise MergeOkWaiting("cannot read the owner gate of PR #%s (merge-OK)" % pr, pr=pr, sha=sha, issues=issues, unreadable=True)
+    if APPROVER_OK(pr, sha, d): return                           # #1607: the separate Opus approver approved this exact head
+    APPROVER_ASK(pr, sha, issues, d, log)                        # #1607: no owner-only reason -> start the approver (once per head); else the owner's item below
     MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
     raise MergeOkWaiting(f"PR #{pr} waits for the owner's merge-OK (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
 
@@ -3233,7 +3319,9 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         res = ci_merge(get_checks, rerun, merge, time.sleep, int(CFG.get("ci_timeout_minutes", 60)) * 60, stamp=stamp, ended=over, mark=mark, state=state, pending_poll_s=60)
         if res[0] != "moved": break
     if res[0] == "ended": raise Ended("CI merge")
-    if res[0] == "merged": return 0, "merged PR #%d" % pr
+    if res[0] == "merged":
+        APPROVER_NOTICE(pr, sha, log)                            # #1607: the owner hears what an agent approved for him
+        return 0, "merged PR #%d" % pr
     disable_auto(pr, log)                                        # #185: not merged -> a later (unreviewed) push must not auto-merge
     if res[0] == "red": return 6, "CI RED\n" + "\n".join(res[1])
     if res[0] == "conflict": return 2, "CONFLICT: main moved after green CI (gh pr merge reports merge conflicts)"
