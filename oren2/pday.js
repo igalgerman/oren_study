@@ -181,6 +181,8 @@ function didSec(box,d,sec){const rows=DL.rows(d);if(d===today()&&window.STORYMIX
     if(d===today()&&e[6]==='p'&&x.pc&&x.k!=='now'&&x.k!=='new'&&e[0]>=lastReal&&!cmds().some(c=>c.k==='undo'&&c.a===x.pc)){const b=h('button','pchip','בטל');b.onclick=()=>{P.undo(x.pc);P.refresh();};r.appendChild(b);}});
   pend.forEach(c=>{const r=h('div','prow dlrow dl-p pdpend',pendRowHTML(c));const b=h('button','pchip','בטל');b.onclick=()=>{P.undo(c.i);P.refresh();};r.appendChild(b);L.appendChild(r);});}
 /* the plan ahead: the missions still open today, in order; per row one ✕, a tap on the row shows the rest */
+/* #1729 the typing level he played that day and its accuracy (no play numbers beyond the level and the accuracy shown to the parent) */
+function typSec(box,d,sec){const ty=(T.S().typ||{}).days||{},x=ty[d];if(!x)return;sec(box,'הקלדה',`<div class="prow"><span class="pn">שלב ${x.l} מתוך ${T.TYPE.COURSE.length}</span><span class="pc">דיוק ${x.a}%</span></div>`);}
 let rowOpen=null;
 function planSec(box,sec){const d=planView();if(!d)return;const left=d.t.map((id,n)=>({id,n})).filter(x=>!d.done[x.n]);
   const s=sec(box,'התוכנית להמשך','');
@@ -267,6 +269,6 @@ P.view=(box,opts)=>{const d=P.vd&&P.vd<=today()&&P.vd>=dayAt(13)?P.vd:today();P.
   nav.append(prev,h('b','pdday',dayName(d)),next);box.appendChild(nav);
   if(d===today()){const nb=h('div','pnow');box.appendChild(nb);opts.nowTop&&opts.nowTop(nb);}
   const sec0=((T.S().time||{})[d]|0);box.appendChild(h('div','pdtot',`⏱️ ${d===today()?'היום':'ביום הזה'}: <b>${Math.floor(sec0/60)} דק׳</b> משחק`));
-  learnSec(box,d,sec);didSec(box,d,sec);if(d===today()){planSec(box,sec);sugSec(box,sec);}strongSec(box,d,sec);weekSec(box,d,sec);askSec(box,d);};
+  learnSec(box,d,sec);didSec(box,d,sec);typSec(box,d,sec);if(d===today()){planSec(box,sec);sugSec(box,sec);}strongSec(box,d,sec);weekSec(box,d,sec);askSec(box,d);};
 P.refresh=()=>{if(last&&last.box.isConnected)P.view(last.box,last.opts);};
 })();
