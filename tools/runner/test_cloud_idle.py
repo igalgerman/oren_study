@@ -5,7 +5,7 @@ T0 = 1_800_000_000; M = 60
 ts = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 def cache(prog): return {"closed": [{"closedAt": ts(prog)}], "prs": [], "open": []}
 sent = []
-def go(st, now_min, prog_min, ready=3, beat=None):
+def go(st, now_min, prog_min, ready=3, beat=1200):   # beat 1200 s = the PC beat is stale (PC off)
     msg, st = C.tick(T0 + now_min * M, cache(T0 + prog_min * M), ready, beat, st, sent.append); return msg, st
 # first look at 0 (restart never alarms at once); 29 min idle -> no; 31 -> one send
 m, st = go({}, 0, 0); assert m is None
@@ -19,10 +19,32 @@ m, st = go(st, 31 + 181, 0); assert m and m.startswith("תזכורת") and len(s
 m, st = go(st, 400, 399); assert m == "חזר לעבוד" and len(sent) == 3
 m, st = go(st, 401, 399); assert m is None
 # a commit 10 min ago (31 min after the start) -> no alarm
-s2 = []; m, st2 = C.tick(T0 + 31 * M, cache(T0 + 21 * M), 3, None, {"since": T0}, s2.append); assert m is None and not s2
+s2 = []; m, st2 = C.tick(T0 + 31 * M, cache(T0 + 21 * M), 3, 1200, {"since": T0}, s2.append); assert m is None and not s2
 # PC beat fresh (< 10 min) -> silent even when idle; stale beat -> speaks
 m, _ = C.tick(T0 + 31 * M, cache(T0), 3, 120, {"since": T0}, s2.append); assert m is None
 m, _ = C.tick(T0 + 31 * M, cache(T0), 3, 1200, {"since": T0}, s2.append); assert m and len(s2) == 1
 # nothing ready -> no alarm
-m, _ = C.tick(T0 + 99 * M, cache(T0), 0, None, {"since": T0}, s2.append); assert m is None
+m, _ = C.tick(T0 + 99 * M, cache(T0), 0, 1200, {"since": T0}, s2.append); assert m is None
+# never published (PC_BEAT_TS unset) -> silent, no double-send with #891
+m, _ = C.tick(T0 + 99 * M, cache(T0), 3, None, {"since": T0}, s2.append); assert m is None and len(s2) == 1
+# one shared decision: thresholds from config.toml, decide() delegates to progress_alarm.decide
+import progress_alarm as P
+assert (C.IDLE_MIN, C.AGAIN_H, C.BEAT_FRESH_S) == (30, 3, 600) and P._C.get("cloud_idle_min") == 30 and P._C.get("cloud_idle_again_h") == 3
+a = C.decide(T0 + 31 * M, T0, 3, 1200, {"since": T0}); b = P.decide(T0 + 31 * M, T0, 3, {"since": T0}, min_=30, remind_h=3); assert a == b and a[0] == "send"
+# a failing push never raises and the state is kept (no repeat storm, no failed run)
+def boom(_): raise OSError("no url")
+m, st3 = C.tick(T0 + 31 * M, cache(T0), 3, 1200, {"since": T0}, boom); assert m is None and st3.get("alarm_at")
+# no secrets -> 'no secrets', exit 0, nothing sent
+import subprocess, sys
+r = subprocess.run([sys.executable, "cloud_idle.py", os.path.join(tempfile.mkdtemp(), "s.json")], capture_output=True, text=True, env={**os.environ, "CONSOLE_URL": "", "CONSOLE_PUSH_KEY": ""})
+assert r.returncode == 0 and "no secrets" in r.stdout, (r.returncode, r.stdout, r.stderr)
+# progress from a branch past the 20th still counts (no [:20] cap)
+names = [f"lane/{i}" for i in range(30)]
+def fake(path):
+    if "/branches" in path: return [{"name": n} for n in names]
+    if "/commits?sha=" in path: return [{"commit": {"committer": {"date": ts(T0 + 5 * M) if path.endswith("sha=lane/27&per_page=1") else "2020-01-01T00:00:00Z"}}}]
+    if "labels=ready-for-agent" in path: return [{"body": "x"}]
+    return []
+C._gh = fake
+ready, cc = C.gather("o/r"); assert ready == 1 and P.last_progress(cc) == T0 + 5 * M
 print("ok")
