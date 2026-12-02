@@ -67,6 +67,10 @@ E.PUZ.forEach((f, i) => {
   const solveAll = async (n = 60) => { for (let k = 0; k < n && !(await ovOpen()); k++) { await p.evaluate(() => window.CHESS.solve()); await L.sleep(160); } return ovOpen(); };
   const open = id => p.evaluate(id => { document.querySelector('#ov').hidden = true; window.TAL.ACT[id].run(() => {}); }, id);
   const acts = () => p.evaluate(() => { const b = window.TAL.ACT['chess-board'].b; return b.acts.filter(a => /^chess-/.test(a.id) && (!a.avail || a.avail())).map(a => a.id); });
+  // #1742 the coach's show at the start of a lesson: the first task's squares light up one by one, then the friend says "עַכְשָׁו אַתָּה!"
+  const coachShow = async name => { let sh = null; for (let k = 0; k < 60; k++) { sh = await p.evaluate(() => Object.assign({}, window.CHESS.SHOW)); if (sh.said) break; await L.sleep(50); }
+    const now = await p.evaluate(() => { const F = window.FRIEND; return !!F && F.said.slice(-4).some(x => x.includes(window.CHESS.NOW)); });
+    ok(`coach (${name}): the squares light up one by one on the board, then "עַכְשָׁו אַתָּה!"`, sh.said && sh.n > 0 && sh.shown === sh.n && now, JSON.stringify(sh)); };
 
   await p.evaluate(() => window.TAL.openBuilding(window.TAL.ACT['chess-board'].b)); await L.sleep(200);
   ok('at first only "the board and the pieces" is open', eq(await acts(), ['chess-board']));
@@ -74,12 +78,24 @@ E.PUZ.forEach((f, i) => {
 
   // ---- 1. board & names ----
   await open('chess-board'); await L.sleep(150);
+  await coachShow('board');
+  // #1742 the board itself: the first task is the king's row (side to side), the last one his column (up and down)
+  const row = await p.evaluate(() => { const C = window.CHESS.cur; const t = [...C.target]; return { col: C.col, rowOk: t.length === 7 && t.every(x => (x >> 3) === (C.sq >> 3)), lit: C.lit.length }; });
+  ok('board: the first task is the king\'s row: exactly the 7 other squares of his row are the answer', row.col === 0 && row.rowOk && row.lit === 7, JSON.stringify(row));
+  await shot('row');
+  ok('board: a square outside the row is refused (not counted, the task goes on)', await p.evaluate(() => { const C = window.CHESS.cur; const bad = [...Array(64).keys()].find(x => x !== C.sq && !C.target.has(x)); document.querySelector(`#sTal .cq[data-s="${bad}"]`).click(); return C.got.size === 0 && window.__quiz.i === 0; }));
+  await p.evaluate(() => window.CHESS.solve()); await L.sleep(400);
+  // light or dark: the answer is the colour of the king's square on the screen
+  const lt = await p.evaluate(() => { const C = window.CHESS.cur; const c = document.querySelector(`#sTal .cq[data-s="${C.sq}"]`); return { i: window.__quiz.i, dark: C.dark, dom: c.classList.contains('dk'), ans: C.ans(), opts: [...document.querySelectorAll('#sTal .chs .chb')].map(b => b.textContent) }; });
+  ok('board: light or dark: the answer matches the square\'s colour on the board', lt.i === 1 && lt.dark === lt.dom && lt.opts[lt.ans] === (lt.dark ? 'כֵּהָה' : 'בְּהִירָה'), JSON.stringify(lt));
   await shot('names');
   // wrong answers on a find task are counted, right square ends it
-  for (let k = 0; k < 8 && !(await p.evaluate(() => !!document.querySelector('#sTal .czb'))); k++) { await p.evaluate(() => window.CHESS.solve()); await L.sleep(160); }
+  for (let k = 0; k < 8 && !(await p.evaluate(() => document.querySelector('#sTal .qq').textContent.includes('אֵיפֹה'))); k++) { await p.evaluate(() => window.CHESS.solve()); await L.sleep(160); }
   await shot('find');
   const findOk = await p.evaluate(() => { const q = document.querySelector('#sTal .qq').textContent; return q.includes('גַּע'); });
   ok('find-the-piece task on the start position', findOk);
+  for (let k = 0; k < 8 && !(await p.evaluate(() => window.CHESS.cur && window.CHESS.cur.col === 1)); k++) { await p.evaluate(() => window.CHESS.solve()); await L.sleep(160); }
+  ok('board: the last task is the king\'s column: exactly the 7 other squares of his column', await p.evaluate(() => { const C = window.CHESS.cur; const t = [...C.target]; return C.col === 1 && t.length === 7 && t.every(x => (x & 7) === (C.sq & 7)); }));
   ok('board & names finishes', await solveAll());
   ok('board: recorded, "how pieces move" opens', await p.evaluate(() => (window.TAL.S().tl['chess-board'] || {}).s === 3) && (await acts()).includes('chess-moves'));
 
@@ -103,6 +119,12 @@ E.PUZ.forEach((f, i) => {
     if (k === 0) await shot('moves-task');
     ok(`moves: ${u} has squares to find (${chk.n})`, chk.n > 0);
     ok(`moves: ${u} finishes`, await solveAll());
+    if (k === 0) {
+      // #1742 after the rook only: the mini games (bishop, knight) stay closed, and the day path offers the piece lessons again
+      ok('unlock: after the first piece lesson the mini games are still closed (they need all six pieces)', eq(await acts(), ['chess-board', 'chess-moves']));
+      const dp0 = await p.evaluate(() => { const C = window.CHESS; return { mv: C.ST().mv, moves: (window.TAL.S().tl['chess-moves'] || {}).s, a: C.dayStep(), step: C.progress().step }; });
+      ok('daily path: with the piece lessons at 2+ stars but not all pieces learned, chess stays on the path (chess-moves again, parent step 2)', dp0.mv === 1 && dp0.moves >= 2 && dp0.a === 'chess-moves' && dp0.step === 2, JSON.stringify(dp0));
+    }
     if (k === 2) await shot('moves-result');
   }
   ok('all six pieces learned; the mini games open next (unlock order: each step after 2+ stars on the one before)', await p.evaluate(() => window.CHESS.ST().mv === 6) && eq(await acts(), ['chess-board', 'chess-moves', 'chess-mini']));
@@ -111,6 +133,14 @@ E.PUZ.forEach((f, i) => {
   // ---- 2b. mini games: each piece alone, the fewest moves ----
   await open('chess-mini'); await L.sleep(150); await shot('mini');
   ok('mini: the friend opens the lesson with his story', await p.evaluate(() => window.CHESS.COACHED.slice(-1)[0] === window.CHESS.COACH.mini));
+  await coachShow('mini');
+  // #1742 the goal is spoken (part of the instruction), in words; the apple games talk about the apple, never about stars
+  const mw = await p.evaluate(() => { const C = window.CHESS; const said = String(window.OREN.sayNow || ''); const W = C.miniWords; const ap = C.MINI.find(x => x.ch !== '★'), st = C.MINI.find(x => x.ch === '★');
+    const all = [1, 2, 3, 4, 5, 6, 9].flatMap(n => [W(ap, n), W(st, n)]).flatMap(w => Object.values(w));
+    return { said, goal: C.cur.words.goal, noDigit: all.every(t => !/\d/.test(t)), two: W(st, 2).goal, apple: [1, 2, 3].map(n => W(ap, n)).every(w => Object.values(w).every(t => !t.includes('כּוֹכָב')) && w.answer.includes('תַּפּוּחַ')) }; });
+  ok('mini: the goal ("נַסֵּה בִּשְׁנֵי מַהֲלָכִים.") is in the spoken instruction', mw.said.includes(mw.goal) && mw.two === 'נַסֵּה בִּשְׁנֵי מַהֲלָכִים.', JSON.stringify(mw));
+  ok('mini: no digit in any mini-game line (the number of moves is a word)', mw.noDigit);
+  ok('mini: the apple games talk about the apple, never about stars', mw.apple);
   const mg = await p.evaluate(() => { const c = window.CHESS.cur; return { pc: c.pc, tg: c.tg.length, min: c.min, stars: document.querySelectorAll('#sTal .czst').length }; });
   ok('mini: the rook game shows its stars and has a fewest-moves goal', mg.pc === 'R' && mg.tg === 2 && mg.stars === 2 && mg.min === 2, JSON.stringify(mg));
   ok('mini: a square the rook cannot reach is refused (no move counted)', await p.evaluate(() => { const c = window.CHESS.cur; const E = window.CHESS.ENG; const bad = [...Array(64).keys()].find(s => s !== c.cur && (s & 7) !== (c.cur & 7) && (s >> 3) !== (c.cur >> 3)); document.querySelector(`#sTal .cq[data-s="${bad}"]`).click(); return c.moves === 0; }));
@@ -135,17 +165,28 @@ E.PUZ.forEach((f, i) => {
 
   // ---- 3. capture ----
   await open('chess-capture'); await L.sleep(150); await shot('capture');
+  await coachShow('capture');
   ok('capture: exactly one black piece can be taken (engine)', await p.evaluate(() => { const E = window.CHESS.ENG, C = window.CHESS.cur; const pos = { b: C.b, t: 'w', c: '', ep: -1 }; const caps = new Set(E.legal(pos).filter(m => m.cap).map(m => m.t)); return caps.size === 1 && caps.has(C.target); }));
   const wc = await p.evaluate(() => { const C = window.CHESS.cur; const s = C.b.findIndex((x, k) => x && x === x.toLowerCase() && k !== C.target); document.querySelector(`#sTal .cq[data-s="${s}"]`).click(); return window.__quiz.i; });
   ok('capture: tapping the wrong black piece does not finish the task', wc === 0);
   // tap a black piece that is NOT the answer -> red, still waiting
   const wrongCap = await p.evaluate(() => { const cells = [...document.querySelectorAll('#sTal .cq')]; const blacks = cells.filter(c => c.querySelector('.czp.b')); return blacks.length; });
   ok('capture: three black pieces on the board', wrongCap === 3, String(wrongCap));
+  // #1742 the last two tasks: two black pieces can be taken, a black piece guards one of them; only the unguarded one is right
+  for (let k = 0; k < 8 && (await p.evaluate(() => window.__quiz.i)) < 4; k++) { await p.evaluate(() => window.CHESS.solve()); await L.sleep(200); }
+  const gd = await p.evaluate(() => { const E = window.CHESS.ENG, C = window.CHESS.cur; const pos = { b: C.b, t: 'w', c: '', ep: -1 }; const caps = E.legal(pos).filter(m => m.cap);
+    const g = t => { const m = caps.find(x => x.t === t); return E.attacked(E.make(pos, m).b, t, 'b'); };
+    const r = { i: window.__quiz.i, guard: C.guard, n: new Set(caps.map(m => m.t)).size, tg: g(C.target), ot: g(C.other) };
+    document.querySelector(`#sTal .cq[data-s="${C.other}"]`).click(); r.after = window.__quiz.i; r.msg = document.querySelector('#sTal .czmsg').textContent; return r; });
+  ok('capture: two pieces can be taken, the answer is the one nobody guards (engine)', gd.i === 4 && gd.guard && gd.n === 2 && !gd.tg && gd.ot, JSON.stringify(gd));
+  ok('capture: tapping the guarded piece is wrong ("שׁוֹמְרִים"), the task goes on', gd.after === 4 && gd.msg.includes('שׁוֹמְרִים'), JSON.stringify(gd));
+  await shot('capture-guard');
   ok('capture finishes', await solveAll());
   ok('check opens after capture', (await acts()).includes('chess-check'));
 
   // ---- 4. check ----
   await open('chess-check'); await L.sleep(150); await shot('is-check');
+  await coachShow('check');
   const ans = await p.evaluate(() => window.__quiz.ans);
   ok('is-the-king-in-check: yes/no answer matches the engine', await p.evaluate(() => { const E = window.CHESS.ENG, C = window.CHESS.cur; return (C.ans() === 0) === E.inCheck(C.pos) && C.pos.b.includes('k'); }));
   for (let k = 0; k < 6 && !(await p.evaluate(() => document.querySelector('#sTal .qq').textContent.includes('הַצֵּל'))); k++) { await p.evaluate(() => window.CHESS.solve()); await L.sleep(160); }
@@ -165,6 +206,7 @@ E.PUZ.forEach((f, i) => {
 
   // ---- 5. mate in one ----
   await open('chess-mate'); await L.sleep(150);
+  await coachShow('mate');
   // a non-mating legal move is refused with "not mate"
   const nm = await p.evaluate(() => {
     const E = window.CHESS.ENG; const fen = E.PUZ[0]; const pos = E.fromFEN(fen);
@@ -183,6 +225,7 @@ E.PUZ.forEach((f, i) => {
   // ---- 5b. the opening ideas ----
   ok('the opening ideas open after mate (2+ stars)', (await acts()).includes('chess-open') && !(await acts()).includes('chess-play'));
   await open('chess-open'); await L.sleep(150); await shot('open');
+  await coachShow('open');
   ok('open: the friend tells the idea first', await p.evaluate(() => window.CHESS.COACHED.slice(-1)[0] === window.CHESS.COACH.open));
   ok('open: a non-centre move is refused (still on task 1)', await p.evaluate(() => { const E = window.CHESS.ENG; const pos = E.fromFEN(E.START); const m = E.legal(pos).find(x => E.sqName(x.f) === 'a2' && E.sqName(x.t) === 'a3'); document.querySelector(`#sTal .cq[data-s="${m.f}"]`).click(); document.querySelector(`#sTal .cq[data-s="${m.t}"]`).click(); return window.__quiz.i === 0; }));
   ok('opening lesson finishes (centre, knight, bishop, castle)', await solveAll());
@@ -191,6 +234,7 @@ E.PUZ.forEach((f, i) => {
   // ---- 6. game vs the gentle bot ----
   ok('game opens after the opening lesson', (await acts()).includes('chess-play'));
   await open('chess-play'); await L.sleep(200); await shot('game-start');
+  await coachShow('game');
   ok('game: one instruction line + a big arrow hint for the first move; no a–h/1–8 labels', await p.evaluate(() => document.querySelectorAll('#sTal .czarrow').length === 1 && document.querySelectorAll('#sTal .czq,#sTal .czsub').length === 0 && !document.querySelector('#sTal .rk,#sTal .fl') && !/[a-h][1-8]|\b[1-8]\b/.test(document.querySelector('#sTal .czb').textContent)));
   // #7: the one line is short, spoken, and points at the arrow; the arrow shows a legal first move (e2 → e4)
   const gi = await p.evaluate(() => { const t = document.querySelector('#sTal .czmsg').textContent; const s = String(window.OREN.sayNow || '');
@@ -201,6 +245,7 @@ E.PUZ.forEach((f, i) => {
   const hn = await p.evaluate(() => { const C = window.CHESS; const before = JSON.stringify(C.cur.pos); const m = C.cur.hint(); const F = window.FRIEND; return { same: JSON.stringify(C.cur.pos) === before, turn: C.cur.pos.t, piece: !!m, marked: document.querySelectorAll('#sTal .cq.hint').length, line: C.COACHED.slice(-1)[0], said: F ? F.said.slice(-1)[0] : '', hints: C.cur.hints, line2: C.hintLine('N') }; });
   ok('hint: the board is unchanged and it is still the kid\'s turn (the hint never makes a move)', hn.same && hn.turn === 'w' && hn.piece, JSON.stringify(hn));
   ok('hint: one piece is marked and the friend says "maybe look at your knight?" style line', hn.marked === 1 && hn.line2 === 'אוּלַי תִּסְתַּכֵּל עַל הַפָּרָשׁ שֶׁלְּךָ?' && hn.hints === 1, JSON.stringify(hn));
+  await shot('game-hint');
   ok('hint: the "רֶמֶז" button is on the game screen', await p.evaluate(() => [...document.querySelectorAll('#sTal .czhint')].some(b => b.textContent.includes('רֶמֶז'))));
   ok('game: the level starts at 1 and the bot at that level is legal (browser engine)', await p.evaluate(() => { const C = window.CHESS, E = C.ENG; if (C.cur.lvl !== 1) return false; for (const lvl of [1, 2, 3]) { const pos = E.fromFEN(E.START); for (let k = 0; k < 20; k++) { const m = C.botMove(pos, lvl); if (!E.legal(pos).some(x => x.f === m.f && x.t === m.t)) return false; } } return true; }));
   await p.evaluate(() => { const C = window.CHESS, E = C.ENG; C.cur.play(E.legal(C.cur.pos).find(m => E.sqName(m.f) === 'e2' && E.sqName(m.t) === 'e4')); });
@@ -225,6 +270,7 @@ E.PUZ.forEach((f, i) => {
   });
   ok('game: every move accepted, the bot answers, the game ends (an early mate is a valid end)', g.illegal === 0 && g.over && g.moves >= 1, JSON.stringify(g));
   await shot('game-end');
+  ok('best move line: the queen "הָלְכָה", the rook "הָלַךְ"', await p.evaluate(() => window.CHESS.bestLine('Q').includes('הַמַּלְכָּה שֶׁלְּךָ הָלְכָה') && window.CHESS.bestLine('r').includes('הַצְּרִיחַ שֶׁלְּךָ הָלַךְ')));
   ok('game: after the game the friend shows the kid\'s best move on a board, then the result', !!g.best && g.best.board === 1 && g.best.txt.includes('הַכִּי יָפֶה') && g.over, JSON.stringify(g.best));
   ok('game recorded', await p.evaluate(() => (window.TAL.S().tl['chess-play'] || {}).n >= 1));
   // the bot never makes an illegal move, prefers captures
