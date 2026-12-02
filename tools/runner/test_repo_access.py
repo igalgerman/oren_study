@@ -73,6 +73,16 @@ for dep, want in (({G: "0", I: "true"}, "neither"), ({G: "1", I: "true"}, ""), (
     items = [m for m in r[I]["missing"] if m.startswith("deploy-switch")]
     assert (items == [] if not want else len(items) == 1 and want in items[0]), (dep, items)
 assert A.run_check(fake([I, G, D], deploy={G: "0", I: "true"}), installation="all", probe="all")[I]["report"]["deploy"] is False
+# #1346: a 403 on READING the deploy switch (the App cannot read Actions variables) is reported as 'cannot read', never as fine, never as off/on, and raises no switch alarm
+g403 = fake([I, G, D], deploy={G: False, I: True}); gate = lambda p: A.FORBIDDEN if p == f"repos/{I}/actions/variables/DEPLOY_ENABLED" else g403(p)
+r = A.run_check(gate, installation="all", probe="all")
+assert r[I]["report"]["deploy"] is None and r[I]["report"]["deploy_read"] == "cannot read" and r[G]["report"].get("deploy_read") is None, r[I]["report"]
+assert not any(m.startswith("deploy-switch") for v in r.values() for m in v["missing"]), "unreadable = unknown = no switch alarm (the report says so)"
+assert "deploy-switch: cannot read" in A.report(r) and A.report(r).count("deploy-switch: cannot read") == 1, A.report(r)
+ok404 = lambda p: A.NF if p == f"repos/{I}/actions/variables/DEPLOY_ENABLED" else g403(p)       # not set (404) = off, readable: not 'cannot read'
+r = A.run_check(ok404, installation="all", probe="all"); assert r[I]["report"]["deploy"] is False and "cannot read" not in A.report(r)
+err502 = lambda p: None if p == f"repos/{I}/actions/variables/DEPLOY_ENABLED" else g403(p)       # a transient error stays unknown, not claimed as a permission problem
+assert A.run_check(err502, installation="all", probe="all")[I]["report"].get("deploy_read") is None
 # (1) Claude-app path: `user/installations` is read as the OWNER; GitHub answers 403 (None) -> 'unverified', mode unknown, no alarm
 asked = []
 def owner_gh(path): asked.append(path); return None

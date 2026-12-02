@@ -11,7 +11,7 @@ A failed GAME deploy (could not start, job red or skipped, timed out) returns to
 which one is on; if even that fails, exactly one stays on and the line says so.
   python3 tools/split/deploy_flip.py --game DIR [--src DIR] [--back]
   python3 tools/split/deploy_flip.py --init     the starting state, once, BEFORE the switch (#815) is merged: DEPLOY_ENABLED=1 in INFRA,
-                                                read back; the App cannot write it -> ONE owner to-do item (#895) with its done check
+                                                read back; the App cannot write it, or gets a 403 reading it (#1346) -> ONE owner to-do item (#895) with its done check
 Repo names come from config.toml (tools/runner/repos.py); gh runs through runner.run (App token, the #783 scrub)."""
 import argparse, json, re, sys, time
 from pathlib import Path
@@ -26,12 +26,19 @@ def default_run(cmd):
     import runner as R
     return R.run(cmd)
 
-def read_switch(repo, run):
-    """-> True (on) | False (off or not set) | None (unreadable)."""
+def read_switch_why(repo, run):
+    """#1346: -> (True on | False off or not set | None unreadable, why): why is 'forbidden' for a 403 (the App cannot read Actions variables),
+    'unreadable' for any other failed read, '' when read."""
     rc, out = run(["gh", "api", f"repos/{repo}/actions/variables/{VAR}"])
-    if rc: return False if "HTTP 404" in (out or "") else None
-    try: return str(json.loads(out).get("value", "")).strip() == "1"
-    except (ValueError, AttributeError): return None
+    if rc:
+        if "HTTP 404" in (out or ""): return False, ""
+        return None, "forbidden" if "HTTP 403" in (out or "") else "unreadable"
+    try: return str(json.loads(out).get("value", "")).strip() == "1", ""
+    except (ValueError, AttributeError): return None, "unreadable"
+
+def read_switch(repo, run):
+    """-> True (on) | False (off or not set) | None (unreadable: a 403 or any other failed read; never 'unset' or 'set')."""
+    return read_switch_why(repo, run)[0]
 
 def set_switch(repo, value, run):
     rc, out = run(["gh", "api", "-X", "PATCH", f"repos/{repo}/actions/variables/{VAR}", "-f", f"name={VAR}", "-f", f"value={value}"])
@@ -54,9 +61,12 @@ def init(infra, game, run=None, todo=None):
     Refuses when GAME's switch is on or a switch is unreadable (never both on; nothing changed). The App cannot write it -> todo(infra)
     files ONE owner to-do item. -> (exit code, one line)."""
     run = run or default_run
-    a = read_switch(infra, run)
-    b = read_switch(game, run) if game and game != infra else False
-    if a is None or b is None: return 1, "refused: cannot read the deploy switch of both repos; nothing changed"
+    (a, wa), (b, wb) = read_switch_why(infra, run), (read_switch_why(game, run) if game and game != infra else (False, ""))
+    if a is None or b is None:
+        if "forbidden" in (wa, wb):         # #1346: the App token gets 403 on Actions variables: never treated as unset/set; the owner sets it (ONE item, de-duplicated by the to-do list)
+            repo = infra if wa == "forbidden" else game
+            return 1, f"refused: cannot read the deploy switch of {repo} (HTTP 403: the App cannot read Actions variables); nothing changed; owner to-do item: {(todo or default_todo)(infra)}"
+        return 1, "refused: cannot read the deploy switch of both repos; nothing changed"
     if b: return 1, f"refused: {VAR} is on in {game}; {infra} left as it is (move it with --back); nothing changed"
     if a: return 0, f"nothing to do: {VAR}=1 in {infra} (read back)"
     if set_switch(infra, "1", run) and read_switch(infra, run) is True: return 0, f"ok: {VAR}=1 in {infra} (read back)"
