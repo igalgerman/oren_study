@@ -48,6 +48,7 @@ const ALLOW = {
   'one|1 מֵאוֹת': 'place-value table: the digits row is followed by the header row "מֵאוֹת עֲשָׂרוֹת אֲחָדוֹת"',
   'gender|הוּא הֶרְאָה': 'masculine past of ל"ה root ראה (he showed), not the feminine pattern אָכְלָה',
   'gender|הוּא נִרְאָה': 'masculine (he looks), ל"ה root ראה',
+  'gender|גַּלִּי': 'the brave block-trio character\'s name (a proper name, #1580), not a feminine imperative',
 };
 /* real findings, fixed in the findings issue (#515 lists the first run: none): rule|word */
 const KNOWN = [

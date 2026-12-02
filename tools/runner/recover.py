@@ -58,7 +58,7 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
     orchestrator/inbox/inspector (not the executor: its Opus tasks name Opus, see docs/roles/EXECUTOR.md)."""
     mc = str(main_checkout)
     hpy = str(Path(mc) / "tools" / "runner" / "handoff.py")     # #1087: absolute: the inspector's cwd is the parent folder, not the repo
-    hl = lambda r, p: HANDOFF_LINE.format(role=r, handoff=hpy) + " " + p + (f" The repo is {mc}: run its repo-relative paths from there." if r == "inspector" else "")
+    hl = lambda r, p: HANDOFF_LINE.format(role=r, handoff=hpy) + " " + p + " Live state (open PRs, freeze, governor) comes from a script, not notes: `python tools/runner/startup.py state` (#1322)." + (f" The repo is {mc}: run its repo-relative paths from there." if r == "inspector" else "")
     pd = ["--plugin-dir", str(model_dir)] if model_dir else []   # #850: the model + usage status line (not the orchestrator: it has oren-lanes)
     sid = ["--session-id", session_id] if session_id else []   # #924: we know the transcript file of this session
     def cl(role, *rest):
@@ -390,20 +390,26 @@ def refresh(role, d):
     try: queue = Path(d["queue"]).read_text(encoding="utf-8") if role == "executor" else ""
     except OSError: queue = ""
     screen = d["hc"]("read", addr)[1] if addr else ""
-    if d.get("force"):      # #1262: forced (overdue / hard size): only the mid-turn states hold it back, not the screen/queue guess
+    mid = bool(d.get("mid_turn"))      # #1654: a never-idle role (handoff_never_idle_roles): its HANDOFF NOW was sent at d["sent_at"]; 'working' does not hold it, 'blocked' still does
+    if mid:
+        why = f"{role} is blocked" if t.get("status", "") == "blocked" else ""
+    elif d.get("force"):      # #1262: forced (overdue / hard size): only the mid-turn states hold it back, not the screen/queue guess
         why = f"{role} is {t.get('status')}" if t.get("status", "") in BUSY_STATES else ""
     else:
         why = busy_reason(role, t.get("status", ""), queue, screen, d.get("patterns"))
     if why: return 4, f"refresh {role}: busy ({why})"
     live = Path(d["live_file"])
     before = live.stat().st_mtime if live.exists() else None
-    hpy = d.get("handoff_py") or "tools/runner/handoff.py"; sd = d.get("state_dir")      # #1087: absolute paths (the inspector does not run in the repo)
-    d["hc"]("send", addr, handoff_now_text(role, hpy, sd))
-    d["hc"]("keys", addr, "enter")
+    sent_at = d.get("sent_at") if mid else None
+    if sent_at is None:      # #1654: mid_turn = the HANDOFF NOW went out already (handoff.tick): never a second one
+        hpy = d.get("handoff_py") or "tools/runner/handoff.py"; sd = d.get("state_dir")      # #1087: absolute paths (the inspector does not run in the repo)
+        d["hc"]("send", addr, handoff_now_text(role, hpy, sd))
+        d["hc"]("keys", addr, "enter")
     deadline = d["now"]() + d["wait_min"] * 60
     while True:
         cur = live.stat().st_mtime if live.exists() else None
-        if cur != before: break
+        if sent_at is not None and cur is not None and cur > sent_at: break      # #1654: kill only once the handoff file is newer than the HANDOFF NOW
+        if sent_at is None and cur != before: break
         if d["now"]() >= deadline:
             line = f"refresh {role}: no handoff written in {d['wait_min']} min, nothing killed"
             d["log"](line); d["tell"]("inspector" if role != "inspector" else "orchestrator", f"REFRESH FAILED: {role} wrote no handoff, left running")
@@ -420,9 +426,11 @@ def refresh(role, d):
     d["tell"]("orchestrator" if role == "inspector" else "inspector", f"REFRESH: {role} restarted fresh from its handoff")
     return (0 if rc == 0 else 1), line
 
-def refresh_role(R, role, force=False):
-    """The ONE real refresh (#923), used by `recover.py refresh <role>` and by the watchdog's handoff_tick (#924). -> (rc, line)"""
+def refresh_role(R, role, force=False, mid_turn=False, sent_at=None):
+    """The ONE real refresh (#923), used by `recover.py refresh <role>` and by the watchdog's handoff_tick (#924). -> (rc, line)
+    #1654 mid_turn: a never-idle role (config handoff_never_idle_roles) whose HANDOFF NOW was sent at sent_at is refreshed while 'working'."""
     import handoff
+    mid_turn = bool(mid_turn) and sent_at is not None and role in tuple(R.CFG.get("handoff_never_idle_roles", ("orchestrator",)))
     def find(r):
         for t in R.hc_json("ls", "--all", "--json").get("terminals", []):
             if t.get("state") == "live" and control_role(t) == r: return t
@@ -433,7 +441,8 @@ def refresh_role(R, role, force=False):
         live_file=handoff.live_path(role, R.RUNS), queue=R.CFG.get("executor_queue", ""),
         patterns=R.CFG.get("handoff_busy_patterns", DEFAULT_BUSY_PATTERNS), wait_min=float(R.CFG.get("handoff_wait_min", 5)),
         now=time.time, sleep=time.sleep, tell=lambda to, text: R.hc("send", to, text, timeout=30), log=log,
-        state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles"), force=force))
+        state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles"), force=force,
+        mid_turn=mid_turn, sent_at=sent_at if mid_turn else None))
 
 def refresh_cmd(role):
     R = _R()

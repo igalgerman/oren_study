@@ -221,5 +221,18 @@
   ],
   "check": "",
   "kind": "step"
+ },
+ {
+  "slug": "claude-md-approver-1607",
+  "project": "infra",
+  "issue": 1607,
+  "title_he": "לעדכן את כלל עומס הבעלים ב-CLAUDE.md (אישור מיזוג על ידי סוכן)",
+  "steps_he": [
+   "להריץ במחשב: python3 tools/owner_scripts/1607_owner_load.py",
+   "הסקריפט פותח PR עם השינוי (העותק המקומי לא משתנה)",
+   "ב-GitHub: ללחוץ Merge על ה-PR שנפתח"
+  ],
+  "check": "main-has:CLAUDE.md=approver.py",
+  "kind": "step"
  }
 ]

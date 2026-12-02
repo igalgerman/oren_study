@@ -19,6 +19,18 @@ require('./mute.js');                               // every test browser is sil
   const pr = fs.promises.readFile; fs.promises.readFile = async function (f, o) { return fix(f, o, await pr.apply(this, arguments)); };
   const rf = fs.readFile; fs.readFile = function (f, o, cb) { const c = typeof o === 'function' ? o : cb, oo = typeof o === 'function' ? undefined : o;
     return rf.call(this, f, ...(oo === undefined ? [] : [oo]), (e, r) => c(e, e ? r : fix(f, oo, r))); }; }
+/* #1604 no test page ever posts to the production play log: every browser a suite launches gets a stub for https://<anything>oren-game.pages.dev/api/log
+   (answers 204 and writes the hit down); a suite that checks the sending itself routes that address on its own (a later route wins), so only a stray post
+   reaches this stub, and the suite then fails at exit with the list. L.prodLogHits() / L.prodLogClear() let the guard's own test read and reset the list. */
+const PROD_LOG_HITS = [];
+{ const PROD = /^https?:\/\/([^/]*\.)?oren-game\.pages\.dev\/api\/log(\/|\?|$)/;
+  const guard = async c => { await c.route(u => PROD.test(u.toString()), r => { PROD_LOG_HITS.push(r.request().method() + ' ' + r.request().url().slice(0, 80));
+    r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } }); }); return c; };
+  try { const { chromium } = require('playwright'), launch = chromium.launch.bind(chromium);
+    chromium.launch = async function (...a) { const b = await launch(...a), nc = b.newContext.bind(b);
+      b.newContext = async (...x) => guard(await nc(...x)); return b; };
+  } catch (e) { /* no playwright in this suite: nothing to guard */ }
+  process.on('exit', () => { if (PROD_LOG_HITS.length) { console.log('FAIL #1604 a test page posted to the production play log: ' + PROD_LOG_HITS.slice(0, 5).join(' | ')); process.exitCode = 1; } }); }
 const ROOT = path.resolve(__dirname, '..');          // oren2/
 const TMP = path.join(__dirname, '.tmp');
 const PAGE = path.join(TMP, 't.html');
@@ -42,7 +54,7 @@ function finish(name, lines) {
 }
 const variant = process.argv[2] || 'desktop';
 const VIEWPORT = variant === 'phone' ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1366, height: 768 } };
-module.exports = { ROOT, TMP, PAGE, URL: 'file://' + PAGE, SHOTDIR, wrap, sleep, shot, finish, variant, VIEWPORT };
+module.exports = { prodLogHits: () => PROD_LOG_HITS.slice(), prodLogClear: () => { PROD_LOG_HITS.length = 0; }, ROOT, TMP, PAGE, URL: 'file://' + PAGE, SHOTDIR, wrap, sleep, shot, finish, variant, VIEWPORT };
 // the pointing guide (coach marks), the first-time home tour and the place intros can cover dialogs mid-test; switch them off once the page is up
 module.exports.noCoach = async page => { await page.waitForFunction(() => window.TAL && window.TAL.S, null, { timeout: 15000 }); await page.evaluate(() => { window.TAL.S().set.noTrio = 1; /* #1558 the block trio's first meeting would cover every other suite's home; trio.test.js turns it on */ window.TAL.S().coach = { home: 99, hub: 99, group: 99, map: 99, tour: 1, 'i-city': 1, 'i-map': 1, 'i-king': 1, 'i-arc': 1 }; }); };
 // a lesson: answer the example (any answer; after two wrong ones the right one lights up), then "now it's your turn"

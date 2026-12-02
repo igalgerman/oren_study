@@ -1097,13 +1097,23 @@ _fg = r.burn_fit(_gp, _now); r.log_line = _old_log
 assert _fg["fit"] and abs(_fg["b0"] - 4.6 / 5.5) < 0.02, _fg
 import usage_alarms as _UA
 # #1116 fixture 28 Nov: flat ~1.2%/h burn while the lanes vary 1-18 -> b0 ~1.2, week_projected over 100, OVERUSE names the burn
-_fl = [{"at": _now - (24 - i) * 900, "week": 1 + i * 0.3, "pct": None, "reset": "R2", "wlanes": [1, 18, 3, 10, 2, 14][i % 6], "busy": 4} for i in range(24)]
+_fl = [{"at": _now - (104 - i) * 900, "week": 1 + i * 0.3, "pct": None, "reset": "R2", "wlanes": [1, 18, 3, 10, 2, 14][i % 6], "busy": 4} for i in range(105)]   # #1654: 26 h of samples (the projection is a 24 h slope)
 _f1 = r.burn_fit(_fl, _now); assert _f1["fit"] and 1.1 < _f1["b0"] < 1.3 and _f1["b"] == r.GOV["b"], _f1
 _g1 = r.governor(_ux(8, 163), _fl, _now, {"stale_s": 900}, busy=4, ready=9)
-assert _g1["week_projected"] is not None and _g1["week_projected"] > 100 and _g1["b0"] > 1.1, _g1
+assert _g1["week_projected"] is not None and _g1["week_projected"] > 100 and _g1["b0"] > 1.1 and _g1["week_slope"] == "24 h slope", _g1
+_gs = r.governor(_ux(8, 163), _fl[-24:], _now, {"stale_s": 900}, busy=4, ready=9); assert _gs["week_projected"] is None, _gs      # 6 h of samples: no slope, never the 6 h fit
 assert "week ->" in r.governor_text(_g1)
 _a1 = dict((n, t) for n, t, _ in _UA.evaluate({**_g1, "week_reset": _now + 163 * 3600}, 4, _fl, _now, {})[0])
-assert "OVERUSE" in _a1 and "measured burn" in _a1["OVERUSE"], _a1
+assert "OVERUSE" in _a1 and "24 h slope" in _a1["OVERUSE"], _a1
+# #1654: a day with NO worker lane but review/test/resolve runs: base burn is the chat share (0.10 %/h), the stage runs (0.4 %/h each) are not booked as base
+_sg, _wv = [], 10.0
+for _i in range(25):
+    _st = [0, 2, 0, 3, 1, 0][_i % 6]
+    _sg.append({"at": _now - (24 - _i) * 900, "week": _wv, "pct": None, "reset": "R2", "wlanes": 0, "busy": 0, "stages": _st}); _wv += (0.10 + 0.4 * _st) * 0.25
+_fs = r.burn_fit(_sg, _now)
+assert _fs["fit"] and abs(_fs["b0"] - 0.10) < 0.03 and abs(_fs["b"] - 0.4) < 0.1, _fs
+assert not r.burn_fit([{k: v for k, v in h.items() if k != "stages"} for h in _sg], _now)["fit"]      # without the stage count nothing explains the burn (old samples: the priors)
+assert r.stage_runs([]) == 0
 # #988 fixture 28 Nov 17:00-17:40: week 1%, 10-12 busy lanes, 40 min after the reset -> priors; governor pace and OVERUSE alarm agree
 _fx = [{"at": _now - (40 - i * 5) * 60, "week": float(i // 6), "pct": None, "reset": "R2", "wlanes": 10 + i % 3, "busy": 10 + i % 3} for i in range(9)]
 _gx = r.governor(_ux(1, 165), _fx, _now, {"stale_s": 900}, busy=11, ready=30)
@@ -2615,3 +2625,10 @@ try:
 finally:
     r.ROOT, r.CFG = _sv1378
 print("ok #1378 game_tree_file: own checkout, else game_checkout, else a one-line 'could not run'")
+
+# #1475: a flaky check seen in the PR is FIX unless fixed in the PR, or an issue exists AND the check then passed 3 of 3 runs; FLOW.md says it too
+for _p in (r.review_prompt(7, 9), r.remote_review_prompt(7, 9), r.api_review_prompt(7, 9)):
+    assert "flaky" in _p and "3 of 3" in _p and "VERDICT: FIX" in _p, _p[-900:]
+_flow = (__import__("pathlib").Path(__file__).resolve().parents[2] / "FLOW.md").read_text(encoding="utf-8")
+assert "flaky" in _flow.split("## If you are a REVIEWER", 1)[1].split("\n## ", 1)[0] and "3 of 3" in _flow
+print("ok #1475 flaky check is FIX")

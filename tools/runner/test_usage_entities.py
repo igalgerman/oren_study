@@ -54,6 +54,21 @@ assert cr[0]["tokens"] == 10 * U.PROXY_TOK_PER_MIN * 2 and cr[0]["model"] == "op
 ct = U.build(cr, 10.0); assert all(r.get("proxy") for r in ct) and ct[0]["minutes"] == 10.0
 assert any(r["entity"] == "#7 merged" and r["merged_per_week_pct"] for r in ct)
 
+# #1654: a resolve run ends at its own resolve_done (not at the next event hours later) and never counts more than the resolve wait; the
+# tester row carries the tester's own model (tester_model), never the worker's (an Opus worker with a T2 tester is a Sonnet tester row)
+ev2 = [{"ts": 1000, "issue": 8, "event": "start", "model": "opus"}, {"ts": 1600, "issue": 8, "event": "worker_done"}, {"ts": 1900, "issue": 8, "event": "review_pass"},
+       {"ts": 2500, "issue": 8, "event": "test_pass", "level": "T2", "model": "opus", "tester_model": "sonnet"},
+       {"ts": 3000, "issue": 8, "event": "resolve", "model": "opus"}, {"ts": 3000 + 12 * 60, "issue": 8, "event": "resolve_done"},
+       {"ts": 3000 + 5 * 3600, "issue": 8, "event": "merged"}]
+rr = {r["entity"]: r for r in U.cloud_rows(ev2, 0) if not r.get("merged")}
+assert rr["#8 resolve"]["minutes"] == 12.0, rr["#8 resolve"]                       # the real run, not 5 h to the merge
+assert rr["#8 tester"]["model"] == "sonnet", rr["#8 tester"]                       # not the worker's opus
+ev3 = [{"ts": 3000, "issue": 9, "event": "resolve", "model": "sonnet"}, {"ts": 3000 + 5 * 3600, "issue": 9, "event": "merged"}]   # a watchdog round: no end event
+assert [r["minutes"] for r in U.cloud_rows(ev3, 0) if r["entity"] == "#9 resolve"] == [U.RESOLVE_CAP_MIN], "capped at the resolve wait"
+assert U.RESOLVE_CAP_MIN == __import__("conflicts").RESOLVE_WAIT_MIN
+import inspect, runner as _R
+_src = inspect.getsource(_R.process_locked); assert "tester_model=tester.model_for(level)" in _src and '"resolve_done"' in _src
+
 # --- (4) alarms: thresholds, 3 h repeat ---
 rows_a = [{"entity": "orchestrator", "day_pct": 16.0, "week_pct": 1, "issue": None}, {"entity": "inbox", "day_pct": 10.5, "week_pct": 1, "issue": None},
           {"entity": "inspector", "day_pct": 9.0, "week_pct": 1, "issue": None}, {"entity": "governor", "day_pct": 3.5, "week_pct": 0.3, "issue": None},

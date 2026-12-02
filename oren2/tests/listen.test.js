@@ -249,6 +249,41 @@ const ACT = 'sci-animals';                                   /* a quiz with 4 op
   ok('#1400 hush, then silence: the hint comes once, after QUIET (not before)', early === '' && hintLog === 'hint', JSON.stringify({ early, hintLog }));
   await c3.close();
 
+  // --- #1559 the gentle stop on content screens (friend.js FRIEND.hold): lesson card, early tap, after the voice, result card, line limit, setting ---
+  const c4 = await b.newContext(L.VIEWPORT);
+  await c4.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__noFamily = true; window.__listen = true;
+    const fake = { log: [], last: null, speaking: false, speak(u) { this.log.push(u.text); this.last = u; }, cancel() {}, getVoices() { return []; }, onvoiceschanged: null, addEventListener() {} };
+    Object.defineProperty(window, 'speechSynthesis', { value: fake, configurable: true }); });
+  const h4 = await c4.newPage(); await h4.goto(L.URL); await L.noCoach(h4);
+  await h4.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.save.frk = Object.fromEntries(window.FRIEND.KINDS.map(k => [k.k, 1])); O.showMap(); });
+  await sleep(300);
+  const lesson = async () => { await h4.evaluate(() => { window.__lessons = true; window.__n = 0; window.LESSONS.show(['sci-groups'], () => {}, () => {}); }); await sleep(250); };
+  const infL = () => h4.evaluate(() => { const bt = document.querySelector('button.lcgo'); return { dim: !!bt && bt.classList.contains('hold'), shake: !!bt && bt.classList.contains('shake'), card: window.__quiz ? window.__quiz.i : -1, said: window.FRIEND.log.filter(t => /נִשְׁמַע/.test(t)).length }; });
+  const tapL = () => h4.evaluate(() => document.querySelector('button.lcgo').click());
+  const voiceOn = () => h4.evaluate(() => window.OREN.emit ? window.OREN.emit('voice', true) : 0);
+  await lesson(); await sleep(450); await h4.evaluate(() => { const u = speechSynthesis.last; if (u && u.onstart) u.onstart({}); }); await sleep(100);
+  await tapL(); let g = await infL();
+  ok('#1559 lesson card, the voice reads: an early tap does not continue, the button shakes and rests, the friend line is said', g.card === 0 && g.shake && g.dim && g.said === 1, JSON.stringify(g));
+  await tapL(); await sleep(300); g = await infL(); ok('#1559 a second tap during the wait still does not continue and the line is not repeated', g.card === 0 && g.said === 1, JSON.stringify(g));
+  await sleep(2000); await tapL(); g = await infL(); ok('#1559 2 s after the first tap the button is open: continue works', g.card === 1, JSON.stringify(g));
+  // after the voice has ended: at once, no shake, no line
+  await h4.evaluate(() => { const u = speechSynthesis.last; if (u && u.onend) u.onend({}); }); await sleep(300);
+  for (let k = 0; k < 3; k++) { await h4.evaluate(() => { const u = speechSynthesis.last; if (u && u.onend) u.onend({}); }); await sleep(150); }
+  await tapL(); g = await infL(); ok('#1559 the voice ended: continue works at once, no shake, no line', g.card === 2 && !g.shake && g.said === 1, JSON.stringify(g));
+  // the line limit: at most 3 a day, then only the shake + 2 s
+  await h4.evaluate(() => { window.OREN.save.hold = { d: window.OREN.today(), n: 3 }; });
+  await lesson(); await sleep(450); await h4.evaluate(() => { const u = speechSynthesis.last; if (u && u.onstart) u.onstart({}); }); await sleep(100); const before = (await infL()).said; await tapL(); g = await infL();
+  ok('#1559 after the daily limit: shake + 2 s only, no friend line', g.shake && g.dim && g.card === 0 && g.said === before, JSON.stringify(g));
+  // a result card is never held
+  const rc = await h4.evaluate(async () => { const T = window.TAL; let hit = 0; T.result({ title: 'x', sub: '', stars: 1, gems: 0, back: () => { hit++; } }); await new Promise(r => setTimeout(r, 300));
+    const bt = [...document.querySelectorAll('#ov button.bigbtn')].find(x => x.offsetParent); if (bt) { window.OREN.say('שלום'); bt.click(); } return { has: !!bt, hit, held: !!bt && (bt.matches(window.FRIEND.hold.SEL) || bt.classList.contains('hold')) }; });
+  ok('#1559 a result card has a normal, instant continue', rc.has && rc.hit === 1 && !rc.held, JSON.stringify(rc));
+  // the parent setting off: instant everywhere
+  await h4.evaluate(() => { const st = window.OREN.save.set; st.rh = Object.assign(st.rh || {}, { hold: 0 }); });
+  await lesson(); await sleep(450); await h4.evaluate(() => { const u = speechSynthesis.last; if (u && u.onstart) u.onstart({}); }); await sleep(100); await tapL(); g = await infL();
+  ok('#1559 the setting "לא": the lesson card continues at once', g.card === 1 && !g.shake, JSON.stringify(g));
+  await c4.close();
+
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('listen', res);
 })().catch(e => { res.forEach(l => console.log(l)); console.log('FAIL crashed — ' + e.message); console.log('RESULT listen 0 1'); process.exit(1); });

@@ -157,13 +157,15 @@ const daily=()=>{try{return T.S().set.noDaily?null:T.dailyEnsure();}catch(e){ret
 const quest=()=>(T.quest&&T.quest())||{e:'⭐',k:'⭐'};
 /* a together / at-home step (tog:, rw:) is not a scene: no story line, the story does not move */
 const isScene=id=>!/:/.test(String(id));
-FR.stepStart=i=>{const d=daily();if(!d||i==null||i<0||i>=d.t.length){cur=null;return;}cur={i,d:d.d,id:d.t[i]};
+FR.stepStart=(i,go)=>{const d=daily();if(!d||i==null||i<0||i>=d.t.length){cur=null;return false;}cur={i,d:d.d,id:d.t[i]};
   const fits=SM()&&SM().fit&&isScene(cur.id)?SM().fit(cur.id):false;   /* #1326 the scene that plays is of the kind of this step; #1444 no match (art, music, the chapter's last scene): the scene's own line stays (#386/#387), but no English words on it */
   const dn=d.done.slice(d.bs|0),left=dn.filter(x=>!x).length,first=!dn.some(Boolean);
   /* #412 the latest piece he collected comes along: its own clip before the scene's opening line */
   const it=window.SHIP&&SHIP.latest&&SHIP.latest(),ck=it?it.i+':'+d.d:'',carry=it&&O.save&&O.save.carryK!==ck?SHIP.carrySay(it.i)+GSEP:'';/* #1421 the carry line once per piece and day */if(carry){O.save.carryK=ck;O.persist();}
   lead=SM()&&isScene(cur.id)?carry+(first?FIRST+' ':left<=1?LAST+' ':'')+(!fits||!SM().lead?SM().scene().open:SM().lead()):'';if(lead&&!fits&&O.track)O.track('lead',{why:'nofit',st:String(cur.id).slice(0,20)});/* #1444 the log says a step started on a scene of another kind */PATHBAR.render();
-  if(lead&&O.save&&!FR.introSeen(O.save)&&(!navigator.webdriver||window.__mixIntro)){const l=lead;lead='';FR.mixIntro(()=>{if(cur&&cur.i===i){lead=l;leadOnScreen();}});}};
+  if(lead&&O.save&&!FR.introSeen(O.save)&&(!navigator.webdriver||window.__mixIntro)){const l=lead;lead='';/* #1571 with a start callback the opening comes FIRST: the mission screen opens only after the button, so nothing speaks or runs under the card */
+    if(go){FR.mixIntro(()=>{if(cur&&cur.i===i){lead=l;go();leadOnScreen();}},1);return true;}
+    FR.mixIntro(()=>{if(cur&&cur.i===i){lead=l;leadOnScreen();}});}return false;};
 /* #1421 true when the step that just finished closes a story chapter: the big celebration follows, so the calm chime is skipped */
 FR.chapterEnd=()=>{if(!cur||cur.done||!SM()||!isScene(cur.id))return false;const d=daily();return !!(d&&d.d===cur.d&&d.t[cur.i]===cur.id&&d.done[cur.i]&&(p=>SM().next(p).c!==p.c)(SM().pos()));};
 FR.stepCheck=()=>{if(!cur)return;const d=daily();if(!d||d.d!==cur.d||d.t[cur.i]!==cur.id||!d.done[cur.i]||cur.done)return;cur.done=1;PATHBAR.render();
@@ -264,8 +266,11 @@ function chaseCard(say,box,btn){const e=overlayEl('frcc',box);const b=e.querySel
 /* the opening: false when it was seen already (then go on at once) */
 /* a browser under automation (tests) skips it, unless window.__mixIntro asks for it: other suites click straight through the path */
 FR.introSeen=S=>!!(S&&(S.mixIntro||(SM()&&SM().idx(S.mix)>1)));/* #1565 an old save with the story past 1.1 has seen the opening, even without the flag */
-FR.mixIntro=go=>{const S=O.save;if(!S||FR.introSeen(S)||(navigator.webdriver&&!window.__mixIntro)){go&&go();return false;}S.mixIntro=1;O.persist();O.track&&O.track('mix-intro',{c:(S.mix||{}).c|0,s:(S.mix||{}).s|0});
-  const e=chaseCard(MIXI.join(' '),`<div class="frcard"><div class="frcm">${O.SPR.mixer}</div>`+MIXI.map(x=>`<p>${x}</p>`).join('')+`<button class="bigbtn">${MIXGO}</button></div>`,go);e.classList.add('frintro');return true;};
+let pendIntro=null;/* #1571 the opening card that holds the mission back: leaving (back / another screen) drops it without starting the mission */
+const dropIntro=()=>{const e=pendIntro;pendIntro=null;if(e&&e.isConnected)e.remove();};FR.dropIntro=dropIntro;
+FR.mixIntro=(go,hold)=>{const S=O.save;if(!S||FR.introSeen(S)||(navigator.webdriver&&!window.__mixIntro)){go&&go();return false;}S.mixIntro=1;O.persist();O.track&&O.track('mix-intro',{c:(S.mix||{}).c|0,s:(S.mix||{}).s|0});
+  const e=chaseCard(MIXI.join(' '),`<div class="frcard"><div class="frcm">${O.SPR.mixer}</div>`+MIXI.map(x=>`<p>${x}</p>`).join('')+`<button class="bigbtn">${MIXGO}</button></div>`,go);e.classList.add('frintro');if(hold){pendIntro=e;const b=e.querySelector('button'),o=b.onclick;b.onclick=ev=>{pendIntro=null;o(ev);};}return true;};
+addEventListener('popstate',()=>{if(pendIntro){dropIntro();cur=null;lead='';}});
 FR.chase=q=>{const M=SM();if(!M)return null;const p=q||M.pos(),sc=M.scene(p),past=[];
   for(let i=1;i<p.s;i++)past.push(M.scene({c:p.c,s:i,o:p.o}).close);   /* #1326 the scenes in the order they played */
   if(!past.length&&p.c>1)past.push(M.scene({c:p.c-1,s:5}).close);
@@ -294,7 +299,7 @@ const PATHBAR={render(){let b=$('#frPath');const d=cur&&daily();
 (()=>{const mid=$('#hudMid');if(mid)new MutationObserver(()=>{const b=$('#frPath');if(cur&&(!b||b.parentNode!==mid))PATHBAR.render();}).observe(mid,{childList:true});})();
 /* screens: the friend is on the math play screen and on any screen of a path step; quizzes and activities mount it themselves */
 const ACTS=['sTal','sPlay','sLearn'];
-O.on('screen',id=>{FR.reset();
+O.on('screen',id=>{if(pendIntro){dropIntro();cur=null;lead='';}FR.reset();
   if(cur&&!ACTS.includes(id)&&id!=='sWorld'){cur=null;lead='';}
   PATHBAR.render();
   if(id==='sPlay')task=taskKind('math');
@@ -359,7 +364,7 @@ const rest=(r,ms)=>{r.classList.add('lsn');r._ls.until=Date.now()+ms;};
 const reread=s=>{if(!s.re)return;s.re=0;if(O.sayNow)O.say(FR.noGoal(O.sayNow));};
 function free(r){r.classList.remove('lsn');const s=r._ls;s.until=0;s.wait=0;reread(s);}
 function gate(r){if(r._ls)return r._ls;const s=r._ls={t0:Date.now(),w:0,until:0,wait:0,re:0};
-  if(!lsOff()&&!noVoice()&&!speedy(r)){s.wait=1;rest(r,LS.MAX);}return s;}
+  if(!lsOff()&&!noVoice()&&!speedy(r)&&!r.querySelector(HD.SEL)){s.wait=1;rest(r,LS.MAX);}return s;}   /* #1559 a lesson card's continue has its own gentle stop (HD), not the listen-first rest */
 FR.held=b=>{const r=b&&b.closest&&b.closest('.chs');return !!(r&&r.classList.contains('lsn'));};
 /* the right button when the screen tells it (quiz, math training, math play): a right tap is never held */
 function right(r){try{const q=window.__quiz,l=window.__learn,p=P4();let a=null;
@@ -380,6 +385,21 @@ O.on('voice',(on,cut)=>{const t=Date.now();vOn=!!on;if(on){vS=t;return;}vE=t;if(
 setInterval(()=>{const t=Date.now();quiet(t);document.querySelectorAll('.chs.lsn').forEach(r=>{if(r._ls&&r._ls.until<=t)free(r);});},100);
 new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes){if(n.nodeType!==1)continue;
   const rs=n.matches('.chs')?[n]:n.querySelectorAll('.chs');rs.forEach(r=>{if(!r.querySelector('.chb'))return;if(!r._q)onRow(r);if(!lsOff())gate(r);});}}).observe(document.body,{childList:true,subtree:true});
+/* #1559 one gentle stop for the "continue" button of a content screen (lesson card, story page, help worked example): a tap while the voice
+   still reads = a small shake (+ the friend's line: once per screen, 3 a day), and the button opens 2 s after that tap. Voice done = no stop.
+   Result cards, menus and celebrations are not in HD.SEL. Parent setting "עצירה עדינה לפני המשך" (readHelp().hold) off = never. */
+const HD={WAIT:2000,DAY:3,SEL:'button.lcgo,button.stgo,button.hlp-go',LINE:'רֶגַע, בּוֹא נִשְׁמַע עַד הַסּוֹף 🙂'};FR.hold=HD;
+const hOn=()=>(window.__listen!==false||window.__holdAudit)&&!(O.readHelp&&!O.readHelp().hold);
+const hReading=s=>vOn||(!noVoice()&&vS<s.t0&&Date.now()-s.t0<1500);   /* voice on now, or about to start on this screen */
+function hLine(s){if(s.said||!O.save)return;const d=O.today?O.today():new Date().toDateString(),h=O.save.hold&&O.save.hold.d===d?O.save.hold:(O.save.hold={d,n:0});
+  if(h.n>=HD.DAY)return;s.said=1;h.n++;if(O.persist)O.persist();talk(HD.LINE,{ms:3500});}
+document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.target.closest(HD.SEL);if(!b||!hOn())return;
+  const s=b._hd||(b._hd={t0:Date.now()-5000,open:0,said:0});if(s.open)return;
+  if(!hReading(s))return;
+  e.stopImmediatePropagation();e.preventDefault();b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');setTimeout(()=>b.classList.remove('shake'),600);
+  if(!s.at){s.at=Date.now();b.classList.add('hold');hLine(s);setTimeout(()=>{s.open=1;b.classList.remove('hold');},HD.WAIT);}},true);
+const hStamp=n=>{if(n.nodeType!==1)return;(n.matches(HD.SEL)?[n]:[...n.querySelectorAll(HD.SEL)]).forEach(b=>{if(!b._hd)b._hd={t0:Date.now(),open:0,said:0};});};
+new MutationObserver(ms=>{for(const m of ms)m.addedNodes.forEach(hStamp);}).observe(document.body,{childList:true,subtree:true});   /* t0 = when the button appeared */
 FR._cur=()=>cur;
 window.FRIEND=FR;window.PATHBAR=PATHBAR;
 })();

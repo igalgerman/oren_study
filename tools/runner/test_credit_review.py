@@ -16,7 +16,7 @@ kf = tmp / "anthropic_key"; kf.write_text(KEY + "\n", encoding="utf-8")
 ENV = {"OREN_API_KEY_FILE": str(kf)}
 ON = {"credit_review": {"enabled": True, "autoreload_off_confirmed": True, "retry_minutes": 60, "max_budget_usd": 2.5}}
 T0 = 1_800_000_000
-GOOD = "Looks fine.\nTEST: T1\nVERDICT: PASS"
+GOOD = "Looks fine.\nTEST: T1\nREAD: diff=ok issue=ok gate=ok\nVERDICT: PASS"
 
 def runs(): return tempfile.mkdtemp(prefix="apic-runs-", dir=tmp)
 def rows(r):
@@ -115,7 +115,7 @@ for q in [AUTH(), stream(AssistantMessage("x"), ResultMessage("", True, errors=[
 r = runs(); alerts = []
 assert A.review(1, 5, "P", ".", "opus", "high", ON, env=ENV, now=T0, runs=r, alert=alerts.append, query_fn=stream(AssistantMessage("x", error="billing_error"), ResultMessage("", True))) is None and not alerts
 # a finished review that only mentions billing / a 401 in its text is a normal verdict, not an error
-r = runs(); assert go(stream(AssistantMessage("x"), ResultMessage("We saw billing_error and HTTP 401 handling.\nVERDICT: PASS")), r)[1] == "VERDICT: PASS"
+r = runs(); assert go(stream(AssistantMessage("x"), ResultMessage("We saw billing_error and HTTP 401 handling.\nREAD: diff=ok issue=ok gate=ok\nVERDICT: PASS")), r)[1] == "VERDICT: PASS"
 # owner-set expiry date on the key: past it the lane is off, the review runs on the plan, ONE alert; on/before the date it runs
 from datetime import date
 EXP = {"credit_review": {**ON["credit_review"], "key_expires": "2026-12-20"}}
@@ -129,6 +129,28 @@ assert not A.key_expired(ON, date(2099, 1, 1)) and not A.key_expired({"credit_re
 # 7. key file default: <home>\.oren\anthropic_key, override OREN_API_KEY_FILE; a missing file reads as no key
 assert A.key_file({"USERPROFILE": "C:/u"}) == Path("C:/u") / ".oren" / "anthropic_key"
 assert A.key_file({"OREN_API_KEY_FILE": "/x/k", "USERPROFILE": "C:/u"}) == Path("/x/k") and A.read_key(tmp / "none") == "" and A.read_key(kf) == KEY
+
+# 3b. #1577: the reviewer may run what its prompt names (diff, issue + comments, owner gate) and nothing that writes or pushes
+import fnmatch
+def _allowed(cmd, rules): return any(r.startswith("Bash(") and cmd.startswith(r[5:-3]) and r.endswith(":*)") for r in rules)
+for cmd in ["gh pr diff 5 --repo x/y", "python3 tools/runner/view.py issue 7", "python3 tools/runner/owner_q.py gate #7", "gh issue view 7 --comments", "gh pr view 5 --comments", "git diff main"]:
+    assert _allowed(cmd, A.TOOLS) and not _allowed(cmd, A.DENY), cmd
+for cmd in ["gh pr merge 5", "gh pr comment 5", "gh api -X POST repos/x/y", "git push origin main", "git commit -m x", "python3 tools/runner/owner_q.py answer #7", "gh issue comment 7", "rm -rf x"]:
+    assert not _allowed(cmd, A.TOOLS) or _allowed(cmd, A.DENY), cmd
+assert "Edit" in A.DENY and "Write" in A.DENY and not [t for t in A.TOOLS if t in ("Edit", "Write", "Bash(gh:*)", "Bash(git:*)", "Bash(python3:*)")]
+import runner as _r
+pr = _r.api_review_prompt(7, 5, "")
+assert "READ: diff=ok issue=ok gate=ok" in pr and "owner_q.py gate #7" in pr          # the prompt names the READ line the lane checks
+
+# 3c. #1577: a review that could not read the diff / issue comments / gate is no verdict: status 'unread', nothing posted, the old reviewer runs
+for bad in ["Bash was denied.\nREAD: diff=no issue=ok gate=ok\nVERDICT: PASS-NOTES", "Looks fine.\nVERDICT: PASS", "READ: diff=ok issue=no gate=ok\nVERDICT: PASS", "READ: diff=ok issue=ok gate=unknown\nVERDICT: PASS"]:
+    r = runs(); q = stream(AssistantMessage(bad), ResultMessage(bad))
+    assert go(q, r) is None and rows(r)[0]["status"] == "unread" and not A.cooling(ON, T0 + 1, r), bad
+r = runs(); assert go(stream(AssistantMessage(GOOD), ResultMessage(GOOD)), r) == (GOOD, "VERDICT: PASS")
+
+# 3d. #1577: the owner's compare script is read-only (no gh writes, no key text) and backs up first
+sh = (Path(__file__).parent / "compare_api_review.sh").read_text(encoding="utf-8")
+assert "credit_review.py compare" in sh and "backup" in sh and not re.search(r"gh (pr|issue) (comment|merge|review|close)|gh api|git push|sk-ant", sh)
 
 # 8. the usage governor and pacing never see this lane
 here = Path(__file__).parent
@@ -160,7 +182,7 @@ runner.CFG = {k: v for k, v in runner.CFG.items() if k != "credit_review"}
 assert runner.api_review(1460, 5, "", "opus", "high", d, lg, query_fn=stream(AssistantMessage(GOOD), ResultMessage(GOOD))) is None and not posted   # switched off
 # 9b. the key never reaches the PR comment (public repo): a reply that quotes the key is posted, saved and returned with *** only
 runner.CFG = {**runner.CFG, "credit_review": ON["credit_review"]}; runner.RUNS = Path(runs()); posted.clear()
-LEAK = f"I read the key: {KEY}\nTEST: T0\nVERDICT: FIX remove {KEY}"
+LEAK = f"I read the key: {KEY}\nTEST: T0\nREAD: diff=ok issue=ok gate=ok\nVERDICT: FIX remove {KEY}"
 got = runner.api_review(1460, 5, "", "opus", "high", d, lg, query_fn=stream(AssistantMessage("x"), ResultMessage(LEAK)))
 body = (d / "api_review_comment.md").read_text(encoding="utf-8")
 assert len(posted) == 1 and KEY not in body and body.count("***") == 2 and body == LEAK.replace(KEY, "***"), body

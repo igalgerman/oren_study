@@ -99,6 +99,7 @@ const path = require('path');
     ok('console sort: grouped by project with a count per group, project list for the filter', sv.groups.length === 2 && sv.groups[0].project === 'game' && sv.groups[0].count === 4 && sv.groups[1].project === 'learn' && sv.projects.join() === 'game,learn');
     push('igalgerman/d', 'z', { project: 'third', at: now }); ok('console projects: a third project appears with no code change', (await call('show_questions', {})).structuredContent.questions.some(q => q.project === 'third'));
     ok('console sort: answered collapses to one line and leaves the count', (() => { const a = sh.structuredContent.questions.map(q => q.key === 'old' ? { ...q, answer: 'כן', answered_at: now, via: 'x' } : q); const x = srt(a, now); return x.count === 4 && x.answered[0].line === '✓ נענה: כן' && !x.open.some(q => q.key === 'old'); })());
+    ok('console card: a question closed locally (#1619) is neither open nor in the answered list', (v => v.count === 0 && v.answered.length === 0)(srt([{ repo: 'r', key: 'k', answered_at: now - 1000, via: 'closed-local', answer: '', gates: [] }], now)));
     ok('console card: a long-answered question drops off the card', srt([{ repo: 'r', key: 'k', answered_at: now - 3 * 864e5, answer: 'a', gates: [] }], now).answered.length === 0);
     // one-time codes
     const rr = async () => (await (await mcp(T, 'resources/read', { uri: 'ui://console/questions.html' })).json()).result.contents[0];
@@ -336,6 +337,12 @@ const path = require('path');
     ok('console: an answered question keeps its answer and text', done.length === 1 && done[0].answer === 'כן' && done[0].text_he === 'שאלה חדשה?' && done[0].via === 'web');
     ok('console: unknown question -> 404', (await c('/answer', 'ans-k', { repo: Q.repo, key: 'zz', answer: 'x', via: 'web' })).status === 404);
     ok('console: bad body -> 400', (await c('/question', 'push-k', { ...Q, key: 'a b' })).status === 400 && (await c('/question', 'push-k', { ...Q, gates: ['x'] })).status === 400);
+    // #1619 a question closed locally leaves the waiting list; it is not an owner answer and never shows as answered
+    await c('/question', 'push-k', { ...Q, key: 'gone1' });
+    ok('console close: only the push key may close', (await c('/question-close', 'read-k', { repo: Q.repo, key: 'gone1' })).status === 403 && (await c('/question-close', 'ans-k', { repo: Q.repo, key: 'gone1' })).status === 403);
+    const cl = await (await c('/question-close', 'push-k', { repo: Q.repo, key: 'gone1' })).json();
+    ok('console close: the row leaves the open list with no answer, via closed-local', cl.changed === true && !(await (await c('/questions', 'read-k')).json()).questions.some(x => x.key === 'gone1') && sq.prepare("SELECT answer,via FROM questions WHERE key='gone1'").get().via === 'closed-local');
+    ok('console close: closing twice, an answered row or an unknown row changes nothing; bad body -> 400', (await (await c('/question-close', 'push-k', { repo: Q.repo, key: 'gone1' })).json()).changed === false && (await (await c('/question-close', 'push-k', { repo: Q.repo, key: 'q1' })).json()).changed === false && sq.prepare("SELECT answer FROM questions WHERE key='q1' AND repo=?").get(Q.repo).answer === 'כן' && (await c('/question-close', 'push-k', { repo: 'x' })).status === 400);
     ok('console: notice create + list', (await c('/notice', 'push-k', { repo: Q.repo, project: 'game', text_he: 'הודעה' })).status === 200 && (await (await c('/notices', 'read-k')).json()).notices[0].text_he === 'הודעה');
     ok('console: no key configured -> 403', (await m.default.fetch(new Request('https://oren.test/api/console/questions', { headers: { 'x-console-key': 'x' } }), { ...cenv, CONSOLE_READ_KEY: undefined })).status === 403);
     // #873 the console page: html + manifest from the worker, no data in the page, the same pure sort function as the card

@@ -51,7 +51,7 @@ async function runCanary(chromium, base, opts = {}) {
       p.on('response', async r => { const u = r.url(); if (!/\/api\/tts\?t=/.test(u)) return;
         const rec = { text: decodeURIComponent((/[?&]t=([^&]*)/.exec(u) || [])[1] || '').slice(0, 40), status: r.status(), type: r.headers()['content-type'] || '', bytes: 0 };
         try { rec.bytes = (await r.body()).length; } catch (e) {} loads.push(rec); });
-      await p.goto(base + '/'); await p.waitForFunction(() => window.OREN && window.TAL && window.TAL.S, null, { timeout: 20000 });
+      await p.goto(base + '/?auto=1'); await p.waitForFunction(() => window.OREN && window.TAL && window.TAL.S, null, { timeout: 20000 });
       await p.evaluate(() => { const O = window.OREN, T = window.TAL; T.S().coach = { home: 99, hub: 99, group: 99, map: 99, tour: 1, 'i-city': 1, 'i-map': 1, 'i-king': 1, 'i-arc': 1 };
         O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.showMap(); });
       const ids = opts.ids || await p.evaluate(() => Object.keys(window.TAL.ACT));

@@ -72,8 +72,10 @@ def hm(t): return time.strftime("%H:%M:%S", time.localtime(t / 1000))
 
 
 def automated(ev):
-    """#1455 the session ids whose session-start event carries auto:1 (tour, PR preview, desktop checks, tests)."""
-    return {e.get("sid", "?") for e in ev if e.get("k") == "ss" and e.get("auto")}
+    """#1455 the session ids whose session-start event carries auto:1 (tour, PR preview, desktop checks, tests).
+    #1604 also any session with an event marked bot:1 (every event of an automated page has it), so a lost session start cannot unmark it.
+    (auto:1 on a mission event only means the game picked the mission, so it is not looked at here.)"""
+    return {e.get("sid", "?") for e in ev if (e.get("k") == "ss" and e.get("auto")) or e.get("bot")}
 
 
 def summary(ev, include_auto=False):

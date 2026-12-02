@@ -351,6 +351,15 @@ def _run2(args, **k):
 s = r.start(7, "t", ".", run=_run2, effort="high")
 bgs = [" ".join(a) for a in ran if "--bg" in a]
 assert s["ok"] and len(bgs) == 2 and "--effort" in bgs[0] and "--effort" not in bgs[1], bgs
+# #1453: only an error about the effort flag drops the effort; any other error is reported and the requested effort is kept (no second start)
+ran.clear()
+def _run3(args, **k):
+    ran.append(args)
+    if "read" in args: return (0, "Error: login revoked, run claude login")
+    return (0, "")
+s = r.start(7, "t", ".", run=_run3, effort="high")
+bgs = [" ".join(a) for a in ran if "--bg" in a]
+assert not s["ok"] and "login revoked" in s["error"] and len(bgs) == 1 and "--effort high" in bgs[0], (s, bgs)
 print("ok remote effort")
 
 # #1237: a slow start (window empty at the first read) is waited for, never reported as 'no output'; a real error ends it at once
@@ -376,3 +385,19 @@ def _never(args, **k):
 s = r.start(8, "t", ".", run=_never, sleep=_slept.append)
 assert not s["ok"] and s["error"] == "no output" and sum(_slept) >= r.START_WAIT_S, (s, sum(_slept))
 print("ok #1237 slow start")
+
+# #1579: a QUESTION: followed by a RESULT line is not lost
+_c = ["Runner: started (x)", "Some text\nQUESTION: pick A or B?", "RESULT: DONE https://x/pull/1", "QUESTION: pick A or B?"]
+assert r.dropped_questions(_c[:3]) == ["QUESTION: pick A or B?"], r.dropped_questions(_c[:3])
+assert r.dropped_questions(_c[:2] + ["QUESTION: pick A or B?", "RESULT: DONE u"]) == ["QUESTION: pick A or B?"]                      # same text twice: once
+assert r.dropped_questions(["QUESTION: q1", "RESULT: STUCK x"]) == ["QUESTION: q1"]
+assert r.dropped_questions(["QUESTION: q1"]) == []                                  # last marker = a normal question, park_remote handles it
+assert r.dropped_questions(["RESULT: DONE u"]) == []
+_posted = []
+_oq = OQ.post; OQ.post = lambda w, q, *a, **k: _posted.append((w, q)) or "url"
+_cm = [{"body": "Runner: started (c)"}, {"body": "QUESTION: pick A or B?"}, {"body": "RESULT: DONE https://x/pull/1"}]
+_fk = Fake(("issue view", 0, json.dumps({"comments": _cm})), ("pr list", 0, "[]"))
+_st = r.status(1579, run=_fk)
+assert _st["state"] == "done" and _posted == [("remote-1579", "QUESTION: pick A or B?")], (_st["state"], _posted)
+OQ.post = _oq
+print("ok #1579 dropped question")

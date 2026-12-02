@@ -98,7 +98,7 @@ def prompt(n, pr, level, url, repo=None):
     tour = "".join(f"\n  {i}. {t}" for i, t in enumerate(TOUR, 1))
     return (f"You are the Tester (#618) for PR #{pr} (issue #{n}) in {repo}, unattended in a cloud session. Change NO files in the repo, "
             f"push nothing. Read CLAUDE.md, the issue (`python3 tools/runner/view.py issue {n}` (trusted authors only)) and the diff (`gh pr diff {pr} --repo {repo}`). "
-            f"Test level {level}. The PR's preview site is {url} (wait up to 10 min for it to answer with this PR's build). "
+            f"Test level {level}. The PR's preview site is {url} (wait up to 10 min for it to answer with this PR's build). Always open the game as {url}/?auto=1 (#1604: the mark that keeps tester sessions out of the play log numbers). "
             "With Playwright (require('playwright'), chromium.launch()) in a real browser, at desktop 1366x768 AND phone 390x844: "
             "play the changed flows like the kid (6-7, taps, no reading) and like the parent. " + two +
             "Use a throwaway test family code, never a real family. Then the fixed regression tour of the core experience: first the scripted "
