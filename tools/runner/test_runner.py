@@ -1850,6 +1850,21 @@ try:                                                                            
     r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
     assert not any(a[:2] == ("issue", "close") for a in _calls) and any("ready-for-agent" in a for a in _calls), _calls
     assert r.has_live_line(["a", "LIVE: x"]) and not r.has_live_line(["live: x", "LIVE:"])
+    # #1626: an owner-reported bug closes only with a `CAUSES:` line (ALL causes found) AND the live proof of the reported symptom
+    assert r.has_causes_line(["x", "CAUSES: 2 (stale offer list; finished flag not saved)"]) and not r.has_causes_line(["causes: x", "CAUSES:"])
+    assert not r.has_causes_line(["CAUSES: not listed"]) and not r.has_causes_line([])
+    _told1626 = []; r.tell_orchestrator = _told1626.append
+    r.gh = _lab(["pack", "owner-reported"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: symptom gone, seen 2026-12-02")) is False   # live ok, no cause list
+    assert not any(a[:2] == ("issue", "close") for a in _calls) and any("ready-for-agent" in a for a in _calls), _calls
+    assert any(a[:2] == ("issue", "comment") and "CAUSES:" in " ".join(map(str, a)) for a in _calls), _calls
+    r.gh = _lab(["pack", "owner-reported"], ["CAUSES: 2 (a; b)"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: symptom gone")) is True \
+        and ("issue", "close", "7", "--comment", "Merged.\nLIVE: symptom gone") in _calls, _calls            # both proofs: closes
+    r.gh = _lab(["pack", "owner-reported"], ["CAUSES: 1 (a)"]); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False   # cause list alone is not enough
+    r.gh = _lab(["pack", "owner-reported"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is False
+    assert any(a[:3] == ("issue", "reopen", "7") for a in _calls), _calls        # GitHub closed it at merge: reopened
+    r.gh = _lab(["tooling", "owner-reported"]); assert r.finish_issue(7, "Merged.", live=(None, "x")) is False                               # exempt from LIVE, not from the cause list
+    r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is True                                              # other issues: unchanged
+    assert "CAUSES:" in r.ACCEPT and "owner-reported" in r.ACCEPT and "CAUSES:" in r.REVIEW_REPORT                                           # worker and reviewer instructions say it
 finally:
     for k, v in _saved.items(): setattr(r, k, v)
 _src = open(r.__file__, encoding="utf-8").read()
