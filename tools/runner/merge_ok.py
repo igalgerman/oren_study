@@ -75,6 +75,18 @@ def gate_state(pr, head, issues, read=None):
         ics[n], qcs = i, q
     return "open" if gate_open(pr, head, issues, ics, qcs, OQ.gate) else "closed"
 
+PR_URL_RE = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
+CLOSED_BY_RUNNER = "closed by the runner: PR merged/closed/new head (#1619)"   # the ANSWERED text: never an owner answer
+
+def stale_why(text, pr_state, pr_head):
+    """Pure (#1619): why a merge-OK question is moot, '' while it is live. `text` = the question; pr_state/pr_head = the PR now
+    (state OPEN|MERGED|CLOSED, headRefOid). Moot = the PR is merged or closed, or its head is no longer the head in the question's marker."""
+    m = MARK_RE.search(text or "")
+    if not m: return ""
+    if (pr_state or "").upper() in ("MERGED", "CLOSED"): return f"PR #{m[1]} is {pr_state.lower()}"
+    if pr_head and pr_head != m[2]: return f"PR #{m[1]} has a new head"
+    return ""
+
 def ensure_item(pr, issues, head, title, verdict, repo, post=None):
     """Post the merge-ok question once per (issue, head). The caller calls this ONLY with a review PASS on `head` and green tests.
     owner_q.post de-duplicates by window+question and the head is in the question, so a second call adds nothing."""
