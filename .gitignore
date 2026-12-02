@@ -12,3 +12,5 @@ playlog*.json
 game_health/
 game_health*.json
 diag.key
+
+node_modules/

@@ -15,7 +15,7 @@ Every minute it checks, deterministically:
   5d. #282 parked.py, once an hour: closed batch -> its open members get ready-for-agent back; a polish list at 8 notes or 24 h -> ready-for-agent P3;
       later (not manual) 2 h+ with no owner question, run, PR or future date -> 'parked without owner question: #n' to the orchestrator; night report at retro_hour
   5d. #280 stuck.py, every 10 min: an open issue with no live state (ready-for-agent, run, PR, open batch, owner question) for 6 h
-      -> ONE 'STUCK ISSUES' note to the orchestrator (it pushes the owner); an owner question 4 h old -> one more push,
+      -> ONE 'STUCK ISSUES' note to the orchestrator (#1287: no owner push); an owner question 4 h old -> one more push,
       24 h old -> its recommended option when it says 'skip is safe', else 'waiting for owner Nh' on the dashboard
   5e. #241 due.py, every 10 min: an open issue's 'Due: YYYY-MM-DD HH:MM' passed -> one 'Due reached' comment, the orchestrator told,
       label owner -> an owner question (popup)
@@ -482,7 +482,17 @@ def console_tick():
     """#872: mirror owner questions/notices to the console (D1); shadow unless console_answers = true."""
     if not BO.due("console"): return
     import console_mirror; importlib.reload(console_mirror)
-    (BO.failed if console_mirror.tick() else BO.ok)("console", alert=tell)
+    failed = console_mirror.tick()
+    (BO.failed if failed else BO.ok)("console", alert=tell)
+    topic_push("console", "mirror failing, will retry" if failed else "mirror working", "warn" if failed else "ok")   # #1362: the board's Console topic
+
+def topic_push(tid, status, tone="plain", owner=False):
+    """#1362: feed one board topic (tools/herdr/factory-board/board_topics.py). Never raises; a feed that stops arriving shows as stale on the board."""
+    try:
+        d = str(R.ROOT / "tools" / "herdr" / "factory-board")
+        if d not in sys.path: sys.path.insert(0, d)
+        import board_topics; board_topics.push(R.RUNS, tid, status, tone, owner=owner)
+    except Exception: pass
 
 def console_msgs_tick():
     """#887: console messages the owner confirmed -> inbox / inspector (shadow unless console_msgs = true), issue numbers back, projects list."""
@@ -1483,7 +1493,8 @@ def board_tick():
     _bd["last"] = time.time()
     sys.path.insert(0, str(R.ROOT / "tools" / "herdr" / "factory-board"))
     import board, importlib; importlib.reload(board)   # #1233: a watchdog started before a board.py update runs the new writer (reload_all covers tools/runner only)
-    board.write(R.RUNS, R.RUNS / "board.json", None, R.pid_alive)   # #1233: held issue locks count as running tasks (cloud work has no lanes.json)
+    import owner_push
+    board.write(R.RUNS, R.RUNS / "board.json", None, R.pid_alive, owner_push.send)   # #1362: a topic fed with --owner reaches him once per change, without asking. # #1233: held issue locks count as running tasks (cloud work has no lanes.json)
 
 _merges = {"last": 0.0}
 def merges_tick():

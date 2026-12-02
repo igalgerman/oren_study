@@ -1,6 +1,6 @@
 """#280 no issue sits stuck. Every open issue needs a live state: ready-for-agent, running, an open PR, a member of an open
 batch, an open owner question (#193), or one of the other reasons of parked.reason (#282). The watchdog checks every 10 min:
-- no live state for STUCK_H+ (since its last update) -> ONE 'STUCK ISSUES' note to the orchestrator (it pushes the owner's phone),
+- no live state for STUCK_H+ (since its last update) -> ONE 'STUCK ISSUES' note to the orchestrator (#1287: no owner push; the orchestrator handles it),
   with the missing label; again only after the issue was live in between.
 - an owner question unanswered REPUSH_H -> pushed again once (its question window sends one more push; else the orchestrator);
   at AUTO_H: the recommended option is applied when the question says 'skip is safe', else it is listed as 'waiting for owner Nh'.
@@ -40,7 +40,7 @@ def stuck(issues, prs, qs, now, hours=STUCK_H):
 def alarm_text(rows):
     """The STUCK note for the orchestrator, rows = [(n, h, missing)] (the PC and cloud-watch say the same)."""
     return ("STUCK ISSUES (watchdog, #280): " + " · ".join(f"#{n} ({h} h, missing: {m})" for n, h, m in rows) + ". Give each a live "
-            "state (label, owner question, batch) and send ONE PushNotification to the owner with this line.")
+            "state (label, owner question, batch). Owner rule (#906): you handle watchdog findings yourself.")
 
 def new_alarms(rows, mem):
     """One alarm per issue: -> [(n, text)] for issues not alarmed yet; issues no longer stuck are forgotten (mem['alarmed'])."""

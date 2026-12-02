@@ -277,6 +277,11 @@ def usage_tell(tell):
         t = UE.load()
         if t: tell(UE.usage_line(t["rows"]))
     except Exception: pass
+    try:        # #1353: the refresh line (refreshes of the last 24 h and the work they delayed)
+        import handoff as HO, time as _t
+        ev = UE._jsonl("refreshes.jsonl", _t.time() - 86400)
+        if ev: tell(HO.refresh_line(ev, _t.time()))
+    except Exception: pass
 
 def run_once(tell=print, log=print, now=None):
     """One nightly retro + handoff. -> parsed result or None when claude failed."""

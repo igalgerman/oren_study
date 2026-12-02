@@ -11,13 +11,15 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 
 MODEL, EFFORT, TIMEOUT_S, EVERY_S, MAX_VALID_MIN = "sonnet", "medium", 180, 3600, 90
+LOST_S = TIMEOUT_S + 60                            # #1386: a step that started this long ago and never finished is lost (its thread hung or its process ended)
+RETRY_S = 900                                      # #1386: after a lost step the next one starts no sooner than this after the lost one began
 RANK = ["haiku", "sonnet", "opus", "fable"]
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 MODES = ("sprint", "normal", "hold")
 ACTIONS = ("orchestrator_idle", "stop_run", "role_model")
 ROLES = ("worker", "reviewer", "fix", "tester")
 RUN = subprocess.run                               # tests swap in a fake claude
-_running = globals().get("_running") or {"v": False}
+_running = globals().get("_running") or {"v": False, "t": 0.0}
 
 def _runs():
     import runner as R
@@ -185,7 +187,7 @@ def step(core, ctx, now, reason):
     _save("ai_governor_usage.json", (_load("ai_governor_usage.json", []) + [{"at": now, "ok": bool(ok), "secs": round(time.time() - t0, 1),
                                                                              "model": MODEL, "effort": EFFORT, "trigger": reason}])[-48:])   # #1218: its own usage
     advice = parse(out) if ok else None
-    st.update({"at": now, "ready": core.get("ready"), "mode": core.get("mode"), "down": advice is None})
+    st.update({"at": now, "ready": core.get("ready"), "mode": core.get("mode"), "down": advice is None, "started": None, "lost": None})     # #1386: `at` = the last step that FINISHED, ok or failed
     if advice is None:
         log(f"AI governor down: core alone ({out if not ok else 'invalid JSON'})", now)
     else:
@@ -196,14 +198,39 @@ def step(core, ctx, now, reason):
     _save("ai_governor_state.json", st)
     return advice
 
+def _hm(t):
+    import israel_time
+    return israel_time.fmt(t)[-5:]
+
 def maybe_start(core, now, background=True):
-    """Called by runner.governor_pass: starts ONE step in a background thread when a trigger fires. -> trigger reason or None."""
-    if _running["v"]: return None
+    """Called by runner.governor_pass: starts ONE step in a background thread when a trigger fires. -> trigger reason or None.
+    #1386: the start is written to the state BEFORE the step runs (`started`), so a step another pass already runs is not doubled, and a step that
+    never finished (a hung `claude` on a pipe held by a child, or a pass process that ended with its daemon thread) is told apart from a decision that
+    is only old: it is logged ONCE as lost and the process-local `_running` flag cannot hold the hourly step back for ever. A lost step is retried
+    after RETRY_S. No finished step for two intervals while this runs: ONE log line with the reason."""
     st = _load("ai_governor_state.json", {})
-    ctx = context(core, now)
-    why = trigger(core, st, now, ctx)
+    started = st.get("started")
+    if _running["v"] and now - _running.get("t", 0.0) >= LOST_S:                  # this process's own step hung: the flag is released
+        _running["v"] = False
+        log(f"AI governor step started {_hm(_running['t'])} still not finished after {(now - _running['t']) / 60:.0f} min: counted as lost", now)
+        if started is not None: st["lost"] = started; _save("ai_governor_state.json", st)       # the same lost step is not logged a second time below
+    inflight = (_running["v"] or (started is not None and now - started < LOST_S))
+    if started is not None and now - started >= LOST_S and st.get("lost") != started:
+        st["lost"] = started; _save("ai_governor_state.json", st)
+        log(f"AI governor step started {_hm(started)} never finished (hung or its process ended): counted as lost, retry after {RETRY_S // 60} min", now)
+    why, ctx, reason = None, None, None
+    if inflight: reason = "a step is still running"
+    else:
+        ctx = context(core, now)
+        why = trigger(core, st, now, ctx)
+        if why and started is not None and now - started < RETRY_S: why, reason = None, f"the step of {_hm(started)} was lost, retry after {RETRY_S // 60} min"
+        elif not why: reason = "not due yet"
+    if st.get("at") and now - st["at"] >= 2 * EVERY_S and not why and st.get("silent") != st["at"]:     # no step for two intervals while the runner runs
+        st["silent"] = st["at"]; _save("ai_governor_state.json", st)
+        log(f"AI governor: no step for {(now - st['at']) / 3600:.1f} h (last finished step {_hm(st['at'])}): {reason}", now)
     if not why: return None
-    _running["v"] = True
+    _running["v"], _running["t"] = True, now
+    st["started"] = now; _save("ai_governor_state.json", st)
     def go():
         try: step(core, ctx, now, why)
         finally: _running["v"] = False
@@ -215,9 +242,20 @@ def decision_text(core, applied):
     return f"AI governor: {applied['lanes']} lanes, {applied['mode']} ({core.get('ready')} ready)" + \
            (f", #{applied['order'][0]} first" if applied["order"] else "") + (f": {applied['reason']}" if applied["reason"] else "")
 
+def down_text(st, advice, refused, now):
+    """Pure (#1386): why the AI decision is not used, with the time of the last step: 'AI governor down: last step HH:MM failed, core alone' (the step
+    failed), 'AI governor: decision from HH:MM is old (older than N min), core alone' (it succeeded but is past its valid_min and no newer step finished),
+    or 'AI governor down: no usable decision, core alone'."""
+    at = st.get("at")
+    when = f" {_hm(at)}" if isinstance(at, (int, float)) else ""
+    if st.get("down"): return f"AI governor down: last step{when} failed, core alone"
+    if isinstance(at, (int, float)) and refused and str(refused[0]).startswith("decision older"):
+        return f"AI governor: decision from {_hm(at)} is old ({refused[0]}; no newer step finished), core alone"
+    return "AI governor down: no usable decision, core alone"
+
 def overlay(core, now, labels_of=None):
     """Apply the stored decision to the core result (never raises). Logs every decision/refusal once per decision. -> core dict
-    (a copy with lanes/why/ai fields) -- the core alone with why 'AI governor down: core alone' when the step failed or is stale."""
+    (a copy with lanes/why/ai fields) -- the core alone when the step failed (why 'AI governor down: last step HH:MM failed, core alone') or its decision is only old ('AI governor: decision from HH:MM is old', #1386)."""
     try:
         st = _load("ai_governor_state.json", {})
         if not st: return core                                   # no step yet: the core alone, silently
@@ -225,7 +263,7 @@ def overlay(core, now, labels_of=None):
         applied, refused = apply_ai(core, advice if not st.get("down") else None, now, labels_of)
         gv = dict(core)
         if applied is None:
-            gv["ai"] = None; gv["why"] = f"{core['why']}; AI governor down: core alone"
+            gv["ai"] = None; gv["why"] = f"{core['why']}; {down_text(st, advice, refused, now)}"
             return gv
         gv.update({"lanes": applied["lanes"], "ai": applied, "c": applied["c"]})
         gv["why"] = f"{core['why']}; {decision_text(core, applied)}"

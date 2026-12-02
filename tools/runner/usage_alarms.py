@@ -58,12 +58,11 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split=""):
         out.append(("UNDERUSE", f"Even at full speed the week ends at {full:.0f}% (< {cfg['underuse']:.0f}%): {cfg['underuse'] - full:.0f}% of the budget will be left over. "
                                 f"Fix: add ready issues (N_hi is {n_hi:.0f} now){sp}", False))
     sl, sname = __import__("pace").slope_projection(hist, W, reset, now)      # #1654: ONE slope of at least 24 h (or week-to-date), never the 6 h fit
-    wp = gv.get("week_projected")                          # the governor's own number (the same slope since #1654; an older file may carry the 6 h fit)
+    wp = gv.get("week_projected")                          # the governor's own number: the SAME function over the same samples (#1384: one number in the alarm and the line)
     if sl is not None: proj, used = sl, f"{sname}, base burn {b0:.2f}%/h"
     elif wp is not None and gv.get("week_slope"): proj, used = wp, f"{gv['week_slope']}, base burn {b0:.2f}%/h"
-    elif wp is not None: proj, used = wp, f"measured burn b {gv.get('burn_b') or 0:.2f} per lane + base {b0:.2f}%/h"     # file of before #1654
-    else: proj, used = W + (b * busy + b0) * H, f"prior burn b {b:.2f} per lane + base {b0:.2f}%/h (no slope over 24 h yet)"
-    if proj >= cfg["overuse"]:
+    else: proj = None      # #1384: too few samples for a slope (a young week, a gap, an older file with a 6 h number): the prior burn raises NO alarm (the governor line says 'no slope yet')
+    if proj is not None and proj >= cfg["overuse"]:
         out.append(("OVERUSE", f"The week is projected to reach {proj:.0f}% before the reset (now {W:.0f}%, {busy} busy lanes, {used}). " +
                                ("Fix: lanes are already at the floor; lanes cannot be lowered further, so lower the base burn (owner chats, control sessions) or the model/effort of the work"
                                 if lanes <= (gv.get("n_lo") or 0) else "Fix: lower governor_ceiling or park low-priority issues") + sp, False))   # #1220
@@ -93,9 +92,14 @@ def line():
     except Exception: return ""
     return " · ALARM: " + " · ".join(d["active"]) if d.get("active") else ""
 
-def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm=None, live=None):
-    """Watchdog hook: read governor.json + usage_hist.jsonl, send the due alarms, write usage_alarms.json."""
+def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm=None, live=None, frozen=None, frozen_s=None):
+    """Watchdog hook: read governor.json + usage_hist.jsonl, send the due alarms, write usage_alarms.json.
+    #1288: frozen time never counts. The STOPPED / IDLE clocks move forward by the frozen seconds since the last tick (the watchdog skips
+    this tick while frozen), and while frozen nothing is sent, so right after unfreeze 'nothing is running' starts from zero."""
     now = now or time.time()
+    import freeze
+    if frozen is None: frozen = freeze.is_frozen(RUNS)
+    if frozen_s is None: frozen_s = lambda a, b: freeze.frozen_seconds(RUNS, a, b)
     try: gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
     except Exception: gv = {}                      # #1067: IDLE needs no governor file
     if hist is None:
@@ -106,7 +110,15 @@ def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm
     except Exception: d = {}
     try: import usage_split; split = usage_split.sentence(usage_split.load(RUNS))
     except Exception: split = ""
-    found, st = evaluate(gv, busy, hist, now, d.get("state"), CFG, live=live, split=split)
+    state, last = dict(d.get("state") or {}), d.get("at")
+    gap = frozen_s(last, now) if last and now > last else 0
+    for k in ("stopped_since", "idle_since"):
+        if gap and state.get(k): state[k] += gap
+    if frozen:                                     # #1288: no alarm while frozen: only the clocks are kept
+        try: (RUNS / STATE).write_text(json.dumps({**d, "state": state, "at": now}), encoding="utf-8")
+        except OSError as e: log(f"usage alarms not saved: {e!r}")
+        return []
+    found, st = evaluate(gv, busy, hist, now, state, CFG, live=live, split=split)
     texts, sent = due(found, d.get("sent", {}), now)
     try:
         RUNS.mkdir(exist_ok=True)

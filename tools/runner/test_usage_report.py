@@ -19,12 +19,30 @@ assert "12.0/14" in l and "0.25" in l and "30%" in l and "15k" in l and "unknown
 
 # missing sources: unknown, never zero
 m0 = U.measures([], [], NOW); l0 = U.line(m0, NOW)
-assert all(v is None for v in m0.values()) and l0.count("unknown") == 5 and " 0" not in l0.replace("0:00", ""), l0
+assert all(v is None for k, v in m0.items() if k != "window") and l0.count("unknown") == 5 and " 0" not in l0.replace("0:00", ""), l0
 mh = U.measures(hist, [], NOW); assert mh["week_pts"] == 12 and mh["control_share"] is None and mh["prompt_size"] is None and mh["local_per_pt"] is None
 
 # frozen runner: busy 0 in samples -> per busy hour unknown, the rest still reported
 fz = [{"at": h["at"], "week": h["week"], "busy": 0} for h in hist]
 mf = U.measures(fz, sess, NOW); assert mf["pts_per_busy_h"] is None and mf["week_pts"] == 12
+
+# #1387: the week points are counted from the pace day's start (the day boundary of pace.day_bounds), and the line says which window it measures
+import pace
+WR = NOW + int(3.5 * 24 * H) + 1800                                  # weekly reset: the pace day started 11.5 h before NOW (12 h - 30 min)
+ds = pace.day_bounds(WR, NOW)[0]; assert ds == NOW - 11 * H - 1800, (ds - NOW)
+mw = U.measures(hist, sess, NOW, WR); lw = U.line(mw, NOW)
+assert mw["week_pts"] == 5.5 and mw["window"].startswith("since "), mw                         # 11 h of +0.5 pts per hour inside the window (samples every hour)
+assert "week points since " + time.strftime("%m-%d %H:%M", time.localtime(ds)) + " 5.5/14" in lw and "today" not in lw and "last 24 h" not in lw, lw
+# across the boundary: one hour before the day starts the window is the PREVIOUS day, one minute after it holds almost nothing (never yesterday's points)
+before = U.measures(hist, sess, ds - 60, WR); after = U.measures(hist, sess, ds + 60, WR)
+assert before["window"] != after["window"] and before["week_pts"] is not None and before["week_pts"] > 5, (before, after)
+assert after["week_pts"] is None, after                                               # fewer than 2 samples inside the new day: unknown, not yesterday's 12
+# no week reset known (or already past): the last 24 h, and the line says so
+for wr in (None, NOW - 5):
+    mn = U.measures(hist, sess, NOW, wr); assert mn["window"] == "last 24 h" and mn["week_pts"] == 12 and "week points last 24 h 12.0/14" in U.line(mn, NOW)
+# the control share says it covers the recorded sessions only (cloud runs are not recorded, #1285); unknown stays unknown
+assert "30% of recorded sessions" in l and "cloud runs are not recorded" in l, l
+assert "control share unknown" in U.line(U.measures(hist, [], NOW), NOW)
 
 # tick: writes the file once a day, sends the line, switch off, never raises, touches no governor file
 runs = Path(RUNS); (runs / "usage_hist.jsonl").write_text("".join(json.dumps(h) + "\n" for h in hist))
@@ -32,7 +50,9 @@ runs = Path(RUNS); (runs / "usage_hist.jsonl").write_text("".join(json.dumps(h) 
 (runs / "governor.json").write_text('{"lanes": 3}'); before = (runs / "governor.json").read_text()
 sent = []
 assert U.tick(sent.append, now=NOW, enabled=False) is None and not sent and not (runs / "usage_report.txt").exists()
-assert U.tick(sent.append, now=NOW) and len(sent) == 1 and (runs / "usage_report.txt").read_text().strip().endswith(sent[0].split("\n")[-1])
+(runs / "governor.json").write_text(json.dumps({"lanes": 3, "week_reset": WR})); before = (runs / "governor.json").read_text()
+assert U.tick(sent.append, now=NOW) and len(sent) == 1 and "week points since " in sent[0] and "5.5/14" in sent[0], sent       # the tick reads the weekly reset from governor.json
+assert (runs / "usage_report.txt").read_text().strip().endswith(sent[0].split("\n")[-1])
 assert U.tick(sent.append, now=NOW + H) is None and len(sent) == 1       # once a day
 assert U.tick(sent.append, now=NOW + 25 * H) and len(sent) == 2
 assert (runs / "governor.json").read_text() == before and {p.name for p in runs.iterdir()} >= {"usage_report.txt", "usage_report.json"}

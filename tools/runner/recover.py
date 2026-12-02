@@ -379,7 +379,7 @@ def busy_reason(role, status, queue_text="", screen="", patterns=None):
 def handoff_now_text(role, hpy, sd=None):
     """The HANDOFF NOW message (#923); also sent once by handoff.tick to a busy role over the hard size (#1383)."""
     where = f"`{Path(sd) / (role + '-state.md')}`" if sd else "your state file"
-    return f"HANDOFF NOW: update {where}, run `python {hpy} save {role}`, reply HANDOFF SAVED, start nothing new."
+    return f"HANDOFF NOW: update {where}, run `python {hpy} save {role}`, reply HANDOFF SAVED. Finish the owner's current request first, start no side work; you are restarted at the next quiet moment."
 
 def refresh(role, d):
     """#923: hand a control session off and start it fresh. d: hc(*args)->(rc,out), find(role)->terminal dict|None, start(role)->rc,
@@ -415,6 +415,11 @@ def refresh(role, d):
             d["log"](line); d["tell"]("inspector" if role != "inspector" else "orchestrator", f"REFRESH FAILED: {role} wrote no handoff, left running")
             return 3, line
         d["sleep"](5)
+    ol = d.get("owner_last")      # #1353: the owner wrote after the handoff was saved: it is stale, nothing is killed (retry next tick)
+    ot = ol() if callable(ol) else None
+    if ot is not None and live.exists() and live.stat().st_mtime < ot:
+        line = f"refresh {role}: the owner wrote after the handoff, nothing killed"
+        d["log"](line); return 4, line
     d["hc"]("keep", addr, "--off"); d["hc"]("kill", addr); d["hc"]("rm", addr)    # by ADDRESS, never by name
     rc = d["start"](role)
     line = f"refresh {role}: restarted fresh from its handoff (rc {rc})"
@@ -426,7 +431,7 @@ def refresh(role, d):
     d["tell"]("orchestrator" if role == "inspector" else "inspector", f"REFRESH: {role} restarted fresh from its handoff")
     return (0 if rc == 0 else 1), line
 
-def refresh_role(R, role, force=False, mid_turn=False, sent_at=None):
+def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=None):
     """The ONE real refresh (#923), used by `recover.py refresh <role>` and by the watchdog's handoff_tick (#924). -> (rc, line)
     #1654 mid_turn: a never-idle role (config handoff_never_idle_roles) whose HANDOFF NOW was sent at sent_at is refreshed while 'working'."""
     import handoff
@@ -442,7 +447,7 @@ def refresh_role(R, role, force=False, mid_turn=False, sent_at=None):
         patterns=R.CFG.get("handoff_busy_patterns", DEFAULT_BUSY_PATTERNS), wait_min=float(R.CFG.get("handoff_wait_min", 5)),
         now=time.time, sleep=time.sleep, tell=lambda to, text: R.hc("send", to, text, timeout=30), log=log,
         state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles"), force=force,
-        mid_turn=mid_turn, sent_at=sent_at if mid_turn else None))
+        mid_turn=mid_turn, sent_at=sent_at if mid_turn else None, owner_last=owner_last))
 
 def refresh_cmd(role):
     R = _R()

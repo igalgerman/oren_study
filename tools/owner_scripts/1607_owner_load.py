@@ -5,9 +5,9 @@ on the new branch owner/1607-claude-md, commits, pushes and opens the PR (tools/
 Changes NOTHING when: main already has the rule, the expected line is not there exactly once, or the branch already exists (here or on GitHub).
 Backup first: the current main CLAUDE.md is copied OUTSIDE the repo (your temp folder; the path is printed).
 Undo: before the merge, close the PR and delete the branch (`git push origin --delete owner/1607-claude-md`); after the merge, revert its commit.
-Run from the repo root: python3 tools/owner_scripts/1607_owner_load.py
+Run from the repo root: python3 tools/owner_scripts/1607_owner_load.py   (add --check to only print what it would do; any other flag stops with exit 2)
 Owner to-do item: claude-md-approver-1607 (done when `approver.py` is in CLAUDE.md on main)."""
-import shutil, subprocess, sys, tempfile
+import argparse, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 BRANCH = "owner/1607-claude-md"
@@ -26,11 +26,13 @@ def git(root, *a):
 def default_pr(root):
     return subprocess.run([sys.executable, "tools/file.py", "pr", "--path", "CLAUDE.md", "--head", BRANCH, "--title", TITLE, "--body", BODY], cwd=root).returncode
 
-def main(root=None, open_pr=None, tmp=None):
-    """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
+def main(root=None, open_pr=None, tmp=None, check=False):
+    """check=True: change nothing (no fetch, no backup, no branch, no PR), print what would happen.
+    -> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
     root = Path(root or Path.cwd())
     if not (root / "CLAUDE.md").exists() or not (root / ".git").exists(): print("Run this from the repo root (CLAUDE.md not found). Nothing changed."); return 1
-    rc, out = git(root, "fetch", "-q", "origin", "main")
+    if check: print("CHECK (dry run): nothing will be changed; reading the local copy of origin/main (no fetch).")
+    rc, out = (0, "") if check else git(root, "fetch", "-q", "origin", "main")
     if rc: print(f"Cannot fetch main from GitHub: {out.strip()[:200]}. Nothing changed."); return 1
     rc, text = git(root, "show", "origin/main:CLAUDE.md")
     if rc: print("Cannot read CLAUDE.md on main. Nothing changed."); return 1
@@ -38,6 +40,8 @@ def main(root=None, open_pr=None, tmp=None):
     if text.count(OLD) != 1: print(f"The expected line is on main {text.count(OLD)} times (need exactly 1). Nothing changed."); return 1
     if git(root, "rev-parse", "--verify", "-q", "refs/heads/" + BRANCH)[0] == 0 or git(root, "ls-remote", "--exit-code", "--heads", "origin", BRANCH)[0] == 0:
         print(f"Branch {BRANCH} already exists (a PR may be open already). Nothing changed."); return 1
+    if check:
+        print(f"CHECK: would back up main's CLAUDE.md outside the repo, make branch {BRANCH} in a temporary worktree, commit, push, open the PR. Nothing changed."); return 0
     tmp = Path(tmp or tempfile.mkdtemp(prefix="owner-1607-"))
     tmp.mkdir(parents=True, exist_ok=True)
     backup = tmp / "CLAUDE.md.bak-1607"
@@ -59,4 +63,10 @@ def main(root=None, open_pr=None, tmp=None):
     print(f"Done: PR opened from {BRANCH}. Press Merge on it in GitHub. Undo: close the PR and run git push origin --delete {BRANCH} (after the merge: revert it).")
     return 0
 
-if __name__ == "__main__": sys.exit(main())
+def parse(argv):
+    """Strict: any unknown flag or argument -> error, exit code 2 (argparse), before any change."""
+    ap = argparse.ArgumentParser(description="#1607 owner script", allow_abbrev=False)
+    ap.add_argument("--check", action="store_true", help="dry run: change nothing, print what would be done")
+    return ap.parse_args(argv)
+
+if __name__ == "__main__": sys.exit(main(check=parse(sys.argv[1:]).check))

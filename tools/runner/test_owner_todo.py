@@ -166,4 +166,12 @@ assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_set, now=NOW, cfg={}), s
 assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_none, now=NOW, cfg={}), skip_if=pk["skip_if"]) == "added" and len(fk.rows) == 1
 sent = []; T.tick(now=NOW, send=sent.append, ctx=T.Ctx(gh=lambda p: (1, None), cf=cf_set, now=NOW, cfg={}), c=C)
 assert [r["status"] for r in fk.rows.values()] == ["open"] and not [m for m in sent if m.startswith("✓")], sent   # secret set later: the item stays open
+# ---- #1308: a console error (403 wrong key, 0 no network) fails loudly: non-zero exit, one line naming the cause, never an empty list ----
+import io, contextlib
+for code, word in ((403, "403"), (0, "network")):
+    T.CM.http = lambda m, u, k, b=None, _c=code: (_c, {})
+    T.CM.conf = lambda: {"url": "http://x", "read_key": "k", "push_key": "k"}
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err): rc = T.main(["list"])
+    assert rc != 0 and out.getvalue() == "" and word in err.getvalue() and len(err.getvalue().strip().splitlines()) == 1, (code, rc, out.getvalue(), err.getvalue())
 print("ok")

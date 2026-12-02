@@ -70,10 +70,11 @@ A.step(c, {}, NOW + 7200, "t"); A.overlay(c, NOW + 7201); assert "AI governor re
 assert A.maybe_start(c, NOW + 7300, background=False) is None                 # not again within the hour
 for bad in (fake("not json"), fake("", rc=1), fake(exc=subprocess.TimeoutExpired("claude", 180)), fake(exc=OSError("nope"))):
     A.RUN = bad; A.step(c, {}, NOW + 20000, "t")
-    gv = A.overlay(c, NOW + 20001); assert gv["lanes"] == c["lanes"] and gv["why"].endswith("AI governor down: core alone"), gv["why"]
+    gv = A.overlay(c, NOW + 20001); assert gv["lanes"] == c["lanes"] and gv["why"].endswith(f"AI governor down: last step {A._hm(NOW + 20000)} failed, core alone"), gv["why"]   # #1386: a FAILED step
 A.RUN = fake(json.dumps({"lanes": 2, "reason": "r", "valid_min": 30})); A.step(c, {}, NOW + 30000, "t")
 assert A.overlay(c, NOW + 30001)["lanes"] == 2
-assert A.overlay(c, NOW + 30000 + 31 * 60)["why"].endswith("AI governor down: core alone")      # stale decision
+_w = A.overlay(c, NOW + 30000 + 31 * 60)["why"]      # stale decision (#1386): not 'down'; it names the time of the last step and that the decision is only old
+assert f"AI governor: decision from {A._hm(NOW + 30000)} is old (decision older than 30 min" in _w and "down" not in _w and _w.endswith("core alone"), _w
 assert A.overlay(c, NOW + 30000)["lanes"] == 2 and A._running["v"] is False
 
 # usage-per-entity file: read when present, ignored when missing
@@ -109,3 +110,50 @@ assert A.maybe_start(c, NOW + 50100, background=False) is None and A._load("ai_g
 assert "AI governor down" not in A.overlay(c, NOW + 50200)["why"]
 A.RUN = fake("", rc=1); A.step(c, {}, NOW + 60000, "hourly"); assert A._load("ai_governor_usage.json", [])[-1]["ok"] is False
 print("ok usage cuts 3")
+
+# #1386: why the hourly step did not start. A step that began and never finished (hung claude, or a pass process that ended with its daemon thread)
+# was invisible: `at` is written only at the end and the process-local flag stayed set. Now: `started` is stored first, a lost step is logged once,
+# the flag is released, a retry follows after RETRY_S, no second step runs beside a live one, and two silent intervals give ONE line with the reason.
+RR = R.RUNS
+for f in ("ai_governor_state.json", "ai_governor.json", "ai_governor_hist.json"):
+    try: (RR / f).unlink()
+    except OSError: pass
+logs.clear(); A._running.update(v=False, t=0.0)
+T = NOW + 100000
+A.RUN = fake(json.dumps({"lanes": 3, "reason": "r", "valid_min": 60})); A.step(c, {}, T, "hourly")               # a good step at T
+assert A._load("ai_governor_state.json", {})["started"] is None
+# 1) the next hourly step starts, but its process dies before it finishes (the thread never reaches step()'s end): only `started` is stored
+orig_step = A.step; A.step = lambda *a, **k: (_ for _ in ()).throw(SystemExit)       # stands for a killed process / hung call
+try: A.maybe_start(c, T + 3600, background=False)
+except SystemExit: pass
+A.step = orig_step; A._running["v"] = True                                           # the thread is stuck: the flag stays set
+s1 = A._load("ai_governor_state.json", {}); assert s1["started"] == T + 3600 and s1["at"] == T, s1
+assert A.maybe_start(c, T + 3700, background=False) is None                          # a live step is never doubled (within LOST_S)
+assert not any("lost" in l for l in logs), logs
+# 2) past LOST_S: ONE 'lost' line with the start time, the flag is released, but the retry waits RETRY_S since the lost start
+assert A.maybe_start(c, T + 3600 + A.LOST_S + 1, background=False) is None and A._running["v"] is False
+lost = [l for l in logs if "counted as lost" in l]; assert len(lost) == 1 and f"started {A._hm(T + 3600)}" in lost[0], logs
+A.maybe_start(c, T + 3600 + A.LOST_S + 60, background=False); assert len([l for l in logs if "counted as lost" in l]) == 1     # once
+# (the same, when the flag is gone because the process restarted: the state alone tells; also exactly once)
+A._running.update(v=False, t=0.0); logs.clear(); A.maybe_start(c, T + 3600 + A.LOST_S + 90, background=False)
+assert [l for l in logs if "counted as lost" in l] == [] and A._load("ai_governor_state.json", {})["lost"] == T + 3600
+(RR / "ai_governor_state.json").write_text(json.dumps({"at": T, "started": T + 3600, "down": False}), encoding="utf-8")      # a restart: no flag, no `lost` mark yet
+logs.clear(); A.maybe_start(c, T + 3600 + A.LOST_S + 90, background=False)
+assert len([l for l in logs if "never finished" in l and A._hm(T + 3600) in l]) == 1, logs
+# 3) after RETRY_S a new step starts, finishes and clears the flags
+A.RUN = fake(json.dumps({"lanes": 2, "reason": "r2", "valid_min": 60}))
+assert A.maybe_start(c, T + 3600 + A.RETRY_S + 1, background=False) == "hourly"
+s3 = A._load("ai_governor_state.json", {}); assert s3["started"] is None and s3["at"] == T + 3600 + A.RETRY_S + 1 and not s3["down"], s3
+# 4) the in-process flag alone (a hung call in this process) is released after LOST_S and logged
+A._running.update(v=True, t=T + 20000); logs.clear()
+assert A.maybe_start(c, T + 20000 + 100, background=False) is None and A._running["v"] is True
+A.maybe_start(c, T + 20000 + A.LOST_S + 1, background=False); assert A._running["v"] is False and any("counted as lost" in l for l in logs), logs
+# 5) no finished step for two intervals while the runner runs (pass after pass, steps throttled): ONE line with the reason, not one per pass
+A._running.update(v=False, t=0.0)
+for f in ("ai_governor_state.json",):
+    (RR / f).write_text(json.dumps({"at": T, "ready": 9, "mode": "week-only", "down": False}), encoding="utf-8")
+logs.clear(); tt = T + 2 * 3600 + 5
+st5 = A._load("ai_governor_state.json", {}); A.trigger = lambda *a, **k: None          # (a step that is due is handled above; here nothing fires)
+for k in range(5): A.maybe_start(c, tt + k * 60, background=False)
+silent = [l for l in logs if "no step for" in l]; assert len(silent) == 1 and "not due yet" in silent[0] and A._hm(T) in silent[0], logs
+print("ok #1386 missing hourly step")

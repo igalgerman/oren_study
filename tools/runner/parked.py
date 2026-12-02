@@ -150,6 +150,7 @@ def reason(i, issues, prs, qs, bm, now):
     L, n = set(i["labels"]), i["number"]
     open_nums = {x["number"] for x in _open(issues)}
     if "in-progress" in L: return "running"
+    if "ai-observer" in L: return "standing feed"       # #1287: the observer's feed issue is never worked, so it is never 'not triaged'
     p = pr_of(n, prs)
     if p: return f"PR #{p}"
     if batch_safe(bm.get(n)): return f"batch #{bm[n]['number']}"

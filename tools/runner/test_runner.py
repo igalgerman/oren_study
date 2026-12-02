@@ -1128,7 +1128,7 @@ _fx = [{"at": _now - (40 - i * 5) * 60, "week": float(i // 6), "pct": None, "res
 _gx = r.governor(_ux(1, 165), _fx, _now, {"stale_s": 900}, busy=11, ready=30)
 assert _gx["b"] == r.GOV["b"] and not _gx["fit"] and _gx["need"] > 0, _gx                    # priors, never the floor 0.02 / b0 2.52 -> need not negative
 _al = [n for n, _, _ in _UA.evaluate({**_gx, "week_reset": _now + 165 * 3600}, 11, _fx, _now, {})[0]]
-assert ("OVERUSE" in _al) == ("ahead of pace" in _gx["why"]), (_al, _gx["why"])              # the same verdict from both
+assert "OVERUSE" not in _al and "ahead of pace" in _gx["why"], (_al, _gx["why"])     # #1384: 40 min of samples is no slope: the governor still plans lanes by the priors, but the alarm waits for a 24 h slope
 print("ok #988 burn fit priors after reset")
 print("ok #709 burn fit recovered", {k: round(v, 3) for k, v in _ft.items() if k != "fit"})
 print("ok #705 governor: even pacing, bounds, reserve release, week-only, kind change, replay ends", round(_W, 1))
@@ -1850,6 +1850,21 @@ try:                                                                            
     r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False
     assert not any(a[:2] == ("issue", "close") for a in _calls) and any("ready-for-agent" in a for a in _calls), _calls
     assert r.has_live_line(["a", "LIVE: x"]) and not r.has_live_line(["live: x", "LIVE:"])
+    # #1626: an owner-reported bug closes only with a `CAUSES:` line (ALL causes found) AND the live proof of the reported symptom
+    assert r.has_causes_line(["x", "CAUSES: 2 (stale offer list; finished flag not saved)"]) and not r.has_causes_line(["causes: x", "CAUSES:"])
+    assert not r.has_causes_line(["CAUSES: not listed"]) and not r.has_causes_line([])
+    _told1626 = []; r.tell_orchestrator = _told1626.append
+    r.gh = _lab(["pack", "owner-reported"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: symptom gone, seen 2026-12-02")) is False   # live ok, no cause list
+    assert not any(a[:2] == ("issue", "close") for a in _calls) and any("ready-for-agent" in a for a in _calls), _calls
+    assert any(a[:2] == ("issue", "comment") and "CAUSES:" in " ".join(map(str, a)) for a in _calls), _calls
+    r.gh = _lab(["pack", "owner-reported"], ["CAUSES: 2 (a; b)"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: symptom gone")) is True \
+        and ("issue", "close", "7", "--comment", "Merged.\nLIVE: symptom gone") in _calls, _calls            # both proofs: closes
+    r.gh = _lab(["pack", "owner-reported"], ["CAUSES: 1 (a)"]); assert r.finish_issue(7, "Merged.", live=(False, "LIVE check FAILED")) is False   # cause list alone is not enough
+    r.gh = _lab(["pack", "owner-reported"], state="CLOSED"); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is False
+    assert any(a[:3] == ("issue", "reopen", "7") for a in _calls), _calls        # GitHub closed it at merge: reopened
+    r.gh = _lab(["tooling", "owner-reported"]); assert r.finish_issue(7, "Merged.", live=(None, "x")) is False                               # exempt from LIVE, not from the cause list
+    r.gh = _lab(["pack"]); assert r.finish_issue(7, "Merged.", live=(True, "LIVE: x")) is True                                              # other issues: unchanged
+    assert "CAUSES:" in r.ACCEPT and "owner-reported" in r.ACCEPT and "CAUSES:" in r.REVIEW_REPORT                                           # worker and reviewer instructions say it
 finally:
     for k, v in _saved.items(): setattr(r, k, v)
 _src = open(r.__file__, encoding="utf-8").read()
@@ -2404,8 +2419,9 @@ assert r.ai_ready_list([I(5, ["ready-for-agent", "P1"]), I(6, ["ready-for-agent"
 # OVERUSE does not advise lowering the ceiling at the floor
 import usage_alarms as _UA
 _g = {"week_pct": 50.0, "week_reset": _T + 50 * 3600, "need": -0.5, "n_hi": 1, "n_lo": 1, "lanes": 1, "b": 0.2, "b0": 3.0, "mode": "week-only"}
-_f, _ = _UA.evaluate(_g, 1, [], _T, {}); _o = dict((a, b) for a, b, _ in _f)["OVERUSE"]; assert "already at the floor" in _o and "governor_ceiling" not in _o, _o
-_f, _ = _UA.evaluate({**_g, "n_lo": 0, "lanes": 5}, 5, [], _T, {}); assert "governor_ceiling" in dict((a, b) for a, b, _ in _f)["OVERUSE"]
+_hs = [{"at": _T - (26 * 4 - i) * 900, "week": 50.0 - (26 * 4 - i) * 1.2 / 4, "busy": 1} for i in range(26 * 4 + 1)]      # #1384: OVERUSE needs a 24 h slope (here 1.2 %/h over 26 h -> 50 + 1.2 * 50 = 110%)
+_f, _ = _UA.evaluate(_g, 1, _hs, _T, {}); _o = dict((a, b) for a, b, _ in _f)["OVERUSE"]; assert "already at the floor" in _o and "governor_ceiling" not in _o, _o
+_f, _ = _UA.evaluate({**_g, "n_lo": 0, "lanes": 5}, 5, _hs, _T, {}); assert "governor_ceiling" in dict((a, b) for a, b, _ in _f)["OVERUSE"]
 # cloud rows: tester (Sonnet; Opus at T3), resolve round, reviewer named Opus
 import usage_entities as _UE
 _ev = [{"ts": 1000, "issue": 7, "event": "start", "model": "sonnet"}, {"ts": 1600, "issue": 7, "event": "worker_done"}, {"ts": 1900, "issue": 7, "event": "review_pass"},

@@ -24,8 +24,9 @@ for k in range(36):
 # UNDERUSE: full speed ends below 94 (n_hi 1: 50 + 0.3*50 = 65); text has the number and a fix
 f, _ = ev(gv(n_hi=1)); assert names(f) == ["UNDERUSE"], f
 assert "65%" in f[0][1] and "Fix:" in f[0][1], f[0][1]
-# OVERUSE: 10 busy lanes -> 50 + 2.1*50 = 155
-f, _ = ev(gv(), busy=10, h=hist(0.5)); assert "OVERUSE" in names(f) and "155%" in dict((r, t) for r, t, _ in f)["OVERUSE"]
+# OVERUSE (#1384: only from a slope of 24 h, never the prior burn): 1.1 %/h over 26 h -> 50 + 1.1*50 = 105
+f, _ = ev(gv(), busy=10, h=hist(1.1, hours=26)); assert "OVERUSE" in names(f) and "105%" in dict((r, t) for r, t, _ in f)["OVERUSE"]
+f, _ = ev(gv(), busy=10, h=hist(0.5)); assert "OVERUSE" not in names(f)          # 10 busy lanes but only 3 h of samples: the prior burn (155%) raises no alarm
 # STALE
 f, _ = ev(gv(stale_since=T0 - 600)); assert names(f) == ["STALE"] and "Fix:" in f[0][1], f
 # PLAN CHANGED is info only, once at the change
@@ -73,11 +74,35 @@ assert len(tk(T0 + 3 * H + 5)) == 1
 tk(T0 + 3 * H + 10); assert U.line() == "", U.line()
 print("usage_alarms ok")
 
-# #1116: OVERUSE uses the governor's week_projected (measured burn) and names it; prior only with a "prior" note
+# #1288: frozen time never counts for the STOPPED and IDLE clocks, and nothing is sent while frozen
+def tkz(now, live, frozen=False, span=None, h=None):
+    fs = lambda a, b: (b - a) if frozen else (max(0, min(b, span[1]) - max(a, span[0])) if span else 0)
+    return U.tick(tell=snd, send=snd, now=now, hist=hist(0.5, now), live=live, frozen=frozen, frozen_s=fs)
+(R / "governor.json").write_text(json.dumps(gv(week_pct=53.0)), encoding="utf-8")
+(R / U.STATE).unlink(missing_ok=True); sent_msgs[:] = []
+T1 = T0 + 100 * H
+for live, rule in (((3, 0, 4), "STOPPED"), ((3, 2, 4), "IDLE")):
+    (R / U.STATE).unlink(missing_ok=True); sent_msgs[:] = []
+    tkz(T1, live); tkz(T1 + 5 * 60, live)                                  # 5 min of 'nothing runs' / 'lanes idle'
+    for m in range(10, 5 * 60, 5): tkz(T1 + m * 60, live, frozen=True)     # frozen 5 h, the tick still called: no alarm
+    assert not [x for x in sent_msgs if rule in x], (rule, sent_msgs)
+    tkz(T1 + 5 * 3600 + 60, live)                                          # first tick after unfreeze: the clock restarts (only ~6 min counted)
+    assert not [x for x in sent_msgs if rule in x], (rule, "alarm right after unfreeze", sent_msgs)
+    tkz(T1 + 5 * 3600 + 30 * 60, live)                                     # still nothing runs 30 min later: a real alarm
+    assert [x for x in sent_msgs if rule in x], (rule, "a real stop still alarms", sent_msgs)
+    # the watchdog skipped the ticks (frozen, no tick at all): the span given to the next tick is left out as well
+    (R / U.STATE).unlink(missing_ok=True); sent_msgs[:] = []
+    tkz(T1, live); tkz(T1 + 5 * 60, live)
+    tkz(T1 + 5 * 3600, live, span=(T1 + 10 * 60, T1 + 5 * 3600 - 60))
+    assert not [x for x in sent_msgs if rule in x], (rule, "skipped ticks", sent_msgs)
+print("ok #1288 usage alarms leave frozen time out")
+
+# #1116 (as changed by #1654/#1384): OVERUSE uses the governor's week_projected only together with its slope name; a number without one (an older file, a 6 h fit) and the prior burn raise nothing
 f, _ = ev(gv(week_pct=7.0, b0=0.5, week_projected=40.0, burn_b=0.0), busy=4); assert "OVERUSE" not in names(f), f   # 4 busy lanes, measured burn: no false alarm
-f, _ = ev(gv(week_projected=212.0, b0=1.22, burn_b=0.0), busy=4); t = dict((r, t) for r, t, _ in f)["OVERUSE"]
-assert "212%" in t and "measured burn" in t, t
-f, _ = ev(gv(), busy=10, h=hist(0.5)); assert "prior burn" in dict((r, t) for r, t, _ in f)["OVERUSE"]
+f, _ = ev(gv(week_projected=212.0, b0=1.22, burn_b=0.0, week_slope="24 h slope"), busy=4); t = dict((r, t) for r, t, _ in f)["OVERUSE"]
+assert "212%" in t and "24 h slope" in t, t
+f, _ = ev(gv(week_projected=212.0, b0=1.22, burn_b=0.0), busy=4); assert "OVERUSE" not in names(f), f      # no slope name: an unstable 6 h number is not trusted
+f, _ = ev(gv(), busy=10, h=hist(0.5)); assert "OVERUSE" not in names(f), f
 print("ok #1116")
 
 # #1137 STOPPED: ready work and 0 running for 15 min (also with 0 lanes, where IDLE can never fire)
@@ -94,7 +119,7 @@ f, st = evl((0, 0, 4), {}, T0); f, st = evl((0, 0, 4), st, T0 + 60 * 60); assert
 print("ok #1137 stopped alarm")
 # #1306 the usage alarms say how much of the burn is the system's own and how much is outside it (the split sentence from usage_split)
 _sp = "Split of the last 24 h (10.0 week points): system 6.0 (60%), owner's other sessions on this PC 2.0 (20%), outside this PC or not recorded 2.0 (20%, at least)"
-for _kw in (dict(g=gv(n_hi=1), busy=4, h=hist(0.5), rule="UNDERUSE"), dict(g=gv(), busy=10, h=hist(0.5), rule="OVERUSE"),
+for _kw in (dict(g=gv(n_hi=1), busy=4, h=hist(0.5), rule="UNDERUSE"), dict(g=gv(), busy=10, h=hist(1.1, hours=26), rule="OVERUSE"),
             dict(g=gv(need=2.0), busy=4, h=hist(0.1), rule="BEHIND")):
     _f0, _ = U.evaluate(_kw["g"], _kw["busy"], _kw["h"], T0, {})
     _f1, _ = U.evaluate(_kw["g"], _kw["busy"], _kw["h"], T0, {}, split=_sp)
@@ -112,9 +137,47 @@ def hist_pw(now=T0, w_now=50.0):   # samples every 20 min for 26 h: 0.96 %/h up 
 _g = gv(week_projected=131.0, burn_b=0.0, b0=0.93, lanes=1, n_lo=1)       # the governor file still carries a 6 h number: the alarm must not use it
 f, _ = ev(_g, busy=0, h=hist_pw()); t = dict((r, x) for r, x, _ in f)["OVERUSE"]
 assert "106%" in t and "24 h slope" in t and "131%" not in t, t
-# no slope yet (a young week, short samples): no 6 h number is invented; the prior is used and says so
-f, _ = ev(gv(week_reset=T0 + 160 * H, week_projected=None), busy=10, h=hist(0.5)); assert "prior burn" in dict((r, t) for r, t, _ in f)["OVERUSE"]
+# no slope yet (a young week, short samples): no 6 h number is invented and the prior burn raises no alarm (#1384)
+f, _ = ev(gv(week_reset=T0 + 160 * H, week_projected=None), busy=10, h=hist(0.5)); assert "OVERUSE" not in names(f), f
 import pace as _P
 assert _P.slope_projection(hist(0.5), 50.0, T0 + 160 * H, T0) == (None, "")
 assert _P.slope_projection([{"at": T0 - 10 * H, "week": 40.0}, {"at": T0, "week": 50.0}], 50.0, reset, T0) == (None, "")      # 10 h of samples: no slope
 print("ok #1654 slope")
+
+# #1384: the OVERUSE alarm fired 214% at 08:36 and the line said 89% 40 min later. Cause: both came from the 6 h burn FIT (b per lane, b0 base) of whole-point
+# week samples: a few passes decided b 1.43 / b0 0.03 and then b 0.12 / b0 0.25, and the projection multiplies that by ~140 h left. Since #1654 the number
+# is ONE 24 h slope of the samples themselves (pace.slope_projection). The replay below uses a synthetic series of that shape (whole-point samples, bursty burn).
+import math, pace as P
+def series(rate_fn, start, end, step=900, w0=20.0):
+    out, w, t = [], w0, start
+    while t <= end:
+        w += rate_fn(t) * step / H; out.append({"at": t, "week": float(math.floor(w)), "busy": 0}); t += step
+    return out
+RESET = T0 + 140 * H
+for name, rate in (("flat", lambda t: 0.63), ("bursty", lambda t: 1.6 if int(t / H) % 6 < 2 else 0.2), ("busy hour", lambda t: 3.0 if int(t / H) % 24 == 8 else 0.4)):
+    samples = series(rate, T0 - 40 * H, T0 + 30 * H)
+    proj = []
+    for i, h in enumerate(samples):
+        p, _ = P.slope_projection(samples[:i + 1], h["week"], RESET, h["at"])
+        if p is not None: proj.append(p)
+    jump = max(abs(a - b) for a, b in zip(proj, proj[1:]))
+    # the bound: a whole-point sample can move the slope by 1 point / 22 h, times the hours left (<= 140 h), plus the 1-point step of the week itself
+    assert len(proj) > 100 and jump <= 1 + 140 / 22 + 1, (name, jump)
+    assert max(proj) - min(proj) < 40, (name, min(proj), max(proj))                     # never the 214% / 89% swing of the 6 h fit
+# the alarm and the governor line show the SAME number (same function, same samples), and name the same slope
+sys.argv.append("--dry-run"); import runner as RN
+samples = series(lambda t: 1.0, T0 - 40 * H, T0)
+w_now = samples[-1]["week"]
+gvn = {"week_pct": w_now, "week_reset": RESET, "need": 0.5, "n_hi": 4, "lanes": 4, "b": 0.2, "b0": 0.1, "mode": "week-only"}
+gvn["week_projected"], gvn["week_slope"] = P.slope_projection(samples, w_now, RESET, T0)
+fa, _ = U.evaluate(gvn, 4, samples, T0, {})
+ta = dict((r, t) for r, t, _ in fa)["OVERUSE"]
+assert f"{gvn['week_projected']:.0f}%" in ta and gvn["week_slope"] in ta, (gvn["week_projected"], ta)
+assert f"week -> {gvn['week_projected']:.0f}% ({gvn['week_slope']}" in RN.governor_text({**gvn, "stop": False, "why": "w", "lanes": 4, "reserve": 5, "c": 94, "projected": None, "burn_b": None}), RN.governor_text(gvn)
+# too few samples: no slope, and neither the alarm nor the line shows a number
+short = samples[-24:]
+assert P.slope_projection(short, w_now, RESET, T0) == (None, "")
+fs, _ = U.evaluate({**gvn, "week_projected": None, "week_slope": None, "b0": 3.0}, 10, short, T0, {})
+assert "OVERUSE" not in names(fs), fs
+assert "week ->" not in RN.governor_text({**gvn, "week_projected": None, "week_slope": None, "stop": False, "why": "w", "lanes": 4, "reserve": 5, "c": 94, "projected": None, "burn_b": None})
+print("ok #1384 stable projection")

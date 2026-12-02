@@ -1,6 +1,6 @@
 """#1333 (step 1 of #1332): ONE daily usage line, report only (no lane, freeze or model decision reads it). Runs from the watchdog's
 usage_tick, so it also runs while the runner is frozen. The five measures (a missing source = 'unknown', never 0):
-  1. week points used in the last 24 h against DAILY_BUDGET (14)   (usage_hist `week`, the dashboard's source)
+  1. week points used since the pace day began (pace.day_bounds, #1387; 'last 24 h' when no weekly reset is known) against DAILY_BUDGET (14)   (usage_hist `week`)
   2. points per busy agent-hour                                    (usage_hist `busy` x time between samples)
   3. share of the control sessions in the recorded tokens          (usage_sessions.jsonl)
   4. size of the start-up prompt (mean `context` at SessionStart)
@@ -20,19 +20,28 @@ def _cfg():
 DAY, DAILY_BUDGET = 86400, pace.daily(_cfg())   # the same value the governor's pace uses (config usage_pace_daily, default pace.DEFAULT_DAILY)
 CONTROL = ("orchestrator", "inbox", "inspector", "executor")
 
-def measures(hist, sess, now):
-    """pure: usage_hist samples + usage_sessions records -> the five numbers (None = unknown)."""
-    pts = M.week_burn(hist, now, DAY)
-    rows = sorted((h for h in hist if now - DAY <= h.get("at", 0) <= now), key=lambda h: h["at"])
+def window(week_reset, now):
+    """pure (#1387): -> (start, label) of the window the week points are counted in: the pace day containing `now` (the SAME day boundary as the
+    pace target of #1337, pace.day_bounds: it starts at the weekly reset's time of day), labelled 'since MM-DD HH:MM'; no week reset known (or already past):
+    the last 24 h, labelled 'last 24 h'."""
+    if not isinstance(week_reset, (int, float)) or week_reset <= now: return now - DAY, "last 24 h"
+    start = pace.day_bounds(week_reset, now)[0]
+    return start, "since " + time.strftime("%m-%d %H:%M", time.localtime(start))
+
+def measures(hist, sess, now, week_reset=None):
+    """pure: usage_hist samples + usage_sessions records -> the five numbers (None = unknown) + `window` (the label of the week-points window)."""
+    start, label = window(week_reset, now)
+    pts = M.week_burn(hist, now, now - start)
+    rows = sorted((h for h in hist if start <= h.get("at", 0) <= now), key=lambda h: h["at"])
     hours = sum((b["at"] - a["at"]) / 3600 * (a.get("busy") or 0) for a, b in zip(rows, rows[1:]))
-    day = [r for r in sess if r.get("ts", 0) >= now - DAY]
+    day = [r for r in sess if r.get("ts", 0) >= start]       # every measure of the line uses the same window
     by = M.session_tokens(day)
     total = sum(t for _, t in by.values())
     ctx = [r["context"] for r in day if r.get("event") == "SessionStart" and (r.get("context") or 0) > 0]
     origin = {}
     for r in day: origin[r.get("session") or "?"] = r.get("origin") or origin.get(r.get("session") or "?", "")
     local = sum(t for s, (_, t) in by.items() if origin.get(s) == "local")
-    return {"week_pts": pts,
+    return {"week_pts": pts, "window": label,
             "pts_per_busy_h": pts / hours if pts is not None and hours > 0 else None,
             "control_share": 100.0 * sum(t for r, t in by.values() if r in CONTROL) / total if total else None,
             "prompt_size": sum(ctx) / len(ctx) if ctx else None,
@@ -40,9 +49,9 @@ def measures(hist, sess, now):
 
 def line(m, now):
     f = lambda k, fmt: "unknown" if m.get(k) is None else fmt(m[k])
-    return (f"USAGE {time.strftime('%Y-%m-%d', time.localtime(now))}: week points today " + f("week_pts", lambda v: f"{v:.1f}/{DAILY_BUDGET:g}")
+    return (f"USAGE {time.strftime('%Y-%m-%d', time.localtime(now))}: week points " + m.get("window", "last 24 h") + " " + f("week_pts", lambda v: f"{v:.1f}/{DAILY_BUDGET:g}")
             + " | per busy agent-hour " + f("pts_per_busy_h", lambda v: f"{v:.2f}")
-            + " | control share " + f("control_share", lambda v: f"{v:.0f}%")
+            + " | control share " + f("control_share", lambda v: f"{v:.0f}% of recorded sessions (cloud runs are not recorded)")      # #1387/#1285
             + " | start-up prompt " + f("prompt_size", lambda v: f"{v / 1000:.0f}k")
             + " | local tokens per point " + f("local_per_pt", lambda v: f"{v:.0f}"))
 
@@ -55,7 +64,9 @@ def tick(tell=print, now=None, enabled=True):
     except (OSError, ValueError): st = {}
     try:
         if now - st.get("at", 0) < DAY: return None
-        text = line(measures(M.jsonl("usage_hist.jsonl", now - DAY), M.jsonl("usage_sessions.jsonl", now - DAY), now), now)
+        try: wr = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("week_reset")
+        except (OSError, ValueError, AttributeError): wr = None
+        text = line(measures(M.jsonl("usage_hist.jsonl", now - DAY), M.jsonl("usage_sessions.jsonl", now - DAY), now, wr), now)
         RUNS.mkdir(exist_ok=True)
         with open(RUNS / "usage_report.txt", "a", encoding="utf-8") as f: f.write(text + "\n")
         (RUNS / "usage_report.json").write_text(json.dumps({"at": now}), encoding="utf-8")

@@ -21,8 +21,10 @@ ALARM_EVERY_H = 3
 MIN_PREFIX = 20               # a first prompt shorter than this never matches as a prefix of a known prompt
 LIMITS = {"orchestrator": 15.0, "control": 10.0, "governor": 3.0}   # % of the day
 ISSUE_WEEK_LIMIT = 5.0                                              # % of the week, one issue
-FIX = {"orchestrator": "shorten its turns / stop polling loops, hand work to the runner",
-       "control": "check what that session loops on; restart it with a fresh context",
+SOFT = "the limit is soft: nothing is stopped or delayed"     # #1353
+HANDOFF_FIX = "it hands off and restarts fresh at the next quiet moment (automatic, no action needed) and keeps serving the owner, express/P0 items and merges until then"
+FIX = {"orchestrator": "shorten its turns / cut polling loops, hand work to the runner; " + HANDOFF_FIX,
+       "control": "check what that session loops on; " + HANDOFF_FIX,
        "governor": "run the AI governor step less often or on a smaller model",
        "issue": "split the issue or check for a fix loop (review rounds); park it if it keeps failing"}
 
@@ -331,7 +333,7 @@ def alarms(rows, sent, now):
     new, texts = dict(sent), []
     for key, what, fix in hits:
         if now - sent.get(key, 0) < ALARM_EVERY_H * 3600: continue
-        new[key] = now; texts.append(f"ENTITY {key} takes {what}. Fix: {fix}.")
+        new[key] = now; texts.append(f"ENTITY {key} takes {what} ({SOFT}). Fix: {fix}.")
     return texts, new
 
 def control_over_limit(rows):

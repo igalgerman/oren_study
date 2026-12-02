@@ -1452,14 +1452,22 @@ ACCEPT = ("Build exactly the issue's `## Acceptance` list (every point, with the
           "New tests: add the test to an existing suite unless a new one is clearly needed; give it a budget line in oren2/tests/budget.txt (#187). "
           "Before RESULT: DONE (#1591): list every Acceptance point with its proof (the test or file that shows it) in the PR body, and check that each new test is really called by CI "
           "(a python test matches tools/runner/test_*.py or tools/test_*.py; a game suite is in the SUITES list of oren2/tests/run.sh). "
-          "A point that is not met is said plainly in the PR body and in the RESULT comment: never report an unmet point as met.")
+          "A point that is not met is said plainly in the PR body and in the RESULT comment: never report an unmet point as met. "
+          "Owner-reported bug (issue labelled `owner-reported`, #1626): before RESULT: DONE list ALL the causes you found in one issue comment line `CAUSES: <n> (<cause>; <cause>)` "
+          "(one cause fixed is not the bug fixed: look for the others), and show the REPORTED symptom gone, not only the tests; the issue closes only with that line and the live check.")
 
 LIVE_RE = re.compile(r"^\s*LIVE:\s*(?!(?i:not checked))\S", re.M)     # #1343: 'LIVE: not checked' is no proof
+CAUSES_RE = re.compile(r"^\s*CAUSES:\s*(?!(?i:not listed))\S", re.M)     # #1626: the worker's cause list for an owner-reported bug
+OWNER_REPORTED = "owner-reported"     # #1626: label on a bug the owner reported himself; it closes only with CAUSES + LIVE
 LIVE_EXEMPT = {"docs", "tooling"}     # #744: docs and tooling issues close without a LIVE line
 
 def has_live_line(comments):
     """#744 (pure): True when one comment has a line `LIVE: <what was seen on production, with the date>`."""
     return any(LIVE_RE.search(c or "") for c in comments)
+
+def has_causes_line(comments):
+    """#1626 (pure): True when one comment has a line `CAUSES: <all the causes the worker found>`."""
+    return any(CAUSES_RE.search(c or "") for c in comments)
 
 def game_tree_file(rel):
     """#1378: the path of a game-tree file (`oren2/...`): in this checkout while the game tree is here, else in the GAME checkout (config
@@ -1514,6 +1522,12 @@ def finish_issue(n, text, live=None):
     try: d = json.loads(out); labels = {l["name"] for l in d["labels"]}; comments = [c.get("body", "") for c in trust.only(d.get("comments", []))]
     except (ValueError, KeyError, TypeError): return False
     closed = str(d.get("state", "")).upper() == "CLOSED"
+    if OWNER_REPORTED in labels and not has_causes_line(comments):      # #1626: one cause fixed is not the bug fixed (#1594 -> #1601)
+        if closed: gh("issue", "reopen", str(n))
+        gh("issue", "comment", str(n), "--body", "The issue stays open: an owner-reported bug closes only with ALL causes listed and the live check of the reported symptom. "
+           "Worker: look for the other causes, then post one comment line `CAUSES: <n> (<cause>; <cause>)`.")
+        set_labels(n, add=["ready-for-agent"], remove=["in-progress"])
+        return False
     if labels & LIVE_EXEMPT or has_live_line(comments):
         return True if closed else gh("issue", "close", str(n), "--comment", text)[0] == 0
     if live is None or live[0] is not True:      # #1343: no proof -> a closed game issue is reopened before the comment + labels
@@ -1548,7 +1562,8 @@ REPORT = ("Report issues (#784): for a report, analysis, retro or research issue
           "(by name; it reaches the owner's reports page). A cloud session that cannot run hc says so in its RESULT line ('RESULT: DONE <url> (hc not available)') and the runner relays it. "
           + PRIVACY0)
 # reviewers do not write a second report: they check the worker's
-REVIEW_REPORT = ("Report issues (#784): for a report, analysis, retro or research issue, check that the worker posted the plain-HEBREW owner report as an issue comment "
+REVIEW_REPORT = ("Owner-reported bug (issue labelled `owner-reported`, #1626): FIX unless the worker listed ALL causes in a `CAUSES:` issue comment line and the reported symptom itself is shown gone. "
+                 "Report issues (#784): for a report, analysis, retro or research issue, check that the worker posted the plain-HEBREW owner report as an issue comment "
                  "and that no play data or kid's name is in GitHub text. Do not post a report yourself. " + PRIVACY0)
 
 HC_MISSING = "(hc not available)"
