@@ -62,7 +62,7 @@ with tempfile.TemporaryDirectory() as t:
                         busy=lambda *a: self.busy, frozen=self.frozen, locked=self.locked, refresh=self.refresh, tell=lambda to, x: self.told.append((to, x)),
                         log=self.logs.append, state_file=self.sf, mem=self.mem,
                         send=lambda addr, text: self.sent.append((addr, text)), alarm=lambda role, text: self.alarms.append((role, text)))
-        def refresh(self, role, force=False): self.refreshed.append(role); return self.rc, f"refresh {role}"
+        def refresh(self, role, force=False, **kw): self.refreshed.append(role); return self.rc, f"refresh {role}"
         def run(self, now): return H.tick(self.d(now))
     def due_env(**k):
         sess = setup(roles=k.get("roles", ("inspector",)))
@@ -299,12 +299,13 @@ with tempfile.TemporaryDirectory() as t:
     def never_idle(owner_min_ago, state="working", **k):
         e = Env(setup(tokens=180_000, owner_min_ago=owner_min_ago, roles=("orchestrator",)), state=state, ms=5000, roles=("orchestrator",), **k)
         e.alarms = []; e.sf = runs / f"h1654-{owner_min_ago}-{state}-{len(os.listdir(runs))}.json"
-        def fresh(role, force=False): e.refreshed.append(role); e.sess = setup(tokens=1000, owner_min_ago=owner_min_ago, roles=("orchestrator",)); return 0, "ok"      # a real refresh starts a small new session
+        def fresh(role, force=False, mid_turn=False, sent_at=None): e.refreshed.append(role); e.kw = (mid_turn, sent_at); e.sess = setup(tokens=1000, owner_min_ago=owner_min_ago, roles=("orchestrator",)); return 0, "ok"      # a real refresh starts a small new session
         e.refresh = fresh; return e
     e = never_idle(25)
     for i in range(0, 3000, 60): e.screen = f"redraw {i}"; e.run(NOW - 3000 + i)
     assert len(e.sent) == 1 and e.sent[0][1].startswith("HANDOFF NOW") and "orchestrator" in e.sent[0][1], e.sent
     assert e.refreshed == ["orchestrator"], "a never-idle session is handed off at the next quiet moment, no turn end needed"
+    assert e.kw[0] is True and isinstance(e.kw[1], (int, float)), "#1654 review: the real refresh gets mid_turn + the HANDOFF NOW time (it refuses 'working' otherwise)"
     e = never_idle(1)                                    # the owner wrote 1 min ago (never longer ago in this run): not a quiet moment
     for i in range(0, 3000, 60): e.screen = f"redraw {i}"; e.run(NOW - 3000 + i)
     assert not e.sent and not e.refreshed, (e.sent, e.refreshed)

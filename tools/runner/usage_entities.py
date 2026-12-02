@@ -251,7 +251,7 @@ def cloud_rows(events, since):
         elif ev in ("review_pass", "review_fix"):
             close("reviewer", "opus")            # #1220: the reviewer is always Opus; named in the row
             st.update(at=ts, role="fix" if ev == "review_fix" else "tester")     # a PASS is followed by the tester (T1+) until test_pass/test_fail
-        elif ev in ("test_pass", "test_fail"): close("tester", e.get("tester_model") or ("opus" if e.get("level") == "T3" else "sonnet"))   # #1654: the tester's own model, never the worker's; st.update(role=None)
+        elif ev in ("test_pass", "test_fail"): close("tester", e.get("tester_model") or ("opus" if e.get("level") == "T3" else "sonnet")); st.update(role=None)   # #1654: the tester's own model, never the worker's
         elif ev in ("merged", "parked", "blocked", "test_skip"): st["at"] = None
         if ev == "merged" and ts >= since: out.append({"entity": f"#{n} merged", "issue": n, "model": mdl, "effort": "", "minutes": 0, "tokens": 0, "proxy": True, "ts": ts, "merged": 1})
     return out

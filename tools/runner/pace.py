@@ -50,7 +50,7 @@ def projected(hist, week_pct, week_reset, now, span=DAY):
     burn = sum(max(0, b["week"] - a["week"]) for a, b in zip(rows, rows[1:]))      # a drop = reset, ignored
     return week_pct + burn / hours * max(0.0, (week_reset - now) / 3600)
 
-SLOPE_MIN_H = 22.0              # #1654: a projection needs a slope over about a day (a 6 h fit of whole-point samples made a false 131%)
+SLOPE_MIN_H = 22.0              # #1654: a projection needs a slope over about a day (a 6 h fit of whole-point samples made a false 131%); 22 h of samples inside the 24 h window count as "24 h" (the samples are not exactly on the hour)
 
 def slope_projection(hist, week_pct, week_reset, now, span=DAY, min_h=SLOPE_MIN_H):
     """pure (#1654): the week % at the reset if the burn of the last `span` s (24 h) continues -> (percent, name of the slope) or (None, '').

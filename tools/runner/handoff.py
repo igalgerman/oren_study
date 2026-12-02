@@ -393,7 +393,7 @@ def _tick(d):
             if now - ep["since"] >= hard_alarm_s and not ep.get("alarm_at") and d.get("alarm"):
                 d["alarm"](role, f"{role} context {int((tokens or 0) / 1000)}k, over the hard size ({hard_thr // 1000}k) for {int((now - ep['since']) / 60)} min, still not refreshed: {why}")
                 ep["alarm_at"] = now; hard_dirty = True
-        if not why: cands.append((role, tokens, force))
+        if not why: cands.append((role, tokens, force, nev_st[role].get("sent_at") if never_idle and role in nev_st else None))
     if hard_dirty and not cands:
         try: cur = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
         except (OSError, ValueError): cur = {}
@@ -401,8 +401,9 @@ def _tick(d):
         try: sf.write_text(json.dumps(cur), encoding="utf-8")
         except OSError: pass
     if not cands: return ""
-    role, tokens, force = cands[0]
-    rc, line = d["refresh"](role, force=force)   # #1262: the real refresh skips its own busy-by-screen check when forced
+    role, tokens, force, sent_at = cands[0]
+    # #1262: the real refresh skips its own busy-by-screen check when forced; #1654: a never-idle role is refreshed mid-turn, after its handoff file is newer than sent_at
+    rc, line = d["refresh"](role, force=force, **({"mid_turn": True, "sent_at": sent_at} if sent_at is not None else {}))
     a = auto.setdefault(role, {})
     if rc == 3:           # the handoff was not written in time: nothing was killed
         a["fails"] = a.get("fails", 0) + 1
