@@ -127,7 +127,7 @@ def selftest():
     pw = "jobs:\n  a:\n    steps:\n      - name: p\n        uses: ./.github/actions/playwright\n"
     assert len(workflow_hits(".github/workflows/x.yml", pw)) == 1
     job_ok = "jobs:\n  a:\n    # game-tree-ok: never runs without the game tree\n    steps:\n      - run: node oren2/ci/x.js\n"
-    assert workflow_hits(".github/workflows/x.yml", job_ok) == [] or True   # step-level mark is the supported form; checked below
+    assert workflow_hits(".github/workflows/x.yml", job_ok) == []   # a job-level mark is accepted too
     step_ok = "jobs:\n  a:\n    steps:\n      - run: node oren2/ci/x.js  # game-tree-ok: gated by the plan job\n"
     assert workflow_hits(".github/workflows/x.yml", step_ok) == []
     # every MENTION_ONLY entry names a file that is there and still mentions the game tree (a stale entry would hide a later read)
