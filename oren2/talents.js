@@ -112,6 +112,7 @@ function finishAct(id,errors,n,gems,back,again,title,pic){const st=errors<=Math.
    q.bank: the item comes from a finite bank — its first answer is recorded there (LEARN.seen, key q.bkey or q.key; #360).
    o.pool: the generator draws from a finite list — the quiz keeps its own bank 'tq-<id>' and lets the learning engine choose (wrong ones back on schedule).
    o.end(err): called once after the last question, before the result.
+   o.redo: a function that plays a NEW round drawn from the activity's bank (#1618): "again" calls it and the quiz is not a fixed set.
    o.lesson: lesson card id(s) (lessoncard.js, #258) shown before the first questions, once; a "show me again" button on the screen. */
 /* #395 quiet adaptive difficulty: these path missions use the skill model (learn.js, skill 'a:<id>'). The level is the number of
    answer choices minus 1; its top is today's difficulty. Two wrong first answers in a row → the next questions have one choice less
@@ -170,7 +171,7 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
   const nQ=o.n;while(qs.length<nQ&&t++<400){const q=gen();const k=q.key||(q.pr+'|'+q.ans);if(seen.has(k)||(asked.has(k)&&t<300&&!/^own-/.test(k)))continue;seen.add(k);qs.push(fit(q));}
   /* #1601 "again" only when a new round would draw other questions: a probe draw of the whole round; a fixed set (a story's questions, a lesson's list) gives the same ones, so no "again" is offered on it */
   const qkey=q=>q.key!=null?String(q.key):plainHe(String(q.pr));
-  const otherQs=()=>{try{const mine=new Set(qs.map(qkey));for(let j=0;j<o.n;j++){const q=o.gen(j);if(q&&!mine.has(qkey(q)))return true;}return false;}catch(e){return true;}};
+  const otherQs=()=>{try{const mine=new Set(qs.map(qkey));for(let j=0;j<o.n*6;j++){const q=o.gen(j%o.n);if(q&&!mine.has(qkey(q)))return true;}return false;/* #1618 6 probe rounds (a fixed set repeats itself): with n draws from a small random bank all could hit this round by chance and the button vanished */}catch(e){return true;}};
   let i=0,err=0,gems=0,lock=false,tries=0,HB=null;
   /* #681 hero challenge (friend.js HERO): fast = right answers in a row on the first try in under 8 s; hero 0 not yet, 1 asked, 2 playing, 3 over; once per mission */
   let fast=0,hero=0,hLeft=0,hok=0,hn=0,lv0=lv;const HR=()=>window.FRIEND&&window.FRIEND.HERO&&(window.__hero===true||(window.__hero!==false&&!navigator.webdriver))?window.FRIEND.HERO:null;/* off in automated browsers (suites answer fast) unless a test sets __hero=true */
@@ -196,7 +197,7 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
     if(k===q.ans){if(window.TAL.rdA)window.TAL.rdA(q,tries,b);lock=true;if(window.FRIEND)window.FRIEND.onCorrect({tries,m:o.id,hard:!tries&&!(HB&&HB.step)&&Date.now()-q._t>=10000});b.classList.add('ok');sfx.ok(i);hd.take();const g=hero===2?3:tries||(HB&&HB.step)?1:2;if(hero===2){hok++;hn++;if(--hLeft<=0)setTimeout(heroEnd,0);}gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);resolve(q);setTimeout(next,D(q.explain||q.reveal?2300:1000));return;}
     tries++;err++;b.classList.add('bad');b.disabled=true;sfx.no();if(o.onWrong)o.onWrong();const fin=tries>=2||q.opts.length<=2;if(window.FRIEND)window.FRIEND.onWrong({final:fin,m:o.id});
     if(fin){lock=true;const c=wrap.querySelector('.chs').children[q.ans];c.classList.add('show');if(HB&&HB.el.isConnected){HB.answer();if(q.reveal)q.reveal(wrap.querySelector('.tqc'));}else resolve(q);setTimeout(next,D(HB?4200:2600));}}
-  function next(){if(!wrap.isConnected||!onQ())return;i++;if(i>=qs.length){heroEnd();KEY=null;if(ask)try{LN.done(ask);}catch(e){}if(o.end)try{o.end(err);}catch(e){}hd.all();sfx.gem();O.say(hd.say);const oq=otherQs();{const tl=S().tl,r=tl[o.id]||(tl[o.id]={s:0,n:0,b:0});if(oq)delete r.fx;else r.fx=1;}/* #1601 fx: a fixed set, never a review pick */finishAct(o.id,err,qs.length,gems,o.back,oq?()=>quiz(o):null,o.doneTitle,hd.pi);}else if(!hero&&fast>=(HR()?HR().STREAK:3)&&qs.length-i>=2&&HR()&&window.FRIEND.heroOffer){hero=1;lock=true;window.FRIEND.heroOffer(wrap,y=>{if(!wrap.isConnected)return;lock=false;if(y)heroStart();else heroLog(0);render();});}else render();}
+  function next(){if(!wrap.isConnected||!onQ())return;i++;if(i>=qs.length){heroEnd();KEY=null;if(ask)try{LN.done(ask);}catch(e){}if(o.end)try{o.end(err);}catch(e){}hd.all();sfx.gem();O.say(hd.say);const oq=o.redo?true:otherQs();{const tl=S().tl,r=tl[o.id]||(tl[o.id]={s:0,n:0,b:0});if(oq)delete r.fx;else r.fx=1;}/* #1601 fx: a fixed set, never a review pick; #1618 o.redo = the lesson quiz draws a new round from its bank (seen items tracked), so it is never fixed */finishAct(o.id,err,qs.length,gems,o.back,oq?(o.redo||(()=>quiz(o))):null,o.doneTitle,hd.pi);}else if(!hero&&fast>=(HR()?HR().STREAK:3)&&qs.length-i>=2&&HR()&&window.FRIEND.heroOffer){hero=1;lock=true;window.FRIEND.heroOffer(wrap,y=>{if(!wrap.isConnected)return;lock=false;if(y)heroStart();else heroLog(0);render();});}else render();}
   KEY=e=>{if(wrap.hidden)return;if(/^[1-9]$/.test(e.key)){const b=wrap.querySelector('.chs')&&wrap.querySelector('.chs').children[+e.key-1];if(b)b.click();}};
   window.__quiz={get keys(){return qs.map(q=>q.key||(q.pr+"|"+q.ans));},get ans(){return qs[i]&&qs[i].ans;},get i(){return i;},get wrap(){return wrap;}};
   render();}
@@ -355,7 +356,7 @@ const ANI=[['קֶנְגּוּרוּ','אוֹסְטְרַלְיָה',['אֵירו
  ['פַּנְדָּה','אַסְיָה',['אַפְרִיקָה','אוֹסְטְרַלְיָה']],['טִיגְרִיס','אַסְיָה',['אוֹסְטְרַלְיָה','אֵירוֹפָּה']],['פִּינְגְּוִין קֵיסָרִי','אַנְטַארְקְטִיקָה',['אַסְיָה','אֵירוֹפָּה']],['לָאמָה','דְּרוֹם אֲמֶרִיקָה',['אַפְרִיקָה','אוֹסְטְרַלְיָה']],['עַצְלָן','דְּרוֹם אֲמֶרִיקָה',['אֵירוֹפָּה','אַסְיָה']]];
 const ISR=[['מָה הָעִיר הַבִּירָה שֶׁל יִשְׂרָאֵל?','יְרוּשָׁלַיִם',['חֵיפָה','אֵילַת']],['אֵיזֶה יָם יֵשׁ בְּאֵילַת?','הַיָּם הָאָדֹם',['הַיָּם הַתִּיכוֹן','יָם הַמֶּלַח']],
  ['בְּאֵיזֶה יָם הַמַּיִם כָּל כָּךְ מְלוּחִים שֶׁאֶפְשָׁר לָצוּף בְּקַלּוּת?','יָם הַמֶּלַח',['הַיָּם הָאָדֹם','הַכִּנֶּרֶת']],['מָה הַצְּבָעִים שֶׁל דֶּגֶל יִשְׂרָאֵל?','כָּחֹל וְלָבָן',['אָדֹם וְלָבָן','יָרֹק וְצָהֹב']],
- ['הַכִּנֶּרֶת הִיא...','אֲגַם',['הַר','מִדְבָּר']],['אֵיזֶה מִדְבָּר יֵשׁ בִּדְרוֹם יִשְׂרָאֵל?','הַנֶּגֶב',['הַגָּלִיל','הַגּוֹלָן']],['הַחֶרְמוֹן הוּא...','הַר',['יָם','עִיר']]];
+ ['הַכִּנֶּרֶת הִיא...','אֲגַם',['הַר','מִדְבָּר']],['אֵיזֶה מִדְבָּר יֵשׁ בִּדְרוֹם יִשְׂרָאֵל?','הַנֶּגֶב',['הַגָּלִיל','הַגּוֹלָן']],['הַחֶרְמוֹן הוּא...','הַר',['יָם','עִיר']]];T.ISR=ISR;
 /* #1412 the answer words of these fixed banks (flags, continents, our country) go to the pregen list from the banks, not only from the sweep sample */
 TAL.addChoices([...Object.values(FL).map(x=>x[0]),...ANI.flatMap(x=>[x[1],...x[2]]),...ISR.flatMap(x=>[x[1],...x[2]])]);
 building({id:'world',name:'הָעוֹלָם וְיִשְׂרָאֵל',color:'#4fae4f',bg:'valley',icon:()=>X.globe,blurb:'דְּגָלִים, יַבָּשׁוֹת וְהָאָרֶץ שֶׁלָּנוּ.',acts:[
