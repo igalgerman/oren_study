@@ -29,6 +29,7 @@ NEED = "ready-for-human"      # an open issue with this label waits for the owne
 LEVELS = ("P0", "P1", "P2", "P3")
 DEPLOY_OK, DEPLOY_BAD = ("SUCCESS",), ("FAILURE", "ERROR")
 
+STATE_PATH = "/api/console/state"  # the ONE place that names the push endpoint (#880 reuses it)
 def log(m): CM.log("state: " + m)
 def cut(text, n):
     """the first n UTF-16 units of text (what the API's `.length <= n` counts); never splits an emoji."""
@@ -156,7 +157,7 @@ def payload(project, repo, state):
 
 def post(c, body, http=None):
     """THE one writer of the console state push (#880/#888): POST body with the push key. -> (code, data)."""
-    return (http or CM.http)("POST", c["url"].rstrip("/") + "/api/console/state", c["push_key"], body)
+    return (http or CM.http)("POST", c["url"].rstrip("/") + STATE_PATH, c["push_key"], body)
 
 def tick(now=None, run=None, c=None, cache=None, reg=None, gov=None, own=None):
     """One watchdog pass (cheap: cache + local math). -> True when something failed. Never raises, never calls a model."""
