@@ -92,9 +92,14 @@ def line():
     except Exception: return ""
     return " · ALARM: " + " · ".join(d["active"]) if d.get("active") else ""
 
-def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm=None, live=None):
-    """Watchdog hook: read governor.json + usage_hist.jsonl, send the due alarms, write usage_alarms.json."""
+def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm=None, live=None, frozen=None, frozen_s=None):
+    """Watchdog hook: read governor.json + usage_hist.jsonl, send the due alarms, write usage_alarms.json.
+    #1288: frozen time never counts. The STOPPED / IDLE clocks move forward by the frozen seconds since the last tick (the watchdog skips
+    this tick while frozen), and while frozen nothing is sent, so right after unfreeze 'nothing is running' starts from zero."""
     now = now or time.time()
+    import freeze
+    if frozen is None: frozen = freeze.is_frozen(RUNS)
+    if frozen_s is None: frozen_s = lambda a, b: freeze.frozen_seconds(RUNS, a, b)
     try: gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
     except Exception: gv = {}                      # #1067: IDLE needs no governor file
     if hist is None:
@@ -105,7 +110,15 @@ def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm
     except Exception: d = {}
     try: import usage_split; split = usage_split.sentence(usage_split.load(RUNS))
     except Exception: split = ""
-    found, st = evaluate(gv, busy, hist, now, d.get("state"), CFG, live=live, split=split)
+    state, last = dict(d.get("state") or {}), d.get("at")
+    gap = frozen_s(last, now) if last and now > last else 0
+    for k in ("stopped_since", "idle_since"):
+        if gap and state.get(k): state[k] += gap
+    if frozen:                                     # #1288: no alarm while frozen: only the clocks are kept
+        try: (RUNS / STATE).write_text(json.dumps({**d, "state": state, "at": now}), encoding="utf-8")
+        except OSError as e: log(f"usage alarms not saved: {e!r}")
+        return []
+    found, st = evaluate(gv, busy, hist, now, state, CFG, live=live, split=split)
     texts, sent = due(found, d.get("sent", {}), now)
     try:
         RUNS.mkdir(exist_ok=True)
