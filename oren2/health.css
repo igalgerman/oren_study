@@ -21,14 +21,11 @@ body.hlocked #ov{position:fixed;z-index:100}
 @keyframes hstretch{0%,100%{transform:scaleY(1)}50%{transform:scaleY(1.22) scaleX(.92)}}
 .hcards{display:flex;gap:16px;justify-content:center;width:100%}
 .hcards .dcard{width:200px;min-height:160px}
-.hone{display:inline-flex;align-items:center;gap:6px;min-height:44px;background:#fff;font-size:18px;font-weight:800;color:var(--ink);padding:6px 14px;box-shadow:inset -3px -3px 0 rgba(0,0,0,.12),0 3px 0 rgba(0,0,0,.2)}
+.hcont{margin-top:6px;min-height:64px;font-size:26px;padding:12px 30px}
 .hpar{background:none;font-size:13px;color:var(--ink-soft);opacity:.75;padding:4px 8px}
-.hrest{position:relative}.hrest>*:not(.hmoon){filter:saturate(.3);opacity:.75}
-.hmoon{position:absolute;top:6px;left:6px;background:#2d3a5a;color:#fff1a8;font-size:13px;font-weight:800;padding:2px 8px;border-radius:12px;white-space:nowrap;pointer-events:none}
 .hml{display:inline-flex;align-items:center;gap:4px;font-weight:700;font-size:14px}.hml input{width:auto}
 .hnote{font-size:12px;color:var(--ink-soft)}
 .hlg{display:inline-block;background:#eef6ff;padding:1px 7px;margin:2px;font-weight:700;direction:ltr}.hlg.no{opacity:.55}
-.hrs{font-size:13px;font-weight:800;color:#2d3a5a}
 @media (max-width:760px){.hlock .card{padding:16px 14px}.hlock h2{font-size:24px}.hlock .sub{font-size:18px}.hfr .hav svg{width:80px;height:80px}.hfr .hk{font-size:50px}
   .hcards{gap:10px}.hcards .dcard{width:calc((100vw - 90px)/2);min-height:128px}}
 @media (prefers-reduced-motion:reduce){.hjump .hav svg,.hstretch .hav svg{animation:none}}

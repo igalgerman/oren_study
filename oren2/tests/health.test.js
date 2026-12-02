@@ -30,7 +30,7 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   const home = () => p.evaluate(() => { window.OREN.showMap(); });
   const ticks = (min) => p.evaluate(min => { for (let i = 0; i < min * 4; i++) { window.__t += 15000; window.HEALTH.tick(15); } }, min);
   const st = () => p.evaluate(() => { const r = window.HEALTH.day(); return JSON.parse(JSON.stringify(r)); });
-  const lock = () => p.evaluate(() => { const e = document.querySelector('.hlock'); if (!e) return null; const bt = e.querySelector('.hback'); return { cls: e.className, h2: (e.querySelector('h2') || {}).textContent, sub: (e.querySelector('.sub') || {}).textContent, dis: bt ? bt.disabled : null, cards: [...e.querySelectorAll('.hcards .dcard b')].map(x => x.textContent), one: !!e.querySelector('.hone'), cont: (e.querySelector('.hone') || {}).textContent,  par: !!e.querySelector('.hpar') }; });
+  const lock = () => p.evaluate(() => { const e = document.querySelector('.hlock'); if (!e) return null; const bt = e.querySelector('.hback'); return { cls: e.className, h2: (e.querySelector('h2') || {}).textContent, sub: (e.querySelector('.sub') || {}).textContent, dis: bt ? bt.disabled : null, cards: [...e.querySelectorAll('.hcards .dcard b')].map(x => x.textContent), one: !!e.querySelector('.hcont'), cont: (e.querySelector('.hcont') || {}).textContent,  par: !!e.querySelector('.hpar') }; });
   const pressBack = () => p.locator('.hlock .hback').click();
   const readAct = () => p.evaluate(() => window.TAL.dailyPool().find(id => window.HEALTH.domOf(id) === 'read'));
   // a whole activity: start it, finish it, press "continue" on the result window
@@ -65,14 +65,14 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   ok('over 15 minutes of reading: the friend suggests something else (#1725 one gentle line, no "tomorrow")', l && /htopic/.test(l.cls) && l.h2 === 'עָשִׂינוּ הַמּוֹן קְרִיאָה הַיּוֹם!' && l.sub === 'רוֹצֶה לְנַסּוֹת גַּם מַשֶּׁהוּ אַחֵר?' && !/מָחָר|מחר/.test(l.h2 + l.sub), JSON.stringify(l));
   ok('two big cards of other domains + the big "continue playing" button', l && l.cards.length === 2 && !l.cards.includes('קוֹרְאִים וְכוֹתְבִים') && l.one && l.cont === 'לְהַמְשִׁיךְ לְשַׂחֵק', JSON.stringify(l && l.cards));
   await shot('topic');
-  await p.locator('.hlock .hone').click(); await sleep(400); ok('"continue playing" closes it', !(await lock()));
-  r = await st(); ok('#1725 reading does NOT rest: only a once-a-day suggestion is logged', !r.rest.read && r.sug.read === 1 && await p.evaluate(() => !window.HEALTH.resting('read')));
+  await p.locator('.hlock .hcont').click(); await sleep(400); ok('"continue playing" closes it', !(await lock()));
+  r = await st(); ok('#1725 reading does NOT rest: only a once-a-day suggestion is logged', r.sug.read === 1 && await p.evaluate(() => !window.HEALTH.resting && !window.HEALTH.review));
   await playAct(rid); l = await lock(); ok('#1725 after the suggestion: never asked again for reading today', !l || !/htopic/.test(l.cls));
   if (l) { await p.evaluate(() => { document.querySelectorAll('.hlock').forEach(e => e.remove()); document.body.classList.remove('hlocked'); }); }
   // no resting doors: a save with today\'s rest/one set is ignored
-  await p.evaluate(() => { const r = window.HEALTH.day(); r.rest.read = 'x'; r.rest.arcade = 'arcade'; r.one.read = 1; const T = window.TAL; document.getElementById('dlg').hidden = true; T.openGroup(T.GROUPS.find(g => g.id === 'readg')); }); await sleep(300);
+  await p.evaluate(() => { const r = window.HEALTH.day(); r.rest = { read: 'x', arcade: 'arcade' }; r.one = { read: 1 }; r.ov = {}; const T = window.TAL; document.getElementById('dlg').hidden = true; T.openGroup(T.GROUPS.find(g => g.id === 'readg')); }); await sleep(300);
   const moons = await p.evaluate(() => [...document.querySelectorAll('#sTal .bld.hrest, #sTal .hmoon')].length);
-  ok('#1725 a save with today\'s rest set: no moon, no resting door, not locked', moons === 0 && !(await lock()) && await p.evaluate(() => !window.HEALTH.resting('read') && !window.HEALTH.resting('arcade') && !window.HEALTH.review().length));
+  ok('#1725 a save with today\'s rest set: no moon, no resting door, not locked', moons === 0 && !(await lock()) && await p.evaluate(() => !window.HEALTH.resting && !window.HEALTH.review));
   await p.locator('#sTal .bld').first().click(); await sleep(300); ok('#1725 tapping a building opens it (no suggestion screen)', !(await lock()));
   await p.evaluate(() => { const r = window.HEALTH.day(); r.rest = {}; r.one = {}; });
   // #1725 the setting: off -> no suggestion; 30 -> not yet at 20 min
@@ -82,6 +82,8 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   ok('#1725 setting off: nothing shows after the activity', !(await lock()));
   await p.evaluate(() => { window.HEALTH.setCfg('thr', 30); const r = window.HEALTH.day(); r.dom.read = 20 * 60; });
   ok('#1725 setting 30: cfg is 30', await p.evaluate(() => window.HEALTH.cfg().thr === 30));
+  await p.evaluate(() => { const id = window.TAL.dailyPool().find(id => window.HEALTH.domOf(id) === 'read'); window.HEALTH.onActivityEnd('read', id); }); await sleep(2900); await p.evaluate(() => window.HEALTH.check()); await sleep(200);
+  ok('#1725 setting 30: 20 minutes of reading gives no suggestion', !(await lock()) && !(await st()).sug.read);
   await p.evaluate(() => { window.HEALTH.setCfg('thr', 15); const r = window.HEALTH.day(); r.sug = {}; r.dom.read = 0; });
   // #634 no count limit: many short activities in one domain never close it for the day (only the minutes setting does)
   const sid = await p.evaluate(() => window.TAL.dailyPool().find(id => window.HEALTH.domOf(id) === 'sci'));
@@ -90,7 +92,7 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
     /* the minutes still do (the parent's setting): 16 min of science, then the topic switch */
     await p.evaluate(id => { const r = window.HEALTH.day(); r.dom.sci = 16 * 60; window.HEALTH.onActivityEnd('sci', id); }, sid); await sleep(2900); await p.evaluate(() => window.HEALTH.check()); await sleep(200);
     l = await lock(); ok('#634 16 minutes of science: topic switch for science', l && l.h2 === 'עָשִׂינוּ הַמּוֹן מַדָּע הַיּוֹם!', l && l.h2);
-    if (l) { await p.locator('.hlock .hone').click(); await sleep(300); } }
+    if (l) { await p.locator('.hlock .hcont').click(); await sleep(300); } }
   // calm never rests
   await p.evaluate(() => { const r = window.HEALTH.day(); r.dom.calm = 3600; r.act.calm = 9; window.HEALTH.onActivityEnd('calm', 'x'); }); await sleep(2900); await p.evaluate(() => window.HEALTH.check()); await sleep(200);
   ok('calm activities never rest', !(await lock()) && !(await st()).rest.calm);
@@ -288,13 +290,11 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   await p.evaluate(() => { window.TAL.S().set.rem = null; });
   // ---------- tomorrow ----------
   await setClock('2026-11-26T09:00:00'); await p.evaluate(() => { const r = window.HEALTH.day(); r.on = 60; });
-  const rv = await p.evaluate(() => ({ rest: window.HEALTH.resting('read'), sci: window.HEALTH.resting('sci'), review: window.HEALTH.review() }));
-  ok('tomorrow nothing rests', !rv.rest && !rv.sci);
-  ok('#1725 tomorrow: no review of rested domains (nothing rested)', rv.review.length === 0, JSON.stringify(rv.review));
+  ok('#1725 tomorrow nothing rests and the path has no review of rested domains (the old hooks are gone)', await p.evaluate(() => !window.HEALTH.resting && !window.HEALTH.review && !window.HEALTH.allow && !window.HEALTH.decorate));
   // ---------- family merge ----------
-  const mg = await p.evaluate(() => window.HEALTH.merge({ '2026-11-25': { on: 100, ba: 50, dom: { math: 60 }, act: { math: 1 }, breaks: [{ k: 'water', t: '10:00' }], meals: {}, rest: {} } },
-    { '2026-11-25': { on: 80, ba: 70, dom: { math: 30, read: 40 }, act: { math: 3 }, breaks: [{ k: 'water', t: '10:00', ok: 1 }, { k: 'eyes', t: '11:00' }], meals: { l: { s: 5, e: 9 } }, rest: { math: 'math' } } }));
-  const m = mg['2026-11-25']; ok('merge: max per field, union of breaks', m.on === 100 && m.ba === 70 && m.dom.math === 60 && m.dom.read === 40 && m.act.math === 3 && m.breaks.length === 2 && m.breaks[0].ok === 1 && m.meals.l.e === 9 && m.rest.math === 'math', JSON.stringify(m));
+  const mg = await p.evaluate(() => window.HEALTH.merge({ '2026-11-25': { on: 100, ba: 50, dom: { math: 60 }, act: { math: 1 }, breaks: [{ k: 'water', t: '10:00' }], meals: {} } },
+    { '2026-11-25': { on: 80, ba: 70, dom: { math: 30, read: 40 }, act: { math: 3 }, breaks: [{ k: 'water', t: '10:00', ok: 1 }, { k: 'eyes', t: '11:00' }], meals: { l: { s: 5, e: 9 } } } }));
+  const m = mg['2026-11-25']; ok('merge: max per field, union of breaks', m.on === 100 && m.ba === 70 && m.dom.math === 60 && m.dom.read === 40 && m.act.math === 3 && m.breaks.length === 2 && m.breaks[0].ok === 1 && m.meals.l.e === 9, JSON.stringify(m));
   if (await p.evaluate(() => window.OREN.mergeIn.toString().includes('HEALTH') || window.OREN.mergeIn.toString().includes('health'))) {
     const fm = await p.evaluate(() => { const O = window.OREN; O.mergeIn({ health: { '2026-11-20': { on: 999, dom: { eng: 120 }, breaks: [] } } }); return O.save.health['2026-11-20']; });
     ok('family sync merges the health log', fm && fm.on === 999 && fm.dom.eng === 120, JSON.stringify(fm));
@@ -305,7 +305,7 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   {
     const acts = await p.evaluate(() => { const T = window.TAL, O = window.OREN, H = window.HEALTH; document.querySelectorAll('.hlock').forEach(e => e.remove()); document.body.classList.remove('hlocked'); document.getElementById('ov').hidden = true;
       H.setCfg('off', { water: 0, toilet: 0, move: 0, eyes: 0, meal: 1 }); H.setCfg('brk', 20);   /* earlier checks turned breaks off */
-      const a = T.dailyPool().filter(id => !H.resting(H.domOf(id)) && T.ACT[id].run).slice(0, 2); window.__st = [];
+      const a = T.dailyPool().filter(id => T.ACT[id].run).slice(0, 2); window.__st = [];
       a.forEach(id => { const r = T.ACT[id].run; T.ACT[id].run = bk => { window.__bk = bk; window.__st.push(id); return r(bk); }; });
       T.S().daily = { d: O.today(), t: a, done: [0, 0], claimed: 0, ch: 'plan', cr: [] }; const r = H.day(); r.ba = r.on; O.showMap(); return a; });
     await p.evaluate(() => window.TAL_step(0)); await sleep(200);
@@ -375,8 +375,8 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
     const fire = async () => { await p.evaluate(() => { window.HEALTH.onActivityEnd('arcade', 'arc-tower'); }); await sleep(2900); await p.evaluate(() => window.HEALTH.check()); await sleep(250); };
     await fire(); l = await lock();
     ok('#1725 20 min in the arcade: one suggestion with the "continue playing" button, no "tomorrow"', l && /htopic/.test(l.cls) && l.h2 === 'שִׂחַקְנוּ הַמּוֹן בָּאַרְקֵייד הַיּוֹם!' && l.cont === 'לְהַמְשִׁיךְ לְשַׂחֵק' && !/מָחָר|מחר|🌙/.test(l.h2 + l.sub), JSON.stringify(l));
-    await p.locator('.hlock .hone').click(); await sleep(500);
-    ok('#1725 the arcade is not resting: the door is open, no moon, no lock after continuing', !(await lock()) && await p.evaluate(() => !window.HEALTH.resting('arcade') && !document.querySelector('.hmoon,.hrest')));
+    await p.locator('.hlock .hcont').click(); await sleep(500);
+    ok('#1725 the arcade is not resting: the door is open, no moon, no lock after continuing', !(await lock()) && await p.evaluate(() => !document.querySelector('.hmoon,.hrest')));
     await fire(); ok('#1725 the second time the same day: no suggestion again', !(await lock()));
   }
   // ---------- layout ----------
