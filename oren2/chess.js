@@ -88,7 +88,7 @@ function goodKind(p,m){const a=make(p,m),st=status(a);if(st==='mate')return 'mat
   if(m.cap&&moveScore(p,m)>0)return 'cap';if(st==='check')return 'check';
   const u=m.pc.toLowerCase();if((u==='n'||u==='b')&&(m.f>>3)===(p.t==='w'?0:7)&&(p.ply|0)<16)return 'dev';
   if(u==='p'&&m.dbl&&((m.f&7)===3||(m.f&7)===4)&&(p.ply|0)<6)return 'center';return '';}
-/* ---- #1748 tactics: the rules engine judges a puzzle. Material (white minus black, coins) after a 3-ply search plus captures only; a mate counts +-100 ---- */
+/* ---- #1748 tactics: the rules engine judges a puzzle. Material (white minus black, coins) after a 5-ply search (the root move + TDEPTH=4) plus captures only; a mate counts +-100 ---- */
 const mat=b=>{let s=0;for(const x of b)if(x)s+=isW(x)?VAL[x.toLowerCase()]:-VAL[x.toLowerCase()];return s;};
 function qs(p,al=-1e9,be=1e9){const sp=mat(p.b);const w=p.t==='w';if(w){if(sp>=be)return sp;if(sp>al)al=sp;}else{if(sp<=al)return sp;if(sp<be)be=sp;}let best=sp;
   const caps=legal(p).filter(m=>m.cap).sort((x,y)=>VAL[y.cap.toLowerCase()]-VAL[x.cap.toLowerCase()]);
@@ -453,7 +453,7 @@ const onlyKings=b=>b.every(x=>!x||x==='K'||x==='k');
 
 /* ---------- #1748 part 2: tactics with the friend coach, 6 chapters of graded puzzles (a story + 6 puzzles, easy -> harder) ----------
    Every puzzle is checked by the rules engine (tactGood): the intended move is legal and wins material or mates; any other move that wins the same is accepted. */
-const TP=a=>a.map(([f,m])=>({fen:f+' w - -',sol:m}));
+const TP=a=>a.map(([f,m,save])=>({fen:f+' w - -',sol:m,save:!!save}));   /* save=1: a "save your piece" puzzle (nothing to win, a careless move loses a piece) */
 const sqPair=m=>sqName(m.f)+sqName(m.t);
 const G2=(fem,a,b)=>fem?a:b;
 const TACT=[
@@ -461,14 +461,14 @@ const TACT=[
   story:'הַפָּרָשׁ תּוֹקֵף שְׁנַיִם בְּבַת אַחַת! הַיָּרִיב יָכוֹל לְהַצִּיל רַק אֶחָד, וַאֲנִי אוֹכֵל אֶת הַשֵּׁנִי.',
   ask:'מְצָא מַהֲלָךְ שֶׁתּוֹקֵף שְׁנֵי כֵּלִים בְּבַת אַחַת!',right:'כָּל הַכָּבוֹד! זוֹ הַתְקָפָה כְּפוּלָה!',
   clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. לְאָן ${G2(f,'הִיא יְכוֹלָה','הוּא יָכוֹל')} לָלֶכֶת כְּדֵי לִתְקֹף שְׁנַיִם?`,
-  ans:(d,f)=>`${d} ${G2(f,'הוֹלֶכֶת','הוֹלֵךְ')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה וְתוֹקֵף שְׁנֵי כֵּלִים בְּבַת אַחַת.`,
+  ans:(d,f)=>`${d} ${G2(f,'הוֹלֶכֶת','הוֹלֵךְ')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה ${G2(f,'וְתוֹקֶפֶת','וְתוֹקֵף')} שְׁנֵי כֵּלִים בְּבַת אַחַת.`,
   demo:{fen:'r3k3/8/8/3N4/8/8/8/4K3',sol:'d5c7'},
-  puz:[['q3k3/8/8/3N4/8/8/8/4K3','d5c7'],['3k3r/8/8/4N3/8/8/8/3K4','e5f7'],['3q3k/8/8/4N3/8/8/8/4K3','e5f7'],['4k3/8/8/3n1n2/8/4P3/8/4K3','e3e4'],['6k1/3q4/8/8/4N3/8/8/4K3','e4f6'],['3k3q/8/8/4N3/8/8/8/3K4','e5f7']]},
+  puz:[['q3k3/8/8/3N4/8/8/8/4K3','d5c7'],['3k3r/8/8/4N3/8/8/8/3K4','e5f7'],['3q3k/8/8/4N3/8/8/8/4K3','e5f7'],['4k3/8/8/3n1n2/8/4P3/8/4K3','e3e4'],['6k1/3q4/8/8/4N3/8/8/4K3','e4f6'],['r5k1/8/8/8/8/8/8/3QK3','d1d5']]},
  {id:'chess-pin',name:'כְּלִי תָּקוּעַ',icon:'B',done:'אַלּוּף הַכֵּלִים הַתְּקוּעִים!',
   story:'כְּלִי תָּקוּעַ לֹא יָכוֹל לָזוּז, כִּי מֵאֲחוֹרָיו עוֹמֵד כְּלִי חָשׁוּב. אִם יָזוּז, יֹאכְלוּ אֶת הַכְּלִי הֶחָשׁוּב.',
-  ask:'כְּלִי שָׁחֹר אֶחָד תָּקוּעַ וְלֹא יָכוֹל לְהָגֵן. מָה אֶפְשָׁר לֶאֱכֹל?',right:'מְצֻיָּן! הַכְּלִי הַתָּקוּעַ לֹא יָכוֹל לְהָגֵן!',
+  ask:'כְּלִי שָׁחֹר אֶחָד תָּקוּעַ וְלֹא יָכוֹל לִבְרֹחַ. מָה אֶפְשָׁר לֶאֱכֹל?',right:'מְצֻיָּן! הַכְּלִי הַתָּקוּעַ לֹא יָכוֹל לִבְרֹחַ!',
   clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. הִסְתַּכֵּל: אֵיזֶה כְּלִי שָׁחֹר תָּקוּעַ, וּמָה ${G2(f,'הִיא יְכוֹלָה','הוּא יָכוֹל')} לֶאֱכֹל?`,
-  ans:(d,f)=>`${d} ${G2(f,'אוֹכֶלֶת','אוֹכֵל')} בַּמִּשְׁבֶּצֶת הַיְּרֻקָּה, וְהַכְּלִי הַתָּקוּעַ לֹא יָכוֹל לְהָגֵן.`,
+  ans:(d,f)=>`${d} ${G2(f,'אוֹכֶלֶת','אוֹכֵל')} בַּמִּשְׁבֶּצֶת הַיְּרֻקָּה, וְהַכְּלִי הַתָּקוּעַ לֹא יָכוֹל לִבְרֹחַ.`,
   demo:{fen:'4k3/4b3/8/8/8/8/4R3/4R1K1',sol:'e2e7'},
   puz:[['4k3/8/2n5/1B6/8/8/8/R3K3','b5c6'],['8/8/8/R3n2k/8/8/8/6K1','a5e5'],['4k3/8/8/4n3/3P4/8/8/4R1K1','d4e5'],['3k4/3b4/8/8/8/8/3R4/1K1R4','d2d7'],['3q2k1/8/8/3n4/4P3/8/8/3RK3','e4d5'],['4k3/4q3/8/8/8/8/4R3/4R1K1','e2e7']]},
  {id:'chess-skewer',name:'שִׁפּוּד',icon:'R',done:'אַלּוּף הַשִּׁפּוּד!',
@@ -477,26 +477,26 @@ const TACT=[
   clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. לְאָן ${G2(f,'הִיא יְכוֹלָה','הוּא יָכוֹל')} לָלֶכֶת כְּדֵי לְאַיֵּם עַל הַכְּלִי הֶחָשׁוּב, כְּשֶׁכְּלִי אַחֵר עוֹמֵד מֵאֲחוֹרָיו?`,
   ans:(d,f)=>`${d} ${G2(f,'הוֹלֶכֶת','הוֹלֵךְ')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה. הַכְּלִי הֶחָשׁוּב בּוֹרֵחַ, וְאוֹכְלִים אֶת הַכְּלִי שֶׁמֵּאֲחוֹרָיו.`,
   demo:{fen:'3kq3/8/8/8/8/8/8/R5K1',sol:'a1a8'},
-  puz:[['4r3/8/8/4k3/8/8/R7/6K1','a2e2'],['6K1/R7/8/8/4k3/8/8/4r3','a7e7'],['8/8/8/8/8/3k3r/8/R3K3','a1a3'],['8/8/1r6/8/3k3B/8/8/7K','h4f2'],['8/8/4q3/8/4k3/8/8/R5K1','a1e1'],['8/8/6q1/8/B3k3/8/8/K7','a4c2']]},
+  puz:[['4r3/8/8/4k3/8/8/R7/6K1','a2e2'],['8/8/8/8/r3k3/6K1/8/7R','h1h4'],['8/8/8/8/8/3k3r/8/R3K3','a1a3'],['8/8/1r6/8/3k3B/8/8/7K','h4f2'],['8/8/4q3/8/4k3/8/8/R5K1','a1e1'],['8/8/6q1/8/B3k3/8/8/K7','a4c2']]},
  {id:'chess-disc',name:'הַתְקָפָה מְגֻלָּה',icon:'Q',done:'אַלּוּף הַהַתְקָפָה הַמְּגֻלָּה!',
   story:'כְּשֶׁכְּלִי זָז, הוּא פּוֹתֵחַ דֶּרֶךְ לַכְּלִי שֶׁמֵּאֲחוֹרָיו, וּפִתְאוֹם שְׁנֵיהֶם תּוֹקְפִים!',
   ask:'הָזֵז כְּלִי כָּךְ שֶׁהַכְּלִי שֶׁמֵּאֲחוֹרָיו יִתְקֹף!',right:'הַתְקָפָה מְגֻלָּה! כָּל הַכָּבוֹד!',
   clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. מָה יִקְרֶה אִם ${G2(f,'הִיא תָּזוּז','הוּא יָזוּז')}?`,
   ans:(d,f)=>`${d} ${G2(f,'זָזָה','זָז')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה, וְהַכְּלִי שֶׁמֵּאֲחוֹרָיו תּוֹקֵף.`,
   demo:{fen:'4k3/8/2q5/4N3/8/8/8/4R1K1',sol:'e5c6'},
-  puz:[['1r1k4/8/8/8/1N6/8/8/1R2K3','b4c6'],['4k1r1/8/8/8/6N1/8/8/3K2R1','g4f6'],['1k1q4/8/8/8/3B4/8/8/3RK3','d4e5'],['4q1k1/8/8/8/4B3/8/8/3KR3','e4d5'],['7k/8/3q4/8/3N4/8/8/B3K3','d4f5'],['3k4/8/5q2/3N4/8/8/8/1K1R4','d5f6']]},
+  puz:[['1r1k4/8/8/8/1N6/8/8/1R2K3','b4c6'],['4k1r1/8/8/8/6N1/8/8/3K2R1','g4f6'],['1k1q4/8/8/8/3B4/8/8/3RK3','d4e5'],['4q1k1/8/8/8/4B3/8/8/3KR3','e4d5'],['7k/8/3q4/8/3N4/8/8/B3K3','d4f5'],['3k4/8/6q1/3N4/8/8/8/2KR4','d5f4']]},
  {id:'chess-guard',name:'לִשְׁמֹר וְלִסְפֹּר',icon:'P',done:'אַלּוּף הַשְּׁמִירָה וְהַסְּפִירָה!',
   story:'כְּשֶׁמְּאַיְּמִים עַל כְּלִי שֶׁלִּי, אֲנִי שׁוֹמֵר עָלָיו אוֹ מַזִּיז אוֹתוֹ. וְסוֹפְרִים: כַּמָּה תּוֹקְפִים, וְכַמָּה שׁוֹמְרִים?',
   ask:'מָה כְּדַאי לֶאֱכֹל? סְפֹר מִי תּוֹקֵף וּמִי שׁוֹמֵר.',askSave:'הַכְּלִי שֶׁלְּךָ בְּסַכָּנָה! הַצֵּל אוֹתוֹ.',right:'יָפֶה! סָפַרְתָּ נָכוֹן!',rightSave:'הַכְּלִי בָּטוּחַ! יָפֶה!',
   clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. מִי תּוֹקֵף וּמִי שׁוֹמֵר?`,clueSave:'סִמַּנְתִּי אֶת הַכְּלִי שֶׁבְּסַכָּנָה. אֶפְשָׁר לִשְׁמֹר עָלָיו אוֹ לְהַזִּיז אוֹתוֹ.',
   ans:(d,f)=>`${d} ${G2(f,'הוֹלֶכֶת','הוֹלֵךְ')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה, וְהַכֹּל נִשְׁאָר בָּטוּחַ.`,
-  demo:{fen:'3k4/8/8/5q2/8/8/2N5/3K4',sol:'c2e1',lit:['f5','c2','e1']},
-  puz:[['3rk3/8/8/8/8/3B4/8/4K3','e1e2'],['4k3/8/8/2q5/8/8/5N2/4K3','f2d1'],['4k3/8/4p3/3b4/4P3/2N5/8/4K3','e4d5'],['3rk3/8/8/3n4/8/8/3R4/3RK3','d2d5'],['3rk3/8/8/3b4/8/2N5/8/3RK3','c3d5'],['4k3/8/8/8/8/4n3/8/3QK3','d1e2']]},
+  demo:{fen:'4k3/8/8/4p3/3p4/2N5/8/4K3',sol:'c3e2',lit:['d4','c3','e2']},
+  puz:[['3rk3/8/8/8/8/3B4/8/4K3','e1e2',1],['4k3/8/8/5p2/4p3/3B4/8/4K3','d3c4',1],['4k3/8/4p3/3b4/4P3/2N5/8/4K3','e4d5'],['3rk3/8/8/3n4/8/8/3R4/3RK3','d2d5'],['3rk3/8/8/3b4/8/2N5/8/3RK3','c3d5'],['8/8/8/8/5k2/4n3/8/3QK3','d1a4',1]]},
  {id:'chess-trade',name:'כַּמָּה שָׁוֶה כָּל כְּלִי?',icon:'K',done:'אַלּוּף הַהֶחְלֵפוֹת!',
   story:'לְכָל כְּלִי יֵשׁ מְחִיר, כְּמוֹ מַטְבְּעוֹת: רַגְלִי שָׁוֶה מַטְבֵּעַ אֶחָד, פָּרָשׁ וְרָץ שְׁלוֹשָׁה, צְרִיחַ חֲמִשָּׁה, וּמַלְכָּה תִּשְׁעָה. כְּדַאי לְהַחֲלִיף כְּלִי קָטָן בִּכְלִי גָּדוֹל!',
-  ask:'הַחֲלֵף נָכוֹן! אֱכֹל אֶת הַכְּלִי הַכִּי שָׁוֶה.',right:'עֲסָקָה מְצֻיֶּנֶת!',
-  clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. אֵיזֶה כְּלִי שָׁחֹר שָׁוֶה הַכִּי הַרְבֵּה מַטְבְּעוֹת?`,
-  ans:(d,f)=>`${d} ${G2(f,'אוֹכֶלֶת','אוֹכֵל')} בַּמִּשְׁבֶּצֶת הַיְּרֻקָּה: זֶה הַכְּלִי שֶׁשָּׁוֶה הַכִּי הַרְבֵּה.`,
+  ask:'הַחֲלֵף נָכוֹן! אֱכֹל אֶת הַכְּלִי הֲכִי שָׁוֶה.',right:'עֲסָקָה מְצֻיֶּנֶת!',
+  clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. אֵיזֶה כְּלִי שָׁחֹר שָׁוֶה הֲכִי הַרְבֵּה מַטְבְּעוֹת?`,
+  ans:(d,f)=>`${d} ${G2(f,'אוֹכֶלֶת','אוֹכֵל')} בַּמִּשְׁבֶּצֶת הַיְּרֻקָּה: זֶה הַכְּלִי שֶׁשָּׁוֶה הֲכִי הַרְבֵּה.`,
   demo:{fen:'4k3/8/8/3q4/4P3/8/8/4K3',sol:'e4d5',lit:['e4','d5']},
   values:[['מִי שָׁוֶה יוֹתֵר: פָּרָשׁ אוֹ רַגְלִי?',['הַפָּרָשׁ','הָרַגְלִי'],0,'פָּרָשׁ שָׁוֶה שְׁלוֹשָׁה מַטְבְּעוֹת, וְרַגְלִי רַק מַטְבֵּעַ אֶחָד.','פָּרָשׁ שָׁוֶה כְּמוֹ שְׁלוֹשָׁה רַגְלִיִּים.'],
     ['מִי שָׁוֶה יוֹתֵר: צְרִיחַ אוֹ רָץ?',['הַצְּרִיחַ','הָרָץ'],0,'צְרִיחַ שָׁוֶה חֲמִשָּׁה מַטְבְּעוֹת, וְרָץ שְׁלוֹשָׁה.','הַצְּרִיחַ חָזָק יוֹתֵר מֵהָרָץ.'],
@@ -513,8 +513,8 @@ function tdemo(ch,back,go){O.setScreen('sTal','valley',back);T.hudT(ch.name);con
   const sqs=ch.demo.lit?ch.demo.lit.map(sqOf):litFor(p,m);
   litShow(el,sqs,()=>setTimeout(()=>{if(!el.isConnected)return;const a=make(p,m);paint(el,a.b,{last:[m.f,m.t],chk:inCheck(a)?kingSq(a.b,a.t):null});},D(300)));
   const bt=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');bt.onclick=()=>{sfx.pop(2);go();};wrap.appendChild(bt);CUR={solve:()=>bt.click(),demo:{p,m,sqs},coached:ch.id};}
-/* one puzzle: tap a piece, then a square. The engine decides: the intended move or any move that wins the same is right; a puzzle where nothing can be won is "save your piece" */
-function tactTask(ch,pz){return (wrap,done)=>{const p0=fromFEN(pz.fen);let p=p0;const G=tactGood(p0);const g0=G.good[0];const win=G.gain>0;const [,def,fem]=NM[g0.pc.toUpperCase()];
+/* one puzzle: tap a piece, then a square. The engine decides: the intended move or any move that wins the same is right; a puzzle flagged save is "save your piece" (the prompt comes from the data, not from the engine) */
+function tactTask(ch,pz){return (wrap,done)=>{const p0=fromFEN(pz.fen);let p=p0;const G=tactGood(p0);const g0=G.good.find(g=>sqPair(g)===pz.sol)||G.good[0];const win=!pz.save;const [,def,fem]=NM[g0.pc.toUpperCase()];
   const dang=win?-1:p0.b.findIndex((x,k)=>x&&x!=='K'&&isW(x)&&attacked(p0.b,k,'b'));
   prompt(wrap,win?ch.ask:(ch.askSave||ch.ask));const msg=note(wrap);let errs=0,lock=false,hs=null;
   const okM=m=>!!m&&G.good.some(g=>g.f===m.f&&g.t===m.t);
