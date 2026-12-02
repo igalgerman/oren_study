@@ -1467,6 +1467,8 @@ def health_tick():
     """#1222 (H1, #1068): one health pass (metrics only, 5 min gate inside). Own step so a failing health pass never skips the others (#445)."""
     import health; importlib.reload(health)
     health.tick()
+    import health_act; importlib.reload(health_act)       # #1223 (H5-H8): red alarm, healing ladder, card, daily line; works on the state health.tick just wrote
+    health_act.run(alarm=alarm)
 
 _imod = {"last": 0.0}
 def inspector_mod_tick():
