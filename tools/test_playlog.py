@@ -149,5 +149,13 @@ with contextlib.redirect_stdout(o1): P.main(["day", "2026-11-27"], get=fa)
 with contextlib.redirect_stdout(o2): P.main(["day", "2026-11-27", "--all"], get=fa)
 ok("#1455 main: default skips automated sessions, --all shows them, the day file keeps all", "1 automated skipped" in o1.getvalue() and "session bot" not in o1.getvalue() and "session bot" in o2.getvalue()
    and any(e.get("sid") == "bot" for e in json.loads((Path(HOME) / "playlog" / "2026-11-27.json").read_text())), o1.getvalue() + o2.getvalue())
+# #1604 every event of an automated page carries bot:1, so a lost session start cannot unmark it
+BE = [{"sid": "real", "i": 1, "t": T, "k": "ss", "dev": "tablet", "auto": 0}, {"sid": "real", "i": 2, "t": T + 1, "k": "q", "q": "r1"},
+      {"sid": "lost", "i": 5, "t": T + 3, "k": "q", "q": "l1", "bot": 1}, {"sid": "lost", "i": 6, "t": T + 4, "k": "q", "q": "l2", "bot": 1}]
+b0 = "\n".join(P.summary(BE)); b1 = "\n".join(P.summary(BE, include_auto=True))
+ok("#1604 an automated page whose first batch (the session start) is lost is still skipped", "session lost" not in b0 and "2 events, 1 sessions (1 automated skipped" in b0 and "questions 1," in b0, b0)
+ok("#1604 --all brings the lost-start automated session back", "session lost" in b1 and "4 events, 2 sessions" in b1, b1)
+ok("#1604 a kid's mission picked by the game (auto:1 on a mis event) is NOT an automated session", "session real" in "\n".join(P.summary([{"sid": "real", "i": 1, "t": T, "k": "ss", "auto": 0}, {"sid": "real", "i": 2, "t": T + 1, "k": "mis", "m": "m1", "auto": 1}])))
+
 print("RESULT playlog " + (f"{len(fails)} FAILED" if fails else "ok"))
 sys.exit(1 if fails else 0)
