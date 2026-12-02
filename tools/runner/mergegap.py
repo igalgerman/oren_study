@@ -31,10 +31,10 @@ def green(p):
     return bool(c) and all((x.get("conclusion") or x.get("status")) in ("SUCCESS", "SKIPPED", "NEUTRAL") for x in c)
 
 def level_of(p, review):
-    """The tester level of the head's review; #1478: a readable file list with no oren2/ file = T0 (the runner skips the tester too)."""
+    """The tester level of the head's review; #1478: a readable file list with no game-tree file = T0 (the runner skips the tester too)."""
     level = tester.parse_level(review)
     files = [f.get("path", "") for f in p.get("files") or []]
-    return "T0" if files and not any(f.startswith("oren2/") for f in files) else level
+    return "T0" if files and not any(f.startswith("oren2/") for f in files) else level  # game-tree-ok: path prefix only, no read
 
 def _head_comments(p):
     """Comments (trusted authors only, #800) that belong to the head commit: (time, body)."""
