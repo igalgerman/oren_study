@@ -94,8 +94,9 @@ def _save(d):
     R.RUNS.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
 
-def tick(gh=None, tell=print, log=print, now=None, questions=open_qs, st=None, mark=mark, push=push, owner=None):
-    """Watchdog, every EVERY_S: STUCK alarm (once per issue), owner question re-push and 24 h rule. Any gh error: nothing is done."""
+def tick(gh=None, tell=print, log=print, now=None, questions=open_qs, st=None, mark=mark, push=push, owner=None, alarm=True):
+    """Watchdog, every EVERY_S: STUCK alarm (once per issue), owner question re-push and 24 h rule. Any gh error: nothing is done.
+    alarm=False (#860): cloud-watch raised the STUCK alarm; the PC keeps the owner-question part."""
     gh, now = gh or R.gh, now or time.time()
     if owner is None: import owner_push; owner = owner_push.send
     st = _st if st is None else st
@@ -107,7 +108,7 @@ def tick(gh=None, tell=print, log=print, now=None, questions=open_qs, st=None, m
     issues, prs = got
     qnums = {int(r[1:]) for r in (PK.owner_q_ref(q) for q in ql) if r}
     rows = stuck(issues, prs, qnums, now)
-    al = new_alarms(rows, st)
+    al = new_alarms(rows, st) if alarm else []
     if al:
         tell("STUCK ISSUES (watchdog, #280): " + " · ".join(t for _, t in al) + ". Give each a live state (label, owner question, "
              "batch) and send ONE PushNotification to the owner with this line.")

@@ -521,15 +521,23 @@ def nightly_tick():
     nightly.night_report_if_due(tell, log)   # #282
     import usage_review; usage_review.tick(tell, log, alarm)   # #1483: weekly usage review (one Opus agent), first run 3 Dec
 
+_cw = {"at": 0, "v": False}
+def cloud_ran(now=None):
+    """#860: True when cloud-watch (GitHub Actions) ran in the last 15 min: the PC skips what it did. Asked at most every 2 min; config cloud_watch = false: never."""
+    import cloudwatch
+    now = now or time.time()
+    if now - _cw["at"] >= 120: _cw.update(at=now, v=cloudwatch.fresh(R.gh, now))
+    return _cw["v"]
+
 def parked_tick():
     """#282, once an hour: orphaned batch members / due polish lists get ready-for-agent; parked later/manual -> the orchestrator."""
     import parked
-    parked.tick(tell=tell, log=log, alarm=alarm)
+    parked.tick(tell=tell, log=log, alarm=alarm, act=not cloud_ran())     # #860: cloud-watch does the actions, the PC keeps the alarms
 
 def issues_stuck_tick():
     """#280: no issue sits without a live state; owner questions re-pushed at 4 h, the 24 h rule."""
     import stuck
-    stuck.tick(tell=tell, log=log)
+    stuck.tick(tell=tell, log=log, alarm=not cloud_ran())     # #860: cloud-watch raises the STUCK alarm
 def privacy_tick(now=None, cache=None, gh=None):
     """#783, every 10 min: no names file -> ONE warning a day; else issues/PRs touched in the last 30 min (ghcache read, no extra calls)
     whose title, body or new/edited comment holds the kid's name are rewritten through the scrub (cloud sessions write with their own gh)."""
@@ -550,7 +558,7 @@ def privacy_tick(now=None, cache=None, gh=None):
 def due_tick():
     """#241, every 10 min: a passed 'Due:' line in an open issue -> one 'Due reached' comment + the orchestrator (+ owner popup)."""
     import due
-    due.tick(tell=tell, log=log)
+    due.tick(tell=tell, log=log, scope="owner" if cloud_ran() else None)     # #860: cloud-watch does the plain ones, the PC the `owner` popups
 
 def canary_tick():
     import canary; canary.tick(say=lambda t: alarm("CANARY", "", t), log=lambda m: log("canary: " + m))   # #330

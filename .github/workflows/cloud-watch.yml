@@ -1,0 +1,28 @@
+# #860 cloud-watch: the GitHub-only watchdog checks (conflicting PRs, stuck issues, parked, Due reminders) without the PC.
+# tools/runner/cloudwatch.py, plain gh. It starts no sessions. Switch: `cloud_watch` in tools/runner/config.toml.
+# Cost (INFRA is private, #797): ~144 runs a day x 1 billed minute = ~4,300 Actions minutes a month; a run takes well under 1 minute.
+name: cloud-watch
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+concurrency:
+  group: cloud-watch
+  cancel-in-progress: false
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  actions: read
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/runner
+      - name: Run the checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/runner/cloudwatch.py
