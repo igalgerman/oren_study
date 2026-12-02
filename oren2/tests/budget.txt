@@ -77,3 +77,5 @@ mcp 60                    # #674 MCP server on the worker: auth/revoke, every to
 savesafe 120              # #1613 reload, full store, first-read retry, per-field merge round trip, tab close, damaged save: ~50 s
 typekeys 60               # #1666 real key presses (CDP) in the rain game and a lesson, English + Hebrew layout, 27 letters, odd keyboards, focus, overlay freeze, wrong key + #1729 typing course levels 1-11, invite, leave twice, parent day view: ~25 s
 norepeat-desktop 140              # #1618 plays each of the 12 lesson quizzes 4 rounds (again, synced second device, later day): ~70 s
+chess2-desktop 90         # #1748 chess part 2: the engine judges 40 puzzles (node, ~15 s) + 6 chapters played in the browser (demo, 36 puzzles, hint ladder): ~40 s
+chess2-phone 90            # same file on the phone viewport
