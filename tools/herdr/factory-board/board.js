@@ -191,6 +191,12 @@ function foldBodies(b, rows, now, hist) {
   else {
     cBody.push({ kind: 'line', text: `Review lane: ${C.lane}${C.why ? ` (${C.why})` : ''}`, tone: LANE_TONE[C.lane] || 'plain' })
     cBody.push({ kind: 'line', text: `${pl(isN(C.reviews) ? C.reviews : 0, 'review')} done, about ${isN(C.spent) ? C.spent.toFixed(2) : '0.00'} USD spent (estimate)`, tone: 'plain' })
+    // #1772: spend as x / y, today, reviews ok / unread, last review, total balance (unknown in words when there is no grant file)
+    cBody.push({ kind: 'line', text: isN(C.cap) ? `Credit spent ${(isN(C.spent_of_cap) ? C.spent_of_cap : 0).toFixed(2)} / ${C.cap.toFixed(0)} USD` : `Credit spent ${(isN(C.spent) ? C.spent : 0).toFixed(2)} USD (cap unknown)`, tone: isN(C.cap) ? 'plain' : 'unknown' })
+    const tok = isN(C.today_ok) ? C.today_ok : 0, tun = isN(C.today_unread) ? C.today_unread : 0
+    cBody.push({ kind: 'line', text: `Today ${(isN(C.today_usd) ? C.today_usd : 0).toFixed(2)} USD, ${pl(tok + tun, 'review')} (${tok} ok, ${tun} unread)`, tone: 'plain' })
+    cBody.push({ kind: 'line', text: C.last && typeof C.last === 'object' ? `Last review: ${C.last.status} at ${C.last.at_local}${C.last.today === false ? ' (earlier day)' : ''}` : 'Last review: none yet', tone: C.last ? (C.last.status === 'ok' ? 'plain' : 'need') : 'mute' })
+    cBody.push({ kind: 'line', text: isN(C.balance) ? `Balance left: about ${C.balance.toFixed(2)} USD (estimate)` : 'Balance left: unknown (no grant file, and the API gives no balance)', tone: isN(C.balance) ? 'plain' : 'unknown' })
     if (!Array.isArray(C.grants)) cBody.push({ kind: 'line', text: 'No grant data (local file ~/.oren/api_credit.json).', tone: 'unknown' })
     else if (!C.grants.length) cBody.push(none('No grant is active.'))
     else for (const g of C.grants) cBody.push({ kind: 'line', text: `About ${g.left.toFixed(2)} of ${g.usd.toFixed(0)} USD left (estimate), ends ${g.expires} Israel time, ${pl(g.days_left, 'day')} left`, tone: g.left > 0 ? 'plain' : 'need' })
@@ -256,6 +262,20 @@ function lanesOf(b) {
   return { text: `Lanes: ${busy == null ? 'unknown' : busy} working of ${p.allowed} allowed`, reason: why + (isN(p.projected) ? ` Week projected at ${p.projected}%.` : ''), tone: busy == null ? 'unknown' : 'plain' }
 }
 
+// #1772: the x/y glance on the first screen, rows of segments: lanes busy/allowed, PRs open / merged today, week % and reset, freeze, credit lane, open questions.
+// A missing value says so in words (never a bare '?', never a made-up number). Pure data from board.json, no model.
+function glanceOf(b) {
+  const p = b.plan, u = b.usage, T = b.today, q = b.owner_q, C = b.credit
+  const merged = T && Array.isArray(T.merged) && isN(T.merged[0]) ? T.merged[0] : null
+  const lanes = p && isN(p.busy) ? seg(`Lanes ${p.busy}/${p.allowed} busy`) : p ? unk(`Lanes unknown/${p.allowed} busy`) : unk('Lanes no governor data')
+  const prs = Array.isArray(b.prs) ? (merged != null ? seg(`PRs ${b.prs.length} open / ${merged} merged today`) : unk(`PRs ${b.prs.length} open / merged today unknown`)) : unk('PRs no data')
+  const week = u && isN(u.week) ? seg(`Week ${u.week}% of limit${u.week_reset ? `, resets ${u.week_reset}` : ''}`) : unk('Week no data')
+  const freeze = typeof b.frozen === 'boolean' ? seg(b.frozen ? 'Freeze ON' : 'Freeze off', b.frozen ? 'need' : 'plain') : unk('Freeze unknown')
+  const cl = C && typeof C.lane === 'string' ? seg(`Credit lane ${C.lane === 'on' ? 'on' : C.lane === 'off' ? 'off' : C.lane}`, C.lane === 'on' ? 'done' : 'plain') : unk('Credit lane unknown')
+  const qs = isN(q) ? seg(pl(q, 'open question'), q > 0 ? 'need' : 'plain') : unk('questions unknown')
+  return [[lanes, prs], [week], [freeze, cl, qs]]
+}
+
 const ageMin = (now, at) => Math.round((now - at) / 60)
 
 export function layout(board, now = Date.now() / 1000, agents = null, ui = null) {
@@ -263,7 +283,7 @@ export function layout(board, now = Date.now() / 1000, agents = null, ui = null)
   const sections = (hidden) => FOLDS.map(([id, title]) => ({ id, title, shown: !hidden[id], mark: hidden[id] ? '' : '✓' }))
   const hidden = ui && ui.hidden && typeof ui.hidden === 'object' ? ui.hidden : {}
   const openUi = ui && ui.open && typeof ui.open === 'object' ? ui.open : {}
-  const base = { header, health: [], lanes: null, running: null, projects: [], folds: [], sections: sections(hidden) }
+  const base = { header, health: [], lanes: null, glance: [], running: null, projects: [], folds: [], sections: sections(hidden) }
   const b = board && typeof board === 'object' && !Array.isArray(board) && isN(board.at) ? board : null
   if (!b) return { ...base, view: 'missing', headline: { text: 'No board data yet', tone: 'unknown', answer: null }, footer: { text: 'No data file', tone: 'mute', icon: 'clock' } }
   if (now - b.at > STALE_S) {
@@ -273,6 +293,6 @@ export function layout(board, now = Date.now() / 1000, agents = null, ui = null)
   const rows = agentRows(agents, b.lanes, b)
   const bodies = foldBodies(b, rows, now, ui && ui.hist)
   const folds = FOLDS.filter(([id]) => !hidden[id]).map(([id, title]) => ({ id, title, summary: bodies[id][0], body: bodies[id][1], open: id in openUi ? !!openUi[id] : !!DEFAULT_OPEN[id] }))
-  return { ...base, view: 'fresh', headline: headlineOf(b), health: healthOf(b), lanes: lanesOf(b), running: runningOf(b), projects: projectsOf(b, rows), folds,
+  return { ...base, view: 'fresh', headline: headlineOf(b), health: healthOf(b), lanes: lanesOf(b), glance: glanceOf(b), running: runningOf(b), projects: projectsOf(b, rows), folds,
     footer: { text: `${typeof b.at_local === 'string' ? `Data from ${b.at_local}` : 'Data time unknown'}, ${Math.max(0, ageMin(now, b.at))} min ago, local files`, tone: 'mute', icon: 'clock' } }
 }
