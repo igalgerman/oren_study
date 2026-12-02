@@ -36,6 +36,7 @@ Short control session contexts (#923): to give a control session a fresh start, 
 
 ## Console in the Claude chat (#885)
 Project 'קונסולה' instructions (claude.ai): "זו הקונסולה שלי. בפתיחת כל שיחה, וכל פעם שאני כותב 'שאלות', הפעל את הכלי show_questions והצג את הכרטיס. אל תענה על שאלה במקומי, אל תנחש תשובה ואל תקרא ל-answer_question. כתוב עברית קצרה."
+כרטיס 'מה קורה' (#888): כתוב 'מה קורה' והכלי show_status יציג לכל פרויקט מה פתוח, מה חסום, מה מחכה לך, PRs ירוקים/אדומים והפריסה האחרונה. כשכתוב 'ישן: אולי המחשב כבוי' הנתונים בני יותר מ-30 דקות (המחשב מעדכן כל 10 דקות). הכרטיס רק מראה, לא משנה כלום.
 Secrets (Cloudflare Pages > oren-game): CONSOLE_OWNER_EMAIL, CONSOLE_MAIL_KEY (Resend API key), CONSOLE_SIGN_KEY (`openssl rand -hex 32`). Connector URL: https://oren-game.pages.dev/mcp
 
 Console notifications (#879): the console page (/console) has one button "הפעלת התראות על שאלות חדשות"; tap it once per device (it is never asked on page load). One push per new question, none for updates or answered ones. The icon badge shows the open count where the system supports it (iPhone home-screen app 16.4+, Windows PWA); Android shows only a dot or the notification. On iPhone the badge refreshes when the console is opened. Needs two secrets (Cloudflare Pages > oren-game): run `python tools/vapid_secrets.py --set` (#1586: token from the environment or the repo `.env`; backs up, never prints a key, never overwrites; undo `--undo`; it is the owner to-do item "console push keys").

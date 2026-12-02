@@ -220,3 +220,93 @@ try:
 finally:
     urllib.request.urlopen, RM.log = real_urlopen, real_log
 print("console user-agent tests ok")
+
+# ---------- #888 the status card 'מה קורה': per-project state push (console_state.py) ----------
+import console_state as CS, ghcache as GC, scrub as SCR
+NOW8 = 1_800_000_000
+def i8(n, title, labels, state="OPEN"): return {"number": n, "title": title, "state": state, "labels": [{"name": l} for l in labels]}
+def p8(n, rollup, state="OPEN", closing=()):
+    return {"number": n, "state": state, "labels": [], "closingIssuesReferences": [{"number": x} for x in closing],
+            "statusCheckRollup": [{"state": rollup, "conclusion": rollup}] if rollup else []}
+ISS8 = [i8(1, "a", ["P0"]), i8(2, "b", ["P1", "blocked"]), i8(3, "c", ["P1", "ready-for-human"]), i8(4, "d", ["P2"]), i8(5, "no level", []),
+        i8(6, "owner waits Zzkidname", ["P2", "ready-for-human"]), i8(7, "closed", ["P1"], "CLOSED")] + [i8(10 + n, f"human {n}", ["P3", "ready-for-human"]) for n in range(6)]
+PRS8 = [p8(1, "SUCCESS"), p8(2, "FAILURE"), p8(3, "ERROR"), p8(4, "PENDING"), p8(5, None), p8(6, "SUCCESS", "MERGED")]
+b = CS.build(ISS8, PRS8, {"at": NOW8, "ok": True}, "3 lanes: week 40%")
+assert b["open"] == {"P0": 1, "P1": 2, "P2": 2, "P3": 6, "none": 1} and b["blocked"] == 1 and b["human"] == 8, b
+assert b["prs"] == {"green": 1, "red": 2, "wait": 2}, "merged PRs are not waiting; no checks / pending = wait: " + str(b["prs"])
+assert len(b["titles"]) == CS.MAX_TITLES and [t["n"] for t in b["titles"]][:2] == [3, 6] and all("Zzkidname" not in t["t"] for t in b["titles"]), b["titles"]
+assert b["deploy"] == {"at": NOW8, "ok": True} and b["lanes"] == "3 lanes: week 40%"
+assert CS.build([], [])["open"]["P0"] == 0 and CS.build([], [])["lanes"] is None and CS.build([], [])["deploy"] is None
+# the deploy time = when the result was first seen, not "now" again on the next tick
+st8 = {}; cm = [{"oid": "a" * 40, "ctx": {"deploy": {"state": "SUCCESS"}}}]
+assert CS.deploy_of(cm, st8, "o/r", NOW8) == {"at": NOW8, "ok": True} and CS.deploy_of(cm, st8, "o/r", NOW8 + 500)["at"] == NOW8
+assert CS.deploy_of([{"oid": "b" * 40, "ctx": {"deploy": {"state": "FAILURE"}}}] + cm, st8, "o/r", NOW8 + 900) == {"at": NOW8 + 900, "ok": False}
+assert CS.deploy_of([{"oid": "c" * 40, "ctx": {"deploy": {"state": "PENDING"}}}], {}, "o/r", NOW8) is None and CS.deploy_of(None, {}, "o/r", NOW8) is None
+
+# a project's json never passes MAX_BYTES (titles go first, then the lanes line); the API refuses more with 413
+big = CS.build([i8(n, "ת" * 120, ["ready-for-human"]) for n in range(1, 8)], [], None, "ל" * 300)
+CS.MAX_BYTES, keep = 700, CS.MAX_BYTES
+try:
+    body, n = CS.payload("p", "o/r", big)
+    assert n <= 700 and len(json.dumps(body["state"], ensure_ascii=False).encode("utf-8")) == n and len(body["state"]["titles"]) < len(big["titles"]), n
+    body, n = CS.payload("p", "o/r", dict(big, titles=[]))
+    assert n <= 700 and body["state"]["lanes"] is None, "the lanes line goes when nothing else is left to cut"
+finally: CS.MAX_BYTES = keep
+assert len(json.dumps(CS.payload("p", "o/r", big)[0]["state"], ensure_ascii=False).encode("utf-8")) <= 10240, "a full state fits the real limit"
+
+# the tick: one push per project, only when changed + a heartbeat; a failure is retried next tick; no names list = nothing sent
+REG8 = {"default": "infra", "project": {"game": {"repo": "o/r", "kind": "game"}, "infra": {"repo": "o/r", "kind": "infra"}, "app": {"repo": "o/foreign", "kind": "app"}}}
+CACHE8 = {"ts": NOW8, "open": [i8(1, "g1", ["core", "P1"]), i8(2, "i1", ["P2", "ready-for-human"]), i8(3, "i2", ["P0", "blocked"])],
+          "prs": [dict(p8(50, "SUCCESS"), closingIssuesReferences=[{"number": 1}]), dict(p8(51, "FAILURE"), closingIssuesReferences=[{"number": 2}])],
+          "deploys": {"o/r": [{"oid": "d" * 40, "ctx": {"deploy": {"state": "SUCCESS"}}}]}}
+FOREIGN = lambda n, rollup="SUCCESS": json.dumps({"data": {"repository": {"issues": {"nodes": [{"number": 7, "title": "f", "state": "OPEN", "labels": {"nodes": [{"name": "P1"}, {"name": "blocked"}]}}] * n},
+    "pullRequests": {"nodes": [{"number": 3, "state": "OPEN", "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": rollup}}}]}}]},
+    "defaultBranchRef": {"target": {"oid": "e" * 40, "status": {"contexts": [{"context": "deploy", "state": "FAILURE"}]}}}}}})
+class GHF:
+    def __init__(s): s.calls, s.rc, s.out = [], 0, FOREIGN(2)
+    def __call__(s, cmd, **k): s.calls.append(cmd); return s.rc, s.out
+sent8 = []; fail8 = [0]
+def http8(method, url, key, body=None):
+    if fail8[0]: return fail8[0], {}
+    sent8.append((method, url, key, body)); return 200, {"ok": True}
+CM.http = http8
+CS.STATE.unlink(missing_ok=True); gf = GHF()
+def tk(now, **k): return CS.tick(now=now, run=gf, c=CONF, cache=k.get("cache", dict(CACHE8, ts=now)), reg=REG8, gov="2 lanes: week 10%", own={"o/r"})
+assert tk(NOW8) is False
+assert sorted(x[3]["project"] for x in sent8) == ["app", "game", "infra"] and all(x[0] == "POST" and x[1] == "https://x.test/api/console/state" and x[2] == "pk" for x in sent8), sent8
+by = {x[3]["project"]: x[3] for x in sent8}
+assert by["game"]["repo"] == "o/r" and by["game"]["state"]["open"]["P1"] == 1 and by["game"]["state"]["prs"]["green"] == 1 and by["game"]["state"]["lanes"].startswith("2 lanes"), by["game"]
+assert by["infra"]["state"]["human"] == 1 and by["infra"]["state"]["blocked"] == 1 and by["infra"]["state"]["prs"]["red"] == 1 and by["infra"]["state"]["deploy"]["ok"] is True, by["infra"]
+assert by["app"]["repo"] == "o/foreign" and by["app"]["state"]["open"]["P1"] == 2 and by["app"]["state"]["blocked"] == 2 and by["app"]["state"]["lanes"] is None and by["app"]["state"]["deploy"]["ok"] is False, by["app"]
+assert len(gf.calls) == 1 and gf.calls[0][:3] == ["gh", "api", "graphql"] and "o/foreign" not in " ".join(gf.calls[0]) and "o=o" in gf.calls[0] and "r=foreign" in gf.calls[0], "ONE read for the foreign repo, none for ours"
+assert tk(NOW8 + 60) is False and len(sent8) == 3 and len(gf.calls) == 1, "nothing changed: no push, no read"
+assert tk(NOW8 + 600) is False and len(sent8) == 6 and len(gf.calls) == 2, "10 min: heartbeat for every project; ONE new read of the foreign repo"
+assert tk(NOW8 + 660) is False and len(sent8) == 6 and len(gf.calls) == 2, "the read budget is one per repo per 10 min"
+assert tk(NOW8 + 700, cache=dict(CACHE8, ts=NOW8 - 1000)) is False and len(sent8) == 6, "a stale cache pushes nothing"
+CACHE9 = dict(CACHE8, open=CACHE8["open"] + [i8(9, "new", ["P2"])])
+fail8[0] = 500; assert tk(NOW8 + 720, cache=dict(CACHE9, ts=NOW8 + 720)) is True and len(sent8) == 6, "a failed push is a failure"
+fail8[0] = 0; assert tk(NOW8 + 780, cache=dict(CACHE9, ts=NOW8 + 780)) is False and len(sent8) == 7 and sent8[-1][3]["project"] == "infra" and sent8[-1][3]["state"]["open"]["P2"] == 2, "retried next tick: only the changed project goes out"
+# a failed foreign read keeps the last data (never an empty-looking card) and tries again within a minute, not every tick
+gf.rc = 1; n0, g0 = len(sent8), len(gf.calls)
+assert tk(NOW8 + 1300, cache=dict(CACHE9, ts=NOW8 + 1300)) is False and len(gf.calls) == g0 + 1, "one failed read"
+assert [x for x in sent8[n0:] if x[3]["project"] == "app"][-1:][0][3]["state"]["open"]["P1"] == 2, "the old numbers stay"
+assert tk(NOW8 + 1310, cache=dict(CACHE9, ts=NOW8 + 1310)) is False and len(gf.calls) == g0 + 1, "a failing repo is not hammered every tick"
+assert "console state reads" in GC.console_reads(NOW8 + 1300) and "/h" in GC.dashboard_line(NOW8 + 1300), GC.console_reads(NOW8 + 1300)
+# no names list (#876): nothing is sent
+CS.STATE.unlink(missing_ok=True); sent8.clear(); real_names = os.environ.pop("PRIVATE_NAMES")
+try: assert tk(NOW8) is True and not sent8, "no names list: nothing leaves, the tick fails loudly"
+finally: os.environ["PRIVATE_NAMES"] = real_names
+assert CS.tick(now=NOW8, c=None) is False, "no console.json: nothing to do"
+assert CS.tick(now=NOW8, c=CONF, cache=CACHE8, reg={"bad": 1}) is True, "a broken registry never raises"
+CM.http = lambda *a, **k: (500, {})
+
+# the ONE push shared with #880: one table, one writer, one watchdog step
+root = Path(__file__).resolve().parents[2]
+writers = [f.name for f in sorted((root / "tools").rglob("*.py")) if not f.name.startswith("test_") and "/api/console/state" in f.read_text(encoding="utf-8")]
+assert writers == ["console_state.py"], "the state push has ONE writer (#880 reuses it): " + str(writers)
+creates = [f.name for f in sorted((root / "tools" / "console" / "migrations").glob("*.sql")) if "console_state" in f.read_text(encoding="utf-8")]
+assert creates == ["0008_console_state.sql"], "ONE migration creates console_state: " + str(creates)
+assert (root / "tools/runner/watchdog.py").read_text(encoding="utf-8").count('step("console_state_tick"') == 1, "ONE watchdog step pushes the state"
+src8 = Path(CS.__file__).read_text(encoding="utf-8")
+assert not any(w in "\n".join(l for l in src8.splitlines() if not l.lstrip().startswith("#")) for w in ("anthropic", "claude -p", "R.hc(", "hc send", "messages.create", "subprocess")), "no model on the push path"
+print("console state (#888) tests ok")
