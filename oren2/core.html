@@ -1216,7 +1216,7 @@ function mergeLoose(o){
   if(o.frh&&typeof o.frh==='object'){const h=save.frh=save.frh||{};for(const [m,x] of Object.entries(o.frh)){const c=h[m];if(!c||x.d>c.d)h[m]=x;else if(x.d===c.d){c.n=Math.max(c.n|0,x.n|0);if(x.y)c.y=1;}}}}
 /* #1613 THE merge rule of every top-level save field (the test fails on a field missing here): max = the larger number / union = both lists or maps /
    ft = newest own change wins (FT) / newer = newer stamp or day wins / local = stays on its device */
-const MERGE={v:'local',snd:'local',sndMig610:'local',music:'local',t:'newer',ft:'ft',
+const MERGE={v:'local',snd:'local',sndMig610:'local',music:'local',hold:'local',t:'newer',ft:'ft',
   s:'max',m:'union',seen:'union',story:'union',rq:'union',days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
   en2:'max',trio:'union',mix:'newer',mixIntro:'max',th:'union',alog:'union',now:'newer',time:'max',st:'max',set:'newer',setT:'newer',iss:'max',last:'ft',dom:'max',rw:'max',coach:'max',cnt:'max',tg:'max',pcA:'max',pcU:'max',pk:'max',pkx:'max',hb:'max',lrn:'union',kn:'union',help:'union',health:'union',
   gems:'ft',av:'ft',k:'ft',bw:'ft',tc:'ft',made:'ft',art:'ft',tunes:'ft',daily:'ft',typ:'ft',kpic:'ft',jar:'ft',mood:'ft',prof:'ft',arc:'ft',togL:'ft',ship:'ft',garden:'ft',bag:'ft',
@@ -1307,7 +1307,7 @@ try{const o=JSON.parse(localStorage.getItem(EV.k)||'null');if(o&&Array.isArray(o
 function evTrim(){const x=EV.buf.length-EV.max;if(x<=0)return;for(const e of EV.buf.splice(0,x)){if(e.k==='drp')EV.dm=Math.max(0,EV.dm-(e.n|0));else EV.drop++;}}
 function evSan(d){const o={};if(d&&typeof d==='object')for(const k in d){const v=d[k];if(typeof v==='number'&&isFinite(v))o[k]=Math.round(v*100)/100;else if(typeof v==='boolean')o[k]=v?1:0;else if(typeof v==='string'&&v)o[k]=v.slice(0,120);}return o;}
 function track(k,d,force){try{if(kidSave)return;if(EV.n>=EV.cap&&!force){EV.drop++;return;}EV.n++;
-  const e=Object.assign({s:EV.s,m:EV.m},evSan(d),{i:EV.n,t:Date.now(),k});if(!e.s)delete e.s;if(!e.m)delete e.m;if(k==='tap')EV.tap={s:e.s,tg:e.tg,t:e.t};EV.buf.push(e);evTrim();if(window.SHOTS)SHOTS.on(e);}catch(x){}}
+  const e=Object.assign({s:EV.s,m:EV.m},evSan(d),{i:EV.n,t:Date.now(),k});if(!e.s)delete e.s;if(!e.m)delete e.m;if(isAuto())e.bot=1;/* #1604 every event of an automated page says so, a lost session start cannot unmark it */if(k==='tap')EV.tap={s:e.s,tg:e.tg,t:e.t};EV.buf.push(e);evTrim();if(window.SHOTS)SHOTS.on(e);}catch(x){}}
 /* the state an error is attached to: screen, mission, question id, level, stars */
 function evSnap(){let st=0;try{st=EV.lv&&save.s[EV.lv]!=null?save.s[EV.lv]|0:((save.tl||{})[EV.m]||{}).s|0;}catch(e){}return {s:EV.s,m:EV.m,q:EV.q,lv:EV.lv||EV.m,st};}
 const evHash=s=>{let h=5381;s=String(s);for(let i=0;i<s.length;i++)h=(h*33+s.charCodeAt(i))>>>0;return h.toString(36);};
@@ -1824,7 +1824,7 @@ if('speechSynthesis' in window){pickVoice();speechSynthesis.onvoiceschanged=pick
    w = seconds before help when he tries first (10/25/45); slow = the same recording at 0.8; ans = read the answers one by one (#435);
    hi = light each word as it is read (#421); auto = say the screen's line by itself (set.autoRead, 0 = only on 🔊). */
 const RH_M=['read','try','alone'],RH_W=[10,25,45];
-function readHelp(){const st=save.set||{},r=st.rh&&typeof st.rh==='object'?st.rh:{};return {m:RH_M.includes(r.m)?r.m:'try',w:RH_W.includes(+r.w)?+r.w:25,slow:r.slow===1,ans:r.ans!==0,hi:r.hi!==0,auto:st.autoRead!==0};}
+function readHelp(){const st=save.set||{},r=st.rh&&typeof st.rh==='object'?st.rh:{};return {m:RH_M.includes(r.m)?r.m:'try',w:RH_W.includes(+r.w)?+r.w:25,slow:r.slow===1,ans:r.ans!==0,hi:r.hi!==0,hold:r.hold!==0,auto:st.autoRead!==0};}
 const AUTO={cur:'',gen:0,seen:-1,at:0,scr:0,wait:false};
 setInterval(()=>{if(sayNow!==AUTO.cur||AUTO.gen!==AUTO.seen){AUTO.cur=sayNow;AUTO.seen=AUTO.gen;AUTO.at=Date.now();if(AUTO.at-AUTO.scr<200)AUTO.at=AUTO.scr;
   /* #398: a line the new screen said itself right after the switch counts, it is not cut */

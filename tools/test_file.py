@@ -1,5 +1,5 @@
 """#981: tools/file.py reads/writes gh as UTF-8 whatever the console code page; an unreadable duplicate check files nothing."""
-import os, subprocess, sys, tempfile
+import json, os, subprocess, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(); os.environ["OREN_TEST"] = "1"
@@ -29,6 +29,9 @@ assert bad
 # 2. duplicates finds a Hebrew title
 mk = lambda rc, out: (lambda args, **kw: subprocess.CompletedProcess(args, rc, out, "boom"))
 assert [i["number"] for i in F.duplicates("x/y", HEB, run=mk(0, OUT))] == [7]
+# REST shape: pull requests are dropped, state is upper-cased, pages stop when one is short
+REST = json.dumps([{"number": 8, "title": HEB, "state": "closed"}, {"number": 9, "title": HEB, "state": "open", "pull_request": {}}])
+assert [(i["number"], i["state"]) for i in F.duplicates("x/y", HEB, run=mk(0, REST))] == [(8, "CLOSED")]
 
 # 3. unreadable check -> error, not "no duplicates"
 for rc, out in [(1, ""), (0, ""), (0, "not json"), (0, None)]:
@@ -44,12 +47,45 @@ err = io.StringIO()
 with contextlib.redirect_stderr(err):
     rc = F.main(["issue", "--title", HEB, "--body", HEB])
 assert rc not in (0, 2) and "duplicate check" in err.getvalue() and "not logged in" in err.getvalue(), (rc, err.getvalue())
-assert not any(c[:2] == ["issue", "create"] for c in calls), calls
+assert not any(c[:2] == ["api", "-X"] and c[2] == "POST" for c in calls), calls
 
 # 5. Hebrew --body reaches gh unchanged
 calls.clear()
 F.gh = lambda args, **kw: (calls.append(args), subprocess.CompletedProcess(args, 0, "[]", ""))[1]
 F.main(["issue", "--title", HEB, "--body", HEB])
-create = [c for c in calls if c[:2] == ["issue", "create"]][0]
-assert create[create.index("--body") + 1] == HEB
+create = [c for c in calls if c[:3] == ["api", "-X", "POST"]][0]
+assert f"body={HEB}" in create, create
+
+# 6 (#1448): a cloud session has only `gh api` (REST): duplicate check and create never call `gh issue` / `gh pr` porcelain
+def run_all(kind, extra=()):
+    calls = []
+    def g(args, **kw):
+        calls.append(list(args))
+        a = " ".join(args)
+        if "POST" in args and "/pulls" in a: out = json.dumps({"number": 55, "html_url": "https://x/pull/55"})
+        elif "POST" in args: out = json.dumps({"number": 56, "html_url": "https://x/issues/56"})
+        else: out = "[]"
+        return subprocess.CompletedProcess(args, 0, out, "")
+    F.gh = g
+    rc = F.main([kind, "--title", "T-1484 " + kind, "--body", "b", "--path", "tools/file.py", "--label", "P2", *extra])
+    assert rc == 0, (kind, rc, calls)
+    assert calls and all(c[0] == "api" for c in calls), calls                                     # only `gh api`
+    return calls
+for kind in ("issue", "question"):
+    calls = run_all(kind)
+    get, post = calls[0], calls[-1]
+    assert "-X" not in get and "state=all" in get[1] and "per_page=100" in get[1], get          # duplicate check: REST GET
+    assert post[:3] == ["api", "-X", "POST"] and post[3].endswith("/issues"), post
+    assert "labels[]=P2" in post and f"title=T-1484 {kind}" in post, post
+assert "labels[]=question" in run_all("question")[-1]
+calls = run_all("pr", ["--head", "lane/9"])
+assert not any("state=all" in " ".join(c) for c in calls), calls                                # a PR has no duplicate check (as before)
+pr = calls[0]
+assert pr[:3] == ["api", "-X", "POST"] and pr[3].endswith("/pulls") and "head=lane/9" in pr and "base=main" in pr, pr
+lab = calls[1]                                                                                  # PRs take labels through the issues API
+assert lab[:3] == ["api", "-X", "POST"] and lab[3].endswith("/issues/55/labels") and "labels[]=P2" in lab, lab
+# a duplicate title is refused, nothing created
+F.gh = lambda args, **kw: subprocess.CompletedProcess(args, 0, json.dumps([{"number": 3, "title": "dup", "state": "open"}]), "")
+with contextlib.redirect_stderr(io.StringIO()):
+    assert F.main(["issue", "--title", "dup", "--body", "b"]) == 2
 print("ok")

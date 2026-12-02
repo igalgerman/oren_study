@@ -218,7 +218,7 @@ function fakeD1() {
   ok('session end on page hide', K('se').length === 1 && K('se')[0].dur >= 0, '');
   ok('screen changes with time spent', K('scr').some(e => e.s === 'sPlay') && K('scr').every(e => typeof e.ms === 'number'), JSON.stringify(K('scr').slice(0, 3)));
   ok('answers carry the time to answer and the question id', K('ans').length === 3 && K('ans').every(e => e.ms >= 0 && e.q && e.m === q0.m), JSON.stringify(K('ans')));
-  ok('every tap: screen + target id, no text', K('tap').length >= 3 && K('tap').every(e => e.s && e.tg && Object.keys(e).every(k => ['i', 't', 'k', 's', 'tg', 'm', 'x', 'sid'].includes(k))), JSON.stringify(K('tap').slice(0, 2)));
+  ok('every tap: screen + target id, no text', K('tap').length >= 3 && K('tap').every(e => e.s && e.tg && Object.keys(e).every(k => ['i', 't', 'k', 's', 'tg', 'm', 'x', 'sid', 'bot'].includes(k))), JSON.stringify(K('tap').slice(0, 2)));
   ok('performance: page load time', K('perf').length === 1 && K('perf')[0].load > 0, JSON.stringify(K('perf')));
   ok('no personal data or kid text: no Hebrew in any event', !/[א-ת]/.test(JSON.stringify(raw)));
   // errors, console errors/warnings and rejections carry a small state snapshot
@@ -352,6 +352,15 @@ function fakeD1() {
       ok('#1602 an artifact copy logs its session start to the family site (absolute address, CORS allowed)', seen8.includes('POST /api/log') && o8.status === 204 && o8.headers.get('access-control-allow-origin') === '*', JSON.stringify(seen8.slice(0, 4)));
       await c8.close(); }
     await c3.close(); }
+  // #1604 every event of an automated page carries bot:1 (so a lost session start cannot unmark it); 
+  { const r = await p.evaluate(() => { const O = window.OREN; O.track('tap', { s: 'x', tg: '#bot' }); const B = O.evBuf(); return { n: B.length, all: B.every(e => e.bot === 1), ss: B.some(e => e.k === 'ss') }; });
+    ok('#1604 every buffered event of an automated page carries bot:1 (session start or not)', r.n >= 1 && r.all, JSON.stringify(r));
+  }
+  // #1604 the test setup stubs the production log address: a page on an artifact host that posts there lands on the stub (never the network), and the suite would fail at exit
+  { const c9 = await b.newContext(L.VIEWPORT); await c9.addInitScript(() => { window.__fast = true; window.TAL_noHome = true; window.__ssWait = 100; }); await c9.route('https://claude.ai/**', async r => { const x = await fetch(BASE + '/'); await r.fulfill({ status: 200, contentType: 'text/html', body: await x.text() }); });
+    const p9 = await c9.newPage(); L.prodLogClear(); await p9.goto('https://claude.ai/guard1604');
+    await p9.waitForFunction(() => window.OREN && window.OREN.evlog().ss === 1, null, { timeout: 20000 }).catch(() => {});
+    ok('#1604 a test page that posts to the production log is caught by the stub (nothing leaves the machine)', L.prodLogHits().some(h => h.startsWith('POST ')), JSON.stringify(L.prodLogHits())); L.prodLogClear(); await c9.close(); }
   // parent play (sandbox) is not logged
   { const st = await p.evaluate(() => { const O = window.OREN; const n = O.evlog().drop; O.parentPlay(true); O.track('tap', { s: 'x', tg: '#d' }); const r = O.evlog().drop === n + 0; O.parentPlay(false); return r; });
     ok('parent sandbox is not logged', st); }

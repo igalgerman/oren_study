@@ -62,7 +62,7 @@ with tempfile.TemporaryDirectory() as t:
                         busy=lambda *a: self.busy, frozen=self.frozen, locked=self.locked, refresh=self.refresh, tell=lambda to, x: self.told.append((to, x)),
                         log=self.logs.append, state_file=self.sf, mem=self.mem,
                         send=lambda addr, text: self.sent.append((addr, text)), alarm=lambda role, text: self.alarms.append((role, text)))
-        def refresh(self, role, force=False): self.refreshed.append(role); return self.rc, f"refresh {role}"
+        def refresh(self, role, force=False, **kw): self.refreshed.append(role); return self.rc, f"refresh {role}"
         def run(self, now): return H.tick(self.d(now))
     def due_env(**k):
         sess = setup(roles=k.get("roles", ("inspector",)))
@@ -294,6 +294,33 @@ with tempfile.TemporaryDirectory() as t:
     assert H.find_transcript("inspector", {}, hand2, "/w/inbox", NOW, known, UE.classify) is None
     os.utime(ip, (NOW - 3 * 86400, NOW - 3 * 86400))
     assert H.find_transcript("inbox", {}, hand2, "/w/inbox", NOW, known, UE.classify) is None, "older than a day: not this session"
+    # #1654: a control session that NEVER goes idle (status working all the time): over the limit 5+ min and the owner quiet -> ONE HANDOFF NOW, then the refresh
+    # a short wait later, without waiting for a turn end; the owner writing in the last minutes (#1353) holds everything back; a role that is only busy-by-screen is untouched
+    def never_idle(owner_min_ago, state="working", **k):
+        e = Env(setup(tokens=180_000, owner_min_ago=owner_min_ago, roles=("orchestrator",)), state=state, ms=5000, roles=("orchestrator",), **k)
+        e.alarms = []; e.sf = runs / f"h1654-{owner_min_ago}-{state}-{len(os.listdir(runs))}.json"
+        def fresh(role, force=False, mid_turn=False, sent_at=None): e.refreshed.append(role); e.kw = (mid_turn, sent_at); e.sess = setup(tokens=1000, owner_min_ago=owner_min_ago, roles=("orchestrator",)); return 0, "ok"      # a real refresh starts a small new session
+        e.refresh = fresh; return e
+    e = never_idle(25)
+    for i in range(0, 3000, 60): e.screen = f"redraw {i}"; e.run(NOW - 3000 + i)
+    assert len(e.sent) == 1 and e.sent[0][1].startswith("HANDOFF NOW") and "orchestrator" in e.sent[0][1], e.sent
+    assert e.refreshed == ["orchestrator"], "a never-idle session is handed off at the next quiet moment, no turn end needed"
+    assert e.kw[0] is True and isinstance(e.kw[1], (int, float)), "#1654 review: the real refresh gets mid_turn + the HANDOFF NOW time (it refuses 'working' otherwise)"
+    e = never_idle(1)                                    # the owner wrote 1 min ago (never longer ago in this run): not a quiet moment
+    for i in range(0, 3000, 60): e.screen = f"redraw {i}"; e.run(NOW - 3000 + i)
+    assert not e.sent and not e.refreshed, (e.sent, e.refreshed)
+    e = never_idle(25)
+    for i in range(0, 240, 60): e.screen = f"redraw {i}"; e.run(NOW - 3000 + i)       # only 4 min over the limit: not yet (handoff_never_idle_after_min)
+    assert not e.sent and not e.refreshed
+    e = never_idle(25, state="blocked")                  # an open dialog: never typed into, never refreshed
+    for i in range(0, 3000, 60): e.screen = f"redraw {i}"; e.run(NOW - 3000 + i)
+    assert not e.sent and not e.refreshed
+    e = never_idle(25); e.cfg["handoff_never_idle"] = False       # the switch restores the old behaviour
+    for i in range(0, 3000, 60): e.screen = f"redraw {i}"; e.run(NOW - 3000 + i)
+    assert not e.sent and not e.refreshed
+    assert H.refresh_due(tokens=400000, threshold=300000, status="working", status_ms=1000, idle_s=180, screen_still_s=1, owner_age_min=30, quiet_min=20, never_idle=True) == ""
+    assert H.refresh_due(tokens=400000, threshold=300000, status="working", status_ms=1000, idle_s=180, screen_still_s=1, owner_age_min=1, quiet_min=2, never_idle=True), "owner active still blocks"
+    print("ok #1654 never-idle handoff")
     # #1213: the inspector role doc says: no recurring cron unless the owner asks
     doc = (Path(__file__).resolve().parents[2] / "docs" / "roles" / "INSPECTOR_HANDOFF.template.md").read_text(encoding="utf-8")
     assert "creates no recurring cron" in doc and "unless the owner asks" in doc

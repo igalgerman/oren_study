@@ -57,9 +57,12 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split=""):
     if full < cfg["underuse"]:
         out.append(("UNDERUSE", f"Even at full speed the week ends at {full:.0f}% (< {cfg['underuse']:.0f}%): {cfg['underuse'] - full:.0f}% of the budget will be left over. "
                                 f"Fix: add ready issues (N_hi is {n_hi:.0f} now){sp}", False))
-    wp = gv.get("week_projected")                          # #1116: the governor's projection from the measured burn
-    if wp is not None: proj, used = wp, f"measured burn b {gv.get('burn_b') or 0:.2f} per lane + base {b0:.2f}%/h"
-    else: proj, used = W + (b * busy + b0) * H, f"prior burn b {b:.2f} per lane + base {b0:.2f}%/h (no fit yet)"
+    sl, sname = __import__("pace").slope_projection(hist, W, reset, now)      # #1654: ONE slope of at least 24 h (or week-to-date), never the 6 h fit
+    wp = gv.get("week_projected")                          # the governor's own number (the same slope since #1654; an older file may carry the 6 h fit)
+    if sl is not None: proj, used = sl, f"{sname}, base burn {b0:.2f}%/h"
+    elif wp is not None and gv.get("week_slope"): proj, used = wp, f"{gv['week_slope']}, base burn {b0:.2f}%/h"
+    elif wp is not None: proj, used = wp, f"measured burn b {gv.get('burn_b') or 0:.2f} per lane + base {b0:.2f}%/h"     # file of before #1654
+    else: proj, used = W + (b * busy + b0) * H, f"prior burn b {b:.2f} per lane + base {b0:.2f}%/h (no slope over 24 h yet)"
     if proj >= cfg["overuse"]:
         out.append(("OVERUSE", f"The week is projected to reach {proj:.0f}% before the reset (now {W:.0f}%, {busy} busy lanes, {used}). " +
                                ("Fix: lanes are already at the floor; lanes cannot be lowered further, so lower the base burn (owner chats, control sessions) or the model/effort of the work"

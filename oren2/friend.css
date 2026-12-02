@@ -80,3 +80,8 @@ body.fron #screens{padding-bottom:84px}
 .frcard .bigbtn{margin-top:10px}
 .frnext{background:#fff6d6;border-radius:12px;padding:6px 10px}
 @media (max-width:520px){.frcard{font-size:18px}.frcm svg{width:72px;height:72px}}
+/* #1559 the gentle stop: a tap while the voice reads shakes the continue button; it rests (a little dimmer) for 2 s */
+button.hold{opacity:.75}
+button.shake{animation:holdshake .5s}
+@keyframes holdshake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+@media (prefers-reduced-motion:reduce){button.shake{animation:none}}

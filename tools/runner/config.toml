@@ -88,6 +88,10 @@ handoff_hard_tokens = 250000    # #1262: at this size the refresh is forced at t
 handoff_overdue_force = true    # #1262: false = turns the forcing back (over 30 min / hard size then wait for the busy and quiet checks again)
 handoff_hard_min_gap_min = 20   # #1383: over the hard size handoff_every_h does not hold the refresh; only this short gap since the last refresh does (no loop)
 handoff_hard_alarm_min = 45     # #1383: over the hard size and still not refreshed after this long = ONE alarm naming the role and the reason (a busy role got one HANDOFF NOW first)
+handoff_never_idle = true       # #1654: a control session that never goes idle (status working) and is over handoff_context_tokens handoff_never_idle_after_min gets ONE HANDOFF NOW and is refreshed handoff_never_idle_wait_s later, at a quiet moment (owner silent handoff_request_quiet_min); false = off
+handoff_never_idle_roles = ["orchestrator"]   # #1654: the roles this applies to (the owner-facing roles are never refreshed mid-turn)
+handoff_never_idle_after_min = 5   # #1654: over the limit this long and still working = never idle (the 160k bound of the orchestrator: handoff_alarm_min 30 is too late)
+handoff_never_idle_wait_s = 120   # #1654: time the session gets to write its handoff after HANDOFF NOW
 handoff_owner_quiet_min = 20    # #924: the owner wrote nothing to the session for this long
 handoff_every_h = 4             # #924: at most one refresh per role per this many hours
 handoff_every_h_role = { orchestrator = 1.5 }   # #1513: per-role override of handoff_every_h (the orchestrator re-reads its own long context: refresh again after 1.5 h when over handoff_context_tokens)

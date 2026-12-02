@@ -378,6 +378,36 @@ with tempfile.TemporaryDirectory() as tmp:
     for stt in ("working", "blocked"):
         d, ev = fake("orchestrator", status=stt, tmp=tmp); d = bgscreen(d); d["force"] = True; assert rc.refresh("orchestrator", d)[0] == 4, stt
         assert not [e for e in ev if e[0] in ("send", "kill", "start")], ev
+    # #1654 review: a never-idle role (status 'working' for good) is refreshed by the REAL refresh with mid_turn: no second HANDOFF NOW,
+    # killed only once the handoff file is newer than the HANDOFF NOW (sent_at); 'blocked' or no flag still hold it back
+    def midturn(status="working", writes_at=None, **kw):
+        d, ev = fake("orchestrator", status=status, write=False, tmp=tmp); live = d["live_file"]; clk = [1000.0]
+        def sleep(n):
+            clk[0] += 30
+            if writes_at is not None and clk[0] >= writes_at: live.write_text("saved", encoding="utf-8"); os.utime(live, (clk[0], clk[0]))
+        d.update(now=lambda: clk[0], sleep=sleep, **kw); return d, ev
+    d, ev = midturn(writes_at=1090, mid_turn=True, sent_at=990.0); r, line = rc.refresh("orchestrator", d)
+    cmds = [e[0] for e in ev]
+    assert r == 0 and ("start", "orchestrator") in ev and "send" not in cmds, (line, ev)
+    assert d["live_file"].read_text(encoding="utf-8") == "saved" and cmds.index("keep") < cmds.index("kill") < cmds.index("start")
+    d, ev = midturn(writes_at=None, mid_turn=True, sent_at=990.0); os.utime(d["live_file"], (995, 995))     # file newer than sent_at already: killed at once
+    assert rc.refresh("orchestrator", d)[0] == 0 and ("kill", "t:9") in ev and not [e for e in ev if e[0] == "send"]
+    d, ev = midturn(writes_at=None, mid_turn=True, sent_at=990.0); os.utime(d["live_file"], (900, 900))     # older than the HANDOFF NOW, never saved: nothing killed
+    r, _ = rc.refresh("orchestrator", d); assert r == 3 and not [e for e in ev if e[0] in ("kill", "rm", "keep", "start", "send")], ev
+    for kw in ({}, {"force": True}, {"mid_turn": False, "sent_at": 990.0}):
+        d, ev = midturn(writes_at=1090, **kw); assert rc.refresh("orchestrator", d)[0] == 4, kw     # 'working' without the flag: busy, as before
+        assert not [e for e in ev if e[0] in ("send", "kill", "start")], ev
+    d, ev = midturn(status="blocked", writes_at=1090, mid_turn=True, sent_at=990.0); assert rc.refresh("orchestrator", d)[0] == 4, "blocked still holds it"
+    assert not [e for e in ev if e[0] in ("send", "kill", "start")], ev
+    # refresh_role passes mid_turn only for the roles in handoff_never_idle_roles
+    seen = {}; _real = rc.refresh; rc.refresh = lambda role, d: seen.update(role=role, mid=d.get("mid_turn"), sent=d.get("sent_at")) or (0, "")
+    import types as _t
+    _R = _t.SimpleNamespace(hc=lambda *a, **k: (0, ""), hc_json=lambda *a: {}, RUNS=Path(tmp), CFG={}, HERE=Path(tmp))
+    try:
+        rc.refresh_role(_R, "orchestrator", force=False, mid_turn=True, sent_at=990.0); assert seen == {"role": "orchestrator", "mid": True, "sent": 990.0}, seen
+        rc.refresh_role(_R, "inspector", mid_turn=True, sent_at=990.0); assert seen["mid"] is False and seen["sent"] is None, seen
+        rc.refresh_role(_R, "orchestrator"); assert seen["mid"] is False, seen
+    finally: rc.refresh = _real
 print("ok")
 
 # #944: the REAL start_control (used by recover and the watchdog restart) passes tools/mods/oren-model to inspector/inbox/executor

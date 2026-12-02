@@ -103,11 +103,11 @@ def preview_green(game, run):
     return ""
 
 def deploy_running(repo, run):
-    """#1372: a deploy.yml run is queued, waiting or in progress. -> '' or why."""
+    """#1372: a deploy.yml run (deploy, preview-main or the scheduled one) is queued, waiting or in progress. -> '' or why."""
     for state in ("in_progress", "queued", "waiting"):
         d = _api(run, f"repos/{repo}/actions/workflows/deploy.yml/runs?status={state}&per_page=1")
         if d is None: return f"deploy runs of {repo} could not be read"
-        if d.get("total_count"): return f"a deploy is running in {repo} ({state})"
+        if d.get("total_count"): return f"a deploy.yml run is active in {repo} ({state})"
     return ""
 
 def preconditions(infra, game, lag0, run):
@@ -138,7 +138,11 @@ def game_deploy(game, run, runs=None, sleep=time.sleep, clock=time.time):
             if job.get("conclusion") == "success": return True, f"the GAME deploy is live (run {rid}: build, deploy and live smoke check green)"
             return False, f"the GAME deploy failed (run {rid}: {job.get('conclusion')})"
         sleep(POLL_S)
-    return False, "the GAME deploy timed out (no result after %d min)" % (DEPLOY_WAIT_S // 60)
+    # #1576: a timed-out run is cancelled BEFORE the switch is turned back, or it could still deploy later
+    msg = "the GAME deploy timed out (no result after %d min)" % (DEPLOY_WAIT_S // 60)
+    if rid is None: return False, msg + "; its run was never seen, so none could be cancelled"
+    crc, _ = run(["gh", "api", "-X", "POST", f"repos/{game}/actions/runs/{rid}/cancel"])
+    return False, msg + (f"; run {rid} cancelled" if crc == 0 else f"; run {rid} could NOT be cancelled, it may still deploy")
 
 def settle(infra, game, why, run):
     """#1372: a failed GAME deploy -> the state before the switch: GAME off, INFRA on. Never leaves both or (when it can help it) none on.
@@ -147,8 +151,9 @@ def settle(infra, game, why, run):
         return 1, f"{why}; could not turn GAME off: the one switch on stays on in {game}"
     if set_switch(infra, "1", run) and read_switch(infra, run) is True:
         return 1, f"{why}; back to before the switch: deploy on in {infra} only"
-    set_switch(game, "1", run)
-    return 1, f"{why}; could not turn INFRA on: the one switch on stays on in {game}"
+    if set_switch(game, "1", run) and read_switch(game, run) is True:       # #1576: read back, like every other write
+        return 1, f"{why}; could not turn INFRA on: the one switch on stays on in {game}"
+    return 1, f"{why}; could not turn INFRA on and GAME could not be turned back on: no switch on, set {VAR}=1 in one repo by hand"
 
 def flip(infra, game, back=False, lag0=lambda: True, run=None, runs=None, now=None, sleep=time.sleep, clock=time.time):
     """-> (exit code, one line). frm is switched off first, then to is switched on; forward = preconditions first, the GAME deploy last."""

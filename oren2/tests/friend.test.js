@@ -553,6 +553,20 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('#663 the button closes it (skip), it is not shown again', st663.gone && st663.seen === 1 && st663.again === false);
   ok('#663 the strip shows the chapter icon', st663.ic === '🕰️', st663.ic);
   ok('#663 a tap on the strip: the chase card with a picture, what happened (closing line of the last scene) and what is next', st663.pic && st663.ct.includes(st663.want) && st663.ct.includes(st663.nxt) && st663.closed, st663.ct);
+  // --- #1571 the opening card is HEARD: the mission starts only after its button (a path step, as the home play button starts it) ---
+  const o1571 = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, F = window.FRIEND, w = ms => new Promise(r => setTimeout(r, ms)); window.__mixIntro = true; const out = {};
+    const said = []; const say0 = O.say; O.say = function (t) { said.push(String(t)); return say0.apply(this, arguments); };
+    const run = async (ids, back) => { delete O.save.mixIntro; O.save.mix = { c: 1, s: 1 }; const d = T.dailyEnsure(); d.t = ids; d.done = ids.map(() => 0); O.showMap(); await w(500); said.length = 0; const sn0 = String(O.sayNow || '') + String(O.leadTxt || '');
+      window.TAL_step(0); await w(300); const up = !!document.querySelector('.frintro'), scr = (document.querySelector('.screen.on, .scr.on') || {}).id, cur = window.__sq && window.__sq.cur && window.__sq.cur.t; const during = said.slice().concat(cur ? [String(cur)] : []); await w(1500); const during2 = said.slice();
+      const mixLine = during.some(x => /הַמְּבַלְבֵּל/.test(x)), other = during2.filter(x => !/הַמְּבַלְבֵּל|בּוֹנִים סְפִינָה|מְקָרֶבֶת/.test(x)); const sn = String(O.sayNow || '') + String(O.leadTxt || ''); if (sn !== sn0) other.push('sayNow:' + sn);
+      if (back) { history.back(); await w(600); const stuck = !!document.querySelector('.frintro'); said.length = 0; await w(1500); return { up, mixLine, other, stuck, later: said.length }; }
+      said.length = 0; const seen = new Set(); const poll = setInterval(() => { const c = window.__sq && window.__sq.cur; if (c && c.t) seen.add(String(c.t)); if (O.sayNow) seen.add(String(O.sayNow)); }, 20); document.querySelector('.frintro button').click(); await w(2500); clearInterval(poll); said.push(...seen); const gone = !document.querySelector('.frintro'); return { up, mixLine, other, gone, after: said.filter(x => !/זֶה הַמְּבַלְבֵּל|בּוֹנִים סְפִינָה|מְקָרֶבֶת/.test(x)).length }; };
+    const s0 = O.save.s, st0 = JSON.stringify(O.save.story); O.save.s = {}; out.math = await run(['math', 'read-first'], false); O.save.s = s0;   // a fresh save: a math level is open (else the step opens the journey)
+     out.non = await run(['read-first', 'math'], false); out.back = await run(['read-first', 'math'], true);
+    O.say = say0; window.__mixIntro = false; return out; });
+  ok('#1571 math first step: the opening line is spoken, nothing else while the card is up, the mission speaks after "יוֹצְאִים!"', o1571.math.up && o1571.math.mixLine && !o1571.math.other.length && o1571.math.gone && o1571.math.after > 0, JSON.stringify(o1571.math));
+  ok('#1571 non-math first step: same', o1571.non.up && o1571.non.mixLine && !o1571.non.other.length && o1571.non.gone && o1571.non.after > 0, JSON.stringify(o1571.non));
+  ok('#1571 back while the card is up: no stuck card and the mission never starts', o1571.back.up && !o1571.back.stuck && o1571.back.later === 0, JSON.stringify(o1571.back));
   // --- #1565 the opening once per family; each finished step moves the story one scene; the log and the parent line show it ---
   const s1565 = await p.evaluate(() => { const O = window.OREN, F = window.FRIEND, M = window.STORYMIX; window.__mixIntro = true;
     O.save.mix = { c: 1, s: 1 }; delete O.save.mixIntro; const a = F.mixIntro(); const b = F.mixIntro(), flag = O.save.mixIntro; document.querySelectorAll('.frintro').forEach(e => e.remove());

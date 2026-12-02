@@ -28,11 +28,13 @@ KEY_ENV = "ANTHROPIC_API_KEY"
 KEY_FILE_ENV = "OREN_API_KEY_FILE"                      # same name as #1352
 DEFAULTS = {"enabled": False, "autoreload_off_confirmed": False, "max_budget_usd": 3.0, "max_turns": 60, "retry_minutes": 60, "timeout_s": 3600, "key_expires": ""}
 # read-only: reads, searches, `gh ... view|diff`, git reads; nothing that writes or merges (the runner posts the comment itself)
-TOOLS = ["Read", "Glob", "Grep", "Skill", "Bash(gh pr view:*)", "Bash(gh pr diff:*)", "Bash(gh issue view:*)", "Bash(python3 tools/runner/view.py:*)",
+TOOLS = ["Read", "Glob", "Grep", "Skill", "Bash(gh pr view:*)", "Bash(gh pr diff:*)", "Bash(gh issue view:*)", "Bash(python3 tools/runner/view.py:*)", "Bash(python3 tools/runner/owner_q.py gate:*)",
+         "Bash(python tools/runner/view.py:*)", "Bash(python tools/runner/owner_q.py gate:*)", "Bash(py tools/runner/view.py:*)", "Bash(py tools/runner/owner_q.py gate:*)",
          "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)"]
 DENY = ["Bash(gh pr merge:*)", "Bash(gh pr comment:*)", "Bash(gh pr review:*)", "Bash(gh issue comment:*)", "Bash(gh api:*)", "Edit", "Write"]
 CREDIT_RE = re.compile(r"credit balance is too low|billing[_ ]error|insufficient[_ ]credit|out of credit|purchase credits", re.I)
 KEY_RE = re.compile(r"invalid[ _]x-api-key|invalid api[ _-]?key|authentication[_ ](error|failed)|api key[^.\n]{0,30}(expired|revoked|disabled)|(expired|revoked) api key|\b401\b", re.I)
+READ_RE = re.compile(r"^\s*READ:\s*diff=ok\s+issue=ok\s+gate=ok\s*$", re.M)      # #1577: the reviewer says it read the diff, the issue WITH comments and the owner gate
 VERDICT_RE = re.compile(r"^\s*VERDICT:\s*\S+.*$", re.M)
 
 def settings(cfg):
@@ -146,6 +148,7 @@ async def _collect(stream):
     if res is None or getattr(res, "is_error", False) or err: return {"status": "error", "text": "", "cost": cost, "turns": turns}
     text = final or (texts[-1] if texts else "")
     if not VERDICT_RE.search(text): return {"status": "incomplete", "text": "", "cost": cost, "turns": turns}   # budget / turn limit: no verdict
+    if not READ_RE.search(text): return {"status": "unread", "text": "", "cost": cost, "turns": turns}         # #1577: it could not read everything: no verdict
     return {"status": "ok", "text": text, "cost": cost, "turns": turns}
 
 def run_once(prompt, cwd, model, effort, key, s, query_fn=None, env=None):

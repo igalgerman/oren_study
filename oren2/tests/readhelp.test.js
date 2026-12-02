@@ -23,7 +23,7 @@ const fast = s => Math.ceil(s * 1000 / 15) + 250;   /* D(): __fast runs the cloc
       closed: !!more && !more.open, sum: more && more.querySelector('summary').textContent.trim(), rows: [...more.querySelectorAll('.popt')].map(r => r.dataset.k + ':' + r.querySelector('.pchip.on').textContent.trim()),
       voiceChip: [...document.querySelectorAll('#sPar .pchip')].filter(x => /הקראה אוטומטית/.test(x.textContent)).length }; });
   ok('panel: "עזרה בקריאה" with 3 choices, "קודם מנסה לבד" chosen', pn.t && pn.main.join('|') === 'מקריאים לו|קודם מנסה לבד|קורא לבד' && pn.on === 'קודם מנסה לבד', JSON.stringify(pn));
-  ok('panel: 5 more options folded under "עוד", each on today\'s value', pn.closed && pn.sum === 'עוד' && pn.rows.join('|') === 'w:25 שניות|slow:רגילה|auto:כן|ans:כן|hi:כן' && !pn.voiceChip, JSON.stringify(pn));
+  ok('panel: 6 more options folded under "עוד", each on today\'s value', pn.closed && pn.sum === 'עוד' && pn.rows.join('|') === 'w:25 שניות|slow:רגילה|auto:כן|ans:כן|hi:כן|hold:כן' && !pn.voiceChip, JSON.stringify(pn));
   const st0 = await p.evaluate(() => +window.OREN.save.setT || 0);
   await p.locator('#sPar .rhm .pchip', { hasText: 'קורא לבד' }).click(); await L.sleep(100);
   const st1 = await p.evaluate(() => ({ m: window.OREN.readHelp().m, t: +window.OREN.save.setT || 0, on: document.querySelector('#sPar .rhm .pchip.on').textContent }));

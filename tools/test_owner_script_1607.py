@@ -1,0 +1,46 @@
+"""#1607: the owner script delivers the CLAUDE.md change as a branch + PR from main (never touches the working copy), backs up outside the
+repo, and changes nothing when main already has it, the line is missing, or the branch exists. Local git only (a bare 'origin' in a temp dir).
+Run: python3 tools/test_owner_script_1607.py"""
+import importlib.util, subprocess, tempfile
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("owner1607", HERE / "owner_scripts" / "1607_owner_load.py")
+S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)
+
+def g(cwd, *a): return subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True, check=True).stdout
+
+def setup(claude):
+    t = Path(tempfile.mkdtemp(prefix="t1607-"))
+    g(t, "init", "-q", "--bare", "-b", "main", "origin.git")
+    g(t, "clone", "-q", str(t / "origin.git"), "work")
+    w = t / "work"
+    g(w, "config", "user.email", "t@example.invalid"); g(w, "config", "user.name", "t")
+    (w / "CLAUDE.md").write_text(claude, encoding="utf-8")
+    g(w, "add", "CLAUDE.md"); g(w, "commit", "-q", "-m", "init"); g(w, "push", "-q", "origin", "HEAD:main")
+    return t, w
+
+LINE = "- Only these reach the owner (KEEP): money, " + S.OLD + " Everything else ...\n"
+t, w = setup("# rules\n" + LINE)
+(w / "CLAUDE.md").write_text("# rules\n" + LINE + "local edit\n", encoding="utf-8")     # the owner's working copy is dirty: never touched
+prs = []
+assert S.main(w, open_pr=lambda root: prs.append(root) or 0, tmp=t / "tmp1") == 0 and len(prs) == 1
+assert (w / "CLAUDE.md").read_text(encoding="utf-8").endswith("local edit\n")            # working copy unchanged
+assert (t / "tmp1" / "CLAUDE.md.bak-1607").read_text(encoding="utf-8") == "# rules\n" + LINE   # backup outside the repo
+assert not list(w.glob("CLAUDE.md.bak*"))
+on_branch = g(t / "origin.git", "show", f"{S.BRANCH}:CLAUDE.md")
+assert "approver.py" in on_branch and S.OLD not in on_branch and on_branch.startswith("# rules\n")
+assert "approver.py" not in g(t / "origin.git", "show", "main:CLAUDE.md")                  # main changes only by the PR merge
+assert not (t / "tmp1" / "wt").exists()                                                      # temporary worktree removed
+# a second run: the branch exists -> nothing changed
+assert S.main(w, open_pr=lambda root: prs.append(root) or 0, tmp=t / "tmp2") == 1 and len(prs) == 1
+# merged on main -> 'already on main'
+g(t / "origin.git", "update-ref", "refs/heads/main", f"refs/heads/{S.BRANCH}")
+assert S.main(w, open_pr=lambda root: prs.append(root) or 0, tmp=t / "tmp3") == 0 and len(prs) == 1
+# the expected line is not there -> nothing changed, no branch
+t2, w2 = setup("# rules\nsomething else\n")
+assert S.main(w2, open_pr=lambda root: prs.append(root) or 0, tmp=t2 / "tmp") == 1 and len(prs) == 1
+assert S.BRANCH not in g(t2 / "origin.git", "branch")
+# opening the PR failed -> says what to undo (2)
+t3, w3 = setup("# rules\n" + LINE)
+assert S.main(w3, open_pr=lambda root: 1, tmp=t3 / "tmp") == 2
+print("ok #1607 owner script")
