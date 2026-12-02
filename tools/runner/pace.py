@@ -50,6 +50,22 @@ def projected(hist, week_pct, week_reset, now, span=DAY):
     burn = sum(max(0, b["week"] - a["week"]) for a, b in zip(rows, rows[1:]))      # a drop = reset, ignored
     return week_pct + burn / hours * max(0.0, (week_reset - now) / 3600)
 
+SLOPE_MIN_H = 22.0              # #1654: a projection needs a slope over about a day (a 6 h fit of whole-point samples made a false 131%)
+
+def slope_projection(hist, week_pct, week_reset, now, span=DAY, min_h=SLOPE_MIN_H):
+    """pure (#1654): the week % at the reset if the burn of the last `span` s (24 h) continues -> (percent, name of the slope) or (None, '').
+    The 24 h slope is used when the samples (since the last weekly reset) cover at least `min_h` hours; else (None, ''): the caller says there is no
+    slope yet. Never a fit over fewer hours."""
+    if week_pct is None or week_reset is None or week_reset <= now: return None, ""
+    left = (week_reset - now) / 3600
+    rows = sorted((h for h in hist or [] if isinstance(h.get("week"), (int, float)) and now - span <= h.get("at", 0) <= now), key=lambda h: h["at"])
+    for i in range(len(rows) - 1, 0, -1):                          # only the samples since the last weekly reset
+        if rows[i]["week"] < rows[i - 1]["week"]: rows = rows[i:]; break
+    if len(rows) >= 2:
+        hours = (rows[-1]["at"] - rows[0]["at"]) / 3600
+        if hours >= min_h: return float(week_pct) + (rows[-1]["week"] - rows[0]["week"]) / hours * left, f"{span // 3600} h slope"
+    return None, ""
+
 def level_of(diff, far, prev="behind"):
     """pure: 'behind' (diff <= 0) | 'ahead' | 'far'. Far ahead starts at diff >= far and ends below FAR_OUT * far (no flapping)."""
     if diff >= far or (prev == "far" and diff >= FAR_OUT * far): return "far"

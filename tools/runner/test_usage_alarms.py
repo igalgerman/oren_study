@@ -101,3 +101,20 @@ for _kw in (dict(g=gv(n_hi=1), busy=4, h=hist(0.5), rule="UNDERUSE"), dict(g=gv(
     _t0, _t1 = dict((r, t) for r, t, _ in _f0).get(_kw["rule"]), dict((r, t) for r, t, _ in _f1).get(_kw["rule"])
     assert _t0 and _t1 and _sp in _t1 and _sp not in _t0, (_kw["rule"], names(_f0), _t1)
 print("ok #1306 alarms carry the split")
+
+# #1654: the OVERUSE alarm projects from a slope over at least 24 h and names it; the 6 h fit (here 131%) is never the number
+def hist_pw(now=T0, w_now=50.0):   # samples every 20 min for 26 h: 0.96 %/h up to 6 h ago, 1.6 %/h in the last 6 h (24 h slope 1.12 %/h -> 106%, 6 h slope -> 130%)
+    out = []
+    for i in range(26 * 3, -1, -1):
+        h = i / 3
+        out.append({"at": now - i * 1200, "week": w_now - (1.6 * h if h <= 6 else 9.6 + 0.96 * (h - 6)), "busy": 0})
+    return out
+_g = gv(week_projected=131.0, burn_b=0.0, b0=0.93, lanes=1, n_lo=1)       # the governor file still carries a 6 h number: the alarm must not use it
+f, _ = ev(_g, busy=0, h=hist_pw()); t = dict((r, x) for r, x, _ in f)["OVERUSE"]
+assert "106%" in t and "24 h slope" in t and "131%" not in t, t
+# no slope yet (a young week, short samples): no 6 h number is invented; the prior is used and says so
+f, _ = ev(gv(week_reset=T0 + 160 * H, week_projected=None), busy=10, h=hist(0.5)); assert "prior burn" in dict((r, t) for r, t, _ in f)["OVERUSE"]
+import pace as _P
+assert _P.slope_projection(hist(0.5), 50.0, T0 + 160 * H, T0) == (None, "")
+assert _P.slope_projection([{"at": T0 - 10 * H, "week": 40.0}, {"at": T0, "week": 50.0}], 50.0, reset, T0) == (None, "")      # 10 h of samples: no slope
+print("ok #1654 slope")

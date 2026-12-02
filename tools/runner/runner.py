@@ -863,7 +863,7 @@ def burn_fit(hist, now, g=None):
     for a, c in zip(s, s[1:]):
         dt = (c["at"] - a["at"]) / 3600; dw = _wk(c) - _wk(a)
         if dt <= 0 or dt > 1 or dw < 0: continue                # a gap, or the weekly reset
-        wl = a.get("wlanes", 0)                                  # the lanes busy after sample a drive the burn until c
+        wl = a.get("wlanes", 0) + (a.get("stages") or 0)         # the lanes busy after sample a drive the burn until c; #1654: a running review/test/resolve run is busy too (base burn = chats and control only)
         d5 = (c["pct"] - a["pct"]) if a.get("pct") is not None and c.get("pct") is not None and a.get("reset") == c.get("reset") else None
         rows.append((dt, wl * dt, dw, d5))
     sxx, sxz, szz = sum(r[1] ** 2 for r in rows), sum(r[1] * r[0] for r in rows), sum(r[0] ** 2 for r in rows)
@@ -1039,7 +1039,12 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
           "reserve": parts["reserve"], "c": parts["c"], "ready": ready, "b": g["b"], "b0": g["b0"], "k": g["k"], "fit": g["fit"] if "fit" in g else False, "target": g["cap_5h"], "week_pct": wk, "week_reset": wreset, "why": why, "now": now,
           "burn_b": g.get("b_meas"),
           "projected": None if pct is None else pct + g["k"] * g["b"] * max(lanes, busy) * h5,
-          "week_projected": (wk + (g["b_meas"] * max(lanes, busy) + g["b0"]) * H) if g.get("fit") and g.get("b_meas") is not None else None}
+          "week_projected": None, "week_slope": None}
+    try:
+        import pace as _pace
+        gv["week_projected"], gv["week_slope"] = _pace.slope_projection(hist, wk, wreset, now)      # #1654: a slope over 24 h, never the 6 h fit; None = no slope yet
+        gv["week_slope"] = gv["week_slope"] or None
+    except Exception: pass
     return week_gate(gv, g, stalled_5h(usage, hist) if mode == "5h+week" else False)
 
 def parse_for(txt):
@@ -1127,7 +1132,7 @@ def governor_text(gv):
     if gv.get("need") is None: return f"governor: {n} lanes ({gv['why']})" + (" · STOP" if gv["stop"] else "")
     s = f"governor: {n} lanes: {gv['why']}"
     if gv.get("b") is not None: s += f" · b̂ {gv['b']:.2f}%/h" + ("" if gv.get("fit") else " (prior)")
-    if gv.get("week_projected") is not None: s += f" · week -> {gv['week_projected']:.0f}% (b0 {gv['b0']:.2f}%/h)"
+    if gv.get("week_projected") is not None: s += f" · week -> {gv['week_projected']:.0f}% ({gv.get('week_slope') or 'slope'}, b0 {gv['b0']:.2f}%/h)"
     if gv.get("pct") is not None: s += f" · 5h {gv['pct']:.0f}% (cap {gv.get('target', GOV['cap_5h']):.0f}%)"
     if gv.get("override"): s += " · mode " + override_text(gv["override"])
     if gv.get("p") is not None: s += f" · p {gv['p']:.2f} budget: " + ("behind, shift +1" if gv.get("shift") else "tight, fewer lanes")
@@ -1276,7 +1281,7 @@ def credit_step(gv, plan_busy, now):
         return {**gv, "credit": info, "credit_line": text}
     except Exception: return gv
 
-def governor_pass(remote_busy, now=None, ready=None, models=None):
+def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0):
     """Read .runs/usage.json, keep a sample in .runs/usage_hist.jsonl, write .runs/governor.json. Returns the governor dict; never raises."""
     now = now or time.time()
     try: usage = json.loads((RUNS / "usage.json").read_text(encoding="utf-8"))
@@ -1317,7 +1322,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None):
         wsp = gv.get("week_pct")
         if sp is not None or wsp is not None:        # #709: 8 days of samples, all buckets + busy lanes per model (#245: the 5h windows read the last 16 h)
             hist = [h for h in hist if now - h.get("at", 0) < HIST_KEEP_S] + [{"at": now, "pct": None if sp is None else float(sp), "reset": (usage or {}).get("five_h_reset"),
-                    "week": wsp, "buckets": (usage or {}).get("buckets"), "busy": remote_busy, "lanes": gv["lanes"],
+                    "week": wsp, "buckets": (usage or {}).get("buckets"), "busy": remote_busy, "stages": stages, "lanes": gv["lanes"],
                     "models": models or {}, "wlanes": weighted_lanes(models) if models and not GOV["fix_inputs"] else remote_busy}]     # #1220: n_week divides by b with PLAIN busy lanes: the fit's lane column is plain too (old: weighted)
             (RUNS / "usage_hist.jsonl").write_text("".join(json.dumps(h) + "\n" for h in hist), encoding="utf-8")
             wins = gov_windows([h for h in hist if now - h.get("at", 0) < 16 * 3600], events, now)
@@ -3295,6 +3300,12 @@ def busy_models(issues):
         if "in-progress" in i["labels"] and (where_of(n) == "remote" or GOV["fix_inputs"]) and not off_lane(n): out[model_name(i["labels"])] = out.get(model_name(i["labels"]), 0) + 1
     return out
 
+def stage_runs(issues):
+    """#1654: in-progress issues past their review PASS (tester, resolve, CI, merge wait): no worker lane (#1219), but their cloud runs burn usage.
+    The burn fit counts them as busy so the base burn means owner chats and control sessions only."""
+    try: return sum("in-progress" in i["labels"] and remote.waiting_core(i["number"], RUNS, "post_pass") for i in issues) if FREE_AT_PASS else 0
+    except Exception: return 0
+
 def remote_busy(busy):
     """#277: in-progress issues that really use a cloud lane (a run still waiting for a core slot does not).
     #1220: local lanes count too (they burn usage as well; the governor's busy is every lane really running)."""
@@ -3937,7 +3948,7 @@ def run_pass():
     if GOV["fix_inputs"] and not DRY:
         try: (RUNS / "ai_ready.json").write_text(json.dumps(ai_ready_list(issues)), encoding="utf-8")
         except Exception: pass
-    gv = governor_pass(remote_busy(busy), ready=ready_count(issues), models=busy_models(issues))         # #239: remote lane count from the 5h usage (#277: a run waiting for a core slot holds no cloud lane)
+    gv = governor_pass(remote_busy(busy), ready=ready_count(issues), models=busy_models(issues), stages=stage_runs(issues))         # #239: remote lane count from the 5h usage (#277: a run waiting for a core slot holds no cloud lane)
     for r in (gv.get("ai") or {}).get("raise", []):          # #707: raises only add model:/effort: labels above the inbox ones
         for i in issues:
             if i["number"] == r["issue"]: i["labels"] += [f"model:{r['model']}"] * bool(r.get("model")) + [f"effort:{r['effort']}"] * bool(r.get("effort"))
