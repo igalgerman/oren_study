@@ -35,15 +35,15 @@ jobs:
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "no token: no preview"; exit 0; fi
           bash cf/tools/deploy.sh 2>&1 | tee "$RUNNER_TEMP/deploy.log"
-      # #1682: a save and a log write made on the preview must not show up on the live site (LOG_READ_KEY reads the live log; without that secret the log leg says "skipped")
+      # #1682: a save and a log write made on the preview must not show up on the live site. It checks the deployment's own URL from deploy.log
+      # (the pr-<n> alias can lag) and counts the log row in the production + preview D1 with the Cloudflare token (no other secret).
       - name: Isolation check (the preview does not write live data)
         if: hashFiles('oren2/cf/tools/deploy.sh') != ''
         env:
-          HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
-          LOG_READ_KEY: ${{ secrets.LOG_READ_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          if [ "$HAS_TOKEN" != true ]; then echo "no token: no preview, no check"; exit 0; fi
-          python3 oren2/ci/deploy_ci.py isolation "https://pr-${{ github.event.pull_request.number }}.oren-game.pages.dev" https://oren-game.pages.dev
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "no token: no preview, no check"; exit 0; fi
+          python3 oren2/ci/deploy_ci.py isolation "$RUNNER_TEMP/deploy.log" https://oren-game.pages.dev
       - name: Summary
         if: hashFiles('oren2/cf/tools/deploy.sh') != ''
         run: |

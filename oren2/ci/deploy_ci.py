@@ -15,8 +15,9 @@
                                                       (found by exact title or created, never production's); one line (no id), exit 1 on a failure
   python3 oren2/ci/deploy_ci.py previewguard          #1682: deploy.sh's last check before a pr-<n> deployment: the Pages project's PREVIEW config has its own
                                                       database + KV, never the production ones (empty / unreadable = refused); exit 1 = stop
-  python3 oren2/ci/deploy_ci.py isolation <preview> <live>  #1682: after a preview deploy: a save (then deleted) and a log write made on the preview must not
-                                                      appear on the live site (env LOG_READ_KEY reads the live log; without it the log leg says skipped); exit 1 = leak
+  python3 oren2/ci/deploy_ci.py isolation <deploy.log|preview url> <live>  #1682: after a preview deploy (the deployment URL from deploy.log, writes retried
+                                                      ~90 s): a save (then deleted) must not be on the live site, a log write must be in the preview D1 and not in
+                                                      the production D1 (counted with env CLOUDFLARE_API_TOKEN); exit 1 = leak or no proof
   python3 oren2/ci/deploy_ci.py plan                  which sha to deploy (env EVENT, RUN_SHA, MAIN_SHA, GREEN_SHA) -> output sha ("" = skip)"""
 import json, os, secrets, subprocess, sys, time, urllib.error, urllib.request
 
@@ -233,17 +234,36 @@ def previewguard(env):
     except Exception as e: return False, "Cloudflare API unreadable (%s): no deploy" % type(e).__name__
     return preview_bound(cfgs)
 
-def isolation(preview, live, key="", tries=3, wait=2):
-    """#1682: the check after a preview deploy -> (ok, lines). A save (random id, marked smoke) and a one-event log batch (random session, auto:1) are
-    written on the PREVIEW address; neither may be readable on the LIVE address. The save leg also proves the preview took the write (else it proves
-    nothing = fail) and removes it again. The log leg reads the live log with `key` (LOG_READ_KEY); no key = it says skipped. No play data is used."""
+def _retry(fn, budget, step):
+    """#1682: fn() -> truthy result or None; tried again every `step` s until it gives one or `budget` s passed (a new deployment can answer 404 at first)."""
+    t0 = time.monotonic()
+    while True:
+        r = fn()
+        if r or time.monotonic() - t0 + step > budget: return r
+        time.sleep(step)
+
+def _d1_count(env, tok, db, sid):
+    """#1682: the number of play-log rows of this (random, test-only) session in database `db` (the Cloudflare D1 API, the job's token)."""
+    r = _cf("/d1/database/%s/query" % db, tok, "POST", {"sql": "SELECT count(*) AS n FROM evlog WHERE sid=?", "params": [sid]}, env)
+    return int(((r.get("result") or [{}])[0].get("results") or [{}])[0].get("n", 0))
+
+def isolation(preview, live, env=None, budget=90, step=5):
+    """#1682: the check after a preview deploy -> (ok, lines). `preview` is the deployment's own URL (deploy.log's 'ok <url>', not the pr-<n> alias,
+    which can still point at the old deployment for a while). A save (random id, marked smoke) and a one-event log batch (a random session, an automated
+    session start k:'ss' auto:1, #1455) are written on the PREVIEW; the writes are retried for up to `budget` s. The save must not be readable on the
+    LIVE address (and is removed again). The log row is counted by session id in the production database and in the preview config's database through the
+    Cloudflare D1 API (env CLOUDFLARE_API_TOKEN, no new secret): live 0, preview 1+ (else the check proves nothing). Only ok/FAIL lines, never an id."""
+    env = os.environ if env is None else env
     preview, live = preview.rstrip("/"), live.rstrip("/"); lines, ok = [], True
     sid, fam, mark = "iso" + secrets.token_hex(6), secrets.token_hex(16), str(time.time())
     u = "/api/save/" + secrets.token_hex(16)
+    def took_save():
+        try:
+            if _req("PUT", preview + u, json.dumps({"v": 4, "smoke": mark}))[0] != 200: return None
+            s, t = _req("GET", preview + u); return s == 200 and json.loads(t).get("smoke") == mark or None
+        except Exception: return None
     try:
-        put = _req("PUT", preview + u, json.dumps({"v": 4, "smoke": mark}))[0]
-        back = _req("GET", preview + u)
-        if put != 200 or back[0] != 200 or json.loads(back[1]).get("smoke") != mark: ok = False; lines.append("FAIL save: the preview did not take its own test save")
+        if not _retry(took_save, budget, step): ok = False; lines.append("FAIL save: the preview did not take its own test save (tried %d s)" % budget)
         else:
             s = _req("GET", live + u)[0]
             if s == 200: ok = False; lines.append("FAIL save: a save written on the preview is readable on the live site")
@@ -253,17 +273,22 @@ def isolation(preview, live, key="", tries=3, wait=2):
     finally:
         try: _req("DELETE", preview + u)
         except Exception: pass
+    batch = json.dumps({"fam": fam, "sid": sid, "tz": 0, "ev": [{"i": 1, "t": 0, "k": "ss", "auto": 1}]})
+    def took_log():
+        try: return _req("POST", preview + "/api/log", batch)[0] == 200 or None
+        except Exception: return None
+    tok = env.get("CLOUDFLARE_API_TOKEN", "")
     try:
-        w = _req("POST", preview + "/api/log", json.dumps({"fam": fam, "sid": sid, "tz": 0, "ev": [{"i": 1, "t": 0, "k": "start", "auto": 1}]}))[0]
-        if w != 200: ok = False; lines.append("FAIL log: the preview did not take its own test log batch (%s)" % w)
-        elif not key: lines.append("skipped log: no read key (LOG_READ_KEY), the live log was not read")
+        if not _retry(took_log, budget, step): ok = False; lines.append("FAIL log: the preview did not take its own test log batch (tried %d s)" % budget)
+        elif not tok: lines.append("skipped log: no Cloudflare token, the databases were not read")
         else:
-            for i in range(tries):                                  # the live read is retried: a newly written row may take a moment
-                s, t = _req("GET", live + "/api/log/raw?n=5&sid=" + sid, headers={"x-admin-key": key})   # the key goes in a header, never a URL
-                if s != 200: ok = False; lines.append("FAIL log: the live log could not be read (%s)" % s); break
-                if sid in t: ok = False; lines.append("FAIL log: a log batch written on the preview is in the live log"); break
-                if i < tries - 1: time.sleep(wait)
-            else: lines.append("ok log: not in the live log")
+            cfgs = (_cf("/pages/projects/" + env.get("PROD_PROJECT", "oren-game"), tok, env=env).get("result") or {}).get("deployment_configs") or {}
+            db = lambda c: (((cfgs.get(c) or {}).get("d1_databases") or {}).get("DB") or {}).get("id", "")
+            pdb, vdb = db("production"), db("preview")
+            if not pdb or not vdb: ok = False; lines.append("FAIL log: the production or preview database id could not be read")
+            elif _d1_count(env, tok, pdb, sid): ok = False; lines.append("FAIL log: a log batch written on the preview is in the live log")
+            elif not _d1_count(env, tok, vdb, sid): ok = False; lines.append("FAIL log: the preview's test log batch is not in the preview database either (the check proves nothing)")
+            else: lines.append("ok log: in the preview database, not in the live log")
     except Exception as e: ok = False; lines.append("FAIL log: check could not run (%s)" % type(e).__name__)
     return ok, lines
 
@@ -383,7 +408,10 @@ def main(argv, attempted=attempted_cache):
     if argv == ["previewguard"]:
         ok, line = previewguard(os.environ); print(line, file=sys.stderr if ok else sys.stdout); return 0 if ok else 1
     if len(argv) == 3 and argv[0] == "isolation":
-        ok, lines = isolation(argv[1], argv[2], os.environ.get("LOG_READ_KEY", ""), tries=int(os.environ.get("ISOLATION_TRIES", "3")), wait=int(os.environ.get("ISOLATION_WAIT", "2")))
+        pv = argv[1]
+        if os.path.isfile(pv): r = parse(open(pv, encoding="utf-8", errors="replace").read()); pv = r["url"] if r["ok"] else ""   # deploy.log -> the deployment's own URL
+        if pv: ok, lines = isolation(pv, argv[2], budget=int(os.environ.get("ISOLATION_BUDGET", "90")), step=int(os.environ.get("ISOLATION_STEP", "5")))
+        else: ok, lines = False, ["FAIL: no deployment URL in the deploy log (the deploy did not end with 'ok <url>')"]
         text = "\n## Preview isolation (#1682)\n\n" + "".join("- %s\n" % l for l in lines); _append("GITHUB_STEP_SUMMARY", text); print(text); return 0 if ok else 1
     if argv == ["dbguard"]:
         a, i, line = dbguard(os.environ); print(line, file=sys.stderr)
