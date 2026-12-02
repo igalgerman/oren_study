@@ -566,7 +566,7 @@ def _beat(path):
     except (OSError, ValueError): return None
 
 def _git(args):
-    r = subprocess.run(["git", *args], capture_output=True, text=True, timeout=30, cwd=str(HERE))
+    r = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, cwd=str(HERE))
     return r.stdout if r.returncode == 0 else ""
 
 def _commits(out):

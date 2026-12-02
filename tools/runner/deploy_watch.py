@@ -9,6 +9,7 @@ INFRA, through R.gh (App token, the #783 scrub):
 Each (repo, sha, context, state) is handled once (.runs/deploy_watch.json); the very first run only records what is there (no old issues)."""
 import json, os
 from pathlib import Path
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
@@ -35,7 +36,7 @@ def live_commit(commits):
 def files_changed(repo, sha):
     """The file names a commit changed (REST), or None when unreadable (then no undo)."""
     import subprocess
-    p = subprocess.run(["gh", "api", f"repos/{repo}/commits/{sha}", "--jq", "[.files[].filename]"], capture_output=True, text=True)
+    p = utf8run.run(["gh", "api", f"repos/{repo}/commits/{sha}", "--jq", "[.files[].filename]"], capture_output=True)
     try: return json.loads(p.stdout) if p.returncode == 0 else None
     except ValueError: return None
 

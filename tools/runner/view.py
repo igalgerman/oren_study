@@ -5,6 +5,7 @@ import json, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import trust
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 def render(d, kind="issue"):
     """Pure: gh JSON (number,title,body,author,comments[,url]) -> text with trusted parts only."""
@@ -18,7 +19,7 @@ def render(d, kind="issue"):
     return "\n".join(out)
 
 def _plain_sh(cmd):
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = utf8run.run(cmd, capture_output=True)
     return r.returncode, (r.stdout if r.returncode == 0 else r.stderr or r.stdout)
 
 def main(argv, run=None):
