@@ -367,6 +367,25 @@ class Credit(unittest.TestCase):
         g = c["grants"]; self.assertEqual([x["left"] for x in g], [16.0, 20.0]); self.assertEqual([x["days_left"] for x in g], [6, 37])
         self.assertRegex(g[0]["expires"], r"^\d{4}-\d\d-\d\d \d\d:\d\d$")
         self.assertEqual(c["next_in_days"], 6)
+    def test_1772_credit_x_of_y_today_last_review(self):
+        t0 = B._midnight(NOW)
+        self.put({"grants": [{"usd": 20, "expires": self.day(5), "from": self.day(-25)}, {"usd": 20, "expires": self.day(36), "from": self.day(6)}]})
+        self.ledger([{"ts": t0 - 100, "status": "ok", "cost_usd": 9.0}, {"ts": NOW - 7200, "status": "ok", "cost_usd": 1.5}, {"ts": NOW - 3600, "status": "unread", "cost_usd": 0.5},
+                     {"ts": NOW - 60, "status": "credit", "cost_usd": 0.25, "compare": True}])
+        c = self.credit()
+        self.assertEqual((c["cap"], c["spent_of_cap"]), (40.0, 11.25))
+        self.assertEqual(c["today_usd"], 2.25)
+        self.assertEqual((c["today_ok"], c["today_unread"]), (1, 1))
+        self.assertEqual(c["last"]["status"], "unread"); self.assertRegex(c["last"]["at_local"], r"^\d\d:\d\d$")
+        self.assertEqual(c["balance"], 28.75)
+    def test_1772_credit_no_grant_file_cap_and_balance_unknown(self):
+        self.ledger([{"ts": NOW - 60, "status": "ok", "cost_usd": 1.0}])
+        c = self.credit()
+        self.assertIsNone(c["cap"]); self.assertIsNone(c["balance"]); self.assertEqual(c["today_usd"], 1.0)
+        self.ledger([]); self.assertIsNone(self.credit()["last"])
+    def test_1772_frozen_flag(self):
+        d = mk({}); self.assertFalse(B.build(d, NOW)["frozen"])
+        (Path(d) / "frozen").write_text("1"); self.assertTrue(B.build(d, NOW)["frozen"])
     def test_israel_offset_for_a_date(self):
         self.put({"grants": [{"usd": 5, "expires": "2027-01-15"}]})
         self.assertEqual(B._credit(self.runs, B._day_epoch("2027-01-10"), {})["grants"][0]["expires"], "2027-01-15 23:59")   # winter = UTC+2; end of that Israel day

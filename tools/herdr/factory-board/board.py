@@ -367,7 +367,17 @@ def _credit(runs, now, cfg=None):
     """#1464: the API credit block of board.json. grants None = no readable local file (unknown, said in words)."""
     cfg = _config_table() if cfg is None else cfg
     reviews, pts = _credit_spend(runs)
-    out = {"lane": "", "why": "", "reviews": reviews, "spent": round(sum(u for _, u in pts), 2), "grants": None, "next_grant": None, "next_in_days": None, "warn": None}
+    out = {"lane": "", "why": "", "reviews": reviews, "spent": round(sum(u for _, u in pts), 2), "grants": None, "next_grant": None, "next_in_days": None, "warn": None,
+           "cap": None, "spent_of_cap": None, "balance": None}
+    # #1772: today's spend and reviews (ok / unread), the last review; no grant file = cap and balance stay None (unknown, said in words)
+    t0 = _midnight(now)
+    out["today_usd"] = round(sum(u for t, u in pts if t0 <= t <= now), 2)
+    led = [e for e in _jsonl(Path(runs) / "credit_review_ledger.jsonl") if isinstance(e.get("ts"), (int, float)) and not e.get("compare")]
+    today = [e for e in led if t0 <= e["ts"] <= now]
+    out["today_ok"] = sum(1 for e in today if e.get("status") == "ok")
+    out["today_unread"] = sum(1 for e in today if e.get("status") != "ok")
+    last = max(led, key=lambda e: e["ts"], default=None)
+    out["last"] = None if last is None else {"status": str(last.get("status") or ""), "at_local": _hhmm(last["ts"]), "today": last["ts"] >= t0}
     try: f = json.loads(_credit_path().read_text(encoding="utf-8")); f = f if isinstance(f, dict) else None
     except Exception: f = None
     if f is not None:
@@ -392,6 +402,8 @@ def _credit(runs, now, cfg=None):
             else: left = g["usd"] - own[id(g)]
             grants.append({"usd": round(g["usd"], 2), "left": round(max(0.0, left), 2), "expires": il.fmt(g["exp"]), "days_left": max(0, int((g["exp"] - now + 86399) // 86400))})
         out["grants"] = grants
+        out["cap"] = round(sum(g["usd"] for g in grants), 2); out["balance"] = round(sum(g["left"] for g in grants), 2)
+        out["spent_of_cap"] = round(out["cap"] - out["balance"], 2)
         if nx is not None: out["next_grant"] = il.fmt(nx)[:10]; out["next_in_days"] = max(0, int((nx - now + 86399) // 86400))
         cur = next((g for g in grants if g["left"] > 0), None)
         rate = sum(u for t, u in pts if now - 7 * 86400 <= t <= now) / 7.0
@@ -470,6 +482,7 @@ def build(runs, now=None, alive=None):
             "projects": proj_rows,
             "today": _today(runs, merged_ts, now),
             "credit": _credit(runs, now),
+            "frozen": (Path(runs) / "frozen").exists(),   # #1772: freeze flag (freeze.py)
             "topics": _topics(runs, now, proj_rows, moving, base)}
 
 def _history(out, b):
