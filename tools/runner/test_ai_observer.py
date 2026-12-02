@@ -292,7 +292,9 @@ A.report(True, "OBSERVER: #1 dirty -> orchestrator: y\nOBSERVER: #531 green -> o
 assert len(told) == 1 and "#1 dirty" in told[0] and "#531" not in told[0]                  # #899: 'owner: merge #n' is the watchdog's
 assert posted == [], posted                                                               # #899: no owner question from the observer
 # the old wrong ones (window ai-observer, no owner doer) are closed once; owner-doer ones and other windows stay open
-def qc(key, window, text): return {"body": OQ.body(key, window, "QUESTION: " + text), "url": f"u/{key}", "reactionGroups": []}
+def qc(key, window, text):
+    st = OQ._state(); st.setdefault("texts", {})[key] = {"text": text, "en": ""}; OQ._save(st)     # #877: the text lives in the local store, not in the comment
+    return {"body": OQ.body(key, window, "QUESTION: " + text), "url": f"u/{key}", "reactionGroups": []}
 OLD = [qc("a" * 12, "ai-observer", "#557 dirty -> orchestrator: rebase, or ask the owner"),
        qc("b" * 12, "ai-observer", "PR #531 -> owner: merge #531"),
        qc("c" * 12, "issue-53", "voice -> orchestrator: x"),

@@ -97,7 +97,13 @@ def key_of(window, question, repo=None):
     """sha1(window|question)[:12]; another repo mixes its name in: sha1(repo|window|question)[:12] (keys unique across repos).
     The main repo keeps the old formula: the keys of every question already asked and answered stay valid."""
     repo = repo_now() if repo is None else repo
-    return hashlib.sha1((f"{window}|{question.strip()}" if repo == R.REPO else f"{repo}|{window}|{question.strip()}").encode()).hexdigest()[:12]
+    w = issue_ref(window) or window                    # #902: the issue number, not the window: review-5, issue-5 and #5 ask ONE decision
+    k = hashlib.sha1((f"{w}|{question.strip()}" if repo == R.REPO else f"{repo}|{w}|{question.strip()}").encode()).hexdigest()[:12]
+    return TEST_PREFIX + k[len(TEST_PREFIX):] if is_test_window(window) else k
+
+TEST_PREFIX = "7e57"                                   # #905: a test question key ('test') starts with this; a test window is named test-...
+def is_test_window(window): return str(window or "").startswith("test-")
+def is_test_key(key): return str(key or "").startswith(TEST_PREFIX)
 
 def options_of(question, tail=""):
     """Numbered menu lines on the screen (a permission menu), else none (a QUESTION: line carries its options itself)."""
@@ -150,20 +156,28 @@ def hebrew_of(question):
     if not q or is_hebrew(q) or q.startswith("אישור מיזוג"): return None   # #904: a merge-ok question is Hebrew by design
     return _bounded(TRANSLATE or _claude_hebrew, q, TR_TIMEOUT_S) or FALLBACK_HE
 
+def console_link():
+    """#877: the console address (owner-private ~/.oren/console.json) for the pointer line; '' when there is none."""
+    try: return json.loads(CONSOLE_JSON.read_text(encoding="utf-8")).get("url", "").rstrip("/")
+    except Exception: return ""
+
+def shown_text(question, tail="", he=None, window=""):
+    """The question as the owner reads it (Hebrew; the English original folded) -> (text, english original or '')."""
+    q = re.sub(r"^QUESTION:\s*", "", question).strip() or ("(מחכה לתשובה) " + (tail.strip().splitlines() or [""])[-1].strip())
+    if not he: return q, ""
+    ref = issue_ref(window); n = ref[1:] if ref else _state().get("issue", "")
+    return (he if he != FALLBACK_HE else f"{FALLBACK_HE} https://github.com/{repo_now()}/issues/{n}"), q
+
 def body(key, window, question, tail="", gates=(), he=None):
-    """The comment text (parent-facing: Hebrew without nikud)."""
+    """#877: the #205 comment (public repo): the key, the issue/window, the gates marker and a console pointer. NEVER the question text
+    (it goes to the private local store `texts` of the state, and from there to the console D1)."""
     ref = issue_ref(window)
     head = f"**{ref}**" + (f" (חלון `{window}`)" if window and window != ref else "") if ref else f"חלון `{window}`"
-    q = re.sub(r"^QUESTION:\s*", "", question).strip() or ("(מחכה לתשובה) " + (tail.strip().splitlines() or [""])[-1].strip())
-    opts = options_of(question, tail)
-    orig = f"\n\n<details><summary>English original</summary>\n\n{q}\n\n</details>" if he else ""
-    if he:
-        n = ref[1:] if ref else _state().get("issue", "")
-        q = he if he != FALLBACK_HE else f"{FALLBACK_HE} https://github.com/{repo_now()}/issues/{n}"
     g = f"<!-- gates: {' '.join(f'#{n}' for n in gates)} -->" if gates else ""
-    return (f"{MARK}<!-- owner-q:{key} -->{g}\n{head}\n\n**שאלה:** {q}\n"
-            + ("".join(f"\n- {o}" for o in opts) + "\n" if opts else "") + orig
-            + "\nענה כאן בתגובה (או לאורקסטרטור). אחרי שהתשובה הועברה: `ANSWERED owner-q:" + key + "`")
+    link = console_link()
+    mk = re.search(r"merge-ok PR #\d+ head [0-9a-f]{40}", question or "")          # the machine marker the merge gate reads (merge_ok.MARK_RE): not question text
+    return (f"{MARK}<!-- owner-q:{key} -->{g}\n{head}\n\n**שאלה:** בקונסולה (הטקסט לא נשמר כאן)" + (f" {link}" if link else "")
+            + (f"\n\n{mk[0]}" if mk else "") + "\n\nענה בקונסולה (או לאורקסטרטור). אחרי שהתשובה הועברה: `ANSWERED owner-q:" + key + "`")
 
 def owner_reacted(c):
     """#800: a reaction counts only from the owner login: the reaction group must list its users and the owner must be one."""
@@ -293,8 +307,8 @@ def open_questions(comments):
     for c in trust.only(comments):
         b = c.get("body") or ""
         m = KEY_RE.search(b)
-        if not m or m[1] in done or b.lstrip().startswith("ANSWERED"): continue
-        q = re.search(r"\*\*שאלה:\*\*\s*(.*?)(?=\n\n- |\n\n<details>|\n\nענה כאן|\Z)", b, re.S); w = re.search(r"\*\*(#\d+)\*\*|חלון `([^`]+)`", b)
+        if not m or m[1] in done or b.lstrip().startswith("ANSWERED") or is_test_key(m[1]): continue   # #905: a test key is never open
+        q = re.search(r"\*\*שאלה:\*\*\s*(.*?)(?=\n\n- |\n\n<details>|\n\nענה |\Z)", b, re.S); w = re.search(r"\*\*(#\d+)\*\*|חלון `([^`]+)`", b)
         src = re.search(r"חלון `([^`]+)`", b)                       # #220: the asking window (remote-<n> gets its answer sent)
         window = (w[1] or w[2]) if w else ""
         en = re.search(r"<details><summary>English original</summary>\s*(.*?)\s*</details>", b, re.S)   # #1233: the factory board shows this line
@@ -468,20 +482,61 @@ def _flush_one(gh=None):
         if post_app(p["n"], p["text"], gh):
             s = _state(); s["pending_answers"] = [x for x in s.get("pending_answers", []) if x != p]; _save(s)
 
+def answered_elsewhere(key):
+    """#902: True when an answer to this key exists in another channel (page, console, chat) whose GitHub record is not there."""
+    try: st = json.loads((R.RUNS / "qwin.json").read_text(encoding="utf-8"))
+    except Exception: st = {}
+    try: chat = json.loads(CHAT_STATE.read_text(encoding="utf-8"))
+    except Exception: chat = {}
+    return bool((st.get(key) or {}).get("answered") or (chat.get(key) or {}).get("answer"))
+
+def alarm(msg):
+    """#902: one line to the orchestrator and the inspector (tests swap this)."""
+    for who in ("orchestrator", "inspector"):
+        try: R.hc("send", who, msg, timeout=30)
+        except Exception: pass
+
+def _same_decision(window, question, cs):
+    """#902: the open question of the SAME issue (any window, English or Hebrew), else None. A merge-OK question is per PR head: never merged."""
+    ref = issue_ref(window)
+    if not ref or question.lstrip().startswith(("אישור מיזוג", "QUESTION: אישור מיזוג")): return None
+    tx = _state().get("texts", {})
+    for q in open_questions(cs):
+        if q["window"] == ref and not (tx.get(q["key"], {}).get("text") or "").startswith("אישור מיזוג") and q["key"] not in queued_keys(): return q
+    return None
+
+def _store_text(key, question, tail, he, window):
+    t, en = shown_text(question, tail, he, window)
+    s = _state(); s.setdefault("texts", {})[key] = {"text": t, "en": en}
+    if len(s["texts"]) > 300: s["texts"] = dict(list(s["texts"].items())[-300:])
+    _save(s)
+
 def _post(window, question, tail="", gh=None, gates=(), he=_UNSET):
     raw = gh or GH; gh = _g(raw)                          # #977: gh aims at repo_now(); `raw` is for the graphql reads (they name their repo)
     key = key_of(window, question or tail[-600:])
     s = _state()
+    if is_test_window(window):                            # #905: a test question never goes to #205 (nor to the owner): it stays in the local state
+        s.setdefault("test_posted", []); s["test_posted"] = (s["test_posted"] + [key])[-100:]; _save(s)
+        _store_text(key, question, tail, None, window); return f"test-question {key} (not posted)"
     if key in s.get("posted", []) or key in queued_keys(): return ""     # #897: answered, record queued: never asked again
+    if answered_elsewhere(key) and not s.get("alarmed", {}).get(key):    # #902: answered, record missing: alarm, never ask again
+        s.setdefault("alarmed", {})[key] = time.time(); _save(s)
+        alarm(f"ALARM: owner question {key} ({window}) already has an answer in another channel but no record on GitHub; NOT asked again. Check qwin.json / the answer record (owner_q.py repair {key}).")
+        return ""
+    if answered_elsewhere(key): return ""
     n = find_issue(raw)
     if not n: return None
     cs = comments(n, raw)
     if cs is None: return None
     if any(KEY_RE.search(c.get("body") or "") and key in c["body"] for c in trust.only(cs)):
         s = _state(); s.setdefault("posted", []).append(key); _save(s); return ""
-    rc, out = gh("issue", "comment", str(n), "--body", R.redact(body(key, window, question, tail, gates, hebrew_of(question) if he is _UNSET else he)))
+    same = _same_decision(window, question, cs)
+    if same:                                              # #902: one decision = one question: nothing new, print the existing url
+        s = _state(); s["posted"] = (s.get("posted", []) + [key])[-500:]; _save(s); return same["url"]
+    he = hebrew_of(question) if he is _UNSET else he
+    rc, out = gh("issue", "comment", str(n), "--body", R.redact(body(key, window, question, tail, gates, he)))
     if rc: return None
-    touch(n)
+    touch(n); _store_text(key, R.redact(question), R.redact(tail), he and R.redact(he), window)
     s = _state(); s["posted"] = (s.get("posted", []) + [key])[-500:]; _save(s)
     return (out or "").strip().splitlines()[-1] if (out or "").strip() else f"https://github.com/{repo_now()}/issues/{n}"
 
@@ -492,7 +547,9 @@ def open_list(gh=None):
         cs = comments(n, gh) if n else None
     if cs is None: return None
     qk = queued_keys()                                # #897: answered, record queued: not open (no popup, no second ask)
-    return [{**q, "issue": n} for q in open_questions(cs) if q["key"] not in qk]
+    tx = _state().get("texts", {})                    # #877: the text is not on GitHub: it comes from the private local store (no entry: the pointer line stays)
+    return [{**q, "issue": n, **({"text": tx[q["key"]]["text"], "en": tx[q["key"]].get("en", "")} if q["key"] in tx else {})}
+            for q in open_questions(cs) if q["key"] not in qk]
 
 def mark_answered(key, answer="", gh=None):
     """#800: the ANSWERED line is written by the App bot only (gh=None; a test passes a fake gh). True = posted now; False = queued

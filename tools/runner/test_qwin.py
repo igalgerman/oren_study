@@ -747,3 +747,8 @@ assert marked == [(key, MOK.OK)] and mo_gate(HEAD1) == "open" and mo_gate(HEAD2)
 key, t0 = scenario(); assert QW.load()[key]["pid"] and json.loads((QW.DIR / f"{key}.json").read_text(encoding="utf-8"))["questions"][0]["other"] is True
 R.CFG["console_answers"] = False; CM.CONF.write_text(CONF_OK)
 print("ok qwin #1301 merge-ok PC page when the console is unavailable")
+
+# ---- #905: a test-prefixed question is never planned as a page, and an owner question of a test window never reaches the owner ----
+_tb = OQ.body(OQ.TEST_PREFIX + "0123456789"[:8], "#9", "QUESTION: did the page open?")
+assert OQ.open_questions([{"body": _tb, "url": "u"}]) == [], "a test key is not open, so qwin plans no page for it"
+print("ok qwin #905 test question keys are never open")

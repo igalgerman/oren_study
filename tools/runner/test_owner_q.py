@@ -70,9 +70,11 @@ args = g.issues[issue]["args"]; assert args[args.index("--assignee") + 1] == "ig
 p = posts(g)
 assert len(p) == 4, [c["body"] for c in p]                     # one post per window+question, no duplicates over 4 ticks
 by = {re.search(r"\*\*(#\d+)\*\*", c["body"])[1]: c["body"] for c in p}
-assert "לשנות את הצבע? (כחול / ירוק)" in by["#5"] and "QUESTION:" not in by["#5"]
-assert "שָׁלוֹם" in by["#7"] and "`review-7`" in by["#7"] and "#9" in by
-assert "- 1. Yes" in by["#6"] and "- 2. No, tell Claude" in by["#6"]   # a permission menu: its options are listed
+assert "לשנות את הצבע" not in by["#5"] and "QUESTION:" not in by["#5"]       # #877: no question text on GitHub
+assert "שָׁלוֹם" not in by["#7"] and "`review-7`" in by["#7"] and "#9" in by
+assert "Yes" not in by["#6"] and "tell Claude" not in by["#6"]
+_tx = {q["window"]: q["text"] for q in OQ.open_list(g)}                      # the text comes from the private local store
+assert "לשנות את הצבע? (כחול / ירוק)" in _tx["#5"] and OQ.FALLBACK_HE in _tx["#7"], _tx
 assert clock[0] - start <= 240 and all(any(f"#{n}" in t or f"-{n}" in t for t in told) for n in (5, 7, 9, 6)), told
 assert all("NEW OWNER QUESTION" in t and "PushNotification" in t for t in told), told
 assert sum("issue-5" in t for t in told) == 1                  # the orchestrator is told once per question
@@ -85,6 +87,7 @@ W.check_windows([{"name": "issue-8", "status": "blocked", "state": "live"}]); as
 clock[0] += 60; W.check_windows([{"name": "issue-8", "status": "blocked", "state": "live"}]); assert posts(g2) == []
 clock[0] += 60; W.check_windows([{"name": "issue-8", "status": "blocked", "state": "live"}]); assert len(posts(g2)) == 1   # within 2 minutes
 # a new question in the same window is posted again; gh down -> retried on the next tick
+_k8 = OQ.open_list(g2)[0]["key"]; assert OQ.mark_answered(_k8, "כן", gh=g2)   # #902: the first question is answered; only then a new one on the same issue is a new decision
 screens2["issue-8"] = "● QUESTION: עוד שאלה?\n"; g2.fail = True
 W.check_windows([{"name": "issue-8", "status": "idle", "state": "live"}]); g2.fail = False; assert len(posts(g2)) == 1
 W.check_windows([{"name": "issue-8", "status": "idle", "state": "live"}]); assert len(posts(g2)) == 2
@@ -97,7 +100,7 @@ print("ok owner_q watchdog")
 # ---- open / answered (dashboard + orchestrator) ----
 cs = g.issues[issue]["comments"]
 qs = OQ.open_questions(cs)
-assert [q["window"] for q in qs] == ["#5", "#7", "#9", "#6"] and qs[0]["text"].startswith("לשנות") and qs[0]["url"], qs
+assert [q["window"] for q in qs] == ["#5", "#7", "#9", "#6"] and qs[0]["url"], qs
 k5, k7 = qs[0]["key"], qs[1]["key"]
 assert OQ.mark_answered(k5, "כחול", gh=g)
 cs[1]["reactionGroups"] = [{"content": "THUMBS_UP", "users": {"totalCount": 1, "nodes": [{"login": "igalgerman"}]}}]       # the owner reacted: answered too
@@ -112,7 +115,7 @@ assert len(told) == 1 and "ירוק, ו-9 עד 11" in told[0] and "#9" in told[0
 import dashboard as D
 now = time.time()
 m = D.model([{"number": 1, "title": "t", "state": "OPEN", "labels": [], "createdAt": "2026-11-25T08:00:00Z", "closedAt": None, "body": ""}], [], [], now)
-m["questions"] = OQ.open_questions(cs); m["ov"] = D.oversight("", now, now, "", now, now); m["ai"] = None
+m["questions"] = OQ.open_list(g); m["ov"] = D.oversight("", now, now, "", now, now); m["ai"] = None
 assert "Needs you (question): #9 לכמה גילאים?" in D.text(m) and cs[2]["url"] in D.text(m), D.text(m)
 pg = D.page(m); assert "Needs you: open questions" in pg and "לכמה גילאים?" in pg and f'href="{cs[2]["url"]}"' in pg
 print("ok owner_q open/answered/dashboard")
@@ -150,7 +153,7 @@ finally:
 assert sum(slept) <= 10, slept
 assert [p["window"] for p in OQ._state().get("pending", [])] == ["issue-77", "#78"], OQ._state()
 OQ.answers_tick(told.append, gh=g)
-assert not OQ._state().get("pending") and any("כחול או ירוק?" in c["body"] for c in cs) and any("צבע?" in c["body"] for c in cs), "posted later"
+assert not OQ._state().get("pending") and any("כחול או ירוק?" in t["text"] for t in OQ._state()["texts"].values()) and any("צבע?" in t["text"] for t in OQ._state()["texts"].values()), "posted later"
 print("ok owner_q #469 a limited GitHub never blocks a question > 10 s, and it is posted later")
 
 # #608: an owner gate (design approved, merge OK, release OK) counts only through the owner channel = an owner_q answer record
@@ -260,20 +263,20 @@ OQ.TRANSLATE = lambda t: (told.append(t), "הסוכן הקבוע לא רץ. הת
 OQ.post("#696a", "QUESTION: the hourly task does not run - re-login")
 c = posts(g5)[-1]["body"]
 assert told == ["the hourly task does not run - re-login"], told
-qa = OQ.open_questions([{"body": c, "url": "u"}])[0]
+qa = OQ.open_list(g5)[-1]
 assert qa["text"] == "הסוכן הקבוע לא רץ. התחבר מחדש.", qa
 assert qa["en"] == "the hourly task does not run - re-login", qa                       # #1233: the English original for the factory board
-assert "the hourly task does not run - re-login" in c, c                                # the original stays for the agents
+assert "the hourly task does not run" not in c, c                                       # #877: the original is not on GitHub either
 OQ.post("#696b", "QUESTION: איזה צבע? 1) ירוק 2) כחול"); assert len(told) == 1, told        # Hebrew: no translation
-assert OQ.open_questions([{"body": posts(g5)[-1]["body"], "url": "u"}])[0]["en"] == ""         # #1233: no English original -> en ''
+assert OQ.open_list(g5)[-1]["en"] == ""         # #1233: no English original -> en ''
 OQ.TRANSLATE = lambda t: None                                                           # translator down: original kept, still posted
 OQ.post("#696c", "QUESTION: still english")
-t = OQ.open_questions([{"body": posts(g5)[-1]["body"], "url": "u"}])[0]["text"]
+t = OQ.open_list(g5)[-1]["text"]
 assert t.startswith(OQ.FALLBACK_HE) and "/issues/" in t and "still english" not in t, t     # #699: fixed Hebrew line, never English
-assert "still english" in posts(g5)[-1]["body"]                                              # the original stays in the comment
+assert "still english" not in posts(g5)[-1]["body"] and OQ.open_list(g5)[-1]["en"] == "still english"   # #877: the original is kept locally only
 long_q = "שורה ראשונה.\nשורה שנייה ארוכה.\nשורה שלישית?"
 OQ.post("#696d", "QUESTION: " + long_q)
-assert OQ.open_questions([{"body": posts(g5)[-1]["body"], "url": "u"}])[0]["text"] == long_q, "whole text, not cut"
+assert OQ.open_list(g5)[-1]["text"] == long_q, "whole text, not cut"
 OQ.TRANSLATE = None
 print("ok owner_q #696 Hebrew question, whole text")
 
@@ -284,13 +287,13 @@ OQ.TRANSLATE = lambda t: (time.sleep(5), "late")[1]
 g6 = FakeGH(); OQ.STATE = tmp / "owner_q_slow.json"; OQ.GH = g6
 t0 = time.time(); OQ.post("#699a", "QUESTION: slow translator"); dt = time.time() - t0
 assert dt < 2, dt
-t = OQ.open_questions([{"body": posts(g6)[-1]["body"], "url": "u"}])[0]["text"]
+t = OQ.open_list(g6)[-1]["text"]
 assert t.startswith(OQ.FALLBACK_HE) and "slow translator" not in t and "late" not in t, t
 def boom(t): raise RuntimeError("x")
 OQ.TRANSLATE = boom; OQ.post("#699b", "QUESTION: crashing translator")
-assert OQ.open_questions([{"body": posts(g6)[-1]["body"], "url": "u"}])[0]["text"].startswith(OQ.FALLBACK_HE)
+assert OQ.open_list(g6)[-1]["text"].startswith(OQ.FALLBACK_HE)
 OQ.TRANSLATE = lambda t: "תרגום טוב."; OQ.post("#699c", "QUESTION: fine")
-assert OQ.open_questions([{"body": posts(g6)[-1]["body"], "url": "u"}])[0]["text"] == "תרגום טוב."
+assert OQ.open_list(g6)[-1]["text"] == "תרגום טוב."
 OQ.TRANSLATE = None; OQ.TR_TIMEOUT_S = 15
 print("ok owner_q #699 translation bounded, Hebrew fallback")
 
@@ -587,7 +590,7 @@ assert pe["he"] == "שאלה בעברית." and pe["tries"] == 3, pe
 gd.up = True
 OQ.flush_pending(gd)
 assert len(calls) == 1 and not OQ._state()["pending"], calls
-assert "שאלה בעברית." in posts(gd)[-1]["body"] and "slow one" in posts(gd)[-1]["body"], "posted with the kept translation"
+assert OQ.open_list(gd)[-1]["text"] == "שאלה בעברית." and OQ.open_list(gd)[-1]["en"].endswith("slow one"), "posted with the kept translation"
 # alarm after N ticks, once
 OQ.ALARM_TRIES = 3; told1329 = []; gd2 = Down(); OQ.STATE = tmp / "owner_q1329b.json"
 OQ.post("#1329b", "QUESTION: stuck", gh=gd2)
@@ -739,3 +742,55 @@ assert d1.open_keys() == [(MAIN, "curhead00002"), (MAIN, "gherr0000005")], d1.op
 marked.clear(); assert CM.tick(now=3100, answers=False) is False and not marked                          # idempotent: nothing more to close
 OQ.open_list, OQ.mark_answered, CM.pr_now, CM.http = _ol, _ma, _pn, _http
 print("ok owner_q #1619 merge-OK questions of an old head, a merged PR or a closed PR are closed locally and in D1")
+
+# ---- #902 one decision = one question; #905 test questions never reach the owner; #877 #205 keeps no question text ----
+_ol_real = OQ.open_list    # (the #1619 section above swapped and restored these; use the real ones here)
+g9 = FakeGH(); OQ.STATE = tmp / "owner_q_902.json"; OQ.GH = g9; OQ.TRANSLATE = lambda t: "האם X נכון?"
+alarms = []; OQ.alarm = alarms.append
+qen, qhe = "QUESTION: Is X right? (yes / no)", "QUESTION: האם X נכון? (כן / לא)"
+assert OQ.key_of("review-31", qen) == OQ.key_of("#31", qen) == OQ.key_of("issue-31", qen) != OQ.key_of("#32", qen), "the key comes from the issue number, not the window"
+u1 = OQ.post("review-31", qen)                                    # PURPLE question, English, from the reviewer window
+u2 = OQ.post("#31", qhe)                                          # the same decision in Hebrew from the issue window
+u3 = OQ.post("issue-31", "QUESTION: another wording of the same gate?")   # a second window asks the same gate
+assert u1 and u2 == u1 and u3 == u1, (u1, u2, u3)                 # the second and third ask print the existing url
+assert len(posts(g9)) == 1, [c["body"] for c in posts(g9)]       # one key, one comment, no twin
+assert len({OQ.KEY_RE.search(c["body"])[1] for c in posts(g9)}) == 1
+assert OQ.open_list(g9)[0]["en"] == "Is X right? (yes / no)" and OQ.open_list(g9)[0]["text"] == "האם X נכון?", OQ.open_list(g9)   # Hebrew text, the English original folded
+# once it is answered, a new question on the same issue is a new decision
+assert OQ.mark_answered(OQ.open_list(g9)[0]["key"], "כן", gh=g9)
+assert OQ.post("#31", "QUESTION: שאלה חדשה?") and len(posts(g9)) == 2
+# a merge-OK question is per PR head: never merged into another open question of the issue
+OQ.post("#33", "QUESTION: first?"); n_before = len(posts(g9))
+OQ.post("#33", "QUESTION: אישור מיזוג: PR #7 - t. 1) מאשר מיזוג 2) לא עכשיו\nmerge-ok PR #7 head " + "a" * 40, gates=(33,)); assert len(posts(g9)) == n_before + 1
+# an answer exists in another channel, but its record is missing -> alarm (once), no new question
+g10 = FakeGH(); OQ.STATE = tmp / "owner_q_902b.json"; OQ.GH = g10; alarms.clear()
+k = OQ.key_of("#41", "QUESTION: ok?"); (R.RUNS / "qwin.json").write_text(json.dumps({k: {"answered": True, "text": "ok?"}}), encoding="utf-8")
+assert OQ.post("#41", "QUESTION: ok?") == "" and posts(g10) == [], "answered elsewhere, record missing: not asked again"
+assert len(alarms) == 1 and k in alarms[0], alarms
+assert OQ.post("#41", "QUESTION: ok?") == "" and posts(g10) == [] and len(alarms) == 1, "one alarm only"
+(R.RUNS / "qwin.json").unlink()
+print("ok owner_q #902 one decision = one question, no re-ask")
+
+# #905: a test-prefixed question is not posted to #205, is never open, and goes nowhere near the owner (Telegram is gone, #896: the local state is the test target)
+g11 = FakeGH(); OQ.STATE = tmp / "owner_q_905.json"; OQ.GH = g11
+tk = OQ.key_of("test-canary", "QUESTION: did the page open?"); assert tk.startswith(OQ.TEST_PREFIX) and OQ.is_test_key(tk)
+r = OQ.post("test-canary", "QUESTION: did the page open?")
+assert "not posted" in r and posts(g11) == [] and g11.issues == {} and tk in OQ._state()["test_posted"], (r, g11.issues)
+tbody = OQ.body(tk, "#9", "QUESTION: x?")                         # a test key that does reach #205 (leftover): never counted as open
+assert OQ.open_questions([{"body": tbody, "url": "u"}]) == [] and not OQ.is_test_key(OQ.key_of("#9", "QUESTION: x?"))
+g11.issues[205] = {"title": OQ.TITLE, "comments": [{"body": tbody, "url": "u", "reactionGroups": []}]}; OQ._save({"issue": 205, "posted": []})
+assert OQ.open_list(g11) == [], "not listed by `open`"
+print("ok owner_q #905 test questions never reach the owner")
+
+# #877: the #205 comment holds the key, issue, gates and the merge marker and a console pointer - never the question text
+g12 = FakeGH(); OQ.STATE = tmp / "owner_q_877.json"; OQ.GH = g12; OQ.TRANSLATE = None
+secret = "אישור מיזוג: סוד גדול על המשחק של הילד, האם להמשיך עם זה עכשיו או לחכות עוד קצת ולבדוק שוב מחר בבוקר?"; mark = "merge-ok PR #7 head " + "b" * 40
+OQ.post("#51", "QUESTION: " + secret + "\n" + mark, gates=(51, 52)); c = posts(g12)[-1]["body"]
+assert secret not in c and OQ.MARK in c and "<!-- gates: #51 #52 -->" in c and mark in c and "**#51**" in c, c
+k51 = OQ.KEY_RE.search(c)[1]
+assert OQ.open_list(g12)[0]["text"].startswith("אישור מיזוג: סוד גדול"), OQ.open_list(g12); assert OQ.gates_of(c) == [51, 52], c              # the text is in the private store (-> D1)
+OQ.queue_answer = OQ.queue_answer
+ics = [{"body": OQ.answer_body(k51, "כן"), "author": {"login": "oren-study-bot"}}]
+assert OQ.gate(51, ics, g12.issues[next(iter(g12.issues))]["comments"]) == ["כן"], "gate and answer records keep working"
+assert OQ.mark_answered(k51, "כן", gh=g12) and OQ.open_list(g12) == []
+print("ok owner_q #877 no question text on GitHub")
