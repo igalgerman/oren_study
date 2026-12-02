@@ -94,9 +94,10 @@ def _save(d):
     R.RUNS.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
 
-def tick(gh=None, tell=print, log=print, now=None, questions=open_qs, st=None, mark=mark, push=push):
+def tick(gh=None, tell=print, log=print, now=None, questions=open_qs, st=None, mark=mark, push=push, owner=None):
     """Watchdog, every EVERY_S: STUCK alarm (once per issue), owner question re-push and 24 h rule. Any gh error: nothing is done."""
     gh, now = gh or R.gh, now or time.time()
+    if owner is None: import owner_push; owner = owner_push.send
     st = _st if st is None else st
     if not st: st.update(_load())
     if now - st.get("at", 0) < EVERY_S: return None
@@ -115,7 +116,9 @@ def tick(gh=None, tell=print, log=print, now=None, questions=open_qs, st=None, m
         ref = q.get("window") or q.get("source") or q["key"]
         if kind == "repush":
             t = f"WATCHDOG REMINDER: {REPUSH_H} hours without an answer (#280). Send ONE PushNotification reminder now, then wait again."
-            if not push(q, t): tell(f"OWNER QUESTION REMINDER (#280): {ref} unanswered {REPUSH_H} h: send ONE PushNotification to the owner: {q['text'][:200]} {q.get('url', '')}")
+            if not push(q, t):      # #1587: the orchestrator has no push tool: the reminder goes to the console notice (#879), never to the orchestrator
+                if not owner(f"⏰ תזכורת (#280): שאלה {ref} ממתינה {REPUSH_H} שעות: {q['text'][:200]} {q.get('url', '')}", silent=True):
+                    log(f"stuck: OWNER REMINDER NOT DELIVERED {ref}: no console push is set up, so no push exists for it")
             log(f"stuck: re-push {ref}")
         else:
             ans = f"No answer in {AUTO_H} h and the question said skip is safe: the recommended option is applied: {opt} (#280)."
