@@ -119,7 +119,9 @@ t('needs-you questions end to end from owner_q.body: the English original reache
     "cs = [c(1, OQ.body('a' * 12, 'remote-1233', 'QUESTION: Allow lane/1233 to reach api.cloudflare.com?', he='לאפשר ל-lane/1233 גישה ל-api.cloudflare.com?')),",
     "      c(2, OQ.body('b' * 12, 'issue-31', 'QUESTION: Which colour for the toy?', he=OQ.FALLBACK_HE)),",
     "      c(3, OQ.body('c' * 12, '#1351', 'אישור מיזוג: PR #1351 - Calm board. 1) כן 2) אחר כך\\nhttps://github.com/x/y/pull/1351\\nmerge-ok PR #1351 head 0123456789abcdef'))]",
-    'qs = OQ.open_questions(cs); assert len(qs) == 3, qs',
+    "for k, w, qu, he in [('a' * 12, 'remote-1233', 'QUESTION: Allow lane/1233 to reach api.cloudflare.com?', 'לאפשר ל-lane/1233 גישה ל-api.cloudflare.com?'), ('b' * 12, 'issue-31', 'QUESTION: Which colour for the toy?', OQ.FALLBACK_HE), ('c' * 12, '#1351', 'אישור מיזוג: PR #1351 - Calm board. 1) כן 2) אחר כך', None)]: OQ._store_text(k, qu, '', he, w)",
+    "tx = OQ._state().get('texts', {})   # #877: the text is in the private local store, not in the #205 comment (as open_list merges it)",
+    "qs = [{**q, **({'text': tx[q['key']]['text'], 'en': tx[q['key']].get('en', '')} if q['key'] in tx else {})} for q in OQ.open_questions(cs)]; assert len(qs) == 3, qs",
     `modcache.write(Path(RUNS) / 'inspector_mod.json', ${now}, len(qs), [], qs=qs)`,
     `board.write(RUNS, Path(RUNS) / 'board.json', ${now})`].join('\n')
   execFileSync('python3', ['-c', py], { env: { ...process.env, PYTHONHASHSEED: '0' } })

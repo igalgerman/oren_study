@@ -10,11 +10,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import projects as _P   # #956: the repo name lives only in projects.toml
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 GAME, INFRA = "igalgerman/learn-quest", _P.repo_for("infra")
 
 def gh_api(path):
-    r = subprocess.run(["gh", "api", path], capture_output=True, text=True)
+    r = utf8run.run(["gh", "api", path], capture_output=True)
     return r.returncode, r.stdout
 RUN = gh_api          # tests swap in fake gh answers: RUN(api path) -> (rc, json text)
 
@@ -82,7 +83,7 @@ def apply_commands(repo):
     ]
 
 def run_cmd(cmd, body=None):
-    r = subprocess.run(cmd, capture_output=True, text=True, input=body)
+    r = utf8run.run(cmd, capture_output=True, input=body)
     return r.returncode, (r.stdout or r.stderr)
 EXEC = run_cmd        # tests swap in a recorder
 

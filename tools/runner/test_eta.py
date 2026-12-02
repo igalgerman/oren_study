@@ -50,3 +50,30 @@ E3 = E + [ev(10, "merged", NOW + 9 * H)]
 assert T.hit_miss(T.read_log(log), E3, NOW) == (0, 1, 0)                                # late: miss
 assert T.hit_miss(T.read_log(log), E, NOW) == (0, 0, 1)                                 # not merged yet: pending
 print("test_eta OK")
+
+# #1111: gh is read as UTF-8 whatever the console code page; a failing gh says why, exits non-zero, prints no estimate
+import subprocess, stat
+fake = Path(tempfile.mkdtemp(prefix="fakegh-"))
+def fake_gh(body, code=0):
+    f = fake / "gh"
+    f.write_text("#!%s\nimport sys\n%s\nsys.exit(%d)\n" % (sys.executable, body, code), encoding="utf-8"); f.chmod(f.stat().st_mode | stat.S_IEXEC)
+HEB = json.dumps({"number": 7, "state": "open", "labels": [{"name": "pack"}], "body": "שלום עולם"}, ensure_ascii=False)
+fake_gh("sys.stdout.buffer.write(%r.encode('utf-8') + b'\\n')" % HEB)
+import eta as T2
+old_path, old_enc = os.environ["PATH"], os.environ.get("PYTHONIOENCODING")
+os.environ["PATH"] = str(fake) + os.pathsep + old_path; os.environ["PYTHONIOENCODING"] = "cp1255"
+try:
+    got = T2.load_issues(); assert got[7]["body"].startswith("שלום עולם"), got   # Hebrew body read intact
+    proc = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "eta.py"), "7"], capture_output=True, env=os.environ.copy(), timeout=60)
+    assert proc.returncode == 0 and b"#7" in proc.stdout and b"Traceback" not in proc.stderr, (proc.stdout, proc.stderr)   # prints under cp1255
+    fake_gh("sys.stderr.write('HTTP 401 bad credentials')", 1)                   # gh fails: reason, non-zero, no estimate
+    proc = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "eta.py"), "7"], capture_output=True, env=os.environ.copy(), timeout=60)
+    assert proc.returncode != 0 and b"HTTP 401" in proc.stderr and b"#7" not in proc.stdout, (proc.stdout, proc.stderr)
+    fake_gh("sys.stdout.write('{\"number\": 7, \"state\"')")                    # unreadable answer: reason, non-zero
+    proc = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "eta.py"), "7"], capture_output=True, env=os.environ.copy(), timeout=60)
+    assert proc.returncode != 0 and b"cannot read" in proc.stderr and b"#7" not in proc.stdout, (proc.stdout, proc.stderr)
+finally:
+    os.environ["PATH"] = old_path
+    if old_enc is None: os.environ.pop("PYTHONIOENCODING", None)
+    else: os.environ["PYTHONIOENCODING"] = old_enc
+print("test_eta #1111 OK")
