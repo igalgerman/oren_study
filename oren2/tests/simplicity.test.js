@@ -121,9 +121,9 @@ const { chromium } = require('playwright');
   ok('P2.1 code menu: that is the only button', (await btns()).length === 1, JSON.stringify(await btns()));
   await p.evaluate(() => document.querySelector('#sTal .lvgo')?.click()); await L.sleep(150);
   ok('P2.1 code menu: the button opens level 3', await p.evaluate(() => !!document.querySelector('#sTal .cboard') && /שָׁלָב 3\b/.test(document.querySelector('#hud').textContent)), await p.evaluate(() => document.querySelector('#hud').textContent));
-  // typing lessons: one big "שִׁעוּר N" button
-  r = await p.evaluate(() => { const T = window.TAL; T.S().typ = { best: { 0: 2 } }; T.ACT['type-lessons'].run(() => window.OREN.showMap()); return { tiles: document.querySelectorAll('#sTal .actc').length, go: [...document.querySelectorAll('#sTal .lvgo')].map(b => b.textContent.trim()), lsent: !!document.querySelector('#sTal .lsent') }; });
-  ok('P2.1 typing: no lesson tiles, one big "שִׁעוּר 2" button', r.tiles === 0 && r.go.length === 1 && /שִׁעוּר 2\b/.test(r.go[0]) && !r.lsent, JSON.stringify(r));
+  // typing course (#1729): one big start button
+  r = await p.evaluate(() => { const T = window.TAL; T.S().typ = { best: {}, wpm: 0, c: { 0: 2 } }; T.ACT['type-lessons'].run(() => window.OREN.showMap()); return { tiles: document.querySelectorAll('#sTal .actc').length, go: [...document.querySelectorAll('#sTal .lvgo')].map(b => b.textContent.trim()), lsent: !!document.querySelector('#sTal .lsent') }; });
+  ok('P2.1 typing: no lesson tiles, one big start button', r.tiles === 0 && r.go.length === 1 && /בּוֹא נִלְמַד לְהַקְלִיד/.test(r.go[0]) && !r.lsent, JSON.stringify(r));
   ok('P2.1 typing: that is the only button', (await btns()).length === 1, JSON.stringify(await btns()));
   // P2.2 pixel editor: 8 colours, 3 tools, one "שְׁמֹר"
   r = await p.evaluate(() => { window.TAL.ACT['art-draw'].run(() => window.OREN.showMap()); const s = document.querySelector('#sTal');
