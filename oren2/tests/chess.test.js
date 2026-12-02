@@ -26,6 +26,31 @@ E.PUZ.forEach((f, i) => {
   ok(`puzzle ${i + 1}: legal position, white to move, has a mate in one`, legalPos && p.t === 'w' && m.length >= 1 && E.status(p) !== 'mate', m.map(x => E.sqName(x.f) + E.sqName(x.t)).join());
 });
 
+// ---- #1742 pure helpers: mini-game goals, hint, bot levels, good-move kind ----
+{
+  const sq = E.sqOf, S = n => E.sqOf(n);
+  ok('mini: rook a1 -> stars a5 + e5 needs exactly 2 moves', E.minMoves('R', S('a1'), [S('a5'), S('e5')]) === 2);
+  ok('mini: rook a1 -> star e5 alone needs 2 moves (not 1)', E.minMoves('R', S('a1'), [S('e5')]) === 2);
+  ok('mini: rook a1 -> star a8 needs 1 move', E.minMoves('R', S('a1'), [S('a8')]) === 1);
+  ok('mini: knight b1 -> apple c3 is 1 move, apple b3 is 2', E.minMoves('N', S('b1'), [S('c3')]) === 1 && E.minMoves('N', S('b1'), [S('b3')]) === 2);
+  ok('mini: bishop c1 can never reach a square of the other colour', E.minMoves('B', S('c1'), [S('c2')]) === -1 && E.minMoves('B', S('c1'), [S('h6')]) === 1);
+  ok('mini: the path really lands on every star', (() => { const t = [S('a5'), S('e5')]; const pth = E.solvePath('R', S('a1'), t); return t.every(x => pth.includes(x)); })());
+  // hint = a legal move, and a mate when there is one
+  ok('hint: a mate in one is the suggestion on every puzzle', E.PUZ.every(f => { const p = E.fromFEN(f); const m = E.suggest(p); return m && E.status(E.make(p, m)) === 'mate'; }));
+  ok('hint: legal at the start and after e4', (() => { for (const f of [E.START, 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -']) { const p = E.fromFEN(f); const m = E.suggest(p); if (!E.legal(p).some(x => x.f === m.f && x.t === m.t)) return false; } return true; })());
+  ok('hint: takes a free queen instead of a pawn', (() => { const p = E.fromFEN('4k3/8/8/3q4/2P1P3/8/8/4K3 w - -'); const m = E.suggest(p); return m.cap === 'q'; })());
+  // bot levels stay legal (random games, all three levels, every position of the game) and level 3 takes a free queen / mates
+  const rr = (() => { let seed = 7; return () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff; })();
+  let bad = 0, nmoves = 0;
+  for (const lvl of [1, 2, 3]) for (let g = 0; g < 6; g++) { let p = E.fromFEN(E.START); for (let k = 0; k < 120; k++) { const m = E.botPick(p, lvl, rr); if (!m) break; nmoves++; if (!E.legal(p).some(x => x.f === m.f && x.t === m.t && x.pr === m.pr)) bad++; p = E.make(p, m); if (E.status(p) === 'mate' || E.status(p) === 'stale') break; } }
+  ok('bot: levels 1-3 only play legal moves (' + nmoves + ' moves)', bad === 0 && nmoves > 300, 'illegal ' + bad);
+  ok('bot level 3 plays the mate in one', E.PUZ.every(f => { const p = E.fromFEN(f); return E.status(E.make(p, E.botPick(p, 3, rr))) === 'mate'; }));
+  ok('bot level 2 does not give its queen for a guarded pawn', (() => { const p = E.fromFEN('4k3/8/2p5/3p4/8/8/8/3QK3 w - -'); for (let k = 0; k < 40; k++) { const m = E.botPick(p, 2, rr); if (m.pc === 'Q' && m.t === sq('d5')) return false; } return true; })());
+  ok('bot level 1 takes when it can', (() => { const p = E.fromFEN('rnbqkbnr/pppp1ppp/8/4p3/3P4/8/PPP1PPPP/RNBQKBNR b KQkq -'); for (let k = 0; k < 30; k++) if (!E.botPick(p, 1, rr).cap) return false; return true; })());
+  ok('good move kinds: mate, castle, centre, develop, capture', (() => { const f = (fen, a, b) => { const p = E.fromFEN(fen); return E.goodKind(p, E.legal(p).find(m => E.sqName(m.f) === a && E.sqName(m.t) === b)); };
+    return f(E.PUZ[0], 'a1', 'a8') === 'mate' && f('r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq -', 'e1', 'g1') === 'castle' && f(E.START, 'e2', 'e4') === 'center' && f(E.START, 'g1', 'f3') === 'dev' && f('4k3/8/8/3q4/8/8/3R4/4K3 w - -', 'd2', 'd5') === 'cap'; })());
+}
+
 (async () => {
   const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT);
   await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; });
@@ -62,6 +87,13 @@ E.PUZ.forEach((f, i) => {
   for (let k = 0; k < 6; k++) {
     await open('chess-moves'); await L.sleep(150);
     if (k === 0 || k === 4) await shot('demo-' + k);
+    if (k === 0) {
+      const cs = await p.evaluate(() => ({ said: window.CHESS.COACHED.slice(-1)[0], story: window.CHESS.COACH.R }));
+      ok('coach: the lesson starts with the friend\'s story of the piece (rook = train on a track)', cs.said === cs.story && cs.story.includes('רַכֶּבֶת'), cs.said);
+      await L.sleep(1200);
+      ok('coach: the move is shown on the board (every square it reaches lights up), then "עַכְשָׁו אַתָּה!"', await p.evaluate(() => { const c = window.CHESS.cur; return c.shown().size === c.total && c.total > 0 && document.querySelectorAll('#sTal .cq .dot').length === c.total; }));
+      ok('coach: the friend says "now you"', await p.evaluate(() => { const F = window.FRIEND; return !!F && F.said.some(x => x.includes(window.CHESS.NOW)); }));
+    }
     if (k === 0) ok('demo: one green "▶ הַמְשֵׁךְ"', await p.evaluate(() => { const b = document.querySelectorAll('#sTal .bigbtn'); return b.length === 1 && b[0].textContent.includes('הַמְשֵׁךְ'); }));
     if (k === 0) ok('one instruction line per card (no second line)', await p.evaluate(() => !document.querySelector('#sTal .czsub')));
     const u = await p.evaluate(() => document.querySelector('#sTal .czhead b').textContent);
@@ -73,7 +105,31 @@ E.PUZ.forEach((f, i) => {
     ok(`moves: ${u} finishes`, await solveAll());
     if (k === 2) await shot('moves-result');
   }
-  ok('all six pieces learned; capture, check, mate, game unlock in order', await p.evaluate(() => window.CHESS.ST().mv === 6) && eq(await acts(), ['chess-board', 'chess-moves', 'chess-capture']));
+  ok('all six pieces learned; the mini games open next (unlock order: each step after 2+ stars on the one before)', await p.evaluate(() => window.CHESS.ST().mv === 6) && eq(await acts(), ['chess-board', 'chess-moves', 'chess-mini']));
+  ok('unlock needs 2+ stars: 1 star on the board lesson keeps the next one closed', await p.evaluate(() => { const S = window.TAL.S(); const old = S.tl['chess-board'].s; S.tl['chess-board'].s = 1; const A = window.TAL.ACT['chess-moves']; const closed = !A.avail(); S.tl['chess-board'].s = old; return closed && A.avail(); }));
+
+  // ---- 2b. mini games: each piece alone, the fewest moves ----
+  await open('chess-mini'); await L.sleep(150); await shot('mini');
+  ok('mini: the friend opens the lesson with his story', await p.evaluate(() => window.CHESS.COACHED.slice(-1)[0] === window.CHESS.COACH.mini));
+  const mg = await p.evaluate(() => { const c = window.CHESS.cur; return { pc: c.pc, tg: c.tg.length, min: c.min, stars: document.querySelectorAll('#sTal .czst').length }; });
+  ok('mini: the rook game shows its stars and has a fewest-moves goal', mg.pc === 'R' && mg.tg === 2 && mg.stars === 2 && mg.min === 2, JSON.stringify(mg));
+  ok('mini: a square the rook cannot reach is refused (no move counted)', await p.evaluate(() => { const c = window.CHESS.cur; const E = window.CHESS.ENG; const bad = [...Array(64).keys()].find(s => s !== c.cur && (s & 7) !== (c.cur & 7) && (s >> 3) !== (c.cur >> 3)); document.querySelector(`#sTal .cq[data-s="${bad}"]`).click(); return c.moves === 0; }));
+  // the rook collects the stars in the minimum number of moves
+  const rm = await p.evaluate(() => { const c = window.CHESS.cur; c.solve(); return { moves: c.moves, min: c.min, left: c.left().length }; });
+  ok('mini: the rook collects the stars in the minimum number of moves', rm.moves === rm.min && rm.left === 0, JSON.stringify(rm));
+  await L.sleep(1700);
+  // the knight game: the apple, reached in the fewest jumps; the bishop game keeps to its colour
+  for (let k = 0; k < 5; k++) {
+    const c = await p.evaluate(() => { const c = window.CHESS.cur; if (!c || !c.pc) return null; return { pc: c.pc, min: c.min, tg: c.tg.length }; });
+    if (!c) break;
+    if (c.pc === 'N') ok('mini: knight apple needs at least 2 jumps (not a one-step freebie)', c.min >= 2 && c.tg === 1, JSON.stringify(c));
+    if (c.pc === 'B') ok('mini: bishop stars are all on one colour', await p.evaluate(() => { const c = window.CHESS.cur; const col = x => ((x & 7) + (x >> 3)) % 2; return c.tg.every(t => col(t) === col(c.cur)); }));
+    const r2 = await p.evaluate(() => { const c = window.CHESS.cur; c.solve(); return c.moves === c.min; });
+    ok('mini: ' + c.pc + ' game solved in its fewest moves', r2);
+    await L.sleep(1700);
+  }
+  ok('mini lesson finishes', await solveAll());
+  ok('capture opens after the mini games (2+ stars)', (await acts()).includes('chess-capture'));
   // the knight jumps; the pawn moves forward and captures diagonally (engine check from the UI side)
   ok('knight on b1 at the start: a3, c3', await p.evaluate(() => { const E = window.CHESS.ENG; return E.legal(E.fromFEN(E.START), E.sqOf('b1')).map(m => E.sqName(m.t)).sort().join() === 'a3,c3'; }));
 
@@ -124,8 +180,16 @@ E.PUZ.forEach((f, i) => {
   await open('chess-mate'); await L.sleep(150); await shot('mate-2');
   ok('mate puzzles finish (level 2)', await solveAll());
 
+  // ---- 5b. the opening ideas ----
+  ok('the opening ideas open after mate (2+ stars)', (await acts()).includes('chess-open') && !(await acts()).includes('chess-play'));
+  await open('chess-open'); await L.sleep(150); await shot('open');
+  ok('open: the friend tells the idea first', await p.evaluate(() => window.CHESS.COACHED.slice(-1)[0] === window.CHESS.COACH.open));
+  ok('open: a non-centre move is refused (still on task 1)', await p.evaluate(() => { const E = window.CHESS.ENG; const pos = E.fromFEN(E.START); const m = E.legal(pos).find(x => E.sqName(x.f) === 'a2' && E.sqName(x.t) === 'a3'); document.querySelector(`#sTal .cq[data-s="${m.f}"]`).click(); document.querySelector(`#sTal .cq[data-s="${m.t}"]`).click(); return window.__quiz.i === 0; }));
+  ok('opening lesson finishes (centre, knight, bishop, castle)', await solveAll());
+  ok('open: the castle task is a real castle (engine)', await p.evaluate(() => { const E = window.CHESS.ENG; const p = E.fromFEN('r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq -'); return E.legal(p).some(m => m.cs === 'K'); }));
+
   // ---- 6. game vs the gentle bot ----
-  ok('game opens when all pieces are learned', (await acts()).includes('chess-play'));
+  ok('game opens after the opening lesson', (await acts()).includes('chess-play'));
   await open('chess-play'); await L.sleep(200); await shot('game-start');
   ok('game: one instruction line + a big arrow hint for the first move; no a–h/1–8 labels', await p.evaluate(() => document.querySelectorAll('#sTal .czarrow').length === 1 && document.querySelectorAll('#sTal .czq,#sTal .czsub').length === 0 && !document.querySelector('#sTal .rk,#sTal .fl') && !/[a-h][1-8]|\b[1-8]\b/.test(document.querySelector('#sTal .czb').textContent)));
   // #7: the one line is short, spoken, and points at the arrow; the arrow shows a legal first move (e2 → e4)
@@ -133,6 +197,12 @@ E.PUZ.forEach((f, i) => {
     const ln = document.querySelector('#sTal .czarrow line'); return { t, spoken: s.includes('הַחֵץ') || s.includes('החץ'), x1: ln && +ln.getAttribute('x1'), y1: ln && +ln.getAttribute('y1') }; });
   ok('game: the start line is short, spoken and points at the arrow', gi.t.includes('הַחֵץ') && gi.t.replace(/[֑-ׇ]/g, '').length <= 32 && gi.spoken, JSON.stringify(gi));
   ok('game: the arrow starts on the e2 pawn', gi.x1 === 4 * 12.5 + 6.25 && gi.y1 === 6 * 12.5 + 6.25, JSON.stringify(gi));
+  // the friend's hint: points at one of the kid's pieces in the friend's words, and never plays a move
+  const hn = await p.evaluate(() => { const C = window.CHESS; const before = JSON.stringify(C.cur.pos); const m = C.cur.hint(); const F = window.FRIEND; return { same: JSON.stringify(C.cur.pos) === before, turn: C.cur.pos.t, piece: !!m, marked: document.querySelectorAll('#sTal .cq.hint').length, line: C.COACHED.slice(-1)[0], said: F ? F.said.slice(-1)[0] : '', hints: C.cur.hints, line2: C.hintLine('N') }; });
+  ok('hint: the board is unchanged and it is still the kid\'s turn (the hint never makes a move)', hn.same && hn.turn === 'w' && hn.piece, JSON.stringify(hn));
+  ok('hint: one piece is marked and the friend says "maybe look at your knight?" style line', hn.marked === 1 && hn.line2 === 'אוּלַי תִּסְתַּכֵּל עַל הַפָּרָשׁ שֶׁלְּךָ?' && hn.hints === 1, JSON.stringify(hn));
+  ok('hint: the "רֶמֶז" button is on the game screen', await p.evaluate(() => [...document.querySelectorAll('#sTal .czhint')].some(b => b.textContent.includes('רֶמֶז'))));
+  ok('game: the level starts at 1 and the bot at that level is legal (browser engine)', await p.evaluate(() => { const C = window.CHESS, E = C.ENG; if (C.cur.lvl !== 1) return false; for (const lvl of [1, 2, 3]) { const pos = E.fromFEN(E.START); for (let k = 0; k < 20; k++) { const m = C.botMove(pos, lvl); if (!E.legal(pos).some(x => x.f === m.f && x.t === m.t)) return false; } } return true; }));
   await p.evaluate(() => { const C = window.CHESS, E = C.ENG; C.cur.play(E.legal(C.cur.pos).find(m => E.sqName(m.f) === 'e2' && E.sqName(m.t) === 'e4')); });
   ok('game: the arrow goes away after the first move', await p.evaluate(() => !document.querySelector('#sTal .czarrow')));
   const g = await p.evaluate(async () => {
@@ -150,11 +220,12 @@ E.PUZ.forEach((f, i) => {
       cur.play(m); moves++; await sleep(80);
       if (C.cur && C.cur.pos === pos) illegal++;
     }
-    await sleep(300);
-    return { moves, illegal, over: !document.querySelector('#ov').hidden, title: document.querySelector('#ov h2') && document.querySelector('#ov h2').textContent };
+    let best = null; for (let k = 0; k < 40 && document.querySelector('#ov').hidden; k++) { if (C.cur && C.cur.best) { best = { f: E.sqName(C.cur.best.m.f), t: E.sqName(C.cur.best.m.t), txt: document.querySelector('#sTal .qq').textContent, board: document.querySelectorAll('#sTal .cq.good').length }; C.solve(); } await sleep(100); }
+    return { best, moves, illegal, over: !document.querySelector('#ov').hidden, title: document.querySelector('#ov h2') && document.querySelector('#ov h2').textContent };
   });
   ok('game: every move accepted, the bot answers, the game ends (an early mate is a valid end)', g.illegal === 0 && g.over && g.moves >= 1, JSON.stringify(g));
   await shot('game-end');
+  ok('game: after the game the friend shows the kid\'s best move on a board, then the result', !!g.best && g.best.board === 1 && g.best.txt.includes('הַכִּי יָפֶה') && g.over, JSON.stringify(g.best));
   ok('game recorded', await p.evaluate(() => (window.TAL.S().tl['chess-play'] || {}).n >= 1));
   // the bot never makes an illegal move, prefers captures
   ok('bot: only legal moves, takes when it can', await p.evaluate(() => { const C = window.CHESS, E = C.ENG; const pos = E.fromFEN('rnbqkbnr/pppp1ppp/8/4p3/3P4/8/PPP1PPPP/RNBQKBNR b KQkq -'); const key = m => m.f + '-' + m.t; const lg = new Set(E.legal(pos).map(key));
@@ -166,6 +237,12 @@ E.PUZ.forEach((f, i) => {
   ok('no horizontal scroll', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   const sk = await p.evaluate(() => window.CHESS.skills());
   ok('parent skill "שחמט" with stars and plays', sk.length === 1 && sk[0].name === 'שחמט' && sk[0].plays >= 6, JSON.stringify(sk));
+  // ---- the daily path offers one chess lesson, the parent day view shows the step ----
+  const dp = await p.evaluate(() => { const C = window.CHESS; const S = window.TAL.S(); const sv = JSON.stringify(S.tl); const a = C.dayStep(); const pr = C.progress(); return { a, pr }; });
+  ok('daily path: after the course is played to the game the next lesson to offer is none (long game never on the path)', dp.a === null, JSON.stringify(dp));
+  const dp2 = await p.evaluate(() => { const C = window.CHESS; const S = window.TAL.S(); const keep = JSON.parse(JSON.stringify(S.tl)); S.tl['chess-mini'].s = 1; const a = C.dayStep(); const pr = C.progress(); S.tl = keep; return { a, step: pr.step }; });
+  ok('daily path: offers the first lesson with under 2 stars (here the mini games), parent step = 3', dp2.a === 'chess-mini' && dp2.step === 3, JSON.stringify(dp2));
+  ok('parent day view: shows the chess step reached', await p.evaluate(() => { const O = window.OREN; const box = document.createElement('div'); const secs = []; window.PDAY.view(box, { sec: (b, t, html) => { secs.push(t + '|' + (html || '')); const d = document.createElement('div'); d.innerHTML = html || ''; b.appendChild(d); return d; } }); return secs.some(x => x.startsWith('שחמט|') && /שלב \d+ מתוך 8/.test(x)) || secs.some(x => x.startsWith('שחמט|') && x.includes('סיים')); }));
   ok('no JS errors', errs.length === 0, errs.slice(0, 5).join(' | '));
   await b.close(); L.finish('chess', res);
 })();
