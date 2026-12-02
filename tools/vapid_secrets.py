@@ -1,22 +1,35 @@
 #!/usr/bin/env python3
 """#1586 owner script: set the two Web Push keys (VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY) as Cloudflare Pages secrets of the console (#879).
-Needs CLOUDFLARE_API_TOKEN (Pages:Edit) in the environment, like deploy.sh. Keys are generated here and never printed.
+Needs CLOUDFLARE_API_TOKEN (Pages:Edit): from the environment first, else from CLOUDFLARE_API_TOKEN= in <repo>/.env (HOWTO "put the Cloudflare token in .env").
+Keys are generated here and never printed. Needs the python package `cryptography` (pip install cryptography).
   python3 tools/vapid_secrets.py --check   read only: which of the two secrets exist (names only)
   python3 tools/vapid_secrets.py --set     back up the secret NAMES to ~/.oren/vapid_backup.json (values cannot be read back), then set both;
                                            changes nothing if the project is unreadable or either secret already exists (never overwrites)
   python3 tools/vapid_secrets.py --undo    delete the two secrets (the console then shows no notification button)
 The agents never run this."""
-import argparse, base64, json, os, sys, time, urllib.request
+import argparse, base64, json, os, re, sys, time, urllib.request
 from pathlib import Path
 
 NAMES = ("VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY")
 ACC = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "4c3b50ff49c164a76d735099e5d0e932")
 PROJECT = "oren-game"
 BACKUP = Path(os.environ.get("OREN_HOME", Path.home() / ".oren")) / "vapid_backup.json"
+ENV = Path(os.environ.get("OREN_ENV") or Path(__file__).resolve().parents[1] / ".env")
+
+def token():
+    """CLOUDFLARE_API_TOKEN from the environment, else from the repo-root .env (same pattern as playlog.py read_token), else ''."""
+    k = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
+    if k: return k
+    try: lines = ENV.read_text(encoding="utf-8").splitlines()
+    except OSError: return ""
+    for line in lines:
+        m = re.match(r"\s*(?:export\s+)?CLOUDFLARE_API_TOKEN\s*=\s*(.*)$", line)
+        if m: return m[1].strip().strip("\"'")
+    return ""
 
 def cf(method, body=None):
     """-> parsed JSON of /pages/projects/<project> or None on any error."""
-    tok = os.environ.get("CLOUDFLARE_API_TOKEN", "")
+    tok = token()
     if not tok: return None
     req = urllib.request.Request(f"https://api.cloudflare.com/client/v4/accounts/{ACC}/pages/projects/{PROJECT}", method=method,
                                  data=json.dumps(body).encode() if body is not None else None,
@@ -54,9 +67,10 @@ def main(argv=None, call=None, gen=None, backup=None):
         print("vapid_secrets: both secrets deleted (undo done)"); return 0
     if not a.set: print("vapid_secrets: " + state + "; run with --set to create the missing pair"); return 0
     if any(n in have for n in NAMES): print("vapid_secrets: " + state + "; one already exists, nothing changed (use --undo first to replace)"); return 1
+    try: k = (gen or keypair)()          # keys first: a missing package must not leave a backup behind or touch Cloudflare
+    except ImportError: print("vapid_secrets: the python package 'cryptography' is missing (pip install cryptography); nothing changed"); return 1
     bk.parent.mkdir(parents=True, exist_ok=True)
     bk.write_text(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M"), "secret_names_before": sorted(have)}), encoding="utf-8")
-    k = (gen or keypair)()
     if not patch({n: {"type": "secret_text", "value": k[n]} for n in NAMES}): print("vapid_secrets: set failed; nothing changed"); return 1
     print(f"vapid_secrets: both secrets set (values not shown); backup of names: {bk}; undo: python3 tools/vapid_secrets.py --undo"); return 0
 

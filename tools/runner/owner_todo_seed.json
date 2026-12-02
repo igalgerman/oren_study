@@ -190,11 +190,12 @@
   "issue": 1586,
   "title_he": "להפעיל התראות קונסולה: שני מפתחות הדחיפה (#879)",
   "steps_he": [
-   "לפתוח PowerShell ולהריץ: python3 tools/vapid_secrets.py --set (מגבה קודם, לא מדפיס מפתח; ביטול: --undo)",
+   "לפתוח PowerShell ולהריץ: C:\\Users\\97254\\miniforge3\\python.exe C:\\work\\Oren_study\\a\\tools\\vapid_secrets.py --set (מגבה קודם, לא מדפיס מפתח; ביטול: --undo)",
    "בטלפון (אפליקציה על מסך הבית): לפתוח את /console ולהקיש על כפתור ההתראות",
    "לוודא שמגיעה התראה על שאלה חדשה, ואז ללחוץ 'עשיתי'"
   ],
-  "check": "pages-secret:VAPID_PRIVATE_KEY",
+  "check": "",
+  "skip_if": "pages-secret:VAPID_PRIVATE_KEY",
   "kind": "step"
  }
 ]

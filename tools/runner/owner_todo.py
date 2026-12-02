@@ -145,12 +145,14 @@ def build(project, repo, issue, title, steps, check="", kind="step", slug=None):
     return {"key": make_key(project, repo, slug or title_slug(title)), "project": project, "repo": repo, "issue": issue, "kind": kind,
             "title_he": title, "steps_he": steps, "check": check or ""}
 
-def add(c, it, ctx, record_done=False):
-    """Run the check once: already done -> not added (record_done: added as done, for the seed). -> 'added' | 'done' | 'exists' | 'failed'."""
+def add(c, it, ctx, record_done=False, skip_if=""):
+    """Run the check once: already done -> not added (record_done: added as done, for the seed). -> 'added' | 'done' | 'exists' | 'failed'.
+    skip_if (#1586): a state check that only decides 'already set = no ask' (nothing recorded); the item's own check stays '' when the owner must confirm."""
     have = {x["key"]: x for x in (fetch(c, "all") or [])}
     if it["key"] in have: return "exists"
     old = have.get(make_key(it["project"], it["repo"], slugify(it["title_he"])))   # #1523: an item made before the hash keeps its old key; the same title is still 'exists'
     if old and old.get("title_he") == it["title_he"]: return "exists"
+    if skip_if and run_check(skip_if, it["repo"], ctx) is True: return "done"
     r = run_item(dict(it, created_at=0), ctx) if it["check"] else None
     if r is True:
         if not record_done: return "done"
@@ -164,7 +166,7 @@ def seed(c, ctx, cfg=None):
         try: repo = repo_of(s["project"], cfg)
         except KeyError as e: log(f"seed skipped: {e}"); n["failed"] += 1; continue
         it = build(s["project"], repo, s.get("issue"), s["title_he"], s.get("steps_he", []), s.get("check", ""), s.get("kind", "step"), s["slug"])
-        n[add(c, it, ctx, record_done=True)] += 1
+        n[add(c, it, ctx, record_done=True, skip_if=s.get("skip_if", ""))] += 1
     return n
 
 # ---------- the watchdog tick ----------
