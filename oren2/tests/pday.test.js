@@ -165,7 +165,8 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
     ok('#614 right after the tap the parent sees "נשלח…"', /נשלח…/.test(await nowTxt()), await nowTxt());
     ok('#614 (the skip is on the server)', ((JSON.parse(KV.values().next().value).set || {}).pc || []).some(c => c.i === nid));
     /* each test page has its own fake clock from its load, so C's write gets a later time by hand (like a device whose clock runs ahead) */
-    await C.evaluate(() => { const O = window.OREN, s = window.TAL.S().set; s.brk = 30; O.persist(); O.save.setT = Date.now() + 600000; return O.famNow(); }); await sleep(300);
+    await C.evaluate(() => { const O = window.OREN, s = window.TAL.S().set; s.brk = 30; O.persist(); O.save.setT = Date.now() + 600000; return O.famNow(); });
+    for (let k = 0; k < 50 && JSON.parse(KV.values().next().value).set.brk !== 30; k++) await sleep(100);   // wait for C's save to land (a fixed sleep was too short under load)
     const srvPc = (JSON.parse(KV.values().next().value).set || {}).pc || [];
     ok('#614 a later save from another parent copy keeps the skip on the server', srvPc.some(c => c.i === nid) && JSON.parse(KV.values().next().value).set.brk === 30, JSON.stringify(srvPc.map(c => c.k)));
     await C.context().close();
