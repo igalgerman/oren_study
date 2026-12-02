@@ -747,3 +747,32 @@ assert marked == [(key, MOK.OK)] and mo_gate(HEAD1) == "open" and mo_gate(HEAD2)
 key, t0 = scenario(); assert QW.load()[key]["pid"] and json.loads((QW.DIR / f"{key}.json").read_text(encoding="utf-8"))["questions"][0]["other"] is True
 R.CFG["console_answers"] = False; CM.CONF.write_text(CONF_OK)
 print("ok qwin #1301 merge-ok PC page when the console is unavailable")
+
+# #1419: a session that reports the PushNotification tool missing is not chosen again; when none can push: one log line + one alarm, the page stays
+QW.NOPUSH.unlink(missing_ok=True)
+logged.clear(); QW.log = logged.append; h5 = FakeHerdr(); QW._hc, QW._run = h5.hc, h5.run
+st = {"m1": {"name": "question-m1", "since": 0, "via": "inbox", "pushed": 0},
+      "m2": {"name": "question-m2", "since": 0, "via": "orchestrator", "pushed": 0}}
+h5.screen = {"inbox": "> PHONE PUSH (owner-q:m1, #390) ...\nPUSH-RESULT m1 failed no such tool: PushNotification is not available in this session\n",
+             "orchestrator": "> PHONE PUSH (owner-q:m2, #390) ...\nPUSH-RESULT m2 failed Not sent because you're active in this terminal\n"}
+QW.check_pushes(st, now=60)
+assert QW.nopush() == {"inbox"}, QW.nopush()                                   # only the missing tool counts, not 'active in this terminal'
+assert "via" not in st["m1"] and not st["m1"].get("not_sent"), st["m1"]        # m1 can be handed to another session
+assert st["m2"]["not_sent"], st["m2"]
+assert any("inbox" in l and "no PushNotification tool" in l for l in logged), logged
+# tick: the next push goes only to a session that can push
+h5.status = {"inbox": "idle", "orchestrator": "idle"}; opened.append({"key": "k9", "window": "#9", "source": "issue-9", "text": "שאלה 9?", "url": "u9"})
+st0 = QW.load(); st0["m1"] = {"name": "question-m1", "since": 0, "pushed": 0, "pid": 1, "last_start": 5000}; QW.save(st0); QW._alive = lambda pid: True
+QW.tick(h5.ts(), now=5000)
+p9 = [s[0] for s in h5.sent if "PushNotification" in s[1]]
+assert p9 and set(p9) == {"orchestrator"}, (p9, h5.sent)                      # never the inbox (no tool there)
+# no session can push: one log line and one alarm (hc send), the question page stays open, nothing is sent to pushers as a push
+QW.mark_nopush("orchestrator"); logged.clear(); h5.sent.clear()
+opened.append({"key": "k10", "window": "#10", "source": "issue-10", "text": "שאלה 10?", "url": "u10"})
+QW.tick(h5.ts(), now=5100); QW.tick(h5.ts(), now=5200)
+assert not [s for s in h5.sent if "PHONE PUSH" in s[1]], h5.sent
+assert sum("ALARM" in s[1] and "phone push" in s[1] for s in h5.sent) == 1, h5.sent                 # once, not every tick
+assert sum("no session can send a phone push" in l for l in logged) == 1, logged
+assert "k10" in QW.load() and QW.load()["k10"]["pid"], "the page still starts"
+QW.NOPUSH.unlink(missing_ok=True)
+print("ok qwin #1419 sessions without PushNotification are skipped, alarm when none can push")
