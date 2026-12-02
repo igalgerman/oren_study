@@ -5,7 +5,7 @@ script (no model call) and the automatic archive of notes whose issue closed.
   python tools/runner/startup.py state     -> live state in a few lines (open PRs, freeze, governor, issue counts); never written into notes
   python tools/runner/startup.py archive   -> move closed-issue entries of every role state file to <role>-archive.md (no role reads that at start)
 Notes entry = a line starting with '- ' that names its issue as #n. An entry whose issues are all closed is archived; entries without an issue stay."""
-import json, os, re, subprocess, sys
+import json, os, re, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -16,9 +16,12 @@ SHARED = [("CLAUDE.md", 10500), ("FLOW.md", 26000)]
 CAPS = {
     "orchestrator": SHARED + [("ORCHESTRATOR.md", 8000)],
     "inbox":        SHARED,
-    "inspector":    [("docs/roles/INSPECTOR_HANDOFF.template.md", 5000)],
+    "inspector":    [("docs/roles/INSPECTOR_HANDOFF.template.md", 5000)],   # + the LIVE file, see LIVE below
     "executor":     [("docs/roles/EXECUTOR.md", 6000)],
 }
+# The files a role really reads that live outside the repo (path from config.toml; skipped when missing, as in CI). The inspector reads
+# INSPECTOR_HANDOFF.md (config `inspector_handoff`), not the template: recover.INSPECTOR_PROMPT says 'read it and follow it'.
+LIVE = {"inspector": [("inspector_handoff", "INSPECTOR_HANDOFF.md", 12000)]}   # role -> [(config key, label, cap)]
 STATE_CAP = 4000          # the rolling handoff (.runs/roles/<role>-state.md) of every control role
 ROLES = tuple(CAPS)
 
@@ -30,20 +33,31 @@ def _size(p):
     try: return len(Path(p).read_text(encoding="utf-8"))
     except OSError: return None
 
-def measure(root=None, runs=None):
-    """-> {role: [(name, size or None, cap)]}; the live state file is part of every role's start-up."""
+def live_path(key, cfg=None):
+    """Path of an outside-the-repo start-up file from config.toml (R.CFG), or None when the config has none."""
+    try:
+        if cfg is None:
+            import runner as R; cfg = R.CFG
+        v = cfg.get(key); return Path(v) if v else None
+    except Exception: return None
+
+def measure(root=None, runs=None, cfg=None):
+    """-> {role: [(name, size or None, cap)]}; the live state file and the role's live outside-the-repo files are part of its start-up."""
     root = Path(root or ROOT); out = {}
     for role, files in CAPS.items():
-        out[role] = [(f, _size(root / f), cap) for f, cap in files] + [(f"{role}-state.md", _size(state_path(role, runs)), STATE_CAP)]
+        live = []
+        for k, lbl, cap in LIVE.get(role, []):
+            p = live_path(k, cfg); live.append((lbl, _size(p) if p else None, cap))
+        out[role] = [(f, _size(root / f), cap) for f, cap in files] + live + [(f"{role}-state.md", _size(state_path(role, runs)), STATE_CAP)]
     return out
 
-def over(root=None, runs=None):
+def over(root=None, runs=None, cfg=None):
     """-> list of 'role: file is N chars, cap M' for every start-up file over its cap (a missing file is not over)."""
-    return [f"{r}: {n} is {s} chars, cap {c}" for r, rows in measure(root, runs).items() for n, s, c in rows if s is not None and s > c]
+    return [f"{r}: {n} is {s} chars, cap {c}" for r, rows in measure(root, runs, cfg).items() for n, s, c in rows if s is not None and s > c]
 
-def report(root=None, runs=None):
+def report(root=None, runs=None, cfg=None):
     lines = []
-    for r, rows in measure(root, runs).items():
+    for r, rows in measure(root, runs, cfg).items():
         tot = sum(s or 0 for _, s, _ in rows)
         lines.append(f"{r}: {tot} chars (~{tot // 4} tokens) = " + ", ".join(f"{n} {s if s is not None else '-'}/{c}" for n, s, c in rows))
     return "\n".join(lines)
@@ -80,56 +94,66 @@ def archive_role(role, is_closed, runs=None):
     except OSError: return 0
     return len(gone)
 
-# ---------- 1: live state by script ----------
-def _gh(*a):
-    try: r = subprocess.run(["gh", *a], capture_output=True, text=True, timeout=60); return r.returncode, r.stdout
-    except (OSError, subprocess.SubprocessError): return 1, ""
-
-def _repo():
+# ---------- 1: live state by script (reads the one GitHub reader, #329: the shared cache; a gap is read through R.gh, never a raw gh call) ----------
+def _cache():
     try:
-        import tomllib; return tomllib.loads((ROOT / "projects.toml").read_text(encoding="utf-8")).get("infra_repo") or "igalgerman/oren_study"
-    except Exception: return "igalgerman/oren_study"
+        import ghcache
+        return ghcache.load() if ghcache.freshness()[0] == "ok" else None
+    except Exception: return None
 
-def live_state(gh=_gh, runs=None, repo=None):
+def _gh(*a):
+    """A read the cache cannot answer: R.gh (privacy scrub #783, the cache, the two identities). -> (rc, out)."""
+    try:
+        import runner as R; return R.gh(*a)
+    except Exception: return 1, ""
+
+def live_state(cache=None, gh=_gh, runs=None):
     """-> a few plain lines: freeze, governor, open PRs, open issues by label. No model, nothing written. A source that fails says 'unknown'."""
-    runs = Path(runs or _runs()); repo = repo or _repo(); L = []
+    runs = Path(runs or _runs()); L = []; c = cache if cache is not None else _cache()
     L.append("freeze: " + ("FROZEN" if (runs / "frozen").exists() else "off"))
     try:
         g = json.loads((runs / "governor.json").read_text(encoding="utf-8"))
         L.append("governor: lanes=%s stop=%s pct=%s" % (g.get("lanes"), g.get("stop"), g.get("pct")))
     except Exception: L.append("governor: unknown")
-    rc, out = gh("api", f"repos/{repo}/pulls?state=open&per_page=100")
-    try: prs = json.loads(out) if rc == 0 else None
-    except ValueError: prs = None
+    if c:
+        prs = [p for p in c.get("prs", []) if p.get("state") == "OPEN"]; iss = list(c.get("open", []))
+    else:
+        rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", "number,title,isDraft")
+        try: prs = json.loads(out) if rc == 0 else None
+        except ValueError: prs = None
+        rc, out = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels")
+        try: iss = json.loads(out) if rc == 0 else None
+        except ValueError: iss = None
     if prs is None: L.append("open PRs: unknown")
     else:
-        L.append(f"open PRs: {len(prs)}" + "".join(f"\n  #{p['number']} {'draft ' if p.get('draft') else ''}{p['title'][:70]}" for p in prs[:15]))
-    rc, out = gh("api", f"repos/{repo}/issues?state=open&per_page=100")
-    try: iss = [i for i in json.loads(out) if "pull_request" not in i] if rc == 0 else None
-    except ValueError: iss = None
+        L.append(f"open PRs: {len(prs)}" + "".join(f"\n  #{p['number']} {'draft ' if p.get('isDraft') else ''}{p['title'][:70]}" for p in prs[:15]))
     if iss is None: L.append("open issues: unknown")
     else:
         by = {}
         for i in iss:
-            for lb in i.get("labels", []) or [{"name": "(none)"}]: by[lb["name"]] = by.get(lb["name"], 0) + 1
+            for lb in i.get("labels") or [{"name": "(none)"}]: by[lb["name"]] = by.get(lb["name"], 0) + 1
         L.append(f"open issues: {len(iss)} (" + ", ".join(f"{k} {v}" for k, v in sorted(by.items(), key=lambda x: -x[1])[:8]) + ")")
     return "\n".join(L)
 
-def closed_checker(gh=_gh, repo=None):
-    repo = repo or _repo(); cache = {}
+def closed_checker(cache=None, gh=_gh):
+    """-> is_closed(n): from the shared cache when it knows the issue; else ONE R.gh issue view (answered from the cache or GitHub). Unknown = not closed."""
+    c = cache if cache is not None else _cache(); known = {}
+    if c:
+        for i in c.get("closed", []): known[i["number"]] = True
+        for i in c.get("open", []): known[i["number"]] = False
     def is_closed(n):
-        if n not in cache:
-            rc, out = gh("api", f"repos/{repo}/issues/{n}")
-            try: cache[n] = rc == 0 and json.loads(out).get("state") == "closed"
-            except ValueError: cache[n] = False
-        return cache[n]
+        if n not in known:
+            rc, out = gh("issue", "view", str(n), "--json", "state")
+            try: known[n] = rc == 0 and json.loads(out).get("state", "").upper() == "CLOSED"
+            except (ValueError, AttributeError): known[n] = False
+        return known[n]
     return is_closed
 
-def tick(alarm, log=print, is_closed=None, root=None, runs=None):
+def tick(alarm, log=print, is_closed=None, root=None, runs=None, cfg=None):
     """Watchdog (every 30 min): alarm for each start-up file over its cap, and archive closed-issue notes. Never raises. -> (over list, lines archived)."""
     try:
-        o = over(root, runs)
-        for line in o: alarm("startup-over-cap", line.split(" is ")[0], "START-UP FILE OVER ITS CAP (#1322): " + line + ". Move detail to docs/agents/ and leave a pointer.")
+        o = over(root, runs, cfg)
+        for line in o: alarm("startup-over-cap", line.split(" is ")[0], "START-UP FILE OVER ITS CAP (#1322): " + line + (". Trim it: the live inspector file is outside the repo, cut old entries." if "INSPECTOR_HANDOFF.md" in line else ". Move detail to docs/agents/ and leave a pointer."))
         n = sum(archive_role(r, is_closed or closed_checker(), runs) for r in ROLES)
         if n: log(f"startup: archived {n} note lines of closed issues")
         return o, n
