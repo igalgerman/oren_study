@@ -2692,6 +2692,7 @@ def review_colours(round1=""):
                "and write `VERDICT: PASS-NOTES decided: <option taken> (rule), other options: <a>, <b>` (use commas inside an option list); it merges as usual and goes to the owner's weekly round as a notice; "
                "`VERDICT: FIX <points>` (RED). Judge against the issue's `## Acceptance` list (#186). RED ONLY for: a missed Acceptance point, wrong behaviour for the kid or the parent, "
                "a failing or missing test for the change, security, data loss, a broken build. "
+               "A flaky check seen in the PR (a note like 'flaky 2 of 3') is `VERDICT: FIX` (#1475), unless it is fixed in the PR, or an issue for it exists AND the check then passed 3 of 3 runs. "
                "Justify each RED point in one line. Everything else is a BLUE note, never FIX.\n" + TEST_LEVELS)
     if round1:
         colours += ("\nThis is a re-review: check ONLY whether these round-1 RED points are fixed, raise NO new nits and no new points "

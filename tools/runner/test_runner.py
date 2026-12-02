@@ -2615,3 +2615,10 @@ try:
 finally:
     r.ROOT, r.CFG = _sv1378
 print("ok #1378 game_tree_file: own checkout, else game_checkout, else a one-line 'could not run'")
+
+# #1475: a flaky check seen in the PR is FIX unless fixed in the PR, or an issue exists AND the check then passed 3 of 3 runs; FLOW.md says it too
+for _p in (r.review_prompt(7, 9), r.remote_review_prompt(7, 9), r.api_review_prompt(7, 9)):
+    assert "flaky" in _p and "3 of 3" in _p and "VERDICT: FIX" in _p, _p[-900:]
+_flow = (__import__("pathlib").Path(__file__).resolve().parents[2] / "FLOW.md").read_text(encoding="utf-8")
+assert "flaky" in _flow.split("## If you are a REVIEWER", 1)[1].split("\n## ", 1)[0] and "3 of 3" in _flow
+print("ok #1475 flaky check is FIX")

@@ -351,6 +351,15 @@ def _run2(args, **k):
 s = r.start(7, "t", ".", run=_run2, effort="high")
 bgs = [" ".join(a) for a in ran if "--bg" in a]
 assert s["ok"] and len(bgs) == 2 and "--effort" in bgs[0] and "--effort" not in bgs[1], bgs
+# #1453: only an error about the effort flag drops the effort; any other error is reported and the requested effort is kept (no second start)
+ran.clear()
+def _run3(args, **k):
+    ran.append(args)
+    if "read" in args: return (0, "Error: login revoked, run claude login")
+    return (0, "")
+s = r.start(7, "t", ".", run=_run3, effort="high")
+bgs = [" ".join(a) for a in ran if "--bg" in a]
+assert not s["ok"] and "login revoked" in s["error"] and len(bgs) == 1 and "--effort high" in bgs[0], (s, bgs)
 print("ok remote effort")
 
 # #1237: a slow start (window empty at the first read) is waited for, never reported as 'no output'; a real error ends it at once
