@@ -504,6 +504,11 @@ def topics_tick():
     import topics; importlib.reload(topics)
     (BO.failed if topics.tick() else BO.ok)("topics", alert=tell)
 
+def console_state_tick():
+    """#888: the status card 'מה קורה': one small json per project from the gh cache pushed to the console (a plain script, no model)."""
+    import console_state; importlib.reload(console_state)
+    (BO.failed if console_state.tick() else BO.ok)("console_state", alert=tell)
+
 def todo_tick():
     """#895: owner to-do list: done checks per repo, 'עשיתי' taps, daily reminder, Sunday round. Bounded like every tick call."""
     if not BO.due("todo"): return
@@ -531,15 +536,25 @@ def nightly_tick():
     nightly.night_report_if_due(tell, log)   # #282
     import usage_review; usage_review.tick(tell, log, alarm)   # #1483: weekly usage review (one Opus agent), first run 3 Dec
 
+_cw = {"at": 0, "v": False}
+def cloud_ran(now=None):
+    """#860: True when cloud-watch (GitHub Actions) really ran the checks in the last 15 min: the PC skips what it did. Asked at most
+    every 2 min; each new run's notes for the orchestrator are relayed here once (cloudwatch.sync). Config cloud_watch = false: never."""
+    import cloudwatch
+    now = now or time.time()
+    if now - _cw["at"] >= 120: _cw.update(at=now, v=cloudwatch.sync(R.gh, tell, now))
+    return _cw["v"]
+
 def parked_tick():
     """#282, once an hour: orphaned batch members / due polish lists get ready-for-agent; parked later/manual -> the orchestrator."""
     import parked
-    parked.tick(tell=tell, log=log, alarm=alarm)
+    parked.tick(tell=tell, log=log, alarm=alarm, act=not cloud_ran())     # #860: cloud-watch does the actions, the PC keeps the alarms
 
 def issues_stuck_tick():
     """#280: no issue sits without a live state; owner questions re-pushed at 4 h, the 24 h rule."""
-    import stuck
-    stuck.tick(tell=tell, log=log)
+    import stuck, cloudwatch
+    claim = (lambda n, h, m: cloudwatch.claim_stuck(R.gh, n, h, m)) if cloudwatch.enabled() else None   # #860: one alarm per episode, PC or cloud
+    stuck.tick(tell=tell, log=log, alarm=not cloud_ran(), claim=claim)
 def privacy_tick(now=None, cache=None, gh=None):
     """#783, every 10 min: no names file -> ONE warning a day; else issues/PRs touched in the last 30 min (ghcache read, no extra calls)
     whose title, body or new/edited comment holds the kid's name are rewritten through the scrub (cloud sessions write with their own gh)."""
@@ -560,7 +575,7 @@ def privacy_tick(now=None, cache=None, gh=None):
 def due_tick():
     """#241, every 10 min: a passed 'Due:' line in an open issue -> one 'Due reached' comment + the orchestrator (+ owner popup)."""
     import due
-    due.tick(tell=tell, log=log)
+    due.tick(tell=tell, log=log, scope="owner" if cloud_ran() else None)     # #860: cloud-watch does the plain ones, the PC the `owner` popups
 
 def canary_tick():
     import canary; canary.tick(say=lambda t: alarm("CANARY", "", t), log=lambda m: log("canary: " + m))   # #330
@@ -889,6 +904,7 @@ def tick():
         step("console_tick", console_tick)
         step("console_msgs_tick", console_msgs_tick)  # #887
         step("topics_tick", topics_tick)  # #949
+        step("console_state_tick", console_state_tick)  # #888
         step("resume_tick", resume_tick)
         step("check_lanes", check_lanes, ts)
         step("check_intake", check_intake, ts)
@@ -1267,8 +1283,8 @@ def mergegap_tick(now=None):
     now = now or time.time()
     if now - _mergegap["last"] < 300: return
     _mergegap["last"] = now
-    import mergegap, merge; importlib.reload(mergegap)
-    rows = mergegap.tick(R.gh, merge.merge_pr, alarm, R.RUNS / "mergegap.json", now=now)
+    import mergegap, merge, merge_rules; importlib.reload(mergegap)
+    rows = mergegap.tick(R.gh, merge.merge_pr, alarm, R.RUNS / "mergegap.json", now=now, where=merge_rules.where(R.CFG))   # #862
     if rows: log(f"#1472 merge gap: {len(rows)} PR(s) due: " + ", ".join(f"#{r['pr']}{' P0' if r['p0'] else ''}{' held:' + r['held'] if r['held'] else ''}" for r in rows))
 
 def lock_tick(now=None):
@@ -1467,6 +1483,8 @@ def health_tick():
     """#1222 (H1, #1068): one health pass (metrics only, 5 min gate inside). Own step so a failing health pass never skips the others (#445)."""
     import health; importlib.reload(health)
     health.tick()
+    import health_act; importlib.reload(health_act)       # #1223 (H5-H8): red alarm, healing ladder, card, daily line; works on the state health.tick just wrote
+    health_act.run(alarm=alarm)
 
 _imod = {"last": 0.0}
 def inspector_mod_tick():

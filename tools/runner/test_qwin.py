@@ -617,6 +617,7 @@ chain[0] = [10]; QW._chain = lambda: chain[0]; QW.is_inspector = QW.is_inspector
 QW.live_terminals = lambda: [INS, other]; QW._inspector_dir = lambda: Path(D)
 OQ.open_list = lambda gh=None: [dict(q) for q in opened]
 OQ.mark_answered = lambda key, answer="", gh=None: (marked.append((key, answer)), True)[1]
+CM.CONF = tmp / "console.json"                               # #1363: explicit, whatever ran before
 CM.CONF.write_text(json.dumps({"url": "https://c.test", "push_key": "pk", "read_key": "rk"}))
 def mo_question(head, pr=7, n=None):
     text = MOK.question(pr, head, f"Tier R rule {N[0] if n is None else n}", "VERDICT: PASS", R.REPO)   # unique key per scenario (comments are cached per key)
@@ -752,3 +753,39 @@ print("ok qwin #1301 merge-ok PC page when the console is unavailable")
 _tb = OQ.body(OQ.TEST_PREFIX + "0123456789"[:8], "#9", "QUESTION: did the page open?")
 assert OQ.open_questions([{"body": _tb, "url": "u"}]) == [], "a test key is not open, so qwin plans no page for it"
 print("ok qwin #905 test question keys are never open")
+
+# ---------- #1363: review notes of #1357 ----------
+# 1) merge-ok pages share nothing with the window cap of regular questions
+_mk = lambda k, text, src: {"key": k, "source": src, "text": text, "gates": []}
+_reg = [_mk(f"r{i}", f"question {i}?", f"#9{i}") for i in range(QW.MAX_WINDOWS)]
+_mo = {"key": "mo1", "source": "#70", "text": mo_question(HEAD1)[1], "gates": [70]}
+_st = {q["key"]: {"name": QW.win_name(q), "text": q["text"], "since": 0} for q in _reg}
+assert QW.plan(_reg + [_mo], [], _st, 10, down={"mo1"})[0] == [_mo], "cap full of regular windows: the merge-ok page still starts"
+_stm = {"mo1": {"name": QW.win_name(_mo), "text": _mo["text"], "since": 0}}
+_reg2 = [_mk(f"s{i}", f"question {i}?", f"#8{i}") for i in range(QW.MAX_WINDOWS)]
+assert QW.plan([_mo] + _reg2, [], _stm, 10, down={"mo1"})[0] == _reg2, "an open merge-ok page takes no regular slot"
+# 2) options that do not parse: the page still has exactly the two options
+_bad = {"key": "mo2", "text": "אישור מיזוג: PR #7 - בלי אפשרויות\nhttps://github.com/x/y/pull/7\nmerge-ok PR #7 head " + HEAD1}
+_it = QW.page_data(_bad)["questions"][0]
+assert _it["options"] == [MOK.OK, MOK.LATER] and not _it.get("free") and not _it.get("other"), _it
+# 4) a swallowed exception is logged
+_logs = []; _lg = QW.log; QW.log = _logs.append; _ld = CM._load
+CM._load = lambda: (_ for _ in ()).throw(RuntimeError("boom"))
+QW.merge_ok_console_down({"key": "k", "at": iso(0)}, 10); CM._load = _ld; QW.log = _lg
+assert any("boom" in m for m in _logs), _logs
+# 3) the carded flag is cleared when the console dies later; the 30 min restart from the last good push
+key, t0 = mo4(); assert CM.tick(now=t0 + 5, answers=True) is False and key in CM._load()["carded"]
+net2.fail = True; CM.tick(now=t0 + 5 + CM.EVERY_S, answers=True)
+assert key not in (CM._load().get("carded") or []), "console died: no longer carded"
+assert QW.merge_ok_console_down(opened[0], t0 + 5 + CM.EVERY_S + 1) == "", "just died: the 30 minutes start from the last good push"
+assert QW.merge_ok_console_down(opened[0], t0 + 5 + 1800) != "", "dead for 30 min: the PC page"
+net2.fail = False
+# 5) console back: the PC page closes (no second answer path); an already tapped page is still read
+key, t0 = mo4(); R.CFG["console_answers"] = False; QW.tick(h7.ts(), now=t0 + 60); assert asked() == [key] and QW.load()[key]["pid"]
+R.CFG["console_answers"] = True; assert CM.tick(now=t0 + 100, answers=True) is False
+QW.tick(h7.ts(), now=t0 + 160); assert key not in QW.load(), "console back: the page entry is closed"
+key, t0 = mo4(); R.CFG["console_answers"] = False; QW.tick(h7.ts(), now=t0 + 60); tap(key, MOK.OK)
+R.CFG["console_answers"] = True; CM.tick(now=t0 + 100, answers=True); QW.tick(h7.ts(), now=t0 + 160)
+assert marked == [(key, MOK.OK)], "a tap already made is not lost when the console returns"
+R.CFG["console_answers"] = False; CM.CONF.write_text(CONF_OK)
+print("ok qwin #1363 merge-ok review notes")

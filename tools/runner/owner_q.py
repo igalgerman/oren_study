@@ -150,10 +150,17 @@ def _bounded(fn, text, secs):
     t = threading.Thread(target=run, daemon=True); t.start(); t.join(secs)
     return box[0] if box and not t.is_alive() else None
 
+ROUND_RE = re.compile(r"\s*<!--\s*round:[a-z-]+(?:\s+min:\d+)?\s*-->")   # #1079: owner_round.marker(); it rides in the question text, never in what is translated or shown
+
+def split_round(question):
+    """-> (question without the round marker, the marker or '')."""
+    m = ROUND_RE.search(question or "")
+    return (ROUND_RE.sub("", question).strip(), m[0].strip()) if m else (question, "")
+
 def hebrew_of(question):
     """#696: the question as Hebrew; a Hebrew text stays; None = a Hebrew text or empty. #699: an English text whose translation
     failed or timed out -> the fixed Hebrew fallback line (the caller adds the issue link), never the English."""
-    q = re.sub(r"^QUESTION:\s*", "", question or "").strip()
+    q = re.sub(r"^QUESTION:\s*", "", split_round(question)[0] or "").strip()
     if not q or is_hebrew(q) or q.startswith("אישור מיזוג"): return None   # #904: a merge-ok question is Hebrew by design
     return _bounded(TRANSLATE or _claude_hebrew, q, TR_TIMEOUT_S) or FALLBACK_HE
 
@@ -171,13 +178,14 @@ def shown_text(question, tail="", he=None, window=""):
 
 def body(key, window, question, tail="", gates=(), he=None):
     """#877: the #205 comment (public repo): the key, the issue/window, the gates marker and a console pointer. NEVER the question text
-    (it goes to the private local store `texts` of the state, and from there to the console D1)."""
+    (it goes to the private local store `texts` of the state, and from there to the console D1). A round marker (#1079) moves into the header."""
+    question, rnd = split_round(question)
     ref = issue_ref(window)
     head = f"**{ref}**" + (f" (חלון `{window}`)" if window and window != ref else "") if ref else f"חלון `{window}`"
     g = f"<!-- gates: {' '.join(f'#{n}' for n in gates)} -->" if gates else ""
     link = console_link()
     mk = re.search(r"merge-ok PR #\d+ head [0-9a-f]{40}", question or "")          # the machine marker the merge gate reads (merge_ok.MARK_RE): not question text
-    return (f"{MARK}<!-- owner-q:{key} -->{g}\n{head}\n\n**שאלה:** בקונסולה (הטקסט לא נשמר כאן)" + (f" {link}" if link else "")
+    return (f"{MARK}<!-- owner-q:{key} -->{g}{rnd}\n{head}\n\n**שאלה:** בקונסולה (הטקסט לא נשמר כאן)" + (f" {link}" if link else "")
             + (f"\n\n{mk[0]}" if mk else "") + "\n\nענה בקונסולה (או לאורקסטרטור). אחרי שהתשובה הועברה: `ANSWERED owner-q:" + key + "`")
 
 def owner_reacted(c):
@@ -256,10 +264,23 @@ def yes_in(out):
     ans = [a.strip() for a in out[6:].splitlines()[0].split(" | ")]
     return any(YES_RE.match(a) for a in ans) and not any(NO_RE.match(a) for a in ans)
 
+def gate_child_cmd(n):
+    return [sys.executable, str(HERE / "owner_q.py"), "gate", f"#{n}"]
+
 def yes_gate(n):
-    """#1381: the one gate for irreversible owner-approved tools (move_to_data, privacy_cleanup): open only on a real yes for issue n, not on any answer."""
-    r = subprocess.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{n}"], capture_output=True, text=True)
-    return r.returncode == 0 and yes_in(r.stdout)
+    """#1381: the one gate for irreversible owner-approved tools (move_to_data, privacy_cleanup): open only on a real yes for issue n, not on any answer.
+    #1679: the child is read as UTF-8 (a Hebrew answer is not decodable in cp1255); a read failure is printed and raises GateUnreadable, never a silent CLOSED."""
+    try:
+        r = subprocess.run(gate_child_cmd(n), capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
+    except Exception as e:
+        raise GateUnreadable(f"gate could not be read: {type(e).__name__}: {e}")
+    if not (r.stdout or "").startswith(("OPEN", "CLOSED")):      # the child answers OPEN:/CLOSED: (exit 1 = closed); anything else = unreadable
+        raise GateUnreadable(f"gate could not be read: child exit {r.returncode}: {(getattr(r, 'stderr', '') or r.stdout or '').strip()[-300:]}")
+    return yes_in(r.stdout)
+
+class GateUnreadable(Exception):
+    """#1679: the gate child failed or could not be decoded: callers say 'could not be read', never 'CLOSED'."""
 
 def merge_state(n, issue_comments, question_comments):
     """Pure (#636): the owner gate as the merge sees it -> 'none' (no owner question about #n: not owner-gated), 'open', 'closed',
@@ -314,7 +335,7 @@ def open_questions(comments):
         window = (w[1] or w[2]) if w else ""
         en = re.search(r"<details><summary>English original</summary>\s*(.*?)\s*</details>", b, re.S)   # #1233: the factory board shows this line
         out.append({"key": m[1], "window": window, "source": src[1] if src else window,
-                    "text": q[1].strip() if q else "", "en": en[1].strip() if en else "", "gates": gates_of(b), "url": c.get("url", ""), "at": c.get("createdAt", "")})
+                    "text": q[1].strip() if q else "", "round": (ROUND_RE.search(b) or [""])[0].strip(), "en": en[1].strip() if en else "", "gates": gates_of(b), "url": c.get("url", ""), "at": c.get("createdAt", "")})
     return out
 
 # ---------- GitHub side ----------
@@ -750,8 +771,15 @@ def main(argv):
     gates = []
     if argv[:1] == ["ask"] and "--gates" in argv[:-1]:     # #630: ask ... --gates 64,65
         i = argv.index("--gates"); gates = [int(x) for x in re.findall(r"\d+", argv[i + 1])]; argv = argv[:i] + argv[i + 2:]
+    rnd = ""
+    if argv[:1] == ["ask"] and "--round" in argv[:-1]:     # #1079: ask ... --round voice|story|screen|weekly-report [--min 5]: a judgment question for the owner round
+        import owner_round as ORD
+        i = argv.index("--round"); kind = argv[i + 1]; argv = argv[:i] + argv[i + 2:]; mins = None
+        if "--min" in argv[:-1]: j = argv.index("--min"); mins = argv[j + 1]; argv = argv[:j] + argv[j + 2:]
+        try: rnd = " " + ORD.marker(kind, int(mins) if mins is not None else None)
+        except ValueError as e: print(e); return 2
     if len(argv) == 3 and argv[0] == "ask":
-        url = post(argv[1], "QUESTION: " + re.sub(r"^QUESTION:\s*", "", argv[2]), gates=gates)
+        url = post(argv[1], "QUESTION: " + re.sub(r"^QUESTION:\s*", "", argv[2]) + rnd, gates=gates)
         print(url or ("already posted" if url == "" else "GitHub is busy: queued, the watchdog posts it within a minute or two")); return 0
     if argv == ["open"]:
         qs = open_list()

@@ -9,7 +9,7 @@ GAME = ROOT / "oren2"  # game-tree-ok: only asserts the console is NOT in the ga
 # 1. the console source (page, api, github hook, its migrations) is under tools/console/
 PARTS = ["console_part.js", "console_page.html", "ghhook_part.js"]
 MIGR = ["0002_console.sql", "0003_console_auth.sql", "0004_todos.sql", "0005_console_msgs.sql",
-        "0006_pending_answers.sql", "0006_topics_view.sql", "0007_gh_events.sql"]
+        "0006_pending_answers.sql", "0006_topics_view.sql", "0007_gh_events.sql", "0008_console_state.sql"]
 missing = [p for p in PARTS if not (CON / p).is_file()] + [f"migrations/{m}" for m in MIGR if not (CON / "migrations" / m).is_file()]
 assert not missing, "missing from tools/console/: " + ", ".join(missing)
 
@@ -21,7 +21,7 @@ assert not left, "console files still in the game folder: " + ", ".join(left)
 
 # 3. the game keeps only its own first migration; the data (tables and columns) is the same as before the move
 TABLES = {"questions", "notices", "con_clients", "con_txn", "con_tokens", "con_otc", "con_mail", "todos", "console_msgs",
-          "console_projects", "pending_answers", "topics_view", "gh_events"}
+          "console_projects", "pending_answers", "topics_view", "gh_events", "console_state"}
 db = sqlite3.connect(":memory:")
 for d in ((GAME / "cf" / "migrations",) if GAME.is_dir() else ()) + (CON / "migrations",):  # game-tree-ok
     for m in sorted(d.glob("*.sql")):

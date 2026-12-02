@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane   # credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import merge_rules, mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane   # credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
@@ -401,6 +401,11 @@ def ci_verdict(checks):
 
 def failed_checks(checks):
     return [c.get("name", "?") for c in checks or [] if c.get("bucket") in ("fail", "cancel")]
+
+def merge_grace(by_workflow, timeout_s, poll_s):
+    """Pure (#862): the polls ci_merge waits for GitHub's / the workflow's own merge before the runner merges directly. Runner merge: 4 (as before);
+    by_workflow (merge_where = actions): the merge workflow merges and the runner never does, so it waits for the whole CI timeout."""
+    return int(timeout_s // poll_s) + 1 if by_workflow else 4
 
 def ci_merge(get_checks, rerun, merge, sleep, timeout_s=3600, poll_s=30, max_reruns=1, stamp=None, max_stale=10, ended=None, mark=None, state=None, grace=4, pending_poll_s=None):
     """Pure decision loop (#74): wait for the PR checks, then merge. Red -> rerun the failed jobs once (flaky), still red -> send back to the worker.
@@ -3410,14 +3415,17 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         w = merge_block(pr, log, sha=sha)
         if unreadable_gate(w): raise GateUnreadable(w)           # #908: no merge now, no BLOCKED; the issue is retried next pass
         return w
+    actions = merge_rules.where(CFG) == "actions" and cur_repo() == REPO   # #862: the merge workflow (INFRA repo only) merges with the App token; the runner only waits for it. A GAME PR keeps the runner merge
     def merge():                                                 # #185: no lock: GitHub merges atomically; the deploy keeps its own lock
         if refused(): return False
+        if actions: why["merge"] = "merge_where = actions: the merge workflow has not merged it"; return False
         rc_, o_ = gh("pr", "merge", str(pr), "--squash", "--match-head-commit", sha, log=log)
         if rc_ == 0 or state() == "merged": return True          # #302: GitHub's auto-merge may have merged it a moment earlier
         why["merge"] = " ".join(o_.split())[:160]
         return "moved" if head_modified(o_) else "conflict" if merge_conflict(o_) else False
     def mark():                                                  # #185: only reached after VERDICT PASS (process() calls us after the review loop)
         if refused(): return False
+        if actions: return "auto"                                # #862: no gh pr merge here; the workflow merges once review, tests and gates are in
         rc_, o_ = gh("pr", "merge", str(pr), "--auto", "--squash", "--match-head-commit", sha, log=log)
         if rc_ == 0: return "auto"
         if auto_refused_clean(o_):                               # already green and clean: GitHub refuses --auto -> merge directly
@@ -3435,7 +3443,9 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
                 return 8, f"HEAD MOVED after the review: {cur[:7]} has new commits since the reviewed {sha[:7]} that are not only merges of main; re-review"
             log_to(log, f"[runner] #344: head {sha[:7]} -> {cur[:7]} is only a merge of main: counts as reviewed, waiting for CI on it")
             sha = cur
-        res = ci_merge(get_checks, rerun, merge, time.sleep, int(CFG.get("ci_timeout_minutes", 60)) * 60, stamp=stamp, ended=over, mark=mark, state=state, pending_poll_s=60)
+        timeout_s = int(CFG.get("ci_timeout_minutes", 60)) * 60
+        res = ci_merge(get_checks, rerun, merge, time.sleep, timeout_s, stamp=stamp, ended=over, mark=mark, state=state, pending_poll_s=60,
+                       grace=merge_grace(actions, timeout_s, 30))
         if res[0] != "moved": break
     if res[0] == "ended": raise Ended("CI merge")
     if res[0] == "merged":

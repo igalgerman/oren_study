@@ -11,6 +11,7 @@ Goal: the owner answers every waiting item in one sitting, one question at a tim
 2. `gh issue list -R igalgerman/oren_study --label ready-for-human --state open --json number,title,labels,body`
 3. The owner to-do list: search `gh issue list -R igalgerman/oren_study --state open --search "owner to-do"`; if none exists, grep open issue bodies for `## Owner step` and Hebrew owner steps.
 4. PRs waiting on him: `gh pr list -R igalgerman/oren_study --state open --label owner-merge` and `--label no-automerge`.
+Judgment items (voice, story/text, screen design, weekly report) are not asked by hand: the sessions file them with `owner_q.py ask <window> "<question>" --round <kind> [--min n]` (#1079) and the console shows them one at a time under the weekly cap; if you must ask one yourself, file it that way.
 Dedupe: EN/HE pairs and re-asks of the same question are ONE item. Keep the newest per issue + topic and use its key.
 
 ## 2. Order

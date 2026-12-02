@@ -7,6 +7,7 @@ import json, os, sys, time
 from pathlib import Path
 
 STALE_S = 300
+HEALTH_STALE_S = 900            # #1223 (H5): health.beat older than this while the watchdog is alive = the health job is silent
 TASK = "Oren beatcheck"
 
 def decide(beat, now, st):
@@ -15,12 +16,31 @@ def decide(beat, now, st):
     if st.get("beat") == beat: return [], st
     return ["alarm", "restart"], {"beat": beat, "at": now}
 
+def decide_health(hbeat, wbeat, now, st):
+    """Pure (#1223, H5): -> (actions, new state). health.beat silent for 15 min while watchdog.beat is fresh = ONE alarm per stale beat value.
+    A dead or hung watchdog explains a silent health job: the #365 path runs first and this stays quiet."""
+    if hbeat is None: return [], {}
+    if now - hbeat <= HEALTH_STALE_S: return [], {}
+    if wbeat is None or now - wbeat > STALE_S: return [], st
+    if st.get("beat") == hbeat: return [], st
+    return ["alarm"], {"beat": hbeat, "at": now}
+
 def check(d):
     """d = callables (fakes in tests): beat() -> int|None, now(), state (dict, updated in place), terminals(), kill(addr), rm(addr),
     lock_pid() -> int|None, stop_pid(pid), start() -> rc, tell(text) -> rc, comment(text), log(msg)."""
     beat, now = d["beat"](), d["now"]()
+    hst = d["state"].pop("health", {}) if d.get("health_beat") else {}
+    if d.get("health_beat"):
+        hb = d["health_beat"](); hacts, hst = decide_health(hb, beat, now, hst)
+        if hacts:
+            mins = int((now - hb) / 60)
+            text = (f"HEALTH JOB SILENT (#1223, beatcheck): health.beat is {mins} min old while the watchdog is alive. The health_tick step "
+                    f"is failing or stuck: look at .runs/health/state.json (error) and the watchdog log. No owner push needed.")
+            d["log"](f"health.beat is {mins} min old")
+            if d["tell"](text) != 0: d["comment"](f"ALARM (beatcheck #1223): health.beat is {mins} min old. The orchestrator could not be told.")
     acts, st = decide(beat, now, d["state"])
     d["state"].clear(); d["state"].update(st)
+    if hst: d["state"]["health"] = hst
     if not acts: return []
     mins = int((now - beat) / 60)
     for t in d["terminals"]():
@@ -65,16 +85,19 @@ def main():
     import runner as R, recover
     if "--install" in sys.argv:
         rc = install(R); print(f"installed: '{TASK}' every 5 min" if rc == 0 else f"install failed (rc {rc})"); return rc
-    sf, bf = R.RUNS / "beatcheck.json", R.RUNS / "watchdog.beat"
+    sf, bf, hf = R.RUNS / "beatcheck.json", R.RUNS / "watchdog.beat", R.RUNS / "health" / "health.beat"
     try: state = json.loads(sf.read_text(encoding="utf-8"))
     except (OSError, ValueError): state = {}
     def beat():
         try: return int(bf.read_text(encoding="utf-8").strip())
         except (OSError, ValueError): return None
+    def health_beat():
+        try: return int(hf.read_text(encoding="utf-8").strip())
+        except (OSError, ValueError): return None
     def log(m):
         with open(R.RUNS / "beatcheck.log", "a", encoding="utf-8") as f: f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + m + "\n")
     with R.tick_mode():                               # bounded calls: a hung herdr/gh never holds this check either
-        check(dict(beat=beat, now=time.time, state=state, terminals=lambda: R.hc_json("ls", "--all", "--json").get("terminals", []),
+        check(dict(beat=beat, health_beat=health_beat, now=time.time, state=state, terminals=lambda: R.hc_json("ls", "--all", "--json").get("terminals", []),
                    kill=lambda a: R.hc("kill", a, timeout=30), rm=lambda a: R.hc("rm", a, timeout=30),
                    lock_pid=lambda: (R.FileLock("watchdog").info() or (None,))[0], stop_pid=lambda p: stop_pid(R, p),
                    start=lambda: recover.start_control(R, "watchdog"), tell=lambda t: R.hc("send", "orchestrator", t, timeout=30)[0],

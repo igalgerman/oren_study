@@ -3,7 +3,7 @@ Every tick (5 min, one watchdog step `health_tick`) it only READS what already e
 .runs/health/metrics.jsonl (c = g / y / r, n = grey "no data": too little data never makes red). Raw rows are kept 7 days; an hourly
 rollup (p50, p95, min, max, n) is kept 120 days and is what baselines read later. state.json = colour and since per metric (+ the small trackers
 that need a memory), health.beat = written at the END of a successful tick.
-This build measures only: no alarm, no card, no auto-fix, no issue is filed (H5-H8 come later; the existing alarms stay the only ones).
+This file only measures. The red alarm, healing ladder, card and daily line are health_act.py (#1223, H5-H8), called by the watchdog after each tick.
 Thresholds: config.toml [health] `F1 = [yellow_at, red_at]` overrides the numbers below (section 2 of the design).
 GitHub: at most one `actions/runs` read per 10 min, behind budget.allow("health") (no call when the budget is low). Deploy results and the
 voice-missing line come from gh_cache.json `deploys` (#815, the watchdog's one batched read): no extra call.

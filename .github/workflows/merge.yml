@@ -1,0 +1,77 @@
+# #862 merge in GitHub Actions: when review, tests and gates are in, merge the PR here, not on the owner's PC.
+# Runs tools/runner/merge.py --pr <n> (or --issue <n> after an owner answer): the SAME rules as the runner (tools/runner/merge_rules.py +
+# runner.merge_block): VERDICT PASS for the head, TEST: PASS for T1+, tests green, not draft / no-automerge / blocked / owner-merge
+# (unless the owner's merge-OK for this head), owner gate open, trusted authors only (#800). Squash merge pinned to the head (--match-head-commit).
+# Only when tools/runner/config.toml says merge_where = "actions" (default "pc": this workflow ends green after one cheap step and merges nothing).
+# The merge uses a GitHub App token: a merge made with GITHUB_TOKEN does not start the push workflows (tests + deploy on main).
+# Repo secrets (owner to-do): MERGE_APP_ID (the App's id) and MERGE_APP_KEY (its private key, PEM). Never run PR code: checks out the default branch only.
+name: merge
+on:
+  workflow_run:
+    workflows: [tests]
+    types: [completed]
+  issue_comment:
+    types: [created]
+  schedule:
+    - cron: '7,22,37,52 * * * *'   # backstop (review of PR #1696): a check that finishes after `tests` (kidname, preview, game-only), a gate that opens later or a missed event: every open PR is tried again (merge.py --all)
+permissions:
+  contents: read
+concurrency:
+  group: merge-${{ github.event.workflow_run.pull_requests[0].number || github.event.issue.number || 'sweep' }}
+  cancel-in-progress: false      # a queued run still sees the newest state; never cancel a run that is merging
+jobs:
+  merge:
+    if: >-
+      github.event_name == 'schedule'
+      || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request')
+      || (github.event_name == 'issue_comment'
+          && (github.event.comment.user.type == 'Bot' || github.event.comment.author_association == 'OWNER')
+          && (contains(github.event.comment.body, 'VERDICT:') || contains(github.event.comment.body, 'TEST: PASS') || contains(github.event.comment.body, 'owner-answer:')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}    # the rules come from main, never from the PR's own code
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - id: where
+        name: merge_where (config.toml)
+        run: |
+          w=$(python3 -c "import tomllib;print(tomllib.load(open('tools/runner/config.toml','rb')).get('merge_where','pc'))")
+          echo "merge_where=$w"
+          [ "$w" = actions ] && echo "actions=true" >> "$GITHUB_OUTPUT" || echo "actions=false" >> "$GITHUB_OUTPUT"
+      - id: app
+        if: steps.where.outputs.actions == 'true'
+        uses: actions/create-github-app-token@v1.11.0
+        with:
+          app-id: ${{ secrets.MERGE_APP_ID }}
+          private-key: ${{ secrets.MERGE_APP_KEY }}
+      - name: Merge what is ready
+        if: steps.where.outputs.actions == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          OREN_NO_APP_MINT: '1'             # GH_TOKEN already is the App token; the runner's own App key file does not exist here
+          RUNNER_RUNS: ${{ runner.temp }}/runs
+          EVENT: ${{ github.event_name }}
+          WR_PRS: ${{ toJSON(github.event.workflow_run.pull_requests.*.number) }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_IS_PR: ${{ github.event.issue.pull_request != null }}
+        run: |
+          if [ "$EVENT" = schedule ]; then args="--all"
+          elif [ "$EVENT" = workflow_run ]; then
+            args=$(python3 -c "import json,os;print(' '.join('--pr %d' % n for n in json.loads(os.environ['WR_PRS'])))")
+          elif [ "$ISSUE_IS_PR" = true ]; then args="--pr $ISSUE_NUMBER"
+          else args="--issue $ISSUE_NUMBER"; fi
+          [ -n "$args" ] || { echo "no PR for this event (a fork or a push run): nothing to merge"; exit 0; }
+          fail=0
+          set -- $args
+          while [ $# -gt 0 ]; do
+            n=2; [ "$1" = --all ] && n=1
+            rc=0; python3 tools/runner/merge.py "${@:1:$n}" || rc=$?
+            if [ "$rc" = 1 ]; then echo "::notice::not merged yet (${*:1:$n}): see the REFUSED line above"
+            elif [ "$rc" != 0 ]; then echo "::error::merge.py ${*:1:$n} failed (exit $rc)"; fail=1; fi
+            shift $n
+          done
+          exit $fail
