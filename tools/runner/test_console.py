@@ -291,6 +291,17 @@ gf.rc = 1; n0, g0 = len(sent8), len(gf.calls)
 assert tk(NOW8 + 1300, cache=dict(CACHE9, ts=NOW8 + 1300)) is False and len(gf.calls) == g0 + 1, "one failed read"
 assert [x for x in sent8[n0:] if x[3]["project"] == "app"][-1:][0][3]["state"]["open"]["P1"] == 2, "the old numbers stay"
 assert tk(NOW8 + 1310, cache=dict(CACHE9, ts=NOW8 + 1310)) is False and len(gf.calls) == g0 + 1, "a failing repo is not hammered every tick"
+# a repo that never had a good read (no access, wrong name) is tried once per 10 min, not every tick; every attempt counts in the dashboard line
+REG_BAD = {"default": "infra", "project": {"infra": {"repo": "o/r", "kind": "infra"}, "ghost": {"repo": "o/ghost", "kind": "app"}}}
+CS.STATE.unlink(missing_ok=True); sent8.clear(); gf2 = GHF(); gf2.rc = 1
+tb = lambda now: CS.tick(now=now, run=gf2, c=CONF, cache=dict(CACHE8, ts=now), reg=REG_BAD, gov="", own={"o/r"})
+assert tb(NOW8) is False and len(gf2.calls) == 1 and tb(NOW8 + 60) is False and tb(NOW8 + 300) is False and len(gf2.calls) == 1, "a never-read failing repo: ONE call in 10 min"
+assert tb(NOW8 + 600) is False and len(gf2.calls) == 2 and all(x[3]["project"] != "ghost" for x in sent8), "next try after 10 min; no card for it meanwhile"
+assert "console state reads 2/h" in GC.console_reads(NOW8 + 700), GC.console_reads(NOW8 + 700)
+# the API counts UTF-16 units: a long emoji title is cut by them, never to 400
+emo = CS.build([i8(1, "😀" * 100, ["ready-for-human"])], [], None, "😀" * 200)
+assert len(emo["titles"][0]["t"].encode("utf-16-le")) // 2 <= 120 and len(emo["lanes"].encode("utf-16-le")) // 2 <= 300, emo
+assert CS.cut("😀😀", 3) == "😀" and CS.cut("אבג", 2) == "אב" and CS.cut("x", 5) == "x", "never half an emoji"
 assert "console state reads" in GC.console_reads(NOW8 + 1300) and "/h" in GC.dashboard_line(NOW8 + 1300), GC.console_reads(NOW8 + 1300)
 # no names list (#876): nothing is sent
 CS.STATE.unlink(missing_ok=True); sent8.clear(); real_names = os.environ.pop("PRIVATE_NAMES")

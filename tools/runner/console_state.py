@@ -5,7 +5,7 @@ when something changed, and at least every PUSH_EVERY_S (the card calls its data
 at most MAX_BYTES each; a failed push (HTTP error) is retried next tick inside the tick bounds (#365, console_mirror.http has a 10 s limit).
 THE push, shared with #880 (the Now/Tasks/Control screens read the same table): one table, one push, `tick()` here is the only writer; #880 reuses it.
 Repos other than this runner's own (ghcache.REPO / GAME) have no cache: ONE batched GraphQL read per repo per OTHER_EVERY_S, on its own budget
-(`ghcache.dashboard_line()` shows `console state reads N/h`, from `ghcache.console_reads`); a failed read keeps the last data and is retried next tick.
+(`ghcache.dashboard_line()` shows `console state reads N/h`, from `ghcache.console_reads`); a failed read keeps the last data and is NOT retried before the 10 min are over (every attempt counts in the dashboard line).
 Only counts and issue titles (scrubbed, #783 / #876: no names list, nothing is pushed). Never play data (#786).
 The deploy time is the moment this script first saw the result (the cache has the status, not its time)."""
 import hashlib, json, sys, time
@@ -30,6 +30,9 @@ LEVELS = ("P0", "P1", "P2", "P3")
 DEPLOY_OK, DEPLOY_BAD = ("SUCCESS",), ("FAILURE", "ERROR")
 
 def log(m): CM.log("state: " + m)
+def cut(text, n):
+    """the first n UTF-16 units of text (what the API's `.length <= n` counts); never splits an emoji."""
+    return text.encode("utf-16-le")[:2 * n].decode("utf-16-le", "ignore")
 def _load():
     try: return json.loads(STATE.read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
@@ -57,8 +60,8 @@ def build(issues, prs, deploy=None, lanes=None, scrub=None):
     for p in prs:
         if str(p.get("state", "OPEN")).upper() == "OPEN": prc[pr_class(p)] += 1
     return {"open": o, "blocked": sum(1 for i in opn if "blocked" in ETA._labels(i)), "human": len(waiting), "prs": prc,
-            "deploy": deploy, "lanes": scrub(lanes)[:300] if lanes else None,
-            "titles": [{"n": i["number"], "t": scrub(i.get("title") or "")[:120]} for i in waiting[:MAX_TITLES]]}
+            "deploy": deploy, "lanes": cut(scrub(lanes), 300) if lanes else None,
+            "titles": [{"n": i["number"], "t": cut(scrub(i.get("title") or ""), 120)} for i in waiting[:MAX_TITLES]]}
 
 def deploy_of(commits, st, repo, now):
     """-> {at, ok} of the newest main commit with a finished `deploy` status, or None. `at` = when this script first saw that (sha, state)."""
@@ -94,16 +97,17 @@ def parse_other(out):
     return {"issues": issues, "prs": prs, "commits": commits}
 
 def read_other(repo, st, now, run):
-    """ONE gh call per repo per OTHER_EVERY_S. -> the stored read of the repo (the last good one when this one failed / is not due)."""
+    """ONE gh call per repo per OTHER_EVERY_S, whether the last try worked or not (a repo with no access or a wrong name is not read every tick).
+    Every attempt is counted in `reads` (the dashboard line). -> the last good read of the repo, or None."""
     slot = st.setdefault("other", {}).setdefault(repo, {})
-    if slot.get("data") and now - slot.get("at", 0) < OTHER_EVERY_S: return slot["data"]
+    if now - slot.get("tried", 0) < OTHER_EVERY_S: return slot.get("data")
     o, r = repo.split("/", 1)
+    slot["tried"] = now
+    reads = [t for t in st.setdefault("reads", []) if now - t < 3600]; reads.append(now); st["reads"] = reads
     rc, out = run(["gh", "api", "graphql", "-f", f"query={_QUERY}", "-f", f"o={o}", "-f", f"r={r}"])
     got = None if rc else parse_other(out)
-    slot["tried"] = now
-    if got is None: log(f"read of {repo} failed (rc {rc}); retried next tick"); slot["at"] = max(slot.get("at", 0), now - OTHER_EVERY_S + 60); return slot.get("data")   # at most once a minute
+    if got is None: log(f"read of {repo} failed (rc {rc}); the last data stays, next try in {OTHER_EVERY_S // 60} min"); return slot.get("data")
     slot["at"], slot["data"] = now, got
-    reads = [t for t in st.setdefault("reads", []) if now - t < 3600]; reads.append(now); st["reads"] = reads
     return got
 
 # ---------- per project ----------
