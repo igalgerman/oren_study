@@ -12,6 +12,7 @@ OK_CALLEES = {"run", "gh", "GH", "_gh", "sh", "_sh", "scrub_cmd", "R.run", "R.gh
 ALLOW = {
     "tools/split/game_settings.py": "owner-run repo settings (PATCH/PUT settings, no issue/PR text)",
     "tools/split/owner_create_repo.py": "owner-run: creates the fresh repo and its settings/labels (no issue/PR text)",
+    "tools/owner_scripts/862_merge_secrets.py": "owner-run: `gh secret set` of two repo secrets (an App id and key); no issue/PR text",
     "tools/runner/ghauth.py": "mints the App installation token (POST access_tokens): no issue/PR text",
 }
 

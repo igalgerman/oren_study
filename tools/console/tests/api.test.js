@@ -76,7 +76,7 @@ const path = require('path');
     push('igalgerman/a', 'gate2', { project: 'game', at: now - 2 * H, gates: [1, 2] }); push('igalgerman/a', 'gate1', { project: 'game', at: now - 9 * H, gates: [1] });
     push('igalgerman/c', 'p3', { project: 'learn', at: now - 3 * H, options: [], rec: null });
     const tl = (await (await mcp(T, 'tools/list')).json()).result.tools, vis = n => tl.find(t => t.name === n)._meta.ui.visibility;
-    ok('console tools: answer_question is app-only, never offered to the model; show_questions is for both', vis('answer_question').join() === 'app' && vis('refresh_questions').join() === 'app' && vis('show_questions').includes('model') && tl.filter(t => t._meta.ui.visibility.includes('model')).map(t => t.name).join() === 'show_questions,show_topics,propose_task,message_inspector');
+    ok('console tools: answer_question is app-only, never offered to the model; show_questions is for both', vis('answer_question').join() === 'app' && vis('refresh_questions').join() === 'app' && vis('show_questions').includes('model') && tl.filter(t => t._meta.ui.visibility.includes('model')).map(t => t.name).join() === 'show_questions,show_topics,show_status,propose_task,message_inspector');
     const sh = await call('show_questions', {});
     const order = sh.structuredContent.questions.map(q => q.key);
     ok('console card: count in the title and text fallback "מחכה לך (5)"', sh.content[0].text === 'מחכה לך (5)' && sh.structuredContent.count === 5);
@@ -315,6 +315,72 @@ const path = require('path');
       ok('topics card: listed as a resource', lr.some(r => r.uri === 'ui://console/topics.html'));
       const m6 = new DatabaseSync(':memory:'), mig6 = require('fs').readFileSync(path.join(L.CON, 'migrations', '0006_topics_view.sql'), 'utf8'); m6.exec(mig6); m6.exec(mig6);
       ok('topics migration 0006: runs twice, creates the table', m6.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='topics_view'").get().n === 1); }
+    // ----- #888 the status card 'מה קורה': one small json per project pushed by the watchdog (push key), read by the card (read key) -----
+    { const senv = { ...cenv, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
+      const api = (o, k, m, q) => w('/api/console/state' + (q || ''), { method: m || (o ? 'POST' : 'GET'), headers: { 'x-console-key': k }, ...(o ? { body: JSON.stringify(o) } : {}) }, senv);
+      const S = (project, extra = {}) => ({ project, repo: 'o/r', state: { open: { P0: 1, P1: 2, P2: 5, P3: 1, none: 0 }, blocked: 2, human: 1, prs: { green: 1, red: 2, wait: 0 },
+        deploy: { at: Math.floor(Date.now() / 1000) - 3600, ok: true }, lanes: '3 lanes: week 40%', titles: [{ n: 5, t: 'שאלה שמחכה' }], ...extra } });
+      ok('state api: no key / the read key / a wrong key cannot push', (await api(S('game'), 'nope')).status === 403 && (await api(S('game'), 'rk')).status === 403 && (await api(S('game'), '')).status === 403);
+      ok('state api: the push key cannot read, the read key can', (await api(null, 'pk')).status === 403 && (await api(null, 'rk')).status === 200);
+      ok('state api: before the first push the card gets an empty list (no error)', (await (await api(null, 'rk')).json()).states.length === 0);
+      ok('state api: a good push is stored', (await (await api(S('game'), 'pk')).json()).ok === true && (await (await api(S('infra'), 'pk')).json()).ok === true);
+      const g1 = (await (await api(null, 'rk')).json()).states;
+      ok('state api: read gives every project with repo, the push time and the state', g1.length === 2 && g1[0].project === 'game' && g1[0].repo === 'o/r' && Math.abs(g1[0].at - Date.now()) < 5000 && g1[0].state.open.P2 === 5 && g1[0].state.titles[0].n === 5);
+      ok('state api: a second push of a project replaces its row (one row per project)', (await api(S('game', { human: 4 }), 'pk')).status === 200 && sq.prepare('SELECT COUNT(*) n FROM console_state').get().n === 2 && (await (await api(null, 'rk', 'GET', '?project=game')).json()).states[0].state.human === 4);
+      ok('state api: ?project= reads one project', (await (await api(null, 'rk', 'GET', '?project=infra')).json()).states.map(x => x.project).join() === 'infra' && (await (await api(null, 'rk', 'GET', '?project=none')).json()).states.length === 0);
+      const bad = async o => (await api(o, 'pk')).status;
+      ok('state api: bad shapes are refused', (await bad({})) === 400 && (await bad({ ...S('x'), repo: 'no slash' })) === 400 && (await bad({ ...S('x'), state: { ...S('x').state, open: { P0: -1 } } })) === 400
+        && (await bad({ ...S('x'), state: { ...S('x').state, deploy: { at: 1, ok: 'yes' } } })) === 400 && (await bad({ ...S('x'), state: { ...S('x').state, titles: [{ n: 'a', t: 'x' }] } })) === 400 && (await bad({ project: 'x', repo: 'o/r' })) === 400);
+      const huge = { ...S('big'), state: { ...S('big').state, titles: new Array(6).fill({ n: 1, t: 'ת'.repeat(120) }), lanes: 'ל'.repeat(300) } };
+      ok('state api: at most 8 titles and a normal state is far below the 10 KB limit', (await bad(huge)) === 200 && (await bad({ ...huge, state: { ...huge.state, titles: new Array(9).fill({ n: 1, t: 'x' }) } })) === 400);
+      ok('state api: more than 10 KB is refused with 413 and nothing is stored', (await bad({ ...S('fat'), state: { ...S('fat').state, junk: 'x'.repeat(11000) } })) === 413 && sq.prepare("SELECT COUNT(*) n FROM console_state WHERE project='fat'").get().n === 0);
+      ok('state api: unknown fields are dropped (only the known ones are stored)', !JSON.stringify(sq.prepare('SELECT json FROM console_state').all()).includes('junk') && (await bad({ ...S('extra'), state: { ...S('extra').state, junk: 'x' } })) === 200 && !sq.prepare("SELECT json FROM console_state WHERE project='extra'").get().json.includes('junk'));
+      ok('state api: only POST pushes, only GET reads', (await api(S('game'), 'pk', 'PUT')).status === 405);
+      sq.exec("DELETE FROM console_state WHERE project NOT IN ('game','infra')");
+      // the pure view: the project switcher, the stale line, the "ago" text
+      const SV = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conStatusView[\s\S]*?(?=\n\/\* end conStatusView)/.exec(require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'))[0]))).default;
+      const rows = (await (await api(null, 'rk')).json()).states, nowMs = Date.now(), MIN = 6e4;
+      const v0 = SV(rows, null, nowMs);
+      ok('status view: default = all projects in one list; the switcher lists every project', v0.cards.map(c => c.project).join() === 'game,infra' && v0.projects.join() === 'game,infra' && v0.selected === null);
+      ok('status view: per project open by P-level, blocked, waiting for him, PRs (green / red), last deploy, lanes', (c => c.total === 9 && c.open.P0 === 1 && c.blocked === 2 && c.human === 4 && c.prs.green === 1 && c.prs.red === 2 && c.deploy.ok === true && c.deploy.ago === 'לפני שעה' && c.lanes === '3 lanes: week 40%' && c.titles.length === 1)(v0.cards[0]), JSON.stringify(v0.cards[0]));
+      const v1 = SV(rows, 'infra', nowMs);
+      ok('status view: choosing a project shows only it; an unknown project = all', v1.cards.length === 1 && v1.selected === 'infra' && SV(rows, 'nope', nowMs).cards.length === 2 && v1.projects.length === 2);
+      ok('status view: fresh data says "עודכן עכשיו" and is not stale', v0.cards[0].ago === 'עכשיו' && !v0.cards[0].stale && !v0.stale);
+      const v2 = SV(rows, null, nowMs + 31 * MIN), v3 = SV(rows, null, nowMs + 30 * MIN), v4 = SV(rows, null, nowMs + 12 * MIN), v5 = SV(rows, null, nowMs + 3 * 36e5);
+      ok('status view: older than 30 min = stale ("ישן: אולי המחשב כבוי"), exactly 30 is still fresh', v2.stale && v2.cards.every(c => c.stale && c.age_min === 31 && c.ago === 'לפני 31 דקות') && !v3.stale && v4.cards[0].ago === 'לפני 12 דקות' && v5.cards[0].ago === 'לפני 3 שעות');
+      ok('status view: no rows = empty, no crash; a project without a deploy or lanes line', SV([], null, nowMs).empty === true && SV([{ project: 'p', repo: 'o/r', at: nowMs, state: { open: {}, deploy: null } }], null, nowMs).cards[0].deploy === null && SV([{ project: 'p', repo: 'o/r', at: nowMs, state: {} }], null, nowMs).cards[0].total === 0);
+      // the tools and the card
+      const tl3 = (await (await mcp(T, 'tools/list')).json()).result.tools, vis3 = n => tl3.find(t => t.name === n)._meta.ui.visibility;
+      ok('status tools: show_status for model + app (optional project), refresh_status app-only; neither writes', vis3('show_status').includes('model') && vis3('refresh_status').join() === 'app' && tl3.find(t => t.name === 'show_status').inputSchema.required === undefined);
+      const ss = await call('show_status', {});
+      ok('status tool: gives the stored rows (read-only, no one-time code needed)', ss.structuredContent.rows.length === 2 && ss.content[0].text === '2 פרויקטים' && !ss.isError && !(ss._meta && ss._meta.code) && ss.structuredContent.selected === null);
+      ok('status tool: show_status(project) preselects it; a wrong project is ignored', (await call('show_status', { project: 'infra' })).structuredContent.selected === 'infra' && (await call('show_status', { project: 'zzz' })).structuredContent.selected === null && (await call('show_status', { project: 5 })).structuredContent.selected === null);
+      sq.prepare('UPDATE console_state SET at=?').run(Date.now() - 40 * MIN);
+      ok('status tool: the text fallback says stale when the data is older than 30 min', (await call('show_status', {})).content[0].text === '2 פרויקטים · ישן: אולי המחשב כבוי');
+      sq.exec('DELETE FROM console_state'); ok('status tool: before the first push "עוד אין נתונים"', (await call('show_status', {})).content[0].text === 'עוד אין נתונים');
+      const sr = (await (await mcp(T, 'resources/read', { uri: 'ui://console/status.html' })).json()).result.contents[0];
+      ok('status card: ui:// resource, RTL Hebrew, phone viewport, chips, "ישן: אולי המחשב כבוי", "עודכן", refreshes by itself', sr.mimeType === 'text/html;profile=mcp-app' && /dir="rtl"/.test(sr.text) && /viewport/.test(sr.text) && /class="chip/.test(sr.text) && /ישן: אולי המחשב כבוי/.test(sr.text) && /עודכן /.test(sr.text) && /setInterval\(/.test(sr.text) && /refresh_status/.test(sr.text) && /הכול/.test(sr.text));
+      ok('status card: one main view, nothing that changes anything (no write tool, no form, no fetch, no model; chips only choose what to show)', !/call\('(answer|tap|submit|drop|decide|propose|message)_/.test(sr.text) && !/<form|<input|<textarea/.test(sr.text) && !/fetch\(|window\.claude|sendPrompt|ui\/message/.test(sr.text) && (sr.text.match(/call\('/g) || []).length === 1);
+      ok('status card: colour always comes with a word; layout uses no physical left/right', /ירוקים /.test(sr.text) && /אדומים /.test(sr.text) && !/margin-left|margin-right|padding-left|padding-right|text-align:\s*(left|right)/.test(sr.text.slice(sr.text.indexOf('#sub{'))));
+      ok('status card: listed as a resource', (await (await mcp(T, 'resources/list')).json()).result.resources.some(r => r.uri === 'ui://console/status.html'));
+      { // the card script itself, in a small sandbox (fake DOM + fake host): chips switch the project, stale text shows, an update redraws
+        const vm = require('vm'), els = {}, lis = {}, el = s => els[s] || (els[s] = { textContent: '', innerHTML: '', className: '' });
+        const DATA = { rows: [{ project: 'game', repo: 'o/r', at: Date.now() - 40 * MIN, state: S('game').state }, { project: 'infra', repo: 'o/r', at: Date.now(), state: S('infra').state }], selected: null };
+        const chips = [];
+        const fire = d => (lis.message || []).forEach(f => f({ data: d }));   // the real page has two 'message' listeners (rpc replies + the host's tool-input)
+        const host = m => { if (m.id != null) Promise.resolve().then(() => fire({ jsonrpc: '2.0', id: m.id, result: m.method === 'tools/call' ? { structuredContent: DATA } : {} })); };
+        vm.runInNewContext(/<script>([\s\S]*)<\/script>/.exec(sr.text)[1], { document: { hidden: false, querySelector: el, querySelectorAll: s => s === '.chip' ? chips : [], addEventListener() {} },
+          addEventListener: (k, f) => { (lis[k] = lis[k] || []).push(f); }, setInterval() {}, setTimeout() {}, parent: { postMessage: host } });
+        for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+        const l0 = el('#l').innerHTML;
+        ok('status card script: all projects at first, the stale one says "ישן: אולי המחשב כבוי", the fresh one does not', l0.includes('<bdi>game</bdi>') && l0.includes('<bdi>infra</bdi>') && (l0.match(/ישן: אולי המחשב כבוי/g) || []).length === 1 && el('#sub').textContent === 'ישן: אולי המחשב כבוי' && el('#t').textContent === 'מה קורה');
+        ok('status card script: the chips are "הכול" + one per project', /data-p="">הכול</.test(el('#ch').innerHTML) && /data-p="game"/.test(el('#ch').innerHTML) && /data-p="infra"/.test(el('#ch').innerHTML));
+        ok('status card script: the lines show the counts in words (open, blocked, waiting, PRs, deploy, lanes)', /פתוחות<\/dt><dd>9/.test(l0) && /ירוקים 1 · אדומים 2/.test(l0) && /פריסה אחרונה/.test(l0) && /הצליחה/.test(l0) && /3 lanes: week 40%/.test(l0) && /לפני 40 דקות/.test(l0));
+        fire({ jsonrpc: '2.0', method: 'ui/notifications/tool-input', params: { arguments: { project: 'infra' } } });
+        const l1 = el('#l').innerHTML;
+        ok('status card script: show_status(project) from the host picks that project', l1.includes('<bdi>infra</bdi>') && !l1.includes('<bdi>game</bdi>') && el('#sub').textContent === '' && /class="chip on" data-p="infra"/.test(el('#ch').innerHTML)); }
+      const m8 = new DatabaseSync(':memory:'), mig8 = require('fs').readFileSync(path.join(L.CON, 'migrations', '0008_console_state.sql'), 'utf8'); m8.exec(mig8); m8.exec(mig8);
+      ok('status migration 0008: runs twice, creates the table', m8.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='console_state'").get().n === 1); }
     globalThis.fetch = keepFetch; }
   // #869 owner console: questions + notices in D1, three separate keys, the first answer wins (fake D1 = node:sqlite)
   { const { DatabaseSync } = require('node:sqlite'); const sq = new DatabaseSync(':memory:');

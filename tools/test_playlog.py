@@ -170,5 +170,30 @@ ok("#1604 an automated page whose first batch (the session start) is lost is sti
 ok("#1604 --all brings the lost-start automated session back", "session lost" in b1 and "4 events, 2 sessions" in b1, b1)
 ok("#1604 a kid's mission picked by the game (auto:1 on a mis event) is NOT an automated session", "session real" in "\n".join(P.summary([{"sid": "real", "i": 1, "t": T, "k": "ss", "auto": 0}, {"sid": "real", "i": 2, "t": T + 1, "k": "mis", "m": "m1", "auto": 1}])))
 
+# #1187 clip events by browser: late clips (long wait) and short clips (real much shorter than exp), plus voice failures per browser
+def ssr(sid, br, i=1): return {"sid": sid, "i": i, "t": T, "k": "ss", "os": "Windows", "br": br, "scw": 1366, "sch": 768}
+def clip(sid, i, wait, exp, real): return {"sid": sid, "i": i, "t": T + i * 10, "k": "clip", "sn": "s%d" % i, "wait": wait, "exp": exp, "real": real, "rep": 0}
+CE = [ssr("e", "Edge 130"), ssr("c", "Chrome 131"),
+      clip("e", 2, 5000, 3000, 3000), clip("e", 3, 100, 3000, 900), clip("e", 4, 100, 3000, 3000),
+      {"sid": "e", "i": 5, "t": T + 60, "k": "au", "ev": "fail", "src": "google", "why": "no-audio", "sn": "x"},
+      clip("c", 2, 100, 3000, 3000), clip("c", 3, 200, 2000, 2000), clip("c", 4, 100, -1, 500)]
+ct = "\n".join(P.clip_report(CE))
+ok("#1187 clip report: one line per browser with clips, late, short and voice failures",
+   "Edge: 3 clips, 1 late, 1 short, 1 voice fail" in ct and "Chrome: 3 clips, 0 late, 0 short, 0 voice fail" in ct, ct)
+ok("#1187 clip report: an unknown expected length (-1) is never 'short'", "Chrome: 3 clips, 0 late, 0 short" in ct, ct)
+ok("#1187 clip report: counts only, no sentence ids or session ids", "s2" not in ct and "sid" not in ct and " e " not in ct, ct)
+ok("#1187 clip report: no clip events = no lines", P.clip_report(EV) == [], str(P.clip_report(EV)))
+ok("#1187 clip report: --all (include_auto) keeps the automated sessions",
+   "Edge: 3 clips" in "\n".join(P.clip_report([dict(ssr("e", "Edge 130"), auto=1)] + CE[2:5], True)), "\n".join(P.clip_report([dict(ssr("e", "Edge 130"), auto=1)] + CE[2:5], True)))
+ok("#1187 clip report: a blank browser name does not crash and is grouped as other",
+   "other: 1 clips" in "\n".join(P.clip_report([ssr("b", "  "), clip("b", 2, 10, 1000, 1000)])), "\n".join(P.clip_report([ssr("b", "  "), clip("b", 2, 10, 1000, 1000)])))
+ok("#1187 clip report: a wait of exactly 2 s is late", "1 late" in "\n".join(P.clip_report([ssr("x", "Chrome 1"), clip("x", 2, 2000, 1000, 1000)])), "\n".join(P.clip_report([ssr("x", "Chrome 1"), clip("x", 2, 2000, 1000, 1000)])))
+ok("#1187 clip report: automated sessions are left out like in the summary",
+   "Edge" not in "\n".join(P.clip_report([dict(ssr("e", "Edge 130"), auto=1)] + CE[2:5])), "\n".join(P.clip_report([dict(ssr("e", "Edge 130"), auto=1)] + CE[2:5])))
+ok("#1187 clip report: a session with no session-start row is grouped as unknown", "unknown: 1 clips" in "\n".join(P.clip_report([clip("z", 2, 10, 1000, 1000)])), "\n".join(P.clip_report([clip("z", 2, 10, 1000, 1000)])))
+st = "\n".join(P.summary(CE))
+ok("#1187 summary ends with the clip report", "clips by browser" in st and "Edge: 3 clips" in st, st)
+ok("#1187 a day with no clip events has no clip lines in the summary", "clips" not in "\n".join(P.summary(EV)), "\n".join(P.summary(EV)))
+
 print("RESULT playlog " + (f"{len(fails)} FAILED" if fails else "ok"))
 sys.exit(1 if fails else 0)

@@ -112,7 +112,7 @@ def _unlock():
 def token(cfg=None, now=None, post=None, sign=None, sleep=None):
     """The App installation token ('' = use the owner login). Minted once, shared via TOKEN_FILE, refreshed REFRESH s before expiry."""
     app = app_cfg(_cfg() if cfg is None else cfg)
-    if not app: return ""
+    if not app or os.environ.get("OREN_NO_APP_MINT"): return ""   # #862: in the merge workflow GH_TOKEN already is the App token (actions/create-github-app-token); no key file there
     now = time.time() if now is None else now
     d = _read()
     if d.get("token") and d.get("expires_at", 0) - now > REFRESH: return d["token"]

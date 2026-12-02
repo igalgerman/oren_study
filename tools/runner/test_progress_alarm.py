@@ -99,3 +99,19 @@ m2 = at(f, 61 + 6 * 60, sig={"beat_age_s": 10, "gov_hold": {"rule": "night floor
 assert m2.startswith("תזכורת") and "night floor 0" in m2 and "לא ידוע" not in m2, m2
 f = Fake(); at(f, 0); assert "לא ידוע" in at(f, 61)                                             # no hold, no other cause: still unknown
 print("ok #1491 hold reason")
+
+# #1396: a run that waits for its tester is named by the alarm (not 'all lanes active'); the marker is .runs/<n>/tester_wait (its live pid)
+assert P.cause({"beat_age_s": 10, "tester_wait": [1341], "all_busy": True}) == "tester" and P.cause({"beat_age_s": 10, "tester_wait": [], "all_busy": True}) == "lanes"
+assert P.cause({"beat_age_s": 10, "tester_wait": [1341], "stop": True}) == "quota" and P.cause({"beat_age_s": 10, "tester_wait": [1341], "main_red": True}) == "ci"   # a known worse cause still wins
+f = Fake(); at(f, 0)
+m = at(f, 61, sig={"beat_age_s": 10, "tester_wait": [1341, 1002], "all_busy": True})
+assert m and "#1341" in m and "#1002" in m and P.CAUSES["tester"] in m and "כל הנתיבים" not in m and "לא ידוע" not in m, m
+m = P.message("remind", 60, 3, 2, "tester", tester=[7]); assert m.startswith("תזכורת") and "#7" in m, m
+import tempfile, os as _os
+_rd = tempfile.mkdtemp(prefix="tw-")
+for n_, pid in ((7, _os.getpid()), (8, 2 ** 22 + 12345)):        # 7: a live run; 8: a dead pid (stale marker)
+    _os.makedirs(f"{_rd}/{n_}"); open(f"{_rd}/{n_}/tester_wait", "w").write(str(pid))
+_os.makedirs(f"{_rd}/9"); open(f"{_rd}/9/post_pass", "w").write(str(_os.getpid()))   # another marker is not a tester wait
+assert P.waiting_testers(_rd) == [7] and P.waiting_testers(_rd + "/none") == []
+assert "PA.waiting_testers(R.RUNS)" in open(_os.path.join(_os.path.dirname(P.__file__), "watchdog.py"), encoding="utf-8").read(), "the watchdog feeds the alarm's signals from the markers"
+print("ok #1396 tester wait named by the no-progress alarm")

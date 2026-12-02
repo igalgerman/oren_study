@@ -728,7 +728,21 @@ AI_FILE, AI_EVERY_MIN = R.RUNS / "ai_summary.json", 60
 AI_PROMPT = ("You audit an automatic software-work pipeline for its owner (a parent building a learning game for his son). "
              "Below are its measured numbers. Write 4 to 6 short bullet points in plain English: what is going well, what is going wrong, "
              "the biggest risk, and ONE concrete recommendation. Use only numbers that appear below; never invent numbers; if something "
-             "cannot be judged from them, say so. No headings, no preamble, each bullet under 30 words.\n\n")
+             "cannot be judged from them, say so. No headings, no preamble, each bullet under 30 words. "
+             "Usage percentages come in two kinds (#1385): 'used now' is the share of the limit already consumed; 'projected ... at the reset' "
+             "is a forecast of where usage will end. They are different numbers: never report a projected value as used, and say 'projected' every time you quote one.\n\n")
+
+_LBL = "(a forecast, NOT used so far)"
+def label_usage(s):
+    """#1385: the governor line's bare percentages in words: 'week 27%' -> 'week used now 27%'; 'week -> 89%' (the projection at the reset) -> 'projected week usage at
+    the weekly reset (a forecast, NOT used so far): 89%'; '5h 40% -> ~89% at 19:00' -> '5h used now 40%, projected at its reset (...) 89% at 19:00'."""
+    s = re.sub(r"week -> ~?(\d+(?:\.\d+)?)%", rf"projected week usage at the weekly reset {_LBL}: \1%", s)
+    s = re.sub(r"\b(week|5h) (\d+(?:\.\d+)?)% -> ~?(\d+(?:\.\d+)?)%", rf"\1 used now \2%, projected at its reset {_LBL} \3%", s)
+    return re.sub(r"\b(week|5h) (\d+(?:\.\d+)?)%", r"\1 used now \2%", s)
+
+def ai_numbers(m):
+    """#1385: the numbers the summary model reads: the page text + the oversight line, with used and projected usage told apart in words."""
+    return label_usage(text(m) + "\n" + ov_text(m["ov"]))
 
 def ai_refresh(numbers, model=None):
     """Ask Claude (no tools, no saved session) for the assessment; store it with time and model. -> dict or None."""
@@ -795,7 +809,7 @@ def ai_tick(log=print):
     a = ai_load()
     if a and time.time() - a.get("at", 0) < AI_EVERY_MIN * 60: return None
     m = gather()
-    ok = bool(ai_refresh(text(m) + "\n" + ov_text(m["ov"])))
+    ok = bool(ai_refresh(ai_numbers(m)))
     log("ai assessment " + ("refreshed" if ok else "failed"))
     return ok     # #842: the watchdog backs off while it fails
 
@@ -804,7 +818,7 @@ def main():
     m = gather()
     if "--ai" in sys.argv:                                   # refresh the AI assessment now (otherwise the watchdog does it hourly)
         print("asking Claude for the assessment ...", flush=True)
-        ai_refresh(text(m) + "\n" + ov_text(m["ov"]))
+        ai_refresh(ai_numbers(m))
     m["ai"] = ai_load()
     if "--text" in sys.argv:
         print(text(m)); print(ov_text(m["ov"]))
