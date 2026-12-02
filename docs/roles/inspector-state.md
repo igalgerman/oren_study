@@ -47,3 +47,12 @@ Neutral public text only: issue and PR numbers, short decisions, no copies of is
 - Owner may do the safety-copy steps 2 Dec (reports/safety-copy-steps.txt). No question open.
 - 1 Dec 21:30: owner picked Thu 3 Dec evening for the big save step (details are in the orchestrator private notes). Next owner question: merge OK for the first step after review.
 - 22:40: owner rotated the console read key (done, verified 200). 1589 merge OK recorded. 1607 express, its own merge OK will come (last of its kind). Save lock sitting Thu 3 Dec evening. Safety copy of PC progress optional (reports/safety-copy-steps.txt). Clean-up list approval due 2 Dec.
+
+## Handoff 2 Dec ~00:00 (newest; read this first)
+- OPEN QUESTION to the owner (asked, not answered): merge-OK round of 4: A PR 1623 (#1607 agent approval) card 528dd77905d7 (dup fdb75870260e skip); B PR 1628 (#1577 credit reviewer) head 68235cf4, two dup cards 9c8aa26432af and 8fb2e97531c6 (record the answer on both); C PR 1630 (#1619 console list) card 88fdb2cdcd13; D PR 1641 (#1252 fewer cards) card 6d8d31d9f5d5. Stale, never ask: ea3263dcfe10 d580dffe2161 670bab1b4cd7 0e39e4c11740 605f13e59d8f.
+- On his answer: qwin.py chat-answer <key> 'מאשר מיזוג' --quote "<his words>" (or 'לא עכשיו'), then tell the orchestrator after each OK.
+- Owner decisions 1 Dec: 1601 + 1602 express; always have logs on every device (1602 closed, 1608/1613 save running); 787: clean-up 2 Dec after he approves the list, old repo a private (done); fresh public tools repo at move end (1606); agent approval 1607; credit lane waits for 1577, then he re-runs compare script, confirms auto-reload off, switches on; old deployments delete asked later by the orchestrator.
+- Security work 1614 is private (design in ~/.oren/reports/design-1614.md); never on GitHub. Save lock sitting Thu 3 Dec evening, 2-3 h. Console key rotated (done).
+- Optional owner: safety copy steps in reports/safety-copy-steps.txt. Wed 2 Dec: approve clean-up list.
+- Console shows 29 stale items: fix 1619/PR 1630; 1617 console buttons.
+- Usage 50% vs 45% target, projected 107% (reset Sat 5 Dec 17:00). Orchestrator addr changes: use hc ls.
