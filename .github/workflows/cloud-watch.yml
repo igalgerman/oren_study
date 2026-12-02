@@ -1,0 +1,31 @@
+# #860 cloud-watch: the GitHub-only watchdog checks (conflicting PRs, stuck issues, parked, Due reminders) without the PC.
+# tools/runner/cloudwatch.py, plain gh. It starts no sessions. Switches: repo variable CLOUD_WATCH (below) + `cloud_watch` in tools/runner/config.toml.
+# Cost (INFRA is private, #797): ~144 runs a day x 1 billed minute = ~4,300 Actions minutes a month; a run takes well under 1 minute.
+# Money is the owner's call (KEEP): the job runs only when the repo variable CLOUD_WATCH is 'true'. Unset = the job is skipped and
+# nothing is billed (a skipped job uses no runner).
+name: cloud-watch
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+concurrency:
+  group: cloud-watch
+  cancel-in-progress: false
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  actions: read
+jobs:
+  watch:
+    if: vars.CLOUD_WATCH == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4   # game-tree-ok (#1378): a sparse checkout of tools/runner only, it reads nothing from the game tree
+        with:
+          sparse-checkout: tools/runner
+      - name: Run the checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/runner/cloudwatch.py

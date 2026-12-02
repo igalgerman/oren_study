@@ -34,14 +34,16 @@ def _ask(window, question):
     import owner_q
     return owner_q.post(window, question)
 
-def tick(gh=None, tell=print, log=print, now=None, ask=_ask, st=None):
-    """-> [issue numbers reminded now], or None when not run (too soon / gh error)."""
+def tick(gh=None, tell=print, log=print, now=None, ask=_ask, st=None, scope=None):
+    """-> [issue numbers reminded now], or None when not run (too soon / gh error).
+    scope (#860): None = every issue; 'plain' = not the `owner` ones (cloud-watch); 'owner' = only the `owner` ones (the PC while cloud-watch is fresh)."""
     gh, now, st = gh or R.gh, now or time.time(), _st if st is None else st
     if now - st.get("at", 0) < EVERY_S: return None
     st["at"] = now
     rc, out = gh("issue", "list", "--state", "open", "--limit", "500", "--json", "number,title,state,labels,body")
     if rc: log("due: GitHub unreadable"); return None
     issues = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i["labels"]]} for i in json.loads(out or "[]")]
+    if scope: issues = [i for i in issues if ("owner" in i["labels"]) == (scope == "owner")]
     done = []
     for i in candidates(issues, now):
         n, due = i["number"], due_of(i["body"])[0]
