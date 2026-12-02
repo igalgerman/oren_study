@@ -1588,12 +1588,13 @@ function choose(dm,first,quiet){const d=T.dailyEnsure(),S0=T.S();const bonus=(d.
   /* #1558 a surprise from the reading group is never an English mission (it would be dropped below and the path would be one step short) */
   wpick(doms().filter(x=>x.id!==gid(dm)),dm==='tog'?2:1).forEach(o=>{st=st.concat(noEn(stepsOf(o.id,3,new Set([...d.t,...(d.q||[]),...st]),1)).slice(0,1).map(x=>{SRC[x]=SRC[x]||'surprise';return x;}));});
   st=noEn(st);
-  /* #1742 one chess lesson a day while the chess course is not finished (the next open step; never the long game) */
-  if(!bonus&&window.CHESS&&CHESS.dayStep){const cs=CHESS.dayStep();if(cs&&ACT[cs]&&!d.t.includes(cs)&&!st.includes(cs))st.push(cs);}
+  /* #1742 one chess lesson a day while the chess course is not finished (the next open step; never the long game): on the day's first path
+     only (a next path stays 3-5 new steps, #634), and not on a together path (it keeps its own shape, #424) */
+  const czs=[];if(!bonus&&dm!=='tog'&&window.CHESS&&CHESS.dayStep){const cs=CHESS.dayStep();if(cs&&ACT[cs]&&!d.t.includes(cs)&&!st.includes(cs)){st.push(cs);czs.push(cs);SRC[cs]='chess';}}
   if(!st.length)st=['math'];
   /* #358 variety: a mission that would repeat the kind is swapped for the engine's next pick in this domain, then in the others */
   const crs=bonus?[]:noEn(d.cr||[]);st=st.concat(crs);   /* the parent's real-world missions go through vary() too, so two never sit side by side */
-  const st0=st.slice();const f0=first&&st[0]===first&&T.fits(d.t,first)?[first]:[];const vs=T.vary(d.t.concat(f0),f0.length?st.slice(1):st,()=>{let ex=[];[dm,...wpick(doms().filter(x=>x.id!==gid(dm)),9).map(o=>o.id)].forEach(id=>{if(id!=='tog')ex=ex.concat(noEn(stepsOf(id,3,new Set([...d.t,...(d.q||[]),...st,...ex]),1)).filter(x=>!ex.includes(x)));});return ex;});st=f0.concat(vs);crs.forEach(x=>{if(st.includes(x))return;let at=st.length;for(let i=f0.length;i<=st.length;i++){const pre=d.t.concat(st.slice(0,i));if(T.fits(pre,x)&&(i===st.length||T.fits(pre.concat(x),st[i]))){at=i;break;}}st.splice(at,0,x);});   /* the card says continue: the path starts there; a parent mission is never dropped by a swap */
+  const st0=st.slice();const f0=first&&st[0]===first&&T.fits(d.t,first)?[first]:[];const vs=T.vary(d.t.concat(f0),f0.length?st.slice(1):st,()=>{let ex=[];[dm,...wpick(doms().filter(x=>x.id!==gid(dm)),9).map(o=>o.id)].forEach(id=>{if(id!=='tog')ex=ex.concat(noEn(stepsOf(id,3,new Set([...d.t,...(d.q||[]),...st,...ex]),1)).filter(x=>!ex.includes(x)));});return ex;});st=f0.concat(vs);crs.concat(czs).forEach(x=>{if(st.includes(x))return;let at=st.length;for(let i=f0.length;i<=st.length;i++){const pre=d.t.concat(st.slice(0,i));if(T.fits(pre,x)&&(i===st.length||T.fits(pre.concat(x),st[i]))){at=i;break;}}st.splice(at,0,x);});   /* the card says continue: the path starts there; a parent mission (and the day's chess lesson, #1742) is never dropped by a swap */
   /* #424 one short English scene per path, once a day, while English is on for him */
   const sc=ACT['en-day'];st=noEn(st);
   st.forEach(x=>{if(!st0.includes(x))SRC[x]='vary';});if(!d.en&&!st.some(isEn)&&sc&&sc.inPath()){st.push('en-day');SRC['en-day']='english';}if(st.some(isEn))d.en=1;

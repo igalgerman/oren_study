@@ -227,7 +227,7 @@ function fakeD1() {
         const m0 = cnt('mis').length; T.openStories(() => {}); await sl(100); const card = document.querySelector('#sTal .actc'); if (card) card.click(); await sl(200);
         const ms = cnt('mis').slice(m0);
         return { n: pe.length, dm: e.dm, cnt: e.n, ps, len: d.t.length, mis: ms.map(x => [x.m, x.via]), card: !!card }; });
-      const SRCS = ['first', 'engine', 'random', 'surprise', 'review', 'vary', 'english', 'parent'];
+      const SRCS = ['first', 'engine', 'random', 'surprise', 'review', 'vary', 'english', 'parent', 'chess'];   // chess: the day's chess lesson (#1742)
       ok('#839 a built path -> one path event: domain, steps in order, each with a known source', r.n === 1 && r.dm === 'math' && r.cnt === r.len && r.ps.length === r.len && r.ps.every(x => SRCS.includes(x.split(':').pop())) && r.ps.some(x => /:(engine|random)$/.test(x)), JSON.stringify(r));
       ok('#839 a story opened from the list -> a mission begin with via stories-list', r.card && r.mis.length === 1 && /^story-/.test(r.mis[0][0]) && r.mis[0][1] === 'stories-list', JSON.stringify(r)); }
     await p.evaluate(() => { document.querySelectorAll('.tlock').forEach(e => e.remove()); document.body.classList.remove('tlocked'); window.TAL.S().set.lim.bedOff = window.OREN.today(); });   await p.evaluate(() => { const O = window.__oren4; O.playLevel(O.ALLLV[0]); }); await sleep(400); }
