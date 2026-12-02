@@ -1549,11 +1549,11 @@ def cutover_watch_tick():
     _cwatch["last"] = time.time()
     import cutover_watch; importlib.reload(cutover_watch); cutover_watch.tick(tell, log)
 
-_cw = {"last": 0.0}
+_credw = {"last": 0.0}
 def credit_watch_tick():
     """#1773: every 10 min, the credit review lane (#1460): two unread live reviews in a row, or no live review for 24 h while PRs were reviewed -> ONE owner alarm each. No model call."""
-    if time.time() - _cw["last"] < 600: return
-    _cw["last"] = time.time()
+    if time.time() - _credw["last"] < 600: return
+    _credw["last"] = time.time()
     import credit_watch, ghcache, owner_push, calendar; importlib.reload(credit_watch)
     def reviewed(since):
         closed = (ghcache.load() or {}).get("closed") or []
