@@ -148,6 +148,18 @@ for bad in ["Bash was denied.\nREAD: diff=no issue=ok gate=ok\nVERDICT: PASS-NOT
     assert go(q, r) is None and rows(r)[0]["status"] == "unread" and not A.cooling(ON, T0 + 1, r), bad
 r = runs(); assert go(stream(AssistantMessage(GOOD), ResultMessage(GOOD)), r) == (GOOD, "VERDICT: PASS")
 
+# 3c2. #1672: a real run formats the READ line with backticks / bold / a list dash: still a complete read; the ledger records the READ line and any denied tool call
+for fmt in ["`READ: diff=ok issue=ok gate=ok`", "**READ: diff=ok issue=ok gate=ok**", "- READ: diff=ok  issue=ok  gate=ok", "**READ:** diff=ok issue=ok gate=ok"]:
+    t = f"Fine.\n{fmt}\nVERDICT: PASS"; r = runs()
+    assert go(stream(AssistantMessage(t), ResultMessage(t)), r) == (t, "VERDICT: PASS"), fmt
+r = runs(); bad = "x\nREAD: diff=no issue=ok gate=ok\nVERDICT: PASS"
+class ResultMessage(ResultMessage):          # same class name as the SDK's (the collector matches on it)
+    permission_denials = [{"tool_name": "Bash", "tool_input": {"command": f"cd x && python3 tools/runner/view.py issue 5 {KEY}"}}]
+assert go(stream(AssistantMessage(bad), ResultMessage(bad)), r) is None
+ResultMessage = ResultMessage.__bases__[0]
+row = rows(r)[0]; assert row["status"] == "unread" and row["read_line"] == "READ: diff=no issue=ok gate=ok", row
+assert row["denied"] and row["denied"][0].startswith("Bash: cd x && python3") and KEY not in json.dumps(row), row
+
 # 3d. #1577: the owner's compare script is read-only (no gh writes, no key text) and backs up first
 sh = (Path(__file__).parent / "compare_api_review.sh").read_text(encoding="utf-8")
 assert "credit_review.py compare" in sh and "backup" in sh and not re.search(r"gh (pr|issue) (comment|merge|review|close)|gh api|git push|sk-ant", sh)

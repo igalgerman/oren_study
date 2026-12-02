@@ -34,8 +34,18 @@ TOOLS = ["Read", "Glob", "Grep", "Skill", "Bash(gh pr view:*)", "Bash(gh pr diff
 DENY = ["Bash(gh pr merge:*)", "Bash(gh pr comment:*)", "Bash(gh pr review:*)", "Bash(gh issue comment:*)", "Bash(gh api:*)", "Edit", "Write"]
 CREDIT_RE = re.compile(r"credit balance is too low|billing[_ ]error|insufficient[_ ]credit|out of credit|purchase credits", re.I)
 KEY_RE = re.compile(r"invalid[ _]x-api-key|invalid api[ _-]?key|authentication[_ ](error|failed)|api key[^.\n]{0,30}(expired|revoked|disabled)|(expired|revoked) api key|\b401\b", re.I)
-READ_RE = re.compile(r"^\s*READ:\s*diff=ok\s+issue=ok\s+gate=ok\s*$", re.M)      # #1577: the reviewer says it read the diff, the issue WITH comments and the owner gate
+READ_RE = re.compile(r"^[\s>*`_\-]*READ:?[\s*`_]*diff=ok\s+issue=ok\s+gate=ok[\s*`_.]*$", re.M)    # #1672: tolerant of `backticks`, **bold**, a list dash      # #1577: the reviewer says it read the diff, the issue WITH comments and the owner gate
 VERDICT_RE = re.compile(r"^\s*VERDICT:\s*\S+.*$", re.M)
+READ_ANY_RE = re.compile(r"^[\s>*`_\-]*READ:?.*$", re.M)
+
+def _denied(res, key=""):
+    """#1672: the tool calls the SDK refused (tool + first 80 chars of the command), so a failed run says WHY it read nothing. Never the key."""
+    out = []
+    for d in (getattr(res, "permission_denials", None) or [])[:8]:
+        d = d if isinstance(d, dict) else getattr(d, "__dict__", {})
+        inp = d.get("tool_input") or {}
+        out.append(mask(f"{d.get('tool_name', '?')}: {inp.get('command') or inp.get('file_path') or inp.get('pattern') or ''}"[:80], key))
+    return out
 
 def settings(cfg):
     """The `[credit_review]` table of config.toml over the defaults."""
@@ -128,7 +138,7 @@ def _options(cwd, model, effort, key, s, env=None):
                               permission_mode="dontAsk", setting_sources=["user", "project"], max_budget_usd=float(s["max_budget_usd"]),
                               max_turns=int(s["max_turns"]), env={KEY_ENV: key})
 
-async def _collect(stream):
+async def _collect(stream, key=""):
     """-> dict(status ok|credit|incomplete|error, text, cost, turns). A partial text is never returned for credit / incomplete."""
     texts, err, res = [], None, None
     async for m in stream:
@@ -137,25 +147,27 @@ async def _collect(stream):
             err = err or getattr(m, "error", None)
             texts += [getattr(b, "text", "") for b in getattr(m, "content", []) if hasattr(b, "text")]
         elif name == "ResultMessage": res = m
-    cost = getattr(res, "total_cost_usd", None); turns = getattr(res, "num_turns", None)
+    cost = getattr(res, "total_cost_usd", None); turns = getattr(res, "num_turns", None); denied = _denied(res, key)
     final = (getattr(res, "result", None) or "") if res is not None else ""
     blob = " ".join([final, *texts[-1:], *(getattr(res, "errors", None) or [])])
     failed = res is None or getattr(res, "is_error", False) or bool(err)        # a finished review that merely MENTIONS billing or a 401 is never an error
     if not failed: blob, err = "", None
     if not is_credit_error(blob, err) and is_key_error(blob, err, getattr(res, "api_error_status", None)):
-        return {"status": "key", "text": "", "cost": cost, "turns": turns}                                    # expired / revoked / invalid key
-    if is_credit_error(blob, err): return {"status": "credit", "text": "", "cost": cost, "turns": turns}     # partial result discarded
-    if res is None or getattr(res, "is_error", False) or err: return {"status": "error", "text": "", "cost": cost, "turns": turns}
+        return {"status": "key", "text": "", "cost": cost, "turns": turns, "denied": denied}                                    # expired / revoked / invalid key
+    if is_credit_error(blob, err): return {"status": "credit", "text": "", "cost": cost, "turns": turns, "denied": denied}     # partial result discarded
+    if res is None or getattr(res, "is_error", False) or err: return {"status": "error", "text": "", "cost": cost, "turns": turns, "denied": denied}
     text = final or (texts[-1] if texts else "")
-    if not VERDICT_RE.search(text): return {"status": "incomplete", "text": "", "cost": cost, "turns": turns}   # budget / turn limit: no verdict
-    if not READ_RE.search(text): return {"status": "unread", "text": "", "cost": cost, "turns": turns}         # #1577: it could not read everything: no verdict
-    return {"status": "ok", "text": text, "cost": cost, "turns": turns}
+    if not VERDICT_RE.search(text): return {"status": "incomplete", "text": "", "cost": cost, "turns": turns, "denied": denied}   # budget / turn limit: no verdict
+    if not READ_RE.search(text):
+        m = READ_ANY_RE.findall(text)
+        return {"status": "unread", "text": "", "cost": cost, "turns": turns, "denied": denied, "read_line": mask(m[-1].strip(" *`>-_")[:80], key) if m else "(no READ line)"}         # #1577: it could not read everything: no verdict
+    return {"status": "ok", "text": text, "cost": cost, "turns": turns, "denied": denied}
 
 def run_once(prompt, cwd, model, effort, key, s, query_fn=None, env=None):
     """One SDK review run -> {status, text, cost, turns}; the key is masked in the text. Any exception is an 'error' (or 'credit' when its text says so); never raises."""
     try:
         stream = (query_fn or _sdk_query)(prompt, None if query_fn else _options(cwd, model, effort, key, s, env))
-        r = asyncio.run(asyncio.wait_for(_collect(stream), timeout=float(s["timeout_s"])))
+        r = asyncio.run(asyncio.wait_for(_collect(stream, key), timeout=float(s["timeout_s"])))
         r["text"] = mask(r["text"], key); return r
     except Exception as e:
         msg = str(e).replace(key, "***") if key else str(e)
@@ -180,6 +192,8 @@ def review(n, pr, prompt, cwd, model, effort, cfg, env=None, now=None, runs=None
     r = run_once(prompt, cwd, model, effort, key, s, query_fn, env)
     row = {"ts": int(t), "issue": n, "pr": pr, "model": model, "effort": effort, "status": r["status"], "cost_usd": r.get("cost"),
            "turns": r.get("turns"), "budget_usd": s["max_budget_usd"]}
+    for k in ("denied", "read_line"):
+        if r.get(k): row[k] = r[k]                                  # #1672: why a run was 'unread' (what the SDK refused, what the READ line said)
     ledger(row, runs)
     if r["status"] == "credit":
         st = load_state(runs); st["used_up_at"] = int(t); st["used_up_count"] = int(st.get("used_up_count", 0)) + 1; save_state(st, runs)
@@ -208,7 +222,7 @@ def compare(pairs, cfg, env=None, runs=None, query_fn=None, out=print, old_verdi
         model, effort = runner.floors("reviewer", None, None, ())
         r = run_once(runner.api_review_prompt(n, pr, ""), cfg.get("main_checkout", "."), model, effort, key, s, query_fn, env)
         ledger({"ts": int(time.time()), "issue": n, "pr": pr, "model": model, "status": r["status"], "cost_usd": r.get("cost"), "turns": r.get("turns"),
-                "budget_usd": s["max_budget_usd"], "compare": True}, runs)
+                "budget_usd": s["max_budget_usd"], "compare": True, **{k: r[k] for k in ("denied", "read_line") if r.get(k)}}, runs)
         new = (VERDICT_RE.findall(r["text"]) or ["(no complete verdict: " + r["status"] + ")"])[-1].strip()
         old = (old_verdict or (lambda p: runner.remote.review_status(p)["line"]))(pr) or "(none recorded)"
         out(f"#{n} PR {pr}: api={new} | current={old} | {'SAME' if new.split()[:2] == old.split()[:2] else 'DIFFERENT'}"); res.append((n, pr, new, old))
