@@ -569,3 +569,16 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 /* #683 words from his own life (parent panel) */
 .pdwl{display:flex;flex-direction:column;gap:4px;margin:10px 0;font-size:15px}.pdwl .pgin{direction:rtl;text-align:right;width:100%;max-width:340px;box-sizing:border-box;font-size:18px;font-weight:700;padding:6px 8px;border-width:2px}
 .pdwr{display:flex;align-items:center;gap:8px}.pdwr .pgin{flex:1}.pdhear{min-width:44px;min-height:44px}
+/* #1729 typing course */
+.tstage{display:flex;flex-direction:column;align-items:center;gap:10px;width:min(820px,100%)}
+.tfield{position:relative;width:100%;height:min(30vh,230px);background:linear-gradient(#bfe6f5,#e8f6fb);box-shadow:inset 0 -14px 0 #6aa84f,0 6px 0 rgba(0,0,0,.2);display:flex;align-items:flex-end;justify-content:center;overflow:hidden}
+.tblk{margin-bottom:16px;min-width:110px;height:110px;padding:0 18px;display:grid;place-items:center;font-size:64px;font-weight:900;background:#fff;box-shadow:inset -5px -5px 0 rgba(0,0,0,.15),0 5px 0 rgba(0,0,0,.25);animation:tdrop .6s cubic-bezier(.3,1.4,.5,1)}
+@keyframes tdrop{from{transform:translateY(-220px)}to{transform:none}}
+.tdots{display:flex;gap:6px}.tdots i{width:12px;height:12px;border-radius:50%;background:#cfd8dc}.tdots i.ok{background:#4fae4f}
+.tsea{position:relative;width:100%;height:46px;background:linear-gradient(#bfe6f5,#7fc4e6)}.tboat{position:absolute;top:4px;font-size:34px;transition:inset-inline-start .25s}
+.thand{display:flex;align-items:flex-end;justify-content:center;gap:5px;height:64px;margin:8px 0 4px;direction:ltr}.thand b{width:26px}
+.thand .fg{width:20px;border-radius:10px 10px 4px 4px;background:#d9dfe3;opacity:.7}.thand .fg.on{background:var(--f,#ffd166);opacity:1;box-shadow:0 0 0 3px #fff,0 0 12px 3px var(--f,#ffd166)}
+.kk.wk{width:90px;font-size:22px}.kk.bump::after{content:'';position:absolute;width:14px;height:3px;background:rgba(0,0,0,.45);bottom:9px;border-radius:2px}.kk{position:relative}
+.kk.again{animation:kagain .7s ease 2}@keyframes kagain{50%{transform:translateY(-6px) scale(1.18);box-shadow:0 0 0 4px #fff,0 0 20px 8px var(--f,#ffd166)}}
+.tinv{display:flex;flex-direction:column;align-items:center;gap:18px;padding-top:4vh}.tinv h1{font-size:34px;text-align:center}.tinv .kb{transform:scale(1.25);margin:18px 0}
+@media (max-width:700px){.tblk{height:80px;font-size:48px}.kk.wk{width:56px}.tinv .kb{transform:none}}
