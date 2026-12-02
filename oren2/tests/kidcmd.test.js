@@ -166,9 +166,10 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   await pullA();
   ok('the kid\'s laptop: the friend says "יוֹם חָדָשׁ, מַסָּע חָדָשׁ!"', await until(A, () => window.__kidTx.some(t => /יוֹם חָדָשׁ, מַסָּע חָדָשׁ!/.test(t)), null, 4000));
   { const r = await A.evaluate(() => { const O = window.OREN, d = window.TAL.S().daily, o = d.bs | 0;
-      return { t: d.t.slice(o), open: d.done.slice(o).filter(x => !x).length, stars: O.totalStars(), gems: O.save.gems | 0, ev: (window.__tracked || []).includes('newday'),
+      return { t: d.t.slice(o), open: d.done.slice(o).filter(x => !x).length, openNM: d.done.slice(o).filter((x, i) => !x && d.t[o + i] !== 'math').length, stars: O.totalStars(), gems: O.save.gems | 0, ev: (window.__tracked || []).includes('newday'),
         row: window.DAYLOG.rows(O.today()).some(e => e[1] === 'newday'), map: !document.querySelector('#sHome').hidden }; });
-    ok('a new path with open missions starts at once', r.t.length >= 3 && r.open === r.t.length && r.map, JSON.stringify(r));
+    /* #1603: 'math' repeats and is the one mission the same-day merge (#1594 dailyApply) may mark done from the old path when the new path happens to hold it; every other mission must be open */
+    ok('a new path with open missions starts at once', r.t.length >= 3 && r.openNM === r.t.filter(x => x !== 'math').length && r.open >= r.t.length - r.t.filter(x => x === 'math').length && r.map, JSON.stringify(r));
     ok('none of its missions was done today', !r.t.some(x => before.did.includes(x)), JSON.stringify({ t: r.t, did: before.did }));
     ok('stars and gems unchanged', r.stars === before.stars && r.gems === before.gems, JSON.stringify({ r, before }));
     ok('a play log event and a day log line on his laptop', r.ev && r.row, JSON.stringify(r)); }
