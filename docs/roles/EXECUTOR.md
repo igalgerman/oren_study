@@ -26,4 +26,4 @@ When a task is done or stuck, send ONE line back to the orchestrator:
 `hc` is the herdr-core CLI (`hc.exe` in the herdr-core program folder); in Git Bash prefix `MSYS_NO_PATHCONV=1`.
 
 ## Rolling handoff (#923)
-At a milestone (a task done, an owner decision received, before a long wait) update your state file `tools/runner/.runs/roles/executor-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save executor`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, start nothing new.
+At a milestone (a task done, an owner decision received, before a long wait) update your state file `tools/runner/.runs/roles/executor-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save executor`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, finish the owner's current request first, start no side work.

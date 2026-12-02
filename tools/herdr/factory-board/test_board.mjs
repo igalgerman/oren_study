@@ -20,6 +20,11 @@ const full = {
   usage: { five_h: 12, week: 34, five_h_reset: '16:05', week_reset: 'Mon 09:30' },
   projects: [{ name: 'proj-a', kind: 'infra', issues: 812, prs: 3 }, { name: 'proj-b', kind: 'game', issues: null, prs: 2 }],
   today: { merged: [9, 7], started: [4, 4], blocked: [0, 2], tests_failed: [1, 3] } }
+const topics = [
+  { id: 'game', title: 'Game', status: '2 PRs and 4 issues open', tone: 'plain', url: 'https://github.com/o/r', stale: false, age_min: null, needs_owner: false },
+  { id: 'console', title: 'Console', status: 'stale: no update for 20 min (last: mirror ok)', tone: 'unknown', url: '', stale: true, age_min: 20, needs_owner: false },
+  { id: 'other', title: 'Other', status: 'no status pushed yet', tone: 'unknown', url: 'http://not-https.test', stale: false, age_min: null, needs_owner: false },
+  { id: 'factory', title: 'Factory', status: 'stuck: pull requests wait', tone: 'stuck', url: 'https://github.com/o/r', stale: false, age_min: null, needs_owner: true }]
 const agentsLive = [{ pane_name: 'desk-1', status: 'idle' }, { tab_name: 'tab-x', status: 'working' }, { title: 'review-9', status: 'blocked' }, { pane_name: 'old', status: 'done' }, { pane_name: 'odd', status: 'weird' }]
 const L = (b = full, ag = agentsLive, ui) => layout(b, now, ag, ui)
 const fold = (l, id) => l.folds.find(f => f.id === id)
@@ -84,10 +89,10 @@ t('fresh board: header, headline with Answer, health line, project rows, five fo
   const l = L()
   assert.equal(l.view, 'fresh'); assert.equal(l.header.title, 'Factory')
   assert.equal(l.headline.text, '1 question waits for you'); assert.equal(l.headline.tone, 'need'); assert.equal(l.headline.answer, 'https://github.com/x/y/issues/1#c1')
-  assert.deepEqual(l.folds.map(f => f.title), ['Needs you', 'Agents', 'Work', 'Usage', 'Today', 'API credit', 'History'])
-  assert.deepEqual(l.folds.map(f => f.open), [false, true, false, false, false, false, false], 'Agents open by default; History closed')
+  assert.deepEqual(l.folds.map(f => f.title), ['Needs you', 'Agents', 'Topics', 'Work', 'Usage', 'Today', 'API credit', 'History'])
+  assert.deepEqual(l.folds.map(f => f.open), [false, true, true, false, false, false, false, false], 'Agents and Topics open by default; History closed')
   assert.equal(l.projects.length, 2); assert.equal(l.footer.text, 'Data from 14:05, 0 min ago, local files'); assert.equal(l.footer.tone, 'mute')
-  assert.deepEqual(l.sections.map(s => [s.id, s.shown]), [['needs', true], ['agents', true], ['work', true], ['usage', true], ['today', true], ['credit', true], ['history', true]])
+  assert.deepEqual(l.sections.map(s => [s.id, s.shown]), [['needs', true], ['agents', true], ['topics', true], ['work', true], ['usage', true], ['today', true], ['credit', true], ['history', true]])
 })
 t('needs-you question is one short English line: no raw message, link, hash line or reversed Hebrew', () => {
   const raw = 'QUESTION: Which colour for the toy? שאלה בעברית\nhttps://github.com/x/y/issues/1#c1\nMerge OK code: 1a2b3c4d5e6f7a8b9c0d\nsecond paragraph'
@@ -231,9 +236,9 @@ t('Today fold: merged up / down / same, four rows with trend words, ? for unknow
 })
 t('folding: click state opens/closes, hidden sections disappear but stay in the menu, sections menu texts', () => {
   const l = L(full, agentsLive, { open: { agents: false, work: true }, hidden: { usage: true } })
-  assert.deepEqual(l.folds.map(f => [f.id, f.open]), [['needs', false], ['agents', false], ['work', true], ['today', false], ['credit', false], ['history', false]])
-  assert.deepEqual(l.sections.map(s => [s.title, s.shown]), [['Needs you', true], ['Agents', true], ['Work', true], ['Usage', false], ['Today', true], ['API credit', true], ['History', true]])
-  assert.deepEqual(L(full, [], { open: null, hidden: 'junk' }).folds.map(f => f.id), ['needs', 'agents', 'work', 'usage', 'today', 'credit', 'history'], 'a bad saved state falls back to the defaults')
+  assert.deepEqual(l.folds.map(f => [f.id, f.open]), [['needs', false], ['agents', false], ['topics', true], ['work', true], ['today', false], ['credit', false], ['history', false]])
+  assert.deepEqual(l.sections.map(s => [s.title, s.shown]), [['Needs you', true], ['Agents', true], ['Topics', true], ['Work', true], ['Usage', false], ['Today', true], ['API credit', true], ['History', true]])
+  assert.deepEqual(L(full, [], { open: null, hidden: 'junk' }).folds.map(f => f.id), ['needs', 'agents', 'topics', 'work', 'usage', 'today', 'credit', 'history'], 'a bad saved state falls back to the defaults')
 })
 t('stale board: only the stale view, no old numbers, amber footer with the age', () => {
   const l = L({ ...full, at: now - 601 })
@@ -410,6 +415,12 @@ await (async () => {
     assert.equal((shown(v).match(/↗/g) || []).length, rowLinks.length, 'the mark appears only on linked rows')
     assert.ok(shown(v).includes('this PC: not tied to an issue, so no link'), 'a PC agent without a target says why')
   })
+  await run('1362 main.js: Topics fold is drawn with title, status in words and a link only for an https topic', async () => {
+    const { v } = await mount({ board: JSON.stringify({ ...full, topics, at: Math.floor(Date.now() / 1000) }), shared: { open: { topics: true }, hidden: {} } }); const s = shown(v)
+    for (const w of ['Topics', 'Game', '2 PRs and 4 issues open', 'Console', 'stale: no update for 20 min (last: mirror ok)', 'no status pushed yet', 'stuck: pull requests wait', '4 topics', '1 stale', '1 needs you']) assert.ok(s.includes(w), w)
+    const hrefs = []; const walk = (e) => { if (e && typeof e === 'object') { if (e.tag === 'link') hrefs.push(e.calls.find(c => c[0] === 'href')[1]); (e.kids || []).forEach(walk) } }; walk(v.render())
+    assert.equal(hrefs.filter(u => u === 'https://github.com/o/r').length, 2, 'Game and Factory link; the stale, no-link and non-https rows do not')
+  })
   await run('main.js: without the Link API the rows are plain text, read-only', async () => {
     const { v } = await mount({ link: false }); assert.ok(shown(v).includes('#101 Calm the board')); assert.equal(anyLink(v.render()), undefined)
   })
@@ -555,6 +566,26 @@ t('1464: API credit fold shows lane state, estimates, grants in Israel time, nex
   assert.equal(f.open, false)
   for (const lane of ['not built', 'off', 'credit used up', 'key problem']) assert.ok(flat(fold(L({ ...full, credit: { ...credit, lane, why: 'because', warn: null } }), 'credit').body).includes(`Review lane: ${lane} (because)`))
   assert.equal(fold(L({ ...full, credit: { ...credit, lane: 'key problem' } }), 'credit').summary[0].tone, 'stuck')
+})
+t('1362: Topics fold: one row per topic with status in words, tone and an https link only; summary counts stale and owner topics', () => {
+  const f = fold(L({ ...full, topics }), 'topics')
+  assert.equal(f.open, true)
+  const rows = f.body.filter(b => b.kind === 'topic')
+  assert.deepEqual(rows.map(r => [r.title, r.status, r.tone, r.url]), [
+    ['Game', '2 PRs and 4 issues open', 'plain', 'https://github.com/o/r'], ['Console', 'stale: no update for 20 min (last: mirror ok)', 'unknown', null],
+    ['Other', 'no status pushed yet', 'unknown', null], ['Factory', 'stuck: pull requests wait', 'stuck', 'https://github.com/o/r']])
+  assert.equal(sum(f), '4 topics, 1 stale, 1 needs you')
+  assert.equal(sum(fold(L({ ...full, topics: topics.slice(0, 1) }), 'topics')), '1 topic')
+})
+t('1362: Topics fold with no topics or no topic data says why', () => {
+  assert.deepEqual(fold(L({ ...full, topics: [] }), 'topics').body.map(b => b.text), ['No topics in the board config.'])
+  const f = fold(L({ ...full, topics: undefined }), 'topics')
+  assert.equal(f.body[0].text, 'No topic data.'); assert.equal(f.body[0].tone, 'unknown'); assert.equal(sum(f), 'no topic data')
+})
+t('1362: a stale or empty topic row is never green or red and never a bare question mark', () => {
+  const rows = fold(L({ ...full, topics }), 'topics').body.filter(b => b.kind === 'topic')
+  for (const r of rows.filter(r => /stale|no status/.test(r.status))) assert.equal(r.tone, 'unknown')
+  assert.ok(!rows.some(r => /^\?$/.test(r.status)))
 })
 t('1464: missing credit data says so in words; no grant file is unknown, not zero', () => {
   assert.ok(flat(fold(L(full), 'credit').body).includes('No API credit data'))

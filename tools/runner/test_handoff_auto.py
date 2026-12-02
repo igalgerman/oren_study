@@ -1,5 +1,5 @@
 # Tests for the automatic control-session refresh (#924), fake hc, fake clock, fixture transcripts: python tools/runner/test_handoff_auto.py
-import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+import re, os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 os.environ["OREN_TEST"] = "1"
 import calendar, json, sys, time
 from pathlib import Path
@@ -299,7 +299,7 @@ with tempfile.TemporaryDirectory() as t:
     def never_idle(owner_min_ago, state="working", **k):
         e = Env(setup(tokens=180_000, owner_min_ago=owner_min_ago, roles=("orchestrator",)), state=state, ms=5000, roles=("orchestrator",), **k)
         e.alarms = []; e.sf = runs / f"h1654-{owner_min_ago}-{state}-{len(os.listdir(runs))}.json"
-        def fresh(role, force=False, mid_turn=False, sent_at=None): e.refreshed.append(role); e.kw = (mid_turn, sent_at); e.sess = setup(tokens=1000, owner_min_ago=owner_min_ago, roles=("orchestrator",)); return 0, "ok"      # a real refresh starts a small new session
+        def fresh(role, force=False, mid_turn=False, sent_at=None, **kw): e.refreshed.append(role); e.kw = (mid_turn, sent_at); e.sess = setup(tokens=1000, owner_min_ago=owner_min_ago, roles=("orchestrator",)); return 0, "ok"      # a real refresh starts a small new session
         e.refresh = fresh; return e
     e = never_idle(25)
     for i in range(0, 3000, 60): e.screen = f"redraw {i}"; e.run(NOW - 3000 + i)
@@ -321,6 +321,40 @@ with tempfile.TemporaryDirectory() as t:
     assert H.refresh_due(tokens=400000, threshold=300000, status="working", status_ms=1000, idle_s=180, screen_still_s=1, owner_age_min=30, quiet_min=20, never_idle=True) == ""
     assert H.refresh_due(tokens=400000, threshold=300000, status="working", status_ms=1000, idle_s=180, screen_still_s=1, owner_age_min=1, quiet_min=2, never_idle=True), "owner active still blocks"
     print("ok #1654 never-idle handoff")
+    # ---- #1353: a role share is SOFT: going over it never blocks or delays the owner, express/P0 or a merge
+    for who, ago in (("owner message", 1), ("owner answer", 1.5)):
+        e = req_env(owner_min_ago=ago); e.run(NOW); assert not e.refreshed, f"{who} {ago} min ago: the usage refresh waits, the owner is never interrupted"
+    e = req_env(owner_min_ago=1); e.run(NOW); assert not any("HANDOFF NOW" in x for _, x in e.sent), "no text typed into a session while the owner is talking"
+    src = lambda n: (Path(__file__).resolve().parent / n).read_text(encoding="utf-8")
+    for n in ("runner.py", "merge_ok.py", "lanes.py", "remote.py"):
+        if (Path(__file__).resolve().parent / n).exists():
+            assert not re.search(r"control_over_limit|usage_alarm\.json|UE\.alarms|usage_by_entity", src(n)), f"{n}: a usage share must never gate express/P0 or a merge"
+    # the usage refresh never uses force (only the context size does), so it can never skip the owner-quiet or busy guards
+    why = H.refresh_due(tokens=130000, threshold=120000, status="done", status_ms=300000, idle_s=180, screen_still_s=200, owner_age_min=1, quiet_min=2, force=False)
+    assert why == "owner active", why
+    # the alarm and the handoff text ask for a handoff at a quiet moment, never to stop serving the owner
+    for txt in (RC.handoff_now_text("inspector", "/w/handoff.py"), H.HANDOFF_NOW.format(role="inspector")):
+        assert "HANDOFF NOW" in txt and "owner" in txt and "start nothing new" not in txt and "idle" not in txt.lower(), txt
+    # no refresh without a handoff saved AFTER the last owner message (checked again just before the kill)
+    import tempfile as _tf
+    live = Path(_tf.mkdtemp()) / "state.md"; live.write_text("x")
+    def wr(hand_ts, owner_ts, **kw):
+        os.utime(live, (1, 1))
+        return RC.refresh("inspector", dict(hc=lambda *a: (0, ""), find=lambda r: {"address": "a", "status": "done"}, start=lambda r: 0,
+         live_file=live, queue="", patterns=None, wait_min=0.01, now=lambda: hand_ts, sleep=lambda s: os.utime(live, (hand_ts, hand_ts)),
+         tell=lambda *a: None, log=lambda m: None, state_file=t / "x2.json", owner_last=lambda: owner_ts, **kw))
+    assert wr(1000, 2000)[0] == 4, "the owner wrote after the handoff: nothing killed, retry"
+    assert wr(1000, 500)[0] == 0, "handoff newer than the owner's last message: refreshed"
+    # no restart loop: after a refresh the same role waits the configured gap, also for a usage request
+    e = req_env(); e.sf.write_text(json.dumps({"inspector": NOW - 1800, "_req": {"inspector": NOW - 500}})); e.run(NOW)
+    assert not e.refreshed, "refreshed 30 min ago: no second restart inside handoff_every_h"
+    e.cfg["handoff_every_h"] = 0.25; e.run(NOW + 1); assert e.refreshed == ["inspector"], "the gap comes from config"
+    # the daily report line: refreshes and any work they delayed
+    ev = [{"ts": NOW - 100, "role": "inspector", "kind": "refreshed", "secs": 90}, {"ts": NOW - 50, "role": "inspector", "kind": "deferred", "why": "owner wrote after the handoff"},
+          {"ts": NOW - 90000, "role": "inbox", "kind": "refreshed", "secs": 10}]
+    line = H.refresh_line(ev, NOW)
+    assert line.startswith("REFRESH:") and "inspector 1" in line and "deferred inspector 1" in line and "inbox" not in line, line
+    assert H.refresh_line([], NOW) == "REFRESH: none in the last 24 h"
     # #1213: the inspector role doc says: no recurring cron unless the owner asks
     doc = (Path(__file__).resolve().parents[2] / "docs" / "roles" / "INSPECTOR_HANDOFF.template.md").read_text(encoding="utf-8")
     assert "creates no recurring cron" in doc and "unless the owner asks" in doc
