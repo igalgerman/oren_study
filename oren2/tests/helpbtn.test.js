@@ -86,12 +86,15 @@ const NOFEED = ['think-test'];
     const st2 = await open(id);
     if (!st2.q) { bad.push(id + ': no question on the second run'); continue; }
     await p.evaluate(() => { window.FRIEND.hinted = ''; });
-    for (let k = 0; k < 2; k++) await p.evaluate(() => { const w = document.querySelector('.helpq'), h = w && w._help; if (h && h.wrong) { h.wrong(); return; }
+    let wrongs = 0;
+    for (let k = 0; k < 2; k++) wrongs += await p.evaluate(() => { const w = document.querySelector('.helpq'), h = w && w._help; if (h && h.wrong) { h.wrong(); return 1; }
       const a = h ? h.ans : -1, kb = document.querySelector('#sTal .mkb'), bs = kb ? [...kb.children] : [...document.querySelectorAll('#sTal .chs .chb')];   /* a piano: a wrong key */
-      const x = bs.find((b, i) => i !== a && !b.disabled && b.offsetParent); if (x) x.click(); });
+      const x = bs.find((b, i) => i !== a && !b.disabled && b.offsetParent); if (x) { x.click(); return 1; } return 0; });
     await L.sleep(60);
     const auto = await p.evaluate(() => { const x = document.querySelector('.helpbox'); return window.__clue() || (x && !x.hidden ? x.textContent : ''); });   /* a question that ends there shows the answer (step 2) */
-    if (!heNik(auto)) bad.push(`${id}: no help after 2 wrong answers`);
+    /* #1734 only a real sign of being stuck (2 wrong answers) starts the help by itself; a 2-option question has room for one wrong tap, so nothing pops up */
+    if (wrongs >= 2 && !heNik(auto)) bad.push(`${id}: no help after 2 wrong answers`);
+    if (wrongs < 2 && heNik(auto)) bad.push(`${id}: help popped up by itself after only ${wrongs} wrong answer`);
   }
   const miss = MUST.filter(x => !withQ.includes(x));
   ok(withQ.length >= 30 && !miss.length, `question screens found in ${withQ.length} activities` + (miss.length ? ' — missing ' + miss.join(',') : ''));

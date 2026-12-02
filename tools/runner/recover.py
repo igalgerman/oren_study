@@ -381,6 +381,12 @@ def handoff_now_text(role, hpy, sd=None):
     where = f"`{Path(sd) / (role + '-state.md')}`" if sd else "your state file"
     return f"HANDOFF NOW: update {where}, run `python {hpy} save {role}`, reply HANDOFF SAVED. Finish the owner's current request first, start no side work; you are restarted at the next quiet moment."
 
+SAVED_RECENT_S = 600   # #1311: a handoff file written in the last 10 min plus a standalone "HANDOFF SAVED" reply = saved, though this ask did not rewrite it
+
+def saved_reply(screen):
+    """#1311: True when the screen shows a line that is only "HANDOFF SAVED" (the reply; the instruction line says 'reply HANDOFF SAVED' and does not count)."""
+    return bool(re.search(r"(?m)^\W*HANDOFF SAVED\W*$", screen or ""))
+
 def refresh(role, d):
     """#923: hand a control session off and start it fresh. d: hc(*args)->(rc,out), find(role)->terminal dict|None, start(role)->rc,
     live_file, queue, patterns, wait_min, now, sleep, tell(to,text), log(msg), state_file. -> (rc, line): 4 busy, 3 no handoff written."""
@@ -414,6 +420,7 @@ def refresh(role, d):
         cur = live.stat().st_mtime if live.exists() else None
         if sent_at is not None and cur is not None and cur > sent_at: break      # #1654: kill only once the handoff file is newer than the HANDOFF NOW
         if sent_at is None and cur != before: break
+        if sent_at is None and cur is not None and cur >= d["now"]() - SAVED_RECENT_S and saved_reply(d["hc"]("read", addr)[1] if addr else ""): break   # #1311: saved just before, file not rewritten
         if d["now"]() >= deadline:
             line = f"refresh {role}: no handoff written in {d['wait_min']} min, nothing killed"
             d["log"](line); d["tell"]("inspector" if role != "inspector" else "orchestrator", f"REFRESH FAILED: {role} wrote no handoff, left running")

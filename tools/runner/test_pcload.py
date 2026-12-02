@@ -36,8 +36,10 @@ assert P.term_pids([{"name": "watchdog", "address": "w:3", "pid": 20, "state": "
 
 # top 3 by RAM, with owner
 top = P.top3(procs, terms)
-assert top == ["chrome.exe 3.0 GB (unknown)", "chrome-headless-shell.exe 2.0 GB (claude session orchestrator)",
-               "node.exe 1.0 GB (claude session pid 30)"], top
+assert top == ["chrome.exe 3.0 GB", "chrome-headless-shell.exe 2.0 GB", "node.exe 1.0 GB"], top   # #1095: only claude processes get a role
+# #1095: MsMpEng.exe whose parent pid points at a claude session (pid reuse) is named MsMpEng.exe, never 'claude session executor'
+t1095 = P.top3([proc(10, 1, "claude.exe", 0.5, "claude --remote-control oren-executor"), proc(11, 10, "MsMpEng.exe", 9.0)], {})
+assert t1095 == ["MsMpEng.exe 9.0 GB", "claude.exe 0.5 GB (claude session executor)"], t1095
 
 # thresholds (fake samples): CPU > 85% for 4 min, free RAM < 15%, chrome-headless-shell > 5, claude > control sessions + 1 (#688)
 def sample(cpu=10, free=50, chrome=0, claude=0):
@@ -125,7 +127,7 @@ with tempfile.TemporaryDirectory() as d:
     assert not any(upto(1200, 1801)) and said == []                    # failing, but low only 30 min: not "more than"
     assert run(1920, low) is True                                      # > 30 min low + a failure inside it
     assert len(said) == 1 and "RAM" in said[0] and P.load(d)["alarm"] is True
-    assert any("PC LOAD ALARM" in l and "MemoryError" in l and "chrome.exe 3.0 GB (unknown)" in l for l in logged), logged
+    assert any("PC LOAD ALARM" in l and "MemoryError" in l and "chrome.exe 3.0 GB" in l for l in logged), logged
     assert not any(upto(2040, 1920 + 3600)) and len(said) == 1         # at most once an hour
     assert P.load(d)["alarm"] is False                                 # the failure is over 30 min old: the line is quiet again
     P.local_failure("no output", runs=d, now=1920 + 3600)
@@ -152,6 +154,25 @@ for e in ("Error: usage limit reached", "KeyError('x')", "HTTP 404: Not Found"):
 with tempfile.TemporaryDirectory() as d:
     P.local_failure("KeyError('x')", runs=d, now=1)
     assert not (Path(d) / "pc_fail.json").exists()
+
+
+# #1095: local work off (config local_lanes = 0) or on: the alarm never says 'The runner starts no local work'; high CPU with normal RAM sends
+# nothing; the alarm is not repeated on every check while nothing changes
+import runner as R0
+for lanes in (0, 2):
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d); said, logged = [], []
+        def run(now, s): return P.tick([], log=logged.append, notify=said.append, now=now, sample=s, runs=d, st={})
+        cst = {}
+        for t in range(1000, 1000 + 3 * 3600, P.EVERY_S): P.tick([], log=logged.append, notify=said.append, now=t, sample=sample(cpu=99, free=60), runs=d, st=cst)   # high CPU for hours, RAM normal
+        assert said == [] and logged == [] and P.load(d)["alarm"] is False and "cpu" in P.load(d)["causes"], (lanes, said, logged)
+        low = sample(free=8)
+        for t in range(10000, 10000 + 3600, P.EVERY_S):
+            if t == 10000 + 600: P.local_failure("MemoryError()", runs=d, now=t)
+            run(t, low)
+        assert len(said) == 1 and len(logged) == 1, (lanes, said, logged)                       # one alarm, not one per check
+        for text in said + logged: assert "starts no local work" not in text, text
+assert R0.local_lanes_now(True, 0) == 0   # unchanged: busy still stops local starts
 
 # no sample (no psutil, no powershell): nothing written, nothing said
 with tempfile.TemporaryDirectory() as d:
@@ -195,6 +216,22 @@ assert D.pc_line({"text": "PC: CPU 9% · RAM 52% free", "alarm": False, "at": 10
 assert D.pc_line({"text": "PC: CPU 9% · RAM 52% free", "alarm": True, "at": 1000}, 1000 + P.FRESH_S + 5) == "PC: CPU 9% · RAM 52% free (stale)"
 assert D.pc_line({}, 0) == ""
 assert 'var(--bad)' in D.pc_div("PC: CPU 91% · RAM 12% free · ALARM") and 'var(--bad)' not in D.pc_div("PC: CPU 9% · RAM 52% free")
+
+# #1095: collect() uses psutil when present and works without it (falls back to powershell; None where neither exists)
+import sys, types
+real = sys.modules.get("psutil")
+class VM: available, total = 40, 100
+fake = types.SimpleNamespace(virtual_memory=lambda: VM, cpu_percent=lambda interval=1: 12.0,
+    process_iter=lambda attrs: [types.SimpleNamespace(info={"pid": 5, "ppid": 1, "name": "node.exe", "memory_info": types.SimpleNamespace(rss=GB), "cmdline": ["node", "x"]})])
+sys.modules["psutil"] = fake
+smp = P.collect(); assert smp["cpu"] == 12.0 and smp["ram_free"] == 40.0 and smp["procs"][0]["name"] == "node.exe" and smp["procs"][0]["cmd"] == "node x", smp
+sys.modules["psutil"] = None                                          # import psutil -> ImportError: no psutil installed
+try:
+    smp = P.collect()                                                 # no psutil: powershell on Windows, else None; never raises
+    assert smp is None or "ram_free" in smp
+finally:
+    if real is None: sys.modules.pop("psutil", None)
+    else: sys.modules["psutil"] = real
 
 # collect() never opens a console window and never fails the tick
 assert callable(P.collect)

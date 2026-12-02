@@ -383,6 +383,17 @@ with tempfile.TemporaryDirectory() as tmp:
     assert r == 3 and any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev) and not [e for e in ev if e[0] in ("kill", "rm", "keep", "start")], ev
     d, ev = fake("inbox", write=False, tmp=tmp); r, _ = rc.refresh("inbox", d)
     assert r == 3 and not [e for e in ev if e[0] in ("kill", "rm", "keep", "start")] and any(e[0] == "tell" and e[1] == "inspector" for e in ev), ev
+    # #1311: the role saved its handoff just before and answers HANDOFF SAVED without rewriting the file: restart at once, no timeout
+    d, ev = fake("inbox", write=False, tmp=tmp); os.utime(d["live_file"], (995, 995)); h0 = d["hc"]
+    d["hc"] = lambda *a: (0, "HANDOFF NOW: x\nHANDOFF SAVED") if a[0] == "read" and any(e[0] == "send" for e in ev) else h0(*a)
+    r, _ = rc.refresh("inbox", d)
+    assert r == 0 and ("start", "inbox") in ev and not any(e[0] == "tell" and "REFRESH FAILED" in e[2] for e in ev if e[0] == "tell"), ev
+    # the same unchanged file with an OLD mtime (a stale handoff) still waits and times out
+    d, ev = fake("inbox", write=False, tmp=tmp); h0 = d["hc"]
+    d["hc"] = lambda *a: (0, "HANDOFF NOW: x\nHANDOFF SAVED") if a[0] == "read" and any(e[0] == "send" for e in ev) else h0(*a)
+    assert rc.refresh("inbox", d)[0] == 3
+    # recent file but no HANDOFF SAVED reply: still times out
+    d, ev = fake("inbox", write=False, tmp=tmp); os.utime(d["live_file"], (995, 995)); assert rc.refresh("inbox", d)[0] == 3
     # #1262: a forced refresh (overdue / hard size) skips the screen-pattern + queue guess but never the working/blocked states
     def bgscreen(d):
         h = d["hc"]; d["hc"] = lambda *a: (0, "1 background task running") if a[0] == "read" else h(*a); d["patterns"] = None; return d

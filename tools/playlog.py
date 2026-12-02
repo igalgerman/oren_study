@@ -179,6 +179,14 @@ def summary(ev, include_auto=False):
     if ends:
         lines.append("mission ends (done/skip/left)")
         for m, (d, s_, l) in sorted(ends.items()): lines.append(f"  {m}: done {d}, skip {s_}, left {l}")
+    arc = {}   # #1728 arcade time per game: the seconds of every round end (mdone / mskip / mleft of an arc-* mission), the rounds and the best score
+    for e in ev:
+        m = str(e.get("m", ""))
+        if e.get("k") in ("mdone", "mskip", "mleft") and m.startswith("arc-"):
+            a = arc.setdefault(m, [0, 0, 0]); a[0] += 1; a[1] += int(e.get("sec") or 0); a[2] = max(a[2], int(e.get("sc") or 0))
+    if arc:
+        lines.append("arcade minutes per game")
+        for m, (n, sec, best) in sorted(arc.items()): lines.append(f"  {m}: {n} rounds, {round(sec / 60)} min ({sec} s), best score {best}")
     ends2 = sorted((e for e in ev if e.get("k") in ("pathend", "timeup")), key=lambda e: (e.get("t", 0), e.get("i", 0)))
     if ends2:
         lines.append("day ends")

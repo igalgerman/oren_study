@@ -141,6 +141,38 @@ assert len(told) == 1 and "ALARM no reason: #5" in told[0], told
 assert N.night_report_if_due(told.append, lambda s: None, hour=23, now=lt(23) + 60, data=lambda: (iss, [], set())) is None and len(told) == 1   # once a day
 print("nightly #282 night report OK")
 
+# #849: GAME line: share of merged PRs that are game, ALARM under 50%, one owner message a day
+import owner_push
+NOWG = lt(23)
+def pr(files, hours=1, game_repo=False): return {"ts": NOWG - hours * 3600, "files": files, "game_repo": game_repo}
+G, S = ["oren2/talents.js"], ["tools/runner/x.py"]
+l = N.game_line([pr(G)] * 3 + [pr(S)] * 7, NOWG)                       # 3 game of 10 -> 30% + ALARM
+assert l == "GAME: 3 of 10 merged PRs in 24 h were game (30%) \u00b7 7d: 30% ALARM", l
+l = N.game_line([pr(G)] * 6 + [pr(S)] * 4, NOWG)                       # 6 of 10 -> no alarm
+assert l == "GAME: 6 of 10 merged PRs in 24 h were game (60%) \u00b7 7d: 60%", l
+assert "ALARM" not in N.game_line([pr(G)] * 5 + [pr(S)] * 5, NOWG)      # exactly 50% is not under
+assert N.game_line([pr(["oren2/tests/budget.txt"])] * 4 + [pr(G)], NOWG).startswith("GAME: 1 of 5") and "ALARM" in N.game_line([pr(["oren2/tests/budget.txt"])] * 4 + [pr(G)], NOWG)   # budget-only = system
+assert not N.is_game_pr(["oren2/tests/budget.txt", "docs/x.md", "oren2/README.md", "oren2/docs/a.txt"]) and N.is_game_pr(["oren2/tests/budget.txt", "oren2/arcade.js"])
+assert N.is_game_pr(["anything.py"], in_game_repo=True)                 # after the split (#792) a PR in the GAME repo is game
+l = N.game_line([pr(G, 2)] + [pr(S, 30)] * 3, NOWG)                    # 24 h window vs 7 days
+assert "GAME: 1 of 1 merged PRs in 24 h were game (100%) \u00b7 7d: 25%" in l and "ALARM" not in l, l
+assert N.game_line([pr(S, 24 * 8)], NOWG) == "GAME: 0 of 0 merged PRs in 24 h were game (-) \u00b7 7d: -"   # nothing merged: no alarm
+# in the night report: the line is there; ALARM sends ONE owner message, never a second one the same day
+N.STATE = tmp / "nightly.game.json"
+sent = []; owner_push.send = lambda text, silent=False, **k: sent.append(text) or 1
+told = []
+txt = N.night_report_if_due(told.append, lambda s: None, hour=23, now=NOWG, data=lambda: (iss, [], set()), prs=lambda now: [pr(G)] * 3 + [pr(S)] * 7)
+assert "GAME: 3 of 10" in txt and txt.rstrip().count("ALARM") >= 1 and len(sent) == 1 and "GAME: 3 of 10" in sent[0], (txt, sent)
+N.save_state({**N.load_state(), "parked_day": None})                   # same day again (a reload): still one message
+N.night_report_if_due(told.append, lambda s: None, hour=23, now=NOWG + 60, data=lambda: (iss, [], set()), prs=lambda now: [pr(G)] * 3 + [pr(S)] * 7)
+assert len(sent) == 1, sent
+N.STATE = tmp / "nightly.game2.json"; sent.clear()
+txt = N.night_report_if_due(told.append, lambda s: None, hour=23, now=NOWG, data=lambda: (iss, [], set()), prs=lambda now: [pr(G)] * 6 + [pr(S)] * 4)
+assert "GAME: 6 of 10" in txt and "ALARM no reason" in txt and not any("GAME" in x for x in sent), (txt, sent)
+txt = N.night_report_if_due(told.append, lambda s: None, hour=23, now=NOWG + 86400, data=lambda: (iss, [], set()), prs=lambda now: None)   # GitHub unreadable: no GAME line, nothing sent
+assert "GAME:" not in txt and sent == []
+print("nightly #849 GAME line OK")
+
 # ---- #289: the retro runs as a nightly CLOUD scheduled task (it opens 'Daily retro <date>' itself); the PC writes only the handoffs ----
 N.STATE = tmp / "nightly.cloud.json"
 N.LAUNCH = lambda *a, **kw: {"ok": True}   # #525: never a real cloud start here
