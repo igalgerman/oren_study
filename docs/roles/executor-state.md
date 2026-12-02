@@ -1,4 +1,20 @@
-# Executor state (HANDOFF NOW 2026-12-02 18:48: no open task, no sub-agent or watcher running)
+# Executor state (HANDOFF NOW 2026-12-02 22:57: no open task, no sub-agent or watcher running)
+## HANDOFF NOW 2026-12-02 22:57: also done after 22:25, all reported to inspector/orchestrator
+- pregen-dryrun: 4433 of 9055 sentences missing (G3 51.04), about 99k new chars (estimate), month used 34161 of 250000, 12 daily runs at 400/day; source = last pregen job log, no audio made.
+- pc-load-1732: I4 steady 82-93 percent, RAM-driven (claude 7, node 12); per-process list DENIED; fix = restart executor (260k context) and refresh orchestrator.
+- usage-overuse: week 65 percent, 24h split lanes 9.4, 1614 local 1.7, orchestrator 1.24; credit lane works live (issues 1772, 1777 ok, 0.38-0.45 USD); no-new-work projection about 80 percent at the 5 Dec 17:00 reset.
+- board-reload: script reports/owner-scripts/board-reload.py written, NOT run (owner runs --check first).
+- Credit lane is ON (owner ran 1669 script 22:23). Watchdog restarted by orchestrator/inspector after my backtick mistake (memory no-backticks-in-hc-send).
+- No checkpoint exists for any open item; each waits for a TASK message.
+## Earlier (kept below)
+## HANDOFF NOW 2026-12-02 22:25: tasks 1725-1762 and the 2 Dec evening work, all reported
+- 1725: credit retest PASSED after fix 1766 (PASS-NOTES on both PRs, 0.89 USD; retests total about 3.8 of 6 USD). Switch-on = owner to-do 9eaf8d75 + script reports/owner-scripts/1669_credit_lane_switch_on.py; owner ran it 22:23 (lane ON, backup config.toml.bak-1669-20261202-222321). Old cards oa-1577 and credit-compare dropped. Issue 971 edit history fully deleted. CLOUD_WATCH ok.
+- credit-unread (inspector, urgent): owner's own compare run at 22:2x said unread but left NO ledger line; cause unproven; advice sent: KEEP ON (unread falls back to the normal reviewer); first live ledger lines (no compare flag) to be looked at by inspector/orchestrator; unread twice = set OFF. No checkpoint exists.
+- 1745 push check, 1747 orchestrator usage, 1752 usage report, 1759/1760 video tips (skill deny does NOT hide skills: no gain; owner may run -Undo), 1761 script fix (test written, NOT run), 1762 short-reply script + FLOW split plan, inspector-slim script (negligible gain): reports/usage-*.md and reports/owner-scripts/*. None run by me.
+- MY MISTAKE 22:13: backticks inside a double-quoted hc send ran hc kill and hc rm on the watchdog window; my restart was DENIED; orchestrator/inspector restarted it (live 22:24). Memory note no-backticks-in-hc-send. Always single-quote hc send text.
+- Rules: no PRs/branches by me; owner scripts never run by me; owner-opus only when the task says so.
+- No checkpoint exists for any open item; each waits for a TASK message.
+## Earlier (kept below)
 ## HANDOFF NOW 2026-12-02 18:48: all tasks of the day done and reported
 - 1685/1685b: 3 privacy edit-history originals deleted in the GitHub UI (1561, 971, 276; list shows 'Deleted'); 971 still has 2 middle versions (not asked). Playwright browser was signed in by the owner. Click path: revision row -> Delete revision -> Remove.
 - 1686: PC start rows OK (ver b4e82e2); per-field stamps not checked (no stamp field found).
@@ -51,6 +67,5 @@
 
 ## Open (not mine unless tasked)
 - TASK 81 (inspector, done 11:08): reports/executor-81.md. #1341/PR #1394 waited on cloud tester test-1341 (runner timeout ~11:35); select() counts review-passed runs against lanes. Fixes A (P1) and B (P2) sent to orchestrator to file.
-- #1311 recover.py refresh can time out if the role saved just before without rewriting its state file.
 - Screenshots (terminal text; never upload) remain in session scratchpads; public issue text copy in this session's scratchpad\gh (cleanup was denied).
 - TASK 64: setting console secrets was DENIED by the permission check; do not retry without the owner's direct permission. TASK 72 and 82: process lookups were DENIED; not worked around.
