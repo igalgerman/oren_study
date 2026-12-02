@@ -62,3 +62,24 @@ Rules, limits and the AI observer are in `FLOW.md` (Observer, AI observer). You 
 ## Code changes
 - runner.py changes apply to the NEXT run; the watchdog reloads runner.py itself; a change in watchdog.py needs the `watchdog` window restarted at a quiet moment.
 - Normal merge (#74): the runner merges on a green `tests` check. `tools/integrate.sh` is the fallback (`ci_merge = false`) in its own checkout `C:\work\Oren_study\wt-integrate` (branch `integrate`).
+
+## What the watchdog already watches (#1592)
+The orchestrator starts NO own watcher, Monitor, `gh pr checks --watch` loop or session cron for these (a later check = a `Due:` line on the issue, #241). Each thing it used to watch itself is already covered:
+
+| Watched by the orchestrator itself | Existing check that covers it |
+|---|---|
+| PR CI running / red / green, then the merge | `runner.ci_merge` (wait for the checks, rerun a red job once, red again -> back to the worker, green -> merge; polls through the gh cache) |
+| Green PR waiting for its review | `watchdog.review_gap_tick` (#1093, starts the review after 5 min) and `watchdog.orch_idle_tick` (#225, nudges an idle orchestrator while green PRs wait) |
+| Reviewed (PASS, TEST: PASS where needed), green PR that is not merged after 30 min | `watchdog.mergegap_tick` (#1472, `mergegap.py`): merges it with `merge.py`'s own guard, P0 first, or names the blocker once per head (`MERGE-GAP`: Tier R, a `blocked` hold, a tester, an armed auto-merge that stays open) |
+| Waiting for a merge / the merge lock | `watchdog.lock_tick` / `lock_alarm` (#181, alarm when the lock is held 20+ min) and `watchdog.merges_tick` (#851, records every merge) |
+| Waiting for deploy, deploy result, live tour | `deploy_watch.py` (#815: `Deploy failed` P0, `Live tour failed after deploy` P0, 'fixed' comment on the next green deploy) |
+| PR conflicting with main | `conflicts.py` (#262, a cloud resolve session; two failed rounds -> `needs-orchestrator`) |
+| Worker or review run silent, no RESULT/VERDICT | `watchdog.check_windows` (10 min), `watchdog.net_tick` (#364, quiet PR), `watchdog.stuck_tick`, `watchdog.cloud_stuck_alarms` (#136) |
+| Issue with no live state | `stuck.py` (#280, 'STUCK ISSUES' after 6 h), `parked.py` (#282) |
+| A one-off 'check again at time T' cron, re-created after each restart | `due.py` (#241): a `Due: YYYY-MM-DD HH:MM` line in the issue body fires once, as a comment plus a note to the orchestrator (an owner question for label `owner`); the state is on GitHub and survives restarts |
+| Owner answers, workers waiting for an answer | `watchdog.check_windows` / `qwin.py` (#220), relayed into your window |
+| Idle lanes, ready issues with no runner pass | `watchdog.check_lanes` and `watchdog.idle_alarms` (#117) |
+
+Gaps (noted, nothing goes unwatched silently):
+- A check on a LATER state that nothing else owns (for example 'look at this metric tomorrow') exists only as a `Due:` line; it is no watchdog check. The orchestrator writes the line (the one allowed way), nothing more.
+- Checks of a PR that has no `lane/<n>` branch and no `Closes #n` (hand PRs) are not followed by `ci_merge`; the green-PR scan each turn (ORCHESTRATOR.md 'Your job') still covers them.

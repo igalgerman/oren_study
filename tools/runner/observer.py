@@ -1,5 +1,5 @@
 """Acting observer of the automatic flow (deterministic rules only, no LLM). Called by the watchdog (observer.run_if_due()); also: python observer.py [--dry].
-1. snapshot()  2. rules()  3. select_actions() applies the limits (max actions per run, same action+issue once per 60 min,
+1. snapshot()  2. rules() (+ label_check, #1474)  3. select_actions() applies the limits (max actions per run, same action+issue once per 60 min,
    never on ready-for-human, never on an issue with an open lane/<n> PR)  4. execute() acts; integrate.lock is re-checked before every make_ready/rerun.
 Never edits code, merges or closes issues. Stop it: config.toml observer_minutes = 0.
 """
@@ -12,8 +12,9 @@ import runner as R
 
 STATE, LOG, LAST = R.RUNS / "observer.state.json", R.RUNS / "observer.log", R.RUNS / "observer.last"
 LOCK = R.RUNS / "integrate.lock"
-ACTIONS = ("make_ready", "rerun", "fix_blocked_by")
+ACTIONS = ("make_ready", "rerun", "fix_blocked_by", "fix_labels")
 MAX_ACTIONS, REPEAT_MIN = 5, 60
+TELL_MIN = 6 * 60                     # #1474: an unclear label problem goes to the orchestrator once, not again for 6 h
 ORCH_MIN, NORUN_MIN = 30, 10          # needs-orchestrator / P0 untouched this long; in-progress without run terminal this long
 _running = globals().get("_running") or {"v": False}   # #345: kept across a reload (a thread may be running)
 
@@ -89,6 +90,42 @@ def normalize_body(body):
         out.append(line)
     return "\n".join(out), changed
 
+P_LABELS = ("P0", "P1", "P2", "P3")
+
+def label_check(labels):
+    """#1474 pure: label problems of one open issue -> (add, remove, fixes, unclear). No model.
+    CLEAR (fixed by the observer with the safest rule):
+      - ready-for-agent + blocked: remove ready-for-agent (blocked wins: a blocked issue must not be started; make_ready/the orchestrator re-opens it).
+      - two P labels, none of them P0: keep the more urgent one (lowest number), remove the others.
+      - no P label: add P2 (the default per FLOW.md).
+    UNCLEAR (one line to the orchestrator, no edit): two P labels with P0 among them (never escalate to P0 by guessing),
+      two `model:` labels, two `effort:` labels."""
+    L, add, remove, fixes, unclear = set(labels), [], [], [], []
+    if "ready-for-agent" in L and "blocked" in L:
+        remove.append("ready-for-agent"); fixes.append("ready-for-agent together with blocked: removed ready-for-agent")
+    ps = sorted(x for x in L if x in P_LABELS)
+    if not ps:
+        add.append("P2"); fixes.append("no P label: added P2 (default)")
+    elif len(ps) > 1:
+        if "P0" in ps: unclear.append(("two-p", f"has two P labels ({', '.join(ps)}) including P0"))
+        else:
+            remove += ps[1:]; fixes.append(f"two P labels ({', '.join(ps)}): kept {ps[0]}, removed {', '.join(ps[1:])}")
+    for pre in ("model", "effort"):
+        v = sorted(x for x in L if x.startswith(pre + ":"))
+        if len(v) > 1: unclear.append((f"two-{pre}", f"has two {pre}: labels ({', '.join(v)})"))
+    return add, remove, fixes, unclear
+
+def label_unclear(snap, st, now):
+    """#1474 pure: [(key, issue, text)] unclear label problems not yet told within TELL_MIN (st['label_told'][key] = time)."""
+    told, out = st.get("label_told", {}), []
+    for i in snap["issues"]:
+        L = i["labels"]
+        if "ready-for-human" in L or "manual" in L: continue
+        for kind, why in label_check(L)[3]:
+            key = f"{kind}:{i['number']}"
+            if now - told.get(key, 0) >= TELL_MIN * 60: out.append((key, i["number"], f"OBSERVER: #{i['number']} {why} -> orchestrator: pick the right one"))
+    return out
+
 def rules(snap):
     """Pure: [(action, issue, reason)] from the deterministic rules. Nothing that restarts work while integrating."""
     acts, idle = [], snap["orchestrator_idle_min"]
@@ -104,6 +141,18 @@ def rules(snap):
         if normalize_body(i["body"])[1]: acts.append(("fix_blocked_by", n, "malformed dependency line"))
     return acts
 
+def label_rules(snap, acts=()):
+    """#1474 pure: [("fix_labels", issue, reason)] for the CLEAR label problems (see label_check); `acts` = the other candidates of this run."""
+    out = []
+    for i in snap["issues"]:
+        L, n = i["labels"], i["number"]
+        if "ready-for-human" in L or "manual" in L: continue
+        add, rem, fixes, _ = label_check(L)
+        if any(a[1] == n and a[0] in ("make_ready", "rerun") for a in acts) and "ready-for-agent" in rem:   # make_ready/rerun resolve ready+blocked themselves
+            rem = [x for x in rem if x != "ready-for-agent"]; fixes = [f for f in fixes if not f.startswith("ready-for-agent")]
+        if add or rem: out.append(("fix_labels", n, "; ".join(fixes)))
+    return out
+
 # ---------- executor ----------
 def select_actions(cands, snap, st, now):
     """Pure: dedupe, drop forbidden, apply the 60-min repeat limit and the max per run."""
@@ -113,7 +162,7 @@ def select_actions(cands, snap, st, now):
     for a, n, why in cands:
         key = f"{a}:{n}"
         if key in seen or a not in ACTIONS: continue
-        if a in ("make_ready", "rerun", "fix_blocked_by"):
+        if a in ("make_ready", "rerun", "fix_blocked_by", "fix_labels"):
             if n not in labels or "ready-for-human" in labels[n] or n in merging: continue
         if a in ("make_ready", "rerun") and snap.get("integrating"): continue
         if now - done.get(key, 0) < REPEAT_MIN * 60: continue
@@ -142,12 +191,21 @@ def execute(a, n, why, snap):
         body, ch = normalize_body(json.loads(out)["body"] or "") if rc == 0 else ("", False)
         if not ch: return False
         R.gh("issue", "edit", str(n), "--body", body); comment(n, a, why)
+    elif a == "fix_labels":
+        add, rem, _, _ = label_check(next((i["labels"] for i in snap["issues"] if i["number"] == n), []))
+        if not (add or rem): return False
+        R.set_labels(n, add=add, remove=rem); comment(n, a, why)
     return True
 
 def run_once(dry=False, now=None):
     now = now or time.time(); st = load_state(); snap = snapshot(now, st)
-    chosen = select_actions(rules(snap), snap, st, now)
+    base = rules(snap)
+    chosen = select_actions(base + label_rules(snap, base), snap, st, now)
     n_done = 0
+    told = st.setdefault("label_told", {})                        # #1474: one line per unclear label problem, not again for 6 h
+    for key, n, text in label_unclear(snap, st, now)[:MAX_ACTIONS]:
+        olog(f"{'WOULD ' if dry else ''}tell_orchestrator {text}")
+        if not dry: R.tell_orchestrator(text); told[key] = now
     for a, n, why in chosen:
         olog(f"{'WOULD ' if dry else ''}{a} #{n} {why}")
         if dry: continue
@@ -158,6 +216,7 @@ def run_once(dry=False, now=None):
     res = f"{time.strftime('%H:%M')} · {len(chosen) if dry else n_done} actions"
     if not dry:
         st["acted"] = {k: v for k, v in st.get("acted", {}).items() if now - v < 86400}
+        st["label_told"] = {k: v for k, v in told.items() if now - v < TELL_MIN * 60}
         save_state(st); LAST.write_text(res + chr(10), encoding="utf-8", newline=chr(10))
     return snap, chosen, res
 

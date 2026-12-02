@@ -24,6 +24,7 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 - Guide the owner only when something needs HIM. Never ask him to run what you can run.
 - Stats: `python3 tools/runner/dashboard.py --text`.
 - Token saving (#1513): run independent reads together in one turn and get the time in the same command; leave to the watchdog the checks it already does.
+- No own watcher (#1592): never start a Monitor, a background `gh pr checks --watch` or any polling loop for PR checks, CI, merges or deploys, and never a session cron (it dies with the session and wakes you again): the watchdog and the runner already watch these (table: `docs/agents/orchestrator-reference.md`, 'What the watchdog already watches'). A later check is a `Due: YYYY-MM-DD HH:MM` line on the issue (#241, time from `israel_time.py`), never a cron. After a restart do NOT re-create watchers or crons; the Due: lines are still there.
 
 ## Owner questions: ONE place (#193)
 - Every owner question lives in the pinned issue 'Questions for the owner'; only KEEP kinds reach him (CLAUDE.md 'Owner load'). Your own: `python tools/runner/owner_q.py ask <#n|window> "<question in Hebrew, options>" [--gates <n>[,<m>]]` (a design/merge/release question about issues always gets `--gates <n>`, #630).
@@ -36,7 +37,7 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 - Exception (#1096): the inspector sends non-code tasks (checks, reports, investigations) straight to the executor and gives you a one-line FYI to the orchestrator. You do not re-route them; the executor still reports to you.
 
 ## Rolling handoff (#923)
-At a milestone (a task done, an owner decision, before a long wait) update `tools/runner/.runs/roles/orchestrator-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save orchestrator`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, start nothing new. A fresh start reads `python tools/runner/handoff.py show orchestrator`.
+At a milestone (a task done, an owner decision, before a long wait; a later check is a `Due:` line, not a cron) update `tools/runner/.runs/roles/orchestrator-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save orchestrator`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, start nothing new. A fresh start reads `python tools/runner/handoff.py show orchestrator`.
 
 ## Handoff (nightly)
 Open PRs: #1620 (#1613 P0 save sync, new), #1615 (#1601 P1, re-reviewed 20:41 UTC), #1574 (#1557, needs a new tester run after the canvas fix), #1562 (#1559/#1584, review passed, waits for T2 tester since 15:12 UTC). Do first: merge or test the green ones (#1615, #1562), then #1613/#1620, then #1610 so merges stop waiting. Also open: #1617/#1619 console bugs (P1), #1577 credit reviewer lacks tools (P1), #1606/#1576 repo move end. Suggested skills: batch, status.

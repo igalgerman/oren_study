@@ -693,7 +693,7 @@ def merge_ok_post_if_green(pr, sha, issues, title="", log=None):
         cs = json.loads(gh("pr", "view", str(pr), "--json", "comments", log=log)[1] or "{}").get("comments", [])
     except (ValueError, AttributeError, TypeError): return False
     verdict = remote.verdict_from([c.get("body", "") for c in trust.only(cs)])[0] or "VERDICT: PASS"
-    merge_ok.ensure_item(pr, issues, sha, title, verdict, REPO)
+    merge_ok.ensure_item(pr, issues, sha, title, verdict, cur_repo(), live=lambda: merge_ok.pr_live(pr))   # #1389: open PR at this head, read now; #1252: one per head
     return True
 def _approver_ask(pr, sha, issues, d, log=None):
     """#1607: for a PR with no owner-only reason, start ONE separate Opus approver session per head with a one-time code only it sees
@@ -745,7 +745,11 @@ def guard_wait_line(pr, why, reset_s):
     head = f"[runner] #1610: budget wait for PR #{pr}" if "budget wait" in why else f"[runner] #932: merge guard unreadable for PR #{pr}"
     return f"{head}: {why}" + (f"; GitHub limit reset in {reset_s} s" if reset_s else "")
 
-def merge_ok_wait(pr, sha, log=None):
+class MergeOkUpdated(Exception):
+    """#1252: a Tier R PR was updated with main (or has a conflict) BEFORE its merge-OK question: rc/out like mech_update, new = the new head ('' = none)."""
+    def __init__(self, rc, out, new): super().__init__(out); self.rc, self.out, self.new = rc, out, new
+
+def merge_ok_wait(pr, sha, log=None, update=None):
     """#904: Tier R PR (labels no-automerge / owner-merge) whose owner merge-OK for the reviewed head `sha` is not open yet: with green
     checks, post ONE owner-card item (merge-ok; the review PASS is a precondition of calling ci_integrate at all), then raise MergeOkWaiting
     so the run waits (no BLOCKED, no nag). Open gate / other PRs: returns."""
@@ -762,6 +766,9 @@ def merge_ok_wait(pr, sha, log=None):
     st = MERGE_OK(pr, sha, issues)
     if st == "open": return
     if st == "error": raise MergeOkWaiting("cannot read the owner gate of PR #%s (merge-OK)" % pr, pr=pr, sha=sha, issues=issues, unreadable=True)
+    if update:                                                  # #1252: a conflict is resolved (and the new head reviewed + tested) BEFORE the question, never after
+        rc, out, new = update()
+        if rc or new: raise MergeOkUpdated(rc, out, new)
     if APPROVER_OK(pr, sha, d): return                           # #1607: the separate Opus approver approved this exact head
     APPROVER_ASK(pr, sha, issues, d, log)                        # #1607: no owner-only reason -> start the approver (once per head); else the owner's item below
     MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
@@ -1442,7 +1449,10 @@ def assign_where(chosen, local_busy, remote_busy, local_lanes, remote_lanes, gla
     return out
 
 ACCEPT = ("Build exactly the issue's `## Acceptance` list (every point, with the tests it names) and nothing in its `Out of scope` (#186). "
-          "New tests: add the test to an existing suite unless a new one is clearly needed; give it a budget line in oren2/tests/budget.txt (#187).")
+          "New tests: add the test to an existing suite unless a new one is clearly needed; give it a budget line in oren2/tests/budget.txt (#187). "
+          "Before RESULT: DONE (#1591): list every Acceptance point with its proof (the test or file that shows it) in the PR body, and check that each new test is really called by CI "
+          "(a python test matches tools/runner/test_*.py or tools/test_*.py; a game suite is in the SUITES list of oren2/tests/run.sh). "
+          "A point that is not met is said plainly in the PR body and in the RESULT comment: never report an unmet point as met.")
 
 LIVE_RE = re.compile(r"^\s*LIVE:\s*(?!(?i:not checked))\S", re.M)     # #1343: 'LIVE: not checked' is no proof
 LIVE_EXEMPT = {"docs", "tooling"}     # #744: docs and tooling issues close without a LIVE line
@@ -2894,6 +2904,9 @@ def cloud_job(n, kind, text="", pr_for=None, start=None):
     pr, br = (pr_for or (lambda k: remote.pr_for(k, run=run)))(n)
     if not pr: return f"no open PR for #{n}"
     task = remote_review_prompt(n, pr) if kind == "review" else remote_fix_prompt(n, text, br)
+    if kind != "review":                              # #1473: one fix round per PR head; the lock stays until the head moves or its time limit
+        ok, why = fix_lock(n, pr, "cloud-fix by hand")[0]()
+        if not ok: return f"refused: {why}"
     s = (start or remote.start)(n, task, CFG.get("main_checkout", "."))
     return f"started {s.get('url') or '(no url)'}" if s.get("ok") else f"cloud start failed: {s.get('error', '?')}"
 
@@ -2939,21 +2952,40 @@ def remote_fix_prompt(n, review_text, br=None):
             "with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line:\n---\n"
             + review_text[-6000:] + "\n---")
 
-def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None):
+def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None):
     """#134: FIX for a cloud worker: the points go to its session (send); no session or send failed -> a new cloud fix session. -> marker line.
-    model (#303, the Opus round): always a new session with that model (a running session keeps its model); refused -> without it."""
-    text = remote_fix_prompt(n, review_text, br)
-    if model or not (session and send(session, text).get("ok")):
-        s = start(n, text, CFG.get("main_checkout", "."), model=model) if model else start(n, text, CFG.get("main_checkout", "."))
-        if model and not s.get("ok"): s = start(n, text, CFG.get("main_checkout", "."))
-        if not s.get("ok"):
-            return f"RESULT: STUCK remote fix start failed: {s.get('error', '?')}"
-        if on_start: on_start(s)
-    st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended)
-    if st["state"] == "ended": raise Ended("cloud fix")
-    if st["state"] == "timeout":
-        return f"RESULT: STUCK remote fix silent for {timeout_s // 3600}h"
-    return st["line"]
+    model (#303, the Opus round): always a new session with that model (a running session keeps its model); refused -> without it.
+    lock (#1473) = (take, release): one fix round per PR head. take() -> (ok, why); refused = another round for this head is running, so no
+    session is started and nothing is sent: this call only waits for that round's RESULT. release() runs when the wait ends, whatever way."""
+    mine = False
+    if lock:
+        mine, why = lock[0]()
+        if not mine: log_line(f"{now()} #{n}: {why}; not starting a second fix session, waiting for it")
+    try:
+        if not lock or mine:
+            text = remote_fix_prompt(n, review_text, br)
+            if model or not (session and send(session, text).get("ok")):
+                s = start(n, text, CFG.get("main_checkout", "."), model=model) if model else start(n, text, CFG.get("main_checkout", "."))
+                if model and not s.get("ok"): s = start(n, text, CFG.get("main_checkout", "."))
+                if not s.get("ok"):
+                    return f"RESULT: STUCK remote fix start failed: {s.get('error', '?')}"
+                if on_start: on_start(s)
+        st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended)
+        if st["state"] == "ended": raise Ended("cloud fix")
+        if st["state"] == "timeout":
+            return f"RESULT: STUCK remote fix silent for {timeout_s // 3600}h"
+        return st["line"]
+    finally:
+        if mine: lock[1]()
+
+def fix_lock(n, pr, who):
+    """#1473: (take, release) of the fix lock for issue n and the CURRENT head of its PR; the head is read once, at take()."""
+    import fixlock
+    head = []
+    def take():
+        head[:] = [head_oid(pr) if pr else ""]
+        return fixlock.take(n, head[0], who)
+    return take, lambda: fixlock.release(n, head[0] if head else "", who)
 
 def remote_resume(n, lane, bug, session, answer, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None):
     """#135: the owner answered the cloud worker's QUESTION: the answer goes to the same session (send); no session or send failed ->
@@ -3268,7 +3300,11 @@ def ci_integrate(n, wt, log, over=None, sha=""):
 
 def _ci_integrate(n, wt, log, over, sha, pr, br):
     if not sha: return 7, f"PR #{pr}: no reviewed head sha, refusing to merge"
-    merge_ok_wait(pr, sha, log)                                  # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
+    try: merge_ok_wait(pr, sha, log, update=lambda: mech_update(pr, br, log))   # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
+    except MergeOkUpdated as u:                                  # #1252: main merged in / a conflict BEFORE the question
+        if u.rc: return u.rc, u.out                              # 2 = conflict: integrate_with_resolve sends it to the resolver; the question comes after
+        sha = u.new; time.sleep(20)                              # the runner's own merge-main commit is the head to ask about; let GitHub start the run
+        merge_ok_wait(pr, sha, log)
     why = merge_block(pr, log, sha=sha)
     if unreadable_gate(why):                                     # #908: wait, retry on the next pass; never BLOCKED
         log_to(log, guard_wait_line(pr, why, ghcache.reset_wait())); raise GateUnreadable(why)
@@ -3700,7 +3736,7 @@ def process_locked(issue, where="local"):
             if where == "remote":                  # #134: FIX goes back to the cloud worker session (or a new cloud fix session)
                 since = utc()
                 res = remote_fix(n, saved_session(), rv, lambda s_, t_: remote.send(s_, t_, n=n), with_effort(remote.start, fe) if up else rstart, lambda: fresh_remote().status(n, since=since), poll_sleep, time.time,
-                                 3 * 3600, 60, on_start=save_session, ended=over, br=branch_of(n), model=fm if up else None)
+                                 3 * 3600, 60, on_start=save_session, ended=over, br=branch_of(n), model=fm if up else None, lock=fix_lock(n, pr, f"run-{n} round {rnd}"))
                 remote_question(res)
             else:
                 out, res = agent(f"issue-{n}-fix" + ("" if rnd == 1 else str(rnd)), worker_prompt(n, lane, rv, bug="bug" in issue["labels"]), wt, WORKER_TOOLS, d / f"worker{rnd + 1}.log", "RESULT:", n, "worker", fm, over=over, effort=fe)

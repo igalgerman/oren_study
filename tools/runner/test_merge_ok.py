@@ -4,7 +4,7 @@ import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-t
 import json, re, sys
 import trust
 _login = trust.login   # fixtures: answer records / ANSWERED come from the App bot, the rest from the owner (like test_owner_q.py)
-trust.login = lambda c: _login(c) or (("oren-study-bot" if "owner-answer:" in (c.get("body") or "") else "igalgerman") if isinstance(c, dict) else "")
+trust.login = lambda c: _login(c) or (("oren-study-bot" if "owner-answer:" in (c.get("body") or "") or (c.get("body") or "").startswith("ANSWERED owner-q:") else "igalgerman") if isinstance(c, dict) else "")
 sys.argv.append("--dry-run")
 import runner as R, owner_q as OQ, merge_ok as M, merge as MG, qwin as QW
 R.APPROVER_OK = lambda *a, **k: False; R.APPROVER_ASK = lambda *a, **k: False   # #1607: these tests cover the owner path; test_approver.py covers the approver
@@ -103,7 +103,7 @@ M.ensure_item = orig_ensure
 seen = []
 def fake_post(w, qn, tail="", gh=None, gates=()):
     seen.append((w, qn, gates)); return "u"
-M.ensure_item(7, [5, 6], H1, "t", "VERDICT: PASS", REPO, post=fake_post)
+M.ensure_item(7, [5, 6], H1, "t", "VERDICT: PASS", REPO, post=fake_post, live=lambda: ("OPEN", H1), existing=[])
 assert seen[0][0] == "#5" and seen[0][2] == (5, 6) and f"head {H1}" in seen[0][1]
 
 # ---- merge_block / merge.py: the labels refuse unless the gate is open for the head ----
@@ -176,6 +176,88 @@ except R.MergeOkWaiting: pass
 else: raise AssertionError("an issue-labelled PR must wait for the merge-OK")
 PR["labels"] = [{"name": "no-automerge"}]; ISSUE_L.clear()
 print("ok #1390 issue labels and Tier R paths hold the merge")
+
+# ---- #1252: ONE question per (PR, head), whatever its wording; #1389: only for an open PR whose head is the question's head ----
+seen2, OKL = [], lambda: ("OPEN", H1)
+fp2 = lambda w, qn, tail="", gh=None, gates=(): seen2.append((w, qn)) or "u"
+def ens(existing, live=OKL, head=H1):
+    seen2.clear(); return M.ensure_item(7, [5], head, "t", "VERDICT: PASS", REPO, post=fp2, live=live, existing=existing)
+def qc(text, who="igalgerman"): return {"body": OQ.body(OQ.key_of("#9", text), "#9", text), "author": {"login": who}}
+assert ens([]) == "u" and len(seen2) == 1, "nothing there: the question is posted"
+hand = qc(f"האם למזג? merge-ok PR #7 head {H1}")                          # posted by hand, other window and other wording
+assert ens([hand]) == "" and not seen2, "same PR and head mark, any wording: nothing posted"
+assert ens([qc(f"merge-ok PR #7 head {H2}"), qc(f"merge-ok PR #8 head {H1}")]) == "u", "another head / another PR is not a duplicate"
+assert ens([{**hand, "author": {"login": "stranger"}}]) == "u", "an untrusted comment is no existing question"
+assert ens(lambda: None) is None and not seen2, "unreadable questions: nothing posted, retried"
+s_ = OQ._state(); s_["pending"] = [{"window": "#9", "question": f"x merge-ok PR #7 head {H1}", "tail": "", "gates": [5]}]; OQ._save(s_)
+assert ens([]) == "" and not seen2, "the same question already queued: nothing posted"
+s_["pending"] = []; OQ._save(s_)
+# #1389: the PR must be open and its head the question's head, read at posting time
+for live_, why in ((("MERGED", H1), "merged"), (("CLOSED", H1), "closed"), (("OPEN", H2), "head moved")):
+    assert ens([], live=lambda l=live_: l) == "" and not seen2, why
+assert ens([], live=lambda: None) is None and not seen2, "unreadable PR: nothing posted, retried"
+assert M.stale_reason(("OPEN", H1), H1) == "" and "merged" in M.stale_reason(("MERGED", H1), H1) and "head" in M.stale_reason(("OPEN", H2), H1)
+assert M.stale_reason(None, H1) is None and M.mark_of(f"x\nmerge-ok PR #7 head {H1}") == (7, H1) and M.mark_of("no mark") is None
+# a queued question: the check runs again when the queue is flushed; stale -> dropped and logged; unreadable -> stays queued
+qtext = M.question(7, H1, "t", "VERDICT: PASS", REPO)
+def queue(): s2 = OQ._state(); s2["pending"] = [{"window": "#9", "question": qtext, "tail": "", "gates": [5]}]; OQ._save(s2)
+asked_now = []; orig_post, orig_live = OQ.post, M.pr_live
+OQ.post = lambda w, qn, tail="", gh=None, gates=(): asked_now.append(qn)
+OQ._issue_closed = lambda n, gh=None: False
+for live_, expect in ((("MERGED", H1), "dropped"), (("OPEN", H2), "dropped"), (None, "kept"), (("OPEN", H1), "posted")):
+    queue(); asked_now.clear(); M.pr_live = lambda pr, repo=None, l=live_: l; OQ._flush_one()
+    assert bool(OQ._state().get("pending")) == (expect != "dropped") and bool(asked_now) == (expect in ("posted",)), (live_, expect, OQ._state().get("pending"), asked_now)
+    if expect == "dropped": assert "dropped pending" in OQ.LOG.read_text(encoding="utf-8") and "merge-OK" in OQ.LOG.read_text(encoding="utf-8")
+OQ.post, M.pr_live = orig_post, orig_live
+s2 = OQ._state(); s2["pending"] = []; OQ._save(s2)
+# an open question whose PR is merged / closed, or whose head is no longer the PR head, is marked done (only the ANSWERED line, never an answer record)
+mk = lambda pr, head: {"key": OQ.key_of("#5", M.question(pr, head, "t", "PASS", REPO)), "text": M.question(pr, head, "t", "PASS", REPO), "gates": [5], "window": "#5"}
+qs_ = [mk(7, H1), mk(8, H1), mk(9, H1), mk(10, H1), {"key": "f" * 12, "text": "other question", "gates": [], "window": "#5"}]
+lives = {7: ("MERGED", H1), 8: ("OPEN", H2), 9: None, 10: ("OPEN", H1)}
+reads, marked2 = [], []
+rv = M.retire_stale(qs_, lambda pr, repo=None: reads.append(pr) or lives[pr], lambda key, text="": marked2.append((key, text)) or True)
+assert rv == [qs_[0]["key"], qs_[1]["key"]] and [k for k, _ in marked2] == rv, (rv, marked2)   # merged, head moved: retired; unreadable / current / not merge-ok: left
+assert sorted(reads) == [7, 8, 9, 10], reads                                    # the other question is never looked up
+assert all(t and "answer" not in t.lower().split("retired")[0] for _, t in marked2)
+# after the ANSWERED line the question leaves the open list and the gate stays closed (no answer for the owner is recorded)
+cm = {"body": OQ.body(qs_[0]["key"], "#5", qs_[0]["text"], gates=(5,)), "author": {"login": "igalgerman"}}
+done_c = {"body": f"ANSWERED owner-q:{qs_[0]['key']} retired\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}
+assert [q["key"] for q in OQ.open_questions([cm])] == [qs_[0]["key"]] and OQ.open_questions([cm, done_c]) == []
+assert OQ.gate(5, [done_c], [cm]) == [] and not OQ.record_answer(done_c["body"])
+# the watchdog pass does it for every project's open list (retire_merge_ok), and a failing read never breaks the tick
+called = []
+oq_open, oq_mark, oq_retire = OQ.open_list, OQ.mark_answered, OQ.retire_merge_ok
+OQ.open_list = lambda gh=None: [mk(7, H1)]; OQ.mark_answered = lambda key, answer="", gh=None: called.append(key) or True
+M.pr_live = lambda pr, repo=None: ("MERGED", H1)
+assert OQ.retire_merge_ok() == [mk(7, H1)["key"]] and called == [mk(7, H1)["key"]], called
+OQ.open_list = lambda gh=None: None; assert OQ.retire_merge_ok() == []        # unreadable list: nothing, no raise
+OQ.open_list, OQ.mark_answered, M.pr_live = oq_open, oq_mark, orig_live
+retired = []; OQ.retire_merge_ok = lambda gh=None: retired.append(1) or []
+OQ.flush_pending = lambda gh=None: None; OQ.archive_tick = lambda gh=None: None; OQ.find_issue = lambda gh=None: None
+OQ.answers_tick(lambda *_: None, gh=fake_gh); assert retired == [1], "answers_tick (the watchdog) retires stale merge-OK questions"
+OQ.retire_merge_ok = oq_retire
+print("ok #1252 #1389 one question per head, only for an open PR at its head, stale ones retired")
+
+# ---- #1252: a conflicting / behind PR is updated (conflict to the resolver) BEFORE the merge-OK question ----
+upd = []; posts = []
+R.MERGE_OK = lambda pr, head, issues: "closed"; R.MERGE_OK_POST = lambda pr, sha, issues, title="", log=None: posts.append(sha) or True
+PR["labels"] = [{"name": "no-automerge"}]; PR["files"] = []; ISSUE_L.clear(); R.time.sleep = lambda s: None
+def run_ci(upd_result):
+    upd.clear(); posts.clear(); R.mech_update = lambda pr, br, log=None: upd.append(pr) or upd_result
+    try: return R._ci_integrate(5, "wt", None, None, H1, 7, "lane/5")
+    except R.MergeOkWaiting as e: return e
+r_ = run_ci((2, "CONFLICT a.txt", ""))
+assert r_ == (2, "CONFLICT a.txt") and posts == [] and upd == [7], (r_, posts)       # conflict: to the resolver, NO question
+r_ = run_ci((0, "", H2))                                                               # main merged in, new head: the question is for the NEW head only
+assert isinstance(r_, R.MergeOkWaiting) and r_.sha == H2 and posts == [H2], (r_, posts)
+r_ = run_ci((0, "", ""))                                                               # up to date: the question for the reviewed head, update ran first
+assert isinstance(r_, R.MergeOkWaiting) and r_.sha == H1 and posts == [H1] and upd == [7]
+R.MERGE_OK = lambda pr, head, issues: "open"; upd.clear()                              # gate open: no question, so no update before it
+posts.clear(); R.merge_ok_wait(7, H1, update=lambda: upd.append(1) or (2, "x", "")); assert upd == [] and posts == [], (upd, posts)
+R.MERGE_OK = lambda pr, head, issues: "closed"
+PR["labels"] = []; R.merge_ok_wait(7, H1, update=lambda: upd.append(2) or (2, "x", "")); assert posts == [] and 2 not in upd, "a normal PR: no question, no early update"
+PR["labels"] = [{"name": "no-automerge"}]
+print("ok #1252 conflict resolved before the merge-OK question")
 
 # ---- no 12 h nag, daily reminder counts the item ----
 import watchdog as W, owner_todo as T
