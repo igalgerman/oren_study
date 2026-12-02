@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import stats
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import projects as _P   # #956: the repo name lives only in projects.toml
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 RUNS = Path(os.environ.get("RUNNER_RUNS") or Path(__file__).resolve().parent / ".runs")
 LOG = RUNS / "eta.jsonl"
@@ -129,19 +130,26 @@ def summary_line(events=None, path=LOG):
     return f"ETA: {h} hit, {x} miss, {p} pending" if h + x + p else "ETA: none given"
 
 def load_issues():
-    """issue number -> {number, state, labels, body}; REST (GraphQL is off in cloud sessions), PRs left out."""
+    """issue number -> {number, state, labels, body}; REST (GraphQL is off in cloud sessions), PRs left out.
+    #1111: gh is read as UTF-8 (utf8run). A gh call that fails or cannot be read raises RuntimeError with the reason (never partial data)."""
     try:
-        out = subprocess.run(["gh", "api", "-X", "GET", f"repos/{_P.repo_for('infra')}/issues", "-f", "state=all", "-f", "per_page=100", "--paginate", "--jq",
-                              '.[] | select(has("pull_request")|not) | {number, state, labels, body}'], capture_output=True, text=True, timeout=120, check=True).stdout
-        return {i["number"]: i for i in map(json.loads, out.splitlines()) if i}
-    except Exception: return {}
+        p = utf8run.run(["gh", "api", "-X", "GET", f"repos/{_P.repo_for('infra')}/issues", "-f", "state=all", "-f", "per_page=100", "--paginate", "--jq",
+                         '.[] | select(has("pull_request")|not) | {number, state, labels, body}'], capture_output=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as e: raise RuntimeError(f"gh did not run: {e!r}")
+    if p.returncode: raise RuntimeError(f"gh failed (exit {p.returncode}): {(p.stderr or p.stdout or '').strip()[:200]}")
+    try: return {i["number"]: i for i in map(json.loads, p.stdout.splitlines()) if i}
+    except (ValueError, KeyError, TypeError) as e: raise RuntimeError(f"cannot read the gh answer: {e!r}")
 
 def main(argv):
+    try: sys.stdout.reconfigure(errors="replace")   # #1111: never crash on the console code page
+    except (AttributeError, ValueError): pass
     if "--check" in argv: print(summary_line()); return 0
     nums = [int(a.lstrip("#")) for a in argv if a.lstrip("#").isdigit()]
     if not nums: print(__doc__.splitlines()[0]); return 2
-    issues, events, now = load_issues(), stats.read_events(), time.time()
-    if not issues: print("cannot read the issues (gh)"); return 1
+    try: issues = load_issues()
+    except RuntimeError as e: print(f"cannot read the issues (gh): {e}", file=sys.stderr); return 1
+    if not issues: print("cannot read the issues (gh): no issues returned", file=sys.stderr); return 1
+    events, now = stats.read_events(), time.time()
     for n in nums:
         r = eta(n, issues, events, now); print(format_eta(r, now)); log_eta(r, now)
     return 0

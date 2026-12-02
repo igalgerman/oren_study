@@ -1,6 +1,7 @@
 """Timing stats from .runs/stats.jsonl. `python stats.py` prints a short report."""
 import calendar, json, os, sys, time
 from pathlib import Path
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 LOG = Path(os.environ.get("RUNNER_RUNS") or Path(__file__).resolve().parent / ".runs") / "stats.jsonl"   # #229
 
@@ -214,8 +215,8 @@ def merged_by(events, now=None, hours=24):
 def backfill(days=7, apply=False, run=None):
     """One time: `python3 stats.py --backfill [--apply]`. Without --apply it only prints how many events it would write (dry run)."""
     import subprocess
-    run = run or (lambda: subprocess.run(["gh", "pr", "list", "--repo", __import__("repos").INFRA, "--state", "merged", "--limit", "300",
-                  "--json", "number,title,body,headRefName,mergedAt,autoMergeRequest"], capture_output=True, text=True, timeout=120).stdout)
+    run = run or (lambda: utf8run.run(["gh", "pr", "list", "--repo", __import__("repos").INFRA, "--state", "merged", "--limit", "300",
+                  "--json", "number,title,body,headRefName,mergedAt,autoMergeRequest"], capture_output=True, timeout=120).stdout)
     new = record_merges(json.loads(run() or "[]"), days=days, dry=not apply)
     return f"backfill {days} days: {len(new)} merged events {'written' if apply else 'would be written (dry run; add --apply)'}"
 

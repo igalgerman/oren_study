@@ -65,7 +65,7 @@ function Get-RepoPlan($Cfg, [string]$Repo, [string]$Root, [scriptblock]$GetOrigi
 
 function Get-Plan([bool]$Install, [string[]]$RepoPlan = @('3 repo: clone the checkouts when missing, fix an old origin URL')) {
   return @(
-    ("1 tools: check git, gh, node >= 22, claude, miniforge python 3.12, herdr core + app" + $(if ($Install) { " (winget install what is missing)" } else { " (install only with -Install)" })),
+    ("1 tools: check git, gh, node >= 22, claude, miniforge python 3.12 + its packages (tools\requirements.txt: psutil), herdr core + app" + $(if ($Install) { " (winget install what is missing)" } else { " (install only with -Install)" })),
     "2 folders: work folder, bin\python3 shim, %USERPROFILE%\.oren (empty)"
   ) + $RepoPlan + @(
     "3 repo: core.autocrlf false",
@@ -207,6 +207,11 @@ function Step-Tools {
   if (Have 'claude') { Add-Result $s 'claude' 'OK' } else { Add-Result $s 'claude' 'MISSING' 'run: npm install -g @anthropic-ai/claude-code' }
   $py = Join-Path $env:USERPROFILE 'miniforge3\python.exe'
   if (Test-Path $py) { Add-Result $s 'python' 'OK' $py } else { Winget-Or-Page 'CondaForge.Miniforge3' 'https://conda-forge.org/download/' 'miniforge python 3.12' $s { Test-Path $py } }
+  $req = Join-Path (Split-Path -Parent $PSScriptRoot) 'requirements.txt'   # #878: psutil (pcload.py uses it when present)
+  if ((Test-Path $py) -and (Test-Path -LiteralPath $req)) {
+    & $py -m pip install --quiet --disable-pip-version-check -r $req 2>&1 | Out-Null
+    if ($LASTEXITCODE -eq 0) { Add-Result $s 'python packages' 'OK' 'tools\requirements.txt' } else { Add-Result $s 'python packages' 'MISSING' "run: $py -m pip install -r $req" }
+  }
   $hc = $(if ($cfg.hc) { $cfg.hc } else { Join-Path $env:LOCALAPPDATA 'Programs\herdr-core\hc.exe' })
   if (Path-Check 'hc' $hc) {
     if (Test-Path -LiteralPath $hc) { Add-Result $s 'herdr core' 'OK' } else { Add-Result $s 'herdr core' 'MISSING' "install herdr core (https://herdr.dev, expected $hc; config.toml key hc)" }

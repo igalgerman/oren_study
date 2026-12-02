@@ -15,6 +15,7 @@ State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
 import json, os, re, shutil, subprocess, sys, tomllib
 from pathlib import Path
 import ghauth, ghcache, repos, trust, gitid, starts
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 HERE = Path(__file__).resolve().parent
 CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
@@ -250,7 +251,7 @@ def status(n, run=sh, since=None, now=None):
 def git_run(args):
     """#1107: run git in the repo checkout (branch heads and commit data come from git, not the GitHub API). Returns (rc, output)."""
     try:
-        p = subprocess.run(["git", *args], cwd=str(HERE.parent.parent), capture_output=True, text=True, timeout=60,
+        p = utf8run.run(["git", *args], cwd=str(HERE.parent.parent), capture_output=True, timeout=60,
                            creationflags=0x08000000 if os.name == "nt" else 0)   # #284: no_window()
         return p.returncode, (p.stdout or "") + (p.stderr if p.returncode else "")
     except (OSError, subprocess.SubprocessError) as e:
