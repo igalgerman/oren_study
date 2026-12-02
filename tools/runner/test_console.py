@@ -314,7 +314,7 @@ CM.http = lambda *a, **k: (500, {})
 # the ONE push shared with #880: one table, one writer, one watchdog step
 root = Path(__file__).resolve().parents[2]
 writers = [f.name for f in sorted((root / "tools").rglob("*.py")) if not f.name.startswith("test_") and "/api/console/state" in f.read_text(encoding="utf-8")]
-assert writers == ["console_state.py"], "the state push has ONE writer (#880 reuses it): " + str(writers)
+assert writers == ["console_state.py", "health_act.py"], "the state push has two known writers (project card #888, health card #1223): " + str(writers)
 creates = [f.name for f in sorted((root / "tools" / "console" / "migrations").glob("*.sql")) if "console_state" in f.read_text(encoding="utf-8")]
 assert creates == ["0008_console_state.sql"], "ONE migration creates console_state: " + str(creates)
 assert (root / "tools/runner/watchdog.py").read_text(encoding="utf-8").count('step("console_state_tick"') == 1, "ONE watchdog step pushes the state"
