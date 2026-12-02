@@ -2978,16 +2978,52 @@ def fresh_tester():
     """#618 (#364): tester.py as it is on disk now."""
     return fresh(tester, log_line)
 
-def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400, poll_s=60, ended=None):
+def _tester_file(n): return RUNS / str(n) / "tester_wait"
+
+def tester_hooks(n, pr):
+    """#1396: what a waiting tester needs from the runner: the issue comment, its signs of life (the issue's and the PR's comment counts: the tester
+    posts a STATUS line on the PR), the silence after which it is dead and the one nudge before that (same numbers as the cloud worker, #1057)."""
+    return {"comment": lambda b: gh("issue", "comment", str(n), "--body", b), "life": lambda: tester_life(n, pr), "dead_s": silent_dead_s(),
+            "nudge": send_nudge, "nudge_s": NUDGE_MINUTES * 60 if NUDGE_MINUTES > 0 else None}
+
+def tester_life(n, pr):
+    """#1396: signature of the tester's signs of life: comment counts of the issue and the PR. Raises when GitHub cannot be read (no news, never death)."""
+    sig = []
+    for kind, num in (("issue", n), ("pr", pr)):
+        rc, out = gh(kind, "view", str(num), "--json", "comments")
+        if rc != 0: raise OSError(f"gh {kind} view: {(out or '')[:100]}")
+        sig.append(len(json.loads(out).get("comments", [])))
+    return json.dumps(sig)
+
+def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400, poll_s=60, ended=None, comment=None, life=None, dead_s=None, nudge=None, nudge_s=None):
     """#618: the Tester as a cloud session `test-<n>` (Sonnet; Opus for T3) on the PR's preview; its result is a
-    `TEST: PASS|FAIL` PR comment (get_status = tester.status of this round). -> (comment, TEST line); '' line = none."""
-    s = start(n, tester.prompt(n, pr, level, tester.preview_url(pr)), CFG.get("main_checkout", "."),
-              name=tester.session_name(n), model=tester.model_for(level))
-    if not s.get("ok"): return f"tester start failed: {s.get('error', '?')}", ""
-    st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended)
-    if st["state"] == "ended": raise Ended("cloud test")
-    if st["state"] == "timeout": return f"tester posted no TEST line in {timeout_s // 60} min ({s.get('url', '')})", ""
-    return st.get("body") or st["line"], st["line"]
+    `TEST: PASS|FAIL` PR comment (get_status = tester.status of this round). -> (comment, TEST line); '' line = none.
+    #1396: a start is logged (run.log) and commented on the issue with the session link; the wait leaves `.runs/<n>/tester_wait` (the no-progress alarm names
+    the run); a session that shows no sign of life (life() unchanged for dead_s, one nudge before) is dead: ONE new tester, the second dead = no TEST line."""
+    urls = []
+    for attempt in (1, 2):
+        s = start(n, tester.prompt(n, pr, level, tester.preview_url(pr)), CFG.get("main_checkout", "."),
+                  name=tester.session_name(n), model=tester.model_for(level))
+        if not s.get("ok"): return f"tester start failed: {s.get('error', '?')}", ""
+        urls.append(s.get("url", "") or "?")
+        log_line(f"{now()} #{n}: tester ({level}) started for PR #{pr}: {urls[-1]}")
+        if comment:
+            try: comment(f"Runner: tester started ({level}, PR #{pr}): {urls[-1]}")
+            except Exception as e: log_line(f"{now()} #{n}: tester start comment failed: {e!r}")
+        try: _tester_file(n).parent.mkdir(parents=True, exist_ok=True); _tester_file(n).write_text(str(os.getpid()))
+        except OSError: pass
+        try: st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s, (lambda: nudge(s.get("session"))) if nudge and s.get("session") else None, nudge_s)
+        finally: _tester_file(n).unlink(missing_ok=True)
+        if st["state"] == "ended": raise Ended("cloud test")
+        if st["state"] == "timeout": return f"tester posted no TEST line in {timeout_s // 60} min ({urls[-1]})", ""
+        if st["state"] == "dead":
+            log_line(f"{now()} #{n}: tester {urls[-1]} showed no sign of life for {st['minutes']} min")
+            if attempt == 2: return f"tester session dead twice, no TEST line ({', '.join(urls)})", ""
+            if comment:
+                try: comment(f"Runner: the tester session {urls[-1]} showed no sign of life for {st['minutes']} min; starting a new tester (once).")
+                except Exception as e: log_line(f"{now()} #{n}: tester dead comment failed: {e!r}")
+            continue
+        return st.get("body") or st["line"], st["line"]
 
 def remote_fix_prompt(n, review_text, br=None):
     br = br or f"lane/{n}"
@@ -3709,7 +3745,7 @@ def process_locked(issue, where="local"):
             if tester.parse_result(hi.get("test", ""))[0] != "pass":   # #618: never merge a T1+ head without a TEST: PASS (auto-resume, #295)
                 since = utc()
                 go, level, ttext = fresh_tester().gate(hi.get("review") or red0 or "", lambda lv: remote_tester(
-                    n, pr, lv, rstart_test, lambda: fresh_tester().status(pr, since=since), poll_sleep, time.time, 5400, 60, ended=over),
+                    n, pr, lv, rstart_test, lambda: fresh_tester().status(pr, since=since), poll_sleep, time.time, 5400, 60, ended=over, **tester_hooks(n, pr)),
                     diff=pr_diff(pr))
                 if go == "blocked": raise Blocked(f"tester ({level}): {ttext[:300]}")
                 stat(n, lane, "test_pass" if go == "merge" and level != "T0" else "test_skip" if go == "merge" else "test_fail", level=level, tester_model=tester.model_for(level), **me)
@@ -3756,7 +3792,7 @@ def process_locked(issue, where="local"):
             if kind in ("pass", "notes", "purple"):  # #618: review -> test (T1+, cloud tester on the preview) -> merge
                 since = utc()
                 go, level, ttext = fresh_tester().gate(rv or verdict, lambda lv: remote_tester(
-                    n, pr, lv, rstart_test, lambda: fresh_tester().status(pr, since=since), poll_sleep, time.time, 5400, 60, ended=over),
+                    n, pr, lv, rstart_test, lambda: fresh_tester().status(pr, since=since), poll_sleep, time.time, 5400, 60, ended=over, **tester_hooks(n, pr)),
                     diff=pr_diff(pr))
                 if go == "merge":
                     stat(n, lane, "test_pass" if level != "T0" else "test_skip", level=level, tester_model=tester.model_for(level), **me); break
