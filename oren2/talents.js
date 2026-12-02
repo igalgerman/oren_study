@@ -461,7 +461,11 @@ const FCOL=['#e4572e','#f28c28','#e9b949','#4fae4f','#3cb371','#3a8fc4','#6c6fd1
 const LESSONS=[['כ','ח'],['ג','ל'],['ד','ך'],['ש','ף'],['ע','י'],['ר','א'],['ק','ט'],['ו','ן'],['ם','פ'],['ה','נ'],['ב','מ'],['ס','צ'],['ז','ת','ץ']];
 const learned=n=>LESSONS.slice(0,n+1).flat();
 const WL='חתול כלב דג עץ פרח שמש ירח כוכב בית כדור ספר כובע סירה לב כוס נעל דגל ענן ים גל חול יד רגל אף פה עין שיר גן אור חג חלב לחם כד דלי גדי חיל לך כך לכל יחד חלל גלגל דלעת מלך ילד ילדה אבא אמא סבא דוד עוגה מים שלום טוב יום לילה בוקר ערב אוכל משחק חבר חברה צבע אדום כחול ירוק צהוב לבן שחור ספרים מחברת עיפרון'.split(' ');
-const keyOf=e=>CODE[e.code]||(/^[א-ת ]$/.test(e.key)?e.key:null);
+/* #1666 keyOf: the label the kid sees wins (a Hebrew layout sends the letter in e.key, whatever the code); else the physical key (English layout); else the Latin label when the code is missing or unknown */
+const LAT=Object.create(null);Object.keys(CODE).forEach(c=>{const m=/^Key([A-Z])$/.exec(c);if(m)LAT[m[1].toLowerCase()]=CODE[c];});LAT[';']=CODE.Semicolon;LAT[',']=CODE.Comma;LAT['.']=CODE.Period;
+const keyOf=e=>/^[א-ת ]$/.test(e.key)?e.key:CODE[e.code]||LAT[String(e.key).toLowerCase()]||null;
+/* #1666 the keys must reach the game with no click first: take the focus from whatever held it (an input that eats keys, a button) */
+const takeFocus=()=>{try{window.focus();const a=document.activeElement;if(a&&a!==document.body&&a.blur)a.blur();}catch(e){}};
 function kbHTML(target,allowed){return `<div class="kb">${ROWS.map(r=>`<div class="kr">${r.map(k=>`<span class="kk${k===target?' tgt':''}${allowed&&!allowed.includes(k)?' dim':''}" style="--f:${FCOL[FINGER[k]]}">${k}</span>`).join('')}</div>`).join('')}<div class="kr"><span class="kk sp${target===' '?' tgt':''}">רֶוַח</span></div></div>`;}
 function lessonText(n){const al=learned(n);const words=WL.filter(w=>[...w].every(c=>al.includes(c)));const parts=[];
   while(parts.join(' ').length<34){if(words.length>=3&&Math.random()<.6)parts.push(pick(words));else{let s='';const L=rand(2,4);for(let i=0;i<L;i++)s+=pick(i===0&&n>0&&Math.random()<.5?LESSONS[n]:al);parts.push(s);}}
@@ -469,7 +473,7 @@ function lessonText(n){const al=learned(n);const words=WL.filter(w=>[...w].every
 function typeLesson(n,back){const text=lessonText(n);let i=0,err=0,t0=0;O.setScreen('sTal','city',back);T.hudT(`שִׁעוּר ${n+1}: ${LESSONS[n].join(' ')}`);
   const s=$('#sTal');s.innerHTML='';const box=h('div','tline');const kb=h('div','');const info=h('div','note','יָדַיִם עַל הַשּׁוּרָה הָאֶמְצָעִית · הָאֶצְבַּע בַּצֶּבַע שֶׁל הַמַּקָּשׁ');s.append(box,kb,info);
   const draw=()=>{box.innerHTML=[...text].map((c,k)=>`<span class="tc${k<i?' ok':k===i?' cur':''}">${c===' '?'&nbsp;':c}</span>`).join('');kb.innerHTML=kbHTML(text[i],learned(n).concat([' ']));};draw();
-  O.sayNow='הקלד את האותיות לפי הסדר.';
+  O.sayNow='הקלד את האותיות לפי הסדר.';takeFocus();
   T.setKey(e=>{const k=keyOf(e);if(!k)return;e.preventDefault();if(!t0)t0=Date.now();
     if(k===text[i]){i++;sfx.key();if(i>=text.length){T.setKey(null);const secs=(Date.now()-t0)/1000;const acc=Math.round(100*text.length/(text.length+err));const wpm=Math.round(text.length/5/(secs/60));
         const st=acc>=95?3:acc>=85?2:1;const ty=T.S().typ;ty.best[n]=Math.max(ty.best[n]|0,st);ty.wpm=Math.max(ty.wpm|0,wpm);ty.acc=acc;O.addGems(5+st*2);T.record('type-lessons',st);
@@ -483,11 +487,11 @@ function rainGame(back){const ty=T.S().typ;let top=0;Object.keys(ty.best).forEac
   O.setScreen('sTal','city',back);T.hudT('גֶּשֶׁם אוֹתִיּוֹת');O.sayNow='לְחַץ בַּמִּקְלֶדֶת עַל הָאוֹת שֶׁנּוֹפֶלֶת, לִפְנֵי שֶׁהִיא נוֹגַעַת בַּדֶּשֶׁא!';const s=$('#sTal');s.innerHTML='';const field=h('div','rainf');const sc=h('div','score','⭐ 0');s.append(h('div','lsent','לְחַץ בַּמִּקְלֶדֶת עַל הָאוֹת שֶׁנּוֹפֶלֶת, לִפְנֵי שֶׁהִיא נוֹגַעַת בַּדֶּשֶׁא!'),sc,field);
   let score=0,blocks=[],t0=performance.now(),last=t0,spawn=0,alive=true,end=t0+60000;const H=()=>field.clientHeight;
   const mk=()=>{const ch=pick(al);const b=h('div','rb',ch);b.style.left=rand(4,90)+'%';field.appendChild(b);blocks.push({b,ch,y:-40});};
-  const loop=now=>{if(!alive||$('#sTal').hidden||!field.isConnected){alive=false;return;}if(O.paused){end+=now-last;last=now;requestAnimationFrame(loop);return;}/* #44 paused: the clock and the letters stand still */const dt=now-last;last=now;const sp=(28+score*1.2)/1000;spawn-=dt;if(spawn<=0){mk();spawn=Math.max(500,1500-score*25);}
+  const loop=now=>{if(!alive||$('#sTal').hidden||!field.isConnected){alive=false;return;}if(O.paused||!$('#ov').hidden||!$('#dlg').hidden){end+=now-last;last=now;requestAnimationFrame(loop);return;}/* #44 paused: the clock and the letters stand still; #1666 also while an overlay or dialog is open: the key handler drops every key then, so the letters must not fall unseen */const dt=now-last;last=now;const sp=(28+score*1.2)/1000;spawn-=dt;if(spawn<=0){mk();spawn=Math.max(500,1500-score*25);}
     blocks.forEach(o=>{o.y+=sp*dt;o.b.style.top=o.y+'px';});const fallen=blocks.filter(o=>o.y>H()-30);fallen.forEach(o=>{o.b.remove();sfx.no();});blocks=blocks.filter(o=>o.y<=H()-30);
     if(now>=end){alive=false;T.setKey(null);const st=score>=40?3:score>=20?2:1;const g=Math.min(25,Math.floor(score/2));O.addGems(g);T.record('type-rain',st,{b:score});T.result({title:'הַזְּמַן הִסְתַּיֵּם, כָּל הַכָּבוֹד!',sub:`פּוֹצַצְתָּ ${score} אוֹתִיּוֹת`,stars:st,gems:g,back,again:()=>rainGame(back)});return;}
     sc.textContent=`⭐ ${score}   ⏱️ ${Math.ceil((end-now)/1000)}`;requestAnimationFrame(loop);};
-  T.setKey(e=>{const k=keyOf(e);if(!k||k===' ')return;e.preventDefault();const o=blocks.filter(x=>x.ch===k).sort((a,b)=>b.y-a.y)[0];if(o){o.b.classList.add('boom');setTimeout(()=>o.b.remove(),250);blocks=blocks.filter(x=>x!==o);score++;sfx.pop(score%10);}else sfx.no();});
+  takeFocus();T.setKey(e=>{const k=keyOf(e);if(!k||k===' ')return;e.preventDefault();const o=blocks.filter(x=>x.ch===k).sort((a,b)=>b.y-a.y)[0];if(o){o.b.classList.add('boom');setTimeout(()=>o.b.remove(),250);blocks=blocks.filter(x=>x!==o);score++;sfx.pop(score%10);}else sfx.no();});
   window.__rain={get blocks(){return blocks;},hit:k=>{const o=blocks.find(x=>x.ch===k);if(o){blocks=blocks.filter(x=>x!==o);o.b.remove();score++;}},finish:()=>{end=0;}};
   requestAnimationFrame(loop);}
 building({id:'type',needsKeys:true,name:'מִגְדַּל הַמִּקְלֶדֶת',color:'#5a5f66',bg:'city',icon:()=>X.keys,blurb:'לוֹמְדִים לְהַקְלִיד בְּעִבְרִית בְּעֶשֶׂר אֶצְבָּעוֹת.',acts:[
