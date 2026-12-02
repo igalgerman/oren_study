@@ -29,6 +29,7 @@ NEED = "ready-for-human"      # an open issue with this label waits for the owne
 LEVELS = ("P0", "P1", "P2", "P3")
 DEPLOY_OK, DEPLOY_BAD = ("SUCCESS",), ("FAILURE", "ERROR")
 
+STATE_PATH = "/api/console/state"  # the ONE place that names the push endpoint (#880 reuses it)
 def log(m): CM.log("state: " + m)
 def cut(text, n):
     """the first n UTF-16 units of text (what the API's `.length <= n` counts); never splits an emoji."""
@@ -175,7 +176,7 @@ def tick(now=None, run=None, c=None, cache=None, reg=None, gov=None, own=None):
             digest = hashlib.sha1(json.dumps(body, sort_keys=True).encode()).hexdigest()
             last = pushed.get(name) or {}
             if digest == last.get("digest") and now - last.get("at", 0) < PUSH_EVERY_S: continue
-            code, _ = CM.http("POST", state_url(c["url"]), c["push_key"], body)
+            code, _ = CM.http("POST", c["url"].rstrip("/") + STATE_PATH, c["push_key"], body)
             if code != 200: log(f"state of {name} not pushed (HTTP {code}); retried next tick"); failed = True; continue
             pushed[name] = {"digest": digest, "at": now, "bytes": n}
         _save(st)
@@ -185,7 +186,7 @@ def tick(now=None, run=None, c=None, cache=None, reg=None, gov=None, own=None):
 
 def state_url(base):
     """The one place that names the state push endpoint (#880, #888 reuse it)."""
-    return base.rstrip("/") + "/api/console/state"
+    return base.rstrip("/") + STATE_PATH
 
 if __name__ == "__main__":
     print(ghcache.console_reads() or "no foreign repo is read")
