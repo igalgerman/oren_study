@@ -379,7 +379,7 @@ assert re.search(r"def health_tick\(", wd) and '("health_tick", health_tick)' in
 assert (runs_d / "health" / "rollup.jsonl").exists() and any(x["id"] == "F2" for x in H.read_rows(runs_d / "health" / "rollup.jsonl"))
 # the real snapshot on a fake runs dir: every source part is isolated; no source = grey, never a crash
 sd = Path(tempfile.mkdtemp(prefix="hsnap-"))
-cache_ = {"deploys": {"igalgerman/oren_study": [{"oid": "head", "ctx": {}}, {"oid": "dep1", "ctx": {"deploy": {"state": "SUCCESS"}, "voice-missing": {"description": "7 of 700 kid sentences have no recording yet"}}}]},
+cache_ = {"deploys": {H._game_repo() or "o/game": [{"oid": "head", "ctx": {}}, {"oid": "dep1", "ctx": {"deploy": {"state": "SUCCESS"}, "voice-missing": {"description": "7 of 700 kid sentences have no recording yet"}}}]},
           "open": [{"number": 9, "body": "## Acceptance\n- x", "labels": lab("ready-for-agent", "pack", "P2"), "createdAt": iso(T0 - HR), "comments": []},
                    {"number": 8, "labels": lab("in-progress"), "createdAt": iso(T0 - HR), "comments": [{"createdAt": iso(T0 - 5 * M), "body": "x"}]}], "closed": [], "prs": []}
 (sd / "watchdog.beat").write_text(str(T0 - 20), encoding="utf-8"); (sd / "pass_start.json").write_text(json.dumps({"ts": T0 - 600}), encoding="utf-8")
