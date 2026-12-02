@@ -157,13 +157,15 @@ const daily=()=>{try{return T.S().set.noDaily?null:T.dailyEnsure();}catch(e){ret
 const quest=()=>(T.quest&&T.quest())||{e:'⭐',k:'⭐'};
 /* a together / at-home step (tog:, rw:) is not a scene: no story line, the story does not move */
 const isScene=id=>!/:/.test(String(id));
-FR.stepStart=i=>{const d=daily();if(!d||i==null||i<0||i>=d.t.length){cur=null;return;}cur={i,d:d.d,id:d.t[i]};
+FR.stepStart=(i,go)=>{const d=daily();if(!d||i==null||i<0||i>=d.t.length){cur=null;return false;}cur={i,d:d.d,id:d.t[i]};
   const fits=SM()&&SM().fit&&isScene(cur.id)?SM().fit(cur.id):false;   /* #1326 the scene that plays is of the kind of this step; #1444 no match (art, music, the chapter's last scene): the scene's own line stays (#386/#387), but no English words on it */
   const dn=d.done.slice(d.bs|0),left=dn.filter(x=>!x).length,first=!dn.some(Boolean);
   /* #412 the latest piece he collected comes along: its own clip before the scene's opening line */
   const it=window.SHIP&&SHIP.latest&&SHIP.latest(),ck=it?it.i+':'+d.d:'',carry=it&&O.save&&O.save.carryK!==ck?SHIP.carrySay(it.i)+GSEP:'';/* #1421 the carry line once per piece and day */if(carry){O.save.carryK=ck;O.persist();}
   lead=SM()&&isScene(cur.id)?carry+(first?FIRST+' ':left<=1?LAST+' ':'')+(!fits||!SM().lead?SM().scene().open:SM().lead()):'';if(lead&&!fits&&O.track)O.track('lead',{why:'nofit',st:String(cur.id).slice(0,20)});/* #1444 the log says a step started on a scene of another kind */PATHBAR.render();
-  if(lead&&O.save&&!FR.introSeen(O.save)&&(!navigator.webdriver||window.__mixIntro)){const l=lead;lead='';FR.mixIntro(()=>{if(cur&&cur.i===i){lead=l;leadOnScreen();}});}};
+  if(lead&&O.save&&!FR.introSeen(O.save)&&(!navigator.webdriver||window.__mixIntro)){const l=lead;lead='';/* #1571 with a start callback the opening comes FIRST: the mission screen opens only after the button, so nothing speaks or runs under the card */
+    if(go){FR.mixIntro(()=>{if(cur&&cur.i===i){lead=l;go();leadOnScreen();}},1);return true;}
+    FR.mixIntro(()=>{if(cur&&cur.i===i){lead=l;leadOnScreen();}});}return false;};
 /* #1421 true when the step that just finished closes a story chapter: the big celebration follows, so the calm chime is skipped */
 FR.chapterEnd=()=>{if(!cur||cur.done||!SM()||!isScene(cur.id))return false;const d=daily();return !!(d&&d.d===cur.d&&d.t[cur.i]===cur.id&&d.done[cur.i]&&(p=>SM().next(p).c!==p.c)(SM().pos()));};
 FR.stepCheck=()=>{if(!cur)return;const d=daily();if(!d||d.d!==cur.d||d.t[cur.i]!==cur.id||!d.done[cur.i]||cur.done)return;cur.done=1;PATHBAR.render();
@@ -264,8 +266,11 @@ function chaseCard(say,box,btn){const e=overlayEl('frcc',box);const b=e.querySel
 /* the opening: false when it was seen already (then go on at once) */
 /* a browser under automation (tests) skips it, unless window.__mixIntro asks for it: other suites click straight through the path */
 FR.introSeen=S=>!!(S&&(S.mixIntro||(SM()&&SM().idx(S.mix)>1)));/* #1565 an old save with the story past 1.1 has seen the opening, even without the flag */
-FR.mixIntro=go=>{const S=O.save;if(!S||FR.introSeen(S)||(navigator.webdriver&&!window.__mixIntro)){go&&go();return false;}S.mixIntro=1;O.persist();O.track&&O.track('mix-intro',{c:(S.mix||{}).c|0,s:(S.mix||{}).s|0});
-  const e=chaseCard(MIXI.join(' '),`<div class="frcard"><div class="frcm">${O.SPR.mixer}</div>`+MIXI.map(x=>`<p>${x}</p>`).join('')+`<button class="bigbtn">${MIXGO}</button></div>`,go);e.classList.add('frintro');return true;};
+let pendIntro=null;/* #1571 the opening card that holds the mission back: leaving (back / another screen) drops it without starting the mission */
+const dropIntro=()=>{const e=pendIntro;pendIntro=null;if(e&&e.isConnected)e.remove();};FR.dropIntro=dropIntro;
+FR.mixIntro=(go,hold)=>{const S=O.save;if(!S||FR.introSeen(S)||(navigator.webdriver&&!window.__mixIntro)){go&&go();return false;}S.mixIntro=1;O.persist();O.track&&O.track('mix-intro',{c:(S.mix||{}).c|0,s:(S.mix||{}).s|0});
+  const e=chaseCard(MIXI.join(' '),`<div class="frcard"><div class="frcm">${O.SPR.mixer}</div>`+MIXI.map(x=>`<p>${x}</p>`).join('')+`<button class="bigbtn">${MIXGO}</button></div>`,go);e.classList.add('frintro');if(hold){pendIntro=e;const b=e.querySelector('button'),o=b.onclick;b.onclick=ev=>{pendIntro=null;o(ev);};}return true;};
+addEventListener('popstate',()=>{if(pendIntro){dropIntro();cur=null;lead='';}});
 FR.chase=q=>{const M=SM();if(!M)return null;const p=q||M.pos(),sc=M.scene(p),past=[];
   for(let i=1;i<p.s;i++)past.push(M.scene({c:p.c,s:i,o:p.o}).close);   /* #1326 the scenes in the order they played */
   if(!past.length&&p.c>1)past.push(M.scene({c:p.c-1,s:5}).close);
@@ -294,7 +299,7 @@ const PATHBAR={render(){let b=$('#frPath');const d=cur&&daily();
 (()=>{const mid=$('#hudMid');if(mid)new MutationObserver(()=>{const b=$('#frPath');if(cur&&(!b||b.parentNode!==mid))PATHBAR.render();}).observe(mid,{childList:true});})();
 /* screens: the friend is on the math play screen and on any screen of a path step; quizzes and activities mount it themselves */
 const ACTS=['sTal','sPlay','sLearn'];
-O.on('screen',id=>{FR.reset();
+O.on('screen',id=>{if(pendIntro){dropIntro();cur=null;lead='';}FR.reset();
   if(cur&&!ACTS.includes(id)&&id!=='sWorld'){cur=null;lead='';}
   PATHBAR.render();
   if(id==='sPlay')task=taskKind('math');
