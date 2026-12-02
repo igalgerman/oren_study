@@ -74,3 +74,10 @@ M.dry_run(repo); ok("~/.oren/playlog is left alone", (home_log / "d.json").read_
 
 if fails: print("FAILED: " + ", ".join(fails)); sys.exit(1)
 print("ok: move_to_data")
+
+# #1679: an unreadable gate is exit 4 with the error text, never "CLOSED" (exit 3)
+import owner_q as _oq
+def _unreadable(): raise _oq.GateUnreadable("gate could not be read: test")
+M.GATE = _unreadable
+assert M.apply() == 4
+print("ok move_to_data #1679 unreadable gate -> 4")

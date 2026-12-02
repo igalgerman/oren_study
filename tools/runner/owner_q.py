@@ -241,10 +241,23 @@ def yes_in(out):
     ans = [a.strip() for a in out[6:].splitlines()[0].split(" | ")]
     return any(YES_RE.match(a) for a in ans) and not any(NO_RE.match(a) for a in ans)
 
+def gate_child_cmd(n):
+    return [sys.executable, str(HERE / "owner_q.py"), "gate", f"#{n}"]
+
 def yes_gate(n):
-    """#1381: the one gate for irreversible owner-approved tools (move_to_data, privacy_cleanup): open only on a real yes for issue n, not on any answer."""
-    r = subprocess.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{n}"], capture_output=True, text=True)
-    return r.returncode == 0 and yes_in(r.stdout)
+    """#1381: the one gate for irreversible owner-approved tools (move_to_data, privacy_cleanup): open only on a real yes for issue n, not on any answer.
+    #1679: the child is read as UTF-8 (a Hebrew answer is not decodable in cp1255); a read failure is printed and raises GateUnreadable, never a silent CLOSED."""
+    try:
+        r = subprocess.run(gate_child_cmd(n), capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
+    except Exception as e:
+        raise GateUnreadable(f"gate could not be read: {type(e).__name__}: {e}")
+    if not (r.stdout or "").startswith(("OPEN", "CLOSED")):      # the child answers OPEN:/CLOSED: (exit 1 = closed); anything else = unreadable
+        raise GateUnreadable(f"gate could not be read: child exit {r.returncode}: {(getattr(r, 'stderr', '') or r.stdout or '').strip()[-300:]}")
+    return yes_in(r.stdout)
+
+class GateUnreadable(Exception):
+    """#1679: the gate child failed or could not be decoded: callers say 'could not be read', never 'CLOSED'."""
 
 def merge_state(n, issue_comments, question_comments):
     """Pure (#636): the owner gate as the merge sees it -> 'none' (no owner question about #n: not owner-gated), 'open', 'closed',
