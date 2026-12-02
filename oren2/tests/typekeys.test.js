@@ -23,13 +23,13 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  ok(all.length===27,'the lessons cover 27 letters (all finals included), got '+all.length);
  ok(all.every(c=>PHYS[c]),'every letter has a physical key in this test');
  /* --- rain game: first key right after the screen opens, no click into the page --- */
- const openRain=async()=>{await p.evaluate(()=>{window.TAL.S().typ.best={}; [...Array(13).keys()].forEach(k=>window.TAL.S().typ.best[k]=3);window.TAL.ACT['type-rain'].run(window.OREN.showMap);});await sleep(300);};
+ const openRain=async()=>{await p.evaluate(()=>{window.TAL.S().typ.best={}; Array.from({length:window.TAL.TYPE.LESSONS.length},(_,k)=>k).forEach(k=>window.TAL.S().typ.best[k]=3);window.TAL.ACT['type-rain'].run(window.OREN.showMap);});await sleep(300);};
  for(const layout of ['en','he']){
   await openRain();
   const bad=[];
   for(const ch of all){
     /* inject a block of this letter at the top (after clearing the natural ones), then press its key: the count of that letter must drop */
-    const n0=await p.evaluate(ch=>{window.__rain.blocks.splice(0).forEach(o=>o.b.remove());const f=document.querySelector('#sTal .rainf');const d=document.createElement('div');d.className='rb';d.textContent=ch;f.appendChild(d);window.__inj={b:d,ch,y:-40};window.__rain.blocks.push(window.__inj);return 1;},ch);
+    await p.evaluate(ch=>{window.__rain.blocks.splice(0).forEach(o=>o.b.remove());const f=document.querySelector('#sTal .rainf');const d=document.createElement('div');d.className='rb';d.textContent=ch;f.appendChild(d);window.__inj={b:d,ch,y:-40};window.__rain.blocks.push(window.__inj);},ch);
     await press(ch,layout);await sleep(60);
     const left=await p.evaluate(()=>window.__rain.blocks.includes(window.__inj)?1:0);
     if(left>0)bad.push(ch);
@@ -44,18 +44,36 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  ok(await hitWith('ק',{code:'KeyT',key:'ק'}),'rain: a Hebrew letter on a key whose code is another letter (label wins) is hit');
  ok(await hitWith('ק',{code:'',key:'e'}),'rain: a key with no code but the Latin label e hits ק');
  ok(await hitWith('ף',{code:'Unidentified',key:';'}),'rain: a key with an unknown code but the Latin label ; hits ף');
- /* --- focus: a stray element that eats keys (a parent-panel style input) must not keep the kid's keys --- */
- await p.evaluate(()=>{window.TAL.S().typ.best={};const i=document.createElement('input');i.id='stray';i.style.cssText='position:fixed;left:0;top:0;opacity:.01';i.onkeydown=e=>e.stopPropagation();document.body.appendChild(i);i.focus();window.TAL.ACT['type-rain'].run(window.OREN.showMap);});
- await sleep(200);
- ok(await p.evaluate(()=>{const i=document.querySelector('#stray');return document.activeElement!==i;}),'rain: focus is taken when the game opens (a stray focused input is blurred)');
+
+ const inject=ch=>p.evaluate(ch=>{const f=document.querySelector('#sTal .rainf');const d=document.createElement('div');d.className='rb';d.textContent=ch;f.appendChild(d);window.__rain.blocks.splice(0).forEach(o=>o.b.remove());window.__inj={b:d,ch,y:-40};window.__rain.blocks.push(window.__inj);},ch);
+ const gone=()=>p.evaluate(()=>!window.__rain.blocks.includes(window.__inj));
+ const scoreOf=()=>p.evaluate(()=>+document.querySelector('#sTal .score').textContent.match(/⭐ (\d+)/)[1]);
+ const countNo=()=>p.evaluate(()=>{if(window.__noN===undefined){window.__noN=0;const s=window.OREN.sfx,o=s.no;s.no=function(){window.__noN++;return o.apply(this,arguments);};}return window.__noN;});
+ /* --- focus: a stray input that eats keys holds the focus when the game opens; the very first key press must still hit (no removing the input, no reopening) --- */
+ await p.evaluate(()=>{const i=document.createElement('input');i.id='stray';i.style.cssText='position:fixed;left:0;top:0;opacity:.01';i.onkeydown=e=>e.stopPropagation();document.body.appendChild(i);i.focus();
+   window.TAL.S().typ.best={};Array.from({length:window.TAL.TYPE.LESSONS.length},(_,k)=>k).forEach(k=>window.TAL.S().typ.best[k]=3);window.TAL.ACT['type-rain'].run(window.OREN.showMap);});
+ await inject('ל');await press('ל','en');await sleep(60);
+ ok(await gone(),'rain: the first key press right after the screen opens hits, although an input that eats keys held the focus (grab() takes it)');
  await p.evaluate(()=>{const o=document.querySelector('#stray');o&&o.remove();});
- ok(await hitWith('ל',{code:'KeyK',key:'k'}),'rain: the first key press right after the screen opens hits');
- /* --- wrong key / key with no falling letter: "no" sound, game goes on --- */
- await openRain();
- await p.evaluate(()=>{window.__noN=0;const s=window.OREN.sfx,o=s.no;s.no=function(){window.__noN++;return o.apply(this,arguments);};window.__rain.blocks.splice(0).forEach(o=>o.b.remove());});
- await press('ק','en');await sleep(80);
- const r=await p.evaluate(()=>({no:window.__noN,score:document.querySelector('#sTal .score').textContent,alive:!!document.querySelector('#sTal .rainf')&&document.querySelector('#ov').hidden}));
- ok(r.no>=1&&r.alive,'rain: a key with no falling letter plays the "no" sound and the game goes on');
+ /* --- a wrong letter while other letters fall: the block stays, the score does not change, "no" plays, the game goes on --- */
+ await openRain();await countNo();await inject('ל');
+ const s0=await scoreOf(),n0=await countNo();await press('ק','en');await sleep(80);
+ const s1=await scoreOf(),n1=await countNo();
+ ok(!(await gone())&&s1===s0&&n1===n0+1&&await p.evaluate(()=>!!document.querySelector('#sTal .rainf')&&document.querySelector('#ov').hidden),`rain: a wrong letter keeps the block, the score (${s0}->${s1}) and plays "no" once (${n0}->${n1}), the game goes on`);
+ await p.evaluate(()=>window.__rain.blocks.splice(0).forEach(o=>o.b.remove()));await press('ק','en');await sleep(80);
+ ok(await countNo()===n1+1,'rain: a key with no falling letter plays "no" too');
+ /* --- #1666 cause: keys are dropped while an overlay (#ov) or dialog (#dlg) is open; the letters must not keep falling behind it --- */
+ for(const sel of ['#ov','#dlg']){
+  await openRain();await inject('ל');
+  await p.evaluate(sel=>{const e=document.querySelector(sel);e.innerHTML='<div class="card"><h2>x</h2></div>';e.hidden=false;},sel);
+  const y0=await p.evaluate(()=>window.__inj.y),t0=await p.evaluate(()=>document.querySelector('#sTal .score').textContent);
+  await press('ל','en');await sleep(700);
+  const y1=await p.evaluate(()=>window.__inj.y),t1=await p.evaluate(()=>document.querySelector('#sTal .score').textContent);
+  ok(y1===y0&&t1===t0,`rain: while ${sel} is open the letters and the clock stand still (y ${Math.round(y0)}->${Math.round(y1)}, "${t0}"->"${t1}") and the key is not eaten later`);
+  await p.evaluate(sel=>{const e=document.querySelector(sel);e.hidden=true;e.innerHTML='';},sel);
+  await press('ל','en');await sleep(80);
+  ok(await gone(),`rain: after ${sel} closes the key hits again and the game goes on`);
+ }
  /* --- lessons: real keys for both layouts --- */
  for(const layout of ['en','he']){
   await p.evaluate(()=>{window.TAL.ACT['type-lessons'].run(window.OREN.showMap);});await sleep(200);
@@ -66,7 +84,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
     const ch=await p.evaluate(()=>{const c=document.querySelector('#sTal .tc.cur');return c?c.textContent:null;});
     if(ch==null){await sleep(50);continue;}
     const c=ch.trim()===''||ch===' '?' ':ch;
-    if(c===' '){const o={code:'Space',key:' ',windowsVirtualKeyCode:32};await cdp.send('Input.dispatchKeyEvent',{type:'keyDown',...o});await cdp.send('Input.dispatchKeyEvent',{type:'keyUp',...o});}
+    if(c===' '){await raw({code:'Space',key:' ',windowsVirtualKeyCode:32});}
     else await press(c,layout);
     await sleep(15);n++;
   }
