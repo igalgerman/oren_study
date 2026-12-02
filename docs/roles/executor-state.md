@@ -1,4 +1,6 @@
 # Executor state (HANDOFF NOW 2026-12-01 07:16: no open task, no sub-agent or watcher running)
+## HANDOFF NOW 2026-12-02 04:37: no open task, no sub-agent or watcher running
+- TASK 1631 DONE (Sonnet): reports/executor-1631.md; filed #1654 (alarm 131% vs real ~106%; base burn counts review/test/resolve); comment #1384. 1614 follow-ups (rotate script, console.json fix command) done and reported, private.
 ## HANDOFF NOW 2026-12-01 20:58: no open task, no sub-agent or watcher running
 - TASK 1332 DONE: filed 1591-1593; comments on 1472, 1340, 1587.
 - TASK 787 DONE (Opus, owner asked): reports/executor-787.md; summary to inspector. Later owner-approved: repo igalgerman/a made PRIVATE 20:20 (only that). Never write the name.
