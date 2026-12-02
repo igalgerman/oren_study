@@ -78,3 +78,5 @@ Runner internals that only matter when you work on them (read `docs/agents/flow-
 
 ## Owner step after a merge (#1667)
 A merged PR whose issue leaves a step only the owner can do needs one line `OWNER-ACTION: <step in plain words>` (optional `OWNER-SCRIPT: <path>`) in the PR body, the issue body or a comment, or the label `owner-action`. The watchdog (`tools/runner/owner_action.py`) turns it into ONE card in the owner to-do list plus one notice (key per issue, so no duplicates). No marker = no card.
+
+Usage deep dives (#1336): only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet; owner work never limited. Off: revert this.

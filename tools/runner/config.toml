@@ -157,6 +157,13 @@ usage_attribution = true
 # #1460 API credit review lane: ONE read-only Opus reviewer through the Agent SDK with the API key, until the credit is used up; no governor pacing.
 # Used up -> reviews go back to the plan by themselves; a later grant starts it again. Key file: %USERPROFILE%\.oren\anthropic_key (OREN_API_KEY_FILE), the same as #1352.
 # Its own table and module (tools/runner/credit_review.py): [api_credit] below is #1352's background jobs (direct API, no tools), a separate switch.
+# #1222 system health (health.py, #1068): one read-only pass every 5 min (metrics only; alarms, card and auto-fix come with H5+).
+# health_site_url = the live game page: one GET of its root every 5 min, status only. health_control_roles = control sessions that should be alive.
+# The [health] table (at the end) overrides one metric's thresholds as `ID = [yellow_at, red_at]` (unit as in `python3 tools/runner/health.py --text`);
+# empty = the numbers in health.py (taken from the 26-28 Nov record).
+health_site_url = "https://oren-game.pages.dev/"
+health_control_roles = 4
+
 [credit_review]
 enabled = false                    # owner switch; stays false until the owner has switched auto-reload off in the Anthropic console
 autoreload_off_confirmed = false   # owner's word that auto-reload is off; the lane never starts without it
@@ -198,3 +205,5 @@ jobs = ["ai_governor"]       # tool-less jobs only; direct API calls (the credit
 monthly_usd = 0          # the credit included in the plan, in USD (only for the unused alert)
 owner_confirmed_no_autoreload = false   # the owner sets this true only after he confirms auto-reload is off; until then no job uses the key
 cycle_day = 1            # day of the month the credit renews
+
+[health]

@@ -186,13 +186,13 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   await sleep(1200);
   const said0 = await A.evaluate(() => { window.__cancels = 0; return window.__autoSaid || 0; });
   /* The kid (or the parent) taps on the phone: a mission's gems and a sound setting change there, and the phone syncs */
-  await B.evaluate(() => { const O = window.OREN; O.addGems(3); O.save.set.vol = (O.save.set.vol | 0) === 1 ? 2 : 1; O.persist(); O.famNow(); });
-  /* wait for the sync event itself (no fixed sleep): pull until 'synced' fired on the laptop, or give up after ~10 s */
-  for (let i = 0; i < 25 && !(await A.evaluate(() => window.__syn > 0)); i++) { await pullA(); await sleep(200); }
-  await sleep(300);
+  await B.evaluate(() => { const O = window.OREN; O.addGems(3); O.save.set.vol = (O.save.set.vol | 0) === 1 ? 2 : 1; O.persist(); O.famNow(); }); await sleep(800);
+  /* #1204 pull until the phone's change has landed (one fixed pull raced the phone's own save) */
+  for (let i = 0; i < 25; i++) { await B.evaluate(() => window.OREN.famNow()).catch(() => { }); await pullA(); if ((await A.evaluate(() => window.__syn)) > 0) break; await sleep(400); }
+  await sleep(1500);
   { const r = await A.evaluate(s0 => ({ syn: window.__syn, said: (window.__autoSaid || 0) > s0, cancels: window.__cancels, home: !document.querySelector('#sHome').hidden, kid: window.__kidUI.slice() }), said0);
     await A.evaluate(() => { window.__fast = true; });
-    ok('a tap on the phone reaches the laptop (synced)', r.syn > 0, JSON.stringify(r));
+    ok('a tap on the phone reaches the laptop (synced)', r.syn > 0, JSON.stringify(r) + ' ' + JSON.stringify({ a: await A.evaluate(() => ({ vol: window.OREN.save.set.vol, g: window.OREN.save.gems, t: window.OREN.save.t, st: window.OREN.save.setT })), b: await B.evaluate(() => ({ vol: window.OREN.save.set.vol, g: window.OREN.save.gems, t: window.OREN.save.t, st: window.OREN.save.setT })) }));
     ok('the laptop does not speak because of a tap on the phone', !r.said, JSON.stringify(r));
     ok('the laptop does not stop its own speech or change screen because of a tap on the phone', !r.cancels && r.home && !r.kid.length, JSON.stringify(r)); }
   // ---------- #1451: a change from another device redraws home, silently, with no console error (O.quiet was called but did not exist) ----------

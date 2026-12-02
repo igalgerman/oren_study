@@ -80,6 +80,20 @@ def p0_waiting(issues):
     names = lambda i: {l["name"] if isinstance(l, dict) else l for l in i.get("labels", [])}
     return [i["number"] for i in issues if {"P0", "ready-for-agent"} <= names(i) and "in-progress" not in names(i)]
 
+def rebase(st, now, frozen_s):
+    """#1288: frozen time never counts. Every step timer (opened, held, each step's first-seen time) and the queue clock move forward
+    by the frozen seconds since the last tick (frozen_s(from, to); the watchdog skips canary_tick while frozen, so this is the first
+    tick after unfreeze). Right after unfreeze nothing is late, stuck or given up. Seconds are added only to a run in progress."""
+    last, st["tick_at"] = st.get("tick_at"), now
+    gap = frozen_s(last, now) if last is not None and now > last else 0
+    if gap:
+        run = st.get("run")
+        if run:
+            for k in ("opened", "held"):
+                if run.get(k): run[k] += gap
+            run["at"] = {s: t + gap for s, t in run.get("at", {}).items()}
+        if st.get("queued_at"): st["queued_at"] += gap
+
 def hhmm(t): return time.strftime("%H:%M", time.localtime(t))
 
 def line(st):
@@ -227,10 +241,15 @@ def _open(run, st, now, why, log):
         if i.get("state") == "OPEN" and i is not roll:
             run(["gh", "issue", "close", str(i["number"]), "--repo", R.REPO, "--reason", "not planned", "--comment", "Leftover canary, closed by the next one (#330)."])
     stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(now))
-    if roll and roll.get("state") == "OPEN" and "in-progress" in {l["name"] if isinstance(l, dict) else l for l in roll.get("labels", [])} \
-       and now - st.get("queued_at", now) < GIVE_UP_H * 3600:
+    import remote
+    running = bool(roll) and roll.get("state") == "OPEN" and (
+        "in-progress" in {l["name"] if isinstance(l, dict) else l for l in roll.get("labels", [])}
+        or bool(remote.find_pr(roll["number"], run, state="open", fields="number", line="")))   # #1296: or an earlier run's PR is still open
+    if running and now - st.get("queued_at", now) < GIVE_UP_H * 3600:
         # #1162: a worker is running the rolling issue now. Resetting it would orphan that run (it closes the issue, the new one
         # never starts, 'start late'). Queue the request; it opens when the running one is finished.
+        # #1296/#1304: the same for an earlier run's PR that is still open: the runner would resume at review on it and step 'pr' would
+        # never see a new PR (false P0). The request waits until that PR is merged or closed.
         if not st.get("queued"): st["queued"], st["queued_at"] = why, now
         log(f"#{roll['number']} still running, request queued ({why})")
         return False
@@ -307,12 +326,24 @@ def _check(run, st, now, say, log, stopped=gov_stop):
         _p0(run, step, n, f"stuck for {GIVE_UP_H} h, canary closed", log)
         log(f"#{n} given up at {step}")
 
-def tick(run=_sh, say=_say, log=_log, now=None, st=None, changed=last_tool_change, side=side_tick, stopped=gov_stop):
-    """Watchdog, every minute (GitHub at most every CHECK_S)."""
+def _frozen():
+    import freeze
+    return freeze.is_frozen(R.RUNS)
+
+def _frozen_s(t0, t1):
+    import freeze
+    return freeze.frozen_seconds(R.RUNS, t0, t1)
+
+def tick(run=_sh, say=_say, log=_log, now=None, st=None, changed=last_tool_change, side=side_tick, stopped=gov_stop, frozen=_frozen, frozen_s=_frozen_s):
+    """Watchdog, every minute (GitHub at most every CHECK_S). #1288: while the runner is frozen: no run, no alarm, timers wait (rebase)."""
     now = time.time() if now is None else now
     if st is None:
         st = _st
         if not st.get("loaded"): st.update({**_load(), "loaded": True})   # survives a watchdog restart
+    rebase(st, now, frozen_s)
+    if frozen():
+        _save(st)
+        return st
     if now - st.get("checked", 0) >= CHECK_S:
         st["checked"] = now
         if st.get("run"): _check(run, st, now, say, log, stopped)
