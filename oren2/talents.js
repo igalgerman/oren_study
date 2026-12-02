@@ -1555,12 +1555,11 @@ O.on('levelDone',checkRW);O.on('tlDone',checkRW);setTimeout(()=>{if(!T.S().rw)ch
 function learned(){const l=T.S().last;if(!l)return '';if(l.id==='math'){const lv=nextLevel();return lv?lv.u.name:'';}return ACT[l.id]?ACT[l.id].name:'';}
 /* ---------- the day's domains ---------- */
 const MATH={id:'math',n:'מַסַּע הַחֶשְׁבּוֹן',e:'🧮',c:'#d99a2b'};
-const rest=id=>!!(window.HEALTH&&window.HEALTH.resting(window.HEALTH.domOf(id)));
-const poolOf=bids=>T.dailyPool().filter(id=>bids.includes(ACT[id].b.id)&&!rest(id));
+const poolOf=bids=>T.dailyPool().filter(id=>bids.includes(ACT[id].b.id));
 const grpOf=bid=>T.GROUPS.find(g=>g.ids.includes(bid))||{};
 const gid=dm=>String(dm).startsWith('b:')?grpOf(dm.slice(2)).id:dm;
 const domOf=id=>id==='math'?'math':ACT[id]?grpOf(ACT[id].b.id).id:null;
-function doms(){const out=[];if(nextLevel()&&!rest('math'))out.push(MATH);T.GROUPS.forEach(g=>{if(poolOf(g.ids).length)out.push(g);});return out;}
+function doms(){const out=[];if(nextLevel())out.push(MATH);T.GROUPS.forEach(g=>{if(poolOf(g.ids).length)out.push(g);});return out;}
 /* "what next?": the learning engine (learn.js) picks the steps of a domain by his level, due reviews and what he has not seen; the old random pick fills what it leaves */
 /* #839 PSRC: which rule gave each pick (engine = the learning engine, random = the old random fill), read by choose() for the path event */
 let PSRC={};
@@ -1590,8 +1589,6 @@ function choose(dm,first,quiet){const d=T.dailyEnsure(),S0=T.S();const bonus=(d.
   wpick(doms().filter(x=>x.id!==gid(dm)),dm==='tog'?2:1).forEach(o=>{st=st.concat(noEn(stepsOf(o.id,3,new Set([...d.t,...(d.q||[]),...st]),1)).slice(0,1).map(x=>{SRC[x]=SRC[x]||'surprise';return x;}));});
   st=noEn(st);
   if(!st.length)st=['math'];
-  /* a domain that rested yesterday: the path starts with it, where the kid stopped (once a day) */
-  if(!bonus&&!d.rv&&!first&&window.HEALTH&&!mainRev){d.rv=1;const rv=window.HEALTH.review().find(x=>!d.t.includes(x)&&!(d.q||[]).includes(x)&&!st.includes(x)&&!T.fixedSet(x));if(rv&&!isEn(rv)){st=[rv].concat(st);SRC[rv]='review';}}
   /* #358 variety: a mission that would repeat the kind is swapped for the engine's next pick in this domain, then in the others */
   const crs=bonus?[]:noEn(d.cr||[]);st=st.concat(crs);   /* the parent's real-world missions go through vary() too, so two never sit side by side */
   const st0=st.slice();const f0=first&&st[0]===first&&T.fits(d.t,first)?[first]:[];const vs=T.vary(d.t.concat(f0),f0.length?st.slice(1):st,()=>{let ex=[];[dm,...wpick(doms().filter(x=>x.id!==gid(dm)),9).map(o=>o.id)].forEach(id=>{if(id!=='tog')ex=ex.concat(noEn(stepsOf(id,3,new Set([...d.t,...(d.q||[]),...st,...ex]),1)).filter(x=>!ex.includes(x)));});return ex;});st=f0.concat(vs);crs.forEach(x=>{if(st.includes(x))return;let at=st.length;for(let i=f0.length;i<=st.length;i++){const pre=d.t.concat(st.slice(0,i));if(T.fits(pre,x)&&(i===st.length||T.fits(pre.concat(x),st[i]))){at=i;break;}}st.splice(at,0,x);});   /* the card says continue: the path starts there; a parent mission is never dropped by a swap */
