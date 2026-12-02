@@ -1,0 +1,73 @@
+# #1635: python tools/split/test_owner_scripts.py  (temp git repos + fake gh; nothing touches the network or a real repo)
+import json, subprocess, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import owner_create_repo as C, owner_switch_remote as W
+
+C.BACKUP_DIR = Path(tempfile.mkdtemp(prefix="bk-"))
+REPO = "me/newrepo"
+def fake(exists=False, login="me", private=False, main=True):
+    def f(path):
+        if path == "user": return 0, json.dumps({"login": login})
+        if path == f"repos/{REPO}": return (0, json.dumps({"private": private})) if exists else (1, "HTTP 404")
+        if path == f"repos/{REPO}/branches/main": return (0, "{\"name\": \"main\"}") if main else (1, "HTTP 404")
+        return 1, "HTTP 404"
+    return f
+def run(argv, **kw):
+    C.READ = fake(**kw); ran = []; C.EXEC = lambda c, b=None: (ran.append(c) or (0, "")); buf = []
+    import game_settings as GS; GS.check_infra = lambda repo, out=print: 0
+    return C.main(argv, out=buf.append), ran, "\n".join(buf)
+
+# create: dry run changes nothing and prints plan + undo
+rc, ran, txt = run(["--repo", REPO, "--dry-run"])
+assert rc == 0 and not ran and "gh repo create" in txt and "UNDO" in txt and not list(C.BACKUP_DIR.iterdir()), txt
+# create: real run makes a backup, creates public repo, labels, settings; no branch rule yet
+rc, ran, txt = run(["--repo", REPO])
+assert rc == 0 and ran[0][:3] == ["gh", "repo", "create"] and "--public" in ran[0] and len(list(C.BACKUP_DIR.iterdir())) == 1, txt
+flat = [" ".join(c) for c in ran]
+assert any("interaction-limits" in c for c in flat) and any("fork-pr-contributor-approval" in c for c in flat) and any("name=P1" in c for c in flat)
+assert any("has_issues=true" in c for c in flat) and not any("protection" in c for c in flat)
+# refusals: nothing runs
+for kw, word in [(dict(exists=True), "already exists"), (dict(login="other"), "another account")]:
+    rc, ran, txt = run(["--repo", REPO], **kw); assert rc == 2 and not ran and "REFUSED" in txt and word in txt, txt
+# settings phase: rule first, auto switch last; refuses without main / private / missing
+rc, ran, txt = run(["--repo", REPO, "--settings-only"], exists=True)
+flat = [" ".join(c) for c in ran]
+assert rc == 0 and "protection" in flat[0] and "allow_auto_merge=true" in flat[1], flat
+for kw in (dict(exists=True, main=False), dict(exists=False), dict(exists=True, private=True)):
+    rc, ran, txt = run(["--repo", REPO, "--settings-only", "--dry-run"], **kw); assert rc == 2 and not ran and "REFUSED" in txt, (kw, txt)
+rc, ran, txt = run(["--repo", REPO, "--settings-only"], exists=True)
+C.EXEC = lambda c, b=None: (1, "boom") if "protection" in " ".join(c) else (0, ""); buf = []
+assert C.main(["--repo", REPO, "--settings-only"], out=buf.append) == 1 and "NOT turned on" in "\n".join(buf)   # rule failed -> no auto switch
+
+# ---- remote switch on temp git repos ----
+def mk(url, old_remote=None):
+    d = tempfile.mkdtemp(prefix="co-"); g = lambda *a: subprocess.run(["git", "-C", d, *a], check=True, capture_output=True)
+    g("init", "-q"); g("remote", "add", "origin", url)
+    if old_remote: g("remote", "add", "old", old_remote)
+    return d
+def url(d, r): return subprocess.run(["git", "-C", d, "config", "--get", f"remote.{r.split(':')[-1]}.{'pushurl' if r.startswith('push:') else 'url'}"], capture_output=True, text=True).stdout.strip()
+OLD, NEW = "me/oldrepo", "me/newrepo"
+a, b = mk("https://github.com/me/oldrepo.git"), mk("git@github.com:me/oldrepo.git")
+def sw(*argv):
+    buf = []; rc = W.main(list(argv), out=buf.append); return rc, "\n".join(buf)
+cfg = Path(a) / ".git" / "config"; before = cfg.read_text()
+rc, txt = sw("--old", OLD, "--new", NEW, "--path", a, "--path", b, "--dry-run")
+assert rc == 0 and cfg.read_text() == before and "nothing was changed" in txt          # dry run
+rc, txt = sw("--old", OLD, "--new", NEW, "--path", a, "--path", b)
+assert rc == 0 and url(a, "origin") == "https://github.com/me/newrepo.git" and url(b, "origin") == "git@github.com:me/newrepo.git", txt
+assert url(a, "old") == "https://github.com/me/oldrepo.git" and url(a, "push:old") == "DISABLED"   # old kept, read-only
+baks = list((Path(a) / ".git").glob("config.bak-*")); assert baks and baks[0].read_text() == before and "UNDO" in txt     # backup = the config as it was
+rc, txt = sw("--old", OLD, "--new", NEW, "--path", a); assert rc == 0 and "skipped" in txt                                 # second run changes nothing
+# unexpected state: one bad path -> nothing changes anywhere
+c, d, e = mk("https://github.com/someone/else.git"), mk("https://github.com/me/oldrepo.git"), mk("https://github.com/me/oldrepo.git", "https://x/y.git")
+f = tempfile.mkdtemp(prefix="nogit-")
+for bad in (c, e, f):
+    rc, txt = sw("--old", OLD, "--new", NEW, "--path", d, "--path", bad)
+    assert rc == 2 and "REFUSED" in txt and url(d, "origin") == "https://github.com/me/oldrepo.git", (bad, txt)
+# owner to-do items (#895): one per script, <= 3 Hebrew steps, each step names the script
+seed = {x["slug"]: x for x in json.loads((Path(__file__).resolve().parents[1] / "runner" / "owner_todo_seed.json").read_text(encoding="utf-8"))}
+for slug, script in (("infra-repo-create", "owner_create_repo.py"), ("infra-remote-switch", "owner_switch_remote.py")):
+    it = seed[slug]; assert it["issue"] == 1635 and len(it["steps_he"]) <= 3 and any(script in st for st in it["steps_he"]), slug
+    assert any("\u05d0" <= ch <= "\u05ea" for ch in it["title_he"] + "".join(it["steps_he"]))
+print("ok")
