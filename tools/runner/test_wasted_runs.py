@@ -47,4 +47,13 @@ assert R.remote_task(5, "t", lambda *a, **k: {"ok": True}, quiet, c.sleep, c, 3 
 R.CFG["stuck_run_minutes"] = 0; assert R.stuck_dead_s() is None; R.CFG["stuck_run_minutes"] = 45; assert R.stuck_dead_s() == 2700; R.CFG.pop("stuck_run_minutes")
 assert R.stuck_dead_s() == 3600
 import tomllib; assert tomllib.loads((Path(R.__file__).parent / "config.toml").read_text(encoding="utf-8"))["stuck_run_minutes"] == 60
+# #1339: ONE warning per run past long_run_warn_min (45); nothing is stopped; 0 = off
+c = Clock(); w = []; done = lambda: {"state": "done", "line": "RESULT: DONE x"} if c.t > 3600 else {"state": "working", "line": ""}
+assert R.wait_remote(done, c.sleep, c, 3 * 3600, 60, warn=lambda: w.append(c.t), warn_s=45 * 60)["state"] == "done" and len(w) == 1 and 2700 <= w[0] < 2800, w
+c = Clock(); w = []; R.wait_remote(done, c.sleep, c, 3 * 3600, 60, warn=lambda: w.append(1), warn_s=None); assert w == [], "off = no warning"
+c = Clock(); w = []; R.wait_remote(lambda: {"state": "done", "line": "x"}, c.sleep, c, 3600, 60, warn=lambda: w.append(1), warn_s=2700); assert w == [], "a short run is not warned"
+c = Clock(); w = []; R.wait_remote(done, c.sleep, c, 3 * 3600, 60, warn=lambda: 1 / 0, warn_s=2700)   # a failing warning never stops the run
+R.CFG["long_run_warn_min"] = 0; assert R.long_run_warn_s() is None; R.CFG["long_run_warn_min"] = 30; assert R.long_run_warn_s() == 1800; R.CFG.pop("long_run_warn_min")
+assert R.long_run_warn_s() == 2700
+assert tomllib.loads((Path(R.__file__).parent / "config.toml").read_text(encoding="utf-8"))["long_run_warn_min"] == 45
 print("test_wasted_runs: ok")

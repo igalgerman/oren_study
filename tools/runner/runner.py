@@ -1751,13 +1751,14 @@ def fresh_self():
     """#364: this runner's own helpers (issue_over) as runner.py is on disk now."""
     return fresh(sys.modules[__name__], log_line)
 
-def wait_remote(get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=None, life=None, dead_s=None, nudge=None, nudge_s=None):
+def wait_remote(get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=None, life=None, dead_s=None, nudge=None, nudge_s=None, warn=None, warn_s=None):
     """Pure loop (#133): poll the GitHub-based status until it is done/stuck/question. Returns that status dict, or {'state': 'timeout'}.
     ended() True (#234: issue closed / lane PR merged elsewhere) -> {'state': 'ended'}.
     #841: life() = a signature of the session's signs of life (comments, branch heads); it and the status unchanged for dead_s -> {'state': 'dead', 'minutes': n}.
     A life() that fails is no news either way (never counts as death).
-    #1057: nudge() is called ONCE when the session has been silent nudge_s; any sign of life re-arms it. A failing nudge is ignored."""
-    start = clock(); sig = None; seen = start; nudged = False
+    #1057: nudge() is called ONCE when the session has been silent nudge_s; any sign of life re-arms it. A failing nudge is ignored.
+    #1339: warn() is called ONCE when the run is warn_s old (warn only, nothing is stopped; warn_s None = off). A failing warn is ignored."""
+    start = clock(); sig = None; seen = start; nudged = False; warned = False
     while True:
         try: st = get_status()
         except subprocess.TimeoutExpired: st = {}         # #284: a gh timeout under load: just poll again
@@ -1767,6 +1768,10 @@ def wait_remote(get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=N
             return {"state": "ended", "line": "", "pr": st.get("pr")}
         if clock() - start >= timeout_s:
             return {"state": "timeout", "line": "", "pr": st.get("pr")}
+        if warn and warn_s and not warned and clock() - start >= warn_s:
+            warned = True
+            try: warn()
+            except Exception: pass
         if life and dead_s:
             try: cur = (st.get("state"), (st.get("pr") or {}).get("number"), life())
             except Exception: cur = None
@@ -2980,12 +2985,19 @@ def stuck_dead_s():
     """#1756: seconds of silence after which a cloud fix / resolve session counts as stuck and is stopped (config stuck_run_minutes, default 60; 0 = off -> None)."""
     m = int(CFG.get("stuck_run_minutes", 60)); return m * 60 if m > 0 else None
 
+def long_run_warn_s():
+    """#1339: age in seconds after which a cloud review / resolve run gets ONE warning (config long_run_warn_min, default 45; 0 = off -> None)."""
+    m = int(CFG.get("long_run_warn_min", 45)); return m * 60 if m > 0 else None
+
+def long_run_warn(n, what):
+    return lambda: log_line(f"WARN long run: #{n} cloud {what} is past {CFG.get('long_run_warn_min', 45)} min (still running, nothing stopped, #1339)")
+
 def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=None, cwd=None, life=None, dead_s=None):
     """#289: one cloud session for a step of a cloud lane (resolve / red CI fix); waits for its RESULT line on the issue. -> marker line.
     cwd (#1376): the checkout it starts in (a GAME PR: the GAME checkout); default the INFRA main checkout."""
     s = start(n, text, cwd or CFG.get("main_checkout", "."))
     if not s.get("ok"): return f"RESULT: STUCK cloud start failed: {s.get('error', '?')}"
-    st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s)
+    st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s, warn=long_run_warn(n, "resolve"), warn_s=long_run_warn_s())
     if st["state"] == "ended": raise Ended("cloud resolve")
     if st["state"] == "dead": return f"RESULT: STUCK cloud resolve silent for {st.get('minutes')} min (stopped, #1756)"
     if st["state"] == "timeout": return f"RESULT: STUCK cloud resolve silent for {timeout_s // 60} min"
@@ -3015,7 +3027,7 @@ def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=360
     if not s.get("ok"):
         return (f"remote review start failed after {len(REVIEW_START_RETRY_S) + 1} tries: {s.get('error', '?')}; "
                 "the orchestrator reviews the PR"), ""
-    st = wait_remote(get_verdict, sleep, clock, timeout_s, poll_s, ended)
+    st = wait_remote(get_verdict, sleep, clock, timeout_s, poll_s, ended, warn=long_run_warn(n, "review"), warn_s=long_run_warn_s())
     if st["state"] == "ended": raise Ended("cloud review")
     if st["state"] == "timeout":
         return f"remote reviewer posted no VERDICT in {timeout_s // 60} min ({s.get('url', '')})", ""
