@@ -166,6 +166,16 @@ def channel_name(topic): return PREFIX + topic
 
 RENAME_TOPICS = ALLOWED_TOPICS + ("dot",)      # #1900 the rename also covers the private dot channel (found by its id from the private folder, never created)
 
+def detect_old_prefix(chans, topics=ALLOWED_TOPICS):
+    """#1900 pure: the old channel prefix, found from the channel list (chans = [{id,name}]), so no hand-made file is needed.
+    -> the single prefix X- (never PREFIX) for which X-<topic> exists for EVERY allow-listed topic; "" when there is none or more than one."""
+    names = {c.get("name") for c in chans or [] if isinstance(c, dict)}; cands = set()
+    for n in names:
+        for t in topics:
+            if isinstance(n, str) and n.endswith(t) and n != t: cands.add(n[:-len(t)])
+    ok = sorted(x for x in cands if x.endswith("-") and x != PREFIX and all(x + t in names for t in topics))
+    return ok[0] if len(ok) == 1 else ""
+
 def rename_plan(chans, src, dst, dot_id="", topics=RENAME_TOPICS):
     """#1900 pure: what a prefix rename does, by channel id. chans = [{id,name}] (api.list()). -> [(id, from_name, to_name, status)],
     status: rename | done (already has the new name) | conflict (the new name belongs to another channel) | missing (no such channel).

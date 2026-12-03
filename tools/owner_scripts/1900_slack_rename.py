@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """#1900 owner script: rename the Slack channels <old>-<topic> -> factory-<topic> (and the private dot channel) by channel id; history and pins stay.
-Agents never run it. The old prefix is the one line in the private folder file the private slack folder, file old_prefix (e.g. "xxx-"; never in the repo). Backup first (the old names, in rename_backup.json next to it); changes nothing on a name clash.
+Agents never run it. The old prefix is found by itself from the channel list (the one X- with all topic channels present); the optional private file old_prefix overrides it. It is never in the repo. Backup first (the old names, in rename_backup.json next to it: a record only; --undo swaps the prefixes back using old_prefix, which the script saves after the rename); changes nothing on a name clash.
   --check  = dry run: lists old and new names, changes NOTHING (no rename, no backup).
   --undo   = renames factory-<topic> back to <old>-<topic>.
   any other flag stops with exit 2 BEFORE any change.
@@ -21,7 +21,8 @@ def main(argv, conf=None, api=None):
     home = Path(conf.dir)
     try: old = (home / "old_prefix").read_text(encoding="utf-8").strip()
     except OSError: old = ""
-    if not old.endswith("-") or old == B.PREFIX: print("No old prefix: put it as one line (ending with -) in", home / "old_prefix", ". Nothing changed."); return 1
+    if not old.endswith("-") or old == B.PREFIX: old = B.detect_old_prefix(api.list())      # #1900 no hand-made file needed
+    if not old: print("No old prefix found (no single X- with all topic channels; already renamed? then --undo needs the saved old_prefix). Nothing changed."); return 1
     src, dst = (B.PREFIX, old) if a.undo else (old, B.PREFIX)
     plan, _ = B.run_rename(api, src, dst, dot_id=getattr(conf, "dot_channel", "") or "")
     for cid, x, y, st in plan: print(f"{st:9} {cid or '-':12} {x} -> {y}")
@@ -31,6 +32,7 @@ def main(argv, conf=None, api=None):
     if not todo: print("Nothing to rename (already done)."); return 0
     bk = home / "rename_backup.json"; bk.write_text(json.dumps([{"id": c, "name": x} for c, x, _y, _s in todo]), encoding="utf-8"); print("Backup:", bk)
     B.run_rename(api, src, dst, dot_id=getattr(conf, "dot_channel", "") or "", apply=True)
+    if not a.undo and not (home / "old_prefix").exists(): (home / "old_prefix").write_text(old + "\n", encoding="utf-8")      # kept for --undo and the bridge's restart net (private folder, never the repo)
     print(f"Done: {len(todo)} renamed. Undo: python3 tools/owner_scripts/1900_slack_rename.py {'' if a.undo else '--undo'}".rstrip()); return 0
 
 def parse(argv):

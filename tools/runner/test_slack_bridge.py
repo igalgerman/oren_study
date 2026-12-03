@@ -164,6 +164,11 @@ assert [c for c in api.calls if isinstance(c, tuple) and c[0] == "archive"] == [
 lapi = RAPI(); lcid = lapi.create("old-alarms"); lapi.calls.clear(); lids = {}
 Tl = B.Topics(lapi, allowed=("alarms",), ids=lids, legacy="old-"); assert Tl.ensure("alarms") == lcid and lids == {"alarms": lcid} and not [c for c in lapi.calls if isinstance(c, tuple) and c[0] == "create"], "adopts the legacy channel"
 assert B.Topics(RAPI(), allowed=("alarms",), legacy="old-").ensure("alarms"), "no legacy channel: created as before"
+_ch = lambda pre, ts=B.ALLOWED_TOPICS: [{"id": f"C{pre}{t}", "name": pre + t} for t in ts]
+assert B.detect_old_prefix(_ch("old-") + _ch("factory-", ("alarms",)) + [{"id": "Cx", "name": "general"}]) == "old-", "all old- topics present: found"
+assert B.detect_old_prefix(_ch("factory-")) == "" and B.detect_old_prefix([]) == "" and B.detect_old_prefix(None) == "", "only factory- channels, or none: empty"
+assert B.detect_old_prefix(_ch("old-") + _ch("zzz-")) == "", "two candidate prefixes: ambiguous, empty"
+assert B.detect_old_prefix(_ch("old-", B.ALLOWED_TOPICS[:-1])) == "", "a topic missing: empty"
 assert B.Topics(API(), allowed=B.ALLOWED_TOPICS) and all(B.channel_name(t) for t in B.ALLOWED_TOPICS)
 
 # outbox ops: only the inspector's items, only allowed ops, text filtered both ways; posts are QUEUED into a digest (see below)
@@ -434,6 +439,12 @@ os.environ["OREN_HOME"] = str(h2)
 # ---------- WebSocket client framing (fake socket: fragments, ping, close, partial reads) ----------
 import socket, struct
 import slack_io as IO
+import tempfile as _tf
+with _tf.TemporaryDirectory() as _d:      # #1900 _old_prefix: the file wins, else found from the channel list, else ""
+    _c = type("C", (), {"dir": _d})(); _l = [{"id": "C" + t, "name": "old-" + t} for t in B.ALLOWED_TOPICS]
+    assert IO._old_prefix(_c, lambda: _l) == "old-" and IO._old_prefix(_c, _l) == "old-" and IO._old_prefix(_c) == "", "no file: detected from the channels"
+    (Path(_d) / "old_prefix").write_text("abc-\n"); assert IO._old_prefix(_c, _l) == "abc-", "the file wins"
+    assert IO._old_prefix(type("C", (), {"dir": _d + "/none"})(), lambda: 1 / 0) == "", "a failing list: empty, no crash"
 class Sock:
     def __init__(s, chunks): s.chunks = list(chunks); s.out = b""
     def settimeout(s, t): pass

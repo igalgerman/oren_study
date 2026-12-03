@@ -1,6 +1,6 @@
 """#1900 owner script tools/owner_scripts/1900_slack_rename.py: --check changes nothing, real run backs up then renames by id, --undo renames back,
 unknown flag = exit 2, a name clash changes nothing. Fakes only."""
-import importlib.util, io, sys, tempfile, contextlib
+import importlib.util, io, sys, tempfile, contextlib, shutil
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "runner"))
@@ -18,12 +18,14 @@ def run(argv, api):
     return rc, out.getvalue()
 with tempfile.TemporaryDirectory() as d:
     conf.dir = d + "/slack"; api = API()
-    assert run(["--check"], api)[0] == 1, "no old prefix file: nothing changed"
-    (Path(d) / "slack").mkdir(); (Path(d) / "slack" / "old_prefix").write_text("old-\n"); before = sorted(p.name for p in (Path(d) / "slack").iterdir())
-    rc, out = run(["--check"], api); assert rc == 0 and api.renames == [] and "old-inspector -> factory-inspector" in out and sorted(p.name for p in (Path(d) / "slack").iterdir()) == before, "check changes nothing, no backup"
-    rc, out = run([], api); assert rc == 0 and len(api.renames) == len(B.RENAME_TOPICS) and (Path(d) / "slack" / "rename_backup.json").exists() and "Undo:" in out
+    (Path(d) / "slack").mkdir(); before = sorted(p.name for p in (Path(d) / "slack").iterdir())
+    rc, out = run(["--check"], api); assert rc == 0 and api.renames == [] and "old-inspector -> factory-inspector" in out and sorted(p.name for p in (Path(d) / "slack").iterdir()) == before, "check changes nothing, no backup (no old_prefix file: detected from the channels)"
+    rc, out = run([], api); assert rc == 0 and len(api.renames) == len(B.RENAME_TOPICS) and (Path(d) / "slack" / "rename_backup.json").exists() and "Undo:" in out and (Path(d) / "slack" / "old_prefix").read_text().strip() == "old-", "renamed with NO hand-made file; the detected prefix is saved for undo"
     assert all(n.startswith("factory-") for n in api.chans.values()) and run([], api)[0] == 0 and len(api.renames) == len(B.RENAME_TOPICS), "second run: nothing to do"
     assert run(["--undo"], api)[0] == 0 and all(n.startswith("old-") for n in api.chans.values()), "undo renames back"
+    api2 = API(); api2.chans["CX"] = "zzz-inspector"; shutil.rmtree(d + "/slack"); (Path(d) / "slack").mkdir()
+    for t in B.ALLOWED_TOPICS: api2.chans["CY" + t] = "zzz-" + t
+    rc, out = run([], api2); assert rc == 1 and api2.renames == [] and "No old prefix" in out, "ambiguous prefixes: nothing changed"
     api.chans["CZ"] = "factory-alarms"; n0 = len(api.renames); rc, out = run([], api); assert rc == 1 and len(api.renames) == n0 and "Nothing changed" in out
 try:
     with contextlib.redirect_stderr(io.StringIO()): rn.main(["--bogus"], conf=conf, api=API())

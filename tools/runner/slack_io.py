@@ -181,17 +181,19 @@ def _names():
     try: import scrub; return scrub.names()
     except Exception: return []
 
-def _old_prefix(conf):
-    """#1900 the old channel prefix from the private folder (file old_prefix), "" when there is none; never in the repo."""
+def _old_prefix(conf, chans=None):
+    """#1900 the old channel prefix: the private folder file old_prefix when it exists, else found from the channel list (chans: a list or a callable -> list; B.detect_old_prefix). "" when none; never in the repo."""
     try: v = (Path(conf.dir) / "old_prefix").read_text(encoding="utf-8").strip()
-    except (OSError, AttributeError, TypeError): return ""
-    return v if v.endswith("-") and v != B.PREFIX else ""
+    except (OSError, AttributeError, TypeError): v = ""
+    if v.endswith("-") and v != B.PREFIX: return v
+    try: return B.detect_old_prefix(chans() if callable(chans) else chans)
+    except Exception: return ""
 
 def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None, home=None, clock=time.time, auth=None):
     """The wired bridge (#1867): Tiers judge every inbound event, DotTasks run the factory-tasks threads, Roy's requests are answered in their thread.
     The Slack clients, hc send, names and the private folder are parameters so a test runs this exact wiring on fakes."""
     names = _names() if names is None else names
-    st = _load_state() if st is None else st; msgs = msgs or SlackMsgApi(conf.bot); topics = topics or B.Topics(SlackTopicsApi(conf.bot), ids=st.setdefault("channel_ids", {}), legacy=_old_prefix(conf))      # #1900 ids first
+    st = _load_state() if st is None else st; msgs = msgs or SlackMsgApi(conf.bot); topics = topics or B.Topics(SlackTopicsApi(conf.bot), ids=st.setdefault("channel_ids", {}), legacy=_old_prefix(conf, lambda: SlackTopicsApi(conf.bot).list()))      # #1900 ids first
     post = (lambda ch, t: msgs.post(ch, t)) if names else None      # no names list: no outbound post (fail closed)
     br = B.Bridge(conf.owner_id, send=send, flag=_flag, names=names, api_topics=topics, roy_id=conf.roy_id, state=st, save=_saver(st), post=post, clock=clock, bot_id=conf.bot_id)
     try: me = auth() if auth else api("auth.test", conf.bot); br.own_ids = {i for i in (me.get("user_id"), me.get("bot_id")) if i}      # #1896: Slack says which ids are our own app
