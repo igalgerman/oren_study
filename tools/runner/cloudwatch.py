@@ -80,7 +80,7 @@ def sync(gh, tell, now=None, st=None, on=None):
 def _sh(cmd, input=None):
     cmd, input = scrub.scrub_cmd(cmd, input)
     try:
-        p = subprocess.run(cmd, input=input, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=40)
+        p = subprocess.run(cmd, input=input, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=40, creationflags=R.no_window())
     except (OSError, subprocess.TimeoutExpired) as e:
         return 124, str(e)
     return p.returncode, (p.stdout or "") + (p.stderr or "")

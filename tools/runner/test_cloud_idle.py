@@ -49,3 +49,22 @@ def fake(path):
 C._gh = fake
 ready, cc = C.gather("o/r"); assert ready == 1 and P.last_progress(cc) == T0 + 5 * M
 print("ok")
+
+# #1701: the PC beat publisher (pc_beat.py), writer mocked
+import pc_beat as B
+calls = []
+def okw(r, n, v): calls.append((r, n, v)); return True, ""
+st = B.tick(T0, {}, okw, "o/r"); assert calls == [("o/r", "PC_BEAT_TS", str(T0))] and not st["failing"]
+st = B.tick(T0 + 299, st, okw, "o/r"); assert len(calls) == 1                      # not more often than every 5 min
+st = B.tick(T0 + 300, st, okw, "o/r"); assert len(calls) == 2
+logs = []
+def badw(r, n, v): calls.append(1); raise OSError("403")                            # a failed write raises nothing
+st = B.tick(T0 + 600, st, badw, "o/r", log=logs.append); assert st["failing"] and len(logs) == 1
+st = B.tick(T0 + 900, st, badw, "o/r", log=logs.append); assert len(logs) == 1            # logged once per streak
+st = B.tick(T0 + 1200, st, lambda r, n, v: (False, "rate limit"), "o/r", log=logs.append); assert len(logs) == 1
+st = B.tick(T0 + 1500, st, okw, "o/r", log=logs.append); assert not st["failing"] and calls[-1][2] == str(T0 + 1500) and len(logs) == 2   # next beat tries again
+assert B.repo({}) and "/" in B.repo({})                                               # repo from projects.toml, not hard-coded
+# the beat the PC wrote makes cloud_idle see the PC alive; unset stays silent (both cases)
+m, _ = C.tick(T0 + 31 * M, cache(T0), 3, (T0 + 31 * M) - (T0 + 30 * M), {"since": T0}, [].append); assert m is None
+m, _ = C.tick(T0 + 31 * M, cache(T0), 3, None, {"since": T0}, [].append); assert m is None
+print("test_cloud_idle ok")

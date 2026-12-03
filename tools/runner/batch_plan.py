@@ -56,7 +56,7 @@ def plan(issues, open_pr=()):
 
 def gh(path, *jq):
     r = subprocess.run(["gh", "api", "-X", "GET", path, "-f", "state=open", "-f", "per_page=100", "--paginate", "--jq", *jq],
-                       capture_output=True, text=True, encoding="utf-8")
+                       capture_output=True, text=True, encoding="utf-8", creationflags=__import__("runner").no_window())
     return r.returncode, r.stdout, r.stderr.strip()
 
 def main():

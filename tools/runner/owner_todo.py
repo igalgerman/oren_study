@@ -105,6 +105,10 @@ def run_check(check, repo, ctx):
             n, _, want = arg.partition("=")
             rc, d = ctx.gh(f"repos/{repo}/actions/variables/{n}")
             return None if rc or not isinstance(d, dict) else str(d.get("value", "")).strip() == want
+        if name == "beat-fresh":    # #1701: the variable PC_BEAT_TS is younger than 15 min (the token can write it); unreadable = stays open
+            rc, d = ctx.gh(f"repos/{repo}/actions/variables/{arg or 'PC_BEAT_TS'}")
+            v = str((d or {}).get("value", "")).strip() if isinstance(d, dict) else ""
+            return None if rc and d is None else (v.isdigit() and ctx.now - int(v) < 900)
         if name == "main-has":      # #1607: the file on main contains this text; unreadable = stays open, no file / no text = missing
             path, _, want = arg.partition("=")
             rc, d = ctx.gh(f"repos/{repo}/contents/{path}?ref=main")

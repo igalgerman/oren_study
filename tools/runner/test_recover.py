@@ -125,10 +125,10 @@ with tempfile.TemporaryDirectory() as d:
     assert log["start"][0] == ("orchestrator", "") and (Path(d) / "frozen").exists() and log["comment"] == [] and log["relabel"] == []
     assert "not reachable" in log["tell"][0] and "'oren' not found" in log["tell"][0]
 
-# --install: at-logon task for this user, 1 min delay, runs recover.cmd
-c = rc.install_cmd(r"C:\work\a\tools\recover.cmd", r"PC\owner")
+# --install: at-logon task for this user, 1 min delay, runs pythonw recover.py
+c = rc.install_cmd(r"C:\py\pythonw.exe", r"C:\work\a\tools\runner\recover.py", r"PC\owner")
 assert c[:2] == ["schtasks", "/Create"] and c[c.index("/SC") + 1] == "ONLOGON" and c[c.index("/TN") + 1] == "Oren recover"
-assert c[c.index("/RU") + 1] == r"PC\owner" and c[c.index("/TR") + 1] == r'"C:\work\a\tools\recover.cmd"' and "/DELAY" in c
+assert c[c.index("/RU") + 1] == r"PC\owner" and c[c.index("/TR") + 1] == r'"C:\py\pythonw.exe" "C:\work\a\tools\runner\recover.py"' and "/DELAY" in c
 
 # #25: the space names the owner asked for (26 Nov): ONE space 'oren' (orchestrator, inbox, inspector, executor), workers in 'oren-workers'
 import tomllib

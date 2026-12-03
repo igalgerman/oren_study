@@ -185,8 +185,8 @@ def start():
     """Watchdog: start the bridge process detached (list args, no shell); log to .runs/slack_bridge.log. -> 0 / 1."""
     try:
         RUNS.mkdir(parents=True, exist_ok=True)
-        kw = {"creationflags": 0x08000000 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
-        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "run"], stdout=LOG.open("a"), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=str(HERE), **kw)
+        kw = {} if os.name == "nt" else {"start_new_session": True}
+        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "run"], stdout=LOG.open("a"), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=str(HERE), creationflags=(0x08000000 | 0x00000200) if os.name == "nt" else 0, **kw)
         return 0
     except OSError: return 1
 
