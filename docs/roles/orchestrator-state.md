@@ -14,3 +14,10 @@
 - Never run recover.py without refresh/--open/--install. Never touch the safety stop.
 - Never label batch members blocked. Observer 'merge now' lines: never merge without TEST: PASS / owner OK.
 - Owner (30 Nov): usage savings first; owner-applied changes come as a ready script.
+
+## UPDATE 3 Dec 16:27 (newer than the lines above where they differ)
+- PR 1810 MERGED 16:22 (head d1a323e7, PASS-NOTES, owner OK). Due 16:55 on 1614: deploy 7 of 7 parts + live tour; family switch stays OFF until the owner runs his ready script; PR 3 of 1614 (t584 waits) only on my word after that.
+- PR 1831 Slack bridge MERGED (PR 1835, 16:19); inspector checks live connect. 1831 closed.
+- Filed since: 1836 (arcade-desktop flake), 1837 (P1: PC runner stale, main checkout 15 behind because config.toml owner overrides; move to config.local.toml via owner script), 1826, 1827, 1824, 1825, 1816, 1820. 1828 paused (later).
+- PR 1821 auto-merge armed (owner OK). PR 1822 (846): cloud fix started 14:57, Due 16:30 on 846: re-review then merge.py 1822.
+- Still owed: ONE line to the owner that 1818 fix is live (translate=no in live HTML; read the deploy tour LIVE line first).
