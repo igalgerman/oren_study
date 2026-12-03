@@ -49,6 +49,7 @@ const ALLOW = {
   'gender|הוּא הֶרְאָה': 'masculine past of ל"ה root ראה (he showed), not the feminine pattern אָכְלָה',
   'gender|הוּא נִרְאָה': 'masculine (he looks), ל"ה root ראה',
   'gender|גַּלִּי': 'the brave block-trio character\'s name (a proper name, #1580), not a feminine imperative',
+  'gender|צִבְעֵי': 'construct plural "צִבְעֵי מַיִם" (watercolours, #1743 colour-mix lesson), not the feminine imperative צִבְעִי',
 };
 /* real findings, fixed in the findings issue (#515 lists the first run: none): rule|word */
 const KNOWN = [

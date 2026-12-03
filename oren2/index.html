@@ -4226,6 +4226,71 @@ circle.e2hit.e2show,rect.e2hit.e2show{fill:rgba(255,209,102,.6)!important;stroke
 .e2art{flex-wrap:wrap}.e2art .e2leg{flex-basis:100%}
 .e2art.sm .e2svg.e2wide{width:min(400px,86vw);max-height:none}
 @media (max-width:760px){.e2world .e2lbl,.e2world .e2sea{font-size:19px}}
+/* ===== #1743 science tracks: predict → see → why ===== */
+.e2pred .e2think{font-size:20px;font-weight:800;color:#5c6b73;margin:4px 0}
+.chb.e2pick{outline:5px solid var(--blue);outline-offset:3px}
+.e2simc{width:min(640px,100%);display:flex;flex-direction:column;align-items:center;gap:10px}
+.e2sim{width:100%;min-height:200px;display:flex;justify-content:center;align-items:center}
+.e2sim .e2svg{width:min(340px,86vw);height:auto;max-height:36vh}
+.e2verdict{font-size:22px;font-weight:800}
+.e2simc .trng{width:min(340px,86vw)}
+.e2simbtn{margin-top:2px}
+.e2sim b{font-size:18px;display:block;text-align:center;margin-top:4px}
+/* gravity */
+.e2gr{display:flex;gap:26px;justify-content:center}.e2tube{text-align:center}
+.e2in{position:relative;width:112px;height:170px;border:4px solid #7aa7c7;border-radius:10px 10px 0 0;background:rgba(255,255,255,.55)}.e2in.vac{background:rgba(200,215,255,.7)}
+.e2in span{position:absolute;top:2px;font-size:32px;transition-property:top;transition-timing-function:cubic-bezier(.5,0,.9,.5)}
+.e2in .e2o1{right:10px}.e2in .e2o2{left:10px}
+.go .e2in .e2o1,.go .e2in .e2o2{top:calc(100% - 42px)}
+.e2in.air .e2o1{transition-duration:.8s}.e2in.air .e2o2{transition-duration:2.6s;transition-timing-function:linear}
+.e2in.vac .e2o1,.e2in.vac .e2o2{transition-duration:1s}
+/* magnets */
+.e2mg{display:flex;flex-direction:column;align-items:center;gap:8px;position:relative}
+.e2mag{font-size:54px;transition:transform .8s;margin-bottom:56px}.e2mrow{display:flex;gap:18px;font-size:44px}
+.e2mi{display:inline-block;transition:transform 1s}.pull .e2mag{transform:translateY(20px)}.pull .e2mi.fe{transform:translateY(-44px)}
+.e2bars{display:flex;direction:ltr;align-items:center;gap:0;margin-top:8px}.e2bar{display:inline-flex;width:84px;height:26px;border-radius:5px;overflow:hidden;transition:transform .8s,margin .8s}
+.e2bar i{flex:1}.e2bar .r{background:#e63946}.e2bar .u{background:#3a8fc4}.e2bar.bb{transform:none}.flip .e2bar.bb{transform:rotate(180deg);margin-left:44px}
+/* float */
+.e2tank{position:relative;width:min(320px,86vw);height:190px;border-radius:10px;background:#f4fbff;overflow:hidden;border:3px solid #7aa7c7}
+.e2water{position:absolute;left:0;right:0;bottom:0;height:62%;background:rgba(58,143,196,.55)}
+.e2fi{position:absolute;top:4px;font-size:40px;transition:top 1.6s ease-in}.go .e2fi.flt{top:34%}.go .e2fi.sink{top:calc(100% - 52px)}
+/* shadow / lever / lungs / bones / rainbow svg scenes */
+.e2lg{transform-origin:100px 100px;transition:transform 1.6s}.in .e2lg{transform:scale(1.4)}
+.e2bn{transition:opacity .6s}.e2up,.e2lo{transform-origin:50px 150px;transition:transform 1.2s}.e2lo{transform-origin:50px 80px}
+.off .e2bn{opacity:0}.off .e2up{transform:rotate(-8deg)}.off .e2lo{transform:rotate(-85deg)}
+.e2bd{opacity:0;transition:opacity .6s}.go .e2bd{opacity:1}
+/* ramp */
+.e2rpw{display:flex;gap:22px;justify-content:center}.e2rp{width:130px;text-align:center}.e2rs{position:relative;height:110px}
+.e2rs .e2svg{position:absolute;right:0;bottom:0;width:120px;height:100px}.e2bx{position:absolute;bottom:0;right:0;font-size:32px;transition:transform 1s ease-in-out}
+.e2rp.lift .e2bx{right:40px}.go .e2rp.lift .e2bx{transform:translateY(-80px)}.e2rp.slope .e2bx{transition-duration:2.6s;transition-timing-function:linear}.go .e2rp.slope .e2bx{transform:translate(-78px,-68px)}
+.e2eff{height:14px;border-radius:7px;background:#e8eef2;overflow:hidden;margin-top:6px}.e2eff i{display:block;height:100%;width:0;background:#e4572e;transition:width 2.4s}.go .e2rp.lift .e2eff i{width:100%}.go .e2rp.slope .e2eff i{width:42%;background:#4fae4f}
+/* heart */
+.e2hw{display:flex;align-items:center;gap:20px;font-size:60px}.e2hrt{display:inline-block;animation:e2beat 1.2s infinite}.e2fast .e2hrt{animation-duration:.4s}
+@keyframes e2beat{0%,100%{transform:scale(1)}40%{transform:scale(1.35)}}
+/* plants */
+.e2pts{display:flex;gap:30px;justify-content:center;align-items:flex-end}.e2pt{text-align:center;width:110px}.e2pl{height:120px;display:flex;align-items:flex-end;justify-content:center}
+.e2pl span{font-size:30px;transition:font-size 2.4s}.go .lit .e2pl span{font-size:84px}.go .dark .e2pl span{font-size:38px;filter:grayscale(.7) brightness(1.5)}
+.e2pot{height:26px;background:#94613a;border-radius:0 0 12px 12px}
+/* life cycle, food chain, states */
+.e2lc,.e2fc{display:flex;gap:14px;justify-content:center;align-items:center;flex-wrap:wrap}.e2ls{text-align:center;width:72px;opacity:.18;transform:scale(.8);transition:all .5s}.e2ls.on{opacity:1;transform:none}
+.e2ls span{font-size:44px;display:block}.e2ls .e2svg{width:40px;height:56px}
+.e2lcs{display:flex;flex-direction:column;gap:14px}.e2lcs .e2lc{flex-wrap:nowrap;gap:10px}
+.e2fe,.e2fa{opacity:.15;transition:opacity .5s;font-size:46px}.e2fa{font-size:30px}.e2fe.on,.e2fa.on{opacity:1}
+.e2st{text-align:center}.e2sb{font-size:90px;display:block}.e2sf{font-size:40px;display:block}
+/* dissolve */
+.e2cp{position:relative;display:flex;justify-content:center}.e2cup{position:relative;width:150px;height:150px;border:4px solid #7aa7c7;border-top:none;border-radius:0 0 22px 22px;overflow:hidden}
+.e2cw{position:absolute;left:0;right:0;bottom:0;height:78%;background:rgba(58,143,196,.45)}.e2sg{position:absolute;bottom:4px;width:26px;height:26px;background:#fff;border:2px solid #c9ccd1;border-radius:4px;transition:transform 2s,opacity 2s}
+.go .e2sg{transform:scale(.1);opacity:0}.e2sp{position:absolute;top:-14px;right:14px;font-size:50px}.go .e2sp{animation:e2swirl .5s 4 linear}
+@keyframes e2swirl{0%{transform:translateX(0)}50%{transform:translateX(-40px)}100%{transform:translateX(0)}}
+/* colours */
+.e2mx{position:relative;width:240px;height:130px}.e2dr{position:absolute;top:30px;width:70px;height:70px;border-radius:50%;transition:transform 1.4s,opacity 1.4s}
+.e2dr.y{background:#ffd166;right:10px}.e2dr.bl{background:#3a8fc4;left:10px}.e2dr.gr{background:#4fae4f;left:85px;opacity:0;transform:scale(.4);transition:transform 1.4s 1s,opacity 1s 1s}
+.go .e2dr.y{transform:translateX(-62px);opacity:0}.go .e2dr.bl{transform:translateX(62px);opacity:0}.go .e2dr.gr{opacity:1;transform:scale(1.3)}
+/* fizz */
+.e2gl{position:relative;width:130px;height:150px;border:4px solid #7aa7c7;border-top:none;border-radius:0 0 18px 18px;overflow:hidden}.e2pw{position:absolute;left:0;right:0;bottom:0;height:22%;background:#f4f4f4}
+.go .e2pw{background:rgba(240,240,255,.9);height:55%;transition:height 1.2s}.e2fo i{position:absolute;bottom:20%;width:16px;height:16px;border-radius:50%;background:#fff;border:2px solid #b7c9d6;opacity:0}.go .e2fo i{animation:e2bub 1.4s infinite}
+@keyframes e2bub{0%{transform:translateY(0);opacity:.9}100%{transform:translateY(-90px);opacity:0}}
+@media (max-width:760px){.e2lcs .e2ls{width:64px}.e2ls span{font-size:38px}.e2sim b,.e2verdict{font-size:18px}.e2pred .e2think{font-size:18px}.e2in{width:100px}.e2gr{gap:16px}.e2rpw{gap:10px}.e2rp{width:120px}}
 
 /* ===== ENGLISH 2 (english2.js) ===== */
 .e2 .tqc{min-width:min(420px,100%)}
@@ -10541,11 +10606,24 @@ function tactGood(p){const k=toFEN(p);if(TC.has(k))return TC.get(k);const sc=leg
   const th=best>base?Math.min(best,base+3):best;let good=sc.filter(x=>x.v>=th);
   const now=good.filter(x=>qs(make(p,x.m))>=th);if(now.length)good=now;   /* a capture that wins at once beats waiting moves that win later */
   const r={base,best,gain:best-base,good:good.map(x=>x.m),scores:sc};TC.set(k,r);return r;}
+/* ---- #1749 endgames: "can white force the goal within n of its moves?" (goal 'mate', or 'queen' = a promotion whose queen is not lost at once) and the defending bot ---- */
+const goalMet=(p,m,a,goal)=>goal==='mate'?status(a)==='mate':(m.pr==='Q'&&!(attacked(a.b,m.t,'b')&&!attacked(a.b,m.t,'w')));
+const WC=new Map();
+function winMoves(p,n,goal){const key=toFEN(p)+goal+n;if(WC.has(key))return WC.get(key);if(WC.size>150000)WC.clear();const out=[];for(const m of legal(p)){if(m.pr&&m.pr!=='Q')continue;const a=make(p,m);if(goalMet(p,m,a,goal)){out.push(m);continue;}
+  if(n>1){const bl=legal(a);if(bl.length&&bl.every(r=>winMoves(make(a,r),n-1,goal).length))out.push(m);}}WC.set(key,out);return out;}
+const wins=(p,n,goal)=>winMoves(p,n,goal).length>0;
+/* the fewest white moves that force the goal (up to max), or 0 when it cannot be forced that fast */
+const winIn=(p,max,goal)=>{for(let k=1;k<=max;k++)if(wins(p,k,goal))return k;return 0;};
+/* the defender (black): the reply that keeps the win furthest away (looks max moves ahead); among equal replies it takes a free piece, then stays near the centre of the board; never stalemates itself by choice (it has no choice then) */
+function defend(p,goal='mate',max=3,rnd=Math.random){const ms=legal(p).filter(m=>!m.pr||m.pr==='q');if(!ms.length)return null;
+  const centre=s=>{const f=s&7,r=s>>3;return -(Math.abs(f-3.5)+Math.abs(r-3.5));};
+  let best=null,bs=-1e9;for(const m of ms){const a=make(p,m);const k=winIn(a,max,goal);const v=(k?k:max+1)*1000+(m.cap?VAL[m.cap.toLowerCase()]*10:0)+centre(m.t)*2+rnd();if(v>bs){bs=v;best=m;}}
+  return best&&best.pr?Object.assign({},best,{pr:'q'}):best;}
 const START='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -';
 /* hand-made mate-in-one puzzles (white to move), easy -> harder; verified by the tests */
 const PUZ=['6k1/5ppp/8/8/8/8/8/R5K1 w - -','6k1/5ppp/8/8/8/8/5PPP/3Q2K1 w - -','3k4/8/3K4/8/8/8/8/7R w - -','k7/7R/8/8/8/8/8/6RK w - -',
   '4k3/8/4K3/8/8/8/8/7Q w - -','k7/8/1K6/8/8/8/7Q/8 w - -','6rk/6pp/8/6N1/8/8/8/6K1 w - -','7k/8/6K1/8/8/8/8/1Q6 w - -'];
-const ENG={fromFEN,toFEN,attacked,inCheck,pseudo,legal,make,status,perft,mates,sqName,sqOf,START,PUZ,solvePath,minMoves,moveScore,suggest,botPick,goodKind,mat,tactGood};
+const ENG={fromFEN,toFEN,attacked,inCheck,pseudo,legal,make,status,perft,mates,sqName,sqOf,START,PUZ,solvePath,minMoves,moveScore,suggest,botPick,goodKind,mat,tactGood,wins,winMoves,winIn,defend};
 if(typeof module!=='undefined'&&module.exports){module.exports=ENG;}
 if(typeof window==='undefined')return;
 window.CHESS={ENG};
@@ -10969,6 +11047,77 @@ function valueTask(v){return (wrap,done)=>{const opts=shuffle(v[1].slice()),ans=
 function runTact(ch,back){tdemo(ch,back,()=>lesson(ch.id,ch.name,(ch.values?ch.values.map(valueTask):[]).concat(ch.puz.map(z=>tactTask(ch,z))),back,{done:ch.done,again:()=>runTact(ch,back)}));}
 const TACT_ACTS=TACT.map((t,i)=>({id:t.id,name:t.name,icon:()=>piece(t.icon),run:b=>runTact(t,b),avail:()=>ok2(i?TACT[i-1].id:'chess-open')}));
 
+/* ---------- #1749 part 3: checkmate patterns and simple endgames with the friend coach (6 chapters). The kid plays white against the defending bot (defend()); only moves that keep a forced win are accepted ---------- */
+const EP=a=>a.map(([f,m,tip])=>({fen:f+' w - -',sol:m,tip:tip||''}));
+const OPP='שְׁנֵי הַמְּלָכִים עוֹמְדִים פָּנִים אֶל פָּנִים. הַמֶּלֶךְ שֶׁלִּי צָרִיךְ לָלֶכֶת לִפְנֵי הָרַגְלִי, וְרַק אַחַר כָּךְ הָרַגְלִי רָץ.';
+const STALE_MSG='הוֹפּ! לַמֶּלֶךְ הַשָּׁחֹר אֵין שׁוּם מַהֲלָךְ, וְזֶה פָּט: תֵּיקוּ. זֶה בְּסֵדֶר, כָּל אֶחָד לוֹמֵד כָּךְ! נַחְזֹר אָחוֹרָה וְנִמְצָא מַהֲלָךְ אַחֵר.';
+const ENDG=[
+ {id:'chess-backrank',name:'מָט בַּשּׁוּרָה הָאַחֲרוֹנָה',icon:'R',done:'אַלּוּף הַמָּט בַּשּׁוּרָה הָאַחֲרוֹנָה!',
+  story:'הַמֶּלֶךְ הַשָּׁחֹר תָּקוּעַ בַּשּׁוּרָה הָאַחֲרוֹנָה, כִּי הָרַגְלִיִּים שֶׁלּוֹ סוֹגְרִים לוֹ אֶת הַדֶּרֶךְ. צְרִיחַ אוֹ מַלְכָּה שֶׁנִּכְנָסִים לַשּׁוּרָה הַזֹּאת נוֹתְנִים מָט!',
+  ask:'תֵּן מָט! הַמֶּלֶךְ הַשָּׁחֹר תָּקוּעַ בַּשּׁוּרָה הָאַחֲרוֹנָה.',right:'מָט! כָּל הַכָּבוֹד!',
+  clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. לְאָן ${G2(f,'הִיא יְכוֹלָה','הוּא יָכוֹל')} לָלֶכֶת כְּדֵי לְתֵת שַׁח בַּשּׁוּרָה הָאַחֲרוֹנָה, שָׁם הַמֶּלֶךְ לֹא יָכוֹל לִבְרֹחַ?`,
+  ans:(d,f)=>`${d} ${G2(f,'הוֹלֶכֶת','הוֹלֵךְ')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה ${G2(f,'וְנוֹתֶנֶת','וְנוֹתֵן')} מָט.`,
+  demo:{fen:'6k1/5ppp/8/8/8/8/8/R5K1',sol:'a1a8',lit:['f7','g7','h7','a1','a8']},
+  puz:[['6k1/5ppp/8/8/8/8/8/3R2K1','d1d8'],['7k/6pp/8/8/8/8/8/1R4K1','b1b8'],['6k1/5ppp/8/8/8/8/5PPP/3Q2K1','d1d8'],['3r2k1/5ppp/8/8/8/8/5PPP/3RR1K1','d1d8'],['6k1/4pppp/8/8/8/8/8/R3R1K1','a1a8']]},
+ {id:'chess-qmate',name:'מַלְכָּה וּמֶלֶךְ',icon:'Q',done:'אַלּוּף הַמַּלְכָּה וְהַמֶּלֶךְ!',
+  story:'הַמַּלְכָּה סוֹגֶרֶת אֶת הַמֶּלֶךְ הַשָּׁחֹר בַּפִּנָּה, וְהַמֶּלֶךְ שֶׁלִּי בָּא לַעֲזֹר. לְבַד הַמַּלְכָּה לֹא יְכוֹלָה לָתֵת מָט, אֲבָל יַחַד אֲנַחְנוּ חֲזָקִים!',
+  ask:'תֵּן מָט! הַמֶּלֶךְ שֶׁלְּךָ עוֹזֵר לַמַּלְכָּה.',right:'מָט! הַמַּלְכָּה וְהַמֶּלֶךְ עָבְדוּ יַחַד!',
+  clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. הַמֶּלֶךְ הַשָּׁחֹר בַּקָּצֶה: אֵיךְ ${G2(f,'הִיא יְכוֹלָה','הוּא יָכוֹל')} לַעֲזֹר לַמַּלְכָּה לִסְגֹּר לוֹ אֶת כָּל הַדְּרָכִים?`,
+  ans:(d,f)=>`${d} ${G2(f,'הוֹלֶכֶת','הוֹלֵךְ')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה, וְכָךְ מַמְשִׁיכִים לְמָט.`,
+  demo:{fen:'4k3/8/4K3/8/8/8/8/7Q',sol:'h1h8',lit:['e6','e8','h1','h8']},
+  puz:[['4k3/8/4K3/8/8/8/8/7Q','h1h8'],['k7/8/1K6/8/8/8/7Q/8','h2h8'],['8/8/2K5/8/k7/3Q4/8/8','c6c5'],['7k/8/8/8/6K1/8/8/6Q1','g4f5'],['4k3/8/8/4K3/8/8/8/7Q','e5e6']]},
+ {id:'chess-ladder',name:'הַסֻּלָּם',icon:'R',done:'אַלּוּף הַסֻּלָּם!',
+  story:'שְׁנֵי צְרִיחִים עוֹלִים כְּמוֹ בְּסֻלָּם. הָרִאשׁוֹן סוֹגֵר שׁוּרָה, הַשֵּׁנִי נוֹתֵן שַׁח, וְהַמֶּלֶךְ נִדְחָף לַקָּצֶה. כָּךְ מַגִּיעִים לְמָט!',
+  ask:'עֲלֵה בַּסֻּלָּם עִם שְׁנֵי הַצְּרִיחִים עַד הַמָּט!',right:'מָט! הַסֻּלָּם עָבַד מְצֻיָּן!',
+  clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. ${G2(f,'הִיא יְכוֹלָה','הוּא יָכוֹל')} לִסְגֹּר שׁוּרָה שְׁלֵמָה, כְּדֵי שֶׁהַמֶּלֶךְ הַשָּׁחֹר לֹא יוּכַל לַעֲבֹר.`,
+  ans:(d,f)=>`${d} ${G2(f,'הוֹלֶכֶת','הוֹלֵךְ')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה, וְהַצְּרִיחַ הַשֵּׁנִי נוֹתֵן מָט.`,
+  demo:{fen:'4k3/8/8/8/8/8/R7/1R4K1',sol:'a2a7',lit:['a2','a7','b1','e8']},
+  puz:[['k7/7R/8/8/8/8/8/6RK','g1g8'],['4k3/8/8/8/8/8/R7/1R4K1','a2a7'],['5k2/8/8/8/8/8/R7/1R4K1','a2a7'],['k7/8/3R4/8/4R3/8/8/3K4','d6d7'],['k7/8/8/5K2/5R2/5R2/8/8','f3b3'],['3k4/8/8/8/8/8/1R6/R5K1','a1a7']]},
+ {id:'chess-rmate',name:'הַקֻּפְסָה הַמִּתְכַּוֶּצֶת',icon:'K',done:'אַלּוּף הַקֻּפְסָה!',
+  story:'הַצְּרִיחַ בּוֹנֶה קֻפְסָה סְבִיב הַמֶּלֶךְ הַשָּׁחֹר, וְהַמֶּלֶךְ שֶׁלִּי עוֹזֵר. כָּל פַּעַם הַקֻּפְסָה נַעֲשֵׂית קְטַנָּה יוֹתֵר, עַד הַמָּט.',
+  ask:'הַקְטֵן אֶת הַקֻּפְסָה עַד הַמָּט!',right:'מָט! הַקֻּפְסָה הִתְכַּוְּצָה בְּדִיּוּק!',
+  clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. ${G2(f,'הִיא יְכוֹלָה','הוּא יָכוֹל')} לְהַקְטִין אֶת הַקֻּפְסָה שֶׁל הַמֶּלֶךְ הַשָּׁחֹר, בְּלִי לָתֵת לוֹ לִבְרֹחַ.`,
+  ans:(d,f)=>`${d} ${G2(f,'הוֹלֶכֶת','הוֹלֵךְ')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה, וְהַקֻּפְסָה נַעֲשֵׂית קְטַנָּה יוֹתֵר.`,
+  demo:{fen:'k7/8/1K6/8/8/8/8/7R',sol:'h1h8',lit:['b6','a8','h1','h8']},
+  puz:[['k7/8/1K6/8/8/8/8/7R','h1h8'],['7k/8/5K2/8/8/8/8/R7','f6g6'],['7k/8/8/6K1/8/8/8/R7','g5g6'],['4k3/8/4K3/8/8/8/8/3R4','e6f6'],['4k3/8/8/4K3/8/8/8/R7','e5e6'],['8/8/2R5/8/8/8/k7/3K4','d1c2']]},
+ {id:'chess-pawn',name:'מִי יַגִּיעַ רִאשׁוֹן לַסּוֹף?',icon:'P',goal:'queen',done:'אַלּוּף הָרַגְלִי הָרָץ!',
+  story:'הָרַגְלִי רוֹצֶה לָרוּץ עַד סוֹף הַלּוּחַ וְלִהְיוֹת מַלְכָּה! אִם הַמֶּלֶךְ הַשָּׁחֹר רָחוֹק מִדַּי, הוּא לֹא יַשִּׂיג אוֹתוֹ. אִם הוּא קָרוֹב, הַמֶּלֶךְ שֶׁלִּי הוֹלֵךְ לִפְנֵי הָרַגְלִי וְשׁוֹמֵר עָלָיו.',
+  ask:'הַבֵּא אֶת הָרַגְלִי לְסוֹף הַלּוּחַ, וְתַהֲפֹךְ אוֹתוֹ לְמַלְכָּה!',right:'יָפֶה! הָרַגְלִי נַעֲשָׂה מַלְכָּה!',
+  clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. מִי יַגִּיעַ רִאשׁוֹן לַסּוֹף, הָרַגְלִי אוֹ הַמֶּלֶךְ הַשָּׁחֹר?`,
+  ans:(d,f)=>`${d} ${G2(f,'הוֹלֶכֶת','הוֹלֵךְ')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה, וְכָךְ הָרַגְלִי מַגִּיעַ לַסּוֹף.`,
+  demo:{fen:'8/8/8/P7/7k/8/8/K7',sol:'a5a6',lit:['a5','a8','h4','h1']},
+  puz:EP([['8/1P6/8/8/8/6k1/8/6K1','b7b8'],['7k/8/8/P7/8/8/8/K7','a5a6'],['4k3/8/8/P6p/8/8/8/4K3','a5a6'],['8/8/8/4P3/8/8/6k1/K7','e5e6'],['8/8/8/3K4/3P1k2/8/8/8','d5e6',OPP],['3k4/8/3K4/3P4/8/8/8/8','d6e6',OPP]])},
+ {id:'chess-stale',name:'פָּט: תֵּיקוּ בְּטָעוּת',icon:'N',done:'אַלּוּף הַנִּצָּחוֹן בְּלִי פָּט!',
+  story:'לִפְעָמִים הַמֶּלֶךְ הַשָּׁחֹר לֹא בְּשַׁח, אֲבָל גַּם אֵין לוֹ שׁוּם מַהֲלָךְ. זֶה נִקְרָא ״פָּט״, וְהַמִּשְׂחָק נִגְמָר בְּתֵיקוּ. כְּדֵי לְנַצֵּחַ, אוֹ נוֹתְנִים מָט, אוֹ מַשְׁאִירִים לַמֶּלֶךְ מַהֲלָךְ.',
+  ask:'תֵּן מָט, וְאַל תַּשְׁאִיר אֶת הַמֶּלֶךְ הַשָּׁחֹר בְּלִי שׁוּם מַהֲלָךְ!',right:'מָט! נִצַּחְתָּ, וְלֹא הָיָה פָּט!',
+  clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. מָט צָרִיךְ שַׁח, וְלַמֶּלֶךְ הַשָּׁחֹר לֹא נִשְׁאָר מַהֲלָךְ. הִזָּהֵר מִפָּט!`,
+  ans:(d,f)=>`${d} ${G2(f,'הוֹלֶכֶת','הוֹלֵךְ')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה, וְזֶה מָט, לֹא פָּט.`,
+  demo:{fen:'7k/8/5K2/8/8/8/8/6Q1',sol:'g1g6',lit:['g1','g6','h8'],stale:1},
+  puz:[['7k/8/5K2/8/8/8/8/6Q1','g1g7'],['k7/8/2K5/8/8/8/8/1Q6','b1b7'],['8/8/8/8/8/2K5/3Q4/k7','d2b2'],['8/8/2K5/8/k7/3Q4/8/8','c6c5'],['8/8/k1K5/6Q1/8/8/8/8','g5b5']]}];
+ENDG.forEach(t=>{COACH[t.id]=t.story;t.puz=(t.puz[0]&&t.puz[0].fen?t.puz:EP(t.puz));t.demo.fen+=' w - -';});
+/* one practice position against the defending bot: the kid moves white; only a move that still forces the goal in the moves left is accepted (so the technique is needed); a stalemate is shown and explained gently, then the move is taken back */
+function endTask(ch,pz){return (wrap,done)=>{const p0=fromFEN(pz.fen),goal=ch.goal||'mate',K=winIn(p0,6,goal);let p=p0,moves=0,errs=0,lock=false,hs=null,lastM=null,nst=0;
+  const left=()=>Math.max(1,K-moves),good=()=>winMoves(p,left(),goal);
+  const hintM=()=>{const g=good();return (moves===0&&g.find(x=>sqPair(x)===pz.sol))||g[0];};
+  prompt(wrap,ch.ask);const msg=note(wrap);const el=boardEl(null);
+  const end=()=>{if(lock)return;lock=true;hs=null;const g=hintM();paint(el,p.b,{sel:g.f,good:new Set([g.t])});msg.textContent='הִנֵּה מַהֲלָךְ טוֹב.';done(2,null);};
+  const mv=mover(el,()=>p,{dots:true,locked:()=>lock,hint:()=>hs,last:()=>lastM,onMove:m=>{
+    if(!m){errs++;sfx.no();msg.textContent='הַכְּלִי לֹא זָז כָּכָה.';mv.draw();helpAfter(hb,errs,4,end);return;}
+    const a=make(p,m);
+    if(status(a)==='stale'){errs++;nst++;lock=true;sfx.no();hs=null;paint(el,a.b,{last:[m.f,m.t]});msg.textContent=STALE_MSG;coachSay(STALE_MSG);
+      setTimeout(()=>{if(!el.isConnected)return;lock=false;mv.draw();helpAfter(hb,errs,4,end);},D(2200));return;}
+    if(!good().some(g=>g.f===m.f&&g.t===m.t)){errs++;sfx.no();msg.textContent='כִּמְעַט! נַסֵּה מַהֲלָךְ אַחֵר.';mv.draw();helpAfter(hb,errs,4,end);return;}
+    hs=null;const was=p;p=a;moves++;lastM=[m.f,m.t];sfx.pop(m.cap?4:2);
+    if(goalMet(was,m,a,goal)){lock=true;paint(el,p.b,{last:lastM,chk:inCheck(p)?kingSq(p.b,p.t):null});msg.textContent=ch.right;sfx.ok(errs);done(Math.max(errs>2?2:errs,helped(hb)),el);return;}
+    lock=true;mv.draw();msg.textContent='הַמֶּלֶךְ הַשָּׁחֹר חוֹשֵׁב…';
+    setTimeout(()=>{if(!el.isConnected)return;const b=defend(p,goal,left());if(!b)return;p=make(p,b);lastM=[b.f,b.t];sfx.pop(b.cap?1:0);lock=false;mv.draw();msg.textContent=inCheck(p)?'שַׁח! הַמֶּלֶךְ שֶׁלְּךָ בְּסַכָּנָה, הַצֵּל אוֹתוֹ.':'תּוֹרְךָ.';},D(600));}});
+  mv.draw();wrap.appendChild(el);msg.textContent='תּוֹרְךָ.';
+  const hb=boardHelp(wrap,{clue:()=>{const g=hintM();hs=g.f;mv.draw();const [,def,fem]=NM[g.pc.toUpperCase()];return pz.tip||ch.clue(def,fem);},answer:()=>{const g=hintM();const [,def,fem]=NM[g.pc.toUpperCase()];end();return ch.ans(def,fem);},wrong:()=>{if(!lock){errs++;msg.textContent='כִּמְעַט! נַסֵּה מַהֲלָךְ אַחֵר.';helpAfter(hb,errs,4,end);}}});
+  return {el,pz,hb,K,goal,lit:[],get pos(){return p;},get hs(){return hs;},get moves(){return moves;},get stales(){return nst;},
+    solve:()=>{if(lock)return;const g=hintM();el.querySelector(`[data-s="${g.f}"]`).click();el.querySelector(`[data-s="${g.t}"]`).click();}};};}
+function runEnd(ch,back){tdemo(ch,back,()=>lesson(ch.id,ch.name,ch.puz.map(z=>endTask(ch,z)),back,{done:ch.done,again:()=>runEnd(ch,back)}));}
+const ENDG_ACTS=ENDG.map((t,i)=>({id:t.id,name:t.name,icon:()=>piece(t.icon),run:b=>runEnd(t,b),avail:()=>ok2(i?ENDG[i-1].id:TACT[TACT.length-1].id)}));
+
 /* ---------- registration + parent info ---------- */
 /* #1742 a step opens after 2+ stars on the one before it (a piece lesson also needs its pieces learned) */
 const ok2=id=>stars(id)>=2;
@@ -10983,6 +11132,7 @@ const ACTS=[
   {id:'chess-mate',name:'מָט בְּמַהֲלָךְ אֶחָד',icon:()=>piece('Q'),run:runMate,avail:()=>ok2('chess-check')},
   {id:'chess-open',name:'אֵיךְ מַתְחִילִים מִשְׂחָק',icon:()=>piece('P'),run:runOpen,avail:()=>ok2('chess-mate')},
   ...TACT_ACTS,
+  ...ENDG_ACTS,
   {id:'chess-play',name:'מְשַׂחֲקִים!',icon:()=>piece('N'),long:1,run:runGame,avail:()=>ok2('chess-open')}];
 const SKILLS={'שחמט':ACTS.map(a=>a.id)};
 let reg=false;
@@ -10993,8 +11143,8 @@ function skills(){const tl=T.S().tl;return Object.entries(SKILLS).map(([name,ids
 function progress(){const ids=ACTS.map(a=>a.id);let k=0;while(k<ids.length&&fin(ids[k]))k++;const a=ACTS[Math.min(k,ids.length-1)];
   return {step:Math.min(k+1,ids.length),done:k,total:ids.length,name:a.name,played:ids.some(id=>stars(id)>0),finished:k>=ids.length};}
 function dayStep(){const a=ACTS.find(x=>!x.long&&!fin(x.id)&&(!x.avail||x.avail()));return a?a.id:null;}
-Object.assign(window.CHESS,{TACT,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
-  unlockAll:()=>{const cz=ST();cz.mv=6;cz.mate=1;['chess-board','chess-moves','chess-mini','chess-capture','chess-check','chess-mate','chess-open',...TACT.map(t=>t.id)].forEach(id=>{if(stars(id)<2)T.record(id,2);});},
+Object.assign(window.CHESS,{TACT,ENDG,STALE_MSG,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
+  unlockAll:()=>{const cz=ST();cz.mv=6;cz.mate=1;['chess-board','chess-moves','chess-mini','chess-capture','chess-check','chess-mate','chess-open',...TACT.map(t=>t.id),...ENDG.map(t=>t.id)].forEach(id=>{if(stars(id)<2)T.record(id,2);});},
   solve:()=>CUR&&CUR.solve&&CUR.solve()});
 Object.defineProperty(window.CHESS,'cur',{get:()=>CUR});
 })();
@@ -11501,10 +11651,168 @@ function freeBuild(back){const E=T.S();E.e2=E.e2||{};let cells=(E.e2.fb||'').spl
   draw();pb();}
 const BLK_FREE={id:'blk-free',name:'בְּנִיָּה חָפְשִׁית',icon:()=>cab([['RRB','YB','G']],{s:16}),noDaily:true,skill:'יצירה: בנייה חופשית',run:freeBuild};
 
+/* ================= 🔬 SCIENCE TRACKS (#1743): physics · biology · chemistry =================
+   One activity per track. One play = one lesson (1-2 min): the friend asks "what do you think will happen?", the kid picks,
+   a small simulation shows it (one main button or slider), then one short "why" in kid words. The next play = the next lesson
+   (simple → deeper; saved in the save file at e2.sci.<track>, wraps round). Facts: tests/explore2.test.js lists them (SCI_FACTS). */
+/* the simulation of each lesson: sim(box, k) · k.btn(label,fn) one main button · k.range(min,max,step,val,aria,fn) · k.later(ms,fn) · k.fin() the kid has seen it */
+const SCI=[
+/* ---------- physics ---------- */
+{tr:'phys',k:'gravity',name:'כֹּחַ הַמְּשִׁיכָה',art:em('🪶 ⚽'),
+ q:'מְשַׁחְרְרִים כַּדּוּר וְנוֹצָה בְּצִנּוֹר בְּלִי אֲוִויר. מִי יַגִּיעַ רִאשׁוֹן לַתַּחְתִּית?',a:'שְׁנֵיהֶם בְּיַחַד',ds:['הַכַּדּוּר','הַנּוֹצָה'],
+ cap:'מְשַׁחְרְרִים כַּדּוּר וְנוֹצָה בִּשְׁנֵי צִנּוֹרוֹת.',
+ sim:(b,k)=>{b.innerHTML=`<div class="e2gr">${[['עִם אֲוִויר','air'],['בְּלִי אֲוִויר','vac']].map(([t,c])=>`<div class="e2tube"><div class="e2in ${c}"><span class="e2o1">⚽</span><span class="e2o2">🪶</span></div><b>${t}</b></div>`).join('')}</div>`;
+  k.btn('שַׁחְרֵר!',()=>{b.classList.add('go');k.later(2900,k.fin);});},
+ why:'כַּדּוּר הָאָרֶץ מוֹשֵׁךְ הַכֹּל כְּלַפֵּי מַטָּה. בָּאֲוִויר הַנּוֹצָה נוֹפֶלֶת לְאַט כִּי הָאֲוִויר מַחֲזִיק אוֹתָהּ. בְּלִי אֲוִויר, הַנּוֹצָה וְהַכַּדּוּר נוֹפְלִים יַחַד.'},
+{tr:'phys',k:'magnet',name:'מַגְנֵט',art:em('🧲'),
+ q:'אֵילּוּ דְּבָרִים יִדָּבְקוּ לַמַּגְנֵט?',a:'הַמִּהְדֵּק וְהַבֹּרֶג',ds:['הָעֵץ וְהֶעָלֶה','כָּל הַדְּבָרִים'],
+ cap:'הַמַּגְנֵט בָּא לְבַקֵּר אֶת הַדְּבָרִים.',
+ sim:(b,k)=>{b.innerHTML=`<div class="e2mg"><div class="e2mag">🧲</div><div class="e2mrow">${[['📎',1],['🪵',0],['🔩',1],['🍃',0]].map(([e,f])=>`<span class="e2mi ${f?'fe':''}">${e}</span>`).join('')}</div>
+  <div class="e2bars" hidden><span class="e2bar"><i class="r"></i><i class="u"></i></span><span class="e2bar bb"><i class="r"></i><i class="u"></i></span></div></div>`;
+  k.btn('קָרֵב אֶת הַמַּגְנֵט',()=>{b.classList.add('pull');k.later(1700,()=>{b.querySelector('.e2bars').hidden=false;
+    k.btn('הֲפֹךְ מַגְנֵט',()=>{b.classList.add('flip');k.later(1500,k.fin);});});});},
+ why:'מַגְנֵט מוֹשֵׁךְ דְּבָרִים שֶׁיֵּשׁ בָּהֶם בַּרְזֶל, כְּמוֹ מִהְדֵּק. עֵץ וַעֲלִים לֹא נִמְשָׁכִים. שְׁנֵי מַגְנֵטִים יְכוֹלִים לִמְשֹׁךְ זֶה אֶת זֶה, וְאִם הוֹפְכִים אֶחָד, הֵם דּוֹחֲפִים.'},
+{tr:'phys',k:'float',name:'צָף אוֹ שׁוֹקֵעַ',art:em('🪵 🪨'),
+ q:'מַכְנִיסִים לַמַּיִם עֵץ וְאֶבֶן. מָה קוֹרֶה?',a:'הָעֵץ צָף וְהָאֶבֶן שׁוֹקַעַת',ds:['שְׁנֵיהֶם צָפִים','שְׁנֵיהֶם שׁוֹקְעִים'],
+ cap:'מַכְנִיסִים אַרְבָּעָה דְּבָרִים לַמַּיִם.',
+ sim:(b,k)=>{b.innerHTML=`<div class="e2tank"><div class="e2water"></div>${[['🪵',0],['⚽',0],['🪨',1],['🔑',1]].map(([e,s],i)=>`<span class="e2fi ${s?'sink':'flt'}" style="right:${6+i*24}%">${e}</span>`).join('')}</div>`;
+  k.btn('שַׁחְרֵר!',()=>{b.classList.add('go');k.later(2000,k.fin);});},
+ why:'דְּבָרִים שֶׁקַּלִּים לְפִי הַגֹּדֶל שֶׁלָּהֶם צָפִים, וּכְבֵדִים לְפִי הַגֹּדֶל שֶׁלָּהֶם שׁוֹקְעִים: בּוּל עֵץ גָּדוֹל צָף, מַפְתֵּחַ קָטָן שׁוֹקֵעַ.'},
+{tr:'phys',k:'shadow',name:'אוֹר וְצֵל',art:em('🔦 🧸'),
+ q:'מְקָרְבִים אֶת הַפַּנָּס אֶל הַדֻּבִּי. הַצֵּל עַל הַקִּיר יִהְיֶה...',a:'גָּדוֹל יוֹתֵר',ds:['קָטָן יוֹתֵר','אוֹתוֹ דָּבָר'],
+ cap:'גּוֹרְרִים אֶת הַפַּנָּס וּמִסְתַּכְּלִים עַל הַצֵּל.',
+ sim:(b,k)=>{let moves=0;const draw=L=>{const sh=Math.round(46*(290-L)/(170-L)),y=118;
+    b.innerHTML=`<svg class="e2svg e2shsv" viewBox="0 0 320 170" aria-hidden="true"><rect width="320" height="170" rx="12" fill="#2d3550"/><rect x="290" y="0" width="30" height="170" fill="#8d939a"/>
+     <polygon points="${L},${y-24} 290,${y-sh/2} 290,${y+sh/2} ${L},${y+24}" fill="#ffe27a" opacity=".22"/><rect x="278" y="${y-sh/2}" width="12" height="${sh}" fill="#11131f" opacity=".85"/>
+     <circle cx="${L}" cy="${y}" r="14" fill="#ffd23f" stroke="#fff" stroke-width="3"/><text x="170" y="${y+16}" font-size="46" text-anchor="middle">🧸</text></svg>`;};
+  draw(30);const r=k.range(30,120,15,30,'מִקּוּם הַפַּנָּס',v=>{draw(v);if(++moves>=3)k.fin();});},
+ why:'הַצֵּל נוֹצָר כְּשֶׁדָּבָר חוֹסֵם אֶת הָאוֹר. כְּשֶׁהַפַּנָּס קָרוֹב לַדֻּבִּי, הַצֵּל גָּדוֹל. כְּשֶׁהוּא רָחוֹק, הַצֵּל קָטָן.'},
+{tr:'phys',k:'lever',name:'נַדְנֵדָה',art:em('🐘 🐭'),
+ q:'פִּיל כָּבֵד יוֹשֵׁב קָרוֹב לָאֶמְצַע. הֵיכָן יֵשֵׁב הָעַכְבָּר הַקַּל כְּדֵי לְאַזֵּן?',a:'רָחוֹק מֵהָאֶמְצַע',ds:['קָרוֹב לָאֶמְצַע','בְּדִיּוּק בָּאֶמְצַע'],
+ cap:'מַזִּיזִים אֶת הָעַכְבָּר עַד שֶׁהַנַּדְנֵדָה יְשָׁרָה.',
+ sim:(b,k)=>{let done=0;const draw=d=>{const ang=(2-d)*9,mx=160-d*52;
+    b.innerHTML=`<svg class="e2svg e2lvsv" viewBox="0 0 320 170" aria-hidden="true"><rect width="320" height="170" rx="12" fill="#cfeaf5"/><polygon points="160,120 140,160 180,160" fill="#94613a"/>
+     <g style="transform:rotate(${ang}deg);transform-origin:160px 120px;transition:transform .5s"><rect x="20" y="114" width="280" height="10" rx="4" fill="#c9954f"/><text x="212" y="112" font-size="50" text-anchor="middle">🐘</text><text x="${mx}" y="112" font-size="30" text-anchor="middle">🐭</text></g></svg>`;
+    if(d===2&&!done){done=1;k.later(1500,k.fin);}};
+  draw(1);k.range(1,3,1,1,'מְקוֹם הָעַכְבָּר',draw);},
+ why:'נַדְנֵדָה הִיא מֶנֶף. מִי שֶׁקַּל צָרִיךְ לָשֶׁבֶת רָחוֹק יוֹתֵר מֵהָאֶמְצַע, וּמִי שֶׁכָּבֵד קָרוֹב יוֹתֵר. אָז שְׁנֵיהֶם מְאֻזָּנִים.'},
+{tr:'phys',k:'ramp',name:'מִדְרוֹן',art:em('📦 ⛰️'),
+ q:'רוֹצִים לְהַעֲלוֹת קֻפְסָה כְּבֵדָה לְמַעְלָה. מָה קַל יוֹתֵר?',a:'לִדְחֹף אוֹתָהּ עַל מִדְרוֹן',ds:['לְהָרִים אוֹתָהּ יָשָׁר לְמַעְלָה','אֵין הֶבְדֵּל'],
+ cap:'שְׁתֵּי קֻפְסָאוֹת עוֹלוֹת לְאוֹתוֹ גֹּבַהּ.',
+ sim:(b,k)=>{b.innerHTML=`<div class="e2rpw">${[['לְהָרִים','lift'],['מִדְרוֹן','slope']].map(([t,c])=>`<div class="e2rp ${c}"><div class="e2rs">${c==='slope'?'<svg class="e2svg" viewBox="0 0 120 100" aria-hidden="true"><polygon points="0,100 120,100 120,10" fill="#c9954f"/></svg>':''}<span class="e2bx">📦</span></div><div class="e2eff"><i></i></div><b>${t}</b></div>`).join('')}</div>`;
+  k.btn('עוֹלִים!',()=>{b.classList.add('go');k.later(2600,k.fin);});},
+ why:'מִדְרוֹן הוּא דֶּרֶךְ אֲרֻכָּה וּמְשֻׁפַּעַת. הַדֶּרֶךְ אֲרֻכָּה יוֹתֵר, אֲבָל צָרִיךְ פָּחוֹת כֹּחַ. לָכֵן קַל לִדְחֹף קֻפְסָה עַל מִדְרוֹן.'},
+/* ---------- biology ---------- */
+{tr:'bio',k:'heart',name:'הַלֵּב',art:em('❤️ 🏃'),
+ q:'כְּשֶׁאֲנַחְנוּ רָצִים, הַלֵּב שֶׁלָּנוּ פּוֹעֵם...',a:'מַהֵר יוֹתֵר',ds:['לְאַט יוֹתֵר','בְּדִיּוּק אוֹתוֹ דָּבָר'],
+ cap:'הַלֵּב פּוֹעֵם: בּוּם, בּוּם, בּוּם.',
+ sim:(b,k)=>{b.innerHTML=`<div class="e2hw"><span class="e2who">🧍</span><span class="e2hrt">❤️</span></div><div class="lcap e2hl">עוֹמְדִים: הַלֵּב פּוֹעֵם לְאַט.</div>`;
+  k.btn('רוּץ!',()=>{b.classList.add('e2fast');b.querySelector('.e2who').textContent='🏃';b.querySelector('.e2hl').textContent='רָצִים: הַלֵּב פּוֹעֵם מַהֵר!';k.later(2600,k.fin);});},
+ why:'הַלֵּב מַזְרִים דָּם לְכָל הַגּוּף. כְּשֶׁרָצִים, הַשְּׁרִירִים צְרִיכִים יוֹתֵר, אָז הַלֵּב פּוֹעֵם מַהֵר. אֶפְשָׁר לָשִׂים יָד עַל הַחָזֶה וּלְהַרְגִּישׁ.'},
+{tr:'bio',k:'lungs',name:'הָרֵאוֹת',art:em('🌬️'),
+ q:'כְּשֶׁשּׁוֹאֲפִים אֲוִויר, הָרֵאוֹת...',a:'מִתְמַלְּאוֹת וְגָדֵלוֹת',ds:['מִתְרוֹקְנוֹת וְקָטֵנוֹת','נִשְׁאָרוֹת אוֹתוֹ דָּבָר'],
+ cap:'שׁוֹאֲפִים אֲוִויר פְּנִימָה.',
+ sim:(b,k)=>{b.innerHTML=`<svg class="e2svg e2lgsv" viewBox="0 0 200 170" aria-hidden="true"><rect x="94" y="8" width="12" height="62" rx="5" fill="#e8a2a2"/><g class="e2lg"><ellipse cx="62" cy="100" rx="40" ry="56" fill="#f08a96" stroke="#c75a68" stroke-width="3"/><ellipse cx="138" cy="100" rx="40" ry="56" fill="#f08a96" stroke="#c75a68" stroke-width="3"/></g></svg>`;
+  k.btn('שְׁאַף!',()=>{b.classList.add('in');k.later(1900,()=>{b.classList.remove('in');k.later(1200,k.fin);});});},
+ why:'הָרֵאוֹת הֵן שְׁנֵי שַׂקִּים בַּחָזֶה. כְּשֶׁשּׁוֹאֲפִים, הֵן מִתְמַלְּאוֹת בַּאֲוִויר וְגָדֵלוֹת. כְּשֶׁנּוֹשְׁפִים, הֵן חוֹזְרוֹת לִהְיוֹת קְטַנּוֹת.'},
+{tr:'bio',k:'bones',name:'הָעֲצָמוֹת',art:em('🦴'),
+ q:'מָה הָעֲצָמוֹת עוֹשׂוֹת בַּגּוּף?',a:'מַחְזִיקוֹת אֶת הַגּוּף שֶׁלָּנוּ',ds:['עוֹזְרוֹת לָנוּ לִשְׁמֹעַ','מַזְרִימוֹת דָּם'],
+ cap:'הַיָּד עִם עֲצָמוֹת וּבְלִי עֲצָמוֹת.',
+ sim:(b,k)=>{b.innerHTML=`<svg class="e2svg e2bnsv" viewBox="-80 0 260 170" aria-hidden="true"><circle cx="50" cy="150" r="14" fill="#f2c9a0"/><g class="e2up"><rect x="40" y="70" width="20" height="80" rx="10" fill="#f2c9a0"/><rect class="e2bn" x="47" y="76" width="6" height="68" rx="3" fill="#fff"/>
+   <g class="e2lo"><rect x="40" y="10" width="20" height="70" rx="10" fill="#f2c9a0"/><rect class="e2bn" x="47" y="14" width="6" height="62" rx="3" fill="#fff"/></g></g></svg>`;
+  k.btn('בְּלִי עֲצָמוֹת',()=>{b.classList.add('off');k.later(2000,k.fin);});},
+ why:'הָעֲצָמוֹת הֵן הַשֶּׁלֶד שֶׁלָּנוּ. הֵן מַחְזִיקוֹת אוֹתָנוּ עוֹמְדִים וּמְגִנּוֹת עַל הַלֵּב וְהָרֵאוֹת. בְּלִי עֲצָמוֹת הַיָּד הָיְתָה נוֹפֶלֶת.'},
+{tr:'bio',k:'plant',name:'מָה צֶמַח צָרִיךְ',art:em('🌱 ☀️'),
+ q:'שָׂמִים צֶמַח בַּחֹשֶׁךְ, בְּלִי אוֹר. מָה יִקְרֶה לוֹ?',a:'הוּא יִהְיֶה חַלָּשׁ וְחִוֵּר',ds:['הוּא יִגְדַּל יָפֶה כְּמוֹ בָּאוֹר','הוּא יִהְפֹּךְ לְעֵץ גָּדוֹל'],
+ cap:'שְׁנֵי צְמָחִים: אֶחָד בָּאוֹר, אֶחָד בַּחֹשֶׁךְ.',
+ sim:(b,k)=>{b.innerHTML=`<div class="e2pts">${[['☀️ 💧','lit'],['🌑 💧','dark']].map(([t,c])=>`<div class="e2pt ${c}"><div class="e2pl"><span>🌱</span></div><div class="e2pot"></div><b>${t}</b></div>`).join('')}</div>`;
+  k.btn('עוֹבְרִים שְׁבוּעַיִם',()=>{b.classList.add('go');k.later(2800,k.fin);});},
+ why:'צֶמַח צָרִיךְ מַיִם, אוֹר וַאֲוִויר. בְּלִי אוֹר הוּא לֹא יָכוֹל לַהֲכִין אֹכֶל לְעַצְמוֹ. אָז הוּא נִשְׁאָר דַּק וְחִוֵּר.'},
+{tr:'bio',k:'butterfly',name:'מַחֲזוֹר הַחַיִּים',art:em('🦋 🐸'),
+ q:'בֵּיצָה, זַחַל, ... וְאָז פַּרְפַּר. מָה בָּא בָּאֶמְצַע?',a:'גֹּלֶם',ds:['פֶּרַח','עָלֶה'],
+ cap:'הַפַּרְפַּר וְהַצְּפַרְדֵּעַ גְּדֵלִים בְּכַמָּה שְׁלָבִים.',
+ sim:(b,k)=>{const CO='<svg class="e2svg" viewBox="0 0 40 60" aria-hidden="true"><path d="M20 2 V14" stroke="#6b4423" stroke-width="3"/><ellipse cx="20" cy="36" rx="11" ry="21" fill="#a9825a" stroke="#6b4423" stroke-width="3"/></svg>';
+  const EG='<svg class="e2svg" viewBox="0 0 40 40" aria-hidden="true">'+[[12,12],[26,10],[19,22],[9,27],[30,26]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="7" fill="#d9eef7" stroke="#7aa7c7" stroke-width="2"/><circle cx="${x}" cy="${y}" r="3" fill="#222"/>`).join('')+'</svg>',
+   TP='<svg class="e2svg" viewBox="0 0 60 40" aria-hidden="true"><path d="M30 20 Q44 10 58 20 Q44 28 30 20" fill="#3d5a3d"/><ellipse cx="20" cy="20" rx="14" ry="11" fill="#2f4a2f"/><circle cx="13" cy="16" r="2.5" fill="#fff"/></svg>';
+  const R=[[['🥚','בֵּיצָה'],['🐛','זַחַל'],[CO,'גֹּלֶם'],['🦋','פַּרְפַּר']],[[EG,'בֵּיצָה'],[TP,'רֹאשָׁן'],['🐸','צְפַרְדֵּעַ']]];let n=1;
+  b.innerHTML=`<div class="e2lcs">${R.map((S,r)=>`<div class="e2lc">${S.map(([e,t],i)=>`<div class="e2ls ${i||r?'':'on'}"><span>${e}</span><b>${t}</b></div>`).join('')}</div>`).join('')}</div>`;
+  const all=b.querySelectorAll('.e2ls');
+  k.btn('הַשָּׁלָב הַבָּא',()=>{all[n].classList.add('on');n++;sfx.pop(1+n%4);if(n>=all.length){k.later(1200,k.fin);}else k.again();});},
+ why:'הַפַּרְפַּר מַתְחִיל כְּבֵיצָה קְטַנָּה. אַחַר כָּךְ יוֹצֵא זַחַל שֶׁאוֹכֵל הַרְבֵּה עָלִים. הַזַּחַל נִסְגָּר בְּגֹלֶם, וּמִשָּׁם יוֹצֵא פַּרְפַּר עִם כְּנָפַיִם. גַּם הַצְּפַרְדֵּעַ מַתְחִילָה כְּבֵיצָה בַּמַּיִם. מֵהַבֵּיצָה יוֹצֵא רֹאשָׁן עִם זָנָב, וְהוּא גָּדֵל לִצְפַרְדֵּעַ.'},
+{tr:'bio',k:'chain',name:'מִי אוֹכֵל אֶת מִי',art:em('🐇 🦊'),
+ q:'מָה אוֹכֵל אַרְנָב?',a:'עֲשָׂבִים',ds:['בָּשָׂר','אֲבָנִים'],
+ cap:'שַׁרְשֶׁרֶת הָאֹכֶל: הָאֹכֶל עוֹבֵר מֵאֶחָד לַשֵּׁנִי.',
+ sim:(b,k)=>{const S=['☀️','🌱','🐇','🦊'];b.innerHTML=`<div class="e2fc">${S.map((e,i)=>`${i?'<span class="e2fa">⬅</span>':''}<span class="e2fe ${i?'':'on'}">${e}</span>`).join('')}</div>`;
+  k.btn('מִי אוֹכֵל אֶת מִי?',()=>{const els=[...b.querySelectorAll('.e2fa,.e2fe')];els.forEach((x,i)=>k.later(500*i,()=>{x.classList.add('on');sfx.pop(1+(i>>1));}));k.later(500*els.length+900,k.fin);});},
+ why:'הַצֶּמַח מְקַבֵּל כֹּחַ מֵהַשֶּׁמֶשׁ. הָאַרְנָב אוֹכֵל עֲשָׂבִים, וְהַשּׁוּעָל אוֹכֵל אַרְנָבִים. כָּךְ הַכֹּחַ עוֹבֵר מֵאֶחָד לַשֵּׁנִי.'},
+/* ---------- chemistry ---------- */
+{tr:'chem',k:'states',name:'קֶרַח, מַיִם וְאֵדִים',art:em('🧊 🔥'),
+ q:'קֶרַח מִתְחַמֵּם וּמִתְחַמֵּם. מָה קוֹרֶה לוֹ?',a:'הוּא נִהְיֶה מַיִם',ds:['הוּא נִהְיֶה אֶבֶן','הוּא נִשְׁאָר בְּדִיּוּק אוֹתוֹ דָּבָר'],
+ cap:'מְחַמְּמִים קֶרַח לְאַט לְאַט.',
+ sim:(b,k)=>{const S=[['🧊','קֶרַח'],['💧','מַיִם'],['♨️','אֵדִים']];let n=0;
+  const draw=()=>{b.innerHTML=`<div class="e2st"><span class="e2sb">${S[n][0]}</span><b>${S[n][1]}</b><span class="e2sf">🔥</span></div>`;};draw();
+  k.btn('חַמֵּם',()=>{n++;draw();sfx.pop(n+1);if(n>=2)k.later(1200,k.fin);else k.again();});},
+ why:'קֶרַח, מַיִם וְאֵדִים הֵם אוֹתוֹ דָּבָר בְּשָׁלוֹשׁ צוּרוֹת. כְּשֶׁחַם, הַקֶּרַח נָמֵס לְמַיִם. כְּשֶׁחַם מְאוֹד, הַמַּיִם הוֹפְכִים לְאֵדִים.'},
+{tr:'chem',k:'dissolve',name:'סֻכָּר בַּמַּיִם',art:em('🥄'),
+ q:'שָׂמִים סֻכָּר בַּמַּיִם וּמְבַלְבְּלִים. מָה קוֹרֶה?',a:'הַסֻּכָּר נֶעֱלָם מֵהָעֵינַיִם, וְהַמַּיִם מְתוּקִים',ds:['הַסֻּכָּר נִשְׁאָר קֻבִּיָּה','הַסֻּכָּר נִהְיֶה קֶרַח'],
+ cap:'שָׁלוֹשׁ קֻבִּיּוֹת סֻכָּר נִכְנָסוֹת לַכּוֹס.',
+ sim:(b,k)=>{b.innerHTML=`<div class="e2cp"><div class="e2cup"><div class="e2cw"></div>${[0,1,2].map(i=>`<span class="e2sg" style="right:${22+i*22}%"></span>`).join('')}</div><span class="e2sp">🥄</span></div><div class="lcap e2dl">אֶפְשָׁר לִרְאוֹת קֻבִּיּוֹת.</div>`;
+  k.btn('בַּלְבֵּל',()=>{b.classList.add('go');k.later(2200,()=>{b.querySelector('.e2dl').textContent='הַקֻּבִּיּוֹת נֶעֶלְמוּ, אֲבָל הַמַּיִם מְתוּקִים!';k.later(900,k.fin);});});},
+ why:'הַסֻּכָּר מִתְפָּרֵק לַהֲמוֹן חֲתִיכוֹת קְטַנּוֹת שֶׁלֹּא רוֹאִים. הוּא לֹא נֶעֱלָם בֶּאֱמֶת, הוּא מְעֹרְבָּב בַּמַּיִם. אָז הַמַּיִם מְתוּקִים.'},
+{tr:'chem',k:'mix',name:'עִרְבּוּב צְבָעִים',art:em('🔵 🟡'),
+ q:'מְעָרְבְּבִים צֶבַע כָּחֹל עִם צֶבַע צָהֹב. אֵיזֶה צֶבַע יֵצֵא?',a:'יָרֹק',ds:['כָּתֹם','סָגֹל'],
+ cap:'שְׁתֵּי טִפּוֹת צֶבַע נִפְגָּשׁוֹת.',
+ sim:(b,k)=>{b.innerHTML=`<div class="e2mx"><span class="e2dr y"></span><span class="e2dr bl"></span><span class="e2dr gr"></span></div>`;
+  k.btn('עַרְבֵּב',()=>{b.classList.add('go');k.later(2000,k.fin);});},
+ why:'כָּחֹל וְצָהֹב יַחַד נוֹתְנִים יָרֹק. אָדֹם וְצָהֹב נוֹתְנִים כָּתֹם, וְכָחֹל וְאָדֹם נוֹתְנִים סָגֹל. אֶפְשָׁר לְנַסּוֹת עִם צִבְעֵי מַיִם.'},
+{tr:'chem',k:'fizz',name:'סוֹדָה וְחוֹמֶץ',art:em('🫙 🧪'),
+ q:'מוֹזְגִים חוֹמֶץ עַל סוֹדָה לִשְׁתִיָּה. מָה קוֹרֶה?',a:'יֵשׁ בּוּעוֹת וְקֶצֶף',ds:['הַכֹּל נִהְיֶה קֶרַח','לֹא קוֹרֶה כְּלוּם'],
+ cap:'סוֹדָה לִשְׁתִיָּה בַּכּוֹס. עַכְשָׁו מוֹזְגִים חוֹמֶץ.',
+ sim:(b,k)=>{b.innerHTML=`<div class="e2fz"><div class="e2gl"><div class="e2pw"></div><div class="e2fo">${Array.from({length:9},(_,i)=>`<i style="right:${6+i*10}%;animation-delay:${(i%4)*.25}s"></i>`).join('')}</div></div></div>`;
+  k.btn('מוֹזְגִים חוֹמֶץ',()=>{b.classList.add('go');k.later(2600,k.fin);});},
+ why:'כְּשֶׁסּוֹדָה וְחוֹמֶץ נִפְגָּשִׁים, נוֹצָר גַּז. הַגַּז עוֹשֶׂה בּוּעוֹת וְקֶצֶף.',
+ par:['נִסּוּי עִם אַבָּא אוֹ אִמָּא: כַּפִּית סוֹדָה לִשְׁתִיָּה בְּכוֹס, וְאַחַר כָּךְ מוֹזְגִים חוֹמֶץ לְאַט.','לֹא טוֹעֲמִים. עוֹשִׂים עַל מַגָּשׁ אוֹ בַּכִּיּוֹר, וּמְבֻגָּר נִשְׁאָר לְיָדְךָ כָּל הַזְּמַן.']},
+{tr:'chem',k:'rainbow',name:'קֶשֶׁת בְּכוֹס',art:em('🌈'),
+ q:'אוֹר הַשֶּׁמֶשׁ עוֹבֵר דֶּרֶךְ כּוֹס מַיִם. מָה רוֹאִים עַל הַדַּף?',a:'קֶשֶׁת שֶׁל צְבָעִים',ds:['רַק צֶבַע אֶחָד','כְּלוּם, הַדַּף נִשְׁאָר לָבָן'],
+ cap:'אוֹר עוֹבֵר דֶּרֶךְ כּוֹס מַיִם עַל דַּף לָבָן.',
+ sim:(b,k)=>{b.innerHTML=`<svg class="e2svg e2rbsv" viewBox="0 0 220 180" aria-hidden="true"><rect width="220" height="180" rx="12" fill="#cfeaf5"/><polygon points="0,10 70,40 70,80 0,50" fill="#ffe27a" opacity=".7"/><path d="M70 30 L100 24 L106 100 L72 104 Z" fill="#9ad8f5" stroke="#4d7f9a" stroke-width="3"/><rect x="20" y="140" width="190" height="30" rx="4" fill="#fff"/>
+   ${['#e63946','#ff8a3d','#ffd166','#4fae4f','#3a8fc4','#8e6fd1'].map((c,i)=>`<rect class="e2bd" style="transition-delay:${i*.25}s" x="${60+i*20}" y="142" width="20" height="26" fill="${c}"/>`).join('')}</svg>`;
+  k.btn('הָאֵר',()=>{b.classList.add('go');k.later(2400,k.fin);});},
+ why:'אוֹר הַשֶּׁמֶשׁ מְעֹרְבָּב מִצְּבָעִים רַבִּים. הַמַּיִם בַּכּוֹס מַפְרִידִים אוֹתָם, וְאָז רוֹאִים קֶשֶׁת.',
+ par:['נִסּוּי עִם אַבָּא אוֹ אִמָּא: כּוֹס שְׁקוּפָה עִם מַיִם עַל אֶדֶן חַלּוֹן שֶׁמֶשׁ, וְדַף לָבָן מִתַּחַת.','לֹא מִסְתַּכְּלִים יָשָׁר אֶל הַשֶּׁמֶשׁ. מְבֻגָּר שׁוֹמֵר שֶׁהַכּוֹס לֹא תִּפֹּל.']}];
+const SCI_TR=[['phys','sci-phys','פִיזִיקָה','⚛️','mount','מדע: פיזיקה (כוח משיכה, מגנטים, צף ושוקע, אור וצל, מנוף, מדרון)'],
+ ['bio','sci-bio','בִּיּוֹלוֹגְיָה','🧬','forest','מדע: ביולוגיה (לב, ריאות, עצמות, צמחים, מחזור חיים, שרשרת מזון)'],
+ ['chem','sci-chem','כִימְיָה','⚗️','valley','מדע: כימיה (מצבי צבירה, המסה, ערבוב צבעים, ניסויים עם הורה)']];
+/* one play = one lesson: predict → see → why (→ a home experiment with a parent) */
+function sciRun(tr,def,back){const E=T.S();E.e2=E.e2||{};E.e2.sci=E.e2.sci||{};const L=SCI.filter(x=>x.tr===tr),n=(E.e2.sci[tr]|0)%L.length,ls=L[n],id=def.id,bg=def.bg;let right=false;
+  O.setScreen('sTal',bg,back);const s=$('#sTal');const bar=p=>T.hudT(ls.name,T.progressBar(p,3));
+  const seen=ok=>{try{if(window.LEARN)window.LEARN.seen('x2-'+id,ls.k,ok,false);}catch(e){}};
+  const predict=()=>{bar(0);O.sayNow=spk('מָה אַתָּה חוֹשֵׁב? '+ls.q);s.innerHTML='';const opts=shuffle([ls.a,...ls.ds]);
+    const card=h('div','prq tqc e2pred',`<div class="e2art sm">${ls.art}</div><div class="e2think">מָה אַתָּה חוֹשֵׁב שֶׁיִּקְרֶה?</div><div class="qq">${ls.q}</div>`);const chs=h('div','chs');
+    opts.forEach(o=>{const b=h('button','chb tx e2o',o);b.onclick=()=>{if(card.dataset.d)return;card.dataset.d=1;right=o===ls.a;seen(right);sfx.pop(2);b.classList.add('e2pick');setStep(null);
+      O.later(D(900),()=>{if(card.isConnected)see();},'q');};chs.appendChild(b);});
+    card.appendChild(chs);s.appendChild(card);card.classList.add('flashin');if(T.rdQ)T.rdQ({},card);if(window.HELP&&HELP.mc)HELP.mc(s,{row:chs,ans:()=>[...chs.children].findIndex(x=>x.textContent===ls.a),clue:'תַּחְשֹׁב עַל דְּבָרִים דּוֹמִים שֶׁרָאִיתָ בַּבַּיִת אוֹ בַּחוּץ.',explain:ls.why,reveal:()=>{},first:()=>true});
+    setStep(()=>{const b=[...chs.children].find(x=>x.textContent===ls.a);if(b)b.click();});};
+  const see=()=>{bar(1);O.sayNow=spk(ls.cap);s.innerHTML='';const card=h('div','prq tqc e2simc',`<div class="lcap">${ls.cap}</div>`),box=h('div','e2sim');card.appendChild(box);s.appendChild(card);card.classList.add('flashin');
+    let fin=false,cur=null;const live=()=>card.isConnected;
+    const k={later:(ms,f)=>O.later(D(ms),()=>{if(live())f();},'q'),
+      btn:(lb,f)=>{if(cur)cur.remove();const b=h('button','bigbtn e2simbtn',`<span>${lb}</span>`);cur=b;b.onclick=()=>{if(b.disabled)return;b.disabled=true;sfx.pop(2);setStep(null);f();};card.appendChild(b);setStep(()=>b.click());return b;},
+      again:()=>{if(cur){cur.disabled=false;setStep(()=>cur.click());}},
+      range:(mn,mx,st,v,al,f)=>{const r=h('input','trng');r.type='range';r.min=mn;r.max=mx;r.step=st;r.value=v;r.setAttribute('aria-label',al);r.oninput=()=>{sfx.pop(1);f(+r.value);};card.appendChild(r);
+        let j=0;const vals=[];for(let x=mn;x<=mx;x+=st)vals.push(x);setStep(()=>{j=(j+1)%vals.length;r.value=vals[j===0?1:j];r.dispatchEvent(new Event('input'));});return r;},
+      fin:()=>{if(fin||!live())return;fin=true;if(cur)cur.remove();setStep(null);const g=right?2:1;O.addGems(g,card);O.floatText(card,'+'+g);sfx.ok(2);
+        card.appendChild(h('div','hintbox e2verdict',right?'נִחַשְׁתָּ נָכוֹן! כָּל הַכָּבוֹד.':'הַפַּעַם זֶה הִפְתִּיעַ! עַכְשָׁו אֲנַחְנוּ יוֹדְעִים.'));
+        const nx=h('button','bigbtn e2next',ICON.play+'<span>הַמְשֵׁךְ</span>');nx.onclick=()=>{sfx.pop(2);why();};s.appendChild(nx);setStep(()=>nx.click());}};
+    ls.sim(box,k);};
+  const why=()=>{const cards=[{art:ls.art,t:ls.why}];if(ls.par){cards.push({art:em('🧑‍🍳'),t:ls.par[0]});cards.push({art:em('👀'),t:ls.par[1]});}
+    lesson({title:ls.name,bg,back,cards,then:()=>{E.e2.sci[tr]=n+1;O.persist();T.finishAct(id,right?0:1,3,right?2:1,back,()=>sciRun(tr,def,back));}});};
+  predict();}
+const SCI_ACTS=SCI_TR.map(([tr,id,name,ic,bg,skill])=>{const def={id,name,icon:()=>em(ic),bg,skill};def.run=back=>sciRun(tr,def,back);return def;});
+
 /* ================= BUILDINGS ================= */
 const BLD=[
  {id:'sky',name:'מִצְפֵּה הַכּוֹכָבִים',color:'#3b4a9a',bg:'final',icon:()=>planetSVG('saturn'),blurb:'הַשֶּׁמֶשׁ, הַיָּרֵחַ, כּוֹכְבֵי הַלֶּכֶת וְאַסְטְרוֹנָאוּטִים.',acts:[SKY_SUN,SKY_PL,SKY_ORD,SKY_AST]},
- {id:'nature',name:'גַּן הַטֶּבַע',color:'#4f8a3a',bg:'forest',icon:()=>em('🦋'),blurb:'בַּעֲלֵי חַיִּים, צְמָחִים וְעוֹנוֹת הַשָּׁנָה.',acts:[NAT_HOME,NAT_GRP,NAT_CYC,NAT_IL]},
+ {id:'nature',name:'גַּן הַטֶּבַע',color:'#4f8a3a',bg:'forest',icon:()=>em('🦋'),blurb:'בַּעֲלֵי חַיִּים, צְמָחִים, עוֹנוֹת הַשָּׁנָה וּמַסְלוּלֵי מַדָּע.',acts:[NAT_HOME,NAT_GRP,NAT_CYC,NAT_IL,...SCI_ACTS]},
  {id:'maps',name:'חֲדַר הַמַּפּוֹת',color:'#2f8fb0',bg:'sea',icon:()=>em('🗺️'),blurb:'מַפּוֹת, אֲרָצוֹת וְסִפּוּרִים מִפַּעַם.',acts:[MAP_READ,MAP_IL,MAP_WORLD,MAP_FLAGS,HIS_THEN,HIS_INV,HIS_OLD]},
  {id:'year',name:'לוּחַ הַשָּׁנָה',color:'#c27c4e',bg:'meadow',icon:()=>HANUK,blurb:'חַגִּים, סְפּוֹרְט וְיֶדַע כְּלָלִי.',acts:[YR_HOL,YR_ORD,YR_SPORT,YR_GK]},
  {id:'blocks',name:'אֲתַר הַבְּנִיָּה',color:'#e08a2b',bg:'city',icon:()=>cab([['RB','Y'],['G','']],{s:18}),blurb:'בּוֹנִים מִקֻּבִּיּוֹת: לְפִי תָּכְנִית, בְּמַרְאָה, סוֹפְרִים וּמְגַלִּים.',acts:[BLK_PLAN,BLK_CNT,BLK_MIR,BLK_VIEW,BLK_FREE]}];
@@ -11523,10 +11831,11 @@ function register(buildingFn,groups,opt){if(done)return;done=true;const bf=build
 function kidTexts(){const out=[];const add=s=>{if(s)out.push(String(s));};
   BLD.forEach(b=>{add(b.name);add(b.blurb);b.acts.forEach(a=>{add(a.name);(a.cards||[]).forEach(c=>add(c.t));(a.bank||[]).forEach(q=>{add(q.q);add(q.a);q.ds.forEach(add);add(q.ex);});});});
   for(let L=1;L<=3;L++){NAT_GRP.gen(L).forEach(q=>{add(q.q);add(q.a);q.ds.forEach(add);add(q.ex);});YR_HOL.gen(L).forEach(q=>{add(q.q);add(q.a);q.ds.forEach(add);});}
+  SCI.forEach(l=>{add(l.name);add(l.q);add(l.a);l.ds.forEach(add);add(l.cap);add(l.why);(l.par||[]).forEach(add);add('מָה אַתָּה חוֹשֵׁב שֶׁיִּקְרֶה?');});SCI_ACTS.forEach(a=>add(a.name));
   PLANETS.forEach(p=>add(p.n));Object.values(CYC).forEach(c=>{add(c.t);add(c.q);c.items.forEach(i=>add(i[1]));});INV.forEach(x=>{add(x.lbl);add(x.t);});HOL.forEach(x=>{add(x.n);add(x.t);add(x.q);});
   [CITIES,SEAS,REGIONS,CONT,OCEANS,HOOD].forEach(m=>Object.values(m).forEach(v=>add(v[0])));Object.values(MYFL).forEach(v=>add(v[0]));Object.values(BN).forEach(add);return out;}
 window.EXPLORE2={register,BUILDINGS:BLD,GROUP_OF,SKILLS,kidTexts,ids:()=>BLD.flatMap(b=>b.acts.map(a=>a.id)),level:lvl,
-  DATA:{PLANETS,HOL,HOL_ORDER,INV,CITIES:Object.fromEntries(Object.entries(CITIES).map(([k,v])=>[k,{n:v[0],ll:v[1],xy:cityPos(k)}])),SEAS,REGIONS,CONT:Object.keys(CONT),OCEANS,FCONT,CYC,PLANS,MIRR,HOOD,banks:()=>Object.fromEntries(BLD.flatMap(b=>b.acts).filter(a=>a.bank).map(a=>[a.id,a.bank]))},
+  DATA:{SCI:SCI.map(l=>({tr:l.tr,k:l.k,name:l.name,q:l.q,a:l.a,ds:l.ds,why:l.why,par:l.par||null,sim:typeof l.sim})),PLANETS,HOL,HOL_ORDER,INV,CITIES:Object.fromEntries(Object.entries(CITIES).map(([k,v])=>[k,{n:v[0],ll:v[1],xy:cityPos(k)}])),SEAS,REGIONS,CONT:Object.keys(CONT),OCEANS,FCONT,CYC,PLANS,MIRR,HOOD,banks:()=>Object.fromEntries(BLD.flatMap(b=>b.acts).filter(a=>a.bank).map(a=>[a.id,a.bank]))},
   gen:{pickQs,NAT_GRP:L=>NAT_GRP.gen(L),YR_HOL:L=>YR_HOL.gen(L),countQ,viewQ,topView,frontView,mkQ},
   step:()=>{if(STEP)return STEP();const q=window.__quiz;if(q&&q.wrap&&q.wrap.isConnected){const c=q.wrap.querySelector('.chs');if(c&&c.children[q.ans])c.children[q.ans].click();}}};
 })();
@@ -14374,6 +14683,7 @@ const G={T:{
  'sci-body':'עַל הַחֲלָקִים שֶׁל הַגּוּף','sci-plant':'מָה צֶמַח צָרִיךְ כְּדֵי לִגְדֹּל','sci-states':'אֵיךְ מַיִם נִהְיִים קֶרַח וְאֵדִים',
  'sci-day':'לָמָּה יֵשׁ יוֹם וְלַיְלָה','sci-circ':'אֵיךְ נוּרָה נִדְלֶקֶת בְּמַעְגָּל חַשְׁמַלִּי',
  'nat-home':'אֵיפֹה חַיּוֹת גָּרוֹת וּמָה הֵן אוֹכְלוֹת','nat-groups':'לְמַיֵּן חַיּוֹת לְמִשְׁפָּחוֹת','nat-cycle':'אֵיךְ בַּעֲלֵי חַיִּים גְּדֵלִים',
+ 'sci-phys':'אֵיךְ דְּבָרִים זָזִים וְנוֹפְלִים','sci-bio':'עַל הַגּוּף וְעַל הַחַיִּים שֶׁל חַיּוֹת וּצְמָחִים','sci-chem':'מָה קוֹרֶה כְּשֶׁמְּעָרְבִים וּמְחַמְּמִים דְּבָרִים',
  'nat-il':'עַל הַטֶּבַע בְּיִשְׂרָאֵל','sky-sun':'עַל הַשֶּׁמֶשׁ וְעַל הַיָּרֵחַ','sky-planets':'עַל כּוֹכְבֵי הַלֶּכֶת',
  'sky-order':'אֶת הַסֵּדֶר שֶׁל כּוֹכְבֵי הַלֶּכֶת מֵהַשֶּׁמֶשׁ','sky-astro':'אֵיךְ חַיִּים אַסְטְרוֹנָאוּטִים בֶּחָלָל',
  /* thinking, code and chess */
@@ -14385,6 +14695,7 @@ const G={T:{
  'chess-board':'עַל הַלּוּחַ וְהַכֵּלִים שֶׁל שַׁחְמָט','chess-moves':'אֵיךְ כָּל כְּלִי זָז','chess-capture':'מָתַי כְּלִי יָכוֹל לֶאֱכֹל כְּלִי אַחֵר',
  'chess-mini':'לָדַעַת אֵיךְ כְּלִי מַגִּיעַ הֲכִי מַהֵר','chess-open':'מָה עוֹשִׂים בִּתְחִלַּת מִשְׂחָק שַׁחְמָט','chess-check':'מָה זֶה שַׁח','chess-mate':'לָתֵת מַט בְּמַהֲלָךְ אֶחָד','chess-play':'לַחְשֹׁב לִפְנֵי כָּל מַהֲלָךְ',
  'chess-fork':'לִתְקֹף שְׁנֵי כֵּלִים בְּבַת אַחַת','chess-pin':'מָה זֶה כְּלִי תָּקוּעַ בְּשַׁחְמָט','chess-skewer':'מָה זֶה שִׁפּוּד בְּשַׁחְמָט','chess-disc':'לְגַלּוֹת הַתְקָפָה בְּמַהֲלָךְ אֶחָד','chess-guard':'לִשְׁמֹר עַל כְּלִי וְלִסְפֹּר מִי תּוֹקֵף','chess-trade':'כַּמָּה שָׁוֶה כָּל כְּלִי בְּשַׁחְמָט',
+ 'chess-backrank':'לָתֵת מָט עַל הַשּׁוּרָה הָאַחֲרוֹנָה','chess-qmate':'לָתֵת מָט עִם מַלְכָּה וּמֶלֶךְ','chess-ladder':'לָתֵת מָט עִם שְׁנֵי צְרִיחִים','chess-rmate':'לָתֵת מָט עִם צְרִיחַ וּמֶלֶךְ','chess-pawn':'מִי מַגִּיעַ רִאשׁוֹן לַסּוֹף עִם רַגְלִי','chess-stale':'מָה זֶה פָּט וְאֵיךְ לֹא לָתֵת אוֹתוֹ',
  /* building */
  'blk-plan':'לִבְנוֹת לְפִי תָּכְנִית','blk-count':'לִסְפֹּר קֻבִּיּוֹת, גַּם כָּאֵלֶּה שֶׁלֹּא רוֹאִים','blk-mirror':'לִבְנוֹת כְּמוֹ בְּמַרְאָה',
  'blk-view':'אֵיךְ דָּבָר נִרְאֶה מִלְמַעְלָה וּמִקָּדִימָה','blk-free':'לְתַכְנֵן וְלִבְנוֹת בְּעַצְמְךָ',
