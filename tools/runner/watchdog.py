@@ -675,7 +675,7 @@ def restart_self():
     try:
         lock.__exit__()
         env = {k: v for k, v in os.environ.items() if k != mainsync.BOOT_ENV}
-        subprocess.Popen([R.pythonw(), str(R.HERE / "watchdog.py")], cwd=str(R.MAIN_CHECKOUT), close_fds=True, env=env)
+        subprocess.Popen([R.pythonw(), str(R.HERE / "watchdog.py")], cwd=str(R.MAIN_CHECKOUT), close_fds=True, env=env, creationflags=R.no_window())
         return True
     except Exception as e:
         log(f"restart (#1877) failed: {e!r}")
