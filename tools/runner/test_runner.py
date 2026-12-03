@@ -2599,7 +2599,7 @@ class _FD(_dt1868.date):
     @classmethod
     def today(cls): return cls(2026, 12, 3)
 _CP.date = _FD
-r.CFG["credit_review"] = {**_oldcfg, "credit_grant_usd": 129.22, "credit_grant_date": "2026-12-03", "credit_expires": "2026-12-29", "credit_lanes_max": 3}
+r.CFG["credit_review"] = {**_oldcfg, "credit_grant_usd": 129.22, "credit_grant_date": "2026-12-03", "credit_lanes_max": 3}
 _pf = _runs / "credit_pace.json"; _pf.unlink() if _pf.exists() else None
 _g = r.credit_step({"lanes": 2, "stop": False, "why": "w", "rule": "r"}, 2, _NOW + 7200)
 assert _g["credit_lanes"] == 2 and "behind" in _g["credit_pace"] and _g["lanes"] == 2 and len(_toldp) == 1, (_g, _toldp)

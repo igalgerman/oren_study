@@ -7,19 +7,20 @@ import credit_pace as P
 
 T0 = 1_800_000_000; H = 3600; D = 86400
 TODAY = date(2026, 12, 3)
-CFG = {"credit_review": {"credit_grant_usd": 129.22, "credit_grant_date": "2026-12-01", "credit_expires": "2026-12-29", "credit_lanes_max": 3,
+CFG = {"credit_review": {"credit_grant_usd": 129.22, "credit_grant_date": "2026-12-01", "credit_lanes_max": 3,
                          "max_budget_usd": 3.0}}
 def runs(rows=()):
     r = tempfile.mkdtemp(prefix="cp-")
     with open(Path(r) / "credit_review_ledger.jsonl", "w", encoding="utf-8") as f:
         for ts, c in rows: f.write(json.dumps({"ts": ts, "status": "ok", "cost_usd": c}) + "\n")
     return r
+NOON = lambda d: __import__("datetime").datetime.combine(d, __import__("datetime").time(12)).timestamp()
 def go(r, cfg=CFG, now=T0, today=TODAY, prs=99, sent=None):
     sent = [] if sent is None else sent
     return P.tick(cfg, r, now, today=today, send=sent.append, prs_waiting=prs), sent
 
-# unknown expiry: no pace, one calm line, lanes stay 1
-i, s = go(runs(), {"credit_review": {"credit_grant_usd": 100}}); assert i["status"] == "unknown" and i["lanes"] == 1 and not s
+# unknown (no amount): no pace, one calm line, lanes stay 1
+i, s = go(runs(), {"credit_review": {"credit_monthly_usd": 0}}); assert i["status"] == "unknown" and i["lanes"] == 1 and not s
 # behind: nothing spent in 24 h, 26 days left -> ~4.97 USD/day needed; lanes +1, ONE alert with number of extra reviews
 r = runs([(T0 - 5 * D, 8.0)]); i, s = go(r)
 assert i["status"] == "behind" and i["lanes"] == 2 and len(s) == 1 and "extra reviews" in s[0], (i, s)
@@ -37,18 +38,57 @@ Path(r2, "credit_pace.json").write_text(json.dumps({"lanes": 3})); i, s4 = go(r2
 # ahead: spending far above the need
 r3 = runs([(T0 - 100, 20.0)]); i, _ = go(r3, sent=[]); assert i["status"] == "ahead" and "ahead" in i["line"], i
 # expired
-nr = {"credit_review": {**CFG["credit_review"], "credit_day": 0}}
+nr = {"credit_review": {**CFG["credit_review"], "credit_day": 0, "credit_expires": "2026-12-29"}}
 i, _ = go(runs(), cfg=nr, today=date(2026, 12, 30)); assert i["status"] == "expired" and i["lanes"] == 1
 i, _ = go(runs(), today=date(2026, 12, 30)); assert i["expires"] == date(2027, 1, 29), "rolls to the next grant day"
 # no PRs to review: alert says so
 i, s5 = go(runs(), prs=0); assert "not enough prs" in s5[0].lower(), s5
 # 3 days before expiry with >20% unspent: one alarm with the number of reviews
 i, s6 = go(runs(), today=date(2026, 12, 26)); assert any("expires in 3 days" in m for m in s6), s6
-# monthly rollover: no explicit date, expiry day 29 -> next 29th
+# monthly rollover (#1868): no explicit date, expiry day 29 -> next 29th
 assert P.next_expiry(date(2026, 12, 30), 29) == date(2027, 1, 29) and P.next_expiry(date(2026, 12, 3), 29) == date(2026, 12, 29)
 # console value differing by more than 5 USD is said in the alert
 cc = {"credit_review": {**CFG["credit_review"], "console_balance_usd": 129.22}}
 i, s7 = go(runs([(T0 - 5 * D, 8.0)]), cfg=cc); assert any("console" in m for m in s7) or "console" in i["line"], (i, s7)
 # the line is in the daily report line (nightly) and carries no key text
 assert P.night_line(CFG, runs(), T0, today=TODAY).startswith("Credit pace:")
+# --- rollover (#1868): the balance starts fresh at the monthly amount, no manual edit; days-left resets
+CY = {"credit_review": {"credit_day": 29, "credit_monthly_usd": 200.0, "credit_lanes_max": 3, "max_budget_usd": 3.0}}
+rr = runs([(NOON(date(2026, 12, 20)), 120.0)])
+i = P.compute(CY, rr, NOON(date(2026, 12, 29)), date(2026, 12, 29)); assert abs(i["balance"] - 80.0) < 0.01 and i["days_left"] == 1 and i["expires"] == date(2026, 12, 29), i
+i = P.compute(CY, rr, NOON(date(2026, 12, 30)), date(2026, 12, 30)); assert abs(i["balance"] - 200.0) < 0.01 and i["days_left"] == 30 and i["expires"] == date(2027, 1, 29), i
+i = P.compute(CFG, rr, NOON(date(2026, 12, 30)), date(2026, 12, 30)); assert abs(i["balance"] - 200.0) < 0.01, "the first-cycle grant override is ignored in the next cycle"
+i = P.compute(CFG, runs(), NOON(date(2026, 12, 3)), date(2026, 12, 3)); assert abs(i["balance"] - 129.22) < 0.01, "the override holds in its own cycle"
+# months of 28 / 29 / 30 / 31 days: expiry clamps to the month length, the cycle start is the day after the previous credit day, never a crash
+for d31 in (29, 30, 31):
+    assert P.next_expiry(date(2027, 2, 10), d31) == date(2027, 2, min(d31, 28)) and P.next_expiry(date(2028, 2, 10), d31) == date(2028, 2, min(d31, 29))
+assert P.next_expiry(date(2027, 4, 5), 31) == date(2027, 4, 30) and P.next_expiry(date(2027, 5, 5), 31) == date(2027, 5, 31) and P.next_expiry(date(2027, 12, 31), 31) == date(2027, 12, 31)
+assert P.cycle(date(2027, 3, 2), 31) == (date(2027, 3, 1), date(2027, 3, 31)) and P.cycle(date(2027, 3, 1), 31) == (date(2027, 3, 1), date(2027, 3, 31))
+assert P.cycle(date(2027, 2, 28), 29) == (date(2027, 1, 30), date(2027, 2, 28)) and P.cycle(date(2028, 2, 29), 29) == (date(2028, 1, 30), date(2028, 2, 29))
+assert P.cycle(date(2027, 3, 1), 29) == (date(2027, 3, 1), date(2027, 3, 29)), "28 day Feb ends on the 28th, March starts on the 1st"
+assert P.cycle(date(2027, 1, 1), 29) == (date(2026, 12, 30), date(2027, 1, 29))
+assert P.cycle(date(2027, 5, 1), 30) == (date(2027, 5, 1), date(2027, 5, 30)) and P.cycle(date(2027, 4, 30), 31)[1] == date(2027, 4, 30)
+for y, m in ((2027, 2), (2028, 2), (2027, 4), (2027, 5)):                          # every day of the month computes
+    for dd in range(1, P.calendar.monthrange(y, m)[1] + 1): P.compute(CY, runs(), NOON(date(y, m, dd)), date(y, m, dd)); P.compute({"credit_review": {**CY["credit_review"], "credit_day": 31}}, runs(), NOON(date(y, m, dd)), date(y, m, dd))
+# rollover through tick: the old cycle's expiry alarm (3 days, >20% unspent) and 'behind' alert are not carried over; 'last cycle' is stored + printed; floor 2 after <80 percent
+r4 = runs([(NOON(date(2026, 12, 20)), 120.0)]); s8 = []
+P.tick(CY, r4, NOON(date(2026, 12, 26)), date(2026, 12, 26), send=s8.append); assert any("expires in 3 days" in m for m in s8), s8        # 80 USD of 200 left (40%): alarm of the old cycle
+P.tick(CY, r4, NOON(date(2026, 12, 29)), date(2026, 12, 29), send=s8.append); n_old = len(s8)
+i = P.tick(CY, r4, NOON(date(2026, 12, 30)), date(2026, 12, 30), send=s8.append)                       # new cycle: 200 USD, 30 days, nothing spent in 24 h -> behind, but a fresh day/cycle
+assert abs(i["balance"] - 200.0) < 0.01 and i["days_left"] == 30, i
+assert not any("expires in" in m for m in s8[n_old:]), "no expiry alarm of the old cycle in the new one"
+st = json.loads((Path(r4) / "credit_pace.json").read_text()); lc = st["last_cycle"]
+assert lc["spent"] == 120.0 and lc["amount"] == 200.0 and lc["pct"] == 60 and st["floor"] == 2, st
+assert "last cycle: spent 120.00 of 200.00 USD (60 percent used)" in P.night_line(CY, r4, NOON(date(2026, 12, 30)), date(2026, 12, 30))
+assert "last cycle" not in P.night_line(CY, r4, NOON(date(2026, 12, 31)), date(2026, 12, 31)), "the line is for the grant day only"
+# floor 2: on pace the lanes stop at 2, not 1; a cycle with >= 80 percent used goes back to floor 1
+r5 = runs([(NOON(date(2026, 12, 30)) - 100, 200 / 30)]); P.tick(CY, r5, NOON(date(2026, 12, 29)), date(2026, 12, 29), send=lambda m: None)
+i = P.tick(CY, r5, NOON(date(2026, 12, 30)), date(2026, 12, 30), send=lambda m: None); st5 = json.loads((Path(r5) / "credit_pace.json").read_text())
+assert st5["floor"] == 2 and i["status"] != "behind", (st5, i)
+for _ in range(4): i = P.tick(CY, r5, NOON(date(2026, 12, 30)), date(2026, 12, 30), send=lambda m: None)
+assert i["lanes"] == 2 and P.lanes(r5, CY) == 2, i
+r6 = runs([(NOON(date(2026, 12, 20)), 180.0)]); P.tick(CY, r6, NOON(date(2026, 12, 29)), date(2026, 12, 29), send=lambda m: None); P.tick(CY, r6, NOON(date(2026, 12, 30)), date(2026, 12, 30), send=lambda m: None)
+assert json.loads((Path(r6) / "credit_pace.json").read_text())["floor"] == 1, "90 percent used: floor stays 1"
+# first run mid-cycle: no previous cycle known, no judgement
+r7 = runs(); P.tick(CY, r7, NOON(date(2026, 12, 10)), date(2026, 12, 10), send=lambda m: None); assert json.loads((Path(r7) / "credit_pace.json").read_text()).get("floor") == 1
 print("test_credit_pace: ok")
