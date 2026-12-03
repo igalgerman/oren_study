@@ -24,7 +24,7 @@ async function mcpAuth(req,env){const m=/^Bearer\s+(\S+)$/i.exec(req.headers.get
  if(!m||typeof t!=='string'||t.length<20)return null;const a=await sha(m[1]);return a===(await sha(t))?a:null;}
 async function mcpTz(env){try{const r=await env.DB.prepare('SELECT tz FROM evlog ORDER BY id DESC LIMIT 1').first();return r?+r.tz||0:0;}catch(e){return 0;}}
 const mcpDay=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s)&&!isNaN(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
-async function mcpSave(env){let o=null;try{o=JSON.parse(await kvGet(env,MCP_FAM));}catch(e){}return o&&typeof o==='object'&&o.v===4?o:null;}
+async function mcpSave(env){let o=null;try{o=JSON.parse(await famRead(env,await famEnforced(env)));}catch(e){}return o&&typeof o==='object'&&o.v===4?o:null;}
 async function mcpLogRows(env,n){await evInit(env);return ((await env.DB.prepare('SELECT sid,at,tz,ev FROM evlog ORDER BY id DESC LIMIT ?').bind(n).all()).results)||[];}
 async function mcpRead(name,a,env){const now=Date.now();
  if(!env.DB&&name!=='get_progress')return mcpT('no database',1);
@@ -55,7 +55,7 @@ async function mcpWrite(name,a,env,tokH){if(!mcpHit('w'+tokH,+env.MCP_WRITES||60
   l.today=name==='pause_today'?{d:day,min:Math.floor((+((s.time||{})[day])||0)/60)}:null;}
  else return null;
  set.mcpLog=[...(Array.isArray(set.mcpLog)?set.mcpLog:[]),{t:now,tool:name,x:note.slice(0,120)}].slice(-30);
- s.setT=Math.max(now,(+s.setT||0)+1);await kvPut(env,MCP_FAM,JSON.stringify(s));return mcpT({ok:true});}
+ s.setT=Math.max(now,(+s.setT||0)+1);await famWrite(env,JSON.stringify(s),await famEnforced(env));return mcpT({ok:true});}
 async function mcp(req,env){const tokH=await mcpAuth(req,env);
  if(!tokH)return new Response('{"error":"unauthorized"}',{status:401,headers:Object.assign({'www-authenticate':'Bearer'},JH)});
  if(req.method!=='POST')return J({error:'method'},405);
