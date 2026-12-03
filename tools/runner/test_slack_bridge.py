@@ -81,6 +81,7 @@ def mki(names=NAMES, dot_channel="CDOT1", clk=None):
     b = B.Bridge(OWNER, send=out.send, flag=out.flag, names=names, clock=clk, api_topics=type("T", (), {"_check": lambda s, t: None})(), post=(out.post if names else None), state={})
     b.dot_channel = dot_channel
     return b, out, clk
+def r_ok(o): return all(r == "inspector" for r, _ in o.sent)
 def inst(text, by="inspector"): return {"op": "instant", "topic": "dot", "text": text, "by": by}
 b, out, clk = mki()
 assert b.outbox(inst("status please")) == "posted" and out.posted == [("CDOT1", "status please")], "instant post goes out once, top-level in the dot channel"
@@ -94,6 +95,9 @@ assert b.outbox(inst("two")) == "refused" and "out:instant-rate" in out.flags an
 for i in range(5): clk.t += 11; assert b.outbox(inst(f"m{i}")) == "posted"
 clk.t += 11; assert b.outbox(inst("seventh")) == "refused" and len(out.posted) == 6, "6 per hour"
 b.flush(); assert len(out.posted) == 6 and not b.digest.pending, "a refused instant post is never queued into the digest"
+ref = [t for r, t in out.sent if "REFUSED (instant-rate)" in t]
+assert ref and r_ok(out) and KID not in " ".join(t for _, t in out.sent), "a refused instant post tells the inspector over hc (reason word only, no text)"
+assert B.OUTBOX_POLL_S <= 2 and "recv_s=OUTBOX_POLL_S" in open(B.__file__, encoding="utf-8").read(), "the loop reads the outbox every 2 s at most (was 15)"
 clk.t += 3600; assert b.outbox(inst("later")) == "posted", "the hour window moves on"
 b, out, clk = mki()
 assert b.outbox(inst(f"hello {KID}")) == "dropped" and out.posted == [] and KID not in " ".join(out.flags), "a kid name is refused (and not echoed in the flag)"

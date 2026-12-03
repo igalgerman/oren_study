@@ -40,6 +40,7 @@ One permanent process, `tools/runner/slack_io.py run` (rules in `slack_bridge.py
 ## Instant post to the dot channel (#1884)
 - Command (inspector only): `python3 tools/runner/slack_io.py post --instant --topic dot "<text>" --as inspector`. It posts at once as a plain top-level message in the dot channel: no digest, no hash-dedupe wait (only an identical repeat of the last text is refused). `--instant` works for `--topic dot` only.
 - Refused (never queued into the digest, a reason word in `.runs/slack_flags.log`): another role (`out:instant-role`), more than 6 an hour or less than 10 s after the last one (`out:instant-rate`), an identical repeat (`out:instant-duplicate`), no dot channel id or no names list (`out:instant-not-configured`, fail closed), and the same scrub as every post (a name, secret or play-data path is dropped, `out:<reason>`).
+- A refused instant post also tells the inspector over hc (`SLACK instant post to the dot REFUSED (<reason word>)`), because the CLI only prints `queued`. The bridge reads the outbox every 2 s (`OUTBOX_POLL_S`), so a queued post leaves within a few seconds.
 - The text is plain: `<@user>`, `<!...>`, `@here`, `@channel` and `@everyone` are removed, so the post never mentions or wakes the bot.
 - The channel id is `dot_channel` in `~/.oren/slack` (private folder, never committed); the topic `dot` is not in `ALLOWED_TOPICS`, it maps only to that id.
 
