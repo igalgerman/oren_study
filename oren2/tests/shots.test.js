@@ -93,7 +93,7 @@ const JPG = 'data:image/jpeg;base64,' + Buffer.alloc(900, 7).toString('base64');
     if (q.url === '/api/log' && q.method === 'POST') posts++;
     try {
     const body = b.length ? Buffer.concat(b) : undefined;
-    const x = await m.default.fetch(new Request('http://localhost' + q.url, { method: q.method, headers: q.headers, body: q.method === 'GET' || q.method === 'HEAD' ? undefined : body }), env);
+    const x = await m.default.fetch(new Request('http://' + q.headers.host + q.url, { method: q.method, headers: q.headers, body: q.method === 'GET' || q.method === 'HEAD' ? undefined : body }), env);
     const hd = {}; x.headers.forEach((v, k) => { hd[k] = v; }); r.writeHead(x.status, hd); r.end(Buffer.from(await x.arrayBuffer()));
     } catch (e) { console.log('SERVER', q.url, e.message); r.writeHead(500); r.end(); } }); }).listen(0);
   const BASE = 'http://localhost:' + srv.address().port;

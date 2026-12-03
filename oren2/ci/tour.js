@@ -101,11 +101,12 @@ async function tour(b, vp) {
   await check('parent-live', vp, P, `kid (${vp}) plays an activity; parent (${other}) has the day view open: it shows him playing`, async () => {
     if (!await parentIn(P)) return 'parent panel did not open';
     await P.evaluate(() => window.TAL.parentPanel('day')); await sleep(500);
-    if (await P.evaluate(() => /משחק עכשיו/.test(document.querySelector('#sPar').textContent))) return 'already "playing" before the kid played';
-    const id = await K.evaluate(() => window.TAL.dailyPool().find(id => !/^arc-/.test(id)));
+    const id = await K.evaluate(() => window.TAL.dailyPool().find(id => !/^arc-/.test(id) && id !== 'read-first' && id !== 'story-0'));   // not one the earlier checks just played
+    /* #1614 the parent may already show the kid playing an earlier check's activity (a new device takes the family copy on its first read): only this activity counts */
+    if (await P.evaluate(id => { const n = (window.OREN.realSave || window.OREN.save).now; return !!n && n.id === id && Date.now() - n.t < 180000; }, id)) return 'already playing this activity';
     await K.evaluate(id => { window.TAL.ACT[id].run(() => {}); document.querySelector('#hud').hidden = false; window.OREN.timeTick(); }, id);
     /* #621: "playing now" and "not played yet today" never on the screen together (checked on every poll) */
-    if (!await until(P, () => { const t = document.querySelector('#sPar').textContent; if (/משחק עכשיו/.test(t) && /עוד לא שיחק היום/.test(t)) window.__both = 1; return /משחק עכשיו/.test(t); }, null, 20000)) return 'day view did not update';
+    if (!await until(P, id => { const t = document.querySelector('#sPar').textContent; if (/משחק עכשיו/.test(t) && /עוד לא שיחק היום/.test(t)) window.__both = 1; const n = (window.OREN.realSave || window.OREN.save).now; return /משחק עכשיו/.test(t) && !!n && n.id === id; }, id, 20000)) return 'day view did not update';
     await sleep(1500); const both = await P.evaluate(() => { const t = document.querySelector('#sPar').textContent; return !!window.__both || (/משחק עכשיו/.test(t) && /עוד לא שיחק היום/.test(t)); });
     return !both || 'day view shows "משחק עכשיו" and "עוד לא שיחק היום" together'; });
 

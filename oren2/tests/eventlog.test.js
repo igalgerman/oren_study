@@ -120,7 +120,7 @@ function fakeD1() {
     ok('#1455 the raw log keeps the automated session, with its mark', (rw.ev || []).length === 3 && (rw.ev.find(e => e.k === 'ss') || {}).auto === 1, JSON.stringify(rw.ev));
     D1.db.exec('DELETE FROM evlog'); }
   // #612: a save failure on the kid's device (sync, kid 1) comes back with the save (x-sync-fail), so the parent's panel can say "no update since"
-  { await f('/api/save/' + fam, { method: 'PUT', body: JSON.stringify({ v: 4, upT: t0 }) });
+  { await f('/api/save/' + fam, { method: 'PUT', headers: { origin: 'https://oren.test' }, body: JSON.stringify({ v: 4, upT: t0 }) });
     const h0 = (await f('/api/save/' + fam)).headers.get('x-sync-fail');
     await post({ fam, sid: 'par00001', tz: -120, ev: [{ i: 1, t: t0 + 50000, k: 'sync', why: 'net', n: 0, kid: 0 }] });
     const h1 = (await f('/api/save/' + fam)).headers.get('x-sync-fail');
@@ -149,7 +149,7 @@ function fakeD1() {
         SEEN[j.sid] = (SEEN[j.sid] || 0) + 1; } }
     try {   // #1736 review: release the MODE.chain slot in finally, so a throwing worker fetch never hangs the session's later requests
     const body = b.length ? Buffer.concat(b) : undefined;
-    let x = await m.default.fetch(new Request('http://localhost' + q.url, { method: q.method, headers: q.headers, body: q.method === 'GET' || q.method === 'HEAD' ? undefined : body }), env);
+    let x = await m.default.fetch(new Request('http://' + q.headers.host + q.url, { method: q.method, headers: q.headers, body: q.method === 'GET' || q.method === 'HEAD' ? undefined : body }), env);
     const hd = {}; x.headers.forEach((v, k) => { hd[k] = v; }); let ab = Buffer.from(await x.arrayBuffer());
     if (MODE.build && q.method === 'GET' && (q.url === '/' || q.url.startsWith('/?'))) { ab = Buffer.from(ab.toString('utf8').replace('@@BUILD@@', MODE.build)); hd['content-length'] = String(ab.length); delete hd['content-encoding']; }   // #1681 a deploy build id on the served page
     r.writeHead(x.status, hd); r.end(ab);

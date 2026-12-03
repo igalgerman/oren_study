@@ -22,7 +22,7 @@ const until = async (f, ms) => { const t = Date.now(); while (Date.now() - t < m
     if (u.pathname === '/api/tts' && u.searchParams.get('t')) { tts++; r.writeHead(200, { 'content-type': 'audio/mpeg', 'content-length': MP3.length }); return r.end(MP3); }   // stands in for Google
     if (u.pathname === '/api/tts/status') { r.writeHead(200, { 'content-type': 'application/json' }); return r.end('{"ok":true,"ver":1}'); }
     try { const body = b.length && q.method !== 'GET' && q.method !== 'HEAD' ? Buffer.concat(b) : undefined;
-      const x = await m.default.fetch(new Request('http://localhost' + q.url, { method: q.method, headers: q.headers, body }), env, { waitUntil() {} });
+      const x = await m.default.fetch(new Request('http://' + q.headers.host + q.url, { method: q.method, headers: q.headers, body }), env, { waitUntil() {} });
       const hd = {}; x.headers.forEach((v, k) => { if (k !== 'content-encoding') hd[k] = v; }); r.writeHead(x.status, hd); r.end(Buffer.from(await x.arrayBuffer()));
     } catch (e) { r.writeHead(500); r.end(String(e)); } }); }).listen(0);
   const BASE = 'http://localhost:' + srv.address().port;

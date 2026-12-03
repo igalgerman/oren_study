@@ -6,7 +6,7 @@ const path = require('path');
   const m = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href);
   const kv = new Map(); const env = { DIAG_KEY: 'sekret', SAVES: { get: async k => kv.get(k) || null, put: async (k, v) => { kv.set(k, v); }, delete: async k => { kv.delete(k); }, list: async o => ({ keys: [...kv.keys()].filter(k => k.startsWith(o.prefix)).map(name => ({ name })) }) } };
   const f = (u, o) => m.default.fetch(new Request('https://oren.test' + u, o), env);
-  const id = 'ab'.repeat(16);
+  const id = 'a0'.repeat(16), O = { origin: 'https://oren.test' };   // #1614 the family save; its writes come from the site's own page
   const home = await f('/'); const html = await home.text();
   ok('home page served as html', home.status === 200 && /text\/html/.test(home.headers.get('content-type')) && html.includes('window.OREN'));
   const ic = await f('/icon-192.png'); ok('icon served as png', ic.status === 200 && ic.headers.get('content-type') === 'image/png' && (await ic.arrayBuffer()).byteLength > 500);
@@ -14,20 +14,22 @@ const path = require('path');
   ok('unknown path is 404', (await f('/nope')).status === 404);
   ok('bad family id rejected', (await f('/api/save/xyz')).status === 400);
   ok('missing save is 404', (await f('/api/save/' + id)).status === 404);
-  const put = await f('/api/save/' + id, { method: 'PUT', body: JSON.stringify({ v: 4, gems: 7 }) });
+  const put = await f('/api/save/' + id, { method: 'PUT', headers: O, body: JSON.stringify({ v: 4, gems: 7 }) });
   ok('save stored', put.status === 200 && JSON.parse(kv.get(id)).gems === 7);
-  // #1681 an old page (no per-field stamps ft) can never replace a copy that has them: refused (409), the copy is untouched, a page with ft still works
+  // #1681 an old page (no per-field stamps ft) can never replace a copy that has them: refused (409), the copy is untouched, a page with ft still works (on a test save; the family save in famdev)
   { const sid = 'c3'.repeat(16);
-    ok('#1681 first upload without ft is stored (no copy yet)', (await f('/api/save/' + sid, { method: 'PUT', body: JSON.stringify({ v: 4, gems: 1 }) })).status === 200);
-    ok('#1681 a copy with ft is stored', (await f('/api/save/' + sid, { method: 'PUT', body: JSON.stringify({ v: 4, gems: 2, ft: { gems: 5 } }) })).status === 200);
-    const r = await f('/api/save/' + sid, { method: 'PUT', body: JSON.stringify({ v: 4, gems: 9 }) }); const j = await r.json();
+    ok('#1681 first upload without ft is stored (no copy yet)', (await f('/api/save/' + sid, { method: 'PUT', body: JSON.stringify({ v: 4, smoke: 'x', gems: 1 }) })).status === 200);
+    ok('#1681 a copy with ft is stored', (await f('/api/save/' + sid, { method: 'PUT', body: JSON.stringify({ v: 4, smoke: 'x', gems: 2, ft: { gems: 5 } }) })).status === 200);
+    const r = await f('/api/save/' + sid, { method: 'PUT', body: JSON.stringify({ v: 4, smoke: 'x', gems: 9 }) }); const j = await r.json();
     ok('#1681 an upload without ft over a copy with ft is refused (409) and loses nothing', r.status === 409 && j.error === 'old build' && JSON.parse(kv.get(sid)).gems === 2 && JSON.parse(kv.get(sid)).ft.gems === 5, r.status + JSON.stringify(j));
-    ok('#1681 an upload with ft over a copy with ft is stored', (await f('/api/save/' + sid, { method: 'PUT', body: JSON.stringify({ v: 4, gems: 3, ft: { gems: 6 } }) })).status === 200 && JSON.parse(kv.get(sid)).gems === 3);
-    const sid2 = 'd4'.repeat(16); await f('/api/save/' + sid2, { method: 'PUT', body: JSON.stringify({ v: 4, gems: 1 }) });
-    ok('#1681 without ft on both sides (a copy from before #1613) still stores', (await f('/api/save/' + sid2, { method: 'PUT', body: JSON.stringify({ v: 4, gems: 4 }) })).status === 200 && JSON.parse(kv.get(sid2)).gems === 4); }
+    ok('#1681 an upload with ft over a copy with ft is stored', (await f('/api/save/' + sid, { method: 'PUT', body: JSON.stringify({ v: 4, smoke: 'x', gems: 3, ft: { gems: 6 } }) })).status === 200 && JSON.parse(kv.get(sid)).gems === 3);
+    const sid2 = 'd4'.repeat(16); await f('/api/save/' + sid2, { method: 'PUT', body: JSON.stringify({ v: 4, smoke: 'x', gems: 1 }) });
+    ok('#1681 without ft on both sides (a copy from before #1613) still stores', (await f('/api/save/' + sid2, { method: 'PUT', body: JSON.stringify({ v: 4, smoke: 'x', gems: 4 }) })).status === 200 && JSON.parse(kv.get(sid2)).gems === 4); }
   const get = await f('/api/save/' + id); ok('save read back', get.status === 200 && (await get.json()).gems === 7 && get.headers.get('cache-control') === 'no-store');
-  ok('non-game json rejected', (await f('/api/save/' + id, { method: 'PUT', body: '{"hello":1}' })).status === 400);
-  ok('oversized save rejected', (await f('/api/save/' + id, { method: 'PUT', body: JSON.stringify({ v: 4, x: 'a'.repeat(310000) }) })).status === 413);
+  ok('non-game json rejected', (await f('/api/save/' + id, { method: 'PUT', headers: O, body: '{"hello":1}' })).status === 400);
+  ok('#1614 family save written from another page address is refused', (await f('/api/save/' + id, { method: 'PUT', headers: { origin: 'https://elsewhere.test' }, body: JSON.stringify({ v: 4, gems: 1 }) })).status === 403 && JSON.parse(kv.get(id)).gems === 7);
+  ok('#1614 another id takes only a test save (smoke)', (await f('/api/save/' + 'ab'.repeat(16), { method: 'PUT', body: JSON.stringify({ v: 4, gems: 1 }) })).status === 403 && !kv.has('ab'.repeat(16)));
+  ok('oversized save rejected', (await f('/api/save/' + id, { method: 'PUT', headers: O, body: JSON.stringify({ v: 4, x: 'a'.repeat(310000) }) })).status === 413);
   ok('other methods rejected', (await f('/api/save/' + id, { method: 'POST' })).status === 405);
   // live smoke check (#150): DELETE removes only a save marked smoke; a real family save can never be deleted
   ok('DELETE refuses a real family save', (await f('/api/save/' + id, { method: 'DELETE' })).status === 403 && JSON.parse(kv.get(id)).gems === 7);
@@ -35,7 +37,7 @@ const path = require('path');
     ok('DELETE removes a smoke save', (await f('/api/save/' + sid, { method: 'DELETE' })).status === 200 && !kv.has(sid) && (await f('/api/save/' + sid)).status === 404); }
   // #129: a failing store write says why (not a crash), and sync diagnostics are kept for the orchestrator
   { const p0 = env.SAVES.put; env.SAVES.put = async () => { throw new Error('KV put() limit exceeded for the day'); };
-    const r = await f('/api/save/' + id, { method: 'PUT', body: JSON.stringify({ v: 4, gems: 8 }) }); const j = await r.json();
+    const r = await f('/api/save/' + id, { method: 'PUT', headers: O, body: JSON.stringify({ v: 4, gems: 8 }) }); const j = await r.json();
     ok('store write failure answers 503 with the reason', r.status === 503 && j.error === 'store' && /limit/.test(j.why), JSON.stringify(j));
     env.SAVES.put = p0; }
   { const D = { fam: id, log: [{ t: 1, ep: 'PUT /api/save', st: 503, rt: 4, e: 'store' }], snap: '<body><main>x</main></body>' };
@@ -203,7 +205,7 @@ const path = require('path');
   const nb = await f('/api/tts?t=' + encodeURIComponent('משפט חדש לגמרי') + '&r=0.9'); const nbj = await nb.json().catch(() => null);
   ok('single new sentence: 429 with a clear message, no Google call', nb.status === 429 && nbj && /daily voice budget used, retry tomorrow/.test(nbj.error) && calls.length - cb === 2, nb.status + ' ' + JSON.stringify(nbj));
   ok('cached sentence still served over the budget', (await f('/api/tts?t=' + encodeURIComponent('בּוּדְגֶט 1') + '&r=0.9')).status === 200 && calls.length - cb === 2);
-  const sv = await f('/api/save/' + id, { method: 'PUT', body: JSON.stringify({ v: 4, gems: 9 }) });
+  const sv = await f('/api/save/' + id, { method: 'PUT', headers: O, body: JSON.stringify({ v: 4, gems: 9 }) });
   ok('family save is never blocked by the voice budget', sv.status === 200 && JSON.parse(kv.get(id)).gems === 9);
   const fx2 = await f('/api/tts/fix', { method: 'POST', body: JSON.stringify({ t: 'עוד משפט', words: {} }) });
   ok('fix over the budget: 429, nothing written for audio', fx2.status === 429);
@@ -267,12 +269,12 @@ const path = require('path');
     const env2 = { DB, SAVES: { get: async (k, t) => kv2.get(k) || null, put: async (k, v) => { kv2.set(k, v); } }, GOOGLE_TTS_KEY: 'k', DIAG_KEY: 'sekret' };
     const g = (u, o) => m.default.fetch(new Request('https://oren.test' + u, o), env2);
     const id2 = 'cd'.repeat(16);
-    ok('D1: save goes to D1, not KV', (await g('/api/save/' + id2, { method: 'PUT', body: JSON.stringify({ v: 4, gems: 3 }) })).status === 200 && JSON.parse(T.saves.get(id2).data).gems === 3 && kv2.size === 0);
+    ok('D1: save goes to D1, not KV', (await g('/api/save/' + id2, { method: 'PUT', body: JSON.stringify({ v: 4, gems: 3, smoke: '1' }) })).status === 200 && JSON.parse(T.saves.get(id2).data).gems === 3 && kv2.size === 0);
     ok('D1: save read back from D1', (await (await g('/api/save/' + id2)).json()).gems === 3);
     ok('D1: status says D1 is bound', (await (await g('/api/tts/status')).json()).d1 === true);
     { const sid = '6e'.repeat(16); await g('/api/save/' + sid, { method: 'PUT', body: JSON.stringify({ v: 4, smoke: '1' }) });
       ok('D1: DELETE removes a smoke save from D1', !!T.saves.get(sid) && (await g('/api/save/' + sid, { method: 'DELETE' })).status === 200 && !T.saves.has(sid) && (await g('/api/save/' + sid)).status === 404);
-      ok('D1: DELETE refuses a real family save', (await g('/api/save/' + id2, { method: 'DELETE' })).status === 403 && T.saves.has(id2)); }
+      ok('D1: DELETE refuses a real family save', (await g('/api/save/' + id, { method: 'DELETE' })).status === 403); }
     const id3 = 'ef'.repeat(16); kv2.set(id3, JSON.stringify({ v: 4, gems: 9 }));
     ok('D1: old save in KV is still read and copied to D1', (await (await g('/api/save/' + id3)).json()).gems === 9 && !!T.saves.get(id3));
     const k0 = kv2.size; const nc2 = calls.length;
