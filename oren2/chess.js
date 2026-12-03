@@ -610,7 +610,7 @@ function endTask(ch,pz){return (wrap,done)=>{const p0=fromFEN(pz.fen),goal=ch.go
     lock=true;mv.draw();msg.textContent='הַמֶּלֶךְ הַשָּׁחֹר חוֹשֵׁב…';
     setTimeout(()=>{if(!el.isConnected)return;const b=defend(p,goal,left());if(!b)return;p=make(p,b);lastM=[b.f,b.t];sfx.pop(b.cap?1:0);lock=false;mv.draw();msg.textContent=inCheck(p)?'שַׁח! הַמֶּלֶךְ שֶׁלְּךָ בְּסַכָּנָה, הַצֵּל אוֹתוֹ.':'תּוֹרְךָ.';},D(600));}});
   mv.draw();wrap.appendChild(el);msg.textContent='תּוֹרְךָ.';
-  const hb=boardHelp(wrap,{clue:()=>{const g=hintM();hs=g.f;mv.draw();const [,def,fem]=NM[g.pc.toUpperCase()];return pz.tip||ch.clue(def,fem);},answer:()=>{const g=hintM();const [,def,fem]=NM[g.pc.toUpperCase()];end();return ch.ans(def,fem);},wrong:()=>{if(!lock){errs++;msg.textContent='כִּמְעַט! נַסֵּה מַהֲלָךְ אַחֵר.';}}});
+  const hb=boardHelp(wrap,{clue:()=>{const g=hintM();hs=g.f;mv.draw();const [,def,fem]=NM[g.pc.toUpperCase()];return pz.tip||ch.clue(def,fem);},answer:()=>{const g=hintM();const [,def,fem]=NM[g.pc.toUpperCase()];end();return ch.ans(def,fem);},wrong:()=>{if(!lock){errs++;msg.textContent='כִּמְעַט! נַסֵּה מַהֲלָךְ אַחֵר.';helpAfter(hb,errs,4,end);}}});
   return {el,pz,hb,K,goal,lit:[],get pos(){return p;},get hs(){return hs;},get moves(){return moves;},get stales(){return nst;},
     solve:()=>{if(lock)return;const g=hintM();el.querySelector(`[data-s="${g.f}"]`).click();el.querySelector(`[data-s="${g.t}"]`).click();}};};}
 function runEnd(ch,back){tdemo(ch,back,()=>lesson(ch.id,ch.name,ch.puz.map(z=>endTask(ch,z)),back,{done:ch.done,again:()=>runEnd(ch,back)}));}
