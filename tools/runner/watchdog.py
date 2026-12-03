@@ -569,6 +569,13 @@ def todo_tick():
     import owner_action; importlib.reload(owner_action)   # #1667: a merged PR that leaves an owner step -> a card + one notice
     (BO.failed if owner_action.tick() else BO.ok)("owner_action", alert=tell)
 
+_beat = {}
+def pc_beat_tick():
+    """#1701: publish the PC beat (repo variable PC_BEAT_TS) every ~5 min for the cloud idle alarm; a failed write never breaks the tick."""
+    global _beat
+    import pc_beat; importlib.reload(pc_beat)
+    _beat = pc_beat.tick(time.time(), _beat, pc_beat.gh_write, pc_beat.repo(R.CFG), R.CFG.get("pc_beat_var", "PC_BEAT_TS"), log)
+
 def resume_tick():
     for n in R.resume_answered(): log(f"#{n}: owner answered the cloud question -> unparked, the next pass resumes its session (#135)")
 
@@ -960,6 +967,7 @@ def tick():
         step("topics_tick", topics_tick)  # #949
         step("console_state_tick", console_state_tick)  # #888
         step("resume_tick", resume_tick)
+        step("pc_beat_tick", pc_beat_tick)      # #1701
         step("check_lanes", check_lanes, ts)
         step("check_intake", check_intake, ts)
         all_ts = (step("all_windows", R.hc_json, "ls", "--all", "--json") or {}).get("terminals", []) or ts
