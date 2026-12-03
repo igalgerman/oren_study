@@ -20,7 +20,7 @@ Every ticket also gets exactly one lane label, so parallel sessions don't collid
 
 | Label | Meaning |
 |---|---|
-| `core` | Touches core files (`talents.js`, `core.html` (the core, #791), `reading.js`, `build_talents.py`, `wire.js`, `tests/run.sh`). Only ONE `core` ticket in progress at a time. |
+| `core` | Touches core files (`talents.js`, `core.html` (the core, #791), `reading.js`, `build_talents.py`, `wire.js`, `tests/run.sh`). At most `max_core` `core` tickets in progress at once (key in `tools/runner/config.toml`). |
 | `pack` | Only inside one pack file + its own test. Many can run in parallel. |
 | `review` | Read-only check (content, clutter, screenshots). Produces a report, no code. |
 

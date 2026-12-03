@@ -66,7 +66,7 @@ Several Claude sessions may work at once. Read `FLOW.md` (rules) — the owner's
 
 ### Issue tracker
 
-Issues live in GitHub Issues of igalgerman/a (`gh` CLI). See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues; the repo comes from `projects.toml` (#956), currently igalgerman/oren_study (the old repo igalgerman/a is history only). `gh` CLI, see `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
