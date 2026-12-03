@@ -54,10 +54,21 @@ def role_of(user, owner_id, roy_id=""):
     if not user: return None
     return "owner" if user == owner_id else "roy" if roy_id and user == roy_id else None
 
+def drop_reason(ev, owner_id, roy_id=""):
+    """#1873: why a message event is NOT taken (None = it passes the sender filter). Reason words only, never text."""
+    if not owner_id or not isinstance(ev, dict) or ev.get("type") != "message": return None
+    user, bot = ev.get("user"), ev.get("bot_id")
+    if bot:   # the dot's ONE account (roy_id) may post as a bot (plain or bot_message); every other bot stays out
+        if roy_id and user == roy_id and ev.get("subtype") in (None, "bot_message") and not ev.get("edited"): return None
+        return "bot-not-trusted"
+    if ev.get("subtype"): return "subtype"
+    if ev.get("edited"): return "edited"
+    if role_of(user, owner_id, roy_id) is None: return "unknown-user"
+    return None
+
 def accept(ev, owner_id, seen, roy_id=""):
-    """True only for a plain message typed by the owner id (or Roy's id), not edited, not from a bot, ts not seen before (seen is updated, bounded)."""
-    if not owner_id or not isinstance(ev, dict) or ev.get("type") != "message": return False
-    if ev.get("subtype") or ev.get("bot_id") or ev.get("edited") or role_of(ev.get("user"), owner_id, roy_id) is None: return False
+    """True only for a plain message typed by the owner id, or by the roy_id account (the dot; a bot post counts only from that one id), not edited, ts not seen before (seen is updated, bounded)."""
+    if not owner_id or not isinstance(ev, dict) or ev.get("type") != "message" or drop_reason(ev, owner_id, roy_id): return False
     ts, text = ev.get("ts"), ev.get("text")
     if not isinstance(ts, str) or not isinstance(text, str) or ts in seen: return False
     seen.append(ts); del seen[:-SEEN_MAX]
@@ -194,6 +205,9 @@ class Bridge:
                 why = scan(clean(ev["text"]), self.names)
                 if why: self.flag("in:" + why)
                 elif self.send("inspector", forward_text(ev, role)) != 0: self.flag("in:send-failed")
+            else:
+                why = drop_reason(ev, self.owner_id, self.roy_id)      # #1873: every drop is flagged (a redelivered ts is a duplicate, not a drop)
+                if why: self.flag("in:" + why)
         return ack
 
     def outbox(self, item):

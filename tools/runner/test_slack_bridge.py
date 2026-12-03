@@ -124,6 +124,27 @@ assert br.outbox(ins(op="create", topic="inspector")) == "created" and br.outbox
 # ---------- roles by sender id (owner and Roy), never by text ----------
 ROY = "U0ROY0001"
 assert B.role_of(OWNER, OWNER, ROY) == "owner" and B.role_of(ROY, OWNER, ROY) == "roy" and B.role_of("U0OTHER", OWNER, ROY) is None
+# ---------- #1873: the dot's ONE account (bot post) is trusted, every drop is flagged with its reason ----------
+DOT = ROY
+assert B.accept(ev(ts="d.1", user=DOT, bot_id="B0DOT"), OWNER, [], DOT) is True, "a bot post from the roy_id user is accepted"
+assert B.accept(ev(ts="d.2", user=DOT, bot_id="B0DOT", subtype="bot_message"), OWNER, [], DOT) is True, "bot_message subtype from that id too"
+assert B.accept(ev(ts="d.3", user="U0OTHER", bot_id="B0X"), OWNER, [], DOT) is False, "any other bot stays rejected"
+assert B.accept(ev(ts="d.4", user=None, bot_id="B0X"), OWNER, [], DOT) is False, "a bot post with no user id stays rejected"
+assert B.accept(ev(ts="d.5", user=OWNER, bot_id="B0X"), OWNER, [], DOT) is False, "an owner-id bot echo stays rejected"
+assert B.accept(ev(ts="d.6", user=DOT, bot_id="B0DOT", subtype="message_changed"), OWNER, [], DOT) is False, "other subtypes stay rejected"
+assert B.accept(ev(ts="d.7", user="", bot_id="B0DOT"), OWNER, [], "") is False, "no roy_id file: no bot is trusted"
+assert B.role_of(DOT, OWNER, DOT) == "roy" and "approv" not in B.forward_text(ev("x", user=DOT), "roy").lower()
+br, out = mk(roy_id=DOT)
+for who, kw, why in (("U0OTHER", {"bot_id": "B0X"}, "in:bot-not-trusted"), ("U0STRANGER", {}, "in:unknown-user"), (None, {"bot_id": "B0Y"}, "in:bot-not-trusted")):
+    br.handle({"envelope_id": "D", "type": "events_api", "payload": {"event": ev("hi", user=who, ts="f." + str(who), **kw)}})
+    assert out.flags and out.flags[-1] == why, (why, out.flags)
+assert out.sent == [] and all("hi" not in f for f in out.flags), "drops are flagged by reason, never by text"
+br, out = mk(roy_id=DOT)
+for i in range(5):
+    r = {"envelope_id": f"B{i}", "type": "events_api", "payload": {"event": ev(f"dot request {i}", user=DOT, bot_id="B0DOT", ts=f"b.{i}")}}
+    br.handle(r); br.handle(r)       # Slack redelivers: still once
+assert len(out.sent) == 5 and [("dot request %d" % i) in out.sent[i][1] for i in range(5)] == [True] * 5 and out.flags == [], "burst of 5: all delivered once, none lost"
+assert out.sent[0][0] == "inspector"
 same = "ROY STATUS abc1234"
 for who, ok in ((OWNER, True), (ROY, True), ("U0OTHER", False), (None, False)):
     assert B.accept(ev("status please", user=who, ts="r." + str(who)), OWNER, [], ROY) is ok, who
