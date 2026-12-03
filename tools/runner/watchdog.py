@@ -28,7 +28,7 @@ Every minute it checks, deterministically:
   5g. #1177 main_red.py, every 2 min: main red for 30+ min -> ONE P0 issue (tools/file.py), green again -> closed; an unreadable CI state changes nothing
   5h. #1209 orphan_tick, every 2 min: an in-progress cloud issue with an open lane PR and NO live run (PC reboot) -> handed to the lanes poller again at its step (review/fix/resolve/merge), logged
   5e. #187 once a week: tools/test_garden.py (test trim proposal: ONE issue 'Test trim proposal (week N)'; it never deletes a test)
-  6. every sync_minutes: git pull --ff-only of the main checkout when clean (logs when it can't), so runner/watchdog/panel never run old code
+  6. #1877 every tick (sync_minutes = 1): git pull --ff-only of the main checkout when clean (logs when it can't), so runner/watchdog/panel never run old code
   6b. #326 mainsync.py: behind 10+ min or skipped twice in a row -> alarm (orchestrator + inspector, names the dirty files);
      a sync that changed the panel mod -> /reload-plugins to the orchestrator, CLAUDE.md/ORCHESTRATOR.md/inbox prompt -> re-read (when idle)
   7. #304: a network error (sync, or a tick that raised a network/timeout error) is retried next tick and only logged + told to the
@@ -664,8 +664,17 @@ def net_alarm(what, msg):
     text = f"network error {NET_ALARM} in a row ({what}): {msg[:200]}"
     log(text); alarm("NET", what, "WATCHDOG: " + text)
 
-SYNC_MIN = int(R.CFG.get("sync_minutes", 3))
+SYNC_MIN = int(R.CFG.get("sync_minutes", 1))     # #1877: every tick
 _sync = {"last": 0.0, "msg": ""}
+
+def restart_self():
+    """#1877: start the new watchdog on the code now in the checkout, after freeing the lock; True when it was started (the caller exits)."""
+    try:
+        lock = R.FileLock("watchdog"); lock.__exit__()
+        subprocess.Popen([R.pythonw(), str(R.HERE / "watchdog.py")], cwd=str(R.MAIN_CHECKOUT), close_fds=True)
+        return True
+    except Exception as e:
+        log(f"restart (#1877) failed: {e!r}"); return False
 
 def sync_tick():
     """Every SYNC_MIN minutes fast-forward the main checkout; log changes of state only. Network errors: retried next tick (#304).
@@ -682,6 +691,7 @@ def sync_tick():
     if game:
         ginfo = {}; R.sync_main(info=ginfo, checkout=game)
         mainsync.after_game(ginfo, time.time(), say=lambda t: alarm("SYNC", "", t), log=log, path=game)
+    if mainsync.code_tick(time.time(), say=lambda t: alarm("SYNC", "code", t), log=log, restart=restart_self): _exit(0)   # #1877: on the new code now
     k, net_now = net_streak(_net, "sync", msg)
     if k:
         _sync["last"] = 0.0
@@ -898,6 +908,8 @@ def main():
 
 def loop(once):
     log("watchdog started")
+    import mainsync
+    os.environ.setdefault(mainsync.BOOT_ENV, mainsync.boot_head())   # #1877: the checkout head this process's code is from
     W = sys.modules[__name__]
     st, seen = stamps(), set()                # #345: the per-file stamps of the LAST clean reload
     while True:

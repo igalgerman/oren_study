@@ -11,7 +11,7 @@ import runner as R
 import repos
 
 STATE = R.RUNS / "mainsync.json"
-BEHIND_MIN, SKIPS, AGAIN_MIN = 10, 2, 60
+BEHIND_MIN, SKIPS, AGAIN_MIN = 15, 2, 60     # #1877: behind main more than 15 min = alarm
 CONFIG = "tools/runner/config.toml"
 FIX_AGAIN_MIN = 24 * 60     # #1837: the known cause (the owner's edit of config.toml) is alarmed ONE time a day, not hourly
 FIX_CMD = ("git fetch origin && git show origin/main:tools/owner_scripts/1837_config_local.py > ../1837.py && python3 ../1837.py --check"
@@ -23,31 +23,85 @@ READS = {"CLAUDE.md": ("orchestrator", "inbox"), "ORCHESTRATOR.md": ("orchestrat
 
 # ---------- pure ----------
 def health(st, info, now, path=None):
-    """Pure: -> (new state, alarm text or None). info from R.sync_main: act pull|none|skip|fail|net, behind (None = unknown), why, dirty."""
+    """Pure: -> (new state, alarm text or None). info from R.sync_main: act pull|none|skip|fail|net, behind (None = unknown), why, dirty.
+    #1877: alarm AT ONCE when the fast-forward fails or the tree is dirty (any tracked file except config.local.toml); behind main
+    more than BEHIND_MIN minutes alarms too. Each alarm again at most once an hour (the known config.toml case once a day)."""
     st, act, behind = dict(st), info.get("act"), info.get("behind")
-    if act in ("pull", "none") or behind == 0:
+    dirty = info.get("dirty") or []
+    caught_up = act in ("pull", "none") or behind == 0
+    if caught_up and not dirty:
         return {"skips": 0}, None
-    if act in ("skip", "fail"):
-        st["skips"] = st.get("skips", 0) + 1
-        st["why"], st["dirty"] = info.get("why", ""), info.get("dirty") or []
-    if behind: st["behind"] = behind
-    st.setdefault("since", now)
-    late = now - st["since"] >= BEHIND_MIN * 60
+    if caught_up:                      # up to date but the tree is dirty: no behind clock, the dirty alarm still runs
+        st.update(skips=0, behind=0, dirty=dirty); st.pop("since", None)
+    else:
+        if act in ("skip", "fail"):
+            st["skips"] = st.get("skips", 0) + 1
+            st["why"], st["dirty"] = info.get("why", ""), dirty
+        if behind: st["behind"] = behind
+        st.setdefault("since", now)
+    late = "since" in st and now - st["since"] >= BEHIND_MIN * 60
     known = (st.get("dirty") or []) == [CONFIG]    # #1837: ONLY config.toml dirty = the owner overrides that belong in config.local.toml; mixed = the old hourly alarm + advice
-    if not (late or st.get("skips", 0) >= SKIPS) or now - st.get("alarmed", -1e18) < (FIX_AGAIN_MIN if known else AGAIN_MIN) * 60:
+    urgent = act == "fail" or bool(dirty)
+    if not (late or urgent or st.get("skips", 0) >= SKIPS) or now - st.get("alarmed", -1e18) < (FIX_AGAIN_MIN if known else AGAIN_MIN) * 60:
         return st, None
     st["alarmed"] = now
-    parts = [f"MAIN SYNC (#326): the {"game" if path else "main"} checkout {path or R.MAIN_CHECKOUT} is "
-             + (f"{st['behind']} commits behind origin/main" if st.get("behind") else "not synced with origin/main")
-             + f" for {int((now - st['since']) / 60)} min"]
-    if st.get("skips"): parts.append(f"sync skipped {st['skips']} times in a row: {st.get('why') or '?'}")
+    where = f"the {'game' if path else 'main'} checkout {path or R.MAIN_CHECKOUT}"
+    if "since" in st:
+        parts = [f"MAIN SYNC (#326): {where} is " + (f"{st['behind']} commits behind origin/main" if st.get("behind") else "not synced with origin/main")
+                 + f" for {int((now - st['since']) / 60)} min"]
+    else:
+        parts = [f"MAIN SYNC (#1877): {where} is up to date but the tree is dirty"]
+    if act == "fail": parts.append(f"the fast-forward failed: {st.get('why') or '?'}")
+    elif st.get("skips"): parts.append(f"sync skipped {st['skips']} times in a row: {st.get('why') or '?'}")
     if st.get("dirty"): parts.append("dirty files: " + ", ".join(st["dirty"][:20]) + (" ..." if len(st["dirty"]) > 20 else ""))
     if known and not path:
         parts.append(f"the owner's overrides sit in the tracked {CONFIG}. Fix = owner to-do item config-local-move (the owner runs it in the repo folder): {FIX_CMD}. "
                      f"It moves them to the untracked tools/runner/config.local.toml; the watchdog then fast-forwards by itself")
-    else:
+    elif dirty:
         parts.append(f"commit, stash or revert them in the {'game' if path else 'main'} checkout; the watchdog then fast-forwards it by itself")
     return st, ". ".join(parts) + "."
+
+STALE_MIN, RETRY_MIN = 15, 5
+BOOT_ENV = "ORENSYNC_BOOT_HEAD"      # survives importlib.reload of this module and watchdog.py (a global would not)
+
+def code_age(st, files, now):
+    """Pure (#1877): files = the restart_files that differ between the code this watchdog started on and origin/main.
+    -> (state, alarm or None). No files = running code is current. The alarm comes after STALE_MIN min, again hourly."""
+    if not files: return {}, None
+    st = dict(st); st.setdefault("since", now)
+    if now - st["since"] < STALE_MIN * 60 or now - st.get("alarmed", -1e18) < AGAIN_MIN * 60: return st, None
+    st["alarmed"] = now
+    return st, (f"CODE OLD (#1877): the running watchdog/runner code is older than main for {int((now - st['since']) / 60)} min "
+                f"({', '.join(f.rsplit('/', 1)[1] for f in files[:10])}); the restart on the new code did not happen. Check the watchdog window.")
+
+def restart_due(st, files_on_disk, now):
+    """Pure (#1877): True when the checkout on disk holds newer runner code than this process started on and the last try is RETRY_MIN old."""
+    return bool(files_on_disk) and now - (st or {}).get("tried", -1e18) >= RETRY_MIN * 60
+
+def _diff(a, b):
+    rc, out = R.run(["git", "-C", str(R.MAIN_CHECKOUT), "diff", "--name-only", a, b], timeout=60)
+    return [l.strip() for l in out.splitlines() if l.strip()] if rc == 0 else []
+
+def boot_head():
+    rc, out = R.run(["git", "-C", str(R.MAIN_CHECKOUT), "rev-parse", "HEAD"], timeout=60)
+    return out.strip() if rc == 0 else ""
+
+def code_tick(now, say, log, restart):
+    """#1877, every sync: compare the code this watchdog started on (BOOT_ENV head) with the checkout and origin/main. Newer runner code on disk
+    -> restart() (spawns the new watchdog, returns True when it did; the caller then exits). Older than origin/main for STALE_MIN -> ONE alarm. -> True when restarting."""
+    import os
+    boot = os.environ.get(BOOT_ENV, "")
+    if not boot: return False
+    st = load()
+    disk = restart_files(_diff(boot, "HEAD"))
+    st["code"], alarm = code_age(st.get("code") or {}, restart_files(_diff(boot, f"{R.REMOTE}/{R.BRANCH}")), now)
+    if alarm: say(alarm); log(alarm)
+    go = restart_due(st["code"], disk, now)
+    if go:
+        st["code"].setdefault("since", now); st["code"]["tried"] = now
+        log(f"restart (#1877): main checkout holds newer runner code ({', '.join(f.rsplit('/', 1)[1] for f in disk[:10])}); the watchdog restarts itself on it")
+    save(st)
+    return bool(go and restart())
 
 def restart_files(files):
     """Pure (#1837): the changed files that make the watchdog / runner run new code: tools/runner/*.py (not tests) and config.toml."""

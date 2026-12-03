@@ -18,24 +18,36 @@ NOW = 1_800_000_000.0
 st = {}
 skip = {"act": "skip", "behind": 3, "why": "main checkout has uncommitted changes", "dirty": ["oren2/index.html", "FLOW.md"]}
 st, al = M.health(st, skip, NOW)
-assert al is None, "one skip: no alarm yet"
-st, al = M.health(st, skip, NOW + 180)
-assert al and "2 times in a row" in al and "oren2/index.html" in al and "FLOW.md" in al and "3 commits behind" in al, al
+assert al and "oren2/index.html" in al and "FLOW.md" in al and "3 commits behind" in al, al     # #1877: a dirty tree alarms at once
 st, al = M.health(st, skip, NOW + 360)
 assert al is None, "same episode: not again within the hour"
-st, al = M.health(st, skip, NOW + 180 + 3600)
+st, al = M.health(st, skip, NOW + 3600)
 assert al, "still stuck an hour later: once more"
 st, al = M.health(st, {"act": "pull", "behind": 3}, NOW + 4000)
 assert al is None and not st.get("since") and st.get("skips") == 0, st
-# behind 10+ min without two skips in a row (e.g. ff-only failures alternating with network errors) -> alarm
+# #1877: skip without dirty files (wrong branch): the old rule, two skips in a row
+st, al = M.health({}, {"act": "skip", "behind": 1, "why": "main checkout is on x, not main", "dirty": []}, NOW); assert al is None
+st, al = M.health(st, {"act": "skip", "behind": 1, "why": "main checkout is on x, not main", "dirty": []}, NOW + 60)
+assert al and "2 times in a row" in al, al
+# #1877: a failed fast-forward alarms AT ONCE and names it
+st, al = M.health({}, {"act": "fail", "behind": 2, "why": "ff-only rc 128 diverged", "dirty": []}, NOW)
+assert al and "fast-forward failed" in al and "diverged" in al, al
+# #1877: up to date but dirty: alarm at once, no behind clock; clean again -> reset
+st, al = M.health({}, {"act": "none", "behind": 0, "dirty": ["FLOW.md"]}, NOW)
+assert al and "up to date but the tree is dirty" in al and "FLOW.md" in al and "since" not in st, (al, st)
+st, al = M.health(st, {"act": "none", "behind": 0, "dirty": ["FLOW.md"]}, NOW + 600); assert al is None, "once an hour"
+st, al = M.health(st, {"act": "none", "behind": 0, "dirty": []}, NOW + 700); assert al is None and st == {"skips": 0}, st
+# behind 15+ min without two skips in a row (e.g. ff-only failures alternating with network errors) -> alarm
 st = {}
-fail = {"act": "fail", "behind": 2, "why": "ff-only rc 1 not possible", "dirty": []}
+fail = {"act": "net", "behind": 2, "dirty": []}
 st, al = M.health(st, fail, NOW)
 assert al is None
 st, al = M.health(st, {"act": "net", "behind": None}, NOW + 300)   # network error: unknown, the clock keeps running
 assert al is None
-st, al = M.health(st, {"act": "net", "behind": None}, NOW + 601)
-assert al and "behind origin/main for 10 min" in al, al
+st, al = M.health(st, {"act": "net", "behind": None}, NOW + 899)
+assert al is None, "behind 14 min: not yet"
+st, al = M.health(st, {"act": "net", "behind": None}, NOW + 901)
+assert al and "behind origin/main for 15 min" in al, al
 # up to date -> reset
 st, al = M.health(st, {"act": "none", "behind": 0}, NOW + 700)
 assert al is None and st.get("skips") == 0 and not st.get("since")
@@ -109,7 +121,7 @@ assert len(said2) == 1 and "cannot be evaluated" in said2[0] and "inbox" not in 
 assert "build()" not in json.dumps(st)
 shows["NEW:tools/runner/recover.py"] = 'INBOX_PROMPT = ("new one")'
 # skips -> the alarm goes to say() (the watchdog: orchestrator + inspector)
-M.after_sync(skip, NOW, say=said.append, log=logs.append)
+M.save({}); M.after_sync(skip, NOW, say=said.append, log=logs.append)
 M.after_sync(skip, NOW + 180, say=said.append, log=logs.append)
 assert len(said) == 1 and "FLOW.md" in said[0], said
 
@@ -187,7 +199,7 @@ assert len(got) == 1 and got[0]["branch"] == "worktree-x" and got[0]["dirty"] is
 assert got[0]["head"] == git("rev-parse", "HEAD", cwd=wt_root / "x")
 
 # #793: the GAME checkout gets the same behind / dirty alarm (text names the game checkout)
-st, al = M.health({}, skip, NOW, path="/g/game"); st, al = M.health(st, skip, NOW + 180, path="/g/game")
+st, al = M.health({}, skip, NOW, path="/g/game")
 assert al and "game checkout /g/game" in al and "in the main checkout" not in al and "in the game checkout" in al, al
 print("test_mainsync: game checkout alarm ok")
 
@@ -209,22 +221,22 @@ git("checkout", "--", "tools/runner/runner.py", cwd=main)
 
 # the owner's config.toml edit is the known case: the alarm names the one-line fix and comes ONE time a day
 cfg_skip = {"act": "skip", "behind": 15, "why": "main checkout has uncommitted changes", "dirty": ["tools/runner/config.toml"]}
-st, al = M.health({}, cfg_skip, NOW); st, al = M.health(st, cfg_skip, NOW + 180)
+st, al = M.health({}, cfg_skip, NOW)
 assert al and "git show origin/main:tools/owner_scripts/1837_config_local.py > ../1837.py" in al and "python3 ../1837.py --check" in al and "tools/runner/config.toml" in al, al
 for k in range(1, 24):                                                                                     # hourly checks for 23 h: no second alarm
-    st, al2 = M.health(st, cfg_skip, NOW + 180 + k * 3600)
+    st, al2 = M.health(st, cfg_skip, NOW + k * 3600)
     assert al2 is None, (k, al2)
-st, al3 = M.health(st, cfg_skip, NOW + 180 + 24 * 3600)
+st, al3 = M.health(st, cfg_skip, NOW + 24 * 3600)
 assert al3 and "1837_config_local.py" in al3, "again after a day"
 other_skip = {"act": "skip", "behind": 3, "why": "main checkout has uncommitted changes", "dirty": ["FLOW.md"]}
-st, al = M.health({}, other_skip, NOW); st, al = M.health(st, other_skip, NOW + 180)
+st, al = M.health({}, other_skip, NOW)
 assert al and "1837_config_local" not in al, "other dirty files: the old text"
-st, al = M.health(st, other_skip, NOW + 180 + 3600)
+st, al = M.health(st, other_skip, NOW + 3600)
 assert al, "other dirty files: still hourly"
 mixed = {"act": "skip", "behind": 3, "why": "main checkout has uncommitted changes", "dirty": ["tools/runner/config.toml", "tools/runner/runner.py"]}
-st, al = M.health({}, mixed, NOW); st, al = M.health(st, mixed, NOW + 180)
+st, al = M.health({}, mixed, NOW)
 assert al and "commit, stash or revert them" in al and "1837_config_local" not in al and "tools/runner/runner.py" in al, al
-st, al = M.health(st, mixed, NOW + 180 + 3600)
+st, al = M.health(st, mixed, NOW + 3600)
 assert al, "config.toml plus another dirty file: still hourly, as before"
 
 # ---- 9. #1837: a pull that changed tools/runner/*.py or config.toml -> ONE logged restart line (the watchdog and the next runner pass load the new code) ----
@@ -242,4 +254,38 @@ logs.clear(); REAL_AFTER({"act": "pull", "behind": 1, "old": "B", "new": "C", "c
 rl = [l for l in logs if "restart" in l]
 assert len(rl) == 1 and "config.toml is read again at that runner pass and at the next watchdog restart" in rl[0], logs
 print("test_mainsync: #1837 ok")
+
+# ---- 10. #1877: running code older than main -> alarm after 15 min; newer code on disk -> the watchdog restarts itself ----
+files = ["tools/runner/runner.py"]
+st, al = M.code_age({}, files, NOW); assert al is None and st["since"] == NOW
+st, al = M.code_age(st, files, NOW + 14 * 60); assert al is None
+st, al = M.code_age(st, files, NOW + 15 * 60); assert al and "CODE OLD" in al and "runner.py" in al, al
+st, al = M.code_age(st, files, NOW + 20 * 60); assert al is None, "once an hour"
+st, al = M.code_age(st, files, NOW + 15 * 60 + 3600); assert al, "again an hour later"
+assert M.code_age(st, [], NOW) == ({}, None), "current code: reset"
+assert M.restart_due({}, files, NOW) and not M.restart_due({}, [], NOW)
+assert not M.restart_due({"tried": NOW}, files, NOW + 60) and M.restart_due({"tried": NOW}, files, NOW + 301), "retry after 5 min only"
+# code_tick with fakes
+diffs = {("BOOT", "HEAD"): ["tools/runner/runner.py", "FLOW.md"], ("BOOT", "origin/main"): ["tools/runner/runner.py"]}
+M._diff = lambda a, b: diffs.get((a, b), [])
+R.REMOTE, R.BRANCH = "origin", "main"
+M.save({}); said, logs, restarts = [], [], []
+os.environ.pop(M.BOOT_ENV, None)
+assert M.code_tick(NOW, said.append, logs.append, lambda: restarts.append(1) or True) is False and not restarts, "no boot head: nothing"
+os.environ[M.BOOT_ENV] = "BOOT"
+assert M.code_tick(NOW, said.append, logs.append, lambda: restarts.append(1) or True) is True and restarts == [1], "newer code on disk: restart"
+assert any("restart (#1877)" in l and "runner.py" in l for l in logs), logs
+assert M.code_tick(NOW + 60, said.append, logs.append, lambda: restarts.append(1) or True) is False and restarts == [1], "tried a minute ago: not again"
+assert M.code_tick(NOW + 16 * 60, said.append, logs.append, lambda: False) is False and any("CODE OLD" in t for t in said), said   # restart failed twice over 15 min: alarm
+diffs.clear()
+assert M.code_tick(NOW + 99999, said.append, logs.append, lambda: restarts.append(1)) is False and M.load()["code"] == {}, "up to date again"
+# watchdog: a restart ends the process (fake _exit / spawn)
+exits, spawned = [], []
+W._exit = exits.append; W.restart_self = lambda: spawned.append(1) or True
+M.code_tick = lambda now, say, log, restart: restart()
+W._sync["last"] = 0.0; W.R.sync_main = lambda info=None, checkout=None: ""
+M.after_sync = lambda *a, **k: None
+W.sync_tick()
+assert spawned == [1] and exits == [0], (spawned, exits)
+print("test_mainsync: #1877 ok")
 print("test_mainsync: ok")
