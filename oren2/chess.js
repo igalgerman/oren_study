@@ -81,6 +81,7 @@ function suggest(p){const ms=queenOnly(legal(p));if(!ms.length)return null;let b
 function botPick(p,lvl=1,rnd=Math.random){const all=legal(p),ms=queenOnly(all);if(!ms.length)return null;const pk=a=>a[Math.floor(rnd()*a.length)];
   const fix=m=>{if(!m.pr)return m;return Object.assign({},m,{pr:m.pc==='p'?'q':'Q'});};
   if(lvl<=1){const caps=ms.filter(m=>m.cap);return fix(pk(caps.length?caps:ms));}
+  if(lvl>=4)return fix(searchPick(p,Math.min(2,lvl-4),()=>rnd()*.5));
   const sc=ms.map(m=>[m,moveScore(p,m)]);const top=Math.max(...sc.map(x=>x[1]));
   const slack=lvl===2?4:1;const pool=sc.filter(x=>x[1]>=top-slack).map(x=>x[0]);return fix(pk(pool));}
 /* the kind of a good move, for one positive line from the friend ('' = nothing special) */
@@ -117,11 +118,29 @@ function defend(p,goal='mate',max=3,rnd=Math.random){const ms=legal(p).filter(m=
   const centre=s=>{const f=s&7,r=s>>3;return -(Math.abs(f-3.5)+Math.abs(r-3.5));};
   let best=null,bs=-1e9;for(const m of ms){const a=make(p,m);const k=winIn(a,max,goal);const v=(k?k:max+1)*1000+(m.cap?VAL[m.cap.toLowerCase()]*10:0)+centre(m.t)*2+rnd();if(v>bs){bs=v;best=m;}}
   return best&&best.pr?Object.assign({},best,{pr:'q'}):best;}
+/* ---- #1750 the friend at 6 levels: 1-3 = the gentle bot above; 4 sees the captures that answer its move, 5 also looks one of the kid's replies ahead, 6 two (material + captures, a mate counts +-100),
+   moveScore breaks a tie, a tiny random keeps the games different ---- */
+const BOT_MAX=6;
+function searchPick(p,d,rnd){const ms=queenOnly(legal(p));if(!ms.length)return null;const w=p.t==='w';let best=null,bs=-1e9;
+  for(const m of ms){const a=make(p,m),st=status(a);const v=st==='mate'?(w?100:-100):st==='stale'?0:tsearch(a,d);const sc=(w?v:-v)*100+moveScore(p,m)+rnd();if(sc>bs){bs=sc;best=m;}}
+  return best;}
+/* the level after a game: up after 2 wins at this level, down after 3 losses at this level (a draw changes nothing); the counts start again at every change */
+function levelAfter(z,res){let gl=Math.max(1,Math.min(BOT_MAX,(z&&z.gl)|0||1)),gw=(z&&z.gw)|0,gls=(z&&z.gls)|0;
+  if(res==='win'){gw++;if(gw>=2){if(gl<BOT_MAX)gl++;gw=0;gls=0;}}
+  else if(res==='lose'){gls++;if(gls>=3){if(gl>1)gl--;gw=0;gls=0;}}
+  return {gl,gw,gls};}
+/* after a game: the kid's best move (one good moment, always one when he moved) and one "next time try ..." (the move where the friend's hint was much better) */
+function gameReview(rec){let best=null,bs=-1e9,next=null,gap=4;
+  for(const r of rec){const sc=moveScore(r.p,r.m);if(sc>bs){bs=sc;best=r;}
+    const s=suggest(r.p);if(!s)continue;const g=moveScore(r.p,s)-sc;if(g>gap){gap=g;next={r,better:s};}}
+  let tip='dev';if(next){const p=next.r.p,m=next.r.m,a=make(p,m),op=p.t==='w'?'b':'w';
+    if(status(make(p,next.better))==='mate')tip='mate';else if(!m.cap&&attacked(a.b,m.t,op)&&!attacked(a.b,m.t,p.t))tip='guard';else if(next.better.cap)tip='cap';else tip='dev';}
+  return {best,next,tip};}
 const START='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -';
 /* hand-made mate-in-one puzzles (white to move), easy -> harder; verified by the tests */
 const PUZ=['6k1/5ppp/8/8/8/8/8/R5K1 w - -','6k1/5ppp/8/8/8/8/5PPP/3Q2K1 w - -','3k4/8/3K4/8/8/8/8/7R w - -','k7/7R/8/8/8/8/8/6RK w - -',
   '4k3/8/4K3/8/8/8/8/7Q w - -','k7/8/1K6/8/8/8/7Q/8 w - -','6rk/6pp/8/6N1/8/8/8/6K1 w - -','7k/8/6K1/8/8/8/8/1Q6 w - -'];
-const ENG={fromFEN,toFEN,attacked,inCheck,pseudo,legal,make,status,perft,mates,sqName,sqOf,START,PUZ,solvePath,minMoves,moveScore,suggest,botPick,goodKind,mat,tactGood,wins,winMoves,winIn,defend};
+const ENG={fromFEN,toFEN,attacked,inCheck,pseudo,legal,make,status,perft,mates,sqName,sqOf,START,PUZ,solvePath,minMoves,moveScore,suggest,botPick,goodKind,mat,tactGood,wins,winMoves,winIn,defend,BOT_MAX,levelAfter,gameReview};
 if(typeof module!=='undefined'&&module.exports){module.exports=ENG;}
 if(typeof window==='undefined')return;
 window.CHESS={ENG};
@@ -196,7 +215,9 @@ function lesson(id,title,tasks,back,opts={}){let i=0,err=0,gems=0;O.setScreen('s
   function done(e,el){err+=e;const g=e?(e>=2?0:1):2;if(g){gems+=g;O.addGems(g,el||wrap);O.floatText(el||wrap,'+'+g);}
     setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i<tasks.length)show();else finish();},D(e>=2?2200:1400));}
   function finish(){CUR=null;const n=tasks.length;const st=err<=Math.max(1,n*.1)?3:err<=Math.max(3,n*.3)?2:1;const bonus=5+st*2;O.addGems(bonus);
-    const sub=opts.onEnd?opts.onEnd(st)||'':'';T.record(id,st);T.result({title:opts.done||'כָּל הַכָּבוֹד!',sub,stars:st,gems:gems+bonus,back,again:opts.again});}
+    const was=fin(id);let sub=opts.onEnd?opts.onEnd(st)||'':'';T.record(id,st);
+    if(!was&&STICK[id]&&fin(id)){const sl=stickLine(id);sub=sub?sub+' '+sl:sl;}   /* #1750 a new sticker the first time a chapter is done */
+    T.result({title:opts.done||'כָּל הַכָּבוֹד!',sub,stars:st,gems:gems+bonus,back,again:opts.again});}
   window.__quiz={get ans(){return CUR&&CUR.ans?CUR.ans():undefined;},get i(){return i;},get wrap(){return wrap;}};
   show();if(opts.coach){if(CUR&&CUR.el&&CUR.lit&&CUR.lit.length)litShow(CUR.el,CUR.lit);else{SHOW.n=0;SHOW.said=true;coachSay(NOW);}}}
 const prompt=(wrap,html,sub)=>{const c=h('div','prq tqc czq',`<div class="qq">${html}</div>${sub?`<div class="czsub">${sub}</div>`:''}`);wrap.appendChild(c);say(html+(sub?' '+sub:''));return c;};
@@ -433,20 +454,25 @@ function runOpen(back){lesson('chess-open','אֵיךְ מַתְחִילִים מ
 const botMove=(p,lvl=1)=>botPick(p,lvl);
 const PRAISE={mate:'מָט! כָּל הַכָּבוֹד!',cap:'יָפֶה! אָכַלְתָּ כְּלִי!',check:'שַׁח! רַעְיוֹן יָפֶה!',castle:'צְרִיחָה! הַמֶּלֶךְ מוּגָן!',dev:'יָפֶה! הוֹצֵאתָ כְּלִי לַמִּשְׂחָק!',center:'יָפֶה! אַתָּה שׁוֹלֵט בָּאֶמְצַע!'};
 const hintLine=pc=>`אוּלַי תִּסְתַּכֵּל עַל ${NM[pc.toUpperCase()][1]} שֶׁלְּךָ?`;
-/* the best move the kid played in the game (by the same score as the hint), shown after the game; null when nothing special */
-function bestOfGame(rec){let best=null,bs=1;for(const r of rec){const sc=moveScore(r.p,r.m);if(sc>bs){bs=sc;best=r;}}return best;}
+/* #1750 the level line on the result card, and the games vs the friend per day (the parent day view): {day: [games, wins]}, the last 40 days */
+const LVL_UP='עָלִיתָ שָׁלָב! הֶחָבֵר יְשַׂחֵק קְצָת יוֹתֵר חָזָק.',LVL_DOWN='בַּפַּעַם הַבָּאָה הֶחָבֵר יְשַׂחֵק קְצָת יוֹתֵר בְּנַחַת.';
+function countGame(cz,res){const g=cz.gd||(cz.gd={}),k=O.today(),x=g[k]||(g[k]=[0,0]);x[0]++;if(res==='win')x[1]++;const ks=Object.keys(g).sort();while(ks.length>40)delete g[ks.shift()];}
+/* "next time try ...": one tip after the game, by the kind of the better move (positive words, never what went wrong) */
+const TIP={mate:'בַּפַּעַם הַבָּאָה נַסֵּה לְחַפֵּשׂ שַׁח שֶׁהוּא גַּם מָט.',guard:'בַּפַּעַם הַבָּאָה נַסֵּה לִבְדֹּק, לִפְנֵי שֶׁאַתָּה זָז, אִם מִישֶׁהוּ יָכוֹל לֶאֱכֹל אֶת הַכְּלִי שֶׁלְּךָ.',
+  cap:'בַּפַּעַם הַבָּאָה נַסֵּה לְחַפֵּשׂ כְּלִי שֶׁאֶפְשָׁר לֶאֱכֹל בְּחִנָּם.',dev:'בַּפַּעַם הַבָּאָה נַסֵּה לְהוֹצִיא אֶת הַפָּרָשִׁים וְהָרָצִים, וְלַעֲשׂוֹת צְרִיחָה.'};
 function runGame(back){O.setScreen('sTal','valley',back);T.hudT('מְשַׂחֲקִים!');const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz');s.appendChild(wrap);
-  const cz=ST(),lvl=Math.max(1,Math.min(3,cz.gl|0||1));coach(COACH.game);
+  const cz=ST(),lvl=Math.max(1,Math.min(BOT_MAX,cz.gl|0||1));coach(COACH.game);
   let p=fromFEN(START),last=null,lock=false,over=false,hs=null,hints=0;const rec=[];const msg=h('div','lcap czmsg','אַתָּה הַלְּבָנִים. הָזֵז כְּלִי, כְּמוֹ הַחֵץ!');say(msg.textContent);O.say(T.spk?T.spk(msg.textContent):msg.textContent);
   const el=boardEl(null);const hb=h('button','bigbtn plain sm czhint','רֶמֶז');wrap.append(msg,el,hb);const arrow=hintArrow(el,sqOf('e2'),sqOf('e4'));litShow(el,[sqOf('e2'),sqOf('e4')]);
   const end=res=>{over=true;lock=true;CUR=null;const st=res==='win'?3:res==='draw'?2:1;const g=res==='win'?10:3;O.addGems(g);T.record('chess-play',st);
-    cz.gl=res==='win'?Math.min(3,lvl+1):res==='lose'?Math.max(1,lvl-1):lvl;O.persist();
-    const result=()=>T.result({title:res==='win'?'מָט! נִצַּחְתָּ!':res==='draw'?'תֵּיקוּ!':'הַמַּחְשֵׁב נִצֵּחַ הַפַּעַם.',sub:res==='lose'?'נְשַׂחֵק שׁוּב?':'',stars:st,gems:g,back,again:()=>runGame(back)});
-    const bst=bestOfGame(rec);setTimeout(()=>{if(bst)showBest(back,bst,result);else result();},D(900));};
+    Object.assign(cz,levelAfter(cz,res));countGame(cz,res);O.persist();
+    const lv=cz.gl>lvl?LVL_UP:cz.gl<lvl?LVL_DOWN:'';
+    const result=()=>T.result({title:res==='win'?'מָט! נִצַּחְתָּ!':res==='draw'?'תֵּיקוּ!':'הֶחָבֵר נִצֵּחַ הַפַּעַם.',sub:lv||(res==='lose'?'נְשַׂחֵק שׁוּב?':''),stars:st,gems:g,back,again:()=>runGame(back)});
+    const rv=gameReview(rec);setTimeout(()=>{if(rv.best)showBest(back,rv,result);else result();},D(900));};
   const after=()=>{const st=status(p);if(st==='mate')return end(p.t==='b'?'win':'lose'),true;if(st==='stale'||(p.ply|0)>=200||onlyKings(p.b))return end('draw'),true;return false;};
   const mv=mover(el,()=>p,{dots:true,locked:()=>lock||p.t!=='w',last:()=>last,hint:()=>hs,onMove:(m)=>{if(!m){sfx.no();mv.draw();return;}
     const p0=p,kind=goodKind(p0,m);rec.push({p:p0,m});hs=null;
-    p=make(p,m);last=[m.f,m.t];arrow.remove();sfx.pop(m.cap?4:2);mv.draw();if(kind)coachSay(PRAISE[kind]);if(after())return;lock=true;msg.textContent='הַמַּחְשֵׁב חוֹשֵׁב…';
+    p=make(p,m);last=[m.f,m.t];arrow.remove();sfx.pop(m.cap?4:2);mv.draw();if(kind)coachSay(PRAISE[kind]);if(after())return;lock=true;msg.textContent='הֶחָבֵר חוֹשֵׁב…';
     setTimeout(()=>{if(!el.isConnected||over)return;const b=botMove(p,lvl);p=make(p,b);last=[b.f,b.t];sfx.pop(b.cap?1:0);lock=false;mv.draw();if(after())return;msg.textContent=inCheck(p)?'שַׁח! הַצֵּל אֶת הַמֶּלֶךְ.':'תּוֹרְךָ.';},D(700));}});
   /* the hint: the friend points at ONE of the kid's pieces ("maybe look at your knight?"); it never plays the move */
   const giveHint=()=>{if(lock||over||p.t!=='w')return null;const m=suggest(p);if(!m)return null;hints++;hs=m.f;arrow.remove();mv.draw();coachSay(hintLine(m.pc));return m;};
@@ -455,10 +481,11 @@ function runGame(back){O.setScreen('sTal','valley',back);T.hudT('מְשַׂחֲ�
   CUR={get pos(){return p;},get lvl(){return lvl;},get hints(){return hints;},get rec(){return rec;},hint:giveHint,play:m=>{el.querySelector(`[data-s="${m.f}"]`).click();el.querySelector(`[data-s="${m.t}"]`).click();},end};}
 /* after the game: the kid's best move of the game on its board, with the friend's one positive line */
 const bestLine=pc=>{const [,def,fem]=NM[pc.toUpperCase()];return `זֶה הַמַּהֲלָךְ הַכִּי יָפֶה שֶׁלְּךָ: ${def} שֶׁלְּךָ ${fem?'הָלְכָה':'הָלַךְ'} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה!`;};
-function showBest(back,r,next){O.setScreen('sTal','valley',back);T.hudT('הַמַּהֲלָךְ הַיָּפֶה שֶׁלְּךָ');const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz');s.appendChild(wrap);
-  const t=bestLine(r.m.pc);
-  prompt(wrap,t);coach(t);const el=boardEl(null);paint(el,r.p.b,{sel:r.m.f,good:new Set([r.m.t])});wrap.appendChild(el);
-  const bt=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');bt.onclick=()=>{sfx.pop(2);next();};wrap.appendChild(bt);CUR={best:r,solve:()=>bt.click()};}
+/* #1750 one good moment (the board) and one "next time try ..." line under it */
+function showBest(back,rv,next){const r=rv.best;O.setScreen('sTal','valley',back);T.hudT('הַמַּהֲלָךְ הַיָּפֶה שֶׁלְּךָ');const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz');s.appendChild(wrap);
+  const t=bestLine(r.m.pc),tip=TIP[rv.tip]||TIP.dev;
+  prompt(wrap,t,tip);coach(t+' '+tip);const el=boardEl(null);paint(el,r.p.b,{sel:r.m.f,good:new Set([r.m.t])});wrap.appendChild(el);
+  const bt=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');bt.onclick=()=>{sfx.pop(2);next();};wrap.appendChild(bt);CUR={best:r,tip,solve:()=>bt.click()};}
 /* a big arrow over the board (first-move hint); squares in board % coordinates */
 function hintArrow(el,a,b){const c=s=>[(s&7)*12.5+6.25,(7-(s>>3))*12.5+6.25];const [x1,y1]=c(a),[x2,y2]=c(b);
   const g=h('div','czarrow',`<svg viewBox="0 0 100 100" aria-hidden="true"><defs><marker id="czah" markerWidth="4" markerHeight="4" refX="2" refY="2" orient="auto"><path d="M0 0 L4 2 L0 4 Z" fill="#2f9e44"/></marker></defs><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2+4}" stroke="#2f9e44" stroke-width="4.5" stroke-linecap="round" marker-end="url(#czah)" opacity=".85"/></svg>`);el.appendChild(g);return g;}
@@ -616,6 +643,62 @@ function endTask(ch,pz){return (wrap,done)=>{const p0=fromFEN(pz.fen),goal=ch.go
 function runEnd(ch,back){tdemo(ch,back,()=>lesson(ch.id,ch.name,ch.puz.map(z=>endTask(ch,z)),back,{done:ch.done,again:()=>runEnd(ch,back)}));}
 const ENDG_ACTS=ENDG.map((t,i)=>({id:t.id,name:t.name,icon:()=>piece(t.icon),run:b=>runEnd(t,b),avail:()=>ok2(i?ENDG[i-1].id:TACT[TACT.length-1].id)}));
 
+/* ---------- #1750 part 4: the chess world (a map of islands), the daily puzzle, playing with Dad/Mom ---------- */
+/* an original sticker per chapter: earned the first time the chapter is done (2+ stars) */
+const STICK={'chess-board':'🗺️','chess-moves':'👣','chess-mini':'⭐','chess-capture':'🍒','chess-check':'🛡️','chess-mate':'👑','chess-open':'🚪',
+  'chess-fork':'🍴','chess-pin':'📌','chess-skewer':'🍢','chess-disc':'🔦','chess-guard':'🧮','chess-trade':'🪙',
+  'chess-backrank':'🧱','chess-qmate':'💎','chess-ladder':'🪜','chess-rmate':'📦','chess-pawn':'🏁','chess-stale':'🤝'};
+const stickLine=id=>`קִבַּלְתָּ מַדְבֵּקָה חֲדָשָׁה! ${STICK[id]}`;
+const stickers=()=>Object.keys(STICK).map(id=>({id,s:STICK[id],got:fin(id)}));
+/* ---- the daily puzzle: one puzzle a day from the chapters he finished (the task pool #360: a puzzle he missed or left comes back on a later day) ---- */
+const DBANK='chess-daily';
+const dayNo=()=>window.LEARN&&LEARN.dayNum?LEARN.dayNum():Math.floor(Date.now()/864e5);
+/* every puzzle of a finished chapter: mate in one, the tactics, the endgames (key = chapter:index) */
+function dailyItems(){const out=[];const add=(id,n)=>{if(fin(id))for(let i=0;i<n;i++)out.push({k:id+':'+i,id,i});};
+  add('chess-mate',PUZ.length);TACT.forEach(t=>add(t.id,t.puz.length));ENDG.forEach(t=>add(t.id,t.puz.length));return out;}
+function dailyTask(it){if(it.id==='chess-mate')return mateTask(PUZ[it.i]);const t=TACT.find(x=>x.id===it.id);if(t)return tactTask(t,t.puz[it.i]);const e=ENDG.find(x=>x.id===it.id);return endTask(e,e.puz[it.i]);}
+/* today's puzzle: the same one all day; a new day first puts yesterday's unsolved one back in the pool (missed), then the pool picks (missed ones that are due first) */
+function dailyPick(){const cz=ST(),day=dayNo(),items=dailyItems();if(!items.length)return null;const L=window.LEARN;
+  if(cz.dp&&cz.dp.d===day){const x=items.find(y=>y.k===cz.dp.k);if(x)return x;}
+  if(cz.dp&&cz.dp.d<day&&!cz.dp.r&&L&&L.seen)L.seen(DBANK,cz.dp.k,false);
+  const r=L&&L.pickItem?L.pickItem(DBANK,items):null;const it=r?items.find(y=>y.k===r.item.k):pick(items);cz.dp={d:day,k:it.k};O.persist();return it;}
+const dailyDone=()=>{const dp=ST().dp;return !!(dp&&dp.d===dayNo()&&dp.r);};
+function runDaily(back){const it=dailyPick();if(!it){back();return;}let e0=0;const inner=dailyTask(it);
+  const task=(wrap,done)=>inner(wrap,(e,el)=>{e0=e;done(e,el);});
+  lesson('chess-daily','הַחִידָה הַיּוֹמִית',[task],back,{coach:'הַחִידָה שֶׁל הַיּוֹם! הִיא מִפֶּרֶק שֶׁכְּבָר סִיַּמְתָּ.',done:'פָּתַרְתָּ אֶת הַחִידָה הַיּוֹמִית!',
+    onEnd:()=>{const cz=ST();if(window.LEARN&&LEARN.seen)LEARN.seen(DBANK,it.k,e0===0,false);cz.dp={d:dayNo(),k:it.k,r:1};O.persist();return e0?'נִפְגֹּשׁ אֶת הַחִידָה הַזֹּאת שׁוּב בְּיוֹם אַחֵר.':'';}});
+  if(CUR)CUR.daily=it;}
+/* ---- two players on one device: the kid (white) and Dad or Mom (black); no bot. The friend gives a hint only when the kid asks, only on his turn ---- */
+const DUO_HI='מְשַׂחֲקִים בִּשְׁנַיִם! אַתָּה הַלְּבָנִים, וְאַבָּא אוֹ אִמָּא הַשְּׁחֹרִים. רוֹצֶה רֶמֶז? לְחַץ עַל ״רֶמֶז״.';
+function runDuo(back){O.setScreen('sTal','valley',back);T.hudT('מְשַׂחֲקִים בִּשְׁנַיִם');const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz');s.appendChild(wrap);
+  coach(DUO_HI);let p=fromFEN(START),last=null,over=false,hs=null,hints=0;
+  const msg=h('div','lcap czmsg','');const el=boardEl(null);const hb=h('button','bigbtn plain sm czhint','רֶמֶז');wrap.append(msg,el,hb);
+  const turn=()=>{hb.hidden=p.t!=='w';msg.textContent=(inCheck(p)?'שַׁח! ':'')+(p.t==='w'?'תּוֹרְךָ! אַתָּה הַלְּבָנִים.':'עַכְשָׁו תּוֹר אַבָּא אוֹ אִמָּא.');say(msg.textContent);};
+  const end=res=>{over=true;hb.hidden=true;const st=res==='w'?3:2;const g=res==='w'?6:4;O.addGems(g);T.record('chess-duo',st);O.persist();
+    setTimeout(()=>{CUR=null;T.result({title:res==='w'?'מָט! נִצַּחְתָּ!':res==='b'?'מָט! הַפַּעַם אַבָּא אוֹ אִמָּא נִצְּחוּ.':'תֵּיקוּ!',sub:'מִשְׂחָק יָפֶה! נְשַׂחֵק שׁוּב?',stars:st,gems:g,back,again:()=>runDuo(back)});},D(900));};
+  const mv=mover(el,()=>p,{dots:true,locked:()=>over,last:()=>last,hint:()=>hs,onMove:m=>{if(!m){sfx.no();mv.draw();return;}
+    p=make(p,m);last=[m.f,m.t];hs=null;sfx.pop(m.cap?4:2);mv.draw();const st=status(p);
+    if(st==='mate')return end(p.t==='b'?'w':'b');if(st==='stale'||(p.ply|0)>=200||onlyKings(p.b))return end('draw');turn();}});
+  const giveHint=()=>{if(over||p.t!=='w')return null;const m=suggest(p);if(!m)return null;hints++;hs=m.f;mv.draw();coachSay(hintLine(m.pc));return m;};
+  hb.onclick=()=>{sfx.pop(1);giveHint();};mv.draw();turn();
+  CUR={duo:true,get pos(){return p;},get hints(){return hints;},get over(){return over;},hint:giveHint,tap:sq=>el.querySelector(`[data-s="${sq}"]`).click(),
+    play:m=>{el.querySelector(`[data-s="${m.f}"]`).click();el.querySelector(`[data-s="${m.t}"]`).click();}};}
+/* ---- the chess world: the course as a path of islands; each stone = a step with its stars and sticker; the next step glows ---- */
+const ISL=[{n:'אִי הַיְּסוֹדוֹת',e:'🏝️',ids:['chess-board','chess-moves','chess-mini','chess-capture','chess-check','chess-mate','chess-open']},
+  {n:'אִי הַתַּכְסִיסִים',e:'🌋',ids:TACT.map(t=>t.id)},{n:'אִי הַסִּיּוּמִים',e:'🏔️',ids:ENDG.map(t=>t.id)},{n:'אִי הַמִּשְׂחָקִים',e:'🏰',ids:['chess-play','chess-duo']}];
+const LOCKED='הַשָּׁלָב הַזֶּה עוֹד סָגוּר. קֹדֶם נְסַיֵּם אֶת הַשְּׁלַבִּים שֶׁלְּפָנָיו.';
+const actOf=id=>ACTS.find(a=>a.id===id)||(id==='chess-duo'?DUO:null);
+const isOpen=id=>{const a=actOf(id);return !!a&&(!a.avail||a.avail());};
+function runMap(back){O.setScreen('sTal','valley',back);T.hudT('עוֹלַם הַשַּׁחְמָט');const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz czmap');s.appendChild(wrap);
+  const me=()=>runMap(back);const nx=dayStep()||'chess-play';let nb=null;
+  ISL.forEach(isl=>{const box=h('div','czisl'+(isl.ids.some(isOpen)?'':' shut'));box.appendChild(h('div','czih',`<span class="czie" aria-hidden="true">${isl.e}</span><b>${isl.n}</b>`));
+    const row=h('div','czstones');isl.ids.forEach(id=>{const a=actOf(id),op=isOpen(id),st=stars(id);
+      const b=h('button','czstone'+(op?'':' shut')+(id===nx?' next':''),`<span class="czsi">${a.icon()}</span><span class="czsn">${a.name}</span><span class="czss">${[0,1,2].map(k=>`<i class="${k<st?'on':''}">★</i>`).join('')}</span>${STICK[id]&&fin(id)?`<span class="czsk" aria-hidden="true">${STICK[id]}</span>`:''}${op?'':'<span class="czlk" aria-hidden="true">🔒</span>'}`);
+      b.dataset.id=id;b.onclick=()=>{if(!op){sfx.no();say(LOCKED);O.say&&O.say(T.spk?T.spk(LOCKED):LOCKED);return;}sfx.pop(2);a.run(me);};if(id===nx)nb=b;row.appendChild(b);});
+    box.appendChild(row);wrap.appendChild(box);});
+  const nm=(actOf(nx)||{}).name||'';say(`עוֹלַם הַשַּׁחְמָט! הַשָּׁלָב הַבָּא מְחַכֶּה לְךָ: ${nm}.`);
+  if(nb&&nb.scrollIntoView)setTimeout(()=>{if(nb.isConnected)nb.scrollIntoView({block:'center'});},D(200));
+  CUR={map:true,next:nx,stone:id=>wrap.querySelector(`.czstone[data-id="${id}"]`),solve:()=>nb&&nb.click()};}
 /* ---------- registration + parent info ---------- */
 /* #1742 a step opens after 2+ stars on the one before it (a piece lesson also needs its pieces learned) */
 const ok2=id=>stars(id)>=2;
@@ -632,16 +715,25 @@ const ACTS=[
   ...TACT_ACTS,
   ...ENDG_ACTS,
   {id:'chess-play',name:'מְשַׂחֲקִים!',icon:()=>piece('N'),long:1,run:runGame,avail:()=>ok2('chess-open')}];
+/* #1750 the map is the one entry in the building; the course steps open from the map (noMenu), the daily puzzle only from the day's path */
+ACTS.forEach(a=>{a.noMenu=1;});
+const DUO={id:'chess-duo',name:'מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא',icon:()=>piece('k'),long:1,noMenu:1,run:runDuo,avail:()=>ok2('chess-open')};
+const DAILY={id:'chess-daily',name:'הַחִידָה הַיּוֹמִית',icon:()=>piece('Q'),noMenu:1,noDaily:1,run:runDaily,avail:()=>dailyItems().length>0};
+const WORLD={id:'chess-world',name:'עוֹלַם הַשַּׁחְמָט',icon:()=>piece('N'),noDaily:1,run:runMap};
 const SKILLS={'שחמט':ACTS.map(a=>a.id)};
 let reg=false;
-function register(building){if(reg)return;reg=true;(building||T.building)({id:'chess',name:'מוֹעֲדוֹן הַשַּׁחְמָט',color:'#6b4f3a',bg:'valley',icon:()=>piece('N'),blurb:'לוֹמְדִים לְשַׂחֵק שַׁחְמָט, צַעַד אַחַר צַעַד.',acts:ACTS});
+function register(building){if(reg)return;reg=true;(building||T.building)({id:'chess',name:'מוֹעֲדוֹן הַשַּׁחְמָט',color:'#6b4f3a',bg:'valley',icon:()=>piece('N'),blurb:'לוֹמְדִים לְשַׂחֵק שַׁחְמָט, צַעַד אַחַר צַעַד.',acts:[WORLD,...ACTS,DUO,DAILY]});
   const g=(T.GROUPS||[]).find(x=>x.id==='explore');if(g&&!g.ids.includes('chess'))g.ids.push('chess');}
 function skills(){const tl=T.S().tl;return Object.entries(SKILLS).map(([name,ids])=>({name,ids,stars:ids.reduce((a,id)=>a+((tl[id]||{}).s|0),0),max:ids.length*3,plays:ids.reduce((a,id)=>a+((tl[id]||{}).n|0),0),level:ST().mv}));}
 /* the course step the kid reached (the parent day view), and the one chess lesson the day's path offers while the course is not finished */
 function progress(){const ids=ACTS.map(a=>a.id);let k=0;while(k<ids.length&&fin(ids[k]))k++;const a=ACTS[Math.min(k,ids.length-1)];
   return {step:Math.min(k+1,ids.length),done:k,total:ids.length,name:a.name,played:ids.some(id=>stars(id)>0),finished:k>=ids.length};}
 function dayStep(){const a=ACTS.find(x=>!x.long&&!fin(x.id)&&(!x.avail||x.avail()));return a?a.id:null;}
-Object.assign(window.CHESS,{TACT,ENDG,STALE_MSG,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
+/* #1750 the day's chess steps: the next course lesson (while the course is not finished) and the daily puzzle (once a chapter with puzzles is done, until solved today) */
+function daySteps(){const out=[];const a=dayStep();if(a)out.push(a);if(DAILY.avail()&&!dailyDone())out.push('chess-daily');return out;}
+/* the parent day view: the level vs the friend, the games vs the friend on day d [games, wins], the chapters done (with a sticker) */
+function parentInfo(d){const cz=ST(),g=(cz.gd||{})[d]||[0,0];const st=stickers();return {lvl:Math.max(1,Math.min(BOT_MAX,cz.gl|0||1)),max:BOT_MAX,games:g[0],wins:g[1],played:stars('chess-play')>0||!!cz.gd,chapters:st.filter(x=>x.got).length,total:st.length};}
+Object.assign(window.CHESS,{STICK,stickers,ISL,dailyItems,dailyPick,dailyDone,daySteps,parentInfo,TIP,LVL_UP,LVL_DOWN,DUO_HI,LOCKED,runMap,TACT,ENDG,STALE_MSG,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
   unlockAll:()=>{const cz=ST();cz.mv=6;cz.mate=1;['chess-board','chess-moves','chess-mini','chess-capture','chess-check','chess-mate','chess-open',...TACT.map(t=>t.id),...ENDG.map(t=>t.id)].forEach(id=>{if(stars(id)<2)T.record(id,2);});},
   solve:()=>CUR&&CUR.solve&&CUR.solve()});
 Object.defineProperty(window.CHESS,'cur',{get:()=>CUR});

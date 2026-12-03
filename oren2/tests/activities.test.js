@@ -40,6 +40,7 @@ const S={
   'mus3-copy':OPENED,
   'mus3-song':OPENED,
   'chess-board':OPENED,
+  'chess-world':OPENED,'chess-duo':OPENED,'chess-daily':OPENED,   /* #1750: played in chess4.test.js */
   'sky-sun':OPENED,
   'sky-planets':OPENED,
   'sky-order':OPENED,
