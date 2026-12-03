@@ -64,6 +64,12 @@ assert T.run_check("local-config", "o/a", lctx()) is False, "no config.local.tom
 (lc / "tools/runner/config.local.toml").write_text("a = 2\n")
 assert T.run_check("local-config", "o/a", lctx()) is True
 assert T.run_check("local-config", "o/a", T.Ctx(gh=lambda p: (1, None), cf=lambda p: (1, None), now=NOW, cfg={}, main=Path(tempfile.mkdtemp()))) in (None, False), "not a repo: stays open"
+# #1881: restarted-after-main = the watchdog lock was taken after the checkout's main commit
+(lc / "tools/runner/.runs").mkdir(parents=True)
+lk = lc / "tools/runner/.runs/watchdog.lock"
+assert T.run_check("restarted-after-main", "o/a", lctx()) is None, "no lock file: stays open"
+lk.write_text("1\nw\n1"); assert T.run_check("restarted-after-main", "o/a", lctx()) is False, "lock older than the commit"
+lk.write_text(f"1\nw\n{int(time.time()) + 100}"); assert T.run_check("restarted-after-main", "o/a", lctx()) is True
 var = lambda v: {"repos/o/a/actions/variables/DEPLOY_ENABLED": (0, {"name": "DEPLOY_ENABLED", "value": v})}   # #815
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("1"))) is True and T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("true"))) is False
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx()) is None                                         # not set / unreadable = stays open

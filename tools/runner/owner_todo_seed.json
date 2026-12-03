@@ -298,5 +298,17 @@
   ],
   "check": "beat-fresh:PC_BEAT_TS",
   "kind": "step"
+ },
+ {
+  "slug": "restart-all",
+  "project": "infra",
+  "issue": 1881,
+  "title_he": "להפעיל מחדש את ה-watchdog, ה-runner והגשר של Slack על הקוד החדש",
+  "steps_he": [
+   "במחשב, בתיקיית הריפו: git pull ואז python3 tools/owner_scripts/1881_restart_all.py --check",
+   "אם נראה בסדר: python3 tools/owner_scripts/1881_restart_all.py (מגבה קודם, ומדפיס איך לבטל)"
+  ],
+  "check": "restarted-after-main",
+  "kind": "step"
  }
 ]
