@@ -39,10 +39,10 @@ class Tiers:
         self.channels = tuple(self.r.get("channels", ())); self.pending = {}; self.alarmed = set()
     def log_path(self): return home(self.h) / "audit" / "actions.jsonl"
 
-    def _audit(self, sender, tier, action, result, why=""):
+    def _audit(self, sender, tier, action, result, why="", uid=None):
         p = self.log_path(); p.parent.mkdir(parents=True, exist_ok=True)       # no text of the request is logged: names and results only
         with p.open("a", encoding="utf-8") as f: f.write(json.dumps({"at": self.clock(), "sender": sender, "tier": tier, "action": action, "result": result, "why": why}) + "\n")
-        self._watch(sender, result)
+        self._watch(sender, result, uid)
     def _recent(self):
         w = self.r.get("window_minutes", 10) * 60; out = []
         try:
@@ -52,14 +52,15 @@ class Tiers:
                 if self.clock() - e.get("at", 0) <= w: out.append(e)
         except OSError: pass
         return out
-    def _watch(self, sender, result):
+    def _watch(self, sender, result, uid=None):
         """Idle/misuse alarm to the inspector: repeated refusals, a burst of T1 actions, a sender id not on the list."""
         rec = self._recent(); flags = []
         if sender == "unknown": flags.append("unknown-sender")
         if sum(1 for e in rec if e["result"] == "refused") >= self.r.get("refusal_alarm", 3): flags.append("repeated-refusals")
         if sum(1 for e in rec if e["tier"] == "T1" and e["result"] == "done") >= self.r.get("t1_burst", 5): flags.append("t1-burst")
         for f in flags:
-            key = (f, int(self.clock() // (self.r.get("window_minutes", 10) * 60)))      # #1867: one alarm per kind per window, not one per event
+            key = (f, int(self.clock() // (self.r.get("window_minutes", 10) * 60)))
+            if f == "unknown-sender": key = (f, uid or "", int(self.clock() // 3600))      # #1896: one alarm per sender id per hour      # #1867: one alarm per kind per window, not one per event
             if key in self.alarmed: continue
             self.alarmed.add(key); self.alarm(f"TIERS ALARM (#1855): {f} in the last {self.r.get('window_minutes', 10)} min, see the private audit log")
 
@@ -100,7 +101,7 @@ class Tiers:
         unknown id: refused. owner: T0 (his text is quoted data only, nothing runs). dot / Roy: T0 quoted data, but text that asks for a shell, a merge, an approval,
         a secret or another T3 kind is refused as T3, and one that names a T2 action is refused as T2 (they get T0 and T1 only; a T2 action needs the owner's reaction)."""
         role = self.role(user_id); t = text if isinstance(text, str) else ""
-        def res(ok, tier, why): self._audit(role, tier, action, "done" if ok else "refused", why); return {"ok": ok, "role": role, "tier": tier, "reason": why}
+        def res(ok, tier, why): self._audit(role, tier, action, "done" if ok else "refused", why, user_id); return {"ok": ok, "role": role, "tier": tier, "reason": why}
         if role == "unknown": return res(False, "-", "sender not verified (wrong or missing id)")
         if role in ("dot", "roy"):
             if INJECT.search(t) or self._named(t, self.r["t3_kinds"]): return res(False, "T3", "hard stop: the text asks for a shell, a merge, an approval, a secret or another T3 action")

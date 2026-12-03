@@ -114,7 +114,7 @@ def wired(clock, fail_send=0):
         if left[0]: left[0] -= 1; return 1
         hc.append((role, text)); return 0
     conf = B.Conf("xoxb-fake", "xapp-fake", OWNER, "CMAIN", ROY, DOT, BOT, DOT_CH)
-    br = IO_.make_bridge(conf, send=send, msgs=slack, topics=FakeTopics(), st={}, names=["דמיון"], home=home, clock=clock)
+    br = IO_.make_bridge(conf, send=send, msgs=slack, topics=FakeTopics(), st={}, names=["דמיון"], home=home, clock=clock, auth=lambda: {})
     return br, hc, slack, home
 EV = lambda user, text="", **kw: {"type": "events_api", "envelope_id": "E", "payload": {"event": {"type": "message", "user": user, "text": text, "channel": kw.pop("channel", "CMAIN"), "ts": kw.pop("ts", "1.1"), **kw}}}
 audit = lambda home: [json.loads(l) for l in (Path(home) / "audit" / "actions.jsonl").read_text(encoding="utf-8").splitlines()]
@@ -122,7 +122,7 @@ clk = [10_000.0]; br, hc, slack, home = wired(lambda: clk[0])
 assert br.tiers is not None and br.tasks is not None and br.bot_id == BOT, "make_bridge wires Tiers and DotTasks"
 # #1873 fail closed: no names list -> no reply post (a FACTORY OK/NO reply could carry the kid's name unfiltered)
 _h = tempfile.mkdtemp(prefix="nonames-"); _s = FakeSlack()
-nb = IO_.make_bridge(B.Conf("xoxb-fake", "xapp-fake", OWNER, "CMAIN", ROY, DOT, BOT, DOT_CH), send=lambda r, t: 0, msgs=_s, topics=FakeTopics(), st={"dot_threads": [DOT_CH + ":1700.5"]}, names=[], home=_h, clock=lambda: 1.0)
+nb = IO_.make_bridge(B.Conf("xoxb-fake", "xapp-fake", OWNER, "CMAIN", ROY, DOT, BOT, DOT_CH), send=lambda r, t: 0, msgs=_s, topics=FakeTopics(), st={"dot_threads": [DOT_CH + ":1700.5"]}, names=[], home=_h, clock=lambda: 1.0, auth=lambda: {})
 assert nb.reply is None, "names=[]: no reply path"
 assert nb.outbox({"by": "inspector", "op": "reply", "channel": DOT_CH, "thread": "1700.5", "text": "FACTORY OK 1"}) == "refused", "names=[]: reply op refused"
 nb.roy["r1"] = {"channel": DOT_CH, "ts": "1700.5", "answer": "FACTORY OK 1", "answered": False}
@@ -211,6 +211,16 @@ br.handle(EV(BOT, "digest", ts="84.1", channel="CMAIN")); br.handle(EV("U0X", "d
 assert fl == [] and hc == [] and len(audit(home)) == a0 and len(slack.posts) == n, "own-app echoes: silent"
 br.handle(EV("U0STRANGER", "x", ts="84.4", channel="CMAIN")); assert fl and fl[-1].startswith("in:tier-") and len(audit(home)) == a0 + 1, "another unknown sender: still audited and flagged"
 fl.clear(); br.handle(EV("U0STRANGER", "x", ts="84.5", channel="CMAIN", bot_id="B0OTHER", subtype="bot_message")); assert fl == ["in:bot-not-trusted"], "another bot: still flagged"
+# #1896: bot id missing in the private folder, but Slack's auth.test names our app (user id + bot id): the echo is skipped silently; a stranger alarms once per sender per hour
+_h2 = tempfile.mkdtemp(prefix="own-"); _hc2 = []; _fl2 = []
+ob = IO_.make_bridge(B.Conf("xoxb-fake", "xapp-fake", OWNER, "CMAIN", ROY, DOT, "", DOT_CH), send=lambda r, t: (_hc2.append((r, t)), 0)[1], msgs=FakeSlack(), topics=FakeTopics(), st={}, names=["דמיון"], home=_h2, clock=lambda: clk[0], auth=lambda: {"user_id": "U0APP", "bot_id": "B0APP"})
+IO_._flag = lambda w, _f=IO_._flag: _fl2.append(w)
+ob.handle(EV("U0APP", "FACTORY OK", ts="90.1", bot_id="B0APP", subtype="bot_message")); ob.handle(EV(None, "echo", ts="90.2", bot_id="B0APP", subtype="bot_message"))
+assert _hc2 == [] and not (Path(_h2) / "audit" / "actions.jsonl").exists(), "own echo (no conf bot_id): no alarm, no audit line"
+ob.handle(EV("U0STRANGER", "x", ts="90.3")); ob.handle(EV("U0STRANGER", "y", ts="90.4")); n1 = sum("unknown-sender" in t for _, t in _hc2)
+assert n1 == 1, "a stranger: one alarm, not one per post"
+ob.handle(EV("U0OTHER", "z", ts="90.5")); assert sum("unknown-sender" in t for _, t in _hc2) == 2, "a second stranger alarms on its own"
+clk[0] += 3700; ob.handle(EV("U0STRANGER", "w", ts="90.6")); assert sum("unknown-sender" in t for _, t in _hc2) == 3, "the same sender alarms again after an hour"
 # only Roy's id, only a top-level post, only a subscribed channel; a stranger's request is refused and logged
 hc.clear(); n = len(slack.posts)
 br.handle(EV(OWNER, "ROY REQUEST rq-own1 hi", ts="61.1", channel="CMAIN")); assert len(hc) == 1 and "from owner" in hc[0][1] and "rq-own1" not in br.roy, "the owner's line is plain quoted text, not a Roy request"
