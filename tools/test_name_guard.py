@@ -1,0 +1,39 @@
+# #1824 tools/name_guard.py with an invented name: a name added in an early commit is caught even when a later commit removes it.
+import contextlib, io, subprocess, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import name_guard as G
+
+NAMES = ["Zivo", "זיבו", "זִיבוֹ"]                       # invented dummy, not the real name
+def git(cwd, *a): subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True, text=True, encoding="utf-8")
+def commit(cwd, f, text, msg):
+    (Path(cwd) / f).write_text(text, encoding="utf-8"); git(cwd, "add", "-A"); git(cwd, "commit", "-m", msg)
+def run(*a, **kw):
+    b = io.StringIO()
+    with contextlib.redirect_stdout(b): rc = G.main(list(a), **kw)
+    return rc, b.getvalue()
+
+with tempfile.TemporaryDirectory() as d:
+    git(d, "init", "-q", "-b", "main"); git(d, "config", "user.email", "t@t"); git(d, "config", "user.name", "t")
+    commit(d, "sw.js", "var a = 1;\n", "base")
+    git(d, "checkout", "-q", "-b", "lane")
+    commit(d, "sw.js", "var a = 1;\nvar t = 'Hello Zivo';\n", "step one")        # the name goes in
+    commit(d, "sw.js", "var a = 1;\n", "step two")                                # and out again
+    rc, out = run("main..lane", names=NAMES, env={}, cwd=d)
+    assert rc == 1 and "sw.js: 1" in out and "Zivo" not in out, (rc, out)         # caught in history, never printed
+    commit(d, "x.js", "// זִיבוֹ\n", "hebrew with nikud")
+    rc, out = run("main..lane", names=NAMES, env={}, cwd=d)
+    assert rc == 1 and "x.js: 1" in out and "זיבו" not in out, out
+    git(d, "checkout", "-q", "main"); git(d, "checkout", "-q", "-b", "clean"); commit(d, "sw.js", "var a = 2;\n", "clean change")
+    rc, out = run("main..clean", names=NAMES, env={}, cwd=d)
+    assert rc == 0 and "ok" in out, (rc, out)                                    # passes without the name
+    commit(d, "m.txt", "x\n", "mentions Zivo in the message")
+    rc, out = run("main..clean", names=NAMES, env={}, cwd=d)
+    assert rc == 1 and "<message>" in out and "Zivo" not in out, out              # a commit message counts too
+    rc, out = run("main..clean", env={"KID_NAME": '{"he":"זיבו","he_nikud":"זִיבוֹ","en":"Zivo"}'}, cwd=d)
+    assert rc == 1, out                                                          # the secret works like the file
+    rc, out = run("main..clean", names=[], env={}, cwd=d)
+    assert rc == 0 and "WARNING" in out                                          # no name configured: warns, cannot block
+    assert run("--bogus", names=NAMES, env={}, cwd=d)[0] == 2
+    assert G.ranges_from_hook(io.StringIO(f"refs/heads/a abc refs/heads/a {G.ZERO}\nrefs/heads/b {G.ZERO} refs/heads/b def\n"), "m") == ["m..abc"]
+print("name_guard: ok")

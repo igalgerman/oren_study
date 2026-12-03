@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""#1824 push guard: a lane branch must never carry the kid's real name in a commit (added line or message), even one a later
+commit removes (PR 1805 had it in commits 1-3 of a public branch). Names come from the KID_NAME secret (JSON, env) or the
+private names file (tools/runner/scrub.py: ~/.oren/private_names.txt), never from the repo. Counting is the CI name check's
+(oren2/ci/kidname_check.count_forms: nikud-blind, ALLOW list). It prints only commit short ids, paths and counts, never a form.
+Usage: python3 tools/name_guard.py [--check] [--hook] [RANGE]    RANGE default origin/main..HEAD
+       as pre-push hook (.githooks/pre-push, git config core.hooksPath .githooks): runs with --hook: reads the pushed refs from stdin.
+No names known (no secret, no file) = it cannot check: ONE warning line, exit 0 (the CI kidname workflow still blocks the merge).
+Exit 0 clean, 1 name found, 2 unknown flag."""
+import json, os, re, subprocess, sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools")); sys.path.insert(0, str(ROOT / "tools" / "runner"))
+ZERO = "0" * 40
+
+def _uniq(hes):
+    """Hebrew forms differing only in nikud count once (the counter ignores nikud)."""
+    seen, out = set(), []
+    for h in hes:
+        k = re.sub("[\u0591-\u05C7]", "", h)
+        if k not in seen: seen.add(k); out.append(h)
+    return out
+
+def known_forms(env=None, names=None):
+    """-> ([hebrew forms], [latin forms]) or None when no name is configured."""
+    env = os.environ if env is None else env
+    raw = (env.get("KID_NAME") or "").strip()
+    if raw:
+        try:
+            d = json.loads(raw)
+            return _uniq([d[k] for k in ("he", "he_nikud") if d.get(k)]), [d["en"]] if d.get("en") else []
+        except (ValueError, TypeError, KeyError, AttributeError): pass
+    if names is None:
+        import scrub; names = scrub.names()
+    he = [n for n in names if re.search(r"[א-ת]", n)]
+    en = [n for n in names if not re.search(r"[א-ת]", n)]
+    he = _uniq(he)
+    return (he, en) if he or en else None
+
+def scan_log(log, hes, ens, count=None):
+    """`git log -p -U0 --format=COMMIT %h%n%B` text -> [(commit, path, n)]; path '<message>' for the message."""
+    if count is None:
+        sys.path.insert(0, str(ROOT / "oren2" / "ci")); sys.path.insert(0, str(ROOT / "oren2"))
+        from kidname_check import count_forms as count
+    out, commit, path, buf = [], "", "<message>", []
+    def flush():
+        n = count("\n".join(buf), hes, ens) if buf else 0
+        if n: out.append((commit, path, n))
+        buf.clear()
+    for line in log.splitlines():
+        if line.startswith("COMMIT "): flush(); commit, path = line[7:].strip(), "<message>"
+        elif line.startswith("diff --git "): flush(); path = line.split(" b/", 1)[-1]
+        elif line.startswith("+++ ") or line.startswith("--- "): continue
+        elif line.startswith("+"): buf.append(line[1:])
+        elif path == "<message>": buf.append(line)
+    flush()
+    return out
+
+def git_log(rng, cwd=ROOT):
+    r = subprocess.run(["git", "log", "-p", "-U0", "--no-color", "--format=COMMIT %h%n%B", rng], cwd=cwd,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode: raise RuntimeError("git log failed for " + rng)
+    return r.stdout
+
+def ranges_from_hook(stdin, base="origin/main"):
+    out = []
+    for ln in stdin.read().splitlines():
+        p = ln.split()
+        if len(p) < 4 or p[1] == ZERO: continue          # a delete pushes nothing
+        out.append(f"{base}..{p[1]}" if p[3] == ZERO else f"{p[3]}..{p[1]}")
+    return out
+
+def main(argv=None, stdin=None, env=None, names=None, cwd=ROOT):
+    args = list(sys.argv[1:] if argv is None else argv)
+    flags = [a for a in args if a.startswith("-") and a not in ("--check", "--hook")]
+    if flags: print("name_guard: unknown flag " + flags[0]); return 2
+    pos = [a for a in args if not a.startswith("-")]
+    f = known_forms(env, names)
+    if f is None:
+        print("name_guard: WARNING no name configured (KID_NAME or the private names file): cannot check; the CI kidname workflow will"); return 0
+    rngs = pos or (ranges_from_hook(stdin) if stdin is not None else ["origin/main..HEAD"])
+    bad = []
+    try:
+        for r in rngs: bad += scan_log(git_log(r, cwd), *f)
+    except RuntimeError as e: print("name_guard: " + str(e)); return 1
+    for c, p, n in bad: print(f"{c} {p}: {n}")
+    print(f"name_guard: the real name is in {len(bad)} place(s) of the pushed commits: fix with a rewritten local commit BEFORE pushing" if bad
+          else "name_guard: ok, the pushed commits hold no real name")
+    return 1 if bad else 0
+
+if __name__ == "__main__":
+    sys.exit(main(stdin=sys.stdin if "--hook" in sys.argv[1:] else None))
