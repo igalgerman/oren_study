@@ -8,7 +8,7 @@ from pathlib import Path
 import slack_bridge as B
 
 ALLOW = Path(__file__).resolve().parent / "slack_allow.json"
-YES, NO = ("+1", "white_check_mark", "heavy_check_mark"), ("-1", "x", "negative_squared_cross_mark")
+YES, NO = B.YES, B.NO
 
 def allow(p=None): return json.loads(Path(p or ALLOW).read_text(encoding="utf-8"))
 def can_read(channel, a=None): return channel in (a or allow())["read"]
