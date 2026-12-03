@@ -39,6 +39,7 @@ KEYS = ("check", "area_id", "kind", "since")
 SINCE = re.compile(r"\d{4}-W\d{2}")
 AREA = re.compile(r"[A-Za-z0-9_.:\-]{1,60}")   # an id, never a sentence
 DEVICES = {"phone": "phones", "tablet": "tablets"}   # S4 / E2 name a device class, not a screen: allowed as the area of the kinds slow and save only
+TRIALS = ROOT / "oren2" / "trials.json"   # #1082 the committed trial registry (ids only; game-tree-optional like the universe)
 PROJECT = "game"   # the projects.toml name of the game project: its issues go there
 
 def load_universe(path=None):
@@ -105,17 +106,70 @@ def file_all(conclusions, uni, dry=True, run=None):
         out["filed"].append({"title": it["title"], "rc": r.returncode, "out": (r.stdout or "").strip()[-200:], "err": (r.stderr or "").strip()[-300:]})
     return out
 
+# ---------- #1082 on/off trials: the conclusion of a finished trial is ONE word from a closed list for one registered trial id ----------
+TRIAL_TEXT = {   # verdict -> (task phrase, conclusion sentence, acceptance point, labels)
+    "keep":    ("keep the change and remove its switch", "The trial showed the change is better, or at least not worse, for the children.",
+                "The change is always on and the trial switch {id} is removed from the game and the registry.", ("P2",)),
+    "remove":  ("remove the change and its switch", "The trial showed the change is worse for the children.",
+                "The change is removed from the game together with the trial switch {id} and the registry row.", ("P2",)),
+    "unclear": ("decide: keep or remove the change", "The trial gave no clear difference between the two arms (or too few sessions). Prefer removing (Simplicity first).",
+                "One of the two is done: the change stays on and the switch {id} is removed, or the change and the switch are both removed.", ("needs-triage", "P2")),
+}
+TRIAL_KEYS = ("trial", "verdict")
+
+def trial_ids(reg):
+    return {t.get("id"): t for t in (reg or {}).get("trials", []) if isinstance(t, dict) and isinstance(t.get("id"), str)}
+
+def build_trial(c, t):
+    task, sentence, acc, labels = TRIAL_TEXT[c["verdict"]]
+    title = f"Game trial {c['trial']}: {task}"
+    body = (f"The on/off trial {c['trial']} (from #{t['issue']}) is over. {sentence}\n\n"
+            f"## Acceptance\n- {acc.format(id=c['trial'])}\n- Nothing else in the game changes.\n\n"
+            f"Source: game health trials\n")
+    return {"title": title, "body": body, "labels": list(labels)}
+
+def dry_run_trials(conclusions, reg):
+    """-> {issues: [{title, body, labels}], dropped: [reason, ...]}. Closed keys, a registered trial id and a verdict from the closed list; the numbers never get here."""
+    issues, dropped, known, seen = [], [], trial_ids(reg), set()
+    for c in conclusions if isinstance(conclusions, list) else []:
+        if not isinstance(c, dict) or set(c) != set(TRIAL_KEYS): dropped.append("keys differ from the contract"); continue
+        if c["verdict"] not in TRIAL_TEXT: dropped.append("verdict outside the closed set"); continue
+        if c["trial"] not in known: dropped.append("trial not in the registry"); continue
+        it = build_trial(c, known[c["trial"]])
+        if it["title"] not in seen: seen.add(it["title"]); issues.append(it)
+    if not isinstance(conclusions, list): dropped.append("conclusions is not a list")
+    return {"issues": issues, "dropped": dropped}
+
+def file_trials(conclusions, reg, dry=True, run=None):
+    out = dry_run_trials(conclusions, reg); out["filed"] = []
+    if dry: return out
+    run = run or (lambda cmd, **kw: subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", **kw))
+    for it in out["issues"]:
+        cmd = [sys.executable, str(HERE / "file.py"), "issue", "--project", PROJECT, "--title", it["title"], "--body", it["body"]]
+        for l in it["labels"]: cmd += ["--label", l]
+        r = run(cmd)
+        out["filed"].append({"title": it["title"], "rc": r.returncode, "out": (r.stdout or "").strip()[-200:]})
+    return out
+
 def main(argv=None):
     a = argparse.ArgumentParser(prog="game_health_file.py")
     a.add_argument("--dry-run", action="store_true"); a.add_argument("--conclusions"); a.add_argument("--universe")
+    a.add_argument("--trial-conclusions"); a.add_argument("--trials")
     args = a.parse_args(argv)
     p = Path(args.conclusions) if args.conclusions else HOME / "game_health" / "conclusions.json"
     try: conc = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError): conc = []
     out = file_all(conc, load_universe(args.universe), dry=args.dry_run)
-    for it in out["issues"]: print(("WOULD FILE: " if args.dry_run else "") + it["title"])
-    if out["dropped"]: print(f"dropped {len(out['dropped'])}: " + "; ".join(sorted(set(out["dropped"]))))
-    return 1 if any(f["rc"] for f in out["filed"]) else 0
+    tp = Path(args.trial_conclusions) if args.trial_conclusions else HOME / "game_health" / "trial_conclusions.json"
+    try: tconc = json.loads(tp.read_text(encoding="utf-8"))
+    except (OSError, ValueError): tconc = []
+    try: reg = json.loads(Path(args.trials or TRIALS).read_text(encoding="utf-8"))
+    except (OSError, ValueError): reg = {}
+    tout = file_trials(tconc, reg, dry=args.dry_run)
+    for it in out["issues"] + tout["issues"]: print(("WOULD FILE: " if args.dry_run else "") + it["title"])
+    dropped = out["dropped"] + tout["dropped"]
+    if dropped: print(f"dropped {len(dropped)}: " + "; ".join(sorted(set(dropped))))
+    return 1 if any(f["rc"] for f in out["filed"] + tout["filed"]) else 0
 
 if __name__ == "__main__":
     sys.exit(main())

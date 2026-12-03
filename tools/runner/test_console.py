@@ -321,3 +321,11 @@ assert (root / "tools/runner/watchdog.py").read_text(encoding="utf-8").count('st
 src8 = Path(CS.__file__).read_text(encoding="utf-8")
 assert not any(w in "\n".join(l for l in src8.splitlines() if not l.lstrip().startswith("#")) for w in ("anthropic", "claude -p", "R.hc(", "hc send", "messages.create", "subprocess")), "no model on the push path"
 print("console state (#888) tests ok")
+
+# #1726 the health card (health_act.build_card) fits the console limit: <= 10 KB, however many reds, and its limit is the Worker's (MAX_BYTES)
+import health_act as HA8
+assert HA8.CARD_MAX == CS.MAX_BYTES == 10240, "one limit for the card and the Worker (413 above)"
+bigcard = HA8.build_card({f"X{i}": {"c": "r", "v": 1.0, "since": NOW8} for i in range(500)}, {}, NOW8)
+assert len(json.dumps(bigcard, ensure_ascii=False).encode("utf-8")) <= CS.MAX_BYTES and bigcard.get("more_reds", 0) > 0, "400+ reds are cut to fit, with a count of the rest"
+assert len(json.dumps({"project": "health", "repo": "o/r", "state": bigcard}, ensure_ascii=False).encode("utf-8")) < 11 * 1024
+assert set(bigcard) <= {"project", "word", "overall", "counts", "yellow", "fixes_24h", "at", "stale_after_s", "stale_text", "reds", "more_reds"}, "no field outside the card (no play data, #786)"

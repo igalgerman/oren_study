@@ -397,7 +397,7 @@ body.act #gemc,body.act #btnHome,body.act .hud-mid .chip,body.act .tpill{display
 .wlk{position:absolute;right:4px;bottom:4px}.wlk svg{width:26px;filter:none;opacity:1}
 .frows{display:flex;flex-direction:column;gap:10px;background:rgba(255,255,255,.88);padding:12px 16px;box-shadow:0 6px 0 rgba(0,0,0,.15);max-width:100%}
 .frow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.frow h4{margin:0;width:70px;font-family:var(--read);font-size:21px}
-.hatb.fb{width:58px;height:54px;font-size:22px}.hatb.fname{width:auto;min-width:58px;padding:0 12px;font-family:var(--read);font-size:20px}.hatb.lk{opacity:.55}.fsw{width:34px;height:34px;display:block;border-radius:50%}.flk svg{width:24px}
+.hatb.fb{width:58px;height:54px;font-size:22px}.hatb.fname{width:auto;min-width:58px;padding:0 12px;font-family:var(--read);font-size:20px}.hatb.fname small{display:block;font-size:12px;line-height:1.1}.hatb.fname:has(small){height:auto;padding-block:4px;text-align:center}.hatb.lk{opacity:.55}.fsw{width:34px;height:34px;display:block;border-radius:50%}.flk svg{width:24px}
 /* TEACHER */
 .tch{display:flex;flex-direction:column;align-items:center;gap:14px;width:min(900px,100%)}
 .tabs{display:flex;gap:8px}
@@ -2068,7 +2068,7 @@ const wipeEl=$('#wipe');wipeEl.innerHTML='<i></i>'.repeat(70);
 function wipe(){if(window.__fast||RM())return;sfx.whoosh();wipeEl.hidden=false;[...wipeEl.children].forEach((c,i)=>{const r=i/10|0,col=i%10;c.style.animation='none';void c.offsetWidth;c.style.animation='';c.style.animationDelay=((r+col)*22)+'ms';});clearTimeout(wipe.t);wipe.t=setTimeout(()=>wipeEl.hidden=true,720);}
 let QUIET=0;/* #1451 a redraw nobody asked for (a change from another device): no cut of the voice, no auto-read of the screen line */
 function quiet(fn){QUIET++;try{fn();}finally{QUIET--;AUTO.cur=sayNow;AUTO.seen=AUTO.gen;AUTO.wait=false;}}
-function setScreen(id,w,back){SQ.scr++;popReset();if(!QUIET)hush();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
+function setScreen(id,w,back){{const hl=window.__heroLeave;if(hl){window.__heroLeave=null;hl();}}/* #1550 a hero round left midway is logged */SQ.scr++;popReset();if(!QUIET)hush();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
   if(app.dataset.w!==(w||'meadow')){app.dataset.w=w||'meadow';bgW=app.dataset.w;paintBG(performance.now());}setTheme(THEME_OF[app.dataset.w]||'map');ambSet(id==='sStart'||id==='sPar'?'':AMBW[app.dataset.w]||'birds');/* #1016 the ambience belongs to the world on screen */
   if(!document.querySelector('.pzov.remote'))pauseOff();/* #659 the parent's pause stays over a screen change (a sync redraws home) */if(!ACTIVE_S.includes(id)&&id!=='sStart'&&id!=='sPar')herePut(null);backTo=back||null;$('#btnBack').style.visibility=back?'visible':'hidden';$('#btnBack').innerHTML=back===showMap||(back&&back.home)?ICON.home:ICON.back;$('#screens').scrollTop=0;play=null;stopSpeed();updateGems();wipe();evScreen(id);emit('screen',id,back);pzSync();if(NB.id)setTimeout(buildGo,600);}
 $('#btnSay').innerHTML=ICON.say;$('#btnMusic').innerHTML=ICON.music;$('#icoStart').innerHTML=ICON.play;
@@ -2142,10 +2142,10 @@ function studio(first,back){setScreen('sStudio','meadow',first?null:(back||showM
     const fr=h('div','frows');
     fr.append(frow('צֶבַע','pcol',FCOL,o=>`<span class="fsw" style="background:${o[1]||'conic-gradient(#e4572e,#e9b949,#4fae4f,#3a8fc4,#b065c9,#e4572e)'}"></span>`));
     const mini=(key,o)=>petSprite(Object.assign({},save.av,{pcol:'',phat:'',pacc:'',[key]:o[0]}));
-    fr.append(frow('כּוֹבַע','phat',FHAT,o=>o[0]?mini('phat',o):'✖'));
-    fr.append(frow('קִשּׁוּט','pacc',FACC,o=>o[0]?mini('pacc',o):'✖'));
+    if(st>=3){/* #1550 hat and accessory rows join at 3 stars: the first visit shows 3 rows (colour, name, age) */fr.append(frow('כּוֹבַע','phat',FHAT,o=>o[0]?mini('phat',o):'✖'));
+    fr.append(frow('קִשּׁוּט','pacc',FACC,o=>o[0]?mini('pacc',o):'✖'));}
     const names=h('div','frow','<h4>שֵׁם</h4>');for(const n of FNAME){const b=h('button','hatb fb fname'+(petName(save.av)===n?' sel':''),n);b.onclick=()=>pick('pname',n,n);names.appendChild(b);}fr.append(names);
-    const ages=h('div','frow','<h4>גִּיל</h4>');for(const [n,w] of FAGE){const b=h('button','hatb fb fname'+(save.av.page===n?' sel':''),String(n));b.onclick=()=>pick('page',n,petName(save.av)+', גִּיל '+w);ages.appendChild(b);}fr.append(ages);
+    const ages=h('div','frow','<h4>גִּיל</h4>');for(const [n,w] of FAGE){const b=h('button','hatb fb fname'+(save.av.page===n?' sel':''),n+'<br><small>'+w+'</small>');b.onclick=()=>pick('page',n,petName(save.av)+', גִּיל '+w);ages.appendChild(b);}fr.append(ages);
     const go=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=()=>back?back():showMap(first);
     const col=h('div','');col.style.cssText='display:flex;flex-direction:column;align-items:center;gap:10px';col.append(pv,nm,pr);const right=h('div','');right.style.cssText='display:flex;flex-direction:column;gap:12px;align-items:center';right.append(tabs,rows);wrap.append(col,right);s.append(wrap,fr,go);};
   render();}
@@ -4894,8 +4894,8 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
   /* #681 hero challenge (friend.js HERO): fast = right answers in a row on the first try in under 8 s; hero 0 not yet, 1 asked, 2 playing, 3 over; once per mission */
   let fast=0,hero=0,hLeft=0,hok=0,hn=0,lv0=lv;const HR=()=>window.FRIEND&&window.FRIEND.HERO&&(window.__hero===true||(window.__hero!==false&&!navigator.webdriver))?window.FRIEND.HERO:null;/* off in automated browsers (suites answer fast) unless a test sets __hero=true */
   const heroLog=y=>{try{const D=window.DAYLOG,d=new Date();if(D&&D.add)D.add(O.today(),[d.getHours()*60+d.getMinutes(),o.id,0,0,0,0,'h',y?{hr:'y',ok:hok,n:hn}:{hr:'n'}]);if(O.track)O.track('hero',{m:o.id,y:y?1:0,ok:hok,n:hn});O.persist();}catch(e){}};
-  const heroEnd=()=>{if(hero!==2)return;hero=3;if(ask){lv=lv0;for(let j=i+1;j<qs.length;j++)fit(qs[j]);}heroLog(1);wrap.classList.remove('hero');};
-  const heroStart=()=>{hero=2;hLeft=Math.min(HR().LEN,qs.length-i);if(ask){lv0=lv;lv=ADAPT[o.id];for(let j=i;j<qs.length;j++)fit(qs[j]);}};
+  const heroEnd=()=>{if(hero!==2)return;hero=3;window.__heroLeave=null;if(ask){lv=lv0;for(let j=i+1;j<qs.length;j++)fit(qs[j]);}heroLog(1);wrap.classList.remove('hero');};
+  const heroStart=()=>{hero=2;window.__heroLeave=()=>heroEnd();/* #1550 the kid leaves midway: the round is logged with what was done so far */hLeft=Math.min(HR().LEN,qs.length-i);if(ask){lv0=lv;lv=ADAPT[o.id];for(let j=i;j<qs.length;j++)fit(qs[j]);}};
   const RA=o.readAns!=null?!!o.readAns:!READ_ACT.test(o.id);O.setScreen('sTal',o.bg||'valley',o.back);const onQ=O.sameScr();/* #1444 the kid left the quiz: its next question is not drawn (and not said) on the screen he went to */
   const bk=O.hereTake&&O.hereTake('tq:'+o.id);if(bk){i=Math.min(Math.max(0,bk.i|0),qs.length-1);err=bk.err|0;gems=bk.gems|0;}/* #44: reopened mid-quiz = the same place */
   const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq');s.appendChild(wrap);const hd=hidePic(qs.length,bk&&bk.hd);window.__hide=hd;/* #1008 */if(o.lesson&&window.LESSONS)s.appendChild(window.LESSONS.againBtn(o.lesson,o.back,()=>quiz(o)));
@@ -5156,8 +5156,8 @@ function storyScreen(o){/* o: {act (activity id for the day log), id (quiz id), 
   const ch=T.storyChapters(o.lines.length);
   const chapter=k=>{if(k){s.querySelectorAll('.story,.strow,.sthw').forEach(x=>x.remove());T.readStop&&T.readStop();O.hush();}
     const go=h('button','bigbtn stgo',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=k<ch.length-1?()=>chapter(k+1):questions;
-    /* #1075 light read gate: the way to the questions opens only after a short reading time of the last chapter (about 1 s a line, at least 3 s); until then the story is the only thing on the screen. Tests (__fast) skip it unless __storyGate is set */
-    if(k===ch.length-1&&(!window.__fast||window.__storyGate)){const lines=ch[k][1]-ch[k][0];go.hidden=true;go.classList.add('gated');ss.gate=1;setTimeout(()=>{go.hidden=false;go.classList.remove('gated');ss.gate=0;},D(Math.max(3000,lines*1000)));}
+    /* #1075 light read gate: the way to the questions opens only after a short reading time of the last chapter (about 1 s a line, at least 3 s); until then the story is the only thing on the screen. Tests (__fast) skip it unless __storyGate is set; #1082 trial 'story-gate': the gate is off on the trial's off days */
+    if(k===ch.length-1&&(!window.__fast||window.__storyGate)&&window.TAL_trial('story-gate')){const lines=ch[k][1]-ch[k][0];go.hidden=true;go.classList.add('gated');ss.gate=1;setTimeout(()=>{go.hidden=false;go.classList.remove('gated');ss.gate=0;},D(Math.max(3000,lines*1000)));}
     page(s,go,ch[k]);s.scrollTop=0;};
   chapter(0);
   if(help.band!=='read'&&window.FRIEND&&FRIEND.readFirst){O.sayNow=T.spk(FRIEND.READFIRST);FRIEND.readFirst();}else O.sayNow=STORY_SAY;}   /* read to him: no "try alone first" */
@@ -8067,7 +8067,7 @@ function teach(next){const q=teachQ();if(!q)return next();O.save.frtch=pathKey()
 /* #681 hero challenge: after 3 fast right answers in a row (each first try, under 8 s) the quiz asks once per mission (talents.js quiz):
    the friend offers a harder round (the next 3 questions: every choice back, one try, no help button). One tap: yes / not now.
    A miss in the round just ends it, with no loss. The answer is a day-log line ('h', x.hr 'y'|'n', x.ok / x.n = the round). */
-const HERO={ask:'אַתָּה מַהֵר וְצוֹדֵק! רוֹצֶה אֶתְגָּר גִּבּוֹרִים? שְׁאֵלוֹת קָשׁוֹת יוֹתֵר.',yes:'כֵּן, אֲנִי מוּכָן!',no:'לֹא עַכְשָׁו',FAST:8000,STREAK:3,LEN:3};FR.HERO=HERO;
+const HERO={ask:'אַתָּה מַהֵר וְצוֹדֵק! רוֹצֶה אֶתְגָּר גִּבּוֹרִים? נִסָּיוֹן אֶחָד, בְּלִי עֶזְרָה.',yes:'כֵּן, אֲנִי מוּכָן!',no:'לֹא עַכְשָׁו',FAST:8000,STREAK:3,LEN:3};FR.HERO=HERO;
 T.addChoices&&T.addChoices([HERO.yes,HERO.no]);
 FR.heroOffer=(wrap,done)=>{wrap.innerHTML='';const c=h('div','frhero',`<div class="frms">${sprite()}</div><div class="frmt">${HERO.ask}</div>`),row=h('div','btnrow');
   const y=h('button','bigbtn','<span>'+HERO.yes+'</span>'),n=h('button','bigbtn plain','<span>'+HERO.no+'</span>');
@@ -15486,6 +15486,18 @@ step('daylog',()=>{const D=W.DAYLOG;if(!D)return;D.wrap();D.pathLeft();});
 /* event log (#348): every activity run is a 'mission opened' event (after all packs added or replaced their runs) */
 step('evlog',()=>{if(!O.evMission)return;Object.values(T.ACT).forEach(a=>{if(!a.run||a.run._ev)return;const r=a.run;const f=back=>{O.evMission(a.id);try{const d=T.dailyEnsure();if(!d.t.includes(a.id)){d.q=d.q||[];if(!d.q.includes(a.id)){d.q.push(a.id);O.persist();}}}catch(e){}/* #1601 opened outside the path = not offered again today. A path step is not marked here: d.t already keeps it out of new picks, and a device sync (#1594) reads d.q as finished, which would close a step he can still continue or the parent can still skip */return r(back);};f._ev=1;a.run=f;});});
 })();
+
+/* #1082 on/off trials of game changes (rules: tools/game_health_trials.py, registry: oren2/trials.json, injected at the token below by build_talents.py).
+   TAL_trial(id) -> true = the change is ON (the shipped behaviour), false = OFF. Inside a trial window the arm alternates by the local calendar day
+   (day 0 on, day 1 off, ...); outside it, and for an unknown id, the change is on. The analyzer (tools/game_health_trials.py) uses the same rule on the session's day.
+   Tests set window.__trial={id:true|false} to pin an arm; TAL_trial(id,'YYYY-MM-DD') asks for a given day. */
+(()=>{const TABLE=[{"id":"story-gate","start":"2026-12-10","days":14}];
+const dn=s=>{const [y,m,d]=s.split('-').map(Number);return Date.UTC(y,m-1,d)/864e5;};
+const today=()=>{const t=new Date();return Date.UTC(t.getFullYear(),t.getMonth(),t.getDate())/864e5;};
+window.TAL_trial=(id,day)=>{const ov=window.__trial;if(ov&&id in ov)return !!ov[id];
+  const t=TABLE.find(x=>x.id===id);if(!t)return true;
+  const n=(day==null?today():dn(day))-dn(t.start);
+  return n<0||n>=t.days||n%2===0;};})();
 
 </script>
 <!--/TALENTS-->

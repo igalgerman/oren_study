@@ -397,7 +397,7 @@ body.act #gemc,body.act #btnHome,body.act .hud-mid .chip,body.act .tpill{display
 .wlk{position:absolute;right:4px;bottom:4px}.wlk svg{width:26px;filter:none;opacity:1}
 .frows{display:flex;flex-direction:column;gap:10px;background:rgba(255,255,255,.88);padding:12px 16px;box-shadow:0 6px 0 rgba(0,0,0,.15);max-width:100%}
 .frow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.frow h4{margin:0;width:70px;font-family:var(--read);font-size:21px}
-.hatb.fb{width:58px;height:54px;font-size:22px}.hatb.fname{width:auto;min-width:58px;padding:0 12px;font-family:var(--read);font-size:20px}.hatb.lk{opacity:.55}.fsw{width:34px;height:34px;display:block;border-radius:50%}.flk svg{width:24px}
+.hatb.fb{width:58px;height:54px;font-size:22px}.hatb.fname{width:auto;min-width:58px;padding:0 12px;font-family:var(--read);font-size:20px}.hatb.fname small{display:block;font-size:12px;line-height:1.1}.hatb.fname:has(small){height:auto;padding-block:4px;text-align:center}.hatb.lk{opacity:.55}.fsw{width:34px;height:34px;display:block;border-radius:50%}.flk svg{width:24px}
 /* TEACHER */
 .tch{display:flex;flex-direction:column;align-items:center;gap:14px;width:min(900px,100%)}
 .tabs{display:flex;gap:8px}
@@ -1960,7 +1960,7 @@ const wipeEl=$('#wipe');wipeEl.innerHTML='<i></i>'.repeat(70);
 function wipe(){if(window.__fast||RM())return;sfx.whoosh();wipeEl.hidden=false;[...wipeEl.children].forEach((c,i)=>{const r=i/10|0,col=i%10;c.style.animation='none';void c.offsetWidth;c.style.animation='';c.style.animationDelay=((r+col)*22)+'ms';});clearTimeout(wipe.t);wipe.t=setTimeout(()=>wipeEl.hidden=true,720);}
 let QUIET=0;/* #1451 a redraw nobody asked for (a change from another device): no cut of the voice, no auto-read of the screen line */
 function quiet(fn){QUIET++;try{fn();}finally{QUIET--;AUTO.cur=sayNow;AUTO.seen=AUTO.gen;AUTO.wait=false;}}
-function setScreen(id,w,back){SQ.scr++;popReset();if(!QUIET)hush();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
+function setScreen(id,w,back){{const hl=window.__heroLeave;if(hl){window.__heroLeave=null;hl();}}/* #1550 a hero round left midway is logged */SQ.scr++;popReset();if(!QUIET)hush();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
   if(app.dataset.w!==(w||'meadow')){app.dataset.w=w||'meadow';bgW=app.dataset.w;paintBG(performance.now());}setTheme(THEME_OF[app.dataset.w]||'map');ambSet(id==='sStart'||id==='sPar'?'':AMBW[app.dataset.w]||'birds');/* #1016 the ambience belongs to the world on screen */
   if(!document.querySelector('.pzov.remote'))pauseOff();/* #659 the parent's pause stays over a screen change (a sync redraws home) */if(!ACTIVE_S.includes(id)&&id!=='sStart'&&id!=='sPar')herePut(null);backTo=back||null;$('#btnBack').style.visibility=back?'visible':'hidden';$('#btnBack').innerHTML=back===showMap||(back&&back.home)?ICON.home:ICON.back;$('#screens').scrollTop=0;play=null;stopSpeed();updateGems();wipe();evScreen(id);emit('screen',id,back);pzSync();if(NB.id)setTimeout(buildGo,600);}
 $('#btnSay').innerHTML=ICON.say;$('#btnMusic').innerHTML=ICON.music;$('#icoStart').innerHTML=ICON.play;
@@ -2034,10 +2034,10 @@ function studio(first,back){setScreen('sStudio','meadow',first?null:(back||showM
     const fr=h('div','frows');
     fr.append(frow('צֶבַע','pcol',FCOL,o=>`<span class="fsw" style="background:${o[1]||'conic-gradient(#e4572e,#e9b949,#4fae4f,#3a8fc4,#b065c9,#e4572e)'}"></span>`));
     const mini=(key,o)=>petSprite(Object.assign({},save.av,{pcol:'',phat:'',pacc:'',[key]:o[0]}));
-    fr.append(frow('כּוֹבַע','phat',FHAT,o=>o[0]?mini('phat',o):'✖'));
-    fr.append(frow('קִשּׁוּט','pacc',FACC,o=>o[0]?mini('pacc',o):'✖'));
+    if(st>=3){/* #1550 hat and accessory rows join at 3 stars: the first visit shows 3 rows (colour, name, age) */fr.append(frow('כּוֹבַע','phat',FHAT,o=>o[0]?mini('phat',o):'✖'));
+    fr.append(frow('קִשּׁוּט','pacc',FACC,o=>o[0]?mini('pacc',o):'✖'));}
     const names=h('div','frow','<h4>שֵׁם</h4>');for(const n of FNAME){const b=h('button','hatb fb fname'+(petName(save.av)===n?' sel':''),n);b.onclick=()=>pick('pname',n,n);names.appendChild(b);}fr.append(names);
-    const ages=h('div','frow','<h4>גִּיל</h4>');for(const [n,w] of FAGE){const b=h('button','hatb fb fname'+(save.av.page===n?' sel':''),String(n));b.onclick=()=>pick('page',n,petName(save.av)+', גִּיל '+w);ages.appendChild(b);}fr.append(ages);
+    const ages=h('div','frow','<h4>גִּיל</h4>');for(const [n,w] of FAGE){const b=h('button','hatb fb fname'+(save.av.page===n?' sel':''),n+'<br><small>'+w+'</small>');b.onclick=()=>pick('page',n,petName(save.av)+', גִּיל '+w);ages.appendChild(b);}fr.append(ages);
     const go=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=()=>back?back():showMap(first);
     const col=h('div','');col.style.cssText='display:flex;flex-direction:column;align-items:center;gap:10px';col.append(pv,nm,pr);const right=h('div','');right.style.cssText='display:flex;flex-direction:column;gap:12px;align-items:center';right.append(tabs,rows);wrap.append(col,right);s.append(wrap,fr,go);};
   render();}
