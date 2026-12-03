@@ -42,7 +42,6 @@ edge-cases 3 66
 gaps-phone 3 47
 chess-desktop 3 40
 music2-phone 3 36
-lockask 3 35
 readhelp 3 26
 network 3 22
 chess4-desktop 3 19

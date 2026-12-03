@@ -3,7 +3,7 @@
   shards.py assign <n> <i> <key>...   print the suite keys that belong to shard i of n (list order kept)
   shards.py regen <n> <times.tsv>...  rewrite shards.txt: greedy, longest suite to the shortest shard
 shards.txt lines: "<suite-key> <shard> <seconds>". A suite missing from it goes to the currently shortest shard (the median time counts as its load)."""
-import os, sys, statistics
+import os, sys, statistics, subprocess
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIST = os.environ.get("SHARDS_FILE", os.path.join(HERE, "shards.txt"))
 
@@ -36,6 +36,10 @@ def regen(n, files):
         for ln in list(open(f))[1:]:
             p = ln.rstrip("\n").split("\t")
             if len(p) >= 2 and p[1].isdigit(): secs[p[0]] = max(secs.get(p[0], 0), int(p[1]))
+    try:  # keep only real suites (a renamed or removed suite in an old artifact must not stay in the list)
+        real = set(subprocess.run(["bash", os.path.join(HERE, "run.sh")], env=dict(os.environ, LIST_ONLY="1"), capture_output=True, text=True, check=True).stdout.split())
+        secs = {k: v for k, v in secs.items() if k in real}
+    except Exception: pass
     load = [0.0] * n
     rows = []
     for k, t in sorted(secs.items(), key=lambda x: (-x[1], x[0])):
