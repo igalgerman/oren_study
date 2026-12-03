@@ -47,4 +47,39 @@ assert any(m.startswith("step all_windows failed") for m in logs), logs
 beat.unlink(); ran.clear(); n_logs = len(logs)
 W.tick()
 assert beat.exists() and "orch_idle_tick" in ran and len(logs) == n_logs, logs[n_logs:]
+
+# 4. #1871: a step that hangs past its limit is abandoned with ONE log line; the loop goes on, the beat keeps moving,
+#    the step name is in watchdog.step while it runs, and a slow (> 5 s) step logs 'step X took N s'
+import threading, time
+logs.clear(); W._step_err.clear()
+release = threading.Event(); seen = {}
+def hang():
+    seen["step_file"] = (R.RUNS / "watchdog.step").read_text(encoding="utf-8")   # the name is on disk WHILE the step runs
+    release.wait(30)
+t0 = time.time()
+assert W.step("hang_tick", hang, limit=1) is None
+assert time.time() - t0 < 5, "the loop waited for a hung step"
+assert seen["step_file"].split()[0] == "hang_tick", seen
+ab = [m for m in logs if "hang_tick" in m]
+assert len(ab) == 1 and "abandoned" in ab[0] and "1 s" in ab[0], logs
+# the abandoned step is still running: the next tick does not start a second copy, and logs nothing new within the hour
+assert W.step("hang_tick", hang, limit=1) is None and len([m for m in logs if "abandoned after" in m]) == 1, logs
+release.set(); time.sleep(0.3)
+ok = W.step("hang_tick", lambda: 7, limit=1); assert ok == 7, "a finished abandoned step runs again"
+# a step that sleeps past its limit inside a whole tick: later steps run, the beat is fresh
+def sleeper(*a, **k): ran.append("sleeper"); time.sleep(3)
+W.sync_tick = sleeper; W.STEP_LIMITS["sync_tick"] = 1
+ran.clear(); logs.clear(); beat.write_text("1")
+t0 = time.time(); W.tick()
+assert time.time() - t0 < 30 and "alarm_tick" in ran and "orch_idle_tick" in ran, ran
+assert int(beat.read_text()) > time.time() - 60, "the beat did not move"
+assert any("step sync_tick abandoned" in m for m in logs), logs
+# a slow (but within the limit) step is logged with its time
+W.STEP_SLOW_S = 0.2; logs.clear()
+assert W.step("slow_tick", lambda: time.sleep(0.5) or 3, limit=5) == 3
+assert any(m.startswith("step slow_tick took ") for m in logs), logs
+W.STEP_SLOW_S = 5; logs.clear(); W.step("fast_tick", lambda: 1); assert not logs, logs
+# every real tick step has a limit that fits under beatcheck's 5 min stale line
+import beatcheck
+assert W.STEP_LIMIT_S < beatcheck.STALE_S and all(v < beatcheck.STALE_S for v in W.STEP_LIMITS.values()), (W.STEP_LIMIT_S, W.STEP_LIMITS)
 print("test_tick_steps: ok")

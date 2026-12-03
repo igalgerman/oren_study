@@ -928,17 +928,63 @@ _step_err = {}     # (step name, error text) -> last time logged (#445)
 FROZEN_SKIP = frozenset(("check_intake", "conflicts_tick", "desks_tick", "canary_tick", "review_gap_tick", "resume_tick", "observer_tick",
                          "ai_observer_tick", "nightly_tick", "alarm_tick", "usage_alarm_tick", "stuck_tick", "net_due_tick", "orch_idle_tick", "mergegap_tick"))
 
-def step(name, fn, *a, now=None, **k):
+# #1871: the watchdog hung 4 times with no log line (beat stale 6-10 min). Every step now runs in a worker thread with a HARD time limit:
+# over the limit it is abandoned (ONE log line), the loop goes on and the beat keeps moving. watchdog.step ("<name> <epoch>") names the step that is
+# running (beatcheck's stale line reads it); a step over STEP_SLOW_S logs 'step X took N s'. Limits are under beatcheck's 5 min stale line.
+STEP_LIMIT_S = int(R.CFG.get("watchdog_step_timeout_seconds", 120))
+STEP_LIMITS = {n: 240 for n in ("conflicts_tick", "review_gap_tick", "canary_tick", "desks_tick", "resume_tick", "orphan_tick", "ghcache_tick")}   # start cloud sessions / read the whole cache
+STEP_SLOW_S = 5
+_abandoned = {}    # step name -> its still running thread (a step is never started twice at once)
+
+def _beat_write(text=None):
+    """liveness: the beat (an int, read by the dashboard, health and beatcheck) + the running step's name in watchdog.step. Never raises."""
+    try: (R.RUNS / "watchdog.beat").write_text(str(int(time.time())), encoding="utf-8")
+    except OSError: pass
+    if text is not None:
+        try: (R.RUNS / "watchdog.step").write_text(text, encoding="utf-8")
+        except OSError: pass
+
+def step(name, fn, *a, now=None, limit=None, **k):
     """#445: run one tick step; an exception is logged once per error text per hour and the tick goes on. -> fn's value or None.
-    #1268: a step in FROZEN_SKIP does nothing while the runner is frozen."""
+    #1268: a step in FROZEN_SKIP does nothing while the runner is frozen.
+    #1871: the step runs in a worker thread (tick_mode inside it) and is abandoned after its limit (STEP_LIMITS / STEP_LIMIT_S)."""
     if name in FROZEN_SKIP and freeze.is_frozen(R.RUNS): return None
-    try: return fn(*a, **k)
-    except Exception as e:
-        import pcload; pcload.local_failure(repr(e))   # #1144: a memory / timeout failure is local work failing
-        now, key = now or time.time(), (name, repr(e))
-        if now - _step_err.get(key, -STEP_ERR_EVERY_S) >= STEP_ERR_EVERY_S:
-            _step_err[key] = now; log(f"step {name} failed: {e!r}")
+    now = now or time.time()
+    old = _abandoned.get(name)
+    if old is not None:
+        if old.is_alive():
+            key = (name, "still running")
+            if now - _step_err.get(key, -STEP_ERR_EVERY_S) >= STEP_ERR_EVERY_S:
+                _step_err[key] = now; log(f"step {name} is still running from an abandoned run; skipped")
+            return None
+        _abandoned.pop(name, None)
+    limit = limit or STEP_LIMITS.get(name, STEP_LIMIT_S)
+    box, down, cap = {}, bool(getattr(R.ghcache._TICK, "gh_down", False)), R.ghcache.tick_cap()   # the thread-local tick cap is copied into the worker
+    def work():
+        with R.tick_mode(cap):
+            R.ghcache._TICK.gh_down = down                      # one gh timeout in the tick: the later steps' gh calls fail at once (#365)
+            try: box["v"] = fn(*a, **k)
+            except BaseException as e: box["e"] = e
+            finally: box["down"] = bool(getattr(R.ghcache._TICK, "gh_down", False))
+    t0 = time.monotonic(); _beat_write(f"{name} {int(time.time())}")
+    t = threading.Thread(target=work, name=f"tick-step-{name}", daemon=True); t.start(); t.join(limit)
+    took = time.monotonic() - t0
+    if t.is_alive():
+        _abandoned[name] = t
+        log(f"step {name} abandoned after {limit} s (still running; the loop goes on)")
+        _beat_write("")
         return None
+    _beat_write("")
+    if box.get("down"): R.ghcache._TICK.gh_down = True
+    if took > STEP_SLOW_S: log(f"step {name} took {took:.0f} s")
+    e = box.get("e")
+    if e is None: return box.get("v")
+    if not isinstance(e, Exception): raise e
+    import pcload; pcload.local_failure(repr(e))   # #1144: a memory / timeout failure is local work failing
+    key = (name, repr(e))
+    if now - _step_err.get(key, -STEP_ERR_EVERY_S) >= STEP_ERR_EVERY_S:
+        _step_err[key] = now; log(f"step {name} failed: {e!r}")
+    return None
 
 def api_credit_tick():
     """#1352: one alert per cycle when the monthly API credit looks unused with < 7 days left (off unless [api_credit] enabled)."""
@@ -952,8 +998,7 @@ def tick():
     #1224 H13: the pass duration is written as ONE number (.runs/health/tick.json), the scorecard's Watchdog loop time; it never raises."""
     t0 = time.time()
     with R.tick_mode():
-        try: (R.RUNS / "watchdog.beat").write_text(str(int(time.time())), encoding="utf-8")   # #171: liveness for the dashboard
-        except OSError: pass
+        _beat_write("")   # #171: liveness for the dashboard (#1871: + watchdog.step names the running step)
         step("fresh", fresh, log)            # #300: never run a step against a module older than its file
         step("ghcache_tick", ghcache_tick)   # #329: the ONE GitHub reader (every reader below uses its cache)
         ts = step("windows", windows) or []
