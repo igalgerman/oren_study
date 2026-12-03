@@ -101,7 +101,7 @@ async function tour(b, vp) {
   await check('parent-live', vp, P, `kid (${vp}) plays an activity; parent (${other}) has the day view open: it shows him playing`, async () => {
     if (!await parentIn(P)) return 'parent panel did not open';
     await P.evaluate(() => window.TAL.parentPanel('day')); await sleep(500);
-    const id = await K.evaluate(() => window.TAL.dailyPool().find(id => !/^arc-/.test(id)));
+    const id = await K.evaluate(() => window.TAL.dailyPool().find(id => !/^arc-/.test(id) && id !== 'read-first' && id !== 'story-0'));   // not one the earlier checks just played
     /* #1614 the parent may already show the kid playing an earlier check's activity (a new device takes the family copy on its first read): only this activity counts */
     if (await P.evaluate(id => { const n = (window.OREN.realSave || window.OREN.save).now; return !!n && n.id === id && Date.now() - n.t < 180000; }, id)) return 'already playing this activity';
     await K.evaluate(id => { window.TAL.ACT[id].run(() => {}); document.querySelector('#hud').hidden = false; window.OREN.timeTick(); }, id);
