@@ -248,6 +248,11 @@ function fakeD1() {
   { const r2 = (await summary(100)).raw || []; const e = r2.find(x => x.k === 'err' && /boom348/.test(x.msg)) || {};
     ok('JS error logged with a state snapshot (screen, mission, question, level, stars)', e.s === 'sPlay' && e.m === q0.m && !!e.q && !!e.lv && 'st' in e, JSON.stringify(e));
     ok('unhandled rejection, console error and warning logged', r2.some(x => x.k === 'err' && /rej348/.test(x.msg) && x.rej === 1) && r2.some(x => x.k === 'cerr' && /cerr348/.test(x.msg) && x.s) && r2.some(x => x.k === 'cwarn' && /cwarn348/.test(x.msg)), JSON.stringify(r2.filter(x => /err|warn/.test(x.k)))); }
+  // #1226 (G9) a broken <img> is one `err` event with rs:'img' and the path WITHOUT its query; the same path again is not logged twice (a flood is bounded)
+  await p.evaluate(() => { for (let k = 0; k < 2; k++) { const im = document.createElement('img'); im.src = '/g9-missing.png?v=123&x=y'; document.body.appendChild(im); } const j = document.createElement('img'); j.src = '/g9-other.png'; document.body.appendChild(j); }); await sleep(600);
+  await p.evaluate(() => window.OREN.evFlush('hide')); await sleep(600);
+  { const im = ((await summary(100)).raw || []).filter(x => x.k === 'err' && x.rs === 'img');
+    ok('#1226 broken images: one err per path, rs img, path without the query string', im.length === 2 && im.some(x => x.at === '/g9-missing.png') && im.some(x => x.at === '/g9-other.png') && im.every(x => !/[?#]/.test(x.at) && !x.msg), JSON.stringify(im)); }
   // batching: at most one send per ~60 s besides page hide
   { await p.evaluate(() => { window.__logGap = 60000; window.OREN.evFlush('hide'); }); await sleep(300); const n0 = posts;
     await p.evaluate(() => { for (let k = 0; k < 3; k++) { window.OREN.track('tap', { s: 'x', tg: '#a' }); window.OREN.persist(); window.OREN.evFlush('tick'); } }); await sleep(500);

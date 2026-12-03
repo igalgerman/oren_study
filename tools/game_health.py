@@ -153,7 +153,7 @@ def mirror(metrics):
     return [R(i, ((metrics or {}).get(g) or {}).get("c") if ((metrics or {}).get(g) or {}).get("c") in ("g", "y", "r") else "n") for i, g in MIRROR.items()]
 
 def s5(failed):
-    """The every-screen walk (oren2/ci/screens.js): failed = the screen ids that failed twice, [] = all passed, None = the walk has not reported (grey, never a guess)."""
+    """The every-screen walk (the game CI script screens.js): failed = the screen ids that failed twice, [] = all passed, None = the walk has not reported (grey, never a guess)."""
     if failed is None: return [R("S5", "n")]
     return [R("S5", "r", i, "broken") for i in sorted(set(failed))] or [R("S5", "g")]
 
