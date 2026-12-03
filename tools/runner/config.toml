@@ -177,8 +177,8 @@ usage_attribution = true
 # empty = the numbers in health.py (taken from the 26-28 Nov record).
 health_site_url = "https://oren-game.pages.dev/"
 health_control_roles = 4
-# #1223 (H8): push the health card (health_act.py) to the console state push (#888 part A). Off until that Worker endpoint exists; card.json and the daily line work without it.
-health_card_push = false
+# #1223 (H8): push the health card (health_act.py) to the console state push (#888 part A); the Worker takes project `health` since #1726. card.json and the daily line work without it.
+health_card_push = true
 
 [credit_review]
 enabled = false                    # owner switch; stays false until the owner has switched auto-reload off in the Anthropic console
