@@ -37,7 +37,8 @@ H.MEAL_WIN=60;H.MEAL_MIN=10;
 /* read with defaults; nothing is written until a parent changes something (so the kid's device never makes the family settings look newer) */
 function cfg(){const c=T.S().set.hl||{};const m={};MEALS.forEach(([k])=>{const v=(c.mt||{})[k];if(/^\d\d:\d\d$/.test(v||''))m[k]=v;});   /* #1434 meal pauses only at times a parent typed (set.hl.mt); the old defaults in set.hl.meals are ignored */
   return {off:Object.assign({},c.off||{}),meals:m,brk:[15,20,30].includes(c.brk)?c.brk:20,thr:[0,15,30].includes(c.thr)?c.thr:15};}   /* #1725 topic suggestion: 0 = off, 15 (default), 30 minutes */
-H.setCfg=(k,v)=>{const st=T.S().set;const c=st.hl=st.hl||{};if(k==='meals'){c.mt=Object.assign({},c.mt||{},v);for(const x of Object.keys(c.mt))if(!c.mt[x])delete c.mt[x];if(c.off&&c.off.meal&&Object.values(v).some(Boolean))delete c.off.meal;}   /* #1434 typing a time turns meals on: an old off.meal (its chip is gone) never hides it */else if(k==='off')c[k]=Object.assign({},cfg()[k],v);else c[k]=v;if(k==='off')for(const x of Object.keys(c.off))if(!c.off[x])delete c.off[x];O.persist();};
+const SETS=()=>T.S().set;   /* #1727 the settings object (set.hl, set.lq): written through this call, not an alias of the save */
+H.setCfg=(k,v)=>{const c=SETS().hl=SETS().hl||{};if(k==='meals'){c.mt=Object.assign({},c.mt||{},v);for(const x of Object.keys(c.mt))if(!c.mt[x])delete c.mt[x];if(c.off&&c.off.meal&&Object.values(v).some(Boolean))delete c.off.meal;}   /* #1434 typing a time turns meals on: an old off.meal (its chip is gone) never hides it */else if(k==='off')c[k]=Object.assign({},cfg()[k],v);else c[k]=v;if(k==='off')for(const x of Object.keys(c.off))if(!c.off[x])delete c.off[x];O.persist();};
 H.cfg=cfg;
 function day(t){const s=T.S();s.health=s.health||{};const d=dayOf(t==null?now():t);let r=s.health[d];
   if(!r){r=s.health[d]={};const ks=Object.keys(s.health).sort();ks.slice(0,Math.max(0,ks.length-60)).forEach(k=>delete s.health[k]);}
@@ -233,7 +234,7 @@ const lqOpen=x=>!x.a&&now()-x.t<LQ_OLD;
 H.lockAsk=reason=>{reason=String(reason||'').trim().slice(0,80);if(!reason||off()||(O.kidDev&&!O.kidDev()))return false;
   const q=H.lq(),d=O.today();
   if(q.filter(x=>x.d===d).length>=LQ_MAX||q.some(lqOpen)||q.some(x=>x.d===d&&x.x===reason&&x.a==='no'))return false;
-  const x={i:now().toString(36)+Math.random().toString(36).slice(2,6),d,t:now(),x:reason,a:0},st=T.S().set;st.lq={q:q.concat([x]).slice(-20)};O.persist();O.famNow&&O.famNow();
+  const x={i:now().toString(36)+Math.random().toString(36).slice(2,6),d,t:now(),x:reason,a:0};SETS().lq={q:q.concat([x]).slice(-20)};O.persist();O.famNow&&O.famNow();
   const f=O.family;if(f)try{fetch('/api/pp/'+f+'/ask',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({i:x.i,x:reason})}).catch(()=>{});}catch(e){}
   return true;};
 H.lqAnswer=(i,a)=>{if(!LQ_WHAT[a])return false;const x=H.lq().find(y=>y.i===i);if(!x||x.a)return false;x.a=a;x.at=now();x.by=O.dev;T.S().set.lq={q:H.lq().slice()};O.persist();O.famNow&&O.famNow();return true;};
