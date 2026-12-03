@@ -118,9 +118,9 @@ async function shotPrune(env,now){const R=((await env.DB.prepare('SELECT id,sid,
  const drop=R.filter(r=>Q.get(r.id)===0).map(r=>r.id);
  for(let k=0;k<drop.length;k+=90){const ids=drop.slice(k,k+90);await env.DB.prepare('UPDATE evlog SET sh=NULL,si=NULL,ns=0 WHERE id IN ('+ids.map(()=>'?').join(',')+')').bind(...ids).run();}}
 /* #675 every log read: the parent key (DIAG_KEY) or the separate read token for the automated readers (LOG_READ_KEY, a Pages secret) */
-async function evAuth(req,u,env){const c=/(?:^|;\s*)dk=([^;]+)/.exec(req.headers.get('cookie')||'');
+async function evAuth(req,u,env,po){const c=/(?:^|;\s*)dk=([^;]+)/.exec(req.headers.get('cookie')||'');
  let k=req.headers.get('x-admin-key')||u.searchParams.get('key')||'';if(!k&&c)try{k=decodeURIComponent(c[1]);}catch(e){}
- if(!k)return false;const h=await sha(k);for(const s of [env.DIAG_KEY,env.LOG_READ_KEY])if(s&&h===(await sha(s)))return true;return false;}
+ if(!k)return false;const h=await sha(k);for(const s of po?[env.DIAG_KEY]:[env.DIAG_KEY,env.LOG_READ_KEY])if(s&&h===(await sha(s)))return true;return false;}
 const hx=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const hm=(t,tz,sec)=>new Date(t-tz*6e4).toISOString().slice(11,sec?19:16);
 const KL={ss:'session start',se:'session end',scr:'screen',mis:'mission opened',q:'question',ans:'answer',help:'help used',pop:'popup',err:'error',cerr:'console error',cwarn:'warning',idle:'no answer for 30 s',sync:'sync failed',retry:'retry'};
@@ -149,12 +149,13 @@ function reviewHtml(day,list,key){const ses=list.map(x=>'<section class="ses" id
   +'<h1>Sessions</h1><form method="get"><input type="date" name="day" value="'+hx(day)+'">'+(key?'<input type="hidden" name="key" value="'+hx(key)+'">':'')+'<button>Show</button></form>'
   +(ses||'<p class="none">No sessions on this day.</p>')+'</main></html>';}
 const HTMLH={'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff'};
+const evHd=u=>{const key=u.searchParams.get('key')||'',hd=Object.assign({},HTMLH);if(key)hd['set-cookie']='dk='+encodeURIComponent(key)+'; Path=/api/log; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax';return hd;};
 async function evReview(req,env,u){if(!(await evAuth(req,u,env)))return new Response('unauthorized',{status:401,headers:{'content-type':'text/plain'}});
  if(!env.DB)return J({error:'no db'},503);await evInit(env);const now=Date.now();let day=u.searchParams.get('day')||'';
  if(!/^\d{4}-\d\d-\d\d$/.test(day)){const r=await env.DB.prepare('SELECT tz FROM evlog ORDER BY id DESC LIMIT 1').first();day=evDay(now,r?+r.tz||0:0);}
  const t=Date.parse(day+'T00:00:00Z');const rows=((await env.DB.prepare('SELECT id,sid,at,tz,ev,sh,ns FROM evlog WHERE at>=? AND at<? ORDER BY id').bind(t-864e5,t+2*864e5).all()).results)||[];
- const key=u.searchParams.get('key')||'',hd=Object.assign({},HTMLH);if(key)hd['set-cookie']='dk='+encodeURIComponent(key)+'; Path=/api/log; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax';
- return new Response(reviewHtml(day,evSessions(rows,day,now),key),{headers:hd});}
+ const key=u.searchParams.get('key')||'';
+ return new Response(reviewHtml(day,evSessions(rows,day,now),key),{headers:evHd(u)});}
 /* the places the kid got stuck most: a mission (or a screen) scored by wrong answers + 2 x silences + 3 x errors */
 function evDigest(rows,days,now,origin){const from=now-days*864e5,P={},E=new Map(),Q=shotQuota(rows,now);
  for(const r of rows){let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}const tz=+r.tz||0;
@@ -172,6 +173,44 @@ async function evDigestReq(req,env,u){if(!(await evAuth(req,u,env)))return J({er
  const rows=((await env.DB.prepare('SELECT id,sid,at,tz,ev,si,ns FROM evlog WHERE at>=? ORDER BY id').bind(now-(days+1)*864e5).all()).results)||[];
  const top=evDigest(rows,days,now,u.origin);
  if(u.searchParams.get('fmt')==='json')return J({days,top});return new Response(digestText(top,days),{headers:{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'}});}
+/* #1069 G6 the weekly game-health page. PUT /api/log/health = the PC writes the page's json (parent key DIAG_KEY ONLY; the read token gets 403),
+   meta row ghpage, or ghw:<YYYY-Www> with ?week= (the newest 12 weeks kept). GET = key or review cookie (read token allowed): ?fmt=json = the json
+   (+stale:true after 48 h, worked out here so it works with the PC off), ?week= = that snapshot, else a Hebrew RTL page rendered here. No numbers from play. */
+const GH_MAX=200000,GH_WEEKS=12,GH_STALE=48*36e5,GH_DOT={g:'ok',y:'check',r:'problem',n:'no data'};
+const GH_ACT={fixing:'מתקן',filed:'נפתחה משימה',owner:'צריך אותך'},GH_TR={better:'טוב יותר',worse:'גרוע יותר',same:'ללא שינוי'},GH_BIG={g:'הכל תקין',y:'הכל תקין',r:'יש בעיות',n:'אין נתונים עדיין'};
+const ghAgo=ms=>{const m=Math.max(1,Math.floor(ms/6e4)),h=Math.floor(m/60),d=Math.floor(h/24);return d>=1?(d===1?'יום':d+' ימים'):h>=1?(h===1?'שעה':h+' שעות'):(m===1?'דקה':m+' דקות');};
+const ghC=c=>GH_DOT[c]?c:'n';
+const GHCSS='*{box-sizing:border-box}body{margin:0;background:#f6f2e8;font:17px/1.5 system-ui,Arial,sans-serif;color:#1f2933}main{max-width:640px;margin:auto;padding:16px}'
+ +'.big{font-size:44px;line-height:1.2;font-weight:800;text-align:center;margin:20px 0 12px;padding:18px 8px;border-radius:18px;background:#fff;border:4px solid #8a949e;color:#3d4852}.big.g,.big.y{border-color:#2e7d32;color:#1b5e20}.big.r{border-color:#c62828;color:#b71c1c}'
+ +'h2{font-size:20px;margin:22px 0 8px}ul{list-style:none;margin:0;padding:0;background:#fff;border-radius:14px}li{padding:10px 14px;border-bottom:1px solid #eee5d3;overflow-wrap:anywhere}li:last-child{border:0}'
+ +'.d{display:inline-block;width:14px;height:14px;border-radius:50%;margin-inline-end:8px;vertical-align:middle;background:#8a949e}.d.g{background:#2e7d32}.d.y{background:#f9a825}.d.r{background:#c62828}'
+ +'.note{display:block;color:#52606d;font-size:15px}.act{float:left;font-weight:700;color:#b71c1c}.id{color:#52606d;font-size:14px;margin-inline-start:12px;unicode-bidi:isolate}.age{text-align:center;color:#52606d;margin:22px 0 4px}.old{text-align:center;font-weight:700;color:#b71c1c}';
+const ghList=a=>Array.isArray(a)?a.filter(x=>x&&typeof x==='object'):[];
+function healthHtml(o,stale){const ov=ghC(o.overall),red=ghList(o.red),sec=ghList(o.sections),tr=ghList(o.trend),age=ghAgo(Date.now()-(+o.ts||0));
+ return '<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>בריאות המשחק</title><style>'+GHCSS+'</style><main>'
+  +'<div class="big '+ov+'">'+GH_BIG[ov]+'</div>'
+  +(red.length?'<h2>בעיות</h2><ul>'+red.map(r=>'<li><span class="act">'+hx(GH_ACT[r.action]||'')+'</span><span class="d r"></span>'+hx(r.area)+'<span class="id">'+hx(r.id)+'</span></li>').join('')+'</ul>':'')
+  +sec.map(x=>'<h2>'+hx(x.title)+'</h2><ul>'+ghList(x.rows).map(r=>'<li><span class="d '+ghC(r.c)+'" role="img" aria-label="'+GH_DOT[ghC(r.c)]+'"></span>'+hx(r.label)+'<span class="id">'+hx(r.id)+'</span>'+(r.note?'<span class="note">'+hx(r.note)+'</span>':'')+'</li>').join('')+'</ul>').join('')
+  +(tr.length?'<h2>לעומת שבוע שעבר</h2><ul>'+tr.map(t=>'<li>'+hx(t.area)+': '+hx(GH_TR[t.dir]||'')+'</li>').join('')+'</ul>':'')
+  +'<p class="age">עודכן לפני '+age+'</p>'+(stale?'<p class="old">ישן: אולי המחשב כבוי</p>':'')+'</main></html>';}
+async function ghPrune(env){let ks=[];
+ if(env.DB){await dbInit(env);ks=((await env.DB.prepare("SELECT k FROM meta WHERE k LIKE 'ghw:%'").all()).results||[]).map(r=>r.k);}
+ else if(env.SAVES.list)ks=((await env.SAVES.list({prefix:'ghw:'})).keys||[]).map(x=>x.name);
+ for(const k of ks.sort().reverse().slice(GH_WEEKS)){if(env.DB)await env.DB.prepare('DELETE FROM meta WHERE k=?').bind(k).run();else await env.SAVES.delete(k);}}
+async function ghHealth(req,env,u){const week=u.searchParams.get('week');
+ if(week!==null&&!/^\d{4}-W\d\d$/.test(week))return J({error:'bad week'},400);
+ const key=week===null?'ghpage':'ghw:'+week;
+ if(req.method==='PUT'){if(!(await evAuth(req,u,env,1)))return (await evAuth(req,u,env))?J({error:'forbidden'},403):J({error:'unauthorized'},401);
+  const t=await req.text();if(t.length>GH_MAX)return J({error:'too big'},413);let o;
+  try{o=JSON.parse(t);if(!o||typeof o!=='object'||Array.isArray(o)||typeof o.ts!=='number'||!isFinite(o.ts)||!GH_DOT[o.overall]||!Array.isArray(o.red)||!Array.isArray(o.sections)||!Array.isArray(o.trend))throw 0;}catch(e){return J({error:'bad request'},400);}
+  await kvPut(env,key,t);if(week!==null)await ghPrune(env);return J({ok:true});}
+ if(req.method!=='GET')return J({error:'method'},405);
+ if(!(await evAuth(req,u,env)))return u.searchParams.get('fmt')==='json'?J({error:'unauthorized'},401):new Response('unauthorized',{status:401,headers:{'content-type':'text/plain'}});
+ let o=null;try{o=JSON.parse(await kvGet(env,key));}catch(e){}
+ if(!o||typeof o!=='object')return J({error:'none'},404);
+ const stale=week===null&&Date.now()-(+o.ts||0)>GH_STALE;
+ if(u.searchParams.get('fmt')==='json')return J(stale?Object.assign({},o,{stale:true}):o);
+ return new Response(healthHtml(o,stale),{headers:Object.assign(evHd(u),{'content-security-policy':"default-src 'none'; style-src 'unsafe-inline'"})});}
 '''
 js='''const HTML=%s;const LISTEN=%s;%s%sconst MAN=%s;const SW=%s;const IC={'/icon-192.png':'%s','/icon-512.png':'%s'};
 const JH={'content-type':'application/json','cache-control':'no-store'};
@@ -306,6 +345,7 @@ async function evlog(req,env,u){const now=Date.now();
  if(u.pathname==='/api/log/raw'){if(req.method!=='GET')return J({error:'method'},405);return evRaw(req,env,u);}
  if(u.pathname==='/api/log/review'){if(req.method!=='GET')return J({error:'method'},405);return evReview(req,env,u);}
  if(u.pathname==='/api/log/digest'){if(req.method!=='GET')return J({error:'method'},405);return evDigestReq(req,env,u);}
+ if(u.pathname==='/api/log/health')return ghHealth(req,env,u);
  return J({error:'not found'},404);}
 /* Google voice (game voice: Chirp3-HD Kore at 0.9), every sentence created once and kept forever in KV,
    plus a monthly character cap far below Google's free tier. */
