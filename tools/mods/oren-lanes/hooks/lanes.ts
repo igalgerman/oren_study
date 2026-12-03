@@ -117,17 +117,18 @@ export function parseGov(json: string): Gov | null {
   try { const g = JSON.parse(json); return g && typeof g === 'object' ? g as Gov : null } catch { return null }
 }
 
-const num = (re: RegExp, toml: string, dflt: number) => { const m = re.exec(toml); return m ? Number(m[1]) : dflt }
+/** #1837: the value of `re` in the local file (config.local.toml) wins, else in config.toml, else the default. */
+const num = (re: RegExp, toml: string, local: string, dflt: number) => { const m = re.exec(local) || re.exec(toml); return m ? Number(m[1]) : dflt }
 
-/** Lane limits from tools/runner/config.toml text (defaults when missing). */
-export function parseConfig(toml: string): Cfg {
-  const maxCore = num(/^\s*max_core\s*=\s*(\d+)/m, toml, 1)
+/** Lane limits from tools/runner/config.toml text with config.local.toml text over it (#1837; defaults when missing). */
+export function parseConfig(toml: string, local = ''): Cfg {
+  const maxCore = num(/^\s*max_core\s*=\s*(\d+)/m, toml, local, 1)
   return {
-    local: num(/^\s*local_lanes\s*=\s*(\d+)/m, toml, 3),
-    remote: num(/^\s*remote_lanes\s*=\s*(\d+)/m, toml, 0),
-    express: num(/^\s*express_lanes\s*=\s*(\d+)/m, toml, 0),
+    local: num(/^\s*local_lanes\s*=\s*(\d+)/m, toml, local, 3),
+    remote: num(/^\s*remote_lanes\s*=\s*(\d+)/m, toml, local, 0),
+    express: num(/^\s*express_lanes\s*=\s*(\d+)/m, toml, local, 0),
     maxCore: maxCore >= 1 ? maxCore : 1,
-    goal: num(/^\s*governor_target\s*=\s*(\d+)/m, toml, 99),
+    goal: num(/^\s*governor_target\s*=\s*(\d+)/m, toml, local, 99),
   }
 }
 

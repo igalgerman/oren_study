@@ -121,7 +121,7 @@ def run_check(check, repo, ctx):
             return bool(want) and want in text
         if name == "local-config":  # #1837: the owner's overrides moved out of the tracked config.toml; git unreadable = stays open
             import subprocess
-            p = subprocess.run(["git", "-C", str(ctx.main), "status", "--porcelain", "--", "tools/runner/config.toml"], capture_output=True, text=True, encoding="utf-8", timeout=30)
+            p = subprocess.run(["git", "-C", str(ctx.main), "status", "--porcelain", "--", "tools/runner/config.toml"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())   # #1861: no console flash under pythonw
             if p.returncode: return None
             return (ctx.main / "tools" / "runner" / "config.local.toml").is_file() and not p.stdout.strip()
         if name == "repo-exists":

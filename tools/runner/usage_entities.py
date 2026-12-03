@@ -96,7 +96,7 @@ def control_session_map(runs=None):
 def attribution_on():
     """#955: config.toml `usage_attribution` (default true); false = the old attribution only (first prompt, --name, tab/cwd hints)."""
     try:
-        import tomllib
+        import localcfg
         return bool(localcfg.load(HERE).get("usage_attribution", True))   # #1837
     except Exception: return True
 

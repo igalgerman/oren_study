@@ -43,6 +43,9 @@ test('usage.json for the governor (#239), governor and config parsing', () => {
   expect(parseGov('junk')).toBe(null)
   expect(parseConfig('local_lanes = 0\nremote_lanes = 6\nexpress_lanes = 2\nmax_core = 3\ngovernor_target = 99')).toEqual({ local: 0, remote: 6, express: 2, maxCore: 3, goal: 99 })
   expect(parseConfig('')).toEqual({ local: 3, remote: 0, express: 0, maxCore: 1, goal: 99 })
+  // #1837: a key in config.local.toml wins; other keys stay from config.toml; an empty/missing local file changes nothing
+  expect(parseConfig('local_lanes = 2\nmax_core = 1\ngovernor_target = 90', 'max_core = 3\n')).toEqual({ local: 2, remote: 0, express: 0, maxCore: 3, goal: 90 })
+  expect(parseConfig('max_core = 2', '')).toEqual({ local: 3, remote: 0, express: 0, maxCore: 2, goal: 99 })
   expect(parseEvents('{"ts": 2, "issue": 1, "event": "b"}\ngarbage\n{"ts": 1, "issue": 1, "event": "a"}').map(e => e.event)).toEqual(['a', 'b'])
 })
 
