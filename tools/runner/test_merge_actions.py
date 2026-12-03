@@ -73,6 +73,7 @@ R.ISSUE_LABELS = lambda n, log=None: ISSUE_L.get(n, [])
 R.GATE = lambda n: "none"
 R.MERGE_OK = lambda pr, head, issues: "closed"
 R.APPROVER_OK = lambda *a, **k: False
+R.AUTO_OK = lambda *a, **k: False          # #1910: the old Tier R tests below run with the no-card rule off; the new rule is tested at the end
 MG.merge_where = lambda: "actions"
 merges = lambda: [a for a in calls if a[:2] == ("pr", "merge")]
 def go(p, diff=T0DIFF, argv=("--pr", "7")):
@@ -152,3 +153,23 @@ import tomllib
 cfg = tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8"))
 assert cfg.get("merge_where") == "pc", "the shipped default keeps today's runner merge"
 print("test_merge_actions: ok")
+
+# ---- #1910: PASS + green CI merges with no owner card; rule / secret PRs and failures do not ----
+def F(*paths): return [{"path": x, "status": "modified"} for x in paths]
+good = pj(labels=("owner-merge",))
+assert MR.auto_merge_refusal(good, TOOLDIFF, F("tools/x.py")) == "", "PASS + green: no owner card"
+assert MR.auto_merge_refusal(pj(verdict="VERDICT: PASS-NOTES p"), TOOLDIFF, F("tools/x.py")) == ""
+for paths in (("CLAUDE.md",), ("FLOW.md",), (".claude/settings.json",), ("tools/runner/merge_rules.py".replace("merge_rules", "merge"),), ("tools/secrets_x.py",)):
+    assert MR.auto_merge_refusal(good, TOOLDIFF, F(*paths)), paths                       # still the owner's
+assert MR.auto_merge_refusal(pj(labels=("keep-owner",)), TOOLDIFF, F("tools/x.py")), "keep-owner stays with the owner"
+assert MR.auto_merge_refusal(good, TOOLDIFF, None), "unreadable file list"
+assert MR.auto_merge_refusal(pj(checks=red), TOOLDIFF, F("tools/x.py")), "red CI never merges"
+assert MR.auto_merge_refusal(pj(verdict="VERDICT: FIX x"), TOOLDIFF, F("tools/x.py")), "failed review never merges"
+# through the real guard: Tier R label, closed owner gate, AUTO_OK wired with a fake file list
+R.AUTO_OK = R._auto_ok; R._approver_files = lambda pr, log=None: (F(*FILES[0]), {})
+FILES = [("tools/x.py",)]
+assert go(pj(labels=("owner-merge",))) == 0 and len(merges()) == 1, "owner-merge PR with PASS + green merges, no card"
+assert go(pj(labels=("no-automerge",), checks=red)) == 1 and not merges(), "red CI"
+FILES[0] = ("CLAUDE.md",); assert go(pj(labels=("owner-merge",))) == 1 and not merges(), "CLAUDE.md change needs the owner"
+FILES[0] = ("tools/x.py",); assert go(pj(labels=("owner-merge",), verdict=None)) == 1 and not merges()
+print("OK test_merge_actions #1910")

@@ -97,6 +97,7 @@ R.gh = lambda *a, **k: (0, json.dumps(PR)) if a[:2] == ("pr", "view") else (0, "
 R.ISSUE_LABELS = lambda n, log=None: []
 R.MERGE_OK = lambda pr, head, issues: "closed"
 R.GATE = lambda n: "none"
+R.AUTO_OK = lambda pr, head, d: False          # #1910: the no-card rule is tested in test_merge_actions
 R.APPROVER_OK = lambda pr, head, d: False
 assert "no-automerge" in R.merge_block(7)
 R.APPROVER_OK = lambda pr, head, d: True

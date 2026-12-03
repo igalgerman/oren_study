@@ -43,3 +43,24 @@ def review_refusal(p, diff):
     if tester.needs_test(level) and tester.parse_result(info["test"])[0] != "pass": return f"waiting for the tester: no TEST: PASS for this head (level {level})"
     if not green(p): return "the tests are not green yet (a check is red, pending or missing)"
     return ""
+
+# ---- #1910: the standing owner decision: a PR with review PASS / PASS-NOTES for its head and green CI merges with NO owner merge-OK card ----
+RULE_PATHS = ("FLOW.md", ".claude/settings", ".claude/hooks/", ".claude/permissions")    # rule / permission / settings files (CLAUDE.md is in approver.APPROVAL_PATHS)
+
+def owner_reason(files, labels=(), patches=None):
+    """Pure: '' when no owner reason exists, else why the owner still decides: the approver's hard stops (CLAUDE.md, the merge guard and
+    approval code, secrets / money / kid privacy, deletes, sensitive workflows, label keep-owner, unreadable file list) plus FLOW.md, permissions
+    and settings files. files = [{path, previous?, status?}] (None = unreadable)."""
+    import approver
+    why = approver.needs_owner(files, labels, patches)
+    if why: return why
+    for f in files or []:
+        for q in (f.get("path"), f.get("previous")):
+            q = (q or "").replace("\\", "/")
+            if q.startswith(RULE_PATHS): return f"changes rules, permissions or settings ({q})"
+    return ""
+
+def auto_merge_refusal(p, diff, files, patches=None):
+    """Pure: '' when the PR may merge without the owner's merge-OK: review_refusal is '' (PASS for the head, tests, green CI, not draft) AND
+    owner_reason is ''. Else the reason. A failed review or red CI is never '' here."""
+    return review_refusal(p, diff) or owner_reason(files, p.get("labels"), patches)

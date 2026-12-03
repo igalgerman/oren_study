@@ -646,6 +646,21 @@ def _approver_ok(pr, head, d):
     except (ValueError, AttributeError, TypeError, KeyError): return False
 APPROVER_OK = _approver_ok          # tests swap in a fake (#1607)
 
+def _auto_ok(pr, head, d):
+    """#1910 (owner decision 4 Dec 2026): True when this Tier R PR needs no owner merge-OK: review PASS / PASS-NOTES for exactly this head, green CI
+    and no owner reason (merge_rules.auto_merge_refusal). Any unreadable input -> False (the old owner / approver path stays)."""
+    import merge_rules
+    try:
+        rc, js = gh("pr", "view", str(pr), "--json", "number,isDraft,mergeable,headRefOid,commits,comments,files,statusCheckRollup,labels")
+        p = json.loads(js) if rc == 0 else None
+        drc, diff = gh("pr", "diff", str(pr))
+        files, pt = _approver_files(pr)
+        if not isinstance(p, dict) or drc or files is None or (head and p.get("headRefOid") != head): return False
+        p["labels"] = d.get("labels") or p.get("labels")
+        return merge_rules.auto_merge_refusal(p, diff, files, pt) == ""
+    except (ValueError, AttributeError, TypeError, KeyError): return False
+AUTO_OK = _auto_ok          # tests swap in a fake (#1910)
+
 def unreadable_cause(out, rc):
     """Pure (#932, #1610): why a merge-path read gave no answer: a GitHub rate limit, a budget wait (ghcache's slow / critical guard), or the gh exit."""
     if ghcache.rate_limited(out): return "GitHub rate limit"
@@ -682,6 +697,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
         st = MERGE_OK(pr, head, pr_issues(body))
         if st == "error": return "cannot read the owner gate of PR #%s (merge-OK)" % pr
         allow = st == "open"
+        if not allow and AUTO_OK(pr, head, d): allow = True  # #1910: PASS + green CI + no owner reason: no owner card
         if not allow and APPROVER_OK(pr, head, d):           # #1607: a separate Opus approver approved this exact head and no owner-only reason exists
             allow = True
     why = merge_refusal(js, allow_owner=allow)
@@ -806,6 +822,7 @@ def merge_ok_wait(pr, sha, log=None, update=None):
     if update:                                                  # #1252: a conflict is resolved (and the new head reviewed + tested) BEFORE the question, never after
         rc, out, new = update()
         if rc or new: raise MergeOkUpdated(rc, out, new)
+    if AUTO_OK(pr, sha, d): return                               # #1910: PASS + green CI + no owner reason: no card, no approver
     if APPROVER_OK(pr, sha, d): return                           # #1607: the separate Opus approver approved this exact head
     APPROVER_ASK(pr, sha, issues, d, log)                        # #1607: no owner-only reason -> start the approver (once per head); else the owner's item below
     MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
