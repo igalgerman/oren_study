@@ -9,7 +9,7 @@ Checks (all from `gh pr view --json isDraft,labels,body,files,statusCheckRollup`
 Config: `precheck = false` switches it off. `python3 tools/runner/precheck.py <pr-json-file> <issue>` prints the result (exit 0 pass, 1 fail)."""
 import json, re, sys
 
-BUILT = ("oren2/index.html", "oren2/cf/public/index.html")
+BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names matched against a PR file list, nothing is read
 FORBIDDEN = re.compile(r"(^|/)node_modules/|(^|/)package(-lock)?\.json$|(^|/)tests/\.tmp/")
 FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED"}
 DEFAULT_MAX_LINES = 6000
@@ -26,7 +26,7 @@ def check(pr, issue, max_lines=DEFAULT_MAX_LINES):
     paths = [f.get("path") or "" for f in files]
     nope = [p for p in paths if FORBIDDEN.search(p)]
     if nope: out.append("files that must not be committed: " + ", ".join(nope[:5]))
-    if sum(p in BUILT for p in paths) == 1: out.append("only one of oren2/index.html and oren2/cf/public/index.html changed: run build_talents.py and commit both")
+    if sum(p in BUILT for p in paths) == 1: out.append("only one of oren2/index.html and oren2/cf/public/index.html changed: run build_talents.py and commit both")   # game-tree-ok: message text only
     if issue is not None and not re.search(r"\b(?:fix(?:es)?|close[sd]?|resolve[sd]?)\b[^\n]{0,40}#%d\b" % int(issue), pr.get("body") or "", re.I):
         out.append(f"the PR body has no `Fixes #{issue}` line")
     if any((l.get("name") if isinstance(l, dict) else l) == "blocked" for l in pr.get("labels") or []): out.append("the PR has the `blocked` label")
