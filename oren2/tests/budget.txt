@@ -82,3 +82,5 @@ chess2-phone 90            # same file on the phone viewport
 chess3-desktop 120         # #1749 chess part 3: the engine solves ~30 positions and plays every winning line against the bot (node, ~15 s) + 6 chapters played in the browser against the defending bot: ~40 s
 chess3-phone 120           # same file on the phone viewport
 lockask 90               # #1727 lock request: two devices (kid laptop + parent phone) through a fake save server: the hook, push (stub), no answer = no lock, the 3 answers, the day cap, subscribe/unsubscribe, a tap on the notification (~40 s)
+chess4-desktop 120         # #1750 chess part 4: 6 bot levels play legal games + a short level-6 vs level-1 match (node, ~15 s) + the map, the daily puzzle, two players, level up/down in the browser: ~40 s
+chess4-phone 120           # same file on the phone viewport

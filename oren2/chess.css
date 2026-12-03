@@ -32,3 +32,21 @@
 .cz .czhint{align-self:center;margin-top:8px}
 /* #1742 the coach's show: the squares light up one after the other */
 .czb .cq.lit{box-shadow:inset 0 0 0 100px rgba(255,200,0,.6)}
+/* #1750 the chess world: a path of islands, each a row of stepping stones (stars, a sticker when done, a lock when closed); the next stone glows */
+.czmap{gap:18px;padding-bottom:24px}
+.czisl{position:relative;width:min(94vw,760px);background:linear-gradient(#bfe8f5,#8fd0e6);border-radius:28px;padding:10px 12px 14px;box-shadow:0 6px 0 rgba(0,0,0,.18)}
+.czisl+.czisl::before{content:'';position:absolute;top:-20px;right:50%;height:20px;border-right:5px dashed #8a6a48}
+.czisl.shut{filter:grayscale(.7);opacity:.75}
+.czih{display:flex;align-items:center;gap:8px;justify-content:center;font-family:var(--read);font-size:24px;color:#2b3a42}.czie{font-size:30px}
+.czstones{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:8px}
+.czstone{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;width:96px;padding:8px 4px 6px;border:0;border-radius:50% 50% 40% 40%;background:#f1d9a8;box-shadow:0 5px 0 #b9935f;font:inherit;cursor:pointer}
+.czstone .czsi .czp{width:44px;height:44px}
+.czstone .czsn{font-family:var(--read);font-size:14px;line-height:1.15;text-align:center;color:#3c2f22}
+.czstone .czss i{font-style:normal;color:#cdbb98;font-size:14px}.czstone .czss i.on{color:#f2b01e}
+.czstone .czsk{position:absolute;top:-8px;left:-6px;font-size:26px}
+.czstone .czlk{position:absolute;top:-6px;right:-4px;font-size:20px}
+.czstone.shut{background:#ddd3c2;box-shadow:0 5px 0 #a89b86}
+.czstone.next{outline:4px solid #2f9e44;animation:czn 1.2s ease-in-out infinite}
+@keyframes czn{50%{transform:scale(1.07)}}
+@media (max-width:760px){.czstone{width:78px}.czstone .czsi .czp{width:36px;height:36px}.czstone .czsn{font-size:12px}.czih{font-size:20px}}
+@media (prefers-reduced-motion:reduce){.czstone.next{animation:none}}
