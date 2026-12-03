@@ -6,7 +6,7 @@ The forms (byte-exact, the first of each kind in file order): Latin -> "en", Heb
 Usage: python tools/kid_name_secret.py --check            what would be set (keys only, never a form)
        python tools/kid_name_secret.py --set [--game]      gh secret set KID_NAME (value from stdin) on the repo that deploys now
                                                             (INFRA until the cutover #796); --game: the GAME repo (at the cutover)"""
-import argparse, json, re, subprocess, sys
+import argparse, json, os, re, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -28,7 +28,7 @@ def forms(names):
 
 def secret_set(value, repo, run=subprocess.run):
     """gh secret set KID_NAME --repo R, the value on stdin (never on the command line, never printed). -> (ok, line)."""
-    r = run(["gh", "secret", "set", "KID_NAME", "--repo", repo], input=value, capture_output=True, text=True, encoding="utf-8")
+    r = run(["gh", "secret", "set", "KID_NAME", "--repo", repo], input=value, capture_output=True, text=True, encoding="utf-8", creationflags=(0x08000000 if os.name == "nt" else 0))
     return (r.returncode == 0, f"KID_NAME set on {repo}" if r.returncode == 0 else f"gh secret set failed on {repo} (rc {r.returncode})")
 
 def main(argv=None, run=subprocess.run, names=None):

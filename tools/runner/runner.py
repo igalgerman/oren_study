@@ -2504,6 +2504,14 @@ def no_window(os_name=None):
     """#284: creationflags for every child process: CREATE_NO_WINDOW on Windows (no console window flashes), 0 elsewhere."""
     return 0x08000000 if (os_name or os.name) == "nt" else 0
 
+def pythonw(exe=None, exists=None):
+    """#1890: the windowless sibling of python.exe (pythonw.exe) for every long-lived child (watchdog, runner pass, Slack bridge): a python.exe child opens a console window. Other OS / no pythonw next to it: the same exe."""
+    exe = str(exe or sys.executable)
+    head, sep, tail = exe.replace("\\", "/").rpartition("/")
+    if tail.lower() != "python.exe": return exe
+    w = exe[:len(exe) - len(tail)] + "pythonw.exe"
+    return w if (exists or os.path.exists)(w) else exe
+
 class GateUnreadable(Exception):
     """#908: the owner gate could not be read (GitHub slow under load): not the issue's fault, the merge step retries next pass."""
 
@@ -2874,7 +2882,7 @@ def pass_cmd(name, parent):
     """#279: hc command for a runner pass. Notify off (--no-parent: herdr sends no exit note); the pass itself tells
     --notify=<parent> only when it started or blocked something (notify_pass)."""
     cmd = [HC, "run", "--bg", "--outlive-parent", "--no-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner",
-           sys.executable, str(HERE / "runner.py"), f"--term={name}"]
+           pythonw(), str(HERE / "runner.py"), f"--term={name}"]
     return cmd + ([f"--notify={parent}"] if parent else [])
 
 def notify_pass(started, stuck, line, to, send, batch=None):

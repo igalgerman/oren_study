@@ -223,7 +223,8 @@ def start():
     try:
         RUNS.mkdir(parents=True, exist_ok=True)
         kw = {} if os.name == "nt" else {"start_new_session": True}
-        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "run"], stdout=LOG.open("a"), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=str(HERE), creationflags=(0x08000000 | 0x00000200) if os.name == "nt" else 0, **kw)
+        import runner as R   # #1890: pythonw, no console for the bridge
+        subprocess.Popen([R.pythonw(), str(Path(__file__).resolve()), "run"], stdout=LOG.open("a"), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=str(HERE), creationflags=(0x08000000 | 0x00000200) if os.name == "nt" else 0, **kw)
         return 0
     except OSError: return 1
 
