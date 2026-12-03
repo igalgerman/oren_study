@@ -1,0 +1,3 @@
+#!/bin/sh
+# #1824 refuse a push whose commits hold the kid's real name (tools/name_guard.py). Enable: git config core.hooksPath .githooks
+exec python3 "$(git rev-parse --show-toplevel)/tools/name_guard.py" --hook
