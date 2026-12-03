@@ -7,6 +7,7 @@ Not set up, key missing or a mint failing -> '' = gh uses the owner login as bef
 import base64, json, os, shutil, subprocess, time, tempfile, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+import localcfg   # #1837: config.toml + the owner's config.local.toml
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
@@ -20,8 +21,7 @@ API = "https://api.github.com"
 
 def _cfg():
     try:
-        import tomllib
-        return tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
+        return localcfg.load(HERE)
     except Exception: return {}
 
 def app_cfg(cfg):

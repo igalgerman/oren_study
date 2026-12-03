@@ -383,6 +383,14 @@ class Credit(unittest.TestCase):
     def tearDown(self): os.environ.clear(); os.environ.update(self.env)
     def day(self, n): return time.strftime("%Y-%m-%d", time.gmtime(NOW + n * self.DAY))
     def put(self, f): self.grants.write_text(json.dumps(f), encoding="utf-8")
+    def test_owner_local_config_wins(self):
+        """#1837: the owner's switches live in config.local.toml next to config.toml; the board reads them like the runner does."""
+        cf = self.d / "config.toml"; cf.write_text("[credit_review]\nenabled = false\nautoreload_off_confirmed = false\nmax_turns = 60\n", encoding="utf-8")
+        os.environ["OREN_CREDIT_CONFIG"] = str(cf)
+        self.assertEqual(B._lane_state(self.runs, B._config_table(), None, NOW)[0], "off")
+        (self.d / "config.local.toml").write_text("[credit_review]\nenabled = true\nautoreload_off_confirmed = true\n", encoding="utf-8")
+        self.assertEqual(B._config_table()["credit_review"], {"enabled": True, "autoreload_off_confirmed": True, "max_turns": 60})
+        self.assertNotEqual(B._lane_state(self.runs, B._config_table(), None, NOW)[0], "off")
     def ledger(self, rows): (self.runs / "credit_review_ledger.jsonl").write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
     def credit(self, cfg=None): return B._credit(self.runs, NOW, cfg if cfg is not None else {})
     def test_no_file_is_unknown_not_zero(self):

@@ -1,10 +1,10 @@
 """#800: who may write a control line (RESULT:, VERDICT:, TEST:, QUESTION:, owner-answer records, ANSWERED, Runner: started).
 Pure. Trusted = the owner login + the GitHub App bot (config `owner_login`, `bot_logins`). Reads GraphQL `author.login`
 or REST `user.login`; a missing author is untrusted. Owner-answer records count only from the App bot (`is_bot`)."""
-import tomllib
 from pathlib import Path
+import localcfg   # #1837: config.toml + the owner's config.local.toml
 
-_CFG = tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8"))
+_CFG = localcfg.load(Path(__file__).resolve().parent)
 OWNER = _CFG.get("owner_login", "igalgerman")
 BOTS = tuple(_CFG.get("bot_logins", ["oren-study-bot", "oren-study-bot[bot]"]))
 SINCE = str(_CFG.get("trust_since", "2026-11-28T12:28:45Z"))   # before this the owner login also wrote ANSWERED lines / answer records

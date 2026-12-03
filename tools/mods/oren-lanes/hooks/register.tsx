@@ -11,6 +11,7 @@ const PANE = 'oren-lanes'
 const HC = 'C:/Users/97254/AppData/Local/Programs/herdr-core/hc.exe'
 const RUNS = 'C:/work/Oren_study/a/tools/runner/.runs'
 const CONFIG = 'C:/work/Oren_study/a/tools/runner/config.toml'
+const CONFIG_LOCAL = CONFIG.replace(/config\.toml$/, 'config.local.toml')   // #1837: the owner's untracked overrides win
 const PY = 'C:\\Users\\97254\\miniforge3\\python.exe'
 const REMOTE = 'C:/work/Oren_study/a/tools/runner/remote.py'
 const OWNER_Q = 'C:/work/Oren_study/a/tools/runner/owner_q.py'
@@ -123,7 +124,7 @@ export const register: Register = on => {
             gov: parseGov(await readText(`${RUNS}/governor.json`)) as Gov | null, limits, questions, questionIssue, pc, refusedAt, desks: parseGov(await readText(`${RUNS}/desks.json`))?.text ?? '',   // #306
             canary: [parseGov(await readText(`${RUNS}/progress_alarm.json`))?.text, parseGov(await readText(`${RUNS}/canary.json`))?.text].filter(Boolean).join(' · '),   // #330 + #891 (no-progress alarm)
             control: parseGov(await readText(`${RUNS}/control_health.json`))?.text ?? '',   // #890
-            cfg: parseConfig(await readText(CONFIG)),
+            cfg: parseConfig(await readText(CONFIG), await readText(CONFIG_LOCAL)),
           }),
           errors, updatedAt: now,
         }

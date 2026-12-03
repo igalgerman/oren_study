@@ -1,13 +1,14 @@
 """Git identity (#889): GitHub's e-mail privacy push-block is ON, so every session commits with the noreply address
 (`git_email` in config.toml), never the personal one. Pure helpers + the once-per-hour alarm for a rejected push."""
-import json, time, tomllib
+import json, time
 from pathlib import Path
+import localcfg   # #1837
 
 HERE = Path(__file__).resolve().parent
 ALARM_EVERY_S = 3600
 
 def email():
-    return tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))["git_email"]
+    return localcfg.load(HERE)["git_email"]
 
 def set_command(addr=None):
     return ["git", "config", "user.email", addr or email()]

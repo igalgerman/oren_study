@@ -93,6 +93,16 @@ with tempfile.TemporaryDirectory() as td:
     assert HR.drift_cause("F2", {"now": t0 + 120, "config_changes": ch}) == "config.toml changed"
     assert HR.track_config(st2, conf, t0 + 120, sha=sha3) == ch, "same hash = no new change"
     assert HR.read_config(Path(td) / "missing.toml") == (None, {})
+    # #1837: the owner's config.local.toml wins (read via localcfg), and an edit of it alone is a change too
+    st3 = {}
+    sha_b, conf = HR.read_config(cf)
+    HR.track_config(st3, conf, t0, sha=sha_b)
+    (Path(td) / "config.local.toml").write_text("max_core = 5\n", encoding="utf-8")
+    sha_l, conf = HR.read_config(cf)
+    assert conf["max_core"] == 5 and conf["express_lanes"] == 1 and sha_l != sha_b, conf
+    assert [c["key"] for c in HR.track_config(st3, conf, t0 + 60, sha=sha_l)] == ["max_core"]
+    (Path(td) / "config.local.toml").write_text("max_core = [\n", encoding="utf-8")      # broken local file = ignored, config.toml alone
+    assert HR.read_config(cf)[1]["max_core"] == 3
 
 # outside signals
 ev = []
