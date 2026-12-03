@@ -819,6 +819,10 @@ def deploy_needed(deployed_sha, main_sha):
     """Pure (#74): batching. PRs merged one after another are deployed ONCE: the first deploy after the last merge covers all of them."""
     return bool(main_sha) and deployed_sha != main_sha
 
+# #1824: every push a worker prompt asks for runs the name guard first (a commit range that holds the kid's real name never reaches GitHub);
+# a game-only checkout has no tools/ and skips it. The guard exits 1 on a name, so the `&&` stops the push.
+GIT_PUSH = f"(test ! -f tools/name_guard.py || python3 tools/name_guard.py {REMOTE}/{BRANCH}..HEAD) && git push"
+
 def push_ref(n, br):
     """#246: what a worker in the local worktree (branch lane/<n>) pushes: lane/<n>, or HEAD:<the PR's claude/* head>."""
     return f"lane/{n}" if br in (None, f"lane/{n}") else f"HEAD:{br}"
@@ -834,7 +838,7 @@ def ci_fix_prompt(n, names, br=None):
     br = br or f"lane/{n}"
     return (f"Issue #{n}: the CI check(s) {', '.join(names) or '(see the PR)'} failed on {br} even after one rerun. "
             f"Use `gh run list --branch {br}` and `gh run view <id> --log-failed`, fix the real cause in this worktree, "
-            + REBUILD + PC_TESTS + f"Commit, and `git push {REMOTE} {push_ref(n, br)}`. Never force-push, never push to {BRANCH}. "
+            + REBUILD + PC_TESTS + f"Commit, and `{GIT_PUSH} {REMOTE} {push_ref(n, br)}`. Never force-push, never push to {BRANCH}. "
             "The very last line of your final message must be `RESULT: DONE` or `RESULT: STUCK <why>`.")
 
 def resolve_prompt(n, files, br=None):
@@ -842,7 +846,7 @@ def resolve_prompt(n, files, br=None):
     return (f"Issue #{n}: merging {br} into {BRANCH} failed because {BRANCH} moved on" + (f" (conflicting files: {', '.join(files)})" if files else "") + ". "
             f"In this worktree run `git fetch {REMOTE} && git merge -X renormalize {REMOTE}/{BRANCH}`, resolve the conflicts keeping BOTH sides' intent, "
             + REBUILD + PC_TESTS + "Commit, "
-            f"and `git push {REMOTE} {push_ref(n, br)}`. Never force-push, never rewrite {BRANCH}, never push to {BRANCH}. "
+            f"and `{GIT_PUSH} {REMOTE} {push_ref(n, br)}`. Never force-push, never rewrite {BRANCH}, never push to {BRANCH}. "
             "The very last line of your final message must be `RESULT: DONE` or `RESULT: STUCK <why>`.")
 
 def remote_resolve_prompt(n, files, br=None, ci=False, repo=None):
@@ -860,7 +864,7 @@ def remote_resolve_prompt(n, files, br=None, ci=False, repo=None):
              if game else f"for GitHub issue #{n} in repo {REPO}")
     return (f"You are an unattended resolve worker {where}. Read CLAUDE.md and FLOW.md. "
             f"`git fetch {REMOTE} {br} {BRANCH} && git checkout {br}` (the PR's branch). Then {what}. " + REBUILD + "Run the tests you touched, commit "
-            f"(after `python3 build_talents.py` in oren2/, WITH the rebuilt oren2/index.html and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503)) and `git push {REMOTE} {br}` (no new PR). Never force-push, never rewrite {BRANCH}, never push to {BRANCH}. "
+            f"(after `python3 build_talents.py` in oren2/, WITH the rebuilt oren2/index.html and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503)) and `{GIT_PUSH} {REMOTE} {br}` (no new PR). Never force-push, never rewrite {BRANCH}, never push to {BRANCH}. "
             "You have no terminal the owner can see: report ONLY through an issue comment, that line on its own line. "
             f"LAST STEP (mandatory): `gh issue comment {n} --repo {REPO} --body \"RESULT: DONE <PR url>\"` (or `RESULT: STUCK <why>`).")
 
@@ -1738,7 +1742,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False):
         base += (f"An earlier cloud session for this issue ended without a RESULT comment: if lane/{n} exists on GitHub, "
                  f"continue from it (`git fetch {REMOTE} lane/{n}` and check it out; its draft PR may already exist, do not open a second one) instead of starting over.\n")
     return base + REBUILD + (f"Work on branch lane/{n} (create it from {BRANCH}). Follow the worker rules in FLOW.md: run the tests you touched, commit "
-                   f"(after `python3 build_talents.py` in oren2/, WITH the rebuilt oren2/index.html and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503)), `git push -u {REMOTE} lane/{n}`, and open a PR to {BRANCH} "
+                   f"(after `python3 build_talents.py` in oren2/, WITH the rebuilt oren2/index.html and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503)), `{GIT_PUSH} -u {REMOTE} lane/{n}`, and open a PR to {BRANCH} "
                    f"with `gh pr create --draft --repo {REPO} --base {BRANCH} --head lane/{n}` whose body contains `Fixes {fixes_ref(n)}` (#747: push the branch and open this DRAFT PR right after your first green commit, so a dead session does not lose the work; keep pushing to it; at the very end mark it ready with `gh pr ready <PR>`, or `gh api -X POST repos/{REPO}/pulls/<PR>/ccr/ready_for_review` if GraphQL is refused) (if you may only push claude/* branches, use your claude/* branch instead; the runner finds the PR by `Fixes #{n}`). Never deploy, never force-push, never push to {BRANCH}.\n"
                    f"You have no terminal the owner can see, so report ONLY through an issue comment (that line on its own line): "
                    f"if blocked post `RESULT: STUCK <why>`; if you need the owner post `QUESTION: <short question, with options>` and stop. Never wait silently (#1057): anything you need from the owner is a QUESTION: comment, and a runner nudge is answered with a `STATUS:` comment.\n"
@@ -3012,7 +3016,7 @@ def worker_prompt(n, lane, review_text=None, bug=False):
                  "say the root cause in the PR body.\n")
     steps = (REBUILD + "Steps: 1) implement; 2) python3 build_talents.py (in oren2/, PATH already has python3); " + PC_TESTS + "3) for each changed screen take screenshots (skip them when no oren2/ file changed) at phone 390x844 and desktop 1366x768 into "
              f"C:/work/Oren_study/shots/{n}/ and LOOK at them (simple, one main action, Hebrew with nikud); 4) commit, WITH the rebuilt oren2/index.html "
-             f"and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503; not node_modules, package*.json, tests/.tmp); 5) `git push -u {REMOTE} lane/{n}`; 6) open a PR to {BRANCH} with "
+             f"and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503; not node_modules, package*.json, tests/.tmp); 5) `{GIT_PUSH} -u {REMOTE} lane/{n}`; 6) open a PR to {BRANCH} with "
              f"`gh pr create --repo {REPO} --base {BRANCH} --head lane/{n}` whose body contains `Closes {fixes_ref(n)}` (use the mattpocock-skills:pr skill to write the PR body; skip if a PR already exists). "
              "Never deploy, never force-push. If blocked or the issue is unclear, stop and say why. "
              "The very last line of your final message must be `RESULT: DONE` or `RESULT: STUCK <why>`.")
@@ -3235,7 +3239,7 @@ def remote_fix_prompt(n, review_text, br=None):
     br = br or f"lane/{n}"
     return (f"Fix round for issue #{n} in {REPO}: the reviewer of the PR on branch {br} asked for fixes. If you are not on that branch: "
             f"`git fetch {REMOTE} {br} && git checkout {br}`; read CLAUDE.md and FLOW.md. " + REBUILD + "Fix exactly these points (new commit, "
-            f"`git push {REMOTE} {br}`, no new PR, never force-push, never push to {BRANCH}), run the tests you touched, then post an issue comment on #{n} "
+            f"`{GIT_PUSH} {REMOTE} {br}`, no new PR, never force-push, never push to {BRANCH}), run the tests you touched, then post an issue comment on #{n} "
             "with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line:\n---\n"
             + review_text[-6000:] + "\n---")
 
