@@ -184,6 +184,25 @@ for i, kw in enumerate((dict(subtype="message_changed"), dict(subtype="thread_br
 br.handle(EV("U0STRANGER", "ROY REQUEST rq-neg9 x", ts="82.9", channel="CMAIN", bot_id="B0X", subtype="bot_message"))
 assert [t for _, t in hc if "id rq-neg" in t] == [] and not [k for k in br.roy if k.startswith("rq-neg")], "other subtype, edited, other user: no request"
 assert len(slack.posts) == n + 1 + 0 and fl, "dropped and flagged"
+# #1883 scope (1): the real 23:31 shape (top level, NO subtype, Roy's id) is ignored by exactly one named clause; the flag says which (reason word only)
+hc.clear(); fl.clear(); n = len(slack.posts)
+br.handle(EV(ROY, "ROY REQUEST rq-cl1 x", ts="83.1", channel="CNOTSUB")); assert fl == ["in:roy-request-ignored:channel"] and "rq-cl1" not in br.roy, "channel not subscribed: named"
+fl.clear(); br.handle(EV(ROY, "ROY REQUEST rq-cl2 x", ts="83.2", channel="CMAIN", thread_ts="1.0")); assert fl == ["in:roy-request-ignored:thread"], "reply in a thread: named"
+fl.clear(); br.handle(EV(ROY, "ROY REQUEST rq-cl3 x", ts="83.3", channel="CMAIN", edited={"user": ROY, "ts": "1"})); assert fl == ["in:edited"] and "rq-cl3" not in br.roy, "edited: not judged, flagged by the filter"
+fl.clear(); br.handle(EV(ROY, "ROY REQUEST rq-cl4 x", ts="83.4", channel="CMAIN")); assert fl == [] and "rq-cl4" in br.roy, "the same shape in a subscribed channel passes"
+# a failed topic lookup no longer drops a channel silently: the last good id stays, and the failure is flagged by topic name
+_fl, _ens = [], FakeTopics.ensure; IO_._flag = _fl.append; br.roy_channels(); assert Q_CH in br.roy_channels()
+FakeTopics.ensure = lambda s, topic: (_ for _ in ()).throw(RuntimeError("slack down")); fl.clear()
+try:
+    assert Q_CH in br.roy_channels() and "roy-channels:ensure-failed:questions" in _fl, "ensure error: channel kept, failure flagged"
+    br.handle(EV(ROY, "ROY REQUEST rq-cl5 x", ts="83.5", channel=Q_CH)); assert "rq-cl5" in br.roy and fl == [], "a request in that channel is still taken"
+finally: FakeTopics.ensure = _ens
+# #1883 scope (2): an echo of our own app (bot_id or user = BOT) is skipped silently: no tier check, no audit line, no flag, no message; any other unknown sender is still flagged
+hc.clear(); fl.clear(); a0, n = len(audit(home)), len(slack.posts)
+br.handle(EV(BOT, "digest", ts="84.1", channel="CMAIN")); br.handle(EV("U0X", "digest", ts="84.2", channel="CMAIN", bot_id=BOT, subtype="bot_message")); br.handle(EV("U0X", "x", ts="84.3", bot_id=BOT))
+assert fl == [] and hc == [] and len(audit(home)) == a0 and len(slack.posts) == n, "own-app echoes: silent"
+br.handle(EV("U0STRANGER", "x", ts="84.4", channel="CMAIN")); assert fl and fl[-1].startswith("in:tier-") and len(audit(home)) == a0 + 1, "another unknown sender: still audited and flagged"
+fl.clear(); br.handle(EV("U0STRANGER", "x", ts="84.5", channel="CMAIN", bot_id="B0OTHER", subtype="bot_message")); assert fl == ["in:bot-not-trusted"], "another bot: still flagged"
 # only Roy's id, only a top-level post, only a subscribed channel; a stranger's request is refused and logged
 hc.clear(); n = len(slack.posts)
 br.handle(EV(OWNER, "ROY REQUEST rq-own1 hi", ts="61.1", channel="CMAIN")); assert len(hc) == 1 and "from owner" in hc[0][1] and "rq-own1" not in br.roy, "the owner's line is plain quoted text, not a Roy request"
