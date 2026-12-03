@@ -112,6 +112,14 @@ EV = lambda user, text="", **kw: {"type": "events_api", "envelope_id": "E", "pay
 audit = lambda home: [json.loads(l) for l in (Path(home) / "audit" / "actions.jsonl").read_text(encoding="utf-8").splitlines()]
 clk = [10_000.0]; br, hc, slack, home = wired(lambda: clk[0])
 assert br.tiers is not None and br.tasks is not None and br.bot_id == BOT, "make_bridge wires Tiers and DotTasks"
+# #1873 fail closed: no names list -> no reply post (a FACTORY OK/NO reply could carry the kid's name unfiltered)
+_h = tempfile.mkdtemp(prefix="nonames-"); _s = FakeSlack()
+nb = IO_.make_bridge(B.Conf("xoxb-fake", "xapp-fake", OWNER, "CMAIN", ROY, DOT, BOT, DOT_CH), send=lambda r, t: 0, msgs=_s, topics=FakeTopics(), st={"dot_threads": [DOT_CH + ":1700.5"]}, names=[], home=_h, clock=lambda: 1.0)
+assert nb.reply is None, "names=[]: no reply path"
+assert nb.outbox({"by": "inspector", "op": "reply", "channel": DOT_CH, "thread": "1700.5", "text": "FACTORY OK 1"}) == "refused", "names=[]: reply op refused"
+nb.roy["r1"] = {"channel": DOT_CH, "ts": "1700.5", "answer": "FACTORY OK 1", "answered": False}
+assert nb._post_answer("r1") is False and not nb.roy["r1"]["answered"], "names=[]: a Roy answer is not posted"
+assert _s.posts == [], "names=[]: nothing reached Slack"
 # every inbound event gets a tier: a wrong id is refused, logged, alarmed, and reaches nobody
 br.handle(EV("U0STRANGER", "hello", ts="2.1")); br.handle(EV(None, "no id", ts="2.2"))
 assert hc and all("TIERS ALARM" in t for _, t in hc) and "unknown-sender" in hc[0][1], "unknown id: alarm to the inspector only, no forward"
