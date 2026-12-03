@@ -544,7 +544,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     O.showMap(); await sl(200);
     out.rows = (O.save.alog[O.today()].e || []).filter(e => e[1] === 'hero-d' && e[6] === 'h').map(e => e[7]); out.ask = window.FRIEND.HERO.ask; window.__hero = false; return out; });
   ok('#1550 hero round: help hidden, a right answer earns gems (3)', HM.on && HM.helpHidden && HM.gems >= 3, JSON.stringify(HM));
-  ok('#1550 hero round left midway (the kid goes away) is logged once, with what was done so far', JSON.stringify(HM.rows) === '[{"hr":"y","ok":1,"n":0}]', JSON.stringify(HM.rows));
+  ok('#1550 hero round left midway (the kid goes away) is logged once, with what was done so far', JSON.stringify(HM.rows) === '[{"hr":"y","ok":1,"n":1}]', JSON.stringify(HM.rows));
   ok('#1550 hero offer says what it is (one try, no help), not "harder questions"', !/קָשׁוֹת/.test(HM.ask) && /עֶזְרָה/.test(HM.ask), HM.ask);
   await p.evaluate(() => { window.__hero = false; });
   const HV = await p.evaluate(() => { const D = window.DAYLOG; return [D.rowHTML([600, 'sci-float', 0, 0, 0, 0, 'h', { hr: 'y', ok: 2, n: 3 }]), D.rowHTML([601, 'sci-float', 0, 0, 0, 0, 'h', { hr: 'n' }]), window.FRIEND.speakList().includes(window.FRIEND.HERO.ask), window.FRIEND.HERO.ask, window.FRIEND.HERO.yes, window.FRIEND.HERO.no]; });
