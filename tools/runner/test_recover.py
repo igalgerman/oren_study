@@ -125,10 +125,10 @@ with tempfile.TemporaryDirectory() as d:
     assert log["start"][0] == ("orchestrator", "") and (Path(d) / "frozen").exists() and log["comment"] == [] and log["relabel"] == []
     assert "not reachable" in log["tell"][0] and "'oren' not found" in log["tell"][0]
 
-# --install: at-logon task for this user, 1 min delay, runs recover.cmd
-c = rc.install_cmd(r"C:\work\a\tools\recover.cmd", r"PC\owner")
+# --install: at-logon task for this user, 1 min delay, runs pythonw recover.py
+c = rc.install_cmd(r"C:\py\pythonw.exe", r"C:\work\a\tools\runner\recover.py", r"PC\owner")
 assert c[:2] == ["schtasks", "/Create"] and c[c.index("/SC") + 1] == "ONLOGON" and c[c.index("/TN") + 1] == "Oren recover"
-assert c[c.index("/RU") + 1] == r"PC\owner" and c[c.index("/TR") + 1] == r'"C:\work\a\tools\recover.cmd"' and "/DELAY" in c
+assert c[c.index("/RU") + 1] == r"PC\owner" and c[c.index("/TR") + 1] == r'"C:\py\pythonw.exe" "C:\work\a\tools\runner\recover.py"' and "/DELAY" in c
 
 # #25: the space names the owner asked for (26 Nov): ONE space 'oren' (orchestrator, inbox, inspector, executor), workers in 'oren-workers'
 import tomllib
@@ -225,7 +225,7 @@ assert starts() == [], calls                     # no double start within the wi
 W.R.RUNS = Path(tempfile.mkdtemp(prefix="ctl-")); calls.clear()
 W.check_control(LIVE, now=1000); assert starts() == [], calls                 # missing once: no start
 W.check_control(LIVE, now=1030); assert starts() == [("start", "inspector")], calls   # missing twice: one start
-assert any(c[0] == "tell" and "inspector" in c[1] for c in calls), calls
+# #1759: the "restarted" notice is info-only: it goes to the board file, not to the orchestrator as a tell
 W.check_control(LIVE, now=1060); W.check_control(LIVE, now=1090); assert len(starts()) == 1, calls   # starting: counts as present
 calls.clear(); W.check_control(LIVE, now=1700); W.check_control(LIVE, now=1730); assert starts() == [("start", "inspector")], calls   # gone after the window
 calls.clear(); W.R.RUNS = Path(tempfile.mkdtemp(prefix="ctl-"))
@@ -364,8 +364,45 @@ with tempfile.TemporaryDirectory() as tmp:
     assert json.loads(Path(tmp, "handoff.json").read_text())["inbox"] == 1000.0
     d, ev = fake("inspector", tmp=tmp); rc.refresh("inspector", d)
     assert ("tell", "orchestrator", "REFRESH: inspector restarted fresh from its handoff") in ev
+    # #1760: a handoff file that is already fresh (idle role) restarts at once: no second HANDOFF NOW, no wait
+    def saved(d):      # the role confirmed HANDOFF SAVED on its screen
+        h = d["hc"]; d["hc"] = lambda *a: (0, "HANDOFF SAVED") if a[0] == "read" else h(*a)
+    d, ev = fake("inspector", tmp=tmp, write=False); os.utime(d["live_file"], (990, 990)); saved(d); r, _ = rc.refresh("inspector", d)
+    assert r == 0 and not [e for e in ev if e[0] == "send"] and ("kill", "t:9") in ev and ("start", "inspector") in ev, ev
+    # fresh file but no HANDOFF SAVED on screen: not trusted, HANDOFF NOW goes out
+    d, ev = fake("inspector", tmp=tmp); os.utime(d["live_file"], (990, 990)); r, _ = rc.refresh("inspector", d)
+    assert any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev), ev
+    # stale (old) or missing file: old behaviour (HANDOFF NOW, wait)
+    d, ev = fake("inspector", tmp=tmp); r, _ = rc.refresh("inspector", d)
+    assert r == 0 and any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev), ev
+    d, ev = fake("inspector", tmp=tmp, write=False); d["live_file"].unlink(); r, _ = rc.refresh("inspector", d)
+    assert r == 3 and any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev), ev
+    # the owner-wrote-after-handoff guard stays: a fresh file older than the owner's last message is not accepted, HANDOFF NOW goes out
+    d, ev = fake("inspector", tmp=tmp, write=False); os.utime(d["live_file"], (990, 990)); saved(d); d["owner_last"] = lambda: 995.0
+    r, _ = rc.refresh("inspector", d)      # #1311: the recent save on screen ends the wait, then the owner guard holds it (rc 4)
+    assert r == 4 and any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev) and not [e for e in ev if e[0] in ("kill", "rm", "keep", "start")], ev
+    # the HANDOFF NOW instruction line ('reply HANDOFF SAVED') on screen is not a saved reply: no fast path
+    d, ev = fake("inspector", tmp=tmp); os.utime(d["live_file"], (990, 990)); h = d["hc"]
+    d["hc"] = lambda *a: (0, "HANDOFF NOW: ... reply HANDOFF SAVED. Finish ...") if a[0] == "read" else h(*a); r, _ = rc.refresh("inspector", d)
+    assert any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev), ev
     d, ev = fake("inbox", write=False, tmp=tmp); r, _ = rc.refresh("inbox", d)
     assert r == 3 and not [e for e in ev if e[0] in ("kill", "rm", "keep", "start")] and any(e[0] == "tell" and e[1] == "inspector" for e in ev), ev
+    # #1311: the role saved its handoff just before and answers HANDOFF SAVED without rewriting the file: restart at once, no timeout
+    d, ev = fake("inbox", write=False, tmp=tmp); os.utime(d["live_file"], (995, 995)); h0 = d["hc"]
+    d["hc"] = lambda *a: (0, "HANDOFF NOW: x\nHANDOFF SAVED") if a[0] == "read" and any(e[0] == "send" for e in ev) else h0(*a)
+    r, _ = rc.refresh("inbox", d)
+    assert r == 0 and ("start", "inbox") in ev and not any(e[0] == "tell" and "REFRESH FAILED" in e[2] for e in ev if e[0] == "tell"), ev
+    # #1787: an unchanged file with an OLD mtime plus a HANDOFF SAVED line NEW on screen after our HANDOFF NOW = saved: restart, rc 0
+    d, ev = fake("inbox", write=False, tmp=tmp); h0 = d["hc"]
+    d["hc"] = lambda *a: (0, "HANDOFF NOW: x\nHANDOFF SAVED") if a[0] == "read" and any(e[0] == "send" for e in ev) else h0(*a)
+    r, _ = rc.refresh("inbox", d)
+    assert r == 0 and ("start", "inbox") in ev and not any(e[0] == "tell" and "REFRESH FAILED" in e[2] for e in ev if e[0] == "tell"), ev
+    # #1787: a HANDOFF SAVED line that was already on screen BEFORE our ask (an older reply) is not new: still times out
+    d, ev = fake("inbox", write=False, tmp=tmp); h0 = d["hc"]
+    d["hc"] = lambda *a: (0, "HANDOFF SAVED") if a[0] == "read" else h0(*a)
+    assert rc.refresh("inbox", d)[0] == 3
+    # recent file but no HANDOFF SAVED reply: still times out
+    d, ev = fake("inbox", write=False, tmp=tmp); os.utime(d["live_file"], (995, 995)); assert rc.refresh("inbox", d)[0] == 3
     # #1262: a forced refresh (overdue / hard size) skips the screen-pattern + queue guess but never the working/blocked states
     def bgscreen(d):
         h = d["hc"]; d["hc"] = lambda *a: (0, "1 background task running") if a[0] == "read" else h(*a); d["patterns"] = None; return d
@@ -521,3 +558,51 @@ for _f in _files:
         if _f.name == "orchestrator-reference.md" and ("NO own watcher" in _l or "re-created" in _l): continue
         assert not _bad.search(_l), (_f.name, _l[:120])
 print("ok #1592 orchestrator: no own watchers or crons")
+
+# #1208: a control session in the wrong tab (inspector work inside the tab named inbox) is detected
+def L(name, addr, argv=None, **kw): return {"name": name, "state": "live", "address": addr, **({"argv": argv} if argv else {}), **kw}
+_cwdI, _aI = rc.control_argv("inspector", "C:/m", "P")
+_cwdB, _aB = rc.control_argv("inbox", "C:/m", "P")
+# the claimed role: the --remote-control name first, else the start text (first prompt) in the argv or a first_prompt field
+assert rc.claimed_role(L("inbox", "t:1", _aI)) == "inspector" and rc.claimed_role(L("inbox", "t:1", _aB)) == "inbox"
+assert rc.claimed_role(L("inbox", "t:1", ["claude", rc.INSPECTOR_PROMPT])) == "inspector"           # no --remote-control name: the prompt says it
+assert rc.claimed_role(L("inbox", "t:1", first_prompt=rc.HANDOFF_LINE.format(handoff="h.py", role="inspector") + " x")) == "inspector"
+assert rc.claimed_role(L("inbox", "t:1", ["claude", "--remote-control", "oren-inbox", rc.INSPECTOR_PROMPT])) == "inbox"   # the name wins
+assert rc.claimed_role(L("inbox", "t:1")) is None and rc.claimed_role(L("inbox", "t:1", ["claude", "-p", "hello"])) is None
+# the tab: its name, label name=, or the '/ <role>' of its tab path
+assert rc.tab_role(L("inbox", "t:1")) == "inbox" and rc.tab_role({"name": "", "state": "live", "labels": ["name=executor"]}) == "executor"
+assert rc.tab_role({"name": "x", "state": "live", "where": "oren / inspector"}) == "inspector" and rc.tab_role(L("issue-5", "t:2")) is None
+# the incident: the tab named inbox runs the inspector -> flagged once, by address; every right tab and every unnamed/hand-started one is not
+ts = [L("orchestrator", "t:0", rc.control_argv("orchestrator", "C:/m", "P")[1]), L("inbox", "t:1", _aI), L("inspector", "t:2", _aI),
+      L("executor", "t:3", rc.control_argv("executor", "C:/m", "P")[1]), L("issue-5", "t:4", ["claude", "-p", "x"]), L("", "t:5", _aB)]
+assert rc.tab_mismatches(ts) == [("inbox", "inspector", "t:1")], rc.tab_mismatches(ts)
+assert rc.tab_mismatches([T("inbox", "finished", "t:9")]) == [] and rc.tab_mismatches([]) == []     # a finished row is not live: not this check
+assert rc.tab_mismatches([L("inbox", "t:1", first_prompt="Read ORCHESTRATOR.md and continue as the orchestrator.")]) == [("inbox", "orchestrator", "t:1")]
+# the session itself (handoff.py show <role>): its own tab name against its role -> one MISMATCH line, else nothing
+import handoff as _H
+_m = _H.tab_check("inspector", ts, "t:1")        # the inspector running in the tab named inbox
+assert _m.startswith("MISMATCH:") and "inspector" in _m and "inbox" in _m and "\n" not in _m, _m
+assert _H.tab_check("inspector", ts, "t:2") == "" and _H.tab_check("inbox", ts, "t:1") == ""         # right tab: silent
+assert _H.tab_check("inspector", ts, "t:5") == "" and _H.tab_check("inspector", ts, "t:4") == ""                # an unnamed tab / a worker tab: no verdict
+assert _H.tab_check("inspector", ts, "") == "" and _H.tab_check("inspector", ts, "t:404") == "" and _H.tab_check("inspector", [], "t:1") == ""   # own tab unknown: silent
+assert _H.own_address({"HERDR_TERMINAL_ID": "t:7"}, ts) == "t:7" and _H.own_address({}, ts) == "" and _H.own_address({"HERDR_PANE_ID": "t:8"}, ts) == "t:8"
+assert _H.own_address({}, [{**L("inbox", "t:1"), "self": True}]) == "t:1"
+# no herdr env variable at all (the real case): the own tab is found by the parent-process chain, like qwin.is_inspector
+_pt = [{**t, "foreground": {"pid": 100 + i}} for i, t in enumerate(ts)]            # t:1 (tab inbox, inspector argv) has foreground pid 101
+_chain = [4242, 4100, 101, 50, 4]                                                    # python -> bash -> claude (pid 101) -> ... : the inspector runs in the tab named inbox
+assert _H.own_address({}, _pt, _chain) == "t:1"
+_m2 = _H.tab_check("inspector", _pt, _H.own_address({}, _pt, _chain))
+assert _m2.startswith("MISMATCH:") and "inbox" in _m2, _m2
+assert _H.tab_check("inspector", _pt, _H.own_address({}, _pt, [4242, 102, 4])) == ""   # in the tab named inspector: silent
+assert _H.own_address({}, _pt, [4242, 999]) == "" and _H.own_address({"HERDR_PANE_ID": "t:8"}, _pt, [4242]) == "t:8"   # no terminal in the chain: env fallback
+assert _H.own_address({"HERDR_PANE_ID": "t:8"}, _pt, _chain) == "t:1"               # the chain wins over the env variable
+assert _H.own_address({}, [{**t, "foreground": {"pid": 101}} for t in ts[:2]], _chain) == ""   # two terminals in the chain: cannot tell, silent
+_hs = (Path(__file__).resolve().parent / "handoff.py").read_text(encoding="utf-8")
+assert "qwin.chain_pids()" in _hs and "qwin.live_terminals()" in _hs, "handoff show passes the real parent chain and the hc get rows (foreground pid)"
+_ln = rc.mismatch_line("inbox", "inspector", "t:1")
+assert "\n" not in _ln and "inbox" in _ln and "inspector" in _ln and "t:1" in _ln and "question" not in _ln.lower(), _ln
+_wd = (Path(__file__).resolve().parent / "watchdog.py").read_text(encoding="utf-8")
+assert 'step("control_mismatch_tick", control_mismatch_tick, all_ts)' in _wd and 'alarm("CONTROL-MISMATCH"' in _wd, "the watchdog runs the check and raises ONE alarm"
+import alerts as _A
+assert _A.instant("CONTROL-MISMATCH", _ln), "an alarm that must reach the orchestrator at once, not wait for the digest"
+print("ok #1208 control tab/role mismatch")

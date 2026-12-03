@@ -10,4 +10,12 @@ for n in 1 4 6; do
 done
 [ -n "$(LIST_ONLY=1 SUITES_SHARD=4/4 tests/run.sh)" ] || { echo "FAIL: shard 4/4 empty"; exit 1; }
 if LIST_ONLY=1 SUITES_SHARD=5/4 tests/run.sh >/dev/null 2>&1; then echo "FAIL: bad shard accepted"; exit 1; fi
-echo "RESULT shard 6 0"
+# #846: the split comes from tests/shards.txt: all 6 shards non-empty, and a suite missing from the list still runs, in exactly one shard
+for i in 1 2 3 4 5 6; do [ -n "$(LIST_ONLY=1 SUITES_SHARD=$i/6 tests/run.sh)" ] || { echo "FAIL: shard $i/6 is empty"; exit 1; }; done
+new=$(printf '%s\n' "$all" "brand-new-suite")
+got=$(for i in 1 2 3 4 5 6; do SUITES_LIST="$new" LIST_ONLY=1 SUITES_SHARD=$i/6 tests/run.sh; done | sort)
+[ "$got" = "$(echo "$new" | sort)" ] || { echo "FAIL: a suite missing from shards.txt is lost or doubled"; exit 1; }
+[ "$(echo "$got" | grep -c '^brand-new-suite$')" = 1 ] || { echo "FAIL: new suite not in exactly one shard"; exit 1; }
+# shards.txt must name only real suites (a stale line would hide a rename) and regen must produce a valid list
+for k in $(awk '!/^#/{print $1}' tests/shards.txt); do echo "$all" | tr ' ' '-' | grep -qxF "$k" || { echo "FAIL: shards.txt names unknown suite $k"; exit 1; }; done
+echo "RESULT shard 9 0"

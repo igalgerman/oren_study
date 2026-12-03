@@ -1,0 +1,6 @@
+{
+  "trials": [
+    {"id": "story-gate", "issue": 1075, "start": "2026-12-10", "days": 14, "missions": ["story-"], "measures": ["first_ok_rate", "idle_per_q"],
+     "change": "the light read gate before the story questions"}
+  ]
+}

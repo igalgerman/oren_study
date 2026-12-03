@@ -1,4 +1,4 @@
-"""Recover (#140): `tools/recover.cmd` runs at Windows logon (Task Scheduler task, installed once by `tools/recover.cmd --install`).
+"""Recover (#140): `pythonw recover.py` runs at Windows logon (Task Scheduler task, installed once by `tools/recover.cmd --install`; #1861: no console window).
 The WHOLE recovery after a restart (planned freeze #139, or a crash), in order:
   1. clears stale .runs/*.lock files (dead pid, or taken before this boot), starts Herdr if it is not running
   2. removes finished terminals left by the restart (by address, never by name)
@@ -117,13 +117,57 @@ def control_role(t, roles=CONTROL):
     foreground argv, by its tab ('where' ending in '/ <role>') or by label name=<role> (#332). A hand-started session has no name. -> role or None"""
     if _role(t.get("name"), roles): return _role(t["name"], roles)
     if _role(_labels(t).get("name"), roles): return _role(_labels(t)["name"], roles)
-    a = _argv(t)
-    for i, x in enumerate(a):
-        v = x.split("=", 1)[1] if x.startswith("--remote-control=") else a[i + 1] if x == "--remote-control" and i + 1 < len(a) else None
-        if v and v.startswith("oren-") and _role(v, roles): return _role(v, roles)
+    for v in _rc_names(_argv(t)):
+        if v.startswith("oren-") and _role(v, roles): return _role(v, roles)
+    return _tab_path_role(t, roles)
+
+def _rc_names(a):
+    """The values of every `--remote-control <name>` / `--remote-control=<name>` in an argv list."""
+    return [v for i, x in enumerate(a)
+            if (v := x.split("=", 1)[1] if x.startswith("--remote-control=") else a[i + 1] if x == "--remote-control" and i + 1 < len(a) else None)]
+
+def _tab_path_role(t, roles):
+    """The '/ <role>' at the end of a terminal's tab path ('where'), or None."""
     tab = str(t.get("where") or "").rsplit("/", 1)
-    if len(tab) == 2 and tab[1].strip() in roles: return tab[1].strip()
-    return None
+    return tab[1].strip() if len(tab) == 2 and tab[1].strip() in roles else None
+
+# ---------- #1208: a control session in the wrong tab ----------
+PROMPT_MARKS = (("You are the INBOX", "inbox"), ("You are the INSPECTOR", "inspector"), ("Read ORCHESTRATOR.md", "orchestrator"), ("docs/roles/EXECUTOR.md", "executor"))
+HANDOFF_ROLE_RE = re.compile(r"show (\w+)\), say in one line that you restarted from it")
+
+def prompt_role(text):
+    """#1208, pure: the control role a start text (first prompt) is for: the handoff line names it, else the earliest known marker. None = not a control start text."""
+    t = " ".join(str(text or "").split())
+    m = HANDOFF_ROLE_RE.search(t)
+    if m and m[1] in CONTROL: return m[1]
+    hits = sorted((t.find(k), r) for k, r in PROMPT_MARKS if k in t)
+    return hits[0][1] if hits else None
+
+def tab_role(t):
+    """#1208: the role the TAB is named for: its name, label name=<role>, or the '/ <role>' of its tab path. Never the argv (that is what the session claims)."""
+    r = _role(t.get("name"), CONTROL) or _role(_labels(t).get("name"), CONTROL)
+    return r or _tab_path_role(t, CONTROL)
+
+def claimed_role(t):
+    """#1208: the role the session IN a tab says it is: its `--remote-control oren-<role>` name, else the role of its first prompt (a `first_prompt` field or the start text in the argv). None = unknown."""
+    a = _argv(t)
+    for v in _rc_names(a):
+        if _role(v, CONTROL): return _role(v, CONTROL)
+    return prompt_role(t.get("first_prompt")) or prompt_role(" ".join(a))
+
+def tab_mismatches(ts):
+    """#1208, pure: live control tabs whose session claims another role than the tab's name (inspector work inside the tab named inbox: the inbox counts as present, a second inspector starts).
+    -> [(tab role, claimed role, address)]. Unnamed tabs, tabs that claim nothing and finished rows are never flagged."""
+    out = []
+    for t in ts:
+        if t.get("state") != "live": continue
+        tr, cr = tab_role(t), claimed_role(t)
+        if tr and cr and tr != cr: out.append((tr, cr, t.get("address") or ""))
+    return out
+
+def mismatch_line(tr, cr, addr):
+    """#1208: the ONE alarm line for a wrong tab (to the orchestrator, never an owner question)."""
+    return f"WATCHDOG: control tab {tr} ({addr}) runs a session that says it is the {cr}: no real {tr} is working and a second {cr} may start; close that tab by hand or restart it (recover.cmd --open)"
 
 SHELLS = ("pwsh", "powershell", "cmd", "bash", "sh", "zsh", "fish", "nu")
 
@@ -270,10 +314,10 @@ def recover(d):
     d["tell"](text.replace("\n", " "))
     return {"lines": lines, "restarted": restarted}
 
-def install_cmd(cmd_path, user):
-    """schtasks line for the 'at logon' task (1 min delay so the network is up)."""
+def install_cmd(python, script, user):
+    """schtasks line for the 'at logon' task (1 min delay so the network is up). #1861: windowless python (pythonw, as beatcheck) runs recover.py directly, so no console window opens."""
     return ["schtasks", "/Create", "/F", "/TN", TASK, "/SC", "ONLOGON", "/DELAY", "0001:00", "/RL", "LIMITED",
-            "/RU", user, "/IT", "/TR", f'"{cmd_path}"']
+            "/RU", user, "/IT", "/TR", f'"{python}" "{script}"']
 
 # ---------- real wiring ----------
 def boot_time():
@@ -381,6 +425,16 @@ def handoff_now_text(role, hpy, sd=None):
     where = f"`{Path(sd) / (role + '-state.md')}`" if sd else "your state file"
     return f"HANDOFF NOW: update {where}, run `python {hpy} save {role}`, reply HANDOFF SAVED. Finish the owner's current request first, start no side work; you are restarted at the next quiet moment."
 
+SAVED_RECENT_S = 600   # #1311: a handoff file written in the last 10 min plus a standalone "HANDOFF SAVED" reply = saved, though this ask did not rewrite it
+
+def saved_reply(screen):
+    """#1311: True when the screen shows a line that is only "HANDOFF SAVED" (the reply; the instruction line says 'reply HANDOFF SAVED' and does not count)."""
+    return bool(re.search(r"(?m)^\W*HANDOFF SAVED\W*$", screen or ""))
+
+def saved_count(screen):
+    """#1787: how many standalone "HANDOFF SAVED" lines the screen shows."""
+    return len(re.findall(r"(?m)^\W*HANDOFF SAVED\W*$", screen or ""))
+
 def refresh(role, d):
     """#923: hand a control session off and start it fresh. d: hc(*args)->(rc,out), find(role)->terminal dict|None, start(role)->rc,
     live_file, queue, patterns, wait_min, now, sleep, tell(to,text), log(msg), state_file. -> (rc, line): 4 busy, 3 no handoff written."""
@@ -401,22 +455,28 @@ def refresh(role, d):
     live = Path(d["live_file"])
     before = live.stat().st_mtime if live.exists() else None
     sent_at = d.get("sent_at") if mid else None
-    if sent_at is None:      # #1654: mid_turn = the HANDOFF NOW went out already (handoff.tick): never a second one
+    ol = d.get("owner_last"); ot = ol() if callable(ol) else None      # #1353: read once
+    fresh = (not mid and before is not None and d["now"]() - before <= float(d.get("fresh_min", 10)) * 60
+             and (ot is None or before >= ot) and saved_reply(screen))      # #1760: an idle role confirmed HANDOFF SAVED on a fresh file (newer than the owner's last message): use it, no second HANDOFF NOW
+    saved_before = saved_count(screen)      # #1787: a HANDOFF SAVED line NEW after our ask counts even when the file is unchanged and old
+    if fresh: sent_at = None
+    elif sent_at is None:      # #1654: mid_turn = the HANDOFF NOW went out already (handoff.tick): never a second one
         hpy = d.get("handoff_py") or "tools/runner/handoff.py"; sd = d.get("state_dir")      # #1087: absolute paths (the inspector does not run in the repo)
         d["hc"]("send", addr, handoff_now_text(role, hpy, sd))
         d["hc"]("keys", addr, "enter")
     deadline = d["now"]() + d["wait_min"] * 60
-    while True:
+    while not fresh:
         cur = live.stat().st_mtime if live.exists() else None
         if sent_at is not None and cur is not None and cur > sent_at: break      # #1654: kill only once the handoff file is newer than the HANDOFF NOW
         if sent_at is None and cur != before: break
+        if sent_at is None and cur is not None and cur >= d["now"]() - SAVED_RECENT_S and saved_reply(d["hc"]("read", addr)[1] if addr else ""): break   # #1311: saved just before, file not rewritten
+        if sent_at is None and saved_count(d["hc"]("read", addr)[1] if addr else "") > saved_before: break      # #1787: idle role, nothing new to write
         if d["now"]() >= deadline:
             line = f"refresh {role}: no handoff written in {d['wait_min']} min, nothing killed"
             d["log"](line); d["tell"]("inspector" if role != "inspector" else "orchestrator", f"REFRESH FAILED: {role} wrote no handoff, left running")
             return 3, line
         d["sleep"](5)
-    ol = d.get("owner_last")      # #1353: the owner wrote after the handoff was saved: it is stale, nothing is killed (retry next tick)
-    ot = ol() if callable(ol) else None
+    if not fresh: ot = ol() if callable(ol) else None      # #1353: the owner wrote after the handoff was saved: it is stale, nothing is killed (retry next tick)
     if ot is not None and live.exists() and live.stat().st_mtime < ot:
         line = f"refresh {role}: the owner wrote after the handoff, nothing killed"
         d["log"](line); return 4, line
@@ -460,9 +520,9 @@ def main():
     R = _R()
     if "--install" in sys.argv:
         user = (os.environ.get("USERDOMAIN", "") + "\\" if os.environ.get("USERDOMAIN") else "") + os.environ.get("USERNAME", "")
-        rc, out = R.run(install_cmd(str(R.ROOT / "tools" / "recover.cmd"), user), timeout=60)
+        rc, out = R.run(install_cmd(__import__("beatcheck").pythonw(), str(Path(__file__).resolve()), user), timeout=60)
         print(out.strip())
-        print(f"installed: '{TASK}' runs tools\\recover.cmd at logon" if rc == 0 else "install failed: run tools\\recover.cmd --install once as administrator")
+        print(f"installed: '{TASK}' runs tools\\runner\\recover.py (pythonw, no window) at logon" if rc == 0 else "install failed: run tools\\recover.cmd --install once as administrator")
         return rc
     import freeze, subprocess, sounds
     try:                                              # #27: blocked = double beep, done = soft chime (herdr [ui.sound])
@@ -471,7 +531,7 @@ def main():
     def terminals(): return R.with_lanes(R.hc_json("ls", "--all", "--json").get("terminals", []))   # #289: + the poller's cloud lanes
     def herdr_up(): return R.hc("ls", "--json", timeout=30)[0] == 0 and bool(spaces(R))
     def start_herdr():
-        try: subprocess.Popen([R.HERDR_APP])
+        try: subprocess.Popen([R.HERDR_APP], creationflags=R.no_window())
         except OSError as e: print("cannot start Herdr:", e); return
         for _ in range(18):                           # up to 90 s for the app and its server
             time.sleep(5)

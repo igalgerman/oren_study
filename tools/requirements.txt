@@ -1,0 +1,2 @@
+# #878: Python packages the runner tools use on the PC (setup.ps1 installs them; tools work without them, see pcload.py)
+psutil

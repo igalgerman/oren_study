@@ -118,9 +118,9 @@ async function shotPrune(env,now){const R=((await env.DB.prepare('SELECT id,sid,
  const drop=R.filter(r=>Q.get(r.id)===0).map(r=>r.id);
  for(let k=0;k<drop.length;k+=90){const ids=drop.slice(k,k+90);await env.DB.prepare('UPDATE evlog SET sh=NULL,si=NULL,ns=0 WHERE id IN ('+ids.map(()=>'?').join(',')+')').bind(...ids).run();}}
 /* #675 every log read: the parent key (DIAG_KEY) or the separate read token for the automated readers (LOG_READ_KEY, a Pages secret) */
-async function evAuth(req,u,env){const c=/(?:^|;\s*)dk=([^;]+)/.exec(req.headers.get('cookie')||'');
+async function evAuth(req,u,env,po){const c=/(?:^|;\s*)dk=([^;]+)/.exec(req.headers.get('cookie')||'');
  let k=req.headers.get('x-admin-key')||u.searchParams.get('key')||'';if(!k&&c)try{k=decodeURIComponent(c[1]);}catch(e){}
- if(!k)return false;const h=await sha(k);for(const s of [env.DIAG_KEY,env.LOG_READ_KEY])if(s&&h===(await sha(s)))return true;return false;}
+ if(!k)return false;const h=await sha(k);for(const s of po?[env.DIAG_KEY]:[env.DIAG_KEY,env.LOG_READ_KEY])if(s&&h===(await sha(s)))return true;return false;}
 const hx=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const hm=(t,tz,sec)=>new Date(t-tz*6e4).toISOString().slice(11,sec?19:16);
 const KL={ss:'session start',se:'session end',scr:'screen',mis:'mission opened',q:'question',ans:'answer',help:'help used',pop:'popup',err:'error',cerr:'console error',cwarn:'warning',idle:'no answer for 30 s',sync:'sync failed',retry:'retry'};
@@ -149,12 +149,13 @@ function reviewHtml(day,list,key){const ses=list.map(x=>'<section class="ses" id
   +'<h1>Sessions</h1><form method="get"><input type="date" name="day" value="'+hx(day)+'">'+(key?'<input type="hidden" name="key" value="'+hx(key)+'">':'')+'<button>Show</button></form>'
   +(ses||'<p class="none">No sessions on this day.</p>')+'</main></html>';}
 const HTMLH={'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff'};
+const evHd=u=>{const key=u.searchParams.get('key')||'',hd=Object.assign({},HTMLH);if(key)hd['set-cookie']='dk='+encodeURIComponent(key)+'; Path=/api/log; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax';return hd;};
 async function evReview(req,env,u){if(!(await evAuth(req,u,env)))return new Response('unauthorized',{status:401,headers:{'content-type':'text/plain'}});
  if(!env.DB)return J({error:'no db'},503);await evInit(env);const now=Date.now();let day=u.searchParams.get('day')||'';
  if(!/^\d{4}-\d\d-\d\d$/.test(day)){const r=await env.DB.prepare('SELECT tz FROM evlog ORDER BY id DESC LIMIT 1').first();day=evDay(now,r?+r.tz||0:0);}
  const t=Date.parse(day+'T00:00:00Z');const rows=((await env.DB.prepare('SELECT id,sid,at,tz,ev,sh,ns FROM evlog WHERE at>=? AND at<? ORDER BY id').bind(t-864e5,t+2*864e5).all()).results)||[];
- const key=u.searchParams.get('key')||'',hd=Object.assign({},HTMLH);if(key)hd['set-cookie']='dk='+encodeURIComponent(key)+'; Path=/api/log; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax';
- return new Response(reviewHtml(day,evSessions(rows,day,now),key),{headers:hd});}
+ const key=u.searchParams.get('key')||'';
+ return new Response(reviewHtml(day,evSessions(rows,day,now),key),{headers:evHd(u)});}
 /* the places the kid got stuck most: a mission (or a screen) scored by wrong answers + 2 x silences + 3 x errors */
 function evDigest(rows,days,now,origin){const from=now-days*864e5,P={},E=new Map(),Q=shotQuota(rows,now);
  for(const r of rows){let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}const tz=+r.tz||0;
@@ -172,6 +173,44 @@ async function evDigestReq(req,env,u){if(!(await evAuth(req,u,env)))return J({er
  const rows=((await env.DB.prepare('SELECT id,sid,at,tz,ev,si,ns FROM evlog WHERE at>=? ORDER BY id').bind(now-(days+1)*864e5).all()).results)||[];
  const top=evDigest(rows,days,now,u.origin);
  if(u.searchParams.get('fmt')==='json')return J({days,top});return new Response(digestText(top,days),{headers:{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'}});}
+/* #1069 G6 the weekly game-health page. PUT /api/log/health = the PC writes the page's json (parent key DIAG_KEY ONLY; the read token gets 403),
+   meta row ghpage, or ghw:<YYYY-Www> with ?week= (the newest 12 weeks kept). GET = key or review cookie (read token allowed): ?fmt=json = the json
+   (+stale:true after 48 h, worked out here so it works with the PC off), ?week= = that snapshot, else a Hebrew RTL page rendered here. No numbers from play. */
+const GH_MAX=200000,GH_WEEKS=12,GH_STALE=48*36e5,GH_DOT={g:'ok',y:'check',r:'problem',n:'no data'};
+const GH_ACT={fixing:'מתקן',filed:'נפתחה משימה',owner:'צריך אותך'},GH_TR={better:'טוב יותר',worse:'גרוע יותר',same:'ללא שינוי'},GH_BIG={g:'הכל תקין',y:'הכל תקין',r:'יש בעיות',n:'אין נתונים עדיין'};
+const ghAgo=ms=>{const m=Math.max(1,Math.floor(ms/6e4)),h=Math.floor(m/60),d=Math.floor(h/24);return d>=1?(d===1?'יום':d+' ימים'):h>=1?(h===1?'שעה':h+' שעות'):(m===1?'דקה':m+' דקות');};
+const ghC=c=>GH_DOT[c]?c:'n';
+const GHCSS='*{box-sizing:border-box}body{margin:0;background:#f6f2e8;font:17px/1.5 system-ui,Arial,sans-serif;color:#1f2933}main{max-width:640px;margin:auto;padding:16px}'
+ +'.big{font-size:44px;line-height:1.2;font-weight:800;text-align:center;margin:20px 0 12px;padding:18px 8px;border-radius:18px;background:#fff;border:4px solid #8a949e;color:#3d4852}.big.g,.big.y{border-color:#2e7d32;color:#1b5e20}.big.r{border-color:#c62828;color:#b71c1c}'
+ +'h2{font-size:20px;margin:22px 0 8px}ul{list-style:none;margin:0;padding:0;background:#fff;border-radius:14px}li{padding:10px 14px;border-bottom:1px solid #eee5d3;overflow-wrap:anywhere}li:last-child{border:0}'
+ +'.d{display:inline-block;width:14px;height:14px;border-radius:50%;margin-inline-end:8px;vertical-align:middle;background:#8a949e}.d.g{background:#2e7d32}.d.y{background:#f9a825}.d.r{background:#c62828}'
+ +'.note{display:block;color:#52606d;font-size:15px}.act{float:left;font-weight:700;color:#b71c1c}.id{color:#52606d;font-size:14px;margin-inline-start:12px;unicode-bidi:isolate}.age{text-align:center;color:#52606d;margin:22px 0 4px}.old{text-align:center;font-weight:700;color:#b71c1c}';
+const ghList=a=>Array.isArray(a)?a.filter(x=>x&&typeof x==='object'):[];
+function healthHtml(o,stale){const ov=ghC(o.overall),red=ghList(o.red),sec=ghList(o.sections),tr=ghList(o.trend),age=ghAgo(Date.now()-(+o.ts||0));
+ return '<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>בריאות המשחק</title><style>'+GHCSS+'</style><main>'
+  +'<div class="big '+ov+'">'+GH_BIG[ov]+'</div>'
+  +(red.length?'<h2>בעיות</h2><ul>'+red.map(r=>'<li><span class="act">'+hx(GH_ACT[r.action]||'')+'</span><span class="d r"></span>'+hx(r.area)+'<span class="id">'+hx(r.id)+'</span></li>').join('')+'</ul>':'')
+  +sec.map(x=>'<h2>'+hx(x.title)+'</h2><ul>'+ghList(x.rows).map(r=>'<li><span class="d '+ghC(r.c)+'" role="img" aria-label="'+GH_DOT[ghC(r.c)]+'"></span>'+hx(r.label)+'<span class="id">'+hx(r.id)+'</span>'+(r.note?'<span class="note">'+hx(r.note)+'</span>':'')+'</li>').join('')+'</ul>').join('')
+  +(tr.length?'<h2>לעומת שבוע שעבר</h2><ul>'+tr.map(t=>'<li>'+hx(t.area)+': '+hx(GH_TR[t.dir]||'')+'</li>').join('')+'</ul>':'')
+  +'<p class="age">עודכן לפני '+age+'</p>'+(stale?'<p class="old">ישן: אולי המחשב כבוי</p>':'')+'</main></html>';}
+async function ghPrune(env){let ks=[];
+ if(env.DB){await dbInit(env);ks=((await env.DB.prepare("SELECT k FROM meta WHERE k LIKE 'ghw:%'").all()).results||[]).map(r=>r.k);}
+ else if(env.SAVES.list)ks=((await env.SAVES.list({prefix:'ghw:'})).keys||[]).map(x=>x.name);
+ for(const k of ks.sort().reverse().slice(GH_WEEKS)){if(env.DB)await env.DB.prepare('DELETE FROM meta WHERE k=?').bind(k).run();else await env.SAVES.delete(k);}}
+async function ghHealth(req,env,u){const week=u.searchParams.get('week');
+ if(week!==null&&!/^\d{4}-W\d\d$/.test(week))return J({error:'bad week'},400);
+ const key=week===null?'ghpage':'ghw:'+week;
+ if(req.method==='PUT'){if(!(await evAuth(req,u,env,1)))return (await evAuth(req,u,env))?J({error:'forbidden'},403):J({error:'unauthorized'},401);
+  const t=await req.text();if(t.length>GH_MAX)return J({error:'too big'},413);let o;
+  try{o=JSON.parse(t);if(!o||typeof o!=='object'||Array.isArray(o)||typeof o.ts!=='number'||!isFinite(o.ts)||!GH_DOT[o.overall]||!Array.isArray(o.red)||!Array.isArray(o.sections)||!Array.isArray(o.trend))throw 0;}catch(e){return J({error:'bad request'},400);}
+  await kvPut(env,key,t);if(week!==null)await ghPrune(env);return J({ok:true});}
+ if(req.method!=='GET')return J({error:'method'},405);
+ if(!(await evAuth(req,u,env)))return u.searchParams.get('fmt')==='json'?J({error:'unauthorized'},401):new Response('unauthorized',{status:401,headers:{'content-type':'text/plain'}});
+ let o=null;try{o=JSON.parse(await kvGet(env,key));}catch(e){}
+ if(!o||typeof o!=='object')return J({error:'none'},404);
+ const stale=week===null&&Date.now()-(+o.ts||0)>GH_STALE;
+ if(u.searchParams.get('fmt')==='json')return J(stale?Object.assign({},o,{stale:true}):o);
+ return new Response(healthHtml(o,stale),{headers:Object.assign(evHd(u),{'content-security-policy':"default-src 'none'; style-src 'unsafe-inline'"})});}
 '''
 js='''const HTML=%s;const LISTEN=%s;%s%sconst MAN=%s;const SW=%s;const IC={'/icon-192.png':'%s','/icon-512.png':'%s'};
 const JH={'content-type':'application/json','cache-control':'no-store'};
@@ -200,23 +239,10 @@ async function sfGet(env,id){if(!env.DB)return 0;try{await dbInit(env);const r=a
 async function sfPut(env,id,ev){const t=Math.max(0,...ev.filter(e=>e.k==='sync'&&e.kid===1).map(e=>+e.t||0));if(!t)return;
  try{const old=await sfGet(env,id);if(t>old)await dbPut(env,'sf:'+id,t);}catch(e){}}
 const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
-async function api(req,env,id){if(!/^[a-f0-9]{32}$/.test(id))return new Response('{"error":"bad id"}',{status:400,headers:JH});
- if(req.method==='GET'){const v=await kvGet(env,id);const sf=await sfGet(env,id);const hd=sf?Object.assign({'x-sync-fail':String(sf)},JH):JH;return v?new Response(v,{headers:hd}):new Response('{}',{status:404,headers:hd});}
- if(req.method==='PUT'){const t=await req.text();if(t.length>300000)return new Response('{"error":"too big"}',{status:413,headers:JH});
-  let o;try{o=JSON.parse(t);if(!o||typeof o!=='object'||o.v!==4)throw 0;}catch(e){return new Response('{"error":"bad json"}',{status:400,headers:JH});}
-  /* #1681 an old page (no per-field stamps ft) never replaces a copy that has them: its change stays on its device and is merged after it reloads */
-  if(!(o.ft&&typeof o.ft==='object')){let cur=null;try{cur=JSON.parse(await kvGet(env,id));}catch(e){}if(cur&&cur.ft&&typeof cur.ft==='object')return J({error:'old build',why:'upload without field stamps over a copy with them'},409);}
-  try{await kvPut(env,id,t);}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}/* e.g. the daily write limit: the game shows the real reason (#129) */
-  return new Response('{"ok":true}',{headers:JH});}
- if(req.method==='DELETE'){/* live smoke check (#150) cleans up its test save; only a save marked smoke can be deleted, never a family save */
-  let o=null;try{o=JSON.parse(await kvGet(env,id));}catch(e){}if(!o||!o.smoke)return J({error:'only smoke saves'},403);
-  if(env.DB){await dbInit(env);await env.DB.prepare('DELETE FROM saves WHERE id=?').bind(id).run();}if(env.SAVES.delete)await env.SAVES.delete(id);
-  return J({ok:true});}
- return new Response('{"error":"method"}',{status:405,headers:JH});}
 /* /api/diag (#129): when all save retries fail, the game posts {fam,log,snap} (rolling sync log + DOM snapshot) for the orchestrator.
    D1 table diag (kept 30 days); no D1 or D1 refuses (e.g. its write limit) = KV key diag:<time>. GET (needs the DIAG_KEY secret) = newest 20 without snapshots, ?id= = one record; at most 200 records are kept. */
 async function diag(req,env,u){
- if(req.method==='POST'){const t=await req.text();if(t.length>20000)return J({error:'too big'},413);let o;
+ if(req.method==='POST'){if(!(await famOk(req,env)))return J({error:'device'},401);const t=await req.text();if(t.length>20000)return J({error:'too big'},413);let o;
   try{o=JSON.parse(t);if(!o||!isId(String(o.fam))||!Array.isArray(o.log)||typeof o.snap!=='string')throw 0;}catch(e){return J({error:'bad request'},400);}
   const at=Date.now(),log=JSON.stringify(o.log.slice(-50)),fam=(await sha(String(o.fam))).slice(0,6);/* only a short hash of the family id is kept: the id itself is the save secret */
   if(env.DB)try{if(env.DB.exec)await env.DB.exec("CREATE TABLE IF NOT EXISTS diag(id INTEGER PRIMARY KEY AUTOINCREMENT,fam TEXT,at INTEGER,log TEXT,snap TEXT);");
@@ -294,7 +320,7 @@ async function evRaw(req,env,u){if(!(await evAuth(req,u,env)))return J({error:'u
  return J({ev:R,next});}
 async function evlog(req,env,u){const now=Date.now();
  if(req.method==='GET'&&!(await evAuth(req,u,env)))return J({error:'unauthorized'},401);/* #675 no read of the play log without a key */
- if(u.pathname==='/api/log'){if(req.method!=='POST')return J({error:'method'},405);const t=await req.text();if(t.length>600000)return J({error:'too big'},413);let o;
+ if(u.pathname==='/api/log'){if(req.method!=='POST')return J({error:'method'},405);if(!(await famOk(req,env)))return J({error:'device'},401);const t=await req.text();if(t.length>600000)return J({error:'too big'},413);let o;
   try{o=JSON.parse(t);if(!o||!isId(String(o.fam))||!/^[a-z0-9]{4,16}$/.test(String(o.sid))||!Array.isArray(o.ev)||(!o.ev.length&&!(Array.isArray(o.sh)&&o.sh.length))||o.ev.length>EVMAX)throw 0;}catch(e){return J({error:'bad request'},400);}
   if(JSON.stringify(o.ev).length>64000)return J({error:'too big'},413);const sh=shotClean(o.sh);/* #462 screenshots ride in this row */
   let ev=o.ev.map(evClean).filter(Boolean);if(!ev.length&&!sh.length)return J({error:'bad request'},400);/* #1602 a screenshot may come alone (ev:[]) */
@@ -319,6 +345,7 @@ async function evlog(req,env,u){const now=Date.now();
  if(u.pathname==='/api/log/raw'){if(req.method!=='GET')return J({error:'method'},405);return evRaw(req,env,u);}
  if(u.pathname==='/api/log/review'){if(req.method!=='GET')return J({error:'method'},405);return evReview(req,env,u);}
  if(u.pathname==='/api/log/digest'){if(req.method!=='GET')return J({error:'method'},405);return evDigestReq(req,env,u);}
+ if(u.pathname==='/api/log/health')return ghHealth(req,env,u);
  return J({error:'not found'},404);}
 /* Google voice (game voice: Chirp3-HD Kore at 0.9), every sentence created once and kept forever in KV,
    plus a monthly character cap far below Google's free tier. */
@@ -597,7 +624,9 @@ async function list(req,env){
  if(req.method!=='POST')return J({error:'method'},405);
  let L;try{L=await req.json();if(!Array.isArray(L)||L.length>QMAX)throw 0;}catch(e){return J({error:'bad request'},400);}
  const seen=new Set();L=L.map(qClean).filter(c=>c!=null&&!seen.has(qId(c))&&seen.add(qId(c)));await kvPut(env,'ttsall',JSON.stringify(L));return J({ok:true,n:L.length});}
+/*FAM_PART*/
 /*MCP_PART*/
+/*PARENTPUSH_PART*/
 /*CONSOLE_PART*/
 /*GHHOOK_PART*/
 export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathname;
@@ -610,15 +639,20 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  if(p==='/api/gh-webhook'||p==='/api/gh-events')return ghHookApi(req,env,u).catch(e=>J({error:'ghhook'},503));/* #1110 */
  if(p.startsWith('/api/console/'))return consoleApi(req,env,u).catch(e=>J({error:'console'},503));
  if(p==='/console'||p==='/console/'||p==='/console.webmanifest')return conPage(p);/* #873 the owner console page (the read key opens the data, the page itself is only html) */
+ if(p.startsWith('/api/pp/'))return parentPush(req,env,u).catch(e=>J({error:'pp'},503));/* #1727 */
  if(p==='/api/mcp')return mcp(req,env).catch(e=>J({error:'mcp'},503));
  if(p==='/api/diag')return diag(req,env,u).catch(e=>J({error:'diag',why:String(e&&e.message||e).slice(0,200)},503));
- const m=/^\\/api\\/save\\/([^/]+)$/.exec(p);if(m)return api(req,env,m[1]);
+ const m=/^\\/api\\/save\\/([^/]+)$/.exec(p);if(m)return api(req,env,m[1],u);
+ if(p==='/api/pair')return famPair(req,env,u).catch(()=>J({error:'pair'},503));/* #1614 */
+ if(p==='/pair')return new Response(PAIR,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','referrer-policy':'no-referrer'}});
  if(p==='/manifest.webmanifest')return new Response(MAN,{headers:{'content-type':'application/manifest+json'}});
  if(IC[p])return new Response(b64(IC[p]),{headers:{'content-type':'image/png','cache-control':'public, max-age=86400'}});
  if(p==='/'||p==='/index.html')return new Response(HTML,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-cache','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
  return new Response('Not found',{status:404});}};
 '''%(json.dumps(html,ensure_ascii=False),json.dumps(LISTEN,ensure_ascii=False),NUMJS,SHOTSJS,json.dumps(man,ensure_ascii=False),json.dumps(sw,ensure_ascii=False),i192,i512)
+js=js.replace('/*FAM_PART*/',(d/'tools'/'fam_part.js').read_text(encoding='utf-8'))
 js=js.replace('/*MCP_PART*/',(d/'tools'/'mcp_part.js').read_text(encoding='utf-8'))
+js=js.replace('/*PARENTPUSH_PART*/',(d/'tools'/'parentpush_part.js').read_text(encoding='utf-8'))
 # #1379 the owner console (page, api, github hook) lives in INFRA, tools/console/ (CONSOLE_DIR overrides). A game-only checkout has none: its worker
 # answers the console routes with 404 (tests and previews of the game); deploy.sh refuses to deploy such a build to production.
 CON=pathlib.Path(os.environ.get('CONSOLE_DIR') or d.parent.parent/'tools'/'console')

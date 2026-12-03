@@ -112,11 +112,20 @@ function fakeD1() {
   ok('no page errors', errs.length === 0, errs.join(';'));
   // #1617 the error path: a wrong/missing answer key never wipes the read key nor sends the page back to setup
   await p.evaluate(() => localStorage.setItem('conAns', 'bad-key')); await p.reload(); await p.waitForSelector('.q');
-  await p.locator('.q').first().locator('button[data-a]').first().click(); await p.waitForSelector('.q .err');
-  ok('#1617 a refused answer key: no setup form, the read key is kept, the cards stay', (await p.locator('#setup').count()) === 0 && await p.evaluate(() => localStorage.getItem('conRead') === 'read-k') && (await p.locator('.q').count()) > 0);
-  ok('#1617 after a refused answer key the answer buttons are hidden and the page says where to answer', (await p.locator('.q button[data-a]').count()) === 0 && /כרטיס/.test(await p.locator('.q').first().innerText()));
+  await p.locator('.q').first().locator('button[data-a]').first().click(); await p.waitForSelector('.q .keyask');
+  ok('#1617 a refused answer key: no setup form, the read key is kept, the cards stay, the key is asked again', (await p.locator('#setup').count()) === 0 && await p.evaluate(() => localStorage.getItem('conRead') === 'read-k' && !localStorage.getItem('conAns')) && (await p.locator('.q').count()) > 0 && (await p.locator('.q .keyask input').count()) === 1);
   await p.evaluate(() => localStorage.removeItem('conAns')); await p.reload(); await p.waitForSelector('.q');
-  ok('#1617 no answer key saved: cards load with the read key, no answer buttons, a note says to answer on the Claude card', (await p.locator('#setup').count()) === 0 && (await p.locator('.q button[data-a]').count()) === 0 && /כרטיס/.test(await p.locator('.q').first().innerText()));
+  ok('#1752 no answer key saved: answer buttons ARE shown and the red card-only line is gone', (await p.locator('#setup').count()) === 0 && (await p.locator('.q button[data-a]').count()) > 0 && !/בכרטיס של Claude/.test(await p.locator('#app').innerText()));
+  // #1752 a merge-OK question (Tier R PR): the two options are buttons on the page; the first tap asks the answer key once, then the answer is stored via 'console'
+  { await push('mok', { text_he: 'אישור מיזוג: PR #9 - x. בדיקה עצמאית: PASS. 1) מאשר מיזוג 2) לא עכשיו\nhttps://github.com/test-owner/test-repo/pull/9\nmerge-ok PR #9 head ' + 'a'.repeat(40), options: ['מאשר מיזוג', 'לא עכשיו'], recommended: null, issue: undefined }); set('mok', 9 * H); }
+  await p.reload(); await p.waitForSelector('.q');
+  await p.evaluate(() => { showAll = true; draw(); });  // #1793: the open tab cuts at FIRST=5 cards: show all so the merge-OK card is in the DOM
+  await p.waitForSelector('.q[data-k="mok"]');
+  const mk = p.locator('.q[data-k="mok"]');
+  ok('#1752 merge-OK: both options are working buttons on the page, no card-only line', (await mk.locator('button[data-a]').count()) === 2 && !/בכרטיס של Claude/.test(await mk.innerText()));
+  await mk.locator('button[data-a="מאשר מיזוג"]').click(); await p.waitForSelector('.q[data-k="mok"] .keyask input');
+  await p.fill('.q[data-k="mok"] .keyask input', 'ans-k'); await p.click('.q[data-k="mok"] .keyask button'); await p.waitForFunction(() => !document.querySelector('.q[data-k="mok"]'));
+  ok('#1752 merge-OK: the page answer is recorded like any answer (answer + via console), the key is saved, a second answer is refused (first wins)', JSON.stringify(D1.db.prepare("SELECT answer,via FROM questions WHERE key='mok'").get()) === '{"answer":"מאשר מיזוג","via":"console"}' && await p.evaluate(() => localStorage.getItem('conAns') === 'ans-k') && (await apiAnswer('mok', 'לא עכשיו', 'chat-card')).status === 409);
   await p.evaluate(() => localStorage.setItem('conAns', 'ans-k')); await p.reload(); await p.waitForSelector('.q');
   // #1238 a half-typed free answer survives a refresh (text, focus, cursor); a project filter
   await p.click('.q >> nth=0 >> button[data-other]');
@@ -175,6 +184,28 @@ function fakeD1() {
     await L.shot(p2, { path: path.join(shotDir, 'console-status-' + L.variant + '.png') });
     ok('#888 status card: no page error', errs2.length === 0, errs2.join('|'));
     await p2.close(); }
+  // #1726 the system-health card in a real browser (390x844 phone, 1366x768 desktop): RTL, one big word, 'N מתוך M תקינים', the red list with its state, self-fixes in 24 h, the stale line
+  { const src = require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8');
+    const grab = n => new RegExp('const ' + n + '=`[\\s\\S]*?`;').exec(src)[0];
+    const view = /function conStatusView[\s\S]*?\/\* end conStatusView \*\//.exec(src)[0];
+    const blk = /const CON_STATUS_JS=[\s\S]*?function conStatusHtml\(\)\{[^\n]*\n/.exec(src)[0];
+    const html = new Function(view + grab('CON_CARD_CSS') + grab('CON_RPC_JS') + blk + '; return conStatusHtml();')();
+    const card = { project: 'health', word: 'יש בעיות', overall: 'r', counts: '8 מתוך 12 תקינים', yellow: 1, fixes_24h: 2, reds: [{ id: 'Q3', label: 'בדיקות על main', v: 40, state: 'מתקן' }, { id: 'Q6', label: 'בדיקה לא יציבה שנכשלת שוב ושוב בלי סיבה ברורה ובשם ארוך מאוד', v: 3, state: 'נפתחה משימה' }, { id: 'F9', label: 'משימה תקועה', v: null, state: 'צריך אותך' }] };
+    const mk = (ago, extra = {}) => ({ rows: [{ project: 'health', repo: 'o/r', ago, state: { ...card, ...extra } }, { project: 'game', repo: 'o/r', ago: 6e4, state: { open: { P0: 0, P1: 1, P2: 2, P3: 0, none: 0 }, blocked: 0, human: 0, prs: { green: 1, red: 0, wait: 0 }, deploy: null, titles: [] } }], selected: null });
+    const open = async data => { const pg = await ctx.newPage(); const errs = []; pg.on('pageerror', e => errs.push(e.message));
+      await pg.addInitScript(d => { const n = Date.now(); d.rows.forEach(r => { r.at = n - r.ago; }); window.__DATA = d; const real = window.postMessage.bind(window);
+        window.postMessage = (m, o) => { if (m && m.jsonrpc && m.id != null) setTimeout(() => real({ jsonrpc: '2.0', id: m.id, result: m.method === 'tools/call' ? { structuredContent: window.__DATA } : {} }, '*'), 0); }; }, data);
+      await pg.route('http://card.test/', r => r.fulfill({ contentType: 'text/html', body: html })); await pg.goto('http://card.test/'); await pg.waitForSelector('.pc'); return { pg, errs }; };
+    const { pg: h1, errs: he1 } = await open(mk(2 * 6e4));
+    const ht = await h1.locator('.hc').innerText(), fitsH = () => h1.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+    ok('#1726 health card: RTL, one big word, "N מתוך M תקינים", fixes in 24 h, no sideways scroll', (await h1.evaluate(() => document.documentElement.dir)) === 'rtl' && /יש בעיות/.test(await h1.locator('.hc .big').innerText()) && /8 מתוך 12 תקינים/.test(ht) && /תוקנו לבד ב־24 שעות: 2/.test(ht) && await fitsH());
+    ok('#1726 health card: the red list shows each red with its state in words (מתקן / נפתחה משימה / צריך אותך)', (await h1.locator('.hc .rd li').count()) === 3 && /Q3.*מתקן/.test(await h1.locator('.hc .rd li').nth(0).innerText()) && /נפתחה משימה/.test(await h1.locator('.hc .rd li').nth(1).innerText()) && /צריך אותך/.test(await h1.locator('.hc .rd li').nth(2).innerText()));
+    ok('#1726 health card: fresh = no stale line; nothing on it changes anything (no form, input, link)', (await h1.locator('.hc .warn').count()) === 0 && !/ישן/.test(await h1.locator('#sub').innerText()) && (await h1.locator('input, textarea, form, a').count()) === 0 && (await h1.locator('button:not(.chip)').count()) === 0);
+    if (process.env.SHOTS) { const dir = process.env.SHOTDIR || shotDir; require('fs').mkdirSync(dir, { recursive: true }); await L.shot(h1, { path: path.join(dir, 'health-card-' + L.variant + '.png') }); }
+    ok('#1726 health card: no page error', he1.length === 0, he1.join('|')); await h1.close();
+    const { pg: h2 } = await open(mk(45 * 6e4, { overall: 'g', word: 'הכל תקין', counts: '12 מתוך 12 תקינים', yellow: 0, reds: [], fixes_24h: 0 }));
+    ok('#1726 health card: all green = "הכל תקין", no red list; older than 30 min says "ישן: אולי המחשב כבוי" once on the card and in the top line', /הכל תקין/.test(await h2.locator('.hc .big').innerText()) && (await h2.locator('.hc .rd').count()) === 0 && (await h2.locator('.hc .warn').count()) === 1 && /ישן: אולי המחשב כבוי/.test(await h2.locator('#sub').innerText()) && (await h2.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)));
+    await h2.close(); }
   await b.close(); srv.close();
   L.finish('console-' + L.variant, res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT console-' + L.variant + ' 0 1'); process.exit(1); });   // exit: an open browser or server never holds a crashed run

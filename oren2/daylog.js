@@ -2,6 +2,7 @@
    save.alog[day].e = [[min, id, stars, ok, n, helped, o], ...]   min = minutes after midnight when it started,
      ok/n = right on the first try / questions, o: 'c' done · 'q' left in the middle · 'x' opened and closed at once (only for the kid's "again" list) · 's' a path step he did not reach · 'b' stopped for a break
      · 'f' his answer to 'easy or hard?' at the end of a scene (#411, x.ez 'e' easy · 'h' hard)
+     · 'l' the level changed within the day (#1733, x.lc 'u' up · 'd' down, x.lv the new level)
      · 'h' his answer to the friend's hero challenge (#681, x.hr 'y' took it · 'n' not now; x.ok / x.n = right / questions of the round)
      · 'p' skipped by the parent (#359, x.pc = the command id; hidden when that command was undone: save.pcU[id])
      · 'k' the kid skipped the activity himself (#616); x.sk = his skips in it (any line: questions skipped, shown "דילג ×N"; the day's count for the parent's limit)
@@ -39,7 +40,7 @@ function end(o,st){const c=cur;if(!c||c.end)return;c.end=1;evEnd(c.id,o,c.t);if(
   add(c.d,[minOf(c.t),c.id,st|0,c.ok,c.n,c.help,o].concat(Object.keys(x).length?[x]:[]));now();cur=null;O.persist();}
 /* #414 a finished mission keeps what he learned (parent text): a story's own goal, else the mission's goal (goals.js) */
 /* #730 play log: how a mission ended, once per line: mdone (finished) · mskip (the kid skipped it, #616/#647) · mleft (he went back early, also opened and closed at once); m = mission id, sec = seconds. Break/parent skip/path step are not events. Kinds are a-z only (the log server's rule). */
-function evEnd(id,o,t){const k=o==='c'?'mdone':o==='k'?'mskip':o==='q'||o==='x'?'mleft':'';if(k&&O.track)O.track(k,{m:id,sec:Math.round((Date.now()-t)/1000)});}
+function evEnd(id,o,t,sc){const k=o==='c'?'mdone':o==='k'?'mskip':o==='q'||o==='x'?'mleft':'';if(k&&O.track)O.track(k,Object.assign({m:id,sec:Math.round((Date.now()-t)/1000)},sc!=null?{sc}:{}));}
 function lgOf(id,x){const G=window.GOALS;return (x&&x.g)||(G?G.plain(id):'');}
 /* #1528 x.sc counts only the time the tab was visible: an idle hidden tab does not add minutes */
 document.addEventListener('visibilitychange',()=>{const c=cur;if(!c||c.end)return;if(document.visibilityState==='hidden'){if(!c.h0)c.h0=Date.now();}else if(c.h0){c.hid=(c.hid||0)+Date.now()-c.h0;c.h0=0;}});
@@ -47,9 +48,9 @@ DL.begin=begin;DL.end=end;DL.cur=()=>cur;
 /* a story adds its details to its line (#355): x = {t: title, g: goal, lv: story level, r: 'a' read alone · 'l' listened}; the object is filled in while he plays */
 DL.note=(id,x)=>{if(O.isParentPlay)return;if(!cur||cur.end||cur.id!==id||cur.x)begin(id);if(cur.x&&cur.x.sk&&x)x.sk=cur.x.sk;cur.x=x;};
 /* a round that ends again and again ("again"): each finish is its own line */
-function done(id,st){if(O.isParentPlay)return;if(cur&&cur.id===id&&!cur.end){end('c',st);return;}if(cur&&!cur.end)end('q');
-  const t=Date.now(),g=lgOf(id);evEnd(id,'c',t);add(day(),[minOf(t),id,st|0,0,0,0,'c'].concat(g?[{lg:g}]:[]));mark(null);O.persist();}
-O.on('tlDone',(id,st)=>done(id,st!=null?st:((T.S().tl[id]||{}).s|0)));
+function done(id,st,x){if(O.isParentPlay)return;if(cur&&cur.id===id&&!cur.end){end('c',st);return;}if(cur&&!cur.end)end('q');
+  const t=Date.now(),g=lgOf(id);/* #1728 an arcade round says how long it ran (x.sec) and its score (x.sc): the end event carries both, not 0 s */evEnd(id,'c',x&&x.sec>0?t-x.sec*1000:t,x&&x.sc);add(day(),[minOf(t),id,st|0,0,0,0,'c'].concat(g?[{lg:g}]:[]));mark(null);O.persist();}
+O.on('tlDone',(id,st,x)=>done(id,st!=null?st:((T.S().tl[id]||{}).s|0),x));
 O.on('levelDone',(lv,st)=>{if(lv&&lv.id)done('lv:'+lv.id,st);});
 O.on('tq',(id,ok)=>{if(cur&&!cur.end){cur.n++;if(ok)cur.ok++;now();}});
 O.on('ans',(u,ok)=>{if(cur&&!cur.end){cur.n++;if(ok)cur.ok++;now();}});
@@ -77,10 +78,10 @@ DL.nameOf=id=>{if(id==='math')return 'מסע החשבון';
   if(/^lv:/.test(id)){const lv=O.ALLLV.find(l=>l.id===id.slice(3));return lv?`${plain(lv.u.name)} (${plain(lv.w.name)})`:'חשבון';}
   const a=T.ACT[id];return a?plain(a.name):id;};
 DL.domOf=id=>{if(id==='math'||/^lv:/.test(id))return 'חשבון';const a=T.ACT[id];if(!a||!a.b)return '';const g=(T.GROUPS||[]).find(x=>x.ids.includes(a.b.id));return g?GN()[g.id]:plain(a.b.name);};
-const ICO={c:'✓',q:'✗',s:'⏭',b:'⏸',p:'⏭',k:'⏭',f:'💬',h:'🦸'},WHY={c:'',q:'יצא באמצע',s:'לא הגיע',b:'הפסקה',p:'דילג (הורה)',k:'',f:'',h:''};
-/* a bank story's own quiz line (rb2-st-N) repeats its 'story-new' line: not shown */
+const ICO={c:'✓',q:'✗',s:'⏭',b:'⏸',p:'⏭',k:'⏭',f:'💬',h:'🦸',l:'📈'},WHY={c:'',q:'יצא באמצע',s:'לא הגיע',b:'הפסקה',p:'דילג (הורה)',k:'',f:'',h:'',l:''};
+/* a bank story's own quiz line (rb2-st-N) repeats its 'story-new' line, and the level ids rb2-first|pw|wp|sent|build-N have no activity name (#1542): not shown */
 const undone=e=>e[6]==='p'&&e[7]&&(O.realSave.pcU||{})[e[7].pc];
-DL.rows=d=>{const L=((O.realSave.alog||{})[d]||{}).e||[];return L.filter(e=>e[6]!=='x'&&!/^rb2-st-/.test(e[1])&&!undone(e)).sort((a,b)=>a[0]-b[0]);};
+DL.rows=d=>{const L=((O.realSave.alog||{})[d]||{}).e||[];return L.filter(e=>e[6]!=='x'&&!/^rb2-(st|first|pw|wp|sent|build)-\d+$/.test(e[1])&&!undone(e)).sort((a,b)=>a[0]-b[0]);};
 /* #660 hard for him: he said so, or fewer than half right on the first try (3+ questions) */
 DL.hard=e=>{const x=e[7]&&typeof e[7]==='object'?e[7]:null;return (!!x&&x.ez==='h')||(e[6]!=='f'&&e[6]!=='p'&&e[6]!=='k'&&e[6]!=='s'&&e[6]!=='b'&&e[4]>=3&&e[3]*2<e[4]);};
 /* #660 the day in one line, from the same rows as the list (so the two never disagree): done · left in the middle · skipped · right of questions · help · what was hard */
@@ -94,7 +95,7 @@ DL.sumHTML=rows=>{const r=DL.sum(rows);const a=[];if(r.done)a.push(r.done===1?'�
 DL.rowHTML=e=>{const [m,id,st,ok,n,hp,o,x]=e;const sx=x&&typeof x==='object'?x:null;
   if(id==='newday')return `<div class="prow dlrow dl-p"><span class="pn"><b class="dli">🌅</b> ${hhmm(m)} · יום חדש</span><span class="pc">מסלול חדש (הורה)</span></div>`;   /* #648 */
   const story=sx&&sx.t;
-  const res=[sx&&sx.sc?`${Math.max(1,Math.round(sx.sc/60))} דק׳`:'',st&&o==='c'?'⭐'.repeat(Math.min(3,st)):'',n?`✓ ${ok} · ✗ ${n-ok}`:'',sx&&sx.lv?'רמה '+(sx.lv|0):'',hp?`עזרה ×${hp}`:'',sx&&sx.sk?`דילג ×${sx.sk|0}`:'',story?(sx.r==='l'?'האזין להקראה':'קרא לבד'):'',sx&&sx.ra?(sx.ra===1?'הקראה אחת':`${sx.ra} הקראות`):'',DL.hard(e)&&!(sx&&sx.ez==='h')?'היה לו קשה':'',sx&&sx.hr?(sx.hr==='y'?`אתגר גיבורים: ${sx.ok|0} מתוך ${sx.n|0}`:'דחה אתגר גיבורים'):'',sx&&sx.ez?(sx.ez==='h'?'אמר: היה קשה 😣':'אמר: היה קל 😀'):'',WHY[o]].filter(Boolean).join(' · ');
+  const res=[sx&&sx.sc?`${Math.max(1,Math.round(sx.sc/60))} דק׳`:'',st&&o==='c'?'⭐'.repeat(Math.min(3,st)):'',n?`✓ ${ok} · ✗ ${n-ok}`:'',o==='l'&&sx?(sx.lc==='u'?'עלה':'ירד')+' לרמה '+(sx.lv|0):sx&&sx.lv?'רמה '+(sx.lv|0):'',hp?`עזרה ×${hp}`:'',sx&&sx.sk?`דילג ×${sx.sk|0}`:'',story?(sx.r==='l'?'האזין להקראה':'קרא לבד'):'',sx&&sx.ra?(sx.ra===1?'הקראה אחת':`${sx.ra} הקראות`):'',DL.hard(e)&&!(sx&&sx.ez==='h')?'היה לו קשה':'',sx&&sx.hr?(sx.hr==='y'?`אתגר גיבורים: ${sx.ok|0} מתוך ${sx.n|0}`:'דחה אתגר גיבורים'):'',sx&&sx.ez?(sx.ez==='h'?'אמר: היה קשה 😣':'אמר: היה קל 😀'):'',WHY[o]].filter(Boolean).join(' · ');
   const name=story?`${plain(sx.t)}${sx.g?` <span class="dlgoal">🎯 ${plain(sx.g)}</span>`:''}`:DL.nameOf(id);
   return `<div class="prow dlrow dl-${o}"><span class="pn"><b class="dli">${ICO[o]||''}</b> ${o==='s'?'':hhmm(m)+' · '}${name} <small>${DL.domOf(id)}</small></span><span class="pc">${res}</span></div>`;};
 /* the top line of the summary: playing now / last played */

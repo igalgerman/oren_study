@@ -37,7 +37,8 @@ H.MEAL_WIN=60;H.MEAL_MIN=10;
 /* read with defaults; nothing is written until a parent changes something (so the kid's device never makes the family settings look newer) */
 function cfg(){const c=T.S().set.hl||{};const m={};MEALS.forEach(([k])=>{const v=(c.mt||{})[k];if(/^\d\d:\d\d$/.test(v||''))m[k]=v;});   /* #1434 meal pauses only at times a parent typed (set.hl.mt); the old defaults in set.hl.meals are ignored */
   return {off:Object.assign({},c.off||{}),meals:m,brk:[15,20,30].includes(c.brk)?c.brk:20,thr:[0,15,30].includes(c.thr)?c.thr:15};}   /* #1725 topic suggestion: 0 = off, 15 (default), 30 minutes */
-H.setCfg=(k,v)=>{const st=T.S().set;const c=st.hl=st.hl||{};if(k==='meals'){c.mt=Object.assign({},c.mt||{},v);for(const x of Object.keys(c.mt))if(!c.mt[x])delete c.mt[x];if(c.off&&c.off.meal&&Object.values(v).some(Boolean))delete c.off.meal;}   /* #1434 typing a time turns meals on: an old off.meal (its chip is gone) never hides it */else if(k==='off')c[k]=Object.assign({},cfg()[k],v);else c[k]=v;if(k==='off')for(const x of Object.keys(c.off))if(!c.off[x])delete c.off[x];O.persist();};
+const SETS=()=>T.S().set;   /* #1727 the settings object (set.hl, set.lq): written through this call, not an alias of the save */
+H.setCfg=(k,v)=>{const c=SETS().hl=SETS().hl||{};if(k==='meals'){c.mt=Object.assign({},c.mt||{},v);for(const x of Object.keys(c.mt))if(!c.mt[x])delete c.mt[x];if(c.off&&c.off.meal&&Object.values(v).some(Boolean))delete c.off.meal;}   /* #1434 typing a time turns meals on: an old off.meal (its chip is gone) never hides it */else if(k==='off')c[k]=Object.assign({},cfg()[k],v);else c[k]=v;if(k==='off')for(const x of Object.keys(c.off))if(!c.off[x])delete c.off[x];O.persist();};
 H.cfg=cfg;
 function day(t){const s=T.S();s.health=s.health||{};const d=dayOf(t==null?now():t);let r=s.health[d];
   if(!r){r=s.health[d]={};const ks=Object.keys(s.health).sort();ks.slice(0,Math.max(0,ks.length-60)).forEach(k=>delete s.health[k]);}
@@ -86,6 +87,7 @@ H.check=()=>{{const st=T.S().set;if(st&&st.msg!==undefined){delete st.msg;O.pers
   const atEnd=!!pend&&!!pend.ready,menu=['sHome','sKing'].includes(scr()),notPlay=!vis('#sPlay');
   const m=mealDue();if(m&&(atEnd||menu||(notPlay&&t-mealAt(m,t)>5*60000)))return showMeal(m);
   const bd=breakDue();if(bd&&(atEnd||menu||(notPlay&&bd>5*60)))return showBreak();
+  if(lqCheck(atEnd,menu))return;
   if(atEnd){const p=pend;pend=null;if(topicDue(p.dm))return showTopic(p.dm);}};
 /* #1434 a meal pause is on screen: it ends now (no reload) when a parent cleared its time or turned meal pauses off, on any device (the family sync brings the setting) */
 function mealLock(){const el=document.querySelector('.hlock.hmeal');if(!el)return false;const k=el.dataset.k,c=cfg();if(c.meals[k]&&!c.off.meal)return true;
@@ -222,6 +224,49 @@ function topicHead(d){return d.id==='arcade'?'שִׂחַקְנוּ הַמּוֹ�
 /* #266 the chooser's fixed clips, for pregen */
 T.addChoices&&T.addChoices(DOMS.map(d=>d.n).concat(['לְהַמְשִׁיךְ לְשַׂחֵק']));T.addSay&&T.addSay(DOMS.map(d=>topicHead(d)+' '+TOPSUB));
 H.showTopic=showTopic;
+
+/* ---------- #1727 the game never locks by itself: it asks the parent (a phone notification: לנעול / לא לנעול / לנדנד); no answer = no lock ----------
+   set.lq.q = [{i, d (day), t, x (reason), a (0 | lock | no | nudge), at, by, k (1 = the kid's device acted)}]; synced like set.rem; only the kid's play device
+   asks and acts (O.kidDev, #617); the parent's phone only answers. At most 3 requests a day, one open at a time (2 h), a reason the parent refused is not asked again today. */
+const LQ_MAX=3,LQ_OLD=2*3600e3,NUDGE='אוּלַי נְנַסֶּה מַשֶּׁהוּ אַחֵר?',LQ_WHAT={lock:'לנעול',no:'לא לנעול',nudge:'לנדנד'};
+H.lq=()=>{const l=(T.S().set||{}).lq;return l&&Array.isArray(l.q)?l.q:[];};
+const lqOpen=x=>!x.a&&now()-x.t<LQ_OLD;
+H.lockAsk=reason=>{reason=String(reason||'').trim().slice(0,80);if(!reason||off()||(O.kidDev&&!O.kidDev()))return false;
+  const q=H.lq(),d=O.today();
+  if(q.filter(x=>x.d===d).length>=LQ_MAX||q.some(lqOpen)||q.some(x=>x.d===d&&x.x===reason&&x.a==='no'))return false;
+  const x={i:now().toString(36)+Math.random().toString(36).slice(2,6),d,t:now(),x:reason,a:0};SETS().lq={q:q.concat([x]).slice(-20)};O.persist();O.famNow&&O.famNow();
+  const f=O.family;if(f)try{fetch('/api/pp/'+f+'/ask',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({i:x.i,x:reason})}).catch(()=>{});}catch(e){}
+  return true;};
+H.lqAnswer=(i,a)=>{if(!LQ_WHAT[a])return false;const x=H.lq().find(y=>y.i===i);if(!x||x.a)return false;x.a=a;x.at=now();x.by=O.dev;T.S().set.lq={q:H.lq().slice()};O.persist();O.famNow&&O.famNow();return true;};
+function lqCheck(atEnd,menu){if(!atEnd&&!menu)return false;const x=H.lq().find(y=>(y.a==='lock'||y.a==='nudge')&&!y.k&&y.at&&now()-y.at<LQ_OLD&&(!O.kidDev||O.kidDev(y)));if(!x)return false;
+  x.k=1;T.S().set.lq={q:H.lq().slice()};O.persist();O.famNow&&O.famNow();
+  if(x.a==='lock'){T.askStop&&T.askStop();return true;}
+  const el=lock('hnudge',`<div class="hfr"><span class="hav bob">${friend()}</span></div><h2>${NUDGE}</h2>`);const o=h('button','bigbtn hcont','<span>לְהַמְשִׁיךְ</span>');o.onclick=()=>{sfx.pop&&sfx.pop(1);close();after();};el.firstChild.appendChild(o);
+  sfx.star&&sfx.star(0);say(NUDGE);return true;}
+T.addSay&&T.addSay([NUDGE]);T.addChoices&&T.addChoices(['לְהַמְשִׁיךְ']);
+/* the parent's phone: one "לקבל התראות" button (Web Push), and the day's requests with their answers */
+const PPK='oren4-pp';
+const ppOn=()=>{try{return localStorage.getItem(PPK)==='1';}catch(e){return false;}};
+const ppCan=()=>!!(O.family&&navigator.serviceWorker&&window.PushManager&&window.Notification);
+H.pushSub=async on=>{if(!ppCan())return false;const fam=O.family,post=(p,b)=>fetch('/api/pp/'+fam+'/'+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});
+  const reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;
+  if(on){const k=(await(await fetch('/api/pp/key')).json()).key;if(!k)return false;if(await Notification.requestPermission()!=='granted')return false;
+    const b=atob(k.replace(/-/g,'+').replace(/_/g,'/')),a=new Uint8Array(b.length);for(let n=0;n<b.length;n++)a[n]=b.charCodeAt(n);
+    const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:a});await post('sub',{endpoint:sub.endpoint});try{localStorage.setItem(PPK,'1');}catch(e){}return true;}
+  const sub=await reg.pushManager.getSubscription();if(sub){await post('unsub',{endpoint:sub.endpoint});await sub.unsubscribe();}try{localStorage.removeItem(PPK);}catch(e){}return true;};
+H.lqView=(box,d,sec,re)=>{const L=H.lq().filter(x=>x.d===d).sort((a,b)=>b.t-a.t),can=ppCan();if(!L.length&&!can)return;
+  const s=sec(box,'🔔 בקשות נעילה','<div class="pnote">המשחק אף פעם לא נועל לבד: הוא שואל אתכם. בלי תשובה — לא ננעל.</div>');
+  if(can&&d===O.today()){const b=h('button','pchip hppbtn'+(ppOn()?' on':''),ppOn()?'🔔 התראות פועלות · לבטל':'🔔 לקבל התראות');b.onclick=()=>{b.disabled=true;H.pushSub(!ppOn()).catch(()=>{}).then(()=>re&&re());};s.appendChild(b);}
+  L.forEach(x=>{const r=h('div','hlqrow'),hh=new Date(x.t),tm=String(hh.getHours()).padStart(2,'0')+':'+String(hh.getMinutes()).padStart(2,'0');
+    r.appendChild(h('div','hlqx',tm+' · '+x.x));
+    if(lqOpen(x)&&d===O.today()){const g=h('div','popt');Object.entries(LQ_WHAT).forEach(([a,n])=>{const b=h('button','pchip big hlq-'+a,n);b.onclick=()=>{H.lqAnswer(x.i,a);sfx.yes&&sfx.yes(1);re&&re();};g.appendChild(b);});r.appendChild(g);}
+    else r.appendChild(h('div','hlqa',x.a?({lock:'נעלנו',no:'לא נעלנו',nudge:'נדנדנו'})[x.a]+(x.k?' · {{KID_NAME}} שמע ✓':' · נשלח…'):'ללא תשובה — לא ננעל'));
+    s.appendChild(r);});};
+/* a tap on the notification opens the game at /?lq=<lock|no|nudge|open>&i=<id>: the answer is written once the family save has brought the request */
+(()=>{const m=/[?&]lq=(lock|no|nudge|open)&i=([\w-]{1,40})/.exec(location.search);if(!m)return;let n=0;
+  const done=()=>{try{history.replaceState(null,'',location.pathname);}catch(e){}};
+  const go=()=>{if(m[1]==='open'){done();T.login&&T.login(()=>T.parentPanel('day'));return true;}if(H.lqAnswer(m[2],m[1])){done();return true;}return false;};
+  const tryit=()=>{if(go()||++n>40)return;setTimeout(tryit,1500);};setTimeout(tryit,1500);})();
 
 /* ---------- parent panel (no nikud) ---------- */
 /* part: 'today' = the reminder + today's log (day tab), 'set' = the settings (settings tab), none = all */

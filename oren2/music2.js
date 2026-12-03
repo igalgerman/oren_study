@@ -145,7 +145,7 @@ const KIND={
     function pickA(k,b){if(lock||b.disabled)return;
       if(k===q.ans){if(T.rdA&&!q.play)T.rdA(q,tries,b);lock=true;b.classList.add('ok');sfx.ok(tries);if(q.after)q.after();done(tries,!tries&&!(HB&&HB.step),b);return;}
       tries++;b.classList.add('bad');b.disabled=true;sfx.no();
-      if(tries>=2||q.opts.length<=2){lock=true;row.children[q.ans].classList.add('show');if(q.after)q.after();if(HB)HB.answer();done(Math.max(tries,2),false,null);}}
+      if(tries>=2||q.opts.length<=2){lock=true;row.children[q.ans].classList.add('show');if(q.after)q.after();/* #1734 the help pops up by itself only after 2 wrong answers; a 2-option question ends on the first, so its right card just lights up */if(HB&&tries>=2)HB.answer();done(Math.max(tries,2),false,null);}}
     return {q,ans:()=>q.ans,solve:()=>row.children[q.ans].click()};},
   /* see the note -> press it on the piano */
   piano(q,wrap,done){let tries=0,lock=false;const card=h('div','prq tqc',`${staffSVG([{i:q.i,d:'q',col:colOf(q.i)}],{clef:q.clef,minW:200})}<div class="qq">נַגֵּן אֶת הַתָּו הַזֶּה בַּפְּסַנְתֵּר.</div>`);wrap.appendChild(card);O.sayNow='נגן את התו הזה בפסנתר.';

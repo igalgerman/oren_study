@@ -32,7 +32,7 @@ const noNikud = s => String(s).replace(/<[^>]+>/g, ' ').split(/[\s\-–.,:;!?()"
     out.inv = D.INV.map(x => [x.k, x.ago]); out.cities = D.CITIES; out.cont = D.CONT; out.fcont = D.FCONT;
     out.banks = Object.entries(D.banks()).map(([id, bank]) => [id, bank.map(q => ({ lv: q.lv, q: q.q, a: q.a, ds: q.ds }))]);
     out.kid = E.kidTexts();
-    out.groups = window.TAL.GROUPS.map(g => [g.id, g.ids]);
+    out.groups = window.TAL.GROUPS.map(g => [g.id, g.ids]); out.sci = D.SCI;
     // generated questions: many runs, every option list distinct with the right answer inside exactly once
     const gq = []; const chk = (tag, q) => { const m = E.gen.mkQ(q); gq.push([tag, m.opts.length, new Set(m.opts).size, m.ans, m.opts[m.ans] === (q.fmt ? q.fmt(q.a) : q.a), q.ds.includes(q.a)]); };
     for (let k = 0; k < 40; k++) for (let L = 1; L <= 3; L++) {
@@ -49,6 +49,24 @@ const noNikud = s => String(s).replace(/<[^>]+>/g, ' ').split(/[\s\-–.,:;!?()"
   });
   ok(d.ids.length >= 24 && new Set(d.ids).size === d.ids.length, `activity ids unique (${d.ids.length})`);
   ok(d.ids.every(id => d.skills[id] && !NIK.test(d.skills[id])), 'every activity has a parent skill name (no nikud)');
+  // ---------- #1743 science tracks: physics / biology / chemistry, one lesson = predict → see → why ----------
+  // Facts list (reviewed in the PR): gravity = no air → a ball and a feather fall together; magnets pull iron things (clip, bolt), not wood or leaves, and two magnets pull or push;
+  // wood floats, a stone sinks (what counts is how heavy a thing is for its size: a big log floats, a small key sinks, not 'heavy things sink'); a closer lamp makes a bigger shadow; the lighter side sits farther from the middle to balance; a ramp needs less force over a longer way;
+  // the heart beats faster when we run; lungs fill and grow when we breathe in; bones hold the body up; plants in the dark are pale and weak;
+  // egg → caterpillar → chrysalis → butterfly, and frog: egg → tadpole → frog; rabbit eats grass, fox eats rabbit; ice → water → steam; sugar dissolves (water turns sweet); blue + yellow = green;
+  // baking soda + vinegar makes gas bubbles; water in a glass splits sunlight into a rainbow.
+  const SC = d.sci, byTr = tr => SC.filter(x => x.tr === tr);
+  ok(['phys', 'bio', 'chem'].every(tr => byTr(tr).length >= 5 && byTr(tr).length <= 6), 'science: three tracks of 5-6 lessons ' + ['phys', 'bio', 'chem'].map(tr => byTr(tr).length));
+  ok(['sci-phys', 'sci-bio', 'sci-chem'].every(id => d.ids.includes(id)), 'science: the three track activities exist');
+  const want = { phys: ['gravity', 'magnet', 'float', 'shadow', 'lever', 'ramp'], bio: ['heart', 'lungs', 'bones', 'plant', 'butterfly', 'chain'], chem: ['states', 'dissolve', 'mix', 'fizz', 'rainbow'] };
+  ok(Object.entries(want).every(([tr, ks]) => JSON.stringify(byTr(tr).map(x => x.k)) === JSON.stringify(ks)), 'science: every topic of the issue is a lesson, simple → deeper order');
+  ok(SC.every(x => x.q && x.a && x.ds.length === 2 && new Set([x.a, ...x.ds]).size === 3 && x.why && x.sim === 'function'), 'science: each lesson has a prediction question (3 options, the answer once), a simulation and a why line');
+  ok(SC.every(x => ![x.name, x.q, x.a, ...x.ds, x.why, ...(x.par || [])].some(t => noNikud(t).length)), 'science: nikud on every word of every lesson ' + SC.flatMap(x => [x.name, x.q, x.a, ...x.ds, x.why, ...(x.par || [])].flatMap(noNikud)).slice(0, 6));
+  ok(byTr('chem').filter(x => x.par).length >= 2 && SC.filter(x => x.par).every(x => x.par.length === 2 && /אַבָּא אוֹ אִמָּא/.test(x.par[0]) && x.par[1].length > 20), 'science: home experiments carry a "with a parent" card and a safety line');
+  ok(d.kid.includes(SC[0].q) && d.kid.includes(SC[SC.length - 1].why), 'science: the lesson text is in kidTexts (voice pregen + nikud checks)');
+  const lsn = k => SC.find(x => x.k === k) || {};
+  ok(/לְפִי הַגֹּדֶל/.test(lsn('float').why) && !/דְּבָרִים כְּבֵדִים, כְּמוֹ/.test(lsn('float').why), 'science: the float lesson teaches heavy for its size (a big log floats, a small key sinks)');
+  ok(/רֹאשָׁן/.test(lsn('butterfly').why) && /צְפַרְדֵּעַ/.test(lsn('butterfly').why), 'science: the life cycle lesson tells the frog (egg → tadpole → frog) too');
   ok(JSON.stringify(d.planets) === JSON.stringify(['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune']), 'planet order Mercury→Neptune');
   ok(['mercury', 'mars', 'venus', 'earth', 'neptune', 'uranus', 'saturn', 'jupiter'].every((k, i, A) => !i || d.psz[A[i - 1]] < d.psz[k]), 'planet pictures: sizes in the true order (Mercury smallest, Jupiter biggest)');
   ok(JSON.stringify(d.hol) === JSON.stringify(['rh', 'yk', 'suk', 'han', 'tu', 'pur', 'pes', 'atz', 'lag', 'shav']), 'holidays in calendar order from Rosh Hashana');
@@ -164,6 +182,38 @@ const noNikud = s => String(s).replace(/<[^>]+>/g, ' ').split(/[\s\-–.,:;!?()"
   const nFlags = await p.evaluate(() => document.querySelectorAll('#sTal .e2card .flagsvg').length);
   for (let s = 0; s < 80 && !(await ovOpen()); s++) { await p.evaluate(() => window.EXPLORE2.step()); await sleep(60); flagOut.push(...await checkFlags('step' + s)); }
   ok(nFlags === 3 && !flagOut.length, `map-flags: every flag inside its card (${nFlags} intro flags) ` + flagOut.slice(0, 3).join(' | '));
+  // #1743 play every science lesson: prediction screen → simulation (runs: its box fills and a main control exists) → verdict + continue → why card → result
+  // the simulation box stays in its card while and after the sim runs (a state class on .e2sim must not hit a global rule: the race game's .run{position:absolute} did)
+  const sciRes = [], simOut = new Set();
+  for (const tr of ['phys', 'bio', 'chem']) for (let i = 0; i < d.sci.filter(x => x.tr === tr).length; i++) {
+    await p.evaluate(([tr, i]) => { document.querySelector('#ov').hidden = true; const s = window.TAL.S(); s.e2 = s.e2 || {}; s.e2.sci = s.e2.sci || {}; s.e2.sci[tr] = i; window.TAL.ACT['sci-' + tr].run(() => window.TAL.openHub()); }, [tr, i]);
+    await sleep(120);
+    const ph = []; let simOk = false, optsOk = true;
+    for (let st = 0; st < 40 && !(await ovOpen()); st++) {
+      const cur = await p.evaluate(() => { const S = document.querySelector('#sTal'); const k = S.querySelector('.e2pred') ? 'predict' : S.querySelector('.e2simc') ? (S.querySelector('.e2verdict') ? 'verdict' : 'sim') : S.querySelector('.e2card') ? 'why' : '?';
+        const bx = S.querySelector('.e2simc .e2sim'), c = bx && bx.closest('.e2simc'); let out = '';
+        if (bx) { const a = bx.getBoundingClientRect(), r = c.getBoundingClientRect(), pos = getComputedStyle(bx).position;
+          if (pos !== 'static' || a.top < r.top - 1 || a.bottom > r.bottom + 1 || a.left < r.left - 1 || a.right > r.right + 1) out = `${pos} box ${Math.round(a.top)}..${Math.round(a.bottom)} card ${Math.round(r.top)}..${Math.round(r.bottom)} (${bx.className})`; }
+        const r = { k, out, sim: k === 'sim' && S.querySelector('.e2sim').children.length > 0 && !!S.querySelector('.e2simbtn, input[type=range]'), opts: k === 'predict' ? S.querySelectorAll('.chs .chb').length : 3 };
+        window.EXPLORE2.step(); return r; });   // read + step in one page turn: a sim timer firing in between made the step tap 'הַמְשֵׁךְ' before the verdict was read (flaky bio5)
+      if (ph[ph.length - 1] !== cur.k) ph.push(cur.k); if (cur.sim) simOk = true; if (cur.opts !== 3) optsOk = false;
+      if (cur.out) simOut.add(`${tr}${i} ${cur.k}: ${cur.out}`);
+      await sleep(70);
+    }
+    sciRes.push(`${tr}${i}:${ph.filter(x => x !== '?').join('>')}${simOk && optsOk ? '' : '!bad'}`);
+  }
+  ok(sciRes.every(r => /:predict>sim>verdict>why/.test(r) && !/!bad/.test(r)), 'science: all lessons play predict → sim → verdict → why, 3 options, the simulation shows a control ' + sciRes.filter(r => !/:predict>sim>verdict>why/.test(r) || /!bad/.test(r)).join(' | '));
+  ok(!simOut.size, 'science: the simulation box stays position:static inside its card during and after every sim ' + [...simOut].slice(0, 4).join(' | '));
+  // the life-cycle simulation shows the butterfly row and the frog row (egg → tadpole → frog), all stages on at the end
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; const s = window.TAL.S(); s.e2.sci.bio = 4; window.TAL.ACT['sci-bio'].run(() => window.TAL.openHub()); });
+  await sleep(120); await p.evaluate(() => window.EXPLORE2.step()); await sleep(1100);
+  let lc = null;
+  for (let st = 0; st < 12 && !(lc && lc.on === lc.n); st++) { lc = await p.evaluate(() => { const S = document.querySelector('#sTal'); const rows = [...S.querySelectorAll('.e2sim .e2lc')].map(r => [...r.querySelectorAll('.e2ls b')].map(b => b.textContent));
+    return { rows, n: S.querySelectorAll('.e2sim .e2ls').length, on: S.querySelectorAll('.e2sim .e2ls.on').length }; }); if (lc.on < lc.n) { await p.evaluate(() => window.EXPLORE2.step()); await sleep(120); } }
+  ok(lc && lc.rows.length === 2 && JSON.stringify(lc.rows[1]) === JSON.stringify(['בֵּיצָה', 'רֹאשָׁן', 'צְפַרְדֵּעַ']) && lc.rows[0].length === 4 && lc.on === 7, 'science: life cycle shows the butterfly row and the frog row, every stage reached ' + JSON.stringify(lc));
+  for (let st = 0; st < 20 && !(await ovOpen()); st++) { await p.evaluate(() => window.EXPLORE2.step()); await sleep(70); }
+  const sp = await p.evaluate(() => { const s = window.TAL.S(); return [s.e2.sci.phys, s.e2.sci.bio, s.e2.sci.chem]; });
+  ok(sp.every(x => x >= 5), 'science: finishing a lesson moves the track to the next one (saved) ' + sp);
   // the buildings open from the city
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.openBuilding(window.TAL.BUILD.find(b => b.id === 'sky')); });
   await sleep(150); await snap('building-sky');
@@ -172,12 +222,50 @@ const noNikud = s => String(s).replace(/<[^>]+>/g, ' ').split(/[\s\-–.,:;!?()"
   const hScroll = await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 2);
   ok(!hScroll, 'no horizontal page scroll');
   // merge option: fewer doors (nature → lab, maps + calendar → world)
+  /* #1733 a perfect, fast round in a lesson mission moves the level up the same day (before, only stars did), and the parent's day shows it */
+  {
+    const lv = id => p.evaluate(id => window.EXPLORE2.level(id), id);
+    for (const id of ['his-then', 'yr-hol']) {
+      await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
+      const before = await lv(id);
+      const rows0 = await p.evaluate(id => { const O = window.OREN, d = O.today(), e = (((O.save.alog || {})[d]) || {}).e || []; return e.filter(x => x[1] === id && x[6] === 'l'); }, id);
+      await p.evaluate(id => window.TAL.ACT[id].run(() => window.TAL.openHub()), id); await sleep(150);
+      for (let st = 0; st < 80 && !(await ovOpen()); st++) { await p.evaluate(() => window.EXPLORE2.step()); await sleep(60); }
+      const after = await lv(id);
+      ok(await ovOpen() && after === Math.min(3, before + 1) || (before === 3 && after === 3), `#1733 ${id}: a perfect fast round → level ${before} → ${after} the same day`);
+      const rowsOf = id => p.evaluate(id => { const O = window.OREN, d = O.today(), e = (((O.save.alog || {})[d]) || {}).e || []; return e.filter(x => x[1] === id && x[6] === 'l').map(x => x[7]); }, id);
+      const row = (await rowsOf(id)).slice(rows0.length);
+      ok(before === 3 ? row.length === 0 : row.length === 1 && row[0].lc === 'u' && row[0].lv === after, `#1733 ${id}: the parent day log has a level-change row ` + JSON.stringify(row));
+      ok(await p.evaluate(id => { const D = window.DAYLOG; const e = [600, id, 0, 0, 0, 0, 'l', { lc: 'u', lv: 5 }]; return D.rowHTML(e).includes('עלה לרמה 5'); }, id), `#1733 ${id}: the day row reads "עלה לרמה 5"`);
+    }
+    /* review of #1817: 'again' after a level-up re-runs the mission at the NEW level, so a level is never skipped (from level 1, stars cleared;
+       the first mission whose level-1 round offers 'again': a bank of one round has no 'again' button) */
+    {
+      const play = async () => { for (let st = 0; st < 80 && !(await ovOpen()); st++) { await p.evaluate(() => window.EXPLORE2.step()); await sleep(60); } };
+      const rowsOf = id => p.evaluate(id => { const O = window.OREN, e = (((O.save.alog || {})[O.today()]) || {}).e || []; return e.filter(x => x[1] === id && x[6] === 'l').map(x => x[7].lv); }, id);
+      let done = '';
+      for (const id of ['yr-gk', 'yr-hol', 'his-then', 'nat-home', 'sky-sun', 'blk-count']) {
+        await p.evaluate(id => { document.querySelector('#ov').hidden = true; delete window.TAL.S().tl[id]; const st = window.LEARN.state(); if (st.ad) delete st.ad['x2-' + id]; }, id);
+        const r0 = (await rowsOf(id)).length, l0 = await lv(id);
+        await p.evaluate(id => window.TAL.ACT[id].run(() => window.TAL.openHub()), id); await sleep(150); await play();
+        if (!(await p.evaluate(() => !!document.querySelector('#ov .bigbtn.plain')))) continue;
+        const l1 = await lv(id);
+        await p.evaluate(() => { window.__lvs = []; window.__br = window.LEARN.bandRound; window.LEARN.bandRound = (k, r) => { window.__lvs.push(r.lv); return window.__br(k, r); }; });
+        await p.evaluate(() => document.querySelector('#ov .bigbtn.plain').click()); await sleep(150); await play();
+        const ag = await p.evaluate(() => { window.LEARN.bandRound = window.__br; return window.__lvs; });
+        const l2 = await lv(id), rs = (await rowsOf(id)).slice(r0);
+        ok(l0 === 1 && l1 === 2 && ag.length === 1 && ag[0] === 2 && l2 === 3 && rs.join() === '2,3', `#1733 ${id}: 'again' after the level-up plays the new level (levels ${l0} → ${l1} → ${l2}, the again round played ${JSON.stringify(ag)}, rows ${JSON.stringify(rs)})`);
+        await p.evaluate(() => { document.querySelector('#ov').hidden = true; }); done = id; break;
+      }
+      ok(done, `#1733 a mission with 'again' at level 1 was found for the again check (${done})`);
+    }
+  }
   const p2 = await ctx.newPage(); await p2.goto(L.URL); await L.noCoach(p2);
   if (!(await p2.evaluate(() => !!window.EXPLORE2))) { await p2.addStyleTag({ content: CSS }); await p2.addScriptTag({ content: JS }); }
   const mg = await p2.evaluate(() => { const T = window.TAL, made = window.EXPLORE2.register(T.building, T.GROUPS, { merge: true });
     const acts = id => (T.BUILD.find(b => b.id === id) || { acts: [] }).acts.map(a => a.id);
     return { made, lab: acts('lab'), world: acts('world'), explore: T.GROUPS.find(g => g.id === 'explore').ids, all: window.EXPLORE2.ids().every(id => T.ACT[id] && T.ACT[id].b) }; });
-  ok((mg.made === undefined || JSON.stringify(mg.made) === '["sky","blocks"]') && mg.lab.includes('nat-cycle') && mg.world.includes('map-il') && mg.world.includes('yr-hol') && mg.all && !mg.explore.includes('nature') && mg.explore.includes('sky'),
+  ok((mg.made === undefined || JSON.stringify(mg.made) === '["sky","blocks"]') && mg.lab.includes('nat-cycle') && ['sci-phys', 'sci-bio', 'sci-chem'].every(x => mg.lab.includes(x)) && mg.world.includes('map-il') && mg.world.includes('yr-hol') && mg.all && !mg.explore.includes('nature') && mg.explore.includes('sky'),
     'merge option: nature→lab, maps+calendar→world, new doors only sky+blocks ' + JSON.stringify(mg.made));
   await p2.evaluate(() => window.TAL.ACT['nat-cycle'].run(() => {})); await sleep(150);
   ok(await p2.evaluate(() => !!document.querySelector('#sTal .e2card')), 'merged activity runs');

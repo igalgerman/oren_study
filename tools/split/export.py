@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common as C
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import projects as _P   # #956: the repo name lives only in projects.toml
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 GAME_REPO, INFRA_REPO = "igalgerman/learn-quest", _P.repo_for("infra")
 TRAILER = "Synced-From: "
@@ -21,7 +22,7 @@ TRAILER = "Synced-From: "
 def gh_run(cmd, input=None):
     import scrub                                         # #783: the kid's name never reaches a GitHub write
     cmd, input = scrub.scrub_cmd(cmd, input)
-    r = subprocess.run(cmd, capture_output=True, text=True, input=input)
+    r = utf8run.run(cmd, capture_output=True, input=input)
     return r.returncode, (r.stdout or r.stderr)
 RUN = gh_run          # tests swap in a fake gh
 

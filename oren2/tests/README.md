@@ -18,6 +18,7 @@ Logs: `tests/.tmp/logs/<suite>.log`. Every suite prints `PASS …` / `FAIL …` 
 Time budget (#187): run.sh times every suite into `tests/.tmp/times.tsv` and FAILS a suite slower than its line in `tests/budget.txt`
 (default 60 s; a bigger budget needs a `# why`); hard timeout 120 s per suite; CI fails a shard over 8 min (`RUN_BUDGET=480`) and shows the
 times in the step summary. New test? Add it to an existing suite unless a new one is clearly needed, and give a new suite a budget line.
+Shards (#846): `tests/shards.txt` (suite, shard, seconds) decides which of the 6 CI shards runs a suite; regenerate from the latest `times-*` artifacts with `python3 tests/shards.py regen 6 times-*/times.tsv`. A suite missing there goes to the shortest shard.
 The test gardener (`python3 tools/test_garden.py`, weekly from the watchdog) proposes trims in ONE issue 'Test trim proposal (week N)'; it never deletes a test.
 Needs Node and the `playwright` package with Chromium (no npm install inside the repo).
 
@@ -57,3 +58,9 @@ Needs Node and the `playwright` package with Chromium (no npm install inside the
 - A finished or quit mission (path done mark, `daily.q`) is not offered again the same day, on any synced device: sync joins both copies' finished missions.
 - A finite bank item is not shown again until its bank is used up (`LEARN.pickItem`). Wrong items come back on schedule (1, 2, 4, 8 days): that is the only intended repeat, plus the math drill (`math`), which repeats by design as spaced practice.
 - Tests: `norepeat.test.js` (sync join + a sweep over every home activity).
+
+## Wait rules under load (#1736)
+- Never assert after a fixed `sleep` for something the page or the fake server does later (a send, a save, a timeout, a screen after a login). Poll for the condition (`for (k < 50 && !cond) await sleep(100)`, or `waitForSelector`) with a few seconds of room, then assert.
+- A test of "nothing more happens" (no retry loop) first waits for the thing that must happen once (the first failing send), then takes its baseline. A page timer that sends by itself (the 60 s tick) is held back with `window.__logGap = 60000` during that check.
+- The parent login goes through `L.parentLogin(page, open, nextSelector)` (lib.js): it waits for the next screen, retries once and prints the page state when it still fails.
+- A suite that is slow under load is made cheaper; its budget line in `budget.txt` is not raised to hide a flake.

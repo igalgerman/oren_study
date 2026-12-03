@@ -67,6 +67,14 @@ t2 = "\n".join(P.summary(E2))
 ok("#730 summary: done/skip/left per mission", "add-0: done 1, skip 0, left 0" in t2 and "add-1: done 0, skip 1, left 1" in t2, t2)
 ok("#730 summary: no end events = no ends block", "mission ends" not in txt)
 
+# #1728 arcade minutes per game (two tower rounds of 17 and 3 min, one mole round): minutes, rounds, best score; a normal mission is not listed
+E3 = E2 + [{"sid": "s1", "i": 14, "t": T + 98000, "k": "mdone", "m": "arc-tower", "sec": 1020, "sc": 4},
+           {"sid": "s1", "i": 15, "t": T + 99000, "k": "mdone", "m": "arc-tower", "sec": 180, "sc": 6},
+           {"sid": "s1", "i": 16, "t": T + 99500, "k": "mdone", "m": "arc-mole", "sec": 60, "sc": 9}]
+t3 = "\n".join(P.summary(E3))
+ok("#1728 summary: arcade minutes per game", "arcade minutes per game" in t3 and "arc-tower: 2 rounds, 20 min (1200 s), best score 6" in t3 and "arc-mole: 1 rounds, 1 min (60 s), best score 9" in t3 and "add-0: 1 rounds" not in t3, t3)
+ok("#1728 summary: no arcade rounds = no arcade block", "arcade minutes" not in t2)
+
 # #838 end screens in the timeline
 E3 = EV + [{"sid": "s1", "i": 14, "t": T + 98000, "k": "pathend", "n": 3, "len": 4},
            {"sid": "s1", "i": 15, "t": T + 99000, "k": "timeup", "kind": "time"}]
@@ -182,6 +190,10 @@ ok("#1187 clip report: one line per browser with clips, late, short and voice fa
    "Edge: 3 clips, 1 late, 1 short, 1 voice fail" in ct and "Chrome: 3 clips, 0 late, 0 short, 0 voice fail" in ct, ct)
 ok("#1187 clip report: an unknown expected length (-1) is never 'short'", "Chrome: 3 clips, 0 late, 0 short" in ct, ct)
 ok("#1187 clip report: counts only, no sentence ids or session ids", "s2" not in ct and "sid" not in ct and " e " not in ct, ct)
+CC = CE + [dict(clip("e", 5, 100, 3000, 400), cut=1), dict(clip("c", 6, 100, 3000, 3000), cut=1), dict(clip("c", 7, 100, 3000, 100), cut=1)]
+ctc = "\n".join(P.clip_report(CC))
+ok("#1715 clip report: cut clips are counted per browser", "Edge: 4 clips" in ctc and "1 voice fail, 1 cut" in ctc and "Chrome: 5 clips" in ctc and "2 cut" in ctc, ctc)
+ok("#1715 clip report: no cut -> 0 cut", "0 cut" in ct, ct)
 ok("#1187 clip report: no clip events = no lines", P.clip_report(EV) == [], str(P.clip_report(EV)))
 ok("#1187 clip report: --all (include_auto) keeps the automated sessions",
    "Edge: 3 clips" in "\n".join(P.clip_report([dict(ssr("e", "Edge 130"), auto=1)] + CE[2:5], True)), "\n".join(P.clip_report([dict(ssr("e", "Edge 130"), auto=1)] + CE[2:5], True)))

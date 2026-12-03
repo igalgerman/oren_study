@@ -2,6 +2,7 @@
 (()=>{'use strict';
 const O=window.OREN;if(!O)return;
 const {h,$,pick,shuffle,ICON,SPR,sprite}=O;
+const HARD_MS=10000;/* a right answer slower than this counts as "hard" for the friend */
 const sfx=O.sfx;const D=O.D;
 /* #432 a missing field or one of the wrong type (an old or damaged save) gets its blank value */
 const isObj=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
@@ -101,7 +102,7 @@ addEventListener('keydown',e=>{if($('#sTal').hidden||!KEY||!$('#ov').hidden||!$(
 const hudT=(title,extra='')=>O.hud(`<div class="chip">${title}</div>${extra}`);
 const progressBar=(i,n)=>`<div class="progress">${Array.from({length:n},(_,k)=>`<i class="pb${k<i?' on':k===i?' cur':''}"></i>`).join('')}</div>`;
 const starsHTML=st=>`<div class="stars">${[0,1,2].map(k=>`<span style="animation-delay:${.3+k*.35}s">${k<st?SPR.star:SPR.starOff}</span>`).join('')}</div>`;
-function record(id,st,extra){const s=S();const c=s.tl[id]||{s:0,n:0,b:0};c.s=Math.max(c.s|0,st|0);c.n=(c.n|0)+1;if(extra&&extra.b!=null)c.b=Math.max(c.b|0,extra.b|0);s.tl[id]=c;dailyMark(id);O.persist();O.emit('tlDone',id,st|0);}
+function record(id,st,extra){const s=S();const c=s.tl[id]||{s:0,n:0,b:0};c.s=Math.max(c.s|0,st|0);c.n=(c.n|0)+1;if(extra&&extra.b!=null)c.b=Math.max(c.b|0,extra.b|0);s.tl[id]=c;dailyMark(id);O.persist();O.emit('tlDone',id,st|0,extra&&extra.sec!=null?{sec:extra.sec|0,sc:extra.b|0}:null);}
 function result(o){const ov=$('#ov');ov.hidden=false;
   ov.innerHTML=`<div class="card">${winHTML(o.pic)}<h2>${o.title||'כָּל הַכָּבוֹד!'}</h2>${o.sub?`<div class="sub">${o.sub}</div>`:''}${o.stars!=null?starsHTML(o.stars):''}${o.gems?`<div class="gain">+${o.gems} ${SPR.gem}</div>`:''}${o.extra||''}</div>`;
   const row=h('div','btnrow');if(o.again){const a=h('button','bigbtn plain sm',ICON.redo+'<span>שׁוּב</span>');a.onclick=()=>{ov.hidden=true;o.again();};row.appendChild(a);}
@@ -164,8 +165,13 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
     const A=q._all,keep=new Set([A.ans,...A.ds.slice(0,lv)]);q.opts=A.opts.filter((_,k)=>keep.has(k));q.ans=q.opts.indexOf(A.opts[A.ans]);return q;};
   const note=(q,ok)=>{if(!ask||q._n)return;q._n=1;try{LN.record(ask,ok,true,Date.now()-(q._t||Date.now()));}catch(e){}
     if(ok){wr=0;return;}if(++wr>=2&&lv>1){lv--;wr=0;for(let j=i+1;j<qs.length;j++)fit(qs[j]);}};
+  /* #1733 o.adj={key,base:()=>star level,max,act,lv,again}: the round's first-try answers and times decide a same-day level change (LEARN.bandRound);
+     lv = the level played; again = re-runs the activity (its lesson card and questions at the new level) when this round moved the level */
+  const rd=[];let b0=0,moved=0;const adj0=()=>{if(o.adj)try{b0=o.adj.base();}catch(e){}};
+  const adj1=()=>{if(!o.adj||!LN||!LN.bandRound||!rd.length)return;try{const r=LN.bandRound(o.adj.key,{n:rd.length,ok:rd.filter(x=>x[0]).length,ms:rd.map(x=>x[1]),max:o.adj.max,base0:b0,base1:o.adj.base(),lv:o.adj.lv});
+    if(r&&r.to!==r.from){moved=1;const D=window.DAYLOG,d=new Date();if(D&&D.add)D.add(O.today(),[d.getHours()*60+d.getMinutes(),o.adj.act||o.id,0,0,0,0,'l',{lc:r.to>r.from?'u':'d',lv:r.to}]);O.persist();}}catch(e){}};
   const asked=new Set(dayQ(o.id));/* #732 the engine's due item is not asked again today while the bank has others */
-  const gen=()=>{const q=o.gen(qs.length);if(!pb||q.bank||q.key==null)return q;const c=[q];for(let j=0;j<24;j++){const x=o.gen(qs.length);if(x.key!=null&&!c.some(y=>y.key===x.key))c.push(x);}
+  const gen=()=>{const q=o.gen(qs.length);if(!pb||q.bank||q.key==null)return q;const c=[q];/* #1736 draw until 60 draws in a row bring nothing new (a fixed 24 draws missed a flag of a 10+ bank now and then, so another one was repeated early) */for(let j=0,m=0;j<400&&m<60;j++){const x=o.gen(qs.length);if(x.key!=null&&!c.some(y=>y.key===x.key)){c.push(x);m=0;}else m++;}
     try{const fr=c.filter(x=>!seen.has(x.key)),nw=fr.filter(x=>!asked.has(x.key));const r=LN.pickItem(pb,(nw.length?nw:fr).map(x=>({k:x.key})));const x=r&&c.find(y=>y.key===r.item.k);if(x)return Object.assign(x,{bank:pb});}catch(e){}return q;};
   /* #1000 the parent's-words questions (keys own-*) come back every round: they are never skipped as 'asked today', so they do not use up the tries of the others */
   const nQ=o.n;while(qs.length<nQ&&t++<400){const q=gen();const k=q.key||(q.pr+'|'+q.ans);if(seen.has(k)||(asked.has(k)&&t<300&&!/^own-/.test(k)))continue;seen.add(k);qs.push(fit(q));}
@@ -176,8 +182,8 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
   /* #681 hero challenge (friend.js HERO): fast = right answers in a row on the first try in under 8 s; hero 0 not yet, 1 asked, 2 playing, 3 over; once per mission */
   let fast=0,hero=0,hLeft=0,hok=0,hn=0,lv0=lv;const HR=()=>window.FRIEND&&window.FRIEND.HERO&&(window.__hero===true||(window.__hero!==false&&!navigator.webdriver))?window.FRIEND.HERO:null;/* off in automated browsers (suites answer fast) unless a test sets __hero=true */
   const heroLog=y=>{try{const D=window.DAYLOG,d=new Date();if(D&&D.add)D.add(O.today(),[d.getHours()*60+d.getMinutes(),o.id,0,0,0,0,'h',y?{hr:'y',ok:hok,n:hn}:{hr:'n'}]);if(O.track)O.track('hero',{m:o.id,y:y?1:0,ok:hok,n:hn});O.persist();}catch(e){}};
-  const heroEnd=()=>{if(hero!==2)return;hero=3;if(ask){lv=lv0;for(let j=i+1;j<qs.length;j++)fit(qs[j]);}heroLog(1);wrap.classList.remove('hero');};
-  const heroStart=()=>{hero=2;hLeft=Math.min(HR().LEN,qs.length-i);if(ask){lv0=lv;lv=ADAPT[o.id];for(let j=i;j<qs.length;j++)fit(qs[j]);}};
+  const heroEnd=()=>{if(hero!==2)return;hero=3;window.__heroLeave=null;if(ask){lv=lv0;for(let j=i+1;j<qs.length;j++)fit(qs[j]);}heroLog(1);wrap.classList.remove('hero');};
+  const heroStart=()=>{hero=2;window.__heroLeave=()=>heroEnd();/* #1550 the kid leaves midway: the round is logged with what was done so far */hLeft=Math.min(HR().LEN,qs.length-i);if(ask){lv0=lv;lv=ADAPT[o.id];for(let j=i;j<qs.length;j++)fit(qs[j]);}};
   const RA=o.readAns!=null?!!o.readAns:!READ_ACT.test(o.id);O.setScreen('sTal',o.bg||'valley',o.back);const onQ=O.sameScr();/* #1444 the kid left the quiz: its next question is not drawn (and not said) on the screen he went to */
   const bk=O.hereTake&&O.hereTake('tq:'+o.id);if(bk){i=Math.min(Math.max(0,bk.i|0),qs.length-1);err=bk.err|0;gems=bk.gems|0;}/* #44: reopened mid-quiz = the same place */
   const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq');s.appendChild(wrap);const hd=hidePic(qs.length,bk&&bk.hd);window.__hide=hd;/* #1008 */if(o.lesson&&window.LESSONS)s.appendChild(window.LESSONS.againBtn(o.lesson,o.back,()=>quiz(o)));
@@ -193,11 +199,12 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
   const resolve=(q)=>{const ex=wrap.querySelector('.hintbox');if(q.explain){ex.hidden=false;ex.innerHTML=`<div class="cap">${q.explain}</div>`;}if(q.reveal)q.reveal(wrap.querySelector('.tqc'));};
   function pickA(k,b){if(lock||b.disabled)return;const q=qs[i];if(O.evAns)O.evAns(k===q.ans,{m:o.id,tr:tries,x:k});if(!tries)fast=(k===q.ans&&Date.now()-q._t<(HR()?HR().FAST:8000))?fast+1:0;
     if(hero===2&&k!==q.ans){/* a miss in the hero round: no loss (no wrong count, no level note), the round ends, the answer is shown */hn++;lock=true;if(window.FRIEND)window.FRIEND.onWrong({final:true,m:o.id});b.classList.add('bad');sfx.no();wrap.querySelector('.chs').children[q.ans].classList.add('show');resolve(q);heroEnd();setTimeout(next,D(2600));return;}
+    if(!tries&&hero!==2&&o.adj)rd.push([k===q.ans,Date.now()-q._t]);
     if(!tries){if(hero!==2)note(q,k===q.ans);O.emit('tq',o.id,k===q.ans);if(q.bank&&window.LEARN)try{window.LEARN.seen(q.bank,q.bkey!=null?q.bkey:q.key,k===q.ans,false);}catch(e){}}
-    if(k===q.ans){if(window.TAL.rdA)window.TAL.rdA(q,tries,b);lock=true;if(window.FRIEND)window.FRIEND.onCorrect({tries,m:o.id,hard:!tries&&!(HB&&HB.step)&&Date.now()-q._t>=10000});b.classList.add('ok');sfx.ok(i);hd.take();const g=hero===2?3:tries||(HB&&HB.step)?1:2;if(hero===2){hok++;hn++;if(--hLeft<=0)setTimeout(heroEnd,0);}gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);resolve(q);setTimeout(next,D(q.explain||q.reveal?2300:1000));return;}
+    if(k===q.ans){if(window.TAL.rdA)window.TAL.rdA(q,tries,b);lock=true;if(window.FRIEND)window.FRIEND.onCorrect({tries,m:o.id,hard:!tries&&!(HB&&HB.step)&&Date.now()-q._t>=HARD_MS});b.classList.add('ok');sfx.ok(i);hd.take();const g=hero===2?3:tries||(HB&&HB.step)?1:2;if(hero===2){hok++;hn++;if(--hLeft<=0)setTimeout(heroEnd,0);}gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);resolve(q);setTimeout(next,D(q.explain||q.reveal?2300:1000));return;}
     tries++;err++;b.classList.add('bad');b.disabled=true;sfx.no();if(o.onWrong)o.onWrong();const fin=tries>=2||q.opts.length<=2;if(window.FRIEND)window.FRIEND.onWrong({final:fin,m:o.id});
-    if(fin){lock=true;const c=wrap.querySelector('.chs').children[q.ans];c.classList.add('show');if(HB&&HB.el.isConnected){HB.answer();if(q.reveal)q.reveal(wrap.querySelector('.tqc'));}else resolve(q);setTimeout(next,D(HB?4200:2600));}}
-  function next(){if(!wrap.isConnected||!onQ())return;i++;if(i>=qs.length){heroEnd();KEY=null;if(ask)try{LN.done(ask);}catch(e){}if(o.end)try{o.end(err);}catch(e){}hd.all();sfx.gem();O.say(hd.say);const oq=o.redo?true:otherQs();{const tl=S().tl,r=tl[o.id]||(tl[o.id]={s:0,n:0,b:0});if(oq)delete r.fx;else r.fx=1;}/* #1601 fx: a fixed set, never a review pick; #1618 o.redo = the lesson quiz draws a new round from its bank (seen items tracked), so it is never fixed */finishAct(o.id,err,qs.length,gems,o.back,oq?(o.redo||(()=>quiz(o))):null,o.doneTitle,hd.pi);}else if(!hero&&fast>=(HR()?HR().STREAK:3)&&qs.length-i>=2&&HR()&&window.FRIEND.heroOffer){hero=1;lock=true;window.FRIEND.heroOffer(wrap,y=>{if(!wrap.isConnected)return;lock=false;if(y)heroStart();else heroLog(0);render();});}else render();}
+    if(fin){lock=true;const c=wrap.querySelector('.chs').children[q.ans];c.classList.add('show');const hp=HB&&HB.el.isConnected&&tries>=2;/* #1734 the help pops up by itself only after 2 wrong answers; a 2-option question ends on the first */if(hp){HB.answer();if(q.reveal)q.reveal(wrap.querySelector('.tqc'));}else resolve(q);setTimeout(next,D(hp?4200:2600));}}
+  function next(){if(!wrap.isConnected||!onQ())return;i++;if(i>=qs.length){heroEnd();KEY=null;if(ask)try{LN.done(ask);}catch(e){}adj0();if(o.end)try{o.end(err);}catch(e){}hd.all();sfx.gem();O.say(hd.say);const oq=o.redo?true:otherQs();{const tl=S().tl,r=tl[o.id]||(tl[o.id]={s:0,n:0,b:0});if(oq)delete r.fx;else r.fx=1;}/* #1601 fx: a fixed set, never a review pick; #1618 o.redo = the lesson quiz draws a new round from its bank (seen items tracked), so it is never fixed */const ag=o.redo||(()=>quiz(o));finishAct(o.id,err,qs.length,gems,o.back,oq?(()=>moved&&o.adj&&o.adj.again?o.adj.again():ag()):null,o.doneTitle,hd.pi);adj1();}else if(!hero&&fast>=(HR()?HR().STREAK:3)&&qs.length-i>=2&&HR()&&window.FRIEND.heroOffer){hero=1;lock=true;window.FRIEND.heroOffer(wrap,y=>{if(!wrap.isConnected)return;lock=false;if(y)heroStart();else heroLog(0);render();});}else render();}
   KEY=e=>{if(wrap.hidden)return;if(/^[1-9]$/.test(e.key)){const b=wrap.querySelector('.chs')&&wrap.querySelector('.chs').children[+e.key-1];if(b)b.click();}};
   window.__quiz={get keys(){return qs.map(q=>q.key||(q.pr+"|"+q.ans));},get ans(){return qs[i]&&qs[i].ans;},get i(){return i;},get wrap(){return wrap;}};
   render();}
@@ -437,8 +444,8 @@ function storyScreen(o){/* o: {act (activity id for the day log), id (quiz id), 
   const ch=T.storyChapters(o.lines.length);
   const chapter=k=>{if(k){s.querySelectorAll('.story,.strow,.sthw').forEach(x=>x.remove());T.readStop&&T.readStop();O.hush();}
     const go=h('button','bigbtn stgo',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=k<ch.length-1?()=>chapter(k+1):questions;
-    /* #1075 light read gate: the way to the questions opens only after a short reading time of the last chapter (about 1 s a line, at least 3 s); until then the story is the only thing on the screen. Tests (__fast) skip it unless __storyGate is set */
-    if(k===ch.length-1&&(!window.__fast||window.__storyGate)){const lines=ch[k][1]-ch[k][0];go.hidden=true;go.classList.add('gated');ss.gate=1;setTimeout(()=>{go.hidden=false;go.classList.remove('gated');ss.gate=0;},D(Math.max(3000,lines*1000)));}
+    /* #1075 light read gate: the way to the questions opens only after a short reading time of the last chapter (about 1 s a line, at least 3 s); until then the story is the only thing on the screen. Tests (__fast) skip it unless __storyGate is set; #1082 trial 'story-gate': the gate is off on the trial's off days */
+    if(k===ch.length-1&&(!window.__fast||window.__storyGate)&&window.TAL_trial('story-gate')){const lines=ch[k][1]-ch[k][0];go.hidden=true;go.classList.add('gated');ss.gate=1;setTimeout(()=>{go.hidden=false;go.classList.remove('gated');ss.gate=0;},D(Math.max(3000,lines*1000)));}
     page(s,go,ch[k]);s.scrollTop=0;};
   chapter(0);
   if(help.band!=='read'&&window.FRIEND&&FRIEND.readFirst){O.sayNow=T.spk(FRIEND.READFIRST);FRIEND.readFirst();}else O.sayNow=STORY_SAY;}   /* read to him: no "try alone first" */
@@ -1070,7 +1077,7 @@ function login(then){if(O.isParentPlay){parentOn=true;then&&then();return;}const
     <input id="pw1" type="password" class="pgin" autocomplete="off" placeholder="סיסמה" aria-label="סיסמה">${first?'<input id="pw2" type="password" class="pgin" autocomplete="off" placeholder="שוב את הסיסמה" aria-label="אימות סיסמה">':''}<div class="pgerr" id="pgErr"></div></div>`;
   const row=h('div','btnrow');const no=h('button','bigbtn plain sm','<span>ביטול</span>');no.onclick=()=>{ov.hidden=true;};const ok=h('button','bigbtn sm','<span>'+(first?'שמירה וכניסה':'כניסה')+'</span>');row.append(no,ok);
   if(!first){const fg=h('button','plink','שכחתי סיסמה');fg.onclick=()=>forgot(then);ov.firstChild.append(row,fg);}else ov.firstChild.appendChild(row);
-  const p1=$('#pw1'),p2=$('#pw2');setTimeout(()=>p1.focus(),60);const err=t=>{$('#pgErr').textContent=t;sfx.no();};
+  const p1=$('#pw1'),p2=$('#pw2');setTimeout(()=>{if(!ov.contains(document.activeElement)||document.activeElement===ov)p1.focus();},60);/* #1736 only when nothing in the form has focus yet: it used to pull the focus back from the second field a person (or a fast test) had already started to fill */const err=t=>{$('#pgErr').textContent=t;sfx.no();};
   const go=async()=>{const a=p1.value;if(first){if(a.length<4)return err('לפחות 4 תווים');if(a!==p2.value)return err('הסיסמאות לא זהות');st.pw=await hash(a);st.pwT=Date.now();O.persist();}
     else if(await hash(a)!==st.pw){p1.value='';return err('סיסמה שגויה');}
     parentOn=true;ov.hidden=true;sfx.yes(2);then&&then();};
@@ -1211,6 +1218,7 @@ function panel(tab){if(O.isParentPlay)O.parentPlay(false);const dl=$('#dlg');if(
   const sy=$('#screens').scrollTop;O.setScreen('sPar','valley',exitParent);O.hud('<div class="chip">לוח הורים</div>');const s=$('#sPar');s.innerHTML='';
   s.appendChild(h('div','whead',`<h1>${curTab==='more'?'הגדרות ועוד':'לוח הורים'}</h1>`));
   const body=h('div','pbody');s.appendChild(body);
+  if(curTab==='day'&&O.famNeed&&O.famNeed()){/* #1614 this device is not connected to the family save */const fr=h('div','btnrow pdfam');fr.appendChild(h('div','dlnow','המכשיר הזה לא מחובר לשמירה המשפחתית'));const fb=h('button','pchip pdfambtn','לחבר את המכשיר');fb.onclick=()=>{location.href='/pair';};fr.appendChild(fb);body.appendChild(fr);}
   if(curTab==='day'){const v=h('div','pday');body.appendChild(v);if(window.PDAY)window.PDAY.view(v,{sec,nowTop});{const pic=window.BW&&window.BW.parentPic();if(pic)body.appendChild(pic);const shw=window.BW&&window.BW.parentShows&&window.BW.parentShows();if(shw)body.appendChild(shw);}
     const mr=h('div','btnrow');const mb=h('button','bigbtn plain sm pdmore','⚙️ <span>הגדרות ועוד</span>');mb.onclick=()=>{openSec=null;panel('more');};mr.appendChild(mb);body.appendChild(mr);}
   else{const bk=h('button','pchip pdback','→ חזרה ליום');bk.onclick=()=>panel('day');body.appendChild(bk);warns(body);
@@ -1340,7 +1348,7 @@ function timeTab(box){const l=LIM(),x=limNow(),left=T.limLeft(),t=todayL();
   mn.setAttribute('aria-label','פחות');pl.setAttribute('aria-label','יותר');
   mn.onclick=()=>{gm=Math.max(1,gm-1);shw();};pl.onclick=()=>{gm=Math.min(60,gm+1);shw();};
   go.onclick=()=>{l.today=giveT(usedMin(),gm);pnow();sfx.yes&&sfx.yes(1);panel('time');};
-  stp.append(mn,nv,pl);g.append(stp,go);shw();ts.appendChild(g);
+  stp.append(pl,nv,mn);/* RTL: "+" first = on the right, where the eye starts */g.append(stp,go);shw();ts.appendChild(g);
   const more=pdet(ts,'tmore','עוד אפשרויות');
   const pr=h('div','popt');
   mk(pr,'ללא הגבלה',()=>{l.today={d:O.today(),none:1};pnow();},t&&t.none);if(t)mk(pr,'↺ כמו כל יום',()=>{l.today=null;pnow();});
@@ -1355,11 +1363,11 @@ let warned={},lockEl=null,lockKind='',tEnd=0,grace=0,graceEl=null,lastPull=0;
 const unlockMsg='אַבָּא אוֹ אִמָּא נָתְנוּ לְךָ עוֹד זְמַן! 🎉';
 function unlock(happy){if(lockEl){lockEl.remove();lockEl=null;}document.body.classList.remove('tlocked');if(happy){const pr=T.S().prof||{};const c=h('div','tlock tyay',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${unlockMsg}</h2></div>`);document.body.appendChild(c);sfx.win();O.rain&&O.rain();O.say(T.spk(unlockMsg));setTimeout(()=>c.remove(),3500);c.onclick=()=>c.remove();}if((O.save.snd|0)>=2)O.musicStart();}
 function timeUp(kind){if(lockEl&&lockEl.isConnected)return;endGrace();/* #838 play log: today's time is over (kind: bed, done, time), once per showing */O.track&&O.track('timeup',{kind});O.hush&&O.hush();O.musicStop();const n=doneN();lockKind=kind;const pr=T.S().prof||{};
-  const head=kind==='bed'?'זְמַן לָנוּחַ':kind==='done'?'סִיַּמְתָּ אֶת הַמְּשִׂימוֹת שֶׁל הַיּוֹם!':'הַזְּמַן שֶׁל הַיּוֹם הִסְתַּיֵּם, עָשִׂיתָ הַרְבֵּה!';
+  const head=kind==='bed'?'זְמַן לָנוּחַ':kind==='ask'?'עָשִׂיתָ הַרְבֵּה הַיּוֹם!':kind==='done'?'סִיַּמְתָּ אֶת הַמְּשִׂימוֹת שֶׁל הַיּוֹם!':'הַזְּמַן שֶׁל הַיּוֹם הִסְתַּיֵּם, עָשִׂיתָ הַרְבֵּה!';
   lockEl=h('div','tlock',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${head}</h2><div class="sub">כָּל הַכָּבוֹד הַיּוֹם, {{KID_NAME_NIKUD}}!${n?` סִיַּמְתָּ ${n===1?'מְשִׂימָה אַחַת':`${n} מְשִׂימוֹת`}.`:''}<br>הַמֹּחַ וְהַגּוּף צְרִיכִים גַּם לָנוּחַ וּלְשַׂחֵק בַּחוּץ.<br>הַכֹּל שָׁמוּר. נִתְרָאֶה מָחָר 👋</div></div>`);
-  const row=h('div','btnrow');const pb=h('button','bigbtn plain sm tpb','🔒 <span>להורים</span>');/* #8: a small parent button, not a kid button */pb.onclick=()=>login(()=>{const ov=$('#ov');ov.hidden=false;ov.innerHTML=kind==='done'?'<div class="card"><h2>להמשיך לשחק היום?</h2></div>':'<div class="card"><h2>כמה להוסיף להיום?</h2></div>';const r=h('div','btnrow');
+  const row=h('div','btnrow');const pb=h('button','bigbtn plain sm tpb','🔒 <span>להורים</span>');/* #8: a small parent button, not a kid button */pb.onclick=()=>login(()=>{const ov=$('#ov');ov.hidden=false;ov.innerHTML=kind==='done'||kind==='ask'?'<div class="card"><h2>להמשיך לשחק היום?</h2></div>':'<div class="card"><h2>כמה להוסיף להיום?</h2></div>';const r=h('div','btnrow');
       const give=f=>{f();if(kind==='bed')LIM().bedOff=O.today();if(kind==='done')LIM().doneOff=O.today();pnow();ov.hidden=true;parentOn=false;unlock(false);};
-      if(kind==='done'){const b=h('button','bigbtn sm','<span>להמשיך לשחק היום</span>');b.onclick=()=>give(()=>{});r.appendChild(b);}
+      if(kind==='done'||kind==='ask'){const b=h('button','bigbtn sm','<span>להמשיך לשחק היום</span>');b.onclick=()=>give(()=>{});r.appendChild(b);}
       else[[10,'+10 דק׳'],[20,'+20 דק׳'],[30,'+30 דק׳']].forEach(([v,n2])=>{const b=h('button','bigbtn sm','<span>'+n2+'</span>');b.onclick=()=>give(()=>grant(v));r.appendChild(b);});
       const c=h('button','bigbtn plain sm','<span>ביטול</span>');c.onclick=()=>{ov.hidden=true;parentOn=false;};r.appendChild(c);ov.firstChild.appendChild(r);});
   row.appendChild(pb);lockEl.firstChild.appendChild(row);document.body.appendChild(lockEl);document.body.classList.add('tlocked');O.say(T.spk(head+' כָּל הַכָּבוֹד הַיּוֹם, {{KID_NAME_NIKUD}}! נִתְרָאֶה מָחָר.'));}
@@ -1371,13 +1379,18 @@ const bedNow=()=>{const l=LIM();return l.bed&&new Date().getHours()>=l.bed&&l.be
 const kidSide=()=>!(parentOn||O.isParentPlay||$('#hud').hidden||!$('#sPar').hidden);
 /* the parent's switch: stop him when the day's tasks are all done (default OFF) */
 const doneStop=()=>{const l=LIM();if(!l.stopDone||l.doneOff===O.today())return false;const d=T.S().daily;return !!(d&&d.d===O.today()&&d.t.length&&d.done.every(x=>x));};
-function limCheck(){const left=T.limLeft(),bed=bedNow();const timeOver=!!(left&&left.min<=0);const byTasks=!bed&&!timeOver&&doneStop();const over=bed||timeOver||byTasks;pill(left);
-  if(lockEl&&lockEl.isConnected){if(!over){const k=lockKind;lockKind='';unlock(k!=='bed'||!bedNow());}return;}
+/* #1727 the parent's "stop him when the day's tasks are done" no longer locks by itself: the game asks the parent once a day (T.askStop is the answer "לנעול") */
+let askedDone='';
+T.askStop=()=>timeUp('ask');
+function limCheck(){const left=T.limLeft(),bed=bedNow();const timeOver=!!(left&&left.min<=0);const byTasks0=!bed&&!timeOver&&doneStop();
+  if(byTasks0&&askedDone!==O.today()&&kidSide()&&window.HEALTH&&HEALTH.lockAsk){const n=doneN(),r='סיים '+(n===1?'משימה אחת':n+' משימות');if(HEALTH.lockAsk(r)||HEALTH.lq().some(x=>x.d===O.today()&&x.x===r))askedDone=O.today();}
+  const byTasks=false;const over=bed||timeOver;pill(left);
+  if(lockEl&&lockEl.isConnected){if(lockKind==='ask')return;if(!over){const k=lockKind;lockKind='';unlock(k!=='bed'||!bedNow());}return;}
   if(!over){endGrace();graceDone=0;if(left&&kidSide())warn(left);return;}/* #1452 the spoken reminders are for the child side only, never a parent screen */
   if(!kidSide())return;
   if(bed){if($('#sPlay').hidden)timeUp('bed');return;}
   const ovOpen=!$('#ov').hidden||!$('#dlg').hidden;
-  if(!grace){if(!LIM().nofin&&(inAct()||ovOpen)&&!(byTasks&&!ovOpen)){grace=Date.now();graceDone=0;tEnd0=tEnd;
+  if(!grace){if(!LIM().nofin&&(inAct()||ovOpen)&&!(byTasks&&!ovOpen)){grace=Date.now();graceDone=0;tEnd0=tEnd;pill(left);
       if(!byTasks&&inAct()){graceEl=h('div','tgrace','⏳ זֶה הַתַּרְגִּיל הָאַחֲרוֹן, אַחֲרָיו נִפָּרֵד');document.body.appendChild(graceEl);O.say(T.spk('זֶה הַתַּרְגִּיל הָאַחֲרוֹן, אַחֲרָיו נִפָּרֵד'));}return;}
     timeUp(byTasks?'done':'time');return;}
   if(Date.now()-grace>5*60000||((tEnd>tEnd0||graceDone||!inAct())&&!ovOpen))timeUp(byTasks?'done':'time');}
@@ -1399,7 +1412,7 @@ let pillEl=null;
 function pillText(left){return left.min<=0?'⏱️ 0':left.min===1?'⏱️ דַּקָּה אַחַת':`⏱️ ${left.min} דַּקּוֹת`;}
 function pillSay(left){return left.min===1?'נִשְׁאֲרָה לְךָ דַּקָּה אַחַת':`נִשְׁאֲרוּ לְךָ ${left.min} דַּקּוֹת`;}
 function pill(left){const hud=$('#hud');if(!hud)return;if(!pillEl){pillEl=h('button','tpill','');pillEl.onclick=()=>{const l2=T.limLeft();if(l2){sfx.pop(1);O.say(T.spk(pillSay(l2)));}};const g=$('#gemc');if(g)g.before(pillEl);else hud.appendChild(pillEl);}
-  const show=left&&left.min>0&&!O.isParentPlay&&$('#sPar').hidden;pillEl.hidden=!show;document.body.classList.toggle('haspill',!!show);if(!show)return;const tx=pillText(left);if(pillEl.textContent!==tx)pillEl.textContent=tx;pillEl.classList.toggle('low',left.min<=5);}
+  const show=left&&(left.min>0||grace)&&!O.isParentPlay&&$('#sPar').hidden;pillEl.hidden=!show;document.body.classList.toggle('haspill',!!show);if(!show)return;const tx=pillText(left);if(pillEl.textContent!==tx)pillEl.textContent=tx;pillEl.classList.toggle('low',left.min<=5);}
 O.on('screen',()=>setTimeout(()=>pill(T.limLeft()),0));O.on('synced',()=>limCheck());
 setInterval(()=>{limCheck();const left=T.limLeft();/* a limit is active or locked: look for the parent's change often (#45) */
   if(O.family&&(lockEl||left)&&Date.now()-lastPull>(window.__pullGap!=null?window.__pullGap:lockEl?5000:20000)){lastPull=Date.now();O.famPull&&O.famPull();}},2000);
@@ -1588,8 +1601,8 @@ function choose(dm,first,quiet){const d=T.dailyEnsure(),S0=T.S();const bonus=(d.
   /* #1558 a surprise from the reading group is never an English mission (it would be dropped below and the path would be one step short) */
   wpick(doms().filter(x=>x.id!==gid(dm)),dm==='tog'?2:1).forEach(o=>{st=st.concat(noEn(stepsOf(o.id,3,new Set([...d.t,...(d.q||[]),...st]),1)).slice(0,1).map(x=>{SRC[x]=SRC[x]||'surprise';return x;}));});
   st=noEn(st);
-  /* #1742 one chess lesson a day while the chess course is not finished (the next open step; never the long game) */
-  if(!bonus&&dm!=='tog'&&window.CHESS&&CHESS.dayStep){const cs=CHESS.dayStep();if(cs&&ACT[cs]&&!d.t.includes(cs)&&!st.includes(cs))st.push(cs);}
+  /* #1742 one chess lesson a day while the chess course is not finished (the next open step; never the long game); #1750 + the daily chess puzzle */
+  if(!bonus&&dm!=='tog'&&window.CHESS&&CHESS.dayStep){[].concat(CHESS.daySteps?CHESS.daySteps():CHESS.dayStep()).forEach(cs=>{if(cs&&ACT[cs]&&!d.t.includes(cs)&&!st.includes(cs))st.push(cs);});}
   if(!st.length)st=['math'];
   /* #358 variety: a mission that would repeat the kind is swapped for the engine's next pick in this domain, then in the others */
   const crs=bonus?[]:noEn(d.cr||[]);st=st.concat(crs);   /* the parent's real-world missions go through vary() too, so two never sit side by side */
@@ -1650,9 +1663,9 @@ function runBody(i,id){if(/:/.test(id)){special(i,id);return;}
   if(id==='math'){const lv=(window.FRIEND&&window.FRIEND.ezRep&&window.FRIEND.ezRep())||nextLevel();/* #411 'hard' -> that level again */if(!lv){O.showJourney();return;}if(O.pathLevel)O.pathLevel(lv.id);
     if(!O.save.story[lv.w.id+'-in'])O.showWorld(lv.w);else O.startLevel(lv);return;}
   /* #388: the result card's "continue" goes on to the next path mission; leaving before it is done goes home */
-  const a=ACT[id];if(!a)return;const nDone=()=>T.dailyEnsure().done.filter(Boolean).length,n0=nDone(),t0=Date.now();
+  const a=ACT[id];if(!a)return;const nDone=()=>T.dailyEnsure().done.filter(Boolean).length,n0=nDone(),t0=Date.now(),QUICK_MS=10000;/* #732/#811: leaving a mission in under this is a quick exit, not offered again today */
   /* #732 left in under 10 s (a tap that closed it, not play): it is not offered again today; the step is swapped for another mission */
-  const quick=()=>{const dd=T.dailyEnsure(),j=dd.t.indexOf(id);if(j<0||dd.done[j]||Date.now()-t0>=10000)return;dd.q=dd.q||[];if(!dd.q.includes(id))dd.q.push(id);
+  const quick=()=>{const dd=T.dailyEnsure(),j=dd.t.indexOf(id);if(j<0||dd.done[j]||Date.now()-t0>=QUICK_MS)return;dd.q=dd.q||[];if(!dd.q.includes(id))dd.q.push(id);
     const alt=T.dailyPool().filter(x=>!dd.t.includes(x)&&!dd.q.includes(x));if(alt.length)dd.t[j]=T.fitPick(dd.t.slice(0,j),alt);O.persist();};
   /* #833 the ‹ button / back gesture (O.navBack) after a finished mission goes home; only the result card's continue goes on */
   const back=()=>{if(nDone()>n0&&!O.navBack)nextStep();else{quick();O.showMap();}};back.home=1;a.run(back);}

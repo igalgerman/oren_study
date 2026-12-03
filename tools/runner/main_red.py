@@ -1,0 +1,137 @@
+"""#1177 Main red for more than `main_red_min` (30) minutes -> ONE P0 issue that names the failing checks and the run links; main green again -> the issue is closed
+with the green run link. Zero model tokens: the watchdog calls tick() every pass (watchdog.main_red_tick), a gate inside keeps it to one read per MIN_GAP_S.
+The count (`since`) and the issue number live in .runs/main_red.json, so a watchdog reload neither restarts the count nor files a second issue. An open issue
+is found again by the label `main-red` OR the title prefix (also one filed by hand), so it is never doubled. A state that cannot be read (gh failure, a rate
+limit, a run still pending) changes nothing: it neither opens nor closes an issue and neither restarts nor finishes the count. Never fixes or reverts the red commit."""
+import json, os, re, subprocess, sys, time
+from collections import namedtuple
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
+MIN_S = 30 * 60
+MIN_GAP_S = 120
+TITLE = "Main red for 30+ minutes"
+LABELS = ("P0", "bug", "main-red", "ready-for-agent", "pack")     # P0 + a lane + ready-for-agent: the runner starts it (P0 needs no Acceptance list, #186)
+IO = namedtuple("IO", "read find_open file close log")
+RED_CONCLUSIONS = ("failure", "timed_out")
+
+def classify(d):
+    """Pure. d = {"sha", "runs": [check runs]} or None -> (kind, failing names, link): 'red' (a failure; link = the first failing run), 'green' (all done; link = the last run),
+    'pending' (nothing failed but something still runs, or no runs yet) or 'unreadable' (None)."""
+    if not d: return "unreadable", [], ""
+    runs = d.get("runs") or []
+    bad = [r for r in runs if r.get("conclusion") in RED_CONCLUSIONS]
+    if bad:
+        names = list(dict.fromkeys(r.get("name") or "?" for r in bad))
+        return "red", names, bad[0].get("html_url") or ""
+    if not runs or any(r.get("status") != "completed" for r in runs): return "pending", [], ""
+    return "green", [], runs[0].get("html_url") or ""
+
+def open_main_red(rows):
+    """Pure. Open issues (REST rows) that are a main-red issue: label main-red or the title prefix; never a PR. -> [numbers]"""
+    out = []
+    for i in rows or []:
+        if "pull_request" in i: continue
+        labels = {(l.get("name") if isinstance(l, dict) else l) for l in i.get("labels") or []}
+        if "main-red" in labels or str(i.get("title", "")).startswith(TITLE): out.append(i["number"])
+    return out
+
+def issue_number(out):
+    m = re.search(r"/issues/(\d+)", out or "")
+    return int(m[1]) if m else None
+
+def file_cmd(title, body, labels, python=None, root=None):
+    """The ONE way issues are filed (#956): tools/file.py. The repo comes from projects.toml."""
+    root = Path(root or HERE.parent.parent)
+    return [python or sys.executable, str(root / "tools" / "file.py"), "issue", "--title", title, "--body", body, *[x for l in labels for x in ("--label", l)]]
+
+def _load(path):
+    try: return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+
+def _save(path, st):
+    try: Path(path).parent.mkdir(parents=True, exist_ok=True); Path(path).write_text(json.dumps(st), encoding="utf-8")
+    except OSError: pass
+
+def tick(now, io, state_file, min_s=MIN_S):
+    """One check. -> 'unreadable' | 'pending' | 'waiting' (red, under min_s) | 'filed' | 'exists' (red, an issue is open) | 'closed' | 'green'."""
+    st = _load(state_file)
+    d = io.read()
+    kind, names, link = classify(d)
+    if kind in ("unreadable", "pending"): return kind                         # nothing changes: no open, no close, the count keeps its start
+    if kind == "green":
+        if not (st.get("since") or st.get("issue")): return "green"          # we never saw it red: nothing to close
+        found = io.find_open()
+        if found is None: return "unreadable"                                # retried next tick, state kept
+        ok = True
+        for n in found:
+            if io.close(n, f"Main is green again: {link}"): io.log(f"main_red: main green again, closed #{n}")
+            else: ok = False; io.log(f"main_red: closing #{n} failed, retried next tick")
+        if not ok: return "unreadable"                                       # state kept: the next green tick closes it
+        _save(state_file, {})
+        return "closed" if found else "green"
+    st.setdefault("since", now)                                              # red
+    _save(state_file, st)
+    if now - st["since"] < min_s: return "waiting"
+    found = io.find_open()
+    if found is None: return "unreadable"
+    if found:
+        if st.get("issue") not in found: st["issue"] = found[0]; _save(state_file, st)
+        return "exists"
+    sha = (d.get("sha") or "")[:7]
+    title = f"{TITLE}: {', '.join(names)} ({sha}, since {time.strftime('%Y-%m-%d %H:%M', time.localtime(st['since']))})"   # the start time: a second red episode on the same sha is a new title (file.py refuses exact duplicates)
+    runs = [r for r in d.get("runs") or [] if r.get("conclusion") in RED_CONCLUSIONS]
+    body = (f"Main has been red for more than {min_s // 60} minutes (commit {sha}). Failing checks:\n"
+            + "\n".join(f"- {r.get('name')}: {r.get('html_url')}" for r in runs)
+            + "\n\nFix or revert the red commit so main is green again. This issue closes by itself when main is green (watchdog, #1177).")
+    n = io.file(title, body, list(LABELS))
+    if not n:
+        if st.get("file_failed") != title: io.log(f"main_red: filing failed for {title}"); st["file_failed"] = title; _save(state_file, st)   # logged once, retried every tick
+        return "unreadable"
+    st.pop("file_failed", None)
+    st["issue"] = n; _save(state_file, st)
+    io.log(f"main_red: main red {min_s // 60}+ min -> filed #{n}")
+    return "filed"
+
+def default_io(R, log):
+    """The real gh calls (REST only). read/find_open give None when gh fails."""
+    def gh(*a):
+        rc, out = R.run(["gh", *a])
+        return rc, out
+    def read():
+        rc, out = gh("api", f"repos/{R.REPO}/commits/{R.CFG.get('branch', 'main')}/check-runs?per_page=100")
+        if rc: return None
+        try: data = json.loads(out)
+        except ValueError: return None
+        if not isinstance(data, dict): return None
+        runs = data.get("check_runs") or []
+        return {"sha": (runs[0].get("head_sha") if runs else "") or "", "runs": runs}
+    def find_open():
+        rows = []
+        for page in range(1, 21):                                            # every page: issues and PRs share it, ~100 open
+            rc, out = gh("api", f"repos/{R.REPO}/issues?state=open&per_page=100&page={page}")
+            if rc: return None
+            try: got = json.loads(out)
+            except ValueError: return None
+            if not isinstance(got, list): return None
+            rows += got
+            if len(got) < 100: break
+        return open_main_red(rows)
+    def file(title, body, labels):
+        r = subprocess.run(file_cmd(title, body, labels, root=R.ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=R.no_window())
+        return issue_number(r.stdout) if r.returncode == 0 else None
+    def close(n, text):
+        rc1, _ = gh("api", "-X", "POST", f"repos/{R.REPO}/issues/{n}/comments", "-f", f"body={text}")
+        rc2, _ = gh("api", "-X", "PATCH", f"repos/{R.REPO}/issues/{n}", "-f", "state=closed")
+        return rc1 == 0 and rc2 == 0
+    return IO(read=read, find_open=find_open, file=file, close=close, log=log)
+
+def run(R, log, now=None, state_file=None, io=None):
+    """Watchdog entry: one read per MIN_GAP_S. The gate time lives in the state file (`checked`), so the watchdog's reload of this module keeps it."""
+    now = now or time.time()
+    state_file = state_file or RUNS / "main_red.json"
+    if now - float(_load(state_file).get("checked") or 0) < MIN_GAP_S: return None
+    r = tick(now, io or default_io(R, log), state_file, min_s=float(R.CFG.get("main_red_min", 30)) * 60)
+    st = _load(state_file); st["checked"] = now; _save(state_file, st)
+    return r

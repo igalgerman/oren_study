@@ -20,6 +20,7 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 - Hand work carries `manual`, never `in-progress`; tooling never gets `core`. Do not split work into tiny issues.
 
 ## Your job, always
+- Info-only notes (FYI/DONE/WATCHDOG restarted lines) go to a board file, not into your context (#1759): once per wake-up run `python3 tools/runner/notes.py board` (prints and empties it; one scan, no extra turn). Action lines, QUESTION and TASK still arrive by hc send.
 - Every turn: green PRs to review/merge, `RESULT:` lines, blocked issues (CLAUDE.md 'Be proactive'). Per finished run: ONE line to the owner (done / live link, or blocked + why).
 - Guide the owner only when something needs HIM. Never ask him to run what you can run.
 - Stats: `python3 tools/runner/dashboard.py --text`.
@@ -43,9 +44,9 @@ At a milestone (a task done, an owner decision, before a long wait; a later chec
 Usage deep dives (#1336): rule in FLOW.md. No usage report or analysis on your own; only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet.
 
 ## Handoff (nightly)
-Open PRs: #1620 (#1613 P0 save sync, new), #1615 (#1601 P1, re-reviewed 20:41 UTC), #1574 (#1557, needs a new tester run after the canvas fix), #1562 (#1559/#1584, review passed, waits for T2 tester since 15:12 UTC). Do first: merge or test the green ones (#1615, #1562), then #1613/#1620, then #1610 so merges stop waiting. Also open: #1617/#1619 console bugs (P1), #1577 credit reviewer lacks tools (P1), #1606/#1576 repo move end. Suggested skills: batch, status.
+Open PRs: #1771 (chess part 2, #1748), #1778 (#1777 factory board), #1779 (health T3 thresholds, #1730), #1690 (batch docs, owner merge-OK given 17:42 UTC, was red on tools/tests). Do first: get #1690 green and merged, then #1767 + #1736 (CI timeout / load flakes) in one lane, then #1669 close-out (retest passed). Re-label chess #1748-#1750 to P1 unless the owner said P0. Also open: move-end #1636/#1637, #1724 (cloud skill), #1773 credit alarm, #1776 herdr game project view. Suggested skills: batch, status.
 
-PLAYLOG: HTTP 200, 12 sessions
+PLAYLOG: HTTP 200, 30 sessions
 
 
 ---

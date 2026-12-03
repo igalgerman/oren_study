@@ -141,7 +141,7 @@ async function consoleApi(req,env,u){
   if(get){const pj=u.searchParams.get('project');if(pj!=null&&!conStr(pj,60))return J({error:'bad request'},400);return J({states:await conStates(env,pj)});}
   if(!conStr(o.project,60)||!conRepo(o.repo))return J({error:'bad request'},400);
   if(new TextEncoder().encode(JSON.stringify(o.state==null?null:o.state)).length>CON_STATE_MAX)return J({error:'too big (max '+CON_STATE_MAX+' bytes)'},413);
-  const v=conStateClean(o.state);if(!v)return J({error:'bad request'},400);
+  const v=(o.project==='health'?conHealthClean:conStateClean)(o.state);if(!v)return J({error:'bad request'},400);
   await env.DB.prepare('INSERT OR REPLACE INTO console_state(project,repo,json,at) VALUES(?,?,?,?)').bind(o.project,o.repo,JSON.stringify(v),Date.now()).run();
   return J({ok:true});}
  return J({error:'not found'},404);}
@@ -420,6 +420,16 @@ function conStateClean(o){
  const ts=o.titles==null?[]:o.titles;if(!Array.isArray(ts)||ts.length>8)return null;out.titles=[];
  for(const t of ts){if(!t||!Number.isInteger(t.n)||!sx(t.t,120))return null;out.titles.push({n:t.n,t:t.t});}
  return out;}
+/* #1726 the system-health card (project 'health', tools/runner/health_act.py build_card): the word, 'N מתוך M תקינים', the red list with its state, self-fixes in 24 h.
+   Only these fields are kept (no play data can ride along, #786); at most 200 reds, 10 KB in all (checked before). */
+function conHealthClean(o){
+ const nn=x=>Number.isInteger(x)&&x>=0&&x<=100000,sx=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n;
+ if(!o||typeof o!=='object'||Array.isArray(o)||!sx(o.word,40)||!sx(o.counts,60)||!['g','y','r','n'].includes(o.overall)||!nn(o.yellow)||!nn(o.fixes_24h))return null;
+ const rs=o.reds==null?[]:o.reds;if(!Array.isArray(rs)||rs.length>200)return null;
+ const out={word:o.word,overall:o.overall,counts:o.counts,yellow:o.yellow,fixes_24h:o.fixes_24h,reds:[]};
+ for(const r of rs){if(!r||!sx(r.id,20)||!sx(r.state,30)||(r.label!=null&&typeof r.label!=='string')||(r.label||'').length>80||!(r.v==null||Number.isFinite(r.v)))return null;out.reds.push({id:r.id,label:r.label||'',v:r.v==null?null:r.v,state:r.state});}
+ if(o.more_reds!=null){if(!nn(o.more_reds))return null;out.more_reds=o.more_reds;}
+ return out;}
 async function conStates(env,project){
  const rows=((await env.DB.prepare('SELECT project,repo,json,at FROM console_state'+(project?' WHERE project=?':'')+' ORDER BY project LIMIT 100').bind(...(project?[project]:[])).all()).results)||[];
  return rows.map(r=>{let s={};try{s=JSON.parse(r.json);}catch(e){}return {project:r.project,repo:r.repo,at:r.at,state:s};});}
@@ -436,7 +446,7 @@ function conStatusView(rows,project,now){
   return {project:r.project,repo:r.repo,at:r.at,age_min:age,ago:ago(age),stale:age>30,
    open:{P0:n('P0'),P1:n('P1'),P2:n('P2'),P3:n('P3'),none:n('none')},total:n('P0')+n('P1')+n('P2')+n('P3')+n('none'),
    blocked:s.blocked||0,human:s.human||0,prs:{green:pr.green||0,red:pr.red||0,wait:pr.wait||0},
-   deploy:d?{ok:d.ok,at:d.at,ago:ago(Math.max(0,Math.floor((now-d.at*1e3)/6e4)))}:null,lanes:s.lanes||null,titles:s.titles||[]};});
+   deploy:d?{ok:d.ok,at:d.at,ago:ago(Math.max(0,Math.floor((now-d.at*1e3)/6e4)))}:null,lanes:s.lanes||null,titles:s.titles||[],health:typeof s.word==='string'?{word:s.word,overall:s.overall,counts:s.counts||'',yellow:s.yellow||0,fixes_24h:s.fixes_24h||0,reds:s.reds||[],more_reds:s.more_reds||0}:null};});
  return {projects:names,selected:sel,cards,stale:cards.some(c=>c.stale),empty:!all.length};}
 /* end conStatusView */
 const CON_STATUS_URI='ui://console/status.html';
@@ -448,7 +458,13 @@ async function conStatus(env,project){
 const CON_STATUS_JS=`
 const view=${conStatusView.toString()};
 let D=null,sel=null,fresh=0;
-function line(c){const o=c.open;
+function hline(c){const h=c.health;
+ return '<section class="pc hc '+h.overall+(c.stale?' old':'')+'"><h2><bdi>'+esc(c.project)+'</bdi></h2>'+
+  (c.stale?'<p class="warn">ישן: אולי המחשב כבוי</p>':'')+
+  '<p class="big">'+esc(h.word)+'</p><p class="cn">'+esc(h.counts)+(h.yellow?' · '+h.yellow+' לתשומת לב':'')+'</p>'+
+  (h.reds.length?'<ul class="rd">'+h.reds.map(r=>'<li><bdi>'+esc(r.id)+'</bdi> '+esc(r.label)+' <span class="hs">'+esc(r.state)+'</span></li>').join('')+'</ul>'+(h.more_reds?'<p class="ag">ועוד '+h.more_reds+'</p>':''):'')+
+  '<p class="ag">תוקנו לבד ב־24 שעות: '+h.fixes_24h+'</p><p class="ag">עודכן '+esc(c.ago)+'</p></section>';}
+function line(c){if(c.health)return hline(c);const o=c.open;
  return '<section class="pc'+(c.stale?' old':'')+'"><h2><bdi>'+esc(c.project)+'</bdi></h2>'+
   (c.stale?'<p class="warn">ישן: אולי המחשב כבוי</p>':'')+
   '<p class="ag">עודכן '+esc(c.ago)+'</p>'+
@@ -472,7 +488,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});
  load();setInterval(()=>{if(!document.hidden)load();},60000);})();`;
 const CON_STATUS_CSS=`#sub{margin:-4px 0 12px;color:var(--mut)}.warn{color:#9a6200;font-weight:600;margin:4px 0}#ch{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.chip{min-height:44px;padding:0 16px;border-radius:22px}.chip.on{font-weight:600}
 .pc{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:12px;margin:8px 0}.pc.old{opacity:.75}.pc h2{margin:0 0 4px;font-size:18px;color:var(--tx)}.ag{margin:0 0 8px;font-size:14px;color:var(--mut)}
-dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0}dt{color:var(--mut);font-size:14px}dd{margin:0;overflow-wrap:anywhere}.it{margin:8px 0 0;padding-inline-start:18px;font-size:14px;color:var(--mut)}`;
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0}dt{color:var(--mut);font-size:14px}dd{margin:0;overflow-wrap:anywhere}.it{margin:8px 0 0;padding-inline-start:18px;font-size:14px;color:var(--mut)}.hc .big{margin:4px 0;font-size:34px;font-weight:700;line-height:1.2}.hc.g .big{color:var(--ok)}.hc.y .big,.hc.r .big{color:#9a6200}.cn{margin:0 0 8px;font-size:18px}.rd{margin:8px 0;padding-inline-start:18px}.rd li{margin:6px 0;overflow-wrap:anywhere}.hs{font-weight:600;white-space:nowrap}`;
 function conStatusHtml(){return '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>מה קורה</title><style>'+CON_CARD_CSS+CON_STATUS_CSS+'</style></head><body><h1 id="t">מה קורה</h1><p id="sub"></p><div id="ch"></div><div id="l"><p class="none">טוען…</p></div><script>'+(CON_RPC_JS+CON_STATUS_JS).replace(/<\//g,'<\\/')+'</script></body></html>';}
 /* ---- MCP tools ---- */
 const CON_URI='ui://console/questions.html';

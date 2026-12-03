@@ -98,6 +98,14 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.ACT['mus3-hl'].run(() => {}); }); await L.sleep(200);
   await playThrough('hl', 'mus3-hl', () => { const q = window.__quiz; if (!q || !q.wrap.isConnected) return; const c = q.wrap.querySelector('.chs'); const b = c && [...c.children].find((x, k) => k !== q.ans && !x.disabled); if (b) b.click(); });
   ok('#615 a weak round (1 star) does not count toward the unlock', await p.evaluate(() => window.MUSIC2.ST().good === 1));
+  // #1734 automatic help: at most once per question, never on a correct answer, never after one wrong tap of a 2-option question
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.__autoHelp = []; const O = window.OREN, t = O.track; O.track = function (k, d) { if (k === 'help' && d && d.auto) window.__autoHelp.push(d.n); return t && t.apply(this, arguments); }; window.TAL.ACT['mus3-hl'].run(() => {}); }); await L.sleep(250);
+  const ah = async wrong => { const r = await p.evaluate(wr => { const q = window.__quiz, c = q.wrap.querySelector('.chs'), i0 = q.i; const b = [...c.children][wr ? 1 - q.ans : q.ans]; window.__autoHelp.length = 0; b.click(); return { i0, n: window.__autoHelp.length }; }, wrong); await L.sleep(100); return r; };
+  const ahR = await ah(false); ok('#1734 a correct answer shows no automatic help', ahR.n === 0, JSON.stringify(ahR));
+  await L.sleep(1500);
+  const ahW = await ah(true); ok('#1734 4 quick wrong taps in high/low: at most one automatic help', ahW.n <= 1, JSON.stringify(ahW));
+  const ahQ = await p.evaluate(async () => { let n = 0; const sleep = ms => new Promise(r => setTimeout(r, ms)); for (let k = 0; k < 3; k++) { await sleep(1700); const q = window.__quiz; if (!q || !q.wrap.isConnected) break; const c = q.wrap.querySelector('.chs'); if (!c) break; const b = [...c.children].find((x, j) => j !== q.ans && !x.disabled); if (b) b.click(); n++; } return { taps: n + 1, auto: window.__autoHelp.length }; });
+  ok('#1734 wrong taps across questions: automatic help stays at most once in total', ahQ.auto <= 1, JSON.stringify(ahQ));
 
   // copy the rhythm: the friend claps, the kid taps the big drum back
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.ACT['mus3-copy'].run(() => {}); }); await L.sleep(150);

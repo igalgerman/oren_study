@@ -93,6 +93,15 @@ class T(unittest.TestCase):
         d = mk({}); (d / "lanes.json").write_text("{not json", encoding="utf-8"); self.assertIsNone(B.build(d, NOW)["lanes"])
         d = mk({}); (d / "lanes.json").write_text("[1]", encoding="utf-8"); self.assertIsNone(B.build(d, NOW)["lanes"])
         d = mk({"lanes.json": {"pid": 1, "issues": [9]}}); os.utime(d / "lanes.json", (NOW - 700, NOW - 700)); self.assertIsNone(B.build(d, NOW)["lanes"])   # no `at`: file time
+    def test_run_window_without_lock_counts_as_running(self):
+        """#1802: a live run-<n> window (launcher, cloud worker before its lock) counts as running; no lock and no lanes.json needed; a dead window or other name does not."""
+        win = lambda *ts: B.build(mk({}), NOW, None, list(ts))["lanes"]
+        self.assertEqual(win({"name": "run-7", "state": "live"}), {"issues": [7]})
+        self.assertEqual(win({"name": "run-7", "state": "exited"}, {"name": "review-8", "state": "live"}), {"issues": []})
+        d = mk({"lanes.json": {"at": NOW - 5, "issues": [3]}})
+        self.assertEqual(B.build(d, NOW, None, [{"name": "run-3", "state": "live"}, {"name": "run-9", "state": "live"}])["lanes"], {"issues": [3, 9]})
+        d = mk({}); (d / "lanes.json").write_text("{bad", encoding="utf-8")
+        self.assertEqual(B.build(d, NOW, None, [{"name": "run-4", "state": "live"}])["lanes"], {"issues": [4]})
     def test_pr_titles(self):
         b = B.build(mk({"gh_cache.json": {"ts": NOW, "prs": [{"number": 7, "state": "OPEN", "title": "Make the board calm", "labels": []}]}}), NOW)
         self.assertEqual(b["prs"], [{"n": 7, "why": "review", "title": "Make the board calm", "url": U + "/pull/7"}])   # #1233: a link for every PR (the registry's repo when the cache has no url)
@@ -203,6 +212,24 @@ class T(unittest.TestCase):
         rows = {r["name"]: r for r in B.build(mk({"gh_cache.json": gh}), NOW)["projects"]}
         self.assertEqual({k: (rows[k]["issues"], rows[k]["prs"]) for k in ("game", "infra")}, {"game": (1, 1), "infra": (2, 2)})
         self.assertEqual((sum(r["issues"] for r in rows.values()), sum(r["prs"] for r in rows.values())), (3, 3))   # every open item counted once
+    def test_1777_pr_in_ci_counts_in_the_project_card_of_its_running_row(self):
+        """#1777 (#1776): a PR shown under Running now is counted in the card of that row's project, even when its own label names the other side;
+        the card is never 0 while its running list shows a PR."""
+        reg = Path(tempfile.mkdtemp()) / "projects.toml"
+        reg.write_text('default = "infra"\n[project.game]\nrepo = "o/r"\nkind = "game"\nlabels = ["pack"]\n[project.infra]\nrepo = "o/r"\nkind = "infra"\nlabels = []\n', encoding="utf-8")
+        os.environ["PROJECTS_TOML"] = str(reg)
+        try:
+            lab = lambda *n: [{"name": x} for x in n]
+            gh = {"ts": NOW, "open_complete": True, "open": [{"number": 2, "title": "t", "labels": lab("core")}, {"number": 3, "title": "u", "labels": lab("pack")}],
+                  "prs": [{"number": 70, "state": "OPEN", "labels": lab("infra"), "headRefName": "lane/2", "statusCheckRollup": [{"state": "PENDING"}]},
+                          {"number": 71, "state": "OPEN", "labels": [], "headRefName": "lane/3", "statusCheckRollup": [{"state": "PENDING"}]}]}
+            b = B.build(mk({"gh_cache.json": gh, "lanes.json": {"at": NOW - 5, "issues": [2, 3]}}), NOW)
+            rows = {r["name"]: r for r in b["projects"]}
+            for name in ("game", "infra"):
+                shown = [r for r in b["running"] if r["project"] == name and r["pr"]]
+                self.assertEqual(rows[name]["prs"], len(shown), name)
+            self.assertEqual((rows["game"]["prs"], rows["infra"]["prs"]), (1, 1))
+        finally: os.environ.pop("PROJECTS_TOML", None)
     def test_merge_ok_prefix_matches_the_runner(self):
         import merge_ok   # #1233 review: board.py keeps its own copy (no runner import in the board writer); it must stay equal to merge_ok.PREFIX
         self.assertEqual(B.MERGE_OK, merge_ok.PREFIX)
@@ -351,6 +378,7 @@ class Credit(unittest.TestCase):
     def setUp(self):
         self.d = Path(tempfile.mkdtemp()); self.env = dict(os.environ)
         self.grants = self.d / "grants.json"; self.key = self.d / "key"; os.environ["OREN_API_CREDIT_FILE"] = str(self.grants); os.environ["OREN_API_KEY_FILE"] = str(self.key)
+        self.bf = self.d / "budget.json"; os.environ["OREN_CREDIT_BUDGET_FILE"] = str(self.bf)   # #1777: dummy numbers in a temp file
         self.runs = self.d / "runs"; self.runs.mkdir()
     def tearDown(self): os.environ.clear(); os.environ.update(self.env)
     def day(self, n): return time.strftime("%Y-%m-%d", time.gmtime(NOW + n * self.DAY))
@@ -367,6 +395,57 @@ class Credit(unittest.TestCase):
         g = c["grants"]; self.assertEqual([x["left"] for x in g], [16.0, 20.0]); self.assertEqual([x["days_left"] for x in g], [6, 37])
         self.assertRegex(g[0]["expires"], r"^\d{4}-\d\d-\d\d \d\d:\d\d$")
         self.assertEqual(c["next_in_days"], 6)
+    def test_1772_credit_x_of_y_today_last_review(self):
+        t0 = B._midnight(NOW)
+        self.put({"grants": [{"usd": 20, "expires": self.day(5), "from": self.day(-25)}, {"usd": 20, "expires": self.day(36), "from": self.day(6)}]})
+        self.ledger([{"ts": t0 - 100, "status": "ok", "cost_usd": 9.0}, {"ts": NOW - 7200, "status": "ok", "cost_usd": 1.5}, {"ts": NOW - 3600, "status": "unread", "cost_usd": 0.5},
+                     {"ts": NOW - 60, "status": "credit", "cost_usd": 0.25, "compare": True}])
+        c = self.credit()
+        self.assertEqual((c["cap"], c["spent_of_cap"]), (40.0, 11.25))
+        self.assertEqual(c["today_usd"], 2.25)
+        self.assertEqual((c["today_ok"], c["today_unread"]), (1, 1))
+        self.assertEqual(c["last"]["status"], "unread"); self.assertRegex(c["last"]["at_local"], r"^\d\d:\d\d$")
+        self.assertIsNone(c["balance"])   # #1777: the balance comes only from the budget file, never from the grants
+    def budget(self, f): self.bf.write_text(json.dumps(f), encoding="utf-8")
+    def iso(self, t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+    def test_1777_balance_is_snapshot_minus_spend_since_snapshot(self):
+        self.budget({"monthly_credit_usd": 50, "refill_day": 20, "next_refill": self.day(10), "balance_snapshot_usd": 30, "snapshot_time": self.iso(NOW - 7200)})
+        self.ledger([{"ts": NOW - 9000, "status": "ok", "cost_usd": 4.0},               # before the snapshot: already inside it
+                     {"ts": NOW - 3600, "status": "ok", "cost_usd": 1.5}, {"ts": NOW - 60, "status": "ok", "cost_usd": 0.25}])
+        self.assertEqual(self.credit()["balance"], 28.25)
+    def test_1777_balance_resets_on_the_refill_date_and_the_next_one_moves_a_month(self):
+        self.budget({"monthly_credit_usd": 50, "refill_day": 20, "next_refill": self.day(-1), "balance_snapshot_usd": 3, "snapshot_time": self.iso(NOW - 5 * self.DAY)})
+        self.ledger([{"ts": NOW - 4 * self.DAY, "status": "ok", "cost_usd": 1.0},      # before the refill: gone with the old balance
+                     {"ts": NOW - 3600, "status": "ok", "cost_usd": 2.0}])             # after it: comes off the new 50
+        c = self.credit(); self.assertEqual(c["balance"], 48.0)
+        self.assertGreater(c["next_refill_days"], 25)
+    def test_1801_snapshot_taken_after_the_refill_date_is_not_reset(self):
+        """#1801: next_refill is already past but the snapshot was taken AFTER it (it already holds the refill): left = snapshot - spend since it, not the monthly credit."""
+        self.budget({"monthly_credit_usd": 5, "refill_day": 3, "next_refill": self.day(-1), "balance_snapshot_usd": 40, "snapshot_time": self.iso(NOW - 7200)})
+        self.ledger([{"ts": NOW - 3 * 3600, "status": "ok", "cost_usd": 9.0}, {"ts": NOW - 3600, "status": "ok", "cost_usd": 1.5}])
+        c = self.credit(); self.assertEqual(c["balance"], 38.5)
+        self.assertGreater(c["next_refill_days"], 25)   # the refill still moves one month on
+    def test_1801_snapshot_time_without_offset_or_with_fraction_is_read(self):
+        for st in (time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(NOW - 7200)), time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(NOW - 7200)),
+                   time.strftime("%Y-%m-%dT%H:%M:%S.123Z", time.gmtime(NOW - 7200))):
+            self.budget({"monthly_credit_usd": 50, "next_refill": self.day(10), "balance_snapshot_usd": "30.5", "snapshot_time": st})
+            self.ledger([{"ts": NOW - 3600, "status": "ok", "cost_usd": 1.5}])
+            b = self.credit()["balance"]; self.assertIsNotNone(b, st); self.assertLess(b, 30.5)
+    def test_1801_unreadable_budget_file_is_unknown_not_zero(self):
+        self.bf.write_text("[1, 2]", encoding="utf-8"); self.assertIsNone(self.credit()["balance"])
+        self.budget({"monthly_credit_usd": 50, "balance_snapshot_usd": 30, "snapshot_time": "garbage"}); self.assertIsNone(self.credit()["balance"])
+    def test_1777_balance_unknown_without_the_file_or_with_a_broken_one(self):
+        self.assertIsNone(self.credit()["balance"])
+        self.bf.write_text("{bad", encoding="utf-8"); self.assertIsNone(self.credit()["balance"])
+        self.budget({"monthly_credit_usd": 50}); self.assertIsNone(self.credit()["balance"])   # no snapshot and no refill date: nothing to compute from
+    def test_1772_credit_no_grant_file_cap_and_balance_unknown(self):
+        self.ledger([{"ts": NOW - 60, "status": "ok", "cost_usd": 1.0}])
+        c = self.credit()
+        self.assertIsNone(c["cap"]); self.assertIsNone(c["balance"]); self.assertEqual(c["today_usd"], 1.0)
+        self.ledger([]); self.assertIsNone(self.credit()["last"])
+    def test_1772_frozen_flag(self):
+        d = mk({}); self.assertFalse(B.build(d, NOW)["frozen"])
+        (Path(d) / "frozen").write_text("1"); self.assertTrue(B.build(d, NOW)["frozen"])
     def test_israel_offset_for_a_date(self):
         self.put({"grants": [{"usd": 5, "expires": "2027-01-15"}]})
         self.assertEqual(B._credit(self.runs, B._day_epoch("2027-01-10"), {})["grants"][0]["expires"], "2027-01-15 23:59")   # winter = UTC+2; end of that Israel day
@@ -607,7 +686,7 @@ class TopicsT(unittest.TestCase):
         finally: W.R.RUNS = old
         self.assertEqual(json.loads((self.runs / "topics" / "console.json").read_text(encoding="utf-8"))["status"], "mirror working")
         src = (Path(__file__).resolve().parents[2] / "runner" / "watchdog.py").read_text(encoding="utf-8")
-        self.assertIn("board.write(R.RUNS, R.RUNS / \"board.json\", None, R.pid_alive, owner_push.send)", src)
+        self.assertIn("board.write(R.RUNS, R.RUNS / \"board.json\", None, R.pid_alive, owner_push.send, windows=_windows_or_none())", src)
     def test_skill_explains_add_change_remove(self):
         s = (Path(__file__).resolve().parents[2].parent / ".claude" / "skills" / "board-topics" / "SKILL.md").read_text(encoding="utf-8")
         self.assertTrue(s.startswith("---\nname: board-topics"))

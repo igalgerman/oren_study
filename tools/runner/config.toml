@@ -20,6 +20,7 @@ burn_b0_dt_squared = false      # #1256: true = old floor-branch base burn (gaps
 governor_inputs_fix = true       # #1220: false = the old governor inputs (weighted fit, remote-only busy, stale file -> remote_lanes, no ai_ready.json)
 burn_fit_min_points = 3         # #988: week-% the week must move after the reset before burn_fit fits (priors until then)
 freeze_usage_sample = true     # #1269: while frozen the watchdog adds a usage sample every 10 min (false = off)
+governor_no_reading_lanes = 0   # #864: 0 = off (the #704 rule: hold, then the floor). N > 0 and no usage.json at all or older than 2 h (runner off the PC, no panel): a fixed N lanes (within the ceiling and the ready work); a fresh reading = normal pacing at the next pass
 governor_floor = 1              # #1134/#1516: while work is ready the lane count never ends below this, day and night; 0 only as the pace brake (more than 7 points ahead, 1 h at most, pace.py) or at the safety stop
 governor_week_stop = 97         # #698 owner 28 Nov: week at/above this %: no new run (runs in flight finish) until the weekly reset
 ai_governor = true              # #1137 break-glass: false = no AI overlay on the lane plan (the core plan + your --lanes-mode override alone)
@@ -34,7 +35,11 @@ queue_split = true             # #1228: false = the old order (tier, bugs, prior
 express_lanes = 4               # #72: extra lanes for break-glass express issues (#1261), on top of the local + remote lanes (26 Nov: 2; owner 28 Nov #918: 4, speed)
 express_break_glass = ["P0"]      # #1261: express issues count inside the governor lane number; only an express issue with one of these labels gets the extra express lane and may start at 0 lanes / on a stop (empty list = none)
 free_lane_at_pass = true       # #1219: a run past review PASS (CI, tester, merge, resolve) holds no lane until a FIX; false = the old counting (restart the runner)
-max_core = 8                    # owner 28 Nov (#950): first keep 5 (#828), then "Yes, 8" in the chat
+# max_core = 8                  # #903: THE OWNER OVERRIDE. Set it (e.g. 5) and the rule below is off and that number is the limit. Unset = the rule picks. (owner 28 Nov #950: 5 -> 8)
+max_core_min = 3                # #903: the core limit rule (core_limit.py, no AI) moves the limit between these bounds, at most one step an hour, logged with its reason
+max_core_max = 8                # #903: also the number of core slots; no rule state yet = this value (today's 8)
+core_conflict_rate = 1.0        # #903: +1 only while conflict rounds per merged core PR (24 h) are at or below this; above it -1
+canary_slot = 1                 # #910: lanes reserved for the canary, outside express and outside the governor count; the canary never waits behind express (0 = off)
 model_start_limit = 10          # #1259: model starts per issue (all restart paths, kept on disk); at the limit: parked (blocked + manual) + one alarm; 0 = off
 merge_ok_hold = true            # #1259: a PR waiting for the owner's merge-OK is held for its head (no retry loop); false = the old retry next pass
 worktree_prefix = "C:/work/Oren_study/wt-"
@@ -47,6 +52,8 @@ stuck_hours = 2
 pass_lock_max_min = 10          # #1067: the watchdog ends a runner pass that holds pass.lock longer than this
 usage_idle_min = 20             # #1067: IDLE alarm (live ready issues + busy lanes) after this long
 dead_minutes = 20               # #841: a cloud session with no sign of life (comment, commit, branch, status change) this long goes back to the queue
+stuck_run_minutes = 60            # #1756: a cloud FIX / RESOLVE session with no sign of life this long is stopped (RESULT: STUCK, the normal retry/escalation follows; 0 = off). Was: up to 3 h
+long_run_warn_min = 45            # #1339: a cloud review / resolve run older than this gets ONE warning in the runner log (warn only, nothing stopped; 0 = off)
 nudge_minutes = 30              # #1057: a cloud worker silent this long gets ONE nudge; dead after nudge + nudge_grace_minutes (restart once, then an owner push)
 nudge_grace_minutes = 15
 park_minutes = 30               # a worker/reviewer waiting for the owner this long: issue parked (blocked + ready-for-human), lane freed, windows stay open
@@ -60,7 +67,7 @@ control_space = "sw-factory"           # #140/#25: the ONE main space: tabs orch
 herdr_space_old = ["oren-workers", "Oren workers"]   # #1211: names tried when the space above is not found (renamed spaces)
 control_space_old = ["oren", "Oren control"]
 recover_issue = 138              # #140: recover reports what it did in one comment on this issue (freeze/recover epic)
-cloud_watch = false             # #860: the GitHub-only checks (conflict list, stuck, parked actions, Due reminders) also run in GitHub Actions every 10 min (cloudwatch.py); the PC skips what ran in the last 15 min. Off until the owner OKs the Actions minutes (money, KEEP); on = this true AND the repo variable CLOUD_WATCH = true (the job runs only then)
+cloud_watch = true              # #860: the GitHub-only checks (conflict list, stuck, parked actions, Due reminders) also run in GitHub Actions every 10 min (cloudwatch.py); the PC skips what ran in the last 15 min. On since the owner chose option 1 on 2 Dec (#1741); cloudwatch.py does nothing and alarms when the repo is private; on = this true AND the repo variable CLOUD_WATCH = true (the job runs only then)
 
 # acting observer (observer.py, rules only), run by the watchdog every N minutes
 observer_minutes = 10   # 0 = off
@@ -68,9 +75,11 @@ ai_observer_minutes = 60   # #203: AI observer (ai_observer.py, headless Sonnet,
 ai_observer_period_h = 3   # #1265: the cloud observer task runs every N hours; silence note, owner item and PC fallback fire only after 1.5 x N h
 ai_observer_where = "cloud"     # #289: "cloud" = an hourly cloud scheduled task posts on the ai-observer issue, the watchdog relays it (no claude on the PC); "local" = headless run here
 progress_alarm_min = 60          # #891: ready work + no merge/PR/commit/close/RESULT this many minutes -> an owner push (owner_push.py, #896) (progress_alarm.py)
+main_red_min = 30                # #1177: main red this many minutes -> ONE P0 issue (main_red.py, watchdog main_red_tick); green again -> closed
 cloud_idle_min = 30               # #866: cloud idle alarm (cloud_idle.py, workflow every 15 min): ready work + no progress this many minutes -> ONE console push
 cloud_idle_again_h = 3           # #866: reminder at most this often while it lasts
 cloud_idle_beat_fresh_s = 600    # #866: PC watchdog beat (repo variable PC_BEAT_TS) younger than this, or never published = this job stays silent (#891 speaks)
+pc_beat_project = "infra"        # #1701: the PC watchdog writes repo variable PC_BEAT_TS (pc_beat.py) every 5 min to the repo of this project (projects.toml); name: pc_beat_var
 # progress_quiet_hours = "23-7"   # #891: local hours with no no-progress alarm (default: none)
 canary_minutes = 360             # #538: at most one canary run (canary.py) per this many minutes (#1218: 60 -> 360)
 usage_cuts_3 = true             # #1218 break-glass: false = the old canary 60 min, desk ping 12 h and governor steps on any trigger
@@ -87,6 +96,7 @@ handoff_alarm_min = 30             # #1213: over the limit or unreadable this lo
 handoff_busy_patterns = ["running in the background", "\\d+ (background )?(tasks?|agents?) running"]   # #923: screen text = a background task or agent is still running
 handoff_auto = true             # #924: the watchdog refreshes a control session by itself when its context is long (false = off)
 handoff_context_tokens = 150000 # #924, #1213 (was 300000): refresh at this many tokens in context (newest assistant line of the transcript)
+handoff_context_tokens_role = { orchestrator = 100000, inspector = 100000, executor = 100000 }   # #1758: soft refresh at ~100k for the long-lived control roles (was 150k); inbox keeps the common limit. Same quiet-moment rules, never mid-merge
 handoff_idle_s = 180            # #924: hc status done/idle and the screen unchanged this long
 handoff_overdue_idle_s = 20     # #1213: over the limit 30+ min (handoff_alarm_min): status done/idle this long is enough (screen redraws and owner chat <2 min ago aside); never mid-turn
 handoff_owner_facing = ["inspector", "inbox"]   # #1213: the owner gets ONE owner push line before one of these restarts fresh (over the limit 30+ min)
@@ -168,8 +178,8 @@ usage_attribution = true
 # empty = the numbers in health.py (taken from the 26-28 Nov record).
 health_site_url = "https://oren-game.pages.dev/"
 health_control_roles = 4
-# #1223 (H8): push the health card (health_act.py) to the console state push (#888 part A). Off until that Worker endpoint exists; card.json and the daily line work without it.
-health_card_push = false
+# #1223 (H8): push the health card (health_act.py) to the console state push (#888 part A); the Worker takes project `health` since #1726. card.json and the daily line work without it.
+health_card_push = true
 
 [credit_review]
 enabled = false                    # owner switch; stays false until the owner has switched auto-reload off in the Anthropic console
@@ -178,6 +188,14 @@ max_budget_usd = 3.0               # per review run (the SDK stops the run at th
 max_turns = 60
 retry_minutes = 60                 # after "credit used up" one new try per this many minutes (a later grant starts the lane again)
 timeout_s = 3600
+# #1868 credit pace (credit_pace.py): the governor raises parallel credit reviews while spend is behind what is needed to use the credit before it is replaced.
+# The credit renews every month: it ends on credit_day, the next cycle starts the day after with credit_monthly_usd. No date or amount to edit each month.
+credit_day = 29
+credit_monthly_usd = 200           # the full monthly credit (the owner, 3 Dec)
+credit_grant_usd = 129.22          # FIRST cycle only (owner's console, 3 Dec): the real grant, counted from credit_grant_date; ignored once that cycle is over
+credit_grant_date = "2026-12-03"
+credit_lanes_max = 3               # cap of parallel credit reviews
+console_balance_usd = 0            # optional: the owner's console value (one-line note); the alert says if ours differs by more than 5 USD
 
 # #1128 model + effort of each control session. EVERY restart path reads this when it starts one (recover.start_control: watchdog refresh,
 # closed or finished tab, recover.cmd, orchestrator.cmd). effort "" = no --effort flag (the session default). A change is logged in .runs/handoff.log.
@@ -214,3 +232,14 @@ owner_confirmed_no_autoreload = false   # the owner sets this true only after he
 cycle_day = 1            # day of the month the credit renews
 
 [health]
+# #1730: T3 = slope of the OPEN P0-P2 count over 7 daily points (same-day open+close never shows). The red was real: open P0-P2 rose from ~30-50 (26-28 Nov)
+# to ~120-130 (30 Nov - 1 Dec) after a burst of P0-P2 filings on 29-30 Nov, and is draining now (~80). Not a wrong threshold; tuned only moderately so
+# a short burst of factory filing is not red for a week, while a real stall still is: red at 15/d = about +105 open P0-P2 a week.
+# Re-fired 3 Dec at 15.24/d (0.24 over red) from the SAME burst: 7 daily points of open P0-P2 were 46,30,83,95,128,121,87,80, slope ~8/d now (yellow, falling).
+# No new tuning: red clears by itself when the burst leaves the 7-day window (~7 Dec). Do not raise red again for a drain; a steady rise > 15/d is a real stall.
+T3 = [5, 15]
+
+[game_health]
+# #1069 game health: one line per check overrides tools/game_health.py DEFAULTS, `ID = [yellow_at, red_at]` (N4 is [red_below, yellow_below, yellow_above, red_above] in percent).
+# Empty = the initial numbers of docs/design/1069-game-health.md. Tune after 14 days of history: `python3 tools/game_health.py --calibrate` prints each metric's p75/p95 (private output).
+# The orchestrator tunes inside the bounds (one PR); a check with too little data is grey, never red.

@@ -75,10 +75,18 @@ def _locked(runs, alive):
         except Exception: pass
     return out
 
-def _lanes(runs, now, alive=None):
+def _windowed(windows):
+    """#1802: issue numbers with a live run-<n> window (the launcher, or a cloud worker before it took its lock)."""
+    out = set()
+    for w in windows or []:
+        m = re.fullmatch(r"run-(\d+)", str(w.get("name", ""))) if isinstance(w, dict) else None
+        if m and w.get("state") == "live": out.add(int(m[1]))
+    return out
+
+def _lanes(runs, now, alive=None, windows=None):
     """#1233: the running issues = lanes.json plus the held issue locks, each once, sorted. lanes.json stale or unreadable: the held locks alone
     when there are any (a live lock is real evidence), else None (unknown). Nothing running = a real {"issues": []}."""
-    f, locks = _lanes_file(runs, now), _locked(runs, alive)
+    f, locks = _lanes_file(runs, now), _locked(runs, alive) | _windowed(windows)
     if f is None and not locks: return None
     return {"issues": sorted(set((f or {}).get("issues") or []) | locks)}
 
@@ -201,7 +209,7 @@ def _issue_of(p):
 GAME_LABELS = {"core", "game"}         # #1228 split / repos.route: an item is game work only with one of these; everything else is infra (the default project)
 SIDE_LABELS = GAME_LABELS | {"infra"}   # a PR's own label that names a side decides; without one its issue's labels decide
 
-def _projects(gh, r=None):
+def _projects(gh, r=None, running=None):
     """#1233: rows: the registry's default project, then its kind='game' project. Game and infra share ONE repo today, so an item is the game
     project's only with the label `core` or `game` (the #1228 split, repos.route), else the default's. The registry's `labels` (`pack`) are a lane
     label on nearly every issue, tools-only ones too, so they never pick a project. A PR goes by its own side label (core / game / infra), else by
@@ -216,6 +224,8 @@ def _projects(gh, r=None):
     rows = [{"name": d, "kind": allp[d].get("kind", ""), "issues": None, "prs": None}]
     if game: rows.append({"name": game, "kind": "game", "issues": None, "prs": None})
     if gh is None: return rows
+    # #1777: a PR shown under Running now counts in the card of its row's project (one source for the list and the card)
+    pin = {x["pr"]["n"]: x["project"] for x in running or [] if x.get("pr") and x.get("project") in {y["name"] for y in rows}}
     by, cnt = _by_number(gh), {x["name"]: x for x in rows}
     side = lambda names: game if game and names & GAME_LABELS else d
     for x in rows:
@@ -226,6 +236,7 @@ def _projects(gh, r=None):
     for p in gh.get("prs") or []:
         if str(p.get("state", "")).upper() != "OPEN": continue
         own, n = _names(p), _issue_of(p)
+        if p.get("number") in pin: cnt[pin[p["number"]]]["prs"] += 1; continue
         cnt[side(own if own & SIDE_LABELS or n not in by else _names(by[n]))]["prs"] += 1
     if game and isinstance(gh.get("game"), dict) and isinstance(gh["game"].get("open_prs"), int): cnt[game]["prs"] += gh["game"]["open_prs"]
     return rows
@@ -291,6 +302,30 @@ def _credit_path():
     p = os.environ.get(CREDIT_FILE_ENV)
     return Path(p) if p else _home() / "api_credit.json"
 
+def _budget_path():
+    p = os.environ.get("OREN_CREDIT_BUDGET_FILE")
+    return Path(p) if p else _home() / "credit_budget.json"
+
+def _balance(pts, now):
+    """#1777: balance left = the snapshot minus the ledger spend since snapshot_time; on or after next_refill it is monthly_credit_usd minus the spend
+    since that refill, and next_refill moves one month on. Local file ~/.oren/credit_budget.json only (never in the repo). -> (usd or None, next refill epoch or None)."""
+    try: f = json.loads(_budget_path().read_text(encoding="utf-8"))
+    except Exception: return None, None
+    def num(k):   # #1801: a number, or a numeric string ("30.5"); anything else is unknown
+        v = f.get(k) if isinstance(f, dict) else None
+        if isinstance(v, str):
+            try: v = float(v)
+            except ValueError: return None
+        return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    monthly, snap, st, nx = num("monthly_credit_usd"), num("balance_snapshot_usd"), _day_epoch((f or {}).get("snapshot_time")) if isinstance(f, dict) else None, _day_epoch((f or {}).get("next_refill")) if isinstance(f, dict) else None
+    start, base, n = st, snap, 0
+    if nx is not None and monthly is not None:
+        while nx <= now and n < 24:
+            if st is None or nx > st: start, base = nx, float(monthly)   # #1801: a snapshot taken after the refill already holds it: no reset
+            nx = _add_month(nx); n += 1
+    if start is None or base is None: return None, nx
+    return round(max(0.0, base - sum(u for t, u in pts if t >= start)), 2), nx
+
 def _key_path():
     p = os.environ.get("OREN_API_KEY_FILE")
     return Path(p) if p else _home() / "anthropic_key"
@@ -302,8 +337,9 @@ def _day_epoch(v, end_of_day=False):
         if len(s) == 10:
             u = calendar.timegm(datetime.fromisoformat(s).timetuple()) + (86400 - 60 if end_of_day else 0)
             return u - _il().offset_hours(u) * 3600
-        t = datetime.fromisoformat(s.replace("Z", "+00:00"))
-        return t.timestamp() if t.tzinfo else None
+        t = datetime.fromisoformat(s.replace("Z", "+00:00").replace(" ", "T", 1) if "T" not in s else s.replace("Z", "+00:00"))
+        if t.tzinfo: return t.timestamp()
+        u = calendar.timegm(t.timetuple()); return u - _il().offset_hours(u) * 3600   # #1801: no offset = Israel local time
     except Exception: return None
 
 def _add_month(t):
@@ -367,7 +403,17 @@ def _credit(runs, now, cfg=None):
     """#1464: the API credit block of board.json. grants None = no readable local file (unknown, said in words)."""
     cfg = _config_table() if cfg is None else cfg
     reviews, pts = _credit_spend(runs)
-    out = {"lane": "", "why": "", "reviews": reviews, "spent": round(sum(u for _, u in pts), 2), "grants": None, "next_grant": None, "next_in_days": None, "warn": None}
+    out = {"lane": "", "why": "", "reviews": reviews, "spent": round(sum(u for _, u in pts), 2), "grants": None, "next_grant": None, "next_in_days": None, "warn": None,
+           "cap": None, "spent_of_cap": None, "balance": None}
+    # #1772: today's spend and reviews (ok / unread), the last review; no grant file = cap and balance stay None (unknown, said in words)
+    t0 = _midnight(now)
+    out["today_usd"] = round(sum(u for t, u in pts if t0 <= t <= now), 2)
+    led = [e for e in _jsonl(Path(runs) / "credit_review_ledger.jsonl") if isinstance(e.get("ts"), (int, float)) and not e.get("compare")]
+    today = [e for e in led if t0 <= e["ts"] <= now]
+    out["today_ok"] = sum(1 for e in today if e.get("status") == "ok")
+    out["today_unread"] = sum(1 for e in today if e.get("status") != "ok")
+    last = max(led, key=lambda e: e["ts"], default=None)
+    out["last"] = None if last is None else {"status": str(last.get("status") or ""), "at_local": _hhmm(last["ts"]), "today": last["ts"] >= t0}
     try: f = json.loads(_credit_path().read_text(encoding="utf-8")); f = f if isinstance(f, dict) else None
     except Exception: f = None
     if f is not None:
@@ -392,11 +438,15 @@ def _credit(runs, now, cfg=None):
             else: left = g["usd"] - own[id(g)]
             grants.append({"usd": round(g["usd"], 2), "left": round(max(0.0, left), 2), "expires": il.fmt(g["exp"]), "days_left": max(0, int((g["exp"] - now + 86399) // 86400))})
         out["grants"] = grants
+        out["cap"] = round(sum(g["usd"] for g in grants), 2)
+        out["spent_of_cap"] = round(out["cap"] - sum(g["left"] for g in grants), 2)
         if nx is not None: out["next_grant"] = il.fmt(nx)[:10]; out["next_in_days"] = max(0, int((nx - now + 86399) // 86400))
         cur = next((g for g in grants if g["left"] > 0), None)
         rate = sum(u for t, u in pts if now - 7 * 86400 <= t <= now) / 7.0
         if cur and cur["days_left"] <= UNUSED_DAYS and cur["left"] > rate * cur["days_left"]:
             out["warn"] = f"About {cur['left']:.0f} USD (estimate) of the grant that ends {cur['expires'][:10]} will likely expire unused at the recent pace"
+    out["balance"], nxr = _balance(pts, now)   # #1777
+    out["next_refill_days"] = None if nxr is None else max(0, int((nxr - now + 86399) // 86400))
     out["lane"], out["why"] = _lane_state(runs, cfg, out["grants"], now)
     return out
 
@@ -423,7 +473,7 @@ def _topics(runs, now, projects, moving, base):
         return BT.build(runs, now, BT.load_config(), projects, moving, base)
     except Exception: return None
 
-def build(runs, now=None, alive=None):
+def build(runs, now=None, alive=None, windows=None):
     now = time.time() if now is None else now
     gh = _src(runs, "gh_cache.json", now)
     reg = _registry(); base = _base_url(reg)
@@ -455,10 +505,11 @@ def build(runs, now=None, alive=None):
         u["read_at_local"] = _hhmm(ra) if ra is not None else None
         u["read_age_min"] = max(0, round((now - ra) / 60)) if ra is not None else None
     oq = (insp.get("data") or insp).get("owner_q") if insp is not None else None
-    lanes = _lanes(runs, now, alive)
-    proj_rows = _projects(gh, reg)
+    lanes = _lanes(runs, now, alive, windows)
+    running = _running(lanes, gh, base, (gh or {}).get("prs"), reg)
+    proj_rows = _projects(gh, reg, running)
     return {"at": int(now), "at_local": _hhmm(now), "repo_url": base,
-            "lanes": lanes, "running": _running(lanes, gh, base, (gh or {}).get("prs"), reg), "plan": _plan(runs, now, lanes),
+            "lanes": lanes, "running": running, "plan": _plan(runs, now, lanes),
             "prs": prs, "merged": merged, "moving": moving,
             "queue": _queue(runs, gh, now, base),
             "owner_q": oq if isinstance(oq, int) else None,
@@ -470,6 +521,7 @@ def build(runs, now=None, alive=None):
             "projects": proj_rows,
             "today": _today(runs, merged_ts, now),
             "credit": _credit(runs, now),
+            "frozen": (Path(runs) / "frozen").exists(),   # #1772: freeze flag (freeze.py)
             "topics": _topics(runs, now, proj_rows, moving, base)}
 
 def _history(out, b):
@@ -485,14 +537,14 @@ def _history(out, b):
     b["history"] = h[-HIST_MAX:]
     return b
 
-def write(runs, out, now=None, alive=None, notify=None):
+def write(runs, out, now=None, alive=None, notify=None, windows=None):
     """notify(text) -> truthy: the owner push (#1362); a topic that needs him is told once per change. None = the one-off CLI tells nobody."""
     out = Path(out); tmp = out.with_suffix(".tmp")
     try:   # #1362: the watcher step: folder topics are read (read only) and pushed as feeds before the board is built
         import board_topics as BT
         BT.watch(runs, BT.load_config(), now, min_age_s=BT.WATCH_EVERY_S)
     except Exception: pass
-    b = build(runs, now, alive)
+    b = build(runs, now, alive, windows)
     tmp.write_text(json.dumps(_history(out, b), ensure_ascii=False), encoding="utf-8"); os.replace(tmp, out)
     if notify is not None and b.get("topics"):
         try:

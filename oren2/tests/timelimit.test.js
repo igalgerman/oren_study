@@ -51,6 +51,7 @@ const srv = http.createServer((q, r) => { const m = /^\/api\/save\/([a-f0-9]{32}
   // finish what you started
   await sleep(150); await used(31); await lim({}); await sleep(100);
   ok('time is up mid-activity: no lock, a gentle banner', !(await locked()) && await p.evaluate(() => { const g = document.querySelector('.tgrace'); return !!g && g.textContent.includes('זֶה הַתַּרְגִּיל הָאַחֲרוֹן, אַחֲרָיו נִפָּרֵד'); }));
+  ok('#1542 time is up mid-activity: the pill says 0 at once, not the old minutes', await p.evaluate(() => { const e = document.querySelector('#hud .tpill'); return !!e && !e.hidden && e.textContent === '⏱️ 0'; }));
   if (process.env.HSHOTS) await p.screenshot({ path: path.join(process.env.HSHOTS, 'grace-' + L.variant + '.png') });
   await endAct(); await p.evaluate(() => window.TAL.limCheck()); ok('not over the result window', !(await locked()));
   await cont(); ok('when the activity ends: the lock', (await locked()) === 'הַזְּמַן שֶׁל הַיּוֹם הִסְתַּיֵּם, עָשִׂיתָ הַרְבֵּה!' && !(await p.locator('.tgrace').count()));
@@ -72,7 +73,12 @@ const srv = http.createServer((q, r) => { const m = /^\/api\/save\/([a-f0-9]{32}
   ok('tasks done, setting OFF: no lock (free time)', !(await locked()));
   await plan(); await lim({ today: null, stopDone: 1 }); await startAct(); await sleep(100); await endAct(); await p.evaluate(() => window.TAL.limCheck());
   ok('setting ON: no lock over the last result', !(await locked()));
-  await cont(); ok('setting ON: the lock right after the last task', (await locked()) === 'סִיַּמְתָּ אֶת הַמְּשִׂימוֹת שֶׁל הַיּוֹם!', await locked());
+  // #1727 the game never locks by itself: it asks the parent; only the answer "לנעול" gives the (positive) stop screen
+  await p.evaluate(() => { window.__health = true; window.HEALTH.day().sug = {}; window.OREN.today(); window.TAL.S().set.lq = { q: [] }; });
+  await cont(); await p.evaluate(() => window.TAL.limCheck()); await sleep(150);
+  ok('#1727 setting ON: no lock after the last task, one request asks the parent', !(await locked()) && await p.evaluate(() => window.HEALTH.lq().length === 1 && /סיים/.test(window.HEALTH.lq()[0].x)), JSON.stringify(await p.evaluate(() => window.HEALTH.lq())));
+  await p.evaluate(() => window.HEALTH.lqAnswer(window.HEALTH.lq()[0].i, 'lock')); await p.evaluate(() => { window.OREN.showMap(); }); await sleep(200); await p.evaluate(() => window.HEALTH.check()); await sleep(200);
+  ok('#1727 answer "לנעול": the gentle stop screen at the next safe point', (await locked()) === 'עָשִׂיתָ הַרְבֵּה הַיּוֹם!', await locked());
   // the parent dialog on the lock: "tasks done" = one continue button; time lock keeps its minute buttons
   const dlgBtns = async () => { await p.locator('.tlock .bigbtn').click(); await sleep(150); await p.locator('#pw1').click(); await p.keyboard.type('abcd'); if (await p.locator('#pw2').count()) { await p.locator('#pw2').click(); await p.keyboard.type('abcd'); } await p.keyboard.press('Enter'); await sleep(250); return p.evaluate(() => [...document.querySelectorAll('#ov .bigbtn')].map(x => x.textContent)); };
   const dd = await dlgBtns(); ok('done-lock parent dialog: one continue button, no +minutes', dd.length === 2 && dd[0] === 'להמשיך לשחק היום' && !dd.some(x => /דק׳/.test(x)), JSON.stringify(dd));
@@ -92,6 +98,8 @@ const srv = http.createServer((q, r) => { const m = /^\/api\/save\/([a-f0-9]{32}
   await sleep(200); ok('parent: and OFF again', (await tog()) === true && await p.evaluate(() => !window.TAL.S().set.lim.stopDone));
   // #658: "he has N minutes" with any N: big − / +, default 5, remembered; fake clock = the played seconds
   await lim({ daily: 0, today: null }); await used(10);
+  await p.evaluate(() => window.TAL.parentPanel('time')); await sleep(250);
+  ok('#1542 stepper: "+" comes first in the DOM (on the right in RTL), "−" last', await p.evaluate(() => { const c = [...document.querySelectorAll('#sPar .pstep > *')].map(x => x.textContent); return c[0] === '+' && c[2] === '−'; }));
   const stp = async n => { await p.evaluate(() => window.TAL.parentPanel('time')); await sleep(250); return p.evaluate(n => { const q = t => [...document.querySelectorAll('#sPar .pstep .pchip')].find(x => x.textContent === t), nv = () => parseInt(document.querySelector('#sPar .pstep .pnum').textContent, 10); const d = nv(); let k = 0; while (nv() < n && k++ < 70) q('+').click(); k = 0; while (nv() > n && k++ < 70) q('−').click(); const bt = document.querySelector('#sPar .pbig .bigbtn'); const r = { d, lab: bt.textContent }; bt.click(); return r; }, n); };
   await p.evaluate(() => localStorage.removeItem('oren4-gmin')); const r5 = await stp(5); ok('default is 5 minutes', r5.d === 5 && /5 דק׳/.test(r5.lab), JSON.stringify(r5));
   for (const n of [1, 2, 7]) {

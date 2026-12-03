@@ -97,6 +97,33 @@ def save(role, d, piped=""):
     _log(runs, f"save {role}: {msg}")
     return (0 if ok else 1), f"handoff save {role}: {msg}" + ("" if ok else " (live file kept, the next save retries)")
 
+ADDR_ENV = ("HERDR_TERMINAL_ID", "HERDR_TERMINAL", "HERDR_PANE_ID", "HERDR_PANE")
+
+def _term_pid(t):
+    fg = t.get("foreground") if isinstance(t.get("foreground"), dict) else {}
+    return fg.get("pid") or t.get("foreground_pid") or t.get("pid")
+
+def own_address(env, ts, chain=()):
+    """#1208: the herdr address of the terminal this session runs in. First the way qwin.is_inspector finds it: the ONE live terminal
+    whose foreground pid is in our own parent-process chain (`chain`, qwin.chain_pids()); then a herdr env variable; then the one row
+    `hc ls` marks as self/current. '' = unknown."""
+    chain = set(chain or ())
+    if chain:
+        mine = [t.get("address") for t in ts or [] if t.get("state", "live") == "live" and _term_pid(t) in chain and t.get("address")]
+        if len(mine) == 1: return str(mine[0])
+    for k in ADDR_ENV:
+        if env.get(k): return str(env[k])
+    mine = [t.get("address") for t in ts or [] if t.get("self") or t.get("current")]
+    return str(mine[0]) if len(mine) == 1 and mine[0] else ""
+
+def tab_check(role, ts, addr):
+    """#1208, pure: ONE line `MISMATCH: ...` when the tab this session runs in is named for another control role than `role`; '' when it matches or cannot be told."""
+    import recover
+    t = next((x for x in ts or [] if addr and x.get("address") == addr), None)
+    tr = recover.tab_role(t) if t else None
+    if not tr or tr == role: return ""
+    return f"MISMATCH: this session is the {role} but runs in the tab named {tr} ({addr}); tell the orchestrator, do not work as the {role} here."
+
 def show(role, d):
     """live file, else the branch copy, else the template; then the private notes when present."""
     parts = []
@@ -298,6 +325,12 @@ def tick(d):
     except Exception as e: d["log"](f"handoff: watch failed ({e!r})")
     return msg
 
+def role_limit(cfg, role):
+    """#1758: the context limit of one role: handoff_context_tokens_role[role] (orchestrator, inspector, executor ~100k) or the common handoff_context_tokens."""
+    base = int(cfg.get("handoff_context_tokens", 150000))
+    try: return int((cfg.get("handoff_context_tokens_role") or {}).get(role, base))
+    except (TypeError, ValueError): return base
+
 def _watch(d, ctx):
     now, thr = d["now"], int(d["cfg"].get("handoff_context_tokens", 150000))
     after = float(d["cfg"].get("handoff_alarm_min", ALARM_AFTER_MIN)) * 60
@@ -311,7 +344,8 @@ def _watch(d, ctx):
         if not d["live"].get(role): w.pop(role, None); continue
         tokens = ctx.get(role)
         if isinstance(tokens, int): out[role] = tokens
-        bad = "unreadable" if not isinstance(tokens, int) else ("over" if tokens >= thr else "")
+        rthr = role_limit(d["cfg"], role)
+        bad = "unreadable" if not isinstance(tokens, int) else ("over" if tokens >= rthr else "")
         e = w.get(role) or {}
         if not bad or e.get("kind") != bad:
             w.pop(role, None); e = {}
@@ -320,7 +354,7 @@ def _watch(d, ctx):
             hard = bad == "over" and 0 < hard_thr <= tokens      # #1383: over the hard size _tick raises its own single alarm (with the reason); no second, hourly one here
             if now - e["since"] >= after and now - e.get("alarm_at", 0) >= ALARM_EVERY_H * 3600 and d.get("alarm") and not hard:
                 mins = int((now - e["since"]) / 60)
-                d["alarm"](role, f"{role} context {'over ' + str(thr // 1000) + 'k' if bad == 'over' else 'cannot be read'} for {mins} min, not refreshed")
+                d["alarm"](role, f"{role} context {'over ' + str(rthr // 1000) + 'k' if bad == 'over' else 'cannot be read'} for {mins} min, not refreshed")
                 e["alarm_at"] = now
     st["_ctx"], st["_ctx_limit"] = out, thr
     try:
@@ -374,7 +408,8 @@ def _tick(d):
         pending = (st.get("_req") or {}).get(role, 0) > (lastr or 0)      # #1087: usage alarm asked for it (older than the last refresh = stale)
         if pending and not (tokens is not None and tokens >= req_min): pending = False      # #1482: a usage alarm never refreshes a session smaller than this (a fresh session costs more than it saves); the request stays and counts once the context has grown
         if role in hard_st and not (bool(tokens) and tokens >= hard_thr > 0): hard_st.pop(role); hard_dirty = True      # #1383: back under the hard size: the episode is over
-        if not pending and (tokens is None or tokens < thr):
+        rthr = role_limit(cfg, role)      # #1758
+        if not pending and (tokens is None or tokens < rthr):
             mem.pop(role, None)
             if nev_st.pop(role, None) is not None: hard_dirty = True
             continue
@@ -408,7 +443,7 @@ def _tick(d):
                 except Exception as e: d["log"](f"handoff: HANDOFF NOW to {role} failed ({e!r})")
                 else: d["log"](f"handoff: {role} at {int((tokens or 0) / 1000)}k, over the limit and never idle: sent HANDOFF NOW once")
             elif nv: never_idle = now - nv.get("sent_at", now) >= never_wait
-        why = refresh_due(tokens if not pending else max(tokens or 0, thr), thr, stt.get("state") or "", stt.get("status_ms"), overdue_idle if overdue else idle_s, now - m["since"], None if oa is None else (now - oa) / 60, req_quiet if (pending or overdue) else quiet,
+        why = refresh_due(tokens if not pending else max(tokens or 0, rthr), rthr, stt.get("state") or "", stt.get("status_ms"), overdue_idle if overdue else idle_s, now - m["since"], None if oa is None else (now - oa) / 60, req_quiet if (pending or overdue) else quiet,
                           busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, float(every_by_role.get(role, every)), max(0, a.get("retry_at", 0) - now), disabled, overdue, force, hard, hard_gap_h, never_idle)
         told_now = False
         if overdue and role in tuple(cfg.get("handoff_owner_facing", OWNER_FACING)) and d.get("tg") and not w.get("told_at"):
@@ -482,7 +517,15 @@ def _deps():
 def main(argv):
     if len(argv) != 2 or argv[0] not in ("save", "show"): print("usage: handoff.py save|show <role>"); return 2
     d = _deps()
-    if argv[0] == "show": print(show(argv[1], d)); return 0
+    if argv[0] == "show":
+        try:
+            import runner as R
+            import qwin
+            rows = qwin.live_terminals() or []      # hc ls + hc get per terminal: the foreground pid is in the hc get part
+            line = tab_check(argv[1], rows, own_address(os.environ, rows, qwin.chain_pids()))
+        except Exception: line = ""      # the check never blocks the handoff text
+        if line: print(line)
+        print(show(argv[1], d)); return 0
     rc, line = save(argv[1], d, piped_text()); print(line); return rc
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

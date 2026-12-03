@@ -245,7 +245,9 @@ function sugSec(box,sec){const days=[...Array(7)].map((_,i)=>DL.rows(dayAt(i)));
     s.appendChild(r);});}
 /* #429 what he learned on day d: up to 3 lines from the goal table (goals.js, x.lg on his finished lines); none -> hidden */
 /* #1742 the chess course step he reached (one line; hidden until he played chess) */
-function chessSec(box,d,sec){const C=window.CHESS,s=C&&C.progress?C.progress():null;if(!s||!s.played)return;sec(box,'שחמט',`<div class="prow"><span class="pn">${s.finished?'סיים את הקורס':`שלב ${s.step} מתוך ${s.total}: ${plain(s.name)}`}</span></div>`);}
+/* #1750 + the level vs the friend, the games vs the friend that day, the chapters done */
+function chessSec(box,d,sec){if(d!==today())return;const C=window.CHESS,s=C&&C.progress?C.progress():null;if(!s||!s.played)return;const P=C.parentInfo?C.parentInfo(d):null;const row=t=>`<div class="prow"><span class="pn">${t}</span></div>`;
+  sec(box,'שחמט',row(s.finished?'סיים את הקורס':`שלב ${s.step} מתוך ${s.total}: ${plain(s.name)}`)+(P?row(`רמת המשחק מול החבר: ${P.lvl} מתוך ${P.max}`)+row(`משחקים מול החבר ביום הזה: ${P.games}${P.games?` (ניצחונות: ${P.wins})`:''}`)+row(`פרקים שהושלמו: ${P.chapters} מתוך ${P.total}`):''));}
 function learnSec(box,d,sec){const G=window.GOALS;const L=G&&G.learned?G.learned(d).slice(0,3):[];if(!L.length)return;
   const s=sec(box,'מה למד היום',`<ul>${L.map(x=>`<li>${x}</li>`).join('')}</ul>`);s.classList.add('pdlearn');}
 /* #431 the week up to day d: 7 bars of play minutes (oldest left, d right) + the shares of math / reading / English from the day log.
@@ -271,6 +273,6 @@ P.view=(box,opts)=>{const d=P.vd&&P.vd<=today()&&P.vd>=dayAt(13)?P.vd:today();P.
   nav.append(prev,h('b','pdday',dayName(d)),next);box.appendChild(nav);
   if(d===today()){const nb=h('div','pnow');box.appendChild(nb);opts.nowTop&&opts.nowTop(nb);}
   const sec0=((T.S().time||{})[d]|0);box.appendChild(h('div','pdtot',`⏱️ ${d===today()?'היום':'ביום הזה'}: <b>${Math.floor(sec0/60)} דק׳</b> משחק`));
-  learnSec(box,d,sec);chessSec(box,d,sec);didSec(box,d,sec);typSec(box,d,sec);if(d===today()){planSec(box,sec);sugSec(box,sec);}strongSec(box,d,sec);weekSec(box,d,sec);askSec(box,d);};
+  learnSec(box,d,sec);chessSec(box,d,sec);didSec(box,d,sec);typSec(box,d,sec);if(d===today()){planSec(box,sec);sugSec(box,sec);}strongSec(box,d,sec);weekSec(box,d,sec);window.HEALTH&&window.HEALTH.lqView&&window.HEALTH.lqView(box,d,sec,P.refresh);askSec(box,d);};
 P.refresh=()=>{if(last&&last.box.isConnected)P.view(last.box,last.opts);};
 })();

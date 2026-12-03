@@ -12,9 +12,13 @@ assert A.needs_owner(F("tools/runner/watchdog.py", "tools/runner/test_watchdog.p
 # the approval rules themselves: always the owner (merge guard, approver, merge-OK, owner questions, Tier R list in runner.py, the rule files,
 # the trust config that decides whose answer records count)
 for p in ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/owner_q.py", "tools/runner/qwin.py",
-          "tools/runner/runner.py", "tools/runner/trust.py", "CLAUDE.md", "FLOW.md", "tools/runner/test_approver.py",
+          "tools/runner/runner.py", "tools/runner/trust.py", "CLAUDE.md", "tools/runner/test_approver.py",
           "tools/runner/config.toml", "tools/split/game_runner_config.toml", "tools/test_no_gh_bypass.py"):
     assert "approval rules" in A.needs_owner(F("tools/runner/watchdog.py", p)), p
+# #1753: FLOW.md alone is no longer owner-only; CLAUDE.md and .claude/hooks/ still are
+assert A.needs_owner(F("FLOW.md")) == ""
+assert A.needs_owner(F("FLOW.md", "tools/runner/watchdog.py")) == ""
+assert "approval rules" in A.needs_owner(F("FLOW.md", "CLAUDE.md")) and "approval rules" in A.needs_owner(F("FLOW.md", ".claude/hooks/x.py"))
 # secrets / money / privacy (incl. the privacy scrub and the play-data guard) / deletes / unknown -> owner
 for p in ("tools/kid_name_secret.py", "tools/runner/api_credit.py", "tools/playlog.py", "tools/runner/scrub.py", "tools/runner/test_scrub.py",
           "tools/test_no_playdata_to_github.py"):
@@ -44,6 +48,17 @@ assert A.needs_owner(F(wf), patches={wf: "+      - run: echo hi"}) == ""
 for bad in ("+        env: ${{ secrets.X }}", "+permissions: write-all", "+      - run: gh pr merge 1", "-  pull_request_target:"):
     assert "workflow" in A.needs_owner(F(wf), patches={wf: bad}), bad
 assert "workflow" in A.needs_owner(F(wf)) and "workflow" in A.needs_owner(F(wf), patches={wf: ""})
+# #1722: read-only permissions, bare "merge", a known or removed secret do not need the owner; write permissions, a NEW secret, gh pr merge, pull_request_target, GITHUB_TOKEN do
+for ok in ("+permissions:\n+  contents: read", "+permissions: {}", "+permissions:\n+  actions: read", "+      - run: echo merge the results",
+           "+  merge_group:", "-        env: ${{ secrets.X }}", " e: ${{ secrets.X }}\n+        env: ${{ secrets.X }}"):
+    assert A.needs_owner(F(wf), patches={wf: ok}) == "", ok
+for bad in ("+permissions:\n+  contents: write", "+permissions:\n+  pull-requests: write", "+permissions: write-all", "+permissions: contents: write",
+            " e: ${{ secrets.X }}\n+        env: ${{ secrets.Y }}", "+  run: gh pr merge 2", "+  pull_request_target:", "+  t: ${{ github.token }} GITHUB_TOKEN",
+            "+permissions:\n+  contents: read\n+  id-token: write", "+  automerge: 1",
+            "+  run: gh api -X PUT repos/$R/pulls/$N/merge", " e: ${{ secrets.X }}\n+  run: gh api -X PUT repos/$R/pulls/$N/merge -H ${{ secrets.X }}",
+            "+  run: git merge lane/x && git push origin main", "-permissions:\n-  contents: read", "-  contents: read", "+  t: ${{ github.token }}",
+            "+  run: gh api -X PUT repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/merge"):
+    assert "workflow" in A.needs_owner(F(wf), patches={wf: bad}), bad
 # the approval: from the runner's own approver run (its one-time code), bound to the exact head; any new commit voids it
 ap = lambda pr, h, v="APPROVE", k=K, **kw: {"body": f"זה מתקן משהו קטן.\nאין שינוי במשחק.\napprover PR #{pr} head {h} {v} {k}", "author": {"login": "x"}, **kw}
 assert A.approval_state(7, H1, [ap(7, H1)], K) == "approved"

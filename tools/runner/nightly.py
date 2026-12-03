@@ -389,7 +389,59 @@ def voice_line(get=None):
         return ("Voice recordings: " + v["text"]) if v and "made" in v["text"] else ""
     except Exception: return ""
 
-def night_report_if_due(tell, log, hour=None, now=None, data=parked_data):
+# ---------- #849: game vs system share of the merged PRs ----------
+GAME_ALARM_PCT = 50
+
+def is_game_pr(files, in_game_repo=False):
+    """#849: a PR is game when it changes a file in the game tree except the test budget file and docs (docs/ dirs, *.md);
+    a PR in the GAME repo (after the split, #792) is game whatever it touches."""
+    if in_game_repo: return True
+    for f in files or []:
+        f = f.replace("\\", "/")
+        if not f.startswith("oren2/") or f == "oren2/tests/budget.txt": continue   # game-tree-ok: path prefixes of PR files, no read
+        if f.endswith(".md") or "/docs/" in f: continue
+        return True
+    return False
+
+def game_share(prs, now):
+    """prs: [{ts (merged, epoch), files [path], game_repo bool}] -> (game24, total24, game7, total7)."""
+    def part(h):
+        win = [p for p in prs if now - h * 3600 < p["ts"] <= now]
+        return sum(is_game_pr(p.get("files"), p.get("game_repo")) for p in win), len(win)
+    (g1, t1), (g7, t7) = part(24), part(24 * 7)
+    return g1, t1, g7, t7
+
+def game_line(prs, now):
+    """#849: `GAME: x of y merged PRs in 24 h were game (z%) · 7d: w%`; ALARM when z < 50%. No merged PR in 24 h: no percentage, no alarm."""
+    g1, t1, g7, t7 = game_share(prs, now)
+    pct = lambda g, t: f"{round(100 * g / t)}%" if t else "-"
+    alarm = bool(t1) and 100 * g1 < GAME_ALARM_PCT * t1
+    return f"GAME: {g1} of {t1} merged PRs in 24 h were game ({pct(g1, t1)}) \u00b7 7d: {pct(g7, t7)}" + (" ALARM" if alarm else "")
+
+def merged_prs(now=None):
+    """Merged PRs of the last 7 days from every repo of the registry (GAME and INFRA, one query per distinct repo); None when GitHub is unreadable."""
+    import projects
+    now, out = now or time.time(), []
+    game, infra = projects.repo_for("game"), projects.repo_for("infra")
+    for repo in dict.fromkeys((infra, game)):
+        rc, txt = R.run(["gh", "pr", "list", "--repo", repo, "--state", "merged", "--limit", "300", "--json", "mergedAt,files"], timeout=120)
+        if rc: return None
+        try: rows = json.loads(txt or "[]")
+        except ValueError: return None
+        for r in rows:
+            try: ts = calendar.timegm(time.strptime(r["mergedAt"], "%Y-%m-%dT%H:%M:%SZ"))
+            except (KeyError, ValueError, TypeError): continue
+            out.append({"ts": ts, "files": [f.get("path", "") for f in r.get("files") or []], "game_repo": repo == game and game != infra})
+    return out
+
+def game_line_now(now=None, prs=merged_prs):
+    """-> the GAME line, or '' when GitHub is unreadable."""
+    try:
+        got = prs(now)
+        return "" if got is None else game_line(got, now or time.time())
+    except Exception: return ""
+
+def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=None):
     """#282, every watchdog tick: once a day at retro_hour (0 = off) tell the orchestrator every open issue that is not
     ready-for-agent with its reason (batch #N / later until X / waiting for owner question / ...); no reason = ALARM."""
     import parked
@@ -404,9 +456,19 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data):
     text = parked.night_report(*d, now) + "\n" + models_line_now(now) + "\n" + R.silence_line(now) + "\n" + alerts.night_line()      # #844: alarm count per rule
     vl = voice_line()
     if vl: text += "\n" + vl
+    gl = game_line_now(now) if prs is None else game_line_now(now, prs)
+    if gl:
+        text += "\n" + gl
+        if gl.endswith("ALARM") and st.get("game_alarm_day") != st["parked_day"]:      # #849: one owner message per day (the report itself is the tell to the orchestrator)
+            st["game_alarm_day"] = st["parked_day"]; save_state(st)
+            try: import owner_push; owner_push.send(gl + " (#849)", silent=True)
+            except Exception: pass
     try:
         import cutover_watch; text += "\n" + cutover_watch.night_line()      # #1380: the 24 hour watch after the cutover (#797)
     except Exception as e: text += f"\n24h watch: unavailable ({e!r})"
+    try:
+        import credit_pace; text += "\n" + credit_pace.night_line(R.CFG, R.RUNS, now)      # #1868: the credit pace line
+    except Exception as e: text += f"\nCredit pace: unavailable ({e!r})"
     try:
         import progress_alarm; k = progress_alarm.count(now=now)
         if k: text += f"\nNo-progress alarms in 24 h: {k} (#891)"

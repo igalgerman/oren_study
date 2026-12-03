@@ -120,7 +120,7 @@ ic = issues + [I(11, "OPEN", ["in-progress", "cloud", "P0"]), I(12, "OPEN", ["cl
 cl = [{"n": 11, "title": "t11", "state": "working", "line": "", "last": "2026-11-26T06:30:00Z", "stale": True, "pr": "", "session": "https://claude.ai/code/session_01A"},
       {"n": 12, "title": "t12", "state": "done", "line": "RESULT: DONE", "last": "2026-11-26T07:50:00Z", "stale": False, "pr": "https://github.com/x/y/pull/201", "session": ""}]
 m3 = D.model(ic, prs, ev, now, "", cl)
-assert m3["lanes"] == f"local 1/{D.R.CFG.get('local_lanes', 3)} · cloud 1/{D.R.CFG.get('remote_lanes', 0)}", m3["lanes"]   # #263: done #12 not a lane
+assert m3["lanes"] == f"local 1/{D.R.CFG.get('local_lanes', 3)} · cloud 1/{D.R.CFG.get('remote_lanes', 0)}" + (f" · canary slot 0/{D.R.CANARY_SLOT} free" if D.R.CANARY_SLOT else ""), m3["lanes"]   # #263: done #12 not a lane; #910: the canary slot is shown
 assert [r["n"] for r in m3["running"]] == [1], m3["running"]
 t3 = D.text(m3)
 assert "Lanes: local 1/" in t3 and "cloud #11 t11 — working · last " in t3 and " · STALE · https://claude.ai/code/session_01A" in t3, t3
@@ -204,14 +204,14 @@ ic4 = issues + [I(13, "OPEN", ["in-progress", "P0"])]
 cl4 = [{"n": 13, "title": "t13", "state": "working", "line": "", "last": "2026-11-26T07:50:00Z", "stale": False, "pr": "", "session": ""}]
 m4 = D.model(ic4, prs, ev, now, "", cl4)
 assert m4["cloud_n"] == 1 and 13 not in [r["n"] for r in m4["running"]], (m4["cloud_n"], m4["running"])
-assert m4["lanes"] == f"local 1/{D.R.CFG.get('local_lanes', 3)} · cloud 1/{D.R.CFG.get('remote_lanes', 0)}", m4["lanes"]
+assert m4["lanes"] == f"local 1/{D.R.CFG.get('local_lanes', 3)} · cloud 1/{D.R.CFG.get('remote_lanes', 0)}" + (f" · canary slot 0/{D.R.CANARY_SLOT} free" if D.R.CANARY_SLOT else ""), m4["lanes"]
 print("ok dashboard remote lanes")
 # #277: a remote run waiting for a core slot is listed as 'waiting for core slot', but is no busy cloud lane and not a local one
 cl7 = [{"n": 13, "title": "t13", "state": "waiting for core slot", "line": "", "last": "2026-11-26T07:50:00Z", "stale": False, "pr": "", "session": ""}]
 m7 = D.model(ic4, prs, ev, now, "", cl7)
 assert m7["cloud_n"] == 0 and 13 not in [r["n"] for r in m7["running"]], (m7["cloud_n"], m7["running"])
 assert "cloud #13 t13 — waiting for core slot" in D.text(m7) and "waiting for core slot" in D.page(m7)
-assert m7["lanes"] == f"local 1/{D.R.CFG.get('local_lanes', 3)} · cloud 0/{D.R.CFG.get('remote_lanes', 0)}", m7["lanes"]
+assert m7["lanes"] == f"local 1/{D.R.CFG.get('local_lanes', 3)} · cloud 0/{D.R.CFG.get('remote_lanes', 0)}" + (f" · canary slot 0/{D.R.CANARY_SLOT} free" if D.R.CANARY_SLOT else ""), m7["lanes"]
 print("ok dashboard core wait (#277)")
 # #282: batch members count under their batch; manual and later have their own counts, not 'not triaged'
 pk = [I(40, "OPEN", ["ready-for-agent", "P2"], body="- [ ] #41  a\n- [ ] #42  b") | {"title": "Batch: x (#41, #42)"},

@@ -2,6 +2,7 @@
 # python tools/runner/test_resume.py
 import json, os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 os.environ["OREN_TEST"] = "1"   # #325: start_pregen never launches a real pregen.js under tests
+from pathlib import Path
 import re, trust   # #800: old fixtures have no author: default them to the owner (explicit authors still count; test_trust.py covers the real rules)
 _login = trust.login
 trust.login = lambda c: _login(c) or (("oren-study-bot" if re.match(r"\s*(OWNER ANSWER|ANSWERED)", c.get("body") or "") or "owner-answer:" in (c.get("body") or "") else "igalgerman") if isinstance(c, dict) else "")
@@ -365,3 +366,48 @@ assert res.startswith("DONE") and c["fix"] == 0 and c["review"] == 0 and c["work
 assert _pp == ["a; b"], _pp
 assert not any("head moved" in b for b in c["comments"]), c["comments"]
 print("ok #1467 e2e resume-at-fix with PASS-NOTES on a moved head")
+
+# ---- #1209: after a PC reboot an in-progress issue with an open lane PR and no live run is picked up again at the right step ----
+def orph(issues, look, live=(), locked=(), seen=None, now=1000.0, where=lambda n: "remote"):
+    q, lg, told = [], [], []
+    got = r.orphan_resumes(issues, set(live), look.get, q.append, lg.append, {} if seen is None else seen, now,
+                           locked=lambda n: n in locked, where=where, tell=told.append)
+    return got, q, lg, told
+IP = ["in-progress", "pack"]
+rev = {"pr": 833, "mergeable": "MERGEABLE", "verdict": "VERDICT: PASS", "sha": "aaa1111"}          # review PASS, green CI: the reboot came before the tester -> merge step
+look = {833: rev, 838: {"pr": 838, "mergeable": "MERGEABLE", "verdict": ""}, 840: {"pr": 840, "mergeable": "MERGEABLE", "verdict": "VERDICT: FIX a"},
+        841: {"pr": 841, "mergeable": "CONFLICTING", "verdict": "VERDICT: PASS"}}
+issues = [I(833, IP), I(838, IP), I(840, IP), I(841, IP), I(842, IP), I(850, ["ready-for-agent", "pack"])]
+seen = {}
+got, q, lg, told = orph(issues, look, seen=seen, now=1000.0)
+assert got == [] and not q, "first sight: only noted (a run may be between two steps), nothing queued yet"
+got, q, lg, told = orph(issues, look, seen=seen, now=1000.0 + 301)
+assert got == [(833, "merge"), (838, "review"), (840, "fix"), (841, "resolve")], got              # the right step for each head; 842 has no PR: left alone; 850 is only ready
+assert [c["number"] for c in q] == [833, 838, 840, 841], q                                        # queued to the lanes poller: no new worker, no new label, before the next pass picks new work
+assert r.take_resume(833) == "merge" and r.take_resume(838) == "review" and r.take_resume(840) == "fix" and r.take_resume(841) == "resolve"
+assert len(lg) == 4 and all("#1209" in l and "no live run" in l for l in lg) and "#833" in lg[0] and "merge" in lg[0], lg   # the watchdog log names each one
+assert not told and seen == {}, seen                                                            # picked ones leave the seen list; 842 (no PR) is never noted
+# a live run is never resumed: the lanes poller holds it, a run-<n> window, or a runner lock
+for kw in ({"live": [833]}, {"locked": [833]}):
+    seen = {"833": 1.0}
+    got, q, lg, _ = orph([I(833, IP)], look, seen=seen, now=1000.0, **kw)
+    assert got == [] and not q and not lg and "833" not in seen, (kw, got, seen)
+# hand work, a local run (recover handles it), a draft/no PR, a batch member, another lane's PR, an owner question: untouched
+for it, lk, wh in ((I(833, IP + ["manual"]), look, None), (I(833, IP), look, lambda n: "local"), (I(833, IP), {833: None}, None),
+                   (I(833, IP), {833: {**rev, "batch": True}}, None), (I(833, IP), {833: {**rev, "lane": 12}}, None),
+                   (I(833, IP), {833: {**rev, "verdict": "VERDICT: PURPLE q? hold"}}, None)):
+    got, q, *_ = orph([it], lk, seen={"833": 1.0}, now=1000.0, **({"where": wh} if wh else {}))
+    assert got == [] and not q, (it, lk)
+# at most 3 pickups per issue, then it stays with the orchestrator (told once)
+all_told = []
+for k in range(5):
+    got, q, lg, told = orph([I(900, IP)], {900: rev}, seen={"900": 1.0}, now=1000.0)
+    all_told += told
+    if k < 3: assert got == [(900, "merge")], k
+    else: assert got == [] and not q, k
+assert len(all_told) == 1 and "#900" in all_told[0], all_told
+_rs = (Path(__file__).resolve().parent / "runner.py").read_text(encoding="utf-8")
+assert 'i["number"] not in handed' in _rs, "the stuck rule skips an orphan queued to the poller (#1209)"
+print("ok #1209 orphan in-progress resumed at its step")
+src = (Path(__file__).resolve().parent / "watchdog.py").read_text(encoding="utf-8")
+assert 'step("orphan_tick", orphan_tick' in src and "R.orphan_resumes(" in src, "the watchdog runs it every tick, and logs"

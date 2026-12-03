@@ -190,7 +190,7 @@ def probe_cloud(run=None):
     pass a read-only `ls-remote` with no token, so read proves nothing). One line `CLOUD_PROBE {"repos": [writable repos]}` (names only, no values).
     A session posts it as a comment; `repo_access.py record "<line>"` on the PC stores it."""
     import subprocess
-    run = run or (lambda cmd: subprocess.run(cmd, capture_output=True, timeout=120).returncode)
+    run = run or (lambda cmd: subprocess.run(cmd, capture_output=True, timeout=120, creationflags=__import__("runner").no_window()).returncode)
     ok = [r for _, r in plan() if run(["git", "push", "--dry-run", f"https://github.com/{r}", "HEAD:refs/heads/repo-access-probe"]) == 0]
     return "CLOUD_PROBE " + json.dumps({"repos": ok})
 

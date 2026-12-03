@@ -15,6 +15,7 @@ State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
 import json, os, re, shutil, subprocess, sys, tomllib
 from pathlib import Path
 import ghauth, ghcache, repos, trust, gitid, starts
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 HERE = Path(__file__).resolve().parent
 CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
@@ -250,7 +251,7 @@ def status(n, run=sh, since=None, now=None):
 def git_run(args):
     """#1107: run git in the repo checkout (branch heads and commit data come from git, not the GitHub API). Returns (rc, output)."""
     try:
-        p = subprocess.run(["git", *args], cwd=str(HERE.parent.parent), capture_output=True, text=True, timeout=60,
+        p = utf8run.run(["git", *args], cwd=str(HERE.parent.parent), capture_output=True, timeout=60,
                            creationflags=0x08000000 if os.name == "nt" else 0)   # #284: no_window()
         return p.returncode, (p.stdout or "") + (p.stderr if p.returncode else "")
     except (OSError, subprocess.SubprocessError) as e:
@@ -327,6 +328,15 @@ def find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName"
     hits = [(p, rp) for rp in where for p in [next((p for p in _json(*run(["gh", "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl]), []) if fresh(p)), None)] if p]
     if len(hits) > 1: raise ValueError(f"lane/{n} has a PR in both repos: {', '.join(rp for _, rp in hits)}")
     if hits: return hits[0]
+    for rp in where:                                  # #1811: a second PR of a multi-PR issue is lane/<n>-<k>; two open = the newest, logged
+        prs = _json(*run(["gh", "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", ",".join(dict.fromkeys(fields.split(",") + ["headRefName", "createdAt"]))]), [])
+        more = sorted((p for p in prs if re.fullmatch(rf"lane/{n}-\d+", p.get("headRefName") or "") and fresh({**p, "createdAt": p.get("createdAt", "")})),
+                      key=lambda p: p.get("createdAt", ""), reverse=True)
+        if more:
+            if len(more) > 1: log_line(f"#{n}: {len(more)} PRs {', '.join('#%s' % p['number'] for p in more)}: using the newest #{more[0]['number']} ({more[0]['headRefName']})")
+            p = more[0]
+            if "createdAt" not in fields.split(",") : p.pop("createdAt", None)
+            return p, rp
     if line is None:
         rc, out = run(["gh", "issue", "view", str(n), "--repo", REPO, "--json", "comments"])
         line = state_from([c.get("body", "") for c in current_run(_json(rc, out, {}).get("comments", []))], None)["line"]

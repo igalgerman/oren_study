@@ -66,7 +66,7 @@ E.PUZ.forEach((f, i) => {
   const shot = async name => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: path.join(SHOTS, `chess-${name}-${L.variant}.png`) }); };
   const solveAll = async (n = 60) => { for (let k = 0; k < n && !(await ovOpen()); k++) { await p.evaluate(() => window.CHESS.solve()); await L.sleep(160); } return ovOpen(); };
   const open = id => p.evaluate(id => { document.querySelector('#ov').hidden = true; window.TAL.ACT[id].run(() => {}); }, id);
-  const acts = () => p.evaluate(() => { const b = window.TAL.ACT['chess-board'].b; return b.acts.filter(a => /^chess-/.test(a.id) && (!a.avail || a.avail())).map(a => a.id); });
+  const acts = () => p.evaluate(() => { const b = window.TAL.ACT['chess-board'].b; return b.acts.filter(a => /^chess-/.test(a.id) && !['chess-world', 'chess-duo', 'chess-daily'].includes(a.id) && (!a.avail || a.avail())).map(a => a.id); });   // #1750 the map, two players and the daily puzzle: chess4.test.js
   // #1742 the coach's show at the start of a lesson: the first task's squares light up one by one, then the friend says "עַכְשָׁו אַתָּה!"
   const coachShow = async name => { let sh = null; for (let k = 0; k < 60; k++) { sh = await p.evaluate(() => Object.assign({}, window.CHESS.SHOW)); if (sh.said) break; await L.sleep(50); }
     const now = await p.evaluate(() => { const F = window.FRIEND; return !!F && F.said.slice(-4).some(x => x.includes(window.CHESS.NOW)); });
@@ -79,6 +79,17 @@ E.PUZ.forEach((f, i) => {
   // ---- 1. board & names ----
   await open('chess-board'); await L.sleep(150);
   await coachShow('board');
+  // #1765 the coach's story is not cut by the screen's auto-read: it is held while he talks; a tap ends the show quietly (no "now you") and releases it
+  await open('chess-board'); await L.sleep(50);
+  const hold = await p.evaluate(() => ({ held: window.__autoSaid > Date.now() + 1000, hold: window.CHESS.SHOW.hold > Date.now() }));
+  ok('coach story: the auto-read is held while he talks (__autoSaid is in the future)', hold.held && hold.hold, JSON.stringify(hold));
+  const nBefore = await p.evaluate(() => (window.FRIEND ? window.FRIEND.said.length : 0));
+  await p.evaluate(() => document.querySelector('#sTal .cz').dispatchEvent(new Event('pointerdown', { bubbles: true })));
+  await L.sleep(4500);
+  const tap = await p.evaluate(n => ({ quiet: window.CHESS.SHOW.quiet, rel: window.__autoSaid <= Date.now(), now: !!window.FRIEND && window.FRIEND.said.slice(n).some(x => x.includes(window.CHESS.NOW)), left: document.querySelectorAll('#sTal .cq.lit').length }), nBefore);
+  ok('coach story: a tap during the show releases the hold and ends it with no "now you"', tap.quiet && tap.rel && !tap.now, JSON.stringify(tap));
+  await open('chess-board'); await L.sleep(150);
+  await coachShow('board again');
   // #1742 the board itself: the first task is the king's row (side to side), the last one his column (up and down)
   const row = await p.evaluate(() => { const C = window.CHESS.cur; const t = [...C.target]; return { col: C.col, rowOk: t.length === 7 && t.every(x => (x >> 3) === (C.sq >> 3)), lit: C.lit.length }; });
   ok('board: the first task is the king\'s row: exactly the 7 other squares of his row are the answer', row.col === 0 && row.rowOk && row.lit === 7, JSON.stringify(row));
@@ -243,6 +254,11 @@ E.PUZ.forEach((f, i) => {
   ok('game: the arrow starts on the e2 pawn', gi.x1 === 4 * 12.5 + 6.25 && gi.y1 === 6 * 12.5 + 6.25, JSON.stringify(gi));
   // the friend's hint: points at one of the kid's pieces in the friend's words, and never plays a move
   const hn = await p.evaluate(() => { const C = window.CHESS; const before = JSON.stringify(C.cur.pos); const m = C.cur.hint(); const F = window.FRIEND; return { same: JSON.stringify(C.cur.pos) === before, turn: C.cur.pos.t, piece: !!m, marked: document.querySelectorAll('#sTal .cq.hint').length, line: C.COACHED.slice(-1)[0], said: F ? F.said.slice(-1)[0] : '', hints: C.cur.hints, line2: C.hintLine('N') }; });
+  // #1765 the hinted square keeps a steady outline with reduced motion (the animation is off)
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+  const ol = await p.evaluate(() => { const c = document.querySelector('#sTal .cq.hint'); const cs = c && getComputedStyle(c); return { anim: cs && cs.animationName, sh: cs && cs.boxShadow }; });
+  await p.emulateMedia({ reducedMotion: 'no-preference' });
+  ok('hint: with reduced motion the hinted square has a steady outline and no animation', ol.anim === 'none' && /58, 143, 196/.test(ol.sh || ''), JSON.stringify(ol));
   ok('hint: the board is unchanged and it is still the kid\'s turn (the hint never makes a move)', hn.same && hn.turn === 'w' && hn.piece, JSON.stringify(hn));
   ok('hint: one piece is marked and the friend says "maybe look at your knight?" style line', hn.marked === 1 && hn.line2 === 'אוּלַי תִּסְתַּכֵּל עַל הַפָּרָשׁ שֶׁלְּךָ?' && hn.hints === 1, JSON.stringify(hn));
   if (SHOTS) await L.sleep(450);   // the marked piece pulses: shoot it lit
@@ -286,10 +302,12 @@ E.PUZ.forEach((f, i) => {
   ok('parent skill "שחמט" with stars and plays', sk.length === 1 && sk[0].name === 'שחמט' && sk[0].plays >= 6, JSON.stringify(sk));
   // ---- the daily path offers one chess lesson, the parent day view shows the step ----
   const dp = await p.evaluate(() => { const C = window.CHESS; const S = window.TAL.S(); const sv = JSON.stringify(S.tl); const a = C.dayStep(); const pr = C.progress(); return { a, pr }; });
-  ok('daily path: after the course is played to the game the next lesson to offer is none (long game never on the path)', dp.a === null, JSON.stringify(dp));
+  ok('daily path: after the opening ideas and the game the next lesson to offer is the first tactics chapter (the long game is never on the path)', dp.a === 'chess-fork', JSON.stringify(dp));
   const dp2 = await p.evaluate(() => { const C = window.CHESS; const S = window.TAL.S(); const keep = JSON.parse(JSON.stringify(S.tl)); S.tl['chess-mini'].s = 1; const a = C.dayStep(); const pr = C.progress(); S.tl = keep; return { a, step: pr.step }; });
   ok('daily path: offers the first lesson with under 2 stars (here the mini games), parent step = 3', dp2.a === 'chess-mini' && dp2.step === 3, JSON.stringify(dp2));
-  ok('parent day view: shows the chess step reached', await p.evaluate(() => { const O = window.OREN; const box = document.createElement('div'); const secs = []; window.PDAY.view(box, { sec: (b, t, html) => { secs.push(t + '|' + (html || '')); const d = document.createElement('div'); d.innerHTML = html || ''; b.appendChild(d); return d; } }); return secs.some(x => x.startsWith('שחמט|') && /שלב \d+ מתוך 8/.test(x)) || secs.some(x => x.startsWith('שחמט|') && x.includes('סיים')); }));
+  ok('parent day view: shows the chess step reached', await p.evaluate(() => { const O = window.OREN; const box = document.createElement('div'); const secs = []; window.PDAY.view(box, { sec: (b, t, html) => { secs.push(t + '|' + (html || '')); const d = document.createElement('div'); d.innerHTML = html || ''; b.appendChild(d); return d; } }); return secs.some(x => x.startsWith('שחמט|') && /שלב \d+ מתוך 20/.test(x)) || secs.some(x => x.startsWith('שחמט|') && x.includes('סיים')); }));
+  // #1765 the chess line is for today only: a past day shows none
+  ok('parent day view: no chess line on a past day, still there today', await p.evaluate(() => { const run = () => { const box = document.createElement('div'); const secs = []; window.PDAY.view(box, { sec: (b, t, html) => { secs.push(t); const d = document.createElement('div'); b.appendChild(d); return d; } }); return secs.includes('שחמט'); }; window.PDAY.vd = null; const today = run(); const x = new Date(); x.setDate(x.getDate() - 1); window.PDAY.vd = x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); const past = run(); window.PDAY.vd = null; return today && !past; }));
   ok('no JS errors', errs.length === 0, errs.slice(0, 5).join(' | '));
   await b.close(); L.finish('chess', res);
 })();

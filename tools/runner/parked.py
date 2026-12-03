@@ -59,6 +59,18 @@ def orphans(issues, bm):
             if i["state"] == "OPEN" and i["number"] in bm and bm[i["number"]]["state"] == "CLOSED"
             and not {"ready-for-agent", "in-progress"} & set(i["labels"])]
 
+def unblockable(issues):
+    """#1708: [(issue, blockers)] open issues labelled blocked whose 'Blocked by' issues are ALL known and closed. Never an issue that waits
+    for the owner (ready-for-human), is parked on purpose (later/manual), runs, or names no blocker."""
+    state = {i["number"]: i["state"] for i in issues}
+    out = []
+    for i in _open(issues):
+        L = set(i["labels"])
+        if "blocked" not in L or {"ready-for-human", "later", "manual", "in-progress"} & L: continue
+        bl = [b for b in R.blockers(i.get("body")) if b != i["number"]]
+        if bl and all(state.get(b) == "CLOSED" for b in bl): out.append((i["number"], bl))
+    return out
+
 def pr_of(n, prs):
     """The open PR for issue n: head lane/<n>, or 'Closes/Fixes #n' in its title/body."""
     pat = re.compile(rf"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#{n}\b")
@@ -263,6 +275,10 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
         gh("issue", "edit", str(n), "--add-label", "ready-for-agent")
         gh("issue", "comment", str(n), "--body", f"Batch #{b} closed while this issue stayed open: ready-for-agent is back (#282).")
         notes.append(f"#{n} back to ready-for-agent (batch #{b} closed)")
+    for n, bl in unblockable(issues) if act else []:      # #1708: the blocker is done: the issue is startable again
+        gh("issue", "edit", str(n), "--remove-label", "blocked", "--add-label", "ready-for-agent")
+        gh("issue", "comment", str(n), "--body", f"Blocked by {', '.join(f'#{b}' for b in bl)}: all closed, so blocked is removed and ready-for-agent set (#1708).")
+        notes.append(f"#{n} unblocked ({', '.join(f'#{b}' for b in bl)} closed)")
     polish = sorted((i for i in _open(issues) if is_polish(i)), key=lambda i: i["number"]) if act else []
     busy = {_lane(i) for i in polish if _BUSY & set(i["labels"])}          # #978: one promoted batch per lane at a time
     for i in polish:

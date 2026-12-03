@@ -104,7 +104,7 @@ def clip_report(ev, include_auto=False):
     """#1187 Pure: clip events of the day -> lines, one per browser family (Edge, Chrome, ... from the session-start row):
     clips, late (wait >= LATE_WAIT_MS), short (real < SHORT_RATIO x exp) and voice failures (au fail/missing). Counts only, no ids.
     Automated sessions are left out unless include_auto (like summary). No clip event at all -> no lines.
-    Note: a clip event is written only when the clip plays to its end; a hushed, failed or timed-out clip writes none (see the cut-clip issue)."""
+    #1715 a clip stopped before its end (hush, error/timeout, a newer line) writes its clip event with cut:1; the line ends with the cut count."""
     skip = set() if include_auto else automated(ev)
     ev = [e for e in ev if e.get("sid", "?") not in skip]
     br = {}
@@ -114,18 +114,27 @@ def clip_report(ev, include_auto=False):
     for e in ev:
         k = e.get("k")
         if k not in ("clip", "au"): continue
-        g = G.setdefault(br.get(e.get("sid", "?"), "unknown"), {"clips": 0, "late": 0, "short": 0, "fail": 0})
+        g = G.setdefault(br.get(e.get("sid", "?"), "unknown"), {"clips": 0, "late": 0, "short": 0, "fail": 0, "cut": 0})
         if k == "au":
             if e.get("ev") in ("fail", "missing"): g["fail"] += 1
             continue
         g["clips"] += 1
+        if e.get("cut"): g["cut"] += 1   # #1715 stopped before its end
         wait, exp, real = e.get("wait"), e.get("exp"), e.get("real")
         if isinstance(wait, (int, float)) and wait >= LATE_WAIT_MS: g["late"] += 1
         if isinstance(exp, (int, float)) and isinstance(real, (int, float)) and exp > 0 and real < SHORT_RATIO * exp: g["short"] += 1
     if not any(g["clips"] for g in G.values()): return []
     G = {b: g for b, g in G.items() if g["clips"] or g["fail"]}
     return [f"clips by browser (late = wait {LATE_WAIT_MS // 1000} s or more, short = real under {round(SHORT_RATIO * 100)}% of expected)"] + \
-           [f"  {b}: {g['clips']} clips, {g['late']} late, {g['short']} short, {g['fail']} voice fail" for b, g in sorted(G.items())]
+           [f"  {b}: {g['clips']} clips, {g['late']} late, {g['short']} short, {g['fail']} voice fail, {g['cut']} cut" for b, g in sorted(G.items())]
+
+
+def sessions(ev):
+    """#1069 (G3) Pure: the events grouped by session id -> {sid: [events, oldest first by (t, i)]}. summary() and the game-health analyzer share this one grouping."""
+    S = {}
+    for e in ev: S.setdefault(e.get("sid", "?"), []).append(e)
+    for L in S.values(): L.sort(key=lambda e: (e.get("t", 0), e.get("i", 0)))
+    return S
 
 
 def summary(ev, include_auto=False):
@@ -134,9 +143,7 @@ def summary(ev, include_auto=False):
     skip = set() if include_auto else automated(ev)
     n_skip = len(skip)
     if skip: ev = [e for e in ev if e.get("sid", "?") not in skip]
-    S = {}
-    for e in ev: S.setdefault(e.get("sid", "?"), []).append(e)
-    for L in S.values(): L.sort(key=lambda e: (e.get("t", 0), e.get("i", 0)))
+    S = sessions(ev)
     lines = [f"{len(ev)} events, {len(S)} sessions" + (f" ({n_skip} automated skipped, --all shows them)" if n_skip else "")]
     waits, qn, right, wrong = [], 0, 0, 0
     for sid, L in sorted(S.items(), key=lambda x: x[1][0].get("t", 0)):
@@ -179,6 +186,14 @@ def summary(ev, include_auto=False):
     if ends:
         lines.append("mission ends (done/skip/left)")
         for m, (d, s_, l) in sorted(ends.items()): lines.append(f"  {m}: done {d}, skip {s_}, left {l}")
+    arc = {}   # #1728 arcade time per game: the seconds of every round end (mdone / mskip / mleft of an arc-* mission), the rounds and the best score
+    for e in ev:
+        m = str(e.get("m", ""))
+        if e.get("k") in ("mdone", "mskip", "mleft") and m.startswith("arc-"):
+            a = arc.setdefault(m, [0, 0, 0]); a[0] += 1; a[1] += int(e.get("sec") or 0); a[2] = max(a[2], int(e.get("sc") or 0))
+    if arc:
+        lines.append("arcade minutes per game")
+        for m, (n, sec, best) in sorted(arc.items()): lines.append(f"  {m}: {n} rounds, {round(sec / 60)} min ({sec} s), best score {best}")
     ends2 = sorted((e for e in ev if e.get("k") in ("pathend", "timeup")), key=lambda e: (e.get("t", 0), e.get("i", 0)))
     if ends2:
         lines.append("day ends")
