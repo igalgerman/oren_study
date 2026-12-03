@@ -190,6 +190,10 @@ ok("#1187 clip report: one line per browser with clips, late, short and voice fa
    "Edge: 3 clips, 1 late, 1 short, 1 voice fail" in ct and "Chrome: 3 clips, 0 late, 0 short, 0 voice fail" in ct, ct)
 ok("#1187 clip report: an unknown expected length (-1) is never 'short'", "Chrome: 3 clips, 0 late, 0 short" in ct, ct)
 ok("#1187 clip report: counts only, no sentence ids or session ids", "s2" not in ct and "sid" not in ct and " e " not in ct, ct)
+CC = CE + [dict(clip("e", 5, 100, 3000, 400), cut=1), dict(clip("c", 6, 100, 3000, 3000), cut=1), dict(clip("c", 7, 100, 3000, 100), cut=1)]
+ctc = "\n".join(P.clip_report(CC))
+ok("#1715 clip report: cut clips are counted per browser", "Edge: 4 clips" in ctc and "1 voice fail, 1 cut" in ctc and "Chrome: 5 clips" in ctc and "2 cut" in ctc, ctc)
+ok("#1715 clip report: no cut -> 0 cut", "0 cut" in ct, ct)
 ok("#1187 clip report: no clip events = no lines", P.clip_report(EV) == [], str(P.clip_report(EV)))
 ok("#1187 clip report: --all (include_auto) keeps the automated sessions",
    "Edge: 3 clips" in "\n".join(P.clip_report([dict(ssr("e", "Edge 130"), auto=1)] + CE[2:5], True)), "\n".join(P.clip_report([dict(ssr("e", "Edge 130"), auto=1)] + CE[2:5], True)))

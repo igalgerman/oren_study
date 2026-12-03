@@ -104,7 +104,7 @@ def clip_report(ev, include_auto=False):
     """#1187 Pure: clip events of the day -> lines, one per browser family (Edge, Chrome, ... from the session-start row):
     clips, late (wait >= LATE_WAIT_MS), short (real < SHORT_RATIO x exp) and voice failures (au fail/missing). Counts only, no ids.
     Automated sessions are left out unless include_auto (like summary). No clip event at all -> no lines.
-    Note: a clip event is written only when the clip plays to its end; a hushed, failed or timed-out clip writes none (see the cut-clip issue)."""
+    #1715 a clip stopped before its end (hush, error/timeout, a newer line) writes its clip event with cut:1; the line ends with the cut count."""
     skip = set() if include_auto else automated(ev)
     ev = [e for e in ev if e.get("sid", "?") not in skip]
     br = {}
@@ -114,18 +114,19 @@ def clip_report(ev, include_auto=False):
     for e in ev:
         k = e.get("k")
         if k not in ("clip", "au"): continue
-        g = G.setdefault(br.get(e.get("sid", "?"), "unknown"), {"clips": 0, "late": 0, "short": 0, "fail": 0})
+        g = G.setdefault(br.get(e.get("sid", "?"), "unknown"), {"clips": 0, "late": 0, "short": 0, "fail": 0, "cut": 0})
         if k == "au":
             if e.get("ev") in ("fail", "missing"): g["fail"] += 1
             continue
         g["clips"] += 1
+        if e.get("cut"): g["cut"] += 1   # #1715 stopped before its end
         wait, exp, real = e.get("wait"), e.get("exp"), e.get("real")
         if isinstance(wait, (int, float)) and wait >= LATE_WAIT_MS: g["late"] += 1
         if isinstance(exp, (int, float)) and isinstance(real, (int, float)) and exp > 0 and real < SHORT_RATIO * exp: g["short"] += 1
     if not any(g["clips"] for g in G.values()): return []
     G = {b: g for b, g in G.items() if g["clips"] or g["fail"]}
     return [f"clips by browser (late = wait {LATE_WAIT_MS // 1000} s or more, short = real under {round(SHORT_RATIO * 100)}% of expected)"] + \
-           [f"  {b}: {g['clips']} clips, {g['late']} late, {g['short']} short, {g['fail']} voice fail" for b, g in sorted(G.items())]
+           [f"  {b}: {g['clips']} clips, {g['late']} late, {g['short']} short, {g['fail']} voice fail, {g['cut']} cut" for b, g in sorted(G.items())]
 
 
 def summary(ev, include_auto=False):
