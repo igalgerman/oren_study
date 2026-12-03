@@ -7,12 +7,14 @@ Agents never run it. The old prefix is the one line in the private folder file t
 Run from the repo root: python3 tools/owner_scripts/1900_slack_rename.py [--check|--undo]"""
 import argparse, json, sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runner"))
-import slack_bridge as B
 
 def main(argv, conf=None, api=None):
-    """-> 0 done / already done / check, 1 nothing changed (reason printed)."""
-    a = parse(argv); conf = conf or B.load_conf()
+    """-> 0 done / already done / check, 1 nothing changed (reason printed). The arguments are parsed FIRST (an unknown flag = exit 2 from argparse, no import, no change)."""
+    a = parse(argv)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runner"))
+    try: import slack_bridge as B
+    except ImportError as e: print("Run it from the repo root (the runner folder was not found):", e, "Nothing changed."); return 1
+    conf = conf or B.load_conf()
     if not conf: print("Slack is not configured (no tokens in the private folder). Nothing changed."); return 1
     if api is None:
         import slack_io as IO; api = IO.SlackTopicsApi(conf.bot); api.list = api.list_all      # the private dot channel is listed too

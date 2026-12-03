@@ -180,11 +180,17 @@ def _names():
     try: import scrub; return scrub.names()
     except Exception: return []
 
+def _old_prefix(conf):
+    """#1900 the old channel prefix from the private folder (file old_prefix), "" when there is none; never in the repo."""
+    try: v = (Path(conf.dir) / "old_prefix").read_text(encoding="utf-8").strip()
+    except (OSError, AttributeError, TypeError): return ""
+    return v if v.endswith("-") and v != B.PREFIX else ""
+
 def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None, home=None, clock=time.time):
     """The wired bridge (#1867): Tiers judge every inbound event, DotTasks run the factory-tasks threads, Roy's requests are answered in their thread.
     The Slack clients, hc send, names and the private folder are parameters so a test runs this exact wiring on fakes."""
     names = _names() if names is None else names
-    st = _load_state() if st is None else st; msgs = msgs or SlackMsgApi(conf.bot); topics = topics or B.Topics(SlackTopicsApi(conf.bot), ids=st.setdefault("channel_ids", {}))      # #1900 ids first
+    st = _load_state() if st is None else st; msgs = msgs or SlackMsgApi(conf.bot); topics = topics or B.Topics(SlackTopicsApi(conf.bot), ids=st.setdefault("channel_ids", {}), legacy=_old_prefix(conf))      # #1900 ids first
     post = (lambda ch, t: msgs.post(ch, t)) if names else None      # no names list: no outbound post (fail closed)
     br = B.Bridge(conf.owner_id, send=send, flag=_flag, names=names, api_topics=topics, roy_id=conf.roy_id, state=st, save=_saver(st), post=post, clock=clock, bot_id=conf.bot_id)
     br.view = B.PinnedView(msgs, st, names=names) if names else None

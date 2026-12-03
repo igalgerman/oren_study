@@ -64,6 +64,21 @@ assert T.run_check("local-config", "o/a", lctx()) is False, "no config.local.tom
 (lc / "tools/runner/config.local.toml").write_text("a = 2\n")
 assert T.run_check("local-config", "o/a", lctx()) is True
 assert T.run_check("local-config", "o/a", T.Ctx(gh=lambda p: (1, None), cf=lambda p: (1, None), now=NOW, cfg={}, main=Path(tempfile.mkdtemp()))) in (None, False), "not a repo: stays open"
+# #1900: slack-prefix = every allow-listed topic has its factory- channel (fake Slack list + private folder in a temp OREN_HOME)
+import slack_bridge as SB, slack_io as SIO
+sh = Path(tempfile.mkdtemp()); (sh / "slack").mkdir()
+for f, v in (("bot_token", "b"), ("app_token", "a"), ("owner_id", "U1")): (sh / "slack" / f).write_text(v)
+os.environ["OREN_HOME"] = str(sh); _real = SIO.SlackTopicsApi
+class _FakeSlack:
+    names = []
+    def __init__(self, tok): pass
+    def list(self): return [{"id": f"C{i}", "name": n} for i, n in enumerate(_FakeSlack.names)]
+SIO.SlackTopicsApi = _FakeSlack
+_FakeSlack.names = ["old-" + t for t in SB.ALLOWED_TOPICS]; assert T.run_check("slack-prefix", "o/a", ctx()) is False, "not renamed yet"
+_FakeSlack.names = [SB.channel_name(t) for t in SB.ALLOWED_TOPICS[:-1]]; assert T.run_check("slack-prefix", "o/a", ctx()) is False, "one still missing"
+_FakeSlack.names = [SB.channel_name(t) for t in SB.ALLOWED_TOPICS]; assert T.run_check("slack-prefix", "o/a", ctx()) is True
+(sh / "slack" / "bot_token").unlink(); assert T.run_check("slack-prefix", "o/a", ctx()) is None, "no token: stays open"
+SIO.SlackTopicsApi = _real; os.environ.pop("OREN_HOME", None)
 # #1881: restarted-after-main = the watchdog lock was taken after the checkout's main commit
 (lc / "tools/runner/.runs").mkdir(parents=True)
 lk = lc / "tools/runner/.runs/watchdog.lock"

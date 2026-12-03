@@ -310,5 +310,18 @@
   ],
   "check": "restarted-after-main",
   "kind": "step"
+ },
+ {
+  "slug": "slack-factory-prefix",
+  "project": "infra",
+  "issue": 1900,
+  "title_he": "לשנות את שמות ערוצי Slack לקידומת factory-",
+  "steps_he": [
+   "קודם: לחכות שהאינספקטור ישלח את בקשת ה-dot עם השמות החדשים (הודעה אחת ב-Slack)",
+   "במחשב, בתיקיית הריפו: git pull ואז python3 tools/owner_scripts/1900_slack_rename.py --check",
+   "אם נראה בסדר: python3 tools/owner_scripts/1900_slack_rename.py (מגבה קודם, ומדפיס איך לבטל)"
+  ],
+  "check": "slack-prefix",
+  "kind": "step"
  }
 ]

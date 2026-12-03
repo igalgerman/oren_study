@@ -160,6 +160,10 @@ iapi.chans[cid] = "old-alarms"; Ti.cache.clear(); assert Ti.ensure("alarms") == 
 T.archive("alarms"); assert c1 not in api.chans and ("archive", c1) in api.calls
 T.archive("alarms")                                            # archiving what is not there: nothing happens
 assert [c for c in api.calls if isinstance(c, tuple) and c[0] == "archive"] == [("archive", c1)]
+# #1900 rename not run yet: a bridge restart on the new code adopts the old-prefix channel by id and creates NOTHING
+lapi = RAPI(); lcid = lapi.create("old-alarms"); lapi.calls.clear(); lids = {}
+Tl = B.Topics(lapi, allowed=("alarms",), ids=lids, legacy="old-"); assert Tl.ensure("alarms") == lcid and lids == {"alarms": lcid} and not [c for c in lapi.calls if isinstance(c, tuple) and c[0] == "create"], "adopts the legacy channel"
+assert B.Topics(RAPI(), allowed=("alarms",), legacy="old-").ensure("alarms"), "no legacy channel: created as before"
 assert B.Topics(API(), allowed=B.ALLOWED_TOPICS) and all(B.channel_name(t) for t in B.ALLOWED_TOPICS)
 
 # outbox ops: only the inspector's items, only allowed ops, text filtered both ways; posts are QUEUED into a digest (see below)

@@ -192,8 +192,9 @@ def run_rename(api, src, dst, dot_id="", apply=False):
 
 class Topics:
     """Channels named by rule PREFIX+topic, only for topics on the allow-list. api: list() -> [{id,name}], create(name) -> id, archive(id).
-    #1900 ids = {topic: channel id} (kept by the caller): a known id that still exists wins over the name, so a rename in progress loses no request."""
-    def __init__(self, api, allowed=ALLOWED_TOPICS, ids=None): self.api, self.allowed, self.cache = api, tuple(allowed), {}; self.ids = {} if ids is None else ids
+    #1900 ids = {topic: channel id} (kept by the caller): a known id that still exists wins over the name, so a rename in progress loses no request.
+    legacy = the old prefix (read from the private folder, never in the repo): before the owner's rename ran, a channel <legacy><topic> is adopted (by id) instead of creating an empty factory- one."""
+    def __init__(self, api, allowed=ALLOWED_TOPICS, ids=None, legacy=""): self.api, self.allowed, self.cache = api, tuple(allowed), {}; self.ids = {} if ids is None else ids; self.legacy = legacy
     def _check(self, topic):
         if topic not in self.allowed or not re.fullmatch(r"[a-z0-9-]{2,40}", str(topic)): raise ValueError("topic not on the allow-list")
     def _find(self, name): return next((c["id"] for c in self.api.list() if c.get("name") == name), None)
@@ -202,6 +203,7 @@ class Topics:
         if name not in self.cache:
             chans = self.api.list(); known = self.ids.get(topic)
             cid = known if known and any(c.get("id") == known for c in chans) else next((c["id"] for c in chans if c.get("name") == name), None)
+            if not cid and self.legacy: cid = next((c["id"] for c in chans if c.get("name") == self.legacy + topic), None)      # #1900 rename not run yet
             self.cache[name] = cid or self.api.create(name); self.ids[topic] = self.cache[name]
         return self.cache[name]
     def archive(self, topic):
