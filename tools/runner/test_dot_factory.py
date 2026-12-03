@@ -78,6 +78,49 @@ timings.append(("no-answer alarm", 30 * 60))
 br3.handle(msg(f"ROY NEED {t4} still here?", ts="9.9")); now[0] += 31 * 60; br3.factory.idle()
 assert len([s for s in out3.sent if "DOT TASK" in s[1]]) == 2, "activity re-arms the alarm"
 
+# ---- #1903 ACK/NACK: every request to the dot is answered at once; no ack in 60 s = one alarm + ONE repost, never more ----
+def acks_of(br): return br.state["factory_acks"]
+def noack(out): return [s for s in out.sent if "DOT NO ACK" in s[1]]
+br, out, rep = mk(); now[0] += 11; tid = br.factory.create("research", "ack me", "inspector")
+assert acks_of(br)[tid]["state"] == "sent", "a task starts as sent"
+now[0] += 5; br.handle(msg(f"ROY ACK {tid}", ts="a.1"))
+assert acks_of(br)[tid]["state"] == "acked", "ROY ACK marks it acked"
+now[0] += 120; br.factory.idle(); assert not noack(out) and len([p for p in out.posted if "FACTORY TASK" in p[1]]) == 1, "acked: no alarm, no repost"
+br.handle(msg(f"ROY RESULT {tid} done it", ts="a.2")); assert br.factory.open_tasks() == [], "result still closes an acked task"
+# nack: state nacked, requester told with the reason as untrusted data, never reposted
+br, out, rep = mk(); now[0] += 11; tid = br.factory.create("check", "nack me", "orchestrator")
+br.handle(msg(f"ROY NACK {tid} cannot reach the page", ts="b.1"))
+assert acks_of(br)[tid]["state"] == "nacked", "ROY NACK marks it nacked"
+assert any(s[1].startswith("[for orchestrator]") and "cannot reach the page" in s[1] and "untrusted" in s[1] for s in out.sent), "nack reason reaches the requester as data"
+now[0] += 300; br.factory.idle(); assert not noack(out) and len([p for p in out.posted if "FACTORY TASK" in p[1]]) == 1, "nacked: no repost"
+# a wrong sender or a thread reply never acks
+br, out, rep = mk(); now[0] += 11; tid = br.factory.create("check", "who acks", "inspector")
+br.handle(msg(f"ROY ACK {tid}", user=OTHER, ts="c.1")); br.handle(msg(f"ROY ACK {tid}", thread_ts="1.0", ts="c.2"))
+assert acks_of(br)[tid]["state"] == "sent", "only the verified dot id acks"
+# timeout: at 59 s nothing, at 61 s ONE alarm + ONE repost; later no second alarm, no second repost
+now[0] += 59; br.factory.idle(); assert not noack(out), "no alarm at 59 s"
+now[0] += 2; br.factory.idle(); br.factory.idle()
+assert len(noack(out)) == 1 and tid in noack(out)[0][1] and noack(out)[0][0] == "inspector", "one alarm to the inspector after 60 s"
+posts = [p for p in out.posted if f"FACTORY TASK {tid}" in p[1]]; assert len(posts) == 2, "exactly one repost"
+now[0] += 600; br.factory.idle(); br.factory.idle()
+assert len(noack(out)) == 1 and len([p for p in out.posted if f"FACTORY TASK {tid}" in p[1]]) == 2, "never a second alarm or repost"
+assert acks_of(br)[tid]["state"] == "no-ack", "state no-ack after the repost also got nothing"
+# a late ack after the repost still counts
+br, out, rep = mk(); now[0] += 11; tid = br.factory.create("check", "late", "inspector"); now[0] += 61; br.factory.idle()
+br.handle(msg(f"ROY ACK {tid}", ts="d.1")); assert acks_of(br)[tid]["state"] == "acked", "an ack after the repost counts"
+# FACTORY CONFIRM and an instant post that expects action are tracked the same way
+br, out, rep = mk(); now[0] += 11
+assert br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": "FACTORY CONFIRM key-abcd: is this approval from the owner?"}) == "posted"
+now[0] += 11; assert br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": "FACTORY ACTION act-0001 please re-run the check"}) == "posted"
+assert {"key-abcd", "act-0001"} <= set(acks_of(br)), "confirm and action posts are tracked"
+br.handle(msg("ROY ACK key-abcd", ts="e.1")); assert acks_of(br)["key-abcd"]["state"] == "acked"
+now[0] += 61; br.factory.idle(); assert len(noack(out)) == 1 and "act-0001" in noack(out)[0][1], "the unacked action post alarms once"
+now[0] += 11; assert br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": "plain info, no action"}) == "posted"; assert len(acks_of(br)) == 2, "a plain post is not tracked"
+# the dot's side of the rule is in the doc and the prompt
+doc = (HERE.parent.parent / "docs/agents/slack-bridge.md").read_text(encoding="utf-8")
+assert "ROY ACK" in doc and "ROY NACK" in doc and "60 s" in doc, "protocol doc carries the ack rule"
+assert "ROY ACK" in DF.DOT_PROMPT and "ROY NACK" in DF.DOT_PROMPT and "ROY RESULT" in DF.DOT_PROMPT, "the dot prompt carries the ack rule"
+
 # ---- the rule is in the tiers doc ----
 doc = (HERE.parent.parent / "docs/agents/slack-bridge.md").read_text(encoding="utf-8")
 assert "FACTORY TASK" in doc and "never shell" in doc and "never auto-merged" in doc, "dot executor rule documented"

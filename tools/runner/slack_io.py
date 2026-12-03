@@ -269,8 +269,11 @@ def main(argv):
     a = ap.parse_args(argv)
     if a.cmd == "run": return main_run()
     if a.cmd == "dot-tasks":
-        for k, v in (_load_state().get("factory") or {}).items():
-            if v.get("state") == "open": print(f"{k} {v['kind']} for {v['requester']}")
+        st = _load_state(); acks = st.get("factory_acks") or {}
+        for k, v in (st.get("factory") or {}).items():
+            if v.get("state") == "open": print(f"{k} {v['kind']} for {v['requester']} [{(acks.get(k) or {}).get('state', 'sent')}]")
+        for k, a in acks.items():      # #1903 confirm/action posts (tasks are listed above)
+            if k not in (st.get("factory") or {}): print(f"{k} {a['kind'].lower()} [{a['state']}]")
         return 0
     if a.role != "inspector":
         if getattr(a, "instant", False): _flag("out:instant-role")      # #1884 flagged (reason word only)
