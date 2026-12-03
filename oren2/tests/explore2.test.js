@@ -222,6 +222,23 @@ const noNikud = s => String(s).replace(/<[^>]+>/g, ' ').split(/[\s\-–.,:;!?()"
   const hScroll = await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 2);
   ok(!hScroll, 'no horizontal page scroll');
   // merge option: fewer doors (nature → lab, maps + calendar → world)
+  /* #1733 a perfect, fast round in a lesson mission moves the level up the same day (before, only stars did), and the parent's day shows it */
+  {
+    const lv = id => p.evaluate(id => window.EXPLORE2.level(id), id);
+    for (const id of ['his-then', 'yr-hol']) {
+      await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
+      const before = await lv(id);
+      const rows0 = await p.evaluate(id => { const O = window.OREN, d = O.today(), e = (((O.save.alog || {})[d]) || {}).e || []; return e.filter(x => x[1] === id && x[6] === 'l'); }, id);
+      await p.evaluate(id => window.TAL.ACT[id].run(() => window.TAL.openHub()), id); await sleep(150);
+      for (let st = 0; st < 80 && !(await ovOpen()); st++) { await p.evaluate(() => window.EXPLORE2.step()); await sleep(60); }
+      const after = await lv(id);
+      ok(await ovOpen() && after === Math.min(3, before + 1) || (before === 3 && after === 3), `#1733 ${id}: a perfect fast round → level ${before} → ${after} the same day`);
+      const rowsOf = id => p.evaluate(id => { const O = window.OREN, d = O.today(), e = (((O.save.alog || {})[d]) || {}).e || []; return e.filter(x => x[1] === id && x[6] === 'l').map(x => x[7]); }, id);
+      const row = (await rowsOf(id)).slice(rows0.length);
+      ok(before === 3 ? row.length === 0 : row.length === 1 && row[0].lc === 'u' && row[0].lv === after, `#1733 ${id}: the parent day log has a level-change row ` + JSON.stringify(row));
+      ok(await p.evaluate(id => { const D = window.DAYLOG; const e = [600, id, 0, 0, 0, 0, 'l', { lc: 'u', lv: 5 }]; return D.rowHTML(e).includes('עלה לרמה 5'); }, id), `#1733 ${id}: the day row reads "עלה לרמה 5"`);
+    }
+  }
   const p2 = await ctx.newPage(); await p2.goto(L.URL); await L.noCoach(p2);
   if (!(await p2.evaluate(() => !!window.EXPLORE2))) { await p2.addStyleTag({ content: CSS }); await p2.addScriptTag({ content: JS }); }
   const mg = await p2.evaluate(() => { const T = window.TAL, made = window.EXPLORE2.register(T.building, T.GROUPS, { merge: true });

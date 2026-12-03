@@ -6,7 +6,9 @@
 const {h,$,pick,shuffle,ICON}=O;const sfx=O.sfx,D=O.D;
 const SV=(vb,body,cls='')=>`<svg class="e2svg ${cls}" viewBox="${vb}" aria-hidden="true">${body}</svg>`;
 const em=(e,c='')=>`<span class="e2em ${c}">${e}</span>`;
-const lvl=id=>{const c=T.S().tl[id]||{};const s=c.s|0;return 1+(s>=2?1:0)+(s>=3&&(c.n|0)>=2?1:0);};
+const lvl0=id=>{const c=T.S().tl[id]||{};const s=c.s|0;return 1+(s>=2?1:0)+(s>=3&&(c.n|0)>=2?1:0);};
+/* #1733 the star level, moved up or down within the day by the round rule (LEARN.bandRound) */
+const lvl=id=>{const b=lvl0(id);try{return window.LEARN&&LEARN.adjLevel?LEARN.adjLevel('x2-'+id,b,3):b;}catch(e){return b;}};
 let STEP=null;const setStep=f=>{STEP=f;};O.on&&O.on('screen',()=>{STEP=null;});
 let uid=0;
 
@@ -196,12 +198,12 @@ function pickQs(bank,L,n,id){const ok=bank.filter(q=>q.lv<=L),LN=window.LEARN;
     if(got.length===n)return got.sort((a,b)=>a.lv-b.lv);}catch(e){}
   const pool=shuffle(ok);pool.sort((a,b)=>(b.lv===L)-(a.lv===L));return pool.slice(0,Math.min(n,pool.length)).map(q=>id?Object.assign({},q,{bank:'x2-'+id}):q).sort((a,b)=>a.lv-b.lv);/* #1618 a bank of one round or less is tagged too: its answers are recorded, so the parent's runway sees it run out */}
 const mkQ=q=>{const opts=shuffle([q.a,...q.ds]);return {pr:`${q.art?`<div class="e2art sm">${q.art}</div>`:''}<div class="qq">${q.q}</div>`,opts:opts.map(x=>q.fmt?q.fmt(x):x),ans:opts.indexOf(q.a),cls:(q.cls||'tx')+' e2o',key:q.q+'|'+q.a,explain:q.ex||'',bank:q.bank,bkey:q.q};};
-function runQuiz(o,list,redo){STEP=null;T.quiz({id:o.id,title:o.title,bg:o.bg,back:o.back,n:list.length,redo,gen:i=>typeof list[i]==='function'?list[i]():mkQ(list[i])});}
+function runQuiz(o,list,redo){STEP=null;T.quiz({adj:{key:'x2-'+o.id,base:()=>lvl0(o.id),max:3,act:o.id},id:o.id,title:o.title,bg:o.bg,back:o.back,n:list.length,redo,gen:i=>typeof list[i]==='function'?list[i]():mkQ(list[i])});}
 /* a lesson + quiz activity: def = {id,name,icon,bg,title,cards:[{lv,art,t}],bank:[Q...],n} */
 function lessonAct(def){let o;return Object.assign({},def,{run:back=>{const L=lvl(def.id);o={id:def.id,title:def.title||def.name,bg:def.bg,back};
   const cards=def.cards.filter(c=>c.lv===L);lesson({...o,cards,then:()=>go(L)});}});
   /* #1618 one round; "again" draws the next one from the bank (seen items tracked), only while the bank holds more than one round */
-  function go(L){const n=def.n||6,qs=def.gen?def.gen(L):pickQs(def.bank,L,n,def.id);runQuiz(o,qs,def.gen||def.bank.filter(q=>q.lv<=L).length>n?()=>go(L):null);}}
+  function go(L){const n=def.n||6,qs=def.gen?def.gen(L):pickQs(def.bank,L,n,def.id);runQuiz(o,qs,def.gen||def.bank.filter(q=>q.lv<=L).length>n?()=>go(lvl(def.id)):null);}}
 
 /* tap things in the right order. rounds = [{q, items:[{html,lbl}] in order, start, ex}] */
 function orderGame(o){let r=0,err=0,gems=0;O.setScreen('sTal',o.bg,o.back);const s=$('#sTal');

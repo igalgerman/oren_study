@@ -4,7 +4,7 @@
    It runs in Node for the tests. Part 2 hooks it into the game: two activities in the thinking tower
    ('ln-math' = math training, the engine picks the strategy and level; 'ln-paper' = take paper and pencil),
    the parent's view and controls (no placement test in the game, #57: the parent answers a few questions in KNOW).
-   State: save.lrn = {v, k:{skill:{l,h,n,d,i,u,f,g,lk,r}}, pl:{domain:level}, rc:[recent skills], pf:{focus,pace}, pt, pp}
+   State: save.lrn = {v, k:{skill:{l,h,n,d,i,u,f,g,lk,r}}, pl:{domain:level}, rc:[recent skills], pf:{focus,pace}, pt, pp, ad:{key:{a,w}} (#1733 band offsets)}
      l level · h last first-try answers ('1'/'0', 12) · n answers · d last day (day number) · i review step (IV) · u due day
      f quick perfect rounds in a row · g good rounds in a row (calm pace) · lk locked by the parent · r open round [n,ok,ms] */
 window.LEARN=(()=>{'use strict';
@@ -62,6 +62,18 @@ function start(st,sk,lv){st=ensure(st);const k=rec(st,sk);if(!k.lk&&lv>k.l)k.l=M
 function setLevel(st,sk,lv,lock){st=ensure(st);const k=rec(st,sk);if(lv!=null)k.l=Math.max(1,Math.min(maxLv(sk),lv|0));if(lock!=null)k.lk=lock?1:0;k.f=0;k.g=0;st.pt=nowFn();return k;}
 function setPrefs(st,p){st=ensure(st);if(p.focus)st.pf.focus=p.focus.slice(0,2);if(p.pace!=null)st.pf.pace=Math.max(0,Math.min(2,p.pace|0));st.pt=nowFn();return st.pf;}
 
+/* ---------- #1733 band rounds for the missions that pick their level from stars (explore2 lessons, read-bank2 words) ----------
+   st.ad[key] = {a: offset to the star level, w: weak rounds in a row}. A round of >= 90% first-try right with a median answer under 10 s: one level up, the same day;
+   two rounds in a row under 60%: one level down. The level is clamped to 1..max. */
+const BAND_FAST=10000;
+const adjLevel=(st,key,base,max)=>{const a=((st.ad||{})[key]||{}).a|0;return Math.max(1,Math.min(max,base+a));};
+function bandRound(st,key,r){st=ensure(st);const n=r.n|0;if(n<1)return null;const a=(r.ok|0)/n,ms=(r.ms||[]).slice().sort((x,y)=>x-y);const med=ms.length?ms[Math.floor(ms.length/2)]:Infinity;
+  const e=(st.ad=st.ad||{})[key]||(st.ad[key]={a:0,w:0});const from=Math.max(1,Math.min(r.max,r.base0+(e.a|0)));let to=from;
+  if(a>=.9&&med<BAND_FAST){to=Math.min(r.max,from+1);e.w=0;}
+  else if(a<.6){e.w=(e.w|0)+1;if(e.w>=2){to=Math.max(1,from-1);e.w=0;}}
+  else e.w=0;
+  e.a=to-r.base1;st.pt=nowFn();return {from,to,acc:a,med};}
+
 /* ---------- "what next?" ----------
    candidate: {skill, step, dom, topic, frontier, ext:{n,acc,lv,due}}  (ext = what another part of the game knows, when the engine has no record)
    returns {skill, step, dom, lv, why: 'learn'|'new'|'review'|'stretch'|'easier'} */
@@ -114,6 +126,7 @@ function applyPlacement(st,dom,res){st=ensure(st);st.pl[dom]=Math.max(1,res.top+
 function merge(dst,src){dst=ensure(dst);if(!src||typeof src!=='object')return dst;src=ensure(JSON.parse(JSON.stringify(src)));const newer=(+src.pt||0)>(+dst.pt||0);
   for(const sk in src.k){const a=dst.k[sk],b=src.k[sk];if(!b)continue;const lk=newer?b.lk:a?a.lk:b.lk;
     if(!a||(b.n|0)>(a.n|0)||((b.n|0)===(a.n|0)&&(b.d|0)>(a.d|0)))dst.k[sk]=b;if(lk!=null)dst.k[sk].lk=lk;}
+  for(const k in src.ad||{})if(newer||!(dst.ad||{})[k]){dst.ad=dst.ad||{};dst.ad[k]=src.ad[k];}
   for(const d in src.pl)dst.pl[d]=Math.max(dst.pl[d]|0,src.pl[d]|0);
   if(newer){dst.pf=src.pf;dst.pt=src.pt;}
   if(src.pp&&(!dst.pp||(src.pp.d|0)>(dst.pp.d|0)))dst.pp=src.pp;
@@ -385,7 +398,7 @@ const S=()=>BIND.state?BIND.state():(BIND._st=ensure(BIND._st));
 const DRILL_IDS=['mm-ten','mm-dbl','mm-comp','mm-skip','mm-pv','wp','ch'];
 const drillCands=st=>DRILL_IDS.map(sk=>({skill:sk,step:'ln-math',dom:'math',topic:sk==='wp'?'word':sk==='ch'?'chal':'mental',frontier:!(st.k[sk]||{}).n,name:PAR[sk]}));
 const candsOf=dom=>BIND.cands?BIND.cands(dom):drillCands(S());
-const core={blank,ensure,record,done,start,setLevel,setPrefs,pick,plan,merge,summary,applyPlacement,seen,pickItem,runwayOf};
+const core={adjLevel,bandRound,blank,ensure,record,done,start,setLevel,setPrefs,pick,plan,merge,summary,applyPlacement,seen,pickItem,runwayOf};
 return {core,
   /* "what next?" for a domain ('math', a group id, or nothing for anything) */
   next:(dom,o)=>pick(S(),o&&o.cands||candsOf(dom),o),
@@ -399,6 +412,8 @@ return {core,
   setPrefs:p=>{const r=setPrefs(S(),p);BIND.after&&BIND.after();return r;},
   summary:()=>summary(S(),BIND.names||(sk=>PAR[sk]||sk)),
   state:()=>S(),
+  adjLevel:(key,base,max)=>adjLevel(S(),key,base,max),
+  bandRound:(key,r)=>{const x=bandRound(S(),key,r);BIND.after&&BIND.after();return x;},
   bind:o=>{Object.assign(BIND,o);},
   seen:(bank,key,ok,helped)=>{if(HELD[bank])HELD[bank].delete(key);const r=seen(S(),bank,key,ok,helped);BIND.after&&BIND.after();return r;},
   pickItem:(bank,items,o)=>{const hd=held(bank);const r=pickItem(S(),bank,items,Object.assign({},o,{held:new Set([...hd.keys(),...((o&&o.held)||[])])}));if(r)hd.set(r.item.k,nowFn());return r;},hash,
