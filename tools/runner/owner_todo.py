@@ -5,6 +5,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   restarted-after-main  secret:<NAME>  app-all  branch-rule  interaction-limit  pages-secret:<NAME>  repo-exists  trigger-seen  variable:<NAME>=<VALUE>
   main-has:<PATH>=<TEXT> (#1607: the file on main contains TEXT, e.g. an owner script's change has merged)
   slack-prefix (#1900: the topic channels in Slack carry the factory- prefix; read with the bridge's own bot token on the PC, no token / unreadable = stays open)
+  slack-dot-ids (#1899: dot_id, bot_id and dot_channel are all in the private slack folder on the PC = the flag dot:ids-missing is gone)
   local-config (#1837: on the PC, the main checkout has tools/runner/config.local.toml and a clean tools/runner/config.toml)
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
 CLI: python tools/runner/owner_todo.py add --project P --repo R --issue N --title "..." --steps "a|b|c" [--check secret:NAME]
@@ -131,6 +132,12 @@ def run_check(check, repo, ctx):
             if not conf: return None
             have = {c.get("name") for c in SIO.SlackTopicsApi(conf.bot).list()}
             return all(SB.channel_name(t) in have for t in SB.ALLOWED_TOPICS)
+        if name == "slack-dot-ids":  # #1899: the three private files exist and are not empty (names only, never a value)
+            d = Path(os.environ.get("OREN_HOME") or Path.home() / ".oren") / "slack"
+            def has(n):
+                try: return bool((d / n).read_text(encoding="utf-8").strip())
+                except OSError: return False
+            return all(has(n) for n in ("dot_id", "bot_id", "dot_channel"))
         if name == "restarted-after-main":  # #1881: the watchdog's lock was taken after the PC checkout's main commit (the restart script ran); unreadable = stays open
             import subprocess
             p = subprocess.run(["git", "-C", str(ctx.main), "log", "-1", "--format=%ct", "HEAD"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())
