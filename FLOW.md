@@ -76,6 +76,9 @@ Every code change is an issue the runner builds, reviews and merges. The executo
 
 Runner internals that only matter when you work on them (read `docs/agents/flow-runner.md` first): GitHub budget guard (#1104), conditional GitHub reads (#1102), GitHub budget watch (#1105), console topics table (#949). Rule that always holds: background readers slow down or stop on a low GitHub budget, writes are never slowed.
 
+## System health (#1068)
+Plain script, zero model tokens, never merges: `tools/runner/health.py`, `health_act.py`, `health_regress.py`, `bench.py`, `health_revert.py`, `health_score.py`; thresholds in `tools/runner/config.toml` `[health]`. Reading the card, regression layers, revert rules: [flow-health](docs/agents/flow-health.md). No owner step.
+
 ## Owner step after a merge (#1667)
 A merged PR whose issue leaves a step only the owner can do needs one line `OWNER-ACTION: <step in plain words>` (optional `OWNER-SCRIPT: <path>`) in the PR body, the issue body or a comment, or the label `owner-action`. The watchdog (`tools/runner/owner_action.py`) turns it into ONE card in the owner to-do list plus one notice (key per issue, so no duplicates). No marker = no card.
 
