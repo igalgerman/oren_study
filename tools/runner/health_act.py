@@ -180,6 +180,14 @@ def a_dispatch_deploy(env):
     env["st"]["dispatch_at"] = env["now"]
     env["gh"](f"repos/{env['repo']}/actions/workflows/{H.DEPLOY_WORKFLOW}.yml/dispatches", "POST", {"ref": "main"}); return True, "dispatched the deploy workflow"
 
+SCREENS_WORKFLOW = "screens-nightly.yml"      # #1069 G8: the every-screen walk of the game (workflow_dispatch)
+
+def a_rerun_screens(env):
+    """#1069 game health S5: a screen that failed the every-screen walk -> dispatch the walk workflow once (the ladder allows one per hour)."""
+    if env["now"] - env["st"].get("screens_at", 0) < HOUR: return False, "the screen walk was already dispatched this hour"
+    env["st"]["screens_at"] = env["now"]
+    env["gh"](f"repos/{env['repo']}/actions/workflows/{SCREENS_WORKFLOW}/dispatches", "POST", {"ref": "main"}); return True, "dispatched the every-screen walk"
+
 def a_start_pass(env):
     """I2: no runner pass for too long while work is ready -> start ONE pass through the normal entry (it takes the pass lock; never kills)."""
     return True, "started one runner pass: " + str((env.get("start_pass") or _start_pass)())

@@ -1354,6 +1354,10 @@ function logIssue(k,m){try{if(kidSave||window.__fast)return;const d=today();save
 function errWhere(e){try{const st=String(e.error&&e.error.stack||'').split('\n').map(x=>x.trim()).find(x=>/:\d+:\d+\)?$/.test(x));
   const at=st?st.replace(/^at /,'').replace(/ \((.*)\)$/,' $1').replace(/@/,' '):e.filename?e.filename+':'+e.lineno+':'+e.colno:'';return at.replace(/(?:https?|file):\/\/\S*\/([^\/\s]*?)(:\d+:\d+)/g,(_,f,n)=>(f||'index.html')+n);}catch(x){return '';}}
 window.addEventListener('error',e=>{const w=e?errWhere(e):'';logIssue('err',String(e&&e.message||'').slice(0,120)+(w?' @ '+w:''));try{track('err',Object.assign({msg:String(e&&e.message||'').slice(0,120),at:w},evSnap()));}catch(x){}oopsHome();});
+/* #1226 (G9, game health E4): a broken <img> (the error event does not bubble: capture phase) is ONE `err` with rs:'img' and the path without its query,
+   once per path (a flood is bounded; track() keeps the event cap). No new kind, no text of the kid. */
+const IMGERR=new Set();
+window.addEventListener('error',e=>{try{const t=e&&e.target;if(!t||t.tagName!=='IMG'||/^(data|blob):/i.test(t.getAttribute('src')||''))return;const at=new URL(t.getAttribute('src')||t.src||'',location.href).pathname.slice(0,120);if(!at||IMGERR.has(at))return;IMGERR.add(at);track('err',Object.assign({rs:'img',at},evSnap()));}catch(x){}},true);
 /* #433: an error in the middle of a mission never leaves the kid on a stuck screen: save first, back home, the friend says "oops, back to our path".
    Only from a mission screen (an error on home stays put, no loop), at most once in 3 s. */
 let oopsT=0;

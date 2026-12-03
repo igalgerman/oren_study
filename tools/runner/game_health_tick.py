@@ -5,9 +5,9 @@ Every 5 minutes (own watchdog step, so a failing tick never skips the others, #4
 (playlog.fetch_all), run the engine (tools/game_health.py: finished sessions -> rows, checks, private files), PUT the weekly page json to the Worker
 at most once an hour (parent key; `?week=` once on Sunday from 20:00 Israel), and write HOME/game_health/game_health.beat at the END of a successful tick.
 A failed fetch writes no beat, so a silent job shows as a stale beat (the 15-minute dead-man rule of #1068 H5 reads it).
-It files NOTHING: filing the conclusions is tools/game_health_file.py (the red ladder and the caps are build issue G11).
+It files NOTHING: the red ladder and the neutral issues are tools/runner/game_health_act.py (G11), which the watchdog step runs after this tick and which sees ids only.
 Usage: python3 tools/runner/game_health_tick.py [--force]"""
-import json, os, sys, time
+import json, os, re, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -22,13 +22,39 @@ def load_universe():
     try: return json.loads(UNIVERSE.read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
 
+RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
+SCREEN_ID = re.compile(r"[A-Za-z][A-Za-z0-9]{0,39}")   # a screen id of oren2/ci/universe.json (sKing); the same shape as deploy_ci.screens_result   # game-tree-ok (#1378): a comment, reads nothing
+
+def read_site(runs=None):
+    """What #1068 already measured (G7): the timing of its last 12 probes (state.json track.site_hist) and its metrics (G1 / G2 / G3 -> S1 / S2 / N2). Read only: no probe here."""
+    try: st = json.loads((Path(runs or RUNS) / "health" / "state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): st = {}
+    st = st if isinstance(st, dict) else {}
+    return {"probes": (st.get("track") or {}).get("site_hist") or [], "metrics": st.get("metrics") or {}}
+
+def read_s5(runs=None):
+    """The newest `game-screens` commit status of the game (posted by the every-screen walk, G8): description `PASS` or `FAIL id,id` -> the failed ids, [] for a pass,
+    None when there is none or it is unreadable (grey, never a guess). Only ids are accepted."""
+    try: cache = json.loads((Path(runs or RUNS) / "gh_cache.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return None
+    for commits in ((cache or {}).get("deploys") or {}).values():
+        for x in commits or []:
+            d = ((x.get("ctx") or {}).get("game-screens") or {}).get("description")
+            if d is None: continue
+            d = d.strip()
+            if d == "PASS": return []
+            m = re.fullmatch(r"FAIL ([^ ]+)", d)
+            ids = m[1].split(",") if m else []
+            return sorted(set(ids)) if ids and all(SCREEN_ID.fullmatch(i) for i in ids) else None
+    return None
+
 def weekly_due(now_s, last_week):
     """Sunday from 20:00 Israel, once per ISO week -> the week string, else None."""
     il = israel_time.now_il(now_s)
     wk = il.strftime("%G-W%V")
     return wk if il.weekday() == 6 and il.hour >= 20 and last_week != wk else None
 
-def tick(now=None, force=False, home=None, get=None, put=None, uni=None):
+def tick(now=None, force=False, home=None, get=None, put=None, uni=None, site=None, s5=...):
     """-> {ok, skipped?, new_sessions?, error?}. Never raises (a failing step must not stop the watchdog)."""
     now = time.time() if now is None else now
     home = home or GH.HOME
@@ -46,7 +72,7 @@ def tick(now=None, force=False, home=None, get=None, put=None, uni=None):
     try:
         ms = int(now * 1000)
         ev = playlog.fetch_all(get, ms - WINDOW_MS, ms)
-        res = GH.analyze(ev, uni if uni is not None else load_universe(), home=home, now=ms)
+        res = GH.analyze(ev, uni if uni is not None else load_universe(), home=home, now=ms, s5_failed=read_s5() if s5 is ... else s5, site=read_site() if site is None else site)
         try: TR.run(home, TR.load(), TR.today_il(now))   # #1082 a trial whose window is over is concluded once (private numbers, ids-only conclusion)
         except Exception as e: print("game health: trials skipped:", type(e).__name__, file=sys.stderr)   # a bad registry never stops the page upload
         put = put or (lambda page, week=None: GH.put_page(page, week=week, home=home))

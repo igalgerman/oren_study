@@ -47,7 +47,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.sha != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35      # #1226: build + tour (up to 20) + the every-screen walk (up to 10, never fails the job)
     environment:
       name: production        # one GitHub deployment per real deploy: the dashboard reads them (ok/failed, time, URL)
       url: ${{ steps.report.outputs.url }}
@@ -141,6 +141,26 @@ jobs:
         with:
           path: ~/.tour
           key: tour-last-${{ github.run_id }}-${{ github.run_attempt }}
+      # #1226 (game health G8): every screen of oren2/ci/universe.json opened on production in a real browser (screens.js). Never fails the job; the result is the commit
+      # status `game-screens` (`PASS` or `FAIL id,id`) on the deployed sha, which the game-health engine reads (tools/game_health.py S5 / C3).
+      - name: Every screen on production
+        id: screens
+        if: steps.guard.outputs.current == 'true'
+        timeout-minutes: 10
+        continue-on-error: true   # a slow or stuck walk never turns `deploy` red (no false 'Deploy failed' P0)
+        run: |
+          node oren2/ci/screens.js https://oren-game.pages.dev > "$RUNNER_TEMP/screens.log" 2>&1 || true
+          cat "$RUNNER_TEMP/screens.log"
+          python3 oren2/ci/deploy_ci.py screens "$RUNNER_TEMP/screens.log"
+      - name: Post the every-screen result (commit status game-screens)
+        if: always() && steps.guard.outputs.current == 'true' && steps.screens.outputs.screens != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.plan.outputs.sha }}
+          SCREENS: ${{ steps.screens.outputs.screens }}
+          SCREEN_IDS: ${{ steps.screens.outputs.screen_ids }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 oren2/ci/deploy_ci.py screens-status || true
       # #815: no issue writes here. The result goes onto the deployed sha as the commit statuses `deploy` (ok / deploy or smoke failed)
       # and `deploy-tour` (PASS / prev=<pass|fail>; repro). The watchdog on the PC reads them in its one batched read and opens
       # `Deploy failed` (P0, one issue, a comment per new failure, 'fixed' on the next green) and the tour bug (+ undo) in INFRA.

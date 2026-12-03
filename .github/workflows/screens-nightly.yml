@@ -1,0 +1,42 @@
+name: screens-nightly
+# #1226 (game health G8, S5 / C3): every screen of oren2/ci/universe.json is opened on production once a night, in a real browser (oren2/ci/screens.js).
+# The result is the commit status `game-screens` (`PASS` or `FAIL id,id`) on the head of main; the game-health engine reads it. It writes no issue.
+on:
+  schedule:
+    - cron: '17 1 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  statuses: write
+concurrency:
+  group: screens-nightly
+  cancel-in-progress: true
+jobs:
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Every screen on production
+        id: screens
+        if: hashFiles('oren2/ci/screens.js') != ''
+        run: |
+          { npm i --no-save --no-package-lock playwright && npx playwright install --with-deps chromium; } > "$RUNNER_TEMP/pw.log" 2>&1 || tail -20 "$RUNNER_TEMP/pw.log"
+          node oren2/ci/screens.js https://oren-game.pages.dev > "$RUNNER_TEMP/screens.log" 2>&1 || true
+          cat "$RUNNER_TEMP/screens.log"
+          python3 oren2/ci/deploy_ci.py screens "$RUNNER_TEMP/screens.log"
+      - name: Post the result (commit status game-screens on main's head)
+        if: always() && hashFiles('oren2/ci/screens.js') != '' && steps.screens.outputs.screens != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          SCREENS: ${{ steps.screens.outputs.screens }}
+          SCREEN_IDS: ${{ steps.screens.outputs.screen_ids }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 oren2/ci/deploy_ci.py screens-status

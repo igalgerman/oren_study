@@ -72,6 +72,15 @@ const { chromium } = require('playwright');
     const r = await run(true);
     ok('#1083 canary is red when clips fail to load (both browsers)', r.fails.some(f => /^edge clips/.test(f)) && r.fails.some(f => /^tablet clips/.test(f)), r.fails.join(' | '));
   }
+  // #1226 (G8, game health S5) ci/screens.js: every screen id of ci/universe.json opens, shows its main control, throws nothing and has its back control; a seeded broken screen fails the walk with its id
+  { const S = require('../ci/screens'), ids = require('../ci/universe.json').screens; p.errs = errs; const e0 = errs.length;
+    const clean = await S.walkTwice(p, ids);
+    res.push(W.walkLine('#1226 every screen of universe.json opens (local build)', clean));
+    ok('#1226 the clean walk covers every universe screen', clean.total === ids.length && ids.length >= 12 && clean.broken.length === 0, clean.broken.join(' | '));
+    const seeded = await S.walkTwice(p, ids, { openers: Object.assign({}, S.SCREENS_OPEN, { sKing: async () => { throw new Error('seeded'); }, sTal: async pg => { await pg.evaluate(() => { window.TAL.openHub(); document.querySelector('#sTal').hidden = true; }); } }) });
+    ok('#1226 a seeded broken screen fails the walk and is named (opener throws, screen not shown)', seeded.broken.length === 2 && seeded.broken.some(x => x === 'sKing: seeded') && seeded.broken.some(x => /^sTal: did not open/.test(x)), seeded.broken.join(' | '));
+    ok('#1226 the walk line names the broken screens', /^FAIL .*2 break it: .*sKing.*sTal/.test(W.walkLine('r', seeded)), W.walkLine('r', seeded));
+    errs.length = e0; }
   ok('no page errors', !errs.length, errs.slice(0, 3).join(' | '));
   await b.close();
   L.finish('walk', res);
