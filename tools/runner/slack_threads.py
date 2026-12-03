@@ -20,16 +20,17 @@ class QuestionThreads:
     """st = plain dict kept by the caller. post(channel, text) -> ts (a top-level post)."""
     def __init__(self, post, owner_id, st, flag=lambda w: None, names=()):
         self.post, self.owner_id, self.flag, self.names = post, owner_id, flag, names
-        self.q = st.setdefault("threads", {})
+        self.q = st.setdefault("threads", {}); self.dropped = st.setdefault("dropped", [])
     def sync(self, channel, lines):
         """One thread per NEW open question (same text = same id = never posted twice); questions no longer open are closed. -> [new ids]."""
         new, now_open = [], set()
         for l in lines:
             if not l or not str(l).strip(): continue
             text = B.clean(l).replace("\n", " ")[:B.LINE_MAX]; k = qid(text); now_open.add(k)
+            if k in self.dropped: continue      # #1891 dropped once, flagged once
             if k in self.q: self.q[k]["open"] = True; continue      # note: a question answered by reaction re-opens until the inspector records it (the board still lists it); a 2nd reaction then reaches the inspector again: harmless, it records once
             why = B.scan(text, self.names)
-            if why: self.flag("out:" + why); continue
+            if why: self.flag("out:" + why); self.dropped.append(k); del self.dropped[:-200]; continue
             self.q[k] = {"ts": self.post(channel, f"Question ({k}): {text}\nReact 👍 = yes, 👎 = no."), "channel": channel, "open": True}; new.append(k)
         for k, v in self.q.items():
             if k not in now_open: v["open"] = False
