@@ -188,6 +188,14 @@ max_budget_usd = 3.0               # per review run (the SDK stops the run at th
 max_turns = 60
 retry_minutes = 60                 # after "credit used up" one new try per this many minutes (a later grant starts the lane again)
 timeout_s = 3600
+# #1868 credit pace (credit_pace.py): the governor raises parallel credit reviews while spend is behind what is needed to use the credit before it is replaced.
+# The credit renews every month: it ends on credit_day, the next cycle starts the day after with credit_monthly_usd. No date or amount to edit each month.
+credit_day = 29
+credit_monthly_usd = 200           # the full monthly credit (the owner, 3 Dec)
+credit_grant_usd = 129.22          # FIRST cycle only (owner's console, 3 Dec): the real grant, counted from credit_grant_date; ignored once that cycle is over
+credit_grant_date = "2026-12-03"
+credit_lanes_max = 3               # cap of parallel credit reviews
+console_balance_usd = 0            # optional: the owner's console value (one-line note); the alert says if ours differs by more than 5 USD
 
 # #1128 model + effort of each control session. EVERY restart path reads this when it starts one (recover.start_control: watchdog refresh,
 # closed or finished tab, recover.cmd, orchestrator.cmd). effort "" = no --effort flag (the session default). A change is logged in .runs/handoff.log.

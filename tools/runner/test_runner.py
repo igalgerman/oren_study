@@ -2591,6 +2591,24 @@ assert "ONE credit lane is the bottleneck" in _CL.line(_info, True) and "bottlen
 _g = r.credit_step({"lanes": 2, "stop": False, "why": "week 40%", "rule": "week pace"}, 2, _NOW + 3600)
 assert _g["credit"]["state"] == "reviewing" and "credit lane reviewing #9201" in r.decision_line(_g, 2) and _g["lanes"] == 2, "the lane count is never changed here"
 assert "credit lane" not in r.decision_line({"lanes": 2, "why": "w", "rule": "r"}, 1), "lane off or unknown: the line is as before"
+# #1868 the governor reads the credit pace each pass: behind -> credit lanes up + ONE alert a day; on pace -> back down; plan lanes untouched
+import datetime as _dt1868, credit_pace as _CP
+_toldp = []; _old_to = r.tell_orchestrator; r.tell_orchestrator = _toldp.append; _oldd = r.DRY; r.DRY = False
+_oldcfg = dict(r.CFG["credit_review"]); _oldtoday = _CP.date
+class _FD(_dt1868.date):
+    @classmethod
+    def today(cls): return cls(2026, 12, 3)
+_CP.date = _FD
+r.CFG["credit_review"] = {**_oldcfg, "credit_grant_usd": 129.22, "credit_grant_date": "2026-12-03", "credit_lanes_max": 3}
+_pf = _runs / "credit_pace.json"; _pf.unlink() if _pf.exists() else None
+_g = r.credit_step({"lanes": 2, "stop": False, "why": "w", "rule": "r"}, 2, _NOW + 7200)
+assert _g["credit_lanes"] == 2 and "behind" in _g["credit_pace"] and _g["lanes"] == 2 and len(_toldp) == 1, (_g, _toldp)
+_g = r.credit_step({"lanes": 2, "stop": False, "why": "w", "rule": "r"}, 2, _NOW + 7260)
+assert _g["credit_lanes"] == 3 and len(_toldp) == 1, "alert once a day"
+with open(_runs / "credit_review_ledger.jsonl", "w", encoding="utf-8") as _lf: _lf.write(_j.dumps({"ts": int(_NOW + 7000), "status": "ok", "cost_usd": 4.97}) + "\n")
+_g = r.credit_step({"lanes": 2, "stop": False, "why": "w", "rule": "r"}, 2, _NOW + 7300)
+assert _g["credit_lanes"] == 2 and "on pace" in _g["credit_pace"], _g
+r.tell_orchestrator = _old_to; r.DRY = _oldd; _CP.date = _oldtoday; r.CFG["credit_review"] = _oldcfg
 r.CFG["credit_review"] = None; r.CFG.pop("credit_review"); r.RUNS = _saved[1]
 if _saved[0] is not None: r.CFG["credit_review"] = _saved[0]
 _os.environ.pop("OREN_API_KEY_FILE", None)
