@@ -7,7 +7,7 @@
 Never: bypass a check, kill a process by pattern, edit permissions, merge anything (only the runner merges, #636), touch game code.
 State: .runs/health/act.json (ladder, last actions, self-fixes, caps); .runs/health/actions.log (`time metric action result`);
 .runs/health/card.json (<= 10 KB, the Hebrew card); .runs/health/daily.txt (the 08:00 Israel line). Called by watchdog `health_tick` after each health pass."""
-import hashlib, json, statistics, subprocess, sys, time, urllib.parse
+import hashlib, json, re, statistics, subprocess, sys, time, urllib.parse
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -232,7 +232,8 @@ def push_card(card, now, cs, conf, http, enabled=False, repo=""):
     if not enabled or not conf or not conf.get("url") or not conf.get("push_key"): return None
     digest = hashlib.sha1(json.dumps({k: v for k, v in card.items() if k != "at"}, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
     if digest == cs.get("digest") and now - cs.get("pushed_at", 0) < PUSH_EVERY_S: return None
-    code, _ = CS.post(conf, {"project": "health", "repo": repo, "json": card, "at": int(now) * 1000}, http)
+    # the Worker reads the card from `state`, wants `repo` as owner/name and stamps the push time itself ('ישן' after 30 min, #1726)
+    code, _ = CS.post(conf, {"project": "health", "repo": repo if re.fullmatch(r"[\w.-]+/[\w.-]+", repo or "") else "health/health", "state": card}, http)
     if code != 200: return False
     cs["digest"], cs["pushed_at"] = digest, now
     return True

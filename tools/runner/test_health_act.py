@@ -188,7 +188,9 @@ def fake_http(method, url, key, body=None): posts.append((method, url, key, body
 cs = {}; conf = {"url": "https://x.example", "push_key": "K"}
 assert A.push_card(c, T0, cs, conf, fake_http, enabled=False) is None and posts == [], "off by default (the Worker side is #888 part A)"
 assert A.push_card(c, T0, cs, conf, fake_http, enabled=True) is True and posts[0][1] == "https://x.example/api/console/state" and posts[0][2] == "K"
-assert posts[0][3]["project"] == "health" and posts[0][3]["json"]["word"] == c["word"] and len(json.dumps(posts[0][3], ensure_ascii=False).encode("utf-8")) <= 11 * 1024
+# #1726: the Worker reads the card from `state` (not `json`), checks `repo` as owner/name, and sets the push time itself (no `at`)
+assert posts[0][3]["project"] == "health" and posts[0][3]["state"]["word"] == c["word"] and "json" not in posts[0][3] and "at" not in posts[0][3] and len(json.dumps(posts[0][3], ensure_ascii=False).encode("utf-8")) <= 11 * 1024
+assert re.fullmatch(r"[\w.-]+/[\w.-]+", posts[0][3]["repo"]), "the Worker refuses a push without an owner/name repo: %r" % posts[0][3]["repo"]
 A.push_card({**c, "at": T0 + 60}, T0 + 60, cs, conf, fake_http, enabled=True); assert len(posts) == 1, "unchanged = no push (the time field is not a change)"
 A.push_card({**c, "at": T0 + 601}, T0 + 601, cs, conf, fake_http, enabled=True); assert len(posts) == 2, "at least every 10 min"
 A.push_card({**c, "word": "הכל תקין", "at": T0 + 700}, T0 + 700, cs, conf, lambda *a, **k: (500, {}), enabled=True)
