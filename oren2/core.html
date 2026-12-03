@@ -1440,8 +1440,10 @@ function famSeen(r){const d=r.headers.get('x-fam-dev');FAM.dev=d==='1'||d==='0'?
 function famNeed(){FAM.need=1;if(famNeed.on)return;famNeed.on=1;document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'||!FAM.need)return;FAM.need=0;
   if(!FAM.on)cloudInit();else{cloud.next=0;famPull();cloudSave();}evStart();});}
 /* a device that never synced with the family save (a new or cleared browser, or one from before) may have played first: its change
-   times are newer than the family's, so its few gems or settings would replace the family's. Before its first merge they count as oldest. */
-function famFresh(){if(kidSave)return;let f=null;try{f=localStorage.getItem('oren4-family');}catch(e){}if(f===FAMILY)return;save.t=0;save.setT=0;save.avT=0;save.ft={};for(const k of FT)ftBase[k]=JSON.stringify(save[k]===undefined?null:save[k]);}
+   times are newer than the family's, so its few gems or settings would replace the family's. Before its first merge they count as oldest; a settings
+   or look (avT) change made after this page loaded (e.g. while the first read failed, #1408) stays new. */
+const LOAD_T=Date.now();
+function famFresh(){if(kidSave)return;let f=null;try{f=localStorage.getItem('oren4-family');}catch(e){}if(f===FAMILY)return;save.t=0;if((+save.setT||0)<=LOAD_T)save.setT=0;if((+save.avT||0)<=LOAD_T)save.avT=0;save.ft={};for(const k of FT)ftBase[k]=JSON.stringify(save[k]===undefined?null:save[k]);}
 /* an older version gave each device family its own random id; that save is merged in once */
 function oldFamId(){let o=null;try{o=localStorage.getItem('oren4-family');}catch(e){}return o&&o!==FAMILY&&/^[a-f0-9]{32}$/.test(o)?o:null;}
 function famRef(id){const url='/api/save/'+id;return {

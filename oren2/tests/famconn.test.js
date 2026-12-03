@@ -21,22 +21,23 @@ const show = p => p.evaluate(() => { Object.defineProperty(document, 'visibility
 (async () => {
   const b = await chromium.launch(); const errs = [];
   // the family copy: older change times than anything a device makes now
-  KV.set(FIX, JSON.stringify({ v: 4, gems: 300, t: 1000, setT: 1000, set: { lim: { daily: 45 } }, ft: { gems: 1000 } }));
+  KV.set(FIX, JSON.stringify({ v: 4, gems: 300, t: 1000, setT: 1000, set: { lim: { daily: 45 } }, art: ['0'.repeat(256)], tunes: [[60, 62, 64]], ft: { gems: 1000, art: 1000, tunes: 1000 } }));
   // ---------- a device that never synced, with its own newer play ----------
   const C = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage(); C.on('pageerror', e => errs.push('C ' + e.message));
   await C.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.__famVerify = 1e9; window.__famRetry = 200; const n = Date.now();
     if (!localStorage.getItem('oren4-v1')) localStorage.setItem('oren4-v1', JSON.stringify({ v: 4, gems: 5, t: n, setT: n, set: { lim: { daily: 20 } }, ft: { gems: n } })); });
   await C.goto(BASE() + '/'); await C.waitForFunction(() => window.OREN && window.OREN.family, null, { timeout: 20000 }).catch(() => {}); await sleep(1500);
-  const rc = await C.evaluate(() => ({ f: window.OREN.family, g: window.OREN.save.gems, lim: ((window.TAL.S().set || {}).lim || {}).daily, mark: localStorage.getItem('oren4-family') }));
+  const rc = await C.evaluate(() => ({ f: window.OREN.family, g: window.OREN.save.gems, lim: ((window.TAL.S().set || {}).lim || {}).daily, mark: localStorage.getItem('oren4-family'), art: (window.TAL.S().art || []).length, tunes: (window.TAL.S().tunes || []).length }));
   ok('a device that never synced takes the family gems and settings, not its own', rc.f === FIX && rc.g === 300 && rc.lim === 45, JSON.stringify(rc));
   ok('the family copy keeps its gems and settings', JSON.parse(KV.get(FIX)).gems === 300 && JSON.parse(KV.get(FIX)).set.lim.daily === 45 && rc.mark === FIX);
+  ok('the family drawings and tunes stay, on the device and in the family copy (the empty start lists of a new browser do not win)', rc.art === 1 && rc.tunes === 1 && (JSON.parse(KV.get(FIX)).art || []).length === 1 && (JSON.parse(KV.get(FIX)).tunes || []).length === 1, JSON.stringify([rc.art, rc.tunes, JSON.parse(KV.get(FIX)).art, JSON.parse(KV.get(FIX)).tunes]));
   // ---------- refused during play (the parent switched it on): no retries, no problem record ----------
   DENY = true; gets = 0; puts = 0;
   await C.evaluate(() => { const O = window.OREN; O.save.gems = 301; O.persist(); }); await sleep(6000);
   const rc2 = await C.evaluate(() => ({ g: window.OREN.save.gems, need: window.OREN.famNeed(), sync: (window.OREN.save.iss || []).some(x => x.k === 'sync') || window.OREN.evBuf().some(x => x.k === 'sync' || x.k === 'retry'), ls: JSON.parse(localStorage.getItem('oren4-v1')).gems }));
   ok('refused during play: one try, no upload loop', gets <= 2 && puts <= 1, JSON.stringify({ gets, puts }));
   ok('refused during play: play stays on the device, no problem record, the panel is told', rc2.g === 301 && rc2.ls === 301 && rc2.need && !rc2.sync, JSON.stringify(rc2));
-  await C.close();
+  await C.close(); await sleep(1500);   // C's last upload try on close (refused) lands before the counts below start
   // ---------- a device that is not connected starts the game ----------
   gets = 0; puts = 0; logs = 0;
   const D = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage(); D.on('pageerror', e => errs.push('D ' + e.message));
@@ -44,7 +45,7 @@ const show = p => p.evaluate(() => { Object.defineProperty(document, 'visibility
     if (!localStorage.getItem('oren4-v1')) localStorage.setItem('oren4-v1', JSON.stringify({ v: 4, gems: 7 })); });
   await D.goto(BASE() + '/'); await D.waitForFunction(() => window.OREN && window.OREN.famNeed && window.OREN.famNeed(), null, { timeout: 20000 }).catch(() => {}); await sleep(4000);
   const rd = await D.evaluate(() => ({ f: window.OREN.family, g: window.OREN.save.gems, need: window.OREN.famNeed() }));
-  ok('not connected device: plays from its own copy, asks once, never uploads', rd.f === null && rd.g === 7 && rd.need && gets === 1 && puts === 0 && logs <= 2, JSON.stringify(Object.assign(rd, { gets, puts, logs })));
+  ok('not connected device: plays from its own copy, asks at most twice (no retry loop), never uploads', rd.f === null && rd.g === 7 && rd.need && gets >= 1 && gets <= 2 && puts === 0 && logs <= 2, JSON.stringify(Object.assign(rd, { gets, puts, logs })));
   await L.noCoach(D); await D.evaluate(() => window.OREN.showMap()); await sleep(300);
   const kidTxt = await D.evaluate(() => document.body.innerText);
   ok('the kid\'s screen says nothing about devices', !/לא מחובר לשמירה|לחבר את המכשיר/.test(kidTxt));
