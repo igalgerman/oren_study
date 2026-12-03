@@ -176,7 +176,7 @@ async function stories(b) {
 /* ---------- #1075: a light read gate before the questions (every story), and varied "what happened first?" / "why?" wording ---------- */
 async function gate1075(b) {
   const W = require('./walk');
-  const ctx = await b.newContext(L.VIEWPORT); await ctx.addInitScript(() => { window.__fast = true; window.__storyGate = true; window.__noFamily = true; });
+  const ctx = await b.newContext(L.VIEWPORT); await ctx.addInitScript(() => { window.__fast = true; window.__storyGate = true; window.__noFamily = true; window.__trial = { 'story-gate': true }; });
   const p = await ctx.newPage(); await p.goto(L.URL); await p.evaluate(() => localStorage.clear()); await p.reload(); await L.noCoach(p);
   await p.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.persist(); });
   const n1 = await p.evaluate(() => window.TAL.STORIES.length), n2 = await p.evaluate(() => window.READBANK2.stories.length);
@@ -196,6 +196,18 @@ async function gate1075(b) {
   const Q2 = await p.evaluate(() => { const R = window.READBANK2, W = new Map(); R.stories.forEach(s => s.q.forEach(q => { if (q[0] === 'seq') W.set(q[1], q[2]); })); const sp = new Set(R.speakList ? R.speakList() : []);
     return { ws: [...W.keys()], plain: [...W.values()], spoken: R.speakList ? [...W.keys()].every(x => sp.has(x)) : null }; });
   ok('#1457 every "first" wording points at the shown choices ("these") and none says first-in-the-story / before-everyone, spoken like the others', Q2.ws.length === 3 && Q2.ws.every(x => /אֵלֶּה/.test(x) && !/בַּסִּפּוּר|כֻּלָּם|הַדָּבָר/.test(x)) && Q2.plain.every(x => /אלה/.test(x)) && Q2.spoken !== false, JSON.stringify(Q2));
+  /* #1082 the on/off trial switch of the story gate: the arm alternates by local day inside the registry's window (oren2/trials.json), the change is on outside it, a pinned arm wins, and OFF really means no gate */
+  const reg = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'trials.json'), 'utf8')).trials.find(t => t.id === 'story-gate');
+  const dayAt = n => { const [y, m, d] = reg.start.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+  const arms = await p.evaluate(a => { const pin = window.__trial; delete window.__trial; const r = a.map(d => window.TAL_trial('story-gate', d)); window.__trial = pin; return r; }, [-1, 0, 1, 2, reg.days - 2, reg.days - 1, reg.days, reg.days + 1].map(dayAt));
+  ok('#1082 story-gate trial: on before the window, alternating on/off inside it (day 0 on), on after it', JSON.stringify(arms) === JSON.stringify([true, true, false, true, true, false, true, true]), JSON.stringify(arms));
+  ok('#1082 an unknown trial id is on, a pinned arm wins over the day', await p.evaluate(() => { const a = window.TAL_trial('no-such-trial'), b = window.TAL_trial('story-gate', '2000-01-01'); window.__trial = { 'story-gate': false }; const c = window.TAL_trial('story-gate', '2000-01-01'); window.__trial = { 'story-gate': true }; return a === true && b === true && c === false; }));
+  await p.evaluate(() => { window.__trial = { 'story-gate': false }; });
+  const off = await p.evaluate(() => { window.READBANK2.levelHook = null; window.TAL.readStory(0, () => {});
+    for (let c = 0; c < 8; c++) { const g = document.querySelector('#sTal .stgo'); if (!g || g.classList.contains('gated')) break; g.click(); }
+    const g = document.querySelector('#sTal .stgo'); return g ? { gated: g.classList.contains('gated'), hid: g.hidden } : null; });
+  ok('#1082 trial arm OFF: no read gate (the walk through the chapters reaches the questions, or the last button is open)', off === null || (!off.gated && !off.hid), JSON.stringify(off));
+  await p.evaluate(() => { window.__trial = { 'story-gate': true }; });
   await ctx.close();
 }
 

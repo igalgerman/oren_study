@@ -202,3 +202,11 @@ Order: G1, G2, G9, G10 in parallel; then G3; then G4, G5, G7, G8 in parallel; th
 - Relative thresholds (2x the median) for every confusion signal; absolute only for site and errors.
 - Kid privacy first: the only new event is the broken-image `err`; screenshots and numbers never leave the owner's key.
 - Out of scope, kept out: new game features, parent-facing analytics beyond this page, tracking beyond these checks.
+
+## Trials: on/off tests of game changes (#1082)
+A change can be tried on and off before it is kept, and the session analyzer (G3) measures it. Nothing new is stored or sent: the arm is the local calendar day.
+- **Registry** `oren2/trials.json`: one row per trial `{id, issue, start, days, measures, change}`. One trial at a time (windows never overlap), a fixed even length (2-60 days), the measures named up front from the closed list in `tools/game_health_trials.py` (`ans_ok_rate`, `idle_per_q`, `help_per_q`). A test validates the file.
+- **Switch** `TAL_trial('<id>')` (`oren2/trials.js`, the registry is injected by `build_talents.py`): true = the change is on (the shipped behaviour). Inside the window the arms alternate by day (day 0 on, day 1 off); outside it, and for an unknown id, it is on. The first switch is `story-gate` (the read gate of #1075).
+- **Result**: when a window is over, `tools/game_health_trials.py` (run by the game-health tick) compares the two arms on the named measures from the private `sessions.jsonl`. Numbers go only to `HOME/game_health/trials.json`. A trial is concluded once as `keep` (better on a measure, worse on none), `remove` (the reverse) or `unclear` (no difference, mixed, or under 5 sessions in an arm).
+- **GitHub**: only `tools/game_health_file.py` writes, from `trial_conclusions.json` = `[{trial, verdict}]` (a registered id and one of three words). The task text is a fixed template with no numbers; it asks to remove the switch and either keep or drop the change.
+- To run another trial: add a row after the previous window ends, wire its switch with `TAL_trial('<id>')`, and later remove the row with the switch.
