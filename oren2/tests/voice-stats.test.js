@@ -42,8 +42,8 @@ const INIT = () => {
         if ((/MISSING/.test(t) && !fixed) || (/FLAKY/.test(t) && tries === 1)) { a.error = { code: 4 }; a.onerror && a.onerror(); return; }
         if (/NET/.test(t)) { a.error = { code: 2 }; a.onerror && a.onerror(); return; }
         if (/SLOW/.test(t)) return;
-        a.paused = false; window.__played.push(t); window.__aev.push(['start', t]); a.onplay && a.onplay(); a.onplaying && a.onplaying();
-        setTimeout(() => { if (a.paused) return; a.paused = true; a.ended = true; window.__aev.push(['end', t]); a.onended && a.onended(); }, 40);
+        a.paused = false; window.__played.push(t); window.__aev.push(['start', t]); a.onplay && a.onplay(); a.onplaying && a.onplaying(); window.__au = a;
+        setTimeout(() => { if (a.paused) return; a.paused = true; a.ended = true; window.__aev.push(['end', t]); a.onended && a.onended(); }, /VLONG/.test(t) ? 7000 : /LONG/.test(t) ? 900 : 40);
       }, 20);
       return Promise.resolve();
     };
@@ -334,6 +334,22 @@ const INIT = () => {
     ok('missing report: all recorded -> 0', z.code === 0 && /^missing=0$/m.test(z.out) && /0 of 25 /.test(z.log), z.out.trim());
     const e = run(fs.mkdtempSync(path.join(os.tmpdir(), 'vmiss-')));
     ok('missing report: no sentence list yet -> says so, exits 0', e.code === 0 && /no sentence list/.test(e.log) && !/^missing=/m.test(e.out), e.log.trim() + ' | ' + e.out.trim()); }
+  // #1715 a clip stopped before its end writes ONE clip event with cut:1 (real = ms played); a clip that ends is unchanged
+  { const { ctx, p } = await open('https://oren.test');
+    await p.waitForFunction(() => window.__gv && window.__gv.ok, null, { timeout: 8000 });
+    const clips = () => p.evaluate(() => window.__EV.buf.filter(e => e.k === 'clip').map(e => ({ ...e })));
+    const start = async t => { await p.evaluate(() => { window.__fast = false; window.__EV.buf.length = 0; }); await speak(p, t); await sleep(250); };
+    const T = 'כֶּלֶב LONG גָּדוֹל';
+    await start('חָתוּל קָטָן'); await sleep(300);
+    let c = await clips(); ok('#1715 a clip that plays to its end: one clip event, no cut', c.length === 1 && !('cut' in c[0]), JSON.stringify(c));
+    await start(T); await p.evaluate(() => window.OREN.hush()); await sleep(1100);
+    c = await clips(); ok('#1715 hush: one clip event with cut:1 and the ms it played', c.length === 1 && c[0].cut === 1 && c[0].real >= 100 && c[0].real < 800 && typeof c[0].exp === 'number', JSON.stringify(c));
+    await start(T); await p.evaluate(() => { const a = window.__au; a.error = { code: 2 }; a.onerror(); }); await sleep(1100);
+    c = await clips(); ok('#1715 audio error while playing: exactly one clip event with cut:1 (the one retry may play and end by itself)', c.filter(e => e.cut).length === 1 && c.find(e => e.cut).real >= 100, JSON.stringify(c));
+    // a newer line replaces a clip that is still playing: the speech guard moves the queue on (simulated with done()) while the clip has not ended
+    await start('ב VLONG'); await p.evaluate(() => { window.OREN.say('חָתוּל קָטָן'); window.__sq.cur.done(); }); await sleep(600);
+    c = await clips(); const cu = c.filter(e => e.cut); ok('#1715 a newer line replaces the clip: exactly one cut event, the new clip ends normally', cu.length === 1 && cu[0].real >= 100 && c.length === 2 && c.filter(e => !e.cut).length === 1, JSON.stringify(c));
+    await ctx.close(); }
   // #1074 per clip: id, expected and real length, replays, wait; the parent's "bad voice" button marks only the tapped words (synthetic text only)
   { const { ctx, p } = await open('https://oren.test');
     await p.waitForFunction(() => window.__gv && window.__gv.ok, null, { timeout: 8000 });
