@@ -14,3 +14,8 @@
 - Never run recover.py without refresh/--open/--install. Never touch the safety stop.
 - Never label batch members blocked. Observer 'merge now' lines: never merge without TEST: PASS / owner OK.
 - Owner (30 Nov): usage savings first; owner-applied changes come as a ready script.
+
+## UPDATE 3 Dec 13:25
+- PR 1806 merged. PR 1810 head bda4d93d (tour.js parent-live fix 3): cloud review running (started ~13:21); inspector OK for ONE T3 run round 3 after review PASS (no round 4 without asking inspector); card only after TEST: PASS. Due 2026-12-03 15:00 on issue 1614.
+- PR 1815 (1757): cloud fix started ~13:21. Issue 1816 filed (owner card spam for PR 1797), P1 ready. 1339 raised to P1 (chain head). 1727 labels freed (PR 1805 held for owner history answer). 1716 body has Due 2026-12-05. 1799 labelled ready.
+- Do NOT run runner.py --help (it starts a pass).
