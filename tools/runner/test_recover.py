@@ -125,7 +125,7 @@ with tempfile.TemporaryDirectory() as d:
     assert log["start"][0] == ("orchestrator", "") and (Path(d) / "frozen").exists() and log["comment"] == [] and log["relabel"] == []
     assert "not reachable" in log["tell"][0] and "'oren' not found" in log["tell"][0]
 
-# --install: at-logon task for this user, 1 min delay, runs recover.cmd
+# --install: at-logon task for this user, 1 min delay, runs pythonw recover.py
 c = rc.install_cmd(r"C:\py\pythonw.exe", r"C:\work\a\tools\runner\recover.py", r"PC\owner")
 assert c[:2] == ["schtasks", "/Create"] and c[c.index("/SC") + 1] == "ONLOGON" and c[c.index("/TN") + 1] == "Oren recover"
 assert c[c.index("/RU") + 1] == r"PC\owner" and c[c.index("/TR") + 1] == r'"C:\py\pythonw.exe" "C:\work\a\tools\runner\recover.py"' and "/DELAY" in c

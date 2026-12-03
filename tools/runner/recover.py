@@ -1,4 +1,4 @@
-"""Recover (#140): `tools/recover.cmd` runs at Windows logon (Task Scheduler task, installed once by `tools/recover.cmd --install`).
+"""Recover (#140): `pythonw recover.py` runs at Windows logon (Task Scheduler task, installed once by `tools/recover.cmd --install`; #1861: no console window).
 The WHOLE recovery after a restart (planned freeze #139, or a crash), in order:
   1. clears stale .runs/*.lock files (dead pid, or taken before this boot), starts Herdr if it is not running
   2. removes finished terminals left by the restart (by address, never by name)

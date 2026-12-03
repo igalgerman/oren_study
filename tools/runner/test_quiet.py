@@ -42,7 +42,9 @@ _scan_bad = []
 for fp in sorted(HERE.glob("*.py")):
     if fp.name.startswith("test_") or fp.name in ALLOW_NO_FLAG: continue
     src = fp.read_text(encoding="utf-8")
-    for m in re.finditer(r"(subprocess\.(?:run|Popen|call|check_output|check_call)|\(popen or subprocess\.Popen\))\(", src):
+    aliases = re.findall(r"^(\w+)\s*=\s*subprocess\.(?:run|Popen|call|check_output|check_call)\b", src, re.M)   # e.g. RUN = subprocess.run -> RUN(...) is a subprocess call too
+    names = "|".join([r"subprocess\.(?:run|Popen|call|check_output|check_call)", r"\(popen or subprocess\.Popen\)"] + [rf"\b{a}" for a in aliases])
+    for m in re.finditer(rf"(?<![\w.])({names})\(", src):
         i, depth = m.end(), 1
         while depth: depth += {"(": 1, ")": -1}.get(src[i], 0); i += 1
         call = src[m.start():i]

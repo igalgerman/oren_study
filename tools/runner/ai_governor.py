@@ -142,7 +142,8 @@ def ask(text):
     t = api_credit.ask("ai_governor", text, MODEL, TIMEOUT_S)     # #1352: the monthly API credit (direct API; None = off/refused -> the claude path)
     if t is not None: return True, t
     import usage_entities as UE; UE.log_start("governor", MODEL)   # #1482
-    try: p = RUN(command(), input=text, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S)
+    import runner as R
+    try: p = RUN(command(), input=text, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S, creationflags=R.no_window())   # #1861: pythonw parent -> no console for claude
     except subprocess.TimeoutExpired: return False, f"timeout after {TIMEOUT_S // 60} min"
     except OSError as e: return False, f"could not start claude: {e!r}"
     if p.returncode: return False, f"claude exit {p.returncode}"
