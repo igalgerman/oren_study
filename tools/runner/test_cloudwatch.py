@@ -132,7 +132,7 @@ assert not CW.sync(r.gh, told.append, now, {}, on=False), "cloud_watch = false: 
 assert not CW.sync(lambda *a, **k: (1, "boom"), told.append, now, {}, on=True), "gh error: the PC runs the check"
 old_runs = Runs([(14, now - 2 * 3600, did("x"))]); told = []
 assert not CW.sync(old_runs.gh, told.append, now, {}, on=True) and told == [] and old_runs.views == [], "older than an hour: not relayed"
-assert "cloud_watch = false" in (ROOT / "tools/runner/config.toml").read_text(encoding="utf-8"), "ships off until the owner OKs the cost (KEEP)"
+assert re.search(r"(?m)^cloud_watch = true\b", (ROOT / "tools/runner/config.toml").read_text(encoding="utf-8")), "on since the owner chose option 1 (#1741)"
 assert CW.enabled({"cloud_watch": True}) and not CW.enabled({"cloud_watch": False}) and not CW.enabled({})
 
 # 7) the PC-side checks honour the skip: due runs only `owner` issues, stuck stays quiet (no alarm), parked keeps only its alarms
@@ -162,6 +162,17 @@ assert ST.tick(w.gh, told.append, lambda s: None, now=now + 7 * 3600, questions=
 w = World(issues=[issue(301, labels=(), updated=now - 7 * 3600)]); told = []
 assert ST.tick(w.gh, told.append, lambda s: None, now=now, questions=lambda: [], st={"at": 0}, claim=lambda n, h, m: CW.claim_stuck(w.gh, n, h, m)) and told
 assert CW.STUCK_MARK in w.comments["301"][0]["body"], "the PC leaves the marker, so cloud-watch stays silent"
+
+# 7b) #1741 guard: a private repo bills Actions minutes -> cloud-watch does nothing and alarms (TELL, relayed by the PC); public/unknown runs
+vis = lambda private: (lambda *a: (0, json.dumps({"private": private})))
+assert CW.repo_private(vis(True)) is True and CW.repo_private(vis(False)) is False
+assert CW.repo_private(lambda *a: (1, "boom")) is None and CW.repo_private(lambda *a: (0, "not json")) is None
+lines = []
+assert CW.main(api=vis(True), log=lines.append, runner=lambda: 1 / 0) == 0, "private: the checks never run"
+assert len(lines) == 1 and lines[0].startswith(CW.TELL) and "private" in lines[0] and CW.RAN not in lines[0], lines
+lines = []
+assert CW.main(api=vis(False), log=lines.append, runner=lambda: {"ok": 1}) == 0 and not any(CW.TELL in l for l in lines), "public: runs"
+assert CW.main(api=lambda *a: (1, "x"), log=lambda l: None, runner=lambda: {"ok": 1}) == 0, "visibility unreadable: runs (never blocks on a read error)"
 
 # 8) the workflow (read as text: the CI job has no PyYAML): schedule every 10 min + dispatch, least permissions, runs cloudwatch.py,
 #    a short timeout, and the job is gated on the repo variable CLOUD_WATCH (money, KEEP: unset = skipped, nothing billed)
