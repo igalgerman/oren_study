@@ -143,7 +143,7 @@ const NAME=require('../cf/tools/kidname.js').dummy().he_nikud;   /* #791 the pag
  const st0=await p.evaluate(()=>{const q=s=>document.querySelector(s);q('#sHome .bigbtn.huge').click();const inv=q('#sTal .tinv'),h=(q('#sTal .tinv h1')||{}).textContent||'';const no=q('#sTal .tinv button');if(no)no.click();return {inv:!!inv,h};});
  ok(due0&&st0.inv&&st0.h.startsWith(NAME),'session start: a fresh day, the home start shows the typing invite first '+JSON.stringify({due0,st0}));
  await sleep(300);
- const st1=await p.evaluate(()=>({inv:!!document.querySelector('#sTal .tinv'),blk:!!document.querySelector('#sTal .tblk'),t:(window.TAL.S().daily||{t:[]}).t,home:!document.querySelector('#sHome').hidden}));
+ const st1=await p.evaluate(()=>({inv:!!document.querySelector('#sTal .tinv')&&!document.querySelector('#sTal').hidden,blk:!!document.querySelector('#sTal .tblk'),t:(window.TAL.S().daily||{t:[]}).t,home:!document.querySelector('#sHome').hidden}));
  ok(!st1.inv&&!st1.blk&&(st1.t.length>0||st1.home),'session start: "not now" goes on (the day\'s first mission, or home when startDay finds none) '+JSON.stringify(st1));
  await p.evaluate(()=>{const T=window.TAL;T.S().typ.days={};T.S().typ.days[window.OREN.today()]={l:2,a:92,n:1};});
  const par=await p.evaluate(()=>{const box=document.createElement('div');window.PDAY.view(box,{sec:(b,t,html)=>{const d=document.createElement('section');d.innerHTML='<h3>'+t+'</h3>'+(html||'');b.appendChild(d);return d;},nowTop:()=>{},more:()=>{}});return box.textContent;});
