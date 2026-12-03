@@ -202,10 +202,15 @@ const coachSay=t=>{const F=window.FRIEND;let ok=false;try{ok=!!(F&&F.hint&&F.hin
 const COACHED=[];   /* the lines the coach said on this page (the tests read it) */
 const coach=t=>{COACHED.push(t);if(COACHED.length>40)COACHED.shift();return coachSay(t);};
 /* #1742 the coach shows it on the board: the squares light up one after the other, then he says "עַכְשָׁו אַתָּה!" (every lesson, the game too) */
-const SHOW={n:0,shown:0,said:false};
-function litShow(el,sqs,then){SHOW.n=sqs.length;SHOW.shown=0;SHOW.said=false;let k=0;
-  const last=()=>{SHOW.said=true;coachSay(NOW);if(then)then();setTimeout(()=>el.querySelectorAll('.cq.lit').forEach(c=>c.classList.remove('lit')),D(1200));};
-  const step=()=>{if(!el.isConnected)return;if(k>=sqs.length)return last();const c=el.querySelector(`.cq[data-s="${sqs[k++]}"]`);if(c)c.classList.add('lit');SHOW.shown=k;setTimeout(step,D(450));};
+const SHOW={n:0,shown:0,said:false,hold:0,quiet:false,id:0};
+/* #1765 the screen's auto-read (#398) must not cut the coach's story: while he talks the auto-read is held (__autoSaid in the future); the hold ends with the show, or on a tap (then the show ends quietly, no "now you") */
+function holdAuto(ms,wrap){const id=++SHOW.id;SHOW.quiet=false;SHOW.hold=Date.now()+ms;window.__autoSaid=SHOW.hold;
+  const rel=()=>{if(SHOW.id===id&&SHOW.hold){SHOW.hold=0;window.__autoSaid=Date.now();}};
+  SHOW.release=rel;setTimeout(rel,ms);
+  if(wrap)wrap.addEventListener('pointerdown',()=>{if(SHOW.hold){SHOW.quiet=true;rel();}},{once:true});}
+function litShow(el,sqs,then){SHOW.n=sqs.length;SHOW.shown=0;SHOW.said=false;let k=0;const id=SHOW.id;
+  const last=()=>{SHOW.said=true;if(SHOW.id!==id||SHOW.quiet){if(then)then();return;}if(SHOW.release)SHOW.release();coachSay(NOW);if(then)then();setTimeout(()=>el.querySelectorAll('.cq.lit').forEach(c=>c.classList.remove('lit')),D(1200));};
+  const step=()=>{if(!el.isConnected||SHOW.quiet||SHOW.id!==id)return;if(k>=sqs.length)return last();const c=el.querySelector(`.cq[data-s="${sqs[k++]}"]`);if(c)c.classList.add('lit');SHOW.shown=k;setTimeout(step,D(450));};
   setTimeout(step,D(600));}
 
 /* ---------- a short lesson = a few tasks; each task calls done(errors) once ---------- */
@@ -219,7 +224,7 @@ function lesson(id,title,tasks,back,opts={}){let i=0,err=0,gems=0;O.setScreen('s
     if(!was&&STICK[id]&&fin(id)){const sl=stickLine(id);sub=sub?sub+' '+sl:sl;}   /* #1750 a new sticker the first time a chapter is done */
     T.result({title:opts.done||'כָּל הַכָּבוֹד!',sub,stars:st,gems:gems+bonus,back,again:opts.again});}
   window.__quiz={get ans(){return CUR&&CUR.ans?CUR.ans():undefined;},get i(){return i;},get wrap(){return wrap;}};
-  show();if(opts.coach){if(CUR&&CUR.el&&CUR.lit&&CUR.lit.length)litShow(CUR.el,CUR.lit);else{SHOW.n=0;SHOW.said=true;coachSay(NOW);}}}
+  show();if(opts.coach){if(CUR&&CUR.el&&CUR.lit&&CUR.lit.length){holdAuto(8000+CUR.lit.length*D(450)+D(1200),wrap);litShow(CUR.el,CUR.lit);}else{holdAuto(8000,wrap);SHOW.n=0;SHOW.said=true;coachSay(NOW);}}}
 const prompt=(wrap,html,sub)=>{const c=h('div','prq tqc czq',`<div class="qq">${html}</div>${sub?`<div class="czsub">${sub}</div>`:''}`);wrap.appendChild(c);say(html+(sub?' '+sub:''));return c;};
 const note=(wrap)=>{const n=h('div','lcap czmsg','');wrap.appendChild(n);return n;};
 /* multiple choice (same look as the game's quizzes; .chs children so the shared test loop can answer) */

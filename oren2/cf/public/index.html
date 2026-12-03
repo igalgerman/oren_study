@@ -4093,7 +4093,7 @@ button.shake{animation:holdshake .5s}
 .czb .cq.sel{background:#f6d860}.czb .cq.last{box-shadow:inset 0 0 0 100px rgba(255,214,0,.28)}
 .czb .cq.good{box-shadow:inset 0 0 0 100px rgba(79,191,99,.55)}
 .czb .cq.chk{background:radial-gradient(#ff6b5a 0 45%,transparent 75%),#e9b8a0}
-.czb .cq.hint{animation:czh .8s ease-in-out infinite}
+.czb .cq.hint{animation:czh .8s ease-in-out infinite;box-shadow:inset 0 0 0 4px rgba(58,143,196,.95)}
 .czb .cq.bad{animation:czx .6s}
 @keyframes czh{50%{box-shadow:inset 0 0 0 100px rgba(58,143,196,.55)}}
 @keyframes czx{0%,60%{box-shadow:inset 0 0 0 100px rgba(228,87,46,.7)}100%{box-shadow:none}}
@@ -10781,10 +10781,15 @@ const coachSay=t=>{const F=window.FRIEND;let ok=false;try{ok=!!(F&&F.hint&&F.hin
 const COACHED=[];   /* the lines the coach said on this page (the tests read it) */
 const coach=t=>{COACHED.push(t);if(COACHED.length>40)COACHED.shift();return coachSay(t);};
 /* #1742 the coach shows it on the board: the squares light up one after the other, then he says "עַכְשָׁו אַתָּה!" (every lesson, the game too) */
-const SHOW={n:0,shown:0,said:false};
-function litShow(el,sqs,then){SHOW.n=sqs.length;SHOW.shown=0;SHOW.said=false;let k=0;
-  const last=()=>{SHOW.said=true;coachSay(NOW);if(then)then();setTimeout(()=>el.querySelectorAll('.cq.lit').forEach(c=>c.classList.remove('lit')),D(1200));};
-  const step=()=>{if(!el.isConnected)return;if(k>=sqs.length)return last();const c=el.querySelector(`.cq[data-s="${sqs[k++]}"]`);if(c)c.classList.add('lit');SHOW.shown=k;setTimeout(step,D(450));};
+const SHOW={n:0,shown:0,said:false,hold:0,quiet:false,id:0};
+/* #1765 the screen's auto-read (#398) must not cut the coach's story: while he talks the auto-read is held (__autoSaid in the future); the hold ends with the show, or on a tap (then the show ends quietly, no "now you") */
+function holdAuto(ms,wrap){const id=++SHOW.id;SHOW.quiet=false;SHOW.hold=Date.now()+ms;window.__autoSaid=SHOW.hold;
+  const rel=()=>{if(SHOW.id===id&&SHOW.hold){SHOW.hold=0;window.__autoSaid=Date.now();}};
+  SHOW.release=rel;setTimeout(rel,ms);
+  if(wrap)wrap.addEventListener('pointerdown',()=>{if(SHOW.hold){SHOW.quiet=true;rel();}},{once:true});}
+function litShow(el,sqs,then){SHOW.n=sqs.length;SHOW.shown=0;SHOW.said=false;let k=0;const id=SHOW.id;
+  const last=()=>{SHOW.said=true;if(SHOW.id!==id||SHOW.quiet){if(then)then();return;}if(SHOW.release)SHOW.release();coachSay(NOW);if(then)then();setTimeout(()=>el.querySelectorAll('.cq.lit').forEach(c=>c.classList.remove('lit')),D(1200));};
+  const step=()=>{if(!el.isConnected||SHOW.quiet||SHOW.id!==id)return;if(k>=sqs.length)return last();const c=el.querySelector(`.cq[data-s="${sqs[k++]}"]`);if(c)c.classList.add('lit');SHOW.shown=k;setTimeout(step,D(450));};
   setTimeout(step,D(600));}
 
 /* ---------- a short lesson = a few tasks; each task calls done(errors) once ---------- */
@@ -10798,7 +10803,7 @@ function lesson(id,title,tasks,back,opts={}){let i=0,err=0,gems=0;O.setScreen('s
     if(!was&&STICK[id]&&fin(id)){const sl=stickLine(id);sub=sub?sub+' '+sl:sl;}   /* #1750 a new sticker the first time a chapter is done */
     T.result({title:opts.done||'כָּל הַכָּבוֹד!',sub,stars:st,gems:gems+bonus,back,again:opts.again});}
   window.__quiz={get ans(){return CUR&&CUR.ans?CUR.ans():undefined;},get i(){return i;},get wrap(){return wrap;}};
-  show();if(opts.coach){if(CUR&&CUR.el&&CUR.lit&&CUR.lit.length)litShow(CUR.el,CUR.lit);else{SHOW.n=0;SHOW.said=true;coachSay(NOW);}}}
+  show();if(opts.coach){if(CUR&&CUR.el&&CUR.lit&&CUR.lit.length){holdAuto(8000+CUR.lit.length*D(450)+D(1200),wrap);litShow(CUR.el,CUR.lit);}else{holdAuto(8000,wrap);SHOW.n=0;SHOW.said=true;coachSay(NOW);}}}
 const prompt=(wrap,html,sub)=>{const c=h('div','prq tqc czq',`<div class="qq">${html}</div>${sub?`<div class="czsub">${sub}</div>`:''}`);wrap.appendChild(c);say(html+(sub?' '+sub:''));return c;};
 const note=(wrap)=>{const n=h('div','lcap czmsg','');wrap.appendChild(n);return n;};
 /* multiple choice (same look as the game's quizzes; .chs children so the shared test loop can answer) */
@@ -15293,7 +15298,7 @@ function sugSec(box,sec){const days=[...Array(7)].map((_,i)=>DL.rows(dayAt(i)));
 /* #429 what he learned on day d: up to 3 lines from the goal table (goals.js, x.lg on his finished lines); none -> hidden */
 /* #1742 the chess course step he reached (one line; hidden until he played chess) */
 /* #1750 + the level vs the friend, the games vs the friend that day, the chapters done */
-function chessSec(box,d,sec){const C=window.CHESS,s=C&&C.progress?C.progress():null;if(!s||!s.played)return;const P=C.parentInfo?C.parentInfo(d):null;const row=t=>`<div class="prow"><span class="pn">${t}</span></div>`;
+function chessSec(box,d,sec){if(d!==today())return;const C=window.CHESS,s=C&&C.progress?C.progress():null;if(!s||!s.played)return;const P=C.parentInfo?C.parentInfo(d):null;const row=t=>`<div class="prow"><span class="pn">${t}</span></div>`;
   sec(box,'שחמט',row(s.finished?'סיים את הקורס':`שלב ${s.step} מתוך ${s.total}: ${plain(s.name)}`)+(P?row(`רמת המשחק מול החבר: ${P.lvl} מתוך ${P.max}`)+row(`משחקים מול החבר ביום הזה: ${P.games}${P.games?` (ניצחונות: ${P.wins})`:''}`)+row(`פרקים שהושלמו: ${P.chapters} מתוך ${P.total}`):''));}
 function learnSec(box,d,sec){const G=window.GOALS;const L=G&&G.learned?G.learned(d).slice(0,3):[];if(!L.length)return;
   const s=sec(box,'מה למד היום',`<ul>${L.map(x=>`<li>${x}</li>`).join('')}</ul>`);s.classList.add('pdlearn');}
