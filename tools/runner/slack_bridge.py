@@ -382,7 +382,9 @@ class Bridge:
                 h = hashlib.sha1(text.encode("utf-8")).hexdigest()
                 if h == lg["last"]: return refuse("instant-duplicate")
                 if (lg["log"] and now - lg["log"][-1] < INSTANT_GAP_S) or len(lg["log"]) >= INSTANT_PER_HOUR: return refuse("instant-rate")
-                self.post(self.dot_channel, text); lg["log"].append(now); lg["last"] = h; self.stats["last_out"] = now; self.save(); return "posted"
+                self.post(self.dot_channel, text); lg["log"].append(now); lg["last"] = h
+                if self.factory is not None: self.factory.watch(text)               # #1903 FACTORY TASK/CONFIRM/ACTION expects ROY ACK|NACK within 60 s
+                self.stats["last_out"] = now; self.save(); return "posted"
             if op == "post":
                 self.api_topics._check(topic)
                 text = clean(item.get("text"))
