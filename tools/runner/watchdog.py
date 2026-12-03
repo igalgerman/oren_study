@@ -942,7 +942,7 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick)):
             step(name, fn)
 
@@ -1508,6 +1508,23 @@ def health_tick():
     health.tick()
     import health_act; importlib.reload(health_act)       # #1223 (H5-H8): red alarm, healing ladder, card, daily line; works on the state health.tick just wrote
     health_act.run(alarm=alarm)
+
+_slack = {"last": 0.0}
+def slack_bridge_tick():
+    """#1831: every 30 s keep the Slack bridge process alive: heartbeat older than a limit -> restart it; down / idle -> ONE alarm to the
+    orchestrator (never the owner). Off with config [slack] enabled = false, and quiet until the tokens exist (slack_bridge.load_conf)."""
+    if time.time() - _slack["last"] < 30: return
+    _slack["last"] = time.time()
+    import slack_bridge as SB, slack_io as SI; importlib.reload(SB)
+    sp = R.RUNS / "slack_bridge_watch.json"
+    try: st = json.loads(sp.read_text(encoding="utf-8"))
+    except (OSError, ValueError): st = {}
+    beat = SI.read_beat()
+    def restart(): SI.stop(beat); log(f"slack bridge: restart rc={SI.start()}")
+    SB.watch(time.time(), beat, st, lambda t: (log("slack bridge alarm: " + t[:120]), _send_orch(t)), restart,
+             configured=bool((R.CFG.get("slack") or {}).get("enabled", True)) and SB.load_conf() is not None)
+    try: sp.write_text(json.dumps(st), encoding="utf-8")
+    except OSError: pass
 
 _imod = {"last": 0.0}
 def inspector_mod_tick():

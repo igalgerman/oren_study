@@ -1,0 +1,181 @@
+"""#1831 Slack bridge glue: stdlib-only Socket Mode WebSocket client, the few Slack web calls, the outbox, the process entry.
+The pure rules live in slack_bridge.py (tested with fakes). The ONLY thing Slack input can trigger here is `hc send inspector <quoted data>`.
+Tokens are read from ~/.oren/slack by slack_bridge.load_conf and used only in request headers / the connect URL: never printed or logged.
+Usage:  python3 slack_io.py run                       (the bridge process; the watchdog starts it)
+        python3 slack_io.py post --topic T --text X   (the INSPECTOR queues a post for a topic channel; filtered again by the bridge)
+        python3 slack_io.py topic create|archive T    (the inspector manages a topic channel from the allow-list)"""
+import argparse, base64, hashlib, json, os, socket, ssl, struct, subprocess, sys, time, urllib.parse, urllib.request
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import slack_bridge as B
+
+RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
+BEAT, OUTBOX, FLAGS, LOG = RUNS / "slack_bridge.beat", RUNS / "slack_outbox", RUNS / "slack_flags.log", RUNS / "slack_bridge.log"
+GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+# ---------- minimal RFC 6455 client (text frames, ping/pong, close) ----------
+class WS:
+    def __init__(self, url, timeout=20):
+        u = urllib.parse.urlparse(url); port = u.port or 443
+        self.sock = ssl.create_default_context().wrap_socket(socket.create_connection((u.hostname, port), timeout=timeout), server_hostname=u.hostname)
+        key = base64.b64encode(os.urandom(16)).decode()
+        path = u.path + ("?" + u.query if u.query else "")
+        self.sock.sendall((f"GET {path} HTTP/1.1\r\nHost: {u.hostname}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                           f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        head = b""
+        while b"\r\n\r\n" not in head:
+            c = self.sock.recv(4096)
+            if not c: raise ConnectionError("handshake closed")
+            head += c
+        head, self.buf = head.split(b"\r\n\r\n", 1)
+        want = base64.b64encode(hashlib.sha1((key + GUID).encode()).digest()).decode()
+        if b" 101 " not in head.split(b"\r\n")[0] or want.lower() not in head.decode("latin-1").lower(): raise ConnectionError("handshake refused")
+        self.msg = b""
+
+    def _frame(self):
+        """-> (opcode, fin, payload) from the buffer, or None when incomplete."""
+        b = self.buf
+        if len(b) < 2: return None
+        n, i = b[1] & 0x7F, 2
+        if n == 126:
+            if len(b) < 4: return None
+            n, i = struct.unpack(">H", b[2:4])[0], 4
+        elif n == 127:
+            if len(b) < 10: return None
+            n, i = struct.unpack(">Q", b[2:10])[0], 10
+        if n > 1 << 22: raise ConnectionError("frame too large")
+        if len(b) < i + n: return None
+        self.buf = b[i + n:]
+        return b[0] & 0x0F, bool(b[0] & 0x80), b[i:i + n]
+
+    def _send(self, op, data=b""):
+        mask = os.urandom(4); n = len(data)
+        head = bytes([0x80 | op]) + (bytes([0x80 | n]) if n < 126 else bytes([0x80 | 126]) + struct.pack(">H", n) if n < 65536 else bytes([0x80 | 127]) + struct.pack(">Q", n))
+        self.sock.sendall(head + mask + bytes(c ^ mask[k % 4] for k, c in enumerate(data)))
+
+    def send(self, text): self._send(1, text.encode("utf-8"))
+
+    def recv(self, timeout):
+        """-> a text message, or None when nothing arrived within `timeout` s. Ping is answered here; close raises ConnectionError."""
+        end = time.time() + timeout
+        while True:
+            f = self._frame()
+            if f is None:
+                left = end - time.time()
+                if left <= 0: return None
+                self.sock.settimeout(left)
+                try: c = self.sock.recv(65536)
+                except (socket.timeout, ssl.SSLWantReadError): return None
+                if not c: raise ConnectionError("closed")
+                self.buf += c; continue
+            op, fin, data = f
+            if op == 9: self._send(10, data); return ""            # ping -> pong; "" counts as a frame for the heartbeat (json.loads would fail: caller skips)
+            if op == 8: raise ConnectionError("closed by server")
+            if op in (1, 0): self.msg += data
+            if fin and op in (1, 0): m, self.msg = self.msg, b""; return m.decode("utf-8", "replace")
+
+# ---------- Slack web API (tokens only in the Authorization header) ----------
+def api(method, token, **params):
+    req = urllib.request.Request("https://slack.com/api/" + method, data=json.dumps(params).encode(),
+                                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json; charset=utf-8"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r: d = json.loads(r.read().decode("utf-8"))
+    except Exception as e: raise RuntimeError(f"slack {method}: {type(e).__name__}") from None    # never include the URL or headers
+    if not d.get("ok"): raise RuntimeError(f"slack {method}: {d.get('error', 'error')}")
+    return d
+
+class SlackIO:
+    """io for slack_bridge.run: open_url + connect."""
+    def __init__(self, conf): self.conf = conf
+    def open_url(self): return api("apps.connections.open", self.conf.app)["url"]
+    def connect(self, url): return _PingSafe(WS(url))
+
+class _PingSafe:
+    """A pong-only frame returns '' from WS.recv: count it as a frame but hand the loop a harmless no-op envelope."""
+    def __init__(self, ws): self.ws = ws
+    def recv(self, timeout):
+        m = self.ws.recv(timeout)
+        return '{"type":"ping"}' if m == "" else m
+    def send(self, text): self.ws.send(text)
+
+class SlackTopicsApi:
+    def __init__(self, bot): self.bot = bot
+    def list(self): return api("conversations.list", self.bot, types="public_channel", exclude_archived=True, limit=1000)["channels"]
+    def create(self, name): return api("conversations.create", self.bot, name=name)["channel"]["id"]
+    def archive(self, cid): api("conversations.archive", self.bot, channel=cid)
+
+# ---------- glue ----------
+def _hc_send(role, text):
+    import runner as R
+    return R.hc("send", "inspector", text, timeout=30)[0] if role == "inspector" else 1      # the ONLY command Slack input can trigger
+
+def _flag(why):
+    try: FLAGS.parent.mkdir(parents=True, exist_ok=True); FLAGS.open("a", encoding="utf-8").write(f"{int(time.time())} dropped {why}\n")
+    except OSError: pass
+
+def _outbox():
+    items = []
+    for f in sorted(OUTBOX.glob("*.json")) if OUTBOX.is_dir() else []:
+        try: items.append(json.loads(f.read_text(encoding="utf-8")))
+        except (OSError, ValueError): pass
+        try: f.unlink()
+        except OSError: pass
+    return items
+
+def queue(item):
+    OUTBOX.mkdir(parents=True, exist_ok=True)
+    (OUTBOX / f"{int(time.time() * 1000)}-{os.getpid()}.json").write_text(json.dumps(item), encoding="utf-8")
+
+def _names():
+    try: import scrub; return scrub.names()
+    except Exception: return []
+
+def main_run():
+    conf = B.load_conf()
+    if not conf: print("slack bridge: not configured (no tokens in the private folder)"); return 3
+    names = _names()
+    topics = B.Topics(SlackTopicsApi(conf.bot))
+    br = B.Bridge(conf.owner_id, send=_hc_send, flag=_flag, names=names, api_topics=topics,
+                  post=(lambda ch, t: api("chat.postMessage", conf.bot, channel=ch, text=t, unfurl_links=False)) if names else None)   # no names list: no outbound post (fail closed)
+    if not names: _flag("no-names-list: outbound off")
+    B.run(SlackIO(conf), br, B.Heartbeat(BEAT), outbox=_outbox)
+    return 0
+
+def start():
+    """Watchdog: start the bridge process detached (list args, no shell); log to .runs/slack_bridge.log. -> 0 / 1."""
+    try:
+        RUNS.mkdir(parents=True, exist_ok=True)
+        kw = {"creationflags": 0x08000000 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
+        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "run"], stdout=LOG.open("a"), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=str(HERE), **kw)
+        return 0
+    except OSError: return 1
+
+def stop(beat):
+    """Stop the process named in the heartbeat (if it is alive and not us). Windows: taskkill (os.kill would terminate with any signal)."""
+    pid = (beat or {}).get("pid")
+    if not pid or int(pid) == os.getpid(): return
+    import runner as R
+    if not R.pid_alive(int(pid)): return
+    if os.name == "nt": R.run(["taskkill", "/F", "/T", "/PID", str(int(pid))], timeout=30)
+    else:
+        try: os.kill(int(pid), 15)
+        except OSError: pass
+
+def read_beat():
+    try: return json.loads(BEAT.read_text(encoding="utf-8"))
+    except (OSError, ValueError): return None
+
+def main(argv):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("run")
+    p = sub.add_parser("post"); p.add_argument("--topic", required=True); p.add_argument("--text", required=True)
+    t = sub.add_parser("topic"); t.add_argument("op", choices=("create", "archive")); t.add_argument("topic")
+    a = ap.parse_args(argv)
+    if a.cmd == "run": return main_run()
+    if a.topic not in B.ALLOWED_TOPICS: print("topic not on the allow-list: " + ", ".join(B.ALLOWED_TOPICS)); return 2
+    queue({"op": a.cmd if a.cmd == "post" else a.op, "topic": a.topic, **({"text": a.text} if a.cmd == "post" else {})})
+    print("queued"); return 0
+
+if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

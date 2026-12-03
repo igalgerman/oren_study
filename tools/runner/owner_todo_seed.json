@@ -249,5 +249,28 @@
   "check": "main-has:CLAUDE.md=approver.py",
   "kind": "step"
  },
-  {"slug": "merge-app-secrets", "project": "infra", "issue": 862, "title_he": "להפעיל מיזוג אוטומטי ב-GitHub Actions (סודות האפליקציה)", "steps_he": ["להריץ במחשב: python3 tools/owner_scripts/862_merge_secrets.py", "הסקריפט שם את MERGE_APP_ID ו-MERGE_APP_KEY בסודות של הריפו (לא מדפיס אותם)"], "check": "secret:MERGE_APP_KEY", "kind": "step"}
+ {
+  "slug": "merge-app-secrets",
+  "project": "infra",
+  "issue": 862,
+  "title_he": "להפעיל מיזוג אוטומטי ב-GitHub Actions (סודות האפליקציה)",
+  "steps_he": [
+   "להריץ במחשב: python3 tools/owner_scripts/862_merge_secrets.py",
+   "הסקריפט שם את MERGE_APP_ID ו-MERGE_APP_KEY בסודות של הריפו (לא מדפיס אותם)"
+  ],
+  "check": "secret:MERGE_APP_KEY",
+  "kind": "step"
+ },
+ {
+  "slug": "slack-bridge-setup",
+  "project": "infra",
+  "issue": 1831,
+  "title_he": "גשר Slack: לשמור את שלושת הערכים הפרטיים במחשב (חד-פעמי, כבר בוצע על ידי המפקח)",
+  "steps_he": [
+   "להריץ במחשב: python3 tools/owner_scripts/1831_slack_bridge_setup.py --check",
+   "אם חסר ערך: להריץ בלי --check ולהקליד אותו (לא מוצג ולא נשמר במאגר)"
+  ],
+  "check": "main-has:tools/owner_scripts/1831_slack_bridge_setup.py=Already done",
+  "kind": "step"
+ }
 ]
