@@ -10,7 +10,7 @@ Red needs BOTH an absolute floor and 2x the median of all ids of the same kind f
   python3 tools/game_health.py --calibrate [DAYS]     private p75/p95 of every rate over the stored rows
   python3 tools/game_health.py --replay YYYY-MM-DD    private: the day summary of tools/playlog.py against the analyzer's rows; prints only the differences
 """
-import json, os, statistics, sys, time, tomllib, urllib.request
+import json, os, statistics, sys, time, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -33,9 +33,15 @@ LABEL = {"S4": "מהירות טעינה במכשירים", "E1": "שגיאות �
 SECTIONS = [("site", "אתר ומהירות", ["S4"]), ("errors", "שגיאות ממכשירים אמיתיים", ["E1", "E2", "E3", "E4", "E5"]),
             ("coverage", "כיסוי", ["C1", "C2", "C3", "C4"]), ("content", "תוכן", ["N4"])]
 
+def _localcfg():
+    """#1837: tools/runner/localcfg (appended to sys.path, so tools/ modules keep their names)."""
+    if str(HERE / "runner") not in sys.path: sys.path.append(str(HERE / "runner"))
+    import localcfg
+    return localcfg
+
 def load_cfg(path=None):
     """config.toml [game_health]: {id: [numbers]} overrides of DEFAULTS."""
-    try: t = tomllib.loads(Path(path or HERE / "runner" / "config.toml").read_text(encoding="utf-8"))
+    try: t = _localcfg().load_file(path or _localcfg().CONFIG)   # #1837: + the owner's config.local.toml
     except Exception: return {}
     return {k: [float(x) for x in v] for k, v in (t.get("game_health") or {}).items() if isinstance(v, list) and all(isinstance(x, (int, float)) for x in v)}
 

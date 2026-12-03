@@ -78,16 +78,23 @@ def drift(rows, id, direction, now):
         res = {"id": id, "cur1": cur1, "cur6": cur6, "base_roll": b_roll, "base_same": b_same}
     return res
 
-CONFIG_FILE = HERE / "config.toml"
+import localcfg
+CONFIG_FILE = localcfg.CONFIG
+CONFIG_KEY = CONFIG_FILE.name                                          # the change-event key of an edit that moved no governor key
 
 def read_config(path=None):
-    """Read config.toml FRESH (never runner.CFG, which is parsed once at import): -> (sha256 of the bytes, parsed dict); (None, {}) when unreadable."""
-    import hashlib, tomllib
-    try: raw = Path(path or CONFIG_FILE).read_bytes()
+    """Read config.toml FRESH (never runner.CFG, which is parsed once at import) with the owner's config.local.toml over it (#1837, via localcfg):
+    -> (sha256 of the bytes of both files, merged dict); (None, {}) when config.toml is unreadable. An edit of either file changes the hash."""
+    import hashlib
+    path = Path(path or CONFIG_FILE)
+    try: raw = path.read_bytes()
     except OSError: return None, {}
-    try: conf = tomllib.loads(raw.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError): conf = {}
-    return hashlib.sha256(raw).hexdigest(), conf
+    h = hashlib.sha256(raw)
+    try: h.update(b"\0" + path.with_name(localcfg.LOCAL).read_bytes())
+    except OSError: pass
+    try: conf = localcfg.load_file(path)
+    except (OSError, ValueError, UnicodeDecodeError): conf = {}
+    return h.hexdigest(), conf
 
 def track_config(st, conf, now, sha=None):
     """Remember the governor inputs and the hash of config.toml (each tick); a changed governor value is a change event {ts, key} kept 24 h; a
@@ -97,7 +104,7 @@ def track_config(st, conf, now, sha=None):
     ch = [c for c in st.get("cfg_changes") or [] if now - c["ts"] < CONFIG_KEEP_S]
     if prev is not None:
         moved = [{"ts": int(now), "key": k} for k in GOV_KEYS if prev.get(k) != cur[k]]
-        if not moved and sha and prev_sha and sha != prev_sha: moved = [{"ts": int(now), "key": "config.toml"}]
+        if not moved and sha and prev_sha and sha != prev_sha: moved = [{"ts": int(now), "key": CONFIG_KEY}]
         ch += moved
     st["cfg"], st["cfg_changes"] = cur, ch
     if sha: st["cfg_sha"] = sha
@@ -146,7 +153,7 @@ def drift_cause(id, ctx):
     prs = [p for p in ctx.get("prs") or [] if _infra(p) and now - CAUSE_WINDOW_S <= p.get("ts", 0) <= now and relevant(p.get("paths"), id)]
     if prs: return "PR #" + str(max(prs, key=lambda p: p["ts"])["number"])
     cfg = [c for c in ctx.get("config_changes") or [] if now - c["ts"] < CONFIG_KEEP_S]
-    if cfg: return "config.toml changed" if cfg[-1]["key"] == "config.toml" else f"config: {cfg[-1]['key']} changed"
+    if cfg: return f"{CONFIG_KEY} changed" if cfg[-1]["key"] == CONFIG_KEY else f"config: {cfg[-1]['key']} changed"
     if ctx.get("outside"): return "outside: " + ctx["outside"][0]
     if ctx.get("load"): return "load"
     return "unknown"

@@ -211,4 +211,12 @@ c5 = U.compute(now=T0 + 10, root=root, known=KNOWN); assert c5["split"]["burn"] 
 U.tick(tell=lambda *_: None, log=print, now=T0 + 30, send=lambda *_: None, root=root, known=KNOWN)
 saved = json.loads((U.RUNS / "usage_calib.json").read_text()); assert len(saved) == 1 and list(saved.values())[0][1] == 20.0, saved
 assert "Split of the last 24 h" in U.text(json.loads((U.RUNS / U.OUT_NAME).read_text())) and SP.load(U.RUNS)["burn"] == 20.0 and SP.suffix(U.RUNS).startswith(" [Split")
+# --- #1837: usage_attribution = false switches attribution off, in config.toml or in config.local.toml over it ---
+_here, _cfgd = U.HERE, Path(tempfile.mkdtemp(prefix="cfg-"))
+try:
+    U.HERE = _cfgd; (_cfgd / "config.toml").write_text("usage_attribution = false\n", encoding="utf-8")
+    assert U.attribution_on() is False
+    (_cfgd / "config.toml").write_text("usage_attribution = true\n", encoding="utf-8"); assert U.attribution_on() is True
+    (_cfgd / "config.local.toml").write_text("usage_attribution = false\n", encoding="utf-8"); assert U.attribution_on() is False
+finally: U.HERE = _here
 print("test_usage_entities: ok")

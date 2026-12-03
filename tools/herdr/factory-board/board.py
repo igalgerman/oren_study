@@ -361,9 +361,10 @@ def _roll(f, now):
 
 def _config_table():
     try:
-        import tomllib
-        p = os.environ.get("OREN_CREDIT_CONFIG") or str(Path(__file__).resolve().parents[2] / "runner" / "config.toml")
-        return tomllib.loads(Path(p).read_text(encoding="utf-8"))
+        runner = str(Path(__file__).resolve().parents[2] / "runner")
+        if runner not in sys.path: sys.path.append(runner)
+        import localcfg   # #1837: the owner's config.local.toml (next to the file) wins, as in the runner
+        return localcfg.load_file(os.environ.get("OREN_CREDIT_CONFIG") or localcfg.CONFIG)
     except Exception: return {}
 
 def _jsonl(p):

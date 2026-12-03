@@ -4,12 +4,13 @@ a PR merged, a PR opened, a commit on a PR / lane branch, an issue closed, a RES
 decide() is ONE pure function (timestamps and counts -> send / remind / recovered / no) that the cloud job of #866 (cloud_idle.py) reuses with its own min_ and remind_h.
 cause() picks ONE probable cause by rules. State (.runs/progress_alarm.json) survives a restart; its 'text' is the NEEDS-ATTENTION line
 for the panel and dashboard. Never fixes anything. Quiet hours (config progress_quiet_hours = "23-7", default none) and 'nothing startable' are skipped."""
-import calendar, json, os, re, time, tomllib
+import calendar, json, os, re, time
 from pathlib import Path
+import localcfg   # #1837: config.toml + the owner's config.local.toml
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
-try: _C = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
+try: _C = localcfg.load(HERE)
 except Exception: _C = {}
 MIN = float(_C.get("progress_alarm_min", 60))
 QUIET = str(_C.get("progress_quiet_hours", ""))

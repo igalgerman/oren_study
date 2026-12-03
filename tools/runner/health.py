@@ -8,13 +8,13 @@ Thresholds: config.toml [health] `F1 = [yellow_at, red_at]` overrides the number
 GitHub: at most one `actions/runs` read per 10 min, behind budget.allow("health") (no call when the budget is low). Deploy results and the
 voice-missing line come from gh_cache.json `deploys` (#815, the watchdog's one batched read): no extra call.
 Usage: python3 tools/runner/health.py --text      (prints the latest value and colour of every metric)"""
-import calendar, json, os, re, statistics, subprocess, sys, time, tomllib, urllib.request
+import calendar, json, os, re, statistics, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
-import stats
+import stats, localcfg   # localcfg: #1837
 
 STEP_S = 300                    # one tick per 5 min
 RAW_KEEP_S, ROLL_KEEP_S = 7 * 86400, 120 * 86400
@@ -72,7 +72,7 @@ def overall(colours):
 def load_cfg(conf=None):
     """config.toml [health]: {id: [yellow, red]}."""
     if conf is None:
-        try: conf = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
+        try: conf = localcfg.load(HERE)   # #1837
         except Exception: conf = {}
     return {k: list(v) for k, v in (conf.get("health") or {}).items() if isinstance(v, list) and len(v) == 2}
 
@@ -627,7 +627,7 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
     """The ctx of one tick, read from the existing state files. Every part is isolated; a part that fails is listed in ctx['_errors'] and its metrics stay grey."""
     runs = Path(runs or RUNS)
     if conf is None:
-        try: conf = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
+        try: conf = localcfg.load(HERE)   # #1837
         except Exception: conf = {}
     ctx, errs = {"now": now, "cfg": load_cfg(conf)}, {}
     def part(name, fn):

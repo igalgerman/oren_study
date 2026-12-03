@@ -3,12 +3,13 @@ Rules (pure, evaluate()): UNDERUSE, STOPPED, IDLE, BEHIND, OVERUSE, STALE, PLAN 
 (.runs/governor.json: week_pct, week_reset, need, n_hi, lanes, b, b0, mode, stale_since), the last busy-lane count and the
 usage_hist samples. Sent by the watchdog's usage_tick (watchdog tell + owner push), each rule at most once per `every_h` hours;
 active alarms are kept in .runs/usage_alarms.json and appended to the governor line (panel + dashboard). Never fixes anything."""
-import json, os, time, tomllib
+import json, os, time
 from pathlib import Path
+import localcfg   # #1837
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
-try: _C = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
+try: _C = localcfg.load(HERE)
 except Exception: _C = {}
 CFG = {"every_h": float(_C.get("usage_alarm_every_h", 3)), "underuse": float(_C.get("usage_underuse_pct", 94)),
        "idle_min": float(_C.get("usage_idle_min", 20)), "stopped_min": float(_C.get("usage_stopped_min", 15)),

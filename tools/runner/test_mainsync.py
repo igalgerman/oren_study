@@ -114,6 +114,7 @@ M.after_sync(skip, NOW + 180, say=said.append, log=logs.append)
 assert len(said) == 1 and "FLOW.md" in said[0], said
 
 # ---- 5. sync_main fills info (real git, two temp repos) ----
+REAL_SYNC = R.sync_main
 tmp = Path(tempfile.mkdtemp(prefix="sync-"))
 def git(*a, cwd): return subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True, check=True).stdout.strip()
 origin, main = tmp / "origin.git", tmp / "main"
@@ -137,6 +138,7 @@ assert info["act"] == "pull" and info["changed"] == ["CLAUDE.md"] and info["old"
 info = {}
 assert R.sync_main(info=info) == "" and info["act"] == "none" and info["behind"] == 0, info
 
+REAL_AFTER = M.after_sync
 # ---- 6. watchdog sync_tick wires it: info to mainsync, pending delivered every tick ----
 calls = []
 R.sync_main = lambda log=None, info=None: (info.update(act="pull", behind=1, changed=[]), "main checkout fast-forwarded (1 commits)")[1]
@@ -188,4 +190,56 @@ assert got[0]["head"] == git("rev-parse", "HEAD", cwd=wt_root / "x")
 st, al = M.health({}, skip, NOW, path="/g/game"); st, al = M.health(st, skip, NOW + 180, path="/g/game")
 assert al and "game checkout /g/game" in al and "in the main checkout" not in al and "in the game checkout" in al, al
 print("test_mainsync: game checkout alarm ok")
+
+# ---- 8. #1837: config.local.toml never makes the checkout dirty; any other dirty tracked file still skips; the fix line + one alarm a day ----
+assert R.dirty_files(" M tools/runner/config.local.toml\n M tools/runner/runner.py\n?? x\n") == ["tools/runner/runner.py"]
+def push_other(name, text):
+    p = other / name; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text)
+    git("add", ".", cwd=other); git("commit", "-qm", "c " + text, cwd=other); git("push", "-q", "origin", "main", cwd=other)
+push_other("tools/runner/runner.py", "x = 1\n")
+(main / "tools" / "runner").mkdir(parents=True, exist_ok=True)
+(main / "tools" / "runner" / "config.local.toml").write_text("remote_lanes = 3\n")                  # the owner's local overrides are there: pull
+info = {}; REAL_SYNC(info=info)
+assert info["act"] == "pull" and info["changed"] == ["tools/runner/runner.py"], info
+(main / "tools" / "runner" / "runner.py").write_text("x = 2\n")                                       # any other dirty tracked file: skip
+push_other("tools/runner/mainsync.py", "y = 1\n")
+info = {}; assert "uncommitted" in REAL_SYNC(info=info)
+assert info["act"] == "skip" and info["dirty"] == ["tools/runner/runner.py"], info
+git("checkout", "--", "tools/runner/runner.py", cwd=main)
+
+# the owner's config.toml edit is the known case: the alarm names the one-line fix and comes ONE time a day
+cfg_skip = {"act": "skip", "behind": 15, "why": "main checkout has uncommitted changes", "dirty": ["tools/runner/config.toml"]}
+st, al = M.health({}, cfg_skip, NOW); st, al = M.health(st, cfg_skip, NOW + 180)
+assert al and "git show origin/main:tools/owner_scripts/1837_config_local.py > ../1837.py" in al and "python3 ../1837.py --check" in al and "tools/runner/config.toml" in al, al
+for k in range(1, 24):                                                                                     # hourly checks for 23 h: no second alarm
+    st, al2 = M.health(st, cfg_skip, NOW + 180 + k * 3600)
+    assert al2 is None, (k, al2)
+st, al3 = M.health(st, cfg_skip, NOW + 180 + 24 * 3600)
+assert al3 and "1837_config_local.py" in al3, "again after a day"
+other_skip = {"act": "skip", "behind": 3, "why": "main checkout has uncommitted changes", "dirty": ["FLOW.md"]}
+st, al = M.health({}, other_skip, NOW); st, al = M.health(st, other_skip, NOW + 180)
+assert al and "1837_config_local" not in al, "other dirty files: the old text"
+st, al = M.health(st, other_skip, NOW + 180 + 3600)
+assert al, "other dirty files: still hourly"
+mixed = {"act": "skip", "behind": 3, "why": "main checkout has uncommitted changes", "dirty": ["tools/runner/config.toml", "tools/runner/runner.py"]}
+st, al = M.health({}, mixed, NOW); st, al = M.health(st, mixed, NOW + 180)
+assert al and "commit, stash or revert them" in al and "1837_config_local" not in al and "tools/runner/runner.py" in al, al
+st, al = M.health(st, mixed, NOW + 180 + 3600)
+assert al, "config.toml plus another dirty file: still hourly, as before"
+
+# ---- 9. #1837: a pull that changed tools/runner/*.py or config.toml -> ONE logged restart line (the watchdog and the next runner pass load the new code) ----
+assert M.restart_files(["oren2/talents.js", "tools/runner/runner.py", "tools/runner/test_x.py", "tools/runner/config.toml"]) == ["tools/runner/runner.py", "tools/runner/config.toml"]
+assert M.restart_files(["tools/runner/config.local.toml", "FLOW.md", "tools/runner/sub/x.py"]) == []
+M.save({}); logs = []
+REAL_AFTER({"act": "pull", "behind": 2, "old": "OLD", "new": "NEW1234", "changed": ["tools/runner/runner.py", "tools/runner/mainsync.py"]}, NOW, say=said.append, log=logs.append)
+rl = [l for l in logs if "restart" in l]
+assert len(rl) == 1 and "runner.py" in rl[0] and "NEW1234" in rl[0], logs
+st = json.loads(M.STATE.read_text(encoding="utf-8"))
+assert st["restart"] == {"new": "NEW1234", "files": ["tools/runner/runner.py", "tools/runner/mainsync.py"], "at": NOW}, st
+logs.clear(); REAL_AFTER({"act": "pull", "behind": 1, "old": "A", "new": "B", "changed": ["FLOW.md"]}, NOW + 200, say=said.append, log=logs.append)
+assert not [l for l in logs if "restart" in l], "no runner code changed: no restart line"
+logs.clear(); REAL_AFTER({"act": "pull", "behind": 1, "old": "B", "new": "C", "changed": ["tools/runner/config.toml"]}, NOW + 300, say=said.append, log=logs.append)
+rl = [l for l in logs if "restart" in l]
+assert len(rl) == 1 and "config.toml is read again at that runner pass and at the next watchdog restart" in rl[0], logs
+print("test_mainsync: #1837 ok")
 print("test_mainsync: ok")
