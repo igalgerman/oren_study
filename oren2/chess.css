@@ -9,7 +9,7 @@
 .czb .cq.sel{background:#f6d860}.czb .cq.last{box-shadow:inset 0 0 0 100px rgba(255,214,0,.28)}
 .czb .cq.good{box-shadow:inset 0 0 0 100px rgba(79,191,99,.55)}
 .czb .cq.chk{background:radial-gradient(#ff6b5a 0 45%,transparent 75%),#e9b8a0}
-.czb .cq.hint{animation:czh .8s ease-in-out infinite}
+.czb .cq.hint{animation:czh .8s ease-in-out infinite;box-shadow:inset 0 0 0 4px rgba(58,143,196,.95)}
 .czb .cq.bad{animation:czx .6s}
 @keyframes czh{50%{box-shadow:inset 0 0 0 100px rgba(58,143,196,.55)}}
 @keyframes czx{0%,60%{box-shadow:inset 0 0 0 100px rgba(228,87,46,.7)}100%{box-shadow:none}}
