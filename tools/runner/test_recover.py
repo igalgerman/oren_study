@@ -392,9 +392,14 @@ with tempfile.TemporaryDirectory() as tmp:
     d["hc"] = lambda *a: (0, "HANDOFF NOW: x\nHANDOFF SAVED") if a[0] == "read" and any(e[0] == "send" for e in ev) else h0(*a)
     r, _ = rc.refresh("inbox", d)
     assert r == 0 and ("start", "inbox") in ev and not any(e[0] == "tell" and "REFRESH FAILED" in e[2] for e in ev if e[0] == "tell"), ev
-    # the same unchanged file with an OLD mtime (a stale handoff) still waits and times out
+    # #1787: an unchanged file with an OLD mtime plus a HANDOFF SAVED line NEW on screen after our HANDOFF NOW = saved: restart, rc 0
     d, ev = fake("inbox", write=False, tmp=tmp); h0 = d["hc"]
     d["hc"] = lambda *a: (0, "HANDOFF NOW: x\nHANDOFF SAVED") if a[0] == "read" and any(e[0] == "send" for e in ev) else h0(*a)
+    r, _ = rc.refresh("inbox", d)
+    assert r == 0 and ("start", "inbox") in ev and not any(e[0] == "tell" and "REFRESH FAILED" in e[2] for e in ev if e[0] == "tell"), ev
+    # #1787: a HANDOFF SAVED line that was already on screen BEFORE our ask (an older reply) is not new: still times out
+    d, ev = fake("inbox", write=False, tmp=tmp); h0 = d["hc"]
+    d["hc"] = lambda *a: (0, "HANDOFF SAVED") if a[0] == "read" else h0(*a)
     assert rc.refresh("inbox", d)[0] == 3
     # recent file but no HANDOFF SAVED reply: still times out
     d, ev = fake("inbox", write=False, tmp=tmp); os.utime(d["live_file"], (995, 995)); assert rc.refresh("inbox", d)[0] == 3

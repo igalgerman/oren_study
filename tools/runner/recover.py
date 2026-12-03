@@ -387,6 +387,10 @@ def saved_reply(screen):
     """#1311: True when the screen shows a line that is only "HANDOFF SAVED" (the reply; the instruction line says 'reply HANDOFF SAVED' and does not count)."""
     return bool(re.search(r"(?m)^\W*HANDOFF SAVED\W*$", screen or ""))
 
+def saved_count(screen):
+    """#1787: how many standalone "HANDOFF SAVED" lines the screen shows."""
+    return len(re.findall(r"(?m)^\W*HANDOFF SAVED\W*$", screen or ""))
+
 def refresh(role, d):
     """#923: hand a control session off and start it fresh. d: hc(*args)->(rc,out), find(role)->terminal dict|None, start(role)->rc,
     live_file, queue, patterns, wait_min, now, sleep, tell(to,text), log(msg), state_file. -> (rc, line): 4 busy, 3 no handoff written."""
@@ -410,6 +414,7 @@ def refresh(role, d):
     ol = d.get("owner_last"); ot = ol() if callable(ol) else None      # #1353: read once
     fresh = (not mid and before is not None and d["now"]() - before <= float(d.get("fresh_min", 10)) * 60
              and (ot is None or before >= ot) and saved_reply(screen))      # #1760: an idle role confirmed HANDOFF SAVED on a fresh file (newer than the owner's last message): use it, no second HANDOFF NOW
+    saved_before = saved_count(screen)      # #1787: a HANDOFF SAVED line NEW after our ask counts even when the file is unchanged and old
     if fresh: sent_at = None
     elif sent_at is None:      # #1654: mid_turn = the HANDOFF NOW went out already (handoff.tick): never a second one
         hpy = d.get("handoff_py") or "tools/runner/handoff.py"; sd = d.get("state_dir")      # #1087: absolute paths (the inspector does not run in the repo)
@@ -421,6 +426,7 @@ def refresh(role, d):
         if sent_at is not None and cur is not None and cur > sent_at: break      # #1654: kill only once the handoff file is newer than the HANDOFF NOW
         if sent_at is None and cur != before: break
         if sent_at is None and cur is not None and cur >= d["now"]() - SAVED_RECENT_S and saved_reply(d["hc"]("read", addr)[1] if addr else ""): break   # #1311: saved just before, file not rewritten
+        if sent_at is None and saved_count(d["hc"]("read", addr)[1] if addr else "") > saved_before: break      # #1787: idle role, nothing new to write
         if d["now"]() >= deadline:
             line = f"refresh {role}: no handoff written in {d['wait_min']} min, nothing killed"
             d["log"](line); d["tell"]("inspector" if role != "inspector" else "orchestrator", f"REFRESH FAILED: {role} wrote no handoff, left running")
