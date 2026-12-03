@@ -27,7 +27,7 @@ class QuestionThreads:
         for l in lines:
             if not l or not str(l).strip(): continue
             text = B.clean(l).replace("\n", " ")[:B.LINE_MAX]; k = qid(text); now_open.add(k)
-            if k in self.q: self.q[k]["open"] = True; continue
+            if k in self.q: self.q[k]["open"] = True; continue      # note: a question answered by reaction re-opens until the inspector records it (the board still lists it); a 2nd reaction then reaches the inspector again: harmless, it records once
             why = B.scan(text, self.names)
             if why: self.flag("out:" + why); continue
             self.q[k] = {"ts": self.post(channel, f"Question ({k}): {text}\nReact 👍 = yes, 👎 = no."), "channel": channel, "open": True}; new.append(k)

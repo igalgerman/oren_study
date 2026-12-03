@@ -170,6 +170,7 @@ class Bridge:
         self.digest, self.hs, self.view = Digest(clock, self.state.setdefault("digest", {})), Handshake(), None
         self.stats = {"last_event": 0, "last_out": 0, "last_roy": 0}
         self.threads = None          # #1857 slack_threads.QuestionThreads (set by the glue)
+        self.dot = None              # #1857 slack_threads.DotLink (set by the glue only when both ids are known)
 
     def handle(self, env):
         """One Socket Mode envelope -> the ack to send back (or None). Only message events from the owner (or Roy) are ever forwarded."""
@@ -181,6 +182,10 @@ class Bridge:
             if isinstance(ev, dict) and ev.get("type") == "reaction_added" and self.threads is not None:      # #1857 T2: the owner's id on a question thread = the answer
                 r = self.threads.reaction(ev)
                 if r and self.send("inspector", HEADER + quote(f"owner reaction on open question {r[0]}: {r[1]} (user id verified; record it through the chat-answer path)")) != 0: self.flag("in:send-failed")
+                self.save(); return ack
+            if self.dot is not None and isinstance(ev, dict) and ev.get("type") == "message" and ev.get("channel") == self.dot.channel:      # #1857 the dot's answer (its id, same thread)
+                r = self.dot.feed(ev)
+                if r and self.send("inspector", HEADER + quote(f"oren-dot answer to request {r[1]}: {r[0]} (dot user id verified, same thread)")) != 0: self.flag("in:send-failed")
                 self.save(); return ack
             if accept(ev, self.owner_id, self.seen, self.roy_id):
                 role = role_of(ev.get("user"), self.owner_id, self.roy_id)
@@ -197,6 +202,10 @@ class Bridge:
         if not isinstance(item, dict) or item.get("by") != "inspector" or self.api_topics is None: return "refused"
         op, topic = item.get("op"), item.get("topic")
         try:
+            if op == "dot":                                                     # #1857 a request for the dot: queued, posted top-level by flush()
+                if self.dot is None: self.flag("dot:ids-missing"); return "refused"
+                rid = self.dot.request(item.get("text") or ""); self.save()
+                return "queued" if rid else "dropped"
             if op == "post":
                 self.api_topics._check(topic)
                 text = clean(item.get("text"))
@@ -211,7 +220,10 @@ class Bridge:
         return "refused"
 
     def flush(self):
-        """Post the digests that are due (one per topic per hour, daily cap)."""
+        """Post the digests that are due (one per topic per hour, daily cap). Also the oren-dot queue (rate limit) and its no-answer alarm (#1857)."""
+        if self.dot is not None:
+            try: self.dot.flush(); self.dot.check(); self.save()
+            except Exception: self.flag("dot:failed")
         if not self.post or self.api_topics is None: return
         for topic, text in self.digest.due():
             try:
@@ -224,12 +236,12 @@ class Bridge:
     def update_view(self, lines):
         """Keep the pinned open-questions message current (a Slack call only when the text changed). Roy's missing reply is a line, not an alarm."""
         if self.view is None or self.api_topics is None: return
-        lines = list(lines)
+        lines = list(lines); questions = list(lines)      # the question lines alone: the changing Roy status line must never become a thread (#1857)
         if self.roy_id and self.stats["last_out"] and self.stats["last_roy"] < self.stats["last_out"]:
             lines.append("Roy: " + no_answer(self.stats["last_out"], self.clock()))
         try:
             self.view.update(self.api_topics.ensure("questions"), lines)
-            if self.threads is not None: self.threads.sync(self.api_topics.ensure("questions"), lines)      # #1857 one thread per open question
+            if self.threads is not None: self.threads.sync(self.api_topics.ensure("questions"), questions)      # #1857 one thread per open question
         except Exception: self.flag("view:failed")
         self.save()
 
@@ -318,7 +330,9 @@ def watch(now, beat, st, alarm, restart, configured=True):
 
 # ---------- tokens ----------
 class Conf:
-    def __init__(self, bot, app, owner_id, channel, roy_id=""): self._bot, self._app, self.owner_id, self.channel, self.roy_id = bot, app, owner_id, channel, roy_id
+    def __init__(self, bot, app, owner_id, channel, roy_id="", dot_id="", bot_id="", dot_channel=""):
+        self._bot, self._app, self.owner_id, self.channel, self.roy_id = bot, app, owner_id, channel, roy_id
+        self.dot_id, self.bot_id, self.dot_channel = dot_id, bot_id, dot_channel      # #1857 oren-dot: ids from the private folder (dot_id, bot_id, dot_channel)
     bot = property(lambda s: s._bot); app = property(lambda s: s._app)
     def __repr__(self): return f"Conf(owner_id={self.owner_id!r}, roy_id={self.roy_id!r}, channel={self.channel!r}, tokens=hidden)"
     __str__ = __repr__
@@ -335,4 +349,4 @@ def load_conf(home=None):
             except OSError: pass
         return ""
     bot, app, owner = rd("bot_token"), rd("app_token"), rd("owner_id")
-    return Conf(bot, app, owner, rd("channel") or DEFAULT_CHANNEL, rd("roy_id")) if bot and app and owner else None
+    return Conf(bot, app, owner, rd("channel") or DEFAULT_CHANNEL, rd("roy_id"), rd("dot_id"), rd("bot_id"), rd("dot_channel")) if bot and app and owner else None

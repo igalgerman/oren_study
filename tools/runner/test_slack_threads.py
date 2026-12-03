@@ -61,4 +61,23 @@ out = []; br = B.Bridge(OWNER, send=lambda r, t: out.append((r, t)) or 0, flag=l
 k = br.threads.sync("CQ", ["one decision?"])[0]; rx = lambda u: {"type": "events_api", "envelope_id": "E", "payload": {"event": {"type": "reaction_added", "user": u, "reaction": "+1", "item": {"ts": br.threads.q[k]["ts"], "channel": "CQ"}}}}
 br.handle(rx("U0OTHER")); assert out == [], "wrong user id: nothing reaches the inspector"
 br.handle(rx(OWNER)); assert len(out) == 1 and out[0][0] == "inspector" and k in out[0][1] and "yes" in out[0][1], "owner id: one line to the inspector"
+# Roy status line: its text changes every minute, but it must never become a thread (one decision = one question)
+clk3 = [1000.0]; rp = P(); rb = B.Bridge(OWNER, send=lambda r, t: 0, flag=lambda w: None, names=["דמיון"], clock=lambda: clk3[0], api_topics=type("A", (), {"ensure": lambda s, t: "CQ"})(), roy_id="U0ROY001")
+rb.view = type("V", (), {"update": lambda s, ch, lines: None})(); rb.threads = T.QuestionThreads(rp, OWNER, {}); rb.stats["last_out"] = 900.0
+for _ in range(5): rb.update_view(["only question?"]); clk3[0] += 61
+assert len(rp.posts) == 1 and len(rb.threads.q) == 1, "Roy's changing line does not open a thread per minute"
+# the dot through the bridge loop: queue -> top-level post -> same-thread answer to the inspector -> no-answer alarm to the inspector
+sent = []; dp2 = P(); clk4 = [2000.0]
+db = B.Bridge(OWNER, send=lambda r, t: sent.append((r, t)) or 0, flag=lambda w: None, names=["דמיון"], clock=lambda: clk4[0], post=dp2, api_topics=type("A", (), {"ensure": lambda s, t: "CQ"})())
+assert db.outbox({"op": "dot", "text": "x", "by": "inspector"}) == "refused", "no dot link (ids missing): refused"
+db.dot = T.DotLink(dp2, DOT, BOT, {}, clock=lambda: clk4[0], alarm=lambda m: db.send("inspector", m), channel="CD")
+assert db.outbox({"op": "dot", "text": "how is the build?", "by": "inspector"}) == "queued" and db.outbox({"op": "dot", "text": "x"}) == "refused"
+db.flush(); assert dp2.posts[0][0] == "CD" and dp2.posts[0][1].startswith("REQ dq-"), "flush() in the loop posts top-level in the dot channel"
+rid2 = list(db.dot.pending)[0]; dts = db.dot.pending[rid2]["ts"]
+dm = lambda u, **kw: {"type": "events_api", "envelope_id": "E", "payload": {"event": {"type": "message", "channel": "CD", "user": u, "text": f"FACTORY OK {rid2}", "thread_ts": dts, **kw}}}
+db.handle(dm("U0OTHER")); assert sent == [], "a stranger in the dot channel reaches nobody"
+db.handle(dm(DOT)); assert len(sent) == 1 and sent[0][0] == "inspector" and rid2 in sent[0][1], "the dot's answer goes to the inspector once"
+db.handle(dm(DOT)); assert len(sent) == 1, "once"
+r3 = db.outbox({"op": "dot", "text": "slow", "by": "inspector"}); db.flush(); clk4[0] += 11 * 60; db.flush(); db.flush()
+assert len(sent) == 2 and "DOT NO ANSWER" in sent[1][1], "no answer within N minutes: one alarm to the inspector from the loop"
 print("OK slack_threads")
