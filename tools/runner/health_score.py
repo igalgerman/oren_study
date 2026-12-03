@@ -7,6 +7,7 @@ listed in the component's `gaps` and shown grey, NEVER guessed.
     load_extra); it has no threshold of its own today (grey) and gives only the arrow: this week against the week before (when `dir` says what is worse).
 Component colour = the worst colour of its measures (grey ignored unless all are grey). Arrow: "up" = better, "down" = worse, "same", None = no judgement
 (not enough history, or a count that is neither good nor bad). A change counts only above max(25 %, a small absolute floor).
+Loop time: watchdog.tick() writes its duration to .runs/health/tick.json {ts, s} (write_tick), read as the Watchdog `loop` measure.
 Weekly line (Sunday from 08:00 Israel time, once per date): which components got worse and better. Event line: .runs/health/events.jsonl
 {ts, kind, role} from the watchdog tell() and the owner answers path, kept 30 days; no text of the note.
 Usage: python3 tools/runner/health_score.py --text      (prints the scorecard from the live .runs/health files)"""
@@ -66,9 +67,9 @@ COMPONENTS = [
         _m("beat", "watchdog beat age (min)", "health", metric="I1"),
         _m("alarms", "alarms sent, 7 days", "alerts.json", collect="alerts_sent", dir="low", trend=False),
         _m("autofixes", "auto-fixes done, 7 days", "actions.log", collect="actions_done"),
-        _m("restarts", "restarts by beatcheck, 7 days", "beatcheck.log", collect="beatcheck_restarts", dir="low")],
-     "gaps": ["loop time: the tick duration is not written yet",
-              "auto-fixes failed: actions.log holds the successes only",
+        _m("restarts", "restarts by beatcheck, 7 days", "beatcheck.log", collect="beatcheck_restarts", dir="low"),
+        _m("loop", "loop time: the last tick duration (s)", "tick.json", collect="tick_seconds", dir="low", unit="s", trend=False)],
+     "gaps": ["auto-fixes failed: actions.log holds the successes only",
               "true vs false alarms: no green-again record per alarm"]},
     {"id": "governor", "name": "Governor", "measures": [
         _m("lanes", "lanes busy / allowed", "health", metric="C1", dir="high")],
@@ -171,10 +172,15 @@ def usage_share(table, lo, hi, entity):
     if not isinstance(table, dict) or not table.get("rows"): return None
     return round(sum(float(r.get("day_pct") or 0) for r in table["rows"] if str(r.get("entity", "")).split("/")[0] == entity), 2)
 
+def tick_seconds(data, lo, hi):
+    """tick.json {ts, s} written by watchdog.tick(): the duration of the last pass, when it ended inside the window (a stale file = grey)."""
+    if not isinstance(data, dict) or not isinstance(data.get("s"), (int, float)) or not lo <= data.get("ts", 0) < hi: return None
+    return round(float(data["s"]), 1)
+
 COLLECT = {f.__name__: f for f in (handoff_saves, actions_done, beatcheck_restarts, events_count, stat_events, alerts_sent, gh_calls_per_hour,
-                                   issues_created, owner_report_issues, closed_dup, needs_info_open, usage_share)}
+                                   issues_created, owner_report_issues, closed_dup, needs_info_open, usage_share, tick_seconds)}
 SOURCE = {"handoff.log": "handoff", "events.jsonl": "events", "alerts.json": "alerts", "actions.log": "actions", "beatcheck.log": "beatcheck",
-          "gh_rate.log": "gh_rate", "usage_by_entity.json": "usage", "ghcache": "cache", "stats.jsonl": "stats"}   # measure source -> key of `extra`
+          "gh_rate.log": "gh_rate", "usage_by_entity.json": "usage", "ghcache": "cache", "stats.jsonl": "stats", "tick.json": "tick"}   # measure source -> key of `extra`
 
 # ---------- reading the live files (each part isolated; a missing file = None = grey) ----------
 def load_extra(runs=None):
@@ -189,7 +195,7 @@ def load_extra(runs=None):
     st = H.read_rows(runs / "stats.jsonl") if (runs / "stats.jsonl").exists() else None
     return {"handoff": lines(runs / "handoff.log"), "events": ev, "alerts": js(runs / "alerts.json"), "actions": lines(runs / "health" / "actions.log"),
             "beatcheck": lines(runs / "beatcheck.log"), "gh_rate": lines(runs / "gh_rate.log"), "usage": js(runs / "usage_by_entity.json"),
-            "cache": js(runs / "gh_cache.json"), "stats": st}
+            "cache": js(runs / "gh_cache.json"), "stats": st, "tick": js(runs / "health" / "tick.json")}
 
 # ---------- the score ----------
 def _floor(unit): return FLOOR.get(unit, COUNT_FLOOR)      # a plain count has unit "count"
@@ -288,6 +294,18 @@ def event(kind, role, now=None, runs=None):
         if any(r.get("ts", 0) < now - EVENTS_KEEP_S for r in old):
             H._write_rows(p, [r for r in old if r.get("ts", 0) >= now - EVENTS_KEEP_S])
         with open(p, "a", encoding="utf-8", newline="\n") as f: f.write(json.dumps({"ts": now, "kind": str(kind), "role": str(role)}) + "\n")
+        return True
+    except Exception:
+        return False
+
+# ---------- the watchdog loop time ----------
+def write_tick(seconds, now=None, runs=None):
+    """ONE number: .runs/health/tick.json {ts, s} = how long the last watchdog.tick() took (overwritten each pass). Never raises."""
+    try:
+        now = int(time.time() if now is None else now)
+        p = H.hdir(runs or RUNS) / "tick.json"
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"ts": now, "s": round(float(seconds), 2)}), encoding="utf-8"); os.replace(tmp, p)
         return True
     except Exception:
         return False

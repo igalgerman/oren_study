@@ -78,14 +78,29 @@ def drift(rows, id, direction, now):
         res = {"id": id, "cur1": cur1, "cur6": cur6, "base_roll": b_roll, "base_same": b_same}
     return res
 
-def track_config(st, conf, now):
-    """Remember the governor inputs; a changed value is a change event kept 24 h. -> the changes in the window [{ts, key}]."""
+CONFIG_FILE = HERE / "config.toml"
+
+def read_config(path=None):
+    """Read config.toml FRESH (never runner.CFG, which is parsed once at import): -> (sha256 of the bytes, parsed dict); (None, {}) when unreadable."""
+    import hashlib, tomllib
+    try: raw = Path(path or CONFIG_FILE).read_bytes()
+    except OSError: return None, {}
+    try: conf = tomllib.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError): conf = {}
+    return hashlib.sha256(raw).hexdigest(), conf
+
+def track_config(st, conf, now, sha=None):
+    """Remember the governor inputs and the hash of config.toml (each tick); a changed governor value is a change event {ts, key} kept 24 h; a
+    changed hash with no governor key moved is {ts, key: 'config.toml'}. -> the changes in the window [{ts, key}]."""
     cur = {k: (conf or {}).get(k) for k in GOV_KEYS}
-    prev = st.get("cfg")
+    prev, prev_sha = st.get("cfg"), st.get("cfg_sha")
     ch = [c for c in st.get("cfg_changes") or [] if now - c["ts"] < CONFIG_KEEP_S]
     if prev is not None:
-        ch += [{"ts": int(now), "key": k} for k in GOV_KEYS if prev.get(k) != cur[k]]
+        moved = [{"ts": int(now), "key": k} for k in GOV_KEYS if prev.get(k) != cur[k]]
+        if not moved and sha and prev_sha and sha != prev_sha: moved = [{"ts": int(now), "key": "config.toml"}]
+        ch += moved
     st["cfg"], st["cfg_changes"] = cur, ch
+    if sha: st["cfg_sha"] = sha
     return ch
 
 def model_mix_changed(events, now, recent_h=6, before_h=24):
@@ -131,7 +146,7 @@ def drift_cause(id, ctx):
     prs = [p for p in ctx.get("prs") or [] if _infra(p) and now - CAUSE_WINDOW_S <= p.get("ts", 0) <= now and relevant(p.get("paths"), id)]
     if prs: return "PR #" + str(max(prs, key=lambda p: p["ts"])["number"])
     cfg = [c for c in ctx.get("config_changes") or [] if now - c["ts"] < CONFIG_KEEP_S]
-    if cfg: return f"config: {cfg[-1]['key']} changed"
+    if cfg: return "config.toml changed" if cfg[-1]["key"] == "config.toml" else f"config: {cfg[-1]['key']} changed"
     if ctx.get("outside"): return "outside: " + ctx["outside"][0]
     if ctx.get("load"): return "load"
     return "unknown"

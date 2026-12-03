@@ -4,7 +4,7 @@ Called by health_regress.run for a step change with exactly ONE suspect PR. A re
   it is not Tier R (no `no-automerge` / `owner-merge` label, no merge-gate / workflow / secrets path), it touches only tools/runner/** (and its tests;
   not config.toml, no game code, no workflows), `git revert` applies cleanly, no later merged PR touches the same files, the suspect is not itself a
   revert, and at most one auto-revert a day.
-The revert PR is an ordinary PR (labels `auto-revert`, `express`, `no-automerge`, so the owner sees it) that goes through the normal review and CI;
+The revert PR is an ordinary PR (labels `auto-revert`, `express`; not Tier R, so no owner merge OK) that goes through the normal review and CI;
 this job NEVER merges anything (#636: only the runner merges), never force-pushes, never touches the game. If the metric is not better 2 h after
 the revert merged, the original issue is reopened with a comment (`followup`). State: the `revert` / `last_revert` keys of the dict the caller keeps."""
 import sys, tempfile, time
@@ -14,19 +14,18 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 HOUR, DAY = 3600, 86400
-SAFETY = {"Q2", "Q3", "C3", "F7", "calls_per_pass"}      # design 7.2: the safety metrics (CI fail rate, main red, lock hold, CI duration, calls per pass)
+SAFETY = {"Q2", "Q3", "C3", "F7"}      # design 7.2: the safety metrics (CI fail rate, main red, lock hold, CI duration); calls per pass is not a health
+                                        # metric (a bench number only): the CI bench (H11, bench.py) fails a PR that raises it by 10 %
 RED_FOR_S, MAX_AGE_S, WAIT_AFTER_MERGE_S, FORGET_S = 2 * HOUR, 6 * HOUR, 2 * HOUR, 2 * DAY
 TIER_R_LABELS = {"no-automerge", "owner-merge"}
-TIER_R_PATHS = (".github/workflows/", "tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/owner_q.py", "tools/runner/qwin.py",
-                "tools/runner/ghauth.py", "tools/split/guards.py", "tools/runner/trust.py", "tools/runner/console_mirror.py", "tools/console/console_part.js")
-LABELS = ("auto-revert", "express", "no-automerge")
+LABELS = ("auto-revert", "express")
 
 def _tier_r(path):
     try:
-        import runner as R                                  # the runner's own list when it can be loaded (one source of truth, #1390)
-        return R.tier_r_path(path)
+        import runner as R                                  # the runner's own list only (one source of truth, #1390)
+        return bool(R.tier_r_path(path))
     except Exception:
-        p = (path or "").replace("\\", "/"); return p.startswith(TIER_R_PATHS) or "secret" in p.lower()
+        return True                                         # the list cannot be read: treat as Tier R = refuse (no second copy that can drift)
 
 def decide(s, id, step, m, now, st, later=()):
     """Pure. s = the suspect PR {number, sha, ts, paths, labels, subject}; -> (True, '') or (False, the first condition that failed)."""
@@ -69,7 +68,7 @@ def _body(s, id, step, m):
             f"Evidence: the step change at {time.strftime('%Y-%m-%d %H:%M', time.gmtime(step['t']))} UTC, median {step['before']:.3g} before and {step['after']:.3g} after; "
             f"exactly one relevant infra PR merged within [t - 1 h, t + 30 min]; it touches only tools/runner and its tests, is not Tier R, and the revert applies cleanly "
             f"with no later PR on the same files. Current value {m.get('v')}.\n\n"
-            "This PR is labelled no-automerge: review it like any other PR. The health job never merges it. If the metric is not better 2 hours after it merges, the original issue is reopened.")
+            "Review it like any other PR. The health job never merges it. If the metric is not better 2 hours after it merges, the original issue is reopened.")
 
 def consider(s, id, step, m, now, st, env):
     """-> {opened: PR number | None, why: ''}. Runs no git or gh at all when a condition fails; an unclean revert opens nothing and removes its temp worktree."""

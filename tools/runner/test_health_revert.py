@@ -38,6 +38,14 @@ assert RV.decide(pr(), "Q3", STEP, M, NOW, {}, later=[{"number": 499, "ts": NOW 
 no("one a day", pr(), "Q3", STEP, M, NOW, {"last_revert": NOW - 5 * HR})
 assert RV.decide(pr(), "Q3", STEP, M, NOW, {"last_revert": NOW - 25 * HR})[0]
 no("sha", pr(sha=""), "Q3", STEP, M, NOW, {})
+no("safety", pr(), "calls_per_pass", STEP, M, NOW, {})                                            # a bench number, not a health metric (H11 guards it)
+import sys as _sys                                                                                  # #1224 review: the runner's Tier R list cannot be read = refuse
+_rn = _sys.modules.get("runner"); _sys.modules["runner"] = None
+try: no("Tier R", pr(), "Q3", STEP, M, NOW, {})
+finally:
+    if _rn is None: _sys.modules.pop("runner", None)
+    else: _sys.modules["runner"] = _rn
+assert RV.decide(pr(), "Q3", STEP, M, NOW, {})[0], "the runner list is back: allowed again"
 for sid in ("Q2", "Q3", "C3", "F7"): assert RV.decide(pr(), sid, {**STEP, "id": sid}, M, NOW, {})[0], sid
 
 # ---------- consider: opens ONE PR through fakes ----------
@@ -61,7 +69,7 @@ posted = [c for c in f.gh_calls if c[0] == "POST" and c[1].endswith("/pulls")]
 assert len(posted) == 1 and posted[0][2]["base"] == "main" and posted[0][2]["head"] == "auto-revert/500", f.gh_calls
 assert "Q3" in posted[0][2]["body"] and "#500" in posted[0][2]["body"], "the evidence is in the body"
 lab = [c for c in f.gh_calls if c[1].endswith("/issues/612/labels")]
-assert lab and set(lab[0][2]["labels[]"]) == {"auto-revert", "express", "no-automerge"}, "its own PR is no-automerge (design 7.2, H12)"
+assert lab and set(lab[0][2]["labels[]"]) == {"auto-revert", "express"}, "an ordinary PR (design 7.2): auto-revert + express, not Tier R"
 assert not any("merge" in c[1] and c[0] in ("PUT", "POST") and "pulls" in c[1] and c[1].endswith("/merge") for c in f.gh_calls), "never merges"
 assert st["last_revert"] == NOW and st["revert"]["pr"] == 612 and st["revert"]["orig"] == 500
 assert RV.consider(pr(), "Q3", STEP, M, NOW + 60, st, env(f))["opened"] is None, "second one the same day"

@@ -69,6 +69,31 @@ assert [c["key"] for c in ch] == ["max_core"] and ch[0]["ts"] == NOW + 120
 assert HR.track_config(st, {"max_core": 6, "express_lanes": 1}, NOW + 180)[0]["key"] == "max_core", "kept for the window"
 assert HR.track_config(st, {"max_core": 6, "express_lanes": 1}, NOW + 3 * DAY) == [], "and dropped after it"
 
+# #1224 review: config.toml is read FRESH each tick and hashed; an edit is seen with no .py change (runner.CFG is never used)
+with tempfile.TemporaryDirectory() as td:
+    cf = Path(td) / "config.toml"
+    cf.write_text("max_core = 2\nexpress_lanes = 1\n", encoding="utf-8")
+    st, t0 = {}, NOW
+    sha, conf = HR.read_config(cf)
+    assert sha and conf["max_core"] == 2
+    assert HR.track_config(st, conf, t0, sha=sha) == [] and st["cfg_sha"] == sha
+    cf.write_text("max_core = 3\nexpress_lanes = 1\n", encoding="utf-8")       # the owner edits max_core; no tools/runner/*.py changes
+    sha2, conf = HR.read_config(cf)
+    ch = HR.track_config(st, conf, t0 + 60, sha=sha2)
+    assert [c["key"] for c in ch] == ["max_core"], ch
+    assert HR.drift_cause("F2", {"now": t0 + 120, "prs": [], "config_changes": ch}) == "config: max_core changed"
+    st2 = {}
+    cf.write_text("max_core = 3\nexpress_lanes = 1\nnote = 'a'\n", encoding="utf-8")
+    sha_a, conf_a = HR.read_config(cf)
+    HR.track_config(st2, conf_a, t0, sha=sha_a)
+    cf.write_text("max_core = 3\nexpress_lanes = 1\nnote = 'b'\n", encoding="utf-8")   # a non-governor key moved: the hash still counts
+    sha3, conf = HR.read_config(cf)
+    ch = HR.track_config(st2, conf, t0 + 60, sha=sha3)
+    assert [c["key"] for c in ch] == ["config.toml"], ch
+    assert HR.drift_cause("F2", {"now": t0 + 120, "config_changes": ch}) == "config.toml changed"
+    assert HR.track_config(st2, conf, t0 + 120, sha=sha3) == ch, "same hash = no new change"
+    assert HR.read_config(Path(td) / "missing.toml") == (None, {})
+
 # outside signals
 ev = []
 for i in range(30):                                   # 24 h before: all sonnet; last 6 h: all opus

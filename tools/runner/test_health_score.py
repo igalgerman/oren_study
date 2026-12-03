@@ -213,6 +213,30 @@ try:
     finally: S.event = _ev
 finally: notes.note, W.log = _note, _log
 
+# ---------- #1224 review: the Watchdog loop time = ONE number written by watchdog.tick(), read as a measure ----------
+assert not any("loop time" in g for g in S.BY_ID["watchdog"]["gaps"]), "loop time is a measure, not a gap"
+assert any(m["key"] == "loop" and m["collect"] == "tick_seconds" for m in S.BY_ID["watchdog"]["measures"])
+rt = Path(tempfile.mkdtemp(prefix="tick-"))
+assert S.load_extra(rt)["tick"] is None and S.details({}, [], T0, S.load_extra(rt))["watchdog"]["loop"]["v"] is None, "no file = grey"
+assert S.write_tick(12.345, now=T0 - 60, runs=rt) is True
+assert json.loads((rt / "health" / "tick.json").read_text()) == {"ts": T0 - 60, "s": 12.35}
+lp = S.details({}, [], T0, S.load_extra(rt))["watchdog"]["loop"]
+assert lp == {"v": 12.3, "c": "n", "arrow": None}, lp
+S.write_tick(3.0, now=T0, runs=rt)                                       # overwritten each pass: one number
+assert S.details({}, [], T0 + 1, S.load_extra(rt))["watchdog"]["loop"]["v"] == 3.0
+assert S.details({}, [], T0 + 8 * DAY, S.load_extra(rt))["watchdog"]["loop"]["v"] is None, "a stale file (watchdog stopped) = grey"
+assert S.write_tick("x", now=T0, runs=rt) is False and S.write_tick(1, runs=bad) is False, "never raises"
+tsrc = src.split("def tick():", 1)[1].split("\ndef ", 1)[0]
+assert re.search(r"t0 = time\.time\(\)", tsrc) and re.search(r"try: import health_score; health_score\.write_tick\(time\.time\(\) - t0\)[^\n]*\n\s+except Exception: pass", tsrc), "tick() writes its duration"
+W.R.RUNS = Path(rd2)
+_steps = W.step
+try:
+    W.step = lambda *a, **k: None                                       # every step skipped: only the frame of tick() runs
+    W.tick()
+    tk = json.loads((Path(rd2) / "health" / "tick.json").read_text())
+    assert isinstance(tk["s"], float) and 0 <= tk["s"] < 60 and abs(tk["ts"] - time.time()) < 60, tk
+finally: W.step = _steps
+
 # ---------- --text and the unknown flag ----------
 import subprocess, sys
 env = {**os.environ, "RUNNER_RUNS": tempfile.mkdtemp(prefix="txt-")}

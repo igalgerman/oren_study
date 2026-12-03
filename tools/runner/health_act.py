@@ -332,10 +332,8 @@ def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=No
         """#1224 (H9, H10, H12): hourly drift + step change; a single relevant suspect may get the automatic revert PR (health_revert.consider)."""
         import health_regress as HR, health_revert as RV
         rg = st.setdefault("regress_state", {})
-        try:
-            import runner as R; cfg = R.CFG
-        except Exception: cfg = {}
-        HR.track_config(rg, cfg, now)                                                       # every call: a change is kept 24 h
+        sha, cfg = HR.read_config()                                                         # fresh each tick (runner.CFG is read only at import)
+        HR.track_config(rg, cfg, now, sha=sha)                                              # every call: a change is kept 24 h
         if rg.get("regress", {}).get("hour") == int(now - now % HOUR): return "same hour"
         prs = HR.merged_prs(H._git, cache, now)
         rd_ = Path(d).parent
