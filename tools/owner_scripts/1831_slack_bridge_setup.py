@@ -12,14 +12,19 @@ PIECES = (("bot_token", r"xoxb-[\w-]{10,}", "bot token (starts with xoxb-)"),
           ("app_token", r"xapp-[\w-]{10,}", "app-level token (starts with xapp-)"),
           ("owner_id", r"[UW][A-Z0-9]{6,}", "your Slack member id (starts with U)"))
 
-def folder(): return Path(os.environ.get("OREN_HOME") or Path.home() / ".oren") / "slack"
+def home(): return Path(os.environ.get("OREN_HOME") or Path.home() / ".oren")
+def folder(): return home() / "slack"
+# #1855: the token files that already exist on the owner's PC count too (relative to the private home), besides the script's own names
+ALT = {"bot_token": ("slack-poc/token.txt",), "app_token": ("app-token.txt",)}
 
 def have(d):
     out = {}
     for name, pat, _ in PIECES:
-        try: v = (d / name).read_text(encoding="utf-8").strip()
-        except OSError: v = ""
-        out[name] = bool(re.fullmatch(pat, v))
+        out[name] = False
+        for f in (d / name, *(home() / a for a in ALT.get(name, ()))):
+            try: v = f.read_text(encoding="utf-8").strip()
+            except OSError: continue
+            if re.fullmatch(pat, v): out[name] = True; break
     return out
 
 def main(check=False):

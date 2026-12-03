@@ -1,0 +1,22 @@
+{
+  "_note": "Human-edited data (#1855). The worker does not widen it. T0/T1 are automatic, T2 needs the owner's reaction on that exact action, T3 needs the owner's direct yes (any sender, relay or not).",
+  "actions": {
+    "status":        {"tier": "T0", "args": {}},
+    "check_read":    {"tier": "T0", "args": {"what": "word"}},
+    "slack_read":    {"tier": "T0", "args": {"channel": "channel"}},
+    "slack_post":    {"tier": "T0", "args": {"channel": "channel", "text": "text"}},
+    "reminder_add":  {"tier": "T1", "args": {"text": "text", "minutes": "int"}},
+    "summary_draft": {"tier": "T1", "args": {"topic": "word"}},
+    "queue_issue":   {"tier": "T1", "args": {"number": "int"}},
+    "restart_bridge": {"tier": "T2", "args": {}},
+    "pull_main":     {"tier": "T2", "args": {}}
+  },
+  "t3_kinds": ["money", "secret", "kid_data", "delete", "force_push", "merge", "owner_ok", "claude_md", "permissions", "external_send", "shell"],
+  "channels": ["oren-inspector", "oren-orchestrator", "oren-merges", "oren-alarms", "oren-reports", "oren-todo", "oren-questions", "oren-tasks"],
+  "dot_tiers": ["T0", "T1"],
+  "dot_task_channel": "oren-tasks",
+  "dot_idle_hours": 24,
+  "refusal_alarm": 3,
+  "t1_burst": 5,
+  "window_minutes": 10
+}

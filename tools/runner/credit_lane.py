@@ -39,9 +39,17 @@ def key_mark(env=None):
     try: st = key_file(env).stat(); return f"{st.st_mtime_ns}:{st.st_size}"
     except OSError: return ""
 
-def holder(runs, alive=None):
+def slot_name(k):
+    """#1868: the lock of credit lane k (1 = the old `credit-review`, 2.. = `credit-review-k`, raised by the governor's credit pace)."""
+    return LOCK if k <= 1 else f"{LOCK}-{k}"
+
+def holders(runs, alive=None, slots=8):
+    """-> the issue numbers whose API reviews hold a credit lane lock now."""
+    return [n for n in (holder(runs, alive, slot_name(k)) for k in range(1, slots + 1)) if n]
+
+def holder(runs, alive=None, lock=LOCK):
     """-> the issue number whose API review holds the lock now, else None (no lock, a dead pid, or a note without '#n')."""
-    try: parts = (Path(runs) / f"{LOCK}.lock").read_text(encoding="utf-8").split("\n")
+    try: parts = (Path(runs) / f"{lock}.lock").read_text(encoding="utf-8").split("\n")
     except OSError: return None
     try: pid = int(parts[0].strip())
     except (ValueError, IndexError): return None
@@ -66,13 +74,13 @@ def state(cfg, runs, now=None, today=None, env=None, alive=None):
     if st.get("key_bad") and st["key_bad"] == key_mark(env): return "key bad", None
     at = st.get("used_up_at")
     if at and now - float(at) < float(s["retry_minutes"]) * 60: return "used up", None
-    n = holder(runs, alive)
-    return ("reviewing", n) if n else ("idle", None)
+    hs = holders(runs, alive)
+    return ("reviewing", hs[0]) if hs else ("idle", None)
 
 def reviewing(n, cfg, runs, now=None, today=None, env=None, alive=None):
     """True while issue n's review runs on the API credit: its run holds no plan lane (runner.off_lane)."""
     name, who = state(cfg, runs, now, today, env, alive)
-    return name == "reviewing" and who == int(n)
+    return name == "reviewing" and int(n) in holders(runs, alive)
 
 def sample(cfg, runs, now=None, today=None, env=None, alive=None):
     """One governor pass: note whether the lane is busy -> {state, n, busy_share, samples}. Keeps the last `window_samples` in .runs/credit_lane.json."""

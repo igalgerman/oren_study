@@ -1,0 +1,137 @@
+"""#1868 API credit pace (deterministic, no model call): how much must be spent per day so the credit is used before it is replaced, vs the real spend of
+the last 24 h. The governor (runner.credit_step) calls tick() each pass: behind -> one more parallel credit review lane per pass up to
+credit_lanes_max (the plan lane count is untouched, #1465); not behind -> one lane fewer per pass, back to 1. ONE line a day to the orchestrator when behind,
+ONE alarm 3 days before expiry with more than 20 percent unspent. Never touches max_budget_usd (per run) or autoreload_off_confirmed.
+Config [credit_review]: credit_day (29: the credit of a month ends on that day, the next cycle starts the day after with the full credit_monthly_usd (200);
+no date or amount to edit each month), credit_grant_usd + credit_grant_date (optional, FIRST cycle only: the real grant when it is not the full amount; ignored
+once that cycle is over), credit_lanes_max (3), console_balance_usd (optional owner note from the console, compared with our own balance). credit_day = 0 with
+credit_expires = a date: one fixed credit that expires on that date (then "expired").
+Balance = the cycle's credit - the ledger's cost_usd since the cycle start (the lane's own spend log: .runs/credit_review_ledger.jsonl). State: .runs/credit_pace.json
+(lanes, floor, the cycle start and the last cycle's spend).
+"""
+import calendar, json, math, os
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+DAY = 86400
+DEFAULTS = {"credit_grant_usd": 0.0, "credit_grant_date": "", "credit_expires": "", "credit_day": 29, "credit_monthly_usd": 200.0, "credit_lanes_max": 3, "console_balance_usd": 0.0,
+            "max_budget_usd": 3.0}
+
+def settings(cfg):
+    out = dict(DEFAULTS); out.update((cfg or {}).get("credit_review") or {}); return out
+
+def _on(y, m, day): return date(y, m, min(day, calendar.monthrange(y, m)[1]))      # day clamped to the month length (30/31 in a short month)
+
+def next_expiry(today, day):
+    """The next `day` of a month on or after today (clamped to the month length)."""
+    d = _on(today.year, today.month, day)
+    if d >= today: return d
+    return _on(today.year + (today.month == 12), today.month % 12 + 1, day)
+
+def cycle(today, day):
+    """-> (start, expiry): the credit of this cycle ends on `expiry` (the next credit day); the cycle started the day after the credit day before it."""
+    exp = next_expiry(today, day)
+    prev = _on(exp.year - (exp.month == 1), (exp.month - 2) % 12 + 1, day)
+    return prev + timedelta(days=1), exp
+
+def _ts(d): return datetime.combine(d, datetime.min.time()).timestamp()
+
+def _amount(s, start, exp):
+    """-> (credit of the cycle, the date its spend counts from): the first-cycle override when its grant date lies in this cycle, else the full monthly credit."""
+    try: gd = date.fromisoformat(str(s["credit_grant_date"]))
+    except ValueError: gd = None
+    if gd and float(s["credit_grant_usd"]) > 0 and start <= gd <= exp: return float(s["credit_grant_usd"]), gd
+    return float(s["credit_monthly_usd"]), start
+
+def _rows(runs):
+    out = []
+    try: lines = (Path(runs) / "credit_review_ledger.jsonl").read_text(encoding="utf-8").splitlines()
+    except OSError: return out
+    for l in lines:
+        try: r = json.loads(l)
+        except ValueError: continue
+        if isinstance(r, dict) and isinstance(r.get("ts"), (int, float)): out.append((r["ts"], float(r.get("cost_usd") or 0)))
+    return out
+
+def _state(runs):
+    try: d = json.loads((Path(runs) / "credit_pace.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+    return d if isinstance(d, dict) else {}
+
+def _save(runs, st):
+    try:
+        p = Path(runs) / "credit_pace.json"; p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(st), encoding="utf-8"); os.replace(tmp, p)
+    except OSError: pass
+
+def compute(cfg, runs, now, today=None):
+    """-> dict(status, line, balance, need_per_day, spent_24h, days_left, grant, avg_cost, expires, start). status: unknown|expired|behind|on pace|ahead."""
+    s = settings(cfg); today = today or date.today(); day = int(s["credit_day"])
+    rows = _rows(runs); spent24 = sum(c for ts, c in rows if ts >= now - DAY)
+    paid = [c for _, c in rows if c > 0]; avg = sum(paid) / len(paid) if paid else float(s["max_budget_usd"]) / 2
+    info = {"balance": 0.0, "grant": 0.0, "spent_24h": spent24, "avg_cost": avg, "need_per_day": 0.0, "days_left": None, "expires": None, "start": None}
+    if day > 0: start, exp = cycle(today, day); grant, since = _amount(s, start, exp)
+    else:                                                         # one fixed credit
+        try: exp = date.fromisoformat(str(s["credit_expires"]).strip()); start = date.fromisoformat(str(s["credit_grant_date"]))
+        except ValueError: return {**info, "status": "unknown", "line": "Credit pace: unknown (credit_day, or credit_expires and credit_grant_date, not set)"}
+        grant, since = float(s["credit_grant_usd"]), start
+        if exp < today: return {**info, "status": "expired", "expires": exp, "line": "Credit pace: expired"}
+    if grant <= 0: return {**info, "status": "unknown", "line": "Credit pace: unknown (no credit amount set)"}
+    bal = max(0.0, grant - sum(c for ts, c in rows if ts >= _ts(since)))
+    days = max(1, (exp - today).days); need = bal / days
+    info.update(balance=bal, grant=grant, need_per_day=need, days_left=days, expires=exp, start=start)
+    if spent24 < need * 0.9: st, t = "behind", f"behind by {need - spent24:.2f} USD per day"
+    elif spent24 > need * 1.1: st, t = "ahead", f"ahead (spends {spent24 - need:.2f} USD per day more than needed)"
+    else: st, t = "on pace", "on pace"
+    return {**info, "status": st, "line": f"Credit pace: {t}: need {need:.2f} USD/day ({bal:.2f} USD left, {days} days to {exp}), spent {spent24:.2f} USD in 24 h"}
+
+def _rollover(s, st, info, rows, today):
+    """The cycle changed since the state was written: store the spend of the cycle that ended ('last_cycle') and the lane floor of the new one
+    (2 when less than 80 percent was used, else 1). First run (no stored cycle): nothing to judge."""
+    new = str(info["start"]); old = st.get("cycle_start")
+    if old and old != new:
+        spent = sum(c for ts, c in rows if _ts(date.fromisoformat(old)) <= ts < _ts(info["start"])); amt = float(st.get("cycle_amount") or 0)
+        pct = spent / amt * 100 if amt > 0 else 100.0
+        st["last_cycle"] = {"spent": round(spent, 2), "amount": round(amt, 2), "pct": round(pct), "rolled": str(today)}
+        st["floor"] = 2 if pct < 80 else 1
+    st["cycle_start"] = new; st["cycle_amount"] = info["grant"]; st.setdefault("floor", 1)
+
+def tick(cfg, runs, now, today=None, send=None, prs_waiting=None):
+    """One governor pass -> compute() + {'lanes': n}. Lane count: +1 per pass while behind (cap credit_lanes_max), -1 per pass otherwise (min 1).
+    Alerts (via send, to the orchestrator, never the owner): one per day when behind; one when 3 days (or less) to expiry with >20% unspent."""
+    s = settings(cfg); today = today or date.today(); send = send or (lambda t: None)
+    info = compute(cfg, runs, now, today); st = _state(runs)
+    cap = max(1, int(s["credit_lanes_max"]))
+    if info["start"]: _rollover(s, st, info, _rows(runs), today)
+    floor = max(1, min(cap, int(st.get("floor", 1)))); lanes = max(floor, min(cap, int(st.get("lanes", 1))))
+    lanes = min(cap, lanes + 1) if info["status"] == "behind" else max(floor, lanes - 1)
+    day = str(today); extra = 0
+    if info["status"] == "behind":
+        extra = max(1, math.ceil((info["need_per_day"] - info["spent_24h"]) / max(info["avg_cost"], 0.01)))
+        if st.get("behind_day") != day:
+            st["behind_day"] = day
+            msg = f"{info['line']}. About {extra} extra reviews a day would use it up (the credit lane now runs {lanes} in parallel, cap {cap})."
+            if prs_waiting is not None and prs_waiting < extra: msg += f" not enough PRs to review ({prs_waiting} waiting): the lane cannot use it all; consider read-only Opus work (a proposal only)."
+            diff = abs(info["balance"] - float(s["console_balance_usd"])) if float(s["console_balance_usd"]) > 0 else 0
+            if diff > 5: msg += f" Our balance differs from the owner's console note by {diff:.2f} USD (more than 5)."
+            send(msg)
+    if info["expires"] and 0 < (info["expires"] - today).days <= 3 and info["grant"] > 0 and info["balance"] > 0.2 * info["grant"] and st.get("expiry_alarm") != str(info["expires"]):
+        st["expiry_alarm"] = str(info["expires"]); n = max(1, math.ceil(info["balance"] / max(info["avg_cost"], 0.01)))
+        send(f"Credit expires in {(info['expires'] - today).days} days with {info['balance']:.2f} USD ({info['balance'] / info['grant'] * 100:.0f}%) unspent: about {n} reviews would use it up.")
+    st["lanes"] = lanes; _save(runs, st)
+    return {**info, "lanes": lanes, "extra_reviews": extra}
+
+def lanes(runs, cfg=None):
+    """How many credit review lanes the governor allows now (1 when no state)."""
+    cap = max(1, int(settings(cfg)["credit_lanes_max"]))
+    try: return max(1, min(cap, int(_state(runs).get("lanes", 1))))
+    except (TypeError, ValueError): return 1
+
+def night_line(cfg, runs, now, today=None):
+    """The daily report line; on the day a cycle rolled over it also says how much of the last cycle was used."""
+    try:
+        today = today or date.today(); i = compute(cfg, runs, now, today); out = i["line"] + f" (credit lanes now {lanes(runs, cfg)})"
+        lc = _state(runs).get("last_cycle")
+        if lc and lc.get("rolled") == str(today): out += f"; last cycle: spent {lc['spent']:.2f} of {lc['amount']:.2f} USD ({lc['pct']} percent used)"
+        return out
+    except Exception as e: return f"Credit pace: unavailable ({e!r})"

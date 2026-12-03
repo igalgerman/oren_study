@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane, core_limit, localcfg   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane, credit_pace, core_limit, localcfg   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -1492,6 +1492,11 @@ def pace_step(gv, now):
         return pace.apply(gv, pace.load(RUNS), now, override_on(now, gv.get("week_reset")))
     except Exception: return gv
 
+def _open_prs():
+    """#1868: open PRs per the cache (a rough count of reviews that could use the credit), None when unreadable."""
+    try: return int((ghcache.load() or {}).get("open_prs"))
+    except Exception: return None
+
 def credit_step(gv, plan_busy, now):
     """#1465: the API credit review lane (#1460) in the governor decision. `plan_busy` already leaves out the run whose review is on the credit
     (off_lane), so the plan usage, the burn fit and the lane count never see it; here only the decision line says what the lane does, and the ONE
@@ -1504,7 +1509,12 @@ def credit_step(gv, plan_busy, now):
         if bn and not DRY and now - float(credit_lane._json(RUNS / "credit_lane.json").get("bottleneck_at", 0)) >= 3600:
             d = credit_lane._json(RUNS / "credit_lane.json"); d["bottleneck_at"] = now; (RUNS / "credit_lane.json").write_text(json.dumps(d), encoding="utf-8")
             log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: {text}")
-        return {**gv, "credit": info, "credit_line": text}
+        pace = {}
+        try:                                    # #1868: the credit pace: lanes up while behind, back by itself; alerts go to the orchestrator once a day
+            if not DRY and info.get("state") != "off":
+                pace = credit_pace.tick(CFG, RUNS, now, send=tell_orchestrator, prs_waiting=_open_prs())
+        except Exception: pace = {}
+        return {**gv, "credit": info, "credit_line": text, "credit_pace": pace.get("line", ""), "credit_lanes": pace.get("lanes", 1)}
     except Exception: return gv
 
 def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0):
@@ -3078,12 +3088,17 @@ def api_review_prompt(n, pr, round1="", plan=None):
 def api_review(n, pr, round1, model, effort, d, log, query_fn=None, alert=None, plan=None):
     """#1460: one review round on the API credit lane -> (comment, VERDICT line), or None = run the normal way on the plan (lane off, credit used up,
     any incomplete run, another API review running: one at a time). The comment goes on the PR only here, after a complete verdict."""
-    try:
-        with FileLock("credit-review", note=f"#{n} API review"):        # lanes run in parallel (threads or terminals): one API reviewer at a time
-            got = credit_review.review(n, pr, api_review_prompt(n, pr, round1, plan), CFG.get("main_checkout", "."), model, effort, CFG, runs=RUNS,
-                                    query_fn=query_fn, log=lambda m: log_to(log, m), alert=alert or owner_push)
-    except Blocked:
-        log_to(log, f"[credit_review] #{n}: another API review runs (one at a time); this review runs the normal way on the plan"); return None
+    got = None; taken = False
+    for k in range(1, max(1, credit_pace.lanes(RUNS, CFG)) + 1):       # #1868: 1 credit lane, more while the governor sees the credit behind pace
+        try:
+            with FileLock(credit_lane.slot_name(k), note=f"#{n} API review"):
+                taken = True
+                got = credit_review.review(n, pr, api_review_prompt(n, pr, round1, plan), CFG.get("main_checkout", "."), model, effort, CFG, runs=RUNS,
+                                        query_fn=query_fn, log=lambda m: log_to(log, m), alert=alert or owner_push)
+            break
+        except Blocked: continue
+    if not taken:
+        log_to(log, f"[credit_review] #{n}: another API review runs (all credit lanes busy); this review runs the normal way on the plan"); return None
     if got is None: return None
     text, line = got
     try:
