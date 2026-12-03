@@ -2,6 +2,8 @@
 Run: python3 tools/runner/test_slack_e2e.py"""
 import os, sys, tempfile
 from pathlib import Path
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+os.environ["OREN_TEST"] = "1"   # #325/#229: tests never touch the live .runs or start real side jobs
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slack_e2e as E
 
