@@ -5,6 +5,9 @@ Usage:  python3 slack_io.py run                       (the bridge process; the w
         python3 slack_io.py post --topic T --text X --as inspector   (the ONE posting entry: only the INSPECTOR; the item carries its marker,
                                                        the bridge refuses an item without it; text is filtered again and goes out in a digest)
         python3 slack_io.py dot --text X --as inspector              (a request for the oren-dot: queued, posted top-level, rate limited; #1857)
+        python3 slack_io.py answer <id> ok|no [--reason X] --as inspector   (the inspector's FACTORY OK|NO <id> for a Roy request, same thread; #1867)
+        python3 slack_io.py task --number N --title X --labels a,b --as inspector   (a for-dot issue = one thread in oren-tasks; #1867)
+        python3 slack_io.py t2 <action> --as inspector               (a T2 action waits for the owner's reaction on its message; #1867)
         python3 slack_io.py topic create|archive T --as inspector    (the inspector manages a topic channel from the allow-list)"""
 import argparse, base64, hashlib, json, os, socket, ssl, struct, subprocess, sys, time, urllib.parse, urllib.request
 from pathlib import Path
@@ -12,6 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import slack_bridge as B
 import slack_threads as T
+import tiers as TI
 
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 BEAT, OUTBOX, FLAGS, LOG = RUNS / "slack_bridge.beat", RUNS / "slack_outbox", RUNS / "slack_flags.log", RUNS / "slack_bridge.log"
@@ -112,8 +116,9 @@ class SlackTopicsApi:
 class SlackMsgApi:
     """The pinned view's calls (chat.postMessage / chat.update / pins.*)."""
     def __init__(self, bot): self.bot = bot
-    def post(self, ch, text): return api("chat.postMessage", self.bot, channel=ch, text=text, unfurl_links=False)["ts"]
-    def reply(self, ch, thread_ts, text): return api("chat.postMessage", self.bot, channel=ch, thread_ts=thread_ts, text=text, unfurl_links=False)["ts"]      # #1873
+    def post(self, ch, text, thread_ts=None):
+        return api("chat.postMessage", self.bot, channel=ch, text=text, unfurl_links=False, **({"thread_ts": thread_ts} if thread_ts else {}))["ts"]
+    def reply(self, ch, thread_ts, text): return self.post(ch, text, thread_ts)      # #1873
     def update(self, ch, ts, text):
         try: api("chat.update", self.bot, channel=ch, ts=ts, text=text)
         except RuntimeError as e:
@@ -171,23 +176,39 @@ def _names():
     try: import scrub; return scrub.names()
     except Exception: return []
 
-def main_run():
-    conf = B.load_conf()
-    if not conf: print("slack bridge: not configured (no tokens in the private folder)"); return 3
-    names = _names()
-    topics = B.Topics(SlackTopicsApi(conf.bot))
-    st = _load_state(); msgs = SlackMsgApi(conf.bot)
-    br = B.Bridge(conf.owner_id, send=_hc_send, flag=_flag, names=names, api_topics=topics, roy_id=conf.roy_id, state=st, save=_saver(st),
-                  post=(lambda ch, t: msgs.post(ch, t)) if names else None,
-                  reply=(lambda ch, th, t: msgs.reply(ch, th, t)) if names else None, bot_id=conf.bot_id)   # no names list: no outbound post (fail closed)
+def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None, home=None, clock=time.time):
+    """The wired bridge (#1867): Tiers judge every inbound event, DotTasks run the oren-tasks threads, Roy's requests are answered in their thread.
+    The Slack clients, hc send, names and the private folder are parameters so a test runs this exact wiring on fakes."""
+    names = _names() if names is None else names
+    st = _load_state() if st is None else st; msgs = msgs or SlackMsgApi(conf.bot); topics = topics or B.Topics(SlackTopicsApi(conf.bot))
+    post = (lambda ch, t: msgs.post(ch, t)) if names else None      # no names list: no outbound post (fail closed)
+    br = B.Bridge(conf.owner_id, send=send, flag=_flag, names=names, api_topics=topics, roy_id=conf.roy_id, state=st, save=_saver(st), post=post, clock=clock, bot_id=conf.bot_id)
     br.view = B.PinnedView(msgs, st, names=names) if names else None
     if names: br.threads = T.QuestionThreads(lambda ch, t: msgs.post(ch, t), conf.owner_id, st, flag=_flag, names=names)      # #1857
     if names and conf.dot_id and conf.bot_id and conf.dot_channel:      # #1857 oren-dot link: only with both ids and the private channel id
-        br.dot = T.DotLink(lambda ch, t: msgs.post(ch, t), conf.dot_id, conf.bot_id, st, alarm=lambda m: br.send("inspector", m), channel=conf.dot_channel)
+        br.dot = T.DotLink(lambda ch, t: msgs.post(ch, t), conf.dot_id, conf.bot_id, st, alarm=lambda m: br.send("inspector", m), channel=conf.dot_channel, clock=clock)
         if not br.dot.ids_ok(): br.dot = None; _flag("dot:ids-missing")
     else: _flag("dot:ids-missing")
     if not names: _flag("no-names-list: outbound off")
-    B.run(SlackIO(conf), br, B.Heartbeat(BEAT), outbox=_outbox, questions=questions)
+    ids = {k: v for k, v in (("owner", conf.owner_id), ("dot", conf.dot_id), ("roy", conf.roy_id)) if v}      # #1867 sender ids from the private folder
+    alarm = lambda m: br.send("inspector", m)
+    br.tiers = TI.Tiers(home, ids, alarm=alarm, clock=clock); br.bot_id = conf.bot_id
+    if names: br.tasks = TI.DotTasks(br.tiers, lambda ch, t: msgs.post(topics.ensure(ch[len(B.PREFIX):] if ch.startswith(B.PREFIX) else ch), t), br.send, alarm)
+    br.reply = lambda ch, ts, t: msgs.post(ch, t, thread_ts=ts)
+    def subscribed():      # the channels Roy's requests count in: the read list of slack_allow.json + the owner channel + the private dot channel
+        out = {c for c in (conf.channel, conf.dot_channel) if c}
+        for n in T.allow()["read"]:
+            if n[len(B.PREFIX):] in B.ALLOWED_TOPICS:
+                try: out.add(topics.ensure(n[len(B.PREFIX):]))
+                except Exception: pass
+        return out
+    br.roy_channels = subscribed
+    return br
+
+def main_run():
+    conf = B.load_conf()
+    if not conf: print("slack bridge: not configured (no tokens in the private folder)"); return 3
+    B.run(SlackIO(conf), make_bridge(conf), B.Heartbeat(BEAT), outbox=_outbox, questions=questions)
     return 0
 
 def start():
@@ -221,6 +242,9 @@ def main(argv):
     p = sub.add_parser("post"); p.add_argument("--topic", required=True); p.add_argument("--text", required=True); p.add_argument("--as", dest="role", default="")
     d = sub.add_parser("dot"); d.add_argument("--text", required=True); d.add_argument("--as", dest="role", default="")      # #1857 a request for the oren-dot
     r = sub.add_parser("reply"); r.add_argument("--channel", required=True); r.add_argument("--thread", required=True); r.add_argument("--text", required=True); r.add_argument("--as", dest="role", default="")      # #1873 FACTORY OK|NO in the dot's thread
+    an = sub.add_parser("answer"); an.add_argument("id"); an.add_argument("verdict", choices=("ok", "no")); an.add_argument("--reason", default=""); an.add_argument("--as", dest="role", default="")      # #1867
+    tk = sub.add_parser("task"); tk.add_argument("--number", type=int, required=True); tk.add_argument("--title", required=True); tk.add_argument("--labels", default=""); tk.add_argument("--as", dest="role", default="")
+    t2 = sub.add_parser("t2"); t2.add_argument("action"); t2.add_argument("--as", dest="role", default="")
     t = sub.add_parser("topic"); t.add_argument("op", choices=("create", "archive")); t.add_argument("topic"); t.add_argument("--as", dest="role", default="")
     a = ap.parse_args(argv)
     if a.cmd == "run": return main_run()
@@ -228,6 +252,9 @@ def main(argv):
     if a.cmd == "reply":
         if not B.REPLY_RE.match(a.text): print("refused: the text must start with FACTORY OK or FACTORY NO"); return 2
         queue_as({"op": "reply", "channel": a.channel, "thread": a.thread, "text": a.text}, a.role); print("queued (posted at once if the thread is a forwarded roy_id post)"); return 0
+    if a.cmd == "answer": queue_as({"op": "answer", "id": a.id, "verdict": a.verdict, "reason": a.reason}, a.role); print("queued"); return 0
+    if a.cmd == "task": queue_as({"op": "dot_task", "number": a.number, "title": a.title, "labels": [x for x in a.labels.split(",") if x]}, a.role); print("queued"); return 0
+    if a.cmd == "t2": queue_as({"op": "t2", "action": a.action}, a.role); print("queued"); return 0
     if a.cmd == "dot": queue_as({"op": "dot", "text": a.text}, a.role); print("queued"); return 0
     if a.topic not in B.ALLOWED_TOPICS: print("topic not on the allow-list: " + ", ".join(B.ALLOWED_TOPICS)); return 2
     queue_as({"op": a.cmd if a.cmd == "post" else a.op, "topic": a.topic, **({"text": a.text} if a.cmd == "post" else {})}, a.role)

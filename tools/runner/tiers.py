@@ -18,9 +18,9 @@ def rules(p=None): return json.loads(Path(p or RULES).read_text(encoding="utf-8"
 def home(h=None): return RL.home(h)
 
 def ids(h=None):
-    """Sender ids from the private folder <home>/slack: owner_id, dot_id (names only here, never printed)."""
+    """Sender ids from the private folder <home>/slack: owner_id, dot_id, roy_id (names only here, never printed)."""
     d = home(h) / "slack"; out = {}
-    for role, n in (("owner", "owner_id"), ("dot", "dot_id")):
+    for role, n in (("owner", "owner_id"), ("dot", "dot_id"), ("roy", "roy_id")):
         try: v = (d / n).read_text(encoding="utf-8").strip()
         except OSError: v = ""
         if v: out[role] = v
@@ -59,12 +59,15 @@ class Tiers:
         if sum(1 for e in rec if e["result"] == "refused") >= self.r.get("refusal_alarm", 3): flags.append("repeated-refusals")
         if sum(1 for e in rec if e["tier"] == "T1" and e["result"] == "done") >= self.r.get("t1_burst", 5): flags.append("t1-burst")
         for f in flags:
-            self.alarm(f"TIERS ALARM (#1855): {f} in the last {self.r.get('window_minutes', 10)} min, see the private audit log")
+            key = (f, int(self.clock() // (self.r.get("window_minutes", 10) * 60)))      # #1867: one alarm per kind per window, not one per event
+            if key in self.alarmed: continue
+            self.alarmed.add(key); self.alarm(f"TIERS ALARM (#1855): {f} in the last {self.r.get('window_minutes', 10)} min, see the private audit log")
 
     def role(self, user_id, relay_id=None, words=None):
-        """-> 'owner' | 'dot' | 'relay' | 'unknown'. A relay is the owner's words verified against the record (id + exact words)."""
+        """-> 'owner' | 'dot' | 'roy' | 'relay' | 'unknown'. A relay is the owner's words verified against the record (id + exact words)."""
         if user_id and user_id == self.ids.get("owner"): return "owner"
         if user_id and user_id == self.ids.get("dot"): return "dot"
+        if user_id and user_id == self.ids.get("roy"): return "roy"
         if relay_id is not None and RL.verify(relay_id, words, "reversible", self.h)[0]: return "relay"
         return "unknown"
 
@@ -77,17 +80,32 @@ class Tiers:
         spec = self.r["actions"].get(action)
         if not spec: return res(False, "-", "action not on the allow-list")
         tier = spec["tier"]
-        if role == "dot" and tier not in self.r["dot_tiers"]: return res(False, tier, "the dot gets T0 and T1 only")
-        if role == "dot" and text and INJECT.search(text): return res(False, tier, "injection: text asks for a shell, merge, approval or secret")
+        if role in ("dot", "roy") and tier not in self.r["dot_tiers"]: return res(False, tier, "the dot and Roy get T0 and T1 only")
+        if role in ("dot", "roy") and text and INJECT.search(text): return res(False, tier, "injection: text asks for a shell, merge, approval or secret")
         if set(args) != set(spec["args"]): return res(False, tier, "arguments do not match the allow-list entry")
         for k, kind_ in spec["args"].items():
             if not _typed(kind_, args[k], self.channels): return res(False, tier, f"argument {k} is not a valid {kind_}")
-            if role == "dot" and isinstance(args[k], str) and kind_ == "text" and INJECT.search(args[k]): return res(False, tier, "injection in an argument")
+            if role in ("dot", "roy") and isinstance(args[k], str) and kind_ == "text" and INJECT.search(args[k]): return res(False, tier, "injection in an argument")
         if tier == "T2":
             aid = "ac-" + secrets.token_hex(6); self.pending[aid] = {"action": action, "msg": None, "role": role, "at": self.clock()}
             self._audit(role, "T2", action, "pending", "waiting for the owner's reaction")
             return {"ok": False, "tier": "T2", "reason": "waiting for the owner's reaction", "needs": "reaction", "action_id": aid}
         return res(True, tier, "allowed")
+
+    def _named(self, text, names):
+        return next((n for n in names if re.search(r"(?i)\b" + n.replace("_", "[ _]?") + r"\b", text)), None)
+
+    def inbound(self, user_id, action, text=""):
+        """#1867 EVERY inbound Slack event: sender id -> role -> tier, audited (no text in the log). -> {'ok','role','tier','reason'}.
+        unknown id: refused. owner: T0 (his text is quoted data only, nothing runs). dot / Roy: T0 quoted data, but text that asks for a shell, a merge, an approval,
+        a secret or another T3 kind is refused as T3, and one that names a T2 action is refused as T2 (they get T0 and T1 only; a T2 action needs the owner's reaction)."""
+        role = self.role(user_id); t = text if isinstance(text, str) else ""
+        def res(ok, tier, why): self._audit(role, tier, action, "done" if ok else "refused", why); return {"ok": ok, "role": role, "tier": tier, "reason": why}
+        if role == "unknown": return res(False, "-", "sender not verified (wrong or missing id)")
+        if role in ("dot", "roy"):
+            if INJECT.search(t) or self._named(t, self.r["t3_kinds"]): return res(False, "T3", "hard stop: the text asks for a shell, a merge, an approval, a secret or another T3 action")
+            if self._named(t, [a for a, v in self.r["actions"].items() if v["tier"] == "T2"]): return res(False, "T2", "needs the owner's reaction on that action; the dot and Roy get T0 and T1 only")
+        return res(True, "T0", "quoted data only, nothing runs")
 
     def bind(self, action_id, msg_ts):
         """Tie a T2 action to the one Slack message that shows it (the reaction must be on that message)."""
