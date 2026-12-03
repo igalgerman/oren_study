@@ -81,13 +81,25 @@ self.addEventListener('message', e => {
   })());
 });
 
-/* #879 owner console: a push (no body) = one new question waits. The browser requires one visible notification per push; a tap opens the console. */
-self.addEventListener('push', e => e.waitUntil(self.registration.showNotification('מחכה לך שאלה', { body: 'יש שאלה חדשה בקונסולה', tag: 'oren-console', renotify: true, icon: '/icon-192.png', data: { url: '/console' } })));
+/* #879 owner console: a push (no body) = one new question waits. The browser requires one visible notification per push; a tap opens the console.
+   #1727 the same push may be the parent's "lock request" (the push has no body): the worker is asked which request waits for THIS subscription;
+   a request = reason + three actions (lock / no / nudge, titles from the worker), a tap on an action or the notification opens the game at /?lq=<action>&i=<id>. */
+async function onPush() {
+  try {
+    const sub = await self.registration.pushManager.getSubscription();
+    const r = sub && await fetch('/api/pp/pending?ep=' + encodeURIComponent(sub.endpoint)).then(x => x.json());
+    if (r && r.i) return self.registration.showNotification(r.t || '🔒', { body: r.x, tag: 'lock-request', renotify: true, icon: '/icon-192.png', requireInteraction: true, dir: 'rtl', lang: 'he',
+      actions: ['lock', 'no', 'nudge'].map((a, k) => ({ action: a, title: (r.a || [])[k] || a })), data: { lq: r.i } });
+  } catch (e) { /* offline: the console line below */ }
+  return self.registration.showNotification('מחכה לך שאלה', { body: 'יש שאלה חדשה בקונסולה', tag: 'oren-console', renotify: true, icon: '/icon-192.png', data: { url: '/console' } });
+}
+self.addEventListener('push', e => e.waitUntil(onPush()));
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  const url = (e.notification.data && e.notification.data.url) || '/console';
+  const d = e.notification.data || {};
+  const url = d.lq ? '/?lq=' + (e.action || 'open') + '&i=' + encodeURIComponent(d.lq) : (d.url || '/console');
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(ws => {
-    const w = ws.find(x => new URL(x.url).pathname === url);
+    const w = d.lq ? null : ws.find(x => new URL(x.url).pathname === url);
     return w && w.focus ? w.focus() : self.clients.openWindow(url);
   }));
 });

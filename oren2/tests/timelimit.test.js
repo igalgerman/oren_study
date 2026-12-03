@@ -72,7 +72,12 @@ const srv = http.createServer((q, r) => { const m = /^\/api\/save\/([a-f0-9]{32}
   ok('tasks done, setting OFF: no lock (free time)', !(await locked()));
   await plan(); await lim({ today: null, stopDone: 1 }); await startAct(); await sleep(100); await endAct(); await p.evaluate(() => window.TAL.limCheck());
   ok('setting ON: no lock over the last result', !(await locked()));
-  await cont(); ok('setting ON: the lock right after the last task', (await locked()) === 'סִיַּמְתָּ אֶת הַמְּשִׂימוֹת שֶׁל הַיּוֹם!', await locked());
+  // #1727 the game never locks by itself: it asks the parent; only the answer "לנעול" gives the (positive) stop screen
+  await p.evaluate(() => { window.__health = true; window.HEALTH.day().sug = {}; window.OREN.today(); window.TAL.S().set.lq = { q: [] }; });
+  await cont(); await p.evaluate(() => window.TAL.limCheck()); await sleep(150);
+  ok('#1727 setting ON: no lock after the last task, one request asks the parent', !(await locked()) && await p.evaluate(() => window.HEALTH.lq().length === 1 && /סיים/.test(window.HEALTH.lq()[0].x)), JSON.stringify(await p.evaluate(() => window.HEALTH.lq())));
+  await p.evaluate(() => window.HEALTH.lqAnswer(window.HEALTH.lq()[0].i, 'lock')); await p.evaluate(() => { window.OREN.showMap(); }); await sleep(200); await p.evaluate(() => window.HEALTH.check()); await sleep(200);
+  ok('#1727 answer "לנעול": the gentle stop screen at the next safe point', (await locked()) === 'עָשִׂיתָ הַרְבֵּה הַיּוֹם!', await locked());
   // the parent dialog on the lock: "tasks done" = one continue button; time lock keeps its minute buttons
   const dlgBtns = async () => { await p.locator('.tlock .bigbtn').click(); await sleep(150); await p.locator('#pw1').click(); await p.keyboard.type('abcd'); if (await p.locator('#pw2').count()) { await p.locator('#pw2').click(); await p.keyboard.type('abcd'); } await p.keyboard.press('Enter'); await sleep(250); return p.evaluate(() => [...document.querySelectorAll('#ov .bigbtn')].map(x => x.textContent)); };
   const dd = await dlgBtns(); ok('done-lock parent dialog: one continue button, no +minutes', dd.length === 2 && dd[0] === 'להמשיך לשחק היום' && !dd.some(x => /דק׳/.test(x)), JSON.stringify(dd));

@@ -598,6 +598,7 @@ async function list(req,env){
  let L;try{L=await req.json();if(!Array.isArray(L)||L.length>QMAX)throw 0;}catch(e){return J({error:'bad request'},400);}
  const seen=new Set();L=L.map(qClean).filter(c=>c!=null&&!seen.has(qId(c))&&seen.add(qId(c)));await kvPut(env,'ttsall',JSON.stringify(L));return J({ok:true,n:L.length});}
 /*MCP_PART*/
+/*PARENTPUSH_PART*/
 /*CONSOLE_PART*/
 /*GHHOOK_PART*/
 export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathname;
@@ -610,6 +611,7 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  if(p==='/api/gh-webhook'||p==='/api/gh-events')return ghHookApi(req,env,u).catch(e=>J({error:'ghhook'},503));/* #1110 */
  if(p.startsWith('/api/console/'))return consoleApi(req,env,u).catch(e=>J({error:'console'},503));
  if(p==='/console'||p==='/console/'||p==='/console.webmanifest')return conPage(p);/* #873 the owner console page (the read key opens the data, the page itself is only html) */
+ if(p.startsWith('/api/pp/'))return parentPush(req,env,u).catch(e=>J({error:'pp'},503));/* #1727 */
  if(p==='/api/mcp')return mcp(req,env).catch(e=>J({error:'mcp'},503));
  if(p==='/api/diag')return diag(req,env,u).catch(e=>J({error:'diag',why:String(e&&e.message||e).slice(0,200)},503));
  const m=/^\\/api\\/save\\/([^/]+)$/.exec(p);if(m)return api(req,env,m[1]);
@@ -619,6 +621,7 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  return new Response('Not found',{status:404});}};
 '''%(json.dumps(html,ensure_ascii=False),json.dumps(LISTEN,ensure_ascii=False),NUMJS,SHOTSJS,json.dumps(man,ensure_ascii=False),json.dumps(sw,ensure_ascii=False),i192,i512)
 js=js.replace('/*MCP_PART*/',(d/'tools'/'mcp_part.js').read_text(encoding='utf-8'))
+js=js.replace('/*PARENTPUSH_PART*/',(d/'tools'/'parentpush_part.js').read_text(encoding='utf-8'))
 # #1379 the owner console (page, api, github hook) lives in INFRA, tools/console/ (CONSOLE_DIR overrides). A game-only checkout has none: its worker
 # answers the console routes with 404 (tests and previews of the game); deploy.sh refuses to deploy such a build to production.
 CON=pathlib.Path(os.environ.get('CONSOLE_DIR') or d.parent.parent/'tools'/'console')
