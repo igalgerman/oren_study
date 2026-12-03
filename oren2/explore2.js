@@ -640,7 +640,7 @@ function sciRun(tr,def,back){const E=T.S();E.e2=E.e2||{};E.e2.sci=E.e2.sci||{};c
     const card=h('div','prq tqc e2pred',`<div class="e2art sm">${ls.art}</div><div class="e2think">מָה אַתָּה חוֹשֵׁב שֶׁיִּקְרֶה?</div><div class="qq">${ls.q}</div>`);const chs=h('div','chs');
     opts.forEach(o=>{const b=h('button','chb tx e2o',o);b.onclick=()=>{if(card.dataset.d)return;card.dataset.d=1;right=o===ls.a;seen(right);sfx.pop(2);b.classList.add('e2pick');setStep(null);
       O.later(D(900),()=>{if(card.isConnected)see();},'q');};chs.appendChild(b);});
-    card.appendChild(chs);s.appendChild(card);card.classList.add('flashin');if(T.rdQ)T.rdQ({},card);
+    card.appendChild(chs);s.appendChild(card);card.classList.add('flashin');if(T.rdQ)T.rdQ({},card);if(window.HELP&&HELP.mc)HELP.mc(s,{row:chs,ans:()=>[...chs.children].findIndex(x=>x.textContent===ls.a),clue:'תַּחְשֹׁב עַל דְּבָרִים דּוֹמִים שֶׁרָאִיתָ בַּבַּיִת אוֹ בַּחוּץ.',explain:ls.why,reveal:()=>{},first:()=>true});
     setStep(()=>{const b=[...chs.children].find(x=>x.textContent===ls.a);if(b)b.click();});};
   const see=()=>{bar(1);O.sayNow=spk(ls.cap);s.innerHTML='';const card=h('div','prq tqc e2simc',`<div class="lcap">${ls.cap}</div>`),box=h('div','e2sim');card.appendChild(box);s.appendChild(card);card.classList.add('flashin');
     let fin=false,cur=null;const live=()=>card.isConnected;

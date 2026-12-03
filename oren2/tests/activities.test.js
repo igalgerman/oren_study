@@ -24,7 +24,8 @@ const URL=L.URL;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const LNP=async()=>{await p.evaluate(()=>{window.__learn=null;});await click('#sTal .lnpaper .btnrow .bigbtn');await sleep(200);
    const t=await p.evaluate(()=>{const q=window.__learn;if(q&&q.type){q.type(q.ans);return 1;}const d=document.querySelector('.lnchk .btnrow .bigbtn');if(d){d.click();return 2;}return 0;});
    if(!t){await click('#sTal .lnpaper .btnrow .bigbtn');await sleep(200);await click('.lnchk .btnrow .bigbtn');}await sleep(300);};
- const S={
+ const SCI=async()=>{await p.evaluate(()=>window.EXPLORE2.step());await sleep(1300);await p.evaluate(()=>{const b=document.querySelector('#sTal .e2simbtn');if(b)b.click();});await sleep(3200);await p.evaluate(()=>{const b=document.querySelector('#sTal .e2next');if(b)b.click();});await sleep(300);for(let k=0;k<12&&!(await ovOpen());k++){await p.evaluate(()=>{const b=[...document.querySelectorAll('#sTal .bigbtn')].find(x=>x.offsetParent&&!x.disabled);if(b)b.click();});await sleep(200);}};
+const S={
   'read-rc':THK,'think-pat':THK,'think-ana':THK,'think-ser':THK,'think-rel':THK,'think-mat':THK,'think-sen':THK,
   'ln-math':LNM,'ln-paper':LNP,
   'shop-coins':async()=>{for(let k=0;k<400&&!(await ovOpen());k++){await p.evaluate(()=>{const w=document.querySelector('#sTal .shop'),s=window.__shop;if(!w||!s||w.querySelector('.coins').dataset.lock)return;let n=s.price;for(const v of [10,5,2,1])while(n>=v){w.querySelector(`.cbank .coinb[data-v="${v}"]`).dispatchEvent(new MouseEvent('click',{bubbles:true}));n-=v;}w.querySelector('.shcheck').click();});await sleep(100);}},
@@ -68,6 +69,7 @@ const URL=L.URL;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   'type-rain':async()=>{await sleep(500);await p.evaluate(()=>{window.__rain.blocks.slice().forEach(o=>window.__rain.hit(o.ch));window.__rain.finish();});await sleep(500);},
   'mus-rhythm':async()=>{for(let k=0;k<12&&!(await ovOpen());k++){await click('#sTal .bigbtn');await sleep(30);await p.evaluate(()=>{const on=window.__rhythm.onsets();on.forEach(t=>setTimeout(()=>window.__rhythm.tap(),Math.max(0,t-performance.now())));});await sleep(1500);}},
   'mus-piano':async()=>{await click('#sTal .pmode:nth-child(2)');await sleep(200);for(let k=0;k<200&&!(await ovOpen());k++){await p.evaluate(()=>{const P=window.__piano;if(P.song&&P.pos<P.song[1].length)P.press(P.song[1][P.pos]);});await sleep(40);}},
+  'sci-phys':SCI,'sci-bio':SCI,'sci-chem':SCI,
   'sci-plant':async()=>{for(let k=0;k<4;k++){await p.evaluate(()=>{window.__plant.water();window.__plant.next();});await sleep(50);}await sleep(400);await quizLoop();},
   'sci-states':async()=>{await click('#sTal > .bigbtn');await quizLoop();},'sci-day':async()=>{await click('#sTal > .bigbtn');await quizLoop();},
   'sci-circ':async()=>{const bs=await p.$$('#sTal .btnrow button');await bs[0].click();await bs[1].click();await sleep(500);await quizLoop();},
