@@ -916,7 +916,7 @@ def main():
 def loop(once):
     log("watchdog started")
     import mainsync
-    os.environ.setdefault(mainsync.BOOT_ENV, mainsync.boot_head())   # #1877: the checkout head this process's code is from
+    os.environ[mainsync.BOOT_ENV] = mainsync.boot_head()   # #1877: the checkout head this process's code is from
     W = sys.modules[__name__]
     st, seen = stamps(), set()                # #345: the per-file stamps of the LAST clean reload
     while True:

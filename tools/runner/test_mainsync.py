@@ -292,6 +292,13 @@ def _boom(*a, **k): raise OSError("spawn failed")
 subprocess.Popen = _boom
 assert W.restart_self() is False and W.R.FileLock("watchdog").info() and W.R.FileLock("watchdog").info()[0] == os.getpid(), "lock taken back on failure"
 subprocess.Popen = _popen
+# the new child (no BOOT_ENV) sets its boot head to the checkout head (also over a stale value) and then does not restart again
+os.environ[M.BOOT_ENV] = "OLDHEAD"; M.boot_head = lambda: "NEWHEAD"
+os.environ[M.BOOT_ENV] = M.boot_head()
+assert os.environ[M.BOOT_ENV] == "NEWHEAD"
+diffs.clear(); diffs[("NEWHEAD", "HEAD")] = []; diffs[("NEWHEAD", "origin/main")] = []
+M.save({}); again = []
+assert M.code_tick(NOW + 300, said.append, logs.append, lambda: again.append(1) or True) is False and not again, "child on current code: no second restart"
 # watchdog: a restart ends the process (fake _exit / spawn)
 exits, spawned = [], []
 W._exit = exits.append; W.restart_self = lambda: spawned.append(1) or True
