@@ -5,6 +5,7 @@ Usage:  python3 slack_io.py run                       (the bridge process; the w
         python3 slack_io.py post --topic T --text X --as inspector   (the ONE posting entry: only the INSPECTOR; the item carries its marker,
                                                        the bridge refuses an item without it; text is filtered again and goes out in a digest)
         python3 slack_io.py dot --text X --as inspector              (a request for the oren-dot: queued, posted top-level, rate limited; #1857)
+        python3 slack_io.py dm --text X --as inspector               (an instant direct message to the owner; rate limited; the owner id never leaves the private folder; #1905)
         python3 slack_io.py answer <id> ok|no [--reason X] --as inspector   (the inspector's FACTORY OK|NO <id> for a Roy request, same thread; #1867)
         python3 slack_io.py task --number N --title X --labels a,b --as inspector   (a for-dot issue = one thread in oren-tasks; #1867)
         python3 slack_io.py t2 <action> --as inspector               (a T2 action waits for the owner's reaction on its message; #1867)
@@ -251,6 +252,7 @@ def main(argv):
     sub.add_parser("run")
     p = sub.add_parser("post"); p.add_argument("--topic", required=True); p.add_argument("--text"); p.add_argument("text_pos", nargs="?", default=None); p.add_argument("--instant", action="store_true"); p.add_argument("--as", dest="role", default="")      # #1884 --instant: top-level post in the dot channel at once
     d = sub.add_parser("dot"); d.add_argument("--text", required=True); d.add_argument("--as", dest="role", default="")      # #1857 a request for the oren-dot
+    dm = sub.add_parser("dm"); dm.add_argument("--text", required=True); dm.add_argument("--as", dest="role", default="")      # #1905 direct message to the owner
     r = sub.add_parser("reply"); r.add_argument("--channel", required=True); r.add_argument("--thread", required=True); r.add_argument("--text", required=True); r.add_argument("--as", dest="role", default="")      # #1873 FACTORY OK|NO in the dot's thread
     an = sub.add_parser("answer"); an.add_argument("id"); an.add_argument("verdict", choices=("ok", "no")); an.add_argument("--reason", default=""); an.add_argument("--as", dest="role", default="")      # #1867
     tk = sub.add_parser("task"); tk.add_argument("--number", type=int, required=True); tk.add_argument("--title", required=True); tk.add_argument("--labels", default=""); tk.add_argument("--as", dest="role", default="")
@@ -275,8 +277,9 @@ def main(argv):
             if a.topic != "dot": print("refused: --instant is for --topic dot only"); return 2
             queue_as({"op": "instant", "topic": "dot", "text": a.text}, a.role); print("queued (posted at once in the dot channel; refused over 6/hour or 1 per 10 s)"); return 0
     if a.cmd == "reply":
-        if not B.REPLY_RE.match(a.text): print("refused: the text must start with FACTORY OK or FACTORY NO"); return 2
+        if not B.REPLY_RE.match(a.text): print("refused: the text must start with FACTORY OK, NO, ACK or INFO"); return 2
         queue_as({"op": "reply", "channel": a.channel, "thread": a.thread, "text": a.text}, a.role); print("queued (posted at once if the thread is a forwarded roy_id post)"); return 0
+    if a.cmd == "dm": queue_as({"op": "dm", "text": a.text}, a.role); print("queued (sent at once as a direct message to the owner; over the hourly limit it is dropped)"); return 0
     if a.cmd == "answer": queue_as({"op": "answer", "id": a.id, "verdict": a.verdict, "reason": a.reason}, a.role); print("queued"); return 0
     if a.cmd == "task": queue_as({"op": "dot_task", "number": a.number, "title": a.title, "labels": [x for x in a.labels.split(",") if x]}, a.role); print("queued"); return 0
     if a.cmd == "factory": queue_as({"op": "factory_task", "kind": a.kind, "text": a.text, "requester": a.requester}, a.role); print("queued (posted top-level in the dot channel; see: slack_io.py dot-tasks)"); return 0
