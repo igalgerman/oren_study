@@ -45,7 +45,8 @@ def review_refusal(p, diff):
     return ""
 
 # ---- #1910: the standing owner decision: a PR with review PASS / PASS-NOTES for its head and green CI merges with NO owner merge-OK card ----
-RULE_PATHS = ("FLOW.md", ".claude/settings", ".claude/hooks/", ".claude/permissions")    # rule / permission / settings files (CLAUDE.md is in approver.APPROVAL_PATHS)
+RULE_PATHS = ("FLOW.md", ".claude/settings", ".claude/hooks/", ".claude/permissions",
+              "tools/runner/merge_rules.py", "tools/runner/tester.py")    # rule / permission / settings files + the no-card merge gate itself (CLAUDE.md is in approver.APPROVAL_PATHS)
 
 def owner_reason(files, labels=(), patches=None):
     """Pure: '' when no owner reason exists, else why the owner still decides: the approver's hard stops (CLAUDE.md, the merge guard and

@@ -159,8 +159,10 @@ def F(*paths): return [{"path": x, "status": "modified"} for x in paths]
 good = pj(labels=("owner-merge",))
 assert MR.auto_merge_refusal(good, TOOLDIFF, F("tools/x.py")) == "", "PASS + green: no owner card"
 assert MR.auto_merge_refusal(pj(verdict="VERDICT: PASS-NOTES p"), TOOLDIFF, F("tools/x.py")) == ""
-for paths in (("CLAUDE.md",), ("FLOW.md",), (".claude/settings.json",), ("tools/runner/merge_rules.py".replace("merge_rules", "merge"),), ("tools/secrets_x.py",)):
+for paths in (("CLAUDE.md",), ("FLOW.md",), (".claude/settings.json",), ("tools/runner/merge_rules.py".replace("merge_rules", "merge"),), ("tools/secrets_x.py",),
+              ("tools/runner/merge_rules.py",), ("tools/runner/tester.py",)):
     assert MR.auto_merge_refusal(good, TOOLDIFF, F(*paths)), paths                       # still the owner's
+assert MR.auto_merge_refusal(good, TOOLDIFF, F("tools/runner/merge_rules.py")) != "", "#1910 review: the no-card gate itself stays with the owner"
 assert MR.auto_merge_refusal(pj(labels=("keep-owner",)), TOOLDIFF, F("tools/x.py")), "keep-owner stays with the owner"
 assert MR.auto_merge_refusal(good, TOOLDIFF, None), "unreadable file list"
 assert MR.auto_merge_refusal(pj(checks=red), TOOLDIFF, F("tools/x.py")), "red CI never merges"
