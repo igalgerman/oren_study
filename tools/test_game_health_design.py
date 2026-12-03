@@ -76,7 +76,7 @@ def docs_check(files, private_names=()):
     if not cloud: bad.append("cloud-tasks.md has no section 'Game health weekly'")
     for name, txt in (("FLOW.md", flow), ("HOWTO.md", how), ("cloud-tasks.md", cloud)):
         for pth in set(re.findall(r"`((?:docs|tools|oren2)/[A-Za-z0-9_./\-]+\.(?:md|py|js|json))`", txt)) | set(re.findall(r"\]\(((?:docs|tools)/[^)#]+)\)", txt)):
-            if pth.startswith("oren2/") and not (ROOT / "oren2").is_dir(): continue   # the 'without the game tree' CI pass (rm -rf oren2)
+            if pth.startswith("oren2/") and not (ROOT / "oren2").is_dir(): continue   # the 'without the game tree' CI pass (rm -rf oren2); game-tree-ok (#1378): guarded, skipped when oren2/ is absent
             if not (ROOT / pth).exists(): bad.append(f"{name}: the path {pth} does not exist")
         if re.search(r"\b[0-9a-f]{32}\b", txt): bad.append(f"{name}: a 32-hex family id")
         if re.search(r"\bsid[=: ]+[a-z0-9]{10}\b", txt): bad.append(f"{name}: a session id")
