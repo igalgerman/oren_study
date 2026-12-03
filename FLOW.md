@@ -92,3 +92,5 @@ Console topics table (#949, `tools/runner/topics.py`, watchdog `topics_tick`): o
 A merged PR whose issue leaves a step only the owner can do needs one line `OWNER-ACTION: <step in plain words>` (optional `OWNER-SCRIPT: <path>`) in the PR body, the issue body or a comment, or the label `owner-action`. The watchdog (`tools/runner/owner_action.py`) turns it into ONE card in the owner to-do list plus one notice (key per issue, so no duplicates). No marker = no card.
 
 Usage deep dives (#1336): only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet; owner work never limited. Off: revert this.
+
+Batches are the default for small issues (#1757): the inbox `batch` skill groups ready P2/P3 issues of one area (title prefix) into one `Batch:` issue of 3-8 members; `python3 tools/runner/batch_plan.py` prints the proposed batches (changes nothing). A batch PR gets the same review as any PR (Opus medium or higher). Cost per merged PR of batch PRs vs single PRs is compared in one comment on #1757 once 3 batch PRs have merged after it.
