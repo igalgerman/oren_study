@@ -91,9 +91,53 @@ def test_cap_three_confusion_issues_a_week():
 
 def test_a_duplicate_does_not_use_the_cap():
     f, st = Fakes(), {}
-    f.filer = lambda c: (f.filed.append(c), ("exists", 7))[1]
+    f.filer = lambda c: (f.filed.append(c), ("commented", 7))[1]
     step(st, [red("E4", a, "image") for a in ("sHome", "sQuiz")] + [red("E3", "sHome", "voice")] + [red("N4", "m1", "hard")], T0, f)
     assert len(f.filed) == 4, "an issue that already exists is a comment, not a new issue"
+
+class FakeF:
+    """game_health_file on a fake: load_universe + file_all with a fixed tools/file.py result (rc, stderr)."""
+    def __init__(self, rc, err=""): self.rc, self.err = rc, err
+    def load_universe(self): return UNI
+    def file_all(self, conc, uni, dry=True): return {"issues": [{"title": "t"}], "filed": [{"title": "t", "rc": self.rc, "out": "", "err": self.err}]}
+
+def _filer(rc, err):
+    calls = []; real = sys.modules.get("game_health_file"); sys.modules["game_health_file"] = FakeF(rc, err)
+    try: filer = GA.default_filer(gh=lambda path, method="GET", fields=None: calls.append((path, method, fields)) or {})
+    finally:
+        if real is not None: sys.modules["game_health_file"] = real
+        else: sys.modules.pop("game_health_file", None)
+    return filer, calls
+
+def test_a_duplicate_open_gets_one_comment_closed_is_reopened_else_error():
+    c = {"check": "E4", "area_id": "sHome", "kind": "image", "since": "2026-W49"}
+    filer, calls = _filer(2, "duplicate of #41 (OPEN) in o/game: comment there instead")
+    assert filer(c) == ("commented", 41) and calls == [("repos/o/game/issues/41/comments", "POST", {"body": "Game health (#1069): E4 red again on sHome."})], calls
+    filer, calls = _filer(2, "duplicate of #12 (CLOSED) in o/game: comment there instead")
+    assert filer(c) == ("reopened", 12) and calls[0] == ("repos/o/game/issues/12", "PATCH", {"state": "open"}) and calls[1][0] == "repos/o/game/issues/12/comments", calls
+    assert not any(ch.isdigit() for ch in calls[1][2]["body"].replace("#1069", "").replace("E4", "")), "ids only"
+    for err in ("usage: file.py [-h] ...\nfile.py: error: the following arguments are required: --title", "--round KIND [--min N] is only for `question`", ""):
+        filer, calls = _filer(2, err)
+        try: filer(c); raise AssertionError("rc 2 without a duplicate line is an error")
+        except RuntimeError: pass
+        assert calls == [], "nothing is written on a usage error"
+    filer, _ = _filer(0, ""); assert filer(c) == ("created", None)
+    # through the ladder: one comment per red episode, a usage error reaches the owner as 'could not be filed', a reopen uses the cap
+    f, st = Fakes(), {}
+    filer, calls = _filer(2, "duplicate of #41 (OPEN) in o/game: x")
+    for i in range(3): GA.ladder(st, [red("E4", "sHome", "image")], T0 + i * 600, {}, filer, f.alarm, env={"now": T0}, log=lambda *a: None)
+    assert len(calls) == 1 and f.alarms == [] and st["issues_new"] == [], "one comment per episode, no cap, no alarm"
+    GA.ladder(st, [], T0 + 2000, {}, filer, f.alarm, env={}, log=lambda *a: None)
+    GA.ladder(st, [red("E4", "sHome", "image")], T0 + 3000, {}, filer, f.alarm, env={}, log=lambda *a: None)
+    assert len(calls) == 2, "green and red again is a new episode: one more comment"
+    f, st = Fakes(), {}
+    filer, calls = _filer(2, "file.py: error: argument kind: invalid choice")
+    GA.ladder(st, [red("E4", "sHome", "image")], T0, {}, filer, f.alarm, env={}, log=lambda *a: None)
+    assert len(f.alarms) == 1 and "could not be filed" in f.alarms[0][2] and calls == []
+    f, st = Fakes(), {}
+    filer, calls = _filer(2, "duplicate of #12 (CLOSED) in o/game: x")
+    GA.ladder(st, [red("E4", "sHome", "image")], T0, {}, filer, f.alarm, env={}, log=lambda *a: None)
+    assert len(st["issues_new"]) == 1 and f.alarms == [], "a reopen counts like a new issue (as #1068)"
 
 def test_mirrors_twins_and_shown_only_checks_never_act():
     f, st = Fakes(), {}

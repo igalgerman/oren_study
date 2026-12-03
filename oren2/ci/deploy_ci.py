@@ -311,13 +311,14 @@ STATUS_DEPLOY, STATUS_TOUR = "deploy", "deploy-tour"
 STATUS_SCREENS = "game-screens"
 
 def screens_result(log):
-    """#1226 (G8): oren2/ci/screens.js prints `SCREENS: PASS` or `SCREENS: FAIL id,id` last -> (pass, []) | (fail, [ids]) | (error, []) when it did not finish (no line, or ids that are not ids)."""
+    """#1226 (G8): oren2/ci/screens.js prints `SCREENS: PASS`, `SCREENS: FAIL id,id` or `SCREENS: ERROR` (a crash, or the page did not load) last
+    -> (pass, []) | (fail, [ids]) | (error, []) when it did not finish (ERROR, no line, or ids that are not screen ids such as `sKing`)."""
     import re
     lines = [l.strip() for l in (log or "").splitlines() if l.strip().startswith("SCREENS:")]
     if not lines: return "error", []
     rest = lines[-1][len("SCREENS:"):].strip()
     if rest == "PASS": return "pass", []
-    m = re.fullmatch(r"FAIL ([A-Za-z0-9_.:\-]{1,60}(?:,[A-Za-z0-9_.:\-]{1,60})*)", rest)
+    m = re.fullmatch(r"FAIL ([A-Za-z][A-Za-z0-9]{0,39}(?:,[A-Za-z][A-Za-z0-9]{0,39})*)", rest)
     return ("fail", sorted(set(m[1].split(",")))) if m else ("error", [])
 
 def screens_status(res, ids):

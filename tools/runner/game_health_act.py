@@ -4,12 +4,13 @@ It reads ONLY ids and colours from HOME/game_health/state.json (`reds`: [{id, ar
 Same ladder and limits as #1068 (docs/design/1069-game-health.md section 6), one ladder per red (check id + area id):
   1. a red with an A action -> run it once (1 per rule per hour, logged), look again after 10 min (30 for slow checks);
   2. still red -> ONE retry after an hour; failed twice -> stop, ONE owner notice (check id, area id, both attempts), and the neutral issue is filed;
-  3. a red with no A action -> ONE issue from the closed template (tools/game_health_file.py; tools/file.py searches open and closed first);
+  3. a red with no A action -> ONE issue from the closed template (tools/game_health_file.py; tools/file.py searches open and closed first:
+     open -> ONE neutral comment `<check> red again` (ids only) per red episode, closed -> reopen it + the same comment, anything else -> 'could not be filed');
      at most 3 new game-health issues a day and 3 confusion issues (K1-K4) a week: the rest wait (the weekly page shows them), nobody is alarmed;
   4. the owner is told only when it cannot be filed or there is nothing to file (a red with no area or kind).
 Mirrors (S1 S2 N2: #1068 acts), the twin C3 (filed under S5) and E5 (shown only) never act. Back to green is not an alarm.
 Never (tested): a force, a bypass of a check or gate, killing a process, settings or permissions, a merge, game code, main, a mission's difficulty or content."""
-import json, os, sys, time
+import json, os, re, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -36,14 +37,16 @@ def alarm_text(id, area, what):
     return f"game health {id} red" + (f" on {area}" if area else "") + (f"; {what}" if what else "")
 
 def _file(c, st, now, filer):
-    """-> 'filed' | 'waiting' (a cap) | 'error'. A duplicate (the issue exists) is a comment there, not a new issue, so it never uses the cap."""
+    """-> 'filed' | 'waiting' (a cap) | 'error'. filer -> ('created' | 'reopened' | 'commented', number). An open duplicate gets a comment there, not
+    a new issue, so it never uses the cap; a reopened one (a regression after a fix) counts like a new one (as #1068)."""
     conf = c["check"] in CONFUSION
     st["issues_new"] = [t for t in st.get("issues_new") or [] if now - t < DAY]
     st["conf_new"] = [t for t in st.get("conf_new") or [] if now - t < 7 * DAY]
     if len(st["issues_new"]) >= CAP_DAY or (conf and len(st["conf_new"]) >= CAP_CONF_WEEK): return "waiting"
     try: how, _ = filer(c)
     except Exception: return "error"
-    if how == "created":
+    if how not in ("created", "reopened", "commented"): return "error"
+    if how in ("created", "reopened"):
         st["issues_new"].append(now)
         if conf: st["conf_new"].append(now)
     return "filed"
@@ -113,15 +116,31 @@ def _load(p, default):
     try: v = json.loads(Path(p).read_text(encoding="utf-8")); return v if isinstance(v, type(default)) else default
     except (OSError, ValueError): return default
 
-def default_filer():
+DUP = re.compile(r"duplicate of #(\d+) \((OPEN|CLOSED)\) in ([\w.\-]+/[\w.\-]+)")
+
+def again_text(check, area):
+    """The neutral comment on an existing game-health issue (ids only, #786)."""
+    return f"Game health (#1069): {check} red again" + (f" on {area}" if area else "") + "."
+
+def on_duplicate(c, err, gh):
+    """tools/file.py rc 2 -> (how, number). Its stderr names the duplicate (`duplicate of #N (OPEN|CLOSED) in owner/repo`); anything else
+    (argparse or a usage error also exit 2) raises, so the ladder reports 'could not be filed' instead of counting it as filed."""
+    m = DUP.search(err or "")
+    if not m: raise RuntimeError("tools/file.py exit 2 without a duplicate line")
+    n, state, repo = int(m[1]), m[2], m[3]
+    if state == "CLOSED": gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"})
+    gh(f"repos/{repo}/issues/{n}/comments", "POST", {"body": again_text(c["check"], c.get("area_id"))})
+    return ("reopened" if state == "CLOSED" else "commented"), n
+
+def default_filer(gh=None):
     import game_health_file as F
-    uni = F.load_universe()
+    uni = F.load_universe(); gh = gh or HA._gh_rest
     def filer(c):
         out = F.file_all([c], uni, dry=False)
         if not out["issues"]: raise RuntimeError("not valid for the filer")
-        rc = out["filed"][0]["rc"]
-        if rc == 0: return "created", None
-        if rc == 2: return "exists", None                           # tools/file.py: a duplicate of an open or closed issue
+        f = out["filed"][0]
+        if f["rc"] == 0: return "created", None
+        if f["rc"] == 2: return on_duplicate(c, f.get("err", ""), gh)
         raise RuntimeError("filer failed")
     return filer
 
@@ -143,7 +162,7 @@ def run(now=None, home=None, alarm=None, filer=None, actions=None, gh=None, repo
         def log(id, rule, text):
             with open(d / "actions.log", "a", encoding="utf-8", newline="\n") as f:
                 f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))} {id} {rule} {' '.join(str(text).split())[:200]}\n")
-        ladder(st, state["reds"], now, default_actions() if actions is None else actions, filer or default_filer(), alarm,
+        ladder(st, state["reds"], now, default_actions() if actions is None else actions, filer or default_filer(gh), alarm,
                since=state.get("since") or {}, env={"gh": gh, "repo": repo}, log=log)
         (d / "act.json").write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
         return {"ok": True, "reds": len(state["reds"])}

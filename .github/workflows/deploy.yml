@@ -47,7 +47,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.sha != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35      # #1226: build + tour (up to 20) + the every-screen walk (up to 10, never fails the job)
     environment:
       name: production        # one GitHub deployment per real deploy: the dashboard reads them (ok/failed, time, URL)
       url: ${{ steps.report.outputs.url }}
@@ -147,6 +147,7 @@ jobs:
         id: screens
         if: steps.guard.outputs.current == 'true'
         timeout-minutes: 10
+        continue-on-error: true   # a slow or stuck walk never turns `deploy` red (no false 'Deploy failed' P0)
         run: |
           node oren2/ci/screens.js https://oren-game.pages.dev > "$RUNNER_TEMP/screens.log" 2>&1 || true
           cat "$RUNNER_TEMP/screens.log"

@@ -13,7 +13,6 @@ concurrency:
   cancel-in-progress: true
 jobs:
   screens:
-    if: hashFiles('oren2/ci/screens.js') != ''   # no game tree (INFRA repo): nothing to walk
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

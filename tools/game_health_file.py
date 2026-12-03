@@ -102,7 +102,7 @@ def file_all(conclusions, uni, dry=True, run=None):
         cmd = [sys.executable, str(HERE / "file.py"), "issue", "--project", PROJECT, "--title", it["title"], "--body", it["body"]]
         for l in it["labels"]: cmd += ["--label", l]
         r = run(cmd)
-        out["filed"].append({"title": it["title"], "rc": r.returncode, "out": (r.stdout or "").strip()[-200:]})
+        out["filed"].append({"title": it["title"], "rc": r.returncode, "out": (r.stdout or "").strip()[-200:], "err": (r.stderr or "").strip()[-300:]})
     return out
 
 def main(argv=None):

@@ -4,6 +4,7 @@
 // A failing screen is walked once more; it fails only when it fails twice (a network blip is not a broken screen).
 // Usage: node ci/screens.js [url]    (default https://oren-game.pages.dev)
 // Prints `PASS|FAIL every screen opens <viewport> (N screens) — ...` (walk.js walkLine), then `SCREENS: PASS` or `SCREENS: FAIL id,id` (ids only, no spaces: the deploy status text), exit 1 on a fail.
+// When the page did not load or the walk crashed it prints `SCREENS: ERROR` (no verdict, grey): an unreachable site is S1's job, never a list of broken screens.
 // Never touches the real family: every /api/save/<id> goes to a throwaway id (marked smoke, deleted at the end); event logs and diagnostics are answered locally.
 // Exports (for tests/walk.test.js): walkOnce, walkTwice, SCREENS_OPEN (the opener of each screen id), mainControl, backControl.
 const path = require('path'), crypto = require('crypto');
@@ -98,13 +99,14 @@ async function main(argv) {
   try { require(path.join(__dirname, '../tests/mute.js')); } catch (e) {}
   const { chromium } = require('playwright');
   const FAMILY = 'a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0', uni = require('./universe.json'), ids = uni.screens, tids = new Set(), failed = new Set(), lines = [];
+  let noLoad = false;
   const b = await chromium.launch();
   try {
     for (const vp of Object.keys(VPS)) {
       const tid = crypto.randomBytes(16).toString('hex'); tids.add(tid);
       let w;
       try { const p = await openPage(b, base, vp, tid, FAMILY); w = await walkTwice(p, ids); await p.context().close(); }
-      catch (e) { w = { total: ids.length, broken: ids.map(i => i + ': the page did not load (' + String(e.message || e).split('\n')[0].slice(0, 60) + ')') }; }
+      catch (e) { noLoad = true; console.log('ERROR every screen opens ' + vp + ': the page did not load (' + String(e.message || e).split('\n')[0].slice(0, 60) + ')'); continue; }
       w.broken.forEach(s => failed.add(s.split(':')[0]));
       lines.push(W.walkLine('every screen opens ' + vp, w)); console.log(lines[lines.length - 1]);
     }
@@ -113,8 +115,8 @@ async function main(argv) {
       for (const t of tids) gone += await p.evaluate(t => fetch('/api/save/' + t, { method: 'DELETE' }).then(r => r.status === 200 || r.status === 404), t).catch(() => false); } catch (e) {}
     await b.close(); console.error('test saves deleted ' + gone + '/' + tids.size);
   }
-  console.log(failed.size ? 'SCREENS: FAIL ' + [...failed].sort().join(',') : 'SCREENS: PASS');
-  return failed.size ? 1 : 0;
+  console.log(noLoad ? 'SCREENS: ERROR' : failed.size ? 'SCREENS: FAIL ' + [...failed].sort().join(',') : 'SCREENS: PASS');
+  return noLoad || failed.size ? 1 : 0;
 }
 module.exports = { walkOnce, walkTwice, SCREENS_OPEN, mainControl, backControl, isOpen, openPage, VPS };
-if (require.main === module) main(process.argv).then(c => process.exit(c), e => { console.log('SCREENS: FAIL ' + String(e.message || e).split('\n')[0].slice(0, 80).replace(/[ ,]/g, '_')); process.exit(1); });
+if (require.main === module) main(process.argv).then(c => process.exit(c), e => { console.log('the walk crashed: ' + String(e.message || e).split('\n')[0].slice(0, 80)); console.log('SCREENS: ERROR'); process.exit(1); });

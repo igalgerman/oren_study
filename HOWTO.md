@@ -44,4 +44,4 @@ Console notifications (#879): the console page (/console) has one button "הפע
 Cloud log key (#1567): claude.ai/code > Settings > Environments > the runner environment > Network secrets > add `LOG_READ_KEY` (read-only), host `oren-game.pages.dev`, header `x-admin-key`.
 
 ## Game health page (#1069)
-דף "בריאות המשחק" (`/api/log/health`, נפתח עם מפתח ההורה, בטלפון או במחשב) מראה פעם בשבוע ובכל שעה מעודכן: מילה גדולה אחת, "הכל תקין" או "יש בעיות", ומתחתיה מה אדום ומה נעשה בנידון. כשכתוב "ישן: אולי המחשב כבוי" הנתונים בני יותר מ-48 שעות (המחשב מעדכן אותם). אין כאן שום פעולה שלך: no owner step, הדף רק מראה.
+דף "בריאות המשחק" (`/api/log/health`, נפתח עם מפתח ההורה, בטלפון או במחשב) מתעדכן כל שעה, עם סיכום שבועי ביום ראשון: מילה גדולה אחת, "הכל תקין" או "יש בעיות", ומתחתיה מה אדום ומה נעשה בנידון. כשכתוב "ישן: אולי המחשב כבוי" הנתונים בני יותר מ-48 שעות (המחשב מעדכן אותם). אין כאן שום פעולה שלך; הדף רק מראה.

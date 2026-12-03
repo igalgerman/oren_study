@@ -66,7 +66,7 @@ Line endings: `.gitattributes` forces LF (`* text=auto eol=lf`). Workers write f
 Known: `worker` suite fails only on Windows (ESM c:\ path); `reading`/`activities`/`time-missions` can be flaky under load — rerun alone once.
 
 ## Observer
-Details (observer rules, GitHub reader, GitHub App, canary, watchdog): `docs/agents/flow-observer.md`. Read it only when your job touches them.
+Details (observer rules, GitHub reader, GitHub App, canary, watchdog, game health): `docs/agents/flow-observer.md`. Read it only when your job touches them.
 
 ## Owner questions and gates
 Details: `docs/agents/flow-owner-questions.md`. Read it BEFORE you ask the owner anything or write a `QUESTION:` line (Hebrew, one decision = one question, #906 owner load) and before you read or open any owner gate (merge OK, design approved, release OK: #608, #1299, #1301). Rules that always hold: an owner answer counts ONLY as an owner_q answer record (check it with `python tools/runner/owner_q.py gate #n`); no session ever writes 'approved' on his behalf; free comment text never counts. Voice/story/screen/report judgments: `--round <kind>` (#1079).
@@ -88,10 +88,7 @@ GitHub budget watch (#1105, `tools/runner/budget_watch.py`, watchdog `budget_wat
 
 Console topics table (#949, `tools/runner/topics.py`, watchdog `topics_tick`): one row per topic (epic label / 'Part of #n' / title prefix / 'Blocked by' chain), colour + word (needs you / in work / waiting / done), project column, ETA only from `eta.py` with its basis (else '—'), and a from-X-to-Y range (merged PRs, closed and opened issues; default since the last visit). A PLAIN SCRIPT, zero model tokens: it rebuilds from the gh cache and makes ONE REST search per repo only after a new merge; the night report prints `TOPICS: N refreshes, N searches, 0 model tokens`. The card is `ui://console/topics.html` (tool `show_topics`); `python3 tools/runner/topics.py range <from> <to>` prints the same counts for checking against `gh search prs --merged-at`. Screens: `docs/console/topics-phone.png`, `topics-desktop.png` (fake data).
 
-## Game health (#1069)
-Details: `docs/agents/flow-game-health.md`.
-
 ## Owner step after a merge (#1667)
 A merged PR whose issue leaves a step only the owner can do needs one line `OWNER-ACTION: <step in plain words>` (optional `OWNER-SCRIPT: <path>`) in the PR body, the issue body or a comment, or the label `owner-action`. The watchdog (`tools/runner/owner_action.py`) turns it into ONE card in the owner to-do list plus one notice (key per issue, so no duplicates). No marker = no card.
 
-Usage deep dives (#1336): only the daily report line (`usage_report.py`, no model); deeper looks only on a governor issue, on Sonnet.
+Usage deep dives (#1336): only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet; owner work never limited. Off: revert this.

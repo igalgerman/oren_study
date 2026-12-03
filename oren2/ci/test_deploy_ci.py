@@ -147,6 +147,11 @@ print("ok tour (#618) + statuses (#815)")
 assert d.screens_result("PASS every screen opens desktop (12 screens)\nSCREENS: PASS\n") == ("pass", [])
 assert d.screens_result("FAIL x\nSCREENS: FAIL sKing,sTal,sKing") == ("fail", ["sKing", "sTal"])
 assert d.screens_result("Error: browser crashed\n") == ("error", []) and d.screens_result("SCREENS: FAIL the page did not load") == ("error", [])
+# a crash or a page that did not load is `error` (grey), never a list of broken screens: screens.js prints `SCREENS: ERROR`; an old-style crash line with `_` is no id either
+assert d.screens_result("ERROR every screen opens phone: the page did not load (timeout)\nSCREENS: ERROR\n") == ("error", [])
+assert d.screens_result("SCREENS: FAIL page.goto:_net::ERR_NAME_NOT_RESOLVED") == ("error", []) and d.screens_result("SCREENS: FAIL sKing,no_way") == ("error", [])
+js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "screens.js"), encoding="utf-8").read()
+assert "'SCREENS: ERROR'" in js and "SCREENS: FAIL ' + String(e" not in js and "the page did not load (' + String(e.message || e).split('\\n')[0].slice(0, 60) + ')') }" not in js
 assert d.screens_status("pass", []) == ("game-screens", "success", "PASS") and d.screens_status("fail", ["sKing", "sTal"]) == ("game-screens", "failure", "FAIL sKing,sTal")
 assert d.screens_status("error", [])[1] == "error" and len(d.screens_status("fail", ["s" + "x" * 50] * 9)[2]) <= 140
 sc = []

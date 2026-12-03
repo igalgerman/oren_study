@@ -23,7 +23,7 @@ def load_universe():
     except (OSError, ValueError): return {}
 
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
-SCREEN_ID = re.compile(r"[A-Za-z0-9_.:\-]{1,60}")
+SCREEN_ID = re.compile(r"[A-Za-z][A-Za-z0-9]{0,39}")   # a screen id of oren2/ci/universe.json (sKing); the same shape as deploy_ci.screens_result
 
 def read_site(runs=None):
     """What #1068 already measured (G7): the timing of its last 12 probes (state.json track.site_hist) and its metrics (G1 / G2 / G3 -> S1 / S2 / N2). Read only: no probe here."""

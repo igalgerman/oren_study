@@ -1,5 +1,5 @@
 # Game health (#1069)
-Details of FLOW.md section "Game health". Design and all rules: `docs/design/1069-game-health.md`.
+Details of the FLOW.md Observer pointer "game health" (via `docs/agents/flow-observer.md`). Design and all rules: `docs/design/1069-game-health.md`.
 
 Zero tokens, no new secret or poller: the watchdog step `game_health_tick` (`tools/runner/game_health_tick.py`, every 5 min) reads the event log with the read key and runs the checks of `tools/game_health.py` (site speed, errors from real devices, coverage, confusion, difficulty, content). Everything derived from play stays in the private folder `HOME/game_health/` and in the D1 page row. The weekly page (Hebrew, behind the owner key) is `/api/log/health`; the PC pushes it at most once an hour; `ישן` = no push for 48 h (maybe the PC is off).
 - Red only alarms: a yellow shows on the page; a red goes through the #1068 ladder (`tools/runner/game_health_act.py`: one automatic fix per rule per hour, one retry, then ONE notice; back to green is no alarm). Caps: 3 new issues a day, 3 confusion issues a week. Never: force push, bypass a gate, merge, touch game code, change a mission's difficulty or content by itself.
