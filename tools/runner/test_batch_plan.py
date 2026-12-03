@@ -26,5 +26,12 @@ assert [p["members"] for p in B.plan([I(n, R, title=f"X: {n}") for n in range(1,
 assert B.plan([I(1, R + ["core"], title="A: 1")] + [I(n, R, title=f"A: {n}") for n in (2, 3)])[0]["lane"] == "core"
 p = areas["Simplicity"]
 assert p["title"] == "Batch: Simplicity (#1, #2, #3, #4, #5, #6, #7)" and p["labels"][:3] == ["P2", "ready-for-agent", "pack"], p
-assert "Review" not in p["body"] or "Opus" in p["body"]
+assert "Opus medium or higher" in p["body"]
+# open PR / blocked-by-others are skipped (same rules as the batch skill)
+base = [I(n, R, title=f"Z: {n}") for n in range(1, 6)]
+assert B.plan(base)[0]["members"] == [1, 2, 3, 4, 5]
+assert B.plan(base, open_pr={1, 2})[0]["members"] == [3, 4, 5]
+assert B.plan(base, open_pr={1, 2, 3}) == []
+assert B.plan(base + [I(9, R, title="Y: blocker", body="## Acceptance\nBlocked by: #1, #2")])[0]["members"] == [3, 4, 5]
+assert B.blocked_targets([I(1, R, body="Blocked by: #7 and #8\nx")]) == {7, 8}
 print("OK")
