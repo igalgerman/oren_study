@@ -317,6 +317,16 @@ assert subprocess.run([sys.executable, str(HERE.parent / "owner_scripts" / "1831
 before = snap(); assert S.main(check=True) == 0 and snap() == before, "everything present: already done, nothing touched"
 assert S.main(check=False) == 0 and snap() == before, "re-run when done changes nothing (no backup, no write)"
 
+# #1855: the setup script and the bridge accept the EXISTING token file names (app-token.txt, slack-poc/token.txt) besides their own
+h3 = Path(tempfile.mkdtemp()); os.environ["OREN_HOME"] = str(h3)
+(h3 / "slack-poc").mkdir(); (h3 / "slack-poc" / "token.txt").write_text("xoxb-1111111111-2222222222-abcdef"); (h3 / "app-token.txt").write_text("xapp-1-A0123456789-4567-abcdef")
+(h3 / "slack").mkdir(); (h3 / "slack" / "owner_id").write_text(OWNER)
+b3 = sorted(p.as_posix() for p in h3.rglob("*")); assert S.have(h3 / "slack") == {"bot_token": True, "app_token": True, "owner_id": True}, "existing names count as present"
+assert S.main(check=True) == 0 and S.main(check=False) == 0 and sorted(p.as_posix() for p in h3.rglob("*")) == b3, "all present under the old names: nothing touched"
+c3 = B.load_conf(h3); assert c3 and c3.owner_id == OWNER and c3.bot.startswith("xoxb-") and c3.app.startswith("xapp-"), "the bridge reads the same files"
+(h3 / "app-token.txt").write_text("nonsense"); assert S.have(h3 / "slack")["app_token"] is False, "a wrong value in an old file does not count"
+os.environ["OREN_HOME"] = str(h2)
+
 # ---------- WebSocket client framing (fake socket: fragments, ping, close, partial reads) ----------
 import socket, struct
 import slack_io as IO
