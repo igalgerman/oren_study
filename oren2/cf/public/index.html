@@ -10604,11 +10604,24 @@ function tactGood(p){const k=toFEN(p);if(TC.has(k))return TC.get(k);const sc=leg
   const th=best>base?Math.min(best,base+3):best;let good=sc.filter(x=>x.v>=th);
   const now=good.filter(x=>qs(make(p,x.m))>=th);if(now.length)good=now;   /* a capture that wins at once beats waiting moves that win later */
   const r={base,best,gain:best-base,good:good.map(x=>x.m),scores:sc};TC.set(k,r);return r;}
+/* ---- #1749 endgames: "can white force the goal within n of its moves?" (goal 'mate', or 'queen' = a promotion whose queen is not lost at once) and the defending bot ---- */
+const goalMet=(p,m,a,goal)=>goal==='mate'?status(a)==='mate':(m.pr==='Q'&&!(attacked(a.b,m.t,'b')&&!attacked(a.b,m.t,'w')));
+const WC=new Map();
+function winMoves(p,n,goal){const key=toFEN(p)+goal+n;if(WC.has(key))return WC.get(key);if(WC.size>150000)WC.clear();const out=[];for(const m of legal(p)){if(m.pr&&m.pr!=='Q')continue;const a=make(p,m);if(goalMet(p,m,a,goal)){out.push(m);continue;}
+  if(n>1){const bl=legal(a);if(bl.length&&bl.every(r=>winMoves(make(a,r),n-1,goal).length))out.push(m);}}WC.set(key,out);return out;}
+const wins=(p,n,goal)=>winMoves(p,n,goal).length>0;
+/* the fewest white moves that force the goal (up to max), or 0 when it cannot be forced that fast */
+const winIn=(p,max,goal)=>{for(let k=1;k<=max;k++)if(wins(p,k,goal))return k;return 0;};
+/* the defender (black): the reply that keeps the win furthest away (looks max moves ahead); among equal replies it takes a free piece, then stays near the centre of the board; never stalemates itself by choice (it has no choice then) */
+function defend(p,goal='mate',max=3,rnd=Math.random){const ms=legal(p).filter(m=>!m.pr||m.pr==='q');if(!ms.length)return null;
+  const centre=s=>{const f=s&7,r=s>>3;return -(Math.abs(f-3.5)+Math.abs(r-3.5));};
+  let best=null,bs=-1e9;for(const m of ms){const a=make(p,m);const k=winIn(a,max,goal);const v=(k?k:max+1)*1000+(m.cap?VAL[m.cap.toLowerCase()]*10:0)+centre(m.t)*2+rnd();if(v>bs){bs=v;best=m;}}
+  return best&&best.pr?Object.assign({},best,{pr:'q'}):best;}
 const START='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -';
 /* hand-made mate-in-one puzzles (white to move), easy -> harder; verified by the tests */
 const PUZ=['6k1/5ppp/8/8/8/8/8/R5K1 w - -','6k1/5ppp/8/8/8/8/5PPP/3Q2K1 w - -','3k4/8/3K4/8/8/8/8/7R w - -','k7/7R/8/8/8/8/8/6RK w - -',
   '4k3/8/4K3/8/8/8/8/7Q w - -','k7/8/1K6/8/8/8/7Q/8 w - -','6rk/6pp/8/6N1/8/8/8/6K1 w - -','7k/8/6K1/8/8/8/8/1Q6 w - -'];
-const ENG={fromFEN,toFEN,attacked,inCheck,pseudo,legal,make,status,perft,mates,sqName,sqOf,START,PUZ,solvePath,minMoves,moveScore,suggest,botPick,goodKind,mat,tactGood};
+const ENG={fromFEN,toFEN,attacked,inCheck,pseudo,legal,make,status,perft,mates,sqName,sqOf,START,PUZ,solvePath,minMoves,moveScore,suggest,botPick,goodKind,mat,tactGood,wins,winMoves,winIn,defend};
 if(typeof module!=='undefined'&&module.exports){module.exports=ENG;}
 if(typeof window==='undefined')return;
 window.CHESS={ENG};
@@ -11032,6 +11045,77 @@ function valueTask(v){return (wrap,done)=>{const opts=shuffle(v[1].slice()),ans=
 function runTact(ch,back){tdemo(ch,back,()=>lesson(ch.id,ch.name,(ch.values?ch.values.map(valueTask):[]).concat(ch.puz.map(z=>tactTask(ch,z))),back,{done:ch.done,again:()=>runTact(ch,back)}));}
 const TACT_ACTS=TACT.map((t,i)=>({id:t.id,name:t.name,icon:()=>piece(t.icon),run:b=>runTact(t,b),avail:()=>ok2(i?TACT[i-1].id:'chess-open')}));
 
+/* ---------- #1749 part 3: checkmate patterns and simple endgames with the friend coach (6 chapters). The kid plays white against the defending bot (defend()); only moves that keep a forced win are accepted ---------- */
+const EP=a=>a.map(([f,m,tip])=>({fen:f+' w - -',sol:m,tip:tip||''}));
+const OPP='שְׁנֵי הַמְּלָכִים עוֹמְדִים פָּנִים אֶל פָּנִים. הַמֶּלֶךְ שֶׁלִּי צָרִיךְ לָלֶכֶת לִפְנֵי הָרַגְלִי, וְרַק אַחַר כָּךְ הָרַגְלִי רָץ.';
+const STALE_MSG='הוֹפּ! לַמֶּלֶךְ הַשָּׁחֹר אֵין שׁוּם מַהֲלָךְ, וְזֶה פָּט: תֵּיקוּ. זֶה בְּסֵדֶר, כָּל אֶחָד לוֹמֵד כָּךְ! נַחְזֹר אָחוֹרָה וְנִמְצָא מַהֲלָךְ אַחֵר.';
+const ENDG=[
+ {id:'chess-backrank',name:'מָט בַּשּׁוּרָה הָאַחֲרוֹנָה',icon:'R',done:'אַלּוּף הַמָּט בַּשּׁוּרָה הָאַחֲרוֹנָה!',
+  story:'הַמֶּלֶךְ הַשָּׁחֹר תָּקוּעַ בַּשּׁוּרָה הָאַחֲרוֹנָה, כִּי הָרַגְלִיִּים שֶׁלּוֹ סוֹגְרִים לוֹ אֶת הַדֶּרֶךְ. צְרִיחַ אוֹ מַלְכָּה שֶׁנִּכְנָסִים לַשּׁוּרָה הַזֹּאת נוֹתְנִים מָט!',
+  ask:'תֵּן מָט! הַמֶּלֶךְ הַשָּׁחֹר תָּקוּעַ בַּשּׁוּרָה הָאַחֲרוֹנָה.',right:'מָט! כָּל הַכָּבוֹד!',
+  clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. לְאָן ${G2(f,'הִיא יְכוֹלָה','הוּא יָכוֹל')} לָלֶכֶת כְּדֵי לְתֵת שַׁח בַּשּׁוּרָה הָאַחֲרוֹנָה, שָׁם הַמֶּלֶךְ לֹא יָכוֹל לִבְרֹחַ?`,
+  ans:(d,f)=>`${d} ${G2(f,'הוֹלֶכֶת','הוֹלֵךְ')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה ${G2(f,'וְנוֹתֶנֶת','וְנוֹתֵן')} מָט.`,
+  demo:{fen:'6k1/5ppp/8/8/8/8/8/R5K1',sol:'a1a8',lit:['f7','g7','h7','a1','a8']},
+  puz:[['6k1/5ppp/8/8/8/8/8/3R2K1','d1d8'],['7k/6pp/8/8/8/8/8/1R4K1','b1b8'],['6k1/5ppp/8/8/8/8/5PPP/3Q2K1','d1d8'],['3r2k1/5ppp/8/8/8/8/5PPP/3RR1K1','d1d8'],['6k1/4pppp/8/8/8/8/8/R3R1K1','a1a8']]},
+ {id:'chess-qmate',name:'מַלְכָּה וּמֶלֶךְ',icon:'Q',done:'אַלּוּף הַמַּלְכָּה וְהַמֶּלֶךְ!',
+  story:'הַמַּלְכָּה סוֹגֶרֶת אֶת הַמֶּלֶךְ הַשָּׁחֹר בַּפִּנָּה, וְהַמֶּלֶךְ שֶׁלִּי בָּא לַעֲזֹר. לְבַד הַמַּלְכָּה לֹא יְכוֹלָה לָתֵת מָט, אֲבָל יַחַד אֲנַחְנוּ חֲזָקִים!',
+  ask:'תֵּן מָט! הַמֶּלֶךְ שֶׁלְּךָ עוֹזֵר לַמַּלְכָּה.',right:'מָט! הַמַּלְכָּה וְהַמֶּלֶךְ עָבְדוּ יַחַד!',
+  clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. הַמֶּלֶךְ הַשָּׁחֹר בַּקָּצֶה: אֵיךְ ${G2(f,'הִיא יְכוֹלָה','הוּא יָכוֹל')} לַעֲזֹר לַמַּלְכָּה לִסְגֹּר לוֹ אֶת כָּל הַדְּרָכִים?`,
+  ans:(d,f)=>`${d} ${G2(f,'הוֹלֶכֶת','הוֹלֵךְ')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה, וְכָךְ מַמְשִׁיכִים לְמָט.`,
+  demo:{fen:'4k3/8/4K3/8/8/8/8/7Q',sol:'h1h8',lit:['e6','e8','h1','h8']},
+  puz:[['4k3/8/4K3/8/8/8/8/7Q','h1h8'],['k7/8/1K6/8/8/8/7Q/8','h2h8'],['8/8/2K5/8/k7/3Q4/8/8','c6c5'],['7k/8/8/8/6K1/8/8/6Q1','g4f5'],['4k3/8/8/4K3/8/8/8/7Q','e5e6']]},
+ {id:'chess-ladder',name:'הַסֻּלָּם',icon:'R',done:'אַלּוּף הַסֻּלָּם!',
+  story:'שְׁנֵי צְרִיחִים עוֹלִים כְּמוֹ בְּסֻלָּם. הָרִאשׁוֹן סוֹגֵר שׁוּרָה, הַשֵּׁנִי נוֹתֵן שַׁח, וְהַמֶּלֶךְ נִדְחָף לַקָּצֶה. כָּךְ מַגִּיעִים לְמָט!',
+  ask:'עֲלֵה בַּסֻּלָּם עִם שְׁנֵי הַצְּרִיחִים עַד הַמָּט!',right:'מָט! הַסֻּלָּם עָבַד מְצֻיָּן!',
+  clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. ${G2(f,'הִיא יְכוֹלָה','הוּא יָכוֹל')} לִסְגֹּר שׁוּרָה שְׁלֵמָה, כְּדֵי שֶׁהַמֶּלֶךְ הַשָּׁחֹר לֹא יוּכַל לַעֲבֹר.`,
+  ans:(d,f)=>`${d} ${G2(f,'הוֹלֶכֶת','הוֹלֵךְ')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה, וְהַצְּרִיחַ הַשֵּׁנִי נוֹתֵן מָט.`,
+  demo:{fen:'4k3/8/8/8/8/8/R7/1R4K1',sol:'a2a7',lit:['a2','a7','b1','e8']},
+  puz:[['k7/7R/8/8/8/8/8/6RK','g1g8'],['4k3/8/8/8/8/8/R7/1R4K1','a2a7'],['5k2/8/8/8/8/8/R7/1R4K1','a2a7'],['k7/8/3R4/8/4R3/8/8/3K4','d6d7'],['k7/8/8/5K2/5R2/5R2/8/8','f3b3'],['3k4/8/8/8/8/8/1R6/R5K1','a1a7']]},
+ {id:'chess-rmate',name:'הַקֻּפְסָה הַמִּתְכַּוֶּצֶת',icon:'K',done:'אַלּוּף הַקֻּפְסָה!',
+  story:'הַצְּרִיחַ בּוֹנֶה קֻפְסָה סְבִיב הַמֶּלֶךְ הַשָּׁחֹר, וְהַמֶּלֶךְ שֶׁלִּי עוֹזֵר. כָּל פַּעַם הַקֻּפְסָה נַעֲשֵׂית קְטַנָּה יוֹתֵר, עַד הַמָּט.',
+  ask:'הַקְטֵן אֶת הַקֻּפְסָה עַד הַמָּט!',right:'מָט! הַקֻּפְסָה הִתְכַּוְּצָה בְּדִיּוּק!',
+  clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. ${G2(f,'הִיא יְכוֹלָה','הוּא יָכוֹל')} לְהַקְטִין אֶת הַקֻּפְסָה שֶׁל הַמֶּלֶךְ הַשָּׁחֹר, בְּלִי לָתֵת לוֹ לִבְרֹחַ.`,
+  ans:(d,f)=>`${d} ${G2(f,'הוֹלֶכֶת','הוֹלֵךְ')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה, וְהַקֻּפְסָה נַעֲשֵׂית קְטַנָּה יוֹתֵר.`,
+  demo:{fen:'k7/8/1K6/8/8/8/8/7R',sol:'h1h8',lit:['b6','a8','h1','h8']},
+  puz:[['k7/8/1K6/8/8/8/8/7R','h1h8'],['7k/8/5K2/8/8/8/8/R7','f6g6'],['7k/8/8/6K1/8/8/8/R7','g5g6'],['4k3/8/4K3/8/8/8/8/3R4','e6f6'],['4k3/8/8/4K3/8/8/8/R7','e5e6'],['8/8/2R5/8/8/8/k7/3K4','d1c2']]},
+ {id:'chess-pawn',name:'מִי יַגִּיעַ רִאשׁוֹן לַסּוֹף?',icon:'P',goal:'queen',done:'אַלּוּף הָרַגְלִי הָרָץ!',
+  story:'הָרַגְלִי רוֹצֶה לָרוּץ עַד סוֹף הַלּוּחַ וְלִהְיוֹת מַלְכָּה! אִם הַמֶּלֶךְ הַשָּׁחֹר רָחוֹק מִדַּי, הוּא לֹא יַשִּׂיג אוֹתוֹ. אִם הוּא קָרוֹב, הַמֶּלֶךְ שֶׁלִּי הוֹלֵךְ לִפְנֵי הָרַגְלִי וְשׁוֹמֵר עָלָיו.',
+  ask:'הַבֵּא אֶת הָרַגְלִי לְסוֹף הַלּוּחַ, וְתַהֲפֹךְ אוֹתוֹ לְמַלְכָּה!',right:'יָפֶה! הָרַגְלִי נַעֲשָׂה מַלְכָּה!',
+  clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. מִי יַגִּיעַ רִאשׁוֹן לַסּוֹף, הָרַגְלִי אוֹ הַמֶּלֶךְ הַשָּׁחֹר?`,
+  ans:(d,f)=>`${d} ${G2(f,'הוֹלֶכֶת','הוֹלֵךְ')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה, וְכָךְ הָרַגְלִי מַגִּיעַ לַסּוֹף.`,
+  demo:{fen:'8/8/8/P7/7k/8/8/K7',sol:'a5a6',lit:['a5','a8','h4','h1']},
+  puz:EP([['8/1P6/8/8/8/6k1/8/6K1','b7b8'],['7k/8/8/P7/8/8/8/K7','a5a6'],['4k3/8/8/P6p/8/8/8/4K3','a5a6'],['8/8/8/4P3/8/8/6k1/K7','e5e6'],['8/8/8/3K4/3P1k2/8/8/8','d5e6',OPP],['3k4/8/3K4/3P4/8/8/8/8','d6e6',OPP]])},
+ {id:'chess-stale',name:'פָּט: תֵּיקוּ בְּטָעוּת',icon:'N',done:'אַלּוּף הַנִּצָּחוֹן בְּלִי פָּט!',
+  story:'לִפְעָמִים הַמֶּלֶךְ הַשָּׁחֹר לֹא בְּשַׁח, אֲבָל גַּם אֵין לוֹ שׁוּם מַהֲלָךְ. זֶה נִקְרָא ״פָּט״, וְהַמִּשְׂחָק נִגְמָר בְּתֵיקוּ. כְּדֵי לְנַצֵּחַ, אוֹ נוֹתְנִים מָט, אוֹ מַשְׁאִירִים לַמֶּלֶךְ מַהֲלָךְ.',
+  ask:'תֵּן מָט, וְאַל תַּשְׁאִיר אֶת הַמֶּלֶךְ הַשָּׁחֹר בְּלִי שׁוּם מַהֲלָךְ!',right:'מָט! נִצַּחְתָּ, וְלֹא הָיָה פָּט!',
+  clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. מָט צָרִיךְ שַׁח, וְלַמֶּלֶךְ הַשָּׁחֹר לֹא נִשְׁאָר מַהֲלָךְ. הִזָּהֵר מִפָּט!`,
+  ans:(d,f)=>`${d} ${G2(f,'הוֹלֶכֶת','הוֹלֵךְ')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה, וְזֶה מָט, לֹא פָּט.`,
+  demo:{fen:'7k/8/5K2/8/8/8/8/6Q1',sol:'g1g6',lit:['g1','g6','h8'],stale:1},
+  puz:[['7k/8/5K2/8/8/8/8/6Q1','g1g7'],['k7/8/2K5/8/8/8/8/1Q6','b1b7'],['8/8/8/8/8/2K5/3Q4/k7','d2b2'],['8/8/2K5/8/k7/3Q4/8/8','c6c5'],['8/8/k1K5/6Q1/8/8/8/8','g5b5']]}];
+ENDG.forEach(t=>{COACH[t.id]=t.story;t.puz=(t.puz[0]&&t.puz[0].fen?t.puz:EP(t.puz));t.demo.fen+=' w - -';});
+/* one practice position against the defending bot: the kid moves white; only a move that still forces the goal in the moves left is accepted (so the technique is needed); a stalemate is shown and explained gently, then the move is taken back */
+function endTask(ch,pz){return (wrap,done)=>{const p0=fromFEN(pz.fen),goal=ch.goal||'mate',K=winIn(p0,6,goal);let p=p0,moves=0,errs=0,lock=false,hs=null,lastM=null,nst=0;
+  const left=()=>Math.max(1,K-moves),good=()=>winMoves(p,left(),goal);
+  const hintM=()=>{const g=good();return (moves===0&&g.find(x=>sqPair(x)===pz.sol))||g[0];};
+  prompt(wrap,ch.ask);const msg=note(wrap);const el=boardEl(null);
+  const end=()=>{if(lock)return;lock=true;hs=null;const g=hintM();paint(el,p.b,{sel:g.f,good:new Set([g.t])});msg.textContent='הִנֵּה מַהֲלָךְ טוֹב.';done(2,null);};
+  const mv=mover(el,()=>p,{dots:true,locked:()=>lock,hint:()=>hs,last:()=>lastM,onMove:m=>{
+    if(!m){errs++;sfx.no();msg.textContent='הַכְּלִי לֹא זָז כָּכָה.';mv.draw();helpAfter(hb,errs,4,end);return;}
+    const a=make(p,m);
+    if(status(a)==='stale'){errs++;nst++;lock=true;sfx.no();hs=null;paint(el,a.b,{last:[m.f,m.t]});msg.textContent=STALE_MSG;coachSay(STALE_MSG);
+      setTimeout(()=>{if(!el.isConnected)return;lock=false;mv.draw();helpAfter(hb,errs,4,end);},D(2200));return;}
+    if(!good().some(g=>g.f===m.f&&g.t===m.t)){errs++;sfx.no();msg.textContent='כִּמְעַט! נַסֵּה מַהֲלָךְ אַחֵר.';mv.draw();helpAfter(hb,errs,4,end);return;}
+    hs=null;const was=p;p=a;moves++;lastM=[m.f,m.t];sfx.pop(m.cap?4:2);
+    if(goalMet(was,m,a,goal)){lock=true;paint(el,p.b,{last:lastM,chk:inCheck(p)?kingSq(p.b,p.t):null});msg.textContent=ch.right;sfx.ok(errs);done(Math.max(errs>2?2:errs,helped(hb)),el);return;}
+    lock=true;mv.draw();msg.textContent='הַמֶּלֶךְ הַשָּׁחֹר חוֹשֵׁב…';
+    setTimeout(()=>{if(!el.isConnected)return;const b=defend(p,goal,left());if(!b)return;p=make(p,b);lastM=[b.f,b.t];sfx.pop(b.cap?1:0);lock=false;mv.draw();msg.textContent=inCheck(p)?'שַׁח! הַמֶּלֶךְ שֶׁלְּךָ בְּסַכָּנָה, הַצֵּל אוֹתוֹ.':'תּוֹרְךָ.';},D(600));}});
+  mv.draw();wrap.appendChild(el);msg.textContent='תּוֹרְךָ.';
+  const hb=boardHelp(wrap,{clue:()=>{const g=hintM();hs=g.f;mv.draw();const [,def,fem]=NM[g.pc.toUpperCase()];return pz.tip||ch.clue(def,fem);},answer:()=>{const g=hintM();const [,def,fem]=NM[g.pc.toUpperCase()];end();return ch.ans(def,fem);},wrong:()=>{if(!lock){errs++;msg.textContent='כִּמְעַט! נַסֵּה מַהֲלָךְ אַחֵר.';helpAfter(hb,errs,4,end);}}});
+  return {el,pz,hb,K,goal,lit:[],get pos(){return p;},get hs(){return hs;},get moves(){return moves;},get stales(){return nst;},
+    solve:()=>{if(lock)return;const g=hintM();el.querySelector(`[data-s="${g.f}"]`).click();el.querySelector(`[data-s="${g.t}"]`).click();}};};}
+function runEnd(ch,back){tdemo(ch,back,()=>lesson(ch.id,ch.name,ch.puz.map(z=>endTask(ch,z)),back,{done:ch.done,again:()=>runEnd(ch,back)}));}
+const ENDG_ACTS=ENDG.map((t,i)=>({id:t.id,name:t.name,icon:()=>piece(t.icon),run:b=>runEnd(t,b),avail:()=>ok2(i?ENDG[i-1].id:TACT[TACT.length-1].id)}));
+
 /* ---------- registration + parent info ---------- */
 /* #1742 a step opens after 2+ stars on the one before it (a piece lesson also needs its pieces learned) */
 const ok2=id=>stars(id)>=2;
@@ -11046,6 +11130,7 @@ const ACTS=[
   {id:'chess-mate',name:'מָט בְּמַהֲלָךְ אֶחָד',icon:()=>piece('Q'),run:runMate,avail:()=>ok2('chess-check')},
   {id:'chess-open',name:'אֵיךְ מַתְחִילִים מִשְׂחָק',icon:()=>piece('P'),run:runOpen,avail:()=>ok2('chess-mate')},
   ...TACT_ACTS,
+  ...ENDG_ACTS,
   {id:'chess-play',name:'מְשַׂחֲקִים!',icon:()=>piece('N'),long:1,run:runGame,avail:()=>ok2('chess-open')}];
 const SKILLS={'שחמט':ACTS.map(a=>a.id)};
 let reg=false;
@@ -11056,8 +11141,8 @@ function skills(){const tl=T.S().tl;return Object.entries(SKILLS).map(([name,ids
 function progress(){const ids=ACTS.map(a=>a.id);let k=0;while(k<ids.length&&fin(ids[k]))k++;const a=ACTS[Math.min(k,ids.length-1)];
   return {step:Math.min(k+1,ids.length),done:k,total:ids.length,name:a.name,played:ids.some(id=>stars(id)>0),finished:k>=ids.length};}
 function dayStep(){const a=ACTS.find(x=>!x.long&&!fin(x.id)&&(!x.avail||x.avail()));return a?a.id:null;}
-Object.assign(window.CHESS,{TACT,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
-  unlockAll:()=>{const cz=ST();cz.mv=6;cz.mate=1;['chess-board','chess-moves','chess-mini','chess-capture','chess-check','chess-mate','chess-open',...TACT.map(t=>t.id)].forEach(id=>{if(stars(id)<2)T.record(id,2);});},
+Object.assign(window.CHESS,{TACT,ENDG,STALE_MSG,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
+  unlockAll:()=>{const cz=ST();cz.mv=6;cz.mate=1;['chess-board','chess-moves','chess-mini','chess-capture','chess-check','chess-mate','chess-open',...TACT.map(t=>t.id),...ENDG.map(t=>t.id)].forEach(id=>{if(stars(id)<2)T.record(id,2);});},
   solve:()=>CUR&&CUR.solve&&CUR.solve()});
 Object.defineProperty(window.CHESS,'cur',{get:()=>CUR});
 })();
@@ -14608,6 +14693,7 @@ const G={T:{
  'chess-board':'עַל הַלּוּחַ וְהַכֵּלִים שֶׁל שַׁחְמָט','chess-moves':'אֵיךְ כָּל כְּלִי זָז','chess-capture':'מָתַי כְּלִי יָכוֹל לֶאֱכֹל כְּלִי אַחֵר',
  'chess-mini':'לָדַעַת אֵיךְ כְּלִי מַגִּיעַ הֲכִי מַהֵר','chess-open':'מָה עוֹשִׂים בִּתְחִלַּת מִשְׂחָק שַׁחְמָט','chess-check':'מָה זֶה שַׁח','chess-mate':'לָתֵת מַט בְּמַהֲלָךְ אֶחָד','chess-play':'לַחְשֹׁב לִפְנֵי כָּל מַהֲלָךְ',
  'chess-fork':'לִתְקֹף שְׁנֵי כֵּלִים בְּבַת אַחַת','chess-pin':'מָה זֶה כְּלִי תָּקוּעַ בְּשַׁחְמָט','chess-skewer':'מָה זֶה שִׁפּוּד בְּשַׁחְמָט','chess-disc':'לְגַלּוֹת הַתְקָפָה בְּמַהֲלָךְ אֶחָד','chess-guard':'לִשְׁמֹר עַל כְּלִי וְלִסְפֹּר מִי תּוֹקֵף','chess-trade':'כַּמָּה שָׁוֶה כָּל כְּלִי בְּשַׁחְמָט',
+ 'chess-backrank':'לָתֵת מָט עַל הַשּׁוּרָה הָאַחֲרוֹנָה','chess-qmate':'לָתֵת מָט עִם מַלְכָּה וּמֶלֶךְ','chess-ladder':'לָתֵת מָט עִם שְׁנֵי צְרִיחִים','chess-rmate':'לָתֵת מָט עִם צְרִיחַ וּמֶלֶךְ','chess-pawn':'מִי מַגִּיעַ רִאשׁוֹן לַסּוֹף עִם רַגְלִי','chess-stale':'מָה זֶה פָּט וְאֵיךְ לֹא לָתֵת אוֹתוֹ',
  /* building */
  'blk-plan':'לִבְנוֹת לְפִי תָּכְנִית','blk-count':'לִסְפֹּר קֻבִּיּוֹת, גַּם כָּאֵלֶּה שֶׁלֹּא רוֹאִים','blk-mirror':'לִבְנוֹת כְּמוֹ בְּמַרְאָה',
  'blk-view':'אֵיךְ דָּבָר נִרְאֶה מִלְמַעְלָה וּמִקָּדִימָה','blk-free':'לְתַכְנֵן וְלִבְנוֹת בְּעַצְמְךָ',
