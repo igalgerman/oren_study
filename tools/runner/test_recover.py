@@ -587,6 +587,18 @@ assert _H.tab_check("inspector", ts, "t:5") == "" and _H.tab_check("inspector", 
 assert _H.tab_check("inspector", ts, "") == "" and _H.tab_check("inspector", ts, "t:404") == "" and _H.tab_check("inspector", [], "t:1") == ""   # own tab unknown: silent
 assert _H.own_address({"HERDR_TERMINAL_ID": "t:7"}, ts) == "t:7" and _H.own_address({}, ts) == "" and _H.own_address({"HERDR_PANE_ID": "t:8"}, ts) == "t:8"
 assert _H.own_address({}, [{**L("inbox", "t:1"), "self": True}]) == "t:1"
+# no herdr env variable at all (the real case): the own tab is found by the parent-process chain, like qwin.is_inspector
+_pt = [{**t, "foreground": {"pid": 100 + i}} for i, t in enumerate(ts)]            # t:1 (tab inbox, inspector argv) has foreground pid 101
+_chain = [4242, 4100, 101, 50, 4]                                                    # python -> bash -> claude (pid 101) -> ... : the inspector runs in the tab named inbox
+assert _H.own_address({}, _pt, _chain) == "t:1"
+_m2 = _H.tab_check("inspector", _pt, _H.own_address({}, _pt, _chain))
+assert _m2.startswith("MISMATCH:") and "inbox" in _m2, _m2
+assert _H.tab_check("inspector", _pt, _H.own_address({}, _pt, [4242, 102, 4])) == ""   # in the tab named inspector: silent
+assert _H.own_address({}, _pt, [4242, 999]) == "" and _H.own_address({"HERDR_PANE_ID": "t:8"}, _pt, [4242]) == "t:8"   # no terminal in the chain: env fallback
+assert _H.own_address({"HERDR_PANE_ID": "t:8"}, _pt, _chain) == "t:1"               # the chain wins over the env variable
+assert _H.own_address({}, [{**t, "foreground": {"pid": 101}} for t in ts[:2]], _chain) == ""   # two terminals in the chain: cannot tell, silent
+_hs = (Path(__file__).resolve().parent / "handoff.py").read_text(encoding="utf-8")
+assert "qwin.chain_pids()" in _hs and "qwin.live_terminals()" in _hs, "handoff show passes the real parent chain and the hc get rows (foreground pid)"
 _ln = rc.mismatch_line("inbox", "inspector", "t:1")
 assert "\n" not in _ln and "inbox" in _ln and "inspector" in _ln and "t:1" in _ln and "question" not in _ln.lower(), _ln
 _wd = (Path(__file__).resolve().parent / "watchdog.py").read_text(encoding="utf-8")

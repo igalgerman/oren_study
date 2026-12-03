@@ -84,9 +84,52 @@ u = Fake(); u.go(0); u.open = None
 assert u.go(40) == "unreadable" and not u.filed
 u.open = []; assert u.go(41) == "filed" and len(u.filed) == 1
 # green + issue list unreadable: not closed, state kept; closed on the next tick
-w = Fake(); w.go(0); w.go(31); w.read = GREEN; w.open_keep = w.open; w.open = None
+w = Fake(); w.go(0); w.go(31); w.read = GREEN; w.open = None
 assert w.go(35) == "unreadable" and not w.closed
 w.open = [501]; assert w.go(36) == "closed" and len(w.closed) == 1
+
+# a close that fails (gh failure / rate limit on the comment or PATCH) keeps the state; the next green tick closes it
+x = Fake(); x.go(0); x.go(31); x.read = GREEN
+good_close = x.io().close; fails = [1]
+def flaky(n, text):
+    if fails: fails.pop(); return False
+    return good_close(n, text)
+xio = x.io()._replace(close=flaky)
+assert M.tick(T0 + 35 * MIN, xio, x.state) == "unreadable" and x.open == [501] and M._load(x.state).get("issue") == 501
+assert M.tick(T0 + 36 * MIN, xio, x.state) == "closed" and x.open == [] and M._load(x.state) == {}
+assert any("failed" in l for l in x.logs)
+# a second red episode on the SAME sha with the same failing checks gets another title (file.py refuses an exact duplicate title)
+y = Fake(); y.go(0); y.go(31); y.read = GREEN; y.go(40); y.read = RED; y.go(100)
+assert y.go(131) == "filed" and len(y.filed) == 2 and y.filed[0][0] != y.filed[1][0], [t for t, _, _ in y.filed]
+# filing refused (file.py exit 2): logged once, retried every tick
+z = Fake(); z.go(0); zio = z.io()._replace(file=lambda *a: None)
+assert [M.tick(T0 + m * MIN, zio, z.state) for m in (31, 32, 33)] == ["unreadable"] * 3
+assert sum("filing failed" in l for l in z.logs) == 1, z.logs
+assert z.go(34) == "filed" and "file_failed" not in M._load(z.state)
+
+# the 2-minute gate lives in the state file: a reload of the module (the watchdog reloads it every tick) keeps it
+import importlib
+class _R: CFG = {"main_red_min": 30}
+g2 = Fake(); reads = []
+def counted(): reads.append(1); return RED
+gio = g2.io()._replace(read=counted)
+assert M.run(_R, print, now=T0, state_file=g2.state, io=gio) == "waiting"
+M = importlib.reload(M)
+assert M.run(_R, print, now=T0 + 60, state_file=g2.state, io=gio) is None and len(reads) == 1      # 1 min later, after a reload: gated
+assert M.run(_R, print, now=T0 + 121, state_file=g2.state, io=gio) == "waiting" and len(reads) == 2
+assert M._load(g2.state).get("since") == T0                                                         # the gate does not touch the count
+
+# find_open reads every page (issues and PRs share the pages)
+class _RP:
+    REPO = "o/r"; CFG = {}; ROOT = "/r"
+    @staticmethod
+    def run(cmd):
+        import json, re
+        page = int(re.search(r"&page=(\d+)", cmd[-1])[1])
+        rows = [{"number": page * 1000 + i, "title": "x", "labels": []} for i in range(100 if page < 3 else 7)]
+        if page == 2: rows[50] = {"number": 2050, "title": "y", "labels": [{"name": "main-red"}]}
+        return 0, json.dumps(rows)
+assert M.default_io(_RP, print).find_open() == [2050]
 
 # the filing command goes through tools/file.py (labels, project default), and parses the issue number from its URL
 cmd = M.file_cmd("T", "B", ["P0", "main-red"], python="py", root=Path("/r"))

@@ -399,11 +399,15 @@ for it, lk, wh in ((I(833, IP + ["manual"]), look, None), (I(833, IP), look, lam
     got, q, *_ = orph([it], lk, seen={"833": 1.0}, now=1000.0, **({"where": wh} if wh else {}))
     assert got == [] and not q, (it, lk)
 # at most 3 pickups per issue, then it stays with the orchestrator (told once)
+all_told = []
 for k in range(5):
     got, q, lg, told = orph([I(900, IP)], {900: rev}, seen={"900": 1.0}, now=1000.0)
+    all_told += told
     if k < 3: assert got == [(900, "merge")], k
     else: assert got == [] and not q, k
-assert len(told) in (0, 1)
+assert len(all_told) == 1 and "#900" in all_told[0], all_told
+_rs = (Path(__file__).resolve().parent / "runner.py").read_text(encoding="utf-8")
+assert 'i["number"] not in handed' in _rs, "the stuck rule skips an orphan queued to the poller (#1209)"
 print("ok #1209 orphan in-progress resumed at its step")
 src = (Path(__file__).resolve().parent / "watchdog.py").read_text(encoding="utf-8")
 assert 'step("orphan_tick", orphan_tick' in src and "R.orphan_resumes(" in src, "the watchdog runs it every tick, and logs"

@@ -237,7 +237,7 @@ def check_lanes(ts):
         BO.failed("run-pass", now, tell, reason=pass_reason(last))                                      # #1504: the alarm names why
     else: BO.ok("run-pass", now, tell)
     note_pass_start(key, now)
-    orch = R.hc_json("get", "orchestrator", "--json").get("address", "")
+    orch = (R.hc_json("get", "orchestrator", "--json") or {}).get("address", "")
     name = f"run-pass-{int(time.time()) % 100000}"
     rc, out = R.run(R.pass_cmd(name, orch), timeout=60)   # #279: notify off; the pass tells the orchestrator only when it started/blocked something
     tail = tail_lines(out)

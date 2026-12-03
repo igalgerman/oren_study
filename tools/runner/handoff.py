@@ -99,8 +99,18 @@ def save(role, d, piped=""):
 
 ADDR_ENV = ("HERDR_TERMINAL_ID", "HERDR_TERMINAL", "HERDR_PANE_ID", "HERDR_PANE")
 
-def own_address(env, ts):
-    """#1208: the herdr address of the terminal this session runs in: a herdr env variable, else the one row `hc ls` marks as self/current. '' = unknown."""
+def _term_pid(t):
+    fg = t.get("foreground") if isinstance(t.get("foreground"), dict) else {}
+    return fg.get("pid") or t.get("foreground_pid") or t.get("pid")
+
+def own_address(env, ts, chain=()):
+    """#1208: the herdr address of the terminal this session runs in. First the way qwin.is_inspector finds it: the ONE live terminal
+    whose foreground pid is in our own parent-process chain (`chain`, qwin.chain_pids()); then a herdr env variable; then the one row
+    `hc ls` marks as self/current. '' = unknown."""
+    chain = set(chain or ())
+    if chain:
+        mine = [t.get("address") for t in ts or [] if t.get("state", "live") == "live" and _term_pid(t) in chain and t.get("address")]
+        if len(mine) == 1: return str(mine[0])
     for k in ADDR_ENV:
         if env.get(k): return str(env[k])
     mine = [t.get("address") for t in ts or [] if t.get("self") or t.get("current")]
@@ -510,8 +520,9 @@ def main(argv):
     if argv[0] == "show":
         try:
             import runner as R
-            rows = (R.hc_json("ls", "--all", "--json") or {}).get("terminals", [])
-            line = tab_check(argv[1], rows, own_address(os.environ, rows))
+            import qwin
+            rows = qwin.live_terminals() or []      # hc ls + hc get per terminal: the foreground pid is in the hc get part
+            line = tab_check(argv[1], rows, own_address(os.environ, rows, qwin.chain_pids()))
         except Exception: line = ""      # the check never blocks the handoff text
         if line: print(line)
         print(show(argv[1], d)); return 0

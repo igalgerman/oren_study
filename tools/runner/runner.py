@@ -4411,7 +4411,9 @@ def run_pass():
         chosen = hold_fresh(chosen)                          # #843: nor on a fresh lane/<n> or claude/github-issue-<n>-* branch, nor on a live cloud session
         dedupe_open_prs()                                    # #843: two PRs for one issue: keep one, draft the other
     cutoff = CFG["stuck_hours"] * 3600
-    stuck = [i for i in issues if "in-progress" in i["labels"] and not FileLock(f"issue-{i['number']}").held_by_other()
+    import lanes
+    handed = {q.get("number") for q in lanes.queued(RUNS)}  # #1209: an orphan just handed to the poller is not stuck (the poller holds no lock yet)
+    stuck = [i for i in issues if "in-progress" in i["labels"] and i["number"] not in handed and not FileLock(f"issue-{i['number']}").held_by_other()
              and (time.time() - datetime.fromisoformat(i["updatedAt"].replace("Z", "+00:00")).timestamp()) > cutoff]
     if DRY:
         dprint(f"[dry-run] repo={REPO} branch={BRANCH} model={MODEL} local_lanes={LOCAL_LANES} remote_lanes={REMOTE_LANES} max_core={MAX_CORE}")

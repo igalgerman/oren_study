@@ -117,13 +117,19 @@ def control_role(t, roles=CONTROL):
     foreground argv, by its tab ('where' ending in '/ <role>') or by label name=<role> (#332). A hand-started session has no name. -> role or None"""
     if _role(t.get("name"), roles): return _role(t["name"], roles)
     if _role(_labels(t).get("name"), roles): return _role(_labels(t)["name"], roles)
-    a = _argv(t)
-    for i, x in enumerate(a):
-        v = x.split("=", 1)[1] if x.startswith("--remote-control=") else a[i + 1] if x == "--remote-control" and i + 1 < len(a) else None
-        if v and v.startswith("oren-") and _role(v, roles): return _role(v, roles)
+    for v in _rc_names(_argv(t)):
+        if v.startswith("oren-") and _role(v, roles): return _role(v, roles)
+    return _tab_path_role(t, roles)
+
+def _rc_names(a):
+    """The values of every `--remote-control <name>` / `--remote-control=<name>` in an argv list."""
+    return [v for i, x in enumerate(a)
+            if (v := x.split("=", 1)[1] if x.startswith("--remote-control=") else a[i + 1] if x == "--remote-control" and i + 1 < len(a) else None)]
+
+def _tab_path_role(t, roles):
+    """The '/ <role>' at the end of a terminal's tab path ('where'), or None."""
     tab = str(t.get("where") or "").rsplit("/", 1)
-    if len(tab) == 2 and tab[1].strip() in roles: return tab[1].strip()
-    return None
+    return tab[1].strip() if len(tab) == 2 and tab[1].strip() in roles else None
 
 # ---------- #1208: a control session in the wrong tab ----------
 PROMPT_MARKS = (("You are the INBOX", "inbox"), ("You are the INSPECTOR", "inspector"), ("Read ORCHESTRATOR.md", "orchestrator"), ("docs/roles/EXECUTOR.md", "executor"))
@@ -140,16 +146,13 @@ def prompt_role(text):
 def tab_role(t):
     """#1208: the role the TAB is named for: its name, label name=<role>, or the '/ <role>' of its tab path. Never the argv (that is what the session claims)."""
     r = _role(t.get("name"), CONTROL) or _role(_labels(t).get("name"), CONTROL)
-    if r: return r
-    tab = str(t.get("where") or "").rsplit("/", 1)
-    return tab[1].strip() if len(tab) == 2 and tab[1].strip() in CONTROL else None
+    return r or _tab_path_role(t, CONTROL)
 
 def claimed_role(t):
     """#1208: the role the session IN a tab says it is: its `--remote-control oren-<role>` name, else the role of its first prompt (a `first_prompt` field or the start text in the argv). None = unknown."""
     a = _argv(t)
-    for i, x in enumerate(a):
-        v = x.split("=", 1)[1] if x.startswith("--remote-control=") else a[i + 1] if x == "--remote-control" and i + 1 < len(a) else None
-        if v and _role(v, CONTROL): return _role(v, CONTROL)
+    for v in _rc_names(a):
+        if _role(v, CONTROL): return _role(v, CONTROL)
     return prompt_role(t.get("first_prompt")) or prompt_role(" ".join(a))
 
 def tab_mismatches(ts):

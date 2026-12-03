@@ -64,9 +64,11 @@ def tick(now, io, state_file, min_s=MIN_S):
         if not (st.get("since") or st.get("issue")): return "green"          # we never saw it red: nothing to close
         found = io.find_open()
         if found is None: return "unreadable"                                # retried next tick, state kept
+        ok = True
         for n in found:
-            io.close(n, f"Main is green again: {link}")
-            io.log(f"main_red: main green again, closed #{n}")
+            if io.close(n, f"Main is green again: {link}"): io.log(f"main_red: main green again, closed #{n}")
+            else: ok = False; io.log(f"main_red: closing #{n} failed, retried next tick")
+        if not ok: return "unreadable"                                       # state kept: the next green tick closes it
         _save(state_file, {})
         return "closed" if found else "green"
     st.setdefault("since", now)                                              # red
@@ -78,13 +80,16 @@ def tick(now, io, state_file, min_s=MIN_S):
         if st.get("issue") not in found: st["issue"] = found[0]; _save(state_file, st)
         return "exists"
     sha = (d.get("sha") or "")[:7]
-    title = f"{TITLE}: {', '.join(names)} ({sha})"
+    title = f"{TITLE}: {', '.join(names)} ({sha}, since {time.strftime('%Y-%m-%d %H:%M', time.localtime(st['since']))})"   # the start time: a second red episode on the same sha is a new title (file.py refuses exact duplicates)
     runs = [r for r in d.get("runs") or [] if r.get("conclusion") in RED_CONCLUSIONS]
     body = (f"Main has been red for more than {min_s // 60} minutes (commit {sha}). Failing checks:\n"
             + "\n".join(f"- {r.get('name')}: {r.get('html_url')}" for r in runs)
             + "\n\nFix or revert the red commit so main is green again. This issue closes by itself when main is green (watchdog, #1177).")
     n = io.file(title, body, list(LABELS))
-    if not n: io.log(f"main_red: filing failed for {title}"); return "unreadable"
+    if not n:
+        if st.get("file_failed") != title: io.log(f"main_red: filing failed for {title}"); st["file_failed"] = title; _save(state_file, st)   # logged once, retried every tick
+        return "unreadable"
+    st.pop("file_failed", None)
     st["issue"] = n; _save(state_file, st)
     io.log(f"main_red: main red {min_s // 60}+ min -> filed #{n}")
     return "filed"
@@ -103,11 +108,16 @@ def default_io(R, log):
         runs = data.get("check_runs") or []
         return {"sha": (runs[0].get("head_sha") if runs else "") or "", "runs": runs}
     def find_open():
-        rc, out = gh("api", f"repos/{R.REPO}/issues?state=open&per_page=100")
-        if rc: return None
-        try: rows = json.loads(out)
-        except ValueError: return None
-        return open_main_red(rows) if isinstance(rows, list) else None
+        rows = []
+        for page in range(1, 21):                                            # every page: issues and PRs share it, ~100 open
+            rc, out = gh("api", f"repos/{R.REPO}/issues?state=open&per_page=100&page={page}")
+            if rc: return None
+            try: got = json.loads(out)
+            except ValueError: return None
+            if not isinstance(got, list): return None
+            rows += got
+            if len(got) < 100: break
+        return open_main_red(rows)
     def file(title, body, labels):
         r = subprocess.run(file_cmd(title, body, labels, root=R.ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
         return issue_number(r.stdout) if r.returncode == 0 else None
@@ -117,10 +127,11 @@ def default_io(R, log):
         return rc1 == 0 and rc2 == 0
     return IO(read=read, find_open=find_open, file=file, close=close, log=log)
 
-_last = {"t": 0.0}
-def run(R, log, now=None):
-    """Watchdog entry: one read per MIN_GAP_S."""
+def run(R, log, now=None, state_file=None, io=None):
+    """Watchdog entry: one read per MIN_GAP_S. The gate time lives in the state file (`checked`), so the watchdog's reload of this module keeps it."""
     now = now or time.time()
-    if now - _last["t"] < MIN_GAP_S: return None
-    _last["t"] = now
-    return tick(now, default_io(R, log), RUNS / "main_red.json", min_s=float(R.CFG.get("main_red_min", 30)) * 60)
+    state_file = state_file or RUNS / "main_red.json"
+    if now - float(_load(state_file).get("checked") or 0) < MIN_GAP_S: return None
+    r = tick(now, io or default_io(R, log), state_file, min_s=float(R.CFG.get("main_red_min", 30)) * 60)
+    st = _load(state_file); st["checked"] = now; _save(state_file, st)
+    return r
