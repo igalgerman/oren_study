@@ -752,6 +752,8 @@ def answers_tick(tell, gh=None):
     s = _state(); seen = s.get("seen", len(cs))
     new = new_answers(cs, seen)
     if new:
+        try: import health_score; [health_score.event("answer", "orchestrator") for _ in new]   # #1224 H13: one event line per owner answer (counts only); never raises
+        except Exception: pass
         tx = _state().get("texts", {})                    # #877: the text is in the private local store, not on GitHub
         qs = "; ".join(f"{q['key']} {q['window']}: {(tx.get(q['key'], {}).get('text') or q['text'])[:120]}" for q in open_questions(cs)) or "none"
         tell("OWNER ANSWERED in 'Questions for the owner' (#%d): %s\nOpen questions: %s\nRelay it to the waiting window/issue, then "

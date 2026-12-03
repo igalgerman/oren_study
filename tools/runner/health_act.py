@@ -68,17 +68,17 @@ def alarm_reds(st, ms, now, alarm):
         e["at"] = now
 
 # ---------- H6: the healing ladder ----------
-def file_express(id, title, body, gh, repo):
+def file_express(id, title, body, gh, repo, key="Health: ", labels=("express", "P1", "pack")):
     """The `trends.act` rule: search open AND closed first; open -> comment, closed -> reopen + comment, none -> create. -> (how, number)."""
-    q = urllib.parse.quote(f'repo:{repo} is:issue in:title "Health: {id} "')
-    found = [i for i in (gh(f"search/issues?q={q}") or {}).get("items") or [] if str(i.get("title", "")).startswith(f"Health: {id} ")]
+    q = urllib.parse.quote(f'repo:{repo} is:issue in:title "{key}{id} "')
+    found = [i for i in (gh(f"search/issues?q={q}") or {}).get("items") or [] if str(i.get("title", "")).startswith(f"{key}{id} ")]
     found.sort(key=lambda i: (str(i.get("state", "")).lower() != "open", -int(i.get("number", 0))))      # an open one wins, else the newest closed
     if found:
         i = found[0]; n = i["number"]; closed = str(i.get("state", "")).lower() != "open"
         if closed: gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"})
         gh(f"repos/{repo}/issues/{n}/comments", "POST", {"body": body})
         return ("reopened" if closed else "commented"), n
-    r = gh(f"repos/{repo}/issues", "POST", {"title": title, "body": body, "labels[]": ["express", "P1", "pack"]}) or {}
+    r = gh(f"repos/{repo}/issues", "POST", {"title": title, "body": body, "labels[]": list(labels)}) or {}
     return "created", r.get("number", 0)
 
 def _body(id, m, now):
@@ -261,6 +261,10 @@ def daily_line(ms, st, now, d):
     parts.append(f"תוקנו לבד: {len(fx)}" + (" (" + ", ".join(f"{f['id']} {f.get('action')}" for f in fx[-5:]) + ")" if fx else ""))
     reds = sorted(k for k, m in real.items() if m["c"] == "r")
     parts.append("אדום עכשיו: " + (", ".join(reds) if reds else "אין"))
+    try:
+        import health_regress as HR
+        parts.append("מגמות מאתמול: " + HR.daily_moves(rows, HR.default_dirs(), now))      # #1224 (H10, design 7.4)
+    except Exception: pass
     return ". ".join(parts) + "."
 
 # ---------- the entry the watchdog calls ----------
@@ -318,7 +322,47 @@ def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=No
         (d / "daily.txt").write_text(text + "\n", encoding="utf-8")
         (daily or (lambda t: alarm("HEALTH-DAILY", il_day(now), t, info=True)))(text)
         st["daily_day"] = il_day(now); return "sent"
-    for name, fn in (("ladder", p_ladder), ("alarm", p_alarm), ("card", p_card), ("daily", p_daily)): part(name, fn)
+    def _env(rg):
+        import health_revert as RV
+        def pr_merged_at(n):
+            m = (gh(f"repos/{repo}/pulls/{n}") or {}).get("merged_at"); return H.iso(m) if m else None
+        def reopen(n, text):
+            gh(f"repos/{repo}/issues/{n}", "PATCH", {"state": "open"}); gh(f"repos/{repo}/issues/{n}/comments", "POST", {"body": text})
+        return {**RV.default_env(repo=repo, log=lambda id, rule, text: actions_log(d, now, id, rule, text)), "gh": gh, "pr_merged_at": pr_merged_at, "reopen": reopen}
+    def p_regress():
+        """#1224 (H9, H10, H12): hourly drift + step change; a single relevant suspect may get the automatic revert PR (health_revert.consider)."""
+        import health_regress as HR, health_revert as RV
+        rg = st.setdefault("regress_state", {})
+        sha, cfg = HR.read_config()                                                         # fresh each tick (runner.CFG is read only at import)
+        HR.track_config(rg, cfg, now, sha=sha)                                              # every call: a change is kept 24 h
+        if rg.get("regress", {}).get("hour") == int(now - now % HOUR): return "same hour"
+        prs = HR.merged_prs(H._git, cache, now)
+        rd_ = Path(d).parent
+        lv = None
+        try: import budget; lv = budget.level(None, now)
+        except Exception: pass
+        info = {"budget": lv, "budget_prev": rg.get("budget_seen"), "plan_changed": "PLAN CHANGED" in json.dumps(hs.get("track", {}).get("usage_alarms") or H._json(rd_ / "usage_alarms.json") or {})}
+        rg["budget_seen"] = lv or rg.get("budget_seen")
+        ctx = {"config_changes": rg.get("cfg_changes") or [], "outside": HR.outside_signals(info, H.stats.read_events(rd_ / "stats.jsonl"), now),
+               "load": (ms.get("I4") or {}).get("c") in ("y", "r")}
+        env = {**_env(rg), "later": prs}
+        rv = st.setdefault("revert_state", {})
+        out_ = HR.run(d, ms, rg, now, prs=prs, ctx=ctx, filer=HR.make_filer(gh, repo), revert=lambda s_, id, step, m: RV.consider(s_, id, step, m, now, rv, env))
+        return "ok" if not out_.get("errors") else "errors " + json.dumps(out_["errors"])[:100]
+    def p_revert():
+        import health_revert as RV
+        rv = st.setdefault("revert_state", {})
+        if rv.get("revert"): RV.followup(rv, ms, now, _env(rv))
+        return "ok"
+    def p_weekly():
+        """#1224 (H13): the Sunday component line, after the daily line."""
+        import health_score as HS
+        line = HS.weekly(now, st.setdefault("weekly", {}), ms, H.read_rows(Path(d) / "rollup.jsonl"), HS.load_extra(runs))
+        if not line: return "not due"
+        (d / "weekly.txt").write_text(line + "\n", encoding="utf-8")
+        (daily or (lambda t: alarm("HEALTH-WEEKLY", il_day(now), t, info=True)))(line)
+        return "sent"
+    for name, fn in (("ladder", p_ladder), ("alarm", p_alarm), ("card", p_card), ("daily", p_daily), ("regress", p_regress), ("revert", p_revert), ("weekly", p_weekly)): part(name, fn)
     try: save_act(d, st)
     except OSError: pass
     return out
