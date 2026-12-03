@@ -68,8 +68,9 @@ def sync(run, wt, remote, main, br, python=sys.executable, log=None):
     -> (rc, text, new_sha): 0 ok (new_sha '' = nothing pushed), 2 conflict in a non-mechanical file (files in text), 5 push failed (git's output in text),
     7 build/commit failed."""
     wt = str(wt)
+    ident = [] if run(["git", "config", "user.email"], cwd=wt)[1].strip() else ["-c", "user.name=runner", "-c", "user.email=runner@localhost"]   # no git identity (CI, fresh box): a merge commit would fail as "identity unknown", looking like a conflict
     run(["git", "fetch", "-q", remote], cwd=wt, log=log)
-    rc, out = run(["git", "merge", "--no-edit", "-X", "renormalize", f"{remote}/{main}"], cwd=wt, log=log)
+    rc, out = run(["git", *ident, "merge", "--no-edit", "-X", "renormalize", f"{remote}/{main}"], cwd=wt, log=log)
     if rc:
         files = run(["git", "diff", "--name-only", "--diff-filter=U"], cwd=wt, log=log)[1].split()
         mech, other = split_conflicts(files)
@@ -83,7 +84,7 @@ def sync(run, wt, remote, main, br, python=sys.executable, log=None):
             else:
                 run(["git", "checkout", "--ours", "--", f], cwd=wt, log=log)
             run(["git", "add", "--", f], cwd=wt, log=log)
-        if run(["git", "commit", "-q", "--no-edit"], cwd=wt, log=log)[0]:
+        if run(["git", *ident, "commit", "-q", "--no-edit"], cwd=wt, log=log)[0]:
             run(["git", "merge", "--abort"], cwd=wt, log=log)
             return 7, "could not commit the merge of main", ""
     b = Path(wt) / BUDGET
@@ -96,7 +97,7 @@ def sync(run, wt, remote, main, br, python=sys.executable, log=None):
         run(["git", "add", "--", *BUILT], cwd=wt, log=log)
     if b.exists(): run(["git", "add", "--", BUDGET], cwd=wt, log=log)
     if run(["git", "diff", "--cached", "--quiet"], cwd=wt)[0]:
-        if run(["git", "commit", "-q", "-m", "Rebuild index.html after merging main (#594, #840)"], cwd=wt, log=log)[0]:
+        if run(["git", *ident, "commit", "-q", "-m", "Rebuild index.html after merging main (#594, #840)"], cwd=wt, log=log)[0]:
             return 7, "could not commit the rebuilt index.html after merging main", ""
     if _rev(run, wt, "HEAD") == _rev(run, wt, f"{remote}/{br}"): return 0, "", ""
     rc, pout = run(["git", "push", "-q", remote, f"HEAD:{br}"], cwd=wt, log=log)
