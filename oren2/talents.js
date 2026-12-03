@@ -2,6 +2,7 @@
 (()=>{'use strict';
 const O=window.OREN;if(!O)return;
 const {h,$,pick,shuffle,ICON,SPR,sprite}=O;
+const HARD_MS=10000;/* a right answer slower than this counts as "hard" for the friend */
 const sfx=O.sfx;const D=O.D;
 /* #432 a missing field or one of the wrong type (an old or damaged save) gets its blank value */
 const isObj=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
@@ -200,7 +201,7 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
     if(hero===2&&k!==q.ans){/* a miss in the hero round: no loss (no wrong count, no level note), the round ends, the answer is shown */hn++;lock=true;if(window.FRIEND)window.FRIEND.onWrong({final:true,m:o.id});b.classList.add('bad');sfx.no();wrap.querySelector('.chs').children[q.ans].classList.add('show');resolve(q);heroEnd();setTimeout(next,D(2600));return;}
     if(!tries&&hero!==2&&o.adj)rd.push([k===q.ans,Date.now()-q._t]);
     if(!tries){if(hero!==2)note(q,k===q.ans);O.emit('tq',o.id,k===q.ans);if(q.bank&&window.LEARN)try{window.LEARN.seen(q.bank,q.bkey!=null?q.bkey:q.key,k===q.ans,false);}catch(e){}}
-    if(k===q.ans){if(window.TAL.rdA)window.TAL.rdA(q,tries,b);lock=true;if(window.FRIEND)window.FRIEND.onCorrect({tries,m:o.id,hard:!tries&&!(HB&&HB.step)&&Date.now()-q._t>=10000});b.classList.add('ok');sfx.ok(i);hd.take();const g=hero===2?3:tries||(HB&&HB.step)?1:2;if(hero===2){hok++;hn++;if(--hLeft<=0)setTimeout(heroEnd,0);}gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);resolve(q);setTimeout(next,D(q.explain||q.reveal?2300:1000));return;}
+    if(k===q.ans){if(window.TAL.rdA)window.TAL.rdA(q,tries,b);lock=true;if(window.FRIEND)window.FRIEND.onCorrect({tries,m:o.id,hard:!tries&&!(HB&&HB.step)&&Date.now()-q._t>=HARD_MS});b.classList.add('ok');sfx.ok(i);hd.take();const g=hero===2?3:tries||(HB&&HB.step)?1:2;if(hero===2){hok++;hn++;if(--hLeft<=0)setTimeout(heroEnd,0);}gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);resolve(q);setTimeout(next,D(q.explain||q.reveal?2300:1000));return;}
     tries++;err++;b.classList.add('bad');b.disabled=true;sfx.no();if(o.onWrong)o.onWrong();const fin=tries>=2||q.opts.length<=2;if(window.FRIEND)window.FRIEND.onWrong({final:fin,m:o.id});
     if(fin){lock=true;const c=wrap.querySelector('.chs').children[q.ans];c.classList.add('show');const hp=HB&&HB.el.isConnected&&tries>=2;/* #1734 the help pops up by itself only after 2 wrong answers; a 2-option question ends on the first */if(hp){HB.answer();if(q.reveal)q.reveal(wrap.querySelector('.tqc'));}else resolve(q);setTimeout(next,D(hp?4200:2600));}}
   function next(){if(!wrap.isConnected||!onQ())return;i++;if(i>=qs.length){heroEnd();KEY=null;if(ask)try{LN.done(ask);}catch(e){}adj0();if(o.end)try{o.end(err);}catch(e){}hd.all();sfx.gem();O.say(hd.say);const oq=o.redo?true:otherQs();{const tl=S().tl,r=tl[o.id]||(tl[o.id]={s:0,n:0,b:0});if(oq)delete r.fx;else r.fx=1;}/* #1601 fx: a fixed set, never a review pick; #1618 o.redo = the lesson quiz draws a new round from its bank (seen items tracked), so it is never fixed */const ag=o.redo||(()=>quiz(o));finishAct(o.id,err,qs.length,gems,o.back,oq?(()=>moved&&o.adj&&o.adj.again?o.adj.again():ag()):null,o.doneTitle,hd.pi);adj1();}else if(!hero&&fast>=(HR()?HR().STREAK:3)&&qs.length-i>=2&&HR()&&window.FRIEND.heroOffer){hero=1;lock=true;window.FRIEND.heroOffer(wrap,y=>{if(!wrap.isConnected)return;lock=false;if(y)heroStart();else heroLog(0);render();});}else render();}
@@ -1347,7 +1348,7 @@ function timeTab(box){const l=LIM(),x=limNow(),left=T.limLeft(),t=todayL();
   mn.setAttribute('aria-label','פחות');pl.setAttribute('aria-label','יותר');
   mn.onclick=()=>{gm=Math.max(1,gm-1);shw();};pl.onclick=()=>{gm=Math.min(60,gm+1);shw();};
   go.onclick=()=>{l.today=giveT(usedMin(),gm);pnow();sfx.yes&&sfx.yes(1);panel('time');};
-  stp.append(mn,nv,pl);g.append(stp,go);shw();ts.appendChild(g);
+  stp.append(pl,nv,mn);/* RTL: "+" first = on the right, where the eye starts */g.append(stp,go);shw();ts.appendChild(g);
   const more=pdet(ts,'tmore','עוד אפשרויות');
   const pr=h('div','popt');
   mk(pr,'ללא הגבלה',()=>{l.today={d:O.today(),none:1};pnow();},t&&t.none);if(t)mk(pr,'↺ כמו כל יום',()=>{l.today=null;pnow();});
@@ -1389,7 +1390,7 @@ function limCheck(){const left=T.limLeft(),bed=bedNow();const timeOver=!!(left&&
   if(!kidSide())return;
   if(bed){if($('#sPlay').hidden)timeUp('bed');return;}
   const ovOpen=!$('#ov').hidden||!$('#dlg').hidden;
-  if(!grace){if(!LIM().nofin&&(inAct()||ovOpen)&&!(byTasks&&!ovOpen)){grace=Date.now();graceDone=0;tEnd0=tEnd;
+  if(!grace){if(!LIM().nofin&&(inAct()||ovOpen)&&!(byTasks&&!ovOpen)){grace=Date.now();graceDone=0;tEnd0=tEnd;pill(left);
       if(!byTasks&&inAct()){graceEl=h('div','tgrace','⏳ זֶה הַתַּרְגִּיל הָאַחֲרוֹן, אַחֲרָיו נִפָּרֵד');document.body.appendChild(graceEl);O.say(T.spk('זֶה הַתַּרְגִּיל הָאַחֲרוֹן, אַחֲרָיו נִפָּרֵד'));}return;}
     timeUp(byTasks?'done':'time');return;}
   if(Date.now()-grace>5*60000||((tEnd>tEnd0||graceDone||!inAct())&&!ovOpen))timeUp(byTasks?'done':'time');}
@@ -1411,7 +1412,7 @@ let pillEl=null;
 function pillText(left){return left.min<=0?'⏱️ 0':left.min===1?'⏱️ דַּקָּה אַחַת':`⏱️ ${left.min} דַּקּוֹת`;}
 function pillSay(left){return left.min===1?'נִשְׁאֲרָה לְךָ דַּקָּה אַחַת':`נִשְׁאֲרוּ לְךָ ${left.min} דַּקּוֹת`;}
 function pill(left){const hud=$('#hud');if(!hud)return;if(!pillEl){pillEl=h('button','tpill','');pillEl.onclick=()=>{const l2=T.limLeft();if(l2){sfx.pop(1);O.say(T.spk(pillSay(l2)));}};const g=$('#gemc');if(g)g.before(pillEl);else hud.appendChild(pillEl);}
-  const show=left&&left.min>0&&!O.isParentPlay&&$('#sPar').hidden;pillEl.hidden=!show;document.body.classList.toggle('haspill',!!show);if(!show)return;const tx=pillText(left);if(pillEl.textContent!==tx)pillEl.textContent=tx;pillEl.classList.toggle('low',left.min<=5);}
+  const show=left&&(left.min>0||grace)&&!O.isParentPlay&&$('#sPar').hidden;pillEl.hidden=!show;document.body.classList.toggle('haspill',!!show);if(!show)return;const tx=pillText(left);if(pillEl.textContent!==tx)pillEl.textContent=tx;pillEl.classList.toggle('low',left.min<=5);}
 O.on('screen',()=>setTimeout(()=>pill(T.limLeft()),0));O.on('synced',()=>limCheck());
 setInterval(()=>{limCheck();const left=T.limLeft();/* a limit is active or locked: look for the parent's change often (#45) */
   if(O.family&&(lockEl||left)&&Date.now()-lastPull>(window.__pullGap!=null?window.__pullGap:lockEl?5000:20000)){lastPull=Date.now();O.famPull&&O.famPull();}},2000);
@@ -1662,9 +1663,9 @@ function runBody(i,id){if(/:/.test(id)){special(i,id);return;}
   if(id==='math'){const lv=(window.FRIEND&&window.FRIEND.ezRep&&window.FRIEND.ezRep())||nextLevel();/* #411 'hard' -> that level again */if(!lv){O.showJourney();return;}if(O.pathLevel)O.pathLevel(lv.id);
     if(!O.save.story[lv.w.id+'-in'])O.showWorld(lv.w);else O.startLevel(lv);return;}
   /* #388: the result card's "continue" goes on to the next path mission; leaving before it is done goes home */
-  const a=ACT[id];if(!a)return;const nDone=()=>T.dailyEnsure().done.filter(Boolean).length,n0=nDone(),t0=Date.now();
+  const a=ACT[id];if(!a)return;const nDone=()=>T.dailyEnsure().done.filter(Boolean).length,n0=nDone(),t0=Date.now(),QUICK_MS=10000;/* #732/#811: leaving a mission in under this is a quick exit, not offered again today */
   /* #732 left in under 10 s (a tap that closed it, not play): it is not offered again today; the step is swapped for another mission */
-  const quick=()=>{const dd=T.dailyEnsure(),j=dd.t.indexOf(id);if(j<0||dd.done[j]||Date.now()-t0>=10000)return;dd.q=dd.q||[];if(!dd.q.includes(id))dd.q.push(id);
+  const quick=()=>{const dd=T.dailyEnsure(),j=dd.t.indexOf(id);if(j<0||dd.done[j]||Date.now()-t0>=QUICK_MS)return;dd.q=dd.q||[];if(!dd.q.includes(id))dd.q.push(id);
     const alt=T.dailyPool().filter(x=>!dd.t.includes(x)&&!dd.q.includes(x));if(alt.length)dd.t[j]=T.fitPick(dd.t.slice(0,j),alt);O.persist();};
   /* #833 the ‹ button / back gesture (O.navBack) after a finished mission goes home; only the result card's continue goes on */
   const back=()=>{if(nDone()>n0&&!O.navBack)nextStep();else{quick();O.showMap();}};back.home=1;a.run(back);}

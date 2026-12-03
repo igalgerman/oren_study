@@ -97,6 +97,33 @@ def save(role, d, piped=""):
     _log(runs, f"save {role}: {msg}")
     return (0 if ok else 1), f"handoff save {role}: {msg}" + ("" if ok else " (live file kept, the next save retries)")
 
+ADDR_ENV = ("HERDR_TERMINAL_ID", "HERDR_TERMINAL", "HERDR_PANE_ID", "HERDR_PANE")
+
+def _term_pid(t):
+    fg = t.get("foreground") if isinstance(t.get("foreground"), dict) else {}
+    return fg.get("pid") or t.get("foreground_pid") or t.get("pid")
+
+def own_address(env, ts, chain=()):
+    """#1208: the herdr address of the terminal this session runs in. First the way qwin.is_inspector finds it: the ONE live terminal
+    whose foreground pid is in our own parent-process chain (`chain`, qwin.chain_pids()); then a herdr env variable; then the one row
+    `hc ls` marks as self/current. '' = unknown."""
+    chain = set(chain or ())
+    if chain:
+        mine = [t.get("address") for t in ts or [] if t.get("state", "live") == "live" and _term_pid(t) in chain and t.get("address")]
+        if len(mine) == 1: return str(mine[0])
+    for k in ADDR_ENV:
+        if env.get(k): return str(env[k])
+    mine = [t.get("address") for t in ts or [] if t.get("self") or t.get("current")]
+    return str(mine[0]) if len(mine) == 1 and mine[0] else ""
+
+def tab_check(role, ts, addr):
+    """#1208, pure: ONE line `MISMATCH: ...` when the tab this session runs in is named for another control role than `role`; '' when it matches or cannot be told."""
+    import recover
+    t = next((x for x in ts or [] if addr and x.get("address") == addr), None)
+    tr = recover.tab_role(t) if t else None
+    if not tr or tr == role: return ""
+    return f"MISMATCH: this session is the {role} but runs in the tab named {tr} ({addr}); tell the orchestrator, do not work as the {role} here."
+
 def show(role, d):
     """live file, else the branch copy, else the template; then the private notes when present."""
     parts = []
@@ -490,7 +517,15 @@ def _deps():
 def main(argv):
     if len(argv) != 2 or argv[0] not in ("save", "show"): print("usage: handoff.py save|show <role>"); return 2
     d = _deps()
-    if argv[0] == "show": print(show(argv[1], d)); return 0
+    if argv[0] == "show":
+        try:
+            import runner as R
+            import qwin
+            rows = qwin.live_terminals() or []      # hc ls + hc get per terminal: the foreground pid is in the hc get part
+            line = tab_check(argv[1], rows, own_address(os.environ, rows, qwin.chain_pids()))
+        except Exception: line = ""      # the check never blocks the handoff text
+        if line: print(line)
+        print(show(argv[1], d)); return 0
     rc, line = save(argv[1], d, piped_text()); print(line); return rc
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

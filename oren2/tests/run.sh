@@ -5,16 +5,19 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."                       # oren2/
 T0=$(date +%s)
-SUITES=(math-logic edge-cases regressions activities reading "parent desktop" "parent phone" time-missions "day-path desktop" "day-path phone" "sandbox-voice desktop" "sandbox-voice phone" entry "arcade desktop" "arcade phone" "runner desktop" "runner phone" "jump desktop" "jump phone" "pinball desktop" "pinball phone" family-sync nowplay worker voice-stop voice-numbers voice-stats "health desktop" "health phone" "timelimit desktop" "timelimit phone" "qa-fix desktop" "qa-fix phone" "auto-read desktop" "friend desktop" "friend phone" "trio desktop" "trio phone" spell "gaps desktop" "gaps phone" read-bank2 "music2 desktop" "music2 phone" "chess desktop" "chess phone" "chess2 desktop" "chess2 phone" "chess3 desktop" "chess3 phone" "chess4 desktop" "chess4 phone" "explore2 desktop" "explore2 phone" "english2 desktop" "english2 phone" think learn "help desktop" "help phone" "batchc desktop" "batchc phone" "norepeat desktop" "variety desktop" "simplicity desktop" "simplicity phone" "again desktop" "again phone" "instructions desktop" "lessoncard desktop" "lessoncard phone" "know desktop" "know phone" eventlog shots kidtext network pday kidcmd lockask livepanel "helpbtn desktop" "helpbtn phone" "resume desktop" "resume phone" "listen desktop" "listen phone" "feel desktop" "feel phone" build "unlock desktop" "unlock tablet" oldsaves savesafe "voice-audit 1" "voice-audit 2" readhelp fullday kidskip walk mcp kidtokens typekeys "hebrew-only desktop" famdev famconn)
+SUITES=(math-logic edge-cases regressions activities reading "parent desktop" "parent phone" time-missions "day-path desktop" "day-path phone" "sandbox-voice desktop" "sandbox-voice phone" entry "arcade desktop" "arcade phone" "runner desktop" "runner phone" "jump desktop" "jump phone" "pinball desktop" "pinball phone" family-sync nowplay worker voice-stop voice-numbers voice-stats "health desktop" "health phone" "timelimit desktop" "timelimit phone" "qa-fix desktop" "qa-fix phone" "auto-read desktop" "friend desktop" "friend phone" "trio desktop" "trio phone" spell "gaps desktop" "gaps phone" read-bank2 "music2 desktop" "music2 phone" "chess desktop" "chess phone" "chess2 desktop" "chess2 phone" "chess3 desktop" "chess3 phone" "chess4 desktop" "chess4 phone" "explore2 desktop" "explore2 phone" "english2 desktop" "english2 phone" think learn "help desktop" "help phone" "batchc desktop" "batchc phone" "norepeat desktop" "variety desktop" "simplicity desktop" "simplicity phone" "again desktop" "again phone" "instructions desktop" "lessoncard desktop" "lessoncard phone" "know desktop" "know phone" eventlog shots kidtext network pday kidcmd lockask livepanel "helpbtn desktop" "helpbtn phone" "resume desktop" "resume phone" "listen desktop" "listen phone" "feel desktop" "feel phone" build "unlock desktop" "unlock tablet" oldsaves savesafe "voice-audit 1" "voice-audit 2" readhelp fullday kidskip walk mcp kidtokens typekeys "hebrew-only desktop" famdev famconn universe)
 if [ "${FULL:-}" = 1 ]; then SUITES+=("playthrough desktop" "playthrough phone"); fi
 if [ -n "${SUITES_LIST:-}" ]; then mapfile -t SUITES <<<"$SUITES_LIST"; fi
 BUDGET="${BUDGET_FILE:-tests/budget.txt}"
-# SUITES_SHARD=i/n (1-based): run only every n-th suite starting at i, so CI can split the list over n machines (#73). LIST_ONLY=1 prints the chosen suites and exits.
+# SUITES_SHARD=i/n (1-based): run only shard i of n, so CI can split the list over n machines (#73). #846: the split comes from measured suite times in tests/shards.txt
+# (tests/shards.py regen rewrites it from the times-* artifacts); a suite missing there goes to the currently shortest shard. LIST_ONLY=1 prints the chosen suites and exits.
 if [ -n "${SUITES_SHARD:-}" ]; then
   si="${SUITES_SHARD%/*}"; sn="${SUITES_SHARD#*/}"
   case "$si$sn" in ''|*[!0-9]*) echo "bad SUITES_SHARD=$SUITES_SHARD (want i/n)"; exit 2;; esac
   { [ "$si" -ge 1 ] && [ "$si" -le "$sn" ]; } || { echo "bad SUITES_SHARD=$SUITES_SHARD (want 1<=i<=n)"; exit 2; }
-  PICK=(); for k in "${!SUITES[@]}"; do [ $(( k % sn + 1 )) = "$si" ] && PICK+=("${SUITES[$k]}"); done
+  KEYS=(); for s in "${SUITES[@]}"; do k="${s// /-}"; KEYS+=("${k//\//-}"); done
+  mapfile -t PICKK < <(python3 tests/shards.py assign "$sn" "$si" "${KEYS[@]}")
+  PICK=(); for k in "${!SUITES[@]}"; do for pk in "${PICKK[@]}"; do [ "${KEYS[$k]}" = "$pk" ] && PICK+=("${SUITES[$k]}"); done; done
   SUITES=("${PICK[@]}")
 fi
 [ "${LIST_ONLY:-}" = 1 ] && { printf '%s\n' "${SUITES[@]}"; exit 0; }

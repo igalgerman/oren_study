@@ -236,7 +236,7 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   ok('the parent\'s phone is not paused', !(await B.evaluate(() => window.OREN.paused)));
   await landedSet('pz'); await pullA();
   ok('the kid\'s laptop shows the calm pause screen with the friend', await until(A, () => window.OREN.paused && !!document.querySelector('.pzov.remote .hav svg') && !document.querySelector('.pzov.remote button'), null, 4000));
-  ok('progress was saved before the pause (save kept, local copy written)', await A.evaluate(n => !!localStorage.getItem(Object.keys(localStorage).find(k => /oren4-save|oren4-s$/.test(k)) || 'x') || JSON.stringify(window.OREN.save).length >= n * 0.9, saveT0));
+  ok('progress was saved before the pause (save kept, local copy written)', await A.evaluate(n => Object.keys(localStorage).some(k => { const v = localStorage.getItem(k) || ''; return v[0] === '{' && v.length >= n * 0.9; }), saveT0));   // #1542 the PERSISTED copy, not the in-memory one
   await shot(A, 'pause-laptop-1366x768');
   { const vp = A.viewportSize(); await A.setViewportSize({ width: 390, height: 844 }); await sleep(300);   // #1506 the pause screen on a phone
     ok('the pause screen fills a phone screen, calm (friend, no button)', await A.evaluate(() => { const o = document.querySelector('.pzov.remote'), r = o && o.getBoundingClientRect(); return !!r && r.width >= innerWidth - 1 && r.height >= innerHeight - 1 && !!o.querySelector('.hav svg') && !o.querySelector('button'); }));
