@@ -1,6 +1,6 @@
 """#956: the one filing helper. `python3 tools/file.py issue|pr|question [--project NAME] [--path PATH ...] --title T --body B [--head BRANCH] [--dry-run]`
 Repo comes from projects.toml; files under a project's tree map to it (--path), else the default (INFRA). Issues get a duplicate check first."""
-import argparse, json, subprocess, sys
+import argparse, json, os, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import projects as P
@@ -13,6 +13,7 @@ def gh(args, **kw):
     cmd, inp = scrub.scrub_cmd(["gh", *args])[0], kw.pop("input", None)
     kw.pop("text", None); kw.pop("universal_newlines", None)
     kw.setdefault("encoding", "utf-8"); kw.setdefault("errors", "replace")   # #981: never the console code page (cp1255)
+    kw.setdefault("creationflags", 0x08000000 if os.name == "nt" else 0)   # #1890: no console flash in a tick
     return subprocess.run(cmd, input=inp, **kw)
 
 def resolve(project, paths, reg=None):

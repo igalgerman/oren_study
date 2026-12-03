@@ -97,7 +97,7 @@ def file_all(conclusions, uni, dry=True, run=None):
     """Files every valid conclusion through tools/file.py (its duplicate check applies). dry = print nothing, call nothing."""
     out = dry_run(conclusions, uni); out["filed"] = []
     if dry: return out
-    run = run or (lambda cmd, **kw: subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", **kw))
+    run = run or (lambda cmd, **kw: subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=(0x08000000 if os.name == "nt" else 0), **kw))
     for it in out["issues"]:
         cmd = [sys.executable, str(HERE / "file.py"), "issue", "--project", PROJECT, "--title", it["title"], "--body", it["body"]]
         for l in it["labels"]: cmd += ["--label", l]
@@ -142,7 +142,7 @@ def dry_run_trials(conclusions, reg):
 def file_trials(conclusions, reg, dry=True, run=None):
     out = dry_run_trials(conclusions, reg); out["filed"] = []
     if dry: return out
-    run = run or (lambda cmd, **kw: subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", **kw))
+    run = run or (lambda cmd, **kw: subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=(0x08000000 if os.name == "nt" else 0), **kw))
     for it in out["issues"]:
         cmd = [sys.executable, str(HERE / "file.py"), "issue", "--project", PROJECT, "--title", it["title"], "--body", it["body"]]
         for l in it["labels"]: cmd += ["--label", l]
