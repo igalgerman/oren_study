@@ -17,8 +17,8 @@ Logs: `tests/.tmp/logs/<suite>.log`. Every suite prints `PASS …` / `FAIL …` 
 
 Time budget (#187): run.sh times every suite into `tests/.tmp/times.tsv` and FAILS a suite slower than its line in `tests/budget.txt`
 (default 60 s; a bigger budget needs a `# why`); hard timeout 120 s per suite; CI fails a shard over 8 min (`RUN_BUDGET=480`) and shows the
-Shards (#846): `tests/shards.txt` (suite, shard, seconds) decides which of the 6 CI shards runs a suite; regenerate from the latest `times-*` artifacts with `python3 tests/shards.py regen 6 times-*/times.tsv`. A suite missing there goes to the shortest shard.
 times in the step summary. New test? Add it to an existing suite unless a new one is clearly needed, and give a new suite a budget line.
+Shards (#846): `tests/shards.txt` (suite, shard, seconds) decides which of the 6 CI shards runs a suite; regenerate from the latest `times-*` artifacts with `python3 tests/shards.py regen 6 times-*/times.tsv`. A suite missing there goes to the shortest shard.
 The test gardener (`python3 tools/test_garden.py`, weekly from the watchdog) proposes trims in ONE issue 'Test trim proposal (week N)'; it never deletes a test.
 Needs Node and the `playwright` package with Chromium (no npm install inside the repo).
 
