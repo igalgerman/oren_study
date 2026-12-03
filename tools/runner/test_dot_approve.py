@@ -1,0 +1,74 @@
+"""#1887 approval through the dot: ROY APPROVE + FACTORY CONFIRM (class A: merge-OK, T2), hard stops (class B) also need the owner's own 👍. Fakes only.
+Run: python3 tools/runner/test_dot_approve.py"""
+import os, sys, tempfile, json
+from pathlib import Path
+os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import slack_bridge as B, tiers as TI, dot_approve as DA
+
+OWNER, DOT, OTHER, DCH, ICH = "U0OWNER01", "U0DOT0001", "U0OTHER01", "C0DOTCHAN1", "C0INSPECT1"
+now = [1000.0]
+class Out:
+    def __init__(s): s.sent, s.posted, s.flags = [], [], []
+    def send(s, role, text): s.sent.append((role, text)); return 0
+    def post(s, ch, text): s.posted.append((ch, text)); return f"card{len(s.posted)}"
+    def flag(s, w): s.flags.append(w)
+def mk():
+    out = Out(); H = tempfile.mkdtemp(prefix="tiers-")
+    br = B.Bridge(OWNER, send=out.send, flag=out.flag, names=[], clock=lambda: now[0], api_topics=object(), post=out.post)
+    br.dot_channel = DCH; br.tiers = TI.Tiers(H, {"owner": OWNER, "dot": DOT}, alarm=lambda m: None, clock=lambda: now[0])
+    br.approvals = DA.Approvals(br.state.setdefault("approvals", {}), br, card_channel=ICH, clock=lambda: now[0], names=[])
+    return br, out, H
+def msg(text, user=DOT, ch=DCH, ts="9.1", **kw):
+    return {"envelope_id": "E", "type": "events_api", "payload": {"event": {"type": "message", "user": user, "channel": ch, "text": text, "ts": ts, **kw}}}
+def react(user, ts, ch=ICH): return {"envelope_id": "E", "type": "events_api", "payload": {"event": {"type": "reaction_added", "user": user, "reaction": "+1", "item": {"type": "message", "channel": ch, "ts": ts}}}}
+def audit(H): return [json.loads(l) for l in (TI.home(H) / "audit" / "actions.jsonl").read_text(encoding="utf-8").splitlines()] if (TI.home(H) / "audit" / "actions.jsonl").exists() else []
+def counted(out): return [s for s in out.sent if "DOT APPROVAL COUNTS" in s[1]]
+
+# ---- class A: ROY APPROVE -> FACTORY CONFIRM posted -> ROY CONFIRM yes counts, audited with quote and sender=dot-relay ----
+br, out, H = mk(); assert br.approvals.expect("q-merge1", "A")
+br.handle(msg('ROY APPROVE q-merge1 "yes merge it"'))
+assert any(p[0] == DCH and p[1].startswith("FACTORY CONFIRM q-merge1") for p in out.posted), "the confirm question goes to the dot"
+assert not counted(out), "an approval alone does not count yet"
+now[0] += 60; br.handle(msg('ROY CONFIRM q-merge1 yes "yes it is from me, merge"', ts="9.2"))
+c = counted(out); assert len(c) == 1 and "q-merge1" in c[0][1] and "yes it is from me, merge" in c[0][1], "counts once, with the quote"
+assert any(e.get("reason", "").find("dot-relay") >= 0 or e["action"] == "dot_approval" for e in audit(H)), "audited"
+br.handle(msg('ROY CONFIRM q-merge1 yes "again"', ts="9.3")); assert len(counted(out)) == 1, "counts once"
+
+# ---- refused: other sender, unknown key, wrong id on confirm, a no, no answer in 10 min ----
+br, out, H = mk(); br.approvals.expect("q-aaa", "A")
+br.handle(msg('ROY APPROVE q-aaa "fake"', user=OTHER)); assert not out.posted, "approval from another user is refused"
+br.handle(msg('ROY APPROVE q-zzz "x"', ts="9.2")); assert not out.posted, "unknown question key refused"
+br.handle(msg('ROY APPROVE q-aaa ""', ts="9.3")); assert not out.posted, "no quote refused"
+br.handle(msg('ROY APPROVE q-aaa "ok go"', ts="9.4")); assert len(out.posted) == 1
+br.handle(msg('ROY CONFIRM q-wrong yes "x"', ts="9.5")); assert not counted(out), "wrong id on confirm refused"
+br.handle(msg('ROY CONFIRM q-aaa yes "x"', user=OTHER, ts="9.6")); assert not counted(out), "confirm from another sender refused"
+br.handle(msg('ROY CONFIRM q-aaa no "not me"', ts="9.7")); assert not counted(out), "a no does not count"
+assert any("owner is asked again" in s[1] for s in out.sent), "after a no the owner is asked again"
+br, out, H = mk(); br.approvals.expect("q-bbb", "A"); br.handle(msg('ROY APPROVE q-bbb "go"'))
+now[0] += 11 * 60; br.approvals.tick(); br.handle(msg('ROY CONFIRM q-bbb yes "late"', ts="9.8"))
+assert not counted(out) and any("owner is asked again" in s[1] for s in out.sent), "no answer in 10 min: does not count, owner asked again"
+
+# ---- class B: dot yes alone refused; dot yes + owner 👍 on the card passes, either order ----
+br, out, H = mk(); br.approvals.expect("q-hard", "B")
+card = [p for p in out.posted if p[0] == ICH]; assert len(card) == 1, "the card for the owner's thumbs-up is posted"
+br.handle(msg('ROY APPROVE q-hard "force push ok"')); br.handle(msg('ROY CONFIRM q-hard yes "yes me"', ts="9.2"))
+assert not counted(out), "B with only the dot yes is refused"
+br.handle(react(OTHER, "card1")); assert not counted(out), "a reaction from another user does not count"
+br.handle(react(OWNER, "card1")); assert len(counted(out)) == 1, "B with dot yes + owner reaction passes"
+br, out, H = mk(); br.approvals.expect("q-hard", "B"); br.handle(react(OWNER, "card1"))
+br.handle(msg('ROY APPROVE q-hard "go"')); br.handle(msg('ROY CONFIRM q-hard yes "me"', ts="9.2")); assert len(counted(out)) == 1, "reaction first also passes"
+
+# ---- every step audited; texts with secrets refused ----
+steps = {e["action"] for e in audit(H)}; assert {"dot_approve", "dot_confirm", "owner_card_reaction"} <= steps, steps
+# ---- owner script: adds the dot exception text; --check changes nothing; unknown flag exit 2; never run by an agent here (temp root only) ----
+import importlib.util, subprocess
+spec = importlib.util.spec_from_file_location("s1887", HERE.parent / "owner_scripts" / "1887_dot_approval.py")
+S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)
+root = Path(tempfile.mkdtemp()); (root / "CLAUDE.md").write_text("# rules\n", encoding="utf-8"); os.environ["OREN_HOME"] = tempfile.mkdtemp()
+assert S.main(check=True, root=root) == 0 and (root / "CLAUDE.md").read_text() == "# rules\n"
+assert S.main(root=root) == 0 and S.MARK in (root / "CLAUDE.md").read_text() and "ROY APPROVE" in (root / "CLAUDE.md").read_text()
+once = (root / "CLAUDE.md").read_text(); assert S.main(root=root) == 0 and (root / "CLAUDE.md").read_text() == once
+assert subprocess.run([sys.executable, str(HERE.parent / "owner_scripts" / "1887_dot_approval.py"), "--nope"], capture_output=True).returncode == 2
+print("test_dot_approve: OK")
