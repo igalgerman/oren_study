@@ -410,6 +410,21 @@ class Credit(unittest.TestCase):
                      {"ts": NOW - 3600, "status": "ok", "cost_usd": 2.0}])             # after it: comes off the new 50
         c = self.credit(); self.assertEqual(c["balance"], 48.0)
         self.assertGreater(c["next_refill_days"], 25)
+    def test_1801_snapshot_taken_after_the_refill_date_is_not_reset(self):
+        """#1801: next_refill is already past but the snapshot was taken AFTER it (it already holds the refill): left = snapshot - spend since it, not the monthly credit."""
+        self.budget({"monthly_credit_usd": 5, "refill_day": 3, "next_refill": self.day(-1), "balance_snapshot_usd": 40, "snapshot_time": self.iso(NOW - 7200)})
+        self.ledger([{"ts": NOW - 3 * 3600, "status": "ok", "cost_usd": 9.0}, {"ts": NOW - 3600, "status": "ok", "cost_usd": 1.5}])
+        c = self.credit(); self.assertEqual(c["balance"], 38.5)
+        self.assertGreater(c["next_refill_days"], 25)   # the refill still moves one month on
+    def test_1801_snapshot_time_without_offset_or_with_fraction_is_read(self):
+        for st in (time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(NOW - 7200)), time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(NOW - 7200)),
+                   time.strftime("%Y-%m-%dT%H:%M:%S.123Z", time.gmtime(NOW - 7200))):
+            self.budget({"monthly_credit_usd": 50, "next_refill": self.day(10), "balance_snapshot_usd": "30.5", "snapshot_time": st})
+            self.ledger([{"ts": NOW - 3600, "status": "ok", "cost_usd": 1.5}])
+            b = self.credit()["balance"]; self.assertIsNotNone(b, st); self.assertLess(b, 30.5)
+    def test_1801_unreadable_budget_file_is_unknown_not_zero(self):
+        self.bf.write_text("[1, 2]", encoding="utf-8"); self.assertIsNone(self.credit()["balance"])
+        self.budget({"monthly_credit_usd": 50, "balance_snapshot_usd": 30, "snapshot_time": "garbage"}); self.assertIsNone(self.credit()["balance"])
     def test_1777_balance_unknown_without_the_file_or_with_a_broken_one(self):
         self.assertIsNone(self.credit()["balance"])
         self.bf.write_text("{bad", encoding="utf-8"); self.assertIsNone(self.credit()["balance"])
