@@ -244,7 +244,7 @@ class Bridge:
                 elif role == "roy" and not ev.get("thread_ts") and ev.get("channel") and ev.get("ts"): self.note_thread(ev["channel"], ev["ts"])
             else:
                 why = drop_reason(ev, self.owner_id, self.roy_id)      # #1873: every drop is flagged (a redelivered ts is a duplicate, not a drop)
-                if why and not (self.bot_id and ev.get("bot_id") == self.bot_id): self.flag("in:" + why)      # the bridge's own posts are no drop worth a line
+                if why and not self._own(ev): self.flag("in:" + why)      # the bridge's own posts are no drop worth a line
         return ack
 
     def note_thread(self, channel, ts):
@@ -262,13 +262,14 @@ class Bridge:
 
     def _own(self, ev):
         """#1883: True for an event our own app made (sender id or bot_id = the bridge's bot_id). Ids only, never text."""
-        return bool(self.bot_id) and isinstance(ev, dict) and self.bot_id in (ev.get("user"), ev.get("bot_id"))
+        own = {self.bot_id, *getattr(self, "own_ids", ())} - {"", None}      # #1896: the configured id plus the ids Slack itself reports for our app (user id U.. and bot id B..)
+        return bool(own) and isinstance(ev, dict) and bool(own & {ev.get("user"), ev.get("bot_id")})
 
     def _gate(self, ev):
         """Every message or reaction from a person/app (not our own echo, not an edit): sender id -> tier through Tiers, audited. -> the verdict dict, or None when it is not judged."""
         if not isinstance(ev, dict) or ev.get("type") not in ("message", "reaction_added") or self._effective_subtype(ev) or ev.get("edited"): return None
         user = ev.get("user")
-        if user and user == self.bot_id: return None
+        if self._own(ev): return None
         return self.tiers.inbound(user, "slack_" + ev["type"], ev.get("text") or "")
 
     def _tasks_channel(self):
