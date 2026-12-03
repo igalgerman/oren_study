@@ -20,6 +20,7 @@ burn_b0_dt_squared = false      # #1256: true = old floor-branch base burn (gaps
 governor_inputs_fix = true       # #1220: false = the old governor inputs (weighted fit, remote-only busy, stale file -> remote_lanes, no ai_ready.json)
 burn_fit_min_points = 3         # #988: week-% the week must move after the reset before burn_fit fits (priors until then)
 freeze_usage_sample = true     # #1269: while frozen the watchdog adds a usage sample every 10 min (false = off)
+governor_no_reading_lanes = 0   # #864: 0 = off (the #704 rule: hold, then the floor). N > 0 and no usage.json at all or older than 2 h (runner off the PC, no panel): a fixed N lanes (within the ceiling and the ready work); a fresh reading = normal pacing at the next pass
 governor_floor = 1              # #1134/#1516: while work is ready the lane count never ends below this, day and night; 0 only as the pace brake (more than 7 points ahead, 1 h at most, pace.py) or at the safety stop
 governor_week_stop = 97         # #698 owner 28 Nov: week at/above this %: no new run (runs in flight finish) until the weekly reset
 ai_governor = true              # #1137 break-glass: false = no AI overlay on the lane plan (the core plan + your --lanes-mode override alone)
@@ -34,7 +35,11 @@ queue_split = true             # #1228: false = the old order (tier, bugs, prior
 express_lanes = 4               # #72: extra lanes for break-glass express issues (#1261), on top of the local + remote lanes (26 Nov: 2; owner 28 Nov #918: 4, speed)
 express_break_glass = ["P0"]      # #1261: express issues count inside the governor lane number; only an express issue with one of these labels gets the extra express lane and may start at 0 lanes / on a stop (empty list = none)
 free_lane_at_pass = true       # #1219: a run past review PASS (CI, tester, merge, resolve) holds no lane until a FIX; false = the old counting (restart the runner)
-max_core = 8                    # owner 28 Nov (#950): first keep 5 (#828), then "Yes, 8" in the chat
+# max_core = 8                  # #903: THE OWNER OVERRIDE. Set it (e.g. 5) and the rule below is off and that number is the limit. Unset = the rule picks. (owner 28 Nov #950: 5 -> 8)
+max_core_min = 3                # #903: the core limit rule (core_limit.py, no AI) moves the limit between these bounds, at most one step an hour, logged with its reason
+max_core_max = 8                # #903: also the number of core slots; no rule state yet = this value (today's 8)
+core_conflict_rate = 1.0        # #903: +1 only while conflict rounds per merged core PR (24 h) are at or below this; above it -1
+canary_slot = 1                 # #910: lanes reserved for the canary, outside express and outside the governor count; the canary never waits behind express (0 = off)
 model_start_limit = 10          # #1259: model starts per issue (all restart paths, kept on disk); at the limit: parked (blocked + manual) + one alarm; 0 = off
 merge_ok_hold = true            # #1259: a PR waiting for the owner's merge-OK is held for its head (no retry loop); false = the old retry next pass
 worktree_prefix = "C:/work/Oren_study/wt-"
