@@ -1,5 +1,6 @@
 """#1855 recorded owner relay + trust tiers + dot tasks. All on fakes, a temp private folder, the DUMMY kid name. Run: python3 tools/runner/test_relay_tiers.py"""
 import json, os, subprocess, sys, tempfile
+os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -23,6 +24,11 @@ assert (Path(H) / "relay" / "records.jsonl").is_file(), "record is in the privat
 cli = lambda *a: subprocess.run([sys.executable, str(HERE / "relay.py"), *a], capture_output=True, text=True, env={**os.environ, "OREN_HOME": H})
 r = cli("record", "queue issue 7"); assert r.returncode == 0; i2 = r.stdout.strip()
 assert cli("verify", i2, "queue issue 7").returncode == 0 and cli("verify", i2, "queue issue 8").returncode == 1 and cli("verify", i2, "queue issue 7", "--kind", "merge").returncode == 1
+
+# CLI scans with the kid names from the private names file (#1855 review)
+NF = Path(H) / "names.txt"; NF.write_text(KID + "\n", encoding="utf-8")
+r = subprocess.run([sys.executable, str(HERE / "relay.py"), "record", "tell " + KID + " hi"], capture_output=True, text=True, env={**os.environ, "OREN_HOME": H, "PRIVATE_NAMES_FILE": str(NF)})
+assert r.returncode == 1 and "not recorded" in r.stdout, "CLI record refuses the kid name from the names file"
 
 # ---------- tiers ----------
 alarms, now = [], [1000.0]

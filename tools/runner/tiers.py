@@ -26,19 +26,17 @@ def ids(h=None):
         if v: out[role] = v
     return out
 
-def _typed(kind, v):
+def _typed(kind, v, channels=()):
     if kind == "int": return isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 100000
     if kind == "word": return isinstance(v, str) and re.fullmatch(r"[a-z0-9_-]{1,40}", v) is not None
-    if kind == "channel": return isinstance(v, str) and v in R_channels
+    if kind == "channel": return isinstance(v, str) and v in channels
     if kind == "text": return isinstance(v, str) and 0 < len(v) <= 500 and "\x00" not in v
     return False
-R_channels = ()
 
 class Tiers:
     def __init__(self, home_dir=None, ids_=None, rules_=None, alarm=lambda msg: None, clock=time.time, names=()):
-        global R_channels
         self.h, self.ids, self.r, self.alarm, self.clock, self.names = home_dir, ids_ if ids_ is not None else ids(home_dir), rules_ or rules(), alarm, clock, names
-        R_channels = tuple(self.r.get("channels", ())); self.pending = {}; self.alarmed = set()
+        self.channels = tuple(self.r.get("channels", ())); self.pending = {}; self.alarmed = set()
     def log_path(self): return home(self.h) / "audit" / "actions.jsonl"
 
     def _audit(self, sender, tier, action, result, why=""):
@@ -83,7 +81,7 @@ class Tiers:
         if role == "dot" and text and INJECT.search(text): return res(False, tier, "injection: text asks for a shell, merge, approval or secret")
         if set(args) != set(spec["args"]): return res(False, tier, "arguments do not match the allow-list entry")
         for k, kind_ in spec["args"].items():
-            if not _typed(kind_, args[k]): return res(False, tier, f"argument {k} is not a valid {kind_}")
+            if not _typed(kind_, args[k], self.channels): return res(False, tier, f"argument {k} is not a valid {kind_}")
             if role == "dot" and isinstance(args[k], str) and kind_ == "text" and INJECT.search(args[k]): return res(False, tier, "injection in an argument")
         if tier == "T2":
             aid = "ac-" + secrets.token_hex(6); self.pending[aid] = {"action": action, "msg": None, "role": role, "at": self.clock()}

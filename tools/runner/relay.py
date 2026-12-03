@@ -52,7 +52,8 @@ def main(argv):
     if "--kind" in a:
         i = a.index("--kind"); kind = a[i + 1] if i + 1 < len(a) else ""; del a[i:i + 2]
     if a[:1] == ["record"] and len(a) == 2:
-        try: print(record(a[1])); return 0
+        import scrub                                                   # the kid names come from the private names file (#876)
+        try: print(record(a[1], names=scrub.names())); return 0
         except ValueError as e: print(e); return 1
     if a[:1] == ["verify"] and len(a) == 3:
         ok, why = verify(a[1], a[2], kind); print(("OK " if ok else "REFUSED ") + why); return 0 if ok else 1
