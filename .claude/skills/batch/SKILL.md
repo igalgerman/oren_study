@@ -35,3 +35,6 @@ On each member: comment `In batch #N`, remove `ready-for-agent` (the runner must
 
 ## Report
 One message to the owner/orchestrator: each batch number, area and member numbers.
+
+## Default (#1757)
+Batches are the default for small ready P2/P3 issues: run `python3 tools/runner/batch_plan.py` (prints the proposed batches, changes nothing; bounds 3-8 members). A batch PR gets the normal review (Opus medium or higher). Cost per merged PR of batch vs single PRs is compared in one comment on #1757 once 3 batch PRs have merged after it.

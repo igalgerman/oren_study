@@ -1,5 +1,6 @@
 """#1757 batch plan: group small ready P2/P3 pack issues of one area into batch proposals. Run: python3 tools/runner/test_batch_plan.py"""
-import sys
+import os, sys
+os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import batch_plan as B
