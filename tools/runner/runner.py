@@ -11,7 +11,8 @@ sys.path.insert(0, str(HERE))
 import merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane, core_limit   # core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
-CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
+import localcfg
+CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
 REPO, REMOTE, BRANCH, MODEL = CFG["repo"], CFG["remote"], CFG["branch"], CFG["model"]
 BASH = CFG["bash"]
 DRY = "--dry-run" in sys.argv
@@ -2574,6 +2575,8 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
 
 MAIN_CHECKOUT = Path(CFG.get("main_checkout", str(ROOT)))   # the checkout the watchdog/runner/panel import code from
 
+LOCAL_CFG = "tools/runner/config.local.toml"   # #1837: the owner's overrides; never makes the checkout dirty
+
 def is_dirty(status):
     """Pure: True when `git status --porcelain` shows tracked changes (untracked files '??' are fine)."""
     return any(l.strip() and not l.startswith("??") for l in status.splitlines())
@@ -2587,7 +2590,7 @@ def sync_decision(branch, into, dirty, behind):
 
 def dirty_files(status):
     """Pure (#326): the tracked changed paths of `git status --porcelain` (untracked '??' left out)."""
-    return [l[3:].strip() for l in status.splitlines() if l.strip() and not l.startswith("??")]
+    return [l[3:].strip() for l in status.splitlines() if l.strip() and not l.startswith("??") and l[3:].strip() != LOCAL_CFG]
 
 def sync_main(log=None, info=None, checkout=None):
     """Fast-forward the main checkout to origin/main when that is harmless. Returns a message ('' = nothing to say); never raises.

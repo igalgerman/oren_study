@@ -6,10 +6,11 @@ cause() picks ONE probable cause by rules. State (.runs/progress_alarm.json) sur
 for the panel and dashboard. Never fixes anything. Quiet hours (config progress_quiet_hours = "23-7", default none) and 'nothing startable' are skipped."""
 import calendar, json, os, re, time, tomllib
 from pathlib import Path
+import localcfg   # #1837: config.toml + the owner's config.local.toml
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
-try: _C = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
+try: _C = localcfg.load(HERE)
 except Exception: _C = {}
 MIN = float(_C.get("progress_alarm_min", 60))
 QUIET = str(_C.get("progress_quiet_hours", ""))

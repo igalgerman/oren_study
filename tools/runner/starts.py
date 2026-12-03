@@ -8,13 +8,14 @@ Config: model_start_limit in config.toml (0 = off). After a look by hand: `pytho
 """
 import json, os, sys, time, tomllib
 from pathlib import Path
+import localcfg   # #1837: config.toml + the owner's config.local.toml
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")      # same as runner.py / remote.py
 DEFAULT_LIMIT = 10
 
 def limit():
-    try: cfg = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
+    try: cfg = localcfg.load(HERE)
     except (OSError, ValueError): cfg = {}
     try: return int(cfg.get("model_start_limit", DEFAULT_LIMIT))
     except (TypeError, ValueError): return DEFAULT_LIMIT

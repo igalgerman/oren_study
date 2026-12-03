@@ -272,5 +272,17 @@
   ],
   "check": "main-has:tools/owner_scripts/1831_slack_bridge_setup.py=Already done",
   "kind": "step"
+ },
+ {
+  "slug": "config-local-move",
+  "project": "infra",
+  "issue": 1837,
+  "title_he": "להעביר את ההגדרות האישיות שלך ל-config.local.toml כדי שהמחשב יתעדכן לבד",
+  "steps_he": [
+   "במחשב, בתיקיית הריפו: python3 tools/owner_scripts/1837_config_local.py --check",
+   "אם נראה בסדר: להריץ אותו בלי --check (הוא מגבה קודם, ומדפיס איך לבטל)"
+  ],
+  "check": "",
+  "kind": "step"
  }
 ]

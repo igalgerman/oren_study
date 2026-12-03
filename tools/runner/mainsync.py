@@ -12,6 +12,9 @@ import repos
 
 STATE = R.RUNS / "mainsync.json"
 BEHIND_MIN, SKIPS, AGAIN_MIN = 10, 2, 60
+CONFIG = "tools/runner/config.toml"
+FIX_AGAIN_MIN = 24 * 60     # #1837: the known cause (the owner's edit of config.toml) is alarmed ONE time a day, not hourly
+FIX_CMD = "python3 tools/owner_scripts/1837_config_local.py"   # the ready owner script: moves the overrides to config.local.toml
 IDLE = ("done", "idle")
 PANEL = "tools/mods/oren-lanes/"
 RECOVER = "tools/runner/recover.py"
@@ -29,7 +32,8 @@ def health(st, info, now, path=None):
     if behind: st["behind"] = behind
     st.setdefault("since", now)
     late = now - st["since"] >= BEHIND_MIN * 60
-    if not (late or st.get("skips", 0) >= SKIPS) or now - st.get("alarmed", -1e18) < AGAIN_MIN * 60:
+    known = CONFIG in (st.get("dirty") or [])      # #1837: dirty config.toml = the owner overrides that belong in config.local.toml
+    if not (late or st.get("skips", 0) >= SKIPS) or now - st.get("alarmed", -1e18) < (FIX_AGAIN_MIN if known else AGAIN_MIN) * 60:
         return st, None
     st["alarmed"] = now
     parts = [f"MAIN SYNC (#326): the {"game" if path else "main"} checkout {path or R.MAIN_CHECKOUT} is "
@@ -37,8 +41,17 @@ def health(st, info, now, path=None):
              + f" for {int((now - st['since']) / 60)} min"]
     if st.get("skips"): parts.append(f"sync skipped {st['skips']} times in a row: {st.get('why') or '?'}")
     if st.get("dirty"): parts.append("dirty files: " + ", ".join(st["dirty"][:20]) + (" ..." if len(st["dirty"]) > 20 else ""))
-    parts.append(f"commit, stash or revert them in the {'game' if path else 'main'} checkout; the watchdog then fast-forwards it by itself")
+    if known and not path:
+        parts.append(f"the owner's overrides sit in the tracked {CONFIG}. Fix (one line, the owner runs it; --check first): {FIX_CMD}. "
+                     f"It moves them to the untracked tools/runner/config.local.toml; the watchdog then fast-forwards by itself")
+    else:
+        parts.append(f"commit, stash or revert them in the {'game' if path else 'main'} checkout; the watchdog then fast-forwards it by itself")
     return st, ". ".join(parts) + "."
+
+def restart_files(files):
+    """Pure (#1837): the changed files that make the watchdog / runner run new code: tools/runner/*.py (not tests) and config.toml."""
+    return [f for f in files if f.startswith("tools/runner/") and f.count("/") == 2
+            and ((f.endswith(".py") and not f.rsplit("/", 1)[1].startswith("test_")) or f == CONFIG)]
 
 def reload_plan(files, old_inbox, new_inbox):
     """Pure: changed files (+ old/new inbox prompt) -> {session: [messages in order]}; at most ONE re-read message per session."""
@@ -122,6 +135,10 @@ def after_sync(info, now, say, log):
     if alarm: say(alarm); log(alarm)
     if info.get("act") == "pull" and info.get("changed"):
         files = info["changed"]
+        rf = restart_files(files)
+        if rf:      # #1837: ONE restart line. Nothing is killed: the watchdog's #300 stamps reload every changed tools/runner module (config.toml + config.local.toml again) on its next tick, and each runner pass is a fresh process
+            st["restart"] = {"new": info.get("new"), "files": rf, "at": now}
+            log(f"restart (#1837): main fast-forwarded to {str(info.get('new'))[:8]}, tools/runner changed ({', '.join(f.rsplit('/', 1)[1] for f in rf)}): the watchdog reloads the new code and the next runner pass starts on it")
         old = new = ""
         if RECOVER in files:
             old, new = inbox_prompt(show(info["old"], RECOVER)), inbox_prompt(show(info["new"], RECOVER))
