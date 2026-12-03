@@ -12,6 +12,7 @@ ALLOWED = {
     "runner/mainsync.py": "git path of the dirty file in the sync alarm",
     "runner/approver.py": "git path in the owner-merge list",
     "runner/owner_todo.py": "git path in the local-config done check (git status)",
+    "runner/health_revert.py": "git path in the auto-revert refusal (no config PR is reverted)",
     "runner/sounds.py": "herdr's own config.toml, not the runner's",
     "split/common.py": "git rename map of the split",
     "owner_scripts/862_merge_secrets.py": "owner script, edits the tracked file itself",
