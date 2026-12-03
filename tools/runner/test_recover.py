@@ -439,7 +439,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # refresh_role passes mid_turn only for the roles in handoff_never_idle_roles
     seen = {}; _real = rc.refresh; rc.refresh = lambda role, d: seen.update(role=role, mid=d.get("mid_turn"), sent=d.get("sent_at")) or (0, "")
     import types as _t
-    _R = _t.SimpleNamespace(hc=lambda *a, **k: (0, ""), hc_json=lambda *a: {}, RUNS=Path(tmp), CFG={}, HERE=Path(tmp))
+    _R = _t.SimpleNamespace(hc=lambda *a, **k: (0, ""), hc_json=lambda *a: {}, RUNS=Path(tmp), CFG={}, HERE=Path(tmp), pythonw=lambda: "pythonw")
     try:
         rc.refresh_role(_R, "orchestrator", force=False, mid_turn=True, sent_at=990.0); assert seen == {"role": "orchestrator", "mid": True, "sent": 990.0}, seen
         rc.refresh_role(_R, "inspector", mid_turn=True, sent_at=990.0); assert seen["mid"] is False and seen["sent"] is None, seen
@@ -454,7 +454,7 @@ sys.modules["gitid"] = types.SimpleNamespace(set_email=lambda mc, run: None)
 _rc2.ensure_handoff = lambda live, tpl: False
 for _role in ("inspector", "inbox", "executor", "orchestrator"):
     _seen = []
-    _R = types.SimpleNamespace(CFG={"main_checkout": "C:/work/Oren_study/a"}, ROOT=Path("C:/work/Oren_study/a"), HERE=Path("C:/work/Oren_study/a/tools/runner"), RUNS=Path(tempfile.mkdtemp(prefix="runs-rc-")),
+    _R = types.SimpleNamespace(CFG={"main_checkout": "C:/work/Oren_study/a"}, ROOT=Path("C:/work/Oren_study/a"), HERE=Path("C:/work/Oren_study/a/tools/runner"), pythonw=lambda: "pythonw", RUNS=Path(tempfile.mkdtemp(prefix="runs-rc-")),
                                run=lambda *a, **k: (0, ""), hc=lambda *a, **k: (_seen.append(list(a)), (0, "ok"))[1])
     assert _rc2.start_control(_R, _role, space_id="") == 0
     _argv = _seen[0]
@@ -478,7 +478,7 @@ assert "--effort" not in rc.control_argv("inbox", "C:/m", "P", models=_cm)[1]
 
 def _started(runs, role, cfg, here):
     seen = []
-    R_ = types.SimpleNamespace(CFG={"main_checkout": "C:/m", "control_models": cfg}, ROOT=Path("C:/m"), HERE=here, RUNS=runs,
+    R_ = types.SimpleNamespace(CFG={"main_checkout": "C:/m", "control_models": cfg}, ROOT=Path("C:/m"), HERE=here, pythonw=lambda: "pythonw", RUNS=runs,
                                run=lambda *a, **k: (0, ""), hc=lambda *a, **k: (seen.append(list(a)), (0, "ok"))[1])
     assert _rc2.start_control(R_, role, space_id="") == 0
     return seen[0]
