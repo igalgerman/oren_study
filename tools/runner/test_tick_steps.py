@@ -64,7 +64,7 @@ ab = [m for m in logs if "hang_tick" in m]
 assert len(ab) == 1 and "abandoned" in ab[0] and "1 s" in ab[0], logs
 # the abandoned step is still running: the next tick does not start a second copy, and logs nothing new within the hour
 assert W.step("hang_tick", hang, limit=1) is None and len([m for m in logs if "abandoned after" in m]) == 1, logs
-release.set(); time.sleep(0.3)
+release.set(); W._abandoned["hang_tick"][0].join(5)
 ok = W.step("hang_tick", lambda: 7, limit=1); assert ok == 7, "a finished abandoned step runs again"
 # a step that sleeps past its limit inside a whole tick: later steps run, the beat is fresh
 def sleeper(*a, **k): ran.append("sleeper"); time.sleep(3)
@@ -79,7 +79,26 @@ W.STEP_SLOW_S = 0.2; logs.clear()
 assert W.step("slow_tick", lambda: time.sleep(0.5) or 3, limit=5) == 3
 assert any(m.startswith("step slow_tick took ") for m in logs), logs
 W.STEP_SLOW_S = 5; logs.clear(); W.step("fast_tick", lambda: 1); assert not logs, logs
+# fresh (the module reloads) runs in the main thread, never in an abandonable worker
+where = []; W.fresh = lambda *a, **k: where.append(threading.current_thread() is threading.main_thread())
+W.sync_tick = lambda *a, **k: None; W.tick(); assert where == [True], where
+
+# 5. a step hung for good: past STEP_HUNG_EXIT_S the loop exits (beatcheck restarts it) with watchdog.step naming the step
+exits = []; W._exit = exits.append; logs.clear(); W._step_err.clear()
+gate = threading.Event()
+t_start = time.time()
+assert W.step("stuck_tick", lambda: gate.wait(30), limit=1) is None          # abandoned, still running
+beat.write_text("1")
+assert W.step("stuck_tick", lambda: 1, now=t_start + 60) is None and not exits   # under the ceiling: skipped only
+assert W.step("stuck_tick", lambda: 1, now=t_start + W.STEP_HUNG_EXIT_S + 5) is None
+assert exits == [3], exits
+assert (R.RUNS / "watchdog.step").read_text(encoding="utf-8").split()[0] == "stuck_tick"
+assert beat.read_text() == "1", "the beat moved on the exit path"
+assert any(m.startswith("step stuck_tick hung ") and "exiting so beatcheck restarts the loop" in m for m in logs), logs
+gate.set(); W._abandoned["stuck_tick"][0].join(5); W._exit = os._exit
+
 # every real tick step has a limit that fits under beatcheck's 5 min stale line
 import beatcheck
+assert W.STEP_HUNG_EXIT_S > beatcheck.STALE_S
 assert W.STEP_LIMIT_S < beatcheck.STALE_S and all(v < beatcheck.STALE_S for v in W.STEP_LIMITS.values()), (W.STEP_LIMIT_S, W.STEP_LIMITS)
 print("test_tick_steps: ok")

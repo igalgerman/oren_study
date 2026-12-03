@@ -934,7 +934,11 @@ FROZEN_SKIP = frozenset(("check_intake", "conflicts_tick", "desks_tick", "canary
 STEP_LIMIT_S = int(R.CFG.get("watchdog_step_timeout_seconds", 120))
 STEP_LIMITS = {n: 240 for n in ("conflicts_tick", "review_gap_tick", "canary_tick", "desks_tick", "resume_tick", "orphan_tick", "ghcache_tick")}   # start cloud sessions / read the whole cache
 STEP_SLOW_S = 5
-_abandoned = {}    # step name -> its still running thread (a step is never started twice at once)
+# a step still running this long after it started (well above beatcheck's 5 min stale line) is hung for good: the loop exits with
+# watchdog.step naming it and the beat stops, so beatcheck restarts the loop (which clears the hang) and names the step in its stale line
+STEP_HUNG_EXIT_S = int(R.CFG.get("watchdog_step_hung_exit_seconds", 900))
+_abandoned = {}    # step name -> (its still running thread, start epoch) (a step is never started twice at once)
+_exit = os._exit   # tests inject a fake
 
 def _beat_write(text=None):
     """liveness: the beat (an int, read by the dashboard, health and beatcheck) + the running step's name in watchdog.step. Never raises."""
@@ -950,9 +954,15 @@ def step(name, fn, *a, now=None, limit=None, **k):
     #1871: the step runs in a worker thread (tick_mode inside it) and is abandoned after its limit (STEP_LIMITS / STEP_LIMIT_S)."""
     if name in FROZEN_SKIP and freeze.is_frozen(R.RUNS): return None
     now = now or time.time()
-    old = _abandoned.get(name)
+    old, started = _abandoned.get(name) or (None, None)
     if old is not None:
         if old.is_alive():
+            if now - started >= STEP_HUNG_EXIT_S:
+                log(f"step {name} hung {int((now - started) / 60)} min; exiting so beatcheck restarts the loop")   # no beat from here on
+                try: (R.RUNS / "watchdog.step").write_text(f"{name} {int(started)}", encoding="utf-8")
+                except OSError: pass
+                _exit(3)
+                return None
             key = (name, "still running")
             if now - _step_err.get(key, -STEP_ERR_EVERY_S) >= STEP_ERR_EVERY_S:
                 _step_err[key] = now; log(f"step {name} is still running from an abandoned run; skipped")
@@ -966,11 +976,11 @@ def step(name, fn, *a, now=None, limit=None, **k):
             try: box["v"] = fn(*a, **k)
             except BaseException as e: box["e"] = e
             finally: box["down"] = bool(getattr(R.ghcache._TICK, "gh_down", False))
-    t0 = time.monotonic(); _beat_write(f"{name} {int(time.time())}")
+    t0, started = time.monotonic(), time.time(); _beat_write(f"{name} {int(started)}")
     t = threading.Thread(target=work, name=f"tick-step-{name}", daemon=True); t.start(); t.join(limit)
     took = time.monotonic() - t0
     if t.is_alive():
-        _abandoned[name] = t
+        _abandoned[name] = (t, started)
         log(f"step {name} abandoned after {limit} s (still running; the loop goes on)")
         _beat_write("")
         return None
@@ -980,6 +990,10 @@ def step(name, fn, *a, now=None, limit=None, **k):
     e = box.get("e")
     if e is None: return box.get("v")
     if not isinstance(e, Exception): raise e
+    return _step_failed(name, e, now)
+
+def _step_failed(name, e, now):
+    """#445: a failed step is logged once per error text per hour. -> None"""
     import pcload; pcload.local_failure(repr(e))   # #1144: a memory / timeout failure is local work failing
     key = (name, repr(e))
     if now - _step_err.get(key, -STEP_ERR_EVERY_S) >= STEP_ERR_EVERY_S:
@@ -999,7 +1013,8 @@ def tick():
     t0 = time.time()
     with R.tick_mode():
         _beat_write("")   # #171: liveness for the dashboard (#1871: + watchdog.step names the running step)
-        step("fresh", fresh, log)            # #300: never run a step against a module older than its file
+        try: fresh(log)                      # #300: never run a step against a module older than its file (main thread, as in loop())
+        except Exception as e: _step_failed("fresh", e, time.time())
         step("ghcache_tick", ghcache_tick)   # #329: the ONE GitHub reader (every reader below uses its cache)
         ts = step("windows", windows) or []
         step("check_windows", check_windows, ts)
