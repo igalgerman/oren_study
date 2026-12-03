@@ -56,7 +56,8 @@ def line(m, now):
             + ("" if m.get("control_share") is None or m.get("inspector_share") is None else f" (inspector {m['inspector_share']:.0f}%)")   # #1338
             + " | start-up prompt " + f("prompt_size", lambda v: f"{v / 1000:.0f}k")
             + " | local tokens per point " + f("local_per_pt", lambda v: f"{v:.0f}")
-            + ("" if m.get("empty_wakeups") is None else f" | empty orchestrator wake-ups {m['empty_wakeups']} (last 24 h)"))      # #1751
+            + ("" if m.get("empty_wakeups") is None else f" | empty orchestrator wake-ups {m['empty_wakeups']} (last 24 h)")      # #1751
+            + ("" if "wasted" not in m else " | " + __import__("wasted").text(m["wasted"])))      # #1756: dead / stuck / restarted runs
 
 def tick(tell=print, now=None, enabled=True):
     """Watchdog hook: at most once a day. -> the line, or None (off, not due, or any error: never raises, changes nothing else)."""
@@ -72,6 +73,9 @@ def tick(tell=print, now=None, enabled=True):
         m = measures(M.jsonl("usage_hist.jsonl", now - DAY), M.jsonl("usage_sessions.jsonl", now - DAY), now, wr)
         try:
             import wakeups; m["empty_wakeups"] = wakeups.count(now, 24, RUNS)      # #1751
+        except Exception: pass
+        try:
+            import wasted; m["wasted"] = wasted.read(now, RUNS)      # #1756
         except Exception: pass
         text = line(m, now)
         RUNS.mkdir(exist_ok=True)
