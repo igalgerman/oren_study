@@ -500,10 +500,168 @@ function freeBuild(back){const E=T.S();E.e2=E.e2||{};let cells=(E.e2.fb||'').spl
   draw();pb();}
 const BLK_FREE={id:'blk-free',name:'בְּנִיָּה חָפְשִׁית',icon:()=>cab([['RRB','YB','G']],{s:16}),noDaily:true,skill:'יצירה: בנייה חופשית',run:freeBuild};
 
+/* ================= 🔬 SCIENCE TRACKS (#1743): physics · biology · chemistry =================
+   One activity per track. One play = one lesson (1-2 min): the friend asks "what do you think will happen?", the kid picks,
+   a small simulation shows it (one main button or slider), then one short "why" in kid words. The next play = the next lesson
+   (simple → deeper; saved in the save file at e2.sci.<track>, wraps round). Facts: tests/explore2.test.js lists them (SCI_FACTS). */
+/* the simulation of each lesson: sim(box, k) · k.btn(label,fn) one main button · k.range(min,max,step,val,aria,fn) · k.later(ms,fn) · k.fin() the kid has seen it */
+const SCI=[
+/* ---------- physics ---------- */
+{tr:'phys',k:'gravity',name:'כֹּחַ הַמְּשִׁיכָה',art:em('🪶 ⚽'),
+ q:'מְשַׁחְרְרִים כַּדּוּר וְנוֹצָה בְּצִנּוֹר בְּלִי אֲוִויר. מִי יַגִּיעַ רִאשׁוֹן לַתַּחְתִּית?',a:'שְׁנֵיהֶם בְּיַחַד',ds:['הַכַּדּוּר','הַנּוֹצָה'],
+ cap:'מְשַׁחְרְרִים כַּדּוּר וְנוֹצָה בִּשְׁנֵי צִנּוֹרוֹת.',
+ sim:(b,k)=>{b.innerHTML=`<div class="e2gr">${[['עִם אֲוִויר','air'],['בְּלִי אֲוִויר','vac']].map(([t,c])=>`<div class="e2tube"><div class="e2in ${c}"><span class="e2o1">⚽</span><span class="e2o2">🪶</span></div><b>${t}</b></div>`).join('')}</div>`;
+  k.btn('שַׁחְרֵר!',()=>{b.classList.add('go');k.later(2900,k.fin);});},
+ why:'כַּדּוּר הָאָרֶץ מוֹשֵׁךְ הַכֹּל כְּלַפֵּי מַטָּה. בָּאֲוִויר הַנּוֹצָה נוֹפֶלֶת לְאַט כִּי הָאֲוִויר מַחֲזִיק אוֹתָהּ. בְּלִי אֲוִויר, הַנּוֹצָה וְהַכַּדּוּר נוֹפְלִים יַחַד.'},
+{tr:'phys',k:'magnet',name:'מַגְנֵט',art:em('🧲'),
+ q:'אֵילּוּ דְּבָרִים יִדָּבְקוּ לַמַּגְנֵט?',a:'הַמִּהְדֵּק וְהַבֹּרֶג',ds:['הָעֵץ וְהֶעָלֶה','כָּל הַדְּבָרִים'],
+ cap:'הַמַּגְנֵט בָּא לְבַקֵּר אֶת הַדְּבָרִים.',
+ sim:(b,k)=>{b.innerHTML=`<div class="e2mg"><div class="e2mag">🧲</div><div class="e2mrow">${[['📎',1],['🪵',0],['🔩',1],['🍃',0]].map(([e,f])=>`<span class="e2mi ${f?'fe':''}">${e}</span>`).join('')}</div>
+  <div class="e2bars" hidden><span class="e2bar"><i class="r"></i><i class="u"></i></span><span class="e2bar bb"><i class="r"></i><i class="u"></i></span></div></div>`;
+  k.btn('קָרֵב אֶת הַמַּגְנֵט',()=>{b.classList.add('pull');k.later(1700,()=>{b.querySelector('.e2bars').hidden=false;
+    k.btn('הֲפֹךְ מַגְנֵט',()=>{b.classList.add('flip');k.later(1500,k.fin);});});});},
+ why:'מַגְנֵט מוֹשֵׁךְ דְּבָרִים שֶׁיֵּשׁ בָּהֶם בַּרְזֶל, כְּמוֹ מִהְדֵּק. עֵץ וַעֲלִים לֹא נִמְשָׁכִים. שְׁנֵי מַגְנֵטִים יְכוֹלִים לִמְשֹׁךְ זֶה אֶת זֶה, וְאִם הוֹפְכִים אֶחָד, הֵם דּוֹחֲפִים.'},
+{tr:'phys',k:'float',name:'צָף אוֹ שׁוֹקֵעַ',art:em('🪵 🪨'),
+ q:'מַכְנִיסִים לַמַּיִם עֵץ וְאֶבֶן. מָה קוֹרֶה?',a:'הָעֵץ צָף וְהָאֶבֶן שׁוֹקַעַת',ds:['שְׁנֵיהֶם צָפִים','שְׁנֵיהֶם שׁוֹקְעִים'],
+ cap:'מַכְנִיסִים אַרְבָּעָה דְּבָרִים לַמַּיִם.',
+ sim:(b,k)=>{b.innerHTML=`<div class="e2tank"><div class="e2water"></div>${[['🪵',0],['⚽',0],['🪨',1],['🔑',1]].map(([e,s],i)=>`<span class="e2fi ${s?'sink':'flt'}" style="right:${6+i*24}%">${e}</span>`).join('')}</div>`;
+  k.btn('שַׁחְרֵר!',()=>{b.classList.add('go');k.later(2000,k.fin);});},
+ why:'דְּבָרִים שֶׁקַּלִּים לְפִי הַגֹּדֶל שֶׁלָּהֶם צָפִים, וּכְבֵדִים לְפִי הַגֹּדֶל שֶׁלָּהֶם שׁוֹקְעִים: בּוּל עֵץ גָּדוֹל צָף, מַפְתֵּחַ קָטָן שׁוֹקֵעַ.'},
+{tr:'phys',k:'shadow',name:'אוֹר וְצֵל',art:em('🔦 🧸'),
+ q:'מְקָרְבִים אֶת הַפַּנָּס אֶל הַדֻּבִּי. הַצֵּל עַל הַקִּיר יִהְיֶה...',a:'גָּדוֹל יוֹתֵר',ds:['קָטָן יוֹתֵר','אוֹתוֹ דָּבָר'],
+ cap:'גּוֹרְרִים אֶת הַפַּנָּס וּמִסְתַּכְּלִים עַל הַצֵּל.',
+ sim:(b,k)=>{let moves=0;const draw=L=>{const sh=Math.round(46*(290-L)/(170-L)),y=118;
+    b.innerHTML=`<svg class="e2svg e2shsv" viewBox="0 0 320 170" aria-hidden="true"><rect width="320" height="170" rx="12" fill="#2d3550"/><rect x="290" y="0" width="30" height="170" fill="#8d939a"/>
+     <polygon points="${L},${y-24} 290,${y-sh/2} 290,${y+sh/2} ${L},${y+24}" fill="#ffe27a" opacity=".22"/><rect x="278" y="${y-sh/2}" width="12" height="${sh}" fill="#11131f" opacity=".85"/>
+     <circle cx="${L}" cy="${y}" r="14" fill="#ffd23f" stroke="#fff" stroke-width="3"/><text x="170" y="${y+16}" font-size="46" text-anchor="middle">🧸</text></svg>`;};
+  draw(30);const r=k.range(30,120,15,30,'מִקּוּם הַפַּנָּס',v=>{draw(v);if(++moves>=3)k.fin();});},
+ why:'הַצֵּל נוֹצָר כְּשֶׁדָּבָר חוֹסֵם אֶת הָאוֹר. כְּשֶׁהַפַּנָּס קָרוֹב לַדֻּבִּי, הַצֵּל גָּדוֹל. כְּשֶׁהוּא רָחוֹק, הַצֵּל קָטָן.'},
+{tr:'phys',k:'lever',name:'נַדְנֵדָה',art:em('🐘 🐭'),
+ q:'פִּיל כָּבֵד יוֹשֵׁב קָרוֹב לָאֶמְצַע. הֵיכָן יֵשֵׁב הָעַכְבָּר הַקַּל כְּדֵי לְאַזֵּן?',a:'רָחוֹק מֵהָאֶמְצַע',ds:['קָרוֹב לָאֶמְצַע','בְּדִיּוּק בָּאֶמְצַע'],
+ cap:'מַזִּיזִים אֶת הָעַכְבָּר עַד שֶׁהַנַּדְנֵדָה יְשָׁרָה.',
+ sim:(b,k)=>{let done=0;const draw=d=>{const ang=(2-d)*9,mx=160-d*52;
+    b.innerHTML=`<svg class="e2svg e2lvsv" viewBox="0 0 320 170" aria-hidden="true"><rect width="320" height="170" rx="12" fill="#cfeaf5"/><polygon points="160,120 140,160 180,160" fill="#94613a"/>
+     <g style="transform:rotate(${ang}deg);transform-origin:160px 120px;transition:transform .5s"><rect x="20" y="114" width="280" height="10" rx="4" fill="#c9954f"/><text x="212" y="112" font-size="50" text-anchor="middle">🐘</text><text x="${mx}" y="112" font-size="30" text-anchor="middle">🐭</text></g></svg>`;
+    if(d===2&&!done){done=1;k.later(1500,k.fin);}};
+  draw(1);k.range(1,3,1,1,'מְקוֹם הָעַכְבָּר',draw);},
+ why:'נַדְנֵדָה הִיא מֶנֶף. מִי שֶׁקַּל צָרִיךְ לָשֶׁבֶת רָחוֹק יוֹתֵר מֵהָאֶמְצַע, וּמִי שֶׁכָּבֵד קָרוֹב יוֹתֵר. אָז שְׁנֵיהֶם מְאֻזָּנִים.'},
+{tr:'phys',k:'ramp',name:'מִדְרוֹן',art:em('📦 ⛰️'),
+ q:'רוֹצִים לְהַעֲלוֹת קֻפְסָה כְּבֵדָה לְמַעְלָה. מָה קַל יוֹתֵר?',a:'לִדְחֹף אוֹתָהּ עַל מִדְרוֹן',ds:['לְהָרִים אוֹתָהּ יָשָׁר לְמַעְלָה','אֵין הֶבְדֵּל'],
+ cap:'שְׁתֵּי קֻפְסָאוֹת עוֹלוֹת לְאוֹתוֹ גֹּבַהּ.',
+ sim:(b,k)=>{b.innerHTML=`<div class="e2rpw">${[['לְהָרִים','lift'],['מִדְרוֹן','slope']].map(([t,c])=>`<div class="e2rp ${c}"><div class="e2rs">${c==='slope'?'<svg class="e2svg" viewBox="0 0 120 100" aria-hidden="true"><polygon points="0,100 120,100 120,10" fill="#c9954f"/></svg>':''}<span class="e2bx">📦</span></div><div class="e2eff"><i></i></div><b>${t}</b></div>`).join('')}</div>`;
+  k.btn('עוֹלִים!',()=>{b.classList.add('go');k.later(2600,k.fin);});},
+ why:'מִדְרוֹן הוּא דֶּרֶךְ אֲרֻכָּה וּמְשֻׁפַּעַת. הַדֶּרֶךְ אֲרֻכָּה יוֹתֵר, אֲבָל צָרִיךְ פָּחוֹת כֹּחַ. לָכֵן קַל לִדְחֹף קֻפְסָה עַל מִדְרוֹן.'},
+/* ---------- biology ---------- */
+{tr:'bio',k:'heart',name:'הַלֵּב',art:em('❤️ 🏃'),
+ q:'כְּשֶׁאֲנַחְנוּ רָצִים, הַלֵּב שֶׁלָּנוּ פּוֹעֵם...',a:'מַהֵר יוֹתֵר',ds:['לְאַט יוֹתֵר','בְּדִיּוּק אוֹתוֹ דָּבָר'],
+ cap:'הַלֵּב פּוֹעֵם: בּוּם, בּוּם, בּוּם.',
+ sim:(b,k)=>{b.innerHTML=`<div class="e2hw"><span class="e2who">🧍</span><span class="e2hrt">❤️</span></div><div class="lcap e2hl">עוֹמְדִים: הַלֵּב פּוֹעֵם לְאַט.</div>`;
+  k.btn('רוּץ!',()=>{b.classList.add('e2fast');b.querySelector('.e2who').textContent='🏃';b.querySelector('.e2hl').textContent='רָצִים: הַלֵּב פּוֹעֵם מַהֵר!';k.later(2600,k.fin);});},
+ why:'הַלֵּב מַזְרִים דָּם לְכָל הַגּוּף. כְּשֶׁרָצִים, הַשְּׁרִירִים צְרִיכִים יוֹתֵר, אָז הַלֵּב פּוֹעֵם מַהֵר. אֶפְשָׁר לָשִׂים יָד עַל הַחָזֶה וּלְהַרְגִּישׁ.'},
+{tr:'bio',k:'lungs',name:'הָרֵאוֹת',art:em('🌬️'),
+ q:'כְּשֶׁשּׁוֹאֲפִים אֲוִויר, הָרֵאוֹת...',a:'מִתְמַלְּאוֹת וְגָדֵלוֹת',ds:['מִתְרוֹקְנוֹת וְקָטֵנוֹת','נִשְׁאָרוֹת אוֹתוֹ דָּבָר'],
+ cap:'שׁוֹאֲפִים אֲוִויר פְּנִימָה.',
+ sim:(b,k)=>{b.innerHTML=`<svg class="e2svg e2lgsv" viewBox="0 0 200 170" aria-hidden="true"><rect x="94" y="8" width="12" height="62" rx="5" fill="#e8a2a2"/><g class="e2lg"><ellipse cx="62" cy="100" rx="40" ry="56" fill="#f08a96" stroke="#c75a68" stroke-width="3"/><ellipse cx="138" cy="100" rx="40" ry="56" fill="#f08a96" stroke="#c75a68" stroke-width="3"/></g></svg>`;
+  k.btn('שְׁאַף!',()=>{b.classList.add('in');k.later(1900,()=>{b.classList.remove('in');k.later(1200,k.fin);});});},
+ why:'הָרֵאוֹת הֵן שְׁנֵי שַׂקִּים בַּחָזֶה. כְּשֶׁשּׁוֹאֲפִים, הֵן מִתְמַלְּאוֹת בַּאֲוִויר וְגָדֵלוֹת. כְּשֶׁנּוֹשְׁפִים, הֵן חוֹזְרוֹת לִהְיוֹת קְטַנּוֹת.'},
+{tr:'bio',k:'bones',name:'הָעֲצָמוֹת',art:em('🦴'),
+ q:'מָה הָעֲצָמוֹת עוֹשׂוֹת בַּגּוּף?',a:'מַחְזִיקוֹת אֶת הַגּוּף שֶׁלָּנוּ',ds:['עוֹזְרוֹת לָנוּ לִשְׁמֹעַ','מַזְרִימוֹת דָּם'],
+ cap:'הַיָּד עִם עֲצָמוֹת וּבְלִי עֲצָמוֹת.',
+ sim:(b,k)=>{b.innerHTML=`<svg class="e2svg e2bnsv" viewBox="-80 0 260 170" aria-hidden="true"><circle cx="50" cy="150" r="14" fill="#f2c9a0"/><g class="e2up"><rect x="40" y="70" width="20" height="80" rx="10" fill="#f2c9a0"/><rect class="e2bn" x="47" y="76" width="6" height="68" rx="3" fill="#fff"/>
+   <g class="e2lo"><rect x="40" y="10" width="20" height="70" rx="10" fill="#f2c9a0"/><rect class="e2bn" x="47" y="14" width="6" height="62" rx="3" fill="#fff"/></g></g></svg>`;
+  k.btn('בְּלִי עֲצָמוֹת',()=>{b.classList.add('off');k.later(2000,k.fin);});},
+ why:'הָעֲצָמוֹת הֵן הַשֶּׁלֶד שֶׁלָּנוּ. הֵן מַחְזִיקוֹת אוֹתָנוּ עוֹמְדִים וּמְגִנּוֹת עַל הַלֵּב וְהָרֵאוֹת. בְּלִי עֲצָמוֹת הַיָּד הָיְתָה נוֹפֶלֶת.'},
+{tr:'bio',k:'plant',name:'מָה צֶמַח צָרִיךְ',art:em('🌱 ☀️'),
+ q:'שָׂמִים צֶמַח בַּחֹשֶׁךְ, בְּלִי אוֹר. מָה יִקְרֶה לוֹ?',a:'הוּא יִהְיֶה חַלָּשׁ וְחִוֵּר',ds:['הוּא יִגְדַּל יָפֶה כְּמוֹ בָּאוֹר','הוּא יִהְפֹּךְ לְעֵץ גָּדוֹל'],
+ cap:'שְׁנֵי צְמָחִים: אֶחָד בָּאוֹר, אֶחָד בַּחֹשֶׁךְ.',
+ sim:(b,k)=>{b.innerHTML=`<div class="e2pts">${[['☀️ 💧','lit'],['🌑 💧','dark']].map(([t,c])=>`<div class="e2pt ${c}"><div class="e2pl"><span>🌱</span></div><div class="e2pot"></div><b>${t}</b></div>`).join('')}</div>`;
+  k.btn('עוֹבְרִים שְׁבוּעַיִם',()=>{b.classList.add('go');k.later(2800,k.fin);});},
+ why:'צֶמַח צָרִיךְ מַיִם, אוֹר וַאֲוִויר. בְּלִי אוֹר הוּא לֹא יָכוֹל לַהֲכִין אֹכֶל לְעַצְמוֹ. אָז הוּא נִשְׁאָר דַּק וְחִוֵּר.'},
+{tr:'bio',k:'butterfly',name:'מַחֲזוֹר הַחַיִּים',art:em('🦋 🐸'),
+ q:'בֵּיצָה, זַחַל, ... וְאָז פַּרְפַּר. מָה בָּא בָּאֶמְצַע?',a:'גֹּלֶם',ds:['פֶּרַח','עָלֶה'],
+ cap:'הַפַּרְפַּר וְהַצְּפַרְדֵּעַ גְּדֵלִים בְּכַמָּה שְׁלָבִים.',
+ sim:(b,k)=>{const CO='<svg class="e2svg" viewBox="0 0 40 60" aria-hidden="true"><path d="M20 2 V14" stroke="#6b4423" stroke-width="3"/><ellipse cx="20" cy="36" rx="11" ry="21" fill="#a9825a" stroke="#6b4423" stroke-width="3"/></svg>';
+  const EG='<svg class="e2svg" viewBox="0 0 40 40" aria-hidden="true">'+[[12,12],[26,10],[19,22],[9,27],[30,26]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="7" fill="#d9eef7" stroke="#7aa7c7" stroke-width="2"/><circle cx="${x}" cy="${y}" r="3" fill="#222"/>`).join('')+'</svg>',
+   TP='<svg class="e2svg" viewBox="0 0 60 40" aria-hidden="true"><path d="M30 20 Q44 10 58 20 Q44 28 30 20" fill="#3d5a3d"/><ellipse cx="20" cy="20" rx="14" ry="11" fill="#2f4a2f"/><circle cx="13" cy="16" r="2.5" fill="#fff"/></svg>';
+  const R=[[['🥚','בֵּיצָה'],['🐛','זַחַל'],[CO,'גֹּלֶם'],['🦋','פַּרְפַּר']],[[EG,'בֵּיצָה'],[TP,'רֹאשָׁן'],['🐸','צְפַרְדֵּעַ']]];let n=1;
+  b.innerHTML=`<div class="e2lcs">${R.map((S,r)=>`<div class="e2lc">${S.map(([e,t],i)=>`<div class="e2ls ${i||r?'':'on'}"><span>${e}</span><b>${t}</b></div>`).join('')}</div>`).join('')}</div>`;
+  const all=b.querySelectorAll('.e2ls');
+  k.btn('הַשָּׁלָב הַבָּא',()=>{all[n].classList.add('on');n++;sfx.pop(1+n%4);if(n>=all.length){k.later(1200,k.fin);}else k.again();});},
+ why:'הַפַּרְפַּר מַתְחִיל כְּבֵיצָה קְטַנָּה. אַחַר כָּךְ יוֹצֵא זַחַל שֶׁאוֹכֵל הַרְבֵּה עָלִים. הַזַּחַל נִסְגָּר בְּגֹלֶם, וּמִשָּׁם יוֹצֵא פַּרְפַּר עִם כְּנָפַיִם. גַּם הַצְּפַרְדֵּעַ מַתְחִילָה כְּבֵיצָה בַּמַּיִם. מֵהַבֵּיצָה יוֹצֵא רֹאשָׁן עִם זָנָב, וְהוּא גָּדֵל לִצְפַרְדֵּעַ.'},
+{tr:'bio',k:'chain',name:'מִי אוֹכֵל אֶת מִי',art:em('🐇 🦊'),
+ q:'מָה אוֹכֵל אַרְנָב?',a:'עֲשָׂבִים',ds:['בָּשָׂר','אֲבָנִים'],
+ cap:'שַׁרְשֶׁרֶת הָאֹכֶל: הָאֹכֶל עוֹבֵר מֵאֶחָד לַשֵּׁנִי.',
+ sim:(b,k)=>{const S=['☀️','🌱','🐇','🦊'];b.innerHTML=`<div class="e2fc">${S.map((e,i)=>`${i?'<span class="e2fa">⬅</span>':''}<span class="e2fe ${i?'':'on'}">${e}</span>`).join('')}</div>`;
+  k.btn('מִי אוֹכֵל אֶת מִי?',()=>{const els=[...b.querySelectorAll('.e2fa,.e2fe')];els.forEach((x,i)=>k.later(500*i,()=>{x.classList.add('on');sfx.pop(1+(i>>1));}));k.later(500*els.length+900,k.fin);});},
+ why:'הַצֶּמַח מְקַבֵּל כֹּחַ מֵהַשֶּׁמֶשׁ. הָאַרְנָב אוֹכֵל עֲשָׂבִים, וְהַשּׁוּעָל אוֹכֵל אַרְנָבִים. כָּךְ הַכֹּחַ עוֹבֵר מֵאֶחָד לַשֵּׁנִי.'},
+/* ---------- chemistry ---------- */
+{tr:'chem',k:'states',name:'קֶרַח, מַיִם וְאֵדִים',art:em('🧊 🔥'),
+ q:'קֶרַח מִתְחַמֵּם וּמִתְחַמֵּם. מָה קוֹרֶה לוֹ?',a:'הוּא נִהְיֶה מַיִם',ds:['הוּא נִהְיֶה אֶבֶן','הוּא נִשְׁאָר בְּדִיּוּק אוֹתוֹ דָּבָר'],
+ cap:'מְחַמְּמִים קֶרַח לְאַט לְאַט.',
+ sim:(b,k)=>{const S=[['🧊','קֶרַח'],['💧','מַיִם'],['♨️','אֵדִים']];let n=0;
+  const draw=()=>{b.innerHTML=`<div class="e2st"><span class="e2sb">${S[n][0]}</span><b>${S[n][1]}</b><span class="e2sf">🔥</span></div>`;};draw();
+  k.btn('חַמֵּם',()=>{n++;draw();sfx.pop(n+1);if(n>=2)k.later(1200,k.fin);else k.again();});},
+ why:'קֶרַח, מַיִם וְאֵדִים הֵם אוֹתוֹ דָּבָר בְּשָׁלוֹשׁ צוּרוֹת. כְּשֶׁחַם, הַקֶּרַח נָמֵס לְמַיִם. כְּשֶׁחַם מְאוֹד, הַמַּיִם הוֹפְכִים לְאֵדִים.'},
+{tr:'chem',k:'dissolve',name:'סֻכָּר בַּמַּיִם',art:em('🥄'),
+ q:'שָׂמִים סֻכָּר בַּמַּיִם וּמְבַלְבְּלִים. מָה קוֹרֶה?',a:'הַסֻּכָּר נֶעֱלָם מֵהָעֵינַיִם, וְהַמַּיִם מְתוּקִים',ds:['הַסֻּכָּר נִשְׁאָר קֻבִּיָּה','הַסֻּכָּר נִהְיֶה קֶרַח'],
+ cap:'שָׁלוֹשׁ קֻבִּיּוֹת סֻכָּר נִכְנָסוֹת לַכּוֹס.',
+ sim:(b,k)=>{b.innerHTML=`<div class="e2cp"><div class="e2cup"><div class="e2cw"></div>${[0,1,2].map(i=>`<span class="e2sg" style="right:${22+i*22}%"></span>`).join('')}</div><span class="e2sp">🥄</span></div><div class="lcap e2dl">אֶפְשָׁר לִרְאוֹת קֻבִּיּוֹת.</div>`;
+  k.btn('בַּלְבֵּל',()=>{b.classList.add('go');k.later(2200,()=>{b.querySelector('.e2dl').textContent='הַקֻּבִּיּוֹת נֶעֶלְמוּ, אֲבָל הַמַּיִם מְתוּקִים!';k.later(900,k.fin);});});},
+ why:'הַסֻּכָּר מִתְפָּרֵק לַהֲמוֹן חֲתִיכוֹת קְטַנּוֹת שֶׁלֹּא רוֹאִים. הוּא לֹא נֶעֱלָם בֶּאֱמֶת, הוּא מְעֹרְבָּב בַּמַּיִם. אָז הַמַּיִם מְתוּקִים.'},
+{tr:'chem',k:'mix',name:'עִרְבּוּב צְבָעִים',art:em('🔵 🟡'),
+ q:'מְעָרְבְּבִים צֶבַע כָּחֹל עִם צֶבַע צָהֹב. אֵיזֶה צֶבַע יֵצֵא?',a:'יָרֹק',ds:['כָּתֹם','סָגֹל'],
+ cap:'שְׁתֵּי טִפּוֹת צֶבַע נִפְגָּשׁוֹת.',
+ sim:(b,k)=>{b.innerHTML=`<div class="e2mx"><span class="e2dr y"></span><span class="e2dr bl"></span><span class="e2dr gr"></span></div>`;
+  k.btn('עַרְבֵּב',()=>{b.classList.add('go');k.later(2000,k.fin);});},
+ why:'כָּחֹל וְצָהֹב יַחַד נוֹתְנִים יָרֹק. אָדֹם וְצָהֹב נוֹתְנִים כָּתֹם, וְכָחֹל וְאָדֹם נוֹתְנִים סָגֹל. אֶפְשָׁר לְנַסּוֹת עִם צִבְעֵי מַיִם.'},
+{tr:'chem',k:'fizz',name:'סוֹדָה וְחוֹמֶץ',art:em('🫙 🧪'),
+ q:'מוֹזְגִים חוֹמֶץ עַל סוֹדָה לִשְׁתִיָּה. מָה קוֹרֶה?',a:'יֵשׁ בּוּעוֹת וְקֶצֶף',ds:['הַכֹּל נִהְיֶה קֶרַח','לֹא קוֹרֶה כְּלוּם'],
+ cap:'סוֹדָה לִשְׁתִיָּה בַּכּוֹס. עַכְשָׁו מוֹזְגִים חוֹמֶץ.',
+ sim:(b,k)=>{b.innerHTML=`<div class="e2fz"><div class="e2gl"><div class="e2pw"></div><div class="e2fo">${Array.from({length:9},(_,i)=>`<i style="right:${6+i*10}%;animation-delay:${(i%4)*.25}s"></i>`).join('')}</div></div></div>`;
+  k.btn('מוֹזְגִים חוֹמֶץ',()=>{b.classList.add('go');k.later(2600,k.fin);});},
+ why:'כְּשֶׁסּוֹדָה וְחוֹמֶץ נִפְגָּשִׁים, נוֹצָר גַּז. הַגַּז עוֹשֶׂה בּוּעוֹת וְקֶצֶף.',
+ par:['נִסּוּי עִם אַבָּא אוֹ אִמָּא: כַּפִּית סוֹדָה לִשְׁתִיָּה בְּכוֹס, וְאַחַר כָּךְ מוֹזְגִים חוֹמֶץ לְאַט.','לֹא טוֹעֲמִים. עוֹשִׂים עַל מַגָּשׁ אוֹ בַּכִּיּוֹר, וּמְבֻגָּר נִשְׁאָר לְיָדְךָ כָּל הַזְּמַן.']},
+{tr:'chem',k:'rainbow',name:'קֶשֶׁת בְּכוֹס',art:em('🌈'),
+ q:'אוֹר הַשֶּׁמֶשׁ עוֹבֵר דֶּרֶךְ כּוֹס מַיִם. מָה רוֹאִים עַל הַדַּף?',a:'קֶשֶׁת שֶׁל צְבָעִים',ds:['רַק צֶבַע אֶחָד','כְּלוּם, הַדַּף נִשְׁאָר לָבָן'],
+ cap:'אוֹר עוֹבֵר דֶּרֶךְ כּוֹס מַיִם עַל דַּף לָבָן.',
+ sim:(b,k)=>{b.innerHTML=`<svg class="e2svg e2rbsv" viewBox="0 0 220 180" aria-hidden="true"><rect width="220" height="180" rx="12" fill="#cfeaf5"/><polygon points="0,10 70,40 70,80 0,50" fill="#ffe27a" opacity=".7"/><path d="M70 30 L100 24 L106 100 L72 104 Z" fill="#9ad8f5" stroke="#4d7f9a" stroke-width="3"/><rect x="20" y="140" width="190" height="30" rx="4" fill="#fff"/>
+   ${['#e63946','#ff8a3d','#ffd166','#4fae4f','#3a8fc4','#8e6fd1'].map((c,i)=>`<rect class="e2bd" style="transition-delay:${i*.25}s" x="${60+i*20}" y="142" width="20" height="26" fill="${c}"/>`).join('')}</svg>`;
+  k.btn('הָאֵר',()=>{b.classList.add('go');k.later(2400,k.fin);});},
+ why:'אוֹר הַשֶּׁמֶשׁ מְעֹרְבָּב מִצְּבָעִים רַבִּים. הַמַּיִם בַּכּוֹס מַפְרִידִים אוֹתָם, וְאָז רוֹאִים קֶשֶׁת.',
+ par:['נִסּוּי עִם אַבָּא אוֹ אִמָּא: כּוֹס שְׁקוּפָה עִם מַיִם עַל אֶדֶן חַלּוֹן שֶׁמֶשׁ, וְדַף לָבָן מִתַּחַת.','לֹא מִסְתַּכְּלִים יָשָׁר אֶל הַשֶּׁמֶשׁ. מְבֻגָּר שׁוֹמֵר שֶׁהַכּוֹס לֹא תִּפֹּל.']}];
+const SCI_TR=[['phys','sci-phys','פִיזִיקָה','⚛️','mount','מדע: פיזיקה (כוח משיכה, מגנטים, צף ושוקע, אור וצל, מנוף, מדרון)'],
+ ['bio','sci-bio','בִּיּוֹלוֹגְיָה','🧬','forest','מדע: ביולוגיה (לב, ריאות, עצמות, צמחים, מחזור חיים, שרשרת מזון)'],
+ ['chem','sci-chem','כִימְיָה','⚗️','valley','מדע: כימיה (מצבי צבירה, המסה, ערבוב צבעים, ניסויים עם הורה)']];
+/* one play = one lesson: predict → see → why (→ a home experiment with a parent) */
+function sciRun(tr,def,back){const E=T.S();E.e2=E.e2||{};E.e2.sci=E.e2.sci||{};const L=SCI.filter(x=>x.tr===tr),n=(E.e2.sci[tr]|0)%L.length,ls=L[n],id=def.id,bg=def.bg;let right=false;
+  O.setScreen('sTal',bg,back);const s=$('#sTal');const bar=p=>T.hudT(ls.name,T.progressBar(p,3));
+  const seen=ok=>{try{if(window.LEARN)window.LEARN.seen('x2-'+id,ls.k,ok,false);}catch(e){}};
+  const predict=()=>{bar(0);O.sayNow=spk('מָה אַתָּה חוֹשֵׁב? '+ls.q);s.innerHTML='';const opts=shuffle([ls.a,...ls.ds]);
+    const card=h('div','prq tqc e2pred',`<div class="e2art sm">${ls.art}</div><div class="e2think">מָה אַתָּה חוֹשֵׁב שֶׁיִּקְרֶה?</div><div class="qq">${ls.q}</div>`);const chs=h('div','chs');
+    opts.forEach(o=>{const b=h('button','chb tx e2o',o);b.onclick=()=>{if(card.dataset.d)return;card.dataset.d=1;right=o===ls.a;seen(right);sfx.pop(2);b.classList.add('e2pick');setStep(null);
+      O.later(D(900),()=>{if(card.isConnected)see();},'q');};chs.appendChild(b);});
+    card.appendChild(chs);s.appendChild(card);card.classList.add('flashin');if(T.rdQ)T.rdQ({},card);if(window.HELP&&HELP.mc)HELP.mc(s,{row:chs,ans:()=>[...chs.children].findIndex(x=>x.textContent===ls.a),clue:'תַּחְשֹׁב עַל דְּבָרִים דּוֹמִים שֶׁרָאִיתָ בַּבַּיִת אוֹ בַּחוּץ.',explain:ls.why,reveal:()=>{},first:()=>true});
+    setStep(()=>{const b=[...chs.children].find(x=>x.textContent===ls.a);if(b)b.click();});};
+  const see=()=>{bar(1);O.sayNow=spk(ls.cap);s.innerHTML='';const card=h('div','prq tqc e2simc',`<div class="lcap">${ls.cap}</div>`),box=h('div','e2sim');card.appendChild(box);s.appendChild(card);card.classList.add('flashin');
+    let fin=false,cur=null;const live=()=>card.isConnected;
+    const k={later:(ms,f)=>O.later(D(ms),()=>{if(live())f();},'q'),
+      btn:(lb,f)=>{if(cur)cur.remove();const b=h('button','bigbtn e2simbtn',`<span>${lb}</span>`);cur=b;b.onclick=()=>{if(b.disabled)return;b.disabled=true;sfx.pop(2);setStep(null);f();};card.appendChild(b);setStep(()=>b.click());return b;},
+      again:()=>{if(cur){cur.disabled=false;setStep(()=>cur.click());}},
+      range:(mn,mx,st,v,al,f)=>{const r=h('input','trng');r.type='range';r.min=mn;r.max=mx;r.step=st;r.value=v;r.setAttribute('aria-label',al);r.oninput=()=>{sfx.pop(1);f(+r.value);};card.appendChild(r);
+        let j=0;const vals=[];for(let x=mn;x<=mx;x+=st)vals.push(x);setStep(()=>{j=(j+1)%vals.length;r.value=vals[j===0?1:j];r.dispatchEvent(new Event('input'));});return r;},
+      fin:()=>{if(fin||!live())return;fin=true;if(cur)cur.remove();setStep(null);const g=right?2:1;O.addGems(g,card);O.floatText(card,'+'+g);sfx.ok(2);
+        card.appendChild(h('div','hintbox e2verdict',right?'נִחַשְׁתָּ נָכוֹן! כָּל הַכָּבוֹד.':'הַפַּעַם זֶה הִפְתִּיעַ! עַכְשָׁו אֲנַחְנוּ יוֹדְעִים.'));
+        const nx=h('button','bigbtn e2next',ICON.play+'<span>הַמְשֵׁךְ</span>');nx.onclick=()=>{sfx.pop(2);why();};s.appendChild(nx);setStep(()=>nx.click());}};
+    ls.sim(box,k);};
+  const why=()=>{const cards=[{art:ls.art,t:ls.why}];if(ls.par){cards.push({art:em('🧑‍🍳'),t:ls.par[0]});cards.push({art:em('👀'),t:ls.par[1]});}
+    lesson({title:ls.name,bg,back,cards,then:()=>{E.e2.sci[tr]=n+1;O.persist();T.finishAct(id,right?0:1,3,right?2:1,back,()=>sciRun(tr,def,back));}});};
+  predict();}
+const SCI_ACTS=SCI_TR.map(([tr,id,name,ic,bg,skill])=>{const def={id,name,icon:()=>em(ic),bg,skill};def.run=back=>sciRun(tr,def,back);return def;});
+
 /* ================= BUILDINGS ================= */
 const BLD=[
  {id:'sky',name:'מִצְפֵּה הַכּוֹכָבִים',color:'#3b4a9a',bg:'final',icon:()=>planetSVG('saturn'),blurb:'הַשֶּׁמֶשׁ, הַיָּרֵחַ, כּוֹכְבֵי הַלֶּכֶת וְאַסְטְרוֹנָאוּטִים.',acts:[SKY_SUN,SKY_PL,SKY_ORD,SKY_AST]},
- {id:'nature',name:'גַּן הַטֶּבַע',color:'#4f8a3a',bg:'forest',icon:()=>em('🦋'),blurb:'בַּעֲלֵי חַיִּים, צְמָחִים וְעוֹנוֹת הַשָּׁנָה.',acts:[NAT_HOME,NAT_GRP,NAT_CYC,NAT_IL]},
+ {id:'nature',name:'גַּן הַטֶּבַע',color:'#4f8a3a',bg:'forest',icon:()=>em('🦋'),blurb:'בַּעֲלֵי חַיִּים, צְמָחִים, עוֹנוֹת הַשָּׁנָה וּמַסְלוּלֵי מַדָּע.',acts:[NAT_HOME,NAT_GRP,NAT_CYC,NAT_IL,...SCI_ACTS]},
  {id:'maps',name:'חֲדַר הַמַּפּוֹת',color:'#2f8fb0',bg:'sea',icon:()=>em('🗺️'),blurb:'מַפּוֹת, אֲרָצוֹת וְסִפּוּרִים מִפַּעַם.',acts:[MAP_READ,MAP_IL,MAP_WORLD,MAP_FLAGS,HIS_THEN,HIS_INV,HIS_OLD]},
  {id:'year',name:'לוּחַ הַשָּׁנָה',color:'#c27c4e',bg:'meadow',icon:()=>HANUK,blurb:'חַגִּים, סְפּוֹרְט וְיֶדַע כְּלָלִי.',acts:[YR_HOL,YR_ORD,YR_SPORT,YR_GK]},
  {id:'blocks',name:'אֲתַר הַבְּנִיָּה',color:'#e08a2b',bg:'city',icon:()=>cab([['RB','Y'],['G','']],{s:18}),blurb:'בּוֹנִים מִקֻּבִּיּוֹת: לְפִי תָּכְנִית, בְּמַרְאָה, סוֹפְרִים וּמְגַלִּים.',acts:[BLK_PLAN,BLK_CNT,BLK_MIR,BLK_VIEW,BLK_FREE]}];
@@ -522,10 +680,11 @@ function register(buildingFn,groups,opt){if(done)return;done=true;const bf=build
 function kidTexts(){const out=[];const add=s=>{if(s)out.push(String(s));};
   BLD.forEach(b=>{add(b.name);add(b.blurb);b.acts.forEach(a=>{add(a.name);(a.cards||[]).forEach(c=>add(c.t));(a.bank||[]).forEach(q=>{add(q.q);add(q.a);q.ds.forEach(add);add(q.ex);});});});
   for(let L=1;L<=3;L++){NAT_GRP.gen(L).forEach(q=>{add(q.q);add(q.a);q.ds.forEach(add);add(q.ex);});YR_HOL.gen(L).forEach(q=>{add(q.q);add(q.a);q.ds.forEach(add);});}
+  SCI.forEach(l=>{add(l.name);add(l.q);add(l.a);l.ds.forEach(add);add(l.cap);add(l.why);(l.par||[]).forEach(add);add('מָה אַתָּה חוֹשֵׁב שֶׁיִּקְרֶה?');});SCI_ACTS.forEach(a=>add(a.name));
   PLANETS.forEach(p=>add(p.n));Object.values(CYC).forEach(c=>{add(c.t);add(c.q);c.items.forEach(i=>add(i[1]));});INV.forEach(x=>{add(x.lbl);add(x.t);});HOL.forEach(x=>{add(x.n);add(x.t);add(x.q);});
   [CITIES,SEAS,REGIONS,CONT,OCEANS,HOOD].forEach(m=>Object.values(m).forEach(v=>add(v[0])));Object.values(MYFL).forEach(v=>add(v[0]));Object.values(BN).forEach(add);return out;}
 window.EXPLORE2={register,BUILDINGS:BLD,GROUP_OF,SKILLS,kidTexts,ids:()=>BLD.flatMap(b=>b.acts.map(a=>a.id)),level:lvl,
-  DATA:{PLANETS,HOL,HOL_ORDER,INV,CITIES:Object.fromEntries(Object.entries(CITIES).map(([k,v])=>[k,{n:v[0],ll:v[1],xy:cityPos(k)}])),SEAS,REGIONS,CONT:Object.keys(CONT),OCEANS,FCONT,CYC,PLANS,MIRR,HOOD,banks:()=>Object.fromEntries(BLD.flatMap(b=>b.acts).filter(a=>a.bank).map(a=>[a.id,a.bank]))},
+  DATA:{SCI:SCI.map(l=>({tr:l.tr,k:l.k,name:l.name,q:l.q,a:l.a,ds:l.ds,why:l.why,par:l.par||null,sim:typeof l.sim})),PLANETS,HOL,HOL_ORDER,INV,CITIES:Object.fromEntries(Object.entries(CITIES).map(([k,v])=>[k,{n:v[0],ll:v[1],xy:cityPos(k)}])),SEAS,REGIONS,CONT:Object.keys(CONT),OCEANS,FCONT,CYC,PLANS,MIRR,HOOD,banks:()=>Object.fromEntries(BLD.flatMap(b=>b.acts).filter(a=>a.bank).map(a=>[a.id,a.bank]))},
   gen:{pickQs,NAT_GRP:L=>NAT_GRP.gen(L),YR_HOL:L=>YR_HOL.gen(L),countQ,viewQ,topView,frontView,mkQ},
   step:()=>{if(STEP)return STEP();const q=window.__quiz;if(q&&q.wrap&&q.wrap.isConnected){const c=q.wrap.querySelector('.chs');if(c&&c.children[q.ans])c.children[q.ans].click();}}};
 })();
