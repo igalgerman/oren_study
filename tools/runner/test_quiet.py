@@ -33,6 +33,30 @@ for f in ("runner.py", "watchdog.py", "qwin.py", "remote.py", "ai_observer.py", 
         call = src[m.start():i]
         assert "creationflags" in call, f"{f}: {call[:160]!r} has no creationflags (#284: use no_window())"
 
+# #1861: the guard covers EVERY non-test source in tools/runner (the watchdog runs as pythonw: a child without the flag opens a console window).
+# start_new_session does nothing on Windows, so it never counts. Allow-list: only reviewed exceptions, with the reason.
+ALLOW_NO_FLAG = {
+    "bench.py": "test harness: subprocess is replaced by a fake / runs only in CI",
+}
+_scan_bad = []
+for fp in sorted(HERE.glob("*.py")):
+    if fp.name.startswith("test_") or fp.name in ALLOW_NO_FLAG: continue
+    src = fp.read_text(encoding="utf-8")
+    aliases = re.findall(r"^(\w+)\s*=\s*subprocess\.(?:run|Popen|call|check_output|check_call)\b", src, re.M)   # e.g. RUN = subprocess.run -> RUN(...) is a subprocess call too
+    names = "|".join([r"subprocess\.(?:run|Popen|call|check_output|check_call)", r"\(popen or subprocess\.Popen\)"] + [rf"\b{a}" for a in aliases])
+    for m in re.finditer(rf"(?<![\w.])({names})\(", src):
+        i, depth = m.end(), 1
+        while depth: depth += {"(": 1, ")": -1}.get(src[i], 0); i += 1
+        call = src[m.start():i]
+        if "creationflags" not in call: _scan_bad.append(f"{fp.name}:{src.count(chr(10), 0, m.start()) + 1}")
+assert not _scan_bad, "#1861: subprocess call without creationflags=no_window(): " + ", ".join(_scan_bad)
+
+# #1861: recover --install installs the logon task with pythonw (no console window), like beatcheck
+import recover as RC
+_cmd = RC.install_cmd("C:\\py\\pythonw.exe", "C:\\x\\recover.py", "PC\\u")
+_tr = _cmd[_cmd.index("/TR") + 1]
+assert "pythonw.exe" in _tr and "recover.py" in _tr and "recover.cmd" not in _tr, _tr
+
 # 2. a gh timeout is transient: the issue is retried next pass, never BLOCKED
 assert R.is_transient(subprocess.TimeoutExpired(["gh", "api", "graphql"], 1.48))
 assert not R.is_transient(R.Blocked("lane.sh failed twice"))

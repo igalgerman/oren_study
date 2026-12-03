@@ -137,7 +137,7 @@ def _claude_hebrew(text):
         p = subprocess.run([shutil.which("claude") or "claude", "-p", "--model", "haiku", "--no-session-persistence", "--tools", ""],   # #1329: no tools loaded
                            input="Write this text for a parent in short, plain Hebrew (no nikud). Keep every option, number and #issue as is. "
                                  "Output only the Hebrew text.\n\n" + text, capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=TR_TIMEOUT_S, stdin=None, cwd=str(R.ROOT))
+                           errors="replace", timeout=TR_TIMEOUT_S, stdin=None, cwd=str(R.ROOT), creationflags=R.no_window())
     except (OSError, subprocess.TimeoutExpired): return None
     out = (p.stdout or "").strip()
     return out if p.returncode == 0 and out and is_hebrew(out) else None
@@ -273,7 +273,7 @@ def yes_gate(n):
     #1679: the child is read as UTF-8 (a Hebrew answer is not decodable in cp1255); a read failure is printed and raises GateUnreadable, never a silent CLOSED."""
     try:
         r = subprocess.run(gate_child_cmd(n), capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
+                           env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}, creationflags=R.no_window())
     except Exception as e:
         raise GateUnreadable(f"gate could not be read: {type(e).__name__}: {e}")
     if not (r.stdout or "").startswith(("OPEN", "CLOSED")):      # the child answers OPEN:/CLOSED: (exit 1 = closed); anything else = unreadable
