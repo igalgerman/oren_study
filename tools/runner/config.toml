@@ -80,6 +80,7 @@ main_red_min = 30                # #1177: main red this many minutes -> ONE P0 i
 cloud_idle_min = 30               # #866: cloud idle alarm (cloud_idle.py, workflow every 15 min): ready work + no progress this many minutes -> ONE console push
 cloud_idle_again_h = 3           # #866: reminder at most this often while it lasts
 cloud_idle_beat_fresh_s = 600    # #866: PC watchdog beat (repo variable PC_BEAT_TS) younger than this, or never published = this job stays silent (#891 speaks)
+pc_beat_project = "infra"        # #1701: the PC watchdog writes repo variable PC_BEAT_TS (pc_beat.py) every 5 min to the repo of this project (projects.toml); name: pc_beat_var
 # progress_quiet_hours = "23-7"   # #891: local hours with no no-progress alarm (default: none)
 canary_minutes = 360             # #538: at most one canary run (canary.py) per this many minutes (#1218: 60 -> 360)
 usage_cuts_3 = true             # #1218 break-glass: false = the old canary 60 min, desk ping 12 h and governor steps on any trigger

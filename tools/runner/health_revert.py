@@ -46,7 +46,7 @@ def decide(s, id, step, m, now, st, later=()):
 
 def _run_git(args, cwd=None):
     import subprocess
-    r = subprocess.run(["git"] + list(args), cwd=cwd or str(HERE.parent.parent), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+    r = subprocess.run(["git"] + list(args), cwd=cwd or str(HERE.parent.parent), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=__import__("runner").no_window())
     return r.returncode, (r.stdout + r.stderr)[-300:]
 
 def _gh(path, method="GET", fields=None):
@@ -54,7 +54,7 @@ def _gh(path, method="GET", fields=None):
     cmd = ["gh", "api"] + (["-X", method] if method != "GET" else []) + [path]
     for k, v in (fields or {}).items():
         for x in (v if isinstance(v, list) else [v]): cmd += ["-f" if not isinstance(x, bool) else "-F", f"{k}={x}"]
-    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, creationflags=__import__("runner").no_window())
     if r.returncode: raise RuntimeError((r.stdout + r.stderr)[:150])
     return json.loads(r.stdout) if r.stdout.strip() else {}
 
