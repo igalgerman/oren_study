@@ -161,6 +161,17 @@ T.tick(now=sun, send=sent.append, ctx=ctx(), c=C, notices=note)
 w = [s for s in sent if "סיכום" in s]; assert len(w) == 1 and "לשנות" in w[0] and "בחרתי" in w[0] and "אישור מיזוג" in w[0], sent
 T.tick(now=sun + 600, send=sent.append, ctx=ctx(), c=C, notices=note); assert len([s for s in sent if "סיכום" in s]) == 1
 
+# #1899: slack-dot-ids = the three private files exist (own OREN_HOME, no value read out)
+_h = Path(tempfile.mkdtemp()); _old = os.environ.get("OREN_HOME"); os.environ["OREN_HOME"] = str(_h)
+try:
+    assert T.run_check("slack-dot-ids", "o/a", lctx()) is False, "nothing yet"
+    (_h / "slack").mkdir()
+    for _n in ("dot_id", "bot_id"): (_h / "slack" / _n).write_text("X\n")
+    assert T.run_check("slack-dot-ids", "o/a", lctx()) is False, "dot_channel missing"
+    (_h / "slack" / "dot_channel").write_text("X\n"); assert T.run_check("slack-dot-ids", "o/a", lctx()) is True
+finally:
+    os.environ.pop("OREN_HOME", None) if _old is None else os.environ.__setitem__("OREN_HOME", _old)
+
 # ---- seed: idempotent; already-done items are seeded as done ----
 fk.rows.clear(); T._save({})
 cfg2 = {"projects": {"game": {"repos": ["o/g"]}, "data": {"repos": ["o/d"]}, "infra": {"repos": ["o/i"]}}}
