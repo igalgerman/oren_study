@@ -279,6 +279,19 @@ assert M.code_tick(NOW + 60, said.append, logs.append, lambda: restarts.append(1
 assert M.code_tick(NOW + 16 * 60, said.append, logs.append, lambda: False) is False and any("CODE OLD" in t for t in said), said   # restart failed twice over 15 min: alarm
 diffs.clear()
 assert M.code_tick(NOW + 99999, said.append, logs.append, lambda: restarts.append(1)) is False and M.load()["code"] == {}, "up to date again"
+# restart_self (the real one): the child must not inherit the old BOOT_ENV; a failed spawn takes the lock back
+popens = []
+_popen = subprocess.Popen
+subprocess.Popen = lambda *a, **k: popens.append(k) or None
+W.R.pythonw = lambda: "pythonw"
+os.environ[M.BOOT_ENV] = "OLDHEAD"
+assert W.restart_self() is True and len(popens) == 1
+assert M.BOOT_ENV not in popens[0]["env"] and popens[0]["env"].get("PATH") == os.environ.get("PATH"), "child env has no old boot head"
+assert os.environ[M.BOOT_ENV] == "OLDHEAD", "own env untouched"
+def _boom(*a, **k): raise OSError("spawn failed")
+subprocess.Popen = _boom
+assert W.restart_self() is False and W.R.FileLock("watchdog").info() and W.R.FileLock("watchdog").info()[0] == os.getpid(), "lock taken back on failure"
+subprocess.Popen = _popen
 # watchdog: a restart ends the process (fake _exit / spawn)
 exits, spawned = [], []
 W._exit = exits.append; W.restart_self = lambda: spawned.append(1) or True

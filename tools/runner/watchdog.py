@@ -29,7 +29,7 @@ Every minute it checks, deterministically:
   5h. #1209 orphan_tick, every 2 min: an in-progress cloud issue with an open lane PR and NO live run (PC reboot) -> handed to the lanes poller again at its step (review/fix/resolve/merge), logged
   5e. #187 once a week: tools/test_garden.py (test trim proposal: ONE issue 'Test trim proposal (week N)'; it never deletes a test)
   6. #1877 every tick (sync_minutes = 1): git pull --ff-only of the main checkout when clean (logs when it can't), so runner/watchdog/panel never run old code
-  6b. #326 mainsync.py: behind 10+ min or skipped twice in a row -> alarm (orchestrator + inspector, names the dirty files);
+  6b. #326 mainsync.py: behind 15+ min, fast-forward failed or tree dirty (at once) -> alarm (orchestrator + inspector, names the dirty files);
      a sync that changed the panel mod -> /reload-plugins to the orchestrator, CLAUDE.md/ORCHESTRATOR.md/inbox prompt -> re-read (when idle)
   7. #304: a network error (sync, or a tick that raised a network/timeout error) is retried next tick and only logged + told to the
      orchestrator on the NET_ALARM-th in a row; nightly.prune_if_due removes .runs/<n> of issues closed > 24 h once a day
@@ -668,13 +668,20 @@ SYNC_MIN = int(R.CFG.get("sync_minutes", 1))     # #1877: every tick
 _sync = {"last": 0.0, "msg": ""}
 
 def restart_self():
-    """#1877: start the new watchdog on the code now in the checkout, after freeing the lock; True when it was started (the caller exits)."""
+    """#1877: start the new watchdog on the code now in the checkout, after freeing the lock; True when it was started (the caller exits).
+    The child gets no BOOT_ENV (it would keep the OLD boot head and restart every 5 min); the lock is taken back if the spawn fails."""
+    import mainsync
+    lock = R.FileLock("watchdog", note="watchdog loop")
     try:
-        lock = R.FileLock("watchdog"); lock.__exit__()
-        subprocess.Popen([R.pythonw(), str(R.HERE / "watchdog.py")], cwd=str(R.MAIN_CHECKOUT), close_fds=True)
+        lock.__exit__()
+        env = {k: v for k, v in os.environ.items() if k != mainsync.BOOT_ENV}
+        subprocess.Popen([R.pythonw(), str(R.HERE / "watchdog.py")], cwd=str(R.MAIN_CHECKOUT), close_fds=True, env=env)
         return True
     except Exception as e:
-        log(f"restart (#1877) failed: {e!r}"); return False
+        log(f"restart (#1877) failed: {e!r}")
+        try: lock.__enter__()
+        except Exception: pass
+        return False
 
 def sync_tick():
     """Every SYNC_MIN minutes fast-forward the main checkout; log changes of state only. Network errors: retried next tick (#304).
