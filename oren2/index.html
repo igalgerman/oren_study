@@ -1462,8 +1462,8 @@ function evPost(o){let ab=0,tm=0;const st=EV.st;try{const body=JSON.stringify(o)
   return fetch(evBase()+'/api/log',{method:'POST',headers:{'content-type':'application/json'},body,signal:ac?ac.signal:undefined}).then(r=>{st.lst=r.status;if(r.ok){st.ok++;return true;}if(r.status>=500){st.srv++;o.maybe=1;}else{st.cli++;if(r.status!==408&&r.status!==429)o.rej=1;/* #1728 the server refuses this batch for good */}return false;},e=>{o.maybe=1;if(ab)st.abt++;else{st.net++;EV.err=String(e&&e.message||e).slice(0,100);}return false;}).then(x=>{clearTimeout(tm);EV.stV++;evStKeep();return x;});
  }catch(e){clearTimeout(tm);st.net++;EV.stV++;return Promise.resolve(false);}}
 const evStat=()=>Object.assign({},EV.st);
-function evMarks(){let n=0;if(EV.drop>EV.dm){EV.buf.unshift({i:++EV.n,t:Date.now(),k:'drp',n:EV.drop-EV.dm,tot:EV.drop});EV.dm=EV.drop;n++;}
-  if(EV.stV!==EV.stS){EV.stS=EV.stV;EV.buf.unshift(Object.assign({i:++EV.n,t:Date.now(),k:'snd'},evStat()));n++;}return n;}
+function evMarks(){let n=0;if(EV.drop>EV.dm){EV.buf.unshift(Object.assign({i:++EV.n,t:Date.now(),k:'drp',n:EV.drop-EV.dm,tot:EV.drop},isAuto()?{bot:1}:{}));/* #1736 markers carry bot:1 too (#1604) */EV.dm=EV.drop;n++;}
+  if(EV.stV!==EV.stS){EV.stS=EV.stV;EV.buf.unshift(Object.assign({i:++EV.n,t:Date.now(),k:'snd'},evStat(),isAuto()?{bot:1}:{}));n++;}return n;}
 function evStart(){try{if(EV.ssOk||EV.ssB)return;const e=EV.ssE;if(!e||EV.buf.indexOf(e)<0){EV.ssOk=1;return;}
   const later=()=>setTimeout(evStart,Math.min(30000,(window.__ssWait||2000)*Math.pow(2,Math.min(EV.ssN,5))));
   const fam=evFam();if(!fam||kidSave){if(!fam&&!kidSave&&!EV.nfc){EV.nfc=1;EV.st.nof++;EV.stV++;}EV.ssN++;later();return;}
@@ -4777,7 +4777,7 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
   const note=(q,ok)=>{if(!ask||q._n)return;q._n=1;try{LN.record(ask,ok,true,Date.now()-(q._t||Date.now()));}catch(e){}
     if(ok){wr=0;return;}if(++wr>=2&&lv>1){lv--;wr=0;for(let j=i+1;j<qs.length;j++)fit(qs[j]);}};
   const asked=new Set(dayQ(o.id));/* #732 the engine's due item is not asked again today while the bank has others */
-  const gen=()=>{const q=o.gen(qs.length);if(!pb||q.bank||q.key==null)return q;const c=[q];for(let j=0;j<24;j++){const x=o.gen(qs.length);if(x.key!=null&&!c.some(y=>y.key===x.key))c.push(x);}
+  const gen=()=>{const q=o.gen(qs.length);if(!pb||q.bank||q.key==null)return q;const c=[q];/* #1736 draw until 60 draws in a row bring nothing new (a fixed 24 draws missed a flag of a 10+ bank now and then, so another one was repeated early) */for(let j=0,m=0;j<400&&m<60;j++){const x=o.gen(qs.length);if(x.key!=null&&!c.some(y=>y.key===x.key)){c.push(x);m=0;}else m++;}
     try{const fr=c.filter(x=>!seen.has(x.key)),nw=fr.filter(x=>!asked.has(x.key));const r=LN.pickItem(pb,(nw.length?nw:fr).map(x=>({k:x.key})));const x=r&&c.find(y=>y.key===r.item.k);if(x)return Object.assign(x,{bank:pb});}catch(e){}return q;};
   /* #1000 the parent's-words questions (keys own-*) come back every round: they are never skipped as 'asked today', so they do not use up the tries of the others */
   const nQ=o.n;while(qs.length<nQ&&t++<400){const q=gen();const k=q.key||(q.pr+'|'+q.ans);if(seen.has(k)||(asked.has(k)&&t<300&&!/^own-/.test(k)))continue;seen.add(k);qs.push(fit(q));}
@@ -5682,7 +5682,7 @@ function login(then){if(O.isParentPlay){parentOn=true;then&&then();return;}const
     <input id="pw1" type="password" class="pgin" autocomplete="off" placeholder="סיסמה" aria-label="סיסמה">${first?'<input id="pw2" type="password" class="pgin" autocomplete="off" placeholder="שוב את הסיסמה" aria-label="אימות סיסמה">':''}<div class="pgerr" id="pgErr"></div></div>`;
   const row=h('div','btnrow');const no=h('button','bigbtn plain sm','<span>ביטול</span>');no.onclick=()=>{ov.hidden=true;};const ok=h('button','bigbtn sm','<span>'+(first?'שמירה וכניסה':'כניסה')+'</span>');row.append(no,ok);
   if(!first){const fg=h('button','plink','שכחתי סיסמה');fg.onclick=()=>forgot(then);ov.firstChild.append(row,fg);}else ov.firstChild.appendChild(row);
-  const p1=$('#pw1'),p2=$('#pw2');setTimeout(()=>p1.focus(),60);const err=t=>{$('#pgErr').textContent=t;sfx.no();};
+  const p1=$('#pw1'),p2=$('#pw2');setTimeout(()=>{if(!ov.contains(document.activeElement)||document.activeElement===ov)p1.focus();},60);/* #1736 only when nothing in the form has focus yet: it used to pull the focus back from the second field a person (or a fast test) had already started to fill */const err=t=>{$('#pgErr').textContent=t;sfx.no();};
   const go=async()=>{const a=p1.value;if(first){if(a.length<4)return err('לפחות 4 תווים');if(a!==p2.value)return err('הסיסמאות לא זהות');st.pw=await hash(a);st.pwT=Date.now();O.persist();}
     else if(await hash(a)!==st.pw){p1.value='';return err('סיסמה שגויה');}
     parentOn=true;ov.hidden=true;sfx.yes(2);then&&then();};

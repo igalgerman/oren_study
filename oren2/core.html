@@ -1354,8 +1354,8 @@ function evPost(o){let ab=0,tm=0;const st=EV.st;try{const body=JSON.stringify(o)
   return fetch(evBase()+'/api/log',{method:'POST',headers:{'content-type':'application/json'},body,signal:ac?ac.signal:undefined}).then(r=>{st.lst=r.status;if(r.ok){st.ok++;return true;}if(r.status>=500){st.srv++;o.maybe=1;}else{st.cli++;if(r.status!==408&&r.status!==429)o.rej=1;/* #1728 the server refuses this batch for good */}return false;},e=>{o.maybe=1;if(ab)st.abt++;else{st.net++;EV.err=String(e&&e.message||e).slice(0,100);}return false;}).then(x=>{clearTimeout(tm);EV.stV++;evStKeep();return x;});
  }catch(e){clearTimeout(tm);st.net++;EV.stV++;return Promise.resolve(false);}}
 const evStat=()=>Object.assign({},EV.st);
-function evMarks(){let n=0;if(EV.drop>EV.dm){EV.buf.unshift({i:++EV.n,t:Date.now(),k:'drp',n:EV.drop-EV.dm,tot:EV.drop});EV.dm=EV.drop;n++;}
-  if(EV.stV!==EV.stS){EV.stS=EV.stV;EV.buf.unshift(Object.assign({i:++EV.n,t:Date.now(),k:'snd'},evStat()));n++;}return n;}
+function evMarks(){let n=0;if(EV.drop>EV.dm){EV.buf.unshift(Object.assign({i:++EV.n,t:Date.now(),k:'drp',n:EV.drop-EV.dm,tot:EV.drop},isAuto()?{bot:1}:{}));/* #1736 markers carry bot:1 too (#1604) */EV.dm=EV.drop;n++;}
+  if(EV.stV!==EV.stS){EV.stS=EV.stV;EV.buf.unshift(Object.assign({i:++EV.n,t:Date.now(),k:'snd'},evStat(),isAuto()?{bot:1}:{}));n++;}return n;}
 function evStart(){try{if(EV.ssOk||EV.ssB)return;const e=EV.ssE;if(!e||EV.buf.indexOf(e)<0){EV.ssOk=1;return;}
   const later=()=>setTimeout(evStart,Math.min(30000,(window.__ssWait||2000)*Math.pow(2,Math.min(EV.ssN,5))));
   const fam=evFam();if(!fam||kidSave){if(!fam&&!kidSave&&!EV.nfc){EV.nfc=1;EV.st.nof++;EV.stV++;}EV.ssN++;later();return;}

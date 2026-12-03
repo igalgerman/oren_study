@@ -87,6 +87,13 @@ none = S.row_from_comments("reviewer", ["Reviewed by hand.\nVERDICT: PASS"], "s"
 assert none["missing"] == ["code-review"], none                      # no self-report = used nothing
 bad = S.row_from_comments("reviewer", ["SKILL-LOAD-FAILED: code-review\nSKILLS-USED: code-review\nVERDICT: PASS"], "s", 10**7)
 assert bad["failed"] == ["code-review"] and bad["missing"] == ["code-review"], bad
+# #1724: the plugin name failed to load, the project copy mp-code-review loaded = the accepted fallback, no alarm
+fb = S.row_from_comments("reviewer", ["SKILL-LOAD-FAILED: mattpocock-skills:code-review\nSKILLS-USED: mp-code-review\nVERDICT: PASS"], "s", 10**7)
+assert fb["missing"] == [] and fb["used"] == ["code-review"], fb
+fb2 = S.row_from_comments("reviewer", ["SKILL-LOAD-FAILED: mp-code-review\nSKILLS-USED: mp-code-review"], "s", 10**7)
+assert fb2["missing"] == ["code-review"], fb2                         # the same name failed and used is still a miss
+runs4 = Path(tempfile.mkdtemp()); S.record(fb, runs4)
+assert S.tick(lambda *a: 1/0, now=10**7 + 5, runs=runs4) == ""        # the alarm does not count the accepted copy
 assert S.row_from_comments("worker", ["SKILLS-USED: mp-tdd, mattpocock-skills:pr"], "s")["missing"] == []
 assert S.row_from_comments("nobody", ["x"]) is None
 # the runner hook records it (role from the task prompt) and the alarm sees it

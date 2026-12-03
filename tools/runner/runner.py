@@ -191,7 +191,7 @@ POLISH_TITLE = "Polish backlog ("
 # #1597: how every worker/reviewer handles skills: plugin first, the project copy `.claude/skills/mp-<name>` second, by hand last; always visible.
 # `SKILLS-USED:` is the self-report the runner turns into a usage row for CLOUD sessions (their transcripts never reach this machine).
 SKILL_NOTE = (" Skills (#1597): load each skill by its plugin name (mattpocock-skills:<name>); if that cannot load, load the project copy `mp-<name>` "
-              "(.claude/skills/mp-<name>/SKILL.md). If neither loads, put the line `SKILL-LOAD-FAILED: <name>` in your comment and do the step by hand. "
+              "(.claude/skills/mp-<name>/SKILL.md; the skills alarm accepts the project copy as the required skill, list it in SKILLS-USED and do not write SKILL-LOAD-FAILED for the plugin name). If neither loads, put the line `SKILL-LOAD-FAILED: <name>` in your comment and do the step by hand. "
               "As its own line just before your final RESULT:/VERDICT: line put `SKILLS-USED: <short names of the skills you really loaded, comma separated>` (names only). ")
 LIGHT_REVIEW = ("This is a lighter review (#1478): the PR only changes docs. Skip the code-review skill. Check only: it does what the issue's Acceptance list says, "
                 "facts and paths are right, no private data (no kid name, no play data), no unrelated changes. Keep the comment short.")

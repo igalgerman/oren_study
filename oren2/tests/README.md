@@ -57,3 +57,9 @@ Needs Node and the `playwright` package with Chromium (no npm install inside the
 - A finished or quit mission (path done mark, `daily.q`) is not offered again the same day, on any synced device: sync joins both copies' finished missions.
 - A finite bank item is not shown again until its bank is used up (`LEARN.pickItem`). Wrong items come back on schedule (1, 2, 4, 8 days): that is the only intended repeat, plus the math drill (`math`), which repeats by design as spaced practice.
 - Tests: `norepeat.test.js` (sync join + a sweep over every home activity).
+
+## Wait rules under load (#1736)
+- Never assert after a fixed `sleep` for something the page or the fake server does later (a send, a save, a timeout, a screen after a login). Poll for the condition (`for (k < 50 && !cond) await sleep(100)`, or `waitForSelector`) with a few seconds of room, then assert.
+- A test of "nothing more happens" (no retry loop) first waits for the thing that must happen once (the first failing send), then takes its baseline. A page timer that sends by itself (the 60 s tick) is held back with `window.__logGap = 60000` during that check.
+- The parent login goes through `L.parentLogin(page, open, nextSelector)` (lib.js): it waits for the next screen, retries once and prints the page state when it still fails.
+- A suite that is slow under load is made cheaper; its budget line in `budget.txt` is not raised to hide a flake.

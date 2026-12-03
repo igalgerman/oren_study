@@ -23,7 +23,7 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
   await P.addInitScript(() => { window.__fast = true; window.__moments = false; window.__famGap = 0; window.__parPull = 400; });
   await P.goto(BASE); await P.waitForFunction(() => window.OREN && window.OREN.family && window.TAL, null, { timeout: 20000 }); await L.noCoach(P);
   const txt = () => P.evaluate(() => document.querySelector('#sPar').textContent);
-  await P.evaluate(() => window.TAL.parentPanel('day')); await sleep(300);
+  await P.evaluate(() => window.TAL.parentPanel('day')); await until(P, () => /עוד לא שיחק היום/.test(document.querySelector('#sPar').textContent), null, 8000);   // #1736 wait for the line, not a fixed sleep
   { const t = await txt(); ok('#621 not played yet today, no heartbeat: "עוד לא שיחק היום"', /עוד לא שיחק היום/.test(t) && !/משחק עכשיו/.test(t), t.slice(0, 160)); }
   const id = await K.evaluate(() => window.TAL.dailyPool().find(id => !/^arc-|^ln-/.test(id)));
   await K.evaluate(id => { window.TAL.ACT[id].run(() => {}); document.querySelector('#hud').hidden = false; window.OREN.timeTick(); }, id);
@@ -32,9 +32,10 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
   await P.evaluate(() => window.TAL.parentPanel('rem')); await sleep(300);
   { const t = await txt(); ok('#621 health part while he plays: no "עוד לא שיחק היום"', !/עוד לא שיחק היום/.test(t), t.slice(0, 200)); }
   /* he stops: no heartbeat for 10 min (stale now.t), still no finished rows -> the line is back */
-  await K.close(); const stale = await P.evaluate(() => Date.now() - 10 * 60000); const sv = JSON.parse(KV2.get(FAM)); sv.now = Object.assign(sv.now || {}, { t: stale, s: stale }); KV2.set(FAM, JSON.stringify(sv));
+  await K.close(); { let last = null; for (let k = 0; k < 30; k++) { const cur = KV2.get(FAM); if (cur === last) break; last = cur; await sleep(300); } }   /* #1736 his last save may still be on its way: let the server copy settle before it is made stale by hand */
+  const stale = await P.evaluate(() => Date.now() - 10 * 60000); const sv = JSON.parse(KV2.get(FAM)); sv.now = Object.assign(sv.now || {}, { t: stale, s: stale }); KV2.set(FAM, JSON.stringify(sv));
   await P.evaluate(t => { const O = window.OREN; O.realSave.now = Object.assign(O.realSave.now || {}, { t, s: t }); const T = window.TAL; T.S().time && delete T.S().time[O.today()];
-    const hd = (O.realSave.health || {})[O.today()]; if (hd) hd.dom = {}; window.TAL.parentPanel('day'); }, stale); await sleep(300);
+    const hd = (O.realSave.health || {})[O.today()]; if (hd) hd.dom = {}; window.TAL.parentPanel('day'); }, stale); await until(P, () => /עוד לא שיחק היום/.test(document.querySelector('#sPar').textContent) && !/משחק עכשיו/.test(document.querySelector('#sPar').textContent), null, 8000);   // #1736
   { const t = await txt(); ok('#621 stale heartbeat, no rows: "עוד לא שיחק היום" again', /עוד לא שיחק היום/.test(t) && !/משחק עכשיו/.test(t), t.slice(0, 200)); }
   await P.context().close(); await K.context().close(); s2.close(); }
 (async () => { const b = await chromium.launch(); const errs = []; const BASE = 'http://localhost:' + srv.address().port + '/';
@@ -54,7 +55,7 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
   const B = await (await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage(); B.on('pageerror', e => errs.push('B ' + e.message)); B.setDefaultTimeout(8000);
   await B.addInitScript(() => { window.__fast = true; window.__moments = false; window.__famGap = 0; window.__parPull = 400; });
   await B.goto(BASE); await B.waitForFunction(() => window.OREN && window.OREN.family && window.TAL && window.TAL.S().daily, null, { timeout: 20000 }).catch(() => { });
-  await B.evaluate(() => window.TAL.parentPanel('day')); await sleep(300);
+  await B.evaluate(() => window.TAL.parentPanel('day')); await until(B, () => document.querySelectorAll('#sPar .pday .dllog .dlrow').length >= 1 && document.querySelectorAll('#sPar .pday .pdplan .pn').length >= 1, null, 8000);   // #1736 wait for the day to arrive from the server, not a fixed sleep
   const view = () => B.evaluate(() => { const v = document.querySelector('#sPar .pday'); return { day: (v.querySelector('.pdday') || {}).textContent, did: [...v.querySelectorAll('.dllog .dlrow')].map(r => r.textContent),
     plan: [...v.querySelectorAll('.pdplan .pn')].map(r => r.textContent), txt: v.textContent }; });
 
@@ -165,9 +166,11 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
     ok('#614 right after the tap the parent sees "נשלח…"', /נשלח…/.test(await nowTxt()), await nowTxt());
     ok('#614 (the skip is on the server)', ((JSON.parse(KV.values().next().value).set || {}).pc || []).some(c => c.i === nid));
     /* each test page has its own fake clock from its load, so C's write gets a later time by hand (like a device whose clock runs ahead) */
-    await C.evaluate(() => { const O = window.OREN, s = window.TAL.S().set; s.brk = 30; O.persist(); O.save.setT = Date.now() + 600000; return O.famNow(); }); await sleep(300);
+    await C.evaluate(() => { const O = window.OREN, s = window.TAL.S().set; s.brk = 30; O.persist(); O.save.setT = Date.now() + 600000; return O.famNow(); });
+    /* famNow() does nothing while another sync of that page is still in flight (it only marks the save dirty), so ask again until C's save is on the server (a fixed sleep was too short under load) */
+    for (let k = 0; k < 80 && JSON.parse(KV.values().next().value).set.brk !== 30; k++) { await sleep(100); await C.evaluate(() => window.OREN.famNow()); }
     const srvPc = (JSON.parse(KV.values().next().value).set || {}).pc || [];
-    ok('#614 a later save from another parent copy keeps the skip on the server', srvPc.some(c => c.i === nid) && JSON.parse(KV.values().next().value).set.brk === 30, JSON.stringify(srvPc.map(c => c.k)));
+    ok('#614 a later save from another parent copy keeps the skip on the server', srvPc.some(c => c.i === nid) && JSON.parse(KV.values().next().value).set.brk === 30, JSON.stringify({ k: srvPc.map(c => c.k), skip: srvPc.some(c => c.i === nid), brk: JSON.parse(KV.values().next().value).set.brk }));
     await C.context().close();
     ok('#614 his device is offline: after 30 s the parent sees "המשחק לא קיבל עדיין"', await until(B, () => /המשחק לא קיבל עדיין/.test((document.querySelector('#sPar .pnow') || {}).textContent || ''), null, 6000), await nowTxt());
     await A.unroute('**/api/save/**');
