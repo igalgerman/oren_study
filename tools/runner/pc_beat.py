@@ -10,13 +10,15 @@ def repo(cfg=None):
     return projects.repo_for((cfg or {}).get("pc_beat_project", "infra"))
 
 def gh_write(repo_, name, value, timeout=20):
-    """Real writer: -> (ok, why). PATCH the variable; 404 = not created yet -> POST it. Never raises."""
+    """Real writer: -> (ok, why). PATCH the variable; 404 = not created yet -> POST it. Never raises.
+    Goes through runner.run: inside a watchdog tick it is bounded and, after one gh timeout, skipped at once (#365)."""
     base = f"repos/{repo_}/actions/variables"
     try:
-        r = subprocess.run(["gh", "api", "-X", "PATCH", f"{base}/{name}", "-f", f"name={name}", "-f", f"value={value}"], capture_output=True, text=True, timeout=timeout)
-        if r.returncode and "404" in (r.stdout + r.stderr):
-            r = subprocess.run(["gh", "api", "-X", "POST", base, "-f", f"name={name}", "-f", f"value={value}"], capture_output=True, text=True, timeout=timeout)
-        return (r.returncode == 0), ("" if r.returncode == 0 else (r.stderr or r.stdout).strip()[:120])
+        import runner as R
+        rc, out = R.run(["gh", "api", "-X", "PATCH", f"{base}/{name}", "-f", f"name={name}", "-f", f"value={value}"], timeout=timeout)
+        if rc and "404" in out:
+            rc, out = R.run(["gh", "api", "-X", "POST", base, "-f", f"name={name}", "-f", f"value={value}"], timeout=timeout)
+        return (rc == 0), ("" if rc == 0 else out.strip()[:120])
     except Exception as e:
         return False, type(e).__name__
 
