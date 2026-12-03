@@ -303,11 +303,18 @@ def _balance(pts, now):
     since that refill, and next_refill moves one month on. Local file ~/.oren/credit_budget.json only (never in the repo). -> (usd or None, next refill epoch or None)."""
     try: f = json.loads(_budget_path().read_text(encoding="utf-8"))
     except Exception: return None, None
-    num = lambda k: f.get(k) if isinstance(f, dict) and isinstance(f.get(k), (int, float)) and not isinstance(f.get(k), bool) else None
+    def num(k):   # #1801: a number, or a numeric string ("30.5"); anything else is unknown
+        v = f.get(k) if isinstance(f, dict) else None
+        if isinstance(v, str):
+            try: v = float(v)
+            except ValueError: return None
+        return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
     monthly, snap, st, nx = num("monthly_credit_usd"), num("balance_snapshot_usd"), _day_epoch((f or {}).get("snapshot_time")) if isinstance(f, dict) else None, _day_epoch((f or {}).get("next_refill")) if isinstance(f, dict) else None
     start, base, n = st, snap, 0
     if nx is not None and monthly is not None:
-        while nx <= now and n < 24: start, base = nx, float(monthly); nx = _add_month(nx); n += 1
+        while nx <= now and n < 24:
+            if st is None or nx > st: start, base = nx, float(monthly)   # #1801: a snapshot taken after the refill already holds it: no reset
+            nx = _add_month(nx); n += 1
     if start is None or base is None: return None, nx
     return round(max(0.0, base - sum(u for t, u in pts if t >= start)), 2), nx
 
@@ -322,8 +329,9 @@ def _day_epoch(v, end_of_day=False):
         if len(s) == 10:
             u = calendar.timegm(datetime.fromisoformat(s).timetuple()) + (86400 - 60 if end_of_day else 0)
             return u - _il().offset_hours(u) * 3600
-        t = datetime.fromisoformat(s.replace("Z", "+00:00"))
-        return t.timestamp() if t.tzinfo else None
+        t = datetime.fromisoformat(s.replace("Z", "+00:00").replace(" ", "T", 1) if "T" not in s else s.replace("Z", "+00:00"))
+        if t.tzinfo: return t.timestamp()
+        u = calendar.timegm(t.timetuple()); return u - _il().offset_hours(u) * 3600   # #1801: no offset = Israel local time
     except Exception: return None
 
 def _add_month(t):
