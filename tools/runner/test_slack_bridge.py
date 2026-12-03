@@ -72,6 +72,41 @@ assert out.sent == [] and len(out.flags) == 1 and KID not in out.flags[0] and "x
 assert br.handle({"type": "hello"}) is None and br.handle({"envelope_id": "E6", "type": "slash_commands", "payload": {"text": "run x"}}) == {"envelope_id": "E6"}
 assert out.sent == [], "only message events are ever forwarded"
 
+# ---------- #1884 instant top-level post to the dot channel ----------
+class Clk:
+    def __init__(s): s.t = 5000.0
+    def __call__(s): return s.t
+def mki(names=NAMES, dot_channel="CDOT1", clk=None):
+    out = Out(); clk = clk or Clk()
+    b = B.Bridge(OWNER, send=out.send, flag=out.flag, names=names, clock=clk, api_topics=type("T", (), {"_check": lambda s, t: None})(), post=(out.post if names else None), state={})
+    b.dot_channel = dot_channel
+    return b, out, clk
+def r_ok(o): return all(r == "inspector" for r, _ in o.sent)
+def inst(text, by="inspector"): return {"op": "instant", "topic": "dot", "text": text, "by": by}
+b, out, clk = mki()
+assert b.outbox(inst("status please")) == "posted" and out.posted == [("CDOT1", "status please")], "instant post goes out once, top-level in the dot channel"
+b.flush(); assert len(out.posted) == 1, "flush does not post it again (no digest)"
+assert b.outbox(inst("again", by="")) == "refused" and len(out.posted) == 1, "no inspector marker: refused"
+clk.t += 11; assert b.outbox(inst("same text")) == "posted"; clk.t += 11
+assert b.outbox(inst("same text")) == "refused" and len(out.posted) == 2, "identical text is not posted twice"
+b, out, clk = mki()
+assert b.outbox(inst("one")) == "posted"; clk.t += 5
+assert b.outbox(inst("two")) == "refused" and "out:instant-rate" in out.flags and len(out.posted) == 1, "one per 10 s: refused with a reason, not queued"
+for i in range(5): clk.t += 11; assert b.outbox(inst(f"m{i}")) == "posted"
+clk.t += 11; assert b.outbox(inst("seventh")) == "refused" and len(out.posted) == 6, "6 per hour"
+b.flush(); assert len(out.posted) == 6 and not b.digest.pending, "a refused instant post is never queued into the digest"
+ref = [t for r, t in out.sent if "REFUSED (instant-rate)" in t]
+assert ref and r_ok(out) and KID not in " ".join(t for _, t in out.sent), "a refused instant post tells the inspector over hc (reason word only, no text)"
+assert B.OUTBOX_POLL_S <= 2 and "recv_s=OUTBOX_POLL_S" in open(B.__file__, encoding="utf-8").read(), "the loop reads the outbox every 2 s at most (was 15)"
+clk.t += 3600; assert b.outbox(inst("later")) == "posted", "the hour window moves on"
+b, out, clk = mki()
+assert b.outbox(inst(f"hello {KID}")) == "dropped" and out.posted == [] and KID not in " ".join(out.flags), "a kid name is refused (and not echoed in the flag)"
+assert b.outbox(inst("token xoxb-1111111111-aaaaaaaaaa")) == "dropped" and out.posted == []
+b, out, clk = mki(names=[]); assert b.outbox(inst("hi")) == "refused" and out.posted == [], "empty names list: fail closed"
+b, out, clk = mki(dot_channel=""); assert b.outbox(inst("hi")) == "refused" and out.posted == [], "no dot channel id: refused"
+b, out, clk = mki(); assert b.outbox(inst("hey <@U0BOT> @here <!channel> @channel x")) == "posted" and out.posted[0][1] == "hey x", "mentions are stripped: plain text, no wake"
+b, out, clk = mki(); b.outbox({"op": "post", "topic": "alarms", "text": "line", "by": "inspector"}); assert out.posted == [] and b.digest.pending == {"alarms": ["line"]}, "a digest post is unchanged"
+
 # no shell, merge or settings call is reachable from slack_bridge.py (static check)
 src = (HERE / "slack_bridge.py").read_text(encoding="utf-8")
 tree = ast.parse(src); mods = set()
@@ -399,6 +434,13 @@ assert IO.main(["post", "--topic", "alarms", "--text", "hi"]) == 2 and not (OB.e
 assert IO.main(["post", "--topic", "alarms", "--text", "hi", "--as", "orchestrator"]) == 2 and not (OB.exists() and list(OB.glob("*.json")))
 assert IO.main(["post", "--topic", "alarms", "--text", "hi", "--as", "inspector"]) == 0
 q = [json.loads(f.read_text()) for f in OB.glob("*.json")]; assert q and q[0]["by"] == "inspector" and q[0]["op"] == "post"
+q0 = list(OB.glob("*.json")); [f.unlink() for f in q0]
+assert IO.main(["post", "--instant", "--topic", "dot", "hi", "--as", "orchestrator"]) == 2 and not (OB.exists() and list(OB.glob("*.json"))), "instant: another role is refused"
+assert IO.main(["post", "--instant", "--topic", "alarms", "hi", "--as", "inspector"]) == 2, "instant is for the dot channel only"
+for f in OB.glob("*.json"): f.unlink()
+assert IO.main(["post", "--instant", "--topic", "dot", "hi there", "--as", "inspector"]) == 0
+q = [json.loads(f.read_text()) for f in OB.glob("*.json")]; assert q and q[0]["op"] == "instant" and q[0]["text"] == "hi there" and q[0]["by"] == "inspector"
+for f in OB.glob("*.json"): f.unlink()
 try: IO.queue_as({"op": "post", "topic": "alarms", "text": "x"}, "executor"); raise SystemExit("must refuse")
 except PermissionError: pass
 st_q = Path(os.environ["RUNNER_RUNS"]); (st_q / "inspector_mod.json").write_text(json.dumps({"qs": [{"text": "שאלה אחת", "en": "one"}, {"text": "", "en": "two"}]}))

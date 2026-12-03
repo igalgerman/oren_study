@@ -50,6 +50,7 @@ def load_universe(path=None):
 def areas(uni, kind=None):
     """{id: display name} of everything the universe lists (strings, or objects with an id and an optional name); a device class too for slow / save."""
     out = dict(DEVICES) if kind in ("slow", "save") else {}
+    if kind == "slow": out["site"] = "the site"   # S3: the site's own speed (#1069 G7), the slow kind only
     for key in ("screens", "worlds", "items", "missions"):
         for x in (uni or {}).get(key) or []:
             if isinstance(x, str): out[x] = x
@@ -102,7 +103,7 @@ def file_all(conclusions, uni, dry=True, run=None):
         cmd = [sys.executable, str(HERE / "file.py"), "issue", "--project", PROJECT, "--title", it["title"], "--body", it["body"]]
         for l in it["labels"]: cmd += ["--label", l]
         r = run(cmd)
-        out["filed"].append({"title": it["title"], "rc": r.returncode, "out": (r.stdout or "").strip()[-200:]})
+        out["filed"].append({"title": it["title"], "rc": r.returncode, "out": (r.stdout or "").strip()[-200:], "err": (r.stderr or "").strip()[-300:]})
     return out
 
 # ---------- #1082 on/off trials: the conclusion of a finished trial is ONE word from a closed list for one registered trial id ----------

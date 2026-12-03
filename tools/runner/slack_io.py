@@ -192,15 +192,18 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     if not names: _flag("no-names-list: outbound off")
     ids = {k: v for k, v in (("owner", conf.owner_id), ("dot", conf.dot_id), ("roy", conf.roy_id)) if v}      # #1867 sender ids from the private folder
     alarm = lambda m: br.send("inspector", m)
-    br.tiers = TI.Tiers(home, ids, alarm=alarm, clock=clock); br.bot_id = conf.bot_id
+    br.dot_channel = conf.dot_channel or ""; br.tiers = TI.Tiers(home, ids, alarm=alarm, clock=clock); br.bot_id = conf.bot_id
     if names: br.tasks = TI.DotTasks(br.tiers, lambda ch, t: msgs.post(topics.ensure(ch[len(B.PREFIX):] if ch.startswith(B.PREFIX) else ch), t), br.send, alarm)
     br.reply = (lambda ch, ts, t: msgs.post(ch, t, thread_ts=ts)) if names else None      # no names list: no reply post (fail closed, #1873)
+    last_good = {}      # #1883: topic -> channel id from its last good ensure: one failed lookup must not silently drop a channel
     def subscribed():      # the channels Roy's requests count in: the read list of slack_allow.json + the owner channel + the private dot channel
         out = {c for c in (conf.channel, conf.dot_channel) if c}
         for n in T.allow()["read"]:
-            if n[len(B.PREFIX):] in B.ALLOWED_TOPICS:
-                try: out.add(topics.ensure(n[len(B.PREFIX):]))
-                except Exception: pass
+            t = n[len(B.PREFIX):]
+            if t in B.ALLOWED_TOPICS:
+                try: last_good[t] = topics.ensure(t)
+                except Exception: _flag("roy-channels:ensure-failed:" + t)      # reason + topic name only, visible (was silent)
+                if t in last_good: out.add(last_good[t])
         return out
     br.roy_channels = subscribed
     return br
@@ -240,7 +243,7 @@ def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("run")
-    p = sub.add_parser("post"); p.add_argument("--topic", required=True); p.add_argument("--text", required=True); p.add_argument("--as", dest="role", default="")
+    p = sub.add_parser("post"); p.add_argument("--topic", required=True); p.add_argument("--text"); p.add_argument("text_pos", nargs="?", default=None); p.add_argument("--instant", action="store_true"); p.add_argument("--as", dest="role", default="")      # #1884 --instant: top-level post in the dot channel at once
     d = sub.add_parser("dot"); d.add_argument("--text", required=True); d.add_argument("--as", dest="role", default="")      # #1857 a request for the oren-dot
     r = sub.add_parser("reply"); r.add_argument("--channel", required=True); r.add_argument("--thread", required=True); r.add_argument("--text", required=True); r.add_argument("--as", dest="role", default="")      # #1873 FACTORY OK|NO in the dot's thread
     an = sub.add_parser("answer"); an.add_argument("id"); an.add_argument("verdict", choices=("ok", "no")); an.add_argument("--reason", default=""); an.add_argument("--as", dest="role", default="")      # #1867
@@ -249,7 +252,15 @@ def main(argv):
     t = sub.add_parser("topic"); t.add_argument("op", choices=("create", "archive")); t.add_argument("topic"); t.add_argument("--as", dest="role", default="")
     a = ap.parse_args(argv)
     if a.cmd == "run": return main_run()
-    if a.role != "inspector": print("refused: only the inspector posts or manages channels (--as inspector)"); return 2
+    if a.role != "inspector":
+        if getattr(a, "instant", False): _flag("out:instant-role")      # #1884 flagged (reason word only)
+        print("refused: only the inspector posts or manages channels (--as inspector)"); return 2
+    if a.cmd == "post":
+        a.text = a.text if a.text is not None else a.text_pos
+        if a.text is None: print("refused: no text"); return 2
+        if a.instant:
+            if a.topic != "dot": print("refused: --instant is for --topic dot only"); return 2
+            queue_as({"op": "instant", "topic": "dot", "text": a.text}, a.role); print("queued (posted at once in the dot channel; refused over 6/hour or 1 per 10 s)"); return 0
     if a.cmd == "reply":
         if not B.REPLY_RE.match(a.text): print("refused: the text must start with FACTORY OK or FACTORY NO"); return 2
         queue_as({"op": "reply", "channel": a.channel, "thread": a.thread, "text": a.text}, a.role); print("queued (posted at once if the thread is a forwarded roy_id post)"); return 0

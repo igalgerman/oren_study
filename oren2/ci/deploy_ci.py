@@ -308,6 +308,32 @@ def tour_result(log):
     return ("pass", "") if rest == "PASS" else ("fail", rest[len("FAIL"):].strip() if rest.startswith("FAIL") else rest)
 
 STATUS_DEPLOY, STATUS_TOUR = "deploy", "deploy-tour"
+STATUS_SCREENS = "game-screens"
+
+def screens_result(log):
+    """#1226 (G8): oren2/ci/screens.js prints `SCREENS: PASS`, `SCREENS: FAIL id,id` or `SCREENS: ERROR` (a crash, or the page did not load) last
+    -> (pass, []) | (fail, [ids]) | (error, []) when it did not finish (ERROR, no line, or ids that are not screen ids such as `sKing`)."""
+    import re
+    lines = [l.strip() for l in (log or "").splitlines() if l.strip().startswith("SCREENS:")]
+    if not lines: return "error", []
+    rest = lines[-1][len("SCREENS:"):].strip()
+    if rest == "PASS": return "pass", []
+    m = re.fullmatch(r"FAIL ([A-Za-z][A-Za-z0-9]{0,39}(?:,[A-Za-z][A-Za-z0-9]{0,39})*)", rest)
+    return ("fail", sorted(set(m[1].split(",")))) if m else ("error", [])
+
+def screens_status(res, ids):
+    """The commit status of the every-screen walk (the game-health engine reads it: description `PASS` or `FAIL id,id`, ids only; `error` = the walk did not finish, so no verdict)."""
+    if res == "pass": return (STATUS_SCREENS, "success", "PASS")
+    if res == "fail": return (STATUS_SCREENS, "failure", ("FAIL " + ",".join(ids))[:140])
+    return (STATUS_SCREENS, "error", "the walk did not finish")
+
+def post_screens(env, run=subprocess.run):
+    """Posts screens_status() from env SCREENS / SCREEN_IDS on env SHA of env GITHUB_REPOSITORY. -> True when it was written (or there is nothing to post on)."""
+    sha, repo = env.get("SHA", ""), env.get("GITHUB_REPOSITORY", "")
+    if not sha or not repo: return True
+    ctx, state, desc = screens_status(env.get("SCREENS", ""), [i for i in env.get("SCREEN_IDS", "").split(",") if i])
+    p = run(["gh", "api", f"repos/{repo}/statuses/{sha}", "-f", f"state={state}", "-f", f"context={ctx}", "-f", f"description={desc}", "-f", f"target_url={env.get('RUN_URL', '')}"], capture_output=True, text=True)
+    return not p.returncode
 
 def statuses(job_status, tour, repro, prev):
     """#815: pure -> [(context, state, description)]. The workflow writes no issue: these commit statuses on the deployed sha are read by the
@@ -386,6 +412,13 @@ def main(argv, attempted=attempted_cache):
         _append("GITHUB_OUTPUT", f"tour={res}\nrepro={repro.replace(chr(10), ' ')[:500]}\n")
         text = f"\n## Regression tour on production: {'ok' if res == 'pass' else 'FAILED'}\n\n{repro}\n"; _append("GITHUB_STEP_SUMMARY", text); print(text)
         return 0
+    if len(argv) == 2 and argv[0] == "screens":
+        res, ids = screens_result(open(argv[1], encoding="utf-8", errors="replace").read())
+        _append("GITHUB_OUTPUT", f"screens={res}\nscreen_ids={','.join(ids)}\n")
+        text = f"\n## Every screen on production: {'ok' if res == 'pass' else 'FAILED: ' + ', '.join(ids) if res == 'fail' else 'did not finish'}\n"; _append("GITHUB_STEP_SUMMARY", text); print(text)
+        return 0
+    if argv == ["screens-status"]:
+        ok = post_screens(os.environ); print("game-screens status " + ("posted" if ok else "FAILED to post")); return 0 if ok else 1
     if argv == ["status"]:
         done, bad = post_statuses(os.environ)
         print("statuses posted: " + (", ".join(done) or "none"))

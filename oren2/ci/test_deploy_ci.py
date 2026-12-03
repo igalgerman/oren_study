@@ -143,6 +143,26 @@ d.post_statuses = lambda env: (["deploy"], ["deploy-tour"]); assert d.main(["sta
 d.post_statuses = lambda env: (["deploy", "deploy-tour"], []); assert d.main(["status"]) == 0
 d.post_statuses = real_post
 print("ok tour (#618) + statuses (#815)")
+# #1226 (G8): the every-screen walk -> the `game-screens` commit status the game-health engine reads (description `PASS` or `FAIL id,id`, ids only)
+assert d.screens_result("PASS every screen opens desktop (12 screens)\nSCREENS: PASS\n") == ("pass", [])
+assert d.screens_result("FAIL x\nSCREENS: FAIL sKing,sTal,sKing") == ("fail", ["sKing", "sTal"])
+assert d.screens_result("Error: browser crashed\n") == ("error", []) and d.screens_result("SCREENS: FAIL the page did not load") == ("error", [])
+# a crash or a page that did not load is `error` (grey), never a list of broken screens: screens.js prints `SCREENS: ERROR`; an old-style crash line with `_` is no id either
+assert d.screens_result("ERROR every screen opens phone: the page did not load (timeout)\nSCREENS: ERROR\n") == ("error", [])
+assert d.screens_result("SCREENS: FAIL page.goto:_net::ERR_NAME_NOT_RESOLVED") == ("error", []) and d.screens_result("SCREENS: FAIL sKing,no_way") == ("error", [])
+js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "screens.js"), encoding="utf-8").read()
+assert "'SCREENS: ERROR'" in js and "SCREENS: FAIL ' + String(e" not in js and "the page did not load (' + String(e.message || e).split('\\n')[0].slice(0, 60) + ')') }" not in js
+assert d.screens_status("pass", []) == ("game-screens", "success", "PASS") and d.screens_status("fail", ["sKing", "sTal"]) == ("game-screens", "failure", "FAIL sKing,sTal")
+assert d.screens_status("error", [])[1] == "error" and len(d.screens_status("fail", ["s" + "x" * 50] * 9)[2]) <= 140
+sc = []
+assert d.post_screens({"SHA": "abc", "GITHUB_REPOSITORY": "o/g", "SCREENS": "fail", "SCREEN_IDS": "sKing,sTal", "RUN_URL": "u"}, run=lambda c, **k: sc.append(c) or P(0)) is True
+assert sc[0][:3] == ["gh", "api", "repos/o/g/statuses/abc"] and "context=game-screens" in sc[0] and "description=FAIL sKing,sTal" in sc[0] and "state=failure" in sc[0]
+assert d.post_screens({"SHA": "abc", "GITHUB_REPOSITORY": "o/g", "SCREENS": "pass"}, run=lambda c, **k: P(1)) is False and d.post_screens({}, run=lambda c, **k: P(1)) is True
+sl = os.path.join(tempfile.mkdtemp(), "screens.log"); open(sl, "w").write("SCREENS: FAIL sKing\n"); open(outp, "w").close()
+assert d.main(["screens", sl]) == 0 and "screens=fail" in open(outp).read() and "screen_ids=sKing" in open(outp).read()
+wf = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".github", "workflows", "deploy.yml"), encoding="utf-8").read()
+assert "oren2/ci/screens.js" in wf and "deploy_ci.py screens" in wf
+print("ok every-screen walk status (#1226)")
 
 # #815: one switch + the save database is never created or rebound by itself
 assert d.switch("1") == (True, "deploy on in this repo") and d.switch("")[0] is False and d.switch("0") == (False, "deploy off in this repo") and d.switch(None)[0] is False

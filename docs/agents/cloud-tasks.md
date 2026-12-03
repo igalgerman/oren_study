@@ -71,6 +71,26 @@ HANDOFF-ORCHESTRATOR:
 <short handoff for the next orchestrator session: state, open threads, what to do first>
 ```
 
+## Game health weekly
+Scheduled task `Oren game health (weekly)` (#1069 G12): Opus, effort high, Sunday 20:30 Asia/Jerusalem, a fresh session. The PC side is `tools/runner/game_health_weekly.py`
+(relay and the silent note). The design is `docs/design/1069-game-health.md` section 9. Play data never goes to GitHub (#786).
+If this file is not on main: stop at once.
+You are the WEEKLY GAME-HEALTH VERIFIER of the Oren study game. Read-only except the one comment below (and, only if it is missing, the rolling issue of step 5 and the filer hand-off of step 6). Never edit, merge, label, close or open anything else.
+1. Run the "Play log" check above (`python3 tools/runner/logkey_check.py`); the read key is added by the proxy, never ask for it. No key: stop and say so in your output.
+2. Read the weekly page json: `GET https://oren-game.pages.dev/api/log/health?fmt=json` (no key header). Take every red or yellow check and every flagged session in it.
+3. For each flag read its raw events (`GET https://oren-game.pages.dev/api/log/raw?sid=<sid>`) and answer ONE question per flag: is this a real problem in the game,
+   or an artefact (a test device, a parent playing, a sleeping tab)? Answer `confirmed` or `dismissed`.
+4. Your report is your own session output (never GitHub): English, and ONE paragraph of Hebrew for the owner with no numbers (the #1172 / #784 shape: findings,
+   recommendation, proposals NOT filed).
+5. Post exactly ONE GitHub line: a comment on the rolling issue `Game health (weekly)` (missing: create it once with
+   `python3 tools/file.py issue --project game --title 'Game health (weekly)' --body 'Rolling issue of the weekly game-health verification (#1069).' --label P3`, #956),
+   the single line
+   `RESULT: GAME HEALTH <ISO week, e.g. 2026-W49> confirmed: <ids>; dismissed: <ids>`
+   Ids only: a check id (`E1`) or `check/area` (`E1/sHome`), separated by `, `; the word `none` for an empty list. Never a number, a percentage, a time, a session id,
+   a family id, a word the kid said or a sentence: the PC drops and flags any line that is not ids only.
+6. A confirmed flag whose neutral issue does not exist yet is handed to the filer by the same ids (`tools/game_health_file.py`), never by free text. Nothing else.
+The PC relays the line to the orchestrator once; no RESULT line 26 h after the slot = ONE note to the orchestrator (never the owner, #899).
+
 ## Where things go (#956)
 File issues, PRs and questions with `python3 tools/file.py issue|pr|question` (the registry `projects.toml` decides the repo). Never raw `gh issue create -R`.
 

@@ -127,6 +127,32 @@ def test_is_a_watchdog_step_and_privacy_listed():
     import test_no_playdata_to_github as P
     assert "tools/runner/game_health_tick.py" in P.STRICT and not P.check(ROOT)
 
+def test_site_and_screen_walk_inputs_are_read_from_the_existing_state():
+    with tempfile.TemporaryDirectory() as r:
+        runs = Path(r); (runs / "health").mkdir()
+        (runs / "health" / "state.json").write_text(json.dumps({"track": {"site_hist": [{"t": 1, "ok": True, "ttfb": 0.2, "ms": 0.9}]}, "metrics": {"G1": {"c": "g", "v": 3}}}), encoding="utf-8")
+        site = T.read_site(runs)
+        assert site["probes"][0]["ttfb"] == 0.2 and site["metrics"]["G1"]["c"] == "g"
+        assert T.read_site(Path(r) / "nowhere") == {"probes": [], "metrics": {}}, "no #1068 state: grey, never a crash"
+        cache = lambda *ctxs: {"deploys": {"o/game": [{"oid": "a", "ctx": c} for c in ctxs]}}
+        st = lambda d: {"game-screens": {"state": "success", "description": d, "url": ""}}
+        (runs / "gh_cache.json").write_text(json.dumps(cache({}, st("FAIL sQuiz,sMap"), st("PASS"))), encoding="utf-8")
+        assert T.read_s5(runs) == ["sMap", "sQuiz"], "the newest commit that has the status counts"
+        (runs / "gh_cache.json").write_text(json.dumps(cache(st("PASS"))), encoding="utf-8"); assert T.read_s5(runs) == []
+        (runs / "gh_cache.json").write_text(json.dumps(cache({}, st("who knows"))), encoding="utf-8"); assert T.read_s5(runs) is None
+        (runs / "gh_cache.json").write_text(json.dumps(cache({"deploy": {"state": "success"}})), encoding="utf-8"); assert T.read_s5(runs) is None
+        (runs / "gh_cache.json").write_text(json.dumps(cache(st("FAIL ../../etc/passwd, a b"))), encoding="utf-8"); assert T.read_s5(runs) is None, "only ids"
+
+def test_tick_hands_the_site_and_the_walk_to_the_engine():
+    with tempfile.TemporaryDirectory() as h:
+        seen = {}
+        orig = GH.analyze
+        GH.analyze = lambda ev, uni, **kw: (seen.update(kw), orig(ev, uni, **kw))[1]
+        try:
+            r = T.tick(now=NOW / 1000, force=True, home=h, get=fake_get([]), put=lambda page, week=None: 200, uni=UNI, site={"probes": [], "metrics": {}}, s5=["sQuiz"])
+        finally: GH.analyze = orig
+        assert r["ok"] and seen["s5_failed"] == ["sQuiz"] and seen["site"] == {"probes": [], "metrics": {}}
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn): fn()

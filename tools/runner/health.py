@@ -544,16 +544,26 @@ def flaky_update(st, runs, now):
     return fl
 
 def probe_site(st, now, url, http):
-    """One GET of the site root (status only) per 5 min; the last 3 probes are kept. -> the probes, or None when it is not due."""
+    """One GET of the site root per 5 min; the last 3 probes are kept (G1). `http(url)` returns the status, or (status, ttfb_s, total_s): the timing of
+    that SAME request is kept in `site_hist` (last 12 = 1 h) for the game-health check S3 (#1069 G7: no second request). -> the probes, or None when not due."""
     if now - st.get("probe_at", 0) < PROBE_EVERY_S: return None
     st["probe_at"] = now
-    try: ok = http(url) == 200
+    row = {"t": now}
+    try:
+        res = http(url); status, tm = (res[0], res[1:3]) if isinstance(res, tuple) else (res, ())
+        ok = status == 200
+        if ok and len(tm) == 2: row.update(ttfb=round(float(tm[0]), 3), ms=round(float(tm[1]), 3))
     except Exception: ok = False
+    row["ok"] = ok
     st["probes"] = ((st.get("probes") or []) + [{"t": now, "ok": ok}])[-3:]
+    st["site_hist"] = ((st.get("site_hist") or []) + [{"t": now, "ok": ok, **{k: row[k] for k in ("ttfb", "ms") if k in row}}])[-12:]
     return st["probes"]
 
 def _http(url):
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "health-probe"}), timeout=5) as r: return r.status
+    t0 = time.time()
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "health-probe"}), timeout=5) as r:
+        first = r.read(1); ttfb = time.time() - t0; r.read()
+        return r.status, ttfb, time.time() - t0
 
 # ---------- the real sources (each part isolated: a missing file or a failing read leaves only its own metrics grey) ----------
 def _json(path):
@@ -714,6 +724,7 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         url = conf.get("health_site_url")
         if url: probe_site(st, now, url, http or _http)
         ctx["probes"] = st.get("probes") or []
+        ctx["site_hist"] = st.get("site_hist") or []
     for name, fn in (("events", p_events), ("cache", p_cache), ("lanes", p_lanes), ("hist", p_hist), ("files", p_files), ("lock", p_lock), ("budget", p_budget),
                      ("canary", p_canary), ("owner", p_owner), ("git", p_git), ("gh", p_gh), ("deploy", p_deploy), ("site", p_site)):
         part(name, fn)

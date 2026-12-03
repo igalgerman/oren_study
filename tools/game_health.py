@@ -21,17 +21,17 @@ HOME = Path(os.environ.get("OREN_HOME") or Path.home() / ".oren")
 DAY = 86400_000
 RANK = {"g": 0, "y": 1, "r": 2}
 
-# [yellow_at, red_at]: g below the first, y below the second, r from there on (N4 is [red_below, yellow_below, yellow_above, red_above] in percent)
+# [yellow_at, red_at]: g below the first, y below the second, r from there on (N4 is [red_below, yellow_below, yellow_above, red_above] in percent; S3 is [ttfb_green_s, total_green_s, ttfb_red_s, total_red_s])
 DEFAULTS = {"E1": [0.05, 0.15], "E2": [0.05, 0.15], "E3": [1, 3], "E4": [1, 2], "E5": [200, 200], "S4": [3000, 6000],
-            "K1": [0.25, 0.40], "K2": [0.15, 0.30], "K3": [0.3, 0.6], "K4": [0.20, 0.35], "C2": [3, 9], "C4": [0.15, 0.30], "N4": [35, 45, 92, 97]}
+            "S3": [0.8, 2.5, 1.5, 5.0], "K1": [0.25, 0.40], "K2": [0.15, 0.30], "K3": [0.3, 0.6], "K4": [0.20, 0.35], "C2": [3, 9], "C4": [0.15, 0.30], "N4": [35, 45, 92, 97]}
 MIN_SESSIONS = {"E1": 5, "E2": 5, "E4": 5, "S4": 20, "E5": 50, "C2": 10}   # E3: 50 sentences; K*, C4: 10 visits; N4: 30 first answers
 MIN_VISITS, MIN_SENTENCES, MIN_FIRST = 10, 50, 30
 KIND = {"K1": "quit", "K2": "idle", "K3": "wrong", "K4": "bounce", "C4": "leave"}
-LABEL = {"S4": "מהירות טעינה במכשירים", "E1": "שגיאות בקוד", "E2": "כשלי שמירה וטעינה", "E3": "חסר קול", "E4": "תמונות שבורות", "E5": "פריימים איטיים",
+LABEL = {"S1": "האתר למעלה", "S2": "גיל הפריסה", "S3": "מהירות האתר", "S5": "הליכה על כל המסכים", "N2": "קול חסר בתוכן", "S4": "מהירות טעינה במכשירים", "E1": "שגיאות בקוד", "E2": "כשלי שמירה וטעינה", "E3": "חסר קול", "E4": "תמונות שבורות", "E5": "פריימים איטיים",
          "C1": "מפת כיסוי", "C2": "דברים שאף אחד לא פותח", "C3": "מסכים שלא נפתחים", "C4": "מסכים שקשה לצאת מהם",
          "K1": "נשירה באמצע", "K2": "המתנה ארוכה", "K3": "לחיצות שגויות", "K4": "הלוך וחזור", "N4": "קושי המשימה"}
-SECTIONS = [("site", "אתר ומהירות", ["S4"]), ("errors", "שגיאות ממכשירים אמיתיים", ["E1", "E2", "E3", "E4", "E5"]),
-            ("coverage", "כיסוי", ["C1", "C2", "C3", "C4"]), ("content", "תוכן", ["N4"])]
+SECTIONS = [("site", "אתר ומהירות", ["S1", "S2", "S3", "S4", "S5"]), ("errors", "שגיאות ממכשירים אמיתיים", ["E1", "E2", "E3", "E4", "E5"]),
+            ("coverage", "כיסוי", ["C1", "C2", "C3", "C4"]), ("content", "תוכן", ["N2", "N4"])]
 
 def _localcfg():
     """#1837: tools/runner/localcfg (appended to sys.path, so tools/ modules keep their names)."""
@@ -138,6 +138,31 @@ def s4(sess, roll, now, cfg):
         out.append(R("S4", c, dev, "slow" if c == "r" else None, p))
     return out or [R("S4", "n")]
 
+# ---------- site checks (G7): S3 from the #1068 probe, S1 / S2 / N2 read from #1068, never measured again ----------
+SITE_MIN = 5   # fewer than 5 probes with a timing = grey
+
+def s3(probes, cfg):
+    """Median of the last 12 probes' time to first byte and full download of the site root (the SAME request the #1068 probe already makes, one per 5 min).
+    Green below both green limits, red at or over either red limit, else yellow. The site has no play data in it: area `site`."""
+    xs = [p for p in (probes or [])[-12:] if p.get("ok") and isinstance(p.get("ttfb"), (int, float)) and isinstance(p.get("ms"), (int, float))]
+    if len(xs) < SITE_MIN: return [R("S3", "n")]
+    ttfb, total = statistics.median(p["ttfb"] for p in xs), statistics.median(p["ms"] for p in xs)
+    g_t, g_m, r_t, r_m = th(cfg, "S3")
+    c = "r" if ttfb >= r_t or total >= r_m else "g" if ttfb < g_t and total < g_m else "y"
+    return [R("S3", c, "site" if c == "r" else None, "slow" if c == "r" else None, total)]
+
+MIRROR = {"S1": "G1", "S2": "G2", "N2": "G3"}   # game-health id -> the #1068 metric it shows
+
+def mirror(metrics):
+    """S1 (site up), S2 (deploy age), N2 (voice missing) are the #1068 metrics G1 / G2 / G3: read from its state (`.runs/health/state.json` metrics), never measured here.
+    They carry no area or kind: #1068's own ladder acts on them, so game health files and alarms nothing for them."""
+    return [R(i, ((metrics or {}).get(g) or {}).get("c") if ((metrics or {}).get(g) or {}).get("c") in ("g", "y", "r") else "n") for i, g in MIRROR.items()]
+
+def s5(failed):
+    """The every-screen walk (the game CI script screens.js): failed = the screen ids that failed twice, [] = all passed, None = the walk has not reported (grey, never a guess)."""
+    if failed is None: return [R("S5", "n")]
+    return [R("S5", "r", i, "broken") for i in sorted(set(failed))] or [R("S5", "g")]
+
 # ---------- confusion, dead ends, difficulty (G4) ----------
 def totals(roll, kd, now, days=28):
     T = {}
@@ -228,10 +253,12 @@ def c3(failed):
     if failed is None: return [R("C3", "n")]
     return [R("C3", "r", i, "broken") for i in sorted(set(failed))] or [R("C3", "g")]
 
-def run_checks(sess, roll, uni, now, cfg=None, deploy_ms=None, s5_failed=None):
+def run_checks(sess, roll, uni, now, cfg=None, deploy_ms=None, s5_failed=None, site=None):
     """Pure: stored rows + the universe -> a list of results {id, c, area?, kind?, v?}. c = g / y / r / n (n = too little data, never an alarm)."""
     cov = coverage(sess, roll, uni, now)
     out = e1(sess, roll, now, cfg, deploy_ms) + e2(sess, roll, now, cfg) + e3(sess, roll, now, cfg) + e4(sess, roll, now, cfg) + e5(sess, roll, now, cfg) + s4(sess, roll, now, cfg)
+    site = site or {}
+    out = out + mirror(site.get("metrics")) + s3(site.get("probes"), cfg) + s5(s5_failed)
     return out + confusion(roll, now, cfg) + n4(roll, now, cfg) + c1(cov) + c2(cov, cfg) + c3(s5_failed)
 
 # ---------- calibration and replay (G4, private output) ----------
@@ -301,7 +328,9 @@ def build_page(results, cov, state, now):
 def conclusions_of(results, state, now):
     since = state.setdefault("since", {})
     out, seen = [], set()
+    s5_red = {r.get("area") for r in results if r["id"] == "S5" and r["c"] == "r"}
     for r in results:
+        if r["id"] == "C3" and r.get("area") in s5_red: continue   # C3 is S5's twin ("same as S5"): ONE issue per screen, filed under S5
         key = f"{r['id']}|{r.get('area')}"
         if r["c"] != "r": since.pop(key, None); continue
         since.setdefault(key, week_of(now))
@@ -315,7 +344,7 @@ def jload(p, default):
 
 def jsave(p, obj): Path(p).write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
 
-def analyze(ev, uni, home=None, now=None, cfg=None, deploy_ms=None, s5_failed=None):
+def analyze(ev, uni, home=None, now=None, cfg=None, deploy_ms=None, s5_failed=None, site=None):
     """The whole engine on one batch of events. Writes ONLY into HOME/game_health/. -> {results, conclusions, page, alarms, new_sessions}."""
     home = home or HOME; now = now or int(time.time() * 1000)
     d = GS.folder(home)
@@ -323,7 +352,7 @@ def analyze(ev, uni, home=None, now=None, cfg=None, deploy_ms=None, s5_failed=No
     cfg = load_cfg() if cfg is None else cfg
     new = GS.update_store(home, ev, now, set(state.get("dead_screens") or []))["new"]
     sess, roll = GS.read_rows(d / "sessions.jsonl"), GS.read_rows(d / "rollup.jsonl")
-    results = run_checks(sess, roll, uni or {}, now, cfg, deploy_ms, s5_failed)
+    results = run_checks(sess, roll, uni or {}, now, cfg, deploy_ms, s5_failed, site)
     cov = coverage(sess, roll, uni or {}, now)
     wk = week_of(now)
     if state.get("week") != wk: state["prev"] = state.get("ranks") or {}; state["week"] = wk
@@ -331,6 +360,7 @@ def analyze(ev, uni, home=None, now=None, cfg=None, deploy_ms=None, s5_failed=No
     page = build_page(results, cov, state, now)
     state["ranks"] = {id: max(RANK[r["c"]] for r in results if r["id"] == id and r["c"] in RANK) for id in {r["id"] for r in results if r["c"] in RANK}}
     state["dead_screens"] = sorted({r["area"] for r in results if r["id"] == "C4" and r["c"] == "r" and r.get("area")})
+    state["reds"] = [{k: r[k] for k in ("id", "area", "kind") if r.get(k)} for r in results if r["c"] == "r"]   # ids only, no value: the input of the red ladder (G11)
     state["checks"] = {id: worst([r["c"] for r in results if r["id"] == id]) for id in {r["id"] for r in results}}
     jsave(d / "state.json", state); jsave(d / "coverage.json", cov); jsave(d / "conclusions.json", conclusions); jsave(d / "page.json", page)
     return {"results": results, "conclusions": conclusions, "page": page, "alarms": [alarm_text(r) for r in results if r["c"] == "r"], "new_sessions": new}
