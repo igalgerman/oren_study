@@ -4710,7 +4710,7 @@ svg.tl{width:60px;height:60px;display:block}
 (()=>{'use strict';
 const O=window.OREN;if(!O)return;
 const {h,$,pick,shuffle,ICON,SPR,sprite}=O;
-const HARD_MS=10000;/* a right answer slower than this counts as "hard" for the friend (#811) */
+const HARD_MS=10000;/* a right answer slower than this counts as "hard" for the friend */
 const sfx=O.sfx;const D=O.D;
 /* #432 a missing field or one of the wrong type (an old or damaged save) gets its blank value */
 const isObj=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
@@ -6371,9 +6371,9 @@ function runBody(i,id){if(/:/.test(id)){special(i,id);return;}
   if(id==='math'){const lv=(window.FRIEND&&window.FRIEND.ezRep&&window.FRIEND.ezRep())||nextLevel();/* #411 'hard' -> that level again */if(!lv){O.showJourney();return;}if(O.pathLevel)O.pathLevel(lv.id);
     if(!O.save.story[lv.w.id+'-in'])O.showWorld(lv.w);else O.startLevel(lv);return;}
   /* #388: the result card's "continue" goes on to the next path mission; leaving before it is done goes home */
-  const a=ACT[id];if(!a)return;const nDone=()=>T.dailyEnsure().done.filter(Boolean).length,n0=nDone(),t0=Date.now();
+  const a=ACT[id];if(!a)return;const nDone=()=>T.dailyEnsure().done.filter(Boolean).length,n0=nDone(),t0=Date.now(),QUICK_MS=10000;/* #732/#811: leaving a mission in under this is a quick exit, not offered again today */
   /* #732 left in under 10 s (a tap that closed it, not play): it is not offered again today; the step is swapped for another mission */
-  const quick=()=>{const dd=T.dailyEnsure(),j=dd.t.indexOf(id);if(j<0||dd.done[j]||Date.now()-t0>=10000)return;dd.q=dd.q||[];if(!dd.q.includes(id))dd.q.push(id);
+  const quick=()=>{const dd=T.dailyEnsure(),j=dd.t.indexOf(id);if(j<0||dd.done[j]||Date.now()-t0>=QUICK_MS)return;dd.q=dd.q||[];if(!dd.q.includes(id))dd.q.push(id);
     const alt=T.dailyPool().filter(x=>!dd.t.includes(x)&&!dd.q.includes(x));if(alt.length)dd.t[j]=T.fitPick(dd.t.slice(0,j),alt);O.persist();};
   /* #833 the ‹ button / back gesture (O.navBack) after a finished mission goes home; only the result card's continue goes on */
   const back=()=>{if(nDone()>n0&&!O.navBack)nextStep();else{quick();O.showMap();}};back.home=1;a.run(back);}
