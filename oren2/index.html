@@ -553,7 +553,7 @@ body.act #gemc,body.act #btnHome,body.act .hud-mid .chip,body.act .tpill{display
 </div>
 
 <script>
-document.documentElement.dir='rtl';document.documentElement.lang='he';/* #1818 never let a browser translate the Hebrew game into English by itself (an English-language device offers it, one tap on 'always' makes every screen English) */document.documentElement.translate=false;{const m=document.createElement('meta');m.name='google';m.content='notranslate';document.head.appendChild(m);}
+document.documentElement.dir='rtl';document.documentElement.lang='he';/* #1818 never let a browser translate the Hebrew game into English by itself (an English-language device offers it, one tap on 'always' makes every screen English) */document.documentElement.translate=false;if(!document.querySelector('meta[name=google][content=notranslate]')){const m=document.createElement('meta');m.name='google';m.content='notranslate';document.head.appendChild(m);}
 (()=>{
 'use strict';
 const $=s=>document.querySelector(s);

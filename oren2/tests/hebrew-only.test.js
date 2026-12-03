@@ -5,6 +5,7 @@
 //          anything inside .ltr / .bigw / .en: the English word itself) and pure symbols / numbers / chess squares (a1..h8) / keyboard keys
 //   voice  every clip with the Hebrew game voice (he-IL-Chirp3-HD-Kore) is a line with a Hebrew letter or digit; the English voice (en-US) only speaks
 //          inside an English lesson. Wrong way round = "voice reads Hebrew in English" or the other way
+// Runs in an English browser (locale en-US, Accept-Language en-US): the owner sees the English on his PC. Registered as desktop.
 // Usage (CI / cloud session): node tests/hebrew-only.test.js [desktop|phone]
 const L = require('./lib');
 const W = require('./walk');
@@ -49,7 +50,8 @@ const clean = t => String(t).replace(/<[^>]+>/g, ' ');
     res.push((f.join('|') === 'Hello world|aria-label: Close menu' ? 'PASS ' : 'FAIL ') + 'the English-text rule finds English, ignores the English word, symbols, squares and hidden text — ' + f.join('|'));
   }
   const b = await chromium.launch();
-  const ctx = await b.newContext({ ...L.VIEWPORT, serviceWorkers: 'block' });
+  // the owner's PC opens the game in an English browser: en-US locale + Accept-Language, every screen must still be Hebrew (owner's added acceptance point)
+  const ctx = await b.newContext({ ...L.VIEWPORT, locale: 'en-US', extraHTTPHeaders: { 'Accept-Language': 'en-US,en;q=0.9' }, serviceWorkers: 'block' });
   await ctx.addInitScript(INIT);
   await ctx.route('**/*', r => {
     const u = new URL(r.request().url());
@@ -97,8 +99,8 @@ const clean = t => String(t).replace(/<[^>]+>/g, ' ');
   // device language is English, and one tap on "always translate Hebrew" turns EVERY screen English, the voice stays Hebrew). Both the running page and the
   // built website page say translate=no, so no browser offers it.
   {
-    const live = await p.evaluate(() => ({ tr: document.documentElement.translate, meta: !!document.querySelector('meta[name=google][content=notranslate]'), lang: document.documentElement.lang }));
-    res.push((live.tr === false && live.meta && live.lang === 'he' ? 'PASS ' : 'FAIL ') + '#1818 the running page is lang=he, translate=no and has the notranslate meta — ' + JSON.stringify(live));
+    const live = await p.evaluate(() => ({ nav: navigator.language, tr: document.documentElement.translate, meta: !!document.querySelector('meta[name=google][content=notranslate]'), lang: document.documentElement.lang }));
+    res.push((live.tr === false && live.meta && live.lang === 'he' && /^en/.test(live.nav) ? 'PASS ' : 'FAIL ') + '#1818 the running page is lang=he, translate=no and has the notranslate meta — ' + JSON.stringify(live));
     const site = fs.readFileSync(require('path').join(L.ROOT, 'cf', 'public', 'index.html'), 'utf8').slice(0, 3000);
     res.push((/<html[^>]*lang="he"[^>]*translate="no"|<html[^>]*translate="no"[^>]*lang="he"/.test(site) && /<meta name="google" content="notranslate">/.test(site) ? 'PASS ' : 'FAIL ') + '#1818 the website page (cf/public/index.html) is translate="no" with the notranslate meta');
   }
