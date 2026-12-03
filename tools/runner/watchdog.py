@@ -1137,11 +1137,19 @@ OWNER_ONLY = ("owner-merge", "no-automerge")   # #542: only the owner merges the
 def _labels(p):
     return {l.get("name") if isinstance(l, dict) else l for l in p.get("labels") or []}
 
-def waiting_reviews(prs, now):
-    """Pure: open non-draft PRs, all checks green, no auto-merge yet, open >= ORCH_WAIT_MIN -> [numbers] (they wait for a review)."""
+def reviewed_pass(p):
+    """Pure (#1708): the PR has a `VERDICT: PASS...` comment newer than its head commit (ISO times compare as text). Needs `comments` and `commits`."""
+    commits = p.get("commits") or []
+    head = (commits[-1].get("committedDate") or "") if commits else ""
+    return any("VERDICT: PASS" in (c.get("body") or "") and (c.get("createdAt") or "") >= head for c in p.get("comments") or [])
+
+def waiting_reviews(prs, now, tier_r=frozenset()):
+    """Pure: open non-draft PRs, all checks green, no auto-merge yet, open >= ORCH_WAIT_MIN -> [numbers] (they wait for a review).
+    #1708: a Tier R PR (label, or its number in `tier_r`: Tier R by issue label or path) with a PASS on its current head waits for the owner, not a review."""
     out = []
     for p in prs:
         if p.get("isDraft") or p.get("autoMergeRequest") is not None or _labels(p) & set(OWNER_ONLY): continue
+        if p["number"] in tier_r and reviewed_pass(p): continue
         checks = p.get("statusCheckRollup") or []
         if not checks or not all((c.get("conclusion") or c.get("status")) in ("SUCCESS", "SKIPPED", "NEUTRAL") for c in checks): continue
         t = _age_min(p.get("updatedAt") or p.get("createdAt"), now)
@@ -1210,7 +1218,7 @@ def orch_idle_tick(now=None, ts=None):
     d = R.hc_json("get", "orchestrator", "--json") or {}
     stt = d.get("status") or {}
     state = stt.get("state") if isinstance(stt, dict) else stt
-    rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,title,labels,isDraft,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body")
+    rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,title,labels,isDraft,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,commits,comments,files")
     if rc: return
     prs = json.loads(out)
     # #904: no 12 h 'PR waits for your merge' note any more: the merge-ok card item + the daily to-do reminder replace it
@@ -1224,7 +1232,13 @@ def orch_idle_tick(now=None, ts=None):
     except Exception: held = set()
     try: carded = merge_ok_open(prs, OQ.open_list())                    # #542: an open merge-OK question = waits for the owner, not for a review
     except Exception: carded = set()
-    waiting = [n for n in waiting_reviews(prs, now) if n not in owned and n not in held and n not in carded]
+    tier_r = set()                                                       # #1708: Tier R by issue label or path (the PR's own label is judged in waiting_reviews)
+    for p in prs:
+        if reviewed_pass(p):
+            try:
+                if R.merge_ok_labels(R.effective_labels(p, lambda n: R.ISSUE_LABELS(n, log))[0]): tier_r.add(p["number"])
+            except Exception: pass
+    waiting = [n for n in waiting_reviews(prs, now, tier_r) if n not in owned and n not in held and n not in carded]
     act = orch_decision(state, waiting, _orch, now)
     if act == "reset":
         _orch.update(nudged=0.0, first=0.0); return

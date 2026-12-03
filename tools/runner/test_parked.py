@@ -280,3 +280,28 @@ assert len(created) == 1, created                                    # tick 2: t
 # the cap is a limit of the whole list: the rolling body is chunked (oldest first), see MAX_BODY above
 P.AT_FILE.unlink(missing_ok=True)
 print("ok #1097 parked")
+
+# --- #1708: an issue labelled blocked whose 'Blocked by' issues are all closed is unblocked by the hourly tick ---
+_ub = [I(900, ["blocked"], st="CLOSED"), I(901, ["blocked"]), I(902, ["pack"], body="x"),
+       I(910, ["blocked", "pack"], body="Blocked by: #900"),                     # all blockers closed: unblock
+       I(911, ["blocked", "pack"], body="Blocked by: #900, #901"),               # #901 still open: stays
+       I(912, ["blocked", "ready-for-human"], body="Blocked by: #900"),          # waits for the owner: never touched
+       I(913, ["blocked", "later"], body="Blocked by: #900"),                    # parked on purpose
+       I(914, ["blocked", "in-progress"], body="Blocked by: #900"),
+       I(915, ["blocked"], body="no blocker line"),                              # no 'Blocked by' at all: stays
+       I(916, ["blocked"], body="Blocked by: #999999"),                          # blocker unknown: stays
+       I(917, ["pack"], body="Blocked by: #900")]                                # not labelled blocked: nothing to do
+assert [n for n, _ in P.unblockable(_ub)] == [910], P.unblockable(_ub)
+_c2, _t2 = [], []
+def _gh2(*a, **kw):
+    _c2.append(a)
+    if a[:2] == ("issue", "list"): return 0, json.dumps([{**i, "labels": [{"name": l} for l in i["labels"]]} for i in _ub])
+    if a[:2] == ("pr", "list"): return 0, "[]"
+    return 0, ""
+P.tick(_gh2, _t2.append, lambda s: None, now=now, questions=lambda: set(), st={}, api=lambda *a: (0, "[]"), alarm=lambda *a, **k: None)
+assert ("issue", "edit", "910", "--remove-label", "blocked", "--add-label", "ready-for-agent") in _c2, _c2
+assert not [a for a in _c2 if a[:2] == ("issue", "edit") and a[2] in ("911", "912", "913", "914", "915", "916", "917")], _c2
+assert any("#910" in t and "unblocked" in t for t in _t2), _t2
+_c2.clear(); P.tick(_gh2, lambda t: None, lambda s: None, now=now, questions=lambda: set(), st={}, api=lambda *a: (0, "[]"), alarm=lambda *a, **k: None, act=False)
+assert not [a for a in _c2 if a[:2] == ("issue", "edit")], "act=False (cloud-watch acts): no edits"
+print("#1708 unblock tests OK")
