@@ -125,6 +125,47 @@ def control_role(t, roles=CONTROL):
     if len(tab) == 2 and tab[1].strip() in roles: return tab[1].strip()
     return None
 
+# ---------- #1208: a control session in the wrong tab ----------
+PROMPT_MARKS = (("You are the INBOX", "inbox"), ("You are the INSPECTOR", "inspector"), ("Read ORCHESTRATOR.md", "orchestrator"), ("docs/roles/EXECUTOR.md", "executor"))
+HANDOFF_ROLE_RE = re.compile(r"show (\w+)\), say in one line that you restarted from it")
+
+def prompt_role(text):
+    """#1208, pure: the control role a start text (first prompt) is for: the handoff line names it, else the earliest known marker. None = not a control start text."""
+    t = " ".join(str(text or "").split())
+    m = HANDOFF_ROLE_RE.search(t)
+    if m and m[1] in CONTROL: return m[1]
+    hits = sorted((t.find(k), r) for k, r in PROMPT_MARKS if k in t)
+    return hits[0][1] if hits else None
+
+def tab_role(t):
+    """#1208: the role the TAB is named for: its name, label name=<role>, or the '/ <role>' of its tab path. Never the argv (that is what the session claims)."""
+    r = _role(t.get("name"), CONTROL) or _role(_labels(t).get("name"), CONTROL)
+    if r: return r
+    tab = str(t.get("where") or "").rsplit("/", 1)
+    return tab[1].strip() if len(tab) == 2 and tab[1].strip() in CONTROL else None
+
+def claimed_role(t):
+    """#1208: the role the session IN a tab says it is: its `--remote-control oren-<role>` name, else the role of its first prompt (a `first_prompt` field or the start text in the argv). None = unknown."""
+    a = _argv(t)
+    for i, x in enumerate(a):
+        v = x.split("=", 1)[1] if x.startswith("--remote-control=") else a[i + 1] if x == "--remote-control" and i + 1 < len(a) else None
+        if v and _role(v, CONTROL): return _role(v, CONTROL)
+    return prompt_role(t.get("first_prompt")) or prompt_role(" ".join(a))
+
+def tab_mismatches(ts):
+    """#1208, pure: live control tabs whose session claims another role than the tab's name (inspector work inside the tab named inbox: the inbox counts as present, a second inspector starts).
+    -> [(tab role, claimed role, address)]. Unnamed tabs, tabs that claim nothing and finished rows are never flagged."""
+    out = []
+    for t in ts:
+        if t.get("state") != "live": continue
+        tr, cr = tab_role(t), claimed_role(t)
+        if tr and cr and tr != cr: out.append((tr, cr, t.get("address") or ""))
+    return out
+
+def mismatch_line(tr, cr, addr):
+    """#1208: the ONE alarm line for a wrong tab (to the orchestrator, never an owner question)."""
+    return f"WATCHDOG: control tab {tr} ({addr}) runs a session that says it is the {cr}: no real {tr} is working and a second {cr} may start; close that tab by hand or restart it (recover.cmd --open)"
+
 SHELLS = ("pwsh", "powershell", "cmd", "bash", "sh", "zsh", "fish", "nu")
 
 def shell_only(t):

@@ -25,6 +25,8 @@ Every minute it checks, deterministically:
       a step past its deadline -> alarm to the orchestrator + inspector, NEEDS-ATTENTION on panel/dashboard; side paths hourly
   5f. #293/#1144 pcload.py, every 2 min: CPU / free RAM / heavy process counts -> .runs/pc.json, one quiet line (panel, dashboard);
       a log line + console notice only when RAM stays low > 30 min AND local work fails. Nothing is typed into a session. Never kills.
+  5g. #1177 main_red.py, every 2 min: main red for 30+ min -> ONE P0 issue (tools/file.py), green again -> closed; an unreadable CI state changes nothing
+  5h. #1209 orphan_tick, every 2 min: an in-progress cloud issue with an open lane PR and NO live run (PC reboot) -> handed to the lanes poller again at its step (review/fix/resolve/merge), logged
   5e. #187 once a week: tools/test_garden.py (test trim proposal: ONE issue 'Test trim proposal (week N)'; it never deletes a test)
   6. every sync_minutes: git pull --ff-only of the main checkout when clean (logs when it can't), so runner/watchdog/panel never run old code
   6b. #326 mainsync.py: behind 10+ min or skipped twice in a row -> alarm (orchestrator + inspector, names the dirty files);
@@ -431,6 +433,37 @@ def check_control(ts, now=None, sleep=None, reread=None, recheck=False):
             alarm("CONTROL-START-FAILED", name, f"WATCHDOG: could not start {name} (rc {rc}): {getattr(recover.start_control, 'last_out', '') or 'no output'}"
                   + (f"; old tab {', '.join(stuck)} could not be removed" if stuck else ""))
         if rc == 0 and name != "orchestrator": alarm("RESTARTED", name, f"WATCHDOG: {name} {word}; restarted it", info=True)
+
+def control_mismatch_tick(ts):
+    """#1208: a control tab whose remote-control name or first prompt names another role than the tab (inspector work in the tab named inbox) -> ONE alarm line per tab, no owner question. Read-only."""
+    import recover
+    for tr, cr, addr in recover.tab_mismatches(ts):
+        alarm("CONTROL-MISMATCH", tr, recover.mismatch_line(tr, cr, addr))
+
+_orphan = {"last": 0.0}
+def orphan_tick(rts):
+    """#1209: an in-progress issue whose run died (a PC reboot) but whose lane PR is open is handed to the lanes poller again at the right step (runner.orphan_resumes),
+    before any new work; a runner pass is started to bring the poller up. Every pickup is a line in this log. rts = run_rows (live windows + the poller's lanes)."""
+    import ghcache, freeze
+    if freeze.is_frozen(R.RUNS) or time.time() - _orphan["last"] < 120: return
+    _orphan["last"] = time.time()
+    c = ghcache.load()
+    if not c: return
+    issues = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels", [])]} for i in c.get("open") or []]
+    if not any("in-progress" in i["labels"] for i in issues): return
+    live = {int(m[1]) for t in rts if t.get("state") == "live" and (m := re.fullmatch(r"run-(\d+)", t.get("name") or ""))}
+    f = R.RUNS / "orphans_seen.json"
+    try: seen = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError): seen = {}
+    import lanes
+    got = R.orphan_resumes(issues, live, R.resume_lookup, lambda i: lanes.queue(R.RUNS, i), lambda m: (log(m), R.log_line(f"{R.now()} {m}")), seen, time.time(),
+                           locked=lambda n: R.FileLock(f"issue-{n}").held_by_other(), tell=tell)
+    try: f.write_text(json.dumps(seen), encoding="utf-8")
+    except OSError: pass
+    if got and not R.FileLock("pass").held_by_other():
+        orch = R.hc_json("get", "orchestrator", "--json").get("address", "")
+        rc, out = R.run(R.pass_cmd(f"run-pass-{int(time.time()) % 100000}", orch), timeout=60)   # the pass starts the poller for the queued issues (run_pass: lanes.queued -> spawn_lanes)
+        log(f"orphan pickup {', '.join(f'#{n} at {st}' for n, st in got)} -> runner pass started (rc {rc})")
 
 def _tg(text):
     import owner_push; return owner_push.send(text)
@@ -926,11 +959,13 @@ def tick():
         step("check_intake", check_intake, ts)
         all_ts = (step("all_windows", R.hc_json, "ls", "--all", "--json") or {}).get("terminals", []) or ts
         step("check_control", check_control, all_ts, recheck=True)
+        step("control_mismatch_tick", control_mismatch_tick, all_ts)  # #1208
         step("control_tick", control_tick, ts)  # #890
         step("handoff_tick", handoff_tick, all_ts)  # #924
         step("wakeup_tick", wakeup_tick, all_ts)  # #1751
         step("cleanup", cleanup, all_ts)
         rts = step("run_rows", run_rows, ts) or ts   # #289: + the ONE poller's cloud lanes as virtual run-<n> rows
+        step("orphan_tick", orphan_tick, rts)  # #1209
         step("sweep_tick", sweep_tick, all_ts)  # #492
         step("privacy_tick", privacy_tick)      # #783
         step("api_credit_tick", api_credit_tick)  # #1352
@@ -942,7 +977,7 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("game_health_tick", game_health_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("game_health_tick", game_health_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick)):
             step(name, fn)
 
@@ -1515,6 +1550,12 @@ def progress_alarm_tick():
     ready, busy = len(R.select(issues, 99, max_core=99)), sum("in-progress" in i["labels"] and "manual" not in i["labels"] for i in issues)
     PA.tick(time.time(), c, stats.read_events(R.RUNS / "stats.jsonl"), ready, busy, lambda: progress_signals(c, busy, R.total_lanes()),
             owner_push.send, lambda m: [R.hc("send", w, m, timeout=30) for w in ("inspector", "orchestrator")], log, frozen=freeze.is_frozen(R.RUNS))   # #1278
+
+def main_red_tick():
+    """#1177: main red for more than 30 min -> ONE P0 issue (tools/file.py); green again -> closed. Gate + state inside main_red.py. Own step (#445)."""
+    import main_red; importlib.reload(main_red)
+    r = main_red.run(R, log)
+    if r in ("filed", "closed"): log(f"main_red_tick: {r}")
 
 def health_tick():
     """#1222 (H1, #1068): one health pass (metrics only, 5 min gate inside). Own step so a failing health pass never skips the others (#445)."""

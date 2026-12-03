@@ -50,7 +50,7 @@ def digest_hours():
     """#1334: `alarm_digest_h` (3): non-urgent alarms to the orchestrator go in ONE message per this many hours; 0 = off (each at once)."""
     return float(R.CFG.get("alarm_digest_h", 3))
 
-INSTANT_RULES = ("STUCK", "WAITING", "CONTROL-START-FAILED", "CANARY")      # a stuck run, a window waiting for the owner, a control session that will not start, a broken flow step (canary files it as P0)
+INSTANT_RULES = ("STUCK", "WAITING", "CONTROL-START-FAILED", "CONTROL-MISMATCH", "CANARY")      # a stuck run, a window waiting for the owner, a control session that will not start, a broken flow step (canary files it as P0)
 INSTANT_RE = re.compile(r"\bP0\b|main[ -]?(?:is )?red|OWNER|NEEDS YOU|PHONE PUSH|DUE REACHED", re.I)
 
 def instant(rule, text): return rule in INSTANT_RULES or bool(INSTANT_RE.search(text or ""))

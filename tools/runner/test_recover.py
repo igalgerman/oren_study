@@ -558,3 +558,39 @@ for _f in _files:
         if _f.name == "orchestrator-reference.md" and ("NO own watcher" in _l or "re-created" in _l): continue
         assert not _bad.search(_l), (_f.name, _l[:120])
 print("ok #1592 orchestrator: no own watchers or crons")
+
+# #1208: a control session in the wrong tab (inspector work inside the tab named inbox) is detected
+def L(name, addr, argv=None, **kw): return {"name": name, "state": "live", "address": addr, **({"argv": argv} if argv else {}), **kw}
+_cwdI, _aI = rc.control_argv("inspector", "C:/m", "P")
+_cwdB, _aB = rc.control_argv("inbox", "C:/m", "P")
+# the claimed role: the --remote-control name first, else the start text (first prompt) in the argv or a first_prompt field
+assert rc.claimed_role(L("inbox", "t:1", _aI)) == "inspector" and rc.claimed_role(L("inbox", "t:1", _aB)) == "inbox"
+assert rc.claimed_role(L("inbox", "t:1", ["claude", rc.INSPECTOR_PROMPT])) == "inspector"           # no --remote-control name: the prompt says it
+assert rc.claimed_role(L("inbox", "t:1", first_prompt=rc.HANDOFF_LINE.format(handoff="h.py", role="inspector") + " x")) == "inspector"
+assert rc.claimed_role(L("inbox", "t:1", ["claude", "--remote-control", "oren-inbox", rc.INSPECTOR_PROMPT])) == "inbox"   # the name wins
+assert rc.claimed_role(L("inbox", "t:1")) is None and rc.claimed_role(L("inbox", "t:1", ["claude", "-p", "hello"])) is None
+# the tab: its name, label name=, or the '/ <role>' of its tab path
+assert rc.tab_role(L("inbox", "t:1")) == "inbox" and rc.tab_role({"name": "", "state": "live", "labels": ["name=executor"]}) == "executor"
+assert rc.tab_role({"name": "x", "state": "live", "where": "oren / inspector"}) == "inspector" and rc.tab_role(L("issue-5", "t:2")) is None
+# the incident: the tab named inbox runs the inspector -> flagged once, by address; every right tab and every unnamed/hand-started one is not
+ts = [L("orchestrator", "t:0", rc.control_argv("orchestrator", "C:/m", "P")[1]), L("inbox", "t:1", _aI), L("inspector", "t:2", _aI),
+      L("executor", "t:3", rc.control_argv("executor", "C:/m", "P")[1]), L("issue-5", "t:4", ["claude", "-p", "x"]), L("", "t:5", _aB)]
+assert rc.tab_mismatches(ts) == [("inbox", "inspector", "t:1")], rc.tab_mismatches(ts)
+assert rc.tab_mismatches([T("inbox", "finished", "t:9")]) == [] and rc.tab_mismatches([]) == []     # a finished row is not live: not this check
+assert rc.tab_mismatches([L("inbox", "t:1", first_prompt="Read ORCHESTRATOR.md and continue as the orchestrator.")]) == [("inbox", "orchestrator", "t:1")]
+# the session itself (handoff.py show <role>): its own tab name against its role -> one MISMATCH line, else nothing
+import handoff as _H
+_m = _H.tab_check("inspector", ts, "t:1")        # the inspector running in the tab named inbox
+assert _m.startswith("MISMATCH:") and "inspector" in _m and "inbox" in _m and "\n" not in _m, _m
+assert _H.tab_check("inspector", ts, "t:2") == "" and _H.tab_check("inbox", ts, "t:1") == ""         # right tab: silent
+assert _H.tab_check("inspector", ts, "t:5") == "" and _H.tab_check("inspector", ts, "t:4") == ""                # an unnamed tab / a worker tab: no verdict
+assert _H.tab_check("inspector", ts, "") == "" and _H.tab_check("inspector", ts, "t:404") == "" and _H.tab_check("inspector", [], "t:1") == ""   # own tab unknown: silent
+assert _H.own_address({"HERDR_TERMINAL_ID": "t:7"}, ts) == "t:7" and _H.own_address({}, ts) == "" and _H.own_address({"HERDR_PANE_ID": "t:8"}, ts) == "t:8"
+assert _H.own_address({}, [{**L("inbox", "t:1"), "self": True}]) == "t:1"
+_ln = rc.mismatch_line("inbox", "inspector", "t:1")
+assert "\n" not in _ln and "inbox" in _ln and "inspector" in _ln and "t:1" in _ln and "question" not in _ln.lower(), _ln
+_wd = (Path(__file__).resolve().parent / "watchdog.py").read_text(encoding="utf-8")
+assert 'step("control_mismatch_tick", control_mismatch_tick, all_ts)' in _wd and 'alarm("CONTROL-MISMATCH"' in _wd, "the watchdog runs the check and raises ONE alarm"
+import alerts as _A
+assert _A.instant("CONTROL-MISMATCH", _ln), "an alarm that must reach the orchestrator at once, not wait for the digest"
+print("ok #1208 control tab/role mismatch")

@@ -1,0 +1,99 @@
+"""#1177: main red for more than 30 minutes -> ONE P0 issue; green again -> closed. Fake clock, fake gh. Run: python3 tools/runner/test_main_red.py"""
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+os.environ["OREN_TEST"] = "1"
+from pathlib import Path
+import main_red as M
+
+T0 = 1_800_000_000; MIN = 60
+RED = {"sha": "abcdef1234567", "runs": [
+    {"name": "tests", "status": "completed", "conclusion": "failure", "html_url": "https://x/run/1"},
+    {"name": "kidname", "status": "completed", "conclusion": "success", "html_url": "https://x/run/2"},
+    {"name": "tools", "status": "completed", "conclusion": "timed_out", "html_url": "https://x/run/3"}]}
+GREEN = {"sha": "fedcba7654321", "runs": [
+    {"name": "tests", "status": "completed", "conclusion": "success", "html_url": "https://x/run/9"},
+    {"name": "deploy", "status": "completed", "conclusion": "skipped", "html_url": "https://x/run/8"}]}
+PENDING = {"sha": "fedcba7654321", "runs": [
+    {"name": "tests", "status": "in_progress", "conclusion": None, "html_url": "https://x/run/7"}]}
+
+class Fake:
+    """gh state: `read` is what the check-runs call returns (None = gh failed), `open` the open main-red issues (None = unreadable)."""
+    def __init__(s):
+        s.read, s.open, s.filed, s.closed, s.logs, s.next = RED, [], [], [], [], 500
+        s.state = Path(tempfile.mkdtemp(prefix="mr-")) / "main_red.json"
+    def io(s):
+        def file(title, body, labels):
+            s.filed.append((title, body, labels)); s.next += 1; s.open = [s.next]; return s.next
+        def close(n, text): s.closed.append((n, text)); s.open = [x for x in (s.open or []) if x != n]; return True
+        return M.IO(read=lambda: s.read, find_open=lambda: s.open, file=file, close=close, log=s.logs.append)
+    def go(s, mins): return M.tick(T0 + mins * MIN, s.io(), s.state)
+
+# classify: failure/timed_out = red (names + first failing run link); all done = green; anything else = unknown
+assert M.classify(RED)[0] == "red" and M.classify(RED)[1] == ["tests", "tools"] and M.classify(RED)[2] == "https://x/run/1"
+assert M.classify(GREEN) == ("green", [], "https://x/run/9")
+assert M.classify(PENDING)[0] == "pending" and M.classify({"sha": "x", "runs": []})[0] == "pending" and M.classify(None)[0] == "unreadable"
+assert M.classify({"sha": "x", "runs": RED["runs"] + PENDING["runs"]})[0] == "red"      # a failure is a failure even while another check runs
+
+# red for less than 30 minutes opens nothing
+f = Fake()
+assert f.go(0) == "waiting" and f.go(29) == "waiting" and not f.filed
+# more than 30 minutes -> exactly one P0 issue naming the failing checks and the run link, labels the runner can start
+assert f.go(31) == "filed" and len(f.filed) == 1
+title, body, labels = f.filed[0]
+assert "tests" in title and "tools" in title and "kidname" not in title and "abcdef1" in title, title
+assert "https://x/run/1" in body and "https://x/run/3" in body and "tests" in body and "tools" in body, body
+assert {"P0", "ready-for-agent", "main-red", "pack"} <= set(labels), labels
+# no second issue while one is open (a later tick, and a reload = a fresh IO/process reading the same state file)
+assert f.go(40) == "exists" and f.go(300) == "exists" and len(f.filed) == 1
+f.state.unlink()                                   # even with the state file lost, the open issue is found by its label/title
+assert f.go(301) == "waiting" and f.go(335) == "exists" and len(f.filed) == 1       # the count restarts, the open issue is still found
+# an open main-red issue filed by someone else (found by find_open) is not doubled
+g = Fake(); g.open = [77]
+assert g.go(0) == "waiting" and g.go(45) == "exists" and not g.filed
+# main green again -> the issue is closed with the green run link; nothing is left to close afterwards
+assert f.go(400) == "exists"                       # still red
+f.read = GREEN
+assert f.go(410) == "closed" and f.closed and f.closed[0][0] == 501 and "https://x/run/9" in f.closed[0][1], f.closed
+assert f.go(420) == "green" and len(f.closed) == 1 and not f.open
+# a new red episode counts from its own start (30 min again) and files a new issue
+f.read = {**RED, "sha": "1111111aaaaaaa"}
+assert f.go(500) == "waiting" and f.go(520) == "waiting" and len(f.filed) == 1
+assert f.go(531) == "filed" and len(f.filed) == 2 and "1111111" in f.filed[1][0]
+
+# an unreadable CI state (gh failure) or a pending run neither opens nor closes, and does not restart or finish the 30-minute count
+h = Fake()
+assert h.go(0) == "waiting"
+h.read = None
+assert h.go(20) == "unreadable" and h.go(45) == "unreadable" and not h.filed          # 45 min of red are NOT lost to the gh failure ...
+h.read = RED
+assert h.go(46) == "filed" and len(h.filed) == 1                                      # ... and the count started at minute 0
+h2 = Fake()
+assert h2.go(0) == "waiting"
+h2.read = PENDING
+assert h2.go(20) == "pending" and not h2.closed
+h2.read = RED
+assert h2.go(31) == "filed"
+k = Fake(); k.go(0); k.read = GREEN; k.go(5)                                          # green resets the count: a red at minute 10 starts fresh
+k.read = RED
+assert k.go(10) == "waiting" and k.go(39) == "waiting" and not k.filed and k.go(41) == "filed"
+# open issue + pending / unreadable CI: not closed
+c = Fake(); c.go(0); c.go(31)
+c.read = PENDING; assert c.go(40) == "pending" and not c.closed
+c.read = None; assert c.go(41) == "unreadable" and not c.closed
+# issue list unreadable (None) when it is time to file: nothing filed, retried next tick (no double, no loss)
+u = Fake(); u.go(0); u.open = None
+assert u.go(40) == "unreadable" and not u.filed
+u.open = []; assert u.go(41) == "filed" and len(u.filed) == 1
+# green + issue list unreadable: not closed, state kept; closed on the next tick
+w = Fake(); w.go(0); w.go(31); w.read = GREEN; w.open_keep = w.open; w.open = None
+assert w.go(35) == "unreadable" and not w.closed
+w.open = [501]; assert w.go(36) == "closed" and len(w.closed) == 1
+
+# the filing command goes through tools/file.py (labels, project default), and parses the issue number from its URL
+cmd = M.file_cmd("T", "B", ["P0", "main-red"], python="py", root=Path("/r"))
+assert cmd[:3] == ["py", str(Path("/r") / "tools" / "file.py"), "issue"] and "--title" in cmd and cmd.count("--label") == 2, cmd
+assert M.issue_number("https://github.com/o/r/issues/512\n") == 512 and M.issue_number("boom") is None
+# find_open filter: label main-red or the title prefix, never a PR
+rows = [{"number": 1, "title": "x", "labels": [{"name": "main-red"}]}, {"number": 2, "title": M.TITLE + ": tests (abc)", "labels": []},
+        {"number": 3, "title": "other", "labels": [{"name": "P0"}]}, {"number": 4, "title": "pr", "labels": [{"name": "main-red"}], "pull_request": {}}]
+assert M.open_main_red(rows) == [1, 2]
+print("test_main_red: ok")
