@@ -8,8 +8,8 @@ const MUST = ['read-first', 'read-wp', 'read-sent', 'read-sound', 'read-build', 
   'world-flag', 'mus-notes', 'mus2-read', 'mus2-melody', 'sci-float', 'sci-animals', 'think-pat', 'think-ana', 'ln-math', 'chess-board', 'chess-moves', 'chess-mate', 'chess-capture', 'chess-check',
   'eng-voc', 'eng-read', 'sky-sun', 'nat-home', 'map-read', 'his-then', 'yr-gk', 'blk-count'];
 
-// a test gives no right/wrong feedback (every pick goes to the next question): no 'after 2 wrong' there
-const NOFEED = ['think-test'];
+// a test (or a prediction) gives no right/wrong feedback (every pick goes to the next question): no 'after 2 wrong' there
+const NOFEED = ['think-test', 'sci-phys', 'sci-bio', 'sci-chem'];   // a science prediction has no wrong answer (#1743)
 
 (async () => {
   const res = []; const ok = (c, m) => res.push((c ? 'PASS ' : 'FAIL ') + m);
