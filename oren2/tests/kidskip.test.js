@@ -73,6 +73,7 @@ const P = t => String(t || '').replace(/[֑-ׇ]/g, '');
   const dv = await p.evaluate(([d, a, b2]) => { const DL = window.DAYLOG; const rows = DL.rows(d); const r = rows.find(e => e[1] === a), r2 = rows.find(e => e[1] === b2);
     return { a: r ? DL.rowHTML(r) : '', b: r2 ? DL.rowHTML(r2) : '' }; }, [await today(), ID[0], ID[1]]);
   ok('day view: "דילג ×2" on the activity skipped twice, "דילג ×1" on the other', /דילג ×2/.test(dv.a) && /דילג ×1/.test(dv.b), JSON.stringify(dv));
+  ok('#1542 day view: a level id (rb2-pw-1, rb2-sent-1, rb2-first-1) never shows as a row', await p.evaluate(d => { const DL = window.DAYLOG; ['rb2-pw-1', 'rb2-sent-1', 'rb2-first-1', 'rb2-build-2', 'rb2-wp-3'].forEach(id => DL.add(d, [600, id, 2, 3, 3, 0, 'c'])); return !DL.rows(d).some(e => /^rb2-/.test(e[1])); }, await today()));
   await p.evaluate(() => window.TAL.parentPanel('day')); await L.sleep(200);
   ok('the parent\'s day view shows it', await p.evaluate(() => /דילג ×2/.test(document.querySelector('#sPar').textContent)));
   await p.evaluate(() => { document.querySelector('#sPar').hidden = true; });
