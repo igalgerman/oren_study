@@ -977,7 +977,7 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("game_health_tick", game_health_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("game_health_tick", game_health_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick)):
             step(name, fn)
 
@@ -1565,10 +1565,27 @@ def health_tick():
     health_act.run(alarm=alarm)
 
 def game_health_tick():
-    """#1069 (G3, G6): game health, 5 min gate inside. Reads play data and writes only the private folder + the weekly page row; files nothing (G11). Own step (#445)."""
+    """#1069 (G3, G6, G11): game health, 5 min gate inside. The engine reads play data and writes only the private folder + the weekly page row; the ladder (game_health_act) then files neutral issues from ids only. Own step (#445)."""
     import game_health_tick as GT; importlib.reload(GT)
     r = GT.tick()
     if not r.get("ok") and not r.get("skipped"): log(f"game_health_tick: {r.get('error', 'failed')}")
+    if r.get("ok"):   # #1069 (G11): the red alarm, the healing ladder and the neutral issues work on the ids the engine just wrote (no play data)
+        import game_health_act as GA; importlib.reload(GA)
+        a = GA.run(alarm=alarm)
+        if not a.get("ok") and not a.get("skipped"): log(f"game_health_act: {a.get('error', 'failed')}")
+
+_ghw = {}
+def game_health_weekly_tick():
+    """#1069 (G12): the weekly Opus verification's RESULT line is relayed once to the orchestrator; silent 26 h after its Sunday slot = ONE note (never the owner, #899). Own step (#445)."""
+    import game_health_weekly as GW, health_act; importlib.reload(GW)
+    f = R.RUNS / "game_health_weekly.json"      # the relayed comment ids and the silent week survive a watchdog restart
+    if not _ghw:
+        try: _ghw.update(json.loads(f.read_text(encoding="utf-8")))
+        except (OSError, ValueError): pass
+    r = GW.tick(time.time(), _ghw, health_act._gh_rest, R.REPO, _send_orch)
+    if r != "gate":
+        try: f.write_text(json.dumps(_ghw), encoding="utf-8")
+        except OSError: pass
 
 _slack = {"last": 0.0}
 def slack_bridge_tick():

@@ -42,3 +42,6 @@ Secrets (Cloudflare Pages > oren-game): CONSOLE_OWNER_EMAIL, CONSOLE_MAIL_KEY (R
 Console notifications (#879): the console page (/console) has one button "הפעלת התראות על שאלות חדשות"; tap it once per device (it is never asked on page load). One push per new question, none for updates or answered ones. The icon badge shows the open count where the system supports it (iPhone home-screen app 16.4+, Windows PWA); Android shows only a dot or the notification. On iPhone the badge refreshes when the console is opened. Needs two secrets (Cloudflare Pages > oren-game): run `python tools/vapid_secrets.py --set` (#1586: token from the environment or the repo `.env`; backs up, never prints a key, never overwrites; undo `--undo`; it is the owner to-do item "console push keys").
 
 Cloud log key (#1567): claude.ai/code > Settings > Environments > the runner environment > Network secrets > add `LOG_READ_KEY` (read-only), host `oren-game.pages.dev`, header `x-admin-key`.
+
+## Game health page (#1069)
+דף "בריאות המשחק" (`/api/log/health`, נפתח עם מפתח ההורה, בטלפון או במחשב) מראה פעם בשבוע ובכל שעה מעודכן: מילה גדולה אחת, "הכל תקין" או "יש בעיות", ומתחתיה מה אדום ומה נעשה בנידון. כשכתוב "ישן: אולי המחשב כבוי" הנתונים בני יותר מ-48 שעות (המחשב מעדכן אותם). אין כאן שום פעולה שלך: no owner step, הדף רק מראה.

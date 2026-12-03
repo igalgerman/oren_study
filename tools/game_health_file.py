@@ -49,6 +49,7 @@ def load_universe(path=None):
 def areas(uni, kind=None):
     """{id: display name} of everything the universe lists (strings, or objects with an id and an optional name); a device class too for slow / save."""
     out = dict(DEVICES) if kind in ("slow", "save") else {}
+    if kind == "slow": out["site"] = "the site"   # S3: the site's own speed (#1069 G7), the slow kind only
     for key in ("screens", "worlds", "items", "missions"):
         for x in (uni or {}).get(key) or []:
             if isinstance(x, str): out[x] = x
