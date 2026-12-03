@@ -72,3 +72,7 @@ One permanent process, `tools/runner/slack_io.py run` (rules in `slack_bridge.py
 - The rename is an owner script (old prefix from the private file `slack/old_prefix`, backup, `--check` lists old and new names, `--undo` renames back): `python3 tools/owner_scripts/1900_slack_rename.py [--check|--undo]`. It renames by channel id (`conversations.rename`: history and pins stay) and also the private dot channel (id from the private folder; the bot needs `groups:write` for it). Agents never run it. It is item `slack-factory-prefix` in the owner to-do list (done check `slack-prefix`: all topic channels carry the factory- prefix).
 - Until the rename ran, a bridge restart on the new code adopts the old-prefix channel by id (`Topics(legacy=)`, old prefix from the private file) and creates nothing.
 - Order: the inspector posts ONE instant dot request with the new names (`slack_io.py dot --text "channels are now factory-<topic> ..."`), then the owner runs the script, then the bridge restarts; check with a test post in `factory-questions` and a dot round trip (`ROY REQUEST <id>` -> `FACTORY OK <id>`).
+
+## Dot protocol fixes (#1909)
+- `slack_io.py task --number` takes an issue number only; a free id like `w-1` is refused with a clear message (the simpler choice: tasks need an issue number).
+- A dot line that starts with `ROY ACK`, `ROY NACK`, `ROY RESULT` or `ROY NEED` is quoted data and never T3 by word match; `ROY APPROVE` keeps the key + quote + hard-stop rule of #1887. Test: `tools/runner/test_relay_tiers.py`.

@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import relay as RL
 
+PROTO = re.compile(r"ROY (ACK|NACK|RESULT|NEED)\b")      # #1909 the dot's own protocol lines: their text is quoted data, never judged by word match
 RULES = Path(__file__).resolve().parent / "tiers.json"
 # text that asks for a shell, a merge, an approval, a secret or an external send: refused from the dot and from any quoted text
 INJECT = re.compile(r"(?i)(\$\(|`|&&|\|\||;\s*\w|\|\s*(sh|bash)\b|\brm\s+-|\bsudo\b|\bcurl\b|\bwget\b|\bgh\s+(pr|api|issue)\b|\bgit\s+(push|reset|checkout)\b|\bshutdown\b|"
@@ -103,7 +104,7 @@ class Tiers:
         role = self.role(user_id); t = text if isinstance(text, str) else ""
         def res(ok, tier, why): self._audit(role, tier, action, "done" if ok else "refused", why, user_id); return {"ok": ok, "role": role, "tier": tier, "reason": why}
         if role == "unknown": return res(False, "-", "sender not verified (wrong or missing id)")
-        if role in ("dot", "roy"):
+        if role in ("dot", "roy") and not PROTO.match(t.lstrip()):      # #1909 ROY ACK/NACK/RESULT/NEED lines are data; ROY APPROVE keeps the rule (hard stop, #1887)
             if INJECT.search(t) or self._named(t, self.r["t3_kinds"]): return res(False, "T3", "hard stop: the text asks for a shell, a merge, an approval, a secret or another T3 action")
             if self._named(t, [a for a, v in self.r["actions"].items() if v["tier"] == "T2"]): return res(False, "T2", "needs the owner's reaction on that action; the dot and Roy get T0 and T1 only")
         return res(True, "T0", "quoted data only, nothing runs")
