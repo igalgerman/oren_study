@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane   # credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane, core_limit   # core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
@@ -316,7 +316,7 @@ def glass_ok(labels, glass):
     """#1261: True when an express issue may use the extra lane / start on a stop: glass None = every express issue (old rule), else it must carry a break-glass label from config; the canary always counts (its own lane, #450)."""
     return "express" in labels and (glass is None or "canary" in labels or bool(set(glass) & set(labels)))   # canary: always its own lane (#450); stop_filter still keeps it out on a stop
 
-def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None):
+def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0):
     """issues: [{number, labels:[names], createdAt, body}] -> issues to start now (express first, then oldest).
     An issue waits while any issue in its 'Blocked by:' line is still open (= in this list) and not 'later' (#465).
     #72: label 'express' = owner-approved. It gets its own extra lane (express_lanes), starts before any other ready issue,
@@ -326,9 +326,15 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     #1395: off = numbers of runs holding no lane (past review PASS, #1219): they count neither for lanes nor for the core limit.
     #277: core_held = core runs holding or waiting for a core slot; a core run counts even when its label says otherwise.
     #1337: hold(labels) -> True = this ready issue waits now (far ahead of the daily pace: normal work); it takes no slot, so urgent work gets it.
-    #1624: tester(n) -> True = a reviewed PR (resume step merge) that only waits for its read-only tester: it takes no lane slot and starts even when all are busy."""
+    #1624: tester(n) -> True = a reviewed PR (resume step merge) that only waits for its read-only tester: it takes no lane slot and starts even when all are busy.
+    #910: canary_slot = 1 reserves one lane for the canary (label canary), outside the normal lanes and outside the express lanes: a running canary holds
+    no slot, a ready canary starts at once when the slot is free (never behind express) and waits only for another running canary."""
     open_nums = pending_nums(issues)   # #465: an open 'later' blocker is done
     active = [i for i in issues if "in-progress" in i["labels"] and "manual" not in i["labels"] and i["number"] not in off]   # #177: hand work (label manual) takes no lane; #1395: nor a run past review PASS
+    can_free = 0
+    if canary_slot > 0:                                                 # #910: the canary has its own slot, it is not an express or a normal lane
+        can_free = max(0, canary_slot - sum("canary" in i["labels"] for i in active))
+        active = [i for i in active if "canary" not in i["labels"]]
     core_running = max(core_held, sum(lane_of(i["labels"]) == "core" for i in active))
     exp_active = sum(glass_ok(i["labels"], glass) for i in active)
     exp_free = max(0, express_lanes - exp_active)
@@ -338,7 +344,9 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     if hold: ready = [i for i in ready if not hold(i["labels"])]
     free = [i for i in ready if tester and tester(i["number"])]       # #1624
     chosen += free
-    for i in split_order([i for i in ready if i not in free], active, lanes=max_parallel):   # #437: express, P0, tier, bug, P1..P3, oldest; #1228: then about half game, half infra
+    if canary_slot > 0:                                                 # #910: the canary starts first, in its own slot
+        for i in [i for i in ready if "canary" in i["labels"] and i not in free][:can_free]: chosen.append(i); free.append(i)
+    for i in split_order([i for i in ready if i not in free and not (canary_slot > 0 and "canary" in i["labels"])], active, lanes=max_parallel):   # #437: express, P0, tier, bug, P1..P3, oldest; #1228: then about half game, half infra
         if glass_ok(i["labels"], glass) and exp_free > 0:
             exp_free -= 1; chosen.append(i); continue
         if slots <= 0:
@@ -938,6 +946,7 @@ GOV = {"stop": float(CFG.get("governor_stop", 99)), "week_stop": float(CFG.get("
        "floor": int(CFG.get("governor_floor", 1)),   # #1134/#1260: lanes never end below this while work is ready (floor_clamp); 1 by day
        "night_from": 23, "night_to": 7,              # #1516: only for reading an old 'night floor 0' governor.json (night_zero_held); no night rule any more
        "tail_h": 0.5, "hyst": 0.6, "step": 2,       # in-flight tail; hysteresis; max lane change per pass
+       "no_reading_lanes": int(CFG.get("governor_no_reading_lanes", 0)), "no_reading_s": 2 * 3600,    # #864: 0 = off; no usage.json or older than 2 h -> this many lanes
        "stale_s": 15 * 60, "frozen_s": 45 * 60, "hold_s": 30 * 60}    # #704: stale reading -> hold, then the floor (never remote_lanes)
 def _ts(iso):
     try: return datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp()
@@ -1124,6 +1133,13 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
         bk = {b.get("kind"): b for b in usage["buckets"] if isinstance(b, dict)}
         usage = {**usage, "five_h_pct": (bk.get("five_hour") or {}).get("pct"), "five_h_reset": (bk.get("five_hour") or {}).get("reset"),
                  "week_pct": (bk.get("seven_day") or {}).get("pct"), "week_reset": (bk.get("seven_day") or {}).get("reset")}
+    if g.get("no_reading_lanes", 0) > 0 and (not usage or _ts(usage.get("at")) is None or now - _ts(usage.get("at")) > g["no_reading_s"]):
+        n = g["no_reading_lanes"]                           # #864: no panel (runner off the PC): a configured fixed lane count, within N_hi (ceiling, busy + ready work) and the floor
+        n = min(n, g["ceiling"], busy + ready if ready is not None else g["ceiling"])
+        n = max(n, g.get("floor", 1))
+        gv = {"lanes": n, "stop": False, "pct": None, "projected": None, "reset": None, "week_projected": None, "week_pct": None,
+              "why": f"no usage reading: fixed {n} lanes"}
+        return week_gate(gv, g)
     if stale_reading(usage, hist, now, g):
         since = stale_since or now
         wk = None
@@ -1272,6 +1288,31 @@ def governor_text(gv):
     if gv.get("p") is not None: s += f" · p {gv['p']:.2f} budget: " + ("behind, shift +1" if gv.get("shift") else "tight, fewer lanes")
     return s + (" · STOP" if gv["stop"] else "")
 
+def core_text():
+    """#903: ' · core limit 6 (rule: raised: ...)' / ' · core limit 5 (owner override)' for the governor line (panel + dashboard); '' on any error."""
+    try: return " · " + CL.text(CFG, CORE_LIMIT_FILE)
+    except Exception: return ""
+
+def core_limit_pass(issues, gv, now=None):
+    """#903: one step of the core limit rule per runner pass (at most one change per hour inside it). Free lanes = the governor's lanes minus the busy ones;
+    a core issue waits = ready, not running, not blocked, untouched for 30+ min while the limit holds it. Logs a change with its reason. Never raises."""
+    try:
+        now = now or time.time()
+        if CFG.get("max_core") is not None or DRY: return
+        busy = sum("in-progress" in i["labels"] and not off_lane(i["number"]) for i in lane_issues(issues))
+        cores = [i for i in issues if lane_of(i["labels"]) == "core" and "ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"])]
+        ages = [now - _ts(i.get("updatedAt") or i.get("createdAt")) for i in cores if _ts(i.get("updatedAt") or i.get("createdAt"))]
+        events = []
+        for l in (RUNS / "stats.jsonl").read_text(encoding="utf-8").splitlines()[-5000:]:
+            try: events.append(json.loads(l))
+            except ValueError: pass
+        conflicts, merged = CL.counts(events, now)
+        before = CL.current(CFG, CORE_LIMIT_FILE)
+        RUNS.mkdir(exist_ok=True)
+        st = CL.apply(CFG, CORE_LIMIT_FILE, now, max(0, (0 if gv.get("stop") else gv["lanes"]) - busy), max(ages) if ages else None, conflicts, merged)
+        if st.get("limit") != before: log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} core limit {before} -> {st['limit']} ({st.get('reason')})")
+    except Exception: pass
+
 def budget_text():
     """#1105: ' · GitHub 35% slow' (budget_watch.py) on the governor line (panel + dashboard + console); '' when unknown or on any error."""
     try:
@@ -1308,7 +1349,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     where = where or where_of
     off = off or off_lane
     issues, _ = gate(issues)
-    busy = [i["number"] for i in issues if "in-progress" in i["labels"]]
+    busy = [i["number"] for i in lane_issues(issues) if "in-progress" in i["labels"]]      # #910: a running canary in its own slot is no busy lane
     rbusy = sum(where(b) == "remote" and not off(b) for b in busy)     # same as remote_busy()
     out, dropped = [], set()
     hold = None
@@ -1317,7 +1358,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         hold = lambda labels: not pace.urgent(labels)
     for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
         pool = [i for i in issues if i["number"] not in dropped]
-        picks = select(pool, local_lanes + remote_lanes, MAX_CORE, EXPRESS, core_held_n, BREAK_GLASS, {i["number"] for i in issues if "in-progress" in i["labels"] and off(i["number"])}, hold, tester)
+        picks = select(pool, local_lanes + remote_lanes, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {i["number"] for i in issues if "in-progress" in i["labels"] and off(i["number"])}, hold, tester, CANARY_SLOT)
         bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"]))}
         if not bad: out = picks; break
         dropped |= bad
@@ -1325,6 +1366,16 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     free = [c for c in chosen if tester and tester(c["number"])]      # #1624: a tester wait holds no plan lane: it goes to the cloud at once (the governor stop above still applies)
     rest = assign_where([c for c in chosen if c not in free], sum(where(b) != "remote" for b in busy), rbusy, local_lanes, remote_lanes, BREAK_GLASS)
     return [(c, "remote") for c in free] + rest
+
+def lane_issues(issues):
+    """#910: the issues that count as lanes (governor busy count, lane assignment): with a canary slot the running canary is outside them."""
+    return [i for i in issues if not (CANARY_SLOT > 0 and "canary" in i["labels"])]
+
+def canary_slot_text(issues):
+    """#910: 'canary slot 1/1 busy|free' for the panel and the dashboard; '' when canary_slot is 0."""
+    if CANARY_SLOT <= 0: return ""
+    used = sum("canary" in i["labels"] and "in-progress" in i["labels"] for i in issues)
+    return f"canary slot {min(used, CANARY_SLOT)}/{CANARY_SLOT} " + ("busy" if used >= CANARY_SLOT else "free")
 
 def pass_now(issues, gv=None, refuse=None):
     """#279: pass_choice with this PC's live inputs (governor, cloud refusal pause, PC load, core slots, issue locks)."""
@@ -1460,7 +1511,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0):
                     "models": models or {}, "wlanes": weighted_lanes(models) if models and not GOV["fix_inputs"] else remote_busy}]     # #1220: n_week divides by b with PLAIN busy lanes: the fit's lane column is plain too (old: weighted)
             (RUNS / "usage_hist.jsonl").write_text("".join(json.dumps(h) + "\n" for h in hist), encoding="utf-8")
             wins = gov_windows([h for h in hist if now - h.get("at", 0) < 16 * 3600], events, now)
-        (RUNS / "governor.json").write_text(json.dumps({**gv, **eff_fields(wins), "line": decision_line(gv, remote_busy), "text": governor_text(gv) + eff_text(wins) + alarm_text() + budget_text(), "at": now}), encoding="utf-8")
+        (RUNS / "governor.json").write_text(json.dumps({**gv, **eff_fields(wins), "line": decision_line(gv, remote_busy), "text": governor_text(gv) + eff_text(wins) + alarm_text() + budget_text() + core_text(), "at": now}), encoding="utf-8")
         pc = plan_change(prev_mode, gv.get("mode"))
         if pc: log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: {pc}")     # #705: once, at the change
         if prev is not None and gv["lanes"] != prev:
@@ -3542,7 +3593,12 @@ def deploy_main(log):
     if dep.startswith("deployed"): mark.write_text(sha)       # never mark a sha that was not deployed (no token)
     return dep
 
-MAX_CORE = int(CFG.get("max_core", 1))
+CL = core_limit
+# #903: MAX_CORE = the number of core slot locks (the ceiling); the limit that gates starts is core_limit_now() (the rule's state, or the owner's max_core override)
+MAX_CORE = int(CFG["max_core"]) if CFG.get("max_core") is not None else int(CFG.get("max_core_max", 8))
+CORE_LIMIT_FILE = RUNS / "core_limit.json"
+def core_limit_now(): return min(MAX_CORE, CL.current(CFG, CORE_LIMIT_FILE))
+CANARY_SLOT = int(CFG.get("canary_slot", 0))     # #910: lanes reserved for the canary, outside express and outside the governor count (0 = off)
 EXPRESS = int(CFG.get("express_lanes", 0))
 GAME_SHARE = float(CFG.get("game_share", 50))     # #1228: percent of normal lanes for game work (rest infra)
 QUEUE_SPLIT = bool(CFG.get("queue_split", True))   # #1228: false = the old order (tier, bugs, priority, age)
@@ -3580,7 +3636,7 @@ def core_held():
 
 def ready_count(issues):
     """#705: Q for the governor: ready issues that are not running or blocked."""
-    return sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) for i in issues)
+    return sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) for i in lane_issues(issues))     # #910: the canary has its own slot
 
 def ai_ready_list(issues):
     """#1220: the ready issues for the AI governor's context (.runs/ai_ready.json): [{number, labels}]."""
@@ -3590,7 +3646,7 @@ def ai_ready_list(issues):
 def busy_models(issues):
     """#709: {model: busy cloud lanes} of the in-progress issues (worker model from the label)."""
     out = {}
-    for i in issues:
+    for i in lane_issues(issues):
         n = i["number"]
         if "in-progress" in i["labels"] and (where_of(n) == "remote" or GOV["fix_inputs"]) and not off_lane(n): out[model_name(i["labels"])] = out.get(model_name(i["labels"]), 0) + 1
     return out
@@ -4252,12 +4308,13 @@ def run_pass():
                 log_line(f"{now()} #{i['number']}: ready-for-human without a QUESTION -> needs-orchestrator")
         for m, step in auto_resume(issues, resume_lookup, set_labels, lambda k, b: gh("issue", "comment", str(k), "--body", b), tell_orchestrator):
             log_line(f"{now()} #{m}: auto-resume at {step}")
-    busy = [i["number"] for i in issues if "in-progress" in i["labels"]]
+    busy = [i["number"] for i in lane_issues(issues) if "in-progress" in i["labels"]]      # #910: the canary slot is outside the governor count
     AI_LABELS.clear(); AI_LABELS.update({i["number"]: i["labels"] for i in issues})
     if GOV["fix_inputs"] and not DRY:
         try: (RUNS / "ai_ready.json").write_text(json.dumps(ai_ready_list(issues)), encoding="utf-8")
         except Exception: pass
     gv = governor_pass(remote_busy(busy), ready=ready_count(issues), models=busy_models(issues), stages=stage_runs(issues))         # #239: remote lane count from the 5h usage (#277: a run waiting for a core slot holds no cloud lane)
+    core_limit_pass(issues, gv)                              # #903: the core limit rule, one step per pass (once an hour inside)
     for r in (gv.get("ai") or {}).get("raise", []):          # #707: raises only add model:/effort: labels above the inbox ones
         for i in issues:
             if i["number"] == r["issue"]: i["labels"] += [f"model:{r['model']}"] * bool(r.get("model")) + [f"effort:{r['effort']}"] * bool(r.get("effort"))

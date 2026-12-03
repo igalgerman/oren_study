@@ -188,7 +188,7 @@ def refresh_governor(issues, now=None):
     meter did. Stale -> recompute it here with the pass's own governor (local usage files, no gh call) so pass_now() reads a real value. -> gv or None."""
     now = time.time() if now is None else now
     if not gov_stale(_gov_file(), now): return None
-    busy = [i["number"] for i in issues if "in-progress" in i["labels"]]
+    busy = [i["number"] for i in R.lane_issues(issues) if "in-progress" in i["labels"]]      # #910
     return R.governor_pass(R.remote_busy(busy), now, ready=R.ready_count(issues), models=R.busy_models(issues))
 
 def last_pass_start():

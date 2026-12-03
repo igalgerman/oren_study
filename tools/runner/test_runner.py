@@ -225,7 +225,7 @@ assert nums(r.select([_c(1), _c(2), _c(3)], 3, 2)) == [1, 2]
 assert nums(r.select([I(1, ["in-progress", "core"]), _c(2), _c(3)], 3, 2)) == [2]
 assert nums(r.select([I(1, ["in-progress", "core"]), I(2, ["in-progress", "core"]), _c(3), I(4, [R, "pack"])], 3, 2)) == [4]
 assert nums(r.select([_c(1), _c(2)], 3)) == [1]          # default max_core = 1
-assert r.CFG["max_core"] >= 2        # 3 since 26 Nov (#183)
+assert r.MAX_CORE >= 2 and r.core_limit_now() >= 2        # 3 since 26 Nov (#183); #903: the ceiling + the limit from the rule
 print("ok max_core")
 
 # conflict -> resolve -> retry, at most 2 resolve rounds
@@ -2718,3 +2718,84 @@ for _p in (r.review_prompt(7, 9), r.remote_review_prompt(7, 9), r.api_review_pro
 _flow = (__import__("pathlib").Path(__file__).resolve().parents[2] / "FLOW.md").read_text(encoding="utf-8")
 assert "flaky" in _flow.split("## If you are a REVIEWER", 1)[1].split("\n## ", 1)[0] and "3 of 3" in _flow
 print("ok #1475 flaky check is FIX")
+
+# --- batch #983: #910 canary slot, #903 core limit rule, #864 fixed lanes without a usage reading ---
+# #910: canary_slot reserves one lane for the canary, outside express and outside the lane count; it never waits behind express
+_cn = lambda n: I(n, [R, "canary", "express", "P3", "pack"])
+_cr = lambda n: I(n, ["in-progress", "canary", "express", "pack"])      # a running canary
+_px = lambda n: I(n, ["in-progress", "express", "P0", "pack"])          # a running break-glass express issue
+_busy_norm = [I(20, ["in-progress", "pack"]), I(21, ["in-progress", "pack"])]
+_all_busy = _busy_norm + [_px(22)]
+assert nums(r.select([_cn(1)], 2, 5, 1, glass=["P0"], canary_slot=1)) == [1]
+assert nums(r.select([_cn(1)], 2, 5, 1, glass=["P0"])) == [1], "no slot: the canary uses the express lane while it is free"
+assert nums(r.select(_all_busy + [_cn(1)], 2, 5, 1, glass=["P0"])) == [], "no slot: the canary waits behind express (the #910 bug)"
+assert nums(r.select(_all_busy + [_cn(1)], 2, 5, 1, glass=["P0"], canary_slot=1)) == [1], "canary_slot: starts while normal and express lanes are all busy"
+assert nums(r.select(_busy_norm + [_cr(30), I(5, [R, "pack"])], 3, 5, 1, glass=["P0"], canary_slot=1)) == [5], "a running canary holds no normal lane"
+assert nums(r.select(_busy_norm + [_cr(30), I(5, [R, "pack"]), I(6, [R, "express", "P0", "pack"])], 3, 5, 1, glass=["P0"], canary_slot=1)) == [6, 5], "express lane and a normal slot stay free for others"
+assert nums(r.select([_cr(30), _cn(1)], 2, 5, 1, glass=["P0"], canary_slot=1)) == [], "one canary slot: a second canary never starts beside the running one"
+assert nums(r.select([_cr(30), I(6, [R, "express", "P0", "pack"])], 2, 5, 1, glass=["P0"], canary_slot=1)) == [6], "a running canary leaves the express lane free for P0"
+# pass_choice shares the rule: the canary starts although every lane is busy; the governor's busy count leaves it out
+_old_cs = r.CANARY_SLOT
+try:
+    r.CANARY_SLOT = 1
+    _pc = r.pass_choice(_busy_norm + [_cn(1)], 0, 2, {"lanes": 2, "stop": False}, 0, lambda n: False, where=lambda n: "remote", off=lambda n: False)
+    assert [c["number"] for c, _ in _pc] == [1], _pc
+    assert r.canary_slot_text(_busy_norm + [_cr(30)]) == "canary slot 1/1 busy" and r.canary_slot_text(_busy_norm) == "canary slot 0/1 free"
+    assert [i["number"] for i in r.lane_issues(_busy_norm + [_cr(30)])] == [20, 21]
+    r.CANARY_SLOT = 0
+    assert r.canary_slot_text(_busy_norm) == "" and len(r.lane_issues(_busy_norm + [_cr(30)])) == 3
+finally: r.CANARY_SLOT = _old_cs
+assert r.CFG.get("canary_slot") == 1, "config canary_slot = 1"
+print("ok #910 canary slot")
+
+# #903: core limit rule (pure): free lanes + a core issue waiting 30+ min + conflict rate <= limit -> +1; rate above -> -1; once an hour; max_core overrides
+import core_limit as CL, pathlib as _pl
+_cg = {"min": 3, "max": 8, "wait_s": 1800, "rate": 1.0, "step_s": 3600}
+_hr = 3600
+_s = lambda cur, **k: CL.step(cur, **{"last_at": None, "now": 100 * _hr, "free": 2, "wait_age": 2400, "conflicts": 1, "merged": 4, "g": _cg, **k})
+assert _s(5) == (6, "raised: lanes free, core issues wait 40 min, 0.25 conflict rounds per merged core PR (limit 1.0)"), _s(5)
+assert _s(5, conflicts=9, merged=3) == (4, "lowered: 3.00 conflict rounds per merged core PR, above 1.0")
+assert _s(5, free=0) == (5, None), "hold: no free lane"
+assert _s(5, wait_age=600) == (5, None), "hold: nobody waited 30 min"
+assert _s(5, wait_age=None) == (5, None), "hold: no core issue waits"
+assert _s(5, conflicts=9, merged=3, free=0, wait_age=None)[0] == 4, "lowering needs no free lane and no waiting issue"
+assert _s(8) == (8, None) and _s(3, conflicts=9, merged=1) == (3, None), "bounds min / max"
+assert _s(5, last_at=100 * _hr - 1800) == (5, None) and _s(5, conflicts=9, merged=1, last_at=100 * _hr - 1800) == (5, None), "once per hour, up and down"
+assert _s(5, last_at=100 * _hr - 3601)[0] == 6, "an hour later it may step again"
+assert _s(5, conflicts=2, merged=0)[0] == 4, "conflicts and no merged core PR at all: the rate is above the limit"
+assert _s(5, conflicts=0, merged=0)[0] == 6, "no conflicts, nothing merged: no rate problem"
+assert _s(12)[0] == 8 and _s(1, free=0)[0] == 3, "an out-of-range value is first pulled into the bounds"
+_c2 = {"max_core_min": 3, "max_core_max": 8, "core_conflict_rate": 1.0}
+assert CL.limit({**_c2, "max_core": 6}, {"limit": 4}) == (6, "owner override (max_core 6)"), "override wins"
+assert CL.limit(_c2, {"limit": 4})[0] == 4 and CL.limit(_c2, None)[0] == 8 and CL.limit(_c2, {"limit": 99})[0] == 8, "state; no state = today's ceiling 8"
+with tempfile.TemporaryDirectory() as _d:
+    _p = _pl.Path(_d) / "core_limit.json"
+    _res = CL.apply(_c2, _p, now=100 * _hr, free=2, wait_age=2400, conflicts=9, merged=3)
+    assert _res["limit"] == 7 and _res["at"] == 100 * _hr and "above" in _res["reason"], _res          # first run starts at the ceiling 8 and lowers
+    assert CL.apply(_c2, _p, now=100 * _hr + 60, free=2, wait_age=2400, conflicts=9, merged=3)["limit"] == 7, "same hour: held"
+    assert CL.text(_c2, _p).startswith("core limit 7 (rule: lowered")
+    assert CL.text({"max_core": 5}, _p) == "core limit 5 (owner override)"
+    _before = _p.read_text(); CL.apply({"max_core": 5}, _p, now=300 * _hr, free=2, wait_age=2400, conflicts=0, merged=1); assert _p.read_text() == _before, "override: the rule writes nothing"
+_ev = [{"ts": 99000, "lane": "core", "event": "resolve"}, {"ts": 99100, "lane": "core", "event": "resolve"}, {"ts": 99200, "lane": "pack", "event": "resolve"},
+       {"ts": 99300, "lane": "core", "event": "merged"}, {"ts": 99400, "lane": "pack", "event": "merged"}, {"ts": 1000, "lane": "core", "event": "merged"}]
+assert CL.counts(_ev, 100000, 86400) == (2, 1), "conflict rounds and merged core PRs of the last 24 h, core lane only"
+assert r.CFG.get("max_core") is None and r.CFG["max_core_min"] == 3 and r.CFG["max_core_max"] == 8, "config: bounds set, the override max_core not set"
+assert r.core_limit_now() == r.MAX_CORE == 8, "no state file yet: the old ceiling, no change at deploy"
+print("ok #903 core limit rule")
+
+# #864: governor_no_reading_lanes: no usage.json at all (or older than 2 h) -> a fixed number of lanes
+_gn = {"stale_s": 900, "no_reading_lanes": 3}
+_g = r.governor(None, [], _now, _gn, busy=0, ready=9)
+assert _g["lanes"] == 3 and not _g["stop"] and "no usage reading: fixed 3 lanes" in r.governor_text(_g), (_g, r.governor_text(_g))
+assert r.governor(_ux(40, 80, age=3 * 3600), [], _now, _gn, busy=0, ready=9)["lanes"] == 3, "older than 2 h = no reading"
+assert r.governor(_ux(40, 80, age=3600), [], _now, _gn, busy=0, ready=9)["lanes"] == 1, "stale but present (1 h): the #704 rule, unchanged"
+assert r.governor(_ux(40, 80, age=3600), [], _now, _gn, busy=0, ready=9, prev=4)["why"] == "stale reading: hold"
+assert r.governor(None, [], _now, {"stale_s": 900}, busy=0, ready=9)["lanes"] == 1, "setting absent = today's behaviour"
+assert r.governor(None, [], _now, {"stale_s": 900, "no_reading_lanes": 0}, busy=0, ready=9)["lanes"] == 1, "setting 0 = off"
+assert r.governor(None, [], _now, {**_gn, "no_reading_lanes": 30, "ceiling": 24}, busy=0, ready=40)["lanes"] == 24, "never above N_hi (the ceiling)"
+assert r.governor(None, [], _now, _gn, busy=1, ready=1)["lanes"] == 2, "never above busy + ready work"
+assert r.governor(None, [], _now, _gn, busy=0, ready=0)["lanes"] == 1, "nothing to run: the floor"
+_gf = r.governor(_ux(40, 80, age=60), [], _now, _gn, busy=3, ready=9)
+assert _gf["mode"] == "week-only" and "no usage reading" not in _gf["why"], "a fresh reading: normal pacing at the next pass"
+assert r.CFG.get("governor_no_reading_lanes") == 0, "config default 0 = off"
+print("ok #864 fixed lanes without a reading")
