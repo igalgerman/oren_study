@@ -61,9 +61,11 @@ def docs_check(files, private_names=()):
     named in those texts exists; none of them holds a private marker (family-id hex, session-id token, a private name)."""
     bad = []
     flow = section(files.get("FLOW.md", ""), "Game health (#1069)")
+    if not flow: bad.append("FLOW.md has no section 'Game health (#1069)'")
+    elif "docs/agents/flow-game-health.md" not in flow: bad.append("FLOW.md game-health section does not point to docs/agents/flow-game-health.md")
+    flow += "\n" + files.get("docs/agents/flow-game-health.md", "")   # FLOW.md is size-capped (startup): the details live in the pointed-to file
     how = section(files.get("HOWTO.md", ""), "Game health page (#1069)")
     cloud = section(files.get("docs/agents/cloud-tasks.md", ""), "Game health weekly")
-    if not flow: bad.append("FLOW.md has no section 'Game health (#1069)'")
     for must in ("game_health_tick", "/api/log/health", "red only", "docs/design/1069-game-health.md", "tools/game_health_file.py", "weekly"):
         if flow and must.lower() not in flow.lower(): bad.append(f"FLOW.md game-health section lacks '{must}'")
     if not how: bad.append("HOWTO.md has no section 'Game health page (#1069)'")
@@ -80,15 +82,15 @@ def docs_check(files, private_names=()):
     return bad
 
 def read_docs():
-    return {n: (ROOT / n).read_text(encoding="utf-8") for n in ("FLOW.md", "HOWTO.md", "docs/agents/cloud-tasks.md")}
+    return {n: (ROOT / n).read_text(encoding="utf-8") for n in ("FLOW.md", "HOWTO.md", "docs/agents/cloud-tasks.md", "docs/agents/flow-game-health.md")}
 
 def selftest():
     docs = read_docs()
     assert docs_check(docs) == [], docs_check(docs)
     assert any("no section" in b for b in docs_check({**docs, "FLOW.md": docs["FLOW.md"].replace("## Game health (#1069)", "## Other")}))
     assert any("ישן" in b for b in docs_check({**docs, "HOWTO.md": docs["HOWTO.md"].replace("ישן", "x")}))
-    assert any("does not exist" in b for b in docs_check({**docs, "FLOW.md": docs["FLOW.md"].replace("docs/design/1069-game-health.md", "docs/design/nope.md", 1)}))
-    assert any("32-hex" in b for b in docs_check({**docs, "FLOW.md": docs["FLOW.md"] .replace("## Game health (#1069)", "## Game health (#1069)\n" + "a0" * 16, 1)}))
+    assert any("does not exist" in b for b in docs_check({**docs, "docs/agents/flow-game-health.md": docs["docs/agents/flow-game-health.md"].replace("docs/design/1069-game-health.md", "docs/design/nope.md", 1)}))
+    assert any("32-hex" in b for b in docs_check({**docs, "docs/agents/flow-game-health.md": docs["docs/agents/flow-game-health.md"] + "\n" + "a0" * 16}))
     assert any("private name" in b for b in docs_check(docs, ["watchdog"]))
     good = DOC.read_text(encoding="utf-8")
     assert check(good) == [], check(good)

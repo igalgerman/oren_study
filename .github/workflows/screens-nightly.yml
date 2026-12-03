@@ -26,13 +26,14 @@ jobs:
           node-version: 22
       - name: Every screen on production
         id: screens
+        if: hashFiles('oren2/ci/screens.js') != ''
         run: |
           { npm i --no-save --no-package-lock playwright && npx playwright install --with-deps chromium; } > "$RUNNER_TEMP/pw.log" 2>&1 || tail -20 "$RUNNER_TEMP/pw.log"
           node oren2/ci/screens.js https://oren-game.pages.dev > "$RUNNER_TEMP/screens.log" 2>&1 || true
           cat "$RUNNER_TEMP/screens.log"
           python3 oren2/ci/deploy_ci.py screens "$RUNNER_TEMP/screens.log"
       - name: Post the result (commit status game-screens on main's head)
-        if: always() && steps.screens.outputs.screens != ''
+        if: always() && hashFiles('oren2/ci/screens.js') != '' && steps.screens.outputs.screens != ''
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
