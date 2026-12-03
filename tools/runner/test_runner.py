@@ -2740,6 +2740,12 @@ try:
     r.CANARY_SLOT = 1
     _pc = r.pass_choice(_busy_norm + [_cn(1)], 0, 2, {"lanes": 2, "stop": False}, 0, lambda n: False, where=lambda n: "remote", off=lambda n: False)
     assert [c["number"] for c, _ in _pc] == [1], _pc
+    # review of PR #1843: a normal lane is still free -> the canary (own slot) AND the normal issue both start; the canary takes no normal lane
+    _pc = r.pass_choice(_busy_norm + [_cn(1), {**I(5, [R, "pack"]), "body": "## Acceptance\n- [ ] a\n"}], 0, 3, {"lanes": 3, "stop": False}, 0, lambda n: False, where=lambda n: "remote", off=lambda n: False)
+    assert sorted(c["number"] for c, _ in _pc) == [1, 5], _pc
+    _pc = r.pass_choice(_busy_norm + [_cn(1)] + [{**I(k, [R, "pack"]), "body": "## Acceptance\n- [ ] a\n"} for k in (5, 6)], 0, 3, {"lanes": 3, "stop": False}, 0, lambda n: False, where=lambda n: "remote", off=lambda n: False)
+    assert sorted(c["number"] for c, _ in _pc) == [1, 5], ("one free normal lane: one normal issue + the canary", _pc)
+    assert r.pass_choice(_busy_norm + [_cn(1)], 0, 2, {"lanes": 2, "stop": True, "pct": 50}, 0, lambda n: False, where=lambda n: "remote", off=lambda n: False) == [], "the canary never starts on a stop"
     assert r.canary_slot_text(_busy_norm + [_cr(30)]) == "canary slot 1/1 busy" and r.canary_slot_text(_busy_norm) == "canary slot 0/1 free"
     assert [i["number"] for i in r.lane_issues(_busy_norm + [_cr(30)])] == [20, 21]
     r.CANARY_SLOT = 0
@@ -2778,7 +2784,46 @@ with tempfile.TemporaryDirectory() as _d:
     _before = _p.read_text(); CL.apply({"max_core": 5}, _p, now=300 * _hr, free=2, wait_age=2400, conflicts=0, merged=1); assert _p.read_text() == _before, "override: the rule writes nothing"
 _ev = [{"ts": 99000, "lane": "core", "event": "resolve"}, {"ts": 99100, "lane": "core", "event": "resolve"}, {"ts": 99200, "lane": "pack", "event": "resolve"},
        {"ts": 99300, "lane": "core", "event": "merged"}, {"ts": 99400, "lane": "pack", "event": "merged"}, {"ts": 1000, "lane": "core", "event": "merged"}]
+assert CL.counts(_ev, 100000, 86400) == (0, 1), "a resolve without a merge-conflict cause is no conflict round"
+_ev = [{**e, "cause": "conflict"} if e["event"] == "resolve" else e for e in _ev]
 assert CL.counts(_ev, 100000, 86400) == (2, 1), "conflict rounds and merged core PRs of the last 24 h, core lane only"
+_ev2 = _ev + [{"ts": 99500, "lane": "core", "event": "resolve", "cause": "ci"}, {"ts": 99600, "lane": "core", "event": "resolve", "cause": "push"},
+              {"ts": 99700, "issue": 77, "lane": "", "event": "resolve", "by": "watchdog"}, {"ts": 99800, "issue": 78, "lane": "", "event": "resolve", "by": "watchdog"}]
+assert CL.counts(_ev2, 100000, 86400, core={77}) == (3, 1), "CI-red / push rounds do not count; the watchdog's rounds (lane '') count for core issues"
+assert CL.wait_since(None, [5], 100) == 100 and CL.wait_since(50, [5], 100) == 50 and CL.wait_since(50, [], 100) is None
+assert CL.notice(8, 7, "lowered: x") == "Owner notice (#903, decided by rule): core limit 8 -> 7 (lowered: x); override = set max_core in config.toml"
+# core_waiting: only core issues held by the limit (not blocked ones, not Acceptance-less ones)
+_acc = "## Acceptance\n- [ ] a\n"
+_ci = lambda n, lb, body=_acc: {**I(n, lb), "body": body}
+_cw_iss = [_ci(1, ["in-progress", "core"]), _ci(2, [R, "core"]), _ci(3, [R, "core"], _acc + "Blocked by: #1"), _ci(4, [R, "core"], "no list"), _ci(5, [R, "pack"])]
+_old_cln = r.core_limit_now
+try:
+    r.core_limit_now = lambda: 1
+    assert r.core_waiting(_cw_iss, {"lanes": 9, "stop": False}) == [2], r.core_waiting(_cw_iss, {"lanes": 9, "stop": False})
+    r.core_limit_now = lambda: 5
+    assert r.core_waiting(_cw_iss, {"lanes": 9, "stop": False}) == []
+finally: r.core_limit_now = _old_cln
+# core_limit_pass: a rule step sends exactly ONE silent owner notice; a hold sends none
+_notes, _old_dry, _old_cn = [], r.DRY, r.CORE_NOTICE
+try:
+    r.DRY = False; r.CORE_NOTICE = _notes.append
+    r.CORE_LIMIT_FILE.unlink(missing_ok=True); (r.RUNS / "core_wait.json").unlink(missing_ok=True)
+    r.RUNS.mkdir(exist_ok=True)
+    _t = 200 * _hr
+    (r.RUNS / "stats.jsonl").write_text("".join(json.dumps({"ts": _t - 60 * k, "issue": 1, "lane": "core", "event": "resolve", "cause": "conflict"}) + "\n" for k in range(3)), encoding="utf-8")
+    r.core_limit_pass(_cw_iss, {"lanes": 3, "stop": False}, now=_t)
+    assert len(_notes) == 1 and _notes[0].startswith("Owner notice (#903, decided by rule): core limit 8 -> 7 (lowered: 3 conflict rounds"), _notes
+    r.core_limit_pass(_cw_iss, {"lanes": 3, "stop": False}, now=_t + 60)
+    assert len(_notes) == 1, "a hold (same hour) sends no notice"
+    (r.RUNS / "stats.jsonl").write_text("", encoding="utf-8")
+    r.core_limit_pass(_cw_iss, {"lanes": 3, "stop": False}, now=_t + 2 * _hr)
+    assert len(_notes) == 1, "a hold (nothing waits, no conflicts) sends no notice"
+    (r.RUNS / "stats.jsonl").unlink()
+    r.core_limit_pass(_cw_iss, {"lanes": 3, "stop": False}, now=_t + 3 * _hr)
+    assert len(_notes) == 1, "no stats file: no step, no crash"
+finally:
+    r.DRY, r.CORE_NOTICE = _old_dry, _old_cn
+    r.CORE_LIMIT_FILE.unlink(missing_ok=True); (r.RUNS / "core_wait.json").unlink(missing_ok=True)
 assert r.CFG.get("max_core") is None and r.CFG["max_core_min"] == 3 and r.CFG["max_core_max"] == 8, "config: bounds set, the override max_core not set"
 assert r.core_limit_now() == r.MAX_CORE == 8, "no state file yet: the old ceiling, no change at deploy"
 print("ok #903 core limit rule")
@@ -2794,7 +2839,19 @@ assert r.governor(None, [], _now, {"stale_s": 900}, busy=0, ready=9)["lanes"] ==
 assert r.governor(None, [], _now, {"stale_s": 900, "no_reading_lanes": 0}, busy=0, ready=9)["lanes"] == 1, "setting 0 = off"
 assert r.governor(None, [], _now, {**_gn, "no_reading_lanes": 30, "ceiling": 24}, busy=0, ready=40)["lanes"] == 24, "never above N_hi (the ceiling)"
 assert r.governor(None, [], _now, _gn, busy=1, ready=1)["lanes"] == 2, "never above busy + ready work"
-assert r.governor(None, [], _now, _gn, busy=0, ready=0)["lanes"] == 1, "nothing to run: the floor"
+assert r.governor(None, [], _now, _gn, busy=0, ready=0)["lanes"] == 0, "nothing busy or ready: N_hi = 0, no floor"
+assert r.governor(None, [], _now, _gn, busy=0, ready=None)["lanes"] == 3, "ready count unknown: the fixed N within the ceiling"
+assert r.governor(None, [], _now, _gn, busy=0, ready=9, prev=0)["lanes"] == 2, "at most +2 lanes per pass"
+assert r.governor(None, [], _now, {**_gn, "no_reading_lanes": 1}, busy=6, ready=9, prev=6)["lanes"] == 4, "at most -2 lanes per pass"
+# review of PR #1843: a stale reading that still shows a stop keeps the stop (never the fixed N past governor_week_stop / governor_stop)
+_gs = r.governor(_ux(98, 80, age=3 * 3600), [], _now, _gn, busy=0, ready=9)
+assert _gs["stop"] and _gs["lanes"] == 0 and "no usage reading" not in _gs["why"], _gs
+assert (_gs["lanes"], _gs["stop"]) == (lambda g: (g["lanes"], g["stop"]))(r.governor(_ux(98, 80, age=3 * 3600), [], _now, {"stale_s": 900}, busy=0, ready=9)), "same as with the setting off"
+_u5 = {"five_h_pct": 99.5, "five_h_reset": _iso(_now + 3600), "week_pct": 40, "week_reset": _iso(_now + 80 * 3600), "at": _iso(_now - 3 * 3600)}
+assert "no usage reading" not in r.governor(_u5, [], _now, _gn, busy=0, ready=9)["why"], "5h at the stop: no fixed N"
+assert r.stale_stop(_u5, _now, r.GOV) and not r.stale_stop(_ux(40, 80, age=3 * 3600), _now, r.GOV) and not r.stale_stop(None, _now, r.GOV)
+assert not r.stale_stop({**_u5, "five_h_reset": _iso(_now - 60)}, _now, r.GOV), "a stop whose reset has passed is no stop"
+assert r.governor({**_ux(98, 80, age=3 * 3600), "week_reset": _iso(_now - 60)}, [], _now, _gn, busy=0, ready=9)["lanes"] == 3, "week reset passed: the fixed N again"
 _gf = r.governor(_ux(40, 80, age=60), [], _now, _gn, busy=3, ready=9)
 assert _gf["mode"] == "week-only" and "no usage reading" not in _gf["why"], "a fresh reading: normal pacing at the next pass"
 assert r.CFG.get("governor_no_reading_lanes") == 0, "config default 0 = off"

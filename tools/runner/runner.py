@@ -1060,6 +1060,17 @@ def eff_fields(wins):
     return {"eff": cur and cur["eff"], "wasted": cur["wasted"] if cur else 0,
             "eff_last": last and last["eff"], "wasted_last": last["wasted"] if last else None}
 
+def stale_stop(usage, now, g):
+    """Pure (#864): True when the last (old) reading still shows a stop that has not reset yet: week >= week_stop or 5h >= stop.
+    Then the fixed no-reading lane count is not used; the #704 path keeps the stop."""
+    if not usage: return False
+    for pct, reset, lim in (("week_pct", "week_reset", g.get("week_stop", 97)), ("five_h_pct", "five_h_reset", g.get("stop", 99))):
+        try: v = float(usage.get(pct))
+        except (TypeError, ValueError): continue
+        r = _ts(usage.get(reset))
+        if v >= lim and (r is None or r > now): return True
+    return False
+
 def stale_reading(usage, hist, now, g):
     """Pure (#704): True when the usage reading cannot be trusted: no/old file (older than stale_s), or the 5h value unchanged for frozen_s
     while lanes are busy and the week < 99. `read_at` (last time a value changed, written by the panel) when the file has it, else the
@@ -1133,10 +1144,12 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
         bk = {b.get("kind"): b for b in usage["buckets"] if isinstance(b, dict)}
         usage = {**usage, "five_h_pct": (bk.get("five_hour") or {}).get("pct"), "five_h_reset": (bk.get("five_hour") or {}).get("reset"),
                  "week_pct": (bk.get("seven_day") or {}).get("pct"), "week_reset": (bk.get("seven_day") or {}).get("reset")}
-    if g.get("no_reading_lanes", 0) > 0 and (not usage or _ts(usage.get("at")) is None or now - _ts(usage.get("at")) > g["no_reading_s"]):
-        n = g["no_reading_lanes"]                           # #864: no panel (runner off the PC): a configured fixed lane count, within N_hi (ceiling, busy + ready work) and the floor
-        n = min(n, g["ceiling"], busy + ready if ready is not None else g["ceiling"])
-        n = max(n, g.get("floor", 1))
+    if g.get("no_reading_lanes", 0) > 0 and (not usage or _ts(usage.get("at")) is None or now - _ts(usage.get("at")) > g["no_reading_s"]) and not stale_stop(usage, now, g):
+        n = g["no_reading_lanes"]                           # #864: no panel (runner off the PC): a configured fixed lane count, within N_hi (ceiling, busy + ready work), the floor and +-step per pass
+        hi = min(g["ceiling"], busy + ready if ready is not None else g["ceiling"])
+        lo = g.get("floor", 1) if ready is None or ready > 0 else 0      # the floor only while work is ready (or its count is unknown)
+        n = max(lo, min(n, hi))
+        if prev is not None: n = max(prev - g["step"], min(prev + g["step"], n))
         gv = {"lanes": n, "stop": False, "pct": None, "projected": None, "reset": None, "week_projected": None, "week_pct": None,
               "why": f"no usage reading: fixed {n} lanes"}
         return week_gate(gv, g)
@@ -1290,28 +1303,56 @@ def governor_text(gv):
 
 def core_text():
     """#903: ' · core limit 6 (rule: raised: ...)' / ' · core limit 5 (owner override)' for the governor line (panel + dashboard); '' on any error."""
-    try: return " · " + CL.text(CFG, CORE_LIMIT_FILE)
+    try: return " · " + core_limit.text(CFG, CORE_LIMIT_FILE)
     except Exception: return ""
 
-def core_limit_pass(issues, gv, now=None):
-    """#903: one step of the core limit rule per runner pass (at most one change per hour inside it). Free lanes = the governor's lanes minus the busy ones;
-    a core issue waits = ready, not running, not blocked, untouched for 30+ min while the limit holds it. Logs a change with its reason. Never raises."""
+CORE_NOTICE = None     # #903: text -> the owner notice (tests swap in a fake; None = owner_push.send, silent)
+
+def core_waiting(issues, gv, core_held_n=0):
+    """#903: the ready core issues that select() leaves out ONLY because of the core limit (not blocked, Acceptance list present, not held
+    by the pace rule): select with the limit vs select without it, both with unlimited lanes."""
+    pool, _ = gate(issues)
+    hold = None
+    if gv.get("pace_far"):
+        import pace
+        hold = lambda labels: not pace.urgent(labels)
+    off = {i["number"] for i in pool if "in-progress" in i["labels"] and off_lane(i["number"])}
+    big = 10 ** 6
+    free_ = {i["number"] for i in select(pool, big, big, EXPRESS, core_held_n, BREAK_GLASS, off, hold, None, CANARY_SLOT)}
+    lim = {i["number"] for i in select(pool, big, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, off, hold, None, CANARY_SLOT)}
+    return sorted(n for n in free_ - lim if any(i["number"] == n and lane_of(i["labels"]) == "core" for i in pool))
+
+def core_limit_pass(issues, gv, now=None, core_held_n=0):
+    """#903: one step of the core limit rule per runner pass (at most one change per hour inside it). Free lanes = the governor's lanes minus
+    the busy ones; waiting = core issues held only by the limit (core_waiting), timed from when they started waiting (.runs/core_wait.json).
+    A change is logged with its reason and sent as ONE silent owner notice. Never raises (an error is one log line)."""
     try:
         now = now or time.time()
         if CFG.get("max_core") is not None or DRY: return
+        RUNS.mkdir(exist_ok=True)
         busy = sum("in-progress" in i["labels"] and not off_lane(i["number"]) for i in lane_issues(issues))
-        cores = [i for i in issues if lane_of(i["labels"]) == "core" and "ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"])]
-        ages = [now - _ts(i.get("updatedAt") or i.get("createdAt")) for i in cores if _ts(i.get("updatedAt") or i.get("createdAt"))]
+        wf = RUNS / "core_wait.json"
+        try: prev = json.loads(wf.read_text(encoding="utf-8")).get("since")
+        except (OSError, ValueError, AttributeError): prev = None
+        since = core_limit.wait_since(prev, core_waiting(issues, gv, core_held_n), now)
+        if since != prev: wf.write_text(json.dumps({"since": since}), encoding="utf-8")
+        sp = RUNS / "stats.jsonl"
         events = []
-        for l in (RUNS / "stats.jsonl").read_text(encoding="utf-8").splitlines()[-5000:]:
+        for l in (sp.read_text(encoding="utf-8").splitlines()[-5000:] if sp.exists() else []):
             try: events.append(json.loads(l))
             except ValueError: pass
-        conflicts, merged = CL.counts(events, now)
-        before = CL.current(CFG, CORE_LIMIT_FILE)
-        RUNS.mkdir(exist_ok=True)
-        st = CL.apply(CFG, CORE_LIMIT_FILE, now, max(0, (0 if gv.get("stop") else gv["lanes"]) - busy), max(ages) if ages else None, conflicts, merged)
-        if st.get("limit") != before: log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} core limit {before} -> {st['limit']} ({st.get('reason')})")
-    except Exception: pass
+        conflicts, merged = core_limit.counts(events, now, core=frozenset(i["number"] for i in issues if lane_of(i["labels"]) == "core"))
+        before = core_limit.current(CFG, CORE_LIMIT_FILE)
+        st = core_limit.apply(CFG, CORE_LIMIT_FILE, now, max(0, (0 if gv.get("stop") else gv["lanes"]) - busy), None if since is None else now - since, conflicts, merged)
+        if st.get("limit") != before:
+            log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} core limit {before} -> {st['limit']} ({st.get('reason')})")
+            send = CORE_NOTICE
+            if send is None:
+                import owner_push
+                send = lambda t: owner_push.send(t, silent=True)
+            send(core_limit.notice(before, st["limit"], st.get("reason")))
+    except Exception as e:
+        log_line(f"[runner] #903 core limit rule skipped: {type(e).__name__}: {e}")
 
 def budget_text():
     """#1105: ' · GitHub 35% slow' (budget_watch.py) on the governor line (panel + dashboard + console); '' when unknown or on any error."""
@@ -1363,7 +1404,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         if not bad: out = picks; break
         dropped |= bad
     chosen = stop_filter(out, gv)
-    free = [c for c in chosen if tester and tester(c["number"])]      # #1624: a tester wait holds no plan lane: it goes to the cloud at once (the governor stop above still applies)
+    free = [c for c in chosen if (tester and tester(c["number"])) or (CANARY_SLOT > 0 and "canary" in c.get("labels", []))]      # #1624: a tester wait holds no plan lane: it goes to the cloud at once (the governor stop above still applies); #910: nor does the canary in its own slot
     rest = assign_where([c for c in chosen if c not in free], sum(where(b) != "remote" for b in busy), rbusy, local_lanes, remote_lanes, BREAK_GLASS)
     return [(c, "remote") for c in free] + rest
 
@@ -3593,11 +3634,10 @@ def deploy_main(log):
     if dep.startswith("deployed"): mark.write_text(sha)       # never mark a sha that was not deployed (no token)
     return dep
 
-CL = core_limit
 # #903: MAX_CORE = the number of core slot locks (the ceiling); the limit that gates starts is core_limit_now() (the rule's state, or the owner's max_core override)
 MAX_CORE = int(CFG["max_core"]) if CFG.get("max_core") is not None else int(CFG.get("max_core_max", 8))
 CORE_LIMIT_FILE = RUNS / "core_limit.json"
-def core_limit_now(): return min(MAX_CORE, CL.current(CFG, CORE_LIMIT_FILE))
+def core_limit_now(): return min(MAX_CORE, core_limit.current(CFG, CORE_LIMIT_FILE))
 CANARY_SLOT = int(CFG.get("canary_slot", 0))     # #910: lanes reserved for the canary, outside express and outside the governor count (0 = off)
 EXPRESS = int(CFG.get("express_lanes", 0))
 GAME_SHARE = float(CFG.get("game_share", 50))     # #1228: percent of normal lanes for game work (rest infra)
@@ -3663,12 +3703,13 @@ def remote_busy(busy):
     return sum((where_of(b) == "remote" or GOV["fix_inputs"]) and not off_lane(b) for b in busy)
 
 class core_slot:
-    """One of MAX_CORE core slot locks (cross-process). While it waits, .runs/<n>/core_wait says so (#277)."""
+    """One of the core slot locks (cross-process). While it waits, .runs/<n>/core_wait says so (#277).
+    #903: only the first core_limit_now() locks are taken, so a lowered limit gates resumes too, not only new starts (core_held counts all MAX_CORE)."""
     def __init__(self, n=None): self.n = n
     def __enter__(self):
         try:
             while True:
-                for k in range(MAX_CORE):
+                for k in range(core_limit_now()):
                     try:
                         self.lock = FileLock(f"core-{k}").__enter__(); return self
                     except Blocked:
@@ -3969,13 +4010,14 @@ def process_locked(issue, where="local"):
         def integrate():
             if CFG.get("ci_merge", True):                    # #74: CI decides, no local full suite; #302: no PR -> rc 4, never the local integrate.sh
                 rc, out = ci_integrate(n, wt, log, over, reviewed["sha"])           # #166: takes the lock itself, only around `gh pr merge`
-                kind["ci"] = rc == 6
+                kind["ci"] = rc == 6; kind["rc"] = rc
                 return rc, out
             with FileLock("integrate", wait=True, note=f"#{n} local merge"):          # fallback: local merge + full suite
                 rc, out = run([BASH, "tools/integrate.sh", branch_of(n), BRANCH], cwd=ROOT,
                               env={"REMOTE": REMOTE, "JOBS": "4", "RUNNER": "1"}, log=log, timeout=3600)
                 if rc:
                     run(["git", "merge", "--abort"], cwd=INTEG, log=log)
+                kind["rc"] = rc
                 return rc, out
         rounds = [0]
         def resolve(files):
@@ -3983,7 +4025,7 @@ def process_locked(issue, where="local"):
             finally: stat(n, lane, "resolve_done", where=where)      # #1654: the real end of a resolve run (the usage rows were booked until the next event)
         def resolve_round(files):
             rounds[0] += 1
-            stat(n, lane, "resolve", **me, where=where)
+            stat(n, lane, "resolve", **me, where=where, cause="conflict" if kind.get("rc") == 2 else "ci" if kind.get("rc") == 6 else "push")   # #903: only a merge conflict counts for the core limit rule
             if where == "remote":                        # #289: a cloud lane resolves in the cloud too (never a local worker)
                 since = utc()
                 _, br_, prrepo = remote.pr_where(n, run=run)          # #1376: a GAME PR is resolved in its own repo and checkout
@@ -4314,7 +4356,7 @@ def run_pass():
         try: (RUNS / "ai_ready.json").write_text(json.dumps(ai_ready_list(issues)), encoding="utf-8")
         except Exception: pass
     gv = governor_pass(remote_busy(busy), ready=ready_count(issues), models=busy_models(issues), stages=stage_runs(issues))         # #239: remote lane count from the 5h usage (#277: a run waiting for a core slot holds no cloud lane)
-    core_limit_pass(issues, gv)                              # #903: the core limit rule, one step per pass (once an hour inside)
+    core_limit_pass(issues, gv, core_held_n=0 if DRY else core_held())   # #903: the core limit rule, one step per pass (once an hour inside)
     for r in (gv.get("ai") or {}).get("raise", []):          # #707: raises only add model:/effort: labels above the inbox ones
         for i in issues:
             if i["number"] == r["issue"]: i["labels"] += [f"model:{r['model']}"] * bool(r.get("model")) + [f"effort:{r['effort']}"] * bool(r.get("effort"))

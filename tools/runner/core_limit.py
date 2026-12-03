@@ -11,10 +11,22 @@ def bounds(cfg):
     lo, hi = int(cfg.get("max_core_min", 3)), int(cfg.get("max_core_max", 8))
     return lo, max(lo, hi)
 
-def counts(events, now, window_s=DAY_S):
-    """Pure: stats events -> (conflict rounds, merged core PRs) of the core lane in the last window_s."""
-    ev = [e for e in events if e.get("lane") == "core" and e.get("ts", 0) > now - window_s]
-    return sum(e.get("event") == "resolve" for e in ev), sum(e.get("event") == "merged" for e in ev)
+def counts(events, now, window_s=DAY_S, core=frozenset()):
+    """Pure: stats events -> (merge-conflict rounds, merged core PRs) of core work in the last window_s. Core work = lane 'core' or an issue
+    number in `core` (the watchdog logs its resolve rounds with lane ''). A conflict round = a `resolve` event caused by a merge conflict:
+    cause 'conflict' (a runner round) or by 'watchdog' (it resolves only CONFLICTING PRs); CI-red and push rounds do not count."""
+    ev = [e for e in events if (e.get("lane") == "core" or e.get("issue") in core) and e.get("ts", 0) > now - window_s]
+    return (sum(e.get("event") == "resolve" and (e.get("cause") == "conflict" or e.get("by") == "watchdog") for e in ev),
+            sum(e.get("event") == "merged" for e in ev))
+
+def wait_since(prev, waiting, now):
+    """Pure: when did core issues start waiting for the limit? prev = the stored time (or None); waiting = core issues held by the limit now.
+    -> the start time while any waits, None when none waits (an edit of the issue never resets it, unlike updatedAt)."""
+    return (prev or now) if waiting else None
+
+def notice(before, after, why):
+    """The owner notice line for one rule step (#903 Acceptance: the change is a notice in the weekly round)."""
+    return f"Owner notice (#903, decided by rule): core limit {before} -> {after} ({why}); override = set max_core in config.toml"
 
 def step(cur, last_at, now, free, wait_age, conflicts, merged, g):
     """Pure: -> (new limit, reason or None). free = free lanes, wait_age = seconds the oldest waiting ready core issue has waited (None = none waits),
