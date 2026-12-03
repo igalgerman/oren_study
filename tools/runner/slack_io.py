@@ -2,8 +2,9 @@
 The pure rules live in slack_bridge.py (tested with fakes). The ONLY thing Slack input can trigger here is `hc send inspector <quoted data>`.
 Tokens are read from ~/.oren/slack by slack_bridge.load_conf and used only in request headers / the connect URL: never printed or logged.
 Usage:  python3 slack_io.py run                       (the bridge process; the watchdog starts it)
-        python3 slack_io.py post --topic T --text X   (the INSPECTOR queues a post for a topic channel; filtered again by the bridge)
-        python3 slack_io.py topic create|archive T    (the inspector manages a topic channel from the allow-list)"""
+        python3 slack_io.py post --topic T --text X --as inspector   (the ONE posting entry: only the INSPECTOR; the item carries its marker,
+                                                       the bridge refuses an item without it; text is filtered again and goes out in a digest)
+        python3 slack_io.py topic create|archive T --as inspector    (the inspector manages a topic channel from the allow-list)"""
 import argparse, base64, hashlib, json, os, socket, ssl, struct, subprocess, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -12,6 +13,7 @@ import slack_bridge as B
 
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 BEAT, OUTBOX, FLAGS, LOG = RUNS / "slack_bridge.beat", RUNS / "slack_outbox", RUNS / "slack_flags.log", RUNS / "slack_bridge.log"
+STATE, BOARD = RUNS / "slack_state.json", RUNS / "inspector_mod.json"      # digest gate + pinned view ids; the board file the watchdog writes (open questions)
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 # ---------- minimal RFC 6455 client (text frames, ping/pong, close) ----------
@@ -77,8 +79,8 @@ class WS:
 
 # ---------- Slack web API (tokens only in the Authorization header) ----------
 def api(method, token, **params):
-    req = urllib.request.Request("https://slack.com/api/" + method, data=json.dumps(params).encode(),
-                                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json; charset=utf-8"})
+    form = {k: ("true" if v is True else "false" if v is False else str(v)) for k, v in params.items()}      # form-encoded: read methods ignore a JSON body
+    req = urllib.request.Request("https://slack.com/api/" + method, data=urllib.parse.urlencode(form).encode(), headers={"Authorization": "Bearer " + token})
     try:
         with urllib.request.urlopen(req, timeout=30) as r: d = json.loads(r.read().decode("utf-8"))
     except Exception as e: raise RuntimeError(f"slack {method}: {type(e).__name__}") from None    # never include the URL or headers
@@ -105,6 +107,21 @@ class SlackTopicsApi:
     def create(self, name): return api("conversations.create", self.bot, name=name)["channel"]["id"]
     def archive(self, cid): api("conversations.archive", self.bot, channel=cid)
 
+class SlackMsgApi:
+    """The pinned view's calls (chat.postMessage / chat.update / pins.*)."""
+    def __init__(self, bot): self.bot = bot
+    def post(self, ch, text): return api("chat.postMessage", self.bot, channel=ch, text=text, unfurl_links=False)["ts"]
+    def update(self, ch, ts, text):
+        try: api("chat.update", self.bot, channel=ch, ts=ts, text=text)
+        except RuntimeError as e:
+            if "message_not_found" in str(e): raise B.Gone(str(e)) from None
+            raise
+    def pins(self, ch): return [(i.get("message") or {}).get("ts") for i in api("pins.list", self.bot, channel=ch).get("items", [])]
+    def pin(self, ch, ts):
+        try: api("pins.add", self.bot, channel=ch, timestamp=ts)
+        except RuntimeError as e:
+            if "already_pinned" not in str(e): raise
+
 # ---------- glue ----------
 def _hc_send(role, text):
     import runner as R
@@ -123,9 +140,29 @@ def _outbox():
         except OSError: pass
     return items
 
-def queue(item):
+def queue_as(item, role):
+    """THE posting entry (only the inspector calls it): a call without the inspector's marker is refused; the item carries the marker."""
+    if role != "inspector": raise PermissionError("only the inspector posts to Slack")
     OUTBOX.mkdir(parents=True, exist_ok=True)
-    (OUTBOX / f"{int(time.time() * 1000)}-{os.getpid()}.json").write_text(json.dumps(item), encoding="utf-8")
+    (OUTBOX / f"{int(time.time() * 1000)}-{os.getpid()}.json").write_text(json.dumps({**item, "by": "inspector"}), encoding="utf-8")
+
+def questions():
+    """The owner's open questions, one plain line each, from the board file the watchdog writes (it opens no gate and calls no question code).
+    None = unknown (the view is left as it is)."""
+    try: qs = json.loads(BOARD.read_text(encoding="utf-8")).get("qs")
+    except (OSError, ValueError, AttributeError): return None
+    if not isinstance(qs, list): return None
+    return [str(q.get("text") or q.get("en") or "") for q in qs if isinstance(q, dict) and (q.get("text") or q.get("en"))]
+
+def _load_state():
+    try: d = json.loads(STATE.read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
+    except (OSError, ValueError): return {}
+
+def _saver(st):
+    def save():
+        try: STATE.parent.mkdir(parents=True, exist_ok=True); STATE.write_text(json.dumps(st), encoding="utf-8")
+        except OSError: pass
+    return save
 
 def _names():
     try: import scrub; return scrub.names()
@@ -136,10 +173,12 @@ def main_run():
     if not conf: print("slack bridge: not configured (no tokens in the private folder)"); return 3
     names = _names()
     topics = B.Topics(SlackTopicsApi(conf.bot))
-    br = B.Bridge(conf.owner_id, send=_hc_send, flag=_flag, names=names, api_topics=topics,
-                  post=(lambda ch, t: api("chat.postMessage", conf.bot, channel=ch, text=t, unfurl_links=False)) if names else None)   # no names list: no outbound post (fail closed)
+    st = _load_state(); msgs = SlackMsgApi(conf.bot)
+    br = B.Bridge(conf.owner_id, send=_hc_send, flag=_flag, names=names, api_topics=topics, roy_id=conf.roy_id, state=st, save=_saver(st),
+                  post=(lambda ch, t: msgs.post(ch, t)) if names else None)   # no names list: no outbound post (fail closed)
+    br.view = B.PinnedView(msgs, st, names=names) if names else None
     if not names: _flag("no-names-list: outbound off")
-    B.run(SlackIO(conf), br, B.Heartbeat(BEAT), outbox=_outbox)
+    B.run(SlackIO(conf), br, B.Heartbeat(BEAT), outbox=_outbox, questions=questions)
     return 0
 
 def start():
@@ -170,12 +209,13 @@ def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("run")
-    p = sub.add_parser("post"); p.add_argument("--topic", required=True); p.add_argument("--text", required=True)
-    t = sub.add_parser("topic"); t.add_argument("op", choices=("create", "archive")); t.add_argument("topic")
+    p = sub.add_parser("post"); p.add_argument("--topic", required=True); p.add_argument("--text", required=True); p.add_argument("--as", dest="role", default="")
+    t = sub.add_parser("topic"); t.add_argument("op", choices=("create", "archive")); t.add_argument("topic"); t.add_argument("--as", dest="role", default="")
     a = ap.parse_args(argv)
     if a.cmd == "run": return main_run()
+    if a.role != "inspector": print("refused: only the inspector posts or manages channels (--as inspector)"); return 2
     if a.topic not in B.ALLOWED_TOPICS: print("topic not on the allow-list: " + ", ".join(B.ALLOWED_TOPICS)); return 2
-    queue({"op": a.cmd if a.cmd == "post" else a.op, "topic": a.topic, **({"text": a.text} if a.cmd == "post" else {})})
+    queue_as({"op": a.cmd if a.cmd == "post" else a.op, "topic": a.topic, **({"text": a.text} if a.cmd == "post" else {})}, a.role)
     print("queued"); return 0
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

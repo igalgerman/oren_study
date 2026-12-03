@@ -1515,7 +1515,7 @@ def slack_bridge_tick():
     orchestrator (never the owner). Off with config [slack] enabled = false, and quiet until the tokens exist (slack_bridge.load_conf)."""
     if time.time() - _slack["last"] < 30: return
     _slack["last"] = time.time()
-    import slack_bridge as SB, slack_io as SI; importlib.reload(SB)
+    import slack_bridge as SB, slack_io as SI; importlib.reload(SB); importlib.reload(SI)
     sp = R.RUNS / "slack_bridge_watch.json"
     try: st = json.loads(sp.read_text(encoding="utf-8"))
     except (OSError, ValueError): st = {}

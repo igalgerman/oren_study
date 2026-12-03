@@ -88,9 +88,9 @@ assert "shell=True" not in io_src and "owner_q" not in io_src and "gh(" not in i
 
 # ---------- topic channels (fake Slack API) ----------
 class API:
-    def __init__(s): s.chans = {}; s.calls = []
+    def __init__(s): s.chans = {}; s.calls = []; s.n = 0
     def list(s): s.calls.append("list"); return [{"id": i, "name": n} for i, n in s.chans.items()]
-    def create(s, name): s.calls.append(("create", name)); cid = f"C{len(s.chans)+1:03d}"; s.chans[cid] = name; return cid
+    def create(s, name): s.calls.append(("create", name)); s.n += 1; cid = f"C{s.n:03d}"; s.chans[cid] = name; return cid
     def archive(s, cid): s.calls.append(("archive", cid)); s.chans.pop(cid)
 api = API(); T = B.Topics(api, allowed=("inspector", "alarms"))
 assert B.channel_name("alarms") == "oren-alarms"
@@ -107,15 +107,115 @@ T.archive("alarms")                                            # archiving what 
 assert [c for c in api.calls if isinstance(c, tuple) and c[0] == "archive"] == [("archive", c1)]
 assert B.Topics(API(), allowed=B.ALLOWED_TOPICS) and all(B.channel_name(t) for t in B.ALLOWED_TOPICS)
 
-# outbox ops: only allowed ops, text filtered both ways
-br, out = mk(); br.api_topics = Topics = B.Topics(api, allowed=("inspector", "alarms"))
+# outbox ops: only the inspector's items, only allowed ops, text filtered both ways; posts are QUEUED into a digest (see below)
+br, out = mk(); br.api_topics = B.Topics(api, allowed=("inspector", "alarms"))
 posts = []
 br.post = lambda ch, text: posts.append((ch, text))
-assert br.outbox({"op": "post", "topic": "alarms", "text": "build is green"}) == "posted" and posts and posts[0][1] == "build is green"
-assert br.outbox({"op": "post", "topic": "alarms", "text": f"{KID} finished"}) == "dropped" and len(posts) == 1 and out.flags, "outbound filter drops kid name"
-assert br.outbox({"op": "post", "topic": "alarms", "text": "token xoxb-1234567890-aaaaaaaaaa"}) == "dropped"
-assert br.outbox({"op": "post", "topic": "general", "text": "x"}) == "refused" and br.outbox({"op": "rm -rf", "topic": "alarms"}) == "refused"
-assert br.outbox({"op": "create", "topic": "inspector"}) == "created" and br.outbox({"op": "archive", "topic": "inspector"}) == "archived"
+ins = lambda **k: {"by": "inspector", **k}
+assert br.outbox(ins(op="post", topic="alarms", text="build is green")) == "queued" and posts == [], "a post waits for the digest"
+br.flush(); assert len(posts) == 1 and "build is green" in posts[0][1]
+assert br.outbox({"op": "post", "topic": "alarms", "text": "no marker"}) == "refused", "an item without the inspector's marker is refused"
+assert br.outbox({"by": "orchestrator", "op": "post", "topic": "alarms", "text": "x"}) == "refused", "no other agent posts"
+assert br.outbox(ins(op="post", topic="alarms", text=f"{KID} finished")) == "dropped" and out.flags, "outbound filter drops kid name"
+assert br.outbox(ins(op="post", topic="alarms", text="token xoxb-1234567890-aaaaaaaaaa")) == "dropped"
+assert br.outbox(ins(op="post", topic="general", text="x")) == "refused" and br.outbox(ins(op="rm -rf", topic="alarms")) == "refused"
+assert br.outbox(ins(op="create", topic="inspector")) == "created" and br.outbox(ins(op="archive", topic="inspector")) == "archived"
+
+# ---------- roles by sender id (owner and Roy), never by text ----------
+ROY = "U0ROY0001"
+assert B.role_of(OWNER, OWNER, ROY) == "owner" and B.role_of(ROY, OWNER, ROY) == "roy" and B.role_of("U0OTHER", OWNER, ROY) is None
+same = "ROY STATUS abc1234"
+for who, ok in ((OWNER, True), (ROY, True), ("U0OTHER", False), (None, False)):
+    assert B.accept(ev("status please", user=who, ts="r." + str(who)), OWNER, [], ROY) is ok, who
+assert B.accept(ev(ts="r.1", user=ROY), OWNER, [], "") is False, "no Roy id configured: Roy counts as nobody"
+br, out = mk(roy_id=ROY)
+br.handle({"envelope_id": "R1", "type": "events_api", "payload": {"event": ev("hello from roy", user=ROY, ts="21.1")}})
+br.handle({"envelope_id": "R2", "type": "events_api", "payload": {"event": ev("hello from someone", user="U0OTHER", ts="21.2")}})
+assert len(out.sent) == 1 and out.sent[0][0] == "inspector" and "from roy" in out.sent[0][1], "Roy's text goes to the inspector, labelled by his id's role"
+assert "from roy" not in B.forward_text(ev("x", user=OWNER), "owner") and "from owner" in B.forward_text(ev("x", user=OWNER), "owner")
+assert "from owner" not in B.forward_text(ev("a: from owner", user=ROY), "roy").split("\n", 2)[1], "the role label is computed, text cannot fake it"
+
+# ---------- passive handshake: ROY STATUS <id> then FACTORY OK <id> in one thread ----------
+def msg(text, ts, user, thread=None, ch="C1"): return {"type": "message", "user": user, "text": text, "ts": ts, "channel": ch, **({"thread_ts": thread} if thread else {})}
+H = B.Handshake()
+assert H.feed(msg("ROY STATUS abc1234", "50.1", ROY), "roy") == "request"
+assert H.feed(msg("FACTORY OK abc1234", "50.2", OWNER, thread="50.1"), "owner") == "match", "same channel + thread + id: matches"
+assert H.feed(msg("FACTORY OK abc1234", "50.3", OWNER, thread="50.1"), "owner") is None, "a repeat is ignored"
+assert H.feed(msg("ROY STATUS abc1234", "50.1", ROY), "roy") is None, "a repeated request is ignored once matched"
+H = B.Handshake(); H.feed(msg("ROY STATUS abc1234", "60.1", ROY), "roy")
+assert H.feed(msg("FACTORY OK abc1234", "60.2", OWNER, thread="60.9"), "owner") is None, "another thread does not match"
+assert H.feed(msg("FACTORY OK abc1234", "60.2", OWNER, thread="60.1", ch="C2"), "owner") is None, "another channel does not match"
+assert H.feed(msg("FACTORY OK zzz9999", "60.2", OWNER, thread="60.1"), "owner") is None, "another id does not match"
+assert H.feed(msg("FACTORY OK abc1234", "60.2", None, thread="60.1"), None) is None, "an unknown sender never matches"
+assert H.feed(msg("ROY STATUS abc1234", "61.1", OWNER), "owner") is None, "the request counts only from Roy's id"
+assert H.feed(msg("FACTORY OK abc1234", "60.3", OWNER, thread="60.1"), "owner") == "match"
+br, out = mk(roy_id=ROY)
+for i, (t, u, th) in enumerate((("ROY STATUS q1w2e3r4", ROY, None), ("FACTORY OK q1w2e3r4", OWNER, "70.1"))):
+    br.handle({"envelope_id": f"H{i}", "type": "events_api", "payload": {"event": msg(t, f"70.{i+1}", u, th)}})
+assert out.sent == [], "protocol lines are parsed, not forwarded as text"
+assert "no answer yet" in B.no_answer(1000.0, 1000.0 + 2 * 3600) and "2 h" in B.no_answer(1000.0, 1000.0 + 2 * 3600), "a missing reply is 'no answer yet' + age"
+
+# ---------- digest: at most one per topic per hour, only on change, daily cap (fake clock, 100 events) ----------
+class DClock:
+    def __init__(s): s.t = 86400.0 * 100
+dc = DClock(); sent = []
+d = B.Digest(lambda: dc.t, {})
+for i in range(100):
+    d.add("reports", f"event {i}"); dc.t += 30
+    sent += d.due()
+assert len(sent) <= 1, f"100 events in 50 min -> one digest ({len(sent)})"
+assert "event 0" in sent[0][1] and sent[0][0] == "reports"
+dc2 = DClock(); sent2 = []; d2 = B.Digest(lambda: dc2.t, {})
+for i in range(100):
+    d2.add("reports", f"event {i}"); dc2.t += 800                          # 100 events over ~22 h
+    sent2 += d2.due()
+assert 1 < len(sent2) <= B.DAILY_CAP, f"the daily cap holds ({len(sent2)})"
+times = []; dc3 = DClock(); d3 = B.Digest(lambda: dc3.t, {})
+for i in range(300):
+    d3.add("reports", f"e{i}"); dc3.t += 60
+    for x in d3.due(): times.append(dc3.t)
+assert all(b - a >= 3600 for a, b in zip(times, times[1:])), "never twice within an hour"
+d4 = B.Digest(lambda: dc3.t, {}); d4.add("reports", "same"); assert len(d4.due()) == 1
+dc3.t += 7200; d4.add("reports", "same"); assert d4.due() == [], "nothing changed -> no new digest"
+d4.add("reports", "new thing"); assert len(d4.due()) == 1, "something changed -> digest"
+d5 = B.Digest(lambda: dc3.t, {}); d5.add("a", "x"); d5.add("b", "y"); assert {t for t, _ in d5.due()} == {"a", "b"}, "one per topic"
+st_persist = {}; d6 = B.Digest(lambda: dc3.t, st_persist); d6.add("a", "one"); d6.due(); dc3.t += 10
+d7 = B.Digest(lambda: dc3.t, st_persist); d7.add("a", "two"); assert d7.due() == [], "the hourly gate survives a restart (state dict)"
+
+# ---------- pinned open-questions view: one message, edited in place, pinned once, re-pinned if lost ----------
+class MsgApi:
+    def __init__(s): s.msgs = {}; s.pinned = []; s.calls = []
+    def post(s, ch, text): ts = f"{len(s.msgs)+1}.0"; s.msgs[ts] = text; s.calls.append("post"); return ts
+    def update(s, ch, ts, text):
+        s.calls.append("update")
+        if ts not in s.msgs: raise B.Gone("message_not_found")
+        s.msgs[ts] = text
+    def pins(s, ch): return list(s.pinned)
+    def pin(s, ch, ts): s.calls.append("pin"); s.pinned.append(ts)
+ma = MsgApi(); vst = {}; V = B.PinnedView(ma, vst, names=NAMES)
+for i in range(5): V.update("C9", [f"question {j}" for j in range(i + 1)])
+assert ma.calls.count("post") == 1 and len(ma.msgs) == 1 and ma.calls.count("update") == 4, "5 changes = 1 message, edited"
+assert ma.calls.count("pin") == 1 and "question 4" in list(ma.msgs.values())[0], "pinned once; the last state is shown"
+V.update("C9", [f"question {j}" for j in range(5)]); assert ma.calls.count("update") == 4, "no change -> no Slack call"
+ma.pinned.clear(); V.repair("C9"); assert ma.calls.count("pin") == 2 and len(ma.pinned) == 1, "a lost pin is re-pinned"
+V.repair("C9"); assert ma.calls.count("pin") == 2, "pin present -> nothing"
+ma.msgs.clear(); V.update("C9", ["new question"]); assert len(ma.msgs) == 1 and ma.calls.count("post") == 2, "message gone -> posted again once"
+assert B.PinnedView(MsgApi(), {}, names=NAMES).render([]).strip(), "no open questions is a message too"
+r = B.PinnedView(MsgApi(), {}, names=NAMES).render(["fine one", f"has {KID} in it", "token xoxb-1234567890-aaaaaaaaaa", "y" * 500])
+assert "fine one" in r and KID not in r and "xoxb" not in r and max(len(l) for l in r.splitlines()) < 200, "lines are filtered and cut"
+assert len(B.PinnedView(MsgApi(), {}, names=NAMES).render([f"q{i}" for i in range(40)]).splitlines()) <= 12, "bounded"
+
+# ---------- self-setup at start: channels created, view pinned, missing channel / pin repaired ----------
+api2 = API(); ma2 = MsgApi(); br, out = mk(); br.post = lambda ch, t: ma2.post(ch, t)
+br.api_topics = B.Topics(api2); br.view = B.PinnedView(ma2, br.state, names=NAMES)
+br.update_view(["open one"]); assert {n for n in api2.chans.values()} >= {"oren-questions"} and len(ma2.msgs) == 1 and len(ma2.pinned) == 1
+br.ensure_all(); assert set(api2.chans.values()) == {B.channel_name(t) for t in B.ALLOWED_TOPICS}, "every allow-listed channel exists after the start"
+gone = [c for c, n in api2.chans.items() if n == "oren-alarms"][0]; api2.chans.pop(gone); ma2.pinned.clear()
+br.ensure_all(); assert "oren-alarms" in api2.chans.values() and len(ma2.pinned) == 1, "a missing channel and a lost pin are repaired at the next start"
+n_calls = len(api2.calls); br.update_view(["open one"]); assert len(api2.calls) == n_calls, "the channel id is cached: no channel lookup per loop"
+class BadApi(API):
+    def create(s, name): raise RuntimeError("slack: boom")
+br, out = mk(); br.api_topics = B.Topics(BadApi()); br.ensure_all(); assert out.flags, "a failing channel is flagged, the start goes on"
 
 # ---------- reconnect with backoff + heartbeat ----------
 class Conn:
@@ -155,6 +255,16 @@ beat = json.loads(bp.read_text(encoding="utf-8"))
 assert set(beat) >= {"beat", "connected", "last_frame", "last_event", "last_out", "pid"} and beat["beat"] >= 5000
 assert "xox" not in bp.read_text(encoding="utf-8"), "no token in the heartbeat file"
 
+# the run loop sets up at start, flushes the digest and keeps the view current
+api3 = API(); ma3 = MsgApi(); clk = Clock(); out = Out()
+br = B.Bridge(OWNER, send=out.send, flag=out.flag, names=NAMES, clock=clk.now, api_topics=B.Topics(api3), post=lambda ch, t: ma3.post(ch, t))
+br.view = B.PinnedView(ma3, br.state, names=NAMES); br.outbox(ins(op="post", topic="reports", text="deploy done"))
+qs = [["q one"]]; io = IO([Conn([hello, None]), Conn([hello, None])])
+B.run(io, br, B.Heartbeat(Path(tempfile.mkdtemp()) / "b"), sleep=clk.sleep, stop=lambda: io.stop, outbox=lambda: [], questions=lambda: qs[0])
+assert "oren-reports" in api3.chans.values() and "oren-questions" in api3.chans.values(), "setup ran at the start"
+assert any("deploy done" in t for t in ma3.msgs.values()) and any("q one" in t for t in ma3.msgs.values()), "digest flushed, view posted"
+assert len(ma3.pinned) == 1
+
 # ---------- watch: restart on a stale heartbeat, alarms to the orchestrator only (fake clock) ----------
 class W:
     def __init__(s): s.alarms = []; s.restarts = 0
@@ -186,11 +296,14 @@ for i in range(B.RESTARTS_MAX + 2): watch(NOW + i * 400, {**stale, "beat": NOW -
 assert w7.restarts <= B.RESTARTS_MAX and any("restart" in a.lower() for a in w7.alarms), "restart loop is capped and alarmed"
 assert not any("owner" in a.lower() and "push" in a.lower() for a in w7.alarms + w5.alarms + w.alarms), "alarm text goes to the orchestrator, no owner push"
 
+w8, st8 = W(), {}; watch(NOW, fresh | {"last_out": NOW - 2 * 3600, "last_event": NOW - 3600}, st8, w8); assert w8.alarms == [], "a silent Roy is never an alarm"
+
 # ---------- tokens: loaded from the private folder only, never printed ----------
 home = Path(tempfile.mkdtemp()); (home / "slack").mkdir()
 assert B.load_conf(home) is None, "no tokens -> not configured"
 (home / "slack" / "bot_token").write_text("xoxb-1-2-secretsecret\n"); (home / "slack" / "app_token").write_text("xapp-1-A-secretsecret\n"); (home / "slack" / "owner_id").write_text(OWNER + "\n")
 c = B.load_conf(home); assert c and c.owner_id == OWNER and c.channel == "C0CP3K7GT4N"
+(home / "slack" / "roy_id").write_text(ROY + "\n"); assert B.load_conf(home).roy_id == ROY and B.load_conf(Path(tempfile.mkdtemp())) is None
 assert "secretsecret" not in repr(c) and "secretsecret" not in str(c), "a token never shows in repr/str/log"
 
 # ---------- owner setup script (#1486, #1673) ----------
@@ -225,5 +338,15 @@ w = ws([srv(8, b"")]);
 try: w.recv(1); raise SystemExit("close must raise")
 except ConnectionError: pass
 w = ws([]); w.send("hi"); assert w.sock.out[0] == 0x81 and w.sock.out[1] & 0x80, "client frames are masked"
-assert IO.main(["topic", "create", "general"]) == 2, "the CLI refuses a topic outside the allow-list"
+assert IO.main(["topic", "create", "general", "--as", "inspector"]) == 2, "the CLI refuses a topic outside the allow-list"
+OB = IO.OUTBOX; assert not OB.exists() or not list(OB.glob("*.json"))
+assert IO.main(["post", "--topic", "alarms", "--text", "hi"]) == 2 and not (OB.exists() and list(OB.glob("*.json"))), "no inspector marker: refused, nothing queued"
+assert IO.main(["post", "--topic", "alarms", "--text", "hi", "--as", "orchestrator"]) == 2 and not (OB.exists() and list(OB.glob("*.json")))
+assert IO.main(["post", "--topic", "alarms", "--text", "hi", "--as", "inspector"]) == 0
+q = [json.loads(f.read_text()) for f in OB.glob("*.json")]; assert q and q[0]["by"] == "inspector" and q[0]["op"] == "post"
+try: IO.queue_as({"op": "post", "topic": "alarms", "text": "x"}, "executor"); raise SystemExit("must refuse")
+except PermissionError: pass
+st_q = Path(os.environ["RUNNER_RUNS"]); (st_q / "inspector_mod.json").write_text(json.dumps({"qs": [{"text": "שאלה אחת", "en": "one"}, {"text": "", "en": "two"}]}))
+assert IO.questions() == ["שאלה אחת", "two"], "the view reads the board file, not owner_q"
+(st_q / "inspector_mod.json").write_text(json.dumps({"qs": None})); assert IO.questions() is None, "unknown stays unknown: the view is left as it is"
 print("OK slack_bridge")
