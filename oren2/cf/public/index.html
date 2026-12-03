@@ -4263,7 +4263,7 @@ circle.e2hit.e2show,rect.e2hit.e2show{fill:rgba(255,209,102,.6)!important;stroke
 .e2rp.lift .e2bx{right:40px}.go .e2rp.lift .e2bx{transform:translateY(-80px)}.e2rp.slope .e2bx{transition-duration:2.6s;transition-timing-function:linear}.go .e2rp.slope .e2bx{transform:translate(-78px,-68px)}
 .e2eff{height:14px;border-radius:7px;background:#e8eef2;overflow:hidden;margin-top:6px}.e2eff i{display:block;height:100%;width:0;background:#e4572e;transition:width 2.4s}.go .e2rp.lift .e2eff i{width:100%}.go .e2rp.slope .e2eff i{width:42%;background:#4fae4f}
 /* heart */
-.e2hw{display:flex;align-items:center;gap:20px;font-size:60px}.e2hrt{display:inline-block;animation:e2beat 1.2s infinite}.run .e2hrt{animation-duration:.4s}
+.e2hw{display:flex;align-items:center;gap:20px;font-size:60px}.e2hrt{display:inline-block;animation:e2beat 1.2s infinite}.e2fast .e2hrt{animation-duration:.4s}
 @keyframes e2beat{0%,100%{transform:scale(1)}40%{transform:scale(1.35)}}
 /* plants */
 .e2pts{display:flex;gap:30px;justify-content:center;align-items:flex-end}.e2pt{text-align:center;width:110px}.e2pl{height:120px;display:flex;align-items:flex-end;justify-content:center}
@@ -11620,7 +11620,7 @@ const SCI=[
  q:'כְּשֶׁאֲנַחְנוּ רָצִים, הַלֵּב שֶׁלָּנוּ פּוֹעֵם...',a:'מַהֵר יוֹתֵר',ds:['לְאַט יוֹתֵר','בְּדִיּוּק אוֹתוֹ דָּבָר'],
  cap:'הַלֵּב פּוֹעֵם: בּוּם, בּוּם, בּוּם.',
  sim:(b,k)=>{b.innerHTML=`<div class="e2hw"><span class="e2who">🧍</span><span class="e2hrt">❤️</span></div><div class="lcap e2hl">עוֹמְדִים: הַלֵּב פּוֹעֵם לְאַט.</div>`;
-  k.btn('רוּץ!',()=>{b.classList.add('run');b.querySelector('.e2who').textContent='🏃';b.querySelector('.e2hl').textContent='רָצִים: הַלֵּב פּוֹעֵם מַהֵר!';k.later(2600,k.fin);});},
+  k.btn('רוּץ!',()=>{b.classList.add('e2fast');b.querySelector('.e2who').textContent='🏃';b.querySelector('.e2hl').textContent='רָצִים: הַלֵּב פּוֹעֵם מַהֵר!';k.later(2600,k.fin);});},
  why:'הַלֵּב מַזְרִים דָּם לְכָל הַגּוּף. כְּשֶׁרָצִים, הַשְּׁרִירִים צְרִיכִים יוֹתֵר, אָז הַלֵּב פּוֹעֵם מַהֵר. אֶפְשָׁר לָשִׂים יָד עַל הַחָזֶה וּלְהַרְגִּישׁ.'},
 {tr:'bio',k:'lungs',name:'הָרֵאוֹת',art:em('🌬️'),
  q:'כְּשֶׁשּׁוֹאֲפִים אֲוִויר, הָרֵאוֹת...',a:'מִתְמַלְּאוֹת וְגָדֵלוֹת',ds:['מִתְרוֹקְנוֹת וְקָטֵנוֹת','נִשְׁאָרוֹת אוֹתוֹ דָּבָר'],

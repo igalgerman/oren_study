@@ -183,20 +183,27 @@ const noNikud = s => String(s).replace(/<[^>]+>/g, ' ').split(/[\s\-–.,:;!?()"
   for (let s = 0; s < 80 && !(await ovOpen()); s++) { await p.evaluate(() => window.EXPLORE2.step()); await sleep(60); flagOut.push(...await checkFlags('step' + s)); }
   ok(nFlags === 3 && !flagOut.length, `map-flags: every flag inside its card (${nFlags} intro flags) ` + flagOut.slice(0, 3).join(' | '));
   // #1743 play every science lesson: prediction screen → simulation (runs: its box fills and a main control exists) → verdict + continue → why card → result
-  const sciRes = [];
+  // the simulation box stays in its card while and after the sim runs (a state class on .e2sim must not hit a global rule: the race game's .run{position:absolute} did)
+  const sciRes = [], simOut = new Set();
   for (const tr of ['phys', 'bio', 'chem']) for (let i = 0; i < d.sci.filter(x => x.tr === tr).length; i++) {
     await p.evaluate(([tr, i]) => { document.querySelector('#ov').hidden = true; const s = window.TAL.S(); s.e2 = s.e2 || {}; s.e2.sci = s.e2.sci || {}; s.e2.sci[tr] = i; window.TAL.ACT['sci-' + tr].run(() => window.TAL.openHub()); }, [tr, i]);
     await sleep(120);
     const ph = []; let simOk = false, optsOk = true;
     for (let st = 0; st < 40 && !(await ovOpen()); st++) {
       const cur = await p.evaluate(() => { const S = document.querySelector('#sTal'); const k = S.querySelector('.e2pred') ? 'predict' : S.querySelector('.e2simc') ? (S.querySelector('.e2verdict') ? 'verdict' : 'sim') : S.querySelector('.e2card') ? 'why' : '?';
-        return { k, sim: k === 'sim' && S.querySelector('.e2sim').children.length > 0 && !!S.querySelector('.e2simbtn, input[type=range]'), opts: k === 'predict' ? S.querySelectorAll('.chs .chb').length : 3 }; });
+        const bx = S.querySelector('.e2simc .e2sim'), c = bx && bx.closest('.e2simc'); let out = '';
+        if (bx) { const a = bx.getBoundingClientRect(), r = c.getBoundingClientRect(), pos = getComputedStyle(bx).position;
+          if (pos !== 'static' || a.top < r.top - 1 || a.bottom > r.bottom + 1 || a.left < r.left - 1 || a.right > r.right + 1) out = `${pos} box ${Math.round(a.top)}..${Math.round(a.bottom)} card ${Math.round(r.top)}..${Math.round(r.bottom)} (${bx.className})`; }
+        const r = { k, out, sim: k === 'sim' && S.querySelector('.e2sim').children.length > 0 && !!S.querySelector('.e2simbtn, input[type=range]'), opts: k === 'predict' ? S.querySelectorAll('.chs .chb').length : 3 };
+        window.EXPLORE2.step(); return r; });   // read + step in one page turn: a sim timer firing in between made the step tap 'הַמְשֵׁךְ' before the verdict was read (flaky bio5)
       if (ph[ph.length - 1] !== cur.k) ph.push(cur.k); if (cur.sim) simOk = true; if (cur.opts !== 3) optsOk = false;
-      await p.evaluate(() => window.EXPLORE2.step()); await sleep(70);
+      if (cur.out) simOut.add(`${tr}${i} ${cur.k}: ${cur.out}`);
+      await sleep(70);
     }
     sciRes.push(`${tr}${i}:${ph.filter(x => x !== '?').join('>')}${simOk && optsOk ? '' : '!bad'}`);
   }
   ok(sciRes.every(r => /:predict>sim>verdict>why/.test(r) && !/!bad/.test(r)), 'science: all lessons play predict → sim → verdict → why, 3 options, the simulation shows a control ' + sciRes.filter(r => !/:predict>sim>verdict>why/.test(r) || /!bad/.test(r)).join(' | '));
+  ok(!simOut.size, 'science: the simulation box stays position:static inside its card during and after every sim ' + [...simOut].slice(0, 4).join(' | '));
   // the life-cycle simulation shows the butterfly row and the frog row (egg → tadpole → frog), all stages on at the end
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; const s = window.TAL.S(); s.e2.sci.bio = 4; window.TAL.ACT['sci-bio'].run(() => window.TAL.openHub()); });
   await sleep(120); await p.evaluate(() => window.EXPLORE2.step()); await sleep(1100);
