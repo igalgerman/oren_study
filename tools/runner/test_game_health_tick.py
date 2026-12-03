@@ -60,6 +60,27 @@ def test_failed_fetch_writes_no_beat_and_never_raises():
         r = T.tick(now=NOW / 1000, home=h, get=bad, uni=UNI, put=lambda *a, **k: 200)
         assert not r["ok"] and not (Path(h) / "game_health" / "game_health.beat").exists()    # a silent job must show as a stale beat
 
+def test_failed_fetch_still_holds_the_five_minute_gate():
+    with tempfile.TemporaryDirectory() as h:
+        calls = []
+        def bad(q): calls.append(q); raise OSError("down")
+        T.tick(now=NOW / 1000, home=h, get=bad, uni=UNI)
+        T.tick(now=NOW / 1000 + 60, home=h, get=bad, uni=UNI)
+        T.tick(now=NOW / 1000 + 200, home=h, get=bad, uni=UNI)
+        assert len(calls) == 1, calls                                                           # one try per 5 minutes, not one per 60 s watchdog tick
+        T.tick(now=NOW / 1000 + 301, home=h, get=bad, uni=UNI); assert len(calls) == 2
+
+def test_no_key_and_test_mode_make_no_fetch():
+    with tempfile.TemporaryDirectory() as h:
+        assert T.tick(now=NOW / 1000, home=h, uni=UNI)["skipped"] == "test"                      # OREN_TEST is set in this file: watchdog tests never go to the network
+        saved = os.environ.pop("OREN_TEST"); old = os.environ.pop("LOG_READ_KEY", None)
+        try:
+            T.playlog.ENV = Path(h) / "no.env"
+            assert T.tick(now=NOW / 1000, home=h, uni=UNI)["skipped"] == "no key"
+        finally:
+            os.environ["OREN_TEST"] = saved
+            if old: os.environ["LOG_READ_KEY"] = old
+
 def test_page_is_put_at_most_hourly_and_weekly_snapshot_on_sunday_evening():
     with tempfile.TemporaryDirectory() as h:
         puts = []

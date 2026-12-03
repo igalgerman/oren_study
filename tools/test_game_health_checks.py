@@ -58,6 +58,12 @@ def test_e1_boundaries_and_grey():
     assert one(res(s1, r1, deploy_ms=NOW - DAY), "E1", "sPlay")["c"] == "r"
     assert one(res(s1, r1, deploy_ms=NOW - 0.1 * DAY), "E1")["c"] == "y"
 
+def test_e1_old_signature_stays_green():
+    s = [S(i, errs=1 if i == 0 else 0) for i in range(30)]                                          # 1 of 30 sessions: 3.3%, under the 5% line
+    known = [R("err", "sHome", 0, sig="eeeeeeee", n=1, days_ago=10), R("err", "sHome", 0, sig="eeeeeeee", n=1, days_ago=0.2)]
+    assert one(res(s, known), "E1")["c"] == "g"                                                      # first seen 10 days ago: not a new signature
+    assert one(res(s, known[1:]), "E1")["c"] == "y"                                                  # first seen today, once: yellow
+
 def test_e1_signature_dedupe():
     s = [S(i, errs=3 if i < 2 else 0) for i in range(20)]
     r = [R("err", "sHome", 0, sig="aaaaaaaa", n=3), R("err", "sHome", 1, sig="aaaaaaaa", n=3)]
@@ -141,6 +147,15 @@ def test_k2_k3_k4_c4():
     y = res([], scr_rows({"sQuiz": {"idle": 4}}))
     assert one(y, "K2", "sQuiz")["c"] == "y" and not [x for x in y if x["c"] == "r"]
 
+def test_k2_k3_k4_c4_yellow_and_grey():
+    for id, extra, area in (("K2", {"idle": 4}, "sQuiz"), ("K3", {"wrong": 8}, "sQuiz"), ("K4", {"bounce": 5}, "sQuiz"), ("C4", {"dead": 4}, "sQuiz")):
+        y = res([], scr_rows({area: extra}))
+        assert one(y, id, area)["c"] == "y" and one(y, id, "sHome")["c"] == "g", id              # between the yellow and the red line: yellow, never an issue
+        assert not [x for x in y if x["id"] == id and x["c"] == "r"], id
+        g = res([], scr_rows({area: {k: 9 for k in extra}}, visits=9))                            # 9 visits: below the minimum of 10
+        assert one(g, id)["c"] == "n", id                                                          # grey, never red
+    assert one(res([], mis_rows({"m4": 9}, visits=9)), "K1")["c"] == "n"
+
 def test_n4_difficulty():
     def rows(p, n=40):
         return [R("mis", "m0", i, n=1, first_n=1, first_ok=1 if i < p * n else 0) for i in range(n)]
@@ -175,10 +190,18 @@ def test_c2_windows():
     h = hist(60)
     out = res(h, reach("a1", "a2", "a3", "w:add", days_ago=1))
     assert one(out, "C2")["c"] == "g"
-    out = res(h, reach("a1", days_ago=1))                                                              # a2, a3, w:add never reached for 60 days: 3 items, at 56 days
+    # 3 of 4 reached, the 4th unseen for 60 days: ONE never-visited item is in the green band, so no red and no issue
+    out = res(h, reach("a1", "a2", "a3", days_ago=1))
+    assert one(out, "C2")["c"] == "g" and not [y for y in out if y["id"] == "C2" and y["c"] == "r"]
+    # 3 unseen items is yellow (3-8): an item at 56 days alone does not make it red
+    out = res(h, reach("a1", days_ago=1))
+    assert one(out, "C2")["c"] == "y"
+    # red = more than the red count AND an item at 56 days with zero reaches (config: red from 3 items)
+    out = res(h, reach("a1", days_ago=1), cfg={"C2": [1, 3]})
     x = [y for y in out if y["id"] == "C2" and y.get("area")]
     assert {y["area"] for y in x} == {"a2", "a3", "w:add"} and all(y["c"] == "r" and y["kind"] == "hidden" for y in x)
-    out = res(hist(30), reach("a1"))                                                                  # only 30 days of history: yellow list, no red (56-day rule needs 56 days)
+    # the same count with under 56 days of history: yellow at most (the 56-day rule cannot apply yet)
+    out = res(hist(30), reach("a1"), cfg={"C2": [1, 3]})
     assert one(out, "C2")["c"] == "y" and not [y for y in out if y["id"] == "C2" and y["c"] == "r"]
     out = res(hist(10), reach("a1"))                                                                  # under 28 days of history: grey
     assert one(out, "C2")["c"] == "n"

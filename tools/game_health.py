@@ -73,7 +73,7 @@ def e1(sess, roll, now, cfg, deploy_ms=None):
     for sg, rows in by_sig.items():
         if len({r["sid"] for r in rows}) >= 2: c = worst([c, "r"]); red_screens |= {r["id"] for r in rows}
         elif deploy_ms and allsig.get(sg, 0) > deploy_ms: c = worst([c, "r"]); red_screens |= {r["id"] for r in rows}   # first seen after the latest deploy
-        else: c = worst([c, "y"])
+        elif allsig.get(sg, 0) >= now - DAY: c = worst([c, "y"])   # a NEW signature seen once is yellow; a known old one alone stays green
     if c == "r":
         areas = sorted(red_screens or {r["id"] for r in err_rows})
         return [R("E1", "r", a, "error", share) for a in areas] or [R("E1", "r", None, None, share)]
@@ -210,11 +210,13 @@ def coverage(sess, roll, uni, now):
 def c1(cov): return [R("C1", "g", note=", ".join(f"{a} {v['reached']}/{v['total']}" for a, v in sorted(cov["areas"].items())))]
 
 def c2(cov, cfg):
+    """Never visited: green 0-2 items, yellow 3-8, red only when there are more than 8 AND an item has zero reaches for 56 days (needs 56 days of history); else yellow at most."""
     if cov["history_days"] < 28 or cov["sessions"] < MIN_SESSIONS["C2"]: return [R("C2", "n")]
     c = colour(len(cov["never"]), th(cfg, "C2"))
-    red = cov["never56"] if cov["history_days"] >= 56 else []
-    if red: return [R("C2", "r", i, "hidden") for i in red]
-    return [R("C2", c if c != "r" else "r", v=len(cov["never"]))]
+    if c == "r":
+        if cov["history_days"] >= 56 and cov["never56"]: return [R("C2", "r", i, "hidden") for i in cov["never56"]]
+        c = "y"
+    return [R("C2", c, v=len(cov["never"]))]
 
 def c3(failed):
     if failed is None: return [R("C3", "n")]

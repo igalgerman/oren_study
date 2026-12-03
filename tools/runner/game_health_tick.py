@@ -35,16 +35,18 @@ def tick(now=None, force=False, home=None, get=None, put=None, uni=None):
     d = GS.folder(home)
     meta = GH.jload(d / "tick.json", {})
     if not force and now - meta.get("last", 0) < STEP_S: return {"ok": False, "skipped": "gate"}
+    if get is None:
+        if os.environ.get("OREN_TEST"): return {"ok": False, "skipped": "test"}   # watchdog tests never make a real fetch
+        key = playlog.read_token()
+        kf = Path(home) / "diag.key"
+        if not key and kf.is_file(): key = kf.read_text(encoding="utf-8").strip()
+        if not key: return {"ok": False, "skipped": "no key"}   # no read key on this machine: nothing to fetch, nothing to log
+        get = playlog.http_get(key)
+    meta["last"] = now; GH.jsave(d / "tick.json", meta)   # the 5-minute gate holds also when the fetch fails: a failing fetch is retried at most every 5 minutes
     try:
-        if get is None:
-            key = playlog.read_token()
-            kf = Path(home) / "diag.key"
-            if not key and kf.is_file(): key = kf.read_text(encoding="utf-8").strip()
-            get = playlog.http_get(key)
         ms = int(now * 1000)
         ev = playlog.fetch_all(get, ms - WINDOW_MS, ms)
         res = GH.analyze(ev, uni if uni is not None else load_universe(), home=home, now=ms)
-        meta["last"] = now
         put = put or (lambda page, week=None: GH.put_page(page, week=week, home=home))
         if now - meta.get("put", 0) >= PUT_S and put(res["page"]) == 200: meta["put"] = now
         wk = weekly_due(now, meta.get("week"))
