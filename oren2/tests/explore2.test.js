@@ -222,6 +222,44 @@ const noNikud = s => String(s).replace(/<[^>]+>/g, ' ').split(/[\s\-–.,:;!?()"
   const hScroll = await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 2);
   ok(!hScroll, 'no horizontal page scroll');
   // merge option: fewer doors (nature → lab, maps + calendar → world)
+  /* #1733 a perfect, fast round in a lesson mission moves the level up the same day (before, only stars did), and the parent's day shows it */
+  {
+    const lv = id => p.evaluate(id => window.EXPLORE2.level(id), id);
+    for (const id of ['his-then', 'yr-hol']) {
+      await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
+      const before = await lv(id);
+      const rows0 = await p.evaluate(id => { const O = window.OREN, d = O.today(), e = (((O.save.alog || {})[d]) || {}).e || []; return e.filter(x => x[1] === id && x[6] === 'l'); }, id);
+      await p.evaluate(id => window.TAL.ACT[id].run(() => window.TAL.openHub()), id); await sleep(150);
+      for (let st = 0; st < 80 && !(await ovOpen()); st++) { await p.evaluate(() => window.EXPLORE2.step()); await sleep(60); }
+      const after = await lv(id);
+      ok(await ovOpen() && after === Math.min(3, before + 1) || (before === 3 && after === 3), `#1733 ${id}: a perfect fast round → level ${before} → ${after} the same day`);
+      const rowsOf = id => p.evaluate(id => { const O = window.OREN, d = O.today(), e = (((O.save.alog || {})[d]) || {}).e || []; return e.filter(x => x[1] === id && x[6] === 'l').map(x => x[7]); }, id);
+      const row = (await rowsOf(id)).slice(rows0.length);
+      ok(before === 3 ? row.length === 0 : row.length === 1 && row[0].lc === 'u' && row[0].lv === after, `#1733 ${id}: the parent day log has a level-change row ` + JSON.stringify(row));
+      ok(await p.evaluate(id => { const D = window.DAYLOG; const e = [600, id, 0, 0, 0, 0, 'l', { lc: 'u', lv: 5 }]; return D.rowHTML(e).includes('עלה לרמה 5'); }, id), `#1733 ${id}: the day row reads "עלה לרמה 5"`);
+    }
+    /* review of #1817: 'again' after a level-up re-runs the mission at the NEW level, so a level is never skipped (from level 1, stars cleared;
+       the first mission whose level-1 round offers 'again': a bank of one round has no 'again' button) */
+    {
+      const play = async () => { for (let st = 0; st < 80 && !(await ovOpen()); st++) { await p.evaluate(() => window.EXPLORE2.step()); await sleep(60); } };
+      const rowsOf = id => p.evaluate(id => { const O = window.OREN, e = (((O.save.alog || {})[O.today()]) || {}).e || []; return e.filter(x => x[1] === id && x[6] === 'l').map(x => x[7].lv); }, id);
+      let done = '';
+      for (const id of ['yr-gk', 'yr-hol', 'his-then', 'nat-home', 'sky-sun', 'blk-count']) {
+        await p.evaluate(id => { document.querySelector('#ov').hidden = true; delete window.TAL.S().tl[id]; const st = window.LEARN.state(); if (st.ad) delete st.ad['x2-' + id]; }, id);
+        const r0 = (await rowsOf(id)).length, l0 = await lv(id);
+        await p.evaluate(id => window.TAL.ACT[id].run(() => window.TAL.openHub()), id); await sleep(150); await play();
+        if (!(await p.evaluate(() => !!document.querySelector('#ov .bigbtn.plain')))) continue;
+        const l1 = await lv(id);
+        await p.evaluate(() => { window.__lvs = []; window.__br = window.LEARN.bandRound; window.LEARN.bandRound = (k, r) => { window.__lvs.push(r.lv); return window.__br(k, r); }; });
+        await p.evaluate(() => document.querySelector('#ov .bigbtn.plain').click()); await sleep(150); await play();
+        const ag = await p.evaluate(() => { window.LEARN.bandRound = window.__br; return window.__lvs; });
+        const l2 = await lv(id), rs = (await rowsOf(id)).slice(r0);
+        ok(l0 === 1 && l1 === 2 && ag.length === 1 && ag[0] === 2 && l2 === 3 && rs.join() === '2,3', `#1733 ${id}: 'again' after the level-up plays the new level (levels ${l0} → ${l1} → ${l2}, the again round played ${JSON.stringify(ag)}, rows ${JSON.stringify(rs)})`);
+        await p.evaluate(() => { document.querySelector('#ov').hidden = true; }); done = id; break;
+      }
+      ok(done, `#1733 a mission with 'again' at level 1 was found for the again check (${done})`);
+    }
+  }
   const p2 = await ctx.newPage(); await p2.goto(L.URL); await L.noCoach(p2);
   if (!(await p2.evaluate(() => !!window.EXPLORE2))) { await p2.addStyleTag({ content: CSS }); await p2.addScriptTag({ content: JS }); }
   const mg = await p2.evaluate(() => { const T = window.TAL, made = window.EXPLORE2.register(T.building, T.GROUPS, { merge: true });

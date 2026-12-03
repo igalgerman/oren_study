@@ -223,6 +223,7 @@ async function browser() {
         if (r.miss) { const b = [...r.row.children].find(x => x.textContent === r.miss.ans && !x.disabled); if (b) b.click(); return; }
         const b = [...r.row.children].find(x => !x.disabled && x.dataset.t === r.need[r.k]); if (b) b.click(); }); await sleep(60); } return ovOpen(); }
     const run = (id) => p.evaluate(id => window.TAL.ACT[id].run(() => window.OREN.showMap()), id);
+    await p.evaluate(() => { window.__br = window.LEARN.bandRound; window.LEARN.bandRound = () => null; });   // #1733 off: these rounds test the stars / passed-level base
     for (const id of ['read-first', 'read-pw', 'read-wp', 'read-sent']) {
       await run(id); const done = await quizLoop(); const r = await tl(id);
       ok(done && r && r.s === 3, `${id}: a full round at level 1, all right → 3 stars on the card`); await closeOv(); await sleep(100);
@@ -230,7 +231,7 @@ async function browser() {
       ok(lvId.length === 1, `${id}: the level round is recorded (${lvId})`);
     }
     await run('read-build'); ok(await tilesLoop() && ((await tl('read-build')) || {}).s >= 2, 'read-build: syllables in order'); await closeOv();
-    ok(await p.evaluate(() => window.READBANK2.level('word')) === 3, 'word level: two strong activities pass a level (4 rounds → level 3)');
+    ok(await p.evaluate(() => window.READBANK2.level('word')) === 3, 'word level: two strong activities pass a level (4 rounds → level 3; the #1733 same-day rule is switched off here: it is tested at the end)');
     const bt = await p.evaluate(() => window.TAL.STORIES.filter(s => !(['sci', 'math', 'value', 'word'].includes(s.gk) && /[א-ת]/.test(s.goal || '') && !/[\u0591-\u05C7]/.test(s.goal) && s.q.length >= 2 && s.q.length <= 3 && s.les >= 0 && s.les < s.q.length)).map(s => s.t));
     ok(!bt.length, '#355 bedtime stories: a learning goal, 2-3 questions, one about the lesson ' + bt.join(' | '));
     await run('story-new'); await sleep(200);
@@ -248,6 +249,28 @@ async function browser() {
     await p.evaluate(() => [...document.querySelectorAll('#sTal .bigbtn')].pop().click()); await sleep(150);
     ok(await ovOpen() && ((await tl('write-paper')) || {}).s === 3, 'write-paper: done → card recorded'); await closeOv();
     const lvTxt = await p.evaluate(() => window.READBANK2.levelOf('read-pw')); ok(/^רמה \d\/7/.test(lvTxt) && !/[\u0591-\u05C7]/.test(lvTxt), 'levelOf() for the parents: ' + lvTxt);
+    await p.evaluate(() => { window.LEARN.bandRound = window.__br; });
+    /* #1733 reading words: a perfect fast round of read-pw moves the word level up the same day (the passed-level base alone stays) */
+    {
+      await p.evaluate(() => { const S = window.TAL.S(); Object.keys(S.tl).filter(k => /^rb2-/.test(k)).forEach(k => delete S.tl[k]); const st = window.LEARN.state(); st.ad = {}; document.querySelector('#ov').hidden = true; });
+      const lv0 = await p.evaluate(() => window.READBANK2.level('word'));
+      await run('read-pw'); await quizLoop();
+      const lv1 = await p.evaluate(() => window.READBANK2.level('word'));
+      ok(lv1 === lv0 + 1, `#1733 read-pw: a perfect fast round → word level ${lv0} → ${lv1} the same day`);
+      const rows = await p.evaluate(() => { const O = window.OREN, e = (((O.save.alog || {})[O.today()]) || {}).e || []; return e.filter(x => x[1] === 'read-pw' && x[6] === 'l').map(x => x[7]); });
+      ok(rows.length >= 1 && rows[rows.length - 1].lc === 'u' && rows[rows.length - 1].lv === lv1, '#1733 read-pw: the parent day log has the level-change row ' + JSON.stringify(rows));
+      /* review of #1817: 'again' after the level-up plays the NEW level (not the old one), so the next step never skips a level */
+      await p.evaluate(() => { window.__lvs = []; const f = window.LEARN.bandRound; window.LEARN.bandRound = (k, r) => { window.__lvs.push(r.lv); return f(k, r); }; });
+      await p.evaluate(() => document.querySelector('#ov .bigbtn.plain').click()); await sleep(150); await quizLoop();
+      const ag = await p.evaluate(() => ({ lvs: window.__lvs, lv: window.READBANK2.level('word'), id: !!window.TAL.S().tl['rb2-pw-' + window.__lvs[0]] }));
+      ok(ag.lvs.length === 1 && ag.lvs[0] === lv1 && ag.id, `#1733 read-pw 'again' after the level-up plays level ${lv1} (played: ${JSON.stringify(ag.lvs)})`);
+      const rows2 = await p.evaluate(() => { const O = window.OREN, e = (((O.save.alog || {})[O.today()]) || {}).e || []; return e.filter(x => x[1] === 'read-pw' && x[6] === 'l').map(x => x[7].lv); });
+      ok(ag.lv === Math.min(7, lv1 + 1) && rows2.every((v, k) => k === 0 || v === rows2[k - 1] + 1), `#1733 read-pw: each level-up row is one step from a level he played ${JSON.stringify(rows2)}`);
+      await p.evaluate(() => { window.LEARN.bandRound = window.__br; });
+      await closeOv();
+      await p.evaluate(() => { const st = window.LEARN.bandRound('rb2-word', { n: 5, ok: 5, ms: [1000, 1000, 1000, 1000, 1000], max: 7, base0: 7, base1: 7 }); });
+      ok(await p.evaluate(() => window.READBANK2.level('word')) <= 7, '#1733 word level never above the max');
+    }
     ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   } catch (e) { ok(false, 'browser run: ' + e.message); }
   await b.close();
