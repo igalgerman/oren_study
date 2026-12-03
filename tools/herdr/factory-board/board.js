@@ -87,13 +87,26 @@ function headlineOf(b) {
     answer: q > 0 && first.startsWith('https://') ? first : null }
 }
 
-function healthOf(b) {
-  const u = b.usage, out = []
-  const five = u && isN(u.five_h) ? u.five_h : null, week = u && isN(u.week) ? u.week : null
-  out.push({ key: 'five_h', label: '5h', pct: five, text: five == null ? 'no data' : `${five}%`, tone: five == null ? 'unknown' : 'plain', opens: 'usage' })   // usage is never red (#1116)
-  out.push({ key: 'week', label: 'Week', pct: week, text: week == null ? 'no data' : `${week}%${u.week_reset ? `, resets ${u.week_reset}` : ''}`, tone: week == null ? 'unknown' : 'plain', opens: 'usage' })   // #1782: the one place the week shows on the first screen
-  out.push(b.main_ci === 'pass' ? { key: 'ci', text: 'main CI pass', tone: 'done' } : b.main_ci === 'fail' ? { key: 'ci', text: 'main CI fail', tone: 'stuck' } : { key: 'ci', text: 'main CI: no result yet', tone: 'unknown' })
-  return out
+// #1802: the top of the board is six tiles (value + short label + small sub / trend), no sentences. Research: docs/agents/dashboard-practices.md.
+// Red (tone 'stuck') only for a problem; a missing value is the word 'n/a' in the unknown tone, never green or red.
+function tilesOf(b) {
+  const q = b.owner_q, A = Array.isArray(b.alarms) ? b.alarms.length : null
+  const need = isN(q) ? q + (A || 0) : A
+  const u = b.usage, week = u && isN(u.week) ? u.week : null, p = b.plan, T = b.today, C = b.credit
+  const hist = (Array.isArray(b.history) ? b.history : []).map(x => x && x.week).filter(isN).slice(-12)
+  const na = { value: 'n/a', tone: 'unknown' }
+  const tile = (key, label, o) => ({ key, label, sub: '', subTone: 'mute', trend: '', pct: null, spark: null, opens: null, url: null, ...o })
+  const needsT = tile('needs', 'Needs you', need == null ? na : { value: String(need), tone: need > 0 ? 'stuck' : 'plain', opens: need > 0 ? 'needs' : null, url: need > 0 ? headlineOf(b).answer : null })
+  const weekT = tile('week', 'Week', week == null ? { ...na, opens: 'usage' } : { value: `${week}%`, tone: 'plain', pct: week, sub: isN(p && p.projected) ? `→ ${p.projected}%` : '', spark: hist.length > 1 ? hist : null, opens: 'usage' })   // usage is never red (#1116)
+  const busy = p && isN(p.busy) ? p.busy : null
+  const lanesT = tile('lanes', 'Lanes', !p || busy == null || !isN(p.allowed) ? na : { value: `${busy}/${p.allowed}`, tone: 'plain', sub: b.frozen === true ? 'frozen' : p.stop ? 'stopped' : '', subTone: 'need' })
+  const m = T && Array.isArray(T.merged) && isN(T.merged[0]) && isN(T.merged[1]) ? T.merged : null
+  const dif = m ? m[0] - m[1] : 0
+  const prsT = tile('prs', 'PRs today', m && Array.isArray(b.prs) ? { value: `${m[0]}/${b.prs.length}`, tone: 'plain', sub: 'merged/open', trend: dif > 0 ? `↑${dif}` : dif < 0 ? `↓${-dif}` : '=' } : na)
+  const bal = C && isN(C.balance) ? C.balance : null, bad = C && (C.lane === 'credit used up' || C.lane === 'key problem')
+  const creditT = tile('credit', 'Credit', bal == null ? na : { value: `$${Math.round(bal)}`, tone: bad ? 'stuck' : 'plain', sub: isN(C.today_usd) ? `$${C.today_usd.toFixed(2)} today` : '', opens: 'credit' })
+  const ciT = tile('ci', 'CI main', b.main_ci === 'pass' ? { value: 'pass', tone: 'plain' } : b.main_ci === 'fail' ? { value: 'fail', tone: 'stuck' } : na)
+  return [needsT, weekT, lanesT, prsT, creditT, ciT]
 }
 
 // #1413: agents are counted per project: a cloud lane or a PC agent named for an issue counts for the project of that issue (board.py `running[].project`);
@@ -172,6 +185,10 @@ function foldBodies(b, rows, now, hist) {
   const uBody = [meter('Claude 5 hours', five, u && u.five_h_reset), meter('Week', week, u && u.week_reset)]
   if (u && isN(u.read_age_min)) uBody.push({ kind: 'line', text: u.read_age_min > 30 ? `These numbers were read at ${u.read_at_local}, ${u.read_age_min} min ago: they are old.` : `Numbers read at ${u.read_at_local}, ${u.read_age_min} min ago.`, tone: u.read_age_min > 30 ? 'need' : 'mute' })
   else if (u) uBody.push({ kind: 'line', text: 'The time the numbers were read is not known.', tone: 'unknown' })
+  if (b.plan && isN(b.plan.allowed)) {
+    const rule = (String(b.plan.reason || '').match(/rule:\s*([^|]+)/) || [])[1]
+    uBody.push({ kind: 'line', text: `Lanes: ${isN(b.plan.busy) ? b.plan.busy : 'unknown'} working of ${b.plan.allowed} allowed${b.plan.stop ? '. The governor has stopped new work (usage limit).' : rule ? `. Why: ${rule.trim()}.` : ''}${isN(b.plan.projected) ? ` Week projected at ${b.plan.projected}%.` : ''}`, tone: 'plain' })
+  }
   const usageSummary = [five == null ? unk('5h no data') : seg(`5h ${five}%`), seg(', ', 'mute'), week == null ? unk('week no data') : seg(`week ${week}%`)]
   // Today
   const T = b.today, pair = k => T && Array.isArray(T[k]) && isN(T[k][0]) && isN(T[k][1]) ? T[k] : null
@@ -248,27 +265,6 @@ function alarmRow(a, b) {
   return { kind: 'alarm', mark: MARK.stuck, text: `Usage alarm ${lowerFirst(a.name)} is on`, since: a.since ? `since ${a.since}` : '', what: `${what[0].toUpperCase()}${what.slice(1)}${pl_}.`,
     detail: since, todo: `What to do: ${todo}.${diff}` }
 }
-// #1413: 'Lanes: 1 working of 2 allowed' + the governor's reason in plain words (its 'rule: x' part); null plan = unknown, said in words
-function lanesOf(b) {
-  const p = b.plan
-  if (!p) return { text: 'Lanes: no governor data', reason: '', tone: 'unknown' }
-  const busy = isN(p.busy) ? p.busy : null
-  const rule = (String(p.reason || '').match(/rule:\s*([^|]+)/) || [])[1]
-  const why = p.stop ? 'Why: the governor has stopped new work (usage limit).' : rule ? `Why: ${rule.trim()}.` : p.reason ? `Why: ${cut(p.reason, 90)}` : ''
-  return { text: `Lanes: ${busy == null ? 'unknown' : busy} working of ${p.allowed} allowed`, reason: why + (isN(p.projected) ? ` Week projected at ${p.projected}%.` : ''), tone: busy == null ? 'unknown' : 'plain' }
-}
-
-// #1772: the x/y glance on the first screen, rows of segments: lanes busy/allowed, PRs open / merged today, week % and reset, freeze, credit lane, open questions.
-// A missing value says so in words (never a bare '?', never a made-up number). Pure data from board.json, no model.
-function glanceOf(b) {
-  const p = b.plan, u = b.usage, T = b.today, q = b.owner_q, C = b.credit
-  const merged = T && Array.isArray(T.merged) && isN(T.merged[0]) ? T.merged[0] : null
-  const prs = Array.isArray(b.prs) ? (merged != null ? seg(`PRs ${b.prs.length} open / ${merged} merged today`) : unk(`PRs ${b.prs.length} open / merged today unknown`)) : unk('PRs no data')
-  const freeze = typeof b.frozen === 'boolean' ? seg(b.frozen ? 'Freeze ON' : 'Freeze off', b.frozen ? 'need' : 'plain') : unk('Freeze unknown')
-  const cl = C && typeof C.lane === 'string' ? seg(`Credit lane ${C.lane}${isN(C.spent) ? `, spent ${C.spent.toFixed(2)} USD, left ${isN(C.balance) ? `about ${C.balance.toFixed(2)} USD` : 'unknown'}` : ''}`, C.lane === 'on' ? 'done' : 'plain') : unk('Credit lane unknown')
-  return [[prs], [freeze, cl]]
-}
-
 const ageMin = (now, at) => Math.round((now - at) / 60)
 
 export function layout(board, now = Date.now() / 1000, agents = null, ui = null) {
@@ -276,7 +272,7 @@ export function layout(board, now = Date.now() / 1000, agents = null, ui = null)
   const sections = (hidden) => FOLDS.map(([id, title]) => ({ id, title, shown: !hidden[id], mark: hidden[id] ? '' : '✓' }))
   const hidden = ui && ui.hidden && typeof ui.hidden === 'object' ? ui.hidden : {}
   const openUi = ui && ui.open && typeof ui.open === 'object' ? ui.open : {}
-  const base = { header, health: [], lanes: null, glance: [], running: null, projects: [], folds: [], sections: sections(hidden) }
+  const base = { header, tiles: [], running: null, projects: [], folds: [], sections: sections(hidden) }
   const b = board && typeof board === 'object' && !Array.isArray(board) && isN(board.at) ? board : null
   if (!b) return { ...base, view: 'missing', headline: { text: 'No board data yet', tone: 'unknown', answer: null }, footer: { text: 'No data file', tone: 'mute', icon: 'clock' } }
   if (now - b.at > STALE_S) {
@@ -286,6 +282,6 @@ export function layout(board, now = Date.now() / 1000, agents = null, ui = null)
   const rows = agentRows(agents, b.lanes, b)
   const bodies = foldBodies(b, rows, now, ui && ui.hist)
   const folds = FOLDS.filter(([id]) => !hidden[id] && !(id === 'needs' && !bodies.needs[1].length)).map(([id, title]) => ({ id, title, summary: bodies[id][0], body: bodies[id][1], open: id in openUi ? !!openUi[id] : !!DEFAULT_OPEN[id] }))
-  return { ...base, view: 'fresh', headline: headlineOf(b), health: healthOf(b), lanes: lanesOf(b), glance: glanceOf(b), running: runningOf(b), projects: projectsOf(b, rows), folds,
+  return { ...base, view: 'fresh', headline: headlineOf(b), tiles: tilesOf(b), running: runningOf(b), projects: projectsOf(b, rows), folds,
     footer: { text: `${typeof b.at_local === 'string' ? `Data from ${b.at_local}` : 'Data time unknown'}, ${Math.max(0, ageMin(now, b.at))} min ago, local files`, tone: 'mute', icon: 'clock' } }
 }

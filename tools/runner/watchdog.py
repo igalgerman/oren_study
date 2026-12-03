@@ -1507,6 +1507,10 @@ def inspector_mod_tick():
     nums = {n for n in (modcache._issue(p) for p in prs) if n}
     modcache.write(R.RUNS / "inspector_mod.json", time.time(), None if qs is None else len(qs), modcache.waiting_for_owner(prs, review_passed(nums)), qs=modcache.qs_of(qs))   # #1233: the board's questions
 
+def _windows_or_none():
+    try: return windows()
+    except Exception: return None   # #1802: no herdr window list = the board counts locks and lanes.json only
+
 _bd = {"last": 0.0}
 def board_tick():
     """#1119: every minute write .runs/board.json (the factory herdr board reads only this file) from the local .runs files; no network."""
@@ -1515,7 +1519,7 @@ def board_tick():
     sys.path.insert(0, str(R.ROOT / "tools" / "herdr" / "factory-board"))
     import board, importlib; importlib.reload(board)   # #1233: a watchdog started before a board.py update runs the new writer (reload_all covers tools/runner only)
     import owner_push
-    board.write(R.RUNS, R.RUNS / "board.json", None, R.pid_alive, owner_push.send)   # #1362: a topic fed with --owner reaches him once per change, without asking. # #1233: held issue locks count as running tasks (cloud work has no lanes.json)
+    board.write(R.RUNS, R.RUNS / "board.json", None, R.pid_alive, owner_push.send, windows=_windows_or_none())   # #1362: a topic fed with --owner reaches him once per change, without asking. # #1233: held issue locks count as running tasks (cloud work has no lanes.json)
 
 _merges = {"last": 0.0}
 def merges_tick():
