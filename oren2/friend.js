@@ -234,7 +234,7 @@ function teach(next){const q=teachQ();if(!q)return next();O.save.frtch=pathKey()
 /* #681 hero challenge: after 3 fast right answers in a row (each first try, under 8 s) the quiz asks once per mission (talents.js quiz):
    the friend offers a harder round (the next 3 questions: every choice back, one try, no help button). One tap: yes / not now.
    A miss in the round just ends it, with no loss. The answer is a day-log line ('h', x.hr 'y'|'n', x.ok / x.n = the round). */
-const HERO={ask:'אַתָּה מַהֵר וְצוֹדֵק! רוֹצֶה אֶתְגָּר גִּבּוֹרִים? שְׁאֵלוֹת קָשׁוֹת יוֹתֵר.',yes:'כֵּן, אֲנִי מוּכָן!',no:'לֹא עַכְשָׁו',FAST:8000,STREAK:3,LEN:3};FR.HERO=HERO;
+const HERO={ask:'אַתָּה מַהֵר וְצוֹדֵק! רוֹצֶה אֶתְגָּר גִּבּוֹרִים? נִסָּיוֹן אֶחָד, בְּלִי עֶזְרָה.',yes:'כֵּן, אֲנִי מוּכָן!',no:'לֹא עַכְשָׁו',FAST:8000,STREAK:3,LEN:3};FR.HERO=HERO;
 T.addChoices&&T.addChoices([HERO.yes,HERO.no]);
 FR.heroOffer=(wrap,done)=>{wrap.innerHTML='';const c=h('div','frhero',`<div class="frms">${sprite()}</div><div class="frmt">${HERO.ask}</div>`),row=h('div','btnrow');
   const y=h('button','bigbtn','<span>'+HERO.yes+'</span>'),n=h('button','bigbtn plain','<span>'+HERO.no+'</span>');

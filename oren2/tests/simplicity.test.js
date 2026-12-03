@@ -307,7 +307,18 @@ const { chromium } = require('playwright');
     const base = O.PET().s(); O.save.av.pcol = 'red'; O.save.av.phat = 'cap'; O.save.av.pacc = 'bow'; O.save.av.pname = 'זִיו'; O.save.av.page = 5;
     const dressed = O.PET().s(), hello = window.TAL.friend(), nm = O.PET().n;
     const texts = O.friendTexts(); return { kinds, pics, titles: rows.map(x => x.querySelector('h4').textContent), changed: base !== dressed && hello === dressed, nm, nik: texts.every(t => NIK.test(t)), nt: texts.length, lockedBtn: document.querySelectorAll('#sStudio .frow .lk').length }; });
-  ok('#661 friend: 5+ kinds of choices (kind, colour, hat, accessory, name, age), 4+ options each', Object.values(r.kinds).filter(n => n >= 4).length >= 5 && r.pics.length >= 5 && r.pics.every(n => n >= 4), JSON.stringify(r));
+  ok('#661 friend: 5+ kinds of choices (kind, colour, hat, accessory, name, age), 4+ options each', Object.values(r.kinds).filter(n => n >= 4).length >= 5, JSON.stringify(r));
+  /* #1550 note 1 (PR #826): the friend screen starts with 3 rows (colour, name, age); hat and accessory join at 3 stars */
+  ok('#1550 friend screen at 0 stars: 3 rows (colour, name, age), 4+ options each', r.titles.length === 3 && !r.titles.some(t => /כּוֹבַע|קִשּׁוּט/.test(t)) && r.pics.every(n => n >= 4), JSON.stringify([r.titles, r.pics]));
+  r = await p.evaluate(() => { const O = window.OREN; O.save.s[O.WORLDS[0].levels[0].id] = 3; O.studio(false, () => {}); const t = [...document.querySelectorAll('#sStudio .frow h4')].map(x => x.textContent); O.save.s[O.WORLDS[0].levels[0].id] = 0; return t; });
+  ok('#1550 friend screen at 3 stars: hat and accessory rows join (5 rows)', r.length === 5 && r.some(t => /כּוֹבַע/.test(t)) && r.some(t => /קִשּׁוּט/.test(t)), JSON.stringify(r));
+  /* #1550 notes 2+3 (PR #826): age buttons show the digit and the word; a tap says "name, age word" (spoken line tested) */
+  r = await p.evaluate(async () => { const O = window.OREN; window.__fast = false; O.save.av.pname = 'זִיו'; O.studio(false, () => {});
+    const ab = [...document.querySelectorAll('#sStudio .frow')].find(x => /גִּיל/.test(x.querySelector('h4').textContent)); const btns = [...ab.querySelectorAll('button')];
+    const shown = btns.map(b => b.textContent); btns.find(b => /^5/.test(b.textContent)).click(); await new Promise(r => setTimeout(r, 100));
+    const said = [...SQ.list, SQ.cur].filter(Boolean).map(x => x.t); window.__fast = true; return { shown, said, page: O.save.av.page }; });
+  ok('#1550 age buttons show digit + word', r.shown.length === 4 && r.shown.every(t => /\d/.test(t) && /[\u05D0-\u05EA]/.test(t)), JSON.stringify(r.shown));
+  ok('#1550 tapping an age says the name and the age word', r.page === 5 && r.said.includes('זִיו, גִּיל חָמֵשׁ'), JSON.stringify(r));
   ok('#661 friend: some options are locked until stars are earned', r.lockedBtn >= 3, String(r.lockedBtn));
   ok('#661 friend: colour/hat/accessory change the picture everywhere (home sprite), the chosen name shows, all texts with nikud', r.changed && r.nm === 'זִיו' && r.nik && r.nt >= 8, JSON.stringify(r));
   r = await p.evaluate(() => { const O = window.OREN; O.studio(false, () => {}); window.__saidLast = null; const w = O.say; const names = [...document.querySelectorAll('#sStudio .fname')]; names[0].click(); const sel = document.querySelector('#sStudio .fname.sel'); return { n: O.save.av.pname, sel: sel && sel.textContent, back: Object.values(localStorage).some(v => v.includes('"pname":"' + O.save.av.pname + '"')) }; });
