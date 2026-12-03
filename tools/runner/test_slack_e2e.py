@@ -1,4 +1,4 @@
-"""#1906 the Slack/dot e2e script: cases 1, 8, 10 pass on fakes, 9 and 12 pass or wait (PENDING) for their PRs, a FAIL is a failing test, the report is written.
+"""#1906 the Slack/dot e2e script: cases 1, 8, 10, 12 pass on fakes, 9 passes or waits (PENDING) for its PR, a FAIL is a failing test, the report is written.
 Run: python3 tools/runner/test_slack_e2e.py"""
 import os, sys, tempfile
 from pathlib import Path
@@ -7,8 +7,8 @@ import slack_e2e as E
 
 res = {n: (st, d) for n, _, st, _, d in E.run()}
 assert set(res) == {1, 8, 9, 10, 12}, res
-for n in (1, 8, 10): assert res[n][0] == "PASS", (n, res[n])
-for n in (9, 12): assert res[n][0] in ("PASS", "PENDING"), (n, res[n])
+for n in (1, 8, 10, 12): assert res[n][0] == "PASS", (n, res[n])
+for n in (9,): assert res[n][0] in ("PASS", "PENDING"), (n, res[n])
 assert not [n for n, (st, _) in res.items() if st == "FAIL"], res
 
 def boom(): raise AssertionError("broken on purpose")

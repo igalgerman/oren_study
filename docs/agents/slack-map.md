@@ -19,7 +19,7 @@ Neutral text only: no ids, names or play data here. Bridge rules: `slack-bridge.
 - One owner script writes all three (owner runs it, agents never): `python3 tools/owner_scripts/1899_slack_dot_link.py [--check]`. It copies `roy_id` to `dot_id`, asks for `bot_id` and `dot_channel` (hidden input), backs up first, prints the undo. The owner to-do item (#895, check `slack-dot-ids`) closes when all three exist.
 
 ## Message formats
-- Dot to factory: `ROY REQUEST <id> <text>` (top level, the dot's id only). Answer in the same thread: `FACTORY OK <id>` / `FACTORY NO <id> <reason>` (`FACTORY ACK` / `FACTORY INFO` once #1905 is on main).
+- Dot to factory: `ROY REQUEST <id> <text>` (top level, the dot's id only). Answer in the same thread: `FACTORY OK <id>` / `FACTORY NO <id> <reason>` (also `FACTORY ACK <id> <text>` / `FACTORY INFO <id> <text>`, #1905).
 - Factory to dot: `FACTORY TASK|CONFIRM|RULE ...` top level; the dot answers `ROY ACK|NACK` (#1903), results `ROY RESULT|NEED dt-<id> <text>`.
 - Approval through the dot: `ROY APPROVE <key> "<quote>"`, then `FACTORY CONFIRM`; hard stops also need the owner's own thumbs-up.
 
@@ -38,4 +38,4 @@ Script: `python3 tools/runner/slack_e2e.py` (fakes only; writes `reports/slack-e
 | 9 | Channel prefix factory- | slack_e2e (PENDING: #1900) | 2026-12-04 00:33 |
 | 10 | Burst of 5 dot requests | slack_e2e (PASS) | 2026-12-04 00:33 |
 | 11 | Bridge/watchdog restart within 5 min | PR 3 | - |
-| 12 | Freer replies ACK/INFO | slack_e2e (PENDING: #1905) | 2026-12-04 00:33 |
+| 12 | Freer replies ACK/INFO | slack_e2e (PASS) | 2026-12-04 00:33 |

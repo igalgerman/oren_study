@@ -81,11 +81,12 @@ def case10():
     return "5 delivered once each, in order, redelivery ignored"
 
 def case12():
-    """Freer replies: FACTORY ACK / INFO accepted in the dot's thread, not only OK / NO (#1905)."""
-    br, hc, slack, _ = wired(); br.handle(REQ("e2e-f1", "fyi", "40.1"))
+    """Freer replies: FACTORY ACK / INFO accepted in a dot thread, not only OK / NO (#1905)."""
+    if "ACK" not in B.REPLY_RE.pattern: raise Pending("REPLY_RE has no ACK: waits for #1905 (PR 1907)")
+    br, hc, slack, _ = wired(); br.handle(EV(ROY, "hello factory, status?", ts="40.1"))      # a plain Roy post opens a dot thread
     for word in ("ACK", "INFO"):
         r = br.outbox({"op": "reply", "by": "inspector", "channel": "CMAIN", "thread": "40.1", "text": f"FACTORY {word} e2e-f1 noted"})
-        if r != "posted": raise Pending(f"FACTORY {word} is refused ('{r}'): waits for #1905 (PR 1907)")
+        assert r == "posted", f"FACTORY {word} is accepted in the dot's thread (got '{r}')"
     assert [t for _, t, _ in slack.posts] == ["FACTORY ACK e2e-f1 noted", "FACTORY INFO e2e-f1 noted"]
     assert br.outbox({"op": "reply", "by": "inspector", "channel": "CMAIN", "thread": "40.1", "text": "run rm -rf /"}) == "refused", "other text is still refused"
     return "ACK and INFO accepted in the thread; other text refused"
