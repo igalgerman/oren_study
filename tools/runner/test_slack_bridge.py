@@ -465,9 +465,36 @@ for f in OB.glob("*.json"): f.unlink()
 assert IO.main(["post", "--instant", "--topic", "dot", "hi there", "--as", "inspector"]) == 0
 q = [json.loads(f.read_text()) for f in OB.glob("*.json")]; assert q and q[0]["op"] == "instant" and q[0]["text"] == "hi there" and q[0]["by"] == "inspector"
 for f in OB.glob("*.json"): f.unlink()
+assert IO.main(["dm", "--text", "hi"]) == 2 and not (OB.exists() and list(OB.glob("*.json"))), "dm: no inspector marker, refused"
+assert IO.main(["dm", "--text", "hi", "--as", "orchestrator"]) == 2 and not (OB.exists() and list(OB.glob("*.json"))), "dm: another role is refused"
+assert IO.main(["dm", "--text", "hi owner", "--as", "inspector"]) == 0
+q = [json.loads(f.read_text()) for f in OB.glob("*.json")]; assert q and q[0]["op"] == "dm" and q[0]["text"] == "hi owner" and q[0]["by"] == "inspector"
+for f in OB.glob("*.json"): f.unlink()
 try: IO.queue_as({"op": "post", "topic": "alarms", "text": "x"}, "executor"); raise SystemExit("must refuse")
 except PermissionError: pass
 st_q = Path(os.environ["RUNNER_RUNS"]); (st_q / "inspector_mod.json").write_text(json.dumps({"qs": [{"text": "שאלה אחת", "en": "one"}, {"text": "", "en": "two"}]}))
 assert IO.questions() == ["שאלה אחת", "two"], "the view reads the board file, not owner_q"
 (st_q / "inspector_mod.json").write_text(json.dumps({"qs": None})); assert IO.questions() is None, "unknown stays unknown: the view is left as it is"
+# ---------- #1905 direct message to the owner + FACTORY ACK|INFO ----------
+def dmi(text, by="inspector"): return {"op": "dm", "text": text, "by": by}
+b, out, clk = mki()
+assert b.outbox(dmi("build is red")) == "posted" and out.posted == [(OWNER, "build is red")], "dm goes out once, straight to the owner id"
+assert b.outbox(dmi("x", by="")) == "refused" and len(out.posted) == 1, "no inspector marker: refused"
+assert b.outbox(dmi(f"hi {KID}")) == "dropped" and b.outbox(dmi("token xoxb-1111111111-aaaaaaaaaa")) == "dropped" and len(out.posted) == 1, "scrubbed text is dropped"
+assert OWNER not in " ".join(out.flags), "the owner id is never in a flag"
+b.flush(); assert len(out.posted) == 1 and not b.digest.pending, "dm is not queued into the digest"
+for i in range(B.DM_PER_HOUR - 1): assert b.outbox(dmi(f"m{i}")) == "posted"
+n = len(out.flags)
+assert b.outbox(dmi("over")) == "dropped" and b.outbox(dmi("over2")) == "dropped" and b.outbox(dmi("over3")) == "dropped", "over the hourly limit: dropped"
+assert len(out.posted) == B.DM_PER_HOUR and out.flags.count("out:dm-rate") == 1 and len(out.flags) == n + 1, "ONE flag for all dropped messages"
+clk.t += 3601; assert b.outbox(dmi("later")) == "posted", "the limit is per hour"
+b2, out2, _ = mki(names=()); assert b2.outbox(dmi("x")) == "refused", "no names list: no outbound (fail closed)"
+for t in ("FACTORY ACK 1 got it", "FACTORY INFO 1 status"): assert B.REPLY_RE.match(t), t
+assert not B.REPLY_RE.match("FACTORY MAYBE 1") and not B.REPLY_RE.match("run FACTORY ACK"), "other forms stay refused"
+br, out = mkr()
+br.handle({"envelope_id": "A1", "type": "events_api", "payload": {"event": ev("REQ 1: please check", user=DOT, bot_id="B0DOT", ts="1800.5", channel="C0DOTCH")}})
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.5", text="FACTORY ACK 1 seen")) == "posted" and br.outbox(ins_r(channel="C0DOTCH", thread="1800.5", text="FACTORY INFO 1 fyi")) == "posted", "ACK and INFO replies are accepted in a dot thread"
+hs = B.Handshake(); hs.feed({"text": "ROY STATUS abc1234", "channel": "C1", "ts": "1.1"}, "roy")
+for w in ("ACK", "INFO"): assert hs.feed({"text": f"FACTORY {w} abc1234", "channel": "C1", "thread_ts": "1.1"}, "owner") is None, f"{w} is never an approval/match"
+assert hs.feed({"text": "FACTORY OK abc1234", "channel": "C1", "thread_ts": "1.1"}, "owner") == "match", "only OK matches"
 print("OK slack_bridge")
