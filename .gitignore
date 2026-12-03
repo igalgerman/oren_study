@@ -17,3 +17,4 @@ node_modules/
 
 # #1837: the owner's runner overrides (tools/owner_scripts/1837_config_local.py): never committed, config.toml stays fast-forwardable
 tools/runner/config.local.toml
+reports/dot/

@@ -16,6 +16,7 @@ sys.path.insert(0, str(HERE))
 import slack_bridge as B
 import slack_threads as T
 import tiers as TI
+import dot_factory as DF
 
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 BEAT, OUTBOX, FLAGS, LOG = RUNS / "slack_bridge.beat", RUNS / "slack_outbox", RUNS / "slack_flags.log", RUNS / "slack_bridge.log"
@@ -193,6 +194,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     ids = {k: v for k, v in (("owner", conf.owner_id), ("dot", conf.dot_id), ("roy", conf.roy_id)) if v}      # #1867 sender ids from the private folder
     alarm = lambda m: br.send("inspector", m)
     br.dot_channel = conf.dot_channel or ""; br.tiers = TI.Tiers(home, ids, alarm=alarm, clock=clock); br.bot_id = conf.bot_id
+    if names: br.factory = DF.FactoryTasks(st.setdefault("factory", {}), br, clock=clock, names=names)      # #1887
     if names: br.tasks = TI.DotTasks(br.tiers, lambda ch, t: msgs.post(topics.ensure(ch[len(B.PREFIX):] if ch.startswith(B.PREFIX) else ch), t), br.send, alarm)
     br.reply = (lambda ch, ts, t: msgs.post(ch, t, thread_ts=ts)) if names else None      # no names list: no reply post (fail closed, #1873)
     last_good = {}      # #1883: topic -> channel id from its last good ensure: one failed lookup must not silently drop a channel
@@ -247,10 +249,16 @@ def main(argv):
     r = sub.add_parser("reply"); r.add_argument("--channel", required=True); r.add_argument("--thread", required=True); r.add_argument("--text", required=True); r.add_argument("--as", dest="role", default="")      # #1873 FACTORY OK|NO in the dot's thread
     an = sub.add_parser("answer"); an.add_argument("id"); an.add_argument("verdict", choices=("ok", "no")); an.add_argument("--reason", default=""); an.add_argument("--as", dest="role", default="")      # #1867
     tk = sub.add_parser("task"); tk.add_argument("--number", type=int, required=True); tk.add_argument("--title", required=True); tk.add_argument("--labels", default=""); tk.add_argument("--as", dest="role", default="")
+    ft = sub.add_parser("factory"); ft.add_argument("kind", choices=("research", "check")); ft.add_argument("--text", required=True); ft.add_argument("--for", dest="requester", choices=("inspector", "orchestrator"), default="inspector"); ft.add_argument("--as", dest="role", default="")      # #1887 a dot task
+    sub.add_parser("dot-tasks")      # #1887 the open dot tasks
     t2 = sub.add_parser("t2"); t2.add_argument("action"); t2.add_argument("--as", dest="role", default="")
     t = sub.add_parser("topic"); t.add_argument("op", choices=("create", "archive")); t.add_argument("topic"); t.add_argument("--as", dest="role", default="")
     a = ap.parse_args(argv)
     if a.cmd == "run": return main_run()
+    if a.cmd == "dot-tasks":
+        for k, v in (_load_state().get("factory") or {}).items():
+            if v.get("state") == "open": print(f"{k} {v['kind']} for {v['requester']}")
+        return 0
     if a.role != "inspector":
         if getattr(a, "instant", False): _flag("out:instant-role")      # #1884 flagged (reason word only)
         print("refused: only the inspector posts or manages channels (--as inspector)"); return 2
@@ -265,6 +273,7 @@ def main(argv):
         queue_as({"op": "reply", "channel": a.channel, "thread": a.thread, "text": a.text}, a.role); print("queued (posted at once if the thread is a forwarded roy_id post)"); return 0
     if a.cmd == "answer": queue_as({"op": "answer", "id": a.id, "verdict": a.verdict, "reason": a.reason}, a.role); print("queued"); return 0
     if a.cmd == "task": queue_as({"op": "dot_task", "number": a.number, "title": a.title, "labels": [x for x in a.labels.split(",") if x]}, a.role); print("queued"); return 0
+    if a.cmd == "factory": queue_as({"op": "factory_task", "kind": a.kind, "text": a.text, "requester": a.requester}, a.role); print("queued (posted top-level in the dot channel; see: slack_io.py dot-tasks)"); return 0
     if a.cmd == "t2": queue_as({"op": "t2", "action": a.action}, a.role); print("queued"); return 0
     if a.cmd == "dot": queue_as({"op": "dot", "text": a.text}, a.role); print("queued"); return 0
     if a.topic not in B.ALLOWED_TOPICS: print("topic not on the allow-list: " + ", ".join(B.ALLOWED_TOPICS)); return 2
