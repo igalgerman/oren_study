@@ -259,6 +259,14 @@ async function browser() {
       ok(lv1 === lv0 + 1, `#1733 read-pw: a perfect fast round → word level ${lv0} → ${lv1} the same day`);
       const rows = await p.evaluate(() => { const O = window.OREN, e = (((O.save.alog || {})[O.today()]) || {}).e || []; return e.filter(x => x[1] === 'read-pw' && x[6] === 'l').map(x => x[7]); });
       ok(rows.length >= 1 && rows[rows.length - 1].lc === 'u' && rows[rows.length - 1].lv === lv1, '#1733 read-pw: the parent day log has the level-change row ' + JSON.stringify(rows));
+      /* review of #1817: 'again' after the level-up plays the NEW level (not the old one), so the next step never skips a level */
+      await p.evaluate(() => { window.__lvs = []; const f = window.LEARN.bandRound; window.LEARN.bandRound = (k, r) => { window.__lvs.push(r.lv); return f(k, r); }; });
+      await p.evaluate(() => document.querySelector('#ov .bigbtn.plain').click()); await sleep(150); await quizLoop();
+      const ag = await p.evaluate(() => ({ lvs: window.__lvs, lv: window.READBANK2.level('word'), id: !!window.TAL.S().tl['rb2-pw-' + window.__lvs[0]] }));
+      ok(ag.lvs.length === 1 && ag.lvs[0] === lv1 && ag.id, `#1733 read-pw 'again' after the level-up plays level ${lv1} (played: ${JSON.stringify(ag.lvs)})`);
+      const rows2 = await p.evaluate(() => { const O = window.OREN, e = (((O.save.alog || {})[O.today()]) || {}).e || []; return e.filter(x => x[1] === 'read-pw' && x[6] === 'l').map(x => x[7].lv); });
+      ok(ag.lv === Math.min(7, lv1 + 1) && rows2.every((v, k) => k === 0 || v === rows2[k - 1] + 1), `#1733 read-pw: each level-up row is one step from a level he played ${JSON.stringify(rows2)}`);
+      await p.evaluate(() => { window.LEARN.bandRound = window.__br; });
       await closeOv();
       await p.evaluate(() => { const st = window.LEARN.bandRound('rb2-word', { n: 5, ok: 5, ms: [1000, 1000, 1000, 1000, 1000], max: 7, base0: 7, base1: 7 }); });
       ok(await p.evaluate(() => window.READBANK2.level('word')) <= 7, '#1733 word level never above the max');

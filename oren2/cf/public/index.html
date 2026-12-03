@@ -4861,10 +4861,11 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
     const A=q._all,keep=new Set([A.ans,...A.ds.slice(0,lv)]);q.opts=A.opts.filter((_,k)=>keep.has(k));q.ans=q.opts.indexOf(A.opts[A.ans]);return q;};
   const note=(q,ok)=>{if(!ask||q._n)return;q._n=1;try{LN.record(ask,ok,true,Date.now()-(q._t||Date.now()));}catch(e){}
     if(ok){wr=0;return;}if(++wr>=2&&lv>1){lv--;wr=0;for(let j=i+1;j<qs.length;j++)fit(qs[j]);}};
-  /* #1733 o.adj={key,base:()=>star level,max,act}: the round's first-try answers and times decide a same-day level change (LEARN.bandRound) */
-  const rd=[];let b0=0;const adj0=()=>{if(o.adj)try{b0=o.adj.base();}catch(e){}};
-  const adj1=()=>{if(!o.adj||!LN||!LN.bandRound||!rd.length)return;try{const r=LN.bandRound(o.adj.key,{n:rd.length,ok:rd.filter(x=>x[0]).length,ms:rd.map(x=>x[1]),max:o.adj.max,base0:b0,base1:o.adj.base()});
-    if(r&&r.to!==r.from){const D=window.DAYLOG,d=new Date();if(D&&D.add)D.add(O.today(),[d.getHours()*60+d.getMinutes(),o.adj.act||o.id,0,0,0,0,'l',{lc:r.to>r.from?'u':'d',lv:r.to}]);O.persist();}}catch(e){}};
+  /* #1733 o.adj={key,base:()=>star level,max,act,lv,again}: the round's first-try answers and times decide a same-day level change (LEARN.bandRound);
+     lv = the level played; again = re-runs the activity (its lesson card and questions at the new level) when this round moved the level */
+  const rd=[];let b0=0,moved=0;const adj0=()=>{if(o.adj)try{b0=o.adj.base();}catch(e){}};
+  const adj1=()=>{if(!o.adj||!LN||!LN.bandRound||!rd.length)return;try{const r=LN.bandRound(o.adj.key,{n:rd.length,ok:rd.filter(x=>x[0]).length,ms:rd.map(x=>x[1]),max:o.adj.max,base0:b0,base1:o.adj.base(),lv:o.adj.lv});
+    if(r&&r.to!==r.from){moved=1;const D=window.DAYLOG,d=new Date();if(D&&D.add)D.add(O.today(),[d.getHours()*60+d.getMinutes(),o.adj.act||o.id,0,0,0,0,'l',{lc:r.to>r.from?'u':'d',lv:r.to}]);O.persist();}}catch(e){}};
   const asked=new Set(dayQ(o.id));/* #732 the engine's due item is not asked again today while the bank has others */
   const gen=()=>{const q=o.gen(qs.length);if(!pb||q.bank||q.key==null)return q;const c=[q];/* #1736 draw until 60 draws in a row bring nothing new (a fixed 24 draws missed a flag of a 10+ bank now and then, so another one was repeated early) */for(let j=0,m=0;j<400&&m<60;j++){const x=o.gen(qs.length);if(x.key!=null&&!c.some(y=>y.key===x.key)){c.push(x);m=0;}else m++;}
     try{const fr=c.filter(x=>!seen.has(x.key)),nw=fr.filter(x=>!asked.has(x.key));const r=LN.pickItem(pb,(nw.length?nw:fr).map(x=>({k:x.key})));const x=r&&c.find(y=>y.key===r.item.k);if(x)return Object.assign(x,{bank:pb});}catch(e){}return q;};
@@ -4899,7 +4900,7 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
     if(k===q.ans){if(window.TAL.rdA)window.TAL.rdA(q,tries,b);lock=true;if(window.FRIEND)window.FRIEND.onCorrect({tries,m:o.id,hard:!tries&&!(HB&&HB.step)&&Date.now()-q._t>=10000});b.classList.add('ok');sfx.ok(i);hd.take();const g=hero===2?3:tries||(HB&&HB.step)?1:2;if(hero===2){hok++;hn++;if(--hLeft<=0)setTimeout(heroEnd,0);}gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);resolve(q);setTimeout(next,D(q.explain||q.reveal?2300:1000));return;}
     tries++;err++;b.classList.add('bad');b.disabled=true;sfx.no();if(o.onWrong)o.onWrong();const fin=tries>=2||q.opts.length<=2;if(window.FRIEND)window.FRIEND.onWrong({final:fin,m:o.id});
     if(fin){lock=true;const c=wrap.querySelector('.chs').children[q.ans];c.classList.add('show');const hp=HB&&HB.el.isConnected&&tries>=2;/* #1734 the help pops up by itself only after 2 wrong answers; a 2-option question ends on the first */if(hp){HB.answer();if(q.reveal)q.reveal(wrap.querySelector('.tqc'));}else resolve(q);setTimeout(next,D(hp?4200:2600));}}
-  function next(){if(!wrap.isConnected||!onQ())return;i++;if(i>=qs.length){heroEnd();KEY=null;if(ask)try{LN.done(ask);}catch(e){}adj0();if(o.end)try{o.end(err);}catch(e){}hd.all();sfx.gem();O.say(hd.say);const oq=o.redo?true:otherQs();{const tl=S().tl,r=tl[o.id]||(tl[o.id]={s:0,n:0,b:0});if(oq)delete r.fx;else r.fx=1;}/* #1601 fx: a fixed set, never a review pick; #1618 o.redo = the lesson quiz draws a new round from its bank (seen items tracked), so it is never fixed */finishAct(o.id,err,qs.length,gems,o.back,oq?(o.redo||(()=>quiz(o))):null,o.doneTitle,hd.pi);adj1();}else if(!hero&&fast>=(HR()?HR().STREAK:3)&&qs.length-i>=2&&HR()&&window.FRIEND.heroOffer){hero=1;lock=true;window.FRIEND.heroOffer(wrap,y=>{if(!wrap.isConnected)return;lock=false;if(y)heroStart();else heroLog(0);render();});}else render();}
+  function next(){if(!wrap.isConnected||!onQ())return;i++;if(i>=qs.length){heroEnd();KEY=null;if(ask)try{LN.done(ask);}catch(e){}adj0();if(o.end)try{o.end(err);}catch(e){}hd.all();sfx.gem();O.say(hd.say);const oq=o.redo?true:otherQs();{const tl=S().tl,r=tl[o.id]||(tl[o.id]={s:0,n:0,b:0});if(oq)delete r.fx;else r.fx=1;}/* #1601 fx: a fixed set, never a review pick; #1618 o.redo = the lesson quiz draws a new round from its bank (seen items tracked), so it is never fixed */const ag=o.redo||(()=>quiz(o));finishAct(o.id,err,qs.length,gems,o.back,oq?(()=>moved&&o.adj&&o.adj.again?o.adj.again():ag()):null,o.doneTitle,hd.pi);adj1();}else if(!hero&&fast>=(HR()?HR().STREAK:3)&&qs.length-i>=2&&HR()&&window.FRIEND.heroOffer){hero=1;lock=true;window.FRIEND.heroOffer(wrap,y=>{if(!wrap.isConnected)return;lock=false;if(y)heroStart();else heroLog(0);render();});}else render();}
   KEY=e=>{if(wrap.hidden)return;if(/^[1-9]$/.test(e.key)){const b=wrap.querySelector('.chs')&&wrap.querySelector('.chs').children[+e.key-1];if(b)b.click();}};
   window.__quiz={get keys(){return qs.map(q=>q.key||(q.pr+"|"+q.ans));},get ans(){return qs[i]&&qs[i].ans;},get i(){return i;},get wrap(){return wrap;}};
   render();}
@@ -10024,7 +10025,7 @@ function baseLevel(sk){if(typeof R.levelHook==='function'){const v=R.levelHook(s
   for(let L=1;L<=MAX[sk];L++)if(!passed[sk](L))return L;return MAX[sk];}
 /* #1733 the passed-level base, moved up or down within the day by the round rule (LEARN.bandRound; word quizzes first/pw/wp pass adj) */
 function level(sk){const b=baseLevel(sk);try{return window.LEARN&&LEARN.adjLevel?LEARN.adjLevel('rb2-'+sk,b,MAX[sk]):b;}catch(e){return b;}}
-const adjOf=(sk,act)=>({key:'rb2-'+sk,base:()=>baseLevel(sk),max:MAX[sk],act});
+const adjOf=(sk,act,lv,again)=>({key:'rb2-'+sk,base:()=>baseLevel(sk),max:MAX[sk],act,lv,again});   /* lv = the level played; again = the activity again (at the new level) */
 R.level=level;
 R.levelOf=id=>{const sk={'read-first':'word','read-pw':'word','read-wp':'word','read-build':'word','read-sent':'sent','story-new':'story','write-mix':'mix','write-paper':'paper'}[id];
   if(!sk)return '';const L=level(sk);const lvs=R.levels[sk==='mix'?'write':sk]||[];const d=lvs.find(x=>x.lv===L);return `רמה ${L}/${MAX[sk]}`+(d&&d.p?' · '+d.p:'');};
@@ -10059,13 +10060,13 @@ const withAsked=gen=>{const due=R.askedDue().slice(0,3);return i=>i<due.length?a
 const otherWords=(w,n,f)=>shuffle(W.filter(x=>x!==w&&x.w!==w.w&&!R.near(x,w)&&(!f||f(x)))).slice(0,n);
 
 /* ---- library: the same activity ids, bigger graded pools ---- */
-function first(back){const L=level('word');T.quiz({adj:adjOf('word','read-first'),id:'rb2-first-'+L,title:'אוֹת רִאשׁוֹנָה',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);const f=w.f;
+function first(back){const L=level('word');T.quiz({adj:adjOf('word','read-first',L,()=>first(back)),id:'rb2-first-'+L,title:'אוֹת רִאשׁוֹנָה',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);const f=w.f;
   const pool=shuffle([...new Set(W.map(x=>x.f))].filter(c=>!R.sameSound(c,f)));const opts=shuffle([f,pool[0],pool.find(c=>!R.sameSound(c,pool[0]))]);
   return {pr:`${pic(w.pic,1)}<div class="qq">${UI.first}</div>`,opts,ans:opts.indexOf(f),cls:'tx big2',say:'באיזו אות מתחילה המילה?',word:w.w,explain:`<span class="bigw">${w.w}</span>`,key:w.w,bank:'rb-word'};})});}
-function pw(back){const L=level('word');T.quiz({adj:adjOf('word','read-pw'),id:'rb2-pw-'+L,title:'אֵיזוֹ מִלָּה?',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);
+function pw(back){const L=level('word');T.quiz({adj:adjOf('word','read-pw',L,()=>pw(back)),id:'rb2-pw-'+L,title:'אֵיזוֹ מִלָּה?',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);
   const like=otherWords(w,2,x=>x.lv<=L&&(x.f===w.f||x.plain.length===w.plain.length));const ds=like.length>=2?like:otherWords(w,2,x=>x.lv<=L);const opts=shuffle([w,...ds]);
   return {pr:`${pic(w.pic,1)}<div class="qq">${UI.pw}</div>`,opts:opts.map(x=>x.w),ans:opts.indexOf(w),cls:'tx',reveal:()=>say(w.w),key:w.w,bank:'rb-word'};})});}
-function wp(back){const L=level('word');T.quiz({adj:adjOf('word','read-wp'),id:'rb2-wp-'+L,title:'אֵיזוֹ תְּמוּנָה?',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);const ds=[];
+function wp(back){const L=level('word');T.quiz({adj:adjOf('word','read-wp',L,()=>wp(back)),id:'rb2-wp-'+L,title:'אֵיזוֹ תְּמוּנָה?',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);const ds=[];
   for(const x of shuffle(withPic)){if(ds.length>=3)break;if(x!==w&&x.pic!==w.pic&&!R.near(x,w)&&!ds.some(d=>R.near(d,x)))ds.push(x);}const opts=shuffle([w,...ds]);
   return {pr:`<div class="bigw">${w.w}</div><div class="qq">${UI.wp}</div>`,opts:opts.map(x=>pic(x.pic)),ans:opts.indexOf(w),cls:'picb',reveal:()=>say(w.w),key:w.w,bank:'rb-word'};})});}
 /* tap tiles in order (syllables, letters or words); calls done(errors, gems). o.unit = 'syl'|'let'|'word', o.whole = the word/sentence.
@@ -10101,7 +10102,7 @@ function build(back){const L=level('word');const pool=[],nW=6;for(let t=0;pool.l
     tiles(s,{m:'rb2-build-'+L,need:w.syl,tiles:w.syl,unit:'syl',whole:w.w,head:w.pic?pic(w.pic,1):'',play:()=>say(w.w),tip:UI.build,end:()=>say(w.w)},(e,g)=>{err+=e;gems+=g|0;if(window.LEARN)try{LEARN.seen('rb-word',w.w,!e,false);}catch(x){}i++;if(i<pool.length)run();else T.finishAct('rb2-build-'+L,err,pool.length,gems,back,()=>build(back));});
     if(!w.pic)O.later(D(300),()=>say(w.w),'word');};run();}
 function sent(back){const L=level('sent');const mine=shuffle(R.ownSents(T.ownWords?T.ownWords():null));/* #1000 questions 2 and 4 of the round are the parent's own words, once each, when there are any */
-  T.quiz({adj:adjOf('sent','read-sent'),id:'rb2-sent-'+L,title:'קוֹרְאִים מִשְׁפָּט',bg:'city',back,n:5,gen:i=>{const o=i===1?mine[0]:i===3?mine[1]:null;/* pick, never consume: the quiz may call gen() several times per question and skip keys asked today */if(o){const opts=shuffle([o.a,...o.ds]);
+  T.quiz({adj:adjOf('sent','read-sent',L,()=>sent(back)),id:'rb2-sent-'+L,title:'קוֹרְאִים מִשְׁפָּט',bg:'city',back,n:5,gen:i=>{const o=i===1?mine[0]:i===3?mine[1]:null;/* pick, never consume: the quiz may call gen() several times per question and skip keys asked today */if(o){const opts=shuffle([o.a,...o.ds]);
     /* the parent typed these words: escaped; data-own = no session screenshot while this card is on screen (shots.js, #462) */
     return {pr:`<div class="sent" data-own="1">${ownEsc(o.t)}</div><div class="qq">${o.q}</div>`,opts:opts.map(ownEsc),ans:opts.indexOf(o.a),cls:'tx',say:T.spk(o.q),key:o.key};}
   const q=lvPick(R.sentences,L,null,'rb-sent',x=>x.t);const opts=shuffle([q.a,...q.ds]);
@@ -11467,12 +11468,13 @@ function pickQs(bank,L,n,id){const ok=bank.filter(q=>q.lv<=L),LN=window.LEARN;
     if(got.length===n)return got.sort((a,b)=>a.lv-b.lv);}catch(e){}
   const pool=shuffle(ok);pool.sort((a,b)=>(b.lv===L)-(a.lv===L));return pool.slice(0,Math.min(n,pool.length)).map(q=>id?Object.assign({},q,{bank:'x2-'+id}):q).sort((a,b)=>a.lv-b.lv);/* #1618 a bank of one round or less is tagged too: its answers are recorded, so the parent's runway sees it run out */}
 const mkQ=q=>{const opts=shuffle([q.a,...q.ds]);return {pr:`${q.art?`<div class="e2art sm">${q.art}</div>`:''}<div class="qq">${q.q}</div>`,opts:opts.map(x=>q.fmt?q.fmt(x):x),ans:opts.indexOf(q.a),cls:(q.cls||'tx')+' e2o',key:q.q+'|'+q.a,explain:q.ex||'',bank:q.bank,bkey:q.q};};
-function runQuiz(o,list,redo){STEP=null;T.quiz({adj:{key:'x2-'+o.id,base:()=>lvl0(o.id),max:3,act:o.id},id:o.id,title:o.title,bg:o.bg,back:o.back,n:list.length,redo,gen:i=>typeof list[i]==='function'?list[i]():mkQ(list[i])});}
+function runQuiz(o,list,redo){STEP=null;T.quiz({adj:{key:'x2-'+o.id,base:()=>lvl0(o.id),max:3,act:o.id,lv:o.lv,again:o.again},id:o.id,title:o.title,bg:o.bg,back:o.back,n:list.length,redo,gen:i=>typeof list[i]==='function'?list[i]():mkQ(list[i])});}
 /* a lesson + quiz activity: def = {id,name,icon,bg,title,cards:[{lv,art,t}],bank:[Q...],n} */
-function lessonAct(def){let o;return Object.assign({},def,{run:back=>{const L=lvl(def.id);o={id:def.id,title:def.title||def.name,bg:def.bg,back};
+function lessonAct(def){let o;const act=Object.assign({},def,{run:back=>{const L=lvl(def.id);o={id:def.id,title:def.title||def.name,bg:def.bg,back,again:()=>act.run(back)};/* #1733 again after a level change: the new level's lesson card too */
   const cards=def.cards.filter(c=>c.lv===L);lesson({...o,cards,then:()=>go(L)});}});
+  return act;
   /* #1618 one round; "again" draws the next one from the bank (seen items tracked), only while the bank holds more than one round */
-  function go(L){const n=def.n||6,qs=def.gen?def.gen(L):pickQs(def.bank,L,n,def.id);runQuiz(o,qs,def.gen||def.bank.filter(q=>q.lv<=L).length>n?()=>go(lvl(def.id)):null);}}
+  function go(L){o.lv=L;const n=def.n||6,qs=def.gen?def.gen(L):pickQs(def.bank,L,n,def.id);runQuiz(o,qs,def.gen||def.bank.filter(q=>q.lv<=L).length>n?()=>go(lvl(def.id)):null);}}
 
 /* tap things in the right order. rounds = [{q, items:[{html,lbl}] in order, start, ex}] */
 function orderGame(o){let r=0,err=0,gems=0;O.setScreen('sTal',o.bg,o.back);const s=$('#sTal');
@@ -11697,7 +11699,7 @@ const YR_GK={id:'yr-gk',name:'יֶדַע כְּלָלִי',icon:()=>em('💡'),s
   Q(2,'מָה טָס בַּשָּׁמַיִם?','מָטוֹס',['אוֹטוֹבּוּס','רַכֶּבֶת']),
   Q(3,'כַּמָּה פְּעָמִים בַּיּוֹם כְּדַאי לְצַחְצֵחַ שִׁנַּיִם?','פַּעֲמַיִם',['אַף פַּעַם','פַּעַם בְּשָׁבוּעַ'],{art:em('🪥')}),Q(3,'מִי עוֹזֵר לְחַיּוֹת חוֹלוֹת?','וֵטֶרִינָר',['טַיָּס','סַפָּר'],{art:em('🐶')}),
   Q(3,'אָדֹם וְצָהֹב מְעֹרְבָּבִים יַחַד נוֹתְנִים...','כָּתֹם',['כָּחֹל','יָרֹק'],{art:em('🔴 + 🟡')}),Q(3,'מָה חוֹבְשִׁים עַל הָרֹאשׁ כְּשֶׁרוֹכְבִים עַל אוֹפַנַּיִם?','קַסְדָּה',['כּוֹבַע גֶּרֶב','מִשְׁקְפֵי שֶׁמֶשׁ'],{art:em('🚲')})],
- run:back=>{const L=lvl('yr-gk'),o={id:'yr-gk',title:'יֶדַע כְּלָלִי',bg:'meadow',back},go=()=>runQuiz(o,pickQs(YR_GK.bank,L,7,'yr-gk'),YR_GK.bank.filter(q=>q.lv<=L).length>7?go:null);go();}};
+ run:back=>{const L=lvl('yr-gk'),o={id:'yr-gk',title:'יֶדַע כְּלָלִי',bg:'meadow',back,lv:L,again:()=>YR_GK.run(back)},go=()=>runQuiz(o,pickQs(YR_GK.bank,L,7,'yr-gk'),YR_GK.bank.filter(q=>q.lv<=L).length>7?go:null);go();}};
 
 /* ================= 🧱 BLOCK BUILDING ================= */
 const PLANS={1:[['RRR','R.R','RRR'],['.R.','RRR','.R.'],['R..','RR.','RRR'],['RRR','.R.','.R.']],
@@ -11734,7 +11736,7 @@ const plusEq=(rows,cols)=>`<span class="ltr">${Array(rows).fill(cols).join(' + '
 function countQ(L){const rr=L===1?[1,2]:L===2?[2,3]:[3,5],cc=L===1?[2,3]:L===2?[2,5]:[3,5];const rows=rr[0]+Math.floor(Math.random()*(rr[1]-rr[0]+1)),cols=cc[0]+Math.floor(Math.random()*(cc[1]-cc[0]+1)),n=rows*cols;
   const cand=shuffle([n+cols,n-cols,n+1,n-1,n+rows,n+2].filter(v=>v>0&&v!==n));const ds=[...new Set(cand)].slice(0,2);
   return Q(L,rows>1?`כַּמָּה קֻבִּיּוֹת יֵשׁ בַּקִּיר? (${rows} שׁוּרוֹת, ${cols} קֻבִּיּוֹת בְּכָל שׁוּרָה)`:`כַּמָּה קֻבִּיּוֹת יֵשׁ בַּקִּיר?`,String(n),ds.map(String),{art:wall(rows,cols,pick(['K','R','B','Y'])),cls:'num',ex:rows>1?`${rows} שׁוּרוֹת שֶׁל ${cols}: ${plusEq(rows,cols)}`:`${n} קֻבִּיּוֹת`,key:rows+'x'+cols});}
-const BLK_CNT={id:'blk-count',name:'כַּמָּה קֻבִּיּוֹת?',icon:()=>wall(2,3),skill:'חשבון: שורות × עמודות (כפל ראשון)',run:back=>{const L=lvl('blk-count');const o={id:'blk-count',title:'כַּמָּה קֻבִּיּוֹת?',bg:'city',back};
+const BLK_CNT={id:'blk-count',name:'כַּמָּה קֻבִּיּוֹת?',icon:()=>wall(2,3),skill:'חשבון: שורות × עמודות (כפל ראשון)',run:back=>{const L=lvl('blk-count');const o={id:'blk-count',title:'כַּמָּה קֻבִּיּוֹת?',bg:'city',back,lv:L,again:()=>BLK_CNT.run(back)};
   const seen=new Set(),list=[];for(let t=0;list.length<6&&t<200;t++){const q=countQ(t<2&&L>1?L-1:L);if(seen.has(q.key))continue;seen.add(q.key);list.push(q);}
   lesson({...o,cards:L===1?[{art:wall(2,3,'R'),t:'כְּשֶׁיֵּשׁ שׁוּרוֹת שָׁווֹת, אֶפְשָׁר לִסְפֹּר שׁוּרָה אַחַת וּלְחַבֵּר: 3 וְעוֹד 3 זֶה 6.'}]:L===2?[{art:wall(3,4,'B'),t:'שָׁלוֹשׁ שׁוּרוֹת שֶׁל אַרְבַּע קֻבִּיּוֹת: 4 וְעוֹד 4 וְעוֹד 4 – בְּיַחַד 12.'}]:[],then:()=>runQuiz(o,list.map(q=>()=>mkQ(q)))});}};
 /* views: from above / from the front. hm[z][x] = height (z=0 front) */
@@ -11748,7 +11750,7 @@ function viewQ(L,kind){const hm=randHM(L);const vf=kind==='top'?topView:(x=>fron
   const ds=[...opts].filter(v=>v!==right).slice(0,2);
   return {lv:L,q:kind==='top'?'אֵיךְ הַבִּנְיָן נִרְאֶה מִלְמַעְלָה?':'אֵיךְ הַבִּנְיָן נִרְאֶה מִקָּדִימָה?',a:right,ds,art:cab(hmCols(hm),{s:30}),cls:'picb e2vopt',fmt:v=>gridSVG(v.split('/'),20),key:right+kind,
    ex:kind==='top'?'מִלְמַעְלָה רוֹאִים רַק אֵיפֹה יֵשׁ קֻבִּיּוֹת.':'מִקָּדִימָה רוֹאִים כַּמָּה גָּבוֹהַּ כָּל טוּר.'};}
-const BLK_VIEW={id:'blk-view',name:'מִלְמַעְלָה וּמִקָּדִימָה',icon:()=>cab([['BB','B'],['B','']],{s:18}),skill:'חשיבה מרחבית: מבט מלמעלה ומלפנים',run:back=>{const L=lvl('blk-view');const o={id:'blk-view',title:'מִלְמַעְלָה וּמִקָּדִימָה',bg:'city',back};
+const BLK_VIEW={id:'blk-view',name:'מִלְמַעְלָה וּמִקָּדִימָה',icon:()=>cab([['BB','B'],['B','']],{s:18}),skill:'חשיבה מרחבית: מבט מלמעלה ומלפנים',run:back=>{const L=lvl('blk-view');const o={id:'blk-view',title:'מִלְמַעְלָה וּמִקָּדִימָה',bg:'city',back,lv:L,again:()=>BLK_VIEW.run(back)};
   const kinds=L===1?['top','top','top','top','top']:L===2?['front','front','front','top','front']:['top','front','top','front','front','top'];
   const seen=new Set(),list=[];kinds.forEach(k=>{let q;for(let t=0;t<50;t++){q=viewQ(L,k);if(q.ds.length===2&&!seen.has(q.key))break;}seen.add(q.key);list.push(q);});
   const ex=[[1,1,0],[1,0,0]];
@@ -13378,11 +13380,12 @@ function setPrefs(st,p){st=ensure(st);if(p.focus)st.pf.focus=p.focus.slice(0,2);
 
 /* ---------- #1733 band rounds for the missions that pick their level from stars (explore2 lessons, read-bank2 words) ----------
    st.ad[key] = {a: offset to the star level, w: weak rounds in a row}. A round of >= 90% first-try right with a median answer under 10 s: one level up, the same day;
-   two rounds in a row under 60%: one level down. The level is clamped to 1..max. */
+   two rounds in a row under 60%: one level down. The level is clamped to 1..max.
+   r.lv = the level the round was actually played at (review of #1817: an 'again' round replays the old level, so the step goes from there, never skips a level). */
 const BAND_FAST=10000;
 const adjLevel=(st,key,base,max)=>{const a=((st.ad||{})[key]||{}).a|0;return Math.max(1,Math.min(max,base+a));};
 function bandRound(st,key,r){st=ensure(st);const n=r.n|0;if(n<1)return null;const a=(r.ok|0)/n,ms=(r.ms||[]).slice().sort((x,y)=>x-y);const med=ms.length?ms[Math.floor(ms.length/2)]:Infinity;
-  const e=(st.ad=st.ad||{})[key]||(st.ad[key]={a:0,w:0});const from=Math.max(1,Math.min(r.max,r.base0+(e.a|0)));let to=from;
+  const e=(st.ad=st.ad||{})[key]||(st.ad[key]={a:0,w:0});const from=Math.max(1,Math.min(r.max,r.lv>0?r.lv|0:r.base0+(e.a|0)));let to=from;
   if(a>=.9&&med<BAND_FAST){to=Math.min(r.max,from+1);e.w=0;}
   else if(a<.6){e.w=(e.w|0)+1;if(e.w>=2){to=Math.max(1,from-1);e.w=0;}}
   else e.w=0;

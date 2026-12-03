@@ -380,6 +380,12 @@ C.setNow(null); C.setRandom(null);
   C.bandRound('t-h', { n: 5, ok: 5, ms: fast(5), max: 3, base0: 1, base1: 2 });
   ok(C.adjLevel('t-h', 2, 3) === 2 && C.adjLevel('t-h', 3, 3) === 3, '#1733 the offset follows the base level (stars rising later)');
   ok(C.bandRound('t-i', { n: 0, ok: 0, ms: [], max: 3, base0: 1, base1: 1 }) === null, '#1733 an empty round changes nothing');
+  /* review of #1817: 'again' after a level-up must not step from the saved level: the step goes from the level actually played (r.lv) */
+  L('t-j', 1, 5, 5, 5, fast(5));
+  r = C.bandRound('t-j', { n: 5, ok: 5, ms: fast(5), max: 5, base0: 1, base1: 1, lv: 1 });
+  ok(r.from === 1 && r.to === 2 && C.adjLevel('t-j', 1, 5) === 2, '#1733 a perfect round replayed at the old level 1 -> level 2, not 3 (no level skipped)', JSON.stringify(r));
+  r = C.bandRound('t-j', { n: 5, ok: 5, ms: fast(5), max: 5, base0: 1, base1: 1, lv: 2 });
+  ok(r.from === 2 && r.to === 3 && C.adjLevel('t-j', 1, 5) === 3, '#1733 a perfect round played at level 2 -> level 3', JSON.stringify(r));
 }
 
 async function ui(variant) {

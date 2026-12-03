@@ -64,11 +64,12 @@ function setPrefs(st,p){st=ensure(st);if(p.focus)st.pf.focus=p.focus.slice(0,2);
 
 /* ---------- #1733 band rounds for the missions that pick their level from stars (explore2 lessons, read-bank2 words) ----------
    st.ad[key] = {a: offset to the star level, w: weak rounds in a row}. A round of >= 90% first-try right with a median answer under 10 s: one level up, the same day;
-   two rounds in a row under 60%: one level down. The level is clamped to 1..max. */
+   two rounds in a row under 60%: one level down. The level is clamped to 1..max.
+   r.lv = the level the round was actually played at (review of #1817: an 'again' round replays the old level, so the step goes from there, never skips a level). */
 const BAND_FAST=10000;
 const adjLevel=(st,key,base,max)=>{const a=((st.ad||{})[key]||{}).a|0;return Math.max(1,Math.min(max,base+a));};
 function bandRound(st,key,r){st=ensure(st);const n=r.n|0;if(n<1)return null;const a=(r.ok|0)/n,ms=(r.ms||[]).slice().sort((x,y)=>x-y);const med=ms.length?ms[Math.floor(ms.length/2)]:Infinity;
-  const e=(st.ad=st.ad||{})[key]||(st.ad[key]={a:0,w:0});const from=Math.max(1,Math.min(r.max,r.base0+(e.a|0)));let to=from;
+  const e=(st.ad=st.ad||{})[key]||(st.ad[key]={a:0,w:0});const from=Math.max(1,Math.min(r.max,r.lv>0?r.lv|0:r.base0+(e.a|0)));let to=from;
   if(a>=.9&&med<BAND_FAST){to=Math.min(r.max,from+1);e.w=0;}
   else if(a<.6){e.w=(e.w|0)+1;if(e.w>=2){to=Math.max(1,from-1);e.w=0;}}
   else e.w=0;
