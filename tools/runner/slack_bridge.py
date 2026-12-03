@@ -571,4 +571,6 @@ def load_conf(home=None):
             except OSError: pass
         return ""
     bot, app, owner = rd("bot_token"), rd("app_token"), rd("owner_id")
-    return Conf(bot, app, owner, rd("channel") or DEFAULT_CHANNEL, rd("roy_id"), rd("dot_id"), rd("bot_id"), rd("dot_channel")) if bot and app and owner else None
+    c = Conf(bot, app, owner, rd("channel") or DEFAULT_CHANNEL, rd("roy_id"), rd("dot_id"), rd("bot_id"), rd("dot_channel")) if bot and app and owner else None
+    if c: c.dir = d      # #1900 the private slack folder (the rename script keeps its old prefix and backup there)
+    return c

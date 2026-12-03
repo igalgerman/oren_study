@@ -1,6 +1,6 @@
 """#1900 owner script tools/owner_scripts/1900_slack_rename.py: --check changes nothing, real run backs up then renames by id, --undo renames back,
 unknown flag = exit 2, a name clash changes nothing. Fakes only."""
-import importlib.util, io, os, sys, tempfile, contextlib
+import importlib.util, io, sys, tempfile, contextlib
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "runner"))
@@ -17,7 +17,7 @@ def run(argv, api):
     with contextlib.redirect_stdout(out): rc = rn.main(argv, conf=conf, api=api)
     return rc, out.getvalue()
 with tempfile.TemporaryDirectory() as d:
-    os.environ["OREN_HOME"] = d; api = API()
+    conf.dir = d + "/slack"; api = API()
     assert run(["--check"], api)[0] == 1, "no old prefix file: nothing changed"
     (Path(d) / "slack").mkdir(); (Path(d) / "slack" / "old_prefix").write_text("old-\n"); before = sorted(p.name for p in (Path(d) / "slack").iterdir())
     rc, out = run(["--check"], api); assert rc == 0 and api.renames == [] and "old-inspector -> factory-inspector" in out and sorted(p.name for p in (Path(d) / "slack").iterdir()) == before, "check changes nothing, no backup"

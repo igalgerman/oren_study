@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """#1900 owner script: rename the Slack channels <old>-<topic> -> factory-<topic> (and the private dot channel) by channel id; history and pins stay.
-Agents never run it. The old prefix is the one line in the private folder file <OREN_HOME or ~/.oren>/slack/old_prefix (e.g. "xxx-"; never in the repo). Backup first (the old names, in rename_backup.json next to it); changes nothing on a name clash.
+Agents never run it. The old prefix is the one line in the private folder file the private slack folder, file old_prefix (e.g. "xxx-"; never in the repo). Backup first (the old names, in rename_backup.json next to it); changes nothing on a name clash.
   --check  = dry run: lists old and new names, changes NOTHING (no rename, no backup).
   --undo   = renames factory-<topic> back to <old>-<topic>.
   any other flag stops with exit 2 BEFORE any change.
 Run from the repo root: python3 tools/owner_scripts/1900_slack_rename.py [--check|--undo]"""
-import argparse, json, os, sys
+import argparse, json, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runner"))
 import slack_bridge as B
@@ -16,7 +16,7 @@ def main(argv, conf=None, api=None):
     if not conf: print("Slack is not configured (no tokens in the private folder). Nothing changed."); return 1
     if api is None:
         import slack_io as IO; api = IO.SlackTopicsApi(conf.bot); api.list = api.list_all      # the private dot channel is listed too
-    home = Path(os.environ.get("OREN_HOME") or Path.home() / ".oren") / "slack"
+    home = Path(conf.dir)
     try: old = (home / "old_prefix").read_text(encoding="utf-8").strip()
     except OSError: old = ""
     if not old.endswith("-") or old == B.PREFIX: print("No old prefix: put it as one line (ending with -) in", home / "old_prefix", ". Nothing changed."); return 1
