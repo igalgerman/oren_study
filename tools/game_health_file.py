@@ -2,7 +2,7 @@
 """#1069 game health (G1): the ONLY module that writes GitHub for game health. It NEVER reads play data (#786, docs/design/1069-game-health.md section 3, 8).
 
 Input: the conclusions list the engine wrote to `HOME/game_health/conclusions.json`: [{check, area_id, kind, since}].
-Every field is checked against closed lists (check ids, kinds, an area id that exists in oren2/ci/universe.json, a `since` of the form 2026-W49); anything
+Every field is checked against closed lists (check ids, kinds, an area id that exists in the game's committed universe.json, a `since` of the form 2026-W49); anything
 else is dropped and counted by reason (never by value). The text is built ONLY from fixed templates: no numbers, no percentages, no minutes, no words of the kid.
 Filing goes through `tools/file.py issue` (duplicate check, labels, repo registry; CLAUDE.md 'Where things go').
 
@@ -39,10 +39,10 @@ KEYS = ("check", "area_id", "kind", "since")
 SINCE = re.compile(r"\d{4}-W\d{2}")
 AREA = re.compile(r"[A-Za-z0-9_.:\-]{1,60}")   # an id, never a sentence
 DEVICES = {"phone": "phones", "tablet": "tablets"}   # S4 / E2 name a device class, not a screen: allowed as the area of the kinds slow and save only
-PROJECT = "game"   # projects.toml: the game project (oren2/) gets the issue
+PROJECT = "game"   # the projects.toml name of the game project: its issues go there
 
 def load_universe(path=None):
-    """The committed oren2/ci/universe.json (ids of screens, worlds, items, missions) or {} when the game tree is not there."""
+    """The game's committed universe.json (ids of screens, worlds, items, missions) or {} when the game tree is not there."""
     try: return json.loads(Path(path or UNIVERSE).read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
 

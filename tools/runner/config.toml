@@ -223,3 +223,8 @@ cycle_day = 1            # day of the month the credit renews
 # Re-fired 3 Dec at 15.24/d (0.24 over red) from the SAME burst: 7 daily points of open P0-P2 were 46,30,83,95,128,121,87,80, slope ~8/d now (yellow, falling).
 # No new tuning: red clears by itself when the burst leaves the 7-day window (~7 Dec). Do not raise red again for a drain; a steady rise > 15/d is a real stall.
 T3 = [5, 15]
+
+[game_health]
+# #1069 game health: one line per check overrides tools/game_health.py DEFAULTS, `ID = [yellow_at, red_at]` (N4 is [red_below, yellow_below, yellow_above, red_above] in percent).
+# Empty = the initial numbers of docs/design/1069-game-health.md. Tune after 14 days of history: `python3 tools/game_health.py --calibrate` prints each metric's p75/p95 (private output).
+# The orchestrator tunes inside the bounds (one PR); a check with too little data is grey, never red.
