@@ -4,6 +4,7 @@ Projects come from config.toml [projects.<name>] repos = [...] (plus the registr
 Done checks run in the watchdog tick, with the App token on THAT repo, and say only present / missing (never a value):
   secret:<NAME>  app-all  branch-rule  interaction-limit  pages-secret:<NAME>  repo-exists  trigger-seen  variable:<NAME>=<VALUE>
   main-has:<PATH>=<TEXT> (#1607: the file on main contains TEXT, e.g. an owner script's change has merged)
+  local-config (#1837: on the PC, the main checkout has tools/runner/config.local.toml and a clean tools/runner/config.toml)
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
 CLI: python tools/runner/owner_todo.py add --project P --repo R --issue N --title "..." --steps "a|b|c" [--check secret:NAME]
      python tools/runner/owner_todo.py list | seed | tick"""
@@ -59,8 +60,9 @@ def make_key(project, repo, slug):
 # ---------- done checks ----------
 class Ctx:
     """gh(path) -> (rc, parsed json or None); cf(path) -> same for the Cloudflare API. Both replaced by fakes in tests."""
-    def __init__(self, gh=None, cf=None, now=None, cfg=None):
+    def __init__(self, gh=None, cf=None, now=None, cfg=None, main=None):
         self.gh, self.cf, self.now, self.cfg = gh or _gh, cf or _cf, now or time.time(), CM.R.CFG if cfg is None else cfg
+        self.main = Path(main or CM.R.MAIN_CHECKOUT)   # #1837: the PC's main checkout (local-config check)
 
 def _gh(path):
     rc, out = CM.R.run(["gh", "api", path], timeout=60)
@@ -113,6 +115,11 @@ def run_check(check, repo, ctx):
             try: text = base64.b64decode(d.get("content") or "").decode("utf-8")
             except ValueError: return None
             return bool(want) and want in text
+        if name == "local-config":  # #1837: the owner's overrides moved out of the tracked config.toml; git unreadable = stays open
+            import subprocess
+            p = subprocess.run(["git", "-C", str(ctx.main), "status", "--porcelain", "--", "tools/runner/config.toml"], capture_output=True, text=True, encoding="utf-8", timeout=30)
+            if p.returncode: return None
+            return (ctx.main / "tools" / "runner" / "config.local.toml").is_file() and not p.stdout.strip()
         if name == "repo-exists":
             rc, d = ctx.gh(f"repos/{repo}")
             return True if not rc and isinstance(d, dict) else None if rc and d is not None else False

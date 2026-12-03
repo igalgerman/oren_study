@@ -97,7 +97,7 @@ def attribution_on():
     """#955: config.toml `usage_attribution` (default true); false = the old attribution only (first prompt, --name, tab/cwd hints)."""
     try:
         import tomllib
-        return bool(tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8")).get("usage_attribution", True))
+        return bool(localcfg.load(HERE).get("usage_attribution", True))   # #1837
     except Exception: return True
 
 def classify_session(first_prompt, known, title="", cwd="", hints=None, sid="", sessions=None):
@@ -395,7 +395,7 @@ def split_of(raw, burn, day, runs=None):
     import usage_split as SP
     parts = [(r["entity"], r["tokens"] * (1.0 if r.get("proxy") else weight(r["model"])), bool(r.get("proxy"))) for r in raw]
     try:
-        import tomllib; ov = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8")).get("usage_units_per_pct")
+        import localcfg; ov = localcfg.load(HERE).get("usage_units_per_pct")   # #1837
     except Exception: ov = None
     try: saved = json.loads((Path(runs or RUNS) / "usage_calib.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): saved = {}

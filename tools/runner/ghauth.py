@@ -21,7 +21,6 @@ API = "https://api.github.com"
 
 def _cfg():
     try:
-        import tomllib
         return localcfg.load(HERE)
     except Exception: return {}
 

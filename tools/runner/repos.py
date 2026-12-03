@@ -1,14 +1,15 @@
 """#792: the ONE place that knows the repo names. INFRA = `repo` (backlog, runner), GAME = `game_repo` (game PRs), DATA = `data_repo`.
 Every name comes from config.toml; no other source file hardcodes one (test_repos.py: test_no_hardcoded_repo).
 game_repo unset/empty = one-repo mode: the runner behaves as before (INFRA only)."""
-import threading, tomllib
+import threading
 from pathlib import Path
+import localcfg   # #1837: config.toml + the owner's config.local.toml
 
 HERE = Path(__file__).resolve().parent
 
 def load(path=None):
     """-> {infra, game, data}; game/data '' when unset. A bare name gets the INFRA owner."""
-    try: cfg = tomllib.loads(Path(path or HERE / "config.toml").read_text(encoding="utf-8"))
+    try: cfg = localcfg.load_file(path or localcfg.CONFIG)   # #1837: + the owner's config.local.toml
     except (OSError, ValueError): cfg = {}
     infra = cfg.get("repo", "")
     owner = infra.split("/")[0] if "/" in infra else ""

@@ -210,7 +210,7 @@ git("checkout", "--", "tools/runner/runner.py", cwd=main)
 # the owner's config.toml edit is the known case: the alarm names the one-line fix and comes ONE time a day
 cfg_skip = {"act": "skip", "behind": 15, "why": "main checkout has uncommitted changes", "dirty": ["tools/runner/config.toml"]}
 st, al = M.health({}, cfg_skip, NOW); st, al = M.health(st, cfg_skip, NOW + 180)
-assert al and "python3 tools/owner_scripts/1837_config_local.py" in al and "tools/runner/config.toml" in al, al
+assert al and "git show origin/main:tools/owner_scripts/1837_config_local.py > ../1837.py" in al and "python3 ../1837.py --check" in al and "tools/runner/config.toml" in al, al
 for k in range(1, 24):                                                                                     # hourly checks for 23 h: no second alarm
     st, al2 = M.health(st, cfg_skip, NOW + 180 + k * 3600)
     assert al2 is None, (k, al2)
@@ -221,6 +221,11 @@ st, al = M.health({}, other_skip, NOW); st, al = M.health(st, other_skip, NOW + 
 assert al and "1837_config_local" not in al, "other dirty files: the old text"
 st, al = M.health(st, other_skip, NOW + 180 + 3600)
 assert al, "other dirty files: still hourly"
+mixed = {"act": "skip", "behind": 3, "why": "main checkout has uncommitted changes", "dirty": ["tools/runner/config.toml", "tools/runner/runner.py"]}
+st, al = M.health({}, mixed, NOW); st, al = M.health(st, mixed, NOW + 180)
+assert al and "commit, stash or revert them" in al and "1837_config_local" not in al and "tools/runner/runner.py" in al, al
+st, al = M.health(st, mixed, NOW + 180 + 3600)
+assert al, "config.toml plus another dirty file: still hourly, as before"
 
 # ---- 9. #1837: a pull that changed tools/runner/*.py or config.toml -> ONE logged restart line (the watchdog and the next runner pass load the new code) ----
 assert M.restart_files(["oren2/talents.js", "tools/runner/runner.py", "tools/runner/test_x.py", "tools/runner/config.toml"]) == ["tools/runner/runner.py", "tools/runner/config.toml"]
@@ -233,5 +238,8 @@ st = json.loads(M.STATE.read_text(encoding="utf-8"))
 assert st["restart"] == {"new": "NEW1234", "files": ["tools/runner/runner.py", "tools/runner/mainsync.py"], "at": NOW}, st
 logs.clear(); REAL_AFTER({"act": "pull", "behind": 1, "old": "A", "new": "B", "changed": ["FLOW.md"]}, NOW + 200, say=said.append, log=logs.append)
 assert not [l for l in logs if "restart" in l], "no runner code changed: no restart line"
+logs.clear(); REAL_AFTER({"act": "pull", "behind": 1, "old": "B", "new": "C", "changed": ["tools/runner/config.toml"]}, NOW + 300, say=said.append, log=logs.append)
+rl = [l for l in logs if "restart" in l]
+assert len(rl) == 1 and "config.toml is read again at that runner pass and at the next watchdog restart" in rl[0], logs
 print("test_mainsync: #1837 ok")
 print("test_mainsync: ok")

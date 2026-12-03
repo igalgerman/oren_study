@@ -279,10 +279,11 @@
   "issue": 1837,
   "title_he": "להעביר את ההגדרות האישיות שלך ל-config.local.toml כדי שהמחשב יתעדכן לבד",
   "steps_he": [
-   "במחשב, בתיקיית הריפו: python3 tools/owner_scripts/1837_config_local.py --check",
-   "אם נראה בסדר: להריץ אותו בלי --check (הוא מגבה קודם, ומדפיס איך לבטל)"
+   "במחשב, בתיקיית הריפו: git fetch origin ואז git show origin/main:tools/owner_scripts/1837_config_local.py > ../1837.py",
+   "באותה תיקייה: python3 ../1837.py --check",
+   "אם נראה בסדר: python3 ../1837.py (הוא מגבה קודם, ומדפיס איך לבטל)"
   ],
-  "check": "",
+  "check": "local-config",
   "kind": "step"
  }
 ]

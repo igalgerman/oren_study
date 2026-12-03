@@ -6,7 +6,12 @@ Rules: backup first (outside the repo, path printed); changes nothing if anythin
 an existing config.local.toml); verifies the merged result equals your old config before it says Done; prints the undo.
   --check  = dry run: changes NOTHING (no file, no backup) and prints which values would move.
   any other flag stops with an error and exit code 2 BEFORE any change (strict argparse below).
-Run from the repo root: python3 tools/owner_scripts/1837_config_local.py [--check]"""
+The checkout it fixes is the git repo of the CURRENT folder (not where this file lies), so it also runs as a copy outside the repo,
+which is how the to-do item runs it on a checkout that is behind (the file is not there yet, and an untracked copy inside would block the
+fast-forward). In the repo folder:
+  git fetch origin
+  git show origin/main:tools/owner_scripts/1837_config_local.py > ../1837.py
+  python3 ../1837.py --check"""
 import argparse, json, os, subprocess, sys, time, tomllib
 from pathlib import Path
 
@@ -35,16 +40,23 @@ def emit(over):
     tabs = [f"[{k}]\n" + "\n".join(f"{kk} = {val(vv)}" for kk, vv in v.items()) for k, v in over.items() if isinstance(v, dict)]
     return "# Owner overrides over tools/runner/config.toml (#1837). Untracked; written by tools/owner_scripts/1837_config_local.py\n" + "\n\n".join(["\n".join(top)] * bool(top) + tabs) + "\n"
 
-def merged(head, over):
+def merged(head, over):   # own copy of localcfg.merge (one table deep is all diff() allows): the script runs as a copy on a checkout that may not have localcfg.py yet
     out = dict(head)
     for k, v in over.items(): out[k] = {**out[k], **v} if isinstance(v, dict) else v
     return out
 
-def main(check=False, root=None, backup_dir=None):
+def checkout(cwd=None):
+    """The top folder of the git repo the owner is in ('' = not inside one)."""
+    p = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True, encoding="utf-8")
+    return p.stdout.strip() if p.returncode == 0 else ""
+
+def main(check=False, root=None, backup_dir=None, cwd=None):
     """-> 0 done / already done / nothing to move, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
-    root = Path(root or Path(__file__).resolve().parents[2])
+    root = root or checkout(cwd)
+    if not root: print("This folder is not inside the repo. Open the repo folder and run it there. Nothing changed."); return 1
+    root = Path(root); print(f"Checkout: {root}")
     cfg, loc = root / CFG, root / LOCAL
-    if not cfg.is_file(): print(f"{CFG} not found. Nothing changed."); return 1
+    if not cfg.is_file(): print(f"{CFG} not found here: this is not the repo folder. Nothing changed."); return 1
     p = subprocess.run(["git", "-C", str(root), "show", f"HEAD:{CFG}"], capture_output=True)
     if p.returncode: print("Cannot read the committed config.toml (git show failed). Nothing changed."); return 1
     head_b, work_b = p.stdout, cfg.read_bytes()

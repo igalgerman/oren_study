@@ -9,7 +9,7 @@ The WHOLE recovery after a restart (planned freeze #139, or a crash), in order:
   6. starts the watchdog when missing (it starts the runner passes), then reports in ONE issue comment (recover_issue) and to the orchestrator
 Also (#27, also with --open): herdr's sound setting from sounds.py (blocked and done sound different).
 Usage: python recover.py [--install | --open]   (--open = tools/orchestrator.cmd, #25: steps 1-4 + watchdog only)"""
-import json, os, re, shutil, sys, time, tomllib, uuid
+import json, os, re, shutil, sys, time, uuid
 import repos, localcfg   # #1837
 from pathlib import Path
 
