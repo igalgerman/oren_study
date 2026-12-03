@@ -12,13 +12,13 @@ start needs a TTY (`claude --cloud` refuses piped output), so it runs inside a h
 The herdr server's env has CLAUDE_CODE_OAUTH_TOKEN (inference-only scope -> 403 on cloud);
 it is removed so claude uses the stored claude.ai login.
 State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
-import json, os, re, shutil, subprocess, sys, tomllib
+import json, os, re, shutil, subprocess, sys
 from pathlib import Path
-import ghauth, ghcache, repos, trust, gitid, starts
+import ghauth, ghcache, repos, trust, gitid, starts, localcfg
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 HERE = Path(__file__).resolve().parent
-CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
+CFG = localcfg.load(HERE)   # #1837: config.toml + the owner's config.local.toml
 HC = CFG.get("hc", "hc")
 BASH = CFG.get("bash", "bash")
 REPO = repos.INFRA   # #792: INFRA (backlog); GAME PRs: repos.GAME. Names live only in config.toml

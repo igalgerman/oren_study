@@ -68,8 +68,9 @@ def remove(d):
 
 def default_root():
     try:
-        import tomllib
-        pre = tomllib.loads((HERE / "runner" / "config.toml").read_text(encoding="utf-8")).get("worktree_prefix", "")
+        if str(HERE / "runner") not in sys.path: sys.path.append(str(HERE / "runner"))
+        import localcfg   # #1837: config.toml + the owner's config.local.toml
+        pre = localcfg.load(HERE / "runner").get("worktree_prefix", "")
         if pre: return Path(pre).parent
     except Exception: pass
     return HERE.parent.parent

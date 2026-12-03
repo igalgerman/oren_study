@@ -6,7 +6,7 @@ usage_tick, so it also runs while the runner is frozen. The five measures (a mis
   4. size of the start-up prompt (mean `context` at SessionStart)
   5. local (non-cloud) tokens per 1 point
 Output: .runs/usage_report.txt (one line appended per day) + the line to the orchestrator. Off: config `usage_report = false`."""
-import json, os, time, tomllib
+import json, os, time
 from pathlib import Path
 import usage_monitor as M
 import pace   # #1337: the daily target lives in pace.py + config usage_pace_daily only
@@ -14,7 +14,7 @@ import pace   # #1337: the daily target lives in pace.py + config usage_pace_dai
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 def _cfg():
-    try: return tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
+    try: import localcfg; return localcfg.load(HERE)   # #1837
     except (OSError, ValueError): return {}
 
 DAY, DAILY_BUDGET = 86400, pace.daily(_cfg())   # the same value the governor's pace uses (config usage_pace_daily, default pace.DEFAULT_DAILY)

@@ -4,13 +4,13 @@ Deterministic (no AI): for each public repo read `gh api repos/<repo>/interactio
 #1388: each repo is read with the App first and, when the App is refused, with the owner login (the same read the owner can do); a repo that stays
 unreadable for 24 hours gives ONE alarm to the orchestrator (never the owner) naming the repo and the last error; a read that works clears it.
 State: .runs/interaction_limit.json {sent: {repo: last alarm}, unreadable: {repo: {since, err, alarmed}}}. Never renews anything or changes any permission itself."""
-import json, os, time, tomllib
-import repos
+import json, os, time
+import repos, localcfg   # localcfg: #1837
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
-try: _C = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
+try: _C = localcfg.load(HERE)
 except Exception: _C = {}
 REPOS = list(_C.get("interaction_limit_repos", repos.both() + ([repos.DATA] if repos.DATA else [])))   # #792: INFRA, GAME and DATA from config
 WARN_DAYS, EVERY_H, STATE = 14, 24, "interaction_limit.json"

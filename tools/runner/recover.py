@@ -9,8 +9,8 @@ The WHOLE recovery after a restart (planned freeze #139, or a crash), in order:
   6. starts the watchdog when missing (it starts the runner passes), then reports in ONE issue comment (recover_issue) and to the orchestrator
 Also (#27, also with --open): herdr's sound setting from sounds.py (blocked and done sound different).
 Usage: python recover.py [--install | --open]   (--open = tools/orchestrator.cmd, #25: steps 1-4 + watchdog only)"""
-import json, os, re, shutil, sys, time, tomllib, uuid
-import repos
+import json, os, re, shutil, sys, time, uuid
+import repos, localcfg   # #1837
 from pathlib import Path
 
 TASK = "Oren recover"
@@ -45,7 +45,7 @@ def role_model(role, models=None):
 
 def control_models(R):
     """#1128: [control_models] as config.toml says NOW (a long-running watchdog loaded R.CFG at its start); unreadable -> R.CFG."""
-    try: return tomllib.loads((Path(R.HERE) / "config.toml").read_text(encoding="utf-8"))["control_models"]
+    try: return localcfg.load(R.HERE)["control_models"]
     except (OSError, ValueError, KeyError): return R.CFG.get("control_models", {})
 
 # #1514: cause = the Claude CLI opens an Artifact it publishes in the owner's browser (a control session republishing a page after its
@@ -81,7 +81,7 @@ def hc_run_args(name, cwd, argv, space_id=""):
     return ["run", "--bg", "--no-parent", "--outlive-parent", "--name", name, "--cwd", cwd,
             *(["--label", f"herdr.space={space_id}"] if space_id else []), *argv]
 
-_CF = tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8"))
+_CF = localcfg.load(Path(__file__).resolve().parent)
 # #1211: the configured names first, the old ones (config control_space_old / herdr_space_old) as fallback; #331 the old names' own fallbacks
 SPACE_FALLBACK = {_CF["control_space"]: tuple(_CF["control_space_old"]), _CF["herdr_space"]: tuple(_CF["herdr_space_old"]),
                   "oren": ("Oren control",), "oren-workers": ("Oren workers",)}

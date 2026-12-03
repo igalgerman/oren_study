@@ -50,6 +50,20 @@ assert T.run_check("main-has:CLAUDE.md=approver.py", "o/a", ctx(mh("rule ... `to
 assert T.run_check("main-has:CLAUDE.md=approver.py", "o/a", ctx(mh("old rule"))) is False
 assert T.run_check("main-has:CLAUDE.md=approver.py", "o/a", ctx()) is None                      # unreadable = stays open
 assert T.run_check("main-has:CLAUDE.md=", "o/a", ctx(mh("x"))) is False
+# #1837: local-config = the PC's main checkout has config.local.toml and a clean config.toml (real git, temp repo)
+import subprocess
+lc = Path(tempfile.mkdtemp(prefix="lc-")); (lc / "tools" / "runner").mkdir(parents=True)
+def lg(*a): subprocess.run(["git", *a], cwd=lc, capture_output=True, check=True)
+lg("init", "-q"); lg("config", "user.email", "t@example.invalid"); lg("config", "user.name", "t")
+(lc / "tools/runner/config.toml").write_text("a = 1\n"); lg("add", "."); lg("commit", "-qm", "i")
+lctx = lambda: T.Ctx(gh=lambda p: (1, None), cf=lambda p: (1, None), now=NOW, cfg={}, main=lc)
+(lc / "tools/runner/config.toml").write_text("a = 2\n")
+assert T.run_check("local-config", "o/a", lctx()) is False, "config.toml still edited"
+lg("checkout", "--", "tools/runner/config.toml")
+assert T.run_check("local-config", "o/a", lctx()) is False, "no config.local.toml yet"
+(lc / "tools/runner/config.local.toml").write_text("a = 2\n")
+assert T.run_check("local-config", "o/a", lctx()) is True
+assert T.run_check("local-config", "o/a", T.Ctx(gh=lambda p: (1, None), cf=lambda p: (1, None), now=NOW, cfg={}, main=Path(tempfile.mkdtemp()))) in (None, False), "not a repo: stays open"
 var = lambda v: {"repos/o/a/actions/variables/DEPLOY_ENABLED": (0, {"name": "DEPLOY_ENABLED", "value": v})}   # #815
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("1"))) is True and T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("true"))) is False
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx()) is None                                         # not set / unreadable = stays open
