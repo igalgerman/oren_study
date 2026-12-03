@@ -204,9 +204,10 @@ async function gate1075(b) {
   ok('#1082 an unknown trial id is on, a pinned arm wins over the day', await p.evaluate(() => { const a = window.TAL_trial('no-such-trial'), b = window.TAL_trial('story-gate', '2000-01-01'); window.__trial = { 'story-gate': false }; const c = window.TAL_trial('story-gate', '2000-01-01'); window.__trial = { 'story-gate': true }; return a === true && b === true && c === false; }));
   await p.evaluate(() => { window.__trial = { 'story-gate': false }; });
   const off = await p.evaluate(() => { window.READBANK2.levelHook = null; window.TAL.readStory(0, () => {});
-    for (let c = 0; c < 8; c++) { const g = document.querySelector('#sTal .stgo'); if (!g || g.classList.contains('gated')) break; g.click(); }
-    const g = document.querySelector('#sTal .stgo'); return g ? { gated: g.classList.contains('gated'), hid: g.hidden } : null; });
-  ok('#1082 trial arm OFF: no read gate (the walk through the chapters reaches the questions, or the last button is open)', off === null || (!off.gated && !off.hid), JSON.stringify(off));
+    let clicks = 0, gated = false;
+    for (let c = 0; c < 12; c++) { const g = document.querySelector('#sTal .stgo'); if (!g) break; if (g.classList.contains('gated') || g.hidden) { gated = true; break; } g.click(); clicks++; }
+    return { clicks, gated, questions: !document.querySelector('#sTal .stgo') && !!document.querySelector('.sent') && document.querySelectorAll('.chb').length > 0 }; });
+  ok('#1082 trial arm OFF: no read gate, the walk through the chapters reaches the questions screen at once', off.clicks > 0 && !off.gated && off.questions, JSON.stringify(off));
   await p.evaluate(() => { window.__trial = { 'story-gate': true }; });
   await ctx.close();
 }

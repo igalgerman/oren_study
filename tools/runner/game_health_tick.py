@@ -13,7 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(ROOT / "tools"))
-import game_health as GH, game_health_sessions as GS, game_health_trials as GT, playlog, israel_time
+import game_health as GH, game_health_sessions as GS, game_health_trials as TR, playlog, israel_time
 
 STEP_S, PUT_S, WINDOW_MS = 300, 3600, 36 * 3600 * 1000
 UNIVERSE = ROOT / "oren2" / "ci" / "universe.json"   # game-tree-optional: without the game tree there is no universe and the coverage checks are grey
@@ -47,7 +47,8 @@ def tick(now=None, force=False, home=None, get=None, put=None, uni=None):
         ms = int(now * 1000)
         ev = playlog.fetch_all(get, ms - WINDOW_MS, ms)
         res = GH.analyze(ev, uni if uni is not None else load_universe(), home=home, now=ms)
-        GT.run(home, GT.load(), GS.day_of(ms))   # #1082 a trial whose window is over is concluded once (private numbers, ids-only conclusion)
+        try: TR.run(home, TR.load(), TR.today_il(now))   # #1082 a trial whose window is over is concluded once (private numbers, ids-only conclusion)
+        except Exception as e: print("game health: trials skipped:", type(e).__name__, file=sys.stderr)   # a bad registry never stops the page upload
         put = put or (lambda page, week=None: GH.put_page(page, week=week, home=home))
         if now - meta.get("put", 0) >= PUT_S and put(res["page"]) == 200: meta["put"] = now
         wk = weekly_due(now, meta.get("week"))
