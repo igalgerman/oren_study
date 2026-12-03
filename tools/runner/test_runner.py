@@ -813,6 +813,18 @@ _om = [{"number": 531, "title": "CLAUDE.md rule", "labels": _lb("owner-merge"), 
        {"number": 533, "title": "young", "labels": _lb("owner-merge"), "createdAt": "2026-11-26T00:00:00Z"},           # 10 h: too new
        {"number": 534, "title": "normal", "labels": [], "createdAt": "2026-11-25T20:00:00Z"}]
 assert W.waiting_reviews([dict(p, statusCheckRollup=_g, updatedAt="2026-11-26T09:00:00Z") for p in _om], _n) == [534]
+# #1708: a Tier R PR with a review PASS on its CURRENT head waits for the owner / the runner's integrate step, never for a review (card or not)
+_cm = lambda body, at: {"body": body, "createdAt": at}
+_tr = [dict(p, statusCheckRollup=_g, updatedAt="2026-11-26T09:00:00Z", commits=[{"committedDate": "2026-11-26T08:00:00Z"}]) for p in (
+       {"number": 701, "labels": _lb("owner-merge"), "comments": [_cm("VERDICT: PASS", "2026-11-26T08:30:00Z")]},          # label + PASS on head
+       {"number": 702, "labels": [], "comments": [_cm("VERDICT: PASS-NOTES a; b", "2026-11-26T08:30:00Z")]},              # Tier R by issue/path (tier_r set) + PASS-NOTES
+       {"number": 703, "labels": [], "comments": [_cm("VERDICT: PASS", "2026-11-26T08:30:00Z")]},                          # plain PASS, not Tier R: the runner merges it, still counted
+       {"number": 704, "labels": [], "comments": [_cm("VERDICT: PASS", "2026-11-26T07:00:00Z")]},                          # PASS on an OLDER head, not Tier R
+       {"number": 705, "labels": [], "comments": [_cm("VERDICT: RED fix x", "2026-11-26T08:30:00Z")]})]                    # RED: not a PASS
+assert W.reviewed_pass(_tr[0]) and W.reviewed_pass(_tr[1]) and not W.reviewed_pass(_tr[3]) and not W.reviewed_pass(_tr[4])
+assert W.waiting_reviews(_tr, _n, tier_r={702, 704}) == [703, 704, 705], W.waiting_reviews(_tr, _n, tier_r={702, 704})
+assert W.waiting_reviews([dict(_tr[3], labels=_lb("no-automerge"))], _n, tier_r={704}) == []                # owner-only label: never a review nudge (#542)
+print("ok #1708 reviewed Tier R PR is not waiting for review")
 assert not hasattr(W, "owner_merge_due")                                          # #904: the 12 h note is gone
 _calls, _notes = [], []
 _saved = W.R.hc_json, W.R.gh, W.tell, W.windows, W.OQ.post
