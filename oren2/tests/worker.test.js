@@ -400,5 +400,16 @@ const path = require('path');
     ok('no console folder: /console, /api/console/*, /mcp + OAuth and the GitHub hook answer 404', st.every(s => / 404$/.test(s)), st.join(', '));
     ok('no console folder: the game page is still served', (await g('/')).status === 200 && (await (await g('/')).text()).includes('window.OREN')); }
   globalThis.fetch = realFetch;
+  // #1727 the parent's lock-request push: subscribe / unsubscribe / ask / pending (KV only; no VAPID secrets = nothing is sent)
+  { const fam = 'f1'.repeat(16), ep = 'https://push.example/abcdef123456', post = (p, b) => f('/api/pp/' + fam + '/' + p, { method: 'POST', body: JSON.stringify(b) });
+    ok('#1727 key: null while the VAPID secrets are not set', (await (await f('/api/pp/key')).json()).key === null);
+    ok('#1727 subscribe stores the endpoint (https only)', (await (await post('sub', { endpoint: ep })).json()).n === 1 && (await post('sub', { endpoint: 'http://x' })).status === 400);
+    ok('#1727 nothing pending before a request', JSON.stringify(await (await f('/api/pp/pending?ep=' + encodeURIComponent(ep))).json()) === '{}');
+    const a1 = await (await post('ask', { i: 'r1', x: '15 דק׳ ארקייד' })).json();
+    ok('#1727 ask is stored (no secrets: nothing sent), the same id twice is a no-op', a1.ok && a1.sent === 0 && (await (await post('ask', { i: 'r1', x: 'x' })).json()).dup === 1);
+    const pd = await (await f('/api/pp/pending?ep=' + encodeURIComponent(ep))).json(); ok('#1727 the service worker\'s question gets the waiting request', pd.i === 'r1' && pd.x === '15 דק׳ ארקייד', JSON.stringify(pd));
+    ok('#1727 a request older than 2 hours is not pending', await (async () => { const k = [...kv.keys()].find(k => k.startsWith('pp:')); const o = JSON.parse(kv.get(k)); o.req.at -= 3 * 3600e3; kv.set(k, JSON.stringify(o)); return JSON.stringify(await (await f('/api/pp/pending?ep=' + encodeURIComponent(ep))).json()) === '{}'; })());
+    ok('#1727 bad ask / bad id are refused', (await post('ask', { i: '', x: '' })).status === 400 && (await f('/api/pp/zz/ask', { method: 'POST', body: '{}' })).status === 404);
+    ok('#1727 unsubscribe removes it: nothing pending for that endpoint any more', (await (await post('unsub', { endpoint: ep })).json()).n === 0 && JSON.stringify(await (await f('/api/pp/pending?ep=' + encodeURIComponent(ep))).json()) === '{}'); }
   L.finish('worker', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT worker 0 1'); process.exitCode = 1; });
