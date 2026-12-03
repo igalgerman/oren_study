@@ -89,8 +89,11 @@ def row_from_comments(role, bodies, session="", now=None):
     SKILL-LOAD-FAILED line is failed, not used); no SKILLS-USED line = nothing used. None when the role is not checked."""
     if role not in REQUIRED: return None
     text = "\n".join(str(b or "") for b in bodies)
-    names = lambda rx: sorted({short(x) for m in rx.findall(text) for x in re.split(r"[,\s]+", m) if x.strip("`.;")} - {""})
-    failed = names(FAILED); used = sorted(set(names(USED)) - set(failed))
+    raw = lambda rx: {x.strip("`.;").split(":")[-1].lower() for m in rx.findall(text) for x in re.split(r"[,\s]+", m) if x.strip("`.;")}
+    # #1724: compare the names as written (without the plugin prefix): the plugin name failing and its project copy mp-<name> loading is the
+    # accepted fallback, so a failure only cancels a use of the SAME name
+    f_raw, u_raw = raw(FAILED), raw(USED)
+    failed = sorted({short(x) for x in f_raw}); used = sorted({short(x) for x in u_raw - f_raw})
     return {"ts": int(now or time.time()), "session": str(session)[:40], "role": role, "used": used, "failed": failed,
             "missing": check(role, used), "src": "comment"}
 
