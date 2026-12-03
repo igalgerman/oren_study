@@ -21,13 +21,29 @@ def git(root, *a):
     p = subprocess.run(["git", "-C", str(root), *a], capture_output=True, text=True, encoding="utf-8", timeout=60)
     return p.returncode, p.stdout.strip()
 
+IS_NT = os.name == "nt"          # the owner's PC is Windows; the tests flip this to walk the Windows path on Linux
+NO_WINDOW, NEW_GROUP = 0x08000000, 0x00000200      # as slack_io.start
+
+def _run(cmd, timeout=30):
+    """-> (rc, stdout); never raises. Used for the Windows tools (tasklist, powershell, taskkill); the tests swap it."""
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW if IS_NT else 0)
+        return p.returncode, p.stdout
+    except (OSError, subprocess.SubprocessError): return 1, ""
+
 def alive(pid):
+    """Windows: tasklist like runner.pid_alive. os.kill(pid, 0) would TERMINATE the process there, so it is never called on Windows."""
+    if IS_NT:
+        return f" {int(pid)} " in _run(["tasklist", "/FI", f"PID eq {int(pid)}", "/NH"])[1]
     try: os.kill(pid, 0); return True
     except PermissionError: return True
     except OSError: return False
 
 def cmdline(pid):
-    """-> the process command line as one string, or None when it cannot be read (no /proc: then it cannot be identified)."""
+    """-> the process command line as one string, or None when it cannot be read (then it cannot be identified)."""
+    if IS_NT:
+        rc, out = _run(["powershell", "-NoProfile", "-NonInteractive", "-Command", f"(Get-CimInstance Win32_Process -Filter 'ProcessId={int(pid)}').CommandLine"], timeout=60)
+        return out.strip() if rc == 0 and out.strip() else None
     try: return Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
     except OSError: return None
 
@@ -64,11 +80,13 @@ def start(root, name):
     _, _, script, args = PROCS[name]
     cwd = Path(root) / "tools" / "runner"
     log = open(Path(os.environ.get("RUNNER_RUNS") or cwd / ".runs") / f"{name.replace(' ', '_')}.restart.log", "a")
-    p = subprocess.Popen([sys.executable, str(cwd / script), *args], cwd=str(cwd), stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+    kw = {"creationflags": NO_WINDOW | NEW_GROUP} if IS_NT else {"start_new_session": True}   # Windows: detached, no console window, so closing the owner's window does not kill it (as slack_io.start)
+    p = subprocess.Popen([sys.executable, str(cwd / script), *args], cwd=str(cwd), stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **kw)
     return p.pid
 
 def stop(pid):
-    os.kill(pid, signal.SIGTERM)
+    if IS_NT: _run(["taskkill", "/F", "/T", "/PID", str(int(pid))])      # the whole process tree, as slack_io.stop
+    else: os.kill(pid, signal.SIGTERM)
     for _ in range(50):
         if not alive(pid): return True
         time.sleep(0.2)

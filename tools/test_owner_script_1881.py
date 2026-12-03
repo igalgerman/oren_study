@@ -53,5 +53,34 @@ if Path("/proc/self/cmdline").exists():
 # the real script: unknown flag = exit 2, --check on a fresh dirty temp repo changes nothing
 r = subprocess.run([sys.executable, str(HERE / "owner_scripts" / "1881_restart_all.py"), "--nope"], cwd=t, capture_output=True, text=True); assert r.returncode == 2
 r = subprocess.run([sys.executable, str(HERE / "owner_scripts" / "1881_restart_all.py"), "--check"], cwd=t, capture_output=True, text=True, env={**os.environ, "RUNNER_RUNS": str(runs)})
-assert r.returncode in (0, 1) and "Nothing changed" in r.stdout or "nothing changed" in r.stdout, r.stdout + r.stderr
+assert r.returncode in (0, 1) and ("Nothing changed" in r.stdout or "nothing changed" in r.stdout), r.stdout + r.stderr
+# Windows path (the owner's PC), walked on Linux with fake tools: --check calls NO kill and no taskkill; identify via powershell; stop = taskkill /T; start = detached flags
+t2, head2 = repo(); runs2 = Path(tempfile.mkdtemp(prefix="runs1881w-")); wlog = []
+(runs2 / "watchdog.lock").write_text("777\nwatchdog loop\n1"); (runs2 / "lanes.json").write_text(json.dumps({"pid": 888}))
+def fake_run(cmd, timeout=30):
+    wlog.append(list(cmd))
+    if cmd[0] == "tasklist": return 0, "python.exe   %s Console  1  10 K" % cmd[2].split()[-1] if cmd[2].split()[-1] in ("777", "888") and not stopped else ""
+    if cmd[0] == "powershell": return 0, ("C:\\py\\python.exe C:\\r\\watchdog.py\n" if "ProcessId=777" in cmd[-1] else "C:\\py\\python.exe C:\\r\\other.py\n")
+    if cmd[0] == "taskkill": stopped.append(cmd); return 0, ""
+    return 1, ""
+stopped = []
+def no_kill(*a): raise AssertionError("os.kill must never be called on Windows: " + repr(a))
+old = (S.IS_NT, S._run, S.os.kill); S.IS_NT, S._run, S.os.kill = True, fake_run, no_kill
+try:
+    assert S.main(check=True, root=t2, runs=runs2, backup_dir=bk.parent / "w1", remote=head2, starter=st) == 1, "runner pid 888 is 'other.py': cannot be identified -> refuse"
+    assert not any(c[0] == "taskkill" for c in wlog) and not (bk.parent / "w1").exists(), "--check kills nothing"
+    (runs2 / "lanes.json").unlink()
+    wlog.clear(); assert S.main(check=True, root=t2, runs=runs2, backup_dir=bk.parent / "w1", remote=head2, starter=st) == 0
+    assert any(c[0] == "tasklist" for c in wlog) and any(c[0] == "powershell" for c in wlog) and not stopped and not (bk.parent / "w1").exists()
+    calls.clear(); assert S.main(root=t2, runs=runs2, backup_dir=bk.parent / "w2", remote=head2, starter=st, stopper=lambda pid: S.stop(pid) or True) == 0
+    assert stopped and stopped[0] == ["taskkill", "/F", "/T", "/PID", "777"], stopped
+    seen = {}
+    class FakePopen:
+        pid = 5
+        def __init__(self, cmd, **kw): seen.update(kw)
+    op = S.subprocess.Popen; S.subprocess.Popen = FakePopen
+    try: os.environ["RUNNER_RUNS"] = str(runs2); S.start(t2, "runner")
+    finally: S.subprocess.Popen = op; os.environ.pop("RUNNER_RUNS", None)
+    assert seen.get("creationflags") == 0x08000200 and "start_new_session" not in seen, seen
+finally: S.IS_NT, S._run, S.os.kill = old
 print("ok #1881 restart_all")
