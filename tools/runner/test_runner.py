@@ -2874,3 +2874,13 @@ _gf = r.governor(_ux(40, 80, age=60), [], _now, _gn, busy=3, ready=9)
 assert _gf["mode"] == "week-only" and "no usage reading" not in _gf["why"], "a fresh reading: normal pacing at the next pass"
 assert r.CFG.get("governor_no_reading_lanes") == 0, "config default 0 = off"
 print("ok #864 fixed lanes without a reading")
+# #1824: every push a worker prompt asks for runs the name guard first (a name in a pushed commit never reaches GitHub)
+_pp = [r.ci_fix_prompt(7, ["x"]), r.resolve_prompt(7, []), r.remote_fix_prompt(7, "RED fix"), r.remote_prompt(7, "T", "B") if hasattr(r, "remote_prompt") else ""]
+_pp = [p for p in _pp if p]
+assert len(_pp) >= 3 and all("git push" in p for p in _pp)
+for _p in _pp:
+    assert _p.count("git push") == _p.count(r.GIT_PUSH), "every `git push` in a prompt goes through the guard: " + _p[:80]
+assert "tools/name_guard.py" in r.GIT_PUSH and r.GIT_PUSH.endswith("&& git push") and f"{r.REMOTE}/{r.BRANCH}..HEAD" in r.GIT_PUSH
+_src = open(r.__file__, encoding="utf-8").read()
+assert not re.search(r"`git push", _src), "a worker prompt with a bare `git push`: use {GIT_PUSH}"
+print("ok #1824 push prompts run the name guard")

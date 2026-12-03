@@ -13,12 +13,18 @@ def run(*a, **kw):
     with contextlib.redirect_stdout(b): rc = G.main(list(a), **kw)
     return rc, b.getvalue()
 
+NO_TREE = not G.counter_available()     # CI step "tests again with the game tree removed" (#1378): INFRA must pass without oren2/
 with tempfile.TemporaryDirectory() as d:
     git(d, "init", "-q", "-b", "main"); git(d, "config", "user.email", "t@t"); git(d, "config", "user.name", "t")
     commit(d, "sw.js", "var a = 1;\n", "base")
     git(d, "checkout", "-q", "-b", "lane")
     commit(d, "sw.js", "var a = 1;\nvar t = 'Hello Zivo';\n", "step one")        # the name goes in
     commit(d, "sw.js", "var a = 1;\n", "step two")                                # and out again
+    if NO_TREE:                                                                  # no counter: warns, exit 0, nothing else to check
+        rc, out = run("main..lane", names=NAMES, env={}, cwd=d)
+        assert rc == 0 and "WARNING" in out, (rc, out)
+        assert run("--bogus", names=NAMES, env={}, cwd=d)[0] == 2
+        print("name_guard: ok (no game tree)"); sys.exit(0)
     rc, out = run("main..lane", names=NAMES, env={}, cwd=d)
     assert rc == 1 and "sw.js: 1" in out and "Zivo" not in out, (rc, out)         # caught in history, never printed
     commit(d, "x.js", "// זִיבוֹ\n", "hebrew with nikud")

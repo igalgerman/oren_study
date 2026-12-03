@@ -2,7 +2,7 @@
 """#1824 push guard: a lane branch must never carry the kid's real name in a commit (added line or message), even one a later
 commit removes (PR 1805 had it in commits 1-3 of a public branch). Names come from the KID_NAME secret (JSON, env) or the
 private names file (tools/runner/scrub.py: ~/.oren/private_names.txt), never from the repo. Counting is the CI name check's
-(oren2/ci/kidname_check.count_forms: nikud-blind, ALLOW list). It prints only commit short ids, paths and counts, never a form.
+(its count_forms in the game's ci folder: nikud-blind, ALLOW list; no game tree = it cannot count: warns, exit 0). It prints only commit short ids, paths and counts, never a form.
 Usage: python3 tools/name_guard.py [--check] [--hook] [RANGE]    RANGE default origin/main..HEAD
        as pre-push hook (.githooks/pre-push, git config core.hooksPath .githooks): runs with --hook: reads the pushed refs from stdin.
 No names known (no secret, no file) = it cannot check: ONE warning line, exit 0 (the CI kidname workflow still blocks the merge).
@@ -13,6 +13,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools")); sys.path.insert(0, str(ROOT / "tools" / "runner"))
 ZERO = "0" * 40
+COUNTER = ROOT / "oren2" / "ci" / "kidname_check.py"   # game-tree-ok: guarded, counter_available() checks it is there
+
+def counter_available():
+    return COUNTER.is_file()
 
 def _uniq(hes):
     """Hebrew forms differing only in nikud count once (the counter ignores nikud)."""
@@ -41,7 +45,7 @@ def known_forms(env=None, names=None):
 def scan_log(log, hes, ens, count=None):
     """`git log -p -U0 --format=COMMIT %h%n%B` text -> [(commit, path, n)]; path '<message>' for the message."""
     if count is None:
-        sys.path.insert(0, str(ROOT / "oren2" / "ci")); sys.path.insert(0, str(ROOT / "oren2"))
+        sys.path.insert(0, str(ROOT / "oren2" / "ci")); sys.path.insert(0, str(ROOT / "oren2"))   # game-tree-ok: only when counter_available() (main checks)
         from kidname_check import count_forms as count
     out, commit, path, buf = [], "", "<message>", []
     def flush():
@@ -71,7 +75,7 @@ def ranges_from_hook(stdin, base="origin/main"):
         out.append(f"{base}..{p[1]}" if p[3] == ZERO else f"{p[3]}..{p[1]}")
     return out
 
-def main(argv=None, stdin=None, env=None, names=None, cwd=ROOT):
+def main(argv=None, stdin=None, env=None, names=None, cwd=ROOT, count=None):
     args = list(sys.argv[1:] if argv is None else argv)
     flags = [a for a in args if a.startswith("-") and a not in ("--check", "--hook")]
     if flags: print("name_guard: unknown flag " + flags[0]); return 2
@@ -79,10 +83,12 @@ def main(argv=None, stdin=None, env=None, names=None, cwd=ROOT):
     f = known_forms(env, names)
     if f is None:
         print("name_guard: WARNING no name configured (KID_NAME or the private names file): cannot check; the CI kidname workflow will"); return 0
+    if count is None and not counter_available():
+        print("name_guard: WARNING no game tree here: cannot count names; the CI kidname workflow will"); return 0
     rngs = pos or (ranges_from_hook(stdin) if stdin is not None else ["origin/main..HEAD"])
     bad = []
     try:
-        for r in rngs: bad += scan_log(git_log(r, cwd), *f)
+        for r in rngs: bad += scan_log(git_log(r, cwd), *f, count=count)
     except RuntimeError as e: print("name_guard: " + str(e)); return 1
     for c, p, n in bad: print(f"{c} {p}: {n}")
     print(f"name_guard: the real name is in {len(bad)} place(s) of the pushed commits: fix with a rewritten local commit BEFORE pushing" if bad
