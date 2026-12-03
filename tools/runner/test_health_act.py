@@ -188,7 +188,9 @@ def fake_http(method, url, key, body=None): posts.append((method, url, key, body
 cs = {}; conf = {"url": "https://x.example", "push_key": "K"}
 assert A.push_card(c, T0, cs, conf, fake_http, enabled=False) is None and posts == [], "off by default (the Worker side is #888 part A)"
 assert A.push_card(c, T0, cs, conf, fake_http, enabled=True) is True and posts[0][1] == "https://x.example/api/console/state" and posts[0][2] == "K"
-assert posts[0][3]["project"] == "health" and posts[0][3]["json"]["word"] == c["word"] and len(json.dumps(posts[0][3], ensure_ascii=False).encode("utf-8")) <= 11 * 1024
+# #1726: the Worker reads the card from `state` (not `json`), checks `repo` as owner/name, and sets the push time itself (no `at`)
+assert posts[0][3]["project"] == "health" and posts[0][3]["state"]["word"] == c["word"] and "json" not in posts[0][3] and "at" not in posts[0][3] and len(json.dumps(posts[0][3], ensure_ascii=False).encode("utf-8")) <= 11 * 1024
+assert re.fullmatch(r"[\w.-]+/[\w.-]+", posts[0][3]["repo"]), "the Worker refuses a push without an owner/name repo: %r" % posts[0][3]["repo"]
 A.push_card({**c, "at": T0 + 60}, T0 + 60, cs, conf, fake_http, enabled=True); assert len(posts) == 1, "unchanged = no push (the time field is not a change)"
 A.push_card({**c, "at": T0 + 601}, T0 + 601, cs, conf, fake_http, enabled=True); assert len(posts) == 2, "at least every 10 min"
 A.push_card({**c, "word": "הכל תקין", "at": T0 + 700}, T0 + 700, cs, conf, lambda *a, **k: (500, {}), enabled=True)
@@ -216,6 +218,12 @@ assert "Q3 " in (hd / "actions.log").read_text() and (hd / "act.json").exists()
 n0 = len(g.log); A.run(T0 + 2, runs=runs_d, gh=g, alarm=lambda *a, **k: None, http=fake_http, conf={}, cache={}, start_pass=lambda: "", filer=filer, daily=lambda t: None)
 assert len(g.log) == n0, "the ladder works once per health tick (state.json `last` unchanged = nothing new)"
 bad = A.run(T0 + 3, runs=Path(tempfile.mkdtemp(prefix="hnone-")), gh=g, alarm=lambda *a, **k: 1 / 0, http=fake_http, conf={}, cache={}, start_pass=lambda: "", filer=filer, daily=lambda t: None)
+# #1224 (H9, H10, H12, H13) wired into run(): the daily line has the better/worse part; regress + weekly parts exist and one failing part stops nothing
+assert "הידרדרו" in A.daily_line(ms, astate, T0, (lambda r: (H.append_rows(r, [{"hour": T0 - (i + 1) * HR, "id": "F2", "p50": 150.0 if i < 24 else 100.0, "p95": 1, "min": 1, "max": 1, "n": 12} for i in range(48)], "rollup.jsonl"), r)[1])(Path(tempfile.mkdtemp(prefix="hdm-")))), "the daily line carries the worse/better part"
+src_run = Path(__file__).with_name("health_act.py").read_text(encoding="utf-8")
+for name in ("p_regress", "p_weekly", "p_revert"): assert name in src_run, name
+r = A.run(T0 + 4000, runs=runs_d, gh=g, alarm=lambda *a, **k: None, http=fake_http, conf={}, cache={}, start_pass=lambda: "", filer=filer, daily=lambda t: None)
+assert set(r) >= {"ladder", "alarm", "card", "daily", "regress", "weekly"} and not any(str(v).startswith("error") for k, v in r.items() if k in ("regress", "weekly")), r
 wd = Path(__file__).with_name("watchdog.py").read_text(encoding="utf-8")
 assert "health_act" in wd[wd.index("def health_tick("):wd.index("_imod = ")], "health_tick calls the ladder after the health pass"
 assert "HEALTH" in re.search(r"NOTICE_RULES = \(([^)]*)\)", Path(__file__).with_name("alerts.py").read_text(encoding="utf-8"))[1], "a health red is ONE console notice (#872 path)"
