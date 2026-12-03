@@ -310,5 +310,18 @@
   ],
   "check": "restarted-after-main",
   "kind": "step"
+ },
+ {
+  "slug": "slack-dot-link",
+  "project": "infra",
+  "issue": 1899,
+  "title_he": "לחבר את ערוץ ה-dot הפרטי ב-Slack (שלושה מזהים, חד-פעמי)",
+  "steps_he": [
+   "ליצור ערוץ פרטי, להזמין אליו את בוט הגשר ואת ה-dot, ולהעתיק את מזהה הערוץ (פרטי הערוץ, בתחתית)",
+   "במחשב, בתיקיית הריפו: git pull ואז python3 tools/owner_scripts/1899_slack_dot_link.py --check",
+   "אם נראה בסדר: להריץ בלי --check ולהקליד את המזהים (מגבה קודם, ומדפיס איך לבטל)"
+  ],
+  "check": "slack-dot-ids",
+  "kind": "step"
  }
 ]
