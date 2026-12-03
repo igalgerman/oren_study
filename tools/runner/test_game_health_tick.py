@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+# CI test (#1069, G3 + G6 producer): the watchdog step `game_health_tick`. Fixture events, a fake events getter, a local fake Worker. No network, no play data.
+# Run: python3 tools/runner/test_game_health_tick.py
+import json, os, re, sys, tempfile, threading
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="ghtick-")
+os.environ["OREN_TEST"] = "1"
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE)); sys.path.insert(0, str(ROOT / "tools"))
+import game_health_tick as T, game_health as GH
+
+MIN = 60_000
+NOW = 1_700_000_000_000 + 10 * 3600_000
+UNI = {"screens": ["sHome"], "items": [], "missions": [{"id": "m1", "gate": "always"}]}
+
+def events():
+    ev = []
+    for n in range(6):
+        t = NOW - 5 * 3600_000 + n * 3600_000
+        ev += [{"sid": f"s{n}", "i": 1, "t": t, "k": "ss", "dev": "phone", "os": "Android", "br": "Chrome 1", "scw": 390, "sch": 844, "dpr": 3},
+               {"sid": f"s{n}", "i": 2, "t": t + 1000, "k": "scr", "s": "sHome"}, {"sid": f"s{n}", "i": 3, "t": t + 2000, "k": "se", "dur": 90}]
+    return ev
+
+def fake_get(calls):
+    def get(q):
+        calls.append(q); return {"ev": events(), "next": None}
+    return get
+
+class Srv(BaseHTTPRequestHandler):
+    seen = []
+    def do_PUT(self):
+        body = self.rfile.read(int(self.headers.get("content-length", 0)))
+        Srv.seen.append((self.path, self.headers.get("x-admin-key"), json.loads(body)))
+        self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
+    def log_message(self, *a): pass
+
+def test_tick_writes_private_files_and_beat():
+    with tempfile.TemporaryDirectory() as h:
+        calls = []
+        r = T.tick(now=NOW / 1000, home=h, get=fake_get(calls), uni=UNI, put=lambda *a, **k: 200)
+        assert r["ok"] and r["new_sessions"] == 6
+        d = Path(h) / "game_health"
+        assert (d / "game_health.beat").read_text().strip() == str(int(NOW / 1000))      # the dead-man: written at the END of a successful tick
+        assert (d / "sessions.jsonl").is_file() and (d / "conclusions.json").is_file()
+        assert calls and calls[0]["from"] < calls[0]["to"]
+
+def test_tick_gate_five_minutes_and_force():
+    with tempfile.TemporaryDirectory() as h:
+        calls = []
+        T.tick(now=NOW / 1000, home=h, get=fake_get(calls), uni=UNI, put=lambda *a, **k: 200)
+        n = len(calls)
+        assert T.tick(now=NOW / 1000 + 120, home=h, get=fake_get(calls), uni=UNI, put=lambda *a, **k: 200)["skipped"] == "gate" and len(calls) == n
+        assert T.tick(now=NOW / 1000 + 301, home=h, get=fake_get(calls), uni=UNI, put=lambda *a, **k: 200).get("ok") and len(calls) > n
+
+def test_failed_fetch_writes_no_beat_and_never_raises():
+    with tempfile.TemporaryDirectory() as h:
+        def bad(q): raise OSError("down")
+        r = T.tick(now=NOW / 1000, home=h, get=bad, uni=UNI, put=lambda *a, **k: 200)
+        assert not r["ok"] and not (Path(h) / "game_health" / "game_health.beat").exists()    # a silent job must show as a stale beat
+
+def test_failed_fetch_still_holds_the_five_minute_gate():
+    with tempfile.TemporaryDirectory() as h:
+        calls = []
+        def bad(q): calls.append(q); raise OSError("down")
+        T.tick(now=NOW / 1000, home=h, get=bad, uni=UNI)
+        T.tick(now=NOW / 1000 + 60, home=h, get=bad, uni=UNI)
+        T.tick(now=NOW / 1000 + 200, home=h, get=bad, uni=UNI)
+        assert len(calls) == 1, calls                                                           # one try per 5 minutes, not one per 60 s watchdog tick
+        T.tick(now=NOW / 1000 + 301, home=h, get=bad, uni=UNI); assert len(calls) == 2
+
+def test_no_key_and_test_mode_make_no_fetch():
+    with tempfile.TemporaryDirectory() as h:
+        assert T.tick(now=NOW / 1000, home=h, uni=UNI)["skipped"] == "test"                      # OREN_TEST is set in this file: watchdog tests never go to the network
+        saved = os.environ.pop("OREN_TEST"); old = os.environ.pop("LOG_READ_KEY", None)
+        try:
+            T.playlog.ENV = Path(h) / "no.env"
+            assert T.tick(now=NOW / 1000, home=h, uni=UNI)["skipped"] == "no key"
+        finally:
+            os.environ["OREN_TEST"] = saved
+            if old: os.environ["LOG_READ_KEY"] = old
+
+def test_page_is_put_at_most_hourly_and_weekly_snapshot_on_sunday_evening():
+    with tempfile.TemporaryDirectory() as h:
+        puts = []
+        put = lambda page, week=None, **k: puts.append((page["overall"], week)) or 200
+        T.tick(now=NOW / 1000, home=h, get=fake_get([]), uni=UNI, put=put)
+        T.tick(now=NOW / 1000 + 600, home=h, get=fake_get([]), uni=UNI, put=put)
+        assert len(puts) == 1, puts                                                            # 10 minutes later: not again
+        T.tick(now=NOW / 1000 + 3700, home=h, get=fake_get([]), uni=UNI, put=put)
+        assert len(puts) == 2
+        # Sunday 20:00 Israel and after: ONE weekly snapshot per ISO week (2023-12-03 is a Sunday; Israel is UTC+2 in winter)
+        import calendar
+        sun = calendar.timegm((2023, 12, 3, 18, 5, 0))          # 20:05 Israel
+        T.tick(now=sun, home=h, get=fake_get([]), uni=UNI, put=put)
+        T.tick(now=sun + 400, home=h, get=fake_get([]), uni=UNI, put=put)
+        weeks = [w for _, w in puts if w]
+        assert len(weeks) == 1 and re.fullmatch(r"\d{4}-W\d{2}", weeks[0]), puts
+
+def test_put_page_sends_the_parent_key_and_the_week():
+    srv = HTTPServer(("127.0.0.1", 0), Srv); th = threading.Thread(target=srv.serve_forever, daemon=True); th.start()
+    try:
+        page = {"v": 1, "ts": 1, "overall": "g", "red": [], "sections": [], "trend": []}
+        assert GH.put_page(page, key="PARENT", site=f"http://127.0.0.1:{srv.server_port}") == 200
+        assert GH.put_page(page, week="2026-W49", key="PARENT", site=f"http://127.0.0.1:{srv.server_port}") == 200
+        assert [(p, k) for p, k, _ in Srv.seen] == [("/api/log/health", "PARENT"), ("/api/log/health?week=2026-W49", "PARENT")]
+        with tempfile.TemporaryDirectory() as h:
+            assert GH.put_page(page, home=h, site="http://127.0.0.1:1") == 0          # no key file: nothing is sent
+    finally: srv.shutdown()
+
+def test_page_json_meets_the_worker_contract():
+    """The Worker (oren2/cf/tools/make_worker.py PUT /api/log/health) accepts an object with a numeric ts, overall in g|y|r|n and arrays red / sections / trend."""
+    with tempfile.TemporaryDirectory() as h:
+        r = GH.analyze(events(), UNI, home=h, now=NOW, cfg={})
+    p = r["page"]
+    assert isinstance(p["ts"], (int, float)) and p["overall"] in "gyrn" and all(isinstance(p[k], list) for k in ("red", "sections", "trend"))
+    for s in p["sections"]:
+        assert set(s) == {"key", "title", "rows"} and all(set(x) <= {"id", "label", "c", "note"} and x["c"] in "gyrn" for x in s["rows"])
+    assert [s["key"] for s in p["sections"]] == ["site", "errors", "coverage", "confusion", "content"]
+    assert len(json.dumps(p)) < 200_000
+
+def test_is_a_watchdog_step_and_privacy_listed():
+    wd = (HERE / "watchdog.py").read_text(encoding="utf-8")
+    assert re.search(r"def game_health_tick\(", wd) and '("game_health_tick", game_health_tick)' in wd, "game_health_tick is one step of watchdog.tick()"
+    sys.path.insert(0, str(ROOT / "tools"))
+    import test_no_playdata_to_github as P
+    assert "tools/runner/game_health_tick.py" in P.STRICT and not P.check(ROOT)
+
+if __name__ == "__main__":
+    for name, fn in sorted(globals().items()):
+        if name.startswith("test_") and callable(fn): fn()
+    print("ok: game health tick")

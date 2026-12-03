@@ -413,5 +413,53 @@ const path = require('path');
     ok('#1727 a request older than 2 hours is not pending', await (async () => { const k = [...kv.keys()].find(k => k.startsWith('pp:')); const o = JSON.parse(kv.get(k)); o.req.at -= 3 * 3600e3; kv.set(k, JSON.stringify(o)); return JSON.stringify(await (await f('/api/pp/pending?ep=' + encodeURIComponent(ep))).json()) === '{}'; })());
     ok('#1727 bad ask / bad id are refused', (await post('ask', { i: '', x: '' })).status === 400 && (await f('/api/pp/zz/ask', { method: 'POST', body: '{}' })).status === 404);
     ok('#1727 unsubscribe removes it: nothing pending for that endpoint any more', (await (await post('unsub', { endpoint: ep })).json()).n === 0 && JSON.stringify(await (await f('/api/pp/pending?ep=' + encodeURIComponent(ep))).json()) === '{}'); }
+  // #1069 G6 the weekly game-health page: PUT (parent key only) + GET (key or cookie; read token ok), json, stale, pruning, Hebrew RTL page (fixture data only)
+  { const E2 = { ...env, LOG_READ_KEY: 'readtok' }, PK = { 'x-admin-key': 'sekret' }, RK = { 'x-admin-key': 'readtok' }, g = (u, o, e = E2) => m.default.fetch(new Request('https://oren.test' + u, o), e);
+    const now = Date.now(), FX = { v: 1, ts: now - 5 * 6e4, week: '2026-W49', overall: 'r', red: [{ id: 'E1', area: 'scr-fx1', action: 'fixing' }, { id: 'E2', area: 'scr-fx2', action: 'filed' }, { id: 'E3', area: 'scr-fx3', action: 'owner' }],
+      sections: [{ key: 'site', title: 'אתר', rows: [{ id: 'S1', label: 'עמוד הבית', c: 'g' }, { id: 'S2', label: 'שמירה', c: 'y', note: 'איטי' }, { id: 'S3', label: 'x<script>alert(1)</script>', c: 'r', note: '"quote" & <b>' }, { id: 'S4', label: 'לא ידוע', c: 'n' }] }],
+      trend: [{ area: 'אתר', dir: 'better' }, { area: 'שגיאות', dir: 'worse' }, { area: 'כיסוי', dir: 'same' }] };
+    const hput = (body, h = PK, q = '', e = E2) => g('/api/log/health' + q, { method: 'PUT', headers: h, body: typeof body === 'string' ? body : JSON.stringify(body) }, e);
+    ok('#1069 health: no key = 401 on GET and PUT', (await g('/api/log/health')).status === 401 && (await g('/api/log/health?fmt=json')).status === 401 && (await hput(FX, {})).status === 401 && (await hput(FX, { 'x-admin-key': 'wrong' })).status === 401);
+    ok('#1069 health: nothing stored yet = 404 none', await (async () => { const r = await g('/api/log/health?fmt=json', { headers: PK }); return r.status === 404 && (await r.json()).error === 'none'; })());
+    const rp = await hput(FX, RK); ok('#1069 health: the read token cannot PUT (403) and nothing is stored', rp.status === 403 && !kv.has('ghpage') && (await g('/api/log/health?fmt=json', { headers: PK })).status === 404);
+    ok('#1069 health: the parent key PUTs', (await hput(FX)).status === 200 && kv.has('ghpage'));
+    const rj = await g('/api/log/health?fmt=json', { headers: RK }); const jj = await rj.json();
+    ok('#1069 health: GET json round-trips (read token allowed), not stale', rj.status === 200 && JSON.stringify(jj) === JSON.stringify(FX) && /no-store/.test(rj.headers.get('cache-control')), JSON.stringify(jj).slice(0, 100));
+    ok('#1069 health: bad bodies = 400 and never echoed', await (async () => { const bad = ['not json', '[]', '{}', JSON.stringify({ ...FX, ts: 'x' }), JSON.stringify({ ...FX, overall: 'z' }), JSON.stringify({ ...FX, red: 1 }), JSON.stringify({ ...FX, sections: null }), JSON.stringify({ ...FX, trend: {} }), 'null'];
+      for (const b of bad) { const r = await hput(b); const t = await r.text(); if (r.status !== 400 || t.includes('not json')) return false; } return true; })());
+    ok('#1069 health: over 200000 chars = 413', (await hput(JSON.stringify({ ...FX, pad: 'a'.repeat(200001) }))).status === 413 && (await hput('{' + ' '.repeat(199998) + '}')).status === 400);
+    ok('#1069 health: bad week pattern = 400', (await hput(FX, PK, '?week=2026-49')).status === 400 && (await g('/api/log/health?week=x', { headers: PK })).status === 400);
+    ok('#1069 health: ?week= stores ghw:<week>, GET ?week= returns it, the newest page is untouched', await (async () => { await hput({ ...FX, overall: 'g' }, PK, '?week=2026-W49'); return kv.has('ghw:2026-W49') && (await (await g('/api/log/health?fmt=json&week=2026-W49', { headers: PK })).json()).overall === 'g' && (await (await g('/api/log/health?fmt=json', { headers: PK })).json()).overall === 'r'; })());
+    ok('#1069 health: a week never stored = 404', (await g('/api/log/health?fmt=json&week=2020-W01', { headers: PK })).status === 404);
+    { const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(':memory:'), st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { db.prepare(sql).run(...a); return {}; }, async all() { return { results: db.prepare(sql).all(...a) }; }, async first() { return db.prepare(sql).get(...a) || null; } }; };
+      const ED = { ...E2, DB: { prepare: st, exec: async x => { db.exec(x); } } }, wk = n => '2026-W' + String(n).padStart(2, '0'), keys = () => db.prepare("SELECT k FROM meta WHERE k LIKE 'ghw:%' ORDER BY k").all().map(r => r.k);
+      for (let n = 1; n <= 12; n++) await hput(FX, PK, '?week=' + wk(n), ED);
+      const k12 = keys(); await hput(FX, PK, '?week=' + wk(13), ED); const k13 = keys();
+      ok('#1069 health: D1: 12 weeks kept, the 13th week prunes the oldest', k12.length === 12 && k13.length === 12 && !k13.includes('ghw:' + wk(1)) && k13.includes('ghw:' + wk(13)), k13.join());
+      await hput(FX, PK, '', ED); ok('#1069 health: D1: the page is the meta row ghpage (no new table), json back', !!db.prepare("SELECT v FROM meta WHERE k='ghpage'").get() && (await (await g('/api/log/health?fmt=json', { headers: PK }, ED)).json()).ts === FX.ts);
+      ok('#1069 health: D1: the read token cannot PUT there either', (await hput(FX, RK, '?week=' + wk(20), ED)).status === 403 && !keys().includes('ghw:' + wk(20))); }
+    ok('#1069 health: KV: 13 weeks prune the oldest too', await (async () => { for (let n = 1; n <= 13; n++) await hput(FX, PK, '?week=2027-W' + String(n).padStart(2, '0')); const w = [...kv.keys()].filter(k => k.startsWith('ghw:2027')); return w.length === 12 && !kv.has('ghw:2027-W01'); })());
+    kv.set('ghpage', JSON.stringify({ ...FX, ts: now - 49 * 36e5 })); const sj = await (await g('/api/log/health?fmt=json', { headers: PK })).json();
+    const sh = await (await g('/api/log/health', { headers: PK })).text();
+    ok('#1069 health: older than 48 h = stale:true (json) and the Hebrew stale line (page)', sj.stale === true && sh.includes('ישן: אולי המחשב כבוי') && sh.includes('עודכן לפני 2 ימים'), sh.slice(-200));
+    kv.set('ghpage', JSON.stringify({ ...FX, ts: now - 47 * 36e5 })); ok('#1069 health: 47 h is not stale', (await (await g('/api/log/health?fmt=json', { headers: PK })).json()).stale === undefined && !(await (await g('/api/log/health', { headers: PK })).text()).includes('ישן:'));
+    kv.set('ghpage', JSON.stringify(FX)); const hr = await g('/api/log/health?key=sekret'); const html = await hr.text(); const ck = hr.headers.get('set-cookie') || '';
+    ok('#1069 health page: the key opens it and sets the dk cookie (Path=/api/log, HttpOnly); the cookie opens it too', hr.status === 200 && /^dk=sekret; Path=\/api\/log;.*HttpOnly/.test(ck) && (await g('/api/log/health', { headers: { cookie: 'dk=sekret' } })).status === 200 && /text\/html/.test(hr.headers.get('content-type')));
+    ok('#1069 health page: Hebrew RTL, noindex, no script, no button', /<html lang="he" dir="rtl">/.test(html) && /<meta name="robots" content="noindex">/.test(html) && !/<script|<button|<form/i.test(html), html.slice(0, 120));
+    ok('#1069 health page: big word for r, red list first with the action words, then sections, trend, age', html.includes('יש בעיות') && html.indexOf('scr-fx1') < html.indexOf('עמוד הבית') && html.includes('מתקן') && html.includes('נפתחה משימה') && html.includes('צריך אותך') && html.includes('E3')
+      && html.includes('טוב יותר') && html.includes('גרוע יותר') && html.includes('ללא שינוי') && html.includes('עודכן לפני 5 דקות') && !html.includes('ישן:') && html.indexOf('עמוד הבית') < html.indexOf('גרוע יותר'));
+    ok('#1069 health page: every string is escaped (no raw <script> or <b> from a label/note)', !html.includes('<script') && !html.includes('<b>') && html.includes('&#60;script&#62;') && html.includes('&#34;quote&#34; &#38; &#60;b&#62;'));
+    const bigOf = async o => { kv.set('ghpage', JSON.stringify({ ...FX, ts: now, overall: o, red: o === 'r' ? FX.red : [] })); return (await (await g('/api/log/health', { headers: PK })).text()); };
+    const hg = await bigOf('g'), hy = await bigOf('y'), hn = await bigOf('n');
+    ok('#1069 health page: big word per overall (g, y = all fine; n = no data yet); no red list when nothing is red', hg.includes('הכל תקין') && !hg.includes('יש בעיות') && hy.includes('הכל תקין') && hn.includes('אין נתונים עדיין') && !hg.includes('מתקן'));
+    ok('#1069 health: other methods = 405', (await g('/api/log/health', { method: 'DELETE', headers: PK })).status === 405);
+    // screenshots (fixture data only, no server needed: the page is a single html string)
+    { const { chromium } = require('playwright'), fs = require('fs'); kv.set('ghpage', JSON.stringify({ ...FX, ts: now - 5 * 6e4 }));
+      const page = await (await g('/api/log/health', { headers: PK })).text(), b = await chromium.launch(); fs.mkdirSync(L.TMP, { recursive: true });
+      for (const [nm, w, h] of [['phone', 390, 844], ['desktop', 1366, 768]]) { const c = await b.newContext({ viewport: { width: w, height: h } }), p = await c.newPage(); await p.setContent(page);
+        const v = await p.evaluate(() => ({ over: document.documentElement.scrollWidth - document.documentElement.clientWidth, dir: document.documentElement.dir, mw: document.querySelector('main').getBoundingClientRect().width, fs: parseFloat(getComputedStyle(document.body).fontSize) }));
+        await p.screenshot({ path: path.join(L.TMP, 'health-' + nm + '.png') }); await c.close();
+        ok('#1069 health page ' + w + 'x' + h + ': rtl, readable font, centered column <= 640, no sideways scroll', v.over <= 0 && v.dir === 'rtl' && v.fs >= 16 && v.mw <= 640, JSON.stringify(v)); }
+      await b.close(); } }
   L.finish('worker', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT worker 0 1'); process.exitCode = 1; });

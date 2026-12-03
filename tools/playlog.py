@@ -129,15 +129,21 @@ def clip_report(ev, include_auto=False):
            [f"  {b}: {g['clips']} clips, {g['late']} late, {g['short']} short, {g['fail']} voice fail, {g['cut']} cut" for b, g in sorted(G.items())]
 
 
+def sessions(ev):
+    """#1069 (G3) Pure: the events grouped by session id -> {sid: [events, oldest first by (t, i)]}. summary() and the game-health analyzer share this one grouping."""
+    S = {}
+    for e in ev: S.setdefault(e.get("sid", "?"), []).append(e)
+    for L in S.values(): L.sort(key=lambda e: (e.get("t", 0), e.get("i", 0)))
+    return S
+
+
 def summary(ev, include_auto=False):
     """Pure: the events of a day -> summary lines (sessions, missions in order with time on screen, questions,
     silent voice waits, repeats). Counts and ids only. #1455 automated sessions are left out (one line says how many) unless include_auto."""
     skip = set() if include_auto else automated(ev)
     n_skip = len(skip)
     if skip: ev = [e for e in ev if e.get("sid", "?") not in skip]
-    S = {}
-    for e in ev: S.setdefault(e.get("sid", "?"), []).append(e)
-    for L in S.values(): L.sort(key=lambda e: (e.get("t", 0), e.get("i", 0)))
+    S = sessions(ev)
     lines = [f"{len(ev)} events, {len(S)} sessions" + (f" ({n_skip} automated skipped, --all shows them)" if n_skip else "")]
     waits, qn, right, wrong = [], 0, 0, 0
     for sid, L in sorted(S.items(), key=lambda x: x[1][0].get("t", 0)):
