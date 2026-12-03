@@ -444,8 +444,8 @@ function storyScreen(o){/* o: {act (activity id for the day log), id (quiz id), 
   const ch=T.storyChapters(o.lines.length);
   const chapter=k=>{if(k){s.querySelectorAll('.story,.strow,.sthw').forEach(x=>x.remove());T.readStop&&T.readStop();O.hush();}
     const go=h('button','bigbtn stgo',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=k<ch.length-1?()=>chapter(k+1):questions;
-    /* #1075 light read gate: the way to the questions opens only after a short reading time of the last chapter (about 1 s a line, at least 3 s); until then the story is the only thing on the screen. Tests (__fast) skip it unless __storyGate is set */
-    if(k===ch.length-1&&(!window.__fast||window.__storyGate)){const lines=ch[k][1]-ch[k][0];go.hidden=true;go.classList.add('gated');ss.gate=1;setTimeout(()=>{go.hidden=false;go.classList.remove('gated');ss.gate=0;},D(Math.max(3000,lines*1000)));}
+    /* #1075 light read gate: the way to the questions opens only after a short reading time of the last chapter (about 1 s a line, at least 3 s); until then the story is the only thing on the screen. Tests (__fast) skip it unless __storyGate is set; #1082 trial 'story-gate': the gate is off on the trial's off days */
+    if(k===ch.length-1&&(!window.__fast||window.__storyGate)&&window.TAL_trial('story-gate')){const lines=ch[k][1]-ch[k][0];go.hidden=true;go.classList.add('gated');ss.gate=1;setTimeout(()=>{go.hidden=false;go.classList.remove('gated');ss.gate=0;},D(Math.max(3000,lines*1000)));}
     page(s,go,ch[k]);s.scrollTop=0;};
   chapter(0);
   if(help.band!=='read'&&window.FRIEND&&FRIEND.readFirst){O.sayNow=T.spk(FRIEND.READFIRST);FRIEND.readFirst();}else O.sayNow=STORY_SAY;}   /* read to him: no "try alone first" */

@@ -3,7 +3,7 @@
 #791: the sources hold the kid-name tokens (kidname.py); this build fills them. KID_NAME unset -> the dummy name (the committed
 copies, tests, previews); the deploy and pregen jobs set the secret (and KID_NAME_REQUIRED=1: no secret -> the build stops).
 Edit core.html, never index.html: index.html is a build output (a hand edit there is caught below and never silently lost)."""
-import hashlib,os,pathlib,subprocess,sys
+import hashlib,json,os,pathlib,subprocess,sys
 import kidname
 d=pathlib.Path(__file__).parent
 try: FORMS,KIND=kidname.forms()
@@ -11,9 +11,13 @@ except RuntimeError as e: sys.exit('build stopped: '+str(e))
 idx=(d/'core.html').read_text(encoding='utf-8')
 css=(d/'talents.css').read_text(encoding='utf-8')
 js=(d/'talents.js').read_text(encoding='utf-8')
-for extra in ['arcade','runner','jump','invent','trip','airhockey','pinball','chase','reading','health','story','friend','trio','ship','garden','bag','build','lessoncard','know','gaps','read-bank2','music2','chess','explore2','english2','think-bank','think','learn','shop','bridge','pizza','help','topic','goals','daylog','pday','again','shots','wire']:
+for extra in ['arcade','runner','jump','invent','trip','airhockey','pinball','chase','reading','health','story','friend','trio','ship','garden','bag','build','lessoncard','know','gaps','read-bank2','music2','chess','explore2','english2','think-bank','think','learn','shop','bridge','pizza','help','topic','goals','daylog','pday','again','shots','wire','trials']:
     if (d/(extra+'.css')).exists(): css+='\n'+(d/(extra+'.css')).read_text(encoding='utf-8')
     if (d/(extra+'.js')).exists(): js+='\n'+(d/(extra+'.js')).read_text(encoding='utf-8')
+# #1082 the trial registry (oren2/trials.json: id, start, days only) goes into trials.js at its token
+trials=json.loads((d/'trials.json').read_text(encoding='utf-8'))['trials'] if (d/'trials.json').exists() else []
+trials=[{k:t[k] for k in ('id','start','days')} for t in trials]
+js=js.replace('/*TRIALS*/[]',json.dumps(trials,separators=(',',':')))
 assert '</script' not in js and '</style' not in css
 # gaps-math goes into the core before WORLDS (it needs the core's own helpers)
 if (d/'gaps-math.js').exists():

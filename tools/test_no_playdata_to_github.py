@@ -10,7 +10,7 @@ MARKER = "Play data never goes to GitHub"
 MARKER_FILES = ["CLAUDE.md", "FLOW.md", "docs/agents/skills/retro.md", "tools/runner/nightly.py"]
 # modules that hold or send play data: never allowed any GitHub write (no allowlist)
 STRICT = ["tools/playlog.py", "tools/parent_digest.py",
-          "tools/game_health.py", "tools/game_health_sessions.py", "tools/runner/game_health_tick.py"]   # #1069: the game-health modules read play data
+          "tools/game_health.py", "tools/game_health_sessions.py", "tools/game_health_trials.py", "tools/runner/game_health_tick.py"]   # #1069: the game-health modules read play data
 # file -> reason; a play-log reader that may write to GitHub (starts empty)
 ALLOW = {}
 IGNORE_LINES = ["playlog/", "playlog*.json", "diag.key", "game_health/", "game_health*.json"]
