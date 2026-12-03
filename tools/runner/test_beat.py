@@ -19,7 +19,7 @@ def fake_argv(cmd, k):                                            # #1161: the h
 real_run = subprocess.run
 calls = []
 def fake_run(cmd, *a, **k):
-    if threading.current_thread().name == "tick": calls.append((list(map(str, cmd)), k.get("timeout")))   # the tick's own calls (not its threads)
+    if threading.current_thread().name.startswith("tick"): calls.append((list(map(str, cmd)), k.get("timeout")))   # the tick's own calls (not its threads)
     if str(cmd[0]) == "gh": return real_run(fake_argv(cmd, k), *a, **k)        # the hanging fake process
     s = " ".join(map(str, cmd))
     out = json.dumps({"terminals": []}) if " ls" in s and "--json" in s else "{}" if " view" in s else "[]" if "--json" in s else ""
@@ -107,5 +107,12 @@ assert done == [], done
 cmd = B.install_cmd("C:/py/pythonw.exe", "C:/m/tools/runner/beatcheck.py", "PC\\me")
 assert cmd[:2] == ["schtasks", "/Create"] and "MINUTE" in cmd and cmd[cmd.index("/MO") + 1] == "5" and "beatcheck.py" in cmd[-1]
 assert not any("recover" in c for c in cmd)
+# #1871: the stale line names the step that was running (watchdog.step: '<name> <epoch>'; empty = no step running)
+assert B.parse_step("sync_tick 1700000000") == "sync_tick" and B.parse_step("") is None and B.parse_step(None) is None
+done.clear(); d = mk(now - 400); d["step"] = lambda: "merge_ok_sweep_tick"; B.check(d)
+tell = [x[1] for x in done if x[0] == "tell"]
+assert len(tell) == 1 and "step merge_ok_sweep_tick" in tell[0], tell
+done.clear(); d = mk(now - 400); d["step"] = lambda: None; B.check(d)
+assert "step " not in [x[1] for x in done if x[0] == "tell"][0], done
 print("beatcheck: ok")
 print("test_beat: all ok")

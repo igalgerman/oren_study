@@ -25,6 +25,11 @@ def decide_health(hbeat, wbeat, now, st):
     if st.get("beat") == hbeat: return [], st
     return ["alarm"], {"beat": hbeat, "at": now}
 
+def parse_step(text):
+    """#1871: watchdog.step holds '<step name> <epoch>' while a tick step runs, '' between steps -> the name or None."""
+    parts = (text or "").split()
+    return parts[0] if parts else None
+
 def check(d):
     """d = callables (fakes in tests): beat() -> int|None, now(), state (dict, updated in place), terminals(), kill(addr), rm(addr),
     lock_pid() -> int|None, stop_pid(pid), start() -> rc, tell(text) -> rc, comment(text), log(msg)."""
@@ -50,7 +55,8 @@ def check(d):
     pid = d["lock_pid"]()
     if pid: d["stop_pid"](pid)
     rc = d["start"]()
-    what = f"watchdog.beat is {mins} min old (the watchdog loop hung); " + ("restarted it once" if rc == 0 else f"restart FAILED (rc {rc})")
+    step = d["step"]() if d.get("step") else None
+    what = f"watchdog.beat is {mins} min old (the watchdog loop hung" + (f" in step {step}" if step else "") + "); " + ("restarted it once" if rc == 0 else f"restart FAILED (rc {rc})")
     d["log"](what)
     text = (f"WATCHDOG STALE (#365, beatcheck): {what}. Send ONE PushNotification to the owner now: "
             f"'שומר המערכת (watchdog) נתקע {mins} דקות; " + ("הופעל מחדש.'" if rc == 0 else "ההפעלה מחדש נכשלה, צריך לבדוק.'")
@@ -85,6 +91,10 @@ def main():
     import runner as R, recover
     if "--install" in sys.argv:
         rc = install(R); print(f"installed: '{TASK}' every 5 min" if rc == 0 else f"install failed (rc {rc})"); return rc
+    stf = R.RUNS / "watchdog.step"
+    def step():
+        try: return parse_step(stf.read_text(encoding="utf-8"))
+        except OSError: return None
     sf, bf, hf = R.RUNS / "beatcheck.json", R.RUNS / "watchdog.beat", R.RUNS / "health" / "health.beat"
     try: state = json.loads(sf.read_text(encoding="utf-8"))
     except (OSError, ValueError): state = {}
@@ -97,7 +107,7 @@ def main():
     def log(m):
         with open(R.RUNS / "beatcheck.log", "a", encoding="utf-8") as f: f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + m + "\n")
     with R.tick_mode():                               # bounded calls: a hung herdr/gh never holds this check either
-        check(dict(beat=beat, health_beat=health_beat, now=time.time, state=state, terminals=lambda: R.hc_json("ls", "--all", "--json").get("terminals", []),
+        check(dict(step=step, beat=beat, health_beat=health_beat, now=time.time, state=state, terminals=lambda: R.hc_json("ls", "--all", "--json").get("terminals", []),
                    kill=lambda a: R.hc("kill", a, timeout=30), rm=lambda a: R.hc("rm", a, timeout=30),
                    lock_pid=lambda: (R.FileLock("watchdog").info() or (None,))[0], stop_pid=lambda p: stop_pid(R, p),
                    start=lambda: recover.start_control(R, "watchdog"), tell=lambda t: R.hc("send", "orchestrator", t, timeout=30)[0],

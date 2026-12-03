@@ -51,6 +51,8 @@ sync_minutes = 3
 # game_checkout = "C:/work/Oren_study/game"   # #854: local GAME checkout; set it to start the mirror (tools/split/mirror.py); unset = mirror off
 stuck_hours = 2
 pass_lock_max_min = 10          # #1067: the watchdog ends a runner pass that holds pass.lock longer than this
+# watchdog_step_timeout_seconds = 120     # #1871: a watchdog tick step running longer is abandoned (one log line; the loop goes on)
+# watchdog_step_hung_exit_seconds = 900   # #1871: an abandoned step still running this long = hung for good: the loop exits, beatcheck restarts it
 usage_idle_min = 20             # #1067: IDLE alarm (live ready issues + busy lanes) after this long
 dead_minutes = 20               # #841: a cloud session with no sign of life (comment, commit, branch, status change) this long goes back to the queue
 stuck_run_minutes = 60            # #1756: a cloud FIX / RESOLVE session with no sign of life this long is stopped (RESULT: STUCK, the normal retry/escalation follows; 0 = off). Was: up to 3 h
