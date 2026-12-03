@@ -2197,6 +2197,43 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
         out.append((n, step))
     return out
 
+# #1209: after a PC reboot a cloud run that died mid-flight stays in-progress with no run behind it (the lanes poller only takes ready issues).
+ORPHAN_GRACE_S = 300         # an issue must look runless for this long before it is picked up (a run between two steps is not an orphan)
+MAX_ORPHAN_RESUMES = 3
+
+def orphan_resumes(issues, live, lookup, queue, log, seen, now, locked=None, where=None, tell=None, grace=ORPHAN_GRACE_S):
+    """#1209, each watchdog tick: OPEN issues labelled in-progress (cloud, not manual) with NO live run (not in `live` = the poller's lanes and run-<n> windows,
+    no issue lock) whose lane PR is open and not a draft -> store the right step (review / fix / resolve / merge, same rule as #264) and hand the issue to the lanes
+    poller (queue(issue)): no new worker, no new label, and it goes before any new work. Only after `grace` s of being seen runless (seen = {str(n): first time}, kept
+    by the caller), at most MAX_ORPHAN_RESUMES per issue, then it stays with the orchestrator (told once). Every pickup is one log line. -> [(n, step)]"""
+    locked, where = locked or (lambda n: False), where or where_of
+    out, now_orph = [], set()
+    for i in issues:
+        n, L = i["number"], i["labels"]
+        if "in-progress" not in L or "manual" in L or n in live or locked(n) or where(n) != "remote": continue
+        if _resume_file(n, "merge_ok_hold").exists(): continue            # waits for the owner's merge-OK on this head: nothing to restart
+        info = lookup(n)
+        if not info or not info.get("pr") or info.get("batch") or info.get("lane") not in (None, n): continue
+        step, red = resume_of(info)
+        if not step: continue                                              # a PURPLE owner question: never auto-resumed
+        now_orph.add(str(n))
+        first = seen.setdefault(str(n), now)
+        if now - first < grace: continue
+        k = _count(n, "orphans")
+        if k >= MAX_ORPHAN_RESUMES:
+            if not _resume_file(n, "orphan_capped").exists():
+                _resume_file(n, "orphan_capped").write_text("1")
+                if tell: tell(f"#{n} in-progress with no live run and an open PR #{info['pr']}, already picked up {k} times: decide (fix by hand, split or close)")
+            continue
+        set_resume(n, step, red, info.get("sha", ""))
+        _resume_file(n, "orphans").write_text(str(k + 1))
+        queue({kk: i[kk] for kk in ("number", "labels", "title", "createdAt") if kk in i})
+        seen.pop(str(n), None)
+        log(f"#{n}: in-progress with no live run, PR #{info['pr']} open -> resumed at {step} ({k + 1}/{MAX_ORPHAN_RESUMES}, #1209)")
+        out.append((n, step))
+    for k in [k for k in seen if k not in now_orph and k not in {str(n) for n, _ in out}]: seen.pop(k, None)    # not runless any more: forget it
+    return out
+
 # #364: watchdog safety net: a run waiting on a worker whose PR is quiet NET_QUIET_MIN with no VERDICT resumes at review.
 NET_QUIET_MIN = 20
 PHASES = ("start", "worker_done", "review_fix", "fix_done", "review_pass")
@@ -4374,7 +4411,9 @@ def run_pass():
         chosen = hold_fresh(chosen)                          # #843: nor on a fresh lane/<n> or claude/github-issue-<n>-* branch, nor on a live cloud session
         dedupe_open_prs()                                    # #843: two PRs for one issue: keep one, draft the other
     cutoff = CFG["stuck_hours"] * 3600
-    stuck = [i for i in issues if "in-progress" in i["labels"] and not FileLock(f"issue-{i['number']}").held_by_other()
+    import lanes
+    handed = {q.get("number") for q in lanes.queued(RUNS)}  # #1209: an orphan just handed to the poller is not stuck (the poller holds no lock yet)
+    stuck = [i for i in issues if "in-progress" in i["labels"] and i["number"] not in handed and not FileLock(f"issue-{i['number']}").held_by_other()
              and (time.time() - datetime.fromisoformat(i["updatedAt"].replace("Z", "+00:00")).timestamp()) > cutoff]
     if DRY:
         dprint(f"[dry-run] repo={REPO} branch={BRANCH} model={MODEL} local_lanes={LOCAL_LANES} remote_lanes={REMOTE_LANES} max_core={MAX_CORE}")
