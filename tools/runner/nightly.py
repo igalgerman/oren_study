@@ -424,15 +424,29 @@ def merged_prs(now=None):
     now, out = now or time.time(), []
     game, infra = projects.repo_for("game"), projects.repo_for("infra")
     for repo in dict.fromkeys((infra, game)):
-        rc, txt = R.run(["gh", "pr", "list", "--repo", repo, "--state", "merged", "--limit", "300", "--json", "mergedAt,files"], timeout=120)
+        rc, txt = R.run(["gh", "pr", "list", "--repo", repo, "--state", "merged", "--limit", "300", "--json", "number,title,mergedAt,files"], timeout=120)
         if rc: return None
         try: rows = json.loads(txt or "[]")
         except ValueError: return None
         for r in rows:
             try: ts = calendar.timegm(time.strptime(r["mergedAt"], "%Y-%m-%dT%H:%M:%SZ"))
             except (KeyError, ValueError, TypeError): continue
-            out.append({"ts": ts, "files": [f.get("path", "") for f in r.get("files") or []], "game_repo": repo == game and game != infra})
+            out.append({"ts": ts, "number": r.get("number"), "title": r.get("title") or "", "files": [f.get("path", "") for f in r.get("files") or []], "game_repo": repo == game and game != infra})
     return out
+
+def merged_list(prs, now):
+    """#1910: the daily merged list: ONE line per PR merged in the last 24 h (`#n title`), so a merge without an owner card is always visible.
+    No PR: `MERGED in 24 h: none`. Pure."""
+    win = sorted((p for p in prs if now - 86400 < p["ts"] <= now), key=lambda p: p["ts"])
+    if not win: return "MERGED in 24 h: none"
+    return f"MERGED in 24 h ({len(win)}):\n" + "\n".join(f"- PR #{p.get('number', '?')} {(p.get('title') or '').strip()[:100]}".rstrip() for p in win)
+
+def merged_list_now(now=None, prs=merged_prs):
+    """-> the merged list, or '' when GitHub is unreadable."""
+    try:
+        got = prs(now)
+        return "" if got is None else merged_list(got, now or time.time())
+    except Exception: return ""
 
 def game_line_now(now=None, prs=merged_prs):
     """-> the GAME line, or '' when GitHub is unreadable."""
@@ -463,6 +477,8 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
             st["game_alarm_day"] = st["parked_day"]; save_state(st)
             try: import owner_push; owner_push.send(gl + " (#849)", silent=True)
             except Exception: pass
+    ml = merged_list_now(now) if prs is None else merged_list_now(now, prs)      # #1910
+    if ml: text += "\n" + ml
     try:
         import cutover_watch; text += "\n" + cutover_watch.night_line()      # #1380: the 24 hour watch after the cutover (#797)
     except Exception as e: text += f"\n24h watch: unavailable ({e!r})"

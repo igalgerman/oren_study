@@ -252,3 +252,11 @@ assert N.voice_line(lambda: {"n": 12, "text": _t}) == "Voice recordings: " + _t
 assert N.voice_line(lambda: None) == "" and N.voice_line(lambda: {"n": 1, "text": "1 of 2 kid sentences have no recording yet"}) == ""
 def _boom(): raise RuntimeError("x")
 assert N.voice_line(_boom) == ""
+
+# ---- #1910: the daily merged list names every merge ----
+_m = [{"ts": NOWG - 3600, "number": 12, "title": "Auto merged one", "files": []}, {"ts": NOWG - 100, "number": 13, "title": "Second", "files": []}, {"ts": NOWG - 90000, "number": 9, "title": "Old", "files": []}]
+_l = N.merged_list(_m, NOWG)
+assert "(2)" in _l and "PR #12 Auto merged one" in _l and "PR #13 Second" in _l and "#9" not in _l, _l
+assert N.merged_list([], NOWG) == "MERGED in 24 h: none"
+assert "PR #13 Second" in N.night_report_if_due([].append, lambda s: None, hour=23, now=NOWG + 86400 * 3, data=lambda: (iss, [], set()), prs=lambda now: [dict(_m[1], ts=NOWG + 86400 * 3 - 50)])
+print("ok #1910 merged list")
