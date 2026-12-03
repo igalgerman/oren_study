@@ -19,7 +19,7 @@ async function parentPush(req,env,u){
  const p=u.pathname,get=req.method==='GET';
  if(p==='/api/pp/key'&&get)return J({key:env.VAPID_PUBLIC_KEY&&env.VAPID_PRIVATE_KEY?env.VAPID_PUBLIC_KEY:null});
  if(p==='/api/pp/pending'&&get){const ep=u.searchParams.get('ep')||'';const fh=ep&&await env.SAVES.get('ppep:'+await sha(ep));const o=fh&&await ppGet(env,'pp:'+fh);
-  const r=o&&o.req;return J(r&&Date.now()-r.at<PP_OLD?{i:r.i,x:r.x}:{});}
+  const r=o&&o.req;return J(r&&Date.now()-r.at<PP_OLD?{i:r.i,x:r.x,t:'\u05e0\u05e2\u05d9\u05dc\u05d4?',a:['\u05dc\u05e0\u05e2\u05d5\u05dc','\u05dc\u05d0 \u05dc\u05e0\u05e2\u05d5\u05dc','\u05dc\u05e0\u05d3\u05e0\u05d3']}:{});}   /* t = the notification title, a = the three action titles (lock / no / nudge): kept here so the service worker has no new text */
  const m=/^\/api\/pp\/([a-f0-9]{32})\/(sub|unsub|ask)$/.exec(p);if(!m||req.method!=='POST')return J({error:'not found'},404);
  let b;try{b=await req.json();}catch(e){return J({error:'bad request'},400);}if(!b||typeof b!=='object')return J({error:'bad request'},400);
  const fh=await sha(m[1]),key='pp:'+fh,o=(await ppGet(env,key))||{subs:[]};
