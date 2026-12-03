@@ -10,7 +10,7 @@ Usage:  python3 slack_io.py run                       (the bridge process; the w
         python3 slack_io.py task --number N --title X --labels a,b --as inspector   (a for-dot issue = one thread in oren-tasks; #1867)
         python3 slack_io.py t2 <action> --as inspector               (a T2 action waits for the owner's reaction on its message; #1867)
         python3 slack_io.py topic create|archive T --as inspector    (the inspector manages a topic channel from the allow-list)"""
-import argparse, base64, hashlib, json, os, socket, ssl, struct, subprocess, sys, time, urllib.parse, urllib.request
+import argparse, re, base64, hashlib, json, os, socket, ssl, struct, subprocess, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -246,6 +246,11 @@ def read_beat():
     try: return json.loads(BEAT.read_text(encoding="utf-8"))
     except (OSError, ValueError): return None
 
+def valid_task_number(v):
+    """#1909 a dot task is a GitHub issue: only an issue number. -> (True, int) or (False, message). Free ids like w-1 are refused."""
+    if isinstance(v, str) and re.fullmatch(r"[0-9]{1,6}", v.strip()): return True, int(v)
+    return False, f"a dot task needs an issue number (digits only, got {str(v)[:20]!r}); free ids like w-1 are not accepted"
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -255,7 +260,7 @@ def main(argv):
     dm = sub.add_parser("dm"); dm.add_argument("--text", required=True); dm.add_argument("--as", dest="role", default="")      # #1905 direct message to the owner
     r = sub.add_parser("reply"); r.add_argument("--channel", required=True); r.add_argument("--thread", required=True); r.add_argument("--text", required=True); r.add_argument("--as", dest="role", default="")      # #1873 FACTORY OK|NO in the dot's thread
     an = sub.add_parser("answer"); an.add_argument("id"); an.add_argument("verdict", choices=("ok", "no")); an.add_argument("--reason", default=""); an.add_argument("--as", dest="role", default="")      # #1867
-    tk = sub.add_parser("task"); tk.add_argument("--number", type=int, required=True); tk.add_argument("--title", required=True); tk.add_argument("--labels", default=""); tk.add_argument("--as", dest="role", default="")
+    tk = sub.add_parser("task"); tk.add_argument("--number", required=True); tk.add_argument("--title", required=True); tk.add_argument("--labels", default=""); tk.add_argument("--as", dest="role", default="")
     ft = sub.add_parser("factory"); ft.add_argument("kind", choices=("research", "check")); ft.add_argument("--text", required=True); ft.add_argument("--for", dest="requester", choices=("inspector", "orchestrator"), default="inspector"); ft.add_argument("--as", dest="role", default="")      # #1887 a dot task
     ae = sub.add_parser("approval"); ae.add_argument("key"); ae.add_argument("cls", choices=("A", "B")); ae.add_argument("--as", dest="role", default="")      # #1887 register an open owner question for approval through the dot
     sub.add_parser("dot-tasks")      # #1887 the open dot tasks
@@ -284,6 +289,10 @@ def main(argv):
         queue_as({"op": "reply", "channel": a.channel, "thread": a.thread, "text": a.text}, a.role); print("queued (posted at once if the thread is a forwarded roy_id post)"); return 0
     if a.cmd == "dm": queue_as({"op": "dm", "text": a.text}, a.role); print("queued (sent at once as a direct message to the owner; over the hourly limit it is dropped)"); return 0
     if a.cmd == "answer": queue_as({"op": "answer", "id": a.id, "verdict": a.verdict, "reason": a.reason}, a.role); print("queued"); return 0
+    if a.cmd == "task":
+        ok, v = valid_task_number(a.number)
+        if not ok: print("refused: " + v); return 2
+        a.number = v
     if a.cmd == "task": queue_as({"op": "dot_task", "number": a.number, "title": a.title, "labels": [x for x in a.labels.split(",") if x]}, a.role); print("queued"); return 0
     if a.cmd == "factory": queue_as({"op": "factory_task", "kind": a.kind, "text": a.text, "requester": a.requester}, a.role); print("queued (posted top-level in the dot channel; see: slack_io.py dot-tasks)"); return 0
     if a.cmd == "approval": queue_as({"op": "approval_expect", "key": a.key, "cls": a.cls}, a.role); print("queued"); return 0
