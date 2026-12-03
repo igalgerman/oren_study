@@ -1,0 +1,72 @@
+"""#1784: a PR that waits for the owner merge-OK: main moves forward by script (no model); when the merge changes none of the PR files the old
+merge-OK carries to the new head (no new card); a changed PR file or a conflict still goes the old way. Real git. Run: python3 tools/runner/test_hold_forward.py"""
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+import subprocess, sys
+from pathlib import Path
+import mechsync as MS, merge_ok as M, owner_q as OQ, trust
+_login = trust.login
+trust.login = lambda c: _login(c) or (("oren-study-bot" if "owner-answer:" in (c.get("body") or "") or (c.get("body") or "").startswith("ANSWERED owner-q:") else "igalgerman") if isinstance(c, dict) else "")
+
+base = Path(tempfile.mkdtemp(prefix="hold-"))
+def G(cwd, *a):
+    p = subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *a], cwd=cwd, capture_output=True, text=True); assert p.returncode == 0, (a, p.stdout, p.stderr); return p.stdout.strip()
+def run(cmd, cwd=None, log=None, **k):
+    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True); return p.returncode, p.stdout + p.stderr
+def write(d, name, text): p = d / name; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8", newline="\n")
+def scenario(name, main_edit):
+    """origin with main + a PR branch changing docs/a.md; main then gets main_edit(dev). -> (worktree, old head, origin)"""
+    o = base / f"{name}-origin.git"; G(base, "init", "-q", "--bare", "-b", "main", str(o))
+    dev = base / f"{name}-dev"; G(base, "clone", "-q", str(o), str(dev)); G(dev, "checkout", "-q", "-b", "main")
+    write(dev, "docs/a.md", "a1\na2\na3\n"); write(dev, "docs/b.md", "b1\n"); G(dev, "add", "-A"); G(dev, "commit", "-q", "-m", "base"); G(dev, "push", "-q", "origin", "main")
+    G(dev, "checkout", "-q", "-b", "lane/1"); write(dev, "docs/a.md", "a1\na2\na3\nPR line\n"); G(dev, "commit", "-qam", "pr"); G(dev, "push", "-q", "origin", "lane/1")
+    G(dev, "checkout", "-q", "main"); main_edit(dev); G(dev, "add", "-A"); G(dev, "commit", "-q", "-m", "main moves"); G(dev, "push", "-q", "origin", "main")
+    wt = base / f"{name}-wt"; G(dev, "worktree", "add", "-q", "--detach", str(wt), "origin/lane/1")
+    return wt, G(wt, "rev-parse", "HEAD"), o
+git = lambda wt: (lambda a: run(["git", *a], cwd=str(wt)))
+
+# 1. main touches other files only: forward merge by script, files unchanged -> carried, zero model (sync is plain git)
+wt, old, o = scenario("other", lambda d: write(d, "docs/b.md", "b1\nb2 from main\n"))
+rc, out, new = MS.sync(run, wt, "origin", "main", "lane/1")
+assert rc == 0 and new and new != old, (rc, out)
+assert MS.pr_files_unchanged(git(wt), old, new, "origin/main") is True
+assert MS.pr_files_unchanged(git(wt), old, old, "origin/main") is True
+# 2. main edits a different region of a PR file (git merges cleanly, but the PR file changed) -> NOT unchanged
+wt2, old2, _ = scenario("samefile", lambda d: write(d, "docs/a.md", "top from main\na1\na2\na3\n"))
+rc2, out2, new2 = MS.sync(run, wt2, "origin", "main", "lane/1")
+assert rc2 == 0 and new2 and MS.pr_files_unchanged(git(wt2), old2, new2, "origin/main") is False, "a PR file changed by the merge"
+# 3. a real conflict in a PR file still goes to the model (sync rc 2)
+wt3, old3, _ = scenario("conflict", lambda d: write(d, "docs/a.md", "a1\na2\na3\nmain line\n"))
+rc3, out3, new3 = MS.sync(run, wt3, "origin", "main", "lane/1")
+assert rc3 == 2 and not new3 and "docs/a.md" in out3, (rc3, out3)
+# unreadable git = not unchanged
+assert MS.pr_files_unchanged(lambda a: (1, ""), "a" * 40, "b" * 40, "origin/main") is False
+print("ok #1784 forward merge decision")
+
+# ---- the merge-OK carries to the new head only with the proof; the card is not re-posted; the old verdict/answer count ----
+H1, H2, H3 = "a" * 40, "b" * 40, "c" * 40
+REPO = "o/r"
+def qcomment(pr, head):
+    t = M.question(pr, head, "t", "PASS", REPO); key = OQ.key_of("#5", t)
+    return key, {"body": OQ.body(key, "#5", t, gates=(5,)), "author": {"login": "igalgerman"}}
+def rec(key, text): return {"body": OQ.answer_body(key, text), "author": {"login": "oren-study-bot"}, "createdAt": "2030-01-01T00:00:00Z"}
+k1, q1 = qcomment(7, H1)
+op = lambda head, carried=None: M.gate_open(7, head, [5], {5: [rec(k1, M.OK)]}, [q1], OQ.gate, carried)
+assert op(H1) and not op(H2), "without a carry a new head is a new question (unchanged rule)"
+assert op(H2, {f"7:{H2}": H1}), "carried from H1: the owner's OK for H1 holds"
+assert op(H3, {f"7:{H3}": H2, f"7:{H2}": H1}), "a chain of forward merges"
+assert not M.gate_open(8, H2, [5], {5: [rec(k1, M.OK)]}, [q1], OQ.gate, {f"7:{H2}": H1}), "another PR never borrows it"
+assert not M.gate_open(7, H2, [5], {5: [rec(k1, M.LATER)]}, [q1], OQ.gate, {f"7:{H2}": H1}), "'not now' carries nothing"
+assert M.carry(7, H1, H2) and M.carry_map()[f"7:{H2}"] == H1 and not M.carry(7, "x", H3) and not M.carry(7, H1, H1)
+assert M.gate_open(7, H2, [5], {5: [rec(k1, M.OK)]}, [q1], OQ.gate, M.carry_map())
+# no new card for the carried head; a head with NO carry still gets one
+posted = []; fp = lambda w, qn, tail="", gh=None, gates=(): posted.append(qn) or "u"
+r = M.ensure_item(7, [5], H2, "t", "VERDICT: PASS", REPO, post=fp, live=lambda: ("OPEN", H2), existing=[q1])
+assert r == "" and not posted, "PR files unchanged: the card stays, none is re-posted"
+r = M.ensure_item(7, [5], H3, "t", "VERDICT: PASS", REPO, post=fp, live=lambda: ("OPEN", H3), existing=[q1])
+assert r == "u" and len(posted) == 1, "no carry for H3: the card is posted for the new head"
+# the open card of the old head is not retired while the head only moved by a carried forward merge
+mk = {"key": k1, "text": M.question(7, H1, "t", "PASS", REPO), "gates": [5], "window": "#5"}
+gone = []
+assert M.retire_stale([mk], lambda pr, repo=None: ("OPEN", H2), lambda k, t="": gone.append(k) or True) == [] and not gone, "carried: still live"
+assert M.retire_stale([mk], lambda pr, repo=None: ("OPEN", H3), lambda k, t="": gone.append(k) or True) == [k1], "not carried: retired as before"
+print("test_hold_forward: ok")

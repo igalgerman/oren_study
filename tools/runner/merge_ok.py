@@ -57,11 +57,32 @@ def plain_answer(a):
     """Pure (#1299): an answer without the read-back suffix of the inspector chat, so a chat OK equals OK."""
     return a[:-len(CHAT_SUFFIX)] if a.endswith(CHAT_SUFFIX) else a
 
-def gate_open(pr, head, issues, ics_by_issue, qcs, answers):
+def chain(pr, head, carried):
+    """Pure (#1784): the heads whose owner question counts for `head`: itself and, one by one, the head it was carried forward from
+    (carried = {"pr:new head": "old head"}, written only by carry() after mechsync.pr_files_unchanged proved the PR's files are the same)."""
+    out = [head]
+    while len(out) < 20 and (o := (carried or {}).get(f"{pr}:{out[-1]}")) and o not in out: out.append(o)
+    return out
+
+def carry_map():
+    try:
+        import owner_q as OQ; m = OQ._state().get("merge_carry"); return m if isinstance(m, dict) else {}
+    except Exception: return {}
+
+def carry(pr, old, new):
+    """(#1784) Record that `new` is `old` plus main only (the caller proved the PR files are unchanged): its merge-OK card/answer carries over
+    and no new card is posted. Never an owner answer by itself: the answer must exist for `old`."""
+    if not (re.fullmatch(r"[0-9a-f]{40}", old or "") and re.fullmatch(r"[0-9a-f]{40}", new or "")) or old == new: return False
+    import owner_q as OQ
+    s = OQ._state(); m = s.setdefault("merge_carry", {}); m[f"{pr}:{new}"] = old
+    s["merge_carry"] = dict(list(m.items())[-200:]); OQ._save(s); return True
+
+def gate_open(pr, head, issues, ics_by_issue, qcs, answers, carried=None):
     """Pure: True when EVERY issue of the PR has the owner's answer 'מאשר מיזוג' to a merge-ok question of exactly this head.
     ics_by_issue {n: comments of issue n}; qcs = the question comments; answers(n, ics, qcs) -> owner_q.gate (the answers to the questions about n)."""
     if not issues or not re.fullmatch(r"[0-9a-f]{40}", head or ""): return False
-    mine = [c for c in qcs or [] if (m := MARK_RE.search(c.get("body") or "")) and m[1] == str(pr) and m[2] == head]
+    heads = chain(pr, head, carried)      # #1784: the head's own question, or the one of the head it was carried forward from
+    mine = [c for c in qcs or [] if (m := MARK_RE.search(c.get("body") or "")) and m[1] == str(pr) and m[2] in heads]
     if not mine: return False
     return all(OK in [plain_answer(a) for a in answers(n, ics_by_issue.get(n), mine)] for n in issues)
 
@@ -74,7 +95,7 @@ def gate_state(pr, head, issues, read=None):
         i, q = read(n)
         if i is None or q is None: return "error"
         ics[n], qcs = i, q
-    return "open" if gate_open(pr, head, issues, ics, qcs, OQ.gate) else "closed"
+    return "open" if gate_open(pr, head, issues, ics, qcs, OQ.gate, carry_map()) else "closed"
 
 PR_URL_RE = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 CLOSED_BY_RUNNER = "closed by the runner: PR merged/closed/new head (#1619)"   # the ANSWERED text: never an owner answer
@@ -122,7 +143,7 @@ def pending_stale(question, live=None):
     u = URL_RE.search(question or "")
     return stale_reason((live or pr_live)(mk[0], u[1] if u else None), mk[1])
 
-def retire_stale(open_qs, live, mark):
+def retire_stale(open_qs, live, mark, carried=None):
     """(#1389) each OPEN merge-ok question whose PR is merged/closed, or whose head is no longer the PR head, is marked done with `mark(key, text)`
     (the ANSWERED line only: no answer is recorded for the owner, the gate is untouched) and leaves the owner's list. An unreadable PR leaves it.
     live(pr, repo) -> (state, head)|None. -> the retired keys."""
@@ -131,7 +152,9 @@ def retire_stale(open_qs, live, mark):
         mk = mark_of(q.get("text")) if is_merge_ok(q.get("text")) else None
         if not mk: continue
         u = URL_RE.search(q.get("text") or "")
-        why = stale_reason(live(mk[0], u[1] if u else None), mk[1])
+        lv = live(mk[0], u[1] if u else None)
+        if lv and lv[0] == "OPEN" and mk[1] in chain(mk[0], lv[1], carry_map() if carried is None else carried): continue      # #1784: carried forward (PR files unchanged): still the live question
+        why = stale_reason(lv, mk[1])
         if why and mark(q["key"], f"retired: {why}"): out.append(q["key"])
     return out
 
@@ -149,6 +172,8 @@ def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, ex
     if cs is None: return None
     mine = (pr, head)
     rec = f"{pr}:{head}"
+    olds = chain(pr, head, carry_map())[1:]
+    if olds and any(mark_of(c.get("body")) == (pr, o) for c in trust.only(cs) for o in olds): return ""     # #1784: PR files unchanged since the asked head: the card stays, none is re-posted
     known = (OQ._state().get("merge_ok") or {}).get(rec)            # #1664: the local record of this head: a second post (other title, verdict or caller) returns the first card
     if known: return known
     if any(mark_of(c.get("body")) == mine for c in trust.only(cs)) or any(mark_of(p.get("question")) == mine for p in OQ._state().get("pending", [])): return ""
