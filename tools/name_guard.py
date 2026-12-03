@@ -63,7 +63,7 @@ def scan_log(log, hes, ens, count=None):
 
 def git_log(rng, cwd=ROOT):
     r = subprocess.run(["git", "log", "-p", "-U0", "--no-color", "--format=COMMIT %h%n%B", rng], cwd=cwd,
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=(0x08000000 if os.name == "nt" else 0))
     if r.returncode: raise RuntimeError("git log failed for " + rng)
     return r.stdout
 

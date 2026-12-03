@@ -351,7 +351,7 @@ def start_control(R, name, space_id=None):
     sid = str(uuid.uuid4()) if name in CONTROL else None
     models = control_models(R)
     cwd, argv = control_argv(name, mc, Path(mc) / "tools" / "mods" / "oren-lanes", shutil.which("claude") or "claude",
-                             sys.executable, R.HERE / "watchdog.py", Path(mc) / "tools" / "mods" / "oren-model", session_id=sid, models=models,
+                             R.pythonw(), R.HERE / "watchdog.py", Path(mc) / "tools" / "mods" / "oren-model", session_id=sid, models=models,
                              subagent_model=str(R.CFG.get("control_subagent_model", "") or ""), no_tab=True)
     if sid:
         changed = record_session(R.RUNS, name, sid, cwd, model=role_model(name, models))

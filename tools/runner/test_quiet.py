@@ -279,3 +279,40 @@ finally:
     R.gh, R.run, R.hc_json, W.tell, W.pass_decision, W.log = saved
     (R.RUNS / "pass_start.json").unlink(missing_ok=True); (R.RUNS / "backoff.json").unlink(missing_ok=True)
 print("pass held at 0 lanes ok")
+
+# #1890: the long-lived children (watchdog, runner pass, Slack bridge) start with pythonw, never python.exe (a python.exe child opens a console)
+_have = lambda p: True
+assert R.pythonw("C:\\py\\python.exe", exists=_have) == "C:\\py\\pythonw.exe"
+assert R.pythonw("C:\\py\\python.exe", exists=lambda p: False) == "C:\\py\\python.exe"      # no pythonw next to it: unchanged
+assert R.pythonw("/usr/bin/python3") == "/usr/bin/python3"                                  # not Windows: unchanged
+_real_pw = R.pythonw
+R.pythonw = lambda exe=None, exists=None: "X:\\pythonw.exe"
+try:
+    assert R.pass_cmd("run-pass", "")[R.pass_cmd("run-pass", "").index(str(R.HERE / "runner.py")) - 1] == "X:\\pythonw.exe"
+    import recover as RC2
+    _sent = {}
+    R.hc = lambda *a, **k: (_sent.setdefault("a", a), (0, "ok"))[1]
+    _rr, _cfg = R.run, dict(R.CFG); R.run = lambda *a, **k: (0, ""); R.CFG["main_checkout"] = str(R.ROOT)
+    try: RC2.start_control(R, "watchdog", space_id="")
+    finally: R.run = _rr; R.CFG.clear(); R.CFG.update(_cfg)
+    assert "X:\\pythonw.exe" in _sent["a"] and not any(str(x).lower().endswith("python.exe") for x in _sent["a"]), _sent
+    import slack_io as SI
+    _pop = []; _rp = subprocess.Popen
+    subprocess.Popen = lambda cmd, **kw: _pop.append((cmd, kw))
+    try: SI.start()
+    finally: subprocess.Popen = _rp
+    assert _pop and _pop[0][0][0] == "X:\\pythonw.exe", _pop
+finally:
+    R.pythonw = _real_pw
+
+# #1890: tools run in a tick or per alarm pass no_window too (source scan of the tools/ scripts)
+TOOLS = HERE.parent
+for f in ("file.py", "utf8run.py", "game_health_file.py", "kid_name_secret.py", "name_guard.py"):
+    src = (TOOLS / f).read_text(encoding="utf-8")
+    assert "0x08000000" in src, f"{f}: no creationflags no_window (#1890)"
+    for m in re.finditer(r"(?<![\w.])subprocess\.(?:run|Popen)\(", src):
+        i, depth = m.end(), 1
+        while depth: depth += {"(": 1, ")": -1}.get(src[i], 0); i += 1
+        call = src[m.start():i]
+        assert "creationflags" in call or "kw)" in call or "..." in call, f"{f}: {call[:120]!r}"      # **kw calls get the flag via setdefault above
+print("pythonw + tools no_window ok (#1890)")
