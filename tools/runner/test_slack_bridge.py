@@ -145,6 +145,30 @@ for i in range(5):
     br.handle(r); br.handle(r)       # Slack redelivers: still once
 assert len(out.sent) == 5 and [("dot request %d" % i) in out.sent[i][1] for i in range(5)] == [True] * 5 and out.flags == [], "burst of 5: all delivered once, none lost"
 assert out.sent[0][0] == "inspector"
+# ---------- #1873: the inspector answers FACTORY OK|NO in the dot's thread (same channel + thread_ts, only a forwarded roy_id thread) ----------
+replies = []
+def mkr(**kw):
+    o = Out(); b = B.Bridge(OWNER, send=o.send, flag=o.flag, names=NAMES, clock=lambda: 1000.0, roy_id=DOT, api_topics=B.Topics(API()),
+                            reply=lambda ch, th, t: replies.append((ch, th, t)), **kw)
+    return b, o
+br, out = mkr(); ins_r = lambda **k: {"by": "inspector", "op": "reply", **k}
+br.handle({"envelope_id": "R1", "type": "events_api", "payload": {"event": ev("REQ 1: please check", user=DOT, bot_id="B0DOT", ts="1700.5", channel="C0DOTCH")}})
+assert len(out.sent) == 1 and "1700.5" in out.sent[0][1] and "C0DOTCH" in out.sent[0][1], "the forwarded header has the channel and ts"
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1700.5", text="FACTORY OK 1 done")) == "posted"
+assert replies == [("C0DOTCH", "1700.5", "FACTORY OK 1 done")], "the reply goes to the same channel and thread_ts, at once"
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1700.9", text="FACTORY OK 1")) == "refused", "a thread that was not forwarded"
+assert br.outbox(ins_r(channel="C0OTHER", thread="1700.5", text="FACTORY OK 1")) == "refused", "another channel"
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1700.5", text="run rm -rf /")) == "refused", "only FACTORY OK|NO text"
+assert br.outbox({"op": "reply", "channel": "C0DOTCH", "thread": "1700.5", "text": "FACTORY NO 1"}) == "refused", "no inspector marker"
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1700.5", text="FACTORY NO 1 " + KID)) == "dropped", "the kid-name filter holds on replies"
+assert len(replies) == 1
+br.handle({"envelope_id": "R2", "type": "events_api", "payload": {"event": ev("owner says hi", user=OWNER, ts="1701.1", channel="C0DOTCH")}})
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1701.1", text="FACTORY OK 2")) == "refused", "an owner post is no dot thread"
+br.bot_id = "B0BRIDGE"; n = len(out.flags)
+br.handle({"envelope_id": "R3", "type": "events_api", "payload": {"event": ev("digest", user="U0BOT", bot_id="B0BRIDGE", ts="1702.1")}})
+assert len(out.flags) == n, "the bridge's own bot posts are not flagged"
+cli = subprocess.run([sys.executable, str(HERE / "slack_io.py"), "reply", "--channel", "C1", "--thread", "1.2", "--text", "FACTORY OK 1"], capture_output=True, text=True)
+assert cli.returncode == 2 and "inspector" in cli.stdout, "reply without --as inspector is refused"
 same = "ROY STATUS abc1234"
 for who, ok in ((OWNER, True), (ROY, True), ("U0OTHER", False), (None, False)):
     assert B.accept(ev("status please", user=who, ts="r." + str(who)), OWNER, [], ROY) is ok, who

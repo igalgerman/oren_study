@@ -113,6 +113,7 @@ class SlackMsgApi:
     """The pinned view's calls (chat.postMessage / chat.update / pins.*)."""
     def __init__(self, bot): self.bot = bot
     def post(self, ch, text): return api("chat.postMessage", self.bot, channel=ch, text=text, unfurl_links=False)["ts"]
+    def reply(self, ch, thread_ts, text): return api("chat.postMessage", self.bot, channel=ch, thread_ts=thread_ts, text=text, unfurl_links=False)["ts"]      # #1873
     def update(self, ch, ts, text):
         try: api("chat.update", self.bot, channel=ch, ts=ts, text=text)
         except RuntimeError as e:
@@ -177,7 +178,8 @@ def main_run():
     topics = B.Topics(SlackTopicsApi(conf.bot))
     st = _load_state(); msgs = SlackMsgApi(conf.bot)
     br = B.Bridge(conf.owner_id, send=_hc_send, flag=_flag, names=names, api_topics=topics, roy_id=conf.roy_id, state=st, save=_saver(st),
-                  post=(lambda ch, t: msgs.post(ch, t)) if names else None)   # no names list: no outbound post (fail closed)
+                  post=(lambda ch, t: msgs.post(ch, t)) if names else None,
+                  reply=(lambda ch, th, t: msgs.reply(ch, th, t)) if names else None, bot_id=conf.bot_id)   # no names list: no outbound post (fail closed)
     br.view = B.PinnedView(msgs, st, names=names) if names else None
     if names: br.threads = T.QuestionThreads(lambda ch, t: msgs.post(ch, t), conf.owner_id, st, flag=_flag, names=names)      # #1857
     if names and conf.dot_id and conf.bot_id and conf.dot_channel:      # #1857 oren-dot link: only with both ids and the private channel id
@@ -218,10 +220,14 @@ def main(argv):
     sub.add_parser("run")
     p = sub.add_parser("post"); p.add_argument("--topic", required=True); p.add_argument("--text", required=True); p.add_argument("--as", dest="role", default="")
     d = sub.add_parser("dot"); d.add_argument("--text", required=True); d.add_argument("--as", dest="role", default="")      # #1857 a request for the oren-dot
+    r = sub.add_parser("reply"); r.add_argument("--channel", required=True); r.add_argument("--thread", required=True); r.add_argument("--text", required=True); r.add_argument("--as", dest="role", default="")      # #1873 FACTORY OK|NO in the dot's thread
     t = sub.add_parser("topic"); t.add_argument("op", choices=("create", "archive")); t.add_argument("topic"); t.add_argument("--as", dest="role", default="")
     a = ap.parse_args(argv)
     if a.cmd == "run": return main_run()
     if a.role != "inspector": print("refused: only the inspector posts or manages channels (--as inspector)"); return 2
+    if a.cmd == "reply":
+        if not B.REPLY_RE.match(a.text): print("refused: the text must start with FACTORY OK or FACTORY NO"); return 2
+        queue_as({"op": "reply", "channel": a.channel, "thread": a.thread, "text": a.text}, a.role); print("queued (posted at once if the thread is a forwarded roy_id post)"); return 0
     if a.cmd == "dot": queue_as({"op": "dot", "text": a.text}, a.role); print("queued"); return 0
     if a.topic not in B.ALLOWED_TOPICS: print("topic not on the allow-list: " + ", ".join(B.ALLOWED_TOPICS)); return 2
     queue_as({"op": a.cmd if a.cmd == "post" else a.op, "topic": a.topic, **({"text": a.text} if a.cmd == "post" else {})}, a.role)

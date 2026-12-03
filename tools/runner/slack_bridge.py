@@ -74,8 +74,13 @@ def accept(ev, owner_id, seen, roy_id=""):
     seen.append(ts); del seen[:-SEEN_MAX]
     return True
 
+THREADS_MAX = 50               # #1873 forwarded roy_id threads the inspector may still answer
+REPLY_RE = re.compile(r"FACTORY (OK|NO)\b")
+def _id(v): return re.sub(r"[^A-Z0-9]", "", str(v or "")[:16])
+def _ts(v): return re.sub(r"[^0-9.]", "", str(v or "")[:24])
+
 def forward_text(ev, role="owner"):
-    ch = re.sub(r"[^A-Z0-9]", "", str(ev.get("channel", ""))[:16]); ts = re.sub(r"[^0-9.]", "", str(ev.get("ts", ""))[:24])
+    ch = _id(ev.get("channel", "")); ts = _ts(ev.get("ts", ""))
     return HEADER + f"> (from {role if role in ('owner', 'roy') else 'unknown'}, channel {ch}, ts {ts})\n" + quote(ev.get("text"))
 
 class Handshake:
@@ -172,11 +177,12 @@ class Topics:
 
 # ---------- the bridge ----------
 class Bridge:
-    def __init__(self, owner_id, send, flag, names=(), clock=time.time, api_topics=None, post=None, roy_id="", state=None, save=lambda: None):
+    def __init__(self, owner_id, send, flag, names=(), clock=time.time, api_topics=None, post=None, roy_id="", state=None, save=lambda: None, reply=None, bot_id=""):
         """send(role, text) -> rc (the glue allows only the inspector); flag(reason) logs a drop WITHOUT the text; post(channel, text) -> Slack.
         state = a plain dict (digest gate, pinned view) the caller persists; save() is called after a change."""
         self.owner_id, self.roy_id, self.send, self.flag, self.names, self.clock = owner_id, roy_id or "", send, flag, names, clock
         self.api_topics, self.post, self.seen, self.save = api_topics, post, [], save
+        self.reply, self.bot_id = reply, bot_id or ""      # #1873 reply(channel, thread_ts, text): an instant threaded post; bot_id = the bridge's own bot (its echoes are not flagged)
         self.state = {} if state is None else state
         self.digest, self.hs, self.view = Digest(clock, self.state.setdefault("digest", {})), Handshake(), None
         self.stats = {"last_event": 0, "last_out": 0, "last_roy": 0}
@@ -205,10 +211,17 @@ class Bridge:
                 why = scan(clean(ev["text"]), self.names)
                 if why: self.flag("in:" + why)
                 elif self.send("inspector", forward_text(ev, role)) != 0: self.flag("in:send-failed")
+                elif role == "roy" and not ev.get("thread_ts") and ev.get("channel") and ev.get("ts"): self.note_thread(ev["channel"], ev["ts"])
             else:
                 why = drop_reason(ev, self.owner_id, self.roy_id)      # #1873: every drop is flagged (a redelivered ts is a duplicate, not a drop)
-                if why: self.flag("in:" + why)
+                if why and not (self.bot_id and ev.get("bot_id") == self.bot_id): self.flag("in:" + why)      # the bridge's own posts are no drop worth a line
         return ack
+
+    def note_thread(self, channel, ts):
+        """#1873: remember a forwarded top-level post of the roy_id account: the inspector may answer in exactly this thread (bounded list)."""
+        ths = self.state.setdefault("dot_threads", []); key = f"{_id(channel)}:{_ts(ts)}"
+        if key not in ths: ths.append(key); del ths[:-THREADS_MAX]
+        self.save()
 
     def outbox(self, item):
         """One queued item written by the INSPECTOR (marker `by`): {op: post|create|archive, topic, text}. A post is queued into the digest.
@@ -220,6 +233,13 @@ class Bridge:
                 if self.dot is None: self.flag("dot:ids-missing"); return "refused"
                 rid = self.dot.request(item.get("text") or ""); self.save()
                 return "queued" if rid else "dropped"
+            if op == "reply":                                                   # #1873 FACTORY OK|NO in the thread of a forwarded roy_id post: at once, no digest
+                ch, th, text = _id(item.get("channel")), _ts(item.get("thread")), clean(item.get("text"))
+                if self.reply is None or f"{ch}:{th}" not in self.state.get("dot_threads", []): self.flag("out:reply-not-allowed"); return "refused"
+                if not REPLY_RE.match(text): self.flag("out:reply-form"); return "refused"
+                why = scan(text, self.names)
+                if why: self.flag("out:" + why); return "dropped"
+                self.reply(ch, th, text); self.stats["last_out"] = self.clock(); return "posted"
             if op == "post":
                 self.api_topics._check(topic)
                 text = clean(item.get("text"))

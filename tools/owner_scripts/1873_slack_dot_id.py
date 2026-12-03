@@ -24,6 +24,10 @@ def main(check=False):
     if not sys.stdin.isatty(): print("No terminal to type the id into. Nothing changed."); return 1
     v = getpass.getpass("The dot's Slack user id (starts with U): ").strip()
     if not re.fullmatch(PAT, v): print("That does not look like a Slack user id. Nothing changed."); return 1
+    for n in ("owner_id", "bot_id"):      # the dot's account must be neither the owner nor the bridge's own bot (an echo would be trusted / loop)
+        try: same = (d / n).read_text(encoding="utf-8").strip() == v
+        except OSError: same = False
+        if same: print(f"That id is the same as {n}. Nothing changed."); return 1
     bak = None
     if d.is_dir() and any(d.iterdir()):
         bak = d.with_name(f"slack.bak-{time.strftime('%Y%m%d-%H%M%S')}"); shutil.copytree(d, bak); print(f"Backup: {bak}")
