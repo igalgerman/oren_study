@@ -180,11 +180,14 @@ async function gate1075(b) {
   const p = await ctx.newPage(); await p.goto(L.URL); await p.evaluate(() => localStorage.clear()); await p.reload(); await L.noCoach(p);
   await p.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.persist(); });
   const n1 = await p.evaluate(() => window.TAL.STORIES.length), n2 = await p.evaluate(() => window.READBANK2.stories.length);
-  const open = i => p.evaluate(i => { window.READBANK2.levelHook = null; return i < window.TAL.STORIES.length ? window.TAL.readStory(i, () => {}) : window.__rb2run.story(() => {}, i - window.TAL.STORIES.length); }, i);
-  const w = await W.walkScreens(Array.from({ length: n1 + n2 }, (_, i) => i), async i => { await open(i); await p.evaluate(() => { for (let c = 0; c < 8; c++) { const g = document.querySelector('#sTal .stgo'); if (!g || g.classList.contains('gated')) break; g.click(); } }); await L.sleep(40); },
-    async i => { const st = await p.evaluate(() => { const g = document.querySelector('#sTal .stgo'); return g ? { gated: g.classList.contains('gated'), hid: g.hidden } : null; });
+  /* #1736 the gate is 200 ms in a __fast page: open the story, walk its chapters and read the gate in ONE evaluate (no timer can run in between, so a slow machine cannot open the gate before it is read), then poll until it opens */
+  const open = i => p.evaluate(i => { window.READBANK2.levelHook = null; i < window.TAL.STORIES.length ? window.TAL.readStory(i, () => {}) : window.__rb2run.story(() => {}, i - window.TAL.STORIES.length);
+    for (let c = 0; c < 8; c++) { const g = document.querySelector('#sTal .stgo'); if (!g || g.classList.contains('gated')) break; g.click(); }
+    const g = document.querySelector('#sTal .stgo'); window.__g0 = g ? { gated: g.classList.contains('gated'), hid: g.hidden } : null; }, i);
+  const w = await W.walkScreens(Array.from({ length: n1 + n2 }, (_, i) => i), async i => { await open(i); },
+    async i => { const st = await p.evaluate(() => window.__g0);
       if (!st) return 'no way to the questions'; if (!st.gated || !st.hid) return 'the questions open at once';
-      await L.sleep(400); const st2 = await p.evaluate(() => { const g = document.querySelector('#sTal .stgo'); return g && !g.hidden && !g.classList.contains('gated'); }); return st2 ? true : 'the gate never opens'; });
+      let st2 = false; for (let k = 0; k < 50 && !st2; k++) { await L.sleep(100); st2 = await p.evaluate(() => { const g = document.querySelector('#sTal .stgo'); return !!(g && !g.hidden && !g.classList.contains('gated')); }); } return st2 ? true : 'the gate never opens'; });
   ok('#745 every story (' + (n1 + n2) + '): no way to the questions before the short read gate, and it opens after', w.broken.length === 0 && w.total === n1 + n2 && n2 >= 30, w.broken.join(', '));
   const Q = await p.evaluate(() => { const S = window.READBANK2.stories, seq = new Set(), why = new Set(); S.forEach(s => s.q.forEach(q => { if (q[0] === 'seq') seq.add(q[1]); if (/^(לָמָּה|מַדּוּעַ) /.test(q[1])) why.add(q[1].split(' ')[0]); }));
     const al = S.every(s => s.q.every(q => q[1].split(' ').length === q[2].split(' ').length)); return { seq: seq.size, why: why.size, al }; });

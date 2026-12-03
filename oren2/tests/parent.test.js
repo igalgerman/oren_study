@@ -13,6 +13,9 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('start: two user cards',await p.locator('.users .ucard').count()===2);await shot('start');
  // first parent login = create password
  await p.click('.ucard.par');await sleep(150);ok('first time asks to create password',(await p.textContent('#ov h2')).includes('יצירת'));
+ /* #1736 the login focuses the first field by itself, but not when the second one already has the focus (the typed text went to the wrong field under load) */
+ { const f=await p.evaluate(async()=>{window.TAL_parentGate();document.querySelector('#pw2').focus();await new Promise(r=>setTimeout(r,300));return (document.activeElement||{}).id;});
+   ok('#1736 login: the first field does not take the focus back from the second one',f==='pw2',f);}
  await p.fill('#pw1','ab');await p.fill('#pw2','ab');await p.keyboard.press('Enter');await sleep(100);ok('short password rejected',(await p.textContent('#pgErr')).length>0);
  await p.fill('#pw1','sod1234');await p.fill('#pw2','sod1234');await p.keyboard.press('Enter');await sleep(400);
  ok('panel opens after creating password',await p.evaluate(()=>!document.querySelector('#sPar').hidden));
