@@ -75,10 +75,18 @@ def _locked(runs, alive):
         except Exception: pass
     return out
 
-def _lanes(runs, now, alive=None):
+def _windowed(windows):
+    """#1802: issue numbers with a live run-<n> window (the launcher, or a cloud worker before it took its lock)."""
+    out = set()
+    for w in windows or []:
+        m = re.fullmatch(r"run-(\d+)", str(w.get("name", ""))) if isinstance(w, dict) else None
+        if m and w.get("state") == "live": out.add(int(m[1]))
+    return out
+
+def _lanes(runs, now, alive=None, windows=None):
     """#1233: the running issues = lanes.json plus the held issue locks, each once, sorted. lanes.json stale or unreadable: the held locks alone
     when there are any (a live lock is real evidence), else None (unknown). Nothing running = a real {"issues": []}."""
-    f, locks = _lanes_file(runs, now), _locked(runs, alive)
+    f, locks = _lanes_file(runs, now), _locked(runs, alive) | _windowed(windows)
     if f is None and not locks: return None
     return {"issues": sorted(set((f or {}).get("issues") or []) | locks)}
 
@@ -465,7 +473,7 @@ def _topics(runs, now, projects, moving, base):
         return BT.build(runs, now, BT.load_config(), projects, moving, base)
     except Exception: return None
 
-def build(runs, now=None, alive=None):
+def build(runs, now=None, alive=None, windows=None):
     now = time.time() if now is None else now
     gh = _src(runs, "gh_cache.json", now)
     reg = _registry(); base = _base_url(reg)
@@ -497,7 +505,7 @@ def build(runs, now=None, alive=None):
         u["read_at_local"] = _hhmm(ra) if ra is not None else None
         u["read_age_min"] = max(0, round((now - ra) / 60)) if ra is not None else None
     oq = (insp.get("data") or insp).get("owner_q") if insp is not None else None
-    lanes = _lanes(runs, now, alive)
+    lanes = _lanes(runs, now, alive, windows)
     running = _running(lanes, gh, base, (gh or {}).get("prs"), reg)
     proj_rows = _projects(gh, reg, running)
     return {"at": int(now), "at_local": _hhmm(now), "repo_url": base,
@@ -529,14 +537,14 @@ def _history(out, b):
     b["history"] = h[-HIST_MAX:]
     return b
 
-def write(runs, out, now=None, alive=None, notify=None):
+def write(runs, out, now=None, alive=None, notify=None, windows=None):
     """notify(text) -> truthy: the owner push (#1362); a topic that needs him is told once per change. None = the one-off CLI tells nobody."""
     out = Path(out); tmp = out.with_suffix(".tmp")
     try:   # #1362: the watcher step: folder topics are read (read only) and pushed as feeds before the board is built
         import board_topics as BT
         BT.watch(runs, BT.load_config(), now, min_age_s=BT.WATCH_EVERY_S)
     except Exception: pass
-    b = build(runs, now, alive)
+    b = build(runs, now, alive, windows)
     tmp.write_text(json.dumps(_history(out, b), ensure_ascii=False), encoding="utf-8"); os.replace(tmp, out)
     if notify is not None and b.get("topics"):
         try:

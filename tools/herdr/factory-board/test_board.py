@@ -93,6 +93,15 @@ class T(unittest.TestCase):
         d = mk({}); (d / "lanes.json").write_text("{not json", encoding="utf-8"); self.assertIsNone(B.build(d, NOW)["lanes"])
         d = mk({}); (d / "lanes.json").write_text("[1]", encoding="utf-8"); self.assertIsNone(B.build(d, NOW)["lanes"])
         d = mk({"lanes.json": {"pid": 1, "issues": [9]}}); os.utime(d / "lanes.json", (NOW - 700, NOW - 700)); self.assertIsNone(B.build(d, NOW)["lanes"])   # no `at`: file time
+    def test_run_window_without_lock_counts_as_running(self):
+        """#1802: a live run-<n> window (launcher, cloud worker before its lock) counts as running; no lock and no lanes.json needed; a dead window or other name does not."""
+        win = lambda *ts: B.build(mk({}), NOW, None, list(ts))["lanes"]
+        self.assertEqual(win({"name": "run-7", "state": "live"}), {"issues": [7]})
+        self.assertEqual(win({"name": "run-7", "state": "exited"}, {"name": "review-8", "state": "live"}), {"issues": []})
+        d = mk({"lanes.json": {"at": NOW - 5, "issues": [3]}})
+        self.assertEqual(B.build(d, NOW, None, [{"name": "run-3", "state": "live"}, {"name": "run-9", "state": "live"}])["lanes"], {"issues": [3, 9]})
+        d = mk({}); (d / "lanes.json").write_text("{bad", encoding="utf-8")
+        self.assertEqual(B.build(d, NOW, None, [{"name": "run-4", "state": "live"}])["lanes"], {"issues": [4]})
     def test_pr_titles(self):
         b = B.build(mk({"gh_cache.json": {"ts": NOW, "prs": [{"number": 7, "state": "OPEN", "title": "Make the board calm", "labels": []}]}}), NOW)
         self.assertEqual(b["prs"], [{"n": 7, "why": "review", "title": "Make the board calm", "url": U + "/pull/7"}])   # #1233: a link for every PR (the registry's repo when the cache has no url)
@@ -677,7 +686,7 @@ class TopicsT(unittest.TestCase):
         finally: W.R.RUNS = old
         self.assertEqual(json.loads((self.runs / "topics" / "console.json").read_text(encoding="utf-8"))["status"], "mirror working")
         src = (Path(__file__).resolve().parents[2] / "runner" / "watchdog.py").read_text(encoding="utf-8")
-        self.assertIn("board.write(R.RUNS, R.RUNS / \"board.json\", None, R.pid_alive, owner_push.send)", src)
+        self.assertIn("board.write(R.RUNS, R.RUNS / \"board.json\", None, R.pid_alive, owner_push.send, windows=_windows_or_none())", src)
     def test_skill_explains_add_change_remove(self):
         s = (Path(__file__).resolve().parents[2].parent / ".claude" / "skills" / "board-topics" / "SKILL.md").read_text(encoding="utf-8")
         self.assertTrue(s.startswith("---\nname: board-topics"))

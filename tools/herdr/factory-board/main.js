@@ -97,27 +97,24 @@ export default class FactoryBoard extends View {
       ["children", L.sections.map((s) => clickable(S(div(), ["flex"], ["gap", 8], ["py", 4], ["child", text(s.mark || " ", "plain", { size: 13.5 })], ["child", text(s.title, s.shown ? "plain" : "dim")]),
         "section-" + s.id, () => this.toggleSection(s.id)))]);
 
-    // headline + Answer button
-    const answer = L.headline.answer
-      ? (Link && typeof Link.new === "function"
-        ? S(Link.new("factory-answer"), ["href", L.headline.answer], ["child", S(div(), ["flex"], ["items_center"], ["h", 32], ["px", 14], ["rounded", 10], ["bg", t.solid], ["text_color", t.solid_foreground], ["text_size", 13.5], ...BOLD, ["child", "Answer"])])
-        : text("see the questions issue", "mute", { size: 13 }))
-      : null;
-    const headline = S(hflex(), ["w_full"], ["items_center"], ["justify_between"], ["gap", 10], ["child", grow(text(L.headline.text, L.headline.tone, { size: 19, bold: true }))], ...(answer ? [["child", S(div(), ["flex_none"], ["child", answer])]] : []));
+    // headline: only the stale / missing message (a fresh board shows the tiles)
+    const headline = L.view === "fresh" ? null : text(L.headline.text, L.headline.tone, { size: 19, bold: true });
 
-    // health line
-    const healthItem = (i) => {
-      const inner = i.key === "five_h" || i.key === "week"
-        ? S(hflex(), ["items_center"], ["gap", 6], ["child", text(i.label, "mute", { size: 13 })], ["child", bar(i.pct, 44, 6)], ["child", text(i.text, i.tone, { size: 13 })])
-        : text(i.text, i.tone === "plain" ? "mute" : i.tone, { size: 13 });
-      return i.opens ? clickable(inner, "health-" + i.key, () => this.openFold(i.opens)) : inner;
+    // #1802: six tiles, big value + short label + small sub; the Needs tile opens the first question, the others open their fold
+    const spark = (vals) => S(hflex(), ["items_end"], ["gap", 1], ["h", 14], ["children", vals.map((v) => S(div(), ["w", 4], ["h", Math.max(2, Math.round(14 * v / 100))], ["bg", t.foreground + "66"]))]);
+    const tileEl = (x) => {
+      const inner = S(vflex(), ["w", 92], ["h", 76], ["flex_none"], ["p", 8], ["gap", 2], ["rounded", 10], ["bg", t.hover],
+        ["child", text(x.label, "mute", { size: 12 })],
+        ["child", text(x.value, x.tone, { size: 22, bold: true })],
+        ["child", x.pct != null ? bar(x.pct, 76, 4) : div()],
+        ["child", S(hflex(), ["items_center"], ["gap", 4], ...(x.sub ? [["child", text(x.sub, x.subTone === "mute" ? "mute" : x.subTone, { size: 11.5 })]] : []), ...(x.trend ? [["child", text(x.trend, "mute", { size: 11.5 })]] : []), ...(x.spark ? [["child", spark(x.spark)]] : []))]);
+      if (x.url && Link && typeof Link.new === "function") return S(Link.new("factory-answer"), ["href", x.url], ["child", inner]);
+      return x.opens ? clickable(inner, "tile-" + x.key, () => this.openFold(x.opens)) : inner;
     };
-    const health = L.health.length ? S(hflex(), ["flex_wrap"], ["items_center"], ["gap_x", 14], ["gap_y", 6], ["children", L.health.map(healthItem)]) : null;
+    const tiles = L.tiles && L.tiles.length ? S(hflex(), ["w_full"], ["flex_wrap"], ["gap", 8], ["children", L.tiles.map(tileEl)]) : null;
 
     // running tasks (first screen): '#n title', state pill, link
     const runRow = (r) => linked(S(hflex(), ["w_full"], ["items_center"], ["gap", 8], ["py", 3], ["child", grow(text(r.text, "plain", { cut: true }))], ["child", pill(r.pill)]), r.url);
-    const lanes = L.lanes ? S(vflex(), ["w_full"], ["gap", 2], ["child", text(L.lanes.text, L.lanes.tone, { size: 13, bold: true })], ...(L.lanes.reason ? [["child", text(L.lanes.reason, "mute", { size: 12.5 })]] : [])) : null;
-    const glance = L.glance && L.glance.length ? S(vflex(), ["w_full"], ["gap", 2], ["children", L.glance.map(row => S(hflex(), ["flex_wrap"], ["gap_x", 12], ["children", row.map(x => text(x.text, x.tone === "plain" ? "mute" : x.tone, { size: 13 }))]))]) : null;
     const running = L.running ? S(vflex(), ["w_full"], ["gap", 2],
       ["child", text(L.running.title, "mute", { size: 13, bold: true })],
       ...(L.running.note ? [["child", text(L.running.note, L.running.tone, { size: 13 })]] : []),
@@ -188,7 +185,7 @@ export default class FactoryBoard extends View {
     const footer = S(hflex(), ["items_center"], ["gap", 6], ["pt", 12], ["child", icon("clock", "◷", L.footer.tone, 13)], ["child", text(L.footer.text, L.footer.tone, { size: 13 })]);
     const projects = L.projects.length ? S(vflex(), ["w_full"], ["border_t_1"], ["border_color", t.border], ["children", L.projects.map(project)]) : null;
     const content = S(vflex(), ["w_full"], ["p", PAD], ["gap", 10],
-      ["child", headline], ...(health ? [["child", health]] : []), ...(lanes ? [["child", lanes]] : []), ...(glance ? [["child", glance]] : []), ...(running ? [["child", running]] : []), ...(projects ? [["child", projects]] : []),
+      ...(headline ? [["child", headline]] : []), ...(tiles ? [["child", tiles]] : []), ...(running ? [["child", running]] : []), ...(projects ? [["child", projects]] : []),
       ...(L.folds.length ? [["child", S(vflex(), ["w_full"], ["children", L.folds.map(fold)])]] : []), ["child", footer]);
     const scroll = S(content, ["id", "factory-scroll"], ["flex_1"], ["min_h", 0], ["overflow_y_scrollbar"]);
     return S(vflex(), ["size_full"], ["bg", t.surface], ["text_size", 13.5], ["text_color", t.foreground], ["child", header], ...(this.menu ? [["child", menu]] : []), ["child", scroll]);
