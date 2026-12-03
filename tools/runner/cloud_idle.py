@@ -1,4 +1,4 @@
-"""#866 Idle alarm that works with the PC off: the cloud twin of #891 (progress_alarm.py). Run by the cloud-idle workflow every 15 min.
+"""#866 Idle alarm that works with the PC off: the cloud twin of #891 (progress_alarm.py). Run by the cloud-watch workflow (job idle, every 10 min, #1701).
 Ready-for-agent issues exist and no progress for IDLE_MIN (cloud_idle_min, 30) min -> ONE console push (secrets CONSOLE_URL / CONSOLE_PUSH_KEY, same card as owner_push.py #879).
 Progress = progress_alarm.last_progress (PR merged/opened, commit on lane/* or claude/*, issue closed, RESULT/VERDICT comment); `in-progress` alone is not progress.
 decide() calls progress_alarm.decide (one function with #891); while the PC watchdog beat is fresh (< 10 min) or was never published (PC_BEAT_TS unset) this job stays silent.
