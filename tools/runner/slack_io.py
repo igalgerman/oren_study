@@ -4,12 +4,14 @@ Tokens are read from ~/.oren/slack by slack_bridge.load_conf and used only in re
 Usage:  python3 slack_io.py run                       (the bridge process; the watchdog starts it)
         python3 slack_io.py post --topic T --text X --as inspector   (the ONE posting entry: only the INSPECTOR; the item carries its marker,
                                                        the bridge refuses an item without it; text is filtered again and goes out in a digest)
+        python3 slack_io.py dot --text X --as inspector              (a request for the oren-dot: queued, posted top-level, rate limited; #1857)
         python3 slack_io.py topic create|archive T --as inspector    (the inspector manages a topic channel from the allow-list)"""
 import argparse, base64, hashlib, json, os, socket, ssl, struct, subprocess, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import slack_bridge as B
+import slack_threads as T
 
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 BEAT, OUTBOX, FLAGS, LOG = RUNS / "slack_bridge.beat", RUNS / "slack_outbox", RUNS / "slack_flags.log", RUNS / "slack_bridge.log"
@@ -177,6 +179,11 @@ def main_run():
     br = B.Bridge(conf.owner_id, send=_hc_send, flag=_flag, names=names, api_topics=topics, roy_id=conf.roy_id, state=st, save=_saver(st),
                   post=(lambda ch, t: msgs.post(ch, t)) if names else None)   # no names list: no outbound post (fail closed)
     br.view = B.PinnedView(msgs, st, names=names) if names else None
+    if names: br.threads = T.QuestionThreads(lambda ch, t: msgs.post(ch, t), conf.owner_id, st, flag=_flag, names=names)      # #1857
+    if names and conf.dot_id and conf.bot_id and conf.dot_channel:      # #1857 oren-dot link: only with both ids and the private channel id
+        br.dot = T.DotLink(lambda ch, t: msgs.post(ch, t), conf.dot_id, conf.bot_id, st, alarm=lambda m: br.send("inspector", m), channel=conf.dot_channel)
+        if not br.dot.ids_ok(): br.dot = None; _flag("dot:ids-missing")
+    else: _flag("dot:ids-missing")
     if not names: _flag("no-names-list: outbound off")
     B.run(SlackIO(conf), br, B.Heartbeat(BEAT), outbox=_outbox, questions=questions)
     return 0
@@ -210,10 +217,12 @@ def main(argv):
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("run")
     p = sub.add_parser("post"); p.add_argument("--topic", required=True); p.add_argument("--text", required=True); p.add_argument("--as", dest="role", default="")
+    d = sub.add_parser("dot"); d.add_argument("--text", required=True); d.add_argument("--as", dest="role", default="")      # #1857 a request for the oren-dot
     t = sub.add_parser("topic"); t.add_argument("op", choices=("create", "archive")); t.add_argument("topic"); t.add_argument("--as", dest="role", default="")
     a = ap.parse_args(argv)
     if a.cmd == "run": return main_run()
     if a.role != "inspector": print("refused: only the inspector posts or manages channels (--as inspector)"); return 2
+    if a.cmd == "dot": queue_as({"op": "dot", "text": a.text}, a.role); print("queued"); return 0
     if a.topic not in B.ALLOWED_TOPICS: print("topic not on the allow-list: " + ", ".join(B.ALLOWED_TOPICS)); return 2
     queue_as({"op": a.cmd if a.cmd == "post" else a.op, "topic": a.topic, **({"text": a.text} if a.cmd == "post" else {})}, a.role)
     print("queued"); return 0

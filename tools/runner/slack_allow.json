@@ -1,0 +1,6 @@
+{
+  "_note": "Human-edited data (#1857). Read and post are separate lists. The owner confirms the channel list and the T1 allow-list; a worker never widens it. oren-dot is private: its id comes from the private folder, not from the topic list.",
+  "read": ["oren-questions", "oren-tasks", "oren-dot"],
+  "post": ["oren-questions", "oren-news", "oren-tasks", "oren-dot", "oren-inspector", "oren-orchestrator", "oren-merges", "oren-alarms", "oren-reports", "oren-todo"],
+  "dot": {"channel": "oren-dot", "rate_max": 5, "rate_window_s": 60, "answer_minutes": 10}
+}
