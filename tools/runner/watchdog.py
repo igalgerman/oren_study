@@ -78,6 +78,9 @@ def tell(text):
     """#1216: urgent notes go at once, the rest are batched into one message per orch_notes_minutes (notes.py)."""
     import notes
     rc = notes.note(text, _send_orch)
+    if rc == 0:                                      # #1224 H13: ONE event line per note (kind and role only, never the text); never raises
+        try: import health_score; health_score.event("tell", "orchestrator")
+        except Exception: pass
     queued = rc == 0 and not notes.urgent(text) and bool(R.CFG.get("orch_notes_batch", True))
     log(("queued for orchestrator: " if queued else "told orchestrator: " if rc == 0 else "could not tell orchestrator: ") + text[:200])
     return rc

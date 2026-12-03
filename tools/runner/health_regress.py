@@ -1,0 +1,285 @@
+"""#1224 System health build 3 (H9, H10 of docs/design/1068-system-health.md, section 7.2 and 7.3): the regression engine. Pure functions on
+.runs/health/rollup.jsonl (hourly rows {hour, id, p50, p95, min, max, n}) + one `run()` the health pass calls. Zero Claude tokens, no LLM, no network
+of its own, no play data (#786).
+H9 live drift: each hour a metric's last 1 h and last 6 h medians are compared with TWO baselines (the same hour of day on the last 5 days, when >= 3
+days exist; the rolling 7-day median). Drift = worse than BOTH by more than max(25%, 3 x MAD) in 2 consecutive hours. The cause, first match wins:
+PR #n (merged in the window, its paths map to the metric) > config: <key> changed > outside: budget|plan|model mix|model speed > load > unknown.
+H10 step change: change point = the best two-level fit of the last 12 h; a step = worse than the 24 h before it by more than max(25%, 3 x MAD) in 2
+consecutive hourly checks. The infra PRs merged in [t - 1 h, t + 30 min] are ranked by relevance (PATH_MAP), then closeness; ONE relevant PR = the
+suspect, several = no single suspect (all listed, none blamed). Output = ONE neutral issue `Health regression: <id>` (open and closed searched first,
+at most 3 new a day, one per metric per day); `express` only when the metric is red and no A action exists (a red metric with an A goes through the
+ladder of health_act.py). A drift or a step is never an owner alarm. The automatic revert PR of a single suspect is health_revert.py (H12)."""
+import statistics, sys, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import health as H
+
+HOUR, DAY = 3600, 86400
+REL, MAD_K = 0.25, 3
+GROUPS = ("FLOW", "THROUGHPUT", "QUALITY", "CAPACITY", "STUCK")      # the groups judged for drift and steps (design 7.3)
+MIN_HOURS = 24                                                         # < 24 h of rollup = no judgement
+STEP_WINDOW_H, AFTER_H = 12, 3
+PR_BEFORE_S, PR_AFTER_S = HOUR, 30 * 60
+CAUSE_WINDOW_S, CONFIG_KEEP_S = 8 * HOUR, DAY
+NEW_PER_DAY, PER_METRIC_S = 3, DAY
+GOV_KEYS = ("max_core", "max_core_min", "max_core_max", "express_lanes", "local_lanes", "governor_floor", "governor_ceiling", "governor_stop",
+            "governor_week_stop", "governor_5h_cap", "governor_reserve", "game_share")      # the governor inputs whose change is a cause (7.3 item 2)
+
+# path -> the metric ids (or id prefixes) such a change can move (design 7.2: ghcache/budget -> C4 and F, runner -> F and C, watchdog -> I and S, merge -> F3 and Q)
+PATH_MAP = {"tools/runner/ghcache.py": ("C4", "F"), "tools/runner/budget.py": ("C4", "F"), "tools/runner/runner.py": ("F", "C"),
+            "tools/runner/lanes.py": ("C", "F"), "tools/runner/remote.py": ("S", "F"), "tools/runner/watchdog.py": ("I", "S"),
+            "tools/runner/merge.py": ("F3", "Q"), "tools/runner/merge_rules.py": ("F3", "Q"), "tools/runner/conflicts.py": ("S3",),
+            "tools/runner/canary.py": ("Q7",), "tools/runner/control_health.py": ("I3",), "tools/runner/stats.py": ("F", "T"),
+            "tools/runner/tester.py": ("F",), "tools/runner/governor.py": ("C",)}
+INFRA_PREFIX = "tools/runner/"
+
+# ---------- pure helpers ----------
+def series(rows, id):
+    """{hour start: p50} of one metric."""
+    return {r["hour"]: float(r["p50"]) for r in rows if r.get("id") == id and isinstance(r.get("p50"), (int, float)) and "hour" in r}
+
+def mad(xs):
+    if not xs: return 0.0
+    m = statistics.median(xs)
+    return float(statistics.median([abs(x - m) for x in xs]))
+
+def worse_by(direction, cur, base):
+    """> 0 = worse. 'low' = lower is better (a rise is worse); 'high' = higher is better (a fall is worse)."""
+    return cur - base if direction == "low" else base - cur
+
+def band(base, xs): return max(REL * abs(base), MAD_K * mad(xs))
+
+def relevant(paths, id):
+    return any(any(id.startswith(p) for p in PATH_MAP.get(x, ())) for x in paths or [])
+
+def _infra(p): return any(str(x).startswith(INFRA_PREFIX) for x in p.get("paths") or [])
+
+# ---------- H9: drift ----------
+def drift(rows, id, direction, now):
+    """-> {id, cur1, cur6, base_roll, base_same} when worse than both baselines for the last 2 complete hours, else None."""
+    s = series(rows, id)
+    if len(s) < MIN_HOURS: return None
+    h0, res = now - now % HOUR, None
+    for hk in (h0 - 2 * HOUR, h0 - HOUR):
+        if hk not in s: return None
+        win = [s[h] for h in range(hk - 5 * HOUR, hk + 1, HOUR) if h in s]
+        if len(win) < 3: return None
+        cur1, cur6 = s[hk], statistics.median(win)
+        roll = [v for h, v in s.items() if hk - 7 * DAY <= h < hk - 6 * HOUR]
+        if len(roll) < MIN_HOURS: return None
+        b_roll = statistics.median(roll)
+        bases = [(b_roll, band(b_roll, roll))]
+        same = [s[hk - k * DAY] for k in range(1, 6) if hk - k * DAY in s]
+        b_same = statistics.median(same) if len(same) >= 3 else None
+        if b_same is not None: bases.append((b_same, band(b_same, same)))
+        if not all(worse_by(direction, c, b) > bd for b, bd in bases for c in (cur1, cur6)): return None
+        res = {"id": id, "cur1": cur1, "cur6": cur6, "base_roll": b_roll, "base_same": b_same}
+    return res
+
+def track_config(st, conf, now):
+    """Remember the governor inputs; a changed value is a change event kept 24 h. -> the changes in the window [{ts, key}]."""
+    cur = {k: (conf or {}).get(k) for k in GOV_KEYS}
+    prev = st.get("cfg")
+    ch = [c for c in st.get("cfg_changes") or [] if now - c["ts"] < CONFIG_KEEP_S]
+    if prev is not None:
+        ch += [{"ts": int(now), "key": k} for k in GOV_KEYS if prev.get(k) != cur[k]]
+    st["cfg"], st["cfg_changes"] = cur, ch
+    return ch
+
+def model_mix_changed(events, now, recent_h=6, before_h=24):
+    """Share of runs per model in the last 6 h vs the 24 h before: any model moved by more than 30 points (each side needs >= 5 starts)."""
+    def shares(lo, hi):
+        ms = [e.get("model") or "?" for e in events if e.get("event") == "start" and lo < e.get("ts", 0) <= hi]
+        return {m: ms.count(m) / len(ms) for m in set(ms)} if len(ms) >= 5 else None
+    a, b = shares(now - recent_h * HOUR, now), shares(now - (recent_h + before_h) * HOUR, now - recent_h * HOUR)
+    return bool(a and b and any(abs(a.get(m, 0) - b.get(m, 0)) > 0.3 for m in set(a) | set(b)))
+
+def model_speed_up(events, now, recent_h=6, before_h=24):
+    """A model's median worker time rose by more than 25% while its median PR size (lines) did not rise by more than 25%."""
+    per = {}
+    for e in sorted(events, key=lambda e: e.get("ts", 0)):
+        n, ev = e.get("issue"), e.get("event")
+        if ev == "start": per[n] = {"model": e.get("model") or "?", "start": e["ts"]}
+        elif n in per and ev == "worker_done" and "wd" not in per[n]: per[n]["wd"] = e["ts"]
+        elif n in per and ev == "merged" and isinstance(e.get("lines"), int): per[n]["lines"] = e["lines"]
+    def pick(lo, hi, model):
+        r = [p for p in per.values() if p["model"] == model and "wd" in p and lo < p["wd"] <= hi]
+        return [(p["wd"] - p["start"], p.get("lines")) for p in r]
+    for model in {p["model"] for p in per.values()}:
+        a, b = pick(now - recent_h * HOUR, now, model), pick(now - (recent_h + before_h) * HOUR, now - recent_h * HOUR, model)
+        if len(a) < 3 or len(b) < 3: continue
+        ta, tb = statistics.median(x[0] for x in a), statistics.median(x[0] for x in b)
+        la, lb = [x[1] for x in a if x[1] is not None], [x[1] for x in b if x[1] is not None]
+        if not la or not lb: continue                                  # no size known = not claimed
+        if tb > 0 and ta > tb * (1 + REL) and statistics.median(la) <= statistics.median(lb) * (1 + REL): return True
+    return False
+
+def outside_signals(info, events, now):
+    """The 'outside: ...' causes that are on right now, in the order of the design: budget, plan, model mix, model speed."""
+    out = []
+    if info.get("budget_prev") and info.get("budget") and info["budget_prev"] != info["budget"]: out.append("budget")
+    if info.get("plan_changed"): out.append("plan")
+    if model_mix_changed(events, now): out.append("model mix")
+    if model_speed_up(events, now): out.append("model speed")
+    return out
+
+def drift_cause(id, ctx):
+    """First match wins: PR > config > outside > load > unknown."""
+    now = ctx.get("now", time.time())
+    prs = [p for p in ctx.get("prs") or [] if _infra(p) and now - CAUSE_WINDOW_S <= p.get("ts", 0) <= now and relevant(p.get("paths"), id)]
+    if prs: return "PR #" + str(max(prs, key=lambda p: p["ts"])["number"])
+    cfg = [c for c in ctx.get("config_changes") or [] if now - c["ts"] < CONFIG_KEEP_S]
+    if cfg: return f"config: {cfg[-1]['key']} changed"
+    if ctx.get("outside"): return "outside: " + ctx["outside"][0]
+    if ctx.get("load"): return "load"
+    return "unknown"
+
+# ---------- H10: step change ----------
+def step_change(rows, id, direction, now):
+    """The best two-level fit of the last 12 complete hours -> {id, t, before, after} when the level after t is worse than the 24 h before it by more
+    than max(25%, 3 x MAD), else None. At least 2 hours after t (the median of the 3 h after it)."""
+    s = series(rows, id)
+    if len(s) < MIN_HOURS: return None
+    h0 = now - now % HOUR
+    hrs = [h0 - k * HOUR for k in range(STEP_WINDOW_H, 0, -1)]
+    if any(h not in s for h in hrs): return None
+    v = [s[h] for h in hrs]
+    def sse(xs):
+        m = sum(xs) / len(xs); return sum((x - m) ** 2 for x in xs)
+    k = min(range(1, len(v)), key=lambda k: sse(v[:k]) + sse(v[k:]))
+    t = hrs[k]
+    after = [s[h] for h in range(t, t + AFTER_H * HOUR, HOUR) if h in s and h < h0]
+    before = [s[h] for h in range(t - DAY, t, HOUR) if h in s]
+    if len(after) < 2 or len(before) < MIN_HOURS // 2: return None
+    b, a = statistics.median(before), statistics.median(after)
+    if worse_by(direction, a, b) > band(b, before): return {"id": id, "t": t, "before": b, "after": a}
+    return None
+
+def confirm_step(st, id, step, now):
+    """A step counts after TWO consecutive hourly checks that find the same change point (+-1 h). -> the step when confirmed, else None."""
+    pend = st.setdefault("step_pending", {})
+    if step is None: pend.pop(id, None); return None
+    p = pend.get(id)
+    if p and abs(p["t"] - step["t"]) <= HOUR and HOUR // 2 <= now - p["at"] <= 2 * HOUR:
+        pend.pop(id, None); return step
+    pend[id] = {"t": step["t"], "at": int(now)}
+    return None
+
+def match_prs(id, t, prs):
+    """The infra PRs merged in [t - 1 h, t + 30 min]. -> {suspects (relevant, closest first), others (infra, not relevant), single (the one suspect or None)}."""
+    inw = sorted((p for p in prs or [] if _infra(p) and t - PR_BEFORE_S <= p.get("ts", 0) <= t + PR_AFTER_S), key=lambda p: (abs(p["ts"] - t), p["number"]))
+    sus = [p for p in inw if relevant(p.get("paths"), id)]
+    return {"suspects": sus, "others": [p for p in inw if p not in sus], "single": sus[0] if len(sus) == 1 else None}
+
+def daily_moves(rows, dirs, now, top=5):
+    """The 'worse / better since yesterday' part of the daily line (design 7.4): the 5 largest moves of the last 24 h median vs the same window a day
+    before, each past 25%. Hebrew; 'ללא שינוי' when none passes."""
+    h0 = now - now % HOUR
+    moves = []
+    for id, d in dirs.items():
+        s = series(rows, id)
+        a = [v for h, v in s.items() if h0 - DAY <= h < h0]
+        b = [v for h, v in s.items() if h0 - 2 * DAY <= h < h0 - DAY]
+        if len(a) < 6 or len(b) < 6: continue
+        ma, mb = statistics.median(a), statistics.median(b)
+        if mb == 0: continue
+        pct = (ma - mb) / abs(mb)
+        if abs(pct) > REL: moves.append((abs(pct), id, pct, worse_by(d, ma, mb) > 0))
+    moves.sort(reverse=True)
+    top_ = moves[:top]
+    fmt = lambda m: f"{m[1]} {m[2] * 100:+.0f}%"
+    w, b = [fmt(m) for m in top_ if m[3]], [fmt(m) for m in top_ if not m[3]]
+    if not w and not b: return "ללא שינוי"
+    return "; ".join(x for x in (("הידרדרו: " + ", ".join(w)) if w else "", ("השתפרו: " + ", ".join(b)) if b else "") if x)
+
+def default_dirs():
+    return {i: sp["dir"] for i, sp in H.SPECS.items() if sp["group"] in GROUPS}
+
+def merged_prs(git, cache, now, days=2):
+    """The PRs merged to main in the last `days` days: [{number, sha, ts, paths, subject, labels, issues}] from `git log` (squash subjects end with (#n));
+    labels and closing issues come from the gh cache when it has the PR."""
+    import re
+    out = git(["log", f"--since={days}.days.ago", "--name-only", "--format=%x01%H%x09%ct%x09%s", "main"]) or ""
+    byn = {p.get("number"): p for p in (cache or {}).get("prs") or []}
+    prs = []
+    for blk in out.split("\x01")[1:]:
+        head, *files = blk.splitlines()
+        sha, ct, subj = (head.split("\t", 2) + ["", ""])[:3]
+        m = re.search(r"\(#(\d+)\)\s*$", subj)
+        if not m or not ct.isdigit(): continue
+        n = int(m[1]); c = byn.get(n) or {}
+        prs.append({"number": n, "sha": sha, "ts": int(ct), "paths": [f.strip() for f in files if f.strip()], "subject": subj,
+                    "labels": [l.get("name") if isinstance(l, dict) else l for l in c.get("labels") or []],
+                    "issues": [i.get("number") for i in c.get("closingIssuesReferences") or [] if isinstance(i, dict) and i.get("number")]})
+    return prs
+
+# ---------- the neutral issue ----------
+def make_filer(gh, repo):
+    """filer(id, title, body, express) -> (how, number): health_act.file_express with the key `Health regression: ` (open and closed searched first)."""
+    import health_act as HA
+    def filer(id, title, body, express):
+        labels = ("express", "P1", "pack") if express else ("pack", "P2")
+        return HA.file_express(id, title, body, gh, repo, key="Health regression: ", labels=labels)
+    return filer
+
+def _body(id, kind, m, cause=None, step=None, match=None):
+    lab = (H.SPECS.get(id) or {}).get("label", "")
+    lines = [f"System health (#1068): metric {id} ({lab}) moved the wrong way ({kind}). Current value {m.get('v')}, colour {m.get('c')}. Numbers only, no play data."]
+    if step:
+        lines.append(f"Change point {time.strftime('%Y-%m-%d %H:%M', time.gmtime(step['t']))} UTC: median {step['before']:.3g} before (24 h), {step['after']:.3g} after (up to 3 h). Seen in 2 hourly checks.")
+        mt = match or {}
+        sus = mt.get("suspects") or []
+        if len(sus) == 1: lines.append(f"Suspect (one relevant infra PR merged within [t - 1 h, t + 30 min]): #{sus[0]['number']}.")
+        elif sus: lines.append("no single suspect; relevant infra PRs in the window, none blamed: " + ", ".join(f"#{p['number']}" for p in sus) + ".")
+        else: lines.append("No relevant infra PR in the window." + (" Other infra PRs there: " + ", ".join(f"#{p['number']}" for p in mt.get("others") or []) + "." if mt.get("others") else ""))
+    if cause: lines.append(f"Likely cause: {cause}.")
+    lines.append("Find the cause and fix it once, or say it is expected. Evidence: .runs/health/rollup.jsonl (local, never on GitHub).")
+    return "\n".join(lines)
+
+# ---------- the hourly run ----------
+def run(d, ms, st, now, rows=None, prs=(), ctx=None, filer=None, dirs=None, acts=None, step_only=False, revert=None):
+    """One hourly pass (the gate is inside: once per clock hour). `ms` = the metrics state {id: {c, v, since}}; `st` = a dict kept by the caller;
+    `acts` = the ids that have an A action (a red one goes through the ladder: no second issue); `revert(suspect, id, step, m)` is called for a single
+    suspect (health_revert.consider). Never raises for one metric: each is isolated. -> {drift: {id: cause}, steps: {id: suspect numbers}, filed: [ids]}."""
+    rg = st.setdefault("regress", {})
+    h0 = int(now - now % HOUR)
+    if rg.get("hour") == h0: return {"skipped": "same hour"}
+    rg["hour"] = h0
+    if rows is None: rows = H.read_rows(Path(d) / "rollup.jsonl")
+    if dirs is None: dirs = {i: s["dir"] for i, s in H.SPECS.items() if s["group"] in GROUPS}
+    if acts is None:
+        try: import health_act as HA; acts = set(HA.default_actions())
+        except Exception: acts = set()
+    ctx = {"now": now, "prs": list(prs), **(ctx or {})}
+    out, filed_ts = {"drift": {}, "steps": {}, "filed": []}, rg.setdefault("filed", {})
+    rg["issues"] = [t for t in rg.get("issues") or [] if now - t < DAY]
+    def file(id, kind, m, cause=None, step=None, match=None):
+        if m.get("c") == "r" and id in acts: return             # the ladder acts on it
+        if now - filed_ts.get(id, 0) < PER_METRIC_S or len(rg["issues"]) >= NEW_PER_DAY or filer is None: return
+        express = m.get("c") == "r"
+        lab = (H.SPECS.get(id) or {}).get("label", "")
+        how, n = filer(id, f"Health regression: {id} {lab} ({kind})"[:100], _body(id, kind, m, cause, step, match), express)
+        filed_ts[id] = int(now); out["filed"].append(id)
+        if how in ("created", "reopened"): rg["issues"].append(int(now))
+    for id, direction in dirs.items():
+        m = ms.get(id) or {}
+        try:
+            step = confirm_step(rg, id, step_change(rows, id, direction, now), now)
+            if step:
+                mt = match_prs(id, step["t"], ctx["prs"])
+                out["steps"][id] = [p["number"] for p in mt["suspects"]]
+                file(id, "step", m, step=step, match=mt, cause=drift_cause(id, ctx) if not mt["suspects"] else None)
+                if mt["single"] and revert: revert(mt["single"], id, step, m)
+            elif not step_only:
+                dr = drift(rows, id, direction, now)
+                if dr:
+                    cause = drift_cause(id, ctx); out["drift"][id] = cause
+                    file(id, "drift", m, cause=cause)
+        except Exception as e:
+            out.setdefault("errors", {})[id] = repr(e)[:100]
+    return out
+
+if __name__ == "__main__":
+    print(__doc__.splitlines()[0]); sys.exit(2)

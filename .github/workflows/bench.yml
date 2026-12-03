@@ -1,0 +1,82 @@
+# #1224 (H11, docs/design/1068-system-health.md section 7.1): the CI benchmark for infra PRs. No LLM, no network inside the bench, no secrets.
+# A PR that touches tools/runner/** is measured on main and on its head (tools/runner/bench.py, 3 runs each, the minimum) and compared:
+# yellow (a warning + a PR comment) at +25% over an absolute floor; the check FAILS at +60% (time / memory) or gh calls per pass +10%.
+# An orchestrator passes a justified increase with the label `bench-ok` (+ a PR comment line `bench-ok: <reason>`); the comment still names the numbers.
+name: bench
+on:
+  pull_request:
+    branches: [main]
+    paths: ['tools/runner/**']
+    types: [opened, synchronize, reopened, labeled, unlabeled]      # labeled: adding bench-ok re-runs the compare
+concurrency:
+  group: bench-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+  pull-requests: write          # the one comment (same-repo PRs only); every call is the REST API, never GraphQL
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The PR code runs only in the three "measure/compare" steps below, which get no token and no secret (persist-credentials: false).
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Measure main and the PR head (minimum of 3 runs each, the PR's bench.py for both, same inputs)
+        run: |
+          python3 head/tools/runner/bench.py --json --runs 3 --root base > base.json
+          python3 head/tools/runner/bench.py --json --runs 3 --root head > head.json
+          echo "main:"; cat base.json; echo "PR head:"; cat head.json
+      - name: bench-ok label and reason (REST, the live labels, so a re-run sees a label added after the push)
+        id: ok
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')
+          if printf '%s\n' "$labels" | grep -qx 'bench-ok'; then
+            bodies=$(gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '.[].body')
+            reason=$(printf '%s\n' "$bodies" | sed -n 's/^[Bb]ench-ok: *//p' | head -n 1 | head -c 300)
+            printf '%s\n' "${reason:-label bench-ok}" > reason.txt
+          else : > reason.txt; fi
+          echo "bench-ok reason: [$(cat reason.txt)]"
+      - name: Compare (fails on a fail verdict unless bench-ok)
+        id: cmp
+        run: |
+          reason=$(cat reason.txt)
+          set +e
+          python3 head/tools/runner/bench.py --compare base.json head.json ${reason:+--bench-ok "$reason"} | tee table.txt
+          rc=${PIPESTATUS[0]}
+          python3 head/tools/runner/bench.py --compare base.json head.json ${reason:+--bench-ok "$reason"} --comment > comment.md
+          verdict=$(sed -n 's/^verdict: \([A-Za-z-]*\).*/\1/p' table.txt | head -1)
+          { echo "rc=$rc"; echo "verdict=${verdict:-unknown}"; } >> "$GITHUB_OUTPUT"
+          { echo '### Bench (#1224)'; echo; echo '```'; cat table.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$verdict" = flag ]; then echo "::warning title=bench::a metric is worse by 25% or more (yellow); see the step summary"; fi
+          exit 0
+      - name: PR comment (same-repo PRs only, a fork's token is read-only; flag / fail / bench-ok, or an update of an old comment)
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          VERDICT: ${{ steps.cmp.outputs.verdict }}
+        run: |
+          { echo '<!-- bench-1224 -->'; cat comment.md; } > body.md
+          old=$(gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '.[] | select(.body | startswith("<!-- bench-1224 -->")) | .id' | tail -1)
+          if [ -n "$old" ]; then gh api -X PATCH "repos/$REPO/issues/comments/$old" -F body=@body.md > /dev/null
+          elif [ "$VERDICT" != ok ]; then gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@body.md > /dev/null; fi
+      - name: Verdict
+        if: steps.cmp.outputs.rc != '0'
+        run: echo "bench FAILED (a metric is over its limit; add the label bench-ok with a reason only if the increase is justified)"; exit 1
