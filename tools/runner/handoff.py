@@ -298,6 +298,12 @@ def tick(d):
     except Exception as e: d["log"](f"handoff: watch failed ({e!r})")
     return msg
 
+def role_limit(cfg, role):
+    """#1758: the context limit of one role: handoff_context_tokens_role[role] (orchestrator, inspector, executor ~100k) or the common handoff_context_tokens."""
+    base = int(cfg.get("handoff_context_tokens", 150000))
+    try: return int((cfg.get("handoff_context_tokens_role") or {}).get(role, base))
+    except (TypeError, ValueError): return base
+
 def _watch(d, ctx):
     now, thr = d["now"], int(d["cfg"].get("handoff_context_tokens", 150000))
     after = float(d["cfg"].get("handoff_alarm_min", ALARM_AFTER_MIN)) * 60
@@ -311,7 +317,8 @@ def _watch(d, ctx):
         if not d["live"].get(role): w.pop(role, None); continue
         tokens = ctx.get(role)
         if isinstance(tokens, int): out[role] = tokens
-        bad = "unreadable" if not isinstance(tokens, int) else ("over" if tokens >= thr else "")
+        rthr = role_limit(d["cfg"], role)
+        bad = "unreadable" if not isinstance(tokens, int) else ("over" if tokens >= rthr else "")
         e = w.get(role) or {}
         if not bad or e.get("kind") != bad:
             w.pop(role, None); e = {}
@@ -320,7 +327,7 @@ def _watch(d, ctx):
             hard = bad == "over" and 0 < hard_thr <= tokens      # #1383: over the hard size _tick raises its own single alarm (with the reason); no second, hourly one here
             if now - e["since"] >= after and now - e.get("alarm_at", 0) >= ALARM_EVERY_H * 3600 and d.get("alarm") and not hard:
                 mins = int((now - e["since"]) / 60)
-                d["alarm"](role, f"{role} context {'over ' + str(thr // 1000) + 'k' if bad == 'over' else 'cannot be read'} for {mins} min, not refreshed")
+                d["alarm"](role, f"{role} context {'over ' + str(rthr // 1000) + 'k' if bad == 'over' else 'cannot be read'} for {mins} min, not refreshed")
                 e["alarm_at"] = now
     st["_ctx"], st["_ctx_limit"] = out, thr
     try:
@@ -374,7 +381,8 @@ def _tick(d):
         pending = (st.get("_req") or {}).get(role, 0) > (lastr or 0)      # #1087: usage alarm asked for it (older than the last refresh = stale)
         if pending and not (tokens is not None and tokens >= req_min): pending = False      # #1482: a usage alarm never refreshes a session smaller than this (a fresh session costs more than it saves); the request stays and counts once the context has grown
         if role in hard_st and not (bool(tokens) and tokens >= hard_thr > 0): hard_st.pop(role); hard_dirty = True      # #1383: back under the hard size: the episode is over
-        if not pending and (tokens is None or tokens < thr):
+        rthr = role_limit(cfg, role)      # #1758
+        if not pending and (tokens is None or tokens < rthr):
             mem.pop(role, None)
             if nev_st.pop(role, None) is not None: hard_dirty = True
             continue
@@ -408,7 +416,7 @@ def _tick(d):
                 except Exception as e: d["log"](f"handoff: HANDOFF NOW to {role} failed ({e!r})")
                 else: d["log"](f"handoff: {role} at {int((tokens or 0) / 1000)}k, over the limit and never idle: sent HANDOFF NOW once")
             elif nv: never_idle = now - nv.get("sent_at", now) >= never_wait
-        why = refresh_due(tokens if not pending else max(tokens or 0, thr), thr, stt.get("state") or "", stt.get("status_ms"), overdue_idle if overdue else idle_s, now - m["since"], None if oa is None else (now - oa) / 60, req_quiet if (pending or overdue) else quiet,
+        why = refresh_due(tokens if not pending else max(tokens or 0, rthr), rthr, stt.get("state") or "", stt.get("status_ms"), overdue_idle if overdue else idle_s, now - m["since"], None if oa is None else (now - oa) / 60, req_quiet if (pending or overdue) else quiet,
                           busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, float(every_by_role.get(role, every)), max(0, a.get("retry_at", 0) - now), disabled, overdue, force, hard, hard_gap_h, never_idle)
         told_now = False
         if overdue and role in tuple(cfg.get("handoff_owner_facing", OWNER_FACING)) and d.get("tg") and not w.get("told_at"):

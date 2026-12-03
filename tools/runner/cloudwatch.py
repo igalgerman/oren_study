@@ -171,10 +171,20 @@ def run(gh=None, api=None, now=None, log=print):
     log(RAN)
     return out
 
-def main():
-    if not enabled(): print("cloud_watch = false: nothing to do"); return 0
-    out = run()
-    print(json.dumps(out, ensure_ascii=False))
+def repo_private(api=None):
+    """#1741 guard: True when the repo is private (Actions minutes are billed), False when public, None when unreadable."""
+    rc, out = (api or real_api)(f"repos/{R.REPO}")
+    try: p = json.loads(out or "{}").get("private") if rc == 0 else None
+    except (ValueError, AttributeError): return None
+    return p if isinstance(p, bool) else None
+
+def main(api=None, log=print, runner=None):
+    if not enabled(): log("cloud_watch = false: nothing to do"); return 0
+    if repo_private(api):          # unreadable (None) never blocks the checks; private switches this run off and alarms
+        log(TELL + "cloud-watch is ON but the repo is private: it bills Actions minutes, so it did nothing. Set the CLOUD_WATCH variable to false and cloud_watch = false in config.toml (#1741).")
+        return 0
+    out = (runner or run)()
+    log(json.dumps(out, ensure_ascii=False))
     return 0 if out is not None else 1
 
 if __name__ == "__main__":

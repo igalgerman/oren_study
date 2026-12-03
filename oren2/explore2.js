@@ -6,7 +6,9 @@
 const {h,$,pick,shuffle,ICON}=O;const sfx=O.sfx,D=O.D;
 const SV=(vb,body,cls='')=>`<svg class="e2svg ${cls}" viewBox="${vb}" aria-hidden="true">${body}</svg>`;
 const em=(e,c='')=>`<span class="e2em ${c}">${e}</span>`;
-const lvl=id=>{const c=T.S().tl[id]||{};const s=c.s|0;return 1+(s>=2?1:0)+(s>=3&&(c.n|0)>=2?1:0);};
+const lvl0=id=>{const c=T.S().tl[id]||{};const s=c.s|0;return 1+(s>=2?1:0)+(s>=3&&(c.n|0)>=2?1:0);};
+/* #1733 the star level, moved up or down within the day by the round rule (LEARN.bandRound) */
+const lvl=id=>{const b=lvl0(id);try{return window.LEARN&&LEARN.adjLevel?LEARN.adjLevel('x2-'+id,b,3):b;}catch(e){return b;}};
 let STEP=null;const setStep=f=>{STEP=f;};O.on&&O.on('screen',()=>{STEP=null;});
 let uid=0;
 
@@ -196,12 +198,13 @@ function pickQs(bank,L,n,id){const ok=bank.filter(q=>q.lv<=L),LN=window.LEARN;
     if(got.length===n)return got.sort((a,b)=>a.lv-b.lv);}catch(e){}
   const pool=shuffle(ok);pool.sort((a,b)=>(b.lv===L)-(a.lv===L));return pool.slice(0,Math.min(n,pool.length)).map(q=>id?Object.assign({},q,{bank:'x2-'+id}):q).sort((a,b)=>a.lv-b.lv);/* #1618 a bank of one round or less is tagged too: its answers are recorded, so the parent's runway sees it run out */}
 const mkQ=q=>{const opts=shuffle([q.a,...q.ds]);return {pr:`${q.art?`<div class="e2art sm">${q.art}</div>`:''}<div class="qq">${q.q}</div>`,opts:opts.map(x=>q.fmt?q.fmt(x):x),ans:opts.indexOf(q.a),cls:(q.cls||'tx')+' e2o',key:q.q+'|'+q.a,explain:q.ex||'',bank:q.bank,bkey:q.q};};
-function runQuiz(o,list,redo){STEP=null;T.quiz({id:o.id,title:o.title,bg:o.bg,back:o.back,n:list.length,redo,gen:i=>typeof list[i]==='function'?list[i]():mkQ(list[i])});}
+function runQuiz(o,list,redo){STEP=null;T.quiz({adj:{key:'x2-'+o.id,base:()=>lvl0(o.id),max:3,act:o.id,lv:o.lv,again:o.again},id:o.id,title:o.title,bg:o.bg,back:o.back,n:list.length,redo,gen:i=>typeof list[i]==='function'?list[i]():mkQ(list[i])});}
 /* a lesson + quiz activity: def = {id,name,icon,bg,title,cards:[{lv,art,t}],bank:[Q...],n} */
-function lessonAct(def){let o;return Object.assign({},def,{run:back=>{const L=lvl(def.id);o={id:def.id,title:def.title||def.name,bg:def.bg,back};
+function lessonAct(def){let o;const act=Object.assign({},def,{run:back=>{const L=lvl(def.id);o={id:def.id,title:def.title||def.name,bg:def.bg,back,again:()=>act.run(back)};/* #1733 again after a level change: the new level's lesson card too */
   const cards=def.cards.filter(c=>c.lv===L);lesson({...o,cards,then:()=>go(L)});}});
+  return act;
   /* #1618 one round; "again" draws the next one from the bank (seen items tracked), only while the bank holds more than one round */
-  function go(L){const n=def.n||6,qs=def.gen?def.gen(L):pickQs(def.bank,L,n,def.id);runQuiz(o,qs,def.gen||def.bank.filter(q=>q.lv<=L).length>n?()=>go(L):null);}}
+  function go(L){o.lv=L;const n=def.n||6,qs=def.gen?def.gen(L):pickQs(def.bank,L,n,def.id);runQuiz(o,qs,def.gen||def.bank.filter(q=>q.lv<=L).length>n?()=>go(lvl(def.id)):null);}}
 
 /* tap things in the right order. rounds = [{q, items:[{html,lbl}] in order, start, ex}] */
 function orderGame(o){let r=0,err=0,gems=0;O.setScreen('sTal',o.bg,o.back);const s=$('#sTal');
@@ -426,7 +429,7 @@ const YR_GK={id:'yr-gk',name:'יֶדַע כְּלָלִי',icon:()=>em('💡'),s
   Q(2,'מָה טָס בַּשָּׁמַיִם?','מָטוֹס',['אוֹטוֹבּוּס','רַכֶּבֶת']),
   Q(3,'כַּמָּה פְּעָמִים בַּיּוֹם כְּדַאי לְצַחְצֵחַ שִׁנַּיִם?','פַּעֲמַיִם',['אַף פַּעַם','פַּעַם בְּשָׁבוּעַ'],{art:em('🪥')}),Q(3,'מִי עוֹזֵר לְחַיּוֹת חוֹלוֹת?','וֵטֶרִינָר',['טַיָּס','סַפָּר'],{art:em('🐶')}),
   Q(3,'אָדֹם וְצָהֹב מְעֹרְבָּבִים יַחַד נוֹתְנִים...','כָּתֹם',['כָּחֹל','יָרֹק'],{art:em('🔴 + 🟡')}),Q(3,'מָה חוֹבְשִׁים עַל הָרֹאשׁ כְּשֶׁרוֹכְבִים עַל אוֹפַנַּיִם?','קַסְדָּה',['כּוֹבַע גֶּרֶב','מִשְׁקְפֵי שֶׁמֶשׁ'],{art:em('🚲')})],
- run:back=>{const L=lvl('yr-gk'),o={id:'yr-gk',title:'יֶדַע כְּלָלִי',bg:'meadow',back},go=()=>runQuiz(o,pickQs(YR_GK.bank,L,7,'yr-gk'),YR_GK.bank.filter(q=>q.lv<=L).length>7?go:null);go();}};
+ run:back=>{const L=lvl('yr-gk'),o={id:'yr-gk',title:'יֶדַע כְּלָלִי',bg:'meadow',back,lv:L,again:()=>YR_GK.run(back)},go=()=>runQuiz(o,pickQs(YR_GK.bank,L,7,'yr-gk'),YR_GK.bank.filter(q=>q.lv<=L).length>7?go:null);go();}};
 
 /* ================= 🧱 BLOCK BUILDING ================= */
 const PLANS={1:[['RRR','R.R','RRR'],['.R.','RRR','.R.'],['R..','RR.','RRR'],['RRR','.R.','.R.']],
@@ -463,7 +466,7 @@ const plusEq=(rows,cols)=>`<span class="ltr">${Array(rows).fill(cols).join(' + '
 function countQ(L){const rr=L===1?[1,2]:L===2?[2,3]:[3,5],cc=L===1?[2,3]:L===2?[2,5]:[3,5];const rows=rr[0]+Math.floor(Math.random()*(rr[1]-rr[0]+1)),cols=cc[0]+Math.floor(Math.random()*(cc[1]-cc[0]+1)),n=rows*cols;
   const cand=shuffle([n+cols,n-cols,n+1,n-1,n+rows,n+2].filter(v=>v>0&&v!==n));const ds=[...new Set(cand)].slice(0,2);
   return Q(L,rows>1?`כַּמָּה קֻבִּיּוֹת יֵשׁ בַּקִּיר? (${rows} שׁוּרוֹת, ${cols} קֻבִּיּוֹת בְּכָל שׁוּרָה)`:`כַּמָּה קֻבִּיּוֹת יֵשׁ בַּקִּיר?`,String(n),ds.map(String),{art:wall(rows,cols,pick(['K','R','B','Y'])),cls:'num',ex:rows>1?`${rows} שׁוּרוֹת שֶׁל ${cols}: ${plusEq(rows,cols)}`:`${n} קֻבִּיּוֹת`,key:rows+'x'+cols});}
-const BLK_CNT={id:'blk-count',name:'כַּמָּה קֻבִּיּוֹת?',icon:()=>wall(2,3),skill:'חשבון: שורות × עמודות (כפל ראשון)',run:back=>{const L=lvl('blk-count');const o={id:'blk-count',title:'כַּמָּה קֻבִּיּוֹת?',bg:'city',back};
+const BLK_CNT={id:'blk-count',name:'כַּמָּה קֻבִּיּוֹת?',icon:()=>wall(2,3),skill:'חשבון: שורות × עמודות (כפל ראשון)',run:back=>{const L=lvl('blk-count');const o={id:'blk-count',title:'כַּמָּה קֻבִּיּוֹת?',bg:'city',back,lv:L,again:()=>BLK_CNT.run(back)};
   const seen=new Set(),list=[];for(let t=0;list.length<6&&t<200;t++){const q=countQ(t<2&&L>1?L-1:L);if(seen.has(q.key))continue;seen.add(q.key);list.push(q);}
   lesson({...o,cards:L===1?[{art:wall(2,3,'R'),t:'כְּשֶׁיֵּשׁ שׁוּרוֹת שָׁווֹת, אֶפְשָׁר לִסְפֹּר שׁוּרָה אַחַת וּלְחַבֵּר: 3 וְעוֹד 3 זֶה 6.'}]:L===2?[{art:wall(3,4,'B'),t:'שָׁלוֹשׁ שׁוּרוֹת שֶׁל אַרְבַּע קֻבִּיּוֹת: 4 וְעוֹד 4 וְעוֹד 4 – בְּיַחַד 12.'}]:[],then:()=>runQuiz(o,list.map(q=>()=>mkQ(q)))});}};
 /* views: from above / from the front. hm[z][x] = height (z=0 front) */
@@ -477,7 +480,7 @@ function viewQ(L,kind){const hm=randHM(L);const vf=kind==='top'?topView:(x=>fron
   const ds=[...opts].filter(v=>v!==right).slice(0,2);
   return {lv:L,q:kind==='top'?'אֵיךְ הַבִּנְיָן נִרְאֶה מִלְמַעְלָה?':'אֵיךְ הַבִּנְיָן נִרְאֶה מִקָּדִימָה?',a:right,ds,art:cab(hmCols(hm),{s:30}),cls:'picb e2vopt',fmt:v=>gridSVG(v.split('/'),20),key:right+kind,
    ex:kind==='top'?'מִלְמַעְלָה רוֹאִים רַק אֵיפֹה יֵשׁ קֻבִּיּוֹת.':'מִקָּדִימָה רוֹאִים כַּמָּה גָּבוֹהַּ כָּל טוּר.'};}
-const BLK_VIEW={id:'blk-view',name:'מִלְמַעְלָה וּמִקָּדִימָה',icon:()=>cab([['BB','B'],['B','']],{s:18}),skill:'חשיבה מרחבית: מבט מלמעלה ומלפנים',run:back=>{const L=lvl('blk-view');const o={id:'blk-view',title:'מִלְמַעְלָה וּמִקָּדִימָה',bg:'city',back};
+const BLK_VIEW={id:'blk-view',name:'מִלְמַעְלָה וּמִקָּדִימָה',icon:()=>cab([['BB','B'],['B','']],{s:18}),skill:'חשיבה מרחבית: מבט מלמעלה ומלפנים',run:back=>{const L=lvl('blk-view');const o={id:'blk-view',title:'מִלְמַעְלָה וּמִקָּדִימָה',bg:'city',back,lv:L,again:()=>BLK_VIEW.run(back)};
   const kinds=L===1?['top','top','top','top','top']:L===2?['front','front','front','top','front']:['top','front','top','front','front','top'];
   const seen=new Set(),list=[];kinds.forEach(k=>{let q;for(let t=0;t<50;t++){q=viewQ(L,k);if(q.ds.length===2&&!seen.has(q.key))break;}seen.add(q.key);list.push(q);});
   const ex=[[1,1,0],[1,0,0]];

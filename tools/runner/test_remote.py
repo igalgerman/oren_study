@@ -182,6 +182,24 @@ f = Fake(("issue list", 0, json.dumps([iss])), ("pr list", 0, json.dumps([{**pr,
 assert [(x["n"], x["last"], x["pr"]) for x in r.cloud(run=f, now=NOW)] == [(140, "2026-11-26T11:45:00Z", pr["url"])]
 print("ok #246 pr_for")
 
+# #1811: a second PR of a multi-PR issue uses lane/<n>-2: found when lane/<n> has no open PR; two open -> the newest, and the log says which
+LOG = []
+_ll = r.log_line; r.log_line = LOG.append
+two = [{"number": 1810, "headRefName": "lane/1614-2", "createdAt": "2026-12-01T10:00:00Z"},
+       {"number": 1815, "headRefName": "lane/1614-3", "createdAt": "2026-12-02T10:00:00Z"},
+       {"number": 1700, "headRefName": "lane/16140", "createdAt": "2026-12-03T10:00:00Z"},
+       {"number": 1701, "headRefName": "claude/x", "createdAt": "2026-12-03T11:00:00Z"}]
+f = Fake(("--head lane/1614", 0, "[]"), ("--limit 100 --json number,headRefName,createdAt", 0, json.dumps(two[:1] + two[2:])))
+assert r.pr_for(1614, run=f) == (1810, "lane/1614-2")               # lane/1614 merged (no open PR), -2 open
+f = Fake(("--head lane/1614", 0, "[]"), ("--limit 100 --json number,headRefName,createdAt", 0, json.dumps(two)))
+LOG.clear()
+assert r.pr_for(1614, run=f) == (1815, "lane/1614-3")               # two open: the newest head
+assert any("1815" in l and "1810" in l for l in LOG), LOG           # and the line says which
+f = Fake(("--head lane/1614", 0, json.dumps([{"number": 1600, "headRefName": "lane/1614"}])), ("--limit 100 --json number,headRefName,createdAt", 0, json.dumps(two)))
+assert r.pr_for(1614, run=f) == (1600, "lane/1614")                 # plain lane/<n> still first
+r.log_line = _ll
+print("ok #1811 lane/<n>-<k>")
+
 # #297: a worker that opened a PR but never posted RESULT: DONE -> done once the PR head is quiet 10 min (log it)
 assert r.QUIET_MIN == 10
 NOW297 = calendar.timegm((2026, 11, 26, 14, 40, 0, 0, 0, 0))

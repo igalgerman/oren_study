@@ -47,6 +47,8 @@ stuck_hours = 2
 pass_lock_max_min = 10          # #1067: the watchdog ends a runner pass that holds pass.lock longer than this
 usage_idle_min = 20             # #1067: IDLE alarm (live ready issues + busy lanes) after this long
 dead_minutes = 20               # #841: a cloud session with no sign of life (comment, commit, branch, status change) this long goes back to the queue
+stuck_run_minutes = 60            # #1756: a cloud FIX / RESOLVE session with no sign of life this long is stopped (RESULT: STUCK, the normal retry/escalation follows; 0 = off). Was: up to 3 h
+long_run_warn_min = 45            # #1339: a cloud review / resolve run older than this gets ONE warning in the runner log (warn only, nothing stopped; 0 = off)
 nudge_minutes = 30              # #1057: a cloud worker silent this long gets ONE nudge; dead after nudge + nudge_grace_minutes (restart once, then an owner push)
 nudge_grace_minutes = 15
 park_minutes = 30               # a worker/reviewer waiting for the owner this long: issue parked (blocked + ready-for-human), lane freed, windows stay open
@@ -60,7 +62,7 @@ control_space = "sw-factory"           # #140/#25: the ONE main space: tabs orch
 herdr_space_old = ["oren-workers", "Oren workers"]   # #1211: names tried when the space above is not found (renamed spaces)
 control_space_old = ["oren", "Oren control"]
 recover_issue = 138              # #140: recover reports what it did in one comment on this issue (freeze/recover epic)
-cloud_watch = false             # #860: the GitHub-only checks (conflict list, stuck, parked actions, Due reminders) also run in GitHub Actions every 10 min (cloudwatch.py); the PC skips what ran in the last 15 min. Off until the owner OKs the Actions minutes (money, KEEP); on = this true AND the repo variable CLOUD_WATCH = true (the job runs only then)
+cloud_watch = true              # #860: the GitHub-only checks (conflict list, stuck, parked actions, Due reminders) also run in GitHub Actions every 10 min (cloudwatch.py); the PC skips what ran in the last 15 min. On since the owner chose option 1 on 2 Dec (#1741); cloudwatch.py does nothing and alarms when the repo is private; on = this true AND the repo variable CLOUD_WATCH = true (the job runs only then)
 
 # acting observer (observer.py, rules only), run by the watchdog every N minutes
 observer_minutes = 10   # 0 = off
@@ -87,6 +89,7 @@ handoff_alarm_min = 30             # #1213: over the limit or unreadable this lo
 handoff_busy_patterns = ["running in the background", "\\d+ (background )?(tasks?|agents?) running"]   # #923: screen text = a background task or agent is still running
 handoff_auto = true             # #924: the watchdog refreshes a control session by itself when its context is long (false = off)
 handoff_context_tokens = 150000 # #924, #1213 (was 300000): refresh at this many tokens in context (newest assistant line of the transcript)
+handoff_context_tokens_role = { orchestrator = 100000, inspector = 100000, executor = 100000 }   # #1758: soft refresh at ~100k for the long-lived control roles (was 150k); inbox keeps the common limit. Same quiet-moment rules, never mid-merge
 handoff_idle_s = 180            # #924: hc status done/idle and the screen unchanged this long
 handoff_overdue_idle_s = 20     # #1213: over the limit 30+ min (handoff_alarm_min): status done/idle this long is enough (screen redraws and owner chat <2 min ago aside); never mid-turn
 handoff_owner_facing = ["inspector", "inbox"]   # #1213: the owner gets ONE owner push line before one of these restarts fresh (over the limit 30+ min)
@@ -217,4 +220,6 @@ cycle_day = 1            # day of the month the credit renews
 # #1730: T3 = slope of the OPEN P0-P2 count over 7 daily points (same-day open+close never shows). The red was real: open P0-P2 rose from ~30-50 (26-28 Nov)
 # to ~120-130 (30 Nov - 1 Dec) after a burst of P0-P2 filings on 29-30 Nov, and is draining now (~80). Not a wrong threshold; tuned only moderately so
 # a short burst of factory filing is not red for a week, while a real stall still is: red at 15/d = about +105 open P0-P2 a week.
+# Re-fired 3 Dec at 15.24/d (0.24 over red) from the SAME burst: 7 daily points of open P0-P2 were 46,30,83,95,128,121,87,80, slope ~8/d now (yellow, falling).
+# No new tuning: red clears by itself when the burst leaves the 7-day window (~7 Dec). Do not raise red again for a drain; a steady rise > 15/d is a real stall.
 T3 = [5, 15]

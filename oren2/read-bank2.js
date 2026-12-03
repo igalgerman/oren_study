@@ -934,8 +934,11 @@ const passed={word:L=>WORD_ACTS.filter(a=>st(`rb2-${a}-${L}`)>=2).length>=2||WOR
   story:L=>R.stories.filter(s=>s.lv===L&&st('rb2-st-'+s.id)>=2&&alone('rb2-st-'+s.id)).length>=2,   /* read alone (not listened to, #355) */
   paper:L=>R.writing.paper.filter(p=>p.lv===L&&st('rb2-pp-'+p.id)).length>=2};
 const MAX={word:7,sent:6,story:5,mix:7,paper:7};
-function level(sk){if(typeof R.levelHook==='function'){const v=R.levelHook(sk);if(v)return Math.max(1,Math.min(MAX[sk],v|0));}
+function baseLevel(sk){if(typeof R.levelHook==='function'){const v=R.levelHook(sk);if(v)return Math.max(1,Math.min(MAX[sk],v|0));}
   for(let L=1;L<=MAX[sk];L++)if(!passed[sk](L))return L;return MAX[sk];}
+/* #1733 the passed-level base, moved up or down within the day by the round rule (LEARN.bandRound; word quizzes first/pw/wp pass adj) */
+function level(sk){const b=baseLevel(sk);try{return window.LEARN&&LEARN.adjLevel?LEARN.adjLevel('rb2-'+sk,b,MAX[sk]):b;}catch(e){return b;}}
+const adjOf=(sk,act,lv,again)=>({key:'rb2-'+sk,base:()=>baseLevel(sk),max:MAX[sk],act,lv,again});   /* lv = the level played; again = the activity again (at the new level) */
 R.level=level;
 R.levelOf=id=>{const sk={'read-first':'word','read-pw':'word','read-wp':'word','read-build':'word','read-sent':'sent','story-new':'story','write-mix':'mix','write-paper':'paper'}[id];
   if(!sk)return '';const L=level(sk);const lvs=R.levels[sk==='mix'?'write':sk]||[];const d=lvs.find(x=>x.lv===L);return `רמה ${L}/${MAX[sk]}`+(d&&d.p?' · '+d.p:'');};
@@ -970,13 +973,13 @@ const withAsked=gen=>{const due=R.askedDue().slice(0,3);return i=>i<due.length?a
 const otherWords=(w,n,f)=>shuffle(W.filter(x=>x!==w&&x.w!==w.w&&!R.near(x,w)&&(!f||f(x)))).slice(0,n);
 
 /* ---- library: the same activity ids, bigger graded pools ---- */
-function first(back){const L=level('word');T.quiz({id:'rb2-first-'+L,title:'אוֹת רִאשׁוֹנָה',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);const f=w.f;
+function first(back){const L=level('word');T.quiz({adj:adjOf('word','read-first',L,()=>first(back)),id:'rb2-first-'+L,title:'אוֹת רִאשׁוֹנָה',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);const f=w.f;
   const pool=shuffle([...new Set(W.map(x=>x.f))].filter(c=>!R.sameSound(c,f)));const opts=shuffle([f,pool[0],pool.find(c=>!R.sameSound(c,pool[0]))]);
   return {pr:`${pic(w.pic,1)}<div class="qq">${UI.first}</div>`,opts,ans:opts.indexOf(f),cls:'tx big2',say:'באיזו אות מתחילה המילה?',word:w.w,explain:`<span class="bigw">${w.w}</span>`,key:w.w,bank:'rb-word'};})});}
-function pw(back){const L=level('word');T.quiz({id:'rb2-pw-'+L,title:'אֵיזוֹ מִלָּה?',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);
+function pw(back){const L=level('word');T.quiz({adj:adjOf('word','read-pw',L,()=>pw(back)),id:'rb2-pw-'+L,title:'אֵיזוֹ מִלָּה?',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);
   const like=otherWords(w,2,x=>x.lv<=L&&(x.f===w.f||x.plain.length===w.plain.length));const ds=like.length>=2?like:otherWords(w,2,x=>x.lv<=L);const opts=shuffle([w,...ds]);
   return {pr:`${pic(w.pic,1)}<div class="qq">${UI.pw}</div>`,opts:opts.map(x=>x.w),ans:opts.indexOf(w),cls:'tx',reveal:()=>say(w.w),key:w.w,bank:'rb-word'};})});}
-function wp(back){const L=level('word');T.quiz({id:'rb2-wp-'+L,title:'אֵיזוֹ תְּמוּנָה?',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);const ds=[];
+function wp(back){const L=level('word');T.quiz({adj:adjOf('word','read-wp',L,()=>wp(back)),id:'rb2-wp-'+L,title:'אֵיזוֹ תְּמוּנָה?',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);const ds=[];
   for(const x of shuffle(withPic)){if(ds.length>=3)break;if(x!==w&&x.pic!==w.pic&&!R.near(x,w)&&!ds.some(d=>R.near(d,x)))ds.push(x);}const opts=shuffle([w,...ds]);
   return {pr:`<div class="bigw">${w.w}</div><div class="qq">${UI.wp}</div>`,opts:opts.map(x=>pic(x.pic)),ans:opts.indexOf(w),cls:'picb',reveal:()=>say(w.w),key:w.w,bank:'rb-word'};})});}
 /* tap tiles in order (syllables, letters or words); calls done(errors, gems). o.unit = 'syl'|'let'|'word', o.whole = the word/sentence.
@@ -1012,7 +1015,7 @@ function build(back){const L=level('word');const pool=[],nW=6;for(let t=0;pool.l
     tiles(s,{m:'rb2-build-'+L,need:w.syl,tiles:w.syl,unit:'syl',whole:w.w,head:w.pic?pic(w.pic,1):'',play:()=>say(w.w),tip:UI.build,end:()=>say(w.w)},(e,g)=>{err+=e;gems+=g|0;if(window.LEARN)try{LEARN.seen('rb-word',w.w,!e,false);}catch(x){}i++;if(i<pool.length)run();else T.finishAct('rb2-build-'+L,err,pool.length,gems,back,()=>build(back));});
     if(!w.pic)O.later(D(300),()=>say(w.w),'word');};run();}
 function sent(back){const L=level('sent');const mine=shuffle(R.ownSents(T.ownWords?T.ownWords():null));/* #1000 questions 2 and 4 of the round are the parent's own words, once each, when there are any */
-  T.quiz({id:'rb2-sent-'+L,title:'קוֹרְאִים מִשְׁפָּט',bg:'city',back,n:5,gen:i=>{const o=i===1?mine[0]:i===3?mine[1]:null;/* pick, never consume: the quiz may call gen() several times per question and skip keys asked today */if(o){const opts=shuffle([o.a,...o.ds]);
+  T.quiz({adj:adjOf('sent','read-sent',L,()=>sent(back)),id:'rb2-sent-'+L,title:'קוֹרְאִים מִשְׁפָּט',bg:'city',back,n:5,gen:i=>{const o=i===1?mine[0]:i===3?mine[1]:null;/* pick, never consume: the quiz may call gen() several times per question and skip keys asked today */if(o){const opts=shuffle([o.a,...o.ds]);
     /* the parent typed these words: escaped; data-own = no session screenshot while this card is on screen (shots.js, #462) */
     return {pr:`<div class="sent" data-own="1">${ownEsc(o.t)}</div><div class="qq">${o.q}</div>`,opts:opts.map(ownEsc),ans:opts.indexOf(o.a),cls:'tx',say:T.spk(o.q),key:o.key};}
   const q=lvPick(R.sentences,L,null,'rb-sent',x=>x.t);const opts=shuffle([q.a,...q.ds]);

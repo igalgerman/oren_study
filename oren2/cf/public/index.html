@@ -1,4 +1,4 @@
-<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>הַמַּסָּע שֶׁל נוֹעַם</title><meta name="theme-color" content="#6aa84f"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon-192.png"><script>window.__site=1</script><link rel="apple-touch-icon" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"></head><body><title>המסע של נועם</title>
+<!doctype html><html lang="he" dir="rtl" translate="no"><head><meta charset="utf-8"><meta name="google" content="notranslate"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>הַמַּסָּע שֶׁל נוֹעַם</title><meta name="theme-color" content="#6aa84f"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon-192.png"><script>window.__site=1</script><link rel="apple-touch-icon" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"></head><body><title>המסע של נועם</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -553,7 +553,7 @@ body.act #gemc,body.act #btnHome,body.act .hud-mid .chip,body.act .tpill{display
 </div>
 
 <script>
-document.documentElement.dir='rtl';document.documentElement.lang='he';
+document.documentElement.dir='rtl';document.documentElement.lang='he';/* #1818 never let a browser translate the Hebrew game into English by itself (an English-language device offers it, one tap on 'always' makes every screen English) */document.documentElement.translate=false;if(!document.querySelector('meta[name=google][content=notranslate]')){const m=document.createElement('meta');m.name='google';m.content='notranslate';document.head.appendChild(m);}
 (()=>{
 'use strict';
 const $=s=>document.querySelector(s);
@@ -4104,7 +4104,7 @@ button.shake{animation:holdshake .5s}
 .czb .cq.sel{background:#f6d860}.czb .cq.last{box-shadow:inset 0 0 0 100px rgba(255,214,0,.28)}
 .czb .cq.good{box-shadow:inset 0 0 0 100px rgba(79,191,99,.55)}
 .czb .cq.chk{background:radial-gradient(#ff6b5a 0 45%,transparent 75%),#e9b8a0}
-.czb .cq.hint{animation:czh .8s ease-in-out infinite}
+.czb .cq.hint{animation:czh .8s ease-in-out infinite;box-shadow:inset 0 0 0 4px rgba(58,143,196,.95)}
 .czb .cq.bad{animation:czx .6s}
 @keyframes czh{50%{box-shadow:inset 0 0 0 100px rgba(58,143,196,.55)}}
 @keyframes czx{0%,60%{box-shadow:inset 0 0 0 100px rgba(228,87,46,.7)}100%{box-shadow:none}}
@@ -4872,6 +4872,11 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
     const A=q._all,keep=new Set([A.ans,...A.ds.slice(0,lv)]);q.opts=A.opts.filter((_,k)=>keep.has(k));q.ans=q.opts.indexOf(A.opts[A.ans]);return q;};
   const note=(q,ok)=>{if(!ask||q._n)return;q._n=1;try{LN.record(ask,ok,true,Date.now()-(q._t||Date.now()));}catch(e){}
     if(ok){wr=0;return;}if(++wr>=2&&lv>1){lv--;wr=0;for(let j=i+1;j<qs.length;j++)fit(qs[j]);}};
+  /* #1733 o.adj={key,base:()=>star level,max,act,lv,again}: the round's first-try answers and times decide a same-day level change (LEARN.bandRound);
+     lv = the level played; again = re-runs the activity (its lesson card and questions at the new level) when this round moved the level */
+  const rd=[];let b0=0,moved=0;const adj0=()=>{if(o.adj)try{b0=o.adj.base();}catch(e){}};
+  const adj1=()=>{if(!o.adj||!LN||!LN.bandRound||!rd.length)return;try{const r=LN.bandRound(o.adj.key,{n:rd.length,ok:rd.filter(x=>x[0]).length,ms:rd.map(x=>x[1]),max:o.adj.max,base0:b0,base1:o.adj.base(),lv:o.adj.lv});
+    if(r&&r.to!==r.from){moved=1;const D=window.DAYLOG,d=new Date();if(D&&D.add)D.add(O.today(),[d.getHours()*60+d.getMinutes(),o.adj.act||o.id,0,0,0,0,'l',{lc:r.to>r.from?'u':'d',lv:r.to}]);O.persist();}}catch(e){}};
   const asked=new Set(dayQ(o.id));/* #732 the engine's due item is not asked again today while the bank has others */
   const gen=()=>{const q=o.gen(qs.length);if(!pb||q.bank||q.key==null)return q;const c=[q];/* #1736 draw until 60 draws in a row bring nothing new (a fixed 24 draws missed a flag of a 10+ bank now and then, so another one was repeated early) */for(let j=0,m=0;j<400&&m<60;j++){const x=o.gen(qs.length);if(x.key!=null&&!c.some(y=>y.key===x.key)){c.push(x);m=0;}else m++;}
     try{const fr=c.filter(x=>!seen.has(x.key)),nw=fr.filter(x=>!asked.has(x.key));const r=LN.pickItem(pb,(nw.length?nw:fr).map(x=>({k:x.key})));const x=r&&c.find(y=>y.key===r.item.k);if(x)return Object.assign(x,{bank:pb});}catch(e){}return q;};
@@ -4901,11 +4906,12 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
   const resolve=(q)=>{const ex=wrap.querySelector('.hintbox');if(q.explain){ex.hidden=false;ex.innerHTML=`<div class="cap">${q.explain}</div>`;}if(q.reveal)q.reveal(wrap.querySelector('.tqc'));};
   function pickA(k,b){if(lock||b.disabled)return;const q=qs[i];if(O.evAns)O.evAns(k===q.ans,{m:o.id,tr:tries,x:k});if(!tries)fast=(k===q.ans&&Date.now()-q._t<(HR()?HR().FAST:8000))?fast+1:0;
     if(hero===2&&k!==q.ans){/* a miss in the hero round: no loss (no wrong count, no level note), the round ends, the answer is shown */hn++;lock=true;if(window.FRIEND)window.FRIEND.onWrong({final:true,m:o.id});b.classList.add('bad');sfx.no();wrap.querySelector('.chs').children[q.ans].classList.add('show');resolve(q);heroEnd();setTimeout(next,D(2600));return;}
+    if(!tries&&hero!==2&&o.adj)rd.push([k===q.ans,Date.now()-q._t]);
     if(!tries){if(hero!==2)note(q,k===q.ans);O.emit('tq',o.id,k===q.ans);if(q.bank&&window.LEARN)try{window.LEARN.seen(q.bank,q.bkey!=null?q.bkey:q.key,k===q.ans,false);}catch(e){}}
     if(k===q.ans){if(window.TAL.rdA)window.TAL.rdA(q,tries,b);lock=true;if(window.FRIEND)window.FRIEND.onCorrect({tries,m:o.id,hard:!tries&&!(HB&&HB.step)&&Date.now()-q._t>=10000});b.classList.add('ok');sfx.ok(i);hd.take();const g=hero===2?3:tries||(HB&&HB.step)?1:2;if(hero===2){hok++;hn++;if(--hLeft<=0)setTimeout(heroEnd,0);}gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);resolve(q);setTimeout(next,D(q.explain||q.reveal?2300:1000));return;}
     tries++;err++;b.classList.add('bad');b.disabled=true;sfx.no();if(o.onWrong)o.onWrong();const fin=tries>=2||q.opts.length<=2;if(window.FRIEND)window.FRIEND.onWrong({final:fin,m:o.id});
     if(fin){lock=true;const c=wrap.querySelector('.chs').children[q.ans];c.classList.add('show');const hp=HB&&HB.el.isConnected&&tries>=2;/* #1734 the help pops up by itself only after 2 wrong answers; a 2-option question ends on the first */if(hp){HB.answer();if(q.reveal)q.reveal(wrap.querySelector('.tqc'));}else resolve(q);setTimeout(next,D(hp?4200:2600));}}
-  function next(){if(!wrap.isConnected||!onQ())return;i++;if(i>=qs.length){heroEnd();KEY=null;if(ask)try{LN.done(ask);}catch(e){}if(o.end)try{o.end(err);}catch(e){}hd.all();sfx.gem();O.say(hd.say);const oq=o.redo?true:otherQs();{const tl=S().tl,r=tl[o.id]||(tl[o.id]={s:0,n:0,b:0});if(oq)delete r.fx;else r.fx=1;}/* #1601 fx: a fixed set, never a review pick; #1618 o.redo = the lesson quiz draws a new round from its bank (seen items tracked), so it is never fixed */finishAct(o.id,err,qs.length,gems,o.back,oq?(o.redo||(()=>quiz(o))):null,o.doneTitle,hd.pi);}else if(!hero&&fast>=(HR()?HR().STREAK:3)&&qs.length-i>=2&&HR()&&window.FRIEND.heroOffer){hero=1;lock=true;window.FRIEND.heroOffer(wrap,y=>{if(!wrap.isConnected)return;lock=false;if(y)heroStart();else heroLog(0);render();});}else render();}
+  function next(){if(!wrap.isConnected||!onQ())return;i++;if(i>=qs.length){heroEnd();KEY=null;if(ask)try{LN.done(ask);}catch(e){}adj0();if(o.end)try{o.end(err);}catch(e){}hd.all();sfx.gem();O.say(hd.say);const oq=o.redo?true:otherQs();{const tl=S().tl,r=tl[o.id]||(tl[o.id]={s:0,n:0,b:0});if(oq)delete r.fx;else r.fx=1;}/* #1601 fx: a fixed set, never a review pick; #1618 o.redo = the lesson quiz draws a new round from its bank (seen items tracked), so it is never fixed */const ag=o.redo||(()=>quiz(o));finishAct(o.id,err,qs.length,gems,o.back,oq?(()=>moved&&o.adj&&o.adj.again?o.adj.again():ag()):null,o.doneTitle,hd.pi);adj1();}else if(!hero&&fast>=(HR()?HR().STREAK:3)&&qs.length-i>=2&&HR()&&window.FRIEND.heroOffer){hero=1;lock=true;window.FRIEND.heroOffer(wrap,y=>{if(!wrap.isConnected)return;lock=false;if(y)heroStart();else heroLog(0);render();});}else render();}
   KEY=e=>{if(wrap.hidden)return;if(/^[1-9]$/.test(e.key)){const b=wrap.querySelector('.chs')&&wrap.querySelector('.chs').children[+e.key-1];if(b)b.click();}};
   window.__quiz={get keys(){return qs.map(q=>q.key||(q.pr+"|"+q.ans));},get ans(){return qs[i]&&qs[i].ans;},get i(){return i;},get wrap(){return wrap;}};
   render();}
@@ -6064,11 +6070,11 @@ let warned={},lockEl=null,lockKind='',tEnd=0,grace=0,graceEl=null,lastPull=0;
 const unlockMsg='אַבָּא אוֹ אִמָּא נָתְנוּ לְךָ עוֹד זְמַן! 🎉';
 function unlock(happy){if(lockEl){lockEl.remove();lockEl=null;}document.body.classList.remove('tlocked');if(happy){const pr=T.S().prof||{};const c=h('div','tlock tyay',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${unlockMsg}</h2></div>`);document.body.appendChild(c);sfx.win();O.rain&&O.rain();O.say(T.spk(unlockMsg));setTimeout(()=>c.remove(),3500);c.onclick=()=>c.remove();}if((O.save.snd|0)>=2)O.musicStart();}
 function timeUp(kind){if(lockEl&&lockEl.isConnected)return;endGrace();/* #838 play log: today's time is over (kind: bed, done, time), once per showing */O.track&&O.track('timeup',{kind});O.hush&&O.hush();O.musicStop();const n=doneN();lockKind=kind;const pr=T.S().prof||{};
-  const head=kind==='bed'?'זְמַן לָנוּחַ':kind==='done'?'סִיַּמְתָּ אֶת הַמְּשִׂימוֹת שֶׁל הַיּוֹם!':'הַזְּמַן שֶׁל הַיּוֹם הִסְתַּיֵּם, עָשִׂיתָ הַרְבֵּה!';
+  const head=kind==='bed'?'זְמַן לָנוּחַ':kind==='ask'?'עָשִׂיתָ הַרְבֵּה הַיּוֹם!':kind==='done'?'סִיַּמְתָּ אֶת הַמְּשִׂימוֹת שֶׁל הַיּוֹם!':'הַזְּמַן שֶׁל הַיּוֹם הִסְתַּיֵּם, עָשִׂיתָ הַרְבֵּה!';
   lockEl=h('div','tlock',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${head}</h2><div class="sub">כָּל הַכָּבוֹד הַיּוֹם, נוֹעַם!${n?` סִיַּמְתָּ ${n===1?'מְשִׂימָה אַחַת':`${n} מְשִׂימוֹת`}.`:''}<br>הַמֹּחַ וְהַגּוּף צְרִיכִים גַּם לָנוּחַ וּלְשַׂחֵק בַּחוּץ.<br>הַכֹּל שָׁמוּר. נִתְרָאֶה מָחָר 👋</div></div>`);
-  const row=h('div','btnrow');const pb=h('button','bigbtn plain sm tpb','🔒 <span>להורים</span>');/* #8: a small parent button, not a kid button */pb.onclick=()=>login(()=>{const ov=$('#ov');ov.hidden=false;ov.innerHTML=kind==='done'?'<div class="card"><h2>להמשיך לשחק היום?</h2></div>':'<div class="card"><h2>כמה להוסיף להיום?</h2></div>';const r=h('div','btnrow');
+  const row=h('div','btnrow');const pb=h('button','bigbtn plain sm tpb','🔒 <span>להורים</span>');/* #8: a small parent button, not a kid button */pb.onclick=()=>login(()=>{const ov=$('#ov');ov.hidden=false;ov.innerHTML=kind==='done'||kind==='ask'?'<div class="card"><h2>להמשיך לשחק היום?</h2></div>':'<div class="card"><h2>כמה להוסיף להיום?</h2></div>';const r=h('div','btnrow');
       const give=f=>{f();if(kind==='bed')LIM().bedOff=O.today();if(kind==='done')LIM().doneOff=O.today();pnow();ov.hidden=true;parentOn=false;unlock(false);};
-      if(kind==='done'){const b=h('button','bigbtn sm','<span>להמשיך לשחק היום</span>');b.onclick=()=>give(()=>{});r.appendChild(b);}
+      if(kind==='done'||kind==='ask'){const b=h('button','bigbtn sm','<span>להמשיך לשחק היום</span>');b.onclick=()=>give(()=>{});r.appendChild(b);}
       else[[10,'+10 דק׳'],[20,'+20 דק׳'],[30,'+30 דק׳']].forEach(([v,n2])=>{const b=h('button','bigbtn sm','<span>'+n2+'</span>');b.onclick=()=>give(()=>grant(v));r.appendChild(b);});
       const c=h('button','bigbtn plain sm','<span>ביטול</span>');c.onclick=()=>{ov.hidden=true;parentOn=false;};r.appendChild(c);ov.firstChild.appendChild(r);});
   row.appendChild(pb);lockEl.firstChild.appendChild(row);document.body.appendChild(lockEl);document.body.classList.add('tlocked');O.say(T.spk(head+' כָּל הַכָּבוֹד הַיּוֹם, נוֹעַם! נִתְרָאֶה מָחָר.'));}
@@ -6080,8 +6086,13 @@ const bedNow=()=>{const l=LIM();return l.bed&&new Date().getHours()>=l.bed&&l.be
 const kidSide=()=>!(parentOn||O.isParentPlay||$('#hud').hidden||!$('#sPar').hidden);
 /* the parent's switch: stop him when the day's tasks are all done (default OFF) */
 const doneStop=()=>{const l=LIM();if(!l.stopDone||l.doneOff===O.today())return false;const d=T.S().daily;return !!(d&&d.d===O.today()&&d.t.length&&d.done.every(x=>x));};
-function limCheck(){const left=T.limLeft(),bed=bedNow();const timeOver=!!(left&&left.min<=0);const byTasks=!bed&&!timeOver&&doneStop();const over=bed||timeOver||byTasks;pill(left);
-  if(lockEl&&lockEl.isConnected){if(!over){const k=lockKind;lockKind='';unlock(k!=='bed'||!bedNow());}return;}
+/* #1727 the parent's "stop him when the day's tasks are done" no longer locks by itself: the game asks the parent once a day (T.askStop is the answer "לנעול") */
+let askedDone='';
+T.askStop=()=>timeUp('ask');
+function limCheck(){const left=T.limLeft(),bed=bedNow();const timeOver=!!(left&&left.min<=0);const byTasks0=!bed&&!timeOver&&doneStop();
+  if(byTasks0&&askedDone!==O.today()&&kidSide()&&window.HEALTH&&HEALTH.lockAsk){const n=doneN(),r='סיים '+(n===1?'משימה אחת':n+' משימות');if(HEALTH.lockAsk(r)||HEALTH.lq().some(x=>x.d===O.today()&&x.x===r))askedDone=O.today();}
+  const byTasks=false;const over=bed||timeOver;pill(left);
+  if(lockEl&&lockEl.isConnected){if(lockKind==='ask')return;if(!over){const k=lockKind;lockKind='';unlock(k!=='bed'||!bedNow());}return;}
   if(!over){endGrace();graceDone=0;if(left&&kidSide())warn(left);return;}/* #1452 the spoken reminders are for the child side only, never a parent screen */
   if(!kidSide())return;
   if(bed){if($('#sPlay').hidden)timeUp('bed');return;}
@@ -7366,7 +7377,8 @@ H.MEAL_WIN=60;H.MEAL_MIN=10;
 /* read with defaults; nothing is written until a parent changes something (so the kid's device never makes the family settings look newer) */
 function cfg(){const c=T.S().set.hl||{};const m={};MEALS.forEach(([k])=>{const v=(c.mt||{})[k];if(/^\d\d:\d\d$/.test(v||''))m[k]=v;});   /* #1434 meal pauses only at times a parent typed (set.hl.mt); the old defaults in set.hl.meals are ignored */
   return {off:Object.assign({},c.off||{}),meals:m,brk:[15,20,30].includes(c.brk)?c.brk:20,thr:[0,15,30].includes(c.thr)?c.thr:15};}   /* #1725 topic suggestion: 0 = off, 15 (default), 30 minutes */
-H.setCfg=(k,v)=>{const st=T.S().set;const c=st.hl=st.hl||{};if(k==='meals'){c.mt=Object.assign({},c.mt||{},v);for(const x of Object.keys(c.mt))if(!c.mt[x])delete c.mt[x];if(c.off&&c.off.meal&&Object.values(v).some(Boolean))delete c.off.meal;}   /* #1434 typing a time turns meals on: an old off.meal (its chip is gone) never hides it */else if(k==='off')c[k]=Object.assign({},cfg()[k],v);else c[k]=v;if(k==='off')for(const x of Object.keys(c.off))if(!c.off[x])delete c.off[x];O.persist();};
+const SETS=()=>T.S().set;   /* #1727 the settings object (set.hl, set.lq): written through this call, not an alias of the save */
+H.setCfg=(k,v)=>{const c=SETS().hl=SETS().hl||{};if(k==='meals'){c.mt=Object.assign({},c.mt||{},v);for(const x of Object.keys(c.mt))if(!c.mt[x])delete c.mt[x];if(c.off&&c.off.meal&&Object.values(v).some(Boolean))delete c.off.meal;}   /* #1434 typing a time turns meals on: an old off.meal (its chip is gone) never hides it */else if(k==='off')c[k]=Object.assign({},cfg()[k],v);else c[k]=v;if(k==='off')for(const x of Object.keys(c.off))if(!c.off[x])delete c.off[x];O.persist();};
 H.cfg=cfg;
 function day(t){const s=T.S();s.health=s.health||{};const d=dayOf(t==null?now():t);let r=s.health[d];
   if(!r){r=s.health[d]={};const ks=Object.keys(s.health).sort();ks.slice(0,Math.max(0,ks.length-60)).forEach(k=>delete s.health[k]);}
@@ -7415,6 +7427,7 @@ H.check=()=>{{const st=T.S().set;if(st&&st.msg!==undefined){delete st.msg;O.pers
   const atEnd=!!pend&&!!pend.ready,menu=['sHome','sKing'].includes(scr()),notPlay=!vis('#sPlay');
   const m=mealDue();if(m&&(atEnd||menu||(notPlay&&t-mealAt(m,t)>5*60000)))return showMeal(m);
   const bd=breakDue();if(bd&&(atEnd||menu||(notPlay&&bd>5*60)))return showBreak();
+  if(lqCheck(atEnd,menu))return;
   if(atEnd){const p=pend;pend=null;if(topicDue(p.dm))return showTopic(p.dm);}};
 /* #1434 a meal pause is on screen: it ends now (no reload) when a parent cleared its time or turned meal pauses off, on any device (the family sync brings the setting) */
 function mealLock(){const el=document.querySelector('.hlock.hmeal');if(!el)return false;const k=el.dataset.k,c=cfg();if(c.meals[k]&&!c.off.meal)return true;
@@ -7551,6 +7564,49 @@ function topicHead(d){return d.id==='arcade'?'שִׂחַקְנוּ הַמּוֹ�
 /* #266 the chooser's fixed clips, for pregen */
 T.addChoices&&T.addChoices(DOMS.map(d=>d.n).concat(['לְהַמְשִׁיךְ לְשַׂחֵק']));T.addSay&&T.addSay(DOMS.map(d=>topicHead(d)+' '+TOPSUB));
 H.showTopic=showTopic;
+
+/* ---------- #1727 the game never locks by itself: it asks the parent (a phone notification: לנעול / לא לנעול / לנדנד); no answer = no lock ----------
+   set.lq.q = [{i, d (day), t, x (reason), a (0 | lock | no | nudge), at, by, k (1 = the kid's device acted)}]; synced like set.rem; only the kid's play device
+   asks and acts (O.kidDev, #617); the parent's phone only answers. At most 3 requests a day, one open at a time (2 h), a reason the parent refused is not asked again today. */
+const LQ_MAX=3,LQ_OLD=2*3600e3,NUDGE='אוּלַי נְנַסֶּה מַשֶּׁהוּ אַחֵר?',LQ_WHAT={lock:'לנעול',no:'לא לנעול',nudge:'לנדנד'};
+H.lq=()=>{const l=(T.S().set||{}).lq;return l&&Array.isArray(l.q)?l.q:[];};
+const lqOpen=x=>!x.a&&now()-x.t<LQ_OLD;
+H.lockAsk=reason=>{reason=String(reason||'').trim().slice(0,80);if(!reason||off()||(O.kidDev&&!O.kidDev()))return false;
+  const q=H.lq(),d=O.today();
+  if(q.filter(x=>x.d===d).length>=LQ_MAX||q.some(lqOpen)||q.some(x=>x.d===d&&x.x===reason&&x.a==='no'))return false;
+  const x={i:now().toString(36)+Math.random().toString(36).slice(2,6),d,t:now(),x:reason,a:0};SETS().lq={q:q.concat([x]).slice(-20)};O.persist();O.famNow&&O.famNow();
+  const f=O.family;if(f)try{fetch('/api/pp/'+f+'/ask',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({i:x.i,x:reason})}).catch(()=>{});}catch(e){}
+  return true;};
+H.lqAnswer=(i,a)=>{if(!LQ_WHAT[a])return false;const x=H.lq().find(y=>y.i===i);if(!x||x.a)return false;x.a=a;x.at=now();x.by=O.dev;T.S().set.lq={q:H.lq().slice()};O.persist();O.famNow&&O.famNow();return true;};
+function lqCheck(atEnd,menu){if(!atEnd&&!menu)return false;const x=H.lq().find(y=>(y.a==='lock'||y.a==='nudge')&&!y.k&&y.at&&now()-y.at<LQ_OLD&&(!O.kidDev||O.kidDev(y)));if(!x)return false;
+  x.k=1;T.S().set.lq={q:H.lq().slice()};O.persist();O.famNow&&O.famNow();
+  if(x.a==='lock'){T.askStop&&T.askStop();return true;}
+  const el=lock('hnudge',`<div class="hfr"><span class="hav bob">${friend()}</span></div><h2>${NUDGE}</h2>`);const o=h('button','bigbtn hcont','<span>לְהַמְשִׁיךְ</span>');o.onclick=()=>{sfx.pop&&sfx.pop(1);close();after();};el.firstChild.appendChild(o);
+  sfx.star&&sfx.star(0);say(NUDGE);return true;}
+T.addSay&&T.addSay([NUDGE]);T.addChoices&&T.addChoices(['לְהַמְשִׁיךְ']);
+/* the parent's phone: one "לקבל התראות" button (Web Push), and the day's requests with their answers */
+const PPK='oren4-pp';
+const ppOn=()=>{try{return localStorage.getItem(PPK)==='1';}catch(e){return false;}};
+const ppCan=()=>!!(O.family&&navigator.serviceWorker&&window.PushManager&&window.Notification);
+H.pushSub=async on=>{if(!ppCan())return false;const fam=O.family,post=(p,b)=>fetch('/api/pp/'+fam+'/'+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});
+  const reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;
+  if(on){const k=(await(await fetch('/api/pp/key')).json()).key;if(!k)return false;if(await Notification.requestPermission()!=='granted')return false;
+    const b=atob(k.replace(/-/g,'+').replace(/_/g,'/')),a=new Uint8Array(b.length);for(let n=0;n<b.length;n++)a[n]=b.charCodeAt(n);
+    const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:a});await post('sub',{endpoint:sub.endpoint});try{localStorage.setItem(PPK,'1');}catch(e){}return true;}
+  const sub=await reg.pushManager.getSubscription();if(sub){await post('unsub',{endpoint:sub.endpoint});await sub.unsubscribe();}try{localStorage.removeItem(PPK);}catch(e){}return true;};
+H.lqView=(box,d,sec,re)=>{const L=H.lq().filter(x=>x.d===d).sort((a,b)=>b.t-a.t),can=ppCan();if(!L.length&&!can)return;
+  const s=sec(box,'🔔 בקשות נעילה','<div class="pnote">המשחק אף פעם לא נועל לבד: הוא שואל אתכם. בלי תשובה — לא ננעל.</div>');
+  if(can&&d===O.today()){const b=h('button','pchip hppbtn'+(ppOn()?' on':''),ppOn()?'🔔 התראות פועלות · לבטל':'🔔 לקבל התראות');b.onclick=()=>{b.disabled=true;H.pushSub(!ppOn()).catch(()=>{}).then(()=>re&&re());};s.appendChild(b);}
+  L.forEach(x=>{const r=h('div','hlqrow'),hh=new Date(x.t),tm=String(hh.getHours()).padStart(2,'0')+':'+String(hh.getMinutes()).padStart(2,'0');
+    r.appendChild(h('div','hlqx',tm+' · '+x.x));
+    if(lqOpen(x)&&d===O.today()){const g=h('div','popt');Object.entries(LQ_WHAT).forEach(([a,n])=>{const b=h('button','pchip big hlq-'+a,n);b.onclick=()=>{H.lqAnswer(x.i,a);sfx.yes&&sfx.yes(1);re&&re();};g.appendChild(b);});r.appendChild(g);}
+    else r.appendChild(h('div','hlqa',x.a?({lock:'נעלנו',no:'לא נעלנו',nudge:'נדנדנו'})[x.a]+(x.k?' · נועם שמע ✓':' · נשלח…'):'ללא תשובה — לא ננעל'));
+    s.appendChild(r);});};
+/* a tap on the notification opens the game at /?lq=<lock|no|nudge|open>&i=<id>: the answer is written once the family save has brought the request */
+(()=>{const m=/[?&]lq=(lock|no|nudge|open)&i=([\w-]{1,40})/.exec(location.search);if(!m)return;let n=0;
+  const done=()=>{try{history.replaceState(null,'',location.pathname);}catch(e){}};
+  const go=()=>{if(m[1]==='open'){done();T.login&&T.login(()=>T.parentPanel('day'));return true;}if(H.lqAnswer(m[2],m[1])){done();return true;}return false;};
+  const tryit=()=>{if(go()||++n>40)return;setTimeout(tryit,1500);};setTimeout(tryit,1500);})();
 
 /* ---------- parent panel (no nikud) ---------- */
 /* part: 'today' = the reminder + today's log (day tab), 'set' = the settings (settings tab), none = all */
@@ -10027,8 +10083,11 @@ const passed={word:L=>WORD_ACTS.filter(a=>st(`rb2-${a}-${L}`)>=2).length>=2||WOR
   story:L=>R.stories.filter(s=>s.lv===L&&st('rb2-st-'+s.id)>=2&&alone('rb2-st-'+s.id)).length>=2,   /* read alone (not listened to, #355) */
   paper:L=>R.writing.paper.filter(p=>p.lv===L&&st('rb2-pp-'+p.id)).length>=2};
 const MAX={word:7,sent:6,story:5,mix:7,paper:7};
-function level(sk){if(typeof R.levelHook==='function'){const v=R.levelHook(sk);if(v)return Math.max(1,Math.min(MAX[sk],v|0));}
+function baseLevel(sk){if(typeof R.levelHook==='function'){const v=R.levelHook(sk);if(v)return Math.max(1,Math.min(MAX[sk],v|0));}
   for(let L=1;L<=MAX[sk];L++)if(!passed[sk](L))return L;return MAX[sk];}
+/* #1733 the passed-level base, moved up or down within the day by the round rule (LEARN.bandRound; word quizzes first/pw/wp pass adj) */
+function level(sk){const b=baseLevel(sk);try{return window.LEARN&&LEARN.adjLevel?LEARN.adjLevel('rb2-'+sk,b,MAX[sk]):b;}catch(e){return b;}}
+const adjOf=(sk,act,lv,again)=>({key:'rb2-'+sk,base:()=>baseLevel(sk),max:MAX[sk],act,lv,again});   /* lv = the level played; again = the activity again (at the new level) */
 R.level=level;
 R.levelOf=id=>{const sk={'read-first':'word','read-pw':'word','read-wp':'word','read-build':'word','read-sent':'sent','story-new':'story','write-mix':'mix','write-paper':'paper'}[id];
   if(!sk)return '';const L=level(sk);const lvs=R.levels[sk==='mix'?'write':sk]||[];const d=lvs.find(x=>x.lv===L);return `רמה ${L}/${MAX[sk]}`+(d&&d.p?' · '+d.p:'');};
@@ -10063,13 +10122,13 @@ const withAsked=gen=>{const due=R.askedDue().slice(0,3);return i=>i<due.length?a
 const otherWords=(w,n,f)=>shuffle(W.filter(x=>x!==w&&x.w!==w.w&&!R.near(x,w)&&(!f||f(x)))).slice(0,n);
 
 /* ---- library: the same activity ids, bigger graded pools ---- */
-function first(back){const L=level('word');T.quiz({id:'rb2-first-'+L,title:'אוֹת רִאשׁוֹנָה',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);const f=w.f;
+function first(back){const L=level('word');T.quiz({adj:adjOf('word','read-first',L,()=>first(back)),id:'rb2-first-'+L,title:'אוֹת רִאשׁוֹנָה',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);const f=w.f;
   const pool=shuffle([...new Set(W.map(x=>x.f))].filter(c=>!R.sameSound(c,f)));const opts=shuffle([f,pool[0],pool.find(c=>!R.sameSound(c,pool[0]))]);
   return {pr:`${pic(w.pic,1)}<div class="qq">${UI.first}</div>`,opts,ans:opts.indexOf(f),cls:'tx big2',say:'באיזו אות מתחילה המילה?',word:w.w,explain:`<span class="bigw">${w.w}</span>`,key:w.w,bank:'rb-word'};})});}
-function pw(back){const L=level('word');T.quiz({id:'rb2-pw-'+L,title:'אֵיזוֹ מִלָּה?',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);
+function pw(back){const L=level('word');T.quiz({adj:adjOf('word','read-pw',L,()=>pw(back)),id:'rb2-pw-'+L,title:'אֵיזוֹ מִלָּה?',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);
   const like=otherWords(w,2,x=>x.lv<=L&&(x.f===w.f||x.plain.length===w.plain.length));const ds=like.length>=2?like:otherWords(w,2,x=>x.lv<=L);const opts=shuffle([w,...ds]);
   return {pr:`${pic(w.pic,1)}<div class="qq">${UI.pw}</div>`,opts:opts.map(x=>x.w),ans:opts.indexOf(w),cls:'tx',reveal:()=>say(w.w),key:w.w,bank:'rb-word'};})});}
-function wp(back){const L=level('word');T.quiz({id:'rb2-wp-'+L,title:'אֵיזוֹ תְּמוּנָה?',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);const ds=[];
+function wp(back){const L=level('word');T.quiz({adj:adjOf('word','read-wp',L,()=>wp(back)),id:'rb2-wp-'+L,title:'אֵיזוֹ תְּמוּנָה?',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);const ds=[];
   for(const x of shuffle(withPic)){if(ds.length>=3)break;if(x!==w&&x.pic!==w.pic&&!R.near(x,w)&&!ds.some(d=>R.near(d,x)))ds.push(x);}const opts=shuffle([w,...ds]);
   return {pr:`<div class="bigw">${w.w}</div><div class="qq">${UI.wp}</div>`,opts:opts.map(x=>pic(x.pic)),ans:opts.indexOf(w),cls:'picb',reveal:()=>say(w.w),key:w.w,bank:'rb-word'};})});}
 /* tap tiles in order (syllables, letters or words); calls done(errors, gems). o.unit = 'syl'|'let'|'word', o.whole = the word/sentence.
@@ -10105,7 +10164,7 @@ function build(back){const L=level('word');const pool=[],nW=6;for(let t=0;pool.l
     tiles(s,{m:'rb2-build-'+L,need:w.syl,tiles:w.syl,unit:'syl',whole:w.w,head:w.pic?pic(w.pic,1):'',play:()=>say(w.w),tip:UI.build,end:()=>say(w.w)},(e,g)=>{err+=e;gems+=g|0;if(window.LEARN)try{LEARN.seen('rb-word',w.w,!e,false);}catch(x){}i++;if(i<pool.length)run();else T.finishAct('rb2-build-'+L,err,pool.length,gems,back,()=>build(back));});
     if(!w.pic)O.later(D(300),()=>say(w.w),'word');};run();}
 function sent(back){const L=level('sent');const mine=shuffle(R.ownSents(T.ownWords?T.ownWords():null));/* #1000 questions 2 and 4 of the round are the parent's own words, once each, when there are any */
-  T.quiz({id:'rb2-sent-'+L,title:'קוֹרְאִים מִשְׁפָּט',bg:'city',back,n:5,gen:i=>{const o=i===1?mine[0]:i===3?mine[1]:null;/* pick, never consume: the quiz may call gen() several times per question and skip keys asked today */if(o){const opts=shuffle([o.a,...o.ds]);
+  T.quiz({adj:adjOf('sent','read-sent',L,()=>sent(back)),id:'rb2-sent-'+L,title:'קוֹרְאִים מִשְׁפָּט',bg:'city',back,n:5,gen:i=>{const o=i===1?mine[0]:i===3?mine[1]:null;/* pick, never consume: the quiz may call gen() several times per question and skip keys asked today */if(o){const opts=shuffle([o.a,...o.ds]);
     /* the parent typed these words: escaped; data-own = no session screenshot while this card is on screen (shots.js, #462) */
     return {pr:`<div class="sent" data-own="1">${ownEsc(o.t)}</div><div class="qq">${o.q}</div>`,opts:opts.map(ownEsc),ans:opts.indexOf(o.a),cls:'tx',say:T.spk(o.q),key:o.key};}
   const q=lvPick(R.sentences,L,null,'rb-sent',x=>x.t);const opts=shuffle([q.a,...q.ds]);
@@ -10734,10 +10793,15 @@ const coachSay=t=>{const F=window.FRIEND;let ok=false;try{ok=!!(F&&F.hint&&F.hin
 const COACHED=[];   /* the lines the coach said on this page (the tests read it) */
 const coach=t=>{COACHED.push(t);if(COACHED.length>40)COACHED.shift();return coachSay(t);};
 /* #1742 the coach shows it on the board: the squares light up one after the other, then he says "עַכְשָׁו אַתָּה!" (every lesson, the game too) */
-const SHOW={n:0,shown:0,said:false};
-function litShow(el,sqs,then){SHOW.n=sqs.length;SHOW.shown=0;SHOW.said=false;let k=0;
-  const last=()=>{SHOW.said=true;coachSay(NOW);if(then)then();setTimeout(()=>el.querySelectorAll('.cq.lit').forEach(c=>c.classList.remove('lit')),D(1200));};
-  const step=()=>{if(!el.isConnected)return;if(k>=sqs.length)return last();const c=el.querySelector(`.cq[data-s="${sqs[k++]}"]`);if(c)c.classList.add('lit');SHOW.shown=k;setTimeout(step,D(450));};
+const SHOW={n:0,shown:0,said:false,hold:0,quiet:false,id:0};
+/* #1765 the screen's auto-read (#398) must not cut the coach's story: while he talks the auto-read is held (__autoSaid in the future); the hold ends with the show, or on a tap (then the show ends quietly, no "now you") */
+function holdAuto(ms,wrap){const id=++SHOW.id;SHOW.quiet=false;SHOW.hold=Date.now()+ms;window.__autoSaid=SHOW.hold;
+  const rel=()=>{if(SHOW.id===id&&SHOW.hold){SHOW.hold=0;window.__autoSaid=Date.now();}};
+  SHOW.release=rel;setTimeout(rel,ms);
+  if(wrap)wrap.addEventListener('pointerdown',()=>{if(SHOW.hold){SHOW.quiet=true;rel();}},{once:true});}
+function litShow(el,sqs,then){SHOW.n=sqs.length;SHOW.shown=0;SHOW.said=false;let k=0;const id=SHOW.id;
+  const last=()=>{SHOW.said=true;if(SHOW.id!==id||SHOW.quiet){if(then)then();return;}if(SHOW.release)SHOW.release();coachSay(NOW);if(then)then();setTimeout(()=>el.querySelectorAll('.cq.lit').forEach(c=>c.classList.remove('lit')),D(1200));};
+  const step=()=>{if(!el.isConnected||SHOW.quiet||SHOW.id!==id)return;if(k>=sqs.length)return last();const c=el.querySelector(`.cq[data-s="${sqs[k++]}"]`);if(c)c.classList.add('lit');SHOW.shown=k;setTimeout(step,D(450));};
   setTimeout(step,D(600));}
 
 /* ---------- a short lesson = a few tasks; each task calls done(errors) once ---------- */
@@ -10751,7 +10815,7 @@ function lesson(id,title,tasks,back,opts={}){let i=0,err=0,gems=0;O.setScreen('s
     if(!was&&STICK[id]&&fin(id)){const sl=stickLine(id);sub=sub?sub+' '+sl:sl;}   /* #1750 a new sticker the first time a chapter is done */
     T.result({title:opts.done||'כָּל הַכָּבוֹד!',sub,stars:st,gems:gems+bonus,back,again:opts.again});}
   window.__quiz={get ans(){return CUR&&CUR.ans?CUR.ans():undefined;},get i(){return i;},get wrap(){return wrap;}};
-  show();if(opts.coach){if(CUR&&CUR.el&&CUR.lit&&CUR.lit.length)litShow(CUR.el,CUR.lit);else{SHOW.n=0;SHOW.said=true;coachSay(NOW);}}}
+  show();if(opts.coach){if(CUR&&CUR.el&&CUR.lit&&CUR.lit.length){holdAuto(8000+CUR.lit.length*D(450)+D(1200),wrap);litShow(CUR.el,CUR.lit);}else{holdAuto(8000,wrap);SHOW.n=0;SHOW.said=true;coachSay(NOW);}}}
 const prompt=(wrap,html,sub)=>{const c=h('div','prq tqc czq',`<div class="qq">${html}</div>${sub?`<div class="czsub">${sub}</div>`:''}`);wrap.appendChild(c);say(html+(sub?' '+sub:''));return c;};
 const note=(wrap)=>{const n=h('div','lcap czmsg','');wrap.appendChild(n);return n;};
 /* multiple choice (same look as the game's quizzes; .chs children so the shared test loop can answer) */
@@ -11279,7 +11343,9 @@ Object.defineProperty(window.CHESS,'cur',{get:()=>CUR});
 const {h,$,pick,shuffle,ICON}=O;const sfx=O.sfx,D=O.D;
 const SV=(vb,body,cls='')=>`<svg class="e2svg ${cls}" viewBox="${vb}" aria-hidden="true">${body}</svg>`;
 const em=(e,c='')=>`<span class="e2em ${c}">${e}</span>`;
-const lvl=id=>{const c=T.S().tl[id]||{};const s=c.s|0;return 1+(s>=2?1:0)+(s>=3&&(c.n|0)>=2?1:0);};
+const lvl0=id=>{const c=T.S().tl[id]||{};const s=c.s|0;return 1+(s>=2?1:0)+(s>=3&&(c.n|0)>=2?1:0);};
+/* #1733 the star level, moved up or down within the day by the round rule (LEARN.bandRound) */
+const lvl=id=>{const b=lvl0(id);try{return window.LEARN&&LEARN.adjLevel?LEARN.adjLevel('x2-'+id,b,3):b;}catch(e){return b;}};
 let STEP=null;const setStep=f=>{STEP=f;};O.on&&O.on('screen',()=>{STEP=null;});
 let uid=0;
 
@@ -11469,12 +11535,13 @@ function pickQs(bank,L,n,id){const ok=bank.filter(q=>q.lv<=L),LN=window.LEARN;
     if(got.length===n)return got.sort((a,b)=>a.lv-b.lv);}catch(e){}
   const pool=shuffle(ok);pool.sort((a,b)=>(b.lv===L)-(a.lv===L));return pool.slice(0,Math.min(n,pool.length)).map(q=>id?Object.assign({},q,{bank:'x2-'+id}):q).sort((a,b)=>a.lv-b.lv);/* #1618 a bank of one round or less is tagged too: its answers are recorded, so the parent's runway sees it run out */}
 const mkQ=q=>{const opts=shuffle([q.a,...q.ds]);return {pr:`${q.art?`<div class="e2art sm">${q.art}</div>`:''}<div class="qq">${q.q}</div>`,opts:opts.map(x=>q.fmt?q.fmt(x):x),ans:opts.indexOf(q.a),cls:(q.cls||'tx')+' e2o',key:q.q+'|'+q.a,explain:q.ex||'',bank:q.bank,bkey:q.q};};
-function runQuiz(o,list,redo){STEP=null;T.quiz({id:o.id,title:o.title,bg:o.bg,back:o.back,n:list.length,redo,gen:i=>typeof list[i]==='function'?list[i]():mkQ(list[i])});}
+function runQuiz(o,list,redo){STEP=null;T.quiz({adj:{key:'x2-'+o.id,base:()=>lvl0(o.id),max:3,act:o.id,lv:o.lv,again:o.again},id:o.id,title:o.title,bg:o.bg,back:o.back,n:list.length,redo,gen:i=>typeof list[i]==='function'?list[i]():mkQ(list[i])});}
 /* a lesson + quiz activity: def = {id,name,icon,bg,title,cards:[{lv,art,t}],bank:[Q...],n} */
-function lessonAct(def){let o;return Object.assign({},def,{run:back=>{const L=lvl(def.id);o={id:def.id,title:def.title||def.name,bg:def.bg,back};
+function lessonAct(def){let o;const act=Object.assign({},def,{run:back=>{const L=lvl(def.id);o={id:def.id,title:def.title||def.name,bg:def.bg,back,again:()=>act.run(back)};/* #1733 again after a level change: the new level's lesson card too */
   const cards=def.cards.filter(c=>c.lv===L);lesson({...o,cards,then:()=>go(L)});}});
+  return act;
   /* #1618 one round; "again" draws the next one from the bank (seen items tracked), only while the bank holds more than one round */
-  function go(L){const n=def.n||6,qs=def.gen?def.gen(L):pickQs(def.bank,L,n,def.id);runQuiz(o,qs,def.gen||def.bank.filter(q=>q.lv<=L).length>n?()=>go(L):null);}}
+  function go(L){o.lv=L;const n=def.n||6,qs=def.gen?def.gen(L):pickQs(def.bank,L,n,def.id);runQuiz(o,qs,def.gen||def.bank.filter(q=>q.lv<=L).length>n?()=>go(lvl(def.id)):null);}}
 
 /* tap things in the right order. rounds = [{q, items:[{html,lbl}] in order, start, ex}] */
 function orderGame(o){let r=0,err=0,gems=0;O.setScreen('sTal',o.bg,o.back);const s=$('#sTal');
@@ -11699,7 +11766,7 @@ const YR_GK={id:'yr-gk',name:'יֶדַע כְּלָלִי',icon:()=>em('💡'),s
   Q(2,'מָה טָס בַּשָּׁמַיִם?','מָטוֹס',['אוֹטוֹבּוּס','רַכֶּבֶת']),
   Q(3,'כַּמָּה פְּעָמִים בַּיּוֹם כְּדַאי לְצַחְצֵחַ שִׁנַּיִם?','פַּעֲמַיִם',['אַף פַּעַם','פַּעַם בְּשָׁבוּעַ'],{art:em('🪥')}),Q(3,'מִי עוֹזֵר לְחַיּוֹת חוֹלוֹת?','וֵטֶרִינָר',['טַיָּס','סַפָּר'],{art:em('🐶')}),
   Q(3,'אָדֹם וְצָהֹב מְעֹרְבָּבִים יַחַד נוֹתְנִים...','כָּתֹם',['כָּחֹל','יָרֹק'],{art:em('🔴 + 🟡')}),Q(3,'מָה חוֹבְשִׁים עַל הָרֹאשׁ כְּשֶׁרוֹכְבִים עַל אוֹפַנַּיִם?','קַסְדָּה',['כּוֹבַע גֶּרֶב','מִשְׁקְפֵי שֶׁמֶשׁ'],{art:em('🚲')})],
- run:back=>{const L=lvl('yr-gk'),o={id:'yr-gk',title:'יֶדַע כְּלָלִי',bg:'meadow',back},go=()=>runQuiz(o,pickQs(YR_GK.bank,L,7,'yr-gk'),YR_GK.bank.filter(q=>q.lv<=L).length>7?go:null);go();}};
+ run:back=>{const L=lvl('yr-gk'),o={id:'yr-gk',title:'יֶדַע כְּלָלִי',bg:'meadow',back,lv:L,again:()=>YR_GK.run(back)},go=()=>runQuiz(o,pickQs(YR_GK.bank,L,7,'yr-gk'),YR_GK.bank.filter(q=>q.lv<=L).length>7?go:null);go();}};
 
 /* ================= 🧱 BLOCK BUILDING ================= */
 const PLANS={1:[['RRR','R.R','RRR'],['.R.','RRR','.R.'],['R..','RR.','RRR'],['RRR','.R.','.R.']],
@@ -11736,7 +11803,7 @@ const plusEq=(rows,cols)=>`<span class="ltr">${Array(rows).fill(cols).join(' + '
 function countQ(L){const rr=L===1?[1,2]:L===2?[2,3]:[3,5],cc=L===1?[2,3]:L===2?[2,5]:[3,5];const rows=rr[0]+Math.floor(Math.random()*(rr[1]-rr[0]+1)),cols=cc[0]+Math.floor(Math.random()*(cc[1]-cc[0]+1)),n=rows*cols;
   const cand=shuffle([n+cols,n-cols,n+1,n-1,n+rows,n+2].filter(v=>v>0&&v!==n));const ds=[...new Set(cand)].slice(0,2);
   return Q(L,rows>1?`כַּמָּה קֻבִּיּוֹת יֵשׁ בַּקִּיר? (${rows} שׁוּרוֹת, ${cols} קֻבִּיּוֹת בְּכָל שׁוּרָה)`:`כַּמָּה קֻבִּיּוֹת יֵשׁ בַּקִּיר?`,String(n),ds.map(String),{art:wall(rows,cols,pick(['K','R','B','Y'])),cls:'num',ex:rows>1?`${rows} שׁוּרוֹת שֶׁל ${cols}: ${plusEq(rows,cols)}`:`${n} קֻבִּיּוֹת`,key:rows+'x'+cols});}
-const BLK_CNT={id:'blk-count',name:'כַּמָּה קֻבִּיּוֹת?',icon:()=>wall(2,3),skill:'חשבון: שורות × עמודות (כפל ראשון)',run:back=>{const L=lvl('blk-count');const o={id:'blk-count',title:'כַּמָּה קֻבִּיּוֹת?',bg:'city',back};
+const BLK_CNT={id:'blk-count',name:'כַּמָּה קֻבִּיּוֹת?',icon:()=>wall(2,3),skill:'חשבון: שורות × עמודות (כפל ראשון)',run:back=>{const L=lvl('blk-count');const o={id:'blk-count',title:'כַּמָּה קֻבִּיּוֹת?',bg:'city',back,lv:L,again:()=>BLK_CNT.run(back)};
   const seen=new Set(),list=[];for(let t=0;list.length<6&&t<200;t++){const q=countQ(t<2&&L>1?L-1:L);if(seen.has(q.key))continue;seen.add(q.key);list.push(q);}
   lesson({...o,cards:L===1?[{art:wall(2,3,'R'),t:'כְּשֶׁיֵּשׁ שׁוּרוֹת שָׁווֹת, אֶפְשָׁר לִסְפֹּר שׁוּרָה אַחַת וּלְחַבֵּר: 3 וְעוֹד 3 זֶה 6.'}]:L===2?[{art:wall(3,4,'B'),t:'שָׁלוֹשׁ שׁוּרוֹת שֶׁל אַרְבַּע קֻבִּיּוֹת: 4 וְעוֹד 4 וְעוֹד 4 – בְּיַחַד 12.'}]:[],then:()=>runQuiz(o,list.map(q=>()=>mkQ(q)))});}};
 /* views: from above / from the front. hm[z][x] = height (z=0 front) */
@@ -11750,7 +11817,7 @@ function viewQ(L,kind){const hm=randHM(L);const vf=kind==='top'?topView:(x=>fron
   const ds=[...opts].filter(v=>v!==right).slice(0,2);
   return {lv:L,q:kind==='top'?'אֵיךְ הַבִּנְיָן נִרְאֶה מִלְמַעְלָה?':'אֵיךְ הַבִּנְיָן נִרְאֶה מִקָּדִימָה?',a:right,ds,art:cab(hmCols(hm),{s:30}),cls:'picb e2vopt',fmt:v=>gridSVG(v.split('/'),20),key:right+kind,
    ex:kind==='top'?'מִלְמַעְלָה רוֹאִים רַק אֵיפֹה יֵשׁ קֻבִּיּוֹת.':'מִקָּדִימָה רוֹאִים כַּמָּה גָּבוֹהַּ כָּל טוּר.'};}
-const BLK_VIEW={id:'blk-view',name:'מִלְמַעְלָה וּמִקָּדִימָה',icon:()=>cab([['BB','B'],['B','']],{s:18}),skill:'חשיבה מרחבית: מבט מלמעלה ומלפנים',run:back=>{const L=lvl('blk-view');const o={id:'blk-view',title:'מִלְמַעְלָה וּמִקָּדִימָה',bg:'city',back};
+const BLK_VIEW={id:'blk-view',name:'מִלְמַעְלָה וּמִקָּדִימָה',icon:()=>cab([['BB','B'],['B','']],{s:18}),skill:'חשיבה מרחבית: מבט מלמעלה ומלפנים',run:back=>{const L=lvl('blk-view');const o={id:'blk-view',title:'מִלְמַעְלָה וּמִקָּדִימָה',bg:'city',back,lv:L,again:()=>BLK_VIEW.run(back)};
   const kinds=L===1?['top','top','top','top','top']:L===2?['front','front','front','top','front']:['top','front','top','front','front','top'];
   const seen=new Set(),list=[];kinds.forEach(k=>{let q;for(let t=0;t<50;t++){q=viewQ(L,k);if(q.ds.length===2&&!seen.has(q.key))break;}seen.add(q.key);list.push(q);});
   const ex=[[1,1,0],[1,0,0]];
@@ -13320,7 +13387,7 @@ window.__th={track,readRC,challenge,openTracks,TH,skillList};
    It runs in Node for the tests. Part 2 hooks it into the game: two activities in the thinking tower
    ('ln-math' = math training, the engine picks the strategy and level; 'ln-paper' = take paper and pencil),
    the parent's view and controls (no placement test in the game, #57: the parent answers a few questions in KNOW).
-   State: save.lrn = {v, k:{skill:{l,h,n,d,i,u,f,g,lk,r}}, pl:{domain:level}, rc:[recent skills], pf:{focus,pace}, pt, pp}
+   State: save.lrn = {v, k:{skill:{l,h,n,d,i,u,f,g,lk,r}}, pl:{domain:level}, rc:[recent skills], pf:{focus,pace}, pt, pp, ad:{key:{a,w}} (#1733 band offsets)}
      l level · h last first-try answers ('1'/'0', 12) · n answers · d last day (day number) · i review step (IV) · u due day
      f quick perfect rounds in a row · g good rounds in a row (calm pace) · lk locked by the parent · r open round [n,ok,ms] */
 window.LEARN=(()=>{'use strict';
@@ -13378,6 +13445,19 @@ function start(st,sk,lv){st=ensure(st);const k=rec(st,sk);if(!k.lk&&lv>k.l)k.l=M
 function setLevel(st,sk,lv,lock){st=ensure(st);const k=rec(st,sk);if(lv!=null)k.l=Math.max(1,Math.min(maxLv(sk),lv|0));if(lock!=null)k.lk=lock?1:0;k.f=0;k.g=0;st.pt=nowFn();return k;}
 function setPrefs(st,p){st=ensure(st);if(p.focus)st.pf.focus=p.focus.slice(0,2);if(p.pace!=null)st.pf.pace=Math.max(0,Math.min(2,p.pace|0));st.pt=nowFn();return st.pf;}
 
+/* ---------- #1733 band rounds for the missions that pick their level from stars (explore2 lessons, read-bank2 words) ----------
+   st.ad[key] = {a: offset to the star level, w: weak rounds in a row}. A round of >= 90% first-try right with a median answer under 10 s: one level up, the same day;
+   two rounds in a row under 60%: one level down. The level is clamped to 1..max.
+   r.lv = the level the round was actually played at (review of #1817: an 'again' round replays the old level, so the step goes from there, never skips a level). */
+const BAND_FAST=10000;
+const adjLevel=(st,key,base,max)=>{const a=((st.ad||{})[key]||{}).a|0;return Math.max(1,Math.min(max,base+a));};
+function bandRound(st,key,r){st=ensure(st);const n=r.n|0;if(n<1)return null;const a=(r.ok|0)/n,ms=(r.ms||[]).slice().sort((x,y)=>x-y);const med=ms.length?ms[Math.floor(ms.length/2)]:Infinity;
+  const e=(st.ad=st.ad||{})[key]||(st.ad[key]={a:0,w:0});const from=Math.max(1,Math.min(r.max,r.lv>0?r.lv|0:r.base0+(e.a|0)));let to=from;
+  if(a>=.9&&med<BAND_FAST){to=Math.min(r.max,from+1);e.w=0;}
+  else if(a<.6){e.w=(e.w|0)+1;if(e.w>=2){to=Math.max(1,from-1);e.w=0;}}
+  else e.w=0;
+  e.a=to-r.base1;st.pt=nowFn();return {from,to,acc:a,med};}
+
 /* ---------- "what next?" ----------
    candidate: {skill, step, dom, topic, frontier, ext:{n,acc,lv,due}}  (ext = what another part of the game knows, when the engine has no record)
    returns {skill, step, dom, lv, why: 'learn'|'new'|'review'|'stretch'|'easier'} */
@@ -13430,6 +13510,7 @@ function applyPlacement(st,dom,res){st=ensure(st);st.pl[dom]=Math.max(1,res.top+
 function merge(dst,src){dst=ensure(dst);if(!src||typeof src!=='object')return dst;src=ensure(JSON.parse(JSON.stringify(src)));const newer=(+src.pt||0)>(+dst.pt||0);
   for(const sk in src.k){const a=dst.k[sk],b=src.k[sk];if(!b)continue;const lk=newer?b.lk:a?a.lk:b.lk;
     if(!a||(b.n|0)>(a.n|0)||((b.n|0)===(a.n|0)&&(b.d|0)>(a.d|0)))dst.k[sk]=b;if(lk!=null)dst.k[sk].lk=lk;}
+  for(const k in src.ad||{})if(newer||!(dst.ad||{})[k]){dst.ad=dst.ad||{};dst.ad[k]=src.ad[k];}
   for(const d in src.pl)dst.pl[d]=Math.max(dst.pl[d]|0,src.pl[d]|0);
   if(newer){dst.pf=src.pf;dst.pt=src.pt;}
   if(src.pp&&(!dst.pp||(src.pp.d|0)>(dst.pp.d|0)))dst.pp=src.pp;
@@ -13701,7 +13782,7 @@ const S=()=>BIND.state?BIND.state():(BIND._st=ensure(BIND._st));
 const DRILL_IDS=['mm-ten','mm-dbl','mm-comp','mm-skip','mm-pv','wp','ch'];
 const drillCands=st=>DRILL_IDS.map(sk=>({skill:sk,step:'ln-math',dom:'math',topic:sk==='wp'?'word':sk==='ch'?'chal':'mental',frontier:!(st.k[sk]||{}).n,name:PAR[sk]}));
 const candsOf=dom=>BIND.cands?BIND.cands(dom):drillCands(S());
-const core={blank,ensure,record,done,start,setLevel,setPrefs,pick,plan,merge,summary,applyPlacement,seen,pickItem,runwayOf};
+const core={adjLevel,bandRound,blank,ensure,record,done,start,setLevel,setPrefs,pick,plan,merge,summary,applyPlacement,seen,pickItem,runwayOf};
 return {core,
   /* "what next?" for a domain ('math', a group id, or nothing for anything) */
   next:(dom,o)=>pick(S(),o&&o.cands||candsOf(dom),o),
@@ -13715,6 +13796,8 @@ return {core,
   setPrefs:p=>{const r=setPrefs(S(),p);BIND.after&&BIND.after();return r;},
   summary:()=>summary(S(),BIND.names||(sk=>PAR[sk]||sk)),
   state:()=>S(),
+  adjLevel:(key,base,max)=>adjLevel(S(),key,base,max),
+  bandRound:(key,r)=>{const x=bandRound(S(),key,r);BIND.after&&BIND.after();return x;},
   bind:o=>{Object.assign(BIND,o);},
   seen:(bank,key,ok,helped)=>{if(HELD[bank])HELD[bank].delete(key);const r=seen(S(),bank,key,ok,helped);BIND.after&&BIND.after();return r;},
   pickItem:(bank,items,o)=>{const hd=held(bank);const r=pickItem(S(),bank,items,Object.assign({},o,{held:new Set([...hd.keys(),...((o&&o.held)||[])])}));if(r)hd.set(r.item.k,nowFn());return r;},hash,
@@ -14867,6 +14950,7 @@ window.GOALS=G;
    save.alog[day].e = [[min, id, stars, ok, n, helped, o], ...]   min = minutes after midnight when it started,
      ok/n = right on the first try / questions, o: 'c' done · 'q' left in the middle · 'x' opened and closed at once (only for the kid's "again" list) · 's' a path step he did not reach · 'b' stopped for a break
      · 'f' his answer to 'easy or hard?' at the end of a scene (#411, x.ez 'e' easy · 'h' hard)
+     · 'l' the level changed within the day (#1733, x.lc 'u' up · 'd' down, x.lv the new level)
      · 'h' his answer to the friend's hero challenge (#681, x.hr 'y' took it · 'n' not now; x.ok / x.n = right / questions of the round)
      · 'p' skipped by the parent (#359, x.pc = the command id; hidden when that command was undone: save.pcU[id])
      · 'k' the kid skipped the activity himself (#616); x.sk = his skips in it (any line: questions skipped, shown "דילג ×N"; the day's count for the parent's limit)
@@ -14942,7 +15026,7 @@ DL.nameOf=id=>{if(id==='math')return 'מסע החשבון';
   if(/^lv:/.test(id)){const lv=O.ALLLV.find(l=>l.id===id.slice(3));return lv?`${plain(lv.u.name)} (${plain(lv.w.name)})`:'חשבון';}
   const a=T.ACT[id];return a?plain(a.name):id;};
 DL.domOf=id=>{if(id==='math'||/^lv:/.test(id))return 'חשבון';const a=T.ACT[id];if(!a||!a.b)return '';const g=(T.GROUPS||[]).find(x=>x.ids.includes(a.b.id));return g?GN()[g.id]:plain(a.b.name);};
-const ICO={c:'✓',q:'✗',s:'⏭',b:'⏸',p:'⏭',k:'⏭',f:'💬',h:'🦸'},WHY={c:'',q:'יצא באמצע',s:'לא הגיע',b:'הפסקה',p:'דילג (הורה)',k:'',f:'',h:''};
+const ICO={c:'✓',q:'✗',s:'⏭',b:'⏸',p:'⏭',k:'⏭',f:'💬',h:'🦸',l:'📈'},WHY={c:'',q:'יצא באמצע',s:'לא הגיע',b:'הפסקה',p:'דילג (הורה)',k:'',f:'',h:'',l:''};
 /* a bank story's own quiz line (rb2-st-N) repeats its 'story-new' line: not shown */
 const undone=e=>e[6]==='p'&&e[7]&&(O.realSave.pcU||{})[e[7].pc];
 DL.rows=d=>{const L=((O.realSave.alog||{})[d]||{}).e||[];return L.filter(e=>e[6]!=='x'&&!/^rb2-st-/.test(e[1])&&!undone(e)).sort((a,b)=>a[0]-b[0]);};
@@ -14959,7 +15043,7 @@ DL.sumHTML=rows=>{const r=DL.sum(rows);const a=[];if(r.done)a.push(r.done===1?'�
 DL.rowHTML=e=>{const [m,id,st,ok,n,hp,o,x]=e;const sx=x&&typeof x==='object'?x:null;
   if(id==='newday')return `<div class="prow dlrow dl-p"><span class="pn"><b class="dli">🌅</b> ${hhmm(m)} · יום חדש</span><span class="pc">מסלול חדש (הורה)</span></div>`;   /* #648 */
   const story=sx&&sx.t;
-  const res=[sx&&sx.sc?`${Math.max(1,Math.round(sx.sc/60))} דק׳`:'',st&&o==='c'?'⭐'.repeat(Math.min(3,st)):'',n?`✓ ${ok} · ✗ ${n-ok}`:'',sx&&sx.lv?'רמה '+(sx.lv|0):'',hp?`עזרה ×${hp}`:'',sx&&sx.sk?`דילג ×${sx.sk|0}`:'',story?(sx.r==='l'?'האזין להקראה':'קרא לבד'):'',sx&&sx.ra?(sx.ra===1?'הקראה אחת':`${sx.ra} הקראות`):'',DL.hard(e)&&!(sx&&sx.ez==='h')?'היה לו קשה':'',sx&&sx.hr?(sx.hr==='y'?`אתגר גיבורים: ${sx.ok|0} מתוך ${sx.n|0}`:'דחה אתגר גיבורים'):'',sx&&sx.ez?(sx.ez==='h'?'אמר: היה קשה 😣':'אמר: היה קל 😀'):'',WHY[o]].filter(Boolean).join(' · ');
+  const res=[sx&&sx.sc?`${Math.max(1,Math.round(sx.sc/60))} דק׳`:'',st&&o==='c'?'⭐'.repeat(Math.min(3,st)):'',n?`✓ ${ok} · ✗ ${n-ok}`:'',o==='l'&&sx?(sx.lc==='u'?'עלה':'ירד')+' לרמה '+(sx.lv|0):sx&&sx.lv?'רמה '+(sx.lv|0):'',hp?`עזרה ×${hp}`:'',sx&&sx.sk?`דילג ×${sx.sk|0}`:'',story?(sx.r==='l'?'האזין להקראה':'קרא לבד'):'',sx&&sx.ra?(sx.ra===1?'הקראה אחת':`${sx.ra} הקראות`):'',DL.hard(e)&&!(sx&&sx.ez==='h')?'היה לו קשה':'',sx&&sx.hr?(sx.hr==='y'?`אתגר גיבורים: ${sx.ok|0} מתוך ${sx.n|0}`:'דחה אתגר גיבורים'):'',sx&&sx.ez?(sx.ez==='h'?'אמר: היה קשה 😣':'אמר: היה קל 😀'):'',WHY[o]].filter(Boolean).join(' · ');
   const name=story?`${plain(sx.t)}${sx.g?` <span class="dlgoal">🎯 ${plain(sx.g)}</span>`:''}`:DL.nameOf(id);
   return `<div class="prow dlrow dl-${o}"><span class="pn"><b class="dli">${ICO[o]||''}</b> ${o==='s'?'':hhmm(m)+' · '}${name} <small>${DL.domOf(id)}</small></span><span class="pc">${res}</span></div>`;};
 /* the top line of the summary: playing now / last played */
@@ -15226,7 +15310,7 @@ function sugSec(box,sec){const days=[...Array(7)].map((_,i)=>DL.rows(dayAt(i)));
 /* #429 what he learned on day d: up to 3 lines from the goal table (goals.js, x.lg on his finished lines); none -> hidden */
 /* #1742 the chess course step he reached (one line; hidden until he played chess) */
 /* #1750 + the level vs the friend, the games vs the friend that day, the chapters done */
-function chessSec(box,d,sec){const C=window.CHESS,s=C&&C.progress?C.progress():null;if(!s||!s.played)return;const P=C.parentInfo?C.parentInfo(d):null;const row=t=>`<div class="prow"><span class="pn">${t}</span></div>`;
+function chessSec(box,d,sec){if(d!==today())return;const C=window.CHESS,s=C&&C.progress?C.progress():null;if(!s||!s.played)return;const P=C.parentInfo?C.parentInfo(d):null;const row=t=>`<div class="prow"><span class="pn">${t}</span></div>`;
   sec(box,'שחמט',row(s.finished?'סיים את הקורס':`שלב ${s.step} מתוך ${s.total}: ${plain(s.name)}`)+(P?row(`רמת המשחק מול החבר: ${P.lvl} מתוך ${P.max}`)+row(`משחקים מול החבר ביום הזה: ${P.games}${P.games?` (ניצחונות: ${P.wins})`:''}`)+row(`פרקים שהושלמו: ${P.chapters} מתוך ${P.total}`):''));}
 function learnSec(box,d,sec){const G=window.GOALS;const L=G&&G.learned?G.learned(d).slice(0,3):[];if(!L.length)return;
   const s=sec(box,'מה למד היום',`<ul>${L.map(x=>`<li>${x}</li>`).join('')}</ul>`);s.classList.add('pdlearn');}
@@ -15253,7 +15337,7 @@ P.view=(box,opts)=>{const d=P.vd&&P.vd<=today()&&P.vd>=dayAt(13)?P.vd:today();P.
   nav.append(prev,h('b','pdday',dayName(d)),next);box.appendChild(nav);
   if(d===today()){const nb=h('div','pnow');box.appendChild(nb);opts.nowTop&&opts.nowTop(nb);}
   const sec0=((T.S().time||{})[d]|0);box.appendChild(h('div','pdtot',`⏱️ ${d===today()?'היום':'ביום הזה'}: <b>${Math.floor(sec0/60)} דק׳</b> משחק`));
-  learnSec(box,d,sec);chessSec(box,d,sec);didSec(box,d,sec);typSec(box,d,sec);if(d===today()){planSec(box,sec);sugSec(box,sec);}strongSec(box,d,sec);weekSec(box,d,sec);askSec(box,d);};
+  learnSec(box,d,sec);chessSec(box,d,sec);didSec(box,d,sec);typSec(box,d,sec);if(d===today()){planSec(box,sec);sugSec(box,sec);}strongSec(box,d,sec);weekSec(box,d,sec);window.HEALTH&&window.HEALTH.lqView&&window.HEALTH.lqView(box,d,sec,P.refresh);askSec(box,d);};
 P.refresh=()=>{if(last&&last.box.isConnected)P.view(last.box,last.opts);};
 })();
 

@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import merge_rules, mechsync, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane   # credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane   # credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
@@ -1751,13 +1751,14 @@ def fresh_self():
     """#364: this runner's own helpers (issue_over) as runner.py is on disk now."""
     return fresh(sys.modules[__name__], log_line)
 
-def wait_remote(get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=None, life=None, dead_s=None, nudge=None, nudge_s=None):
+def wait_remote(get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=None, life=None, dead_s=None, nudge=None, nudge_s=None, warn=None, warn_s=None):
     """Pure loop (#133): poll the GitHub-based status until it is done/stuck/question. Returns that status dict, or {'state': 'timeout'}.
     ended() True (#234: issue closed / lane PR merged elsewhere) -> {'state': 'ended'}.
     #841: life() = a signature of the session's signs of life (comments, branch heads); it and the status unchanged for dead_s -> {'state': 'dead', 'minutes': n}.
     A life() that fails is no news either way (never counts as death).
-    #1057: nudge() is called ONCE when the session has been silent nudge_s; any sign of life re-arms it. A failing nudge is ignored."""
-    start = clock(); sig = None; seen = start; nudged = False
+    #1057: nudge() is called ONCE when the session has been silent nudge_s; any sign of life re-arms it. A failing nudge is ignored.
+    #1339: warn() is called ONCE when the run is warn_s old (warn only, nothing is stopped; warn_s None = off). A failing warn is ignored."""
+    start = clock(); sig = None; seen = start; nudged = False; warned = False
     while True:
         try: st = get_status()
         except subprocess.TimeoutExpired: st = {}         # #284: a gh timeout under load: just poll again
@@ -1767,6 +1768,10 @@ def wait_remote(get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=N
             return {"state": "ended", "line": "", "pr": st.get("pr")}
         if clock() - start >= timeout_s:
             return {"state": "timeout", "line": "", "pr": st.get("pr")}
+        if warn and warn_s and not warned and clock() - start >= warn_s:
+            warned = True
+            try: warn()
+            except Exception: pass
         if life and dead_s:
             try: cur = (st.get("state"), (st.get("pr") or {}).get("number"), life())
             except Exception: cur = None
@@ -2524,6 +2529,18 @@ def pr_diff(pr):
     rc, out = gh("pr", "diff", str(pr))
     return out if rc == 0 else ""
 
+def precheck_text(n, pr, log=None):
+    """#1755: the deterministic pre-check of PR `pr` (precheck.py) -> None (passes, off, or unreadable: the review starts as before) or the VERDICT: FIX text. Never raises."""
+    try:
+        if CFG.get("precheck", True) is False: return None
+        rc, out = gh("pr", "view", str(pr), "--json", "isDraft,labels,body,files,statusCheckRollup", log=log)
+        if rc or not (out or "").strip(): return None
+        text = precheck.run(json.loads(out), n, CFG)
+        if text: log_to(log, f"[runner] #1755 #{pr}: pre-check failed, back to the worker without a review: {text.splitlines()[0][:200]}")
+        return text
+    except Exception as e:
+        log_to(log, f"[runner] #1755 #{pr}: pre-check skipped: {e!r}"); return None
+
 def pr_size(text):
     """Pure (#717): `gh pr view --json files` output -> {"lines": additions+deletions, "files": count}, the built index.html copies left out; {} when unreadable."""
     try:
@@ -2964,13 +2981,25 @@ def lane_stopped(n):
     """#289: the watchdog asked the poller to end this lane (the #364 safety net on a virtual run-<n>)."""
     import lanes; return lanes.stopped(RUNS, n)
 
-def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=None, cwd=None):
+def stuck_dead_s():
+    """#1756: seconds of silence after which a cloud fix / resolve session counts as stuck and is stopped (config stuck_run_minutes, default 60; 0 = off -> None)."""
+    m = int(CFG.get("stuck_run_minutes", 60)); return m * 60 if m > 0 else None
+
+def long_run_warn_s():
+    """#1339: age in seconds after which a cloud review / resolve run gets ONE warning (config long_run_warn_min, default 45; 0 = off -> None)."""
+    m = int(CFG.get("long_run_warn_min", 45)); return m * 60 if m > 0 else None
+
+def long_run_warn(n, what):
+    return lambda: log_line(f"WARN long run: #{n} cloud {what} is past {CFG.get('long_run_warn_min', 45)} min (still running, nothing stopped, #1339)")
+
+def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=None, cwd=None, life=None, dead_s=None):
     """#289: one cloud session for a step of a cloud lane (resolve / red CI fix); waits for its RESULT line on the issue. -> marker line.
     cwd (#1376): the checkout it starts in (a GAME PR: the GAME checkout); default the INFRA main checkout."""
     s = start(n, text, cwd or CFG.get("main_checkout", "."))
     if not s.get("ok"): return f"RESULT: STUCK cloud start failed: {s.get('error', '?')}"
-    st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended)
+    st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s, warn=long_run_warn(n, "resolve"), warn_s=long_run_warn_s())
     if st["state"] == "ended": raise Ended("cloud resolve")
+    if st["state"] == "dead": return f"RESULT: STUCK cloud resolve silent for {st.get('minutes')} min (stopped, #1756)"
     if st["state"] == "timeout": return f"RESULT: STUCK cloud resolve silent for {timeout_s // 60} min"
     return st["line"]
 
@@ -2998,7 +3027,7 @@ def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=360
     if not s.get("ok"):
         return (f"remote review start failed after {len(REVIEW_START_RETRY_S) + 1} tries: {s.get('error', '?')}; "
                 "the orchestrator reviews the PR"), ""
-    st = wait_remote(get_verdict, sleep, clock, timeout_s, poll_s, ended)
+    st = wait_remote(get_verdict, sleep, clock, timeout_s, poll_s, ended, warn=long_run_warn(n, "review"), warn_s=long_run_warn_s())
     if st["state"] == "ended": raise Ended("cloud review")
     if st["state"] == "timeout":
         return f"remote reviewer posted no VERDICT in {timeout_s // 60} min ({s.get('url', '')})", ""
@@ -3064,7 +3093,7 @@ def remote_fix_prompt(n, review_text, br=None):
             "with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line:\n---\n"
             + review_text[-6000:] + "\n---")
 
-def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None):
+def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None, life=None, dead_s=None):
     """#134: FIX for a cloud worker: the points go to its session (send); no session or send failed -> a new cloud fix session. -> marker line.
     model (#303, the Opus round): always a new session with that model (a running session keeps its model); refused -> without it.
     lock (#1473) = (take, release): one fix round per PR head. take() -> (ok, why); refused = another round for this head is running, so no
@@ -3082,8 +3111,9 @@ def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, t
                 if not s.get("ok"):
                     return f"RESULT: STUCK remote fix start failed: {s.get('error', '?')}"
                 if on_start: on_start(s)
-        st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended)
+        st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s)
         if st["state"] == "ended": raise Ended("cloud fix")
+        if st["state"] == "dead": return f"RESULT: STUCK remote fix silent for {st.get('minutes')} min (stopped, #1756)"
         if st["state"] == "timeout":
             return f"RESULT: STUCK remote fix silent for {timeout_s // 3600}h"
         return st["line"]
@@ -3389,7 +3419,17 @@ def mech_update(pr, br, log=None):
         run(["git", "fetch", "-q", REMOTE, br], cwd=root, log=log)
         if run(["git", "worktree", "add", "-q", "--detach", str(tmp / "wt"), f"{REMOTE}/{br}"], cwd=root, log=log)[0]:
             return 0, "no worktree", ""
-        rc, out, new = update_lane(str(tmp / "wt"), br, log)
+        wt = str(tmp / "wt")
+        try: old_head = run(["git", "rev-parse", "HEAD"], cwd=wt)[1].strip()
+        except Exception: old_head = ""
+        rc, out, new = update_lane(wt, br, log)
+        if new and not rc and old_head:                          # #1784: main merged forward and none of the PR files changed: the verdict and the merge-OK stay (no new card, no model)
+            try:
+                git = lambda a: run(["git", *a], cwd=wt)
+                if mechsync.pr_files_unchanged(git, old_head, new, f"{REMOTE}/{BRANCH}"):
+                    import merge_ok
+                    if merge_ok.carry(pr, old_head, new): log_to(log, f"[runner] #1784 #{pr}: main merged forward, PR files unchanged: merge-OK of {old_head[:7]} carries to {new[:7]}")
+            except Exception as e: log_to(log, f"[runner] #1784 #{pr}: carry skipped ({e!r})")
         line = f"#{pr}: " + ("merged main + rebuilt, pushed " + new[:7] if new else "conflict in another file, to the resolver" if rc == 2 else "up to date" if not rc else f"failed ({rc}): {out.splitlines()[0][:120] if out else ''}")
         log_to(log, "[runner] #840 " + line)
         if new: gh("pr", "comment", str(pr), "--body", "Runner: merged main + rebuilt (no model, #840).", log=log)
@@ -3803,6 +3843,8 @@ def process_locked(issue, where="local"):
             if not (rnd == 1 and step == "fix"): plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
             if rnd == 1 and step == "fix":         # #264: the head's red VERDICT is known: fix first, then review
                 rv = verdict = red0 or f"VERDICT: FIX see the last VERDICT comment on PR #{pr}"
+            elif (pc := precheck_text(n, pr, log)) is not None:   # #1755: a cheap script before the Opus review; a failure goes back to the worker, no review is started
+                rv = verdict = pc
             elif (api := api_review(n, pr, red, plan["model"], plan["effort"], d, log, plan=plan)) is not None:   # #1460: the API credit lane (None = credit used up / off: the normal way below)
                 rv, verdict = api
             elif where == "remote":                  # #134: the reviewer is a cloud session too; its VERDICT is a PR comment
@@ -3856,7 +3898,8 @@ def process_locked(issue, where="local"):
             if where == "remote":                  # #134: FIX goes back to the cloud worker session (or a new cloud fix session)
                 since = utc()
                 res = remote_fix(n, saved_session(), rv, lambda s_, t_: remote.send(s_, t_, n=n), with_effort(remote.start, fe) if up else rstart, lambda: fresh_remote().status(n, since=since), poll_sleep, time.time,
-                                 3 * 3600, 60, on_start=save_session, ended=over, br=branch_of(n), model=fm if up else None, lock=fix_lock(n, pr, f"run-{n} round {rnd}"))
+                                 3 * 3600, 60, on_start=save_session, ended=over, br=branch_of(n), model=fm if up else None, lock=fix_lock(n, pr, f"run-{n} round {rnd}"),
+                                 life=lambda: remote.life(n), dead_s=stuck_dead_s())      # #1756: a fix session silent 60 min is stopped
                 remote_question(res)
             else:
                 out, res = agent(f"issue-{n}-fix" + ("" if rnd == 1 else str(rnd)), worker_prompt(n, lane, rv, bug="bug" in issue["labels"]), wt, WORKER_TOOLS, d / f"worker{rnd + 1}.log", "RESULT:", n, "worker", fm, over=over, effort=fe)
@@ -3891,7 +3934,8 @@ def process_locked(issue, where="local"):
                 rcwd, rerr = resolve_cwd(prrepo if prrepo != REPO else "")
                 if rerr: return False
                 r_ = remote_task(n, remote_resolve_prompt(n, files, br_ or branch_of(n), ci=kind["ci"], repo=prrepo), with_effort(remote.start, resolver(rounds[0])[1], resolver(rounds[0])[0]),
-                                 lambda: fresh_remote().status(n, since=since), poll_sleep, time.time, 3 * 3600, 60, ended=over, cwd=rcwd)
+                                 lambda: fresh_remote().status(n, since=since), poll_sleep, time.time, 3 * 3600, 60, ended=over, cwd=rcwd,
+                                  life=lambda: remote.life(n), dead_s=stuck_dead_s())      # #1756: a resolve session silent 60 min is stopped
                 return r_.startswith("RESULT: DONE")
             o, r_ = agent(f"issue-{n}-resolve{rounds[0]}", ci_fix_prompt(n, files, branch_of(n)) if kind["ci"] else resolve_prompt(n, files, branch_of(n)), wt, WORKER_TOOLS, d / f"resolve{rounds[0]}.log", "RESULT:", n, "worker", resolver(rounds[0])[0], over=over, effort=resolver(rounds[0])[1])
             return r_.startswith("RESULT: DONE")

@@ -225,7 +225,7 @@ assert starts() == [], calls                     # no double start within the wi
 W.R.RUNS = Path(tempfile.mkdtemp(prefix="ctl-")); calls.clear()
 W.check_control(LIVE, now=1000); assert starts() == [], calls                 # missing once: no start
 W.check_control(LIVE, now=1030); assert starts() == [("start", "inspector")], calls   # missing twice: one start
-assert any(c[0] == "tell" and "inspector" in c[1] for c in calls), calls
+# #1759: the "restarted" notice is info-only: it goes to the board file, not to the orchestrator as a tell
 W.check_control(LIVE, now=1060); W.check_control(LIVE, now=1090); assert len(starts()) == 1, calls   # starting: counts as present
 calls.clear(); W.check_control(LIVE, now=1700); W.check_control(LIVE, now=1730); assert starts() == [("start", "inspector")], calls   # gone after the window
 calls.clear(); W.R.RUNS = Path(tempfile.mkdtemp(prefix="ctl-"))

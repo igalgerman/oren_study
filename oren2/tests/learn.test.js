@@ -353,6 +353,41 @@ let rr = seeded(7); C.setRandom(seeded(11));
 C.setNow(null); C.setRandom(null);
 
 /* ---------- 4. the screens (built page + learn.js injected) ---------- */
+/* ---------- #1733 band rounds: perfect fast rounds level up the same day, two weak rounds level down ---------- */
+{
+  const fast = n => Array(n).fill(3000), slow = n => Array(n).fill(14000);
+  const L = (k, base, mx, n, okc, ms) => C.bandRound(k, { n, ok: okc, ms, max: mx, base0: base, base1: base });
+  let r = L('t-a', 1, 3, 5, 5, fast(5));
+  ok(r && r.from === 1 && r.to === 2 && C.adjLevel('t-a', 1, 3) === 2, '#1733 one perfect fast round -> level +1 the same day', JSON.stringify(r));
+  r = L('t-a', 1, 3, 5, 5, fast(5));
+  ok(r.to === 3 && C.adjLevel('t-a', 1, 3) === 3, '#1733 two perfect fast rounds -> level +2 the same day', JSON.stringify(r));
+  r = L('t-a', 1, 3, 5, 5, fast(5));
+  ok(r.to === 3 && C.adjLevel('t-a', 1, 3) === 3, '#1733 the cap at the max level holds', JSON.stringify(r));
+  L('t-b', 2, 5, 5, 5, slow(5)); L('t-b', 2, 5, 5, 5, slow(5));
+  ok(C.adjLevel('t-b', 2, 5) === 2, '#1733 slow-but-right rounds: no jump');
+  L('t-c', 2, 5, 10, 9, fast(10));
+  ok(C.adjLevel('t-c', 2, 5) === 3, '#1733 90% first-try and fast -> up');
+  L('t-d', 2, 5, 10, 8, fast(10));
+  ok(C.adjLevel('t-d', 2, 5) === 2, '#1733 80% first-try: no jump');
+  L('t-e', 3, 5, 5, 2, slow(5));
+  ok(C.adjLevel('t-e', 3, 5) === 3, '#1733 one weak round: no change yet');
+  r = L('t-e', 3, 5, 5, 2, slow(5));
+  ok(r.to === 2 && C.adjLevel('t-e', 3, 5) === 2, '#1733 two rounds under 60% -> one level down', JSON.stringify(r));
+  L('t-f', 1, 5, 5, 1, slow(5)); r = L('t-f', 1, 5, 5, 1, slow(5));
+  ok(C.adjLevel('t-f', 1, 5) === 1, '#1733 never below level 1');
+  L('t-g', 3, 5, 5, 2, slow(5)); L('t-g', 3, 5, 5, 4, slow(5)); L('t-g', 3, 5, 5, 2, slow(5));
+  ok(C.adjLevel('t-g', 3, 5) === 3, '#1733 weak rounds must be in a row to count');
+  C.bandRound('t-h', { n: 5, ok: 5, ms: fast(5), max: 3, base0: 1, base1: 2 });
+  ok(C.adjLevel('t-h', 2, 3) === 2 && C.adjLevel('t-h', 3, 3) === 3, '#1733 the offset follows the base level (stars rising later)');
+  ok(C.bandRound('t-i', { n: 0, ok: 0, ms: [], max: 3, base0: 1, base1: 1 }) === null, '#1733 an empty round changes nothing');
+  /* review of #1817: 'again' after a level-up must not step from the saved level: the step goes from the level actually played (r.lv) */
+  L('t-j', 1, 5, 5, 5, fast(5));
+  r = C.bandRound('t-j', { n: 5, ok: 5, ms: fast(5), max: 5, base0: 1, base1: 1, lv: 1 });
+  ok(r.from === 1 && r.to === 2 && C.adjLevel('t-j', 1, 5) === 2, '#1733 a perfect round replayed at the old level 1 -> level 2, not 3 (no level skipped)', JSON.stringify(r));
+  r = C.bandRound('t-j', { n: 5, ok: 5, ms: fast(5), max: 5, base0: 1, base1: 1, lv: 2 });
+  ok(r.from === 2 && r.to === 3 && C.adjLevel('t-j', 1, 5) === 3, '#1733 a perfect round played at level 2 -> level 3', JSON.stringify(r));
+}
+
 async function ui(variant) {
   let chromium; try { ({ chromium } = require('playwright')); } catch (e) { ok(true, 'UI skipped (no playwright)'); return; }
   const L = require('./lib');

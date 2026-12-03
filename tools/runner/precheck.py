@@ -1,0 +1,51 @@
+"""#1755: a cheap deterministic pre-check that runs BEFORE the Opus review (no model, never approves anything).
+A failing PR goes back to the worker as a `VERDICT: FIX ...` text without a review being started; a pass changes nothing about the review that follows.
+Checks (all from `gh pr view --json isDraft,labels,body,files,statusCheckRollup`):
+  1. no CI check of the PR has failed already (a pending one is fine: the review does not wait for it)
+  2. size cap: added+deleted lines, built index.html copies left out (config `precheck_max_lines`, default 6000; 0 = off)
+  3. file rules: no node_modules / package*.json / tests/.tmp, and the two built index.html copies change together
+  4. the PR body names its issue (`Fixes #n` / `Closes #n`)
+  5. the PR carries no `blocked` label
+Config: `precheck = false` switches it off. `python3 tools/runner/precheck.py <pr-json-file> <issue>` prints the result (exit 0 pass, 1 fail)."""
+import json, re, sys
+
+BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names matched against a PR file list, nothing is read
+FORBIDDEN = re.compile(r"(^|/)node_modules/|(^|/)package(-lock)?\.json$|(^|/)tests/\.tmp/")
+FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED"}
+DEFAULT_MAX_LINES = 6000
+
+def check(pr, issue, max_lines=DEFAULT_MAX_LINES):
+    """Pure: pr = `gh pr view --json ...` dict -> list of one-line failures ([] = pass)."""
+    out = []
+    bad = sorted({c.get("name") or c.get("context") or "check" for c in pr.get("statusCheckRollup") or []
+                  if (c.get("conclusion") or c.get("state") or "").upper() in FAILED | {"ERROR"}})
+    if bad: out.append("CI check failed: " + ", ".join(bad[:5]))
+    files = [f for f in pr.get("files") or [] if isinstance(f, dict)]
+    lines = sum(f.get("additions", 0) + f.get("deletions", 0) for f in files if f.get("path") not in BUILT)
+    if max_lines and lines > max_lines: out.append(f"PR too big: {lines} changed lines (cap {max_lines}); split it")
+    paths = [f.get("path") or "" for f in files]
+    nope = [p for p in paths if FORBIDDEN.search(p)]
+    if nope: out.append("files that must not be committed: " + ", ".join(nope[:5]))
+    if sum(p in BUILT for p in paths) == 1: out.append("only one of oren2/index.html and oren2/cf/public/index.html changed: run build_talents.py and commit both")   # game-tree-ok: message text only
+    if issue is not None and not re.search(r"\b(?:fix(?:es)?|close[sd]?|resolve[sd]?)\b[^\n]{0,40}#%d\b" % int(issue), pr.get("body") or "", re.I):
+        out.append(f"the PR body has no `Fixes #{issue}` line")
+    if any((l.get("name") if isinstance(l, dict) else l) == "blocked" for l in pr.get("labels") or []): out.append("the PR has the `blocked` label")
+    return out
+
+def verdict_text(fails):
+    """The text that goes back to the worker in place of a review (same shape as a RED review, so the normal FIX loop runs)."""
+    pts = "; ".join(fails)
+    return (f"VERDICT: FIX pre-check (no review was started): {pts}\n"
+            "Fix these points, leave the build green and push; the review follows when the pre-check passes. The pre-check never approves a PR.")
+
+def run(pr, issue, cfg=None):
+    """-> None when the pre-check passes or is off (the review starts as before), else the FIX text."""
+    cfg = cfg or {}
+    if cfg.get("precheck", True) is False: return None
+    fails = check(pr, issue, int(cfg.get("precheck_max_lines", DEFAULT_MAX_LINES)))
+    return verdict_text(fails) if fails else None
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3: print("usage: precheck.py <pr-json-file> <issue>"); sys.exit(2)
+    f = check(json.loads(open(sys.argv[1], encoding="utf-8").read()), int(sys.argv[2]))
+    print("pre-check: pass" if not f else "pre-check: FAIL\n- " + "\n- ".join(f)); sys.exit(1 if f else 0)

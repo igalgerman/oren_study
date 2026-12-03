@@ -85,7 +85,8 @@ def tell(text):
 def alarm(rule, subject, text, info=False, every=None):
     """#844: the ONE way every watchdog alarm leaves (same rule+subject once per alert_repeat_minutes with a count; orchestrator
     live -> tell, else Hebrew owner push + inspector, see alerts.py)."""
-    import alerts
+    import alerts, notes
+    if info and notes.info_only(text): notes.board(text); log(f"board (info-only) {rule} {subject}: " + text[:160]); return "board"   # #1759
     out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: _send_orch(t), every=every)   # #1216: alarms never wait in the notes batch (alerts.py dedupes them and needs the send result for its inspector fallback)
     log(f"alarm {rule} {subject}: {out}: " + text[:160])
     return out
@@ -470,6 +471,21 @@ def handoff_tick(ts):
         locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False, **kw: recover.refresh_role(R, role, force=force, **kw), tell=tell_role, tg=_tg,
         send=send_enter, handoff_now=lambda role: recover.handoff_now_text(role, str(R.HERE / "handoff.py"), str(R.RUNS / "roles")),   # #1383
         log=logboth, state_file=R.RUNS / "handoff.json", mem=_handoff_mem))
+
+def wakeup_tick(ts):
+    """#1751: log the orchestrator wake-ups that ended with no tool call (wakeups.py); the daily usage line shows the last 24 h. Read-only."""
+    import wakeups, handoff, recover, usage_entities as UE
+    d = next((t for t in ts if t.get("state") == "live" and recover.control_role(t) == "orchestrator"), None)
+    if not d: return
+    try: sessions = json.loads((R.RUNS / "control_sessions.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): sessions = {}
+    mc = R.CFG.get("main_checkout", str(R.ROOT)); now = time.time()
+    tp = handoff.find_transcript("orchestrator", sessions, UE.projects_root(), recover.control_argv("orchestrator", mc, "", model_dir=None)[0], now, UE.known_prompts(), UE.classify)
+    if not tp: return
+    g = R.hc_json("get", d.get("address") or "orchestrator", "--json") or {}
+    stt = g.get("status") if isinstance(g.get("status"), dict) else {"state": g.get("status")}
+    n = wakeups.tick(tp, (stt.get("state") or "") in ("done", "idle"), now, R.RUNS)
+    if n: log(f"wake-ups: {n} empty orchestrator wake-up(s) counted")
 
 def qwin_tick(ts):
     if not BO.due("qwin"): return                        # #842: a failing job waits 2, 4, 8 ... 60 min
@@ -912,6 +928,7 @@ def tick():
         step("check_control", check_control, all_ts, recheck=True)
         step("control_tick", control_tick, ts)  # #890
         step("handoff_tick", handoff_tick, all_ts)  # #924
+        step("wakeup_tick", wakeup_tick, all_ts)  # #1751
         step("cleanup", cleanup, all_ts)
         rts = step("run_rows", run_rows, ts) or ts   # #289: + the ONE poller's cloud lanes as virtual run-<n> rows
         step("sweep_tick", sweep_tick, all_ts)  # #492
