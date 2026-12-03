@@ -1,6 +1,6 @@
 {
-  "_note": "Human-edited data (#1857). Read and post are separate lists. The owner confirms the channel list and the T1 allow-list; a worker never widens it. oren-dot is private: its id comes from the private folder, not from the topic list.",
-  "read": ["oren-questions", "oren-tasks", "oren-dot"],
-  "post": ["oren-questions", "oren-news", "oren-tasks", "oren-dot", "oren-inspector", "oren-orchestrator", "oren-merges", "oren-alarms", "oren-reports", "oren-todo"],
-  "dot": {"channel": "oren-dot", "rate_max": 5, "rate_window_s": 60, "answer_minutes": 10}
+  "_note": "Human-edited data (#1857). Read and post are separate lists. The owner confirms the channel list and the T1 allow-list; a worker never widens it. factory-dot is private: its id comes from the private folder, not from the topic list.",
+  "read": ["factory-questions", "factory-tasks", "factory-dot"],
+  "post": ["factory-questions", "factory-news", "factory-tasks", "factory-dot", "factory-inspector", "factory-orchestrator", "factory-merges", "factory-alarms", "factory-reports", "factory-todo"],
+  "dot": {"channel": "factory-dot", "rate_max": 5, "rate_window_s": 60, "answer_minutes": 10}
 }

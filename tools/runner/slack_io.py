@@ -4,9 +4,9 @@ Tokens are read from ~/.oren/slack by slack_bridge.load_conf and used only in re
 Usage:  python3 slack_io.py run                       (the bridge process; the watchdog starts it)
         python3 slack_io.py post --topic T --text X --as inspector   (the ONE posting entry: only the INSPECTOR; the item carries its marker,
                                                        the bridge refuses an item without it; text is filtered again and goes out in a digest)
-        python3 slack_io.py dot --text X --as inspector              (a request for the oren-dot: queued, posted top-level, rate limited; #1857)
+        python3 slack_io.py dot --text X --as inspector              (a request for the factory-dot: queued, posted top-level, rate limited; #1857)
         python3 slack_io.py answer <id> ok|no [--reason X] --as inspector   (the inspector's FACTORY OK|NO <id> for a Roy request, same thread; #1867)
-        python3 slack_io.py task --number N --title X --labels a,b --as inspector   (a for-dot issue = one thread in oren-tasks; #1867)
+        python3 slack_io.py task --number N --title X --labels a,b --as inspector   (a for-dot issue = one thread in factory-tasks; #1867)
         python3 slack_io.py t2 <action> --as inspector               (a T2 action waits for the owner's reaction on its message; #1867)
         python3 slack_io.py topic create|archive T --as inspector    (the inspector manages a topic channel from the allow-list)"""
 import argparse, base64, hashlib, json, os, socket, ssl, struct, subprocess, sys, time, urllib.parse, urllib.request
@@ -114,6 +114,8 @@ class SlackTopicsApi:
     def list(self): return api("conversations.list", self.bot, types="public_channel", exclude_archived=True, limit=1000)["channels"]
     def create(self, name): return api("conversations.create", self.bot, name=name)["channel"]["id"]
     def archive(self, cid): api("conversations.archive", self.bot, channel=cid)
+    def rename(self, cid, name): api("conversations.rename", self.bot, channel=cid, name=name)      # #1900 by id: history and pins stay
+    def list_all(self): return api("conversations.list", self.bot, types="public_channel,private_channel", exclude_archived=True, limit=1000)["channels"]      # #1900 rename step only: the private dot channel too
 
 class SlackMsgApi:
     """The pinned view's calls (chat.postMessage / chat.update / pins.*)."""
@@ -179,15 +181,15 @@ def _names():
     except Exception: return []
 
 def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None, home=None, clock=time.time):
-    """The wired bridge (#1867): Tiers judge every inbound event, DotTasks run the oren-tasks threads, Roy's requests are answered in their thread.
+    """The wired bridge (#1867): Tiers judge every inbound event, DotTasks run the factory-tasks threads, Roy's requests are answered in their thread.
     The Slack clients, hc send, names and the private folder are parameters so a test runs this exact wiring on fakes."""
     names = _names() if names is None else names
-    st = _load_state() if st is None else st; msgs = msgs or SlackMsgApi(conf.bot); topics = topics or B.Topics(SlackTopicsApi(conf.bot))
+    st = _load_state() if st is None else st; msgs = msgs or SlackMsgApi(conf.bot); topics = topics or B.Topics(SlackTopicsApi(conf.bot), ids=st.setdefault("channel_ids", {}))      # #1900 ids first
     post = (lambda ch, t: msgs.post(ch, t)) if names else None      # no names list: no outbound post (fail closed)
     br = B.Bridge(conf.owner_id, send=send, flag=_flag, names=names, api_topics=topics, roy_id=conf.roy_id, state=st, save=_saver(st), post=post, clock=clock, bot_id=conf.bot_id)
     br.view = B.PinnedView(msgs, st, names=names) if names else None
     if names: br.threads = T.QuestionThreads(lambda ch, t: msgs.post(ch, t), conf.owner_id, st, flag=_flag, names=names)      # #1857
-    if names and conf.dot_id and conf.bot_id and conf.dot_channel:      # #1857 oren-dot link: only with both ids and the private channel id
+    if names and conf.dot_id and conf.bot_id and conf.dot_channel:      # #1857 factory-dot link: only with both ids and the private channel id
         br.dot = T.DotLink(lambda ch, t: msgs.post(ch, t), conf.dot_id, conf.bot_id, st, alarm=lambda m: br.send("inspector", m), channel=conf.dot_channel, clock=clock)
         if not br.dot.ids_ok(): br.dot = None; _flag("dot:ids-missing")
     else: _flag("dot:ids-missing")
@@ -248,7 +250,7 @@ def main(argv):
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("run")
     p = sub.add_parser("post"); p.add_argument("--topic", required=True); p.add_argument("--text"); p.add_argument("text_pos", nargs="?", default=None); p.add_argument("--instant", action="store_true"); p.add_argument("--as", dest="role", default="")      # #1884 --instant: top-level post in the dot channel at once
-    d = sub.add_parser("dot"); d.add_argument("--text", required=True); d.add_argument("--as", dest="role", default="")      # #1857 a request for the oren-dot
+    d = sub.add_parser("dot"); d.add_argument("--text", required=True); d.add_argument("--as", dest="role", default="")      # #1857 a request for the factory-dot
     r = sub.add_parser("reply"); r.add_argument("--channel", required=True); r.add_argument("--thread", required=True); r.add_argument("--text", required=True); r.add_argument("--as", dest="role", default="")      # #1873 FACTORY OK|NO in the dot's thread
     an = sub.add_parser("answer"); an.add_argument("id"); an.add_argument("verdict", choices=("ok", "no")); an.add_argument("--reason", default=""); an.add_argument("--as", dest="role", default="")      # #1867
     tk = sub.add_parser("task"); tk.add_argument("--number", type=int, required=True); tk.add_argument("--title", required=True); tk.add_argument("--labels", default=""); tk.add_argument("--as", dest="role", default="")

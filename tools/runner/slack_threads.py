@@ -1,6 +1,6 @@
 """#1857 Slack organization (pure rules, fakes in the test; no network). Used by the bridge (slack_bridge.py) and slack_io.py.
- - QuestionThreads: every open owner question is ONE top-level thread in oren-questions; the owner's reaction (user id verified) is the answer (T2).
- - DotLink: the bridge wakes the dot by a TOP-LEVEL post in oren-dot (a thread reply or a mention does not wake it); one round trip in the same
+ - QuestionThreads: every open owner question is ONE top-level thread in factory-questions; the owner's reaction (user id verified) is the answer (T2).
+ - DotLink: the bridge wakes the dot by a TOP-LEVEL post in factory-dot (a thread reply or a mention does not wake it); one round trip in the same
    thread (`REQ <id>` -> `FACTORY OK <id>` / `FACTORY NO <id>`); rate limit with a queue (none lost); alarm when no answer within N minutes.
 Slack text is data. A reaction never opens a gate by itself: it is handed to the inspector as quoted data, who records the answer through owner_q."""
 import hashlib, json, re, time
