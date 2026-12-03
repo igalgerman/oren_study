@@ -9,12 +9,15 @@ SUITES=(math-logic edge-cases regressions activities reading "parent desktop" "p
 if [ "${FULL:-}" = 1 ]; then SUITES+=("playthrough desktop" "playthrough phone"); fi
 if [ -n "${SUITES_LIST:-}" ]; then mapfile -t SUITES <<<"$SUITES_LIST"; fi
 BUDGET="${BUDGET_FILE:-tests/budget.txt}"
-# SUITES_SHARD=i/n (1-based): run only every n-th suite starting at i, so CI can split the list over n machines (#73). LIST_ONLY=1 prints the chosen suites and exits.
+# SUITES_SHARD=i/n (1-based): run only shard i of n, so CI can split the list over n machines (#73). #846: the split comes from measured suite times in tests/shards.txt
+# (tests/shards.py regen rewrites it from the times-* artifacts); a suite missing there goes to the currently shortest shard. LIST_ONLY=1 prints the chosen suites and exits.
 if [ -n "${SUITES_SHARD:-}" ]; then
   si="${SUITES_SHARD%/*}"; sn="${SUITES_SHARD#*/}"
   case "$si$sn" in ''|*[!0-9]*) echo "bad SUITES_SHARD=$SUITES_SHARD (want i/n)"; exit 2;; esac
   { [ "$si" -ge 1 ] && [ "$si" -le "$sn" ]; } || { echo "bad SUITES_SHARD=$SUITES_SHARD (want 1<=i<=n)"; exit 2; }
-  PICK=(); for k in "${!SUITES[@]}"; do [ $(( k % sn + 1 )) = "$si" ] && PICK+=("${SUITES[$k]}"); done
+  KEYS=(); for s in "${SUITES[@]}"; do k="${s// /-}"; KEYS+=("${k//\//-}"); done
+  mapfile -t PICKK < <(python3 tests/shards.py assign "$sn" "$si" "${KEYS[@]}")
+  PICK=(); for k in "${!SUITES[@]}"; do for pk in "${PICKK[@]}"; do [ "${KEYS[$k]}" = "$pk" ] && PICK+=("${SUITES[$k]}"); done; done
   SUITES=("${PICK[@]}")
 fi
 [ "${LIST_ONLY:-}" = 1 ] && { printf '%s\n' "${SUITES[@]}"; exit 0; }
