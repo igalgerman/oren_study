@@ -194,7 +194,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     alarm = lambda m: br.send("inspector", m)
     br.tiers = TI.Tiers(home, ids, alarm=alarm, clock=clock); br.bot_id = conf.bot_id
     if names: br.tasks = TI.DotTasks(br.tiers, lambda ch, t: msgs.post(topics.ensure(ch[len(B.PREFIX):] if ch.startswith(B.PREFIX) else ch), t), br.send, alarm)
-    br.reply = lambda ch, ts, t: msgs.post(ch, t, thread_ts=ts)
+    br.reply = (lambda ch, ts, t: msgs.post(ch, t, thread_ts=ts)) if names else None      # no names list: no reply post (fail closed, #1873)
     def subscribed():      # the channels Roy's requests count in: the read list of slack_allow.json + the owner channel + the private dot channel
         out = {c for c in (conf.channel, conf.dot_channel) if c}
         for n in T.allow()["read"]:
