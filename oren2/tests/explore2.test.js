@@ -51,9 +51,9 @@ const noNikud = s => String(s).replace(/<[^>]+>/g, ' ').split(/[\s\-–.,:;!?()"
   ok(d.ids.every(id => d.skills[id] && !NIK.test(d.skills[id])), 'every activity has a parent skill name (no nikud)');
   // ---------- #1743 science tracks: physics / biology / chemistry, one lesson = predict → see → why ----------
   // Facts list (reviewed in the PR): gravity = no air → a ball and a feather fall together; magnets pull iron things (clip, bolt), not wood or leaves, and two magnets pull or push;
-  // wood floats, a stone sinks; a closer lamp makes a bigger shadow; the lighter side sits farther from the middle to balance; a ramp needs less force over a longer way;
+  // wood floats, a stone sinks (what counts is how heavy a thing is for its size: a big log floats, a small key sinks, not 'heavy things sink'); a closer lamp makes a bigger shadow; the lighter side sits farther from the middle to balance; a ramp needs less force over a longer way;
   // the heart beats faster when we run; lungs fill and grow when we breathe in; bones hold the body up; plants in the dark are pale and weak;
-  // egg → caterpillar → chrysalis → butterfly; rabbit eats grass, fox eats rabbit; ice → water → steam; sugar dissolves (water turns sweet); blue + yellow = green;
+  // egg → caterpillar → chrysalis → butterfly, and frog: egg → tadpole → frog; rabbit eats grass, fox eats rabbit; ice → water → steam; sugar dissolves (water turns sweet); blue + yellow = green;
   // baking soda + vinegar makes gas bubbles; water in a glass splits sunlight into a rainbow.
   const SC = d.sci, byTr = tr => SC.filter(x => x.tr === tr);
   ok(['phys', 'bio', 'chem'].every(tr => byTr(tr).length >= 5 && byTr(tr).length <= 6), 'science: three tracks of 5-6 lessons ' + ['phys', 'bio', 'chem'].map(tr => byTr(tr).length));
@@ -64,6 +64,9 @@ const noNikud = s => String(s).replace(/<[^>]+>/g, ' ').split(/[\s\-–.,:;!?()"
   ok(SC.every(x => ![x.name, x.q, x.a, ...x.ds, x.why, ...(x.par || [])].some(t => noNikud(t).length)), 'science: nikud on every word of every lesson ' + SC.flatMap(x => [x.name, x.q, x.a, ...x.ds, x.why, ...(x.par || [])].flatMap(noNikud)).slice(0, 6));
   ok(byTr('chem').filter(x => x.par).length >= 2 && SC.filter(x => x.par).every(x => x.par.length === 2 && /אַבָּא אוֹ אִמָּא/.test(x.par[0]) && x.par[1].length > 20), 'science: home experiments carry a "with a parent" card and a safety line');
   ok(d.kid.includes(SC[0].q) && d.kid.includes(SC[SC.length - 1].why), 'science: the lesson text is in kidTexts (voice pregen + nikud checks)');
+  const lsn = k => SC.find(x => x.k === k) || {};
+  ok(/לְפִי הַגֹּדֶל/.test(lsn('float').why) && !/דְּבָרִים כְּבֵדִים, כְּמוֹ/.test(lsn('float').why), 'science: the float lesson teaches heavy for its size (a big log floats, a small key sinks)');
+  ok(/רֹאשָׁן/.test(lsn('butterfly').why) && /צְפַרְדֵּעַ/.test(lsn('butterfly').why), 'science: the life cycle lesson tells the frog (egg → tadpole → frog) too');
   ok(JSON.stringify(d.planets) === JSON.stringify(['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune']), 'planet order Mercury→Neptune');
   ok(['mercury', 'mars', 'venus', 'earth', 'neptune', 'uranus', 'saturn', 'jupiter'].every((k, i, A) => !i || d.psz[A[i - 1]] < d.psz[k]), 'planet pictures: sizes in the true order (Mercury smallest, Jupiter biggest)');
   ok(JSON.stringify(d.hol) === JSON.stringify(['rh', 'yk', 'suk', 'han', 'tu', 'pur', 'pes', 'atz', 'lag', 'shav']), 'holidays in calendar order from Rosh Hashana');
@@ -194,6 +197,14 @@ const noNikud = s => String(s).replace(/<[^>]+>/g, ' ').split(/[\s\-–.,:;!?()"
     sciRes.push(`${tr}${i}:${ph.filter(x => x !== '?').join('>')}${simOk && optsOk ? '' : '!bad'}`);
   }
   ok(sciRes.every(r => /:predict>sim>verdict>why/.test(r) && !/!bad/.test(r)), 'science: all lessons play predict → sim → verdict → why, 3 options, the simulation shows a control ' + sciRes.filter(r => !/:predict>sim>verdict>why/.test(r) || /!bad/.test(r)).join(' | '));
+  // the life-cycle simulation shows the butterfly row and the frog row (egg → tadpole → frog), all stages on at the end
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; const s = window.TAL.S(); s.e2.sci.bio = 4; window.TAL.ACT['sci-bio'].run(() => window.TAL.openHub()); });
+  await sleep(120); await p.evaluate(() => window.EXPLORE2.step()); await sleep(1100);
+  let lc = null;
+  for (let st = 0; st < 12 && !(lc && lc.on === lc.n); st++) { lc = await p.evaluate(() => { const S = document.querySelector('#sTal'); const rows = [...S.querySelectorAll('.e2sim .e2lc')].map(r => [...r.querySelectorAll('.e2ls b')].map(b => b.textContent));
+    return { rows, n: S.querySelectorAll('.e2sim .e2ls').length, on: S.querySelectorAll('.e2sim .e2ls.on').length }; }); if (lc.on < lc.n) { await p.evaluate(() => window.EXPLORE2.step()); await sleep(120); } }
+  ok(lc && lc.rows.length === 2 && JSON.stringify(lc.rows[1]) === JSON.stringify(['בֵּיצָה', 'רֹאשָׁן', 'צְפַרְדֵּעַ']) && lc.rows[0].length === 4 && lc.on === 7, 'science: life cycle shows the butterfly row and the frog row, every stage reached ' + JSON.stringify(lc));
+  for (let st = 0; st < 20 && !(await ovOpen()); st++) { await p.evaluate(() => window.EXPLORE2.step()); await sleep(70); }
   const sp = await p.evaluate(() => { const s = window.TAL.S(); return [s.e2.sci.phys, s.e2.sci.bio, s.e2.sci.chem]; });
   ok(sp.every(x => x >= 5), 'science: finishing a lesson moves the track to the next one (saved) ' + sp);
   // the buildings open from the city

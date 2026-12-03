@@ -155,6 +155,7 @@ circle.e2hit.e2show,rect.e2hit.e2show{fill:rgba(255,209,102,.6)!important;stroke
 /* life cycle, food chain, states */
 .e2lc,.e2fc{display:flex;gap:14px;justify-content:center;align-items:center;flex-wrap:wrap}.e2ls{text-align:center;width:72px;opacity:.18;transform:scale(.8);transition:all .5s}.e2ls.on{opacity:1;transform:none}
 .e2ls span{font-size:44px;display:block}.e2ls .e2svg{width:40px;height:56px}
+.e2lcs{display:flex;flex-direction:column;gap:14px}.e2lcs .e2lc{flex-wrap:nowrap;gap:10px}
 .e2fe,.e2fa{opacity:.15;transition:opacity .5s;font-size:46px}.e2fa{font-size:30px}.e2fe.on,.e2fa.on{opacity:1}
 .e2st{text-align:center}.e2sb{font-size:90px;display:block}.e2sf{font-size:40px;display:block}
 /* dissolve */
@@ -170,4 +171,4 @@ circle.e2hit.e2show,rect.e2hit.e2show{fill:rgba(255,209,102,.6)!important;stroke
 .e2gl{position:relative;width:130px;height:150px;border:4px solid #7aa7c7;border-top:none;border-radius:0 0 18px 18px;overflow:hidden}.e2pw{position:absolute;left:0;right:0;bottom:0;height:22%;background:#f4f4f4}
 .go .e2pw{background:rgba(240,240,255,.9);height:55%;transition:height 1.2s}.e2fo i{position:absolute;bottom:20%;width:16px;height:16px;border-radius:50%;background:#fff;border:2px solid #b7c9d6;opacity:0}.go .e2fo i{animation:e2bub 1.4s infinite}
 @keyframes e2bub{0%{transform:translateY(0);opacity:.9}100%{transform:translateY(-90px);opacity:0}}
-@media (max-width:760px){.e2sim b,.e2verdict{font-size:18px}.e2pred .e2think{font-size:18px}.e2in{width:100px}.e2gr{gap:16px}.e2rpw{gap:10px}.e2rp{width:120px}}
+@media (max-width:760px){.e2lcs .e2ls{width:64px}.e2ls span{font-size:38px}.e2sim b,.e2verdict{font-size:18px}.e2pred .e2think{font-size:18px}.e2in{width:100px}.e2gr{gap:16px}.e2rpw{gap:10px}.e2rp{width:120px}}
