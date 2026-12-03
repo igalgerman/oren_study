@@ -3389,7 +3389,16 @@ def mech_update(pr, br, log=None):
         run(["git", "fetch", "-q", REMOTE, br], cwd=root, log=log)
         if run(["git", "worktree", "add", "-q", "--detach", str(tmp / "wt"), f"{REMOTE}/{br}"], cwd=root, log=log)[0]:
             return 0, "no worktree", ""
-        rc, out, new = update_lane(str(tmp / "wt"), br, log)
+        wt = str(tmp / "wt")
+        old_head = run(["git", "rev-parse", "HEAD"], cwd=wt)[1].strip()
+        rc, out, new = update_lane(wt, br, log)
+        if new and not rc:                                       # #1784: main merged forward and none of the PR files changed: the verdict and the merge-OK stay (no new card, no model)
+            try:
+                git = lambda a: run(["git", *a], cwd=wt)
+                if mechsync.pr_files_unchanged(git, old_head, new, f"{REMOTE}/{BRANCH}"):
+                    import merge_ok
+                    if merge_ok.carry(pr, old_head, new): log_to(log, f"[runner] #1784 #{pr}: main merged forward, PR files unchanged: merge-OK of {old_head[:7]} carries to {new[:7]}")
+            except Exception as e: log_to(log, f"[runner] #1784 #{pr}: carry skipped ({e!r})")
         line = f"#{pr}: " + ("merged main + rebuilt, pushed " + new[:7] if new else "conflict in another file, to the resolver" if rc == 2 else "up to date" if not rc else f"failed ({rc}): {out.splitlines()[0][:120] if out else ''}")
         log_to(log, "[runner] #840 " + line)
         if new: gh("pr", "comment", str(pr), "--body", "Runner: merged main + rebuilt (no model, #840).", log=log)

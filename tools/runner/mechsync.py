@@ -44,6 +44,23 @@ def split_conflicts(files):
     mech = [f for f in files if f in BUILT or f == BUDGET]
     return mech, [f for f in files if f not in mech]
 
+def pr_files_unchanged(git, old_head, new_head, main_ref):
+    """Pure decision over git(args) -> (rc, stdout) (#1784): after main was merged forward (old_head -> new_head, new_head contains main_ref),
+    did the merge change NONE of the files the PR changes? True = the PR's own diff is the same (same file set, same content of each file), so the
+    old review verdict and the owner's merge-OK still describe it. Anything unreadable, a file main also changed, or a changed file set = False."""
+    if old_head == new_head: return True
+    rc, mb = git(["merge-base", old_head, main_ref])
+    if rc or not mb.strip(): return False
+    rc1, a = git(["diff", "--name-only", mb.strip(), old_head])
+    rc2, b = git(["diff", "--name-only", main_ref, new_head])
+    if rc1 or rc2: return False
+    fa, fb = {x for x in a.split("\n") if x}, {x for x in b.split("\n") if x}
+    if fa != fb or not fa: return False
+    for f in fa:
+        r1, x = git(["rev-parse", f"{old_head}:{f}"]); r2, y = git(["rev-parse", f"{new_head}:{f}"])
+        if bool(r1) != bool(r2) or (not r1 and x.strip() != y.strip()): return False       # both present and equal, or both deleted
+    return True
+
 def _rev(run, wt, ref): return run(["git", "rev-parse", ref], cwd=wt)[1].strip()
 
 def sync(run, wt, remote, main, br, python=sys.executable, log=None):
