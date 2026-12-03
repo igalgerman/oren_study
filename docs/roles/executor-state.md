@@ -1,18 +1,16 @@
-# Executor state (HANDOFF NOW 2026-12-03 21:48: no open task, no sub-agent or watcher running)
+# Executor state (HANDOFF NOW 2026-12-04 01:49: NIGHT WATCH running, see Now; re-create its jobs after this restart)
 ## Now
-- Nothing open. Every item waits for a TASK message (inspector t669 now, was t60h; orchestrator t630); no checkpoint exists.
-- Older detail: docs/agents/executor-history.md (working tree, uncommitted: no PRs by me).
-## Done 3 Dec (afternoon/evening, all reported to the inspector)
-- Slack bridge: tokens copied to ~/.oren/slack (bot_token, app_token, owner_id from owner script), manifest has pins scopes (live), owner synced main (15d8c8a8) with sync-main-now.py, the watchdog started the bridge by itself (connected, pid 13344, beat fresh at 21:23). 21:12 test post was dropped by the name scrub (slack_flags.log), pinned view "Open questions: none." is live in oren-questions. Workspace https://sw-factoryworkspace.slack.com/ . Slack posts only with the owner's yes (classifier refused one relayed post); POC-005 was posted once (earlier yes).
-- Allow rule script: reports/owner-scripts/allow-slack-post.py (not run by owner as far as I know).
-- Repos-3 status: reports/repos3-status-3dec.md. Cutover 796 not done.
-- Disk: clean-disk.py (dry 9.4 GB, keeps wt-1614) and clean-disk-2.py (dry 2.5 GB) written; no run logs seen; C: free ~6 GB at 21:30.
-- delete-factory-eval.py (reports/owner-scripts): --accept-loss --check rehearsed OK (34 worktrees with unsaved work: 4 unpushed branches to be bundled to reports/jarves-unpushed.bundle, 30 dirty); jarves-main only READ, never written; owner runs it, I never do. factory-eval holds 74 JARVES worktree records, so jarves-main needs one git worktree prune later (owner).
-- jarves-unsaved-worktrees.md report was superseded (script may have written it; ignore).
+- NIGHT WATCH (inspector task night-watch, owner sleeps), ends 08:00 Israel. Check 1 of 5 done 01:30. Checks 2-5 were CronCreate one-shots in my OLD session: THEY DIE WITH THE RESTART. FIRST ACTION after restart: CronList; if the 4 jobs are gone, re-create one-shot CronCreate jobs for 03:00, 04:30, 06:00, 07:30 on 4 Dec (cron "0 3 4 12 *", "30 4 4 12 *", "0 6 4 12 *", "30 7 4 12 *"), recurring false. Tell the inspector in one hc line that they were re-created (no checkpoint exists otherwise).
+- Each check: run tools/runner/slack_e2e.py if it exists (git fetch; check origin/main; PR 1908 = cases 1, 8, 10 was still open in review fix round 2), else beats (<120 s), open PRs (startup.py state), new lines in .runs/slack_flags.log since last check (state file: C:/Users/97254/AppData/Local/Temp/claude/f1538c79a4c85dbb/8c1550e7-72e0-4e60-a3c3-4d5c8d526a3f/scratchpad/night-watch.json, flags_lines=277 at 01:30; if the scratchpad is gone start from the current count), case list in issue 1906 comments (cases 1-19). Send the inspector ONE hc line: EXECUTOR night-watch HH:MM (n of 5): cases PASS n/19 [FAIL numbers]; changed; stuck >30min. Case failing 2 checks in a row: also one line to orchestrator. All 19 PASS: say ALL PASS, CronDelete the rest, stop. Check 5 says ENDED. Never post to Slack, no ids or tokens.
+- 01:30 result sent: 0/19 measured (slack_e2e.py not yet on main; PR 1908 open), PRs 1902 and 1904 merged, flags log 232->277 all in:subtype (about 1/min), beats fresh.
+## Done 3-4 Dec (all reported to the inspector)
+- Reports/scripts in C:\work\Oren_study\reports: disk-what-else.md (partial: du killed by low memory, PowerShell scan refused by classifier), owner-scripts/disk-scan.py, restart-pc.py, dot-link.py (dot_id=roy_id copy, bot_id via auth.test, dot_channel=oren-tasks id; not run), bootstrap block for 1837_config_local.py (works from outside the repo, uses cwd repo), allow-slack-post.py, clean-disk.py, clean-disk-2.py, delete-factory-eval.py (owner runs, never me).
+- Findings sent: popup-hunt (task "the kid recover" still runs recover.cmd = python.exe; pass_cmd/start_control/slack_io.start use sys.executable); slack-secret-drop (open-question text path matched _SECRET idx 9, long mixed string; flagged every 10 s tick); slack-dot-sync (dot posts are bot_id events, accept rule); dot ids: dot_id, bot_id, dot_channel files were MISSING in ~/.oren/slack (roy_id = dot user id; bot_id = bridge own bot, not the dot bot); no oren-dot channel exists, "dot" not an allowed topic; I created nothing in Slack.
+- Slack bridge: connected at 01:30; posts only with the owner's yes.
 ## Rules in force
 - Role file docs/roles/EXECUTOR.md. No PRs/branches/pushes by me; code goes as issues via orchestrator; filing issues allowed (tools/file.py after duplicate check).
-- Owner scripts: agents never run them (rehearsal --check only when the task says so). Slack posts and irreversible deletes need the owner's own yes in my session or a standing allow rule; never work around the classifier.
-- Non-code tasks may come from the inspector; report to sender + one line to orchestrator.
-- Never print secrets or the kid's name; no play data on GitHub. Never touch jarves-main except read-only.
+- Owner scripts: agents never run them (not even --check unless the task says so). Slack posts, channel creation and irreversible deletes need the owner's own yes or a standing allow rule; never work around the classifier. Never restart the du/PowerShell scans (memory).
+- Non-code tasks may come from the inspector; report to sender + one line to orchestrator when it needs action.
+- Never print secrets, ids or the kid's name; no play data on GitHub. Never touch jarves-main except read-only.
 - hc: /c/Users/97254/AppData/Local/Programs/herdr-core/hc, MSYS_NO_PATHCONV=1, single-quote text, no backticks. Python: /c/Users/97254/miniforge3/python.exe.
 - Reports C:\work\Oren_study\reports\; queue log C:\work\Oren_study\executor_queue.md.
