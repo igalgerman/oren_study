@@ -314,10 +314,10 @@ def recover(d):
     d["tell"](text.replace("\n", " "))
     return {"lines": lines, "restarted": restarted}
 
-def install_cmd(cmd_path, user):
-    """schtasks line for the 'at logon' task (1 min delay so the network is up)."""
+def install_cmd(python, script, user):
+    """schtasks line for the 'at logon' task (1 min delay so the network is up). #1861: windowless python (pythonw, as beatcheck) runs recover.py directly, so no console window opens."""
     return ["schtasks", "/Create", "/F", "/TN", TASK, "/SC", "ONLOGON", "/DELAY", "0001:00", "/RL", "LIMITED",
-            "/RU", user, "/IT", "/TR", f'"{cmd_path}"']
+            "/RU", user, "/IT", "/TR", f'"{python}" "{script}"']
 
 # ---------- real wiring ----------
 def boot_time():
@@ -520,9 +520,9 @@ def main():
     R = _R()
     if "--install" in sys.argv:
         user = (os.environ.get("USERDOMAIN", "") + "\\" if os.environ.get("USERDOMAIN") else "") + os.environ.get("USERNAME", "")
-        rc, out = R.run(install_cmd(str(R.ROOT / "tools" / "recover.cmd"), user), timeout=60)
+        rc, out = R.run(install_cmd(__import__("beatcheck").pythonw(), str(Path(__file__).resolve()), user), timeout=60)
         print(out.strip())
-        print(f"installed: '{TASK}' runs tools\\recover.cmd at logon" if rc == 0 else "install failed: run tools\\recover.cmd --install once as administrator")
+        print(f"installed: '{TASK}' runs tools\\runner\\recover.py (pythonw, no window) at logon" if rc == 0 else "install failed: run tools\\recover.cmd --install once as administrator")
         return rc
     import freeze, subprocess, sounds
     try:                                              # #27: blocked = double beep, done = soft chime (herdr [ui.sound])
@@ -531,7 +531,7 @@ def main():
     def terminals(): return R.with_lanes(R.hc_json("ls", "--all", "--json").get("terminals", []))   # #289: + the poller's cloud lanes
     def herdr_up(): return R.hc("ls", "--json", timeout=30)[0] == 0 and bool(spaces(R))
     def start_herdr():
-        try: subprocess.Popen([R.HERDR_APP])
+        try: subprocess.Popen([R.HERDR_APP], creationflags=R.no_window())
         except OSError as e: print("cannot start Herdr:", e); return
         for _ in range(18):                           # up to 90 s for the app and its server
             time.sleep(5)

@@ -185,7 +185,7 @@ def a_start_pass(env):
     return True, "started one runner pass: " + str((env.get("start_pass") or _start_pass)())
 
 def _start_pass():
-    subprocess.Popen([sys.executable, str(HERE / "runner.py")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
+    subprocess.Popen([sys.executable, str(HERE / "runner.py")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True, creationflags=__import__("runner").no_window())
     return "started"
 
 def _observe(name):

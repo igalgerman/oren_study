@@ -119,7 +119,7 @@ def default_io(R, log):
             if len(got) < 100: break
         return open_main_red(rows)
     def file(title, body, labels):
-        r = subprocess.run(file_cmd(title, body, labels, root=R.ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+        r = subprocess.run(file_cmd(title, body, labels, root=R.ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=R.no_window())
         return issue_number(r.stdout) if r.returncode == 0 else None
     def close(n, text):
         rc1, _ = gh("api", "-X", "POST", f"repos/{R.REPO}/issues/{n}/comments", "-f", f"body={text}")
