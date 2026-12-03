@@ -199,6 +199,7 @@ class Bridge:
         self.tasks = None            # #1867 tiers.DotTasks: for-dot issues = threads in oren-tasks, the dot's replies, idle alarm
         self.dot_channel = ""        # #1884 id of the private dot channel (set by the glue from the private folder, never committed)
         self.factory = None          # #1887 dot_factory.FactoryTasks (set by the glue): FACTORY TASK out, ROY RESULT/NEED back
+        self.approvals = None        # #1887 dot_approve.Approvals (set by the glue): ROY APPROVE / FACTORY CONFIRM / owner card reaction
         self.roy_channels = None     # #1867 callable -> channel ids where Roy's requests count (None = none: fail closed)
         self.roy = self.state.setdefault("roy_req", {})      # request id -> {channel, ts, at, sent, msg, answer, answered, alarmed}
 
@@ -213,6 +214,10 @@ class Bridge:
             if (self.factory is not None and isinstance(ev, dict) and ev.get("type") == "message" and ev.get("channel") == self.dot_channel and self.dot_channel
                     and not ev.get("thread_ts") and not ev.get("edited") and not self._effective_subtype(ev) and self.factory.result(ev.get("user"), ev.get("text") or "")):
                 self.save(); return ack                            # #1887 a result/need for a factory task from the verified dot id (data only)
+            if (self.approvals is not None and isinstance(ev, dict) and ev.get("type") == "message" and ev.get("channel") == self.dot_channel and self.dot_channel
+                    and not ev.get("thread_ts") and not ev.get("edited") and not self._effective_subtype(ev) and self.approvals.message(ev.get("user"), ev.get("text") or "")):
+                self.save(); return ack                            # #1887 approval protocol line (verified dot id only, audited)
+            if self.approvals is not None and isinstance(ev, dict) and ev.get("type") == "reaction_added" and self.approvals.reaction(ev): self.save(); return ack
             g = self._gate(ev) if self.tiers is not None else None
             if g and not g["ok"]:                                  # refused and audited by Tiers: a Roy request still gets its FACTORY NO, nothing else is answered
                 if g["role"] == "roy": self._roy_request(ev, g)
@@ -343,6 +348,8 @@ class Bridge:
             if op == "factory_task":                                            # #1887 one command creates a dot task (research|check)
                 if self.factory is None: return "refused"
                 return "queued" if self.factory.create(str(item.get("kind") or ""), str(item.get("text") or ""), str(item.get("requester") or "")) else "dropped"
+            if op == "approval_expect":                                         # #1887 the inspector registers an open owner question (A or B)
+                return "queued" if self.approvals is not None and self.approvals.expect(str(item.get("key") or ""), str(item.get("cls") or "")) else "dropped"
             if op == "t2":                                                     # #1867 a T2 action waits for the owner's reaction on THIS message; the bridge runs nothing
                 if self.tiers is None or not self.post: return "refused"
                 r = self.tiers.request(self.owner_id, str(item.get("action") or ""))
@@ -390,6 +397,9 @@ class Bridge:
 
     def flush(self):
         """Post the digests that are due (one per topic per hour, daily cap). Also the oren-dot queue (rate limit) and its no-answer alarm (#1857)."""
+        if self.approvals is not None:
+            try: self.approvals.tick()
+            except Exception: self.flag("approvals:failed")
         if self.factory is not None:
             try: self.factory.idle()                                             # #1887 a dot task with no activity for 30 min: one alarm
             except Exception: self.flag("factory:failed")

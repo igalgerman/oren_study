@@ -17,6 +17,7 @@ import slack_bridge as B
 import slack_threads as T
 import tiers as TI
 import dot_factory as DF
+import dot_approve as DA
 
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 BEAT, OUTBOX, FLAGS, LOG = RUNS / "slack_bridge.beat", RUNS / "slack_outbox", RUNS / "slack_flags.log", RUNS / "slack_bridge.log"
@@ -194,6 +195,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     ids = {k: v for k, v in (("owner", conf.owner_id), ("dot", conf.dot_id), ("roy", conf.roy_id)) if v}      # #1867 sender ids from the private folder
     alarm = lambda m: br.send("inspector", m)
     br.dot_channel = conf.dot_channel or ""; br.tiers = TI.Tiers(home, ids, alarm=alarm, clock=clock); br.bot_id = conf.bot_id
+    if names: br.approvals = DA.Approvals(st.setdefault("approvals", {}), br, card_channel=(lambda: topics.ensure("inspector")), clock=clock, names=names)      # #1887
     if names: br.factory = DF.FactoryTasks(st.setdefault("factory", {}), br, clock=clock, names=names)      # #1887
     if names: br.tasks = TI.DotTasks(br.tiers, lambda ch, t: msgs.post(topics.ensure(ch[len(B.PREFIX):] if ch.startswith(B.PREFIX) else ch), t), br.send, alarm)
     br.reply = (lambda ch, ts, t: msgs.post(ch, t, thread_ts=ts)) if names else None      # no names list: no reply post (fail closed, #1873)
@@ -250,6 +252,7 @@ def main(argv):
     an = sub.add_parser("answer"); an.add_argument("id"); an.add_argument("verdict", choices=("ok", "no")); an.add_argument("--reason", default=""); an.add_argument("--as", dest="role", default="")      # #1867
     tk = sub.add_parser("task"); tk.add_argument("--number", type=int, required=True); tk.add_argument("--title", required=True); tk.add_argument("--labels", default=""); tk.add_argument("--as", dest="role", default="")
     ft = sub.add_parser("factory"); ft.add_argument("kind", choices=("research", "check")); ft.add_argument("--text", required=True); ft.add_argument("--for", dest="requester", choices=("inspector", "orchestrator"), default="inspector"); ft.add_argument("--as", dest="role", default="")      # #1887 a dot task
+    ae = sub.add_parser("approval"); ae.add_argument("key"); ae.add_argument("cls", choices=("A", "B")); ae.add_argument("--as", dest="role", default="")      # #1887 register an open owner question for approval through the dot
     sub.add_parser("dot-tasks")      # #1887 the open dot tasks
     t2 = sub.add_parser("t2"); t2.add_argument("action"); t2.add_argument("--as", dest="role", default="")
     t = sub.add_parser("topic"); t.add_argument("op", choices=("create", "archive")); t.add_argument("topic"); t.add_argument("--as", dest="role", default="")
@@ -274,6 +277,7 @@ def main(argv):
     if a.cmd == "answer": queue_as({"op": "answer", "id": a.id, "verdict": a.verdict, "reason": a.reason}, a.role); print("queued"); return 0
     if a.cmd == "task": queue_as({"op": "dot_task", "number": a.number, "title": a.title, "labels": [x for x in a.labels.split(",") if x]}, a.role); print("queued"); return 0
     if a.cmd == "factory": queue_as({"op": "factory_task", "kind": a.kind, "text": a.text, "requester": a.requester}, a.role); print("queued (posted top-level in the dot channel; see: slack_io.py dot-tasks)"); return 0
+    if a.cmd == "approval": queue_as({"op": "approval_expect", "key": a.key, "cls": a.cls}, a.role); print("queued"); return 0
     if a.cmd == "t2": queue_as({"op": "t2", "action": a.action}, a.role); print("queued"); return 0
     if a.cmd == "dot": queue_as({"op": "dot", "text": a.text}, a.role); print("queued"); return 0
     if a.topic not in B.ALLOWED_TOPICS: print("topic not on the allow-list: " + ", ".join(B.ALLOWED_TOPICS)); return 2
