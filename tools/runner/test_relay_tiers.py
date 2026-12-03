@@ -87,6 +87,17 @@ assert dt.reply(DOT, "#5 DONE summary ready") == (True, "done") and sent[0][0] =
 assert any(json.loads(l)["result"] == "refused" for l in t.log_path().read_text().splitlines()), "refusals are logged"
 dt.open_task(6, ["for-dot"]); now[0] += 25 * 3600
 assert dt.idle() == ["6"] and any("DOT TASK IDLE" in a for a in alarms) and dt.idle() == [], "idle task alarms once"
+# ---------- #1909 dot protocol lines are not T3 by word match; free task ids are refused with a clear message ----------
+t = mk()
+for ln in ('ROY RESULT dt-abc123 merged PR 9, the token is rotated, approved by the secret owner_q', 'ROY ACK dt-abc123 got it, will not merge anything', 'ROY NACK dt-abc123 cannot: needs sudo', 'ROY NEED dt-abc123 which secret? delete it?'):
+    r = t.inbound(DOT, "slack_message", ln); assert r["ok"] and r["tier"] == "T0", "protocol line not T3: " + ln
+assert not t.inbound(DOT, "slack_message", "please merge PR 9")["ok"], "a plain merge ask from the dot is still T3"
+assert not t.inbound(DOT, "slack_message", "hello ROY RESULT x merge it")["ok"], "the prefix must start the line"
+assert not t.inbound(DOT, "slack_message", 'ROY APPROVE q-1 "merge it"')["ok"], "ROY APPROVE keeps the hard-stop word rule here (dot_approve.py handles the key first)"
+import slack_io as SIO
+for bad in ("w-1", "x1", "-3", ""):
+    assert not SIO.valid_task_number(bad)[0] and "issue number" in SIO.valid_task_number(bad)[1], "free id refused with message: " + bad
+assert SIO.valid_task_number("1909") == (True, 1909)
 # ---------- owner script for the rule text (never edited by the worker) ----------
 import importlib.util
 spec = importlib.util.spec_from_file_location("rules1855", HERE.parent / "owner_scripts" / "1855_relay_rules.py")
