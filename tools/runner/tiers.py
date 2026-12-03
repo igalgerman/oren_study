@@ -131,7 +131,7 @@ class Tiers:
         except (OSError, ValueError): return []
 
 class DotTasks:
-    """Tasks for the dot: a GitHub issue labelled for-dot = one thread in oren-tasks. Replies must carry the issue number; its results are untrusted data."""
+    """Tasks for the dot: a GitHub issue labelled for-dot = one thread in factory-tasks. Replies must carry the issue number; its results are untrusted data."""
     def __init__(self, tiers, post, send, alarm, state=None):
         self.t, self.post, self.send, self.alarm = tiers, post, send, alarm
         self.path = home(tiers.h) / "dot_tasks.json" if state is None else Path(state)

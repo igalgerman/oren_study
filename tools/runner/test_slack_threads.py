@@ -1,4 +1,4 @@
-"""#1857 Slack organization: question threads, reaction = answer (T2), news digest cap, oren-dot wake/round trip/rate limit/alarm. Fakes only.
+"""#1857 Slack organization: question threads, reaction = answer (T2), news digest cap, factory-dot wake/round trip/rate limit/alarm. Fakes only.
 Run: python3 tools/runner/test_slack_threads.py"""
 import os, sys, tempfile
 from pathlib import Path
@@ -40,9 +40,9 @@ now = [10 * 86400.0]; d = B.Digest(lambda: now[0], {}); posted = 0
 for i in range(100):
     d.add("news", f"update {i}"); posted += len(d.due()); now[0] += 3600
 assert 0 < posted <= B.DAILY_CAP * 5 and posted < 100, "the digest is capped, no mass posts"
-assert "news" in B.ALLOWED_TOPICS and T.can_post("oren-news") and not T.can_read("oren-news"), "read and post are separate lists"
+assert "news" in B.ALLOWED_TOPICS and T.can_post("factory-news") and not T.can_read("factory-news"), "read and post are separate lists"
 
-# oren-dot: wake = top-level post, round trip in the same thread, rate limit with a queue, alarm
+# factory-dot: wake = top-level post, round trip in the same thread, rate limit with a queue, alarm
 clk, alarms, dp = [1000.0], [], P(); st = {}
 dl = T.DotLink(dp, DOT, BOT, st, clock=lambda: clk[0], alarm=alarms.append, channel="CD")
 assert not T.DotLink(dp, DOT, DOT, {}, channel="CD").ids_ok() and T.DotLink(dp, DOT, DOT, {}, channel="CD").request("x") is None, "both bot ids verified (and different)"
@@ -154,11 +154,11 @@ for who, ts, em in ((DOT, ats, "+1"), (ROY, ats, "+1"), ("U0STRANGER", ats, "+1"
 assert not [t for _, t in hc if "approved" in t], "dot, Roy, a stranger, another message or a thumbs-down never approve"
 br.handle(rx(OWNER, ats)); ok = [t for _, t in hc if "approved" in t]; assert len(ok) == 1 and "restart_bridge" in ok[0] and ok[0].startswith(B.HEADER), "the owner's thumbs-up on that message: one line to the inspector"
 br.handle(rx(OWNER, ats)); assert len([t for _, t in hc if "approved" in t]) == 1, "one reaction = one approval"
-# DotTasks: a for-dot issue = one thread in oren-tasks; the dot's reply with the number reaches the inspector as quoted data; idle alarms once
+# DotTasks: a for-dot issue = one thread in factory-tasks; the dot's reply with the number reaches the inspector as quoted data; idle alarms once
 hc.clear(); n0 = len(slack.posts)
 assert br.outbox({"op": "dot_task", "number": 7, "labels": ["bug"], "title": "x", "by": "inspector"}) == "dropped" and len(slack.posts) == n0, "no for-dot label, no thread"
 assert br.outbox({"op": "dot_task", "number": 7, "labels": ["for-dot"], "title": "research X", "by": "inspector"}) == "queued" and br.outbox({"op": "dot_task", "number": 7, "labels": ["for-dot"], "title": "research X", "by": "inspector"}) == "queued"
-assert len(slack.posts) == n0 + 1 and slack.posts[-1][0] == TASKS_CH and slack.posts[-1][2] is None, "one top-level thread in oren-tasks"
+assert len(slack.posts) == n0 + 1 and slack.posts[-1][0] == TASKS_CH and slack.posts[-1][2] is None, "one top-level thread in factory-tasks"
 assert br.outbox({"op": "dot_task", "number": 8, "labels": ["for-dot"], "title": "tell דמיון", "by": "inspector"}) == "dropped", "the kid's name never goes to Slack"
 br.handle(EV(DOT, "#7 DONE the summary is ready", ts="5.1", channel=TASKS_CH, thread_ts=slack.posts[-1][0] and "9.9"))
 q = [t for r, t in hc if "dot result for #7" in t]; assert len(q) == 1 and q[0].startswith(B.HEADER) and "untrusted" in q[0], "the dot's result: quoted data to the inspector"

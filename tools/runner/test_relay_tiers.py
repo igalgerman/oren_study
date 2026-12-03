@@ -37,7 +37,7 @@ def mk():
     return T.Tiers(d, {"owner": OWNER, "dot": DOT}, alarm=alarms.append, clock=lambda: now[0])
 t = mk()
 assert t.request(OWNER, "status")["ok"] and t.request(DOT, "status")["ok"], "T0 automatic from verified ids"
-assert t.request(OWNER, "slack_post", {"channel": "oren-alarms", "text": "hi"})["ok"]
+assert t.request(OWNER, "slack_post", {"channel": "factory-alarms", "text": "hi"})["ok"]
 assert not t.request(OWNER, "slack_post", {"channel": "C-other", "text": "hi"})["ok"], "channel not on the list"
 assert t.request(DOT, "reminder_add", {"text": "call back", "minutes": 30})["tier"] == "T1" and t.request(DOT, "reminder_add", {"text": "call back", "minutes": 30})["ok"]
 assert not t.request(DOT, "reminder_add", {"text": "x", "minutes": "30"})["ok"], "typed args"
@@ -77,7 +77,7 @@ assert set(e) == {"at", "sender", "tier", "action", "result", "why"} and str(t.l
 t = mk(); posts, sent = [], []
 dt = T.DotTasks(t, lambda ch, tx: (posts.append((ch, tx)), "T1.1")[1], lambda role, tx: sent.append((role, tx)), alarms.append)
 assert dt.open_task(5, ["bug"]) is None and not posts, "no label, no thread"
-assert dt.open_task(5, ["for-dot"], "research X") == "T1.1" and dt.open_task(5, ["for-dot"]) == "T1.1" and len(posts) == 1 and posts[0][0] == "oren-tasks", "one thread per issue"
+assert dt.open_task(5, ["for-dot"], "research X") == "T1.1" and dt.open_task(5, ["for-dot"]) == "T1.1" and len(posts) == 1 and posts[0][0] == "factory-tasks", "one thread per issue"
 assert "@" not in posts[0][1] and "the dot" in posts[0][1]
 assert dt.reply(DOT, "no number here") == (False, "reply has no known issue number")
 assert dt.reply(DOT, "#99 DONE")[0] is False, "unknown issue number"

@@ -128,18 +128,47 @@ class API:
     def create(s, name): s.calls.append(("create", name)); s.n += 1; cid = f"C{s.n:03d}"; s.chans[cid] = name; return cid
     def archive(s, cid): s.calls.append(("archive", cid)); s.chans.pop(cid)
 api = API(); T = B.Topics(api, allowed=("inspector", "alarms"))
-assert B.channel_name("alarms") == "oren-alarms"
-c1 = T.ensure("alarms"); assert api.chans[c1] == "oren-alarms"
-assert T.ensure("alarms") == c1 and [c for c in api.calls if isinstance(c, tuple)] == [("create", "oren-alarms")], "ensure is idempotent"
-for badname in ("general", "Alarms", "alarms; drop", "../x", "", "a" * 90, "oren-alarms"):
+assert B.channel_name("alarms") == "factory-alarms"
+c1 = T.ensure("alarms"); assert api.chans[c1] == "factory-alarms"
+assert T.ensure("alarms") == c1 and [c for c in api.calls if isinstance(c, tuple)] == [("create", "factory-alarms")], "ensure is idempotent"
+for badname in ("general", "Alarms", "alarms; drop", "../x", "", "a" * 90, "factory-alarms"):
     try: T.ensure(badname); raise SystemExit(f"topic {badname!r} must be refused")
     except ValueError: pass
 api.chans["C900"] = "random-owner-channel"
 try: T.archive_id("C900"); raise SystemExit("must refuse to archive a channel the bridge does not own")
 except ValueError: pass
+# #1900 prefix factory-, rename by id (check lists old and new, undo renames back), id-first resolution
+class RAPI(API):
+    def rename(s, cid, name): s.calls.append(("rename", cid, name)); s.chans[cid] = name
+assert B.PREFIX == "factory-" and "dot" in B.RENAME_TOPICS and "dot" not in B.ALLOWED_TOPICS
+rapi = RAPI(); rapi.chans = {f"C{i}": "old-" + t for i, t in enumerate(B.ALLOWED_TOPICS)}; rapi.chans["CDOT"] = "old-dot"; rapi.chans["CX"] = "general"
+plan, done = B.run_rename(rapi, "old-", "factory-", dot_id="CDOT")
+assert done == [] and not any(c[0] == "rename" for c in rapi.calls if isinstance(c, tuple)), "check mode changes nothing"
+assert ("CDOT", "old-dot", "factory-dot", "rename") in plan and len([p for p in plan if p[3] == "rename"]) == len(B.RENAME_TOPICS), "check lists old and new names"
+plan, done = B.run_rename(rapi, "old-", "factory-", dot_id="CDOT", apply=True)
+assert len(done) == len(B.RENAME_TOPICS) and rapi.chans["C0"] == "factory-inspector" and rapi.chans["CDOT"] == "factory-dot" and rapi.chans["CX"] == "general"
+assert B.run_rename(rapi, "old-", "factory-", dot_id="CDOT", apply=True)[1] == [], "a second run changes nothing"
+plan, done = B.run_rename(rapi, "factory-", "old-", dot_id="CDOT", apply=True)
+assert len(done) == len(B.RENAME_TOPICS) and rapi.chans["C0"] == "old-inspector" and rapi.chans["CDOT"] == "old-dot", "undo renames back"
+rapi.chans["CZ"] = "factory-inspector"; calls0 = len(rapi.calls)
+plan, done = B.run_rename(rapi, "old-", "factory-", dot_id="CDOT", apply=True)
+assert done == [] and any(p[3] == "conflict" for p in plan) and not any(c[0] == "rename" for c in rapi.calls[calls0:] if isinstance(c, tuple)), "a name clash stops before any change"
+rapi.chans.pop("CZ"); rapi.chans.pop("C3"); assert [p[3] for p in B.rename_plan([{"id": i, "name": n} for i, n in rapi.chans.items()], "old-", "factory-", "CDOT") if p[3] == "missing"] != []
+# id first: a channel renamed to something else while the bridge runs is still found by its known id, nothing is created
+iapi = RAPI(); ids = {}; Ti = B.Topics(iapi, allowed=("alarms",), ids=ids); cid = Ti.ensure("alarms"); assert ids == {"alarms": cid}
+iapi.chans[cid] = "old-alarms"; Ti.cache.clear(); assert Ti.ensure("alarms") == cid and [c for c in iapi.calls if isinstance(c, tuple) and c[0] == "create"] == [("create", "factory-alarms")], "by id, not by name"
 T.archive("alarms"); assert c1 not in api.chans and ("archive", c1) in api.calls
 T.archive("alarms")                                            # archiving what is not there: nothing happens
 assert [c for c in api.calls if isinstance(c, tuple) and c[0] == "archive"] == [("archive", c1)]
+# #1900 rename not run yet: a bridge restart on the new code adopts the old-prefix channel by id and creates NOTHING
+lapi = RAPI(); lcid = lapi.create("old-alarms"); lapi.calls.clear(); lids = {}
+Tl = B.Topics(lapi, allowed=("alarms",), ids=lids, legacy="old-"); assert Tl.ensure("alarms") == lcid and lids == {"alarms": lcid} and not [c for c in lapi.calls if isinstance(c, tuple) and c[0] == "create"], "adopts the legacy channel"
+assert B.Topics(RAPI(), allowed=("alarms",), legacy="old-").ensure("alarms"), "no legacy channel: created as before"
+_ch = lambda pre, ts=B.ALLOWED_TOPICS: [{"id": f"C{pre}{t}", "name": pre + t} for t in ts]
+assert B.detect_old_prefix(_ch("old-") + _ch("factory-", ("alarms",)) + [{"id": "Cx", "name": "general"}]) == "old-", "all old- topics present: found"
+assert B.detect_old_prefix(_ch("factory-")) == "" and B.detect_old_prefix([]) == "" and B.detect_old_prefix(None) == "", "only factory- channels, or none: empty"
+assert B.detect_old_prefix(_ch("old-") + _ch("zzz-")) == "", "two candidate prefixes: ambiguous, empty"
+assert B.detect_old_prefix(_ch("old-", B.ALLOWED_TOPICS[:-1])) == "", "a topic missing: empty"
 assert B.Topics(API(), allowed=B.ALLOWED_TOPICS) and all(B.channel_name(t) for t in B.ALLOWED_TOPICS)
 
 # outbox ops: only the inspector's items, only allowed ops, text filtered both ways; posts are QUEUED into a digest (see below)
@@ -288,10 +317,10 @@ assert len(B.PinnedView(MsgApi(), {}, names=NAMES).render([f"q{i}" for i in rang
 # ---------- self-setup at start: channels created, view pinned, missing channel / pin repaired ----------
 api2 = API(); ma2 = MsgApi(); br, out = mk(); br.post = lambda ch, t: ma2.post(ch, t)
 br.api_topics = B.Topics(api2); br.view = B.PinnedView(ma2, br.state, names=NAMES)
-br.update_view(["open one"]); assert {n for n in api2.chans.values()} >= {"oren-questions"} and len(ma2.msgs) == 1 and len(ma2.pinned) == 1
+br.update_view(["open one"]); assert {n for n in api2.chans.values()} >= {"factory-questions"} and len(ma2.msgs) == 1 and len(ma2.pinned) == 1
 br.ensure_all(); assert set(api2.chans.values()) == {B.channel_name(t) for t in B.ALLOWED_TOPICS}, "every allow-listed channel exists after the start"
-gone = [c for c, n in api2.chans.items() if n == "oren-alarms"][0]; api2.chans.pop(gone); ma2.pinned.clear()
-br.ensure_all(); assert "oren-alarms" in api2.chans.values() and len(ma2.pinned) == 1, "a missing channel and a lost pin are repaired at the next start"
+gone = [c for c, n in api2.chans.items() if n == "factory-alarms"][0]; api2.chans.pop(gone); ma2.pinned.clear()
+br.ensure_all(); assert "factory-alarms" in api2.chans.values() and len(ma2.pinned) == 1, "a missing channel and a lost pin are repaired at the next start"
 n_calls = len(api2.calls); br.update_view(["open one"]); assert len(api2.calls) == n_calls, "the channel id is cached: no channel lookup per loop"
 class BadApi(API):
     def create(s, name): raise RuntimeError("slack: boom")
@@ -341,7 +370,7 @@ br = B.Bridge(OWNER, send=out.send, flag=out.flag, names=NAMES, clock=clk.now, a
 br.view = B.PinnedView(ma3, br.state, names=NAMES); br.outbox(ins(op="post", topic="reports", text="deploy done"))
 qs = [["q one"]]; io = IO([Conn([hello, None]), Conn([hello, None])])
 B.run(io, br, B.Heartbeat(Path(tempfile.mkdtemp()) / "b"), sleep=clk.sleep, stop=lambda: io.stop, outbox=lambda: [], questions=lambda: qs[0])
-assert "oren-reports" in api3.chans.values() and "oren-questions" in api3.chans.values(), "setup ran at the start"
+assert "factory-reports" in api3.chans.values() and "factory-questions" in api3.chans.values(), "setup ran at the start"
 assert any("deploy done" in t for t in ma3.msgs.values()) and any("q one" in t for t in ma3.msgs.values()), "digest flushed, view posted"
 assert len(ma3.pinned) == 1
 
@@ -410,6 +439,12 @@ os.environ["OREN_HOME"] = str(h2)
 # ---------- WebSocket client framing (fake socket: fragments, ping, close, partial reads) ----------
 import socket, struct
 import slack_io as IO
+import tempfile as _tf
+with _tf.TemporaryDirectory() as _d:      # #1900 _old_prefix: the file wins, else found from the channel list, else ""
+    _c = type("C", (), {"dir": _d})(); _l = [{"id": "C" + t, "name": "old-" + t} for t in B.ALLOWED_TOPICS]
+    assert IO._old_prefix(_c, lambda: _l) == "old-" and IO._old_prefix(_c, _l) == "old-" and IO._old_prefix(_c) == "", "no file: detected from the channels"
+    (Path(_d) / "old_prefix").write_text("abc-\n"); assert IO._old_prefix(_c, _l) == "abc-", "the file wins"
+    assert IO._old_prefix(type("C", (), {"dir": _d + "/none"})(), lambda: 1 / 0) == "", "a failing list: empty, no crash"
 class Sock:
     def __init__(s, chunks): s.chunks = list(chunks); s.out = b""
     def settimeout(s, t): pass

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Owner one-time setup: link the private oren-dot channel (#1899, #1486, #1673). Agents never run it. Writes dot_id (copied from roy_id), bot_id
+"""Owner one-time setup: link the private dot channel (#1899, #1486, #1673). Agents never run it. Writes dot_id (copied from roy_id), bot_id
 (the bridge's own bot id) and dot_channel (the private channel's id) into the PRIVATE folder <OREN_HOME or ~/.oren>/slack (never in the repo).
 Rules: backup first (outside the repo, path printed); change nothing if something is unexpected; undo is printed. Ids are typed hidden, never printed.
   --check  = dry run: changes NOTHING (no file, no backup, no prompt) and says which of the three files are present (no values printed).

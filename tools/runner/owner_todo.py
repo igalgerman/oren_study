@@ -4,6 +4,7 @@ Projects come from config.toml [projects.<name>] repos = [...] (plus the registr
 Done checks run in the watchdog tick, with the App token on THAT repo, and say only present / missing (never a value):
   restarted-after-main  secret:<NAME>  app-all  branch-rule  interaction-limit  pages-secret:<NAME>  repo-exists  trigger-seen  variable:<NAME>=<VALUE>
   main-has:<PATH>=<TEXT> (#1607: the file on main contains TEXT, e.g. an owner script's change has merged)
+  slack-prefix (#1900: the topic channels in Slack carry the factory- prefix; read with the bridge's own bot token on the PC, no token / unreadable = stays open)
   slack-dot-ids (#1899: dot_id, bot_id and dot_channel are all in the private slack folder on the PC = the flag dot:ids-missing is gone)
   local-config (#1837: on the PC, the main checkout has tools/runner/config.local.toml and a clean tools/runner/config.toml)
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
@@ -125,6 +126,12 @@ def run_check(check, repo, ctx):
             p = subprocess.run(["git", "-C", str(ctx.main), "status", "--porcelain", "--", "tools/runner/config.toml"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())   # #1861: no console flash under pythonw
             if p.returncode: return None
             return (ctx.main / "tools" / "runner" / "config.local.toml").is_file() and not p.stdout.strip()
+        if name == "slack-prefix":  # #1900: every allow-listed topic has its factory- channel (the owner's rename ran); no token / Slack unreadable = stays open
+            import slack_bridge as SB, slack_io as SIO
+            conf = SB.load_conf()
+            if not conf: return None
+            have = {c.get("name") for c in SIO.SlackTopicsApi(conf.bot).list()}
+            return all(SB.channel_name(t) in have for t in SB.ALLOWED_TOPICS)
         if name == "slack-dot-ids":  # #1899: the three private files exist and are not empty (names only, never a value)
             d = Path(os.environ.get("OREN_HOME") or Path.home() / ".oren") / "slack"
             def has(n):
