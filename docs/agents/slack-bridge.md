@@ -22,3 +22,9 @@ One permanent process, `tools/runner/slack_io.py run` (rules in `slack_bridge.py
 - `restart loop`: 3 restarts in 30 min; the watchdog pauses restarting until the 30-minute window has passed (one alarm). Fix the cause.
 - `SLACK BRIDGE IDLE`: the bridge posted in the last 6 h and no Slack event arrived for 3 h after it. Check the app's event subscription (message events) in Slack.
 - A connected process with no frame (not even Slack's ping) for 10 min is restarted without an alarm.
+
+## Organization (#1857)
+- `oren-questions`: every open owner question is ONE top-level thread (plus the pinned list). The owner's reaction (👍 yes, 👎 no) on that thread, verified by his user id, goes to the inspector as quoted data; the inspector records it (T2). A wrong id, another message or another emoji is ignored. Typed chat stays a second way.
+- `oren-news`: short digest only (same hourly / daily cap); alarms, merges, reports keep their channels.
+- `oren-dot` (private, created by the owner; `slack_threads.DotLink`): the bridge wakes the dot ONLY by a top-level post (`REQ <id>: ...`); the answer is `FACTORY OK|NO <id>` in the same thread from the dot's id. Rate limit with a queue (data in `slack_allow.json`), one alarm to the inspector after `answer_minutes` without an answer. Read and post lists are separate in `slack_allow.json` (human-edited).
+- Needs the Slack `pins:write` scope in the app manifest (executor, not part of the PR). Test: `tools/runner/test_slack_threads.py`.

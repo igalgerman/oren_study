@@ -10,6 +10,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import slack_bridge as B
+import slack_threads as T
 
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 BEAT, OUTBOX, FLAGS, LOG = RUNS / "slack_bridge.beat", RUNS / "slack_outbox", RUNS / "slack_flags.log", RUNS / "slack_bridge.log"
@@ -177,6 +178,7 @@ def main_run():
     br = B.Bridge(conf.owner_id, send=_hc_send, flag=_flag, names=names, api_topics=topics, roy_id=conf.roy_id, state=st, save=_saver(st),
                   post=(lambda ch, t: msgs.post(ch, t)) if names else None)   # no names list: no outbound post (fail closed)
     br.view = B.PinnedView(msgs, st, names=names) if names else None
+    if names: br.threads = T.QuestionThreads(lambda ch, t: msgs.post(ch, t), conf.owner_id, st, flag=_flag, names=names)      # #1857
     if not names: _flag("no-names-list: outbound off")
     B.run(SlackIO(conf), br, B.Heartbeat(BEAT), outbox=_outbox, questions=questions)
     return 0
