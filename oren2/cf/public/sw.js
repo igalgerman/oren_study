@@ -88,7 +88,7 @@ async function onPush() {
   try {
     const sub = await self.registration.pushManager.getSubscription();
     const r = sub && await fetch('/api/pp/pending?ep=' + encodeURIComponent(sub.endpoint)).then(x => x.json());
-    if (r && r.i) return self.registration.showNotification(r.t || '🔒', { body: r.x, tag: 'oren-lq', renotify: true, icon: '/icon-192.png', requireInteraction: true, dir: 'rtl', lang: 'he',
+    if (r && r.i) return self.registration.showNotification(r.t || '🔒', { body: r.x, tag: 'lock-request', renotify: true, icon: '/icon-192.png', requireInteraction: true, dir: 'rtl', lang: 'he',
       actions: ['lock', 'no', 'nudge'].map((a, k) => ({ action: a, title: (r.a || [])[k] || a })), data: { lq: r.i } });
   } catch (e) { /* offline: the console line below */ }
   return self.registration.showNotification('מחכה לך שאלה', { body: 'יש שאלה חדשה בקונסולה', tag: 'oren-console', renotify: true, icon: '/icon-192.png', data: { url: '/console' } });
