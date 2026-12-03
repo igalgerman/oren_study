@@ -16,6 +16,14 @@ p = P(); qt = T.QuestionThreads(p, OWNER, {})
 new = qt.sync("CQ", ["pick A or B?", "ship it?"]); assert len(new) == 2 and len(p.posts) == 2, "two questions = two threads"
 assert qt.sync("CQ", ["pick A or B?", "ship it?"]) == [] and len(p.posts) == 2, "no repeat posts"
 assert qt.sync("CQ", ["token xoxb-1234567890-aaaaaaaaaa"]) == [], "a secret line is never posted"
+# #1891: a lowercase repo path is no secret; a mixed-case random string still is; a dropped question is flagged once
+assert B.scan("see igalgerman/oren_study/oren2/tests/run2.sh now") is None, "a repo path (2+ slashes, no uppercase) is not a secret"
+assert B.scan("key aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5") == "secret", "a mixed-case random string still matches"
+assert B.scan("path a/b/aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3") == "secret", "a mixed-case string with slashes still matches"
+fl = []; st1 = {}; qd = T.QuestionThreads(P(), OWNER, st1, flag=fl.append)
+for _ in range(3): qd.sync("CQ", ["token xoxb-1234567890-aaaaaaaaaa"])
+assert fl == ["out:secret"], "a dropped question is flagged once, not every tick"
+pq = P(); assert len(T.QuestionThreads(pq, OWNER, {}).sync("CQ", ["merge igalgerman/oren_study/tools/runner/x1.py?"])) == 1 and len(pq.posts) == 1, "a question with a repo path gets its thread"
 # reaction: owner id only, on the question's own message
 q1 = new[0]; ts1 = qt.q[q1]["ts"]
 qt.sync("CQ", ["pick A or B?", "ship it?"])
