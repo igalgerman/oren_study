@@ -240,9 +240,15 @@ class Bridge:
         self.save()
 
     # ---------- #1867: tiers, T2 by reaction, tasks for the dot, Roy's two-way requests ----------
+    def _subtype(self, ev):
+        """#1883: the event's subtype, where "bot_message" from the ONE trusted id (roy_id, with bot_id) counts as none; every other subtype stays."""
+        st = ev.get("subtype")
+        if st == "bot_message" and self.roy_id and ev.get("user") == self.roy_id and ev.get("bot_id"): return None
+        return st
+
     def _gate(self, ev):
         """Every message or reaction from a person/app (not our own echo, not an edit): sender id -> tier through Tiers, audited. -> the verdict dict, or None when it is not judged."""
-        if not isinstance(ev, dict) or ev.get("type") not in ("message", "reaction_added") or ev.get("subtype") or ev.get("edited"): return None
+        if not isinstance(ev, dict) or ev.get("type") not in ("message", "reaction_added") or self._subtype(ev) or ev.get("edited"): return None
         user = ev.get("user")
         if user and user == self.bot_id: return None
         return self.tiers.inbound(user, "slack_" + ev["type"], ev.get("text") or "")
@@ -271,7 +277,7 @@ class Bridge:
         if not m: return False
         rid, body, ch, ts = m[1], m[2], ev.get("channel"), ev.get("ts")
         subscribed = set(self.roy_channels() or ()) if self.roy_channels else set()
-        if ev.get("thread_ts") not in (None, ts) or ch not in subscribed or not isinstance(ts, str) or ev.get("edited") or ev.get("subtype"): self.flag("in:roy-request-ignored"); return True
+        if ev.get("thread_ts") not in (None, ts) or ch not in subscribed or not isinstance(ts, str) or ev.get("edited") or self._subtype(ev): self.flag("in:roy-request-ignored"); return True
         if rid in self.roy: return True                                         # a redelivered event or a repeated id: once
         why = None if refusal is None else refusal["reason"]
         if why is None and scan(clean(body), self.names): why = "the text has a secret, a name or play data; it must not go through Slack"
