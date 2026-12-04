@@ -141,6 +141,11 @@ def _hc_send(role, text):
     import runner as R
     return R.hc("send", "inspector", text, timeout=30)[0] if role == "inspector" else 1      # the ONLY command Slack input can trigger
 
+def _outlog(line):
+    """#1950 one result line per outbox item in slack_bridge.log (no message text)."""
+    try: LOG.parent.mkdir(parents=True, exist_ok=True); LOG.open("a", encoding="utf-8").write(f"{int(time.time())} {line}\n")
+    except OSError: pass
+
 def _flag(why):
     try: FLAGS.parent.mkdir(parents=True, exist_ok=True); FLAGS.open("a", encoding="utf-8").write(f"{int(time.time())} dropped {why}\n")
     except OSError: pass
@@ -197,6 +202,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     st = _load_state() if st is None else st; msgs = msgs or SlackMsgApi(conf.bot); topics = topics or B.Topics(SlackTopicsApi(conf.bot), ids=st.setdefault("channel_ids", {}), legacy=_old_prefix(conf, lambda: SlackTopicsApi(conf.bot).list()))      # #1900 ids first
     post = (lambda ch, t: msgs.post(ch, t)) if names else None      # no names list: no outbound post (fail closed)
     br = B.Bridge(conf.owner_id, send=send, flag=_flag, names=names, api_topics=topics, roy_id=conf.roy_id, state=st, save=_saver(st), post=post, clock=clock, bot_id=conf.bot_id)
+    br.outlog = _outlog      # #1950
     try: me = auth() if auth else api("auth.test", conf.bot); br.own_ids = {i for i in (me.get("user_id"), me.get("bot_id")) if i}      # #1896: Slack says which ids are our own app
     except Exception: br.own_ids = set()
     br.view = B.PinnedView(msgs, st, names=names) if names else None

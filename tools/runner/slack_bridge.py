@@ -233,7 +233,10 @@ class Bridge:
         """send(role, text) -> rc (the glue allows only the inspector); flag(reason) logs a drop WITHOUT the text; post(channel, text) -> Slack.
         state = a plain dict (digest gate, pinned view) the caller persists; save() is called after a change."""
         self.owner_id, self.roy_id, self.send, self.flag, self.names, self.clock = owner_id, roy_id or "", send, flag, names, clock
-        self.api_topics, self.post, self.seen, self.save = api_topics, post, [], save
+        self.api_topics, self.seen, self.save = api_topics, [], save
+        self.outlog = lambda line: None   # #1950 outlog(line): the glue writes it to slack_bridge.log; never the text of a message
+        self._ts, self._post = "", post
+        self.post = self._tracked_post if post else None
         self.reply, self.bot_id = reply, bot_id or ""      # #1873 reply(channel, thread_ts, text): an instant threaded post; bot_id = the bridge's own bot (its echoes are not flagged)
         self.state = {} if state is None else state
         self.digest, self.hs, self.view = Digest(clock, self.state.setdefault("digest", {})), Handshake(), None
@@ -379,7 +382,19 @@ class Bridge:
         if bad: self.flag("out:" + bad); line = f"FACTORY NO {rid} answer withheld ({bad})"
         r["answer"] = line; self._post_answer(rid); return "answered"
 
+    def _tracked_post(self, *a, **kw):
+        r = self._post(*a, **kw); self._ts = str(r or ""); self.stats["last_out"] = self.clock(); return r      # #1950 every successful post moves last_out
+
     def outbox(self, item):
+        """#1950 every item the bridge takes ends in ONE log line: result (+ ts when sent) or the failure reason. Never silent, never the text."""
+        op = str(item.get("op") if isinstance(item, dict) else "?")[:20]; topic = str(item.get("topic") or "") if isinstance(item, dict) else ""
+        self._ts = ""
+        try: r = self._outbox(item)
+        except Exception as e:
+            self.outlog(f"out {op} {topic} failed {type(e).__name__}"); raise
+        self.outlog(f"out {op} {topic} {r}" + (f" ts={self._ts}" if self._ts else "")); return r
+
+    def _outbox(self, item):
         """One queued item written by the INSPECTOR (marker `by`): {op: post|create|archive, topic, text}. A post goes out at once (#1889), rate limited.
         -> queued|created|archived|dropped|refused."""
         if not isinstance(item, dict) or item.get("by") != "inspector": return "refused"
@@ -471,7 +486,7 @@ class Bridge:
                 self.post(self.dot_channel if topic == "dot" else self.api_topics.ensure(topic), text)
                 if topic == "dot" and self.factory is not None: self.factory.watch(text)      # #1903 FACTORY TASK/CONFIRM/ACTION expects ROY ACK|NACK within 60 s
                 self.stats["last_out"] = now
-            except Exception: self.flag("out:post-failed")
+            except Exception as e: self.flag("out:post-failed"); self.outlog(f"out post {topic} failed {type(e).__name__}")
         self.save()
 
     def flush(self):
