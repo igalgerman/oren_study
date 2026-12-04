@@ -60,6 +60,26 @@ br.handle(react(OWNER, "card1")); assert len(counted(out)) == 1, "B with dot yes
 br, out, H = mk(); br.approvals.expect("q-hard", "B"); br.handle(react(OWNER, "card1"))
 br.handle(msg('ROY APPROVE q-hard "go"')); br.handle(msg('ROY CONFIRM q-hard yes "me"', ts="9.2")); assert len(counted(out)) == 1, "reaction first also passes"
 
+# ---- #1961 a dot request with text: the same text to Slack (dot channel); one request per key and per PR head; ACK opens nothing ----
+T = "Merge the change for PR 5? Recommended: yes. It only changes a test."
+b2, o2, H2 = mk()
+assert b2.approvals.expect("q-card1", "A", text=T, ref="pr-5-abc")
+assert [p for p in o2.posted if p[0] == DCH and p[1] == T], "the same text goes to Slack (dot channel)"
+assert not b2.approvals.expect("q-card1", "A", text=T, ref="pr-5-abc"), "same key: no second request"
+assert not b2.approvals.expect("q-card2", "A", text=T, ref="pr-5-abc"), "same PR head while open: no second request"
+assert b2.approvals.expect("q-card3", "A", text=T, ref="pr-5-def"), "a new head is a new request"
+n = len(o2.posted)
+assert not b2.approvals.expect("q-bad1", "A", text="token xoxb-123456789012-abcdefghijkl", ref="r9") and len(o2.posted) == n, "a secret in the text: refused, nothing posted"
+b2.handle(msg("ROY ACK q-card1")); assert not counted(o2) and b2.approvals.s["q-card1"]["state"] == "waiting", "ROY ACK opens no gate"
+b3, o3, H3 = mk(); assert b3.approvals.expect("q-plain1", "A") and not o3.posted, "no text: old behaviour, no post"
+# ---- dot_request.py: console card (owner_q.post, one window per ref) + the queued Slack op; test request shows as card ----
+import dot_request as DR
+cardsq, ops = [], []
+assert DR.request("q-dr001", "A", "Merge PR 7? Recommended: yes.", "pr-7-aa", post=lambda w, t: cardsq.append((w, t)), queue=ops.append) == "ok"
+assert cardsq == [("dot-pr-7-aa", "Merge PR 7? Recommended: yes.")] and ops == [{"op": "approval_expect", "key": "q-dr001", "cls": "A", "text": "Merge PR 7? Recommended: yes.", "ref": "pr-7-aa"}]
+assert DR.request("bad", "A", "x", post=lambda *a: 1 / 0, queue=lambda i: 1 / 0) == "refused" and DR.request("q-dr002", "C", "x") == "refused" and DR.request("q-dr003", "A", " ") == "refused"
+src = (HERE / "dot_request.py").read_text(encoding="utf-8"); assert "gate" not in src.split('"""')[2], "dot_request opens no gate"
+
 # ---- every step audited; texts with secrets refused ----
 steps = {e["action"] for e in audit(H)}; assert {"dot_approve", "dot_confirm", "owner_card_reaction"} <= steps, steps
 # ---- owner script: adds the dot exception text; --check changes nothing; unknown flag exit 2; never run by an agent here (temp root only) ----
