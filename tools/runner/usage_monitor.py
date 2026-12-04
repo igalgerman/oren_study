@@ -38,7 +38,8 @@ def cloud_records(events, since):
 
 def merge_cloud(lines, events, since):
     """#1285 pure: hook records + proxy cloud records. An issue that has a hook record (role '#n ...') is not counted again from the stats;
-    old proxy records in `lines` are dropped first, so merging twice gives the same totals."""
+    old proxy records in `lines` are dropped first, so merging twice gives the same totals. The skip is per issue, not per run: any hook record of #n
+    drops ALL cloud runs of #n (e.g. a local worker + a cloud reviewer), so the total can come out low, never doubled."""
     hook = [r for r in lines if not r.get("proxy")]
     have = {m.group(1) for r in hook for m in [re.match(r"#(\d+) ", str(r.get("role") or ""))] if m}
     return hook + [r for r in cloud_records(events, since) if str(r["role"]).split(" ")[0][1:] not in have]
@@ -50,7 +51,7 @@ def records_with_cloud(since=0, runs=None):
     return merge_cloud(jsonl("usage_sessions.jsonl", since, runs), ev, since)
 
 def proxy_tokens(lines):
-    return sum(t for s, (_, t) in session_tokens([r for r in lines if r.get("proxy")]).items())
+    return sum(t for _, t in session_tokens([r for r in lines if r.get("proxy")]).values())
 
 def session_tokens(lines):
     """pure: records -> {session: (role, tokens)}; tokens = the largest reading of the session (readings only grow)."""

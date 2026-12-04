@@ -2,7 +2,7 @@
 usage_tick, so it also runs while the runner is frozen. The five measures (a missing source = 'unknown', never 0):
   1. week points used since the pace day began (pace.day_bounds, #1387; 'last 24 h' when no weekly reset is known) against DAILY_BUDGET (14)   (usage_hist `week`)
   2. points per busy agent-hour                                    (usage_hist `busy` x time between samples)
-  3. share of the control sessions in the recorded tokens          (usage_sessions.jsonl)
+  3. share of the control sessions in the recorded tokens          (usage_sessions.jsonl hook records + cloud proxy estimate from stats.jsonl, #1285)
   4. size of the start-up prompt (mean `context` at SessionStart)
   5. local (non-cloud) tokens per 1 point
 Output: .runs/usage_report.txt (one line appended per day) + the line to the orchestrator. Off: config `usage_report = false`."""
@@ -52,7 +52,7 @@ def line(m, now):
     f = lambda k, fmt: "unknown" if m.get(k) is None else fmt(m[k])
     return (f"USAGE {time.strftime('%Y-%m-%d', time.localtime(now))}: week points " + m.get("window", "last 24 h") + " " + f("week_pts", lambda v: f"{v:.1f}/{DAILY_BUDGET:g}")
             + " | per busy agent-hour " + f("pts_per_busy_h", lambda v: f"{v:.2f}")
-            + " | control share " + f("control_share", lambda v: f"{v:.0f}% of recorded sessions (cloud runs are not recorded)")      # #1387/#1285
+            + " | control share " + f("control_share", lambda v: f"{v:.0f}% of recorded tokens incl. cloud estimate (#1285)")      # #1387/#1285
             + ("" if m.get("control_share") is None or m.get("inspector_share") is None else f" (inspector {m['inspector_share']:.0f}%)")   # #1338
             + " | start-up prompt " + f("prompt_size", lambda v: f"{v / 1000:.0f}k")
             + " | local tokens per point " + f("local_per_pt", lambda v: f"{v:.0f}")
