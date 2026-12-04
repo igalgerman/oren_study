@@ -4,6 +4,7 @@ os.environ["OREN_TEST"] = "1"   # #325: start_pregen never launches a real prege
 import importlib, os, sys, time
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import watchdog as W
+from loopclock import Clock   # #2080: the loop's own clock (never the global time.sleep)
 calls = []
 W.tick = lambda: calls.append("old")
 W.log = lambda m: calls.append(m)
@@ -12,14 +13,19 @@ def fake_reload(mod):
     if mod is W: mod.tick = lambda: calls.append("new"); mod.SRC_HASH = "changed"; return mod
     return real_reload(mod)
 importlib.reload = fake_reload
-st = os.stat(W.__file__); n = [0]
+base = W.stamps(); k = [0]
+def stamps():                                    # #2080: "a fix was merged" = the 3rd look (loop start, 1st pass, 2nd pass) sees a newer mtime; the real runner files are never touched (tests run in parallel)
+    k[0] += 1
+    return base if k[0] <= 2 else {**base, "watchdog.py": base["watchdog.py"] + 5}
+real_stamps = W.stamps; W.stamps = stamps
+n = [0]
 def sleep(_):
     n[0] += 1
-    if n[0] == 1: os.utime(W.__file__, (st.st_atime, st.st_mtime + 5))   # "a fix was merged"
-    else: os.utime(W.__file__, (st.st_atime, st.st_mtime)); raise SystemExit
-W.time.sleep = sleep
+    if n[0] > 1: raise SystemExit
+real_time = W.time; W.time = Clock(sleep)
 try: W.main()
 except SystemExit: pass
+finally: W.stamps, W.time = real_stamps, real_time
 calls = ["reloaded watchdog.py" if c.startswith("reloaded ") and c.endswith("watchdog.py") else c for c in calls if not (c.startswith("reloaded ") and not c.endswith("watchdog.py"))]   # #300 #1974: ONE line "reloaded <modules>, watchdog.py"
 assert calls == ["watchdog started", "old", "reloaded watchdog.py", "new"], calls
 print("ok watchdog self-reload")
@@ -59,9 +65,10 @@ def run_loop(touch_name):
     def sleep(_):
         n[0] += 1
         if n[0] > 1: raise SystemExit
-    W2.time.sleep = sleep
+    real_t2 = W2.time; W2.time = Clock(sleep)
     try: W2.loop(False)
     except SystemExit: pass
+    finally: W2.time = real_t2
     return [l for l in out if l == "reloaded watchdog.py"]
 orig = (real_wd.log, real_wd.tick, real_wd.reload_all, real_wd.reload_self, real_wd.stamps, real_wd.SRC_HASH)
 assert run_loop("stats.py") == [], "another runner file changed: no 'reloaded watchdog.py'"

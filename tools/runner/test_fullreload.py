@@ -66,9 +66,11 @@ def tick():
 W.tick = tick
 def sleep(_):
     if n[0] >= 10: raise SystemExit
-W.time.sleep = sleep
+from loopclock import Clock   # #2080: the loop's own clock (never the global time.sleep)
+real_time = W.time; W.time = Clock(sleep)
 try: W.loop(False)
 except SystemExit: pass
+finally: W.time = real_time
 errs = [m for m in calls if "prune_if_due" in m]
 assert len(errs) == 1, calls                                       # logged once, not every minute
 assert len(reloads) == 1, reloads                                  # only the one real change reloaded (no loop)
