@@ -17,3 +17,6 @@ Settings/permissions files, edits to CLAUDE.md/FLOW.md/HOWTO.md, anything that n
 
 ## Refusal, audit
 Unknown kind, failed check, missing approval or a hard stop: nothing runs, one owner to-do item is filed. Every run or refusal is one row in `owner_apply/audit.jsonl` (private, never in the repo); `owner_apply.py summary` prints the daily one-liner. A run posts one line: the script's own last output (what changed, backup, undo).
+
+## A changed list needs his word again
+His gate on #2025 stays OPEN after his first answer, so an open gate is only the FIRST word (the tick records that digest). If a later PR changes the allow-list, the digest differs: the tick runs nothing and files one owner to-do item a day with the new digest. He confirms with `owner_apply.py approve --digest <the 12 characters>`. Test: `test_owner_apply.py` (gate open, list widened, tick runs nothing).

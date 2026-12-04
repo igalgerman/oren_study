@@ -36,6 +36,12 @@ def approve(allow, home=None, gate_open=False):
     d = (home or homedir().parent) / "owner_apply"; d.mkdir(parents=True, exist_ok=True)
     (d / "approved.json").write_text(json.dumps({"digest": digest(allow), "at": time.time()})); return True
 
+def ever_approved(home=None): return ((home or homedir().parent) / "owner_apply" / "approved.json").exists()
+
+def main_approve_changed(allow, home, dig, gate_open_=True):
+    """Re-approval of a changed list: only with the exact digest prefix the owner read (and his gate open)."""
+    return len(dig) >= 12 and digest(allow).startswith(dig) and approve(allow, home, gate_open=gate_open_)
+
 def hard_stop(text):
     for why, rx in HARD:
         if re.search(rx, text): return why
@@ -93,7 +99,17 @@ def tick(scripts=None, allow=None, home=None, todo=None, now=None, gate=None):
     A refused script is tried again (and its to-do item filed again) at most once a day. -> list of apply() results."""
     allow = allow or load_allow(); home = home or homedir().parent; now = now or time.time()
     if not approved(allow, home):
-        # the owner's one word is recorded here, by the tick itself, while his gate is OPEN (nobody has to run `approve`)
+        if ever_approved(home):
+            # review fix: the gate stays OPEN after his first answer, so it is NOT a word for a changed list. A changed list is refused
+            # until the owner confirms its exact digest (`owner_apply.py approve --digest <d>`); one to-do item a day says so.
+            f0 = home / "owner_apply" / "changed.json"
+            try: last = json.loads(f0.read_text())["at"]
+            except (OSError, ValueError, KeyError): last = -86400 * 2
+            if todo and now - last >= 86400:
+                todo(f"owner_apply allow-list changed since his approval (digest {digest(allow)[:12]}): confirm with: owner_apply.py approve --digest {digest(allow)[:12]}")
+                f0.write_text(json.dumps({"at": now}))
+            return []
+        # the FIRST word is recorded here, by the tick itself, while his gate is OPEN (nobody has to run `approve`)
         if not approve(allow, home, gate_open=(gate or gate_open)()): return []
     f = home / "owner_apply" / "audit.jsonl"
     rows = [json.loads(l) for l in f.read_text().splitlines() if l.strip()] if f.exists() else []
@@ -114,11 +130,14 @@ def _todo(title):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("run").add_argument("script"); sub.add_parser("approve"); sub.add_parser("summary")
+    sub.add_parser("run").add_argument("script"); sub.add_parser("approve").add_argument("--digest", default=""); sub.add_parser("summary")
     a = ap.parse_args(argv)
     if a.cmd == "summary": print(summary()); return 0
     if a.cmd == "approve":
         ok = gate_open()
+        if ever_approved() and not approved(load_allow()):
+            ok = main_approve_changed(load_allow(), None, a.digest, ok)
+            print("approved the changed list" if ok else "the allow-list changed: pass --digest <the 12 characters from the to-do item> (the owner reads the list first)"); return 0 if ok else 1
         print("approved" if approve(load_allow(), gate_open=ok) else "owner gate is closed: nothing recorded"); return 0 if ok else 1
     r = apply(a.script, todo=_todo); print(r[1]); return 0 if r[0] == "ran" else 1
 

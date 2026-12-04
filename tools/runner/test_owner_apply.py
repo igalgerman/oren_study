@@ -74,6 +74,17 @@ assert A.tick(scripts=D2, allow=al, home=H3, todo=todos.append, now=2000) == [] 
 todos.clear(); A.tick(scripts=D2, allow=al, home=H3, todo=todos.append, now=3000); assert len(todos) == 1
 A.tick(scripts=D2, allow=al, home=H3, todo=todos.append, now=3100); assert len(todos) == 1   # refusal repeats only after a day
 A.tick(scripts=D2, allow=al, home=H3, todo=todos.append, now=3000 + 86500); assert len(todos) == 2
+# review fix: gate stays OPEN, the list changes after the owner's word -> the tick does NOT re-approve; nothing runs; one to-do item a day
+D4 = Path(tempfile.mkdtemp()); H4 = Path(tempfile.mkdtemp()); (D4 / "a.py").write_text(GOOD); (D4 / "n.py").write_text(GOOD)
+al4 = {"kinds": {"k": ["a.py"]}}; (D4 / "a.py").write_text(GOOD); todos.clear()
+assert A.tick(scripts=D4, allow=al4, home=H4, todo=todos.append, now=10, gate=lambda: True)[0][0] == "ran"
+al4["kinds"]["k"].append("n.py")                       # a merged PR widens the list
+assert not A.approved(al4, H4)
+assert A.tick(scripts=D4, allow=al4, home=H4, todo=todos.append, now=20, gate=lambda: True) == [] and len(todos) == 1, todos
+assert A.tick(scripts=D4, allow=al4, home=H4, todo=todos.append, now=30, gate=lambda: True) == [] and len(todos) == 1
+assert A.main_approve_changed(al4, H4, "wrong") is False and not A.approved(al4, H4)
+assert A.main_approve_changed(al4, H4, A.digest(al4)[:12]) is True and A.approved(al4, H4)   # the owner confirms the exact digest
+assert [r[0] for r in A.tick(scripts=D4, allow=al4, home=H4, todo=todos.append, now=40, gate=lambda: True)] == ["ran"]   # n.py now runs
 # the watchdog calls the tick
 assert "owner_apply" in (Path(__file__).parent / "watchdog.py").read_text(encoding="utf-8")
 # 796_game_checkout.py exists, follows the template rules and passes the hard stops
