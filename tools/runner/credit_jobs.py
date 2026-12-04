@@ -145,17 +145,18 @@ def build_prompt(job, target, cfg=None, runs=None):
     if job == "acceptance_drafts": body += f"\nAlready proposed (skip): {', '.join(map(str, _state(runs).get('proposed', []))) or 'none'}\n"
     return (COMMON + "\n\n" + body + f"\nTarget for this run: {target}\n").replace("{target}", target)
 
-def _options(cwd, model, effort, key, s, env=None):
+def _options(cwd, model, effort, key, s, env=None, tail=None):
     from claude_agent_sdk import ClaudeAgentOptions
+    keep = (lambda line: (tail.append(line[:300]), tail.__delitem__(slice(0, -20)))) if tail is not None else None      # #1952: the CLI's stderr tail, for the error note
     deny = DENY + [A.read_deny(A.key_file(env))]
     try:
         import scrub, playlog
         deny += [A.read_deny(Path(h) / "**") for h in dict.fromkeys([scrub.HOME, playlog.HOME])]        # the private data folder (play log, names): never readable
     except Exception: deny += [A.read_deny(Path.home() / ".oren" / "**")]
     return ClaudeAgentOptions(model=model, effort=effort, cwd=str(cwd), allowed_tools=TOOLS, disallowed_tools=deny, permission_mode="dontAsk",
-                              setting_sources=["user", "project"], max_budget_usd=float(s["max_budget_usd"]), max_turns=int(s["max_turns"]), env={A.KEY_ENV: key})
+                              setting_sources=["user", "project"], max_budget_usd=float(s["max_budget_usd"]), max_turns=int(s["max_turns"]), env={A.KEY_ENV: key}, stderr=keep)
 
-async def _collect(stream):
+async def _collect(stream, key=""):
     texts, err, res = [], None, None
     async for m in stream:
         name = type(m).__name__
@@ -169,7 +170,9 @@ async def _collect(stream):
     if failed:
         if A.is_credit_error(blob, err): return {**base, "status": "credit"}
         if A.is_key_error(blob, err, getattr(res, "api_error_status", None)): return {**base, "status": "key"}
-        return {**base, "status": "error"}
+        words = [f"error={err}" if err else "", f"http={getattr(res, 'api_error_status', None)}" if getattr(res, "api_error_status", None) else "",
+                 blob.strip() if res is not None else "no result message from the SDK"]
+        return {**base, "status": "error", "note": A.err_note(" ".join(w for w in words if w), None, key)}     # #1952: why
     text = (getattr(res, "result", None) or "") or (texts[-1] if texts else "")
     if not re.search(r"^\s*JOB-DONE\s*$", text, re.M): return {**base, "status": "incomplete"}           # budget / turn limit: thrown away
     return {**base, "status": "ok", "text": text}
@@ -238,15 +241,20 @@ def run_job(job, target, cfg, runs=None, env=None, query_fn=None, file=None, now
     if _live(runs): return {"status": "busy", "found": 0, "filed": 0, "cost": None}
     try:
         Path(runs).mkdir(parents=True, exist_ok=True); lock.write_text(f"{os.getpid()}\ncredit job {job}\n{t}", encoding="utf-8")
+        tail = []
         try:
-            stream = (query_fn or A._sdk_query)(build_prompt(job, target, cfg, runs), None if query_fn else _options(cwd or cfg.get("main_checkout", "."), s["model"], s["effort"], key, s, env))
-            r = asyncio.run(asyncio.wait_for(_collect(stream), timeout=float(s["timeout_s"])))
+            stream = (query_fn or A._sdk_query)(build_prompt(job, target, cfg, runs), None if query_fn else _options(cwd or cfg.get("main_checkout", "."), s["model"], s["effort"], key, s, env, tail))
+            r = asyncio.run(asyncio.wait_for(_collect(stream, key), timeout=float(s["timeout_s"])))
+            if r["status"] == "error": r["note"] = A.err_note(r.get("note") or "", tail, key)
         except Exception as e:
             msg = str(e).replace(key, "***") if key else str(e)
-            r = {"status": "credit" if A.is_credit_error(msg) else "key" if A.is_key_error(msg) else "error", "text": "", "cost": None, "turns": None}
+            r = {"status": "credit" if A.is_credit_error(msg) else "key" if A.is_key_error(msg) else "error", "text": "", "cost": None, "turns": None, "note": A.err_note(e, tail, key)}
         r["text"] = A.mask(r["text"], key)
-        A.ledger({"ts": t, "issue": 0, "job": job, "target": target[:80], "model": s["model"], "effort": s["effort"], "status": r["status"], "cost_usd": r.get("cost"),
-                  "turns": r.get("turns"), "budget_usd": s["max_budget_usd"]}, runs)
+        row = {"ts": t, "issue": 0, "job": job, "target": target[:80], "model": s["model"], "effort": s["effort"], "status": r["status"], "cost_usd": r.get("cost"),
+               "turns": r.get("turns"), "budget_usd": s["max_budget_usd"]}
+        if r["status"] == "error" and r.get("note"):                           # #1952: the cause of an 'error' row, in the ledger, in credit_errors.log and (main) in the job log
+            row["note"] = r["note"]; A.log_error(f"job {job}", "error", r["note"], runs, t)
+        A.ledger(row, runs)
         st = _state(runs); found = filed = 0
         if r["status"] in ("credit", "key"):                                    # the same marks as the review lane: it stops / alerts there
             ls = A.load_state(runs)
@@ -267,7 +275,7 @@ def run_job(job, target, cfg, runs=None, env=None, query_fn=None, file=None, now
                     st["order"] = [j for j in queue(cfg, runs) if j != job] + [job]; empty[job] = 0
             st["runs"] = {**st.get("runs", {}), job: int(st.get("runs", {}).get(job, 0)) + 1}
         _save(st, runs)
-        return {"status": r["status"], "found": found, "filed": filed, "cost": r.get("cost")}
+        return {"status": r["status"], "found": found, "filed": filed, "cost": r.get("cost"), **({"note": r["note"]} if r.get("note") else {})}
     finally:
         try: lock.unlink()
         except OSError: pass
@@ -289,7 +297,7 @@ def main(argv=None, cfg=None, runs=None):
     argv = sys.argv[1:] if argv is None else argv
     if len(argv) == 3 and argv[0] == "run" and argv[1] in JOBS:
         if cfg is None: import runner; cfg = runner.CFG
-        r = run_job(argv[1], argv[2], cfg, runs=runs); print(f"credit job {argv[1]}: {r['status']}, found {r['found']}, filed {r['filed']}, cost {r['cost']}"); return 0
+        r = run_job(argv[1], argv[2], cfg, runs=runs); print(f"credit job {argv[1]}: {r['status']}, found {r['found']}, filed {r['filed']}, cost {r['cost']}" + (f", error: {r['note']}" if r.get("note") else "")); return 0
     print(__doc__, file=sys.stderr); return 2
 
 if __name__ == "__main__": sys.exit(main())

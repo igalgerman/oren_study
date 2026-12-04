@@ -9,7 +9,7 @@ class F:
     def __init__(s, cfg=ON): s.runs, s.sent, s.cfg = tempfile.mkdtemp(prefix="cw-"), [], cfg
     def add(s, ts, status, **kw): 
         with open(Path(s.runs) / "credit_review_ledger.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps({"ts": ts, "issue": 1, "pr": 2, "status": status, **kw}) + "\n")
-    def go(s, now, reviewed=0): return W.tick(now, s.sent.append, s.cfg, runs=s.runs, reviewed=lambda since: reviewed, log=lambda m: None)
+    def go(s, now, reviewed=0, behind=False): return W.tick(now, s.sent.append, s.cfg, runs=s.runs, reviewed=lambda since: reviewed, log=lambda m: None, behind=lambda: behind)
 
 # two unread in a row = one alarm with the undo; asking again for the same pair = none
 f = F(); f.add(T0, "ok"); f.add(T0 + 10, "unread"); assert f.go(T0 + 20) == [] and not f.sent       # one unread: nothing
@@ -32,7 +32,7 @@ assert n.go(T0 + 26 * H, reviewed=3) == [] and len(n.sent) == 1                 
 # silence but nobody reviewed: no note
 q = F(); q.go(T0); assert q.go(T0 + 25 * H, reviewed=0) == [] and not q.sent
 # a live line within 24 h: no note
-r = F(); r.add(T0 + 20 * H, "ok"); r.go(T0); assert r.go(T0 + 30 * H, reviewed=2) == [] and not r.sent
+r = F(); r.add(T0 + 20 * H, "ok"); r.go(T0); assert r.go(T0 + 25 * H, reviewed=2) == [] and not r.sent       # #1952: 5 h after the line (a later look would be the 6 h spend note)
 # the daily total vs the cap is one line, from the ledger, no model call
 d = F(); d.add(T0, "ok", cost_usd=1.5, budget_usd=3.0); d.add(T0 + 5, "ok", cost_usd=0.5, budget_usd=3.0)
 line = W.cost_line(d.runs, T0 + 10, {"credit_review": {"max_budget_usd": 3.0}}); assert "2.00" in line, line
@@ -41,6 +41,43 @@ j = F(); j.add(T0, "ok"); j.add(T0 + 1, "incomplete", job="kid_text", issue=0); 
 k = F(); k.add(T0, "unread"); k.add(T0 + 1, "ok", job="docs_drift", issue=0); k.add(T0 + 2, "unread"); assert k.go(T0 + 3) == ["unread2"] and len(k.sent) == 1, "an ok job row hides a real streak"
 m = F(); m.add(T0 + 20 * H, "ok", job="kid_text", issue=0); m.go(T0); assert m.go(T0 + 30 * H, reviewed=2) == ["silent24"], "job rows do not keep the 24 h silence check quiet"
 d.add(T0 + 6, "ok", cost_usd=9.0, job="kid_text", issue=0); assert "2.00" in W.cost_line(d.runs, T0 + 10, {"credit_review": {"max_budget_usd": 3.0}}), "the live-review cost stays reviews only"
+
+# #1952 five credit runs in a row end 'error' (reviews AND jobs count): ONE alarm with the last error text; an ok row resets; fewer than five = none
+e = F()
+for i in range(4): e.add(T0 + i, "error", job="kid_text", issue=0, note="exit code 1")
+assert e.go(T0 + 10) == [] and not e.sent
+e.add(T0 + 5, "error", note="Command failed: bad flag"); assert e.go(T0 + 11) == ["err5"] and len(e.sent) == 1 and "5" in e.sent[0] and "bad flag" in e.sent[0], e.sent
+assert e.go(T0 + 12) == [] and len(e.sent) == 1                                                       # one alarm per streak
+e.add(T0 + 20, "ok", cost_usd=0.5); e.go(T0 + 21)
+for i in range(5): e.add(T0 + 30 + i, "error")
+assert "err5" in e.go(T0 + 40) and sum("credit runs" in t for t in e.sent) == 2                                                  # a new streak after an ok row
+c5 = F()
+for i in range(5): c5.add(T0 + i, "error" if i != 2 else "incomplete")
+assert "err5" not in c5.go(T0 + 10), "incomplete in the middle is not 'error in a row'"
+c6 = F()
+for i in range(5): c6.add(T0 + i, "error", compare=True)
+assert "err5" not in c6.go(T0 + 10), "compare runs are not credit runs of the lane"
+lo = F({})
+for i in range(5): lo.add(T0 + i, "error")
+assert lo.go(T0 + 10) == [] and not lo.sent, "lane off = no alarm"
+# a push that was not delivered (owner_push.send returns 0) is not recorded: the next tick tries again
+sent = []; drop = [0]
+def send_fn(t): sent.append(t); return drop[0]
+z = F()
+for i in range(5): z.add(T0 + i, "error", job="kid_text", issue=0)
+assert W.tick(T0 + 10, send_fn, z.cfg, runs=z.runs, log=lambda m: None) == [] and len(sent) == 1
+drop[0] = 1; assert W.tick(T0 + 20, send_fn, z.cfg, runs=z.runs, log=lambda m: None) == ["err5"] and len(sent) == 2
+# no credit spend for 6 h while the lane is on and work is due (a PR reviewed in those 6 h, or the pace is behind): ONE note per stretch; spend resets
+s6 = F(); s6.add(T0, "error"); s6.go(T0, reviewed=2)
+assert s6.go(T0 + 5 * H, reviewed=2) == [] and not s6.sent
+assert s6.go(T0 + 7 * H, reviewed=2) == ["nospend6"] and len(s6.sent) == 1 and "6" in s6.sent[0]
+assert s6.go(T0 + 8 * H, reviewed=2) == [] and len(s6.sent) == 1
+s6.add(T0 + 9 * H, "ok", cost_usd=0.4); assert s6.go(T0 + 10 * H, reviewed=2) == [] and len(s6.sent) == 1
+assert s6.go(T0 + 16 * H, reviewed=2) == ["nospend6"] and len(s6.sent) == 2                              # 6 h after the last spend: a new stretch
+nd = F(); nd.go(T0, reviewed=0); assert nd.go(T0 + 8 * H, reviewed=0) == [], "nothing due: a quiet lane is fine"
+bh = F(); bh.go(T0); assert bh.go(T0 + 8 * H, reviewed=0, behind=True) == ["nospend6"], "pace behind = jobs are due"
+# a job row with spend counts as spend
+jr = F(); jr.add(T0 + 7 * H, "ok", cost_usd=0.9, job="kid_text", issue=0); jr.go(T0, reviewed=2); assert jr.go(T0 + 8 * H, reviewed=2) == []
 print("test_credit_watch: ok")
 
 # #1951 stale balance snapshot: older than 24 h = ONE owner alarm per snapshot (a new snapshot re-arms it); fresh or missing file = none
