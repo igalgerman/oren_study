@@ -273,6 +273,16 @@ def valid_task_number(v):
     if isinstance(v, str) and re.fullmatch(r"[0-9]{1,6}", v.strip()): return True, int(v)
     return False, f"a dot task needs an issue number (digits only, got {str(v)[:20]!r}); free ids like w-1 are not accepted"
 
+def dot_public(check, conf=None, call=None):
+    """#2035 run directly (not through the outbox): needs the tokens and writes the id files; the inspector runs it once after merge."""
+    import slack_dotpublic as DP
+    conf = conf or B.load_conf()
+    if not conf or not conf.dot_id: print("slack tokens or dot_id missing in the private folder. Nothing changed."); return 1
+    call = call or (lambda m, **kw: api(m, conf.bot, **kw))
+    rc, lines = DP.run(call, conf.dir, DP.allowed_names(), conf.owner_id, conf.dot_id, apply=not check)
+    for l in lines: print(l)
+    return rc
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -287,7 +297,7 @@ def main(argv):
     ae = sub.add_parser("approval"); ae.add_argument("key"); ae.add_argument("cls", choices=("A", "B")); ae.add_argument("--as", dest="role", default="")      # #1887 register an open owner question for approval through the dot
     sub.add_parser("dot-tasks")      # #1887 the open dot tasks
     t2 = sub.add_parser("t2"); t2.add_argument("action"); t2.add_argument("--as", dest="role", default="")
-    t = sub.add_parser("topic"); t.add_argument("op", choices=("create", "archive")); t.add_argument("topic"); t.add_argument("--as", dest="role", default="")
+    t = sub.add_parser("topic"); t.add_argument("op", choices=("create", "archive", "dot-public")); t.add_argument("topic", nargs="?", default=""); t.add_argument("--check", action="store_true"); t.add_argument("--as", dest="role", default="")      # #2035 dot-public [--check]: both dot channels PUBLIC
     a = ap.parse_args(argv)
     if a.cmd == "run": return main_run()
     if a.cmd == "dot-tasks":
@@ -322,6 +332,7 @@ def main(argv):
     if a.cmd == "approval": queue_as({"op": "approval_expect", "key": a.key, "cls": a.cls}, a.role); print("queued"); return 0
     if a.cmd == "t2": queue_as({"op": "t2", "action": a.action}, a.role); print("queued"); return 0
     if a.cmd == "dot": queue_as({"op": "dot", "text": a.text}, a.role); print("queued"); return 0
+    if a.cmd == "topic" and a.op == "dot-public": return dot_public(a.check)
     if a.topic not in B.ALLOWED_TOPICS: print("topic not on the allow-list: " + ", ".join(B.ALLOWED_TOPICS)); return 2
     queue_as({"op": a.cmd if a.cmd == "post" else a.op, "topic": a.topic, **({"text": a.text} if a.cmd == "post" else {})}, a.role)
     print("queued"); return 0
