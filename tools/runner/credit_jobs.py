@@ -20,7 +20,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
-import credit_review as A
+import credit_review as A, credit_pace as CPACE
 
 ROOT = HERE.parents[1]
 LOCK = "credit-job"
@@ -126,6 +126,10 @@ def _live(runs, k=1):
     except OSError: pass
     return False
 
+def max_slots(cfg=None):
+    """#2053: the job slot cap = the pace's credit_lanes_max (one place: credit_pace.settings)."""
+    return max(1, int(CPACE.settings(cfg)["credit_lanes_max"]))
+
 def live_jobs(runs, slots=8):
     """#2053: the names of the jobs running now (one per live slot lock; a lock without a job name counts as busy with '?')."""
     out = []
@@ -149,7 +153,7 @@ def tick(cfg, runs, now, pace_status=None, prs_waiting=0, lane_state="idle", env
         s = settings(cfg)
         if not s["enabled"] or pace_status != "behind" or lane_state != "idle" or (prs_waiting or 0) > 0 or A.off_reason(cfg, env): return None
         st = _state(runs)
-        live = live_jobs(runs)
+        live = live_jobs(runs, max_slots(cfg))
         if len(live) >= max(1, int(lanes or 1)) or now - float(st.get("spawned_at", 0)) < SPAWN_GAP_S: return None
         q = queue(cfg, runs); done = [j for j in st.get("round_done", []) if j in q]
         if len(done) >= len(q): done = []                                         # every job ran once: a new round, in queue order
@@ -280,7 +284,7 @@ def run_job(job, target, cfg, runs=None, env=None, query_fn=None, file=None, now
     why = A.off_reason(cfg, env)
     if why or job not in JOBS: return {"status": "off", "found": 0, "filed": 0, "cost": None, "why": why}
     s = settings(cfg); key = A.read_key(A.key_file(env))
-    k = next((k for k in range(1, max(1, int(s.get("credit_lanes_max", 1))) + 1) if not _live(runs, k)), None)      # #2053: the first free job slot
+    k = next((k for k in range(1, max_slots(cfg) + 1) if not _live(runs, k)), None)      # #2053: the first free job slot
     if k is None: return {"status": "busy", "found": 0, "filed": 0, "cost": None}
     lock = Path(runs) / f"{slot_name(k)}.lock"
     try:

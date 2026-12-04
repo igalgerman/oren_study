@@ -41,4 +41,16 @@ cfg(); reply = {"type": "message", "content": [{"type": "text", "text": "A"}]}; 
 cfg(); reset(); late = time.mktime((2026, 11, 26, 12, 0, 0, 0, 0, -1))
 assert A.unused_alert(NOW) is None and "unused" in A.unused_alert(late) and A.unused_alert(late) is None
 reset(); A._save({"calls": [{"at": late, "usd": 5}]}); assert A.unused_alert(late) is None
+# #2053 the direct API spend (ai_governor) is also a ledger row, so the credit pace balance counts it (the console counts it; the ledger did not)
+import credit_pace as CP, datetime as _dt
+A.KEYFILE = A.Path(kf)
+cfg(); reset(); reply = {"type": "message", "content": [{"type": "text", "text": "A"}], "usage": {"input_tokens": 1_000_000, "output_tokens": 0}}
+LROW = A.Path(R.RUNS) / "credit_review_ledger.jsonl"; LROW.unlink() if LROW.exists() else None
+assert A.ask("ai_governor", "p", "sonnet", now=NOW) == "A"
+rows = [json.loads(l) for l in LROW.read_text(encoding="utf-8").splitlines()]
+assert len(rows) == 1 and rows[0]["job"] == "ai_governor" and rows[0]["source"] == "api_credit" and abs(rows[0]["cost_usd"] - 3.0) < 1e-9 and rows[0]["ts"] == NOW, rows
+_today = _dt.date(2026, 11, 20); _c = {"credit_review": {"credit_day": 29, "credit_monthly_usd": 200}}
+assert abs(CP.compute(_c, R.RUNS, NOW, _today)["balance"] - 197.0) < 1e-9, "the pace balance counts the API spend"
+reply = {"type": "error", "error": {"message": "x"}}; n = len(LROW.read_text(encoding="utf-8").splitlines()); A.ask("ai_governor", "p", now=NOW + 5)
+assert len(LROW.read_text(encoding="utf-8").splitlines()) == n, "a refused call spent nothing: no row"
 print("ok")

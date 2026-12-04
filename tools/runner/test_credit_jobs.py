@@ -277,4 +277,8 @@ need = CP2.compute(cfg3, rr, now, today)["need_per_day"]
 rr2 = runs(); (Path(rr2) / "credit_review_ledger.jsonl").write_text(json.dumps({"ts": int(now) - 60, "cost_usd": need * 0.8}) + "\n", encoding="utf-8")
 sent2 = []; CP2.tick(cfg3, rr2, now, today, send=sent2.append); assert not [m for m in sent2 if "stall" in m.lower()], sent2
 
+# #2053 the slot cap comes from credit_pace.settings (default 3), not from a credit_jobs default of 1
+r = runs(); (Path(r) / "credit-job.lock").write_text(f"{os.getpid()}\ncredit job a\n1", encoding="utf-8"); (Path(r) / "credit-job-2.lock").write_text(f"{os.getpid()}\ncredit job b\n1", encoding="utf-8")
+res = J.run_job("test_gap", "x", CFG, runs=r, env=ENV, query_fn=stream(NONE), file=Filed(), now=T0); assert res["status"] == "ok", ("no credit_lanes_max in config: pace default 3", res)
+
 print("ok #1870 credit lane extra jobs")
