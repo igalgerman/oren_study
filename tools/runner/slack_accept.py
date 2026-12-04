@@ -96,7 +96,7 @@ def s4():
     assert not flags and not slack.posts and not to(hc, "inspector", "ROY REQUEST"), f"the bridge leaves the dot<->owner talk alone (flags {flags}, posts {slack.posts})"
     import dot_request as DR      # the console route (#1961): one owner-question card + the same text to Slack
     cards = []; q = "The dot asks: is the weekly report on track? Recommended: ok."
-    assert DR.request("acc-4", "A", q, post=lambda k, t: cards.append((k, t)), queue=lambda i: br.outbox({**i, "by": "inspector"})) == "ok"
+    assert DR.request("acc-4", "A", q, post=lambda k, t: cards.append((k, t)), seen={}, queue=lambda i: br.outbox({**i, "by": "inspector"})) == "ok"
     assert cards == [("dot-acc-4", q)] and (DOT_CH, q, None) in slack.posts, f"one console card and the same text in Slack (cards {cards}, posts {slack.posts})"
     E.drive(br, clk, [], [(1, E.ROYEV("acc-4", "owner answered ok to: is the weekly report on track?", "41.1"))], seconds=10)      # the dot relays it
     relay = to(hc, "inspector", "id acc-4"); assert len(relay) == 1 and "owner answered ok" in relay[0], f"the dot's relay reaches the inspector once (got {relay})"
