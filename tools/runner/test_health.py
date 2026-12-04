@@ -427,3 +427,11 @@ _ctx = H.track(_st, {"cache": {"open": [{"number": 1, "title": "Canary: rolling 
                                           {"number": 3, "title": "Fix the thing", "labels": []}], "closed": []}}, 100000)
 assert len(_ctx["reopened"]) == 1 and "2" not in _st["seen_closed"] and "1" not in _st["seen_closed"], _ctx["reopened"]
 print("test_health #1865 ok")
+
+# #2028: the runner's own reopen of an issue GitHub closed at merge (`Fixes #n`, no LIVE proof yet, finish_issue #1343) keeps the in-progress label:
+# that is the flow, not a regression, so Q5 ignores it; a plain reopen without it still counts
+_st = {"seen_closed": {"5": 1, "6": 2}}
+_ctx = H.track(_st, {"cache": {"open": [{"number": 5, "title": "Add a mission", "labels": [{"name": "in-progress"}]},
+                                          {"number": 6, "title": "Fix the thing", "labels": [{"name": "bug"}]}], "closed": []}}, 100000)
+assert len(_ctx["reopened"]) == 1 and "5" not in _st["seen_closed"] and "6" not in _st["seen_closed"], _ctx["reopened"]
+print("test_health #2028 ok")
