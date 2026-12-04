@@ -115,6 +115,7 @@ def _role(x, roles):
 def control_role(t, roles=CONTROL):
     """#331: the control role (orchestrator/inbox/inspector) a terminal is, matched by name, by '--remote-control oren-<role>' in its
     foreground argv, by its tab ('where' ending in '/ <role>') or by label name=<role> (#332). A hand-started session has no name. -> role or None"""
+    if str(t.get("name") or "").endswith(("-next", "-old")): return None      # #1382: the temporary copies of an overlap hand-over are never a second live role
     if _role(t.get("name"), roles): return _role(t["name"], roles)
     if _role(_labels(t).get("name"), roles): return _role(_labels(t)["name"], roles)
     for v in _rc_names(_argv(t)):
@@ -339,8 +340,9 @@ def spaces(R):
     try: return {s.get("name"): s.get("id") for s in json.loads(R.run([R.HERDR_APP, "ls"], timeout=30)[1]).get("spaces", [])}
     except Exception: return {}
 
-def start_control(R, name, space_id=None):
-    """Start orchestrator / inbox / inspector (in 'oren') or the watchdog. Used by recover and by the watchdog's restart check."""
+def start_control(R, name, space_id=None, as_name=None):
+    """Start orchestrator / inbox / inspector (in 'oren') or the watchdog. Used by recover and by the watchdog's restart check.
+    #1382 as_name (e.g. 'inspector-next'): the overlap hand-over starts the fresh copy under a temporary name; the session is recorded at promotion (start_control.last_sid), not now."""
     if space_id is None: space_id = pick_space(spaces(R), control_space(R)) if name in CONTROL else ""
     mc = R.CFG.get("main_checkout", str(R.ROOT))
     import gitid
@@ -353,16 +355,18 @@ def start_control(R, name, space_id=None):
     cwd, argv = control_argv(name, mc, Path(mc) / "tools" / "mods" / "oren-lanes", shutil.which("claude") or "claude",
                              R.pythonw(), R.HERE / "watchdog.py", Path(mc) / "tools" / "mods" / "oren-model", session_id=sid, models=models,
                              subagent_model=str(R.CFG.get("control_subagent_model", "") or ""), no_tab=True)
-    if sid:
+    start_control.last_sid = sid
+    if sid and not as_name:
         changed = record_session(R.RUNS, name, sid, cwd, model=role_model(name, models))
         if changed:                                   # #1128: a role's model never changes silently
             import handoff
             handoff._log(R.RUNS, changed); print(changed)
-    rc, out = R.hc(*hc_run_args(name, cwd, argv, space_id), timeout=60)
+    rc, out = R.hc(*hc_run_args(as_name or name, cwd, argv, space_id), timeout=60)
     print(name, out.strip()[:200])
     start_control.last_out = (out or "").strip()[:200]     # #1206: the watchdog's alarm names the reason
     return rc
 start_control.last_out = ""
+start_control.last_sid = None
 
 def _last_json(out):
     """The last line of hc output that parses as JSON (hc may print other lines around it), else None."""
