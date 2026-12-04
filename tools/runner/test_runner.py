@@ -2605,9 +2605,13 @@ _g = r.credit_step({"lanes": 2, "stop": False, "why": "w", "rule": "r"}, 2, _NOW
 assert _g["credit_lanes"] == 2 and "behind" in _g["credit_pace"] and _g["lanes"] == 2 and len(_toldp) == 1, (_g, _toldp)
 _g = r.credit_step({"lanes": 2, "stop": False, "why": "w", "rule": "r"}, 2, _NOW + 7260)
 assert _g["credit_lanes"] == 3 and len(_toldp) == 1, "alert once a day"
+_jobcalls = []; _oldtick = r.credit_jobs.tick; r.credit_jobs.tick = lambda *a, **k: _jobcalls.append(k)       # #1870: the pass offers the lane to the job queue only while behind
+_g = r.credit_step({"lanes": 2, "stop": False, "why": "w", "rule": "r"}, 2, _NOW + 7270)
+assert len(_jobcalls) == 1 and _jobcalls[0]["pace_status"] == "behind" and _jobcalls[0]["prs_waiting"] == 0, _jobcalls
 with open(_runs / "credit_review_ledger.jsonl", "w", encoding="utf-8") as _lf: _lf.write(_j.dumps({"ts": int(_NOW + 7000), "status": "ok", "cost_usd": 4.97}) + "\n")
 _g = r.credit_step({"lanes": 2, "stop": False, "why": "w", "rule": "r"}, 2, _NOW + 7300)
 assert _g["credit_lanes"] == 2 and "on pace" in _g["credit_pace"], _g
+assert len(_jobcalls) == 1, "on pace: no job offered"; r.credit_jobs.tick = _oldtick
 r.tell_orchestrator = _old_to; r.DRY = _oldd; _CP.date = _oldtoday; r.CFG["credit_review"] = _oldcfg
 r.CFG["credit_review"] = None; r.CFG.pop("credit_review"); r.RUNS = _saved[1]
 if _saved[0] is not None: r.CFG["credit_review"] = _saved[0]

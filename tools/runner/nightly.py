@@ -493,6 +493,9 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
         import credit_pace; text += "\n" + credit_pace.night_line(R.CFG, R.RUNS, now)      # #1868: the credit pace line
     except Exception as e: text += f"\nCredit pace: unavailable ({e!r})"
     try:
+        import credit_jobs; text += "\n" + credit_jobs.night_line(R.CFG, R.RUNS, now)      # #1870: which credit jobs ran (its own try: never costs the pace line)
+    except Exception as e: text += f"\nCredit jobs: unavailable ({e!r})"
+    try:
         import progress_alarm; k = progress_alarm.count(now=now)
         if k: text += f"\nNo-progress alarms in 24 h: {k} (#891)"
     except Exception: pass

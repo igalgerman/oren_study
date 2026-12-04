@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import owner_order, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane, credit_pace, core_limit, localcfg   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import owner_order, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -1545,6 +1545,11 @@ def credit_step(gv, plan_busy, now):
             if not DRY and info.get("state") != "off":
                 pace = credit_pace.tick(CFG, RUNS, now, send=tell_orchestrator, prs_waiting=_open_prs())
         except Exception: pace = {}
+        try:                                    # #1870: nothing to review and the credit still behind pace: the lane takes the next read-only job (its own process)
+            if not DRY and pace.get("status") == "behind":
+                # prs_waiting=0 on purpose (#1870): lane state "idle" already means no review wants the lane, and a job holds its own lock, never a review slot: do not "fix" it with _open_prs()
+                credit_jobs.tick(CFG, RUNS, now, pace_status="behind", prs_waiting=0, lane_state=info.get("state"))
+        except Exception: pass
         return {**gv, "credit": info, "credit_line": text, "credit_pace": pace.get("line", ""), "credit_lanes": pace.get("lanes", 1)}
     except Exception: return gv
 
