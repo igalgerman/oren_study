@@ -81,11 +81,18 @@ def summary(home=None, since=None):
     rows = [r for r in rows if r["at"] >= since]
     return f"owner scripts, last 24 h: {sum(r['result'] == 'ran' for r in rows)} ran, {sum(r['result'] != 'ran' for r in rows)} refused/failed"
 
-def tick(scripts=None, allow=None, home=None, todo=None, now=None):
+def gate_open():
+    """True while the owner's gate on the issue (owner_q.py gate #2025) is OPEN."""
+    try: return subprocess.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{ISSUE}"], capture_output=True, timeout=60).returncode == 0
+    except (OSError, subprocess.SubprocessError): return False
+
+def tick(scripts=None, allow=None, home=None, todo=None, now=None, gate=None):
     """#2025: the watchdog's call. Runs every allow-listed script that exists and has not run yet, by itself. Quiet until the owner approved the list.
     A refused script is tried again (and its to-do item filed again) at most once a day. -> list of apply() results."""
     allow = allow or load_allow(); home = home or homedir().parent; now = now or time.time()
-    if not approved(allow, home): return []
+    if not approved(allow, home):
+        # the owner's one word is recorded here, by the tick itself, while his gate is OPEN (nobody has to run `approve`)
+        if not approve(allow, home, gate_open=(gate or gate_open)()): return []
     f = home / "owner_apply" / "audit.jsonl"
     rows = [json.loads(l) for l in f.read_text().splitlines() if l.strip()] if f.exists() else []
     out = []
@@ -109,7 +116,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.cmd == "summary": print(summary()); return 0
     if a.cmd == "approve":
-        ok = subprocess.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{ISSUE}"], capture_output=True).returncode == 0
+        ok = gate_open()
         print("approved" if approve(load_allow(), gate_open=ok) else "owner gate is closed: nothing recorded"); return 0 if ok else 1
     r = apply(a.script, todo=_todo); print(r[1]); return 0 if r[0] == "ran" else 1
 

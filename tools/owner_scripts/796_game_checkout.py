@@ -13,6 +13,7 @@ from pathlib import Path
 LOCAL = "tools/runner/config.local.toml"
 
 def root_of(cwd=None):
+    cwd = cwd or Path(__file__).resolve().parents[2]   # the repo root, not wherever the caller stands
     p = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True, encoding="utf-8")
     return Path(p.stdout.strip()) if p.returncode == 0 and p.stdout.strip() else None
 

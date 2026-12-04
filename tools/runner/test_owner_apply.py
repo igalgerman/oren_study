@@ -64,10 +64,10 @@ import time as _t
 D2 = Path(tempfile.mkdtemp()); H3 = Path(tempfile.mkdtemp()); calls = []
 for nm in ("a.py", "b.py"): (D2 / nm).write_text(GOOD)
 al = {"kinds": {"k1": ["a.py"], "k2": ["b.py", "missing.py"]}}
-todos.clear(); out = A.tick(scripts=D2, allow=al, home=H3, todo=todos.append, now=1000)
-assert out == [], out                                   # not approved: quiet, nothing runs, no todo
-A.approve(al, home=H3, gate_open=True)
-out = A.tick(scripts=D2, allow=al, home=H3, todo=todos.append, now=1000)
+todos.clear(); out = A.tick(scripts=D2, allow=al, home=H3, todo=todos.append, now=1000, gate=lambda: False)
+assert out == [] and not A.approved(al, H3), out        # gate closed, not approved: quiet, nothing runs, no todo
+out = A.tick(scripts=D2, allow=al, home=H3, todo=todos.append, now=1000, gate=lambda: True)   # gate OPEN: the tick records the approval itself
+assert A.approved(al, H3)
 assert sorted(r[1].split()[0] for r in out if r[0] == "ran") == ["a.py", "b.py"] and not todos, (out, todos)   # missing.py is skipped, not an error
 assert A.tick(scripts=D2, allow=al, home=H3, todo=todos.append, now=2000) == []        # ran once: not again
 (D2 / "c.py").write_text("print(1)"); al["kinds"]["k3"] = ["c.py"]; A.approve(al, home=H3, gate_open=True)
