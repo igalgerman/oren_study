@@ -16,7 +16,7 @@ RESOLVE_WAIT_MIN = 40     # #289: a cloud resolve round has no local window: it 
 FIXES = re.compile(r"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s+(?:[\w.-]+/[\w.-]+)?#(\d+)\b", re.I)   # #1376: also the full ref a GAME PR body carries
 VERDICT = re.compile(r"^\s*VERDICT:\s*(\S+)", re.M)
 BUSY = re.compile(r"^(?:run|resolve)-(\d+)$|^issue-(\d+)-resolve\d+$")
-FIELDS = "number,headRefName,headRefOid,mergeable,mergeStateStatus,autoMergeRequest,isDraft,body,comments,files"
+FIELDS = "number,headRefName,headRefOid,mergeable,mergeStateStatus,autoMergeRequest,isDraft,body,comments"
 
 def key_of(p):
     """State key of a PR: its number for INFRA, `game:<number>` for a GAME PR (#1376)."""
@@ -103,9 +103,10 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
         if a["do"] == "start":
             try:                                                           # #2052: why it conflicted (the daily CONFLICTS line)
                 import churn
-                pr = next(p for p in prs if p["number"] == a["pr"] and (p.get("repo") or "") == a.get("repo"))
-                churn.record(a["pr"], churn.cause_of({**pr, "files": [f.get("path") for f in pr.get("files") or []]},
-                                                     [{**o, "files": [f.get("path") for f in o.get("files") or []]} for o in prs]))
+                rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", "number,files")   # not in FIELDS: keeps the cached read exact
+                fl = [{"number": o["number"], "files": [f.get("path") for f in o.get("files") or []]} for o in json.loads(out)] if rc == 0 else []
+                me = next((o for o in fl if o["number"] == a["pr"]), None)
+                if me is not None and not a.get("repo"): churn.record(a["pr"], churn.cause_of(me, fl))
             except Exception: pass
         if a["do"] == "start" and not start(a):
             st = state.get(k, {})                                              # not started: this round does not count

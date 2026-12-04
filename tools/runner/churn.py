@@ -6,7 +6,7 @@ from collections import Counter
 from pathlib import Path
 import runner as R
 
-BUILT = ("oren2/index.html", "oren2/cf/public/index.html")      # build outputs: every game PR touches them (#503)
+BUILT = ("oren2/index.html", "oren2/cf/public/index.html")      # game-tree-ok: names of paths in PR file lists, never read from disk (#503)
 PATH = re.compile(r"\b((?:oren2|tools|docs|\.github|\.claude)/[\w./-]*\w)")
 BLOCKED = re.compile(r"Blocked by:?\s*([#\d,\s and]+)", re.I)
 CAUSES = ("overlapping issues", "same files", "stale base")
