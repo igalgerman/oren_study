@@ -219,6 +219,27 @@ info = {}; assert "uncommitted" in REAL_SYNC(info=info)
 assert info["act"] == "skip" and info["dirty"] == ["tools/runner/runner.py"], info
 git("checkout", "--", "tools/runner/runner.py", cwd=main)
 
+# ---- 8b. #2067: a dirty tools/runner/config.toml alone does not block the fast-forward while main leaves config.toml alone ----
+push_other("tools/runner/config.toml", "a = 1\n")
+info = {}; REAL_SYNC(info=info); assert info["act"] == "pull", info                                      # clean tree: config.toml arrives
+(main / "tools" / "runner" / "config.toml").write_text("a = 1\ngame_checkout = \"/x\"\n")              # the owner's local edit
+push_other("tools/runner/mainsync.py", "y = 2\n")
+info = {}; msg = REAL_SYNC(info=info)
+assert info["act"] == "pull" and info["changed"] == ["tools/runner/mainsync.py"] and "fast-forwarded" in msg, (msg, info)
+assert (main / "tools" / "runner" / "config.toml").read_text() == "a = 1\ngame_checkout = \"/x\"\n", "the owner's edit is kept"
+assert info["dirty"] == ["tools/runner/config.toml"], "still reported dirty (the daily alarm names the fix)"
+(main / "tools" / "runner" / "runner.py").write_text("x = 3\n")                                       # config.toml + another dirty file: skip as before
+push_other("tools/runner/mainsync.py", "y = 3\n")
+info = {}; assert "uncommitted" in REAL_SYNC(info=info) and info["act"] == "skip", info
+git("checkout", "--", "tools/runner/runner.py", cwd=main)
+push_other("tools/runner/config.toml", "a = 2\n")                                                        # main touches config.toml too: skip
+info = {}; assert "uncommitted" in REAL_SYNC(info=info) and info["act"] == "skip", info
+git("checkout", "--", "tools/runner/config.toml", cwd=main)
+info = {}; REAL_SYNC(info=info); assert info["act"] == "pull", info
+# CODE OLD clears on the next tick: caught up -> no behind clock
+st, al = M.health({"since": NOW, "behind": 2, "skips": 1, "dirty": ["tools/runner/config.toml"]}, {"act": "pull", "behind": 2, "dirty": []}, NOW + 3600)
+assert al is None and "since" not in st, (st, al)
+
 # the owner's config.toml edit is the known case: the alarm names the one-line fix and comes ONE time a day
 cfg_skip = {"act": "skip", "behind": 15, "why": "main checkout has uncommitted changes", "dirty": ["tools/runner/config.toml"]}
 st, al = M.health({}, cfg_skip, NOW)

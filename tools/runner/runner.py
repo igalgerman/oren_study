@@ -2660,6 +2660,7 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
 
 MAIN_CHECKOUT = Path(CFG.get("main_checkout", str(ROOT)))   # the checkout the watchdog/runner/panel import code from
 
+CONFIG_TOML = "tools/runner/config.toml"   # #2067
 LOCAL_CFG = "tools/runner/config.local.toml"   # #1837: the owner's overrides; never makes the checkout dirty
 
 def is_dirty(status):
@@ -2689,7 +2690,11 @@ def sync_main(log=None, info=None, checkout=None):
         branch = g("rev-parse", "--abbrev-ref", "HEAD")[1].strip()
         behind = int(g("rev-list", "--count", f"HEAD..{REMOTE}/{BRANCH}")[1].strip() or 0)
         dirty = dirty_files(g("status", "--porcelain")[1])
-        act, why = sync_decision(branch, BRANCH, bool(dirty), behind)
+        blocking = dirty
+        if dirty == [CONFIG_TOML] and behind > 0:   # #2067: the owner's local edit of config.toml alone does not block while main leaves that file alone
+            incoming = g("diff", "--name-only", f"HEAD..{REMOTE}/{BRANCH}")[1].split()
+            if CONFIG_TOML not in incoming: blocking = []
+        act, why = sync_decision(branch, BRANCH, bool(blocking), behind)
         info.update(behind=behind, why=why, dirty=dirty, act="skip" if why else "none")
         if act == "pull":
             old = g("rev-parse", "HEAD")[1].strip()
