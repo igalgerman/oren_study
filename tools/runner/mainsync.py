@@ -6,7 +6,7 @@
     session to re-read it
 Sends wait until the session is idle (done/idle, never into an open menu) and live in .runs/mainsync.json, so a watchdog
 reload after the same merge never loses them."""
-import ast, json, time
+import ast, json, re, time
 import runner as R
 import repos
 
@@ -61,9 +61,9 @@ def health(st, info, now, path=None):
         parts.append(f"commit, stash or revert them in the {'game' if path else 'main'} checkout; the watchdog then fast-forwards it by itself")
     return st, ". ".join(parts) + "."
 
-STALE_MIN, RETRY_MIN = 15, 5
 COALESCE_MIN = 30                   # #2031: self-restarts at most one per 30 min, unless a change is marked bug-fix
-BUGFIX_RE = __import__("re").compile(r"bug-?fix", __import__("re").I)
+STALE_MIN, RETRY_MIN = COALESCE_MIN + 15, 5    # #2031: the CODE OLD alarm must outlast the on-purpose 30 min hold
+BUGFIX_RE = re.compile(r"bug-?fix", re.I)
 BOOT_ENV = "ORENSYNC_BOOT_HEAD"      # survives importlib.reload of this module and watchdog.py (a global would not)
 
 def code_age(st, files, now):

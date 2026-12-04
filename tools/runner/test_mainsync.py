@@ -258,10 +258,10 @@ print("test_mainsync: #1837 ok")
 # ---- 10. #1877: running code older than main -> alarm after 15 min; newer code on disk -> the watchdog restarts itself ----
 files = ["tools/runner/runner.py"]
 st, al = M.code_age({}, files, NOW); assert al is None and st["since"] == NOW
-st, al = M.code_age(st, files, NOW + 14 * 60); assert al is None
-st, al = M.code_age(st, files, NOW + 15 * 60); assert al and "CODE OLD" in al and "runner.py" in al, al
-st, al = M.code_age(st, files, NOW + 20 * 60); assert al is None, "once an hour"
-st, al = M.code_age(st, files, NOW + 15 * 60 + 3600); assert al, "again an hour later"
+st, al = M.code_age(st, files, NOW + 44 * 60); assert al is None
+st, al = M.code_age(st, files, NOW + 45 * 60); assert al and "CODE OLD" in al and "runner.py" in al, al
+st, al = M.code_age(st, files, NOW + 50 * 60); assert al is None, "once an hour"
+st, al = M.code_age(st, files, NOW + 45 * 60 + 3600); assert al, "again an hour later"
 assert M.code_age(st, [], NOW) == ({}, None), "current code: reset"
 assert M.restart_due({}, files, NOW) and not M.restart_due({}, [], NOW)
 assert not M.restart_due({"tried": NOW}, files, NOW + 60) and M.restart_due({"tried": NOW}, files, NOW + 301), "retry after 5 min only"
@@ -283,21 +283,22 @@ assert M.code_tick(NOW, said.append, logs.append, lambda: restarts.append(1) or 
 assert any("restart (#1877)" in l and "runner.py" in l for l in logs), logs
 assert M.code_tick(NOW + 60, said.append, logs.append, lambda: restarts.append(1) or True) is False and restarts == [1], "tried a minute ago: not again"
 assert any("reason:" in l and "#2031" in l for l in logs), logs      # each restart logs its reason
-assert M.code_tick(NOW + 16 * 60, said.append, logs.append, lambda: False) is False and any("CODE OLD" in t for t in said), said   # held by the 30 min rule: alarm
+assert M.code_tick(NOW + 16 * 60, said.append, logs.append, lambda: False) is False and not any("CODE OLD" in t for t in said), said   # held on purpose by the 30 min rule: NO false alarm
 assert any("waits" in l and "#2031" in l for l in logs), logs
+assert M.code_tick(NOW + 46 * 60, said.append, logs.append, lambda: False) is False and any("CODE OLD" in t for t in said), said   # restart still not done after 45 min: alarm
 subj.append("Bug-fix: watchdog")
-assert M.code_tick(NOW + 17 * 60, said.append, logs.append, lambda: restarts.append(1) or True) is True and len(restarts) == 2, "bug-fix restarts inside 30 min"
+assert M.code_tick(NOW + 52 * 60, said.append, logs.append, lambda: restarts.append(1) or True) is True and len(restarts) == 2, "bug-fix restarts inside 30 min"
 subj.clear()
 diffs.clear()
 assert M.code_tick(NOW + 99999, said.append, logs.append, lambda: restarts.append(1)) is False and M.load()["code"] == {}, "up to date again"
 # restart_self (the real one): the child must not inherit the old BOOT_ENV; a failed spawn takes the lock back
 popens = []
 _popen = subprocess.Popen
-subprocess.Popen = lambda *a, **k: popens.append(k) or None
+subprocess.Popen = lambda *a, **k: popens.append({**k, "argv": a[0]}) or None
 W.R.pythonw = lambda: "pythonw"
 os.environ[M.BOOT_ENV] = "OLDHEAD"
 assert W.restart_self() is True and len(popens) == 1
-assert popens[0].get("creationflags") == W.R.no_window() and "pythonw" in str(popens[0]) or popens[0].get("creationflags") == W.R.no_window(), "#2031: the self-restart starts hidden (no_window)"
+assert popens[0]["argv"][0] == "pythonw" and popens[0].get("creationflags") == W.R.no_window(), "#2031: the self-restart starts hidden (no_window)"
 assert M.BOOT_ENV not in popens[0]["env"] and popens[0]["env"].get("PATH") == os.environ.get("PATH"), "child env has no old boot head"
 assert os.environ[M.BOOT_ENV] == "OLDHEAD", "own env untouched"
 def _boom(*a, **k): raise OSError("spawn failed")
