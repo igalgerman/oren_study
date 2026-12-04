@@ -1,6 +1,6 @@
 """#1860 Fast path for owner orders. An issue with the label `owner-order` is something the owner ordered himself (via the inspector).
 Three lanes, chosen by the inspector in ONE message (triage_line, with the ETA and its basis from eta.py):
-  A  read-only investigation: labels `owner-order` + `review`; a worker with a read-only tool list (LANE_A_TOOLS) starts at once, no PR, no code change.
+  A  read-only investigation: labels `owner-order` + `review`; a worker starts at once; its task starts with LANE_A_MARK, so the repo guard hook refuses every write (cloud and local), and locally only Read/Grep/Glob/Bash exist (LANE_A_CLI), no PR, no code change.
   B  PC-local change: labels `owner-order` + `manual` (the runner ignores `manual`); the executor writes an owner script (tools/owner_scripts/TEMPLATE.py), no PR, the owner runs it.
   C  repo code: label `owner-order` + pack/core; goes to the FRONT of the runner queue (runner.queue_key), takes the next free lane, no batch.
      The normal Opus review and tester stay; no merge without them.
@@ -23,11 +23,15 @@ def lane(labels):
     return "A" if "review" in l else "B" if "manual" in l else "C"
 
 # ---------- lane A: read-only ----------
-LANE_A_TOOLS = ["Read", "Glob", "Grep", "Skill", "AskUserQuestion",
+LANE_A_MARK = "[OWNER-ORDER LANE-A READ-ONLY]"   # the FIRST line of a lane A task; the repo hook (.claude/hooks/guard.py) then refuses every write
+LANE_A_TOOLS = ["Read", "Glob", "Grep",
                 "Bash(gh issue view:*)", "Bash(gh issue list:*)", "Bash(gh issue comment:*)", "Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(gh pr diff:*)",
                 "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)", "Bash(python3 tools/runner/view.py:*)"]
 
-_WRITE_TOOLS = ("Edit", "Write", "NotebookEdit", "Agent")
+# the local claude command line: only these tools exist, the write tools are denied (an --allowedTools list alone only pre-approves)
+LANE_A_CLI = ["Edit", "Write", "NotebookEdit", "Agent", "--tools", "Read,Grep,Glob,Bash"]   # goes right after `--disallowedTools *DENY_TOOLS`
+
+_WRITE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit", "Agent", "Task")
 _WRITE_CMD = re.compile(r"\b(git\s+(push|commit|add|merge|rebase|reset|checkout|apply|rm|mv|tag|branch|stash|cherry-pick)|"
                         r"gh\s+(pr\s+(create|merge|edit|close|ready|review|comment)|issue\s+(create|edit|close|reopen|delete|lock|transfer)|api|release|repo|workflow|run|label)|"
                         r"python3?|node|npx|npm|bash|sh|rm|mv|cp|mkdir|touch|tee|sed\s+-i|chmod|curl|wget)\b|>")
@@ -44,11 +48,25 @@ def refuses_write(call):
     if re.match(r"python3?\s+tools/runner/view\.py\b", cmd) and not re.search(r"[;&|<>`$]", cmd): return False
     return bool(_WRITE_CMD.search(cmd))
 
-def lane_a_prompt(n, repo):
+MARK_HEAD = 800    # the runner's own prefixes (gitid e-mail line, sibling line) stay well under this; a review quoting the mark comes much later
+
+def is_lane_a_task(prompt):
+    """True when a session's task carries LANE_A_MARK at its head (the runner puts it first, after its short prefixes);
+    a quote of the mark deeper in a text (a review, a fix round) does not count."""
+    return isinstance(prompt, str) and LANE_A_MARK in prompt[:MARK_HEAD]
+
+def hook_refuses(tool_name, tool_input):
+    """The PreToolUse check of a lane A session: True = block this call (refuses_write on `Tool` or `Bash(<command>)`)."""
+    if tool_name in ("Bash", "PowerShell"): return refuses_write(f"Bash({(tool_input or {}).get('command') or ''})")
+    return refuses_write(tool_name)
+
+def lane_a_prompt(n, repo, cloud=False):
     return (f"This is an OWNER ORDER, lane A (read-only investigation) for issue #{n} in {repo}: change NO files, make no commits, push nothing, open no PR; "
             f"any write is refused. You have no editor and no scripts, only reading. Post your findings as ONE issue comment with "
             f"`gh issue comment {n} --repo {repo} --body \"<text>\"` (the text inline with --body, no file). Be quick: the owner is waiting. "
-            "Privacy: no play data and never the kid's name. The very last line of your final message must be `RESULT: DONE` or `RESULT: STUCK <why>`.")
+            "Privacy: no play data and never the kid's name. "
+            + (f"Then post `gh issue comment {n} --repo {repo} --body \"RESULT: DONE\"` (or `RESULT: STUCK <why>`) as its own comment; no branch, no PR." if cloud
+               else "The very last line of your final message must be `RESULT: DONE` or `RESULT: STUCK <why>`."))
 
 # ---------- lane B: owner script ----------
 def lane_b_task(n):

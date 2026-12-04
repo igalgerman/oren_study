@@ -124,7 +124,49 @@ import watchdog
 assert callable(watchdog.owner_order_tick) and '("owner_order_tick", owner_order_tick)' in open(os.path.join(os.path.dirname(__file__), "watchdog.py"), encoding="utf-8").read(), "the watchdog runs the tick as its own step"
 # --- the prompts the runner gives: lane A is read-only in the local and the cloud worker, no PR; other lanes unchanged ---
 wp = r.worker_prompt(1860, "review", labels=[OO, "review"]); cp = r.remote_worker_prompt(1860, "review", labels=[OO, "review"])
-for t in (wp, cp): assert "OWNER ORDER, lane A" in t and "change NO files" in t and "open no PR" in t, t[-300:]
+for t in (wp, cp): assert O.LANE_A_MARK in t and "OWNER ORDER, lane A" in t and "change NO files" in t and "open no PR" in t, t[-300:]
 assert "gh pr create" not in cp and "lane/1860" not in cp, "the cloud lane A worker has no branch and no PR"
 assert "OWNER ORDER" not in r.worker_prompt(1860, "review") and "gh pr create" in r.remote_worker_prompt(1860, "pack", labels=[OO, "pack"]), "lane C builds and opens a PR as before"
+assert 'gh issue comment 1860 --repo' in cp and '--body \'RESULT: DONE\'' in cp.replace('"', "'") and "as its own comment" in cp, "the cloud lane A worker posts RESULT as its own comment"
+assert "The very last line" in wp and "as its own comment" not in wp
+# both prompts carry the lane A mark at their head (the guard hook keys on it), also behind the runner's start prefixes
+assert O.is_lane_a_task(wp) and O.is_lane_a_task(cp) and O.is_lane_a_task(r.gitid.prompt_prefix() + r.remote.sibling_line("a/b", "../x", "/c") + cp)
+assert not O.is_lane_a_task(r.worker_prompt(1860, "pack", labels=[OO, "pack"])) and not O.is_lane_a_task(r.remote_worker_prompt(1860, "review"))
+assert not O.is_lane_a_task("Fix round for #1860. " + "x" * 900 + O.LANE_A_MARK), "a review quoting the mark deep in a fix-round task does not lock that session"
+# the local claude command line of lane A: only Read/Grep/Glob/Bash exist, the write tools are denied (not just left off --allowedTools)
+assert r.lane_a_cli(O.LANE_A_TOOLS) == O.LANE_A_CLI and r.lane_a_cli(r.WORKER_TOOLS) == [] and r.lane_a_cli(r.REVIEW_LANE_TOOLS) == []
+assert O.LANE_A_CLI[O.LANE_A_CLI.index("--tools") + 1] == "Read,Grep,Glob,Bash" and all(t in O.LANE_A_CLI for t in ("Edit", "Write", "NotebookEdit", "Agent"))
+_src = open(os.path.join(os.path.dirname(__file__), "runner.py"), encoding="utf-8").read()
+assert _src.count('"--disallowedTools", *DENY_TOOLS, *lane_a_cli(tools), "--allowedTools", *tools') == 2, "both local launch paths (hidden and herdr) pass the lane A flags"
+
+# --- Tested: the lane refuses any write, through the real repo hook (.claude/hooks/guard.py) as Claude Code runs it ---
+import json, subprocess
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+GUARD = os.path.join(ROOT, ".claude", "hooks", "guard.py")
+env = dict(os.environ, LANE_A_MARKS=tempfile.mkdtemp(prefix="lane-a-"))
+def hook(d):
+    p = subprocess.run([sys.executable, GUARD], input=json.dumps(d), capture_output=True, text=True, env=env, cwd=ROOT, timeout=30)
+    return p.returncode, p.stderr
+def pre(session, tool, inp): return hook({"hook_event_name": "PreToolUse", "session_id": session, "tool_name": tool, "tool_input": inp})
+settings = json.load(open(os.path.join(ROOT, ".claude", "settings.json"), encoding="utf-8"))["hooks"]
+m = settings["PreToolUse"][0]["matcher"].split("|")
+assert all(t in m for t in ("Bash", "Edit", "Write", "NotebookEdit", "Agent")) and "guard.py" in settings["PreToolUse"][0]["hooks"][0]["command"], "the guard sees the write tools"
+assert "guard.py" in settings["UserPromptSubmit"][0]["hooks"][0]["command"], "the guard sees the task (to mark a lane A session)"
+WRITES = [("Write", {"file_path": "x.txt", "content": "x"}), ("Edit", {"file_path": "x.txt", "old_string": "a", "new_string": "b"}),
+          ("NotebookEdit", {"notebook_path": "x.ipynb"}), ("Agent", {"prompt": "x"}),
+          ("Bash", {"command": "git push origin lane/1860"}), ("Bash", {"command": "git commit -am x"}), ("Bash", {"command": "echo x > f.txt"}),
+          ("Bash", {"command": "python3 -c 'open(\"f\",\"w\")'"}), ("Bash", {"command": "gh pr create --title x"}), ("Bash", {"command": "gh issue edit 5 --body x"})]
+READS = [("Read", {"file_path": "CLAUDE.md"}), ("Bash", {"command": "git log -3"}), ("Bash", {"command": "gh issue view 1860"}),
+         ("Bash", {"command": "gh issue comment 1860 --repo a/b --body 'findings: the queue is fine'"})]
+# a normal session (no mark): the guard lets writes through as before
+for tool, inp in WRITES[:3] + [("Bash", {"command": "git push origin lane/1860"})]: assert pre("normal-1", tool, inp)[0] == 0, (tool, inp)
+assert hook({"hook_event_name": "UserPromptSubmit", "session_id": "normal-1", "prompt": "Fix round. " + "x" * 900 + O.LANE_A_MARK})[0] == 0
+assert pre("normal-1", "Write", WRITES[0][1])[0] == 0, "a quoted mark deep in a task does not lock the session"
+# the lane A session: its task (the runner's real prompt) marks it, then every write is blocked with exit 2, reads and the comment pass
+assert hook({"hook_event_name": "UserPromptSubmit", "session_id": "laneA-1", "prompt": r.gitid.prompt_prefix() + cp})[0] == 0
+for tool, inp in WRITES:
+    rc, err = pre("laneA-1", tool, inp); assert rc == 2 and "lane A" in err, (tool, inp, rc, err)
+for tool, inp in READS:
+    rc, err = pre("laneA-1", tool, inp); assert rc == 0, (tool, inp, rc, err)
+assert pre("laneA-1", "Bash", {"command": "git push origin main"})[0] == 2 and pre("normal-1", "Bash", {"command": "git push origin main"})[0] == 2, "the #800 guard still holds"
 print("test_owner_order: OK")
