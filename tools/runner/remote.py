@@ -12,7 +12,7 @@ start needs a TTY (`claude --cloud` refuses piped output), so it runs inside a h
 The herdr server's env has CLAUDE_CODE_OAUTH_TOKEN (inference-only scope -> 403 on cloud);
 it is removed so claude uses the stored claude.ai login.
 State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
-import json, os, re, shutil, subprocess, sys
+import json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 import ghauth, ghcache, repos, trust, gitid, starts, localcfg
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
@@ -214,13 +214,12 @@ def last_commit(pr):
     return max((c.get("committedDate", "") for c in (pr or {}).get("commits") or []), default="")
 
 def pr_quiet(pr, now, quiet_min=QUIET_MIN, commit_iso=None):
-    """Pure (#297): pr is open (not merged/closed) and its newest commit is at least quiet_min old."""
-    if not pr or pr.get("mergedAt") or (pr.get("state") or "OPEN").upper() != "OPEN": return False
+    """Pure (#297): pr is open (not merged/closed, not a draft: #247) and its newest commit is at least quiet_min old."""
+    if not pr or pr.get("mergedAt") or pr.get("isDraft") or (pr.get("state") or "OPEN").upper() != "OPEN": return False
     t = _epoch(commit_iso if commit_iso is not None else last_commit(pr))
     return t > 0 and now - t >= quiet_min * 60
 
 def log_line(text):
-    import time
     try:
         RUNS.mkdir(parents=True, exist_ok=True)
         with open(RUNS / "runner.log", "a", encoding="utf-8") as f: f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + text + chr(10))
@@ -230,7 +229,6 @@ def status(n, run=sh, since=None, now=None):
     """since = ISO UTC time (#133): only comments created at or after it count, so an earlier run's RESULT line is ignored.
     Without since (CLI) the latest 'Runner: started' comment marks the run start (#236).
     #297: no RESULT line but this run's PR is open and quiet QUIET_MIN min -> done (logged 'done by PR (no RESULT line)')."""
-    import time
     rc, out = run(["gh", "issue", "view", str(n), "--repo", REPO, "--json", "comments"])
     cur = current_run(json.loads(out).get("comments", [])) if rc == 0 else []
     comments = [c.get("body", "") for c in cur if not since or c.get("createdAt", "") >= since]

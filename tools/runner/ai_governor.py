@@ -1,4 +1,5 @@
-"""#707 AI governor: a Sonnet (effort medium) step, hourly and on big changes, decides lanes / order / raises / mode / actions INSIDE the
+"""#1342: the AI governor only ORDERS issues (and raises/actions); the lane count is set by lane_cost.py after this overlay, whatever lanes it answers.
+#707 AI governor: a Sonnet (effort medium) step, hourly and on big changes, decides lanes / order / raises / mode / actions INSIDE the
 hard bounds of the deterministic core (#705). The core keeps the hard stop and takes over whenever the step fails.
 Flow: `maybe_start()` (called by runner.governor_pass) starts ONE background `claude -p --model sonnet --effort medium` (3 min timeout)
 when `trigger()` says so; its JSON answer is stored in .runs/ai_governor.json; `overlay()` applies the stored decision to every core
