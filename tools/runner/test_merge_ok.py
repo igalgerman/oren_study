@@ -263,6 +263,28 @@ for setup in ("on GitHub, no local record", "in the pending queue", "other wordi
     assert len(seen4) == (1 if setup.startswith("other") else 0), (setup, seen4)
 s_ = OQ._state(); s_["pending"] = []; s_.pop("merge_ok", None); OQ._save(s_)
 print("ok #1252 #1389 one question per head, only for an open PR at its head, stale ones retired")
+# ---- #1957: a PR whose head moves twice leaves exactly ONE open card, bound to the current head; two asks at once post ONE comment ----
+import threading, time as _t
+H3 = "c" * 40
+s_ = OQ._state(); s_["pending"] = []; s_.pop("merge_ok", None); OQ._save(s_)
+store = []                                              # fake questions issue: comments (newest last)
+def fp57(w, qn, tail="", gh=None, gates=()):
+    _t.sleep(0.05)                                      # a slow gh: the second asker would post too without the lock
+    k = OQ.key_of(w, qn); store.append({"body": OQ.body(k, w, qn, gates=gates), "author": {"login": "igalgerman"}}); return "card-" + k
+def rt57(key, text):
+    store.append({"body": f"ANSWERED owner-q:{key} {text}\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}); return True
+def ask57(head):
+    return M.ensure_item(7, [5], head, "t", "VERDICT: PASS", REPO, post=fp57, live=lambda: ("OPEN", head), existing=lambda: list(store), retire=rt57)
+def open57(): return [(q["key"], M.mark_of(q["text"])) for q in OQ.open_questions(list(store))]
+for h in (H1, H2, H3): ask57(h)                         # the head moves twice
+op = open57(); assert len(op) == 1 and op[0][1] == (7, H3), op
+assert M.gate_open(7, H3, [5], {5: []}, [c for c in store], lambda n, ics, qcs: [], {}) is False         # nothing answered yet; an answer must name the CURRENT head (gate_open keys on the marker head)
+n0 = len(store); ask57(H3); assert len(store) == n0, "the same head again posts nothing"
+s_ = OQ._state(); s_["pending"] = []; s_.pop("merge_ok", None); OQ._save(s_); store.clear()
+res57 = []; ths = [threading.Thread(target=lambda: res57.append(ask57(H1))) for _ in range(2)]
+[x.start() for x in ths]; [x.join() for x in ths]
+assert len([c for c in store if "owner-q:" in c["body"] and not c["body"].startswith("ANSWERED")]) == 1, (len(store), res57)   # two asks at once: ONE comment
+print("ok #1957 one open card per PR, bound to the current head; no double post")
 
 # ---- #1252: a conflicting / behind PR is updated (conflict to the resolver) BEFORE the merge-OK question ----
 upd = []; posts = []

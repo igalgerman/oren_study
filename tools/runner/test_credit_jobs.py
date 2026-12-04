@@ -281,4 +281,16 @@ sent2 = []; CP2.tick(cfg3, rr2, now, today, send=sent2.append); assert not [m fo
 r = runs(); (Path(r) / "credit-job.lock").write_text(f"{os.getpid()}\ncredit job a\n1", encoding="utf-8"); (Path(r) / "credit-job-2.lock").write_text(f"{os.getpid()}\ncredit job b\n1", encoding="utf-8")
 res = J.run_job("test_gap", "x", CFG, runs=r, env=ENV, query_fn=stream(NONE), file=Filed(), now=T0); assert res["status"] == "ok", ("no credit_lanes_max in config: pace default 3", res)
 
+# #1983: a job that fails on the usage limit pauses the lane until the date; no job starts before it; the alarm text is not repeated
+import credit_review as _A
+_LIM = "You have reached your specified API usage limits. You will regain access on 2027-02-01 at 00:00 UTC."
+_N = 1801440000 - 5 * 86400
+_al = []; r = runs(); _orig = _A.note_limit
+_A.note_limit = lambda text, now=None, runs=None, alert=None, log=lambda m: None: _orig(text, now, runs, alert=_al.append, log=log)
+res = J.run_job("test_gap", "talents.js", CFG, runs=r, env=ENV, query_fn=stream(_LIM, is_error=True), file=Filed(), now=_N)
+_A.note_limit = _orig
+assert res["status"] == "limit" and _A.limit_active(CFG, _N + 60, r) and len(_al) == 1, (res, _al)
+got, st = tick(r, now=_N + 4000); assert got is None and not st, "paused: no job starts before the date"
+got, st = tick(r, now=1801440000 + 4000); assert got is not None and st, "after the date a job starts again"
+print("ok #1983 jobs pause on the usage limit")
 print("ok #1870 credit lane extra jobs")

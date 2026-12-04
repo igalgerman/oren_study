@@ -39,6 +39,7 @@ for _py in dict.fromkeys([sys.executable, PY_FWD]):      # #1766: allow BOTH the
     TOOLS += [f"Bash({_py} tools/runner/view.py:*)", f"Bash({_py} tools/runner/owner_q.py gate:*)"]
 DENY = ["Bash(gh pr merge:*)", "Bash(gh pr comment:*)", "Bash(gh pr review:*)", "Bash(gh issue comment:*)", "Bash(gh api:*)", "Edit", "Write"]
 CREDIT_RE = re.compile(r"credit balance is too low|billing[_ ]error|insufficient[_ ]credit|out of credit|purchase credits", re.I)
+LIMIT_RE = re.compile(r"reached your specified api usage limits?|usage limits? (?:is |are )?reached|regain access", re.I)       # #1983: the org spend limit, NOT an empty balance
 KEY_RE = re.compile(r"invalid[ _]x-api-key|invalid api[ _-]?key|authentication[_ ](error|failed)|api key[^.\n]{0,30}(expired|revoked|disabled)|(expired|revoked) api key|\b401\b", re.I)
 READ_RE = re.compile(r"^[\s>*`_\-]*READ:?[\s*`_]*diff=ok\s+issue=ok\s+gate=ok[\s*`_.]*$", re.M)    # #1577: the reviewer says it read the diff, the issue WITH comments and the owner gate; #1672: also in `backticks`, **bold** or a list dash
 VERDICT_RE = re.compile(r"^\s*VERDICT:\s*\S+.*$", re.M)
@@ -91,11 +92,53 @@ def off_reason(cfg, env=None):
 
 def cooling(cfg, now=None, runs=None):
     """True while the last 'credit used up' answer is younger than retry_minutes (the normal way runs meanwhile)."""
+    if limit_active(cfg, now, runs): return True                       # #1983
     at = load_state(runs).get("used_up_at")
     return bool(at) and (now if now is not None else time.time()) - float(at) < settings(cfg)["retry_minutes"] * 60
 
 def is_credit_error(text="", error=None):
     return error == "billing_error" or bool(CREDIT_RE.search(text or ""))
+
+def is_limit_error(text=""):
+    return bool(LIMIT_RE.search(text or ""))
+
+def limit_until(text, now=None):
+    """#1983 -> (epoch the access returns, date_read). The date is read from 'regain access on YYYY-MM-DD [at HH:MM] [UTC]' (UTC); unreadable or in the past -> now + 24 h, date_read False."""
+    now = time.time() if now is None else now
+    m = re.search(r"(\d{4})-(\d{2})-(\d{2})(?:[ T]+(?:at\s+)?(\d{1,2}):(\d{2}))?", text or "")
+    try:
+        if m:
+            import calendar
+            t = calendar.timegm((int(m[1]), int(m[2]), int(m[3]), int(m[4] or 0), int(m[5] or 0), 0))
+            if t > now: return int(t), True
+    except (ValueError, OverflowError): pass
+    return int(now + 86400), False
+
+def limit_active(cfg=None, now=None, runs=None):
+    """True while a usage-limit pause is on (.runs/credit_review.json limit_until in the future): no job and no review starts, no retry."""
+    until = load_state(runs).get("limit_until")
+    return bool(until) and (now if now is not None else time.time()) < float(until)
+
+def note_limit(text, now=None, runs=None, alert=None, log=lambda m: None):
+    """#1983 the usage-limit error: pause the lane until the date in it, write ONE log line per pause and send ONE alarm per pause (state limit_alerted = the until
+    value; a recovered lane clears it, so a later new limit alarms again). -> the until epoch."""
+    now = time.time() if now is None else now
+    st = load_state(runs); until, known = limit_until(text, now)
+    if st.get("limit_until") and float(st["limit_until"]) > now: return int(st["limit_until"])          # already paused: nothing new
+    st["limit_until"] = until
+    when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(until))
+    log(f"[credit] usage limit reached: lane paused until {when}" + ("" if known else " (no date in the message: 24 h)"))
+    if not st.get("limit_alerted"):                                   # cleared only by a good run: a pause that ends and fails again says nothing new
+        st["limit_alerted"] = until
+        txt = (f"CREDIT LANE paused: the API usage limit is reached; access returns {when}" + ("" if known else " (no date in the message, paused 24 h)")
+               + ". Owner item: raise the limit or wait. No job starts before then.")
+        try:
+            if alert: alert(txt)
+            else:
+                import alerts; alerts.raise_alarm("CREDIT-LIMIT", "usage-limit", txt, every=1440)
+        except Exception: pass
+    save_state(st, runs)
+    return until
 
 def is_key_error(text="", error=None, status=None):
     """Expired / revoked / invalid key: the API's authentication error (never the billing one)."""
@@ -196,6 +239,8 @@ async def _collect(stream, key=""):
     blob = " ".join([final, *texts[-1:], *(getattr(res, "errors", None) or [])])
     failed = res is None or getattr(res, "is_error", False) or bool(err)        # a finished review that merely MENTIONS billing or a 401 is never an error
     if not failed: blob, err = "", None
+    if failed and is_limit_error(blob):
+        return {"status": "limit", "text": "", "cost": cost, "turns": turns, "denied": denied, "note": err_note(blob, None, key)}       # #1983: pause until the date in it
     if not is_credit_error(blob, err) and is_key_error(blob, err, getattr(res, "api_error_status", None)):
         return {"status": "key", "text": "", "cost": cost, "turns": turns, "denied": denied}                                    # expired / revoked / invalid key
     if is_credit_error(blob, err): return {"status": "credit", "text": "", "cost": cost, "turns": turns, "denied": denied}     # partial result discarded
@@ -222,7 +267,7 @@ def run_once(prompt, cwd, model, effort, key, s, query_fn=None, env=None):
         return r
     except Exception as e:
         msg = str(e).replace(key, "***") if key else str(e)
-        return {"status": "credit" if is_credit_error(msg) else "key" if is_key_error(msg) else "error", "text": "", "cost": None, "turns": None, "note": err_note(e, tail, key)}
+        return {"status": "limit" if is_limit_error(msg) else "credit" if is_credit_error(msg) else "key" if is_key_error(msg) else "error", "text": "", "cost": None, "turns": None, "note": err_note(e, tail, key)}
 
 def review(n, pr, prompt, cwd, model, effort, cfg, env=None, now=None, runs=None, query_fn=None, log=lambda m: None, alert=None, today=None):
     """Try the API credit lane for one review round. -> (comment, VERDICT line) for a complete review, else None = run the normal way on the plan."""
@@ -248,6 +293,8 @@ def review(n, pr, prompt, cwd, model, effort, cfg, env=None, now=None, runs=None
     if r["status"] == "error" and r.get("note"):                    # #1952: the cause of an 'error' row, in the ledger and in credit_errors.log
         row["note"] = r["note"]; log_error(f"review #{n}", "error", r["note"], runs, t); log(f"[credit_review] #{n}: error: {r['note'][:200]}")
     ledger(row, runs)
+    if r["status"] == "limit":
+        note_limit(r.get("note") or "", t, runs, alert, log); return None                 # #1983: the normal way on the plan until the date
     if r["status"] == "credit":
         st = load_state(runs); st["used_up_at"] = int(t); st["used_up_count"] = int(st.get("used_up_count", 0)) + 1; save_state(st, runs)
         log(f"[credit_review] #{n}: credit used up; this review runs the normal way on the plan")
@@ -260,7 +307,9 @@ def review(n, pr, prompt, cwd, model, effort, cfg, env=None, now=None, runs=None
         log(f"[credit_review] #{n}: {r['status']}; this review runs the normal way on the plan")
         return None
     st = load_state(runs)
-    if st.get("used_up_at") or st.get("key_bad"): st.pop("used_up_at", None); st.pop("key_bad", None); save_state(st, runs)   # the lane works again (a new grant / a new key)
+    if any(st.get(k) for k in ("used_up_at", "key_bad", "limit_until", "limit_alerted")):
+        for k in ("used_up_at", "key_bad", "limit_until", "limit_alerted"): st.pop(k, None)
+        save_state(st, runs)   # the lane works again (a new grant / a new key)
     line = VERDICT_RE.findall(r["text"])[-1].strip()
     return r["text"], line
 
