@@ -1820,8 +1820,15 @@ def slack_bridge_tick():
     except (OSError, ValueError): st = {}
     beat = SI.read_beat()
     def restart(): SI.stop(beat); log(f"slack bridge: restart rc={SI.start()}")
+    def code_ts():   # #2008: commit time of the newest main commit touching the bridge's files
+        try:
+            out = subprocess.run(["git", "-C", str(R.ROOT), "log", "-1", "--format=%ct", "--", *SB.bridge_files(R.ROOT)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=R.no_window()).stdout.strip()
+            return float(out) if out else None
+        except (OSError, ValueError, subprocess.SubprocessError): return None
+    before = st.get("code_restart")
     SB.watch(time.time(), beat, st, lambda t: (log("slack bridge alarm: " + t[:120]), _send_orch(t)), restart,
-             configured=bool((R.CFG.get("slack") or {}).get("enabled", True)) and SB.load_conf() is not None)
+             code_ts=code_ts(), configured=bool((R.CFG.get("slack") or {}).get("enabled", True)) and SB.load_conf() is not None)
+    if st.get("code_restart") != before: log("slack bridge: old code, a newer main commit touches its files -> restarted (#2008)")
     try: sp.write_text(json.dumps(st), encoding="utf-8")
     except OSError: pass
 
