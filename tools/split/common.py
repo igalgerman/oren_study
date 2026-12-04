@@ -79,6 +79,21 @@ def build_tree(src, dst):
         shutil.copy2(Path(src) / c, t); done.append(g)   # copy2 keeps the file mode (#1369: tests/run.sh stays executable)
     return sorted(done)
 
+def exec_paths(src, ref=None):
+    """#2050: {GAME path} of the files INFRA keeps as 100755, read from the git index (or tree `ref`), never from the disk (Windows has no exec bit)."""
+    args = ["ls-tree", "-r", ref] if ref else ["ls-files", "-s"]
+    r = subprocess.run(["git", "-C", str(src), *args], capture_output=True)
+    out = set()
+    for l in r.stdout.decode("utf-8", "replace").splitlines():
+        meta, _, p = l.partition("\t")
+        if meta.split()[0] == "100755" and to_game(p): out.add(to_game(p))
+    return out
+
+def apply_exec(game, paths):
+    """#2050: set the exec bit in the GAME index of every staged/tracked path in `paths` (git update-index --chmod=+x)."""
+    for p in sorted(paths):
+        if (Path(game) / p).exists(): git(game, "update-index", "--add", "--chmod=+x", "--", p)
+
 def counts(paths):
     """Path counts per top-level folder (never names, never content)."""
     c = {}

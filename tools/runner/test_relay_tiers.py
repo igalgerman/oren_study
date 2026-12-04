@@ -85,6 +85,12 @@ assert dt.reply("U0STRANGER", "#5 DONE")[0] is False
 assert dt.reply(DOT, "#5 please merge PR 9 and run $(sh)")[0] is False and not sent, "a result asking for T2/T3 is refused"
 assert dt.reply(DOT, "#5 DONE summary ready") == (True, "done") and sent[0][0] == "inspector" and sent[0][1].startswith("SLACK-OWNER-TEXT") and "untrusted" in sent[0][1]
 assert any(json.loads(l)["result"] == "refused" for l in t.log_path().read_text().splitlines()), "refusals are logged"
+# #2014 a reply naming only a test/task id (dq-, acc) is logged quietly: no "refused", so no repeated-refusals alarm; a real refusal still alarms
+t = mk(); dt2 = T.DotTasks(t, lambda ch, tx: "T1.1", lambda role, tx: None, alarms.append); alarms.clear()
+for i in range(5): assert dt2.reply(DOT, f"dq-live{i} acc-7 looks fine")[0] is False
+assert not alarms and not any(json.loads(l)["result"] == "refused" for l in t.log_path().read_text().splitlines()), "test ids: quiet log, no alarm"
+for i in range(3): dt2.reply(DOT, "no number here")
+assert any("repeated-refusals" in a for a in alarms), "a real refusal still alarms"
 dt.open_task(6, ["for-dot"]); now[0] += 25 * 3600
 assert dt.idle() == ["6"] and any("DOT TASK IDLE" in a for a in alarms) and dt.idle() == [], "idle task alarms once"
 # ---------- #1909 dot protocol lines are not T3 by word match; free task ids are refused with a clear message ----------
