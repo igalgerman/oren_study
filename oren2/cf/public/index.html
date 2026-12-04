@@ -3890,7 +3890,7 @@ button.shake{animation:holdshake .5s}
 @media (min-width:761px){.hpair .hheld{font-size:16px}}
 
 /* #1009 my garden: the shore strip inside the ship's picture on home (garden.js) */
-.hship .gi{cursor:pointer}
+.hship .gi,.hship .gw{cursor:pointer}
 .hship .gi.nw .gin{animation:gpop .7s ease-out;transform-box:fill-box;transform-origin:50% 100%}
 @keyframes gpop{0%{opacity:0;transform:translateY(-8px) scale(.2)}70%{opacity:1;transform:translateY(0) scale(1.25)}100%{transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){.hship .gi.nw .gin{animation:none}}
@@ -8473,7 +8473,10 @@ S.offer=next=>{const s=S.get(),left=S.EXTRAS.filter(e=>!s.x.includes(e.id));if((
 /* ===== MY GARDEN (#1009, idea 2 of #673): every finished mission adds one seed, plant or small animal to ONE lasting place =====
    No coins. It lives INSIDE the ship's picture on home (#391): the ship floats on the sea, the garden grows on the shore strip
    under it, in the same box, with the same tap (SHIP.el calls GARDEN.svg()). No second panel, no new button.
-   save.garden = {n: items so far 0..9999, d: the day of the daily path counted, c: its steps already counted, s: items already seen};
+   save.garden = {n: items so far 0..9999, d: the day of the daily path counted, c: its steps already counted, s: items already seen,
+                  w: the week number of the weekly goal, a: animals found that week 0..5};
+   #1023 week journey (idea 22 of #673): ONE goal a week, 'find 5 animals' (the 5 animal kinds of the garden), a path of 5 stones on the shore strip
+   (same picture, same tap, no new button). A new week starts at 0 without a word: no streak, no failure, nothing shown for a missed week.
    old or broken saves = an empty garden. Item i is always the same: kind KINDS[i % 11], colour variant floor(i/11) % 4.
    GARDEN.sync()  counts the finished steps of the daily path (a step counts once; home draw and the day roll-over call it)
    GARDEN.svg()   the shore strip (inside the ship svg) or ''     GARDEN.say(i)  what item i is     GARDEN.says()  every kid sentence (pregen) */
@@ -8494,27 +8497,40 @@ G.KINDS=[
  {id:'bee',n:'דְּבוֹרָה',d:v=>'<ellipse cx="5" cy="5" rx="3" ry="2" fill="#dff1ff" stroke="#9cc5e6" stroke-width=".6"/><ellipse cx="10" cy="4.5" rx="3" ry="2" fill="#dff1ff" stroke="#9cc5e6" stroke-width=".6"/><ellipse cx="8" cy="10" rx="5.4" ry="3.8" fill="#f5c518"/><path d="M6 6.6V13.4M9 6.4V13.6M12 7.6V12.4" stroke="#2a2a2a" stroke-width="1.3"/><circle cx="3.2" cy="10" r=".8" fill="#2a2a2a"/>'},
  {id:'bird',n:'צִפּוֹר',d:v=>'<ellipse cx="8" cy="9" rx="5.4" ry="4.6" fill="#4aa3df"/><circle cx="11.5" cy="5.5" r="3" fill="#4aa3df"/><path d="M14 5.2L16 6L14 6.8Z" fill="#f5a623"/><circle cx="12" cy="5" r=".7" fill="#222"/><path d="M3 9Q1 8 1 6Q4 7 5 9Z" fill="#2f7fb8"/><path d="M6 8Q9 7 10 11Q7 12 6 8Z" fill="#7cc2ee"/><path d="M7 13.5V15M10 13.5V15" stroke="#f5a623" stroke-width="1"/>'}];
 const NK=G.KINDS.length,MAXN=9999,SAY=k=>k.n+'! זֶה בָּא לַגַּן שֶׁלְּךָ כִּי סִיַּמְתָּ מְשִׂימָה.';
-G.says=()=>G.KINDS.map(SAY);
+/* the week journey: Sunday to Saturday (as trip.js: 1970-01-01 was a Thursday); the goal is 5 animals */
+const GOAL=5,ANIMALS=['butterfly','snail','ladybug','bee','bird'],FOUND=['','אַחַת','שְׁתַּיִם','שָׁלוֹשׁ','אַרְבַּע'];
+G.weekNo=d=>{const [y,m,dd]=String(d).split('-').map(Number);return Math.floor((Date.UTC(y,m-1,dd)/864e5+4)/7);};
+const WSAY=a=>a>=GOAL?'כָּל הַכָּבוֹד! מָצָאתָ חָמֵשׁ חַיּוֹת בַּגַּן הַשָּׁבוּעַ.':'הַמַּטָּרָה שֶׁל הַשָּׁבוּעַ: לִמְצֹא חָמֵשׁ חַיּוֹת בַּגַּן. '+(a>0?'מָצָאתָ כְּבָר '+FOUND[a]+'.':'בּוֹא נִמְצָא!');
+G.says=()=>G.KINDS.map(SAY).concat([0,1,2,3,4,GOAL].map(WSAY));
 T.addSay&&T.addSay(G.says());
+G.weekSay=()=>WSAY(G.get().a);
+G.animal=i=>ANIMALS.includes(G.kind(i).id);
 G.kind=i=>G.KINDS[((i|0)%NK+NK)%NK];
 G.say=i=>SAY(G.kind(i));
-G.get=()=>{let g=O.save.garden;if(!g||typeof g!=='object'||Array.isArray(g))g=O.save.garden={n:0,d:'',c:[],s:0};
-  g.n=Math.max(0,Math.min(MAXN,+g.n|0));g.s=Math.max(0,Math.min(g.n,+g.s|0));if(typeof g.d!=='string')g.d='';if(!Array.isArray(g.c))g.c=[];g.c=g.c.filter(x=>typeof x==='string').slice(-200);return g;};
+G.get=()=>{let g=O.save.garden;if(!g||typeof g!=='object'||Array.isArray(g))g=O.save.garden={n:0,d:'',c:[],s:0,w:0,a:0};
+  g.w=Math.max(0,+g.w|0);g.a=Math.max(0,Math.min(GOAL,+g.a|0));g.n=Math.max(0,Math.min(MAXN,+g.n|0));g.s=Math.max(0,Math.min(g.n,+g.s|0));if(typeof g.d!=='string')g.d='';if(!Array.isArray(g.c))g.c=[];g.c=g.c.filter(x=>typeof x==='string').slice(-200);return g;};
 /* count the finished steps of the daily path: a step is counted once (day + the mission id + its place among equal ids), also if the path later changes.
    Only done===1 is finished; done=2 is put aside (the parent's 'new day' and 'skip now', the kid's skip) and adds nothing, until it is really played (then 1) */
 G.sync=()=>{const dl=T.S().daily;if(!dl||!Array.isArray(dl.t)||!Array.isArray(dl.done)||typeof dl.d!=='string')return 0;
   const g=G.get();if(dl.d<g.d)return 0;if(dl.d!==g.d){g.d=dl.d;g.c=[];}
-  const seen={};let add=0;dl.t.forEach((id,j)=>{const k=id+'#'+(seen[id]=(seen[id]||0)+1);if(dl.done[j]===1&&!g.c.includes(k)&&g.n+add<MAXN){g.c.push(k);add++;}});
+  const wn=G.weekNo(dl.d);if(g.w!==wn){g.w=wn;g.a=0;}/* a new week starts empty, quietly */
+  const seen={};let add=0;dl.t.forEach((id,j)=>{const k=id+'#'+(seen[id]=(seen[id]||0)+1);if(dl.done[j]===1&&!g.c.includes(k)&&g.n+add<MAXN){g.c.push(k);if(G.animal(g.n+add)&&g.a<GOAL)g.a++;add++;}});
   if(add){g.n+=add;O.persist();}return add;};
 /* the shore strip: the newest items (up to 24 in 8 columns, then smaller and more); the new ones (not yet seen) pop */
-G.H=(n)=>n?Math.ceil(n/G.cols(n))*G.cell(n)+6:0;
+const PH=11;/* the path row above the items */
+G.H=(n)=>n?Math.ceil(n/G.cols(n))*G.cell(n)+6+PH:0;
 G.cols=n=>n<=16?8:n<=36?12:16;G.cell=n=>120/G.cols(n);
 G.shown=n=>Math.min(n,G.cols(n)*3);
-G.svg=()=>{const g=G.get(),n=g.n;if(!n)return {h:0,svg:''};const c=G.cols(n),w=G.cell(n),k=G.shown(n),from=n-k,sc=w/16;let s='<g class="gd">';
-  for(let q=0;q<k;q++){const i=from+q,r=Math.floor(q/c),x=(q%c)*w,y=92+3+r*w,kd=G.kind(i);
+/* the path: 5 stones in a row on the shore; a found animal turns its stone gold with a small foot-print dot */
+G.path=a=>{let s='<g class="gw" data-w="1"><rect x="0" y="91" width="120" height="'+PH+'" fill="transparent"/><path d="M14 96.5H106" stroke="#c9a56b" stroke-width="1.4" stroke-dasharray="2 2"/>';
+  for(let q=0;q<GOAL;q++){const on=q<a;s+='<circle class="'+(on?'on':'')+'" cx="'+(14+q*23)+'" cy="96.5" r="4.2" fill="'+(on?'#ffd34d':'#e9dcc0')+'" stroke="'+(on?'#b88a00':'#b79b6a')+'" stroke-width=".9"/>';}
+  return s+'</g>';};
+G.svg=()=>{const g=G.get(),n=g.n;if(!n)return {h:0,svg:''};const c=G.cols(n),w=G.cell(n),k=G.shown(n),from=n-k,sc=w/16;let s='<g class="gd">'+G.path(g.a);
+  for(let q=0;q<k;q++){const i=from+q,r=Math.floor(q/c),x=(q%c)*w,y=92+3+PH+r*w,kd=G.kind(i);
     s+='<g class="gi'+(i>=g.s?' nw':'')+'" data-g="'+i+'" transform="translate('+x.toFixed(1)+' '+y.toFixed(1)+') scale('+sc.toFixed(3)+')"><rect width="16" height="16" fill="transparent"/><g class="gin">'+kd.d(Math.floor(i/NK)%4)+'</g></g>';}
   g.s=n;return {h:G.H(n)+3,svg:s+'</g>'};};
-document.addEventListener('click',e=>{const it=e.target.closest&&e.target.closest('#sHome .hship .gi');if(!it)return;e.stopPropagation();
+document.addEventListener('click',e=>{const w=e.target.closest&&e.target.closest('#sHome .hship .gw');if(w){e.stopPropagation();O.sfx&&O.sfx.pop&&O.sfx.pop(2);const t=G.weekSay();window.SHIP&&window.SHIP.talk?window.SHIP.talk(t):O.say(T.spk(t));return;}
+  const it=e.target.closest&&e.target.closest('#sHome .hship .gi');if(!it)return;e.stopPropagation();
   O.sfx&&O.sfx.pop&&O.sfx.pop(2);const t=G.say(+it.dataset.g);window.SHIP&&window.SHIP.talk?window.SHIP.talk(t):O.say(T.spk(t));},true);
 })();
 
