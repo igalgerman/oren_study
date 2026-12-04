@@ -1101,11 +1101,9 @@ def eff_text(wins):
     return s + f" · wasted {main['wasted']}" + (f" (last {other['wasted']})" if other else "")
 
 def eff_fields(wins):
-    """#245: governor.json fields for the panel: eff/wasted of the current window, eff_last/wasted_last of the last finished one."""
+    """#245: governor.json fields: eff/wasted of the current window (the panel text shows the last finished one, eff_text)."""
     cur = wins[-1] if wins and not wins[-1]["done"] else None
-    last = next((w for w in reversed(wins) if w["done"]), None)
-    return {"eff": cur and cur["eff"], "wasted": cur["wasted"] if cur else 0,
-            "eff_last": last and last["eff"], "wasted_last": last["wasted"] if last else None}
+    return {"eff": cur and cur["eff"], "wasted": cur["wasted"] if cur else 0}
 
 def stale_stop(usage, now, g):
     """Pure (#864): True when the last (old) reading still shows a stop that has not reset yet: week >= week_stop or 5h >= stop.
