@@ -181,7 +181,7 @@ def slack_history(conf=None):
 
 WINDOW_S = 6 * 3600      # #2046 the dot answers only after the owner prompts it (its wake), so a row waits hours, not 120 s
 
-def live(runs=None, wait_s=WINDOW_S, owner_wait_s=WINDOW_S, late_s=120, sleep=time.sleep, clock=time.time, queue=None, history=None, tag=None, ops_run=None):
+def live(runs=None, wait_s=WINDOW_S, owner_wait_s=WINDOW_S, late_s=120, post_s=120, sleep=time.sleep, clock=time.time, queue=None, history=None, tag=None, ops_run=None):
     """-> rows like run(). Every request goes through the bridge's own outbox in the REAL runs folder; the proof is ITS log and state, for THIS run's ids.
     An unreadable or half-written state is 'unknown', never an answer. A step that needs the owner waits up to owner_wait_s.
     #2046 a late answer inside the window (after late_s) is WORKING and says 'answered late'; no answer when the window ends is NOT WORKING, 'never answered'."""
@@ -195,8 +195,9 @@ def live(runs=None, wait_s=WINDOW_S, owner_wait_s=WINDOW_S, late_s=120, sleep=ti
     def lines():
         try: return (runs / "slack_bridge.log").read_text(encoding="utf-8").splitlines()
         except OSError: return []
-    def until(fn, secs=None):
-        end = clock() + (wait_s if secs is None else secs)
+    row_end = [float("inf")]      # #2046 ONE deadline per row, set when the row starts: every wait inside the row shares it
+    def until(fn, secs=None, short=None):
+        end = min(clock() + (wait_s if secs is None else secs), row_end[0]) if short is None else clock() + short      # short = the bridge's own line (no dot involved)
         while True:
             v = fn()
             if v or clock() >= end: return v
@@ -204,8 +205,8 @@ def live(runs=None, wait_s=WINDOW_S, owner_wait_s=WINDOW_S, late_s=120, sleep=ti
     def ask(text):
         """Queue one dot request; -> (its id from THIS run's own 'out dot posted ... id=' line, None) or (None, reason)."""
         n0 = len(lines()); queue({"op": "dot", "text": text})
-        m = until(lambda: next((POSTED_RE.search(l) for l in lines()[n0:] if POSTED_RE.search(l)), None))
-        if not m: return None, f"no 'out dot posted' or 'out dot failed' line in {wait_s} s: the bridge is not running or not reading the outbox ({runs})"
+        m = until(lambda: next((POSTED_RE.search(l) for l in lines()[n0:] if POSTED_RE.search(l)), None), short=post_s)
+        if not m: return None, f"no 'out dot posted' or 'out dot failed' line in {post_s} s: the bridge is not running or not reading the outbox ({runs})"
         if m[3]: return None, f"Slack refused the dot post: {m[3]}"
         return m[2], None
     def answered(rid):
@@ -301,12 +302,13 @@ def live(runs=None, wait_s=WINDOW_S, owner_wait_s=WINDOW_S, late_s=120, sleep=ti
         return (OK, "add_task ran file.py (dry run, no issue created, duplicate check done); a merge/force-push request was refused with its reason", "") if not f["ok"] and "DENIED" in f["reason"] else (BAD, "", "a forbidden request was not refused")
     out = []
     for (n, name, _), fn in zip(SCENARIOS, (l1, l2, l3, l4, l5, l6, l7, l8)):
-        t0 = clock()
+        t0 = clock(); row_end[0] = t0 + (owner_wait_s if n == 4 else wait_s)
         try: res, ev, why = fn()
         except Exception as e: res, ev, why = BAD, "", f"{type(e).__name__}: {e}"
+        win = owner_wait_s if n == 4 else wait_s
         dt = clock() - t0
         if res == OK and dt > late_s and n <= 5: ev += f" (answered late, after {dt:.0f} s)"
-        elif res == BAD and re.search(r"within \d+ s|\d+ s\)?$", why): ev = (ev + "; " if ev else "") + f"posted, never answered in the {wait_s // 3600 if wait_s >= 3600 else wait_s}{' h' if wait_s >= 3600 else ' s'} window"
+        elif res == BAD and n <= 5 and re.search(r"within \d+ s", why): ev = (ev + "; " if ev else "") + f"posted, never answered in the {win // 3600 if win >= 3600 else win}{' h' if win >= 3600 else ' s'} window"
         out.append((n, name, res, round(dt, 2), ev, why))
     return out
 
