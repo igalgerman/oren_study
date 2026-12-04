@@ -72,8 +72,8 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  // #665 chase: real tap + Space step the chaser; speed capped; calm base
  await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.__arc.start('chase');});await sleep(300);
  ok('chase: instructions shown (one rule line, one main button)',/תְּפֹס/.test(await p.locator('.rule').innerText())&&await p.locator('.rungo').count()===1);
- await sleep(3200);const x0=await p.evaluate(()=>parseFloat(document.querySelector('.run.me').style.left)||0);
- await p.locator('.rungo').click();await p.keyboard.press('Space');await sleep(100);const x1=await p.evaluate(()=>parseFloat(document.querySelector('.run.me').style.left)||0);
+ for(let k=0;k<160&&await p.locator('.cdown').count();k++)await sleep(50);await sleep(100);const x0=await p.evaluate(()=>parseFloat(document.querySelector('.run.me').style.left)||0);
+ await p.locator('.rungo').click();await p.keyboard.press('Space');const xf=()=>p.evaluate(()=>parseFloat(document.querySelector('.run.me').style.left)||0);let x1=await xf();for(let k=0;k<40&&!(x1>x0+4);k++){await sleep(50);x1=await xf();}
  ok('chase: click and Space both move the chaser',x1>x0+4,x0+' -> '+x1);await p.evaluate(()=>window.__arc.finish());await sleep(200);await p.evaluate(()=>{document.querySelector('#ov').hidden=true;});
  const ch=await p.evaluate(()=>{const a=window.__arc.state();a.lv={chase:999};const top=window.__arc.tune('chase');a.lv={};return {top,base:window.__arc.tune('chase')};});
  ok('chase: runner speed hard-capped (>=13000 ms) and calm base slower',ch.top.chT>=13000&&ch.base.chT>ch.top.chT&&ch.base.chGap>=.25,JSON.stringify(ch));
@@ -203,12 +203,17 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.__fast=true;window.__arc.state().tw={next:0,said:1};window.__arc.start('tower');});await sleep(400);
  await p.locator('.tw-m.solo').click();await sleep(1600);
  ok('#1557 alone: one pad (◀ ▶ ⬆) and a big "עֲמֹד!" button',await p.evaluate(()=>{const st=document.querySelector('.tw-b.stay');return !!st&&/עֲמֹד/.test(st.textContent)&&document.querySelectorAll('.tw-pad .tw-b,.tw-b.rs').length===5&&st.getBoundingClientRect().height>=44;}));
- await p.evaluate(()=>{const s=window.__tw.s;s.p[0].x=s.p[1].x=6;s.p[0].px=s.p[1].px=6;});await p.keyboard.down('ArrowRight');await sleep(400);
- const fl=await p.evaluate(()=>{const s=window.__tw.s;return {a:s.p[0].x,b:s.p[1].x};});await p.keyboard.up('ArrowRight');
- ok('#1557 alone: the friend follows the hero',fl.b>6.8&&fl.a>fl.b-.2,JSON.stringify(fl));
- await p.locator('.tw-b.stay').click();await sleep(150);const tx0=await p.evaluate(()=>window.__tw.s.p[1].x);
- await p.keyboard.down('ArrowLeft');await sleep(300);await p.keyboard.up('ArrowLeft');await p.keyboard.down('ArrowRight');await sleep(500);await p.keyboard.up('ArrowRight');
- const st2=await p.evaluate(()=>({b:window.__tw.s.p[1].x,a:window.__tw.s.p[0].x,stay:window.__tw.stay}));
+ // #1848: driven by game state, never by sleeps: start far from the key (8.5) and the door (14.5) so the friend can never win the level
+ // (a win reloads the level and resets "stay"); each key is held until the state shows it worked.
+ const tw=(f,x)=>p.evaluate(f,x);const until=async(f,x,n=80)=>{for(let k=0;k<n&&!(await tw(f,x));k++)await sleep(50);};
+ await tw(()=>{const s=window.__tw.s;s.p[0].x=s.p[1].x=2;s.p[0].px=s.p[1].px=2;});await p.keyboard.down('ArrowRight');
+ await until(()=>window.__tw.s.p[1].x>2.8&&window.__tw.s.p[0].x>window.__tw.s.p[1].x-.2&&window.__tw.s.p[0].x>=3.2);
+ const fl=await tw(()=>{const s=window.__tw.s;return {a:s.p[0].x,b:s.p[1].x};});await p.keyboard.up('ArrowRight');
+ ok('#1557 alone: the friend follows the hero',fl.b>2.8&&fl.a>fl.b-.2,JSON.stringify(fl));
+ await p.locator('.tw-b.stay').click();await until(()=>window.__tw.stay);const tx0=await tw(()=>window.__tw.s.p[1].x);
+ await p.keyboard.down('ArrowLeft');await until(t=>window.__tw.s.p[0].x<t-1,tx0);await p.keyboard.up('ArrowLeft');
+ await p.keyboard.down('ArrowRight');await until(t=>window.__tw.s.p[0].x>t+1.5,tx0);await p.keyboard.up('ArrowRight');
+ const st2=await tw(()=>({b:window.__tw.s.p[1].x,a:window.__tw.s.p[0].x,stay:window.__tw.stay}));
  ok('#1557 alone: tapping "עֲמֹד!" the friend stops where it is (the hero walks on and can climb on it)',st2.stay&&Math.abs(st2.b-tx0)<.02&&Math.abs(st2.a-tx0)>1.5,JSON.stringify({tx0,st2}));
  await p.locator('.tw-b.stay').click();await sleep(300);ok('#1557 tapping again lets the friend follow again',await p.evaluate(()=>!window.__tw.stay));
  await p.evaluate(()=>window.__arc.finish(3));await sleep(300);
