@@ -558,6 +558,7 @@ for p in (r.worker_prompt(7, "pack"), r.remote_worker_prompt(7, "pack")):
     assert "each new test is really called by CI" in p and "tools/runner/test_*.py" in p and "oren2/tests/run.sh" in p
     assert "never report an unmet point as met" in p
 assert r.ACCEPT in r.worker_prompt(7, "pack") and r.ACCEPT in r.remote_worker_prompt(7, "pack")
+assert "issue comments" in r.ACCEPT and "tools/test_projects.py" in r.ACCEPT and "Fixes" in r.ACCEPT     # #2026 F6: the three repeated worker misses behind review FIX verdicts are named in the worker self-check
 # #1591: reviewer prompt unchanged (no new worker rule leaks into it)
 for p in (r.review_prompt(7, 9), r.remote_review_prompt(7, 9)):
     assert "Before RESULT: DONE" not in p and "really called by CI" not in p
