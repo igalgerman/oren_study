@@ -67,7 +67,7 @@ _fz = R.RUNS / "frozen"
 try:
     _fz.write_text("x")
     for nm in ("check_intake", "conflicts_tick", "desks_tick", "canary_tick", "review_gap_tick", "resume_tick", "observer_tick",
-               "ai_observer_tick", "nightly_tick", "alarm_tick", "usage_alarm_tick", "stuck_tick", "net_due_tick", "orch_idle_tick"):
+               "ai_observer_tick", "nightly_tick", "alarm_tick", "usage_alarm_tick", "findwork_tick", "stuck_tick", "net_due_tick", "orch_idle_tick"):
         assert nm in W.FROZEN_SKIP, nm
         W.step(nm, lambda: ran.append(nm))
     assert ran == [], ran                                      # nothing ran while frozen

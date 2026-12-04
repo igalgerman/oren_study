@@ -91,4 +91,20 @@ r6 = runs([(NOON(date(2026, 12, 20)), 180.0)]); P.tick(CY, r6, NOON(date(2026, 1
 assert json.loads((Path(r6) / "credit_pace.json").read_text())["floor"] == 1, "90 percent used: floor stays 1"
 # first run mid-cycle: no previous cycle known, no judgement
 r7 = runs(); P.tick(CY, r7, NOON(date(2026, 12, 10)), date(2026, 12, 10), send=lambda m: None); assert json.loads((Path(r7) / "credit_pace.json").read_text()).get("floor") == 1
+# #2005 console note: the cap is the limit headroom (limit - month spend), at most the credits left; the ledger spend AFTER the note date is taken off; a note from an older cycle is ignored
+CN = {"credit_review": {"credit_day": 29, "credit_monthly_usd": 200, "console_balance_usd": 201.18, "console_month_spend_usd": 28.03, "console_note_date": "2026-12-04"}}
+i = P.compute(CN, runs(), NOON(date(2026, 12, 4)), date(2026, 12, 4))
+assert abs(i["balance"] - 171.97) < 0.01 and i["days_left"] == 25 and abs(i["need_per_day"] - 6.8788) < 0.01 and i["from_console"], i
+assert "limit headroom" in i["line"], i["line"]
+i = P.compute(CN, runs([(NOON(date(2026, 12, 5)), 10.0), (NOON(date(2026, 12, 3)), 50.0)]), NOON(date(2026, 12, 6)), date(2026, 12, 6))
+assert abs(i["balance"] - 161.97) < 0.01 and i["days_left"] == 23, i                  # only the 10 USD after the note date counts
+CN2 = {"credit_review": {**CN["credit_review"], "console_balance_usd": 120.0}}        # fewer credits than headroom: the credits left cap it
+assert abs(P.compute(CN2, runs(), NOON(date(2026, 12, 4)), date(2026, 12, 4))["balance"] - 120.0) < 0.01
+CN3 = {"credit_review": {**CN["credit_review"], "console_note_date": "2026-11-20"}}   # a note of the cycle before: ignored, the old way (full monthly credit)
+i = P.compute(CN3, runs(), NOON(date(2026, 12, 4)), date(2026, 12, 4)); assert not i["from_console"] and abs(i["balance"] - 200.0) < 0.01, i
+CN4 = {"credit_review": {k: v for k, v in CN["credit_review"].items() if k != "console_note_date"}}   # no note date: not used
+assert not P.compute(CN4, runs(), NOON(date(2026, 12, 4)), date(2026, 12, 4))["from_console"]
+# the monthly amount and the renewal day come from the config keys (no hard-coded 2026-12-29)
+assert P.compute({"credit_review": {"credit_day": 15, "credit_monthly_usd": 100}}, runs(), NOON(date(2026, 12, 4)), date(2026, 12, 4))["expires"] == date(2026, 12, 15)
+assert abs(P.compute({"credit_review": {"credit_day": 15, "credit_monthly_usd": 100}}, runs(), NOON(date(2026, 12, 4)), date(2026, 12, 4))["balance"] - 100) < 0.01
 print("test_credit_pace: ok")

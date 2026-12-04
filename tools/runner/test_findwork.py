@@ -1,0 +1,51 @@
+"""#2005 find-work trigger: UNDERUSE / IDLE / BEHIND with fewer ready issues than free lanes, or credit spend under 70% of the needed daily spend ->
+ONE grooming issue (ready-for-agent) + the credit-lane jobs are named + ONE owner push, at most once per 3 h; never raises lanes or caps.
+Run: python3 tools/runner/test_findwork.py"""
+import os, tempfile, json; os.environ["OREN_TEST"] = "1"
+from pathlib import Path
+import findwork as F
+
+T0, H = 1_800_000_000, 3600
+LIVE_FEW = (1, 2, 6)          # 1 ready, 2 busy of 6 lanes: 4 free lanes > 1 ready
+LIVE_FULL = (5, 2, 4)         # 5 ready, 2 free lanes: enough work
+CRED_OK = {"status": "on pace", "need_per_day": 6.9, "spent_24h": 6.5, "balance": 100.0, "avg_cost": 1.5}
+CRED_LOW = {"status": "behind", "need_per_day": 6.9, "spent_24h": 2.0, "balance": 100.0, "avg_cost": 1.5}      # 29% of the need: under 70%
+CRED_MID = {"status": "behind", "need_per_day": 6.9, "spent_24h": 5.0, "balance": 100.0, "avg_cost": 1.5}      # 72%: behind (< 90%) but not under 70%
+CRED_NONE = {"status": "unknown", "need_per_day": 0.0, "spent_24h": 0.0, "balance": 0.0, "avg_cost": 1.5}
+
+# --- the rule (pure)
+assert F.decide(["UNDERUSE"], LIVE_FEW, CRED_OK) == {"groom": True, "credit": False, "why": ["UNDERUSE with 1 ready issue(s) and 4 free lane(s)"]}
+for rule in ("IDLE", "BEHIND"): assert F.decide([rule], LIVE_FEW, CRED_OK)["groom"], rule
+assert F.decide(["OVERUSE"], LIVE_FEW, CRED_OK) is None and F.decide(["STOPPED"], LIVE_FEW, CRED_OK) is None      # only the three starving rules
+assert F.decide(["UNDERUSE"], LIVE_FULL, CRED_OK) is None, "enough ready issues for the free lanes: no find-work"
+assert F.decide(["UNDERUSE"], (4, 2, 6), CRED_OK) is None, "4 ready = 4 free lanes: not fewer"
+assert F.decide(["UNDERUSE"], None, CRED_OK) is None and F.decide([], LIVE_FEW, CRED_OK) is None
+d = F.decide([], LIVE_FULL, CRED_LOW); assert d and d["credit"] and not d["groom"], d                  # credit spend under 70% of the need
+assert F.decide([], LIVE_FULL, CRED_MID) is None, "72% of the need is not under 70%"
+assert F.decide([], LIVE_FULL, CRED_NONE) is None
+assert F.usd_estimate(CRED_LOW) == 4.9 and F.usd_estimate(CRED_OK) == 0.4 and F.usd_estimate({**CRED_LOW, "spent_24h": 9.0}) == 0.0     # never above the needed pace
+
+# --- the tick: files ONE grooming issue, names the credit jobs, sends ONE push, at most once per 3 h
+def go(now, alarms=("UNDERUSE",), live=LIVE_FEW, credit=CRED_LOW, runs=None, jobs=("post_merge_audit", "kid_text"), filed_rc=0):
+    runs = runs or tempfile.mkdtemp(prefix="fw-"); pushes, filed = [], []
+    def file_issue(title, body): filed.append((title, body)); return filed_rc, "https://x/issues/9"
+    r = F.tick(now, runs, {}, pushes.append, file_issue, alarms, live, credit, jobs, log=lambda m: None)
+    return r, pushes, filed, runs
+r, pushes, filed, runs = go(T0)
+assert r and len(pushes) == 1 and len(filed) == 1, (r, pushes, filed)
+t, b = filed[0]; assert t.startswith("Find work") and "groom" in b.lower() and "ready-for-agent" in b and "never raise" in b.lower(), (t, b)
+assert "post_merge_audit" in pushes[0] and "4.90 USD" in pushes[0] and "UNDERUSE" in pushes[0], pushes[0]
+assert "play" not in b.lower().replace("play-review", "") or "play data" in b.lower()
+r2, p2, f2, _ = go(T0 + 2 * H, runs=runs); assert r2 is None and not p2 and not f2, "once per 3 h"
+r3, p3, f3, _ = go(T0 + 3 * H + 60, runs=runs); assert r3 and len(p3) == 1 and len(f3) == 1 and f3[0][0] != filed[0][0], "after 3 h again, a new title (the filing helper refuses a repeated one)"
+# credit only: no grooming issue, one push with the USD estimate and the jobs
+r4, p4, f4, _ = go(T0, alarms=(), live=LIVE_FULL, credit=CRED_LOW); assert r4 and not f4 and len(p4) == 1 and "post_merge_audit" in p4[0] and "4.90 USD" in p4[0], (p4, f4)
+# nothing to do: no push, no file, no state
+r5, p5, f5, rr = go(T0, alarms=(), live=LIVE_FULL, credit=CRED_OK); assert r5 is None and not p5 and not f5 and not (Path(rr) / "findwork.json").exists()
+# a failed filing is not reported as queued; it is retried later (not at once)
+r6, p6, f6, rr6 = go(T0, filed_rc=1, credit=CRED_OK); assert not p6 and len(f6) == 1, (p6, f6)
+r7, p7, f7, _ = go(T0 + 60, runs=rr6, filed_rc=1, credit=CRED_OK); assert not f7, "no retry within 15 min"
+r8, p8, f8, _ = go(T0 + 20 * 60, runs=rr6, credit=CRED_OK); assert len(f8) == 1 and len(p8) == 1, "retry after 15 min, now it works"
+# it only queues work: the module has no lane or cap setting
+src = Path(F.__file__).read_text(encoding="utf-8"); assert "max_budget_usd" not in src.replace("never touches max_budget_usd", "") and "lanes_mode" not in src
+print("test_findwork: ok")
