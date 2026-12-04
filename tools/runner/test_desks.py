@@ -99,6 +99,12 @@ D.tick(w2.d(D.RETRY_MIN * 60)); assert len(w2.starts) == 4 and w2.state["ask"]["
 w3 = World(); w3.issue = 0                             # GitHub down: nothing started (the ask prompt needs the issue)
 D.tick(w3.d(0)); assert w3.starts == [] and w3.edits == []
 
+w5 = World(); D.tick(w5.d(0))                          # #247 (PR #314): the cached pinned issue is dead (edit fails, e.g. closed) -> forgotten, re-found next tick
+w5.issue = 888
+d5 = w5.d(10 * 60); d5["edit"] = lambda n, body: 1
+D.tick(d5); assert "issue" not in w5.state, w5.state
+D.tick(w5.d(20 * 60)); assert w5.state["issue"] == 888 and w5.edits[-1][0] == 888, (w5.state, w5.edits)
+
 w4 = World()                                           # status_minutes = 0 turns the whole thing off
 d4 = w4.d(0); d4["status_minutes"] = 0
 D.tick(d4); assert w4.starts == [] and w4.edits == []

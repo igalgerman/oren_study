@@ -4011,6 +4011,7 @@ def process_locked(issue, where="local"):
                 if pcload.busy(RUNS) or not local_lane_free(n):      # #293: no new local work while the PC is overloaded
                     stat(n, lane, "waiting", why="cloud start refused")
                     set_labels(n, remove=["in-progress"])
+                    gh("issue", "comment", str(n), "--body", redact(f"Runner: cloud start refused ({str(e)[:200]}); no local lane free, back in the queue."))   # #247: the 'started' comment above is not left standing
                     return f"WAITING: cloud start refused ({str(e)[:200]}), no local lane free"
                 where = "local"; set_where(n, where)
                 gh("issue", "comment", str(n), "--body", redact(f"Runner: cloud start refused ({str(e)[:200]}); running locally instead."))
