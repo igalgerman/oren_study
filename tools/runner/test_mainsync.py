@@ -265,9 +265,15 @@ st, al = M.code_age(st, files, NOW + 15 * 60 + 3600); assert al, "again an hour 
 assert M.code_age(st, [], NOW) == ({}, None), "current code: reset"
 assert M.restart_due({}, files, NOW) and not M.restart_due({}, [], NOW)
 assert not M.restart_due({"tried": NOW}, files, NOW + 60) and M.restart_due({"tried": NOW}, files, NOW + 301), "retry after 5 min only"
+# #2031: coalesced: one self-restart per 30 min unless the change is marked bug-fix
+assert not M.restart_due({}, files, NOW + 600, last_restart=NOW), "10 min after a restart: held"
+assert M.restart_due({}, files, NOW + 1801, last_restart=NOW), "30 min later: due"
+assert M.restart_due({}, files, NOW + 600, last_restart=NOW, bugfix=True), "bug-fix: at once"
+assert M.is_bugfix(["#1 Bug-fix: x"]) and M.is_bugfix(["bugfix y"]) and not M.is_bugfix(["add feature", ""])
 # code_tick with fakes
 diffs = {("BOOT", "HEAD"): ["tools/runner/runner.py", "FLOW.md"], ("BOOT", "origin/main"): ["tools/runner/runner.py"]}
 M._diff = lambda a, b: diffs.get((a, b), [])
+subj = []; M._subjects = lambda a, b: list(subj)
 R.REMOTE, R.BRANCH = "origin", "main"
 M.save({}); said, logs, restarts = [], [], []
 os.environ.pop(M.BOOT_ENV, None)
@@ -276,7 +282,12 @@ os.environ[M.BOOT_ENV] = "BOOT"
 assert M.code_tick(NOW, said.append, logs.append, lambda: restarts.append(1) or True) is True and restarts == [1], "newer code on disk: restart"
 assert any("restart (#1877)" in l and "runner.py" in l for l in logs), logs
 assert M.code_tick(NOW + 60, said.append, logs.append, lambda: restarts.append(1) or True) is False and restarts == [1], "tried a minute ago: not again"
-assert M.code_tick(NOW + 16 * 60, said.append, logs.append, lambda: False) is False and any("CODE OLD" in t for t in said), said   # restart failed twice over 15 min: alarm
+assert any("reason:" in l and "#2031" in l for l in logs), logs      # each restart logs its reason
+assert M.code_tick(NOW + 16 * 60, said.append, logs.append, lambda: False) is False and any("CODE OLD" in t for t in said), said   # held by the 30 min rule: alarm
+assert any("waits" in l and "#2031" in l for l in logs), logs
+subj.append("Bug-fix: watchdog")
+assert M.code_tick(NOW + 17 * 60, said.append, logs.append, lambda: restarts.append(1) or True) is True and len(restarts) == 2, "bug-fix restarts inside 30 min"
+subj.clear()
 diffs.clear()
 assert M.code_tick(NOW + 99999, said.append, logs.append, lambda: restarts.append(1)) is False and M.load()["code"] == {}, "up to date again"
 # restart_self (the real one): the child must not inherit the old BOOT_ENV; a failed spawn takes the lock back
@@ -286,6 +297,7 @@ subprocess.Popen = lambda *a, **k: popens.append(k) or None
 W.R.pythonw = lambda: "pythonw"
 os.environ[M.BOOT_ENV] = "OLDHEAD"
 assert W.restart_self() is True and len(popens) == 1
+assert popens[0].get("creationflags") == W.R.no_window() and "pythonw" in str(popens[0]) or popens[0].get("creationflags") == W.R.no_window(), "#2031: the self-restart starts hidden (no_window)"
 assert M.BOOT_ENV not in popens[0]["env"] and popens[0]["env"].get("PATH") == os.environ.get("PATH"), "child env has no old boot head"
 assert os.environ[M.BOOT_ENV] == "OLDHEAD", "own env untouched"
 def _boom(*a, **k): raise OSError("spawn failed")
