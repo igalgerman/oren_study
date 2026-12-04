@@ -59,6 +59,7 @@ const srv = http.createServer((q, r) => { const m = /^\/api\/save\/([a-f0-9]{32}
   // a grant unlocks it with a happy note
   await p.evaluate(() => { const l = window.TAL.S().set.lim; l.today = { d: window.OREN.today(), min: 45 }; window.TAL.limCheck(); }); await sleep(100);
   ok('more time: unlocks with "אַבָּא אוֹ אִמָּא נָתְנוּ לְךָ עוֹד זְמַן! 🎉"', !(await locked()) && await p.evaluate(() => { const e = document.querySelector('.tyay'); return !!e && e.textContent.includes('אַבָּא אוֹ אִמָּא נָתְנוּ לְךָ עוֹד זְמַן! 🎉'); }));
+  ok('#1927 the lock closed by a grant on the sync path is logged once as tuend (kind, how, seconds)', await p.evaluate(() => { const e = window.OREN.evBuf().filter(x => x.k === 'tuend'); return e.length >= 1 && e.every(x => x.kind === 'time' && x.why === 'sync' && typeof x.ms === 'number'); }), JSON.stringify(await p.evaluate(() => window.OREN.evBuf().filter(x => x.k === 'tuend'))));
   await p.evaluate(() => document.querySelectorAll('.tyay').forEach(e => e.remove()));
   // "finish what started" off: lock right away
   await startAct(); await sleep(100); await lim({ nofin: 1, today: null }); await used(31); await lim({}); ok('with "finish" off: locks mid-activity', !!(await locked()));

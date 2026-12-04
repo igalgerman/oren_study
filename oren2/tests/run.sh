@@ -32,13 +32,33 @@ node -e "const L=require('./tests/lib.js');" || exit 1          # writes tests/.
 key(){ local k="${1// /-}"; echo "${k//\//-}"; }      # suite name as in logs, budget.txt, quarantine.txt ("parent desktop" -> parent-desktop)
 budget_of(){ awk -v s="$1" '/^[[:space:]]*#/{next} $1=="default"{d=$2} $1==s{b=$2} END{print (b!="" ? b : (d!="" ? d : 60))}' "$BUDGET" 2>/dev/null || echo 60; }
 # hard timeout 120 s; a suite whose budget is 120+ s (tests/budget.txt says why) gets budget + 30 s, so its budget is the real limit
+progress(){ echo "$1" >>tests/.tmp/progress.log; [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "- $1" >>"$GITHUB_STEP_SUMMARY"; return 0; }   # #1914
 run_one(){ local s="$1"; local file="${s%% *}"; local arg=""; [ "$s" != "$file" ] && arg="${s#* }"
   local to=120 b; b=$(budget_of "$(key "$s")"); [ "$b" -ge 120 ] && to=$(( b + 30 ))
-  local log="tests/.tmp/logs/$(key "$s").log" t0=$(date +%s); timeout "$to" node "tests/$file.test.js" $arg >"$log" 2>&1; echo $? >"$log.code"
-  echo $(( $(date +%s) - t0 )) >"$log.secs"; }
+  local k; k=$(key "$s"); local log="tests/.tmp/logs/$k.log" t0=$(date +%s)
+  progress "start $k"; touch "$log.running"   # #1914: which suite is running now (the watchdog and the step summary read this)
+  timeout "$to" node "tests/$file.test.js" $arg >"$log" 2>&1; echo $? >"$log.code"
+  echo $(( $(date +%s) - t0 )) >"$log.secs"; rm -f "$log.running"; progress "end $k $(cat "$log.secs")s code $(cat "$log.code")"; }
 export -f key budget_of; export BUDGET
-export -f run_one
-printf '%s\n' "${SUITES[@]}" | xargs -P "${JOBS:-6}" -I{} bash -c 'run_one "$@"' _ {}
+export -f run_one progress
+# #1914 HARD_BUDGET=s (CI 540, under the job timeout of 12 min): a shard still running then is killed and reported as 'timed out: shard N, test X'
+# (a job-timeout cancel leaves no log); the start/end progress lines also go to the step summary as they happen, so a cancelled job still shows its last suite.
+: >tests/.tmp/progress.log
+sumline(){ [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "$1" >>"$GITHUB_STEP_SUMMARY"; echo "$1"; }
+TIMED_OUT=""
+printf '%s\n' "${SUITES[@]}" | xargs -P "${JOBS:-6}" -I{} bash -c 'run_one "$@"' _ {} &
+XPID=$!
+# kill only THIS run's own tree (never `pkill node`: in a cloud session that would kill other runs, the shared browser and the CLI itself):
+# list the descendants of $1 first, stop $1 (xargs: no new suites), then TERM the listed ones (children before parents).
+descendants(){ local c; for c in $(pgrep -P "$1" 2>/dev/null); do descendants "$c"; echo "$c"; done; }
+kill_tree(){ local list; list=$(descendants "$1"); kill -TERM "$1" 2>/dev/null; [ -n "$list" ] && kill -TERM $list 2>/dev/null; return 0; }
+if [ -n "${HARD_BUDGET:-}" ]; then ( sleep "$HARD_BUDGET"; touch tests/.tmp/hard_timeout; kill_tree "$XPID" ) >/dev/null 2>&1 & WDOG=$!; fi
+wait "$XPID" 2>/dev/null
+if [ -e tests/.tmp/hard_timeout ]; then
+  for r in tests/.tmp/logs/*.running; do [ -e "$r" ] && { k=$(basename "$r" .log.running); sumline "timed out: shard ${SUITES_SHARD:-all}, test $k (still running after ${HARD_BUDGET}s)"; TIMED_OUT="$TIMED_OUT $k"; }; done
+  [ -z "$TIMED_OUT" ] && { sumline "timed out: shard ${SUITES_SHARD:-all}, test unknown (nothing running after ${HARD_BUDGET}s)"; TIMED_OUT=unknown; }
+  RETRY_ALONE=""   # no rerun after a hang: the run is already out of time
+else [ -n "${WDOG:-}" ] && kill "$WDOG" 2>/dev/null; fi
 # check <suite>: sets p f secs bud st (ok | FAILED | SLOW = passed but over its budget)
 check(){ local k; k=$(key "$1"); local log="tests/.tmp/logs/$k.log" line code; line=$(grep '^RESULT' "$log" 2>/dev/null | tail -1); code=$(cat "$log.code" 2>/dev/null || echo 1)
   if [ -n "$line" ]; then read -r _ _ p f <<<"$line"; else p=0; f='-'; fi
@@ -73,6 +93,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   { echo "### Suites ${SUITES_SHARD:-all}: ${TOTAL}s${RUN_BUDGET:+ (budget ${RUN_BUDGET}s)}"; echo; echo '| suite | seconds | budget | status |'; echo '|---|---|---|---|'
     tail -n +2 tests/.tmp/times.tsv | sort -t$'\t' -k2,2nr | awk -F'\t' '{print "| "$1" | "$2" | "$3" | "$4" |"}'; } >>"$GITHUB_STEP_SUMMARY"
 fi
+[ -n "$TIMED_OUT" ] && FAILED=1
 if [ -n "${RUN_BUDGET:-}" ] && [ "$TOTAL" -gt "$RUN_BUDGET" ]; then echo "run over budget: ${TOTAL}s > ${RUN_BUDGET}s (RUN_BUDGET)"; FAILED=1; fi
 echo "time: ${TOTAL}s   logs: tests/.tmp/logs/  times: tests/.tmp/times.tsv"
 exit $FAILED
