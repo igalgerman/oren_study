@@ -96,4 +96,40 @@ assert M.screen(_g, [], [], 0, None, now, split=_sp).splitlines()[-1] == _sp and
 import usage_split as _S
 (Path(RUNS) / "usage_by_entity.json").write_text(json.dumps({"split": _S.compute([("orchestrator", 600, False), ("other", 200, False)], 8.0, 100.0, 4)}))
 assert "system 6.0 (75%)" in M.live_screen(now).splitlines()[-1] and "owner's other sessions on this PC 2.0" in M.live_screen(now), M.live_screen(now)
+
+# #1812: a fake hook log through the REAL path (the hook -> classify_session with control_session_map -> totals -> unknown_pct).
+# A hand-started inbox whose first prompt the hook does not know (an older prompt text) is 'unknown' until the watchdog's handoff adopt hook
+# records it (recover.record_session, the same call watchdog.py wires); a local worker (wt-1614) is attributed by its worktree cwd (#955).
+import re, handoff as HO, recover as RC
+assert re.search(r"adopt=lambda role, sid, cwd: recover\.record_session\(R\.RUNS, role, sid, cwd\)", Path(__file__).with_name("watchdog.py").read_text(encoding="utf-8"))
+r12 = Path(tempfile.mkdtemp(prefix="runs-1812-")); proj = r12 / "projects"
+def sess(cwd, sid, first, tok, t=now - 300):
+    p = HO.transcript_path(proj, cwd, sid); p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("\n".join(json.dumps(d) for d in [{"type": "user", "message": {"content": first}, "cwd": cwd},
+        {"type": "assistant", "timestamp": "2026-12-03T10:00:00Z", "message": {"id": f"m-{sid}", "model": "claude-sonnet-5-5", "usage": {"input_tokens": tok}}}]))
+    os.utime(p, (t, t)); return p
+OLD = "INBOX-PROMPT-AS-IT-WAS-AT-THE-START"         # the role's prompt when the session was hand-started; the hook's known_prompts() no longer has it
+s_in = sess("/w/main", "hand-inbox", OLD, 100_000)
+s_or = sess("/w/main", "orch-sid", "ORCH-PROMPT-OLD", 80_000); RC.record_session(r12, "orchestrator", "orch-sid", "/w/main", model=("sonnet", "medium"))  # a normal start
+s_wk = sess("C:/work/Oren_study/wt-1614", "worker-1614", "work on the issue", 50_000)
+s_ow = sess("/home/owner/notes", "owner-own", "something else", 2_000)                                  # the owner's own session: really 'other'
+def hook_share():
+    (r12 / "usage_sessions.jsonl").unlink(missing_ok=True)
+    for sid, p in (("hand-inbox", s_in), ("orch-sid", s_or), ("worker-1614", s_wk), ("owner-own", s_ow)):
+        assert run_hook({"hook_event_name": "Stop", "session_id": sid, "transcript_path": str(p)}, RUNNER_RUNS=str(r12)).returncode == 0
+    L12 = [json.loads(l) for l in (r12 / "usage_sessions.jsonl").read_text().splitlines()]
+    return M.unknown_pct(M.totals(L12)), {l["session"]: l["role"] for l in L12}
+u0, roles0 = hook_share()
+assert roles0["hand-inbox"] == "other" and u0 > 5, ("before adopt the hand-started inbox is unknown", u0, roles0)
+hit = HO.find_transcript("inbox", {}, proj, "/w/main", now, {"inbox": OLD}, __import__("usage_entities").classify)
+assert hit == s_in, hit
+RC.record_session(r12, "inbox", hit.stem, "/w/main")                                                    # the adopt call, as watchdog.handoff_tick passes it
+u1, roles1 = hook_share()
+assert roles1 == {"hand-inbox": "inbox", "orch-sid": "orchestrator", "worker-1614": "#1614 local", "owner-own": "other"}, roles1
+assert u1 < 5, ("#1812: the unknown share must fall under 5%", u1)
+# adopting keeps the stored model/effort of the role's last start (no false 'model not recorded -> ...' line at the next start)
+RC.record_session(r12, "orchestrator", "orch-hand", "/w/main")
+o = json.loads((r12 / "control_sessions.json").read_text())["orchestrator"]
+assert (o["model"], o["effort"]) == ("sonnet", "medium") and o["session"] == "orch-hand" and "orch-sid" in o["history"], o
+assert RC.record_session(r12, "orchestrator", "orch-new", "/w/main", model=("sonnet", "medium")) == "", "same model as before: no change line"
 print("ok")
