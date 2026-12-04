@@ -80,6 +80,64 @@ assert cardsq == [("dot-pr-7-aa", "Merge PR 7? Recommended: yes.")] and ops == [
 assert DR.request("bad", "A", "x", post=lambda *a: 1 / 0, queue=lambda i: 1 / 0) == "refused" and DR.request("q-dr002", "C", "x") == "refused" and DR.request("q-dr003", "A", " ") == "refused"
 src = (HERE / "dot_request.py").read_text(encoding="utf-8"); assert "gate" not in src.split('"""')[2], "dot_request opens no gate"
 
+# ---- #2087 one-time code route (class A only): the code goes to the private owner channel, the owner types it in the dot chat, the dot relays `ROY CODE <code> "<words>"` ----
+import re as _re, hashlib
+H_OLD = H
+OCH = "C0OWNERCH1"; ACT = "merge PR 123 head abc"; YES = "yes, merge PR 123 head abc"
+def mkc():
+    br, out, H = mk(); br.owner_channel = OCH; return br, out, H
+def code_of(out):
+    m = [_re.search(r"code ([A-Z2-9]{8})\b", p[1]) for p in out.posted if p[0] == OCH]; return m[-1].group(1) if m and m[-1] else None
+def line(code, words, ts="9.1", user=DOT): return msg(f'ROY CODE {code} "{words}"', user=user, ts=ts)
+
+# valid code + matching action: counts ONCE, with the quote; the code only went to the owner channel, never the dot channel
+br, out, H = mkc(); assert br.approvals.expect("q-code1", "A", action=ACT)
+code = code_of(out); assert code, "the code is posted to the private owner channel"
+assert all(code not in p[1] for p in out.posted if p[0] != OCH), "the code never goes to the dot channel"
+assert ACT in [p for p in out.posted if p[0] == OCH][0][1] and "30 min" in [p for p in out.posted if p[0] == OCH][0][1], "owner sees the exact action and the expiry"
+br.handle(line(code, YES)); c = counted(out)
+assert len(c) == 1 and "q-code1" in c[0][1] and YES in c[0][1] and "one-time code" in c[0][1], "a valid code with the matching action records the approval once"
+br.handle(line(code, YES, ts="9.2")); assert len(counted(out)) == 1, "a used code is refused"
+a = audit(H); line_ = [e for e in a if e["action"] == "dot_code" and e["why"].startswith("approved")]
+assert len(line_) == 1 and DOT in line_[0]["why"] and ACT in line_[0]["why"] and "at" in line_[0], "audit line: who, when, code (hash only), action"
+assert code not in json.dumps(a) and code not in json.dumps(br.state), "no code in the audit log or the saved state (hash only)"
+assert any("used" in e["why"] for e in a if e["result"] == "refused"), "the used code is refused with a reason"
+
+# every refusal: wrong code, expired, changed action, unverified sender, closed question, hard stop (each with its reason, nothing counted)
+def refused(H, word): return [e for e in audit(H) if e["action"] == "dot_code" and e["result"] == "refused" and word in e["why"]]
+br, out, H = mkc(); br.approvals.expect("q-code2", "A", action=ACT); code = code_of(out)
+br.handle(line("ZZZZZZZZ", YES)); assert not counted(out) and refused(H, "wrong code"), "wrong code"
+br.handle(line(code, YES, user=OTHER, ts="9.2")); assert not counted(out) and refused(H, "unverified"), "unverified sender"
+br.handle(line(code, YES, user=OWNER, ts="9.3")); assert not counted(out), "even the owner's own id is not the relay: only the verified dot id carries it"
+br.handle(line(code, "yes, merge PR 124 head abc", ts="9.4")); assert not counted(out) and refused(H, "action"), "changed action text"
+br.handle(line(code, "merge PR 123 head abc", ts="9.5")); assert not counted(out) and refused(H, "confirmation"), "no explicit yes"
+br.handle(line(code, "no, merge PR 123 head abc", ts="9.6")); assert not counted(out), "a no is not a yes"
+now[0] += 31 * 60; br.handle(line(code, YES, ts="9.7")); assert not counted(out) and refused(H, "expired"), "expired code (30 min)"
+br, out, H = mkc(); br.approvals.expect("q-code3", "A", action=ACT); code = code_of(out)
+br.approvals.close("q-code3"); br.handle(line(code, YES)); assert not counted(out) and refused(H, "closed"), "closing the question revokes the code"
+br, out, H = mkc(); br.approvals.expect("q-code4", "A", action=ACT); old = code_of(out)
+br.approvals.expect("q-code5", "A", action="merge PR 124 head def"); assert br.approvals.issue_code("q-code4", "merge PR 123 head zzz"); new = code_of(out)
+br.handle(line(old, YES)); assert not counted(out) and refused(H, "wrong code"), "a changed action replaces the code: the old one is refused"
+br.handle(line(new, "yes, merge PR 123 head zzz")); assert len(counted(out)) == 1, "the new code with the new action counts"
+br, out, H = mkc(); assert br.approvals.expect("q-hard2", "B", action=ACT) and code_of(out) is None, "hard stops get no code (script-only / old B route)"
+assert [e for e in audit(H) if e["action"] == "dot_code" and e["result"] == "refused" and "hard" in e["why"]], "hard stop refused with a reason"
+br.handle(line("ABCDEFGH", YES)); assert not counted(out)
+br, out, H = mk(); assert br.approvals.expect("q-noch1", "A", action=ACT) and not any(_re.search(r"[A-Z2-9]{8}", p[1]) for p in out.posted), "no private owner channel: no code anywhere else"
+assert br.approvals.s["q-noch1"]["state"] == "waiting", "the old route stays open"
+br, out, H = mkc(); br.approvals.expect("q-code6", "A", text="Merge PR 123? Recommended: yes.", action=ACT)
+# a plain relay without a code is not an approval (words alone, wrong shape, the old APPROVE line on a code question)
+for i, t in enumerate([YES, 'ROY CODE "' + YES + '"', f'ROY CODE {code_of(out)} {YES}', 'ROY CODE abc "' + YES + '"']):
+    br.handle(msg(t, ts=f"8.{i}")); assert not counted(out), t
+bad, ob, Hb = mkc(); assert not bad.approvals.expect("q-code7", "A", action='merge "it"') and code_of(ob) is None, "an action with a quote mark is refused"
+b9, o9, H9 = mkc(); assert b9.approvals.expect("q-code8", "A", action="token xoxb-123456789012-abcdefghijkl") is False and not o9.posted, "a secret in the action: nothing posted"
+
+# the inspector's ops reach it: approval_expect with an action issues the code, approval_close revokes it; dot_request --action queues the action
+br, out, H = mkc(); assert br.outbox({"by": "inspector", "op": "approval_expect", "key": "q-op-001", "cls": "A", "action": ACT}) == "queued" and code_of(out)
+cc = code_of(out); assert br.outbox({"by": "inspector", "op": "approval_close", "key": "q-op-001"}) == "queued"
+br.handle(line(cc, YES)); assert not counted(out), "approval_close revokes the code"
+import dot_request as DR2
+ops2 = []; assert DR2.request("q-dr101", "A", "Merge PR 123?", "pr-123-abc", post=lambda w, t: 1, queue=ops2.append, action=ACT) == "ok" and ops2[0]["action"] == ACT
+H = H_OLD
 # ---- every step audited; texts with secrets refused ----
 steps = {e["action"] for e in audit(H)}; assert {"dot_approve", "dot_confirm", "owner_card_reaction"} <= steps, steps
 # ---- owner script: adds the dot exception text; --check changes nothing; unknown flag exit 2; never run by an agent here (temp root only) ----

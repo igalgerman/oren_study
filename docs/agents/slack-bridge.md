@@ -90,6 +90,7 @@ The dot talks in exactly two private channels. `oren-tasks` and `oren-questions`
 - B (hard stops: paid API beyond caps, hardware, external sends, force push, stable release, secrets, settings/CLAUDE.md edits): the same, AND the owner's own 👍 on the card the bridge posts in `factory-inspector` (his id, that card only, either order).
 - Counting = one hc message to the inspector (`DOT APPROVAL COUNTS`, key, quote, sender=dot-relay) to record through the chat-answer path; `dot_approve.py` opens no gate and `merge_ok.py` is unchanged. Every step is in the private audit log. The CLAUDE.md wording is the owner script `tools/owner_scripts/1887_dot_approval.py` (`--check` first); agents never run it.
 - Test: `tools/runner/test_dot_approve.py`.
+- #2087 one-time code route for class A (code to the private owner channel only, `ROY CODE <code> "yes, <action>"` from the verified dot id, one use, 30 min, hash only in the audit log): see `dot-protocol.md` section 5. Hard stops get no code.
 
 ## Channel prefix `factory-` (#1900)
 - Channels are `factory-<topic>` (the Slack workspace is the whole factory); `slack_allow.json` and `tiers.json` use the same names. The bridge keeps each topic's channel id in its state and resolves by id first, so a rename in progress loses no request.
