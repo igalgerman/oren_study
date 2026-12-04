@@ -466,6 +466,35 @@ assert not any("owner" in a.lower() and "push" in a.lower() for a in w7.alarms +
 
 w8, st8 = W(), {}; watch(NOW, fresh | {"last_out": NOW - 2 * 3600, "last_event": NOW - 3600}, st8, w8); assert w8.alarms == [], "a silent Roy is never an alarm"
 
+
+# ---------- #2008: a merge of the bridge's own files -> restart once; alarm if the process is older than main's code for 10 min ----------
+hb = lambda t: {"beat": NOW + t - 5, "last_frame": NOW + t - 5, "last_event": NOW + t - 5}
+old = fresh | {"started": NOW - 5000}; CT = NOW - 60
+w, st = W(), {}
+B.watch(NOW, old, st, alarm=w.alarm, restart=w.restart, code_ts=CT); assert w.restarts == 1 and not w.alarms, "older than the newest bridge-file commit -> restart once"
+B.watch(NOW + 30, old, st, alarm=w.alarm, restart=w.restart, code_ts=CT); assert w.restarts == 1, "once per commit, no restart storm"
+B.watch(NOW + 700, {**old, **hb(700)}, st, alarm=w.alarm, restart=w.restart, code_ts=CT); assert len(w.alarms) == 1 and "OLD CODE" in w.alarms[0].upper(), "still old after 10 min -> ONE alarm"
+B.watch(NOW + 800, {**old, **hb(800)}, st, alarm=w.alarm, restart=w.restart, code_ts=CT); assert len(w.alarms) == 1, "alarm once"
+B.watch(NOW + 900, old | hb(900) | {"started": NOW + 100}, st, alarm=w.alarm, restart=w.restart, code_ts=CT); assert "oldcode" not in st, "restarted process clears it"
+w, st = W(), {}
+B.watch(NOW, fresh | {"started": NOW - 10}, st, alarm=w.alarm, restart=w.restart, code_ts=CT); assert w.restarts == 0 and not w.alarms, "newer than the code: quiet"
+B.watch(NOW, old, st, alarm=w.alarm, restart=w.restart, code_ts=None); assert w.restarts == 0, "unknown code time: quiet"
+import tempfile, subprocess as _sp
+def code_ts(root):
+    out = _sp.run(["git", "-C", str(root), "log", "-1", "--format=%ct", "--", *B.bridge_files(root)], capture_output=True, text=True).stdout.strip()
+    return float(out) if out else None
+with tempfile.TemporaryDirectory() as d:
+    g = lambda *a: _sp.run(["git", "-C", d, "-c", "user.email=a@b", "-c", "user.name=t", *a], capture_output=True, text=True, check=True)
+    g("init", "-q"); (Path(d) / "tools" / "runner").mkdir(parents=True)
+    r = Path(d) / "tools" / "runner"
+    (r / "slack_bridge.py").write_text("import helper\n"); (r / "helper.py").write_text(""); (r / "other.py").write_text("")
+    g("add", "-A"); g("commit", "-qm", "a", "--date=2020-01-01T00:00:00")
+    (r / "other.py").write_text("x=1"); g("add", "-A"); g("commit", "-qm", "b")
+    t1 = code_ts(d); assert t1 is not None
+    (r / "helper.py").write_text("y=1"); g("add", "-A"); g("commit", "-qm", "c")
+    assert code_ts(d) >= t1 and "tools/runner/helper.py" in B.bridge_files(d) and "tools/runner/other.py" not in B.bridge_files(d), "files = bridge modules + what they import"
+assert code_ts("/nonexistent-dir") is None
+
 # ---------- tokens: loaded from the private folder only, never printed ----------
 home = Path(tempfile.mkdtemp()); (home / "slack").mkdir()
 assert B.load_conf(home) is None, "no tokens -> not configured"
