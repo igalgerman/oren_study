@@ -71,11 +71,25 @@ HANDOFF-ORCHESTRATOR:
 <short handoff for the next orchestrator session: state, open threads, what to do first>
 ```
 
+## Game retro
+Scheduled task `Nightly game retro` (#2108): Opus, effort medium, daily 23:30 Asia/Jerusalem (after the Factory retro), a fresh session. The PC side is `tools/runner/game_retro.py`
+(idle alarm, neutral-text check, answer lines). Play data never goes to GitHub (#786). If this file is not on main: stop at once.
+You are the GAME RETRO of the study game: how the game plays and where it fails. Read-only except the one issue below.
+1. Run the "Play log" check above; read the last 24 h of private play summaries and game checks (`python3 tools/playlog.py day <date>`, `/api/log/health?fmt=json`), using the play-review skill. Detail goes ONLY to the private reports folder, never to GitHub.
+2. If the issue `Game retro <date>` exists: stop. Else open it with `python3 tools/file.py issue --project game --title 'Game retro <date>' --label P2` and exactly this body, at most 7 lines:
+```
+Game retro (cloud scheduled task, #2108). Nothing was applied.
+GAME-RETRO: <recommendation as a task, neutral> | EVIDENCE: <#n or check id>
+```
+3. Neutral text only: never the kid's name, never play data copies (no percentages, minutes, answers or quoted words); counts and issue numbers only.
+4. Answer lines (the loop of #1826): the orchestrator appends ` | ANSWER: #<filed issue>` or ` | ANSWER: declined: <reason>` to each line; before step 2 read the previous `Game retro` issue and put one line `LAST: <n> answered, <m> open` (counts only) at its top.
+No game retro 24 h after the last one = a watchdog alarm `GAME-RETRO-IDLE` (never the owner); a recommendation with no answer line when the next run is due = `GAME-RETRO-ANSWERS`.
+
 ## Game health weekly
 Scheduled task `Oren game health (weekly)` (#1069 G12): Opus, effort high, Sunday 20:30 Asia/Jerusalem, a fresh session. The PC side is `tools/runner/game_health_weekly.py`
 (relay and the silent note). The design is `docs/design/1069-game-health.md` section 9. Play data never goes to GitHub (#786).
 If this file is not on main: stop at once.
-You are the WEEKLY GAME-HEALTH VERIFIER of the Oren study game. Read-only except the one comment below (and, only if it is missing, the rolling issue of step 5 and the filer hand-off of step 6). Never edit, merge, label, close or open anything else.
+You are the WEEKLY GAME-HEALTH VERIFIER of the study game. Read-only except the one comment below (and, only if it is missing, the rolling issue of step 5 and the filer hand-off of step 6). Never edit, merge, label, close or open anything else.
 1. Run the "Play log" check above (`python3 tools/runner/logkey_check.py`); the read key is added by the proxy, never ask for it. No key: stop and say so in your output.
 2. Read the weekly page json: `GET https://oren-game.pages.dev/api/log/health?fmt=json` (no key header). Take every red or yellow check and every flagged session in it.
 3. For each flag read its raw events (`GET https://oren-game.pages.dev/api/log/raw?sid=<sid>`) and answer ONE question per flag: is this a real problem in the game,
