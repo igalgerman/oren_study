@@ -1530,6 +1530,14 @@ def override_on(now, wr=None):
     if not isinstance(ov, dict) or ov.get("mode") not in ("fast", "save", "lanes"): return False
     return not ((ov.get("until") is not None and ov["until"] <= now) or (ov.get("until_reset") and wr is not None and wr <= now))
 
+def cost_step(gv, core_lanes, hist, now, prev):
+    """#1342: the lane count from the measured cost of an agent hour (lane_cost.py), AFTER the AI overlay: this step alone sets the count, the AI's lanes
+    are ignored (its order stays). `core_lanes` = the core plan's count before the AI step. Never raises; any error = the core's count."""
+    try:
+        import lane_cost, pace
+        return lane_cost.apply(gv, core_lanes, hist, now, {"daily": pace.daily(CFG), "step": GOV["step"]}, prev)
+    except Exception: return {**gv, "lanes": core_lanes}
+
 def pace_step(gv, now):
     """#1337: apply .runs/pace.json (written by the watchdog's pace_tick) to this decision; never raises, never sets a stop."""
     try:
@@ -1591,7 +1599,8 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0):
     except Exception: prev_mode = None
     gv = governor(usage, hist, now, prev=prev, wins=wins, stale_since=stale_since, busy=remote_busy, ready=ready)
     gv = credit_step(gv, remote_busy, now)
-    if DRY: return floor_clamp(override_step(pace_step(gv, now), now), ready)
+    core_lanes = gv["lanes"]                         # #1342: the core plan's count; the AI step below never sets the count
+    if DRY: return floor_clamp(override_step(pace_step(cost_step(gv, core_lanes, hist, now, prev), now), now), ready)
     try:                                             # #707: the AI step decides inside the core's bounds; any failure -> the core alone
         if not CFG.get("ai_governor", True): AI_ORDER.clear()          # #1137: switched off: the core plan alone (no step, no order)
         elif gv.get("n_hi") is not None and not gv.get("stop"):
@@ -1600,6 +1609,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0):
             gv = AG.overlay(gv, now, lambda n: AI_LABELS.get(n, []))
             AI_ORDER.clear(); AI_ORDER.update({n: k for k, n in enumerate((gv.get("ai") or {}).get("order", []))})
     except Exception: pass
+    gv = cost_step(gv, core_lanes, hist, now, prev)   # #1342: the lanes from the measured cost per agent-hour (the AI governor only orders issues); the core's count when nothing is measured yet
     gv = override_step(pace_step(gv, now), now)      # #1337: the daily pace target first (fewer lanes / urgent only), then #712/#1137 the owner's mode (always wins), AFTER the AI (it cannot replace it), inside the core's bounds
     gv = floor_clamp(gv, ready)                      # #1134: nothing after this changes the lane count
     try:
