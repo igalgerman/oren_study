@@ -169,8 +169,8 @@ out = []; M.tick(tell=out.append, now=now); assert out == [], out
 import runner as R, run_tokens as RT
 assert M.parse_tokens(["x", "TOKENS: input=10 output=5 cache_read=900\nRESULT: DONE"]) == {"input": 10, "output": 5, "cache_read": 900} and M.parse_tokens(["nothing"]) is None
 R.RUNS = Path(tempfile.mkdtemp(prefix="runs-2051-"))
-R.note_tokens(7, "worker", ["TOKENS: input=100 output=50 cache_read=850"])
-R.stat(7, "pack", "start"); R.stat(7, "pack", "worker_done", where="remote"); R.stat(7, "pack", "review_pass"); R.stat(7, "pack", "merged")
+R.stat(7, "pack", "start"); R.note_tokens(7, "worker", ["TOKENS: input=100 output=50 cache_read=850"])
+R.stat(7, "pack", "worker_done", where="remote"); R.stat(7, "pack", "review_pass"); R.stat(7, "pack", "merged")
 E = [json.loads(l) for l in (R.RUNS / "stats.jsonl").read_text().splitlines()]
 assert not M.missing_token_lines(E), M.missing_token_lines(E)
 wd = next(e for e in E if e["event"] == "worker_done"); assert (wd["role"], wd["input"], wd["output"], wd["cache_read"]) == ("worker", 100, 50, 850), wd
@@ -184,4 +184,13 @@ tt.write_text("\n".join(json.dumps(d) for d in [{"type": "assistant", "message":
     {"type": "assistant", "message": {"id": "a", "usage": {"input_tokens": 1, "output_tokens": 4, "cache_read_input_tokens": 3}}},
     {"type": "assistant", "message": {"id": "b", "usage": {"input_tokens": 5, "output_tokens": 6, "cache_read_input_tokens": 7, "cache_creation_input_tokens": 10}}}]))
 assert RT.line(tt) == "TOKENS: input=16 output=10 cache_read=10", RT.line(tt)
+# #2051 fix: the tester and fix runs report too; a new start drops stale numbers
+R.note_tokens(8, "tester", ["TOKENS: input=1 output=2 cache_read=3"]); R.note_tokens(8, "fix", ["TOKENS: input=4 output=5 cache_read=6"])
+R.stat(8, "pack", "fix_done"); R.stat(8, "pack", "test_pass")
+E2 = [json.loads(l) for l in (R.RUNS / "stats.jsonl").read_text().splitlines() if '"issue": 8' in l]
+assert (E2[0]["role"], E2[0]["input"], E2[0]["output"], E2[0]["cache_read"]) == ("fix", 4, 5, 6), E2
+assert (E2[1]["role"], E2[1]["input"], E2[1]["output"], E2[1]["cache_read"]) == ("tester", 1, 2, 3), E2
+R.note_tokens(8, "worker", ["TOKENS: input=9 output=9 cache_read=9"]); R.stat(8, "pack", "start"); R.stat(8, "pack", "worker_done")
+assert json.loads((R.RUNS / "stats.jsonl").read_text().splitlines()[-1])["input"] == 0
+assert "TOKENS:" in R.remote_fix_prompt(8, "x") and "TOKENS:" in R.TOKEN_NOTE
 print("ok")

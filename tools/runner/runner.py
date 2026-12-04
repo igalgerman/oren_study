@@ -2777,6 +2777,8 @@ def note_tokens(n, role, bodies):
 def stat(n, lane, event, **extra):
     """Append one timing event to .runs/stats.jsonl (extra fields, e.g. deploy ok/url/d1); never raises.
     #2051: a run line (worker_done, fix_done, review_*, test_*) always carries role + input/output/cache_read."""
+    if event == "start":
+        for k in [k for k in TOKENS if k[0] == n]: TOKENS.pop(k, None)     # a new run: no stale numbers of an earlier one
     try: extra = {**usage_monitor.run_fields(event, TOKENS.pop((n, usage_monitor.RUN_ROLE.get(event)), None)), **extra}
     except Exception: pass
     try:
@@ -3299,7 +3301,7 @@ def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400,
     the run); a session that shows no sign of life (life() unchanged for dead_s, one nudge before) is dead: ONE new tester, the second dead = no TEST line."""
     urls = []
     for attempt in (1, 2):
-        s = start(n, tester.prompt(n, pr, level, tester.preview_url(pr)), CFG.get("main_checkout", "."),
+        s = start(n, tester.prompt(n, pr, level, tester.preview_url(pr)) + TOKEN_NOTE, CFG.get("main_checkout", "."),
                   name=tester.session_name(n), model=tester_model(level))
         if not s.get("ok"): return f"tester start failed: {s.get('error', '?')}", ""
         urls.append(s.get("url", "") or "?")
@@ -3320,6 +3322,7 @@ def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400,
                 try: comment(f"Runner: the tester session {urls[-1]} showed no sign of life for {st['minutes']} min; starting a new tester (once).")
                 except Exception as e: log_line(f"{now()} #{n}: tester dead comment failed: {e!r}")
             continue
+        note_tokens(n, "tester", [st.get("body") or ""])           # #2051
         return st.get("body") or st["line"], st["line"]
 
 def remote_fix_prompt(n, review_text, br=None):
@@ -3328,7 +3331,7 @@ def remote_fix_prompt(n, review_text, br=None):
             f"`git fetch {REMOTE} {br} && git checkout {br}`; read CLAUDE.md and FLOW.md. " + REBUILD + "Fix exactly these points (new commit, "
             f"`{GIT_PUSH} {REMOTE} {br}`, no new PR, never force-push, never push to {BRANCH}), run the tests you touched, then post an issue comment on #{n} "
             "with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line:\n---\n"
-            + review_text[-6000:] + "\n---")
+            + review_text[-6000:] + "\n---" + TOKEN_NOTE)
 
 def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None, life=None, dead_s=None):
     """#134: FIX for a cloud worker: the points go to its session (send); no session or send failed -> a new cloud fix session. -> marker line.
@@ -3353,6 +3356,7 @@ def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, t
         if st["state"] == "dead": return f"RESULT: STUCK remote fix silent for {st.get('minutes')} min (stopped, #1756)"
         if st["state"] == "timeout":
             return f"RESULT: STUCK remote fix silent for {timeout_s // 3600}h"
+        note_tokens(n, "fix", st.get("comments") or [])            # #2051: this round's comments only (status since the round start)
         return st["line"]
     finally:
         if mine: lock[1]()

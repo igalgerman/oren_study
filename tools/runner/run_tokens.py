@@ -1,5 +1,6 @@
 """#2051: print the one line a cloud worker/reviewer puts in its comment: `TOKENS: input=N output=N cache_read=N` (numbers only, no text).
 Sums the usage of every assistant message (one count per message id) of the newest session transcript under ~/.claude/projects.
+Limits: sub-agent usage is not counted, and the newest file could be a sub-agent transcript while one still writes.
 Usage: python3 run_tokens.py [transcript.jsonl]   (prints zeros when no transcript is found)"""
 import json, sys
 from pathlib import Path
