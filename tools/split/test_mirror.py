@@ -131,6 +131,31 @@ r = tick(6000.0); assert "mirror PR" in r, r
 merge_pr(); reset_gw()
 assert mode_main("oren2/tests/run.sh") == "100755"        # the one-off fix of an existing GAME file rides the next mirror PR
 print("ok exec bit kept by mirror (#2050)")
+# ---- #2064: drift is repaired on an idle tick too (no new INFRA commit): a chmod-only mirror PR by the neutral author
+sh(gw, "fetch", "-q", "origin"); sh(gw, "checkout", "-q", "-B", "main", "origin/main")
+sh(gw, "update-index", "--chmod=-x", "oren2/tests/run.sh"); sh(gw, "commit", "-qm", "lost bit again"); sh(gw, "push", "-q", "origin", "HEAD:main")
+assert mode_main("oren2/tests/run.sh") == "100644"
+r = tick(8000.0); assert "mirror PR" in r, r
+assert sh(gw, "log", "-1", "--format=%ae", "origin/mirror/" + M.infra_head(infra)[:12]) == NEUTRAL
+merge_pr(); reset_gw()
+assert mode_main("oren2/tests/run.sh") == "100755"
+assert tick(9000.0) in ("nothing to mirror", "no allowlisted change") and tick(9100.0) == "nothing to mirror"   # nothing differs: no PR
+sh(gw, "fetch", "-q", "origin"); sh(gw, "checkout", "-q", "-B", "main", "origin/main")
+sh(gw, "update-index", "--chmod=-x", "oren2/tests/run.sh"); sh(gw, "commit", "-qm", "lost bit a third time"); sh(gw, "push", "-q", "origin", "HEAD:main")
+r = tick(9200.0); assert "mirror PR" in r, r                # the idle fast path (seen == head) still sees the drift
+merge_pr(); reset_gw(); assert mode_main("oren2/tests/run.sh") == "100755"
+print("ok idle drift repair (#2064)")
+# fix round: an INFRA-100755 file missing from GAME is no drift (no raise, no PR); a bit GAME has and INFRA lacks is cleared
+sh(gw, "fetch", "-q", "origin"); sh(gw, "checkout", "-q", "-B", "main", "origin/main")
+sh(gw, "rm", "-q", "oren2/tests/run.sh"); sh(gw, "commit", "-qm", "deleted in GAME"); sh(gw, "push", "-q", "origin", "HEAD:main")
+assert tick(9300.0) in ("nothing to mirror", "no allowlisted change") and tick(9400.0) == "nothing to mirror"
+assert sh(gw, "branch", "--show-current") != "mirror/" + M.infra_head(infra)[:12]
+sh(gw, "checkout", "-q", "-B", "main", "origin/main"); put(gw, {"oren2/talents.js": "// t\n"})
+sh(gw, "update-index", "--chmod=+x", "oren2/talents.js"); sh(gw, "commit", "-qm", "GAME bit INFRA lacks"); sh(gw, "push", "-q", "origin", "HEAD:main")
+assert mode_main("oren2/talents.js") == "100755"
+r = tick(9500.0); assert "mirror PR" in r, r
+merge_pr(); reset_gw(); assert mode_main("oren2/talents.js") == "100644"
+print("ok drift both ways, missing file ignored (#2064 fix round)")
 print("test_mirror ok")
 
 # #815: the guarded deploy flip (deploy_flip.py) and the merge hold that expires by itself
