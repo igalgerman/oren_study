@@ -114,9 +114,11 @@ def pid_alive(pid):
     try: os.kill(pid, 0); return True
     except (OSError, SystemError, ValueError): return False
 
-def _live(runs):
-    """True while a job process holds the job lock. A dead pid is stale: the lock file is removed (#2006)."""
-    lock = Path(runs) / f"{LOCK}.lock"
+def slot_name(k): return LOCK if k <= 1 else f"{LOCK}-{k}"      # #2053: job slot k (1 = the old single lock)
+
+def _live(runs, k=1):
+    """True while a job process holds the lock of slot k. A dead pid is stale: the lock file is removed (#2006)."""
+    lock = Path(runs) / f"{slot_name(k)}.lock"
     try: pid = int(lock.read_text(encoding="utf-8").split("\n")[0].strip())
     except (OSError, ValueError): return False
     if pid_alive(pid): return True
@@ -124,24 +126,35 @@ def _live(runs):
     except OSError: pass
     return False
 
+def live_jobs(runs, slots=8):
+    """#2053: the names of the jobs running now (one per live slot lock; a lock without a job name counts as busy with '?')."""
+    out = []
+    for k in range(1, slots + 1):
+        if not _live(runs, k): continue
+        try: m = re.search(r"credit job (\w+)", (Path(runs) / f"{slot_name(k)}.lock").read_text(encoding="utf-8"))
+        except OSError: m = None
+        out.append(m.group(1) if m else "?")
+    return out
+
 _last_err = [None]
 def _log(msg):
     try:
         with open(Path(A.RUNS) / "credit_jobs.log", "a", encoding="utf-8") as f: f.write(msg + "\n")
     except OSError: pass
 
-def tick(cfg, runs, now, pace_status=None, prs_waiting=0, lane_state="idle", env=None, start_fn=None):
+def tick(cfg, runs, now, pace_status=None, prs_waiting=0, lane_state="idle", env=None, start_fn=None, lanes=1):
     """One governor pass -> the job name started, or None. Starts a job only when the credit pace is 'behind', no PR waits for review, the credit lane is
-    idle (not reviewing, not off / used up / key bad), no job runs, and the lane's own safety switches are on. Never raises."""
+    idle (not reviewing, not off / used up / key bad), fewer than `lanes` jobs run (#2053: the pace's lane count; each running job is a different one), and the lane's own safety switches are on. Never raises."""
     try:
         s = settings(cfg)
         if not s["enabled"] or pace_status != "behind" or lane_state != "idle" or (prs_waiting or 0) > 0 or A.off_reason(cfg, env): return None
         st = _state(runs)
-        if _live(runs) or now - float(st.get("spawned_at", 0)) < SPAWN_GAP_S: return None
+        live = live_jobs(runs)
+        if len(live) >= max(1, int(lanes or 1)) or now - float(st.get("spawned_at", 0)) < SPAWN_GAP_S: return None
         q = queue(cfg, runs); done = [j for j in st.get("round_done", []) if j in q]
         if len(done) >= len(q): done = []                                         # every job ran once: a new round, in queue order
         for job in q:
-            if job in done: continue
+            if job in done or job in live: continue
             t = next_target(job, runs, cfg=cfg)
             if t is None: continue
             if (start_fn or spawn)(job, t) is not True: return None
@@ -266,8 +279,10 @@ def run_job(job, target, cfg, runs=None, env=None, query_fn=None, file=None, now
     t = int(now if now is not None else time.time()); runs = runs or A.RUNS
     why = A.off_reason(cfg, env)
     if why or job not in JOBS: return {"status": "off", "found": 0, "filed": 0, "cost": None, "why": why}
-    s = settings(cfg); key = A.read_key(A.key_file(env)); lock = Path(runs) / f"{LOCK}.lock"
-    if _live(runs): return {"status": "busy", "found": 0, "filed": 0, "cost": None}
+    s = settings(cfg); key = A.read_key(A.key_file(env))
+    k = next((k for k in range(1, max(1, int(s.get("credit_lanes_max", 1))) + 1) if not _live(runs, k)), None)      # #2053: the first free job slot
+    if k is None: return {"status": "busy", "found": 0, "filed": 0, "cost": None}
+    lock = Path(runs) / f"{slot_name(k)}.lock"
     try:
         Path(runs).mkdir(parents=True, exist_ok=True); lock.write_text(f"{os.getpid()}\ncredit job {job}\n{t}", encoding="utf-8")
         tail = []
@@ -283,7 +298,7 @@ def run_job(job, target, cfg, runs=None, env=None, query_fn=None, file=None, now
                "turns": r.get("turns"), "budget_usd": s["max_budget_usd"]}
         if r["status"] == "error" and r.get("note"):                           # #1952: the cause of an 'error' row, in the ledger, in credit_errors.log and (main) in the job log
             row["note"] = r["note"]; A.log_error(f"job {job}", "error", r["note"], runs, t)
-        A.ledger(row, runs)
+        row = A.ledger(row, runs); r["cost"] = row.get("cost_usd")             # #2053: never None in the job log: the estimate when the SDK gave none
         st = _state(runs); found = filed = 0
         if r["status"] in ("credit", "key"):                                    # the same marks as the review lane: it stops / alerts there
             ls = A.load_state(runs)

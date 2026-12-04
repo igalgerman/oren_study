@@ -49,7 +49,7 @@ for name in J.settings(CFG)["queue"]:
 assert J.JOBS["acceptance_drafts"]["mode"] == "comment" and all(J.JOBS[n]["mode"] == "issues" for n in J.JOBS if n != "acceptance_drafts")
 
 # 2. tick: pace "behind" + no PR waits + lane idle -> the next job starts; "on pace" -> none; and every other blocker
-def tick(r, status="behind", now=T0, prs_waiting=0, cfg=CFG, started=None, lane="idle", **kw):
+def tick(r, status="behind", now=T0, prs_waiting=0, cfg=CFG, started=None, lane="idle", **kw):  # kw: lanes=
     started = [] if started is None else started
     got = J.tick(cfg, r, now, pace_status=status, prs_waiting=prs_waiting, lane_state=lane, env=ENV, start_fn=lambda job, target: started.append((job, target)) or True, **kw)
     return got, started
@@ -241,4 +241,40 @@ cfg = {"credit_review": {**CR, "credit_day": 29, "credit_monthly_usd": 200}}
 empty = CP.compute(cfg, runs(), now, today)["balance"]
 rr = runs(); (Path(rr) / "credit_review_ledger.jsonl").write_text(json.dumps({**row, "ts": int(now) - 60}) + "\n", encoding="utf-8")
 assert abs(empty - CP.compute(cfg, rr, now, today)["balance"] - 1.75) < 1e-9, "the pace balance drops by the estimate"
+# #2053 (1) the job log line never shows cost None: a run with no SDK cost reports the estimate (the same number as the ledger row)
+r = runs(); res = J.run_job("test_gap", "x", CFG, runs=r, env=ENV, query_fn=stream(NONE, cost=None), file=Filed(), now=T0)
+assert res["cost"] == 1.75 == rows(r)[-1]["cost_usd"], res
+r = runs(); res = J.run_job("test_gap", "x", CFG, runs=r, env=ENV, query_fn=warn, file=Filed(), now=T0)
+assert res["cost"] == 1.75, res
+r = runs(); res = J.run_job("test_gap", "x", CFG, runs=r, env=ENV, query_fn=stream(NONE, cost=0.4), file=Filed(), now=T0); assert res["cost"] == 0.4
+buf = io.StringIO(); old_out = sys.stdout; sys.stdout = buf
+try: J.run_job = lambda *a, **k: {"status": "ok", "found": 0, "filed": 0, "cost": 1.75}; J.main(["run", "kid_text", "x"], cfg=CFG, runs=runs())
+finally: J.run_job = orig; sys.stdout = old_out
+assert "cost None" not in buf.getvalue(), buf.getvalue()
+
+# #2053 (2) parallel job slots: with `lanes` = 2 (the pace is behind) a second job starts while the first runs, a different job; never more than `lanes`; lanes 1 = as before
+r = runs(); lk = Path(r) / "credit-job.lock"; lk.write_text(f"{os.getpid()}\ncredit job post_merge_audit\n1", encoding="utf-8")
+got, st = tick(r, lanes=1); assert got is None and not st, "one lane: the running job blocks"
+got, st = tick(r, lanes=2); assert got == "kid_text" and [s[0] for s in st] == ["kid_text"], ("a second job beside the first, not the same job", got, st)
+(Path(r) / "credit-job-2.lock").write_text(f"{os.getpid()}\ncredit job kid_text\n1", encoding="utf-8")
+got, st = tick(r, lanes=2, now=T0 + 500); assert got is None and not st, "both slots busy"
+got, st = tick(r, lanes=3, now=T0 + 1000); assert got == "test_gap", "a third slot"
+# run_job takes the first free slot lock and says busy only when every slot is taken
+r = runs(); (Path(r) / "credit-job.lock").write_text(f"{os.getpid()}\ncredit job a\n1", encoding="utf-8")
+cfg2 = {**CFG, "credit_review": {**CR, "credit_lanes_max": 2}}
+res = J.run_job("test_gap", "x", cfg2, runs=r, env=ENV, query_fn=stream(NONE), file=Filed(), now=T0); assert res["status"] == "ok", "slot 2 was free"
+(Path(r) / "credit-job-2.lock").write_text(f"{os.getpid()}\ncredit job b\n1", encoding="utf-8")
+res = J.run_job("test_gap", "x", cfg2, runs=r, env=ENV, query_fn=stream(NONE), file=Filed(), now=T0); assert res["status"] == "busy", res
+
+# #2053 (3) stall alarm: spend under 70 percent of the pace for a day -> ONE alarm per day to the orchestrator; 70 percent or more -> none
+import credit_pace as CP2, datetime as _dt
+today = _dt.date(2026, 12, 5); now = _dt.datetime.combine(today, _dt.time(12)).timestamp()
+cfg3 = {"credit_review": {**CR, "credit_day": 29, "credit_monthly_usd": 200}}
+sent = []; rr = runs()
+CP2.tick(cfg3, rr, now, today, send=sent.append); assert any("stall" in m.lower() and "70" in m for m in sent), sent
+n = len(sent); CP2.tick(cfg3, rr, now + 60, today, send=sent.append); assert len([m for m in sent if "stall" in m.lower()]) == 1, "once a day"
+need = CP2.compute(cfg3, rr, now, today)["need_per_day"]
+rr2 = runs(); (Path(rr2) / "credit_review_ledger.jsonl").write_text(json.dumps({"ts": int(now) - 60, "cost_usd": need * 0.8}) + "\n", encoding="utf-8")
+sent2 = []; CP2.tick(cfg3, rr2, now, today, send=sent2.append); assert not [m for m in sent2 if "stall" in m.lower()], sent2
+
 print("ok #1870 credit lane extra jobs")
