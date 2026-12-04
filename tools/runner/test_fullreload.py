@@ -72,7 +72,7 @@ except SystemExit: pass
 errs = [m for m in calls if "prune_if_due" in m]
 assert len(errs) == 1, calls                                       # logged once, not every minute
 assert len(reloads) == 1, reloads                                  # only the one real change reloaded (no loop)
-assert len([m for m in calls if m.startswith("reloaded")]) == 2, calls   # x.py + watchdog.py, once
+assert [m for m in calls if m.startswith("reloaded")] == ["reloaded x.py, watchdog.py"], calls   # #1974: ONE line: x.py + watchdog.py
 assert calls.count("ok") == 7, calls
 
 # --- #345: the never-two guards survive a reload, so no module has to be kept stale ---

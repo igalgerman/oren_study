@@ -20,7 +20,7 @@ def sleep(_):
 W.time.sleep = sleep
 try: W.main()
 except SystemExit: pass
-calls = [c for c in calls if not (c.startswith("reloaded ") and c != "reloaded watchdog.py")]   # #300: the other modules are reloaded first
+calls = ["reloaded watchdog.py" if c.startswith("reloaded ") and c.endswith("watchdog.py") else c for c in calls if not (c.startswith("reloaded ") and not c.endswith("watchdog.py"))]   # #300 #1974: ONE line "reloaded <modules>, watchdog.py"
 assert calls == ["watchdog started", "old", "reloaded watchdog.py", "new"], calls
 print("ok watchdog self-reload")
 
