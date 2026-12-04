@@ -187,6 +187,8 @@ health_site_url = "https://oren-game.pages.dev/"
 health_control_roles = 4
 # #1223 (H8): push the health card (health_act.py) to the console state push (#888 part A); the Worker takes project `health` since #1726. card.json and the daily line work without it.
 health_card_push = true
+# #1084: push the ONE weekly owner page (owner_weekly.py: system health, game health, play-report link, self-fixes) to the console as project `weekly` (tab 'שבועי').
+owner_weekly_push = true
 
 [credit_review]
 enabled = false                    # owner switch; stays false until the owner has switched auto-reload off in the Anthropic console

@@ -1,12 +1,13 @@
 # Tests for the automatic control-session refresh (#924), fake hc, fake clock, fixture transcripts: python tools/runner/test_handoff_auto.py
 import re, os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 os.environ["OREN_TEST"] = "1"
-import calendar, json, sys, time
+import calendar, itertools, json, sys, time
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import handoff as H, recover as RC
 
 NOW = 1_800_000_000.0
+SEQ = itertools.count()      # unique state-file names: id(e) is reused after GC, so a new env could read an old test's file (flaky "the gap comes from config")
 def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t))
 def asst(inp=1, cc=0, cr=0, side=False, t=NOW - 3600):
     return json.dumps({"type": "assistant", "isSidechain": side, "timestamp": iso(t), "message": {"usage": {"input_tokens": inp, "cache_creation_input_tokens": cc, "cache_read_input_tokens": cr, "output_tokens": 9}}})
@@ -235,7 +236,7 @@ with tempfile.TemporaryDirectory() as t:
     assert json.loads(sfr.read_text())["_req"]["inspector"] == NOW - 300, "a pending request is kept, not renewed"
     def req_env(tokens=130000, owner_min_ago=3, request=True, **k):
         sess = setup(tokens=tokens, owner_min_ago=owner_min_ago)
-        e = Env(sess, **k); e.sf = runs / f"h-{id(e)}.json"
+        e = Env(sess, **k); e.sf = runs / f"h-{next(SEQ)}.json"
         if request: H.request_refresh(e.sf, "inspector", NOW - 500)
         e.run(NOW - 400); return e
     e = req_env(); e.run(NOW); assert e.refreshed == ["inspector"], "alarm -> request -> refresh although the context is below the 150k limit and the owner wrote 3 min ago"
@@ -271,7 +272,7 @@ with tempfile.TemporaryDirectory() as t:
     assert _cfg["handoff_context_tokens_role"] == {"orchestrator": 100000, "inspector": 100000, "executor": 100000}
     assert H.role_limit(_cfg, "orchestrator") == 100000 and H.role_limit(_cfg, "inbox") == 150000 and H.role_limit({}, "orchestrator") == 150000
     def env13(tokens, roles=("inbox",), **k):
-        e = Env(setup(tokens=tokens, roles=roles), roles=roles, **k); e.alarms = []; e.sf = runs / f"h13-{id(e)}.json"; return e
+        e = Env(setup(tokens=tokens, roles=roles), roles=roles, **k); e.alarms = []; e.sf = runs / f"h13-{next(SEQ)}.json"; return e
     def run13(e, now, cfg=None):
         dd = e.d(now); dd["cfg"] = cfg or {}; dd["alarm"] = lambda role, text: e.alarms.append((role, text)); return H.tick(dd)
     for tk, want in ((149_999, []), (150_000, ["inbox"]), (160_000, ["inbox"])):
