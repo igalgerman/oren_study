@@ -6,6 +6,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   main-has:<PATH>=<TEXT> (#1607: the file on main contains TEXT, e.g. an owner script's change has merged)
   slack-prefix (#1900: the topic channels in Slack carry the factory- prefix; read with the bridge's own bot token on the PC, no token / unreadable = stays open)
   slack-dot-ids (#1899: dot_id, bot_id and dot_channel are all in the private slack folder on the PC = the flag dot:ids-missing is gone)
+  slack-owner-channel (#2084: the id file owner_channel of the private factory-owner channel exists)
   slack-dot-channels (#2010: the private slack folder holds the ids of both dot channels, factory-to-dot and factory-from-dot, made by the owner script)
   local-config (#1837: on the PC, the main checkout has tools/runner/config.local.toml and a clean tools/runner/config.toml)
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
@@ -139,12 +140,12 @@ def run_check(check, repo, ctx):
                 try: return bool((d / n).read_text(encoding="utf-8").strip())
                 except OSError: return False
             return all(has(n) for n in ("dot_id", "bot_id", "dot_channel"))
-        if name == "slack-dot-channels":  # #2010: both ids (factory-to-dot, factory-from-dot) are in the private slack folder; dot_from_channel only exists once the owner script made the two channels (names only, never a value)
+        if name in ("slack-dot-channels", "slack-owner-channel"):  # (#2084 owner_channel: the id of the private factory-owner channel) # #2010: both ids (factory-to-dot, factory-from-dot) are in the private slack folder; dot_from_channel only exists once the owner script made the two channels (names only, never a value)
             d = Path(os.environ.get("OREN_HOME") or Path.home() / ".oren") / "slack"
             def has2(n):
                 try: return bool((d / n).read_text(encoding="utf-8").strip())
                 except OSError: return False
-            return all(has2(n) for n in ("dot_channel", "dot_from_channel"))
+            return all(has2(n) for n in (("owner_channel",) if name == "slack-owner-channel" else ("dot_channel", "dot_from_channel")))
         if name == "restarted-after-main":  # #1881: the watchdog's lock was taken after the PC checkout's main commit (the restart script ran); unreadable = stays open
             import subprocess
             p = subprocess.run(["git", "-C", str(ctx.main), "log", "-1", "--format=%ct", "HEAD"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())

@@ -253,6 +253,7 @@ class Bridge:
         self.tasks = None            # #1867 tiers.DotTasks: for-dot issues = threads in factory-to-dot, the dot's replies, idle alarm
         self.dot_channel = ""        # #1884 id of the private factory-to-dot channel (the factory and the owner ask the dot; set by the glue from the private folder, never committed)
         self.dot_from_channel = ""   # #2010 id of the private factory-from-dot channel (the dot asks and reports to the owner and the factory)
+        self.owner_channel = ""      # #2084 id of the private factory-owner channel (owner-ask and news go there; set by the glue from the private folder)
         self.dot_run = None          # #2034 dot_exec.execute (set by the glue): ROY REQUEST ASK / ADD TASK / STATUS runs by script and is answered in the thread
         self.factory = None          # #1887 dot_factory.FactoryTasks (set by the glue): FACTORY TASK out, ROY RESULT/NEED back
         self.proto = None            # #2076 dot_protocol.RoyProtocol (set by the glue): receipt, ETA, nudge, status answers, own-request ack alarm
@@ -512,8 +513,9 @@ class Bridge:
                 return next((x for x in rs if x not in ("posted", "queued")), "queued" if "queued" in rs else "posted")
             if op == "post" and topic == "owner-ask":                           # #2072 inspector only: a top-level QUESTION FOR OWNER (owner mention) in factory-from-dot; same scan, dedupe and rate limit as every post
                 body = re.sub(r"[ \t]{2,}", " ", _MENTION.sub("", clean(item.get("text")))).strip()
-                if not body or not self.post or not self.dot_from_channel or not self.owner_id:
+                if not body or not self.post or not (self.owner_channel or self.dot_from_channel) or not self.owner_id:
                     self.flag("out:owner-ask-not-configured"); return "refused"
+                if not self.owner_channel: self._owner_channel_missing()      # #2084 until the owner script ran, owner-ask keeps going to the private from-dot channel
                 return self._realtime("owner-ask", body, prefix=f"<@{self.owner_id}> QUESTION FOR OWNER: ")
             if op == "post":
                 self.api_topics._check(topic)
@@ -524,11 +526,20 @@ class Bridge:
                     return "dropped"
                 if topic in DIGEST_TOPICS: self.digest.add(topic, text); return "queued"
                 if not self.post: self.flag("out:post-not-configured"); return "refused"
+                if topic == "news" and self.owner_channel and self.owner_id: return self._realtime("news", re.sub(r"[ \t]{2,}", " ", _MENTION.sub("", text)).strip(), prefix=f"<@{self.owner_id}> ")      # #2084 news is for the owner only: private channel, owner mention
+                if topic == "news": self._owner_channel_missing()
                 return self._realtime(topic, text)
             if op == "create": self.api_topics.ensure(topic); return "created"
             if op == "archive": self.api_topics.archive(topic); return "archived"
         except ValueError: return "refused"
         return "refused"
+
+    def _owner_channel_missing(self):
+        """#2084 the private factory-owner channel is not set up: flag it and tell the inspector the script path (once per bridge process)."""
+        self.flag("out:owner-channel-missing")
+        if not self.state.get("owner_ch_hint"):
+            self.state["owner_ch_hint"] = 1; self.save()
+            self.send("inspector", "SLACK factory-owner channel is not set up yet; the owner runs python3 tools/owner_scripts/2084_slack_owner_channel.py (owner to-do item slack-owner-channel). Until then owner-ask goes to factory-from-dot and news to factory-news.")
 
     # ---------- #1889 realtime: every post at once, a token bucket (1/s, burst 10), identical text once per DEDUPE_S, a bounded wait queue ----------
     def _realtime(self, topic, text, prefix=""):
@@ -554,7 +565,7 @@ class Bridge:
         while rt["queue"] and rt["tokens"] >= 1:
             topic, text, _h = rt["queue"].pop(0); rt["tokens"] -= 1
             try:
-                chan = self.dot_channel if topic == "dot" else self.dot_from_channel if topic == "owner-ask" else self.api_topics.ensure(topic)
+                chan = self.dot_channel if topic == "dot" else (self.owner_channel or self.dot_from_channel) if topic == "owner-ask" else self.owner_channel if topic == "news" and self.owner_channel and text.startswith(f"<@{self.owner_id}> ") else self.api_topics.ensure(topic)
                 ts = self.post(chan, text)
                 v = _P.verify(self, chan, [ts], [text])      # #2076 read after write for every post
                 if v: self.outlog(f"out post {topic} {v} ts={ts}"); (self.flag("out:not-verified") if v.startswith("NOT VERIFIED") else None)
@@ -712,8 +723,9 @@ def watch(now, beat, st, alarm, restart, configured=True, code_ts=None):
 
 # ---------- tokens ----------
 class Conf:
-    def __init__(self, bot, app, owner_id, channel, roy_id="", dot_id="", bot_id="", dot_channel="", dot_from_channel=""):
+    def __init__(self, bot, app, owner_id, channel, roy_id="", dot_id="", bot_id="", dot_channel="", dot_from_channel="", owner_channel=""):
         self._bot, self._app, self.owner_id, self.channel, self.roy_id = bot, app, owner_id, channel, roy_id
+        self.owner_channel = owner_channel      # #2084 id of the PRIVATE factory-owner channel (owner and bot only)
         self.dot_id, self.bot_id, self.dot_channel, self.dot_from_channel = dot_id, bot_id, dot_channel, dot_from_channel      # #1857/#2010 ids from the private folder (dot_channel = factory-to-dot, dot_from_channel = factory-from-dot)
     bot = property(lambda s: s._bot); app = property(lambda s: s._app)
     def __repr__(self): return f"Conf(owner_id={self.owner_id!r}, roy_id={self.roy_id!r}, channel={self.channel!r}, tokens=hidden)"
@@ -731,6 +743,6 @@ def load_conf(home=None):
             except OSError: pass
         return ""
     bot, app, owner = rd("bot_token"), rd("app_token"), rd("owner_id")
-    c = Conf(bot, app, owner, rd("channel") or DEFAULT_CHANNEL, rd("roy_id"), rd("dot_id"), rd("bot_id"), rd("dot_channel"), rd("dot_from_channel")) if bot and app and owner else None
+    c = Conf(bot, app, owner, rd("channel") or DEFAULT_CHANNEL, rd("roy_id"), rd("dot_id"), rd("bot_id"), rd("dot_channel"), rd("dot_from_channel"), rd("owner_channel")) if bot and app and owner else None
     if c: c.dir = d      # #1900 the private slack folder (the rename script keeps its old prefix and backup there)
     return c
