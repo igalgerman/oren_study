@@ -301,12 +301,17 @@ def restart_page(key, e, now, why):
     """#894: the page again (old answers file dropped, new URL read from the new log); logged once."""
     try: (DIR / f"{key}.answers.json").unlink()
     except OSError: pass
+    (DIR / f"{key}.closed").unlink(missing_ok=True); e.pop("closed", None)
     e["pid"] = start_page({"key": key, "text": e.get("text", "")}); e["last_start"] = now; e["page"] = ""
     e["restarts"] = max(e.get("restarts", 0), 0) + 1
     log(f"{e['name']}: page restarted for {key} ({why}; pid {e['pid']})")
 
 def keep_page_alive(key, e, now):
-    """#894: an open, unanswered question always has a live page: dead -> restarted with backoff 1, 2, 5, 10 min."""
+    """#894: an open, unanswered question always has a live page: dead -> restarted with backoff 1, 2, 5, 10 min.
+    #2096: except a page the owner closed (ask.py left <key>.closed): it stays closed until `qwin.py page <key>` asks for it by hand."""
+    if e.get("closed") or (DIR / f"{key}.closed").exists() and not _alive(e.get("pid")):
+        if not e.get("closed"): e["closed"] = True; log(f"{e['name']}: the owner closed the page of {key}: not reopened (qwin.py page {key} brings it back)")
+        return
     if _alive(e.get("pid")):
         if now - e.get("last_start", e["since"]) >= BACKOFF_S[-1]: e["restarts"] = 0     # it lived: start the backoff over
         return
@@ -442,6 +447,13 @@ def answer(key, text, from_page=False, records=True, via="", repo=""):
     #977: `repo` = the question's own repo (a console project): the record, the gates and ANSWERED go there, nowhere else."""
     with OQ.in_repo(repo): return _answer(key, text, from_page, records, via)
 
+def _twins(key):
+    """#2096: the other open questions of the same gate decision as `key` (same gates, same text), whichever of them dedupe kept."""
+    qs = OQ.open_list() or []
+    kept, dups = dedupe(qs)
+    group = next(([k, *ds] for k, ds in dups.items() if key == k or key in ds), [])
+    return [k for k in group if k != key]
+
 def _answer(key, text, from_page, records, via):
     other = OQ.repo_now() != R.REPO                      # #977: no window, page, Telegram or cloud session belongs to another repo's question
     st = {} if other else load()
@@ -455,12 +467,9 @@ def _answer(key, text, from_page, records, via):
     if n and records: done["issue"] = _app_post(n, OQ.answer_body(key, text, via))      # #800: the record is written only by the App bot; queued when it cannot
     for g in [g for g in info.get("gates", []) if g != n and records]:     # #630: the record also on each issue the question gates
         done.setdefault("gates", {})[g] = _app_post(g, OQ.answer_body(key, text, via))
+    twins = [] if other else _twins(key)                 # #2096: read BEFORE the mark: open_list drops an answered key and then no twin is found
     done["answered"] = OQ.mark_answered(key, text)
-    if not other:                                        # #2096: one record per gate decision: its duplicates (same gate, same text) are closed with it
-        _k, dups = dedupe(OQ.open_list() or [])
-        for d in dups.get(key, []): OQ.mark_answered(d, text)
-        for k2, ds in dups.items():
-            if key in ds: OQ.mark_answered(k2, text); [OQ.mark_answered(d, text) for d in ds if d != key]
+    for d in twins: OQ.mark_answered(d, text)            # one record per gate decision: its duplicates (same gate, same text) are closed with it
     resumes = not other and src.startswith("remote-") and n and R.where_of(n) == "remote"   # #135: runner-managed: the watchdog resumes the session from the issue comment
     if not other and src.startswith("remote-") and n and not resumes:
         s = session_of(n)

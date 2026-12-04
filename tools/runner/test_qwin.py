@@ -821,7 +821,7 @@ R.CFG["console_answers"] = False; CM.CONF.write_text(CONF_OK)
 print("ok qwin #1363 merge-ok review notes")
 
 # ---------- #2096: a page is never re-opened wrongly, an unreadable list changes nothing, duplicates show one page ----------
-QW.log = logs.append
+QW.log = logs.append; QW._spawn, QW._kill, QW._alive = sp.spawn, sp.kill, sp.alive   # earlier sections swap in the real ones
 fresh(); logs.clear(); T(0); assert asked() == ["p0"]
 # 1) an answered question (chat answer) never gets its page again, even when the answer is not yet seen as closed on GitHub
 cs = QW.load_chat(); cs["p0"] = {"answer": "כן", "quote": "כן", "seen": 0, "final": True}; QW.save_chat(cs)
@@ -835,11 +835,23 @@ OQ.open_list = _ol
 # 3) two open questions, same gate, same text: one page; answering one closes the other
 fresh(1); a = dict(opened[0], key="d1", gates=[2087], at="1"); b = dict(a, key="d2", at="2", source="review-2087"); opened[:] = [a, b]
 T(0); assert asked() == ["d1"], asked()
-marks = []; OQ.mark_answered = lambda key, ans="", gh=None: marks.append(key) or True
+marks = []
+def _ma(key, ans="", gh=None): marks.append(key); return True
+OQ.mark_answered = _ma
+_real_ol = OQ.open_list
+OQ.open_list = lambda gh=None: [dict(q) for q in opened if q["key"] not in marks]      # like the real one: an answered key drops out of the list
 QW.answer("d1", "כן"); assert sorted(marks) == ["d1", "d2"], marks
+marks.clear(); QW.answer("d2", "כן"); assert sorted(marks) == ["d1", "d2"], "either of the twins answers both"
+OQ.open_list = _real_ol
 OQ.mark_answered = lambda key, ans="", gh=None: True
 # 4) a key that already had its page (entry gone, question still open) gets no second page; a gone question is forgotten
 fresh(1); T(0); assert asked() == ["p0"]
 QW.STATE.write_text("{}"); T(60); assert asked().count("p0") == 1, asked()
 keep = list(opened); opened.clear(); T(120); assert "p0" not in QW.paged(); opened[:] = keep
+# 5) the owner closed a live page (ask.py left <key>.closed, process gone): never restarted; by hand it comes back
+QW.save_chat({}); fresh(1); QW.log = logs.append; logs.clear(); T(0); assert asked() == ["p0"]
+sp.live.clear(); (QW.DIR / "p0.closed").write_text("")
+for t in (100, 400, 1000, 90000): T(t)
+assert len(sp.cmds) == 1 and QW.load()["p0"]["closed"] and len([l for l in logs if "owner closed" in l]) == 1, (len(sp.cmds), logs)
+assert QW.page_cmd("p0", now=91000)[0] == 0 and len(sp.cmds) == 2 and not (QW.DIR / "p0.closed").exists(), "by hand: the page again"
 print("ok qwin #2096 pages once per key")
