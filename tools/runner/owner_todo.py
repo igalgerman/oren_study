@@ -264,6 +264,8 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None):
         if send is None:
             import owner_push; send = owner_push.send
         ctx = ctx or Ctx(now=now)
+        try: seed(c, ctx)                                             # #2116: a merged seed entry appears by itself (idempotent; its new keys ping below)
+        except Exception as e: log(f"seed failed: {type(e).__name__}: {e}")
         items = fetch(c, "open")
         if items is None: return True
         st, failed = _st(), False
