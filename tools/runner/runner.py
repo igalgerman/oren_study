@@ -1647,6 +1647,8 @@ ACCEPT = ("Build exactly the issue's `## Acceptance` list (every point, with the
           "Before RESULT: DONE (#1591): list every Acceptance point with its proof (the test or file that shows it) in the PR body, and check that each new test is really called by CI "
           "(a python test matches tools/runner/test_*.py or tools/test_*.py; a game suite is in the SUITES list of oren2/tests/run.sh). "
           "A point that is not met is said plainly in the PR body and in the RESULT comment: never report an unmet point as met. "
+          "Self-check before the PR is ready (#2026, the repeated causes of review FIX): (1) re-read the issue comments, an Acceptance point the owner added there counts too; "
+          "(2) run `python3 tools/test_projects.py` (no hard-coded repo name, read it from projects.toml); (3) write `Fixes` only for an issue the PR fully closes, otherwise `Refs`. "
           "Owner-reported bug (issue labelled `owner-reported`, #1626): before RESULT: DONE list ALL the causes you found in one issue comment line `CAUSES: <n> (<cause>; <cause>)` "
           "(one cause fixed is not the bug fixed: look for the others), and show the REPORTED symptom gone, not only the tests; the issue closes only with that line and the live check.")
 
