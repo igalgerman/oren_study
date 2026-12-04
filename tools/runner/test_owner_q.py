@@ -854,3 +854,30 @@ try:
     assert rc == 2 and "unreadable, retry" in buf.getvalue() and "no open question" not in buf.getvalue(), buf.getvalue()
 finally: OQ.time.sleep = _sl
 print("ok owner_q #2093 comments retries 3x, gate says unreadable, retry")
+
+# #2095: a guard refusal is told to the caller (reason + retry hint), the pinned questions issue is exempt from slow mode,
+# and a stale low GraphQL-answer reading no longer holds the guard in slow mode
+import budget as BG
+OQ.CACHE_TTL = 0; OQ.CACHE = tmp / "oq2095.json"; OQ._save({"issue": 205, "posted": []})
+now = time.time()
+BG.observe_gql("app", 1950, 5000, now + 3000, now)                        # 39 percent left, fresh
+BG.observe("app", 4963, 5000, now)                                       # the raw REST reading: 99 percent
+BG.observe("app", 4963, 5000, now); RD = ghcache.caller_of(["gh", "api"]).split(":")[0]; BG._save({**BG._load(), "_last": {RD: now}})
+def guarded(*a, **kw):                                                   # what the real path does: ask the guard first
+    ok, why = ghcache.read_allowed(["gh", "api", "graphql"], "app")
+    if not ok: return 1, why
+    return 0, json.dumps({"data": {"repository": {"issue": {"comments": {"pageInfo": {"hasNextPage": False}, "nodes": []}}}}})
+BG.SHARES[RD] = 1
+why = []
+assert OQ.comments(64, guarded, why=why) is None and why and "retry in" in why[0] and "budget guard" in why[0], why   # other issue: refused WITH the hint
+why = []
+assert OQ.comments(205, guarded, why=why) == [] and not why, why           # the pinned questions issue is exempt from slow mode
+BG.observe_gql("app", 1950, 5000, now + 3000, now - BG.GQL_MAX_AGE - 5)    # an old low answer reading is stale
+assert BG.pct("app", now) == 99, BG.pct("app", now)
+OQ._save({"issue": 205, "posted": []}); OQ.CACHE_TTL = 0
+BG.observe_gql("app", 1950, 5000, now + 3000, now)
+buf = type('B', (io.StringIO,), {'reconfigure': lambda self, **k: None})()
+OQ.GH = lambda *a, **kw: (1, "GitHub budget guard: under 40% left (app:graphql-answer), owner_q reads at most every 30 s, retry in 12 s")
+with contextlib.redirect_stdout(buf): assert OQ.main(["open"]) == 1
+assert "retry in 12 s" in buf.getvalue(), buf.getvalue()
+print("ok owner_q #2095 guard reason + retry hint, pinned issue exempt, stale gql reading dropped")

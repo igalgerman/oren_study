@@ -288,4 +288,31 @@ assert "exit code 1" in nt and "key rejected ***" in nt and KEY not in nt and "\
 assert A.err_note(asyncio.TimeoutError(), [], KEY).startswith("TimeoutError"), A.err_note(asyncio.TimeoutError(), [], KEY)
 o = A._options(".", "opus", "high", KEY, A.settings(ON), ENV, tail=[]); assert callable(getattr(o, "stderr", None))
 
+# #1983: the usage-limit error pauses the lane until its date, one alarm, no retry, a different error does not pause
+LIM = "You have reached your specified API usage limits. You will regain access on 2027-02-01 at 00:00 UTC."
+UNTIL = 1801440000        # 2027-02-01 00:00 UTC
+assert A.limit_until(LIM, T0) == (UNTIL, True) and A.limit_until("usage limit reached", T0) == (T0 + 86400, False)
+assert A.limit_until("regain access on 2020-01-01", T0) == (T0 + 86400, False)         # a date in the past is not a date
+assert A.is_limit_error(LIM) and not A.is_limit_error("credit balance is too low") and not A.is_credit_error(LIM)
+r = runs(); alerts = []; logs = []; NOW = UNTIL - 5 * 86400
+lq = lambda: stream(AssistantMessage("x", error="rate_limit"), ResultMessage(LIM, True))
+q = lq()
+assert A.review(1, 5, "P", ".", "opus", "high", ON, env=ENV, now=NOW, runs=r, query_fn=q, alert=alerts.append, log=logs.append) is None and len(q.calls) == 1
+assert A.limit_active(ON, NOW + 60, r) and A.cooling(ON, NOW + 60, r) and not A.limit_active(ON, UNTIL + 1, r)
+assert len(alerts) == 1 and "2027-02-01 00:00 UTC" in alerts[0] and "Owner item" in alerts[0] and len([l for l in logs if "paused until" in l]) == 1, (alerts, logs)
+q = lq()
+for dt in (900, 1800, 86400):                       # every later pass before the date: no call, no alarm, no log line
+    assert A.review(2, 6, "P", ".", "opus", "high", ON, env=ENV, now=NOW + dt, runs=r, query_fn=q, alert=alerts.append, log=logs.append) is None
+assert not q.calls and len(alerts) == 1 and len([l for l in logs if "paused until" in l]) == 1
+import credit_lane
+assert credit_lane.state(ON, r, now=NOW + 900, env=ENV)[0] == "used up" and credit_lane.state(ON, r, now=UNTIL + 1, env=ENV)[0] == "idle"
+q = stream(AssistantMessage(GOOD), ResultMessage(GOOD))           # after the date the lane starts again; a good run clears the alarm mark
+assert A.review(3, 7, "P", ".", "opus", "high", ON, env=ENV, now=UNTIL + 10, runs=r, query_fn=q, alert=alerts.append) == (GOOD, "VERDICT: PASS") and len(q.calls) == 1
+assert not A.load_state(r).get("limit_until") and not A.load_state(r).get("limit_alerted")
+q = lq(); assert A.review(4, 8, "P", ".", "opus", "high", ON, env=ENV, now=UNTIL + 99, runs=r, query_fn=q, alert=alerts.append) is None and len(alerts) == 2   # failed again after recovering: alarms again
+r = runs(); alerts = []; q = stream(AssistantMessage("x"), ResultMessage("something else broke", True))        # a different error: no pause, no alarm
+assert A.review(1, 5, "P", ".", "opus", "high", ON, env=ENV, now=T0, runs=r, query_fn=q, alert=alerts.append) is None and not A.limit_active(ON, T0 + 1, r) and not alerts
+r = runs(); alerts = []; q = stream(boom=RuntimeError(LIM))          # an exception with the limit text pauses too
+assert A.review(1, 5, "P", ".", "opus", "high", ON, env=ENV, now=NOW, runs=r, query_fn=q, alert=alerts.append) is None and A.limit_active(ON, NOW + 1, r) and len(alerts) == 1
+
 print("test_credit_review: ok")

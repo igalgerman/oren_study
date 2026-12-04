@@ -2823,6 +2823,9 @@ class Blocked(Exception):
 class Ended(Exception):
     """#234: the issue was closed or its lane PR merged elsewhere while the run waited: end as DONE, free the lane."""
 
+class EndedMerged(Ended):
+    """#1841: the worker's DONE names a PR that is already MERGED for this issue (or the issue is closed): done, not 'no open PR'."""
+
 class Parked(Exception):
     """The issue waits for the owner (question unanswered for park_minutes): lane freed, windows stay open, the run exits cleanly."""
 
@@ -3780,6 +3783,21 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     if res[0] == "conflict": return 2, "CONFLICT: main moved after green CI (gh pr merge reports merge conflicts)"
     return 7, "CI " + ("timed out" if res[0] == "timeout" else "green but `gh pr merge` failed" + (": " + why["merge"] if why["merge"] else ""))
 
+def merged_elsewhere(n, line="", state=None):
+    """#1841 -> why issue n needs no open PR, else ''. Cases: the issue is CLOSED (the auto-resume at merge, 1861/1862); a merged lane/<n> or claude/* PR
+    (find_pr_merged); or the PR the worker's RESULT line names is MERGED and carries a Fixes line for n (re-run of a batch whose PR merged: 1429, 1159, 982).
+    A real 'DONE but no PR at all' gives '' (still blocked and alarmed)."""
+    if (state if state is not None else issue_state_live(n)).upper() == "CLOSED": return f"issue #{n} is closed"
+    if find_pr_merged(n): return f"PR of #{n} is merged"
+    m = remote.PR_URL.search(line or "")
+    if m:
+        rc, out = gh("pr", "view", str(int(m[1])), "--json", "state,body,headRefName")
+        try: d = json.loads(out) if rc == 0 else {}
+        except (ValueError, TypeError): d = {}
+        if str(d.get("state", "")).upper() == "MERGED" and (remote.fixes(d.get("body"), n, cur_repo()) or d.get("headRefName") == "lane/%d" % n):
+            return f"PR #{int(m[1])} is merged and carries Fixes for #{n}"
+    return ""
+
 def find_pr_merged(n):
     return remote.pr_for(n, run=run, state="merged")[0] is not None     # #246: lane/<n> or claude/* head
 
@@ -4075,7 +4093,9 @@ def process_locked(issue, where="local"):
         if step in ("resolve", "merge"):                 # #264: the head already has a PASS (or must be resolved first): straight to integrate
             mark_pass(n)
             pr = find_pr(n)
-            if not pr: raise Blocked(f"auto-resume: no open PR for #{n}")
+            if not pr:
+                if why := merged_elsewhere(n, res): raise EndedMerged(why)            # #1841: merged or closed: done, not blocked
+                raise Blocked(f"auto-resume: no open PR for #{n}")
             reviewed["sha"] = head_oid(pr)
             if not resume_sha_ok(sha0, reviewed["sha"]):   # review of #273: the head moved since the PASS was stored: review it again
                 step = "review"; gh("issue", "comment", str(n), "--body", "Runner: the PR head moved since the PASS; resuming at review instead of merge.")
@@ -4097,6 +4117,7 @@ def process_locked(issue, where="local"):
             tfail = tfail0 and rnd == 1
             if step == "merge": break
             pr = ensure_pr_ready(n, res if res.startswith("RESULT: DONE") else "")      # #747: DONE (also on resume) -> draft marked ready / PR opened by the runner
+            if not pr and (why := merged_elsewhere(n, res)): raise EndedMerged(why)   # #1841: a re-run of a merged batch is DONE
             if not pr: raise Blocked("worker said DONE but no open PR for #%d (lane/%d, the RESULT line's PR, or a PR body 'Fixes #%d')" % (n, n, n))
             if rnd == 1 and step != "fix":                   # #840: the review sees the up-to-date head (a main merge counts as reviewed, #344); a conflict is for the resolver
                 try:
@@ -4256,7 +4277,7 @@ def process_locked(issue, where="local"):
         log_runner_fix(n, lane, issue["labels"], started)    # #1137: GitHub's auto-merge often ends the wait this way
         starts.end_run(n)                       # #1425
         stat(n, lane, "ended")
-        if find_pr_merged(n):                   # #1343: GitHub closed it at merge (`Fixes #n`): the same LIVE gate as the DONE step
+        if find_pr_merged(n) or isinstance(e, EndedMerged):   # #1343: GitHub closed it at merge (#1841: or the worker's DONE names the merged PR) (`Fixes #n`): the same LIVE gate as the DONE step
             if not finish_issue(n, f"Merged to {BRANCH} (issue closed by GitHub at merge), {deploy_text(log)}.{merged_proof(n)}", live=live_proof_retry()):
                 log_line(f"#{n}: merged but not closed (no LIVE line, the live check failed, or it could not run: alarmed)")
         set_labels(n, remove=["in-progress"])
