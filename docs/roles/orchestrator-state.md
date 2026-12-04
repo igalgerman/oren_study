@@ -1,11 +1,14 @@
 # orchestrator state (rolling handoff, #923)
 
-## HANDOFF 2026-12-03 23:56 (fresh start reads this)
-- Merged tonight: 1866, 1869, 1859, 1690, 1880, 1885 (1883), 1886 (1824 closed; no live push proof seen). PR 1849 (1226): owner merge-OK recorded, auto-merge armed; then 1226 needs a LIVE line from the deploy tour before closing.
-- Open PRs: 1888 (1884 instant Slack posts, needs review PASS then merge.py), 1878 (watchdog step limit 1871, auto-merge armed).
-- Queue (owner orders, P0 express first): 1884 (PR 1888), 1890 popups root cause (python.exe -> pythonw, owner script recover reinstall; worker run-1890 started), 1891 scrub false positive (Blocked by 1884), 1881 restart script watchdog/runner/bridge, then dot test ROY REQUEST test-1 (after restart), 1877 PC sync alarm, 1860 fast path, 1871 (PR 1878), 1887 dot as second executor (Blocked by 1884; owner answer YES recorded, gate OPEN; A/B split; CLAUDE.md owner script, never run by an agent), 1867 wiring, flake lane 1809/1823/1836/1848 P1.
-- Not sent: executor task for 1614 deploy-tour LIVE line (Due 4 Dec 10:00); 1818 LIVE line to owner; close 1726, 1224 after LIVE. 1865 Due 4 Dec 12:00.
-- 3-repo move: Due lines on 796 (4 Dec 08:00 proof verdict + sitting 2 09:00; 5 Dec 10:00 sitting 3; 12:00 progress). Proof-run result NOT read, needs inspector/executor.
-- Open: watchdog beat stalls in ticks (1871), no PushNotification tool here, beatcheck.py --install owner step, restart-pc.py not in repo.
-- Lessons: merge-OK needs the card with the head marker (merge_ok.ensure_item); a free GitHub comment or plain ask never opens a gate (owner_q gate reads the record). runner.py takes the ISSUE number. False STUCK after a merged or open PR: strip blocked and needs-orchestrator by hand (1841 fixes the runner). Never name the dot/owner or put Slack ids in GitHub text. powershell process listing was denied: do not work around.
+## HANDOFF 2026-12-04 02:35 (fresh start reads this)
+- Owner asleep. Standing owner decisions: no merge-OK gate for PASS + green CI (not hard stops, not CLAUDE.md/permissions/settings; issue 1831 comment); blanket for the 1906 chain. Never self-record a merge-OK: the gate reads the owner record only (I declined for PR 1915).
+- Merged tonight: 1888, 1892, 1893, 1894, 1898, 1901, 1904, 1897, 1911, 1902 (rename factory-), 1912 (merge rule 1910).
+- Open PRs: 1915 (issue 1914, CI shard timeout caps; PASS, green, label owner-merge; owner card asked in the questions issue; main is RED until it merges: merge.py 1915 once the card is answered), 1908 (1906 chain PR 1; body fixed to Refs; cloud review started 02:10, read verdict, merge.py after PASS).
+- Main red: issue 1913 (closes by itself when green); tests shards 1 and 4 time out (playwright install, 1914).
+- 1906 chain (Slack/dot e2e, 12 cases): PR1=1908 (cases 1,8,10 +9,12 pending), PR2 cases 2,3,4,5 (live dot tests by the inspector), PR3 cases 6,7,11 + slack-map table + reports/slack-e2e.md, PR4 morning report by 08:00. Due lines on 1906: 05:00, 07:30. Owner script at the end.
+- Pending: 1905 (owner DM + FACTORY ACK/INFO; worker started), 1895 (watchdog old runner module; NOT started, low memory killed my command; label P0 express ready-for-agent then runner.py 1895), 1860 fast path, 1867 wiring, flake lane 1809/1823/1836/1848.
+- Owner questions waiting (morning round): delete the old lane branch with the kid name in an old commit (privacy), merge-OK for 1915, owner steps: create private factory-dot channel + run the 1899 owner script, run 1910 wording script, 1900 rename script.
+- Not sent: executor task 1614 deploy-tour LIVE line (Due 4 Dec 10:00); 1818 LIVE line; close 1726, 1224 after LIVE; 1226 needs LIVE line; 1865 Due 4 Dec 12:00; 3-repo move 796 Due lines (08:00, 09:00).
+- 1851: game health weekly cloud task does not exist (W48 alarm not a failed run).
+- Lessons: GitHub GraphQL budget guard blocks reads under 20% (reset hourly): avoid extra reads. False STUCK after PR open: strip blocked + needs-orchestrator. Watchdog started before a merge keeps old modules (1895).
 - Rules: usage brake until Sat 5 Dec 17:00; python = C:/Users/97254/miniforge3/python.exe; merge.py only.
