@@ -83,7 +83,6 @@ def accept(ev, owner_id, seen, roy_id=""):
     seen.append(ts); del seen[:-SEEN_MAX]
     return True
 
-ROY_ROLES = ("roy", "dot")      # #1963 the roles whose `ROY REQUEST <id> <text>` the bridge answers
 THREADS_MAX = 50               # #1873 forwarded roy_id threads the inspector may still answer
 REPLY_RE = re.compile(r"FACTORY (OK|NO|ACK|INFO)\b")      # #1905 ACK|INFO are notes only: Handshake/gates still count only OK
 def _id(v): return re.sub(r"[^A-Z0-9]", "", str(v or "")[:16])
@@ -269,10 +268,10 @@ class Bridge:
             if self.approvals is not None and isinstance(ev, dict) and ev.get("type") == "reaction_added" and self.approvals.reaction(ev): self.save(); return ack
             g = self._gate(ev) if self.tiers is not None else None
             if g and not g["ok"]:                                  # refused and audited by Tiers: a Roy request still gets its FACTORY NO, nothing else is answered
-                if g["role"] in ROY_ROLES: self._roy_request(ev, g)
+                if self._roy_sender(g, ev): self._roy_request(ev, g)
                 self.flag("in:tier-" + g["tier"]); self.save(); return ack
             if g and ev.get("type") == "reaction_added" and self._t2_reaction(ev): self.save(); return ack
-            if g and g["role"] in ROY_ROLES and ev.get("type") == "message" and self._roy_request(ev): self.save(); return ack      # #1963 the live dot is ONE account (dot_id = roy_id): Tiers says "dot", its ROY REQUEST is still a request
+            if g and self._roy_sender(g, ev) and ev.get("type") == "message" and self._roy_request(ev): self.save(); return ack      # #1963 the live dot is ONE account (dot_id = roy_id): Tiers says "dot", its ROY REQUEST is still a request
             if g and g["role"] == "dot" and ev.get("type") == "message" and self.tasks is not None and ev.get("channel") == self._tasks_channel():
                 self.tasks.reply(ev.get("user"), ev.get("text") or ""); self.save(); return ack      # forwards to the inspector as quoted data (or refuses and logs)
             if isinstance(ev, dict) and ev.get("type") == "reaction_added" and self.threads is not None:      # #1857 T2: the owner's id on a question thread = the answer
@@ -338,6 +337,11 @@ class Bridge:
         elif ev.get("reaction") not in NO: self.tiers._audit("owner" if ev.get("user") == self.tiers.ids.get("owner") else self.tiers.role(ev.get("user")), "T2", act, "refused", "not a yes reaction")
         return True
 
+    def _roy_sender(self, g, ev):
+        """#1963 whose `ROY REQUEST` is a request: role roy, or the roy_id account itself (the live dot is ONE account, dot_id = roy_id, and Tiers says "dot").
+        A separate dot id (two accounts) gains no request path (#1873 kept it for roy only)."""
+        return g["role"] == "roy" or bool(self.roy_id) and ev.get("user") == self.roy_id
+
     def _roy_request(self, ev, refusal=None):
         """'ROY REQUEST <id> <text>': a TOP-LEVEL post by Roy's id in a subscribed channel -> one hc message to the inspector (id and text kept exactly), answered later
         by FACTORY OK|NO <id> in the same thread. A request the Tiers refused (T2/T3/injection) or the filter drops is answered FACTORY NO here at once, with the reason.
@@ -353,7 +357,7 @@ class Bridge:
         if rid in self.roy: return True                                         # a redelivered event or a repeated id: once
         why = None if refusal is None else refusal["reason"]
         if why is None and scan(clean(body), self.names): why = "the text has a secret, a name or play data; it must not go through Slack"
-        self.note_thread(ch, ts)                                                 # #1963 the inspector may also ACK / INFO in this request's thread, not only answer OK|NO
+        if not why: self.note_thread(ch, ts)                                     # #1963 the inspector may also ACK / INFO in this request's thread (not after a pre-screen FACTORY NO)
         chs, tss = re.sub(r"[^A-Z0-9]", "", str(ch)[:16]), re.sub(r"[^0-9.]", "", ts[:24])
         note = f"> (bridge pre-screen: FACTORY NO {rid} already sent: {why})\n" if why else ""
         rec = self.roy[rid] = {"channel": ch, "ts": ts, "at": self.clock(), "sent": False, "answered": False, "alarmed": False,
