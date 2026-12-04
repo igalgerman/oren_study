@@ -70,7 +70,7 @@ def tick(tell=print, now=None, enabled=True):
         if now - st.get("at", 0) < DAY: return None
         try: wr = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("week_reset")
         except (OSError, ValueError, AttributeError): wr = None
-        m = measures(M.jsonl("usage_hist.jsonl", now - DAY), M.jsonl("usage_sessions.jsonl", now - DAY), now, wr)
+        m = measures(M.jsonl("usage_hist.jsonl", now - DAY), M.records_with_cloud(now - DAY), now, wr)
         try:
             import wakeups; m["empty_wakeups"] = wakeups.count(now, 24, RUNS)      # #1751
         except Exception: pass
@@ -86,4 +86,4 @@ def tick(tell=print, now=None, enabled=True):
     except Exception: return None
 
 if __name__ == "__main__":
-    t = time.time(); print(line(measures(M.jsonl("usage_hist.jsonl", t - DAY), M.jsonl("usage_sessions.jsonl", t - DAY), t), t))
+    t = time.time(); print(line(measures(M.jsonl("usage_hist.jsonl", t - DAY), M.records_with_cloud(t - DAY), t), t))
