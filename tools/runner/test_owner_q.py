@@ -830,6 +830,31 @@ finally:
     _sp.run = _rg; OQ.gate_child_cmd = _cmd
 print("ok owner_q #1679 yes_gate reads UTF-8 under cp1255, unreadable raises")
 
+# ---------- #2093: comments() retries a failed read; unreadable is never "no open question" ----------
+import io as _io, contextlib as _cl
+OQ.CACHE_TTL = 0; OQ.CACHE = tmp / "oq2093.json"; OQ._save({"issue": 205, "posted": []})
+_ok = json.dumps({"data": {"repository": {"issue": {"comments": {"pageInfo": {"hasNextPage": False}, "nodes": [{"body": "x"}]}}}}})
+class Flaky:
+    def __init__(self, fails): self.fails, self.calls = fails, 0
+    def __call__(self, *a, **kw):
+        self.calls += 1
+        if self.calls <= self.fails: return 1, "HTTP 502: bad gateway\nmore"
+        return 0, _ok
+_sl = OQ.time.sleep; OQ.time.sleep = lambda s: None
+_lg = []; _old_log = getattr(OQ, "_log_gh_fail", None)
+try:
+    g = Flaky(2); r = OQ.comments(7, g)
+    assert r == [{"body": "x"}] and g.calls == 3, (r, g.calls)           # fails twice, then succeeds
+    OQ.CACHE.unlink(missing_ok=True); OQ._save({"issue": 205, "posted": []})
+    g = Flaky(9); assert OQ.comments(8, g) is None and g.calls == 3, g.calls   # 3 tries, then None
+    # gate: unreadable -> "unreadable, retry", exit 2, never "no open question"
+    OQ.GH = Flaky(99); OQ.gate_read = lambda n, **k: (None, None)
+    buf = type('B', (_io.StringIO,), {'reconfigure': lambda self, **k: None})()
+    with _cl.redirect_stdout(buf): rc = OQ.main(["gate", "64"])
+    assert rc == 2 and "unreadable, retry" in buf.getvalue() and "no open question" not in buf.getvalue(), buf.getvalue()
+finally: OQ.time.sleep = _sl
+print("ok owner_q #2093 comments retries 3x, gate says unreadable, retry")
+
 # #2095: a guard refusal is told to the caller (reason + retry hint), the pinned questions issue is exempt from slow mode,
 # and a stale low GraphQL-answer reading no longer holds the guard in slow mode
 import budget as BG
