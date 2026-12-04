@@ -492,6 +492,18 @@ with tempfile.TemporaryDirectory() as tmp:
     runs, none = Path(tmp) / "runs", Path(tmp) / "no-config"
     runs.mkdir()
     (runs / "control_sessions.json").write_text(json.dumps({"inspector": {"session": "old", "cwd": "C:/", "started": 1}}))   # before #1128: no model recorded
+    _runs = Path(tmp) / "runs1812"; _runs.mkdir()
+    # #1812: every control start AND every refresh records the session id it started claude with (the path that does not is named)
+    for _r in rc.CONTROL:
+        _argv = _started(_runs, _r, _cm, none); _sid = _argv[_argv.index("--session-id") + 1]
+        assert json.loads((_runs / "control_sessions.json").read_text())[_r]["session"] == _sid, f"start path of {_r} does not record its session id"
+        _before = json.loads((_runs / "control_sessions.json").read_text())[_r]["session"]; _live = Path(tmp) / f"live-{_r}"; _live.write_text("x")
+        _R2 = types.SimpleNamespace(CFG={"main_checkout": "C:/m", "control_models": _cm}, ROOT=Path("C:/m"), HERE=none, pythonw=lambda: "pythonw", RUNS=_runs,
+                                    run=lambda *a, **k: (0, ""), hc=lambda *a, **k: (0, "ok"))
+        rc.refresh(_r, dict(hc=lambda *a: (0, "HANDOFF SAVED"), find=lambda r: {"address": "a", "status": "done"}, start=lambda r: _rc2.start_control(_R2, r, space_id=""),
+                            live_file=_live, queue="", patterns=[], wait_min=1, now=lambda: _live.stat().st_mtime + 5, sleep=lambda s: None, tell=lambda *a: None, log=lambda m: None,
+                            state_file=Path(tmp) / "st.json", fresh_min=10, owner_last=None))
+        assert json.loads((_runs / "control_sessions.json").read_text())[_r]["session"] != _before, f"refresh path of {_r} does not record its new session id"
     # a restarted inspector reports model sonnet (argv + the record), and the first start says so in the log
     assert _model_of(_started(runs, "inspector", _cm, none)) == ("sonnet", "medium")
     rec = json.loads((runs / "control_sessions.json").read_text())["inspector"]
