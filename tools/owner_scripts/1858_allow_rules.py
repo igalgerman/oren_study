@@ -39,7 +39,7 @@ def matches(rl, command):
     p = m.group(1); return command == p or command.startswith(p + " ")
 
 def main(check=False, root=None, backup_dir=None):
-    """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
+    """-> 0 done / already done, 1 nothing changed (a reason is printed), 3 stopped half-way (what to undo is printed; 2 is only for an unknown flag)."""
     root = Path(root or Path(__file__).resolve().parents[2]); f = root / SETTINGS
     cur_text = None; data = {}
     if f.exists():
@@ -59,7 +59,7 @@ def main(check=False, root=None, backup_dir=None):
         else: bak.write_text("", encoding="utf-8"); print(f"No settings file before; empty marker: {bak}")
         data.setdefault("permissions", {}).setdefault("allow", []).extend(new)
         f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    except OSError as e: print(f"Stopped half-way ({type(e).__name__}). Undo: restore {bak} over {f} (empty marker = delete {f})"); return 2
+    except OSError as e: print(f"Stopped half-way ({type(e).__name__}). Undo: restore {bak} over {f} (empty marker = delete {f})"); return 3
     print(f"Done. Added {len(new)} rules. Undo: restore {bak} over {f}" + (" (empty marker = delete the file)" if cur_text is None else "")); return 0
 
 def parse(argv):
