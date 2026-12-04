@@ -237,6 +237,7 @@ cf_set = lambda p: (0, {"result": {"deployment_configs": {"production": {"env_va
 cf_none = lambda p: (0, {"result": {"deployment_configs": {"production": {"env_vars": {}}}}})
 assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_set, now=NOW, cfg={}), skip_if=pk["skip_if"]) == "done" and not fk.rows    # already set: no ask
 assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_none, now=NOW, cfg={}), skip_if=pk["skip_if"]) == "added" and len(fk.rows) == 1
+T.SEED = Path(tempfile.mkdtemp()) / "e.json"; T.SEED.write_text("[]")   # tick test: no seed items
 sent = []; T.tick(now=NOW, send=sent.append, ctx=T.Ctx(gh=lambda p: (1, None), cf=cf_set, now=NOW, cfg={}), c=C)
 assert [r["status"] for r in fk.rows.values()] == ["open"] and not [m for m in sent if m.startswith("✓")], sent   # secret set later: the item stays open
 # ---- #1308: a console error (403 wrong key, 0 no network) fails loudly: non-zero exit, one line naming the cause, never an empty list ----
