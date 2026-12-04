@@ -1425,7 +1425,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 window.__buildCheck=buildCheck;
 /* #1455 an automated session (browser driven by a script: tour, tests, desktop checks; a PR preview; this PC) carries auto:1 on its session-start event; the play tools skip it unless asked for it */
 const isAuto=()=>!!(navigator.webdriver||window.__auto||/[?&]auto=1(&|$)/.test(location.search)||/^(localhost|127\.0\.0\.1|pr-\d+\.)/.test(location.hostname));
-const EV={k:'oren4-ev',tap:null,sid:(Math.random().toString(36).slice(2)+'0000000000').slice(0,10),n:0,cap:20000,fail:0,max:600,buf:[],last:0,busy:0,drop:0,dm:0,t0:Date.now(),s:'',sT:Date.now(),m:'',q:'',lv:'',qT:0,lf:0};window.__EV=EV;
+const EV={k:'oren4-ev',tap:null,sid:(Math.random().toString(36).slice(2)+'0000000000').slice(0,10),n:0,cap:20000,fail:0,max:600,buf:[],last:0,busy:0,drop:0,dm:0,t0:Date.now(),s:'',sT:Date.now(),m:'',q:'',lv:'',qT:0,lf:0,act:Date.now(),hid:0};window.__EV=EV;
 try{const o=JSON.parse(localStorage.getItem(EV.k)||'null');if(o&&Array.isArray(o.ev))EV.buf=o.ev.slice(-EV.max).map(e=>(e.osid||(e.osid=o.sid),e));EV.drop+=Math.max(0,o.ev.length-EV.buf.length);}catch(e){}
 /* #1072 the buffer never loses events silently: every event cut by the trim (new events or a failed send put back) is counted in EV.drop; a 'drp' marker
    {n:new drops,tot:all drops} rides at the front of the next batch (EV.dm = drops already marked), so the count reaches the server without a session-end event.
@@ -1442,18 +1442,20 @@ function track(k,d,force){try{if(kidSave)return;if(EV.n>=EV.cap&&!force){EV.drop
 /* the state an error is attached to: screen, mission, question id, level, stars */
 function evSnap(){let st=0;try{st=EV.lv&&save.s[EV.lv]!=null?save.s[EV.lv]|0:((save.tl||{})[EV.m]||{}).s|0;}catch(e){}return {s:EV.s,m:EV.m,q:EV.q,lv:EV.lv||EV.m,st};}
 const evHash=s=>{let h=5381;s=String(s);for(let i=0;i<s.length;i++)h=(h*33+s.charCodeAt(i))>>>0;return h.toString(36);};
-function evScreen(id){const now=Date.now();if(id===EV.s)return;track('scr',{s:id,from:EV.s,ms:EV.s?now-EV.sT:0});EV.s=id;EV.sT=now;}
+/* #1927 a quiet stretch (30 s+ without a tap, key or touch) on a screen with no open question: logged when it ends as 'quiet' (own key: 'idle' is the unanswered question, counted by game_health K2/C4), with the screen and the seconds */
+function evIdle(now){const g=now-(EV.act||now);EV.act=now;if(g>=30000&&EV.s&&EV.s!=='sPlay'&&!EV.hid&&!(EV.qOpen&&EV.qS===EV.s))track('quiet',{s:EV.s,m:EV.m,ms:g});}
+function evScreen(id){const now=Date.now();if(id===EV.s)return;evIdle(now);track('scr',{s:id,from:EV.s,ms:EV.s?now-EV.sT:0});EV.s=id;EV.sT=now;}
 /* #641 why a mission started: the tap (target + screen) in the 3 s before it, else auto (picked by the game) */
 /* #839 a mission opened from inside another one says who opened it (evVia('stories-list'|'feel'|'topic-card'), valid 3 s, used once) */
 let EVV=null;function evVia(v){EVV={v:String(v),t:Date.now()};}
-function evMission(m,lv){EV.m=String(m||'');EV.lv=lv?String(lv):'';EV.q='';const tp=EV.tap&&Date.now()-EV.tap.t<3000?EV.tap:null;const vv=EVV&&Date.now()-EVV.t<3000?EVV.v:'';EVV=null;
+function evMission(m,lv){EV.m=String(m||'');EV.lv=lv?String(lv):'';EV.q='';EV.qOpen=0;const tp=EV.tap&&Date.now()-EV.tap.t<3000?EV.tap:null;const vv=EVV&&Date.now()-EVV.t<3000?EVV.v:'';EVV=null;
   track('mis',Object.assign({m:EV.m,lv:EV.lv},vv?(tp?{via:vv,tg:tp.tg}:{via:vv}):tp?{via:tp.s||'',tg:tp.tg}:{auto:1}));}
 /* #1073 real task time: the time the game was paused (pause overlay) is left out of the answer time (ms) and said in pz */
 EV.pzAcc=0;EV.pzT=0;EV.qPz=0;const evPz=()=>EV.pzAcc+(EV.pzT?Date.now()-EV.pzT:0);
-function evQ(key,d){EV.q=evHash(key);EV.qT=Date.now();EV.qPz=evPz();track('q',Object.assign({q:EV.q},d));}
+function evQ(key,d){EV.q=evHash(key);EV.qOpen=1;EV.qS=EV.s;EV.qT=Date.now();EV.qPz=evPz();track('q',Object.assign({q:EV.q},d));}
 /* #436: a tap in the first 400 ms of a new question is ignored, so a double tap from the last question cannot answer this one */
 function tapTooSoon(){return !!EV.qT&&Date.now()-EV.qT<D(400);}
-function evAns(ok,d){const pz=Math.max(0,evPz()-EV.qPz);track('ans',Object.assign({q:EV.q,ok:ok?1:0,ms:EV.qT?Math.max(0,Date.now()-EV.qT-pz):-1},pz>0?{pz}:{},d));}
+function evAns(ok,d){if(ok)EV.qOpen=0;const pz=Math.max(0,evPz()-EV.qPz);track('ans',Object.assign({q:EV.q,ok:ok?1:0,ms:EV.qT?Math.max(0,Date.now()-EV.qT-pz):-1},pz>0?{pz}:{},d));}
 function evStKeep(){try{localStorage.setItem('oren4-evst',JSON.stringify({sid:EV.sid,st:EV.st}));}catch(x){}}
 /* #1073 a page that ends with no page-hide (killed tab, crash, power) leaves no session end: this heartbeat (session, last mission, events so far, time) is kept every minute and after each send; the next load that finds one with no end flag logs it as a 'lost' row (ago = seconds since the page last showed life) */
 /* #1073 review: the end flag is sticky (EV.ended): pagehide sets it, and the sends that follow (evFlush('hide') -> evKeep -> evLive) keep writing end:1 instead of a fresh heartbeat; a page restored from bfcache (pageshow persisted) lives on and clears it */
@@ -1516,7 +1518,8 @@ function evDevice(){const n=navigator,ua=n.userAgent||'',w=Math.min(screen.width
   track('ss',evDevice());const l=EV.buf[EV.buf.length-1];if(l&&l.k==='ss'){EV.ssE=l;setTimeout(evStart,300);}};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
   addEventListener('load',()=>setTimeout(()=>{try{const nv=performance.getEntriesByType('navigation')[0];if(nv)track('perf',{load:Math.round(nv.loadEventStart||nv.duration),dcl:Math.round(nv.domContentLoadedEventEnd),ttfb:Math.round(nv.responseStart)});}catch(e){}},0));
   try{new PerformanceObserver(l=>{for(const x of l.getEntries())if(x.duration>200&&EV.lf<50){EV.lf++;track('lf',{ms:Math.round(x.duration)});}}).observe({type:'longtask',buffered:true});}catch(e){}
-  document.addEventListener('click',e=>{try{const t=e.target&&e.target.closest?e.target.closest('button,a,input,select,label,[role=button],[onclick],[id],[data-act]')||e.target:null;if(!t||!t.tagName)return;
+  for(const t of ['keydown','pointerdown'])document.addEventListener(t,()=>{try{evIdle(Date.now());}catch(e){}},true);/* #1927 keys and touches are activity too */
+  document.addEventListener('click',e=>{try{evIdle(Date.now());const t=e.target&&e.target.closest?e.target.closest('button,a,input,select,label,[role=button],[onclick],[id],[data-act]')||e.target:null;if(!t||!t.tagName)return;
     const c=t.classList&&t.classList[0];const d={tg:t.id?'#'+t.id:c?t.tagName.toLowerCase()+'.'+c:t.tagName.toLowerCase()};
     /* #1073 a button says what it is with data-act (two buttons of one class are no longer the same tap); a tap on a drawing (svg) that has no label of its own gives the place it landed (percent of the drawing) */
     const ac=e.target.closest&&e.target.closest('[data-act]');if(ac&&ac.dataset.act)d.tg='@'+String(ac.dataset.act).slice(0,40);
@@ -1527,7 +1530,7 @@ function evDevice(){const n=navigator,ua=n.userAgent||'',w=Math.min(screen.width
   /* #1073 resize and orientation changes: one row after the changes stop (at most 30 a session) */
   {let rt=0;const rz=()=>{clearTimeout(rt);rt=setTimeout(()=>{if((EV.rz|0)>=30)return;EV.rz=(EV.rz|0)+1;track('rsz',{vw:innerWidth,vh:innerHeight,or:innerWidth>innerHeight?'l':'p'});},500);};addEventListener('resize',rz);addEventListener('orientationchange',rz);}
   setInterval(()=>{evLive();evFlush('tick');},60000);
-  document.addEventListener('visibilitychange',()=>{track('vis',{v:document.visibilityState==='visible'?1:0});if(document.visibilityState==='hidden')evFlush('hide');});
+  document.addEventListener('visibilitychange',()=>{EV.hid=document.visibilityState==='visible'?0:1;EV.act=Date.now();/* #1927 a hidden tab is not quiet time */track('vis',{v:document.visibilityState==='visible'?1:0});if(document.visibilityState==='hidden')evFlush('hide');});
   addEventListener('pageshow',e=>{if(e&&e.persisted){EV.ended=0;evLive();}});
   addEventListener('pagehide',e=>{evLive(1);track('se',Object.assign({why:e&&e.persisted?'bfcache':'close',dur:Math.round((Date.now()-EV.t0)/1000),n:EV.n,drop:EV.drop,fail:EV.fail},(({szb,lst,...r})=>r)(evStat()))/* the server keeps 20 fields per event: the session end leaves out the last size and status */,true);evFlush('hide');});})();
 const COACH_DONE={tour:1,home:99,hub:99,group:99,map:99,'i-city':1,'i-map':1,'i-king':1,'i-arc':1};
@@ -1626,8 +1629,8 @@ async function cloudInit(){
   if(cloudInit.busy)return;cloudInit.busy=1;/* #1608: one run at a time (the 'online' event can fire while a retry timer waits) */
   try{for(let i=0;i<40&&!window.__site&&!(window.claude&&window.claude.use);i++)await new Promise(r=>setTimeout(r,100));
     if(!window.claude||!window.claude.use){if(!/^https?:$/.test(location.protocol)||window.__noFamily)return;
-      FAM.id=FAMILY;const ref=famRef(FAMILY);try{const snap=await ref.get();if(snap.exists){FAM.sf=snap.sf||0;FAM.upT=+snap.data().upT||0;famFresh();mergeIn(snap.data());}}catch(e){if(e&&e.st===401)return;/* #1608 any failed first read (server error, timeout) is retried with a growing wait, not only 'offline'; before this a PC browser stayed unsynced for the whole session */const n=cloudInit.n=(cloudInit.n|0)+1;if(!cloudInit.on){cloudInit.on=1;addEventListener('online',()=>{if(!FAM.on)cloudInit();});}setTimeout(()=>{if(!FAM.on)cloudInit();},(window.__famRetry!=null?window.__famRetry:5000)*Math.min(12,Math.pow(2,n)));return;}
-      const old=oldFamId();let moved=!old;if(old)try{const os=await famRef(old).get();if(os.exists)mergeIn(os.data());moved=true;}catch(e){}
+      FAM.id=FAMILY;const ref=famRef(FAMILY);try{const snap=await ref.get();if(snap.exists){FAM.sf=snap.sf||0;FAM.upT=+snap.data().upT||0;famFresh();mergeIn(snap.data());}}catch(e){if(e&&e.st===401)return;/* #1608 any failed first read (server error, timeout) is retried with a growing wait, not only 'offline'; before this a PC browser stayed unsynced for the whole session */const n=cloudInit.n=(cloudInit.n|0)+1;track('famretry',{n,ok:0,st:e&&e.st|0,wait:Math.round((window.__famRetry!=null?window.__famRetry:5000)*Math.min(12,Math.pow(2,n))/1000)});if(!cloudInit.on){cloudInit.on=1;addEventListener('online',()=>{if(!FAM.on)cloudInit();});}setTimeout(()=>{if(!FAM.on)cloudInit();},(window.__famRetry!=null?window.__famRetry:5000)*Math.min(12,Math.pow(2,n)));return;}
+      if(cloudInit.n&&!cloudInit.lg){cloudInit.lg=1;track('famretry',{n:cloudInit.n,ok:1});}/* #1927 the first read that worked after failed ones */const old=oldFamId();let moved=!old;if(old)try{const os=await famRef(old).get();if(os.exists)mergeIn(os.data());moved=true;}catch(e){}
       cloud.ref=ref;FAM.on=true;try{localStorage.setItem(KEY,JSON.stringify(save));if(!old)localStorage.setItem('oren4-family',FAMILY);/* #1614 merged with the family copy: synced from now on */}catch(e){}cloud.dirty=true;FAM.force=true;await cloudFlush();FAM.force=false;
       if(moved&&!cloud.dirty)try{localStorage.setItem('oren4-family',FAMILY);}catch(e){}
       setInterval(famPull,60000);addEventListener('online',()=>{cloud.next=0;cloud.dirty=true;cloudSave();});addEventListener('pagehide',()=>{ftStamp();famKeep();if(cloud.dirty){FAM.force=true;FAM.hide=true;cloud.next=0;cloudFlush().finally(()=>{FAM.force=false;FAM.hide=false;});}});/* #1613 closing the tab: the last change is in the browser copy (famKeep). The upload here is a GET then a PUT and rarely finishes once the page unloads; the real guarantee is the next visit, which pulls first and then uploads the kept change (its field stamp is newer, so an older value never wins) */
@@ -6067,8 +6070,10 @@ T.timeLeft=()=>{const x=T.limLeft();return x&&x.min!=null?x.min:null;};
 /* more minutes for today, on top of what is left */
 const pnow=()=>{O.persist();O.famNow&&O.famNow();};
 /* "he has 0 more minutes" (#132): his device shows the gentle stop screen on its next sync */
-function stopNow(){LIM().today={d:O.today(),min:usedMin()};pnow();}
-function grant(v){const l=LIM(),x=limNow();const base=x&&x.min&&x.min>usedMin()?x.min:usedMin();l.today=giveT(base,v);pnow();}
+function stopNow(){LIM().today={d:O.today(),min:usedMin()};limLog('stop',0);pnow();}
+/* #1927 play log: the limit was changed (w: daily, grant, none, stop, reset; min: the minutes, 0 without), numbers only */
+function limLog(w,min){O.track&&O.track('limset',{w,min:min|0});}
+function grant(v){const l=LIM(),x=limNow();const base=x&&x.min&&x.min>usedMin()?x.min:usedMin();l.today=giveT(base,v);limLog('grant',v);pnow();}
 const pdOpen={};/* which "more" sections stay open when the panel redraws */
 T.keepOpen=(d,key)=>{if(key in pdOpen)d.open=pdOpen[key];d.addEventListener('toggle',()=>{pdOpen[key]=d.open;});return d;};/* a details keeps its open/closed state when the panel redraws (#1528) */
 const pdet=(box,key,title)=>{const d=document.createElement('details');d.className='pdet';d.innerHTML=`<summary>${title}</summary>`;const inner=h('div','pdin');d.appendChild(inner);if(pdOpen[key])d.open=true;d.addEventListener('toggle',()=>{pdOpen[key]=d.open;});box.appendChild(d);return inner;};
@@ -6084,26 +6089,26 @@ function timeTab(box){const l=LIM(),x=limNow(),left=T.limLeft(),t=todayL();
   const shw=()=>{nv.textContent=gm+' דק׳';go.firstChild.textContent='יש לו עוד '+gm+' דק׳';try{localStorage.setItem(GM,gm);}catch(e){}};
   mn.setAttribute('aria-label','פחות');pl.setAttribute('aria-label','יותר');
   mn.onclick=()=>{gm=Math.max(1,gm-1);shw();};pl.onclick=()=>{gm=Math.min(60,gm+1);shw();};
-  go.onclick=()=>{l.today=giveT(usedMin(),gm);pnow();sfx.yes&&sfx.yes(1);panel('time');};
+  go.onclick=()=>{l.today=giveT(usedMin(),gm);limLog('grant',gm);pnow();sfx.yes&&sfx.yes(1);panel('time');};
   stp.append(pl,nv,mn);/* RTL: "+" first = on the right, where the eye starts */g.append(stp,go);shw();ts.appendChild(g);
   const more=pdet(ts,'tmore','עוד אפשרויות');
   const pr=h('div','popt');
-  mk(pr,'ללא הגבלה',()=>{l.today={d:O.today(),none:1};pnow();},t&&t.none);if(t)mk(pr,'↺ כמו כל יום',()=>{l.today=null;pnow();});
+  mk(pr,'ללא הגבלה',()=>{l.today={d:O.today(),none:1};limLog('none',0);pnow();},t&&t.none);if(t)mk(pr,'↺ כמו כל יום',()=>{l.today=null;limLog('reset',0);pnow();});
   mk(pr,'⏹ לסיים עכשיו',stopNow).classList.add('bad');more.appendChild(pr);
   const ds=sec(pdet(box,'tdaily','🗓️ הגבלה קבועה לכל יום'),'הגבלה קבועה לכל יום','<div class="pnote">נספר רק זמן פעיל. נועם רואה למעלה כמה נשאר. בסוף הזמן — מסך "נתראה מחר"; אם נועם באמצע פעילות, הוא מסיים אותה (עד 5 דקות). שינוי מהטלפון שלכם מגיע למכשיר של נועם תוך כדקה.</div>');
-  const dr=h('div','popt','<span>דקות ביום:</span>');[[0,'ללא'],[20,'20'],[30,'30'],[45,'45'],[60,'60'],[90,'90']].forEach(([v,n])=>{const b=h('button','pchip'+((l.daily|0)===v?' on':''),n);b.onclick=()=>{l.daily=v;O.persist();panel('time');};dr.appendChild(b);});ds.appendChild(dr);
+  const dr=h('div','popt','<span>דקות ביום:</span>');[[0,'ללא'],[20,'20'],[30,'30'],[45,'45'],[60,'60'],[90,'90']].forEach(([v,n])=>{const b=h('button','pchip'+((l.daily|0)===v?' on':''),n);b.onclick=()=>{l.daily=v;limLog('daily',v);O.persist();panel('time');};dr.appendChild(b);});ds.appendChild(dr);
   const br=h('div','popt','<span>לא לשחק אחרי:</span>');[[0,'ללא'],[18,'18:00'],[19,'19:00'],[20,'20:00'],[21,'21:00']].forEach(([v,n])=>{const b=h('button','pchip'+((l.bed|0)===v?' on':''),n);b.onclick=()=>{l.bed=v;O.persist();panel('time');};br.appendChild(b);});ds.appendChild(br);
   const fr=h('div','popt','<span>בסוף הזמן:</span>');const fb=h('button','pchip'+(l.nofin?'':' on'),'לסיים את מה שהתחיל');fb.onclick=()=>{if(l.nofin)delete l.nofin;else l.nofin=1;O.persist();panel('time');};fr.appendChild(fb);ds.appendChild(fr);
   const sr=h('div','popt','<span>כשהמשימות נגמרות:</span>');const sb=h('button','pchip'+(l.stopDone?' on':''),'לעצור אותו כשסיים את משימות היום');sb.onclick=()=>{if(l.stopDone)delete l.stopDone;else l.stopDone=1;pnow();panel('time');};sr.appendChild(sb);ds.appendChild(sr);}
 /* enforcement on the kid side */
-let warned={},lockEl=null,lockKind='',tEnd=0,grace=0,graceEl=null,lastPull=0;
+let warned={},lockEl=null,lockKind='',lockK='',lockT=0,tEnd=0,grace=0,graceEl=null,lastPull=0;
 const unlockMsg='אַבָּא אוֹ אִמָּא נָתְנוּ לְךָ עוֹד זְמַן! 🎉';
-function unlock(happy){if(lockEl){lockEl.remove();lockEl=null;}document.body.classList.remove('tlocked');if(happy){const pr=T.S().prof||{};const c=h('div','tlock tyay',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${unlockMsg}</h2></div>`);document.body.appendChild(c);sfx.win();O.rain&&O.rain();O.say(T.spk(unlockMsg));setTimeout(()=>c.remove(),3500);c.onclick=()=>c.remove();}if((O.save.snd|0)>=2)O.musicStart();}
-function timeUp(kind){if(lockEl&&lockEl.isConnected)return;endGrace();/* #838 play log: today's time is over (kind: bed, done, time), once per showing */O.track&&O.track('timeup',{kind});O.hush&&O.hush();O.musicStop();const n=doneN();lockKind=kind;const pr=T.S().prof||{};
+function unlock(happy,why){if(lockEl){O.track&&O.track('tuend',{kind:lockK,why:why||'sync',ms:Date.now()-lockT});/* #1927 the time-up screen closed: how it was left (parent = he gave time, sync = the limit changed elsewhere) and how long it was up */lockEl.remove();lockEl=null;}document.body.classList.remove('tlocked');if(happy){const pr=T.S().prof||{};const c=h('div','tlock tyay',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${unlockMsg}</h2></div>`);document.body.appendChild(c);sfx.win();O.rain&&O.rain();O.say(T.spk(unlockMsg));setTimeout(()=>c.remove(),3500);c.onclick=()=>c.remove();}if((O.save.snd|0)>=2)O.musicStart();}
+function timeUp(kind){if(lockEl&&lockEl.isConnected)return;endGrace();/* #838 play log: today's time is over (kind: bed, done, time), once per showing */O.track&&O.track('timeup',{kind});lockK=kind;lockT=Date.now();O.hush&&O.hush();O.musicStop();const n=doneN();lockKind=kind;const pr=T.S().prof||{};
   const head=kind==='bed'?'זְמַן לָנוּחַ':kind==='ask'?'עָשִׂיתָ הַרְבֵּה הַיּוֹם!':kind==='done'?'סִיַּמְתָּ אֶת הַמְּשִׂימוֹת שֶׁל הַיּוֹם!':'הַזְּמַן שֶׁל הַיּוֹם הִסְתַּיֵּם, עָשִׂיתָ הַרְבֵּה!';
   lockEl=h('div','tlock',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${head}</h2><div class="sub">כָּל הַכָּבוֹד הַיּוֹם, נוֹעַם!${n?` סִיַּמְתָּ ${n===1?'מְשִׂימָה אַחַת':`${n} מְשִׂימוֹת`}.`:''}<br>הַמֹּחַ וְהַגּוּף צְרִיכִים גַּם לָנוּחַ וּלְשַׂחֵק בַּחוּץ.<br>הַכֹּל שָׁמוּר. נִתְרָאֶה מָחָר 👋</div></div>`);
   const row=h('div','btnrow');const pb=h('button','bigbtn plain sm tpb','🔒 <span>להורים</span>');/* #8: a small parent button, not a kid button */pb.onclick=()=>login(()=>{const ov=$('#ov');ov.hidden=false;ov.innerHTML=kind==='done'||kind==='ask'?'<div class="card"><h2>להמשיך לשחק היום?</h2></div>':'<div class="card"><h2>כמה להוסיף להיום?</h2></div>';const r=h('div','btnrow');
-      const give=f=>{f();if(kind==='bed')LIM().bedOff=O.today();if(kind==='done')LIM().doneOff=O.today();pnow();ov.hidden=true;parentOn=false;unlock(false);};
+      const give=f=>{f();if(kind==='bed')LIM().bedOff=O.today();if(kind==='done')LIM().doneOff=O.today();pnow();ov.hidden=true;parentOn=false;unlock(false,'parent');};
       if(kind==='done'||kind==='ask'){const b=h('button','bigbtn sm','<span>להמשיך לשחק היום</span>');b.onclick=()=>give(()=>{});r.appendChild(b);}
       else[[10,'+10 דק׳'],[20,'+20 דק׳'],[30,'+30 דק׳']].forEach(([v,n2])=>{const b=h('button','bigbtn sm','<span>'+n2+'</span>');b.onclick=()=>give(()=>grant(v));r.appendChild(b);});
       const c=h('button','bigbtn plain sm','<span>ביטול</span>');c.onclick=()=>{ov.hidden=true;parentOn=false;};r.appendChild(c);ov.firstChild.appendChild(r);});
