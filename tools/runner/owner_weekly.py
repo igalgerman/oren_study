@@ -4,7 +4,7 @@
   2. game health     = the #1069 weekly page (HOME/game_health/page.json): the word and the red checks, as check ids + Hebrew labels, never a number
   3. play report     = a LINK to the owner's private report pages (they open only with his key); the numbers are never copied here
   4. fixed by itself = the self-fixes of the last 7 days (.runs/health/act.json and HOME/game_health/act.json): per check how many times
-It is pushed like the other cards: POST /api/console/state, project `weekly`, push key (the Worker keeps only these fields and shows them only with the read key).
+It is pushed like the other cards: through console_state.post (the one writer), project `weekly`, push key (the Worker keeps only these fields and shows them only with the read key).
 Privacy (#786): reads only finished, play-free products (colours, check ids, area-free Hebrew labels, counts of self-fixes); text copied from a file is cut to a
 closed shape (`ident` / `text`), so a number or a sentence from play cannot ride along. Plain script, no gh call.
 Run: python3 tools/runner/owner_weekly.py   (builds and prints the page; pushes nothing)"""
