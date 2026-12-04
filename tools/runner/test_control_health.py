@@ -73,6 +73,16 @@ assert f.tg_out == [] and f.notes == []
 f, st = Fake(), {}; f.screen = "thinking...\n"
 run(f, ts, 29, st); assert f.tg_out == []
 run(f, ts, 31, st, start=30); assert len(f.tg_out) == 1 and "frozen" in f.notes[0][1], (f.tg_out, f.notes)
+# #2123: final answer + empty prompt + '1 shell' status, state working for 40 min -> no alarm, rule logged
+f, st = Fake(), {}; logs = []; f.log = logs.append
+f.screen = "● All done, issue closed.\n\n╭──────────╮\n│ >        │\n╰──────────╯\n  ? for shortcuts · 1 shell\n"
+run(f, ts, 40, st); assert f.tg_out == [] and f.notes == [], (f.tg_out, f.notes)
+assert any("idle-prompt" in l for l in logs), logs
+# #2123: spinner line, screen unchanged 40 min -> alarm once, rule logged
+f, st = Fake(), {}; logs = []; f.log = logs.append
+f.screen = "✻ Thinking… (2400s · esc to interrupt)\n\n╭──────────╮\n│ >        │\n╰──────────╯\n  ? for shortcuts\n"
+run(f, ts, 40, st); assert len(f.tg_out) == 1 and "frozen" in f.notes[0][1], (f.tg_out, f.notes)
+assert any("active-screen-unchanged" in l for l in logs), logs
 # done / idle with nothing to do is healthy and a working session is not read early
 f, st = Fake(), {}; f.state, f.screen = "done", "ready\n"; run(f, ts, 90, st); assert f.tg_out == [] and f.reads == 0
 f, st = Fake(), {}; f.state, f.screen = "idle", "ready\n"; run(f, ts, 90, st); assert f.tg_out == []
