@@ -107,6 +107,10 @@ handoff_hard_tokens = 250000    # #1262: at this size the refresh is forced at t
 handoff_overdue_force = true    # #1262: false = turns the forcing back (over 30 min / hard size then wait for the busy and quiet checks again)
 handoff_hard_min_gap_min = 20   # #1383: over the hard size handoff_every_h does not hold the refresh; only this short gap since the last refresh does (no loop)
 handoff_hard_alarm_min = 45     # #1383: over the hard size and still not refreshed after this long = ONE alarm naming the role and the reason (a busy role got one HANDOFF NOW first)
+handoff_overlap = false         # #1382: true = a control session over its context limit is replaced by overlap (fresh copy starts, names swap when the owner is quiet, the old copy finishes and closes; no quiet moment needed); false = today's refresh (handoff_auto rules)
+handoff_overlap_save_min = 10   # #1382: the old copy gets this long to save its handoff (else an alarm, nothing started)
+handoff_overlap_spawn_min = 10  # #1382: the fresh copy gets this long to come up (else it is closed and an alarm is raised)
+handoff_overlap_close_min = 30  # #1382: the old copy gets this long to finish and close after the swap (else an alarm, hourly, never a silent twin)
 handoff_never_idle = true       # #1654: a control session that never goes idle (status working) and is over handoff_context_tokens handoff_never_idle_after_min gets ONE HANDOFF NOW and is refreshed handoff_never_idle_wait_s later, at a quiet moment (owner silent handoff_request_quiet_min); false = off
 handoff_never_idle_roles = ["orchestrator"]   # #1654: the roles this applies to (the owner-facing roles are never refreshed mid-turn)
 handoff_never_idle_after_min = 5   # #1654: over the limit this long and still working = never idle (the 160k bound of the orchestrator: handoff_alarm_min 30 is too late)

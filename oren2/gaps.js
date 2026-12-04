@@ -154,13 +154,13 @@ function race(back){O.setScreen('sTal','city',back);T.hudT('מֵרוֹץ מִל�
   go.onclick=()=>{if(mic&&T.needPerm)T.needPerm('dictation','כְּדֵי לִקְרֹא בְּקוֹל צָרִיךְ אִשּׁוּר שֶׁל הוֹרֶה לַמִּיקְרוֹפוֹן.');raceRun(back,mic?dict:null);};}
 function raceRun(back,d){/* #426: no record line, the stars are the reward (the best count stays in tl['read-flu'].b for the parent) */O.setScreen('sTal','city',back);const s=$('#sTal');s.innerHTML='';O.hush();
   const R=Math.max(1,level('nik',RUNG.length)-1);let pool=[];const nextW=()=>{if(!pool.length)pool=shuffle(WD.filter(w=>w.r<=R));return pool.pop();};
-  let w=nextW(),count=0,shown=Date.now(),live=true;const t0=Date.now();
+  let w=nextW(),count=0,nq=0,shown=Date.now(),live=true;const t0=Date.now();T.evq('read-flu','w0',R);/* #1924 one question event per shown word, one answer per tap (a skip is wrong); ids and numbers only */
   const bar=h('div','gp-time','<i></i>');const card=h('div','prq tqc gp-race',`<div class="bigw" id="gpW">${w.w}</div><div class="gp-cnt">✓ <b id="gpN">0</b></div>${d?'<div class="heard" id="gpH">מַקְשִׁיב...</div>':''}`);
   const row=h('div','btnrow');const ok=h('button','bigbtn','✓ <span>קָרָאתִי</span>');const skip=h('button','bigbtn plain sm',ICON.skip+'<span>דַּלֵּג</span>');
   if(!d)row.appendChild(ok);row.appendChild(skip);s.append(bar,card,row);
   const hud=()=>T.hudT('מֵרוֹץ מִלִּים',`<div class="chip">${Math.max(0,Math.ceil(SECS-(Date.now()-t0)/1000))}</div>`);hud();
-  const show=()=>{$('#gpW').textContent=w.w;shown=Date.now();const e=$('#gpW');e.classList.remove('flashin');void e.offsetWidth;e.classList.add('flashin');};
-  const advance=good=>{if(!live)return;if(good){count++;$('#gpN').textContent=count;sfx.pop(count%8+1);}w=nextW();show();};
+  const show=()=>{$('#gpW').textContent=w.w;shown=Date.now();T.evq('read-flu','w'+(++nq),R);const e=$('#gpW');e.classList.remove('flashin');void e.offsetWidth;e.classList.add('flashin');};
+  const advance=good=>{if(!live)return;T.eva('read-flu',good?1:0,R,0);if(good){count++;$('#gpN').textContent=count;sfx.pop(count%8+1);}w=nextW();show();};
   ok.onclick=()=>{if(Date.now()-shown<500)return;advance(true);};skip.onclick=()=>advance(false);
   T.setKey(e=>{if(!d&&(e.key===' '||e.key==='Enter')){e.preventDefault&&e.preventDefault();ok.click();}});
   /* the voice text of one breath grows ("חתול כלב ..."): look for the shown word only after what was already matched */

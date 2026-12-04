@@ -36,7 +36,7 @@ function run(back){const LN=window.LEARN;let lv=1;
   const q=c=>wrap.querySelector(c),gap=q('.brgap'),say=q('.brsay'),num=q('.brnum'),chk=q('.brcheck'),hero=q('.brhero'),marks=wrap.querySelectorAll('.brmark');
   const setVal=v=>{val=Math.max(0,Math.min(MAXV,v));num.textContent=val;};
   const hook=()=>{window.__bridge={width:widths[i],round:i,level:lv,widths:widths.slice()};};
-  const show=first=>{const w=widths[i];lock=false;missed=false;t0=Date.now();setVal(0);
+  const show=first=>{const w=widths[i];lock=false;missed=false;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(widths[i]),{m:ID,lv});setVal(0);
     gap.innerHTML=Array.from({length:w},(_,k)=>`<i class="brcell${(k+1)%5===0?' five':''}"></i>`).join('');gap.dataset.w=w;
     hero.style.transition='none';hero.classList.remove('over');void hero.offsetWidth;hero.style.transition='';
     say.textContent=first?INTRO:ORD[i].say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
@@ -45,10 +45,10 @@ function run(back){const LN=window.LEARN;let lv=1;
     setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
   q('.brminus').onclick=()=>{if(!lock)setVal(val-1);};q('.brplus').onclick=()=>{if(!lock)setVal(val+1);};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const w=widths[i];
-    if(val!==w){if(!missed){missed=true;err++;if(LN&&LN.record)try{LN.record(SK,false,true,Date.now()-t0);}catch(e){}}
+    if(val!==w){if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(e){}}
       O.sfx.no();const m=val<w?SHORT:LONG;say.textContent=m;O.say(T.spk(m));return;}
     lock=true;chk.disabled=true;
-    if(!missed&&LN&&LN.record)try{LN.record(SK,true,true,Date.now()-t0);}catch(e){}
+    if(!missed&&LN&&LN.record)try{(O.evAns&&O.evAns(1,{m:ID,lv,tr:0}),LN.record(SK,true,true,Date.now()-t0));}catch(e){}
     const g=missed?1:2;gems+=g;O.addGems(g,chk);O.sfx.ok(i);
     /* the world changes: the planks lay down across the gap, the hero walks over, the road mark is built */
     gap.querySelectorAll('.brcell').forEach((c,k)=>{c.style.transitionDelay=(k*60)+'ms';c.classList.add('plank');});

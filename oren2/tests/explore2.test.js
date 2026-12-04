@@ -270,5 +270,16 @@ const noNikud = s => String(s).replace(/<[^>]+>/g, ' ').split(/[\s\-–.,:;!?()"
   await p2.evaluate(() => window.TAL.ACT['nat-cycle'].run(() => {})); await sleep(150);
   ok(await p2.evaluate(() => !!document.querySelector('#sTal .e2card')), 'merged activity runs');
   ok(!errs.length, 'no JS errors ' + errs.slice(0, 5).join(' | '));
+  // #1924 every pack game logs one question event and one answer event (right/wrong, time) with the level used: ids and numbers only (#786)
+  { const evRes = [];
+    for (const id of ['map-il', 'map-world', 'his-then', 'yr-order', 'yr-hol', 'nat-groups', 'nat-home', 'sky-order', 'blk-count', 'blk-mirror', 'blk-plan', 'sci-phys', 'sci-bio']) {
+      const n0 = await p.evaluate(id => { document.querySelector('#ov').hidden = true; const s = window.TAL.S(); s.e2 = s.e2 || {}; s.e2.sci = s.e2.sci || {}; ['phys', 'bio', 'chem'].forEach(t => { s.e2.sci[t] = 0; }); delete s.tl[id]; window.__EV.buf = []; /* the full buffer would cut the low-tier question events */ const n = window.__EV.n; window.TAL.ACT[id].run(() => window.TAL.openHub()); return n; }, id);
+      await sleep(120);
+      for (let st = 0; st < 120 && !(await ovOpen()); st++) { await p.evaluate(() => { const q = window.__quiz; if (window.EXPLORE2.step) window.EXPLORE2.step(); const w = document.querySelector('#sTal .chs'); if (q && q.wrap && q.wrap.isConnected && w && w.children[q.ans]) w.children[q.ans].click(); }); await sleep(60); }
+      const ev = await p.evaluate(n => window.OREN.evBuf().filter(e => e.i > n), n0), qs = ev.filter(e => e.k === 'q'), as = ev.filter(e => e.k === 'ans');
+      const bad = [...qs, ...as].filter(e => Object.entries(e).some(([k, v]) => k !== 'x' && typeof v === 'string' && /[\u0590-\u05ff]/.test(v)));
+      evRes.push(qs.length >= 1 && as.length >= 1 && as.every(e => (e.ok === 0 || e.ok === 1) && e.ms >= 0) && qs.every(e => e.lv != null) && as.every(e => e.lv != null) && !bad.length ? '' : `${id}: q ${qs.length} ans ${as.length} ${JSON.stringify((as[0] || qs[0] || {}))}`);
+    }
+    ok(evRes.every(x => !x), '#1924 pack games: a question event and an answer event (ok, ms, lv), no free text, in every map/order/builder/science/quiz game ' + evRes.filter(Boolean).join(' | ')); }
   await b.close(); L.finish('explore2-' + L.variant, res);
 })();
