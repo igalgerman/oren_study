@@ -6,7 +6,7 @@
     session to re-read it
 Sends wait until the session is idle (done/idle, never into an open menu) and live in .runs/mainsync.json, so a watchdog
 reload after the same merge never loses them."""
-import ast, json, time
+import ast, json, re, time
 import runner as R
 import repos
 
@@ -61,7 +61,9 @@ def health(st, info, now, path=None):
         parts.append(f"commit, stash or revert them in the {'game' if path else 'main'} checkout; the watchdog then fast-forwards it by itself")
     return st, ". ".join(parts) + "."
 
-STALE_MIN, RETRY_MIN = 15, 5
+COALESCE_MIN = 30                   # #2031: self-restarts at most one per 30 min, unless a change is marked bug-fix
+STALE_MIN, RETRY_MIN = COALESCE_MIN + 15, 5    # #2031: the CODE OLD alarm must outlast the on-purpose 30 min hold
+BUGFIX_RE = re.compile(r"bug-?fix", re.I)
 BOOT_ENV = "ORENSYNC_BOOT_HEAD"      # survives importlib.reload of this module and watchdog.py (a global would not)
 
 def code_age(st, files, now):
@@ -74,9 +76,19 @@ def code_age(st, files, now):
     return st, (f"CODE OLD (#1877): the running watchdog/runner code is older than main for {int((now - st['since']) / 60)} min "
                 f"({', '.join(f.rsplit('/', 1)[1] for f in files[:10])}); the restart on the new code did not happen. Check the watchdog window.")
 
-def restart_due(st, files_on_disk, now):
-    """Pure (#1877): True when the checkout on disk holds newer runner code than this process started on and the last try is RETRY_MIN old."""
-    return bool(files_on_disk) and now - (st or {}).get("tried", -1e18) >= RETRY_MIN * 60
+def is_bugfix(subjects):
+    """Pure (#2031): a change counts as a bug-fix when a commit subject says bug-fix / bugfix (it may restart the watchdog at once)."""
+    return any(BUGFIX_RE.search(x or "") for x in subjects)
+
+def restart_due(st, files_on_disk, now, last_restart=None, bugfix=False):
+    """Pure (#1877, #2031): True when the checkout on disk holds newer runner code than this process started on, the last try is RETRY_MIN old
+    and (unless the change is a bug-fix) the last real restart is COALESCE_MIN old: one restart per 30 minutes, not four in 15."""
+    if not files_on_disk or now - (st or {}).get("tried", -1e18) < RETRY_MIN * 60: return False
+    return bugfix or now - (last_restart if last_restart is not None else -1e18) >= COALESCE_MIN * 60
+
+def _subjects(a, b):
+    rc, out = R.run(["git", "-C", str(R.MAIN_CHECKOUT), "log", "--format=%s", f"{a}..{b}"], timeout=60)
+    return [l.strip() for l in out.splitlines() if l.strip()] if rc == 0 else []
 
 def _diff(a, b):
     rc, out = R.run(["git", "-C", str(R.MAIN_CHECKOUT), "diff", "--name-only", a, b], timeout=60)
@@ -96,10 +108,17 @@ def code_tick(now, say, log, restart):
     disk = restart_files(_diff(boot, "HEAD"))
     st["code"], alarm = code_age(st.get("code") or {}, restart_files(_diff(boot, f"{R.REMOTE}/{R.BRANCH}")), now)
     if alarm: say(alarm); log(alarm)
-    go = restart_due(st["code"], disk, now)
+    fix = bool(disk) and is_bugfix(_subjects(boot, "HEAD"))
+    go = restart_due(st["code"], disk, now, st.get("last_restart"), fix)
     if go:
         st["code"].setdefault("since", now); st["code"]["tried"] = now
-        log(f"restart (#1877): main checkout holds newer runner code ({', '.join(f.rsplit('/', 1)[1] for f in disk[:10])}); the watchdog restarts itself on it")
+        log(f"restart (#1877): main checkout holds newer runner code ({', '.join(f.rsplit('/', 1)[1] for f in disk[:10])}); "
+            f"the watchdog restarts itself on it; reason: {'marked bug-fix, restarts at once' if fix else 'first restart in ' + str(COALESCE_MIN) + ' min'} (#2031)")
+        st["last_restart"] = now
+    elif disk and not fix and now - st.get("last_restart", -1e18) < COALESCE_MIN * 60 and not st.get("held_logged"):
+        log(f"restart (#2031): newer runner code waits; the last restart was under {COALESCE_MIN} min ago and the change is not marked bug-fix")
+        st["held_logged"] = True
+    if go: st.pop("held_logged", None)
     save(st)
     return bool(go and restart())
 

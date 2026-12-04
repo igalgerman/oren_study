@@ -103,10 +103,32 @@ def _mark_done(st, job, target):
     else: st.setdefault("covered", {}).setdefault(job, []).append(target)
 
 # ---- the decision ----
+def pid_alive(pid):
+    """#2006: is a process with this pid running. Windows: tasklist (os.kill(pid, 0) would terminate it, or raise SystemError for a dead pid); elsewhere os.kill 0."""
+    try: pid = int(pid)
+    except (TypeError, ValueError): return False
+    if os.name == "nt":
+        try: out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=__import__("runner").no_window()).stdout
+        except (OSError, subprocess.SubprocessError): return False
+        return f" {pid} " in out
+    try: os.kill(pid, 0); return True
+    except (OSError, SystemError, ValueError): return False
+
 def _live(runs):
-    """True while a job process holds the job lock (a dead pid is stale)."""
-    try: pid = int((Path(runs) / f"{LOCK}.lock").read_text(encoding="utf-8").split("\n")[0].strip()); os.kill(pid, 0); return True
+    """True while a job process holds the job lock. A dead pid is stale: the lock file is removed (#2006)."""
+    lock = Path(runs) / f"{LOCK}.lock"
+    try: pid = int(lock.read_text(encoding="utf-8").split("\n")[0].strip())
     except (OSError, ValueError): return False
+    if pid_alive(pid): return True
+    try: lock.unlink()
+    except OSError: pass
+    return False
+
+_last_err = [None]
+def _log(msg):
+    try:
+        with open(Path(A.RUNS) / "credit_jobs.log", "a", encoding="utf-8") as f: f.write(msg + "\n")
+    except OSError: pass
 
 def tick(cfg, runs, now, pace_status=None, prs_waiting=0, lane_state="idle", env=None, start_fn=None):
     """One governor pass -> the job name started, or None. Starts a job only when the credit pace is 'behind', no PR waits for review, the credit lane is
@@ -124,7 +146,10 @@ def tick(cfg, runs, now, pace_status=None, prs_waiting=0, lane_state="idle", env
             if t is None: continue
             if (start_fn or spawn)(job, t) is not True: return None
             st = _state(runs); st["spawned_at"] = now; st["round_done"] = done; _save(st, runs); return job
-    except Exception: return None
+    except Exception as e:
+        msg = f"tick failed: {type(e).__name__}: {e}"                              # #2006: logged, once per distinct error, never silent
+        if msg != _last_err[0]: _last_err[0] = msg; _log(msg)
+        return None
     return None
 
 def spawn_cmd(job, target): return [sys.executable, str(Path(__file__)), "run", job, target]
