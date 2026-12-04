@@ -95,6 +95,13 @@ assert fb2["missing"] == ["code-review"], fb2                         # the same
 runs4 = Path(tempfile.mkdtemp()); S.record(fb, runs4)
 assert S.tick(lambda *a: 1/0, now=10**7 + 5, runs=runs4) == ""        # the alarm does not count the accepted copy
 assert S.row_from_comments("worker", ["SKILLS-USED: mp-tdd, mattpocock-skills:pr"], "s")["missing"] == []
+# #1939: workers write SHORT names in SKILLS-USED; a failed PLUGIN name (prefixed) never cancels that short use (the mp-<name> copy loaded)
+fb3 = S.row_from_comments("worker", ["SKILL-LOAD-FAILED: mattpocock-skills:tdd, mattpocock-skills:pr\nSKILLS-USED: tdd, pr"], "s", 10**7)
+assert fb3["missing"] == [] and fb3["used"] == ["pr", "tdd"], fb3
+fb4 = S.row_from_comments("worker", ["SKILL-LOAD-FAILED: mattpocock-skills:tdd\nSKILLS-USED: mp-tdd, mp-pr"], "s", 10**7)
+assert fb4["missing"] == [], fb4
+none2 = S.row_from_comments("worker", ["SKILL-LOAD-FAILED: mattpocock-skills:tdd\nno self-report"], "s", 10**7)
+assert none2["missing"] == ["tdd", "pr"], none2                       # neither loaded still alarms
 assert S.row_from_comments("nobody", ["x"]) is None
 # the runner hook records it (role from the task prompt) and the alarm sees it
 runs3 = Path(tempfile.mkdtemp())
