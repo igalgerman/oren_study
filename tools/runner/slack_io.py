@@ -20,6 +20,7 @@ import slack_threads as T
 import tiers as TI
 import dot_factory as DF
 import dot_approve as DA
+import dot_protocol as DP      # #2076
 
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 WAIT_S = float(os.environ.get("SLACK_WAIT_S") or 25)       # #2074 how long a write command waits for the bridge's read-back proof
@@ -149,6 +150,12 @@ class SlackMsgApi:
             if "already_pinned" not in str(e): raise
 
 # ---------- glue ----------
+def _status_now():
+    """#2076 the live state for a status-type request: the same `status` op the dot uses (startup.py state). Raises when it cannot run (the request then goes to the inspector)."""
+    import dot_ops
+    r = dot_ops.call("status", {})
+    if not r["ok"]: raise RuntimeError("status op failed")
+    return r["out"]
 def _hc_send(role, text):
     import runner as R
     return R.hc("send", "inspector", text, timeout=30)[0] if role == "inspector" else 1      # the ONLY command Slack input can trigger
@@ -265,6 +272,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     def subscribed():      # #2010 the channels the dot's requests count in: ONLY factory-to-dot and factory-from-dot (not the owner channel, questions or tasks)
         return set(br._dot_channels())
     br.roy_channels = subscribed
+    if names: br.proto = DP.RoyProtocol(br, status_fn=_status_now)      # #2076 receipt, ETA, nudge, status answers, own-request ack alarm
     return br
 
 def main_run():
@@ -322,7 +330,7 @@ def main(argv):
     d = sub.add_parser("dot"); d.add_argument("--text", required=True); d.add_argument("--as", dest="role", default="")      # #1857 a request for the dot
     dm = sub.add_parser("dm"); dm.add_argument("--text", required=True); dm.add_argument("--as", dest="role", default="")      # #1905 direct message to the owner
     r = sub.add_parser("reply"); r.add_argument("--channel", required=True); r.add_argument("--thread", required=True); r.add_argument("--text", required=True); r.add_argument("--as", dest="role", default="")      # #1873 FACTORY OK|NO in the dot's thread
-    an = sub.add_parser("answer"); an.add_argument("id"); an.add_argument("verdict", choices=("ok", "no")); an.add_argument("--reason", default=""); an.add_argument("--as", dest="role", default="")      # #1867
+    an = sub.add_parser("answer"); an.add_argument("id"); an.add_argument("verdict", choices=("ok", "no", "eta", "blocked")); an.add_argument("--reason", default=""); an.add_argument("--text", default=""); an.add_argument("--as", dest="role", default="")      # #1867; #2076 ok needs --text (the visible answer), eta|blocked take --reason
     tk = sub.add_parser("task"); tk.add_argument("--number", required=True); tk.add_argument("--title", required=True); tk.add_argument("--labels", default=""); tk.add_argument("--as", dest="role", default="")
     ft = sub.add_parser("factory"); ft.add_argument("kind", choices=("research", "check")); ft.add_argument("--text", required=True); ft.add_argument("--for", dest="requester", choices=("inspector", "orchestrator"), default="inspector"); ft.add_argument("--as", dest="role", default="")      # #1887 a dot task
     ae = sub.add_parser("approval"); ae.add_argument("key"); ae.add_argument("cls", choices=("A", "B")); ae.add_argument("--as", dest="role", default="")      # #1887 register an open owner question for approval through the dot
@@ -352,10 +360,10 @@ def main(argv):
         if a.topic == "dot":      # #1889 the dot channel is a topic too: same limits as every post
             return queue_wait({"op": "instant", "topic": "dot", "text": a.text}, a.role)      # posted at once in the dot channel; a QUESTION FOR OWNER keeps its owner mention
     if a.cmd == "reply":
-        if not B.REPLY_RE.match(a.text): print("refused: the text must start with FACTORY OK, NO, ACK or INFO"); return 2
+        if not B.REPLY_RE.match(a.text): print("refused: the text must start with FACTORY OK, NO, ACK, INFO, ETA or BLOCKED"); return 2
         return queue_wait({"op": "reply", "channel": a.channel, "thread": a.thread, "text": a.text}, a.role)
     if a.cmd == "dm": return queue_wait({"op": "dm", "text": a.text}, a.role)      # #2074 a DM cannot be read back (no scope): this prints NOT VERIFIED; owner questions go to `post --topic owner-ask`
-    if a.cmd == "answer": return queue_wait({"op": "answer", "id": a.id, "verdict": a.verdict, "reason": a.reason}, a.role)
+    if a.cmd == "answer": return queue_wait({"op": "answer", "id": a.id, "verdict": a.verdict, "reason": a.reason, "detail": a.text}, a.role)
     if a.cmd == "task":
         ok, v = valid_task_number(a.number)
         if not ok: print("refused: " + v); return 2

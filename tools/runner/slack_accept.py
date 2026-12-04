@@ -64,7 +64,7 @@ def s2():
     E.drive(br, clk, [], [(2, E.ROYEV("acc-2", "is the build green?", "10.1"))], seconds=12)
     assert len(to(hc, "inspector", "id acc-2")) == 1 and not flags, f"the inspector is woken once (flags {flags})"
     E.drive(br, clk, [(1, E.INS(op="answer", id="acc-2", verdict="ok"))], [], seconds=6)
-    assert [(c, t, th) for c, t, th in slack.posts] == [(DOT_CH, "FACTORY OK acc-2", "10.1")], f"FACTORY OK in the dot's own thread (posts {slack.posts})"
+    assert [(c, t, th) for c, t, th in slack.posts] == [(DOT_CH, "FACTORY ACK acc-2", "10.1"), (DOT_CH, "FACTORY OK acc-2", "10.1")], f"#2076 the receipt, then FACTORY OK, in the dot's own thread (posts {slack.posts})"
     return "inspector woken once; FACTORY OK landed in the dot's thread"
 
 def s3():

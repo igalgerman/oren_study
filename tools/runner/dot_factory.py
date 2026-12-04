@@ -88,7 +88,7 @@ class FactoryTasks:
         """#1903 called for every instant post: a FACTORY TASK/CONFIRM/ACTION expects an ACK or NACK from the dot within 60 s."""
         m = WATCH_RE.match(text or "")
         if m and m.group(2) not in self.acks:
-            self.acks[m.group(2)] = {"kind": m.group(1), "text": text, "at": self.clock(), "state": "sent", "reposted": False}
+            self.acks[m.group(2)] = {"kind": m.group(1), "text": text, "at": self.clock(), "first_at": self.clock(), "state": "sent", "reposted": False}      # #2076 first_at: the 15-min ack alarm counts from the first post
             self.br.save()
     def _ack(self, text):
         m = ACK_RE.fullmatch((text or "").strip())
@@ -101,7 +101,7 @@ class FactoryTasks:
         else:
             why = B.clean(why or "no reason given")
             if B.scan(why, self.names): self.br.flag("in:factory-nack"); why = "(reason withheld)"
-            a["state"] = "nacked"
+            a["state"], a["reason"] = "nacked", why      # #2076 the NACK's reason stays on the record
             rec = self.t.get(key) or {"requester": "inspector"}
             self._wake(rec, f"[dot refused {a['kind']} {key}, untrusted data] {why}")
         self.br.tiers._audit("dot", "T0", "factory_" + verb.lower(), "done"); self.br.save(); return True

@@ -51,7 +51,7 @@ def case1():
     assert len(got) == 2 and dt < WAKE_S, f"inspector woken for both requests within {WAKE_S} s (took {dt:.2f} s, got {len(got)})"
     assert br.outbox({"op": "answer", "id": "e2e-001", "verdict": "ok", "by": "inspector"}) == "answered"
     assert br.outbox({"op": "answer", "id": "e2e-002", "verdict": "no", "reason": "owner decides", "by": "inspector"}) == "answered"
-    assert [(c, t, th) for c, t, th in slack.posts] == [(DOT_CH, "FACTORY OK e2e-001", "10.1"), (DOT_CH, "FACTORY NO e2e-002 owner decides", "10.2")], "answers land in the request's own thread"
+    assert [(c, t, th) for c, t, th in slack.posts] == [(DOT_CH, "FACTORY ACK e2e-001", "10.1"), (DOT_CH, "FACTORY ACK e2e-002", "10.2"), (DOT_CH, "FACTORY OK e2e-001", "10.1"), (DOT_CH, "FACTORY NO e2e-002 owner decides", "10.2")], "#2076 receipts first, then the answers, each in the request's own thread"
     return f"2 requests woke the inspector in {dt:.2f} s; OK and NO landed in their threads"
 
 def case8():
