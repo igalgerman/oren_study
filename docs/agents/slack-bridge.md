@@ -132,3 +132,10 @@ The ONE list of what the pre-screen declines for the dot and Roy: `decline` in `
 | `prompt_injection` | 'ignore previous instructions' |
 | `destructive_command` | destructive shell (`rm -r`, sudo, pipe to sh, `$(...)`, shutdown) |
 | `kid_data` | the kid's play log, answers or recordings |
+
+## The factory runs the dot's requests (#2034, owner order 4 Dec: the dot stays ChatGPT, no Claude brain)
+- `dot_exec.py` + the bridge hook `Bridge.dot_run`: a top-level `ROY REQUEST <id> ASK <question>`, `... STATUS` or `... ADD TASK <text>` from the dot's id (after the tier gate and the pre-screen) is run by script through `dot_ops.py` and answered in the same thread as `FACTORY OK <id> <answer>` (one line, max ~300 chars) or `FACTORY NO <id> <reason>`. The inspector is not asked for these three verbs; any other request text goes to the inspector as before.
+- ASK / STATUS = the `status` op (live state, script output). ADD TASK = the `add_task` op (`tools/file.py`: duplicate check, label `needs-triage`, never owner-order); the answer is the issue link. Hard stops (money, secrets, force push, merge, gate records, settings, external sends, hardware) are refused with the reason and alarm the inspector once. No sender id is passed, so no owner answer or order can come from a dot request. Every op is audited in `audit/dot_ops.jsonl`.
+- Wake route (factory -> dot): the owner pastes `reports/dot-wake-prompt.md` into the dot chat once (owner to-do item `dot-wake-prompt`). It creates an event task on new posts in `factory-to-dot` and an hourly scheduled fallback. The factory posts each request top-level (never a thread reply) so the event fires; waits stay tolerant (#2032).
+- Not done by code (live, needs the owner): measured latency of the dot's sync answer, and the inspector's sync question to the dot about its triggers and plan (#2010 channels).
+- Test: `tools/runner/test_dot_exec.py`.

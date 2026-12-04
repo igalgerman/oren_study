@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""#2034 The factory runs the ChatGPT dot's requests itself (the dot stays the dot; no AI brain here, only code).
+`ROY REQUEST <id> ASK <question>`, `... STATUS`, `... ADD TASK <text>` -> dot_ops.py ops (allow-list, hard stops, audit are there) -> one line of answer for the bridge to post in the thread.
+  execute(body) -> None (not one of the three verbs: the inspector decides, as before) | ('ok', text) | ('no', reason)
+ - ASK / STATUS: the answer is the script output of the `status` op (live state), never free text.
+ - ADD TASK: the `add_task` op (tools/file.py: duplicate check, label needs-triage, never owner-order); the answer is its link.
+ - a hard stop (money, secrets, force push, merge, gate records, settings...) is refused with the reason, in code (dot_ops.hard_stop) and alarms the inspector once.
+ - no owner word: nothing here carries a sender id, so no owner answer or order can come from a dot request."""
+import re, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import dot_ops as D
+
+VERB = re.compile(r"(ASK|STATUS|ADD TASK)(?:\s+(\S.*))?", re.S)
+ANSWER_MAX = 300
+
+def _line(s): return " ".join(str(s).split())[:ANSWER_MAX]
+
+def execute(body, call=None, alarm=None):
+    m = VERB.fullmatch((body or "").strip())
+    if not m: return None
+    verb, text = m[1], " ".join((m[2] or "").split())
+    if verb == "ASK" and not text or verb == "ADD TASK" and not text: return None
+    call = call or D.call
+    alarm = alarm or (lambda msg: D._run(["hc", "send", "inspector", msg]))
+    if verb == "ADD TASK": r = call("add_task", {"title": text[:80], "body": text})
+    else:
+        kind = D.hard_stop("status", {"question": text}) if text else None
+        if kind:
+            alarm(f"DOT REQUEST DENIED (#2034): ASK hits hard stop {kind}")
+            return "no", _line(D.DENIED_MSG.format(kind=kind))
+        r = call("status", {})
+    if r["ok"]: return "ok", _line(r["out"] or "done")
+    return "no", _line(r["out"] or r["reason"])

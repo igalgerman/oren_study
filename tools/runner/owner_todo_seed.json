@@ -349,5 +349,18 @@
   ],
   "check": "slack-dot-channels",
   "kind": "step"
+ },
+ {
+  "slug": "dot-wake-prompt",
+  "project": "infra",
+  "issue": 2034,
+  "title_he": "להדביק לדוט (ChatGPT) את פקודת ההשכמה, פעם אחת",
+  "steps_he": [
+   "לפתוח את reports/dot-wake-prompt.md במאגר",
+   "להעתיק את הטקסט שבין שני הקווים",
+   "להדביק בצ'אט של הדוט ולחכות ל-ROY ACK"
+  ],
+  "check": "",
+  "kind": "step"
  }
 ]
