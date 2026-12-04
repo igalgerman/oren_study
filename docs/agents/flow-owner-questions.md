@@ -11,3 +11,10 @@ Every owner question also lands in ONE place: the pinned issue 'Questions for th
 - Channel tests never ask the owner (#905): use a window named `test-<x>`; its key starts with `7e57`, it is kept only in the local state (never #205, never the console) and `owner_q.py open` never lists a `7e57...` key. Telegram is gone (#896), so there is no test chat. A check that truly needs his phone (a push arrives, a sound plays) is ONE item in the weekly owner to-do list (#895), never a live question.
 - #205 is public (#877): the comment holds only the key, the issue/window, the `gates` marker, the merge-ok machine marker and a console pointer line. The question text (Hebrew, English original) is kept in the private `texts` of the owner_q state and goes to the console (D1) from there; `owner_q.py open_list` merges it back. Old comments are not rewritten.
 
+
+## Standing merge approval (#2018, owner 4 Dec 2026: "i approve but again and again and again, not need to ask for more approve")
+- One standing approval, not a card per PR head. It is a record in `tools/runner/merge_rules.py` (`STANDING_QUOTE` = his exact words, `STANDING_UNTIL` = expiry, 90 days). Only the inspector writes or renews it, only from his exact words; that file is owner-only (RULE_PATHS), so no worker PR can change it.
+- Covers: a PR with review PASS / PASS-NOTES for its exact head, green CI and no `owner_reason` (`merge_rules.auto_merge_refusal`, wired in `runner._auto_ok`): no card, no approver run.
+- Still a card: Tier R / approval-rule / security / owner-script / spend / privacy / delete / `keep-owner` changes, a review with real findings (not PASS), and any PR after `STANDING_UNTIL`.
+- A head that only resolved a conflict (same diff) needs no new approval: the gate is per head on the review and CI of that head, and an already-asked card carries forward (`merge_ok.carry`, #1784; a stale-closed card is re-asked once, #1989).
+- What merged under it goes to the owner in the daily merged list (#1910), as a notice, never a question.
