@@ -150,6 +150,8 @@ def apply(gv, st, now, override_active=False):
         else:                # the check: back to 1 lane until the brake may start again
             out = {**gv, "lanes": min(n, 1)}
             why = f"pace far ahead (+{st['diff']:.0f} points): 1 lane for a check"
+    elif gv.get("rule") == "measured cost":      # #1342: that count already aims at this daily target (lane_cost.py): no second cut on top
+        return {**gv, "pace": {"level": st["level"], "diff": st["diff"], "target": st["target"], "brake_until": st.get("brake_until")}}
     else:
         keep = max(1, int(n * max(0.0, 1 - st["diff"] / st["far"]) + 0.999))     # a falling share of the lanes, never below 1
         out = {**gv, "lanes": min(n, keep)}

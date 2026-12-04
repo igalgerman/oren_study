@@ -17,7 +17,7 @@ Everything after the issue is automatic (`tools/runner`): a runner pass starts r
 Hand work by the orchestrator/inspector carries the label `manual`, never `in-progress` and no `core` on tooling: the runner ignores `manual` (no lane, never started) (#177).
 
 Priority: label `P0` (urgent) / `P1` / `P2` (normal, default) / `P3` (low). Tier (#437): `tier-1` (default, no label) / `tier-2` / `tier-3` splits work into rounds (the owner's 26 Nov game picks are `tier-2`).
-Queue order: `express`, then P0 (any tier), then tier 1→3, then bugs, then P1→P3, then oldest; the panel's UP NEXT shows e.g. `P1 T2`.
+Queue order: `owner-order` (the owner's own orders: the fast path, no brake bypass, `docs/agents/flow-runner.md` 'Owner orders', #1860), then `express`, then P0 (any tier), then tier 1→3, then bugs, then P1→P3, then oldest; the panel's UP NEXT shows e.g. `P1 T2`.
 Split (#1228): after `express` and P0 (not counted), normal picks go about `game_share` % (config.toml, 50) to game issues (label `core` or `game`) and the rest to infra (everything else), counting the lanes already running; soft, not strict alternation. An empty side gives its slot to the other; inside a side the order above is unchanged. `queue_split = false` restores the plain order. `runner.split_order`, test in `test_runner.py`.
 
 ## If you are a WORKER (window `issue-<n>`, in worktree `wt-<n>`, branch `lane/<n>`)

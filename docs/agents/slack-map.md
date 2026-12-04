@@ -17,3 +17,25 @@ Neutral text only: no ids, names or play data here. Bridge rules: `slack-bridge.
 ## Linking the dot channel
 - The bridge wires the private dot channel only when `dot_id`, `bot_id` and `dot_channel` are all in the private folder; otherwise the flag `dot:ids-missing` shows and instant posts to the dot stay off.
 - One owner script writes all three (owner runs it, agents never): `python3 tools/owner_scripts/1899_slack_dot_link.py [--check]`. It copies `roy_id` to `dot_id`, asks for `bot_id` and `dot_channel` (hidden input), backs up first, prints the undo. The owner to-do item (#895, check `slack-dot-ids`) closes when all three exist.
+
+## Message formats
+- Dot to factory: `ROY REQUEST <id> <text>` (top level, the dot's id only). Answer in the same thread: `FACTORY OK <id>` / `FACTORY NO <id> <reason>` (also `FACTORY ACK <id> <text>` / `FACTORY INFO <id> <text>`, #1905).
+- Factory to dot: `FACTORY TASK|CONFIRM|RULE ...` top level; the dot answers `ROY ACK|NACK` (#1903), results `ROY RESULT|NEED dt-<id> <text>`.
+- Approval through the dot: `ROY APPROVE <key> "<quote>"`, then `FACTORY CONFIRM`; hard stops also need the owner's own thumbs-up.
+
+## The 12 end-to-end cases (#1906)
+Script: `python3 tools/runner/slack_e2e.py` (fakes only; writes `reports/slack-e2e.md`, PASS/FAIL/PENDING per case with timings). Test: `tools/runner/test_slack_e2e.py`. PENDING = waits for a PR not on main yet; never counted as PASS.
+| # | case | covered by | last test |
+|---|---|---|---|
+| 1 | Dot to factory request, OK/NO in thread | slack_e2e (PASS) | 2026-12-04 00:33 |
+| 2 | Factory to dot, ACK/NACK, no ack = alarm + one repost | PR 2 of the chain | - |
+| 3 | Dot research task, result in reports/dot | PR 2 | - |
+| 4 | Owner approval through the dot | PR 2 | - |
+| 5 | Owner DM | PR 2 | - |
+| 6 | Owner questions: thread, reaction, chat answer | PR 3 | - |
+| 7 | Merge cards, alarms, news, pinned index, digest | PR 3 | - |
+| 8 | Own echo no alarm, stranger once | slack_e2e (PASS) | 2026-12-04 00:33 |
+| 9 | Channel prefix factory- | slack_e2e (PENDING: #1900) | 2026-12-04 00:33 |
+| 10 | Burst of 5 dot requests | slack_e2e (PASS) | 2026-12-04 00:33 |
+| 11 | Bridge/watchdog restart within 5 min | PR 3 | - |
+| 12 | Freer replies ACK/INFO | slack_e2e (PASS) | 2026-12-04 00:33 |

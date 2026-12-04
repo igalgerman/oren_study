@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell",
+        "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Agent|Task",
         "hooks": [
           {
             "type": "command",
@@ -39,6 +39,17 @@
           {
             "type": "command",
             "command": "for P in python3 python \"$HOME/miniforge3/python.exe\"; do \"$P\" -c \"\" 2>/dev/null && break; done; \"$P\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/usage_record.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "for P in python3 python \"$HOME/miniforge3/python.exe\"; do \"$P\" -c \"\" 2>/dev/null && break; done; \"$P\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.py\"",
             "timeout": 10
           }
         ]

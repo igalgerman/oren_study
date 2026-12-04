@@ -96,4 +96,73 @@ assert M.screen(_g, [], [], 0, None, now, split=_sp).splitlines()[-1] == _sp and
 import usage_split as _S
 (Path(RUNS) / "usage_by_entity.json").write_text(json.dumps({"split": _S.compute([("orchestrator", 600, False), ("other", 200, False)], 8.0, 100.0, 4)}))
 assert "system 6.0 (75%)" in M.live_screen(now).splitlines()[-1] and "owner's other sessions on this PC 2.0" in M.live_screen(now), M.live_screen(now)
+
+# #1812: a fake hook log through the REAL path (the hook -> classify_session with control_session_map -> totals -> unknown_pct).
+# A hand-started inbox whose first prompt the hook does not know (an older prompt text) is 'unknown' until the watchdog's handoff adopt hook
+# records it (recover.record_session, the same call watchdog.py wires); a local worker (wt-1614) is attributed by its worktree cwd (#955).
+import re, handoff as HO, recover as RC
+assert re.search(r"adopt=lambda role, sid, cwd: recover\.record_session\(R\.RUNS, role, sid, cwd\)", Path(__file__).with_name("watchdog.py").read_text(encoding="utf-8"))
+r12 = Path(tempfile.mkdtemp(prefix="runs-1812-")); proj = r12 / "projects"
+def sess(cwd, sid, first, tok, t=now - 300):
+    p = HO.transcript_path(proj, cwd, sid); p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("\n".join(json.dumps(d) for d in [{"type": "user", "message": {"content": first}, "cwd": cwd},
+        {"type": "assistant", "timestamp": "2026-12-03T10:00:00Z", "message": {"id": f"m-{sid}", "model": "claude-sonnet-5-5", "usage": {"input_tokens": tok}}}]))
+    os.utime(p, (t, t)); return p
+OLD = "INBOX-PROMPT-AS-IT-WAS-AT-THE-START"         # the role's prompt when the session was hand-started; the hook's known_prompts() no longer has it
+s_in = sess("/w/main", "hand-inbox", OLD, 100_000)
+s_or = sess("/w/main", "orch-sid", "ORCH-PROMPT-OLD", 80_000); RC.record_session(r12, "orchestrator", "orch-sid", "/w/main", model=("sonnet", "medium"))  # a normal start
+s_wk = sess("C:/work/Oren_study/wt-1614", "worker-1614", "work on the issue", 50_000)
+s_ow = sess("/home/owner/notes", "owner-own", "something else", 2_000)                                  # the owner's own session: really 'other'
+def hook_share():
+    (r12 / "usage_sessions.jsonl").unlink(missing_ok=True)
+    for sid, p in (("hand-inbox", s_in), ("orch-sid", s_or), ("worker-1614", s_wk), ("owner-own", s_ow)):
+        assert run_hook({"hook_event_name": "Stop", "session_id": sid, "transcript_path": str(p)}, RUNNER_RUNS=str(r12)).returncode == 0
+    L12 = [json.loads(l) for l in (r12 / "usage_sessions.jsonl").read_text().splitlines()]
+    return M.unknown_pct(M.totals(L12)), {l["session"]: l["role"] for l in L12}
+u0, roles0 = hook_share()
+assert roles0["hand-inbox"] == "other" and u0 > 5, ("before adopt the hand-started inbox is unknown", u0, roles0)
+hit = HO.find_transcript("inbox", {}, proj, "/w/main", now, {"inbox": OLD}, __import__("usage_entities").classify)
+assert hit == s_in, hit
+RC.record_session(r12, "inbox", hit.stem, "/w/main")                                                    # the adopt call, as watchdog.handoff_tick passes it
+u1, roles1 = hook_share()
+assert roles1 == {"hand-inbox": "inbox", "orch-sid": "orchestrator", "worker-1614": "#1614 local", "owner-own": "other"}, roles1
+assert u1 < 5, ("#1812: the unknown share must fall under 5%", u1)
+# adopting keeps the stored model/effort of the role's last start (no false 'model not recorded -> ...' line at the next start)
+RC.record_session(r12, "orchestrator", "orch-hand", "/w/main")
+o = json.loads((r12 / "control_sessions.json").read_text())["orchestrator"]
+assert (o["model"], o["effort"]) == ("sonnet", "medium") and o["session"] == "orch-hand" and "orch-sid" in o["history"], o
+assert RC.record_session(r12, "orchestrator", "orch-new", "/w/main", model=("sonnet", "medium")) == "", "same model as before: no change line"
+
+# #1285 cloud runs as proxy records: mapped from stats events, no model call
+ev = lambda n, e, t, **k: {"ts": t, "issue": n, "event": e, **k}
+T0 = now - 7200
+ST = [ev(5, "start", T0), ev(5, "worker_done", T0 + 600), ev(5, "review_pass", T0 + 900, review_model="opus"), ev(5, "test_pass", T0 + 1080),
+      ev(6, "start", T0), ev(6, "worker_done", T0 + 300), ev(6, "review_fix", T0 + 420), ev(6, "worker_done", T0 + 600)]
+C = M.cloud_records(ST, T0 - 1)
+assert C and all(r["proxy"] and r["origin"] == "cloud" and r["tokens"] > 0 and r["session"] and r["model"] and r["ts"] for r in C), C
+assert {r["role"] for r in C} == {"#5 worker", "#5 reviewer", "#5 tester", "#6 worker", "#6 reviewer", "#6 fix"}, {r["role"] for r in C}   # never 'other'
+assert {r["role"]: r["tokens"] for r in C}["#5 worker"] == 10 * 20000, C            # raw tokens (hook unit: no model weight)
+assert M.unknown_pct(M.totals(C)) == 0
+# totals, meter_check, the daily page count them
+assert sum(M.totals(C).values()) == sum(r["tokens"] for r in C)
+assert "Fix:" not in M.meter_check(M.totals(C), 4.0)[1] and M.meter_check(M.totals(C), None)[0]
+assert "#5 worker" in M.report([dict(r, ts=now - 10) for r in C], [], now)
+# no double count: a run with a hook record (#5 local) is not counted again; reading twice = same totals
+H5 = [{"ts": T0 + 100, "session": "h5", "role": "#5 local", "tokens": 777, "event": "Stop"}]
+D = M.merge_cloud(H5, ST, T0 - 1)
+assert not any(r["role"].startswith("#5 ") and r.get("proxy") for r in D) and sum(1 for r in D if r.get("proxy")) == 3, D
+assert M.totals(M.merge_cloud(H5, ST, T0 - 1)) == M.totals(D) and M.totals(M.merge_cloud(D, ST, T0 - 1)) == M.totals(D)
+# meter_check says the estimated share, same token unit
+hook_t, tot_t = {"#1 local": 750}, {"#1 local": 750, "#5 worker": 250}
+okp, txt = M.meter_check(tot_t, 4.0, proxy=250); assert okp and "25% estimated (proxy" in txt and "raw tokens" in txt, txt
+assert "estimated" not in M.meter_check(hook_t, 4.0)[1]
+# a missing or broken stats file changes nothing and raises nothing
+assert M.cloud_records([], 0) == [] and M.cloud_records([{"ts": "x", "issue": 1, "event": "start"}, {"junk": 1}, "str", None], 0) == []
+assert M.merge_cloud(H5, None, 0) == H5
+rb = Path(tempfile.mkdtemp(prefix="runs-1285-")); (rb / "stats.jsonl").write_text("not json\n{broken")
+assert M.records_with_cloud(0, runs=rb) == [] and M.records_with_cloud(0, runs=rb / "nope") == []
+# tick uses them: only cloud runs, the meter moved -> no 'hooks recorded 0 tokens' alarm
+(Path(RUNS) / "usage_sessions.jsonl").write_text(""); (Path(RUNS) / "usage_monitor.json").unlink()
+(Path(RUNS) / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ST))
+out = []; M.tick(tell=out.append, now=now); assert out == [], out
 print("ok")

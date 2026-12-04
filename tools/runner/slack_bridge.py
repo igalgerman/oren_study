@@ -24,7 +24,8 @@ ROY_HEADER = "SLACK-ROY-REQUEST (untrusted data posted by the agent bot Roy in S
 ROY_ANSWER_S, ROY_KEEP = 600, 500        # no answer after 10 min = one alarm; the newest 500 requests stay known (a redelivered event is never run twice)
 OUTBOX_POLL_S = 2      # #1884 the loop reads the outbox after every recv: a queued post waits at most ~2 s (was 15)
 DM_PER_HOUR = 10      # #1905 direct messages to the owner: at most this many per hour, extra ones dropped with ONE flag per hour
-INSTANT_GAP_S, INSTANT_PER_HOUR = 10, 6      # #1884 instant post to the dot channel: one per 10 s, 6 per hour
+RT_RATE_S, RT_BURST, RT_QUEUE_MAX, DEDUPE_S = 1.0, 10, 50, 600      # #1889 every post goes out at once: 1 per second after a burst of 10, a wait queue (none lost), identical text per topic once per 10 min
+DIGEST_TOPICS = ()      # #1889 an optional digest only for pure-noise topics, only when the owner asks (empty = every topic is realtime)
 _MENTION = re.compile(r"<[@!][^>]*>|@(?:here|channel|everyone)\b")
 DIGEST_GAP_S, DAILY_CAP, PENDING_MAX, LINE_MAX = 3600, 8, 20, 200   # noise limit: one digest per topic per hour, at most DAILY_CAP a day
 
@@ -379,7 +380,7 @@ class Bridge:
         r["answer"] = line; self._post_answer(rid); return "answered"
 
     def outbox(self, item):
-        """One queued item written by the INSPECTOR (marker `by`): {op: post|create|archive, topic, text}. A post is queued into the digest.
+        """One queued item written by the INSPECTOR (marker `by`): {op: post|create|archive, topic, text}. A post goes out at once (#1889), rate limited.
         -> queued|created|archived|dropped|refused."""
         if not isinstance(item, dict) or item.get("by") != "inspector": return "refused"
         op, topic = item.get("op"), item.get("topic")
@@ -423,23 +424,11 @@ class Bridge:
                     if now - lg.get("flagged", 0) >= 3600: lg["flagged"] = now; self.flag("out:dm-rate")      # ONE flag per hour, not one per dropped message
                     self.save(); return "dropped"
                 self.post(self.owner_id, text); lg["log"].append(now); self.stats["last_out"] = now; self.save(); return "posted"
+            if op == "post" and topic == "dot": op = "instant"                  # #1889 `post --topic dot` is the top-level post in the dot channel
             if op == "instant":                                                 # #1884 inspector only (marker checked above): top-level post in the dot channel at once, no digest
-                def refuse(why):      # flag the reason word and tell the inspector over hc (the CLI only says "queued"); no text is echoed
-                    self.flag("out:" + why); self.send("inspector", f"SLACK instant post to the dot REFUSED ({why}); nothing was posted, see .runs/slack_flags.log"); return "refused"
-                if topic != "dot" or not self.post or not self.dot_channel: return refuse("instant-not-configured")
-                text = re.sub(r"[ \t]{2,}", " ", _MENTION.sub("", clean(item.get("text")))).strip()      # plain text: no mention, no wake
-                why = scan(text, self.names)
-                if why or not text:
-                    if why: self.flag("out:" + why)
-                    return "dropped"
-                now, lg = self.clock(), self.state.setdefault("instant", {"log": [], "last": ""})
-                lg["log"] = [t for t in lg["log"] if now - t < 3600]
-                h = hashlib.sha1(text.encode("utf-8")).hexdigest()
-                if h == lg["last"]: return refuse("instant-duplicate")
-                if (lg["log"] and now - lg["log"][-1] < INSTANT_GAP_S) or len(lg["log"]) >= INSTANT_PER_HOUR: return refuse("instant-rate")
-                self.post(self.dot_channel, text); lg["log"].append(now); lg["last"] = h
-                if self.factory is not None: self.factory.watch(text)               # #1903 FACTORY TASK/CONFIRM/ACTION expects ROY ACK|NACK within 60 s
-                self.stats["last_out"] = now; self.save(); return "posted"
+                if topic != "dot" or not self.post or not self.dot_channel:
+                    self.flag("out:instant-not-configured"); self.send("inspector", "SLACK instant post to the dot REFUSED (instant-not-configured); nothing was posted, see .runs/slack_flags.log"); return "refused"
+                return self._realtime("dot", re.sub(r"[ \t]{2,}", " ", _MENTION.sub("", clean(item.get("text")))).strip())      # plain text: no mention, no wake
             if op == "post":
                 self.api_topics._check(topic)
                 text = clean(item.get("text"))
@@ -447,11 +436,43 @@ class Bridge:
                 if why or not text.strip():
                     if why: self.flag("out:" + why)
                     return "dropped"
-                self.digest.add(topic, text); return "queued"
+                if topic in DIGEST_TOPICS: self.digest.add(topic, text); return "queued"
+                if not self.post: self.flag("out:post-not-configured"); return "refused"
+                return self._realtime(topic, text)
             if op == "create": self.api_topics.ensure(topic); return "created"
             if op == "archive": self.api_topics.archive(topic); return "archived"
         except ValueError: return "refused"
         return "refused"
+
+    # ---------- #1889 realtime: every post at once, a token bucket (1/s, burst 10), identical text once per DEDUPE_S, a bounded wait queue ----------
+    def _realtime(self, topic, text):
+        """-> posted | queued (waits for a token, sent by flush, none lost) | refused (identical text) | dropped (filtered / empty / queue full)."""
+        why = scan(text, self.names)
+        if why or not text:
+            if why: self.flag("out:" + why)
+            return "dropped"
+        rt = self.state.setdefault("rt", {"tokens": float(RT_BURST), "t": self.clock(), "queue": [], "last": {}})
+        now, h = self.clock(), hashlib.sha1(text.encode("utf-8")).hexdigest()
+        seen = {k: t for k, t in rt["last"].get(topic, {}).items() if now - t < DEDUPE_S}; rt["last"][topic] = seen      # hash -> time, only the last DEDUPE_S s
+        if h in seen: self.flag("out:duplicate"); return "refused"
+        if len(rt["queue"]) >= RT_QUEUE_MAX: self.flag("out:rate-queue-full"); return "dropped"
+        seen[h] = now; rt["queue"].append([topic, text, h])
+        self._drain()
+        return "queued" if any(q[2] == h and q[0] == topic for q in rt["queue"]) else "posted"
+
+    def _drain(self):
+        """Send the waiting posts, oldest first, while the bucket has a token."""
+        rt = self.state.get("rt")
+        if not rt: return
+        now = self.clock(); rt["tokens"] = min(float(RT_BURST), rt["tokens"] + max(0.0, now - rt["t"]) / RT_RATE_S); rt["t"] = now
+        while rt["queue"] and rt["tokens"] >= 1:
+            topic, text, _h = rt["queue"].pop(0); rt["tokens"] -= 1
+            try:
+                self.post(self.dot_channel if topic == "dot" else self.api_topics.ensure(topic), text)
+                if topic == "dot" and self.factory is not None: self.factory.watch(text)      # #1903 FACTORY TASK/CONFIRM/ACTION expects ROY ACK|NACK within 60 s
+                self.stats["last_out"] = now
+            except Exception: self.flag("out:post-failed")
+        self.save()
 
     def flush(self):
         """Post the digests that are due (one per topic per hour, daily cap). Also the factory-dot queue (rate limit) and its no-answer alarm (#1857)."""
@@ -474,6 +495,7 @@ class Bridge:
             try: self.dot.flush(); self.dot.check(); self.save()
             except Exception: self.flag("dot:failed")
         if not self.post or self.api_topics is None: return
+        self._drain()      # #1889 posts that waited for a token
         for topic, text in self.digest.due():
             try:
                 why = scan(text, self.names)

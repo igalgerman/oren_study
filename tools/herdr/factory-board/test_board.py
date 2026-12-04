@@ -414,6 +414,15 @@ class Credit(unittest.TestCase):
         self.assertEqual((c["today_ok"], c["today_unread"]), (1, 1))
         self.assertEqual(c["last"]["status"], "unread"); self.assertRegex(c["last"]["at_local"], r"^\d\d:\d\d$")
         self.assertIsNone(c["balance"])   # #1777: the balance comes only from the budget file, never from the grants
+    def test_1870_job_rows_are_spend_not_reviews(self):
+        """#1870: a credit-lane job (a `job` field in the ledger) adds to the spend but is never a review: not in the review count, today ok / unread or the last review."""
+        t0 = B._midnight(NOW)
+        self.put({"grants": [{"usd": 20, "expires": self.day(5), "from": self.day(-25)}]})
+        self.ledger([{"ts": NOW - 7200, "status": "ok", "cost_usd": 1.5}, {"ts": NOW - 3600, "status": "unread", "cost_usd": 0.5},
+                     {"ts": NOW - 60, "status": "incomplete", "cost_usd": 2.0, "job": "kid_text", "issue": 0}, {"ts": NOW - 30, "status": "ok", "cost_usd": 1.0, "job": "docs_drift", "issue": 0}])
+        c = self.credit()
+        self.assertEqual((c["reviews"], c["spent"], c["today_usd"]), (1, 5.0, 5.0))
+        self.assertEqual((c["today_ok"], c["today_unread"]), (1, 1)); self.assertEqual(c["last"]["status"], "unread")
     def budget(self, f): self.bf.write_text(json.dumps(f), encoding="utf-8")
     def iso(self, t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
     def test_1777_balance_is_snapshot_minus_spend_since_snapshot(self):

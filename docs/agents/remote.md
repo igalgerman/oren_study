@@ -48,6 +48,9 @@ Script: `tools/runner/remote.py start|status|send` (test: `python tools/runner/t
 Any failed start (no `Created cloud session` line, non-zero exit) prints `Error: Cloud session create failed: ...`;
 `remote.py start` returns `{"ok": false, "error": "<that line>"}` with exit 1 -> the runner runs the issue locally (#137).
 Seen: 403 (wrong token). **Not seen:** a usage-limit refusal (cannot be forced on purpose); assumed to take the same path.
+- A refusal pauses cloud starts for 1 h (`record_refusal`; not when the PC was the cause or the issue's own start limit, #293/#1425). One orchestrator note per hour.
+- No local lane free (or the PC overloaded): the issue is not blocked. The runner posts `Runner: cloud start refused ..., back in the queue` and returns `WAITING`; the issue goes back to `ready-for-agent`.
+- Retry once: a start refused only because of the `--effort` flag is tried once more without it (logged, #1453). Any other error is not retried. A cloud worker silent too long gets one auto-resume (#841).
 
 ## Reviewer and fix rounds for cloud issues (#134)
 An issue whose worker ran in the cloud is also reviewed in the cloud: the runner starts a fresh cloud session with

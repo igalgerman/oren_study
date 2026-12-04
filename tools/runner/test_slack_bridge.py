@@ -78,7 +78,7 @@ class Clk:
     def __call__(s): return s.t
 def mki(names=NAMES, dot_channel="CDOT1", clk=None):
     out = Out(); clk = clk or Clk()
-    b = B.Bridge(OWNER, send=out.send, flag=out.flag, names=names, clock=clk, api_topics=type("T", (), {"_check": lambda s, t: None})(), post=(out.post if names else None), state={})
+    b = B.Bridge(OWNER, send=out.send, flag=out.flag, names=names, clock=clk, api_topics=type("T", (), {"_check": lambda s, t: None, "ensure": lambda s, t: "C" + t})(), post=(out.post if names else None), state={})
     b.dot_channel = dot_channel
     return b, out, clk
 def r_ok(o): return all(r == "inspector" for r, _ in o.sent)
@@ -90,14 +90,12 @@ assert b.outbox(inst("again", by="")) == "refused" and len(out.posted) == 1, "no
 clk.t += 11; assert b.outbox(inst("same text")) == "posted"; clk.t += 11
 assert b.outbox(inst("same text")) == "refused" and len(out.posted) == 2, "identical text is not posted twice"
 b, out, clk = mki()
-assert b.outbox(inst("one")) == "posted"; clk.t += 5
-assert b.outbox(inst("two")) == "refused" and "out:instant-rate" in out.flags and len(out.posted) == 1, "one per 10 s: refused with a reason, not queued"
-for i in range(5): clk.t += 11; assert b.outbox(inst(f"m{i}")) == "posted"
-clk.t += 11; assert b.outbox(inst("seventh")) == "refused" and len(out.posted) == 6, "6 per hour"
-b.flush(); assert len(out.posted) == 6 and not b.digest.pending, "a refused instant post is never queued into the digest"
-ref = [t for r, t in out.sent if "REFUSED (instant-rate)" in t]
-assert ref and r_ok(out) and KID not in " ".join(t for _, t in out.sent), "a refused instant post tells the inspector over hc (reason word only, no text)"
-assert B.OUTBOX_POLL_S <= 2 and "recv_s=OUTBOX_POLL_S" in open(B.__file__, encoding="utf-8").read(), "the loop reads the outbox every 2 s at most (was 15)"
+for i in range(B.RT_BURST): assert b.outbox(inst(f"m{i}")) == "posted", "#1889 a burst of 10 goes out at once"
+assert len(out.posted) == B.RT_BURST and b.outbox(inst("eleventh")) == "queued" and len(out.posted) == B.RT_BURST, "the 11th waits for a token (queued, never lost)"
+b.flush(); assert len(out.posted) == B.RT_BURST, "no token yet: still waiting"
+clk.t += 1.1; b.flush(); assert len(out.posted) == B.RT_BURST + 1 and out.posted[-1][1] == "eleventh", "1 per second after the burst"
+assert not b.digest.pending, "a rate-limited instant post is never queued into the digest"
+assert r_ok(out) and KID not in " ".join(t for _, t in out.sent), "nothing but the inspector is ever told"
 clk.t += 3600; assert b.outbox(inst("later")) == "posted", "the hour window moves on"
 b, out, clk = mki()
 assert b.outbox(inst(f"hello {KID}")) == "dropped" and out.posted == [] and KID not in " ".join(out.flags), "a kid name is refused (and not echoed in the flag)"
@@ -105,7 +103,7 @@ assert b.outbox(inst("token xoxb-1111111111-aaaaaaaaaa")) == "dropped" and out.p
 b, out, clk = mki(names=[]); assert b.outbox(inst("hi")) == "refused" and out.posted == [], "empty names list: fail closed"
 b, out, clk = mki(dot_channel=""); assert b.outbox(inst("hi")) == "refused" and out.posted == [], "no dot channel id: refused"
 b, out, clk = mki(); assert b.outbox(inst("hey <@U0BOT> @here <!channel> @channel x")) == "posted" and out.posted[0][1] == "hey x", "mentions are stripped: plain text, no wake"
-b, out, clk = mki(); b.outbox({"op": "post", "topic": "alarms", "text": "line", "by": "inspector"}); assert out.posted == [] and b.digest.pending == {"alarms": ["line"]}, "a digest post is unchanged"
+b, out, clk = mki(); assert b.outbox({"op": "post", "topic": "alarms", "text": "line", "by": "inspector"}) == "posted" and out.posted == [("Calarms", "line")] and not b.digest.pending, "#1889 a topic post goes out at once, no digest"
 
 # no shell, merge or settings call is reachable from slack_bridge.py (static check)
 src = (HERE / "slack_bridge.py").read_text(encoding="utf-8")
@@ -171,13 +169,13 @@ assert B.detect_old_prefix(_ch("old-") + _ch("zzz-")) == "", "two candidate pref
 assert B.detect_old_prefix(_ch("old-", B.ALLOWED_TOPICS[:-1])) == "", "a topic missing: empty"
 assert B.Topics(API(), allowed=B.ALLOWED_TOPICS) and all(B.channel_name(t) for t in B.ALLOWED_TOPICS)
 
-# outbox ops: only the inspector's items, only allowed ops, text filtered both ways; posts are QUEUED into a digest (see below)
+# outbox ops: only the inspector's items, only allowed ops, text filtered both ways; posts go out at once (#1889), rate limited
 br, out = mk(); br.api_topics = B.Topics(api, allowed=("inspector", "alarms"))
 posts = []
 br.post = lambda ch, text: posts.append((ch, text))
 ins = lambda **k: {"by": "inspector", **k}
-assert br.outbox(ins(op="post", topic="alarms", text="build is green")) == "queued" and posts == [], "a post waits for the digest"
-br.flush(); assert len(posts) == 1 and "build is green" in posts[0][1]
+assert br.outbox(ins(op="post", topic="alarms", text="build is green")) == "posted" and len(posts) == 1 and "build is green" in posts[0][1], "#1889 a post goes out at once (no digest)"
+br.flush(); assert len(posts) == 1, "flush does not post it again"
 assert br.outbox({"op": "post", "topic": "alarms", "text": "no marker"}) == "refused", "an item without the inspector's marker is refused"
 assert br.outbox({"by": "orchestrator", "op": "post", "topic": "alarms", "text": "x"}) == "refused", "no other agent posts"
 assert br.outbox(ins(op="post", topic="alarms", text=f"{KID} finished")) == "dropped" and out.flags, "outbound filter drops kid name"
@@ -325,6 +323,67 @@ n_calls = len(api2.calls); br.update_view(["open one"]); assert len(api2.calls) 
 class BadApi(API):
     def create(s, name): raise RuntimeError("slack: boom")
 br, out = mk(); br.api_topics = B.Topics(BadApi()); br.ensure_all(); assert out.flags, "a failing channel is flagged, the start goes on"
+
+# ---------- #1889 realtime for all topics: at once, 1/s burst 10, identical text once, digest only when asked ----------
+assert (B.RT_BURST, B.RT_RATE_S, B.DIGEST_TOPICS) == (10, 1.0, ()), "limits: burst 10, 1 per second; no topic is digested by default"
+for topic in ("inspector", "questions", "alarms", "merges", "todo", "orchestrator", "reports", "tasks", "news"):
+    b, out, clk = mki(); assert b.outbox({"op": "post", "topic": topic, "text": f"hello {topic}", "by": "inspector"}) == "posted", topic
+    assert out.posted == [("C" + topic, f"hello {topic}")] and not b.digest.pending, f"{topic}: posted at once, nothing waits for an hourly digest"
+b, out, clk = mki(); assert b.outbox({"op": "post", "topic": "dot", "text": "status please", "by": "inspector"}) == "posted" and out.posted == [("CDOT1", "status please")], "post --topic dot = top-level post in the dot channel"
+b, out, clk = mki()
+for i in range(25): b.outbox({"op": "post", "topic": "alarms", "text": f"burst {i}", "by": "inspector"})
+assert len(out.posted) == 10, "25 posts in one second: 10 now"
+for _ in range(30): clk.t += 1; b.flush()
+assert [t for _, t in out.posted] == [f"burst {i}" for i in range(25)], "all 25 delivered, in order, none lost"
+b, out, clk = mki(); b.outbox({"op": "post", "topic": "alarms", "text": "x0", "by": "inspector"})
+for i in range(B.RT_BURST * 20): clk.t += 0.001; b.outbox({"op": "post", "topic": "alarms", "text": f"y{i}", "by": "inspector"}); b.flush()
+assert len(out.posted) <= B.RT_BURST + 1, "a flood never goes out faster than the bucket allows"
+assert len(b.state["rt"]["queue"]) <= B.RT_QUEUE_MAX and "out:rate-queue-full" in out.flags, "the wait queue is bounded; overflow is flagged by reason"
+b, out, clk = mki()
+assert b.outbox({"op": "post", "topic": "alarms", "text": "same text", "by": "inspector"}) == "posted"; clk.t += 30
+assert b.outbox({"op": "post", "topic": "alarms", "text": "same text", "by": "inspector"}) == "refused" and len(out.posted) == 1 and "out:duplicate" in out.flags, "identical text to the same topic: once"
+assert b.outbox({"op": "post", "topic": "merges", "text": "same text", "by": "inspector"}) == "posted", "another topic is another post"
+clk.t += B.DEDUPE_S + 1; assert b.outbox({"op": "post", "topic": "alarms", "text": "same text", "by": "inspector"}) == "posted", "after the window it may be said again"
+b, out, clk = mki()
+for i in range(B.RT_BURST): b.outbox({"op": "post", "topic": "alarms", "text": f"q{i}", "by": "inspector"})
+b.outbox({"op": "post", "topic": "alarms", "text": "waiting", "by": "inspector"}); st_keep = b.state
+b2 = B.Bridge(OWNER, send=out.send, flag=out.flag, names=NAMES, clock=clk, api_topics=b.api_topics, post=out.post, state=st_keep)
+clk.t += 2; b2.flush(); assert out.posted[-1][1] == "waiting", "a restart does not lose a waiting post (state dict)"
+b, out, clk = mki(); b.outbox({"op": "post", "topic": "alarms", "text": f"{KID} done", "by": "inspector"}); b.outbox({"op": "post", "topic": "alarms", "text": "token xoxb-1111111111-aaaaaaaaaa", "by": "inspector"})
+assert out.posted == [] and KID not in " ".join(out.flags), "the scrub-check stays"
+b, out, clk = mki(names=[]); assert b.outbox({"op": "post", "topic": "alarms", "text": "hi", "by": "inspector"}) == "refused" and out.posted == [], "no names list: fail closed"
+b, out, clk = mki(); B.DIGEST_TOPICS = ("news",)
+try:
+    assert b.outbox({"op": "post", "topic": "news", "text": "noise", "by": "inspector"}) == "queued" and out.posted == [] and b.digest.pending == {"news": ["noise"]}, "an optional digest for a pure-noise topic"
+    assert b.outbox({"op": "post", "topic": "alarms", "text": "real", "by": "inspector"}) == "posted", "other topics stay realtime"
+finally: B.DIGEST_TOPICS = ()
+# the CLI: `post --topic dot` (no --instant) is the dot post; text of any allowed topic is queued
+cli_env = {**os.environ, "RUNNER_RUNS": tempfile.mkdtemp(prefix="runs-cli-")}
+r = subprocess.run([sys.executable, str(HERE / "slack_io.py"), "post", "--topic", "dot", "--text", "hi", "--as", "inspector"], capture_output=True, text=True, env=cli_env)
+assert r.returncode == 0 and "queued" in r.stdout and "10 s" not in r.stdout and "6/hour" not in r.stdout, r.stdout + r.stderr
+io_text = (HERE / "slack_io.py").read_text(encoding="utf-8")
+assert "digest" not in io_text.split("def main(argv)")[1].split("a = ap.parse_args")[0].lower(), "the CLI help no longer promises a digest"
+# timing: the loop reads the outbox every OUTBOX_POLL_S: a queued post is in Slack within 10 s (fake clock)
+class TConn:
+    def __init__(s, clock): s.clock, s.n = clock, 0
+    def recv(s, timeout):
+        s.clock.t += timeout; s.n += 1
+        if s.clock.t > 5000 + 60: raise ConnectionError("end")
+        return None
+    def send(s, text): pass
+class TIO:
+    def __init__(s, clock): s.clock = clock
+    def open_url(s): return "wss://fake"
+    def connect(s, url): return TConn(s.clock)
+b, out, clk = mki(); at = []; out.post = lambda ch, t: (at.append((clk.t, t)), "1.1")[1]; b.post = out.post
+queued_at = {}
+def box():
+    for t0, text in ((5001.0, "first"), (5007.3, "second")):
+        if clk.t >= t0 and text not in queued_at: queued_at[text] = clk.t; return [{"op": "post", "topic": "alarms", "text": text, "by": "inspector"}]
+    return []
+B.run(TIO(clk), b, B.Heartbeat(Path(tempfile.mkdtemp()) / "b", clk), sleep=lambda d: setattr(clk, "t", clk.t + 61), stop=lambda: clk.t > 5000 + 60, outbox=box)
+lat = {t: a - queued_at[t] for a, t in at}
+assert set(lat) == {"first", "second"} and all(0 <= v <= 10 for v in lat.values()), f"queued posts reach Slack within 10 s: {lat}"
 
 # ---------- reconnect with backoff + heartbeat ----------
 class Conn:

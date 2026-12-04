@@ -1,4 +1,4 @@
-"""#1773 credit review lane watch: deterministic (no model call), read-only on .runs/credit_review_ledger.jsonl (credit_review.py).
+"""#1773 credit review lane watch (#1870: ledger rows with a `job` field are credit-lane jobs: spend, never live reviews): deterministic (no model call), read-only on .runs/credit_review_ledger.jsonl (credit_review.py).
 Two alarms to the owner (owner_push), each ONCE:
   unread2   the last two LIVE review lines (not `compare` runs) are not status ok (unread, error ...): ONE alarm with the undo
             (config.toml.bak-1669-20261202-222321, or credit_review.enabled = false). One alarm per streak: an ok line resets it.
@@ -20,7 +20,7 @@ def live_rows(runs):
     for l in lines:
         try: r = json.loads(l)
         except ValueError: continue
-        if isinstance(r, dict) and not r.get("compare") and isinstance(r.get("ts"), (int, float)): rows.append(r)
+        if isinstance(r, dict) and not r.get("compare") and not r.get("job") and isinstance(r.get("ts"), (int, float)): rows.append(r)
     return sorted(rows, key=lambda r: r["ts"])
 
 def cost_line(runs, now, cfg):

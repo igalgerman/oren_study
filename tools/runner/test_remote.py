@@ -222,6 +222,7 @@ f = Fake(("issue view", 0, json.dumps({"comments": started["comments"] + [c("RES
 st = r.status(269, run=f, now=NOW297)
 assert st["state"] == "done" and st["line"] == "RESULT: DONE https://github.com/igalgerman/oren_study/pull/270", st   # RESULT line: done as today
 assert r.pr_quiet(pr297("2026-11-26T14:30:00Z"), NOW297) and not r.pr_quiet(pr297("2026-11-26T14:31:00Z"), NOW297)
+assert not r.pr_quiet({**pr297("2026-11-26T14:24:00Z"), "isDraft": True}, NOW297)   # #247 (PR #308): a draft is not sent to review
 assert not r.pr_quiet(None, NOW297) and not r.pr_quiet({**pr297("x"), "commits": []}, NOW297)
 # panel row: open PR, quiet 10 min, no RESULT line -> 'waiting review' (not 'working'); recent commit -> working
 iss297 = {"number": 269, "title": "t269", "createdAt": "2026-11-26T14:00:00Z", "comments": started["comments"]}
