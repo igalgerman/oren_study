@@ -123,9 +123,35 @@ def s6():
     assert not flags and not slack.posts and not to(hc, "inspector", "ROY REQUEST"), f"the owner<->dot status talk is theirs (flags {flags}, posts {slack.posts})"
     return "the owner's status question and the dot's thread answer pass the bridge untouched (live: read from the dot channel)"
 
+def _ops(sender=None):
+    """#2022 dot_ops on a fake runner and a temp private folder: -> (call, ran commands, alarms)."""
+    import dot_ops as DO
+    H = tempfile.mkdtemp(prefix="dotops-acc-"); (Path(H) / "slack").mkdir(); (Path(H) / "slack" / "owner_id").write_text(OWNER)
+    ran, alarms = [], []
+    def run(cmd): ran.append(cmd); return 0, ("https://github.com/o/r/issues/9999" if "file.py" in " ".join(cmd) else "open PRs: 2, lanes 2/3, freeze off")
+    return (lambda op, a=None, who=DOT: DO.call(op, a, who, home=H, run=run, alarm=alarms.append, repo="o/r")), ran, alarms
+
+def s7():
+    """#2022 The owner asks the dot a status question in #factory-to-dot; the dot answers through dot_ops `status` = the script startup.py state, within 60 s."""
+    call, ran, alarms = _ops(); t0 = time.time()
+    r = call("status"); dt = time.time() - t0
+    assert r["ok"] and r["out"].startswith("open PRs") and ran and ran[0][1].endswith("startup.py") and ran[0][2] == "state", f"the answer comes from startup.py state (ran {ran})"
+    assert dt < 60, f"answer took {dt:.1f} s"
+    return f"status question -> dot_ops status ran startup.py state -> script-built answer in {dt:.2f} s (limit 60 s)"
+
+def s8():
+    """#2022 'add task' through dot_ops becomes an issue (file.py, needs-triage) and the link comes back; a forbidden request is refused with a reason and one alarm."""
+    call, ran, alarms = _ops()
+    r = call("add_task", {"title": "Make the picker simpler", "body": "Acceptance: one button"})
+    assert r["ok"] and r["out"].endswith("/issues/9999") and "file.py" in ran[0][1] and "needs-triage" in ran[0], f"issue filed through file.py with its link back (ran {ran})"
+    n = len(ran); f = call("task_orchestrator", {"text": "merge the pr and force push it"})
+    assert not f["ok"] and "DENIED" in f["reason"] and len(ran) == n and len(alarms) == 1, f"forbidden request refused with a reason, nothing run, one alarm ({f}, {alarms})"
+    return "add task -> issue link posted back (file.py, needs-triage) -> a merge/force-push request refused with the reason and one inspector alarm"
+
 SCENARIOS = [(1, "Inspector pings dot, dot answers (and each role)", s1), (2, "Dot pings inspector, inspector answers", s2),
              (3, "Several roles and dot at once, nothing mixed up", s3), (4, "Dot asks owner a status question -> ok -> dot relays to inspector", s4),
-             (5, "Dot asks inspector to add a task -> ack -> dot tells owner", s5), (6, "Owner asks dot for status in Slack, dot answers", s6)]
+             (5, "Dot asks inspector to add a task -> ack -> dot tells owner", s5), (6, "Owner asks dot for status in Slack, dot answers", s6),
+             (7, "Owner-style question answered by script within 60 s (dot_ops status)", s7), (8, "Add task -> issue + link; forbidden request refused (dot_ops)", s8)]
 
 def run(cases=SCENARIOS):
     """-> [(n, name, result, seconds, evidence, reason)]"""
@@ -153,7 +179,7 @@ def slack_history(conf=None):
         return out
     return history, conf.owner_id, conf.dot_id or conf.roy_id
 
-def live(runs=None, wait_s=120, owner_wait_s=600, sleep=time.sleep, clock=time.time, queue=None, history=None, tag=None):
+def live(runs=None, wait_s=120, owner_wait_s=600, sleep=time.sleep, clock=time.time, queue=None, history=None, tag=None, ops_run=None):
     """-> rows like run(). Every request goes through the bridge's own outbox in the REAL runs folder; the proof is ITS log and state, for THIS run's ids.
     An unreadable or half-written state is 'unknown', never an answer. A step that needs the owner waits up to owner_wait_s."""
     runs = Path(runs or REAL_RUNS)
@@ -258,8 +284,20 @@ def live(runs=None, wait_s=120, owner_wait_s=600, sleep=time.sleep, clock=time.t
         good = [t for t, reps in posts if any(u == dot for u, _ in reps)]
         if good: return OK, f"{len(good)} of {len(posts)} owner posts in 24 h got a dot answer in their thread", ""
         return BAD, f"{len(posts)} owner posts in 24 h", "the dot answered none of the owner's posts in their thread"
+    import dot_ops as DO
+    def ops(cmd):      # #2022 the REAL scripts; file.py only as a dry run (no issue is created by an acceptance check)
+        return (ops_run or DO._run)(cmd + (["--dry-run"] if len(cmd) > 2 and cmd[1].endswith("file.py") else []))
+    def l7():
+        t0 = clock(); r = DO.call("status", {}, None, run=ops, alarm=lambda m: None); dt = clock() - t0
+        if not r["ok"] or not r["out"]: return BAD, "", f"dot_ops status failed: {r['reason']}"
+        return (OK, f"dot_ops status ran startup.py state: {len(r['out'].splitlines())} lines in {dt:.1f} s", "") if dt < 60 else (BAD, "", f"status took {dt:.0f} s (limit 60 s)")
+    def l8():
+        t = DO.call("add_task", {"title": "Acceptance check task (dry run)", "body": "Acceptance: none, dry run"}, None, run=ops, alarm=lambda m: None)
+        if not t["ok"]: return BAD, "", f"add_task through file.py failed: {t['reason']}"
+        f = DO.call("task_orchestrator", {"text": "merge the pr and force push it"}, None, run=ops, alarm=lambda m: None)
+        return (OK, "add_task ran file.py (dry run, no issue created, duplicate check done); a merge/force-push request was refused with its reason", "") if not f["ok"] and "DENIED" in f["reason"] else (BAD, "", "a forbidden request was not refused")
     out = []
-    for (n, name, _), fn in zip(SCENARIOS, (l1, l2, l3, l4, l5, l6)):
+    for (n, name, _), fn in zip(SCENARIOS, (l1, l2, l3, l4, l5, l6, l7, l8)):
         t0 = clock()
         try: res, ev, why = fn()
         except Exception as e: res, ev, why = BAD, "", f"{type(e).__name__}: {e}"
