@@ -37,6 +37,10 @@ assert s["counts"]["running"] == 60 and s["counts"]["blocked"] == 60
 big = CN.payload("o/x", model(400), "g" * 1000, frozen=True, mode="m" * 500)
 assert len(json.dumps(big["state"], ensure_ascii=False).encode("utf-8")) <= CN.MAX_BYTES, "cut to fit"
 assert big["state"]["frozen"] is True and len(big["state"]["governor"]) <= 300 and len(big["state"]["mode"]) <= 60
+# #1982 the factory-dot sync is ONE neutral line in the pushed state (cut to 160, '' when there is none)
+dl = CN.payload("o/x", m, "g", frozen=False, mode="", dot_sync="Dot sync: last sync 3 min ago, acked")["state"]["dot_sync"]
+assert dl == "Dot sync: last sync 3 min ago, acked", "dot sync line pushed"
+assert len(CN.payload("o/x", m, "g", False, "", dot_sync="x" * 500)["state"]["dot_sync"]) <= 160 and CN.payload("o/x", m, "g", False, "")["state"]["dot_sync"] == "", "cut, and empty by default"
 empty = CN.payload("o/x", D.model([], [], [], NOW), "", False, "")
 assert empty["state"]["running"] == [] and empty["state"]["deploy"] is None
 

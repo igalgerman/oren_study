@@ -154,6 +154,7 @@ function drawNow(app){
  h+='<p class="big">'+(d.frozen?'⏸ מושהה: לא מתחילה עבודה חדשה':'▶ רץ')+(d.mode?' · <bdi>'+esc(d.mode)+'</bdi>':'')+'</p>';
  if(d.lanes)h+='<p class="ln"><bdi>'+esc(d.lanes)+'</bdi></p>';
  if(d.governor)h+='<p class="sm"><bdi>'+esc(d.governor)+'</bdi></p>';
+ if(d.dot_sync)h+='<p class="'+(/STALE/.test(d.dot_sync)?'bad':'sm')+'"><bdi>'+esc(d.dot_sync)+'</bdi></p>';
  h+='<p class="grp">רצים עכשיו ('+d.counts.running+')</p>'+(d.running.length?d.running.map(x=>issueRow(x,'<bdi>'+esc(x.step)+'</bdi>'+(x.min!=null?' · '+x.min+' דק׳':''))).join(''):'<p class="sm">אין</p>');
  h+='<p class="grp">תקועים ('+d.counts.blocked+')</p>'+(d.blocked.length?d.blocked.map(x=>issueRow(x,'')).join(''):'<p class="sm">אין</p>');
  h+='<p class="grp">פריסה אחרונה</p>'+(d.deploy?'<p class="'+(d.deploy.ok?'ans':'bad')+'">'+(d.deploy.ok?'הצליחה':'נכשלה')+' · <span class="sm">לפני '+ago(Date.now()-d.deploy.at*1000)+'</span></p>':'<p class="sm">אין נתון</p>');

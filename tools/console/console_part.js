@@ -454,8 +454,8 @@ function conStateClean(o){
    Only these fields are kept (counts, scrubbed short titles; no play data can ride along, #786). */
 function conNowClean(o){
  const nn=x=>Number.isInteger(x)&&x>=0&&x<=100000,sx=(x,n)=>typeof x==='string'&&x.length<=n;
- if(!o||typeof o!=='object'||Array.isArray(o)||!sx(o.lanes||'',300)||!sx(o.governor||'',300)||!sx(o.mode||'',60)||typeof o.frozen!=='boolean')return null;
- const out={lanes:o.lanes||'',governor:o.governor||'',mode:o.mode||'',frozen:o.frozen,counts:{},running:[],blocked:[],tasks:[],deploy:null};
+ if(!o||typeof o!=='object'||Array.isArray(o)||!sx(o.lanes||'',300)||!sx(o.governor||'',300)||!sx(o.mode||'',60)||!sx(o.dot_sync||'',160)||typeof o.frozen!=='boolean')return null;
+ const out={lanes:o.lanes||'',governor:o.governor||'',mode:o.mode||'',dot_sync:o.dot_sync||'',frozen:o.frozen,counts:{},running:[],blocked:[],tasks:[],deploy:null};
  const c=o.counts||{};for(const k of ['running','needs_you','blocked','waiting','ready']){const v=c[k]==null?0:c[k];if(!nn(v))return null;out.counts[k]=v;}
  const list=(a,max,f)=>{if(a==null)return true;if(!Array.isArray(a)||a.length>max)return false;for(const x of a){if(!x||!Number.isInteger(x.n)||!sx(x.t,120)||!f(x))return false;}return true;};
  if(!list(o.running,12,x=>sx(x.step||'',40)&&(x.min==null||nn(x.min)))||!list(o.blocked,10,x=>true)||!list(o.tasks,30,x=>/^(needs_you|ready|waiting)$/.test(x.s)&&sx(x.p||'',4)))return null;

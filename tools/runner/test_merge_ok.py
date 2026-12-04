@@ -320,3 +320,22 @@ assert M.gate_open(9, HB, [5], {5: [rec(kb, M.OK)]}, [qb], OQ.gate, M.carry_map(
 ka2, qa2 = qcomment(8, HA)
 assert M.gate_open(9, HB, [5], {5: [rec(ka2, M.OK)]}, [qa2], OQ.gate, M.carry_map()) is False         # marker of another PR: no
 print("ok #1989 stale-closed card is not carried; OK counts only on the PR+head marker")
+
+# ---- #1816: the sweep with the REAL ensure_item (default post): three passes for one head = ONE card, reported ONCE.
+# Cause: ensure_item returns the stored first card (#1664) for a head it already asked; the sweep counted every non-empty return as "asked" again. ----
+s_ = OQ._state(); s_["pending"] = []; s_.pop("merge_ok", None); OQ._save(s_)
+cards = []
+_sv = (M.pr_live, OQ.post, OQ.question_comments)
+M.pr_live = lambda pr, repo=None: ("OPEN", H2)
+OQ.post = lambda w, qn, tail="", gh=None, gates=(): cards.append(qn) or "card-url"
+OQ.question_comments = lambda gh=None: []          # GitHub does not show the card yet (the record alone must hold)
+try:
+    got = [R.merge_ok_sweep([sweep_pr(H2)], issue_labels=nolab) for _ in range(3)]
+    assert got == [[1690], [], []], got
+    assert len(cards) == 1, f"one card per head, got {len(cards)}"
+    assert M.recorded(1690, H2)                      # kept in the owner_q state file: a watchdog restart keeps it
+    assert R.merge_ok_sweep([sweep_pr(H2)], issue_labels=nolab) == [] and len(cards) == 1
+finally:
+    M.pr_live, OQ.post, OQ.question_comments = _sv
+    s_ = OQ._state(); s_.pop("merge_ok", None); OQ._save(s_)
+print("ok #1816 sweep x3 on one head: one card, one report")

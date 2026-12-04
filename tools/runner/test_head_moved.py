@@ -166,7 +166,7 @@ def flow(verdict, ci_rc=0, labels=("P0", "pack"), path="tools/runner/runner.py",
     def fake_ci(*a, **k):
         seen.append("ci+merge"); return ci_rc, "merged" if not ci_rc else "CI timed out"
     merged_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 5))
-    fakes = {"gh": fake_gh, "run": lambda *a, **k: (0, ""), "set_labels": lambda *a, **k: None, "ensure_pr_ready": lambda n: 9,
+    fakes = {"gh": fake_gh, "run": lambda *a, **k: (0, ""), "set_labels": lambda *a, **k: None, "ensure_pr_ready": lambda n, line="": 9,
              "mech_update": lambda *a, **k: (0, "", ""), "precheck_text": lambda *a, **k: None, "head_oid": lambda pr: "a" * 40, "branch_of": lambda n: f"lane/{n}",
              "remote_worker": lambda *a, **k: "RESULT: DONE", "remote_review": lambda *a, **k: (seen.append("review") or (verdict, verdict)),
              "fresh_tester": Tester, "pr_diff": lambda pr: "", "find_pr": lambda n: 9, "live": lambda name: False, "ci_integrate": fake_ci,
@@ -219,7 +219,7 @@ def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",)):
         mark("ci"); rc = cs.pop(0); return rc, "CONFLICT (content): Merge conflict in x.txt" if rc == 2 else "merged"
     def fake_fix(*a, **k): mark("fix"); return "RESULT: DONE"
     def fake_resolve(*a, **k): mark("resolve"); return "RESULT: DONE"
-    fakes = {"gh": lambda *a, **k: (0, "{}"), "run": lambda *a, **k: (0, ""), "set_labels": lambda *a, **k: None, "ensure_pr_ready": lambda n: 9,
+    fakes = {"gh": lambda *a, **k: (0, "{}"), "run": lambda *a, **k: (0, ""), "set_labels": lambda *a, **k: None, "ensure_pr_ready": lambda n, line="": 9,
              "mech_update": lambda *a, **k: (0, "", ""), "precheck_text": lambda *a, **k: None, "head_oid": lambda pr: "a" * 40, "branch_of": lambda n: f"lane/{n}",
              "remote_worker": lambda *a, **k: "RESULT: DONE", "remote_review": fake_review, "remote_fix": fake_fix, "remote_task": fake_resolve,
              "fresh_tester": Tester, "pr_diff": lambda pr: "", "find_pr": lambda n: 9, "live": lambda name: False, "ci_integrate": fake_ci,
