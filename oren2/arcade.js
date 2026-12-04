@@ -39,7 +39,7 @@ function frame(id,title){const gm=G(id);AT={id,t:Date.now()};O.setScreen('sTal',
 function countdown(F,go){const c=h('div','cdown');F.field.appendChild(c);let n=3;const tick=()=>{if(!c.isConnected)return;if(n>0){c.textContent=n;c.classList.remove('pop');void c.offsetWidth;c.classList.add('pop');sfx.blip?sfx.blip():sfx.pop(1);n--;setTimeout(tick,D(650));}
   else{c.textContent='קָדִימָה!';c.classList.remove('pop');void c.offsetWidth;c.classList.add('pop');sfx.yes(2);setTimeout(()=>{c.remove();go();},D(550));}};tick();}
 function finish(id,score,stars,extra){if(cur){cur.stop();cur=null;}T.setKey(null);const a=A();if(!brk)adapt(id,stars);/* #426: no records, the stars are the reward */
-  a.plays=(a.plays|0)+1;T.record('arc-'+id,stars,{b:score,sec:AT&&AT.id===id?Math.min(7200,Math.max(0,Math.round((Date.now()-AT.t)/1000))):0});AT=null;
+  a.plays=(a.plays|0)+1;if(O.track)O.track('mend',{m:'arc-'+id,dur:AT&&AT.id===id?Math.min(7200,Math.max(0,Math.round((Date.now()-AT.t)/1000))):0,st:stars,sc:score|0});/* #1073 the end of the game: its length, stars, score */T.record('arc-'+id,stars,{b:score,sec:AT&&AT.id===id?Math.min(7200,Math.max(0,Math.round((Date.now()-AT.t)/1000))):0});AT=null;
   if(brk){T.result({title:'כָּל הַכָּבוֹד!',sub:`נְקֻדּוֹת: ${score}${extra||''}`,stars,gems:0,back:brkEnd});return;}/* #428 a break: one round, then back to the story */
   T.result({title:'כָּל הַכָּבוֹד!',sub:`נְקֻדּוֹת: ${score}${extra||''}`,stars,gems:0,back:()=>openArcade(),again:()=>start(id)});}
 /* #351 difficulty: a level 0..CAP per game (not the record). 3 stars -> one step up, 1 star -> one step down; wider numbers (1-20) only after 3 good rounds in a row */
@@ -286,7 +286,7 @@ const RUN={balloon,soccer,basket,swim,mole,frog,tower};
 /* #667 a game in its own pack file adds its cabinet here (pinball.js) */
 T.arcAdd=(gm,fn)=>{if(G(gm.id))return;GAMES.push(gm);RUN[gm.id]=fn;T.addChoices&&T.addChoices([gm.n]);};
 T.arcKit={frame,countdown,finish,tune,setCur:c=>{cur=c;}};
-function start(id){T.setKey(null);RUN[id]();}
+function start(id){T.setKey(null);if(O.evMission)O.evMission('arc-'+id);/* #1073 an arcade game is its own mission in the log (it was filed under the previous one) */RUN[id]();}
 /* #428 a short break in the day's path: ONE round of the game the friend picked, then next() (back to the story) */
 let brk=null;
 function brkEnd(){const n=brk&&brk.next;brk=null;if(n)n();}

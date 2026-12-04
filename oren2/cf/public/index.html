@@ -1397,11 +1397,11 @@ function hereResume(){const r=HERE.boot;HERE.boot=null;if(!r||!r.id||kidSave)ret
 /* the pause button: one big "continue" button over the game; play time does not count; a reload comes back paused */
 const paused=()=>document.body.classList.contains('paused');
 /* #659 remote=1: the parent paused from the panel: the friend and no button (the parent resumes), nothing written to HERE */
-function pauseOn(rm){if(paused())return;hush();document.body.classList.add('paused');const fr=rm&&window.TAL&&TAL.friend?`<div class="hav bob">${TAL.friend()}</div>`:`<div class="pzi">${ICON.pause}</div>`;const o=h('div','pzov'+(rm?' remote':''),`<div class="card">${fr}<h2>עָצַרְנוּ לְרֶגַע</h2></div>`);
+function pauseOn(rm){if(paused())return;hush();if(!EV.pzT){EV.pzT=Date.now();track('pz',{on:1,rm:rm?1:0});}document.body.classList.add('paused');const fr=rm&&window.TAL&&TAL.friend?`<div class="hav bob">${TAL.friend()}</div>`:`<div class="pzi">${ICON.pause}</div>`;const o=h('div','pzov'+(rm?' remote':''),`<div class="card">${fr}<h2>עָצַרְנוּ לְרֶגַע</h2></div>`);
   if(rm){document.body.appendChild(o);say('עָצַרְנוּ לְרֶגַע. אַבָּא אוֹ אִמָּא יַמְשִׁיכוּ אִתְּךָ.');return;}   /* #1528 a child who does not read yet hears why the game stopped */
   const b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.onclick=()=>{sfx.pop(2);pauseOff();};o.firstChild.appendChild(b);document.body.appendChild(o);
   const r=hereGet();if(r){r.pz=1;herePut(r);}setTimeout(()=>b.focus(),50);}
-function pauseOff(){document.querySelectorAll('.pzov').forEach(e=>e.remove());document.body.classList.remove('paused');const r=hereGet();if(r&&r.pz){delete r.pz;herePut(r);}}
+function pauseOff(){if(EV.pzT){const ms=Date.now()-EV.pzT;EV.pzAcc+=ms;EV.pzT=0;track('pz',{on:0,ms});}document.querySelectorAll('.pzov').forEach(e=>e.remove());document.body.classList.remove('paused');const r=hereGet();if(r&&r.pz){delete r.pz;herePut(r);}}
 function pzSync(){const b=$('#btnPause');if(!b)return;b.hidden=!(hereGet()&&ACTIVE_S.some(id=>{const x=$('#'+id);return x&&!x.hidden;}));document.body.classList.toggle('pzon',!b.hidden);}
 addEventListener('keydown',e=>{if(!paused())return;e.stopImmediatePropagation();if(e.key!=='Enter'&&e.key!==' ')e.preventDefault();},true);/* only the focused continue button gets Enter / Space */
 /* #348 event log: track(kind,data) records what the kid does as short events (ids and numbers, never text the kid typed). They wait in a
@@ -1446,12 +1446,16 @@ function evScreen(id){const now=Date.now();if(id===EV.s)return;track('scr',{s:id
 let EVV=null;function evVia(v){EVV={v:String(v),t:Date.now()};}
 function evMission(m,lv){EV.m=String(m||'');EV.lv=lv?String(lv):'';EV.q='';const tp=EV.tap&&Date.now()-EV.tap.t<3000?EV.tap:null;const vv=EVV&&Date.now()-EVV.t<3000?EVV.v:'';EVV=null;
   track('mis',Object.assign({m:EV.m,lv:EV.lv},vv?(tp?{via:vv,tg:tp.tg}:{via:vv}):tp?{via:tp.s||'',tg:tp.tg}:{auto:1}));}
-function evQ(key,d){EV.q=evHash(key);EV.qT=Date.now();track('q',Object.assign({q:EV.q},d));}
+/* #1073 real task time: the time the game was paused (pause overlay) is left out of the answer time (ms) and said in pz */
+EV.pzAcc=0;EV.pzT=0;EV.qPz=0;const evPz=()=>EV.pzAcc+(EV.pzT?Date.now()-EV.pzT:0);
+function evQ(key,d){EV.q=evHash(key);EV.qT=Date.now();EV.qPz=evPz();track('q',Object.assign({q:EV.q},d));}
 /* #436: a tap in the first 400 ms of a new question is ignored, so a double tap from the last question cannot answer this one */
 function tapTooSoon(){return !!EV.qT&&Date.now()-EV.qT<D(400);}
-function evAns(ok,d){track('ans',Object.assign({q:EV.q,ok:ok?1:0,ms:EV.qT?Date.now()-EV.qT:-1},d));}
+function evAns(ok,d){const pz=Math.max(0,evPz()-EV.qPz);track('ans',Object.assign({q:EV.q,ok:ok?1:0,ms:EV.qT?Math.max(0,Date.now()-EV.qT-pz):-1},pz>0?{pz}:{},d));}
 function evStKeep(){try{localStorage.setItem('oren4-evst',JSON.stringify({sid:EV.sid,st:EV.st}));}catch(x){}}
-function evKeep(){try{if(EV.buf.length)localStorage.setItem(EV.k,JSON.stringify({sid:EV.sid,ev:EV.buf}));else localStorage.removeItem(EV.k);}catch(x){}}
+/* #1073 a page that ends with no page-hide (killed tab, crash, power) leaves no session end: this heartbeat (session, last mission, events so far, time) is kept every minute and after each send; the next load that finds one with no end flag logs it as a 'lost' row (ago = seconds since the page last showed life) */
+function evLive(end){try{localStorage.setItem('oren4-evlive',JSON.stringify(end?{sid:EV.sid,end:1}:{sid:EV.sid,t:Date.now(),n:EV.n,m:EV.m}));}catch(x){}}
+function evKeep(){evLive();try{if(EV.buf.length)localStorage.setItem(EV.k,JSON.stringify({sid:EV.sid,ev:EV.buf}));else localStorage.removeItem(EV.k);}catch(x){}}
 /* #1602 the sender. Every send's outcome is counted (EV.st: ok, 4xx, 5xx, aborted, network error, biggest/last size, screenshots sent/dropped, beacons, no family id) and the
    totals ride as a 'snd' event at the front of the next batch and in the session-end event, so a loss shows up in the log itself. Events never carry screenshots: they go
    alone, one per request, after the events they belong to landed; one that fails twice is dropped and counted. The session start goes alone right after load, retried until it
@@ -1466,6 +1470,9 @@ function evPost(o){let ab=0,tm=0;const st=EV.st;try{const body=JSON.stringify(o)
   return fetch(evBase()+'/api/log',{method:'POST',headers:{'content-type':'application/json'},body,signal:ac?ac.signal:undefined}).then(r=>{st.lst=r.status;if(r.ok){st.ok++;return true;}if(r.status>=500){st.srv++;o.maybe=1;}else{st.cli++;if(r.status===401){if(!evBase())famNeed();/* #1614 not connected: kept and sent again once connected (a copy on another address, evBase, cannot connect: it keeps the events) */}else if(r.status!==408&&r.status!==429)o.rej=1;/* #1728 the server refuses this batch for good */}return false;},e=>{o.maybe=1;if(ab)st.abt++;else{st.net++;EV.err=String(e&&e.message||e).slice(0,100);}return false;}).then(x=>{clearTimeout(tm);EV.stV++;evStKeep();return x;});
  }catch(e){clearTimeout(tm);st.net++;EV.stV++;return Promise.resolve(false);}}
 const evStat=()=>Object.assign({},EV.st);
+/* #1073 save sync leaves one short row per result: op pull|up, r ok|nf|fail, st = HTTP status (0 = no answer), pre:1 = the read made before an upload, rev:1 = the upload after the crossed-upload check (#1433), pc:1 = the page was closing or hidden (not a real outage) */
+const evHid=()=>{try{return document.visibilityState==='hidden';}catch(e){return false;}};
+function fsLog(op,r,st,pre){track('fs',Object.assign({op,r,st:st|0},pre?{pre:1}:{},FAM.rev&&op==='up'?{rev:1}:{},evHid()?{pc:1}:{}));}
 function evMarks(){let n=0;if(EV.drop>EV.dm){EV.buf.unshift(Object.assign({i:++EV.n,t:Date.now(),k:'drp',n:EV.drop-EV.dm,tot:EV.drop},isAuto()?{bot:1}:{}));/* #1736 markers carry bot:1 too (#1604) */EV.dm=EV.drop;n++;}
   if(EV.stV!==EV.stS){EV.stS=EV.stV;EV.buf.unshift(Object.assign({i:++EV.n,t:Date.now(),k:'snd'},evStat(),isAuto()?{bot:1}:{}));n++;}return n;}
 function evStart(){try{if(EV.ssOk||EV.ssB||FAM.need)return;/* #1614 not taken: started again when the page is shown again */const e=EV.ssE;if(!e||EV.buf.indexOf(e)<0){EV.ssOk=1;return;}
@@ -1498,19 +1505,27 @@ function evDevice(){const n=navigator,ua=n.userAgent||'',w=Math.min(screen.width
   const os=/Android/.test(ua)?'Android':/iPhone|iPad|iPod/.test(ua)||(/Mac/.test(ua)&&touch)?'iOS':/Windows/.test(ua)?'Windows':/Mac/.test(ua)?'Mac':/CrOS/.test(ua)?'ChromeOS':/Linux/.test(ua)?'Linux':'other';
   const pc=/Windows|CrOS|Linux/.test(ua)&&!/Android/.test(ua),tpc=touch&&pc?1:0;/* #1677 a touch computer is never a tablet; phone = short side <600 and ratio >=2 */
   const dev=!touch?'desktop':pc?'desktop':w&&w<600&&(devicePixelRatio||1)>=2?'phone':w&&w<600?'desktop':'tablet';
-  return {dev,tpc,mtp:n.maxTouchPoints|0,um:n.userAgentData&&n.userAgentData.mobile!=null?(n.userAgentData.mobile?1:0):-1,plat:String(n.platform||'').slice(0,20),/* #1602 1 = a touch computer, not a tablet */host:location.hostname||location.protocol.replace(':',''),art:window.claude?1:0,ver:BUILD,auto:isAuto(),
+  let did='';try{did=DEV;}catch(e){}/* #1073 the anonymous per-device id (random, made on this device; no personal data) */
+  return {did,dev,tpc,mtp:n.maxTouchPoints|0,um:n.userAgentData&&n.userAgentData.mobile!=null?(n.userAgentData.mobile?1:0):-1,plat:String(n.platform||'').slice(0,20),/* #1602 1 = a touch computer, not a tablet */host:location.hostname||location.protocol.replace(':',''),art:window.claude?1:0,ver:BUILD,auto:isAuto(),
     vw:innerWidth,vh:innerHeight,scw:screen.width||0,sch:screen.height||0,dpr:devicePixelRatio||1,br,os,lang:n.language||'',net:(n.connection&&n.connection.effectiveType)||''};}
 (()=>{const start=()=>{try{const o=JSON.parse(localStorage.getItem('oren4-evst')||'null');if(o&&o.st&&o.sid!==EV.sid&&(o.st.net+o.st.abt+o.st.srv+o.st.cli+o.st.nof+o.st.shd>0)){const {ok,cli,srv,abt,net,nof,shd}=o.st;track('prv',{ok,cli,srv,abt,net,nof,shd});const pe=EV.buf[EV.buf.length-1];if(pe&&pe.k==='prv'){pe.psid=String(o.sid).slice(0,16);EV.prvE=pe;}/* #1683 the row belongs to THIS session (its own event number i), the page before is named in psid: it can never share (session, i) with a row of the old session */}}catch(x){}/* #1602 the send counts of the page before (it may never have sent) go first */
+  try{const o=JSON.parse(localStorage.getItem('oren4-evlive')||'null');if(o&&o.sid&&o.sid!==EV.sid&&!o.end&&o.t)track('lost',{psid:String(o.sid).slice(0,16),n:o.n|0,lm:String(o.m||'').slice(0,60),ago:Math.round((Date.now()-o.t)/1000)});}catch(x){}evLive();
   track('ss',evDevice());const l=EV.buf[EV.buf.length-1];if(l&&l.k==='ss'){EV.ssE=l;setTimeout(evStart,300);}};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
   addEventListener('load',()=>setTimeout(()=>{try{const nv=performance.getEntriesByType('navigation')[0];if(nv)track('perf',{load:Math.round(nv.loadEventStart||nv.duration),dcl:Math.round(nv.domContentLoadedEventEnd),ttfb:Math.round(nv.responseStart)});}catch(e){}},0));
   try{new PerformanceObserver(l=>{for(const x of l.getEntries())if(x.duration>200&&EV.lf<50){EV.lf++;track('lf',{ms:Math.round(x.duration)});}}).observe({type:'longtask',buffered:true});}catch(e){}
-  document.addEventListener('click',e=>{try{const t=e.target&&e.target.closest?e.target.closest('button,a,input,select,label,[role=button],[onclick],[id]')||e.target:null;if(!t||!t.tagName)return;
-    const c=t.classList&&t.classList[0];const d={tg:t.id?'#'+t.id:c?t.tagName.toLowerCase()+'.'+c:t.tagName.toLowerCase()};if(t.dataset&&/^\d+$/.test(t.dataset.i||''))d.x=+t.dataset.i;track('tap',d);}catch(x){}},true);
+  document.addEventListener('click',e=>{try{const t=e.target&&e.target.closest?e.target.closest('button,a,input,select,label,[role=button],[onclick],[id],[data-act]')||e.target:null;if(!t||!t.tagName)return;
+    const c=t.classList&&t.classList[0];const d={tg:t.id?'#'+t.id:c?t.tagName.toLowerCase()+'.'+c:t.tagName.toLowerCase()};
+    /* #1073 a button says what it is with data-act (two buttons of one class are no longer the same tap); a tap on a drawing (svg) that has no label of its own gives the place it landed (percent of the drawing) */
+    const ac=e.target.closest&&e.target.closest('[data-act]');if(ac&&ac.dataset.act)d.tg='@'+String(ac.dataset.act).slice(0,40);
+    else{const sv=e.target.ownerSVGElement||(String(e.target.tagName).toLowerCase()==='svg'?e.target:null);if(sv){const inter=!sv.contains(t)&&t.matches&&t.matches('button,a,input,select,label,[role=button]');/* an icon inside a button is the button's tap */if(!inter){const r=sv.getBoundingClientRect();d.sv=1;if(!sv.contains(t))d.tg=sv.id?'#'+sv.id:'svg';if(r.width>0&&r.height>0&&typeof e.clientX==='number'){d.px=Math.round((e.clientX-r.left)/r.width*100);d.py=Math.round((e.clientY-r.top)/r.height*100);}}}}
+    if(t.dataset&&/^\d+$/.test(t.dataset.i||''))d.x=+t.dataset.i;track('tap',d);}catch(x){}},true);
   addEventListener('unhandledrejection',e=>{const r=e&&e.reason;track('err',Object.assign({msg:String(r&&r.message||r||'').slice(0,120),rej:1},evSnap()));});
   for(const [f,k] of [['error','cerr'],['warn','cwarn']]){const o=console[f];if(typeof o!=='function')continue;console[f]=function(...a){try{const x=a[0];track(k,Object.assign({msg:String(x&&x.message||x).slice(0,120)},evSnap()));}catch(e){}return o.apply(this,a);};}
-  setInterval(()=>evFlush('tick'),60000);
+  /* #1073 resize and orientation changes: one row after the changes stop (at most 30 a session) */
+  {let rt=0;const rz=()=>{clearTimeout(rt);rt=setTimeout(()=>{if((EV.rz|0)>=30)return;EV.rz=(EV.rz|0)+1;track('rsz',{vw:innerWidth,vh:innerHeight,or:innerWidth>innerHeight?'l':'p'});},500);};addEventListener('resize',rz);addEventListener('orientationchange',rz);}
+  setInterval(()=>{evLive();evFlush('tick');},60000);
   document.addEventListener('visibilitychange',()=>{track('vis',{v:document.visibilityState==='visible'?1:0});if(document.visibilityState==='hidden')evFlush('hide');});
-  addEventListener('pagehide',()=>{track('se',Object.assign({dur:Math.round((Date.now()-EV.t0)/1000),n:EV.n,drop:EV.drop,fail:EV.fail},(({szb,lst,...r})=>r)(evStat()))/* the server keeps 20 fields per event: the session end leaves out the last size and status */,true);evFlush('hide');});})();
+  addEventListener('pagehide',e=>{evLive(1);track('se',Object.assign({why:e&&e.persisted?'bfcache':'close',dur:Math.round((Date.now()-EV.t0)/1000),n:EV.n,drop:EV.drop,fail:EV.fail},(({szb,lst,...r})=>r)(evStat()))/* the server keeps 20 fields per event: the session end leaves out the last size and status */,true);evFlush('hide');});})();
 const COACH_DONE={tour:1,home:99,hub:99,group:99,map:99,'i-city':1,'i-map':1,'i-king':1,'i-arc':1};
 function parentSandbox(){const b=blank();b.coach=Object.assign({},kidSave&&kidSave.coach,COACH_DONE);b.story={intro:1};b.gems=500;b.set={all:1,brk:0,hide:{},lim:{daily:0,bed:0}};b.prof=kidSave&&kidSave.prof;b.daily=null;return b;}
 function parentPlay(on,fresh){if(on&&!kidSave){kidSave=save;let ps=null;if(!fresh)try{ps=JSON.parse(localStorage.getItem(KEY+'-parent'));}catch(e){}save=ps&&typeof ps==='object'&&ps.v?fixSave(ps):parentSandbox();if(!save.prof&&kidSave.prof)save.prof=kidSave.prof;save.coach=Object.assign({},kidSave.coach,save.coach,COACH_DONE);window.__parentPlay=true;document.body.classList.add('pplay');}
@@ -1524,7 +1539,7 @@ function skipLevel(){const p=play;if(!p||!p.lv)return false;const lv=p.lv;save.s
    event log at once, so the server can tell the parent's panel "no update from the game since HH:MM" (#612) */
 function cloudSave(){if(!cloud.ref)return;cloud.dirty=true;if(Date.now()<(cloud.next||0))return;clearTimeout(cloud.timer);cloud.timer=setTimeout(cloudFlush,1500);}
 async function cloudFlush(){if(!cloud.ref||cloud.busy||!cloud.dirty)return;if(Date.now()<(cloud.next||0))return;cloud.busy=true;cloud.dirty=false;
-  try{const body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;if(JSON.stringify(body).length>200000){save.rq=save.rq.slice(-15);body.rq=save.rq;}if(await cloud.ref.set(body)!=='later'){cloud.fail=0;cloud.next=0;clearTimeout(cloud.rt);}}catch(e){if(e&&e.st===401){cloud.dirty=true;cloud.next=Date.now()+864e5;clearTimeout(cloud.rt);}else if(FAM.on){const f=cloud.fail|0;track('sync',Object.assign({why:String(e&&e.why||''),n:f,kid:kidHere()?1:0},evSnap()));evFlush('sync');if(!f)logIssue('sync',e&&e.why);/* #1038: logIssue counts per day (d), so an outage that runs past midnight is not counted again on the new day: the parent log shows one problem, by design */if(e&&e.code!=='invalid_argument'){if(f>=4)diagSend();const d=(window.__famRetry!=null?window.__famRetry:5000)*Math.min(12,Math.pow(3,f));cloud.fail=f+1;track('retry',{what:'save',n:f+1,ms:d});cloud.next=Date.now()+d;clearTimeout(cloud.rt);cloud.rt=setTimeout(()=>{cloud.next=0;cloud.dirty=true;FAM.force=true;cloudFlush().finally(()=>{FAM.force=false;});},d);}}if(e&&e.code==='invalid_argument'){if(!cloud.retried&&save.rq.length>10){cloud.retried=1;save.rq=save.rq.slice(-10);cloud.dirty=true;}else cloud.ref=null;}}
+  try{const body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;if(JSON.stringify(body).length>200000){save.rq=save.rq.slice(-15);body.rq=save.rq;}if(await cloud.ref.set(body)!=='later'){cloud.fail=0;cloud.next=0;clearTimeout(cloud.rt);}}catch(e){if(e&&e.st===401){cloud.dirty=true;cloud.next=Date.now()+864e5;clearTimeout(cloud.rt);}else if(FAM.on){const f=cloud.fail|0;track('sync',Object.assign({why:String(e&&e.why||''),n:f,kid:kidHere()?1:0},evHid()?{pc:1}:{},evSnap()));evFlush('sync');if(!f)logIssue('sync',e&&e.why);/* #1038: logIssue counts per day (d), so an outage that runs past midnight is not counted again on the new day: the parent log shows one problem, by design */if(e&&e.code!=='invalid_argument'){if(f>=4)diagSend();const d=(window.__famRetry!=null?window.__famRetry:5000)*Math.min(12,Math.pow(3,f));cloud.fail=f+1;track('retry',{what:'save',n:f+1,ms:d});cloud.next=Date.now()+d;clearTimeout(cloud.rt);cloud.rt=setTimeout(()=>{cloud.next=0;cloud.dirty=true;FAM.force=true;cloudFlush().finally(()=>{FAM.force=false;});},d);}}if(e&&e.code==='invalid_argument'){if(!cloud.retried&&save.rq.length>10){cloud.retried=1;save.rq=save.rq.slice(-10);cloud.dirty=true;}else cloud.ref=null;}}
   cloud.busy=false;if(cloud.dirty)cloudSave();}
 /* ---------- own-website mode: one private family save at /api/save (no codes or links: every device sees the same progress) ---------- */
 const FAM={id:null,on:false,last:0,sf:0,upT:0,hide:false,upFt:null,dev:null,need:0};
@@ -1559,22 +1574,22 @@ function famFresh(){if(kidSave)return;let f=null;try{f=localStorage.getItem('ore
 /* an older version gave each device family its own random id; that save is merged in once */
 function oldFamId(){let o=null;try{o=localStorage.getItem('oren4-family');}catch(e){}return o&&o!==FAMILY&&/^[a-f0-9]{32}$/.test(o)?o:null;}
 function famRef(id){const url='/api/save/'+id;return {
-  get:async()=>{const r=await famFetch(url,{cache:'no-store'});if(id===FAMILY)famSeen(r);else if(r.status===401)famNeed();if(r.status===404)return {exists:false};if(!r.ok)throw Object.assign(new Error('http '+r.status),{st:r.status});const sf=+r.headers.get('x-sync-fail')||0;const d=await r.json();return {exists:true,data:()=>d,sf};},
+  get:async()=>{let r;try{r=await famFetch(url,{cache:'no-store'});}catch(e){fsLog('pull','fail',0);throw e;}if(id===FAMILY)famSeen(r);else if(r.status===401)famNeed();if(r.status===404){fsLog('pull','nf',404);return {exists:false};}if(!r.ok){fsLog('pull','fail',r.status);throw Object.assign(new Error('http '+r.status),{st:r.status});}const sf=+r.headers.get('x-sync-fail')||0;let d;try{d=await r.json();}catch(e){fsLog('pull','fail',r.status);throw e;}fsLog('pull','ok',r.status);return {exists:true,data:()=>d,sf};},
   set:async body=>{const GAP=window.__famGap!=null?window.__famGap:25000;if(Date.now()-FAM.last<GAP&&!FAM.force){cloud.dirty=true;clearTimeout(FAM.tm);FAM.tm=setTimeout(()=>{FAM.force=true;cloudFlush().finally(()=>{FAM.force=false;});},GAP-(Date.now()-FAM.last));return 'later';}
     /* #1613 never upload before a successful pull: a failed read (network, server error, unreadable answer) stops this upload (it is retried with the usual backoff);
        only a clean "no family copy yet" (404) uploads without a merge */
-    let upT=FAM.upT;try{const cur=await famFetch(url,{cache:'no-store'});famSeen(cur);if(cur.ok){const cj=await cur.json();upT=+(cj&&cj.upT)||0;mergeIn(cj);famKeep();body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;}else if(cur.status!==404)throw Object.assign(new Error('http '+cur.status),{st:cur.status});}catch(e){const x=new Error('pull: '+(e&&e.message||'network'));x.st=e&&e.st||0;x.why=syncWhy(e&&e.st||0);diagLog('GET /api/save (before upload)',e&&e.st||0,x.message);throw x;}
+    let upT=FAM.upT;try{const cur=await famFetch(url,{cache:'no-store'});famSeen(cur);fsLog('pull',cur.ok?'ok':cur.status===404?'nf':'fail',cur.status,1);if(cur.ok){const cj=await cur.json();upT=+(cj&&cj.upT)||0;mergeIn(cj);famKeep();body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;}else if(cur.status!==404)throw Object.assign(new Error('http '+cur.status),{st:cur.status});}catch(e){if(!e||!e.st)fsLog('pull','fail',0,1);const x=new Error('pull: '+(e&&e.message||'network'));x.st=e&&e.st||0;x.why=syncWhy(e&&e.st||0);diagLog('GET /api/save (before upload)',e&&e.st||0,x.message);throw x;}
     /* upT: when the kid's device last uploaded (the panel compares it with the newest failure); another device (the parent's phone) keeps
        the server's value, so its own saves never hide the "no update since" line (#612 review); keepalive only while the page hides (#612: the
        browser allows 64 KB of keepalive requests at once, shared with the event log, so an everyday save could fail at random) */
-    FAM.last=Date.now();body.upT=kidHere()?FAM.last:upT;if(!body.upT)delete body.upT;const bs=JSON.stringify(body);let r;try{r=await famFetch(url,{method:'PUT',headers:{'content-type':'application/json'},body:bs,keepalive:FAM.hide&&bs.length<60000});}catch(e){const x=new Error(e&&e.message||'network');x.why=syncWhy(0);diagLog('PUT /api/save',0,x.message);throw x;}
-    if(!r.ok){famSeen(r);let j=null;try{j=await r.json();}catch(e){}const x=new Error('http '+r.status+(j&&j.error?' '+j.error:''));x.st=r.status;x.why=syncWhy(r.status,j);diagLog('PUT /api/save',r.status,x.message+(j&&j.why?': '+j.why:''));throw x;}diagLog('PUT /api/save',r.status,'');FAM.upFt=body.ft&&typeof body.ft==='object'?Object.assign({},body.ft):null;famVerify();}};}
+    FAM.last=Date.now();body.upT=kidHere()?FAM.last:upT;if(!body.upT)delete body.upT;const bs=JSON.stringify(body);let r;try{r=await famFetch(url,{method:'PUT',headers:{'content-type':'application/json'},body:bs,keepalive:FAM.hide&&bs.length<60000});}catch(e){fsLog('up','fail',0);const x=new Error(e&&e.message||'network');x.why=syncWhy(0);diagLog('PUT /api/save',0,x.message);throw x;}
+    if(!r.ok){fsLog('up','fail',r.status);famSeen(r);let j=null;try{j=await r.json();}catch(e){}const x=new Error('http '+r.status+(j&&j.error?' '+j.error:''));x.st=r.status;x.why=syncWhy(r.status,j);diagLog('PUT /api/save',r.status,x.message+(j&&j.why?': '+j.why:''));throw x;}fsLog('up','ok',r.status);diagLog('PUT /api/save',r.status,'');FAM.upFt=body.ft&&typeof body.ft==='object'?Object.assign({},body.ft):null;famVerify();}};}
 /* #1433: two devices that upload at the same moment both read the same old family copy and the older upload can land last (last write wins), so the
    newer parent setting is gone and nothing uploads it again. A few seconds after an upload the copy is read again: an older setT means ours is newer, so it is
    uploaded again (a newer setT is the other device's: the normal pull takes it). #1613: the same for every field with a change stamp (gems...): a field whose stamp in
    the copy is older than the one this device just uploaded (FAM.upFt) was overwritten by the other upload, so it is uploaded again (the merge before it keeps the other
    device's newer fields). Compared with what was uploaded, not with memory: a change waiting for the 25 s gap is not a reason for an extra upload. */
-function famVerify(){clearTimeout(FAM.vt);FAM.vt=setTimeout(async()=>{if(!FAM.on||kidSave||cloud.busy)return;try{const r=await famFetch('/api/save/'+FAM.id,{cache:'no-store'});if(!r.ok)return;const j=await r.json();const c=+(j&&j.setT)||0,m=+save.setT||0;const u=FAM.upFt;if(c<m||(u&&j&&typeof j==='object'&&FT.some(k=>(+u[k]||0)>ftOf(j,k))))await famNow();}catch(e){}},window.__famVerify!=null?window.__famVerify:5000);}
+function famVerify(){clearTimeout(FAM.vt);FAM.vt=setTimeout(async()=>{if(!FAM.on||kidSave||cloud.busy)return;try{const r=await famFetch('/api/save/'+FAM.id,{cache:'no-store'});if(!r.ok)return;const j=await r.json();const c=+(j&&j.setT)||0,m=+save.setT||0;const u=FAM.upFt;if(c<m||(u&&j&&typeof j==='object'&&FT.some(k=>(+u[k]||0)>ftOf(j,k)))){FAM.rev=1;try{await famNow();}finally{FAM.rev=0;}}}catch(e){}},window.__famVerify!=null?window.__famVerify:5000);}
 /* sync diagnostics (#129): a short rolling log of save attempts on this device (time, endpoint, status, retry, error);
    when all retries fail it is sent once (with a snapshot of the visible screen) to /api/diag for the orchestrator */
 /* #1000 the parent's own words (set.words, #683) are private: wherever page or sentence text leaves the device for a log (the problem report, the voice stats, the
@@ -2055,7 +2070,7 @@ function tick(){const d=devicePixelRatio;cx.clearRect(0,0,cv.width,cv.height);pa
 function floatText(el,text,cls){if(RM()||window.__fast||!el)return;const a=app.getBoundingClientRect(),r=el.getBoundingClientRect();const f=h('div','ftxt '+(cls||''),text);f.style.left=(r.left+Math.min(r.width-24,r.width*.88)-a.left)+'px';f.style.top=(r.top-a.top+r.height*.35)+'px';app.appendChild(f);setTimeout(()=>f.remove(),1200);}
 const center=el=>{const r=el.getBoundingClientRect(),c=cv.getBoundingClientRect();return [r.left+r.width/2-c.left,r.top+r.height/2-c.top];};
 function updateGems(bump){const g=$('#gemc');g.innerHTML=`${SPR.gem}<span>${save.gems|0}</span>`;if(bump){g.classList.remove('bump');void g.offsetWidth;g.classList.add('bump');}}
-function addGems(n,fromEl){save.gems=(save.gems|0)+n;
+function addGems(n,fromEl){save.gems=(save.gems|0)+n;track('gem',{n,tot:save.gems});/* #1073 */
   if(fromEl&&!RM()&&!window.__fast&&!$('#hud').hidden){const a=app.getBoundingClientRect(),s=fromEl.getBoundingClientRect(),t=$('#gemc').getBoundingClientRect();
     for(let i=0;i<Math.min(n,5);i++){const g=h('div','gemfly',SPR.gem);g.style.left=(s.left+s.width/2-a.left-13+rand(-20,20))+'px';g.style.top=(s.top+s.height/2-a.top-13)+'px';app.appendChild(g);
       requestAnimationFrame(()=>requestAnimationFrame(()=>{g.style.transitionDelay=(i*70)+'ms';g.style.transform=`translate(${t.left-s.left-s.width/2+10-rand(-20,20)}px,${t.top-s.top-s.height/2}px) scale(.7)`;g.style.opacity='.3';}));
@@ -4817,8 +4832,9 @@ const starsHTML=st=>`<div class="stars">${[0,1,2].map(k=>`<span style="animation
 function record(id,st,extra){const s=S();const c=s.tl[id]||{s:0,n:0,b:0};c.s=Math.max(c.s|0,st|0);c.n=(c.n|0)+1;if(extra&&extra.b!=null)c.b=Math.max(c.b|0,extra.b|0);s.tl[id]=c;dailyMark(id);O.persist();O.emit('tlDone',id,st|0,extra&&extra.sec!=null?{sec:extra.sec|0,sc:extra.b|0}:null);}
 function result(o){const ov=$('#ov');ov.hidden=false;
   ov.innerHTML=`<div class="card">${winHTML(o.pic)}<h2>${o.title||'כָּל הַכָּבוֹד!'}</h2>${o.sub?`<div class="sub">${o.sub}</div>`:''}${o.stars!=null?starsHTML(o.stars):''}${o.gems?`<div class="gain">+${o.gems} ${SPR.gem}</div>`:''}${o.extra||''}</div>`;
-  const row=h('div','btnrow');if(o.again){const a=h('button','bigbtn plain sm',ICON.redo+'<span>שׁוּב</span>');a.onclick=()=>{ov.hidden=true;o.again();};row.appendChild(a);}
-  const b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.onclick=()=>{ov.hidden=true;if(window.TRIO)TRIO.visit(o.back);else o.back();};row.appendChild(b);ov.firstChild.appendChild(row);/* #1558 the trio may visit here */
+  O.track&&O.track('res',{st:o.stars==null?-1:o.stars,gm:o.gems|0,ag:o.again?1:0});/* #1073 the result card: stars, gems, whether it offers "again" */
+  const row=h('div','btnrow');if(o.again){const a=h('button','bigbtn plain sm',ICON.redo+'<span>שׁוּב</span>');a.dataset.act='again';a.onclick=()=>{ov.hidden=true;o.again();};row.appendChild(a);}
+  const b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.dataset.act='next';b.onclick=()=>{ov.hidden=true;if(window.TRIO)TRIO.visit(o.back);else o.back();};row.appendChild(b);ov.firstChild.appendChild(row);/* #1558 the trio may visit here */
   winRun(ov.firstChild);O.celebrate(ov.firstChild,!!(window.FRIEND&&FRIEND.chapterEnd&&FRIEND.chapterEnd()));/* #1010 the small win; #427 one fixed 2 s celebration; the big one only at a chapter end (story.js) */if(window.FRIEND)setTimeout(()=>window.FRIEND.stepCheck(),0);setTimeout(()=>b.focus(),300);}
 function finishAct(id,errors,n,gems,back,again,title,pic){const st=errors<=Math.max(1,n*.1)?3:errors<=Math.max(3,n*.3)?2:1;const bonus=5+st*2;O.addGems(bonus);record(id,st);result({title,stars:st,gems:gems+bonus,back,again,pic});}
 /* generic multiple-choice quiz: q = {pr, opts, ans, cls, ltr, play, auto, reveal(el), explain, key, bank, bkey}
@@ -6572,7 +6588,7 @@ function frame(id,title){const gm=G(id);AT={id,t:Date.now()};O.setScreen('sTal',
 function countdown(F,go){const c=h('div','cdown');F.field.appendChild(c);let n=3;const tick=()=>{if(!c.isConnected)return;if(n>0){c.textContent=n;c.classList.remove('pop');void c.offsetWidth;c.classList.add('pop');sfx.blip?sfx.blip():sfx.pop(1);n--;setTimeout(tick,D(650));}
   else{c.textContent='קָדִימָה!';c.classList.remove('pop');void c.offsetWidth;c.classList.add('pop');sfx.yes(2);setTimeout(()=>{c.remove();go();},D(550));}};tick();}
 function finish(id,score,stars,extra){if(cur){cur.stop();cur=null;}T.setKey(null);const a=A();if(!brk)adapt(id,stars);/* #426: no records, the stars are the reward */
-  a.plays=(a.plays|0)+1;T.record('arc-'+id,stars,{b:score,sec:AT&&AT.id===id?Math.min(7200,Math.max(0,Math.round((Date.now()-AT.t)/1000))):0});AT=null;
+  a.plays=(a.plays|0)+1;if(O.track)O.track('mend',{m:'arc-'+id,dur:AT&&AT.id===id?Math.min(7200,Math.max(0,Math.round((Date.now()-AT.t)/1000))):0,st:stars,sc:score|0});/* #1073 the end of the game: its length, stars, score */T.record('arc-'+id,stars,{b:score,sec:AT&&AT.id===id?Math.min(7200,Math.max(0,Math.round((Date.now()-AT.t)/1000))):0});AT=null;
   if(brk){T.result({title:'כָּל הַכָּבוֹד!',sub:`נְקֻדּוֹת: ${score}${extra||''}`,stars,gems:0,back:brkEnd});return;}/* #428 a break: one round, then back to the story */
   T.result({title:'כָּל הַכָּבוֹד!',sub:`נְקֻדּוֹת: ${score}${extra||''}`,stars,gems:0,back:()=>openArcade(),again:()=>start(id)});}
 /* #351 difficulty: a level 0..CAP per game (not the record). 3 stars -> one step up, 1 star -> one step down; wider numbers (1-20) only after 3 good rounds in a row */
@@ -6819,7 +6835,7 @@ const RUN={balloon,soccer,basket,swim,mole,frog,tower};
 /* #667 a game in its own pack file adds its cabinet here (pinball.js) */
 T.arcAdd=(gm,fn)=>{if(G(gm.id))return;GAMES.push(gm);RUN[gm.id]=fn;T.addChoices&&T.addChoices([gm.n]);};
 T.arcKit={frame,countdown,finish,tune,setCur:c=>{cur=c;}};
-function start(id){T.setKey(null);RUN[id]();}
+function start(id){T.setKey(null);if(O.evMission)O.evMission('arc-'+id);/* #1073 an arcade game is its own mission in the log (it was filed under the previous one) */RUN[id]();}
 /* #428 a short break in the day's path: ONE round of the game the friend picked, then next() (back to the story) */
 let brk=null;
 function brkEnd(){const n=brk&&brk.next;brk=null;if(n)n();}
@@ -8012,7 +8028,7 @@ FR.stepCheck=()=>{if(!cur)return;const d=daily();if(!d||d.d!==cur.d||d.t[cur.i]!
    with two big faces, one tap. The answer moves that mission's level one step (hard = one easier, easy = one harder; a level the
    parent locked stays); a math journey level said 'hard' is played again on the next path math mission (save.ez.rep).
    The answer is a day-log line ('f', x.ez 'e'|'h') that the parent's day view shows. */
-const EZ={q:'הָיָה קַל אוֹ קָשֶׁה?',e:'קַל',h:'קָשֶׁה',EVERY:3};FR.EZ=EZ;T.addChoices&&T.addChoices([EZ.e,EZ.h]);
+const EZ={q:'הָיָה קַל אוֹ קָשֶׁה?',e:'קַל',h:'קָשֶׁה',EVERY:3};FR.EZ=EZ;FR.ezAsk=(...a)=>ezAsk(...a);FR.brkOffer=(...a)=>brkOffer(...a);/* #1073 for the log test */T.addChoices&&T.addChoices([EZ.e,EZ.h]);
 let lastLv=null;O.on('levelDone',lv=>{lastLv=lv&&lv.type!=='train'?lv:null;});
 function ezAsk(card,id,t){const S=O.save;if(!S)return;const z=S.ez=S.ez||{};z.n=(z.n|0)+1;if(z.n<EZ.EVERY||card.querySelector('.frez'))return;z.n=0;O.persist();
   const lv=id==='math'?lastLv:null,box=h('div','frez',`<div class="frezq">${EZ.q}</div>`),row=h('div','frezr');
@@ -8020,7 +8036,7 @@ function ezAsk(card,id,t){const S=O.save;if(!S)return;const z=S.ez=S.ez||{};z.n=
     b.onclick=ev=>{ev.stopPropagation();if(box._a)return;box._a=a;row.querySelectorAll('button').forEach(x=>{x.disabled=true;});b.classList.add('on');O.sfx.pop&&O.sfx.pop(2);ezSet(id,lv,a);};row.appendChild(b);});
   box.appendChild(row);const r=card.querySelector('.btnrow');if(r)card.insertBefore(box,r);else card.appendChild(box);
   O.later(D(1300),()=>{if(box.isConnected&&!box._a)voice(T.spk(EZ.q));},'q');}
-function ezSet(id,lv,a){const S=O.save,LN=window.LEARN,DL=window.DAYLOG;
+function ezSet(id,lv,a){O.track&&O.track('ez',{m:String(id||''),a});/* #1073 the easy / hard answer */const S=O.save,LN=window.LEARN,DL=window.DAYLOG;
   if(id==='math'){if(lv&&a==='h')S.ez.rep=lv.id;}
   else if(LN&&LN.state)try{const st=LN.state(),sk=id==='ln-math'?(st.rc||[]).find(x=>(LN.DRILL_IDS||[]).includes(x)):'a:'+id,k=sk&&st.k[sk];
     if(k&&!k.lk){const l=Math.max(1,Math.min(LN.maxLv(sk),(k.l|0||1)+(a==='h'?-1:1)));if(l!==k.l)LN.setLevel(sk,l);}}catch(e){}
@@ -8053,8 +8069,8 @@ function momentCard(cls,html){const ov=$('#ov');ov.hidden=false;ov.innerHTML=`<d
 function brkOffer(next){const S=O.save;S.frb=0;O.persist();const g=O.shuffle(games().slice())[0],t=BRK.ask(g);
   const c=momentCard('frbrk',`<div class="frmt">${t}</div><div class="frbg">${g.e}</div>`),row=h('div','btnrow');
   const y=h('button','bigbtn','<span>'+BRK.yes+'</span>'),n=h('button','bigbtn plain','<span>'+BRK.no+'</span>');
-  y.onclick=()=>{O.sfx.pop&&O.sfx.pop(3);$('#ov').hidden=true;cur=null;lead='';T.arcBreak(g.id,next);};
-  n.onclick=()=>{O.sfx.pop&&O.sfx.pop(1);next();};row.append(y,n);c.appendChild(row);last=t;voice(T.spk(t));return c;}
+  y.dataset.act='brk-yes';n.dataset.act='brk-no';y.onclick=()=>{O.track&&O.track('brk',{a:1,g:g.id});/* #1073 the break offer: accepted */O.sfx.pop&&O.sfx.pop(3);$('#ov').hidden=true;cur=null;lead='';T.arcBreak(g.id,next);};
+  n.onclick=()=>{O.track&&O.track('brk',{a:0,g:g.id});O.sfx.pop&&O.sfx.pop(1);next();};row.append(y,n);c.appendChild(row);last=t;voice(T.spk(t));return c;}
 function teach(next){const q=teachQ();if(!q)return next();O.save.frtch=pathKey();O.persist();
   const eq=v=>q.html.replace('?',`<b class="frtw">${v}</b>`);
   const c=momentCard('frtch',`<div class="frtq">${eq(q.wrong)}</div><div class="frmt">${TCH.claim} <b>${q.wrong}</b>! 🤪 ${TCH.ask}</div>`),row=h('div','frtr');

@@ -179,7 +179,7 @@ FR.stepCheck=()=>{if(!cur)return;const d=daily();if(!d||d.d!==cur.d||d.t[cur.i]!
    with two big faces, one tap. The answer moves that mission's level one step (hard = one easier, easy = one harder; a level the
    parent locked stays); a math journey level said 'hard' is played again on the next path math mission (save.ez.rep).
    The answer is a day-log line ('f', x.ez 'e'|'h') that the parent's day view shows. */
-const EZ={q:'הָיָה קַל אוֹ קָשֶׁה?',e:'קַל',h:'קָשֶׁה',EVERY:3};FR.EZ=EZ;T.addChoices&&T.addChoices([EZ.e,EZ.h]);
+const EZ={q:'הָיָה קַל אוֹ קָשֶׁה?',e:'קַל',h:'קָשֶׁה',EVERY:3};FR.EZ=EZ;FR.ezAsk=(...a)=>ezAsk(...a);FR.brkOffer=(...a)=>brkOffer(...a);/* #1073 for the log test */T.addChoices&&T.addChoices([EZ.e,EZ.h]);
 let lastLv=null;O.on('levelDone',lv=>{lastLv=lv&&lv.type!=='train'?lv:null;});
 function ezAsk(card,id,t){const S=O.save;if(!S)return;const z=S.ez=S.ez||{};z.n=(z.n|0)+1;if(z.n<EZ.EVERY||card.querySelector('.frez'))return;z.n=0;O.persist();
   const lv=id==='math'?lastLv:null,box=h('div','frez',`<div class="frezq">${EZ.q}</div>`),row=h('div','frezr');
@@ -187,7 +187,7 @@ function ezAsk(card,id,t){const S=O.save;if(!S)return;const z=S.ez=S.ez||{};z.n=
     b.onclick=ev=>{ev.stopPropagation();if(box._a)return;box._a=a;row.querySelectorAll('button').forEach(x=>{x.disabled=true;});b.classList.add('on');O.sfx.pop&&O.sfx.pop(2);ezSet(id,lv,a);};row.appendChild(b);});
   box.appendChild(row);const r=card.querySelector('.btnrow');if(r)card.insertBefore(box,r);else card.appendChild(box);
   O.later(D(1300),()=>{if(box.isConnected&&!box._a)voice(T.spk(EZ.q));},'q');}
-function ezSet(id,lv,a){const S=O.save,LN=window.LEARN,DL=window.DAYLOG;
+function ezSet(id,lv,a){O.track&&O.track('ez',{m:String(id||''),a});/* #1073 the easy / hard answer */const S=O.save,LN=window.LEARN,DL=window.DAYLOG;
   if(id==='math'){if(lv&&a==='h')S.ez.rep=lv.id;}
   else if(LN&&LN.state)try{const st=LN.state(),sk=id==='ln-math'?(st.rc||[]).find(x=>(LN.DRILL_IDS||[]).includes(x)):'a:'+id,k=sk&&st.k[sk];
     if(k&&!k.lk){const l=Math.max(1,Math.min(LN.maxLv(sk),(k.l|0||1)+(a==='h'?-1:1)));if(l!==k.l)LN.setLevel(sk,l);}}catch(e){}
@@ -220,8 +220,8 @@ function momentCard(cls,html){const ov=$('#ov');ov.hidden=false;ov.innerHTML=`<d
 function brkOffer(next){const S=O.save;S.frb=0;O.persist();const g=O.shuffle(games().slice())[0],t=BRK.ask(g);
   const c=momentCard('frbrk',`<div class="frmt">${t}</div><div class="frbg">${g.e}</div>`),row=h('div','btnrow');
   const y=h('button','bigbtn','<span>'+BRK.yes+'</span>'),n=h('button','bigbtn plain','<span>'+BRK.no+'</span>');
-  y.onclick=()=>{O.sfx.pop&&O.sfx.pop(3);$('#ov').hidden=true;cur=null;lead='';T.arcBreak(g.id,next);};
-  n.onclick=()=>{O.sfx.pop&&O.sfx.pop(1);next();};row.append(y,n);c.appendChild(row);last=t;voice(T.spk(t));return c;}
+  y.dataset.act='brk-yes';n.dataset.act='brk-no';y.onclick=()=>{O.track&&O.track('brk',{a:1,g:g.id});/* #1073 the break offer: accepted */O.sfx.pop&&O.sfx.pop(3);$('#ov').hidden=true;cur=null;lead='';T.arcBreak(g.id,next);};
+  n.onclick=()=>{O.track&&O.track('brk',{a:0,g:g.id});O.sfx.pop&&O.sfx.pop(1);next();};row.append(y,n);c.appendChild(row);last=t;voice(T.spk(t));return c;}
 function teach(next){const q=teachQ();if(!q)return next();O.save.frtch=pathKey();O.persist();
   const eq=v=>q.html.replace('?',`<b class="frtw">${v}</b>`);
   const c=momentCard('frtch',`<div class="frtq">${eq(q.wrong)}</div><div class="frmt">${TCH.claim} <b>${q.wrong}</b>! 🤪 ${TCH.ask}</div>`),row=h('div','frtr');

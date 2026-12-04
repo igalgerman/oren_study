@@ -267,7 +267,8 @@ function fakeD1() {
     // #1736 the page's own 60 s tick (setInterval) also sends when the gap is 0: under load it can land in this window and look like a retry, so from here the normal gap holds (a retry loop that ignores it, like 'sync', is still caught)
     await p.evaluate(() => { window.__logGap = 60000; }); await sleep(300); const n0 = posts; await sleep(1500);
     const st = await p.evaluate(() => window.OREN.evlog());
-    ok('offline: the buffer is capped (oldest dropped) and kept on the device', st.buf === 600 && st.last === '#b699' && st.first !== '#b0' && st.kept === 600, JSON.stringify(st));
+    const tp = await p.evaluate(() => window.OREN.evBuf().filter(e => e.k === 'tap').map(e => e.tg));   // #1073 save sync rows (fs) may come after the last tap
+    ok('offline: the buffer is capped (oldest dropped) and kept on the device', st.buf === 600 && tp[tp.length - 1] === '#b699' && tp[0] !== '#b0' && st.kept === 600, JSON.stringify(st));
     ok('offline: no retry loop (no new sends while nothing happens)', posts === n0, String(posts - n0));
     ok('#1072 trim: the 100+ events cut by the trim are counted, not lost silently', st.drop >= 100, JSON.stringify(st));
     { const B = await p.evaluate(() => window.OREN.evBuf()); const m = B.filter(e => e.k === 'drp' || e.k === 'snd');   // #1736 the markers put back with a failed batch carry bot:1 too (this was the flaky #1604 check)
@@ -450,6 +451,67 @@ function fakeD1() {
     const p9 = await c9.newPage(); L.prodLogClear(); await p9.goto('https://claude.ai/guard1604');
     await p9.waitForFunction(() => window.OREN && window.OREN.evlog().ss === 1, null, { timeout: 20000 }).catch(() => {});
     ok('#1604 a test page that posts to the production log is caught by the stub (nothing leaves the machine)', L.prodLogHits().some(h => h.startsWith('POST ')), JSON.stringify(L.prodLogHits())); L.prodLogClear(); await c9.close(); }
+  // #1073 the missing events (no player-visible change): every new event is one short row of ids and numbers, never text of the player
+  { const buf = () => p.evaluate(() => window.OREN.evBuf());
+    const of = async k => (await buf()).filter(e => e.k === k);
+    const flat = e => Object.values(e).every(v => typeof v === 'number' || (typeof v === 'string' && v.length <= 120));
+    // 3 + 4: a tap carries its data-act label (again / continue differ); a tap on a drawing without an id says where it landed
+    const t = await p.evaluate(async () => { const O = window.OREN, bx = document.createElement('div'); bx.id = 'x1073'; bx.style.cssText = 'position:fixed;left:0;top:0;width:200px;height:100px;z-index:99999';
+      bx.innerHTML = '<button class="bigbtn" data-act="again">a</button><button class="bigbtn" data-act="go">b</button><svg width="100" height="100"><g><path class="reg" d="M0 0H100V100H0Z"/></g></svg>'; document.body.appendChild(bx);
+      const n0 = window.__EV.n; bx.querySelector('[data-act=again]').click(); bx.querySelector('[data-act=go]').click();
+      const pa = bx.querySelector('path'), r = pa.getBoundingClientRect(); pa.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.left + r.width * 0.25, clientY: r.top + r.height * 0.75 }));
+      const ev = O.evBuf().filter(e => e.i > n0).filter(e => e.k === 'tap'); bx.remove(); return ev; });
+    ok('#1073 tap names come from data-act: two buttons of one class differ', t.length === 3 && t[0].tg === '@again' && t[1].tg === '@go', JSON.stringify(t));
+    ok('#1073 a tap on an svg part without an id logs where it landed (percent of the drawing)', t[2] && t[2].sv === 1 && Math.abs(t[2].px - 25) <= 3 && Math.abs(t[2].py - 75) <= 3, JSON.stringify(t[2]));
+    // 5: the result card (stars, gems) and its two buttons; gems earned
+    const r1 = await p.evaluate(async () => { const O = window.OREN, T = window.TAL; const n0 = window.__EV.n; let a = 0, b = 0;
+      T.result({ title: 'x', stars: 2, gems: 9, back: () => { b++; }, again: () => { a++; } }); const ov = document.querySelector('#ov'); const bs = ov.querySelectorAll('.btnrow button'); bs[0].click();
+      T.result({ title: 'x', stars: 3, gems: 0, back: () => { b++; } }); document.querySelector('#ov .btnrow button').click(); await new Promise(r => setTimeout(r, 100));
+      O.addGems(4); return { a, b, ev: O.evBuf().filter(e => e.i > n0).filter(e => ['res', 'tap', 'gem'].includes(e.k)) }; });
+    const rr = r1.ev.filter(e => e.k === 'res'), tt = r1.ev.filter(e => e.k === 'tap').map(e => e.tg), gg = r1.ev.filter(e => e.k === 'gem');
+    ok('#1073 the result card is logged with its stars and gems', rr.length === 2 && rr[0].st === 2 && rr[0].gm === 9 && rr[0].ag === 1 && rr[1].st === 3 && !rr[1].ag, JSON.stringify(rr));
+    ok('#1073 result card buttons: "again" and "continue" are different taps', tt.includes('@again') && tt.includes('@next') && r1.a === 1 && r1.b === 1, JSON.stringify(tt));
+    ok('#1073 gems earned are logged (amount, total)', gg.length >= 1 && gg[gg.length - 1].n === 4 && gg[gg.length - 1].tot > 0, JSON.stringify(gg));
+    // 5: the easy / hard answer and the arcade break offer (accept / decline); 9: an arcade game logs a mission start and an end with its duration
+    const z = await p.evaluate(async () => { const O = window.OREN, F = window.FRIEND; const n0 = window.__EV.n; const out = {};
+      F.brkOffer(() => {}); document.querySelector('.frbrk .bigbtn.plain').click(); out.no = O.evBuf().filter(e => e.i > n0).filter(e => e.k === 'brk');
+      const n1 = window.__EV.n; F.brkOffer(() => {}); document.querySelector('.frbrk .bigbtn:not(.plain)').click(); await new Promise(r => setTimeout(r, 400)); out.yes = O.evBuf().filter(e => e.i > n1).filter(e => ['brk', 'mis'].includes(e.k));
+      out.gid = window.__arc.brkId; const n2 = window.__EV.n; window.__arc.finish(); await new Promise(r => setTimeout(r, 300)); out.end = O.evBuf().filter(e => e.i > n2).filter(e => ['mend', 'res'].includes(e.k)); document.querySelector('#ov').hidden = true;
+      const n3 = window.__EV.n; const card = document.createElement('div'); document.querySelector('#ov').hidden = false; document.querySelector('#ov').appendChild(card); O.save.ez = { n: 2 }; F.ezAsk(card, 'math', 'x'); card.querySelector('.frez button[data-a="h"]').click(); out.ez = O.evBuf().filter(e => e.i > n3).filter(e => e.k === 'ez'); return out; });
+    ok('#1073 break offer: decline and accept are logged', z.no.length === 1 && z.no[0].a === 0 && z.yes.some(e => e.k === 'brk' && e.a === 1), JSON.stringify([z.no, z.yes]));
+    ok('#1073 an arcade game logs its own mission start (not the previous mission)', z.yes.some(e => e.k === 'mis' && e.m === 'arc-' + z.gid), JSON.stringify(z.yes));
+    ok('#1073 an arcade game end has a duration, the stars and the mission', z.end.some(e => e.k === 'mend' && e.m === 'arc-' + z.gid && e.dur >= 0 && e.st >= 0), JSON.stringify(z.end));
+    ok('#1073 the easy / hard answer is logged (mission and answer only)', z.ez.length === 1 && z.ez[0].a === 'h' && z.ez[0].m === 'math', JSON.stringify(z.ez));
+    // 2 + 11: session end says why; a page that ended without a page-hide leaves a 'lost' row at the next load
+    const se = await p.evaluate(() => { const O = window.OREN, n0 = window.__EV.n; dispatchEvent(new Event('pagehide')); const a = O.evBuf().filter(e => e.i > n0).filter(e => e.k === 'se');
+      const ev = new Event('pagehide'); ev.persisted = true; dispatchEvent(ev); return { a, b: O.evBuf().filter(e => e.i > n0).filter(e => e.k === 'se').pop() }; });
+    ok('#1073 the session end carries a reason (close, or bfcache when the page is kept)', se.a.length === 1 && se.a[0].why === 'close' && se.b.why === 'bfcache', JSON.stringify(se));
+    const c10 = await b.newContext(L.VIEWPORT); await c10.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; if (!localStorage.getItem('oren4-evlive')) localStorage.setItem('oren4-evlive', JSON.stringify({ sid: 'oldsess01', t: Date.now() - 90000, n: 40, m: 'add-0' })); });
+    await c10.route('**/api/log', r => r.abort()); const p10 = await c10.newPage(); await p10.goto(BASE + '/'); await p10.waitForFunction(() => window.OREN && window.OREN.family, null, { timeout: 20000 }); await sleep(300);
+    const lost = await p10.evaluate(() => window.OREN.evBuf().filter(e => e.k === 'lost' || e.k === 'ss'));
+    ok('#1073 a page that ended with no page-hide is logged at the next load (its session, last mission, seconds since its last sign of life)', lost.some(e => e.k === 'lost' && e.psid === 'oldsess01' && e.n === 40 && e.lm === 'add-0' && e.ago >= 89 && e.ago <= 120), JSON.stringify(lost.map(e => ({ k: e.k, psid: e.psid, ago: e.ago }))));
+    ok('#1073 the session start carries an anonymous device id and the build', lost.some(e => e.k === 'ss' && typeof e.did === 'string' && e.did.length >= 6 && e.ver), JSON.stringify(lost.filter(e => e.k === 'ss')));
+    await c10.close();
+    // 10: resize and orientation
+    const rs = await p.evaluate(async () => { const O = window.OREN, n0 = window.__EV.n; window.dispatchEvent(new Event('resize')); window.dispatchEvent(new Event('resize')); window.dispatchEvent(new Event('orientationchange')); await new Promise(r => setTimeout(r, 900)); return O.evBuf().filter(e => e.i > n0).filter(e => e.k === 'rsz'); });
+    ok('#1073 resize / orientation changes are logged once (debounced) with the new size', rs.length === 1 && rs[0].vw > 0 && rs[0].vh > 0, JSON.stringify(rs));
+    // 8 (task time): pause is logged and a pause does not count in the answer time
+    const pz = await p.evaluate(async () => { const O = window.OREN, n0 = window.__EV.n; O.evQ('pz1073', { m: 'x' }); await new Promise(r => setTimeout(r, 200)); O.pauseOn(); await new Promise(r => setTimeout(r, 700)); O.pauseOff(); await new Promise(r => setTimeout(r, 200)); O.evAns(1, { m: 'x' });
+      const ev = O.evBuf().filter(e => e.i > n0); return { pz: ev.filter(e => e.k === 'pz'), ans: ev.filter(e => e.k === 'ans').pop() }; });
+    ok('#1073 pause on / off are logged (the off row has the paused ms)', pz.pz.length === 2 && pz.pz[0].on === 1 && pz.pz[1].on === 0 && pz.pz[1].ms >= 650, JSON.stringify(pz.pz));
+    ok('#1073 the answer time leaves the paused time out (real task time) and says how much was paused', pz.ans && pz.ans.ms >= 350 && pz.ans.ms < 700 && pz.ans.pz >= 650, JSON.stringify(pz.ans));
+    // 6 + save sync: every pull / upload leaves one short row (ok / not found / failed + status); a failure while the page is hidden is marked page-close
+    const fs = await p.evaluate(async () => { const O = window.OREN, n0 = window.__EV.n; await O.famPull(); O.save.frt = (O.save.frt | 0) + 1; await O.famNow(); return O.evBuf().filter(e => e.i > n0).filter(e => e.k === 'fs'); });
+    ok('#1073 save sync: a pull and an upload each log their result', fs.some(e => e.op === 'pull' && e.r === 'ok') && fs.some(e => e.op === 'up' && e.r === 'ok'), JSON.stringify(fs));
+    FAIL = true;   // the log server refuses, so the rows stay in the buffer to be read
+    await p.route('**/api/save/**', r => r.abort()); await p.route('**/api/save', r => r.abort());
+    const fh = await p.evaluate(async () => { const O = window.OREN, n0 = window.__EV.n; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); O.save.frt = (O.save.frt | 0) + 1;
+      try { await O.famNow(); } catch (e) {} await new Promise(r => setTimeout(r, 300)); delete document.visibilityState; return O.evBuf().filter(e => e.i > n0).filter(e => e.k === 'fs' || e.k === 'sync'); });
+    await p.unroute('**/api/save/**'); await p.unroute('**/api/save');
+    FAIL = false;
+    ok('#1073 a sync failure while the page is hidden is marked page-close (pc:1), not a real outage', fh.some(e => e.k === 'fs' && e.r === 'fail' && e.pc === 1) && fh.filter(e => e.k === 'sync').every(e => e.pc === 1), JSON.stringify(fh));
+    ok('#1073 no new event holds text of the player (numbers and short ids only)', (await buf()).filter(e => ['res', 'gem', 'brk', 'ez', 'mend', 'lost', 'rsz', 'pz', 'fs'].includes(e.k)).every(flat));
+  }
   // parent play (sandbox) is not logged
   { const st = await p.evaluate(() => { const O = window.OREN; const n = O.evlog().drop; O.parentPlay(true); O.track('tap', { s: 'x', tg: '#d' }); const r = O.evlog().drop === n + 0; O.parentPlay(false); return r; });
     ok('parent sandbox is not logged', st); }
