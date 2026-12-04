@@ -87,6 +87,8 @@ def accept(ev, owner_id, seen, roy_id=""):
 
 THREADS_MAX = 50               # #1873 forwarded roy_id threads the inspector may still answer
 REPLY_RE = re.compile(r"FACTORY (OK|NO|ACK|INFO)\b")      # #1905 ACK|INFO are notes only: Handshake/gates still count only OK
+_URL = re.compile(r"<(https?://[^>|]+)(?:\|[^>]*)?>")
+def _flat(t): return " ".join(_URL.sub(r"\1", str(t or "")).replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").split())      # #2074 Slack escapes & < >
 def _id(v): return re.sub(r"[^A-Z0-9]", "", str(v or "")[:16])
 def _ts(v): return re.sub(r"[^0-9.]", "", str(v or "")[:24])
 
@@ -252,6 +254,8 @@ class Bridge:
         self.dot_run = None          # #2034 dot_exec.execute (set by the glue): ROY REQUEST ASK / ADD TASK / STATUS runs by script and is answered in the thread
         self.factory = None          # #1887 dot_factory.FactoryTasks (set by the glue): FACTORY TASK out, ROY RESULT/NEED back
         self.approvals = None        # #1887 dot_approve.Approvals (set by the glue): ROY APPROVE / FACTORY CONFIRM / owner card reaction
+        self.readback = None         # #2074 readback(channel, ts, thread_ts=None) -> [message dicts with ts and text] from Slack (raises when Slack cannot read it); set by the glue
+        self.result = None           # #2074 result(rid, dict): the proof for the CLI that queued the item (the glue writes .runs/slack_results/<rid>.json)
         self.roy_channels = None     # #1867 callable -> channel ids where Roy's requests count (None = none: fail closed)
         self.roy = self.state.setdefault("roy_req", {})      # request id -> {channel, ts, at, sent, msg, answer, answered, alarmed}
 
@@ -394,7 +398,7 @@ class Bridge:
         r = self.roy.get(rid)
         if not r or r.get("prescreen") or verdict not in ("ok", "no"): return "dropped"      # #2044 a hard-stop refusal is final; any other answer may be corrected below
         why = " ".join(clean(reason).split())[:LINE_MAX - 60]
-        det = " ".join(clean(detail).split())[:LINE_MAX - 60]
+        det = " ".join(clean(detail or (reason if verdict == "ok" else "")).split())[:LINE_MAX - 60]      # #2074 an OK carries the --reason text in the visible line too
         line = (f"FACTORY OK {rid}" + (" " + det if det else "")) if verdict == "ok" else f"FACTORY NO {rid} {why or 'refused'}"
         bad = scan(line, self.names)
         if bad: self.flag("out:" + bad); line = f"FACTORY NO {rid} answer withheld ({bad})"
@@ -408,10 +412,39 @@ class Bridge:
         """#1950 every item the bridge takes ends in ONE log line: result (+ ts when sent) or the failure reason. Never silent, never the text."""
         op = str(item.get("op") if isinstance(item, dict) else "?")[:20]; topic = str(item.get("topic") or "") if isinstance(item, dict) else ""
         self._ts = ""
+        rid = str(item.get("rid") or "")[:40] if isinstance(item, dict) else ""
+        rec, o_post, o_reply = [], self.post, self.reply      # #2074 remember every Slack write of this item so it can be read back
+        if rid:
+            def note(ch, th, text, ts): rec.append((ch, ts, text, th)); return ts      # (channel, ts, text, thread ts or None)
+            if o_post: self.post = lambda ch, text: note(ch, None, text, o_post(ch, text))
+            if o_reply: self.reply = lambda ch, th, text: note(ch, th, text, o_reply(ch, th, text))
         try: r = self._outbox(item)
         except Exception as e:
-            self.outlog(f"out {op} {topic} failed {type(e).__name__}"); raise
-        self.outlog(f"out {op} {topic} {r}" + (f" ts={self._ts}" if self._ts else "")); return r
+            self.outlog(f"out {op} {topic} failed {type(e).__name__}")
+            if rid: self.post, self.reply = o_post, o_reply; self._prove(rid, rec, f"post failed ({type(e).__name__})")
+            raise
+        finally: self.post, self.reply = o_post, o_reply
+        self.outlog(f"out {op} {topic} {r}" + (f" ts={self._ts}" if self._ts else ""))
+        if rid: self._prove(rid, [] if r == "queued" else rec, f"not posted ({r}: waiting for a rate-limit token, nothing sent yet)" if r == "queued" else f"not posted ({r})")      # a queued item sent nothing: an older waiting post may have gone out, it is not proof for this one
+        return r
+
+    def _prove(self, rid, rec, why_none):
+        """#2074 read every write back from Slack: FOUND (channel, ts, link) or NOT VERIFIED (+ why). Never raises, never logs the text."""
+        if self.result is None: return
+        if not rec: d = {"status": "NOT VERIFIED", "why": why_none}
+        else:
+            ch, ts, text, th = rec[-1]; ts = str(ts or "")
+            d = {"status": "NOT VERIFIED", "channel": ch, "ts": ts, "why": "text not found when read back"}
+            try:
+                if self.readback is None: d["why"] = "no read-back configured"
+                else:
+                    want = _flat(text); msgs = self.readback(ch, ts, th) or []      # th = the thread ts for a reply (conversations.replies), None for a top-level post
+                    if any(want and want in _flat(m.get("text")) for m in msgs if isinstance(m, dict) and str(m.get("ts") or ts) == ts):      # only the message at THIS ts counts
+                        d = {"status": "FOUND", "channel": ch, "ts": ts, "link": f"https://slack.com/app_redirect?channel={_id(ch)}&message_ts={_ts(ts)}"}
+            except Exception as e: d["why"] = str(e)[:120]      # api() errors carry only the method and the Slack error word
+        self.outlog(f"proof {rid} {d['status']}" + (f" ts={d.get('ts')}" if d.get("ts") else ""))
+        try: self.result(rid, d)
+        except Exception: self.flag("out:result-write-failed")
 
     def _outbox(self, item):
         """One queued item written by the INSPECTOR (marker `by`): {op: post|create|archive, topic, text}. A post goes out at once (#1889), rate limited.
@@ -462,7 +495,9 @@ class Bridge:
             if op == "instant":                                                 # #1884 inspector only (marker checked above): top-level post in the dot channel at once, no digest
                 if topic != "dot" or not self.post or not self.dot_channel:
                     self.flag("out:instant-not-configured"); self.send("inspector", "SLACK instant post to the dot REFUSED (instant-not-configured); nothing was posted, see .runs/slack_flags.log"); return "refused"
-                return self._realtime("dot", re.sub(r"[ \t]{2,}", " ", _MENTION.sub("", clean(item.get("text")))).strip())      # plain text: no mention, no wake
+                body = re.sub(r"[ \t]{2,}", " ", _MENTION.sub("", clean(item.get("text")))).strip()      # plain text: no mention, no wake ...
+                if self.owner_id and re.match(r"QUESTION FOR OWNER\b", body): return self._realtime("dot", body, prefix=f"<@{self.owner_id}> ")      # #2074 ... except ONE real owner mention on a question for him (it was lost here)
+                return self._realtime("dot", body)
             if op == "post" and topic == "owner-ask":                           # #2072 inspector only: a top-level QUESTION FOR OWNER (owner mention) in factory-from-dot; same scan, dedupe and rate limit as every post
                 body = re.sub(r"[ \t]{2,}", " ", _MENTION.sub("", clean(item.get("text")))).strip()
                 if not body or not self.post or not self.dot_from_channel or not self.owner_id:
