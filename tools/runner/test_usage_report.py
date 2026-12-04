@@ -49,8 +49,11 @@ assert after["week_pts"] is None, after                                         
 # no week reset known (or already past): the last 24 h, and the line says so
 for wr in (None, NOW - 5):
     mn = U.measures(hist, sess, NOW, wr); assert mn["window"] == "last 24 h" and mn["week_pts"] == 12 and "week points last 24 h 12.0/14" in U.line(mn, NOW)
-# the control share says it covers the recorded sessions only (cloud runs are not recorded, #1285); unknown stays unknown
-assert "30% of recorded sessions" in l and "cloud runs are not recorded" in l, l
+# #1285: the control share covers hook tokens + the cloud proxy estimate; unknown stays unknown
+assert "30% of recorded tokens incl. cloud estimate" in l and "not recorded" not in l, l
+px = sess + [{"ts": NOW - H, "event": "Stop", "session": "p", "role": "#9 worker", "tokens": 1000, "context": 0, "origin": "cloud", "proxy": True}]
+mp = U.measures(hist, px, NOW); lp = U.line(mp, NOW)
+assert round(mp["control_share"], 1) == 15.0 and "15% of recorded tokens incl. cloud estimate" in lp, (mp, lp)   # 300 / (300+700+1000)
 assert "control share unknown" in U.line(U.measures(hist, [], NOW), NOW)
 
 # tick: writes the file once a day, sends the line, switch off, never raises, touches no governor file

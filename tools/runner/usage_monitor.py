@@ -4,7 +4,7 @@ unknown_pct(), meter_check() (hook total vs the account week meter), red_alarm()
 top 5, change since yesterday, did the last cut save what it promised), screen() (the one-screen view).
 The cut log .runs/usage_cuts.jsonl ({ts, entity, promised_pct}) is appended by record_cut() whenever a cut is made.
 Usage: python3 usage_monitor.py [screen|report|alarm]"""
-import json, os, sys, time
+import json, os, re, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -14,15 +14,44 @@ DAY = 86400
 FIX = {"consumer": "that session loops or carries too much: hand it off and restart it fresh (usage_entities FIX per role)",
        "pace": "lower governor_ceiling or park low-priority issues (runner.py --lanes-mode save)"}
 
-def jsonl(name, since=0):
+def jsonl(name, since=0, runs=None):
     out = []
     try:
-        for l in (RUNS / name).read_text(encoding="utf-8").splitlines():
+        for l in ((runs or RUNS) / name).read_text(encoding="utf-8").splitlines():
             try: d = json.loads(l)
             except ValueError: continue
             if isinstance(d, dict) and d.get("ts", d.get("at", 0)) >= since: out.append(d)
     except OSError: pass
     return out
+
+def cloud_records(events, since):
+    """#1285 pure, no model call: stats.jsonl events -> hook-shaped records for the cloud runs (worker, reviewer, tester, fix, resolve), marked
+    proxy. Tokens are RAW (run-minutes x usage_entities.PROXY_TOK_PER_MIN, no model weight): the unit of the hook records. Role '#n worker' etc.,
+    never 'other'. Bad events are skipped; nothing raises."""
+    try:
+        import usage_entities as UE
+        ev = [e for e in events or [] if isinstance(e, dict) and isinstance(e.get("ts"), (int, float)) and isinstance(e.get("issue"), int) and isinstance(e.get("event"), str)]
+        return [{"ts": int(r["ts"]), "event": "Stop", "session": f"cloud:{r['entity']}:{int(r['ts'])}", "role": r["entity"], "model": r.get("model") or "",
+                 "effort": "", "tokens": int(r["minutes"] * UE.PROXY_TOK_PER_MIN), "context": 0, "origin": "cloud", "proxy": True}
+                for r in UE.cloud_rows(ev, since) if not r.get("merged") and r.get("minutes", 0) > 0]
+    except Exception: return []
+
+def merge_cloud(lines, events, since):
+    """#1285 pure: hook records + proxy cloud records. An issue that has a hook record (role '#n ...') is not counted again from the stats;
+    old proxy records in `lines` are dropped first, so merging twice gives the same totals. The skip is per issue, not per run: any hook record of #n
+    drops ALL cloud runs of #n (e.g. a local worker + a cloud reviewer), so the total can come out low, never doubled."""
+    hook = [r for r in lines if not r.get("proxy")]
+    have = {m.group(1) for r in hook for m in [re.match(r"#(\d+) ", str(r.get("role") or ""))] if m}
+    return hook + [r for r in cloud_records(events, since) if str(r["role"]).split(" ")[0][1:] not in have]
+
+def records_with_cloud(since=0, runs=None):
+    """#1285 the records every total uses: usage_sessions.jsonl (hooks) + proxy cloud rows from stats.jsonl. A missing or broken file adds nothing."""
+    try: ev = jsonl("stats.jsonl", since - DAY, runs)
+    except Exception: ev = []
+    return merge_cloud(jsonl("usage_sessions.jsonl", since, runs), ev, since)
+
+def proxy_tokens(lines):
+    return sum(t for _, t in session_tokens([r for r in lines if r.get("proxy")]).values())
 
 def session_tokens(lines):
     """pure: records -> {session: (role, tokens)}; tokens = the largest reading of the session (readings only grow)."""
@@ -49,7 +78,7 @@ def unknown_pct(t):
     tot = sum(t.values())
     return 100.0 * sum(v for k, v in t.items() if k in ("other", "", "unknown")) / tot if tot else 0.0
 
-def meter_check(t, week_burn):
+def meter_check(t, week_burn, proxy=0):
     """pure: hook total vs the week meter movement over the same period -> (ok, text). The meter moved but no token was recorded = the
     hooks are silent; unknown share over the limit = attribution is broken. Both name a fix."""
     tot, u = sum(t.values()), unknown_pct(t)
@@ -58,7 +87,8 @@ def meter_check(t, week_burn):
     if u >= UNKNOWN_MAX:
         return False, f"{u:.1f}% of the tokens are 'unknown' (limit {UNKNOWN_MAX:.0f}%). Fix: record the control session ids (recover.record_session)"
     per = f", {tot / week_burn / 1000:.0f}k tokens per week-%" if week_burn and week_burn > 0 else ""
-    return True, f"{tot / 1000:.0f}k tokens, unknown {u:.1f}%{per}"
+    est = f", {100.0 * proxy / tot:.0f}% estimated (proxy: cloud run-minutes x 20k, in raw tokens like the hook records)" if proxy and tot else ""
+    return True, f"{tot / 1000:.0f}k tokens{est}, unknown {u:.1f}%{per}"
 
 def red_alarm(t, gv=None):
     """pure: -> ONE alarm text or None: the week pace over sustainable. #1513: the per-role share limits are NOT checked here (the recorded tokens
@@ -84,7 +114,7 @@ def report(lines, cuts, now=None):
     today = totals([r for r in lines if r.get("ts", 0) >= now - DAY])
     before = totals([r for r in lines if now - 2 * DAY <= r.get("ts", 0) < now - DAY])
     st, sb = shares(today), shares(before)
-    out = ["USAGE DAILY (PC hooks only: cloud runs are not in these shares)", "Top 5:"]
+    out = ["USAGE DAILY (PC hooks + cloud run-minute proxy records, #1285)", "Top 5:"]
     for role, p in sorted(st.items(), key=lambda kv: -kv[1])[:5]:
         out.append(f"  {role}: {p:.0f}% ({today[role] / 1000:.0f}k tok), change since yesterday {p - sb.get(role, 0):+.0f} pts")
     if not st: out.append("  no records")
@@ -120,10 +150,10 @@ def tick(tell=print, log=print, now=None, alarm=None):
     the checked total. Never raises, never calls a model."""
     now = now or time.time()
     try:
-        lines = jsonl("usage_sessions.jsonl", now - 2 * DAY)
+        lines = records_with_cloud(now - 2 * DAY)
         t = totals([r for r in lines if r.get("ts", 0) >= now - DAY])
         st = _read("usage_monitor.json", {})
-        ok, why = meter_check(t, week_burn(jsonl("usage_hist.jsonl", now - DAY), now))
+        ok, why = meter_check(t, week_burn(jsonl("usage_hist.jsonl", now - DAY), now), proxy_tokens([r for r in lines if r.get("ts", 0) >= now - DAY]))
         a = red_alarm(t, _read("governor.json", {})) or (None if ok else "RED hooks: " + why)
         if a and now - st.get("alarm_at", 0) >= 3 * 3600:
             st["alarm_at"] = now
@@ -155,9 +185,9 @@ def live_screen(now=None):
 
 if __name__ == "__main__":
     cmd, now = (sys.argv[1] if len(sys.argv) > 1 else "screen"), time.time()
-    lines = jsonl("usage_sessions.jsonl", now - 2 * DAY)
+    lines = records_with_cloud(now - 2 * DAY)
     if cmd == "report": print(report(lines, jsonl("usage_cuts.jsonl"), now))
     elif cmd == "alarm":
         t = totals([r for r in lines if r.get("ts", 0) >= now - DAY]); print(red_alarm(t, _read("governor.json", {})) or "no alarm")
-        print(meter_check(t, week_burn(jsonl("usage_hist.jsonl", now - DAY), now))[1])
+        print(meter_check(t, week_burn(jsonl("usage_hist.jsonl", now - DAY), now), proxy_tokens([r for r in lines if r.get("ts", 0) >= now - DAY]))[1])
     else: print(live_screen(now))
