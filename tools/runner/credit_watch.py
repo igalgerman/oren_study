@@ -70,3 +70,30 @@ def tick(now, send, cfg, runs=None, reviewed=None, log=print):
         out.append("silent24"); log("[credit_watch] lane on, no live review for 24 h: note sent")
     _save(runs, st)
     return out
+
+def _snapshot_epoch(v):
+    """snapshot_time of the owner's budget file -> epoch. An ISO time with an offset/Z is that instant; no offset = Israel local time (as the board reads it)."""
+    from datetime import datetime
+    import calendar, israel_time
+    try:
+        t = datetime.fromisoformat(str(v).strip().replace("Z", "+00:00"))
+        if t.tzinfo: return t.timestamp()
+        u = calendar.timegm(t.timetuple()); return u - israel_time.offset_hours(u) * 3600
+    except Exception: return None
+
+def snapshot_tick(now, send, runs=None, path=None, log=print):
+    """#1951 There is no live balance read (the Messages API has no balance endpoint; the Console number is not exposed), so the balance is the owner's hand snapshot
+    (~/.oren/credit_budget.json) minus the ledger spend. A snapshot older than 24 h -> ONE owner alarm per snapshot (a new snapshot re-arms it). -> age in hours when alarmed, else None."""
+    runs = runs or RUNS
+    path = Path(path or os.environ.get("OREN_CREDIT_BUDGET_FILE") or Path.home() / ".oren" / "credit_budget.json")
+    try: f = json.loads(path.read_text(encoding="utf-8")); st_t = _snapshot_epoch(f.get("snapshot_time"))
+    except Exception: return None
+    if st_t is None or now - st_t < DAY: return None
+    st = _state(runs)
+    if st.get("snapshot_told") == st_t: return None
+    st["snapshot_told"] = st_t; _save(runs, st); age = int((now - st_t) // 3600)
+    send(f"Credit balance snapshot is {age} hours old (more than 24): the balance on the board and the pace tool is an estimate from it. "
+         f"Please refresh balance_snapshot_usd and snapshot_time in ~/.oren/credit_budget.json from the Console. "
+         f"(תמונת מצב של יתרת הקרדיט ישנה מ-24 שעות: לעדכן את balance_snapshot_usd ו-snapshot_time בקובץ.)")
+    log(f"[credit_watch] balance snapshot {age} h old: alarm sent")
+    return age

@@ -210,6 +210,7 @@ function foldBodies(b, rows, now, hist) {
     cBody.push({ kind: 'line', text: `Today ${(isN(C.today_usd) ? C.today_usd : 0).toFixed(2)} USD, ${pl(tok + tun, 'review')} (${tok} ok, ${tun} unread)`, tone: 'plain' })
     cBody.push({ kind: 'line', text: C.last && typeof C.last === 'object' ? `Last review: ${C.last.status} at ${C.last.at_local}${C.last.today === false ? ' (earlier day)' : ''}` : 'Last review: none yet', tone: C.last ? (C.last.status === 'ok' ? 'plain' : 'need') : 'mute' })
     cBody.push({ kind: 'line', text: isN(C.balance) ? `Balance left: about ${C.balance.toFixed(2)} USD${isN(C.next_refill_days) ? `, refill in ${pl(C.next_refill_days, 'day')}` : ''} (estimate)` : 'Balance left: unknown (no budget file ~/.oren/credit_budget.json)', tone: isN(C.balance) ? 'plain' : 'unknown' })
+    if (isN(C.balance) && isN(C.snapshot_age_h)) cBody.push({ kind: 'line', text: `Balance snapshot is ${C.snapshot_age_h} h old (set by hand)${C.snapshot_age_h > 24 ? ': refresh it' : ''}`, tone: C.snapshot_age_h > 24 ? 'need' : 'mute' })
     if (!Array.isArray(C.grants)) cBody.push({ kind: 'line', text: 'No grant data (local file ~/.oren/api_credit.json).', tone: 'unknown' })
     else if (!C.grants.length) cBody.push(none('No grant is active.'))
     else for (const g of C.grants) cBody.push({ kind: 'line', text: `About ${g.left.toFixed(2)} of ${g.usd.toFixed(0)} USD left (estimate), ends ${g.expires} Israel time, ${pl(g.days_left, 'day')} left`, tone: g.left > 0 ? 'plain' : 'need' })
