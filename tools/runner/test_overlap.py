@@ -112,7 +112,7 @@ del calls[:]
 O.tick({**d, "cfg": {"handoff_overlap": False}, "now": NOW + 30}); assert calls == [], "switch off: the tick does nothing"
 
 # ---- Acceptance 2: the -next copy is passive: no act prompt, no role RC name
-for role in ("orchestrator", "inbox", "inspector"):
+for role in ("orchestrator", "inbox", "inspector", "executor"):
     _, act = RC.control_argv(role, "/mc", "/pd")
     _, pas = RC.control_argv(role, "/mc", "/pd", passive=True)
     assert f"oren-{role}" in act and act[act.index("--remote-control") + 1] == f"oren-{role}"
@@ -120,4 +120,5 @@ for role in ("orchestrator", "inbox", "inspector"):
     assert pas[-1] != act[-1] and "NOTHING" in pas[-1] and "continue as the" not in pas[-1], "passive copy gets a waiting prompt, not the act prompt"
     assert RC.act_prompt(role, "/mc") == act[-1], "promotion sends the real start prompt"
     assert RC.control_role({"name": "x", "foreground": {"argv": pas}}) is None, "the passive copy is never read as a second live role"
+assert set(RC.CONTROL) <= {"orchestrator", "inbox", "inspector", "executor"}, "every overlap role (recover.CONTROL) is covered by the passive loop above"
 print("overlap glue OK")

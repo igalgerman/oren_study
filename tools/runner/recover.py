@@ -28,7 +28,7 @@ EXECUTOR_PROMPT = "Read docs/roles/EXECUTOR.md and follow it."   # cwd = the mai
 INSPECTOR_PROMPT = ("You are the INSPECTOR of the Oren game multi-agent system. Run `python tools/runner/handoff.py show inspector` first, "
                     "then read C:/work/Oren_study/INSPECTOR_HANDOFF.md and follow it. Your skills live in the repo (.claude/skills/batch, owner-round; diagnosing-bugs in docs/agents/skills): read the SKILL.md or doc directly when you need one. INSPECTOR RULE: you do only the talking, 1-2 command look-ups, filing issues, chat-answer and your handoff; code, PRs and runner work go to the orchestrator; non-code tasks (checks, reports, investigations) go straight to the executor as TASK <id> [mode]: ... with no FYI to the orchestrator unless it needs an action (#1096, #1513). OWNER ORDERS (#1860): label `owner-order`; triage each into lane A (read-only investigation: + label review), B (owner script: + label manual, to the executor) or C (repo code) in ONE message with the ETA and its basis from `python3 tools/runner/eta.py <issue>` (docs/agents/flow-runner.md 'Owner orders').")
 WAIT_PROMPT = ("Read your handoff (python {handoff} show {role}), reply READY in one line, and then do NOTHING until you are told you are the {role} now: "
-               "no dispatching, no merging, no owner questions, no work on issues or PRs.")   # #1382: the fresh copy of an overlap hand-over starts passive
+               "no dispatching, no merging, no owner questions, no tasks from the queue, no work on issues or PRs.")   # #1382: the fresh copy of an overlap hand-over starts passive
 HANDOFF_LINE = "Read your handoff (python {handoff} show {role}), say in one line that you restarted from it, and continue as the {role}."   # #923: first words of every fresh-start prompt
 
 # ---------- pure logic (test_recover.py) ----------
@@ -74,7 +74,7 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
             st["hooks"] = {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": f'"{python}" "{guard}"'}]}]}
         sa = ["--settings", json.dumps(st)] if st else []
         return [claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), "--remote-control", f"oren-{role}-next" if passive else f"oren-{role}", *rest]
-    if passive and name in ("orchestrator", "inbox", "inspector"):
+    if passive:     # every Claude control role incl. the executor (#1382 re-review: an executor-next must not run the queue twice); the watchdog has no prompt
         hl = lambda r, p: WAIT_PROMPT.format(role=r, handoff=hpy)
     return {"orchestrator": (mc, cl("orchestrator", "--plugin-dir", str(plugin_dir), hl("orchestrator", ORCH_PROMPT))),
             "inbox": (mc, cl("inbox", *pd, hl("inbox", INBOX_PROMPT))),
