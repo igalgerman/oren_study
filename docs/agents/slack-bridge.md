@@ -143,3 +143,11 @@ The ONE list of what the pre-screen declines for the dot and Roy: `decline` in `
 - Wake route (factory -> dot): the owner pastes `reports/dot-wake-prompt.md` into the dot chat once (owner to-do item `dot-wake-prompt`). It creates an event task on new posts in `factory-to-dot` and an hourly scheduled fallback. The factory posts each request top-level (never a thread reply) so the event fires; waits stay tolerant (#2032).
 - Not done by code (live, needs the owner): measured latency of the dot's sync answer, and the inspector's sync question to the dot about its triggers and plan (#2010 channels).
 - Test: `tools/runner/test_dot_exec.py`.
+
+## Mention kept, every write proven, DMs (#2074)
+- A `post --topic dot` text that starts with `QUESTION FOR OWNER` keeps ONE real owner mention (`<@owner>`, id from the private folder, never printed or committed); every other mention is still removed. The mention was lost because the dot path stripped all mentions. `post --topic owner-ask` already adds it (#2072).
+- Read after write: `post`, `reply`, `dm` and `answer` wait up to 25 s (`SLACK_WAIT_S`) for the bridge, which reads the message back with `conversations.history` and writes the proof to `.runs/slack_results/<id>.json`. The CLI prints `FOUND channel=C.. ts=.. <link>` (exit 0) or `NOT VERIFIED: <why>` (exit 3). A refused, dropped, rate-queued or failed write is NOT VERIFIED, never just `queued`. The bridge log also has a `proof <id> FOUND|NOT VERIFIED` line (no text).
+- `answer <id> ok --reason X`: the reason is in the visible thread line, `FACTORY OK <id> X` (a `no` already had it), and is read back like every write.
+- DM scope decision: the bot lacks the scope to open or read a DM (`conversations.open: missing_scope`), so a DM can never be proven. Owner questions go ONLY to a channel that can be read back: `post --topic owner-ask` (factory-from-dot). `dm` stays a best-effort ping and always prints NOT VERIFIED with the Slack reason; it never counts as delivered. Adding the DM scope would be an owner script and is not needed.
+- Not covered: `dot`, `factory`, `task`, `t2` (queued through the dot link) still print `queued`.
+- Test: `tools/runner/test_slack_bridge.py` (fake id `U0OWNER01`).
