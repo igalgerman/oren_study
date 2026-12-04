@@ -1,0 +1,27 @@
+# TEMPORARY (#2081): 20 parallel jobs, each runs the whole tools/runner test set at xargs -P4 (the load that made #2080 flake), no retry.
+name: repeat-2081
+on:
+  push:
+    branches: [claude/lane-2081-repeat]
+jobs:
+  repeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Whole tools/runner test set, 4 at a time
+        run: |
+          git config --global user.email ci@example.invalid; git config --global user.name ci
+          cd tools/runner
+          fail=0
+          ls test_*.py | xargs -P4 -I{} sh -c 'python3 {} >/tmp/out_{}.txt 2>&1 && echo "PASS {}" || echo "FAILED {}"' > /tmp/res.txt
+          grep -E "test_(watchdog_guard|selfreload|fullreload)\.py" /tmp/res.txt
+          if grep -q FAILED /tmp/res.txt; then grep FAILED /tmp/res.txt; fail=1; fi
+          exit $fail
