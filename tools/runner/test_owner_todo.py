@@ -135,6 +135,8 @@ assert T.add(C, b1, ctx()) == "exists" and len(fk.rows) == 1 and old["key"] in f
 assert T.add(C, b2, ctx()) == "added" and len(fk.rows) == 2                       # but a different title with that old slug is added
 fk.rows.clear()
 
+REAL_SEED = T.SEED
+T.SEED = Path(tempfile.mkdtemp(prefix="seed-")) / "empty.json"; T.SEED.write_text("[]", encoding="utf-8")   # the tick tests below run with no seed items
 # ---- tick: passing check closes ONE '✓ title'; failing stays; error stays; new item pings once ----
 fk.rows.clear(); T._save({})
 a = T.build("game", "o/g", 1, "אחד", "x", "secret:A"); b = T.build("infra", "o/i", 2, "שניים", "y", "secret:B"); c3 = T.build("infra", "o/i", 3, "שלוש", "z", "")
@@ -152,6 +154,21 @@ T.tick(now=NOW + 120, send=sent.append, ctx=ctx(G), c=C); assert sent == ["➕ �
 fk.rows[b["key"]]["tap_at"] = NOW * 1000; sent.clear()
 T.tick(now=NOW + 180, send=sent.append, ctx=ctx({"repos/o/i/actions/secrets?per_page=100": (0, {"secrets": []})}), c=C)
 assert fk.rows[b["key"]].get("missing") and fk.rows[b["key"]]["status"] == "open"
+
+# ---- #2116: the tick seeds by itself: a new slug in the seed file appears, once, never again, with ONE ping ----
+_proj = T.projects; T.projects = lambda cfg=None, reg=None: {"game": ["o/g"], "infra": ["o/i"]}
+T.SEED.write_text(json.dumps([{"project": "game", "slug": "new-one", "title_he": "חדש", "steps_he": ["a"], "check": ""}]), encoding="utf-8")
+fk.rows.clear(); T._save({}); sent.clear()
+T.tick(now=NOW, send=sent.append, ctx=ctx(), c=C)                      # first pass: baseline, item appears
+assert [r["title_he"] for r in fk.rows.values()] == ["חדש"], fk.rows
+T.SEED.write_text(json.dumps([{"project": "game", "slug": "new-one", "title_he": "חדש", "steps_he": ["a"], "check": ""},
+                              {"project": "game", "slug": "newer", "title_he": "חדש יותר", "steps_he": ["a"], "check": ""}]), encoding="utf-8")
+sent.clear(); T.tick(now=NOW + 60, send=sent.append, ctx=ctx(), c=C)
+assert len(fk.rows) == 2 and sent == ["➕ מחכה לך (2)"], (fk.rows, sent)   # one ping for the one new item
+fk.rows[T.make_key("game", "o/g", "new-one")]["status"] = "done"
+sent.clear(); T.tick(now=NOW + 120, send=sent.append, ctx=ctx(), c=C)
+assert len(fk.rows) == 2 and fk.rows[T.make_key("game", "o/g", "new-one")]["status"] == "done" and sent == [], (fk.rows, sent)   # a done key is never re-added
+T.projects = _proj; T.SEED.write_text("[]", encoding="utf-8")
 
 # ---- daily reminder: once per 24 h, count per project, no titles ----
 fk.rows.clear(); T._save({}); sent.clear()
@@ -196,6 +213,7 @@ try:
 finally:
     os.environ.pop("OREN_HOME", None) if _old is None else os.environ.__setitem__("OREN_HOME", _old)
 
+T.SEED = REAL_SEED
 # ---- seed: idempotent; already-done items are seeded as done ----
 fk.rows.clear(); T._save({})
 cfg2 = {"projects": {"game": {"repos": ["o/g"]}, "data": {"repos": ["o/d"]}, "infra": {"repos": ["o/i"]}}}
@@ -219,6 +237,7 @@ cf_set = lambda p: (0, {"result": {"deployment_configs": {"production": {"env_va
 cf_none = lambda p: (0, {"result": {"deployment_configs": {"production": {"env_vars": {}}}}})
 assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_set, now=NOW, cfg={}), skip_if=pk["skip_if"]) == "done" and not fk.rows    # already set: no ask
 assert T.add(C, it, T.Ctx(gh=lambda p: (1, None), cf=cf_none, now=NOW, cfg={}), skip_if=pk["skip_if"]) == "added" and len(fk.rows) == 1
+T.SEED = Path(tempfile.mkdtemp()) / "e.json"; T.SEED.write_text("[]")   # tick test: no seed items
 sent = []; T.tick(now=NOW, send=sent.append, ctx=T.Ctx(gh=lambda p: (1, None), cf=cf_set, now=NOW, cfg={}), c=C)
 assert [r["status"] for r in fk.rows.values()] == ["open"] and not [m for m in sent if m.startswith("✓")], sent   # secret set later: the item stays open
 # ---- #1308: a console error (403 wrong key, 0 no network) fails loudly: non-zero exit, one line naming the cause, never an empty list ----
