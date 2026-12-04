@@ -194,3 +194,41 @@ _runs = tempfile.mkdtemp(prefix="pace-split-"); _sent = []
 _s = P.tick(NOW, 80.0, NOW + 3 * 86400, [], {"usage_pace_daily": 14}, _sent.append, runs=_runs, split=_sp)
 assert _s.get("split") == _sp and json.loads((Path(_runs) / "pace.json").read_text())["split"] == _sp
 print("ok #1306 pace split")
+
+# ---- #2005 the verdict: ONE command (`python3 tools/runner/pace.py verdict`), plain words, under 15 lines; reads the numbers that exist (governor.json, usage hist, credit_pace, gh cache, stats)
+from datetime import date, datetime, time as dtime
+VT, VTODAY = datetime.combine(date(2026, 12, 4), dtime(12)).timestamp(), date(2026, 12, 4)
+VRESET = VT + 3.5 * D
+def vruns(week=50, busy=3, spent24=7.0, merged=6):
+    r = Path(tempfile.mkdtemp(prefix="pace-verdict-"))
+    (r / "governor.json").write_text(json.dumps({"lanes": 4, "ready": 2, "week_pct": week, "week_reset": VRESET}), encoding="utf-8")
+    (r / "usage_hist.jsonl").write_text("\n".join(json.dumps({"at": VT - 24 * H + k * H, "week": week - 14 + 14 * k / 24, "busy": busy}) for k in range(25)), encoding="utf-8")
+    (r / "stats.jsonl").write_text("\n".join(json.dumps({"event": "merged", "issue": n, "ts": VT - (n % 20) * H - 60}) for n in range(1, merged + 1))
+                                   + "\n" + json.dumps({"event": "merged", "issue": 99, "ts": VT - 3 * D}), encoding="utf-8")
+    (r / "credit_review_ledger.jsonl").write_text(json.dumps({"ts": VT - 100, "status": "ok", "cost_usd": spent24}), encoding="utf-8")
+    return r
+VCACHE = {"open": [{"number": n, "labels": [{"name": "ready-for-agent"}]} for n in range(10)], "open_prs": 3}
+VCFG = {"usage_pace_daily": 14, "usage_pace_limit": 100, "credit_review": {"credit_day": 29, "credit_monthly_usd": 200, "console_balance_usd": 201.18,
+        "console_month_spend_usd": 28.03, "console_note_date": "2026-12-04"}}
+def verdict(r, cfg=VCFG): return P.verdict(r, cfg, now=VT, today=VTODAY, cache=VCACHE)
+v = verdict(vruns()); vl = v.splitlines()
+assert 0 < len(vl) < 15, v
+assert vl[0].startswith("Verdict: ON TRACK"), v                                        # week on course (~99% < 100) and credit spent as needed (7.0 >= 6.88)
+for needle in ("Week: 50%", "target 49%", "Lanes: 4", "3 busy", "2 ready", "Credit: 164.97 USD", "29", "6.60 USD/day", "7.00 USD", "10 open issues", "3 open PRs", "merged", "Finish"):
+    assert needle in v, (needle, v)
+assert "Finish by the end date: YES" in v, v
+assert "limit headroom" in v or "console" in v, v
+# week on course past the limit: NO, with the change to make
+vo = P.verdict(vruns(week=70), VCFG, now=VT, today=VTODAY, cache=VCACHE); assert vo.splitlines()[0].startswith("Verdict: NEEDS ACTION") and "Finish by the end date: NO" in vo and "change:" in vo.lower(), vo
+# credit behind (nothing spent in 24 h): NO, says how much more per day
+vb = P.verdict(vruns(spent24=0.0), VCFG, now=VT, today=VTODAY, cache=VCACHE); assert "Verdict: NEEDS ACTION" in vb and "Finish by the end date: NO" in vb and "6.88" in vb, vb
+# the renewal day and the monthly amount come from the config (one place), not from the verdict code
+vc = P.verdict(vruns(), {**VCFG, "credit_review": {"credit_day": 15, "credit_monthly_usd": 100}}, now=VT, today=VTODAY, cache=VCACHE); assert "2026-12-15" in vc and "93.00 USD" in vc, vc
+# missing files / no gh cache: still plain words, never a traceback
+ve = P.verdict(Path(tempfile.mkdtemp(prefix="pace-empty-")), {}, now=VT, today=VTODAY, cache=None); assert ve.startswith("Verdict:") and len(ve.splitlines()) < 15, ve
+# the command exists and the inspector doc names it
+_p = subprocess.run([sys.executable, P.__file__, "verdict"], capture_output=True, text=True, timeout=60, env={**os.environ, "RUNNER_RUNS": str(vruns())})
+assert _p.returncode == 0 and _p.stdout.startswith("Verdict:") and len(_p.stdout.splitlines()) < 15, (_p.stdout, _p.stderr)
+assert subprocess.run([sys.executable, P.__file__], capture_output=True, text=True, timeout=60).returncode == 2           # bare run says how to use it, not silence
+assert "pace.py verdict" in (Path(P.__file__).resolve().parents[2] / "docs/agents/flow-observer.md").read_text(encoding="utf-8")
+print("ok #2005 verdict")

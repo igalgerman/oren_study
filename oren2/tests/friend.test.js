@@ -367,6 +367,32 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   await L.shot(p, { path: L.SHOTDIR + '/memory-start-' + L.variant + '.png' });
   hm = await home(null);
   ok('#407 empty history: a plain welcome on home', !/אֶתְמוֹל/.test(hm.bub) && /נוֹעַם/.test(hm.bub), JSON.stringify(hm));
+  // --- #1163/#407 the friend names ONE specific thing learned yesterday (an English word the story taught, or the fact of a story): from the save, nothing invented ---
+  const spec = await p.evaluate(() => { const M = window.STORYMIX, O = window.OREN, E = window.ENGLISH2, G = window.GOALS; const sv = JSON.stringify({ alog: O.save.alog, mix: O.save.mix, mixw: O.save.mixw });
+    const out = {}; const mk = (e) => { O.save.alog = e ? { [M.dayKey(-1)]: { e } } : {}; };
+    O.save.mix = { c: 2, s: 3 }; const w0 = M.WORDS()[0];
+    O.save.mixw = { [w0]: E.day() - 1 }; mk([[600, 'lv:a1', 2, 3, 3, 0, 'c']]); out.word = M.dayStart(); out.w0 = w0; out.say = M.wordSay(w0); out.today = M.TODAY(2);
+    O.save.mixw = {}; mk([[600, 'lv:a1', 2, 3, 3, 0, 'c'], [610, 'story-5', 2, 3, 3, 0, 'c']]); out.story = M.dayStart(); out.goal = G.T['story-5'];
+    mk([[600, 'lv:a1', 2, 3, 3, 0, 'c'], [610, 'read-first', 1, 4, 5, 0, 'c']]); out.plain = M.dayStart();
+    O.save.mixw = { [w0]: E.day() - 3 }; out.old = M.dayStart(); mk(null); out.none = M.dayStart();
+    O.save.mixw = { [w0]: E.day() - 1 }; mk(null); out.wordOnly = M.dayStart();
+    const k0 = JSON.parse(sv); O.save.alog = k0.alog || {}; O.save.mix = k0.mix; O.save.mixw = k0.mixw || {};
+    const parts = []; for (const w of M.WORDS()) { O.save.mixw = { [w]: E.day() - 1 }; O.save.alog = {}; parts.push(M.dayStart()); }
+    for (const id of Object.keys(G.T).filter(k => /^story-\d+$/.test(k))) { O.save.mixw = {}; O.save.alog = { [M.dayKey(-1)]: { e: [[600, id, 2, 3, 3, 0, 'c']] } }; parts.push(M.dayStart()); }
+    O.save.alog = k0.alog || {}; O.save.mixw = k0.mixw || {}; out.all = parts; out.voice = window.FRIEND.speakList(); return out; });
+  ok('#407 a word the story taught yesterday: the line names it, then what comes today', spec.word.startsWith('נוֹעַם, אֶתְמוֹל לָמַדְנוּ בְּאַנְגְּלִית:') && spec.word.includes(spec.say) && spec.word.endsWith(SEP + spec.today), JSON.stringify(spec.word));
+  ok('#407 a story finished yesterday: the line names what the story taught', spec.story.startsWith('נוֹעַם, אֶתְמוֹל לָמַדְנוּ ' + spec.goal) && spec.story.endsWith(SEP + spec.today), spec.story);
+  ok('#407 nothing specific saved (only math and reading, a word of 3 days ago, an empty day): the old line is unchanged, nothing invented', spec.plain.includes('אֶתְמוֹל פָּתַרְנוּ') && !spec.plain.includes('לָמַדְנוּ') && !spec.old.includes('לָמַדְנוּ בְּאַנְגְּלִית') && spec.none === '', JSON.stringify([spec.plain, spec.old, spec.none]));
+  ok('#407 a word taught yesterday and nothing else played: the word is still named', spec.wordOnly.includes(spec.say), spec.wordOnly);
+  const sparts = [...new Set(spec.all.flatMap(t => t.split(SEP).map(x => x.trim())))];
+  ok('#407 every specific line (all words, all story facts): fixed parts in the voice list (pregen), nikud, at most 2 sentences', spec.all.length > 50 && sparts.every(t => spec.voice.includes(t) && NIK.test(t)) && spec.all.every(t => nSent(t.split(SEP).join(' ')) <= 2),
+    sparts.filter(t => !spec.voice.includes(t)).slice(0, 4).join(' | '));
+  hm = await p.evaluate(() => { const M = window.STORYMIX, O = window.OREN, T = window.TAL, E = window.ENGLISH2; O.save.alog = {}; O.save.mixw = { [M.WORDS()[0]]: E.day() - 1 };
+    O.save.mix = { c: 1, s: 2 }; O.save.daily = null; const d = T.dailyEnsure(); d.t = []; d.done = []; d.ch = 0; O.persist(); window.__fast = false; speechSynthesis.log = []; O.showMap();
+    return new Promise(r => setTimeout(() => { window.__fast = true; r({ bub: (document.querySelector('#sHome .hbub2') || { textContent: '' }).textContent, said: speechSynthesis.log.slice(), want: M.dayStart() }); }, 900)); });
+  ok('#407 home at the start of the day: the friend shows and says the specific line (one bubble)', /לָמַדְנוּ בְּאַנְגְּלִית/.test(hm.bub) && await voiced(hm.said, hm.want.split(SEP)[0]) && await voiced(hm.said, hm.want.split(SEP).slice(-1)[0]), JSON.stringify(hm).slice(0, 400));
+  await L.shot(p, { path: L.SHOTDIR + '/memory-specific-' + L.variant + '.png' });
+  await p.evaluate(() => { window.OREN.save.mixw = {}; window.OREN.save.alog = {}; });
   const later = await p.evaluate(() => { const M = window.STORYMIX, O = window.OREN, T = window.TAL; O.save.alog = { [M.dayKey(-1)]: { e: [[600, 'lv:a1', 2, 3, 3, 0, 'c']] } };
     const d = T.dailyEnsure(); d.t = ['math', 'read-first']; d.done = [1, 0]; d.ch = 'math'; O.persist(); O.showMap(); return (document.querySelector('#sHome .hbub2') || { textContent: '' }).textContent; });
   ok('#407 after the first step of the day: no memory line any more', !/אֶתְמוֹל/.test(later), later);

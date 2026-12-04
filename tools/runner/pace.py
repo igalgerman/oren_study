@@ -175,3 +175,52 @@ def wake_factor(st, now):
     """pure: how much longer a NON-URGENT control wake waits: 1 behind/unknown/off, 2 ahead, 4 far ahead (notes.flush)."""
     if not fresh(st, now): return 1
     return {"ahead": 2, "far": 4}.get(st["level"], 1)
+
+
+# ---- #2005 the verdict: ONE command, plain words, under 15 lines. It reads numbers that already exist (governor.json, the usage samples, credit_pace, the gh cache, stats); no new meter.
+# The end date is the credit renewal day: config [credit_review] credit_day (29) + credit_monthly_usd (200), the same keys credit_pace.py reads. The week's end is the weekly reset.
+def _jl(path):
+    try: return [json.loads(l) for l in Path(path).read_text(encoding="utf-8").splitlines() if l.strip()]
+    except (OSError, ValueError): return []
+
+def verdict(runs=None, cfg=None, now=None, today=None, cache=None, events=None):
+    """-> the verdict text (a few lines, never a traceback): week meter vs pace, lanes, credit vs the needed daily spend, backlog, and 'finish by the end date: YES/NO' with the change to make."""
+    import credit_pace
+    from datetime import date
+    runs, cfg, now, today = Path(runs or RUNS), cfg or {}, now or time.time(), today or date.today()
+    try: gv = json.loads((runs / "governor.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): gv = {}
+    hist = _jl(runs / "usage_hist.jsonl")
+    ev = _jl(runs / "stats.jsonl") if events is None else events
+    w, reset = gv.get("week_pct"), gv.get("week_reset")
+    daily_pts, limit, under = daily(cfg), float(cfg.get("usage_pace_limit", DEFAULT_LIMIT)), float(cfg.get("usage_underuse_pct", 94))      # the UNDERUSE threshold of usage_alarms
+    proj, why_fix = None, []
+    lines = []
+    if w is None or reset is None or reset <= now: lines.append("Week: no usage reading now (the governor has no week number)")
+    else:
+        tg = target(reset, now, daily_pts); proj, _ = slope_projection(hist, float(w), reset, now)
+        lines.append(f"Week: {w:.0f}% used, target {tg:.0f}% ({daily_pts:.0f}/day), " + (f"on course for {proj:.0f}% at the reset (limit {limit:.0f}%)" if proj is not None else "no 24 h slope yet, so no projection"))
+        if proj is not None and proj >= limit: why_fix.append("week: lower governor_ceiling or park low-priority issues, the week would pass its limit")
+        elif proj is not None and proj < under: why_fix.append(f"week: add ready issues, {under - proj:.0f}% of the week would be left over")
+    busy = int(hist[-1].get("busy") or 0) if hist else 0
+    lines.append(f"Lanes: {gv.get('lanes', '?')} now, {busy} busy, {gv.get('ready', '?')} ready issues")
+    ci = credit_pace.compute(cfg, runs, now, today)
+    if ci["status"] in ("unknown", "expired"): lines.append(ci["line"])
+    else:
+        lines.append(f"Credit: {ci['balance']:.2f} USD to spend by {ci['expires']} (renews day {credit_pace.settings(cfg)['credit_day']}, {ci['days_left']} days"
+                     + (", console note, limit headroom" if ci.get("from_console") else "") + f"): need {ci['need_per_day']:.2f} USD/day, spent {ci['spent_24h']:.2f} USD in 24 h ({ci['status']})")
+        if ci["status"] == "behind": why_fix.append(f"credit: spend about {ci['need_per_day'] - ci['spent_24h']:.2f} USD more per day (credit-lane jobs); unused credit is lost at renewal")
+    c = cache or {}
+    merged = sorted(t for t in __import__("eta").merged_events(ev).values() if now - 7 * DAY < t <= now)
+    lines.append(f"Backlog: {len(c.get('open') or [])} open issues, {c.get('open_prs', 0)} open PRs; merged {sum(t > now - DAY for t in merged)} in 24 h, {len(merged) / 7:.1f}/day over 7 days" + ("" if cache else " (no gh cache)"))
+    lines.append("Finish by the end date: " + ("YES" if not why_fix else "NO"))
+    lines += [f"Change: {x}" for x in why_fix]
+    return ("Verdict: " + ("ON TRACK" if not why_fix else "NEEDS ACTION") + "\n" + "\n".join(lines))
+
+def main(argv):
+    if argv[:1] != ["verdict"]: print("usage: pace.py verdict"); return 2
+    import localcfg, ghcache
+    print(verdict(cfg=localcfg.load(HERE), cache=ghcache.load())); return 0
+
+if __name__ == "__main__":
+    import sys; sys.exit(main(sys.argv[1:]))
