@@ -612,6 +612,8 @@ def ready_numbers(cache, R=None):
     except Exception:
         return [i["number"] for i in open_ if "ready-for-agent" in i["labels"] and not set(i["labels"]) & {"blocked", "in-progress", "manual", "ready-for-human"}]
 
+_AUTO_REOPEN = ("Canary:", "Health:", "Health regression:")   # issues the canary / health filer reopen on purpose
+
 def track(st, ctx, now):
     """Update the small trackers kept in state.json (first-seen times and rolling lists) from the cache; copy them into ctx."""
     ca = ctx.get("cache") or {}
@@ -627,7 +629,9 @@ def track(st, ctx, now):
         closed = {int(k): v for k, v in (st.get("seen_closed") or {}).items()}
         reop = [t for t in st.get("reopened") or [] if now - t <= 7 * DAY]
         for i in ca.get("open") or []:
-            if i["number"] in closed: reop.append(now); closed.pop(i["number"])
+            if i["number"] in closed:
+                closed.pop(i["number"])
+                if not (i.get("title") or "").startswith(_AUTO_REOPEN): reop.append(now)   # #1865: by-design reopens are not regressions
         for i in ca.get("closed") or []: closed.setdefault(i["number"], now)
         st["seen_closed"] = {str(k): v for k, v in list(closed.items())[-1000:]}; st["reopened"] = reop
         ctx["reopened"] = reop
