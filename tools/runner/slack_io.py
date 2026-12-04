@@ -91,7 +91,7 @@ class WS:
 def bridge_p0_open():
     """#1971 True when an open P0 issue names the Slack bridge (gh; any failure = False, the alarm stays as it was)."""
     try:
-        r = subprocess.run(["gh", "issue", "list", "--state", "open", "--label", "P0", "--limit", "100", "--json", "title,body"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+        r = subprocess.run(["gh", "issue", "list", "--state", "open", "--label", "P0", "--limit", "100", "--json", "title,body"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, creationflags=__import__("runner").no_window())   # #1861: no console window
         return r.returncode == 0 and any(re.search(r"slack.?bridge|\bbridge\b", (i.get("title") or "") + " " + (i.get("body") or ""), re.I) for i in json.loads(r.stdout))
     except Exception: return False
 
