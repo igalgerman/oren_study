@@ -123,6 +123,14 @@ live0 = A.live
 A.live = lambda: [(1, "x", A.OK, 0, "e", ""), (6, "y", A.WAIT, 0, "", "waits")]; assert A.main(["--live"]) == 1, "a PENDING row is not passed: exit 1"
 A.live = live0
 assert A.main(["--deliver"]) == 2, "--deliver without --as inspector is refused"
+# #1976: --deliver never runs the offline simulation to make a delivered report
+ran = []; run0 = A.run; A.run = lambda *a, **k: ran.append(1) or run0(*a, **k)
+assert A.main(["--deliver", "--as", "inspector"]) == 2 and not ran, "--deliver alone (no --live, no --report) refuses with exit 2 and runs nothing"
+sent = []; del0 = A.deliver; A.deliver = lambda text, *a, **k: sent.append(text) or (True, "posted")
+rf = Path(tempfile.mkdtemp()) / "live.md"; rf.write_text("LIVE report text\n", encoding="utf-8")
+assert A.main(["--deliver", "--as", "inspector", "--report", str(rf)]) == 0 and sent == ["LIVE report text"] and not ran, (sent, ran)
+assert A.main(["--deliver", "--as", "inspector", "--report", str(rf.parent / "missing.md")]) == 2, "a missing report file refuses"
+A.deliver = del0; A.run = run0
 try: A.main(["--nope"]); raise AssertionError("unknown flag must exit 2")
 except SystemExit as e: assert e.code == 2
 print("ok")

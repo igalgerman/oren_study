@@ -1,10 +1,10 @@
 """#1963 Slack + dot acceptance: the owner's scenarios, one table (scenario, works / NOT WORKING / PENDING, evidence, reason).
-Run: python3 tools/runner/slack_accept.py [--live] [--deliver --as inspector] [--report PATH]      exit 0 ONLY when every row works
+Run: python3 tools/runner/slack_accept.py [--live] [--deliver --as inspector (needs --live or --report PATH)] [--report PATH]      exit 0 ONLY when every row works
 Default = the real wired bridge on fake Slack events with the real event shapes (what CI runs, nothing leaves the machine).
 --live (executor, on the PC that runs the bridge) = every scenario against the REAL bridge (the real .runs, never a temp folder): the factory side queues
 real requests, asks the dot (one REQ post) to do its part, and reads the proof from the bridge's own log and state (this run's own request ids).
 Scenario 6 (the owner asks the dot for status) is read from the dot channel in Slack. PENDING = waits for someone (never counted as works, exit 1).
---deliver --as inspector: the table goes to the owner as a console notice and as a Slack DM (the same short text). Neutral text only: no names, no play data."""
+--deliver --as inspector needs --live or --report PATH (#1976): with --live the live table, with --report PATH (no --live) that file's text; never the offline simulation. The table goes to the owner as a console notice and as a Slack DM (the same short text). Neutral text only: no names, no play data."""
 import argparse, json, os, re, sys, tempfile, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -304,6 +304,13 @@ def main(argv):
     ap.add_argument("--live", action="store_true"); ap.add_argument("--deliver", action="store_true"); ap.add_argument("--as", dest="role", default="")
     ap.add_argument("--report", default=""); a = ap.parse_args(argv)
     if a.deliver and a.role != "inspector": print("refused: --deliver is for the inspector (--as inspector)"); return 2
+    if a.deliver and not a.live and not a.report: print("refused: --deliver needs --live (deliver the live run) or --report PATH (deliver that file); it never delivers the offline simulation (#1976)"); return 2
+    if a.deliver and not a.live:      # #1976: deliver the given report file as it is, run nothing
+        try: text = Path(a.report).read_text(encoding="utf-8").strip()
+        except OSError as e: print(f"refused: cannot read --report {a.report}: {type(e).__name__}"); return 2
+        if not text: print("refused: the --report file is empty"); return 2
+        c, s = deliver(text); print(f"delivered: console {'yes' if c else 'NO'}, Slack DM {s}")
+        return 0 if c and s == "posted" else 1
     stamp = os.popen(f"{sys.executable} {HERE / 'israel_time.py'}").read().strip() or "unknown"
     res = live() if a.live else run()
     t = table(res, stamp, "live" if a.live else "fake events, real bridge")
