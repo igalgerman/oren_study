@@ -72,8 +72,8 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  // #665 chase: real tap + Space step the chaser; speed capped; calm base
  await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.__arc.start('chase');});await sleep(300);
  ok('chase: instructions shown (one rule line, one main button)',/תְּפֹס/.test(await p.locator('.rule').innerText())&&await p.locator('.rungo').count()===1);
- await sleep(3200);const x0=await p.evaluate(()=>parseFloat(document.querySelector('.run.me').style.left)||0);
- await p.locator('.rungo').click();await p.keyboard.press('Space');await sleep(100);const x1=await p.evaluate(()=>parseFloat(document.querySelector('.run.me').style.left)||0);
+ for(let k=0;k<160&&await p.locator('.cdown').count();k++)await sleep(50);await sleep(100);const x0=await p.evaluate(()=>parseFloat(document.querySelector('.run.me').style.left)||0);
+ await p.locator('.rungo').click();await p.keyboard.press('Space');const xf=()=>p.evaluate(()=>parseFloat(document.querySelector('.run.me').style.left)||0);let x1=await xf();for(let k=0;k<40&&!(x1>x0+4);k++){await sleep(50);x1=await xf();}
  ok('chase: click and Space both move the chaser',x1>x0+4,x0+' -> '+x1);await p.evaluate(()=>window.__arc.finish());await sleep(200);await p.evaluate(()=>{document.querySelector('#ov').hidden=true;});
  const ch=await p.evaluate(()=>{const a=window.__arc.state();a.lv={chase:999};const top=window.__arc.tune('chase');a.lv={};return {top,base:window.__arc.tune('chase')};});
  ok('chase: runner speed hard-capped (>=13000 ms) and calm base slower',ch.top.chT>=13000&&ch.base.chT>ch.top.chT&&ch.base.chGap>=.25,JSON.stringify(ch));
