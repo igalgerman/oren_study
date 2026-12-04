@@ -246,6 +246,22 @@ a2 = M.ensure_item(7, [6, 5], H1, "other title", "VERDICT: PASS-NOTES x", REPO, 
 assert a1 == "card-1" and a2 == "card-1" and len(seen3) == 1, (a1, a2, seen3)             # ONE card, the second call returns the first card key
 assert M.ensure_item(7, [5], H2, "t", "VERDICT: PASS", REPO, post=fp3, live=lambda: ("OPEN", H2), existing=[]) == "card-1" and len(seen3) == 2   # a new head is a new card
 s_ = OQ._state(); s_.pop("merge_ok", None); OQ._save(s_)
+# ---- #2018 (duplicate card for one key, seen on PR 1991): every way a second ask for the same PR+head can arrive posts NO second card ----
+for setup in ("on GitHub, no local record", "in the pending queue", "other wording and issue order"):
+    s_ = OQ._state(); s_["pending"] = []; s_.pop("merge_ok", None); OQ._save(s_)
+    seen4 = []; fp4 = lambda w, qn, tail="", gh=None, gates=(): seen4.append(qn) or "card-4"
+    qtext = M.question(7, H1, "t", "PASS", REPO)
+    if setup == "on GitHub, no local record":
+        k_ = OQ.key_of("#5", qtext); ex = [{"body": OQ.body(k_, "#5", qtext, gates=(5,)), "author": {"login": "igalgerman"}}]
+        r = M.ensure_item(7, [5], H1, "t", "VERDICT: PASS", REPO, post=fp4, live=OKL, existing=ex)
+    elif setup == "in the pending queue":
+        s_["pending"] = [{"question": qtext}]; OQ._save(s_)
+        r = M.ensure_item(7, [5], H1, "t", "VERDICT: PASS", REPO, post=fp4, live=OKL, existing=[])
+    else:
+        M.ensure_item(7, [5, 6], H1, "t", "VERDICT: PASS", REPO, post=fp4, live=OKL, existing=[])
+        r = M.ensure_item(7, [6, 5], H1, "other", "VERDICT: PASS-NOTES x", REPO, post=fp4, live=OKL, existing=[])
+    assert len(seen4) == (1 if setup.startswith("other") else 0), (setup, seen4)
+s_ = OQ._state(); s_["pending"] = []; s_.pop("merge_ok", None); OQ._save(s_)
 print("ok #1252 #1389 one question per head, only for an open PR at its head, stale ones retired")
 
 # ---- #1252: a conflicting / behind PR is updated (conflict to the resolver) BEFORE the merge-OK question ----
