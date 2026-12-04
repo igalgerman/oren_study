@@ -129,6 +129,7 @@ live_tries = 3                  # #1343: the post-deploy live check that could n
 live_retry_s = 120              # ... waiting this many seconds between tries; still not run -> the issue stays open + one alarm to the orchestrator
 ci_merge = true                 # #74: merge on a green PR "tests" check (gh pr merge --squash) instead of the local full suite; false = old integrate.sh
 ci_timeout_minutes = 60
+fix_log_tail_lines = 30          # #1997: log lines per failing check when a fix round has no reviewer points
 
 # #363 step A: the bots' gh calls use a GitHub App installation token (own rate limits); Claude sessions keep the owner login.
 # Not secret: the ids. The key file stays OUTSIDE the repo (never commit, print or copy it). Remove/0 the id = owner login again.
