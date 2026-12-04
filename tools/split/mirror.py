@@ -65,6 +65,11 @@ def delta_patch(src, base, head, paths):
         out.append(line)
     return b"\n".join(out)
 
+def drift_paths(src, game, head):
+    """#2050: GAME paths INFRA keeps as 100755 that GAME main does not (the exec bit lost by an earlier export/mirror)."""
+    have = {l.partition("\t")[2] for l in C.git(game, "ls-tree", "-r", "origin/main")[1].splitlines() if l.startswith("100755")}
+    return sorted(C.exec_paths(src, head) - have)
+
 def tree_of(repo, ref, to_game=False):
     """{game path: blob sha} of the exported tree at `ref` (GAME: everything but the state file)."""
     out = C.git(repo, "ls-tree", "-r", ref)[1].splitlines(); d = {}
@@ -117,7 +122,9 @@ def tick(src, game, run=None, say=print, game_repo=E.GAME_REPO, now=None):
     last = last_mirrored(game)
     if not last: st["seen"] = ""; save(st); return "GAME has no first import yet"
     paths = delta_paths(src, last, head)
-    if not paths:
+    if not paths and drift_paths(src, game, head): paths = []; st["drift"] = True   # #2050: only the exec bit differs (the one-off fix of GAME)
+    else: st.pop("drift", None)
+    if not paths and not st.get("drift"):
         st.update(seen=head, behind_since=None, lag_alarmed=False); save(st)
         return "no allowlisted change"
     if not st["behind_since"]: st["behind_since"] = now
@@ -127,14 +134,15 @@ def tick(src, game, run=None, say=print, game_repo=E.GAME_REPO, now=None):
 def open_mirror_pr(st, src, game, last, head, paths, run, say, game_repo, now):
     br = f"mirror/{head[:12]}"
     C.guard_branch(br)
-    patch = delta_patch(src, last, head, paths)
+    patch = delta_patch(src, last, head, paths) if paths else b""
     C.git(game, "checkout", "-q", "-B", br, "origin/main")
     def leave():
         C.git(game, "reset", "-q", "--hard", "origin/main"); C.git(game, "checkout", "-q", "--detach"); C.git(game, "branch", "-qD", br, check=False)
-    if subprocess.run(["git", "-C", str(game), "apply", "--index", "-"], input=patch, capture_output=True).returncode:
+    if patch and subprocess.run(["git", "-C", str(game), "apply", "--index", "-"], input=patch, capture_output=True).returncode:
         subprocess.run(["git", "-C", str(game), "reset", "-q", "--hard"], capture_output=True)
         leave()
         pause(st, f"INFRA {head[:12]} does not apply on GAME main ({len(paths)} files)", say, head[:12]); return "paused: conflict"
+    C.apply_exec(game, C.exec_paths(src, head))                   # #2050: modes come from the INFRA tree, not from the disk
     changed = C.git(game, "diff", "--cached", "--name-only")[1].splitlines()
     tmp = Path(tempfile.mkdtemp(prefix="mirror-verify-"))
     try:

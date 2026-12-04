@@ -315,4 +315,17 @@ badc2 = {"commit": {"author": {"email": NEUTRAL}, "committer": {"email": OTHER}}
 assert G.commit_refusal([good, good]) == ""
 r = G.commit_refusal([good, badc, badc2]); assert r.startswith("2 commit(s)") and OTHER not in r
 print("ok guards pure")
+# ---- #2050: a 100755 file in INFRA stays 100755 in GAME (Windows: core.filemode off, copy2 loses the bit)
+def mode_of(repo, ref, path):
+    out = sh(repo, "ls-tree", ref, path); return out.split()[0] if out else None
+inf, ib, gm, gb = mini("exec")
+sh(inf, "config", "core.filemode", "false"); sh(gm, "config", "core.filemode", "false")
+put(inf, {"oren2/tests/run.sh": "#!/bin/sh\n"}); sh(inf, "add", "-A"); sh(inf, "update-index", "--chmod=+x", "oren2/tests/run.sh")
+os.chmod(inf / "oren2/tests/run.sh", 0o644)          # the Windows copy has no exec bit on disk; only the INFRA index knows
+sh(inf, "commit", "-qm", "add run.sh"); sh(inf, "push", "-q", "origin", "main")
+assert sh(inf, "ls-files", "-s", "oren2/tests/run.sh").startswith("100755")
+with contextlib.redirect_stdout(io.StringIO()): assert E.sync(inf, gm, "o/game") == 0
+br = [r for r in sh(gb, "for-each-ref", "--format=%(refname:short)").split() if r.startswith("sync/")][-1]
+assert mode_of(gb, br, "oren2/tests/run.sh") == "100755", mode_of(gb, br, "oren2/tests/run.sh")
+print("ok exec bit kept by export (#2050)")
 print("test_export ok")
