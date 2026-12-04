@@ -1,5 +1,5 @@
 /* #1009 my garden: the shore strip inside the ship's picture on home (garden.js) */
-.hship .gi{cursor:pointer}
+.hship .gi,.hship .gw{cursor:pointer}
 .hship .gi.nw .gin{animation:gpop .7s ease-out;transform-box:fill-box;transform-origin:50% 100%}
 @keyframes gpop{0%{opacity:0;transform:translateY(-8px) scale(.2)}70%{opacity:1;transform:translateY(0) scale(1.25)}100%{transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){.hship .gi.nw .gin{animation:none}}
