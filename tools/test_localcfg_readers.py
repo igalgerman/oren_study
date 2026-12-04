@@ -18,6 +18,7 @@ ALLOWED = {
     "runner/sounds.py": "herdr's own config.toml, not the runner's",
     "split/common.py": "git rename map of the split",
     "owner_scripts/862_merge_secrets.py": "owner script, edits the tracked file itself",
+    "owner_scripts/796_game_checkout.py": "owner script, edits the tracked file itself (uncomments one line)",
     "owner_scripts/1837_config_local.py": "owner script, moves the overrides out of the tracked file",
 }
 
