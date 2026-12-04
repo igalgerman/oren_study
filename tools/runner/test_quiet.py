@@ -385,3 +385,13 @@ for fp in sorted(TOOLS.rglob("*.py")):
         if "creationflags" not in src[m.start():i]: _tools_bad.append(f"{rel}:{src.count(chr(10), 0, m.start()) + 1}")
 assert not _tools_bad, "#2007: window-opening start without creationflags=no_window(): " + ", ".join(_tools_bad)
 print("claude window guard ok (#2007)")
+
+# #2031: the run-pass start is one hc call through R.run (no_window) of a pythonw command; the watchdog self-restart is Popen(pythonw, no_window)
+_seen = []; _r = subprocess.run
+subprocess.run = lambda c, **kw: _seen.append(kw) or subprocess.CompletedProcess(c, 0, "", "")
+try: R.run(R.pass_cmd("run-pass-1", ""))
+finally: subprocess.run = _r
+assert _seen and _seen[0].get("creationflags") == R.no_window(), "#2031: run-pass start must be hidden"
+_wsrc = (HERE / "watchdog.py").read_text(encoding="utf-8")
+assert "R.pythonw()" in _wsrc and "creationflags=R.no_window()" in _wsrc.split("def restart_self")[1].split("def sync_tick")[0]
+print("run-pass + self-restart hidden ok (#2031)")
