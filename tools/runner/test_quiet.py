@@ -340,3 +340,48 @@ for f in ("file.py", "utf8run.py", "game_health_file.py", "kid_name_secret.py", 
         call = src[m.start():i]
         assert "creationflags" in call or "kw)" in call or "..." in call, f"{f}: {call[:120]!r}"      # **kw calls get the flag via setdefault above
 print("pythonw + tools no_window ok (#1890)")
+
+# #2007: the black cmd window titled 'claude'. The credit lane (credit_review / credit_jobs) starts claude through the Agent SDK, which calls
+# anyio.open_process WITHOUT creationflags; under pythonw (no console) Windows then opens a new visible console for claude.exe.
+# Every SDK start must pass CREATE_NO_WINDOW: quiet_sdk() wraps anyio.open_process once.
+import types, inspect, credit_review as CRV
+_calls = []
+async def _fake_open(command, **kw): _calls.append((command, kw)); return "proc"
+_fa = types.SimpleNamespace(open_process=_fake_open)
+CRV.quiet_sdk("nt", anyio_mod=_fa); CRV.quiet_sdk("nt", anyio_mod=_fa)                 # twice: wrapped once
+import asyncio
+assert asyncio.run(_fa.open_process(["claude"], cwd="x")) == "proc"
+assert _calls == [(["claude"], {"cwd": "x", "creationflags": 0x08000000})], _calls       # the flag is added, the other args stay
+_calls.clear(); asyncio.run(_fa.open_process(["claude"], creationflags=0x200))
+assert _calls[0][1]["creationflags"] == 0x08000000 | 0x200, _calls                      # a caller's own flags are kept
+_fb = types.SimpleNamespace(open_process=_fake_open)
+CRV.quiet_sdk("posix", anyio_mod=_fb); assert _fb.open_process is _fake_open            # other OS: untouched
+assert "quiet_sdk(" in inspect.getsource(CRV._sdk_query), "#2007: the real SDK stream must call quiet_sdk() before it starts claude"
+import credit_jobs as CJ
+assert CJ.A is CRV and CJ.A._sdk_query is CRV._sdk_query                                # the credit jobs use the same stream (one fix covers both)
+
+# #2007: the guard covers EVERY window-opening start in tools/ (not only tools/runner/*.py): subprocess (also an alias), os.system / os.popen,
+# the SDK's anyio.open_process, asyncio subprocesses. Allow-list: only reviewed exceptions, each with its reason (a ask.py page is meant to open).
+ALLOW_TOOLS = {
+    "ask/ask.py": "the Hebrew question page is meant to open in the browser",
+    "runner/dashboard.py": "the owner's own dashboard page is meant to open (webbrowser)",
+    "runner/bench.py": "test harness: runs only in CI / from a console",
+    "file.py": "kw: gets the flag via setdefault in the same file", "utf8run.py": "kw: gets the flag via setdefault",
+    "move_to_data.py": "owner/agent one-off from a console, never a background task",
+    "privacy_cleanup.py": "owner/agent one-off from a console",
+}
+ALLOW_DIRS = {"owner_scripts": "owner runs it himself in his own terminal (#1486)", "split": "repo-split tools run by hand from a console"}
+_tools_bad = []
+for fp in sorted(TOOLS.rglob("*.py")):
+    rel = fp.relative_to(TOOLS).as_posix()
+    if fp.name.startswith("test_") or "/test" in rel or rel in ALLOW_TOOLS or rel.split("/")[0] in ALLOW_DIRS or "__pycache__" in rel: continue
+    src = fp.read_text(encoding="utf-8")
+    aliases = re.findall(r"^\s*(\w+)\s*=\s*subprocess\.(?:run|Popen|call|check_output|check_call)\b", src, re.M)
+    names = "|".join([r"subprocess\.(?:run|Popen|call|check_output|check_call)", r"os\.(?:system|popen|startfile)", r"anyio\.open_process",
+                      r"asyncio\.create_subprocess_\w+", r"\(popen or subprocess\.Popen\)"] + [rf"\b{a}" for a in aliases])
+    for m in re.finditer(rf"(?<![\w.])({names})\(", src):
+        i, depth = m.end(), 1
+        while depth and i < len(src): depth += {"(": 1, ")": -1}.get(src[i], 0); i += 1
+        if "creationflags" not in src[m.start():i]: _tools_bad.append(f"{rel}:{src.count(chr(10), 0, m.start()) + 1}")
+assert not _tools_bad, "#2007: window-opening start without creationflags=no_window(): " + ", ".join(_tools_bad)
+print("claude window guard ok (#2007)")

@@ -6,6 +6,7 @@ from pathlib import Path
 os.environ.setdefault("OREN_TEST", "1"); os.environ.setdefault("RUNNER_RUNS", tempfile.mkdtemp(prefix="runs-e2e-"))
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper (no console window)
 import slack_bridge as B, slack_io as IO
 
 OWNER, ROY, DOT, BOT, DOT_CH = "U0OWNER01", "U0ROY0001", "U0DOT0001", "U0BOT0001", "CDOT"
@@ -229,7 +230,7 @@ def render(res, stamp):
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     ap.add_argument("--report", default=str(REPORT)); a = ap.parse_args(argv)
-    stamp = os.popen(f"{sys.executable} {HERE / 'israel_time.py'}").read().strip() or "unknown"
+    stamp = utf8run.run([sys.executable, str(HERE / "israel_time.py")], capture_output=True).stdout.strip() or "unknown"
     res = run(); p = Path(a.report); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(render(res, stamp), encoding="utf-8", newline="\n")
     for n, name, st, s, d in res: print(f"case {n} {st} ({s} s) {name}: {d}")
     return 1 if any(r[2] == "FAIL" for r in res) else 0

@@ -11,6 +11,7 @@ HERE = Path(__file__).resolve().parent
 REAL_RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")      # #1963 the bridge's real folder, taken BEFORE the temp default below: --live and --deliver use it
 os.environ.setdefault("OREN_TEST", "1"); os.environ.setdefault("RUNNER_RUNS", tempfile.mkdtemp(prefix="runs-accept-"))      # the fake run never touches the real .runs
 sys.path.insert(0, str(HERE))
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper (no console window)
 import slack_bridge as B, slack_e2e as E
 
 ROY, DOT_CH, OWNER, CMAIN = E.ROY, E.DOT_CH, E.OWNER, "CMAIN"
@@ -311,7 +312,7 @@ def main(argv):
         if not text: print("refused: the --report file is empty"); return 2
         c, s = deliver(text); print(f"delivered: console {'yes' if c else 'NO'}, Slack DM {s}")
         return 0 if c and s == "posted" else 1
-    stamp = os.popen(f"{sys.executable} {HERE / 'israel_time.py'}").read().strip() or "unknown"
+    stamp = utf8run.run([sys.executable, str(HERE / "israel_time.py")], capture_output=True).stdout.strip() or "unknown"
     res = live() if a.live else run()
     t = table(res, stamp, "live" if a.live else "fake events, real bridge")
     if a.report: p = Path(a.report); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(t, encoding="utf-8", newline="\n")      # only on request: no stray file
