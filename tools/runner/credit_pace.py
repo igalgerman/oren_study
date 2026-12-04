@@ -12,7 +12,7 @@ after the note date (never a stale number: an older cycle's note is ignored); wi
 Balance = the cycle's credit - the ledger's cost_usd since the cycle start (the lane's own spend log: .runs/credit_review_ledger.jsonl). State: .runs/credit_pace.json
 (lanes, floor, the cycle start and the last cycle's spend).
 """
-import calendar, json, math, os
+import calendar, json, math, os, re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -64,6 +64,19 @@ def _rows(runs):
         except ValueError: continue
         if isinstance(r, dict) and isinstance(r.get("ts"), (int, float)): out.append((r["ts"], float(r.get("cost_usd") or 0)))
     return out
+
+def _outage_end(runs, now):
+    """#2053: ts of the last run in the last 24 h that failed on the usage limit (status credit, or an error whose note names the limit), else None.
+    Such a day is no judgement of the lane's own rate, so the stall alarm waits until 24 h after it."""
+    last = None
+    try: lines = (Path(runs) / "credit_review_ledger.jsonl").read_text(encoding="utf-8").splitlines()
+    except OSError: return None
+    for l in lines:
+        try: r = json.loads(l)
+        except ValueError: continue
+        if not (isinstance(r, dict) and isinstance(r.get("ts"), (int, float)) and r["ts"] >= now - DAY): continue
+        if r.get("status") == "credit" or (r.get("status") == "error" and re.search(r"usage limit|limit reached", str(r.get("note") or ""), re.I)): last = max(last or 0, r["ts"])
+    return last
 
 def _state(runs):
     try: d = json.loads((Path(runs) / "credit_pace.json").read_text(encoding="utf-8"))
@@ -126,6 +139,8 @@ def tick(cfg, runs, now, today=None, send=None, prs_waiting=None):
         if st.get("behind_day") != day:
             st["behind_day"] = day
             msg = f"{info['line']}. About {extra} extra reviews a day would use it up (the credit lane now runs {lanes} in parallel, cap {cap})."
+            if info["spent_24h"] < 0.7 * info["need_per_day"] and _outage_end(runs, now) is None:      # #2053: not on an outage day; #2053 / #2021 stall alarm: in the same daily line (behind always holds when spend is under 70 percent)
+                msg += (f" Credit stall: spend is under 70 percent of the pace. Check .runs/credit_errors.log, the usage limit and the key: the lane or its jobs may not be running.")
             if prs_waiting is not None and prs_waiting < extra: msg += f" not enough PRs to review ({prs_waiting} waiting): the lane cannot use it all; consider read-only Opus work (a proposal only)."
             diff = abs(info["balance"] - float(s["console_balance_usd"])) if float(s["console_balance_usd"]) > 0 and not info["from_console"] else 0
             if diff > 5: msg += f" Our balance differs from the owner's console note by {diff:.2f} USD (more than 5)."

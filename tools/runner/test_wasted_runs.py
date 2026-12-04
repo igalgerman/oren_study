@@ -56,4 +56,13 @@ c = Clock(); w = []; R.wait_remote(done, c.sleep, c, 3 * 3600, 60, warn=lambda: 
 R.CFG["long_run_warn_min"] = 0; assert R.long_run_warn_s() is None; R.CFG["long_run_warn_min"] = 30; assert R.long_run_warn_s() == 1800; R.CFG.pop("long_run_warn_min")
 assert R.long_run_warn_s() == 2700
 assert tomllib.loads((Path(R.__file__).parent / "config.toml").read_text(encoding="utf-8"))["long_run_warn_min"] == 45
+# #2053 the window is real: an upper bound (until) leaves out later runs, and the text names the window it counted
+U15 = NOW - 9 * 3600 - 15 * M
+wu = W.compute(events, NOW, 24, until=U15)
+assert (wu["blocked"], wu["parked"], wu["restarts"], wu["wasted_min"]) == (0, 1, 1, 40), wu
+w24 = W.compute(events, NOW)
+assert "last 24 h" in W.text(w24) and "last 6 h" in W.text(W.compute(events, NOW, 6)), "the text says the real hours"
+assert "ending" in W.text(wu) and "last 24 h" not in W.text(wu), W.text(wu)
+import tempfile as _t; _r = _t.mkdtemp(); Path(_r, "stats.jsonl").write_text("\n".join(json.dumps(e) for e in events), encoding="utf-8")
+assert W.read(NOW, _r, 24, until=U15)["blocked"] == 0 and W.read(NOW, _r, 24)["blocked"] == 1
 print("test_wasted_runs: ok")

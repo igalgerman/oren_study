@@ -68,6 +68,9 @@ def ask(job, prompt, model="sonnet", timeout=180, max_tokens=2000, now=None):
     u = d.get("usage") or {}; pi, po = PRICE.get(model, (5.0, 25.0))
     usd = (u.get("input_tokens", 0) * pi + u.get("output_tokens", 0) * po) / 1e6
     st = _load(); st["calls"] = (st.get("calls", []) + [{"at": now, "job": job, "usd": round(usd, 4), "refused": False}])[-2000:]; _save(st)
+    try:                                   # #2053: the same key pays the credit lane; the console counts this spend, so the lane's ledger (the pace balance) must too
+        import credit_review; credit_review.ledger({"ts": int(now), "issue": 0, "job": job, "source": "api_credit", "status": "ok", "cost_usd": round(usd, 4)}, R.RUNS)
+    except Exception: pass
     return "".join(b.get("text", "") for b in d["content"] if isinstance(b, dict))
 
 def unused_alert(now=None):
