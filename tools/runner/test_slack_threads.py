@@ -54,8 +54,9 @@ assert dl.feed(reply(f"FACTORY OK {rid}", thread_ts="1.1")) is None, "another th
 assert dl.feed(reply("FACTORY OK dq-000000")) is None, "another id does not answer"
 assert dl.feed(reply(f"FACTORY NO {rid}")) == ("NO", rid), "same thread, same id, from the dot: answered"
 assert dl.feed(reply(f"FACTORY NO {rid}")) is None, "once"
-r2 = dl.request("slow one"); dl.flush(); clk[0] += 9 * 60; assert dl.check() == [] and not alarms
-clk[0] += 2 * 60; assert dl.check() == [r2] and len(alarms) == 1 and dl.check() == [], "one alarm after N minutes, once"
+r2 = dl.request("slow one"); dl.flush(); clk[0] += 239 * 60; assert dl.check() == [] and not alarms, "#2032 no alarm before 4 h"
+clk[0] += 2 * 60; assert dl.check() == [r2] and len(alarms) == 1 and dl.check() == [], "one alarm after 4 h, once"
+assert "ROY ACK " + r2 in "ROY ACK " + r2 and dl.feed({"type": "message", "user": DOT, "text": f"ROY ACK {r2}"}) == ("ACK", r2) and r2 not in dl.pending and len(alarms) == 1, "#2032 a late answer after the alarm closes the item, no second alarm"
 # burst: 40 requests at once; the limit holds, none lost
 bp, bst, bc = P(), {}, [5000.0]; bl = T.DotLink(bp, DOT, BOT, bst, clock=lambda: bc[0], channel="CD"); ids = [bl.request(f"r{i}") for i in range(40)]
 per, tot = [], 0
@@ -86,7 +87,7 @@ dm = lambda u, **kw: {"type": "events_api", "envelope_id": "E", "payload": {"eve
 db.handle(dm("U0OTHER")); assert sent == [], "a stranger in the dot channel reaches nobody"
 db.handle(dm(DOT)); assert len(sent) == 1 and sent[0][0] == "inspector" and rid2 in sent[0][1], "the dot's answer goes to the inspector once"
 db.handle(dm(DOT)); assert len(sent) == 1, "once"
-r3 = db.outbox({"op": "dot", "text": "slow", "by": "inspector"}); db.flush(); clk4[0] += 11 * 60; db.flush(); db.flush()
+r3 = db.outbox({"op": "dot", "text": "slow", "by": "inspector"}); db.flush(); clk4[0] += 4 * 3600 + 60; db.flush(); db.flush()
 assert len(sent) == 2 and "DOT NO ANSWER" in sent[1][1], "no answer within N minutes: one alarm to the inspector from the loop"
 # #1990 the dot answers with a TOP-LEVEL `ROY ACK|NACK|RESULT <dq-id> [text]` (no FACTORY reply): it counts as the answer, once, only from the dot id
 def _top(db_, text, user=None, **kw): return db_.handle({"type": "events_api", "envelope_id": "E", "payload": {"event": {"type": "message", "channel": "CD", "user": user or DOT, "text": text, "ts": "9.9", **kw}}})
@@ -104,7 +105,7 @@ sent.clear(); clk4[0] += 3600; db.flush(); assert not any("DOT NO ANSWER" in t f
 def _dot_alarms(p0, n=3):
     al = []; c = [3000.0]; d = T.DotLink(P(), DOT, BOT, {}, clock=lambda: c[0], alarm=al.append, channel="CD", p0_open=lambda: p0)
     for i in range(n): d.pending[f"dq-00000{i}"] = {"ts": str(i), "at": c[0]}
-    c[0] += 11 * 60; d.check(); d.check(); c[0] += 61 * 60; d.check(); d.check()
+    c[0] += 4 * 3600 + 60; d.check(); d.check(); c[0] += 61 * 60; d.check(); d.check()
     return al
 assert len(_dot_alarms(True)) == 1 and "3" in _dot_alarms(True)[0] and "DOT NO ANSWER" in _dot_alarms(True)[0], "P0 open: 3 ids in one hour = one alarm with count 3"
 assert len(_dot_alarms(False)) == 3, "no bridge P0: one alarm per request, unchanged"
@@ -254,7 +255,7 @@ br2, hc2, slack2, _ = wired(lambda: clk[0], fail_send=1); br2.handle(RQ("rq-ret1
 br2.flush(); assert len(hc2) == 1 and "id rq-ret1" in hc2[0][1]; br2.flush(); assert len(hc2) == 1, "sent once"
 slack2.fail = 1; br2.outbox({"op": "answer", "id": "rq-ret1", "verdict": "ok", "by": "inspector"}); assert slack2.posts == []; br2.flush(); assert [t for _, t, _ in slack2.posts] == ["FACTORY OK rq-ret1"]; br2.flush(); assert len(slack2.posts) == 1
 # no answer in N minutes: one alarm to the inspector
-br3, hc3, slack3, _ = wired(lambda: clk[0]); br3.handle(RQ("rq-slow", "x", "71.1")); hc3.clear(); clk[0] += 11 * 60; br3.flush(); br3.flush()
+br3, hc3, slack3, _ = wired(lambda: clk[0]); br3.handle(RQ("rq-slow", "x", "71.1")); hc3.clear(); clk[0] += 4 * 3600 + 60; br3.flush(); br3.flush()
 assert len([t for _, t in hc3 if "ROY NO ANSWER" in t]) == 1, "one alarm"
 # the live wiring keeps its heartbeat (real run loop, real glue, fake socket)
 class Conn_:

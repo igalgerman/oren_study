@@ -256,6 +256,14 @@ monthly_usd = 0          # the credit included in the plan, in USD (only for the
 owner_confirmed_no_autoreload = false   # the owner sets this true only after he confirms auto-reload is off; until then no job uses the key
 cycle_day = 1            # day of the month the credit renews
 
+[dot_waits]
+# #2032 owner 4 Dec: no short timeouts for the dot and Slack, be error tolerant (the dot may answer only while its chat is open). Minutes. The bridge-down alarm is NOT here (it stays short).
+ack_wait_min = 15            # first wait for ROY ACK; then quiet reposts at backoff_min (at most len(backoff_min)), ONE alarm after the last wait
+backoff_min = [15, 60, 240]
+sync_stale_min = 120         # a FACTORY SYNC with no ROY ACK is stale only after this
+no_answer_min = 240          # a request with no FACTORY OK/NO / answer: one alarm after this
+alarm_gap_min = 60           # at most one dot alarm line per this (several items = one digest line)
+
 [health]
 # #1730: T3 = slope of the OPEN P0-P2 count over 7 daily points (same-day open+close never shows). The red was real: open P0-P2 rose from ~30-50 (26-28 Nov)
 # to ~120-130 (30 Nov - 1 Dec) after a burst of P0-P2 filings on 29-30 Nov, and is draining now (~80). Not a wrong threshold; tuned only moderately so

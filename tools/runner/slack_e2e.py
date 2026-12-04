@@ -175,19 +175,19 @@ def case16():
     return "5 posts in order within 4 s; the repeated text posted once"
 
 def case17():
-    """No answer in 10 min: a forwarded dot request alarms the inspector once (ROY_ANSWER_S); a dot request the inspector sent alarms too (answer_minutes)."""
+    """No answer in 4 h (#2032, config [dot_waits]): a forwarded dot request alarms the inspector once (ROY_ANSWER_S); a dot request the inspector sent alarms too (answer_minutes)."""
     clk = Clk(); br, hc, slack, flags = wired(clk)
     drive(br, clk, [], [(1, ROYEV("e2e-n1", "anyone there?", "70.1"))], seconds=B.ROY_ANSWER_S - 30)
-    assert not [t for _, t in hc if "NO ANSWER" in t], "no alarm before 10 min"
+    assert not [t for _, t in hc if "NO ANSWER" in t], "no alarm before 4 h"
     drive(br, clk, [], [], seconds=120)
     al = [t for r, t in hc if r == "inspector" and "ROY NO ANSWER" in t and "e2e-n1" in t]
-    assert len(al) == 1, f"one alarm to the inspector after 10 min without FACTORY OK/NO (got {len(al)})"
+    assert len(al) == 1, f"one alarm to the inspector after 4 h without FACTORY OK/NO (got {len(al)})"
     drive(br, clk, [], [], seconds=300); assert len([1 for _, t in hc if "ROY NO ANSWER" in t]) == 1, "once, not every loop"
     br2, hc2, _s, _f = wired(clk); n_ids = br2.dot is not None
     assert n_ids, "the dot link is wired in the test"
-    drive(br2, clk, [(1, INS(op="dot", text="please check the lanes"))], [], seconds=11 * 60)
-    al2 = [t for r, t in hc2 if "DOT NO ANSWER" in t]; assert len(al2) == 1, f"a request to the dot with no answer alarms once after 10 min (got {len(al2)})"
-    return "forwarded request: 1 alarm at 10 min; sent request: 1 DOT NO ANSWER at 10 min"
+    drive(br2, clk, [(1, INS(op="dot", text="please check the lanes"))], [], seconds=4 * 3600 + 60)
+    al2 = [t for r, t in hc2 if "DOT NO ANSWER" in t]; assert len(al2) == 1, f"a request to the dot with no answer alarms once after 4 h (got {len(al2)})"
+    return "forwarded request: 1 alarm at 4 h; sent request: 1 DOT NO ANSWER at 4 h"
 
 def case18():
     """A dot (or Roy) message is never owner approval: always quoted data, never role owner, nothing opens a gate."""

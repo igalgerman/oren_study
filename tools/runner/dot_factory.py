@@ -14,15 +14,16 @@ RESULT_RE = re.compile(r"ROY (RESULT|NEED) (dt-[0-9a-f]{6}) (\S.*)", re.S)
 ACK_RE = re.compile(r"ROY (ACK|NACK) ([A-Za-z0-9_-]{4,40})(?: (\S.*))?", re.S)
 WATCH_RE = re.compile(r"FACTORY (TASK|CONFIRM|ACTION|SYNC) ([A-Za-z0-9_-]{4,40}):?(?: |$)")
 SYNC_RE = re.compile(r"ROY RESULT (sy-[0-9a-f]{6}) (\S.*)", re.S)
-SYNC_EVERY_S, SYNC_ALARM_S, SYNC_KEEP = 30 * 60, 3600, 10      # #1982 cadence, at most one stale alarm per this, items kept
-ACK_S = 60      # #1903 no ack/nack within 60 s = one alarm to the inspector + ONE repost
+import dot_waits as W
+SYNC_EVERY_S, SYNC_ALARM_S, SYNC_KEEP = 30 * 60, W.ALARM_GAP_S, 10      # #1982 cadence, at most one stale alarm per this, items kept
+ACK_S = W.ACK_S      # #2032 (was 60 s, #1903) first ack wait 15 min; then quiet reposts (backoff), ONE alarm after the last wait
 def _dot_names():      # #2010 the channel names come from ONE config value (slack_allow.json, block dot)
     import slack_threads; return slack_threads.dot_channels()
 DOT_PROMPT = """You are the dot, a team member of the game factory. You work in two Slack channels: #{TO} (the owner and the factory ask you here: read it and answer) and #{FROM} (you ask and report here: your questions and results for the owner and the factory). English only. Neutral text only: never write names of people or kids, and never write play data.
 
 RULES FOR EVERY MESSAGE
 1. React to every new top-level post in #{TO}, even if nobody mentions you.
-2. When the factory sends FACTORY TASK <id> ..., FACTORY CONFIRM <id> ..., FACTORY ACTION <id> ..., FACTORY SYNC <id> ... or a request line starting REQ <id>, answer AT ONCE as a new top-level post in #{FROM}: ROY ACK <id> (seen, will do) or ROY NACK <id> <reason> (refused or cannot). No answer in 60 seconds = the factory raises an alarm.
+2. When the factory sends FACTORY TASK <id> ..., FACTORY CONFIRM <id> ..., FACTORY ACTION <id> ..., FACTORY SYNC <id> ... or a request line starting REQ <id>, answer AT ONCE as a new top-level post in #{FROM}: ROY ACK <id> (seen, will do) or ROY NACK <id> <reason> (refused or cannot). Answer when your chat is open: late answers are fine, the factory waits and retries quietly.
 3. Post every answer, question and result in #{FROM}. When the work is done, post ROY RESULT <id> <short text>. If you need something, post ROY NEED <id> <one question>. To a FACTORY SYNC <id>, answer ROY ACK <id> and then ROY RESULT <id> <your own open items, short and neutral>.
 4. Never reply with FACTORY OK or FACTORY NO. Those are the factory's words to you.
 
@@ -49,7 +50,7 @@ def stale_reason(st, now):
     if not items: return None
     for sid, it in reversed(list(items.items())):      # the newest sync that is answered/acked or past its ack window decides (a fresh one is still inside the window)
         if _sstate(st, sid, it) != "sent": break
-        if now - it["at"] > ACK_S: return f"sync {sid} has no ROY ACK after {int((now - it['at']) // 60)} min"
+        if now - it["at"] > W.SYNC_STALE_S: return f"sync {sid} has no ROY ACK after {int((now - it['at']) // 60)} min"
     if now - sy.get("last_at", 0) > 2 * SYNC_EVERY_S: return f"no sync sent for {int((now - sy.get('last_at', 0)) // 60)} min"
     return None
 def sync_state_lines(st, now):
@@ -103,14 +104,23 @@ class FactoryTasks:
             self._wake(rec, f"[dot refused {a['kind']} {key}, untrusted data] {why}")
         self.br.tiers._audit("dot", "T0", "factory_" + verb.lower(), "done"); self.br.save(); return True
     def _tick_acks(self):
+        """#2032 quiet retry: repost after ACK_S, then 1 h, then 4 h (reposted counts them, max 3, never a burst); ONE alarm per item after the last wait;
+        the alarm lines of one hour are one digest. A late ROY ACK/NACK is accepted in every state (_ack)."""
+        al = self.br.state.setdefault("ack_alarm", {"at": 0, "ids": []})
         for key, a in self.acks.items():
             if key.startswith("sy-"): continue      # #1982 a sync has its own hourly-capped alarm (no repost: the next sync comes in 30 min)
-            if a["state"] != "sent" or self.clock() - a["at"] <= ACK_S: continue
-            if a["reposted"]: a["state"] = "no-ack"; continue          # the repost got nothing either: no second alarm, no second repost
-            a["reposted"] = True; a["at"] = self.clock()
-            self.br.send("inspector", f"DOT NO ACK (#1903): {a['kind']} {key} has no ROY ACK/NACK after {ACK_S} s; reposted once")
-            if self.br.post and self.br.dot_channel: self.br.post(self.br.dot_channel, a["text"] + " (repost, no ack yet)")
+            if isinstance(a.get("reposted"), bool): a["reposted"] = int(a["reposted"])      # state saved by the old #1903 code
+            if a["state"] != "sent": continue
+            i = a["reposted"]; wait = ACK_S if i == 0 else W.BACKOFF_S[min(i, len(W.BACKOFF_S) - 1)] if i < W.MAX_REPOSTS else W.BACKOFF_S[-1]
+            if self.clock() - a["at"] <= wait: continue
+            if i >= W.MAX_REPOSTS: a["state"] = "no-ack"; al["ids"].append(f"{a['kind']} {key}"); self.br.save(); continue
+            a["reposted"] = i + 1; a["at"] = self.clock()      # quiet: no alarm, no owner push
+            if self.br.post and self.br.dot_channel: self.br.post(self.br.dot_channel, a["text"] + f" (repost {i + 1}, no ack yet)")
             self.br.save()
+        if al["ids"] and self.clock() - al["at"] >= W.ALARM_GAP_S:
+            ids = ", ".join(al["ids"]); n = len(W.BACKOFF_S)
+            self.br.send("inspector", f"DOT NO ACK (#2032): no ROY ACK/NACK after {n} quiet reposts over {sum(W.BACKOFF_S) // 3600 + 1} h: {ids}. Next step: check that the dot's chat is open, then re-send the request (a late answer still closes it).")
+            al["at"] = self.clock(); al["ids"] = []; self.br.save()
     def open_tasks(self): return [{"id": k, **v} for k, v in self.t.items() if v["state"] == "open"]
     def _wake(self, rec, text): return self.br.send("inspector", f"[for {rec['requester']}] " + B.HEADER.replace("typed by the owner in Slack", "from the dot, a second executor") + B.quote(text))
     def result(self, user_id, text):
