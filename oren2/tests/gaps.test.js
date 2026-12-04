@@ -132,11 +132,15 @@ const EMIT=await p.evaluate(()=>/tlDone/.test(String(window.TAL.record)));   /* 
  await spellRun(3);ok('spelling level 3 plays',!!(await tl('spell-3')));await closeOv();
 
  /* ---------- word race (honor mode + a fake microphone) ---------- */
+ const evn=await p.evaluate(()=>window.OREN.evlog().n);
  await p.evaluate(()=>{window.GAPS.dict=null;window.GAPS.race(()=>window.OREN.showMap());});await sleep(300);await shot('race-start');
  await p.click('#sTal .btnrow .bigbtn');await sleep(300);await shot('race-run');
  await p.evaluate(()=>{for(let k=0;k<5;k++)window.__race.ok.click();});   /* all five in one tick: under load, separate 80ms sleeps can add up past half a second */
  const fast=await p.evaluate(()=>window.__race.count);for(let k=0;k<4;k++){await sleep(520);await p.evaluate(()=>window.__race.ok.click());}
  const c2=await p.evaluate(()=>window.__race.count);ok('word race: taps faster than half a second are ignored',fast<=1&&c2>=4,fast+' '+c2);
+ await p.click('#sTal .btnrow .bigbtn.plain');await sleep(100);
+   {const evs=await p.evaluate(n=>window.OREN.evBuf().filter(e=>e.i>n),evn),qs=evs.filter(e=>e.k==='q'),as=evs.filter(e=>e.k==='ans');
+   ok('#1924 word race logs question and answer events with the nikud rung',qs.length>=1&&as.length>=1&&as.some(e=>e.ok===1)&&as.some(e=>e.ok===0)&&as.every(e=>(e.ok===0||e.ok===1)&&e.lv>=1)&&qs.every(e=>e.lv>=1),'q '+qs.length+' ans '+as.length+' '+JSON.stringify(as.slice(0,2)));}
  await p.evaluate(()=>window.__race.end());await sleep(300);const fl=await tl('read-flu');ok('word race records the personal best',fl&&fl.b===c2,JSON.stringify(fl));await shot('race-end');await closeOv();
  await p.evaluate(()=>{const H={};const d={onPartial:f=>H.p=f,onFinal:f=>H.f=f,onState:f=>H.s=f,start:()=>Promise.resolve(),stop:()=>{}};window.__fakeH=H;window.GAPS.dict=d;window.GAPS.race(()=>window.OREN.showMap());});
  await p.click('#sTal .btnrow .bigbtn');await sleep(300);

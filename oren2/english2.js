@@ -434,7 +434,7 @@ function round(lv,back,sc){hush();const save=O.save,d=E2.day();let P,steps,id;co
     if(v.tiles){const ts=[...card.querySelectorAll('.e2t')];for(const t of ts){if(tok!==TOK)return;ts.forEach(x=>x.classList.remove('on'));t.classList.add('on');await sleep(D(450));}if(tok!==TOK)return;ts.forEach(x=>x.classList.add('on'));}
     en(c.say);await waitSay(c.say,'en',tok);if(tok===TOK)card.querySelectorAll('.e2t').forEach(x=>x.classList.remove('on'));}
   let lvE=0;/* #1924 the level = the item's box */
-  function renderQ(step){const q=E2.gen(save,step);window.__e2q=q;/* #634 the event log counts the question (the owner's summary showed en-day with 0) */if(O.evQ)lvE=E2.box(save,step.k);O.evQ(id+'|'+q.k+'|'+q.type,{m:id,lv:lvE});const v=qView(q);let tries=0,lock=false,hinted=false,fin=false;cur={ans:q.ans};
+  function renderQ(step){const q=E2.gen(save,step);window.__e2q=q;/* #634 the event log counts the question (the owner's summary showed en-day with 0) */if(O.evQ){lvE=E2.box(save,step.k);O.evQ(id+'|'+q.k+'|'+q.type,{m:id,lv:lvE});}const v=qView(q);let tries=0,lock=false,hinted=false,fin=false;cur={ans:q.ans};
     const card=h('div','prq tqc',v.pr);
     const playIt=()=>{if(v.seq)return playSeq();if(v.play)return talk(v.play);};
     if(v.play||v.seq){const pb=h('button','hintbtn',ICON.say+`<span>${v.seq?'שׁוּב':'הַשְׁמַע'}</span>`);pb.onclick=twice(()=>playIt());card.appendChild(pb);}

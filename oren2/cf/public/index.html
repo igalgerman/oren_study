@@ -9043,13 +9043,13 @@ function race(back){O.setScreen('sTal','city',back);T.hudT('מֵרוֹץ מִל�
   go.onclick=()=>{if(mic&&T.needPerm)T.needPerm('dictation','כְּדֵי לִקְרֹא בְּקוֹל צָרִיךְ אִשּׁוּר שֶׁל הוֹרֶה לַמִּיקְרוֹפוֹן.');raceRun(back,mic?dict:null);};}
 function raceRun(back,d){/* #426: no record line, the stars are the reward (the best count stays in tl['read-flu'].b for the parent) */O.setScreen('sTal','city',back);const s=$('#sTal');s.innerHTML='';O.hush();
   const R=Math.max(1,level('nik',RUNG.length)-1);let pool=[];const nextW=()=>{if(!pool.length)pool=shuffle(WD.filter(w=>w.r<=R));return pool.pop();};
-  let w=nextW(),count=0,shown=Date.now(),live=true;const t0=Date.now();
+  let w=nextW(),count=0,nq=0,shown=Date.now(),live=true;const t0=Date.now();T.evq('read-flu','w0',R);/* #1924 one question event per shown word, one answer per tap (a skip is wrong); ids and numbers only */
   const bar=h('div','gp-time','<i></i>');const card=h('div','prq tqc gp-race',`<div class="bigw" id="gpW">${w.w}</div><div class="gp-cnt">✓ <b id="gpN">0</b></div>${d?'<div class="heard" id="gpH">מַקְשִׁיב...</div>':''}`);
   const row=h('div','btnrow');const ok=h('button','bigbtn','✓ <span>קָרָאתִי</span>');const skip=h('button','bigbtn plain sm',ICON.skip+'<span>דַּלֵּג</span>');
   if(!d)row.appendChild(ok);row.appendChild(skip);s.append(bar,card,row);
   const hud=()=>T.hudT('מֵרוֹץ מִלִּים',`<div class="chip">${Math.max(0,Math.ceil(SECS-(Date.now()-t0)/1000))}</div>`);hud();
-  const show=()=>{$('#gpW').textContent=w.w;shown=Date.now();const e=$('#gpW');e.classList.remove('flashin');void e.offsetWidth;e.classList.add('flashin');};
-  const advance=good=>{if(!live)return;if(good){count++;$('#gpN').textContent=count;sfx.pop(count%8+1);}w=nextW();show();};
+  const show=()=>{$('#gpW').textContent=w.w;shown=Date.now();T.evq('read-flu','w'+(++nq),R);const e=$('#gpW');e.classList.remove('flashin');void e.offsetWidth;e.classList.add('flashin');};
+  const advance=good=>{if(!live)return;T.eva('read-flu',good?1:0,R,0);if(good){count++;$('#gpN').textContent=count;sfx.pop(count%8+1);}w=nextW();show();};
   ok.onclick=()=>{if(Date.now()-shown<500)return;advance(true);};skip.onclick=()=>advance(false);
   T.setKey(e=>{if(!d&&(e.key===' '||e.key==='Enter')){e.preventDefault&&e.preventDefault();ok.click();}});
   /* the voice text of one breath grows ("חתול כלב ..."): look for the shown word only after what was already matched */
@@ -12491,7 +12491,7 @@ function round(lv,back,sc){hush();const save=O.save,d=E2.day();let P,steps,id;co
     if(v.tiles){const ts=[...card.querySelectorAll('.e2t')];for(const t of ts){if(tok!==TOK)return;ts.forEach(x=>x.classList.remove('on'));t.classList.add('on');await sleep(D(450));}if(tok!==TOK)return;ts.forEach(x=>x.classList.add('on'));}
     en(c.say);await waitSay(c.say,'en',tok);if(tok===TOK)card.querySelectorAll('.e2t').forEach(x=>x.classList.remove('on'));}
   let lvE=0;/* #1924 the level = the item's box */
-  function renderQ(step){const q=E2.gen(save,step);window.__e2q=q;/* #634 the event log counts the question (the owner's summary showed en-day with 0) */if(O.evQ)lvE=E2.box(save,step.k);O.evQ(id+'|'+q.k+'|'+q.type,{m:id,lv:lvE});const v=qView(q);let tries=0,lock=false,hinted=false,fin=false;cur={ans:q.ans};
+  function renderQ(step){const q=E2.gen(save,step);window.__e2q=q;/* #634 the event log counts the question (the owner's summary showed en-day with 0) */if(O.evQ){lvE=E2.box(save,step.k);O.evQ(id+'|'+q.k+'|'+q.type,{m:id,lv:lvE});}const v=qView(q);let tries=0,lock=false,hinted=false,fin=false;cur={ans:q.ans};
     const card=h('div','prq tqc',v.pr);
     const playIt=()=>{if(v.seq)return playSeq();if(v.play)return talk(v.play);};
     if(v.play||v.seq){const pb=h('button','hintbtn',ICON.say+`<span>${v.seq?'שׁוּב':'הַשְׁמַע'}</span>`);pb.onclick=twice(()=>playIt());card.appendChild(pb);}
