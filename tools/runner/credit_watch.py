@@ -92,8 +92,9 @@ def snapshot_tick(now, send, runs=None, path=None, log=print):
     st = _state(runs)
     if st.get("snapshot_told") == st_t: return None
     st["snapshot_told"] = st_t; _save(runs, st); age = int((now - st_t) // 3600)
-    send(f"Credit balance snapshot is {age} hours old (more than 24): the balance on the board and the pace tool is an estimate from it. "
-         f"Please refresh balance_snapshot_usd and snapshot_time in ~/.oren/credit_budget.json from the Console. "
-         f"(תמונת מצב של יתרת הקרדיט ישנה מ-24 שעות: לעדכן את balance_snapshot_usd ו-snapshot_time בקובץ.)")
+    send(f"Credit balance snapshot is {age} hours old (more than 24): the balance on the board is an estimate from it. "
+         f"Run: python3 tools/owner_scripts/1951_credit_snapshot.py <USD left on the Console billing page> (try --check first; "
+         f"the money left, not 'most recent credit'). "
+         f"(תמונת מצב של יתרת הקרדיט ישנה מ-24 שעות: להריץ את tools/owner_scripts/1951_credit_snapshot.py עם הסכום שנשאר.)")
     log(f"[credit_watch] balance snapshot {age} h old: alarm sent")
     return age
