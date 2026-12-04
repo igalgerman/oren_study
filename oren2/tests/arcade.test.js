@@ -39,7 +39,9 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  const hk=await p.evaluate(()=>{const a=window.__arc.state();a.lv={hockey:999};const hi=window.__arc.tune('hockey');a.lv={};return {hi,lo:window.__arc.tune('hockey')};});
  ok('hockey: hard cap on puck and computer speed, calm base lower',hk.hi.pk<=1.1&&hk.hi.ai<=.6&&hk.lo.pk<hk.hi.pk&&hk.lo.pk<=.8&&hk.lo.ai<hk.hi.ai,JSON.stringify(hk));
  // play to the end by hooks (puck rolled into the computer's goal 5 times)
- let wonRound=false;for(let k=0;k<300;k++){if(await p.evaluate(()=>!document.querySelector('#ov').hidden)){wonRound=true;break;}await p.evaluate(()=>window.__arc.hit());await sleep(150);}
+ // #1836: driven by the game state (hit + step until the 5th goal), not by 150 ms sleeps: the round has a 60 s real-time limit that a slow shard could hit first
+ await p.evaluate(()=>{const c=window.__arc.cur;for(let k=0;k<400&&c.state().pg<5&&c.state().ag<5;k++){c.hit();const g0=c.state().pg+c.state().ag;for(let i=0;i<400&&c.state().pg+c.state().ag===g0&&c.state().pg<5&&c.state().ag<5;i++)c.step(8);}});
+ let wonRound=await p.waitForFunction(()=>!document.querySelector('#ov').hidden,null,{timeout:15000}).then(()=>true,()=>false);
  ok('hockey: a round plays to its end and shows the result',wonRound&&/5:\d/.test(await p.textContent('#ov')),(await p.textContent('#ov')).slice(0,80));
  await p.evaluate(()=>{const a=window.__arc.state();window.__fast=true;a.lv={hockey:3};document.querySelector('#ov').hidden=true;window.__arc.start('hockey');});await sleep(300);await p.evaluate(()=>window.__arc.finish(0));
  ok('hockey: bad round makes the next one easier',await p.evaluate(()=>window.__arc.tune('hockey').lv===2));
