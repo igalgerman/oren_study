@@ -663,9 +663,11 @@ const WARD=[
  {k:'shoes',he:'נַעֲלַיִם',parts:[{key:'shoe',opts:[opt('black'),opt('red'),opt('blue',5),opt('gold',12)]}]},
  {k:'acc',he:'קִשּׁוּטִים',parts:[{key:'acc',opts:[opt('none'),opt('glasses'),opt('scarf',4),opt('badge',9)]}]}];
 const WARD_SAY=['בְּחַר אֵיךְ הַגִּבּוֹר שֶׁלְּךָ יִרְאֶה.','עוֹד קְצָת כּוֹכָבִים, וְזֶה שֶׁלְּךָ!'];
-const avOpen=(part,k)=>{for(const g of WARD)for(const p of g.parts)if(p.key===part){const o=p.opts.find(x=>x.k===k);return !!o&&(!o.at||totalStars()>=o.at);}return false;};
-function avatarSVG(av){av=av||{};const H=HAIR[av.hair]||HAIR.lightbrown,S2=SKIN[av.skin]||SKIN.light,T=SHIRT[av.shirt]||SHIRT.black,P=PANTS[av.pants]||PANTS.jeans,F=SHOES[av.shoe]||SHOES.black;const dark=av.shirt==='black'||av.shirt==='navy';
+const starOpen=at=>!at||totalStars()>=at;/* #1852 one unlock rule for the hero's wardrobe (WARD) and the friend's lists */
+const avOpen=(part,k)=>{for(const g of WARD)for(const p of g.parts)if(p.key===part){const o=p.opts.find(x=>x.k===k);return !!o&&starOpen(o.at);}return false;};
+function avatarSVG(av){av=av||{};const H=HAIR[av.hair]||HAIR.lightbrown,S2=SKIN[av.skin]||SKIN.light,T=SHIRT[av.shirt]||SHIRT.black,P=PANTS[av.pants]||PANTS.olive,F=SHOES[av.shoe]||SHOES.black;const dark=av.shirt==='black'||av.shirt==='navy';
   const hs=HAIRTOP[av.hs]?av.hs:'short',ov=Object.assign({},hs==='long'?LONGHAIR:{},FACES[av.face]||{},ACCS[av.acc]||{});
+  if(hs==='long')for(const i in LONGHAIR)if(ov[i]!==LONGHAIR[i])ov[i]=[...ov[i]].map((c,j)=>LONGHAIR[i][j]==='H'?'H':c).join('');/* #1852 long hair stays over a face / glasses / scarf row */
   const body=HERO.map((r,i)=>ov[i]||r);
   return sprite([...HAIRTOP[hs],...body],Object.assign({H,h:shade(H,.16),S:S2,W:'#ffffff',E:'#5a3a22',K:'#1d2631',Q:'#f2a7a0',M:'#b35d4c',T,U:dark?shade(T,.18):shade(T,-.25),L:dark?'#f1f1f1':'#fffaf0',P,B:shade(P,-.3),F,Y:'#f2c230',C:'#e4572e'}));}
 const AV=()=>avatarSVG(save.av);
@@ -2147,7 +2149,7 @@ function studio(first,back){setScreen('sStudio','meadow',first?null:(back||showM
     WARD.forEach((g,i)=>{const b=h('button','wcat'+(i===cat?' sel':''),`<span>${avatarSVG(save.av)}</span><b>${g.he}</b>`);b.onclick=()=>{cat=i;sfx.pop(1);render();};tabs.appendChild(b);});
     const rows=h('div','orows');
     for(const pt of WARD[cat].parts){const r=h('div','orow wopts');
-      for(const o of pt.opts){const open=!o.at||totalStars()>=o.at;const b=h('button','wopt'+(save.av[pt.key]===o.k||(!save.av[pt.key]&&o===pt.opts[0])?' sel':'')+(open?'':' lock'),`${avatarSVG(Object.assign({},save.av,{[pt.key]:o.k}))}${open?'':`<i class="wlk">${SPR.lock}</i>`}`);b.setAttribute('aria-label',o.k);
+      for(const o of pt.opts){const open=starOpen(o.at);const b=h('button','wopt'+(save.av[pt.key]===o.k||(!save.av[pt.key]&&o===pt.opts[0])?' sel':'')+(open?'':' lock'),`${avatarSVG(Object.assign({},save.av,{[pt.key]:o.k}))}${open?'':`<i class="wlk">${SPR.lock}</i>`}`);b.setAttribute('aria-label',o.k);
         b.onclick=()=>{if(!open){b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');sfx.no();say(WARD_SAY[1]);return;}save.av[pt.key]=o.k;save.avT=Date.now();sfx.pop(2);persist();render();};r.appendChild(b);}
       rows.appendChild(r);}
     const pr=h('div','orow','<h4>חָבֵר לַמַּסָּע</h4>');
@@ -2155,7 +2157,7 @@ function studio(first,back){setScreen('sStudio','meadow',first?null:(back||showM
     const nm=h('div','lcap',`הֶחָבֵר שֶׁלְּךָ: ${PET().n}${fAgeSay(save.av)?', '+fAgeSay(save.av):''}`);
     /* #661 the friend's own choices: big pictures or big words, a locked one says how many stars it needs; a pick of the name says it aloud */
     const st=totalStars();const pick=(key,k,line)=>{save.av[key]=k;save.avT=Date.now();sfx.pop(3);persist();render();if(line)say(line);};
-    const frow=(title,key,list,cell)=>{const r=h('div','frow',`<h4>${title}</h4>`);for(const o of list){const lock=(o[2]|0)>st;const b=h('button','hatb fb'+((save.av[key]||'')===(o[0]||'')?' sel':'')+(lock?' lk':''),lock?`<span class="flk">${SPR.lock}</span>`:cell(o));b.setAttribute('aria-label',String(o[0]||'none'));if(lock){b.onclick=()=>{sfx.no();say('צָרִיךְ '+o[2]+' כּוֹכָבִים');};}else b.onclick=()=>pick(key,o[0]);r.appendChild(b);}return r;};
+    const frow=(title,key,list,cell)=>{const r=h('div','frow',`<h4>${title}</h4>`);for(const o of list){const lock=!starOpen(o[2]);const b=h('button','hatb fb'+((save.av[key]||'')===(o[0]||'')?' sel':'')+(lock?' lk':''),lock?`<span class="flk">${SPR.lock}</span>`:cell(o));b.setAttribute('aria-label',String(o[0]||'none'));if(lock){b.onclick=()=>{sfx.no();say('צָרִיךְ '+o[2]+' כּוֹכָבִים');};}else b.onclick=()=>pick(key,o[0]);r.appendChild(b);}return r;};
     const fr=h('div','frows');
     fr.append(frow('צֶבַע','pcol',FCOL,o=>`<span class="fsw" style="background:${o[1]||'conic-gradient(#e4572e,#e9b949,#4fae4f,#3a8fc4,#b065c9,#e4572e)'}"></span>`));
     const mini=(key,o)=>petSprite(Object.assign({},save.av,{pcol:'',phat:'',pacc:'',[key]:o[0]}));
@@ -5911,7 +5913,7 @@ const BAR=(v,max,col)=>`<span class="pbar"><i style="width:${max?Math.min(100,v/
 const fmtMin=sec=>{const m=Math.round(sec/60);return m<60?m+' דק׳':(m/60).toFixed(1)+' שע׳';};
 function lastDays(n){const out=[];const d=new Date();for(let i=n-1;i>=0;i--){const x=new Date(d);x.setDate(d.getDate()-i);const k=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');out.push([k,x]);}return out;}
 /* #359: the main view is one day (what he did, live · the plan ahead · strong / weak); everything else is behind one "הגדרות ועוד" entry, in closed sections */
-const MORE=[['time','⏱️ זמן משחק והגבלה'],['rem','⏰ תזכורת והודעה לנועם'],['tmpl','🗓️ התבנית לכל יום'],['know','🧭 מה נועם כבר יודע'],['learn','🛤️ המסלול של נועם — הבא בתור'],['full','📈 פירוט מלא'],['iss','⚠️ תקלות'],['voice','🔊 קול — בדיקה ובחירה'],['try','🎮 לשחק כהורה (ניסיון)'],['parts','🧩 להפעיל / לכבות חלקים'],['health','🥤 הפסקות וארוחות'],['read','📖 עזרה בקריאה'],['words','💬 מילים מהחיים של נועם'],['skip','⏭️ דילוג לנועם'],['prog','⏭️ דילוג, איפוס ויהלומים'],['perm','🎤 הרשאות'],['set','🔑 סיסמה וגיבוי'],['map','🗺️ מפת התוכן']];
+const MORE=[['time','⏱️ זמן משחק והגבלה'],['rem','⏰ תזכורת, הודעה ועצירה'],['tmpl','🗓️ התבנית לכל יום'],['know','🧭 מה נועם כבר יודע'],['learn','🛤️ המסלול של נועם — הבא בתור'],['full','📈 פירוט מלא'],['iss','⚠️ תקלות'],['voice','🔊 קול — בדיקה ובחירה'],['try','🎮 לשחק כהורה (ניסיון)'],['parts','🧩 להפעיל / לכבות חלקים'],['health','🥤 הפסקות וארוחות'],['read','📖 עזרה בקריאה'],['words','💬 מילים מהחיים של נועם'],['skip','⏭️ דילוג לנועם'],['prog','⏭️ דילוג, איפוס ויהלומים'],['perm','🎤 הרשאות'],['set','🔑 סיסמה וגיבוי'],['map','🗺️ מפת התוכן']];
 /* #683: a few words from his own life (people, pet, favourite food), typed once by the parent. Private: they live only in set.words of the family save (never in page text, logs or the repo). Delete removes them here and in the family copy. */
 const WORDS_N=5,WORDS_LEN=40;
 /* #1000 the reading tasks ("read a sentence") use these words (read-bank2.js, T.ownWords); each word has a 🔊: the parent hears how the voice reads it and fixes the nikud by typing it in the field.
@@ -7530,7 +7532,7 @@ function showRem(m){if(m.k==='msg')return showMsg(m);const x=REM[m.k];
 let remWhen=0;
 /* #617: the delivery status the parent sees: "נשלח…" until the kid's device showed it, then "נועם שמע ✓" (and his face answer) */
 const remStat=m=>`${m.k==='msg'?'💬 '+msgOf(m):REM[m.k].p} · ${m.s||m.ok?'נועם שמע ✓'+(m.f?' · נועם ענה: '+m.f:''):'נשלח…'+(now()<m.at?' · תופיע ב-'+hm(m.at):'')}`;
-H.remRefresh=()=>{if(document.querySelector('#sPar .hpzst')){const m=(T.S().set||{}).pz,on=pzOn(m),ok=on&&m.ok;document.querySelector('#sPar .hpzst').textContent=ok?'המשחק עצור ✓':on?'נשלח… ממתין למכשיר של נועם':'המשחק פועל';document.querySelector('#sPar .hpzbtn span').textContent=on?(ok?'המשך את המשחק':'ביטול'):'עצור את המשחק עכשיו';}const el=document.querySelector('#sPar .hremst'),m=(T.S().set||{}).rem;if(el&&remOk(m))el.textContent=remStat(m);};
+H.remRefresh=()=>{if(document.querySelector('#sPar .hpzst')){const m=(T.S().set||{}).pz,on=pzOn(m),ok=on&&m.ok;document.querySelector('#sPar .hpzst').textContent=ok?'המשחק עצור ✓':on?'נשלח… ממתין למכשיר של נועם':'המשחק פועל';document.querySelector('#sPar .hpzbtn span').textContent=on?(ok?'המשך את המשחק':'ביטול'):'⏸️ הפסקה עכשיו';}const el=document.querySelector('#sPar .hremst'),m=(T.S().set||{}).rem;if(el&&remOk(m))el.textContent=remStat(m);};
 /* ---------- #659 the parent pauses the game: set.pz = {on, t, to:'kid', by, ok}; only the kid's device obeys (O.kidDev, panel closed) ----------
    The device saves first, then shows the friend's calm pause screen and only then writes ok (the panel shows "עצור" after that).
    Resume = on:0. A pause older than REM_OLD ends by itself. No button for the kid: the parent resumes. */
@@ -7545,7 +7547,7 @@ setInterval(pzCheck,1000);
 function pzPanel(box,sec,re){const m=(T.S().set||{}).pz,on=pzOn(m),ok=on&&m.ok;
   const s=sec(box,'⏸️ עצירת המשחק','<div class="pnote">נועם יראה מסך רגוע עם החבר. ההתקדמות נשמרת קודם.</div>');
   const st=h('div','pstat hpzst');st.textContent=ok?'המשחק עצור ✓':on?'נשלח… ממתין למכשיר של נועם':'המשחק פועל';s.appendChild(st);
-  const b=h('button','bigbtn sm hpzbtn','<span>'+(on?(ok?'המשך את המשחק':'ביטול'):'עצור את המשחק עכשיו')+'</span>');
+  const b=h('button','bigbtn sm hpzbtn','<span>'+(on?(ok?'המשך את המשחק':'ביטול'):'⏸️ הפסקה עכשיו')+'</span>');
   b.onclick=()=>{const t=now();T.S().set.pz=on?{on:0,t,to:'kid',by:O.dev}:{on:1,t,to:'kid',by:O.dev};O.persist();O.famNow&&O.famNow();sfx.yes&&sfx.yes(1);re&&re();};s.appendChild(b);}
 function remPanel(box,sec,re){const m=(T.S().set||{}).rem;
   const s=sec(box,'🔔 תזכורת לנועם','<div class="pnote">נועם יראה תמונה גדולה וישמע אותה בקול — בסוף מה שהוא עושה עכשיו (עד דקה המתנה).</div>');
