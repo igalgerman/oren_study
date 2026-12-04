@@ -181,3 +181,8 @@ def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, ex
     if r is not None:                                               # posted or queued: remember it so no other wording or caller asks again
         s = OQ._state(); s.setdefault("merge_ok", {})[rec] = r or "posted"; s["merge_ok"] = dict(list(s["merge_ok"].items())[-200:]); OQ._save(s)
     return r
+
+def recorded(pr, head):
+    """(#1816) True when a card for this PR head was already asked (the local record ensure_item keeps in the owner_q state file)."""
+    import owner_q as OQ
+    return bool((OQ._state().get("merge_ok") or {}).get(f"{pr}:{head}"))
