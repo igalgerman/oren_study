@@ -336,5 +336,18 @@
   ],
   "check": "slack-dot-ids",
   "kind": "step"
+ },
+ {
+  "slug": "slack-dot-channels",
+  "project": "infra",
+  "issue": 2010,
+  "title_he": "ליצור את שני ערוצי ה-dot ב-Slack (factory-to-dot ו-factory-from-dot)",
+  "steps_he": [
+   "במחשב, בתיקיית הריפו: git pull ואז python3 tools/owner_scripts/2010_slack_dot_channels.py --check",
+   "אם נראה בסדר: python3 tools/owner_scripts/2010_slack_dot_channels.py (מגבה קודם, יוצר את שני הערוצים, מזמין אותך ואת ה-dot, ומדפיס איך לבטל)",
+   "אם כתוב שחסרה הרשאה groups:write: להוסיף אותה לאפליקציית Slack של הבוט ולהריץ שוב"
+  ],
+  "check": "slack-dot-channels",
+  "kind": "step"
  }
 ]

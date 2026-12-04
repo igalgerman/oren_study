@@ -12,9 +12,9 @@
     "pull_main":     {"tier": "T2", "args": {}}
   },
   "t3_kinds": ["money", "secret", "kid_data", "delete", "force_push", "merge", "owner_ok", "claude_md", "permissions", "external_send", "shell"],
-  "channels": ["factory-inspector", "factory-orchestrator", "factory-merges", "factory-alarms", "factory-reports", "factory-todo", "factory-questions", "factory-tasks", "factory-news"],
+  "channels": ["factory-inspector", "factory-orchestrator", "factory-merges", "factory-alarms", "factory-reports", "factory-todo", "factory-questions", "factory-news"],
   "dot_tiers": ["T0", "T1"],
-  "dot_task_channel": "factory-tasks",
+  "dot_task_channel": "factory-to-dot",
   "dot_idle_hours": 24,
   "refusal_alarm": 3,
   "t1_burst": 5,

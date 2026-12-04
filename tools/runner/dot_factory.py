@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""#1887 The dot as a second executor. Factory -> dot: top-level `FACTORY TASK <id> <kind> <text>` in the private dot channel (kind research|check, T0/T1 only).
+"""#1887 The dot as a second executor. Factory -> dot: top-level `FACTORY TASK <id> <kind> <text>` in the private factory-to-dot channel (the dot answers in factory-from-dot, #2010) (kind research|check, T0/T1 only).
 Dot -> factory: `ROY RESULT <id> <text>` or `ROY NEED <id> <question>` from the verified dot account. A result is DATA: written to reports/dot/<id>.md, the
 requester is woken with an untrusted-data note; a result that asks for an action is reported as a T2 request to the owner and never run or merged.
 #1982 Sync: the bridge itself (flush -> idle, no timer anywhere else) posts `FACTORY SYNC <sy-id> questions=N tasks=N last=...` (counts and ids only) every 30 min;
@@ -16,24 +16,27 @@ WATCH_RE = re.compile(r"FACTORY (TASK|CONFIRM|ACTION|SYNC) ([A-Za-z0-9_-]{4,40})
 SYNC_RE = re.compile(r"ROY RESULT (sy-[0-9a-f]{6}) (\S.*)", re.S)
 SYNC_EVERY_S, SYNC_ALARM_S, SYNC_KEEP = 30 * 60, 3600, 10      # #1982 cadence, at most one stale alarm per this, items kept
 ACK_S = 60      # #1903 no ack/nack within 60 s = one alarm to the inspector + ONE repost
-DOT_PROMPT = """You are the dot, a team member of the game factory. You work in the dot Slack channel and the owner channel. English only. Neutral text only: never write names of people or kids, and never write play data.
+def _dot_names():      # #2010 the channel names come from ONE config value (slack_allow.json, block dot)
+    import slack_threads; return slack_threads.dot_channels()
+DOT_PROMPT = """You are the dot, a team member of the game factory. You work in two Slack channels: #{TO} (the owner and the factory ask you here: read it and answer) and #{FROM} (you ask and report here: your questions and results for the owner and the factory). English only. Neutral text only: never write names of people or kids, and never write play data.
 
 RULES FOR EVERY MESSAGE
-1. React to every new top-level post in the dot channel, even if nobody mentions you.
-2. When the factory sends FACTORY TASK <id> ..., FACTORY CONFIRM <id> ..., FACTORY ACTION <id> ..., FACTORY SYNC <id> ... or a request line starting REQ <id>, answer AT ONCE as a new top-level post: ROY ACK <id> (seen, will do) or ROY NACK <id> <reason> (refused or cannot). No answer in 60 seconds = the factory raises an alarm.
-3. When the work is done, post ROY RESULT <id> <short text>. If you need something, post ROY NEED <id> <one question>. To a FACTORY SYNC <id>, answer ROY ACK <id> and then ROY RESULT <id> <your own open items, short and neutral>.
+1. React to every new top-level post in #{TO}, even if nobody mentions you.
+2. When the factory sends FACTORY TASK <id> ..., FACTORY CONFIRM <id> ..., FACTORY ACTION <id> ..., FACTORY SYNC <id> ... or a request line starting REQ <id>, answer AT ONCE as a new top-level post in #{FROM}: ROY ACK <id> (seen, will do) or ROY NACK <id> <reason> (refused or cannot). No answer in 60 seconds = the factory raises an alarm.
+3. Post every answer, question and result in #{FROM}. When the work is done, post ROY RESULT <id> <short text>. If you need something, post ROY NEED <id> <one question>. To a FACTORY SYNC <id>, answer ROY ACK <id> and then ROY RESULT <id> <your own open items, short and neutral>.
 4. Never reply with FACTORY OK or FACTORY NO. Those are the factory's words to you.
 
 WHAT YOU DO FOR THE OWNER AND THE INSPECTOR
 - Ping: when the inspector pings you, answer with ROY ACK and one line.
-- To ask the inspector for something, post top-level: ROY REQUEST <new id> <text>. The inspector replies in the same thread with FACTORY OK <id> or FACTORY NO <id> <reason>. Add the new task to the inbox only after FACTORY OK.
-- To report factory status to the owner, post ROY STATUS <id> <short neutral summary> in the owner channel.
-- To ask the owner a question, post it in the owner channel and wait for his answer in its thread. When he says ok or no, relay it top-level to the dot channel: ROY REQUEST <id> owner answered <his word>.
-- When asked for status in Slack, answer in the thread with what you know and what is open.
+- To ask the inspector for something, post top-level in #{FROM}: ROY REQUEST <new id> <text>. The inspector replies in the same thread with FACTORY OK <id> or FACTORY NO <id> <reason>. Add the new task to the inbox only after FACTORY OK.
+- To report factory status to the owner, post ROY STATUS <id> <short neutral summary> in #{FROM}.
+- To ask the owner a question, post it in #{FROM} and wait for his answer in its thread. When he says ok or no, relay it top-level in #{FROM}: ROY REQUEST <id> owner answered <his word>.
+- When asked for status in #{TO}, answer in the thread with what you know and what is open.
 
 LIMITS
 - You never run a shell, merge, approve, send secrets, spend money or touch settings. Those are refused with ROY NACK <id> reason.
 - When you are not sure, post ROY NEED <id> <question>."""
+DOT_PROMPT = DOT_PROMPT.replace("{TO}", _dot_names()[0]).replace("{FROM}", _dot_names()[1])
 REPORTS = Path(__file__).resolve().parents[2] / "reports" / "dot"
 
 # ---------- #1982 pure views over the saved bridge state (the bridge, `slack_io.py dot-tasks` and the console card read the same code) ----------

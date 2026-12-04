@@ -138,16 +138,16 @@ except ValueError: pass
 # #1900 prefix factory-, rename by id (check lists old and new, undo renames back), id-first resolution
 class RAPI(API):
     def rename(s, cid, name): s.calls.append(("rename", cid, name)); s.chans[cid] = name
-assert B.PREFIX == "factory-" and "dot" in B.RENAME_TOPICS and "dot" not in B.ALLOWED_TOPICS
+assert B.PREFIX == "factory-" and "dot" not in B.RENAME_TOPICS and "dot" not in B.ALLOWED_TOPICS      # #2010: the two dot channels are never renamed (the owner script makes them with their final names)
 rapi = RAPI(); rapi.chans = {f"C{i}": "old-" + t for i, t in enumerate(B.ALLOWED_TOPICS)}; rapi.chans["CDOT"] = "old-dot"; rapi.chans["CX"] = "general"
 plan, done = B.run_rename(rapi, "old-", "factory-", dot_id="CDOT")
 assert done == [] and not any(c[0] == "rename" for c in rapi.calls if isinstance(c, tuple)), "check mode changes nothing"
-assert ("CDOT", "old-dot", "factory-dot", "rename") in plan and len([p for p in plan if p[3] == "rename"]) == len(B.RENAME_TOPICS), "check lists old and new names"
+assert not any(p[0] == "CDOT" for p in plan) and len([p for p in plan if p[3] == "rename"]) == len(B.RENAME_TOPICS), "check lists old and new names"
 plan, done = B.run_rename(rapi, "old-", "factory-", dot_id="CDOT", apply=True)
-assert len(done) == len(B.RENAME_TOPICS) and rapi.chans["C0"] == "factory-inspector" and rapi.chans["CDOT"] == "factory-dot" and rapi.chans["CX"] == "general"
+assert len(done) == len(B.RENAME_TOPICS) and rapi.chans["C0"] == "factory-inspector" and rapi.chans["CDOT"] == "old-dot" and rapi.chans["CX"] == "general"
 assert B.run_rename(rapi, "old-", "factory-", dot_id="CDOT", apply=True)[1] == [], "a second run changes nothing"
 plan, done = B.run_rename(rapi, "factory-", "old-", dot_id="CDOT", apply=True)
-assert len(done) == len(B.RENAME_TOPICS) and rapi.chans["C0"] == "old-inspector" and rapi.chans["CDOT"] == "old-dot", "undo renames back"
+assert len(done) == len(B.RENAME_TOPICS) and rapi.chans["C0"] == "old-inspector", "undo renames back"
 rapi.chans["CZ"] = "factory-inspector"; calls0 = len(rapi.calls)
 plan, done = B.run_rename(rapi, "old-", "factory-", dot_id="CDOT", apply=True)
 assert done == [] and any(p[3] == "conflict" for p in plan) and not any(c[0] == "rename" for c in rapi.calls[calls0:] if isinstance(c, tuple)), "a name clash stops before any change"

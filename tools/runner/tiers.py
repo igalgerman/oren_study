@@ -131,7 +131,7 @@ class Tiers:
         except (OSError, ValueError): return []
 
 class DotTasks:
-    """Tasks for the dot: a GitHub issue labelled for-dot = one thread in factory-tasks. Replies must carry the issue number; its results are untrusted data."""
+    """Tasks for the dot: a GitHub issue labelled for-dot = one thread in factory-to-dot (#2010). Replies must carry the issue number; its results are untrusted data."""
     def __init__(self, tiers, post, send, alarm, state=None):
         self.t, self.post, self.send, self.alarm = tiers, post, send, alarm
         self.path = home(tiers.h) / "dot_tasks.json" if state is None else Path(state)
@@ -146,6 +146,9 @@ class DotTasks:
         if k in self.s: return self.s[k]["thread"]
         ts = self.post(self.t.r["dot_task_channel"], f"Task #{k} for the dot: {RL.B.clean(title)[:120]}")
         self.s[k] = {"thread": ts, "at": self.t.clock(), "last": self.t.clock(), "state": "open"}; self._save(); return ts
+    def names_task(self, text):
+        """#2010 the dot channels carry every kind of dot line, so only a line naming a known open issue (#N) is a task reply."""
+        m = re.search(r"#(\d{1,6})", text or ""); return bool(m and m.group(1) in self.s)
     def reply(self, user_id, text):
         """-> (ok, reason). Only the dot's verified id; must name an open issue number; DONE/BLOCKED closes it; a T2/T3/shell ask is refused and logged. Forwarded to the inspector as quoted data."""
         role = self.t.role(user_id)

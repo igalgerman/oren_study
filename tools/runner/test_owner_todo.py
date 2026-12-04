@@ -187,6 +187,15 @@ try:
 finally:
     os.environ.pop("OREN_HOME", None) if _old is None else os.environ.__setitem__("OREN_HOME", _old)
 
+# #2010: slack-dot-channels = dot_channel AND dot_from_channel exist (an old single dot_channel alone is not enough)
+_h = Path(tempfile.mkdtemp()); _old = os.environ.get("OREN_HOME"); os.environ["OREN_HOME"] = str(_h)
+try:
+    (_h / "slack").mkdir(); (_h / "slack" / "dot_channel").write_text("X\n")
+    assert T.run_check("slack-dot-channels", "o/a", lctx()) is False, "only the old single channel id"
+    (_h / "slack" / "dot_from_channel").write_text("Y\n"); assert T.run_check("slack-dot-channels", "o/a", lctx()) is True
+finally:
+    os.environ.pop("OREN_HOME", None) if _old is None else os.environ.__setitem__("OREN_HOME", _old)
+
 # ---- seed: idempotent; already-done items are seeded as done ----
 fk.rows.clear(); T._save({})
 cfg2 = {"projects": {"game": {"repos": ["o/g"]}, "data": {"repos": ["o/d"]}, "infra": {"repos": ["o/i"]}}}

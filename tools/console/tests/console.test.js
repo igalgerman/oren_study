@@ -103,6 +103,36 @@ function fakeD1() {
   await p.click('nav button[data-t=notes]');
   ok('עדכונים: the notice is listed and not counted as a question', /הודעה שלא שאלה/.test(await p.locator('#app').innerText()) && (await p.title()) === '(1) מחכה לך');
   await snap('updates');
+  // #1084 the weekly owner page (tab 'שבועי'): four short sections from fake data, read-only, private (read key), RTL, no sideways scroll
+  { const WK = { v: 1, week: '2026-W49',
+      system: { word: 'יש בעיות', overall: 'r', counts: '8 מתוך 12 תקינים', reds: [{ id: 'Q3', label: 'בדיקות על main', state: 'מתקן' }], more: 0 },
+      game: { word: 'הכל תקין', overall: 'g', reds: [], yellow: 2 },
+      play: { links: [{ label: 'דוח המשחק השבועי', url: 'https://example.test/api/log/health' }] },
+      fixed: { days: 7, count: 3, items: [{ src: 'system', id: 'Q3', label: 'בדיקות על main', n: 3 }] } };
+    const put = o => fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ project: 'weekly', repo: 'o/r', state: o }) });
+    await p.click('nav button[data-t=notes]'); await p.reload(); await p.waitForSelector('nav button[data-t=week]');
+    await p.click('nav button[data-t=week]');
+    ok('#1084 weekly tab: no page yet says so, nothing invented', /עוד אין עמוד שבועי/.test(await p.locator('#app').innerText()) && (await p.locator('.wk').count()) === 0);
+    ok('#1084 weekly tab: the push is accepted', (await put(WK)).status === 200);
+    D1.db.prepare("UPDATE console_state SET at=? WHERE project='weekly'").run(Date.now() - skew - 2 * 6e4);   // pushed 2 min ago on the browser's clock
+    await p.reload(); await p.waitForSelector('nav button[data-t=week]'); await p.click('nav button[data-t=week]'); await p.waitForSelector('.wk');
+    const wt = await p.locator('#app').innerText(), heads = await p.locator('.wk h2').allInnerTexts();
+    ok('#1084 weekly tab: exactly the four sections in order (system health, game health, play report, fixed by itself)', JSON.stringify(heads) === JSON.stringify(['בריאות המערכת', 'בריאות המשחק', 'דוח המשחק', 'מה תוקן לבד']), heads.join('|'));
+    ok('#1084 weekly tab: system word + count + red with its state; game word; fixed count', /יש בעיות/.test(wt) && /8 מתוך 12 תקינים/.test(wt) && /Q3.*מתקן/.test(wt) && /הכל תקין/.test(wt) && /2 לתשומת לב/.test(wt) && /3\s+Q3/.test(wt), wt);
+    ok('#1084 weekly tab: the play report is a link (https, new tab, noopener), no numbers of play on the page', (await p.locator('.wk a[href="https://example.test/api/log/health"][target=_blank][rel=noopener]').count()) === 1);
+    ok('#1084 weekly tab: read-only (no input, textarea, form or button inside the page) and RTL, no sideways scroll', (await p.locator('.wk input, .wk textarea, .wk form, .wk button').count()) === 0 && (await p.evaluate(() => document.documentElement.dir)) === 'rtl' && await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    ok('#1084 weekly tab: the tabs are still there (the page does not wipe the navigation)', (await p.locator('nav button').count()) === 7);
+    ok('#1084 weekly tab: a page pushed 2 min ago has no stale line', !/ישן/.test(await p.locator('#app').innerText()));
+    await snap('weekly');
+    // older than 30 min: the stale line; same data
+    D1.db.prepare("UPDATE console_state SET at=? WHERE project='weekly'").run(Date.now() - skew - 45 * 6e4);
+    await p.reload(); await p.waitForSelector('nav button[data-t=week]'); await p.click('nav button[data-t=week]'); await p.waitForSelector('.wk');
+    ok('#1084 weekly tab: older than 30 min says "ישן: אולי המחשב כבוי"', /ישן: אולי המחשב כבוי/.test(await p.locator('#app').innerText()));
+    // green everywhere and nothing fixed: short, calm
+    await put({ ...WK, system: { word: 'הכל תקין', overall: 'g', counts: '12 מתוך 12 תקינים', reds: [], more: 0 }, fixed: { days: 7, count: 0, items: [] } });
+    await p.reload(); await p.waitForSelector('nav button[data-t=week]'); await p.click('nav button[data-t=week]'); await p.waitForSelector('.wk');
+    ok('#1084 weekly tab: all green and nothing fixed = no red list, "לא היה צורך"', (await p.locator('.wk li').count()) === 0 && /לא היה צורך/.test(await p.locator('#app').innerText()));
+    await p.click('nav button[data-t=open]'); await p.reload(); await p.waitForSelector('.q'); }
   // more than 5 open questions: 5 first, the rest behind "עוד N"
   for (let i = 0; i < 6; i++) await push('x' + i, {});
   await p.click('nav button[data-t=open]'); await p.reload(); await p.waitForSelector('.q');

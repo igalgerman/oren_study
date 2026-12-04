@@ -400,6 +400,30 @@ const path = require('path');
         ok('health view: a normal project has no health part', v0.cards.every(c => !c.health));
         ok('health view: older than 30 min says stale (ישן: אולי המחשב כבוי), exactly 30 does not', SV(hrows, 'health', nw + 31 * MIN).cards[0].stale === true && SV(hrows, 'health', nw + 31 * MIN).stale === true && SV(hrows, 'health', nw + 30 * MIN).cards[0].stale === false);
         sq.exec("DELETE FROM console_state WHERE project='health'"); }
+      // ----- #1084 the weekly owner page: project 'weekly' (tools/runner/owner_weekly.py), push key writes, read key reads, fields cut to the known ones -----
+      { const WK = (extra = {}) => ({ project: 'weekly', repo: 'o/r', state: { v: 1, week: '2026-W49',
+          system: { word: 'יש בעיות', overall: 'r', counts: '8 מתוך 12 תקינים', reds: [{ id: 'Q3', label: 'בדיקות על main', state: 'מתקן' }], more: 0 },
+          game: { word: 'הכל תקין', overall: 'g', reds: [], yellow: 1 },
+          play: { links: [{ label: 'דוח המשחק השבועי', url: 'https://example.test/api/log/health' }] },
+          fixed: { days: 7, count: 2, items: [{ src: 'system', id: 'Q3', label: 'בדיקות על main', n: 2 }] }, ...extra } });
+        const rowsBefore = sq.prepare('SELECT COUNT(*) n FROM console_state').get().n;
+        ok('weekly api: accepted with the push key and stored in the one table (project weekly)', (await bad(WK())) === 200 && sq.prepare("SELECT COUNT(*) n FROM console_state WHERE project='weekly'").get().n === 1 && sq.prepare('SELECT COUNT(*) n FROM console_state').get().n === rowsBefore + 1);
+        const ws = (await (await api(null, 'rk', 'GET', '?project=weekly')).json()).states[0];
+        ok('weekly api: private = the read key reads it (four sections), no key / the push key / a wrong key cannot', ws.state.system.word === 'יש בעיות' && ws.state.game.word === 'הכל תקין' && ws.state.play.links[0].url === 'https://example.test/api/log/health' && ws.state.fixed.count === 2
+          && (await api(null, '', 'GET', '?project=weekly')).status === 403 && (await api(null, 'pk', 'GET', '?project=weekly')).status === 403 && (await api(null, 'nope', 'GET', '?project=weekly')).status === 403 && (await api(WK(), 'rk')).status === 403);
+        ok('weekly api: a second push replaces the row (one row)', (await bad(WK({ week: '2026-W50' }))) === 200 && sq.prepare("SELECT COUNT(*) n FROM console_state WHERE project='weekly'").get().n === 1 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='weekly'").get().json).week === '2026-W50');
+        ok('weekly api: a source with no data (system / game null) is accepted and stays null', (await bad(WK({ system: null, game: null }))) === 200 && (c => c.system === null && c.game === null)(JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='weekly'").get().json)));
+        ok('weekly api: bad shapes are refused (no version, a bad week, an unknown overall colour, a link that is not https, a javascript: link, an unknown fixed source, a negative count, too many items)',
+          (await bad(WK({ v: 2 }))) === 400 && (await bad(WK({ week: 'now' }))) === 400 && (await bad(WK({ game: { word: 'x', overall: 'q', reds: [], yellow: 0 } }))) === 400
+          && (await bad(WK({ play: { links: [{ label: 'x', url: 'http://example.test/' }] } }))) === 400 && (await bad(WK({ play: { links: [{ label: 'x', url: 'javascript:alert(1)' }] } }))) === 400
+          && (await bad(WK({ fixed: { days: 7, count: 1, items: [{ src: 'kid', id: 'Q3', label: '', n: 1 }] } }))) === 400 && (await bad(WK({ fixed: { days: 7, count: -1, items: [] } }))) === 400
+          && (await bad(WK({ fixed: { days: 7, count: 13, items: new Array(13).fill({ src: 'game', id: 'E1', label: '', n: 1 }) } }))) === 400);
+        ok('weekly api: unknown fields are dropped everywhere (only the page fields are stored: no play data can ride along, #786)', (await bad(WK({ answers: ['x'], game: { word: 'הכל תקין', overall: 'g', reds: [{ id: 'K1', label: 'x', area: 'sHome' }], yellow: 0, sessions: 4137 } }))) === 200
+          && !/answers|sessions|4137|sHome/.test(sq.prepare("SELECT json FROM console_state WHERE project='weekly'").get().json));
+        ok('weekly api: more than 10 KB is refused with 413 and the stored page stays', (await bad(WK({ junk: 'x'.repeat(11000) }))) === 413 && !/junk/.test(sq.prepare("SELECT json FROM console_state WHERE project='weekly'").get().json));
+        const wrows = (await (await api(null, 'rk')).json()).states;
+        ok('weekly api: the page is not a project card: the "מה קורה" view never lists it', wrows.some(r => r.project === 'weekly') && SV(wrows, null, Date.now()).cards.every(c => c.project !== 'weekly') && !SV(wrows, null, Date.now()).projects.includes('weekly'));
+        sq.exec("DELETE FROM console_state WHERE project='weekly'"); }
       // the tools and the card
       const tl3 = (await (await mcp(T, 'tools/list')).json()).result.tools, vis3 = n => tl3.find(t => t.name === n)._meta.ui.visibility;
       ok('status tools: show_status for model + app (optional project), refresh_status app-only; neither writes', vis3('show_status').includes('model') && vis3('refresh_status').join() === 'app' && tl3.find(t => t.name === 'show_status').inputSchema.required === undefined);
