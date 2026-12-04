@@ -39,7 +39,7 @@ sh(gw, "fetch", "-q", "origin"); assert M.last_mirrored(gw) == sh(infra, "rev-pa
 def tick(now=1000.0):
     sh(gw, "fetch", "-q", "origin"); return M.tick(infra, gw, run=fake_gh, say=alarms.append, now=now)
 def merge_pr():                                       # the mirror PR is merged (squash = the branch tip becomes main here)
-    br = [r for r in sh(gbare, "for-each-ref", "--format=%(refname:short)").split() if r.startswith("mirror/")][-1]
+    br = "mirror/" + sh(infra, "rev-parse", "HEAD")[:12]
     sh(gbare, "update-ref", "refs/heads/main", f"refs/heads/{br}"); sh(gbare, "branch", "-D", br); pr_state[0] = "MERGED"
 def commit_infra(files, msg="infra"):
     put(infra, files); sh(infra, "add", "-A"); sh(infra, "commit", "-qm", msg); sh(infra, "push", "-q", "origin", "main")
@@ -115,6 +115,22 @@ pr_state[0] = "CLOSED"; alarms.clear(); assert "paused" in tick(7100.0) and len(
 M.resume(); assert M.load()["paused"] == "" and "stopped" in M.stop()
 assert M.tick(infra, gw, run=fake_gh, say=alarms.append) == "stopped"
 print("ok restart + stop")
+# ---- #2050: the exec bit follows the INFRA index in a mirror tick (delta patch + one-off drift fix); Windows-like: filemode off, disk bit lost
+sh(infra, "config", "core.filemode", "false"); sh(gw, "config", "core.filemode", "false")
+def mode_main(path):
+    sh(gw, "fetch", "-q", "origin"); o = sh(gw, "ls-tree", "origin/main", path); return o.split()[0] if o else None
+put(infra, {"oren2/tests/run.sh": "#!/bin/sh\n"}); sh(infra, "add", "-A"); sh(infra, "update-index", "--chmod=+x", "oren2/tests/run.sh")
+os.chmod(infra / "oren2/tests/run.sh", 0o644); sh(infra, "commit", "-qm", "add exec"); sh(infra, "push", "-q", "origin", "main")
+M.resume(); M.save({**M.load(), "stopped": False, "pr": None}); r = tick(5000.0); assert "mirror PR" in r, r
+merge_pr(); reset_gw()
+assert mode_main("oren2/tests/run.sh") == "100755", mode_main("oren2/tests/run.sh")
+sh(gw, "update-index", "--chmod=-x", "oren2/tests/run.sh"); sh(gw, "commit", "-qm", "lost bit (old import)"); sh(gw, "push", "-q", "origin", "HEAD:main")
+assert mode_main("oren2/tests/run.sh") == "100644"
+commit_infra({"HOWTO.md": "flow2\n"}, "unrelated")
+r = tick(6000.0); assert "mirror PR" in r, r
+merge_pr(); reset_gw()
+assert mode_main("oren2/tests/run.sh") == "100755"        # the one-off fix of an existing GAME file rides the next mirror PR
+print("ok exec bit kept by mirror (#2050)")
 print("test_mirror ok")
 
 # #815: the guarded deploy flip (deploy_flip.py) and the merge hold that expires by itself
