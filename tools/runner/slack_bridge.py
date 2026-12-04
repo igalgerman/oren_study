@@ -310,7 +310,9 @@ class Bridge:
 
     def _own(self, ev):
         """#1883: True for an event our own app made (sender id or bot_id = the bridge's bot_id). Ids only, never text."""
-        own = {self.bot_id, *getattr(self, "own_ids", ())} - {"", None}      # #1896: the configured id plus the ids Slack itself reports for our app (user id U.. and bot id B..)
+        own = {self.bot_id, *getattr(self, "own_ids", ())} - {"", None}
+        if isinstance(ev, dict) and ev.get("subtype") in ("message_changed", "message_deleted") and isinstance(ev.get("message") or ev.get("previous_message"), dict):      # #1959 our own pin/view edit (~60 s): the sender sits in the nested message
+            m = ev.get("message") or ev.get("previous_message"); return bool(own) and bool(own & {m.get("user"), m.get("bot_id")})      # #1896: the configured id plus the ids Slack itself reports for our app (user id U.. and bot id B..)
         return bool(own) and isinstance(ev, dict) and bool(own & {ev.get("user"), ev.get("bot_id")})
 
     def _gate(self, ev):

@@ -268,4 +268,19 @@ try:
     assert pr.poll() is None, "the live bridge process is running"
     assert json.loads(beatf.read_text(encoding="utf-8"))["pid"] == pr.pid, "and keeps its heartbeat"
 finally: pr.kill(); pr.wait()
+# #1959 dot post ends in a posted/failed line, the dot's answer and the owner's DM reply are accepted, the bridge's own edits are no drop
+clk[0] += 3600; br, hc, slack, home = wired(lambda: clk[0]); lg, fl = [], []; br.outlog = lg.append; br.flag = fl.append
+assert br.outbox({"op": "dot", "text": "FACTORY ACTION t-1 hello", "by": "inspector"}) == "queued"; br.flush()
+assert any(l.startswith("out dot posted") and " ts=" in l for l in lg) and slack.posts[-1][0] == DOT_CH, "#1959 a dot post ends in a 'posted ts=' line, not only 'queued'"
+rid = next(iter(br.dot.pending)); rq_ts = br.dot.pending[rid]["ts"]
+slack.fail = 1; lg.clear(); br.outbox({"op": "dot", "text": "FACTORY ACTION t-2 again", "by": "inspector"}); br.flush()
+assert any(l.startswith("out dot failed") and "RuntimeError" in l for l in lg) and br.dot.queue, "#1959 a failed dot post logs the reason and stays queued"
+hc.clear(); fl.clear(); br.handle(EV(OWNER, "ok", ts="95.1", channel="D0OWNERDM", channel_type="im")); assert len(hc) == 1 and hc[0][1].endswith("> ok") and fl == [], "#1959 the owner's DM reply 'ok' is accepted"
+hc.clear(); fl.clear(); br.handle(EV(DOT, f"FACTORY OK {rid}", ts="95.2", channel=DOT_CH, thread_ts=rq_ts, bot_id="B0DOTAPP", subtype="bot_message"))
+assert any(f"request {rid}: OK" in t for _, t in hc) and fl == [], "#1959 the dot's thread answer (real bot_message shape) is accepted"
+br.dot.pending[rid] = {"ts": rq_ts, "at": 0}; hc.clear(); br.handle(EV(DOT, f"FACTORY OK {rid}", ts="95.3", channel=DOT_CH, thread_ts=rq_ts)); assert any(f"request {rid}: OK" in t for _, t in hc), "#1959 the plain-shape dot answer too"
+br.dot.pending[rid] = {"ts": rq_ts, "at": 0}; hc.clear(); br.handle(EV("U0STRANGER", f"FACTORY OK {rid}", ts="95.4", channel=DOT_CH, thread_ts=rq_ts, bot_id="B0X", subtype="bot_message")); assert not any("OK" in t for _, t in hc), "#1959 a stranger bot never answers"
+fl.clear(); edit = lambda who: br.handle({"type": "events_api", "envelope_id": "E", "payload": {"event": {"type": "message", "subtype": "message_changed", "channel": Q_CH, "ts": "96.1", "message": {"type": "message", "text": "pinned", **who}}}})
+br.own_ids = {BOT, "B0BRIDGE"}; edit({"user": BOT, "bot_id": "B0BRIDGE"}); edit({"bot_id": "B0BRIDGE"}); edit({"user": BOT}); assert fl == [], "#1959 the bridge's own message_changed edit (the ~60 s pin refresh) is no drop"
+edit({"user": "U0STRANGER"}); assert fl == ["in:subtype"], "#1959 a stranger's edit is still flagged"
 print("OK #1867 slack wiring")
