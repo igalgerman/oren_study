@@ -69,6 +69,7 @@ const todayLog=()=>(((O.save.alog||{})[today()]||{}).e)||[];
 function run(c){const s=O.save;
   if(c.k==='now'){skipNow(c);return;}
   if(c.k==='new'){newDay(c);return;}
+  if(c.k==='askok'){askPaid();return;}
   if(c.k==='know'){const x={k:'know'};
     if(c.a==='math'){const lv=T.nextLevel&&T.nextLevel();if(!lv)return;s.pk=s.pk||{};s.pk[lv.id]=Date.now();x.lid=lv.id;}
     else{const L=window.LEARN;if(!L||!L.setLevel||!T.ACT[c.a])return;const sk='a:'+c.a;const l0=lvOf(c.a)||1;x.sk=sk;x.l0=l0;L.setLevel(sk,l0+1);}
@@ -108,6 +109,10 @@ function fire(){const c=pend;if(!c)return;pend=null;const cu=DL.cur();if(!cu||cu
   if(O.hush)O.hush();const el=h('div','pdskip',`<div class="card"><div class="callp bob">${T.friend?T.friend():''}</div><h2>${SAYNEXT}</h2></div>`);document.body.appendChild(el);O.say(T.spk(SAYNEXT));
   setTimeout(()=>{el.remove();const nx=d.done.findIndex(x=>!x);if(nx>=0&&window.TAL_step)window.TAL_step(nx);else O.showMap();},D(1800));}
 P.pending=()=>pend;
+/* #685 the parent confirmed 'ask Dad or Mom' (one tap): a small reward, once (T.askConfirm checks the state), the friend says so */
+function askPaid(){const say=T.askConfirm&&T.askConfirm();if(!say)return;if(O.track)O.track('askok',{});
+  if(O.hush)O.hush();const el=h('div','pdskip',`<div class="card"><div class="callp bob">${T.friend?T.friend():''}</div><h2>${say}</h2><div class="sub">💎 +${T.ASK_GEMS}</div></div>`);document.body.appendChild(el);O.say(T.spk(say));
+  setTimeout(()=>el.remove(),D(2600));}
 /* #648 "new day": what he plays now ends (a parent skip), the new path is on the map at once, the friend says so (text + voice together, #635) */
 const SAYNEW='יוֹם חָדָשׁ, מַסָּע חָדָשׁ!';
 P.speakList=()=>[SAYNEXT,SAYNEW];
@@ -265,6 +270,13 @@ function weekSec(box,d,sec){const w=P.week(d);if(!w)return;const mx=Math.max(1,.
   const s=sec(box,'השבוע',`<div class="pchart pdbars">${bars}</div>${sh}`);s.classList.add('pdweek');}
 /* #430 one question to ask him about what he learned that day (goals.js), at the end of the day view; none -> hidden */
 function askSec(box,d){const G=window.GOALS;const q=G&&G.ask?G.ask(d):'';if(q)box.appendChild(h('section','psec pdask',`תשאל אותו: ${q}`));}
+/* #685 'ask Dad or Mom': he says he did the task away from the screen; one tap here confirms it (the reward comes on his device) */
+function askRow(box,d){if(d!==today()||!T.askWaiting)return;const w=T.askWaiting();if(!w)return;
+  const sent=cmds().some(c=>c.k==='askok'&&waiting(c));
+  const r=h('section','psec pdaskok',`<div class="prow"><span class="pn">${w.e} {{KID_NAME}} אומר שסיים: ${w.t}</span></div>`);
+  if(sent)r.appendChild(h('div','pnote','נשלח…'));
+  else{const b=h('button','bigbtn sm','<span>✓ אישרתי</span>');b.onclick=()=>{b.disabled=true;P.send('askok');P.refresh();};r.appendChild(b);}
+  box.appendChild(r);}
 /* the whole day view; opts = {sec, nowTop(el), more()} */
 P.view=(box,opts)=>{const d=P.vd&&P.vd<=today()&&P.vd>=dayAt(13)?P.vd:today();P.vd=d;last={box,opts};box.innerHTML='';const sec=opts.sec;
   const nav=h('div','pdnav');const prev=h('button','pchip pdprev','›');prev.setAttribute('aria-label','יום קודם');prev.disabled=d<=dayAt(13);
@@ -272,6 +284,7 @@ P.view=(box,opts)=>{const d=P.vd&&P.vd<=today()&&P.vd>=dayAt(13)?P.vd:today();P.
   const go=k=>{const [y,m,dd]=P.vd.split('-').map(Number);P.vd=dayKey(new Date(y,m-1,dd+k));rowOpen=null;P.view(box,opts);};prev.onclick=()=>go(-1);next.onclick=()=>go(1);
   nav.append(prev,h('b','pdday',dayName(d)),next);box.appendChild(nav);
   if(d===today()){const nb=h('div','pnow');box.appendChild(nb);opts.nowTop&&opts.nowTop(nb);}
+  askRow(box,d);
   const sec0=((T.S().time||{})[d]|0);box.appendChild(h('div','pdtot',`⏱️ ${d===today()?'היום':'ביום הזה'}: <b>${Math.floor(sec0/60)} דק׳</b> משחק`));
   learnSec(box,d,sec);chessSec(box,d,sec);didSec(box,d,sec);typSec(box,d,sec);if(d===today()){planSec(box,sec);sugSec(box,sec);}strongSec(box,d,sec);weekSec(box,d,sec);window.HEALTH&&window.HEALTH.lqView&&window.HEALTH.lqView(box,d,sec,P.refresh);askSec(box,d);};
 P.refresh=()=>{if(last&&last.box.isConnected)P.view(last.box,last.opts);};

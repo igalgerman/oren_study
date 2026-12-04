@@ -5959,8 +5959,8 @@ function togPick(){const ov=$('#ov');ov.hidden=false;ov.innerHTML='<div class="c
 const BAR=(v,max,col)=>`<span class="pbar"><i style="width:${max?Math.min(100,v/max*100):0}%;background:${col||'#4fae4f'}"></i></span>`;
 const fmtMin=sec=>{const m=Math.round(sec/60);return m<60?m+' דק׳':(m/60).toFixed(1)+' שע׳';};
 function lastDays(n){const out=[];const d=new Date();for(let i=n-1;i>=0;i--){const x=new Date(d);x.setDate(d.getDate()-i);const k=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');out.push([k,x]);}return out;}
-/* #359: the main view is one day (what he did, live · the plan ahead · strong / weak); everything else is behind one "הגדרות ועוד" entry, in closed sections */
-const MORE=[['time','⏱️ זמן משחק והגבלה'],['rem','⏰ תזכורת, הודעה ועצירה'],['tmpl','🗓️ התבנית לכל יום'],['know','🧭 מה נועם כבר יודע'],['learn','🛤️ המסלול של נועם — הבא בתור'],['full','📈 פירוט מלא'],['iss','⚠️ תקלות'],['voice','🔊 קול — בדיקה ובחירה'],['try','🎮 לשחק כהורה (ניסיון)'],['parts','🧩 להפעיל / לכבות חלקים'],['health','🥤 הפסקות וארוחות'],['read','📖 עזרה בקריאה'],['words','💬 מילים מהחיים של נועם'],['skip','⏭️ דילוג לנועם'],['prog','⏭️ דילוג, איפוס ויהלומים'],['perm','🎤 הרשאות'],['set','🔑 סיסמה וגיבוי'],['map','🗺️ מפת התוכן']];
+/* #720 one skip section (the kid's skip setting + skipping a math world), and the rarely used ones (password and backup, reset and diamonds) sit last. #359: the main view is one day (what he did, live · the plan ahead · strong / weak); everything else is behind one "הגדרות ועוד" entry, in closed sections */
+const MORE=[['time','⏱️ זמן משחק והגבלה'],['rem','⏰ תזכורת, הודעה ועצירה'],['tmpl','🗓️ התבנית לכל יום'],['know','🧭 מה נועם כבר יודע'],['learn','🛤️ המסלול של נועם — הבא בתור'],['full','📈 פירוט מלא'],['iss','⚠️ תקלות'],['voice','🔊 קול — בדיקה ובחירה'],['try','🎮 לשחק כהורה (ניסיון)'],['parts','🧩 להפעיל / לכבות חלקים'],['health','🥤 הפסקות וארוחות'],['read','📖 עזרה בקריאה'],['words','💬 מילים מהחיים של נועם'],['skip','⏭️ דילוג לנועם'],['perm','🎤 הרשאות'],['map','🗺️ מפת התוכן'],['set','🔑 סיסמה וגיבוי'],['prog','↺ איפוס ויהלומים']];
 /* #683: a few words from his own life (people, pet, favourite food), typed once by the parent. Private: they live only in set.words of the family save (never in page text, logs or the repo). Delete removes them here and in the family copy. */
 const WORDS_N=5,WORDS_LEN=40;
 /* #1000 the reading tasks ("read a sentence") use these words (read-bank2.js, T.ownWords); each word has a 🔊: the parent hears how the voice reads it and fixes the nikud by typing it in the field.
@@ -5984,7 +5984,7 @@ function wordsTab(box){const st=RSET(),w=st.words||{};
   d.appendChild(row);}
 const FN={map:box=>{if(T.contentMap)T.contentMap(box,sec,BAR);},full:fullTab,try:tryTab,tmpl:tmplTab,time:timeTab,iss:issues,
   rem:box=>{if(window.HEALTH)window.HEALTH.panel(box,sec,()=>panel('rem'),'today');},know:box=>{if(window.KNOW)window.KNOW.panel(box,sec,()=>panel('know'));},learn:box=>{if(window.LEARN)window.LEARN.parentPanel(box,sec,()=>panel('learn'));},
-  health:box=>{if(window.HEALTH)window.HEALTH.panel(box,sec,()=>panel('health'),'set');},words:wordsTab,read:box=>{if(T.rdSettings)T.rdSettings(box,sec,()=>panel('read'));},skip:box=>{if(window.PDAY&&PDAY.skipSettings)PDAY.skipSettings(box,sec,()=>panel('skip'));},voice:voiceTab,perm:permTab,parts:partsTab,prog:progTab,set:setTab};
+  health:box=>{if(window.HEALTH)window.HEALTH.panel(box,sec,()=>panel('health'),'set');},words:wordsTab,read:box=>{if(T.rdSettings)T.rdSettings(box,sec,()=>panel('read'));},skip:box=>{if(window.PDAY&&PDAY.skipSettings)PDAY.skipSettings(box,sec,()=>panel('skip'));worldSkip(box);},voice:voiceTab,perm:permTab,parts:partsTab,prog:progTab,set:setTab};
 /* a section that would be empty is not listed (G8) */
 const HAS={iss:()=>issList().length>0,perm:()=>!permNone(),rem:()=>!!window.HEALTH,know:()=>!!window.KNOW,learn:()=>!!window.LEARN};
 const ALIAS={sum:'day',plan:'day','plan-t':'tmpl'};
@@ -6043,8 +6043,10 @@ const WHY={off:'(המכשיר לא היה מחובר לאינטרנט)',full:'(�
 const issList=()=>{const from=lastDays(14)[0][0];return (O.realSave.iss||[]).filter(x=>x.d>=from).sort((a,b)=>a.d<b.d?1:-1);};
 function issues(box){const L=issList();box.appendChild(h('div','piss',`<div class="pnote">${L.length} תקלות בשבועיים האחרונים</div>`+L.map(x=>`<div class="prow"><span class="pn">${x.d.slice(8)}.${x.d.slice(5,7)} · ${ISS[x.k]||x.k}${WHY[x.m]?' '+WHY[x.m]:x.m?` <small dir="ltr">${String(x.m).replace(/[<>&]/g,'')}</small>`:''}${x.r?' · 📨 נשלח דיווח לבדיקה':''}</span><span class="pc">×${x.n}</span></div>`).join('')));}
 /* the two "not checked yet" notes stay at the top of the settings (#359: no longer on the day view) */
+const VOICEWARN='🔊 עוד לא בדקתם את הקול של המשחק.';
 function warns(box){permStates().then(st=>{if(st&&Object.values(st).some(v=>v==='prompt'||v==='denied')){const w=h('button','pwarn','⚠️ יש הרשאות שעוד לא אושרו (למשל מיקרופון). לחצו כאן כדי לאשר מראש, כדי שנועם לא ייתקע באמצע.');w.onclick=()=>panel('perm');box.querySelector('.pdback').after(w);}});
-  if(!SET().voiceOk){const w=h('button','pwarn','🔊 עוד לא בדקתם את הקול של המשחק. לחצו כאן — לוקח דקה: שומעים דוגמה ואומרים אוקי.');w.onclick=()=>panel('voice');box.appendChild(w);}}
+  /* #1006 the 'voice not checked' warning tops the settings on the first visit only; after that it waits in the voice section (voiceTab) until the voice is approved */
+  const vs=SET();if(!vs.voiceOk&&!vs.voiceWarned){vs.voiceWarned=1;O.persist();const w=h('button','pwarn',VOICEWARN+' לחצו כאן — לוקח דקה: שומעים דוגמה ואומרים אוקי.');w.onclick=()=>panel('voice');box.appendChild(w);}}
 function fullTab(box){const s0=T.S(),sv=O.save;
   if(window.LEARN){const rl=window.LEARN.runwayLine();if(rl)box.appendChild(h('div','pnote',rl));}if(T.thinkSummary)T.thinkSummary(box,sec);
   const acc=sv.ans?Math.round((sv.ok|0)/sv.ans*100):0;const totT=Object.values(s0.time).reduce((a,v)=>a+(v|0),0);const talSt=Object.values(s0.tl).reduce((a,c)=>a+(c.s|0),0);
@@ -6212,6 +6214,7 @@ T.limCheck=limCheck;
 const SAMPLE='שָׁלוֹם נוֹעַם! הַיּוֹם נִלְמַד יַחַד. הֶחָתוּל יָשֵׁן עַל הַכִּיסֵּא. כַּמָּה זֶה שָׁלוֹשׁ וְעוֹד אַרְבַּע? נָכוֹן, שֶׁבַע!';
 /* one fixed game voice (Google Kore at 0.9, chosen by the parents); no voice options */
 function voiceTab(box){const st=SET();const g=(window.__gv||{}).ok;
+  if(!st.voiceOk)box.appendChild(h('div','pwarn pvwarn',VOICEWARN+' שומעים דוגמה ואומרים אוקי.'));/* #1006 the warning lives here until the voice is approved */
   const vc=sec(box,'בדיקת קול — דקה אחת',`<div class="vnow">${g?'קול: <b>Kore</b> — אותו קול בכל המכשירים':'קול: <b>הקול של המכשיר</b> (באתר המשחק: Kore — אותו קול בכל המכשירים)'}${st.voiceOk?' · <span class="pst ok">אושר ✓</span>':''}</div><div class="vsample">${SAMPLE}</div>`);
   const r=h('div','btnrow');const pl=h('button','bigbtn','▶ <span>השמיעו דוגמה</span>');pl.onclick=()=>O.say(SAMPLE);
   const okb=h('button','bigbtn sm','👍 <span>אוקי, הקול טוב</span>');okb.onclick=()=>{st.voiceOk={t:Date.now()};O.persist();sfx.win();panel('voice');};
@@ -6272,15 +6275,19 @@ function partsTab(box){const st=SET();const g=st.grad;
   const os=sec(box,'עוד');const r4=h('div','popt','<span>משימות היום:</span>');r4.appendChild(toggle(!st.noDaily,st.noDaily?'כבוי':'פועל',()=>{st.noDaily=st.noDaily?0:1;}));os.appendChild(r4);const r4b=h('div','popt','<span>ביקורים של החברים:</span>');r4b.appendChild(toggle(!st.noTrio,st.noTrio?'כבוי':'פועל',()=>{st.noTrio=st.noTrio?0:1;}));os.appendChild(r4b);/* #1558 */
   const r5=h('div','popt','<span>כל השלבים פתוחים (בלי לחכות לכוכבים):</span>');r5.appendChild(toggle(!!st.all,st.all?'פתוח':'כבוי',()=>{st.all=!st.all;}));os.appendChild(r5);}
 /* --- progress: skip / reset / gems --- */
-function armBtn(lbl,cls,fn){const b=h('button','pchip '+(cls||''),lbl);let arm=0;b.onclick=()=>{if(Date.now()-arm>3000){arm=Date.now();b.textContent='בטוחים? לחצו שוב';b.classList.add('arm');return;}fn();O.persist();sfx.ok(1);panel('prog');};return b;}
+function armBtn(lbl,cls,fn,tab){const b=h('button','pchip '+(cls||''),lbl);let arm=0;b.onclick=()=>{if(Date.now()-arm>3000){arm=Date.now();b.textContent='בטוחים? לחצו שוב';b.classList.add('arm');return;}fn();O.persist();sfx.ok(1);panel(tab||'prog');};return b;}
 /* one "⋯" per row (its actions open on tap); the one big reset is last (G8) */
 function moreRow(row,...btns){const m=h('button','pchip pmore','⋯');m.setAttribute('aria-label','עוד');const a=h('span','practs');btns.forEach(b=>a.appendChild(b));
   m.onclick=()=>row.classList.toggle('open');row.append(m,a);return row;}
-function progTab(box){const sv=O.save,s0=T.S();
-  const ws=sec(box,'עולמות החשבון','<div class="pnote">לחיצה על ⋯: דילוג (כל השלבים עבורים) או איפוס.</div>');
+/* #720 skipping a math world (all its levels for him) lives in the one skip section; what the skip does is unchanged */
+function worldSkip(box){const sv=O.save;
+  const ws=sec(box,'דילוג על עולם בחשבון','<div class="pnote">כל השלבים של העולם נחשבים עבורו.</div>');
   O.WORLDS.forEach(w=>{const got=w.levels.filter(l=>O.stars(l.id)).length;const row=h('div','prow',`<span class="pn">${w.name}</span>${BAR(got,w.levels.length,w.color)}<span class="pc">${got}/${w.levels.length}</span>`);
-    moreRow(row,armBtn('⏭️ דילוג','',()=>{w.levels.forEach(l=>{if(!O.stars(l.id))sv.s[l.id]=1;});sv.story[w.id+'-in']=1;sv.story[w.id+'-out']=1;}),
-      armBtn('↺ איפוס','bad',()=>{w.levels.forEach(l=>{delete sv.s[l.id];});delete sv.story[w.id+'-in'];delete sv.story[w.id+'-out'];w.units.forEach(u=>{if(sv.st)delete sv.st[u.id];});}));ws.appendChild(row);});
+    row.appendChild(armBtn('⏭️ דילוג','',()=>{w.levels.forEach(l=>{if(!O.stars(l.id))sv.s[l.id]=1;});sv.story[w.id+'-in']=1;sv.story[w.id+'-out']=1;},'skip'));ws.appendChild(row);});}
+function progTab(box){const sv=O.save,s0=T.S();
+  const ws=sec(box,'עולמות החשבון','<div class="pnote">לחיצה על ⋯: איפוס העולם.</div>');
+  O.WORLDS.forEach(w=>{const got=w.levels.filter(l=>O.stars(l.id)).length;const row=h('div','prow',`<span class="pn">${w.name}</span>${BAR(got,w.levels.length,w.color)}<span class="pc">${got}/${w.levels.length}</span>`);
+    moreRow(row,armBtn('↺ איפוס','bad',()=>{w.levels.forEach(l=>{delete sv.s[l.id];});delete sv.story[w.id+'-in'];delete sv.story[w.id+'-out'];w.units.forEach(u=>{if(sv.st)delete sv.st[u.id];});}));ws.appendChild(row);});
   const bs=sec(box,'בנייני עיר הכשרונות','<div class="pnote">לחיצה על ⋯: איפוס הבניין (הציורים נשמרים).</div>');
   BUILD.forEach(b=>{const got=b.acts.reduce((a,x)=>a+((s0.tl[x.id]||{}).s|0),0);const row=h('div','prow',`<span class="pn">${b.name}</span>${BAR(got,b.acts.length*3,b.color)}<span class="pc">${got}/${b.acts.length*3}</span>`);
     moreRow(row,armBtn('↺ איפוס','bad',()=>{b.acts.forEach(a=>delete s0.tl[a.id]);if(b.id==='code')s0.code={};if(b.id==='write')s0.wr={};if(b.id==='type')s0.typ={best:{},wpm:0,c:{}};}));bs.appendChild(row);});
@@ -6347,6 +6354,52 @@ function addStep(id,now){const d=T.dailyEnsure();const nx=d.done.findIndex(x=>!x
   if(nx>=0){d.t.splice(nx,0,id);d.done.splice(nx,0,0);}else if(!now&&!d.ch){d.cr=d.cr||[];if(!d.cr.includes(id))d.cr.push(id);}else{d.t.push(id);d.done.push(0);}O.persist();}
 function togStep(lead){const S0=T.S();const pool=TOG.filter(a=>(!lead||a.lead)&&a.k!==S0.togL);const a=pick(pool);S0.togL=a.k;return 'tog:'+a.k;}
 T.TOG=TOG;T.RW=RW;
+
+/* ---------- #685 "ask Dad or Mom": a break from the screen. About one play day in three the path holds ONE of these (never two a day): a small
+   task at home (find something round, count the chairs). He taps סִיַּמְתִּי, then the parent confirms with ONE tap in the parent's day view
+   (pday.js, command 'askok'); only then a small reward (gems) follows. "אַחַר כָּךְ" puts it aside, no penalty. daily.ask = {k, st}:
+   'o' offered · 'w' he says he did it, waits for the parent · 'ok' confirmed (paid once) · 's' put aside. All kid text has nikud and is pregenerated (T.ASK, T.addSay). */
+const ASK=[
+ {k:'round',e:'⚪',t:'מְצָא מַשֶּׁהוּ עָגֹל בַּבַּיִת, וְהַרְאֵה אוֹתוֹ לְאַבָּא אוֹ לְאִמָּא.',p:'מצא משהו עגול בבית, והראה אותו לאבא או לאמא.'},
+ {k:'chairs',e:'🪑',t:'סְפֹר כַּמָּה כִּסְאוֹת יֵשׁ בַּבַּיִת, וְאִמְרוּ יַחַד אֶת הַמִּסְפָּר.',p:'ספור כמה כיסאות יש בבית, ואמרו יחד את המספר.'},
+ {k:'red',e:'🔴',t:'מְצָא מַשֶּׁהוּ אָדֹם בַּבַּיִת, וְהַרְאֵה אוֹתוֹ לְאַבָּא אוֹ לְאִמָּא.',p:'מצא משהו אדום בבית, והראה אותו לאבא או לאמא.'},
+ {k:'socks',e:'🧦',t:'מְצָא שְׁנֵי גַּרְבַּיִם שֶׁדּוֹמִים זֶה לָזֶה, וְשִׂים אוֹתָם יַחַד.',p:'מצא שני גרביים שדומים זה לזה, ושים אותם יחד.'},
+ {k:'square',e:'🟦',t:'מְצָא מַשֶּׁהוּ מְרֻבָּע בַּבַּיִת, וְהַרְאֵה אוֹתוֹ לְאַבָּא אוֹ לְאִמָּא.',p:'מצא משהו מרובע בבית, והראה אותו לאבא או לאמא.'},
+ {k:'windows',e:'🪟',t:'סְפֹר כַּמָּה חַלּוֹנוֹת יֵשׁ בַּבַּיִת, וְאִמְרוּ יַחַד אֶת הַמִּסְפָּר.',p:'ספור כמה חלונות יש בבית, ואמרו יחד את המספר.'},
+ {k:'doors',e:'🚪',t:'סְפֹר כַּמָּה דְּלָתוֹת יֵשׁ בַּבַּיִת, וְאִמְרוּ יַחַד אֶת הַמִּסְפָּר.',p:'ספור כמה דלתות יש בבית, ואמרו יחד את המספר.'},
+ {k:'soft',e:'🧸',t:'מְצָא מַשֶּׁהוּ רַךְ וְנָעִים לַמַּגָּע, וְהַרְאֵה אוֹתוֹ לְאַבָּא אוֹ לְאִמָּא.',p:'מצא משהו רך ונעים למגע, והראה אותו לאבא או לאמא.'},
+ {k:'books',e:'📚',t:'מְצָא שְׁלוֹשָׁה סְפָרִים, וְסַדֵּר אוֹתָם מֵהַקָּטָן לַגָּדוֹל.',p:'מצא שלושה ספרים, וסדר אותם מהקטן לגדול.'},
+ {k:'small',e:'🔍',t:'מְצָא מַשֶּׁהוּ קָטָן מֵהָאֶגְרוֹף שֶׁלְּךָ, וְהַרְאֵה אוֹתוֹ לְאַבָּא אוֹ לְאִמָּא.',p:'מצא משהו קטן מהאגרוף שלך, והראה אותו לאבא או לאמא.'},
+ {k:'triangle',e:'🔺',t:'מְצָא מַשֶּׁהוּ בְּצוּרַת מְשֻׁלָּשׁ, וְהַרְאֵה אוֹתוֹ לְאַבָּא אוֹ לְאִמָּא.',p:'מצא משהו בצורת משולש, והראה אותו לאבא או לאמא.'},
+ {k:'mirror',e:'🪞',t:'מְצָא מַשֶּׁהוּ שֶׁרוֹאִים בּוֹ אֶת עַצְמְךָ, וְהַרְאֵה אוֹתוֹ לְאַבָּא אוֹ לְאִמָּא.',p:'מצא משהו שרואים בו את עצמך, והראה אותו לאבא או לאמא.'},
+ {k:'listen',e:'👂',t:'הַקְשֵׁב לַקּוֹלוֹת בַּבַּיִת, וֶאֱמֹר לְאַבָּא אוֹ לְאִמָּא שְׁלוֹשָׁה קוֹלוֹת שֶׁשָּׁמַעְתָּ.',p:'הקשב לקולות בבית, ואמור לאבא או לאמא שלושה קולות ששמעת.'},
+ {k:'blue',e:'🔵',t:'מְצָא שְׁלוֹשָׁה דְּבָרִים כְּחֻלִּים בַּבַּיִת, וְהַרְאֵה אוֹתָם לְאַבָּא אוֹ לְאִמָּא.',p:'מצא שלושה דברים כחולים בבית, והראה אותם לאבא או לאמא.'},
+ {k:'numbers',e:'🔢',t:'מְצָא שְׁנֵי דְּבָרִים שֶׁכָּתוּבִים עֲלֵיהֶם מִסְפָּרִים, וְהַרְאֵה אוֹתָם לְאַבָּא אוֹ לְאִמָּא.',p:'מצא שני דברים שכתובים עליהם מספרים, והראה אותם לאבא או לאמא.'},
+ {k:'weight',e:'⚖️',t:'מְצָא שְׁנֵי דְּבָרִים: אֶחָד קַל וְאֶחָד כָּבֵד יוֹתֵר, וְאִמְרוּ יַחַד אֵיזֶה כָּבֵד.',p:'מצא שני דברים: אחד קל ואחד כבד יותר, ואמרו יחד איזה כבד.'}];
+const ASK_TITLE='הַפְסָקָה מֵהַמָּסָךְ',ASK_DONE_H='כָּל הַכָּבוֹד!',ASK_DONE_T='סַפֵּר לְאַבָּא אוֹ לְאִמָּא. הֵם יַגִּידוּ לָנוּ שֶׁסִּיַּמְתָּ.',ASK_PAID='אַבָּא אוֹ אִמָּא אָמְרוּ שֶׁסִּיַּמְתָּ! קִבַּלְתָּ יְהָלוֹמִים!',ASK_LATER='אַחַר כָּךְ',ASK_OK='בְּסֵדֶר';
+const ASK_GEMS=3,ASK_EVERY=3;
+T.ASK=ASK;T.ASK_GEMS=ASK_GEMS;
+T.addSay([ASK_TITLE,ASK_DONE_H+' '+ASK_DONE_T,ASK_PAID]);T.addChoices([ASK_LATER,ASK_OK,'סִיַּמְתִּי']);
+const askDue=()=>dayNum()%ASK_EVERY===0;
+/* the path of a new day gets its one break, two steps after where he is; a path the parent built (template) or a day with no path (noDaily) gets none */
+function askInsert(d,force){if(d.ask||T.S().set.noDaily||!(force||askDue()))return null;const a=ASK[Math.floor(dayNum()/ASK_EVERY)%ASK.length];/* no stored state: the due days walk through the list in order, so a task comes back only after all 16 */
+  const nx=d.done.findIndex(x=>!x),at=Math.min(d.t.length,(nx<0?d.t.length:nx)+2);d.t.splice(at,0,'ask:'+a.k);d.done.splice(at,0,0);d.ask={k:a.k,st:'o'};return 'ask:'+a.k;}
+T.askInsert=askInsert;
+function askScreen(i,id){const k=id.slice(4),a=ASK.find(x=>x.k===k);
+  const fin=st=>{const d=T.dailyEnsure();const j=i>=0&&d.t[i]===id?i:d.t.findIndex((x,n)=>x===id&&!d.done[n]);if(j>=0)d.done[j]=st==='s'?2:1;d.ask=d.ask||{k};d.ask.st=st;O.persist();if(st==='w'&&O.famNow)O.famNow();};
+  if(!a){fin('s');O.showMap();return;}
+  O.setScreen('sTal','meadow',O.showMap);T.hudT('🏠 '+ASK_TITLE);const s=$('#sTal');s.innerHTML='';
+  const box=h('div','tspec task',`<div class="tse bob">${a.e}</div><h1>${ASK_TITLE}</h1><div class="lsent">${a.t}</div>`);const row=h('div','btnrow');
+  const ok=h('button','bigbtn huge','<span>סִיַּמְתִּי ✓</span>'),later=h('button','bigbtn plain sm','<span>'+ASK_LATER+'</span>');
+  later.onclick=()=>{fin('s');O.showMap();};
+  ok.onclick=()=>{fin('w');O.celebrate();box.innerHTML=`<div class="tse bob">⏳</div><h1>${ASK_DONE_H}</h1><div class="lsent">${ASK_DONE_T}</div>`;const r2=h('div','btnrow');const b=h('button','bigbtn huge','<span>'+ASK_OK+'</span>');b.onclick=()=>O.showMap();r2.appendChild(b);box.appendChild(r2);O.sayNow=T.spk(ASK_DONE_H+' '+ASK_DONE_T);O.say(T.spk(ASK_DONE_H+' '+ASK_DONE_T));};
+  row.append(ok,later);box.appendChild(row);s.appendChild(box);
+  O.sayNow=T.spk(a.t);O.later(D(400),()=>{if(box.isConnected&&!ok.disabled)O.say(T.spk(a.t));},'q');}
+/* a.p = the same task for the parent, plain full spelling (a plain strip of the nikud would turn עָגֹל into עגל) */
+/* the parent's one tap (pday.js command 'askok'), run on the kid's device: confirms once, pays once; returns the sentence to say, or null */
+T.askConfirm=()=>{const d=T.dailyEnsure();if(!d.ask||d.ask.st!=='w')return null;d.ask.st='ok';O.save.gems=(O.save.gems|0)+ASK_GEMS;O.persist();try{O.updateGems&&O.updateGems();}catch(e){}return ASK_PAID;};
+/* what the parent's day view shows: the break he says he did, waiting for the tap */
+T.askWaiting=()=>{const d=T.S().daily;if(!d||d.d!==O.today()||!d.ask||d.ask.st!=='w')return null;const a=ASK.find(x=>x.k===d.ask.k);return a?{k:a.k,e:a.e,t:a.p}:null;};
 T.addTog=k=>{const id=k?'tog:'+k:togStep(false);if(T.S().set.noDaily){O.persist();special(-1,id);return;}addStep(id,true);};
 /* the first check only notes what is already finished (quietly, without saving, so a fresh device does not look newer than the family save) */
 function checkRW(){const S0=T.S();const seed=!S0.rw;S0.rw=S0.rw||{};let any=0;
@@ -6402,6 +6455,7 @@ function choose(dm,first,quiet){const d=T.dailyEnsure(),S0=T.S();const bonus=(d.
   const sc=ACT['en-day'];st=noEn(st);
   st.forEach(x=>{if(!st0.includes(x))SRC[x]='vary';});if(!d.en&&!st.some(isEn)&&sc&&sc.inPath()){st.push('en-day');SRC['en-day']='english';}if(st.some(isEn))d.en=1;
   if(!bonus){crs.forEach(x=>{SRC[x]='parent';});d.cr=[];}st.forEach(x=>{d.t.push(x);d.done.push(0);});d.ch=dm;
+  if(!bonus&&dm!=='tog')askInsert(d);/* #685 */
   /* #839 play log: one path event per built path: the domain and each step with the rule that put it there (p0, p1, ... = id:source) */
   if(O.track){const pe={dm:String(dm),n:st.length};st.slice(0,12).forEach((x,i)=>{pe['p'+i]=x+':'+(SRC[x]||'engine');});O.track('path',pe);}if(window.PDAY)window.PDAY.mark();
   if(dm!=='tog'){S0.dom=S0.dom||{};S0.dom[gid(dm)]=dayNum();}O.persist();if(quiet)return;sfx.yes(2);home();}
@@ -6441,7 +6495,7 @@ function other(gr){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap());/
     if(window.TAL_arcade)add('<span>🕹️</span>','אַרְקֵייד','#ff3fa4',()=>window.TAL_arcade(O.showMap));}
   s.appendChild(g);O.sayNow=T.spk(say)+T.choiceSay(s,'.dcard b,.door b');O.emit('other',s);}
 /* ---------- path steps ---------- */
-function special(i,id){const [kind,k]=id.split(':');const isT=kind==='tog';const a=isT?TOG.find(x=>x.k===k):RW[k];
+function special(i,id){const [kind,k]=id.split(':');if(kind==='ask'){askScreen(i,id);return;}const isT=kind==='tog';const a=isT?TOG.find(x=>x.k===k):RW[k];
   const fin=()=>{const d=T.dailyEnsure();const j=i>=0&&d.t[i]===id?i:d.t.findIndex((x,n)=>x===id&&!d.done[n]);if(j>=0)d.done[j]=1;O.persist();};
   if(!a){fin();O.showMap();return;}
   const L=learned(),kid=isT?(typeof a.kid==='function'?a.kid(L):a.kid):a.t,par=isT?(typeof a.par==='function'?a.par(L):a.par):'';
@@ -6478,7 +6532,7 @@ T.addChoices([MATH.n,'מַסָּע','עִיר','מַמְלָכָה','אַרְק�
 T.addSay(['בֹּקֶר טוֹב','צָהֳרַיִם טוֹבִים','עֶרֶב טוֹב'].map(x=>x+', נוֹעַם! בְּמָה נְשַׂחֵק?').concat(['שָׁלוֹם נוֹעַם! מָה בָּא לְךָ הַיּוֹם?','כָּל הַכָּבוֹד! עַכְשָׁו זְמַן חוֹפְשִׁי 🎈','סִיַּמְתָּ אֶת הַשְּׁבִיל! בּוֹא נִרְאֶה אֵיךְ נִגְמַר הַסִּפּוּר.',SAYOTHER]));
 /* for the parent panel (no nikud) */
 T.stepName=id=>{const P=T.plainHe;if(id==='math')return '🧮 שלב בחשבון';const [k,v]=String(id).split(':');
-  if(k==='tog')return '🤝 יחד: '+P((TOG.find(x=>x.k===v)||{n:''}).n);if(k==='rw')return '🏠 משימה בבית: '+P((RW[v]||{t:''}).t);
+  if(k==='tog')return '🤝 יחד: '+P((TOG.find(x=>x.k===v)||{n:''}).n);if(k==='rw')return '🏠 משימה בבית: '+P((RW[v]||{t:''}).t);if(k==='ask')return '🏠 הפסקה מהמסך: '+((ASK.find(x=>x.k===v)||{p:''}).p);
   return ACT[id]?P(ACT[id].b.name)+' — '+P(ACT[id].name):id;};
 /* end of the path: the day's story ends with a hint for tomorrow (no prize), then sometimes the friend suggests time together */
 function finale(d,q,solo){/* #997 solo = the Jump World's three gold doors: the same screen, but it neither claims the path's ending nor gives the day's pieces */if(!solo)d.claimed=1;/* #838 play log: the path is finished (missions done, path length), once per showing */!solo&&O.track&&O.track('pathend',{n:d.done.filter(x=>x===1).length,len:d.t.length});const SH=solo?null:window.SHIP,pc=SH?SH.award():null;/* #391 the day's ship piece */const BG=window.BAG,ar=BG&&pc?BG.award():null;/* #664 an artifact for the bag */const GD=solo?null:window.GARDEN,sk=GD&&GD.award?GD.award():null;/* #1024 the day's sticker (the day-end reward, no diamonds) */O.persist();q=quest();/* #386: the day ends with a short hint about tomorrow */const ov=$('#ov');ov.hidden=false;ov.innerHTML=`<div class="card qwin"><div class="qbig">${q.e}</div><h2>${q.z}</h2>${SH?SH.cardHTML(pc):''}${ar?BG.cardHTML(ar):''}${sk!=null?GD.cardHTML(sk):''}</div>`;
@@ -15165,7 +15219,7 @@ try{new MutationObserver(()=>{if(cur&&!cur.end&&document.body.classList.contains
 DL.wrap=()=>{Object.values(T.ACT).forEach(a=>{if(a._dl||typeof a.run!=='function')return;const r=a.run;a.run=function(...x){begin(a.id);return r.apply(this,x);};a._dl=1;});};
 /* path steps of an earlier day that he did not reach */
 function pathLeft(){const s=S(),dl=s.daily;if(!dl||!dl.t||dl.d===day()||dl.lg)return;dl.lg=1;
-  const L=logOf(dl.d);dl.t.forEach((x,i)=>{if(!dl.done[i]&&!/^(tog|rw):/.test(x))L.e.push([23*60+59,x,0,0,0,0,'s']);});}
+  const L=logOf(dl.d);dl.t.forEach((x,i)=>{if(!dl.done[i]&&!/^(tog|rw|ask):/.test(x))L.e.push([23*60+59,x,0,0,0,0,'s']);});}
 DL.pathLeft=pathLeft;
 
 /* ---------- for the parent ---------- */
@@ -15281,6 +15335,7 @@ const todayLog=()=>(((O.save.alog||{})[today()]||{}).e)||[];
 function run(c){const s=O.save;
   if(c.k==='now'){skipNow(c);return;}
   if(c.k==='new'){newDay(c);return;}
+  if(c.k==='askok'){askPaid();return;}
   if(c.k==='know'){const x={k:'know'};
     if(c.a==='math'){const lv=T.nextLevel&&T.nextLevel();if(!lv)return;s.pk=s.pk||{};s.pk[lv.id]=Date.now();x.lid=lv.id;}
     else{const L=window.LEARN;if(!L||!L.setLevel||!T.ACT[c.a])return;const sk='a:'+c.a;const l0=lvOf(c.a)||1;x.sk=sk;x.l0=l0;L.setLevel(sk,l0+1);}
@@ -15320,6 +15375,10 @@ function fire(){const c=pend;if(!c)return;pend=null;const cu=DL.cur();if(!cu||cu
   if(O.hush)O.hush();const el=h('div','pdskip',`<div class="card"><div class="callp bob">${T.friend?T.friend():''}</div><h2>${SAYNEXT}</h2></div>`);document.body.appendChild(el);O.say(T.spk(SAYNEXT));
   setTimeout(()=>{el.remove();const nx=d.done.findIndex(x=>!x);if(nx>=0&&window.TAL_step)window.TAL_step(nx);else O.showMap();},D(1800));}
 P.pending=()=>pend;
+/* #685 the parent confirmed 'ask Dad or Mom' (one tap): a small reward, once (T.askConfirm checks the state), the friend says so */
+function askPaid(){const say=T.askConfirm&&T.askConfirm();if(!say)return;if(O.track)O.track('askok',{});
+  if(O.hush)O.hush();const el=h('div','pdskip',`<div class="card"><div class="callp bob">${T.friend?T.friend():''}</div><h2>${say}</h2><div class="sub">💎 +${T.ASK_GEMS}</div></div>`);document.body.appendChild(el);O.say(T.spk(say));
+  setTimeout(()=>el.remove(),D(2600));}
 /* #648 "new day": what he plays now ends (a parent skip), the new path is on the map at once, the friend says so (text + voice together, #635) */
 const SAYNEW='יוֹם חָדָשׁ, מַסָּע חָדָשׁ!';
 P.speakList=()=>[SAYNEXT,SAYNEW];
@@ -15477,6 +15536,13 @@ function weekSec(box,d,sec){const w=P.week(d);if(!w)return;const mx=Math.max(1,.
   const s=sec(box,'השבוע',`<div class="pchart pdbars">${bars}</div>${sh}`);s.classList.add('pdweek');}
 /* #430 one question to ask him about what he learned that day (goals.js), at the end of the day view; none -> hidden */
 function askSec(box,d){const G=window.GOALS;const q=G&&G.ask?G.ask(d):'';if(q)box.appendChild(h('section','psec pdask',`תשאל אותו: ${q}`));}
+/* #685 'ask Dad or Mom': he says he did the task away from the screen; one tap here confirms it (the reward comes on his device) */
+function askRow(box,d){if(d!==today()||!T.askWaiting)return;const w=T.askWaiting();if(!w)return;
+  const sent=cmds().some(c=>c.k==='askok'&&waiting(c));
+  const r=h('section','psec pdaskok',`<div class="prow"><span class="pn">${w.e} נועם אומר שסיים: ${w.t}</span></div>`);
+  if(sent)r.appendChild(h('div','pnote','נשלח…'));
+  else{const b=h('button','bigbtn sm','<span>✓ אישרתי</span>');b.onclick=()=>{b.disabled=true;P.send('askok');P.refresh();};r.appendChild(b);}
+  box.appendChild(r);}
 /* the whole day view; opts = {sec, nowTop(el), more()} */
 P.view=(box,opts)=>{const d=P.vd&&P.vd<=today()&&P.vd>=dayAt(13)?P.vd:today();P.vd=d;last={box,opts};box.innerHTML='';const sec=opts.sec;
   const nav=h('div','pdnav');const prev=h('button','pchip pdprev','›');prev.setAttribute('aria-label','יום קודם');prev.disabled=d<=dayAt(13);
@@ -15484,6 +15550,7 @@ P.view=(box,opts)=>{const d=P.vd&&P.vd<=today()&&P.vd>=dayAt(13)?P.vd:today();P.
   const go=k=>{const [y,m,dd]=P.vd.split('-').map(Number);P.vd=dayKey(new Date(y,m-1,dd+k));rowOpen=null;P.view(box,opts);};prev.onclick=()=>go(-1);next.onclick=()=>go(1);
   nav.append(prev,h('b','pdday',dayName(d)),next);box.appendChild(nav);
   if(d===today()){const nb=h('div','pnow');box.appendChild(nb);opts.nowTop&&opts.nowTop(nb);}
+  askRow(box,d);
   const sec0=((T.S().time||{})[d]|0);box.appendChild(h('div','pdtot',`⏱️ ${d===today()?'היום':'ביום הזה'}: <b>${Math.floor(sec0/60)} דק׳</b> משחק`));
   learnSec(box,d,sec);chessSec(box,d,sec);didSec(box,d,sec);typSec(box,d,sec);if(d===today()){planSec(box,sec);sugSec(box,sec);}strongSec(box,d,sec);weekSec(box,d,sec);window.HEALTH&&window.HEALTH.lqView&&window.HEALTH.lqView(box,d,sec,P.refresh);askSec(box,d);};
 P.refresh=()=>{if(last&&last.box.isConnected)P.view(last.box,last.opts);};
