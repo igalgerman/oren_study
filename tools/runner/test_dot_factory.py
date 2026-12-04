@@ -177,17 +177,19 @@ br, out, rep = mk(True); now[0] += 11; br.factory.create("research", "secret-ish
 class Th: q = {"q-1": {"open": True}, "q-2": {"open": False}, "q-3": {"open": True}}
 br.threads = Th(); br.factory.idle()
 line = syncs(out)[0][1]; assert " questions=2 tasks=1" in line and "topic words" not in line, "counts only, no task or question text"
-# stale: no ack -> ONE alarm per hour at most, repeats collapsed; the 60 s ack rule's own alarm is not repeated per sync
+# #2065 a sy- sync is info: no ACK expected, never stale for lack of one, however old
 br, out, rep = mk(True); now[0] += 11; br.factory.idle(); now[0] += 30 * 60; br.factory.idle()
-now[0] += 2 * 3600 + 61; br.factory.idle(); br.factory.idle(); assert len(stale(out)) == 1 and "no ROY ACK" in stale(out)[0][1] and stale(out)[0][0] == "inspector", "one alarm when the sync has no ack"
-assert not noack(out), "a sync has its own alarm, not the per-request one"
-for _ in range(5): now[0] += 5 * 60; br.factory.idle()      # 25 more minutes, the 30-min cadence posts a 2nd and still no ack
-assert len(stale(out)) == 1, "no second alarm inside the hour"
-for _ in range(7): now[0] += 5 * 60; br.factory.idle()
-assert len(stale(out)) == 2, "after an hour, one more alarm"
-assert len(syncs(out)) <= 5, "a dead dot gets no repost storm (one sync per 30 min, no reposts)"
-last = list(br.state["dot_sync"]["items"])[-1]; br.handle(msg(f"ROY ACK {last}", ts="s.9"))
-assert "STALE" not in br.factory.sync_line(), "an ack on the newest sync clears the stale line"
+for _ in range(6): now[0] += 30 * 60; br.factory.idle()      # 3 h of unanswered syncs, the bridge keeps posting them
+assert not stale(out) and not noack(out), "a 3 h old sy- sync raises no SYNC STALE / DOT NO ACK"
+assert "STALE" not in br.factory.sync_line(), "the console line is not stale"
+last = list(br.state["dot_sync"]["items"])[-1]; n0 = len(br.state.get("flags", [])) if isinstance(br.state.get("flags"), list) else 0; fl = len(out.flags)
+br.handle(msg(f"ROY ACK {last}", ts="s.9")); assert len(out.flags) == fl and "acked" in br.factory.sync_line(), "a late ACK for a sy- sync is accepted without a flag"
+# a 3 h old dq- request still needs its ACK and still alarms
+br, out, rep = mk(); now[0] += 11
+tid = br.factory.create("research", "topic", "inspector"); assert tid and acks_of(br)[tid]["state"] == "sent"
+for _ in range(140): now[0] += 5 * 60; br.factory.idle()      # ~11 h without an ACK
+assert noack(out), "a stale request without ACK still raises DOT NO ACK"
+assert DF.is_info("sy-abc123") and DF.is_info("dq-new1") and not DF.is_info("dq-abc123") and not DF.is_info("ping-1") and not DF.is_info("eng-1"), "only sy-* and dq-new* are info"
 # idle alarm: the scheduler itself stuck (no sync could be sent for 1 h) is the same one alarm
 br, out, rep = mk(True); now[0] += 11; br.factory.idle(); now[0] += 30 * 60; br.factory.idle(); now[0] += 1; br.handle(msg(f"ROY ACK {syncs(out)[0][1].split()[2]}", ts="i.1"))
 br.outbox = lambda e: "refused"      # the bridge cannot post any more
