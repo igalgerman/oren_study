@@ -10,5 +10,6 @@ runs:
         # #1760: npm i sometimes hangs until the job timeout: cap each try and retry
         for i in 1 2 3; do timeout 150 npm i --no-save --no-package-lock playwright && break
           [ $i = 3 ] && exit 1; echo "npm i playwright failed or hung, retry $i"; sleep $((i*5)); done
-        for i in 1 2 3; do npx playwright install --with-deps chromium && break
+        # #1913: a stalled apt download once held this step for 8 min until the job timeout cancelled the run: cap each try and retry
+        for i in 1 2 3; do timeout 150 npx playwright install --with-deps chromium && break
           [ $i = 3 ] && exit 1; echo "playwright install failed, retry $i"; sleep $((i*10)); done
