@@ -12,3 +12,11 @@
 - 796 cutover (executor): 8 h clock ends ~5 Dec 03:13; DEPLOY_ENABLED flip on the GAME repo planned Sat 5 Dec ~17-18; then 24 h watch, T4/T5.
 - Inspector chain done: 2095, 2096, 2101, 2098 merged; open for it: 2114, 2116, 2108. Tell inspector only on real merges (inspector usage alarm).
 - 21:57: 2026/2027/2028 (health metrics) labelled ready-for-agent (sonnet, medium). Nothing else changed since 21:53.
+
+## UPDATE 2026-12-05 00:10
+- Owner merge-OK card open only for PR 2115 (then merge.py 2092, tell inspector). PR 2122 and issue 2118 CLOSED (not needed: dot routes live by normal INFRA deploy).
+- 2110: manual, waits for owner to run tools/owner_scripts/2091_dot_read_key.py (--check first); to-do item added; close after his result. Never run merge.py on an owner-merge PR without his card (classifier denied it once).
+- PR 2124 (1848): decided a cloud 20/20 counts; CI running, watchdog starts review.
+- 2040 split (Blocked by 1972, manual) + new 2126. Labels ready-for-agent added to 2116 2117 2047 2049 2080 2085 2105 2103 2088 2055. 2123 queued express.
+- Game retro: issue 2120 neutral; 5 recommendations need ANSWER lines; owner to-do for the claude.ai scheduled task added.
+- 796: Due 2026-12-05 03:20 on body (8 h clock), flip Sat ~17-18.
