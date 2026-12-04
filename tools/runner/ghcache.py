@@ -668,6 +668,7 @@ def answer(cmd, now=None, max_age=None):
     if o["pos"] or {"*", pre + "@" + cmd[1]} & dirty: return None     # #1246: a write drops only the lists of its kind and repo
     items = _issue_list(c, o) if cmd[1] == "issue" else _pr_list(c, o)
     got = _pick(items, fields) if items is not None else None
+    if cmd[1] == "pr" and got == []: return None                       # #381: an empty PR list may be only a stale cache (a cloud worker's PR is no write of ours): ask GitHub
     return (0, json.dumps(got, ensure_ascii=False)) if got is not None else None
 
 def pr_miss_reason(cmd, now=None):
