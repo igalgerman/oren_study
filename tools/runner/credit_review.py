@@ -28,7 +28,7 @@ KEY_ENV = "ANTHROPIC_API_KEY"
 KEY_FILE_ENV = "OREN_API_KEY_FILE"                      # same name as #1352
 DEFAULTS = {"enabled": False, "autoreload_off_confirmed": False, "max_budget_usd": 3.0, "max_turns": 60, "retry_minutes": 60, "timeout_s": 3600, "key_expires": ""}
 # read-only: reads, searches, `gh ... view|diff`, git reads; nothing that writes or merges (the runner posts the comment itself)
-TOOLS = ["Read", "Glob", "Grep", "Skill", "Bash(gh pr view:*)", "Bash(gh pr diff:*)", "Bash(gh issue view:*)", "Bash(python3 tools/runner/view.py:*)", "Bash(python3 tools/runner/owner_q.py gate:*)",
+TOOLS = ["Read", "Glob", "Grep", "Skill", "Bash(gh pr view:*)", "Bash(gh pr diff:*)", "Bash(gh issue view:*)", "Bash(python3 tools/runner/view.py:*)", "Bash(python3 tools/runner/run_tokens.py:*)", "Bash(python3 tools/runner/owner_q.py gate:*)",
          "Bash(python tools/runner/view.py:*)", "Bash(python tools/runner/owner_q.py gate:*)", "Bash(py tools/runner/view.py:*)", "Bash(py tools/runner/owner_q.py gate:*)",
          "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)"]
 PY_FWD = sys.executable.replace("\\", "/")     # #1766: the interpreter of this runner, forward slashes

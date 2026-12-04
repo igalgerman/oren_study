@@ -50,6 +50,48 @@ def records_with_cloud(since=0, runs=None):
     except Exception: ev = []
     return merge_cloud(jsonl("usage_sessions.jsonl", since, runs), ev, since)
 
+# #2051: real tokens per cloud run. A cloud session writes `TOKENS: input=N output=N cache_read=N` (run_tokens.py prints it) in its comment;
+# the runner copies the numbers into the run's stats.jsonl line. A run line always has the fields (0 = the session did not report).
+RUN_ROLE = {"worker_done": "worker", "fix_done": "fix", "review_pass": "reviewer", "review_fix": "reviewer", "test_pass": "tester", "test_fail": "tester"}
+TOK_FIELDS = ("input", "output", "cache_read")
+_TOK_RE = re.compile(r"^\s*TOKENS:\s*input=(\d+)\s+output=(\d+)\s+cache_read=(\d+)\s*$", re.M)
+
+def parse_tokens(bodies):
+    """pure: comment bodies -> {input, output, cache_read} of the LAST TOKENS line, or None."""
+    found = None
+    for b in bodies or []:
+        for m in _TOK_RE.finditer(str(b or "")): found = dict(zip(TOK_FIELDS, map(int, m.groups())))
+    return found
+
+def run_fields(event, tokens=None):
+    """pure: the fields a run line carries: role + input/output/cache_read ({} for an event that is not a run end)."""
+    role = RUN_ROLE.get(event)
+    if not role: return {}
+    t = tokens or {}
+    return {"role": role, **{k: int(t.get(k) or 0) for k in TOK_FIELDS}}
+
+def missing_token_lines(events):
+    """pure: run lines (RUN_ROLE events) without role or a numeric input/output/cache_read field -> the offending lines (the test fails on any)."""
+    return [e for e in events if isinstance(e, dict) and e.get("event") in RUN_ROLE
+            and not (e.get("role") and all(isinstance(e.get(k), int) for k in TOK_FIELDS))]
+
+def token_report(events, since=0):
+    """pure: stats events -> text lines: tokens per merged issue (input+output+cache_read of all its runs), and per role: runs, cache-read share,
+    average context (input + cache_read per run). Runs that reported 0 tokens are left out of the averages."""
+    runs = [e for e in events if isinstance(e, dict) and e.get("event") in RUN_ROLE and e.get("ts", 0) >= since and all(isinstance(e.get(k), int) for k in TOK_FIELDS)]
+    runs = [e for e in runs if sum(e[k] for k in TOK_FIELDS) > 0]
+    merged = {e["issue"] for e in events if isinstance(e, dict) and e.get("event") == "merged" and e.get("ts", 0) >= since}
+    per = {}
+    for e in runs: per[e["issue"]] = per.get(e["issue"], 0) + sum(e[k] for k in TOK_FIELDS)
+    got = [per[n] for n in merged if n in per]
+    out = [f"Tokens per merged issue: {sum(got) / len(got) / 1000:.0f}k avg over {len(got)} issues" if got else "Tokens per merged issue: no data"]
+    for role in ("worker", "fix", "reviewer", "tester"):
+        r = [e for e in runs if e["role"] == role]
+        if not r: continue
+        tot = sum(sum(e[k] for k in TOK_FIELDS) for e in r) or 1
+        out.append(f"  {role}: {len(r)} runs, cache-read {100 * sum(e['cache_read'] for e in r) / tot:.0f}%, avg context {sum(e['input'] + e['cache_read'] for e in r) / len(r) / 1000:.0f}k, {tot / len(r) / 1000:.0f}k tok per run")
+    return out
+
 def proxy_tokens(lines):
     return sum(t for _, t in session_tokens([r for r in lines if r.get("proxy")]).values())
 
@@ -108,8 +150,8 @@ def shares(t):
     tot = sum(t.values()) or 1
     return {k: 100.0 * v / tot for k, v in t.items()}
 
-def report(lines, cuts, now=None):
-    """pure: the daily one-page text from all records of the last 48 h."""
+def report(lines, cuts, now=None, events=None):
+    """pure: the daily one-page text from all records of the last 48 h. events (#2051): stats.jsonl events -> the real-token lines."""
     now = now or time.time()
     today = totals([r for r in lines if r.get("ts", 0) >= now - DAY])
     before = totals([r for r in lines if now - 2 * DAY <= r.get("ts", 0) < now - DAY])
@@ -124,6 +166,7 @@ def report(lines, cuts, now=None):
         got = shares(pre).get(c["entity"], 0) - shares(post).get(c["entity"], 0)
         out.append(f"Last cut ({c['entity']}): promised {c['promised_pct']:.0f} pts, saved {got:.0f} pts -> {'YES' if got >= 0.8 * c['promised_pct'] else 'NO'}")
     else: out.append("Last cut: none recorded")
+    if events is not None: out += token_report(events, now - 7 * DAY)
     return "\n".join(out)
 
 def screen(gv, hist, running, waiting, plan, now=None, split=""):
@@ -160,7 +203,7 @@ def tick(tell=print, log=print, now=None, alarm=None):
             if alarm: alarm("USAGE-HOOKS", "", "ALARM (usage): " + a)
             else: tell("ALARM (usage): " + a)
         if now - st.get("daily_at", 0) >= DAY:
-            st["daily_at"] = now; (RUNS / "usage_daily.txt").write_text(report(lines, jsonl("usage_cuts.jsonl"), now), encoding="utf-8")
+            st["daily_at"] = now; (RUNS / "usage_daily.txt").write_text(report(lines, jsonl("usage_cuts.jsonl"), now, jsonl("stats.jsonl", now - 7 * DAY)), encoding="utf-8")
         RUNS.mkdir(exist_ok=True); (RUNS / "usage_monitor.json").write_text(json.dumps(st), encoding="utf-8")
     except Exception as e: log(f"usage monitor: {e!r}")
 
@@ -186,7 +229,7 @@ def live_screen(now=None):
 if __name__ == "__main__":
     cmd, now = (sys.argv[1] if len(sys.argv) > 1 else "screen"), time.time()
     lines = records_with_cloud(now - 2 * DAY)
-    if cmd == "report": print(report(lines, jsonl("usage_cuts.jsonl"), now))
+    if cmd == "report": print(report(lines, jsonl("usage_cuts.jsonl"), now, jsonl("stats.jsonl", now - 7 * DAY)))
     elif cmd == "alarm":
         t = totals([r for r in lines if r.get("ts", 0) >= now - DAY]); print(red_alarm(t, _read("governor.json", {})) or "no alarm")
         print(meter_check(t, week_burn(jsonl("usage_hist.jsonl", now - DAY), now), proxy_tokens([r for r in lines if r.get("ts", 0) >= now - DAY]))[1])
