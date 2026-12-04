@@ -43,7 +43,7 @@ def _save(st):
     except OSError: pass
 
 # ---------- pure: model -> the pushed json ----------
-def payload(repo, m, gov, frozen, mode, scrub=None):
+def payload(repo, m, gov, frozen, mode, scrub=None, dot_sync=""):
     """-> {"project", "repo", "state"}; the lists are cut (tasks first, then blocked, then running) until it fits MAX_BYTES."""
     scrub = scrub or SC.scrub
     rows = m.get("rows") or []
@@ -57,6 +57,7 @@ def payload(repo, m, gov, frozen, mode, scrub=None):
     for k in SHOWN: tasks += [{"n": r["n"], "t": t(r, 80), "s": k, "p": r.get("prio") or "-"} for r in by(k)]
     ld = m.get("last_deploy")
     s = {"lanes": CS.cut(scrub(m.get("lanes") or ""), 300), "governor": CS.cut(scrub(gov or ""), 300), "mode": CS.cut(scrub(mode or ""), 60), "frozen": bool(frozen),
+         "dot_sync": CS.cut(scrub(dot_sync or ""), 160),      # #1982 one neutral line: last sync age + sent/acked/answered, STALE when it is
          "counts": {k: len(by(k)) for k in ("running", "needs_you", "blocked", "waiting", "ready")},
          "running": running[:MAX_RUNNING], "blocked": blocked[:MAX_BLOCKED], "tasks": tasks[:MAX_TASKS],
          "deploy": {"at": int(ld["ts"]), "ok": bool(ld.get("ok"))} if ld and ld.get("ts") else None}
@@ -73,6 +74,14 @@ def mode_text(now):
     except (OSError, ValueError): return ""
     if not isinstance(ov, dict) or not ov.get("mode") or (ov.get("until") and ov["until"] < now): return ""
     try: return R.override_text(ov)
+    except Exception: return ""
+
+def dot_sync_text(now):
+    """#1982 the ONE console line of the factory-dot sync, from the bridge's saved state ('' when there is none or it cannot be read)."""
+    try:
+        st = json.loads((R.RUNS / "slack_state.json").read_text(encoding="utf-8"))
+        import dot_factory as DF
+        return DF.sync_line_of(st, now) if isinstance(st, dict) and st.get("dot_sync") else ""
     except Exception: return ""
 
 def is_frozen():
@@ -155,7 +164,7 @@ def tick(now=None, c=None, http=None, model_fn=None, gov_fn=None, repo=None, ctl
         if "model" in st:
             if repo is None:
                 import ghcache; repo = ghcache.REPO
-            body = payload(repo, st["model"], (gov_fn or governor)(), ctl.frozen, mode_text(now))
+            body = payload(repo, st["model"], (gov_fn or governor)(), ctl.frozen, mode_text(now), dot_sync=dot_sync_text(now))
             digest = hashlib.sha1(json.dumps(body, sort_keys=True).encode()).hexdigest()
             if digest != st.get("digest") or now - st.get("pushed", 0) >= PUSH_EVERY_S:
                 code, _ = http("POST", c["url"].rstrip("/") + CS.STATE_PATH, c["push_key"], body)

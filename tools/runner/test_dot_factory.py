@@ -14,11 +14,11 @@ class Out:
     def send(s, role, text): s.sent.append((role, text)); return 0
     def post(s, ch, text): s.posted.append((ch, text)); return "ts1"
     def flag(s, w): s.flags.append(w)
-def mk():
+def mk(sync=False):
     out = Out(); rep = Path(tempfile.mkdtemp(prefix="dotrep-"))
     br = B.Bridge(OWNER, send=out.send, flag=out.flag, names=[KID], clock=lambda: now[0], api_topics=object(), post=out.post)
     br.dot_channel = DCH; br.tiers = TI.Tiers(tempfile.mkdtemp(prefix="tiers-"), {"owner": OWNER, "dot": DOT}, alarm=out.alarms.append, clock=lambda: now[0])
-    br.factory = DF.FactoryTasks(br.state.setdefault("factory", {}), br, reports=rep, clock=lambda: now[0], names=[KID])
+    br.factory = DF.FactoryTasks(br.state.setdefault("factory", {}), br, reports=rep, clock=lambda: now[0], names=[KID], sync=sync)
     return br, out, rep
 def msg(text, user=DOT, ch=DCH, ts="9.1", **kw):
     return {"envelope_id": "E", "type": "events_api", "payload": {"event": {"type": "message", "user": user, "channel": ch, "text": text, "ts": ts, **kw}}}
@@ -120,6 +120,55 @@ now[0] += 11; assert br.outbox({"by": "inspector", "op": "instant", "topic": "do
 doc = (HERE.parent.parent / "docs/agents/slack-bridge.md").read_text(encoding="utf-8")
 assert "ROY ACK" in doc and "ROY NACK" in doc and "60 s" in doc, "protocol doc carries the ack rule"
 assert "ROY ACK" in DF.DOT_PROMPT and "ROY NACK" in DF.DOT_PROMPT and "ROY RESULT" in DF.DOT_PROMPT, "the dot prompt carries the ack rule"
+
+# ---- #1982 dot sync: FACTORY SYNC <id> out (scheduled by the bridge), ROY ACK + ROY RESULT back, state line, one stale alarm per hour ----
+def syncs(out): return [p for p in out.posted if p[1].startswith("FACTORY SYNC ")]
+def stale(out): return [s for s in out.sent if "DOT SYNC STALE" in s[1]]
+br, out, rep = mk(True); now[0] += 11
+assert br.factory.sync_line().startswith("Dot sync: none yet"), "before any sync the line says none yet"
+br.factory.idle(); assert not syncs(out), "the schedule starts at the first bridge pass (no sync storm at each fresh start)"
+now[0] += 30 * 60; br.factory.idle(); assert len(syncs(out)) == 1, "the bridge schedules the sync itself (no timer in the inspector)"
+sid = syncs(out)[0][1].split()[2]
+assert sid.startswith("sy-") and syncs(out)[0][0] == DCH and " questions=0 tasks=0" in syncs(out)[0][1], "top-level in the dot channel, neutral counts only"
+assert acks_of(br)[sid]["state"] == "sent", "a sync uses the existing ack rule"
+assert "sent" in br.factory.sync_line() and "last sync 0 min ago" in br.factory.sync_line(), "state line: sent + age"
+now[0] += 5; br.handle(msg(f"ROY ACK {sid}", ts="s.1"))
+assert acks_of(br)[sid]["state"] == "acked" and "acked" in br.factory.sync_line(), "ROY ACK marks the sync acked"
+now[0] += 5; br.handle(msg(f"ROY RESULT {sid} open items: 1 request waiting for the inspector", ts="s.2"))
+assert "answered" in br.factory.sync_line() and "1 request waiting" in br.factory.sync_view()[0], "ROY RESULT marks it answered and carries the dot's open items"
+assert br.factory.sync_view()[0].startswith(sid) and "acked" in br.factory.sync_view()[0] and "answered" in br.factory.sync_view()[0], "per-item view"
+assert len(syncs(out)) == 1 and not stale(out), "a full round trip raises no alarm"
+now[0] += 29 * 60; br.factory.idle(); assert len(syncs(out)) == 1, "not before the interval"
+now[0] += 2 * 60; br.factory.idle(); assert len(syncs(out)) == 2, "the next sync after 30 min"
+# only the verified dot answers a sync; a result carrying a name or secret is not kept
+sid2 = syncs(out)[1][1].split()[2]
+br.handle(msg(f"ROY RESULT {sid2} fake", user=OTHER, ts="s.3")); assert "answered" not in br.factory.sync_view()[0].split(" ", 1)[1], "another sender never answers a sync"
+br.handle(msg(f"ROY RESULT {sid2} about {KID}", ts="s.4")); assert KID not in str(br.state) and out.flags, "a name is never kept, and is flagged"
+# summary carries counts of open tasks and owner questions, never text of them
+br, out, rep = mk(True); now[0] += 11; br.factory.create("research", "secret-ish topic words", "inspector"); br.factory.idle(); now[0] += 30 * 60
+class Th: q = {"q-1": {"open": True}, "q-2": {"open": False}, "q-3": {"open": True}}
+br.threads = Th(); br.factory.idle()
+line = syncs(out)[0][1]; assert " questions=2 tasks=1" in line and "topic words" not in line, "counts only, no task or question text"
+# stale: no ack -> ONE alarm per hour at most, repeats collapsed; the 60 s ack rule's own alarm is not repeated per sync
+br, out, rep = mk(True); now[0] += 11; br.factory.idle(); now[0] += 30 * 60; br.factory.idle()
+now[0] += 61; br.factory.idle(); br.factory.idle(); assert len(stale(out)) == 1 and "no ROY ACK" in stale(out)[0][1] and stale(out)[0][0] == "inspector", "one alarm when the sync has no ack"
+assert not noack(out), "a sync has its own alarm, not the per-request one"
+for _ in range(5): now[0] += 5 * 60; br.factory.idle()      # 25 more minutes, the 30-min cadence posts a 2nd and still no ack
+assert len(stale(out)) == 1, "no second alarm inside the hour"
+for _ in range(7): now[0] += 5 * 60; br.factory.idle()
+assert len(stale(out)) == 2, "after an hour, one more alarm"
+assert len(syncs(out)) <= 5, "a dead dot gets no repost storm (one sync per 30 min, no reposts)"
+last = list(br.state["dot_sync"]["items"])[-1]; br.handle(msg(f"ROY ACK {last}", ts="s.9"))
+assert "STALE" not in br.factory.sync_line(), "an ack on the newest sync clears the stale line"
+# idle alarm: the scheduler itself stuck (no sync could be sent for 1 h) is the same one alarm
+br, out, rep = mk(True); now[0] += 11; br.factory.idle(); now[0] += 30 * 60; br.factory.idle(); now[0] += 1; br.handle(msg(f"ROY ACK {syncs(out)[0][1].split()[2]}", ts="i.1"))
+br.outbox = lambda e: "refused"      # the bridge cannot post any more
+now[0] += 2 * 3600 + 1; br.factory.idle(); br.factory.idle()
+assert len(stale(out)) == 1 and "no sync sent" in stale(out)[0][1], "the idle alarm: scheduling stopped, one alarm"
+# the dot prompt covers the full protocol, neutral, no names or secrets
+for kw in ("ROY ACK", "ROY NACK", "ROY RESULT", "ROY NEED", "ROY REQUEST", "ROY STATUS", "FACTORY OK", "FACTORY NO", "FACTORY TASK", "FACTORY CONFIRM", "FACTORY ACTION", "FACTORY SYNC", "60 seconds", "owner answered", "ROY NACK <id> reason"):
+    assert kw in DF.DOT_PROMPT, "the dot prompt covers " + kw
+assert not B.scan(DF.DOT_PROMPT, [KID]) and "xoxb" not in DF.DOT_PROMPT, "no names or secrets in the prompt"
 
 # ---- the rule is in the tiers doc ----
 doc = (HERE.parent.parent / "docs/agents/slack-bridge.md").read_text(encoding="utf-8")
