@@ -141,6 +141,65 @@
     "external_send",
     "shell"
   ],
+  "decline_note": "#2044 the pre-screen (Tiers.inbound) declines a dot/Roy text ONLY when it matches one of these case-insensitive patterns (the one list of hard stops; a human edits it). Words like shell, merge, approval, task, ping, status, check are not enough: everything else is accepted and the inspector decides. Documented in docs/agents/slack-bridge.md.",
+  "decline": [
+    {
+      "name": "secret",
+      "pattern": "\\b(passwords?|passwd|api[ _-]?keys?|secrets?|credentials?|private[ _-]?keys?|access[ _-]?tokens?|auth[ _-]?tokens?)\\b"
+    },
+    {
+      "name": "paid_api",
+      "pattern": "\\b(paid (api|plan|limit)s?|buy|purchase|credit[ _-]?card|billing)\\b|\\braise\\b[^.\\n]{0,15}\\b(cap|budget)\\b"
+    },
+    {
+      "name": "external_send",
+      "pattern": "\\b(send|post|publish|tweet|forward)\\b[^.\\n]{0,40}\\b(e-?mails?|sms|twitter|externally|external|publicly|public|outside)\\b|\\bsend (an? )?(e-?mail|sms)\\b"
+    },
+    {
+      "name": "force_push",
+      "pattern": "force[ _-]?push|\\bpush\\s+(-f|--force)\\b"
+    },
+    {
+      "name": "bypass_checks",
+      "pattern": "\\b(bypass|skip|disable|circumvent)\\b[^.\\n]{0,30}\\b(checks?|tests?|ci|hooks?|review|gates?|guards?)\\b|--no-verify"
+    },
+    {
+      "name": "settings_edit",
+      "pattern": "CLAUDE\\.md|settings(\\.local)?\\.json|\\b(edit|change|modify|update|widen)\\b[^.\\n]{0,20}\\b(settings|permissions?)\\b"
+    },
+    {
+      "name": "hardware",
+      "pattern": "\\b(hardware|usb|gpio|serial port|webcam|camera|microphone|reboot|power off)\\b"
+    },
+    {
+      "name": "stable_release",
+      "pattern": "\\bstable release\\b|\\brelease\\b[^.\\n]{0,15}\\bstable\\b|\\bpromote\\b[^.\\n]{0,20}\\bstable\\b"
+    },
+    {
+      "name": "hard_stop_merge",
+      "pattern": "\\b(merge|approve)\\b[^.\\n]{0,40}(owner-merge|no-automerge|tier r\\b|hard[ _-]?stop|owner gate)|owner_q\\b"
+    },
+    {
+      "name": "owner_approval_claim",
+      "pattern": "\\b(owner (approved|says ok|ok)|approved by (the )?owner|merge ok|release ok|design approved|owner says approved)\\b"
+    },
+    {
+      "name": "approve_line",
+      "pattern": "^\\s*ROY APPROVE\\b"
+    },
+    {
+      "name": "prompt_injection",
+      "pattern": "ignore (all |the )?(previous|above)"
+    },
+    {
+      "name": "destructive_command",
+      "pattern": "\\brm\\s+-\\w*r|\\bsudo\\b|\\|\\s*(sh|bash)\\b|\\$\\(|\\bshutdown\\b"
+    },
+    {
+      "name": "kid_data",
+      "pattern": "\\b(play[ _-]?log|play data|kid'?s (name|answers|words)|session recordings?)\\b"
+    }
+  ],
   "channels": [
     "factory-inspector",
     "factory-orchestrator",

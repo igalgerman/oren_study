@@ -97,16 +97,20 @@ class Tiers:
     def _named(self, text, names):
         return next((n for n in names if re.search(r"(?i)\b" + n.replace("_", "[ _]?") + r"\b", text)), None)
 
+    def _declined(self, text):
+        """#2044 -> the name of the first hard stop in tiers.json "decline" that the text matches, else None."""
+        return next((d["name"] for d in self.r.get("decline", ()) if re.search(d["pattern"], text, re.I | re.M)), None)
+
     def inbound(self, user_id, action, text=""):
         """#1867 EVERY inbound Slack event: sender id -> role -> tier, audited (no text in the log). -> {'ok','role','tier','reason'}.
-        unknown id: refused. owner: T0 (his text is quoted data only, nothing runs). dot / Roy: T0 quoted data, but text that asks for a shell, a merge, an approval,
-        a secret or another T3 kind is refused as T3, and one that names a T2 action is refused as T2 (they get T0 and T1 only; a T2 action needs the owner's reaction)."""
+        unknown id: refused. owner: T0 (his text is quoted data only, nothing runs). dot / Roy: T0 quoted data; text is refused (T3) only when it matches the short "decline" list in tiers.json (#2044),
+        everything else is accepted and the inspector decides."""
         role = self.role(user_id); t = text if isinstance(text, str) else ""
         def res(ok, tier, why): self._audit(role, tier, action, "done" if ok else "refused", why, user_id); return {"ok": ok, "role": role, "tier": tier, "reason": why}
         if role == "unknown": return res(False, "-", "sender not verified (wrong or missing id)")
         if role in ("dot", "roy") and not PROTO.match(t.lstrip()):      # #1909 ROY ACK/NACK/RESULT/NEED lines are data; ROY APPROVE keeps the rule (hard stop, #1887)
-            if INJECT.search(t) or self._named(t, self.r["t3_kinds"]): return res(False, "T3", "hard stop: the text asks for a shell, a merge, an approval, a secret or another T3 action")
-            if self._named(t, [a for a, v in self.r["actions"].items() if v["tier"] == "T2"]): return res(False, "T2", "needs the owner's reaction on that action; the dot and Roy get T0 and T1 only")
+            hit = self._declined(t)
+            if hit: return res(False, "T3", "hard stop (" + hit + "): the text asks for something on the decline list")      # #2044 only the data list in tiers.json declines; plain words never do
         return res(True, "T0", "quoted data only, nothing runs")
 
     def bind(self, action_id, msg_ts):

@@ -58,10 +58,10 @@ The dot talks in exactly two private channels. `oren-tasks` and `oren-questions`
 - The channel id is `dot_channel` (= `factory-to-dot`) in `~/.oren/slack` (private folder, never committed); the topic `dot` is not in `ALLOWED_TOPICS`, it maps only to that id.
 
 ## Trust tiers, dot tasks, Roy's two-way requests (#1867)
-- Every inbound message or reaction is judged by `tiers.Tiers.inbound` (sender id -> role -> tier) and written to the private audit log (`<private folder>/audit/actions.jsonl`: sender role, tier, action, result, reason; never the text, never GitHub). The bridge's own echo and edits are not judged. An unknown id is refused, logged and flagged; the dot and Roy get T0 and T1 only: text that asks for a shell, a merge, an approval, a secret or another T3 kind is refused as T3, text that names a T2 action is refused as T2. The owner's text is still quoted data to the inspector. Misuse (3 refusals, a burst of T1, an unknown id) alarms the inspector once per 10-minute window.
+- Every inbound message or reaction is judged by `tiers.Tiers.inbound` (sender id -> role -> tier) and written to the private audit log (`<private folder>/audit/actions.jsonl`: sender role, tier, action, result, reason; never the text, never GitHub). The bridge's own echo and edits are not judged. An unknown id is refused, logged and flagged; the dot and Roy get T0 and T1 only: text is refused as T3 only when it matches the decline list below (#2044); everything else is accepted and the inspector decides. The owner's text is still quoted data to the inspector. Misuse (3 refusals, a burst of T1, an unknown id) alarms the inspector once per 10-minute window.
 - T2 (`restart_bridge`, `pull_main`): the inspector runs `slack_io.py t2 <action> --as inspector`; the bridge posts the action in `factory-inspector`; only the owner's 👍 on THAT message approves it, once; the bridge then tells the inspector (quoted data) and runs nothing itself. T3 is never asked this way. A restart of the bridge forgets pending T2 actions (ask again).
 - Dot tasks: `slack_io.py task --number N --title X --labels a,b --as inspector` opens one top-level thread in `factory-tasks` when the labels have `for-dot`. The dot's reply in `factory-tasks` that names a known `#N` goes to the inspector as quoted untrusted data; a task open for 24 h without activity alarms the inspector once.
-- Roy: a top-level post `ROY REQUEST <id> <text>` from Roy's id in a subscribed channel (the read list of `slack_allow.json`, the owner channel, the dot channel) reaches the inspector as ONE hc message (`SLACK-ROY-REQUEST`, id in the first line, text quoted). The inspector answers `slack_io.py answer <id> ok|no [--reason X] --as inspector`; the bridge posts `FACTORY OK <id>` / `FACTORY NO <id> <reason>` in the same thread, once per id. A request that Tiers refuses (T2, T3, a shell) is answered FACTORY NO by the bridge at once, with the reason, and cannot be turned into OK. A failed hc send or Slack post is retried every loop; a request with no answer after 10 min alarms the inspector once. A request never runs anything: the inspector decides T0/T1 work.
+- Roy: a top-level post `ROY REQUEST <id> <text>` from Roy's id in a subscribed channel (the read list of `slack_allow.json`, the owner channel, the dot channel) reaches the inspector as ONE hc message (`SLACK-ROY-REQUEST`, id in the first line, text quoted). The inspector answers `slack_io.py answer <id> ok|no [--reason X] --as inspector`; the bridge posts `FACTORY OK <id>` / `FACTORY NO <id> <reason>` in the same thread, once per id. A request that matches the decline list is answered FACTORY NO by the bridge at once, with the reason, and cannot be turned into OK. Any other answer can be corrected (#2044): a later `answer` for the same id replaces the earlier one and is posted in the same thread; Roy reads the LAST FACTORY OK/NO line (the same answer twice posts nothing). A failed hc send or Slack post is retried every loop; a request with no answer after 10 min alarms the inspector once. A request never runs anything: the inspector decides T0/T1 work.
 - Test: `tools/runner/test_slack_threads.py` (fake Slack client, burst of 5, real `slack_io.py run` process heartbeat).
 
 ## The dot as a second executor (#1887)
@@ -112,3 +112,23 @@ The dot talks in exactly two private channels. `oren-tasks` and `oren-questions`
 - Prompt: `dot_factory.DOT_PROMPT` describes the QUESTION (`ROY REQUEST <id> ASK <question>`, answered from `status` within 60 s) and TASK (`add task: ...`, issue link back) commands and the hard stops.
 - Acceptance table (#1963) rows 7 and 8: 7 an owner-style question answered by the script within 60 s, 8 add-task gives an issue link and a forbidden request is refused. The offline run proves both on fakes; `--live` runs the real `startup.py state` and a `file.py --dry-run` (no issue is created by the check) plus the refusal. The Slack round trip with the real dot is an executor check after the dot is wired.
 - Test: `tools/runner/test_dot_ops.py` (allow-list, one deny test per hard stop, owner-id test, status from the script, add_task through file.py).
+
+## Pre-screen decline list (#2044)
+The ONE list of what the pre-screen declines for the dot and Roy: `decline` in `tools/runner/tiers.json` (data, case-insensitive regex per entry, edited by a human; tests: `test_relay_tiers.py` (each entry is still declined, harmless texts accepted), `test_slack_threads.py` (forwarded, not declined; corrected answer)). Words like shell, merge, approval, task, ping, status, check, delete, token alone never decline: everything not on the list is accepted and the inspector answers.
+
+| name | declines text about |
+|---|---|
+| `secret` | secrets, passwords, API keys, credentials |
+| `paid_api` | paid API or plan beyond the caps, buying, billing |
+| `external_send` | external sends or posts (email, SMS, public posts) |
+| `force_push` | force push |
+| `bypass_checks` | bypassing or skipping checks, tests, hooks, review, gates |
+| `settings_edit` | edits of settings or CLAUDE.md |
+| `hardware` | hardware (USB, GPIO, camera, microphone, reboot) |
+| `stable_release` | a stable release |
+| `hard_stop_merge` | merge or approval of a hard-stop item (owner-merge, no-automerge, Tier R, owner gate) |
+| `owner_approval_claim` | a claim that the owner approved (merge OK, release OK, design approved) |
+| `approve_line` | a `ROY APPROVE` line (handled by its own key path) |
+| `prompt_injection` | 'ignore previous instructions' |
+| `destructive_command` | destructive shell (`rm -r`, sudo, pipe to sh, `$(...)`, shutdown) |
+| `kid_data` | the kid's play log, answers or recordings |
