@@ -121,6 +121,14 @@ doc = (HERE.parent.parent / "docs/agents/slack-bridge.md").read_text(encoding="u
 assert "ROY ACK" in doc and "ROY NACK" in doc and "60 s" in doc, "protocol doc carries the ack rule"
 assert "ROY ACK" in DF.DOT_PROMPT and "ROY NACK" in DF.DOT_PROMPT and "ROY RESULT" in DF.DOT_PROMPT, "the dot prompt carries the ack rule"
 
+# ---- #1990 a top-level ROY ACK for a dq request is not swallowed by the factory ack path: the DotLink gets it ----
+import slack_threads as ST
+br, out, rep = mk(); br.dot = ST.DotLink(out.post, DOT, "U0BOT0001", {}, clock=lambda: now[0], channel=DCH)
+br.outbox({"op": "dot", "text": "q", "by": "inspector"}); br.flush(); dq = list(br.dot.pending)[0]
+out.sent.clear(); br.handle(msg(f"ROY ACK {dq}"))
+assert dq not in br.dot.pending and len(out.sent) == 1 and dq in out.sent[0][1], "dq ACK reaches the DotLink and clears the request"
+br.handle(msg(f"ROY ACK {dq}")); assert len(out.sent) == 1, "idempotent"
+
 # ---- the rule is in the tiers doc ----
 doc = (HERE.parent.parent / "docs/agents/slack-bridge.md").read_text(encoding="utf-8")
 assert "FACTORY TASK" in doc and "never shell" in doc and "never auto-merged" in doc, "dot executor rule documented"

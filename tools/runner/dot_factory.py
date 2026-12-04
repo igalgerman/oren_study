@@ -39,7 +39,9 @@ class FactoryTasks:
     def _ack(self, text):
         m = ACK_RE.fullmatch((text or "").strip())
         if not m: return False
-        verb, key, why = m.groups(); a = self.acks.get(key)
+        verb, key, why = m.groups()
+        if key.startswith("dq-"): return False      # #1990 a dq request is the bridge's DotLink: its ROY ACK|NACK must reach it
+        a = self.acks.get(key)
         if a is None or a["state"] not in ("sent", "no-ack"): return True       # an unknown or already answered id is ignored (no state change)
         if verb == "ACK": a["state"] = "acked"
         else:
