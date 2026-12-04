@@ -292,7 +292,8 @@ def merge_state(n, issue_comments, question_comments):
     qs = [c for c in gq if f"`review-{n}`" not in (c.get("body") or "")]
     if not qs: return "none"
     # #2096: an answer to ANY question of this gate (the reviewer's own too) opens it; a duplicate closed by an ANSWERED marker alone keeps nothing closed
-    return "open" if gate(n, issue_comments, gq) else "closed"
+    # #2114: the answer may sit on a question with only the '**#n**' header (no gates marker): match like gate() does, on all questions
+    return "open" if gate(n, issue_comments, question_comments) else "closed"
 
 GATE_TRIES = (LONG_S, LONG_S, LONG_S)               # #908/#912: a read that times out (PC at 100% CPU) is retried, 3 tries, never quick()
 RL_WAITS, RL_CAP = 2, 300                          # #911: waits for a rate-limit reset per try, longest single wait (s)
