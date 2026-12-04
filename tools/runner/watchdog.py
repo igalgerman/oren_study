@@ -1819,7 +1819,7 @@ def slack_bridge_tick():
     def restart(): SI.stop(beat); log(f"slack bridge: restart rc={SI.start()}")
     def code_ts():   # #2008: commit time of the newest main commit touching the bridge's files
         try:
-            out = subprocess.run(["git", "-C", str(R.ROOT), "log", "-1", "--format=%ct", "--", *SB.bridge_files(R.ROOT)], capture_output=True, text=True, timeout=20).stdout.strip()
+            out = subprocess.run(["git", "-C", str(R.ROOT), "log", "-1", "--format=%ct", "--", *SB.bridge_files(R.ROOT)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20).stdout.strip()
             return float(out) if out else None
         except (OSError, ValueError, subprocess.SubprocessError): return None
     before = st.get("code_restart")
