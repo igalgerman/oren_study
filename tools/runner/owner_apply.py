@@ -2,13 +2,14 @@
 The applier runs tools/owner_scripts/<name> by itself when ALL hold: the script is on the allow-list (owner_apply_allow.json, by kind), the
 owner approved that exact allow-list (digest, recorded only while his gate on the issue is OPEN), the source has --check, a backup and an
 Undo line, it has no hard stop (settings, permissions, instruction files, credentials/secrets, force push), and its --check exits 0.
-Otherwise: nothing runs, one owner to-do item is filed. Every run/refusal = one audit row in <OREN_HOME or ~/.oren>/owner_apply/audit.jsonl
+Otherwise: nothing runs, one owner to-do item is filed. Every run/refusal = one audit row in the private data folder of tools/playlog.py (owner_apply/audit.jsonl)
 (private, never in the repo); a run posts one line: what changed, backup and undo come from the script's own output.
 CLI: owner_apply.py run <script.py> | approve (needs `owner_q.py gate #2025` OPEN) | summary (one daily line)
 Docs: docs/agents/owner-apply.md. The agents never edit the allow-list without the owner's word."""
 import argparse, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
 SCRIPTS = HERE.parent / "owner_scripts"
 ALLOW = HERE / "owner_apply_allow.json"
 ISSUE = 2025
@@ -19,7 +20,7 @@ HARD = [  # (reason, regex) over the script source: these are never automated
     ("force push", r"--force|push\s+-f\b|force-with-lease"),
 ]
 
-def homedir(): return Path(os.environ.get("OREN_HOME") or Path.home() / ".oren") / "owner_apply"
+def homedir(): return Path(__import__("playlog").HOME) / "owner_apply"   # the private data folder, same as tools/playlog.py
 def load_allow(): return json.loads(ALLOW.read_text(encoding="utf-8"))
 def digest(allow): return hashlib.sha256(json.dumps(allow["kinds"], sort_keys=True).encode()).hexdigest()
 
@@ -97,7 +98,7 @@ def tick(scripts=None, allow=None, home=None, todo=None, now=None):
     return out
 
 def _todo(title):
-    r = subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "oren", "--issue", str(ISSUE), "--title", title, "--steps", "Open the issue|Run the script by hand"], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "infra", "--issue", str(ISSUE), "--title", title, "--steps", "Open the issue|Run the script by hand"], capture_output=True, text=True)
     if r.returncode != 0: print("owner_apply: could not file the owner to-do item: " + (r.stderr or r.stdout).strip()[:200], file=sys.stderr)
     return r.returncode == 0
 

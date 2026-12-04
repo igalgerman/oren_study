@@ -4,7 +4,7 @@
 
 ## Allow-list
 `tools/runner/owner_apply_allow.json`: kinds -> script names (game_checkout: 796, slack_channels: 2010, snapshots: 1951). Repo/GitHub settings, `config.local` keys and labels kinds are added there the same way, each by a reviewed PR.
-The owner's word covers exactly this list (a digest, stored in the private `<OREN_HOME or ~/.oren>/owner_apply/approved.json`). `owner_apply.py approve` records it only while `owner_q.py gate #2025` is OPEN. Any change to the list changes the digest, so the applier refuses until he approves again.
+The owner's word covers exactly this list (a digest, stored in the private `~/.oren/owner_apply/approved.json`). `owner_apply.py approve` records it only while `owner_q.py gate #2025` is OPEN. Any change to the list changes the digest, so the applier refuses until he approves again.
 
 ## It runs a script only when
 on the list + list approved + source has `--check`, a backup and an Undo + no hard stop + its `--check` exits 0. A script is on main only after its PR passed the independent review and the runner merged it; the applier does not check that itself.
