@@ -847,6 +847,17 @@ assert W.reviewed_pass(_tr[0]) and W.reviewed_pass(_tr[1]) and not W.reviewed_pa
 assert W.waiting_reviews(_tr, _n, tier_r={702, 704}) == [703, 704, 705], W.waiting_reviews(_tr, _n, tier_r={702, 704})
 assert W.waiting_reviews([dict(_tr[3], labels=_lb("no-automerge"))], _n, tier_r={704}) == []                # owner-only label: never a review nudge (#542)
 print("ok #1708 reviewed Tier R PR is not waiting for review")
+# #2002: a PASS on the current head + Tier R by path / issue label gives no idle alarm even when an issue label read fails; old head or no PASS still does
+_pw = lambda p, f=lambda n: ["P2"]: W.pass_waits_for_owner(p, f)
+_ptier = lambda p: {p["number"]} if W.reviewed_pass(p) and _pw(p) else set()
+_p1 = dict(_tr[2], body="Fixes #1", files=[{"path": "tools/runner/merge_ok.py"}])        # Tier R by path
+assert _pw(_p1) and _pw(_p1, lambda n: None), "path is judged even when the issue label read fails"
+assert _pw(dict(_tr[2], body="Fixes #1"), lambda n: ["owner-merge"]) and _pw(dict(_tr[2], body="Fixes #1"), lambda n: None)
+assert not _pw(dict(_tr[2], body="Fixes #1")), "a plain PR is not owner-only"
+assert W.waiting_reviews([_p1], _n, tier_r=set()) == [703] and W.waiting_reviews([_p1], _n, tier_r=_ptier(_p1)) == [], "PASS-reviewed Tier R PR: no alarm"
+_p2 = dict(_tr[3], body="Fixes #1", files=[{"path": "tools/runner/merge_ok.py"}])        # PASS on an OLD head
+assert W.waiting_reviews([_p2], _n, tier_r=_ptier(_p2)) == [704], "moved head, no new review: still counted"
+print("ok #2002 owner-only PASS PR is not an idle alarm")
 assert not hasattr(W, "owner_merge_due")                                          # #904: the 12 h note is gone
 _calls, _notes = [], []
 _saved = W.R.hc_json, W.R.gh, W.tell, W.windows, W.OQ.post
@@ -1589,6 +1600,32 @@ finally:
     r.remote.start = _saved_remote
 if r.LOCAL_LANES == 0: assert r.local_lane_free(7) is False              # 0 local lanes (config now): never free, no gh call
 print("ok cloud fallback (#137)")
+# #1841: a re-run of a batch whose PR is merged is DONE, not STUCK; a closed issue is never blocked; a real "DONE but no PR at all" still is
+_sv = {k: getattr(r, k) for k in ("gh", "find_pr_merged", "issue_state_live", "cur_repo")}
+def _pr_view(state, body, head="claude/x"):
+    return lambda *a, **k: (0, json.dumps({"state": state, "body": body, "headRefName": head}))
+try:
+    r.cur_repo = lambda: r.REPO
+    r.find_pr_merged = lambda n: False; r.issue_state_live = lambda n: "OPEN"
+    r.gh = _pr_view("MERGED", "Fixes #2002\nFixes #2004")
+    assert r.merged_elsewhere(2004, "RESULT: DONE https://github.com/%s/pull/77" % r.REPO), "merged PR with Fixes for the issue: done"
+    r.gh = _pr_view("MERGED", "Fixes #5")
+    assert not r.merged_elsewhere(2004, "RESULT: DONE https://github.com/%s/pull/77" % r.REPO), "a merged PR of another issue is not this one"
+    r.gh = _pr_view("OPEN", "Fixes #2004")
+    assert not r.merged_elsewhere(2004, "RESULT: DONE https://github.com/%s/pull/77" % r.REPO), "an open PR is not merged"
+    assert not r.merged_elsewhere(2004, "RESULT: DONE"), "DONE with no PR at all stays blocked"
+    r.find_pr_merged = lambda n: True
+    assert r.merged_elsewhere(2004, "RESULT: DONE"), "a merged lane/<n> PR"
+    r.find_pr_merged = lambda n: False; r.issue_state_live = lambda n: "CLOSED"
+    assert r.merged_elsewhere(1861, ""), "closed issue (1861/1862): no 'no open PR'"
+finally:
+    for k, v in _sv.items(): setattr(r, k, v)
+assert issubclass(r.EndedMerged, r.Ended)
+_s = Path(r.__file__).read_text(encoding="utf-8")
+assert _s.count("merged_elsewhere(n, res)") == 2 and "isinstance(e, EndedMerged)" in _s, "both 'no open PR' sites and the Ended handler use it"
+# batch PR with 3 Fixes + the batch issue: GitHub closes all four at merge (the runner appends the batch issue's own Fixes line)
+assert r.pr_issues("Fixes #2002\nFixes #1983\nFixes #1841\nFixes " + r.REPO + "#2004") == [2002, 1983, 1841, 2004]
+print("ok #1841 merged batch re-run is done")
 # #248: watchdog backstop: reap run windows of closed issues, escalate stuck runs
 import json
 _rt = [{"name": f"run-{n}", "state": "live", "address": f"a{n}"} for n in (1, 2, 3, 4)] + [{"name": "run-pass-9", "state": "live", "address": "ap"}, {"name": "run-5", "state": "finished", "address": "a5"}]
@@ -1912,7 +1949,7 @@ assert 'finish_issue(n, merge_close_text(' in _src and 'gh("issue", "close", str
 _i = _src.index('finish_issue(n, merge_close_text(')
 assert _src.rindex("deploy_main(log)", 0, _i) < _i                                     # closes only after the merge + deploy step
 _e = _src.index("    except Ended as e:", _i); _e2 = _src.index("    except Parked", _e)   # #1343: the Ended (GitHub closed it at merge) path runs the same gate
-assert "if find_pr_merged(n):" in _src[_e:_e2] and "finish_issue(n, " in _src[_e:_e2] and "live=live_proof_retry()" in _src[_e:_e2], _src[_e:_e2]
+assert "if find_pr_merged(n) or isinstance(e, EndedMerged):" in _src[_e:_e2] and "finish_issue(n, " in _src[_e:_e2] and "live=live_proof_retry()" in _src[_e:_e2], _src[_e:_e2]
 print("ok #652 close on merge + deploy, #744 only with a LIVE line")
 assert _pregen_popens == [], _pregen_popens          # #325: no test path launched the real pregen.js
 print("ok #325 no real pregen under tests")

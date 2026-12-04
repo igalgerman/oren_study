@@ -14,7 +14,7 @@ Usage:
   python tools/runner/owner_q.py gate <project|owner/repo>#<n>  # #977: the same for issue n of another console project's repo
 A PR whose issue is owner-gated (an owner question about it exists) never merges while that gate is CLOSED (#636, merge_gate).
 """
-import hashlib, json, os, re, shutil, subprocess, sys, threading, time
+import contextlib, hashlib, json, os, re, shutil, subprocess, sys, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -288,10 +288,11 @@ def merge_state(n, issue_comments, question_comments):
     or 'error' (unreadable: the caller refuses). #739: only a question marked `--gates n` counts; a plain worker question (access, how-to) does not. Its own reviewer's PURPLE question (window review-<n>) is no merge gate:
     'hold' parks the issue anyway, 'merge-safe' merges by design."""
     if issue_comments is None or question_comments is None: return "error"
-    qs = [c for c in question_comments if KEY_RE.search(c.get("body") or "") and n in gates_of(c.get("body"))   # #739: only a question marked as a gate (--gates n) gates the merge; a plain worker question never does
-          and f"`review-{n}`" not in (c.get("body") or "")]
+    gq = [c for c in question_comments if KEY_RE.search(c.get("body") or "") and n in gates_of(c.get("body"))]   # #739: only a question marked as a gate (--gates n) gates the merge; a plain worker question never does
+    qs = [c for c in gq if f"`review-{n}`" not in (c.get("body") or "")]
     if not qs: return "none"
-    return "open" if gate(n, issue_comments, qs) else "closed"
+    # #2096: an answer to ANY question of this gate (the reviewer's own too) opens it; a duplicate closed by an ANSWERED marker alone keeps nothing closed
+    return "open" if gate(n, issue_comments, gq) else "closed"
 
 GATE_TRIES = (LONG_S, LONG_S, LONG_S)               # #908/#912: a read that times out (PC at 100% CPU) is retried, 3 tries, never quick()
 RL_WAITS, RL_CAP = 2, 300                          # #911: waits for a rate-limit reset per try, longest single wait (s)
@@ -406,12 +407,39 @@ def _is_real_gh(f):
     try: return f is R.gh or (f.__name__ == "gh" and f.__code__.co_filename == R.gh.__code__.co_filename)
     except AttributeError: return False
 
-def comments(n, gh=None):
+READ_TRIES = 3                                       # #2093: a failed GraphQL read is tried again before comments() gives up
+
+def _read_retry(call, args, tries=None):
+    """#2093: call('api', *args) up to READ_TRIES times with a short sleep; each failure logs the gh return code and the first line of stderr once. -> (rc, text) of the last try."""
+    tries = tries or READ_TRIES
+    for i in range(tries):
+        rc, txt = call("api", *args)
+        if not rc: return rc, txt
+        first = (str(txt or "").strip().splitlines() or [""])[0][:200]
+        try: print(f"owner_q: gh read failed (try {i + 1}/{tries}) rc={rc}: {first}", file=sys.stderr)
+        except Exception: pass
+        if i < tries - 1:
+            left = ghcache.quick_left()                  # inside a quick() budget (post, ask): no sleeping past it, the queue retries later
+            if left is not None and left <= 1 + i: break
+            time.sleep(1 + i)
+    return rc, txt
+
+LAST_WHY = ""                                        # #2095: reason of the last failed comments() read ('' = none)
+
+def _is_question_issue(n):
+    s = _state()
+    return n == s.get("issue") or n in (s.get("archives") or [])
+
+def comments(n, gh=None, why=None):
     """All comments of issue n, oldest first, with author login, url and the reacting users (`gh issue view --json comments` has no
     reaction logins, so every owner thumbs-up was invisible). GraphQL, first:100 + after-cursor loop. None when unreadable.
     A test fake gh is called as gh('api', 'graphql', ...); the real one runs plain `gh api`.
     #911: reaction users are fetched only for the pinned questions issue (gate() and the archive read reactions of question comments only;
-    an archived question carries its reaction as a marker): a read of any other issue costs ~1 point instead of ~9 per page."""
+    an archived question carries its reaction as a marker): a read of any other issue costs ~1 point instead of ~9 per page.
+    #2095: `why` (a list) gets the reason of a failed read (e.g. the budget guard's 'retry in N s'); the pinned questions issue and its
+    archives are exempt from slow mode (the merge-path rule: only the critical rule stops them)."""
+    global LAST_WHY
+    LAST_WHY = ""
     hit = _cached(n)
     if hit is not None: return hit                    # #912: 60 s cache (the App-token GraphQL query runs at most once a minute per issue)
     call = gh or GH
@@ -420,9 +448,12 @@ def comments(n, gh=None):
     out, cur = [], ""
     for _ in range(MAX_PAGES):
         args = ["graphql", "-f", f"query={_CQ if n == _state().get('issue') else _CQ_PLAIN}", "-f", f"o={owner}", "-f", f"r={name}", "-F", f"n={int(n)}"] + (["-f", f"c={cur}"] if cur else [])
-        with ghcache.gate_read():                      # #911: a gate read may use the owner login when the app is limited
-            rc, txt = call("api", *args)
-        if rc: return None
+        with ghcache.gate_read(), (ghcache.merge_reads() if _is_question_issue(n) else contextlib.nullcontext()):   # #911: owner login fallback; #2095: no slow mode
+            rc, txt = _read_retry(call, args)                  # #2093: retried
+        if rc:
+            LAST_WHY = (txt or "").strip()[:200]
+            if why is not None and LAST_WHY: why.append(LAST_WHY)
+            return None
         try:
             data = json.loads(txt)["data"]
             ghcache.log_cost("gate", (data.get("rateLimit") or {}).get("cost"))          # #911: measured, `ghcache.py graphql` sums it
@@ -786,7 +817,7 @@ def main(argv):
         print(url or ("already posted" if url == "" else "GitHub is busy: queued, the watchdog posts it within a minute or two")); return 0
     if argv == ["open"]:
         qs = open_list()
-        if qs is None: print("could not read GitHub (gh)"); return 1
+        if qs is None: print("unreadable, retry: could not read GitHub (gh), this is NOT 'no open questions'" + (": " + LAST_WHY if LAST_WHY else "")); return 1
         rows = [f"{q['key']}  {q['window']}  {q['text']}  {q['url']}" for q in qs] + [f"{k}  answered, record queued (the App posts it when it can write)" for k in sorted(queued_keys())]   # #897
         print("\n".join(rows) or "no open questions"); return 0
     if len(argv) in (2, 3) and argv[0] == "answered":
@@ -805,7 +836,7 @@ def main(argv):
     if len(argv) == 2 and argv[0] == "gate":
         n = int(argv[1].lstrip("#"))
         ics, qcs = gate_read(n)                              # #908: retried with a longer timeout
-        if qcs is None or ics is None: print("could not read GitHub (gh)"); return 2
+        if qcs is None or ics is None: print("unreadable, retry: could not read GitHub (gh), this is NOT an answer" + (": " + LAST_WHY if LAST_WHY else "")); return 2
         got = gate(n, ics, qcs)
         print(("OPEN: " + " | ".join(got)) if got else f"CLOSED: no owner_q answer for #{n} (free comments never count, #608)")
         return 0 if got else 1

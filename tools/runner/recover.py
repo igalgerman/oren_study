@@ -506,11 +506,11 @@ def refresh(role, d):
     d["tell"]("orchestrator" if role == "inspector" else "inspector", f"REFRESH: {role} restarted fresh from its handoff")
     return (0 if rc == 0 else 1), line
 
-def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=None):
+def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=None, hard=False):
     """The ONE real refresh (#923), used by `recover.py refresh <role>` and by the watchdog's handoff_tick (#924). -> (rc, line)
     #1654 mid_turn: a never-idle role (config handoff_never_idle_roles) whose HANDOFF NOW was sent at sent_at is refreshed while 'working'."""
     import handoff
-    mid_turn = bool(mid_turn) and sent_at is not None and role in tuple(R.CFG.get("handoff_never_idle_roles", ("orchestrator",)))
+    mid_turn = bool(mid_turn) and sent_at is not None and (bool(hard) or role in tuple(R.CFG.get("handoff_never_idle_roles", ("orchestrator",))))      # #2098 hard: over the hard cap any role
     def find(r):
         for t in R.hc_json("ls", "--all", "--json").get("terminals", []):
             if t.get("state") == "live" and control_role(t) == r: return t
