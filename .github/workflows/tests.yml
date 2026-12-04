@@ -104,7 +104,7 @@ jobs:
     # INFRA side only (#152, #794): runner / watchdog / ask / panel tests, python + node, no install, < 1 min.
     # A game-only checkout has no tools/: the steps skip and the job is green.
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10      # #2046: passing runs take ~4m50s, a 5 min cap cancelled them at the end
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
