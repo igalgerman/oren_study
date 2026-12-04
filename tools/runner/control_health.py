@@ -34,6 +34,15 @@ def hhmm(t): return time.strftime("%H:%M", time.localtime(t))
 def _lines(screen):
     return [l.rstrip() for l in screen.splitlines() if l.strip() and not set(l.strip()) <= set("─╌│ ")]
 
+PROSE = re.compile(r"^(\s{2,}(?!\s*⎿)|\s*[●•*>|\-]\s|\s*\d+[.)]\s)")
+PROMPT = re.compile(r"^\s*[❯>]\s*$|\? for shortcuts|bypass permissions|auto-accept|shift\+tab", re.I)
+
+def surface(lines):
+    """#2101: the real error surface = the last 3 lines above the prompt box / status line, never the agent's reply
+    (bullets, quotes, deep indent). A reply that talks about a rate limit is prose, not an error screen."""
+    keep = [l for l in lines if not PROMPT.search(l)]
+    return [l for l in keep[-3:] if not PROSE.match(l)]
+
 def _status(d):
     s = d.get("status")
     s = s if isinstance(s, dict) else {"state": s}
@@ -80,7 +89,9 @@ def _one(role, addr, io, now, r, sent, pats, dlg, appr_s, frozen_s):
     if screen:
         text = "\n".join(tail)
         dialog = state == "blocked" or any(d.search(text) for d in dlg)
-        if any(p.search(text) for p in pats): bad = "error"
+        hit = next(((p.pattern, l) for l in surface(tail) for p in pats if p.search(l)), None) if state not in ("working", "done") else None
+        if hit:
+            bad = "error"; io.log(f"control_health: {role} error pattern {hit[0]!r} matched line {hit[1][:120]!r}")
         elif dialog and TRUST not in screen.lower():
             r.setdefault("appr", now)
             if now - r["appr"] >= appr_s: bad = "approval"
