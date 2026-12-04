@@ -28,10 +28,10 @@ Script: `python3 tools/runner/slack_e2e.py` (fakes only; writes `reports/slack-e
 | # | case | covered by | last test |
 |---|---|---|---|
 | 1 | Dot to factory request, OK/NO in thread | slack_e2e (PASS) | 2026-12-04 00:33 |
-| 2 | Factory to dot, ACK/NACK, no ack = alarm + one repost | PR 2 of the chain | - |
-| 3 | Dot research task, result in reports/dot | PR 2 | - |
-| 4 | Owner approval through the dot | PR 2 | - |
-| 5 | Owner DM | PR 2 | - |
+| 2 | Factory to dot, ACK/NACK, no ack = alarm + one repost | slack_e2e (PASS, fake events) | 2026-12-04 07:25 |
+| 3 | Dot research task, result in reports/dot | slack_e2e (PASS, fake events) | 2026-12-04 07:25 |
+| 4 | Owner approval through the dot | slack_e2e (PASS, fake events) | 2026-12-04 07:25 |
+| 5 | Owner DM | slack_e2e (PASS, fake events) | 2026-12-04 07:25 |
 | 6 | Owner questions: thread, reaction, chat answer | PR 3 | - |
 | 7 | Merge cards, alarms, news, pinned index, digest | PR 3 | - |
 | 8 | Own echo no alarm, stranger once | slack_e2e (PASS) | 2026-12-04 00:33 |

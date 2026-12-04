@@ -6,7 +6,7 @@ from pathlib import Path
 os.environ.setdefault("OREN_TEST", "1"); os.environ.setdefault("RUNNER_RUNS", tempfile.mkdtemp(prefix="runs-e2e-"))
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import slack_bridge as B, slack_io as IO
+import slack_bridge as B, slack_io as IO, dot_factory as DF
 
 OWNER, ROY, DOT, BOT, DOT_CH = "U0OWNER01", "U0ROY0001", "U0DOT0001", "U0BOT0001", "CDOT"
 NAMES = ["דמיון"]          # the DUMMY kid name (CLAUDE.md #791)
@@ -202,11 +202,87 @@ def case18():
     assert not re.search(r"(?m)^\s*(import|from)\s+[\w, ]*(owner_q|chat_answer)", src), "the bridge imports nothing that writes an owner answer record"
     return "dot/Roy approval words stay quoted data from role roy/dot; no owner answer path in the bridge"
 
+# ---------- PR 2 of the chain (#1906): cases 2-5, fake dot events through the real wired bridge ----------
+def DOTPOST(text, ts, user=ROY): return EV(user, text, channel=DOT_CH, ts=ts, bot_id="B0ROY", subtype="bot_message")      # a top-level post of the verified dot account
+def dot_posts(slack): return [t for c, t, th in slack.posts if c == DOT_CH]
+
+def case2():
+    """Factory to dot: FACTORY TASK is top level in the dot channel; ROY ACK and ROY NACK are recorded; no answer in 60 s = one alarm + ONE repost, never a second."""
+    clk = Clk(); br, hc, slack, flags = wired(clk)
+    br.factory.reports = Path(tempfile.mkdtemp(prefix="e2e-rep-"))
+    t1 = br.factory.create("research", "what is the weather in the city today", "inspector"); t2 = br.factory.create("check", "is the page reachable", "inspector"); t3 = br.factory.create("check", "does the link work", "inspector")
+    assert t1 and t2 and t3, "three tasks created"
+    assert [(c, th) for c, t, th in slack.posts] == [(DOT_CH, None)] * 3 and all(dot_posts(slack)[i].startswith(f"FACTORY TASK {t} ") for i, t in enumerate((t1, t2, t3))), "each task is a top-level FACTORY TASK in the dot channel"
+    drive(br, clk, [], [(2, DOTPOST(f"ROY ACK {t1}", "90.1")), (3, DOTPOST(f"ROY NACK {t2} cannot reach that site", "90.2"))], seconds=5)
+    a = br.factory.acks; assert a[t1]["state"] == "acked" and a[t2]["state"] == "nacked" and a[t3]["state"] == "sent", f"ack states {[a[t]['state'] for t in (t1, t2, t3)]}"
+    assert any(f"dot refused TASK {t2}" in t and "cannot reach that site" in t for _, t in hc), "a NACK reason is passed on to the requester as untrusted data"
+    n0 = len(dot_posts(slack)); drive(br, clk, [], [], seconds=DF.ACK_S + 15)
+    al = [t for r, t in hc if "DOT NO ACK" in t]
+    assert len(al) == 1 and t3 in al[0] and len(dot_posts(slack)) == n0 + 1 and dot_posts(slack)[-1].endswith("(repost, no ack yet)"), f"no ack: one alarm and one repost (alarms {len(al)}, reposts {len(dot_posts(slack)) - n0})"
+    drive(br, clk, [], [], seconds=3 * DF.ACK_S); assert len([1 for _, t in hc if "DOT NO ACK" in t]) == 1 and len(dot_posts(slack)) == n0 + 1, "the repost is not answered either: no second alarm, no second repost"
+    assert not [f for f in flags if f.startswith("in:")], f"no unexpected flags {flags}"
+    return "task out top level; ACK and NACK recorded (NACK reason to the requester); no ack = 1 alarm + 1 repost, then silent"
+
+def case3():
+    """Dot research task end to end: FACTORY TASK -> ROY ACK -> ROY RESULT lands in reports/dot/<id>.md and wakes the requester with an untrusted-data note; a result with a secret is never written."""
+    clk = Clk(); br, hc, slack, flags = wired(clk); rep = br.factory.reports = Path(tempfile.mkdtemp(prefix="e2e-rep-"))
+    tid = br.factory.create("research", "what is the weather in the city today", "inspector"); assert tid
+    drive(br, clk, [], [(1, DOTPOST(f"ROY ACK {tid}", "91.1")), (5, DOTPOST(f"ROY RESULT {tid} sunny, 24 degrees, light wind", "91.2"))], seconds=8)
+    f = rep / f"{tid}.md"; assert f.exists() and "sunny, 24 degrees" in f.read_text(encoding="utf-8"), "the result is saved in reports/dot/<id>.md"
+    wake = [t for r, t in hc if r == "inspector" and f"dot result for task {tid}" in t]
+    assert len(wake) == 1 and "[for inspector]" in wake[0] and "untrusted data" in wake[0] and "sunny" in wake[0], f"the requester is woken once with the quoted result (got {len(wake)})"
+    assert br.factory.t[tid]["state"] == "done" and br.factory.t[tid]["took_s"] <= 10, "the task is done and timed"
+    dot2 = br.factory.create("research", "second question", "orchestrator"); assert dot2
+    secret = "xoxb-" + "1" * 12 + "-fake"
+    drive(br, clk, [], [(1, DOTPOST(f"ROY RESULT {dot2} here is the key {secret}", "91.3"))], seconds=3)
+    assert not (rep / f"{dot2}.md").exists(), "a result holding a secret is never written"
+    return f"result saved in reports/dot/<id>.md, requester woken once ({br.factory.t[tid]['took_s']} s); a result with a secret is refused"
+
+def case4():
+    """Owner approval through the dot: ROY APPROVE key with quote -> FACTORY CONFIRM -> ROY CONFIRM yes counts once (class A); a hard stop (class B) needs the owner's own thumbs-up too; a wrong sender, a no and a late answer never count; no answer record is written."""
+    clk = Clk(); br, hc, slack, flags = wired(clk); counts = lambda k: [t for _, t in hc if f"DOT APPROVAL COUNTS for question {k}" in t]
+    assert br.outbox({"by": "inspector", "op": "approval_expect", "key": "q-merge1", "cls": "A"}) == "queued"
+    br.handle(DOTPOST('ROY APPROVE q-merge1 "yes, merge it"', "92.1", user="U0STRANGER")); assert not counts("q-merge1") and "FACTORY CONFIRM q-merge1" not in " ".join(dot_posts(slack)), "a wrong sender does nothing"
+    br.handle(DOTPOST('ROY APPROVE q-merge1 "yes, merge it"', "92.2")); assert any(t.startswith("FACTORY CONFIRM q-merge1") for t in dot_posts(slack)), "FACTORY CONFIRM goes to the dot"
+    assert not counts("q-merge1"), "the approval alone does not count"
+    br.handle(DOTPOST('ROY CONFIRM q-merge1 yes "yes, merge it"', "92.3")); assert len(counts("q-merge1")) == 1 and "sender=dot-relay" in counts("q-merge1")[0] and "yes, merge it" in counts("q-merge1")[0], "class A counts once after the dot confirms"
+    br.handle(DOTPOST('ROY CONFIRM q-merge1 yes "yes, merge it"', "92.4")); assert len(counts("q-merge1")) == 1, "a repeat does not count twice"
+    assert br.outbox({"by": "inspector", "op": "approval_expect", "key": "q-hard1", "cls": "B"}) == "queued"; card = br.approvals.s["q-hard1"]["card"]; assert card, "class B posts a card for the owner"
+    br.handle(DOTPOST('ROY APPROVE q-hard1 "yes, spend it"', "92.5")); br.handle(DOTPOST('ROY CONFIRM q-hard1 yes "yes, spend it"', "92.6"))
+    assert not counts("q-hard1"), "a hard stop with the dot's yes alone does not count"
+    br.handle({"type": "events_api", "envelope_id": "R1", "payload": {"event": {"type": "reaction_added", "user": "U0STRANGER", "reaction": "+1", "item": {"ts": card}}}}); assert not counts("q-hard1"), "a stranger's thumbs-up does not count"
+    br.handle({"type": "events_api", "envelope_id": "R2", "payload": {"event": {"type": "reaction_added", "user": OWNER, "reaction": "+1", "item": {"ts": card}}}}); assert len(counts("q-hard1")) == 1, "a hard stop counts after the dot's yes AND the owner's own thumbs-up"
+    assert br.outbox({"by": "inspector", "op": "approval_expect", "key": "q-no1", "cls": "A"}) == "queued"
+    br.handle(DOTPOST('ROY APPROVE q-no1 "maybe"', "92.7")); br.handle(DOTPOST('ROY CONFIRM q-no1 no "maybe"', "92.8"))
+    assert not counts("q-no1") and any("DOT APPROVAL DOES NOT COUNT for question q-no1" in t for _, t in hc), "a no from the dot does not count; the owner is asked again"
+    assert br.outbox({"by": "inspector", "op": "approval_expect", "key": "q-late1", "cls": "A"}) == "queued"
+    br.handle(DOTPOST('ROY APPROVE q-late1 "ok"', "92.9")); clk.t += 11 * 60; br.flush()
+    assert not counts("q-late1") and any("q-late1" in t and "no answer in 10 min" in t for _, t in hc), "no confirm in 10 min fails once"
+    src = (HERE / "dot_approve.py").read_text(encoding="utf-8"); assert not re.search(r"(?m)^\s*(import|from)\s+[\w, ]*(owner_q|chat_answer)", src), "the approval path imports nothing that writes an owner answer record"
+    return "class A: counts once after APPROVE + CONFIRM yes; class B also needs the owner's own thumbs-up; stranger, no and late answers never count"
+
+def case5():
+    """Owner DM: slack_io.py dm -> instant direct message to the owner only, from the inspector only, rate limited with ONE flag, nothing with a secret or the kid's name."""
+    clk = Clk(); br, hc, slack, flags = wired(clk)
+    assert br.outbox({"op": "dm", "by": "orchestrator", "text": "hi"}) == "refused" and not slack.posts, "only the inspector may send a DM"
+    drive(br, clk, [(1, INS(op="dm", text="morning report is ready"))], [], seconds=5)
+    assert slack.posts == [(OWNER, "morning report is ready", None)], f"one DM, to the owner id only: {slack.posts}"
+    assert slack.at[0] - 100_000.0 <= 3, "the DM is out at once (next loop turn)"
+    assert br.outbox(INS(op="dm", text="the kid " + NAMES[0] + " did well")) == "dropped" and len(slack.posts) == 1, "a text with the kid's name is dropped, never sent"
+    secret = "xoxb-" + "2" * 12 + "-fake"; assert br.outbox(INS(op="dm", text="key " + secret)) == "dropped" and len(slack.posts) == 1, "a text with a secret is dropped"
+    n = B.DM_PER_HOUR
+    for i in range(n + 3): br.outbox(INS(op="dm", text=f"note number {i}"))
+    sent = [p for p in slack.posts if p[0] == OWNER]; assert len(sent) == n and all(c == OWNER for c, _, _ in slack.posts), f"at most {n} DMs per hour, all to the owner (got {len(sent)})"
+    assert flags.count("out:dm-rate") == 1, f"ONE rate flag per hour, not one per dropped message ({flags})"
+    clk.t += 3700; assert br.outbox(INS(op="dm", text="next hour")) == "posted", "after an hour DMs flow again"
+    return f"DM to the owner only, inspector only, instant; name/secret dropped; {n}/h cap with 1 flag"
+
 CASES = [(1, "Dot to factory request and answer", case1), (8, "Own echo silent, stranger alarms once", case8), (9, "Channel prefix factory-", case9),
          (10, "Burst of 5 dot requests", case10), (12, "Freer replies ACK/INFO", case12),
          (13, "Every topic posts within 10 s", case13), (14, "Dot request wakes the inspector", case14), (15, "Inspector answer within 10 s", case15),
-         (16, "Burst of 5 posts", case16), (17, "No-answer alarms", case17), (18, "Dot message is never owner approval", case18)]
-OWNER_ONLY = "2 3 4 5 6 7 11 (live dot or other PRs of the chain; not run here)"
+         (16, "Burst of 5 posts", case16), (17, "No-answer alarms", case17), (18, "Dot message is never owner approval", case18),
+         (2, "Factory task to the dot, ACK/NACK, no-ack alarm", case2), (3, "Dot research task result", case3), (4, "Owner approval through the dot", case4), (5, "Owner DM", case5)]
+OWNER_ONLY = "6 7 11 (PR 3 of the chain), 13-19 of the owner list (PR 4), and the live-dot runs the inspector asks for (not run here)"
 
 def run(cases=CASES):
     """-> [(n, name, status, seconds, detail)]; status is PASS, FAIL or PENDING."""
