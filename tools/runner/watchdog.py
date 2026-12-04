@@ -638,6 +638,10 @@ def pc_beat_tick():
     import pc_beat; importlib.reload(pc_beat)
     _beat = pc_beat.tick(time.time(), _beat, pc_beat.gh_write, pc_beat.repo(R.CFG), R.CFG.get("pc_beat_var", "PC_BEAT_TS"), log)
 
+def disk_tick():
+    """#1863: free-disk check (diskwatch.py, no model): warning line, ONE owner alarm below disk_alarm_gb, stop-lanes below disk_stop_gb."""
+    import diskwatch; diskwatch.tick(cfg=R.CFG, log=log)
+
 def resume_tick():
     for n in R.resume_answered(): log(f"#{n}: owner answered the cloud question -> unparked, the next pass resumes its session (#135)")
 
@@ -1112,6 +1116,7 @@ def tick():
         step("console_now_tick", console_now_tick)  # #880
         step("resume_tick", resume_tick)
         step("pc_beat_tick", pc_beat_tick)      # #1701
+        step("disk_tick", disk_tick)            # #1863
         step("check_lanes", check_lanes, ts)
         step("check_intake", check_intake, ts)
         all_ts = (step("all_windows", R.hc_json, "ls", "--all", "--json") or {}).get("terminals", []) or ts
