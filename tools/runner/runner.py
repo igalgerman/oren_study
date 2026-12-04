@@ -605,6 +605,7 @@ def _merge_ok_state(pr, head, issues):
     import merge_ok; return merge_ok.gate_state(pr, head, issues)
 MERGE_OK = _merge_ok_state          # tests swap in a fake (#904)
 
+# #1945 ONE exception: a .github/workflows/*.yml diff that only changes timeout-minutes / retry-attempt caps (numbers; no other line, step, secret, trigger or permission) is not Tier R (caps_only_patch); it still needs the review PASS.
 # #1390: paths that make a PR Tier R (owner-merge) with no label at all: the merge gate, the owner questions, the workflows, secrets
 TIER_R_PATHS = (".github/workflows/", "tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/owner_q.py", "tools/runner/qwin.py",
                 "tools/runner/ghauth.py", "tools/split/guards.py",
@@ -614,6 +615,26 @@ def tier_r_path(path):
     """Pure (#1390): True for a merge-gate / owner-question / workflow / secrets path (a change there needs the owner's merge-OK)."""
     p = (path or "").replace("\\", "/")
     return p.startswith(TIER_R_PATHS) or "secret" in p.lower()
+
+# #1945: the ONE exception to the workflow Tier R path: a patch whose every changed line is a timeout-minutes / retry cap with a number
+RE_CAP_LINE = re.compile(r"^\s*(timeout-minutes|max[-_]attempts|retries|retry[-_]count|attempts)\s*:\s*\d+\s*(#.*)?$", re.I)
+
+def caps_only_patch(patch):
+    """Pure (#1945): True when `patch` (a workflow's diff text) changes ONLY timeout-minutes values and retry/attempt caps (numbers) and has at
+    least one such change. Any other changed line, or a missing / empty patch -> False (stays Tier R)."""
+    if not patch: return False
+    changed = [l[1:] for l in patch.splitlines() if l[:1] in "+-" and l[:3] not in ("+++", "---")]
+    return bool(changed) and all(RE_CAP_LINE.match(t) for t in changed)
+
+def tier_r_files(files, patches=None):
+    """Pure (#1945): True when any file is a Tier R path, except a workflow file whose patch is caps-only (patches = {path: patch})."""
+    patches = patches or {}
+    for f in files or []:
+        p = (f.get("path", "") or "").replace("\\", "/")
+        if not tier_r_path(p): continue
+        if p.startswith(".github/workflows/") and p.endswith((".yml", ".yaml")) and "secret" not in p.lower() and caps_only_patch(patches.get(p)): continue
+        return True
+    return False
 
 def effective_labels(d, issue_labels, log=None):
     """Pure (#1390): the labels the merge guard judges = the PR's own + the Tier R labels of its issues + `owner-merge` for a Tier R path.
@@ -627,8 +648,17 @@ def effective_labels(d, issue_labels, log=None):
         if names is None: return labels, f"cannot read the PR issue labels of #{n}"
         for nm in names:
             if nm in ("no-automerge", "owner-merge"): add(nm)
-    if any(tier_r_path(f.get("path", "")) for f in d.get("files") or []): add("owner-merge")
+    if tier_r_files(d.get("files"), d.get("patches")): add("owner-merge")      # #1945: d["patches"] = {path: patch}, set by with_patches
     return labels, ""
+
+def with_patches(pr, d, log=None):
+    """#1945: when the only Tier R paths of the PR are workflows, read the file patches so a caps-only diff can be told apart. A failed read leaves
+    d without patches (-> still Tier R)."""
+    fs = d.get("files") or []
+    if fs and all(not tier_r_path(f.get("path", "")) or f.get("path", "").startswith(".github/workflows/") for f in fs) and any(tier_r_path(f.get("path", "")) for f in fs):
+        try: d["patches"] = _approver_files(pr, log)[1]
+        except (ValueError, AttributeError, TypeError, KeyError): pass
+    return d
 
 def _issue_labels(n, log=None):
     try: return [l.get("name") for l in json.loads(gh("issue", "view", str(n), "--json", "labels", log=log)[1] or "")["labels"]]
@@ -716,7 +746,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
     if not isinstance(d, dict):                                 # #932: a rate-limited / timed-out read is not an empty PR (it would skip the label and gate checks) and never BLOCKED
         return "cannot read PR body/labels (%s)" % unreadable_cause(js, rc_)   # #1610: a budget refusal says budget wait
     body = d.get("body") or ""
-    eff, bad = effective_labels(d, lambda n: ISSUE_LABELS(n, log), log)   # #1390: the issue's no-automerge / owner-merge and Tier R paths count without a PR label
+    eff, bad = effective_labels(with_patches(pr, d, log), lambda n: ISSUE_LABELS(n, log), log)   # #1390: the issue's no-automerge / owner-merge and Tier R paths count without a PR label
     if bad: return bad
     d["labels"] = eff; js = json.dumps(d)
     allow = False
@@ -841,7 +871,7 @@ def merge_ok_wait(pr, sha, log=None, update=None):
     except ValueError: d = None
     if not isinstance(d, dict):                                 # #1610: an unread label set is not 'no Tier R label': wait, never skip to the guard
         raise GateUnreadable("cannot read PR labels for the merge-OK (%s)" % unreadable_cause(out, rc))
-    d["labels"], bad = effective_labels(d, lambda n: ISSUE_LABELS(n, log), log)   # #1390
+    d["labels"], bad = effective_labels(with_patches(pr, d, log), lambda n: ISSUE_LABELS(n, log), log)   # #1390
     if bad: raise GateUnreadable(bad)
     if not merge_ok.owner_labels(d.get("labels")): return
     issues = pr_issues(d.get("body"))
