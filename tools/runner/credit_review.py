@@ -120,7 +120,7 @@ NOTE_CAP = 400
 def err_note(what, tail=None, key=""):
     """#1952 the real error of a failed run as ONE masked line (<= 400 chars): the exception (type + text) or the SDK's error words, plus the last lines
     the CLI wrote to stderr. Never the key (masked first, then cut, so a cut key can not slip through). It goes to the ledger row and the credit error log."""
-    t = what if isinstance(what, str) else f"{type(what).__name__}: {what}".rstrip(": ") if str(what) else type(what).__name__
+    t = what if isinstance(what, str) else f"{type(what).__name__}: {what}" if str(what) else type(what).__name__
     lines = [str(x) for x in (tail or [])][-3:]
     if lines: t += " | stderr: " + " / ".join(lines)
     return mask(re.sub(r"\s+", " ", t).strip(), key)[:NOTE_CAP]

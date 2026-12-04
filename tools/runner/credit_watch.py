@@ -99,7 +99,7 @@ def tick(now, send, cfg, runs=None, reviewed=None, log=print, behind=None):
         key = errs[-1]["ts"]
         if st.get("err5") != key:
             note = next((r["note"] for r in errs if r.get("note")), "no error text recorded: see .runs/credit_errors.log")
-            if _tell(send, f"API credit lane: the last {len(errs)} credit runs (reviews and jobs) all ended in error and nothing was spent. Last error: {note} "
+            if _tell(send, f"API credit lane: the last {len(errs)} credit runs (reviews and jobs) all ended in error (none ended ok). Last error: {note} "
                            f"{UNDO} {cost_line(runs, now, cfg)}"):
                 st["err5"] = key; out.append("err5"); log("[credit_watch] five credit runs in a row ended error: alarm sent")
     elif allr and allr[-1].get("status") != "error": st.pop("err5", None)
