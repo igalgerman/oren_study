@@ -78,6 +78,15 @@ cardsq, ops = [], []
 assert DR.request("q-dr001", "A", "Merge PR 7? Recommended: yes.", "pr-7-aa", post=lambda w, t: cardsq.append((w, t)), queue=ops.append) == "ok"
 assert cardsq == [("dot-pr-7-aa", "Merge PR 7? Recommended: yes.")] and ops == [{"op": "approval_expect", "key": "q-dr001", "cls": "A", "text": "Merge PR 7? Recommended: yes.", "ref": "pr-7-aa"}]
 assert DR.request("bad", "A", "x", post=lambda *a: 1 / 0, queue=lambda i: 1 / 0) == "refused" and DR.request("q-dr002", "C", "x") == "refused" and DR.request("q-dr003", "A", " ") == "refused"
+# #1968: scan BEFORE the card (nothing reaches GitHub, nothing queued, log has the kind only); one card per ref; a moved head = a new card
+DUMMY = "Dummykid"; logs = []; cq2, ops2, seen = [], [], {}
+kw = dict(post=lambda w, t: cq2.append((w, t)), queue=ops2.append, seen=seen, names=[DUMMY], log=logs.append)
+assert DR.request("q-dr010", "A", f"Merge PR 8? {DUMMY} asked. Recommended: yes.", "pr-8-aa", **kw) == "blocked" and not cq2 and not ops2 and not seen
+assert DR.request("q-dr011", "A", "Merge PR 8? token: abcdef123456 here", "pr-8-aa", **kw) == "blocked" and not cq2 and not ops2
+assert len(logs) == 2 and "name" in logs[0] and "secret" in logs[1] and not any(DUMMY in l or "abcdef123456" in l for l in logs), logs
+assert DR.request("q-dr012", "A", "Merge PR 8? Recommended: yes.", "pr-8-aa", **kw) == "ok" and len(cq2) == 1
+assert DR.request("q-dr013", "A", "Merge PR 8 now, still yes.", "pr-8-aa", **kw) == "ok" and len(cq2) == 1, "second text, same head: no second card"
+assert DR.request("q-dr014", "A", "Merge PR 8? Recommended: yes.", "pr-8-bb", **kw) == "ok" and len(cq2) == 2 and cq2[1][0] == "dot-pr-8-bb", "moved head: one new card"
 src = (HERE / "dot_request.py").read_text(encoding="utf-8"); assert "gate" not in src.split('"""')[2], "dot_request opens no gate"
 
 # ---- every step audited; texts with secrets refused ----
