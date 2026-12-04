@@ -140,6 +140,7 @@ r = runs(); f = Filed()
 assert J.next_target("post_merge_audit", r, targets=["9", "8", "7", "6", "5", "4"]) == "9,8,7,6,5"
 J.run_job("post_merge_audit", "9,8,7,6,5", CFG, runs=r, env=ENV, query_fn=stream("FINDINGS: none\nJOB-DONE"), file=f, now=T0)
 assert J.next_target("post_merge_audit", r, targets=["9", "8", "7", "6", "5", "4"]) == "4", "audited PRs are not audited again"
+assert J.next_target("post_merge_audit", runs(), targets=["9", "8", "7", "6", "5"], cfg={"credit_jobs": {"audit_batch": 2}}) == "9,8", "audit_batch from config"
 assert J.next_target("post_merge_audit", r, targets=["9", "8", "7", "6", "5"]) is None, "nothing new: no run"
 
 # 10. a job that finds nothing twice in a row drops to the end of the queue; a finding resets the count; the round goes through every job once

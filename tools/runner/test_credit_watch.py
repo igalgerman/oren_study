@@ -36,4 +36,9 @@ r = F(); r.add(T0 + 20 * H, "ok"); r.go(T0); assert r.go(T0 + 30 * H, reviewed=2
 # the daily total vs the cap is one line, from the ledger, no model call
 d = F(); d.add(T0, "ok", cost_usd=1.5, budget_usd=3.0); d.add(T0 + 5, "ok", cost_usd=0.5, budget_usd=3.0)
 line = W.cost_line(d.runs, T0 + 10, {"credit_review": {"max_budget_usd": 3.0}}); assert "2.00" in line, line
+# #1870 a credit-lane job row (`job` field) is spend, never a live review: two budget-cut jobs send no alarm, an ok job does not reset a real unread streak or hide silence
+j = F(); j.add(T0, "ok"); j.add(T0 + 1, "incomplete", job="kid_text", issue=0); j.add(T0 + 2, "incomplete", job="kid_text", issue=0); assert j.go(T0 + 3) == [] and not j.sent, j.sent
+k = F(); k.add(T0, "unread"); k.add(T0 + 1, "ok", job="docs_drift", issue=0); k.add(T0 + 2, "unread"); assert k.go(T0 + 3) == ["unread2"] and len(k.sent) == 1, "an ok job row hides a real streak"
+m = F(); m.add(T0 + 20 * H, "ok", job="kid_text", issue=0); m.go(T0); assert m.go(T0 + 30 * H, reviewed=2) == ["silent24"], "job rows do not keep the 24 h silence check quiet"
+d.add(T0 + 6, "ok", cost_usd=9.0, job="kid_text", issue=0); assert "2.00" in W.cost_line(d.runs, T0 + 10, {"credit_review": {"max_budget_usd": 3.0}}), "the live-review cost stays reviews only"
 print("test_credit_watch: ok")

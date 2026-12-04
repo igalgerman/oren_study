@@ -1537,6 +1537,7 @@ def credit_step(gv, plan_busy, now):
         except Exception: pace = {}
         try:                                    # #1870: nothing to review and the credit still behind pace: the lane takes the next read-only job (its own process)
             if not DRY and pace.get("status") == "behind":
+                # prs_waiting=0 on purpose (#1870): lane state "idle" already means no review wants the lane, and a job holds its own lock, never a review slot: do not "fix" it with _open_prs()
                 credit_jobs.tick(CFG, RUNS, now, pace_status="behind", prs_waiting=0, lane_state=info.get("state"))
         except Exception: pass
         return {**gv, "credit": info, "credit_line": text, "credit_pace": pace.get("line", ""), "credit_lanes": pace.get("lanes", 1)}

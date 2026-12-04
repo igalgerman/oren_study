@@ -85,11 +85,11 @@ def targets(job, root=None, runs=None):
     if job == "post_merge_audit": return merged_prs(root)
     return [""]
 
-def next_target(job, runs=None, targets=None, root=None):
+def next_target(job, runs=None, targets=None, root=None, cfg=None):
     """The next target of a job (None = nothing to do). Rotating jobs go through every target before one repeats; the audit takes the next not yet audited PRs."""
     st = _state(runs); ts = targets if targets is not None else globals()["targets"](job, root, runs)
     if job == "post_merge_audit":
-        new = [t for t in ts if int(t) not in st.get("audited", [])][:int(settings({})["audit_batch"])]
+        new = [t for t in ts if int(t) not in st.get("audited", [])][:int(settings(cfg)["audit_batch"])]
         return ",".join(new) if new else None
     if not ts: return None
     cov = st.setdefault("covered", {}); done = cov.get(job, [])
@@ -120,7 +120,7 @@ def tick(cfg, runs, now, pace_status=None, prs_waiting=0, lane_state="idle", env
         if len(done) >= len(q): done = []                                         # every job ran once: a new round, in queue order
         for job in q:
             if job in done: continue
-            t = next_target(job, runs)
+            t = next_target(job, runs, cfg=cfg)
             if t is None: continue
             if (start_fn or spawn)(job, t) is not True: return None
             st = _state(runs); st["spawned_at"] = now; st["round_done"] = done; _save(st, runs); return job
