@@ -2145,10 +2145,10 @@ try:
     _g.clear(); _body = ["Summary only"]
     r.find_pr = lambda n: None
     r.gh = lambda *a, **k: (_g.append(a), (0, json.dumps({"body": _body[0], "isDraft": False})) if a[:2] == ("pr", "view") else (0, ""))[1]
-    assert r.ensure_pr_ready(7, "RESULT: DONE https://github.com/igalgerman/oren_study/pull/42") == 42
+    assert r.ensure_pr_ready(7, "RESULT: DONE https://github.com/example/repo/pull/42") == 42
     assert any(x[:3] == ("pr", "edit", "42") and "Fixes #7" in x[-1] and "Summary only" in x[-1] for x in _g)
     _g.clear(); _body[0] = "Fixes #7\nok"
-    assert r.ensure_pr_ready(7, "RESULT: DONE https://github.com/igalgerman/oren_study/pull/42") == 42 and not any(x[:2] == ("pr", "edit") for x in _g)   # line present: untouched
+    assert r.ensure_pr_ready(7, "RESULT: DONE https://github.com/example/repo/pull/42") == 42 and not any(x[:2] == ("pr", "edit") for x in _g)   # line present: untouched
 finally: r.gh, r.run, r.find_pr = _sv
 print("ok #747 draft PR resume + runner opens PR")
 
