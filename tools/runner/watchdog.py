@@ -1337,6 +1337,20 @@ def reviewed_pass(p):
     head = (commits[-1].get("committedDate") or "") if commits else ""
     return any("VERDICT: PASS" in (c.get("body") or "") and (c.get("createdAt") or "") >= head for c in p.get("comments") or [])
 
+def pass_waits_for_owner(p, issue_labels):
+    """Pure (#2002): a PR with a PASS on its current head that only the owner can merge (Tier R by label, issue label or path).
+    Cause of the x14 alarm: runner.effective_labels returns BEFORE its path check when one issue label read fails (None), and the
+    watchdog's `except: pass` then dropped the PR from the Tier R set. Here the path and the PR's own label are judged first,
+    and an unreadable issue label counts as 'waits for the owner' (one quiet tick, never an alarm to the orchestrator)."""
+    if _labels(p) & set(OWNER_ONLY) or any(R.tier_r_path(f.get("path", "")) for f in p.get("files") or []): return True
+    try:
+        for n in R.pr_issues(p.get("body")):
+            names = issue_labels(n)
+            if names is None: return True
+            if set(names) & set(OWNER_ONLY): return True
+    except Exception: return True
+    return False
+
 def waiting_reviews(prs, now, tier_r=frozenset()):
     """Pure: open non-draft PRs, all checks green, no auto-merge yet, open >= ORCH_WAIT_MIN -> [numbers] (they wait for a review).
     #1708: a Tier R PR (label, or its number in `tier_r`: Tier R by issue label or path) with a PASS on its current head waits for the owner, not a review."""
@@ -1426,12 +1440,7 @@ def orch_idle_tick(now=None, ts=None):
     except Exception: held = set()
     try: carded = merge_ok_open(prs, OQ.open_list())                    # #542: an open merge-OK question = waits for the owner, not for a review
     except Exception: carded = set()
-    tier_r = set()                                                       # #1708: Tier R by issue label or path (the PR's own label is judged in waiting_reviews)
-    for p in prs:
-        if reviewed_pass(p):
-            try:
-                if R.merge_ok_labels(R.effective_labels(p, lambda n: R.ISSUE_LABELS(n, log))[0]): tier_r.add(p["number"])
-            except Exception: pass
+    tier_r = {p["number"] for p in prs if reviewed_pass(p) and pass_waits_for_owner(p, lambda n: R.ISSUE_LABELS(n, log))}   # #1708, #2002
     waiting = [n for n in waiting_reviews(prs, now, tier_r) if n not in owned and n not in held and n not in carded]
     act = orch_decision(state, waiting, _orch, now)
     if act == "reset":

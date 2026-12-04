@@ -847,6 +847,17 @@ assert W.reviewed_pass(_tr[0]) and W.reviewed_pass(_tr[1]) and not W.reviewed_pa
 assert W.waiting_reviews(_tr, _n, tier_r={702, 704}) == [703, 704, 705], W.waiting_reviews(_tr, _n, tier_r={702, 704})
 assert W.waiting_reviews([dict(_tr[3], labels=_lb("no-automerge"))], _n, tier_r={704}) == []                # owner-only label: never a review nudge (#542)
 print("ok #1708 reviewed Tier R PR is not waiting for review")
+# #2002: a PASS on the current head + Tier R by path / issue label gives no idle alarm even when an issue label read fails; old head or no PASS still does
+_pw = lambda p, f=lambda n: ["P2"]: W.pass_waits_for_owner(p, f)
+_ptier = lambda p: {p["number"]} if W.reviewed_pass(p) and _pw(p) else set()
+_p1 = dict(_tr[2], body="Fixes #1", files=[{"path": "tools/runner/merge_ok.py"}])        # Tier R by path
+assert _pw(_p1) and _pw(_p1, lambda n: None), "path is judged even when the issue label read fails"
+assert _pw(dict(_tr[2], body="Fixes #1"), lambda n: ["owner-merge"]) and _pw(dict(_tr[2], body="Fixes #1"), lambda n: None)
+assert not _pw(dict(_tr[2], body="Fixes #1")), "a plain PR is not owner-only"
+assert W.waiting_reviews([_p1], _n, tier_r=set()) == [703] and W.waiting_reviews([_p1], _n, tier_r=_ptier(_p1)) == [], "PASS-reviewed Tier R PR: no alarm"
+_p2 = dict(_tr[3], body="Fixes #1", files=[{"path": "tools/runner/merge_ok.py"}])        # PASS on an OLD head
+assert W.waiting_reviews([_p2], _n, tier_r=_ptier(_p2)) == [704], "moved head, no new review: still counted"
+print("ok #2002 owner-only PASS PR is not an idle alarm")
 assert not hasattr(W, "owner_merge_due")                                          # #904: the 12 h note is gone
 _calls, _notes = [], []
 _saved = W.R.hc_json, W.R.gh, W.tell, W.windows, W.OQ.post

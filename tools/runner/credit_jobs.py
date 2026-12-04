@@ -151,7 +151,7 @@ def tick(cfg, runs, now, pace_status=None, prs_waiting=0, lane_state="idle", env
     idle (not reviewing, not off / used up / key bad), fewer than `lanes` jobs run (#2053: the pace's lane count; each running job is a different one), and the lane's own safety switches are on. Never raises."""
     try:
         s = settings(cfg)
-        if not s["enabled"] or pace_status != "behind" or lane_state != "idle" or (prs_waiting or 0) > 0 or A.off_reason(cfg, env): return None
+        if not s["enabled"] or pace_status != "behind" or lane_state != "idle" or (prs_waiting or 0) > 0 or A.off_reason(cfg, env) or A.limit_active(cfg, now, runs): return None      # #1983: paused until the date of the usage-limit message
         st = _state(runs)
         live = live_jobs(runs, max_slots(cfg))
         if len(live) >= max(1, int(lanes or 1)) or now - float(st.get("spawned_at", 0)) < SPAWN_GAP_S: return None
@@ -214,6 +214,7 @@ async def _collect(stream, key=""):
     blob = " ".join([(getattr(res, "result", None) or ""), *texts[-1:], *(getattr(res, "errors", None) or [])]) if failed else ""
     base = {"cost": cost, "turns": turns, "text": ""}
     if failed:
+        if A.is_limit_error(blob): return {**base, "status": "limit", "note": A.err_note(blob, None, key)}   # #1983
         if A.is_credit_error(blob, err): return {**base, "status": "credit"}
         if A.is_key_error(blob, err, getattr(res, "api_error_status", None)): return {**base, "status": "key"}
         words = [f"error={err}" if err else "", f"http={getattr(res, 'api_error_status', None)}" if getattr(res, "api_error_status", None) else "",
@@ -296,7 +297,7 @@ def run_job(job, target, cfg, runs=None, env=None, query_fn=None, file=None, now
             if r["status"] == "error": r["note"] = A.err_note(r.get("note") or "", tail, key)
         except Exception as e:
             msg = str(e).replace(key, "***") if key else str(e)
-            r = {"status": "credit" if A.is_credit_error(msg) else "key" if A.is_key_error(msg) else "error", "text": "", "cost": None, "turns": None, "note": A.err_note(e, tail, key)}
+            r = {"status": "limit" if A.is_limit_error(msg) else "credit" if A.is_credit_error(msg) else "key" if A.is_key_error(msg) else "error", "text": "", "cost": None, "turns": None, "note": A.err_note(e, tail, key)}
         r["text"] = A.mask(r["text"], key)
         row = {"ts": t, "issue": 0, "job": job, "target": target[:80], "model": s["model"], "effort": s["effort"], "status": r["status"], "cost_usd": r.get("cost"),
                "turns": r.get("turns"), "budget_usd": s["max_budget_usd"]}
@@ -304,7 +305,8 @@ def run_job(job, target, cfg, runs=None, env=None, query_fn=None, file=None, now
             row["note"] = r["note"]; A.log_error(f"job {job}", "error", r["note"], runs, t)
         row = A.ledger(row, runs); r["cost"] = row.get("cost_usd")             # #2053: never None in the job log: the estimate when the SDK gave none
         st = _state(runs); found = filed = 0
-        if r["status"] in ("credit", "key"):                                    # the same marks as the review lane: it stops / alerts there
+        if r["status"] == "limit": A.note_limit(r.get("note") or "", t, runs, log=_log)     # #1983: pause the lane until the date, one alarm
+        elif r["status"] in ("credit", "key"):                                    # the same marks as the review lane: it stops / alerts there
             ls = A.load_state(runs)
             if r["status"] == "credit": ls["used_up_at"] = t
             else: ls["key_bad"] = A.key_mark(env)
