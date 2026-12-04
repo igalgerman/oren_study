@@ -207,7 +207,7 @@ function fakeD1() {
     ok('#1726 health card: all green = "הכל תקין", no red list; older than 30 min says "ישן: אולי המחשב כבוי" once on the card and in the top line', /הכל תקין/.test(await h2.locator('.hc .big').innerText()) && (await h2.locator('.hc .rd').count()) === 0 && (await h2.locator('.hc .warn').count()) === 1 && /ישן: אולי המחשב כבוי/.test(await h2.locator('#sub').innerText()) && (await h2.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)));
     await h2.close(); }
   // ---- #880 'עכשיו' / 'משימות' / 'שליטה': the pushed json drawn as three tabs; the control taps queue commands (answer key), undo needs two taps
-  { const nowRow = { lanes: 'local 1/3 · cloud 0/2', governor: '3 lanes | rule: ok', mode: 'FAST until 21:00', frozen: false, counts: { running: 1, needs_you: 1, blocked: 1, waiting: 1, ready: 1 },
+  { const nowRow = { lanes: 'local 1/3 · cloud 0/2', governor: '3 lanes | rule: ok', mode: 'FAST until 21:00', dot_sync: 'Dot sync: last sync 4 min ago, answered', frozen: false, counts: { running: 1, needs_you: 1, blocked: 1, waiting: 1, ready: 1 },
       running: [{ n: 7, t: 'משימה שרצה', step: 'building', min: 12 }], blocked: [{ n: 8, t: 'משימה תקועה' }],
       tasks: [{ n: 10, t: 'שאלה שמחכה לך', s: 'needs_you', p: '-' }, { n: 9, t: 'משימה מוכנה', s: 'ready', p: 'P2' }, { n: 11, t: 'משימה ממתינה', s: 'waiting', p: 'P3' }], deploy: { at: Math.floor((Date.now() - skew) / 1000) - 3 * 60, ok: true } };   // skew: this browser's clock is not the server's (the page compares with its own)
     const pushNow = st => fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ project: 'now', repo: 'o/r', state: st }) });
@@ -222,6 +222,7 @@ function fakeD1() {
     await np.click('nav button[data-t=now]');
     const nt = await np.locator('#app').innerText();
     ok('#880 עכשיו: lanes, the governor line, the running and the blocked issue, the last deploy', /local 1\/3 · cloud 0\/2/.test(nt) && /3 lanes \| rule: ok/.test(nt) && /#7.*משימה שרצה/s.test(nt) && /building/.test(nt) && /#8.*משימה תקועה/s.test(nt) && /פריסה אחרונה/.test(nt) && /הצליחה/.test(nt) && /FAST/.test(nt), nt);
+    ok('#1982 עכשיו: the dot sync state is one line on the card', /Dot sync: last sync 4 min ago, answered/.test(nt), nt);
     ok('#880 עכשיו: fresh data has no stale line', !/ישן/.test(nt));
     await snapN('now');
     await np.click('nav button[data-t=tasks]');
