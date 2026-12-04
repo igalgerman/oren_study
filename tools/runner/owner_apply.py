@@ -1,0 +1,99 @@
+"""#2025 owner scripts run automatically after ONE approval of their kind (no more 'owner runs a script').
+The applier runs tools/owner_scripts/<name> by itself when ALL hold: the script is on the allow-list (owner_apply_allow.json, by kind), the
+owner approved that exact allow-list (digest, recorded only while his gate on the issue is OPEN), the source has --check, a backup and an
+Undo line, it has no hard stop (settings, permissions, instruction files, credentials/secrets, force push), and its --check exits 0.
+Otherwise: nothing runs, one owner to-do item is filed. Every run/refusal = one audit row in <OREN_HOME or ~/.oren>/owner_apply/audit.jsonl
+(private, never in the repo); a run posts one line: what changed, backup and undo come from the script's own output.
+CLI: owner_apply.py run <script.py> | approve (needs `owner_q.py gate #2025` OPEN) | summary (one daily line)
+Docs: docs/agents/owner-apply.md. The agents never edit the allow-list without the owner's word."""
+import argparse, hashlib, json, os, re, subprocess, sys, time
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+SCRIPTS = HERE.parent / "owner_scripts"
+ALLOW = HERE / "owner_apply_allow.json"
+ISSUE = 2025
+HARD = [  # (reason, regex) over the script source: these are never automated
+    ("settings/permissions", r"\.claude/settings|settings\.local\.json|[\"']permissions[\"']"),
+    ("instruction files", r"CLAUDE\.md|FLOW\.md|HOWTO\.md"),
+    ("secrets/credentials", r"gh\s+secret|/actions/secrets|api\.cloudflare\.com|getpass|\binput\("),
+    ("force push", r"--force|push\s+-f\b|force-with-lease"),
+]
+
+def homedir(): return Path(os.environ.get("OREN_HOME") or Path.home() / ".oren") / "owner_apply"
+def load_allow(): return json.loads(ALLOW.read_text(encoding="utf-8"))
+def digest(allow): return hashlib.sha256(json.dumps(allow["kinds"], sort_keys=True).encode()).hexdigest()
+
+def approved(allow, home=None):
+    try: return json.loads(((home or homedir().parent) / "owner_apply" / "approved.json").read_text())["digest"] == digest(allow)
+    except (OSError, ValueError, KeyError): return False
+
+def approve(allow, home=None, gate_open=False):
+    """Record the owner's one-time word for THIS allow-list. Only while his gate is open; -> bool."""
+    if not gate_open: return False
+    d = (home or homedir().parent) / "owner_apply"; d.mkdir(parents=True, exist_ok=True)
+    (d / "approved.json").write_text(json.dumps({"digest": digest(allow), "at": time.time()})); return True
+
+def hard_stop(text):
+    for why, rx in HARD:
+        if re.search(rx, text): return why
+    return None
+
+def kind_of(name, allow):
+    return next((k for k, v in allow["kinds"].items() if name in v), None)
+
+def audit(home, row):
+    d = (home or homedir().parent) / "owner_apply"; d.mkdir(parents=True, exist_ok=True)
+    with open(d / "audit.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps(dict(row, at=int(time.time()))) + "\n")
+
+def _run(path, check):
+    p = subprocess.run([sys.executable, str(path)] + (["--check"] if check else []), capture_output=True, text=True, timeout=300)
+    return p.returncode, (p.stdout or p.stderr).strip()
+
+def apply(name, scripts=None, allow=None, home=None, todo=None):
+    """-> ('ran'|'refused', one line). A refusal changes nothing and files one owner to-do item via todo(title)."""
+    scripts = scripts or SCRIPTS; allow = allow or load_allow(); home = home or homedir().parent
+    def refuse(why):
+        audit(home, {"script": name, "result": "refused", "why": why})
+        if todo: todo(f"owner script {name} not run automatically: {why}")
+        return "refused", f"{name}: refused ({why})"
+    kind = kind_of(name, allow)
+    if not kind: return refuse("kind not on the allow-list")
+    if not approved(allow, home): return refuse("allow-list not approved by the owner")
+    path = Path(scripts) / name
+    if not path.exists(): return refuse("script file not found")
+    src = path.read_text(encoding="utf-8")
+    if (w := hard_stop(src)): return refuse(f"hard stop: {w}")
+    if "--check" not in src or "undo" not in src.lower() or "backup" not in src.lower(): return refuse("no --check / backup / undo in the script")
+    rc, out = _run(path, True)
+    if rc != 0: return refuse(f"--check failed (exit {rc})")
+    rc, out = _run(path, False)
+    audit(home, {"script": name, "kind": kind, "result": "ran" if rc == 0 else "failed", "rc": rc})
+    last = (out.splitlines() or [""])[-1][:300]
+    if rc != 0:
+        if todo: todo(f"owner script {name} stopped half-way (exit {rc})")
+        return "refused", f"{name}: failed exit {rc}: {last}"
+    return "ran", f"{name} ({kind}) ran by itself: {last}"
+
+def summary(home=None, since=None):
+    f = (home or homedir().parent) / "owner_apply" / "audit.jsonl"; since = since or time.time() - 86400
+    rows = [json.loads(l) for l in f.read_text().splitlines() if l.strip()] if f.exists() else []
+    rows = [r for r in rows if r["at"] >= since]
+    return f"owner scripts, last 24 h: {sum(r['result'] == 'ran' for r in rows)} ran, {sum(r['result'] != 'ran' for r in rows)} refused/failed"
+
+def _todo(title):
+    sys.path.insert(0, str(HERE)); import owner_todo as T
+    r = subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "oren", "--issue", str(ISSUE), "--title", title, "--steps", "Open the issue|Run the script by hand"], capture_output=True, text=True)
+    return r.returncode == 0
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("run").add_argument("script"); sub.add_parser("approve"); sub.add_parser("summary")
+    a = ap.parse_args(argv)
+    if a.cmd == "summary": print(summary()); return 0
+    if a.cmd == "approve":
+        ok = subprocess.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{ISSUE}"], capture_output=True).returncode == 0
+        print("approved" if approve(load_allow(), gate_open=ok) else "owner gate is closed: nothing recorded"); return 0 if ok else 1
+    r = apply(a.script, todo=_todo); print(r[1]); return 0 if r[0] == "ran" else 1
+
+if __name__ == "__main__": sys.exit(main())

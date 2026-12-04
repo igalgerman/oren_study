@@ -1,0 +1,8 @@
+{
+  "_doc": "#2025: kinds of owner script the applier may run by itself. The owner approves this list once; any change here needs his word again (the applier compares a digest). Hard stops are in docs/agents/owner-apply.md.",
+  "kinds": {
+    "game_checkout": ["796_game_checkout.py"],
+    "slack_channels": ["2010_slack_dot_channels.py"],
+    "snapshots": ["1951_credit_snapshot.py"]
+  }
+}
