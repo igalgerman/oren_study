@@ -136,6 +136,9 @@ github_app_id = 5939551
 github_app_installation_id = 186191764
 github_app_key = "C:/Users/97254/.oren/app.pem"
 
+disk_warn_gb = 10               # #1863: free disk below this: one warning line in watchdog.log
+disk_alarm_gb = 5               # #1863: below this: ONE owner alarm (top consumers + cleanup command), again only after recovery
+disk_stop_gb = 2                # #1863: below this: no new lanes start (the runner logs why)
 alert_repeat_minutes = 180      # #844: the same watchdog alarm (rule + subject) at most once per this many minutes; the next one carries a count
 alarm_digest_h = 3              # #1334: non-urgent alarms to the orchestrator in ONE message per this many hours (0 = off, each at once); P0, main red, owner answers, STUCK, WAITING stay instant
 gh_cache_alert_minutes = 10        # #1098: gh-cache failing is told only after this many minutes of failure (or backoff 8 min); recovered only after that
