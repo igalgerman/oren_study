@@ -61,6 +61,18 @@ def duplicates(repo, title, run=None):
         if len(got) < 100: break
     return [i for i in items if i["title"].strip().lower() == title.strip().lower()]
 
+def open_issues(repo, run=None):
+    """Open issues (number, title, body) of `repo` by REST, for the intake overlap check (#2052). Unreadable -> []."""
+    r = (run or gh)(["api", f"repos/{repo}/issues?state=open&per_page=100"], capture_output=True, text=True)
+    try: got = json.loads(r.stdout or "") if not r.returncode else []
+    except (ValueError, TypeError): return []
+    return [i for i in got if isinstance(i, dict) and "pull_request" not in i]
+
+def add_blocked_by(repo, title, body, run=None):
+    """#2052: an issue that names the same files as an open issue gets `Blocked by: #n` (CLAUDE.md: one after the other). -> (body, blockers)"""
+    import churn
+    return churn.with_blocked_by(title, body, open_issues(repo, run))
+
 def main(argv=None):
     a = argparse.ArgumentParser(prog="file.py")
     a.add_argument("kind", choices=["issue", "pr", "question"])
@@ -81,6 +93,9 @@ def main(argv=None):
         try: d = duplicates(pl["repo"], o.title) if not o.dry_run else []
         except DuplicateCheckError as e: print(f"duplicate check failed, nothing filed: {e}", file=sys.stderr); return 3
         if d: print(f"duplicate of #{d[0]['number']} ({d[0]['state']}) in {pl['repo']}: comment there instead", file=sys.stderr); return 2
+    if o.kind == "issue" and not o.dry_run:
+        o.body, bl = add_blocked_by(pl["repo"], o.title, o.body)
+        if bl: pl = plan(o.kind, proj, o.title, o.body, o.label, o.head); print(f"overlaps open {', '.join(f'#{n}' for n in bl)}: Blocked by added", file=sys.stderr)
     if o.dry_run: print(json.dumps(pl)); return 0
     r = gh(pl["cmd"], capture_output=True, text=True)
     if r.stdout: print(_url(r.stdout))

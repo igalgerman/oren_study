@@ -100,6 +100,14 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
     acts = decide(prs, busy_issues, passed_of(nums), state, now=time.time() if now is None else now)
     for a in acts:
         k = ("game:" if a.get("repo") else "") + str(a["pr"])
+        if a["do"] == "start":
+            try:                                                           # #2052: why it conflicted (the daily CONFLICTS line)
+                import churn
+                rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", "number,files")   # not in FIELDS: keeps the cached read exact
+                fl = [{"number": o["number"], "files": [f.get("path") for f in o.get("files") or []]} for o in json.loads(out)] if rc == 0 else []
+                me = next((o for o in fl if o["number"] == a["pr"]), None)
+                if me is not None and not a.get("repo"): churn.record(a["pr"], churn.cause_of(me, fl))
+            except Exception: pass
         if a["do"] == "start" and not start(a):
             st = state.get(k, {})                                              # not started: this round does not count
             st["rounds"] -= 1

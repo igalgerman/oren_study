@@ -1,0 +1,69 @@
+"""#2052: cut conflict-resolve churn. (1) A daily line with the top causes of conflict-resolve runs (overlapping open PRs,
+shared built files, stale base). (2) At intake an open issue that names the same files gets `Blocked by: #n` automatically.
+Pure functions plus a tiny event log (.runs/churn.jsonl); no model tokens."""
+import json, re, time
+from collections import Counter
+from pathlib import Path
+import runner as R
+
+BUILT = ("oren2/index.html", "oren2/cf/public/index.html")      # game-tree-ok: names of paths in PR file lists, never read from disk (#503)
+PATH = re.compile(r"\b((?:oren2|tools|docs|\.github|\.claude)/[\w./-]*\w)")
+BLOCKED = re.compile(r"Blocked by:?\s*([#\d,\s and]+)", re.I)
+CAUSES = ("overlapping issues", "same files", "stale base")
+
+def cause_of(pr, others):
+    """Why does this PR conflict? overlapping = another open PR changes one of its (non-built) files; same files = only the
+    built outputs are shared; else the base is just stale."""
+    mine = {f for f in pr.get("files", [])}
+    for o in others:
+        if o is not pr and (mine & set(o.get("files", []))) - set(BUILT): return "overlapping issues"
+    if mine & set(BUILT): return "same files"
+    return "stale base"
+
+def log_path(): return R.RUNS / "churn.jsonl"
+
+def record(pr_number, cause, now=None, path=None):
+    p = Path(path or log_path())
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("a", encoding="utf-8") as f: f.write(json.dumps({"t": time.time() if now is None else now, "pr": pr_number, "cause": cause}) + "\n")
+    except OSError: pass
+
+def read(path=None, since=0):
+    try: lines = Path(path or log_path()).read_text(encoding="utf-8").splitlines()
+    except OSError: return []
+    out = []
+    for l in lines:
+        try: e = json.loads(l)
+        except ValueError: continue
+        if e.get("t", 0) >= since: out.append(e)
+    return out
+
+def summary_line(events, target=10):
+    """CONFLICTS: N resolve runs in 24 h (target < 10): top causes ..."""
+    c = Counter(e.get("cause", "stale base") for e in events)
+    top = ", ".join(f"{k} {v}" for k, v in c.most_common(3)) or "none"
+    return f"CONFLICTS: {len(events)} resolve runs in 24 h (target under {target}): {top} (#2052)"
+
+def line_now(now=None, path=None):
+    now = time.time() if now is None else now
+    try: return summary_line(read(path, now - 86400))
+    except Exception as e: return f"CONFLICTS: unavailable ({e!r})"
+
+def paths_in(text): return {m.rstrip(".") for m in PATH.findall(text or "")}
+
+def already_blocked(body):
+    return {int(n) for m in BLOCKED.findall(body or "") for n in re.findall(r"\d+", m)}
+
+def overlap_blockers(title, body, open_issues):
+    """Open issues (dicts number/title/body) that name a file the new issue names (built outputs ignored), lowest number first.
+    Returns [] when the new issue already has a `Blocked by` line."""
+    if already_blocked(body): return []
+    mine = paths_in(f"{title}\n{body}") - set(BUILT)
+    if not mine: return []
+    return sorted(i["number"] for i in open_issues if mine & (paths_in(f"{i.get('title','')}\n{i.get('body','')}") - set(BUILT)))
+
+def with_blocked_by(title, body, open_issues):
+    """The body with a `Blocked by: #a, #b` line at the top when it overlaps open issues (CLAUDE.md: one after the other)."""
+    bl = overlap_blockers(title, body, open_issues)
+    return (f"Blocked by: {', '.join(f'#{n}' for n in bl)}\n\n{body}" if bl else body), bl
