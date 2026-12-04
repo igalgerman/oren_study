@@ -51,8 +51,14 @@ def prompt(role, issue):
 
 def ok(s): return bool(s.get("session")) and s.get("ok", False)
 
-def desk_line(state):
-    return "cloud desks: " + " · ".join(f"{r} {'ok' if ok(state.get(r) or {}) else 'down'}" for r in ROLES)
+def _word(s, now):
+    """#1127: 'ok' is only as fresh as the last PING (up to desk_probe_hours old): after 1 h it says how old, e.g. 'ok (checked 5h ago)'."""
+    if not ok(s): return "down"
+    age = (now - s["checked"]) if now and s.get("checked") else 0
+    return f"ok (checked {int(age // 3600)}h ago)" if age >= 3600 else "ok"
+
+def desk_line(state, now=None):
+    return "cloud desks: " + " · ".join(f"{r} {_word(state.get(r) or {}, now)}" for r in ROLES)
 
 def _iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 
@@ -102,7 +108,7 @@ def tick(d):
 def write_line(state):
     try:
         R.RUNS.mkdir(parents=True, exist_ok=True)
-        LINE.write_text(json.dumps({"text": desk_line(state)}, ensure_ascii=False), encoding="utf-8")
+        LINE.write_text(json.dumps({"text": desk_line(state, time.time())}, ensure_ascii=False), encoding="utf-8")
     except OSError: pass
 
 # ---------- real wiring ----------

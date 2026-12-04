@@ -29,6 +29,7 @@ Two Claude cloud sessions are always on. Their links are in the pinned issue **"
 
 How to open them: Claude app on the phone → **Code** → the session named *Game inbox (cloud)* / *Game ask (cloud)*. Or tap its link in the pinned issue (GitHub app).
 If a session ended, the PC starts a new one by itself and the links in the pinned issue change.
+Check once with the PC off (#1127): send the inbox a short Hebrew task from the phone and see a correct issue within 2 minutes. The desk line says `ok (checked Nh ago)` when its last PING is older than an hour.
 
 בטלפון (גם כשהמחשב כבוי): באפליקציית Claude, בלשונית Code, פתח את "Game inbox (cloud)" כדי לכתוב משימה חדשה, או את "Game ask (cloud)" כדי לשאול מה קורה ומה מחכה לך. הקישורים נמצאים גם בנושא המוצמד "Cloud desks: phone links".
 

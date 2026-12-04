@@ -185,8 +185,14 @@ def red_escalation(n, reviews):
     """#303: comment when the reviewer is still RED after the last fix round: every review, for the orchestrator (never the owner)."""
     each = 9000 // max(1, len(reviews))
     parts = [f"### Review {i}\n```\n{(t or '').strip()[-each:]}\n```" for i, t in enumerate(reviews, 1)]
-    return (f"Runner: the reviewer is still RED after {len(reviews) - 1} fix rounds (the last one with Opus). "
-            f"For the orchestrator: decide (fix by hand, split, or close). All reviews of #{n}:\n\n" + "\n\n".join(parts))
+    missing = (f" (an auto-resume starts with none: these are the reviews of this run only, {len(reviews)} of {FIX_ROUNDS + 1})"
+               if len(reviews) != FIX_ROUNDS + 1 else "")             # #1127: count FIX_ROUNDS, not the reviews this run holds
+    return (f"Runner: the reviewer is still RED after {FIX_ROUNDS} fix rounds (the last one with Opus). "
+            f"For the orchestrator: decide (fix by hand, split, or close). All reviews of #{n}{missing}:\n\n" + "\n\n".join(parts))
+
+def new_session_model(fm, wm):
+    """#1127: the model for a new fix session, or None when it equals the worker's (the running session keeps its model: no new session)."""
+    return fm if fm != wm else None
 
 def reviewer_model(labels):
     """Reviewer: always opus (#714, via floors)."""
@@ -3581,10 +3587,10 @@ def pregen_cmd():
 def start_pregen(log=None, popen=None):
     """#175: voice pregen in the background, OUTSIDE the merge lock (it can take 30 min); one at a time; never blocks an issue.
     -> 'started' / 'already running' / 'off' / 'off (test)' / 'failed: ...'."""
-    if CFG.get("deploy_in_ci", True) or not CFG.get("pregen", False): return "off"   # #325: CI pregens after each deploy; the PC never does
-    if popen is None and (os.environ.get("OREN_TEST") == "1" or RUNS.resolve() != (HERE / ".runs").resolve()):
-        return "off (test)"                                  # #325: a test never launches the real node pregen.js
-    try:                                                     # #301: nothing here may raise into process(): a failure is a note, never a block
+    try:                                                     # #301: nothing here may raise into process(): a failure is a note, never a block (#1127: CFG.get too)
+        if CFG.get("deploy_in_ci", True) or not CFG.get("pregen", False): return "off"   # #325: CI pregens after each deploy; the PC never does
+        if popen is None and (os.environ.get("OREN_TEST") == "1" or RUNS.resolve() != (HERE / ".runs").resolve()):
+            return "off (test)"                              # #325: a test never launches the real node pregen.js
         lock = FileLock("pregen")
         if lock.held_by_other(): return "already running"
         env = dict(os.environ); env.update({k: v for k, v in env_file().items() if k.startswith("CLOUDFLARE_")})
@@ -3598,6 +3604,10 @@ def start_pregen(log=None, popen=None):
         return "started"
     except Exception as e:
         return f"failed: {e!r}"
+
+def merge_close_text(dep, pre, proof):
+    """#1127: the close comment of a merged issue: the deploy text, the pregen note (only a failure), then the merge proof."""
+    return f"Merged to {BRANCH}, tests green, {dep}.{pregen_note(pre)}{proof}"
 
 def pregen_note(res):
     """#301: start_pregen's result as a note for the close comment ('' unless it failed); the issue still closes."""
@@ -4124,7 +4134,7 @@ def process_locked(issue, where="local"):
             if where == "remote":                  # #134: FIX goes back to the cloud worker session (or a new cloud fix session)
                 since = utc()
                 res = remote_fix(n, saved_session(), rv, lambda s_, t_: remote.send(s_, t_, n=n), with_effort(remote.start, fe) if up else rstart, lambda: fresh_remote().status(n, since=since), poll_sleep, time.time,
-                                 3 * 3600, 60, on_start=save_session, ended=over, br=branch_of(n), model=fm if up else None, lock=fix_lock(n, pr, f"run-{n} round {rnd}"),
+                                 3 * 3600, 60, on_start=save_session, ended=over, br=branch_of(n), model=new_session_model(fm, wm) if up else None, lock=fix_lock(n, pr, f"run-{n} round {rnd}"),
                                  life=lambda: remote.life(n), dead_s=stuck_dead_s())      # #1756: a fix session silent 60 min is stopped
                 remote_question(res)
             else:
@@ -4206,7 +4216,7 @@ def process_locked(issue, where="local"):
         pre = start_pregen(log) if dep.startswith("deployed") else ""    # #175: after the lock, in the background; #301: never blocks
         m = sync_main(log)                       # result logged (review of #47)
         if m: log_line(m)
-        if not finish_issue(n, f"Merged to {BRANCH}, tests green, {dep}.{pregen_note(pre)}{merged_proof(n)}", live=live_proof_retry()):
+        if not finish_issue(n, merge_close_text(dep, pre, merged_proof(n)), live=live_proof_retry()):
             log_line(f"#{n}: not closed (no LIVE line, the live check failed, or it could not run: alarmed)")
         set_labels(n, remove=["in-progress"])
         remove_worktree(wt, log)

@@ -24,6 +24,11 @@ assert '"' not in p and '"' not in a                   # remote.start turns " in
 # ---- one line for the panel / dashboard ----
 assert D.desk_line({}) == "cloud desks: inbox down · ask down"
 assert D.desk_line({"inbox": {"session": "s1", "ok": True}, "ask": {"session": "s2", "ok": False}}) == "cloud desks: inbox ok · ask down"
+# #1127: "ok" is only as fresh as the last PING (up to desk_probe_hours): an old check shows its age
+_n = 1_000_000
+assert D.desk_line({"inbox": {"session": "s1", "ok": True, "checked": _n - 600}}, _n).startswith("cloud desks: inbox ok ·")   # 10 min: plain ok
+assert "inbox ok (checked 5h ago)" in D.desk_line({"inbox": {"session": "s1", "ok": True, "checked": _n - 5 * 3600}}, _n)
+assert "inbox down" in D.desk_line({"inbox": {"session": "s1", "ok": False, "checked": _n - 5 * 3600}}, _n)
 
 # ---- the pinned issue body: only the two links + updated line (#785) ----
 st = {"inbox": {"session": "s1", "url": "https://claude.ai/code/s1", "ok": True},

@@ -675,9 +675,23 @@ r.CFG["pregen"] = _old
 if _oldci is None: r.CFG.pop("deploy_in_ci", None)
 else: r.CFG["deploy_in_ci"] = _oldci
 # #301: no code path waits on pregen: pregen_cmd is only used by the detached Popen, and its result only becomes a note
-_src0 = (r.HERE / "runner.py").read_text(encoding="utf-8")
-assert _src0.count("pregen_cmd()") == 2 and "(popen or subprocess.Popen)(pregen_cmd()" in _src0
-assert "pre = start_pregen(log) if dep.startswith(\"deployed\") else \"\"" in _src0 and "{dep}.{pregen_note(pre)}" in _src0
+# #1127: behaviour, not source strings: the close comment carries the deploy text, the pregen note only on a failure, then the proof
+assert r.merge_close_text("deployed https://x", "started", " LIVE: ok") == f"Merged to {r.BRANCH}, tests green, deployed https://x. LIVE: ok"
+assert "voice pregen did not start (failed: x)" in r.merge_close_text("deployed https://x", "failed: x", "")
+assert "pregen" not in r.merge_close_text("deployed https://x", "off", "")
+# a bad CFG (not a dict) inside start_pregen is a note, never a raise into process()
+_cfg0 = r.CFG
+class _BadCfg(dict):
+    def get(self, *a): raise RuntimeError("cfg")
+r.CFG = _BadCfg()
+try: assert r.start_pregen().startswith("failed:")
+finally: r.CFG = _cfg0
+# #1127: red escalation counts FIX_ROUNDS (not the reviews it holds: an auto-resume holds fewer) and says when reviews are missing
+_esc = r.red_escalation(7, ["r1"])
+assert f"RED after {r.FIX_ROUNDS} fix rounds" in _esc and "this run only" in _esc
+assert "this run only" not in r.red_escalation(7, ["a"] * (r.FIX_ROUNDS + 1))
+# a fix round whose model did not change keeps the running session (no new one)
+assert r.new_session_model("opus", "sonnet") == "opus" and r.new_session_model("sonnet", "sonnet") is None and r.new_session_model("opus", "opus") is None
 _src = (r.HERE / "runner.py").read_text(encoding="utf-8")
 _blk = _src.split('with FileLock("integrate", wait=True, note=f"#{n} deploy"):\n            stat(n, lane, "merged"', 1)[1].split("\n        m = sync_main", 1)[0]
 assert "pregen.js" not in _src.split("def deploy_text", 1)[1].split("def pregen_cmd", 1)[0] and "start_pregen(log)" in _blk
@@ -1886,8 +1900,8 @@ try:                                                                            
 finally:
     for k, v in _saved.items(): setattr(r, k, v)
 _src = open(r.__file__, encoding="utf-8").read()
-assert 'finish_issue(n, f"Merged to' in _src and 'gh("issue", "close", str(n), "--comment", f"Merged to' not in _src and "live=live_proof_retry()" in _src   # the run's DONE step uses it
-_i = _src.index('finish_issue(n, f"Merged to')
+assert 'finish_issue(n, merge_close_text(' in _src and 'gh("issue", "close", str(n), "--comment", f"Merged to' not in _src and "live=live_proof_retry()" in _src   # the run's DONE step uses it
+_i = _src.index('finish_issue(n, merge_close_text(')
 assert _src.rindex("deploy_main(log)", 0, _i) < _i                                     # closes only after the merge + deploy step
 _e = _src.index("    except Ended as e:", _i); _e2 = _src.index("    except Parked", _e)   # #1343: the Ended (GitHub closed it at merge) path runs the same gate
 assert "if find_pr_merged(n):" in _src[_e:_e2] and "finish_issue(n, " in _src[_e:_e2] and "live=live_proof_retry()" in _src[_e:_e2], _src[_e:_e2]
