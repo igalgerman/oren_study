@@ -41,17 +41,17 @@ function run(back){const LN=window.LEARN;let lv=1;
   wrap.innerHTML=`<div class="shscene"><div class="shstall"></div>${shipSVG}</div><div class="shsay"></div>${O.coinBoard(prices[0])}<button class="bigbtn shcheck">${BTN}</button>`;
   const stall=wrap.querySelector('.shstall'),say=wrap.querySelector('.shsay'),coins=wrap.querySelector('.coins'),chk=wrap.querySelector('.shcheck');
   const hook=()=>{window.__shop={price:prices[i],round:i,level:lv,prices:prices.slice()};};
-  const show=(first)=>{const it=ITEMS[i],p=prices[i];lock=false;missed=false;t0=Date.now();coins.dataset.want=p;O.coinPut(coins,[]);coins.dataset.lock='';
+  const show=(first)=>{const it=ITEMS[i],p=prices[i];lock=false;missed=false;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(prices[i]),{m:ID,lv});coins.dataset.want=p;O.coinPut(coins,[]);coins.dataset.lock='';
     stall.innerHTML=`<div class="shitem" data-k="${it.k}">${itemSVG(it.k)}</div><div class="shtag"><b class="ltr">${p}</b> ₪</div>`;
     say.textContent=first?INTRO:it.say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
     O.sayNow=(first?INTRO+SEP:'')+it.say+SEP+priceSay(p)+SEP+PAY;};
   const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();say.textContent=DONE;O.say(T.spk(DONE));
     setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const it=ITEMS[i],p=prices[i],sum=O.coinSum(coins);
-    if(sum!==p){if(!missed){missed=true;err++;if(LN&&LN.record)try{LN.record(SK,false,true,Date.now()-t0);}catch(e){}}
+    if(sum!==p){if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(e){}}
       O.sfx.no();const m=sum<p?LESS:MORE;say.textContent=m;O.say(T.spk(m));return;}
     lock=true;coins.dataset.lock=1;chk.disabled=true;
-    if(!missed&&LN&&LN.record)try{LN.record(SK,true,true,Date.now()-t0);}catch(e){}
+    if(!missed&&LN&&LN.record)try{(O.evAns&&O.evAns(1,{m:ID,lv,tr:0}),LN.record(SK,true,true,Date.now()-t0));}catch(e){}
     const g=missed?1:2;gems+=g;O.addGems(g,chk);O.sfx.ok(i);
     const slot=wrap.querySelector(`.sslot[data-k="${it.k}"]`),from=stall.querySelector('.shitem');
     /* the world changes: the item leaves the stall and sits on the ship */

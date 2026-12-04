@@ -26,6 +26,14 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('#53 one wording for the help button: the wrong-answer line and the silence hint (#408)', FX.ev.wrong.endsWith(FX.help) && FX.hint.endsWith(FX.help), JSON.stringify([FX.ev.wrong, FX.hint]));
   ok('#53 the friend-voice lines are all in the full list, every one with nikud', FX.vl.length >= 40 && FX.vl.every(t => FX.sl.includes(t)) && !FX.vl.filter(t => HEB.test(t) && !NIK.test(t)).length);
   const KN = Object.fromEntries(FX.kinds.map(([k, a, b]) => [k, { intro: a, ok: b }]));
+  // --- #1852 hero look: long hair stays over glasses / scarf, an unset trousers key is the default olive ---
+  const hv = await p.evaluate(() => { const O = window.OREN, keep = O.save.av, fill = (svg, x, y) => (svg.match(new RegExp('<rect x="' + x + '" y="' + y + '" width="1.04" height="1.04" fill="([^"]+)"')) || [])[1];
+    const look = av => { O.save.av = Object.assign({ hair: 'black', skin: 'light', shirt: 'black', pants: 'olive' }, av); return O.AV(); };
+    const r = { gl: fill(look({ hs: 'long', acc: 'glasses' }), 1, 8), sc: fill(look({ hs: 'long', acc: 'scarf' }), 2, 13), sh: fill(look({ hs: 'short', acc: 'glasses' }), 1, 8), un: look({ pants: undefined }) === look({ pants: 'olive' }) && look({ pants: 'zzz' }) === look({ pants: 'olive' }) };
+    O.save.av = keep; return r; });
+  ok('#1852 long hair is not cut by the glasses or the scarf (short hair has none there)', hv.gl === '#1f1f24' && hv.sc === '#1f1f24' && hv.sh !== '#1f1f24', JSON.stringify(hv));
+  ok('#1852 an unset or unknown trousers key draws the default olive, the same as the blank save', hv.un, JSON.stringify(hv));
+  ok('#1852 one unlock rule for the wardrobe and the friend lists', await p.evaluate(() => { const O = window.OREN; return O.avOpen('hs', 'short') && !O.avOpen('hs', 'long') === (O.totalStars() < 3); }));
   ok('no "you are smart" praise', !lines.some(t => /גָּאוֹן|חָכָם/.test(t)));
   // --- a day path: math done, now "first letter" ---
   await p.evaluate(() => { const T = window.TAL, d = T.dailyEnsure(); d.t = ['math', 'read-first', 'read-wp', 'eng-word']; d.done = [1, 0, 0, 0]; d.ch = 'readg'; window.OREN.persist(); });

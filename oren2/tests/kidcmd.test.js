@@ -226,7 +226,7 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   const SH = process.env.SHOTS_659; const shot = (pg, n) => SH ? pg.screenshot({ path: path.join(SH, n + '.png') }) : null;
   await B.evaluate(() => window.TAL.parentPanel('rem')); await sleep(400);
   const pzSec = B.locator('#sPar .psec', { hasText: 'עצירת המשחק' });
-  ok('the panel has one pause button', (await pzSec.locator('.bigbtn').count()) === 1 && /עצור את המשחק/.test(await pzSec.textContent()));
+  ok('the panel has one pause button', (await pzSec.locator('.bigbtn').count()) === 1 && /הפסקה עכשיו/.test(await pzSec.textContent()));
   await A.evaluate(() => { window.__kidUI = []; window.OREN.persist(); });
   const saveT0 = await A.evaluate(() => JSON.stringify(window.OREN.save).length);
   await A.evaluate(() => window.OREN.pauseOn()); await sleep(200);   // #1506 the kid's own pause is on when the parent's arrives: it must become the parent's (resume works)

@@ -526,6 +526,34 @@ def handoff_tick(ts):
     def logboth(m): log(m); handoff._log(R.RUNS, m)
     def red(role, text):          # #1213: a control session stays over the limit / unreadable: alarm + a Hebrew owner push (hourly at most, handoff.py); the send result is logged, a failed send alarms loudly
         handoff.over_alarm(role, text, _tg, alarm, logboth)
+    import overlap
+    if overlap.enabled(R.CFG):      # #1382: overlap hand-over instead of the quiet-moment refresh (config handoff_overlap, false = today's refresh below)
+        mc2 = R.CFG.get("main_checkout", str(R.ROOT))
+        def find_name(name):
+            for t in ts:
+                if t.get("state") == "live" and t.get("name") == name and t.get("address"): return t["address"]
+            return live.get(name)
+        def status_of(addr): return ((R.hc_json("get", addr, "--json") or {}).get("status") or {}).get("state") if addr else None
+        def tp_of(role): return handoff.find_transcript(role, sessions, UE.projects_root(), recover.control_argv(role, mc2, "", model_dir=None)[0], time.time(), UE.known_prompts(), UE.classify)
+        def tokens_of(role):
+            tp = tp_of(role); return handoff.context_tokens(tp) if tp else None
+        def owner_age(role):
+            tp = tp_of(role); oa = handoff.owner_last(tp) if tp else None
+            return None if oa is None else (time.time() - oa) / 60
+        def mtime_of(role):
+            p = handoff.live_path(role, R.RUNS); return p.stat().st_mtime if p.exists() else None
+        def spawn(role):
+            with R.FileLock("recover"):      # the sid is read inside the lock, right after the start, and kept in the role's overlap state
+                recover.start_control(R, role, as_name=role + "-next"); return recover.start_control.last_sid
+        def record(role, sid):      # promotion: the watchdog now follows the new copy's transcript (the sid saved at spawn)
+            if sid: recover.record_session(R.RUNS, role, sid, recover.control_argv(role, mc2, "", model_dir=None)[0])
+        def rename(addr, name): R.hc("rename", addr, name, timeout=30)
+        def close(addr): R.hc("keep", addr, "--off", timeout=30); R.hc("kill", addr, timeout=30); R.hc("rm", addr, timeout=30)      # by address
+        io = dict(find=find_name, status=status_of, busy=lambda role, addr: bool(busy(role, "", addr, screen_of(addr))), mtime=mtime_of, owner_age=owner_age, tokens=tokens_of,
+                  limit=lambda role: handoff.role_limit(R.CFG, role), locked=R.FileLock("recover").held_by_other(), send=send_enter, spawn=spawn, rename=rename, close=close,
+                  alarm=lambda role, text: alarm("OVERLAP", role, "NEEDS-ATTENTION: " + text), record=record, act=lambda role: recover.act_prompt(role, mc2), hpy=str(R.HERE / "handoff.py"), sd=str(R.RUNS / "roles"))
+        overlap.tick(dict(roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), state_file=R.RUNS / "handoff.json", io=io, log=logboth))
+        return
     handoff.tick(dict(alarm=red, adopt=lambda role, sid, cwd: recover.record_session(R.RUNS, role, sid, cwd), roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
         cwd=lambda role: recover.control_argv(role, mc, "", model_dir=None)[0], known=UE.known_prompts(), classify=UE.classify,
         get=lambda a: R.hc_json("get", a, "--json") or {}, read=screen_of, busy=busy, frozen=freeze.is_frozen(R.RUNS),
