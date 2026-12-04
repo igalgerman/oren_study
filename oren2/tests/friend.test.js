@@ -367,9 +367,6 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   await L.shot(p, { path: L.SHOTDIR + '/memory-start-' + L.variant + '.png' });
   hm = await home(null);
   ok('#407 empty history: a plain welcome on home', !/אֶתְמוֹל/.test(hm.bub) && /נוֹעַם/.test(hm.bub), JSON.stringify(hm));
-  const later = await p.evaluate(() => { const M = window.STORYMIX, O = window.OREN, T = window.TAL; O.save.alog = { [M.dayKey(-1)]: { e: [[600, 'lv:a1', 2, 3, 3, 0, 'c']] } };
-    const d = T.dailyEnsure(); d.t = ['math', 'read-first']; d.done = [1, 0]; d.ch = 'math'; O.persist(); O.showMap(); return (document.querySelector('#sHome .hbub2') || { textContent: '' }).textContent; });
-  ok('#407 after the first step of the day: no memory line any more', !/אֶתְמוֹל/.test(later), later);
   // --- #1163/#407 the friend names ONE specific thing learned yesterday (an English word the story taught, or the fact of a story): from the save, nothing invented ---
   const spec = await p.evaluate(() => { const M = window.STORYMIX, O = window.OREN, E = window.ENGLISH2, G = window.GOALS; const sv = JSON.stringify({ alog: O.save.alog, mix: O.save.mix, mixw: O.save.mixw });
     const out = {}; const mk = (e) => { O.save.alog = e ? { [M.dayKey(-1)]: { e } } : {}; };
@@ -396,6 +393,9 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('#407 home at the start of the day: the friend shows and says the specific line (one bubble)', /לָמַדְנוּ בְּאַנְגְּלִית/.test(hm.bub) && await voiced(hm.said, hm.want.split(SEP)[0]) && await voiced(hm.said, hm.want.split(SEP).slice(-1)[0]), JSON.stringify(hm).slice(0, 400));
   await L.shot(p, { path: L.SHOTDIR + '/memory-specific-' + L.variant + '.png' });
   await p.evaluate(() => { window.OREN.save.mixw = {}; window.OREN.save.alog = {}; });
+  const later = await p.evaluate(() => { const M = window.STORYMIX, O = window.OREN, T = window.TAL; O.save.alog = { [M.dayKey(-1)]: { e: [[600, 'lv:a1', 2, 3, 3, 0, 'c']] } };
+    const d = T.dailyEnsure(); d.t = ['math', 'read-first']; d.done = [1, 0]; d.ch = 'math'; O.persist(); O.showMap(); return (document.querySelector('#sHome .hbub2') || { textContent: '' }).textContent; });
+  ok('#407 after the first step of the day: no memory line any more', !/אֶתְמוֹל/.test(later), later);
   // the end of the day: two things he did today + the hint for tomorrow
   await p.evaluate(() => { const M = window.STORYMIX, O = window.OREN, d = window.TAL.dailyEnsure(); O.save.alog = { [O.today()]: { e: [[600, 'lv:a1', 2, 3, 3, 0, 'c'], [610, 'read-first', 1, 4, 5, 0, 'c'], [620, 'lv:a2', 2, 3, 3, 0, 'c']] } };
     O.save.mix = { c: 1, s: 3 }; d.t = ['math', 'read-first']; d.done = [1, 1]; d.claimed = 0; d.sg = 1; O.persist(); O.showMap(); }); await sleep(300);

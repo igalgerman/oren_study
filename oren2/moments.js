@@ -88,8 +88,8 @@ MOM.openRiddle=()=>{const m=MOM.get(),i=MOM.riddleNo(),r=RID[i],eve=MOM.evening(
   c.querySelector('.momtx').onclick=()=>say(r[0]);/* tap the riddle: it is read again */
   return c;};
 /* home: two round buttons (never opened by themselves) */
-MOM.mount=s=>{if(O.isParentPlay)return;const m=MOM.get(),row=s.querySelector('.hrow');if(!row)return;
+MOM.mount=s=>{if(O.isParentPlay)return;const m=MOM.get(),row=s.querySelector('.hrow');if(!row||!row.parentNode)return;
   const sb=h('button','momb mom-s',m.s.t?MOM.surprise()[0]:'🎁');sb.setAttribute('aria-label','הַפְתָּעָה');sb.onclick=e=>{e.stopPropagation();O.sfx&&O.sfx.pop&&O.sfx.pop(2);MOM.openSurprise();};
   const rb=h('button','momb mom-r','🧩');rb.setAttribute('aria-label','חִידָה');rb.onclick=e=>{e.stopPropagation();O.sfx&&O.sfx.pop&&O.sfx.pop(2);MOM.openRiddle();};
-  row.insertBefore(sb,row.firstChild);row.appendChild(rb);};/* one on each side of the kid and his friend: no extra line on home */
+  const mr=h('div','momrow');mr.appendChild(sb);mr.appendChild(rb);row.after(mr);};/* a small row under the kid and his friend (beside them it would not fit when the ship pieces are shown) */
 })();
