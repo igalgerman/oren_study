@@ -141,7 +141,7 @@ async function consoleApi(req,env,u){
   if(get){const pj=u.searchParams.get('project');if(pj!=null&&!conStr(pj,60))return J({error:'bad request'},400);return J({states:await conStates(env,pj)});}
   if(!conStr(o.project,60)||!conRepo(o.repo))return J({error:'bad request'},400);
   if(new TextEncoder().encode(JSON.stringify(o.state==null?null:o.state)).length>CON_STATE_MAX)return J({error:'too big (max '+CON_STATE_MAX+' bytes)'},413);
-  const v=(o.project==='health'?conHealthClean:conStateClean)(o.state);if(!v)return J({error:'bad request'},400);
+  const v=(o.project==='health'?conHealthClean:o.project==='weekly'?conWeeklyClean:conStateClean)(o.state);if(!v)return J({error:'bad request'},400);
   await env.DB.prepare('INSERT OR REPLACE INTO console_state(project,repo,json,at) VALUES(?,?,?,?)').bind(o.project,o.repo,JSON.stringify(v),Date.now()).run();
   return J({ok:true});}
  return J({error:'not found'},404);}
@@ -430,6 +430,27 @@ function conHealthClean(o){
  for(const r of rs){if(!r||!sx(r.id,20)||!sx(r.state,30)||(r.label!=null&&typeof r.label!=='string')||(r.label||'').length>80||!(r.v==null||Number.isFinite(r.v)))return null;out.reds.push({id:r.id,label:r.label||'',v:r.v==null?null:r.v,state:r.state});}
  if(o.more_reds!=null){if(!nn(o.more_reds))return null;out.more_reds=o.more_reds;}
  return out;}
+/* #1084 the weekly owner page (project 'weekly', tools/runner/owner_weekly.py): system health, game health, the play-report links, what fixed itself.
+   Only these fields are kept (a number or a sentence from play cannot ride along, #786); it is read with the read key only (the console's own key, never public). */
+function conWeeklyClean(o){
+ const nn=x=>Number.isInteger(x)&&x>=0&&x<=100000,sx=(x,n,min)=>typeof x==='string'&&x.length>=(min==null?1:min)&&x.length<=n,arr=(x,n)=>Array.isArray(x)&&x.length<=n,ob=x=>x&&typeof x==='object'&&!Array.isArray(x),L12=12;
+ if(!ob(o)||o.v!==1||!sx(o.week,10)||!/^\d{4}-W\d{2}$/.test(o.week))return null;
+ const out={v:1,week:o.week,system:null,game:null,play:{links:[]},fixed:{days:7,count:0,items:[]}};
+ if(o.system!=null){const s=o.system;
+  if(!ob(s)||!sx(s.word,40)||!['g','y','r','n'].includes(s.overall)||!sx(s.counts==null?'':s.counts,30,0)||!arr(s.reds||[],L12)||!nn(s.more==null?0:s.more))return null;
+  out.system={word:s.word,overall:s.overall,counts:s.counts||'',reds:[],more:s.more||0};
+  for(const r of s.reds||[]){if(!ob(r)||!sx(r.id,20)||!sx(r.label==null?'':r.label,80,0)||!sx(r.state==null?'':r.state,30,0))return null;out.system.reds.push({id:r.id,label:r.label||'',state:r.state||''});}}
+ if(o.game!=null){const g=o.game;
+  if(!ob(g)||!sx(g.word,40)||!['g','y','r'].includes(g.overall)||!arr(g.reds||[],L12)||!nn(g.yellow==null?0:g.yellow))return null;
+  out.game={word:g.word,overall:g.overall,reds:[],yellow:g.yellow||0};
+  for(const r of g.reds||[]){if(!ob(r)||!sx(r.id,20)||!sx(r.label==null?'':r.label,60,0))return null;out.game.reds.push({id:r.id,label:r.label||''});}}
+ if(o.play!=null){if(!ob(o.play)||!arr(o.play.links||[],4))return null;
+  for(const l of o.play.links||[]){if(!ob(l)||!sx(l.label,60)||!sx(l.url,200)||!/^https:\/\/[^\s<>"']+$/.test(l.url))return null;out.play.links.push({label:l.label,url:l.url});}}
+ if(o.fixed!=null){const f=o.fixed;
+  if(!ob(f)||!nn(f.days==null?7:f.days)||!nn(f.count==null?0:f.count)||!arr(f.items||[],L12))return null;
+  out.fixed={days:f.days==null?7:f.days,count:f.count||0,items:[]};
+  for(const i of f.items||[]){if(!ob(i)||!['system','game'].includes(i.src)||!sx(i.id,20)||!sx(i.label==null?'':i.label,80,0)||!nn(i.n))return null;out.fixed.items.push({src:i.src,id:i.id,label:i.label||'',n:i.n});}}
+ return out;}
 async function conStates(env,project){
  const rows=((await env.DB.prepare('SELECT project,repo,json,at FROM console_state'+(project?' WHERE project=?':'')+' ORDER BY project LIMIT 100').bind(...(project?[project]:[])).all()).results)||[];
  return rows.map(r=>{let s={};try{s=JSON.parse(r.json);}catch(e){}return {project:r.project,repo:r.repo,at:r.at,state:s};});}
@@ -437,7 +458,7 @@ async function conStates(env,project){
    A card is stale ('ישן: אולי המחשב כבוי') when its push is older than 30 min; the watchdog pushes at least every 10 min while the PC is on. */
 function conStatusView(rows,project,now){
  now=now||Date.now();
- const all=(rows||[]).slice().sort((a,b)=>a.project<b.project?-1:a.project>b.project?1:0),names=all.map(r=>r.project);
+ const all=(rows||[]).filter(r=>r.project!=='weekly').sort((a,b)=>a.project<b.project?-1:a.project>b.project?1:0),names=all.map(r=>r.project);
  const sel=project&&names.indexOf(project)>=0?project:null;
  const ago=m=>m<1?'עכשיו':m===1?'לפני דקה':m<60?'לפני '+m+' דקות':m<120?'לפני שעה':m<1440?'לפני '+Math.floor(m/60)+' שעות':'לפני '+Math.floor(m/1440)+' ימים';
  const cards=(sel?all.filter(r=>r.project===sel):all).map(r=>{

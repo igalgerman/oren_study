@@ -35,6 +35,7 @@ summary{cursor:pointer;color:var(--mut);min-height:32px}
 .full{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
 a{color:var(--ac)}
 .err{color:var(--bad);margin:6px 0 0;font-weight:600}
+.wk h2{font-size:18px;margin:0 0 4px}.wk .big{margin:2px 0;font-size:30px;font-weight:700;line-height:1.2}.wk .big.g{color:var(--ok)}.wk .big.y,.wk .big.r{color:var(--need)}.wk ul{margin:6px 0;padding-inline-start:20px}.wk li{margin:2px 0}
 .none{text-align:center;color:var(--ok);padding:24px 0;font-size:20px}
 .ans{font-weight:600;color:var(--ok)}
 select{font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10px;background:var(--card);color:var(--tx);padding:0 8px;margin-bottom:6px;max-width:100%}
@@ -56,7 +57,7 @@ const sorted=/*SORT*/;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}},del(k){try{localStorage.removeItem(k);}catch(e){}}};
-let pushDone=false,pushKey=null,tab='open',rows=[],notices=[],at=0,showAll=false,issueFilter='',projFilter='',drafts={},busy=false,loadErr='';
+let pushDone=false,pushKey=null,tab='open',rows=[],notices=[],at=0,showAll=false,issueFilter='',projFilter='',drafts={},busy=false,loadErr='',weekly=null;
 const FIRST=5,NEEDKEY='נדרש מפתח תשובות (פעם אחת)';
 function ago(ms){const m=Math.max(0,Math.round(ms/6e4));return m<1?'פחות מדקה':m<60?m+' דק׳':m<1440?Math.round(m/60)+' שע׳':Math.round(m/1440)+' ימים';}
 const hm=t=>new Date(t).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
@@ -78,6 +79,7 @@ async function load(){
  loadErr='';rows=r.j.questions||[];
  if(!pushDone){pushDone=true;pushInit();}
  const n=await api('notices',rk).catch(()=>null);if(n&&n.s===200)notices=n.j.notices||[];
+ const w=await api('state?project=weekly',rk).catch(()=>null);if(w&&w.s===200){const x=(w.j.states||[])[0];weekly=x?{at:x.at,s:x.state}:null;}
  at=Date.now();draw();
 }
 function openCard(q){
@@ -140,6 +142,21 @@ function drawNotices(app){
  if(!notices.length){app.innerHTML='<p class="sm">אין עדכונים</p>';return;}
  notices.forEach(n=>{const d=document.createElement('section');d.className='row';d.innerHTML='<p class="tx">'+esc(n.text_he)+'</p><div class="sm">'+dt(n.at)+(n.project?' · '+esc(n.project):'')+'</div>';app.appendChild(d);});
 }
+/* #1084 the ONE weekly page: four short sections (system health, game health, the play report link, what fixed itself). Read-only: no button, no input. Private: the read key only. */
+function drawWeek(app){
+ const w=weekly&&weekly.s;
+ if(!w){app.insertAdjacentHTML('beforeend','<p class="sm">עוד אין עמוד שבועי</p>');return;}
+ const old=Date.now()-weekly.at>18e5,col=o=>o==='g'?'g':'y';
+ const sec=(t,h)=>'<section class="row wk"><h2>'+t+'</h2>'+h+'</section>';
+ const reds=(l,st)=>l.length?'<ul>'+l.map(r=>'<li><bdi>'+esc(r.id)+'</bdi> '+esc(r.label)+(st&&r.state?' · <span class="sm">'+esc(r.state)+'</span>':'')+'</li>').join('')+'</ul>':'';
+ const sy=w.system,gm=w.game,fx=w.fixed||{items:[],count:0};
+ let h='<p class="sm">שבוע <bdi>'+esc(w.week)+'</bdi>'+(old?' · <span class="err">ישן: אולי המחשב כבוי</span>':'')+'</p>';
+ h+=sec('בריאות המערכת',sy?'<p class="big '+col(sy.overall)+'">'+esc(sy.word)+'</p>'+(sy.counts?'<p class="sm">'+esc(sy.counts)+'</p>':'')+reds(sy.reds,1)+(sy.more?'<p class="sm">ועוד '+sy.more+'</p>':''):'<p class="sm">אין נתונים</p>');
+ h+=sec('בריאות המשחק',gm?'<p class="big '+col(gm.overall)+'">'+esc(gm.word)+'</p>'+reds(gm.reds,0)+(gm.yellow?'<p class="sm">'+gm.yellow+' לתשומת לב</p>':''):'<p class="sm">אין נתונים</p>');
+ h+=sec('דוח המשחק',((w.play&&w.play.links)||[]).map(l=>'<p><a href="'+esc(l.url)+'" target="_blank" rel="noopener">'+esc(l.label)+'</a></p>').join('')||'<p class="sm">אין קישור</p>');
+ h+=sec('מה תוקן לבד',fx.count?'<p class="big g">'+fx.count+'</p><ul>'+fx.items.map(i=>'<li><bdi>'+esc(i.id)+'</bdi> '+esc(i.label)+' · '+i.n+'</li>').join('')+'</ul>':'<p class="sm">לא היה צורך</p>');
+ app.insertAdjacentHTML('beforeend',h);
+}
 function draw(){
  if(!LS.get('conRead'))return;
  const v=sorted(rows,Date.now());
@@ -148,10 +165,10 @@ function draw(){
  badge(v.count);
  saveDrafts();const app=$('#app');app.innerHTML='';
  const nav=document.createElement('nav');nav.setAttribute('role','tablist');
- [['open','מחכה לך'],['done','נענו'],['notes','עדכונים']].forEach(([k,t])=>{const b=document.createElement('button');b.textContent=t;b.dataset.t=k;b.setAttribute('role','tab');b.setAttribute('aria-selected',tab===k?'true':'false');b.onclick=()=>{tab=k;draw();};nav.appendChild(b);});
+ [['open','מחכה לך'],['done','נענו'],['notes','עדכונים'],['week','שבועי']].forEach(([k,t])=>{const b=document.createElement('button');b.textContent=t;b.dataset.t=k;b.setAttribute('role','tab');b.setAttribute('aria-selected',tab===k?'true':'false');b.onclick=()=>{tab=k;draw();};nav.appendChild(b);});
  app.appendChild(nav);
  if(loadErr){const p=document.createElement('p');p.className='err';p.textContent=loadErr;app.appendChild(p);}
- if(tab==='open')drawOpen(app,v);else if(tab==='done')drawDone(app);else drawNotices(app);
+ if(tab==='open')drawOpen(app,v);else if(tab==='done')drawDone(app);else if(tab==='week')drawWeek(app);else drawNotices(app);
  drawStamp();
 }
 /* #879 app-icon badge = the open count (iPhone home-screen app 16.4+, Windows PWA; Android shows only a dot) */
