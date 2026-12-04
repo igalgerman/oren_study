@@ -22,6 +22,7 @@ Neutral text only: no ids, names or play data here. Bridge rules: `slack-bridge.
 - Both dot channels are made by `python3 tools/owner_scripts/2010_slack_dot_channels.py [--check]` (owner, once; see slack-bridge.md 'Two dot channels').
 
 ## Message formats
+- The whole dot protocol on one page (ACK, ETA, nudge, read-back, numbered parts): `dot-protocol.md` (#2076).
 - Dot to factory: `ROY REQUEST <id> <text>` (top level in `factory-from-dot`, the dot's id only). Answer in the same thread: `FACTORY OK <id>` / `FACTORY NO <id> <reason>` (also `FACTORY ACK <id> <text>` / `FACTORY INFO <id> <text>`, #1905).
 - Factory to dot: `FACTORY TASK|CONFIRM|RULE ...` top level in `factory-to-dot`; the dot answers `ROY ACK|NACK` (#1903), results `ROY RESULT|NEED dt-<id> <text>`.
 - Approval through the dot: `ROY APPROVE <key> "<quote>"`, then `FACTORY CONFIRM`; hard stops also need the owner's own thumbs-up.

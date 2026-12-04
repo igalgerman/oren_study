@@ -195,10 +195,12 @@ got = [t for r, t in hc if "id rq-" in t]
 assert len(got) == 5 and len(hc) == 5, "burst of 5 posts = exactly 5 hc messages, none doubled by a redelivery"
 for (rid, text, ts), t in zip(reqs, got): assert t.startswith("SLACK-ROY-REQUEST") and f"id {rid}" in t and t.endswith(f"\n> {text}") and f"ts {ts}" in t, "id and text kept exactly, order kept"
 for i, (rid, text, ts) in enumerate(reqs): assert br.outbox({"op": "answer", "id": rid, "verdict": "ok" if i % 2 == 0 else "no", "reason": f"reason {i}", "by": "inspector"}) == "answered"
-assert [(c, th) for c, _, th in slack.posts] == [(DOT_CH, ts) for _, _, ts in reqs], "5 answers in the right threads, in order"
-assert [t for _, t, _ in slack.posts] == [f"FACTORY OK {r} reason {i}" if i % 2 == 0 else f"FACTORY NO {r} reason {i}" for i, (r, _, _) in enumerate(reqs)]
-assert br.outbox({"op": "answer", "id": "rq-000", "verdict": "ok", "reason": "reason 0", "by": "inspector"}) == "dropped" and len(slack.posts) == 5, "#2044 the same answer again posts nothing"
-assert br.outbox({"op": "answer", "id": "rq-000", "verdict": "no", "reason": "corrected", "by": "inspector"}) == "answered" and len(slack.posts) == 6, "#2044 a corrected answer replaces the first one"
+ans = [x for x in slack.posts if not x[1].startswith("FACTORY ACK ")]      # #2076 the receipts come first, one per request
+assert [t for _, t, _ in slack.posts][:5] == [f"FACTORY ACK {r}" for r, _, _ in reqs], "#2076 a receipt per request, in order"
+assert [(c, th) for c, _, th in ans] == [(DOT_CH, ts) for _, _, ts in reqs], "5 answers in the right threads, in order"
+assert [t for _, t, _ in ans] == [f"FACTORY OK {r} reason {i}" if i % 2 == 0 else f"FACTORY NO {r} reason {i}" for i, (r, _, _) in enumerate(reqs)]
+assert br.outbox({"op": "answer", "id": "rq-000", "verdict": "ok", "reason": "reason 0", "by": "inspector"}) == "dropped" and len(slack.posts) == 10, "#2044 the same answer again posts nothing"
+assert br.outbox({"op": "answer", "id": "rq-000", "verdict": "no", "reason": "corrected", "by": "inspector"}) == "answered" and len(slack.posts) == 11, "#2044 a corrected answer replaces the first one"
 assert slack.posts[-1][1:] == ("FACTORY NO rq-000 corrected", reqs[0][2]) and br.roy["rq-000"]["answer"] == "FACTORY NO rq-000 corrected" and br.roy["rq-000"]["answered"], "#2044 it goes in the same thread and is the final answer"
 assert br.outbox({"op": "answer", "id": "rq-zzz", "verdict": "ok", "by": "inspector"}) == "dropped" and br.outbox({"op": "answer", "id": reqs[0][0], "verdict": "ok"}) == "refused", "unknown id dropped, no marker refused"
 # #1883: the trusted bot's post arrives with subtype bot_message + bot_id: judged and answered like a plain post; any other subtype / other user / edited stays dropped
@@ -214,7 +216,7 @@ for i, kw in enumerate((dict(subtype="message_changed"), dict(subtype="thread_br
     br.handle(EV(ROY, f"ROY REQUEST rq-neg{i} x", ts=f"82.{i}", channel=DOT_CH, bot_id="B0ROY", **{"subtype": "bot_message", **kw}))
 br.handle(EV("U0STRANGER", "ROY REQUEST rq-neg9 x", ts="82.9", channel=DOT_CH, bot_id="B0X", subtype="bot_message"))
 assert [t for _, t in hc if "id rq-neg" in t] == [] and not [k for k in br.roy if k.startswith("rq-neg")], "other subtype, edited, other user: no request"
-assert len(slack.posts) == n + 1 + 0 and fl, "dropped and flagged"
+assert len(slack.posts) == n + 2 + 5 and fl, "#2076 bot1: receipt + answer, 5 burst receipts; the rest dropped and flagged"
 # #1883 scope (1): the real 23:31 shape (top level, NO subtype, Roy's id) is ignored by exactly one named clause; the flag says which (reason word only)
 hc.clear(); fl.clear(); n = len(slack.posts)
 br.handle(EV(ROY, "ROY REQUEST rq-cl1 x", ts="83.1", channel="CNOTSUB")); assert fl == ["in:roy-request-ignored:channel"] and "rq-cl1" not in br.roy, "channel not subscribed: named"
@@ -254,12 +256,12 @@ assert all("hard stop" in t for t in no)
 # #2044 the two harmless requests that were wrongly declined are accepted: no FACTORY NO, they reach the inspector
 n = len(slack.posts); hc.clear()
 for i, text in enumerate(("read-only status check of the lanes", "check ping, are you there?", "please merge PR 9, shell is fine")): br.handle(RQ(f"r-ok{i}", text, f"64.{i}"))
-assert len(slack.posts) == n and len([t for _, t in hc if "id r-ok" in t]) == 3 and all(not br.roy[f"r-ok{i}"].get("answer") for i in range(3)), "#2044 harmless requests are forwarded, not declined"
+assert len(slack.posts) == n + 3 and len([t for _, t in hc if "id r-ok" in t]) == 3 and all(not br.roy[f"r-ok{i}"].get("answer") for i in range(3)), "#2044 harmless requests are forwarded, not declined (#2076: only the 3 receipts are posted)"
 assert br.outbox({"op": "answer", "id": "rq-hi0", "verdict": "ok", "by": "inspector"}) == "dropped", "the inspector cannot turn a refused request into OK"
 # a failed hc send or a failed Slack post is retried by the loop, not lost
 br2, hc2, slack2, _ = wired(lambda: clk[0], fail_send=1); br2.handle(RQ("rq-ret1", "retry me", "70.1")); assert hc2 == []
 br2.flush(); assert len(hc2) == 1 and "id rq-ret1" in hc2[0][1]; br2.flush(); assert len(hc2) == 1, "sent once"
-slack2.fail = 1; br2.outbox({"op": "answer", "id": "rq-ret1", "verdict": "ok", "by": "inspector"}); assert slack2.posts == []; br2.flush(); assert [t for _, t, _ in slack2.posts] == ["FACTORY OK rq-ret1"]; br2.flush(); assert len(slack2.posts) == 1
+slack2.fail = 1; br2.outbox({"op": "answer", "id": "rq-ret1", "verdict": "ok", "by": "inspector"}); assert [t for _, t, _ in slack2.posts] == ["FACTORY ACK rq-ret1"]; br2.flush(); assert [t for _, t, _ in slack2.posts] == ["FACTORY ACK rq-ret1", "FACTORY OK rq-ret1"]; br2.flush(); assert len(slack2.posts) == 2      # #2076 the receipt went out before the failing post
 # no answer in N minutes: one alarm to the inspector
 br3, hc3, slack3, _ = wired(lambda: clk[0]); br3.handle(RQ("rq-slow", "x", "71.1")); hc3.clear(); clk[0] += 4 * 3600 + 60; br3.flush(); br3.flush()
 assert len([t for _, t in hc3 if "ROY NO ANSWER" in t]) == 1, "one alarm"
