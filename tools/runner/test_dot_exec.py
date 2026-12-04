@@ -39,4 +39,15 @@ post("ROY REQUEST ab12cd ASK how many PRs?", "1.1"); assert len(replies) == 1, "
 post("ROY REQUEST ef34gh ADD TASK force push main", "1.2")
 assert replies[-1][2].startswith("FACTORY NO ef34gh") and "hard stop" in replies[-1][2], replies[-1]
 post("ROY REQUEST ij56kl think about the colours", "1.3"); assert len(replies) == 2 and len(sent) == 2 and "ij56kl" in sent[-1][1], "not ASK/ADD TASK/STATUS: goes to the inspector as before (the only other inspector message is the bridge pre-screen note)"
+
+# ---- #2034 review: every request form the wake prompt tells the dot to send is run and answered (a bare `ROY STATUS <id>` is never promised) ----
+import re
+prompt = (HERE.parent.parent / "reports" / "dot-wake-prompt.md").read_text(encoding="utf-8")
+forms = re.findall(r"`(ROY REQUEST <id> [^`]*)`", prompt); assert len(forms) == 3, forms
+assert "`ROY STATUS <id>`" not in prompt.replace("a bare `ROY STATUS <id>`", ""), "no unrunnable bare ROY STATUS form in the prompt"
+for i, f in enumerate(forms):
+    line = f.replace("<id>", "pf%02d" % i).replace("<question>", "how many PRs?").replace("<text>", "make the maze easier")
+    assert B.ROY_REQ.fullmatch(line), f"the bridge must see {f} as a request"
+    n = len(replies); post(line, "9.%d" % i)
+    assert len(replies) == n + 1 and replies[-1][2].startswith("FACTORY OK pf%02d" % i), f"{f} gets a FACTORY OK reply: {replies[-1:]}"
 print("OK")
