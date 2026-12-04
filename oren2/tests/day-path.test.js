@@ -362,13 +362,39 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   const tp=await p.evaluate(()=>{const it=document.querySelector('#sHome .hship .gi[data-g="2"]'),r=it.getBoundingClientRect(),e=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);e.dispatchEvent(new MouseEvent('click',{bubbles:true}));
     return {want:window.GARDEN.say(2),bub:(document.querySelector('#sHome .hbub2')||{}).textContent,said:window.__said.join('|'),hit:!!(e.closest&&e.closest('.gi'))};});
   ok('garden: a tap on an item says what it is (name + how it came), in the bubble and aloud',tp.hit&&tp.bub===tp.want&&tp.said.includes(tp.want)&&tp.want.includes('פֶּרַח'),JSON.stringify(tp));
+  // #1023 week journey: one goal per week ('find 5 animals'), a small path of 5 stones in the same strip, a missed week costs nothing
+  const wk=await p.evaluate(()=>{const T=window.TAL,O=window.OREN,G=window.GARDEN,W=()=>document.querySelectorAll('#sHome .hship .gw circle'),F=()=>document.querySelectorAll('#sHome .hship .gw circle.on').length;
+    delete T.S().daily;T.chooseDay('math');const d=T.S().daily,wn=G.weekNo(d.d),r={};
+    // kinds 4,6,7,9,10 of the 11 are animals; item 4 = butterfly, 5 = mushroom (not an animal)
+    O.save.garden={n:4,d:'',c:[],s:4,w:wn,a:0};O.showMap();r.stones=W().length;r.f0=F();r.btns=document.querySelectorAll('#sHome button').length;
+    d.done[0]=1;O.showMap();r.f1=F();                                   /* item 4 = butterfly: one animal */
+    d.done[1]=1;O.showMap();r.f1b=F();                                  /* item 5 = mushroom: not an animal, the path stays */
+    O.save.garden.n=6;O.save.garden.s=6;O.save.garden.c=[];d.done.fill(0);d.done[0]=1;d.done[1]=1;O.showMap();r.f3=F();  /* items 6,7 = snail, ladybug */
+    r.say=G.weekSay();                                                  /* the goal sentence with the count so far */
+    // a missed week: last week's progress is gone silently; this week starts at 0, nothing shows a failure
+    O.save.garden={n:9,d:d.d,c:[],s:9,w:wn-1,a:3};d.done.fill(0);d.done[0]=1;O.showMap();const g=O.save.garden;r.newWeek=g.w===wn&&g.a===1;r.f4=F();
+    r.txt=document.querySelector('#sHome .hship svg').querySelectorAll('text').length;
+    // done: all 5 on, more animals do not run over
+    O.save.garden={n:10,d:'',c:[],s:10,w:wn,a:5};O.showMap();r.f5=F();O.save.garden.n=10;d.done.fill(0);d.done[0]=1;O.save.garden.c=[];O.showMap();r.cap=O.save.garden.a;r.f6=F();r.done=G.weekSay();
+    // old / broken week fields are cleaned
+    O.save.garden={n:3,w:'x',a:-2,c:[],s:0};G.get();r.clean=O.save.garden.w===0&&O.save.garden.a===0;
+    delete O.save.garden;return r;});
+  ok('week journey: a path of 5 stones in the garden strip of the same ship picture, none on yet, no new button',wk.stones===5&&wk.f0===0&&wk.btns>0,JSON.stringify(wk));
+  ok('week journey: each animal found this week fills one stone; a plant does not',wk.f1===1&&wk.f1b===1&&wk.f3===3,JSON.stringify(wk));
+  ok('week journey: a missed week costs nothing: the new week starts empty, last week\'s count is dropped, no failure text',wk.newWeek&&wk.f4===1&&wk.txt===0,JSON.stringify(wk));
+  ok('week journey: 5 animals = the path is full and stays at 5; old or broken week fields are cleaned',wk.f5===5&&wk.f6===5&&wk.cap===5&&wk.clean,JSON.stringify(wk));
+  ok('week journey: the goal sentences have nikud and name the goal (and the count) in Hebrew',/חַיּוֹת/.test(wk.say)&&/[ְ-ּ]/.test(wk.say)&&wk.say!==wk.done&&/[ְ-ּ]/.test(wk.done),JSON.stringify([wk.say,wk.done]));
+  const wt=await p.evaluate(()=>{const O=window.OREN,G=window.GARDEN;delete window.TAL.S().daily;window.TAL.chooseDay('math');O.save.garden={n:4,d:'',c:[],s:4,w:G.weekNo(window.TAL.S().daily.d),a:2};window.__said=[];O.showMap();
+    const st=document.querySelector('#sHome .hship .gw'),r=st.getBoundingClientRect(),e=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);e.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+    return {want:G.weekSay(),bub:(document.querySelector('#sHome .hbub2')||{}).textContent,said:window.__said.join('|'),hit:!!(e.closest&&e.closest('.gw'))};});
+  ok('week journey: a tap on the path says the goal and how many are found, in the bubble and aloud',wt.hit&&wt.bub===wt.want&&wt.said.includes(wt.want),JSON.stringify(wt));
   // 60 items: it still fits (the newest are shown, all are kept); 5000 stays a number
   const big=await p.evaluate(()=>{const O=window.OREN;O.save.garden={n:60,d:'',c:[],s:60};O.showMap();const sv=document.querySelector('#sHome .hship svg'),vb=sv.getAttribute('viewBox').split(' ').map(Number);
     const items=[...document.querySelectorAll('#sHome .hship .gi')];return {n:items.length,kept:O.save.garden.n,vbh:vb[3],last:items[items.length-1].dataset.g,ok:items.every(x=>x.getBBox().x>=-0.5&&x.getBBox().x<=120)};});
   ok('garden: 60 items: the newest 48 are drawn inside the picture, all 60 stay saved',big.n===48&&big.kept===60&&big.last==='59'&&big.vbh>92&&big.vbh<150&&big.ok,JSON.stringify(big));
   // every kid sentence has nikud and is in the pregen list (voice)
   const kt=await p.evaluate(()=>{const S=window.GARDEN,L=new Set(window.TAL.choiceList()),sp=window.TAL.spk;const all=S.says();return {n:all.length,miss:all.filter(x=>!L.has(sp(x))),nonik:all.filter(x=>!/[ְ-ּ]/.test(x))};});
-  ok('garden: kid text has nikud and every sentence is in the pregen list',kt.n===11&&!kt.miss.length&&!kt.nonik.length,JSON.stringify(kt));
+  ok('garden: kid text has nikud and every sentence is in the pregen list',kt.n===11+6&&!kt.miss.length&&!kt.nonik.length,JSON.stringify(kt));
   // saved and restored on reload; family merge takes the newest save
   await p.evaluate(()=>{const O=window.OREN;O.save.garden={n:5,d:'2026-11-30',c:['math#1'],s:5};O.persist();});
   const saved=await p.evaluate(()=>localStorage.getItem('oren4-v1'));
@@ -384,27 +410,31 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   await p.evaluate(()=>{const O=window.OREN;delete O.save.garden;delete O.save.ship;delete O.save.bag;window.__said=[];document.querySelector('#ov').hidden=true;O.showMap();});await sleep(200);
   const kt=await p.evaluate(()=>{const S=window.GARDEN,L=new Set(window.TAL.choiceList()),sp=window.TAL.spk,all=S.albumSays();return {n:all.length,kinds:S.STICKERS.length,miss:all.filter(x=>!L.has(sp(x))),nonik:all.filter(x=>!/[ְ-ּ]/.test(x))};});
   ok('album: 12 original stickers; every kid sentence has nikud and is in the pregen list',kt.kinds===12&&kt.n>=12*2&&!kt.miss.length&&!kt.nonik.length,JSON.stringify(kt));
-  const old=await p.evaluate(()=>{const O=window.OREN,r=[];for(const v of [undefined,'x',{n:3,a:'q',ad:7},{n:1,a:-5},{n:2,a:'4',ad:'2026-12-01'},null,[1]]){if(v===undefined)delete O.save.garden;else O.save.garden=v;O.showMap();const g=window.GARDEN.get();r.push(Number.isInteger(g.a)&&g.a>=0&&typeof g.ad==='string');}delete O.save.garden;return r;});
+  const old=await p.evaluate(()=>{const O=window.OREN,r=[];for(const v of [undefined,'x',{n:3,k:'q',kd:7},{n:1,k:-5},{n:2,k:'4',kd:'2026-12-01'},null,[1]]){if(v===undefined)delete O.save.garden;else O.save.garden=v;O.showMap();const g=window.GARDEN.get();r.push(Number.isInteger(g.k)&&g.k>=0&&typeof g.kd==='string');}delete O.save.garden;return r;});
   ok('album: an old or broken save is an empty (or cleaned) album, no crash',old.every(Boolean),JSON.stringify(old));
   const fin=async()=>{await p.evaluate(()=>{const T=window.TAL,O=window.OREN;delete T.S().daily;T.chooseDay('math');const d=T.S().daily;d.done=d.t.map(()=>1);d.sg=1;O.save.gems=7;document.querySelector('#ov').hidden=true;O.showMap();});await sleep(150);
     await p.locator('#sHome .bigbtn.huge',{hasText:'סוֹף הַסִּפּוּר'}).click({force:true});await sleep(250);};
   const b0=await p.evaluate(()=>({btns:document.querySelectorAll('#sHome button:not(.bgbtn)').length,book:document.querySelectorAll('#sHome .hship .gbk').length}));
   ok('album: no sticker yet -> no album book on home',b0.book===0,JSON.stringify(b0));
   await fin();
-  const f1=await p.evaluate(()=>({a:window.GARDEN.get().a,card:!!document.querySelector('#ov .qwin .stk svg'),txt:(document.querySelector('#ov .qwin .stkn')||{}).textContent,said:window.__said.join('|')}));
+  const f1=await p.evaluate(()=>({a:window.GARDEN.get().k,card:!!document.querySelector('#ov .qwin .stk svg'),txt:(document.querySelector('#ov .qwin .stkn')||{}).textContent,said:window.__said.join('|')}));
   ok('album: the first finished day gives sticker 1, shown on the day-end card and spoken',f1.a===1&&f1.card&&f1.txt.includes('מַדְבֵּקָה חֲדָשָׁה')&&f1.said.includes('מַדְבֵּקָה חֲדָשָׁה'),JSON.stringify(f1).slice(0,300));
   const card=await p.evaluate(()=>{const c=document.querySelector('#ov .qwin').getBoundingClientRect(),b=document.querySelector('#ov .qwin .bigbtn').getBoundingClientRect();return {btnIn:b.top>=0&&b.bottom<=innerHeight+1,cardW:c.width<=innerWidth+1,n:document.querySelectorAll('#ov .qwin .bigbtn').length};});
   ok('album: the day-end card keeps its one main button and it is on screen',card.btnIn&&card.cardW&&card.n===1,JSON.stringify(card));
   await p.locator('#ov .bigbtn').click();await sleep(250);
   ok('album: the sticker takes the place of a day-end diamond: finishing the day gives no diamonds, the diamonds he had stay',await p.evaluate(()=>window.OREN.save.gems===7),String(await p.evaluate(()=>window.OREN.save.gems)));
   await fin();
-  ok('album: a second finished path the same day gives no second sticker and no card',await p.evaluate(()=>window.GARDEN.get().a===1&&!document.querySelector('#ov .qwin .stk')));
+  ok('album: a second finished path the same day gives no second sticker and no card',await p.evaluate(()=>window.GARDEN.get().k===1&&!document.querySelector('#ov .qwin .stk')));
   await p.locator('#ov .bigbtn').click();await sleep(250);
-  await p.evaluate(()=>{window.OREN.save.garden.ad='2000-01-01';});await fin();
-  ok('album: the next day gives the next sticker (a different picture)',await p.evaluate(()=>window.GARDEN.get().a===2&&window.GARDEN.stk(0).k.id!==window.GARDEN.stk(1).k.id));
+  await p.evaluate(()=>{window.OREN.save.garden.kd='2000-01-01';});await fin();
+  ok('album: the next day gives the next sticker (a different picture)',await p.evaluate(()=>window.GARDEN.get().k===2&&window.GARDEN.stk(0).k.id!==window.GARDEN.stk(1).k.id));
   await p.locator('#ov .bigbtn').click();await sleep(250);await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.OREN.showMap();});await sleep(150);
   const b1=await p.evaluate(()=>({btns:document.querySelectorAll('#sHome button:not(.bgbtn)').length,book:document.querySelectorAll('#sHome .hship .gbk').length,ships:document.querySelectorAll('#sHome .hship').length,out:document.querySelectorAll('#sHome .gbk').length}));
   ok('album: the album book is in the garden (inside the ship picture); no new home button, no second panel',b1.book===1&&b1.out===1&&b1.ships===1&&b1.btns===b0.btns,JSON.stringify([b0,b1]));
+  const lay=await p.evaluate(()=>{const R=e=>e.getBoundingClientRect(),q=x=>[...document.querySelectorAll('#sHome .hship '+x)].map(R),bk=R(document.querySelector('#sHome .hship .gbk')),sv=R(document.querySelector('#sHome .hship svg')),
+    ov=(a,b)=>a.left<b.right-.5&&b.left<a.right-.5&&a.top<b.bottom-.5&&b.top<a.bottom-.5,st=q('.gw circle'),pa=q('.gw'),it=q('.gi');
+    return {stones:st.length,items:it.length,onStone:st.filter(x=>ov(bk,x)).length,onPath:pa.filter(x=>ov(bk,x)).length,onItem:it.filter(x=>ov(bk,x)).length,inside:bk.left>=sv.left-1&&bk.right<=sv.right+1&&bk.top>=sv.top-1&&bk.bottom<=sv.bottom+1};});
+  ok('album: the book has its own row in the garden strip: it covers no stone of the week path, no garden item, and stays inside the ship picture',lay.stones===5&&lay.items>0&&!lay.onStone&&!lay.onPath&&!lay.onItem&&lay.inside,JSON.stringify(lay));
   await p.evaluate(()=>{window.__said=[];});
   const tp=await p.evaluate(()=>{const it=document.querySelector('#sHome .hship .gbk'),r=it.getBoundingClientRect(),e=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);e.dispatchEvent(new MouseEvent('click',{bubbles:true}));return {hit:!!(e.closest&&e.closest('.gbk')),open:!document.querySelector('#ov').hidden,n:document.querySelectorAll('#ov .alb .stk').length,x:!!document.querySelector('#ov .alb .albx'),other:document.querySelectorAll('#ov input,#ov select,#ov textarea').length,ttl:(document.querySelector('#ov .alb h2')||{}).textContent,said:window.__said.join('|')};});
   ok('album: a tap on the book in the garden opens the album: both stickers, a close button, a title with nikud, spoken',tp.hit&&tp.open&&tp.n===2&&tp.x&&tp.other===0&&/[ְ-ּ]/.test(tp.ttl)&&tp.said.includes(tp.ttl),JSON.stringify(tp));
@@ -414,18 +444,23 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   ok('album: a tap on a sticker says what it is; the album stays open',await p.evaluate(()=>!document.querySelector('#ov').hidden&&window.__said.some(x=>x.includes(window.GARDEN.stk(0).k.n))));
   await p.locator('#ov .albx').click();await sleep(100);
   ok('album: the close button closes it, home is still there',await p.evaluate(()=>document.querySelector('#ov').hidden&&!document.querySelector('#sHome').hidden));
+  // #1023 + #1024: the week journey's animals (a, w) and the stickers (k, kd) are separate: a new week resets only the animals, a sticker adds no animal, the album keeps more than 5
+  const ind=await p.evaluate(()=>{const O=window.OREN,G=window.GARDEN,wn=G.weekNo(window.TAL.S().daily.d),g=G.get();
+    g.k=7;g.kd='2000-01-01';g.w=wn-1;g.a=3;O.showMap();const r={k1:G.get().k,a1:G.get().a,w1:G.get().w===wn};
+    g.a=2;r.i=G.award();r.k2=G.get().k;r.a2=G.get().a;r.kd=G.get().kd===O.today();r.again=G.award();return r;});
+  ok('album: stickers and the week journey keep separate counts: a new week resets only the animals, a sticker adds no animal, more than 5 stickers stay',ind.k1===7&&ind.a1===0&&ind.w1&&ind.i===7&&ind.k2===8&&ind.a2===2&&ind.kd&&ind.again===null,JSON.stringify(ind));
   // every sticker kind: shown in the album, tappable, spoken (walks all 12)
-  await p.evaluate(()=>{window.OREN.save.garden.a=12;window.OREN.showMap();});
+  await p.evaluate(()=>{window.OREN.save.garden.k=12;window.OREN.showMap();});
   const w=await W.walkScreens(await p.evaluate(()=>window.GARDEN.STICKERS.map((k,i)=>i)),async i=>{await p.evaluate(()=>{window.__said=[];window.OREN.showMap();});await p.locator('#sHome .hship .gbk').dispatchEvent('click');await sleep(80);await p.locator('#ov .alb .stk').nth(i).click();await sleep(100);},
     async i=>p.evaluate(i=>{const S=window.GARDEN,n=document.querySelectorAll('#ov .alb .stk').length,sv=document.querySelectorAll('#ov .alb .stk')[i].querySelector('svg');return n===12&&sv&&sv.innerHTML.length>80&&window.__said.some(x=>x.includes(S.STICKERS[i].n))?true:'no sticker or voice';},i));
   res.push(W.walkLine('album: every sticker is shown in the album and is spoken',w));
-  const rs=await p.evaluate(()=>{const O=window.OREN;document.querySelector('#ov').hidden=true;O.save.garden.a=3;O.persist();return window.GARDEN.get().a;});
+  const rs=await p.evaluate(()=>{const O=window.OREN;document.querySelector('#ov').hidden=true;O.save.garden.k=3;O.persist();return window.GARDEN.get().k;});
   const saved4=await p.evaluate(()=>localStorage.getItem('oren4-v1'));
   const ctx4=await b.newContext(L.VIEWPORT);await ctx4.addInitScript(s=>{try{if(!sessionStorage.getItem('k')){localStorage.clear();localStorage.setItem('oren4-v1',s);sessionStorage.setItem('k','1');}}catch(e){};window.__fast=true;window.__noFamily=true;window.__moments=false;},saved4);
   const p4=await ctx4.newPage();p4.on('pageerror',e=>errs.push(e.message));await p4.goto(L.URL);await p4.waitForFunction(()=>window.TAL&&window.TAL.S&&window.GARDEN);await sleep(300);
-  const rs4=await p4.evaluate(()=>window.GARDEN.get().a);
+  const rs4=await p4.evaluate(()=>window.GARDEN.get().k);
   ok('album: saved and restored on reload',rs===3&&rs4===3,JSON.stringify([rs,rs4]));await ctx4.close();
-  const mg=await p.evaluate(()=>{const O=window.OREN;O.mergeIn({v:4,t:(+O.save.t||0)+1e6,garden:{n:9,a:6,ad:'2026-12-01',d:'2026-12-01',c:[],s:0}});return window.GARDEN.get().a;});
+  const mg=await p.evaluate(()=>{const O=window.OREN;O.mergeIn({v:4,t:(+O.save.t||0)+1e6,garden:{n:9,k:6,kd:'2026-12-01',d:'2026-12-01',c:[],s:0}});return window.GARDEN.get().k;});
   ok('album: family merge takes the newest save',mg===6,String(mg));
   await p.evaluate(()=>{delete window.OREN.save.garden;delete window.OREN.save.ship;delete window.OREN.save.bag;document.querySelector('#ov').hidden=true;}); }
  // --- #664 the bag: 12 artifacts won at the end of the path (one per two ship pieces), one tap uses one, the effect shows at once on home ---
