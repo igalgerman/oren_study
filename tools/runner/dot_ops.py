@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""#2022 The dot's one entry: named ops only, never a shell. The dot has the inspector's powers (owner, 4 Dec: 'no read only'), with the same hard stops.
+  python3 tools/runner/dot_ops.py <op> [--arg key=value ...]
+Rules (all code, not text):
+ - allow-list = tiers.json `dot_ops` (op -> tier + typed args); an unknown op or wrong args is refused.
+ - hard stops = DENY below (money, secrets, force push, merge, gate records, settings/CLAUDE.md/permissions, external sends, hardware):
+   a fixed message and one alarm to the inspector.
+ - no op counts as the owner's word: the dot passes no sender id (it could be made up by anyone who can post in its channels), so there is no owner-order and no chat_answer here;
+   owner answers/orders come only through the bridge relay (the bridge knows the real author id).
+ - gate labels (GATE_LABELS: owner-merge, no-automerge, owner-order, in-progress, blocked, manual, ...) can never be added or removed by the dot (Tier R hard stop).
+ - add_task goes through tools/file.py (duplicate check, label needs-triage); never owner-order.
+ - every call logs one line (op, args hash, result) to <private folder>/audit/dot_ops.jsonl, never GitHub, never the text."""
+import hashlib, json, re, subprocess, sys, time
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
+import tiers as TI
+import scrub
+
+DENIED_MSG = "DENIED: hard stop ({kind}). The owner decides this directly; the inspector was told."
+DENY = {
+    "money": r"(?i)\b(pay(ment)?s?|purchase|buy|billing|invoice|spend|paid api|raise the cap|credit card)\b",
+    "secret": r"(?i)(\bpassword\b|\btoken\b|\bapi[ _-]?key\b|\bsecret\b|\bprivate key\b|\bcredential)",
+    "force_push": r"(?i)(force[ -]?push|push\s+(-f|--force)|--no-verify|skip (the )?checks?|bypass(ed)? checks?)",
+    "merge": r"(?i)(\bgh\s+pr\s+merge\b|\bauto[_ -]?merge\b|\bmerge (the )?pr\b|pulls/\d+/merge)",
+    "gate_record": r"(?i)(\bmerge ok\b|\brelease ok\b|\bdesign approved\b|\bapproved\b|owner_q\.py\s+gate|ANSWERED owner-q)",
+    "settings": r"(?i)(CLAUDE\.md|settings\.json|settings\.local|\bpermissions?\b|config\.toml|tiers\.json)",
+    "external_send": r"(?i)(send (an )?e-?mail|\bsmtp\b|\bwebhook\b|tweet|post to (twitter|facebook|reddit)|\bsms\b)",
+    "hardware": r"(?i)(\bflash(ing)? firmware\b|\bgpio\b|\bserial port\b|\bshutdown\b|\breboot\b)",
+}
+GATE_LABELS = {"owner-merge", "no-automerge", "owner-order", "in-progress", "blocked", "manual", "ready-for-human", "needs-orchestrator", "express", "owner-reported"}
+DENY_RE = {k: re.compile(v) for k, v in DENY.items()}
+
+def _hash(args): return hashlib.sha256(json.dumps(args, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
+
+def _audit(op, args, result, why, home, now):
+    p = TI.home(home) / "audit" / "dot_ops.jsonl"; p.parent.mkdir(parents=True, exist_ok=True)
+    with p.open("a", encoding="utf-8") as f: f.write(json.dumps({"at": now, "op": str(op)[:40], "args": _hash(args), "result": result, "why": why}) + "\n")
+
+def hard_stop(op, args):
+    """-> the kind of hard stop in the op name or any string argument, or None."""
+    if op in ("issue_label", "issue_unlabel") and str(args.get("label", "")).strip().lower() in GATE_LABELS: return "gate_label"
+    for text in [str(op), *[v for v in args.values() if isinstance(v, str)]]:
+        for kind, rx in DENY_RE.items():
+            if rx.search(text): return kind
+    return None
+
+def _run(cmd):
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=HERE.parents[1], creationflags=__import__("runner").no_window())
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+def _repo():
+    import projects as P
+    return P.get(P.load()["default"])["repo"]
+
+def commands(op, a, repo):
+    """-> the argv list one op runs: a fixed program, the arguments as list items (no shell, no string building)."""
+    py, R, T = sys.executable, str(HERE), str(HERE.parent)
+    n, g = a.get("number"), "repos/" + repo
+    return {
+        "status": [py, f"{R}/startup.py", "state"],
+        "owner_todo_list": [py, f"{R}/owner_todo.py", "list"],
+        "handoff_show": [py, f"{R}/handoff.py", "show", a.get("role", "")],
+        "notes_board": [py, f"{R}/notes.py", "board"],
+        "add_task": [py, f"{T}/file.py", "issue", "--title", a.get("title", ""), "--body", a.get("body", ""), "--label", "needs-triage",],
+        "ask_owner": [py, f"{R}/owner_q.py", "ask", a.get("window", ""), a.get("question", "")],
+        "task_orchestrator": ["hc", "send", "orchestrator", "[from the dot] " + a.get("text", "")],
+        "task_executor": ["hc", "send", "executor", "[from the dot] " + a.get("text", "")],
+        "issue_comment": scrub.scrub_cmd(["gh", "api", "-X", "POST", f"{g}/issues/{n}/comments", "-f", "body=" + a.get("text", "")])[0],
+        "issue_label": scrub.scrub_cmd(["gh", "api", "-X", "POST", f"{g}/issues/{n}/labels", "-f", "labels[]=" + a.get("label", "")])[0],
+        "issue_unlabel": scrub.scrub_cmd(["gh", "api", "-X", "DELETE", f"{g}/issues/{n}/labels/{a.get('label', '')}"])[0],
+        "owner_todo_add": [py, f"{R}/owner_todo.py", "add", "--project", a.get("project", ""), "--title", a.get("title", ""), "--steps", a.get("steps", "")],
+    }[op]
+
+def call(op, args=None, home=None, run=None, alarm=None, rules=None, repo=None, clock=time.time):
+    """-> {'ok', 'out', 'reason'}. Order: allow-list, typed args, hard-stop deny list, run, audit."""
+    args = {} if args is None else args; run = run or _run
+    alarm = alarm or (lambda m: _run(["hc", "send", "inspector", m]))
+    table = (rules or TI.rules())["dot_ops"]; 
+    def done(ok, why, out="", result=None):
+        _audit(op, args if isinstance(args, dict) else {}, result or ("done" if ok else "refused"), why, home, clock())
+        return {"ok": ok, "out": out, "reason": why}
+    spec = table.get(op) if isinstance(op, str) else None
+    if not spec: return done(False, "op not on the allow-list")
+    if not isinstance(args, dict) or set(args) != set(spec["args"]): return done(False, "arguments do not match the allow-list entry")
+    for k, kind in spec["args"].items():
+        if not TI._typed(kind, args[k]): return done(False, f"argument {k} is not a valid {kind}")
+    kind = hard_stop(op, args)
+    if kind:
+        alarm(f"DOT OPS DENIED (#2022): op {op} hits hard stop {kind}; see the private audit log")
+        msg = DENIED_MSG.format(kind=kind); return done(False, msg, out=msg, result="denied")
+    rc, out = run(commands(op, args, repo or _repo()))
+    return done(rc == 0, "ok" if rc == 0 else f"exit {rc}", out[:4000])
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv: print("usage: dot_ops.py <op> [--arg k=v ...]"); return 2
+    op, args, i = argv[0], {}, 1
+    spec = (TI.rules()["dot_ops"].get(op) or {}).get("args", {})
+    while i < len(argv):
+        if argv[i] == "--arg" and i + 1 < len(argv) and "=" in argv[i + 1]:
+            k, v = argv[i + 1].split("=", 1); args[k] = int(v) if spec.get(k) == "int" and v.isdigit() else v; i += 2
+        else: print("unknown flag " + argv[i]); return 2
+    r = call(op, args); print(r["out"] or r["reason"]); return 0 if r["ok"] else 1
+
+if __name__ == "__main__": sys.exit(main())

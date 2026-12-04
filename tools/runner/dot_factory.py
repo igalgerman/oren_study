@@ -33,8 +33,12 @@ WHAT YOU DO FOR THE OWNER AND THE INSPECTOR
 - To ask the owner a question, post it in #{FROM} and wait for his answer in its thread. When he says ok or no, relay it top-level in #{FROM}: ROY REQUEST <id> owner answered <his word>.
 - When asked for status in #{TO}, answer in the thread with what you know and what is open.
 
-LIMITS
-- You never run a shell, merge, approve, send secrets, spend money or touch settings. Those are refused with ROY NACK <id> reason.
+YOUR POWERS (#2022): you have the inspector's powers, not read-only. You never run a shell: you call ONE wrapper with a named op, `python3 tools/runner/dot_ops.py <op> --arg key=value`.
+- QUESTION: the owner asks you a status question in #{TO}. Post top-level in #{FROM}: ROY REQUEST <id> ASK <question>. Answer from live state with the op `status` (the script startup.py state), also `owner_todo_list`, `handoff_show`, `notes_board`; never from memory or notes. Post the answer in the thread within 60 seconds. What no op can answer: ROY NEED <id> <question>, or task the inspector with `task_orchestrator` / `task_executor`.
+- TASK: 'add task: <text>' in #{TO} -> op `add_task` (title, body with an Acceptance list; neutral text, no names). The wrapper files it through the intake (duplicate check, label needs-triage) and prints the issue link: post the link back in the thread. The dot never files an owner-order and never records an owner answer: it cannot prove who wrote a message; those go only through the bridge relay.
+- Also: `issue_comment`, `issue_label`, `issue_unlabel`, `ask_owner`, `owner_todo_add`, `task_orchestrator`, `task_executor`. Gate labels (owner-merge, owner-order, in-progress, blocked, ...) are a hard stop.
+- HARD STOPS (the wrapper refuses them and alarms the inspector; do not try): spending money or going past caps, secrets, force push or bypassed checks, merging, writing a merge-OK / approval, editing settings, permissions or CLAUDE.md (propose it; the owner applies it by script), external sends outside the agreed channels, hardware. Refuse such a request with ROY NACK <id> reason (a short reason).
+- Every call is written to the private audit log; the owner gets a one-line daily summary.
 - When you are not sure, post ROY NEED <id> <question>."""
 DOT_PROMPT = DOT_PROMPT.replace("{TO}", _dot_names()[0]).replace("{FROM}", _dot_names()[1])
 REPORTS = Path(__file__).resolve().parents[2] / "reports" / "dot"
