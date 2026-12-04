@@ -168,12 +168,14 @@ assert MR.auto_merge_refusal(good, TOOLDIFF, None), "unreadable file list"
 assert MR.auto_merge_refusal(pj(checks=red), TOOLDIFF, F("tools/x.py")), "red CI never merges"
 assert MR.auto_merge_refusal(pj(verdict="VERDICT: FIX x"), TOOLDIFF, F("tools/x.py")), "failed review never merges"
 # through the real guard: Tier R label, closed owner gate, AUTO_OK wired with a fake file list
+_until = MR.STANDING_UNTIL; MR.STANDING_UNTIL = "9999-12-31"   # #2018 review: these runs use the real date; the expiry itself is tested below with an explicit `today`
 R.AUTO_OK = R._auto_ok; R._approver_files = lambda pr, log=None: (F(*FILES[0]), {})
 FILES = [("tools/x.py",)]
 assert go(pj(labels=("owner-merge",))) == 0 and len(merges()) == 1, "owner-merge PR with PASS + green merges, no card"
 assert go(pj(labels=("no-automerge",), checks=red)) == 1 and not merges(), "red CI"
 FILES[0] = ("CLAUDE.md",); assert go(pj(labels=("owner-merge",))) == 1 and not merges(), "CLAUDE.md change needs the owner"
 FILES[0] = ("tools/x.py",); assert go(pj(labels=("owner-merge",), verdict=None)) == 1 and not merges()
+MR.STANDING_UNTIL = _until
 # ---- #2018: the standing approval is a record with an expiry; Tier R paths still need a card; a conflict-only new head needs nothing new ----
 assert MR.standing_refusal("2026-12-04") == "" and "expired" in MR.standing_refusal("2027-03-05")
 assert MR.auto_merge_refusal(good, TOOLDIFF, F("tools/x.py"), today="2027-03-05"), "expired: the owner card is back"
