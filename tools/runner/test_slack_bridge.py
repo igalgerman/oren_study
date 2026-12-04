@@ -654,9 +654,15 @@ assert b.outbox(inst("plain status")) == "posted" and out.posted == [("CDOT1", "
 b, out, clk = mki(); b.owner_id = OWNER
 assert b.outbox(inst(f"<@{OWNER}> QUESTION FOR OWNER: again?")) == "posted" and out.posted[0][1] == f"<@{OWNER}> QUESTION FOR OWNER: again?", "#2074 a typed owner mention is not doubled"
 results = {}
+class Store:      # a strict fake Slack: a message is found only by its own channel + ts, and a thread reply only through its thread ts (like history vs replies)
+    def __init__(s): s.m, s.n = {}, 0
+    def write(s, ch, text, th=None): s.n += 1; ts = f"{100 + s.n}.0"; s.m[(ch, ts)] = (text, th); return ts
+    def read(s, ch, ts, th=None):
+        v = s.m.get((ch, ts)); return [{"ts": ts, "text": v[0]}] if v and v[1] == th else []
 def mkv(found=True, **kw):
     b, out, clk = mki(**kw); b.owner_id = OWNER; b.dot_from_channel = "CFROM1"
-    b.readback = (lambda ch, ts: [{"text": t} for c, t in out.posted if c == ch]) if found else (lambda ch, ts: [])
+    st = b.slack = Store(); b._post = lambda ch, text: (out.posted.append((ch, text)), st.write(ch, text))[1]
+    b.readback = st.read if found else (lambda ch, ts, th=None: [])
     b.result = lambda rid, d: results.__setitem__(rid, d)
     return b, out, clk
 b, out, clk = mkv(); it = {**inst("hello there"), "rid": "r1"}
@@ -666,15 +672,33 @@ assert b.outbox(it) == "posted" and results["r2"]["status"] == "NOT VERIFIED", "
 b, out, clk = mkv(); assert b.outbox({**inst("x", by=""), "rid": "r3"}) == "refused" and results["r3"]["status"] == "NOT VERIFIED", "#2074 a refused post is NOT VERIFIED, not queued"
 b, out, clk = mkv(); b.reply = lambda ch, th, t: None; b.state["dot_threads"] = []
 assert b.outbox({"by": "inspector", "op": "reply", "channel": "C0DOTCH", "thread": "1.5", "text": "FACTORY OK 1", "rid": "r4"}) == "refused" and results["r4"]["status"] == "NOT VERIFIED", "#2074 a dropped reply is reported NOT VERIFIED"
-b, out, clk = mkv(); b.readback = lambda ch, ts: (_ for _ in ()).throw(RuntimeError("slack conversations.history: missing_scope"))
+b, out, clk = mkv(); b.readback = lambda ch, ts, th=None: (_ for _ in ()).throw(RuntimeError("slack conversations.history: missing_scope"))
 assert b.outbox({**inst("dm-ish"), "rid": "r5"}) == "posted" and results["r5"]["status"] == "NOT VERIFIED" and "missing_scope" in results["r5"]["why"], "#2074 a read-back error (DM scope) is NOT VERIFIED with the reason"
-b, out, clk = mkv(); b.outbox({**inst("a"), "rid": "r6"}); b.outbox({"by": "inspector", "op": "dm", "text": "dm text", "rid": "r7"})
-assert results["r7"]["status"] == "FOUND" or results["r7"]["status"] == "NOT VERIFIED", "#2074 a dm gets a result too"
+b, out, clk = mkv(); b.readback = lambda ch, ts, th=None: (_ for _ in ()).throw(RuntimeError("slack conversations.open: missing_scope"))
+assert b.outbox({"by": "inspector", "op": "dm", "text": "dm text", "rid": "r7"}) == "posted" and results["r7"]["status"] == "NOT VERIFIED" and "missing_scope" in results["r7"]["why"], "#2074 a dm cannot be read back: NOT VERIFIED with the Slack reason"
+# review fix: a waiting (rate-queued) post is NOT VERIFIED even when an older waiting post was sent during this call
+b, out, clk = mkv()
+for i in range(B.RT_BURST): b.outbox({**inst(f"m{i}"), "rid": f"b{i}"})
+assert all(results[f"b{i}"]["status"] == "FOUND" for i in range(B.RT_BURST)), "#2074 the burst of 10 is all FOUND"
+assert b.outbox({**inst("waits 1"), "rid": "q1"}) == "queued" and results["q1"]["status"] == "NOT VERIFIED" and "waiting" in results["q1"]["why"], "#2074 a queued post is NOT VERIFIED, not FOUND"
+clk.t += 1.1; assert b.outbox({**inst("waits 2"), "rid": "q2"}) == "queued" and len(out.posted) == B.RT_BURST + 1 and results["q2"]["status"] == "NOT VERIFIED", "#2074 an older waiting post was sent during this call: the item that still waits is NOT VERIFIED (no false proof)"
+# a thread reply is found through its thread ts (conversations.replies), not through history; a wrong lookup fails
+b, out, clk = mkv(); b.roy["z1"] = {"channel": "C0DOTCH", "ts": "1.5", "at": 1000.0, "sent": True, "answered": False, "alarmed": False, "msg": "m"}
+b.reply = lambda ch, th, t: b.slack.write(ch, t, th)
+b.readback = b.slack.read
+assert b.outbox({"by": "inspector", "op": "answer", "id": "z1", "verdict": "ok", "reason": "fine", "rid": "z2"}) == "answered" and results["z2"]["status"] == "FOUND", "#2074 a thread answer is read back with its thread ts"
+b.readback = lambda ch, ts, th=None: b.slack.read(ch, ts)
+b.roy["z3"] = {"channel": "C0DOTCH", "ts": "1.6", "at": 1000.0, "sent": True, "answered": False, "alarmed": False, "msg": "m"}
+assert b.outbox({"by": "inspector", "op": "answer", "id": "z3", "verdict": "ok", "reason": "fine", "rid": "z4"}) == "answered" and results["z4"]["status"] == "NOT VERIFIED", "#2074 reading a reply without the thread ts finds nothing (the strict fake catches a wrong lookup)"
+# Slack wraps a link as <url>: still FOUND
+b, out, clk = mkv(); st = b.slack
+assert b.outbox({**inst("see https://example.test/x ok"), "rid": "u1"}) == "posted"; k = next(iter(st.m)); st.m[k] = ("see <https://example.test/x> ok", None)
+b._prove("u2", [("CDOT1", k[1], "see https://example.test/x ok", None)], "x"); assert results["u2"]["status"] == "FOUND", "#2074 a link wrapped by Slack still matches"
 # answer: the reason is in the visible FACTORY OK line, in the thread, and read back
-rep = []
-ob = B.Bridge(OWNER, send=lambda *a: 0, flag=lambda r: None, names=NAMES, clock=lambda: 1000.0, roy_id=DOT, api_topics=B.Topics(API()), reply=lambda ch, th, t: (rep.append((ch, th, t)), "9.9")[1])
+rep = []; RS = Store()
+ob = B.Bridge(OWNER, send=lambda *a: 0, flag=lambda r: None, names=NAMES, clock=lambda: 1000.0, roy_id=DOT, api_topics=B.Topics(API()), reply=lambda ch, th, t: (rep.append((ch, th, t)), RS.write(ch, t, th))[1])
 ob.roy["r-live-1853"] = {"channel": "C0DOTCH", "ts": "1800.5", "at": 1000.0, "sent": True, "answered": False, "alarmed": False, "msg": "m"}
-ob.readback = lambda ch, ts: [{"text": rep[-1][2]}]; ob.result = lambda rid, d: results.__setitem__(rid, d)
+ob.readback = RS.read; ob.result = lambda rid, d: results.__setitem__(rid, d)
 assert ob.outbox({"by": "inspector", "op": "answer", "id": "r-live-1853", "verdict": "ok", "reason": "status: merged, live 21:05", "rid": "r8"}) == "answered"
 assert rep and rep[-1][2] == "FACTORY OK r-live-1853 status: merged, live 21:05" and rep[-1][1] == "1800.5", "#2074 the --reason text is in the posted FACTORY OK thread reply"
 assert results["r8"]["status"] == "FOUND", "#2074 the answer is read back"

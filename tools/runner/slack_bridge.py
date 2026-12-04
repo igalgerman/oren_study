@@ -87,7 +87,8 @@ def accept(ev, owner_id, seen, roy_id=""):
 
 THREADS_MAX = 50               # #1873 forwarded roy_id threads the inspector may still answer
 REPLY_RE = re.compile(r"FACTORY (OK|NO|ACK|INFO)\b")      # #1905 ACK|INFO are notes only: Handshake/gates still count only OK
-def _flat(t): return " ".join(str(t or "").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").split())      # #2074 Slack escapes & < >
+_URL = re.compile(r"<(https?://[^>|]+)(?:\|[^>]*)?>")
+def _flat(t): return " ".join(_URL.sub(r"\1", str(t or "")).replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").split())      # #2074 Slack escapes & < >
 def _id(v): return re.sub(r"[^A-Z0-9]", "", str(v or "")[:16])
 def _ts(v): return re.sub(r"[^0-9.]", "", str(v or "")[:24])
 
@@ -253,7 +254,7 @@ class Bridge:
         self.dot_run = None          # #2034 dot_exec.execute (set by the glue): ROY REQUEST ASK / ADD TASK / STATUS runs by script and is answered in the thread
         self.factory = None          # #1887 dot_factory.FactoryTasks (set by the glue): FACTORY TASK out, ROY RESULT/NEED back
         self.approvals = None        # #1887 dot_approve.Approvals (set by the glue): ROY APPROVE / FACTORY CONFIRM / owner card reaction
-        self.readback = None         # #2074 readback(channel, ts) -> [message dicts with text] from Slack (raises when Slack cannot read it); set by the glue
+        self.readback = None         # #2074 readback(channel, ts, thread_ts=None) -> [message dicts with ts and text] from Slack (raises when Slack cannot read it); set by the glue
         self.result = None           # #2074 result(rid, dict): the proof for the CLI that queued the item (the glue writes .runs/slack_results/<rid>.json)
         self.roy_channels = None     # #1867 callable -> channel ids where Roy's requests count (None = none: fail closed)
         self.roy = self.state.setdefault("roy_req", {})      # request id -> {channel, ts, at, sent, msg, answer, answered, alarmed}
@@ -414,8 +415,9 @@ class Bridge:
         rid = str(item.get("rid") or "")[:40] if isinstance(item, dict) else ""
         rec, o_post, o_reply = [], self.post, self.reply      # #2074 remember every Slack write of this item so it can be read back
         if rid:
-            if o_post: self.post = lambda ch, text, _f=o_post: (lambda ts: (rec.append((ch, ts, text)), ts)[1])(_f(ch, text))
-            if o_reply: self.reply = lambda ch, th, text, _f=o_reply: (lambda ts: (rec.append((ch, ts, text)), ts)[1])(_f(ch, th, text))
+            def note(ch, th, text, ts): rec.append((ch, ts, text, th)); return ts      # (channel, ts, text, thread ts or None)
+            if o_post: self.post = lambda ch, text: note(ch, None, text, o_post(ch, text))
+            if o_reply: self.reply = lambda ch, th, text: note(ch, th, text, o_reply(ch, th, text))
         try: r = self._outbox(item)
         except Exception as e:
             self.outlog(f"out {op} {topic} failed {type(e).__name__}")
@@ -423,7 +425,7 @@ class Bridge:
             raise
         finally: self.post, self.reply = o_post, o_reply
         self.outlog(f"out {op} {topic} {r}" + (f" ts={self._ts}" if self._ts else ""))
-        if rid: self._prove(rid, rec, f"not posted ({r})")
+        if rid: self._prove(rid, [] if r == "queued" else rec, f"not posted ({r}: waiting for a rate-limit token, nothing sent yet)" if r == "queued" else f"not posted ({r})")      # a queued item sent nothing: an older waiting post may have gone out, it is not proof for this one
         return r
 
     def _prove(self, rid, rec, why_none):
@@ -431,13 +433,13 @@ class Bridge:
         if self.result is None: return
         if not rec: d = {"status": "NOT VERIFIED", "why": why_none}
         else:
-            ch, ts, text = rec[-1]; ts = str(ts or "")
+            ch, ts, text, th = rec[-1]; ts = str(ts or "")
             d = {"status": "NOT VERIFIED", "channel": ch, "ts": ts, "why": "text not found when read back"}
             try:
                 if self.readback is None: d["why"] = "no read-back configured"
                 else:
-                    want = _flat(text); msgs = self.readback(ch, ts) or []
-                    if any(want and want in _flat(m.get("text")) for m in msgs if isinstance(m, dict)):
+                    want = _flat(text); msgs = self.readback(ch, ts, th) or []      # th = the thread ts for a reply (conversations.replies), None for a top-level post
+                    if any(want and want in _flat(m.get("text")) for m in msgs if isinstance(m, dict) and str(m.get("ts") or ts) == ts):      # only the message at THIS ts counts
                         d = {"status": "FOUND", "channel": ch, "ts": ts, "link": f"https://slack.com/app_redirect?channel={_id(ch)}&message_ts={_ts(ts)}"}
             except Exception as e: d["why"] = str(e)[:120]      # api() errors carry only the method and the Slack error word
         self.outlog(f"proof {rid} {d['status']}" + (f" ts={d.get('ts')}" if d.get("ts") else ""))

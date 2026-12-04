@@ -134,7 +134,8 @@ class SlackMsgApi:
     def post(self, ch, text, thread_ts=None):
         return api("chat.postMessage", self.bot, channel=ch, text=text, unfurl_links=False, **({"thread_ts": thread_ts} if thread_ts else {}))["ts"]
     def reply(self, ch, thread_ts, text): return self.post(ch, text, thread_ts)      # #1873
-    def read(self, ch, ts):      # #2074 the read-back: the one message at ts (needs channels:history / groups:history; a DM id raises missing_scope)
+    def read(self, ch, ts, thread_ts=None):      # #2074 the read-back: the one message at ts (needs channels:history / groups:history; a DM id raises missing_scope)
+        if thread_ts: return api("conversations.replies", self.bot, channel=ch, ts=thread_ts, oldest=ts, latest=ts, inclusive=True, limit=5).get("messages", [])      # history never returns thread replies
         return api("conversations.history", self.bot, channel=ch, oldest=ts, latest=ts, inclusive=True, limit=1).get("messages", [])
     def update(self, ch, ts, text):
         try: api("chat.update", self.bot, channel=ch, ts=ts, text=text)
