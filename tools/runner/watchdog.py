@@ -982,10 +982,12 @@ def loop(once):
         try:
             now = stamps()
             if now != st:                     # #300: a merged fix (any tools/runner file): reload ALL, in dependency order, then watchdog.py
-                reload_all(log)
+                parts = []                    # #1974: one log line for the whole reload (the modules + watchdog.py)
+                reload_all(parts.append)
                 old = getattr(W, "SRC_HASH", None)
                 W = reload_self(W)
-                if getattr(W, "SRC_HASH", None) != old: log("reloaded watchdog.py")   # #127: only when its own functions really changed
+                if getattr(W, "SRC_HASH", None) != old: parts.append("reloaded watchdog.py")   # #127: only when its own functions really changed
+                if parts: log("reloaded " + ", ".join(x.removeprefix("reloaded ") for x in parts))
                 st = now                      # only after a clean reload: a failed one is retried next tick
             W.tick()
             _net["tick"] = 0
