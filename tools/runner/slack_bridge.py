@@ -366,7 +366,7 @@ class Bridge:
         rec = self.roy[rid] = {"channel": ch, "ts": ts, "at": self.clock(), "sent": False, "answered": False, "alarmed": False,
                                "msg": ROY_HEADER + f"> (from roy, channel {chs}, ts {tss}, id {rid})\n" + note + quote(body)}
         for k in [k for k, v in self.roy.items() if v["answered"]][:-ROY_KEEP]: del self.roy[k]
-        if why: rec["answer"] = f"FACTORY NO {rid} refused: {why}"; self._post_answer(rid)
+        if why: rec["answer"] = f"FACTORY NO {rid} refused: {why}"; rec["prescreen"] = True; self._post_answer(rid)
         self._send_roy(rid); return True
 
     def _send_roy(self, rid):
@@ -386,12 +386,13 @@ class Bridge:
     def answer(self, rid, verdict, reason=""):
         """The inspector's FACTORY OK|NO <id> for a known open request, once. The line is built here (never typed by Slack) and filtered. -> answered|dropped."""
         r = self.roy.get(rid)
-        if not r or r["answered"] or r.get("answer") or verdict not in ("ok", "no"): return "dropped"
+        if not r or r.get("prescreen") or verdict not in ("ok", "no"): return "dropped"      # #2044 a hard-stop refusal is final; any other answer may be corrected below
         why = " ".join(clean(reason).split())[:LINE_MAX - 60]
         line = f"FACTORY OK {rid}" if verdict == "ok" else f"FACTORY NO {rid} {why or 'refused'}"
         bad = scan(line, self.names)
         if bad: self.flag("out:" + bad); line = f"FACTORY NO {rid} answer withheld ({bad})"
-        r["answer"] = line; self._post_answer(rid); return "answered"
+        if r.get("answer") == line: return "dropped"                                     # the same answer again: nothing new to post
+        r["answer"], r["answered"] = line, False; self._post_answer(rid); return "answered"      # #2044 a later answer for the same id replaces the earlier one (a correction): it is posted in the same thread, Roy reads the last FACTORY line
 
     def _tracked_post(self, *a, **kw):
         r = self._post(*a, **kw); self._ts = str(r or ""); self.stats["last_out"] = self.clock(); return r      # #1950 every successful post moves last_out
