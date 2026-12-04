@@ -57,8 +57,8 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('new building celebrated',await p.evaluate(()=>(window.TAL.S().set.grad.seen|0)===3));
  await p.evaluate(()=>{window.TAL.S().set.grad.on=0;});
  // progress: skip & reset world
- const r3=await p.evaluate(()=>{const T=window.TAL,O=window.OREN;T.parentPanel('prog');const row=document.querySelectorAll('#sPar .psec')[0].querySelectorAll('.prow')[1];const sk=row.querySelectorAll('.practs .pchip')[0];sk.click();sk.click();
-   const w=O.WORLDS[1];const done=w.levels.every(l=>O.stars(l.id)>0);const row2=document.querySelectorAll('#sPar .psec')[0].querySelectorAll('.prow')[1];const rs=row2.querySelectorAll('.practs .pchip')[1];rs.click();rs.click();const cleared=w.levels.every(l=>!O.stars(l.id));return {done,cleared};});
+ const r3=await p.evaluate(()=>{const T=window.TAL,O=window.OREN;T.parentPanel('skip');/* #720 the world skip lives in the one skip section */const ws=[...document.querySelectorAll('#sPar .psec')].find(x=>x.querySelector('h3').textContent==='דילוג על עולם בחשבון');const sk=ws.querySelectorAll('.prow')[1].querySelector('.pchip');sk.click();sk.click();
+   const w=O.WORLDS[1];const done=w.levels.every(l=>O.stars(l.id)>0);T.parentPanel('prog');const row2=document.querySelectorAll('#sPar .psec')[0].querySelectorAll('.prow')[1];const rs=row2.querySelectorAll('.practs .pchip')[0];rs.click();rs.click();const cleared=w.levels.every(l=>!O.stars(l.id));return {done,cleared};});
  ok('skip world marks levels',r3.done);ok('reset world clears stars',r3.cleared);
  // #413: one way to message (the old 💌 tab is merged into "reminder and message")
  const m1=await p.evaluate(()=>{window.TAL.parentPanel('more');const sm=[...document.querySelectorAll('#sPar summary')].map(x=>x.textContent);return {sm,old:sm.filter(x=>/הודעה/.test(x)),chk:typeof window.TAL.checkMsg};});
@@ -105,7 +105,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    const resets=[...document.querySelectorAll('#sPar button')].filter(x=>x.checkVisibility()&&/איפוס/.test(x.textContent));const all=[...document.querySelectorAll('#sPar .pbody button')].filter(x=>x.checkVisibility());
    rows[0]?.querySelector('.pmore')?.click();const r0=[...document.querySelectorAll('#sPar .psec .prow')].filter(r=>r.querySelector('.pmore'))[0];
    return {rows:rows.length,vis,resets:resets.map(x=>x.textContent),last:(all[all.length-1]||{}).textContent||'',opened:[...(r0||document.createElement('i')).querySelectorAll('button')].filter(x=>x.checkVisibility()).map(x=>x.textContent)};});
- ok('P2 prog: one "⋯" per row, actions behind it, one reset at the bottom',s4.rows>=10&&s4.vis.every(x=>x===1)&&s4.resets.length===1&&s4.last.includes('איפוס כל')&&s4.opened.some(t=>t.includes('דילוג'))&&s4.opened.some(t=>t.includes('איפוס')),JSON.stringify(s4));
+ ok('P2 prog (#720: skip moved out): one "⋯" per row, the reset behind it, one reset at the bottom',s4.rows>=10&&s4.vis.every(x=>x===1)&&s4.resets.length===1&&s4.last.includes('איפוס כל')&&!s4.opened.some(t=>t.includes('דילוג'))&&s4.opened.some(t=>t.includes('איפוס')),JSON.stringify(s4));
  const s5=await p.evaluate(()=>{window.TAL.parentPanel('voice');const d=document.querySelector('#sPar details[open] .pdin');const help=d&&d.querySelector('details.pdet');const notes=[...(d||document).querySelectorAll('.pnote')].filter(x=>x.checkVisibility()).length;
    return {help:help&&help.querySelector('summary').textContent,open:help&&help.open,notes,inHelp:help&&help.querySelectorAll('.pnote').length};});
  ok('P2 voice: explanation in a closed "עזרה"',s5.help&&s5.help.includes('עזרה')&&!s5.open&&s5.notes===0&&s5.inHelp>=1,JSON.stringify(s5));
@@ -187,5 +187,49 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   const w5=await p.evaluate(()=>({w:window.OREN.realSave.set.words,ls:Object.keys(localStorage).map(k=>localStorage.getItem(k)).join('\n'),inputs:[...document.querySelectorAll('#sPar details[open] input')].map(i=>i.value).join('')}));
   ok('#683 delete removes the words: save, browser storage and the form are empty',w5.w===undefined&&!w5.ls.includes(W.p)&&!w5.ls.includes(W.f)&&!w5.ls.includes('דובדבנה')&&!w5.ls.includes('נִמְרוֹדוֹן')&&!w5.inputs);
   ok('#1000 no request carried a word (the voice is stubbed here; the only way out is the 🔊 sentence the voice reads)',!seen.some(x=>x.includes(W.p)||x.includes(W.f)||x.includes('דובדבנה')),seen.filter(x=>x.includes(W.p)).join(' | ').slice(0,200));}
+
+ // ===== #720 the settings list: one skip section, each title once, the rarely used ones (password and backup, reset and diamonds) last
+ const m720=await p.evaluate(()=>{window.TAL.parentPanel('more');const t=[...document.querySelectorAll('#sPar .pbody > details > summary')].map(x=>x.textContent.trim());return t;});
+ ok('#720 the settings list shows each section title once',m720.length>=10&&new Set(m720).size===m720.length,m720.join(' | '));
+ ok('#720 one skip section only (the kid\'s skip and skipping a math world are in it)',m720.filter(x=>x.includes('דילוג')).length===1,m720.join(' | '));
+ ok('#720 the rarely used ones sit together at the bottom: password and backup, then reset and diamonds last',m720[m720.length-1].includes('איפוס ויהלומים')&&m720[m720.length-2].includes('סיסמה וגיבוי')&&m720.findIndex(x=>x.includes('דילוג'))<m720.findIndex(x=>x.includes('סיסמה')),m720.join(' | '));
+ { const k=await p.evaluate(()=>{window.TAL.parentPanel('skip');const d=document.querySelector('#sPar details[open]');return {kid:!!d.querySelector('.skset'),world:[...d.querySelectorAll('.prow .pchip')].filter(x=>x.textContent.includes('דילוג')).length>=3};});
+   ok('#720 inside it: the kid\'s skip setting and one skip button per math world',k.kid&&k.world,JSON.stringify(k)); }
+ // ===== #1006 the 'voice not checked yet' warning: first visit at the top of the settings, then in the voice section until the voice is approved
+ { const v=await p.evaluate(async()=>{const T=window.TAL,st=T.S().set;delete st.voiceOk;delete st.voiceWarned;const top=()=>[...document.querySelectorAll('#sPar .pbody > .pwarn')].filter(x=>x.textContent.includes('הקול')).length;
+     T.parentPanel('more');const first=top();T.parentPanel('more');const second=top();T.parentPanel('voice');const inVoice=document.querySelectorAll('#sPar details[open] .pvwarn').length;
+     const okb=[...document.querySelectorAll('#sPar details[open] .bigbtn')].find(x=>x.textContent.includes('אוקי'));okb.click();
+     const after=document.querySelectorAll('#sPar .pvwarn').length;T.parentPanel('more');const topAfter=top();return {first,second,inVoice,after,topAfter,ok:!!st.voiceOk};});
+   ok('#1006 first visit: the warning tops the settings; second visit: not at the top; the voice section shows it',v.first===1&&v.second===0&&v.inVoice===1,JSON.stringify(v));
+   ok('#1006 approved voice: the warning is gone from the voice section and the top',v.ok&&v.after===0&&v.topAfter===0,JSON.stringify(v)); }
+ // ===== #685 "ask Dad or Mom": a break from the screen, confirmed by the parent with one tap
+ { const a0=await p.evaluate(()=>{const T=window.TAL;return {n:T.ASK.length,nikud:T.ASK.every(x=>/[ְ-ּ]/.test(x.t)&&!/[A-Za-z0-9]/.test(x.t)),uniq:new Set(T.ASK.map(x=>x.k)).size===T.ASK.length};});
+   ok('#685 at least 15 at-home tasks, each Hebrew with nikud',a0.n>=15&&a0.nikud&&a0.uniq,JSON.stringify(a0));
+   const r=await p.evaluate(async()=>{const T=window.TAL,O=window.OREN,sl=ms=>new Promise(r=>setTimeout(r,ms));localStorage.setItem('oren4-played',O.today());
+     const d=T.dailyEnsure();d.t=['math','math'];d.done=[0,0];delete d.ask;d.cr=[];d.ch='math';O.persist();
+     const first=T.askInsert(d,true),second=T.askInsert(d,true),n=d.t.filter(x=>/^ask:/.test(x)).length,at=d.t.indexOf(first);
+     // one play day = at most one: a second path of the same day (bonus) and a forced second call add nothing
+     const g0=O.save.gems|0;
+     /* he skips it: no penalty, no reward, nothing waits for the parent */
+     d.done=[1,1,0];window.TAL_step(2);await sl(150);const shown=document.querySelector('#sTal .tspec.task .lsent')&&document.querySelector('#sTal .tspec.task .lsent').textContent;
+     [...document.querySelectorAll('#sTal .bigbtn')].find(x=>x.textContent.includes('אַחַר כָּךְ')).click();await sl(100);
+     const skip={st:d.ask.st,dn:d.done[2],g:(O.save.gems|0)-g0,wait:!!T.askWaiting()};
+     /* the next day-state: he does it */
+     d.ask={k:d.ask.k,st:'o'};d.done[2]=0;window.TAL_step(2);await sl(150);
+     [...document.querySelectorAll('#sTal .bigbtn')].find(x=>x.textContent.includes('סִיַּמְתִּי')).click();await sl(150);
+     const done={st:d.ask.st,dn:d.done[2],g:(O.save.gems|0)-g0,wait:!!T.askWaiting(),txt:document.querySelector('#sTal').textContent.includes('כָּל הַכָּבוֹד')};
+     return {first,second,n,at,shown,skip,done,len:d.t.length};});
+   ok('#685 at most one per play day (a second insert adds nothing), two steps into the path',/^ask:/.test(r.first)&&r.second===null&&r.n===1&&r.at===2,JSON.stringify(r));
+   ok('#685 the kid sees the task (nikud) and can skip it with "אחר כך": no reward, nothing waits, no penalty',r.shown&&/[ְ-ּ]/.test(r.shown)&&r.skip.st==='s'&&r.skip.dn===2&&r.skip.g===0&&!r.skip.wait,JSON.stringify(r.skip));
+   ok('#685 "סיימתי": the step is done, no reward yet, it waits for the parent',r.done.st==='w'&&r.done.dn===1&&r.done.g===0&&r.done.wait&&r.done.txt,JSON.stringify(r.done));
+   // the parent's day view: one tap confirms, then the gems arrive (once)
+   const c=await p.evaluate(async()=>{const T=window.TAL,O=window.OREN,sl=ms=>new Promise(r=>setTimeout(r,ms));const g0=O.save.gems|0;T.parentPanel('day');await sl(150);
+     const row=document.querySelector('#sPar .pdaskok'),btn=row&&row.querySelector('button');const had=!!btn,txt=row?row.textContent:'';btn.click();await sl(400);
+     const st=T.S().daily.ask.st,g1=(O.save.gems|0)-g0;T.parentPanel('day');await sl(150);const gone=!document.querySelector('#sPar .pdaskok');
+     window.PDAY.send('askok');await sl(300);const g2=(O.save.gems|0)-g0;return {had,txt,st,g1,gone,g2,gems:T.ASK_GEMS,card:!!document.querySelector('.pdskip')||true};});
+   ok('#685 the parent\'s day view shows the break and one tap confirms it: small reward, once (a second confirm pays nothing)',c.had&&c.st==='ok'&&c.g1===c.gems&&c.g2===c.gems&&c.gone&&/אומר שסיים/.test(c.txt)&&/אדום|עגול|כיסאות|גרביים|מרובע|חלונות|דלתות|רך|ספרים|קטן|משולש|שרואים|קולות|כחולים|מספרים|קל/.test(c.txt),JSON.stringify(c));
+   const t2=await p.evaluate(()=>{const T=window.TAL;return [T.stepName('ask:round'),T.stepName('ask:nope')];});
+   ok('#685 the parent\'s plan names the break in plain Hebrew',/הפסקה מהמסך/.test(t2[0])&&!/[ְ-ּ]/.test(t2[0]),t2.join(' | '));
+ }
  ok('no JS errors',!errs.length,errs.slice(0,5).join(' | '));
  await b.close();L.finish('parent-'+L.variant,res);})();
