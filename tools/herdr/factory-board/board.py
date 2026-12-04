@@ -447,6 +447,9 @@ def _credit(runs, now, cfg=None):
         if cur and cur["days_left"] <= UNUSED_DAYS and cur["left"] > rate * cur["days_left"]:
             out["warn"] = f"About {cur['left']:.0f} USD (estimate) of the grant that ends {cur['expires'][:10]} will likely expire unused at the recent pace"
     out["balance"], nxr = _balance(pts, now)   # #1777
+    try: sa = _day_epoch(json.loads(_budget_path().read_text(encoding="utf-8")).get("snapshot_time"))   # #1951: how old the hand snapshot is
+    except Exception: sa = None
+    out["snapshot_age_h"] = None if sa is None else max(0, int((now - sa) // 3600))
     out["next_refill_days"] = None if nxr is None else max(0, int((nxr - now + 86399) // 86400))
     out["lane"], out["why"] = _lane_state(runs, cfg, out["grants"], now)
     return out

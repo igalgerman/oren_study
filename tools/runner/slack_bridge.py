@@ -268,10 +268,10 @@ class Bridge:
             if self.approvals is not None and isinstance(ev, dict) and ev.get("type") == "reaction_added" and self.approvals.reaction(ev): self.save(); return ack
             g = self._gate(ev) if self.tiers is not None else None
             if g and not g["ok"]:                                  # refused and audited by Tiers: a Roy request still gets its FACTORY NO, nothing else is answered
-                if g["role"] == "roy": self._roy_request(ev, g)
+                if self._roy_sender(g, ev): self._roy_request(ev, g)
                 self.flag("in:tier-" + g["tier"]); self.save(); return ack
             if g and ev.get("type") == "reaction_added" and self._t2_reaction(ev): self.save(); return ack
-            if g and g["role"] == "roy" and ev.get("type") == "message" and self._roy_request(ev): self.save(); return ack
+            if g and self._roy_sender(g, ev) and ev.get("type") == "message" and self._roy_request(ev): self.save(); return ack      # #1963 the live dot is ONE account (dot_id = roy_id): Tiers says "dot", its ROY REQUEST is still a request
             if g and g["role"] == "dot" and ev.get("type") == "message" and self.tasks is not None and ev.get("channel") == self._tasks_channel():
                 self.tasks.reply(ev.get("user"), ev.get("text") or ""); self.save(); return ack      # forwards to the inspector as quoted data (or refuses and logs)
             if isinstance(ev, dict) and ev.get("type") == "reaction_added" and self.threads is not None:      # #1857 T2: the owner's id on a question thread = the answer
@@ -310,7 +310,9 @@ class Bridge:
 
     def _own(self, ev):
         """#1883: True for an event our own app made (sender id or bot_id = the bridge's bot_id). Ids only, never text."""
-        own = {self.bot_id, *getattr(self, "own_ids", ())} - {"", None}      # #1896: the configured id plus the ids Slack itself reports for our app (user id U.. and bot id B..)
+        own = {self.bot_id, *getattr(self, "own_ids", ())} - {"", None}
+        if isinstance(ev, dict) and ev.get("subtype") in ("message_changed", "message_deleted") and isinstance(ev.get("message") or ev.get("previous_message"), dict):      # #1959 our own pin/view edit (~60 s): the sender sits in the nested message
+            m = ev.get("message") or ev.get("previous_message"); return bool(own) and bool(own & {m.get("user"), m.get("bot_id")})      # #1896: the configured id plus the ids Slack itself reports for our app (user id U.. and bot id B..)
         return bool(own) and isinstance(ev, dict) and bool(own & {ev.get("user"), ev.get("bot_id")})
 
     def _gate(self, ev):
@@ -335,6 +337,11 @@ class Bridge:
         elif ev.get("reaction") not in NO: self.tiers._audit("owner" if ev.get("user") == self.tiers.ids.get("owner") else self.tiers.role(ev.get("user")), "T2", act, "refused", "not a yes reaction")
         return True
 
+    def _roy_sender(self, g, ev):
+        """#1963 whose `ROY REQUEST` is a request: role roy, or the roy_id account itself (the live dot is ONE account, dot_id = roy_id, and Tiers says "dot").
+        A separate dot id (two accounts) gains no request path (#1873 kept it for roy only)."""
+        return g["role"] == "roy" or bool(self.roy_id) and ev.get("user") == self.roy_id
+
     def _roy_request(self, ev, refusal=None):
         """'ROY REQUEST <id> <text>': a TOP-LEVEL post by Roy's id in a subscribed channel -> one hc message to the inspector (id and text kept exactly), answered later
         by FACTORY OK|NO <id> in the same thread. A request the Tiers refused (T2/T3/injection) or the filter drops is answered FACTORY NO here at once, with the reason.
@@ -350,6 +357,7 @@ class Bridge:
         if rid in self.roy: return True                                         # a redelivered event or a repeated id: once
         why = None if refusal is None else refusal["reason"]
         if why is None and scan(clean(body), self.names): why = "the text has a secret, a name or play data; it must not go through Slack"
+        if not why: self.note_thread(ch, ts)                                     # #1963 the inspector may also ACK / INFO in this request's thread (not after a pre-screen FACTORY NO)
         chs, tss = re.sub(r"[^A-Z0-9]", "", str(ch)[:16]), re.sub(r"[^0-9.]", "", ts[:24])
         note = f"> (bridge pre-screen: FACTORY NO {rid} already sent: {why})\n" if why else ""
         rec = self.roy[rid] = {"channel": ch, "ts": ts, "at": self.clock(), "sent": False, "answered": False, "alarmed": False,
@@ -410,7 +418,7 @@ class Bridge:
                 if self.factory is None: return "refused"
                 return "queued" if self.factory.create(str(item.get("kind") or ""), str(item.get("text") or ""), str(item.get("requester") or "")) else "dropped"
             if op == "approval_expect":                                         # #1887 the inspector registers an open owner question (A or B)
-                return "queued" if self.approvals is not None and self.approvals.expect(str(item.get("key") or ""), str(item.get("cls") or "")) else "dropped"
+                return "queued" if self.approvals is not None and self.approvals.expect(str(item.get("key") or ""), str(item.get("cls") or ""), str(item.get("text") or ""), str(item.get("ref") or "")) else "dropped"
             if op == "t2":                                                     # #1867 a T2 action waits for the owner's reaction on THIS message; the bridge runs nothing
                 if self.tiers is None or not self.post: return "refused"
                 r = self.tiers.request(self.owner_id, str(item.get("action") or ""))

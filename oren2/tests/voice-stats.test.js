@@ -395,6 +395,29 @@ const INIT = () => {
     ok('#1444 a line that plays: its kind and the mission that asked for it are on the audio event', K.some(e => e.ev === 'play' && e.lk === 'q' && e.am === 't-ask'), JSON.stringify(K));
     ok('#1444 a line asked with O.later, the screen changed before it was due: not played, one drop event with its kind and asker', K.some(e => e.ev === 'drop' && e.why === 'left' && e.lk === 'choice' && e.am === 't-ask') && !K.some(e => e.ev === 'play' && e.lk === 'choice'), JSON.stringify(K));
     ok('#1444 hush: the line being said is one cut event, a waiting line one drop event', K.some(e => e.ev === 'cut' && e.lk === 'now' && e.am === 't-ask') && K.some(e => e.ev === 'drop' && e.why === 'hush' && e.lk === 'now'), JSON.stringify(K));
+    // #1925 a cancelled line, every sentence part's end, and the story lead line's own id (synthetic text only)
+    const J = await p.evaluate(async () => { const O = window.OREN, sl = ms => new Promise(r => setTimeout(r, ms)), t0 = Date.now();
+      const H = s => { let h = 5381; s = String(s); for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) >>> 0; return h.toString(36); };
+      O.showMap(); window.__fast = false; window.__noAuto = true; O.hush(); await sl(50);
+      const LEAD = 'LONG פְּתִיחָה לְבַדָּהּ', SCR = 'שְׁאֵלָה שֶׁל הַמָּסָךְ';
+      O.sayAs('lead', () => O.say(LEAD + ' ' + SCR), undefined, LEAD); await sl(300);
+      O.hush(); await sl(30);
+      O.say('חֵלֶק רִאשׁוֹן.\u2063חֵלֶק שֵׁנִי.\u2063חֵלֶק שְׁלִישִׁי.'); await sl(700); O.hush(); await sl(30);
+      return { ev: O.evBuf().filter(e => e.t >= t0 && e.k === 'au'), lead: H(LEAD), joined: H(LEAD + ' ' + SCR) }; });
+    const ends = J.ev.filter(e => e.ev === 'end' && e.src === 'google');
+    ok('#1925 every sentence part gives its own end event (3 parts, 3 ends, each with its part number)', [0, 1, 2].every(i => ends.some(e => e.pt === i && e.sn)), JSON.stringify(ends));
+    ok('#1925 a cancelled line is one cut event with its reason', J.ev.some(e => e.ev === 'cut' && e.why === 'hush') && J.ev.every(e => e.ev !== 'cut' || e.why), JSON.stringify(J.ev.filter(e => e.ev === 'cut')));
+    const pl = J.ev.filter(e => e.lk === 'lead');
+    ok('#1925 the story lead line has its own id (ld), the hash of the lead only, not of the screen text', pl.length > 0 && pl.every(e => e.ld === J.lead) && J.lead !== J.joined, JSON.stringify(pl));
+    // #1925 the stale path: a clip that had started playing, then the screen changed WITHOUT hush (the line is old), and the clip fires 'playing' again (a stall that resumes) -> dropped: exactly one cut event, why 'old', with its sn
+    const S = await p.evaluate(async () => { const O = window.OREN, sl = ms => new Promise(r => setTimeout(r, ms)), t0 = Date.now();
+      O.showMap(); window.__fast = false; window.__noAuto = true; O.hush(); await sl(50);
+      O.sayAs('q', () => O.say('LONG שְׁאֵלָה יְשָׁנָה')); await sl(250);
+      const a = window.__au; window.__sq.scr++; a.onplaying && a.onplaying(); await sl(100);
+      const ev = O.evBuf().filter(e => e.t >= t0 && e.k === 'au'); O.hush(); await sl(30);
+      return { ev, sn: (ev.find(e => e.ev === 'play') || {}).sn }; });
+    const old = S.ev.filter(e => e.ev === 'cut');
+    ok('#1925 a clip that started and then went stale (no hush) gives exactly one cut event, why old, with its sn', S.sn && old.length === 1 && old[0].why === 'old' && old[0].sn === S.sn && old[0].lk === 'q', JSON.stringify(S.ev));
     await ctx.close(); }
   await b.close();
   // #396: no code starts the browser's own speech directly; only browserSay (the offline fallback) may, once

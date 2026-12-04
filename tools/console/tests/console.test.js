@@ -121,7 +121,7 @@ function fakeD1() {
     ok('#1084 weekly tab: system word + count + red with its state; game word; fixed count', /יש בעיות/.test(wt) && /8 מתוך 12 תקינים/.test(wt) && /Q3.*מתקן/.test(wt) && /הכל תקין/.test(wt) && /2 לתשומת לב/.test(wt) && /3\s+Q3/.test(wt), wt);
     ok('#1084 weekly tab: the play report is a link (https, new tab, noopener), no numbers of play on the page', (await p.locator('.wk a[href="https://example.test/api/log/health"][target=_blank][rel=noopener]').count()) === 1);
     ok('#1084 weekly tab: read-only (no input, textarea, form or button inside the page) and RTL, no sideways scroll', (await p.locator('.wk input, .wk textarea, .wk form, .wk button').count()) === 0 && (await p.evaluate(() => document.documentElement.dir)) === 'rtl' && await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
-    ok('#1084 weekly tab: the tabs are still there (the page does not wipe the navigation)', (await p.locator('nav button').count()) === 4);
+    ok('#1084 weekly tab: the tabs are still there (the page does not wipe the navigation)', (await p.locator('nav button').count()) === 7);
     ok('#1084 weekly tab: a page pushed 2 min ago has no stale line', !/ישן/.test(await p.locator('#app').innerText()));
     await snap('weekly');
     // older than 30 min: the stale line; same data
@@ -236,6 +236,62 @@ function fakeD1() {
     const { pg: h2 } = await open(mk(45 * 6e4, { overall: 'g', word: 'הכל תקין', counts: '12 מתוך 12 תקינים', yellow: 0, reds: [], fixes_24h: 0 }));
     ok('#1726 health card: all green = "הכל תקין", no red list; older than 30 min says "ישן: אולי המחשב כבוי" once on the card and in the top line', /הכל תקין/.test(await h2.locator('.hc .big').innerText()) && (await h2.locator('.hc .rd').count()) === 0 && (await h2.locator('.hc .warn').count()) === 1 && /ישן: אולי המחשב כבוי/.test(await h2.locator('#sub').innerText()) && (await h2.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)));
     await h2.close(); }
+  // ---- #880 'עכשיו' / 'משימות' / 'שליטה': the pushed json drawn as three tabs; the control taps queue commands (answer key), undo needs two taps
+  { const nowRow = { lanes: 'local 1/3 · cloud 0/2', governor: '3 lanes | rule: ok', mode: 'FAST until 21:00', frozen: false, counts: { running: 1, needs_you: 1, blocked: 1, waiting: 1, ready: 1 },
+      running: [{ n: 7, t: 'משימה שרצה', step: 'building', min: 12 }], blocked: [{ n: 8, t: 'משימה תקועה' }],
+      tasks: [{ n: 10, t: 'שאלה שמחכה לך', s: 'needs_you', p: '-' }, { n: 9, t: 'משימה מוכנה', s: 'ready', p: 'P2' }, { n: 11, t: 'משימה ממתינה', s: 'waiting', p: 'P3' }], deploy: { at: Math.floor((Date.now() - skew) / 1000) - 3 * 60, ok: true } };   // skew: this browser's clock is not the server's (the page compares with its own)
+    const pushNow = st => fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ project: 'now', repo: 'o/r', state: st }) });
+    ok('#880 the watchdog push is accepted', (await pushNow(nowRow)).status === 200);
+    const freshAt = () => D1.db.prepare("UPDATE console_state SET at=? WHERE project='now'").run(Date.now() - skew);
+    freshAt();
+    const np = await ctx.newPage(); const nerrs = []; np.on('pageerror', e => nerrs.push(e.message));
+    await np.addInitScript(() => { localStorage.setItem('conRead', 'read-k'); if (!sessionStorage.getItem('nokey')) localStorage.setItem('conAns', 'ans-k'); });
+    await np.goto(BASE + '/console'); await np.waitForSelector('nav button');
+    const tabs = await np.$$eval('nav button', e => e.map(x => x.textContent)), snapN = async n => { if (process.env.SHOTS) { require('fs').mkdirSync(shotDir, { recursive: true }); await np.screenshot({ path: path.join(shotDir, 'console-' + n + '-' + L.variant + '.png') }); } };
+    ok('#880 the tabs: עכשיו, משימות and שליטה are there, and no release button anywhere', ['עכשיו', 'משימות', 'שליטה'].every(t => tabs.includes(t)) && !/release|שחרור|פרסום גרסה/i.test(await np.content()));
+    await np.click('nav button[data-t=now]');
+    const nt = await np.locator('#app').innerText();
+    ok('#880 עכשיו: lanes, the governor line, the running and the blocked issue, the last deploy', /local 1\/3 · cloud 0\/2/.test(nt) && /3 lanes \| rule: ok/.test(nt) && /#7.*משימה שרצה/s.test(nt) && /building/.test(nt) && /#8.*משימה תקועה/s.test(nt) && /פריסה אחרונה/.test(nt) && /הצליחה/.test(nt) && /FAST/.test(nt), nt);
+    ok('#880 עכשיו: fresh data has no stale line', !/ישן/.test(nt));
+    await snapN('now');
+    await np.click('nav button[data-t=tasks]');
+    const tt = await np.locator('#app').innerText();
+    ok('#880 משימות: what waits for him first, then ready, then waiting, with the priority', tt.indexOf('שאלה שמחכה לך') < tt.indexOf('משימה מוכנה') && tt.indexOf('משימה מוכנה') < tt.indexOf('משימה ממתינה') && /P2/.test(tt), tt);
+    await snapN('tasks');
+    const noScroll = await np.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+    ok('#880 the screens fit the width (no sideways scroll) and the nav buttons are 44px high', noScroll && await np.$$eval('nav button', e => e.every(x => x.getBoundingClientRect().height >= 43)));
+    await np.click('nav button[data-t=ctl]');
+    const sentN = async n => { for (let i = 0; i < 50 && cq().length < n; i++) await np.waitForTimeout(100); await np.waitForTimeout(400); };
+    const cq = () => D1.db.prepare('SELECT cmd,arg,confirm,status FROM console_cmds ORDER BY id').all();
+    ok('#880 שליטה: the current mode is marked; stop (not continue) is offered while running', (await np.locator('.mode.on').innerText()) === 'מהיר' && await np.locator('[data-c=freeze]').isVisible() && (await np.locator('[data-c=unfreeze]').count()) === 0);
+    await snapN('control');
+    await np.click('[data-c=mode][data-a=save]'); await sentN(1);
+    ok('#880 a mode tap queues ONE command with the answer key', JSON.stringify(cq()) === JSON.stringify([{ cmd: 'mode', arg: 'save', confirm: 0, status: 'queued' }]), JSON.stringify(cq()));
+    await np.click('[data-c=freeze]'); await sentN(2);
+    ok('#880 stop queues freeze', cq().map(c => c.cmd).join() === 'mode,freeze');
+    ok('#880 the page shows the command as waiting for the PC', /מחכה למחשב/.test(await np.locator('#cm').innerText()));
+    await np.click('#undo');
+    ok('#880 undo: ONE tap only asks again (nothing is queued)', /בטוח/.test(await np.locator('#undo').innerText()) && cq().length === 2 && await np.locator('#undono').isVisible());
+    await snapN('undo-confirm');
+    await np.click('#undono');
+    ok('#880 undo: "לא" takes it back to the first state, nothing queued', !/בטוח/.test(await np.locator('#undo').innerText()) && cq().length === 2);
+    await np.click('#undo'); await np.click('#undo'); await sentN(3);
+    ok('#880 undo: the SECOND tap queues undo with confirm', JSON.stringify(cq()[2]) === JSON.stringify({ cmd: 'undo', arg: null, confirm: 1, status: 'queued' }) && cq().length === 3, JSON.stringify(cq()));
+    ok('#880 after the second tap the button is back to the first state', !/בטוח/.test(await np.locator('#undo').innerText()));
+    // continue shows while frozen; a missing answer key asks for it inside the screen (never a pop-up)
+    await pushNow({ ...nowRow, frozen: true }); freshAt(); await np.evaluate(() => { sessionStorage.setItem('nokey', '1'); localStorage.removeItem('conAns'); }); await np.reload(); await np.waitForSelector('nav button'); await np.click('nav button[data-t=ctl]');
+    ok('#880 frozen: continue is offered, stop is not; the now screen says it is paused', await np.locator('[data-c=unfreeze]').isVisible() && (await np.locator('[data-c=freeze]').count()) === 0);
+    await np.click('[data-c=unfreeze]');
+    ok('#880 no answer key: the screen asks for it, nothing is queued', await np.locator('#ck').isVisible() && cq().length === 3);
+    await np.fill('#ck', 'ans-k'); await np.click('#cks'); await sentN(4);
+    ok('#880 with the key the waiting command goes out once', cq().length === 4 && cq()[3].cmd === 'unfreeze');
+    await np.click('nav button[data-t=now]');
+    ok('#880 עכשיו: paused says so', /מושהה/.test(await np.locator('#app').innerText()));
+    D1.db.prepare("UPDATE console_state SET at=? WHERE project='now'").run(Date.now() - skew - 45 * 60000); await np.reload(); await np.waitForSelector('nav button'); await np.click('nav button[data-t=now]');
+    ok('#880 data older than 30 min says "ישן: אולי המחשב כבוי"', /ישן: אולי המחשב כבוי/.test(await np.locator('#app').innerText()));
+    D1.db.prepare("UPDATE console_cmds SET status='failed',result='too old, nothing done' WHERE id=(SELECT MAX(id) FROM console_cmds)").run(); await np.reload(); await np.waitForSelector('nav button'); await np.click('nav button[data-t=ctl]');
+    ok('#880 a command the PC did not carry out says "לא בוצעה" (never בוצעה)', /לא בוצעה/.test(await np.locator('#cm').innerText()), await np.locator('#cm').innerText());
+    ok('#880 no page error', nerrs.length === 0, nerrs.join('|')); await np.close(); }
   await b.close(); srv.close();
   L.finish('console-' + L.variant, res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT console-' + L.variant + ' 0 1'); process.exit(1); });   // exit: an open browser or server never holds a crashed run

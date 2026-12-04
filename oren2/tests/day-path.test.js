@@ -362,13 +362,39 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   const tp=await p.evaluate(()=>{const it=document.querySelector('#sHome .hship .gi[data-g="2"]'),r=it.getBoundingClientRect(),e=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);e.dispatchEvent(new MouseEvent('click',{bubbles:true}));
     return {want:window.GARDEN.say(2),bub:(document.querySelector('#sHome .hbub2')||{}).textContent,said:window.__said.join('|'),hit:!!(e.closest&&e.closest('.gi'))};});
   ok('garden: a tap on an item says what it is (name + how it came), in the bubble and aloud',tp.hit&&tp.bub===tp.want&&tp.said.includes(tp.want)&&tp.want.includes('פֶּרַח'),JSON.stringify(tp));
+  // #1023 week journey: one goal per week ('find 5 animals'), a small path of 5 stones in the same strip, a missed week costs nothing
+  const wk=await p.evaluate(()=>{const T=window.TAL,O=window.OREN,G=window.GARDEN,W=()=>document.querySelectorAll('#sHome .hship .gw circle'),F=()=>document.querySelectorAll('#sHome .hship .gw circle.on').length;
+    delete T.S().daily;T.chooseDay('math');const d=T.S().daily,wn=G.weekNo(d.d),r={};
+    // kinds 4,6,7,9,10 of the 11 are animals; item 4 = butterfly, 5 = mushroom (not an animal)
+    O.save.garden={n:4,d:'',c:[],s:4,w:wn,a:0};O.showMap();r.stones=W().length;r.f0=F();r.btns=document.querySelectorAll('#sHome button').length;
+    d.done[0]=1;O.showMap();r.f1=F();                                   /* item 4 = butterfly: one animal */
+    d.done[1]=1;O.showMap();r.f1b=F();                                  /* item 5 = mushroom: not an animal, the path stays */
+    O.save.garden.n=6;O.save.garden.s=6;O.save.garden.c=[];d.done.fill(0);d.done[0]=1;d.done[1]=1;O.showMap();r.f3=F();  /* items 6,7 = snail, ladybug */
+    r.say=G.weekSay();                                                  /* the goal sentence with the count so far */
+    // a missed week: last week's progress is gone silently; this week starts at 0, nothing shows a failure
+    O.save.garden={n:9,d:d.d,c:[],s:9,w:wn-1,a:3};d.done.fill(0);d.done[0]=1;O.showMap();const g=O.save.garden;r.newWeek=g.w===wn&&g.a===1;r.f4=F();
+    r.txt=document.querySelector('#sHome .hship svg').querySelectorAll('text').length;
+    // done: all 5 on, more animals do not run over
+    O.save.garden={n:10,d:'',c:[],s:10,w:wn,a:5};O.showMap();r.f5=F();O.save.garden.n=10;d.done.fill(0);d.done[0]=1;O.save.garden.c=[];O.showMap();r.cap=O.save.garden.a;r.f6=F();r.done=G.weekSay();
+    // old / broken week fields are cleaned
+    O.save.garden={n:3,w:'x',a:-2,c:[],s:0};G.get();r.clean=O.save.garden.w===0&&O.save.garden.a===0;
+    delete O.save.garden;return r;});
+  ok('week journey: a path of 5 stones in the garden strip of the same ship picture, none on yet, no new button',wk.stones===5&&wk.f0===0&&wk.btns>0,JSON.stringify(wk));
+  ok('week journey: each animal found this week fills one stone; a plant does not',wk.f1===1&&wk.f1b===1&&wk.f3===3,JSON.stringify(wk));
+  ok('week journey: a missed week costs nothing: the new week starts empty, last week\'s count is dropped, no failure text',wk.newWeek&&wk.f4===1&&wk.txt===0,JSON.stringify(wk));
+  ok('week journey: 5 animals = the path is full and stays at 5; old or broken week fields are cleaned',wk.f5===5&&wk.f6===5&&wk.cap===5&&wk.clean,JSON.stringify(wk));
+  ok('week journey: the goal sentences have nikud and name the goal (and the count) in Hebrew',/חַיּוֹת/.test(wk.say)&&/[ְ-ּ]/.test(wk.say)&&wk.say!==wk.done&&/[ְ-ּ]/.test(wk.done),JSON.stringify([wk.say,wk.done]));
+  const wt=await p.evaluate(()=>{const O=window.OREN,G=window.GARDEN;delete window.TAL.S().daily;window.TAL.chooseDay('math');O.save.garden={n:4,d:'',c:[],s:4,w:G.weekNo(window.TAL.S().daily.d),a:2};window.__said=[];O.showMap();
+    const st=document.querySelector('#sHome .hship .gw'),r=st.getBoundingClientRect(),e=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);e.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+    return {want:G.weekSay(),bub:(document.querySelector('#sHome .hbub2')||{}).textContent,said:window.__said.join('|'),hit:!!(e.closest&&e.closest('.gw'))};});
+  ok('week journey: a tap on the path says the goal and how many are found, in the bubble and aloud',wt.hit&&wt.bub===wt.want&&wt.said.includes(wt.want),JSON.stringify(wt));
   // 60 items: it still fits (the newest are shown, all are kept); 5000 stays a number
   const big=await p.evaluate(()=>{const O=window.OREN;O.save.garden={n:60,d:'',c:[],s:60};O.showMap();const sv=document.querySelector('#sHome .hship svg'),vb=sv.getAttribute('viewBox').split(' ').map(Number);
     const items=[...document.querySelectorAll('#sHome .hship .gi')];return {n:items.length,kept:O.save.garden.n,vbh:vb[3],last:items[items.length-1].dataset.g,ok:items.every(x=>x.getBBox().x>=-0.5&&x.getBBox().x<=120)};});
   ok('garden: 60 items: the newest 48 are drawn inside the picture, all 60 stay saved',big.n===48&&big.kept===60&&big.last==='59'&&big.vbh>92&&big.vbh<150&&big.ok,JSON.stringify(big));
   // every kid sentence has nikud and is in the pregen list (voice)
   const kt=await p.evaluate(()=>{const S=window.GARDEN,L=new Set(window.TAL.choiceList()),sp=window.TAL.spk;const all=S.says();return {n:all.length,miss:all.filter(x=>!L.has(sp(x))),nonik:all.filter(x=>!/[ְ-ּ]/.test(x))};});
-  ok('garden: kid text has nikud and every sentence is in the pregen list',kt.n===11&&!kt.miss.length&&!kt.nonik.length,JSON.stringify(kt));
+  ok('garden: kid text has nikud and every sentence is in the pregen list',kt.n===11+6&&!kt.miss.length&&!kt.nonik.length,JSON.stringify(kt));
   // saved and restored on reload; family merge takes the newest save
   await p.evaluate(()=>{const O=window.OREN;O.save.garden={n:5,d:'2026-11-30',c:['math#1'],s:5};O.persist();});
   const saved=await p.evaluate(()=>localStorage.getItem('oren4-v1'));

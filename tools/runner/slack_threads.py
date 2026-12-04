@@ -50,7 +50,7 @@ class DotLink:
         self.post, self.dot_id, self.bot_id, self.st, self.clock, self.alarm = post, dot_id, bot_id, st, clock, alarm
         self.cfg = cfg or allow()["dot"]; self.channel = channel
         self.pending, self.queue, self.sent = st.setdefault("dot_pending", {}), st.setdefault("dot_queue", []), st.setdefault("dot_sent", [])
-        self.n = st.get("dot_n", 0)
+        self.n = st.get("dot_n", 0); self.log = lambda line: None      # #1959 log(line): the glue writes it to the bridge log (result + ts or failure reason, never the text)
     def ids_ok(self):
         """Both bot ids are known and different before anything is posted or believed."""
         return bool(self.dot_id and self.bot_id and self.dot_id != self.bot_id)
@@ -64,12 +64,15 @@ class DotLink:
         """Post queued requests TOP-LEVEL (this is what wakes the dot), at most rate_max per rate_window_s; the rest stays queued."""
         now = self.clock(); self.sent[:] = [t for t in self.sent if now - t < self.cfg["rate_window_s"]]; out = []
         while self.queue and len(self.sent) < self.cfg["rate_max"]:
-            r = self.queue[0]; ts = self.post(self.channel, f"REQ {r['id']}: {r['text']}")
+            r = self.queue[0]
+            try: ts = self.post(self.channel, f"REQ {r['id']}: {r['text']}")
+            except Exception as e: self.log(f"out dot failed {type(e).__name__}"); raise      # #1959 never only 'queued': the request stays queued and the reason is logged
+            self.log(f"out dot posted ts={ts} id={r['id']}")      # #1963 the id lets a live check follow THIS request
             self.queue.pop(0); self.sent.append(now); self.pending[r["id"]] = {"ts": ts, "at": now}; out.append(r["id"])
         return out
     def feed(self, ev):
         """A message event: -> ('OK'|'NO', id) once, only from the dot's id, in the thread of that request. A bot echo, a stranger or another thread never matches."""
-        if not isinstance(ev, dict) or ev.get("type") != "message" or ev.get("subtype") or ev.get("user") != self.dot_id or not self.ids_ok(): return None
+        if not isinstance(ev, dict) or ev.get("type") != "message" or ev.get("subtype") not in (None, "bot_message") or (ev.get("subtype") and not ev.get("bot_id")) or ev.get("user") != self.dot_id or not self.ids_ok(): return None
         m = self.REPLY.match(ev.get("text") or ""); p = self.pending.get(m.group(2)) if m else None
         if not p or ev.get("thread_ts") != p["ts"]: return None
         del self.pending[m.group(2)]; return m.group(1), m.group(2)

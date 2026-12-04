@@ -17,10 +17,19 @@ class Approvals:
         self.s, self.br, self.card_channel, self.names = state, bridge, card_channel, names
         self.clock = clock or bridge.clock
     def _audit(self, role, action, result, why): self.br.tiers._audit(role, "T2", action, result, why)
-    def expect(self, key, cls):
-        """The inspector registers an open owner question. B also posts the card the owner reacts to. -> True when registered."""
+    def expect(self, key, cls, text="", ref=""):
+        """The inspector registers an open owner question. B also posts the card the owner reacts to. -> True when registered.
+        #1961 with `text` (plain words + recommendation): ONE console owner-question card (self.console, the owner's place for questions) and the same text to
+        Slack as a second route. One card per key and per `ref` (PR head) while its question is open. A Slack answer never counts as owner approval (unchanged).
+        #1961 the console card is made by dot_request.py (the only place that imports owner_q) BEFORE it queues this op; here only the Slack post and the dedupe."""
         if cls not in ("A", "B") or not re.fullmatch(r"[A-Za-z0-9_-]{4,40}", key or "") or key in self.s: return False
-        rec = self.s[key] = {"cls": cls, "state": "waiting", "card": None, "owner_ok": cls == "A", "dot_ok": False, "at": self.clock(), "quote": ""}
+        text = " ".join(B.clean(text).split()); ref = str(ref or "")[:80]
+        if text and B.scan(text, self.names): return False                              # a name/secret never leaves
+        if ref and any(r.get("ref") == ref and r["state"] in ("waiting", "confirming") for r in self.s.values()): return False
+        rec = self.s[key] = {"cls": cls, "state": "waiting", "card": None, "owner_ok": cls == "A", "dot_ok": False, "at": self.clock(), "quote": "", "ref": ref}
+        if text:
+            ch = self.br.dot_channel
+            if ch and self.br.post: self.br.post(ch, text)                              # the second route (the console card already exists)
         if cls == "B":
             ch = self.card_channel() if callable(self.card_channel) else self.card_channel      # resolved now, not at startup (no network at start)
             if not ch or not self.br.post: del self.s[key]; return False
