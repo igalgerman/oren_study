@@ -5,10 +5,7 @@ It does NOT set DEPLOY_ENABLED: that is the flip, done later by the executor aft
   --check  = dry run: changes NOTHING, prints the dashboard steps and what it would do.
   any other flag stops with exit code 2 BEFORE any change. Run from the repo root: python3 tools/owner_scripts/796_cf_token.py [--check]"""
 import argparse, getpass, json, os, subprocess, sys, time
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "runner"))
-import repos   # the repo name lives only in config.toml (game_repo)
-
-REPO, SECRET = repos.GAME, "CLOUDFLARE_API_TOKEN"
+SECRET = "CLOUDFLARE_API_TOKEN"
 STEPS = """Dashboard steps (about 5 min):
  1. dash.cloudflare.com > My Profile > API Tokens > Create Token > Create Custom Token. Name: game deploy.
  2. Permissions: the same as the old token of the old repo (plan section 3, issue 796): Account / Cloudflare Pages / Edit,
@@ -21,6 +18,10 @@ def gh(*a, inp=None):
 
 def main(check=False):
     """-> 0 done / already done, 1 nothing changed, 2 stopped half-way."""
+    sys.path.insert(0, os.path.join("tools", "runner"))   # the repo name lives only in config.toml (game_repo); run from the repo root
+    try: import repos
+    except ImportError: print("Not in the repo root (tools/runner/repos.py missing). Nothing changed."); return 1
+    REPO = repos.GAME
     if not REPO: print("No game_repo in config.toml. Nothing changed."); return 1
     rc, out = gh("api", f"repos/{REPO}/actions/secrets", "--jq", "[.secrets[].name]")
     if rc: print("Cannot read the secrets of %s (gh login or access). Nothing changed." % REPO); return 1
