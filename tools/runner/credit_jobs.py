@@ -129,11 +129,15 @@ def tick(cfg, runs, now, pace_status=None, prs_waiting=0, lane_state="idle", env
 
 def spawn_cmd(job, target): return [sys.executable, str(Path(__file__)), "run", job, target]
 
+def spawn_env():
+    """#1988: the job's own stdout/stderr are utf-8 (a Windows console is cp1255 and cannot print a warning sign)."""
+    return {**os.environ, "PYTHONIOENCODING": "utf-8:replace", "PYTHONUTF8": "1"}
+
 def spawn(job, target):
     """Start the job as its own detached process (the runner pass does not wait for it). -> True when started."""
     try:
         log = open(Path(A.RUNS) / "credit_jobs.log", "a", encoding="utf-8")
-        subprocess.Popen(spawn_cmd(job, target), stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=str(ROOT),
+        subprocess.Popen(spawn_cmd(job, target), stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=str(ROOT), env=spawn_env(),
                          creationflags=0x08000000 if os.name == "nt" else 0, start_new_session=os.name != "nt")
         return True
     except OSError: return False
@@ -295,6 +299,9 @@ def night_line(cfg, runs, now):
 
 def main(argv=None, cfg=None, runs=None):
     argv = sys.argv[1:] if argv is None else argv
+    for st in (sys.stdout, sys.stderr):                                          # #1988: never raise on a character the console cannot encode
+        try: st.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError): pass
     if len(argv) == 3 and argv[0] == "run" and argv[1] in JOBS:
         if cfg is None: import runner; cfg = runner.CFG
         r = run_job(argv[1], argv[2], cfg, runs=runs); print(f"credit job {argv[1]}: {r['status']}, found {r['found']}, filed {r['filed']}, cost {r['cost']}" + (f", error: {r['note']}" if r.get("note") else "")); return 0

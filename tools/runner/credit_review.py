@@ -133,7 +133,11 @@ def log_error(who, status, note, runs=None, now=None):
     except OSError: pass
 
 def ledger(row, runs=None):
-    """One line per run. Numbers and words only; the key is never part of a row."""
+    """One line per run. Numbers and words only; the key is never part of a row.
+    #1988: a run the SDK gave no cost for (crash, cut-off) is booked at its budget cap as an upper bound, flagged est=true, so the pace counts it."""
+    if row.get("cost_usd") is None and row.get("budget_usd") is not None and row.get("status") not in ("credit", "key"):
+        try: row = {**row, "cost_usd": float(row["budget_usd"]), "est": True}
+        except (TypeError, ValueError): pass
     try:
         p = Path(runs or RUNS) / "credit_review_ledger.jsonl"; p.parent.mkdir(parents=True, exist_ok=True)
         with open(p, "a", encoding="utf-8") as f: f.write(json.dumps(row) + "\n")
