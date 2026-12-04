@@ -63,7 +63,7 @@ def alarm_reds(st, ms, now, alarm):
         if e["at"] and now - e["at"] < NOTICE_SILENT_S: continue
         what = ""
         if l.get("tries"): what = "; the automatic fix failed twice: " + " / ".join(f"{t.get('action')}: {t.get('result')}" for t in l["tries"])
-        elif l.get("stage") == "unfiled": what = "; the express issue could not be filed"
+        elif l.get("stage") == "unfiled": what = "; the express issue could not be filed: " + (l.get("error") or "reason unknown")
         alarm("HEALTH", id, f"HEALTH RED {id} {_label(id)}: {m.get('v')} {_unit(id)}{what}" + ("; still red after 24 h" if e["at"] else ""))
         e["at"] = now
 
@@ -101,7 +101,9 @@ def _try(st, id, actions, env, now, log):
     if ok: log(id, rule, text)
     return "ran", (ok, text)
 
-def ladder(st, ms, now, actions, filer, env=None, log=lambda *a: None):
+FILE_RETRY_S = 20                                                    # #1995: wait before the one retry of a failed filing
+
+def ladder(st, ms, now, actions, filer, env=None, log=lambda *a: None, sleep=time.sleep):
     """One pass over the metrics. st = act.json; ms = state.json `metrics`; actions = {id: fn(env) -> (ok, text)}; filer(id, title, body) -> (how, n)."""
     env = env or {}; L = st.setdefault("ladder", {}); st["issues_new"] = [t for t in st.get("issues_new") or [] if now - t < DAY]
     for id, m in ms.items():
@@ -129,12 +131,16 @@ def ladder(st, ms, now, actions, filer, env=None, log=lambda *a: None):
         elif l["stage"] == "retried" and now >= l["verify_at"]:
             l["stage"] = "failed"; continue
         if l["stage"] in ("none", "unfiled"):                         # no A path (or none worked here): ONE express issue
-            if len(st["issues_new"]) >= NEW_ISSUES_PER_DAY: l["stage"] = "unfiled"; continue
-            try:
-                how, n = filer(id, f"Health: {id} {_label(id)}"[:90], _body(id, m, now))
-                if how in ("created", "reopened"): st["issues_new"].append(now)
-                l["stage"], l["issue"] = "filed", n
-            except Exception as e: l["stage"] = "unfiled"; l["error"] = repr(e)[:120]
+            if len(st["issues_new"]) >= NEW_ISSUES_PER_DAY:
+                l["stage"] = "unfiled"; l["error"] = f"daily cap of {NEW_ISSUES_PER_DAY} new health issues reached"; continue
+            for attempt in (1, 2):                                   # #1995: one retry after a delay, then the next tick; the title search runs again, so no second issue
+                try:
+                    how, n = filer(id, f"Health: {id} {_label(id)}"[:90], _body(id, m, now))
+                    if how in ("created", "reopened"): st["issues_new"].append(now)
+                    l["stage"], l["issue"] = "filed", n; l.pop("error", None); break
+                except Exception as e:
+                    l["stage"] = "unfiled"; l["error"] = (str(e).strip().splitlines() or [repr(e)])[0][:200] or repr(e)[:200]
+                    if attempt == 1: sleep(FILE_RETRY_S)
     return st
 
 # ---------- H7: the missing A actions (each: once per hour by the ladder, logged, never on a Tier R path) ----------
@@ -282,7 +288,7 @@ def _gh_rest(path, method="GET", fields=None):
     for k, v in (fields or {}).items():
         for x in (v if isinstance(v, list) else [v]): cmd += ["-f", f"{k}={x}"]
     rc, out = R.run(cmd, timeout=60)
-    if rc: raise RuntimeError((out or "")[:150])
+    if rc: raise RuntimeError(f"{' '.join(cmd[:4])} {path.split('?')[0]} rc={rc}: " + ((out or "").strip().splitlines() or ["no output"])[0][:150])
     return json.loads(out) if (out or "").strip() else {}
 
 def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=None, start_pass=None, filer=None, daily=None, push_enabled=None, repo=None):
