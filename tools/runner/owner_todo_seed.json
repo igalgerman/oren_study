@@ -223,6 +223,19 @@
   "kind": "step"
  },
  {
+  "slug": "old-repo-archive",
+  "project": "infra",
+  "issue": 1637,
+  "title_he": "להקפיא את המאגר הישן ולהפוך אותו לפרטי (אחרי יום ירוק במאגר החדש)",
+  "steps_he": [
+   "לפתוח PowerShell בתיקיית הפרויקט",
+   "להריץ: python tools/split/owner_archive_old_repo.py --old igalgerman/oren_study --new igalgerman/sw-factory --dry-run, ואם תקין שוב בלי --dry-run (הקפאה). למחרת אותו דבר עם --private",
+   "להריץ: python tools/split/owner_archive_old_repo.py --old igalgerman/oren_study --verify ולראות OK"
+  ],
+  "check": "",
+  "kind": "step"
+ },
+ {
   "slug": "console-push-keys",
   "project": "game",
   "issue": 1586,

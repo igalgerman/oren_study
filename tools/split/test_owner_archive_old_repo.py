@@ -1,0 +1,62 @@
+# #1637 (move end T5): python tools/split/test_owner_archive_old_repo.py  (fake gh + fake watch clock; nothing touches the network)
+import json, subprocess, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import owner_archive_old_repo as A
+
+A.BACKUP_DIR = Path(tempfile.mkdtemp(prefix="bk-"))
+OLD, NEW, NOW, DAY = "me/oldrepo", "me/sw-factory", 2_000_000_000, 86400
+WATCH_OK = {"start": NOW - DAY - 60, "done": NOW - 30}
+def state(private=False, archived=False, actions=True, login="me"):
+    return {"user": {"login": login}, f"repos/{OLD}": {"private": private, "archived": archived},
+            f"repos/{OLD}/actions/permissions": {"enabled": actions}, f"repos/{OLD}/actions/runs?status=in_progress": {"total_count": 0},
+            f"repos/{OLD}/actions/runs?status=queued": {"total_count": 0}}
+def run(argv, st=None, watch=WATCH_OK, infra=NEW):
+    st = st or state(); ran = []; buf = []
+    A.READ = lambda p: (0, json.dumps(st[p])) if p in st else (1, "HTTP 404")
+    A.EXEC = lambda c, b=None: (ran.append(" ".join(c)) or (0, ""))
+    A.WATCH = lambda: watch; A.INFRA = lambda: infra; A.NOW = lambda: NOW
+    return A.main(argv, out=buf.append), ran, "\n".join(buf)
+
+# refuses (changes nothing) while the new repo has not been green for a day
+for w in ({}, {"start": NOW - 3600}, {"start": NOW - DAY - 60}, {"start": NOW - 10, "done": NOW - 5}):
+    rc, ran, txt = run(["--old", OLD, "--new", NEW], watch=w)
+    assert rc == 2 and not ran and "REFUSED" in txt and "green" in txt and not list(A.BACKUP_DIR.iterdir()), (w, txt)
+rc, ran, txt = run(["--old", OLD, "--new", NEW], infra=OLD)       # config must already point at the new repo
+assert rc == 2 and not ran and "REFUSED" in txt, txt
+rc, ran, txt = run(["--old", OLD, "--new", NEW], st=state(login="other"))
+assert rc == 2 and not ran and "another account" in txt, txt
+# a run in progress in the old repo: refused
+st = state(); st[f"repos/{OLD}/actions/runs?status=in_progress"] = {"total_count": 1}
+rc, ran, txt = run(["--old", OLD, "--new", NEW], st=st); assert rc == 2 and not ran and "running" in txt, txt
+# step 2 (private) refuses while the old repo is not frozen
+for st in (state(), state(archived=True), state(actions=False)):
+    rc, ran, txt = run(["--old", OLD, "--new", NEW, "--private"], st=st)
+    assert rc == 2 and not ran and "not frozen" in txt, (st, txt)
+# dry run: prints plan, backup note and undo; changes nothing, no backup file
+for flag in ("--dry-run", "--check"):
+    rc, ran, txt = run(["--old", OLD, "--new", NEW, flag])
+    assert rc == 0 and not ran and "UNDO" in txt and "nothing was changed" in txt and not list(A.BACKUP_DIR.iterdir()), txt
+    assert "actions/permissions" in txt and "archived=true" in txt and "private" not in txt.split("UNDO")[0].replace("--private", ""), txt
+# step 1: backup first, Actions off BEFORE archive, never private
+rc, ran, txt = run(["--old", OLD, "--new", NEW])
+assert rc == 0 and len(list(A.BACKUP_DIR.iterdir())) == 1 and len(ran) == 2, (txt, ran)
+assert "actions/permissions" in ran[0] and "enabled=false" in ran[0] and "archived=true" in ran[1] and not any("private" in c for c in ran), ran
+b = json.loads(next(A.BACKUP_DIR.iterdir()).read_text()); assert b["found"]["archived"] is False, b
+assert "UNDO" in txt and "unarchive" in txt.lower() or "archived=false" in txt, txt
+# step 2 on a frozen repo: private
+frozen = state(archived=True, actions=False)
+rc, ran, txt = run(["--old", OLD, "--new", NEW, "--private"], st=frozen)
+assert rc == 0 and len(ran) == 1 and "private=true" in ran[0] and "visibility=private" in ran[0], (ran, txt)
+# verify = the done check: OK only when private + archived + actions off + no runs
+rc, ran, txt = run(["--old", OLD, "--verify"], st=frozen); assert rc == 1 and not ran and "NOT" in txt and "private" in txt, txt
+rc, ran, txt = run(["--old", OLD, "--verify"], st=state(private=True, archived=True, actions=False))
+assert rc == 0 and not ran and txt.strip().endswith("OK"), txt
+st = state(private=True, archived=True, actions=False); st[f"repos/{OLD}/actions/runs?status=queued"] = {"total_count": 2}
+rc, ran, txt = run(["--old", OLD, "--verify"], st=st); assert rc == 1 and "runs" in txt, txt
+# the way back is in the header, unknown flag = exit 2
+head = Path(A.__file__).read_text(encoding="utf-8").split('"""')[1]
+assert "WAY BACK" in head and "unarchive" in head.lower() and "public" in head, head
+r = subprocess.run([sys.executable, A.__file__, "--old", OLD, "--new", NEW, "--force"], capture_output=True, text=True)
+assert r.returncode == 2, r
+print("ok #1637 archive old repo")
