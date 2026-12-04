@@ -377,6 +377,19 @@
   "kind": "step"
  },
  {
+  "slug": "allow-rules-1858",
+  "project": "infra",
+  "issue": 1858,
+  "title_he": "להריץ את סקריפט כללי ההרשאה הצרים לעוזרים",
+  "steps_he": [
+   "להריץ: python3 tools/owner_scripts/1858_allow_rules.py --check ולקרוא מה יתווסף",
+   "להריץ שוב בלי --check",
+   "בדיקה: בקובץ .claude/settings.local.json יש 15 שורות Bash(python3 tools/runner/...:*); ללחוץ עשיתי"
+  ],
+  "check": "",
+  "kind": "step"
+ },
+ {
   "slug": "dot-read-key",
   "project": "infra",
   "issue": 2091,

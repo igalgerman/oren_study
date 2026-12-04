@@ -63,7 +63,7 @@ for label, fk, probe in (("unreadable project", Fake(read_ok=False), None), ("ke
     rc, o, home = run(fk, probe)
     assert rc == 1 and KEY not in o and "Nothing changed" in o and not [x for x in fk.writes() if x[0] == "POST"], (label, rc, o)
 assert run(Fake(), tok="")[0] == 1, "no token: nothing changed"
-rc, o, _ = run(Fake(retry_ok=False)); assert rc == 2 and KEY not in o and "--revoke" in o, o
+rc, o, _ = run(Fake(retry_ok=False)); assert rc == 2 and KEY not in o and "--revoke" in o and "deploy workflow" in o, o
 rc, o, _ = run(Fake(final="failure")); assert rc == 2 and KEY not in o
 for label, probe in (("read not 200", site(read=401)), ("write not refused", site(write=200)), ("mcp not refused", site(mcp=401)), ("key in url accepted", site(url=200))):
     rc, o, _ = run(Fake(), probe); assert rc == 2 and KEY not in o and "VERIFY FAILED" in o and "--revoke" in o, (label, o)
@@ -71,7 +71,8 @@ p = site(); run(Fake(), p)
 assert [x[0] for x in p.seen] == ["GET", "PUT", "GET", "GET"] and p.seen[0][1] == "/api/log/raw?n=1", "verify: read, write, mcp, key-in-url"
 
 # ---- --revoke: delete the secret, redeploy; already revoked = nothing to do ----
-f = Fake(["DOT_READ_KEY", "OTHER"]); rc, o, _ = run(f, revoke=True)
+f = Fake(["DOT_READ_KEY", "OTHER"]); rc, o, home = run(f, revoke=True)
+assert len(list((home / "backups" / "2091_dot_read_key").glob("*.json"))) == 1 and o.index("Backup") < o.index("deleted"), "revoke backs up the names first"
 assert rc == 0 and f.names == {"OTHER"} and f.sent[0]["deployment_configs"]["production"]["env_vars"] == {"DOT_READ_KEY": None} and ("POST", "/deployments/old1/retry") in f.log, o
 f = Fake(["OTHER"]); rc, o, _ = run(f, revoke=True); assert rc == 0 and not f.writes() and "already revoked" in o
 rc, o, _ = run(Fake(["DOT_READ_KEY"], retry_ok=False), revoke=True); assert rc == 2 and "REDEPLOY FAILED" in o

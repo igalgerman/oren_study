@@ -67,23 +67,21 @@ def main(check=False, revoke=False, call=None, probe=None, gen=None, home=None, 
     if revoke:
         if not exists: out("%s is not set: already revoked. Nothing changed." % NAME); return 0
         if check: out("CHECK: would delete the secret %s and redeploy (the key stops working). Nothing changed." % NAME); return 0
+        out("Backup (secret names): %s" % backup(home, have, out))
         st, _ = cf("PATCH", "", {"deployment_configs": {"production": {"env_vars": {NAME: None}}}})
         if st != 200: out("Could not delete the secret. Nothing changed."); return 1
         ok = redeploy(cf, wait, tries, out)
-        out("%s deleted%s. The old key is dead once the deployment is live. To make a new one: run this script again." % (NAME, "" if ok else " (REDEPLOY FAILED: redeploy production by hand)")); return 0 if ok else 2
+        out("%s deleted%s. The old key is dead once the deployment is live. To make a new one: run this script again." % (NAME, "" if ok else " (REDEPLOY FAILED: redeploy production by hand: GitHub > Actions > the deploy workflow > Run workflow on main)")); return 0 if ok else 2
     if exists: out("%s already exists (its value cannot be read back). To replace it: run with --revoke, then again. Nothing changed." % NAME); return 1
     if check:
         out("CHECK: the Pages project is readable and %s is missing. Would: back up the secret names, create a fresh key, set it as a Pages secret, redeploy production, "
             "verify (read 200, write 403, /api/mcp 403) and print the key once. Nothing changed." % NAME); return 0
-    bk = Path(home or HOME) / "backups" / "2091_dot_read_key" / (time.strftime("%Y%m%d-%H%M%S") + ".json")
-    bk.parent.mkdir(parents=True, exist_ok=True)
-    bk.write_text(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M"), "secret_names_before": sorted(have), "note": "secret values cannot be read back"}), encoding="utf-8")
-    out("Backup (secret names): %s" % bk)
+    out("Backup (secret names): %s" % backup(home, have, out))
     key = (gen or newkey)()
     st, _ = cf("PATCH", "", {"deployment_configs": {"production": {"env_vars": {NAME: {"type": "secret_text", "value": key}}}}})
     if st != 200: out("Could not set the secret. Nothing changed."); return 1
     if not redeploy(cf, wait, tries, out):
-        out("The secret is set but the redeploy did not finish. Undo: python3 tools/owner_scripts/2091_dot_read_key.py --revoke (or redeploy production by hand, then run --check). The key was NOT shown."); return 2
+        out("The secret is set but the redeploy did not finish. Undo: python3 tools/owner_scripts/2091_dot_read_key.py --revoke (or redeploy production by hand: GitHub > Actions > the deploy workflow > Run workflow on main, then run --check). The key was NOT shown."); return 2
     bad = verify(live, key)
     if bad:
         out("VERIFY FAILED: %s. The key was NOT shown. Undo: python3 tools/owner_scripts/2091_dot_read_key.py --revoke" % bad); return 2
@@ -91,6 +89,13 @@ def main(check=False, revoke=False, call=None, probe=None, gen=None, home=None, 
     out("-" * 60); out("DOT_READ_KEY (shown ONCE; paste it into the dot tool settings, header Authorization: Bearer <key> or x-dot-key):"); out(key); out("-" * 60)
     out("Not in Slack, not in a file, not in the repo. Undo / revoke: python3 tools/owner_scripts/2091_dot_read_key.py --revoke")
     return 0
+
+def backup(home, have, out):
+    """Secret NAMES before the change (values cannot be read back), outside the repo. -> the path."""
+    bk = Path(home or HOME) / "backups" / "2091_dot_read_key" / (time.strftime("%Y%m%d-%H%M%S") + ".json")
+    bk.parent.mkdir(parents=True, exist_ok=True)
+    bk.write_text(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M"), "secret_names_before": sorted(have), "note": "secret values cannot be read back"}), encoding="utf-8")
+    return bk
 
 def redeploy(cf, wait, tries, out):
     """Retry the newest good production deployment (a secret is live only after a new deployment); wait until it is a success. -> bool."""
