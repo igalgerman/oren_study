@@ -67,7 +67,7 @@ class DotLink:
             r = self.queue[0]
             try: ts = self.post(self.channel, f"REQ {r['id']}: {r['text']}")
             except Exception as e: self.log(f"out dot failed {type(e).__name__}"); raise      # #1959 never only 'queued': the request stays queued and the reason is logged
-            self.log(f"out dot posted ts={ts}")
+            self.log(f"out dot posted ts={ts} id={r['id']}")      # #1963 the id lets a live check follow THIS request
             self.queue.pop(0); self.sent.append(now); self.pending[r["id"]] = {"ts": ts, "at": now}; out.append(r["id"])
         return out
     def feed(self, ev):

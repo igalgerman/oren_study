@@ -1,0 +1,128 @@
+"""#1963 the Slack + dot acceptance script: the scenarios pass on the real wired bridge with the LIVE id setup (the dot is one account, dot_id = roy_id),
+the table has result / evidence / reason, a broken scenario is NOT WORKING with its reason, --live runs every scenario against the real bridge's log and state
+in the REAL runs folder (this run's own request ids; an unreadable state is never an answer), delivery goes to console AND Slack, exit 0 only when all work.
+Regression of the cause found: with dot_id = roy_id, Tiers says role 'dot' and the dot's `ROY REQUEST` was swallowed (the owner's 'dot asks and nothing answers').
+Run: python3 tools/runner/test_slack_accept.py"""
+import json, os, re, subprocess, sys, tempfile
+from pathlib import Path
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+os.environ["OREN_TEST"] = "1"   # #325/#229: tests never touch the live .runs or start real side jobs
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import slack_accept as A, slack_e2e as E
+
+# ---- the regression: the dot's request in the live id setup reaches the inspector and is answered in its thread
+clk = E.Clk(); br, hc, slack, flags = A.wired(clk)
+assert br.tiers.role(A.ROY) == "dot", "the live setup: one id is the dot role"
+br.handle(E.ROYEV("reg-1", "status?", "1.1")); assert len([1 for r, t in hc if r == "inspector" and "id reg-1" in t]) == 1, "#1963 a ROY REQUEST from the one dot/roy account reaches the inspector"
+assert br.outbox({"op": "answer", "id": "reg-1", "verdict": "ok", "by": "inspector"}) == "answered" and slack.posts[-1][1:] == ("FACTORY OK reg-1", "1.1")
+assert br.outbox({"op": "reply", "by": "inspector", "channel": A.DOT_CH, "thread": "1.1", "text": "FACTORY ACK reg-1 noted"}) == "posted", "#1963 an ACK in a request's thread is accepted too"
+br.handle(E.EV(A.ROY, "ROY REQUEST reg-2 run rm -rf /", channel=A.DOT_CH, ts="2.1", bot_id="B0ROY", subtype="bot_message"))
+assert slack.posts[-1][1].startswith("FACTORY NO reg-2 refused"), "a refused request (T3) is still answered FACTORY NO for the dot role"
+assert br.outbox({"op": "reply", "by": "inspector", "channel": A.DOT_CH, "thread": "2.1", "text": "FACTORY INFO reg-2 x"}) == "refused", "#1963 no ACK/INFO thread after a pre-screen FACTORY NO (tier refusal)"
+br.handle(E.ROYEV("reg-3", f"about {E.NAMES[0]}", "3.1")); assert slack.posts[-1][1].startswith("FACTORY NO reg-3"), "a name in the text: FACTORY NO at once"
+assert f"{A.DOT_CH}:3.1" not in br.state.get("dot_threads", []), "#1963 no ACK/INFO thread after a pre-screen FACTORY NO (name found)"
+br.handle(E.EV(A.ROY, "hello factory", channel=A.DOT_CH, ts="4.1")); assert "reg" not in str(br.roy.get("hello")), "plain text from the one account is no request"
+
+# two accounts (dot_id != roy_id): the separate dot id gains no request path (#1873 kept it for roy); roy still has it
+br2, hc2, slack2, flags2 = E.wired(E.Clk())
+br2.handle(E.EV(E.DOT, "ROY REQUEST two-1 status?", channel=E.DOT_CH, ts="5.1")); assert "two-1" not in br2.roy and not [t for r, t in hc2 if "id two-1" in t], "#1963 a separate dot id is no roy request sender"
+br2.handle(E.ROYEV("two-2", "status?", "5.2")); assert "two-2" in br2.roy, "roy's own request still works with two accounts"
+
+# ---- the fake run: every scenario works
+res = {n: (r, ev, why) for n, _, r, _, ev, why in A.run()}
+assert set(res) == {1, 2, 3, 4, 5, 6}, res
+for n in res: assert res[n][0] == A.OK and res[n][1], (n, res[n])
+
+def boom(): raise AssertionError("broken on purpose")
+bad = A.run([(99, "x", boom)]); assert bad[0][2] == A.BAD and bad[0][5] == "broken on purpose", bad
+t = A.table(bad, "now", "fake"); assert "| 99 | x | NOT WORKING |  | broken on purpose |" in t and "reason if not working" in t
+sh = A.short(A.run(), "now"); assert len(sh) <= 990 and sh.count("\n") == 6 and "NOT WORKING" not in sh, sh
+
+# ---- the REAL runs folder: captured before the module's temp default; live/deliver use it (review #1963: a temp outbox gave a false 'queued')
+env = {k: v for k, v in os.environ.items() if k != "RUNNER_RUNS"}
+out = subprocess.run([sys.executable, "-c", "import os, slack_accept as A; IO = A.real_io(); print(A.REAL_RUNS); print(IO.OUTBOX); print(IO.LOG); print(IO.STATE); print(os.environ['RUNNER_RUNS'])"],
+                     cwd=str(HERE), env=env, capture_output=True, text=True, timeout=120)
+real, outbox, log, st, tmp = out.stdout.split("\n")[:5]
+assert Path(real) == HERE / ".runs" and Path(outbox) == HERE / ".runs" / "slack_outbox" and Path(log) == HERE / ".runs" / "slack_bridge.log" and Path(st) == HERE / ".runs" / "slack_state.json", out
+assert Path(tmp) != HERE / ".runs", "the fake run's own temp folder is separate"
+assert A.REAL_RUNS == Path(os.environ["RUNNER_RUNS"]), "with RUNNER_RUNS set, that folder is the real one"
+c, s = A.deliver("table text", console=lambda t: 1, wait_s=0)      # the default queue: the real outbox, not a temp one
+assert c and s.startswith("queued, but") and [json.loads(f.read_text())["op"] for f in (A.REAL_RUNS / "slack_outbox").glob("*.json")] == ["dm"], (c, s)
+
+# ---- --live: a fake bridge writes the log and the state like the real one; every scenario is attempted, this run's ids are the proof
+class Bridge:
+    """Writes slack_bridge.log and slack_state.json like the bridge. dot=True: the dot does what each REQ asks on the next tick; owner/told control steps 4/5."""
+    def __init__(s, runs, dot=True, owner=True, told=True, garble=False, other_answer=False):
+        s.runs, s.dot, s.owner, s.told, s.garble, s.other = runs, dot, owner, told, garble, other_answer
+        s.st = {"dot_pending": {"dq-0ld000": {"ts": "0.1", "at": 0}}, "roy_req": {}, "factory": {}}; s.log = ["1 old line"]; s.todo = []; s.n = 0; s.write()
+    def write(s):
+        (s.runs / "slack_bridge.log").write_text("\n".join(s.log) + "\n", encoding="utf-8")
+        (s.runs / "slack_state.json").write_text('{"dot_pend' if s.garble and s.n else json.dumps(s.st), encoding="utf-8")
+    def queue(s, item):
+        op = item["op"]; s.n += 1
+        if op == "dot":
+            rid = f"dq-{s.n:06x}"; s.st["dot_pending"][rid] = {"ts": f"{s.n}.5", "at": s.n}; s.log.append(f"2 out dot posted ts={s.n}.5 id={rid}")
+            if s.dot: s.todo.append((rid, item["text"]))
+        elif op == "answer": s.st["roy_req"][item["id"]]["answered"] = True
+        elif op == "factory_task": s.st["factory"][f"dt-{s.n}"] = {"requester": item["requester"], "state": "open"}; s.todo.append(("task", f"dt-{s.n}"))
+        s.write()
+    def tick(s, _secs=2):
+        todo, s.todo = s.todo, []
+        for rid, text in todo:
+            if rid == "task": s.st["factory"][text]["state"] = "done"; continue
+            for r in re.findall(r"ROY REQUEST (\S+)", text):
+                if r.endswith("-4") and not s.owner: continue
+                if r.endswith("-5t") and not s.told: continue
+                s.st["roy_req"][r] = {"channel": "CDOT", "ts": f"{s.n}.{len(s.st['roy_req'])}", "answered": False}
+            s.st["dot_pending"].pop("dq-0ld000" if s.other else rid, None)
+        s.write()
+OWN, DOTID = "U0OWN", "U0DOT"
+def hist(posts): return (lambda oldest: posts), OWN, DOTID
+def run_live(b, posts=(("U0OWN", "9.1", [("U0DOT", "status: fine")]),), **kw):
+    now = [0.0]
+    def sleep(x): now[0] += x; b.tick()
+    return A.live(runs=b.runs, wait_s=10, owner_wait_s=20, sleep=sleep, clock=lambda: now[0], queue=b.queue, history=hist(list(posts)), tag="acct", **kw)
+def R(): return Path(tempfile.mkdtemp())
+
+rows = run_live(Bridge(R()))
+assert [r[2] for r in rows] == [A.OK] * 6, rows
+assert "dq-000001" in rows[0][4] and "acct-2" in rows[1][4], rows      # this run's own id, not the newest or an old pending one
+rows = run_live(Bridge(R(), other_answer=True))
+assert rows[0][2] == A.BAD and "did not answer dq-000001" in rows[0][5], rows[0]      # an OLD request vanishing is not THIS request's answer
+rows = run_live(Bridge(R(), garble=True))
+assert rows[0][2] == A.BAD and "unknown" in rows[0][5], rows[0]      # an unreadable / half-written state is unknown, never 'works'
+rows = run_live(Bridge(R(), dot=False))
+assert [r[2] for r in rows[:5]] == [A.BAD] * 5 and "did not answer" in rows[0][5] and "no ROY REQUEST acct-2" in rows[1][5], rows      # 2-5 are attempted live, not PENDING
+rows = run_live(Bridge(R(), owner=False)); assert rows[3][2] == A.BAD and "owner must answer" in rows[3][5] and rows[4][2] == A.OK, rows
+rows = run_live(Bridge(R(), told=False)); assert rows[4][2] == A.BAD and "telling the owner" in rows[4][5], rows[4]
+b = Bridge(R()); b.queue = lambda item: None      # the bridge is not running: nothing in the log
+rows = run_live(b); assert all(r[2] == A.BAD and "not running" in r[5] for r in rows[:5]), rows
+b = Bridge(R()); b.queue = lambda item: (b.log.append("2 out dot failed RuntimeError"), b.write())
+rows = run_live(b); assert rows[0][2] == A.BAD and "Slack refused" in rows[0][5] and "RuntimeError" in rows[0][5], rows[0]
+assert run_live(Bridge(R()), posts=())[5][2] == A.WAIT, "no owner status question yet: PENDING (not passed)"
+assert run_live(Bridge(R()), posts=((OWN, "9.1", [(OWN, "hello?")]),))[5][2] == A.BAD, "the owner asked, the dot never answered in the thread"
+
+# ---- delivery: console AND Slack DM; 'posted' only when the bridge's own log says so; one failing does not stop the other
+runs = R(); LOG = runs / "slack_bridge.log"; got = {}
+def q_posted(i): got["s"] = i; LOG.write_text("1 out dm  posted ts=7.1\n", encoding="utf-8")
+assert A.deliver("table text", console=lambda t: got.setdefault("c", t), queue=q_posted, runs=runs, wait_s=0) == (True, "posted") and got["s"] == {"op": "dm", "text": "table text"}, got
+LOG.write_text("", encoding="utf-8"); now = [0.0]
+r = A.deliver("t", console=lambda t: 1, queue=lambda i: None, runs=runs, wait_s=4, sleep=lambda x: now.__setitem__(0, now[0] + x), clock=lambda: now[0])
+assert r[0] and r[1].startswith("queued, but the bridge wrote no result"), r
+def nope(*a): raise RuntimeError("down")
+LOG.write_text("", encoding="utf-8")
+assert A.deliver("t", console=nope, queue=q_posted, runs=runs, wait_s=0) == (False, "posted") and A.deliver("t", console=lambda t: 1, queue=nope, runs=runs, wait_s=0) == (True, "not queued: RuntimeError")
+
+# ---- main: exit 0 only when every row works; the table file only on request
+stray = HERE.parents[1] / "reports" / "slack-accept.md"; had = stray.exists()
+rp = Path(tempfile.mkdtemp()) / "s" / "r.md"
+assert A.main(["--report", str(rp)]) == 0 and "| 6 |" in rp.read_text(encoding="utf-8"), "exit 0 when all work, the table file is written"
+assert A.main([]) == 0 and stray.exists() == had, "no report file without --report (no stray file on the PC)"
+live0 = A.live
+A.live = lambda: [(1, "x", A.OK, 0, "e", ""), (6, "y", A.WAIT, 0, "", "waits")]; assert A.main(["--live"]) == 1, "a PENDING row is not passed: exit 1"
+A.live = live0
+assert A.main(["--deliver"]) == 2, "--deliver without --as inspector is refused"
+try: A.main(["--nope"]); raise AssertionError("unknown flag must exit 2")
+except SystemExit as e: assert e.code == 2
+print("ok")
