@@ -8,6 +8,7 @@ Usage: python3 tools/runner/dot_request.py <key> <A|B> "<plain words with a reco
 import argparse, json, re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))      # #1968 tools/ holds name_guard.py
 import owner_q, slack_io, slack_bridge
 import runner as R
 
@@ -23,7 +24,7 @@ def _names():
         import name_guard
         k = name_guard.known_forms()
         if k: out += list(k[0]) + list(k[1])
-    except Exception: pass
+    except Exception as e: R.log_to(LOG, f"names: KID_NAME source failed ({type(e).__name__})")      # visible, never a silent allow
     return out
 
 def _load_seen():
@@ -31,7 +32,7 @@ def _load_seen():
     except Exception: return {}
 
 def _save_seen(d):
-    try: R.RUNS.mkdir(parents=True, exist_ok=True); SEEN.write_text(json.dumps(d), encoding="utf-8")
+    try: R.RUNS.mkdir(parents=True, exist_ok=True); SEEN.write_text(json.dumps(dict(list(d.items())[-500:])), encoding="utf-8")
     except OSError: pass
 
 def request(key, cls, text, ref="", post=None, queue=None, seen=None, names=None, log=None):

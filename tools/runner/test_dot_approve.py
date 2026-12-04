@@ -87,6 +87,11 @@ assert len(logs) == 2 and "name" in logs[0] and "secret" in logs[1] and not any(
 assert DR.request("q-dr012", "A", "Merge PR 8? Recommended: yes.", "pr-8-aa", **kw) == "ok" and len(cq2) == 1
 assert DR.request("q-dr013", "A", "Merge PR 8 now, still yes.", "pr-8-aa", **kw) == "ok" and len(cq2) == 1, "second text, same head: no second card"
 assert DR.request("q-dr014", "A", "Merge PR 8? Recommended: yes.", "pr-8-bb", **kw) == "ok" and len(cq2) == 2 and cq2[1][0] == "dot-pr-8-bb", "moved head: one new card"
+# #1968 review: the real _names() path (names=None) sees the KID_NAME secret (dummy JSON) and blocks
+os.environ["KID_NAME"] = json.dumps({"he": "דמיקיד", "he_nikud": "דָּמִיקִיד", "en": "Dummykid"}); os.environ["PRIVATE_NAMES_FILE"] = os.path.join(tempfile.mkdtemp(), "none.txt")
+cq3, ops3, logs3 = [], [], []
+assert DR.request("q-dr020", "A", "Merge PR 9? Dummykid wants it.", "pr-9-aa", post=lambda w, t: cq3.append(w), queue=ops3.append, seen={}, log=logs3.append) == "blocked" and not cq3 and not ops3 and logs3 == ["blocked key=q-dr020 kind=name"], logs3
+del os.environ["KID_NAME"]
 src = (HERE / "dot_request.py").read_text(encoding="utf-8"); assert "gate" not in src.split('"""')[2], "dot_request opens no gate"
 
 # ---- every step audited; texts with secrets refused ----
