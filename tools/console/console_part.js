@@ -148,13 +148,16 @@ async function consoleApi(req,env,u){
  if(p==='/api/console/cmds'){
   if(!get)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
-  const rows=((await env.DB.prepare('SELECT id,cmd,arg,confirm,status,created_at,done_at,result FROM console_cmds ORDER BY id DESC LIMIT 20').all()).results)||[];
-  return J({cmds:rows.map(r=>({...r,confirm:r.confirm===1})).reverse()});}
+  /* ?queued=1 (the watchdog): only the queued rows, oldest first; plain (the page): the last 20 of any status */
+  const q=u.searchParams.get('queued')==='1';
+  const rows=((await env.DB.prepare(q?"SELECT id,cmd,arg,confirm,status,created_at,done_at,result FROM console_cmds WHERE status='queued' ORDER BY id LIMIT 20":'SELECT id,cmd,arg,confirm,status,created_at,done_at,result FROM console_cmds ORDER BY id DESC LIMIT 20').all()).results)||[];
+  const out=rows.map(r=>({...r,confirm:r.confirm===1}));return J({cmds:q?out:out.reverse()});}
  if(p==='/api/console/cmd-done'){
   if(!post)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
-  if(!Number.isInteger(o.id)||(o.result!=null&&!conStr(o.result,120)))return J({error:'bad request'},400);
-  await env.DB.prepare("UPDATE console_cmds SET status='done',done_at=?,result=? WHERE id=? AND status='queued'").bind(Date.now(),o.result||null,o.id).run();
+  if(!Number.isInteger(o.id)||(o.result!=null&&!conStr(o.result,120))||(o.ok!=null&&typeof o.ok!=='boolean'))return J({error:'bad request'},400);
+  /* ok:false = the PC looked at it and did nothing (too old, bad mode): 'failed', the page shows 'לא בוצעה' */
+  await env.DB.prepare("UPDATE console_cmds SET status=?,done_at=?,result=? WHERE id=? AND status='queued'").bind(o.ok===false?'failed':'done',Date.now(),o.result||null,o.id).run();
   return J({ok:true});}
  if(p==='/api/console/now'){
   if(!get)return J({error:'method'},405);

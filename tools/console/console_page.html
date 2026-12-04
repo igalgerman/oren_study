@@ -177,7 +177,7 @@ function drawCtl(app){
   '<p class="grp">ביטול</p><div class="ctl"><button class="o" id="undo">'+(undoArm?'בטוח? לחצו שוב לביטול השינוי האחרון באתר':'↩ ביטול השינוי האחרון באתר')+'</button>'+(undoArm?'<button class="o" id="undono">לא</button>':'')+'</div>';
  if(pendingCmd)h+='<div class="keyask"><p class="err">'+esc(ctlMsg||NEEDKEY)+'</p><input type="password" id="ck" autocomplete="off" aria-label="מפתח תשובות"><button class="o send main" id="cks">שליחה</button></div>';
  const last=cmds.slice(-1)[0];
- h+='<p class="sm" id="cm">'+esc(ctlMsg||(last?'פקודה אחרונה: '+({mode:'קצב '+(last.arg||''),freeze:'עצירה',unfreeze:'המשך',undo:'ביטול'}[last.cmd]||last.cmd)+' · '+(last.status==='done'?'בוצעה'+(last.result?' ('+last.result+')':''):'מחכה למחשב'):''))+'</p>';
+ h+='<p class="sm" id="cm">'+esc(ctlMsg||(last?'פקודה אחרונה: '+({mode:'קצב '+(last.arg||''),freeze:'עצירה',unfreeze:'המשך',undo:'ביטול'}[last.cmd]||last.cmd)+' · '+(last.status==='done'?'בוצעה'+(last.result?' ('+last.result+')':''):last.status==='failed'?'לא בוצעה'+(last.result?' ('+last.result+')':''):'מחכה למחשב'):''))+'</p>';
  app.insertAdjacentHTML('beforeend',h);
  app.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>ctlSend({cmd:b.dataset.c,...(b.dataset.a?{arg:b.dataset.a}:{})}));
  const u=app.querySelector('#undo');

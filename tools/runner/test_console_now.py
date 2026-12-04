@@ -47,20 +47,24 @@ class API:
         p = url.split("/api/console/")[1]; s.calls.append((method, p, key, body))
         if p in s.fail: return 0, {}
         if p == "state": return 200, {"ok": True}
-        if p == "cmds": return 200, {"cmds": [dict(c) for c in s.cmds if c["status"] == "queued"]}
+        if p.startswith("cmds"):                                 # like the real worker: plain = the last 20 of ANY status; ?queued=1 = queued only
+            rows = [dict(c) for c in s.cmds if c["status"] == "queued"][:20] if p == "cmds?queued=1" else [dict(c) for c in s.cmds][-20:]
+            return 200, {"cmds": rows}
         if p == "cmd-done":
             for c in s.cmds:
-                if c["id"] == body["id"]: c["status"] = "done"
+                if c["id"] == body["id"] and c["status"] == "queued": c["status"] = "failed" if body.get("ok") is False else "done"; c["result"] = body.get("result")
             return 200, {"ok": True}
         raise AssertionError(p)
     def n(s, p): return len([c for c in s.calls if c[1] == p])
 
 class Ctl:
     """fake local side: freeze flag, override file, hc; every action counted."""
-    def __init__(s): s.frozen, s.freeze_started, s.unfrozen, s.sent, s.override = False, 0, 0, [], None
+    def __init__(s): s.frozen, s.freeze_started, s.unfrozen, s.sent, s.override, s.down = False, 0, 0, [], None, False
     def spawn_freeze(s): s.freeze_started += 1; s.frozen = True
     def unfreeze(s): s.unfrozen += 1; s.frozen = False
-    def hc(s, *a, **k): s.sent.append(a); return 0, "ok"
+    def hc(s, *a, **k):
+        if s.down: return 1, "unreachable"
+        s.sent.append(a); return 0, "ok"
 
 api, ctl = API(), Ctl()
 mod = lambda: m
@@ -80,7 +84,7 @@ assert tick(NOW + 5000) is True, "a failed push is reported to the caller (backo
 api.fail.discard("state")
 
 # ---- commands: pulled each tick, run once
-def queue(i, cmd, arg=None, **kw): api.cmds.append({"id": i, "cmd": cmd, "arg": arg, "status": "queued", "created_at": NOW * 1000, **kw})
+def queue(i, cmd, arg=None, at=None, **kw): api.cmds.append({"id": i, "cmd": cmd, "arg": arg, "status": "queued", "created_at": (at or NOW + 6000) * 1000, **kw})
 ctl.frozen = False
 queue(1, "freeze")
 assert tick(NOW + 6000) is False
@@ -97,15 +101,35 @@ ov = json.load(open(os.path.join(TMP, "override.json")))
 assert ov["mode"] == "fast" and ov["until"] > NOW, ov
 queue(5, "mode", "banana"); tick(NOW + 6400)
 assert json.load(open(os.path.join(TMP, "override.json")))["mode"] == "fast", "a bad mode changes nothing"
-assert api.cmds[-1]["status"] == "done", "and is still acknowledged (never retried forever)"
+assert api.cmds[-1]["status"] == "failed", "and is still acknowledged (never retried forever), as not done"
 queue(6, "undo", confirm=False); tick(NOW + 6500)
 assert ctl.sent == [], "undo without the double confirm never reaches a session"
 queue(7, "undo", confirm=True); tick(NOW + 6600)
 assert len(ctl.sent) == 1 and ctl.sent[0][0] == "send" and ctl.sent[0][1] == "orchestrator" and "/undo" in ctl.sent[0][2]
 queue(8, "release"); tick(NOW + 6700)
 assert len(ctl.sent) == 1 and ctl.freeze_started == 1, "there is no release command: an unknown command does nothing"
-assert all(c["status"] == "done" for c in api.cmds)
+assert all(c["status"] in ("done", "failed") for c in api.cmds) and api.cmds[-1]["status"] == "failed"
+
+# ---- the 7th command (and later) runs too: the read list also holds done rows (review RED 1)
+unf = ctl.unfrozen
+for i in range(9, 16): queue(i, "unfreeze", at=NOW + 7000)
+tick(NOW + 7000); tick(NOW + 7060)
+assert ctl.unfrozen == unf + 7 and all(c["status"] == "done" for c in api.cmds[-7:]), (ctl.unfrozen, [c["status"] for c in api.cmds[-7:]])
+queue(16, "freeze", at=NOW + 7100); tick(NOW + 7100)
+assert ctl.freeze_started == 2 and api.cmds[-1]["status"] == "done", "a new tap after many done ones is still pulled"
+
+# ---- a failed undo (orchestrator unreachable) is NOT shown as done: it stays queued, sent on a later tick (review RED 2)
+ctl.down = True; queue(17, "undo", at=NOW + 7200, confirm=True)
+assert tick(NOW + 7200) is True, "reported as failed to the caller"
+assert api.cmds[-1]["status"] == "queued" and ctl.sent[1:] == [], "not acknowledged, not marked as run"
+ctl.down = False; tick(NOW + 7260)
+assert len(ctl.sent) == 2 and "/undo" in ctl.sent[1][2] and api.cmds[-1]["status"] == "done", "sent on the next tick"
+ctl.down = True; queue(18, "undo", at=NOW + 7300, confirm=True); tick(NOW + 7300)
+ctl.down = False; tick(NOW + 7300 + CN.MAX_AGE_S + 60)
+assert len(ctl.sent) == 2 and api.cmds[-1]["status"] == "failed" and api.cmds[-1]["result"].startswith("too old"), "an old undo never runs: 'לא בוצעה'"
+queue(19, "freeze", at=NOW); tick(NOW + 8000)
+assert ctl.freeze_started == 2 and api.cmds[-1]["status"] == "failed", "a command queued while the PC was off long ago does nothing"
 
 # ---- no console.json: nothing happens, never raises
-assert CN.tick(now=NOW, c=None, http=api.http, ctl=ctl) is False or True
+assert CN.tick(now=NOW, c=None, http=api.http, ctl=ctl) is False
 print("ok: console_now")

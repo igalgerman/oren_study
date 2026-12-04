@@ -362,6 +362,12 @@ const path = require('path');
       ok('cmd-done api: only the push key acknowledges, once; a done command is not queued again', (await done({ id: q1[1].id, result: 'freeze started' }, 'rk')).status === 403 && (await done({ id: q1[1].id, result: 'freeze started' }, 'pk')).status === 200
         && (await done({ id: q1[1].id, result: 'again' }, 'pk')).status === 200 && sq.prepare('SELECT status,result FROM console_cmds WHERE id=?').get(q1[1].id).result === 'freeze started' && (await done({ id: 'a' }, 'pk')).status === 400
         && (await (await cmd({ cmd: 'freeze' }, 'ak')).json()).queued === true);
+      const cq = async () => (await (await w('/api/console/cmds?queued=1', { headers: { 'x-console-key': 'rk' } }, senv)).json()).cmds;
+      const q2 = await cq();
+      ok('cmds api: ?queued=1 lists only the queued rows, oldest first (the plain list also has done ones)', q2.length === 5 && q2.every(c => c.status === 'queued') && !q2.some(c => c.id === q1[1].id) && q2.every((c, i) => !i || c.id > q2[i - 1].id)
+        && (await (await cmds('rk')).json()).cmds.some(c => c.status === 'done'));
+      ok('cmd-done api: ok:false marks it failed (the page shows לא בוצעה), a bad ok is refused', (await done({ id: q1[0].id, ok: false, result: 'too old, nothing done' }, 'pk')).status === 200
+        && sq.prepare('SELECT status FROM console_cmds WHERE id=?').get(q1[0].id).status === 'failed' && (await done({ id: q1[2].id, ok: 'no' }, 'pk')).status === 400 && !(await cq()).some(c => c.id === q1[0].id));
       sq.exec('DELETE FROM console_cmds'); sq.exec("DELETE FROM console_state WHERE project='now'");
       // the pure view: the project switcher, the stale line, the "ago" text
       const SV = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conStatusView[\s\S]*?(?=\n\/\* end conStatusView)/.exec(require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'))[0]))).default;

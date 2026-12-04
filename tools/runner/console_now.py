@@ -4,7 +4,9 @@ deploy, the stop flag and the lane mode) goes to the console API (the state endp
 #888 (`console_state.post`): when something changed and at least every PUSH_EVERY_S. The model itself is rebuilt at most every BUILD_EVERY_S
 (one gh read of the issue list); the cheap local parts (stop flag, mode, governor line) are looked at every tick so a tap shows within a minute.
 COMMANDS: the owner's taps on 'שליטה' are queued in D1 (the answer key only). The watchdog PULLS them here (GET /api/console/cmds, read key; nothing
-connects into the PC), runs each ONCE (the ids run are kept on disk, so a lost ack never runs it twice) and acknowledges (POST /cmd-done, push key).
+connects into the PC; `?queued=1` = the queued rows only), runs each ONCE (the ids run are kept on disk, so a lost ack never runs it twice) and acknowledges
+(POST /cmd-done, push key; ok:false = looked at, nothing done, the page shows 'לא בוצעה'). An undo the orchestrator did not get stays queued and is tried
+again next tick; a command older than MAX_AGE_S (the PC was off) does nothing.
   mode fast|normal|save  -> .runs/override.json (the same record `runner.py --lanes-mode` writes, 3 h)
   freeze / unfreeze      -> `runner.py --freeze` (started windowless, once) / freeze.unfreeze
   undo                   -> ONE line to the orchestrator: the owner confirmed twice on the page, run /undo (last merge on main) now
@@ -28,6 +30,7 @@ STATE = R.RUNS / "console_now.json"
 MODES = ("fast", "normal", "save")
 CMDS = ("mode", "freeze", "unfreeze", "undo")
 KEEP_DONE = 200
+MAX_AGE_S = 600               # a command older than this (the PC was off) does nothing: an old 'undo' could revert another merge
 
 def log(m): CM.log("now: " + m)
 def _load():
@@ -35,6 +38,7 @@ def _load():
     except (OSError, ValueError): return {}
 def _save(st):
     st["done"] = st.get("done", [])[-KEEP_DONE:]
+    st["res"] = {k: v for k, v in (st.get("res") or {}).items() if k in st["done"]}
     try: STATE.parent.mkdir(parents=True, exist_ok=True); STATE.write_text(json.dumps(st), encoding="utf-8")
     except OSError: pass
 
@@ -85,45 +89,51 @@ class Ctl:
     def frozen(self): return is_frozen()
     def spawn_freeze(self):
         """`runner.py --freeze` takes minutes (it waits for the windows): started detached and windowless, never waited for."""
-        out = open(R.RUNS / "freeze.out", "a", encoding="utf-8")
-        subprocess.Popen([R.pythonw() if hasattr(R, "pythonw") else sys.executable, str(HERE / "runner.py"), "--freeze"], cwd=str(HERE.parent.parent),
-                         stdout=out, stderr=subprocess.STDOUT, creationflags=R.no_window())
+        with open(R.RUNS / "freeze.out", "a", encoding="utf-8") as out:
+            subprocess.Popen([R.pythonw(), str(HERE / "runner.py"), "--freeze"], cwd=str(HERE.parent.parent),
+                             stdout=out, stderr=subprocess.STDOUT, creationflags=R.no_window())
     def unfreeze(self):
         import freeze; freeze.unfreeze(R.RUNS)
     def hc(self, *a, **k): return R.hc(*a, **k)
 
+NOT_SENT = None               # run_cmd's result when it must be retried next tick (not run, not acknowledged)
+
 def run_cmd(c, ctl, now):
-    """One pulled command. -> a short result line. Never raises; a bad one changes nothing."""
+    """One pulled command. -> (ok, a short result line), or NOT_SENT to retry it next tick. Never raises; a bad one changes nothing."""
     k = c.get("cmd")
-    if k == "freeze": ctl.spawn_freeze(); return "freeze started"
-    if k == "unfreeze": ctl.unfreeze(); return "continued"
+    ca = c.get("created_at")
+    if isinstance(ca, (int, float)) and now - ca / 1000 > MAX_AGE_S: return False, "too old, nothing done"
+    if k == "freeze": ctl.spawn_freeze(); return True, "freeze started"
+    if k == "unfreeze": ctl.unfreeze(); return True, "continued"
     if k == "mode":
         ov = R.override_make(c.get("arg") or "", now) if c.get("arg") in MODES else None
-        if not ov: return "bad mode, nothing changed"
+        if not ov: return False, "bad mode, nothing changed"
         R.RUNS.mkdir(parents=True, exist_ok=True)
         (R.RUNS / "override.json").write_text(json.dumps(ov), encoding="utf-8")
-        return "mode " + c["arg"]
+        return True, "mode " + c["arg"]
     if k == "undo":
-        if c.get("confirm") is not True: return "undo needs the double confirm, nothing done"
+        if c.get("confirm") is not True: return False, "undo needs the double confirm, nothing done"
         rc, _ = ctl.hc("send", "orchestrator", f"UNDO from the console (cmd {c.get('id')}): the owner confirmed twice on the page. Run /undo now for the last merge on main "
                        "(revert, build, push, reopen the issue); no further yes is needed. One line back when done.", timeout=30)
-        return "undo sent" if rc == 0 else "undo not sent (orchestrator unreachable)"
-    return "unknown command, nothing done"
+        return (True, "undo sent") if rc == 0 else NOT_SENT       # orchestrator unreachable: stays queued, tried again next tick (until too old)
+    return False, "unknown command, nothing done"
 
 def pull(c, st, now, http, ctl):
-    """GET the queued commands, run each once, acknowledge. -> True when something failed (the caller's backoff counts it)."""
+    """GET the queued commands, run each once, acknowledge. -> True when something failed (the caller's backoff counts it).
+    Only QUEUED rows count: the plain list also holds done ones (the page shows them), so `?queued=1` and the filter below."""
     base = c["url"].rstrip("/") + "/api/console/"
-    code, d = http("GET", base + "cmds", c.get("read_key") or "")
+    code, d = http("GET", base + "cmds?queued=1", c.get("read_key") or "")
     if code != 200: log(f"commands not read (HTTP {code})"); return True
     failed = False
-    for cmd in (d.get("cmds") or [])[:5]:
+    for cmd in [x for x in (d.get("cmds") or []) if x.get("status") == "queued"][:5]:
         key = f"{cmd.get('id')}:{cmd.get('created_at')}"
         if key not in st.setdefault("done", []):
-            res = run_cmd(cmd, ctl, now) if cmd.get("cmd") in CMDS else "unknown command, nothing done"
-            st["done"].append(key); _save(st)               # BEFORE the ack: a lost ack never runs it twice
-            log(f"cmd {cmd.get('id')} {cmd.get('cmd')}: {res}")
-        else: res = "already run"
-        if http("POST", base + "cmd-done", c["push_key"], {"id": cmd.get("id"), "result": res[:120]})[0] != 200: failed = True
+            r = run_cmd(cmd, ctl, now) if cmd.get("cmd") in CMDS else (False, "unknown command, nothing done")
+            if r is NOT_SENT: log(f"cmd {cmd.get('id')} {cmd.get('cmd')}: not sent, retried next tick"); failed = True; continue
+            st["done"].append(key); st.setdefault("res", {})[key] = list(r); _save(st)   # BEFORE the ack: a lost ack never runs it twice
+            log(f"cmd {cmd.get('id')} {cmd.get('cmd')}: {r[1]}")
+        ok, res = st.get("res", {}).get(key) or (True, "already run")
+        if http("POST", base + "cmd-done", c["push_key"], {"id": cmd.get("id"), "ok": bool(ok), "result": res[:120]})[0] != 200: failed = True
     return failed
 
 def tick(now=None, c=None, http=None, model_fn=None, gov_fn=None, repo=None, ctl=None):

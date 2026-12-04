@@ -259,6 +259,8 @@ function fakeD1() {
     ok('#880 עכשיו: paused says so', /מושהה/.test(await np.locator('#app').innerText()));
     D1.db.prepare("UPDATE console_state SET at=? WHERE project='now'").run(Date.now() - skew - 45 * 60000); await np.reload(); await np.waitForSelector('nav button'); await np.click('nav button[data-t=now]');
     ok('#880 data older than 30 min says "ישן: אולי המחשב כבוי"', /ישן: אולי המחשב כבוי/.test(await np.locator('#app').innerText()));
+    D1.db.prepare("UPDATE console_cmds SET status='failed',result='too old, nothing done' WHERE id=(SELECT MAX(id) FROM console_cmds)").run(); await np.reload(); await np.waitForSelector('nav button'); await np.click('nav button[data-t=ctl]');
+    ok('#880 a command the PC did not carry out says "לא בוצעה" (never בוצעה)', /לא בוצעה/.test(await np.locator('#cm').innerText()), await np.locator('#cm').innerText());
     ok('#880 no page error', nerrs.length === 0, nerrs.join('|')); await np.close(); }
   await b.close(); srv.close();
   L.finish('console-' + L.variant, res);
