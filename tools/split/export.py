@@ -86,6 +86,7 @@ def sync(src, game, game_repo=GAME_REPO):
     if C.git(src, "rev-parse", "--abbrev-ref", "HEAD")[1].strip() != "main":
         print("sync: the source checkout is not on main (the export is made from INFRA main)"); return 2
     sha = head_sha(src)
+    execs = C.exec_paths(src)                                       # #2050: the modes come from the INFRA index
     C.set_identity(game)
     tmp = Path(tempfile.mkdtemp(prefix="game-export-"))
     try:
@@ -100,7 +101,7 @@ def sync(src, game, game_repo=GAME_REPO):
             C.guard_branch("main", first_import=True)
             C.git(game, "checkout", "-q", "--orphan", "main")
             fill(game, tmp)
-            C.git(game, "add", "-A"); C.commit(game, f"Import from INFRA {sha[:12]}\n\n{TRAILER}{sha}")
+            C.git(game, "add", "-A"); C.apply_exec(game, execs); C.commit(game, f"Import from INFRA {sha[:12]}\n\n{TRAILER}{sha}")
             push(game, "main", first_import=True)
             print(f"sync: first import, main created ({len(paths)} paths); next: game_settings.py --apply (protection first)")
             return 0
@@ -109,7 +110,7 @@ def sync(src, game, game_repo=GAME_REPO):
         C.guard_branch(br)
         C.git(game, "checkout", "-q", "-B", br, "origin/main")
         fill(game, tmp)
-        C.git(game, "add", "-A")
+        C.git(game, "add", "-A"); C.apply_exec(game, execs)
         def leave():
             C.git(game, "reset", "-q", "--hard", "origin/main"); C.git(game, "checkout", "-q", "--detach"); C.git(game, "branch", "-qD", br, check=False)
         if C.git(game, "diff", "--cached", "--quiet", check=False)[0] == 0:

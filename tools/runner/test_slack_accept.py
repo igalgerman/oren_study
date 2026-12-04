@@ -53,8 +53,8 @@ assert c and s.startswith("queued, but") and [json.loads(f.read_text())["op"] fo
 # ---- --live: a fake bridge writes the log and the state like the real one; every scenario is attempted, this run's ids are the proof
 class Bridge:
     """Writes slack_bridge.log and slack_state.json like the bridge. dot=True: the dot does what each REQ asks on the next tick; owner/told control steps 4/5."""
-    def __init__(s, runs, dot=True, owner=True, told=True, garble=False, other_answer=False):
-        s.runs, s.dot, s.owner, s.told, s.garble, s.other = runs, dot, owner, told, garble, other_answer
+    def __init__(s, runs, dot=True, owner=True, told=True, garble=False, other_answer=False, delay=0, lag=0):
+        s.runs, s.dot, s.owner, s.told, s.garble, s.other, s.delay, s.lag, s.lag_left = runs, dot, owner, told, garble, other_answer, delay, lag, lag
         s.st = {"dot_pending": {"dq-0ld000": {"ts": "0.1", "at": 0}}, "roy_req": {}, "factory": {}}; s.log = ["1 old line"]; s.todo = []; s.n = 0; s.write()
     def write(s):
         (s.runs / "slack_bridge.log").write_text("\n".join(s.log) + "\n", encoding="utf-8")
@@ -68,6 +68,9 @@ class Bridge:
         elif op == "factory_task": s.st["factory"][f"dt-{s.n}"] = {"requester": item["requester"], "state": "open"}; s.todo.append(("task", f"dt-{s.n}"))
         s.write()
     def tick(s, _secs=2):
+        if s.delay > 0: s.delay -= 1; return      # #2046 the dot wakes late: it does its part only after `delay` ticks
+        if s.lag_left > 0 and s.todo: s.lag_left -= 1; return      # #2046 every dot step takes `lag` ticks
+        if s.todo: s.lag_left = s.lag
         todo, s.todo = s.todo, []
         for rid, text in todo:
             if rid == "task": s.st["factory"][text]["state"] = "done"; continue
@@ -82,12 +85,33 @@ def hist(posts): return (lambda oldest: posts), OWN, DOTID
 def run_live(b, posts=(("U0OWN", "9.1", [("U0DOT", "status: fine")]),), **kw):
     now = [0.0]
     def sleep(x): now[0] += x; b.tick()
-    return A.live(runs=b.runs, wait_s=10, owner_wait_s=20, sleep=sleep, clock=lambda: now[0], queue=b.queue, history=hist(list(posts)), tag="acct", ops_run=lambda cmd: (0, "line1\nline2" if "startup.py" in " ".join(cmd) else "dry run ok"), **kw)
+    kw.setdefault("wait_s", 10); kw.setdefault("owner_wait_s", 20); kw.setdefault("late_s", 4)
+    return A.live(runs=b.runs, sleep=sleep, clock=lambda: now[0], queue=b.queue, history=hist(list(posts)), tag="acct", ops_run=lambda cmd: (0, "line1\nline2" if "startup.py" in " ".join(cmd) else "dry run ok"), **kw)
 def R(): return Path(tempfile.mkdtemp())
 
 rows = run_live(Bridge(R()))
 assert [r[2] for r in rows] == [A.OK] * 8, rows
 assert "dq-000001" in rows[0][4] and "acct-2" in rows[1][4], rows      # this run's own id, not the newest or an old pending one
+# #2046 the window is hours (the dot answers only after the owner prompts it): a late answer INSIDE the window is WORKING and says so
+import inspect
+assert inspect.signature(A.live).parameters["wait_s"].default >= 3600 and inspect.signature(A.live).parameters["owner_wait_s"].default >= 3600, "#2046 the default window is hours, not 120 s"
+rows = run_live(Bridge(R(), delay=3), wait_s=40, owner_wait_s=60)
+assert [r[2] for r in rows] == [A.OK] * 8 and "answered late" in rows[0][4] and "answered late" not in rows[5][4], rows
+assert run_live(Bridge(R()))[0][4].count("late") == 0, "an answer inside the first seconds is not 'late'"
+rows = run_live(Bridge(R(), delay=8))      # the same late dot with a SHORT window: the window ended, never answered = NOT WORKING
+assert rows[0][2] == A.BAD and "never answered" in rows[0][4] + rows[0][5], rows[0]
+assert "NOT WORKING" in A.short(rows, "now") and "never" in A.short(rows, "now"), "the report says per row posted / late / never"
+# #2046 review: ONE deadline per row (not one per wait inside it): a dot that takes 6 s per step never stretches a 10 s row
+rows = run_live(Bridge(R(), lag=3))
+assert rows[0][2] == A.BAD and rows[0][3] <= 12 and rows[2][3] <= 12, [(r[0], r[2], r[3]) for r in rows]
+assert all(r[3] <= 12 for r in rows[:5]), "a slow dot costs at most one window per row"
+# a dead bridge (nothing in the log) is reported within minutes even with an hours-long window: the 'posted' line has its own short wait
+b = Bridge(R()); b.queue = lambda item: None
+rows = run_live(b, wait_s=6 * 3600, owner_wait_s=6 * 3600, post_s=30)
+assert all(r[2] == A.BAD and "not running" in r[5] and r[3] <= 40 for r in rows[:5]), [(r[0], r[3]) for r in rows[:5]]
+# the label 'never answered' is for rows 1-5 only (a slow row 7 is not 'never answered')
+rows = run_live(Bridge(R()), late_s=4)
+assert "never answered" not in "".join(r[4] for r in rows), rows
 rows = run_live(Bridge(R(), other_answer=True))
 assert rows[0][2] == A.BAD and "did not answer dq-000001" in rows[0][5], rows[0]      # an OLD request vanishing is not THIS request's answer
 rows = run_live(Bridge(R(), garble=True))

@@ -142,6 +142,7 @@ def ledger(row, runs=None):
         p = Path(runs or RUNS) / "credit_review_ledger.jsonl"; p.parent.mkdir(parents=True, exist_ok=True)
         with open(p, "a", encoding="utf-8") as f: f.write(json.dumps(row) + "\n")
     except OSError: pass
+    return row                                   # #2053: the row as written (the caller reports its cost, estimate included)
 
 def quiet_sdk(os_name=None, anyio_mod=None):
     """#2007: the Agent SDK starts claude.exe with anyio.open_process and no creationflags; under pythonw (no console) Windows opens a new visible

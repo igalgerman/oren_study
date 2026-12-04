@@ -110,4 +110,16 @@ _s = []; P.tick({"credit_review": {"credit_day": 29, "credit_monthly_usd": 200, 
 # the monthly amount and the renewal day come from the config keys (no hard-coded 2026-12-29)
 assert P.compute({"credit_review": {"credit_day": 15, "credit_monthly_usd": 100}}, runs(), NOON(date(2026, 12, 4)), date(2026, 12, 4))["expires"] == date(2026, 12, 15)
 assert abs(P.compute({"credit_review": {"credit_day": 15, "credit_monthly_usd": 100}}, runs(), NOON(date(2026, 12, 4)), date(2026, 12, 4))["balance"] - 100) < 0.01
+# #2053 outage days are not judged: runs that failed on the usage limit in the last 24 h (status credit, or an error naming the limit) -> no stall line
+def runs2(rows):
+    r = tempfile.mkdtemp(prefix="cp-")
+    with open(Path(r) / "credit_review_ledger.jsonl", "w", encoding="utf-8") as f:
+        for row in rows: f.write(json.dumps(row) + "\n")
+    return r
+OUT = [{"ts": T0 - 10 * H, "status": "credit", "cost_usd": None}, {"ts": T0 - 9 * H, "status": "error", "cost_usd": 0, "note": "API Error: specified usage limit reached"}]
+i, s = go(runs2(OUT)); assert i["status"] == "behind" and len(s) == 1 and "stall" not in s[0].lower(), ("outage inside 24 h: not judged", s)
+OLD = [{**o, "ts": o["ts"] - 20 * H} for o in OUT]
+i, s = go(runs2(OLD)); assert len(s) == 1 and "stall" in s[0].lower() and "70" in s[0], ("outage over: judged again", s)
+i, s = go(runs2([{"ts": T0 - 5 * H, "status": "error", "cost_usd": 3.0, "est": True, "note": "boom"}])); assert "stall" in s[0].lower() or i["spent_24h"] >= 0.7 * i["need_per_day"], "a plain error is no outage"
+
 print("test_credit_pace: ok")

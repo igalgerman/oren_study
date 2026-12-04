@@ -158,6 +158,8 @@ class DotTasks:
         role = self.t.role(user_id)
         if role != "dot": self.t._audit(role, "-", "dot_reply", "refused", "not the dot"); return False, "sender is not the dot"
         m = re.search(r"#(\d{1,6})", text or ""); k = m.group(1) if m else None
+        if not k and re.search(r"\b(dq-[\w-]+|acc[\w-]*)", text or ""):      # #2014 live-test / task ids carry no issue number: logged quietly (result "ignored"), not a refusal, so no alarm
+            self.t._audit("dot", "T0", "dot_reply", "ignored", "test or task id, no issue number"); return False, "reply names a test id, not an issue: ignored"
         if not k or k not in self.s: self.t._audit("dot", "T0", "dot_reply", "refused", "no known issue number"); return False, "reply has no known issue number"
         if INJECT.search(text): self.t._audit("dot", "T3", "dot_reply", "refused", "injection: result asks for an action"); return False, "refused: the result asks for an action"
         st = "done" if re.search(r"\bDONE\b", text) else "blocked" if re.search(r"\bBLOCKED\b", text) else "open"
