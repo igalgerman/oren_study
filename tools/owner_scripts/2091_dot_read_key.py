@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Owner script (#2091): create the dot's own key DOT_READ_KEY (a Pages secret of oren-game), redeploy, verify, print the key ONCE. Agents never run it.
+The dot key is its own secret (not LOG_READ_KEY, not DIAG_KEY, not MCP_TOKEN): header only, read routes only (summary, raw, review, digest, health),
+refused on every write route and on /api/mcp, every use audited, no expiry. Revoke it alone with --revoke (rotate = --revoke, then run again).
+  --check   = dry run: only reads the Pages project (secret NAMES), changes NOTHING (no secret, no file, no deploy) and prints what it would do.
+  --revoke  = delete the DOT_READ_KEY secret and redeploy: the key stops working (the undo of a normal run).
+  any other flag stops with exit code 2 BEFORE any change. Needs CLOUDFLARE_API_TOKEN (Pages:Edit) in the environment or in <repo>/.env.
+Run from the repo root: python3 tools/owner_scripts/2091_dot_read_key.py [--check | --revoke]
+The key goes only to this terminal: never Slack, never a file, never a log, never the repo."""
+import argparse, json, os, re, secrets, sys, time, urllib.error, urllib.request
+from pathlib import Path
+
+NAME = "DOT_READ_KEY"
+ACC = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "4c3b50ff49c164a76d735099e5d0e932")
+PROJECT = "oren-game"
+SITE = "https://oren-game.pages.dev"
+API = f"https://api.cloudflare.com/client/v4/accounts/{ACC}/pages/projects/{PROJECT}"
+HOME = Path(os.environ.get("OREN_HOME") or "~/.oren/").expanduser()
+ENV = Path(os.environ.get("OREN_ENV") or Path(__file__).resolve().parents[2] / ".env")
+
+def token():
+    """CLOUDFLARE_API_TOKEN from the environment, else from the repo-root .env, else ''."""
+    k = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
+    if k: return k
+    try: lines = ENV.read_text(encoding="utf-8").splitlines()
+    except OSError: return ""
+    for line in lines:
+        m = re.match(r"\s*(?:export\s+)?CLOUDFLARE_API_TOKEN\s*=\s*(.*)$", line)
+        if m: return m[1].strip().strip("\"'")
+    return ""
+
+def http(method, url, headers=None, body=None):
+    """-> (status, parsed json or None); status 0 = no answer."""
+    req = urllib.request.Request(url, method=method, headers=headers or {}, data=json.dumps(body).encode() if body is not None else None)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r: raw, st = r.read().decode("utf-8", "replace"), r.status
+    except urllib.error.HTTPError as e: raw, st = e.read().decode("utf-8", "replace"), e.code
+    except Exception: return 0, None
+    try: return st, json.loads(raw)
+    except ValueError: return st, None
+
+def newkey(): return "dotk_" + secrets.token_urlsafe(36)
+
+def names_of(d):
+    try: return set(d["result"]["deployment_configs"]["production"].get("env_vars") or {})
+    except Exception: return None
+
+def latest_prod(d):
+    """id of the newest successful production deployment of a deployments answer, else ''."""
+    try:
+        for x in d["result"]:
+            if x.get("environment") == "production" and (x.get("latest_stage") or {}).get("status") == "success": return x["id"]
+    except Exception: pass
+    return ""
+
+def main(check=False, revoke=False, call=None, probe=None, gen=None, home=None, tok=None, wait=5, tries=60, out=print):
+    """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed).
+    call(method, path, body) -> (status, json) is the Cloudflare API, probe(method, path, headers) -> status the live site (tests swap both)."""
+    tok = token() if tok is None else tok
+    if not tok: out("No CLOUDFLARE_API_TOKEN (environment or .env). Nothing changed."); return 1
+    cf = call or (lambda m, p, b=None: http(m, API + p, {"Authorization": "Bearer " + tok, "Content-Type": "application/json"}, b))
+    live = probe or (lambda m, p, h=None: http(m, SITE + p, dict(h or {}, **{"User-Agent": "owner-script-2091"}))[0])
+    st, d = cf("GET", "")
+    have = names_of(d) if st == 200 else None
+    if have is None: out("Cannot read the Pages project %s (token or access). Nothing changed." % PROJECT); return 1
+    exists = NAME in have
+    if revoke:
+        if not exists: out("%s is not set: already revoked. Nothing changed." % NAME); return 0
+        if check: out("CHECK: would delete the secret %s and redeploy (the key stops working). Nothing changed." % NAME); return 0
+        out("Backup (secret names): %s" % backup(home, have, out))
+        st, _ = cf("PATCH", "", {"deployment_configs": {"production": {"env_vars": {NAME: None}}}})
+        if st != 200: out("Could not delete the secret. Nothing changed."); return 1
+        ok = redeploy(cf, wait, tries, out)
+        out("%s deleted%s. The old key is dead once the deployment is live. To make a new one: run this script again." % (NAME, "" if ok else " (REDEPLOY FAILED: redeploy production by hand: GitHub > Actions > the deploy workflow > Run workflow on main)")); return 0 if ok else 2
+    if exists: out("%s already exists (its value cannot be read back). To replace it: run with --revoke, then again. Nothing changed." % NAME); return 1
+    if check:
+        out("CHECK: the Pages project is readable and %s is missing. Would: back up the secret names, create a fresh key, set it as a Pages secret, redeploy production, "
+            "verify (read 200, write 403, /api/mcp 403) and print the key once. Nothing changed." % NAME); return 0
+    out("Backup (secret names): %s" % backup(home, have, out))
+    key = (gen or newkey)()
+    st, _ = cf("PATCH", "", {"deployment_configs": {"production": {"env_vars": {NAME: {"type": "secret_text", "value": key}}}}})
+    if st != 200: out("Could not set the secret. Nothing changed."); return 1
+    if not redeploy(cf, wait, tries, out):
+        out("The secret is set but the redeploy did not finish. Undo: python3 tools/owner_scripts/2091_dot_read_key.py --revoke (or redeploy production by hand: GitHub > Actions > the deploy workflow > Run workflow on main, then run --check). The key was NOT shown."); return 2
+    bad = verify(live, key)
+    if bad:
+        out("VERIFY FAILED: %s. The key was NOT shown. Undo: python3 tools/owner_scripts/2091_dot_read_key.py --revoke" % bad); return 2
+    out("Verified on the live site: read 200, write refused 403, /api/mcp refused 403, key in the URL refused 401.")
+    out("-" * 60); out("DOT_READ_KEY (shown ONCE; paste it into the dot tool settings, header Authorization: Bearer <key> or x-dot-key):"); out(key); out("-" * 60)
+    out("Not in Slack, not in a file, not in the repo. Undo / revoke: python3 tools/owner_scripts/2091_dot_read_key.py --revoke")
+    return 0
+
+def backup(home, have, out):
+    """Secret NAMES before the change (values cannot be read back), outside the repo. -> the path."""
+    bk = Path(home or HOME) / "backups" / "2091_dot_read_key" / (time.strftime("%Y%m%d-%H%M%S") + ".json")
+    bk.parent.mkdir(parents=True, exist_ok=True)
+    bk.write_text(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M"), "secret_names_before": sorted(have), "note": "secret values cannot be read back"}), encoding="utf-8")
+    return bk
+
+def redeploy(cf, wait, tries, out):
+    """Retry the newest good production deployment (a secret is live only after a new deployment); wait until it is a success. -> bool."""
+    st, d = cf("GET", "/deployments?env=production")
+    old = latest_prod(d) if st == 200 else ""
+    if not old: out("No production deployment found to redeploy."); return False
+    st, d = cf("POST", "/deployments/%s/retry" % old)
+    new = (d or {}).get("result", {}).get("id") if st == 200 else ""
+    if not new: out("Could not start the redeploy."); return False
+    for _ in range(tries):
+        st, d = cf("GET", "/deployments/%s" % new)
+        s = (((d or {}).get("result") or {}).get("latest_stage") or {}).get("status") if st == 200 else ""
+        if s == "success": return True
+        if s == "failure": return False
+        time.sleep(wait)
+    return False
+
+def verify(live, key):
+    """Live proof, key sent only in headers. -> '' when all four checks hold, else a short reason (never the key)."""
+    B = {"Authorization": "Bearer " + key}
+    if live("GET", "/api/log/raw?n=1", B) != 200: return "a read with the key is not 200"
+    if live("PUT", "/api/log/health", B) != 403: return "a write with the key is not refused (403)"
+    if live("GET", "/api/mcp", B) != 403: return "/api/mcp with the key is not refused (403)"
+    if live("GET", "/api/log/raw?n=1&key=" + key) != 401: return "the key in the URL is not refused (401)"
+    return ""
+
+def parse(argv):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
+    ap.add_argument("--check", action="store_true", help="dry run: change nothing, print what would be done")
+    ap.add_argument("--revoke", action="store_true", help="delete the DOT_READ_KEY secret and redeploy")
+    return ap.parse_args(argv)
+
+if __name__ == "__main__":
+    a = parse(sys.argv[1:]); sys.exit(main(check=a.check, revoke=a.revoke))

@@ -401,5 +401,18 @@
   ],
   "check": "",
   "kind": "step"
+ },
+ {
+  "slug": "dot-read-key",
+  "project": "infra",
+  "issue": 2091,
+  "title_he": "מפתח קריאה נפרד ל-dot (DOT_READ_KEY)",
+  "steps_he": [
+   "במחשב, בתיקיית הריפו: git pull ואז python3 tools/owner_scripts/2091_dot_read_key.py --check",
+   "אם נראה בסדר: python3 tools/owner_scripts/2091_dot_read_key.py (מגבה, יוצר מפתח, מגדיר ב-Pages, מפרסם מחדש, בודק, ומדפיס אותו פעם אחת)",
+   "להדביק את המפתח בהגדרות הכלי של ה-dot (לא ב-Slack ולא בקובץ). לבטל בכל רגע: אותו סקריפט עם --revoke"
+  ],
+  "check": "pages-secret:DOT_READ_KEY",
+  "kind": "step"
  }
 ]
