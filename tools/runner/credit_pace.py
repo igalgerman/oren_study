@@ -6,6 +6,9 @@ Config [credit_review]: credit_day (29: the credit of a month ends on that day, 
 no date or amount to edit each month), credit_grant_usd + credit_grant_date (optional, FIRST cycle only: the real grant when it is not the full amount; ignored
 once that cycle is over), credit_lanes_max (3), console_balance_usd (optional owner note from the console, compared with our own balance). credit_day = 0 with
 credit_expires = a date: one fixed credit that expires on that date (then "expired").
+#2005 console note (the owner's console numbers, three keys): console_balance_usd (credits left), console_month_spend_usd (spend this month of the limit credit_monthly_usd)
+and console_note_date (the day he read them). With the date inside the current cycle the balance is the cap min(credits left, limit - month spend) minus the ledger spend
+after the note date (never a stale number: an older cycle's note is ignored); without it the balance is the cycle's credit minus the ledger.
 Balance = the cycle's credit - the ledger's cost_usd since the cycle start (the lane's own spend log: .runs/credit_review_ledger.jsonl). State: .runs/credit_pace.json
 (lanes, floor, the cycle start and the last cycle's spend).
 """
@@ -15,7 +18,7 @@ from pathlib import Path
 
 DAY = 86400
 DEFAULTS = {"credit_grant_usd": 0.0, "credit_grant_date": "", "credit_expires": "", "credit_day": 29, "credit_monthly_usd": 200.0, "credit_lanes_max": 3, "console_balance_usd": 0.0,
-            "max_budget_usd": 3.0}
+            "console_month_spend_usd": 0.0, "console_note_date": "", "max_budget_usd": 3.0}
 
 def settings(cfg):
     out = dict(DEFAULTS); out.update((cfg or {}).get("credit_review") or {}); return out
@@ -43,6 +46,15 @@ def _amount(s, start, exp):
     if gd and float(s["credit_grant_usd"]) > 0 and start <= gd <= exp: return float(s["credit_grant_usd"]), gd
     return float(s["credit_monthly_usd"]), start
 
+def _console(s, start, exp):
+    """-> (cap, note date) from the owner's console note, or (None, None): a note counts only with a date inside this cycle and a positive balance or month spend."""
+    try: nd = date.fromisoformat(str(s["console_note_date"]))
+    except ValueError: return None, None
+    bal, spent = float(s["console_balance_usd"]), float(s["console_month_spend_usd"])
+    if not (start <= nd <= exp) or (bal <= 0 and spent <= 0): return None, None
+    caps = ([bal] if bal > 0 else []) + ([max(0.0, float(s["credit_monthly_usd"]) - spent)] if spent > 0 else [])
+    return min(caps), nd
+
 def _rows(runs):
     out = []
     try: lines = (Path(runs) / "credit_review_ledger.jsonl").read_text(encoding="utf-8").splitlines()
@@ -69,7 +81,7 @@ def compute(cfg, runs, now, today=None):
     s = settings(cfg); today = today or date.today(); day = int(s["credit_day"])
     rows = _rows(runs); spent24 = sum(c for ts, c in rows if ts >= now - DAY)
     paid = [c for _, c in rows if c > 0]; avg = sum(paid) / len(paid) if paid else float(s["max_budget_usd"]) / 2
-    info = {"balance": 0.0, "grant": 0.0, "spent_24h": spent24, "avg_cost": avg, "need_per_day": 0.0, "days_left": None, "expires": None, "start": None}
+    info = {"balance": 0.0, "grant": 0.0, "spent_24h": spent24, "avg_cost": avg, "need_per_day": 0.0, "days_left": None, "expires": None, "start": None, "from_console": False}
     if day > 0: start, exp = cycle(today, day); grant, since = _amount(s, start, exp)
     else:                                                         # one fixed credit
         try: exp = date.fromisoformat(str(s["credit_expires"]).strip()); start = date.fromisoformat(str(s["credit_grant_date"]))
@@ -77,13 +89,16 @@ def compute(cfg, runs, now, today=None):
         grant, since = float(s["credit_grant_usd"]), start
         if exp < today: return {**info, "status": "expired", "expires": exp, "line": "Credit pace: expired"}
     if grant <= 0: return {**info, "status": "unknown", "line": "Credit pace: unknown (no credit amount set)"}
-    bal = max(0.0, grant - sum(c for ts, c in rows if ts >= _ts(since)))
+    cap, nd = _console(s, start, exp) if day > 0 else (None, None)
+    if cap is not None: grant, bal = float(s["credit_monthly_usd"]), max(0.0, cap - sum(c for ts, c in rows if ts >= _ts(nd)))
+    else: bal = max(0.0, grant - sum(c for ts, c in rows if ts >= _ts(since)))
+    info["from_console"] = cap is not None
     days = max(1, (exp - today).days); need = bal / days
     info.update(balance=bal, grant=grant, need_per_day=need, days_left=days, expires=exp, start=start)
     if spent24 < need * 0.9: st, t = "behind", f"behind by {need - spent24:.2f} USD per day"
     elif spent24 > need * 1.1: st, t = "ahead", f"ahead (spends {spent24 - need:.2f} USD per day more than needed)"
     else: st, t = "on pace", "on pace"
-    return {**info, "status": st, "line": f"Credit pace: {t}: need {need:.2f} USD/day ({bal:.2f} USD left, {days} days to {exp}), spent {spent24:.2f} USD in 24 h"}
+    return {**info, "status": st, "line": f"Credit pace: {t}: need {need:.2f} USD/day ({bal:.2f} USD left{' by the limit headroom' if cap is not None else ''}, {days} days to {exp}), spent {spent24:.2f} USD in 24 h"}
 
 def _rollover(s, st, info, rows, today):
     """The cycle changed since the state was written: store the spend of the cycle that ended ('last_cycle') and the lane floor of the new one
@@ -112,7 +127,7 @@ def tick(cfg, runs, now, today=None, send=None, prs_waiting=None):
             st["behind_day"] = day
             msg = f"{info['line']}. About {extra} extra reviews a day would use it up (the credit lane now runs {lanes} in parallel, cap {cap})."
             if prs_waiting is not None and prs_waiting < extra: msg += f" not enough PRs to review ({prs_waiting} waiting): the lane cannot use it all; consider read-only Opus work (a proposal only)."
-            diff = abs(info["balance"] - float(s["console_balance_usd"])) if float(s["console_balance_usd"]) > 0 else 0
+            diff = abs(info["balance"] - float(s["console_balance_usd"])) if float(s["console_balance_usd"]) > 0 and not info["from_console"] else 0
             if diff > 5: msg += f" Our balance differs from the owner's console note by {diff:.2f} USD (more than 5)."
             send(msg)
     if info["expires"] and 0 < (info["expires"] - today).days <= 3 and info["grant"] > 0 and info["balance"] > 0.2 * info["grant"] and st.get("expiry_alarm") != str(info["expires"]):
