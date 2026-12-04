@@ -567,4 +567,17 @@ assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.5", text="FACTORY ACK 1 s
 hs = B.Handshake(); hs.feed({"text": "ROY STATUS abc1234", "channel": "C1", "ts": "1.1"}, "roy")
 for w in ("ACK", "INFO"): assert hs.feed({"text": f"FACTORY {w} abc1234", "channel": "C1", "thread_ts": "1.1"}, "owner") is None, f"{w} is never an approval/match"
 assert hs.feed({"text": "FACTORY OK abc1234", "channel": "C1", "thread_ts": "1.1"}, "owner") == "match", "only OK matches"
+# #1895: a watchdog that kept an OLD runner module (no pythonw) must still start the bridge (fallback: sys.executable)
+import types
+_old_r, _real_popen = sys.modules.get("runner"), IO.subprocess.Popen
+_old = types.ModuleType("runner")                      # an old module object: no pythonw attribute
+assert not hasattr(_old, "pythonw")
+_cmds = []
+sys.modules["runner"] = _old; IO.subprocess.Popen = lambda cmd, **kw: _cmds.append(cmd)
+try: _rc = IO.start()
+finally:
+    IO.subprocess.Popen = _real_popen
+    if _old_r is not None: sys.modules["runner"] = _old_r
+    else: sys.modules.pop("runner", None)
+assert _rc == 0 and _cmds and _cmds[0][0] == sys.executable and _cmds[0][-1] == "run", (_rc, _cmds)
 print("OK slack_bridge")

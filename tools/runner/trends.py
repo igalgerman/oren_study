@@ -11,6 +11,8 @@ sys.path.insert(0, str(HERE))
 import runner as R
 import stats as S
 
+# NEW_PER_DAY 5 (was 2, #321, #1127): since #302 a repeat comments on its open/closed issue, so a NEW issue is a really different failure;
+# 5 distinct new failure kinds a day is the most the orchestrator can triage, and 2 hid the 3rd/4th distinct failure of a bad day.
 REPEAT, REPEAT_HOURS, NEW_PER_DAY, ALARM_HOURS, EVERY_MIN = 3, 6, 5, 6, 60
 MIN_STARTS, FINISH_MIN, MIN_REVIEWS, FIX_MAX, NOPRIO_MAX = 5, 0.5, 5, 0.4, 5
 TITLE = "Repeated runner failure: "
@@ -71,6 +73,7 @@ def body(k, ns):
 def act(f, now, st, gh, tell, existing):
     """Side effects with limits. existing = {title: (number, 'OPEN'|'CLOSED')} of 'Repeated runner failure' issues, open and closed (#302)."""
     st["new"] = [t for t in st.get("new", []) if t > now - 86400]
+    st.pop("seen", None); st.pop("commented", None)                        # #1127: dead since #302 (the existing-issue search replaced them)
     filed = st.setdefault("filed", {})
     for k, ns in f["repeats"].items():
         if filed.get(k, 0) > now - REPEAT_HOURS * 3600: continue           # this failure was filed/commented in the last 6 h
