@@ -18,13 +18,17 @@ def main():
     caps = []
     for n, line in enumerate(ACTION.read_text().splitlines(), 1):
         if "npx playwright install" in line and not line.lstrip().startswith("#"):
-            m = re.search(r"timeout\s+(\d+)\s+npx\s+playwright install", line)
+            # #1913 `timeout N npx ...` or the shared helper of #1914 `capped "<what>" N npx ...` (each try runs `timeout N`)
+            m = (re.search(r"timeout\s+(\d+)\s+npx\s+playwright install", line)
+                 or re.search(r'capped\s+"[^"]*"\s+(\d+)\s+npx\s+playwright install', line))
             if not m:
-                bad.append(f"{ACTION.name}:{n} not capped with `timeout N`: {line.strip()}")
+                bad.append(f"{ACTION.name}:{n} not capped with `timeout N` or `capped \"...\" N`: {line.strip()}")
             else:
                 caps.append(int(m.group(1)))
                 if int(m.group(1)) > MAX_TRY:
                     bad.append(f"{ACTION.name}:{n} cap {m.group(1)}s is over {MAX_TRY}s")
+    if caps and "capped(" in ACTION.read_text() and not re.search(r'timeout\s+"\$cap"', ACTION.read_text()):
+        bad.append(f"{ACTION.name}: the capped() helper no longer runs each try under `timeout \"$cap\"`")
     if not caps:
         bad.append("no `playwright install` line found in the action (test out of date?)")
     # the console job installs playwright and runs suites: its timeout must hold the deps try + 3 fallback tries plus the suites
