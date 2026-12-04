@@ -18,17 +18,42 @@ assert r.next_rung("haiku", "medium") == ("sonnet", "high") and r.next_rung("son
 assert r.next_rung("claude-fable-5-2", "high") == ("claude-fable-5-2", "high")                                       # fable stays
 assert r.next_rung("opus", "max") == ("opus", "max")                                                                  # max stays owner-only
 assert all(e != "low" and m != "haiku" for m, e in r.LADDER) and all(r.next_rung(m, e)[1] != "low" for m in ("haiku", "sonnet", "opus") for e in ("low", "medium"))
-assert r.fix_rung(1, "sonnet", "medium") == ("sonnet", "high")
-assert r.fix_rung(2, "sonnet", "medium") == ("opus", "high")               # round 2 is at least opus-high
-assert r.fix_rung(2, "opus", "medium") == ("opus", "xhigh") and r.fix_rung(2, "opus", "xhigh") == ("opus", "xhigh")
-assert r.fix_rung(2, "claude-fable-5-2", "medium") == ("claude-fable-5-2", "medium")
+# #1340: from_round=1 is the OFF switch = the old behaviour (every FIX steps up); the default is round 2 (see below)
+assert r.fix_rung(1, "sonnet", "medium", from_round=1) == ("sonnet", "high")
+assert r.fix_rung(2, "sonnet", "medium", from_round=1) == ("opus", "high")               # round 2 is at least opus-high
+assert r.fix_rung(2, "opus", "medium", from_round=1) == ("opus", "xhigh") and r.fix_rung(2, "opus", "xhigh", from_round=1) == ("opus", "xhigh")
+assert r.fix_rung(2, "claude-fable-5-2", "medium", from_round=1) == ("claude-fable-5-2", "medium")
 # #1654: a review that already gave the concrete fix never runs the round at xhigh; no concrete fix keeps the rung; reviewer rules are untouched
-assert r.fix_rung(2, "opus", "medium", concrete=True) == ("opus", "high") and r.fix_rung(2, "opus", "xhigh", concrete=True) == ("opus", "high")
-assert r.fix_rung(2, "opus", "medium", concrete=False) == ("opus", "xhigh")
-assert r.fix_rung(1, "sonnet", "medium", concrete=True) == ("sonnet", "high") and r.fix_rung(2, "sonnet", "medium", concrete=True) == ("opus", "high")
+assert r.fix_rung(2, "opus", "medium", concrete=True, from_round=1) == ("opus", "high") and r.fix_rung(2, "opus", "xhigh", concrete=True, from_round=1) == ("opus", "high")
+assert r.fix_rung(2, "opus", "medium", concrete=False, from_round=1) == ("opus", "xhigh")
+assert r.fix_rung(1, "sonnet", "medium", concrete=True, from_round=1) == ("sonnet", "high") and r.fix_rung(2, "sonnet", "medium", concrete=True, from_round=1) == ("opus", "high")
+# #1340: the model goes up only on the 2nd FIX: the first FIX keeps the worker's rung (model AND effort), the 2nd is at least opus-high
+assert r.fix_rung(1, "sonnet", "medium", from_round=2) == ("sonnet", "medium") and r.fix_rung(1, "sonnet", "high", from_round=2) == ("sonnet", "high")
+assert r.fix_rung(1, "opus", "high", from_round=2) == ("opus", "high")                     # never lowers, never steps on round 1
+assert r.fix_rung(2, "sonnet", "medium", from_round=2) == ("opus", "high") and r.fix_rung(2, "sonnet", "high", from_round=2) == ("opus", "high")
+assert r.fix_rung(2, "opus", "medium", from_round=2) == ("opus", "high") and r.fix_rung(2, "opus", "high", from_round=2, concrete=True) == ("opus", "high")
+assert r.fix_rung(1, "claude-fable-5-2", "high", from_round=2) == ("claude-fable-5-2", "high")
+assert r.CFG.get("stage_models", {}).get("fix_step_up_round") == 2 and r.fix_step_up_round() == 2          # the default rule is on
+assert r.fix_rung(1, "sonnet", "medium") == ("sonnet", "medium") and r.fix_rung(2, "sonnet", "medium") == ("opus", "high")   # fix_rung reads the config
+_cfg = r.CFG.get("stage_models")
+try:
+    r.CFG["stage_models"] = {"fix_step_up_round": 1}                                       # config off switch: the old rule
+    assert r.fix_step_up_round() == 1 and r.fix_rung(1, "sonnet", "medium") == ("sonnet", "high")
+    r.CFG["stage_models"] = {"fix_step_up_round": "x"}; assert r.fix_step_up_round() == 2    # a broken value never raises: the default
+    r.CFG["stage_models"] = {}; assert r.fix_step_up_round() == 2
+    # the tester stage: Sonnet at every level by the rule; "" = off = the old rule (T3 Opus)
+    import tester as _T
+    r.CFG["stage_models"] = {"tester": "sonnet"}; assert [r.tester_model(l) for l in ("T1", "T2", "T3")] == ["sonnet"] * 3
+    r.CFG["stage_models"] = {"tester": ""}; assert [r.tester_model(l) for l in ("T1", "T2", "T3")] == ["sonnet", "sonnet", "opus"]
+    r.CFG["stage_models"] = {"tester": "gpt"}; assert r.tester_model("T3") == "opus"         # unknown model name: off
+    r.CFG["stage_models"] = {}; assert r.tester_model("T3") == "sonnet"                      # no key: the rule's default
+finally:
+    if _cfg is None: r.CFG.pop("stage_models", None)
+    else: r.CFG["stage_models"] = _cfg
+# the reviewer stage is NOT touched by any stage switch: always Opus (Tier R review rules unchanged)
+assert r.floors("reviewer", "sonnet", "low")[0] == "opus" and r.reviewer_model([]) == "opus"
 assert r.concrete_fix("review text\nTEST: T1\nVERDICT: FIX add the missing test in test_x.py for the empty list") is True
 assert r.concrete_fix("VERDICT: FIX stuff") is False and r.concrete_fix("") is False and r.concrete_fix("TEST: FAIL open the home screen, tap play, nothing happens") is False
-assert r.floors("reviewer", "sonnet", "low")[0] == "opus"      # the reviewer model is unchanged
 # a blocked restart starts one rung above its last run
 n_ = 716001
 assert r.read_rung(n_) is None
@@ -38,6 +63,9 @@ assert r.next_rung(*r.read_rung(n_)) == ("opus", "medium")
 # the runner's words: comment + upgraded in fix_done
 src = inspect.getsource(r.process_locked)
 assert "Runner: upgraded to" in src and "upgraded=up" in src and "fix_rung(rnd, wm, eff, concrete=" in src and "fix_model" not in src
+for ev_ in ('stat(n, lane, "review_pass", **me, review_model=', 'stat(n, lane, "review_fix", **me, review_model='): assert ev_ in src, ev_      # #1340: real reviewer model
+assert src.count("tester_model=tester_model(level)") == 3 and "tester.model_for(level)" not in src             # #1340: real tester model
+assert "tester.model_for(level)" not in inspect.getsource(r.remote_tester) and "tester_model(level)" in inspect.getsource(r.remote_tester)
 assert r.rung_name("opus", "high") == "opus-high" and r.rung_name("claude-fable-5-2", "high") == "fable-high"
 print("ok ladder")
 
