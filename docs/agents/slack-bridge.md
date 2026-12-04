@@ -76,3 +76,9 @@ One permanent process, `tools/runner/slack_io.py run` (rules in `slack_bridge.py
 ## Dot protocol fixes (#1909)
 - `slack_io.py task --number` takes an issue number only; a free id like `w-1` is refused with a clear message (the simpler choice: tasks need an issue number).
 - A dot line that starts with `ROY ACK`, `ROY NACK`, `ROY RESULT` or `ROY NEED` is quoted data and never T3 by word match; `ROY APPROVE` keeps the key + quote + hard-stop rule of #1887. Test: `tools/runner/test_relay_tiers.py`.
+
+## Dot post result and the 60 s `in:subtype` flag (#1959)
+- A `slack_io.py dot` request is queued, then posted by the bridge loop. The log now ends it with `out dot posted ts=<ts>` or `out dot failed <ErrorType>` (the request stays queued and is retried); never only `queued`.
+- The dot's thread answer `FACTORY OK|NO dq-...` is accepted in both shapes Slack sends: plain, and `subtype: bot_message` with `bot_id`, from the dot's id only (any other bot or subtype stays refused).
+- The ~60 s `in:subtype` flag was the bridge's own pinned-message refresh: Slack sends it as `message_changed` with the sender only inside `message`. It is now recognised as our own echo (silent). A stranger's `message_changed` is still flagged `in:subtype`. A real owner DM reply (`message`, no subtype, `channel_type: im`) and the dot answer never hit that rule. If an owner DM reply still does not arrive, the app is missing the `message.im` event subscription (owner/executor check).
+- Test: `tools/runner/test_slack_threads.py` (section #1959).
