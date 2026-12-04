@@ -34,7 +34,7 @@ def hhmm(t): return time.strftime("%H:%M", time.localtime(t))
 def _lines(screen):
     return [l.rstrip() for l in screen.splitlines() if l.strip() and not set(l.strip()) <= set("─╌│ ")]
 
-PROSE = re.compile(r"^(\s{4,}|\s*[●•*>|\-]\s|\s*\d+[.)]\s)")
+PROSE = re.compile(r"^(\s{2,}(?!\s*⎿)|\s*[●•*>|\-]\s|\s*\d+[.)]\s)")
 PROMPT = re.compile(r"^\s*[❯>]\s*$|\? for shortcuts|bypass permissions|auto-accept|shift\+tab", re.I)
 
 def surface(lines):

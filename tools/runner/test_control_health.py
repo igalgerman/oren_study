@@ -115,4 +115,10 @@ for stt in ("working", "done", "idle"):
     run(f, [ROW("executor")], 10, st); assert not f.tg_out and not f.notes, (stt, f.tg_out)
 f, st = Fake(), {}; f.state, f.screen = "idle", "● did work\n  ⎿  API Error: 529 overloaded\n❯ \n"
 run(f, [ROW("executor")], 5, st); assert len(f.tg_out) == 1 and "API Error" not in f.tg_out[0], f.tg_out
+# review fix: Claude Code's plain 2-space reply continuation, idle -> no alarm
+f, st = Fake(), {}; f.state, f.screen = "idle", "● Done.\n  GitHub hit the secondary rate limit; the token scope was fine.\n  Usage limit: none hit today.\n❯ \n"
+run(f, [ROW("executor")], 10, st); assert not f.tg_out and not f.notes, f.tg_out
+# the log names the matched pattern and line
+logs = []; f, st = Fake(), {}; f.state, f.screen = "idle", "● did work\n  ⎿  API Error: 529 overloaded\n❯ \n"; f.log = logs.append
+run(f, [ROW("executor")], 2, st); assert any("api error" in l.lower() and "529" in l for l in logs), logs
 print("OK #2101")
