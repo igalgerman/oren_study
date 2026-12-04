@@ -66,9 +66,7 @@ def tick():
 W.tick = tick
 def sleep(_):
     if n[0] >= 10: raise SystemExit
-class Clock:                                     # #2080: the loop's own `time` only; a global time.sleep fake also caught subprocess's poll sleeps (git rev-parse under load) and ended the loop early
-    def __init__(self, sleep): self.sleep = sleep
-    def __getattr__(self, k): return getattr(time, k)
+from loopclock import Clock   # #2080: the loop's own clock (never the global time.sleep)
 real_time = W.time; W.time = Clock(sleep)
 try: W.loop(False)
 except SystemExit: pass

@@ -4,9 +4,7 @@ os.environ["OREN_TEST"] = "1"   # #325: start_pregen never launches a real prege
 import importlib, os, sys, time
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import watchdog as W
-class Clock:                                     # #2080: the loop's own `time` only; a global time.sleep fake also caught subprocess's poll sleeps (git rev-parse under load) and ended the loop early
-    def __init__(self, sleep): self.sleep = sleep
-    def __getattr__(self, k): return getattr(time, k)
+from loopclock import Clock   # #2080: the loop's own clock (never the global time.sleep)
 calls = []
 W.tick = lambda: calls.append("old")
 W.log = lambda m: calls.append(m)
@@ -27,7 +25,7 @@ def sleep(_):
 real_time = W.time; W.time = Clock(sleep)
 try: W.main()
 except SystemExit: pass
-W.stamps, W.time = real_stamps, real_time
+finally: W.stamps, W.time = real_stamps, real_time
 calls = ["reloaded watchdog.py" if c.startswith("reloaded ") and c.endswith("watchdog.py") else c for c in calls if not (c.startswith("reloaded ") and not c.endswith("watchdog.py"))]   # #300 #1974: ONE line "reloaded <modules>, watchdog.py"
 assert calls == ["watchdog started", "old", "reloaded watchdog.py", "new"], calls
 print("ok watchdog self-reload")
