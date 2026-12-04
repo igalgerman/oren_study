@@ -475,6 +475,9 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     st["parked_day"] = time.strftime("%Y-%m-%d", time.localtime(now)); save_state(st)
     import alerts
     text = parked.night_report(*d, now) + "\n" + models_line_now(now) + "\n" + owner_order_line(None, now) + "\n" + R.silence_line(now) + "\n" + alerts.night_line()      # #844: alarm count per rule
+    try:
+        import churn; text += "\n" + churn.line_now(now)      # #2052: top causes of conflict-resolve runs
+    except Exception as e: text += f"\nCONFLICTS: unavailable ({e!r})"
     vl = voice_line()
     if vl: text += "\n" + vl
     gl = game_line_now(now) if prs is None else game_line_now(now, prs)
