@@ -159,7 +159,7 @@ const PHONE = L.variant === 'phone';
   // #1809: wait for the state (pixels drawn / canvas empty), never a fixed delay: the confetti lives a number of animation FRAMES, so its wall time grows on a slow CI box
   const inkPx = () => { const cv = document.querySelector('#fx'), d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; };
   const waitInk = (more, ms) => p.evaluate(async ([more, ms, src]) => { const ink = eval('(' + src + ')'); const t0 = performance.now(); let n = ink();
-    while (more ? n <= 20 : n > 0) { if (performance.now() - t0 > ms) break; await new Promise(r => requestAnimationFrame(r)); n = ink(); } return n; }, [more, ms, inkPx.toString()]);
+    let fr = 0; while (more ? n <= 20 : n > 0) { if (performance.now() - t0 > ms) break; await new Promise(r => requestAnimationFrame(r)); fr++; n = ink(); } window.__inkFrames = fr; return n; }, [more, ms, inkPx.toString()]);
   const ctr = () => p.evaluate(() => ({ conf: window.__pop.conf, vib: window.__pop.vib, v: window.__vib, n: window.__pop.n }));
   await sleep(100); /* the product skips a pop within 50 ms of the last burst (dedupe rule): this is the one wait that IS about time */ let ppc0 = await ctr(); await p.evaluate(async () => { window.OREN.sfx.ok(0); await Promise.resolve(); await new Promise(r => requestAnimationFrame(r)); }); let ppc1 = await ctr();
   ok('#1007 a right answer: one small confetti burst and one light vibration', ppc1.conf === ppc0.conf + 1 && ppc1.vib === ppc0.vib + 1 && ppc1.v === ppc0.v + 1, JSON.stringify({ ppc0, ppc1 }));
@@ -182,8 +182,8 @@ const PHONE = L.variant === 'phone';
   const px = await waitInk(true, 5000); await p.evaluate(() => { window.__fast = true; });
   ok('#1007 the confetti is really drawn (some pixels on the effects canvas)', px > 20, 'px=' + px);
   await p.evaluate(() => { window.__fast = false; const cv = document.querySelector('#fx'); cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); window.OREN.sfx.ok(0); });
-  await waitInk(true, 5000); const small = await waitInk(false, 8000); await p.evaluate(() => { window.__fast = true; });
-  ok('#1007 ...and short: gone once its animation frames ran out (waited for the empty canvas, max 8 s)', small === 0, 'px=' + small);
+  await waitInk(true, 5000); const small = await waitInk(false, 8000); const smallFr = await p.evaluate(() => { window.__fast = true; return window.__inkFrames; });
+  ok('#1007 ...and short: gone once its animation frames ran out (at most 140 animation frames, counted not timed)', small === 0 && smallFr <= 140, 'px=' + small + ' frames=' + smallFr);
   await p.evaluate(() => { window.__celeb.big = 0; window.__celeb.rain = 0; window.OREN.sfx.ok(0); });
   ok('#1007 the big chapter celebration (#427) is not triggered by a pop', await p.evaluate(() => !window.__celeb.big && !window.__celeb.rain));
   // a real activity: click options (a wrong one resets the streak, the right one pops once and never waits)
