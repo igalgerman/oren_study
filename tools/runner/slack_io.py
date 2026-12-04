@@ -3,7 +3,8 @@ The pure rules live in slack_bridge.py (tested with fakes). The ONLY thing Slack
 Tokens are read from ~/.oren/slack by slack_bridge.load_conf and used only in request headers / the connect URL: never printed or logged.
 Usage:  python3 slack_io.py run                       (the bridge process; the watchdog starts it)
         python3 slack_io.py post --topic T --text X --as inspector   (the ONE posting entry: only the INSPECTOR; the item carries its marker,
-                                                       the bridge refuses an item without it; text is filtered again and goes out in a digest)
+                                                       the bridge refuses an item without it; text is filtered again and goes out AT ONCE (#1889: 1 per second, burst 10,
+                                                       identical text once per 10 min); --topic dot = a top-level post in the dot channel)
         python3 slack_io.py dot --text X --as inspector              (a request for the factory-dot: queued, posted top-level, rate limited; #1857)
         python3 slack_io.py dm --text X --as inspector               (an instant direct message to the owner; rate limited; the owner id never leaves the private folder; #1905)
         python3 slack_io.py answer <id> ok|no [--reason X] --as inspector   (the inspector's FACTORY OK|NO <id> for a Roy request, same thread; #1867)
@@ -291,9 +292,9 @@ def main(argv):
     if a.cmd == "post":
         a.text = a.text if a.text is not None else a.text_pos
         if a.text is None: print("refused: no text"); return 2
-        if a.instant:
-            if a.topic != "dot": print("refused: --instant is for --topic dot only"); return 2
-            queue_as({"op": "instant", "topic": "dot", "text": a.text}, a.role); print("queued (posted at once in the dot channel; refused over 6/hour or 1 per 10 s)"); return 0
+        if a.instant and a.topic != "dot": print("refused: --instant is for --topic dot only"); return 2
+        if a.topic == "dot":      # #1889 the dot channel is a topic too: same limits as every post
+            queue_as({"op": "instant", "topic": "dot", "text": a.text}, a.role); print("queued (posted at once in the dot channel; over 10 in a burst the rest follow at 1 per second)"); return 0
     if a.cmd == "reply":
         if not B.REPLY_RE.match(a.text): print("refused: the text must start with FACTORY OK, NO, ACK or INFO"); return 2
         queue_as({"op": "reply", "channel": a.channel, "thread": a.thread, "text": a.text}, a.role); print("queued (posted at once if the thread is a forwarded roy_id post)"); return 0
