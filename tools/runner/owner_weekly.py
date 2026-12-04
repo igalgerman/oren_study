@@ -100,7 +100,8 @@ def read_inputs(runs=None, home=None):
     """-> (card, page, system act, game act, labels) from the private/local files; a missing or broken file = None."""
     import health as H
     runs = Path(runs or os.environ.get("RUNNER_RUNS") or HERE.parent.parent / ".runs")
-    home = Path(home or os.environ.get("OREN_HOME") or Path.home() / ".oren")
+    import game_health_act as GA
+    home = Path(home) if home else GA.HOME
     g = home / "game_health"
     return (_json(runs / "health" / "card.json"), _json(g / "page.json"), _json(runs / "health" / "act.json"), _json(g / "act.json"),
             {k: (v or {}).get("label", "") for k, v in H.SPECS.items()})
