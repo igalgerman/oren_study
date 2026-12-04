@@ -756,7 +756,8 @@ def merge_ok_sweep(prs, post=None, issue_labels=None):
     No live lane hold is needed: a head that moved (main merged in) gets its card here. Once per head: `post` (default merge_ok.ensure_item) de-dups.
     `prs` = `gh pr list --json number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files`. -> the PR numbers asked."""
     import merge_ok
-    post = post or (lambda pr, sha, issues, title, verdict: merge_ok.ensure_item(pr, issues, sha, title, verdict, cur_repo(), live=lambda: merge_ok.pr_live(pr)))
+    post = post or (lambda pr, sha, issues, title, verdict: "" if merge_ok.recorded(pr, sha) else    # #1816: a head already asked is not asked or reported again (ensure_item hands back the stored card)
+                    merge_ok.ensure_item(pr, issues, sha, title, verdict, cur_repo(), live=lambda: merge_ok.pr_live(pr)))
     out = []
     for p in prs or []:
         if p.get("isDraft") or (p.get("mergeable") or "").upper() == "CONFLICTING": continue
