@@ -20,6 +20,7 @@ test('blocked-by parsing', () => {
   expect(parseBlockers('**Blocked by:** #3')).toEqual([3])
   expect(parseBlockers('see #4 only')).toEqual([])
   expect(parseBlockers('> * Blocked by: #5, #6')).toEqual([5, 6])
+  expect(parseBlockers('- Blocked by: #23')).toEqual([23])   // #1941: list-bullet form (PR #309)
   expect(parseBlockers(null)).toEqual([])
 })
 
@@ -70,6 +71,16 @@ test('#706 plan read keeps only subscriptionType', () => {
   expect(JSON.stringify(p)).not.toMatch('sk-abc')
   expect(planJson('junk', 0)).toBe(null)
   expect(planJson('{"loggedIn":false}', 0)).toBe(null)
+})
+
+test('#1941 issues.done uses the same lane filter as the DONE rows', () => {
+  const p = panel(base({
+    open: [{ number: 280, title: 'Has a PR', labels: L('ready-for-agent', 'pack', 'P1') }],
+    closed: [{ number: 280, title: 'Closed but still a lane', closedAt: minAgo(5) }, { number: 263, title: 'Done thing', closedAt: minAgo(20) }],
+    prs: [pr(300, 280)],
+  }))
+  expect(p.done.length).toBe(p.issues.done.length)
+  expect(p.issues.done).toEqual([263])
 })
 
 test('#296 one lane list: an issue with a PR is a lane, never in UP NEXT; no issue in two sections', () => {
