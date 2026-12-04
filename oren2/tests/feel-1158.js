@@ -84,9 +84,10 @@ module.exports = async function run(b, L, ok, res) {
   // ================= #1015 one short transition on every screen change (every screen) =================
   { const t = await mk({ fast: false });
     await t.evaluate(() => { const w = document.getElementById('wipe'); window.__wl = []; let t0 = 0;
-      new MutationObserver(() => { if (!w.hidden) { t0 = performance.now(); const tile = w.firstElementChild, cs = getComputedStyle(tile), mid = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+      new MutationObserver(() => { if (!w.hidden) { const tile = w.firstElementChild, cs = getComputedStyle(tile), mid = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
           window.__wl.push({ pe: getComputedStyle(w).pointerEvents, thru: !(mid && w.contains(mid)), anim: Math.max(...[...w.children].map(c => parseFloat(getComputedStyle(c).animationDelay) + parseFloat(getComputedStyle(c).animationDuration))) * 1000 }); }
-        else if (window.__wl.length) window.__wl[window.__wl.length - 1].ms = performance.now() - t0; }).observe(w, { attributes: true, attributeFilter: ['hidden'] }); });
+        else if (window.__wl.length) window.__wl[window.__wl.length - 1].ms = performance.now() - t0; }).observe(w, { attributes: true, attributeFilter: ['hidden'] });
+      new MutationObserver(() => { t0 = performance.now(); }).observe(w, { attributes: true, attributeFilter: ['style'], subtree: true }); });   // t0 = the last wipe start (an opener that changes screen twice starts two wipes)
     const w = await W.walkScreens(IDS, async id => { await sleep(700); await t.evaluate(() => { window.__wl.length = 0; }); await S.SCREENS_OPEN[id](t); await sleep(900); }, async id => {
       const l = await t.evaluate(() => window.__wl.slice()); if (!l.length) return 'no transition'; const x = l[l.length - 1];
       if (!(x.anim > 0 && x.anim < 500)) return 'animation ' + Math.round(x.anim) + ' ms, not under 500'; if (!(x.ms > 0 && x.ms < 500)) return 'overlay stays ' + Math.round(x.ms) + ' ms, not under 500';
