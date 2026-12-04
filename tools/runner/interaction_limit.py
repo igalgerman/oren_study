@@ -3,6 +3,7 @@ Deterministic (no AI): for each public repo read `gh api repos/<repo>/interactio
 14 days before the expiry, repeated once a day until renewed; a limit already gone (empty answer) is an immediate alarm.
 #1388: each repo is read with the App first and, when the App is refused, with the owner login (the same read the owner can do); a repo that stays
 unreadable for 24 hours gives ONE alarm to the orchestrator (never the owner) naming the repo and the last error; a read that works clears it.
+#1820: a private repo (visibility read first, or GitHub's 405 'not available for private repositories') is skipped: no alarm, no unreadable state.
 State: .runs/interaction_limit.json {sent: {repo: last alarm}, unreadable: {repo: {since, err, alarmed}}}. Never renews anything or changes any permission itself."""
 import json, os, time
 import repos, localcfg   # localcfg: #1837
@@ -43,11 +44,23 @@ def _fetch(repo, login="app"):
     import runner as R, ghauth
     return R.run(["gh", "api", f"repos/{repo}/interaction-limits"], env={ghauth.OWNER: "1"} if login == "owner" else None, timeout=60)
 
+PRIVATE = "private"   # #1820: read() answer for a private repo
+PRIVATE_405 = "not available for private repositories"      # #1820: GitHub's own answer for a private repo: it needs no limit
+
+def _private(repo):
+    """#1820: True when the repo is private (visibility read first, with the App then the owner login); unreadable = False (then the limit read decides)."""
+    import runner as R, ghauth
+    for env in (None, {ghauth.OWNER: "1"}):
+        rc, out = R.run(["gh", "api", f"repos/{repo}", "--jq", ".private"], env=env, timeout=60)
+        if rc == 0 and (out or "").strip() in ("true", "false"): return out.strip() == "true"
+    return False
+
 def read(repo, fetch):
     """#1388: -> (expiry or None, error text): the first login that answers wins (the owner login is asked only when the App is refused)."""
     err = "no answer"
     for login in LOGINS:
         rc, out = fetch(repo, login)
+        if rc != 0 and PRIVATE_405 in (out or ""): return PRIVATE, ""      # #1820: never an unreadable state
         if rc == 0:
             e = expiry(out)
             if e is not None: return e, ""
@@ -55,15 +68,18 @@ def read(repo, fetch):
         else: err = f"{login}: {(out or '').strip().splitlines()[0][:120] if (out or '').strip() else 'rc ' + str(rc)}"
     return None, err
 
-def tick(tell=print, log=print, now=None, send=None, fetch=None, repos=None):
+def tick(tell=print, log=print, now=None, send=None, fetch=None, repos=None, private=None):
     now = now or time.time()
     try: d = json.loads((RUNS / STATE).read_text(encoding="utf-8"))
     except Exception: d = {}
     sent, texts, orch = dict(d.get("sent", {})), [], []
     unread = {r: dict(v) for r, v in (d.get("unreadable") or {}).items()}
     keep = {}
+    if private is None: private = _private if fetch is None else (lambda r: False)     # an injected fetch (tests) has no visibility read
     for repo in repos or REPOS:
+        if private(repo): sent.pop(repo, None); continue                   # #1820: a private repo needs no interaction limit: no read, no state, no alarm
         e, err = read(repo, fetch or _fetch)
+        if e == PRIVATE: sent.pop(repo, None); continue
         if e is None:
             log(f"interaction limit of {repo} unreadable ({err})")
             u = unread.get(repo) or {"since": now, "alarmed": False}

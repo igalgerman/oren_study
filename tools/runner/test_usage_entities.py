@@ -66,8 +66,14 @@ assert rr["#8 tester"]["model"] == "sonnet", rr["#8 tester"]                    
 ev3 = [{"ts": 3000, "issue": 9, "event": "resolve", "model": "sonnet"}, {"ts": 3000 + 5 * 3600, "issue": 9, "event": "merged"}]   # a watchdog round: no end event
 assert [r["minutes"] for r in U.cloud_rows(ev3, 0) if r["entity"] == "#9 resolve"] == [U.RESOLVE_CAP_MIN], "capped at the resolve wait"
 assert U.RESOLVE_CAP_MIN == __import__("conflicts").RESOLVE_WAIT_MIN
+# #1340: the reviewer row carries the reviewer's real model (review_model); old rows without it stay Opus
+ev4 = [{"ts": 1000, "issue": 10, "event": "start", "model": "sonnet"}, {"ts": 1600, "issue": 10, "event": "worker_done"},
+       {"ts": 1900, "issue": 10, "event": "review_pass", "review_model": "sonnet"}, {"ts": 2500, "issue": 10, "event": "test_pass", "level": "T3", "tester_model": "sonnet"},
+       {"ts": 3000, "issue": 11, "event": "start", "model": "sonnet"}, {"ts": 3600, "issue": 11, "event": "worker_done"}, {"ts": 3900, "issue": 11, "event": "review_pass"}]
+r4 = {r["entity"]: r for r in U.cloud_rows(ev4, 0)}
+assert r4["#10 reviewer"]["model"] == "sonnet" and r4["#10 tester"]["model"] == "sonnet" and r4["#11 reviewer"]["model"] == "opus", r4
 import inspect, runner as _R
-_src = inspect.getsource(_R.process_locked); assert "tester_model=tester.model_for(level)" in _src and '"resolve_done"' in _src
+_src = inspect.getsource(_R.process_locked); assert "tester_model=tester_model(level)" in _src and '"resolve_done"' in _src
 
 # --- (4) alarms: thresholds, 3 h repeat ---
 rows_a = [{"entity": "orchestrator", "day_pct": 16.0, "week_pct": 1, "issue": None}, {"entity": "inbox", "day_pct": 10.5, "week_pct": 1, "issue": None},

@@ -1,4 +1,4 @@
-"""#1906 the Slack/dot e2e script: cases 1, 8, 10, 12 pass on fakes, 9 passes or waits (PENDING) for its PR, a FAIL is a failing test, the report is written.
+"""#1906 #1889 the Slack/dot e2e script: cases 1, 8, 10, 12, 13-18 pass on fakes, 9 passes or waits (PENDING) for its PR, a FAIL is a failing test, the report is written.
 Run: python3 tools/runner/test_slack_e2e.py"""
 import os, sys, tempfile
 from pathlib import Path
@@ -8,8 +8,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slack_e2e as E
 
 res = {n: (st, d) for n, _, st, _, d in E.run()}
-assert set(res) == {1, 8, 9, 10, 12}, res
-for n in (1, 8, 10, 12): assert res[n][0] == "PASS", (n, res[n])
+assert set(res) == {1, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18}, res
+for n in (1, 8, 10, 12, 13, 14, 15, 16, 17, 18): assert res[n][0] == "PASS", (n, res[n])
 for n in (9,): assert res[n][0] in ("PASS", "PENDING"), (n, res[n])
 assert not [n for n, (st, _) in res.items() if st == "FAIL"], res
 

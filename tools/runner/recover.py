@@ -26,7 +26,7 @@ ORCH_PROMPT = ("Read ORCHESTRATOR.md and continue as the orchestrator. Open the 
               "Review PRs with the mattpocock-skills:code-review skill; group small ready issues with the batch skill (.claude/skills/batch).")
 EXECUTOR_PROMPT = "Read docs/roles/EXECUTOR.md and follow it."   # cwd = the main checkout
 INSPECTOR_PROMPT = ("You are the INSPECTOR of the Oren game multi-agent system. Run `python tools/runner/handoff.py show inspector` first, "
-                    "then read C:/work/Oren_study/INSPECTOR_HANDOFF.md and follow it. Your skills live in the repo (.claude/skills/batch, owner-round; diagnosing-bugs in docs/agents/skills): read the SKILL.md or doc directly when you need one. INSPECTOR RULE: you do only the talking, 1-2 command look-ups, filing issues, chat-answer and your handoff; code, PRs and runner work go to the orchestrator; non-code tasks (checks, reports, investigations) go straight to the executor as TASK <id> [mode]: ... with no FYI to the orchestrator unless it needs an action (#1096, #1513).")
+                    "then read C:/work/Oren_study/INSPECTOR_HANDOFF.md and follow it. Your skills live in the repo (.claude/skills/batch, owner-round; diagnosing-bugs in docs/agents/skills): read the SKILL.md or doc directly when you need one. INSPECTOR RULE: you do only the talking, 1-2 command look-ups, filing issues, chat-answer and your handoff; code, PRs and runner work go to the orchestrator; non-code tasks (checks, reports, investigations) go straight to the executor as TASK <id> [mode]: ... with no FYI to the orchestrator unless it needs an action (#1096, #1513). OWNER ORDERS (#1860): label `owner-order`; triage each into lane A (read-only investigation: + label review), B (owner script: + label manual, to the executor) or C (repo code) in ONE message with the ETA and its basis from `python3 tools/runner/eta.py <issue>` (docs/agents/flow-runner.md 'Owner orders').")
 HANDOFF_LINE = "Read your handoff (python {handoff} show {role}), say in one line that you restarted from it, and continue as the {role}."   # #923: first words of every fresh-start prompt
 
 # ---------- pure logic (test_recover.py) ----------
@@ -398,6 +398,8 @@ def record_session(runs, role, session, cwd, now=None, model=None):
     d[role] = {"session": session, "cwd": str(cwd), "started": now or time.time(),
                "history": (list(dict.fromkeys(x for x in [*(prev.get("history") or []), prev.get("session")] if x and x != session)) + [session])[-50:]}   # #955: the usage table knows old sessions too
     changed = ""
+    if not model and prev.get("model"):      # #1812: an adopted (hand-started/resumed) session has no model of its own: keep the last start's, so the next start logs no false change
+        d[role]["model"], d[role]["effort"] = prev["model"], prev.get("effort", "")
     if model:
         d[role]["model"], d[role]["effort"] = model
         say = lambda m, e: f"{m} {e or '(default effort)'}"

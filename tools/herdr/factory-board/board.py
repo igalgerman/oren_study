@@ -382,7 +382,7 @@ def _credit_spend(runs):
     """(reviews done, [(epoch, usd)]) from the lane's ledger (#1460) and #1352's call log: local estimates only."""
     led = [e for e in _jsonl(Path(runs) / "credit_review_ledger.jsonl") if isinstance(e.get("ts"), (int, float))]
     pts = [(e["ts"], float(e["cost_usd"])) for e in led if isinstance(e.get("cost_usd"), (int, float))]
-    reviews = sum(1 for e in led if e.get("status") == "ok" and not e.get("compare"))
+    reviews = sum(1 for e in led if e.get("status") == "ok" and not e.get("compare") and not e.get("job"))     # #1870: a job row is spend, not a review
     try: calls = json.loads((Path(runs) / "api_credit.json").read_text(encoding="utf-8")).get("calls") or []
     except Exception: calls = []
     pts += [(c["at"], float(c["usd"])) for c in calls if isinstance(c, dict) and isinstance(c.get("at"), (int, float)) and isinstance(c.get("usd"), (int, float))]
@@ -409,7 +409,7 @@ def _credit(runs, now, cfg=None):
     # #1772: today's spend and reviews (ok / unread), the last review; no grant file = cap and balance stay None (unknown, said in words)
     t0 = _midnight(now)
     out["today_usd"] = round(sum(u for t, u in pts if t0 <= t <= now), 2)
-    led = [e for e in _jsonl(Path(runs) / "credit_review_ledger.jsonl") if isinstance(e.get("ts"), (int, float)) and not e.get("compare")]
+    led = [e for e in _jsonl(Path(runs) / "credit_review_ledger.jsonl") if isinstance(e.get("ts"), (int, float)) and not e.get("compare") and not e.get("job")]      # #1870: reviews only
     today = [e for e in led if t0 <= e["ts"] <= now]
     out["today_ok"] = sum(1 for e in today if e.get("status") == "ok")
     out["today_unread"] = sum(1 for e in today if e.get("status") != "ok")

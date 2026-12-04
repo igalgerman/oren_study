@@ -251,7 +251,7 @@ def cloud_rows(events, since):
         elif ev == "resolve": st.update(at=ts, role="resolve")
         elif ev == "worker_done": close(st["role"] or "worker"); st.update(at=ts, role="reviewer")
         elif ev in ("review_pass", "review_fix"):
-            close("reviewer", "opus")            # #1220: the reviewer is always Opus; named in the row
+            close("reviewer", e.get("review_model") or "opus")            # #1220: the reviewer is Opus; #1340: the event names the real model (old rows: Opus)
             st.update(at=ts, role="fix" if ev == "review_fix" else "tester")     # a PASS is followed by the tester (T1+) until test_pass/test_fail
         elif ev in ("test_pass", "test_fail"): close("tester", e.get("tester_model") or ("opus" if e.get("level") == "T3" else "sonnet")); st.update(role=None)   # #1654: the tester's own model, never the worker's
         elif ev in ("merged", "parked", "blocked", "test_skip"): st["at"] = None

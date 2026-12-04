@@ -76,6 +76,11 @@ def windows():
 
 def _send_orch(text): return R.hc("send", "orchestrator", text, timeout=30)[0]
 
+def _send_to(who, text):
+    """#1860: one hc send to a control session; a failed send raises (the caller retries it next tick)."""
+    rc = R.hc("send", who, text, timeout=30)[0]
+    if rc != 0: raise OSError(f"hc send {who} failed ({rc})")
+
 def tell(text):
     """#1216: urgent notes go at once, the rest are batched into one message per orch_notes_minutes (notes.py)."""
     import notes
@@ -207,6 +212,24 @@ def note_pass_start(key, now, rc=None, tail=None):
     if rc is not None: d.update(rc=rc, tail=tail or "")
     (R.RUNS / "pass_start.json").write_text(json.dumps(d), encoding="utf-8")
 
+def mark_pass_live(now):
+    """#1808: a run-pass window was seen live after the last start = that start worked (the issues may start a few seconds later). Adds live_at to pass_start.json."""
+    d = last_pass_start()
+    if not d or not d.get("ts"): return
+    d["live_at"] = now
+    try: (R.RUNS / "pass_start.json").write_text(json.dumps(d), encoding="utf-8")
+    except OSError: pass
+
+def pass_worked(last, events=()):
+    """Pure (#1808): did the last pass start really start? Yes when its run-pass window was seen live (live_at), or a runner 'start' event is not older than the start.
+    The cause of the false alarm: rc 0 + 'same ready issues again' was read as 'started nothing' although the window was live and the issues start a few seconds
+    after it loads (the launcher output and the ready list were read, not the window, lock or lanes). A start with no window and no event is still a failure."""
+    if not last: return False
+    if last.get("live_at"): return True
+    try: ts = float(last.get("ts", 0))
+    except (TypeError, ValueError): return False
+    return any(e.get("event") == "start" and float(e.get("ts") or 0) >= ts for e in events or () if isinstance(e, dict))
+
 def tail_lines(out, n=3, width=300):
     """Pure (#1504): the last n non-empty lines of a command's output on one line, cut to `width` chars."""
     return " | ".join([l.strip() for l in (out or "").splitlines() if l.strip()][-n:])[-width:]
@@ -223,7 +246,8 @@ def pass_reason(last):
 def check_lanes(ts):
     import freeze
     if freeze.is_frozen(R.RUNS): return     # #139: frozen, start no runner pass
-    if any((t.get("name") or "").startswith("run-pass") and t.get("state") == "live" for t in ts): return
+    if any((t.get("name") or "").startswith("run-pass") and t.get("state") == "live" for t in ts):
+        mark_pass_live(time.time()); return                      # #1808: a live window = the last start worked
     rc, out = R.gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
@@ -235,6 +259,7 @@ def check_lanes(ts):
     if not ok: return
     last = last_pass_start()
     again = bool(last and list(last.get("key") or []) == list(key))   # #842: same ready issues as the last start = that pass started nothing
+    if again and pass_worked(last, __import__("stats").read_events(R.RUNS / "stats.jsonl")[-500:]): again = False   # #1808: unless its window was live / an issue started
     if again and not BO.due("run-pass", now): return
     if pass_failed(again, R.night_zero_held(_gov_file(), now) or R.pace_brake_held(_gov_file(), now)):   # a new ready issue resets the wait; #1491: a pass held at 0 lanes is no failure
         BO.failed("run-pass", now, tell, reason=pass_reason(last))                                      # #1504: the alarm names why
@@ -501,7 +526,7 @@ def handoff_tick(ts):
     def logboth(m): log(m); handoff._log(R.RUNS, m)
     def red(role, text):          # #1213: a control session stays over the limit / unreadable: alarm + a Hebrew owner push (hourly at most, handoff.py); the send result is logged, a failed send alarms loudly
         handoff.over_alarm(role, text, _tg, alarm, logboth)
-    handoff.tick(dict(alarm=red, roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
+    handoff.tick(dict(alarm=red, adopt=lambda role, sid, cwd: recover.record_session(R.RUNS, role, sid, cwd), roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
         cwd=lambda role: recover.control_argv(role, mc, "", model_dir=None)[0], known=UE.known_prompts(), classify=UE.classify,
         get=lambda a: R.hc_json("get", a, "--json") or {}, read=screen_of, busy=busy, frozen=freeze.is_frozen(R.RUNS),
         locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False, **kw: recover.refresh_role(R, role, force=force, **kw), tell=tell_role, tg=_tg,
@@ -1069,7 +1094,7 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("game_health_tick", game_health_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("owner_order_tick", owner_order_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("game_health_tick", game_health_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick)):
             step(name, fn)
     try: import health_score; health_score.write_tick(time.time() - t0)      # #1224 H13: the loop time (steps never raise: step() isolates them)
@@ -1644,6 +1669,15 @@ def progress_alarm_tick():
     ready, busy = len(R.select(issues, 99, max_core=99)), sum("in-progress" in i["labels"] and "manual" not in i["labels"] for i in issues)
     PA.tick(time.time(), c, stats.read_events(R.RUNS / "stats.jsonl"), ready, busy, lambda: progress_signals(c, busy, R.total_lanes()),
             owner_push.send, lambda m: [R.hc("send", w, m, timeout=30) for w in ("inspector", "orchestrator")], log, frozen=freeze.is_frozen(R.RUNS))   # #1278
+
+def owner_order_tick():
+    """#1860: an owner order (label owner-order) open over 2 h -> ONE message each to the orchestrator and the inspector (never the owner); state in .runs/owner_order_alarm.json. Own step (#445)."""
+    import ghcache, owner_order as OO; importlib.reload(OO)
+    c = ghcache.load()
+    if not c: return
+    f = str(R.RUNS / OO.STATE); st = OO.load_state(f)
+    done = OO.alarm_tick(OO.orders(c), time.time(), st, lambda w, t: _send_to(w, t))
+    if done: OO.save_state(st, f); log(f"owner_order_tick: alarm for {', '.join('#' + str(n) for n in done)}")
 
 def main_red_tick():
     """#1177: main red for more than 30 min -> ONE P0 issue (tools/file.py); green again -> closed. Gate + state inside main_red.py. Own step (#445)."""

@@ -278,6 +278,30 @@ try:
 finally:
     R.gh, R.run, R.hc_json, W.tell, W.pass_decision, W.log = saved
     (R.RUNS / "pass_start.json").unlink(missing_ok=True); (R.RUNS / "backoff.json").unlink(missing_ok=True)
+# #1808 a run-pass window that is live (or whose issues start a few seconds later) is not a failed start: no backoff growth, no alarm
+assert W.pass_worked({"ts": 100, "key": [3], "rc": 0}) is False and W.pass_worked(None) is False                    # no window, no event: still a failure
+assert W.pass_worked({"ts": 100, "key": [3], "rc": 0, "live_at": 105}) is True
+assert W.pass_worked({"ts": 100, "key": [3], "rc": 0}, [{"event": "start", "ts": 103, "issue": 3}]) is True
+assert W.pass_worked({"ts": 100, "key": [3], "rc": 0}, [{"event": "start", "ts": 90, "issue": 3}, {"event": "merge", "ts": 120}]) is False
+saved = (R.gh, R.run, R.hc_json, W.tell, W.pass_decision, W.log)
+told_l = []
+R.gh = lambda *a, **k: (0, _j.dumps([{**i, "labels": [{"name": l} for l in i["labels"]]} for i in [iss(3, "ready-for-agent", "pack")]]))
+R.run = lambda cmd, **k: (0, "run-pass-1 live")
+R.hc_json = lambda *a, **k: {"address": "orch1"}
+W.tell = told_l.append; W.pass_decision = lambda *a, **k: (True, ""); W.log = lambda *a: None
+(R.RUNS / "pass_start.json").unlink(missing_ok=True); (R.RUNS / "backoff.json").unlink(missing_ok=True)
+try:
+    for _ in range(3):
+        W.check_lanes([])                                              # start returns rc 0, the window is live a moment later
+        W.check_lanes([{"name": "run-pass-1", "state": "live"}])       # watchdog tick sees the window live
+        assert W.last_pass_start().get("live_at"), W.last_pass_start()
+    assert told_l == [], told_l
+    (R.RUNS / "pass_start.json").unlink(missing_ok=True)
+    for _ in range(2): W.check_lanes([])                               # a start that really starts nothing (no window, no event): the second one fails and alarms
+    assert told_l and "run-pass" in told_l[0] and "started nothing" in told_l[0], told_l
+finally:
+    R.gh, R.run, R.hc_json, W.tell, W.pass_decision, W.log = saved
+    (R.RUNS / "pass_start.json").unlink(missing_ok=True); (R.RUNS / "backoff.json").unlink(missing_ok=True)
 print("pass held at 0 lanes ok")
 
 # #1890: the long-lived children (watchdog, runner pass, Slack bridge) start with pythonw, never python.exe (a python.exe child opens a console)

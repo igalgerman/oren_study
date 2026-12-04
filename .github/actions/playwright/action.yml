@@ -10,6 +10,11 @@ runs:
         # #1760: npm i sometimes hangs until the job timeout: cap each try and retry
         for i in 1 2 3; do timeout 150 npm i --no-save --no-package-lock playwright && break
           [ $i = 3 ] && exit 1; echo "npm i playwright failed or hung, retry $i"; sleep $((i*5)); done
-        # #1913: a stalled apt download once held this step for 8 min until the job timeout cancelled the run: cap each try and retry
-        for i in 1 2 3; do timeout 150 npx playwright install --with-deps chromium && break
+        # #1852: the apt mirror sometimes stalls on the font packages of --with-deps until the job
+        # timeout (shard cancelled). Cap the deps try; if it fails or hangs, install the browser alone
+        # (the runner image already has chromium's libraries) and check that it launches.
+        if timeout 240 npx playwright install --with-deps chromium; then exit 0; fi
+        echo "::warning::playwright install --with-deps failed or hung (apt mirror?); installing chromium without system deps"
+        for i in 1 2 3; do timeout 180 npx playwright install chromium && break
           [ $i = 3 ] && exit 1; echo "playwright install failed, retry $i"; sleep $((i*10)); done
+        node -e "require('playwright').chromium.launch().then(b => b.close())"
