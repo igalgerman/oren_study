@@ -175,6 +175,33 @@ t = open(os.path.join(WFDIR, "deploy.yml")).read()     # the production deploy r
 assert "vars.DEPLOY_ENABLED" in t and "deploy_ci.py switch" in t and "steps.switch.outputs.on == 'true'" in t
 print("ok switch")
 
+# #2118: one manual run with `once` skips the switch for that run only; a normal run behaves as before
+assert d.switch("", once=True)[0] is True and "once" in d.switch("", once=True)[1] and d.switch("", once=False)[0] is False and d.switch("0")[0] is False
+os.environ["DEPLOY_ENABLED"] = ""; os.environ["ONCE"] = "true"; open(outp, "w").close()
+assert d.main(["switch"]) == 0 and "on=true" in open(outp).read()
+for v in ("", "false", "0"):
+    os.environ["ONCE"] = v; open(outp, "w").close()
+    assert d.main(["switch"]) == 0 and "on=false" in open(outp).read(), v
+os.environ.pop("ONCE", None); os.environ.pop("DEPLOY_ENABLED", None)
+assert "once:" in t and "type: boolean" in t and "default: false" in t and "ONCE: ${{ inputs.once }}" in t
+_dep = t.split("name: Deploy (build + deploy.sh)")[1].split("name: Summary")[0]
+assert "inputs.once" in _dep and "vars.DEPLOY_ENABLED" in _dep and "workflow_dispatch" in _dep   # only a manual run can use it
+assert "Commits that ship" in t and "git log" in t and "deploy_ci.py dotcheck" in t and "secrets.DOT_READ_KEY" in t
+# dot check: read 200 + write refused; the key only in a header, never printed
+KEY = "dotk_SECRETKEY123"; seen = []
+def mk(rd, wr):
+    def r(method, url, body=None, headers=None):
+        seen.append((method, url, dict(headers or {})))
+        return (rd if method == "GET" else wr), ""
+    return r
+_o = d._req
+d._req = mk(200, 403); ok_, line = d.dotcheck("https://x.dev", KEY); assert ok_ and KEY not in line and all(KEY not in u for _, u, _ in seen) and any(h.get("Authorization") == "Bearer " + KEY for _, _, h in seen)
+d._req = mk(401, 403); ok_, line = d.dotcheck("https://x.dev", KEY); assert not ok_ and KEY not in line
+d._req = mk(200, 200); ok_, line = d.dotcheck("https://x.dev", KEY); assert not ok_ and KEY not in line
+d._req = _o
+ok_, line = d.dotcheck("https://x.dev", ""); assert not ok_ and "DOT_READ_KEY" in line
+print("ok once override + dot check (#2118)")
+
 # #1377: PR previews do NOT depend on the switch (INFRA keeps testing its open game PRs with the production deploy off), and no
 # production deploy can run while it is off: deploy.sh refuses the production branch (main / empty) unless the switch is on or it is the
 # separate PREVIEW project; a pr-<n> branch deploy is always allowed.
@@ -195,7 +222,7 @@ assert "DEPLOY_BRANCH: pr-${{ github.event.pull_request.number }}" in pv and "DE
 assert "head.repo.full_name == github.repository" in pv, "same-repo PRs only"
 dsh = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cf", "tools", "deploy.sh")).read()
 assert "deploy_ci.py branchguard" in dsh and dsh.index("deploy_ci.py branchguard") < dsh.index("build_talents.py"), "deploy.sh guards before it builds"
-assert "DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}" in t.split("- name: Deploy (build + deploy.sh)")[1].split("- name: Summary")[0], "deploy.yml passes the switch to deploy.sh"
+assert "DEPLOY_ENABLED: ${{ (github.event_name == 'workflow_dispatch' && inputs.once) && '1' || vars.DEPLOY_ENABLED }}" in t.split("- name: Deploy (build + deploy.sh)")[1].split("- name: Summary")[0], "deploy.yml passes the switch to deploy.sh"
 # the proof run: deploy.sh itself, switch off, production branch -> stops at once (no build, no network), nothing deployed
 import subprocess
 sh = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cf", "tools", "deploy.sh")

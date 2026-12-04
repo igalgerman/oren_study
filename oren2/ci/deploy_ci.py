@@ -8,6 +8,7 @@
                                                       REPRO, PREV, RUN_URL); the watchdog on the PC files `Deploy failed` / the tour bug in INFRA
   python3 oren2/ci/deploy_ci.py compare <preview> <live>  #815: the preview of main vs the live site: sentence list, voice-missing, smoke -> one line
   python3 oren2/ci/deploy_ci.py switch                #1 #815: env DEPLOY_ENABLED; not '1' -> output on=false + one summary line 'deploy off in this repo'
+  python3 oren2/ci/deploy_ci.py dotcheck <url>        #2118: env DOT_READ_KEY; read with the key 200 and write refused 403; exit 1 otherwise (no key printed)
   python3 oren2/ci/deploy_ci.py branchguard           #1377: deploy.sh's first step (env DEPLOY_BRANCH, DEPLOY_ENABLED, PREVIEW): the production branch (main / empty)
                                                       only with the switch on or in the separate PREVIEW project; pr-<n> branch previews always; exit 1 = stop
   python3 oren2/ci/deploy_ci.py dbguard               #3 #815: deploy.sh's database check; prints '<ok|create|rebind> <id>' or one line (no id) and exit 1
@@ -102,10 +103,21 @@ def guard(event, sha, main_sha, green_sha):
     want = main_sha if event == "workflow_run" else green_sha
     return sha == want, "still the newest" if sha == want else f"{sha} is no longer the newest ({want} is); not deploying it"
 
-def switch(enabled):
-    """#815: the one on/off switch (repo Actions variable DEPLOY_ENABLED). -> (on?, summary line). Off = a green no-op, never a failure."""
+def switch(enabled, once=False):
+    """#815: the one on/off switch (repo Actions variable DEPLOY_ENABLED). -> (on?, summary line). Off = a green no-op, never a failure.
+    #2118: once (a manual run with the `once` input) = on for that one run only; the variable itself is never changed."""
+    if once: return True, "deploy on for this one manual run (once); DEPLOY_ENABLED unchanged"
     on = (enabled or "").strip() == "1"
     return on, "deploy on in this repo" if on else "deploy off in this repo"
+
+def dotcheck(base, key):
+    """#2118: read-only live proof of the dot key: a read with it is 200, a write with it is refused (403). -> (ok, one line). The key goes only in a header, never in a URL or the output."""
+    if not key: return False, "DOT_READ_KEY is not set in the Actions secrets: the dot check cannot run"
+    base, B = base.rstrip("/"), {"Authorization": "Bearer " + key}
+    rd = _req("GET", base + "/api/log/raw?n=1", headers=B)[0]
+    wr = _req("PUT", base + "/api/log/health", "{}", headers=B)[0]
+    ok = rd == 200 and wr == 403
+    return ok, f"dot check: read {rd} (want 200), write {wr} (want 403): {'ok' if ok else 'FAILED'}"
 
 def branch_guard(branch, enabled, preview=False):
     """#1377: -> (allowed?, one line). A pr-<n> branch deploy (a Pages preview of the same project) never needs the switch, so INFRA keeps
@@ -433,8 +445,10 @@ def main(argv, attempted=attempted_cache):
         rc, line = compare(argv[1], argv[2], moved=moved, tries=int(os.environ.get("COMPARE_TRIES", "5")), wait=int(os.environ.get("COMPARE_WAIT", "120")))
         _append("GITHUB_STEP_SUMMARY", line + "\n"); print(line); return rc
     if argv == ["switch"]:
-        on, line = switch(os.environ.get("DEPLOY_ENABLED", ""))
+        on, line = switch(os.environ.get("DEPLOY_ENABLED", ""), os.environ.get("ONCE", "").strip().lower() == "true")
         _append("GITHUB_OUTPUT", f"on={str(on).lower()}\n"); _append("GITHUB_STEP_SUMMARY", line + "\n"); print(line); return 0
+    if len(argv) == 2 and argv[0] == "dotcheck":
+        ok, line = dotcheck(argv[1], os.environ.get("DOT_READ_KEY", "")); _append("GITHUB_STEP_SUMMARY", line + "\n"); print(line); return 0 if ok else 1
     if argv == ["branchguard"]:
         ok, line = branch_guard(os.environ.get("DEPLOY_BRANCH", ""), os.environ.get("DEPLOY_ENABLED", ""), os.environ.get("PREVIEW") == "1"); print(line, file=sys.stderr if ok else sys.stdout)
         return 0 if ok else 1

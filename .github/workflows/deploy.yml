@@ -10,6 +10,11 @@ on:
   schedule:
     - cron: '*/15 * * * *'    # deploys the newest green main if it never went live (a cancelled or skipped run, #192)
   workflow_dispatch:          # manual run (e.g. right after the secret was added): deploys the newest main
+    inputs:
+      once:                   # #2118: this one manual run skips the DEPLOY_ENABLED switch (the variable is not changed); a push / schedule run never has it
+        description: 'Deploy this one run even if DEPLOY_ENABLED is off (the variable stays as it is)'
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read               # plan: Actions caches (deploy-attempt-<sha>) and the newest green tests run
@@ -30,6 +35,7 @@ jobs:
         if: hashFiles('oren2/ci/deploy_ci.py') != ''   # #1378: no game tree (INFRA after #797) = nothing to deploy, sha stays empty
         env:
           DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}
+          ONCE: ${{ inputs.once }}     # #2118: '' on push / schedule
         run: python3 oren2/ci/deploy_ci.py switch
       - id: plan
         if: hashFiles('oren2/ci/deploy_ci.py') != '' && steps.switch.outputs.on == 'true'
@@ -92,6 +98,19 @@ jobs:
         env:
           KID_NAME: ${{ secrets.KID_NAME }}
         run: python3 oren2/ci/kidname_gate.py
+      - name: Commits that ship (#2118; since the last production deploy)
+        if: steps.guard.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          prev=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=production&per_page=1" --jq '.[0].sha // ""' 2>/dev/null || true)
+          if [ -z "$prev" ]; then echo "Commits that ship: no earlier production deploy found; the newest 20:"; git log --oneline -20 "$SHA"
+          else
+            git fetch --quiet --depth=500 origin "$prev" 2>/dev/null || true
+            echo "Commits that ship ($prev..$SHA):"; git log --oneline "$prev..$SHA" 2>/dev/null || echo "(range not readable; deploying $SHA)"
+          fi | tee "$RUNNER_TEMP/ship.txt"
+          { echo "### Commits that ship"; echo '```'; head -200 "$RUNNER_TEMP/ship.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Deploy (build + deploy.sh)
         if: steps.guard.outputs.current == 'true'
         working-directory: oren2
@@ -99,7 +118,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KID_NAME: ${{ secrets.KID_NAME }}          # #791: the real name; the build stops without it (never the dummy in production)
           KID_NAME_REQUIRED: '1'
-          DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}   # #1377: deploy.sh refuses the production branch unless this is 1
+          DEPLOY_ENABLED: ${{ (github.event_name == 'workflow_dispatch' && inputs.once) && '1' || vars.DEPLOY_ENABLED }}   # #1377: deploy.sh refuses the production branch unless this is 1; #2118: `once` = 1 for this step of this one manual run only
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "no token: the owner adds the repo secret CLOUDFLARE_API_TOKEN" > "$RUNNER_TEMP/deploy.log"; exit 0; fi
           bash cf/tools/deploy.sh 2>&1 | tee "$RUNNER_TEMP/deploy.log" || true
@@ -111,6 +130,11 @@ jobs:
         # a failure fails this job: the GitHub deployment is failed (dashboard deploy event ok=false) and the `deploy` status = failure (the watchdog opens `Deploy failed`, #815)
         if: steps.guard.outputs.current == 'true'
         run: python3 oren2/ci/deploy_ci.py smoke "${{ steps.report.outputs.url }}" https://oren-game.pages.dev
+      - name: Dot key check (#2118, read-only - read with the key 200, write refused, key never printed)
+        if: steps.guard.outputs.current == 'true' && github.event_name == 'workflow_dispatch' && inputs.once
+        env:
+          DOT_READ_KEY: ${{ secrets.DOT_READ_KEY }}
+        run: python3 oren2/ci/deploy_ci.py dotcheck https://oren-game.pages.dev
       # #618: the fixed regression tour of the core experience on production (oren2/ci/tour.js, real browser, desktop + phone).
       # It never fails this job (the site is live already): a fail -> the `deploy-tour` status; the watchdog opens a P0 bug (+ undo when the previous tour passed).
       - name: Previous tour result
