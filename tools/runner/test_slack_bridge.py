@@ -580,4 +580,24 @@ finally:
     if _old_r is not None: sys.modules["runner"] = _old_r
     else: sys.modules.pop("runner", None)
 assert _rc == 0 and _cmds and _cmds[0][0] == sys.executable and _cmds[0][-1] == "run", (_rc, _cmds)
+# ---------- #1950 every outbox item ends in a log line; last_out moves on every dm / dot post; an API error is not silent ----------
+class _TsOut(Out):
+    def post(s, channel, text):
+        if getattr(s, "boom", False): raise RuntimeError("slack 500")
+        s.posted.append((channel, text)); return "1700000000.0001"
+_lines, _t = [], [2000.0]
+_o = _TsOut()
+_br = B.Bridge(OWNER, send=_o.send, flag=_o.flag, names=NAMES, clock=lambda: _t[0], api_topics=object(), post=_o.post)
+_br.dot_channel = "CDOT"; _br.outlog = _lines.append
+assert _br.outbox({"by": "inspector", "op": "dm", "text": "hello owner"}) == "posted"
+assert _br.stats["last_out"] == 2000.0 and _lines[-1] == "out dm  posted ts=1700000000.0001", _lines
+_t[0] = 2050.0
+assert _br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": "ROY ACK test"}) == "posted"
+assert _br.stats["last_out"] == 2050.0 and _lines[-1].startswith("out instant dot posted ts="), _lines
+assert not any("hello owner" in l or "ROY ACK" in l for l in _lines), "the log never holds the text"
+assert _br.outbox({"by": "inspector", "op": "bogus"}) == "refused" and _lines[-1] == "out bogus  refused", "a refusal is logged too"
+_o.boom = True; _t[0] = 2100.0
+try: _br.outbox({"by": "inspector", "op": "dm", "text": "second hello"}); raise SystemExit("an API error must propagate")
+except RuntimeError: pass
+assert _lines[-1] == "out dm  failed RuntimeError" and _br.stats["last_out"] == 2050.0, "failed send: logged, last_out unchanged"
 print("OK slack_bridge")
