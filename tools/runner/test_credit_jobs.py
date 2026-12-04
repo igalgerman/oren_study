@@ -188,4 +188,31 @@ res = J.run_job("test_gap", "x", CFG, runs=r, env=ENV, query_fn=boom, file=Filed
 assert res["status"] == "error" and "exit code 1" in res["note"] and KEY not in res["note"], res
 assert rows(r)[-1]["job"] == "test_gap" and "exit code 1" in rows(r)[-1]["note"] and KEY not in json.dumps(rows(r)), rows(r)
 assert "test_gap" in (Path(r) / "credit_errors.log").read_text(encoding="utf-8")
+# #1988 a result line with a warning sign does not raise under a cp1255 stdout (the Windows console), and the job's own output is utf-8
+import io, contextlib
+async def warn(prompt, options):
+    raise RuntimeError("\u26a0 stderr: cut off")
+    yield
+class Cp1255(io.TextIOWrapper): pass
+raw = io.BytesIO(); old_out = sys.stdout; sys.stdout = Cp1255(raw, encoding="cp1255", errors="strict")
+try:
+    r = runs(); orig = J.run_job
+    J.run_job = lambda *a, **k: {"status": "error", "found": 0, "filed": 0, "cost": None, "note": "\u26a0 stderr: cut off"}
+    assert J.main(["run", "kid_text", "x"], cfg=CFG, runs=r) == 0
+    sys.stdout.flush(); assert b"credit job kid_text: error" in raw.getvalue(), raw.getvalue()
+finally: J.run_job = orig; sys.stdout = old_out
+assert J.spawn_env()["PYTHONIOENCODING"].startswith("utf-8")
+
+# #1988 a crashed / cut-off run (the SDK gives no cost) adds a row with an ESTIMATED cost = the run's budget cap (est=true); the pace balance drops by it
+r = runs(); res = J.run_job("test_gap", "x", CFG, runs=r, env=ENV, query_fn=warn, file=Filed(), now=T0)
+row = rows(r)[-1]; assert row["status"] == "error" and row["cost_usd"] == 1.75 and row["est"] is True, row
+r2 = runs(); J.run_job("test_gap", "x", CFG, runs=r2, env=ENV, query_fn=stream(NONE, cost=0.4), file=Filed(), now=T0)
+assert "est" not in rows(r2)[-1] and rows(r2)[-1]["cost_usd"] == 0.4, rows(r2)[-1]       # a real cost is never replaced
+r3 = runs(); J.run_job("test_gap", "x", CFG, runs=r3, env=ENV, query_fn=stream(NONE, cost=None), file=Filed(), now=T0)
+assert rows(r3)[-1]["cost_usd"] == 1.75 and rows(r3)[-1]["est"] is True, rows(r3)[-1]      # an ok-looking run with no cost from the SDK is estimated too
+today = datetime.date(2026, 12, 3); now = datetime.datetime.combine(today, datetime.time(12)).timestamp()
+cfg = {"credit_review": {**CR, "credit_day": 29, "credit_monthly_usd": 200}}
+empty = CP.compute(cfg, runs(), now, today)["balance"]
+rr = runs(); (Path(rr) / "credit_review_ledger.jsonl").write_text(json.dumps({**row, "ts": int(now) - 60}) + "\n", encoding="utf-8")
+assert abs(empty - CP.compute(cfg, rr, now, today)["balance"] - 1.75) < 1e-9, "the pace balance drops by the estimate"
 print("ok #1870 credit lane extra jobs")
