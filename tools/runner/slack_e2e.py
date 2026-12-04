@@ -1,7 +1,7 @@
 """#1906 #1889 Slack and dot end-to-end cases that run WITHOUT the owner: fake Slack events through the real wired bridge (slack_io.make_bridge), fakes only.
 Run: python3 tools/runner/slack_e2e.py [--report PATH]   (writes reports/slack-e2e.md: PASS/FAIL/PENDING per case with timings; exit 1 on any FAIL)
 PENDING = the case needs code of a PR that is not on main yet (never counted as PASS). Neutral text only: dummy kid name, fake ids, no play data."""
-import argparse, json, os, re, sys, tempfile, time
+import argparse, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 os.environ.setdefault("OREN_TEST", "1"); os.environ.setdefault("RUNNER_RUNS", tempfile.mkdtemp(prefix="runs-e2e-"))
 HERE = Path(__file__).resolve().parent
@@ -229,7 +229,7 @@ def render(res, stamp):
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     ap.add_argument("--report", default=str(REPORT)); a = ap.parse_args(argv)
-    stamp = os.popen(f"{sys.executable} {HERE / 'israel_time.py'}").read().strip() or "unknown"
+    stamp = subprocess.run([sys.executable, str(HERE / "israel_time.py")], capture_output=True, text=True, creationflags=0x08000000 if os.name == "nt" else 0).stdout.strip() or "unknown"
     res = run(); p = Path(a.report); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(render(res, stamp), encoding="utf-8", newline="\n")
     for n, name, st, s, d in res: print(f"case {n} {st} ({s} s) {name}: {d}")
     return 1 if any(r[2] == "FAIL" for r in res) else 0
