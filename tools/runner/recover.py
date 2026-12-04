@@ -423,6 +423,18 @@ def record_session(runs, role, session, cwd, now=None, model=None):
     except OSError: pass
     return changed
 
+def note_pending(runs, role, session):
+    """#2082: the waiting copy of an overlap hand-over starts BEFORE it is promoted: put its session id in the role's history now (the current session
+    is not switched), so its tokens are attributed to the role and not 'unknown'. No session / unknown role = nothing."""
+    p = Path(runs) / "control_sessions.json"
+    try: d = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError): return
+    v = d.get(role) if isinstance(d, dict) else None
+    if not session or not isinstance(v, dict): return
+    v["history"] = list(dict.fromkeys([*(v.get("history") or []), session]))[-50:]
+    try: p.write_text(json.dumps(d), encoding="utf-8")
+    except OSError: pass
+
 BUSY_STATES = ("working", "blocked")
 DEFAULT_BUSY_PATTERNS = [r"running in the background", r"\d+ (?:background )?(?:tasks?|agents?) running"]
 
