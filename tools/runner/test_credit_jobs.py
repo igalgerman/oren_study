@@ -134,7 +134,8 @@ for i in range(7):
 assert seen == ["a.js", "b.js", "c.js", "a.js", "b.js", "c.js", "a.js"], seen
 stj = json.dumps(J._state(r)); assert "FINDING" not in stj and "gap 0" not in stj
 # every game file is an area for the real target list; the post-merge audit never repeats a PR
-real = J.targets("kid_text", Path(__file__).resolve().parents[2], runs=r)
+fx = tmp / "tree"; (fx / "oren2").mkdir(parents=True); [(fx / "oren2" / n).write_text("x", encoding="utf-8") for n in ("talents.js", "arcade.js", "index.html", "core.html")]      # a fixture tree: CI runs this test again with the game tree deleted
+real = J.targets("kid_text", fx, runs=r)
 assert real and all(t.endswith((".js", ".html")) and "/" not in t for t in real) and "index.html" not in real and "talents.js" in real, real[:5]
 r = runs(); f = Filed()
 assert J.next_target("post_merge_audit", r, targets=["9", "8", "7", "6", "5", "4"]) == "9,8,7,6,5"

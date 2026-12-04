@@ -79,7 +79,7 @@ def targets(job, root=None, runs=None):
     """The list a job rotates over (one per run): game source files, doc files, the not yet audited merged PRs, or one batch."""
     root = Path(root or ROOT)
     if job in ("kid_text", "test_gap"):
-        return sorted(p.name for p in (root / "oren2").glob("*.js")) + ["core.html"]
+        return sorted(p.name for p in (root / "oren2").glob("*.js")) + ["core.html"]   # game-tree-ok: only file names are listed, and a missing oren2/ gives an empty glob (the job then runs on core.html alone); the job itself reads the files through the SDK in the checkout
     if job == "docs_drift":
         return ["FLOW.md", "CLAUDE.md"] + sorted(p.relative_to(root).as_posix() for p in (root / "docs" / "agents").glob("*.md"))
     if job == "post_merge_audit": return merged_prs(root)
