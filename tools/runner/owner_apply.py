@@ -43,17 +43,17 @@ def kind_of(name, allow):
 
 def audit(home, row):
     d = (home or homedir().parent) / "owner_apply"; d.mkdir(parents=True, exist_ok=True)
-    with open(d / "audit.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps(dict(row, at=int(time.time()))) + "\n")
+    with open(d / "audit.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps(dict(row, at=int(row.get('at') or time.time()))) + "\n")
 
 def _run(path, check):
     p = subprocess.run([sys.executable, str(path)] + (["--check"] if check else []), capture_output=True, text=True, timeout=300)
     return p.returncode, (p.stdout or p.stderr).strip()
 
-def apply(name, scripts=None, allow=None, home=None, todo=None):
+def apply(name, scripts=None, allow=None, home=None, todo=None, now=None):
     """-> ('ran'|'refused', one line). A refusal changes nothing and files one owner to-do item via todo(title)."""
     scripts = scripts or SCRIPTS; allow = allow or load_allow(); home = home or homedir().parent
     def refuse(why):
-        audit(home, {"script": name, "result": "refused", "why": why})
+        audit(home, {"script": name, "result": "refused", "why": why, "at": now})
         if todo: todo(f"owner script {name} not run automatically: {why}")
         return "refused", f"{name}: refused ({why})"
     kind = kind_of(name, allow)
@@ -67,7 +67,7 @@ def apply(name, scripts=None, allow=None, home=None, todo=None):
     rc, out = _run(path, True)
     if rc != 0: return refuse(f"--check failed (exit {rc})")
     rc, out = _run(path, False)
-    audit(home, {"script": name, "kind": kind, "result": "ran" if rc == 0 else "failed", "rc": rc})
+    audit(home, {"script": name, "kind": kind, "result": "ran" if rc == 0 else "failed", "rc": rc, "at": now})
     last = (out.splitlines() or [""])[-1][:300]
     if rc != 0:
         if todo: todo(f"owner script {name} stopped half-way (exit {rc})")
@@ -80,9 +80,25 @@ def summary(home=None, since=None):
     rows = [r for r in rows if r["at"] >= since]
     return f"owner scripts, last 24 h: {sum(r['result'] == 'ran' for r in rows)} ran, {sum(r['result'] != 'ran' for r in rows)} refused/failed"
 
+def tick(scripts=None, allow=None, home=None, todo=None, now=None):
+    """#2025: the watchdog's call. Runs every allow-listed script that exists and has not run yet, by itself. Quiet until the owner approved the list.
+    A refused script is tried again (and its to-do item filed again) at most once a day. -> list of apply() results."""
+    allow = allow or load_allow(); home = home or homedir().parent; now = now or time.time()
+    if not approved(allow, home): return []
+    f = home / "owner_apply" / "audit.jsonl"
+    rows = [json.loads(l) for l in f.read_text().splitlines() if l.strip()] if f.exists() else []
+    out = []
+    for k, names in allow["kinds"].items():
+        for n in names:
+            mine = [r for r in rows if r["script"] == n]
+            if not (Path(scripts or SCRIPTS) / n).exists() or any(r["result"] == "ran" for r in mine): continue
+            if mine and now - mine[-1]["at"] < 86400: continue
+            out.append(apply(n, scripts=scripts, allow=allow, home=home, todo=todo, now=now))
+    return out
+
 def _todo(title):
-    sys.path.insert(0, str(HERE)); import owner_todo as T
     r = subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "oren", "--issue", str(ISSUE), "--title", title, "--steps", "Open the issue|Run the script by hand"], capture_output=True, text=True)
+    if r.returncode != 0: print("owner_apply: could not file the owner to-do item: " + (r.stderr or r.stdout).strip()[:200], file=sys.stderr)
     return r.returncode == 0
 
 def main(argv=None):

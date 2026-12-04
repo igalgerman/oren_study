@@ -7,7 +7,10 @@
 The owner's word covers exactly this list (a digest, stored in the private `<OREN_HOME or ~/.oren>/owner_apply/approved.json`). `owner_apply.py approve` records it only while `owner_q.py gate #2025` is OPEN. Any change to the list changes the digest, so the applier refuses until he approves again.
 
 ## It runs a script only when
-on the list + list approved + source has `--check`, a backup and an Undo + no hard stop + its `--check` exits 0 + its PR passed the independent review (the runner merges only after it).
+on the list + list approved + source has `--check`, a backup and an Undo + no hard stop + its `--check` exits 0. A script is on main only after its PR passed the independent review and the runner merged it; the applier does not check that itself.
+
+## Wiring
+The watchdog's `todo_tick` calls `owner_apply.tick()`: every listed script that exists and has not run yet is applied, with no owner action, once the owner approved the list (before that the tick is quiet). A refusal is retried, and its to-do item filed, at most once a day.
 
 ## Hard stops (never automated; one owner to-do item with exact steps)
 Settings/permissions files, edits to CLAUDE.md/FLOW.md/HOWTO.md, anything that needs his credentials or logins (Cloudflare dashboard token, `gh secret`, prompts for secrets), spend above caps, force pushes. A script with such text is refused even when listed; the test `tools/runner/test_owner_apply.py` covers it.

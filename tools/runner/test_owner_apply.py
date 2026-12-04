@@ -30,6 +30,7 @@ put("2_x.py", GOOD); r = go("2_x.py", allow("1_ok.py")); assert r[0] == "refused
 # failing --check: refused, the real run never happens (marker file absent)
 mark = D / "marker"
 n = put("3_bad.py", GOOD.replace('print("CHECK ok"', f'sys.exit(1) if a.check else print("CHECK ok"').replace("# backup", f"open(r'{mark}','w') if not a.check else 0  # backup"))
+assert str(mark) in (D / n).read_text() and "sys.exit(1)" in (D / n).read_text()   # the edit really applied
 r = go(n, allow(n)); assert r[0] == "refused" and len(todos) == 1 and not mark.exists(), (r, todos)
 
 # hard stops: settings / permissions / instruction files / secrets / force push
@@ -57,3 +58,27 @@ for s in flat:
     p = A.SCRIPTS / s
     if p.exists(): assert A.hard_stop(p.read_text(encoding="utf-8")) is None, s
 print("owner_apply ok")
+
+# #2025 review fix: the tick runs every listed script by itself (no owner action), once; refusals file a todo, at most once a day
+import time as _t
+D2 = Path(tempfile.mkdtemp()); H3 = Path(tempfile.mkdtemp()); calls = []
+for nm in ("a.py", "b.py"): (D2 / nm).write_text(GOOD)
+al = {"kinds": {"k1": ["a.py"], "k2": ["b.py", "missing.py"]}}
+todos.clear(); out = A.tick(scripts=D2, allow=al, home=H3, todo=todos.append, now=1000)
+assert out == [], out                                   # not approved: quiet, nothing runs, no todo
+A.approve(al, home=H3, gate_open=True)
+out = A.tick(scripts=D2, allow=al, home=H3, todo=todos.append, now=1000)
+assert sorted(r[1].split()[0] for r in out if r[0] == "ran") == ["a.py", "b.py"] and not todos, (out, todos)   # missing.py is skipped, not an error
+assert A.tick(scripts=D2, allow=al, home=H3, todo=todos.append, now=2000) == []        # ran once: not again
+(D2 / "c.py").write_text("print(1)"); al["kinds"]["k3"] = ["c.py"]; A.approve(al, home=H3, gate_open=True)
+todos.clear(); A.tick(scripts=D2, allow=al, home=H3, todo=todos.append, now=3000); assert len(todos) == 1
+A.tick(scripts=D2, allow=al, home=H3, todo=todos.append, now=3100); assert len(todos) == 1   # refusal repeats only after a day
+A.tick(scripts=D2, allow=al, home=H3, todo=todos.append, now=3000 + 86500); assert len(todos) == 2
+# the watchdog calls the tick
+assert "owner_apply" in (Path(__file__).parent / "watchdog.py").read_text(encoding="utf-8")
+# 796_game_checkout.py exists, follows the template rules and passes the hard stops
+s = A.SCRIPTS / "796_game_checkout.py"; src = s.read_text(encoding="utf-8")
+assert A.hard_stop(src) is None and "--check" in src and "Undo" in src and "backup" in src.lower()
+import subprocess, sys
+assert subprocess.run([sys.executable, str(s), "--bogus"], capture_output=True).returncode == 2
+print("owner_apply tick ok")
