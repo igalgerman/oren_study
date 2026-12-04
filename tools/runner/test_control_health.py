@@ -106,3 +106,13 @@ assert C.restart_gate("inbox", T0 + 47 * M, f.tg, st) is True            # 30 mi
 assert C.restart_gate("orchestrator", T0 + 17 * M, f.tg, st) is True      # per role
 assert C.restart_gate("inbox", T0 + 3 * H, f.tg, {"restarts": {"inbox": [T0, T0 + M]}}) is True   # old restarts expire
 print("control_health ok")
+
+# #2101: reply prose about rate limit / token / usage limit must not alarm (working or done); a real error banner still does
+PROSE_SCREEN = ("● The secondary rate limit hit the token scope; quota is the usage limit here.\n"
+                "  - rate limit again, API error text quoted\n    usage limit reached in the report\n> rate limit\n❯ \n")
+for stt in ("working", "done", "idle"):
+    f, st = Fake(), {}; f.state, f.screen = stt, PROSE_SCREEN
+    run(f, [ROW("executor")], 10, st); assert not f.tg_out and not f.notes, (stt, f.tg_out)
+f, st = Fake(), {}; f.state, f.screen = "idle", "● did work\n  ⎿  API Error: 529 overloaded\n❯ \n"
+run(f, [ROW("executor")], 5, st); assert len(f.tg_out) == 1 and "API Error" not in f.tg_out[0], f.tg_out
+print("OK #2101")
