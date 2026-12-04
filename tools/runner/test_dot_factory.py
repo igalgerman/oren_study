@@ -97,24 +97,44 @@ now[0] += 300; br.factory.idle(); assert not noack(out) and len([p for p in out.
 br, out, rep = mk(); now[0] += 11; tid = br.factory.create("check", "who acks", "inspector")
 br.handle(msg(f"ROY ACK {tid}", user=OTHER, ts="c.1")); br.handle(msg(f"ROY ACK {tid}", thread_ts="1.0", ts="c.2"))
 assert acks_of(br)[tid]["state"] == "sent", "only the verified dot id acks"
-# timeout: at 59 s nothing, at 61 s ONE alarm + ONE repost; later no second alarm, no second repost
-now[0] += 59; br.factory.idle(); assert not noack(out), "no alarm at 59 s"
-now[0] += 2; br.factory.idle(); br.factory.idle()
-assert len(noack(out)) == 1 and tid in noack(out)[0][1] and noack(out)[0][0] == "inspector", "one alarm to the inspector after 60 s"
-posts = [p for p in out.posted if f"FACTORY TASK {tid}" in p[1]]; assert len(posts) == 2, "exactly one repost"
-now[0] += 600; br.factory.idle(); br.factory.idle()
-assert len(noack(out)) == 1 and len([p for p in out.posted if f"FACTORY TASK {tid}" in p[1]]) == 2, "never a second alarm or repost"
-assert acks_of(br)[tid]["state"] == "no-ack", "state no-ack after the repost also got nothing"
-# a late ack after the repost still counts
-br, out, rep = mk(); now[0] += 11; tid = br.factory.create("check", "late", "inspector"); now[0] += 61; br.factory.idle()
-br.handle(msg(f"ROY ACK {tid}", ts="d.1")); assert acks_of(br)[tid]["state"] == "acked", "an ack after the repost counts"
+# #2032 tolerant waits: ACK wait 15 min, quiet reposts at 15 min, 1 h, 4 h (max 3), ONE alarm after the last wait, a late ack closes with no alarm
+M = 60
+def reposts(out, tid): return len([p for p in out.posted if f"FACTORY TASK {tid}" in p[1]]) - 1
+now[0] += 59; br.factory.idle(); assert not noack(out) and reposts(out, tid) == 0, "no alarm and no repost at 59 s (was 60 s)"
+now[0] += 14 * M; br.factory.idle(); assert reposts(out, tid) == 0, "still waiting at 14 min"
+now[0] += 2 * M; br.factory.idle(); br.factory.idle()
+assert reposts(out, tid) == 1 and not noack(out), "repost 1 at 15 min, quiet: no alarm"
+now[0] += 59 * M; br.factory.idle(); assert reposts(out, tid) == 1, "backoff: nothing before 1 h"
+now[0] += 2 * M; br.factory.idle(); assert reposts(out, tid) == 2 and not noack(out), "repost 2 after 1 h, quiet"
+now[0] += 4 * 3600 + M; br.factory.idle(); br.factory.idle(); assert reposts(out, tid) == 3 and not noack(out), "repost 3 after 4 h, quiet"
+now[0] += 3 * 3600; br.factory.idle(); assert not noack(out), "the last wait (4 h) is not over yet: no alarm"
+now[0] += 2 * 3600; br.factory.idle(); br.factory.idle()
+assert len(noack(out)) == 1 and tid in noack(out)[0][1] and noack(out)[0][0] == "inspector" and "Next step" in noack(out)[0][1], "ONE alarm after the last wait, with reason and next step"
+now[0] += 24 * 3600; br.factory.idle(); br.factory.idle()
+assert len(noack(out)) == 1 and reposts(out, tid) == 3, "never a second alarm, never a 4th repost"
+assert acks_of(br)[tid]["state"] == "no-ack", "state no-ack"
+br.handle(msg(f"ROY ACK {tid}", ts="d.0")); assert acks_of(br)[tid]["state"] == "acked", "a dot answer that arrives hours late is accepted and closes the item"
+# a late ack BEFORE the alarm: no alarm, no more reposts
+br, out, rep = mk(); now[0] += 11; tid = br.factory.create("check", "late", "inspector"); now[0] += 20 * M; br.factory.idle()
+assert reposts(out, tid) == 1; br.handle(msg(f"ROY ACK {tid}", ts="d.1")); assert acks_of(br)[tid]["state"] == "acked"
+now[0] += 20 * 3600; br.factory.idle(); assert not noack(out) and reposts(out, tid) == 1, "late ACK closes the item: no alarm, no repost"
+# several items going quiet in one hour: ONE digest line, not a burst
+br, out, rep = mk(); now[0] += 11; ids = [br.factory.create("check", f"many {i}", "inspector") for i in range(3)]
+for _ in range(60): now[0] += 600; br.factory.idle()
+assert len(noack(out)) == 1 and all(i in noack(out)[0][1] for i in ids), "at most one alarm line per hour for several items"
+# the waits are config values with the tolerant defaults
+import dot_waits as W
+assert (W.ACK_S, W.SYNC_STALE_S, W.NO_ANSWER_S, W.BACKOFF_S, W.MAX_REPOSTS) == (15 * 60, 2 * 3600, 4 * 3600, (15 * 60, 3600, 4 * 3600), 3), "tolerant defaults"
+import slack_bridge as SB; assert SB.ROY_ANSWER_S == W.NO_ANSWER_S and SB.DOWN_ALARM_S <= 300, "request no-answer 4 h; bridge-down stays short"
+assert W.load({"dot_waits": {"ack_wait_min": 5}})["ack_s"] == 300, "config overrides"
 # FACTORY CONFIRM and an instant post that expects action are tracked the same way
 br, out, rep = mk(); now[0] += 11
 assert br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": "FACTORY CONFIRM key-abcd: is this approval from the owner?"}) == "posted"
 now[0] += 11; assert br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": "FACTORY ACTION act-0001 please re-run the check"}) == "posted"
 assert {"key-abcd", "act-0001"} <= set(acks_of(br)), "confirm and action posts are tracked"
 br.handle(msg("ROY ACK key-abcd", ts="e.1")); assert acks_of(br)["key-abcd"]["state"] == "acked"
-now[0] += 61; br.factory.idle(); assert len(noack(out)) == 1 and "act-0001" in noack(out)[0][1], "the unacked action post alarms once"
+for _ in range(40): now[0] += 1800; br.factory.idle()
+assert len(noack(out)) == 1 and "act-0001" in noack(out)[0][1] and "key-abcd" not in noack(out)[0][1], "the unacked action post alarms once, after the last wait"
 now[0] += 11; assert br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": "plain info, no action"}) == "posted"; assert len(acks_of(br)) == 2, "a plain post is not tracked"
 # the dot's side of the rule is in the doc and the prompt
 doc = (HERE.parent.parent / "docs/agents/slack-bridge.md").read_text(encoding="utf-8")
@@ -159,7 +179,7 @@ br.threads = Th(); br.factory.idle()
 line = syncs(out)[0][1]; assert " questions=2 tasks=1" in line and "topic words" not in line, "counts only, no task or question text"
 # stale: no ack -> ONE alarm per hour at most, repeats collapsed; the 60 s ack rule's own alarm is not repeated per sync
 br, out, rep = mk(True); now[0] += 11; br.factory.idle(); now[0] += 30 * 60; br.factory.idle()
-now[0] += 61; br.factory.idle(); br.factory.idle(); assert len(stale(out)) == 1 and "no ROY ACK" in stale(out)[0][1] and stale(out)[0][0] == "inspector", "one alarm when the sync has no ack"
+now[0] += 2 * 3600 + 61; br.factory.idle(); br.factory.idle(); assert len(stale(out)) == 1 and "no ROY ACK" in stale(out)[0][1] and stale(out)[0][0] == "inspector", "one alarm when the sync has no ack"
 assert not noack(out), "a sync has its own alarm, not the per-request one"
 for _ in range(5): now[0] += 5 * 60; br.factory.idle()      # 25 more minutes, the 30-min cadence posts a 2nd and still no ack
 assert len(stale(out)) == 1, "no second alarm inside the hour"
@@ -174,7 +194,7 @@ br.outbox = lambda e: "refused"      # the bridge cannot post any more
 now[0] += 2 * 3600 + 1; br.factory.idle(); br.factory.idle()
 assert len(stale(out)) == 1 and "no sync sent" in stale(out)[0][1], "the idle alarm: scheduling stopped, one alarm"
 # the dot prompt covers the full protocol, neutral, no names or secrets
-for kw in ("ROY ACK", "ROY NACK", "ROY RESULT", "ROY NEED", "ROY REQUEST", "ROY STATUS", "FACTORY OK", "FACTORY NO", "FACTORY TASK", "FACTORY CONFIRM", "FACTORY ACTION", "FACTORY SYNC", "60 seconds", "owner answered", "ROY NACK <id> reason"):
+for kw in ("ROY ACK", "ROY NACK", "ROY RESULT", "ROY NEED", "ROY REQUEST", "ROY STATUS", "FACTORY OK", "FACTORY NO", "FACTORY TASK", "FACTORY CONFIRM", "FACTORY ACTION", "FACTORY SYNC", "late answers are fine", "owner answered", "ROY NACK <id> reason"):
     assert kw in DF.DOT_PROMPT, "the dot prompt covers " + kw
 assert not B.scan(DF.DOT_PROMPT, [KID]) and "xoxb" not in DF.DOT_PROMPT, "no names or secrets in the prompt"
 

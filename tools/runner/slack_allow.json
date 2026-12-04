@@ -2,5 +2,5 @@
   "_note": "Human-edited data (#1857). Read and post are separate lists. The owner confirms the channel list and the T1 allow-list; a worker never widens it. The two dot channels are private (factory-to-dot: the owner and the factory ask the dot; factory-from-dot: the dot asks and reports, #2010): ids come from the private folder, names live only in the dot block below.",
   "read": ["factory-questions", "factory-to-dot", "factory-from-dot"],
   "post": ["factory-questions", "factory-news", "factory-to-dot", "factory-from-dot", "factory-inspector", "factory-orchestrator", "factory-merges", "factory-alarms", "factory-reports", "factory-todo"],
-  "dot": {"to_channel": "factory-to-dot", "from_channel": "factory-from-dot", "rate_max": 5, "rate_window_s": 60, "answer_minutes": 10}
+  "dot": {"to_channel": "factory-to-dot", "from_channel": "factory-from-dot", "rate_max": 5, "rate_window_s": 60, "answer_minutes": 240}
 }
