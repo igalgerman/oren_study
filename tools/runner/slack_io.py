@@ -224,7 +224,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     alarm = lambda m: br.send("inspector", m)
     br.dot_channel = conf.dot_channel or ""; br.tiers = TI.Tiers(home, ids, alarm=alarm, clock=clock); br.bot_id = conf.bot_id
     if names: br.approvals = DA.Approvals(st.setdefault("approvals", {}), br, card_channel=(lambda: topics.ensure("inspector")), clock=clock, names=names)      # #1887
-    if names: br.factory = DF.FactoryTasks(st.setdefault("factory", {}), br, clock=clock, names=names)      # #1887
+    if names: br.factory = DF.FactoryTasks(st.setdefault("factory", {}), br, clock=clock, names=names, sync=True)      # #1887
     if names: br.tasks = TI.DotTasks(br.tiers, lambda ch, t: msgs.post(topics.ensure(ch[len(B.PREFIX):] if ch.startswith(B.PREFIX) else ch), t), br.send, alarm)
     br.reply = (lambda ch, ts, t: msgs.post(ch, t, thread_ts=ts)) if names else None      # no names list: no reply post (fail closed, #1873)
     last_good = {}      # #1883: topic -> channel id from its last good ensure: one failed lookup must not silently drop a channel
@@ -299,7 +299,9 @@ def main(argv):
         for k, v in (st.get("factory") or {}).items():
             if v.get("state") == "open": print(f"{k} {v['kind']} for {v['requester']} [{(acks.get(k) or {}).get('state', 'sent')}]")
         for k, a in acks.items():      # #1903 confirm/action posts (tasks are listed above)
-            if k not in (st.get("factory") or {}): print(f"{k} {a['kind'].lower()} [{a['state']}]")
+            if k not in (st.get("factory") or {}) and not k.startswith("sy-"): print(f"{k} {a['kind'].lower()} [{a['state']}]")
+        import dot_factory as DF; ds = DF.sync_state_lines(st, time.time())      # #1982 per sync: sent > acked > answered, age
+        for l in ds: print(l)
         return 0
     if a.role != "inspector":
         if getattr(a, "instant", False): _flag("out:instant-role")      # #1884 flagged (reason word only)
