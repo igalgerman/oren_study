@@ -15,7 +15,7 @@ STEPS = """Dashboard steps (about 5 min):
  4. Paste it here when asked (nothing is shown while you paste)."""
 
 def gh(*a, inp=None):
-    r = subprocess.run(["gh", *a], input=inp, capture_output=True, text=True); return r.returncode, r.stdout
+    r = subprocess.run(["gh", *a], input=inp, capture_output=True, text=True, encoding="utf-8"); return r.returncode, r.stdout
 
 def main(check=False):
     """-> 0 done / already done, 1 nothing changed, 2 stopped half-way."""
