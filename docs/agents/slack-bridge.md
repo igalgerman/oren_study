@@ -82,3 +82,10 @@ One permanent process, `tools/runner/slack_io.py run` (rules in `slack_bridge.py
 - The dot's thread answer `FACTORY OK|NO dq-...` is accepted in both shapes Slack sends: plain, and `subtype: bot_message` with `bot_id`, from the dot's id only (any other bot or subtype stays refused).
 - The ~60 s `in:subtype` flag was the bridge's own pinned-message refresh: Slack sends it as `message_changed` with the sender only inside `message`. It is now recognised as our own echo (silent). A stranger's `message_changed` is still flagged `in:subtype`. A real owner DM reply (`message`, no subtype, `channel_type: im`) and the dot answer never hit that rule. If an owner DM reply still does not arrive, the app is missing the `message.im` event subscription (owner/executor check).
 - Test: `tools/runner/test_slack_threads.py` (section #1959).
+
+## Slack + dot acceptance, 5 scenarios (#1963)
+- Script: `python3 tools/runner/slack_accept.py [--live] [--deliver --as inspector] [--report PATH]`. One table: scenario, works / NOT WORKING / PENDING, evidence, reason. Exit 1 on any NOT WORKING. Test: `tools/runner/test_slack_accept.py`.
+- Default run = the real wired bridge on fake events with the LIVE id setup (the dot is ONE account, `dot_id` = `roy_id`). `--live` (executor, on the PC with the bridge): queues the real dot request and reads the proof from `.runs/slack_bridge.log` and `slack_state.json`; steps only the dot can start are `PENDING-LIVE`, never `works`.
+- `--deliver --as inspector`: the same table as short lines goes to the owner as a console notice AND a Slack DM.
+- Cause found (#1963): with `dot_id` = `roy_id` Tiers says role `dot`, and a `ROY REQUEST` was only handled for role `roy`, so the dot's request was swallowed (no inspector wake, no answer). Fixed (`ROY_ROLES`). Also an ACK/INFO reply is now accepted in a request's own thread.
+- Scenario 4 shows PENDING until the console owner-question card of #1961 is on main (`dot_request.py`).
