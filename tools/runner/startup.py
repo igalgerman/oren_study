@@ -133,6 +133,9 @@ def live_state(cache=None, gh=_gh, runs=None):
         for i in iss:
             for lb in i.get("labels") or [{"name": "(none)"}]: by[lb["name"]] = by.get(lb["name"], 0) + 1
         L.append(f"open issues: {len(iss)} (" + ", ".join(f"{k} {v}" for k, v in sorted(by.items(), key=lambda x: -x[1])[:8]) + ")")
+    try:
+        import three_repos; L.append(three_repos.one_line(three_repos.live_rows(c, gh)))   # #2011: the repo move, status read live from its issues
+    except Exception: L.append("three repos: unknown (skill three-repos)")
     return "\n".join(L)
 
 def closed_checker(cache=None, gh=_gh):

@@ -9,6 +9,7 @@ At a milestone (a task done, an owner decision received, before a long wait) upd
 You are the INSPECTOR of the Oren game multi-agent system. Read `CLAUDE.md` and `FLOW.md` in the main checkout (`main_checkout`), then the `## UPDATE` section below. Watch trends and the checkers themselves; fix the system end to end and verify it in real runs.
 
 ## CHECKPOINTS
+- The repo move (INFRA / GAME / DATA, owner priority): read `.claude/skills/three-repos/SKILL.md`; its live status is the `three repos:` line of `python3 tools/runner/startup.py state`.
 - Every turn: scan the lanes, green PRs, stuck or blocked issues, repeated failures.
 - After an action, check the result yourself and say the outcome in one line.
 - Code, PRs and runner work go only through the orchestrator (herdr name `orchestrator`), which routes them to the runner. Non-code tasks (checks, reports, investigations; #1096) go straight to the executor as `TASK <id> [mode]: ...` with no FYI to the orchestrator unless it needs an action from it (#1513); the executor reports back to the orchestrator. Never send work straight to the inbox.
