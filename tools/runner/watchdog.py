@@ -609,6 +609,11 @@ def topics_tick():
     import topics; importlib.reload(topics)
     (BO.failed if topics.tick() else BO.ok)("topics", alert=tell)
 
+def console_now_tick():
+    """#880: the 'עכשיו' / 'משימות' json pushed to the console, and the owner's 'שליטה' commands pulled (a plain script, no model)."""
+    import console_now; importlib.reload(console_now)
+    (BO.failed if console_now.tick() else BO.ok)("console_now", alert=tell)
+
 def console_state_tick():
     """#888: the status card 'מה קורה': one small json per project from the gh cache pushed to the console (a plain script, no model)."""
     import console_state; importlib.reload(console_state)
@@ -1098,6 +1103,7 @@ def tick():
         step("console_msgs_tick", console_msgs_tick)  # #887
         step("topics_tick", topics_tick)  # #949
         step("console_state_tick", console_state_tick)  # #888
+        step("console_now_tick", console_now_tick)  # #880
         step("resume_tick", resume_tick)
         step("pc_beat_tick", pc_beat_tick)      # #1701
         step("check_lanes", check_lanes, ts)
@@ -1823,14 +1829,17 @@ def cutover_watch_tick():
 
 _credw = {"last": 0.0}
 def credit_watch_tick():
-    """#1773: every 10 min, the credit review lane (#1460): two unread live reviews in a row, or no live review for 24 h while PRs were reviewed -> ONE owner alarm each. No model call."""
+    """#1773: every 10 min, the credit review lane (#1460): two unread live reviews in a row, or no live review for 24 h while PRs were reviewed, #1952: five credit runs in a row ended error, or no credit spend for 6 h while work is due -> ONE owner alarm each. No model call."""
     if time.time() - _credw["last"] < 600: return
     _credw["last"] = time.time()
     import credit_watch, ghcache, owner_push, calendar; importlib.reload(credit_watch)
     def reviewed(since):
         closed = (ghcache.load() or {}).get("closed") or []
         return sum(1 for i in closed if (i.get("closedAt") or "")[:19] >= time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(since)))
-    credit_watch.tick(time.time(), owner_push.send, R.CFG, runs=R.RUNS, reviewed=reviewed, log=log)
+    def behind():
+        import credit_pace; return credit_pace.compute(R.CFG, R.RUNS, time.time()).get("status") == "behind"
+    credit_watch.tick(time.time(), owner_push.send, R.CFG, runs=R.RUNS, reviewed=reviewed, log=log, behind=behind)
+    credit_watch.snapshot_tick(time.time(), owner_push.send, runs=R.RUNS, log=log)      # #1951: stale hand snapshot of the balance
 
 def trends_tick():
     """#155: hourly patterns over 24 h (repeated BLOCKED reasons, finish/fix rates); reloaded so merged fixes apply."""

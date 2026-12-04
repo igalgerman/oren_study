@@ -178,4 +178,14 @@ assert CP.compute(cfg, r, now, today)["status"] == "on pace", CP.compute(cfg, r,
 cmd = J.spawn_cmd("kid_text", "talents.js")
 assert cmd[1:3] == [str(Path(J.__file__)), "run"] and cmd[3:] == ["kid_text", "talents.js"], cmd
 assert J.main(["run", "nope", "x"], cfg=CFG, runs=runs()) == 2 and J.main(["bogus"], cfg=CFG, runs=runs()) == 2
+
+# #1952 a failed job run keeps the error text in its ledger row and in the credit error log (key masked)
+r = runs()
+async def boom(prompt, options):
+    raise RuntimeError("Command failed with exit code 1 " + KEY)
+    yield
+res = J.run_job("test_gap", "x", CFG, runs=r, env=ENV, query_fn=boom, file=Filed(), now=T0)
+assert res["status"] == "error" and "exit code 1" in res["note"] and KEY not in res["note"], res
+assert rows(r)[-1]["job"] == "test_gap" and "exit code 1" in rows(r)[-1]["note"] and KEY not in json.dumps(rows(r)), rows(r)
+assert "test_gap" in (Path(r) / "credit_errors.log").read_text(encoding="utf-8")
 print("ok #1870 credit lane extra jobs")
