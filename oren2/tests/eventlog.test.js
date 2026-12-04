@@ -492,6 +492,18 @@ function fakeD1() {
     ok('#1073 a page that ended with no page-hide is logged at the next load (its session, last mission, seconds since its last sign of life)', lost.some(e => e.k === 'lost' && e.psid === 'oldsess01' && e.n === 40 && e.lm === 'add-0' && e.ago >= 89 && e.ago <= 120), JSON.stringify(lost.map(e => ({ k: e.k, psid: e.psid, ago: e.ago }))));
     ok('#1073 the session start carries an anonymous device id and the build', lost.some(e => e.k === 'ss' && typeof e.did === 'string' && e.did.length >= 6 && e.ver), JSON.stringify(lost.filter(e => e.k === 'ss')));
     await c10.close();
+    // review of #1923: a normal close (pagehide, then the sends it starts) must NOT leave a 'lost' row at the next load; a bfcache restore lives on
+    const c11 = await b.newContext(L.VIEWPORT); await c11.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; });
+    await c11.route('**/api/log', r => r.abort()); const p11 = await c11.newPage(); await p11.goto(BASE + '/'); await p11.waitForFunction(() => window.OREN && window.OREN.family, null, { timeout: 20000 }); await sleep(300);
+    const sid11 = await p11.evaluate(async () => { dispatchEvent(new Event('pagehide')); await new Promise(r => setTimeout(r, 300)); return window.__EV.sid; });
+    const live11 = await p11.evaluate(() => JSON.parse(localStorage.getItem('oren4-evlive') || 'null'));
+    ok('#1073 after a normal page hide (and the send it starts) the heartbeat keeps its end flag', live11 && live11.sid === sid11 && live11.end === 1, JSON.stringify(live11));
+    const bf11 = await p11.evaluate(() => { const e = new Event('pageshow'); e.persisted = true; dispatchEvent(e); const a = JSON.parse(localStorage.getItem('oren4-evlive') || 'null'); dispatchEvent(new Event('pagehide')); return a; });
+    ok('#1073 a page restored from bfcache clears the end flag (it lives on)', bf11 && bf11.sid === sid11 && !bf11.end && bf11.t > 0, JSON.stringify(bf11));
+    await p11.goto('about:blank'); const p11b = await c11.newPage(); await p11.close(); await p11b.goto(BASE + '/'); await p11b.waitForFunction(() => window.OREN && window.OREN.family, null, { timeout: 20000 }); await sleep(300);
+    const lost11 = await p11b.evaluate(() => window.OREN.evBuf().filter(e => e.k === 'lost'));
+    ok('#1073 a normally closed page leaves no lost row at the next load', !lost11.some(e => e.psid === String(sid11).slice(0, 16)), JSON.stringify(lost11));
+    await c11.close();
     // 10: resize and orientation
     const rs = await p.evaluate(async () => { const O = window.OREN, n0 = window.__EV.n; window.dispatchEvent(new Event('resize')); window.dispatchEvent(new Event('resize')); window.dispatchEvent(new Event('orientationchange')); await new Promise(r => setTimeout(r, 900)); return O.evBuf().filter(e => e.i > n0).filter(e => e.k === 'rsz'); });
     ok('#1073 resize / orientation changes are logged once (debounced) with the new size', rs.length === 1 && rs[0].vw > 0 && rs[0].vh > 0, JSON.stringify(rs));
