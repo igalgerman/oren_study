@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import owner_order, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import owner_order, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -1469,6 +1469,7 @@ def canary_slot_text(issues):
 def pass_now(issues, gv=None, refuse=None):
     """#279: pass_choice with this PC's live inputs (governor, cloud refusal pause, PC load, core slots, issue locks)."""
     gv = gv or governor_now()
+    if diskwatch.stop_lanes_now(RUNS): return []        # #1863: disk free below disk_stop_gb: no new lanes (run_pass says why)
     return pass_choice(issues, local_lanes_now(pcload.busy(RUNS)), lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
                        core_held(), lambda n: FileLock(f"issue-{n}").held_by_other(), refuse=refuse, tester=tester_waits)
 
@@ -2712,6 +2713,15 @@ def sync_main(log=None, info=None, checkout=None):
     except Exception as e:
         info["act"] = "fail"; info.setdefault("why", repr(e))
         return f"sync error: {e!r}"
+
+def remove_merged_worktree(n, wt, log=None):
+    """#1863: after a merge remove the lane worktree and local branch (diskwatch.remove_merged), logged; falls back to nothing when GitHub is unreadable."""
+    rc, out = run(["gh", "pr", "list", "--state", "all", "--limit", "100", "--search", f"head:lane/{n}", "--json", "headRefName,state", "--repo", cur_repo()])
+    if rc: return False
+    try: prs = json.loads(out)
+    except ValueError: return False
+    return diskwatch.remove_merged(n, wt, lambda a, cwd=None: run(["git", *a], cwd=cwd or ROOT, log=log), prs,
+                                   lambda p: remove_worktree(p, log), lambda m: log_line(m))
 
 def remove_worktree(wt, log=None):
     """Remove a lane worktree. oren2/node_modules is a JUNCTION to the real modules: take the junction off alone first
@@ -4275,7 +4285,7 @@ def process_locked(issue, where="local"):
         if not finish_issue(n, merge_close_text(dep, pre, merged_proof(n)), live=live_proof_retry()):
             log_line(f"#{n}: not closed (no LIVE line, the live check failed, or it could not run: alarmed)")
         set_labels(n, remove=["in-progress"])
-        remove_worktree(wt, log)
+        remove_merged_worktree(n, wt, log)       # #1863: worktree + local branch, never with uncommitted work or an open PR
         close_windows(n)
         stat(n, lane, "deployed")
         starts.end_run(n)                       # #1425: a finished run: the next run of a rolling issue counts from 0
@@ -4559,6 +4569,7 @@ def run_pass():
     if dw: gv["why"] = dw; log_line(f"{now()} {dw}: no new cloud starts")
     pw = pause_why(refusal_state(), time.time())      # #1364: say a cloud refusal pause, with reason and end time
     if pw: gv["why"] = pw; log_line(f"{now()} {pw}")
+    if diskwatch.stop_lanes_now(RUNS): log_line(f"{now()} " + diskwatch.stop_text(diskwatch.free_gb_now(), CFG))   # #1863
     held = held_refuse()
     pairs = pass_now(issues, gv, held if DRY else (lambda n: held(n) or refuse_logged(n)))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
     wmap = {c["number"]: w for c, w in pairs}

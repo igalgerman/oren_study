@@ -602,6 +602,12 @@ def worktrees_if_due(log, now=None):
         gone = stale_worktrees(rows, json.loads(out))
     else: gone = []
     for p in gone: R.remove_worktree(p)
+    try:                                      # #1863: wt-* lane worktrees of merged/closed PRs older than a day (+ their local branch)
+        rc, out = gh("pr", "list", "--state", "all", "--limit", "500", "--json", "headRefName,state")
+        if not rc:
+            import diskwatch
+            diskwatch.sweep(lambda a, cwd=None: R.run(["git", *a], cwd=cwd or R.ROOT), json.loads(out), R.remove_worktree, log, now)
+    except Exception as e: log(f"disk sweep failed: {e!r}")
     st["worktrees_day"] = day; save_state(st)
     if gone: log(f"removed {len(gone)} stale helper worktree(s): " + " ".join(gone))
     return gone
