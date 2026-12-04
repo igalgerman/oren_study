@@ -50,6 +50,9 @@ jobs:
       # #1378: every step that runs in the game tree skips when there is none (INFRA after #797): the job stays green and bills ~nothing
       - name: Install playwright
         if: hashFiles('oren2/tests/run.sh') != ''
+        timeout-minutes: 7      # #1914: a hung install is cancelled as THIS step (named in the job), not as a bare job timeout; the action also prints 'timed out: shard N, step install'
+        env:
+          SHARD: ${{ matrix.shard }}
         uses: ./.github/actions/playwright
       - name: Shard split check
         if: hashFiles('oren2/tests/run.sh') != ''
@@ -154,6 +157,7 @@ jobs:
           python-version: '3.12'
       - name: Install playwright  # game-tree-ok: skipped unless tools/console is there; run.sh itself skips without the game tree
         if: hashFiles('tools/console/tests/run.sh') != ''
+        timeout-minutes: 5      # #1914: see the shard job
         uses: ./.github/actions/playwright
       - name: Console suites
         if: hashFiles('tools/console/tests/run.sh') != ''

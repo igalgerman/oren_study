@@ -36,6 +36,7 @@ grep -qE '^\| fixtures-budget-fast \| [0-9]+ \| 60 \| ok \|$' "$sum" || fail "no
 rm -f "$sum"
 # 5) #1914: HARD_BUDGET kills a hung shard and says which suite hung (not a bare cancelled job); progress lines go to the step summary as suites start and end
 sum=$(mktemp); t0=$(date +%s)
+node -e "setTimeout(()=>{},60000)" & bystander=$!   # an unrelated node process: the watchdog must kill only this run's own tree, never every node of the user
 out=$(SUITES_LIST="fixtures/budget-fast
 fixtures/budget-hang" BUDGET_FILE=tests/fixtures/budget.txt SUITES_SHARD= HARD_BUDGET=4 RETRY_ALONE=1 GITHUB_STEP_SUMMARY="$sum" bash tests/run.sh 2>&1); rc=$?
 [ "$rc" != 0 ] || fail "a hung shard did not fail the run: $out"
@@ -43,5 +44,9 @@ fixtures/budget-hang" BUDGET_FILE=tests/fixtures/budget.txt SUITES_SHARD= HARD_B
 grep -qE 'timed out: shard (all|[0-9]+/[0-9]+), test fixtures-budget-hang' <<<"$out" || fail "no 'timed out: shard N, test X' line: $out"
 grep -qE 'timed out: shard .*fixtures-budget-hang' "$sum" || fail "timeout not in the step summary: $(cat "$sum")"
 grep -qE 'start fixtures-budget-fast' "$sum" && grep -qE 'end fixtures-budget-fast [0-9]+s' "$sum" || fail "no start/end progress lines in the summary: $(cat "$sum")"
+sleep 1
+kill -0 "$bystander" 2>/dev/null || fail "the HARD_BUDGET watchdog killed an unrelated node process (pkill of every node)"
+kill "$bystander" 2>/dev/null
+pgrep -f "tests/fixtures/budget-hang.test.js" >/dev/null && fail "the hung fixture suite is still running after the watchdog"
 rm -f "$sum"
 echo "RESULT budget 5 0"

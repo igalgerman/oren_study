@@ -48,12 +48,15 @@ sumline(){ [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "$1" >>"$GITHUB_STEP_SUMMAR
 TIMED_OUT=""
 printf '%s\n' "${SUITES[@]}" | xargs -P "${JOBS:-6}" -I{} bash -c 'run_one "$@"' _ {} &
 XPID=$!
-if [ -n "${HARD_BUDGET:-}" ]; then ( sleep "$HARD_BUDGET"; touch tests/.tmp/hard_timeout; pkill -TERM -P "$XPID" 2>/dev/null; kill "$XPID" 2>/dev/null ) >/dev/null 2>&1 & WDOG=$!; fi
+# kill only THIS run's own tree (never `pkill node`: in a cloud session that would kill other runs, the shared browser and the CLI itself):
+# list the descendants of $1 first, stop $1 (xargs: no new suites), then TERM the listed ones (children before parents).
+descendants(){ local c; for c in $(pgrep -P "$1" 2>/dev/null); do descendants "$c"; echo "$c"; done; }
+kill_tree(){ local list; list=$(descendants "$1"); kill -TERM "$1" 2>/dev/null; [ -n "$list" ] && kill -TERM $list 2>/dev/null; return 0; }
+if [ -n "${HARD_BUDGET:-}" ]; then ( sleep "$HARD_BUDGET"; touch tests/.tmp/hard_timeout; kill_tree "$XPID" ) >/dev/null 2>&1 & WDOG=$!; fi
 wait "$XPID" 2>/dev/null
 if [ -e tests/.tmp/hard_timeout ]; then
   for r in tests/.tmp/logs/*.running; do [ -e "$r" ] && { k=$(basename "$r" .log.running); sumline "timed out: shard ${SUITES_SHARD:-all}, test $k (still running after ${HARD_BUDGET}s)"; TIMED_OUT="$TIMED_OUT $k"; }; done
   [ -z "$TIMED_OUT" ] && { sumline "timed out: shard ${SUITES_SHARD:-all}, test unknown (nothing running after ${HARD_BUDGET}s)"; TIMED_OUT=unknown; }
-  pkill -TERM node 2>/dev/null; pkill -f chromium 2>/dev/null
   RETRY_ALONE=""   # no rerun after a hang: the run is already out of time
 else [ -n "${WDOG:-}" ] && kill "$WDOG" 2>/dev/null; fi
 # check <suite>: sets p f secs bud st (ok | FAILED | SLOW = passed but over its budget)

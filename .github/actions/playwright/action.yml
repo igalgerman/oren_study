@@ -8,7 +8,12 @@ runs:
       working-directory: oren2
       run: |
         # #1760: npm i sometimes hangs until the job timeout: cap each try and retry
-        for i in 1 2 3; do timeout 150 npm i --no-save --no-package-lock playwright && break
-          [ $i = 3 ] && exit 1; echo "npm i playwright failed or hung, retry $i"; sleep $((i*5)); done
-        for i in 1 2 3; do npx playwright install --with-deps chromium && break
-          [ $i = 3 ] && exit 1; echo "playwright install failed, retry $i"; sleep $((i*10)); done
+        # #1914: the same for `playwright install` (a slow mirror ate 10-12 min of the 12 min job and the job ended as a bare 'cancelled'):
+        # every network command here has a `timeout` (checked by tools/test_ci_network_caps.py) and a time-out names the step and the shard.
+        # Normal install: 20-60 s, so 100 s per try x 3 tries leaves the job time for the suites. SHARD comes from the calling step's env.
+        capped(){ local what="$1" cap="$2"; shift 2; local rc=0
+          for i in 1 2 3; do timeout "$cap" "$@" && return 0; rc=$?
+            [ "$rc" = 124 ] && echo "timed out: shard ${SHARD:-all}, step install ($what, try $i, ${cap}s)" || echo "$what failed (exit $rc), try $i"
+            [ $i = 3 ] && return 1; sleep $((i*5)); done; }
+        capped "npm i playwright" 150 npm i --no-save --no-package-lock playwright || exit 1
+        capped "playwright install" 100 npx playwright install --with-deps chromium || exit 1
