@@ -48,7 +48,7 @@ function run(back){const LN=window.LEARN;let lv=1;
     fr.querySelectorAll('.pzplate').forEach(p=>{p.innerHTML=miniSVG.repeat(Math.min(val,MAXV));});};
   const setVal=v=>{val=Math.max(0,Math.min(MAXV,v));num.textContent=val;paint();};
   const hook=()=>{window.__pizza={friends:cur().f,each:cur().e,total:total(),round:i,level:lv,pairs:pairs.map(p=>({f:p.f,e:p.e}))};};
-  const show=first=>{const {f}=cur(),t=total();lock=false;missed=false;t0=Date.now();
+  const show=first=>{const {f}=cur(),t=total();lock=false;missed=false;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(cur().f+"x"+cur().e),{m:ID,lv});
     pbox.innerHTML=pizzaSVG(t);
     fr.innerHTML=Array.from({length:f},(_,k)=>`<div class="pzfriend">${faceSVG(joined+k)}<div class="pzplate"></div></div>`).join('');
     setVal(0);say.textContent=first?INTRO:sayT(t)+' '+sayF(f);T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
@@ -57,10 +57,10 @@ function run(back){const LN=window.LEARN;let lv=1;
     setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
   q('.pzminus').onclick=()=>{if(!lock)setVal(val-1);};q('.pzplus').onclick=()=>{if(!lock)setVal(val+1);};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const {f,e}=cur();
-    if(val!==e){if(!missed){missed=true;err++;if(LN&&LN.record)try{LN.record(SK,false,true,Date.now()-t0);}catch(x){}}
+    if(val!==e){if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}
       O.sfx.no();const m=val*f<total()?LEFT:SHORT;say.textContent=m;O.say(T.spk(m));return;}
     lock=true;chk.disabled=true;
-    if(!missed&&LN&&LN.record)try{LN.record(SK,true,true,Date.now()-t0);}catch(x){}
+    if(!missed&&LN&&LN.record)try{(O.evAns&&O.evAns(1,{m:ID,lv,tr:0}),LN.record(SK,true,true,Date.now()-t0));}catch(x){}
     const g=missed?1:2;gems+=g;O.addGems(g,chk);O.sfx.ok(i);
     /* the world changes: everybody has an equal share and is happy, and the fed friends join the party row on top */
     fr.querySelectorAll('.pzfriend').forEach(x=>x.classList.add('happy'));

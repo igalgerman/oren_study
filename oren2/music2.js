@@ -121,8 +121,8 @@ function lesson(key,qs,back){const [id,title,max]=ALL[key];const lvl=ST()[key];l
   if(key==='rhy'&&window.LESSONS)s.appendChild(window.LESSONS.againBtn(rhyLessons(),back,()=>rhyRun(back)));
   if(key==='read'&&window.LESSONS)s.appendChild(window.LESSONS.againBtn('mus-staff',back,()=>readRun(back)));
   const sk=skAt(key,lvl);if(KN)KN.begin('music',()=>wrap.isConnected&&!s.hidden);
-  const show=()=>{const q=qs[i];T.hudT(title,T.progressBar(i,qs.length));wrap.innerHTML='';T.setKey(null);CUR=KIND[q.k](q,wrap,(e,first,el)=>{if(KN&&(q.rv||sk))KN.hit(q.rv||sk.id,!!first);done(e,first,el);});};
-  function done(e,first,el){err+=e;const g=first?2:e>=2&&!el?0:1;if(g){gems+=g;O.addGems(g,el||wrap);O.floatText(el||wrap,'+'+g);}
+  const show=()=>{const q=qs[i];if(O.evQ)O.evQ(id+'|'+i+':'+q.k,{m:id,lv:lvl});/* #1924 question event: ids and numbers only */T.hudT(title,T.progressBar(i,qs.length));wrap.innerHTML='';T.setKey(null);CUR=KIND[q.k](q,wrap,(e,first,el)=>{if(KN&&(q.rv||sk))KN.hit(q.rv||sk.id,!!first);done(e,first,el);});};
+  function done(e,first,el){if(O.evAns)O.evAns(!!first,{m:id,lv:lvl,tr:e|0});err+=e;const g=first?2:e>=2&&!el?0:1;if(g){gems+=g;O.addGems(g,el||wrap);O.floatText(el||wrap,'+'+g);}
     setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i<qs.length)show();else finish();},D(e>=2?2200:1300));}
   function finish(){CUR=null;T.setKey(null);const st=err<=Math.max(1,items*.1)?3:err<=Math.max(3,items*.3)?2:1;const up=st>=2&&lvl<max;const m2=ST();if(up)m2[key]=lvl+1;if(KN)KN.end('music');
     /* #615 a good play round (not free play) counts toward the theory; the round that opens it says so */

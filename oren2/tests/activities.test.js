@@ -25,6 +25,8 @@ const URL=L.URL;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    const t=await p.evaluate(()=>{const q=window.__learn;if(q&&q.type){q.type(q.ans);return 1;}const d=document.querySelector('.lnchk .btnrow .bigbtn');if(d){d.click();return 2;}return 0;});
    if(!t){await click('#sTal .lnpaper .btnrow .bigbtn');await sleep(200);await click('.lnchk .btnrow .bigbtn');}await sleep(300);};
  const SCI=async()=>{await p.evaluate(()=>window.EXPLORE2.step());await sleep(1300);await p.evaluate(()=>{const b=document.querySelector('#sTal .e2simbtn');if(b)b.click();});await sleep(3200);await p.evaluate(()=>{const b=document.querySelector('#sTal .e2next');if(b)b.click();});await sleep(300);for(let k=0;k<12&&!(await ovOpen());k++){await p.evaluate(()=>{const b=[...document.querySelectorAll('#sTal .bigbtn')].find(x=>x.offsetParent&&!x.disabled);if(b)b.click();});await sleep(200);}};
+/* activities that are not questions (stories, free play, canvas, pet, breathing...) or that have their own suite */
+ const EVSKIP=new Set(['art-draw','art-gal','mind-breath','mind-feel','mind-jar','mind-sounds','mind-scan','story-new','mus-piano','type-lessons','type-rain','code-maze']);
 const S={
   'read-rc':THK,'think-pat':THK,'think-ana':THK,'think-ser':THK,'think-rel':THK,'think-mat':THK,'think-sen':THK,
   'ln-math':LNM,'ln-paper':LNP,
@@ -99,12 +101,22 @@ const S={
     let r='scribble-> '+f;await click('#sTal .bigbtn.plain');
     for(let k=0;k<4;k++){const sc=await p.evaluate(()=>{window.__wr.fill();return window.__wr.score();});r+=` | cov ${sc.cov.toFixed(2)} out ${sc.out.toFixed(2)}`;await p.evaluate(()=>window.__wr.ok());await sleep(300);}return r;},
  };
- for(const id of ids){await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.TAL.openHub();});await sleep(80);const e0=errs.length;
+ for(const id of ids){await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.TAL.openHub();});await sleep(80);const e0=errs.length;const ev0=await p.evaluate(()=>window.__EV.n);
    const avail=await p.evaluate(id=>{const a=window.TAL.ACT[id];return !a.avail||a.avail();},id);if(!avail){res.push(`---- ${id}: unavailable here (dictation)`);continue;}
    if(id==='write-trace'){await p.evaluate(()=>window.TAL.ACT['write-trace'].run(()=>{}));await sleep(100);await click('#sTal .btnrow .bigbtn');}
    else if(id.startsWith('story-')){await p.evaluate(id=>window.TAL.ACT[id].run(()=>{}),id);await sleep(100);for(let k=0;k<6&&await p.evaluate(()=>!!document.querySelector('#sTal .stgo'));k++){await click('#sTal .btnrow .bigbtn:last-child');await sleep(150);}}
    else if(id!=='code-maze')await p.evaluate(id=>window.TAL.ACT[id].run(()=>{}),id);
    await sleep(150);let extra='';
    if(S[id])extra=await S[id]()||'';else if(!(await quizLoop()))extra='QUIZ NOT DONE';
-   await sleep(200);const st=await tl(id);res.push(`${(st>0||extra==='skip')&&!/^(BAD|NO DONE)/.test(String(extra))?'PASS':'FAIL'} ${id}: stars ${st} ${extra} errs ${errs.length-e0}`);}
+   await sleep(200);
+   /* #1924 every played activity logs a question event and an answer event (right/wrong, time, level): ids and numbers only (#786) */
+   { const evs=await p.evaluate(n=>window.OREN.evBuf().filter(e=>e.i>n),ev0),qs=evs.filter(e=>e.k==='q'),as=evs.filter(e=>e.k==='ans');
+     const bad=[...qs,...as].filter(e=>Object.entries(e).some(([k,v])=>k!=='x'&&typeof v==='string'&&/[\u0590-\u05ff]/.test(v)));
+     if(process.env.EVDBG)console.log(id,JSON.stringify(evs.slice(0,4)));if(EVSKIP.has(id)||extra==='skip'){}else if(!(qs.length>=1&&as.length>=1&&as.every(e=>(e.ok===0||e.ok===1)&&e.ms>=0)&&qs.every(e=>e.lv!=null)&&as.every(e=>e.lv!=null)&&!bad.length))res.push(`FAIL ${id}: events q ${qs.length} ans ${as.length} no level/ok/ms or free text ${JSON.stringify(bad[0]||'')}`);} 
+   const st=await tl(id);res.push(`${(st>0||extra==='skip')&&!/^(BAD|NO DONE)/.test(String(extra))?'PASS':'FAIL'} ${id}: stars ${st} ${extra} errs ${errs.length-e0}`);}
+ /* #1924 the rhythm drum is not listed as available here, so it is run directly: 4 rounds -> 4 question events, 4 answer events with the number of beats as level */
+ { const n0=await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.__EV.buf=[];const n=window.__EV.n;window.TAL.ACT['mus-rhythm'].run(()=>{});return n;});
+   for(let k=0;k<12&&!(await ovOpen());k++){await click('#sTal .bigbtn');await sleep(30);await p.evaluate(()=>{const on=window.__rhythm.onsets();on.forEach(t=>setTimeout(()=>window.__rhythm.tap(),Math.max(0,t-performance.now())));});await sleep(1500);}
+   const evs=await p.evaluate(n=>window.OREN.evBuf().filter(e=>e.i>n),n0),qs=evs.filter(e=>e.k==='q'),as=evs.filter(e=>e.k==='ans');
+   res.push((qs.length===4&&as.length===4&&as.every(e=>(e.ok===0||e.ok===1)&&e.ms>=0&&e.lv>=1)&&qs.every(e=>e.lv>=1)?'PASS':'FAIL')+` #1924 mus-rhythm: q ${qs.length} ans ${as.length} ${JSON.stringify(as[0]||{})}`);}
  res.push((errs.length?'FAIL':'PASS')+' no JS errors '+errs.slice(0,8).join(' | '));await b.close();L.finish('activities',res);})();

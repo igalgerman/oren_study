@@ -991,10 +991,10 @@ function tiles(s,o,done){let k=0,err=0,miss=0,HB=null;s.innerHTML='';if(o.tip)O.
   shuffle(o.tiles.map((x,i)=>[x,i])).forEach(([x])=>{const b=h('button','chb tx'+(o.big?' big2':''),x);b.dataset.t=x;b.onclick=()=>tap(b);row.appendChild(b);});
   s.appendChild(row);s.appendChild(fb);
   /* #634 the event log counts this as a question (the owner's summary showed read-build with 0 questions) */
-  if(O.evQ)O.evQ(o.whole||o.need.join(' '),{m:o.m||''});
+  if(O.evQ)O.evQ(o.whole||o.need.join(' '),{m:o.m||'',lv:o.lv|0});
   const nextT=()=>k<o.need.length?[...row.children].find(y=>!y.disabled&&y.dataset.t===o.need[k]):null;
   const fill=(j,x)=>{const sl=card.querySelectorAll('.slot2')[j];sl.textContent=x;sl.classList.add('on');};
-  const complete=g=>{if(O.evAns)O.evAns(!err,{m:o.m||'',x:err});sfx.ok(1);card.querySelector('.slots').classList.add('flash');if(g){O.addGems(g,card);O.floatText(card,'+'+g);}if(o.end)o.end(card);setTimeout(()=>{if(card.isConnected)done(err,g);},D(g?1400:4200));};
+  const complete=g=>{if(O.evAns)O.evAns(!err,{m:o.m||'',lv:o.lv|0,x:err});sfx.ok(1);card.querySelector('.slots').classList.add('flash');if(g){O.addGems(g,card);O.floatText(card,'+'+g);}if(o.end)o.end(card);setTimeout(()=>{if(card.isConnected)done(err,g);},D(g?1400:4200));};
   function tap(b){if(b.disabled||k>=o.need.length)return;const x=b.dataset.t;
     if(x===o.need[k]){fill(k,x);b.disabled=true;b.classList.add('ok');k++;miss=0;sfx.pop(k);fb.textContent='';row.querySelectorAll('.show').forEach(y=>y.classList.remove('show'));
       if(k===o.need.length)complete(HB&&HB.step?1:2);}
