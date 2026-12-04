@@ -559,7 +559,7 @@ def page(m):
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>Oren game: status {hhmm(now)}</title><style>{CSS}</style></head><body><main>'
             f'<h1>Oren game: work status</h1><div class="sub">Updated {time.strftime("%a %d %b %H:%M", time.localtime(now))} (Israel time). '
-            f'For fresh numbers run tools\\dashboard.cmd again.</div>'
+            f'For fresh numbers see the console (עכשיו) or run python tools/runner/dashboard.py again.</div>'
             f'{top}<div class="tiles">{tiles}</div><div class="sub">Lanes: {m["lanes"]}{" · " + e(m["governor"]) if m.get("governor") else ""}</div>{pc_div(m.get('privacy'), e)}{f'<div class="sub">{e(m["github"])}</div>' if m.get("github") else ""}{f'<div class="sub">{e(m["progress"])}</div>' if m.get("progress") else ""}{f'<div class="sub">Canary: {e(m["canary"])}</div>' if m.get("canary") else ""}{pc_div(m.get('pc'), e)}{f'<pre class="sub"{chr(32)}style="white-space:pre-wrap">{e(m["usage"])}</pre>' if m.get("usage") else ""}{qcard}{needs}{bottom}{timeline}{cloud}{projects_card()}{_health_card(m)}{_ai_card(m)}'
             f'<h2 class="more">More details</h2><div class="sub">Everything else is here. Click a line to open it.</div>'
             f'{lists}{recent}{truth}{charts}{speed}{_ov_card(m)}{how}</main></body></html>')
@@ -609,7 +609,7 @@ def _ai_card(m):
     a = m.get("ai")
     if not a:
         return ('<section class="card"><h2>AI assessment <span class="tag">AI</span></h2><div class="sub">Not written yet. '
-                'The watchdog writes it every hour. For one now, run tools\\dashboard_ai.cmd.</div></section>')
+                'The watchdog writes it every hour. For one now, run python tools/runner/dashboard.py --ai.</div></section>')
     old = m["now"] - a.get("at", 0) > 2 * 3600
     pts = [re.sub(r"^(?:[-•]|\*(?!\*))\s*", "", l.strip()) for l in a["text"].splitlines() if l.strip()]   # drop a bullet mark, keep **bold**
     return (f'<section class="card"><h2>AI assessment <span class="tag">AI</span></h2>'

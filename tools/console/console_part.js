@@ -1,6 +1,6 @@
 /* #869 owner console: questions + notices in D1, first answer wins. Three separate keys (Pages secrets, never in the repo):
    CONSOLE_PUSH_KEY creates/updates, CONSOLE_READ_KEY lists, CONSOLE_ANSWER_KEY answers. One key opens only its own door. */
-const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);";
+const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);";
 const conDbs=new WeakSet();/* tables created once per DB binding */
 async function conAuth(req,secret){const k=req.headers.get('x-console-key')||'';if(!k||!secret)return false;return (await sha(k))===(await sha(secret));}
 const conStr=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n;
@@ -133,6 +133,33 @@ async function consoleApi(req,env,u){
   const v=conTopicsClean(o);if(!v)return J({error:'bad request'},400);
   await env.DB.prepare('INSERT OR REPLACE INTO topics_view(id,at,body) VALUES(1,?,?)').bind(Date.now(),JSON.stringify(v)).run();
   return J({ok:true,topics:v.topics.length});}
+ /* #880 'שליטה': the owner's taps are queued here (ANSWER key only), the watchdog PULLS them (read key) and acknowledges (push key); nothing connects into the PC.
+    Commands: mode fast|normal|save, freeze (stop), unfreeze (continue), undo (needs confirm:true = the page's second tap). There is no release command. */
+ if(p==='/api/console/cmd'){
+  if(!post)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
+  if(!conCmdOk(o))return J({error:'bad request'},400);
+  if(o.cmd==='undo'&&o.confirm!==true)return J({error:'undo needs the second confirm'},400);
+  const now=Date.now();
+  const dup=await env.DB.prepare("SELECT id FROM console_cmds WHERE cmd=? AND IFNULL(arg,'')=? AND status='queued'").bind(o.cmd,o.arg||'').first();
+  if(dup)return J({ok:true,id:dup.id,queued:false});
+  const r=await env.DB.prepare('INSERT INTO console_cmds(cmd,arg,confirm,created_at) VALUES(?,?,?,?)').bind(o.cmd,o.arg||null,o.confirm===true?1:0,now).run();
+  return J({ok:true,id:r&&r.meta?r.meta.last_row_id:null,queued:true});}
+ if(p==='/api/console/cmds'){
+  if(!get)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  const rows=((await env.DB.prepare('SELECT id,cmd,arg,confirm,status,created_at,done_at,result FROM console_cmds ORDER BY id DESC LIMIT 20').all()).results)||[];
+  return J({cmds:rows.map(r=>({...r,confirm:r.confirm===1})).reverse()});}
+ if(p==='/api/console/cmd-done'){
+  if(!post)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
+  if(!Number.isInteger(o.id)||(o.result!=null&&!conStr(o.result,120)))return J({error:'bad request'},400);
+  await env.DB.prepare("UPDATE console_cmds SET status='done',done_at=?,result=? WHERE id=? AND status='queued'").bind(Date.now(),o.result||null,o.id).run();
+  return J({ok:true});}
+ if(p==='/api/console/now'){
+  if(!get)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  const r=(await conStates(env,'now'))[0];return J(r?{at:r.at,repo:r.repo,...r.state}:{at:null});}
  /* #888 per-project status ('מה קורה'): the watchdog pushes ONE small json per project (push key, at most 10 KB), the card reads them (read key).
     Shared with #880 (one table, one push). Only counts and scrubbed issue titles; never play data (#786). `at` = the push time (the card's 'ישן' test). */
  if(p==='/api/console/state'){
@@ -141,7 +168,7 @@ async function consoleApi(req,env,u){
   if(get){const pj=u.searchParams.get('project');if(pj!=null&&!conStr(pj,60))return J({error:'bad request'},400);return J({states:await conStates(env,pj)});}
   if(!conStr(o.project,60)||!conRepo(o.repo))return J({error:'bad request'},400);
   if(new TextEncoder().encode(JSON.stringify(o.state==null?null:o.state)).length>CON_STATE_MAX)return J({error:'too big (max '+CON_STATE_MAX+' bytes)'},413);
-  const v=(o.project==='health'?conHealthClean:conStateClean)(o.state);if(!v)return J({error:'bad request'},400);
+  const v=(o.project==='health'?conHealthClean:o.project==='now'?conNowClean:conStateClean)(o.state);if(!v)return J({error:'bad request'},400);
   await env.DB.prepare('INSERT OR REPLACE INTO console_state(project,repo,json,at) VALUES(?,?,?,?)').bind(o.project,o.repo,JSON.stringify(v),Date.now()).run();
   return J({ok:true});}
  return J({error:'not found'},404);}
@@ -420,6 +447,21 @@ function conStateClean(o){
  const ts=o.titles==null?[]:o.titles;if(!Array.isArray(ts)||ts.length>8)return null;out.titles=[];
  for(const t of ts){if(!t||!Number.isInteger(t.n)||!sx(t.t,120))return null;out.titles.push({n:t.n,t:t.t});}
  return out;}
+/* #880 the 'עכשיו' / 'משימות' json (project 'now', tools/runner/console_now.py): lanes, the governor line, running / blocked / waiting issues, the last deploy, the stop flag and the lane mode.
+   Only these fields are kept (counts, scrubbed short titles; no play data can ride along, #786). */
+function conNowClean(o){
+ const nn=x=>Number.isInteger(x)&&x>=0&&x<=100000,sx=(x,n)=>typeof x==='string'&&x.length<=n;
+ if(!o||typeof o!=='object'||Array.isArray(o)||!sx(o.lanes||'',300)||!sx(o.governor||'',300)||!sx(o.mode||'',60)||typeof o.frozen!=='boolean')return null;
+ const out={lanes:o.lanes||'',governor:o.governor||'',mode:o.mode||'',frozen:o.frozen,counts:{},running:[],blocked:[],tasks:[],deploy:null};
+ const c=o.counts||{};for(const k of ['running','needs_you','blocked','waiting','ready']){const v=c[k]==null?0:c[k];if(!nn(v))return null;out.counts[k]=v;}
+ const list=(a,max,f)=>{if(a==null)return true;if(!Array.isArray(a)||a.length>max)return false;for(const x of a){if(!x||!Number.isInteger(x.n)||!sx(x.t,120)||!f(x))return false;}return true;};
+ if(!list(o.running,12,x=>sx(x.step||'',40)&&(x.min==null||nn(x.min)))||!list(o.blocked,10,x=>true)||!list(o.tasks,30,x=>/^(needs_you|ready|waiting)$/.test(x.s)&&sx(x.p||'',4)))return null;
+ out.running=(o.running||[]).map(x=>({n:x.n,t:x.t,step:x.step||'',min:x.min==null?null:x.min}));
+ out.blocked=(o.blocked||[]).map(x=>({n:x.n,t:x.t}));
+ out.tasks=(o.tasks||[]).map(x=>({n:x.n,t:x.t,s:x.s,p:x.p||'-'}));
+ if(o.deploy!=null){if(typeof o.deploy!=='object'||!Number.isFinite(o.deploy.at)||typeof o.deploy.ok!=='boolean')return null;out.deploy={at:Math.floor(o.deploy.at),ok:o.deploy.ok};}
+ return out;}
+const conCmdOk=o=>(o.cmd==='mode'&&/^(fast|normal|save)$/.test(o.arg||''))||(/^(freeze|unfreeze|undo)$/.test(o.cmd||'')&&o.arg==null);
 /* #1726 the system-health card (project 'health', tools/runner/health_act.py build_card): the word, 'N מתוך M תקינים', the red list with its state, self-fixes in 24 h.
    Only these fields are kept (no play data can ride along, #786); at most 200 reds, 10 KB in all (checked before). */
 function conHealthClean(o){
@@ -431,7 +473,7 @@ function conHealthClean(o){
  if(o.more_reds!=null){if(!nn(o.more_reds))return null;out.more_reds=o.more_reds;}
  return out;}
 async function conStates(env,project){
- const rows=((await env.DB.prepare('SELECT project,repo,json,at FROM console_state'+(project?' WHERE project=?':'')+' ORDER BY project LIMIT 100').bind(...(project?[project]:[])).all()).results)||[];
+ const rows=((await env.DB.prepare('SELECT project,repo,json,at FROM console_state WHERE '+(project?'project=?':"project<>'now'")+' ORDER BY project LIMIT 100').bind(...(project?[project]:[])).all()).results)||[];
  return rows.map(r=>{let s={};try{s=JSON.parse(r.json);}catch(e){}return {project:r.project,repo:r.repo,at:r.at,state:s};});}
 /* ONE pure function (also run by the card, and tested alone): the pushed rows + the chosen project (or none = all) + now (ms) -> what the card draws.
    A card is stale ('ישן: אולי המחשב כבוי') when its push is older than 30 min; the watchdog pushes at least every 10 min while the PC is on. */

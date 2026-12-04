@@ -337,6 +337,32 @@ const path = require('path');
       ok('state api: unknown fields are dropped (only the known ones are stored)', !JSON.stringify(sq.prepare('SELECT json FROM console_state').all()).includes('junk') && (await bad({ ...S('extra'), state: { ...S('extra').state, junk: 'x' } })) === 200 && !sq.prepare("SELECT json FROM console_state WHERE project='extra'").get().json.includes('junk'));
       ok('state api: only POST pushes, only GET reads', (await api(S('game'), 'pk', 'PUT')).status === 405);
       sq.exec("DELETE FROM console_state WHERE project NOT IN ('game','infra')");
+      // ----- #880 the 'עכשיו' / 'משימות' row (project 'now') and the 'שליטה' command queue -----
+      const NOW = { lanes: 'local 1/3 · cloud 0/2', governor: '3 lanes | rule: ok', mode: 'FAST until 21:00', frozen: false, counts: { running: 1, needs_you: 1, blocked: 1, waiting: 0, ready: 2 },
+        running: [{ n: 7, t: 'רץ', step: 'building', min: 12 }], blocked: [{ n: 8, t: 'חסום' }], tasks: [{ n: 9, t: 'מוכן', s: 'ready', p: 'P2' }, { n: 10, t: 'שלך', s: 'needs_you', p: '-' }],
+        deploy: { at: Math.floor(Date.now() / 1000) - 600, ok: true }, junk: 'x' };
+      ok('now api: the push key stores the row, junk is dropped', (await api({ project: 'now', repo: 'o/r', state: NOW }, 'pk')).status === 200 && !sq.prepare("SELECT json FROM console_state WHERE project='now'").get().json.includes('junk'));
+      ok('now api: the project cards never list the now row, but /now reads it (read key only)', !(await (await api(null, 'rk')).json()).states.some(x => x.project === 'now')
+        && (await w('/api/console/now', { headers: { 'x-console-key': 'pk' } }, senv)).status === 403
+        && (n => n.governor === '3 lanes | rule: ok' && n.running[0].n === 7 && n.tasks.length === 2 && n.deploy.ok === true && n.frozen === false && Math.abs(n.at - Date.now()) < 5000)(await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json()));
+      const badNow = async st => (await api({ project: 'now', repo: 'o/r', state: st }, 'pk')).status;
+      ok('now api: bad shapes are refused (400), more than 10 KB is refused (413)', (await badNow({ ...NOW, frozen: 'no' })) === 400 && (await badNow({ ...NOW, tasks: [{ n: 1, t: 'x', s: 'running', p: 'P1' }] })) === 400
+        && (await badNow({ ...NOW, running: new Array(13).fill({ n: 1, t: 'x', step: 's' }) })) === 400 && (await badNow({ ...NOW, junk: 'x'.repeat(11000) })) === 413);
+      const cmd = (o, k, m) => w('/api/console/cmd', { method: m || 'POST', headers: { 'x-console-key': k }, body: JSON.stringify(o) }, { ...senv, CONSOLE_ANSWER_KEY: 'ak' });
+      const cmds = k => w('/api/console/cmds', { headers: { 'x-console-key': k } }, senv);
+      ok('cmd api: only the answer key queues (not push, not read, not none)', (await cmd({ cmd: 'freeze' }, 'pk')).status === 403 && (await cmd({ cmd: 'freeze' }, 'rk')).status === 403 && (await cmd({ cmd: 'freeze' }, '')).status === 403 && sq.prepare('SELECT COUNT(*) n FROM console_cmds').get().n === 0);
+      ok('cmd api: mode fast|normal|save, freeze, unfreeze are queued', (await (await cmd({ cmd: 'mode', arg: 'fast' }, 'ak')).json()).queued === true && (await cmd({ cmd: 'freeze' }, 'ak')).status === 200 && (await cmd({ cmd: 'unfreeze' }, 'ak')).status === 200 && (await cmd({ cmd: 'mode', arg: 'save' }, 'ak')).status === 200);
+      ok('cmd api: the same command queued twice is one row', (await (await cmd({ cmd: 'freeze' }, 'ak')).json()).queued === false && sq.prepare("SELECT COUNT(*) n FROM console_cmds WHERE cmd='freeze'").get().n === 1);
+      const bc = async o => (await cmd(o, 'ak')).status;
+      ok('cmd api: no release, no unknown mode, no arg where none belongs, no junk', (await bc({ cmd: 'release' })) === 400 && (await bc({ cmd: 'mode', arg: 'turbo' })) === 400 && (await bc({ cmd: 'mode' })) === 400 && (await bc({ cmd: 'freeze', arg: 'x' })) === 400 && (await bc({})) === 400 && (await w('/api/console/cmd', { headers: { 'x-console-key': 'ak' } }, { ...senv, CONSOLE_ANSWER_KEY: 'ak' })).status === 405);
+      ok('cmd api: undo needs the second confirm: without it nothing is queued', (await bc({ cmd: 'undo' })) === 400 && (await bc({ cmd: 'undo', confirm: 'yes' })) === 400 && sq.prepare("SELECT COUNT(*) n FROM console_cmds WHERE cmd='undo'").get().n === 0 && (await bc({ cmd: 'undo', confirm: true })) === 200 && sq.prepare("SELECT confirm FROM console_cmds WHERE cmd='undo'").get().confirm === 1);
+      const q1 = (await (await cmds('rk')).json()).cmds;
+      ok('cmds api: the read key pulls them in order (the push key and a stranger cannot)', q1.map(c => c.cmd).join() === 'mode,freeze,unfreeze,mode,undo' && q1.every(c => c.status === 'queued') && q1[4].confirm === true && (await cmds('pk')).status === 403 && (await cmds('x')).status === 403);
+      const done = (o, k) => w('/api/console/cmd-done', { method: 'POST', headers: { 'x-console-key': k }, body: JSON.stringify(o) }, senv);
+      ok('cmd-done api: only the push key acknowledges, once; a done command is not queued again', (await done({ id: q1[1].id, result: 'freeze started' }, 'rk')).status === 403 && (await done({ id: q1[1].id, result: 'freeze started' }, 'pk')).status === 200
+        && (await done({ id: q1[1].id, result: 'again' }, 'pk')).status === 200 && sq.prepare('SELECT status,result FROM console_cmds WHERE id=?').get(q1[1].id).result === 'freeze started' && (await done({ id: 'a' }, 'pk')).status === 400
+        && (await (await cmd({ cmd: 'freeze' }, 'ak')).json()).queued === true);
+      sq.exec('DELETE FROM console_cmds'); sq.exec("DELETE FROM console_state WHERE project='now'");
       // the pure view: the project switcher, the stale line, the "ago" text
       const SV = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conStatusView[\s\S]*?(?=\n\/\* end conStatusView)/.exec(require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'))[0]))).default;
       const rows = (await (await api(null, 'rk')).json()).states, nowMs = Date.now(), MIN = 6e4;
