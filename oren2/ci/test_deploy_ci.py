@@ -301,6 +301,29 @@ assert "vars.PREVIEW_PROJECT != ''" in pm and "DEPLOY_ENABLED" not in pm and "ne
 assert "PREVIEW: '1'" in pm and "PAGES_PROJECT: ${{ vars.PREVIEW_PROJECT }}" in pm and "deploy_ci.py compare" in pm and "oren-game\n" not in pm
 assert "statuses: write" in pm and "context=preview-compare" in pm and "steps.cmp.outcome" in pm and "always() && steps.pv.outputs.ran == 'true'" in pm   # #1372: the switch reads this status
 assert "state=success" in pm and "state=failure" in pm and "$OUTCOME\" = success" in pm                                    # only a green compare is success
+# #2069: a preview has no voice key (/api/tts/status answers 503): compare must not need it (D1 bound included), yet a real save failure still fails
+def _fake(save_ok):
+    store = {}
+    def req(method, url, body=None, headers=None):
+        if url.endswith("/api/tts/status"): return 503, "no key"
+        if "/api/save/" in url:
+            if not save_ok: return 500, "boom"
+            if method == "PUT": store[url] = body; return 200, "{}"
+            if method == "GET": return (200, store[url]) if url in store else (404, "")
+            store.pop(url, None); return 200, "{}"
+        return 200, "<html>"
+    return req
+_real_req, _real_sleep = d._req, d.time.sleep
+d.time.sleep = lambda s: None
+try:
+    d._req = _fake(True)
+    assert d.compare("P", "P", fetch=pages.get, wait=0)[0] == 0                       # 503 no key on the preview: passes
+    assert all(ok for _, ok in d.smoke("P", tries=1, skip=("/api/tts/status", "D1 bound")))
+    assert dict(d.smoke("P", tries=1))["D1 bound"] is False                           # production smoke (no skip) still checks D1 bound
+    d._req = _fake(False)
+    assert d.compare("P", "P", fetch=pages.get, wait=0)[0] == 1                       # a real save failure still fails
+finally:
+    d._req, d.time.sleep = _real_req, _real_sleep
 print("ok preview of main + compare (#815)")
 
 
