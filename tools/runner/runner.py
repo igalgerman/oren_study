@@ -2587,7 +2587,7 @@ class MergeOkWaiting(GateUnreadable):
 
 def is_transient(e):
     """#284: a gh/git call that timed out under load is not the issue's fault: retry next pass, never BLOCK. #908: so is an unreadable owner gate."""
-    return isinstance(e, (subprocess.TimeoutExpired, GateUnreadable))
+    return isinstance(e, (subprocess.TimeoutExpired, GateUnreadable, remote.ReadRefused))   # #2075: a refused GitHub read
 
 # #365: inside a watchdog tick (tick_mode) every call is bounded: no timeout -> TICK_TIMEOUT_S, a timeout is an rc-124 answer (never
 # raises), a rate limit is not slept on (ghcache), and after one gh timeout the tick's other gh calls fail at once. Threads keep their own rules.
@@ -3244,7 +3244,8 @@ def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, po
 def cloud_job(n, kind, text="", pr_for=None, start=None):
     """#289 (ORCHESTRATOR.md): the orchestrator's review / fix of issue n's PR as a cloud session, never a local sub-agent.
     kind review -> the cloud reviewer prompt (#134); fix -> the cloud fix prompt with the points in text. -> one line."""
-    pr, br = (pr_for or (lambda k: remote.pr_for(k, run=run)))(n)
+    try: pr, br = (pr_for or (lambda k: remote.pr_for(k, run=run)))(n)
+    except remote.ReadRefused as e: return f"RESULT: STUCK GitHub read refused: {e} (#2075, retry later)"
     if not pr: return f"no open PR for #{n}"
     task = remote_review_prompt(n, pr) if kind == "review" else remote_fix_prompt(n, text, br)
     if kind != "review":                              # #1473: one fix round per PR head; the lock stays until the head moves or its time limit
@@ -3698,7 +3699,8 @@ def ci_integrate(n, wt, log, over=None, sha=""):
     """CI-based integrate (#74): update the lane with main, push, wait for the PR checks, `gh pr merge --squash`. -> (rc, out) like integrate.sh:
     0 merged (or already merged), 2 conflict, 4 no PR, 5 push failed, 6 CI red after one rerun, 7 CI timeout / merge failed (blocked, real reason in out),
     8 the head moved after the review with more than merges of main (#344: process() re-reviews the new head)."""
-    pr, br, prrepo = remote.pr_where(n, run=run)                 # #246: the head may be a cloud worker's claude/* branch; #792: the PR may be in GAME
+    try: pr, br, prrepo = remote.pr_where(n, run=run)            # #246: the head may be a cloud worker's claude/* branch; #792: the PR may be in GAME
+    except remote.ReadRefused as e: raise GateUnreadable(str(e))   # #2075: 3 refused reads = retry next pass, not 'no open PR', not BLOCKED
     if not pr:
         mpr, _ = remote.pr_for(n, run=run, state="merged")       # #344: already merged (by hand / auto-merge) = done, not blocked
         if mpr: return 0, "PR #%s already merged" % mpr
