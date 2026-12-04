@@ -60,6 +60,7 @@ def verify(br, channel, tss, lines, thread=None):
     for ts, line in zip(tss, lines):
         try: got = rb(channel, ts, thread)
         except Exception as e: return f"NOT VERIFIED (read failed: {str(e)[:60]})"
+        if isinstance(got, list): got = next((m.get("text") for m in got if isinstance(m, dict) and str(m.get("ts")) == str(ts)), None)      # #2074 read() returns the message dicts
         if got is not None and " ".join(html.unescape(str(got)).split()) == " ".join(line.split()): found += 1      # Slack sends & < > back as &amp; &lt; &gt;
         elif not why: why = "message not found" if got is None else "text differs"
     return f"FOUND {found} of {len(lines)}" if found == len(lines) else f"NOT VERIFIED ({why}, {found} of {len(lines)} found)"

@@ -170,10 +170,14 @@ def fake_api(method, token, **kw):
 real_api, IO.api = IO.api, fake_api
 try:
     m = IO.SlackMsgApi("xoxb-fake")
-    assert m.read("CHAS", "5.5") == "hello &amp; &lt;ok&gt;" and calls[-1][0] == "conversations.history" and calls[-1][1]["inclusive"] is True
-    assert m.read("CHAS", "5.6", "5.5") == "hello &amp; &lt;ok&gt;" and calls[-1][0] == "conversations.replies" and calls[-1][1]["ts"] == "5.5"
+    _r = m.read; txt1 = lambda ch, ts, th=None: next((x.get("text") for x in _r(ch, ts, th) if x.get("ts") == ts), None)      # #2074 read() returns the message dicts
+    class _M:
+        read = staticmethod(txt1)
+    m_text = _M()
+    assert m_text.read("CHAS", "5.5") == "hello &amp; &lt;ok&gt;" and calls[-1][0] == "conversations.history" and calls[-1][1]["inclusive"] is True
+    assert m_text.read("CHAS", "5.6", "5.5") == "hello &amp; &lt;ok&gt;" and calls[-1][0] == "conversations.replies" and calls[-1][1]["ts"] == "5.5"
     assert m.read("CHAS", "5.6", "5.5") is not None and calls[-1][1]["limit"] >= 3, "no limit that the parent message can use up"
-    assert m.read("CNONE", "5.5") is None, "not there: None (NOT VERIFIED, message not found)"
+    assert m_text.read("CNONE", "5.5") is None, "not there: None (NOT VERIFIED, message not found)"
 finally: IO.api = real_api
 
 # ---- the doc exists and is linked ----

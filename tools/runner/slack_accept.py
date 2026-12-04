@@ -81,7 +81,7 @@ def s3():
     E.drive(br, clk, box, [], seconds=12)
     by_thread = {th: t for c, t, th in slack.posts if t.startswith("FACTORY")}
     for i, rid in enumerate(ids):
-        want = f"FACTORY OK {rid}" if verdicts[rid] == "ok" else f"FACTORY NO {rid} reason {rid}"
+        want = f"FACTORY OK {rid} reason {rid}" if verdicts[rid] == "ok" else f"FACTORY NO {rid} reason {rid}"
         assert by_thread.get(f"20.{i}") == want, f"request {rid} got '{by_thread.get(f'20.{i}')}', wanted '{want}' (mixed up)"
     rq = next(iter(br.dot.pending)); tasks = list(br.factory.t)
     E.drive(br, clk, [], [(1, dot_answer(rq, "OK", br.dot.pending[rq]["ts"], "30.1"))] + [(2 + i, dot_post(f"ROY RESULT {k} r{i}", f"31.{i}")) for i, k in enumerate(tasks)], seconds=12)

@@ -198,8 +198,8 @@ for i, (rid, text, ts) in enumerate(reqs): assert br.outbox({"op": "answer", "id
 ans = [x for x in slack.posts if not x[1].startswith("FACTORY ACK ")]      # #2076 the receipts come first, one per request
 assert [t for _, t, _ in slack.posts][:5] == [f"FACTORY ACK {r}" for r, _, _ in reqs], "#2076 a receipt per request, in order"
 assert [(c, th) for c, _, th in ans] == [(DOT_CH, ts) for _, _, ts in reqs], "5 answers in the right threads, in order"
-assert [t for _, t, _ in ans] == [f"FACTORY OK {r}" if i % 2 == 0 else f"FACTORY NO {r} reason {i}" for i, (r, _, _) in enumerate(reqs)]
-assert br.outbox({"op": "answer", "id": "rq-000", "verdict": "ok", "by": "inspector"}) == "dropped" and len(slack.posts) == 10, "#2044 the same answer again posts nothing"
+assert [t for _, t, _ in ans] == [f"FACTORY OK {r} reason {i}" if i % 2 == 0 else f"FACTORY NO {r} reason {i}" for i, (r, _, _) in enumerate(reqs)]
+assert br.outbox({"op": "answer", "id": "rq-000", "verdict": "ok", "reason": "reason 0", "by": "inspector"}) == "dropped" and len(slack.posts) == 10, "#2044 the same answer again posts nothing"
 assert br.outbox({"op": "answer", "id": "rq-000", "verdict": "no", "reason": "corrected", "by": "inspector"}) == "answered" and len(slack.posts) == 11, "#2044 a corrected answer replaces the first one"
 assert slack.posts[-1][1:] == ("FACTORY NO rq-000 corrected", reqs[0][2]) and br.roy["rq-000"]["answer"] == "FACTORY NO rq-000 corrected" and br.roy["rq-000"]["answered"], "#2044 it goes in the same thread and is the final answer"
 assert br.outbox({"op": "answer", "id": "rq-zzz", "verdict": "ok", "by": "inspector"}) == "dropped" and br.outbox({"op": "answer", "id": reqs[0][0], "verdict": "ok"}) == "refused", "unknown id dropped, no marker refused"

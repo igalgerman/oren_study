@@ -370,9 +370,9 @@ try:
     assert b.outbox({"op": "post", "topic": "alarms", "text": "real", "by": "inspector"}) == "posted", "other topics stay realtime"
 finally: B.DIGEST_TOPICS = ()
 # the CLI: `post --topic dot` (no --instant) is the dot post; text of any allowed topic is queued
-cli_env = {**os.environ, "RUNNER_RUNS": tempfile.mkdtemp(prefix="runs-cli-")}
+cli_env = {**os.environ, "RUNNER_RUNS": tempfile.mkdtemp(prefix="runs-cli-"), "SLACK_WAIT_S": "0.1"}
 r = subprocess.run([sys.executable, str(HERE / "slack_io.py"), "post", "--topic", "dot", "--text", "hi", "--as", "inspector"], capture_output=True, text=True, env=cli_env)
-assert r.returncode == 0 and "queued" in r.stdout and "10 s" not in r.stdout and "6/hour" not in r.stdout, r.stdout + r.stderr
+assert r.returncode == 3 and "NOT VERIFIED" in r.stdout and "10 s" not in r.stdout and "6/hour" not in r.stdout, r.stdout + r.stderr
 io_text = (HERE / "slack_io.py").read_text(encoding="utf-8")
 assert "digest" not in io_text.split("def main(argv)")[1].split("a = ap.parse_args")[0].lower(), "the CLI help no longer promises a digest"
 # timing: the loop reads the outbox every OUTBOX_POLL_S: a queued post is in Slack within 10 s (fake clock)
@@ -563,26 +563,27 @@ w = ws([srv(8, b"")]);
 try: w.recv(1); raise SystemExit("close must raise")
 except ConnectionError: pass
 w = ws([]); w.send("hi"); assert w.sock.out[0] == 0x81 and w.sock.out[1] & 0x80, "client frames are masked"
+IO.WAIT_S = 0.05      # #2074 no bridge runs in this test: the wait ends fast (NOT VERIFIED, exit 3)
 assert IO.main(["topic", "create", "general", "--as", "inspector"]) == 2, "the CLI refuses a topic outside the allow-list"
 OB = IO.OUTBOX; assert not OB.exists() or not list(OB.glob("*.json"))
 assert IO.main(["post", "--topic", "alarms", "--text", "hi"]) == 2 and not (OB.exists() and list(OB.glob("*.json"))), "no inspector marker: refused, nothing queued"
 assert IO.main(["post", "--topic", "alarms", "--text", "hi", "--as", "orchestrator"]) == 2 and not (OB.exists() and list(OB.glob("*.json")))
-assert IO.main(["post", "--topic", "alarms", "--text", "hi", "--as", "inspector"]) == 0
+assert IO.main(["post", "--topic", "alarms", "--text", "hi", "--as", "inspector"]) in (0, 3)
 q = [json.loads(f.read_text()) for f in OB.glob("*.json")]; assert q and q[0]["by"] == "inspector" and q[0]["op"] == "post"
 q0 = list(OB.glob("*.json")); [f.unlink() for f in q0]
 assert IO.main(["post", "--instant", "--topic", "dot", "hi", "--as", "orchestrator"]) == 2 and not (OB.exists() and list(OB.glob("*.json"))), "instant: another role is refused"
 assert IO.main(["post", "--instant", "--topic", "alarms", "hi", "--as", "inspector"]) == 2, "instant is for the dot channel only"
 for f in OB.glob("*.json"): f.unlink()
-assert IO.main(["post", "--instant", "--topic", "dot", "hi there", "--as", "inspector"]) == 0
+assert IO.main(["post", "--instant", "--topic", "dot", "hi there", "--as", "inspector"]) in (0, 3)
 q = [json.loads(f.read_text()) for f in OB.glob("*.json")]; assert q and q[0]["op"] == "instant" and q[0]["text"] == "hi there" and q[0]["by"] == "inspector"
 for f in OB.glob("*.json"): f.unlink()
 assert IO.main(["post", "--topic", "owner-ask", "q?", "--as", "orchestrator"]) == 2 and not (OB.exists() and list(OB.glob("*.json"))), "#2072 owner-ask: another role is refused"
-assert IO.main(["post", "--topic", "owner-ask", "q?", "--as", "inspector"]) == 0
+assert IO.main(["post", "--topic", "owner-ask", "q?", "--as", "inspector"]) in (0, 3)
 q = [json.loads(f.read_text()) for f in OB.glob("*.json")]; assert q and q[0]["op"] == "post" and q[0]["topic"] == "owner-ask" and q[0]["text"] == "q?" and q[0]["by"] == "inspector", "#2072 owner-ask is queued as a post"
 for f in OB.glob("*.json"): f.unlink()
 assert IO.main(["dm", "--text", "hi"]) == 2 and not (OB.exists() and list(OB.glob("*.json"))), "dm: no inspector marker, refused"
 assert IO.main(["dm", "--text", "hi", "--as", "orchestrator"]) == 2 and not (OB.exists() and list(OB.glob("*.json"))), "dm: another role is refused"
-assert IO.main(["dm", "--text", "hi owner", "--as", "inspector"]) == 0
+assert IO.main(["dm", "--text", "hi owner", "--as", "inspector"]) in (0, 3)
 q = [json.loads(f.read_text()) for f in OB.glob("*.json")]; assert q and q[0]["op"] == "dm" and q[0]["text"] == "hi owner" and q[0]["by"] == "inspector"
 for f in OB.glob("*.json"): f.unlink()
 try: IO.queue_as({"op": "post", "topic": "alarms", "text": "x"}, "executor"); raise SystemExit("must refuse")
@@ -645,4 +646,88 @@ _o.boom = True; _t[0] = 2100.0
 try: _br.outbox({"by": "inspector", "op": "dm", "text": "second hello"}); raise SystemExit("an API error must propagate")
 except RuntimeError: pass
 assert _lines[-1] == "out dm  failed RuntimeError" and _br.stats["last_out"] == 2050.0, "failed send: logged, last_out unchanged"
+# ---------- #2074 mention kept, read-back proof, answer reason visible ----------
+b, out, clk = mki(); b.owner_id = OWNER
+assert b.outbox(inst("QUESTION FOR OWNER: ok? <@U0BOT> @here")) == "posted" and out.posted == [("CDOT1", f"<@{OWNER}> QUESTION FOR OWNER: ok?")], "#2074 a QUESTION FOR OWNER post in the dot channel keeps ONE real owner mention after the scrub (other mentions removed)"
+b, out, clk = mki(); b.owner_id = OWNER
+assert b.outbox(inst("plain status")) == "posted" and out.posted == [("CDOT1", "plain status")], "#2074 other dot posts stay plain"
+b, out, clk = mki(); b.owner_id = OWNER
+assert b.outbox(inst(f"<@{OWNER}> QUESTION FOR OWNER: again?")) == "posted" and out.posted[0][1] == f"<@{OWNER}> QUESTION FOR OWNER: again?", "#2074 a typed owner mention is not doubled"
+results = {}
+class Store:      # a strict fake Slack: a message is found only by its own channel + ts, and a thread reply only through its thread ts (like history vs replies)
+    def __init__(s): s.m, s.n = {}, 0
+    def write(s, ch, text, th=None): s.n += 1; ts = f"{100 + s.n}.0"; s.m[(ch, ts)] = (text, th); return ts
+    def read(s, ch, ts, th=None):
+        v = s.m.get((ch, ts)); return [{"ts": ts, "text": v[0]}] if v and v[1] == th else []
+def mkv(found=True, **kw):
+    b, out, clk = mki(**kw); b.owner_id = OWNER; b.dot_from_channel = "CFROM1"
+    st = b.slack = Store(); b._post = lambda ch, text: (out.posted.append((ch, text)), st.write(ch, text))[1]
+    b.readback = st.read if found else (lambda ch, ts, th=None: [])
+    b.result = lambda rid, d: results.__setitem__(rid, d)
+    return b, out, clk
+b, out, clk = mkv(); it = {**inst("hello there"), "rid": "r1"}
+assert b.outbox(it) == "posted" and results["r1"]["status"] == "FOUND" and results["r1"]["channel"] == "CDOT1" and results["r1"]["ts"] and "CDOT1" in results["r1"]["link"], "#2074 read-back finds the text: FOUND with channel, ts and link"
+b, out, clk = mkv(found=False); it = {**inst("hello there"), "rid": "r2"}
+assert b.outbox(it) == "posted" and results["r2"]["status"] == "NOT VERIFIED", "#2074 read-back does not find the text: NOT VERIFIED"
+b, out, clk = mkv(); assert b.outbox({**inst("x", by=""), "rid": "r3"}) == "refused" and results["r3"]["status"] == "NOT VERIFIED", "#2074 a refused post is NOT VERIFIED, not queued"
+b, out, clk = mkv(); b.reply = lambda ch, th, t: None; b.state["dot_threads"] = []
+assert b.outbox({"by": "inspector", "op": "reply", "channel": "C0DOTCH", "thread": "1.5", "text": "FACTORY OK 1", "rid": "r4"}) == "refused" and results["r4"]["status"] == "NOT VERIFIED", "#2074 a dropped reply is reported NOT VERIFIED"
+b, out, clk = mkv(); b.readback = lambda ch, ts, th=None: (_ for _ in ()).throw(RuntimeError("slack conversations.history: missing_scope"))
+assert b.outbox({**inst("dm-ish"), "rid": "r5"}) == "posted" and results["r5"]["status"] == "NOT VERIFIED" and "missing_scope" in results["r5"]["why"], "#2074 a read-back error (DM scope) is NOT VERIFIED with the reason"
+b, out, clk = mkv(); b.readback = lambda ch, ts, th=None: (_ for _ in ()).throw(RuntimeError("slack conversations.open: missing_scope"))
+assert b.outbox({"by": "inspector", "op": "dm", "text": "dm text", "rid": "r7"}) == "posted" and results["r7"]["status"] == "NOT VERIFIED" and "missing_scope" in results["r7"]["why"], "#2074 a dm cannot be read back: NOT VERIFIED with the Slack reason"
+# review fix: a waiting (rate-queued) post is NOT VERIFIED even when an older waiting post was sent during this call
+b, out, clk = mkv()
+for i in range(B.RT_BURST): b.outbox({**inst(f"m{i}"), "rid": f"b{i}"})
+assert all(results[f"b{i}"]["status"] == "FOUND" for i in range(B.RT_BURST)), "#2074 the burst of 10 is all FOUND"
+assert b.outbox({**inst("waits 1"), "rid": "q1"}) == "queued" and results["q1"]["status"] == "NOT VERIFIED" and "waiting" in results["q1"]["why"], "#2074 a queued post is NOT VERIFIED, not FOUND"
+clk.t += 1.1; assert b.outbox({**inst("waits 2"), "rid": "q2"}) == "queued" and len(out.posted) == B.RT_BURST + 1 and results["q2"]["status"] == "NOT VERIFIED", "#2074 an older waiting post was sent during this call: the item that still waits is NOT VERIFIED (no false proof)"
+# a thread reply is found through its thread ts (conversations.replies), not through history; a wrong lookup fails
+b, out, clk = mkv(); b.roy["z1"] = {"channel": "C0DOTCH", "ts": "1.5", "at": 1000.0, "sent": True, "answered": False, "alarmed": False, "msg": "m"}
+b.reply = lambda ch, th, t: b.slack.write(ch, t, th)
+b.readback = b.slack.read
+assert b.outbox({"by": "inspector", "op": "answer", "id": "z1", "verdict": "ok", "reason": "fine", "rid": "z2"}) == "answered" and results["z2"]["status"] == "FOUND", "#2074 a thread answer is read back with its thread ts"
+b.readback = lambda ch, ts, th=None: b.slack.read(ch, ts)
+b.roy["z3"] = {"channel": "C0DOTCH", "ts": "1.6", "at": 1000.0, "sent": True, "answered": False, "alarmed": False, "msg": "m"}
+assert b.outbox({"by": "inspector", "op": "answer", "id": "z3", "verdict": "ok", "reason": "fine", "rid": "z4"}) == "answered" and results["z4"]["status"] == "NOT VERIFIED", "#2074 reading a reply without the thread ts finds nothing (the strict fake catches a wrong lookup)"
+# Slack wraps a link as <url>: still FOUND
+b, out, clk = mkv(); st = b.slack
+assert b.outbox({**inst("see https://example.test/x ok"), "rid": "u1"}) == "posted"; k = next(iter(st.m)); st.m[k] = ("see <https://example.test/x> ok", None)
+b._prove("u2", [("CDOT1", k[1], "see https://example.test/x ok", None)], "x"); assert results["u2"]["status"] == "FOUND", "#2074 a link wrapped by Slack still matches"
+# answer: the reason is in the visible FACTORY OK line, in the thread, and read back
+rep = []; RS = Store()
+ob = B.Bridge(OWNER, send=lambda *a: 0, flag=lambda r: None, names=NAMES, clock=lambda: 1000.0, roy_id=DOT, api_topics=B.Topics(API()), reply=lambda ch, th, t: (rep.append((ch, th, t)), RS.write(ch, t, th))[1])
+ob.roy["r-live-1853"] = {"channel": "C0DOTCH", "ts": "1800.5", "at": 1000.0, "sent": True, "answered": False, "alarmed": False, "msg": "m"}
+ob.readback = RS.read; ob.result = lambda rid, d: results.__setitem__(rid, d)
+assert ob.outbox({"by": "inspector", "op": "answer", "id": "r-live-1853", "verdict": "ok", "reason": "status: merged, live 21:05", "rid": "r8"}) == "answered"
+assert rep and rep[-1][2] == "FACTORY OK r-live-1853 status: merged, live 21:05" and rep[-1][1] == "1800.5", "#2074 the --reason text is in the posted FACTORY OK thread reply"
+assert results["r8"]["status"] == "FOUND", "#2074 the answer is read back"
+# CLI: waits for the result file; FOUND prints channel, ts, link; NOT VERIFIED exits 3
+import slack_io as _IO
+RES = Path(os.environ["RUNNER_RUNS"]) / "slack_results"
+def fake_bridge(status):
+    def writer(rid):
+        RES.mkdir(parents=True, exist_ok=True)
+        (RES / (rid + ".json")).write_text(json.dumps({"status": status, "channel": "C1", "ts": "1.2", "link": "https://slack.com/app_redirect?channel=C1&message_ts=1.2", "why": "text not found"}), encoding="utf-8")
+    return writer
+import io, contextlib
+def run_cli(args, status):
+    for f in (Path(os.environ["RUNNER_RUNS"]) / "slack_outbox").glob("*.json"): f.unlink()
+    _IO.WAIT_S = 3.0; buf = io.StringIO()
+    orig = _IO.queue_as
+    def q(item, role): orig(item, role); fake_bridge(status)(item["rid"])
+    _IO.queue_as = q
+    try:
+        with contextlib.redirect_stdout(buf): rc = _IO.main(args)
+    finally: _IO.queue_as = orig
+    return rc, buf.getvalue()
+rc, o = run_cli(["post", "--topic", "dot", "--text", "hi", "--as", "inspector"], "FOUND")
+assert rc == 0 and "FOUND" in o and "C1" in o and "1.2" in o and "app_redirect" in o, "#2074 CLI prints FOUND with channel, ts and link"
+rc, o = run_cli(["post", "--topic", "dot", "--text", "hi2", "--as", "inspector"], "NOT VERIFIED")
+assert rc == 3 and "NOT VERIFIED" in o, "#2074 CLI: NOT VERIFIED exits 3"
+rc, o = run_cli(["answer", "x1", "ok", "--reason", "why", "--as", "inspector"], "FOUND"); assert rc == 0 and "FOUND" in o
+_IO.WAIT_S = 0.3; buf = io.StringIO()
+with contextlib.redirect_stdout(buf): rc = _IO.main(["post", "--topic", "dot", "--text", "nobody home", "--as", "inspector"])
+assert rc == 3 and "NOT VERIFIED" in buf.getvalue() and "queued" not in buf.getvalue().replace("not queued", ""), "#2074 no result from the bridge in time: NOT VERIFIED (exit 3), never just 'queued'"
+
 print("OK slack_bridge")

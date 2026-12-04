@@ -116,10 +116,11 @@ root = tmp / "slowroot"; (root / "tools" / "runner").mkdir(parents=True)
 for f in (HERE.parent).glob("*.py"): shutil.copy(f, root / "tools" / f.name)
 for f in [*HERE.glob("*.py"), *HERE.glob("*.toml")]: shutil.copy(f, root / "tools" / "runner" / f.name)
 if (HERE.parents[1] / "projects.toml").exists(): shutil.copy(HERE.parents[1] / "projects.toml", root / "projects.toml")
+SLOW_TICK = max(1.5, 3 * j["tick_s"])      # a loaded CI runner makes the base tick slow: scale the seeded slowdown so it stays well over +60%
 with open(root / "tools" / "runner" / "watchdog.py", "a", encoding="utf-8", newline="\n") as f:
-    f.write("\n_real_tick = tick\ndef tick():\n    _real_tick()\n    import time as _t; _e = _t.perf_counter() + 1.5\n    while _t.perf_counter() < _e: pass      # bench test: a seeded slowdown\n")
+    f.write("\n_real_tick = tick\ndef tick():\n    _real_tick()\n    import time as _t; _e = _t.perf_counter() + %r\n    while _t.perf_counter() < _e: pass      # bench test: a seeded slowdown\n" % SLOW_TICK)
 slow_root = one("--root", str(root))
-assert slow_root["tick_s"] >= 1.5 and slow_root["gh_calls"] == EXPECTED_CALLS, slow_root
+assert slow_root["tick_s"] >= SLOW_TICK and slow_root["gh_calls"] == EXPECTED_CALLS, slow_root
 assert {r[0]: r[4] for r in B.compare(j, slow_root)}["tick_s"] == "fail", "the copy's tick is +150%: fail"
 shutil.rmtree(tmp, ignore_errors=True)
 print("ok bench (#1224): deterministic fixture, thresholds, bench-ok, seeded slowdown, flags")

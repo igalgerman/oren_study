@@ -23,6 +23,8 @@ import dot_approve as DA
 import dot_protocol as DP      # #2076
 
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
+WAIT_S = float(os.environ.get("SLACK_WAIT_S") or 25)       # #2074 how long a write command waits for the bridge's read-back proof
+RESULTS = RUNS / "slack_results"
 BEAT, OUTBOX, FLAGS, LOG = RUNS / "slack_bridge.beat", RUNS / "slack_outbox", RUNS / "slack_flags.log", RUNS / "slack_bridge.log"
 STATE, BOARD = RUNS / "slack_state.json", RUNS / "inspector_mod.json"      # digest gate + pinned view ids; the board file the watchdog writes (open questions)
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -133,11 +135,9 @@ class SlackMsgApi:
     def post(self, ch, text, thread_ts=None):
         return api("chat.postMessage", self.bot, channel=ch, text=text, unfurl_links=False, **({"thread_ts": thread_ts} if thread_ts else {}))["ts"]
     def reply(self, ch, thread_ts, text): return self.post(ch, text, thread_ts)      # #1873
-    def read(self, ch, ts, thread_ts=None):
-        """#2076 read after write: the text of the message `ts` (a thread reply: conversations.replies, else conversations.history), or None when it is not there."""
-        kw = dict(channel=ch, oldest=ts, latest=ts, inclusive=True, limit=10)      # not 1: a thread read returns the parent message first, which would use up the limit
-        r = api("conversations.replies", self.bot, ts=thread_ts, **kw) if thread_ts and thread_ts != ts else api("conversations.history", self.bot, **kw)
-        return next((m.get("text") for m in r.get("messages", []) if m.get("ts") == ts), None)
+    def read(self, ch, ts, thread_ts=None):      # #2074 the read-back: the one message at ts (needs channels:history / groups:history; a DM id raises missing_scope)
+        if thread_ts: return api("conversations.replies", self.bot, channel=ch, ts=thread_ts, oldest=ts, latest=ts, inclusive=True, limit=5).get("messages", [])      # history never returns thread replies
+        return api("conversations.history", self.bot, channel=ch, oldest=ts, latest=ts, inclusive=True, limit=1).get("messages", [])
     def update(self, ch, ts, text):
         try: api("chat.update", self.bot, channel=ch, ts=ts, text=text)
         except RuntimeError as e:
@@ -168,6 +168,30 @@ def _outlog(line):
 def _flag(why):
     try: FLAGS.parent.mkdir(parents=True, exist_ok=True); FLAGS.open("a", encoding="utf-8").write(f"{int(time.time())} dropped {why}\n")
     except OSError: pass
+
+def _write_result(rid, d):
+    """#2074 the bridge's proof for the CLI that queued item `rid`."""
+    rid = re.sub(r"[^A-Za-z0-9_-]", "", str(rid))[:40]
+    if not rid: return
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    tmp = RESULTS / (rid + ".tmp"); tmp.write_text(json.dumps(d), encoding="utf-8"); tmp.replace(RESULTS / (rid + ".json"))
+    try:      # old results go away
+        for f in RESULTS.glob("*.json"):
+            if time.time() - f.stat().st_mtime > 3600: f.unlink()
+    except OSError: pass
+
+def queue_wait(item, role):
+    """#2074 queue a write and wait for the bridge's read-back: print FOUND (channel, ts, link) -> 0, or NOT VERIFIED (+ why) -> 3. Never just 'queued'."""
+    rid = f"{int(time.time() * 1000)}-{os.getpid()}"
+    queue_as({**item, "rid": rid}, role)
+    f = RESULTS / (rid + ".json"); end = time.time() + WAIT_S; d = None
+    while time.time() < end:
+        try: d = json.loads(f.read_text(encoding="utf-8")); break
+        except (OSError, ValueError): time.sleep(min(0.5, WAIT_S / 10))
+    try: f.unlink()
+    except OSError: pass
+    if d and d.get("status") == "FOUND": print(f"FOUND channel={d.get('channel')} ts={d.get('ts')} {d.get('link')}"); return 0
+    print("NOT VERIFIED: " + (d.get("why") if d else "no answer from the bridge in time (is it running? the item may still be posted later)") + " (nothing proves the owner or the dot can see it)"); return 3
 
 def _outbox():
     items = []
@@ -222,6 +246,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     post = (lambda ch, t: msgs.post(ch, t)) if names else None      # no names list: no outbound post (fail closed)
     br = B.Bridge(conf.owner_id, send=send, flag=_flag, names=names, api_topics=topics, roy_id=conf.roy_id, state=st, save=_saver(st), post=post, clock=clock, bot_id=conf.bot_id)
     br.outlog = _outlog      # #1950
+    br.readback = msgs.read if hasattr(msgs, "read") else None; br.result = _write_result      # #2074
     try: me = auth() if auth else api("auth.test", conf.bot); br.own_ids = {i for i in (me.get("user_id"), me.get("bot_id")) if i}      # #1896: Slack says which ids are our own app
     except Exception: br.own_ids = set()
     br.view = B.PinnedView(msgs, st, names=names) if names else None
@@ -247,7 +272,6 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     def subscribed():      # #2010 the channels the dot's requests count in: ONLY factory-to-dot and factory-from-dot (not the owner channel, questions or tasks)
         return set(br._dot_channels())
     br.roy_channels = subscribed
-    br.readback = msgs.read if names and hasattr(msgs, "read") else None      # #2076 every reply and post is read back
     if names: br.proto = DP.RoyProtocol(br, status_fn=_status_now)      # #2076 receipt, ETA, nudge, status answers, own-request ack alarm
     return br
 
@@ -332,14 +356,14 @@ def main(argv):
         if a.text is None: print("refused: no text"); return 2
         if a.instant and a.topic != "dot": print("refused: --instant is for --topic dot only"); return 2
         if a.topic == "owner-ask":      # #2072 top-level QUESTION FOR OWNER with an owner mention in factory-from-dot
-            queue_as({"op": "post", "topic": "owner-ask", "text": a.text}, a.role); print("queued (posted at once, top-level in factory-from-dot with the owner mention)"); return 0
+            return queue_wait({"op": "post", "topic": "owner-ask", "text": a.text}, a.role)      # posted at once, top-level in factory-from-dot with the owner mention
         if a.topic == "dot":      # #1889 the dot channel is a topic too: same limits as every post
-            queue_as({"op": "instant", "topic": "dot", "text": a.text}, a.role); print("queued (posted at once in the dot channel; over 10 in a burst the rest follow at 1 per second)"); return 0
+            return queue_wait({"op": "instant", "topic": "dot", "text": a.text}, a.role)      # posted at once in the dot channel; a QUESTION FOR OWNER keeps its owner mention
     if a.cmd == "reply":
         if not B.REPLY_RE.match(a.text): print("refused: the text must start with FACTORY OK, NO, ACK, INFO, ETA or BLOCKED"); return 2
-        queue_as({"op": "reply", "channel": a.channel, "thread": a.thread, "text": a.text}, a.role); print("queued (posted at once if the thread is a forwarded roy_id post)"); return 0
-    if a.cmd == "dm": queue_as({"op": "dm", "text": a.text}, a.role); print("queued (sent at once as a direct message to the owner; over the hourly limit it is dropped)"); return 0
-    if a.cmd == "answer": queue_as({"op": "answer", "id": a.id, "verdict": a.verdict, "reason": a.reason, "detail": a.text}, a.role); print("queued"); return 0
+        return queue_wait({"op": "reply", "channel": a.channel, "thread": a.thread, "text": a.text}, a.role)
+    if a.cmd == "dm": return queue_wait({"op": "dm", "text": a.text}, a.role)      # #2074 a DM cannot be read back (no scope): this prints NOT VERIFIED; owner questions go to `post --topic owner-ask`
+    if a.cmd == "answer": return queue_wait({"op": "answer", "id": a.id, "verdict": a.verdict, "reason": a.reason, "detail": a.text}, a.role)
     if a.cmd == "task":
         ok, v = valid_task_number(a.number)
         if not ok: print("refused: " + v); return 2
@@ -351,7 +375,8 @@ def main(argv):
     if a.cmd == "dot": queue_as({"op": "dot", "text": a.text}, a.role); print("queued"); return 0
     if a.cmd == "topic" and a.op == "dot-public": return dot_public(a.check)
     if a.topic not in B.ALLOWED_TOPICS: print("topic not on the allow-list: " + ", ".join(B.ALLOWED_TOPICS)); return 2
-    queue_as({"op": a.cmd if a.cmd == "post" else a.op, "topic": a.topic, **({"text": a.text} if a.cmd == "post" else {})}, a.role)
+    if a.cmd == "post": return queue_wait({"op": "post", "topic": a.topic, "text": a.text}, a.role)
+    queue_as({"op": a.op, "topic": a.topic}, a.role)
     print("queued"); return 0
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))
