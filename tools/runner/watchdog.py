@@ -253,7 +253,7 @@ def check_lanes(ts):
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
-    ready = [i for i, _ in R.pass_now(issues)]     # #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
+    ready = [i for i, _ in R.pass_now(issues, refuse=R.pr_waits)]     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
     if not ready: return
     key, now = tuple(sorted(i["number"] for i in ready)), time.time()
     ok, why = pass_decision(R.FileLock("pass").held_by_other(), key, last_pass_start(), now)   # #284/#250: one pass alive at a time

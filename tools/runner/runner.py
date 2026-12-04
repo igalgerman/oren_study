@@ -2408,6 +2408,16 @@ def held_refuse(gate=None, lookup=None):
     """#1355: pass_choice refusal for an issue whose head is held for the owner's merge-OK: it takes no lane slot (the next ready issue starts)."""
     return lambda n: bool(_resume_file(n, "merge_ok_hold").exists() and held_merge_ok(n, (lookup or resume_lookup)(n), gate))
 
+def pr_waits(n, lookup=None, gate=None):
+    """#2001: True when a pass can start nothing for issue n because its PR waits: the head is held for the owner's merge-OK, or an open PR has no step to
+    resume (open_pr_resumes drops it). Used as a pass_choice refusal (run_pass AND the watchdog): such an issue takes no lane slot, the next ready issue starts,
+    and a pass that starts nothing only for them is no failure. A stored resume step or a pending owner answer is real work: never True."""
+    lookup = lookup or resume_lookup
+    if held_refuse(gate, lookup)(n): return True
+    if _resume_file(n, "resume").exists() or pending_answer(n): return False
+    info = lookup(n)
+    return bool(info and info.get("pr") and not resume_of(info)[0])
+
 def fresh_probe(n, now=None):
     """#843: why issue n must not get a new worker ('' = free): a lane/<n> or claude/github-issue-<n>-* branch with a commit in the last 2 h,
     or a live cloud session (a lock held by a runner process, or a current run with no RESULT line and a comment in the last 2 h).
@@ -4571,7 +4581,7 @@ def run_pass():
     if pw: gv["why"] = pw; log_line(f"{now()} {pw}")
     if diskwatch.stop_lanes_now(RUNS): log_line(f"{now()} " + diskwatch.stop_text(diskwatch.free_gb_now(), CFG))   # #1863
     held = held_refuse()
-    pairs = pass_now(issues, gv, held if DRY else (lambda n: held(n) or refuse_logged(n)))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
+    pairs = pass_now(issues, gv, held if DRY else (lambda n: held(n) or refuse_logged(n) or pr_waits(n)))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
     wmap = {c["number"]: w for c, w in pairs}
     chosen = [c for c, _ in pairs]
     if not DRY:
