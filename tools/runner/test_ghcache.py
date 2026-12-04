@@ -117,6 +117,10 @@ rc, out = ans("gh", "pr", "list", "--repo", R, "--state", "merged", "--json", "n
 assert json.loads(out) == [{"number": 19, "mergedAt": "2026-11-26T07:59:00Z"}]
 rc, out = ans("gh", "pr", "view", "20", "--repo", R, "--json", "comments")
 assert json.loads(out)["comments"][0]["body"] == "VERDICT: PASS"
+# #381 (trend 'no open PR'): an EMPTY pr list is not trusted: a cloud worker opens its PR with its own gh, so nothing marks the cache dirty and a
+# cache up to MAX_AGE old still says []. The merge step then read 'no open PR' for a PR that was open. Empty -> real gh; a non-empty answer is still cached.
+assert ans("gh", "pr", "list", "--repo", R, "--head", "lane/777", "--state", "open", "--json", "number,headRefName") is None, "empty --head list -> real gh"
+assert ans("gh", "pr", "list", "--repo", R, "--state", "merged", "--json", "number,mergedAt") is not None, "non-empty stays cached"
 
 # #637: comments keep url + reactionGroups (a thumbs-up answers an owner question); > 100 comments -> real gh (it pages)
 for sel in (G._COMMENTS, G._Q.split("prs:")[1], G._GATED_C):    # #911: reactions only for the gated issues (G._GATED_C), the rest is slim
