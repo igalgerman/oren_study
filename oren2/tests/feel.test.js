@@ -161,7 +161,7 @@ const PHONE = L.variant === 'phone';
   const waitInk = (more, ms) => p.evaluate(async ([more, ms, src]) => { const ink = eval('(' + src + ')'); const t0 = performance.now(); let n = ink();
     while (more ? n <= 20 : n > 0) { if (performance.now() - t0 > ms) break; await new Promise(r => requestAnimationFrame(r)); n = ink(); } return n; }, [more, ms, inkPx.toString()]);
   const ctr = () => p.evaluate(() => ({ conf: window.__pop.conf, vib: window.__pop.vib, v: window.__vib, n: window.__pop.n }));
-  let ppc0 = await ctr(); await p.evaluate(async () => { window.OREN.sfx.ok(0); await Promise.resolve(); await new Promise(r => requestAnimationFrame(r)); }); let ppc1 = await ctr();
+  await sleep(100); /* the product skips a pop within 50 ms of the last burst (dedupe rule): this is the one wait that IS about time */ let ppc0 = await ctr(); await p.evaluate(async () => { window.OREN.sfx.ok(0); await Promise.resolve(); await new Promise(r => requestAnimationFrame(r)); }); let ppc1 = await ctr();
   ok('#1007 a right answer: one small confetti burst and one light vibration', ppc1.conf === ppc0.conf + 1 && ppc1.vib === ppc0.vib + 1 && ppc1.v === ppc0.v + 1, JSON.stringify({ ppc0, ppc1 }));
   await p.evaluate(async () => { window.OREN.sfx.yes(2); window.OREN.sfx.no(); await Promise.resolve(); await new Promise(r => requestAnimationFrame(r)); }); let ppc2 = await ctr();
   ok('#1007 a plain confirmation (sfx.yes) and a miss: no pop, no vibration', ppc2.conf === ppc1.conf && ppc2.vib === ppc1.vib && ppc2.n === ppc1.n, JSON.stringify({ ppc1, ppc2 }));
