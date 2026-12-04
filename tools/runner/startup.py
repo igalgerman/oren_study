@@ -133,6 +133,10 @@ def live_state(cache=None, gh=_gh, runs=None):
         for i in iss:
             for lb in i.get("labels") or [{"name": "(none)"}]: by[lb["name"]] = by.get(lb["name"], 0) + 1
         L.append(f"open issues: {len(iss)} (" + ", ".join(f"{k} {v}" for k, v in sorted(by.items(), key=lambda x: -x[1])[:8]) + ")")
+    try:
+        import mission
+        L += ["mission: " + x for x in mission.lines(mission.load_state(runs / "mission.json"))]       # #2019 one live line per owner topic
+    except Exception: pass
     return "\n".join(L)
 
 def closed_checker(cache=None, gh=_gh):
