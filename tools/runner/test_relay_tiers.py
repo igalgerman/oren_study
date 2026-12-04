@@ -77,7 +77,7 @@ assert set(e) == {"at", "sender", "tier", "action", "result", "why"} and str(t.l
 t = mk(); posts, sent = [], []
 dt = T.DotTasks(t, lambda ch, tx: (posts.append((ch, tx)), "T1.1")[1], lambda role, tx: sent.append((role, tx)), alarms.append)
 assert dt.open_task(5, ["bug"]) is None and not posts, "no label, no thread"
-assert dt.open_task(5, ["for-dot"], "research X") == "T1.1" and dt.open_task(5, ["for-dot"]) == "T1.1" and len(posts) == 1 and posts[0][0] == "factory-tasks", "one thread per issue"
+assert dt.open_task(5, ["for-dot"], "research X") == "T1.1" and dt.open_task(5, ["for-dot"]) == "T1.1" and len(posts) == 1 and posts[0][0] == "factory-to-dot", "one thread per issue"
 assert "@" not in posts[0][1] and "the dot" in posts[0][1]
 assert dt.reply(DOT, "no number here") == (False, "reply has no known issue number")
 assert dt.reply(DOT, "#99 DONE")[0] is False, "unknown issue number"

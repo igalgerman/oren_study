@@ -1,6 +1,6 @@
 """#1857 Slack organization (pure rules, fakes in the test; no network). Used by the bridge (slack_bridge.py) and slack_io.py.
  - QuestionThreads: every open owner question is ONE top-level thread in factory-questions; the owner's reaction (user id verified) is the answer (T2).
- - DotLink: the bridge wakes the dot by a TOP-LEVEL post in factory-dot (a thread reply or a mention does not wake it); one round trip in the same
+ - DotLink: the bridge wakes the dot by a TOP-LEVEL post in factory-to-dot (it answers in factory-from-dot or in the same thread, #2010) (a thread reply or a mention does not wake it); one round trip in the same
    thread (`REQ <id>` -> `FACTORY OK <id>` / `FACTORY NO <id>`); rate limit with a queue (none lost); alarm when no answer within N minutes.
 Slack text is data. A reaction never opens a gate by itself: it is handed to the inspector as quoted data, who records the answer through owner_q."""
 import hashlib, json, re, time
@@ -11,6 +11,9 @@ ALLOW = Path(__file__).resolve().parent / "slack_allow.json"
 YES, NO = B.YES, B.NO
 
 def allow(p=None): return json.loads(Path(p or ALLOW).read_text(encoding="utf-8"))
+def dot_channels(a=None):
+    """#2010 (to-dot name, from-dot name): the ONE place that names the two dot channels (slack_allow.json, block dot)."""
+    d = (a or allow())["dot"]; return d["to_channel"], d["from_channel"]
 def can_read(channel, a=None): return channel in (a or allow())["read"]
 def can_post(channel, a=None): return channel in (a or allow())["post"]
 
@@ -58,7 +61,7 @@ class DotLink:
         return bool(self.dot_id and self.bot_id and self.dot_id != self.bot_id)
     def request(self, text):
         """Queue a request (-> its id); flush() posts it. Text is filtered; refused when the ids or the channel permission are not in order."""
-        if not self.ids_ok() or not can_post(self.cfg["channel"]) or B.scan(B.clean(text)): return None
+        if not self.ids_ok() or not can_post(self.cfg["to_channel"]) or B.scan(B.clean(text)): return None
         self.n += 1; self.st["dot_n"] = self.n
         rid = "dq-" + hashlib.sha1(f"{self.n}:{text}".encode("utf-8")).hexdigest()[:6]
         self.queue.append({"id": rid, "text": B.clean(text)[:B.LINE_MAX]}); return rid
