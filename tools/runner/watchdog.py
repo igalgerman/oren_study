@@ -627,6 +627,9 @@ def todo_tick():
     (BO.failed if owner_todo.tick() else BO.ok)("todo", alert=tell)
     import owner_action; importlib.reload(owner_action)   # #1667: a merged PR that leaves an owner step -> a card + one notice
     (BO.failed if owner_action.tick() else BO.ok)("owner_action", alert=tell)
+    import owner_apply; importlib.reload(owner_apply)   # #2025: allow-listed owner scripts run by themselves once the owner approved the list
+    try: owner_apply.tick(todo=owner_apply._todo); BO.ok("owner_apply", alert=tell)
+    except subprocess.TimeoutExpired as e: BO.failed("owner_apply", alert=tell)
 
 _beat = {}
 def pc_beat_tick():

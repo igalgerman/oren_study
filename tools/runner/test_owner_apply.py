@@ -1,0 +1,95 @@
+"""#2025 owner_apply: runs an allow-listed owner script by itself; refuses the rest and files one owner to-do item.
+Run: python3 tools/runner/test_owner_apply.py"""
+import os, tempfile, json, hashlib
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+from pathlib import Path
+import owner_apply as A
+
+D = Path(tempfile.mkdtemp()); HOME = Path(tempfile.mkdtemp())
+GOOD = '''import argparse, sys
+ap = argparse.ArgumentParser(allow_abbrev=False); ap.add_argument("--check", action="store_true"); a = ap.parse_args()
+# backup first
+print("CHECK ok" if a.check else "Done. Undo: rm x")
+'''
+def put(name, text): (D / name).write_text(text); return name
+def allow(*names): return {"kinds": {"k": list(names)}}
+todos = []
+def go(name, al, approved=True, **kw):
+    todos.clear()
+    if approved: A.approve(al, home=HOME, gate_open=True)
+    return A.apply(name, scripts=D, allow=al, home=HOME, todo=lambda t: todos.append(t), **kw)
+
+# allowed + approved: runs, one line says what/backup/undo, audit row written, no todo
+n = put("1_ok.py", GOOD); r = go(n, allow(n))
+assert r[0] == "ran" and "Undo" in r[1] and not todos, r
+assert (HOME / "owner_apply" / "audit.jsonl").read_text().count("1_ok.py") >= 1
+
+# unknown kind (not in the allow-list): refused + one todo
+put("2_x.py", GOOD); r = go("2_x.py", allow("1_ok.py")); assert r[0] == "refused" and len(todos) == 1, (r, todos)
+
+# failing --check: refused, the real run never happens (marker file absent)
+mark = D / "marker"
+n = put("3_bad.py", GOOD.replace('print("CHECK ok"', f'sys.exit(1) if a.check else print("CHECK ok"').replace("# backup", f"open(r'{mark}','w') if not a.check else 0  # backup"))
+assert str(mark) in (D / n).read_text() and "sys.exit(1)" in (D / n).read_text()   # the edit really applied
+r = go(n, allow(n)); assert r[0] == "refused" and len(todos) == 1 and not mark.exists(), (r, todos)
+
+# hard stops: settings / permissions / instruction files / secrets / force push
+for i, bad in enumerate(['Path(".claude/settings.json")', 'open("CLAUDE.md","w")', '"permissions"', 'gh secret set X',
+                         'api.cloudflare.com token', 'git push --force', 'getpass.getpass()']):
+    n = put(f"4_{i}.py", GOOD + f"\n# {bad}\n"); r = go(n, allow(n))
+    assert r[0] == "refused" and "hard stop" in r[1] and len(todos) == 1, (bad, r)
+
+# script without --check / Undo / backup is refused
+n = put("5_nocheck.py", "print('hi')\n"); r = go(n, allow(n)); assert r[0] == "refused", r
+
+# the allow-list needs the owner's word: not approved -> refused; changed after approval -> refused
+n = put("6_ok.py", GOOD); r = go(n, allow(n), approved=False); assert r[0] == "refused" and "approv" in r[1], r
+al = allow(n); A.approve(al, home=HOME, gate_open=True); al2 = allow(n, "7.py")
+todos.clear(); r = A.apply(n, scripts=D, allow=al2, home=HOME, todo=todos.append); assert r[0] == "refused" and "approv" in r[1], r
+# approve without an open owner gate does nothing
+H2 = Path(tempfile.mkdtemp()); assert A.approve(al, home=H2, gate_open=False) is False and not A.approved(al, H2)
+
+# the real allow-list: first two cases are listed, and a settings/secret script of the repo is not
+real = A.load_allow(); flat = [s for v in real["kinds"].values() for s in v]
+assert "796_game_checkout.py" in flat and "2010_slack_dot_channels.py" in flat
+assert "862_merge_secrets.py" not in flat and "1837_config_local.py" not in flat
+# every listed script that exists passes the hard stops
+for s in flat:
+    p = A.SCRIPTS / s
+    if p.exists(): assert A.hard_stop(p.read_text(encoding="utf-8")) is None, s
+print("owner_apply ok")
+
+# #2025 review fix: the tick runs every listed script by itself (no owner action), once; refusals file a todo, at most once a day
+import time as _t
+D2 = Path(tempfile.mkdtemp()); H3 = Path(tempfile.mkdtemp()); calls = []
+for nm in ("a.py", "b.py"): (D2 / nm).write_text(GOOD)
+al = {"kinds": {"k1": ["a.py"], "k2": ["b.py", "missing.py"]}}
+todos.clear(); out = A.tick(scripts=D2, allow=al, home=H3, todo=todos.append, now=1000, gate=lambda: False)
+assert out == [] and not A.approved(al, H3), out        # gate closed, not approved: quiet, nothing runs, no todo
+out = A.tick(scripts=D2, allow=al, home=H3, todo=todos.append, now=1000, gate=lambda: True)   # gate OPEN: the tick records the approval itself
+assert A.approved(al, H3)
+assert sorted(r[1].split()[0] for r in out if r[0] == "ran") == ["a.py", "b.py"] and not todos, (out, todos)   # missing.py is skipped, not an error
+assert A.tick(scripts=D2, allow=al, home=H3, todo=todos.append, now=2000) == []        # ran once: not again
+(D2 / "c.py").write_text("print(1)"); al["kinds"]["k3"] = ["c.py"]; A.approve(al, home=H3, gate_open=True)
+todos.clear(); A.tick(scripts=D2, allow=al, home=H3, todo=todos.append, now=3000); assert len(todos) == 1
+A.tick(scripts=D2, allow=al, home=H3, todo=todos.append, now=3100); assert len(todos) == 1   # refusal repeats only after a day
+A.tick(scripts=D2, allow=al, home=H3, todo=todos.append, now=3000 + 86500); assert len(todos) == 2
+# review fix: gate stays OPEN, the list changes after the owner's word -> the tick does NOT re-approve; nothing runs; one to-do item a day
+D4 = Path(tempfile.mkdtemp()); H4 = Path(tempfile.mkdtemp()); (D4 / "a.py").write_text(GOOD); (D4 / "n.py").write_text(GOOD)
+al4 = {"kinds": {"k": ["a.py"]}}; (D4 / "a.py").write_text(GOOD); todos.clear()
+assert A.tick(scripts=D4, allow=al4, home=H4, todo=todos.append, now=10, gate=lambda: True)[0][0] == "ran"
+al4["kinds"]["k"].append("n.py")                       # a merged PR widens the list
+assert not A.approved(al4, H4)
+assert A.tick(scripts=D4, allow=al4, home=H4, todo=todos.append, now=20, gate=lambda: True) == [] and len(todos) == 1, todos
+assert A.tick(scripts=D4, allow=al4, home=H4, todo=todos.append, now=30, gate=lambda: True) == [] and len(todos) == 1
+assert A.main_approve_changed(al4, H4, "wrong") is False and not A.approved(al4, H4)
+assert A.main_approve_changed(al4, H4, A.digest(al4)[:12]) is True and A.approved(al4, H4)   # the owner confirms the exact digest
+assert [r[0] for r in A.tick(scripts=D4, allow=al4, home=H4, todo=todos.append, now=40, gate=lambda: True)] == ["ran"]   # n.py now runs
+# the watchdog calls the tick
+assert "owner_apply" in (Path(__file__).parent / "watchdog.py").read_text(encoding="utf-8")
+# 796_game_checkout.py exists, follows the template rules and passes the hard stops
+s = A.SCRIPTS / "796_game_checkout.py"; src = s.read_text(encoding="utf-8")
+assert A.hard_stop(src) is None and "--check" in src and "Undo" in src and "backup" in src.lower()
+import subprocess, sys
+assert subprocess.run([sys.executable, str(s), "--bogus"], capture_output=True).returncode == 2
+print("owner_apply tick ok")
