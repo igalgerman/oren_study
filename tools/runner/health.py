@@ -631,8 +631,9 @@ def track(st, ctx, now):
         for i in ca.get("open") or []:
             if i["number"] in closed:
                 closed.pop(i["number"])
-                if not (i.get("title") or "").startswith(_AUTO_REOPEN) and "in-progress" not in labels(i): reop.append(now)   # #1865: by-design reopens are not regressions; #2028: nor the runner's own reopen of an issue GitHub closed at merge (finish_issue keeps in-progress)
-        for i in ca.get("closed") or []: closed.setdefault(i["number"], now)
+                if not (i.get("title") or "").startswith(_AUTO_REOPEN): reop.append(now)   # #1865: by-design reopens are not regressions; #2028: nor the runner's own reopen of an issue GitHub closed at merge (finish_issue keeps in-progress)
+        for i in ca.get("closed") or []:
+            if "in-progress" not in labels(i): closed.setdefault(i["number"], now)   # #2028: closed at merge while the runner still works on it: its reopen by finish_issue is the flow, not a regression
         st["seen_closed"] = {str(k): v for k, v in list(closed.items())[-1000:]}; st["reopened"] = reop
         ctx["reopened"] = reop
     return ctx
