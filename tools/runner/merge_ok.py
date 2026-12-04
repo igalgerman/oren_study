@@ -7,7 +7,7 @@ The labels never come off by any other path. Review and CI stay required: this o
 Pure functions here; runner.py wires them in (merge_block, ci_integrate); qwin.py keeps these questions off pages / pushes / reminders.
 #1301: ONE exception: while the owner console is unavailable (`console_down`) the question gets the local question page on the PC, with exactly the two
 options; his tap there is the normal owner-answer record (the exact OK string) and opens the gate. Still no phone push, no reminder."""
-import re, sys
+import contextlib, os, re, sys, threading, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -167,7 +167,41 @@ def closed_stale(card, cs):
     pat = re.compile(rf"(?m)^\s*ANSWERED owner-q:{m[1]}\s+(?:{re.escape(CLOSED_BY_RUNNER)}|retired:)")
     return any(pat.search(c.get("body") or "") for c in trust.only(cs))
 
-def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, existing=None):
+_POST_LOCK = threading.Lock()
+
+@contextlib.contextmanager
+def post_lock(wait_s=60.0):
+    """#1957: ONE ask at a time across threads AND processes (the runner and the watchdog both post cards; key 9feb786d643d went out twice in one second).
+    Taken around the check-then-post of ensure_item, so the second asker sees the first card. A lock file of a dead pid is taken over; after wait_s it goes on anyway."""
+    import runner as R
+    path = R.RUNS / "merge-ok-post.lock"; end = time.time() + wait_s
+    with _POST_LOCK:
+        got = False
+        while True:
+            try:
+                R.RUNS.mkdir(exist_ok=True); fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY); os.write(fd, str(os.getpid()).encode()); os.close(fd); got = True; break
+            except FileExistsError:
+                try: pid = int(path.read_text(encoding="utf-8").strip())
+                except (OSError, ValueError): pid = 0
+                if pid == os.getpid() or not pid or not R.pid_alive(pid): path.unlink(missing_ok=True); continue
+                if time.time() >= end: break
+                time.sleep(0.1)
+            except OSError: break
+        try: yield
+        finally:
+            if got: path.unlink(missing_ok=True)
+
+def old_head_cards(pr, head, cs, carried):
+    """Pure (#1957): the OPEN merge-OK cards of PR `pr` that ask about another head than `head` (and are not its carried-forward ancestors) -> [(key, their head)]."""
+    import owner_q as OQ
+    keep = set(chain(pr, head, carried))
+    out = []
+    for q in OQ.open_questions(trust.only(cs)):
+        mk = mark_of(q.get("text"))
+        if mk and mk[0] == pr and mk[1] not in keep: out.append((q["key"], mk[1]))
+    return out
+
+def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, existing=None, retire=None):
     """Post the merge-ok question once per (PR, head). The caller calls this ONLY with a review PASS on `head` and green tests.
     #1252: nothing is posted when a question with the same PR and head marker already exists (open or answered, posted or queued), whatever its wording.
     #1389: nothing is posted unless the PR is open and its head is `head`, read now (`live`: () -> (state, head)|None; default reads GitHub).
@@ -177,6 +211,11 @@ def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, ex
     why = stale_reason((live or (lambda: pr_live(pr, repo)))(), head)
     if why is None: return None
     if why: OQ._log(f"merge-OK question for PR #{pr} head {head[:7]} not posted: {why}"); return ""
+    with post_lock():                                               # #1957: check + post + record as ONE step: two asks at once post ONE card
+        return _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire)
+
+def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire):
+    import owner_q as OQ
     cs = existing() if callable(existing) else (OQ.question_comments() if existing is None else existing)
     if cs is None: return None
     mine = (pr, head)
@@ -186,6 +225,9 @@ def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, ex
     known = (OQ._state().get("merge_ok") or {}).get(rec)            # #1664: the local record of this head: a second post (other title, verdict or caller) returns the first card
     if known: return known
     if any(mark_of(c.get("body")) == mine for c in trust.only(cs)) or any(mark_of(p.get("question")) == mine for p in OQ._state().get("pending", [])): return ""
+    for key, oh in old_head_cards(pr, head, cs, carry_map()):       # #1957: the head moved: the card of the old head leaves the list now (an answer to it never counts), ONE card stays: this head's
+        try: (retire or (lambda k, t: OQ.mark_answered(k, t)))(key, f"retired: PR #{pr} has a new head")
+        except Exception: pass
     r = (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo), gates=tuple(issues))
     if r is not None:                                               # posted or queued: remember it so no other wording or caller asks again
         s = OQ._state(); s.setdefault("merge_ok", {})[rec] = r or "posted"; s["merge_ok"] = dict(list(s["merge_ok"].items())[-200:]); OQ._save(s)
