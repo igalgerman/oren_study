@@ -3,8 +3,12 @@
 Blocks: merge commands (`gh pr merge`, REST/GraphQL merge and auto-merge calls), every git push whose target is main/master in any
 refspec form (main, +main, HEAD:main, HEAD:refs/heads/main, refs/heads/main, :main = delete), forced pushes, mass pushes,
 a push with no refspec while the current branch is main/master, deleting main, git clean -x.
-Allows lane/<n> pushes (also HEAD:lane/<n>), gh pr create, gh pr comment. Exit 2 = blocked (message on stderr)."""
-import json, re, shlex, subprocess, sys
+Allows lane/<n> pushes (also HEAD:lane/<n>), gh pr create, gh pr comment. Exit 2 = blocked (message on stderr).
+#1860 lane A (owner order, read-only): on UserPromptSubmit a task with the lane A mark (tools/runner/owner_order.LANE_A_MARK)
+marks the session; from then on every PreToolUse call that writes (owner_order.hook_refuses: Edit/Write/Agent, git push/commit,
+scripts, redirects ...) is blocked. `gh issue comment` (the report) and reads pass. The mark lives in a temp folder per session id."""
+import json, os, re, shlex, subprocess, sys, tempfile
+from pathlib import Path
 
 PROTECTED = ("main", "master")
 SPLIT = re.compile(r"\|\||&&|[;|&\n]")
@@ -96,9 +100,40 @@ def check(cmd, branch=current_branch):
         if r: return r
     return ""
 
+# ---------- #1860 lane A ----------
+MARKS = Path(os.environ.get("LANE_A_MARKS") or Path(tempfile.gettempdir()) / "claude-lane-a")
+
+def _owner_order():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "runner"))
+    import owner_order
+    return owner_order
+
+def _mark(session):
+    return MARKS / re.sub(r"[^A-Za-z0-9_.-]", "_", str(session or "none"))
+
+def lane_a(d):
+    """None = not a lane A event. Otherwise the reason to block ('' = allowed). A UserPromptSubmit with the mark sets the session mark."""
+    ev, session = d.get("hook_event_name") or "", d.get("session_id") or ""
+    if ev == "UserPromptSubmit":
+        try: oo = _owner_order()
+        except Exception: return None
+        if oo.is_lane_a_task(d.get("prompt") or ""):
+            try: MARKS.mkdir(parents=True, exist_ok=True); _mark(session).write_text("lane A", encoding="utf-8")
+            except OSError: pass
+        return None
+    if not session or not _mark(session).exists(): return None
+    try: oo = _owner_order()
+    except Exception: return "lane A, and the read-only check could not load"   # fail closed
+    tool = d.get("tool_name") or ""
+    return f"{tool} writes, and an owner order in lane A is read-only" if oo.hook_refuses(tool, d.get("tool_input") or {}) else ""
+
 def main():
     try: d = json.load(sys.stdin)
     except ValueError: return 0
+    why = lane_a(d)
+    if why:
+        print(f"BLOCKED by the guard (#1860): {why}. Only read, and report with `gh issue comment <n> --body \"...\"`.", file=sys.stderr)
+        return 2
     cmd = (d.get("tool_input") or {}).get("command") or ""
     why = check(cmd)
     if why:

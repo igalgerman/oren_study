@@ -47,6 +47,6 @@ def hook(cmd): return subprocess.run([sys.executable, str(P)], input=json.dumps(
 assert hook("gh pr merge 5").returncode == 2 and "BLOCKED" in hook("gh pr merge 5").stderr
 assert hook("git status").returncode == 0 and subprocess.run([sys.executable, str(P)], input="not json", text=True).returncode == 0
 settings = json.loads((P.parents[1] / "settings.json").read_text(encoding="utf-8"))
-m = settings["hooks"]["PreToolUse"][0]; assert m["matcher"] == "Bash|PowerShell" and "guard.py" in m["hooks"][0]["command"]
+m = settings["hooks"]["PreToolUse"][0]; assert {"Bash", "PowerShell"} <= set(m["matcher"].split("|")) and "guard.py" in m["hooks"][0]["command"]
 assert not (P.parent / "block-dangerous-git.sh").exists()
 print("ok guard #800")
