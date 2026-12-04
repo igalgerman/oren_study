@@ -1624,7 +1624,7 @@ assert issubclass(r.EndedMerged, r.Ended)
 _s = Path(r.__file__).read_text(encoding="utf-8")
 assert _s.count("merged_elsewhere(n, res)") == 2 and "isinstance(e, EndedMerged)" in _s, "both 'no open PR' sites and the Ended handler use it"
 # batch PR with 3 Fixes + the batch issue: GitHub closes all four at merge (the runner appends the batch issue's own Fixes line)
-assert r.pr_issues("Fixes #2002\nFixes #1983\nFixes #1841\nFixes igalgerman/oren_study#2004") == [2002, 1983, 1841, 2004]
+assert r.pr_issues("Fixes #2002\nFixes #1983\nFixes #1841\nFixes " + r.REPO + "#2004") == [2002, 1983, 1841, 2004]
 print("ok #1841 merged batch re-run is done")
 # #248: watchdog backstop: reap run windows of closed issues, escalate stuck runs
 import json
