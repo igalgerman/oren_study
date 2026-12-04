@@ -179,9 +179,12 @@ def slack_history(conf=None):
         return out
     return history, conf.owner_id, conf.dot_id or conf.roy_id
 
-def live(runs=None, wait_s=120, owner_wait_s=600, sleep=time.sleep, clock=time.time, queue=None, history=None, tag=None, ops_run=None):
+WINDOW_S = 6 * 3600      # #2046 the dot answers only after the owner prompts it (its wake), so a row waits hours, not 120 s
+
+def live(runs=None, wait_s=WINDOW_S, owner_wait_s=WINDOW_S, late_s=120, sleep=time.sleep, clock=time.time, queue=None, history=None, tag=None, ops_run=None):
     """-> rows like run(). Every request goes through the bridge's own outbox in the REAL runs folder; the proof is ITS log and state, for THIS run's ids.
-    An unreadable or half-written state is 'unknown', never an answer. A step that needs the owner waits up to owner_wait_s."""
+    An unreadable or half-written state is 'unknown', never an answer. A step that needs the owner waits up to owner_wait_s.
+    #2046 a late answer inside the window (after late_s) is WORKING and says 'answered late'; no answer when the window ends is NOT WORKING, 'never answered'."""
     runs = Path(runs or REAL_RUNS)
     if queue is None: IO = real_io(runs); queue = lambda item: IO.queue_as(item, "inspector")
     tag = tag or f"acc{int(clock()) % 1000000:06d}"
@@ -269,7 +272,7 @@ def live(runs=None, wait_s=120, owner_wait_s=600, sleep=time.sleep, clock=time.t
         r, told = f"{tag}-5", f"{tag}-5t"
         recs, why = asked_dot(5, f"post top-level: ROY REQUEST {r} please add a task: acceptance check task. When the factory acks it, tell the owner here, then post top-level: ROY REQUEST {told} told the owner", [r])
         if why: return BAD, "", why
-        queue({"op": "reply", "channel": recs[r]["channel"], "thread": recs[r]["ts"], "text": f"FACTORY ACK {r} noted in the inbox as an acceptance task (not filed)"})
+        queue({"op": "reply", "channel": recs[r]["channel"], "thread": recs[r]["ts"], "text": f"FACTORY ACK {r} accepted as a task in the inbox (acceptance task, not filed)"})
         if not answer(r): return BAD, f"{r} reached the bridge", f"the inspector's answer for {r} did not go out within {wait_s} s"
         if not roy(told): return BAD, f"{r} acked", f"the dot did not confirm telling the owner (no ROY REQUEST {told} within {wait_s} s)"
         answer(told)
@@ -301,7 +304,10 @@ def live(runs=None, wait_s=120, owner_wait_s=600, sleep=time.sleep, clock=time.t
         t0 = clock()
         try: res, ev, why = fn()
         except Exception as e: res, ev, why = BAD, "", f"{type(e).__name__}: {e}"
-        out.append((n, name, res, round(clock() - t0, 2), ev, why))
+        dt = clock() - t0
+        if res == OK and dt > late_s and n <= 5: ev += f" (answered late, after {dt:.0f} s)"
+        elif res == BAD and re.search(r"within \d+ s|\d+ s\)?$", why): ev = (ev + "; " if ev else "") + f"posted, never answered in the {wait_s // 3600 if wait_s >= 3600 else wait_s}{' h' if wait_s >= 3600 else ' s'} window"
+        out.append((n, name, res, round(dt, 2), ev, why))
     return out
 
 # ---------- the table ----------
@@ -313,7 +319,7 @@ def table(res, stamp, mode):
 def short(res, stamp):
     """The same table as plain lines for the console card and the Slack DM (under the 1000 character cut)."""
     L = [f"Slack and dot check {stamp}: " + ", ".join(f"{n} {'works' if r == OK else 'NOT WORKING' if r == BAD else 'pending'}" for n, _, r, *_ in res)]
-    L += [f"{n}. {name}: {'works' if r == OK else (why or ev)[:100]}" for n, name, r, s, ev, why in res]
+    L += [f"{n}. {name}: {('works, answered late' if 'answered late' in ev else 'works') if r == OK else ('never answered: ' if 'never answered' in ev else '') + (why or ev)[:90]}" for n, name, r, s, ev, why in res]
     return "\n".join(L)[:990]
 
 def deliver(text, console=None, queue=None, runs=None, wait_s=30, sleep=time.sleep, clock=time.time):
