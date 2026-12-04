@@ -300,6 +300,18 @@
   "kind": "step"
  },
  {
+  "slug": "game-checkout-key-move",
+  "project": "infra",
+  "issue": 2067,
+  "title_he": "להעביר את game_checkout ל-config.local.toml (הקובץ כבר קיים) כדי שהמחשב יתעדכן לבד",
+  "steps_he": [
+   "בתיקיית הריפו: git fetch origin ואז git show origin/main:tools/owner_scripts/2067_game_checkout_key.py > ../2067.py",
+   "באותה תיקייה: python3 ../2067.py --check ואם נראה בסדר: python3 ../2067.py (מגבה קודם ומדפיס איך לבטל)"
+  ],
+  "check": "local-config",
+  "kind": "step"
+ },
+ {
   "slug": "pc-beat-var",
   "project": "infra",
   "issue": 1701,
