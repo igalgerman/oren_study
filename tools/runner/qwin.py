@@ -138,9 +138,29 @@ def win_name(q):
     n = issue_no(q)
     return f"question-{n}" if n else f"question-{q['key'][:6]}"
 
-def plan(open_qs, ts, st, now, down=()):
+def dedupe(qs):
+    """#2096: two open questions of the same gate(s) and the same text show one page: the oldest wins. Pure -> (kept, {kept key: [duplicate keys]})."""
+    seen, dup, out = {}, {}, []
+    for q in sorted(qs, key=lambda q: q.get("at") or ""):
+        sig = (tuple(sorted(q.get("gates") or [])), (q.get("text") or "").strip())
+        if q.get("gates") and sig[1] and sig in seen: dup.setdefault(seen[sig], []).append(q["key"]); continue
+        seen[sig] = q["key"]; out.append(q)
+    keep = {q["key"] for q in out}
+    return [q for q in qs if q["key"] in keep], dup
+
+_PAGED = R.RUNS / "qwin_paged.json"
+def paged():
+    """#2096: keys that already had their page (kept after the entry is closed): a key gets its page once."""
+    try: return set(json.loads(_PAGED.read_text(encoding="utf-8")))
+    except Exception: return set()
+def mark_paged(k, on=True):
+    cur = paged(); cur.add(k) if on else cur.discard(k)
+    R.RUNS.mkdir(parents=True, exist_ok=True); _PAGED.write_text(json.dumps(sorted(cur)), encoding="utf-8")
+
+def plan(open_qs, ts, st, now, down=(), paged=()):
     """Pure: -> (start, close, remind). open_qs: open questions oldest first; ts: herdr terminals; st: {key: {name, since, reminded}}.
     start = questions that get their page + push now; close = keys answered elsewhere; remind = keys pushed, unanswered 2 h (once).
+    paged (#2096): keys whose page was already shown and closed: not started again.
     down (#1301): keys of merge-ok questions whose owner console is unavailable: only these get a page (no push, see tick)."""
     keys = {q["key"] for q in open_qs}
     close = [k for k in st if k not in keys]
@@ -148,7 +168,7 @@ def plan(open_qs, ts, st, now, down=()):
     busy = {st[k]["name"] for k in st if k in keys and not st[k].get("answered") and not is_note(st[k]) and not is_merge_ok(st[k])}   # #368: its page is waiting
     start = []
     for q in open_qs:
-        if q["key"] in st: continue                     # one window per question, ever (no duplicates after a restart either)
+        if q["key"] in st or q["key"] in paged: continue    # one window per question, ever (no duplicates after a restart either; #2096: not after its page was closed)
         if is_merge_ok(q):                              # #904: card only; #1301: the PC page only while the console is unavailable
             if q["key"] in down: start.append(q)        # #1363: it neither takes nor waits for a regular window slot
             continue
@@ -314,13 +334,16 @@ def tick(ts, now=None):
     """One watchdog pass: start pages and their phone pushes together, read the answers, remind, check push results."""
     now = time.time() if now is None else now
     qs = OQ.open_list()
-    if qs is None: return
+    if qs is None:                                        # #2096: unreadable: nothing changes (no restart, no new page); the cause is logged
+        log("open list could not be read (GitHub read failed or refused): no page opened, none restarted this tick"); return
+    qs, _dups = dedupe(qs)                                # #2096: one page per gate decision
     st = load()
+    for k in paged() - {q["key"] for q in qs}: mark_paged(k, False)      # #2096: a question that is gone is forgotten
     down = {q["key"] for q in qs if is_merge_ok(q) and merge_ok_console_down(q, now)}      # #1301
-    start, close, remind = plan(qs, ts, st, now, down)
+    start, close, remind = plan(qs, ts, st, now, down, paged())
     for k, e in list(st.items()):                                           # #1363: console back: the PC page goes, unless the owner already tapped it
         if k in {q["key"] for q in qs} and is_merge_ok(e) and k not in down and not e.get("answered") and page_answer(k) is None and k not in close:
-            close.append(k)
+            close.append(k); mark_paged(k, False)           # #1363: closed for the console, not by an answer: the PC page may come back
     for name in leftovers(ts):
         close_window(name); log(f"{name}: old question window closed (#390: the push goes through {'/'.join(PUSHERS)})")
     for k in close:
@@ -329,7 +352,7 @@ def tick(ts, now=None):
         log(f"{e['name']}: answered, closed")
     for q in start:                                       # #368: the page, started by python itself
         name, key = win_name(q), q["key"]
-        st[key] = new_entry(q, now)
+        st[key] = new_entry(q, now); mark_paged(key)
         log(f"{name}: page started for {key} (pid {st[key]['pid']})")
     skip = nopush()                                   # #1419: a session without the PushNotification tool is not chosen again
     idle = [t["name"] for n in PUSHERS if n not in skip for t in ts if t.get("name") == n and t.get("state") == "live" and t.get("status") in IDLE]
@@ -340,9 +363,11 @@ def tick(ts, now=None):
             _hc("send", "orchestrator", "ALARM (phone push, #1419): no control session has the PushNotification tool, so owner questions get no phone push. "
                 "Check why the tool is missing in the Remote Control sessions; the question page and console card still work.", timeout=30)
     elif st_flag("no_pusher"): set_flag("no_pusher", False)
+    cs_chat = load_chat()
     for key, e in st.items():
         if is_note(e): continue
         if e.get("answered") and "answered_at" not in e: e["answered_at"] = now
+        if (cs_chat.get(key) or {}).get("final"): e["answered"] = True; continue    # #2096: a chat answer is in force: never a page again
         if e.get("answered") and now - e["answered_at"] >= CONFIRM_S:     # #894: answered, but still open: the relay did not close it
             e["answered"] = False; e.pop("answered_at", None); e["restarts"] = 0
             if not _alive(e.get("pid")): restart_page(key, e, now, "answered but still open")
@@ -431,6 +456,11 @@ def _answer(key, text, from_page, records, via):
     for g in [g for g in info.get("gates", []) if g != n and records]:     # #630: the record also on each issue the question gates
         done.setdefault("gates", {})[g] = _app_post(g, OQ.answer_body(key, text, via))
     done["answered"] = OQ.mark_answered(key, text)
+    if not other:                                        # #2096: one record per gate decision: its duplicates (same gate, same text) are closed with it
+        _k, dups = dedupe(OQ.open_list() or [])
+        for d in dups.get(key, []): OQ.mark_answered(d, text)
+        for k2, ds in dups.items():
+            if key in ds: OQ.mark_answered(k2, text); [OQ.mark_answered(d, text) for d in ds if d != key]
     resumes = not other and src.startswith("remote-") and n and R.where_of(n) == "remote"   # #135: runner-managed: the watchdog resumes the session from the issue comment
     if not other and src.startswith("remote-") and n and not resumes:
         s = session_of(n)

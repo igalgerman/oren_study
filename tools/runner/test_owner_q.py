@@ -856,3 +856,18 @@ OQ.GH = lambda *a, **kw: (1, "GitHub budget guard: under 40% left (app:graphql-a
 with contextlib.redirect_stdout(buf): assert OQ.main(["open"]) == 1
 assert "retry in 12 s" in buf.getvalue(), buf.getvalue()
 print("ok owner_q #2095 guard reason + retry hint, pinned issue exempt, stale gql reading dropped")
+
+# #2096: the gate counts an answer to ANY question of the same gate (the reviewer's own too); a duplicate closed with an ANSWERED marker only never keeps it closed
+RK, DK = "a1" * 6, "b2" * 6
+rq = {"body": OQ.body(RK, "review-70", "QUESTION: merge ok?", gates=[70]), "reactionGroups": []}      # reviewer card (answered, final)
+dq = {"body": OQ.body(DK, "orchestrator", "QUESTION: merge ok?", gates=[70]), "reactionGroups": []}    # duplicate, closed with no record
+mk = {"body": f"ANSWERED owner-q:{DK}\n" + OQ.MARK}
+_bot = {"login": "oren-study-bot"}
+chat = {"body": OQ.chat_answer_body(RK, "כן", "כן"), "author": _bot}; fin = {"body": f"<!-- owner-answer-final:{RK} -->", "author": _bot}
+assert OQ.merge_state(70, [], [rq, dq]) == "closed", "unanswered gate stays closed"
+assert OQ.merge_state(70, [{"body": OQ.answer_body(RK, "כן")}], [rq, dq]) == "open", "#2096: the answer to the reviewer's question opens the gate"
+assert OQ.merge_state(70, [chat, fin], [rq, dq]) == "open", "#2096: a chat answer to it too"
+assert OQ.merge_state(70, [mk], [dq]) == "closed", "a lone marker with no record never opens it"
+assert OQ.merge_state(70, [{"body": OQ.answer_body(RK, "כן")}, mk], [rq, dq]) == "open", "#2096: answered + duplicate closed without record = open"
+assert OQ.merge_state(71, [], [rq]) == "none", "the reviewer question alone is still no merge gate"
+print("ok owner_q #2096 gate counts any question of the gate")
