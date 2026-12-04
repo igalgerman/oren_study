@@ -1,7 +1,7 @@
 """#1460 API credit review lane: off switch, used-up fallback, restart, key handling, budget, ledger. Run: python3 tools/runner/test_credit_review.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-apicredit-"); os.environ["OREN_TEST"] = "1"
 import fakegh; fakegh.install()                       # #1161: never the real gh
-import json, re
+import json, re, asyncio
 from pathlib import Path
 from types import SimpleNamespace as NS
 try: import claude_agent_sdk                       # CI's tools job has no SDK: a stand-in with the same option names keeps the options test running
@@ -271,5 +271,21 @@ res = A.compare([(1460, 5), (1461, 6)], runner.CFG, env=ENV, runs=runs(), query_
                 old_verdict=lambda p: {5: "VERDICT: PASS", 6: "VERDICT: FIX a"}[p])
 assert [o.split("| ")[-1] for o in out] == ["SAME", "DIFFERENT"] and "api=VERDICT: PASS | current=VERDICT: FIX a" in out[1] and not posted, out
 out.clear(); assert A.compare([(1, 2)], {}, env=ENV, out=out.append) == [] and "lane off" in out[0]
+
+# #1952 the real error text of an 'error' run reaches the ledger and the credit error log (key masked, one line, cut), so the cause is visible
+r = runs(); go(stream(boom=RuntimeError(f"Command failed with exit code 1\nboom {KEY} bad flag")), r)
+assert rows(r)[0]["status"] == "error" and "exit code 1" in rows(r)[0]["note"] and "bad flag" in rows(r)[0]["note"], rows(r)
+assert KEY not in json.dumps(rows(r)) and "\n" not in rows(r)[0]["note"]
+el = (Path(r) / "credit_errors.log").read_text(encoding="utf-8"); assert "exit code 1" in el and KEY not in el and "#1460" in el, el
+r = runs(); go(stream(AssistantMessage("x", error="server_error"), ResultMessage("API Error: 500 oops " + KEY, True, cost=None)), r)     # an SDK result error: its text is kept
+assert rows(r)[0]["status"] == "error" and "oops" in rows(r)[0]["note"] and "server_error" in rows(r)[0]["note"] and KEY not in json.dumps(rows(r)), rows(r)
+r = runs(); go(stream(), r)                                                                                    # the stream ends with no result message at all
+assert rows(r)[0]["status"] == "error" and "no result" in rows(r)[0]["note"], rows(r)
+r = runs(); go(stream(AssistantMessage(GOOD), ResultMessage(GOOD)), r); assert "note" not in rows(r)[0] and not (Path(r) / "credit_errors.log").exists()   # ok runs write no note
+# the CLI's own stderr tail is part of the note of a crashed run (the SDK exception text alone says only 'exit code 1'); masked, last lines only
+nt = A.err_note(RuntimeError("Command failed with exit code 1"), ["old line"] * 5 + ["Error: key rejected " + KEY], KEY)
+assert "exit code 1" in nt and "key rejected ***" in nt and KEY not in nt and "\n" not in nt and len(nt) <= 400, nt
+assert A.err_note(asyncio.TimeoutError(), [], KEY).startswith("TimeoutError"), A.err_note(asyncio.TimeoutError(), [], KEY)
+o = A._options(".", "opus", "high", KEY, A.settings(ON), ENV, tail=[]); assert callable(getattr(o, "stderr", None))
 
 print("test_credit_review: ok")
