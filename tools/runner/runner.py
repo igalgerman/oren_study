@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import owner_order, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import owner_order, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -220,6 +220,7 @@ REPO_MOVE_NOTE = " The repo move (infra, game, data) has a skill: read .claude/s
 SKILL_NOTE = (" Skills (#1597): load each skill by its plugin name (mattpocock-skills:<name>); if that cannot load, load the project copy `mp-<name>` "
               "(.claude/skills/mp-<name>/SKILL.md; the skills alarm accepts the project copy as the required skill, list it in SKILLS-USED and do not write SKILL-LOAD-FAILED for the plugin name). If neither loads, put the line `SKILL-LOAD-FAILED: <name>` in your comment and do the step by hand. "
               "As its own line just before your final RESULT:/VERDICT: line put `SKILLS-USED: <short names of the skills you really loaded, comma separated>` (names only). ")
+TOKEN_NOTE = " Also run `python3 tools/runner/run_tokens.py` and put the one line it prints (`TOKENS: input=N output=N cache_read=N`) in the same comment (#2051; numbers only). "   # cloud worker + cloud reviewer only
 LIGHT_REVIEW = ("This is a lighter review (#1478): the PR only changes docs. Skip the code-review skill. Check only: it does what the issue's Acceptance list says, "
                 "facts and paths are right, no private data (no kid name, no play data), no unrelated changes. Keep the comment short.")
 NO_POLISH = ("This PR works off a 'Polish backlog' list: post no new polish notes (no `PASS-NOTES` except a `decided:` note); "
@@ -1796,7 +1797,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False, labels=()):
     base = (f"You are an unattended worker for GitHub issue #{n} in repo {REPO} (lane: {lane}). If its title starts with 'Batch:', follow "
             f"its 'How to work' section: independent members (different files) may go to sub-agents (Agent tool); you integrate, test once "
             f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. Read CLAUDE.md and FLOW.md, then the issue "
-            f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Implement ONLY what the issue asks. Use the mattpocock-skills:tdd skill (test first; if it cannot load, write the failing test first anyway). {SKILL_NOTE}{REPO_MOVE_NOTE} Write the PR body with the mattpocock-skills:pr shape (Summary, Evidence, Merge danger).\n"
+            f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Implement ONLY what the issue asks. Use the mattpocock-skills:tdd skill (test first; if it cannot load, write the failing test first anyway). {SKILL_NOTE + TOKEN_NOTE}{REPO_MOVE_NOTE} Write the PR body with the mattpocock-skills:pr shape (Summary, Evidence, Merge danger).\n"
             f"{ACCEPT}\n" + owner_gate(n) + SPEC + REPORT)
     if bug:
         base += "This is a BUG: follow docs/agents/skills/diagnosing-bugs.md, then tdd: reproduce it with a failing test, then fix it; say the root cause in the PR body.\n"
@@ -1987,6 +1988,7 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
             raise Dead(urls[-1], st["minutes"])
         if st["state"] != "timeout":
             note_skills(task, st.get("comments") or [], urls[-1])      # #1597: the cloud worker's own SKILLS-USED line -> a usage row here
+            note_tokens(n, "worker", st.get("comments") or [])         # #2051
             return st["line"]
         if attempt == 1 and comment:
             comment(f"Runner: the cloud session {urls[0]} ended without a RESULT line (silent for {timeout_s // 60} min); retrying once in a new cloud session.")
@@ -2763,8 +2765,22 @@ def pr_size(text):
         return {"lines": sum(f.get("additions", 0) + f.get("deletions", 0) for f in fs), "files": len(fs)}
     except Exception: return {}
 
+TOKENS = {}     # #2051: (issue, role) -> the real tokens a cloud session reported; the next run line of that role takes them
+
+def note_tokens(n, role, bodies):
+    """#2051: remember the TOKENS line of a cloud comment for the run line stat() writes next. Never raises."""
+    try:
+        t = usage_monitor.parse_tokens(bodies)
+        if t: TOKENS[(n, role)] = t
+    except Exception as e: log_line(f"tokens note: {e!r}")
+
 def stat(n, lane, event, **extra):
-    """Append one timing event to .runs/stats.jsonl (extra fields, e.g. deploy ok/url/d1); never raises."""
+    """Append one timing event to .runs/stats.jsonl (extra fields, e.g. deploy ok/url/d1); never raises.
+    #2051: a run line (worker_done, fix_done, review_*, test_*) always carries role + input/output/cache_read."""
+    if event == "start":
+        for k in [k for k in TOKENS if k[0] == n]: TOKENS.pop(k, None)     # a new run: no stale numbers of an earlier one
+    try: extra = {**usage_monitor.run_fields(event, TOKENS.pop((n, usage_monitor.RUN_ROLE.get(event)), None)), **extra}
+    except Exception: pass
     try:
         RUNS.mkdir(exist_ok=True)
         with open(RUNS / "stats.jsonl", "a", encoding="utf-8") as f:
@@ -3138,7 +3154,7 @@ def remote_review_prompt(n, pr, round1="", plan=None):
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mattpocock-skills:code-review skill; if it cannot load, review the same way yourself "
             f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Then post ONE comment on the PR (`gh pr comment {pr} --repo {cur_repo()} --body-file <file>`, "
             "file in your scratch dir). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
-            + SKILL_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
+            + SKILL_NOTE + TOKEN_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
             + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else ""))
 
 def owner_push(text):
@@ -3253,6 +3269,7 @@ def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=360
     if st["state"] == "ended": raise Ended("cloud review")
     if st["state"] == "timeout":
         return f"remote reviewer posted no VERDICT in {timeout_s // 60} min ({s.get('url', '')})", ""
+    note_tokens(n, "reviewer", [st.get("body") or ""])                         # #2051
     note_skills(task, [st.get("body") or ""], s.get("url") or f"pr{pr}")      # #1597: the cloud reviewer's SKILLS-USED / SKILL-LOAD-FAILED lines -> a usage row here
     return st.get("body") or st["line"], st["line"]
 
@@ -3284,7 +3301,7 @@ def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400,
     the run); a session that shows no sign of life (life() unchanged for dead_s, one nudge before) is dead: ONE new tester, the second dead = no TEST line."""
     urls = []
     for attempt in (1, 2):
-        s = start(n, tester.prompt(n, pr, level, tester.preview_url(pr)), CFG.get("main_checkout", "."),
+        s = start(n, tester.prompt(n, pr, level, tester.preview_url(pr)) + TOKEN_NOTE, CFG.get("main_checkout", "."),
                   name=tester.session_name(n), model=tester_model(level))
         if not s.get("ok"): return f"tester start failed: {s.get('error', '?')}", ""
         urls.append(s.get("url", "") or "?")
@@ -3305,6 +3322,7 @@ def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400,
                 try: comment(f"Runner: the tester session {urls[-1]} showed no sign of life for {st['minutes']} min; starting a new tester (once).")
                 except Exception as e: log_line(f"{now()} #{n}: tester dead comment failed: {e!r}")
             continue
+        note_tokens(n, "tester", [st.get("body") or ""])           # #2051
         return st.get("body") or st["line"], st["line"]
 
 def remote_fix_prompt(n, review_text, br=None):
@@ -3313,7 +3331,7 @@ def remote_fix_prompt(n, review_text, br=None):
             f"`git fetch {REMOTE} {br} && git checkout {br}`; read CLAUDE.md and FLOW.md. " + REBUILD + "Fix exactly these points (new commit, "
             f"`{GIT_PUSH} {REMOTE} {br}`, no new PR, never force-push, never push to {BRANCH}), run the tests you touched, then post an issue comment on #{n} "
             "with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line:\n---\n"
-            + review_text[-6000:] + "\n---")
+            + review_text[-6000:] + "\n---" + TOKEN_NOTE)
 
 def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None, life=None, dead_s=None):
     """#134: FIX for a cloud worker: the points go to its session (send); no session or send failed -> a new cloud fix session. -> marker line.
@@ -3338,6 +3356,7 @@ def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, t
         if st["state"] == "dead": return f"RESULT: STUCK remote fix silent for {st.get('minutes')} min (stopped, #1756)"
         if st["state"] == "timeout":
             return f"RESULT: STUCK remote fix silent for {timeout_s // 3600}h"
+        note_tokens(n, "fix", st.get("comments") or [])            # #2051: this round's comments only (status since the round start)
         return st["line"]
     finally:
         if mine: lock[1]()
