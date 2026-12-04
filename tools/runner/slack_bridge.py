@@ -463,6 +463,11 @@ class Bridge:
                 if topic != "dot" or not self.post or not self.dot_channel:
                     self.flag("out:instant-not-configured"); self.send("inspector", "SLACK instant post to the dot REFUSED (instant-not-configured); nothing was posted, see .runs/slack_flags.log"); return "refused"
                 return self._realtime("dot", re.sub(r"[ \t]{2,}", " ", _MENTION.sub("", clean(item.get("text")))).strip())      # plain text: no mention, no wake
+            if op == "post" and topic == "owner-ask":                           # #2072 inspector only: a top-level QUESTION FOR OWNER (owner mention) in factory-from-dot; same scan, dedupe and rate limit as every post
+                body = re.sub(r"[ \t]{2,}", " ", _MENTION.sub("", clean(item.get("text")))).strip()
+                if not body or not self.post or not self.dot_from_channel or not self.owner_id:
+                    self.flag("out:owner-ask-not-configured"); return "refused"
+                return self._realtime("owner-ask", body, prefix=f"<@{self.owner_id}> QUESTION FOR OWNER: ")
             if op == "post":
                 self.api_topics._check(topic)
                 text = clean(item.get("text"))
@@ -479,7 +484,7 @@ class Bridge:
         return "refused"
 
     # ---------- #1889 realtime: every post at once, a token bucket (1/s, burst 10), identical text once per DEDUPE_S, a bounded wait queue ----------
-    def _realtime(self, topic, text):
+    def _realtime(self, topic, text, prefix=""):
         """-> posted | queued (waits for a token, sent by flush, none lost) | refused (identical text) | dropped (filtered / empty / queue full)."""
         why = scan(text, self.names)
         if why or not text:
@@ -490,7 +495,7 @@ class Bridge:
         seen = {k: t for k, t in rt["last"].get(topic, {}).items() if now - t < DEDUPE_S}; rt["last"][topic] = seen      # hash -> time, only the last DEDUPE_S s
         if h in seen: self.flag("out:duplicate"); return "refused"
         if len(rt["queue"]) >= RT_QUEUE_MAX: self.flag("out:rate-queue-full"); return "dropped"
-        seen[h] = now; rt["queue"].append([topic, text, h])
+        seen[h] = now; rt["queue"].append([topic, prefix + text, h])
         self._drain()
         return "queued" if any(q[2] == h and q[0] == topic for q in rt["queue"]) else "posted"
 
@@ -502,7 +507,7 @@ class Bridge:
         while rt["queue"] and rt["tokens"] >= 1:
             topic, text, _h = rt["queue"].pop(0); rt["tokens"] -= 1
             try:
-                self.post(self.dot_channel if topic == "dot" else self.api_topics.ensure(topic), text)
+                self.post(self.dot_channel if topic == "dot" else self.dot_from_channel if topic == "owner-ask" else self.api_topics.ensure(topic), text)
                 if topic == "dot" and self.factory is not None: self.factory.watch(text)      # #1903 FACTORY TASK/CONFIRM/ACTION expects ROY ACK|NACK within 60 s
                 self.stats["last_out"] = now
             except Exception as e: self.flag("out:post-failed"); self.outlog(f"out post {topic} failed {type(e).__name__}")

@@ -105,6 +105,18 @@ b, out, clk = mki(dot_channel=""); assert b.outbox(inst("hi")) == "refused" and 
 b, out, clk = mki(); assert b.outbox(inst("hey <@U0BOT> @here <!channel> @channel x")) == "posted" and out.posted[0][1] == "hey x", "mentions are stripped: plain text, no wake"
 b, out, clk = mki(); assert b.outbox({"op": "post", "topic": "alarms", "text": "line", "by": "inspector"}) == "posted" and out.posted == [("Calarms", "line")] and not b.digest.pending, "#1889 a topic post goes out at once, no digest"
 
+# ---------- #2072 owner-ask: top-level QUESTION FOR OWNER in factory-from-dot with an owner mention ----------
+def oask(text, by="inspector"): return {"op": "post", "topic": "owner-ask", "text": text, "by": by}
+b, out, clk = mki(); b.dot_from_channel = "CFROM1"; b.owner_id = OWNER
+assert b.outbox(oask("Is the test ok?")) == "posted" and out.posted == [("CFROM1", f"<@{OWNER}> QUESTION FOR OWNER: Is the test ok?")], "#2072 top-level (post has no thread arg), from-dot channel, mention + prefix"
+clk.t += 11; assert b.outbox(oask("Is the test ok?")) == "refused" and len(out.posted) == 1, "#2072 identical text within 10 min is dropped"
+assert b.outbox(oask(f"hi {KID}")) == "dropped" and b.outbox(oask("token xoxb-1111111111-aaaaaaaaaa")) == "dropped" and len(out.posted) == 1, "#2072 guarded text is refused"
+assert b.outbox(oask("x", by="")) == "refused" and len(out.posted) == 1, "#2072 no inspector marker: refused"
+assert b.outbox(oask("hey <@U0BOT> @here ok?")) == "posted" and out.posted[-1][1] == f"<@{OWNER}> QUESTION FOR OWNER: hey ok?", "#2072 only the owner is mentioned"
+b, out, clk = mki(); b.owner_id = OWNER; assert b.outbox(oask("q")) == "refused" and out.posted == [], "#2072 no from-dot channel id: refused"
+b, out, clk = mki(); b.dot_from_channel = "CFROM1"; b.owner_id = OWNER
+assert b.outbox(inst("status please")) == "posted" and out.posted == [("CDOT1", "status please")], "#2072 other topics unchanged (dot)"
+
 # no shell, merge or settings call is reachable from slack_bridge.py (static check)
 src = (HERE / "slack_bridge.py").read_text(encoding="utf-8")
 tree = ast.parse(src); mods = set()
@@ -563,6 +575,10 @@ assert IO.main(["post", "--instant", "--topic", "alarms", "hi", "--as", "inspect
 for f in OB.glob("*.json"): f.unlink()
 assert IO.main(["post", "--instant", "--topic", "dot", "hi there", "--as", "inspector"]) == 0
 q = [json.loads(f.read_text()) for f in OB.glob("*.json")]; assert q and q[0]["op"] == "instant" and q[0]["text"] == "hi there" and q[0]["by"] == "inspector"
+for f in OB.glob("*.json"): f.unlink()
+assert IO.main(["post", "--topic", "owner-ask", "q?", "--as", "orchestrator"]) == 2 and not (OB.exists() and list(OB.glob("*.json"))), "#2072 owner-ask: another role is refused"
+assert IO.main(["post", "--topic", "owner-ask", "q?", "--as", "inspector"]) == 0
+q = [json.loads(f.read_text()) for f in OB.glob("*.json")]; assert q and q[0]["op"] == "post" and q[0]["topic"] == "owner-ask" and q[0]["text"] == "q?" and q[0]["by"] == "inspector", "#2072 owner-ask is queued as a post"
 for f in OB.glob("*.json"): f.unlink()
 assert IO.main(["dm", "--text", "hi"]) == 2 and not (OB.exists() and list(OB.glob("*.json"))), "dm: no inspector marker, refused"
 assert IO.main(["dm", "--text", "hi", "--as", "orchestrator"]) == 2 and not (OB.exists() and list(OB.glob("*.json"))), "dm: another role is refused"
