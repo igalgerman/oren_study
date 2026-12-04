@@ -3,3 +3,16 @@
 .hship .gi.nw .gin{animation:gpop .7s ease-out;transform-box:fill-box;transform-origin:50% 100%}
 @keyframes gpop{0%{opacity:0;transform:translateY(-8px) scale(.2)}70%{opacity:1;transform:translateY(0) scale(1.25)}100%{transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){.hship .gi.nw .gin{animation:none}}
+/* #1024 the sticker album: the book in the garden, the day-end card's sticker, the album card */
+.hship .gbk{cursor:pointer}
+.stknew{margin-top:6px;display:flex;align-items:center;justify-content:center;gap:10px}
+.stknew .stk{width:56px;height:56px;flex:none;display:block;animation:stkpop .8s ease-out}
+.stknew b{font-size:20px}
+.stk svg{width:100%;height:100%;display:block}
+@keyframes stkpop{0%{opacity:0;transform:scale(.2) rotate(-25deg)}70%{opacity:1;transform:scale(1.2) rotate(6deg)}100%{transform:scale(1)}}
+.alb{position:relative;width:min(94vw,440px);box-sizing:border-box;text-align:center;max-height:92vh;overflow:auto}
+.alb h2{font-size:24px;margin:0 0 8px;padding:0 44px}
+.albg{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.albg .stk{aspect-ratio:1;padding:0;border:0;background:none;cursor:pointer;border-radius:12px}
+.albx{position:absolute;top:8px;inset-inline-end:8px;width:44px;height:44px;border-radius:50%;border:0;background:#eee;font-size:20px;cursor:pointer}
+@media (prefers-reduced-motion:reduce){.stknew .stk{animation:none}}
