@@ -76,6 +76,11 @@ def windows():
 
 def _send_orch(text): return R.hc("send", "orchestrator", text, timeout=30)[0]
 
+def _send_to(who, text):
+    """#1860: one hc send to a control session; a failed send raises (the caller retries it next tick)."""
+    rc = R.hc("send", who, text, timeout=30)[0]
+    if rc != 0: raise OSError(f"hc send {who} failed ({rc})")
+
 def tell(text):
     """#1216: urgent notes go at once, the rest are batched into one message per orch_notes_minutes (notes.py)."""
     import notes
@@ -1069,7 +1074,7 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("game_health_tick", game_health_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("usage_alarm_tick", usage_alarm_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("owner_order_tick", owner_order_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("game_health_tick", game_health_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick)):
             step(name, fn)
     try: import health_score; health_score.write_tick(time.time() - t0)      # #1224 H13: the loop time (steps never raise: step() isolates them)
@@ -1644,6 +1649,15 @@ def progress_alarm_tick():
     ready, busy = len(R.select(issues, 99, max_core=99)), sum("in-progress" in i["labels"] and "manual" not in i["labels"] for i in issues)
     PA.tick(time.time(), c, stats.read_events(R.RUNS / "stats.jsonl"), ready, busy, lambda: progress_signals(c, busy, R.total_lanes()),
             owner_push.send, lambda m: [R.hc("send", w, m, timeout=30) for w in ("inspector", "orchestrator")], log, frozen=freeze.is_frozen(R.RUNS))   # #1278
+
+def owner_order_tick():
+    """#1860: an owner order (label owner-order) open over 2 h -> ONE message each to the orchestrator and the inspector (never the owner); state in .runs/owner_order_alarm.json. Own step (#445)."""
+    import ghcache, owner_order as OO; importlib.reload(OO)
+    c = ghcache.load()
+    if not c: return
+    f = str(R.RUNS / OO.STATE); st = OO.load_state(f)
+    done = OO.alarm_tick(OO.orders(c), time.time(), st, lambda w, t: _send_to(w, t))
+    if done: OO.save_state(st, f); log(f"owner_order_tick: alarm for {', '.join('#' + str(n) for n in done)}")
 
 def main_red_tick():
     """#1177: main red for more than 30 min -> ONE P0 issue (tools/file.py); green again -> closed. Gate + state inside main_red.py. Own step (#445)."""

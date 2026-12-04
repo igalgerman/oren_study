@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane, credit_pace, core_limit, localcfg   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import owner_order, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane, credit_pace, core_limit, localcfg   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -34,6 +34,14 @@ DENY_TOOLS = ["Bash(gh pr merge:*)"]   # #636: only the runner merges (ci_integr
 READ_TOOLS = COMMON_TOOLS + ["Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)"]
 REVIEW_LANE_TOOLS = READ_TOOLS + ["Bash(node:*)", "Bash(python3:*)"]
 
+def lane_a_cli(tools):
+    """#1860: extra claude flags for a lane A run (after `--disallowedTools *DENY_TOOLS`): deny the write tools, load only Read/Grep/Glob/Bash."""
+    return owner_order.LANE_A_CLI if list(tools) == owner_order.LANE_A_TOOLS else []
+
+def owner_order_tools(labels, lane):
+    """#1860: lane A of an owner order (label owner-order on a review issue): the strict read-only list, no scripts, no git writes; None = the usual list."""
+    return owner_order.LANE_A_TOOLS if lane == "review" and OWNER_ORDER in labels else None
+
 # ---------- pure logic (unit-tested in test_runner.py) ----------
 def lane_of(labels):
     for l in ("core", "pack", "review"):
@@ -54,10 +62,12 @@ def tier_of(labels):
 
 AI_ORDER = {}      # #707: issue number -> rank from the AI governor (applied order)
 
+OWNER_ORDER = "owner-order"      # #1860: an order the owner gave himself: first in the queue, nothing else changes (no extra lane, no brake bypass)
+
 def queue_key(i):
-    """#437: express, then P0 (any tier), then tier 1 < 2 < 3, then bug, then P1..P3, then oldest."""
+    """#1860: owner-order first; #437: express, then P0 (any tier), then tier 1 < 2 < 3, then bug, then P1..P3, then oldest."""
     l = i["labels"]; p = priority_of(l)
-    return ("express" not in l, p != 0, AI_ORDER.get(i.get("number"), 10**6), tier_of(l), "bug" not in l, p, i["createdAt"])    # #707: the AI governor's order sits after express/P0
+    return (OWNER_ORDER not in l, "express" not in l, p != 0, AI_ORDER.get(i.get("number"), 10**6), tier_of(l), "bug" not in l, p, i["createdAt"])    # #707: the AI governor's order sits after express/P0
 
 MODEL_IDS = {"haiku": "haiku", "sonnet": "sonnet", "opus": "opus", "fable": "claude-fable-5-2"}
 _MODEL_RANK = ["haiku", "sonnet", "opus", "fable"]
@@ -287,12 +297,12 @@ def split_order(ready, active=(), share=None, lanes=None):
     out = sorted(ready, key=queue_key)
     if not QUEUE_SPLIT or not 0 < share < 100 or (lanes is not None and lanes < 2):
         return out
-    first = [i for i in out if "express" in i["labels"] or priority_of(i["labels"]) == 0]
+    first = [i for i in out if OWNER_ORDER in i["labels"] or "express" in i["labels"] or priority_of(i["labels"]) == 0]
     rest = [i for i in out if i not in first]
     sides = {"game": [i for i in rest if side_of(i["labels"]) == "game"], "infra": [i for i in rest if side_of(i["labels"]) == "infra"]}
     n = {"game": 0, "infra": 0}
     for a in active:
-        if "express" not in a["labels"] and priority_of(a["labels"]) != 0:
+        if OWNER_ORDER not in a["labels"] and "express" not in a["labels"] and priority_of(a["labels"]) != 0:
             n[side_of(a["labels"])] += 1
     merged = []
     while sides["game"] or sides["infra"]:
@@ -1746,8 +1756,12 @@ def relay_report(n, res, comments=None, send=None):
 SPEC = ("A 'Batch:' issue (title starts with Batch:) or an issue labelled 'spec': follow docs/agents/skills/implement-spec.md "
         "(one branch, sub-agents in parallel for independent parts, integrate, test once, one PR).\n")
 
-def remote_worker_prompt(n, lane, bug=False, retry=False):
-    """Task for a cloud worker (#133): no herdr, no local paths. It reports through an issue comment (the runner polls GitHub)."""
+def remote_worker_prompt(n, lane, bug=False, retry=False, labels=()):
+    """Task for a cloud worker (#133): no herdr, no local paths. It reports through an issue comment (the runner polls GitHub).
+    #1860: an owner order in lane A (owner-order + review) is read-only: no branch, no PR, one findings comment, then RESULT."""
+    if lane == "review" and OWNER_ORDER in labels:
+        return (owner_order.LANE_A_MARK + "\n" + f"You are an unattended worker for GitHub issue #{n} in repo {REPO}. Read CLAUDE.md and FLOW.md, then the issue "
+                f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). " + owner_order.lane_a_prompt(n, REPO, cloud=True))
     base = (f"You are an unattended worker for GitHub issue #{n} in repo {REPO} (lane: {lane}). If its title starts with 'Batch:', follow "
             f"its 'How to work' section: independent members (different files) may go to sub-agents (Agent tool); you integrate, test once "
             f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. Read CLAUDE.md and FLOW.md, then the issue "
@@ -1921,14 +1935,14 @@ def note_skills(task, bodies, session):
         import skill_usage; skill_usage.note_comments(task, bodies, session)
     except Exception as e: log_line(f"skill usage note: {e!r}")
 
-def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, comment=None, has_draft=None, life=None, dead_s=None, cwd=None, prefix="", nudge=None, nudge_s=None):
+def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, comment=None, has_draft=None, life=None, dead_s=None, cwd=None, prefix="", nudge=None, nudge_s=None, labels=()):
     """Start the cloud worker and wait for its comment. Returns the marker line (`RESULT: ...` / `QUESTION: ...`) like agent() does.
     on_start(start result) keeps the session id (#134: FIX points are sent back to this session).
     #747: has_draft() true (lane/<n> already has a draft PR but no RESULT) = resume at worker: the new session continues on that branch.
     #137: a refused start raises Refused; a session silent for timeout_s (died without RESULT) -> comment() + ONE new session, then STUCK."""
     urls = []
     for attempt in (1, 2):
-        task = remote_worker_prompt(n, lane, bug, retry=attempt > 1 or bool(has_draft and has_draft()))
+        task = remote_worker_prompt(n, lane, bug, retry=attempt > 1 or bool(has_draft and has_draft()), labels=labels)
         s = start(n, prefix + task, cwd or CFG.get("main_checkout", "."))   # #793: cwd = the checkout of the issue's route
         if not s.get("ok"):
             if s.get("limit"): raise starts.LimitHit(s.get("error", "?"))   # #1425: the issue's own start limit, never a cloud refusal (no pause for other issues)
@@ -2846,7 +2860,7 @@ class FileLock:
 
 def claude_hidden(prompt, cwd, tools, log, model=MODEL, effort=None):
     cmd = [shutil.which("claude") or "claude", "-p", "--model", model, *(["--effort", effort] if effort else []), "--permission-mode", "auto", "--output-format", "json",
-           "--disallowedTools", *DENY_TOOLS, "--allowedTools", *tools]
+           "--disallowedTools", *DENY_TOOLS, *lane_a_cli(tools), "--allowedTools", *tools]
     # prompt goes via stdin; "--allowedTools" is variadic so keep it last
     import usage_entities as UE; UE.log_start("local-run", model)   # #1482
     rc, out = run(cmd, cwd=cwd, input=prompt, log=log, timeout=3 * 3600)
@@ -2951,7 +2965,7 @@ def agent(name, prompt, cwd, tools, log, marker, n, role, model=MODEL, over=None
                BASH, "-c", 'export PATH="$1:$PATH"; shift; "$@"', "_", CFG["extra_path"],
                *(["env", "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1"] if code_mode(n) else []),   # Code Mode trial (owner, 26 Nov)
                shutil.which("claude") or "claude", "--model", model, *(["--effort", effort] if effort else []), "--permission-mode", "auto",
-               "--disallowedTools", *DENY_TOOLS, "--allowedTools", *tools, "--", argv_prompt(name, prompt + INTERACTIVE_NOTE)]
+               "--disallowedTools", *DENY_TOOLS, *lane_a_cli(tools), "--allowedTools", *tools, "--", argv_prompt(name, prompt + INTERACTIVE_NOTE)]
         rc, out = run(cmd, log=log)
         if rc: raise Blocked(f"cannot start terminal {name}: {out.strip()[:200]}")
     deadline, screen = time.time() + 3 * 3600, ""
@@ -3026,12 +3040,14 @@ def launch_self():
     print(out.strip() or f"started terminal {name}")
     return rc
 
-def worker_prompt(n, lane, review_text=None, bug=False):
+def worker_prompt(n, lane, review_text=None, bug=False, labels=()):
     base = (f"You are an unattended worker for GitHub issue #{n} in repo {REPO} (lane: {lane}). If its title starts with 'Batch:', follow "
             f"its 'How to work' section: independent members (different files) may go to sub-agents (Agent tool); you integrate, test once "
             f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. Read CLAUDE.md and FLOW.md, then the issue "
             f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Work only inside this worktree (your cwd). Implement ONLY what the issue asks. Use the mattpocock-skills:tdd skill (test first). {SKILL_NOTE}\n"
             f"{ACCEPT}\n" + owner_gate(n) + SPEC + REPORT)
+    if lane == "review" and OWNER_ORDER in labels:       # #1860: owner order, lane A
+        return owner_order.LANE_A_MARK + "\n" + base + owner_order.lane_a_prompt(n, REPO)
     if lane == "review":
         return base + (f"This is a read-only review issue: change NO files, make no commits, open no PR. Post your report as ONE issue comment "
                        f"(`gh issue comment {n} --repo {REPO} --body-file <file>`; write the file under oren2/tests/.tmp/). "
@@ -3940,7 +3956,7 @@ def process_locked(issue, where="local"):
                                     comment=lambda b: gh("issue", "comment", str(n), "--body", b), has_draft=lambda: draft_pr(n),
                                     life=lambda: remote.life(n), dead_s=silent_dead_s(), cwd=rcwd,
                                     nudge=lambda: send_nudge(saved_session()), nudge_s=NUDGE_MINUTES * 60 if NUDGE_MINUTES > 0 else None,
-                                    prefix=remote.sibling_line(rrepo, rsib, rcwd) if rrepo != repos.INFRA else "")
+                                    prefix=remote.sibling_line(rrepo, rsib, rcwd) if rrepo != repos.INFRA else "", labels=issue["labels"])
                 if remote.wrong_repo(res):                       # #793: no files to change here: flip the route ONCE and restart; twice -> orchestrator
                     fl = repos.flip_route(issue["labels"])
                     if fl:
@@ -3971,7 +3987,7 @@ def process_locked(issue, where="local"):
                 gh("issue", "comment", str(n), "--body", redact(f"Runner: cloud start refused ({str(e)[:200]}); running locally instead."))
         if where == "local" and not step:
             prep_worktree()
-            out, res = agent(f"issue-{n}", worker_prompt(n, lane, bug="bug" in issue["labels"]), wt, WORKER_TOOLS if lane != "review" else REVIEW_LANE_TOOLS,
+            out, res = agent(f"issue-{n}", worker_prompt(n, lane, bug="bug" in issue["labels"], labels=issue["labels"]), wt, owner_order_tools(issue["labels"], lane) or (WORKER_TOOLS if lane != "review" else REVIEW_LANE_TOOLS),
                              d / "worker1.log", "RESULT:", n, "worker", wm, over=over, effort=eff)
         (d / "worker1.out").write_text(redact(out), encoding="utf-8")
         if limit_requeue(res, governor_now().get("limit_hit")):
