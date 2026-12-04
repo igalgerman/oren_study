@@ -57,7 +57,8 @@ def fmt(s):
     m = round(s / 60)
     return f"{m}m" if m < 90 else f"{s / 3600:.1f}h"
 
-def report(events, now=None):
+def report(events, now=None, orders=None):
+    """#1860: orders = owner_order.orders(cache): adds the OWNER-ORDER open-to-done line."""
     r = compute(events, now); t = r["totals"]
     lines = [f"merged: {t['merged_24h']} in 24h, {t['merged_total']} total; parked {t['parked']}, blocked {t['blocked']}",
              f"avg time to merge {fmt(t['avg_merge'])}; avg build {fmt(t['avg_build'])}, review {fmt(t['avg_review'])}"]
@@ -65,6 +66,8 @@ def report(events, now=None):
         p = max(r["issues"], key=lambda p: p["start"])
         lines.append(f"last #{p['issue']}: build {fmt(p.get('build'))}, review {fmt(p.get('review'))}, "
                      f"fix rounds {p['fix_rounds']}, merge {fmt(p.get('merge'))}")
+    if orders is not None:
+        import owner_order; lines.append(owner_order.metric_line(orders, time.time() if now is None else now))
     return "\n".join(lines)
 
 # ---------- #717: model x effort audit (deterministic, reads only stats.jsonl + issue labels) ----------
@@ -220,6 +223,13 @@ def backfill(days=7, apply=False, run=None):
     new = record_merges(json.loads(run() or "[]"), days=days, dry=not apply)
     return f"backfill {days} days: {len(new)} merged events {'written' if apply else 'would be written (dry run; add --apply)'}"
 
+def _orders_now():
+    """#1860: the owner orders from the gh cache (None when it cannot be read: no line)."""
+    try:
+        import owner_order, ghcache; c = ghcache.load()
+        return owner_order.orders(c) if c else None
+    except Exception: return None
+
 if __name__ == "__main__":
     if "--backfill" in sys.argv: print(backfill(apply="--apply" in sys.argv))
-    else: print(models_report(read_events(), issue_labels()) if "--models" in sys.argv else report(read_events()))
+    else: print(models_report(read_events(), issue_labels()) if "--models" in sys.argv else report(read_events(), orders=_orders_now()))

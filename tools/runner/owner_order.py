@@ -1,0 +1,125 @@
+"""#1860 Fast path for owner orders. An issue with the label `owner-order` is something the owner ordered himself (via the inspector).
+Three lanes, chosen by the inspector in ONE message (triage_line, with the ETA and its basis from eta.py):
+  A  read-only investigation: labels `owner-order` + `review`; a worker with a read-only tool list (LANE_A_TOOLS) starts at once, no PR, no code change.
+  B  PC-local change: labels `owner-order` + `manual` (the runner ignores `manual`); the executor writes an owner script (tools/owner_scripts/TEMPLATE.py), no PR, the owner runs it.
+  C  repo code: label `owner-order` + pack/core; goes to the FRONT of the runner queue (runner.queue_key), takes the next free lane, no batch.
+     The normal Opus review and tester stay; no merge without them.
+NO usage brake bypass: the governor lane number, max_core, the pace hold and the stop filter apply as before; the label only changes the queue order.
+Metric: owner-order to done = issue open to issue closed (metric_line: status output, nightly retro). Alarm: open over 2 h -> orchestrator + inspector, once per order.
+Pure functions; the watchdog tick (watchdog.owner_order_tick) reads the gh cache and sends. Never goes to the owner (CLAUDE.md 'Owner load')."""
+import calendar, json, re, time
+
+LABEL = "owner-order"
+ALARM_S = 2 * 3600
+RECIPIENTS = ("orchestrator", "inspector")
+STATE = "owner_order_alarm.json"
+
+def is_order(labels):
+    return LABEL in (labels or ())
+
+def lane(labels):
+    """'A' (read-only investigation: label review), 'B' (owner script: label manual), 'C' (repo code)."""
+    l = set(labels or ())
+    return "A" if "review" in l else "B" if "manual" in l else "C"
+
+# ---------- lane A: read-only ----------
+LANE_A_TOOLS = ["Read", "Glob", "Grep", "Skill", "AskUserQuestion",
+                "Bash(gh issue view:*)", "Bash(gh issue list:*)", "Bash(gh issue comment:*)", "Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(gh pr diff:*)",
+                "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)", "Bash(python3 tools/runner/view.py:*)"]
+
+_WRITE_TOOLS = ("Edit", "Write", "NotebookEdit", "Agent")
+_WRITE_CMD = re.compile(r"\b(git\s+(push|commit|add|merge|rebase|reset|checkout|apply|rm|mv|tag|branch|stash|cherry-pick)|"
+                        r"gh\s+(pr\s+(create|merge|edit|close|ready|review|comment)|issue\s+(create|edit|close|reopen|delete|lock|transfer)|api|release|repo|workflow|run|label)|"
+                        r"python3?|node|npx|npm|bash|sh|rm|mv|cp|mkdir|touch|tee|sed\s+-i|chmod|curl|wget)\b|>")
+
+def refuses_write(call):
+    """True when lane A must refuse this tool call: a write tool, a git/gh command that changes something, a script, a redirect.
+    A call is `Tool` or `Bash(<command>)`. Reads (Read, Grep, git log/diff/show/status, gh issue view/list/comment, gh pr view/list/diff) are allowed."""
+    call = (call or "").strip()
+    if call in _WRITE_TOOLS: return True
+    m = re.match(r"Bash\((.*)\)$", call, re.S)
+    if not m: return False
+    cmd = m.group(1).strip()
+    if re.match(r"gh\s+issue\s+comment\b", cmd) and not re.search(r"[;&|<>`$]", cmd): return False    # the report: the one write the lane has
+    if re.match(r"python3?\s+tools/runner/view\.py\b", cmd) and not re.search(r"[;&|<>`$]", cmd): return False
+    return bool(_WRITE_CMD.search(cmd))
+
+def lane_a_prompt(n, repo):
+    return (f"This is an OWNER ORDER, lane A (read-only investigation) for issue #{n} in {repo}: change NO files, make no commits, push nothing, open no PR; "
+            f"any write is refused. You have no editor and no scripts, only reading. Post your findings as ONE issue comment with "
+            f"`gh issue comment {n} --repo {repo} --body \"<text>\"` (the text inline with --body, no file). Be quick: the owner is waiting. "
+            "Privacy: no play data and never the kid's name. The very last line of your final message must be `RESULT: DONE` or `RESULT: STUCK <why>`.")
+
+# ---------- lane B: owner script ----------
+def lane_b_task(n):
+    return (f"OWNER ORDER #{n}, lane B (a change on the owner's PC): write ONE owner script, NO PR: copy tools/owner_scripts/TEMPLATE.py to tools/owner_scripts/ (name it after the issue); "
+            "it has `--check` (dry run, changes nothing), makes a backup first, changes nothing if something is unexpected, says how to undo, and ends with exit 2 on any unknown flag. "
+            "The agents never run it; the owner does. Then add the owner to-do item with the script as its step and a done check (tools/runner/owner_todo.py), and report ONE line.")
+
+# ---------- the inspector's triage message ----------
+_LANES = {"A": "lane A (read-only investigation)", "B": "lane B (owner script)", "C": "lane C (repo code)"}
+
+def triage_line(n, lane_, eta_text, basis):
+    """The ONE message that triages an owner order: `OWNER ORDER #n -> lane C (repo code): ETA <when> (basis: <how eta.py got it>)`."""
+    if lane_ not in _LANES: raise ValueError(f"lane must be A, B or C, not {lane_!r}")
+    if not (eta_text or "").strip() or not (basis or "").strip(): raise ValueError("an ETA needs its basis (python3 tools/runner/eta.py <issue>)")
+    return f"OWNER ORDER #{n} -> {_LANES[lane_]}: ETA {eta_text.strip()} (basis: {basis.strip()})"
+
+# ---------- metric ----------
+def _iso(s):
+    try: return calendar.timegm(time.strptime((s or "")[:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError: return 0
+
+def _names(i): return [x["name"] if isinstance(x, dict) else x for x in i.get("labels") or []]
+
+def orders(cache):
+    """The owner-order issues of a gh cache (open + closed): [{number, opened, closed (0 = open), lane}]."""
+    out = []
+    for i in (cache.get("open") or []) + (cache.get("closed") or []):
+        if is_order(_names(i)) and i.get("number") is not None and _iso(i.get("createdAt")):
+            out.append({"number": i["number"], "opened": _iso(i.get("createdAt")), "closed": _iso(i.get("closedAt")), "lane": lane(_names(i))})
+    return out
+
+def done_minutes(os_):
+    """{issue: minutes from issue open to done (closed)} for the finished orders."""
+    return {o["number"]: round((o["closed"] - o["opened"]) / 60) for o in os_ if o["closed"] and o["closed"] >= o["opened"]}
+
+def metric_line(os_, now):
+    """One line: `OWNER-ORDER: 3 done, median 60 min, max 90 min; 1 open, oldest 100 min`."""
+    if not os_: return "OWNER-ORDER: none yet"
+    d = sorted(done_minutes(os_).values()); op = [o for o in os_ if not o["closed"]]
+    med = (d[len(d) // 2] + d[(len(d) - 1) // 2]) / 2 if d else None
+    done = f"{len(d)} done, median {round(med)} min, max {d[-1]} min" if d else "0 done"
+    old = f", oldest {round((now - min(o['opened'] for o in op)) / 60)} min" if op else ""
+    return f"OWNER-ORDER: {done}; {len(op)} open{old}"
+
+# ---------- alarm: open over 2 h ----------
+def overdue(os_, now, after_s=ALARM_S):
+    """Numbers of the OPEN orders older than 2 h, oldest first."""
+    return [o["number"] for o in sorted(os_, key=lambda o: o["opened"]) if not o["closed"] and now - o["opened"] > after_s]
+
+def load_state(path):
+    try: d = json.loads(open(path, encoding="utf-8").read()); return d if isinstance(d, dict) else {}
+    except (OSError, ValueError): return {}
+
+def save_state(st, path):
+    try: open(path, "w", encoding="utf-8", newline="\n").write(json.dumps(st))
+    except OSError: pass
+
+def alarm_text(n, minutes):
+    return f"OWNER ORDER #{n} has been open {minutes} min (over 2 h): check where it is stuck and unblock it. Not for the owner."
+
+def alarm_tick(os_, now, st, send):
+    """send(who, text) -> tells orchestrator and inspector ONCE per order (st['sent'] = {issue: [who, ...]} is the proof; a failed send is retried only for the one that failed).
+    Returns the issue numbers for which at least one new message went out. `st` is changed in place (the caller saves it)."""
+    sent = st.setdefault("sent", {}); out = []
+    by = {o["number"]: o for o in os_}
+    for n in overdue(os_, now):
+        got = sent.setdefault(str(n), [])
+        new = False
+        for who in RECIPIENTS:
+            if who in got: continue
+            try: send(who, alarm_text(n, round((now - by[n]["opened"]) / 60))); got.append(who); new = True
+            except Exception: continue
+        if new: out.append(n)
+    return out

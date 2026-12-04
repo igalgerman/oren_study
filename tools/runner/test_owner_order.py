@@ -1,0 +1,130 @@
+"""#1860 fast path for owner orders (label `owner-order`): lane A read-only investigation, lane B owner script, lane C front of the queue.
+Run: python3 tools/runner/test_owner_order.py"""
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+os.environ["OREN_TEST"] = "1"
+import fakegh; fakegh.install()
+import sys, time; sys.argv.append("--dry-run")
+import repos; repos.GAME = ""
+import runner as r
+import owner_order as O
+
+R, OO = "ready-for-agent", "owner-order"
+def I(n, labels, t=None): return {"number": n, "labels": labels, "createdAt": t or f"2026-01-{n:02d}"}
+def nums(x): return [i["number"] for i in x]
+
+# --- Lane C: an owner-order issue is picked before an older P0 (and before express); it takes the next free lane without a batch ---
+q = [I(1, [R, "pack", "P0"], "2026-01-01"), I(2, [R, "pack", "express"], "2026-01-02"), I(3, [R, "pack", "P3", OO], "2026-02-01")]
+assert nums(sorted(q, key=r.queue_key)) == [3, 2, 1], "owner-order first, then express, then P0"
+assert nums(r.split_order(q)) == [3, 2, 1] and nums(r.split_order(q, share=50, lanes=3)) == [3, 2, 1], "the game/infra split keeps it in front"
+assert nums(r.select(q, 1)) == [3], "the one free lane goes to the owner order"
+assert sorted(nums(r.select(q + [I(4, [R, "core", OO], "2026-03-01")], 2, max_core=1))) == [3, 4], "two orders, two free lanes (P0 and express wait)"
+assert r.queue_order(q)[0] == 3, "the board queue shows it first"
+# the order in front of the older orders: oldest owner order first
+assert nums(sorted([I(5, [R, "pack", OO], "2026-05-02"), I(6, [R, "pack", OO], "2026-05-01")], key=r.queue_key)) == [6, 5]
+# ... and an order that is blocked, running, or labelled manual (lane B) is not started by the runner
+assert r.select([I(7, [R, "pack", OO, "manual"])], 3) == [], "lane B (manual) is never started by the runner"
+assert nums(r.select([I(8, [R, "pack", OO]), {**I(9, [R, "pack", OO]), "body": "Blocked by: #8"}], 3)) == [8], "an open Blocked by still holds an order"
+# not in a batch
+import nightly
+assert nightly.batchable([{**I(10, [R, "pack", OO, "P3"]), "title": "x"}]) == {}, "an owner order is never put into a batch"
+
+# --- NO usage brake bypass: the governor lane number, the core limit, the pace hold and the stop filter apply to it as to any issue ---
+assert r.select([I(11, [R, "pack", OO])], 0) == [], "0 lanes from the governor = nothing starts, owner order included"
+assert nums(r.select([I(12, [R, "core", OO]), I(13, [R, "core", OO])], 5, max_core=1)) == [12], "max_core still holds"
+assert r.select([I(14, [R, "pack", OO])], 3, hold=lambda labels: OO in labels) == [], "the pace hold still holds it"
+assert r.select([I(15, [R, "pack", OO])], 1, express_lanes=2) != [] and not r.glass_ok([OO, R], None), "no extra express lane for an owner order"
+act = [I(16, ["in-progress", "pack"]), I(17, ["in-progress", "pack"])]
+assert r.select(act + [I(18, [R, "pack", OO])], 2) == [], "lanes full: it waits for the next free lane (no extra lane)"
+import pace
+assert OO not in pace.URGENT, "the pace brake list is unchanged"
+
+# --- Lane of an order ---
+assert O.lane([OO, "review"]) == "A" and O.lane([OO, "manual"]) == "B" and O.lane([OO, "pack"]) == "C" and O.lane([OO, "core"]) == "C"
+assert O.is_order([OO, "pack"]) and not O.is_order(["pack", "express"])
+
+# --- Lane A: read-only. The lane refuses any write: no write tool, no git push/commit, no scripts, gh only reads + comments ---
+tools = r.owner_order_tools([OO, "review"], "review")
+assert tools == O.LANE_A_TOOLS
+for bad in ("Edit", "Write", "NotebookEdit", "Agent", "Bash(git:*)", "Bash(python3:*)", "Bash(node:*)", "Bash(gh:*)", "Bash(bash tools/:*)", "Bash(mkdir:*)", "Bash(npx:*)"):
+    assert bad not in tools, bad
+assert all(not t.startswith("Bash(git") or t.split("(")[1].split(":")[0] in ("git diff", "git log", "git show", "git status") for t in tools)
+for ok in ("Read", "Grep", "Glob", "Bash(gh issue comment:*)", "Bash(git log:*)"):
+    assert ok in tools, ok
+assert not any(t in ("Bash(gh pr create:*)", "Bash(gh pr merge:*)", "Bash(gh issue create:*)", "Bash(gh issue edit:*)", "Bash(gh issue close:*)", "Bash(gh api:*)") for t in tools), "gh cannot create, edit, close or merge"
+assert O.refuses_write("Edit") and O.refuses_write("Write") and O.refuses_write("Bash(git push origin x)") and O.refuses_write("Bash(gh pr create --title x)")
+assert O.refuses_write("Bash(python3 -c 'open(1,\"w\")')") and O.refuses_write("Bash(gh issue edit 5 --body x)")
+assert not O.refuses_write("Read") and not O.refuses_write("Bash(gh issue comment 5 --body x)") and not O.refuses_write("Bash(git log -3)")
+assert r.owner_order_tools([OO, "pack"], "pack") is None and r.owner_order_tools(["review"], "review") is None, "only an owner-order review issue gets the strict list"
+p = O.lane_a_prompt(1860, "owner/repo")
+assert "change NO files" in p and "open no PR" in p and "--body" in p and "RESULT: DONE" in p and "#1860" in p
+assert O.lane_a_prompt(5, "x") != p
+
+# --- Lane B: an owner script, no PR (TEMPLATE.py shape) ---
+b = O.lane_b_task(1860)
+assert "tools/owner_scripts/TEMPLATE.py" in b and "--check" in b and "no PR" in b.replace("NO PR", "no PR") and "exit 2" in b and "undo" in b and "backup" in b
+assert os.path.exists(os.path.join(os.path.dirname(__file__), "..", "owner_scripts", "TEMPLATE.py"))
+
+# --- The inspector triages each order into A, B or C in one message with the ETA and its basis ---
+m = O.triage_line(1861, "C", "today ~21:00", "3 ahead, ~4 merges/h, 1 cycle ~2 h")
+assert m == "OWNER ORDER #1861 -> lane C (repo code): ETA today ~21:00 (basis: 3 ahead, ~4 merges/h, 1 cycle ~2 h)", m
+assert "lane A (read-only investigation)" in O.triage_line(1, "A", "e", "b") and "lane B (owner script)" in O.triage_line(1, "B", "e", "b")
+for bad in (("D", "e", "b"), ("C", "", "b"), ("C", "e", "")):
+    try: O.triage_line(1, *bad); assert False, bad
+    except ValueError: pass
+inspector_docs = open(os.path.join(os.path.dirname(__file__), "..", "..", "docs", "agents", "flow-runner.md"), encoding="utf-8").read()
+assert "owner-order" in inspector_docs and "eta.py" in inspector_docs.split("owner-order", 1)[1][:1500], "the rule for the inspector is written down"
+import eta
+assert eta._rank({"labels": [OO, "express"]}) < eta._rank({"labels": ["express"]}) < eta._rank({"labels": ["P0"]}), "ETA counts an owner order ahead of express"
+
+# --- Metric: owner-order to done, from issue open to done ---
+iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+T0, M = 1_800_000_000, 60
+def issue(n, opened_min, closed_min=None, labels=(OO, "pack")):
+    d = {"number": n, "createdAt": iso(T0 + opened_min * M), "labels": [{"name": l} for l in labels]}
+    if closed_min is not None: d["closedAt"] = iso(T0 + closed_min * M)
+    return d
+cache = {"open": [issue(1, 0), issue(2, 10, labels=("pack",))], "closed": [issue(3, 0, 30), issue(4, 5, 65), issue(5, 0, 20, labels=("pack",)), issue(6, 0, 90, labels=(OO, "review"))]}
+os_ = O.orders(cache)
+assert sorted(o["number"] for o in os_) == [1, 3, 4, 6], "only owner-order issues, open and closed"
+assert O.done_minutes(os_) == {3: 30, 4: 60, 6: 90}, "open to done in minutes, from the issue's open time"
+line = O.metric_line(os_, T0 + 100 * M)
+assert line == "OWNER-ORDER: 3 done, median 60 min, max 90 min; 1 open, oldest 100 min", line
+assert O.metric_line([], T0) == "OWNER-ORDER: none yet"
+assert O.metric_line(O.orders({"closed": [issue(9, 0, 30)]}), T0 + M).startswith("OWNER-ORDER: 1 done, median 30 min, max 30 min; 0 open")
+import stats
+assert "OWNER-ORDER: 3 done" in stats.report([], now=T0, orders=os_) and "OWNER-ORDER" not in stats.report([], now=T0), "the status output (stats.py) shows it"
+assert "OWNER-ORDER: 3 done" in nightly.owner_order_line(cache, T0 + 100 * M), "the nightly retro shows it"
+
+# --- Alarm: an owner order open over 2 h goes to the orchestrator and the inspector, and fires once ---
+open_ = O.orders({"open": [issue(1, 0), issue(2, 100), issue(3, 119, labels=(OO, "pack")), issue(4, 0, labels=("pack",))], "closed": []})
+assert O.overdue(open_, T0 + 119 * M) == [], "before 2 h nothing is overdue"
+assert O.overdue(open_, T0 + 121 * M) == [1] and O.overdue(open_, T0 + 221 * M) == [1, 2]
+sent = []; st = {}
+def tick(now, orders):
+    return O.alarm_tick(orders, now, st, lambda w, t: sent.append((w, t)))
+assert tick(T0 + 119 * M, open_) == [] and not sent
+assert tick(T0 + 121 * M, open_) == [1]
+assert [w for w, _ in sent] == ["orchestrator", "inspector"] and all("#1" in t and "2 h" in t for _, t in sent), sent
+assert tick(T0 + 130 * M, open_) == [] and tick(T0 + 219 * M, open_) == [] and len(sent) == 2, "fires once (order 2 is not yet 2 h old)"
+assert tick(T0 + 221 * M, open_) == [2] and len(sent) == 4, "a second order alarms by itself, once"
+assert tick(T0 + 900 * M, open_) == [3] and len(sent) == 6, "the third order alarms by itself"
+assert tick(T0 + 901 * M, open_) == [] and tick(T0 + 5000 * M, open_) == [] and len(sent) == 6, "and never again"
+O.save_state(st, os.path.join(os.environ["RUNNER_RUNS"], "oo.json")); assert O.load_state(os.path.join(os.environ["RUNNER_RUNS"], "oo.json")) == st, "the state survives a restart"
+assert O.load_state(os.path.join(os.environ["RUNNER_RUNS"], "none.json")) == {}
+# a hc failure is not "sent": it is tried again next time
+sent2 = []; st3 = {}
+def bad_send(w, t):
+    if w == "inspector": raise OSError("hc down")
+    sent2.append(w)
+assert O.alarm_tick(open_, T0 + 125 * M, st3, bad_send) == [1] and sent2 == ["orchestrator"]
+assert O.alarm_tick(open_, T0 + 126 * M, st3, bad_send) == [] and sent2 == ["orchestrator"], "the orchestrator is not told twice; only the failed inspector send is retried"
+st3_ok = []; assert O.alarm_tick(open_, T0 + 127 * M, st3, lambda w, t: st3_ok.append(w)) == [1] and st3_ok == ["inspector"], "the retry reaches the inspector once"
+# the watchdog runs the tick
+import watchdog
+assert callable(watchdog.owner_order_tick) and '("owner_order_tick", owner_order_tick)' in open(os.path.join(os.path.dirname(__file__), "watchdog.py"), encoding="utf-8").read(), "the watchdog runs the tick as its own step"
+# --- the prompts the runner gives: lane A is read-only in the local and the cloud worker, no PR; other lanes unchanged ---
+wp = r.worker_prompt(1860, "review", labels=[OO, "review"]); cp = r.remote_worker_prompt(1860, "review", labels=[OO, "review"])
+for t in (wp, cp): assert "OWNER ORDER, lane A" in t and "change NO files" in t and "open no PR" in t, t[-300:]
+assert "gh pr create" not in cp and "lane/1860" not in cp, "the cloud lane A worker has no branch and no PR"
+assert "OWNER ORDER" not in r.worker_prompt(1860, "review") and "gh pr create" in r.remote_worker_prompt(1860, "pack", labels=[OO, "pack"]), "lane C builds and opens a PR as before"
+print("test_owner_order: OK")

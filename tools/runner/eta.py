@@ -19,6 +19,7 @@ _BLOCK = re.compile(r"^\s*Blocked by:\s*(.+)$", re.I | re.M)
 def _labels(i): return [x["name"] if isinstance(x, dict) else x for x in i.get("labels", [])]
 def _rank(i):
     l = _labels(i)
+    if "owner-order" in l: return -2      # #1860: first in the runner queue
     if "express" in l: return -1
     for p in range(4):
         if f"P{p}" in l: return p
