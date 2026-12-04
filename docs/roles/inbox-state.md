@@ -2,22 +2,19 @@
 
 Neutral public text only: issue and PR numbers, short decisions, no copies of issue text, no play data, no names. Private notes go to `~/.oren/roles/<role>-private.md`. At most `handoff_max_lines` (80) lines.
 
-## Now (2026-12-02 20:08)
-- Idle, nothing in progress. CLAUDE.md re-read (owner scripts need --check, #1673).
-- /batch made: #1599 (runner/review: 1472 1473 1474 1591 1592; blocked by #1484), #1605 (docs: 980 1129 1471; blocked by #1599; owner-merge), #1629 (cloud fixes: 1609 1625 1626 1593; blocked by #1605). Older: #1484 #1485 #1489 #1546.
-- Last /batch run: no area has 3 ready unbatched issues (1736 1708 1701 1363 run alone).
-- Acceptance lists written: 1654, 1662, 1679, 1673, 1736, 1701 (stale blocker removed).
-- Owner bug filed: #1666 (typing rain game, letters not hit; core, opus/high).
-- Phone pushes (owner-q 520a5fd2e2e1, a3df879399ab, a774efa2ded1): PUSH-RESULT failed, no PushNotification tool (#1419); the orchestrator said do not retry, the inspector asks the owner.
+## Now (2026-12-04 19:12)
+- Idle, waiting for the owner. Prompt re-read (three-repos skill: read it when an issue touches the repo move).
+- Batches made: #1789 (runner usage, done), #1850 (watchdog/usage checks, done), #2004 (2002 1983 1841 1957; open). Others with 3 or more free: none; 1827 (6 points) is too big, ask the owner to split (recommended yes, not answered).
+- Acceptance lists exist for: 1799 1809 1816 1825 1826 1827 1836 1841 1848 1851 1858 1863 1914 1945 1957 1968 1983 1987 1995 1997 2001 2002 2067. The owner repeats this list often; the answer is "already done, name what is wrong".
+- Urgent owner bug 1818 (kid game English on PC) fixed and live by PR 1819 (translate off).
+- Credit lane: 1868 (pace, monthly credit, grant on the 29th) and 1870 (extra jobs) filed and closed. Credit facts: 200 USD monthly.
 
-## Earlier, still open
-- Repo move: #1369-#1381 filed; clean-up lists, import, switch, settings and rename are not covered by the owner yes.
-- #978 reopened (P1): polish promotion cascade. #1043 (inbox prompt sent as source).
-- Inbox choices the owner may override: #1024 (sticker replaces only the day-end diamond reward), #1009 (one growing place with #391).
+- Handoff save was killed once by low PC memory; retried on HANDOFF NOW.
 
 ## Decisions
-- File through `python3 tools/file.py` with PYTHONUTF8=1 (`--label` per label, add the lane label yourself). For core game issues remove an auto `pack` label.
-- Reach the others with `hc send orchestrator ...`; the inspector has no terminal name, find it with `hc ls`.
+- File through `python tools/file.py` with PYTHONUTF8=1 and the miniforge python (python3 is the broken Store alias). Add the lane label yourself.
+- Reach the others with `hc send <role> ...`, no backticks in the text.
+- Never record an owner answer (owner_q.py answered) myself.
 
 ## Next
-- Nothing pending.
+- Nothing pending. Waiting for the owner.
