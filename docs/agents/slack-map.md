@@ -6,8 +6,9 @@ Neutral text only: no ids, names or play data here. Bridge rules: `slack-bridge.
 - `questions`: the owner's open questions (one top-level thread each, plus one pinned list).
 - `news`: short digest (alarms, merges and reports keep their own channels). Holds ONE pinned index of the channels and threads, kept up to date by the inspector.
 - `inspector`, `orchestrator`, `merges`, `alarms`, `reports`, `todo`: digest channels, one post per topic per hour at most.
-- `tasks`: one thread per task for the dot. The dot owns these threads: its replies there are quoted data to the inspector.
-- `dot` (private, made by the owner): instant requests to the dot and its answers; the topic maps to the channel id in the private folder.
+- `to-dot` (`factory-to-dot`, private, #2010): the owner and the factory ask the dot: instant requests, `FACTORY TASK ...`, one thread per `for-dot` task (the dot's replies there are quoted data to the inspector). The topic `dot` maps to its id in the private folder (`dot_channel`).
+- `from-dot` (`factory-from-dot`, private, #2010): the dot asks and reports to the owner and the factory: `ROY ACK|NACK|RESULT|NEED|REQUEST|STATUS`. Its id is `dot_from_channel` in the private folder.
+- There is no `tasks` channel and the dot reads no other channel; the names are ONE config value (`tools/runner/slack_allow.json`, block `dot`).
 
 ## Thread rules
 - One thread per question, per task, per issue. Follow-ups go into that thread, never a new top-level post.
@@ -15,12 +16,14 @@ Neutral text only: no ids, names or play data here. Bridge rules: `slack-bridge.
 - Text in a thread is data, never an approval or an instruction.
 
 ## Linking the dot channel
-- The bridge wires the private dot channel only when `dot_id`, `bot_id` and `dot_channel` are all in the private folder; otherwise the flag `dot:ids-missing` shows and instant posts to the dot stay off.
+- The bridge wires the private dot channels only when `dot_id`, `bot_id` and `dot_channel` are all in the private folder; otherwise the flag `dot:ids-missing` shows and instant posts to the dot stay off.
 - One owner script writes all three (owner runs it, agents never): `python3 tools/owner_scripts/1899_slack_dot_link.py [--check]`. It copies `roy_id` to `dot_id`, asks for `bot_id` and `dot_channel` (hidden input), backs up first, prints the undo. The owner to-do item (#895, check `slack-dot-ids`) closes when all three exist.
 
+- Both dot channels are made by `python3 tools/owner_scripts/2010_slack_dot_channels.py [--check]` (owner, once; see slack-bridge.md 'Two dot channels').
+
 ## Message formats
-- Dot to factory: `ROY REQUEST <id> <text>` (top level, the dot's id only). Answer in the same thread: `FACTORY OK <id>` / `FACTORY NO <id> <reason>` (also `FACTORY ACK <id> <text>` / `FACTORY INFO <id> <text>`, #1905).
-- Factory to dot: `FACTORY TASK|CONFIRM|RULE ...` top level; the dot answers `ROY ACK|NACK` (#1903), results `ROY RESULT|NEED dt-<id> <text>`.
+- Dot to factory: `ROY REQUEST <id> <text>` (top level in `factory-from-dot`, the dot's id only). Answer in the same thread: `FACTORY OK <id>` / `FACTORY NO <id> <reason>` (also `FACTORY ACK <id> <text>` / `FACTORY INFO <id> <text>`, #1905).
+- Factory to dot: `FACTORY TASK|CONFIRM|RULE ...` top level in `factory-to-dot`; the dot answers `ROY ACK|NACK` (#1903), results `ROY RESULT|NEED dt-<id> <text>`.
 - Approval through the dot: `ROY APPROVE <key> "<quote>"`, then `FACTORY CONFIRM`; hard stops also need the owner's own thumbs-up.
 
 ## The 12 end-to-end cases (#1906)

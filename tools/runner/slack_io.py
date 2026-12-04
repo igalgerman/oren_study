@@ -5,10 +5,10 @@ Usage:  python3 slack_io.py run                       (the bridge process; the w
         python3 slack_io.py post --topic T --text X --as inspector   (the ONE posting entry: only the INSPECTOR; the item carries its marker,
                                                        the bridge refuses an item without it; text is filtered again and goes out AT ONCE (#1889: 1 per second, burst 10,
                                                        identical text once per 10 min); --topic dot = a top-level post in the dot channel)
-        python3 slack_io.py dot --text X --as inspector              (a request for the factory-dot: queued, posted top-level, rate limited; #1857)
+        python3 slack_io.py dot --text X --as inspector              (a request for the dot in factory-to-dot: queued, posted top-level, rate limited; #1857)
         python3 slack_io.py dm --text X --as inspector               (an instant direct message to the owner; rate limited; the owner id never leaves the private folder; #1905)
         python3 slack_io.py answer <id> ok|no [--reason X] --as inspector   (the inspector's FACTORY OK|NO <id> for a Roy request, same thread; #1867)
-        python3 slack_io.py task --number N --title X --labels a,b --as inspector   (a for-dot issue = one thread in factory-tasks; #1867)
+        python3 slack_io.py task --number N --title X --labels a,b --as inspector   (a for-dot issue = one thread in factory-to-dot; #1867)
         python3 slack_io.py t2 <action> --as inspector               (a T2 action waits for the owner's reaction on its message; #1867)
         python3 slack_io.py topic create|archive T --as inspector    (the inspector manages a topic channel from the allow-list)"""
 import argparse, re, base64, hashlib, json, os, socket, ssl, struct, subprocess, sys, time, urllib.parse, urllib.request
@@ -203,7 +203,7 @@ def _old_prefix(conf, chans=None):
     except Exception: return ""
 
 def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None, home=None, clock=time.time, auth=None):
-    """The wired bridge (#1867): Tiers judge every inbound event, DotTasks run the factory-tasks threads, Roy's requests are answered in their thread.
+    """The wired bridge (#1867): Tiers judge every inbound event, DotTasks run the factory-to-dot task threads, Roy's requests are answered in their thread.
     The Slack clients, hc send, names and the private folder are parameters so a test runs this exact wiring on fakes."""
     names = _names() if names is None else names
     st = _load_state() if st is None else st; msgs = msgs or SlackMsgApi(conf.bot); topics = topics or B.Topics(SlackTopicsApi(conf.bot), ids=st.setdefault("channel_ids", {}), legacy=_old_prefix(conf, lambda: SlackTopicsApi(conf.bot).list()))      # #1900 ids first
@@ -214,29 +214,25 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     except Exception: br.own_ids = set()
     br.view = B.PinnedView(msgs, st, names=names) if names else None
     if names: br.threads = T.QuestionThreads(lambda ch, t: msgs.post(ch, t), conf.owner_id, st, flag=_flag, names=names)      # #1857
-    if names and conf.dot_id and conf.bot_id and conf.dot_channel:      # #1857 factory-dot link: only with both ids and the private channel id
+    if names and conf.dot_id and conf.bot_id and conf.dot_channel:      # #1857/#2010 dot link: only with both ids and the private factory-to-dot id
         br.dot = T.DotLink(lambda ch, t: msgs.post(ch, t), conf.dot_id, conf.bot_id, st, alarm=lambda m: br.send("inspector", m), channel=conf.dot_channel, clock=clock, p0_open=bridge_p0_open)
         br.dot.log = lambda l: br.outlog(l)      # #1959
         if not br.dot.ids_ok(): br.dot = None; _flag("dot:ids-missing")
     else: _flag("dot:ids-missing")
+    if names and conf.dot_channel and not conf.dot_from_channel: _flag("dot:from-channel-missing")      # #2010 the dot would have nowhere to ask or report
     if not names: _flag("no-names-list: outbound off")
     ids = {k: v for k, v in (("owner", conf.owner_id), ("dot", conf.dot_id), ("roy", conf.roy_id)) if v}      # #1867 sender ids from the private folder
     alarm = lambda m: br.send("inspector", m)
-    br.dot_channel = conf.dot_channel or ""; br.tiers = TI.Tiers(home, ids, alarm=alarm, clock=clock); br.bot_id = conf.bot_id
+    br.dot_channel = conf.dot_channel or ""; br.dot_from_channel = conf.dot_from_channel or ""; br.tiers = TI.Tiers(home, ids, alarm=alarm, clock=clock); br.bot_id = conf.bot_id
     if names: br.approvals = DA.Approvals(st.setdefault("approvals", {}), br, card_channel=(lambda: topics.ensure("inspector")), clock=clock, names=names)      # #1887
     if names: br.factory = DF.FactoryTasks(st.setdefault("factory", {}), br, clock=clock, names=names, sync=True)      # #1887
-    if names: br.tasks = TI.DotTasks(br.tiers, lambda ch, t: msgs.post(topics.ensure(ch[len(B.PREFIX):] if ch.startswith(B.PREFIX) else ch), t), br.send, alarm)
+    def task_post(ch, text):      # #2010 a for-dot task is a thread in factory-to-dot (its id from the private folder); nothing else is a dot task channel
+        if ch != T.dot_channels()[0] or not conf.dot_channel: raise RuntimeError("dot task channel unknown")
+        return msgs.post(conf.dot_channel, text)
+    if names: br.tasks = TI.DotTasks(br.tiers, task_post, br.send, alarm)
     br.reply = (lambda ch, ts, t: msgs.post(ch, t, thread_ts=ts)) if names else None      # no names list: no reply post (fail closed, #1873)
-    last_good = {}      # #1883: topic -> channel id from its last good ensure: one failed lookup must not silently drop a channel
-    def subscribed():      # the channels Roy's requests count in: the read list of slack_allow.json + the owner channel + the private dot channel
-        out = {c for c in (conf.channel, conf.dot_channel) if c}
-        for n in T.allow()["read"]:
-            t = n[len(B.PREFIX):]
-            if t in B.ALLOWED_TOPICS:
-                try: last_good[t] = topics.ensure(t)
-                except Exception: _flag("roy-channels:ensure-failed:" + t)      # reason + topic name only, visible (was silent)
-                if t in last_good: out.add(last_good[t])
-        return out
+    def subscribed():      # #2010 the channels the dot's requests count in: ONLY factory-to-dot and factory-from-dot (not the owner channel, questions or tasks)
+        return set(br._dot_channels())
     br.roy_channels = subscribed
     return br
 
@@ -282,7 +278,7 @@ def main(argv):
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("run")
     p = sub.add_parser("post"); p.add_argument("--topic", required=True); p.add_argument("--text"); p.add_argument("text_pos", nargs="?", default=None); p.add_argument("--instant", action="store_true"); p.add_argument("--as", dest="role", default="")      # #1884 --instant: top-level post in the dot channel at once
-    d = sub.add_parser("dot"); d.add_argument("--text", required=True); d.add_argument("--as", dest="role", default="")      # #1857 a request for the factory-dot
+    d = sub.add_parser("dot"); d.add_argument("--text", required=True); d.add_argument("--as", dest="role", default="")      # #1857 a request for the dot
     dm = sub.add_parser("dm"); dm.add_argument("--text", required=True); dm.add_argument("--as", dest="role", default="")      # #1905 direct message to the owner
     r = sub.add_parser("reply"); r.add_argument("--channel", required=True); r.add_argument("--thread", required=True); r.add_argument("--text", required=True); r.add_argument("--as", dest="role", default="")      # #1873 FACTORY OK|NO in the dot's thread
     an = sub.add_parser("answer"); an.add_argument("id"); an.add_argument("verdict", choices=("ok", "no")); an.add_argument("--reason", default=""); an.add_argument("--as", dest="role", default="")      # #1867
