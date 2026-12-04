@@ -575,7 +575,9 @@ def chat_answer(key, text, quote):
     quote = R.redact((quote or "").strip())
     if not quote or len(quote) > 500: return 2, "--quote is required (1-500 characters: the owner's exact words)"
     if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return 1, "refused: not the inspector"
-    info = next(({"issue": issue_no(q), "gates": q.get("gates", []), "text": q.get("text", ""), "window": q.get("window", "")} for q in OQ.open_list() or [] if q["key"] == key), None)
+    ql = OQ.open_list()
+    if ql is None: return 2, "unreadable, retry: GitHub could not be read (this is not 'no open question')"   # #2093
+    info = next(({"issue": issue_no(q), "gates": q.get("gates", []), "text": q.get("text", ""), "window": q.get("window", "")} for q in ql if q["key"] == key), None)
     if not info: return 1, f"no open question {key}"
     if is_merge_ok(info):                                # #1299: the answer is one of the two options; his own words stay in the quote
         import merge_ok as MOK
