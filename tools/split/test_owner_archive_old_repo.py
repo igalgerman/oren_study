@@ -47,7 +47,18 @@ assert "UNDO" in txt and "unarchive" in txt.lower() or "archived=false" in txt, 
 # step 2 on a frozen repo: private
 frozen = state(archived=True, actions=False)
 rc, ran, txt = run(["--old", OLD, "--new", NEW, "--private"], st=frozen)
-assert rc == 0 and len(ran) == 1 and "private=true" in ran[0] and "visibility=private" in ran[0], (ran, txt)
+assert rc == 0 and len(ran) == 3, (ran, txt)
+assert "archived=false" in ran[0] and "visibility=private" in ran[1] and "private=true" in ran[1] and "archived=true" in ran[2] and not any("actions/permissions" in c for c in ran), ran
+assert "archived=false" in txt.split("UNDO")[0] and "archived=true" in txt.split("UNDO")[0]
+# private fails on the archived repo's way: the repo is archived again
+fails = []
+def ex(c, b=None):
+    fails.append(" ".join(c)); return (1, "boom") if "visibility" in c[-3:] or "visibility=private" in " ".join(c) else (0, "")
+rc, ran, txt = run(["--old", OLD, "--new", NEW, "--private"], st=frozen)
+A.EXEC = ex; buf = []; rc = A.main(["--old", OLD, "--new", NEW, "--private"], out=buf.append)
+assert rc == 2 and fails[-1].endswith("archived=true") and "archived again" in "\n".join(buf), (fails, buf)
+rc, ran, txt = run(["--old", OLD, "--new", NEW, "--private", "--check"], st=frozen)
+assert rc == 0 and not ran and "archived=false" in txt and "nothing was changed" in txt, txt
 # verify = the done check: OK only when private + archived + actions off + no runs
 rc, ran, txt = run(["--old", OLD, "--verify"], st=frozen); assert rc == 1 and not ran and "NOT" in txt and "private" in txt, txt
 rc, ran, txt = run(["--old", OLD, "--verify"], st=state(private=True, archived=True, actions=False))

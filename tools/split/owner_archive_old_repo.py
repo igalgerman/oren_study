@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""#1637 (move end T5, plan docs/plan-three-repos.md 4b step 5): OWNER script, agents never run it (#1486). Freezes the OLD repo, then makes it private.
-  python tools/split/owner_archive_old_repo.py --old OWNER/OLD --new OWNER/NEW [--check | --dry-run]   step 1: FREEZE (Actions off, then archive)
-  python tools/split/owner_archive_old_repo.py --old OWNER/OLD --new OWNER/NEW --private [--dry-run]   step 2: private (only on a frozen repo)
-  python tools/split/owner_archive_old_repo.py --old OWNER/OLD --verify                              the done check: prints OK only when private + archived + no workflow can run
+"""#1637 (move end T5, plan docs/plan-three-repos.md 4b step 5): OWNER script, agents never run it (#1486). Freezes the OLD repo, then makes it private (and freezes it again).
+  python3 tools/split/owner_archive_old_repo.py --old OWNER/OLD --new OWNER/NEW [--check | --dry-run]   step 1: FREEZE (Actions off, then archive)
+  python3 tools/split/owner_archive_old_repo.py --old OWNER/OLD --new OWNER/NEW --private [--dry-run]   step 2: un-archive, private, archive again (only on a frozen repo)
+  python3 tools/split/owner_archive_old_repo.py --old OWNER/OLD --verify                              the done check: prints OK only when private + archived + no workflow can run
 Refuses (exit 2, changes nothing) when: the new repo has not been green for one full day (the 24 h clock of cutover_watch.py is not `done`), config.toml
 does not point at the new repo yet, gh is another account, a workflow run is queued or running in the old repo, or (step 2) the old repo is not frozen yet.
-Never private before the freeze: a private Free repo has no branch rule and metered CI. --check / --dry-run print the plan and the undo and change NOTHING.
+Never private before the freeze: a private Free repo has no branch rule and metered CI. GitHub refuses a visibility change on an ARCHIVED repo, so step 2 runs: un-archive, set private, archive again; Actions stay off all the time, so no workflow can start in between (--verify checks it). --check / --dry-run print the plan and the undo and change NOTHING.
 The settings JSON of the old repo is saved to a backup file before any change. Unknown flag = exit 2. The interaction limit stays as it is.
 WAY BACK (unarchive + public again; owner click or these commands): gh api -X PATCH repos/OLD -F archived=false ; gh api -X PATCH repos/OLD -f visibility=public -F private=false ;
 gh api -X PUT repos/OLD/actions/permissions -F enabled=true . Then it is whole again (work done in the new repo meanwhile is re-filed back, plan 4b).
@@ -68,11 +68,12 @@ def refusal(old, new, private_step, now):
 
 def commands(old, private_step):
     a = lambda *x: ["gh", "api", *x]
-    if private_step: return [a("-X", "PATCH", f"repos/{old}", "-f", "visibility=private", "-F", "private=true")]
+    if private_step: return [a("-X", "PATCH", f"repos/{old}", "-F", "archived=false"), a("-X", "PATCH", f"repos/{old}", "-f", "visibility=private", "-F", "private=true"),
+                             a("-X", "PATCH", f"repos/{old}", "-F", "archived=true")]
     return [a("-X", "PUT", f"repos/{old}/actions/permissions", "-F", "enabled=false"), a("-X", "PATCH", f"repos/{old}", "-F", "archived=true")]
 
 def undo(old, private_step):
-    if private_step: return f"UNDO: gh api -X PATCH repos/{old} -F archived=false ; gh api -X PATCH repos/{old} -f visibility=public -F private=false"
+    if private_step: return f"UNDO: gh api -X PATCH repos/{old} -F archived=false ; gh api -X PATCH repos/{old} -f visibility=public -F private=false   (the repo may be left un-archived with Actions still off: that is safe; archive again with -F archived=true)"
     return f"UNDO: gh api -X PATCH repos/{old} -F archived=false ; gh api -X PUT repos/{old}/actions/permissions -F enabled=true   (un-archive, Actions on again)"
 
 def backup(old, step, now):
@@ -112,9 +113,11 @@ def main(argv=None, out=print):
     for c in cmds:
         rc, o = EXEC(c)
         if rc:
-            out(f"FAILED rc {rc}: {' '.join(c[:5])} (stopped; the undo line above puts it back)"
-                + ("; if GitHub refuses on an archived repo, change visibility in the web settings by hand" if a.private else "")); return 2
-    out("done. " + ("Check it: python tools/split/owner_archive_old_repo.py --old " + a.old + " --verify (must end with OK)" if a.private else
+            out(f"FAILED rc {rc}: {' '.join(c[:5])} (stopped; the undo line above puts it back)")
+            if a.private and c is not cmds[0]:     # un-archived but not private: freeze it again so it is never left open
+                rc2, _ = EXEC(cmds[-1]); out("archived again" if not rc2 else f"WARNING: could not archive {a.old} again: run gh api -X PATCH repos/{a.old} -F archived=true")
+            return 2
+    out("done. " + ("Check it: python3 tools/split/owner_archive_old_repo.py --old " + a.old + " --verify (must end with OK)" if a.private else
                     "Wait for the next day's check, then run step 2 with --private."))
     return 0
 
