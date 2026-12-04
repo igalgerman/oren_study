@@ -16,9 +16,14 @@ MAX_TRY = 240   # seconds per try: a normal install is ~20 s
 def main():
     bad = []
     caps = []
-    for n, line in enumerate(ACTION.read_text().splitlines(), 1):
+    text = ACTION.read_text()
+    # #1915 wraps each try in `capped "<what>" N cmd...` (a helper that runs `timeout "$cap" cmd` up to 3 times)
+    helper = bool(re.search(r"capped\(\)\s*\{[^}]*timeout\s+\"\$cap\"", text))
+    for n, line in enumerate(text.splitlines(), 1):
         if "npx playwright install" in line and not line.lstrip().startswith("#"):
             m = re.search(r"timeout\s+(\d+)\s+npx\s+playwright install", line)
+            if not m and helper:
+                m = re.search(r"capped\s+\"[^\"]*\"\s+(\d+)\s+npx\s+playwright install", line)
             if not m:
                 bad.append(f"{ACTION.name}:{n} not capped with `timeout N`: {line.strip()}")
             else:
@@ -32,8 +37,8 @@ def main():
     m = re.search(r"\n  console:\n(?:.*\n)*?    timeout-minutes:\s*(\d+)", txt)
     if not m:
         bad.append("tests.yml: console job has no timeout-minutes")
-    elif caps and int(m.group(1)) * 60 < caps[0] + 3 * caps[-1] + 120:
-        bad.append(f"tests.yml: console timeout-minutes {m.group(1)} cannot hold the deps try ({caps[0]}s) + 3 fallback tries ({caps[-1]}s) plus the suites")
+    elif caps and int(m.group(1)) * 60 < (3 if helper else 1) * caps[0] + 3 * caps[-1] + 120:
+        bad.append(f"tests.yml: console timeout-minutes {m.group(1)} cannot hold the deps tries ({caps[0]}s) + 3 fallback tries ({caps[-1]}s) plus the suites")
     if bad:
         print("FAIL:\n  " + "\n  ".join(bad))
         return 1
