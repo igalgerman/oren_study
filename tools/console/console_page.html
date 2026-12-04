@@ -38,6 +38,7 @@ a{color:var(--ac)}
 .none{text-align:center;color:var(--ok);padding:24px 0;font-size:20px}
 .ans{font-weight:600;color:var(--ok)}
 select{font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10px;background:var(--card);color:var(--tx);padding:0 8px;margin-bottom:6px;max-width:100%}
+nav button{padding:0 2px;font-size:15px}.old{color:var(--need);font-weight:600}.big{font-size:20px;font-weight:600;margin:4px 0}.ln{margin:4px 0;overflow-wrap:anywhere}.mode.on{background:var(--ac);border-color:var(--ac);color:#fff}.bad{color:var(--bad);font-weight:600}.grp{font-size:15px;color:var(--mut);margin:14px 0 2px}.row.t{padding:8px 12px;margin:6px 0}.ctl{display:flex;flex-direction:column;gap:8px;margin:8px 0}
 #pn{margin-top:18px}
 #st{margin-top:18px;font-size:14px;color:var(--mut)}#st.old{color:var(--need);font-weight:600}
 form#setup label{display:block;margin:10px 0 4px}
@@ -56,7 +57,7 @@ const sorted=/*SORT*/;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}},del(k){try{localStorage.removeItem(k);}catch(e){}}};
-let pushDone=false,pushKey=null,tab='open',rows=[],notices=[],at=0,showAll=false,issueFilter='',projFilter='',drafts={},busy=false,loadErr='';
+let pushDone=false,pushKey=null,tab='open',rows=[],notices=[],nowD=null,cmds=[],undoArm=0,ctlMsg='',pendingCmd=null,at=0,showAll=false,issueFilter='',projFilter='',drafts={},busy=false,loadErr='';
 const FIRST=5,NEEDKEY='נדרש מפתח תשובות (פעם אחת)';
 function ago(ms){const m=Math.max(0,Math.round(ms/6e4));return m<1?'פחות מדקה':m<60?m+' דק׳':m<1440?Math.round(m/60)+' שע׳':Math.round(m/1440)+' ימים';}
 const hm=t=>new Date(t).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
@@ -78,6 +79,8 @@ async function load(){
  loadErr='';rows=r.j.questions||[];
  if(!pushDone){pushDone=true;pushInit();}
  const n=await api('notices',rk).catch(()=>null);if(n&&n.s===200)notices=n.j.notices||[];
+ const nw=await api('now',rk).catch(()=>null);if(nw&&nw.s===200)nowD=nw.j.at?nw.j:null;
+ const cm=await api('cmds',rk).catch(()=>null);if(cm&&cm.s===200)cmds=cm.j.cmds||[];
  at=Date.now();draw();
 }
 function openCard(q){
@@ -120,7 +123,7 @@ async function answer(q,a,el){
  else m.textContent='לא נשמר, נסו שוב';
 }
 function drawOpen(app,v){
- if(!v.count){app.innerHTML='<p class="none">אין מה לעשות ✓</p>';return;}
+ if(!v.count){app.insertAdjacentHTML('beforeend','<p class="none">אין מה לעשות ✓</p>');return;}
  if(v.projects.length>1){const s=document.createElement('select');s.id='pf';s.setAttribute('aria-label','סינון לפי פרויקט');s.innerHTML='<option value="">כל הפרויקטים</option>'+v.projects.map(p=>'<option value="'+esc(p)+'"'+(p===projFilter?' selected':'')+'>'+esc(p)+'</option>').join('');s.onchange=()=>{projFilter=s.value;showAll=false;draw();};app.appendChild(s);}
  const all=projFilter?v.open.filter(q=>(q.project||q.repo||'')===projFilter):v.open;
  const list=showAll?all:all.slice(0,FIRST);
@@ -140,6 +143,57 @@ function drawNotices(app){
  if(!notices.length){app.innerHTML='<p class="sm">אין עדכונים</p>';return;}
  notices.forEach(n=>{const d=document.createElement('section');d.className='row';d.innerHTML='<p class="tx">'+esc(n.text_he)+'</p><div class="sm">'+dt(n.at)+(n.project?' · '+esc(n.project):'')+'</div>';app.appendChild(d);});
 }
+/* #880 'עכשיו' / 'משימות' read the json the watchdog pushes (project now); 'שליטה' queues taps with the answer key, the watchdog pulls them */
+const nowOld=()=>!nowD||Date.now()-nowD.at>18e5;
+const issueRow=(x,extra)=>'<section class="row t"><div class="ln"><bdi>#'+x.n+'</bdi> '+esc(x.t)+'</div>'+(extra?'<div class="sm">'+extra+'</div>':'')+'</section>';
+function drawNow(app){
+ const d=nowD;
+ if(!d){app.insertAdjacentHTML('beforeend','<p class="sm">עוד אין נתונים</p>');return;}
+ let h='';
+ if(nowOld())h+='<p class="old">ישן: אולי המחשב כבוי</p>';
+ h+='<p class="big">'+(d.frozen?'⏸ מושהה: לא מתחילה עבודה חדשה':'▶ רץ')+(d.mode?' · <bdi>'+esc(d.mode)+'</bdi>':'')+'</p>';
+ if(d.lanes)h+='<p class="ln"><bdi>'+esc(d.lanes)+'</bdi></p>';
+ if(d.governor)h+='<p class="sm"><bdi>'+esc(d.governor)+'</bdi></p>';
+ h+='<p class="grp">רצים עכשיו ('+d.counts.running+')</p>'+(d.running.length?d.running.map(x=>issueRow(x,'<bdi>'+esc(x.step)+'</bdi>'+(x.min!=null?' · '+x.min+' דק׳':''))).join(''):'<p class="sm">אין</p>');
+ h+='<p class="grp">תקועים ('+d.counts.blocked+')</p>'+(d.blocked.length?d.blocked.map(x=>issueRow(x,'')).join(''):'<p class="sm">אין</p>');
+ h+='<p class="grp">פריסה אחרונה</p>'+(d.deploy?'<p class="'+(d.deploy.ok?'ans':'bad')+'">'+(d.deploy.ok?'הצליחה':'נכשלה')+' · <span class="sm">לפני '+ago(Date.now()-d.deploy.at*1000)+'</span></p>':'<p class="sm">אין נתון</p>');
+ app.insertAdjacentHTML('beforeend',h);
+}
+function drawTasks(app){
+ const d=nowD;
+ if(!d){app.insertAdjacentHTML('beforeend','<p class="sm">עוד אין נתונים</p>');return;}
+ let h=nowOld()?'<p class="old">ישן: אולי המחשב כבוי</p>':'';
+ [['needs_you','מחכות לך'],['ready','מוכנות להתחיל'],['waiting','מחכות למשימה אחרת']].forEach(([k,t])=>{
+  const l=d.tasks.filter(x=>x.s===k);if(!l.length)return;
+  h+='<p class="grp">'+t+' ('+(d.counts[k]||l.length)+')</p>'+l.map(x=>issueRow(x,x.p&&x.p!=='-'?esc(x.p):'')).join('');});
+ if(!d.tasks.length)h+='<p class="none">אין משימות פתוחות ✓</p>';
+ app.insertAdjacentHTML('beforeend',h);
+}
+function drawCtl(app){
+ const d=nowD||{},cur=String(d.mode||'').split(' ')[0].toLowerCase();
+ let h='<p class="sm">הפקודה נשלחת למחשב והוא מבצע אותה בתוך דקה בערך.</p><p class="grp">קצב העבודה (3 שעות)</p><div class="ctl">'+
+  [['fast','מהיר'],['normal','רגיל'],['save','חיסכון']].map(([k,t])=>'<button class="o mode'+(cur===k?' on':'')+'" data-c="mode" data-a="'+k+'">'+t+'</button>').join('')+'</div>'+
+  '<div class="ctl">'+(d.frozen?'<button class="o main" data-c="unfreeze">▶ להמשיך</button>':'<button class="o" data-c="freeze">⏸ לעצור</button>')+'</div>'+
+  '<p class="grp">ביטול</p><div class="ctl"><button class="o" id="undo">'+(undoArm?'בטוח? לחצו שוב לביטול השינוי האחרון באתר':'↩ ביטול השינוי האחרון באתר')+'</button>'+(undoArm?'<button class="o" id="undono">לא</button>':'')+'</div>';
+ if(pendingCmd)h+='<div class="keyask"><p class="err">'+esc(ctlMsg||NEEDKEY)+'</p><input type="password" id="ck" autocomplete="off" aria-label="מפתח תשובות"><button class="o send main" id="cks">שליחה</button></div>';
+ const last=cmds.slice(-1)[0];
+ h+='<p class="sm" id="cm">'+esc(ctlMsg||(last?'פקודה אחרונה: '+({mode:'קצב '+(last.arg||''),freeze:'עצירה',unfreeze:'המשך',undo:'ביטול'}[last.cmd]||last.cmd)+' · '+(last.status==='done'?'בוצעה'+(last.result?' ('+last.result+')':''):last.status==='failed'?'לא בוצעה'+(last.result?' ('+last.result+')':''):'מחכה למחשב'):''))+'</p>';
+ app.insertAdjacentHTML('beforeend',h);
+ app.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>ctlSend({cmd:b.dataset.c,...(b.dataset.a?{arg:b.dataset.a}:{})}));
+ const u=app.querySelector('#undo');
+ u.onclick=()=>{if(!undoArm){undoArm=1;clearTimeout(drawCtl.t);drawCtl.t=setTimeout(()=>{undoArm=0;if(tab==='ctl')draw();},8000);draw();}else{undoArm=0;clearTimeout(drawCtl.t);ctlSend({cmd:'undo',confirm:true});}};
+ const ks=app.querySelector('#cks');if(ks)ks.onclick=()=>{const v=app.querySelector('#ck').value.trim();if(v){LS.set('conAns',v);ctlSend(pendingCmd);}};
+ const un=app.querySelector('#undono');if(un)un.onclick=()=>{undoArm=0;draw();};
+}
+async function ctlSend(body){
+ if(!LS.get('conAns')){pendingCmd=body;draw();return;}
+ pendingCmd=null;
+ const r=await api('cmd',LS.get('conAns'),{method:'POST',body:JSON.stringify(body)}).catch(()=>null);
+ if(r&&r.s===403){LS.del('conAns');pendingCmd=body;}
+ await load();
+ ctlMsg=r&&r.s===200?'נשלח ✓ מחכה למחשב':r&&r.s===403?'מפתח התשובות לא נכון':'לא נשמר, נסו שוב';
+ clearTimeout(ctlSend.t);ctlSend.t=setTimeout(()=>{ctlMsg='';if(tab==='ctl')draw();},10000);draw();
+}
 function draw(){
  if(!LS.get('conRead'))return;
  const v=sorted(rows,Date.now());
@@ -148,10 +202,10 @@ function draw(){
  badge(v.count);
  saveDrafts();const app=$('#app');app.innerHTML='';
  const nav=document.createElement('nav');nav.setAttribute('role','tablist');
- [['open','מחכה לך'],['done','נענו'],['notes','עדכונים']].forEach(([k,t])=>{const b=document.createElement('button');b.textContent=t;b.dataset.t=k;b.setAttribute('role','tab');b.setAttribute('aria-selected',tab===k?'true':'false');b.onclick=()=>{tab=k;draw();};nav.appendChild(b);});
+ [['open','מחכה לך'],['now','עכשיו'],['tasks','משימות'],['ctl','שליטה'],['done','נענו'],['notes','עדכונים']].forEach(([k,t])=>{const b=document.createElement('button');b.textContent=t;b.dataset.t=k;b.setAttribute('role','tab');b.setAttribute('aria-selected',tab===k?'true':'false');b.onclick=()=>{tab=k;draw();};nav.appendChild(b);});
  app.appendChild(nav);
  if(loadErr){const p=document.createElement('p');p.className='err';p.textContent=loadErr;app.appendChild(p);}
- if(tab==='open')drawOpen(app,v);else if(tab==='done')drawDone(app);else drawNotices(app);
+ if(tab==='open')drawOpen(app,v);else if(tab==='done')drawDone(app);else if(tab==='now')drawNow(app);else if(tab==='tasks')drawTasks(app);else if(tab==='ctl')drawCtl(app);else drawNotices(app);
  drawStamp();
 }
 /* #879 app-icon badge = the open count (iPhone home-screen app 16.4+, Windows PWA; Android shows only a dot) */
