@@ -171,7 +171,10 @@ f = Fake(("--head lane/236", 0, "[]"), ("issue view", 0, json.dumps(old)),
 assert r.pr_for(236, run=f) == (243, CL)                                         # an earlier run's URL is ignored; body Closes #236 (not #2366)
 f = Fake(("issue view", 0, json.dumps({"comments": []})), ("pr list", 0, "[]"))
 assert r.pr_for(236, run=f) == (None, None)
-assert r.pr_for(236, run=Fake(("gh", 1, "error"))) == (None, None)
+_s0 = r._sleep; r._sleep = lambda s: None
+try: r.pr_for(236, run=Fake(("gh", 1, "error"))); raise AssertionError("a failed read is not 'no PR' (#2075)")
+except r.ReadRefused: pass
+r._sleep = _s0
 # status() and the cloud table find the claude/* PR too
 f = Fake(("--head lane/236", 0, "[]"), ("issue view", 0, json.dumps(run236)),
          ("pr view 243", 0, json.dumps({"number": 243, "headRefName": CL, "state": "OPEN", "url": "https://github.com/igalgerman/oren_study/pull/243", "isDraft": False})))
@@ -420,3 +423,26 @@ _st = r.status(1579, run=_fk)
 assert _st["state"] == "done" and _posted == [("remote-1579", "QUESTION: pick A or B?")], (_st["state"], _posted)
 OQ.post = _oq
 print("ok #1579 dropped question")
+
+# #2075 (trend #381): a REFUSED read (budget guard, rc != 0) is not an empty list: retried 3x with the guard's gap, then 'read refused', never 'no open PR'
+class Seq:
+    """lane/<n> list answers in order (rc, out); every other call answers an empty list."""
+    def __init__(self, *firsts): self.firsts, self.calls = list(firsts), 0
+    def __call__(self, cmd, env=None):
+        line = " ".join(map(str, cmd))
+        if "--head lane/" in line:
+            self.calls += 1
+            if self.firsts: return self.firsts.pop(0)
+        return (0, "{}") if "issue view" in line or "pr view" in line else (0, "[]")
+_sl = r._sleep; SLEPT = []; r._sleep = SLEPT.append
+REFUSED = (1, "gh read refused by the budget guard")
+GOT = (0, json.dumps([{"number": 2068, "headRefName": "lane/2051"}]))
+f = Seq(REFUSED, GOT)
+assert r.pr_where(2051, run=f)[:2] == (2068, "lane/2051") and SLEPT == [r.RETRY_GAP], SLEPT      # refused, then the answer: the PR
+SLEPT.clear(); f = Seq(REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED)
+try: r.pr_where(2051, run=f); raise AssertionError("3 refused reads must not say 'no open PR'")
+except r.ReadRefused as e: assert "GitHub read refused" in str(e)
+assert SLEPT == [r.RETRY_GAP] * 2, SLEPT                                                       # 3 tries, 15 s between
+assert r.pr_where(2051, run=Seq()) == (None, None, None)                                      # a real empty list still says no PR
+r._sleep = _sl
+print("ok #2075 refused read")

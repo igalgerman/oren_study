@@ -311,23 +311,34 @@ def _json(rc, out, default):
     try: return json.loads(out) if rc == 0 and out.strip() else default
     except ValueError: return default
 
+class ReadRefused(Exception):
+    """#2075: a GitHub read failed (budget guard, rate limit, timeout; rc != 0) and nothing was found: not 'no open PR'. Transient: retry later, never BLOCKED."""
+
+RETRY_GAP, RETRIES = 15, 3                        # #2075: the budget guard's gap between two reads of one reader; tries before 'read refused'
+_sleep = time.sleep
+
 def find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName", since=None, repo=None):
     """#792: (PR dict or None, repo it lives in). Like find_pr (#246) but in BOTH repos (INFRA, then GAME when game_repo is set).
     since (ISO UTC, #264): a PR found by lane/<n> or the Fixes line must be opened at/after it (an earlier run's PR is not this run's), the RESULT line's PR too (#989).
     repo=<name>: look in that one repo only (the issue's route, #793: one lookup = one repo); None = both (crash recovery).
     lane/<n> in both repos at once = ValueError (which one is the work?). The RESULT line's PR URL names its repo."""
     where = [repo] if repo else repos.both(REPO)
+    failed = []
+    def listed(cmd, default):                     # #2075: rc != 0 = the read failed (not an empty list)
+        rc, out = run(cmd)
+        if rc != 0: failed.append(out)
+        return _json(rc, out, default)
     fl = fields + (",createdAt" if since and "createdAt" not in fields.split(",") else "")
     def fresh(p):
         if not since: return True
         ok = p.get("createdAt", "") >= since
         if "createdAt" not in fields.split(","): p.pop("createdAt", None)
         return ok
-    hits = [(p, rp) for rp in where for p in [next((p for p in _json(*run(["gh", "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl]), []) if fresh(p)), None)] if p]
+    hits = [(p, rp) for rp in where for p in [next((p for p in listed(["gh", "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl], []) if fresh(p)), None)] if p]
     if len(hits) > 1: raise ValueError(f"lane/{n} has a PR in both repos: {', '.join(rp for _, rp in hits)}")
     if hits: return hits[0]
     for rp in where:                                  # #1811: a second PR of a multi-PR issue is lane/<n>-<k>; two open = the newest, logged
-        prs = _json(*run(["gh", "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", ",".join(dict.fromkeys(fields.split(",") + ["headRefName", "createdAt"]))]), [])
+        prs = listed(["gh", "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", ",".join(dict.fromkeys(fields.split(",") + ["headRefName", "createdAt"]))], [])
         more = sorted((p for p in prs if re.fullmatch(rf"lane/{n}-\d+", p.get("headRefName") or "") and fresh({**p, "createdAt": p.get("createdAt", "")})),
                       key=lambda p: p.get("createdAt", ""), reverse=True)
         if more:
@@ -350,11 +361,12 @@ def find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName"
             if "state" not in fields.split(","): p.pop("state", None)
             return p, rp
     for rp in where:
-        prs = _json(*run(["gh", "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", fl + ",body"]), [])
+        prs = listed(["gh", "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", fl + ",body"], [])
         p = next((p for p in prs if fixes(p.get("body"), n, rp) and fresh(p)), None)
         if p:
             if "body" not in fields.split(","): p.pop("body", None)
             return p, rp
+    if failed: raise ReadRefused("GitHub read refused: %s" % (failed[0] or "no answer").strip()[:120])   # #2075
     return None, None
 
 def find_pr(n, run=sh, state="open", line=None, fields="number,headRefName", since=None, repo=None):
@@ -363,14 +375,20 @@ def find_pr(n, run=sh, state="open", line=None, fields="number,headRefName", sin
     (GAME: the full ref). state = open | merged | all. since (ISO UTC, #264): a PR found by lane/<n> or the Fixes line must be opened
     at/after it; the RESULT line's PR always counts."""
     try: return find_pr_repo(n, run, state, line, fields, since, repo)[0]
+    except ReadRefused as e:                      # #2075: unknown, not absent: callers of find_pr keep their old reading (None) but the log says why
+        log_line(f"#{n}: {e}"); return None
     except ValueError as e:
         log_line(f"#{n}: {e}"); return None
 
 def pr_where(n, run=sh, state="open", repo=None):
     """#792: (number, headRefName, repo) of issue n's PR, or (None, None, None)."""
-    try: p, rp = find_pr_repo(n, run, state, repo=repo)
-    except ValueError as e:
-        log_line(f"#{n}: {e}"); return None, None, None
+    for k in range(RETRIES):                      # #2075: a refused read is retried with the guard's gap, then ReadRefused (transient, no 'no open PR')
+        try: p, rp = find_pr_repo(n, run, state, repo=repo); break
+        except ValueError as e:
+            log_line(f"#{n}: {e}"); return None, None, None
+        except ReadRefused as e:
+            if k == RETRIES - 1: log_line(f"#{n}: {e} ({RETRIES} tries)"); raise
+            _sleep(RETRY_GAP)
     return (p["number"], p.get("headRefName"), rp) if p and p.get("number") else (None, None, None)
 
 def pr_for(n, run=sh, state="open", repo=None):
