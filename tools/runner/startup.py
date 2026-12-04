@@ -134,6 +134,9 @@ def live_state(cache=None, gh=_gh, runs=None):
             for lb in i.get("labels") or [{"name": "(none)"}]: by[lb["name"]] = by.get(lb["name"], 0) + 1
         L.append(f"open issues: {len(iss)} (" + ", ".join(f"{k} {v}" for k, v in sorted(by.items(), key=lambda x: -x[1])[:8]) + ")")
     try:
+        import three_repos; L.append(three_repos.one_line(three_repos.live_rows(c, gh)))   # #2011: the repo move, status read live from its issues
+    except Exception: L.append("three repos: unknown (skill three-repos)")
+    try:
         import mission
         L += ["mission: " + x for x in mission.lines(mission.load_state(runs / "mission.json"))]       # #2019 one live line per owner topic
     except Exception: pass
