@@ -351,6 +351,19 @@
   "kind": "step"
  },
  {
+  "slug": "slack-owner-channel",
+  "project": "infra",
+  "issue": 2084,
+  "title_he": "ליצור ערוץ Slack פרטי factory-owner רק בשבילך",
+  "steps_he": [
+   "במחשב, בתיקיית הריפו: git pull ואז python3 tools/owner_scripts/2084_slack_owner_channel.py --check",
+   "אם נראה בסדר: python3 tools/owner_scripts/2084_slack_owner_channel.py (מגבה קודם, יוצר ערוץ פרטי, מזמין אותך, ומדפיס איך לבטל), ואז להפעיל מחדש את הגשר",
+   "אם כתוב שחסרה הרשאה groups:write: להוסיף אותה לאפליקציית Slack של הבוט ולהריץ שוב"
+  ],
+  "check": "slack-owner-channel",
+  "kind": "step"
+ },
+ {
   "slug": "dot-wake-prompt",
   "project": "infra",
   "issue": 2034,
