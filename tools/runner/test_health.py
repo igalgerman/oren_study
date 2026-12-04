@@ -419,3 +419,11 @@ assert H.load_cfg({"health": {"F1": [10, 20]}}) == {"F1": [10, 20]}
 # #1730: the real config.toml tunes T3 (burst of P0-P2 filings); the override loads
 assert "T3" in H.load_cfg(), "T3 override in config.toml"
 print("test_health ok")
+
+# #1865: Q5 ignores issues the system reopens on purpose (rolling canary, health filer); a real reopen still counts
+_st = {"seen_closed": {"1": 1, "2": 2, "3": 3}}
+_ctx = H.track(_st, {"cache": {"open": [{"number": 1, "title": "Canary: rolling end-to-end flow check (#330, #538)", "labels": []},
+                                          {"number": 2, "title": "Health: F2 start to PR", "labels": []},
+                                          {"number": 3, "title": "Fix the thing", "labels": []}], "closed": []}}, 100000)
+assert len(_ctx["reopened"]) == 1 and "2" not in _st["seen_closed"] and "1" not in _st["seen_closed"], _ctx["reopened"]
+print("test_health #1865 ok")
