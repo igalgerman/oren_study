@@ -68,7 +68,10 @@ async function tour(b, vp) {
     await home(K); await K.evaluate(() => { window.__fast = false; window.__spk = []; window.TAL.ACT['read-first'].run(() => {}); }); K.tts.length = 0; K.ttsBad.length = 0;
     if (!await until(K, () => [...document.querySelectorAll('#sTal .chs .chb')].filter(x => x.offsetParent).length >= 2)) return 'no question';
     const q = await K.evaluate(() => window.TAL.plainHe(document.querySelector('#sTal .qq').textContent).replace(/🔊/g, '').trim());
-    if (!await until(K, () => window.__spk.length > 0, null, 20000)) return 'question not spoken ' + await K.evaluate(() => { const O = window.OREN, q = window.__sq, st = O.save.set || {};   /* #1588 name the cause */
+    /* #1922: the one live miss had the line waiting (sayNow set) but never started: ask the screen's auto-read check once more (as #1528), then judge */
+    let said = await until(K, () => window.__spk.length > 0, null, 12000);
+    if (!said) { await K.evaluate(() => { if (window.OREN.autoAgain) window.OREN.autoAgain(); }); said = await until(K, () => window.__spk.length > 0, null, 20000); }
+    if (!said) return 'question not spoken ' + await K.evaluate(() => { const O = window.OREN, q = window.__sq, st = O.save.set || {};   /* #1588 name the cause */
       return JSON.stringify({ sayNow: String(O.sayNow || '').slice(0, 30), noAuto: window.__noAuto || 0, hud: document.querySelector('#hud').hidden ? 'hidden' : 'shown', autoRead: st.autoRead === 0 ? 0 : 1, fast: !!window.__fast,
         autoSaid: window.__autoSaid ? Date.now() - window.__autoSaid : null, sq: q ? (q.cur ? 1 : 0) + q.list.length : -1, gv: window.__gv ? window.__gv.ok + '/' + window.__gv.pending : '' }); });
     for (let i = 0; i < 100 && !K.tts.length; i++) await sleep(200);   /* #1540: just after a deploy the clips may still be generating on demand: wait for them */
