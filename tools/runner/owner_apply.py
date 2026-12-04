@@ -10,6 +10,8 @@ import argparse, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+def _no_window(): return 0x08000000 if os.name == "nt" else 0   # #284/#1861: no console flash
+class R: no_window = staticmethod(_no_window)
 SCRIPTS = HERE.parent / "owner_scripts"
 ALLOW = HERE / "owner_apply_allow.json"
 ISSUE = 2025
@@ -47,7 +49,7 @@ def audit(home, row):
     with open(d / "audit.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps(dict(row, at=int(row.get('at') or time.time()))) + "\n")
 
 def _run(path, check):
-    p = subprocess.run([sys.executable, str(path)] + (["--check"] if check else []), capture_output=True, text=True, timeout=300)
+    p = subprocess.run([sys.executable, str(path)] + (["--check"] if check else []), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, creationflags=R.no_window())
     return p.returncode, (p.stdout or p.stderr).strip()
 
 def apply(name, scripts=None, allow=None, home=None, todo=None, now=None):
@@ -83,7 +85,7 @@ def summary(home=None, since=None):
 
 def gate_open():
     """True while the owner's gate on the issue (owner_q.py gate #2025) is OPEN."""
-    try: return subprocess.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{ISSUE}"], capture_output=True, timeout=60).returncode == 0
+    try: return subprocess.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{ISSUE}"], capture_output=True, timeout=60, creationflags=R.no_window()).returncode == 0
     except (OSError, subprocess.SubprocessError): return False
 
 def tick(scripts=None, allow=None, home=None, todo=None, now=None, gate=None):
@@ -105,7 +107,7 @@ def tick(scripts=None, allow=None, home=None, todo=None, now=None, gate=None):
     return out
 
 def _todo(title):
-    r = subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "infra", "--issue", str(ISSUE), "--title", title, "--steps", "Open the issue|Run the script by hand"], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "infra", "--issue", str(ISSUE), "--title", title, "--steps", "Open the issue|Run the script by hand"], capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=R.no_window())
     if r.returncode != 0: print("owner_apply: could not file the owner to-do item: " + (r.stderr or r.stdout).strip()[:200], file=sys.stderr)
     return r.returncode == 0
 
