@@ -5,12 +5,12 @@
 // keeps failing: the panel says "אין עדכון מהמשחק מאז HH:MM" until a save works again.
 const L = require('./lib');
 const http = require('http'), fs = require('fs'), path = require('path'); const { chromium } = require('playwright'); const sleep = ms => new Promise(r => setTimeout(r, ms));
-const PUB = path.join(L.ROOT, 'cf', 'public'); const KV = new Map(); let FAIL = 0, SF = 0, puts = 0;
+const PUB = path.join(L.ROOT, 'cf', 'public'); const KV = new Map(); let FAIL = 0, SF = 0, puts = 0; const EVS = [];
 const srv = http.createServer((q, r) => { const m = /^\/api\/save\/([a-f0-9]{32})$/.exec(q.url);
   if (m) { if (q.method === 'GET') { const v = KV.get(m[1]); const h = { 'content-type': 'application/json' }; if (SF) h['x-sync-fail'] = String(SF); r.writeHead(v ? 200 : 404, h); return r.end(v || '{}'); }
     if (q.method === 'PUT') { let b = ''; q.on('data', c => b += c); q.on('end', () => { puts++; if (FAIL > 0 && /OrenKid/.test(q.headers['user-agent'] || '')) { FAIL--; r.writeHead(503, { 'content-type': 'application/json' }); return r.end('{"error":"store","why":"test outage"}'); } KV.set(m[1], b); r.end('{"ok":true}'); }); return; } }
   /* like the worker (#612): a 'sync' failure event from the kid's device is kept and returned with the save */
-  if (q.url === '/api/log' && q.method === 'POST') { let b = ''; q.on('data', c => b += c); q.on('end', () => { try { (JSON.parse(b).ev || []).forEach(e => { if (e.k === 'sync' && e.kid === 1) SF = Math.max(SF, +e.t || 0); }); } catch (e) { } r.writeHead(200, { 'content-type': 'application/json' }); r.end('{"ok":true}'); }); return; }
+  if (q.url === '/api/log' && q.method === 'POST') { let b = ''; q.on('data', c => b += c); q.on('end', () => { try { (JSON.parse(b).ev || []).forEach(e => { EVS.push(e); if (e.k === 'sync' && e.kid === 1) SF = Math.max(SF, +e.t || 0); }); } catch (e) { } r.writeHead(200, { 'content-type': 'application/json' }); r.end('{"ok":true}'); }); return; }
   if (q.url.startsWith('/api/')) { r.writeHead(200, { 'content-type': 'application/json' }); return r.end('{}'); }
   const f = path.join(PUB, q.url === '/' ? 'index.html' : q.url.split('?')[0].split('#')[0]); if (fs.existsSync(f)) r.end(fs.readFileSync(f)); else { r.writeHead(404); r.end(); } }).listen(0);
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
@@ -28,7 +28,7 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
     DL.begin(id); O.emit('tq', id, true); O.emit('tq', id, false); for (let i = 0; i < 4; i++) O.timeTick(); DL.end('c', 2); }, id);
   const opt = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
   const B = await (await b.newContext(opt)).newPage(); B.on('pageerror', e => errs.push('B ' + e.message));
-  await B.addInitScript(() => { window.__fast = true; window.__moments = false; window.__famGap = 0; window.__parPull = 700; });
+  await B.addInitScript(() => { window.__fast = true; window.__moments = false; window.__famGap = 0; window.__parPull = 700; window.__logGap = 0; });
   const C = await (await b.newContext(opt)).newPage(); C.on('pageerror', e => errs.push('C ' + e.message));
   await C.addInitScript(() => { window.__fast = true; window.__moments = false; window.__famGap = 0; window.__parPull = 600000; });
   for (const P of [B, C]) { await P.goto(BASE); await P.waitForFunction(() => window.OREN && window.OREN.family && window.TAL, null, { timeout: 20000 }); await L.noCoach(P); await P.evaluate(() => window.TAL.parentPanel('day')); }
@@ -72,6 +72,21 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   // ---------- 4: the read-aloud count is labelled (the stray "9×") ----------
   { const t = await B.evaluate(() => [window.DAYLOG.rowHTML([600, 'x', 0, 0, 0, 0, 'c', { ra: 9 }]), window.DAYLOG.rowHTML([600, 'x', 0, 0, 0, 0, 'c', { ra: 1 }])].map(h => { const d = document.createElement('div'); d.innerHTML = h; return d.textContent; }));
     ok('read-aloud taps: "9 הקראות" / "הקראה אחת", no bare "×9"', /9 הקראות/.test(t[0]) && /הקראה אחת/.test(t[1]) && !/×/.test(t.join('')), JSON.stringify(t)); }
+  // ---------- 5: #1080 watch-along marks: three one-tap marks on the parent's phone, private event log only, the kid sees nothing ----------
+  await A.evaluate(id => { const O = window.OREN, DL = window.DAYLOG; document.querySelector('#hud').hidden = false; dispatchEvent(new Event('pointerdown')); DL.begin(id); O.timeTick(); window.OREN.famNow(); }, ids[0]);
+  const marksUp = await until(B, id => document.querySelectorAll('#sPar .pday .pnow .pmarks .pmark').length === 3 && (window.OREN.realSave.now || {}).id === id, ids[0], 15000);
+  ok('#1080 while he plays: three mark buttons in the parent day view', marksUp, JSON.stringify(await view(B)));
+  ok('#1080 the buttons are bored / did not understand / loved it', await B.evaluate(() => [...document.querySelectorAll('#sPar .pmarks .pmark')].map(x => x.dataset.w).join() === 'bored,lost,loved'));
+  const kt0 = await B.evaluate(() => (window.OREN.realSave.now || {}).t);
+  for (const w of ['bored', 'lost', 'loved']) { await B.evaluate(w => document.querySelector('#sPar .pmark[data-w="' + w + '"]').click(), w); await sleep(150); }
+  for (let i = 0; i < 40 && EVS.filter(e => e.k === 'pmark').length < 3; i++) { await B.evaluate(() => window.OREN.evFlush('sync')); await sleep(250); }
+  const PM = EVS.filter(e => e.k === 'pmark');
+  ok('#1080 each tap logs one pmark event (which mark, the kid\'s activity, its time) to the private event log', ['bored', 'lost', 'loved'].every(w => PM.some(e => e.w === w && e.ks === ids[0] && e.kt >= kt0 - 1000 && typeof e.t === 'number')), JSON.stringify(PM));
+  ok('#1080 exactly three events, one per tap', PM.length === 3, String(PM.length));
+  ok('#1080 the tap is acknowledged on the phone (a short line)', await B.evaluate(() => !!document.querySelector('#sPar .pmarks .pmok')));
+  ok('#1080 the kid\'s device shows nothing of it (no marks in its DOM, none in its own event buffer)', await A.evaluate(() => !document.querySelector('.pmarks,.pmark,.pmok') && !window.OREN.evBuf().some(e => e.k === 'pmark')));
+  ok('#1080 the marks are not in the family save the kid\'s device reads', ![...KV.values()].some(v => /pmark|"bored"|"lost"|"loved"/.test(v)));
+
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); srv.close(); L.finish('livepanel', res);
 })().catch(e => { console.error(e); srv.close(); L.finish('livepanel', res.concat(['FAIL crashed: ' + e.message])); });
