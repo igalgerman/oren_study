@@ -690,8 +690,16 @@ finally: r.CFG = _cfg0
 _esc = r.red_escalation(7, ["r1"])
 assert f"RED after {r.FIX_ROUNDS} fix rounds" in _esc and "this run only" in _esc
 assert "this run only" not in r.red_escalation(7, ["a"] * (r.FIX_ROUNDS + 1))
-# a fix round whose model did not change keeps the running session (no new one)
-assert r.new_session_model("opus", "sonnet") == "opus" and r.new_session_model("sonnet", "sonnet") is None and r.new_session_model("opus", "opus") is None
+# #1127 note 6 is moot: a remote fix round opens a new session only when the rung changed (up); the model is then passed even when only the
+# EFFORT rose (a running session cannot change its effort): last round, opus-medium -> opus-high keeps model=opus, so a new session opens
+_wm, _we = r.MODEL_IDS["opus"], "medium"
+_fm, _fe = r.fix_rung(r.FIX_ROUNDS, _wm, _we)
+assert _fm == _wm and _fe != _we and (_fm, _fe) != (_wm, _we)
+_kw, _sent = [], []
+r.remote_fix(7, "session_w", "FIX x", lambda s, x: _sent.append(x) or {"ok": True}, lambda n, t, c, **k: _kw.append(k) or {"ok": True},
+             lambda: {"state": "done", "line": "RESULT: DONE https://p"}, lambda s: None, lambda: 0, model=_fm)
+assert _kw == [{"model": _wm}] and not _sent                  # a new session at the higher effort, the old session is not used
+assert "model=fm if up else None" in (r.HERE / "runner.py").read_text(encoding="utf-8")      # the caller passes the rung's model whenever the rung changed
 _src = (r.HERE / "runner.py").read_text(encoding="utf-8")
 _blk = _src.split('with FileLock("integrate", wait=True, note=f"#{n} deploy"):\n            stat(n, lane, "merged"', 1)[1].split("\n        m = sync_main", 1)[0]
 assert "pregen.js" not in _src.split("def deploy_text", 1)[1].split("def pregen_cmd", 1)[0] and "start_pregen(log)" in _blk

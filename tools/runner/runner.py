@@ -190,10 +190,6 @@ def red_escalation(n, reviews):
     return (f"Runner: the reviewer is still RED after {FIX_ROUNDS} fix rounds (the last one with Opus). "
             f"For the orchestrator: decide (fix by hand, split, or close). All reviews of #{n}{missing}:\n\n" + "\n\n".join(parts))
 
-def new_session_model(fm, wm):
-    """#1127: the model for a new fix session, or None when it equals the worker's (the running session keeps its model: no new session)."""
-    return fm if fm != wm else None
-
 def reviewer_model(labels):
     """Reviewer: always opus (#714, via floors)."""
     return floors("reviewer", None, None, labels)[0]
@@ -4134,7 +4130,7 @@ def process_locked(issue, where="local"):
             if where == "remote":                  # #134: FIX goes back to the cloud worker session (or a new cloud fix session)
                 since = utc()
                 res = remote_fix(n, saved_session(), rv, lambda s_, t_: remote.send(s_, t_, n=n), with_effort(remote.start, fe) if up else rstart, lambda: fresh_remote().status(n, since=since), poll_sleep, time.time,
-                                 3 * 3600, 60, on_start=save_session, ended=over, br=branch_of(n), model=new_session_model(fm, wm) if up else None, lock=fix_lock(n, pr, f"run-{n} round {rnd}"),
+                                 3 * 3600, 60, on_start=save_session, ended=over, br=branch_of(n), model=fm if up else None, lock=fix_lock(n, pr, f"run-{n} round {rnd}"),
                                  life=lambda: remote.life(n), dead_s=stuck_dead_s())      # #1756: a fix session silent 60 min is stopped
                 remote_question(res)
             else:
