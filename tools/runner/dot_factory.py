@@ -45,16 +45,14 @@ DOT_PROMPT = DOT_PROMPT.replace("{TO}", _dot_names()[0]).replace("{FROM}", _dot_
 REPORTS = Path(__file__).resolve().parents[2] / "reports" / "dot"
 
 # ---------- #1982 pure views over the saved bridge state (the bridge, `slack_io.py dot-tasks` and the console card read the same code) ----------
+def is_info(key): return str(key).startswith(("sy-", "dq-new"))      # #2065 a sync / handshake post is info: the bridge never expects an ACK for it
 def _sstate(st, sid, it):
     a = ((st.get("factory_acks") or {}).get(sid) or {}).get("state", "sent")
     return "answered" if it.get("answered_at") else "acked" if a == "acked" else "sent"
 def stale_reason(st, now):
-    """-> why the sync is stale, or None: the newest sync past its ack window has no ack, or no sync could be posted for 2 intervals."""
+    """-> why the sync is stale, or None: no sync could be posted for 2 intervals (#2065: a missing ROY ACK for a sy- sync is info, never stale)."""
     sy = st.get("dot_sync") or {}; items = sy.get("items") or {}
     if not items: return None
-    for sid, it in reversed(list(items.items())):      # the newest sync that is answered/acked or past its ack window decides (a fresh one is still inside the window)
-        if _sstate(st, sid, it) != "sent": break
-        if now - it["at"] > W.SYNC_STALE_S: return f"sync {sid} has no ROY ACK after {int((now - it['at']) // 60)} min"
     if now - sy.get("last_at", 0) > 2 * SYNC_EVERY_S: return f"no sync sent for {int((now - sy.get('last_at', 0)) // 60)} min"
     return None
 def sync_state_lines(st, now):
@@ -112,7 +110,7 @@ class FactoryTasks:
         the alarm lines of one hour are one digest. A late ROY ACK/NACK is accepted in every state (_ack)."""
         al = self.br.state.setdefault("ack_alarm", {"at": 0, "ids": []})
         for key, a in self.acks.items():
-            if key.startswith("sy-"): continue      # #1982 a sync has its own hourly-capped alarm (no repost: the next sync comes in 30 min)
+            if is_info(key): continue      # #1982 a sync has its own hourly-capped alarm (no repost: the next sync comes in 30 min)
             if isinstance(a.get("reposted"), bool): a["reposted"] = int(a["reposted"])      # state saved by the old #1903 code
             if a["state"] != "sent": continue
             i = a["reposted"]; wait = ACK_S if i == 0 else W.BACKOFF_S[min(i, len(W.BACKOFF_S) - 1)] if i < W.MAX_REPOSTS else W.BACKOFF_S[-1]
