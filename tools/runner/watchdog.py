@@ -1823,14 +1823,16 @@ def cutover_watch_tick():
 
 _credw = {"last": 0.0}
 def credit_watch_tick():
-    """#1773: every 10 min, the credit review lane (#1460): two unread live reviews in a row, or no live review for 24 h while PRs were reviewed -> ONE owner alarm each. No model call."""
+    """#1773: every 10 min, the credit review lane (#1460): two unread live reviews in a row, or no live review for 24 h while PRs were reviewed, #1952: five credit runs in a row ended error, or no credit spend for 6 h while work is due -> ONE owner alarm each. No model call."""
     if time.time() - _credw["last"] < 600: return
     _credw["last"] = time.time()
     import credit_watch, ghcache, owner_push, calendar; importlib.reload(credit_watch)
     def reviewed(since):
         closed = (ghcache.load() or {}).get("closed") or []
         return sum(1 for i in closed if (i.get("closedAt") or "")[:19] >= time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(since)))
-    credit_watch.tick(time.time(), owner_push.send, R.CFG, runs=R.RUNS, reviewed=reviewed, log=log)
+    def behind():
+        import credit_pace; return credit_pace.compute(R.CFG, R.RUNS, time.time()).get("status") == "behind"
+    credit_watch.tick(time.time(), owner_push.send, R.CFG, runs=R.RUNS, reviewed=reviewed, log=log, behind=behind)
 
 def trends_tick():
     """#155: hourly patterns over 24 h (repeated BLOCKED reasons, finish/fix rates); reloaded so merged fixes apply."""

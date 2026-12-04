@@ -115,6 +115,23 @@ ALERT = ("API credit review lane: the API key is expired, revoked or invalid. Re
          "Renew it in the Anthropic console and save it in the key file ({path}) AND change key_expires in config.toml to the new date (a new key file alone does not restart the lane while the old date is past). "
          "(מפתח ה-API של סבב הביקורת פג, בוטל או לא תקין. הביקורות רצות על התוכנית. צריך לחדש את המפתח ולשמור אותו בקובץ.)")
 
+NOTE_CAP = 400
+
+def err_note(what, tail=None, key=""):
+    """#1952 the real error of a failed run as ONE masked line (<= 400 chars): the exception (type + text) or the SDK's error words, plus the last lines
+    the CLI wrote to stderr. Never the key (masked first, then cut, so a cut key can not slip through). It goes to the ledger row and the credit error log."""
+    t = what if isinstance(what, str) else f"{type(what).__name__}: {what}".rstrip(": ") if str(what) else type(what).__name__
+    lines = [str(x) for x in (tail or [])][-3:]
+    if lines: t += " | stderr: " + " / ".join(lines)
+    return mask(re.sub(r"\s+", " ", t).strip(), key)[:NOTE_CAP]
+
+def log_error(who, status, note, runs=None, now=None):
+    """#1952 one line per failed run in .runs/credit_errors.log (a failed run's own words: the job log kept only the CLI's connectors warning)."""
+    try:
+        p = Path(runs or RUNS) / "credit_errors.log"; p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p, "a", encoding="utf-8") as f: f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now if now is not None else time.time()))} {who} {status}: {note}\n")
+    except OSError: pass
+
 def ledger(row, runs=None):
     """One line per run. Numbers and words only; the key is never part of a row."""
     try:
@@ -138,11 +155,12 @@ def mask(text, key):
     """The key never leaves in the reviewer's text (comment, review{rnd}.out, VERDICT line): every copy becomes ***."""
     return text.replace(key, "***") if key and text else text
 
-def _options(cwd, model, effort, key, s, env=None):
+def _options(cwd, model, effort, key, s, env=None, tail=None):
     from claude_agent_sdk import ClaudeAgentOptions
+    keep = (lambda line: (tail.append(line[:300]), tail.__delitem__(slice(0, -20)))) if tail is not None else None      # #1952: the CLI's stderr tail, for the error note
     return ClaudeAgentOptions(model=model, effort=effort, cwd=str(cwd), allowed_tools=TOOLS, disallowed_tools=DENY + [read_deny(key_file(env))],
                               permission_mode="dontAsk", setting_sources=["user", "project"], max_budget_usd=float(s["max_budget_usd"]),
-                              max_turns=int(s["max_turns"]), env={KEY_ENV: key})
+                              max_turns=int(s["max_turns"]), env={KEY_ENV: key}, stderr=keep)
 
 async def _collect(stream, key=""):
     """-> dict(status ok|credit|incomplete|error, text, cost, turns). A partial text is never returned for credit / incomplete."""
@@ -161,7 +179,10 @@ async def _collect(stream, key=""):
     if not is_credit_error(blob, err) and is_key_error(blob, err, getattr(res, "api_error_status", None)):
         return {"status": "key", "text": "", "cost": cost, "turns": turns, "denied": denied}                                    # expired / revoked / invalid key
     if is_credit_error(blob, err): return {"status": "credit", "text": "", "cost": cost, "turns": turns, "denied": denied}     # partial result discarded
-    if res is None or getattr(res, "is_error", False) or err: return {"status": "error", "text": "", "cost": cost, "turns": turns, "denied": denied}
+    if res is None or getattr(res, "is_error", False) or err:
+        words = [f"error={err}" if err else "", f"subtype={getattr(res, 'subtype', '')}" if getattr(res, "is_error", False) and getattr(res, "subtype", "") else "",
+                 f"http={getattr(res, 'api_error_status', None)}" if getattr(res, "api_error_status", None) else "", blob.strip() if res is not None else "no result message from the SDK"]
+        return {"status": "error", "text": "", "cost": cost, "turns": turns, "denied": denied, "note": err_note(" ".join(w for w in words if w), None, key)}   # #1952: why
     text = final or (texts[-1] if texts else "")
     if not VERDICT_RE.search(text): return {"status": "incomplete", "text": "", "cost": cost, "turns": turns, "denied": denied}   # budget / turn limit: no verdict
     if not READ_RE.search(text):
@@ -170,14 +191,18 @@ async def _collect(stream, key=""):
     return {"status": "ok", "text": text, "cost": cost, "turns": turns, "denied": denied}
 
 def run_once(prompt, cwd, model, effort, key, s, query_fn=None, env=None):
-    """One SDK review run -> {status, text, cost, turns}; the key is masked in the text. Any exception is an 'error' (or 'credit' when its text says so); never raises."""
+    """One SDK review run -> {status, text, cost, turns}; the key is masked in the text. Any exception is an 'error' (or 'credit' when its text says so); never raises.
+    #1952: a failed run carries `note` = its real error words (exception, SDK error, CLI stderr tail), masked."""
+    tail = []
     try:
-        stream = (query_fn or _sdk_query)(prompt, None if query_fn else _options(cwd, model, effort, key, s, env))
+        stream = (query_fn or _sdk_query)(prompt, None if query_fn else _options(cwd, model, effort, key, s, env, tail))
         r = asyncio.run(asyncio.wait_for(_collect(stream, key), timeout=float(s["timeout_s"])))
-        r["text"] = mask(r["text"], key); return r
+        r["text"] = mask(r["text"], key)
+        if r["status"] == "error": r["note"] = err_note(r.get("note") or "", tail, key)
+        return r
     except Exception as e:
         msg = str(e).replace(key, "***") if key else str(e)
-        return {"status": "credit" if is_credit_error(msg) else "key" if is_key_error(msg) else "error", "text": "", "cost": None, "turns": None, "note": msg[:200]}
+        return {"status": "credit" if is_credit_error(msg) else "key" if is_key_error(msg) else "error", "text": "", "cost": None, "turns": None, "note": err_note(e, tail, key)}
 
 def review(n, pr, prompt, cwd, model, effort, cfg, env=None, now=None, runs=None, query_fn=None, log=lambda m: None, alert=None, today=None):
     """Try the API credit lane for one review round. -> (comment, VERDICT line) for a complete review, else None = run the normal way on the plan."""
@@ -200,6 +225,8 @@ def review(n, pr, prompt, cwd, model, effort, cfg, env=None, now=None, runs=None
            "turns": r.get("turns"), "budget_usd": s["max_budget_usd"]}
     for k in ("denied", "read_line"):
         if r.get(k): row[k] = r[k]                                  # #1672: why a run was 'unread' (what the SDK refused, what the READ line said)
+    if r["status"] == "error" and r.get("note"):                    # #1952: the cause of an 'error' row, in the ledger and in credit_errors.log
+        row["note"] = r["note"]; log_error(f"review #{n}", "error", r["note"], runs, t); log(f"[credit_review] #{n}: error: {r['note'][:200]}")
     ledger(row, runs)
     if r["status"] == "credit":
         st = load_state(runs); st["used_up_at"] = int(t); st["used_up_count"] = int(st.get("used_up_count", 0)) + 1; save_state(st, runs)
