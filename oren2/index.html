@@ -4840,6 +4840,9 @@ function result(o){const ov=$('#ov');ov.hidden=false;
   const row=h('div','btnrow');if(o.again){const a=h('button','bigbtn plain sm',ICON.redo+'<span>שׁוּב</span>');a.dataset.act='again';a.onclick=()=>{ov.hidden=true;o.again();};row.appendChild(a);}
   const b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.dataset.act='next';b.onclick=()=>{ov.hidden=true;if(window.TRIO)TRIO.visit(o.back);else o.back();};row.appendChild(b);ov.firstChild.appendChild(row);/* #1558 the trio may visit here */
   winRun(ov.firstChild);O.celebrate(ov.firstChild,!!(window.FRIEND&&FRIEND.chapterEnd&&FRIEND.chapterEnd()));/* #1010 the small win; #427 one fixed 2 s celebration; the big one only at a chapter end (story.js) */if(window.FRIEND)setTimeout(()=>window.FRIEND.stepCheck(),0);setTimeout(()=>b.focus(),300);}
+/* #1924 one question + one answer event for a round of an activity that is not a quiz: ids and numbers only (the key is hashed by evQ; lv = the difficulty used) */
+const evq=(id,key,lv)=>{try{if(O.evQ)O.evQ(id+'|'+key,{m:id,lv:lv|0});}catch(e){}};
+const eva=(id,ok,lv,tr)=>{try{if(O.evAns)O.evAns(ok,{m:id,lv:lv|0,tr:tr|0});}catch(e){}};
 function finishAct(id,errors,n,gems,back,again,title,pic){const st=errors<=Math.max(1,n*.1)?3:errors<=Math.max(3,n*.3)?2:1;const bonus=5+st*2;O.addGems(bonus);record(id,st);result({title,stars:st,gems:gems+bonus,back,again,pic});}
 /* generic multiple-choice quiz: q = {pr, opts, ans, cls, ltr, play, auto, reveal(el), explain, key, bank, bkey}
    q.bank: the item comes from a finite bank — its first answer is recorded there (LEARN.seen, key q.bkey or q.key; #360).
@@ -4919,7 +4922,7 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
   const RA=o.readAns!=null?!!o.readAns:!READ_ACT.test(o.id);O.setScreen('sTal',o.bg||'valley',o.back);const onQ=O.sameScr();/* #1444 the kid left the quiz: its next question is not drawn (and not said) on the screen he went to */
   const bk=O.hereTake&&O.hereTake('tq:'+o.id);if(bk){i=Math.min(Math.max(0,bk.i|0),qs.length-1);err=bk.err|0;gems=bk.gems|0;}/* #44: reopened mid-quiz = the same place */
   const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq');s.appendChild(wrap);const hd=hidePic(qs.length,bk&&bk.hd);window.__hide=hd;/* #1008 */if(o.lesson&&window.LESSONS)s.appendChild(window.LESSONS.againBtn(o.lesson,o.back,()=>quiz(o)));
-  const render=()=>{const q=qs[i];q._t=Date.now();wrap.classList.toggle('hero',hero===2);dayQAdd(o.id,q.key||(q.pr+'|'+q.ans));tries=0;lock=false;if(O.hereProg)O.hereProg('tq:'+o.id,{i,err,gems,hd:hd.snap()});if(O.evQ)O.evQ(q.key||(plainHe(String(q.pr))+'|'+q.ans),{m:o.id});hudT(o.title,progressBar(i,qs.length));const tOps=q.opts.map(x=>plainHe(String(x))).filter(x=>/[א-ת]/.test(x));const row=h('div','chs'+(q.ltr?' ltr':''));const ra=RA?ansSay(row,q.opts):'';
+  const render=()=>{const q=qs[i];q._t=Date.now();wrap.classList.toggle('hero',hero===2);dayQAdd(o.id,q.key||(q.pr+'|'+q.ans));tries=0;lock=false;if(O.hereProg)O.hereProg('tq:'+o.id,{i,err,gems,hd:hd.snap()});if(O.evQ)O.evQ(q.key||(plainHe(String(q.pr))+'|'+q.ans),{m:o.id,lv:lv|0});hudT(o.title,progressBar(i,qs.length));const tOps=q.opts.map(x=>plainHe(String(x))).filter(x=>/[א-ת]/.test(x));const row=h('div','chs'+(q.ltr?' ltr':''));const ra=RA?ansSay(row,q.opts):'';
     O.sayNow=(q.say||spoken(q.pr))+(ra||(!q.say&&tOps.length===q.opts.length&&!(O.readHelp&&!O.readHelp().ans)?'. '+tOps.join(', '):''));
     wrap.innerHTML='';wrap.appendChild(hd.el);const card=h('div','prq tqc',q.pr);if(q.play){const pb=h('button','hintbtn',ICON.say+`<span>${q.playLbl||'הַשְׁמַע'}</span>`);pb.onclick=q.play;card.appendChild(pb);}
     wrap.appendChild(card);window.__noAuto=0;if(window.FRIEND)window.FRIEND.question(q,card,{id:o.id,i});if(window.TAL.rdQ)window.TAL.rdQ(q,card,{read:/^(read-|story-|rb2-)/.test(o.id)});q.opts.forEach((op,k)=>{const b=h('button','chb '+(q.cls||''),op);b.onclick=()=>{if(!(O.tapTooSoon&&O.tapTooSoon()))pickA(k,b);};row.appendChild(b);});wrap.appendChild(row);
@@ -4929,7 +4932,7 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
   /* #616 the kid skipped this question: not a failure (no wrong count, no level note, no gems); a bank item is due again in 1 day (#360), and it was asked today (dayQ) */
   const skipQ=q=>{if(lock||qs[i]!==q||!wrap.isConnected)return false;lock=true;if(q.bank&&window.LEARN)try{window.LEARN.seen(q.bank,q.bkey!=null?q.bkey:q.key,false,false);}catch(e){}if(window.HELP&&HELP.stop)HELP.stop();next();};
   const resolve=(q)=>{const ex=wrap.querySelector('.hintbox');if(q.explain){ex.hidden=false;ex.innerHTML=`<div class="cap">${q.explain}</div>`;}if(q.reveal)q.reveal(wrap.querySelector('.tqc'));};
-  function pickA(k,b){if(lock||b.disabled)return;const q=qs[i];if(O.evAns)O.evAns(k===q.ans,{m:o.id,tr:tries,x:k});if(!tries)fast=(k===q.ans&&Date.now()-q._t<(HR()?HR().FAST:8000))?fast+1:0;
+  function pickA(k,b){if(lock||b.disabled)return;const q=qs[i];if(O.evAns)O.evAns(k===q.ans,{m:o.id,lv:lv|0,tr:tries,x:k});if(!tries)fast=(k===q.ans&&Date.now()-q._t<(HR()?HR().FAST:8000))?fast+1:0;
     if(hero===2&&k!==q.ans){/* a miss in the hero round: no loss (no wrong count, no level note), the round ends, the answer is shown */hn++;lock=true;if(window.FRIEND)window.FRIEND.onWrong({final:true,m:o.id});b.classList.add('bad');sfx.no();wrap.querySelector('.chs').children[q.ans].classList.add('show');resolve(q);heroEnd();setTimeout(next,D(2600));return;}
     if(!tries&&hero!==2&&o.adj)rd.push([k===q.ans,Date.now()-q._t]);
     if(!tries){if(hero!==2)note(q,k===q.ans);O.emit('tq',o.id,k===q.ans);if(q.bank&&window.LEARN)try{window.LEARN.seen(q.bank,q.bkey!=null?q.bkey:q.key,k===q.ans,false);}catch(e){}}
@@ -5020,7 +5023,7 @@ O.timeTick=timeTick;setInterval(timeTick,15000);
 const breakTime=()=>window.HEALTH&&window.HEALTH.breakNow();
 
 /* exports for other chunks */
-window.TAL={hideList,winHTML,winRun,fitPick,ADAPT,ansSay,READ_ACT,fits,vary,spk,orList,choiceSay,choiceList,addChoices,addSay,openGroup,GROUPS,bState,dailyPool,S,X,ALLSPR,FACES,quiz,result,record,finishAct,building,ACT,BUILD,openHub,openBuilding,hudT,progressBar,starsHTML,plainHe,L_,nb,dailyEnsure,setKey:f=>{KEY=f;},get key(){return KEY;},breakTime,artSVG:(...a)=>artSVG(...a)};
+window.TAL={evq,eva,hideList,winHTML,winRun,fitPick,ADAPT,ansSay,READ_ACT,fits,vary,spk,orList,choiceSay,choiceList,addChoices,addSay,openGroup,GROUPS,bState,dailyPool,S,X,ALLSPR,FACES,quiz,result,record,finishAct,building,ACT,BUILD,openHub,openBuilding,hudT,progressBar,starsHTML,plainHe,L_,nb,dailyEnsure,setKey:f=>{KEY=f;},get key(){return KEY;},breakTime,artSVG:(...a)=>artSVG(...a)};
 function artSVG(str){return window.TAL_artSVG?window.TAL_artSVG(str):'';}
 
 })();
@@ -5046,12 +5049,12 @@ const SENT=[['הֶחָתוּל יָשֵׁן עַל הַכִּיסֵּא.','מִ�
  ['בַּבֹּקֶר הַשֶּׁמֶשׁ זוֹרַחַת.','מָה זוֹרֵחַ בַּבֹּקֶר?','sun',['moon','cloud']],['נוֹעָה שָׂמָה כּוֹבַע עַל הָרֹאשׁ.','מָה נוֹעָה שָׂמָה עַל הָרֹאשׁ?','hat',['shoe','cup']],
  ['אַבָּא פָּתַח אֶת הַדֶּלֶת בְּמַפְתֵּחַ.','בַּמֶּה אַבָּא פָּתַח אֶת הַדֶּלֶת?','key',['flag','heart']],['הַכִּבְשָׂה אוֹכֶלֶת דֶּשֶׁא בַּשָּׂדֶה.','מִי אוֹכֵל דֶּשֶׁא?','sheep',['fish','bird']]];
 function buildWord(back){const pool=shuffle(WORDS.filter(w=>w.syl.length>1)).slice(0,6);let i=0,err=0,gems=0;O.setScreen('sTal','city',back);
-  const s=$('#sTal');const run=()=>{const w=pool[i];let k=0;T.hudT('בּוֹנִים מִלָּה',T.progressBar(i,pool.length));O.sayNow=T.spk(w.w);
+  const s=$('#sTal');const run=()=>{const w=pool[i];let k=0,we=0;T.evq('read-build','w'+i+':'+w.syl.length,w.syl.length);T.hudT('בּוֹנִים מִלָּה',T.progressBar(i,pool.length));O.sayNow=T.spk(w.w);
     s.innerHTML='';const card=h('div','prq tqc',`${pic(w)}<div class="slots">${w.syl.map(()=>'<span class="slot2"></span>').join('')}</div>`);s.appendChild(card);
     const row=h('div','chs');shuffle(w.syl.map((x,ix)=>[x,ix])).forEach(([sy,ix])=>{const b=h('button','chb tx',sy);b.onclick=()=>{if(b.disabled)return;
       if(w.syl[k]===sy){const sl=card.querySelectorAll('.slot2')[k];sl.textContent=sy;sl.classList.add('on');b.disabled=true;b.classList.add('ok');k++;sfx.pop(k);
-        if(k===w.syl.length){const g=2;gems+=g;O.addGems(g,card);sfx.ok(i);O.floatText(card,'+2');card.querySelector('.slots').classList.add('flash');O.say(T.spk(w.w));setTimeout(()=>{if(!card.isConnected)return;i++;if(i<pool.length)run();else T.finishAct('read-build',err,pool.length,gems,back,()=>buildWord(back));},D(1400));}}
-      else{err++;sfx.no();b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');}};row.appendChild(b);});
+        if(k===w.syl.length){T.eva('read-build',!we,w.syl.length,we);const g=2;gems+=g;O.addGems(g,card);sfx.ok(i);O.floatText(card,'+2');card.querySelector('.slots').classList.add('flash');O.say(T.spk(w.w));setTimeout(()=>{if(!card.isConnected)return;i++;if(i<pool.length)run();else T.finishAct('read-build',err,pool.length,gems,back,()=>buildWord(back));},D(1400));}}
+      else{err++;we++;sfx.no();b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');}};row.appendChild(b);});
     s.appendChild(row);s.appendChild(h('div','lsent','לוֹחֲצִים עַל הַהֲבָרוֹת לְפִי הַסֵּדֶר, מִיָּמִין לִשְׂמֹאל'));};run();}
 let dict=null,dictChecked=false;
 async function checkDict(){if(dictChecked)return dict;dictChecked=true;try{for(let i=0;i<20&&!(window.claude&&window.claude.use);i++)await new Promise(r=>setTimeout(r,100));if(window.claude&&window.claude.use)dict=await window.claude.use('dictation');}catch(e){dict=null;}return dict;}
@@ -5310,7 +5313,7 @@ const PATS=[['q','q','q','q'],['q','e','q','q'],['e','e','q','e','q'].slice(0,4)
 function patOnsets(p){const out=[];p.forEach((b,i)=>{if(b==='q')out.push(i);if(b==='e'){out.push(i,i+.5);}});return out;}
 const beatSVG=b=>b==='r'?'<svg class="beat" viewBox="0 0 40 60"><path d="M14 10 L26 22 L16 32 L26 44 C18 40 12 46 20 54" fill="none" stroke="#23303b" stroke-width="3.5"/></svg>':b==='q'?durSVG('q').replace('class="dur"','class="beat"'):`<svg class="beat" viewBox="0 0 70 90"><ellipse cx="18" cy="70" rx="10" ry="7" fill="#23303b"/><ellipse cx="50" cy="70" rx="10" ry="7" fill="#23303b"/><line x1="27" y1="68" x2="27" y2="14" stroke="#23303b" stroke-width="3"/><line x1="59" y1="68" x2="59" y2="14" stroke="#23303b" stroke-width="3"/><rect x="26" y="12" width="35" height="7" fill="#23303b"/></svg>`;
 function rhythm(back){const rounds=shuffle(PATS.slice()).slice(0,4);let r=0,total=0,good=0;O.setScreen('sTal','final',back);const s=$('#sTal');
-  const run=()=>{const p=rounds[r];T.hudT('קֶצֶב',T.progressBar(r,rounds.length));O.sayNow='לְחַץ הַתְחֵל, וְהַקֵּשׁ עַל הַתֹּף בַּקֶּצֶב.';s.innerHTML='';const bar=h('div','rbar',p.map((b,i)=>`<span class="rb2" data-i="${i}">${beatSVG(b)}</span>`).join(''));
+  const run=()=>{const p=rounds[r];T.evq('mus-rhythm','r'+r+':'+p.join(''),patOnsets(p).length);T.hudT('קֶצֶב',T.progressBar(r,rounds.length));O.sayNow='לְחַץ הַתְחֵל, וְהַקֵּשׁ עַל הַתֹּף בַּקֶּצֶב.';s.innerHTML='';const bar=h('div','rbar',p.map((b,i)=>`<span class="rb2" data-i="${i}">${beatSVG(b)}</span>`).join(''));
     const msg=h('div','lcap','לְחַץ הַתְחֵל, וְהַקֵּשׁ עַל הַתֹּף בַּקֶּצֶב.');const drum=h('button','drum','🥁');const go=h('button','bigbtn',ICON.play+'<span>הַתְחֵל</span>');s.append(bar,msg,drum,go);
     let taps=[],t0=0,running=false;const beat=60/80;const tap=()=>{if(!running)return;taps.push(performance.now());drum.classList.remove('hit');void drum.offsetWidth;drum.classList.add('hit');if(O.audio()&&(O.save.snd|0)>=1)O.noise(O.A.ctx.currentTime,.12,{ft:'lowpass',f:600,vol:.5});};
     drum.onclick=tap;T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();tap();}});
@@ -5320,7 +5323,7 @@ function rhythm(back){const rounds=shuffle(PATS.slice()).slice(0,4);let r=0,tota
       setTimeout(()=>{msg.textContent='עַכְשָׁו!';},D(4*beat*1000));
       setTimeout(()=>{if(!bar.isConnected)return;/* left the drum mid-round: its timers must not take the screen back */running=false;const on=patOnsets(p).map(x=>t0+x*beat*1000*(window.__fast?1/15:1));const tol=window.__fast?60:170;let hit=0;const used=new Set();
         on.forEach(o=>{const k=taps.findIndex((t,j)=>!used.has(j)&&Math.abs(t-o)<tol);if(k>=0){used.add(k);hit++;}});const extra=taps.length-used.size;const sc=Math.max(0,hit-extra);
-        total+=on.length;good+=sc;msg.innerHTML=sc===on.length?'מְעֻלֶּה! בְּדִיּוּק בַּקֶּצֶב.':`פָּגַעְתָּ ב-${sc} מִתּוֹךְ ${on.length}`;if(sc===on.length)sfx.ok(r);else sfx.no();
+        total+=on.length;good+=sc;T.eva('mus-rhythm',sc===on.length,on.length,on.length-sc);msg.innerHTML=sc===on.length?'מְעֻלֶּה! בְּדִיּוּק בַּקֶּצֶב.':`פָּגַעְתָּ ב-${sc} מִתּוֹךְ ${on.length}`;if(sc===on.length)sfx.ok(r);else sfx.no();
         setTimeout(()=>{r++;if(r<rounds.length)run();else{T.setKey(null);const pc=good/total;const st=pc>=.85?3:pc>=.6?2:1;O.addGems(5+st*2);T.record('mus-rhythm',st);T.result({title:'מְתוֹפֵף אַלּוּף!',stars:st,gems:5+st*2,back,again:()=>rhythm(back)});}},D(1800));},D((4+4+.6)*beat*1000));};
     window.__rhythm={get t0(){return t0;},onsets:()=>patOnsets(p).map(x=>t0+x*beat*1000*(window.__fast?1/15:1)),tap};};run();}
 /* piano */
@@ -5495,7 +5498,7 @@ function mixQuiz(back){quiz({id:'art-mix',title:'מְעַרְבְּבִים צְ
     reveal:el=>{const q=el.querySelector('.blob.q');if(q){q.textContent='';q.style.setProperty('--c',CN[m[2]][1]);q.classList.remove('q');}}};}});}
 /* --- symmetry --- */
 function symmetry(back){const R=5,M=8;let r=0,err=0,gems=0;O.setScreen('sTal','valley',back);const s=$('#sTal');
-  const run=()=>{T.hudT('סִימֶטְרִיָּה',T.progressBar(r,R));O.sayNow='השלימו את הצד השני כמו במראה';
+  const run=()=>{T.evq('art-sym','r'+r,r);T.hudT('סִימֶטְרִיָּה',T.progressBar(r,R));O.sayNow='השלימו את הצד השני כמו במראה';
     const colr=pick([2,8,5,10,3]);const tgt=[];for(let y=0;y<M;y++)for(let x=0;x<M/2;x++)tgt[y*M+x]=Math.random()<.34+r*.05?1:0;
     for(let y=0;y<M;y++){let any=0;for(let x=0;x<M/2;x++)any|=tgt[y*M+x];if(!any&&y%2===0)tgt[y*M+rand(0,M/2-1)]=1;}
     const cur=Array(M*M).fill(0);s.innerHTML='';s.appendChild(h('div','lsent','הַשְׁלִימוּ אֶת הַצַּד הַשֵּׁנִי — כְּמוֹ בַּמַּרְאָה 🦋'));
@@ -5504,8 +5507,8 @@ function symmetry(back){const R=5,M=8;let r=0,err=0,gems=0;O.setScreen('sTal','v
       else c.onclick=()=>{cur[i]^=1;c.style.background=cur[i]?PAL[colr]:'';c.classList.remove('bad');sfx.key&&sfx.key();};c.dataset.i=i;g.appendChild(c);}
     const row=h('div','btnrow');const chk=h('button','bigbtn',SPR.star+'<span>בְּדִיקָה</span>');row.appendChild(chk);s.append(g,row);if(window.LESSONS)s.appendChild(window.LESSONS.againBtn('art-sym',back,()=>symmetry(back)));let tries=0;
     chk.onclick=()=>{let bad=0;for(let y=0;y<M;y++)for(let x=M/2;x<M;x++){const i=y*M+x;const want=tgt[y*M+(M-1-x)];if(cur[i]!==want){bad++;g.children[i].classList.add('bad');}}
-      if(!bad){sfx.ok(r);const gg=tries?1:3;gems+=gg;O.addGems(gg,chk);chk.disabled=true;g.classList.add('done');setTimeout(()=>{if(!g.isConnected)return;r++;if(r>=R){T.setKey(null);T.finishAct('art-sym',err,R,gems,back,()=>symmetry(back));}else run();},D(1100));}
-      else{tries++;err++;sfx.no();setTimeout(()=>g.querySelectorAll('.bad').forEach(c=>c.classList.remove('bad')),D(1200));
+      if(!bad){T.eva('art-sym',1,r,tries);sfx.ok(r);const gg=tries?1:3;gems+=gg;O.addGems(gg,chk);chk.disabled=true;g.classList.add('done');setTimeout(()=>{if(!g.isConnected)return;r++;if(r>=R){T.setKey(null);T.finishAct('art-sym',err,R,gems,back,()=>symmetry(back));}else run();},D(1100));}
+      else{T.eva('art-sym',0,r,tries);tries++;err++;sfx.no();setTimeout(()=>g.querySelectorAll('.bad').forEach(c=>c.classList.remove('bad')),D(1200));
         if(tries>=3){for(let y=0;y<M;y++)for(let x=M/2;x<M;x++){const i=y*M+x;cur[i]=tgt[y*M+(M-1-x)];g.children[i].style.background=cur[i]?PAL[colr]:'';}O.floatText(chk,'כָּךְ זֶה נִרְאֶה');}}};
     window.__sym={solve:()=>{for(let y=0;y<M;y++)for(let x=M/2;x<M;x++){const i=y*M+x;cur[i]=tgt[y*M+(M-1-x)];}chk.click();}};};
   run();}
@@ -5524,13 +5527,13 @@ function exFor(ans,lvl){const t=lvl===0?pick(['+','-']):lvl===1?pick(['+','-','+
 function colorByNum(back,pi){const lvl=Math.min(2,((T.S().tl['art-cbn']||{}).n|0)>>1);pi=pi==null?((T.S().tl['art-cbn']||{}).n|0)%PICS.length:pi;const P=PICS[pi];const M=6;
   O.setScreen('sTal','valley',back);T.hudT('צְבִיעָה לְפִי מִסְפָּרִים');O.sayNow='פִּתְרוּ אֶת הַתַּרְגִּיל, וְצִבְעוּ בַּצֶּבַע שֶׁל הַתְּשׁוּבָה.';const s=$('#sTal');s.innerHTML='';
   const keys=Object.keys(P.c);const nums=shuffle([2,3,4,5,6,7,8,9]).slice(0,keys.length);const ansOf={};keys.forEach((k,j)=>ansOf[k]=nums[j]);
-  let sel=0,err=0,left=0;const legend=h('div','cleg');
+  let sel=0,err=0,left=0;T.evq('art-cbn','p'+pi,lvl);const legend=h('div','cleg');
   keys.forEach((k,j)=>{const b=h('button','lg'+(j===0?' on':''),`<span class="swc" style="--c:${PAL[P.c[k]]}"></span><b>${ansOf[k]}</b>`);b.onclick=()=>{sel=j;legend.querySelectorAll('.lg').forEach((x,q)=>x.classList.toggle('on',q===j));sfx.pop(2);};legend.appendChild(b);});
   const g=h('div','cbn');g.style.setProperty('--n',M);
   P.p.forEach((row,y)=>[...row].forEach((ch,x)=>{const c=h('button','cbc');if(ch==='.'){c.classList.add('bg');c.disabled=true;c.tabIndex=-1;}
     else{left++;c.textContent=exFor(ansOf[ch],lvl);c.onclick=()=>{if(c.classList.contains('done'))return;const k=keys[sel];
-      if(k===ch){c.classList.add('done');c.style.background=PAL[P.c[ch]];c.textContent='';sfx.pop(3+((left%4)));left--;if(left===0)win();}
-      else{err++;c.classList.add('bad');sfx.no();setTimeout(()=>c.classList.remove('bad'),D(500));}};c.dataset.k=ch;}
+      if(k===ch){T.eva('art-cbn',1,lvl,0);c.classList.add('done');c.style.background=PAL[P.c[ch]];c.textContent='';sfx.pop(3+((left%4)));left--;if(left===0)win();}
+      else{T.eva('art-cbn',0,lvl,0);err++;c.classList.add('bad');sfx.no();setTimeout(()=>c.classList.remove('bad'),D(500));}};c.dataset.k=ch;}
     g.appendChild(c);}));
   s.append(legend,g);
   function win(){g.classList.add('done');sfx.build&&sfx.build();setTimeout(()=>{if(!g.isConnected)return;T.setKey(null);T.finishAct('art-cbn',Math.floor(err/2),12,4,back,()=>colorByNum(back),`גִּלִּיתָ: ${P.n}!`);},D(900));}
@@ -5692,10 +5695,10 @@ function sudokuGrid(){const base=[[0,1,2,3],[2,3,0,1],[1,0,3,2],[3,2,1,0]];const
   if(Math.random()<.5)rows=[rows[2],rows[3],rows[0],rows[1]];const cols=Math.random()<.5?[0,1,2,3]:[1,0,2,3];const g=rows.map(r=>cols.map(c=>sym[base[r][c]]));if(Math.random()<.5)return g[0].map((_,c)=>g.map(r=>r[c]));return g;}
 function sudoku(back){const SYM=shuffle(['apple','ball','fish','sun','heart','car','bird','cake']).slice(0,4);const R=3;let r=0,err=0,gems=0;O.setScreen('sTal','mount',back);const s=$('#sTal');
   const run=()=>{T.hudT('סוּדוֹקוּ',T.progressBar(r,R));O.sayNow='בכל שורה, בכל טור ובכל ריבוע: כל תמונה פעם אחת';const sol=sudokuGrid();const holes=Math.min(10,5+r+Math.min(3,plays('think-sudoku')));
-    const cells=shuffle([...Array(16).keys()]).slice(0,holes);const cur=sol.flat().map((v,i)=>cells.includes(i)?-1:v);let sel=0,left=holes;
+    T.evq('think-sudoku','r'+r+':'+holes,holes);const cells=shuffle([...Array(16).keys()]).slice(0,holes);const cur=sol.flat().map((v,i)=>cells.includes(i)?-1:v);let sel=0,left=holes;
     s.innerHTML='';s.appendChild(h('div','lsent','בְּכָל שׁוּרָה, בְּכָל טוּר וּבְכָל רִבּוּעַ — כָּל תְּמוּנָה פַּעַם אַחַת בִּלְבַד.'));
     const g=h('div','sud');cur.forEach((v,i)=>{const c=h('button','sdc'+(v>=0?' fix':'')+((i%4)===1?' br':'')+(((i/4)|0)===1?' bb':''),v>=0?ALLSPR(SYM[v]):'');
-      if(v<0)c.onclick=()=>{if(cur[i]>=0)return;if(sol.flat()[i]===sel){cur[i]=sel;c.innerHTML=ALLSPR(SYM[sel]);c.classList.add('ok');sfx.ok(left);left--;if(!left)solved();}else{err++;tries++;c.classList.add('bad');sfx.no();setTimeout(()=>c.classList.remove('bad'),D(500));}};
+      if(v<0)c.onclick=()=>{if(cur[i]>=0)return;if(sol.flat()[i]===sel){T.eva('think-sudoku',1,holes,tries);cur[i]=sel;c.innerHTML=ALLSPR(SYM[sel]);c.classList.add('ok');sfx.ok(left);left--;if(!left)solved();}else{T.eva('think-sudoku',0,holes,tries);err++;tries++;c.classList.add('bad');sfx.no();setTimeout(()=>c.classList.remove('bad'),D(500));}};
       else{c.disabled=true;c.tabIndex=-1;}g.appendChild(c);});
     const pal=h('div','sudp');SYM.forEach((k,j)=>{const b=h('button','sdp'+(j===0?' on':''),ALLSPR(k));b.setAttribute('aria-label','תמונה '+(j+1));b.onclick=()=>{sel=j;pal.querySelectorAll('.sdp').forEach((x,q)=>x.classList.toggle('on',q===j));sfx.pop(2);};pal.appendChild(b);});
     s.append(g,pal);if(window.LESSONS)s.appendChild(window.LESSONS.againBtn('think-sud',back,()=>sudoku(back)));let tries=0;
@@ -5721,7 +5724,7 @@ function maze(back){const n=[5,6,7,8][Math.min(3,plays('think-maze'))];const W=g
     if(x===px&&y===py-1)mv('U');else if(x===px&&y===py+1)mv('D');else if(y===py&&x===px+1)mv('R');else if(y===py&&x===px-1)mv('L');};
   s.append(h('div','lsent','עִזְרוּ לֶחָתוּל לְהַגִּיעַ לָעוּגָה!'+(matchMedia('(pointer:coarse)').matches?'':' (אֶפְשָׁר גַּם עִם הַחִצִּים)')),wrap,pad);
   T.setKey(e=>{const k={ArrowUp:'U',ArrowDown:'D',ArrowLeft:'L',ArrowRight:'R'}[e.key];if(k){e.preventDefault();mv(k);}});
-  let done=false;function win(){if(done)return;done=true;T.setKey(null);sfx.build&&sfx.build();setTimeout(()=>wrap.isConnected&&T.finishAct('think-maze',0,1,3,back,()=>maze(back),'יָצָאתָ מֵהַמָּבוֹךְ!'),D(600));}
+  T.evq('think-maze','n'+n,n);let done=false;function win(){if(done)return;done=true;T.eva('think-maze',1,n,0);T.setKey(null);sfx.build&&sfx.build();setTimeout(()=>wrap.isConnected&&T.finishAct('think-maze',0,1,3,back,()=>maze(back),'יָצָאתָ מֵהַמָּבוֹךְ!'),D(600));}
   window.__maze={solve:()=>{const prev=new Map([[0,null]]);const q=[0];const DD=[['U',0,-1,0],['R',1,0,1],['D',0,1,2],['L',-1,0,3]];while(q.length){const c=q.shift();for(const [d,dx,dy,wi] of DD){if(W[c][wi])continue;const id=c+dx+dy*n;if(!prev.has(id)){prev.set(id,[c,d]);q.push(id);}}}
     const path=[];let c=goal;while(prev.get(c)){path.unshift(prev.get(c)[1]);c=prev.get(c)[0];}path.forEach(mv);},n};}
 /* --- memory --- */
@@ -5733,7 +5736,7 @@ function memory(back){const lv=Math.min(2,plays('think-mem'));const pairs=[4,6,8
       if(a.dataset.k===b.dataset.k){setTimeout(()=>{a.classList.add('got');b.classList.add('got');sfx.ok(found);found++;open=[];lock=false;info.textContent=`מָצָאתָ ${found} מִתּוֹךְ ${pairs}`;if(found===pairs)win();},D(350));}
       else setTimeout(()=>{a.classList.remove('flip');b.classList.remove('flip');open=[];lock=false;},D(900));}};g.appendChild(c);});
   s.append(info,g);
-  function win(){const extra=moves-pairs;const err=extra<=pairs*.5?0:extra<=pairs?2:5;setTimeout(()=>g.isConnected&&T.finishAct('think-mem',err,10,2,back,()=>memory(back),`מָצָאתָ הַכֹּל ב-${moves} נִסְיוֹנוֹת!`),D(600));}
+  T.evq('think-mem','p'+pairs,lv);function win(){const extra=moves-pairs;const err=extra<=pairs*.5?0:extra<=pairs?2:5;T.eva('think-mem',err===0,lv,Math.max(0,extra));setTimeout(()=>g.isConnected&&T.finishAct('think-mem',err,10,2,back,()=>memory(back),`מָצָאתָ הַכֹּל ב-${moves} נִסְיוֹנוֹת!`),D(600));}
   window.__mem={solve:()=>{const by={};[...g.children].forEach(c=>(by[c.dataset.k]=by[c.dataset.k]||[]).push(c));let t=0;Object.values(by).forEach(([a,b])=>{setTimeout(()=>{a.click();b.click();},t);t+=D(500);});}};}
 /* --- patterns --- */
 const PS=['apple','ball','fish','sun','heart','car','bird','cake','boat','star'];
@@ -5765,7 +5768,7 @@ function menu(back){O.setScreen('sTal','meadow',back);T.hudT('בֵּית הַכ�
   const g=h('div','abg');g.hidden=true;pickL.onclick=()=>{g.hidden=false;pickL.parentNode.remove();O.sfx.pop(2);};AB.forEach(([l],i)=>{const st=w[l]|0;const b=h('button','abb'+(st?' got':''),`<b>${l}</b><span>${[0,1,2].map(k=>k<st?SPR.star:SPR.starOff).join('')}</span>`);b.onclick=()=>trace(i,back,[i,...[1,2,3].map(k=>(i+k)%AB.length)]);g.appendChild(b);});
   s.appendChild(g);}
 function trace(i0,back,queue){let qi=0,err=0,gems=0;const mback=()=>menu(back);O.setScreen('sTal','meadow',mback);const s=$('#sTal');
-  const run=()=>{const [l,name]=AB[queue[qi]];T.hudT('כּוֹתְבִים: '+l,T.progressBar(qi,queue.length));O.sayNow='האות '+T.plainHe(name);s.innerHTML='';let tries=0;
+  const run=()=>{const [l,name]=AB[queue[qi]];T.evq('write-trace','l'+queue[qi],0);T.hudT('כּוֹתְבִים: '+l,T.progressBar(qi,queue.length));O.sayNow='האות '+T.plainHe(name);s.innerHTML='';let tries=0;
     const wd=wordFor(l);s.appendChild(h('div','wrhead',`<span class="wrl">${l}</span><span class="wrn">${name}</span>${wd?`<span class="wrw"><span class="pic sm">${ALLSPR(wd.spr)}</span><b>${wd.w}</b></span>`:''}`));
     const box=h('div','wrbox');const cv=document.createElement('canvas');cv.className='wrc';box.appendChild(cv);s.appendChild(box);
     const row=h('div','btnrow');const clr=h('button','bigbtn plain sm','🧽 <span>מְחַק</span>');const ok=h('button','bigbtn',SPR.star+'<span>סִיַּמְתִּי</span>');row.append(clr,ok);s.appendChild(row);
@@ -5785,9 +5788,9 @@ function trace(i0,back,queue){let qi=0,err=0,gems=0;const mback=()=>menu(back);O
     cv.onpointermove=e=>{if(!down)return;const p=pt(e);seg(last,p);last=p;};cv.onpointerup=cv.onpointercancel=()=>{down=false;};
     const score=()=>{let cov=0,out=0;for(let k=0;k<1e4;k++){if(guide[k]&&ink[k])cov++;if(ink[k]&&!near[k])out++;}return {cov:cov/gN,out:inkN?out/inkN:1};};
     clr.onclick=()=>{ink.fill(0);inkN=0;bg();sfx.pop(1);fb.textContent='';};
-    ok.onclick=()=>{const {cov,out}=score();if(cov>=.62&&out<=.3){const st=tries===0&&cov>.75?3:tries<=1?2:1;const w=W();w[l]=Math.max(w[l]|0,st);T.S().wrT=Date.now();const g=tries?1:3;gems+=g;O.addGems(g,ok);sfx.ok(qi);
+    ok.onclick=()=>{const {cov,out}=score();if(cov>=.62&&out<=.3){T.eva('write-trace',1,0,tries);const st=tries===0&&cov>.75?3:tries<=1?2:1;const w=W();w[l]=Math.max(w[l]|0,st);T.S().wrT=Date.now();const g=tries?1:3;gems+=g;O.addGems(g,ok);sfx.ok(qi);
         box.classList.add('done');O.say&&O.say(name);fb.innerHTML='מְצֻיָּן! ✨';setTimeout(()=>{if(!box.isConnected)return;qi++;if(qi>=queue.length){T.finishAct('write-trace',err,queue.length*2,gems,mback,()=>trace(i0,back,queue));}else run();},D(1100));}
-      else{tries++;err++;sfx.no();if(out>.3)clr.click();fb.innerHTML=cov<.62&&out<=.3?'עוֹד קְצָת! עִבְרוּ עַל כָּל הָאוֹת.':'כִּמְעַט בְּתוֹךְ הָאוֹת! נְנַסֶּה שׁוּב?';}};
+      else{T.eva('write-trace',0,0,tries);tries++;err++;sfx.no();if(out>.3)clr.click();fb.innerHTML=cov<.62&&out<=.3?'עוֹד קְצָת! עִבְרוּ עַל כָּל הָאוֹת.':'כִּמְעַט בְּתוֹךְ הָאוֹת! נְנַסֶּה שׁוּב?';}};
     window.__wr={fill:()=>{for(let k=0;k<1e4;k++)if(guide[k]){ink[k]=1;}inkN=ink.reduce((a,v)=>a+v,0);},score,ok:()=>ok.click(),scribble:()=>{for(let k=0;k<1e4;k+=3)ink[k]=1;inkN=ink.reduce((a,v)=>a+v,0);}};};
   run();}
 building({id:'write',name:'בֵּית הַכְּתִיבָה',color:'#c27c4e',bg:'meadow',icon:()=>X.pen,blurb:'לוֹמְדִים לִכְתֹּב אֶת כָּל הָאוֹתִיּוֹת.',acts:[
@@ -9042,13 +9045,13 @@ function race(back){O.setScreen('sTal','city',back);T.hudT('מֵרוֹץ מִל�
   go.onclick=()=>{if(mic&&T.needPerm)T.needPerm('dictation','כְּדֵי לִקְרֹא בְּקוֹל צָרִיךְ אִשּׁוּר שֶׁל הוֹרֶה לַמִּיקְרוֹפוֹן.');raceRun(back,mic?dict:null);};}
 function raceRun(back,d){/* #426: no record line, the stars are the reward (the best count stays in tl['read-flu'].b for the parent) */O.setScreen('sTal','city',back);const s=$('#sTal');s.innerHTML='';O.hush();
   const R=Math.max(1,level('nik',RUNG.length)-1);let pool=[];const nextW=()=>{if(!pool.length)pool=shuffle(WD.filter(w=>w.r<=R));return pool.pop();};
-  let w=nextW(),count=0,shown=Date.now(),live=true;const t0=Date.now();
+  let w=nextW(),count=0,nq=0,shown=Date.now(),live=true;const t0=Date.now();T.evq('read-flu','w0',R);/* #1924 one question event per shown word, one answer per tap (a skip is wrong); ids and numbers only */
   const bar=h('div','gp-time','<i></i>');const card=h('div','prq tqc gp-race',`<div class="bigw" id="gpW">${w.w}</div><div class="gp-cnt">✓ <b id="gpN">0</b></div>${d?'<div class="heard" id="gpH">מַקְשִׁיב...</div>':''}`);
   const row=h('div','btnrow');const ok=h('button','bigbtn','✓ <span>קָרָאתִי</span>');const skip=h('button','bigbtn plain sm',ICON.skip+'<span>דַּלֵּג</span>');
   if(!d)row.appendChild(ok);row.appendChild(skip);s.append(bar,card,row);
   const hud=()=>T.hudT('מֵרוֹץ מִלִּים',`<div class="chip">${Math.max(0,Math.ceil(SECS-(Date.now()-t0)/1000))}</div>`);hud();
-  const show=()=>{$('#gpW').textContent=w.w;shown=Date.now();const e=$('#gpW');e.classList.remove('flashin');void e.offsetWidth;e.classList.add('flashin');};
-  const advance=good=>{if(!live)return;if(good){count++;$('#gpN').textContent=count;sfx.pop(count%8+1);}w=nextW();show();};
+  const show=()=>{$('#gpW').textContent=w.w;shown=Date.now();T.evq('read-flu','w'+(++nq),R);const e=$('#gpW');e.classList.remove('flashin');void e.offsetWidth;e.classList.add('flashin');};
+  const advance=good=>{if(!live)return;T.eva('read-flu',good?1:0,R,0);if(good){count++;$('#gpN').textContent=count;sfx.pop(count%8+1);}w=nextW();show();};
   ok.onclick=()=>{if(Date.now()-shown<500)return;advance(true);};skip.onclick=()=>advance(false);
   T.setKey(e=>{if(!d&&(e.key===' '||e.key==='Enter')){e.preventDefault&&e.preventDefault();ok.click();}});
   /* the voice text of one breath grows ("חתול כלב ..."): look for the shown word only after what was already matched */
@@ -10165,10 +10168,10 @@ function tiles(s,o,done){let k=0,err=0,miss=0,HB=null;s.innerHTML='';if(o.tip)O.
   shuffle(o.tiles.map((x,i)=>[x,i])).forEach(([x])=>{const b=h('button','chb tx'+(o.big?' big2':''),x);b.dataset.t=x;b.onclick=()=>tap(b);row.appendChild(b);});
   s.appendChild(row);s.appendChild(fb);
   /* #634 the event log counts this as a question (the owner's summary showed read-build with 0 questions) */
-  if(O.evQ)O.evQ(o.whole||o.need.join(' '),{m:o.m||''});
+  if(O.evQ)O.evQ(o.whole||o.need.join(' '),{m:o.m||'',lv:o.lv|0});
   const nextT=()=>k<o.need.length?[...row.children].find(y=>!y.disabled&&y.dataset.t===o.need[k]):null;
   const fill=(j,x)=>{const sl=card.querySelectorAll('.slot2')[j];sl.textContent=x;sl.classList.add('on');};
-  const complete=g=>{if(O.evAns)O.evAns(!err,{m:o.m||'',x:err});sfx.ok(1);card.querySelector('.slots').classList.add('flash');if(g){O.addGems(g,card);O.floatText(card,'+'+g);}if(o.end)o.end(card);setTimeout(()=>{if(card.isConnected)done(err,g);},D(g?1400:4200));};
+  const complete=g=>{if(O.evAns)O.evAns(!err,{m:o.m||'',lv:o.lv|0,x:err});sfx.ok(1);card.querySelector('.slots').classList.add('flash');if(g){O.addGems(g,card);O.floatText(card,'+'+g);}if(o.end)o.end(card);setTimeout(()=>{if(card.isConnected)done(err,g);},D(g?1400:4200));};
   function tap(b){if(b.disabled||k>=o.need.length)return;const x=b.dataset.t;
     if(x===o.need[k]){fill(k,x);b.disabled=true;b.classList.add('ok');k++;miss=0;sfx.pop(k);fb.textContent='';row.querySelectorAll('.show').forEach(y=>y.classList.remove('show'));
       if(k===o.need.length)complete(HB&&HB.step?1:2);}
@@ -10379,8 +10382,8 @@ function lesson(key,qs,back){const [id,title,max]=ALL[key];const lvl=ST()[key];l
   if(key==='rhy'&&window.LESSONS)s.appendChild(window.LESSONS.againBtn(rhyLessons(),back,()=>rhyRun(back)));
   if(key==='read'&&window.LESSONS)s.appendChild(window.LESSONS.againBtn('mus-staff',back,()=>readRun(back)));
   const sk=skAt(key,lvl);if(KN)KN.begin('music',()=>wrap.isConnected&&!s.hidden);
-  const show=()=>{const q=qs[i];T.hudT(title,T.progressBar(i,qs.length));wrap.innerHTML='';T.setKey(null);CUR=KIND[q.k](q,wrap,(e,first,el)=>{if(KN&&(q.rv||sk))KN.hit(q.rv||sk.id,!!first);done(e,first,el);});};
-  function done(e,first,el){err+=e;const g=first?2:e>=2&&!el?0:1;if(g){gems+=g;O.addGems(g,el||wrap);O.floatText(el||wrap,'+'+g);}
+  const show=()=>{const q=qs[i];if(O.evQ)O.evQ(id+'|'+i+':'+q.k,{m:id,lv:lvl});/* #1924 question event: ids and numbers only */T.hudT(title,T.progressBar(i,qs.length));wrap.innerHTML='';T.setKey(null);CUR=KIND[q.k](q,wrap,(e,first,el)=>{if(KN&&(q.rv||sk))KN.hit(q.rv||sk.id,!!first);done(e,first,el);});};
+  function done(e,first,el){if(O.evAns)O.evAns(!!first,{m:id,lv:lvl,tr:e|0});err+=e;const g=first?2:e>=2&&!el?0:1;if(g){gems+=g;O.addGems(g,el||wrap);O.floatText(el||wrap,'+'+g);}
     setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i<qs.length)show();else finish();},D(e>=2?2200:1300));}
   function finish(){CUR=null;T.setKey(null);const st=err<=Math.max(1,items*.1)?3:err<=Math.max(3,items*.3)?2:1;const up=st>=2&&lvl<max;const m2=ST();if(up)m2[key]=lvl+1;if(KN)KN.end('music');
     /* #615 a good play round (not free play) counts toward the theory; the round that opens it says so */
@@ -11570,13 +11573,13 @@ function lessonAct(def){let o;const act=Object.assign({},def,{run:back=>{const L
 
 /* tap things in the right order. rounds = [{q, items:[{html,lbl}] in order, start, ex}] */
 function orderGame(o){let r=0,err=0,gems=0;O.setScreen('sTal',o.bg,o.back);const s=$('#sTal');
-  const play=()=>{const R=o.rounds[r];let k=0;T.hudT(o.title,T.progressBar(r,o.rounds.length));O.sayNow=spk(R.q);s.innerHTML='';
+  const play=()=>{const R=o.rounds[r];let k=0,we=0;/* #1924 question + answer events: ids and numbers only */if(O.evQ)O.evQ(o.id+'|r'+r,{m:o.id,lv:o.lv|0});T.hudT(o.title,T.progressBar(r,o.rounds.length));O.sayNow=spk(R.q);s.innerHTML='';
     const card=h('div','prq tqc e2ord',`<div class="qq">${R.q}</div><div class="e2slots">${R.start?`<span class="e2start">${R.start}</span>`:''}${R.items.map((_,j)=>`<span class="e2slot"><i>${j+1}</i></span>`).join('')}</div>${R.ends?`<div class="e2ends"><span>${R.ends[0]}</span><span>${R.ends[1]}</span></div>`:''}`);s.appendChild(card);
     const row=h('div','e2items');const ex=h('div','hintbox');ex.hidden=true;
     const tap=(it,b)=>{if(b.disabled)return;if(it===R.items[k]){const sl=card.querySelectorAll('.e2slot')[k];sl.innerHTML=`${it.html}<b>${it.lbl}</b>`;sl.classList.add('on');b.disabled=true;b.classList.add('ok','used');k++;sfx.pop(k);O.say(spk(it.lbl));
-        if(k===R.items.length){const g=2;gems+=g;O.addGems(g,card);sfx.ok(r);O.floatText(card,'+2');if(R.ex){ex.hidden=false;ex.innerHTML=`<div class="cap">${R.ex}</div>`;}setStep(null);
+        if(k===R.items.length){if(O.evAns)O.evAns(!we,{m:o.id,lv:o.lv|0,tr:we});const g=2;gems+=g;O.addGems(g,card);sfx.ok(r);O.floatText(card,'+2');if(R.ex){ex.hidden=false;ex.innerHTML=`<div class="cap">${R.ex}</div>`;}setStep(null);
           setTimeout(()=>{if(!card.isConnected)return;r++;if(r<o.rounds.length)play();else T.finishAct(o.id,err,o.rounds.reduce((a,x)=>a+x.items.length,0),gems,o.back,()=>o.again(),o.doneTitle);},D(R.ex?2600:1500));}}
-      else{err++;sfx.no();b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');}};
+      else{err++;we++;sfx.no();b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');}};
     const btns=new Map();shuffle(R.items.slice()).forEach(it=>{const b=h('button','chb e2it',`${it.html}<b>${it.lbl}</b>`);b.onclick=()=>tap(it,b);btns.set(it,b);row.appendChild(b);});
     const n=R.items.length;row.style.setProperty('--cols',n<=3?n:n===4?2:Math.ceil(n/2));s.append(row,ex);setStep(()=>{const it=R.items[k];if(it)btns.get(it).click();});};
   play();}
@@ -11584,15 +11587,15 @@ function orderGame(o){let r=0,err=0,gems=0;O.setScreen('sTal',o.bg,o.back);const
 /* tap the right place on a map; items = [{q, map(html), k, ex}] or plain multiple-choice items {mc:Q} */
 function mapQuiz(o){const items=o.items.slice();let i=0,err=0,gems=0,tries=0,lock=false;O.setScreen('sTal',o.bg,o.back);const s=$('#sTal');
   const next=()=>{if(!s.isConnected)return;i++;if(i>=items.length){STEP=null;T.finishAct(o.id,err,items.length,gems,o.back,()=>o.again());}else show();};
-  const show=()=>{const it=items[i];tries=0;lock=false;T.hudT(o.title,T.progressBar(i,items.length));O.sayNow=spk(it.q);s.innerHTML='';
+  const show=()=>{const it=items[i];tries=0;lock=false;if(O.evQ)O.evQ(o.id+'|'+(it.k!=null?it.k:i),{m:o.id,lv:o.lv|0});T.hudT(o.title,T.progressBar(i,items.length));O.sayNow=spk(it.q);s.innerHTML='';
     const card=h('div','prq tqc e2mapq',`${it.top||''}<div class="qq">${it.q}</div><div class="e2mapw">${it.map}</div>`);s.appendChild(card);card.classList.add('flashin');
     const ex=h('div','hintbox');ex.hidden=true;s.appendChild(ex);if(T.rdQ)T.rdQ({},card);
     const els=k=>[...card.querySelectorAll(`[data-k="${k}"]`)];
     const done=(good)=>{lock=true;els(it.k).forEach(e=>e.classList.add(good?'e2ok':'e2show'));if(it.reveal){const w=card.querySelector('.e2mapw');w.innerHTML=it.reveal;els(it.k).forEach(e=>e.classList.add(good?'e2ok':'e2show'));}
       if(it.ex){ex.hidden=false;ex.innerHTML=`<div class="cap">${it.ex}</div>`;}setTimeout(next,D(it.ex?2600:1500));};
     card.querySelector('.e2mapw').addEventListener('click',e=>{if(lock)return;const t=e.target.closest('[data-k]');if(!t||!t.classList.contains('e2hit'))return;const k=t.dataset.k;
-      if(k===it.k){const g=tries?1:2;gems+=g;O.addGems(g,card);O.floatText(card,'+'+g);sfx.ok(i);done(true);}
-      else{tries++;err++;sfx.no();els(k).forEach(x=>{x.classList.remove('e2bad');void x.getBBox;x.classList.add('e2bad');setTimeout(()=>x.classList.remove('e2bad'),700);});if(tries>=2)done(false);}});
+      if(k===it.k){if(O.evAns)O.evAns(1,{m:o.id,lv:o.lv|0,tr:tries});const g=tries?1:2;gems+=g;O.addGems(g,card);O.floatText(card,'+'+g);sfx.ok(i);done(true);}
+      else{if(O.evAns)O.evAns(0,{m:o.id,lv:o.lv|0,tr:tries});tries++;err++;sfx.no();els(k).forEach(x=>{x.classList.remove('e2bad');void x.getBBox;x.classList.add('e2bad');setTimeout(()=>x.classList.remove('e2bad'),700);});if(tries>=2)done(false);}});
     setStep(()=>{const t=card.querySelector(`.e2hit[data-k="${it.k}"]`);if(t)t.dispatchEvent(new MouseEvent('click',{bubbles:true}));});};
   window.__e2map={get k(){return items[i]&&items[i].k;}};show();}
 
@@ -11801,18 +11804,18 @@ const MIRR={1:[['R..R','RRRR','.RR.'],['B..B','.BB.','B..B'],['.GG.','GGGG','G..
  3:[['.BBBB.','BYBBYB','BBBBBB','.BRRB.','.B..B.'],['G.GG.G','GGGGGG','GYGGYG','GGGGGG','GG..GG'],['..YY..','.YRRY.','YYYYYY','.G..G.','GG..GG']]};
 /* flat builder: target rows; lock = cells already given (mirror) */
 function builder(o){let r=0,err=0,gems=0;O.setScreen('sTal','city',o.back);const s=$('#sTal');
-  const play=()=>{const tg=o.rounds[r],R=tg.length,C=tg[0].length,half=C/2;const cur=tg.map(row=>[...row].map((c,x)=>o.mirror&&x>=half?c:'.'));
+  const play=()=>{const tg=o.rounds[r],R=tg.length,C=tg[0].length,half=C/2;let we=0;if(O.evQ)O.evQ(o.id+'|r'+r,{m:o.id,lv:o.lv|0});const cur=tg.map(row=>[...row].map((c,x)=>o.mirror&&x>=half?c:'.'));
     const cols=[...new Set(tg.join('').replace(/\./g,''))];let sel=cols[0];T.hudT(o.title,T.progressBar(r,o.rounds.length));O.sayNow=spk(o.q);s.innerHTML='';
     const card=h('div','prq tqc e2bld',`<div class="qq">${o.q}</div>`);const wrap=h('div','e2bwrap');
     if(!o.mirror)wrap.appendChild(h('div','e2bp',`<b>הַתָּכְנִית</b>${gridSVG(tg)}`));
     const grid=h('div','e2bgrid'+(o.mirror?' mirror':''));grid.style.gridTemplateColumns=`repeat(${C},var(--bc))`;
     const draw=()=>{grid.innerHTML='';for(let y=0;y<R;y++)for(let x=0;x<C;x++){const c=cur[y][x];const b=h('button','e2bc'+(c!=='.'?' on':'')+(o.mirror&&x>=half?' lock':''));b.style.direction='ltr';if(c!=='.')b.style.setProperty('--c',BC[c]);b.dataset.x=x;b.dataset.y=y;b.setAttribute('aria-label',c!=='.'?BN[c]:'ריק');grid.appendChild(b);}};
     grid.style.direction='ltr';grid.onclick=e=>{const b=e.target.closest('.e2bc');if(!b||b.classList.contains('lock'))return;const x=+b.dataset.x,y=+b.dataset.y;
-      if(cur[y][x]===sel)cur[y][x]='.';else{cur[y][x]=sel;if(tg[y][x]!==sel){err++;sfx.no();}else sfx.pop(2);}draw();check();};
+      if(cur[y][x]===sel)cur[y][x]='.';else{cur[y][x]=sel;if(tg[y][x]!==sel){err++;we++;if(O.evAns)O.evAns(0,{m:o.id,lv:o.lv|0,tr:we});sfx.no();}else sfx.pop(2);}draw();check();};
     wrap.appendChild(grid);card.appendChild(wrap);
     const pal=h('div','e2pal');const pb=()=>{pal.innerHTML='';if(cols.length<2)return;cols.forEach(c=>{const b=h('button','e2pc'+(c===sel?' on':''),'');b.style.setProperty('--c',BC[c]);b.setAttribute('aria-label',BN[c]);b.onclick=()=>{sel=c;sfx.pop(1);pb();};pal.appendChild(b);});};pb();
     s.append(card,pal);draw();
-    const check=()=>{if(cur.every((row,y)=>row.every((c,x)=>c===tg[y][x]))){grid.onclick=null;const g=3;gems+=g;O.addGems(g,card);sfx.ok(r);O.floatText(card,'+3');grid.classList.add('flash');setStep(null);
+    const check=()=>{if(cur.every((row,y)=>row.every((c,x)=>c===tg[y][x]))){grid.onclick=null;if(O.evAns)O.evAns(!we,{m:o.id,lv:o.lv|0,tr:we});const g=3;gems+=g;O.addGems(g,card);sfx.ok(r);O.floatText(card,'+3');grid.classList.add('flash');setStep(null);
       setTimeout(()=>{if(!card.isConnected)return;r++;if(r<o.rounds.length)play();else T.finishAct(o.id,err,o.rounds.reduce((a,t)=>a+t.join('').replace(/\./g,'').length,0)/3,gems,o.back,()=>o.again());},D(1300));}};
     setStep(()=>{for(let y=0;y<R;y++)for(let x=0;x<C;x++)if(cur[y][x]!==tg[y][x]){if(tg[y][x]!=='.'&&sel!==tg[y][x]){sel=tg[y][x];pb();}if(tg[y][x]==='.'){sel=cur[y][x];}grid.querySelector(`[data-x="${x}"][data-y="${y}"]`).click();return;}});};
   play();}
@@ -12001,9 +12004,9 @@ const SCI_TR=[['phys','sci-phys','פִיזִיקָה','⚛️','mount','מדע: 
 function sciRun(tr,def,back){const E=T.S();E.e2=E.e2||{};E.e2.sci=E.e2.sci||{};const L=SCI.filter(x=>x.tr===tr),n=(E.e2.sci[tr]|0)%L.length,ls=L[n],id=def.id,bg=def.bg;let right=false;
   O.setScreen('sTal',bg,back);const s=$('#sTal');const bar=p=>T.hudT(ls.name,T.progressBar(p,3));
   const seen=ok=>{try{if(window.LEARN)window.LEARN.seen('x2-'+id,ls.k,ok,false);}catch(e){}};
-  const predict=()=>{bar(0);O.sayNow=spk('מָה אַתָּה חוֹשֵׁב? '+ls.q);s.innerHTML='';const opts=shuffle([ls.a,...ls.ds]);
+  const predict=()=>{if(O.evQ)O.evQ('x2-'+id+'|'+ls.k,{m:id,lv:0});bar(0);O.sayNow=spk('מָה אַתָּה חוֹשֵׁב? '+ls.q);s.innerHTML='';const opts=shuffle([ls.a,...ls.ds]);
     const card=h('div','prq tqc e2pred',`<div class="e2art sm">${ls.art}</div><div class="e2think">מָה אַתָּה חוֹשֵׁב שֶׁיִּקְרֶה?</div><div class="qq">${ls.q}</div>`);const chs=h('div','chs');
-    opts.forEach(o=>{const b=h('button','chb tx e2o',o);b.onclick=()=>{if(card.dataset.d)return;card.dataset.d=1;right=o===ls.a;seen(right);sfx.pop(2);b.classList.add('e2pick');setStep(null);
+    opts.forEach(o=>{const b=h('button','chb tx e2o',o);b.onclick=()=>{if(card.dataset.d)return;card.dataset.d=1;right=o===ls.a;if(O.evAns)O.evAns(right,{m:id,lv:0,tr:0});seen(right);sfx.pop(2);b.classList.add('e2pick');setStep(null);
       O.later(D(900),()=>{if(card.isConnected)see();},'q');};chs.appendChild(b);});
     card.appendChild(chs);s.appendChild(card);card.classList.add('flashin');if(T.rdQ)T.rdQ({},card);if(window.HELP&&HELP.mc)HELP.mc(s,{row:chs,ans:()=>[...chs.children].findIndex(x=>x.textContent===ls.a),clue:'תַּחְשֹׁב עַל דְּבָרִים דּוֹמִים שֶׁרָאִיתָ בַּבַּיִת אוֹ בַּחוּץ.',explain:ls.why,reveal:()=>{},first:()=>true});
     setStep(()=>{const b=[...chs.children].find(x=>x.textContent===ls.a);if(b)b.click();});};
@@ -12489,7 +12492,8 @@ function round(lv,back,sc){hush();const save=O.save,d=E2.day();let P,steps,id;co
   async function speakTeach(c,card,v){const tok=++TOK;
     if(v.tiles){const ts=[...card.querySelectorAll('.e2t')];for(const t of ts){if(tok!==TOK)return;ts.forEach(x=>x.classList.remove('on'));t.classList.add('on');await sleep(D(450));}if(tok!==TOK)return;ts.forEach(x=>x.classList.add('on'));}
     en(c.say);await waitSay(c.say,'en',tok);if(tok===TOK)card.querySelectorAll('.e2t').forEach(x=>x.classList.remove('on'));}
-  function renderQ(step){const q=E2.gen(save,step);window.__e2q=q;/* #634 the event log counts the question (the owner's summary showed en-day with 0) */if(O.evQ)O.evQ(id+'|'+q.k+'|'+q.type,{m:id});const v=qView(q);let tries=0,lock=false,hinted=false,fin=false;cur={ans:q.ans};
+  let lvE=0;/* #1924 the level = the item's box */
+  function renderQ(step){const q=E2.gen(save,step);window.__e2q=q;/* #634 the event log counts the question (the owner's summary showed en-day with 0) */if(O.evQ){lvE=E2.box(save,step.k);O.evQ(id+'|'+q.k+'|'+q.type,{m:id,lv:lvE});}const v=qView(q);let tries=0,lock=false,hinted=false,fin=false;cur={ans:q.ans};
     const card=h('div','prq tqc',v.pr);
     const playIt=()=>{if(v.seq)return playSeq();if(v.play)return talk(v.play);};
     if(v.play||v.seq){const pb=h('button','hintbtn',ICON.say+`<span>${v.seq?'שׁוּב':'הַשְׁמַע'}</span>`);pb.onclick=twice(()=>playIt());card.appendChild(pb);}
@@ -12512,7 +12516,7 @@ function round(lv,back,sc){hush();const save=O.save,d=E2.day();let P,steps,id;co
       clue:()=>{hinted=true;if(v.hint){if(v.karaoke){const tok=++TOK;karaoke(card.querySelector('.e2sent'),v.hint,tok);}else talk([['en',v.hint]]);}else playIt();return clueOf(q);},
       reveal:()=>{if(lock)return;lock=true;hush();if(!fin)err++;settle('bad');nq++;sayAfter();setTimeout(next,D(4200));}}):null;
     const sk=NAMES[steps[i].lv!=null?steps[i].lv:lv];
-    function pick(k,b){if(lock||b.disabled)return;if(O.evAns)O.evAns(k===q.ans,{m:id,tr:tries});
+    function pick(k,b){if(lock||b.disabled)return;if(O.evAns)O.evAns(k===q.ans,{m:id,lv:lvE,tr:tries});
       if(k===q.ans){lock=true;hush();b.classList.add('ok');sfx.ok(i);const g=tries||hinted?1:2;gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);
         if(!tries&&T.skHit)T.skHit(sk,!hinted);if(!tries&&KN)KN.hit(sk,!hinted);settle(tries?'bad':hinted?'hint':'ok');nq++;reveal();setTimeout(next,D(v.after||v.afterK?2600:1700));return;}
       if(!tries&&T.skHit)T.skHit(sk,false);if(!tries&&KN)KN.hit(sk,false);tries++;err++;b.classList.add('bad');b.disabled=true;sfx.no();
@@ -13196,14 +13200,14 @@ function openTracks(){const s=S();if((s.set||{}).all)return ORDER.slice();const 
 /* the shared quiz screen: card, options, a gentle explanation after a mistake */
 function round(o){/* o: {id, sk, title, bg, back, n, next(i) → q, again} */
   let i=0,err=0,gems=0;const qs=[];O.setScreen('sTal',o.bg||'mount',o.back);const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq thq');s.appendChild(wrap);if(o.lesson&&window.LESSONS)s.appendChild(window.LESSONS.againBtn(o.lesson,o.back,o.again));
-  const render=()=>{let q;for(let t=0;t<30;t++){C.clearLB();q=o.next(i);if(!qs.some(x=>x.key===q.key))break;}qs.push(q);let tries=0,lock=false,first=true;
+  const render=()=>{let q;for(let t=0;t<30;t++){C.clearLB();q=o.next(i);if(!qs.some(x=>x.key===q.key))break;}qs.push(q);let tries=0,lock=false,first=true;const lvE=C.level(TH(),o.sk)|0;/* #1924 question + answer event: ids and numbers only, with the level used */if(O.evQ)O.evQ(o.id+'|'+(q.key!=null?q.key:i),{m:o.id,lv:lvE});
     T.hudT(o.title,T.progressBar(i,o.n));const row=h('div','chs n'+q.opts.length+(q.opts[0].t==='num'?' ltr':''));/* #435 the answers are read one by one (not in reading comprehension) */
     const ra=T.ansSay&&!T.READ_ACT.test(o.id)?T.ansSay(row,q.opts.map(op=>op.t==='num'||op.t==='tx'?String(op.v):'')):'';
     O.sayNow=T.plainHe((q.say||'')+' '+(q.text||''))+ra;wrap.innerHTML='';
     const card=h('div','prq tqc',`${promptHTML(q)}${q.text?`<div class="qq">${q.text}</div>`:''}`);wrap.appendChild(card);if(T.rdQ&&q.text)T.rdQ(q,card);
     q.opts.forEach((op,k)=>{const b=h('button','chb '+optCls(op),optHTML(op));b.onclick=()=>pickA(k,b);row.appendChild(b);});wrap.appendChild(row);
     const ex=h('div','hintbox');ex.hidden=true;wrap.appendChild(ex);card.classList.add('flashin');
-    const done=(ok)=>{if(!first)return;first=false;if(q.bank&&window.LEARN)try{window.LEARN.seen(q.bank,q.bkey,ok,false);}catch(e){}const ch=C.answer(TH(),o.sk,ok);hit(o.sk,ok);O.persist();if(ch===1)O.floatText(card,'🎉 עָלִיתָ שָׁלָב!');};
+    const done=(ok)=>{if(!first)return;first=false;if(O.evAns)O.evAns(ok,{m:o.id,lv:lvE,tr:tries});if(q.bank&&window.LEARN)try{window.LEARN.seen(q.bank,q.bkey,ok,false);}catch(e){}const ch=C.answer(TH(),o.sk,ok);hit(o.sk,ok);O.persist();if(ch===1)O.floatText(card,'🎉 עָלִיתָ שָׁלָב!');};
     const ruleHTML=()=>`<div>${sprTok(q.rule)}</div>${q.ruleItems?`<div class="thser sm">${q.ruleItems.map(x=>`<span class="thi">${optHTML(x)}</span>`).join('')}</div>`:''}`;
     /* only: the help box already shows the answer with the rule, so the explanation box holds just 'continue' */
     const explain=(only)=>{ex.hidden=false;ex.innerHTML=only?'':`<div class="cap">${ruleHTML()}</div>`;
@@ -13237,7 +13241,7 @@ if(window.LESSONS){const LS=window.LESSONS,SPI=(v,n)=>`<span class="thi">${sprHT
 /* ---------- reading comprehension ---------- */
 function readRC(back){const th=TH();th.rcR=th.rcR||[];let lv=C.level(th,'rc');let pi=0,err=0,gems=0;const NP=lv<=2?3:2;O.setScreen('sTal','city',back);const s=$('#sTal');
   let wrapNow=null;const passage=()=>{lv=C.level(TH(),'rc');const pick=C.rcPick(lv,th.rcR);th.rcR=[...th.rcR,pick.i].slice(-12);let qi=0,perr=0;
-    const ask=()=>{const q=pick.qs[qi];const nk=TH().nk|0;let tries=0,lock=false,first=true;
+    const ask=()=>{const q=pick.qs[qi];const nk=TH().nk|0;let tries=0,lock=false,first=true;if(O.evQ)O.evQ('read-rc|'+pick.i+':'+qi,{m:'read-rc',lv:lv|0});
       T.hudT('קוֹרְאִים וּמְבִינִים',T.progressBar(pi,NP));s.innerHTML='';const wrap=h('div','tq thq rcq');wrapNow=wrap;s.appendChild(wrap);
       const card=h('div','prq tqc');const ps=h('div','thp'+(nk?' nk':''),T.nikudText(pick.P.t,pick.P.p));
       /* one audio control, the top 🔊: it reads the story and the question at levels 1–2 (level 3: after a mistake), above that it repeats the instruction */
@@ -13246,7 +13250,7 @@ function readRC(back){const th=TH();th.rcR=th.rcR||[];let lv=C.level(th,'rc');le
       const qq=h('div','rcqq',T.nikudText(q.text,q.textP,true));card.append(ps,qq);if(lv<=2)addSay();wrap.appendChild(card);
       if(!qi)O.later(D(400),()=>{if(wrap.isConnected)O.say(INSTR);},'q');
       const row=h('div','chs n'+q.opts.length);q.opts.forEach((op,k)=>{const b=h('button','chb '+optCls(op),optHTML(op));b.onclick=()=>pickA(k,b);row.appendChild(b);});wrap.appendChild(row);
-      const done=ok=>{if(!first)return;first=false;const ch=C.answer(TH(),'rc',ok);hit('rc',ok);if(nk||ch.nk)hit('nk',ok);O.persist();if(ch.lv===1)O.floatText(card,'🎉 עָלִיתָ שָׁלָב!');else if(ch.nk===1)O.floatText(card,'🎉 קוֹרֵא גַּם בְּלִי נִקּוּד!');};
+      const done=ok=>{if(!first)return;first=false;if(O.evAns)O.evAns(ok,{m:'read-rc',lv:lv|0,tr:tries});const ch=C.answer(TH(),'rc',ok);hit('rc',ok);if(nk||ch.nk)hit('nk',ok);O.persist();if(ch.lv===1)O.floatText(card,'🎉 עָלִיתָ שָׁלָב!');else if(ch.nk===1)O.floatText(card,'🎉 קוֹרֵא גַּם בְּלִי נִקּוּד!');};
       /* #54 one help button: clue (elimination), then the answer (the question ends like after two mistakes) */
       const HB=window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,reveal:()=>{if(lock)return;lock=true;err++;perr++;done(false);setTimeout(nextQ,D(4200));}}):null;
       function pickA(k,b){if(lock||b.disabled)return;
@@ -13919,6 +13923,8 @@ C.runwayOf=actId=>{const rs=C.runwayAll().filter(r=>r.acts.includes(actId));if(!
 const hundred=(chart,show)=>{let s='<div class="lnhc" dir="ltr">';for(let i=1;i<=100;i++){const cls=i===chart.start?' st':show&&chart.path.includes(i)?(i===chart.path[chart.path.length-1]?' en':' pt'):'';s+=`<span class="${cls.trim()}">${i}</span>`;}return s+'</div>';};
 /* one question card: one instruction line, multiple choice; the strategy (q.tip) only behind the help button (#216); a short explanation after a mistake */
 function askQ(wrap,q,i,n,title,onAns){T.hudT(title,T.progressBar(i,n));wrap.innerHTML='';const t0=Date.now();
+  /* #1924 one question event and (on the first answer) one answer event: ids and numbers only, with the level the question was drawn at */
+  const lvE=(q.klv!=null?q.klv:q.lv)|0;if(O.evQ)O.evQ('ln-math|'+(q.sk||'')+'|'+(q.key!=null?q.key:i),{m:'ln-math',lv:lvE});const onA0=onAns;onAns=(r,f)=>{if(r&&r.first&&O.evAns)O.evAns(r.ok,{m:'ln-math',lv:lvE,tr:r.ok?tries:0});return onA0(r,f);};
   const card=h('div','prq tqc lnq',`${q.html||''}${q.chart?hundred(q.chart,false):''}${q.text?`<div class="qq">${q.text}</div>`:''}`);wrap.appendChild(card);if(T.rdQ&&q.text)T.rdQ(q,card);
   const row=h('div','chs ltr');/* #435 math is not a reading test: the answers are read one by one, each lit */
   O.sayNow=plain((q.text?'':(q.html||'')).replace(/<span class="lnbox"><\/span>/g,' מה ')+' '+(q.text||''))+(T.ansSay?T.ansSay(row,q.opts.map(String)):'');let tries=0,lock=false;
@@ -13986,11 +13992,11 @@ if(window.LESSONS){const LS=window.LESSONS,LT=t=>`<span class="ltr">${t}</span>`
 /* ---------- paper & pencil ---------- */
 function paper(back){const st=ST();const last=st.pp&&st.pp.k;const kind=last==='math'?'write':'math';const sk=kind==='math'?'pp-math':'pp-write';
   const lv=kind==='math'?Math.max(1,Math.min(5,Math.round(['mm-ten','mm-comp','mm-pv'].reduce((a,x)=>a+((st.k[x]||{}).l||1),0)/3))):1;
-  const wi=kind==='write'?K.pickItem(st,'pp-write',C.PW):null;const q=C.paperQ(kind,lv,wi&&wi.item);K.start(st,sk,lv);const t0=Date.now();
+  const wi=kind==='write'?K.pickItem(st,'pp-write',C.PW):null;const q=C.paperQ(kind,lv,wi&&wi.item);K.start(st,sk,lv);const t0=Date.now();if(O.evQ)O.evQ('ln-paper|'+sk+'|'+(wi&&wi.item&&wi.item.k!=null?wi.item.k:q.v!=null?q.v:q.task),{m:'ln-paper',lv});
   O.setScreen('sTal','meadow',back);T.hudT('✏️ דַּף וְעִפָּרוֹן');const s=$('#sTal');s.innerHTML='';
   const box=h('div','tspec lnpaper',`<div class="tse bob">📝</div><h1>קַח דַּף וְעִפָּרוֹן</h1><div class="lsent">${q.task}${q.big?`<div class="lnbig${kind==='math'?' lnnum':''}">${q.big}</div>`:''}</div>`);s.appendChild(box);
   O.sayNow=plain(q.task+' '+(q.big||''));O.later(D(400),()=>{if(box.isConnected)O.say(O.sayNow);},'q');
-  const finish=(ok,tries)=>{st.pp={d:C.dayNum(),k:kind};if(q.self)K.seen(st,'pp-write',q.k,true);C.record(sk,ok,tries===0,Date.now()-t0);C.done(sk);O.persist();const stars=ok?(tries?2:3):1;O.addGems(3+stars*2);T.record('ln-paper',stars);};
+  const finish=(ok,tries)=>{if(O.evAns)O.evAns(!!ok,{m:'ln-paper',lv,tr:tries|0});st.pp={d:C.dayNum(),k:kind};if(q.self)K.seen(st,'pp-write',q.k,true);C.record(sk,ok,tries===0,Date.now()-t0);C.done(sk);O.persist();const stars=ok?(tries?2:3):1;O.addGems(3+stars*2);T.record('ln-paper',stars);};
   const row=h('div','btnrow');box.appendChild(row);
   if(q.self){/* writing: a short self-check, then show a parent */
     const b=h('button','bigbtn huge','<span>כָּתַבְתִּי ✓</span>');b.onclick=()=>{sfx.pop(2);row.remove();
@@ -14085,17 +14091,17 @@ function run(back){const LN=window.LEARN;let lv=1;
   wrap.innerHTML=`<div class="shscene"><div class="shstall"></div>${shipSVG}</div><div class="shsay"></div>${O.coinBoard(prices[0])}<button class="bigbtn shcheck">${BTN}</button>`;
   const stall=wrap.querySelector('.shstall'),say=wrap.querySelector('.shsay'),coins=wrap.querySelector('.coins'),chk=wrap.querySelector('.shcheck');
   const hook=()=>{window.__shop={price:prices[i],round:i,level:lv,prices:prices.slice()};};
-  const show=(first)=>{const it=ITEMS[i],p=prices[i];lock=false;missed=false;t0=Date.now();coins.dataset.want=p;O.coinPut(coins,[]);coins.dataset.lock='';
+  const show=(first)=>{const it=ITEMS[i],p=prices[i];lock=false;missed=false;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(prices[i]),{m:ID,lv});coins.dataset.want=p;O.coinPut(coins,[]);coins.dataset.lock='';
     stall.innerHTML=`<div class="shitem" data-k="${it.k}">${itemSVG(it.k)}</div><div class="shtag"><b class="ltr">${p}</b> ₪</div>`;
     say.textContent=first?INTRO:it.say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
     O.sayNow=(first?INTRO+SEP:'')+it.say+SEP+priceSay(p)+SEP+PAY;};
   const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();say.textContent=DONE;O.say(T.spk(DONE));
     setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const it=ITEMS[i],p=prices[i],sum=O.coinSum(coins);
-    if(sum!==p){if(!missed){missed=true;err++;if(LN&&LN.record)try{LN.record(SK,false,true,Date.now()-t0);}catch(e){}}
+    if(sum!==p){if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(e){}}
       O.sfx.no();const m=sum<p?LESS:MORE;say.textContent=m;O.say(T.spk(m));return;}
     lock=true;coins.dataset.lock=1;chk.disabled=true;
-    if(!missed&&LN&&LN.record)try{LN.record(SK,true,true,Date.now()-t0);}catch(e){}
+    if(!missed&&LN&&LN.record)try{(O.evAns&&O.evAns(1,{m:ID,lv,tr:0}),LN.record(SK,true,true,Date.now()-t0));}catch(e){}
     const g=missed?1:2;gems+=g;O.addGems(g,chk);O.sfx.ok(i);
     const slot=wrap.querySelector(`.sslot[data-k="${it.k}"]`),from=stall.querySelector('.shitem');
     /* the world changes: the item leaves the stall and sits on the ship */
@@ -14150,7 +14156,7 @@ function run(back){const LN=window.LEARN;let lv=1;
   const q=c=>wrap.querySelector(c),gap=q('.brgap'),say=q('.brsay'),num=q('.brnum'),chk=q('.brcheck'),hero=q('.brhero'),marks=wrap.querySelectorAll('.brmark');
   const setVal=v=>{val=Math.max(0,Math.min(MAXV,v));num.textContent=val;};
   const hook=()=>{window.__bridge={width:widths[i],round:i,level:lv,widths:widths.slice()};};
-  const show=first=>{const w=widths[i];lock=false;missed=false;t0=Date.now();setVal(0);
+  const show=first=>{const w=widths[i];lock=false;missed=false;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(widths[i]),{m:ID,lv});setVal(0);
     gap.innerHTML=Array.from({length:w},(_,k)=>`<i class="brcell${(k+1)%5===0?' five':''}"></i>`).join('');gap.dataset.w=w;
     hero.style.transition='none';hero.classList.remove('over');void hero.offsetWidth;hero.style.transition='';
     say.textContent=first?INTRO:ORD[i].say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
@@ -14159,10 +14165,10 @@ function run(back){const LN=window.LEARN;let lv=1;
     setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
   q('.brminus').onclick=()=>{if(!lock)setVal(val-1);};q('.brplus').onclick=()=>{if(!lock)setVal(val+1);};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const w=widths[i];
-    if(val!==w){if(!missed){missed=true;err++;if(LN&&LN.record)try{LN.record(SK,false,true,Date.now()-t0);}catch(e){}}
+    if(val!==w){if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(e){}}
       O.sfx.no();const m=val<w?SHORT:LONG;say.textContent=m;O.say(T.spk(m));return;}
     lock=true;chk.disabled=true;
-    if(!missed&&LN&&LN.record)try{LN.record(SK,true,true,Date.now()-t0);}catch(e){}
+    if(!missed&&LN&&LN.record)try{(O.evAns&&O.evAns(1,{m:ID,lv,tr:0}),LN.record(SK,true,true,Date.now()-t0));}catch(e){}
     const g=missed?1:2;gems+=g;O.addGems(g,chk);O.sfx.ok(i);
     /* the world changes: the planks lay down across the gap, the hero walks over, the road mark is built */
     gap.querySelectorAll('.brcell').forEach((c,k)=>{c.style.transitionDelay=(k*60)+'ms';c.classList.add('plank');});
@@ -14228,7 +14234,7 @@ function run(back){const LN=window.LEARN;let lv=1;
     fr.querySelectorAll('.pzplate').forEach(p=>{p.innerHTML=miniSVG.repeat(Math.min(val,MAXV));});};
   const setVal=v=>{val=Math.max(0,Math.min(MAXV,v));num.textContent=val;paint();};
   const hook=()=>{window.__pizza={friends:cur().f,each:cur().e,total:total(),round:i,level:lv,pairs:pairs.map(p=>({f:p.f,e:p.e}))};};
-  const show=first=>{const {f}=cur(),t=total();lock=false;missed=false;t0=Date.now();
+  const show=first=>{const {f}=cur(),t=total();lock=false;missed=false;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(cur().f+"x"+cur().e),{m:ID,lv});
     pbox.innerHTML=pizzaSVG(t);
     fr.innerHTML=Array.from({length:f},(_,k)=>`<div class="pzfriend">${faceSVG(joined+k)}<div class="pzplate"></div></div>`).join('');
     setVal(0);say.textContent=first?INTRO:sayT(t)+' '+sayF(f);T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
@@ -14237,10 +14243,10 @@ function run(back){const LN=window.LEARN;let lv=1;
     setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
   q('.pzminus').onclick=()=>{if(!lock)setVal(val-1);};q('.pzplus').onclick=()=>{if(!lock)setVal(val+1);};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const {f,e}=cur();
-    if(val!==e){if(!missed){missed=true;err++;if(LN&&LN.record)try{LN.record(SK,false,true,Date.now()-t0);}catch(x){}}
+    if(val!==e){if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}
       O.sfx.no();const m=val*f<total()?LEFT:SHORT;say.textContent=m;O.say(T.spk(m));return;}
     lock=true;chk.disabled=true;
-    if(!missed&&LN&&LN.record)try{LN.record(SK,true,true,Date.now()-t0);}catch(x){}
+    if(!missed&&LN&&LN.record)try{(O.evAns&&O.evAns(1,{m:ID,lv,tr:0}),LN.record(SK,true,true,Date.now()-t0));}catch(x){}
     const g=missed?1:2;gems+=g;O.addGems(g,chk);O.sfx.ok(i);
     /* the world changes: everybody has an equal share and is happy, and the fed friends join the party row on top */
     fr.querySelectorAll('.pzfriend').forEach(x=>x.classList.add('happy'));

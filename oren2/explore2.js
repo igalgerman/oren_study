@@ -208,13 +208,13 @@ function lessonAct(def){let o;const act=Object.assign({},def,{run:back=>{const L
 
 /* tap things in the right order. rounds = [{q, items:[{html,lbl}] in order, start, ex}] */
 function orderGame(o){let r=0,err=0,gems=0;O.setScreen('sTal',o.bg,o.back);const s=$('#sTal');
-  const play=()=>{const R=o.rounds[r];let k=0;T.hudT(o.title,T.progressBar(r,o.rounds.length));O.sayNow=spk(R.q);s.innerHTML='';
+  const play=()=>{const R=o.rounds[r];let k=0,we=0;/* #1924 question + answer events: ids and numbers only */if(O.evQ)O.evQ(o.id+'|r'+r,{m:o.id,lv:o.lv|0});T.hudT(o.title,T.progressBar(r,o.rounds.length));O.sayNow=spk(R.q);s.innerHTML='';
     const card=h('div','prq tqc e2ord',`<div class="qq">${R.q}</div><div class="e2slots">${R.start?`<span class="e2start">${R.start}</span>`:''}${R.items.map((_,j)=>`<span class="e2slot"><i>${j+1}</i></span>`).join('')}</div>${R.ends?`<div class="e2ends"><span>${R.ends[0]}</span><span>${R.ends[1]}</span></div>`:''}`);s.appendChild(card);
     const row=h('div','e2items');const ex=h('div','hintbox');ex.hidden=true;
     const tap=(it,b)=>{if(b.disabled)return;if(it===R.items[k]){const sl=card.querySelectorAll('.e2slot')[k];sl.innerHTML=`${it.html}<b>${it.lbl}</b>`;sl.classList.add('on');b.disabled=true;b.classList.add('ok','used');k++;sfx.pop(k);O.say(spk(it.lbl));
-        if(k===R.items.length){const g=2;gems+=g;O.addGems(g,card);sfx.ok(r);O.floatText(card,'+2');if(R.ex){ex.hidden=false;ex.innerHTML=`<div class="cap">${R.ex}</div>`;}setStep(null);
+        if(k===R.items.length){if(O.evAns)O.evAns(!we,{m:o.id,lv:o.lv|0,tr:we});const g=2;gems+=g;O.addGems(g,card);sfx.ok(r);O.floatText(card,'+2');if(R.ex){ex.hidden=false;ex.innerHTML=`<div class="cap">${R.ex}</div>`;}setStep(null);
           setTimeout(()=>{if(!card.isConnected)return;r++;if(r<o.rounds.length)play();else T.finishAct(o.id,err,o.rounds.reduce((a,x)=>a+x.items.length,0),gems,o.back,()=>o.again(),o.doneTitle);},D(R.ex?2600:1500));}}
-      else{err++;sfx.no();b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');}};
+      else{err++;we++;sfx.no();b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');}};
     const btns=new Map();shuffle(R.items.slice()).forEach(it=>{const b=h('button','chb e2it',`${it.html}<b>${it.lbl}</b>`);b.onclick=()=>tap(it,b);btns.set(it,b);row.appendChild(b);});
     const n=R.items.length;row.style.setProperty('--cols',n<=3?n:n===4?2:Math.ceil(n/2));s.append(row,ex);setStep(()=>{const it=R.items[k];if(it)btns.get(it).click();});};
   play();}
@@ -222,15 +222,15 @@ function orderGame(o){let r=0,err=0,gems=0;O.setScreen('sTal',o.bg,o.back);const
 /* tap the right place on a map; items = [{q, map(html), k, ex}] or plain multiple-choice items {mc:Q} */
 function mapQuiz(o){const items=o.items.slice();let i=0,err=0,gems=0,tries=0,lock=false;O.setScreen('sTal',o.bg,o.back);const s=$('#sTal');
   const next=()=>{if(!s.isConnected)return;i++;if(i>=items.length){STEP=null;T.finishAct(o.id,err,items.length,gems,o.back,()=>o.again());}else show();};
-  const show=()=>{const it=items[i];tries=0;lock=false;T.hudT(o.title,T.progressBar(i,items.length));O.sayNow=spk(it.q);s.innerHTML='';
+  const show=()=>{const it=items[i];tries=0;lock=false;if(O.evQ)O.evQ(o.id+'|'+(it.k!=null?it.k:i),{m:o.id,lv:o.lv|0});T.hudT(o.title,T.progressBar(i,items.length));O.sayNow=spk(it.q);s.innerHTML='';
     const card=h('div','prq tqc e2mapq',`${it.top||''}<div class="qq">${it.q}</div><div class="e2mapw">${it.map}</div>`);s.appendChild(card);card.classList.add('flashin');
     const ex=h('div','hintbox');ex.hidden=true;s.appendChild(ex);if(T.rdQ)T.rdQ({},card);
     const els=k=>[...card.querySelectorAll(`[data-k="${k}"]`)];
     const done=(good)=>{lock=true;els(it.k).forEach(e=>e.classList.add(good?'e2ok':'e2show'));if(it.reveal){const w=card.querySelector('.e2mapw');w.innerHTML=it.reveal;els(it.k).forEach(e=>e.classList.add(good?'e2ok':'e2show'));}
       if(it.ex){ex.hidden=false;ex.innerHTML=`<div class="cap">${it.ex}</div>`;}setTimeout(next,D(it.ex?2600:1500));};
     card.querySelector('.e2mapw').addEventListener('click',e=>{if(lock)return;const t=e.target.closest('[data-k]');if(!t||!t.classList.contains('e2hit'))return;const k=t.dataset.k;
-      if(k===it.k){const g=tries?1:2;gems+=g;O.addGems(g,card);O.floatText(card,'+'+g);sfx.ok(i);done(true);}
-      else{tries++;err++;sfx.no();els(k).forEach(x=>{x.classList.remove('e2bad');void x.getBBox;x.classList.add('e2bad');setTimeout(()=>x.classList.remove('e2bad'),700);});if(tries>=2)done(false);}});
+      if(k===it.k){if(O.evAns)O.evAns(1,{m:o.id,lv:o.lv|0,tr:tries});const g=tries?1:2;gems+=g;O.addGems(g,card);O.floatText(card,'+'+g);sfx.ok(i);done(true);}
+      else{if(O.evAns)O.evAns(0,{m:o.id,lv:o.lv|0,tr:tries});tries++;err++;sfx.no();els(k).forEach(x=>{x.classList.remove('e2bad');void x.getBBox;x.classList.add('e2bad');setTimeout(()=>x.classList.remove('e2bad'),700);});if(tries>=2)done(false);}});
     setStep(()=>{const t=card.querySelector(`.e2hit[data-k="${it.k}"]`);if(t)t.dispatchEvent(new MouseEvent('click',{bubbles:true}));});};
   window.__e2map={get k(){return items[i]&&items[i].k;}};show();}
 
@@ -439,18 +439,18 @@ const MIRR={1:[['R..R','RRRR','.RR.'],['B..B','.BB.','B..B'],['.GG.','GGGG','G..
  3:[['.BBBB.','BYBBYB','BBBBBB','.BRRB.','.B..B.'],['G.GG.G','GGGGGG','GYGGYG','GGGGGG','GG..GG'],['..YY..','.YRRY.','YYYYYY','.G..G.','GG..GG']]};
 /* flat builder: target rows; lock = cells already given (mirror) */
 function builder(o){let r=0,err=0,gems=0;O.setScreen('sTal','city',o.back);const s=$('#sTal');
-  const play=()=>{const tg=o.rounds[r],R=tg.length,C=tg[0].length,half=C/2;const cur=tg.map(row=>[...row].map((c,x)=>o.mirror&&x>=half?c:'.'));
+  const play=()=>{const tg=o.rounds[r],R=tg.length,C=tg[0].length,half=C/2;let we=0;if(O.evQ)O.evQ(o.id+'|r'+r,{m:o.id,lv:o.lv|0});const cur=tg.map(row=>[...row].map((c,x)=>o.mirror&&x>=half?c:'.'));
     const cols=[...new Set(tg.join('').replace(/\./g,''))];let sel=cols[0];T.hudT(o.title,T.progressBar(r,o.rounds.length));O.sayNow=spk(o.q);s.innerHTML='';
     const card=h('div','prq tqc e2bld',`<div class="qq">${o.q}</div>`);const wrap=h('div','e2bwrap');
     if(!o.mirror)wrap.appendChild(h('div','e2bp',`<b>הַתָּכְנִית</b>${gridSVG(tg)}`));
     const grid=h('div','e2bgrid'+(o.mirror?' mirror':''));grid.style.gridTemplateColumns=`repeat(${C},var(--bc))`;
     const draw=()=>{grid.innerHTML='';for(let y=0;y<R;y++)for(let x=0;x<C;x++){const c=cur[y][x];const b=h('button','e2bc'+(c!=='.'?' on':'')+(o.mirror&&x>=half?' lock':''));b.style.direction='ltr';if(c!=='.')b.style.setProperty('--c',BC[c]);b.dataset.x=x;b.dataset.y=y;b.setAttribute('aria-label',c!=='.'?BN[c]:'ריק');grid.appendChild(b);}};
     grid.style.direction='ltr';grid.onclick=e=>{const b=e.target.closest('.e2bc');if(!b||b.classList.contains('lock'))return;const x=+b.dataset.x,y=+b.dataset.y;
-      if(cur[y][x]===sel)cur[y][x]='.';else{cur[y][x]=sel;if(tg[y][x]!==sel){err++;sfx.no();}else sfx.pop(2);}draw();check();};
+      if(cur[y][x]===sel)cur[y][x]='.';else{cur[y][x]=sel;if(tg[y][x]!==sel){err++;we++;if(O.evAns)O.evAns(0,{m:o.id,lv:o.lv|0,tr:we});sfx.no();}else sfx.pop(2);}draw();check();};
     wrap.appendChild(grid);card.appendChild(wrap);
     const pal=h('div','e2pal');const pb=()=>{pal.innerHTML='';if(cols.length<2)return;cols.forEach(c=>{const b=h('button','e2pc'+(c===sel?' on':''),'');b.style.setProperty('--c',BC[c]);b.setAttribute('aria-label',BN[c]);b.onclick=()=>{sel=c;sfx.pop(1);pb();};pal.appendChild(b);});};pb();
     s.append(card,pal);draw();
-    const check=()=>{if(cur.every((row,y)=>row.every((c,x)=>c===tg[y][x]))){grid.onclick=null;const g=3;gems+=g;O.addGems(g,card);sfx.ok(r);O.floatText(card,'+3');grid.classList.add('flash');setStep(null);
+    const check=()=>{if(cur.every((row,y)=>row.every((c,x)=>c===tg[y][x]))){grid.onclick=null;if(O.evAns)O.evAns(!we,{m:o.id,lv:o.lv|0,tr:we});const g=3;gems+=g;O.addGems(g,card);sfx.ok(r);O.floatText(card,'+3');grid.classList.add('flash');setStep(null);
       setTimeout(()=>{if(!card.isConnected)return;r++;if(r<o.rounds.length)play();else T.finishAct(o.id,err,o.rounds.reduce((a,t)=>a+t.join('').replace(/\./g,'').length,0)/3,gems,o.back,()=>o.again());},D(1300));}};
     setStep(()=>{for(let y=0;y<R;y++)for(let x=0;x<C;x++)if(cur[y][x]!==tg[y][x]){if(tg[y][x]!=='.'&&sel!==tg[y][x]){sel=tg[y][x];pb();}if(tg[y][x]==='.'){sel=cur[y][x];}grid.querySelector(`[data-x="${x}"][data-y="${y}"]`).click();return;}});};
   play();}
@@ -639,9 +639,9 @@ const SCI_TR=[['phys','sci-phys','פִיזִיקָה','⚛️','mount','מדע: 
 function sciRun(tr,def,back){const E=T.S();E.e2=E.e2||{};E.e2.sci=E.e2.sci||{};const L=SCI.filter(x=>x.tr===tr),n=(E.e2.sci[tr]|0)%L.length,ls=L[n],id=def.id,bg=def.bg;let right=false;
   O.setScreen('sTal',bg,back);const s=$('#sTal');const bar=p=>T.hudT(ls.name,T.progressBar(p,3));
   const seen=ok=>{try{if(window.LEARN)window.LEARN.seen('x2-'+id,ls.k,ok,false);}catch(e){}};
-  const predict=()=>{bar(0);O.sayNow=spk('מָה אַתָּה חוֹשֵׁב? '+ls.q);s.innerHTML='';const opts=shuffle([ls.a,...ls.ds]);
+  const predict=()=>{if(O.evQ)O.evQ('x2-'+id+'|'+ls.k,{m:id,lv:0});bar(0);O.sayNow=spk('מָה אַתָּה חוֹשֵׁב? '+ls.q);s.innerHTML='';const opts=shuffle([ls.a,...ls.ds]);
     const card=h('div','prq tqc e2pred',`<div class="e2art sm">${ls.art}</div><div class="e2think">מָה אַתָּה חוֹשֵׁב שֶׁיִּקְרֶה?</div><div class="qq">${ls.q}</div>`);const chs=h('div','chs');
-    opts.forEach(o=>{const b=h('button','chb tx e2o',o);b.onclick=()=>{if(card.dataset.d)return;card.dataset.d=1;right=o===ls.a;seen(right);sfx.pop(2);b.classList.add('e2pick');setStep(null);
+    opts.forEach(o=>{const b=h('button','chb tx e2o',o);b.onclick=()=>{if(card.dataset.d)return;card.dataset.d=1;right=o===ls.a;if(O.evAns)O.evAns(right,{m:id,lv:0,tr:0});seen(right);sfx.pop(2);b.classList.add('e2pick');setStep(null);
       O.later(D(900),()=>{if(card.isConnected)see();},'q');};chs.appendChild(b);});
     card.appendChild(chs);s.appendChild(card);card.classList.add('flashin');if(T.rdQ)T.rdQ({},card);if(window.HELP&&HELP.mc)HELP.mc(s,{row:chs,ans:()=>[...chs.children].findIndex(x=>x.textContent===ls.a),clue:'תַּחְשֹׁב עַל דְּבָרִים דּוֹמִים שֶׁרָאִיתָ בַּבַּיִת אוֹ בַּחוּץ.',explain:ls.why,reveal:()=>{},first:()=>true});
     setStep(()=>{const b=[...chs.children].find(x=>x.textContent===ls.a);if(b)b.click();});};

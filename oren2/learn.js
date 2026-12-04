@@ -511,6 +511,8 @@ C.runwayOf=actId=>{const rs=C.runwayAll().filter(r=>r.acts.includes(actId));if(!
 const hundred=(chart,show)=>{let s='<div class="lnhc" dir="ltr">';for(let i=1;i<=100;i++){const cls=i===chart.start?' st':show&&chart.path.includes(i)?(i===chart.path[chart.path.length-1]?' en':' pt'):'';s+=`<span class="${cls.trim()}">${i}</span>`;}return s+'</div>';};
 /* one question card: one instruction line, multiple choice; the strategy (q.tip) only behind the help button (#216); a short explanation after a mistake */
 function askQ(wrap,q,i,n,title,onAns){T.hudT(title,T.progressBar(i,n));wrap.innerHTML='';const t0=Date.now();
+  /* #1924 one question event and (on the first answer) one answer event: ids and numbers only, with the level the question was drawn at */
+  const lvE=(q.klv!=null?q.klv:q.lv)|0;if(O.evQ)O.evQ('ln-math|'+(q.sk||'')+'|'+(q.key!=null?q.key:i),{m:'ln-math',lv:lvE});const onA0=onAns;onAns=(r,f)=>{if(r&&r.first&&O.evAns)O.evAns(r.ok,{m:'ln-math',lv:lvE,tr:r.ok?tries:0});return onA0(r,f);};
   const card=h('div','prq tqc lnq',`${q.html||''}${q.chart?hundred(q.chart,false):''}${q.text?`<div class="qq">${q.text}</div>`:''}`);wrap.appendChild(card);if(T.rdQ&&q.text)T.rdQ(q,card);
   const row=h('div','chs ltr');/* #435 math is not a reading test: the answers are read one by one, each lit */
   O.sayNow=plain((q.text?'':(q.html||'')).replace(/<span class="lnbox"><\/span>/g,' מה ')+' '+(q.text||''))+(T.ansSay?T.ansSay(row,q.opts.map(String)):'');let tries=0,lock=false;
@@ -578,11 +580,11 @@ if(window.LESSONS){const LS=window.LESSONS,LT=t=>`<span class="ltr">${t}</span>`
 /* ---------- paper & pencil ---------- */
 function paper(back){const st=ST();const last=st.pp&&st.pp.k;const kind=last==='math'?'write':'math';const sk=kind==='math'?'pp-math':'pp-write';
   const lv=kind==='math'?Math.max(1,Math.min(5,Math.round(['mm-ten','mm-comp','mm-pv'].reduce((a,x)=>a+((st.k[x]||{}).l||1),0)/3))):1;
-  const wi=kind==='write'?K.pickItem(st,'pp-write',C.PW):null;const q=C.paperQ(kind,lv,wi&&wi.item);K.start(st,sk,lv);const t0=Date.now();
+  const wi=kind==='write'?K.pickItem(st,'pp-write',C.PW):null;const q=C.paperQ(kind,lv,wi&&wi.item);K.start(st,sk,lv);const t0=Date.now();if(O.evQ)O.evQ('ln-paper|'+sk+'|'+(wi&&wi.item&&wi.item.k!=null?wi.item.k:q.v!=null?q.v:q.task),{m:'ln-paper',lv});
   O.setScreen('sTal','meadow',back);T.hudT('✏️ דַּף וְעִפָּרוֹן');const s=$('#sTal');s.innerHTML='';
   const box=h('div','tspec lnpaper',`<div class="tse bob">📝</div><h1>קַח דַּף וְעִפָּרוֹן</h1><div class="lsent">${q.task}${q.big?`<div class="lnbig${kind==='math'?' lnnum':''}">${q.big}</div>`:''}</div>`);s.appendChild(box);
   O.sayNow=plain(q.task+' '+(q.big||''));O.later(D(400),()=>{if(box.isConnected)O.say(O.sayNow);},'q');
-  const finish=(ok,tries)=>{st.pp={d:C.dayNum(),k:kind};if(q.self)K.seen(st,'pp-write',q.k,true);C.record(sk,ok,tries===0,Date.now()-t0);C.done(sk);O.persist();const stars=ok?(tries?2:3):1;O.addGems(3+stars*2);T.record('ln-paper',stars);};
+  const finish=(ok,tries)=>{if(O.evAns)O.evAns(!!ok,{m:'ln-paper',lv,tr:tries|0});st.pp={d:C.dayNum(),k:kind};if(q.self)K.seen(st,'pp-write',q.k,true);C.record(sk,ok,tries===0,Date.now()-t0);C.done(sk);O.persist();const stars=ok?(tries?2:3):1;O.addGems(3+stars*2);T.record('ln-paper',stars);};
   const row=h('div','btnrow');box.appendChild(row);
   if(q.self){/* writing: a short self-check, then show a parent */
     const b=h('button','bigbtn huge','<span>כָּתַבְתִּי ✓</span>');b.onclick=()=>{sfx.pop(2);row.remove();
