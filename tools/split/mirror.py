@@ -65,10 +65,18 @@ def delta_patch(src, base, head, paths):
         out.append(line)
     return b"\n".join(out)
 
+def modes_of(repo, ref, to_game=False):
+    """{game path: git mode} of the tree at `ref` (INFRA paths mapped to GAME paths, only allow-listed ones)."""
+    d = {}
+    for l in C.git(repo, "ls-tree", "-r", ref)[1].splitlines():
+        meta, _, p = l.partition("\t"); g = C.to_game(p) if to_game else p
+        if g: d[g] = meta.split()[0]
+    return d
+
 def drift_paths(src, game, head):
-    """#2050: GAME paths INFRA keeps as 100755 that GAME main does not (the exec bit lost by an earlier export/mirror)."""
-    have = {l.partition("\t")[2] for l in C.git(game, "ls-tree", "-r", "origin/main")[1].splitlines() if l.startswith("100755")}
-    return sorted(C.exec_paths(src, head) - have)
+    """#2050/#2064: GAME paths whose exec bit differs from INFRA main, both ways (only files both trees have: a file missing in GAME is no mode drift)."""
+    i, g = modes_of(src, head, True), modes_of(game, "origin/main")
+    return sorted(p for p in i.keys() & g.keys() if (i[p] == "100755") != (g[p] == "100755"))
 
 def tree_of(repo, ref, to_game=False):
     """{game path: blob sha} of the exported tree at `ref` (GAME: everything but the state file)."""
@@ -122,7 +130,8 @@ def tick(src, game, run=None, say=print, game_repo=E.GAME_REPO, now=None):
     last = last_mirrored(game)
     if not last: st["seen"] = ""; save(st); return "GAME has no first import yet"
     paths = delta_paths(src, last, head)
-    if not paths and drift_paths(src, game, head): paths = []; st["drift"] = True   # #2050: only the exec bit differs (the one-off fix of GAME)
+    drift = drift_paths(src, game, head)
+    if not paths and drift: paths = []; st["drift"] = True   # #2050: only the exec bit differs (the one-off fix of GAME)
     else: st.pop("drift", None)
     if not paths and not st.get("drift"):
         st.update(seen=head, behind_since=None, lag_alarmed=False); save(st)
@@ -143,6 +152,9 @@ def open_mirror_pr(st, src, game, last, head, paths, run, say, game_repo, now):
         leave()
         pause(st, f"INFRA {head[:12]} does not apply on GAME main ({len(paths)} files)", say, head[:12]); return "paused: conflict"
     C.apply_exec(game, C.exec_paths(src, head))                   # #2050: modes come from the INFRA tree, not from the disk
+    ex = C.exec_paths(src, head)
+    for p in drift_paths(src, game, head):                        # #2064: a bit GAME has and INFRA lacks is cleared too
+        if p not in ex: C.git(game, "update-index", "--chmod=-x", "--", p)
     changed = C.git(game, "diff", "--cached", "--name-only")[1].splitlines()
     tmp = Path(tempfile.mkdtemp(prefix="mirror-verify-"))
     try:
