@@ -108,7 +108,7 @@ def pid_alive(pid):
     try: pid = int(pid)
     except (TypeError, ValueError): return False
     if os.name == "nt":
-        try: out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, timeout=20).stdout
+        try: out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=__import__("runner").no_window()).stdout
         except (OSError, subprocess.SubprocessError): return False
         return f" {pid} " in out
     try: os.kill(pid, 0); return True
