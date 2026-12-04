@@ -69,6 +69,32 @@ got, st = tick(r); assert got is None and not st, "a job runs now"
 lk.write_text("999999999\nold\n1", encoding="utf-8")
 got, st = tick(r); assert got == "post_merge_audit", "a dead pid is stale"
 
+# 3b. #2006: Windows raises SystemError (not OSError) from os.kill(dead pid, 0): a stale lock is not live, is removed, and a job starts
+_kill = os.kill
+def _win_kill(pid, sig):
+    if pid == 999999998: raise SystemError("<built-in function kill> returned a result with an exception set")
+    return _kill(pid, sig)
+os.kill = _win_kill
+try:
+    r = runs(); lk = Path(r) / "credit-job.lock"; lk.write_text("999999998\nstale\n1", encoding="utf-8")
+    assert J._live(r) is False, "SystemError from os.kill = a dead pid"
+    assert not lk.exists(), "the stale lock file is removed"
+    lk.write_text("999999998\nstale\n1", encoding="utf-8")
+    got, st = tick(r); assert got == "post_merge_audit" and st, "a job starts after a stale lock"
+    lk.write_text(f"{os.getpid()}\nlive\n1", encoding="utf-8")
+    assert J._live(r) is True and lk.exists(), "a live lock stays"
+finally: os.kill = _kill
+
+# 3c. #2006: an exception in tick is logged once (not swallowed silently)
+r = runs(); logged = []
+_o = J._state
+def _boom(*a, **k): raise RuntimeError("boom-2006")
+J._state = _boom; J._log = lambda msg: logged.append(msg)
+try:
+    for _ in range(3): got = J.tick(CFG, r, T0, pace_status="behind", env=ENV, start_fn=lambda j, t: True)
+finally: J._state = _o
+assert got is None and len(logged) == 1 and "boom-2006" in logged[0], logged
+
 # 4. run_job: a complete run files its findings through the filing helper, once (dedupe), and writes one ledger row with the spend
 OUT = ("Checked PR 11 and 12.\nFINDING: P1 | pack | Audit: x breaks y | PR 11 drops the guard in credit_review.py (line 3).\n"
        "FINDING: P3 | core | Audit: z typo | in talents.js.\nJOB-DONE")
