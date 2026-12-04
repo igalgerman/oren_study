@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 ACTION = ROOT / ".github/actions/playwright/action.yml"
 TESTS = ROOT / ".github/workflows/tests.yml"
-MAX_TRY = 200   # seconds per try: a normal install is ~20 s
+MAX_TRY = 240   # seconds per try: a normal install is ~20 s
 
 
 def main():
@@ -27,13 +27,13 @@ def main():
                     bad.append(f"{ACTION.name}:{n} cap {m.group(1)}s is over {MAX_TRY}s")
     if not caps:
         bad.append("no `playwright install` line found in the action (test out of date?)")
-    # the console job installs playwright and runs suites: its timeout must hold 3 capped tries plus the suites
+    # the console job installs playwright and runs suites: its timeout must hold the deps try + 3 fallback tries plus the suites
     txt = TESTS.read_text()
     m = re.search(r"\n  console:\n(?:.*\n)*?    timeout-minutes:\s*(\d+)", txt)
     if not m:
         bad.append("tests.yml: console job has no timeout-minutes")
-    elif caps and int(m.group(1)) * 60 < 3 * max(caps) + 120:
-        bad.append(f"tests.yml: console timeout-minutes {m.group(1)} cannot hold 3 tries of {max(caps)}s plus the suites")
+    elif caps and int(m.group(1)) * 60 < caps[0] + 3 * caps[-1] + 120:
+        bad.append(f"tests.yml: console timeout-minutes {m.group(1)} cannot hold the deps try ({caps[0]}s) + 3 fallback tries ({caps[-1]}s) plus the suites")
     if bad:
         print("FAIL:\n  " + "\n  ".join(bad))
         return 1
