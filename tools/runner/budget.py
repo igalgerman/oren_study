@@ -19,6 +19,7 @@ SLOW_GAP = 30                       # s between two real reads of one background
 SHARES = {"runner": 2, "lanes": 2, "watchdog": 2}   # #1109: weight of a background reader's share while slow (default 1): its gap is SLOW_GAP / weight
 CRITICAL_OK = {"merge", "merge_ok", "canary"}   # caller names (script stems) that still read below 20%
 LOG_EVERY, KEEP_S = 300, 14 * 86400
+GQL_MAX_AGE = 150                   # #2095: a real GraphQL answer's reading older than this is stale (the refresh makes a new one every minute)
 STALE_S = 3600                      # a reading older than this is unknown (the refresh stores a new one every minute)
 
 def parse_headers(text):
@@ -59,7 +60,7 @@ def observe_gql(who, remaining, limit, reset=None, now=None):
 
 def _gql(d, who, now):
     """Fresh real-GraphQL readings {token: [remaining, limit, ts, reset]}; one older than STALE_S or past its own reset is unknown."""
-    return {k: v for k, v in (d.get("_gql") or {}).items() if (who is None or k == who) and v[1] and now - v[2] <= STALE_S and not (v[3] and now >= v[3])}
+    return {k: v for k, v in (d.get("_gql") or {}).items() if (who is None or k == who) and v[1] and now - v[2] <= GQL_MAX_AGE and not (v[3] and now >= v[3])}
 
 def reset_at(who="app", now=None):
     """#1247: epoch s when the GraphQL budget of this token resets (from a real answer), or None."""
@@ -107,7 +108,8 @@ def allow(reader, who=None, now=None, merge_path=False):
     pl = pool(who, now)
     if lv == "critical": return False, f"GitHub budget guard: under {CRITICAL_PCT}% left ({pl}), only the merger and canary read until the reset"
     d = _load(); last = d.get("_last") or {}
-    if now - last.get(reader, 0) < gap(reader): return False, f"GitHub budget guard: under {SLOW_PCT}% left ({pl}), {reader} reads at most every {gap(reader):g} s"
+    wait = gap(reader) - (now - last.get(reader, 0))
+    if wait > 0: return False, f"GitHub budget guard: under {SLOW_PCT}% left ({pl}), {reader} reads at most every {gap(reader):g} s, retry in {max(1, round(wait))} s"
     d["_last"] = {**last, reader: now}; _save(d)
     return True, ""
 
