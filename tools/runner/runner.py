@@ -1649,7 +1649,10 @@ ACCEPT = ("Build exactly the issue's `## Acceptance` list (every point, with the
           "(a python test matches tools/runner/test_*.py or tools/test_*.py; a game suite is in the SUITES list of oren2/tests/run.sh). "
           "A point that is not met is said plainly in the PR body and in the RESULT comment: never report an unmet point as met. "
           "Self-check before the PR is ready (#2026, the repeated causes of review FIX): (1) re-read the issue comments, an Acceptance point the owner added there counts too; "
-          "(2) run `python3 tools/test_projects.py` (no hard-coded repo name, read it from projects.toml); (3) write `Fixes` only for an issue the PR fully closes, otherwise `Refs`. "
+          "(2) run `python3 tools/test_projects.py` (no hard-coded repo name, read it from projects.toml); "
+          "(2b, #2061) a change under tools/: run the static CI rules yourself and fix them before the PR: `python3 tools/test_localcfg_readers.py` (config.toml read without localcfg), "
+          "`python3 tools/test_no_gh_bypass.py` (gh write outside R.run/R.gh), `python3 tools/runner/test_quiet.py` (subprocess without no_window), "
+          "`python3 tools/test_utf8run.py` (text subprocess without encoding), `python3 tools/test_owner_scripts_flags.py` (owner script flags); (3) write `Fixes` only for an issue the PR fully closes, otherwise `Refs`. "
           "Owner-reported bug (issue labelled `owner-reported`, #1626): before RESULT: DONE list ALL the causes you found in one issue comment line `CAUSES: <n> (<cause>; <cause>)` "
           "(one cause fixed is not the bug fixed: look for the others), and show the REPORTED symptom gone, not only the tests; the issue closes only with that line and the live check.")
 
@@ -2784,6 +2787,23 @@ def precheck_text(n, pr, log=None):
         return text
     except Exception as e:
         log_to(log, f"[runner] #1755 #{pr}: pre-check skipped: {e!r}"); return None
+
+def wait_tools_green(n, pr, log=None, sleep=None, max_wait_s=None, step_s=60):
+    """#2061: the review does not start while the `tools` check of the head is pending. Re-reads the live state every step_s (config `precheck_wait_min`, default 20; 0 = off).
+    -> "green" (finished, or unreadable: the review starts as before) or "timeout" (still pending: the review starts, as before #2061). A red check is item 1 of precheck_text."""
+    sleep = sleep or poll_sleep
+    max_wait_s = int(CFG.get("precheck_wait_min", 20)) * 60 if max_wait_s is None else max_wait_s
+    waited = 0
+    try:
+        while max_wait_s:
+            rc, out = gh("pr", "view", str(pr), "--json", "statusCheckRollup", log=log)
+            if rc or not (out or "").strip() or not precheck.tools_pending(json.loads(out)): return "green"
+            if waited >= max_wait_s:
+                log_to(log, f"[runner] #2061 #{pr}: tools check still pending after {waited // 60} min, the review starts"); return "timeout"
+            sleep(step_s); waited += step_s
+    except Exception as e:
+        log_to(log, f"[runner] #2061 #{pr}: tools wait skipped: {e!r}")
+    return "green"
 
 def pr_size(text):
     """Pure (#717): `gh pr view --json files` output -> {"lines": additions+deletions, "files": count}, the built index.html copies left out; {} when unreadable."""
@@ -4155,7 +4175,7 @@ def process_locked(issue, where="local"):
             if not (rnd == 1 and step == "fix"): plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
             if rnd == 1 and step == "fix":         # #264: the head's red VERDICT is known: fix first, then review
                 rv = verdict = red0 or f"VERDICT: FIX see the last VERDICT comment on PR #{pr}"
-            elif (pc := precheck_text(n, pr, log)) is not None:   # #1755: a cheap script before the Opus review; a failure goes back to the worker, no review is started
+            elif (wait_tools_green(n, pr, log=log), pc := precheck_text(n, pr, log))[1] is not None:   # #2061: wait for the tools check first; #1755: a cheap script before the Opus review; a failure goes back to the worker, no review is started
                 rv = verdict = pc
             elif (api := api_review(n, pr, red, plan["model"], plan["effort"], d, log, plan=plan)) is not None:   # #1460: the API credit lane (None = credit used up / off: the normal way below)
                 rv, verdict = api
@@ -4194,7 +4214,7 @@ def process_locked(issue, where="local"):
                 raise Blocked(verdict or "reviewer gave no VERDICT line" + (f": {rv[:300]}" if where == "remote" else ""))
             clear_pass(n)                          # #1219: a fix is worker time again
             disable_auto(pr, log)                  # #185: FIX after a (hand) auto-merge mark: never merge the unfixed PR
-            stat(n, lane, "review_fix", **me, review_model=plan["model"])
+            stat(n, lane, "review_fix", **me, review_model=plan["model"], **({"ci_rule": True} if precheck.ci_rule_fix(verdict) else {}))     # #2061: the FIX-SHARE line
             fm, fe = fix_rung(rnd, wm, eff, concrete=not tfail and concrete_fix(rv)); up = (fm, fe) != (wm, eff)     # #1654         # #716: one rung up per failed review/test
             if up:
                 write_rung(n, fm, fe)
