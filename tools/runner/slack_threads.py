@@ -46,6 +46,7 @@ class QuestionThreads:
 
 class DotLink:
     REPLY = re.compile(r"^FACTORY (OK|NO) (dq-[0-9a-f]{6})\b")
+    TOP = re.compile(r"ROY (ACK|NACK|RESULT) (dq-[0-9a-f]{6})(?: (\S.*))?", re.S)      # #1990 the dot's own top-level answer (it never sends FACTORY OK/NO)
     def __init__(self, post, dot_id, bot_id, st, clock=time.time, alarm=lambda m: None, cfg=None, channel=None, p0_open=lambda: False):
         self.p0_open = p0_open      # #1971 True while an open P0 issue names the Slack bridge
         self.post, self.dot_id, self.bot_id, self.st, self.clock, self.alarm = post, dot_id, bot_id, st, clock, alarm
@@ -74,6 +75,12 @@ class DotLink:
     def feed(self, ev):
         """A message event: -> ('OK'|'NO', id) once, only from the dot's id, in the thread of that request. A bot echo, a stranger or another thread never matches."""
         if not isinstance(ev, dict) or ev.get("type") != "message" or ev.get("subtype") not in (None, "bot_message") or (ev.get("subtype") and not ev.get("bot_id")) or ev.get("user") != self.dot_id or not self.ids_ok(): return None
+        t = self.TOP.fullmatch((ev.get("text") or "").strip())      # #1990 top-level ROY ACK|NACK|RESULT <dq-id>: same sender checks, no thread needed
+        if t and not ev.get("thread_ts") and t.group(2) in self.pending:
+            verb, rid, body = t.groups(); del self.pending[rid]; self.log(f"in dot {verb} id={rid}")
+            body = B.clean(body or "")[:B.LINE_MAX]
+            if body and B.scan(body): body = "(text withheld)"
+            return (verb + (": " + body if body else "")), rid
         m = self.REPLY.match(ev.get("text") or ""); p = self.pending.get(m.group(2)) if m else None
         if not p or ev.get("thread_ts") != p["ts"]: return None
         del self.pending[m.group(2)]; return m.group(1), m.group(2)
