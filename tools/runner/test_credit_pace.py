@@ -104,6 +104,9 @@ CN3 = {"credit_review": {**CN["credit_review"], "console_note_date": "2026-11-20
 i = P.compute(CN3, runs(), NOON(date(2026, 12, 4)), date(2026, 12, 4)); assert not i["from_console"] and abs(i["balance"] - 200.0) < 0.01, i
 CN4 = {"credit_review": {k: v for k, v in CN["credit_review"].items() if k != "console_note_date"}}   # no note date: not used
 assert not P.compute(CN4, runs(), NOON(date(2026, 12, 4)), date(2026, 12, 4))["from_console"]
+# #2005 review fix: with the console note the balance IS the console number, so the "differs from the console note by more than 5 USD" message never fires (it was false every behind day)
+_s = []; P.tick(CN, runs(), NOON(date(2026, 12, 4)), date(2026, 12, 4), send=_s.append, prs_waiting=99); assert _s and not any("differs" in m for m in _s), _s
+_s = []; P.tick({"credit_review": {"credit_day": 29, "credit_monthly_usd": 200, "console_balance_usd": 50.0}}, runs(), NOON(date(2026, 12, 4)), date(2026, 12, 4), send=_s.append, prs_waiting=99); assert any("differs" in m for m in _s), "without a dated note the old comparison still works"
 # the monthly amount and the renewal day come from the config keys (no hard-coded 2026-12-29)
 assert P.compute({"credit_review": {"credit_day": 15, "credit_monthly_usd": 100}}, runs(), NOON(date(2026, 12, 4)), date(2026, 12, 4))["expires"] == date(2026, 12, 15)
 assert abs(P.compute({"credit_review": {"credit_day": 15, "credit_monthly_usd": 100}}, runs(), NOON(date(2026, 12, 4)), date(2026, 12, 4))["balance"] - 100) < 0.01

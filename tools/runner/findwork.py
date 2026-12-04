@@ -1,9 +1,10 @@
 """#2005 find-work: the usage alarms (usage_alarms.py, #710) and the credit pace (credit_pace.py, #1868) only ALARM; this is what then looks for more work.
 Trigger (pure, decide()): UNDERUSE, IDLE or BEHIND is active while fewer issues are ready than lanes are free (groom the backlog), OR the real credit spend of 24 h is
 under 70 percent of the needed daily spend (balance / days to renewal, credit_pace.compute) (credit-lane jobs).
-Action (tick(), watchdog `findwork_tick`): ONE grooming issue (ready-for-agent, filed by the caller through tools/file.py) and ONE owner push that says what was queued
-and the USD estimate; the credit-lane jobs themselves are the existing credit_jobs.py queue (it runs them while the pace is behind, read-only, inside its own per-run cap).
-At most once per 3 h (state .runs/findwork.json); a failed filing retries after 15 min.
+Action (tick(), watchdog `findwork_tick`): ONE grooming issue (ready-for-agent, filed by the caller through tools/file.py; none while an earlier one is still open) and, on the
+credit path, the next credit-lane job is STARTED now through the caller's start function (credit_jobs.tick: read-only, inside its own per-run cap, a no-op when jobs are off,
+the lane is busy or a job runs). ONE owner push says only what really happened (an issue filed, a job started, the USD estimate); nothing started = no push, never "queued".
+At most once per 3 h (state .runs/findwork.json); a failed filing or a job that did not start retries after 15 min.
 It only queues work: it sets no lane count and no spending cap, and the estimate never goes above the needed daily spend."""
 import json, os, time
 from pathlib import Path
@@ -20,13 +21,13 @@ def usd_estimate(credit):
     """pure: the extra USD a day the credit lane may add = the gap to the needed daily spend (never above it, never negative)."""
     return round(max(0.0, float(credit.get("need_per_day") or 0) - float(credit.get("spent_24h") or 0)), 2)
 
-def decide(alarms, live, credit):
+def decide(alarms, live, credit, groom_open=False):
     """pure: -> {'groom': bool, 'credit': bool, 'why': [...]} or None when there is nothing to find. live = (ready, busy, lanes) or None; credit = credit_pace.compute()."""
     why, groom, cred = [], False, False
     hit = [r for r in RULES if r in (alarms or ())]
     if hit and live:
         ready, busy, lanes = live; free = max(0, lanes - busy)
-        if ready < free: groom = True; why.append(f"{hit[0]} with {ready} ready issue(s) and {free} free lane(s)")
+        if ready < free and not groom_open: groom = True; why.append(f"{hit[0]} with {ready} ready issue(s) and {free} free lane(s)")
     need, spent = float(credit.get("need_per_day") or 0), float(credit.get("spent_24h") or 0)
     if credit.get("status") not in ("unknown", "expired", None) and need > 0 and spent < CREDIT_UNDER * need:
         cred = True; why.append(f"credit spend {spent:.2f} USD in 24 h is under {CREDIT_UNDER * 100:.0f}% of the {need:.2f} USD/day needed")
@@ -47,21 +48,26 @@ BODY = ("Find work (filed by the watchdog, #2005): the usage alarms say budget i
         "## Acceptance\n- Every open issue not ready has a label saying why, or was made ready-for-agent.\n- One comment here lists what was groomed (issue numbers only).\n"
         "Privacy: no play data, no kid's words, never the kid's name.")
 
-def tick(now, runs, cfg, send, file_issue, alarms, live, credit, jobs=(), log=print):
-    """Watchdog hook. -> the decision dict when something was queued (and ONE push sent), else None. file_issue(title, body) -> (rc, output)."""
+def tick(now, runs, cfg, send, file_issue, alarms, live, credit, start_credit_job=None, log=print, groom_open=False):
+    """Watchdog hook. -> the decision dict (with only what was really done) when something happened (and ONE push sent), else None.
+    file_issue(title, body) -> (rc, output); start_credit_job() -> the name of the job started now, or None."""
     runs = Path(runs or RUNS); st = _state(runs)
     if now - float(st.get("at", 0)) < EVERY_S or now - float(st.get("tried_at", 0)) < RETRY_S: return None
-    d = decide(alarms, live, credit)
+    d = decide(alarms, live, credit, groom_open)
     if not d: return None
-    queued = []
+    done, why = [], []
     if d["groom"]:
         rc, out = file_issue(f"Find work: groom the backlog ({time.strftime('%Y-%m-%d %H:%M', time.localtime(now))})", BODY)
-        if rc == 0: queued.append("one grooming issue (ready-for-agent)")
+        if rc == 0: done.append("filed one grooming issue (ready-for-agent)"); why.append(d["why"][0])
         else: log(f"findwork: the grooming issue was not filed (rc {rc}): {str(out)[-120:]}")
     if d["credit"]:
-        queued.append(f"credit-lane jobs ({', '.join(list(jobs)[:3]) or 'none enabled'}), about {usd_estimate(credit):.2f} USD a day more, up to the needed {float(credit['need_per_day']):.2f}")
-    if not queued: st["tried_at"] = now; _save(runs, st); return None
+        job = None
+        try: job = start_credit_job() if start_credit_job else None
+        except Exception as e: log(f"findwork: credit job start failed: {e!r}")
+        if job: done.append(f"started credit-lane job {job}, about {usd_estimate(credit):.2f} USD a day more, up to the needed {float(credit['need_per_day']):.2f}"); why.append(d["why"][-1])
+        else: log("findwork: credit spend is low but no credit-lane job could start now (jobs off, lane busy, or one is running)")
+    if not done: st["tried_at"] = now; _save(runs, st); return None
     st["at"] = now; _save(runs, st)
-    try: send("Find-work queued: " + "; ".join(queued) + ". Why: " + "; ".join(d["why"]) + ". (נוספה עבודה: " + str(len(queued)) + " פריטים בתור, פרטים באנגלית למעלה.)")
+    try: send("Find-work: " + "; ".join(done) + ". Why: " + "; ".join(why) + ". (חיפוש עבודה: בוצע בפועל, פרטים באנגלית.)")
     except Exception as e: log(f"findwork push failed: {e!r}")
-    return d
+    return {**d, "groom": d["groom"] and any("grooming" in x for x in done), "credit": any("credit-lane" in x for x in done), "why": why}

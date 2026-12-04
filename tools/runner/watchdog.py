@@ -1662,9 +1662,12 @@ def findwork_tick():
     def file_issue(title, body):
         return R.run([sys.executable, str(Path(R.__file__).resolve().parents[1] / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body,
                       "--label", "P2", "--label", "ready-for-agent"], timeout=120)
-    try: jobs = credit_jobs.settings(R.CFG)["queue"] if credit_jobs.settings(R.CFG).get("enabled") else []
-    except Exception: jobs = []
-    r = FW.tick(time.time(), R.RUNS, R.CFG, owner_push.send, file_issue, alarms, live_idle_data(), credit_pace.compute(R.CFG, R.RUNS, time.time()), jobs, log=log)
+    def start_credit_job():
+        import credit_lane
+        return credit_jobs.tick(R.CFG, R.RUNS, time.time(), pace_status="behind", prs_waiting=0, lane_state=credit_lane.sample(R.CFG, R.RUNS, time.time()).get("state"))
+    import ghcache
+    groom_open = any(str(i.get("title", "")).startswith("Find work: groom") for i in (ghcache.load() or {}).get("open") or [])
+    r = FW.tick(time.time(), R.RUNS, R.CFG, owner_push.send, file_issue, alarms, live_idle_data(), credit_pace.compute(R.CFG, R.RUNS, time.time()), start_credit_job, log=log, groom_open=groom_open)
     if r: log(f"findwork_tick: queued ({'; '.join(r['why'])})")
 
 _bwatch = {"last": 0.0}

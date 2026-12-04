@@ -20,32 +20,42 @@ assert F.decide(["OVERUSE"], LIVE_FEW, CRED_OK) is None and F.decide(["STOPPED"]
 assert F.decide(["UNDERUSE"], LIVE_FULL, CRED_OK) is None, "enough ready issues for the free lanes: no find-work"
 assert F.decide(["UNDERUSE"], (4, 2, 6), CRED_OK) is None, "4 ready = 4 free lanes: not fewer"
 assert F.decide(["UNDERUSE"], None, CRED_OK) is None and F.decide([], LIVE_FEW, CRED_OK) is None
+assert F.decide(["UNDERUSE"], LIVE_FEW, CRED_OK, groom_open=True) is None, "an open grooming issue: no second one"
 d = F.decide([], LIVE_FULL, CRED_LOW); assert d and d["credit"] and not d["groom"], d                  # credit spend under 70% of the need
 assert F.decide([], LIVE_FULL, CRED_MID) is None, "72% of the need is not under 70%"
 assert F.decide([], LIVE_FULL, CRED_NONE) is None
 assert F.usd_estimate(CRED_LOW) == 4.9 and F.usd_estimate(CRED_OK) == 0.4 and F.usd_estimate({**CRED_LOW, "spent_24h": 9.0}) == 0.0     # never above the needed pace
 
-# --- the tick: files ONE grooming issue, names the credit jobs, sends ONE push, at most once per 3 h
-def go(now, alarms=("UNDERUSE",), live=LIVE_FEW, credit=CRED_LOW, runs=None, jobs=("post_merge_audit", "kid_text"), filed_rc=0):
-    runs = runs or tempfile.mkdtemp(prefix="fw-"); pushes, filed = [], []
+# --- the tick: files ONE grooming issue, STARTS a credit job, sends ONE push that says only what really happened, at most once per 3 h
+def go(now, alarms=("UNDERUSE",), live=LIVE_FEW, credit=CRED_LOW, runs=None, job="post_merge_audit", filed_rc=0, groom_open=False):
+    runs = runs or tempfile.mkdtemp(prefix="fw-"); pushes, filed, started, logs = [], [], [], []
     def file_issue(title, body): filed.append((title, body)); return filed_rc, "https://x/issues/9"
-    r = F.tick(now, runs, {}, pushes.append, file_issue, alarms, live, credit, jobs, log=lambda m: None)
-    return r, pushes, filed, runs
-r, pushes, filed, runs = go(T0)
-assert r and len(pushes) == 1 and len(filed) == 1, (r, pushes, filed)
+    def start(): started.append(1); return job            # job None = what credit_jobs.tick returns when jobs are off, the lane is busy or a job runs
+    r = F.tick(now, runs, {}, pushes.append, file_issue, alarms, live, credit, start, log=logs.append, groom_open=groom_open)
+    return r, pushes, filed, runs, started, logs
+r, pushes, filed, runs, started, _ = go(T0)
+assert r and len(pushes) == 1 and len(filed) == 1 and started, (r, pushes, filed)
 t, b = filed[0]; assert t.startswith("Find work") and "groom" in b.lower() and "ready-for-agent" in b and "never raise" in b.lower(), (t, b)
-assert "post_merge_audit" in pushes[0] and "4.90 USD" in pushes[0] and "UNDERUSE" in pushes[0], pushes[0]
-assert "play" not in b.lower().replace("play-review", "") or "play data" in b.lower()
-r2, p2, f2, _ = go(T0 + 2 * H, runs=runs); assert r2 is None and not p2 and not f2, "once per 3 h"
-r3, p3, f3, _ = go(T0 + 3 * H + 60, runs=runs); assert r3 and len(p3) == 1 and len(f3) == 1 and f3[0][0] != filed[0][0], "after 3 h again, a new title (the filing helper refuses a repeated one)"
-# credit only: no grooming issue, one push with the USD estimate and the jobs
-r4, p4, f4, _ = go(T0, alarms=(), live=LIVE_FULL, credit=CRED_LOW); assert r4 and not f4 and len(p4) == 1 and "post_merge_audit" in p4[0] and "4.90 USD" in p4[0], (p4, f4)
+assert "started credit-lane job post_merge_audit" in pushes[0] and "4.90 USD" in pushes[0] and "UNDERUSE" in pushes[0] and "queued" not in pushes[0], pushes[0]
+r2, p2, f2, _, s2, _ = go(T0 + 2 * H, runs=runs); assert r2 is None and not p2 and not f2 and not s2, "once per 3 h"
+r3, p3, f3, _, _, _ = go(T0 + 3 * H + 60, runs=runs); assert r3 and len(p3) == 1 and len(f3) == 1 and f3[0][0] != filed[0][0], "after 3 h again, a new title (the filing helper refuses a repeated one)"
+# credit only: no grooming issue, one push with the job really started and the USD estimate
+r4, p4, f4, _, _, _ = go(T0, alarms=(), live=LIVE_FULL, credit=CRED_LOW); assert r4 and not f4 and len(p4) == 1 and "started credit-lane job post_merge_audit" in p4[0] and "4.90 USD" in p4[0], (p4, f4)
+# #2005 review fix: credit low but NO job could start (jobs off / none enabled / lane busy): no push, nothing "queued", no 3 h clock, a retry only after 15 min
+r4b, p4b, f4b, rr4, _, lg = go(T0, alarms=(), live=LIVE_FULL, credit=CRED_LOW, job=None)
+assert r4b is None and not p4b and not f4b and any("no credit-lane job could start" in m for m in lg) and not json.loads((Path(rr4) / "findwork.json").read_text()).get("at"), (p4b, lg)
+_, p4c, _, _, s4c, _ = go(T0 + 60, runs=rr4, alarms=(), live=LIVE_FULL, credit=CRED_LOW, job=None); assert not s4c and not p4c, "no retry within 15 min (no push every 5 min either)"
+_, p4d, _, _, s4d, _ = go(T0 + 20 * 60, runs=rr4, alarms=(), live=LIVE_FULL, credit=CRED_LOW); assert s4d and "started credit-lane job" in p4d[0], "retry after 15 min, the job starts now"
+# both paths but no job starts: the push names only the grooming issue, never a credit job
+r4e, p4e, f4e, _, _, _ = go(T0, credit=CRED_LOW, job=None); assert r4e and len(p4e) == 1 and "credit-lane" not in p4e[0] and "grooming" in p4e[0] and r4e["credit"] is False and len(r4e["why"]) == 1, (p4e, r4e)
+# an earlier grooming issue still open: no second one while the alarms keep firing
+r4f, p4f, f4f, _, _, _ = go(T0, groom_open=True, credit=CRED_OK); assert r4f is None and not f4f and not p4f
 # nothing to do: no push, no file, no state
-r5, p5, f5, rr = go(T0, alarms=(), live=LIVE_FULL, credit=CRED_OK); assert r5 is None and not p5 and not f5 and not (Path(rr) / "findwork.json").exists()
-# a failed filing is not reported as queued; it is retried later (not at once)
-r6, p6, f6, rr6 = go(T0, filed_rc=1, credit=CRED_OK); assert not p6 and len(f6) == 1, (p6, f6)
-r7, p7, f7, _ = go(T0 + 60, runs=rr6, filed_rc=1, credit=CRED_OK); assert not f7, "no retry within 15 min"
-r8, p8, f8, _ = go(T0 + 20 * 60, runs=rr6, credit=CRED_OK); assert len(f8) == 1 and len(p8) == 1, "retry after 15 min, now it works"
+r5, p5, f5, rr, _, _ = go(T0, alarms=(), live=LIVE_FULL, credit=CRED_OK); assert r5 is None and not p5 and not f5 and not (Path(rr) / "findwork.json").exists()
+# a failed filing is not reported as done; it is retried later (not at once)
+r6, p6, f6, rr6, _, _ = go(T0, filed_rc=1, credit=CRED_OK); assert not p6 and len(f6) == 1, (p6, f6)
+r7, p7, f7, _, _, _ = go(T0 + 60, runs=rr6, filed_rc=1, credit=CRED_OK); assert not f7, "no retry within 15 min"
+r8, p8, f8, _, _, _ = go(T0 + 20 * 60, runs=rr6, credit=CRED_OK); assert len(f8) == 1 and len(p8) == 1, "retry after 15 min, now it works"
 # it only queues work: the module has no lane or cap setting
 src = Path(F.__file__).read_text(encoding="utf-8"); assert "max_budget_usd" not in src.replace("never touches max_budget_usd", "") and "lanes_mode" not in src
 print("test_findwork: ok")

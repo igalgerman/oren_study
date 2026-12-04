@@ -193,7 +193,7 @@ def verdict(runs=None, cfg=None, now=None, today=None, cache=None, events=None):
     hist = _jl(runs / "usage_hist.jsonl")
     ev = _jl(runs / "stats.jsonl") if events is None else events
     w, reset = gv.get("week_pct"), gv.get("week_reset")
-    daily_pts, limit = daily(cfg), float(cfg.get("usage_pace_limit", DEFAULT_LIMIT))
+    daily_pts, limit, under = daily(cfg), float(cfg.get("usage_pace_limit", DEFAULT_LIMIT)), float(cfg.get("usage_underuse_pct", 94))      # the UNDERUSE threshold of usage_alarms
     proj, why_fix = None, []
     lines = []
     if w is None or reset is None or reset <= now: lines.append("Week: no usage reading now (the governor has no week number)")
@@ -201,7 +201,7 @@ def verdict(runs=None, cfg=None, now=None, today=None, cache=None, events=None):
         tg = target(reset, now, daily_pts); proj, _ = slope_projection(hist, float(w), reset, now)
         lines.append(f"Week: {w:.0f}% used, target {tg:.0f}% ({daily_pts:.0f}/day), " + (f"on course for {proj:.0f}% at the reset (limit {limit:.0f}%)" if proj is not None else "no 24 h slope yet, so no projection"))
         if proj is not None and proj >= limit: why_fix.append("week: lower governor_ceiling or park low-priority issues, the week would pass its limit")
-        elif proj is not None and proj < 94: why_fix.append(f"week: add ready issues, {94 - proj:.0f}% of the week would be left over")
+        elif proj is not None and proj < under: why_fix.append(f"week: add ready issues, {under - proj:.0f}% of the week would be left over")
     busy = int(hist[-1].get("busy") or 0) if hist else 0
     lines.append(f"Lanes: {gv.get('lanes', '?')} now, {busy} busy, {gv.get('ready', '?')} ready issues")
     ci = credit_pace.compute(cfg, runs, now, today)
