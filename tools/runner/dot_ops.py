@@ -14,6 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import tiers as TI
+import scrub
 
 DENIED_MSG = "DENIED: hard stop ({kind}). The owner decides this directly; the inspector was told."
 DENY = {
@@ -42,7 +43,7 @@ def hard_stop(op, args):
     return None
 
 def _run(cmd):
-    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=HERE.parents[1])
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=HERE.parents[1], creationflags=__import__("runner").no_window())
     return r.returncode, (r.stdout + r.stderr).strip()
 
 def _repo():
@@ -62,9 +63,9 @@ def commands(op, a, owner, repo):
         "ask_owner": [py, f"{R}/owner_q.py", "ask", a.get("window", ""), a.get("question", "")],
         "task_orchestrator": ["hc", "send", "orchestrator", "[from the dot] " + a.get("text", "")],
         "task_executor": ["hc", "send", "executor", "[from the dot] " + a.get("text", "")],
-        "issue_comment": ["gh", "api", "-X", "POST", f"{g}/issues/{n}/comments", "-f", "body=" + a.get("text", "")],
-        "issue_label": ["gh", "api", "-X", "POST", f"{g}/issues/{n}/labels", "-f", "labels[]=" + a.get("label", "")],
-        "issue_unlabel": ["gh", "api", "-X", "DELETE", f"{g}/issues/{n}/labels/{a.get('label', '')}"],
+        "issue_comment": scrub.scrub_cmd(["gh", "api", "-X", "POST", f"{g}/issues/{n}/comments", "-f", "body=" + a.get("text", "")])[0],
+        "issue_label": scrub.scrub_cmd(["gh", "api", "-X", "POST", f"{g}/issues/{n}/labels", "-f", "labels[]=" + a.get("label", "")])[0],
+        "issue_unlabel": scrub.scrub_cmd(["gh", "api", "-X", "DELETE", f"{g}/issues/{n}/labels/{a.get('label', '')}"])[0],
         "owner_todo_add": [py, f"{R}/owner_todo.py", "add", "--project", a.get("project", ""), "--title", a.get("title", ""), "--steps", a.get("steps", "")],
         "chat_answer": [py, f"{R}/qwin.py", "chat-answer", a.get("key", ""), a.get("answer", ""), "--quote", a.get("quote", "")],
     }[op]
